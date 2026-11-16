@@ -8,8 +8,10 @@
 已在 2026-11-16 雲端跑完一次：0 失敗（QC 結論見交接說明第 5 節）。"""
 import os, sys
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
+import paths
+DATA = paths.DATA                           # 資料根目錄（環境變數 TS_DATA），不寫進程式庫
 import fm_more, cal_util
-OUT = os.path.join(BASE, "fm_gap"); RAW = os.path.join(OUT, "raw"); MAN = os.path.join(OUT, "manifest.jsonl")
+OUT = os.path.join(DATA, "fm_gap"); RAW = os.path.join(OUT, "raw"); MAN = os.path.join(OUT, "manifest.jsonl")
 os.makedirs(RAW, exist_ok=True)
 fm_more.RAW = RAW; fm_more.MAN = MAN          # save() 讀模組全域變數，改寫輸出位置
 API = fm_more.API; END = fm_more.END

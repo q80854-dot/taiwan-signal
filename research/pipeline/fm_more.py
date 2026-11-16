@@ -12,8 +12,10 @@
 代號清單：fm/manifest.jsonl 中 TaiwanStockPriceAdj 抓成功的代號（2,834 個，含下市）。"""
 import os, sys, json, gzip, time, hashlib, datetime, urllib.request
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
+import paths
+DATA = paths.DATA                           # 資料根目錄（環境變數 TS_DATA），不寫進程式庫
 import cal_util, finmind_auth
-OUT = os.path.join(BASE, "fm_more"); RAW = os.path.join(OUT, "raw"); MAN = os.path.join(OUT, "manifest.jsonl")
+OUT = os.path.join(DATA, "fm_more"); RAW = os.path.join(OUT, "raw"); MAN = os.path.join(OUT, "manifest.jsonl")
 os.makedirs(RAW, exist_ok=True)
 API = "https://api.finmindtrade.com/api/v4/data?dataset={ds}"
 BY_ID = ["TaiwanStockAfterHoursFixedPriceTrading", "TaiwanStockDayTradingBorrowingFeeRate"]
@@ -68,7 +70,7 @@ def save(name, url, kind, want_date=None):
 
 def tickers():
     t = set()
-    for l in open(os.path.join(BASE, "fm", "manifest.jsonl"), encoding="utf-8"):
+    for l in open(os.path.join(DATA, "fm", "manifest.jsonl"), encoding="utf-8"):
         r = json.loads(l)
         if r.get("ok") and r.get("dataset") == "TaiwanStockPriceAdj":
             t.add(r["ticker"])

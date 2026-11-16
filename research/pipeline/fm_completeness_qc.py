@@ -6,8 +6,10 @@
 只讀不改；結果寫 <dir>/completeness_qc.json。2026-11-16 雲端結果見交接說明第 5 節，補抓後數字應一致。"""
 import os, sys, json, gzip, collections, hashlib
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
+import paths
+DATA = paths.DATA                           # 資料根目錄（環境變數 TS_DATA），不寫進程式庫
 import cal_util
-D = os.path.join(BASE, sys.argv[1]); RAW = os.path.join(D, "raw"); END = "2026-11-13"
+D = os.path.join(DATA, sys.argv[1]); RAW = os.path.join(D, "raw"); END = "2026-11-13"
 TD = [d for d in cal_util.trading_days() if "2008-01-02" <= d <= END]; TDS = set(TD)
 last = {}
 for l in open(os.path.join(D, "manifest.jsonl"), encoding="utf-8"):

@@ -11,7 +11,9 @@
 驗證：stat=ok、回應日期＝請求日期、有資料時表格日期（民國）＝請求日期、totalCount＝實際列數。"""
 import os, sys, json, time, gzip, hashlib, datetime, urllib.request
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
-OUT = os.path.join(BASE, "tpex_chips"); RAW = os.path.join(OUT, "raw"); os.makedirs(RAW, exist_ok=True)
+import paths
+DATA = paths.DATA                           # 資料根目錄（環境變數 TS_DATA），不寫進程式庫
+OUT = os.path.join(DATA, "tpex_chips"); RAW = os.path.join(OUT, "raw"); os.makedirs(RAW, exist_ok=True)
 MAN = os.path.join(OUT, "manifest.jsonl")
 PACE = 3.0                       # 與 tpex_extra.py（2 秒）同時跑，合計約每秒 0.8 次
 UA = "taiwan-signal-research/1.0 (personal research; low rate)"

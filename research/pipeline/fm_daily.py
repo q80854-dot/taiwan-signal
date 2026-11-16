@@ -12,8 +12,10 @@
 2026-11-16 交接：此檔的 Windows 排程請設在台北 23:37（工作排程器），跑完再跑備份。"""
 import os, sys, json, gzip, time, hashlib, datetime, urllib.request
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
+import paths
+DATA = paths.DATA                           # 資料根目錄（環境變數 TS_DATA），不寫進程式庫
 import finmind_auth
-OUT = os.path.join(BASE, "fm_daily"); RAW = os.path.join(OUT, "raw"); MAN = os.path.join(OUT, "manifest.jsonl")
+OUT = os.path.join(DATA, "fm_daily"); RAW = os.path.join(OUT, "raw"); MAN = os.path.join(OUT, "manifest.jsonl")
 os.makedirs(RAW, exist_ok=True)
 API = "https://api.finmindtrade.com/api/v4/data?dataset={ds}&start_date={a}&end_date={b}"
 FROM = "2026-11-14"                         # 研究資料庫完整歷史抓到 2026-11-13（含）
