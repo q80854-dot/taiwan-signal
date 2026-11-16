@@ -1,12 +1,15 @@
 # 給電腦端工作階段：執行順序（2026-11-17，第 4 版；依 Codex 計畫審查第 1～4 輪）
 
 > 本文件取代第 1～3 版，也取代 HANDOFF_PC_20261116.md 附錄裡的舊程式說明（舊附錄停用）。
-> **在 Codex 審查通過、雲端工作階段告知「可以執行」之前，只做第 0 步。**
+> **2026-11-17 Codex 第 8 輪審查：批准依本文件執行 A（還原、補抓、備份、演練）與 B 校對；模型訓練與回測仍未放行。**
 
 ## 第 0 步：停下一切寫入
 1. 停用 Windows 工作排程器中本專案的所有排程（每日 23:37、每 2 小時備份）——停用，不刪除。
 2. 讓正在跑的 python 抓取程式結束或停止；確認沒有任何 python 程序在寫 TS_DATA。
 3. `git pull`。
+4. **先在這台 Windows 電腦上跑兩個測試**（Windows 的檔案鎖分支尚未實測）：在 `research\pipeline` 下執行
+   `python tests\lock_race_test.py %TEMP%\ts_lock_test` 與 `python tests\regression_restore_backup.py %TEMP%\ts_regress`（資料夾須不存在或為空），
+   兩者最後都要印「全部通過」。任何失敗：停下，把輸出貼給雲端工作階段。
 
 ## 第 1 步：還原到全新暫存區並發布（取代之前所有 merge／extract／pc／seed 的結果）
 1. 把舊的備份帳本與還原結果**搬到 TS_DATA 之外**保留（不刪；留在 TS_DATA 內會被當成資料再備份、污染核對）：
