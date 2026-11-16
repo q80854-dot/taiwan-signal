@@ -200,7 +200,8 @@ def main():
     mans = sys.argv[1:] or discover()
     out = {}
     if not sys.argv[1:]:
-        have = {m.rsplit("/", 1)[0][:-4] if m.rsplit("/", 1)[0].endswith("/raw") else m.rsplit("/", 1)[0] for m in mans}
+        ms = [m.replace("\\", "/") for m in mans]   # Windows：discover() 回傳的路徑含反斜線，統一成 / 再比對（2026-11-17 電腦端實測）
+        have = {m.rsplit("/", 1)[0][:-4] if m.rsplit("/", 1)[0].endswith("/raw") else m.rsplit("/", 1)[0] for m in ms}
         for req in REQUIRED:
             if req not in have:
                 out[req] = {"missing_manifest": True}
