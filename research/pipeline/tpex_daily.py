@@ -6,7 +6,7 @@ import os, sys, json, time, gzip, hashlib, datetime, urllib.request
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE)
-import fmio, paths
+import fmio, paths, tpex_ssl   # tpex_ssl：櫃買憑證與 Python 3.13+ 嚴格模式相容（仍完整驗證憑證）
 DATA = paths.DATA                           # 資料根目錄（環境變數 TS_DATA）（2026-11-16 移入 research/pipeline）
 
 OUT = os.path.join(DATA, "tpex_daily"); RAW = os.path.join(OUT, "raw"); os.makedirs(RAW, exist_ok=True)

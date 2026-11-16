@@ -11,7 +11,7 @@
 驗證：stat=ok、回應日期＝請求日期、有資料時表格日期（民國）＝請求日期、totalCount＝實際列數。"""
 import os, sys, json, time, gzip, hashlib, datetime, urllib.request
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
-import paths
+import paths, tpex_ssl   # tpex_ssl：櫃買憑證與 Python 3.13+ 嚴格模式相容（仍完整驗證憑證）
 DATA = paths.DATA                           # 資料根目錄（環境變數 TS_DATA），不寫進程式庫
 OUT = os.path.join(DATA, "tpex_chips"); RAW = os.path.join(OUT, "raw"); os.makedirs(RAW, exist_ok=True)
 MAN = os.path.join(OUT, "manifest.jsonl")

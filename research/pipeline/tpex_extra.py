@@ -8,7 +8,7 @@
 原樣保存（gzip）＋manifest（網址、時間、SHA-256、筆數、表格日期）；空表（stat ok、0 筆）照存並標 rows=0；可續跑。"""
 import os, sys, json, time, gzip, hashlib, datetime, urllib.request
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
-import fmio, paths
+import fmio, paths, tpex_ssl   # tpex_ssl：櫃買憑證與 Python 3.13+ 嚴格模式相容（仍完整驗證憑證）
 DATA = paths.DATA                           # 資料根目錄（環境變數 TS_DATA），不寫進程式庫（2026-11-16 移入 research/pipeline）
 OUT = os.path.join(DATA, "tpex_extra"); RAW = os.path.join(OUT, "raw"); os.makedirs(RAW, exist_ok=True)
 MAN = os.path.join(OUT, "manifest.jsonl")
