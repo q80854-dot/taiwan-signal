@@ -31,7 +31,8 @@ def sha(path):
 def walk():
     for root, dirs, files in os.walk(paths.DATA):
         if os.path.relpath(root, paths.DATA) == ".":
-            dirs[:] = [d for d in dirs if d not in SKIP]
+            # .tmp.driveupload：Google 雲端硬碟電腦版的上傳暫存（資料夾被雲端硬碟同步時才會出現），不是研究資料
+            dirs[:] = [d for d in dirs if d not in SKIP and not d.startswith(".tmp.drive")]
         for n in files:
             if n.endswith(".part"):
                 continue
