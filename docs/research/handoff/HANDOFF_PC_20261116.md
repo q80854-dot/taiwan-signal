@@ -20,7 +20,7 @@
 
 ## 2. 防止再次遺失（第一優先，先做完再抓資料）
 1. **腳本進 Git**：所有抓取／清理／QC／訓練腳本放在程式庫 `research/pipeline/`，每改一次就 commit（推到 `claude/github-app-2te99f`；不要把資料檔放進 Git）。
-2. **資料放本機工作資料夾**（例如 `D:\TaiwanSignalData`），不要放暫存目錄。
+2. **資料放本機工作資料夾**：使用者指定 `桌面\TaiwanSignalData\抓資料`（即 `%USERPROFILE%\Desktop\TaiwanSignalData\抓資料`），由環境變數 `TS_DATA` 指定（`research/pipeline/paths.py`，未設定就停止）。不要放暫存目錄、程式庫或雲端硬碟同步資料夾。注意：桌面若開啟 OneDrive「備份」，此資料夾會被 OneDrive 同步（大量小檔、可能變成僅雲端檔案）→ 先確認桌面沒有被 OneDrive 備份；若已開啟，請使用者把資料夾移到 `C:\TaiwanSignalData\抓資料` 並更新 TS_DATA。開始前檢查該磁碟剩餘空間 ≥ 60GB。
 3. **每抓完一批（或每 2 小時）就備份**：把新增檔案打包成 `.tar.xz`，放進「雲端硬碟電腦版同步中的資料夾」`Taiwan Signal 研究資料庫/02_每日增量備份/<日期_時間>/`，由雲端硬碟自動上傳。打包後記 SHA-256，並抽查解壓一次，確認備份可還原（不是只確認有上傳）。
 4. 每天至少一次核對：本機檔數＝manifest ok 數＝最新備份涵蓋數。
 
