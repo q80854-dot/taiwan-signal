@@ -30,6 +30,27 @@ PROBLEMS = ("sha_mismatch", "read_error", "ok_without_sha", "ok_but_missing_file
 PENDING_MAX_DAYS = 21     # pending_empty 的證據最多保留這麼多天仍算「待查中」；逾期就是未完成（Codex 第 3 輪 #6）
 
 
+def request_matches(name, q, url):
+    """以解析後的網址參數嚴格核對請求身分（Codex 第 6 輪 #3）：名稱格式 <資料集>__D<日期> 或 <資料集>__<代號>__D<日期>；
+    網址的 dataset、start_date 各恰一個且相等；名稱有代號 ⇔ 網址有恰一個相等的 data_id；end_date 若存在必須等於查詢日；不得有其他未知參數。"""
+    import re as _re
+    from urllib.parse import urlsplit, parse_qs
+    mm = _re.fullmatch(r"([A-Za-z0-9]+)(?:__([^_]+(?:_[^_]+)*))?__D(\d{4}-\d{2}-\d{2})", name)
+    if not mm or mm.group(3) != q:
+        return False
+    ds, did = mm.group(1), mm.group(2)
+    qs = parse_qs(urlsplit(url).query, keep_blank_values=True)
+    if any(len(v) != 1 for v in qs.values()) or set(qs) - {"dataset", "data_id", "start_date", "end_date"}:
+        return False
+    if qs.get("dataset") != [ds] or qs.get("start_date") != [q]:
+        return False
+    if (did is None) != ("data_id" not in qs) or (did is not None and qs["data_id"] != [did]):
+        return False
+    if "end_date" in qs and qs["end_date"] != [q]:
+        return False
+    return True
+
+
 def pending_ok(fdir, r, name):
     """近期 0 列待查（Codex 第 4 輪 #5）：證據以相對路徑在本資料根目錄下解析；SHA-256＝紀錄；status 200 且 data 為空陣列；
     查詢日＝名稱中的日期且位於最近 10 個已收盤交易日（離線日曆）；自第一次待查起不超過 21 天。"""
@@ -47,10 +68,7 @@ def pending_ok(fdir, r, name):
         m = _re.search(r"__D(\d{4}-\d{2}-\d{2})$", name)
         if not m or r.get("query_date") != m.group(1) or r.get("name") != name:
             return False
-        parts = name.split("__"); url = r.get("url") or ""          # 請求身分：資料集、代號、日期都要與網址一致
-        if f"dataset={parts[0]}&" not in url + "&" or f"start_date={m.group(1)}" not in url:
-            return False
-        if len(parts) == 3 and f"data_id={parts[1]}" not in url:
+        if not request_matches(name, m.group(1), r.get("url") or ""):
             return False
         import cal_util
         os.environ["TS_CAL_OFFLINE"] = "1"

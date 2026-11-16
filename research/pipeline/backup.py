@@ -124,42 +124,126 @@ def write_head(tag, arc_sha):
               open(head + ".part", "w", encoding="utf-8"), ensure_ascii=False); os.replace(head + ".part", head)
 
 
+APPLIED = "__applied__"     # ledger 內的中繼欄位：ledger 已套用到哪一個鏈節點（Codex 第 6 輪 #1）
+
+
+def files_of(led):
+    return {k: v for k, v in led.items() if not k.startswith("__")}
+
+
+def verify_batch(t, m):
+    """恢復前完整驗證一個已完成批次：名稱＝tag、封存與清單雜湊、封存成員與清單雙向一致且逐檔雜湊相符、路徑安全、移除清單無衝突。"""
+    folder = os.path.join(DEST, t)
+    if m.get("tag") != t:
+        raise SystemExit(f"批次資料夾 {t} 的 batch.json tag 為 {m.get('tag')}")
+    if sha(os.path.join(folder, m["archive"])) != m["archive_sha256"] or sha(os.path.join(folder, "files.jsonl")) != m["files_jsonl_sha256"]:
+        raise SystemExit(f"批次 {t} 的封存或清單雜湊不符")
+    listed = {}
+    for l in open(os.path.join(folder, "files.jsonl"), encoding="utf-8"):
+        e = json.loads(l); pth = e["path"]
+        if pth in listed or pth.startswith(("/", "\\")) or ".." in pth.split("/") or pth.split("/")[0] in SKIP:
+            raise SystemExit(f"批次 {t} 的清單路徑重複或不安全：{pth}")
+        listed[pth] = e
+    got = {}
+    with tarfile.open(os.path.join(folder, m["archive"]), "r:xz") as tf:
+        for mm in tf:
+            if not mm.isfile() or mm.name in got:
+                raise SystemExit(f"批次 {t} 的封存有非一般檔案或重複路徑：{mm.name}")
+            h = hashlib.sha256(); f = tf.extractfile(mm)
+            for blk in iter(lambda: f.read(1 << 20), b""):
+                h.update(blk)
+            got[mm.name] = h.hexdigest()
+    if set(got) != set(listed) or any(got[k] != listed[k]["sha256"] for k in got):
+        raise SystemExit(f"批次 {t} 的封存與清單不一致")
+    dl = m.get("deleted") or []
+    if len(set(dl)) != len(dl) or set(dl) & set(listed) or m.get("file_count") != len(listed):
+        raise SystemExit(f"批次 {t} 的移除清單或計數有誤")
+    return listed, dl
+
+
+def check_drive_chain(drv):
+    """雲端硬碟上全部已完成批次必須是一條鏈：恰一個根（parent 為 restore:），父批次都存在、不分叉、無循環、全部可由根走到。"""
+    if not drv:
+        return []
+    roots = [t for t, m in drv.items() if str(m.get("parent")).startswith("restore:")]
+    kids = {}
+    for t, m in drv.items():
+        if not str(m.get("parent")).startswith("restore:") and m.get("parent") not in drv:
+            raise SystemExit(f"批次 {t} 的父批次 {m.get('parent')} 不存在（斷鏈）")
+        kids.setdefault(m.get("parent"), []).append(t)
+    if len(roots) != 1 or any(len(v) > 1 for v in kids.values()):
+        raise SystemExit(f"雲端硬碟上的批次不是單一鏈（根 {roots}、分叉 { {k: v for k, v in kids.items() if len(v) > 1} }），需人工處理")
+    order, cur = [], roots[0]
+    while cur:
+        if cur in order:
+            raise SystemExit("批次鏈有循環")
+        order.append(cur); cur = (kids.get(cur) or [None])[0]
+    if len(order) != len(drv):
+        raise SystemExit(f"有批次不在鏈上：{sorted(set(drv) - set(order))}")
+    return order
+
+
 def reconcile():
-    """提交中斷恢復（Codex 第 4、5 輪）：以本機紀錄的最後鏈節點為起點，沿著雲端硬碟上「已完成批次」的父子關係往前接：
-    恰好一個子批次 → 驗證封存與清單後補記（log＋ledger）；多個子批次 → 停止（需人工處理，絕不再分叉）；
-    最後把 PC_HEAD 校正為鏈的末端。"""
+    """提交中斷恢復（Codex 第 4～6 輪）：
+    1) 驗證雲端硬碟上全部已完成批次構成單一鏈；
+    2) 重播：ledger 記的「已套用節點」之後、本機 log 已記錄的批次，依序把清單與移除套回 ledger（log 已寫、ledger 未寫的中斷）；
+    3) 補記：沿著鏈把本機 log 最後節點之後的已完成批次補進 log 與 ledger（batch.json 已寫、log 未寫的中斷）；
+    4) PC_HEAD 校正為鏈末端。每一步前都完整驗證批次內容。"""
     hist = batches()
     chain = [r for r in hist if r.get("state") in CHAIN_STATES]
     if not chain:
         return
     drv = drive_batches()
-    known = {r["tag"] for r in hist if r.get("state") == "copied_to_sync_folder"}
-    cur = chain[-1]["tag"]; end_sha = drv.get(cur, {}).get("archive_sha256")
-    while True:
-        kids = [t for t, m in drv.items() if m.get("parent") == cur]
-        if not kids:
-            break
-        if len(kids) > 1:
-            raise SystemExit(f"雲端硬碟上 {cur} 有多個子批次 {kids}（鏈分叉），需人工處理")
-        t = kids[0]; m = drv[t]
-        if t in known:
-            cur, end_sha = t, m["archive_sha256"]; continue
-        folder = os.path.join(DEST, t)
-        if sha(os.path.join(folder, m["archive"])) != m["archive_sha256"] or sha(os.path.join(folder, "files.jsonl")) != m["files_jsonl_sha256"]:
-            raise SystemExit(f"中斷的批次 {t} 封存或清單雜湊不符，不補記；需人工處理")
-        led = load()
-        for l in open(os.path.join(folder, "files.jsonl"), encoding="utf-8"):
-            e = json.loads(l); led[e["path"]] = [e["bytes"], 0, e["sha256"], t]     # mtime 0：下次重算雜湊確認
-        for rel in m.get("deleted") or []:
-            led.pop(rel, None)
-        save(led)
+    order = check_drive_chain(drv)
+    led = load(); tags = [r["tag"] for r in chain]
+    applied = led.get(APPLIED)
+    ahead = None                                              # ledger 比 log 新（例：log 檔被回復）：該節點之前的補記不再重套 ledger
+    if applied is None:
+        start = 0
+    elif applied in tags:
+        start = tags.index(applied) + 1
+    elif applied in drv and tags[-1] in ([drv[order[0]].get("parent")] + order) and \
+            order.index(applied) > (order.index(tags[-1]) if tags[-1] in order else -1):
+        start, ahead = len(chain), applied
+    else:
+        raise SystemExit(f"ledger 記錄已套用到 {applied}，但本機 log 與雲端鏈都無法對上；需人工處理")
+    for r in chain[start:]:
+        if r["state"] == "copied_to_sync_folder":
+            listed, dl = verify_batch(r["tag"], drv[r["tag"]])
+            for pth, e in listed.items():
+                led[pth] = [e["bytes"], 0, e["sha256"], r["tag"]]
+            for pth in dl:
+                led.pop(pth, None)
+            print(f"已重播 ledger：{r['tag']}", flush=True)
+        led[APPLIED] = r["tag"]
+    save(led)
+    cur = tags[-1]
+    if cur in drv:
+        idx = order.index(cur)
+    elif not order or str(drv[order[0]].get("parent")) == cur:
+        idx = -1                                              # 本機最後節點是基底，鏈從它開始
+    else:
+        raise SystemExit(f"本機 log 最後節點 {cur} 不在雲端硬碟的批次鏈上；需人工處理")
+    for t in order[idx + 1:]:
+        m = drv[t]
+        if m.get("parent") != cur:
+            raise SystemExit(f"批次 {t} 的父批次 {m.get('parent')} ≠ {cur}")
+        listed, dl = verify_batch(t, m)
         batch_log({"tag": t, "state": "copied_to_sync_folder", "parent": m["parent"], "files": m["file_count"],
                    "bytes": m["bytes"], "sha256": m["archive_sha256"], "recovered": True})
+        if ahead is None:
+            for pth, e in listed.items():
+                led[pth] = [e["bytes"], 0, e["sha256"], t]
+            for pth in dl:
+                led.pop(pth, None)
+            led[APPLIED] = t; save(led)
+        elif t == ahead:
+            ahead = None                                      # 之後的節點恢復正常重套
         print(f"已補記中斷的批次 {t}", flush=True)
-        cur, end_sha = t, m["archive_sha256"]
+        cur = t
     hp = os.path.join(DEST, "PC_HEAD.json")
-    if end_sha and (not os.path.exists(hp) or json.load(open(hp, encoding="utf-8")).get("head") != cur):
-        write_head(cur, end_sha); print(f"PC_HEAD 已校正為 {cur}", flush=True)
+    if order and (not os.path.exists(hp) or json.load(open(hp, encoding="utf-8")).get("head") != order[-1]):
+        write_head(order[-1], drv[order[-1]]["archive_sha256"]); print(f"PC_HEAD 已校正為 {order[-1]}", flush=True)
 
 
 def seed():
@@ -190,6 +274,7 @@ def _seed():
     last = next((r for r in reversed(batches()) if r.get("state") in CHAIN_STATES), None)
     target = ("continue_from_head", newpc[-1]) if newpc else ("base_from_restore", f"restore:{rid}")
     if last is None:
+        led[APPLIED] = target[1]; save(led)
         rec = {"tag": target[1], "state": target[0], "restore_id": rid}
         if target[0] == "base_from_restore":
             rec["chain_sha256"] = cert["chain_sha256"]
@@ -198,6 +283,7 @@ def _seed():
         pass                                              # 已是同一節點：不重複登記
     elif last["tag"] in newpc:                            # 憑證比本機紀錄新且涵蓋它：接續到憑證的最後一批
         batch_log({"tag": target[1], "state": "continue_from_head", "restore_id": rid})
+        led[APPLIED] = target[1]; save(led)
     else:
         raise SystemExit(f"本機備份鏈已到 {last['tag']}，比這份還原憑證（{rid}）新；不改基底。請用最新的還原結果再 seed。")
 
@@ -263,7 +349,7 @@ def _pack(led, ok_dirs, deferred):
         return rel.split("/")[0] in ok_dirs or "/" not in rel
     todo = changed(led, only=ok_dirs)
     present = {rel for rel, _ in walk(only=ok_dirs)}
-    deleted = sorted(rel for rel in led if mine(rel) and rel not in present)   # 隔離搬走或刪除的檔：還原時要從暫存區移除（Codex 第 3 輪 #2）
+    deleted = sorted(rel for rel in files_of(led) if mine(rel) and rel not in present)   # 隔離搬走或刪除的檔：還原時要從暫存區移除（Codex 第 3 輪 #2）
     if not todo and not deleted:
         print("沒有新增、變更或移除的檔案，不需備份。", "延後：" + "、".join(deferred) if deferred else ""); return
     est = sum(x[2] for x in todo)
@@ -330,6 +416,7 @@ def _pack(led, ok_dirs, deferred):
         led[rel] = [n, mt, s, tag]
     for rel in deleted:
         led.pop(rel, None)
+    led[APPLIED] = tag
     save(led)
     print(f"備份完成：{tag}（父 {parent}），{len(packed)} 檔、移除 {len(deleted)}，{size:,} bytes；延後 {deferred}；本機封存保留；遠端尚待確認")
 
@@ -345,7 +432,7 @@ def status():
     for r in batches():
         st[r["tag"]] = r["state"]
     unconf = sorted(t for t, v in st.items() if v != "remote_size_confirmed")
-    print(f"本機檔數 {n}；帳本涵蓋 {len(led)}；疑似未備份 {pend}；批次 {len(st)}，遠端未確認 {len(unconf)}：{unconf}")
+    print(f"本機檔數 {n}；帳本涵蓋 {len(files_of(led))}；疑似未備份 {pend}；批次 {len(st)}，遠端未確認 {len(unconf)}：{unconf}")
 
 
 if __name__ == "__main__":

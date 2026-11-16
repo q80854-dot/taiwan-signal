@@ -58,12 +58,13 @@ head = json.load(open(D + "/02_每日增量備份/PC_HEAD.json"))["head"]
 bj = json.load(open(f"{D}/02_每日增量備份/{head}/batch.json"))
 check(bj["deleted"] == ["fm/raw/b.json"] and bj["base"] and bj["parent"].startswith("restore:"), "B 移除清單與基底已記錄")
 # C 資料夾被活著的程序鎖住 → 延後
-open(data + "/fm/.lock", "w").write(f"{os.getpid()}:abcd"); open(data + "/fm/raw/d.json", "w").write("d")
+import locks as _locks                                    # 由本測試程序真的持有作業系統鎖
+_tok = _locks.try_acquire(data + "/fm/.lock"); open(data + "/fm/raw/d.json", "w").write("d")
 os.makedirs(data + "/tpex"); open(data + "/tpex/e.json", "w").write("e")
 rc, o = call("backup", "run", data)
 head = json.load(open(D + "/02_每日增量備份/PC_HEAD.json"))["head"]
 check(rc == 0 and json.load(open(f"{D}/02_每日增量備份/{head}/batch.json"))["deferred_dirs"] == ["fm"], "C 被鎖資料夾延後")
-os.remove(data + "/fm/.lock")
+_locks.release(data + "/fm/.lock", _tok); os.remove(data + "/fm/.lock")
 # O 殘留鎖（擁有者已死）可回收
 open(data + "/fm/.lock", "w").write("999999:dead")
 rc, o = call("backup", "run", data); check(rc == 0 and "延後 []" in o, "O 殘留鎖回收並備份 fm")
@@ -192,5 +193,25 @@ check(ok1 and ok2 and ok3 and rc == 0 and f"父 {head}" in o, "K3 還原含新�
 shutil.move(hp, S + "/head_hold")
 rc, o = call("restore_from_drive", "run", S + "/d_nh", {"TS_EXPECT_HEAD": head}); check(rc != 0, "H2 指定預期 HEAD 但無 PC_HEAD 即失敗")
 shutil.move(S + "/head_hold", hp)
+# ---- 第 6 輪新增 ----
+# R1 log 已寫、ledger 未寫的中斷：備份 transient.json → 把 ledger 回復成提交前 → 刪除 transient.json → 備份必須記錄移除
+open(data + "/tpex/transient.json", "w").write("t")
+shutil.copyfile(data + "/_backup/ledger.json", S + "/ledger_before.json")
+rc, o = call("backup", "run", data)
+shutil.copyfile(S + "/ledger_before.json", data + "/_backup/ledger.json")
+os.remove(data + "/tpex/transient.json")
+rc, o = call("backup", "run", data)
+head = json.load(open(hp))["head"]; bjx = json.load(open(f"{D}/02_每日增量備份/{head}/batch.json"))
+check(rc == 0 and "已重播 ledger" in o and "tpex/transient.json" in bjx["deleted"], "R1 log 已寫但 ledger 未寫：重播後正確記錄移除")
+rc, o = call("restore_from_drive", "run", S + "/d_r1", {"TS_EXPECT_HEAD": head})
+T1 = S + "/d_r1/_restore/" + [x for x in os.listdir(S + "/d_r1/_restore") if x.startswith("tree_")][0]
+check(rc == 0 and not os.path.exists(T1 + "/tpex/transient.json"), "R1 還原後已刪檔不復活")
+# P 請求身分嚴格比對
+check(verify_restore.request_matches("DS__TX__D2026-11-13", "2026-11-13", "https://x/?dataset=DS&start_date=2026-11-13&data_id=TX")
+      and not verify_restore.request_matches("DS__TX__D2026-11-13", "2026-11-13", "https://x/?dataset=DS&start_date=2026-11-13&data_id=TXO")
+      and not verify_restore.request_matches("DS__D2026-11-13", "2026-11-13", "https://x/?dataset=DS&start_date=2026-11-13&end_date=2099-01-01")
+      and not verify_restore.request_matches("DS__D2026-11-13", "2026-11-13", "https://x/?dataset=DS&start_date=2026-11-13&start_date=2026-11-12")
+      and not verify_restore.request_matches("DS__D2026-11-13", "2026-11-13", "https://x/?dataset=DS&start_date=2026-11-13&data_id=X"),
+      "P pending 請求身分：錯代號、錯範圍、重複參數、多餘代號皆拒絕")
 print("全部通過" if not FAILS else f"失敗 {len(FAILS)} 項：{FAILS}")
 sys.exit(1 if FAILS else 0)
