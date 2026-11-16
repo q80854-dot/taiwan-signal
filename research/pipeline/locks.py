@@ -28,36 +28,55 @@ def _owner(path):
         return None
 
 
+def _create(path, token):
+    """原子建立「已含內容」的鎖檔（Codex 第 5 輪 #5）：先寫暫存檔，再以硬連結建立鎖路徑；鎖檔一出現就一定有擁有者。"""
+    tmp = f"{path}.tmp_{os.getpid()}_{os.urandom(3).hex()}"
+    with open(tmp, "w") as f:
+        f.write(token)
+    try:
+        os.link(tmp, path)
+        return True
+    except FileExistsError:
+        return False
+    finally:
+        os.remove(tmp)
+
+
+def _dead(path):
+    """擁有者確定已不存在才算殘留；讀不到擁有者（理論上不會發生）時，只有超過 1 小時才算殘留。"""
+    o = _owner(path)
+    if o is None:
+        try:
+            return time.time() - os.path.getmtime(path) > 3600
+        except FileNotFoundError:
+            return False
+    return o != os.getpid() and not pid_alive(o)
+
+
 def try_acquire(path):
     """拿到回傳 token，拿不到（有活著的擁有者）回傳 None。
-    殘留鎖回收要先取得 <鎖>.recover（排他），並在持有期間重新確認擁有者已死，才搬走舊鎖（Codex 第 4 輪 #6：避免兩個回收者互搬）。"""
+    殘留鎖回收：先取得 <鎖>.recover（同樣原子建立），持有期間重新確認擁有者已死才搬走舊鎖；
+    recover 鎖本身殘留時，搬走後重新競爭建立，只有一個程序能建立成功。"""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     token = f"{os.getpid()}:{os.urandom(4).hex()}"
-    for _ in range(3):
-        try:
-            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY); os.write(fd, token.encode()); os.close(fd)
+    rec = path + ".recover"
+    for _ in range(5):
+        if _create(path, token):
             return token
-        except FileExistsError:
-            owner = _owner(path)
-            if owner == os.getpid() or (owner is not None and pid_alive(owner)):
-                return None
-            rec = path + ".recover"
-            try:
-                fd = os.open(rec, os.O_CREAT | os.O_EXCL | os.O_WRONLY); os.write(fd, token.encode()); os.close(fd)
-            except FileExistsError:
-                ro = _owner(rec)
-                if ro is not None and not pid_alive(ro):
-                    try:
-                        os.replace(rec, rec + f".stale_{ro}_{os.urandom(2).hex()}")
-                    except FileNotFoundError:
-                        pass
-                time.sleep(1); continue
-            try:
-                o2 = _owner(path)                              # 持有回收鎖後再確認一次
-                if os.path.exists(path) and (o2 is None or not pid_alive(o2)) and o2 != os.getpid():
-                    os.replace(path, path + f".stale_{o2}_{os.urandom(2).hex()}")
-            finally:
-                os.remove(rec)
+        if not _dead(path):
+            return None
+        if not _create(rec, token):
+            if _dead(rec):
+                try:
+                    os.replace(rec, rec + f".stale_{os.urandom(3).hex()}")
+                except FileNotFoundError:
+                    pass
+            time.sleep(0.5); continue
+        try:
+            if os.path.exists(path) and _dead(path):
+                os.replace(path, path + f".stale_{_owner(path)}_{os.urandom(2).hex()}")
+        finally:
+            release(rec, token)
     return None
 
 

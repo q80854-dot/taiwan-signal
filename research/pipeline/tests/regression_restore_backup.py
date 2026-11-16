@@ -118,6 +118,7 @@ json.dump({"dates": days}, open(S + "/dl/cal/trading_dates.json", "w"))
 q = days[-2]; eb = b'{"status":200,"data":[]}'
 ev = store.write_pending(raw, f"DS__D{q}", eb)
 man.append({"name": f"DS__D{q}", "ok": False, "state": "pending_empty", "evidence": ev, "query_date": q,
+            "url": f"https://api.finmindtrade.com/api/v4/data?dataset=DS&start_date={q}",
             "sha256": hashlib.sha256(eb).hexdigest(), "first_pending_utc": store.now_utc()})
 shutil.copytree(S + "/dl", S + "/dl_moved"); shutil.rmtree(S + "/dl")
 os.environ["TS_DATA"] = S + "/dl_moved"
@@ -127,5 +128,69 @@ import cal_util; importlib.reload(cal_util)
 import verify_restore; importlib.reload(verify_restore)
 r0 = store.Manifest(S + "/dl_moved/x/manifest.jsonl").last[f"DS__D{q}"]
 check(verify_restore.pending_ok(S + "/dl_moved/x/raw", r0, f"DS__D{q}"), "M pending 證據搬到新根目錄仍可驗")
+# ---- 第 5 輪新增 ----
+r_ok = dict(r0)
+check(not verify_restore.pending_ok(S + "/dl_moved/x/raw", r_ok, f"OTHER__D{q}"), "M2 pending 名稱／資料集不符即失敗")
+r_old = dict(r0); r_old["first_pending_utc"] = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=21, hours=23)).isoformat()
+check(not verify_restore.pending_ok(S + "/dl_moved/x/raw", r_old, f"DS__D{q}"), "M3 待查 21 天 23 小時即逾期")
+# pending → failed → pending 保留首次時間（直接驗 finmind_fetch 的沿用規則）
+import finmind_fetch
+man2 = store.Manifest(S + "/dl_moved/x/manifest2.jsonl"); t0 = "2026-01-01T00:00:00+00:00"
+man2.append({"name": "Z", "ok": False, "state": "pending_empty", "first_pending_utc": t0})
+finmind_fetch.fetch = lambda url: (False, b"", {"status": None, "msg": "x"})
+finmind_fetch.PACE = 0
+finmind_fetch.save(S + "/dl_moved/x/raw", man2, "Z", "u", "daily", want_date=q, pending_empty=True)
+finmind_fetch.fetch = lambda url: (True, b'{"status":200,"data":[]}', {"status": 200, "data": []})
+finmind_fetch.save(S + "/dl_moved/x/raw", man2, "Z", "u", "daily", want_date=q, pending_empty=True)
+check(man2.last["Z"].get("first_pending_utc") == t0, "M4 待查→失敗→待查 保留首次時間")
+# verify 真正 CLI：好檔通過、壞檔失敗（.json 與 .json.gz）
+V = S + "/vcli"; os.makedirs(V + "/x/raw")
+good = b'{"status":200,"data":[]}'
+open(V + "/x/raw/G1.json", "wb").write(good); store.write_raw(V + "/x/raw", "G2", good)
+open(V + "/x/manifest.jsonl", "w").write("".join(json.dumps({"name": n, "ok": True, "state": "validated", "sha256": hashlib.sha256(good).hexdigest()}) + "\n" for n in ("G1", "G2")))
+r = subprocess.run([sys.executable, HERE + "/verify_restore.py", "x/manifest.jsonl"], env=dict(os.environ, TS_DATA=V), capture_output=True, text=True)
+check(r.returncode == 0 and "全部通過" in r.stdout, "V1 verify CLI：.json 與 .json.gz 正確檔通過")
+open(V + "/x/raw/G1.json", "wb").write(b"tampered")
+r = subprocess.run([sys.executable, HERE + "/verify_restore.py", "x/manifest.jsonl"], env=dict(os.environ, TS_DATA=V), capture_output=True, text=True)
+check(r.returncode != 0 and "sha_mismatch" in r.stdout, "V2 verify CLI：竄改檔失敗")
+# qc/ 不備份、演練仍通過
+os.makedirs(data + "/qc"); open(data + "/qc/report.json", "w").write("{}")
+rc, o = call("backup", "run", data); check(rc == 0, "Q1 有 qc/ 時備份成功")
+head = json.load(open(D + "/02_每日增量備份/PC_HEAD.json"))["head"]
+rc, o = call("restore_from_drive", "run", S + "/d_q", {"TS_EXPECT_HEAD": head}); check(rc == 0, "Q2 有 qc/ 時還原成功")
+r = subprocess.run([sys.executable, HERE + "/drill_compare.py", S + "/d_q", data], capture_output=True, text=True)
+check(r.returncode == 0, "Q3 有 qc/ 時演練比對通過")
+# 中斷：batch.json 已寫、HEAD 未更新 → 下次備份補記並校正 HEAD，不分叉
+hp = D + "/02_每日增量備份/PC_HEAD.json"; h_before = open(hp).read()
+open(data + "/tpex/g.json", "w").write("g")
+rc, o = call("backup", "run", data)
+newhead = json.load(open(hp))["head"]
+open(hp, "w").write(h_before)                                   # 模擬 HEAD 未更新
+lines = open(data + "/_backup/batches.jsonl").read().splitlines()
+open(data + "/_backup/batches.jsonl", "w").write("\n".join(lines[:-1]) + "\n")   # 也模擬 log 未寫
+open(data + "/tpex/h.json", "w").write("h")
+rc, o = call("backup", "run", data)
+check(rc == 0 and "已補記中斷的批次" in o, "J2 HEAD 未更新的中斷也能補記")
+rc, o = call("restore_from_drive", "run", S + "/d_j2", {"TS_EXPECT_HEAD": json.load(open(hp))["head"]})
+check(rc == 0, "J2 補記後鏈無分叉、可還原")
+# 破損尾列：連續兩次備份都正常
+open(data + "/_backup/batches.jsonl", "a").write('{"tag": "half')
+open(data + "/tpex/i.json", "w").write("i"); rc1, o1 = call("backup", "run", data)
+open(data + "/tpex/j.json", "w").write("j"); rc2, o2 = call("backup", "run", data)
+check(rc1 == 0 and rc2 == 0 and any(x.startswith("batches.jsonl.corrupt_") for x in os.listdir(data + "/_backup")), "T 破損尾列另存證據並修復，之後可連續備份")
+# 用舊憑證重跑 seed → 拒絕（不讓鏈退回舊基底）
+rc, o = call("backup", "seed", data); check(rc != 0, "K2 舊還原憑證重跑 seed 被拒")
+# 全新機器：還原（含新版批次）→ publish → seed（continue_from_head）→ 備份接續
+d5 = S + "/d5"; head = json.load(open(hp))["head"]
+rc, o = call("restore_from_drive", "run", d5, {"TS_EXPECT_HEAD": head}); ok1 = rc == 0
+rc, o = call("restore_from_drive", "publish", d5); ok2 = rc == 0
+rc, o = call("backup", "seed", d5); ok3 = rc == 0
+os.makedirs(d5 + "/tpex", exist_ok=True); open(d5 + "/tpex/k.json", "w").write("k")
+rc, o = call("backup", "run", d5)
+check(ok1 and ok2 and ok3 and rc == 0 and f"父 {head}" in o, "K3 還原含新版批次後 seed 接續、備份接在 HEAD 之後")
+# 指定預期 HEAD 但雲端沒有 PC_HEAD
+shutil.move(hp, S + "/head_hold")
+rc, o = call("restore_from_drive", "run", S + "/d_nh", {"TS_EXPECT_HEAD": head}); check(rc != 0, "H2 指定預期 HEAD 但無 PC_HEAD 即失敗")
+shutil.move(S + "/head_hold", hp)
 print("全部通過" if not FAILS else f"失敗 {len(FAILS)} 項：{FAILS}")
 sys.exit(1 if FAILS else 0)

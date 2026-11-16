@@ -1,10 +1,10 @@
 """還原演練比對（2026-11-17，Codex 第 4 輪重要 #7）。用法：python drill_compare.py <演練資料根目錄> <正式資料根目錄>
 演練根目錄必須已由 restore_from_drive.py run 產生還原憑證（_restore/CURRENT_TREE.txt）。排除規則與 backup.py 相同
-（頂層 _restore、_backup、.tmp.drive*；檔名 .part、.lock、.lock.stale_*）。
+（頂層 _restore、_backup、qc、.tmp.drive*；檔名 .part、.lock、.lock.*）。
 通過條件（否則非零結束碼）：憑證中每個檔都在正式資料夾存在且 SHA-256 相同；正式資料夾中不在憑證的檔（未備份）為 0。"""
 import os, sys, json, hashlib
 
-SKIP_TOP = {"_restore", "_backup"}
+SKIP_TOP = {"_restore", "_backup", "qc"}   # 與 backup.py 相同
 
 
 def sha(p):

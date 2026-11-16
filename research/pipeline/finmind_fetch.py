@@ -45,11 +45,13 @@ def save(raw, man, name, url, kind, want_date=None, pending_empty=False, extra=N
            "sha256": hashlib.sha256(body).hexdigest() if body else None, "rows": len(rows) if err is None else None,
            "requeued_because": why}
     rec.update(extra or {})
+    prev = man.last.get(name) or {}
     if err is not None:
         rec.update(ok=False, state="failed", msg=err)
+        if prev.get("first_pending_utc"):                 # 待查期間中途失敗：保留首次待查時間（Codex 第 5 輪 #6）
+            rec["first_pending_utc"] = prev["first_pending_utc"]
     elif not rows and pending_empty:
-        prev = man.last.get(name) or {}
-        first = prev.get("first_pending_utc") if prev.get("state") == "pending_empty" else None
+        first = prev.get("first_pending_utc")             # 前一筆是待查或「待查中的失敗」都沿用首次時間
         rec.update(ok=False, state="pending_empty", evidence=store.write_pending(raw, name, body),
                    query_date=want_date, first_pending_utc=first or store.now_utc())   # 期限從第一次待查起算，重查不重置
     else:

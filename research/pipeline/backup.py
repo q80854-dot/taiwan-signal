@@ -19,7 +19,7 @@ DEST = os.path.join(DRIVE, "02_每日增量備份")
 BK = os.path.join(paths.DATA, "_backup")
 LEDGER = os.path.join(BK, "ledger.json")
 BATCHES = os.path.join(BK, "batches.jsonl")
-SKIP = {"_restore", "_backup"}
+SKIP = {"_restore", "_backup", "qc"}   # qc/ 是可重算的檢查報告，不備份（還原、演練同一規則；Codex 第 5 輪 #2）
 TPE = datetime.timezone(datetime.timedelta(hours=8))
 
 
@@ -37,7 +37,7 @@ def walk(only=None):
         if os.path.relpath(root, paths.DATA) == ".":
             dirs[:] = [d for d in dirs if d not in SKIP and not d.startswith(".tmp.drive") and (only is None or d in only)]
         for n in files:
-            if n.endswith(".part") or n == ".lock" or n.startswith(".lock.stale_"):   # 鎖檔不是資料
+            if n.endswith(".part") or n == ".lock" or n.startswith(".lock."):   # 鎖檔（含 .lock.recover、.lock.stale_*）不是資料
                 continue
             p = os.path.join(root, n)
             yield os.path.relpath(p, paths.DATA).replace("\\", "/"), p
@@ -70,59 +70,96 @@ def changed(led, only=None):
 
 
 def batches():
-    """讀批次紀錄；最後一列若不完整（寫到一半中斷）就略過並警告，其餘列必須完整。"""
+    """讀批次紀錄。最後一列不完整（寫到一半中斷）：先把整個檔另存證據（.corrupt_<時間>），再改寫成去掉該列的版本，之後才可追加；
+    中間列損壞則停止（需人工處理）。（Codex 第 5 輪 #3）"""
     if not os.path.exists(BATCHES):
         return []
-    lines = open(BATCHES, encoding="utf-8").read().split("\n")
-    out = []
+    raw = open(BATCHES, encoding="utf-8").read()
+    lines = raw.split("\n")
+    out, bad_tail = [], False
     for i, l in enumerate(lines):
         if not l.strip():
             continue
         try:
             out.append(json.loads(l))
         except json.JSONDecodeError:
-            if i >= len(lines) - 2:
-                print("警告：batches.jsonl 最後一列不完整，已略過（將由對帳補記）", flush=True); continue
+            if all(not x.strip() for x in lines[i + 1:]):
+                bad_tail = True; continue
             raise SystemExit(f"batches.jsonl 第 {i + 1} 列損壞，需人工處理")
+    if bad_tail:
+        ev = BATCHES + ".corrupt_" + datetime.datetime.now().strftime("%Y%m%d%H%M%S")
+        shutil.copyfile(BATCHES, ev)
+        tmp = BATCHES + ".part"
+        open(tmp, "w", encoding="utf-8").write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in out)); os.replace(tmp, BATCHES)
+        print(f"警告：batches.jsonl 最後一列不完整，已另存證據 {os.path.basename(ev)} 並修復", flush=True)
     return out
 
 
-CHAIN_STATES = ("copied_to_sync_folder", "base_from_restore", "continue_from_head")
-
-
-def reconcile():
-    """提交中斷恢復（Codex 第 4 輪 #2）：雲端硬碟同步資料夾的 PC_HEAD 指向的完整批次若不在本機紀錄中，
-    而且它的父批次＝本機紀錄最後一個鏈節點，就把它補記（log＋ledger），不另建同父批次。"""
-    hp = os.path.join(DEST, "PC_HEAD.json")
-    if not os.path.exists(hp):
-        return
-    head = json.load(open(hp, encoding="utf-8"))["head"]
-    hist = batches()
-    if any(r.get("tag") == head and r.get("state") == "copied_to_sync_folder" for r in hist):
-        return
-    chain = [r for r in hist if r.get("state") in CHAIN_STATES]
-    bj = os.path.join(DEST, head, "batch.json")
-    if not chain or not os.path.exists(bj):
-        raise SystemExit(f"PC_HEAD 指向 {head}，但本機沒有它的紀錄且無法對帳；需人工處理")
-    m = json.load(open(bj, encoding="utf-8"))
-    if m.get("parent") != chain[-1]["tag"]:
-        raise SystemExit(f"PC_HEAD 的批次 {head} 父批次 {m.get('parent')} ≠ 本機最後鏈節點 {chain[-1]['tag']}；需人工處理")
-    led = load()
-    for l in open(os.path.join(DEST, head, "files.jsonl"), encoding="utf-8"):
-        e = json.loads(l); led[e["path"]] = [e["bytes"], 0, e["sha256"], head]     # mtime 0：下次會重算雜湊確認
-    for rel in m.get("deleted") or []:
-        led.pop(rel, None)
-    save(led)
-    batch_log({"tag": head, "state": "copied_to_sync_folder", "parent": m["parent"], "files": m["file_count"],
-               "bytes": m["bytes"], "sha256": m["archive_sha256"], "recovered": True})
-    print(f"已補記中斷的批次 {head}", flush=True)
-
-
 def batch_log(rec):
+    batches()                                              # 先修復可能的破損尾列，再追加
     os.makedirs(BK, exist_ok=True)
     rec["utc"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
     with open(BATCHES, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+
+CHAIN_STATES = ("copied_to_sync_folder", "base_from_restore", "continue_from_head")
+import re as _re
+NEW_PC = _re.compile(r"^\d{8}_\d{6}_[0-9a-f]{4}_pc$")
+
+
+def drive_batches():
+    """雲端硬碟同步資料夾中「已完成」（有 batch.json）的新版批次：tag → batch.json 內容。"""
+    out = {}
+    for d in sorted(os.listdir(DEST)) if os.path.isdir(DEST) else []:
+        bj = os.path.join(DEST, d, "batch.json")
+        if NEW_PC.match(d) and os.path.exists(bj):
+            out[d] = json.load(open(bj, encoding="utf-8"))
+    return out
+
+
+def write_head(tag, arc_sha):
+    head = os.path.join(DEST, "PC_HEAD.json")
+    json.dump({"head": tag, "archive_sha256": arc_sha, "updated_utc": datetime.datetime.now(datetime.timezone.utc).isoformat()},
+              open(head + ".part", "w", encoding="utf-8"), ensure_ascii=False); os.replace(head + ".part", head)
+
+
+def reconcile():
+    """提交中斷恢復（Codex 第 4、5 輪）：以本機紀錄的最後鏈節點為起點，沿著雲端硬碟上「已完成批次」的父子關係往前接：
+    恰好一個子批次 → 驗證封存與清單後補記（log＋ledger）；多個子批次 → 停止（需人工處理，絕不再分叉）；
+    最後把 PC_HEAD 校正為鏈的末端。"""
+    hist = batches()
+    chain = [r for r in hist if r.get("state") in CHAIN_STATES]
+    if not chain:
+        return
+    drv = drive_batches()
+    known = {r["tag"] for r in hist if r.get("state") == "copied_to_sync_folder"}
+    cur = chain[-1]["tag"]; end_sha = drv.get(cur, {}).get("archive_sha256")
+    while True:
+        kids = [t for t, m in drv.items() if m.get("parent") == cur]
+        if not kids:
+            break
+        if len(kids) > 1:
+            raise SystemExit(f"雲端硬碟上 {cur} 有多個子批次 {kids}（鏈分叉），需人工處理")
+        t = kids[0]; m = drv[t]
+        if t in known:
+            cur, end_sha = t, m["archive_sha256"]; continue
+        folder = os.path.join(DEST, t)
+        if sha(os.path.join(folder, m["archive"])) != m["archive_sha256"] or sha(os.path.join(folder, "files.jsonl")) != m["files_jsonl_sha256"]:
+            raise SystemExit(f"中斷的批次 {t} 封存或清單雜湊不符，不補記；需人工處理")
+        led = load()
+        for l in open(os.path.join(folder, "files.jsonl"), encoding="utf-8"):
+            e = json.loads(l); led[e["path"]] = [e["bytes"], 0, e["sha256"], t]     # mtime 0：下次重算雜湊確認
+        for rel in m.get("deleted") or []:
+            led.pop(rel, None)
+        save(led)
+        batch_log({"tag": t, "state": "copied_to_sync_folder", "parent": m["parent"], "files": m["file_count"],
+                   "bytes": m["bytes"], "sha256": m["archive_sha256"], "recovered": True})
+        print(f"已補記中斷的批次 {t}", flush=True)
+        cur, end_sha = t, m["archive_sha256"]
+    hp = os.path.join(DEST, "PC_HEAD.json")
+    if end_sha and (not os.path.exists(hp) or json.load(open(hp, encoding="utf-8")).get("head") != cur):
+        write_head(cur, end_sha); print(f"PC_HEAD 已校正為 {cur}", flush=True)
 
 
 def seed():
@@ -144,17 +181,25 @@ def _seed():
             skipped += 1; continue
         led[rel] = [size, mt, s, f"restore:{rid}"]; n += 1
     save(led)
-    # 冪等（Codex 第 4 輪 #2）：還原鏈若已含新版電腦端批次，就從其最後一批接續；否則以這份還原憑證為新基底
-    import re as _re
-    newpc = [c for c in cert["chain"] if _re.search(r"/\d{8}_\d{6}_[0-9a-f]{4}_pc$", c["set"])]
+    # 冪等與接續（Codex 第 4、5 輪 #3）：
+    #  - 還原鏈含新版電腦端批次 → 從其最後一批接續（continue_from_head）；
+    #  - 否則以這份還原憑證為基底（base_from_restore，記錄封存鏈雜湊）；
+    #  - 本機已有更新的鏈（最後鏈節點不在這份憑證的還原鏈內，且不是同一個基底）→ 拒絕，避免鏈退回舊基底。
+    import re as _re2
+    newpc = [c["set"].rsplit("/", 1)[1] for c in cert["chain"] if _re2.search(r"/\d{8}_\d{6}_[0-9a-f]{4}_pc$", c["set"])]
     last = next((r for r in reversed(batches()) if r.get("state") in CHAIN_STATES), None)
-    if newpc:
-        tag = newpc[-1]["set"].rsplit("/", 1)[1]
-        if not (last and last.get("tag") == tag):
-            batch_log({"tag": tag, "state": "continue_from_head", "restore_id": rid})
-    elif not (last and last.get("state") == "base_from_restore" and last.get("tag") == f"restore:{rid}"):
-        batch_log({"tag": f"restore:{rid}", "state": "base_from_restore", "restore_id": rid, "chain_sha256": cert["chain_sha256"]})
-    print(f"已記為已備份：{n} 檔（與還原憑證 {rid} 相同）；未記 {skipped} 檔（需真的備份）；帳本共 {len(led)} 檔")
+    target = ("continue_from_head", newpc[-1]) if newpc else ("base_from_restore", f"restore:{rid}")
+    if last is None:
+        rec = {"tag": target[1], "state": target[0], "restore_id": rid}
+        if target[0] == "base_from_restore":
+            rec["chain_sha256"] = cert["chain_sha256"]
+        batch_log(rec)
+    elif last["tag"] == target[1]:
+        pass                                              # 已是同一節點：不重複登記
+    elif last["tag"] in newpc:                            # 憑證比本機紀錄新且涵蓋它：接續到憑證的最後一批
+        batch_log({"tag": target[1], "state": "continue_from_head", "restore_id": rid})
+    else:
+        raise SystemExit(f"本機備份鏈已到 {last['tag']}，比這份還原憑證（{rid}）新；不改基底。請用最新的還原結果再 seed。")
 
 
 def confirm(tag, remote_id, nbytes, who):
@@ -278,9 +323,7 @@ def _pack(led, ok_dirs, deferred):
         raise SystemExit("複製到雲端硬碟同步資料夾後 SHA-256 不符，帳本未更新。")
     bj = os.path.join(dst_dir, "batch.json")                 # 完成標記：最後才寫
     json.dump(meta, open(bj + ".part", "w", encoding="utf-8"), ensure_ascii=False, indent=1); os.replace(bj + ".part", bj)
-    head = os.path.join(DEST, "PC_HEAD.json")                 # 還原時的預期最新批次（可信 head）
-    json.dump({"head": tag, "archive_sha256": arc_sha, "updated_utc": datetime.datetime.now(datetime.timezone.utc).isoformat()},
-              open(head + ".part", "w", encoding="utf-8"), ensure_ascii=False); os.replace(head + ".part", head)
+    write_head(tag, arc_sha)                                  # 還原時的預期最新批次（可信 head）
     batch_log({"tag": tag, "state": "copied_to_sync_folder", "parent": parent, "files": len(packed), "deleted": len(deleted),
                "deferred": deferred, "bytes": size, "sha256": arc_sha, "local": local, "sync_copy": dst})
     for rel, n, mt, s in packed:                               # 帳本最後才更新：之前中斷時，下次會重新打包（不會漏）

@@ -45,7 +45,12 @@ def pending_ok(fdir, r, name):
         if hashlib.sha256(b).hexdigest() != r.get("sha256") or js.get("status") != 200 or js.get("data") != []:
             return False
         m = _re.search(r"__D(\d{4}-\d{2}-\d{2})$", name)
-        if not m or r.get("query_date") != m.group(1):
+        if not m or r.get("query_date") != m.group(1) or r.get("name") != name:
+            return False
+        parts = name.split("__"); url = r.get("url") or ""          # 請求身分：資料集、代號、日期都要與網址一致
+        if f"dataset={parts[0]}&" not in url + "&" or f"start_date={m.group(1)}" not in url:
+            return False
+        if len(parts) == 3 and f"data_id={parts[1]}" not in url:
             return False
         import cal_util
         os.environ["TS_CAL_OFFLINE"] = "1"
@@ -53,9 +58,15 @@ def pending_ok(fdir, r, name):
         if m.group(1) not in days[-10:]:
             return False
         age = _dt.datetime.now(_dt.timezone.utc) - _dt.datetime.fromisoformat(r.get("first_pending_utc") or r["fetched_utc"])
-        return 0 <= age.days <= PENDING_MAX_DAYS
+        return _dt.timedelta(0) <= age <= _dt.timedelta(days=PENDING_MAX_DAYS)
     except Exception:
         return False
+
+
+def sha_of(p):
+    """檔案內容 SHA-256；.gz 先解壓（manifest 記的是原始回應）。"""
+    b = open(p, "rb").read()
+    return hashlib.sha256(gzip.decompress(b) if p.endswith(".gz") else b).hexdigest()
 
 
 def sha_of_plain(p):

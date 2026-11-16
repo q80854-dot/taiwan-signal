@@ -55,8 +55,13 @@ class Fail(Exception):
 CONTROL_TOP = {"_restore", "_backup", "qc"}
 
 
+def is_control(path):
+    return str(path).replace("\\", "/").split("/")[0] in CONTROL_TOP
+
+
 def safe_rel(path):
-    """相對路徑安全檢查（Codex 第 4 輪 #1）：拒絕絕對路徑、磁碟代號／UNC、..、空段與控制目錄；回傳正規化後的路徑。"""
+    """相對路徑安全檢查（Codex 第 4 輪 #1）：拒絕絕對路徑、磁碟代號／UNC、..、空段與控制目錄；回傳正規化後的路徑。
+    控制目錄（_restore、_backup、qc）不屬於備份範圍：封存內若出現（舊版雲端備份可能含 qc/），由呼叫端略過並記錄，不解壓。"""
     p = str(path).replace("\\", "/")
     if not p or p.startswith("/") or re.match(r"^[A-Za-z]:", p) or p.startswith("//"):
         raise Fail(f"不安全的路徑：{path}")
@@ -152,6 +157,8 @@ def pc_batches():
     hp = os.path.join(root, "PC_HEAD.json")
     if new and not os.path.exists(hp):
         raise Fail("有新版電腦端批次但沒有 PC_HEAD.json（無法確認最新批次是否已同步）")
+    if os.environ.get("TS_EXPECT_HEAD") and not os.path.exists(hp):
+        raise Fail("指定了預期 HEAD，但雲端硬碟同步資料夾沒有 PC_HEAD.json（同步缺失）")
     if os.path.exists(hp):                              # HEAD 存在就一定要驗（Codex 第 4 輪 #3）
         hj = json.load(open(hp, encoding="utf-8")); head = hj["head"]
         exp_head = os.environ.get("TS_EXPECT_HEAD")       # 第 4 步以雲端核對結果固定的預期 HEAD（有給就必須相同）
@@ -281,7 +288,7 @@ def run():
     rid = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "_" + os.urandom(2).hex()
     stage = os.path.join(OUT, f"staging_{rid}")
     os.makedirs(stage, exist_ok=False)
-    chain = []
+    chain = []; skipped_control = []
     try:
         sets = [x + (None, []) for x in CLOUD_SETS] + pc_batches()
         for rel, stem, mode, want, fj, deleted in sets:
@@ -295,6 +302,8 @@ def run():
                         continue
                     if not m.isfile():
                         raise Fail(f"{stem}：封存內有非一般檔案 {m.name}")
+                    if is_control(m.name):
+                        skipped_control.append(m.name); continue
                     nm = safe_rel(m.name); inside(stage, nm)
                     if nm in names:
                         raise Fail(f"{stem}：封存內路徑重複 {nm}")
@@ -328,7 +337,7 @@ def run():
             for f in fs:
                 p = os.path.join(root, f); files[os.path.relpath(p, stage).replace("\\", "/")] = [os.path.getsize(p), file_sha(p)]
         cert = {"restore_id": rid, "created_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(), "chain": chain,
-                "chain_sha256": [c["sha256"] for c in chain],
+                "chain_sha256": [c["sha256"] for c in chain], "skipped_control_paths": skipped_control[:1000],
                 "pc_sources": {"pit": "parts_sha256.txt", "twse_raw": TWSE_RAW_EXPECTED, "isin": ISIN}, "file_count": len(files), "files": files}
         json.dump(cert, open(os.path.join(stage, "RESTORE_CERT.json"), "w", encoding="utf-8"), ensure_ascii=False)
         tree = os.path.join(OUT, f"tree_{rid}")
