@@ -10,7 +10,7 @@ foreach ($s in @("fm_daily.py", "tpex_daily.py", "tpex_extra.py", "tpex_chips.py
     $busy = Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -like "*$s*" }
     if ($busy) { "===== $(Get-Date -Format s) 跳過 $s（正在執行中）" | Out-File $log -Append -Encoding utf8; continue }
     "===== $(Get-Date -Format s) 開始 $s" | Out-File $log -Append -Encoding utf8
-    python (Join-Path $Here $s) *>> $log
+    python (Join-Path $Here $s) 2>&1 | ForEach-Object { "$_" } | Out-File $log -Append -Encoding utf8
 }
 "===== $(Get-Date -Format s) 備份" | Out-File $log -Append -Encoding utf8
-python (Join-Path $Here "backup.py") run *>> $log
+python (Join-Path $Here "backup.py") run 2>&1 | ForEach-Object { "$_" } | Out-File $log -Append -Encoding utf8

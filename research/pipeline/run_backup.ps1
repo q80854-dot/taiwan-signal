@@ -5,4 +5,4 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $log = Join-Path $env:TS_DATA "_backup\backup.log"
 New-Item -ItemType Directory -Force -Path (Split-Path $log) | Out-Null
 "===== $(Get-Date -Format s)" | Out-File $log -Append -Encoding utf8
-python (Join-Path $Here "backup.py") run *>> $log
+python (Join-Path $Here "backup.py") run 2>&1 | ForEach-Object { "$_" } | Out-File $log -Append -Encoding utf8
