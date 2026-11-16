@@ -108,9 +108,18 @@ def _run():
     tag = datetime.datetime.now(TPE).strftime("%Y%m%d_%H%M") + "_pc"
     os.makedirs(BK, exist_ok=True)
     local = os.path.join(BK, f"incr_{tag}.tar.xz")
+    # 抓取進行中 manifest.jsonl 會持續追加：每檔只讀一次，用「實際打包的位元組」計算 SHA-256 與大小，
+    # 封存內容與帳本永遠一致；打包後檔案又變動的，下次備份會因 SHA-256 不同再收一次。
+    import io
+    packed = []
     with tarfile.open(local, "w:xz", preset=6) as t:
-        for rel, p, *_ in todo:
-            t.add(p, arcname=rel, recursive=False)
+        for rel, p, size, mt, _ in todo:
+            b = open(p, "rb").read()
+            ti = tarfile.TarInfo(rel); ti.size = len(b); ti.mtime = mt / 1e9
+            t.addfile(ti, io.BytesIO(b))
+            same = len(b) == size and os.stat(p).st_mtime_ns == mt
+            packed.append((rel, p, len(b), mt if same else 0, hashlib.sha256(b).hexdigest()))
+    todo = packed
     # 確認可還原：逐檔解壓比對 SHA-256
     want = {rel: s for rel, _, _, _, s in todo}
     seen = 0
@@ -133,8 +142,9 @@ def _run():
     shutil.copyfile(local, dst)
     if sha(dst) != arc_sha:
         raise SystemExit("複製到雲端硬碟同步資料夾後 SHA-256 不符，帳本未更新。")
-    first = min(datetime.datetime.fromtimestamp(x[3] / 1e9, TPE) for x in todo)
-    last = max(datetime.datetime.fromtimestamp(x[3] / 1e9, TPE) for x in todo)
+    mts = [x[3] for x in todo if x[3]] or [os.stat(todo[0][1]).st_mtime_ns]
+    first = datetime.datetime.fromtimestamp(min(mts) / 1e9, TPE)
+    last = datetime.datetime.fromtimestamp(max(mts) / 1e9, TPE)
     with open(os.path.join(dst_dir, f"README_incr_{tag}.txt"), "w", encoding="utf-8") as f:
         f.write(f"增量備份 {tag}（台北時間，使用者電腦）\n"
                 f"內容：TS_DATA 內新增或變更的檔案 {len(todo)} 個（修改時間 {first:%Y-%m-%d %H:%M} ～ {last:%Y-%m-%d %H:%M}），路徑相對於 TS_DATA。\n"
