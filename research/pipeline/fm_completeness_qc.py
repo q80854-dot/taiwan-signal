@@ -9,6 +9,10 @@ BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
 import paths
 DATA = paths.DATA                           # 資料根目錄（環境變數 TS_DATA），不寫進程式庫
 import cal_util
+import fm_more, fm_gap                       # 應抓清單（獨立規格）來自抓取程式的資料集定義，不從實有檔案推導（Codex 審查 B11）
+SPEC_DATE = {ds: "2008-01-02" for ds in fm_more.BY_DATE}
+SPEC_DATE.update({(f"{ds}__{did}" if did else ds): start for ds, did, start in fm_gap.BY_DATE})
+SPEC_ID = set(fm_more.BY_ID)
 D = os.path.join(DATA, sys.argv[1]); RAW = os.path.join(D, "raw"); END = "2026-11-13"
 TD = [d for d in cal_util.trading_days() if "2008-01-02" <= d <= END]; TDS = set(TD)
 last = {}
@@ -24,6 +28,12 @@ for n in files | set(last):
         groups[("master", n)].append(n)
     else:
         groups[("by_id", parts[0])].append(n)
+uni = os.path.join(DATA, "fm_more", "universe.json")
+EXP_IDS = set(json.load(open(uni, encoding="utf-8"))["tickers"]) if os.path.exists(uni) else None
+MINE = {"fm_more": set(fm_more.BY_DATE) | SPEC_ID, "fm_gap": {k for k in SPEC_DATE if k.split("__")[0] not in fm_more.BY_DATE}}.get(sys.argv[1], set())
+for k in MINE:                                # 規格有、但一個檔案都沒有的資料集也要列出
+    kind = "by_id" if k in SPEC_ID else "by_date"
+    groups.setdefault((kind, k), [])
 out = {}
 for (kind, key), names in sorted(groups.items()):
     R = {"kind": kind, "files": 0, "manifest_last_fail": [], "missing_file": [], "bad_status": [], "bad_rows": 0, "bad_examples": [],
@@ -67,7 +77,9 @@ for (kind, key), names in sorted(groups.items()):
                 R["empty"].append(c)
     if kind == "by_date":
         have = sorted(n.split("__")[-1][1:] for n in names if os.path.exists(os.path.join(RAW, n + ".json.gz")))
-        start = have[0] if have else None
+        start = SPEC_DATE.get(key)
+        if start is None:
+            R["not_in_spec"] = True; start = have[0] if have else None
         R["expected_days"] = len([d for d in TD if start and d >= start])
         R["missing_days"] = [d for d in TD if start and d >= start and d not in set(have)]
         ne = sorted(set(have) - set(R["empty"]))
@@ -78,6 +90,11 @@ for (kind, key), names in sorted(groups.items()):
         del R["empty"]
     elif kind == "by_id":
         R["empty_ids"] = len(R["empty"]); R["empty"] = R["empty"][:20]
+        got = {n.split("__", 1)[1] for n in names if os.path.exists(os.path.join(RAW, n + ".json.gz"))}
+        if EXP_IDS is None:
+            R["expected_ids"] = "未知：缺 fm_more/universe.json"
+        else:
+            R["expected_ids"] = len(EXP_IDS); R["missing_ids"] = sorted(EXP_IDS - got); R["extra_ids"] = sorted(got - EXP_IDS)
     R["rows_by_year"] = dict(sorted(R["rows_by_year"].items()))
     out[key] = R
 json.dump(out, open(os.path.join(D, "completeness_qc.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)

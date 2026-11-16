@@ -26,6 +26,12 @@ import cal_util   # 2026-11-16：日曆與截止日改為共用，讓每日增�
 DAYS = [d for d in cal_util.trading_days() if "2008-01-02" <= d <= cal_util.last_closed_day()]
 
 
+def have(kind, d):
+    """已抓：.json.gz（本程式寫的）或 .json（雲端備份還原的未壓縮原檔，已由 verify_restore 核對 SHA-256）。"""
+    b = os.path.join(RAW, f"{kind}_{d}.json")
+    return os.path.exists(b + ".gz") or os.path.exists(b)
+
+
 def get(url):
     with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"}), timeout=60) as r:
         return r.read()
@@ -70,27 +76,36 @@ def fetch_day(kind, d):
 
 def fetch_delisted():
     """終止上櫃公司：網站用伺服器分頁（paging-size／paging-offset，見網站 tables.js 的 #k）。一年一次查 200 筆，
-    回傳的 totalCount 必須等於實際筆數，否則中止（不靜默截斷）。"""
-    done = os.path.join(RAW, "delist_all.json.gz")
-    if os.path.exists(done):
-        return
+    回傳的 totalCount 必須等於實際筆數，否則中止（不靜默截斷）。
+    2026-11-16 依 Codex 審查修正：每年的原始回應原樣存檔（delist_<年>.json.gz，manifest 雜湊可驗）；
+    過去年份已存就跳過，「今年」每次執行都重抓並以抓取日命名另存（delist_<年>__F<日期>），名單會隨時間增加；
+    年份上限隨今天延伸。delist_all.json.gz 每次由各年最新原始回應重建。"""
+    today = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).date()
     allrows, pages = [], []
-    for y in range(2026, 1999, -1):
+    for y in range(today.year, 1999, -1):
+        name = f"delist_{y}" if y < today.year else f"delist_{y}__F{today.isoformat()}"
+        path = os.path.join(RAW, name + ".json.gz")
         url = API + f"company/deListed?date={y}&code=&reason=-1&paging-table=0&paging-size=200&paging-offset=0&paging-order=0&paging-dir=asc&response=json"
-        body = get(url); js = json.loads(body)
-        rows = js.get("data") or []; total = js.get("totalCount")
-        assert js.get("stat") == "ok" and total == len(rows) and total < 200, f"{y}: totalCount {total} ≠ 實際 {len(rows)}"
+        if os.path.exists(path):
+            body = gzip.decompress(open(path, "rb").read())
+        else:
+            body = get(url)
+            js = json.loads(body)
+            rows = js.get("data") or []; total = js.get("totalCount")
+            assert js.get("stat") == "ok" and total == len(rows) and total < 200, f"{y}: totalCount {total} ≠ 實際 {len(rows)}"
+            tmp = path + ".part"; open(tmp, "wb").write(gzip.compress(body, 6)); os.replace(tmp, path)
+            log({"name": name, "kind": "delist", "date": str(y), "ok": True, "rows": len(rows), "total": total, "url": url,
+                 "sha256": hashlib.sha256(body).hexdigest(), "fetched_utc": datetime.datetime.now(datetime.timezone.utc).isoformat()})
+            time.sleep(PACE)
+        js = json.loads(body); rows = js.get("data") or []
         fields = ["股票代號", "公司名稱", "終止上櫃日期", "終止上櫃原因", "公司資料網址"]
         assert all(len(r) == len(fields) for r in rows), y
         allrows += [dict(zip(fields, r), 查詢年度=y) for r in rows]
-        pages.append({"year": y, "url": url, "sha256": hashlib.sha256(body).hexdigest(), "rows": len(rows), "total": total})
-        log({"name": f"delist_{y}", "kind": "delist", "date": str(y), "ok": True, "rows": len(rows), "total": total, "url": url,
-             "sha256": hashlib.sha256(body).hexdigest(), "fetched_utc": datetime.datetime.now(datetime.timezone.utc).isoformat()})
-        time.sleep(PACE)
+        pages.append({"year": y, "file": name, "sha256": hashlib.sha256(body).hexdigest(), "rows": len(rows)})
     codes = [r["股票代號"] for r in allrows]
-    meta = {"fetched_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(), "pages": pages, "rows": len(allrows),
-            "distinct_codes": len(set(codes)), "note": "日期為民國年-月-日；同一代號可能多次出現（例：先轉上市再…），不去重"}
-    tmp = done + ".part"
+    meta = {"built_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(), "pages": pages, "rows": len(allrows),
+            "distinct_codes": len(set(codes)), "note": "由各年原始回應重建；日期為民國年-月-日；同一代號可能多次出現，不去重"}
+    done = os.path.join(RAW, "delist_all.json.gz"); tmp = done + ".part"
     open(tmp, "wb").write(gzip.compress(json.dumps({"meta": meta, "data": allrows}, ensure_ascii=False).encode("utf-8"), 6)); os.replace(tmp, done)
     print("delist", meta["rows"], "rows", meta["distinct_codes"], "codes", flush=True)
 
@@ -98,7 +113,7 @@ def fetch_delisted():
 if __name__ == "__main__":
     fetch_delisted()
     kinds = sys.argv[1:] or ["insti", "margin", "sbl"]
-    todo = [(k, d) for d in reversed(DAYS) for k in kinds if d >= START[k] and not os.path.exists(os.path.join(RAW, f"{k}_{d}.json.gz"))]
+    todo = [(k, d) for d in reversed(DAYS) for k in kinds if d >= START[k] and not have(k, d)]
     print("todo", len(todo), flush=True)
     n = 0
     for k, d in todo:
@@ -106,4 +121,6 @@ if __name__ == "__main__":
         if not r["ok"] or n % 300 == 0:
             print(n, k, d, r.get("ok"), r.get("rows"), r.get("error", ""), flush=True)
         time.sleep(PACE)
-    print("ALL DONE", flush=True)
+    fails = sum(1 for k, d in todo if not have(k, d))
+    print("ALL DONE" if not fails else f"FINISHED WITH {fails} FAILURES", flush=True)
+    sys.exit(1 if fails else 0)                      # 有失敗就以非零結束碼結束，執行器據此不宣告完成

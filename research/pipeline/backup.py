@@ -5,8 +5,11 @@ python backup.py run    掃描 TS_DATA（略過 _restore、_backup），把「�
                         <雲端硬碟>/02_每日增量備份/<YYYYMMDD_HHMM>_pc/，再核對複本 SHA-256，最後才更新帳本。
 python backup.py seed   把目前 TS_DATA 內的檔案記為「已備份」（只用在剛從雲端硬碟還原、內容與備份相同時）。
 python backup.py status 本機檔數、帳本涵蓋數、未備份數。
+python backup.py confirm <批次> <bytes>   雲端工作階段用雲端硬碟 API 確認該批次檔案已上傳且大小相符後，記為「遠端已確認」。
 帳本：<TS_DATA>/_backup/ledger.json（路徑 → [大小, mtime_ns, sha256, 備份批次]）。
-不刪除任何檔案；雲端硬碟不分卷（由電腦版自動上傳）。
+批次紀錄：<TS_DATA>/_backup/batches.jsonl（批次、封存 SHA-256、大小、狀態：copied_to_sync_folder → remote_confirmed）。
+不刪除任何檔案；本機封存永久保留在 _backup/archives/（遠端確認前它是唯一確定存在的副本，2026-11-16 Codex 審查 B10）。
+批次名含秒與隨機碼，已存在就停止，絕不覆寫已發布的備份（B09）。雲端硬碟不分卷（由電腦版自動上傳）。
 """
 import datetime, hashlib, json, os, shutil, sys, tarfile
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
@@ -67,13 +70,40 @@ def changed(led):
 
 
 def seed(exclude=()):
-    """exclude：不記為已備份的相對路徑前綴（例：twse_pc/pit_raw 是電腦原檔，雲端只有 CSV 版，需真的備份）。"""
-    led = load(); n = 0
+    """把「與已驗證還原樹（_restore/tree，來自 SHA-256 相符的雲端封存）逐位元組相同」的檔案記為已備份。
+    還原樹中找不到或內容不同的檔案一律不記（之後由 run 真的備份）。exclude：不記的相對路徑前綴。"""
+    tree = os.path.join(paths.DATA, "_restore", "tree")
+    if not os.path.isdir(tree):
+        raise SystemExit("找不到已驗證的還原樹 _restore/tree；不能未經比對就宣告已備份（Codex 審查 B10）。")
+    led = load(); n = skipped = 0
     for rel, p, size, mt, s in changed(led):
         if any(rel.startswith(x.rstrip("/") + "/") for x in exclude):
             continue
+        src = os.path.join(tree, rel)
+        if not os.path.exists(src) or sha(src) != s:
+            skipped += 1; continue
         led[rel] = [size, mt, s, "restored_from_drive"]; n += 1
-    save(led); print(f"已記為已備份：{n} 檔；帳本共 {len(led)} 檔")
+    save(led); print(f"已記為已備份：{n} 檔（與還原樹相同）；未記 {skipped} 檔（需真的備份）；帳本共 {len(led)} 檔")
+
+
+BATCHES = os.path.join(BK, "batches.jsonl")
+
+
+def batch_log(rec):
+    rec["utc"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    with open(BATCHES, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+
+def confirm(tag, nbytes):
+    recs = [json.loads(l) for l in open(BATCHES, encoding="utf-8")] if os.path.exists(BATCHES) else []
+    mine = [r for r in recs if r.get("tag") == tag]
+    if not mine:
+        raise SystemExit(f"沒有批次 {tag}")
+    if int(nbytes) != mine[0]["bytes"]:
+        raise SystemExit(f"遠端大小 {nbytes} ≠ 本機 {mine[0]['bytes']}，不確認")
+    batch_log({"tag": tag, "state": "remote_confirmed", "bytes": int(nbytes), "sha256": mine[0]["sha256"]})
+    print(f"{tag} 已記為遠端已確認")
 
 
 def lock():
@@ -105,9 +135,11 @@ def _run():
     todo = changed(led)
     if not todo:
         print("沒有新增或變更的檔案，不需備份。"); return
-    tag = datetime.datetime.now(TPE).strftime("%Y%m%d_%H%M") + "_pc"
-    os.makedirs(BK, exist_ok=True)
-    local = os.path.join(BK, f"incr_{tag}.tar.xz")
+    tag = datetime.datetime.now(TPE).strftime("%Y%m%d_%H%M%S") + "_" + os.urandom(2).hex() + "_pc"
+    arcdir = os.path.join(BK, "archives"); os.makedirs(arcdir, exist_ok=True)
+    local = os.path.join(arcdir, f"incr_{tag}.tar.xz")
+    if os.path.exists(local):
+        raise SystemExit(f"批次 {tag} 已存在，停止（不覆寫）")
     # 抓取進行中 manifest.jsonl 會持續追加：每檔只讀一次，用「實際打包的位元組」計算 SHA-256 與大小，
     # 封存內容與帳本永遠一致；打包後檔案又變動的，下次備份會因 SHA-256 不同再收一次。
     import io
@@ -137,7 +169,7 @@ def _run():
     if seen != len(todo):
         raise SystemExit(f"備份驗證失敗：封存內 {seen} 檔，應為 {len(todo)} 檔。")
     arc_sha = sha(local); size = os.path.getsize(local)
-    dst_dir = os.path.join(DEST, tag); os.makedirs(dst_dir, exist_ok=True)
+    dst_dir = os.path.join(DEST, tag); os.makedirs(dst_dir, exist_ok=False)   # 已存在就丟例外，不覆寫
     dst = os.path.join(dst_dir, os.path.basename(local))
     shutil.copyfile(local, dst)
     if sha(dst) != arc_sha:
@@ -154,8 +186,10 @@ def _run():
     for rel, p, sz, mt, s in todo:
         led[rel] = [sz, mt, s, tag]
     save(led)
-    os.remove(local)
-    print(f"備份完成：{tag}，{len(todo)} 檔，{size:,} bytes，sha256 {arc_sha}，已驗證可還原；帳本共 {len(led)} 檔")
+    batch_log({"tag": tag, "state": "copied_to_sync_folder", "files": len(todo), "bytes": size, "sha256": arc_sha,
+               "local": local, "sync_copy": dst})
+    print(f"備份完成：{tag}，{len(todo)} 檔，{size:,} bytes，sha256 {arc_sha}，已驗證可還原；本機封存保留於 {local}；"
+          f"狀態＝已放入同步資料夾（遠端尚待確認）；帳本共 {len(led)} 檔")
 
 
 def status():
@@ -165,11 +199,18 @@ def status():
         e = led.get(rel); st = os.stat(p)
         if not e or e[0] != st.st_size or e[1] != st.st_mtime_ns:
             pend += 1
-    print(f"本機檔數 {n}；帳本涵蓋 {len(led)}；疑似未備份 {pend}")
+    st = {}
+    if os.path.exists(BATCHES):
+        for l in open(BATCHES, encoding="utf-8"):
+            r = json.loads(l); st[r["tag"]] = r["state"]
+    unconf = sorted(t for t, v in st.items() if v != "remote_confirmed")
+    print(f"本機檔數 {n}；帳本涵蓋 {len(led)}；疑似未備份 {pend}；批次 {len(st)}，遠端未確認 {len(unconf)}：{unconf[-10:]}")
 
 
 if __name__ == "__main__":
     if sys.argv[1] == "seed":
         seed(sys.argv[2:])
+    elif sys.argv[1] == "confirm":
+        confirm(sys.argv[2], sys.argv[3])
     else:
         {"run": run, "status": status}[sys.argv[1]]()

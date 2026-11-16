@@ -6,15 +6,16 @@
   - 大盤層級資料（fm_market.py 的序列）：每次查當年視窗，存成以抓取日命名的新檔。
   - 交易日曆：先重抓當年 TaiwanStockTradingDate 決定哪些日子要抓；只抓台北時間 21:30 以後（融資融券 21:30 才公布）已結束的交易日。
 原樣保存（gzip）＋manifest（網址、時間、SHA-256、筆數）；抓不到記 ok=False，不補、不猜；可重跑（已存檔者跳過）。
-注意：還原股價（PriceAdj）每日檔是「該日當時」的還原值；之後一有除權息，FinMind 會整段重算歷史，
-      訓練前須以代號重抓完整還原序列（不能把各日檔直接接起來）。
+注意：還原股價（PriceAdj）每日檔是「該日當時」的還原值，只作核對用；研究庫依總計畫 C2 用原始價＋當時已知的公司行動自行還原。
+2026-11-16 依 Codex 審查修正：逐日資料驗證每列日期＝查詢日；0 列不立即定案（10 個交易日內每次重查）；HTTP 402 例外也等待；
+      交易日改用全期日曆（跨年不漏）。
 金鑰：雲端由代理注入；電腦上用環境變數 FINMIND_TOKEN（finmind_auth.py）。每次請求間隔 1 秒。
 2026-11-16 交接：此檔的 Windows 排程請設在台北 23:37（工作排程器），跑完再跑備份。"""
 import os, sys, json, gzip, time, hashlib, datetime, urllib.request
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
 import paths
 DATA = paths.DATA                           # 資料根目錄（環境變數 TS_DATA），不寫進程式庫
-import finmind_auth
+import finmind_auth, cal_util
 OUT = os.path.join(DATA, "fm_daily"); RAW = os.path.join(OUT, "raw"); MAN = os.path.join(OUT, "manifest.jsonl")
 os.makedirs(RAW, exist_ok=True)
 API = "https://api.finmindtrade.com/api/v4/data?dataset={ds}&start_date={a}&end_date={b}"
@@ -57,24 +58,38 @@ def fetch(url):
         except Exception as e:
             d = {"status": None, "msg": str(e)[:200]}
             body = b""
+            if "402" in str(e):                       # HTTP 402（額度用完）走例外路徑時也要等 15 分鐘（Codex 審查 I06）
+                time.sleep(900); continue
         time.sleep(10 * (i + 1))
     return False, body, d
 
 
-def save(name, url, kind):
+EMPTY_CONFIRM_DAYS = 10   # 逐日資料回 0 列時先不定案；超過 10 個交易日仍是 0 列才存成「確認無資料」（Codex 審查 B13）
+
+
+def save(name, url, kind, want_date=None, empty_final=True):
     path = os.path.join(RAW, name + ".json.gz")
     if os.path.exists(path):
         return None
     ok, body, d = fetch(url)
-    rec = {"ok": ok, "name": name, "kind": kind, "url": url, "rows": len(d.get("data") or []) if ok else None,
-           "status": d.get("status"), "msg": None if ok else str(d.get("msg"))[:200],
+    rows = (d.get("data") or []) if ok else []
+    err = None
+    if ok and want_date is not None:              # 逐日資料：每列日期必須等於查詢日
+        bad = [r.get("date") for r in rows if str(r.get("date"))[:10] != want_date]
+        if bad:
+            ok, err = False, f"{len(bad)} 列日期 ≠ {want_date}（例 {bad[0]}）"
+    provisional = ok and not rows and not empty_final
+    rec = {"ok": ok, "name": name, "kind": kind, "url": url, "rows": len(rows) if ok else None,
+           "status": d.get("status"), "msg": err or (None if ok else str(d.get("msg"))[:200]),
+           "empty_provisional": provisional or None,
            "fetched_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
            "sha256": hashlib.sha256(body).hexdigest() if body else None, "source": "FinMind (third-party)"}
-    if ok:
+    keep = ok and not provisional                 # 暫時的 0 列不存檔，下次再查
+    if keep:
         open(path + ".part", "wb").write(gzip.compress(body, 6))
     with open(MAN, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    if ok:
+    if keep:
         os.replace(path + ".part", path)
     time.sleep(1.0)
     return rec
@@ -82,23 +97,20 @@ def save(name, url, kind):
 
 def main():
     now = datetime.datetime.now(TPE); today = now.date().isoformat(); y = now.year
-    ok, body, d = fetch(API.format(ds="TaiwanStockTradingDate", a=f"{y}-01-01", b=f"{y}-12-31"))
-    if not ok:
-        raise SystemExit(f"交易日曆抓取失敗：{d.get('msg')}")
-    cal = sorted(x["date"] for x in d["data"])
-    json.dump({"year": y, "fetched_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(), "dates": cal},
-              open(os.path.join(OUT, "trading_dates.json"), "w"))
-    cutoff = today if now.hour * 60 + now.minute >= 21 * 60 + 30 else (now.date() - datetime.timedelta(days=1)).isoformat()
+    # 用全期交易日曆（cal_util，跨年也會補回之前漏抓的日子；Codex 審查 B14），從 FROM 到最新已收盤交易日全部檢查一次
+    cal = cal_util.trading_days(); cutoff = cal_util.last_closed_day()
     days = [x for x in cal if FROM <= x <= cutoff]
+    recent = set(days[-EMPTY_CONFIRM_DAYS:])
     print("待抓交易日", days, flush=True)
     stat = {"days": len(days), "new_files": 0, "failed": 0, "rows": 0}
     for day in days:
         for ds in DAILY:
-            r = save(f"{ds}__D{day}", API.format(ds=ds, a=day, b=day), "daily")
+            r = save(f"{ds}__D{day}", API.format(ds=ds, a=day, b=day), "daily", want_date=day, empty_final=day not in recent)
             if r:
                 stat["new_files"] += r["ok"]; stat["failed"] += not r["ok"]; stat["rows"] += r["rows"] or 0
         for ds, did in DAILY_ID:
-            r = save(f"{ds}__{did}__D{day}", API.format(ds=ds, a=day, b=day) + f"&data_id={did}", "daily")
+            r = save(f"{ds}__{did}__D{day}", API.format(ds=ds, a=day, b=day) + f"&data_id={did}", "daily", want_date=day,
+                     empty_final=day not in recent)
             if r:
                 stat["new_files"] += r["ok"]; stat["failed"] += not r["ok"]; stat["rows"] += r["rows"] or 0
     m0 = now.date().replace(day=1); months = []

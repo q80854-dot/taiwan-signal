@@ -26,11 +26,15 @@ SETS = [
     ("02_每日增量備份/20261114_1213", "incr_20261114_1213.tar.xz", "r:xz"),
     ("02_每日增量備份/20261114_2337", "incr_20261114_2337.tar.xz", "r:xz"),
     ("02_每日增量備份/20261116_0104", "incr_20261116_0104.tar.xz", "r:xz"),
+    ("02_每日增量備份/20261116_2337", "fm_daily_20261116.tar.xz", "r:xz"),   # 雲端重開後的 11/16 每日資料（fm_daily/）
 ]
+FAILED = []   # 任何一步失敗都記在這裡，程式最後以非零結束碼結束（2026-11-16 Codex 審查 B08）
 PART = re.compile(r"\.p(\d+)(?:_(\d+))?$")
 
 
 def log(rec):
+    if rec.get("ok") is False:
+        FAILED.append(f"{rec.get('step')} {rec.get('set')}")
     rec["utc"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
     os.makedirs(OUT, exist_ok=True)
     with open(LOG, "a", encoding="utf-8") as f:
@@ -58,6 +62,9 @@ def ordered_parts(folder, stem):
             continue
         parts.append(((int(m.group(1)), -1 if m.group(2) is None else int(m.group(2))), n))
     parts.sort()
+    if not parts:
+        problems.append(f"找不到任何分卷：{stem}.p*")
+        return [], problems
     mains = sorted({k[0] for k, _ in parts})
     if mains != list(range(len(mains))):
         problems.append(f"主編號不連續：缺 {sorted(set(range(max(mains) + 1)) - set(mains)) if mains else '全部'}")
@@ -89,7 +96,12 @@ def merge():
                         h.update(b); out.write(b); size += len(b)
         got = h.hexdigest()
         ok = want is not None and got == want
-        os.replace(tmp, dst)
+        if ok:
+            os.replace(tmp, dst)                      # 只有 SHA-256 與 README 相符才成為正式封存
+        else:
+            os.replace(tmp, dst + ".UNVERIFIED")      # 不相符：留作調查，不得解壓（尾卷缺失也會在這裡被抓到）
+            if os.path.exists(dst):
+                os.remove(dst)                        # 舊的正式檔若存在也撤下，避免 extract 用到過期檔
         log({"step": "merge", "set": rel, "parts": len(names), "first": names[0], "last": names[-1],
              "bytes": size, "sha256": got, "expected": want, "readme": readme, "ok": ok})
 
@@ -107,10 +119,25 @@ def listing():
         log({"step": "list", "set": rel, "files": files, "bytes": size, "top": dict(sorted(tops.items()))})
 
 
+def file_sha(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
 def extract():
+    """解壓前重新核對每個封存的完整 SHA-256（與雲端硬碟 README 比對）；不符或缺檔就停止，不解後面的增量（順序不可跳）。"""
     os.makedirs(TREE, exist_ok=True)
     for rel, stem, mode in SETS:
         p = os.path.join(ARC, stem)
+        want, _ = expected_sha(os.path.join(DRIVE, rel))
+        got = file_sha(p) if os.path.exists(p) else None
+        if want is None or got != want:
+            log({"step": "extract", "set": rel, "ok": False, "sha256": got, "expected": want,
+                 "msg": "封存不存在或 SHA-256 不符，停止解壓（後續增量不能跳過前面的版本）"})
+            break
         n = 0
         with tarfile.open(p, mode) as t:
             for m in t:
@@ -125,6 +152,8 @@ def pc():
     import zipfile
     cands = [os.path.join(DRIVE, "03_電腦抓取_官方資料", "pit_parts_2008起_20261115"), os.path.join(DRIVE, "pit_parts_2008起_20261115")]
     folder = next((c for c in cands if os.path.isdir(c)), None)
+    if folder is None:
+        log({"step": "pc_merge", "set": "pit_parts", "ok": False, "msg": "找不到 pit_parts 資料夾"}); return
     want = {}
     for l in open(os.path.join(folder, "parts_sha256.txt"), encoding="utf-8"):
         f = l.split()
@@ -141,9 +170,9 @@ def pc():
             if want.get(n) != (len(b), hashlib.sha256(b).hexdigest()):
                 bad.append(n)
             h.update(b); out.write(b)
-    os.replace(dst + ".part", dst)
-    whole_ok = want.get("WHOLE") == (os.path.getsize(dst), h.hexdigest())
+    whole_ok = want.get("WHOLE") == (os.path.getsize(dst + ".part"), h.hexdigest())
     ok = not problems and not bad and whole_ok and len(names) == len(want) - 1
+    os.replace(dst + ".part", dst if ok else dst + ".UNVERIFIED")
     log({"step": "pc_merge", "set": os.path.relpath(folder, DRIVE), "parts": len(names), "bad_parts": bad, "problems": problems,
          "sha256": h.hexdigest(), "expected": want.get("WHOLE", (None, None))[1], "ok": ok})
     if ok:
@@ -168,3 +197,6 @@ def pc():
 
 if __name__ == "__main__":
     {"merge": merge, "list": listing, "extract": extract, "pc": pc}[sys.argv[1]]()
+    if FAILED:
+        print("失敗：", FAILED, flush=True)
+        sys.exit(1)

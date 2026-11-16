@@ -69,12 +69,33 @@ def save(name, url, kind, want_date=None):
 
 
 def tickers():
-    t = set()
-    for l in open(os.path.join(DATA, "fm", "manifest.jsonl"), encoding="utf-8"):
-        r = json.loads(l)
-        if r.get("ok") and r.get("dataset") == "TaiwanStockPriceAdj":
-            t.add(r["ticker"])
-    return sorted(t)
+    """應抓代號＝下列來源的聯集（不只用「還原價抓成功」的代號，避免來源失敗的證券從分母消失；Codex 審查 B06）：
+    fm 主歷史 PriceAdj 抓成功的代號、FinMind TaiwanStockInfo（上市／上櫃，排除興櫃與大盤指數）、TaiwanStockDelisting（全部下市）。
+    各來源與差異寫到 fm_more/universe.json；正式研究母體另由證券生命週期表（總計畫 C4）建立。"""
+    src = {}
+    man = os.path.join(DATA, "fm", "manifest.jsonl")
+    if os.path.exists(man):
+        for l in open(man, encoding="utf-8"):
+            r = json.loads(l)
+            if r.get("ok") and r.get("dataset") == "TaiwanStockPriceAdj":
+                src.setdefault(r["ticker"], set()).add("fm_priceadj")
+    for ds, tag in (("TaiwanStockInfo", "stockinfo"), ("TaiwanStockDelisting", "delisting")):
+        name = f"{ds}__ALL"
+        save(name, API.format(ds=ds), "master")
+        p = os.path.join(RAW, name + ".json.gz")
+        if not os.path.exists(p):
+            raise SystemExit(f"{ds} 抓不到，無法建立應抓代號清單（不縮小分母）")
+        for r in json.load(gzip.open(p)).get("data") or []:
+            if ds == "TaiwanStockInfo" and (r.get("type") not in ("twse", "tpex") or r.get("industry_category") in ("大盤", "Index")):
+                continue
+            src.setdefault(str(r["stock_id"]), set()).add(tag)
+    out = {k: sorted(v) for k, v in sorted(src.items())}
+    json.dump({"generated_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(), "count": len(out),
+               "by_source": {t: sum(t in v for v in out.values()) for t in ("fm_priceadj", "stockinfo", "delisting")},
+               "only_priceadj": [k for k, v in out.items() if v == ["fm_priceadj"]][:200],
+               "missing_from_priceadj": [k for k, v in out.items() if "fm_priceadj" not in v],
+               "tickers": out}, open(os.path.join(OUT, "universe.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=0)
+    return sorted(out)
 
 
 def main():
@@ -96,7 +117,8 @@ def main():
                 n += 1; fail += not r["ok"]
                 if not r["ok"] or n % 500 == 0:
                     print(n, ds, d, r["ok"], r["rows"], r["msg"] or "", flush=True)
-    print("ALL DONE", n, "新檔", "失敗", fail, flush=True)
+    print("ALL DONE" if not fail else "FINISHED WITH FAILURES", n, "新檔", "失敗", fail, flush=True)
+    sys.exit(1 if fail else 0)                  # 有失敗就以非零結束碼結束（執行器據此不宣告完成）
 
 
 if __name__ == "__main__":

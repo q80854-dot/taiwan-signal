@@ -40,7 +40,8 @@ def main():
                 n += 1; fail += not r["ok"]
                 if not r["ok"] or n % 500 == 0:
                     print(n, ds, d, r["ok"], r["rows"], r["msg"] or "", flush=True)
-    print("ALL DONE", n, "新檔", "失敗", fail, flush=True)
+    print("ALL DONE" if not fail else "FINISHED WITH FAILURES", n, "新檔", "失敗", fail, flush=True)
+    sys.exit(1 if fail else 0)                  # 有失敗就以非零結束碼結束（執行器據此不宣告完成）
 
 
 if __name__ == "__main__":
