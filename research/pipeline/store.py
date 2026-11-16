@@ -1,0 +1,118 @@
+"""原始資料存放與「驗證式續跑」共用模組（2026-11-17，Codex 計畫審查第 2 輪 R05／R06）。
+
+一個請求（name）算「已完成」必須同時成立：
+  1. 檔案存在（<raw>/<name>.json.gz，或雲端備份還原的未壓縮 <raw>/<name>.json）；
+  2. manifest 中該 name 的最後一筆紀錄 ok=true；
+  3. 檔案內容（.gz 先解壓）的 SHA-256 ＝ 該紀錄的 sha256；
+  4. 內容通過資料集專屬的驗證函式（例如逐日資料每列日期＝查詢日）。
+不合格的既有檔案搬到 <raw>/_quarantine/（保留、不刪），再重抓。
+
+紀錄的 state 欄位（ok=true 時）：
+  validated        有資料且通過驗證
+  empty_unresolved 來源回傳 0 列並已原樣保存；不等於「確認無資料」，QC 一律列為待解缺口，
+                   只有人工審查清單 confirmed_no_data.json（含理由與證據）才能把它改判為確認無資料
+紀錄的 state 欄位（ok=false 時）：
+  pending_empty    近期（觀察窗內）回傳 0 列：原始回應存到 <raw>/_pending/ 作證據，不寫正式檔，下次再查
+  failed           連線或驗證失敗（msg 說明原因）
+"""
+import gzip, hashlib, json, os, datetime
+
+
+def now_utc():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+def raw_path(raw, name):
+    """回傳既有檔案路徑（.json.gz 優先，其次還原的 .json）；都沒有回傳 None。"""
+    for ext in (".json.gz", ".json"):
+        p = os.path.join(raw, name + ext)
+        if os.path.exists(p):
+            return p
+    return None
+
+
+def read_bytes(p):
+    b = open(p, "rb").read()
+    return gzip.decompress(b) if p.endswith(".gz") else b
+
+
+class Manifest:
+    """manifest.jsonl 的讀寫；last[name] 為最後一筆紀錄。單一寫入者（由執行器保證同一資料夾不同時跑兩支程式）。"""
+
+    def __init__(self, path):
+        self.path = path
+        self.last = {}
+        if os.path.exists(path):
+            for l in open(path, encoding="utf-8-sig"):
+                l = l.strip()
+                if l:
+                    r = json.loads(l)
+                    if r.get("name"):
+                        self.last[r["name"]] = r
+
+    def append(self, rec):
+        rec.setdefault("fetched_utc", now_utc())
+        with open(self.path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        self.last[rec["name"]] = rec
+
+
+def check_existing(raw, name, man, validate):
+    """回傳 (狀態, 說明)：done＝已完成；missing＝沒有檔案；invalid＝有檔但不合格（已搬到 _quarantine）。
+    validate(bytes) -> None 或錯誤字串。"""
+    p = raw_path(raw, name)
+    rec = man.last.get(name)
+    if p is None:
+        return "missing", None
+    why = None
+    if not rec or not rec.get("ok"):
+        why = "manifest 最後一筆不是 ok"
+    else:
+        try:
+            body = read_bytes(p)
+        except Exception as e:
+            body, why = None, f"讀取失敗：{str(e)[:120]}"
+        if body is not None:
+            if not rec.get("sha256") or hashlib.sha256(body).hexdigest() != rec["sha256"]:
+                why = "SHA-256 與 manifest 不符"
+            else:
+                why = validate(body)
+    if why is None:
+        return "done", None
+    q = os.path.join(raw, "_quarantine"); os.makedirs(q, exist_ok=True)
+    dst = os.path.join(q, os.path.basename(p) + "." + datetime.datetime.now().strftime("%Y%m%d%H%M%S"))
+    os.replace(p, dst)
+    man.append({"name": name, "ok": False, "state": "quarantined", "msg": why, "moved_to": os.path.relpath(dst, raw)})
+    return "invalid", why
+
+
+def write_raw(raw, name, body):
+    """原子寫入正式檔（先 .part 再改名）。"""
+    p = os.path.join(raw, name + ".json.gz")
+    open(p + ".part", "wb").write(gzip.compress(body, 6))
+    os.replace(p + ".part", p)
+    return p
+
+
+def write_pending(raw, name, body):
+    d = os.path.join(raw, "_pending"); os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, f"{name}__F{datetime.datetime.now(datetime.timezone.utc):%Y%m%dT%H%M%SZ}.json.gz")
+    open(p + ".part", "wb").write(gzip.compress(body, 6)); os.replace(p + ".part", p)
+    return p
+
+
+def finmind_validator(want_date=None):
+    """FinMind 回應驗證：status=200、data 為陣列；逐日資料每列 date[:10]＝查詢日。"""
+    def v(body):
+        try:
+            d = json.loads(body)
+        except Exception:
+            return "不是合法 JSON"
+        if d.get("status") != 200 or not isinstance(d.get("data"), list):
+            return f"status {d.get('status')} 或 data 不是陣列"
+        if want_date is not None:
+            bad = [r.get("date") for r in d["data"] if str(r.get("date"))[:10] != want_date]
+            if bad:
+                return f"{len(bad)} 列日期 ≠ {want_date}（例 {bad[0]}）"
+        return None
+    return v

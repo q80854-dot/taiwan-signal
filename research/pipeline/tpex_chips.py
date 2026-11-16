@@ -26,12 +26,6 @@ import cal_util   # 2026-11-16：日曆與截止日改為共用，讓每日增�
 DAYS = [d for d in cal_util.trading_days() if "2008-01-02" <= d <= cal_util.last_closed_day()]
 
 
-def have(kind, d):
-    """已抓：.json.gz（本程式寫的）或 .json（雲端備份還原的未壓縮原檔，已由 verify_restore 核對 SHA-256）。"""
-    b = os.path.join(RAW, f"{kind}_{d}.json")
-    return os.path.exists(b + ".gz") or os.path.exists(b)
-
-
 def get(url):
     with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"}), timeout=60) as r:
         return r.read()
@@ -40,38 +34,6 @@ def get(url):
 def log(rec):
     with open(MAN, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-
-
-def fetch_day(kind, d):
-    url = API + EP[kind].format(d=d.replace("-", "/"))
-    rec = {"name": f"{kind}_{d}", "kind": kind, "date": d, "url": url, "source": "TPEx official", "ok": False}
-    for i in range(4):
-        try:
-            body = get(url); js = json.loads(body)
-            tabs = [t for t in (js.get("tables") or []) if t.get("fields")]
-            t = max(tabs, key=lambda x: len(x.get("data") or [])) if tabs else {}
-            n = len(t.get("data") or [])
-            want = f"{int(d[:4]) - 1911}/{d[5:7]}/{d[8:]}"
-            rec.update(fetched_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(), sha256=hashlib.sha256(body).hexdigest(),
-                       stat=js.get("stat"), resp_date=js.get("date"), table_date=t.get("date"), rows=n, total=t.get("totalCount"),
-                       title=t.get("title"), nfields=len(t.get("fields") or []))
-            if js.get("stat") != "ok":
-                rec["error"] = f"stat {js.get('stat')}"
-            elif js.get("date") and js.get("date") != d.replace("-", ""):
-                rec["error"] = f"resp date {js.get('date')}"
-            elif n and t.get("date") and t.get("date") != want:
-                rec["error"] = f"table date {t.get('date')} != {want}"
-            elif t.get("totalCount") is not None and t.get("totalCount") != n:
-                rec["error"] = f"totalCount {t.get('totalCount')} != {n}"
-            else:
-                rec["ok"] = True
-                tmp = os.path.join(RAW, f"{kind}_{d}.json.gz.part")
-                open(tmp, "wb").write(gzip.compress(body, 6)); os.replace(tmp, os.path.join(RAW, f"{kind}_{d}.json.gz"))
-            break
-        except Exception as e:
-            rec["error"] = str(e)[:200]; time.sleep(PACE * (3 + i * 3))
-    log(rec)
-    return rec
 
 
 def fetch_delisted():
@@ -92,14 +54,16 @@ def fetch_delisted():
             body = get(url)
             js = json.loads(body)
             rows = js.get("data") or []; total = js.get("totalCount")
-            assert js.get("stat") == "ok" and total == len(rows) and total < 200, f"{y}: totalCount {total} ≠ 實際 {len(rows)}"
+            if not (js.get("stat") == "ok" and total == len(rows) and total < 200):
+                raise SystemExit(f"{y}: totalCount {total} ≠ 實際 {len(rows)}（不靜默截斷）")
             tmp = path + ".part"; open(tmp, "wb").write(gzip.compress(body, 6)); os.replace(tmp, path)
             log({"name": name, "kind": "delist", "date": str(y), "ok": True, "rows": len(rows), "total": total, "url": url,
                  "sha256": hashlib.sha256(body).hexdigest(), "fetched_utc": datetime.datetime.now(datetime.timezone.utc).isoformat()})
             time.sleep(PACE)
         js = json.loads(body); rows = js.get("data") or []
         fields = ["股票代號", "公司名稱", "終止上櫃日期", "終止上櫃原因", "公司資料網址"]
-        assert all(len(r) == len(fields) for r in rows), y
+        if not all(len(r) == len(fields) for r in rows):
+            raise SystemExit(f"{y}: 欄位數不符")
         allrows += [dict(zip(fields, r), 查詢年度=y) for r in rows]
         pages.append({"year": y, "file": name, "sha256": hashlib.sha256(body).hexdigest(), "rows": len(rows)})
     codes = [r["股票代號"] for r in allrows]
@@ -111,16 +75,8 @@ def fetch_delisted():
 
 
 if __name__ == "__main__":
+    import spec, store, tpex_fetch   # 2026-11-17：逐日資料改用共用的驗證式續跑與標題契約選表（tpex_fetch.py）
     fetch_delisted()
-    kinds = sys.argv[1:] or ["insti", "margin", "sbl"]
-    todo = [(k, d) for d in reversed(DAYS) for k in kinds if d >= START[k] and not have(k, d)]
-    print("todo", len(todo), flush=True)
-    n = 0
-    for k, d in todo:
-        r = fetch_day(k, d); n += 1
-        if not r["ok"] or n % 300 == 0:
-            print(n, k, d, r.get("ok"), r.get("rows"), r.get("error", ""), flush=True)
-        time.sleep(PACE)
-    fails = sum(1 for k, d in todo if not have(k, d))
-    print("ALL DONE" if not fails else f"FINISHED WITH {fails} FAILURES", flush=True)
-    sys.exit(1 if fails else 0)                      # 有失敗就以非零結束碼結束，執行器據此不宣告完成
+    kinds = sys.argv[1:] or list(spec.TPEX["tpex_chips"])
+    man = store.Manifest(MAN)
+    sys.exit(1 if tpex_fetch.run(RAW, man, {k: spec.TPEX["tpex_chips"][k] for k in kinds}, DAYS, PACE) else 0)

@@ -12,52 +12,9 @@ DATA = paths.DATA                           # 資料根目錄（環境變數 TS_
 OUT = os.path.join(DATA, "tpex_daily"); RAW = os.path.join(OUT, "raw"); os.makedirs(RAW, exist_ok=True)
 MAN = os.path.join(OUT, "manifest.jsonl")
 PACE = 3.0
-UA = "taiwan-signal-research/1.0 (personal research; low rate)"
-import cal_util   # 2026-11-16：日曆與截止日改為共用，讓每日增量自動延伸到最新已收盤交易日
+import cal_util, store, tpex_fetch   # 2026-11-17：改用共用的驗證式續跑與標題契約選表（tpex_fetch.py，kind＝otc）
 DAYS = [d for d in cal_util.trading_days() if "2008-01-02" <= d <= cal_util.last_closed_day()]
 
-
-def fetch(d):
-    url = f"https://www.tpex.org.tw/www/zh-tw/afterTrading/otc?date={d.replace('-', '/')}&type=EW&response=json"
-    rec = {"name": f"otc_{d}", "date": d, "url": url, "source": "TPEx official", "ok": False}
-    for i in range(4):
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
-            with urllib.request.urlopen(req, timeout=60) as r:
-                body = r.read()
-            js = json.loads(body)
-            t = (js.get("tables") or [{}])[0]
-            rec.update(fetched_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                       sha256=hashlib.sha256(body).hexdigest(), stat=js.get("stat"),
-                       table_date=t.get("date"), rows=len(t.get("data") or []))
-            # 回應日期必須等於查詢日（民國年），否則視為失敗（避免網站回傳「今天」充數）
-            y, m, dd = d.split("-")
-            want = f"{int(y) - 1911}/{m}/{dd}"
-            if t.get("date") != want:
-                rec["error"] = f"table date {t.get('date')} != {want}"
-            else:
-                rec["ok"] = True
-                tmp = os.path.join(RAW, f"otc_{d}.json.gz.part")
-                open(tmp, "wb").write(gzip.compress(body, 6))
-                os.replace(tmp, os.path.join(RAW, f"otc_{d}.json.gz"))
-            break
-        except Exception as e:
-            rec["error"] = str(e)[:200]
-            time.sleep(PACE * (3 + i * 3))
-    with open(MAN, "a", encoding="utf-8") as f:
-        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    return rec
-
-
 if __name__ == "__main__":
-    # 從雲端備份還原的原檔是未壓縮 .json（已逐檔核對 manifest SHA-256），與新抓的 .json.gz 都算已有
-    todo = [d for d in DAYS if not any(os.path.exists(os.path.join(RAW, f"otc_{d}.json{x}")) for x in (".gz", ""))]
-    print("days", len(DAYS), "todo", len(todo), flush=True)
-    n = 0
-    for d in todo:
-        r = fetch(d)
-        n += 1
-        if not r["ok"] or n % 200 == 0:
-            print(n, d, r.get("ok"), r.get("rows"), r.get("error", ""), flush=True)
-        time.sleep(PACE)
-    print("ALL DONE", flush=True)
+    man = store.Manifest(MAN)
+    sys.exit(1 if tpex_fetch.run(RAW, man, {"otc": "2008-01-02"}, DAYS, PACE) else 0)

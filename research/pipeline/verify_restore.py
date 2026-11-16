@@ -1,63 +1,83 @@
-"""還原後逐檔核對 manifest（2026-11-16，交接說明 §3-3）。只讀不改。
-對每個含 manifest.jsonl 的資料夾：
-  - 每個名稱取「最後一筆」紀錄；ok 的應有檔案，且檔案內容（.gz 先解壓）的 SHA-256 ＝ manifest 記錄。
-  - 列出：manifest ok 數、實際檔數、相符數、SHA-256 不符、manifest ok 但缺檔、有檔但最後一筆不是 ok、有檔但 manifest 沒記錄。
-名稱對應：紀錄有 name → 檔名 name；corp_actions → dataset__ticker；fm（主歷史）→ 用 qc_v3.expected() 的「檔名 ↔ 網址」對應。
-輸出 <TS_DATA>/qc/restore_verify.json；任何不一致都列出，不忽略。
-用法：python verify_restore.py [資料夾相對路徑 …]（不給＝全部）"""
+"""逐檔核對 manifest（2026-11-16 建立；2026-11-17 依 Codex 第 2 輪 R03 重寫）。只讀不改。
+
+每個 manifest.jsonl 獨立核對（不合併不同 manifest）；它對應的檔案夾＝manifest 所在夾的 raw/（若存在且 raw 內沒有自己的 manifest），否則就是所在夾。
+每個名稱取最後一筆紀錄。未通過的項目（任何一項非空就以非零結束碼結束）：
+  sha_mismatch           檔案內容（.gz 先解壓）SHA-256 ≠ 紀錄（同名多格式每一份都驗）
+  read_error             讀檔失敗
+  ok_without_sha         紀錄 ok 但沒有 sha256
+  ok_but_missing_file    紀錄 ok 但找不到檔
+  file_but_last_not_ok   有檔但最後一筆不是 ok
+  last_not_ok_no_file    最後一筆不是 ok 且沒有檔（failed、pending_empty、quarantined…）→ 請求尚未完成
+  file_without_manifest  有原始檔但 manifest 沒有紀錄（衍生產物與報告除外，見 spec.DERIVED_*）
+  manifest_lines_unmapped manifest 列無法對應到檔名
+  empty                  manifest 與檔案都是空的
+  missing_manifest       必要資料夾（REQUIRED）沒有 manifest
+另列（不算失敗）：derived_files（衍生產物）、same_name_multiple_formats（邏輯名稱數與實體檔數分開報告）、states（各狀態計數）。
+名稱對應：紀錄有 name → 檔名；corp_actions → dataset__ticker；fm（主歷史）→ 用 qc_v3.expected() 的「檔名 ↔ 網址」對應。
+輸出 <TS_DATA>/qc/restore_verify.json。用法：python verify_restore.py [manifest 相對路徑 …]（不給＝全部自動發現＋必要清單）"""
 import gzip, hashlib, json, os, sys, collections
 from concurrent.futures import ProcessPoolExecutor
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
-import paths
+import paths, spec
 DATA = paths.DATA
-EXTS = (".json.gz", ".json", ".csv", ".html", ".csv.gz")
+EXTS = (".json.gz", ".json", ".csv.gz", ".csv", ".html")
+SKIP_TOP = {"_restore", "_backup", "qc"}
+REQUIRED = ["fm", "fm/market", "corp_actions", "tpex", "tpex_daily", "tpex_extra", "tpex_chips", "twse_dl",
+            "fm_more", "fm_gap", "fm_daily", "universe"]
+PROBLEMS = ("sha_mismatch", "read_error", "ok_without_sha", "ok_but_missing_file", "file_but_last_not_ok", "last_not_ok_no_file",
+            "file_without_manifest", "manifest_lines_unmapped", "empty", "missing_manifest")
 
 
 def sha_of(p):
     b = open(p, "rb").read()
-    if p.endswith(".gz"):
-        b = gzip.decompress(b)
-    return hashlib.sha256(b).hexdigest()
+    return hashlib.sha256(gzip.decompress(b) if p.endswith(".gz") else b).hexdigest()
 
 
 def job(a):
     name, p, want = a
     try:
-        return name, sha_of(p) == want, None
+        return name, p, sha_of(p) == want, None
     except Exception as e:
-        return name, False, str(e)[:120]
+        return name, p, False, str(e)[:120]
+
+
+def is_derived(stem):
+    return stem in spec.DERIVED_NAMES or stem.startswith(spec.DERIVED_PREFIXES)
+
+
+def files_dir(man_path):
+    d = os.path.dirname(man_path)
+    r = os.path.join(d, "raw")
+    if os.path.basename(d) != "raw" and os.path.isdir(r) and not os.path.exists(os.path.join(r, "manifest.jsonl")):
+        return r
+    return d
 
 
 def index_files(d):
-    out = {}
-    for sub in (d, os.path.join(d, "raw")):
-        if not os.path.isdir(sub):
+    out = collections.defaultdict(list)
+    for n in os.listdir(d):
+        p = os.path.join(d, n)
+        if not os.path.isfile(p) or n == "manifest.jsonl" or n.endswith((".part", ".log", ".txt", ".md")):
             continue
-        for n in os.listdir(sub):
-            p = os.path.join(sub, n)
-            if not os.path.isfile(p) or n in ("manifest.jsonl",) or n.endswith((".part", ".log", ".txt", ".md")):
-                continue
-            for e in EXTS:
-                if n.endswith(e):
-                    out.setdefault(n[: -len(e)], []).append(p)   # 同名不同格式（.json.gz 與 .json）全部都驗，不任意擇一
-                    break
+        for e in EXTS:
+            if n.endswith(e):
+                out[n[: -len(e)]].append(p); break
     return out
 
 
 def fm_url_map():
     sys.path.insert(0, DATA)
-    import qc_v3                                     # 從備份還原的 v3 檢查程式，定義應抓清單
+    import qc_v3                                     # 從備份還原的 v3 檢查程式，定義 fm 主歷史的應抓清單
     exp, _ = qc_v3.expected()
-    return {v[3]: k[:-5] for k, v in exp.items()}   # 網址 → 檔名（去掉 .json）
+    return {v[3]: k[:-5] for k, v in exp.items()}
 
 
-def check(rel, pool):
-    d = os.path.join(DATA, rel)
-    man = os.path.join(d, "manifest.jsonl")
-    if not os.path.exists(man):
-        man = os.path.join(d, "raw", "manifest.jsonl")
-    urlmap = fm_url_map() if rel == "fm" else None
-    last, unmapped = {}, 0
+def check(man_rel, pool):
+    man = os.path.join(DATA, man_rel)
+    owner = os.path.dirname(man_rel).replace("\\", "/")
+    owner = owner[:-4] if owner.endswith("/raw") else owner
+    urlmap = fm_url_map() if owner == "fm" else None
+    last, unmapped, states = {}, 0, collections.Counter()
     for l in open(man, encoding="utf-8-sig"):
         l = l.strip()
         if not l:
@@ -65,7 +85,7 @@ def check(rel, pool):
         r = json.loads(l)
         if r.get("name"):
             k = r["name"]
-        elif rel == "corp_actions":
+        elif owner == "corp_actions":
             k = f"{r['dataset']}__{r['ticker']}"
         elif urlmap is not None:
             k = urlmap.get(r.get("url"))
@@ -74,59 +94,69 @@ def check(rel, pool):
         else:
             unmapped += 1; continue
         last[k] = r
-    files = index_files(d)
+    for r in last.values():
+        states[r.get("state") or ("ok" if r.get("ok") else "not_ok")] += 1
+    fdir = files_dir(man)
+    allf = index_files(fdir)
+    derived = sorted(k for k in allf if is_derived(k) and k not in last)
+    files = {k: v for k, v in allf.items() if k not in derived}
     ok_names = {k for k, r in last.items() if r.get("ok")}
     todo = [(k, p, last[k]["sha256"]) for k in ok_names if k in files and last[k].get("sha256") for p in files[k]]
-    multi = sorted(k for k, v in files.items() if len(v) > 1)
-    no_sha = sorted(k for k in ok_names if k in files and not last[k].get("sha256"))
     bad, err = [], []
-    for name, good, e in pool.map(job, todo, chunksize=64):
+    for name, p, good, e in pool.map(job, todo, chunksize=64):
         if not good:
-            (err if e else bad).append([name, e] if e else name)
-    R = {"manifest_records_unique": len(last), "manifest_ok": len(ok_names), "files": len(files),
-         "sha_checked": len(todo), "sha_match": len(todo) - len(bad) - len(err), "sha_mismatch": sorted(bad), "read_error": err,
-         "ok_without_sha": no_sha, "ok_but_missing_file": sorted(ok_names - set(files)),
+            (err if e else bad).append([os.path.relpath(p, DATA), e] if e else os.path.relpath(p, DATA))
+    R = {"manifest": man_rel, "files_dir": os.path.relpath(fdir, DATA), "names_in_manifest": len(last), "manifest_ok": len(ok_names),
+         "logical_files": len(files), "physical_files": sum(len(v) for v in files.values()), "sha_checked": len(todo),
+         "sha_match": len(todo) - len(bad) - len(err), "states": dict(states),
+         "sha_mismatch": sorted(bad), "read_error": err,
+         "ok_without_sha": sorted(k for k in ok_names if k in files and not last[k].get("sha256")),
+         "ok_but_missing_file": sorted(ok_names - set(files)),
          "file_but_last_not_ok": sorted(k for k in files if k in last and not last[k].get("ok")),
+         "last_not_ok_no_file": sorted(k for k, r in last.items() if not r.get("ok") and k not in files),
          "file_without_manifest": sorted(set(files) - set(last)), "manifest_lines_unmapped": unmapped,
-         "same_name_multiple_formats": multi}
+         "empty": (not last and not files), "derived_files": derived,
+         "same_name_multiple_formats": sorted(k for k, v in files.items() if len(v) > 1)}
     return R
 
 
-PROBLEM_KEYS = ("sha_mismatch", "read_error", "ok_without_sha", "ok_but_missing_file", "file_but_last_not_ok",
-                "file_without_manifest", "manifest_lines_unmapped", "missing_dir")
-
-
 def discover():
-    """自動找出 TS_DATA 內所有含 manifest.jsonl 的資料夾（略過 _restore、_backup），避免固定清單漏掉（Codex 審查 B12）。"""
-    found = set()
-    for root, dirs, files in os.walk(DATA):
+    found = []
+    for root, dirs, fs in os.walk(DATA):
         rel = os.path.relpath(root, DATA).replace("\\", "/")
-        if rel.split("/")[0] in ("_restore", "_backup", "qc"):
+        if rel.split("/")[0] in SKIP_TOP:
             dirs[:] = []; continue
-        if "manifest.jsonl" in files:
-            found.add(rel[:-4] if rel.endswith("/raw") else rel)
-    return found
+        dirs[:] = [d for d in dirs if d not in ("_quarantine", "_pending")]
+        if "manifest.jsonl" in fs:
+            found.append(os.path.join(rel, "manifest.jsonl") if rel != "." else "manifest.jsonl")
+    return sorted(found)
 
 
 def main():
-    required = ["fm", "fm/market", "fm/backer_market", "corp_actions", "tpex", "tpex_daily", "tpex_extra", "twse_dl/raw",
-                            "pc_in/p01", "pc_in/p15", "pc_in/isin_dl/x", "twse_pc/twse_raw", "twse_pc/pit_raw",
-                            "fm_more", "fm_gap", "tpex_chips", "fm_daily"]
-    rels = sys.argv[1:] or sorted(set(required) | discover())
+    mans = sys.argv[1:] or discover()
     out = {}
+    if not sys.argv[1:]:
+        have = {m.rsplit("/", 1)[0][:-4] if m.rsplit("/", 1)[0].endswith("/raw") else m.rsplit("/", 1)[0] for m in mans}
+        for req in REQUIRED:
+            if req not in have:
+                out[req] = {"missing_manifest": True}
+                print(req, "必要資料夾沒有 manifest", flush=True)
     with ProcessPoolExecutor() as pool:
-        for rel in rels:
-            if not os.path.isdir(os.path.join(DATA, rel)):
-                out[rel] = {"missing_dir": True}; print(rel, "資料夾不存在", flush=True); continue
-            R = check(rel, pool); out[rel] = R
-            print(rel, json.dumps({k: (len(v) if isinstance(v, list) else v) for k, v in R.items()}, ensure_ascii=False), flush=True)
+        for m in mans:
+            try:
+                R = check(m, pool)
+            except Exception as e:
+                R = {"read_error": [[m, str(e)[:200]]]}
+            out[m] = R
+            print(m, json.dumps({k: (len(v) if isinstance(v, list) else v) for k, v in R.items() if k not in ("manifest",)}, ensure_ascii=False), flush=True)
     os.makedirs(os.path.join(DATA, "qc"), exist_ok=True)
-    json.dump(out, open(os.path.join(DATA, "qc", "restore_verify.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    bad = {rel: [k for k in PROBLEM_KEYS if R.get(k)] for rel, R in out.items()}
+    tmp = os.path.join(DATA, "qc", "restore_verify.json.part")
+    json.dump(out, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=1); os.replace(tmp, tmp[:-5])
+    bad = {k: [p for p in PROBLEMS if R.get(p)] for k, R in out.items()}
     bad = {k: v for k, v in bad.items() if v}
     if bad:
         print("未通過：", json.dumps(bad, ensure_ascii=False), flush=True)
-        sys.exit(1)                                   # 任何不一致都以非零結束碼結束，執行器據此停止後續步驟
+        sys.exit(1)
     print("全部通過", flush=True)
 
 
