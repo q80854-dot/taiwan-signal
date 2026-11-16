@@ -1,0 +1,8 @@
+﻿# 定時備份（Windows 工作排程器每 2 小時呼叫）：python backup.py run，紀錄附加到 <TS_DATA>\_backup\backup.log
+$u = [Environment]::GetEnvironmentVariable("TS_DATA", "User"); if ($u) { $env:TS_DATA = $u }   # 以使用者環境變數為準
+$env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"
+$Here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$log = Join-Path $env:TS_DATA "_backup\backup.log"
+New-Item -ItemType Directory -Force -Path (Split-Path $log) | Out-Null
+"===== $(Get-Date -Format s)" | Out-File $log -Append -Encoding utf8
+python (Join-Path $Here "backup.py") run *>> $log
