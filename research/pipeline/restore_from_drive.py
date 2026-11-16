@@ -1,122 +1,63 @@
-"""從雲端硬碟（電腦版同步資料夾）還原研究資料到 TS_DATA（2026-11-16）。
+"""從雲端硬碟（電腦版同步資料夾）還原研究資料到 TS_DATA（2026-11-16 建立；2026-11-17 依 Codex 第 2 輪 R01／R02／R08 重寫）。
 
-步驟（依交接說明 §3）：
-  merge   每組分卷依「編號數字」排序串接（p12_0、p12_1 視為 p12 的前後半；三位數編號以數字排序），
-          檢查編號連續、無重複，核對 README 記的完整檔 SHA-256，存到 <TS_DATA>/_restore/archives/。
-  list    列出各封存的頂層目錄與檔數（不解開）。
-  extract 依時間順序解開：11/13 初版 → 11/14 完整 → 增量 1213 → 2337 → 0104（後者覆蓋前者），
-          解到 <TS_DATA>/_restore/tree/（不直接動 TS_DATA 正式目錄，核對後再搬）。
-任何缺卷、編號不連續、SHA-256 不符 → 記錄並停止該組，不拼湊。
-用法：python restore_from_drive.py merge|list|extract
-"""
-import hashlib, json, os, re, sys, tarfile, datetime
+python restore_from_drive.py run       完整還原到「全新空暫存區」，全部驗證通過才產生還原憑證並發布為 _restore/tree_<ID>
+python restore_from_drive.py publish   把已發布還原樹的檔案搬進 TS_DATA（目標已存在且內容相同→略過；內容不同→列衝突、不覆寫、非零結束）
+python restore_from_drive.py list      列出預期封存與遠端狀態（不寫檔）
+
+規則：
+  1. 預期封存清單（名稱、完整 SHA-256、套用順序）寫死在 CLOUD_SETS（來自各 README，已人工核對）；同時讀雲端硬碟 README，
+     與程式內的雜湊不一致就失敗（綁定檔名，不再取「任一 README 的第一個雜湊」）。
+     之後的電腦端 _pc 增量批次自動發現：每批資料夾內 README 的 sha256＋files.jsonl（逐檔清單）＋parent；依批次時間排序。
+  2. 分卷依編號數字排序串接；完整檔 SHA-256 必須相符（尾卷缺失也會在此被抓到）。驗證過的封存放 _restore/archives/<名稱>，
+     已存在且雜湊相符就不重做；新的一次合併失敗只另存 .UNVERIFIED_<時間>，**不刪除既有有效封存**。
+  3. 每次 run 都用全新空暫存區 _restore/staging_<ID>/，依順序解開全部封存（後者覆蓋前者），再處理電腦抓的證交所資料
+     （pit_upload 用 parts_sha256.txt、twse_raw 用 TWSE_RAW_EXPECTED 的檔名與大小、isin 用預期大小；先驗證、再解壓）。
+     任何一步失敗：暫存區寫 FAILED.txt、保留供調查、非零結束；**失敗的暫存區不得用於 seed 或 publish**。
+  4. 全部成功：逐檔計算 SHA-256 寫進 RESTORE_CERT.json（封存鏈、每個封存的雜湊與分卷數、逐檔清單），
+     再把暫存區改名為 _restore/tree_<ID>，CURRENT_TREE.txt 指向它。backup.py seed 只認這份憑證。"""
+import hashlib, json, os, re, sys, tarfile, datetime, zipfile, shutil
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
 import paths
 
 DRIVE = os.environ.get("TS_DRIVE", r"G:\我的雲端硬碟\Taiwan Signal 研究資料庫")
 OUT = os.path.join(paths.DATA, "_restore")
 ARC = os.path.join(OUT, "archives")
-TREE = os.path.join(OUT, "tree")
 LOG = os.path.join(OUT, "restore_log.jsonl")
-
-# 依套用順序排列
-SETS = [
-    ("01_完整備份/備份_20261113_初版", "research_data_20261113.tar.gz", "r:gz"),
-    ("01_完整備份/備份_20261114_抓取中途", "research_data_20261114.tar.xz", "r:xz"),
-    ("02_每日增量備份/20261114_1213", "incr_20261114_1213.tar.xz", "r:xz"),
-    ("02_每日增量備份/20261114_2337", "incr_20261114_2337.tar.xz", "r:xz"),
-    ("02_每日增量備份/20261116_0104", "incr_20261116_0104.tar.xz", "r:xz"),
-    ("02_每日增量備份/20261116_2337", "fm_daily_20261116.tar.xz", "r:xz"),   # 雲端重開後的 11/16 每日資料（fm_daily/）
-]
-FAILED = []   # 任何一步失敗都記在這裡，程式最後以非零結束碼結束（2026-11-16 Codex 審查 B08）
 PART = re.compile(r"\.p(\d+)(?:_(\d+))?$")
+# (雲端硬碟相對資料夾, 封存檔名, tar 模式, 完整檔 SHA-256)；依套用順序
+CLOUD_SETS = [
+    ("01_完整備份/備份_20261113_初版", "research_data_20261113.tar.gz", "r:gz", "5f63c5035a05055b3f729b0001b7718b7b5e5d569c0e5489e1db383c1958c5e2"),
+    ("01_完整備份/備份_20261114_抓取中途", "research_data_20261114.tar.xz", "r:xz", "f9c6807c5e1e6c39716aa717e6b462a5c87584490a6af1ef6e3552b7ceb1ede9"),
+    ("02_每日增量備份/20261114_1213", "incr_20261114_1213.tar.xz", "r:xz", "a818e01b17eb47b675d16c79db09aba8437b94f40cb976e0c73e0e4ed164393e"),
+    ("02_每日增量備份/20261114_2337", "incr_20261114_2337.tar.xz", "r:xz", "6fa009ec966bfde85cdcdfd20ad3f2ece33c2abbca321907c2be5e3ada8f162f"),
+    ("02_每日增量備份/20261116_0104", "incr_20261116_0104.tar.xz", "r:xz", "f48b7bafe4e6f10ec6e7ea53ddfdf54afe1b36727de64953bf57586a640bd0c6"),
+    ("02_每日增量備份/20261116_2337", "fm_daily_20261116.tar.xz", "r:xz", "369f085667dff258d471c7940d2ccde3abb3f9251c3aaf3a0b8452ba1f362b3b"),
+]
+TWSE_RAW_DIR = "03_電腦抓取_官方資料/twse_raw_2008起_分卷_20261114"
+TWSE_RAW_EXPECTED = {   # 檔名 → 位元組數（2026-11-17 由雲端硬碟清單取得）
+    "twse_raw_part01_停牌減資除權息處置注意_2008-2026.zip": 3052323, "twse_raw_part02_零股_2020H2.zip": 1701355,
+    "twse_raw_part03_零股_2021H1.zip": 4327656, "twse_raw_part04_零股_2021H2.zip": 4856788,
+    "twse_raw_part05_零股_2022H1.zip": 4580077, "twse_raw_part06_零股_2022H2.zip": 5081214,
+    "twse_raw_part07_零股_2023H1.zip": 4665947, "twse_raw_part08_零股_2023H2.zip": 5321506,
+    "twse_raw_part09_零股_2024H1.zip": 5155187, "twse_raw_part10_零股_2024H2.zip": 5621211,
+    "twse_raw_part11_零股_2025H1.zip": 5403517, "twse_raw_part12_零股_2025H2.zip": 6096365,
+    "twse_raw_part13_零股_2026H1.zip": 5902311, "twse_raw_part14_零股_2026H2.zip": 4741879,
+    "twse_raw_part15_期交所三大法人_202312-202610.zip": 518158,
+}
+ISIN = ("03_電腦抓取_官方資料/isin_raw.zip", 793291)
+PIT_DIRS = ["03_電腦抓取_官方資料/pit_parts_2008起_20261115", "pit_parts_2008起_20261115"]
+
+
+class Fail(Exception):
+    pass
 
 
 def log(rec):
-    if rec.get("ok") is False:
-        FAILED.append(f"{rec.get('step')} {rec.get('set')}")
     rec["utc"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
     os.makedirs(OUT, exist_ok=True)
     with open(LOG, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     print(json.dumps(rec, ensure_ascii=False), flush=True)
-
-
-def expected_sha(folder):
-    for n in os.listdir(folder):
-        if n.lower().endswith(".txt") and n.startswith("README"):
-            m = re.findall(r"\b[0-9a-f]{64}\b", open(os.path.join(folder, n), encoding="utf-8").read())
-            if m:
-                return m[0], n
-    return None, None
-
-
-def ordered_parts(folder, stem):
-    parts, problems = [], []
-    for n in os.listdir(folder):
-        if not n.startswith(stem + ".p"):
-            continue
-        m = PART.search(n)
-        if not m or n != stem + m.group(0):
-            problems.append(f"無法辨識的分卷檔名：{n}")
-            continue
-        parts.append(((int(m.group(1)), -1 if m.group(2) is None else int(m.group(2))), n))
-    parts.sort()
-    if not parts:
-        problems.append(f"找不到任何分卷：{stem}.p*")
-        return [], problems
-    mains = sorted({k[0] for k, _ in parts})
-    if mains != list(range(len(mains))):
-        problems.append(f"主編號不連續：缺 {sorted(set(range(max(mains) + 1)) - set(mains)) if mains else '全部'}")
-    for mnum in mains:
-        subs = [k[1] for k, _ in parts if k[0] == mnum]
-        if subs != [-1] and subs != list(range(len(subs))):
-            problems.append(f"p{mnum} 的子分卷不正確：{subs}")
-    return [n for _, n in parts], problems
-
-
-def merge():
-    os.makedirs(ARC, exist_ok=True)
-    for rel, stem, _ in SETS:
-        folder = os.path.join(DRIVE, rel)
-        want, readme = expected_sha(folder)
-        names, problems = ordered_parts(folder, stem)
-        if problems:
-            log({"step": "merge", "set": rel, "ok": False, "problems": problems})
-            continue
-        dst = os.path.join(ARC, stem); tmp = dst + ".part"
-        h = hashlib.sha256(); size = 0
-        with open(tmp, "wb") as out:
-            for n in names:
-                with open(os.path.join(folder, n), "rb") as f:
-                    while True:
-                        b = f.read(1 << 20)
-                        if not b:
-                            break
-                        h.update(b); out.write(b); size += len(b)
-        got = h.hexdigest()
-        ok = want is not None and got == want
-        if ok:
-            os.replace(tmp, dst)                      # 只有 SHA-256 與 README 相符才成為正式封存
-        else:
-            os.replace(tmp, dst + ".UNVERIFIED")      # 不相符：留作調查，不得解壓（尾卷缺失也會在這裡被抓到）
-            if os.path.exists(dst):
-                os.remove(dst)                        # 舊的正式檔若存在也撤下，避免 extract 用到過期檔
-        log({"step": "merge", "set": rel, "parts": len(names), "first": names[0], "last": names[-1],
-             "bytes": size, "sha256": got, "expected": want, "readme": readme, "ok": ok})
-
-
-def listing():
-    for rel, stem, mode in SETS:
-        p = os.path.join(ARC, stem)
-        tops, files, size = {}, 0, 0
-        with tarfile.open(p, mode) as t:
-            for m in t:
-                parts_ = m.name.split("/")
-                key = "/".join(parts_[:2]) if len(parts_) > 2 else parts_[0]
-                if m.isfile():
-                    files += 1; size += m.size; tops[key] = tops.get(key, 0) + 1
-        log({"step": "list", "set": rel, "files": files, "bytes": size, "top": dict(sorted(tops.items()))})
 
 
 def file_sha(p):
@@ -127,76 +68,241 @@ def file_sha(p):
     return h.hexdigest()
 
 
-def extract():
-    """解壓前重新核對每個封存的完整 SHA-256（與雲端硬碟 README 比對）；不符或缺檔就停止，不解後面的增量（順序不可跳）。"""
-    os.makedirs(TREE, exist_ok=True)
-    for rel, stem, mode in SETS:
-        p = os.path.join(ARC, stem)
-        want, _ = expected_sha(os.path.join(DRIVE, rel))
-        got = file_sha(p) if os.path.exists(p) else None
-        if want is None or got != want:
-            log({"step": "extract", "set": rel, "ok": False, "sha256": got, "expected": want,
-                 "msg": "封存不存在或 SHA-256 不符，停止解壓（後續增量不能跳過前面的版本）"})
-            break
-        n = 0
-        with tarfile.open(p, mode) as t:
-            for m in t:
-                t.extract(m, TREE, filter="data")
-                n += m.isfile()
-        log({"step": "extract", "set": rel, "files": n, "to": TREE, "ok": True})
+def readme_shas(folder):
+    out = set()
+    for n in os.listdir(folder):
+        if n.lower().endswith(".txt") and n.startswith("README"):
+            out |= set(re.findall(r"\b[0-9a-f]{64}\b", open(os.path.join(folder, n), encoding="utf-8").read()))
+    return out
 
 
-def pc():
-    """電腦抓的證交所資料：pit_parts（逐卷 SHA-256＋完整檔 SHA-256，見 parts_sha256.txt）與 twse_raw 分卷 zip。
-    解到 <TS_DATA>/twse_pc/pit、<TS_DATA>/twse_pc/twse_raw。"""
-    import zipfile
-    cands = [os.path.join(DRIVE, "03_電腦抓取_官方資料", "pit_parts_2008起_20261115"), os.path.join(DRIVE, "pit_parts_2008起_20261115")]
-    folder = next((c for c in cands if os.path.isdir(c)), None)
+def ordered_parts(folder, stem):
+    parts, problems = [], []
+    for n in os.listdir(folder):
+        if not n.startswith(stem + ".p"):
+            continue
+        m = PART.search(n)
+        if not m or n != stem + m.group(0):
+            problems.append(f"無法辨識的分卷檔名：{n}"); continue
+        parts.append(((int(m.group(1)), -1 if m.group(2) is None else int(m.group(2))), n))
+    parts.sort()
+    if not parts:
+        return [], [f"找不到任何分卷：{stem}.p*"]
+    mains = sorted({k[0] for k, _ in parts})
+    if mains != list(range(len(mains))):
+        problems.append(f"主編號不連續：缺 {sorted(set(range(max(mains) + 1)) - set(mains))}")
+    for mnum in mains:
+        subs = [k[1] for k, _ in parts if k[0] == mnum]
+        if subs != [-1] and subs != list(range(len(subs))):
+            problems.append(f"p{mnum} 的子分卷不正確：{subs}")
+    return [n for _, n in parts], problems
+
+
+def pc_batches():
+    """電腦端備份批次（02_每日增量備份/<tag>_pc/，封存不分卷）。新版有 batch.json（封存雜湊、父批次、逐檔清單雜湊）與 files.jsonl：
+    依父批次鏈排序（不靠名稱），並驗證鏈完整（每批的父批次必須存在、只有一個起點、無分叉）。舊版沒有 batch.json 的批次只能靠
+    README 的唯一雜湊，依名稱排在新版之前。回傳 (資料夾, 封存名, 模式, 雜湊, files.jsonl 路徑或 None)。"""
+    root = os.path.join(DRIVE, "02_每日增量備份")
+    old, new = [], {}
+    for d in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        if not d.endswith("_pc"):
+            continue
+        folder = os.path.join(root, d); arc = f"incr_{d}.tar.xz"
+        bj = os.path.join(folder, "batch.json")
+        if os.path.exists(bj):
+            m = json.load(open(bj, encoding="utf-8"))
+            fj = os.path.join(folder, "files.jsonl")
+            if not os.path.exists(fj) or file_sha(fj) != m["files_jsonl_sha256"] or m["tag"] != d:
+                raise Fail(f"{d}：files.jsonl 缺少或雜湊不符，或 batch.json 的 tag 不符")
+            new[d] = (m, fj)
+        else:
+            shas = readme_shas(folder)
+            if len(shas) != 1:
+                raise Fail(f"{d}：README 雜湊數 {len(shas)}（應為 1）")
+            old.append((f"02_每日增量備份/{d}", arc, "r:xz", shas.pop(), None))
+    order = []
+    heads = [t for t, (m, _) in new.items() if m["parent"] not in new]
+    if len(heads) > 1:
+        raise Fail(f"電腦端批次鏈有多個起點：{heads}")
+    children = {}
+    for t, (m, _) in new.items():
+        children.setdefault(m["parent"], []).append(t)
+    if any(len(v) > 1 for v in children.values()):
+        raise Fail(f"電腦端批次鏈分叉：{ {k: v for k, v in children.items() if len(v) > 1} }")
+    cur = heads[0] if heads else None
+    while cur:
+        m, fj = new[cur]
+        order.append((f"02_每日增量備份/{cur}", m["archive"], "r:xz", m["archive_sha256"], fj))
+        cur = (children.get(cur) or [None])[0]
+    if len(order) != len(new):
+        raise Fail("電腦端批次鏈不連續（有批次接不上）")
+    return old + order
+
+
+def merge_one(rel, stem, want):
+    folder = os.path.join(DRIVE, rel)
+    if not os.path.isdir(folder):
+        raise Fail(f"{rel}：雲端硬碟資料夾不存在（同步未完成？）")
+    if rel.startswith("01_") or not rel.endswith("_pc"):
+        rs = readme_shas(folder)
+        if want not in rs:
+            raise Fail(f"{rel}：README 的雜湊 {sorted(rs)} 不含程式預期的 {want}")
+    dst = os.path.join(ARC, stem)
+    if os.path.exists(dst) and file_sha(dst) == want:
+        log({"step": "merge", "set": rel, "ok": True, "reused": True, "sha256": want}); return dst
+    os.makedirs(ARC, exist_ok=True)
+    single = os.path.join(folder, stem)
+    names, problems = ([stem], []) if os.path.exists(single) else ordered_parts(folder, stem)
+    if problems:
+        raise Fail(f"{rel}：{problems}")
+    tmp = dst + ".part"; h = hashlib.sha256(); size = 0
+    with open(tmp, "wb") as out:
+        for n in names:
+            with open(os.path.join(folder, n), "rb") as f:
+                for b in iter(lambda: f.read(1 << 20), b""):
+                    h.update(b); out.write(b); size += len(b)
+    got = h.hexdigest()
+    if got != want:
+        bad = dst + ".UNVERIFIED_" + datetime.datetime.now().strftime("%Y%m%d%H%M%S")
+        os.replace(tmp, bad)
+        raise Fail(f"{rel}：合併後 SHA-256 {got} ≠ 預期 {want}（{len(names)} 卷、{size} bytes；存為 {os.path.basename(bad)}）")
+    os.replace(tmp, dst)
+    log({"step": "merge", "set": rel, "ok": True, "parts": len(names), "bytes": size, "sha256": got})
+    return dst
+
+
+def stage_pc(stage):
+    """電腦抓的證交所資料：先驗證全部，再解壓到暫存區 twse_pc/。"""
+    folder = next((os.path.join(DRIVE, c) for c in PIT_DIRS if os.path.isdir(os.path.join(DRIVE, c))), None)
     if folder is None:
-        log({"step": "pc_merge", "set": "pit_parts", "ok": False, "msg": "找不到 pit_parts 資料夾"}); return
+        raise Fail("找不到 pit_parts 資料夾")
     want = {}
     for l in open(os.path.join(folder, "parts_sha256.txt"), encoding="utf-8"):
         f = l.split()
         if len(f) == 3:
             want[f[0]] = (int(f[1]), f[2])
-        elif len(f) == 4 and f[0] == "WHOLE":       # WHOLE pit_upload.zip <bytes> <sha256>
+        elif len(f) == 4 and f[0] == "WHOLE":
             want["WHOLE"] = (int(f[2]), f[3])
+    if "WHOLE" not in want:
+        raise Fail("parts_sha256.txt 沒有 WHOLE 列")
     names, problems = ordered_parts(folder, "pit_upload.zip")
-    bad = []
-    dst = os.path.join(ARC, "pit_upload.zip"); h = hashlib.sha256()
+    if problems or sorted(names) != sorted(k for k in want if k != "WHOLE"):
+        raise Fail(f"pit 分卷與清單不一致：{problems}；實有 {len(names)}、清單 {len(want) - 1}")
+    os.makedirs(ARC, exist_ok=True)
+    dst = os.path.join(ARC, "pit_upload.zip"); h = hashlib.sha256(); bad = []
     with open(dst + ".part", "wb") as out:
         for n in names:
             b = open(os.path.join(folder, n), "rb").read()
-            if want.get(n) != (len(b), hashlib.sha256(b).hexdigest()):
+            if want[n] != (len(b), hashlib.sha256(b).hexdigest()):
                 bad.append(n)
             h.update(b); out.write(b)
-    whole_ok = want.get("WHOLE") == (os.path.getsize(dst + ".part"), h.hexdigest())
-    ok = not problems and not bad and whole_ok and len(names) == len(want) - 1
-    os.replace(dst + ".part", dst if ok else dst + ".UNVERIFIED")
-    log({"step": "pc_merge", "set": os.path.relpath(folder, DRIVE), "parts": len(names), "bad_parts": bad, "problems": problems,
-         "sha256": h.hexdigest(), "expected": want.get("WHOLE", (None, None))[1], "ok": ok})
-    if ok:
-        to = os.path.join(paths.DATA, "twse_pc", "pit")
-        with zipfile.ZipFile(dst) as z:
-            z.extractall(to); n = len([i for i in z.infolist() if not i.is_dir()])
-        log({"step": "pc_extract", "set": "pit_upload.zip", "files": n, "to": to, "ok": True})
-    tw = os.path.join(DRIVE, "03_電腦抓取_官方資料", "twse_raw_2008起_分卷_20261114")
-    to = os.path.join(paths.DATA, "twse_pc", "twse_raw"); total = 0
-    for n in sorted(os.listdir(tw)):
-        if n.lower().endswith(".zip"):
-            with zipfile.ZipFile(os.path.join(tw, n)) as z:
-                badf = z.testzip()
-                z.extractall(to); k = len([i for i in z.infolist() if not i.is_dir()]); total += k
-            log({"step": "pc_extract", "set": n, "files": k, "crc_bad": badf, "ok": badf is None})
-    log({"step": "pc_extract", "set": "twse_raw_all", "files": total, "to": to})
-    isin = os.path.join(DRIVE, "03_電腦抓取_官方資料", "isin_raw.zip")
-    with zipfile.ZipFile(isin) as z:
-        badf = z.testzip(); z.extractall(os.path.join(paths.DATA, "twse_pc", "isin_raw"))
-        log({"step": "pc_extract", "set": "isin_raw.zip", "files": len([i for i in z.infolist() if not i.is_dir()]), "crc_bad": badf, "ok": badf is None})
+    if bad or want["WHOLE"] != (os.path.getsize(dst + ".part"), h.hexdigest()):
+        os.replace(dst + ".part", dst + ".UNVERIFIED")
+        raise Fail(f"pit_upload 驗證失敗：壞卷 {bad}，完整檔 {h.hexdigest()}")
+    os.replace(dst + ".part", dst)
+    zips = [(dst, "twse_pc/pit")]
+    tw = os.path.join(DRIVE, TWSE_RAW_DIR)
+    have = {n for n in os.listdir(tw) if n.lower().endswith(".zip")}
+    if have != set(TWSE_RAW_EXPECTED):
+        raise Fail(f"twse_raw ZIP 與預期清單不一致：缺 {sorted(set(TWSE_RAW_EXPECTED) - have)}、多 {sorted(have - set(TWSE_RAW_EXPECTED))}")
+    for n, size in TWSE_RAW_EXPECTED.items():
+        p = os.path.join(tw, n)
+        if os.path.getsize(p) != size:
+            raise Fail(f"{n} 大小 {os.path.getsize(p)} ≠ 預期 {size}")
+        zips.append((p, "twse_pc/twse_raw"))
+    isin = os.path.join(DRIVE, ISIN[0])
+    if os.path.getsize(isin) != ISIN[1]:
+        raise Fail(f"isin_raw.zip 大小 {os.path.getsize(isin)} ≠ 預期 {ISIN[1]}")
+    zips.append((isin, "twse_pc/isin_raw"))
+    for p, _ in zips:                                    # 先全部驗 CRC，再解壓
+        with zipfile.ZipFile(p) as z:
+            b = z.testzip()
+            if b is not None:
+                raise Fail(f"{os.path.basename(p)} CRC 錯誤：{b}")
+    for p, to in zips:
+        with zipfile.ZipFile(p) as z:
+            z.extractall(os.path.join(stage, to))
+            log({"step": "pc_extract", "set": os.path.basename(p), "files": sum(not i.is_dir() for i in z.infolist()), "to": to, "ok": True})
+
+
+def run():
+    rid = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "_" + os.urandom(2).hex()
+    stage = os.path.join(OUT, f"staging_{rid}")
+    os.makedirs(stage, exist_ok=False)
+    chain = []
+    try:
+        sets = [x + (None,) for x in CLOUD_SETS] + pc_batches()
+        for rel, stem, mode, want, fj in sets:
+            p = merge_one(rel, stem, want)
+            if file_sha(p) != want:                       # 解壓前再驗一次
+                raise Fail(f"{stem} 解壓前 SHA-256 不符")
+            n = 0
+            with tarfile.open(p, mode) as t:
+                for m in t:
+                    t.extract(m, stage, filter="data"); n += m.isfile()
+            if fj:                                        # 新版批次：解壓後逐檔對照 files.jsonl
+                for l in open(fj, encoding="utf-8"):
+                    e = json.loads(l); q = os.path.join(stage, e["path"])
+                    if not os.path.exists(q) or file_sha(q) != e["sha256"]:
+                        raise Fail(f"{rel}：{e['path']} 與 files.jsonl 不符")
+            chain.append({"set": rel, "archive": stem, "sha256": want, "files": n, "files_jsonl": bool(fj)})
+            log({"step": "extract", "set": rel, "files": n, "ok": True})
+        stage_pc(stage)
+        files = {}
+        for root, _, fs in os.walk(stage):
+            for f in fs:
+                p = os.path.join(root, f); files[os.path.relpath(p, stage).replace("\\", "/")] = [os.path.getsize(p), file_sha(p)]
+        cert = {"restore_id": rid, "created_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(), "chain": chain,
+                "pc_sources": {"pit": "parts_sha256.txt", "twse_raw": TWSE_RAW_EXPECTED, "isin": ISIN}, "file_count": len(files), "files": files}
+        json.dump(cert, open(os.path.join(stage, "RESTORE_CERT.json"), "w", encoding="utf-8"), ensure_ascii=False)
+        tree = os.path.join(OUT, f"tree_{rid}")
+        os.replace(stage, tree)
+        cur = os.path.join(OUT, "CURRENT_TREE.txt"); open(cur + ".part", "w").write(rid); os.replace(cur + ".part", cur)
+        log({"step": "certified", "restore_id": rid, "files": len(files), "sets": len(chain), "ok": True})
+    except Exception as e:
+        open(os.path.join(stage, "FAILED.txt"), "w", encoding="utf-8").write(f"{type(e).__name__}: {e}\n")
+        log({"step": "run", "ok": False, "restore_id": rid, "error": f"{type(e).__name__}: {e}", "staging": stage})
+        sys.exit(1)
+
+
+def current_tree():
+    rid = open(os.path.join(OUT, "CURRENT_TREE.txt")).read().strip()
+    tree = os.path.join(OUT, f"tree_{rid}")
+    cert = json.load(open(os.path.join(tree, "RESTORE_CERT.json"), encoding="utf-8"))
+    return rid, tree, cert
+
+
+def publish():
+    rid, tree, cert = current_tree()
+    moved = same = 0; conflicts = []
+    for rel, (size, sha) in cert["files"].items():
+        src = os.path.join(tree, rel); dst = os.path.join(paths.DATA, rel)
+        if os.path.exists(dst):
+            if file_sha(dst) == sha:
+                same += 1
+            else:
+                conflicts.append(rel)
+            continue
+        if not os.path.exists(src):
+            continue                                      # 之前已搬過
+        if file_sha(src) != sha:
+            conflicts.append(rel + "（還原樹內容與憑證不符）"); continue
+        os.makedirs(os.path.dirname(dst), exist_ok=True); os.replace(src, dst); moved += 1
+    log({"step": "publish", "restore_id": rid, "moved": moved, "already_same": same, "conflicts": len(conflicts), "ok": not conflicts,
+         "conflict_examples": conflicts[:20]})
+    if conflicts:
+        sys.exit(1)
+
+
+def listing():
+    for rel, stem, mode, want, _ in [x + (None,) for x in CLOUD_SETS] + pc_batches():
+        folder = os.path.join(DRIVE, rel)
+        names, problems = ordered_parts(folder, stem) if os.path.isdir(folder) and not os.path.exists(os.path.join(folder, stem)) else ([stem], [])
+        print(rel, stem, len(names), "卷", problems or "", flush=True)
 
 
 if __name__ == "__main__":
-    {"merge": merge, "list": listing, "extract": extract, "pc": pc}[sys.argv[1]]()
-    if FAILED:
-        print("失敗：", FAILED, flush=True)
-        sys.exit(1)
+    try:
+        {"run": run, "publish": publish, "list": listing}[sys.argv[1]]()
+    except Fail as e:
+        log({"step": sys.argv[1], "ok": False, "error": str(e)}); sys.exit(1)

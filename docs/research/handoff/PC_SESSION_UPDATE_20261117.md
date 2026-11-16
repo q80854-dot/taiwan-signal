@@ -1,19 +1,35 @@
-# 給電腦端工作階段：程式修正通知（2026-11-17，依 Codex 計畫審查第 1 輪）
+# 給電腦端工作階段：程式修正通知（2026-11-17，第 2 版；依 Codex 計畫審查第 1、2 輪）
 
-請先 `git pull`，再依下列項目檢查已做過的步驟。所有修正都已在雲端以模擬資料測試。
+**請先 `git pull`。** 本次改動很大，舊的還原樹、備份帳本與 QC 結果都要用新版重新產生。所有改動已在雲端以模擬資料測試（含失敗情境）。
 
-| 程式 | 修正 | 你需要做的 |
-|---|---|---|
-| restore_from_drive.py | merge：SHA-256 與 README 不符時**不再成為正式封存**（改名 .UNVERIFIED）；找不到分卷也算失敗。extract：解壓前重新核對每個封存的 SHA-256，不符就停止、不跳過。pc()：pit_upload 驗證失敗不發布。新增 `20261116_2337`（fm_daily 11/16）到還原清單。任何失敗 → 非零結束碼 | 看 `_restore/restore_log.jsonl`：之前每一筆 merge／pc_merge 的 ok 是否都是 true。只要有一筆 false 卻已解壓，回報並重做該組。補還原 20261116_2337。 |
-| verify_restore.py | 自動找出所有含 manifest 的資料夾（不再只靠固定清單，新增 fm_daily）；同名不同格式（.json 與 .json.gz）**全部都驗**；任何不一致 → 非零結束碼 | 重跑一次，貼出最後一行（全部通過／未通過清單）。 |
-| backup.py | 批次名含秒＋隨機碼，已存在就停止；**本機封存永久保留**在 `_backup/archives/`（不再刪）；新增 `batches.jsonl` 狀態（copied_to_sync_folder → remote_confirmed）與 `confirm` 指令；seed 只認與 `_restore/tree` 逐位元組相同的檔案 | 之前的批次在 `batches.jsonl` 沒有紀錄：請列出 `02_每日增量備份` 下所有 `_pc` 批次的資料夾名與封存大小，雲端工作階段會用雲端硬碟 API 逐一確認已上傳。若之前用過 seed，回報 seed 了幾個檔、當時 `_restore/tree` 是否還在。 |
-| fm_daily.py | 逐日資料驗證每列日期＝查詢日；0 列不立即定案（10 個交易日內每次重查）；HTTP 402 例外也等待；改用全期交易日曆（跨年不漏） | 無（下次每日執行自動生效）。 |
-| fm_more.py | 應抓代號改為 PriceAdj 代號 ∪ TaiwanStockInfo（上市櫃）∪ TaiwanStockDelisting，寫 `fm_more/universe.json`；有失敗 → 非零結束碼 | 會多抓一些代號（約數百個 × 2 資料集），屬正常。 |
-| fm_gap.py | 有失敗 → 非零結束碼 | 無。 |
-| fm_completeness_qc.py | 應有天數用規格起始日（不再用第一個實有檔）；規格有但完全沒檔的資料集也列出；逐檔資料集對 universe.json 列出缺少／多出的代號 | 補抓完後重跑。 |
-| tpex_chips.py | 終止上櫃：每年原始回應存檔（manifest 雜湊可驗），今年每次重抓並以抓取日命名；delist_all 由原始回應重建；已存在的 .json（還原原檔）視為已抓；有失敗 → 非零結束碼 | 舊的 delist_all.json.gz 保留不刪，下次執行會重建（先把舊檔改名為 delist_all_舊版_20261116.json.gz 保留）。 |
-| run_fetch.ps1 | 失敗也先備份已抓到的部分，但有任何失敗就**不宣告完成**、以非零結束碼結束 | 無。 |
+## 一、先停下正在跑的抓取（不要同時跑兩份）
+正在跑的 fm_more／fm_gap／tpex_* 用的是舊版程式（啟動時已載入記憶體，pull 不會改變它）。請讓它們自然跑完或停下，
+確認沒有任何 python 程序在寫 TS_DATA 之後，再用新版重跑（新版會驗證既有檔案，不合格的搬到 _quarantine 後重抓，已完成的跳過）。
 
-尚未修、之後處理（不擋目前的還原與補抓）：抓取速率的跨程式共同上限、備份鎖改用程序存活判斷、tpex_extra 的表格欄位契約驗證、月營收／財報更早期間的更正回查。
+## 二、新的還原流程（取代之前的 merge／extract／pc）
+1. `python research/pipeline/restore_from_drive.py run`
+   全新空暫存區、封存雜湊寫死並與 README 交叉核對、依序解開（含你之前做的 `_pc` 批次）、證交所電腦端資料先驗後解、
+   全部成功才寫 RESTORE_CERT.json 並發布為 `_restore/tree_<ID>`。失敗會留下 `staging_<ID>/FAILED.txt`，貼給我。
+2. `python research/pipeline/restore_from_drive.py publish`：搬進 TS_DATA；內容不同的檔不覆寫、列衝突、非零結束。
+3. `python research/pipeline/backup.py seed`：只把與還原憑證逐檔相同的檔記為已備份。
+   之前用舊版 seed 的帳本：請把 `_backup/ledger.json` 改名保留（ledger_舊版_20261116.json），再跑 seed。
+4. `python research/pipeline/verify_restore.py`：每份 manifest 獨立核對；貼出最後的「全部通過／未通過」清單。
 
-研究設計部分（標籤、PIT、資料切分、成功標準）正在改總計畫 v2，**定案前不要開始任何模型訓練或回測**。
+## 三、補抓（新版）
+`run_fetch.ps1 -Lane finmind`（fm_more → fm_gap）、`run_fetch.ps1 -Lane tpex`（tpex_extra → tpex_chips）。
+- fm_more 會先建母體快照（universe/），逐檔代號變多（聯集）；每筆紀錄記快照 ID。
+- 櫃買改用標題契約選表（2008～2026 七個日期實測全部符合）；終止上櫃每年原始回應存檔。
+- 0 列回應記 empty_unresolved（不等於確認無資料）；失敗以非零結束碼回報，執行器不會再說「完成」。
+跑完：`python research/pipeline/fm_completeness_qc.py fm_more`、`... fm_gap`，貼最後一行。
+
+## 四、備份新規則
+- 每批附 files.jsonl 與 batch.json（父批次鏈）；本機封存永久保留。
+- 之前已上傳的舊 `_pc` 批次：列出每個批次資料夾名與 .tar.xz 大小給我；我用雲端硬碟 API 查檔案 ID 與大小後，
+  你再執行 `backup.py confirm <批次> <檔案ID> <大小> cloud-claude` 登記。
+
+## 五、還原演練（閘門 A 必要）
+全部補抓與備份完成後：另設一個空資料夾當 TS_DATA（例如 桌面\TaiwanSignalData\還原演練），跑 restore_from_drive.py run，
+把它的 RESTORE_CERT.json 逐檔清單與正式 TS_DATA 對照（憑證內每個檔都要在正式 TS_DATA 存在且雜湊相同；正式有但憑證沒有的＝未備份），結果貼給我。
+
+## 六、仍禁止
+研究設計（標籤、PIT、交易帳本、成功標準）尚未定案前，**不要開始任何模型訓練或回測**。
