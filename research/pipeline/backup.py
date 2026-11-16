@@ -12,7 +12,7 @@ python backup.py status              本機檔數、帳本涵蓋、未備份數�
       鎖記錄擁有者與程序編號，只有在擁有者程序已不存在時才視為殘留；空間不足（剩餘 < 封存估計 ×2 ＋ 5GB）就停止。"""
 import datetime, hashlib, json, os, shutil, sys, tarfile
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
-import paths, locks
+import paths, locks, pathsafe
 
 DRIVE = os.environ.get("TS_DRIVE", r"G:\我的雲端硬碟\Taiwan Signal 研究資料庫")
 DEST = os.path.join(DRIVE, "02_每日增量備份")
@@ -136,26 +136,33 @@ def verify_batch(t, m):
     folder = os.path.join(DEST, t)
     if m.get("tag") != t:
         raise SystemExit(f"批次資料夾 {t} 的 batch.json tag 為 {m.get('tag')}")
-    if sha(os.path.join(folder, m["archive"])) != m["archive_sha256"] or sha(os.path.join(folder, "files.jsonl")) != m["files_jsonl_sha256"]:
+    arc = os.path.join(folder, m["archive"])
+    if os.path.basename(m["archive"]) != m["archive"] or os.path.getsize(arc) != m.get("bytes"):
+        raise SystemExit(f"批次 {t} 的封存名稱不安全或大小 ≠ batch.json 記錄")
+    if sha(arc) != m["archive_sha256"] or sha(os.path.join(folder, "files.jsonl")) != m["files_jsonl_sha256"]:
         raise SystemExit(f"批次 {t} 的封存或清單雜湊不符")
-    listed = {}
-    for l in open(os.path.join(folder, "files.jsonl"), encoding="utf-8"):
-        e = json.loads(l); pth = e["path"]
-        if pth in listed or pth.startswith(("/", "\\")) or ".." in pth.split("/") or pth.split("/")[0] in SKIP:
-            raise SystemExit(f"批次 {t} 的清單路徑重複或不安全：{pth}")
-        listed[pth] = e
-    got = {}
-    with tarfile.open(os.path.join(folder, m["archive"]), "r:xz") as tf:
-        for mm in tf:
-            if not mm.isfile() or mm.name in got:
-                raise SystemExit(f"批次 {t} 的封存有非一般檔案或重複路徑：{mm.name}")
-            h = hashlib.sha256(); f = tf.extractfile(mm)
-            for blk in iter(lambda: f.read(1 << 20), b""):
-                h.update(blk)
-            got[mm.name] = h.hexdigest()
-    if set(got) != set(listed) or any(got[k] != listed[k]["sha256"] for k in got):
-        raise SystemExit(f"批次 {t} 的封存與清單不一致")
-    dl = m.get("deleted") or []
+    try:
+        listed = {}
+        for l in open(os.path.join(folder, "files.jsonl"), encoding="utf-8"):
+            e = json.loads(l); pth = pathsafe.check(e["path"])
+            if pth in listed:
+                raise SystemExit(f"批次 {t} 的清單路徑重複：{pth}")
+            listed[pth] = e
+        got = {}
+        with tarfile.open(arc, "r:xz") as tf:
+            for mm in tf:
+                nm = pathsafe.check(mm.name)
+                if not mm.isfile() or nm in got:
+                    raise SystemExit(f"批次 {t} 的封存有非一般檔案或重複路徑：{mm.name}")
+                h = hashlib.sha256(); f = tf.extractfile(mm); n = 0
+                for blk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(blk); n += len(blk)
+                got[nm] = (h.hexdigest(), n)
+        dl = [pathsafe.check(x) for x in (m.get("deleted") or [])]
+    except pathsafe.Unsafe as ex:
+        raise SystemExit(f"批次 {t}：{ex}")
+    if set(got) != set(listed) or any(got[k] != (listed[k]["sha256"], listed[k]["bytes"]) for k in got):
+        raise SystemExit(f"批次 {t} 的封存與清單不一致（路徑、雜湊或大小）")
     if len(set(dl)) != len(dl) or set(dl) & set(listed) or m.get("file_count") != len(listed):
         raise SystemExit(f"批次 {t} 的移除清單或計數有誤")
     return listed, dl
@@ -252,40 +259,41 @@ def seed():
 
 
 def _seed():
+    """先判斷這份還原憑證能否接續目前的備份鏈，**可以才**修改 ledger 與鏈狀態；被拒絕時 ledger 完全不動（Codex 第 7 輪 #2）。"""
     out = os.path.join(paths.DATA, "_restore")
     cur = os.path.join(out, "CURRENT_TREE.txt")
     if not os.path.exists(cur):
         raise SystemExit("沒有還原憑證（_restore/CURRENT_TREE.txt）；不能未經比對就宣告已備份。")
     rid = open(cur).read().strip()
     cert = json.load(open(os.path.join(out, f"tree_{rid}", "RESTORE_CERT.json"), encoding="utf-8"))
+    # 1) 判斷資格（不寫任何東西）
+    import re as _re2
+    newpc = [c["set"].rsplit("/", 1)[1] for c in cert["chain"] if _re2.search(r"/\d{8}_\d{6}_[0-9a-f]{4}_pc$", c["set"])]
+    last = next((r for r in reversed(batches()) if r.get("state") in CHAIN_STATES), None)
+    target = ("continue_from_head", newpc[-1]) if newpc else ("base_from_restore", f"restore:{rid}")
+    if last is None:
+        action = "new"
+    elif last["tag"] == target[1]:
+        action = "same"
+    elif last["tag"] in newpc:
+        action = "advance"
+    else:
+        raise SystemExit(f"本機備份鏈已到 {last['tag']}，比這份還原憑證（{rid}）新；不改基底、ledger 未變動。請用最新的還原結果再 seed。")
+    # 2) 提交
     led = load(); n = skipped = 0
     for rel, p, size, mt, s in changed(led):
         e = cert["files"].get(rel)
         if not e or e[1] != s:
             skipped += 1; continue
         led[rel] = [size, mt, s, f"restore:{rid}"]; n += 1
-    save(led)
-    # 冪等與接續（Codex 第 4、5 輪 #3）：
-    #  - 還原鏈含新版電腦端批次 → 從其最後一批接續（continue_from_head）；
-    #  - 否則以這份還原憑證為基底（base_from_restore，記錄封存鏈雜湊）；
-    #  - 本機已有更新的鏈（最後鏈節點不在這份憑證的還原鏈內，且不是同一個基底）→ 拒絕，避免鏈退回舊基底。
-    import re as _re2
-    newpc = [c["set"].rsplit("/", 1)[1] for c in cert["chain"] if _re2.search(r"/\d{8}_\d{6}_[0-9a-f]{4}_pc$", c["set"])]
-    last = next((r for r in reversed(batches()) if r.get("state") in CHAIN_STATES), None)
-    target = ("continue_from_head", newpc[-1]) if newpc else ("base_from_restore", f"restore:{rid}")
-    if last is None:
-        led[APPLIED] = target[1]; save(led)
+    if action in ("new", "advance"):
         rec = {"tag": target[1], "state": target[0], "restore_id": rid}
         if target[0] == "base_from_restore":
             rec["chain_sha256"] = cert["chain_sha256"]
         batch_log(rec)
-    elif last["tag"] == target[1]:
-        pass                                              # 已是同一節點：不重複登記
-    elif last["tag"] in newpc:                            # 憑證比本機紀錄新且涵蓋它：接續到憑證的最後一批
-        batch_log({"tag": target[1], "state": "continue_from_head", "restore_id": rid})
-        led[APPLIED] = target[1]; save(led)
-    else:
-        raise SystemExit(f"本機備份鏈已到 {last['tag']}，比這份還原憑證（{rid}）新；不改基底。請用最新的還原結果再 seed。")
+        led[APPLIED] = target[1]
+    save(led)
+    print(f"已記為已備份：{n} 檔（與還原憑證 {rid} 相同）；未記 {skipped} 檔（需真的備份）；鏈：{action}；帳本共 {len(files_of(led))} 檔")
 
 
 def confirm(tag, remote_id, nbytes, who):

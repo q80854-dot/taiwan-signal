@@ -17,7 +17,7 @@ python restore_from_drive.py list      列出預期封存與遠端狀態（不�
      再把暫存區改名為 _restore/tree_<ID>，CURRENT_TREE.txt 指向它。backup.py seed 只認這份憑證。"""
 import hashlib, json, os, re, sys, tarfile, datetime, zipfile, shutil
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
-import paths
+import paths, pathsafe
 
 DRIVE = os.environ.get("TS_DRIVE", r"G:\我的雲端硬碟\Taiwan Signal 研究資料庫")
 OUT = os.path.join(paths.DATA, "_restore")
@@ -56,19 +56,15 @@ CONTROL_TOP = {"_restore", "_backup", "qc"}
 
 
 def is_control(path):
-    return str(path).replace("\\", "/").split("/")[0] in CONTROL_TOP
+    return pathsafe.is_control(path)
 
 
 def safe_rel(path):
-    """相對路徑安全檢查（Codex 第 4 輪 #1）：拒絕絕對路徑、磁碟代號／UNC、..、空段與控制目錄；回傳正規化後的路徑。
-    控制目錄（_restore、_backup、qc）不屬於備份範圍：封存內若出現（舊版雲端備份可能含 qc/），由呼叫端略過並記錄，不解壓。"""
-    p = str(path).replace("\\", "/")
-    if not p or p.startswith("/") or re.match(r"^[A-Za-z]:", p) or p.startswith("//"):
-        raise Fail(f"不安全的路徑：{path}")
-    parts = p.split("/")
-    if any(x in ("", ".", "..") for x in parts) or parts[0] in CONTROL_TOP:
-        raise Fail(f"不安全或控制目錄路徑：{path}")
-    return p
+    """共用 pathsafe 規則（Codex 第 7 輪）；不安全就 Fail。控制目錄由呼叫端（解壓）先行略過。"""
+    try:
+        return pathsafe.check(path)
+    except pathsafe.Unsafe as e:
+        raise Fail(str(e))
 
 
 def inside(stage, rel):

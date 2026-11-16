@@ -213,5 +213,48 @@ check(verify_restore.request_matches("DS__TX__D2026-11-13", "2026-11-13", "https
       and not verify_restore.request_matches("DS__D2026-11-13", "2026-11-13", "https://x/?dataset=DS&start_date=2026-11-13&start_date=2026-11-12")
       and not verify_restore.request_matches("DS__D2026-11-13", "2026-11-13", "https://x/?dataset=DS&start_date=2026-11-13&data_id=X"),
       "P pending 請求身分：錯代號、錯範圍、重複參數、多餘代號皆拒絕")
+# ---- 第 7 輪新增 ----
+# S1 舊憑證 seed 被拒時 ledger 不動；改回舊內容後仍須備份
+led_before = open(data + "/_backup/ledger.json").read()
+open(data + "/fm/raw/a.json", "w").write("2"); rc, o = call("backup", "run", data)
+led_mid = open(data + "/_backup/ledger.json").read()
+open(data + "/fm/raw/a.json", "w").write("1")                    # 改回與舊還原憑證相同的內容
+rc, o = call("backup", "seed", data)
+check(rc != 0 and open(data + "/_backup/ledger.json").read() == led_mid, "S1 舊憑證 seed 被拒且 ledger 完全未變動")
+rc, o = call("backup", "run", data)
+head = json.load(open(hp))["head"]
+fl = [json.loads(l)["path"] for l in open(f"{D}/02_每日增量備份/{head}/files.jsonl")]
+check(rc == 0 and "fm/raw/a.json" in fl, "S1 改回舊內容仍被備份")
+# U 對帳入口拒絕不安全或大小不符的批次
+import backup as _bk
+importlib.reload(_bk)
+def _mk_batch(tag, files, deleted, parent, fake_bytes=None):
+    folder = f"{D}/02_每日增量備份/{tag}"; os.makedirs(folder)
+    arcp = f"{folder}/incr_{tag}.tar.xz"
+    with tarfile.open(arcp, "w:xz") as t:
+        for n, b in files.items():
+            ti = tarfile.TarInfo(n); ti.size = len(b); t.addfile(ti, io.BytesIO(b))
+    fj = "".join(json.dumps({"path": n, "bytes": (fake_bytes or len(b)), "sha256": hashlib.sha256(b).hexdigest()}) + "\n" for n, b in files.items()).encode()
+    open(f"{folder}/files.jsonl", "wb").write(fj)
+    return {"tag": tag, "parent": parent, "archive": f"incr_{tag}.tar.xz", "archive_sha256": hashlib.sha256(open(arcp, "rb").read()).hexdigest(),
+            "bytes": os.path.getsize(arcp), "file_count": len(files), "files_jsonl_sha256": hashlib.sha256(fj).hexdigest(), "deleted": deleted}
+os.environ["TS_DRIVE"] = D
+importlib.reload(_bk)
+cases = [("29990101_000001_aaa1_pc", {"ok/x.json": b"1"}, ["../victim"], None),
+         ("29990101_000002_aaa2_pc", {"C:/outside": b"1"}, [], None),
+         ("29990101_000003_aaa3_pc", {"x\\..\\outside": b"1"}, [], None),
+         ("29990101_000004_aaa4_pc", {"ok/y.json": b"1"}, [], 999)]
+res = []
+for tag, files, dl, fb in cases:
+    try:
+        m = _mk_batch(tag, files, dl, head, fb)
+    except Exception as ex:
+        res.append(True); continue
+    try:
+        _bk.verify_batch(tag, m); res.append(False)
+    except SystemExit:
+        res.append(True)
+    shutil.rmtree(f"{D}/02_每日增量備份/{tag}")
+check(all(res), f"U 對帳拒絕：../ 刪除、C: 路徑、反斜線、大小不符（{res}）")
 print("全部通過" if not FAILS else f"失敗 {len(FAILS)} 項：{FAILS}")
 sys.exit(1 if FAILS else 0)
