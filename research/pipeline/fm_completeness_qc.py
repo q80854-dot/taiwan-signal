@@ -12,6 +12,7 @@
   並分「資料集首個有資料日之前」（可能尚未開始）與「之後」（必須在 B 階段逐日說明原因）。"""
 import os, sys, json, gzip, hashlib, collections
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
+os.environ["TS_CAL_OFFLINE"] = "1"                 # QC 不連網、不改日曆快取（只讀）
 import paths, spec, cal_util, store
 DATA = paths.DATA
 G = sys.argv[1]; SP = spec.FINMIND[G]
@@ -19,7 +20,13 @@ D = os.path.join(DATA, G); RAW = os.path.join(D, "raw")
 man = store.Manifest(os.path.join(D, "manifest.jsonl"))
 TD = [d for d in cal_util.trading_days() if "2008-01-02" <= d <= spec.END_HISTORY]
 conf_p = os.path.join(D, "confirmed_no_data.json")
-CONF = set(json.load(open(conf_p, encoding="utf-8"))) if os.path.exists(conf_p) else set()
+CONF = {}
+if os.path.exists(conf_p):        # 格式：{名稱: {"reason":…, "evidence":…, "approved_by":…, "approved_at":…}}，四欄缺一即不採用
+    for k, v in json.load(open(conf_p, encoding="utf-8")).items():
+        if isinstance(v, dict) and all(str(v.get(f) or "").strip() for f in ("reason", "evidence", "approved_by", "approved_at")):
+            CONF[k] = v
+        else:
+            print("confirmed_no_data 項目缺理由／證據／核准，不採用：", k)
 
 expected = []        # (資料集鍵, 名稱, 驗證用日期或 None)
 for name, ds, did, q in SP["master"]:
@@ -33,8 +40,10 @@ if SP["by_id"]:
     cur = os.path.join(DATA, "universe", "CURRENT.txt")
     if not os.path.exists(cur):
         print("失敗：沒有母體快照（universe/CURRENT.txt），逐檔資料沒有分母"); sys.exit(1)
-    uid = open(cur).read().strip()
-    used = {r.get("universe_id") for r in man.last.values() if r.get("universe_id")}
+    runs = sorted(os.listdir(os.path.join(D, "runs"))) if os.path.isdir(os.path.join(D, "runs")) else []
+    uid = os.environ.get("TS_UNIVERSE") or (json.loads(open(os.path.join(D, "runs", runs[-1]), encoding="utf-8").readline()).get("universe_id") if runs else None)
+    if not uid:
+        print("失敗：找不到本次抓取工作使用的母體快照 ID（runs/），不能用其他快照當分母"); sys.exit(1)
     tick = sorted(json.load(open(os.path.join(DATA, "universe", f"universe_{uid}.json"), encoding="utf-8"))["tickers"])
     for ds in SP["by_id"]:
         for c in tick:
@@ -46,18 +55,23 @@ for key, name, want in expected:
     R = out.setdefault(key, {"expected": 0, "states": collections.Counter(), "rows": 0, "rows_by_year": collections.Counter(),
                              "missing": [], "invalid": [], "empty": [], "nonempty_days": []})
     R["expected"] += 1
-    p = store.raw_path(RAW, name); rec = man.last.get(name)
-    if p is None:
+    cands = [q for q in (os.path.join(RAW, name + ".json.gz"), os.path.join(RAW, name + ".json")) if os.path.exists(q)]
+    rec = man.last.get(name)
+    if not cands:
         R["states"]["missing"] += 1; R["missing"].append([name, (rec or {}).get("state"), (rec or {}).get("msg")]); continue
     why = None
     if not rec or not rec.get("ok"):
         why = "manifest 最後一筆不是 ok"
     else:
-        body = store.read_bytes(p)
-        if hashlib.sha256(body).hexdigest() != rec.get("sha256"):
-            why = "SHA-256 不符"
-        else:
-            why = store.finmind_validator(want)(body)
+        for q in cands:                                    # 同名各種格式都要驗
+            body = store.read_bytes(q)
+            if hashlib.sha256(body).hexdigest() != rec.get("sha256"):
+                why = f"SHA-256 不符（{os.path.basename(q)}）"; break
+            kind_id = name.split("__", 1)[1] if key in SP["by_id"] else None
+            why = store.finmind_validator(want, kind_id, ("2008-01-01", spec.END_HISTORY) if kind_id else None,
+                                          require_date=not any(name == m[0] for m in SP["master"]))(body)
+            if why:
+                break
     if why:
         R["states"]["invalid"] += 1; R["invalid"].append([name, why]); continue
     rows = json.loads(body)["data"]
@@ -77,7 +91,7 @@ present = {n[:-8] if n.endswith(".json.gz") else n[:-5] for n in os.listdir(RAW)
 extra = sorted(n for n in present - exp_names if not (n in spec.DERIVED_NAMES or n.startswith(spec.DERIVED_PREFIXES)))
 no_man = sorted(n for n in present if n not in man.last and not (n in spec.DERIVED_NAMES or n.startswith(spec.DERIVED_PREFIXES)))
 fail = False
-report = {"spec_version": spec.SPEC_VERSION, "group": G, "universe_id": uid, "extra_files": extra, "files_without_manifest": no_man, "datasets": {}}
+report = {"spec_version": spec.SPEC_VERSION, "group": G, "universe_id": uid, "calendar": cal_util.snapshot_id(), "extra_files": extra, "files_without_manifest": no_man, "datasets": {}}
 for key, R in out.items():
     ne = sorted(R.pop("nonempty_days"))
     first = ne[0] if ne else None

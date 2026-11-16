@@ -28,12 +28,15 @@ def fetch(url):
     return False, body, d
 
 
-def save(raw, man, name, url, kind, want_date=None, pending_empty=False, extra=None):
+def save(raw, man, name, url, kind, want_date=None, pending_empty=False, extra=None, want_id=None, date_range=None,
+         require_date=True, run_log=None):
     """驗證式續跑：已完成就跳過（回傳 None）；否則抓取、驗證、存檔、記 manifest，回傳紀錄。
     pending_empty=True：0 列回應不寫正式檔，記 pending_empty（ok=false），原始回應存 _pending 作證據。"""
-    validate = store.finmind_validator(want_date)
+    validate = store.finmind_validator(want_date, want_id, date_range, require_date)
     st, why = store.check_existing(raw, name, man, validate)
     if st == "done":
+        if run_log is not None:                       # 本次工作「驗證後沿用」的紀錄（Codex 第 3 輪 #9）
+            run_log.write(json.dumps({"name": name, "status": "reused_validated", **(extra or {})}, ensure_ascii=False) + "\n")
         return None
     ok, body, d = fetch(url)
     err = validate(body) if ok else str(d.get("msg"))[:200]
@@ -50,5 +53,7 @@ def save(raw, man, name, url, kind, want_date=None, pending_empty=False, extra=N
         store.write_raw(raw, name, body)
         rec.update(ok=True, state="validated" if rows else "empty_unresolved")
     man.append(rec)
+    if run_log is not None:
+        run_log.write(json.dumps({"name": name, "status": "fetched_" + rec["state"], **(extra or {})}, ensure_ascii=False) + "\n")
     time.sleep(PACE)
     return rec

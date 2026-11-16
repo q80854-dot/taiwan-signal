@@ -36,47 +36,84 @@ def log(rec):
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
 
+DELIST_FIELDS = ["股票代號", "公司名稱", "終止上櫃日期", "終止上櫃原因", "公司資料網址"]
+RECHECK_DAYS = 30      # 每年度名單至少每 30 天重抓一次版本（捕捉官方更正）；今年與去年每次執行都重抓
+
+
+def delist_check(body):
+    try:
+        js = json.loads(body)
+    except Exception:
+        return "不是合法 JSON"
+    rows = js.get("data") or []
+    if js.get("stat") != "ok" or js.get("totalCount") != len(rows) or len(rows) >= 200:
+        return f"stat {js.get('stat')}、totalCount {js.get('totalCount')}、實際 {len(rows)}（可能截斷）"
+    if not all(isinstance(r, list) and len(r) == len(DELIST_FIELDS) for r in rows):
+        return "欄位數不符"
+    return None
+
+
 def fetch_delisted():
-    """終止上櫃公司：網站用伺服器分頁（paging-size／paging-offset，見網站 tables.js 的 #k）。一年一次查 200 筆，
-    回傳的 totalCount 必須等於實際筆數，否則中止（不靜默截斷）。
-    2026-11-16 依 Codex 審查修正：每年的原始回應原樣存檔（delist_<年>.json.gz，manifest 雜湊可驗）；
-    過去年份已存就跳過，「今年」每次執行都重抓並以抓取日命名另存（delist_<年>__F<日期>），名單會隨時間增加；
-    年份上限隨今天延伸。delist_all.json.gz 每次由各年最新原始回應重建。"""
-    today = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).date()
-    allrows, pages = [], []
-    for y in range(today.year, 1999, -1):
-        name = f"delist_{y}" if y < today.year else f"delist_{y}__F{today.isoformat()}"
-        path = os.path.join(RAW, name + ".json.gz")
+    """終止上櫃公司（伺服器分頁，一年一次查 200 筆；totalCount 必須等於實際筆數，否則失敗、不靜默截斷）。
+    2026-11-17 依 Codex 第 3 輪 #10：每份原始回應都以 delist_<年>__F<抓取時間> 存成版本（不覆寫），驗證式續跑（store）；
+    今年與去年每次執行都抓新版本（跨年不漏去年最終名單），其他年度超過 30 天就再抓一版；
+    各年取「最新且驗證通過」的版本重建 delist_all.json.gz，meta 記每年採用的檔名與 SHA-256。"""
+    import store
+    man = store.Manifest(MAN)
+    now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
+    stamp = now.strftime("%Y%m%dT%H%M%S")
+    fail = 0
+    for y in range(now.year, 1999, -1):
+        vers = sorted(k for k, r in man.last.items() if k.startswith(f"delist_{y}__F") and r.get("ok"))
+        due = y >= now.year - 1 or not vers or \
+            (now - datetime.datetime.strptime(vers[-1].split("__F")[1][:8], "%Y%m%d").replace(tzinfo=now.tzinfo)).days >= RECHECK_DAYS
+        if not due:
+            continue
+        name = f"delist_{y}__F{stamp}"
         url = API + f"company/deListed?date={y}&code=&reason=-1&paging-table=0&paging-size=200&paging-offset=0&paging-order=0&paging-dir=asc&response=json"
-        if os.path.exists(path):
-            body = gzip.decompress(open(path, "rb").read())
-        else:
-            body = get(url)
-            js = json.loads(body)
-            rows = js.get("data") or []; total = js.get("totalCount")
-            if not (js.get("stat") == "ok" and total == len(rows) and total < 200):
-                raise SystemExit(f"{y}: totalCount {total} ≠ 實際 {len(rows)}（不靜默截斷）")
-            tmp = path + ".part"; open(tmp, "wb").write(gzip.compress(body, 6)); os.replace(tmp, path)
-            log({"name": name, "kind": "delist", "date": str(y), "ok": True, "rows": len(rows), "total": total, "url": url,
-                 "sha256": hashlib.sha256(body).hexdigest(), "fetched_utc": datetime.datetime.now(datetime.timezone.utc).isoformat()})
-            time.sleep(PACE)
-        js = json.loads(body); rows = js.get("data") or []
-        fields = ["股票代號", "公司名稱", "終止上櫃日期", "終止上櫃原因", "公司資料網址"]
-        if not all(len(r) == len(fields) for r in rows):
-            raise SystemExit(f"{y}: 欄位數不符")
-        allrows += [dict(zip(fields, r), 查詢年度=y) for r in rows]
-        pages.append({"year": y, "file": name, "sha256": hashlib.sha256(body).hexdigest(), "rows": len(rows)})
-    codes = [r["股票代號"] for r in allrows]
+        rec = {"name": name, "kind": "delist", "date": str(y), "url": url, "source": "TPEx official", "ok": False}
+        for i in range(4):                                     # 暫時性錯誤（例：HTTP 525）重試
+            try:
+                body = get(url); err = delist_check(body)
+                rec.update(sha256=hashlib.sha256(body).hexdigest(), fetched_utc=store.now_utc())
+                if err:
+                    rec.update(state="failed", msg=err)
+                else:
+                    store.write_raw(RAW, name, body); rec.update(ok=True, state="validated", rows=len(json.loads(body)["data"]))
+                break
+            except Exception as e:
+                rec.update(state="failed", msg=str(e)[:200]); time.sleep(PACE * (3 + i * 3))
+        man.append(rec); fail += not rec["ok"]
+        time.sleep(PACE)
+    allrows, pages = [], []
+    for y in range(now.year, 1999, -1):
+        vers = sorted(k for k, r in man.last.items() if (k.startswith(f"delist_{y}__F") or k == f"delist_{y}") and r.get("ok"))
+        pick = None
+        for k in reversed(vers):                                 # 最新且驗證通過（檔案＋SHA＋內容）
+            if store.check_existing(RAW, k, man, delist_check)[0] == "done":
+                pick = k; break
+        if pick is None:
+            raise SystemExit(f"{y} 年沒有可用的終止上櫃名單版本，不重建 delist_all（不縮小名單）")
+        body = store.read_bytes(store.raw_path(RAW, pick))
+        rows = json.loads(body)["data"]
+        allrows += [dict(zip(DELIST_FIELDS, r), 查詢年度=y) for r in rows]
+        pages.append({"year": y, "file": pick, "sha256": hashlib.sha256(body).hexdigest(), "rows": len(rows)})
     meta = {"built_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(), "pages": pages, "rows": len(allrows),
-            "distinct_codes": len(set(codes)), "note": "由各年原始回應重建；日期為民國年-月-日；同一代號可能多次出現，不去重"}
+            "distinct_codes": len({r["股票代號"] for r in allrows}), "note": "由各年最新驗證版本重建；日期為民國年-月-日；同一代號可能多次出現，不去重"}
     done = os.path.join(RAW, "delist_all.json.gz"); tmp = done + ".part"
     open(tmp, "wb").write(gzip.compress(json.dumps({"meta": meta, "data": allrows}, ensure_ascii=False).encode("utf-8"), 6)); os.replace(tmp, done)
-    print("delist", meta["rows"], "rows", meta["distinct_codes"], "codes", flush=True)
+    print("delist", meta["rows"], "rows", meta["distinct_codes"], "codes；本次抓取失敗", fail, flush=True)
+    return fail
 
 
 if __name__ == "__main__":
-    import spec, store, tpex_fetch   # 2026-11-17：逐日資料改用共用的驗證式續跑與標題契約選表（tpex_fetch.py）
-    fetch_delisted()
-    kinds = sys.argv[1:] or list(spec.TPEX["tpex_chips"])
-    man = store.Manifest(MAN)
-    sys.exit(1 if tpex_fetch.run(RAW, man, {k: spec.TPEX["tpex_chips"][k] for k in kinds}, DAYS, PACE) else 0)
+    import spec, store, tpex_fetch, locks
+    with locks.held(locks.dir_lock(OUT)):                 # 整個執行期間持有資料夾鎖
+        f1 = fetch_delisted()
+        args = sys.argv[1:]
+        if args == ["delist"]:                            # 只更新終止上櫃名單（建母體快照前先跑這個）
+            sys.exit(1 if f1 else 0)
+        kinds = args or list(spec.TPEX["tpex_chips"])
+        man = store.Manifest(MAN)
+        f2 = tpex_fetch.run(RAW, man, {k: spec.TPEX["tpex_chips"][k] for k in kinds}, DAYS, PACE)
+    sys.exit(1 if (f1 or f2) else 0)

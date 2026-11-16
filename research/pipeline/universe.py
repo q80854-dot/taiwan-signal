@@ -15,48 +15,67 @@ OUT = os.path.join(DATA, "universe"); RAW = os.path.join(OUT, "raw"); os.makedir
 MAN_PATH = os.path.join(OUT, "manifest.jsonl")
 
 
-def build():
+def build(allow_missing=()):
+    """建新快照：重抓兩份 FinMind 主檔（檔名含建立時間，每次都重抓）、讀 fm 主歷史與櫃買終止上櫃名單，與前一版快照聯集（不縮小）。
+    必要來源（stockinfo、delisting、tpex_delist、fm_priceadj）缺少就停止，除非列在 allow_missing（會記在快照 notes）。"""
     man = store.Manifest(MAN_PATH)
-    today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d")
-    src, notes = {}, {}
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    src, notes, files = {}, {}, {}
     p = os.path.join(DATA, "fm", "manifest.jsonl")
     if os.path.exists(p):
+        last = {}
         for l in open(p, encoding="utf-8-sig"):
             r = json.loads(l)
-            if r.get("ok") and r.get("dataset") == "TaiwanStockPriceAdj":
-                src.setdefault(str(r["ticker"]), set()).add("fm_priceadj")
+            if r.get("dataset") == "TaiwanStockPriceAdj" and r.get("ticker"):
+                last[str(r["ticker"])] = r                       # 取每個代號的最後一筆紀錄
+        for t, r in last.items():
+            if r.get("ok"):
+                src.setdefault(t, set()).add("fm_priceadj")
+        files["fm/manifest.jsonl"] = hashlib.sha256(open(p, "rb").read()).hexdigest()
+    elif "fm_priceadj" not in allow_missing:
+        raise SystemExit("fm/manifest.jsonl 不存在（主歷史尚未還原），不能建立母體快照")
     else:
-        notes["fm_priceadj"] = "fm/manifest.jsonl 不存在"
+        notes["fm_priceadj"] = "缺少（allow_missing）"
     for ds, tag in (("TaiwanStockInfo", "stockinfo"), ("TaiwanStockDelisting", "delisting")):
-        name = f"{ds}__ALL__F{today}"
+        name = f"{ds}__ALL__F{stamp}"
         finmind_fetch.save(RAW, man, name, finmind_fetch.API.format(ds=ds), "universe_master")
-        rec = man.last.get(name)
-        f = store.raw_path(RAW, name)
+        rec = man.last.get(name); f = store.raw_path(RAW, name)
         if not rec or not rec.get("ok") or f is None or not rec.get("rows"):
             raise SystemExit(f"{ds} 抓不到或為空，無法建立母體快照（不縮小分母）")
+        files[f"universe/raw/{os.path.basename(f)}"] = rec["sha256"]
         for r in json.loads(store.read_bytes(f))["data"]:
             if ds == "TaiwanStockInfo" and (r.get("type") not in ("twse", "tpex") or r.get("industry_category") in ("大盤", "Index")):
                 continue
             src.setdefault(str(r["stock_id"]), set()).add(tag)
     td = os.path.join(DATA, "tpex_chips", "raw", "delist_all.json.gz")
     if os.path.exists(td):
+        files["tpex_chips/raw/delist_all.json.gz"] = hashlib.sha256(open(td, "rb").read()).hexdigest()
         for r in json.load(gzip.open(td)).get("data") or []:
             src.setdefault(str(r["股票代號"]).strip(), set()).add("tpex_delist")
+    elif "tpex_delist" not in allow_missing:
+        raise SystemExit("櫃買終止上櫃名單 delist_all.json.gz 不存在：請先跑 tpex_chips.py delist（執行順序見 PC 說明）")
     else:
-        notes["tpex_delist"] = "delist_all.json.gz 尚不存在"
+        notes["tpex_delist"] = "缺少（allow_missing）"
     notes["twse_isin"] = "not_included：ISIN 名冊格式待電腦端確認後加入（加入時 SPEC_VERSION 加一）"
+    cur = os.path.join(OUT, "CURRENT.txt")
+    if os.path.exists(cur):                                    # 與前一版聯集：母體只增不減（縮減須人工審查）
+        prev_id = open(cur).read().strip()
+        prev = json.load(open(os.path.join(OUT, f"universe_{prev_id}.json"), encoding="utf-8"))["tickers"]
+        for t in prev:
+            src.setdefault(t, set()).add("prev_snapshot")
+        notes["previous_snapshot"] = prev_id
     tick = {k: sorted(v) for k, v in sorted(src.items())}
     tags = ["fm_priceadj", "stockinfo", "delisting", "tpex_delist"]
-    body = {"tickers": tick, "by_source": {t: sum(t in v for v in tick.values()) for t in tags},
+    body = {"tickers": tick, "by_source": {t: sum(t in v for v in tick.values()) for t in tags + ["prev_snapshot"]},
             "missing_by_source": {t: [k for k, v in tick.items() if t not in v] for t in tags},
-            "notes": notes, "source_files": {k: v.get("sha256") for k, v in man.last.items() if k.endswith(today)}}
+            "notes": notes, "source_files": files}
     blob = json.dumps(body, ensure_ascii=False, sort_keys=True).encode("utf-8")
-    uid = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "_" + hashlib.sha256(blob).hexdigest()[:8]
+    uid = stamp + "_" + hashlib.sha256(blob).hexdigest()[:8]
     path = os.path.join(OUT, f"universe_{uid}.json")
     if os.path.exists(path):
         raise SystemExit(f"快照 {uid} 已存在，不覆寫")
     open(path + ".part", "wb").write(blob); os.replace(path + ".part", path)
-    cur = os.path.join(OUT, "CURRENT.txt"); open(cur + ".part", "w").write(uid); os.replace(cur + ".part", cur)
+    open(cur + ".part", "w").write(uid); os.replace(cur + ".part", cur)
     print("母體快照", uid, len(tick), "代號", body["by_source"], flush=True)
     return uid, sorted(tick)
 

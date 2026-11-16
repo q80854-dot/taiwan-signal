@@ -68,5 +68,5 @@ FinMind：請求間隔 1 秒，402（額度用完）等 900 秒再試。櫃買�
 4. 影子追蹤為次要任務。
 
 ---
-## 附錄（遺失前最新版腳本原文；備份中的版本若較舊，以這裡為準）
+## 附錄（**已停用**，2026-11-17：腳本以程式庫 research/pipeline 為準，執行順序見 PC_SESSION_UPDATE_20261117.md 第 3 版）
 執行前要改的地方：FinMind 請求要加 `Authorization: Bearer <環境變數 FINMIND_TOKEN>` 標頭（雲端時由代理注入）。`cal_util`（交易日曆）、`fmio` 請從備份還原；若備份中沒有，`cal_util.trading_days()` 以 FinMind `TaiwanStockTradingDate` 實作並快取，`last_closed_day()`＝台北 21:30 以後的最新交易日。

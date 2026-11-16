@@ -25,12 +25,38 @@ SKIP_TOP = {"_restore", "_backup", "qc"}
 REQUIRED = ["fm", "fm/market", "corp_actions", "tpex", "tpex_daily", "tpex_extra", "tpex_chips", "twse_dl",
             "fm_more", "fm_gap", "fm_daily", "universe"]
 PROBLEMS = ("sha_mismatch", "read_error", "ok_without_sha", "ok_but_missing_file", "file_but_last_not_ok", "last_not_ok_no_file",
-            "file_without_manifest", "manifest_lines_unmapped", "empty", "missing_manifest")
+            "pending_invalid_or_expired", "file_without_manifest", "manifest_lines_unmapped", "empty", "missing_manifest",
+            "official_pc_mismatch")
+PENDING_MAX_DAYS = 21     # pending_empty 的證據最多保留這麼多天仍算「待查中」；逾期就是未完成（Codex 第 3 輪 #6）
+
+
+def pending_ok(fdir, r):
+    """近期 0 列待查：證據檔存在、SHA-256＝紀錄、內容確為 0 列、未逾期。"""
+    import datetime as _dt
+    ev = r.get("evidence")
+    if not ev or not os.path.exists(ev):
+        return False
+    try:
+        b = gzip.decompress(open(ev, "rb").read())
+        if hashlib.sha256(b).hexdigest() != r.get("sha256") or json.loads(b).get("data"):
+            return False
+        age = _dt.datetime.now(_dt.timezone.utc) - _dt.datetime.fromisoformat(r["fetched_utc"])
+        return age.days <= PENDING_MAX_DAYS
+    except Exception:
+        return False
 
 
 def sha_of(p):
     b = open(p, "rb").read()
     return hashlib.sha256(gzip.decompress(b) if p.endswith(".gz") else b).hexdigest()
+
+
+def sha_of_plain(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
 
 
 def job(a):
@@ -113,7 +139,9 @@ def check(man_rel, pool):
          "ok_without_sha": sorted(k for k in ok_names if k in files and not last[k].get("sha256")),
          "ok_but_missing_file": sorted(ok_names - set(files)),
          "file_but_last_not_ok": sorted(k for k in files if k in last and not last[k].get("ok")),
-         "last_not_ok_no_file": sorted(k for k, r in last.items() if not r.get("ok") and k not in files),
+         "pending_ok": sorted(k for k, r in last.items() if r.get("state") == "pending_empty" and k not in files and pending_ok(fdir, r)),
+         "pending_invalid_or_expired": sorted(k for k, r in last.items() if r.get("state") == "pending_empty" and k not in files and not pending_ok(fdir, r)),
+         "last_not_ok_no_file": sorted(k for k, r in last.items() if not r.get("ok") and k not in files and r.get("state") != "pending_empty"),
          "file_without_manifest": sorted(set(files) - set(last)), "manifest_lines_unmapped": unmapped,
          "empty": (not last and not files), "derived_files": derived,
          "same_name_multiple_formats": sorted(k for k, v in files.items() if len(v) > 1)}
@@ -141,6 +169,16 @@ def main():
             if req not in have:
                 out[req] = {"missing_manifest": True}
                 print(req, "必要資料夾沒有 manifest", flush=True)
+    cur = os.path.join(DATA, "_restore", "CURRENT_TREE.txt")      # 證交所電腦端資料沒有 manifest：對照還原憑證逐檔核對
+    if os.path.exists(cur):
+        rid = open(cur).read().strip()
+        cert = json.load(open(os.path.join(DATA, "_restore", f"tree_{rid}", "RESTORE_CERT.json"), encoding="utf-8"))
+        offi = {k: v for k, v in cert["files"].items() if k.startswith("twse_pc/")}
+        bad = sorted(k for k, (sz, sh) in offi.items() if not os.path.exists(os.path.join(DATA, k)) or sha_of_plain(os.path.join(DATA, k)) != sh)
+        out["twse_pc（對照還原憑證）"] = {"restore_id": rid, "files": len(offi), "official_pc_mismatch": bad}
+        print("twse_pc", len(offi), "檔，不符", len(bad), flush=True)
+    elif not sys.argv[1:]:
+        out["twse_pc（對照還原憑證）"] = {"official_pc_mismatch": ["沒有還原憑證，無法核對"]}
     with ProcessPoolExecutor() as pool:
         for m in mans:
             try:

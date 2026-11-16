@@ -38,10 +38,10 @@ A7. 防遺失：
       證交所電腦端資料以外部清單先驗後解；全部成功才產生 RESTORE_CERT.json 並發布；publish 搬進 TS_DATA 時不覆寫內容不同的檔案。
     - 失敗傳遞：所有抓取程式、QC、核對、備份、執行器在有失敗時以非零結束碼結束；run_daily 寫 last_daily_status.json。
 A8. 閘門 A（分開報告，不用一個等式混在一起）：
-    (1) 請求處理：每個應抓請求都有終態；failed＝0、missing＝0、pending_empty 只允許出現在最近 10 個交易日；
-    (2) 保存可驗：verify_restore.py 全部通過（manifest 逐份獨立核對、無雜湊不符、無孤兒檔、無未完成紀錄）；
+    (1) 請求處理：每個應抓請求都有終態；failed＝0、missing＝0、layout_review＝0；pending_empty 只允許是最近 10 個交易日，且證據檔存在、雜湊相符、未逾 21 天（verify 的 pending_ok）；
+    (2) 保存可驗：verify_restore.py 全部通過（manifest 逐份獨立核對、無雜湊不符、無孤兒檔、無未完成紀錄；證交所電腦端資料對照還原憑證）；
     (3) 資料可用：validated 數、empty_unresolved 數（分「首個有資料日之前／之後」）、empty_confirmed 數，逐資料集列出；之後的空檔逐日在 B 階段說明；
-    (4) 防遺失：所有批次至少 copied_to_sync_folder，且 remote_size_confirmed 涵蓋到最近一批；
+    (4) 防遺失：最終一批在無寫入狀態下建立（deferred 為空）；**每一批**都 remote_size_confirmed；PC_HEAD 指向最終一批；
     (5) **還原演練**：從雲端硬碟（基底＋全部增量＋電腦端批次）還原到全新空目錄（另一個 TS_DATA），RESTORE_CERT 逐檔清單與正式 TS_DATA 對照：
         憑證內每個檔在正式 TS_DATA 都存在且雜湊相同；正式 TS_DATA 有、憑證沒有的檔＝尚未備份清單，必須為空（或只剩演練後新增的檔）。
 

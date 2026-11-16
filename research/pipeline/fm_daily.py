@@ -91,9 +91,17 @@ def main():
         for ds, did in MARKET:
             url = API.format(ds=ds, a=f"{yy}-01-01", b=min(today, f"{yy}-12-31")) + (f"&data_id={urllib.request.quote(did)}" if did else "")
             tally(finmind_fetch.save(RAW, man, f"{ds}__{(did or 'ALL').replace('^', 'IDX_').replace(' ', '_')}__Y{yy}__F{today}", url, "market"))
-    print("DONE" if not stat["failed"] else "FINISHED WITH FAILURES", json.dumps(stat, ensure_ascii=False), flush=True)
+    stat["pending_names"] = sorted(k for k, r in man.last.items() if r.get("state") == "pending_empty")
+    # 執行成功≠資料完整：失敗→非零結束碼；待查（pending）→結束碼 0 但狀態另記，閘門 A 依 verify 的 pending 規則判定
+    stat["result"] = "failed" if stat["failed"] else ("ok_with_pending" if stat["pending_names"] else "ok")
+    json.dump(stat, open(os.path.join(OUT, "last_run.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    print({"failed": "FINISHED WITH FAILURES", "ok_with_pending": "DONE WITH PENDING", "ok": "DONE"}[stat["result"]],
+          json.dumps({k: v for k, v in stat.items() if k != "pending_names"}, ensure_ascii=False), len(stat["pending_names"]), "pending", flush=True)
     return stat["failed"]
 
 
 if __name__ == "__main__":
-    sys.exit(1 if main() else 0)
+    import locks
+    with locks.held(locks.dir_lock(OUT)):                 # 整個執行期間持有資料夾鎖
+        rc = 1 if main() else 0
+    sys.exit(rc)

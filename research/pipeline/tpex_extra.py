@@ -18,5 +18,8 @@ DAYS = [d for d in cal_util.trading_days() if "2008-01-02" <= d <= cal_util.last
 
 if __name__ == "__main__":
     kinds = sys.argv[1:] or list(spec.TPEX["tpex_extra"])
-    man = store.Manifest(MAN)
-    sys.exit(1 if tpex_fetch.run(RAW, man, {k: spec.TPEX["tpex_extra"][k] for k in kinds}, DAYS, PACE) else 0)
+    import locks
+    with locks.held(locks.dir_lock(OUT)):                 # 整個執行期間持有資料夾鎖
+        man = store.Manifest(MAN)
+        rc = 1 if tpex_fetch.run(RAW, man, {k: spec.TPEX["tpex_extra"][k] for k in kinds}, DAYS, PACE) else 0
+    sys.exit(rc)

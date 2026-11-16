@@ -8,7 +8,21 @@ CACHE = os.path.join(paths.DATA, "cal", "trading_dates.json")
 TPE = datetime.timezone(datetime.timedelta(hours=8))
 
 
+def snapshot_id():
+    """目前日曆快取的內容雜湊（QC 報告記錄用哪一版日曆）。"""
+    import hashlib
+    return hashlib.sha256(open(CACHE, "rb").read()).hexdigest()[:12] if os.path.exists(CACHE) else None
+
+
 def trading_days():
+    """TS_CAL_OFFLINE=1 時只讀快取（QC 用，不連網、不寫檔）；快取不存在就停止。"""
+    if os.environ.get("TS_CAL_OFFLINE") == "1":
+        if not os.path.exists(CACHE):
+            raise SystemExit("離線模式但沒有交易日曆快取")
+        d = json.load(open(CACHE))
+        if len(d["dates"]) != len(set(d["dates"])) or d["dates"] != sorted(d["dates"]):
+            raise SystemExit("交易日曆快取有重複或未排序")
+        return d["dates"]
     fresh = os.path.exists(CACHE) and time.time() - os.path.getmtime(CACHE) < 86400
     if not fresh:
         url = "https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockTradingDate&start_date=2008-01-01"

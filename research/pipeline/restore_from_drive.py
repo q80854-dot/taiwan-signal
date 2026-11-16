@@ -98,44 +98,62 @@ def ordered_parts(folder, stem):
     return [n for _, n in parts], problems
 
 
+OLD_PC = re.compile(r"^\d{8}_\d{4}_pc$")            # 舊版批次（2026-11-16，無 batch.json）
+NEW_PC = re.compile(r"^\d{8}_\d{6}_[0-9a-f]{4}_pc$")   # 新版批次
+
+
 def pc_batches():
-    """電腦端備份批次（02_每日增量備份/<tag>_pc/，封存不分卷）。新版有 batch.json（封存雜湊、父批次、逐檔清單雜湊）與 files.jsonl：
-    依父批次鏈排序（不靠名稱），並驗證鏈完整（每批的父批次必須存在、只有一個起點、無分叉）。舊版沒有 batch.json 的批次只能靠
-    README 的唯一雜湊，依名稱排在新版之前。回傳 (資料夾, 封存名, 模式, 雜湊, files.jsonl 路徑或 None)。"""
+    """電腦端備份批次。回傳 (資料夾, 封存名, 模式, 雜湊, files.jsonl 或 None, 移除清單)；順序：舊版（依名稱）→ 新版（依父批次鏈）。
+    新版規則（Codex 第 3 輪 #3）：batch.json 是完成標記（最後寫入）；沒有 batch.json 的新版資料夾＝未完成，忽略並記錄；
+    合法起點＝parent 為 "restore:<還原憑證ID>"；其餘 parent 必須存在；不得分叉；必須走到 PC_HEAD.json 指定的最新批次；
+    有 batch.json 卻不在「起點→HEAD」鏈上的批次一律視為錯誤。"""
     root = os.path.join(DRIVE, "02_每日增量備份")
-    old, new = [], {}
+    old, new, incomplete = [], {}, []
     for d in sorted(os.listdir(root)) if os.path.isdir(root) else []:
-        if not d.endswith("_pc"):
-            continue
-        folder = os.path.join(root, d); arc = f"incr_{d}.tar.xz"
-        bj = os.path.join(folder, "batch.json")
-        if os.path.exists(bj):
-            m = json.load(open(bj, encoding="utf-8"))
-            fj = os.path.join(folder, "files.jsonl")
-            if not os.path.exists(fj) or file_sha(fj) != m["files_jsonl_sha256"] or m["tag"] != d:
-                raise Fail(f"{d}：files.jsonl 缺少或雜湊不符，或 batch.json 的 tag 不符")
-            new[d] = (m, fj)
-        else:
+        folder = os.path.join(root, d)
+        if OLD_PC.match(d):
             shas = readme_shas(folder)
             if len(shas) != 1:
                 raise Fail(f"{d}：README 雜湊數 {len(shas)}（應為 1）")
-            old.append((f"02_每日增量備份/{d}", arc, "r:xz", shas.pop(), None))
+            old.append((f"02_每日增量備份/{d}", f"incr_{d}.tar.xz", "r:xz", shas.pop(), None, []))
+        elif NEW_PC.match(d):
+            bj = os.path.join(folder, "batch.json")
+            if not os.path.exists(bj):
+                incomplete.append(d); continue
+            m = json.load(open(bj, encoding="utf-8"))
+            fj = os.path.join(folder, "files.jsonl")
+            if m.get("tag") != d or not os.path.exists(fj) or file_sha(fj) != m.get("files_jsonl_sha256"):
+                raise Fail(f"{d}：batch.json 的 tag 不符，或 files.jsonl 缺少／雜湊不符")
+            new[d] = (m, fj)
+    if incomplete:
+        log({"step": "pc_batches", "ok": True, "ignored_incomplete": incomplete})
     order = []
-    heads = [t for t, (m, _) in new.items() if m["parent"] not in new]
-    if len(heads) > 1:
-        raise Fail(f"電腦端批次鏈有多個起點：{heads}")
-    children = {}
-    for t, (m, _) in new.items():
-        children.setdefault(m["parent"], []).append(t)
-    if any(len(v) > 1 for v in children.values()):
-        raise Fail(f"電腦端批次鏈分叉：{ {k: v for k, v in children.items() if len(v) > 1} }")
-    cur = heads[0] if heads else None
-    while cur:
-        m, fj = new[cur]
-        order.append((f"02_每日增量備份/{cur}", m["archive"], "r:xz", m["archive_sha256"], fj))
-        cur = (children.get(cur) or [None])[0]
-    if len(order) != len(new):
-        raise Fail("電腦端批次鏈不連續（有批次接不上）")
+    if new:
+        hp = os.path.join(root, "PC_HEAD.json")
+        if not os.path.exists(hp):
+            raise Fail("有新版電腦端批次但沒有 PC_HEAD.json（無法確認最新批次是否已同步）")
+        head = json.load(open(hp, encoding="utf-8"))["head"]
+        if head not in new:
+            raise Fail(f"PC_HEAD 指向的批次 {head} 不存在或未完成（同步未完成？）")
+        path, cur = [], head
+        while True:
+            m, fj = new[cur]
+            path.append(cur)
+            par = m.get("parent") or ""
+            if par.startswith("restore:"):
+                break
+            if par not in new:
+                raise Fail(f"{cur} 的父批次 {par} 不存在（鏈斷裂）")
+            if par in path:
+                raise Fail("批次鏈有循環")
+            cur = par
+        path.reverse()
+        stray = sorted(set(new) - set(path))
+        if stray:
+            raise Fail(f"有已完成的批次不在起點→HEAD 的鏈上：{stray}")
+        for t in path:
+            m, fj = new[t]
+            order.append((f"02_每日增量備份/{t}", m["archive"], "r:xz", m["archive_sha256"], fj, m.get("deleted") or []))
     return old + order
 
 
@@ -231,21 +249,35 @@ def run():
     os.makedirs(stage, exist_ok=False)
     chain = []
     try:
-        sets = [x + (None,) for x in CLOUD_SETS] + pc_batches()
-        for rel, stem, mode, want, fj in sets:
+        sets = [x + (None, []) for x in CLOUD_SETS] + pc_batches()
+        for rel, stem, mode, want, fj, deleted in sets:
             p = merge_one(rel, stem, want)
             if file_sha(p) != want:                       # 解壓前再驗一次
                 raise Fail(f"{stem} 解壓前 SHA-256 不符")
-            n = 0
+            n = 0; names = set()
             with tarfile.open(p, mode) as t:
                 for m in t:
-                    t.extract(m, stage, filter="data"); n += m.isfile()
-            if fj:                                        # 新版批次：解壓後逐檔對照 files.jsonl
+                    if m.isdir():
+                        continue
+                    if not m.isfile():
+                        raise Fail(f"{stem}：封存內有非一般檔案 {m.name}")
+                    if m.name.startswith(("/", "\\")) or ".." in m.name.replace("\\", "/").split("/"):
+                        raise Fail(f"{stem}：不安全的路徑 {m.name}")
+                    t.extract(m, stage, filter="data"); n += 1; names.add(m.name)
+            if fj:                                        # 新版批次：封存與 files.jsonl 雙向一致＋逐檔雜湊
+                listed = {}
                 for l in open(fj, encoding="utf-8"):
-                    e = json.loads(l); q = os.path.join(stage, e["path"])
-                    if not os.path.exists(q) or file_sha(q) != e["sha256"]:
-                        raise Fail(f"{rel}：{e['path']} 與 files.jsonl 不符")
-            chain.append({"set": rel, "archive": stem, "sha256": want, "files": n, "files_jsonl": bool(fj)})
+                    e = json.loads(l); listed[e["path"]] = e["sha256"]
+                if set(listed) != names:
+                    raise Fail(f"{rel}：封存與 files.jsonl 不一致（只在封存 {len(names - set(listed))}、只在清單 {len(set(listed) - names)}）")
+                for path, want_sha in listed.items():
+                    if file_sha(os.path.join(stage, path)) != want_sha:
+                        raise Fail(f"{rel}：{path} 與 files.jsonl 不符")
+            for path in deleted:                          # 套用本批的移除（隔離搬走或刪除的檔）
+                q = os.path.join(stage, path)
+                if os.path.exists(q):
+                    os.remove(q)
+            chain.append({"set": rel, "archive": stem, "sha256": want, "files": n, "files_jsonl": bool(fj), "deleted": len(deleted)})
             log({"step": "extract", "set": rel, "files": n, "ok": True})
         stage_pc(stage)
         files = {}
@@ -273,29 +305,44 @@ def current_tree():
 
 
 def publish():
+    """先完整預檢，再複製（保留還原樹作為可重驗副本），最後逐檔重驗並寫 PUBLISHED.json（Codex 第 3 輪 #4）。
+    預檢結果：copy（目標不存在）、same（目標已相同）、manifest_extended（目標是 manifest.jsonl 且以還原版內容為開頭＝之後新增的紀錄，保留目標）、
+    conflict（目標內容不同）、missing_both（還原樹與目標都沒有＝失敗）。有 conflict 或 missing_both 就完全不動正式資料夾。"""
     rid, tree, cert = current_tree()
-    moved = same = 0; conflicts = []
+    plan = {"copy": [], "same": [], "manifest_extended": [], "conflict": [], "missing_both": []}
     for rel, (size, sha) in cert["files"].items():
         src = os.path.join(tree, rel); dst = os.path.join(paths.DATA, rel)
         if os.path.exists(dst):
             if file_sha(dst) == sha:
-                same += 1
+                plan["same"].append(rel)
+            elif rel.endswith("manifest.jsonl") and os.path.exists(src) and open(dst, "rb").read(size) == open(src, "rb").read() \
+                    and os.path.getsize(dst) > size:
+                plan["manifest_extended"].append(rel)
             else:
-                conflicts.append(rel)
-            continue
-        if not os.path.exists(src):
-            continue                                      # 之前已搬過
-        if file_sha(src) != sha:
-            conflicts.append(rel + "（還原樹內容與憑證不符）"); continue
-        os.makedirs(os.path.dirname(dst), exist_ok=True); os.replace(src, dst); moved += 1
-    log({"step": "publish", "restore_id": rid, "moved": moved, "already_same": same, "conflicts": len(conflicts), "ok": not conflicts,
-         "conflict_examples": conflicts[:20]})
-    if conflicts:
+                plan["conflict"].append(rel)
+        elif os.path.exists(src) and file_sha(src) == sha:
+            plan["copy"].append(rel)
+        else:
+            plan["missing_both"].append(rel)
+    summary = {k: len(v) for k, v in plan.items()}
+    if plan["conflict"] or plan["missing_both"]:
+        log({"step": "publish_precheck", "restore_id": rid, "ok": False, **summary,
+             "conflict_examples": plan["conflict"][:20], "missing_examples": plan["missing_both"][:20],
+             "msg": "未變更正式資料夾。衝突須人工判斷（保留兩份、查來源），不可直接覆寫"})
         sys.exit(1)
+    for rel in plan["copy"]:
+        dst = os.path.join(paths.DATA, rel); os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(os.path.join(tree, rel), dst + ".part"); os.replace(dst + ".part", dst)
+    bad = [rel for rel in plan["copy"] + plan["same"] if file_sha(os.path.join(paths.DATA, rel)) != cert["files"][rel][1]]
+    if bad:
+        log({"step": "publish_verify", "restore_id": rid, "ok": False, "bad": bad[:20]}); sys.exit(1)
+    json.dump({"restore_id": rid, "published_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(), **summary},
+              open(os.path.join(tree, "PUBLISHED.json"), "w", encoding="utf-8"), ensure_ascii=False)
+    log({"step": "publish", "restore_id": rid, "ok": True, **summary})
 
 
 def listing():
-    for rel, stem, mode, want, _ in [x + (None,) for x in CLOUD_SETS] + pc_batches():
+    for rel, stem, mode, want, _, _ in [x + (None, []) for x in CLOUD_SETS] + pc_batches():
         folder = os.path.join(DRIVE, rel)
         names, problems = ordered_parts(folder, stem) if os.path.isdir(folder) and not os.path.exists(os.path.join(folder, stem)) else ([stem], [])
         print(rel, stem, len(names), "卷", problems or "", flush=True)

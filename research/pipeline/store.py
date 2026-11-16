@@ -59,31 +59,41 @@ class Manifest:
 
 def check_existing(raw, name, man, validate):
     """回傳 (狀態, 說明)：done＝已完成；missing＝沒有檔案；invalid＝有檔但不合格（已搬到 _quarantine）。
+    同名的 .json.gz 與 .json 兩種格式都檢查（Codex 第 3 輪 #2）：不合格的每一份都隔離；至少一份合格才算 done，
+    兩份都合格但內容不同也算不合格（隔離較舊格式 .json）。隔離檔名含時間與隨機碼，不會覆蓋先前證據。
     validate(bytes) -> None 或錯誤字串。"""
-    p = raw_path(raw, name)
+    cands = [p for p in (os.path.join(raw, name + ".json.gz"), os.path.join(raw, name + ".json")) if os.path.exists(p)]
     rec = man.last.get(name)
-    if p is None:
+    if not cands:
         return "missing", None
-    why = None
-    if not rec or not rec.get("ok"):
-        why = "manifest 最後一筆不是 ok"
-    else:
-        try:
-            body = read_bytes(p)
-        except Exception as e:
-            body, why = None, f"讀取失敗：{str(e)[:120]}"
-        if body is not None:
-            if not rec.get("sha256") or hashlib.sha256(body).hexdigest() != rec["sha256"]:
-                why = "SHA-256 與 manifest 不符"
-            else:
-                why = validate(body)
-    if why is None:
+    good, bad = [], []
+    for p in cands:
+        why = None
+        if not rec or not rec.get("ok"):
+            why = "manifest 最後一筆不是 ok"
+        else:
+            try:
+                body = read_bytes(p)
+                if not rec.get("sha256") or hashlib.sha256(body).hexdigest() != rec["sha256"]:
+                    why = "SHA-256 與 manifest 不符"
+                else:
+                    why = validate(body)
+            except Exception as e:
+                why = f"讀取失敗：{str(e)[:120]}"
+        (bad if why else good).append((p, why))
+    for p, why in bad:
+        quarantine(raw, p, man, name, why)
+    if good:
         return "done", None
+    return "invalid", "; ".join(w for _, w in bad)
+
+
+def quarantine(raw, p, man, name, why):
     q = os.path.join(raw, "_quarantine"); os.makedirs(q, exist_ok=True)
-    dst = os.path.join(q, os.path.basename(p) + "." + datetime.datetime.now().strftime("%Y%m%d%H%M%S"))
+    dst = os.path.join(q, os.path.basename(p) + "." + datetime.datetime.now().strftime("%Y%m%d%H%M%S") + "_" + os.urandom(3).hex())
     os.replace(p, dst)
     man.append({"name": name, "ok": False, "state": "quarantined", "msg": why, "moved_to": os.path.relpath(dst, raw)})
-    return "invalid", why
+    return dst
 
 
 def write_raw(raw, name, body):
@@ -101,8 +111,9 @@ def write_pending(raw, name, body):
     return p
 
 
-def finmind_validator(want_date=None):
-    """FinMind 回應驗證：status=200、data 為陣列；逐日資料每列 date[:10]＝查詢日。"""
+def finmind_validator(want_date=None, want_id=None, date_range=None, require_date=True):
+    """FinMind 回應的資料契約（Codex 第 3 輪 #7）：status=200、data 為陣列、每列是物件且欄位集合一致、含 date；
+    逐日資料每列 date[:10]＝查詢日；逐檔資料每列代號（stock_id／data_id，有此欄時）＝查詢代號、日期在查詢期間內。"""
     def v(body):
         try:
             d = json.loads(body)
@@ -110,9 +121,27 @@ def finmind_validator(want_date=None):
             return "不是合法 JSON"
         if d.get("status") != 200 or not isinstance(d.get("data"), list):
             return f"status {d.get('status')} 或 data 不是陣列"
+        rows = d["data"]
+        if rows:
+            if not all(isinstance(r, dict) for r in rows):
+                return "有資料列不是物件"
+            keys = set(rows[0])
+            if any(set(r) != keys for r in rows):
+                return "各列欄位集合不一致"
+            if require_date and "date" not in keys:
+                return "缺少 date 欄位"
         if want_date is not None:
-            bad = [r.get("date") for r in d["data"] if str(r.get("date"))[:10] != want_date]
+            bad = [r.get("date") for r in rows if str(r.get("date"))[:10] != want_date]
             if bad:
                 return f"{len(bad)} 列日期 ≠ {want_date}（例 {bad[0]}）"
+        if want_id is not None and rows:
+            idk = "stock_id" if "stock_id" in rows[0] else ("data_id" if "data_id" in rows[0] else None)
+            if idk and any(str(r[idk]) != str(want_id) for r in rows):
+                return f"有列的 {idk} ≠ {want_id}"
+        if date_range is not None and rows:
+            a, b = date_range
+            out = [r["date"] for r in rows if not (a <= str(r["date"])[:10] <= b)]
+            if out:
+                return f"{len(out)} 列日期不在 {a}～{b}（例 {out[0]}）"
         return None
     return v

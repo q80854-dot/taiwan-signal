@@ -49,6 +49,9 @@ def check(kind, d, body):
         return f"table date {t.get('date')} != {want}", info
     if t.get("totalCount") is not None and t.get("totalCount") != n:
         return f"totalCount {t.get('totalCount')} != {n}", info
+    wrong = [i for i, r in enumerate(t.get("data") or []) if len(r) != nf]
+    if wrong:
+        return f"{len(wrong)} 列寬度 ≠ 欄位數 {nf}", info
     other = [x for x in nonempty if x is not t]
     if other:
         return f"標題表以外另有 {len(other)} 張表有資料（{[x.get('title') for x in other]}）", info
@@ -72,7 +75,8 @@ def fetch_day(raw, man, kind, d, pace):
                 rec.update(state="failed", msg=err)
             else:
                 store.write_raw(raw, name, body)
-                rec.update(ok=True, state="validated" if info.get("rows") else "empty_unresolved")
+                # 未知版面：原始回應照存（ok），但狀態 layout_review，QC 不算已驗證可用（Codex 第 3 輪 #7）
+                rec.update(ok=True, state=("layout_review" if info.get("layout_new") else "validated") if info.get("rows") else "empty_unresolved")
             break
         except Exception as e:
             rec.update(state="failed", msg=str(e)[:200]); time.sleep(pace * (3 + i * 3))

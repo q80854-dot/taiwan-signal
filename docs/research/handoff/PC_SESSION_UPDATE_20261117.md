@@ -1,35 +1,39 @@
-# 給電腦端工作階段：程式修正通知（2026-11-17，第 2 版；依 Codex 計畫審查第 1、2 輪）
+# 給電腦端工作階段：執行順序（2026-11-17，第 3 版；依 Codex 計畫審查第 1～3 輪）
 
-**請先 `git pull`。** 本次改動很大，舊的還原樹、備份帳本與 QC 結果都要用新版重新產生。所有改動已在雲端以模擬資料測試（含失敗情境）。
+> 本文件取代第 1、2 版，也取代 HANDOFF_PC_20261116.md 附錄裡的舊程式說明（舊附錄停用）。
+> **在 Codex 第 4 輪審查通過、雲端工作階段告知「可以執行」之前，只做第 0 步。**
 
-## 一、先停下正在跑的抓取（不要同時跑兩份）
-正在跑的 fm_more／fm_gap／tpex_* 用的是舊版程式（啟動時已載入記憶體，pull 不會改變它）。請讓它們自然跑完或停下，
-確認沒有任何 python 程序在寫 TS_DATA 之後，再用新版重跑（新版會驗證既有檔案，不合格的搬到 _quarantine 後重抓，已完成的跳過）。
+## 第 0 步：停下一切寫入
+1. 停用 Windows 工作排程器中本專案的所有排程（每日 23:37、每 2 小時備份）——停用，不刪除。
+2. 讓正在跑的 python 抓取程式結束或停止；確認沒有任何 python 程序在寫 TS_DATA。
+3. `git pull`。
 
-## 二、新的還原流程（取代之前的 merge／extract／pc）
-1. `python research/pipeline/restore_from_drive.py run`
-   全新空暫存區、封存雜湊寫死並與 README 交叉核對、依序解開（含你之前做的 `_pc` 批次）、證交所電腦端資料先驗後解、
-   全部成功才寫 RESTORE_CERT.json 並發布為 `_restore/tree_<ID>`。失敗會留下 `staging_<ID>/FAILED.txt`，貼給我。
-2. `python research/pipeline/restore_from_drive.py publish`：搬進 TS_DATA；內容不同的檔不覆寫、列衝突、非零結束。
-3. `python research/pipeline/backup.py seed`：只把與還原憑證逐檔相同的檔記為已備份。
-   之前用舊版 seed 的帳本：請把 `_backup/ledger.json` 改名保留（ledger_舊版_20261116.json），再跑 seed。
-4. `python research/pipeline/verify_restore.py`：每份 manifest 獨立核對；貼出最後的「全部通過／未通過」清單。
+## 第 1 步：還原到全新暫存區並發布（取代之前所有 merge／extract／pc／seed 的結果）
+1. 把舊的帳本與還原結果改名保留（不刪）：`_backup/ledger.json` → `ledger_舊版_20261116.json`；`_restore/` → `_restore_舊版_20261116/`。
+2. `python research/pipeline/restore_from_drive.py run` → 成功會印 certified；失敗把 `staging_*/FAILED.txt` 貼給我。
+3. `python research/pipeline/restore_from_drive.py publish` → 預檢有 conflict 或 missing_both 會完全不動正式資料夾並停止：
+   **不要自行覆寫或拼接**，把 conflict_examples 貼給我。正式資料夾裡較新的 manifest（以還原版為開頭、後面多了紀錄）會自動保留。
+4. `python research/pipeline/backup.py seed`（只認還原憑證；同時登記第一個新批次的基底）。
+5. `python research/pipeline/verify_restore.py` → 貼最後一行。
 
-## 三、補抓（新版）
-`run_fetch.ps1 -Lane finmind`（fm_more → fm_gap）、`run_fetch.ps1 -Lane tpex`（tpex_extra → tpex_chips）。
-- fm_more 會先建母體快照（universe/），逐檔代號變多（聯集）；每筆紀錄記快照 ID。
-- 櫃買改用標題契約選表（2008～2026 七個日期實測全部符合）；終止上櫃每年原始回應存檔。
-- 0 列回應記 empty_unresolved（不等於確認無資料）；失敗以非零結束碼回報，執行器不會再說「完成」。
-跑完：`python research/pipeline/fm_completeness_qc.py fm_more`、`... fm_gap`，貼最後一行。
+## 第 2 步：補抓（同一時間每個資料夾只會有一支程式在寫；每支程式持有資料夾鎖）
+1. `python research/pipeline/tpex_chips.py delist`（先更新櫃買終止上櫃名單；母體快照需要它）。
+2. 兩條線可同時跑：`run_fetch.ps1 -Lane finmind`（fm_more → fm_gap，fm_more 開頭會建母體快照並記在 runs/）、
+   `run_fetch.ps1 -Lane tpex`（tpex_extra → tpex_chips）。每支跑完會備份；正在寫的資料夾備份會延到下一批。
+3. 任何一支以非零結束碼結束：重跑同一指令即可續抓（已完成的會驗證後沿用；不合格的會隔離後重抓）。
 
-## 四、備份新規則
-- 每批附 files.jsonl 與 batch.json（父批次鏈）；本機封存永久保留。
-- 之前已上傳的舊 `_pc` 批次：列出每個批次資料夾名與 .tar.xz 大小給我；我用雲端硬碟 API 查檔案 ID 與大小後，
-  你再執行 `backup.py confirm <批次> <檔案ID> <大小> cloud-claude` 登記。
+## 第 3 步：檢查
+`python research/pipeline/fm_completeness_qc.py fm_more`、`... fm_gap`、`python research/pipeline/tpex_completeness_qc.py`、
+`python research/pipeline/verify_restore.py`，各貼最後一行。完整報告在 `<TS_DATA>/qc/` 與各資料夾的 completeness_qc.json。
 
-## 五、還原演練（閘門 A 必要）
-全部補抓與備份完成後：另設一個空資料夾當 TS_DATA（例如 桌面\TaiwanSignalData\還原演練），跑 restore_from_drive.py run，
-把它的 RESTORE_CERT.json 逐檔清單與正式 TS_DATA 對照（憑證內每個檔都要在正式 TS_DATA 存在且雜湊相同；正式有但憑證沒有的＝未備份），結果貼給我。
+## 第 4 步：最終備份與還原演練（閘門 A）
+1. 確認沒有任何抓取程式在跑 → `python research/pipeline/backup.py run`（這一批不應有 deferred）。
+2. 把 `02_每日增量備份` 下所有批次資料夾名稱與 .tar.xz 大小列給我；我用雲端硬碟 API 查檔案 ID 與大小，
+   你再逐批執行 `python research/pipeline/backup.py confirm <批次> <檔案ID> <大小> cloud-claude`。
+3. 還原演練：另設空資料夾 `桌面\TaiwanSignalData\還原演練`，以它為 TS_DATA 跑 `restore_from_drive.py run`；
+   用演練的 RESTORE_CERT.json 與正式 TS_DATA 比對（排除 `_restore`、`_backup`、`.lock`）：憑證有的檔都要在正式資料夾存在且雜湊相同，
+   正式資料夾有、憑證沒有的檔＝未備份，必須為 0。
+4. 重新啟用排程。
 
-## 六、仍禁止
-研究設計（標籤、PIT、交易帳本、成功標準）尚未定案前，**不要開始任何模型訓練或回測**。
+## 仍禁止
+研究設計（標籤、PIT、交易帳本、成功標準）定案前，不要開始任何模型訓練或回測。
