@@ -31,10 +31,11 @@ def sha(path):
     return h.hexdigest()
 
 
-def walk():
+def walk(only=None):
+    """only：只走這些頂層資料夾（延後的資料夾在讀取前就排除，Codex 第 4 輪 #6）；頂層散檔一律納入。"""
     for root, dirs, files in os.walk(paths.DATA):
         if os.path.relpath(root, paths.DATA) == ".":
-            dirs[:] = [d for d in dirs if d not in SKIP and not d.startswith(".tmp.drive")]
+            dirs[:] = [d for d in dirs if d not in SKIP and not d.startswith(".tmp.drive") and (only is None or d in only)]
         for n in files:
             if n.endswith(".part") or n == ".lock" or n.startswith(".lock.stale_"):   # 鎖檔不是資料
                 continue
@@ -53,9 +54,9 @@ def save(led):
     os.replace(tmp, LEDGER)
 
 
-def changed(led):
+def changed(led, only=None):
     out = []
-    for rel, p in walk():
+    for rel, p in walk(only):
         st = os.stat(p)
         e = led.get(rel)
         if e and e[0] == st.st_size and e[1] == st.st_mtime_ns:
@@ -69,7 +70,52 @@ def changed(led):
 
 
 def batches():
-    return [json.loads(l) for l in open(BATCHES, encoding="utf-8")] if os.path.exists(BATCHES) else []
+    """讀批次紀錄；最後一列若不完整（寫到一半中斷）就略過並警告，其餘列必須完整。"""
+    if not os.path.exists(BATCHES):
+        return []
+    lines = open(BATCHES, encoding="utf-8").read().split("\n")
+    out = []
+    for i, l in enumerate(lines):
+        if not l.strip():
+            continue
+        try:
+            out.append(json.loads(l))
+        except json.JSONDecodeError:
+            if i >= len(lines) - 2:
+                print("警告：batches.jsonl 最後一列不完整，已略過（將由對帳補記）", flush=True); continue
+            raise SystemExit(f"batches.jsonl 第 {i + 1} 列損壞，需人工處理")
+    return out
+
+
+CHAIN_STATES = ("copied_to_sync_folder", "base_from_restore", "continue_from_head")
+
+
+def reconcile():
+    """提交中斷恢復（Codex 第 4 輪 #2）：雲端硬碟同步資料夾的 PC_HEAD 指向的完整批次若不在本機紀錄中，
+    而且它的父批次＝本機紀錄最後一個鏈節點，就把它補記（log＋ledger），不另建同父批次。"""
+    hp = os.path.join(DEST, "PC_HEAD.json")
+    if not os.path.exists(hp):
+        return
+    head = json.load(open(hp, encoding="utf-8"))["head"]
+    hist = batches()
+    if any(r.get("tag") == head and r.get("state") == "copied_to_sync_folder" for r in hist):
+        return
+    chain = [r for r in hist if r.get("state") in CHAIN_STATES]
+    bj = os.path.join(DEST, head, "batch.json")
+    if not chain or not os.path.exists(bj):
+        raise SystemExit(f"PC_HEAD 指向 {head}，但本機沒有它的紀錄且無法對帳；需人工處理")
+    m = json.load(open(bj, encoding="utf-8"))
+    if m.get("parent") != chain[-1]["tag"]:
+        raise SystemExit(f"PC_HEAD 的批次 {head} 父批次 {m.get('parent')} ≠ 本機最後鏈節點 {chain[-1]['tag']}；需人工處理")
+    led = load()
+    for l in open(os.path.join(DEST, head, "files.jsonl"), encoding="utf-8"):
+        e = json.loads(l); led[e["path"]] = [e["bytes"], 0, e["sha256"], head]     # mtime 0：下次會重算雜湊確認
+    for rel in m.get("deleted") or []:
+        led.pop(rel, None)
+    save(led)
+    batch_log({"tag": head, "state": "copied_to_sync_folder", "parent": m["parent"], "files": m["file_count"],
+               "bytes": m["bytes"], "sha256": m["archive_sha256"], "recovered": True})
+    print(f"已補記中斷的批次 {head}", flush=True)
 
 
 def batch_log(rec):
@@ -98,7 +144,16 @@ def _seed():
             skipped += 1; continue
         led[rel] = [size, mt, s, f"restore:{rid}"]; n += 1
     save(led)
-    batch_log({"tag": f"restore:{rid}", "state": "base_from_restore", "files": n})   # 之後第一個新批次的 parent 綁定這份還原憑證
+    # 冪等（Codex 第 4 輪 #2）：還原鏈若已含新版電腦端批次，就從其最後一批接續；否則以這份還原憑證為新基底
+    import re as _re
+    newpc = [c for c in cert["chain"] if _re.search(r"/\d{8}_\d{6}_[0-9a-f]{4}_pc$", c["set"])]
+    last = next((r for r in reversed(batches()) if r.get("state") in CHAIN_STATES), None)
+    if newpc:
+        tag = newpc[-1]["set"].rsplit("/", 1)[1]
+        if not (last and last.get("tag") == tag):
+            batch_log({"tag": tag, "state": "continue_from_head", "restore_id": rid})
+    elif not (last and last.get("state") == "base_from_restore" and last.get("tag") == f"restore:{rid}"):
+        batch_log({"tag": f"restore:{rid}", "state": "base_from_restore", "restore_id": rid, "chain_sha256": cert["chain_sha256"]})
     print(f"已記為已備份：{n} 檔（與還原憑證 {rid} 相同）；未記 {skipped} 檔（需真的備份）；帳本共 {len(led)} 檔")
 
 
@@ -150,6 +205,8 @@ def _run():
         else:
             deferred.append(d)
     try:
+        reconcile()
+        led = load()
         _pack(led, set(held), deferred)
     finally:
         for p, tok in held.values():
@@ -159,8 +216,8 @@ def _run():
 def _pack(led, ok_dirs, deferred):
     def mine(rel):
         return rel.split("/")[0] in ok_dirs or "/" not in rel
-    todo = [x for x in changed(led) if mine(x[0])]
-    present = {rel for rel, _ in walk()}
+    todo = changed(led, only=ok_dirs)
+    present = {rel for rel, _ in walk(only=ok_dirs)}
     deleted = sorted(rel for rel in led if mine(rel) and rel not in present)   # 隔離搬走或刪除的檔：還原時要從暫存區移除（Codex 第 3 輪 #2）
     if not todo and not deleted:
         print("沒有新增、變更或移除的檔案，不需備份。", "延後：" + "、".join(deferred) if deferred else ""); return
@@ -171,10 +228,11 @@ def _pack(led, ok_dirs, deferred):
     if os.path.isdir(DRIVE) and shutil.disk_usage(DRIVE).free < est + 2 * 2 ** 30:
         raise SystemExit("雲端硬碟同步資料夾所在磁碟空間不足；未備份。")
     hist = batches()
-    chain = [r for r in hist if r.get("state") in ("copied_to_sync_folder", "base_from_restore")]
+    chain = [r for r in hist if r.get("state") in CHAIN_STATES]
     if not chain:
         raise SystemExit("沒有基底：請先完成還原並執行 backup.py seed（第一批必須綁定還原憑證）。")
     parent = chain[-1]["tag"]
+    base = {"restore_id": chain[-1]["restore_id"], "chain_sha256": chain[-1]["chain_sha256"]} if chain[-1]["state"] == "base_from_restore" else None
     tag = datetime.datetime.now(TPE).strftime("%Y%m%d_%H%M%S") + "_" + os.urandom(2).hex() + "_pc"
     arcdir = os.path.join(BK, "archives"); os.makedirs(arcdir, exist_ok=True)
     local = os.path.join(arcdir, f"incr_{tag}.tar.xz")
@@ -207,7 +265,7 @@ def _pack(led, ok_dirs, deferred):
     files_jsonl = "".join(json.dumps({"path": rel, "bytes": n, "sha256": s}, ensure_ascii=False) + "\n" for rel, n, _, s in packed).encode("utf-8")
     meta = {"tag": tag, "parent": parent, "archive": os.path.basename(local), "archive_sha256": arc_sha, "bytes": size,
             "file_count": len(packed), "files_jsonl_sha256": hashlib.sha256(files_jsonl).hexdigest(),
-            "deleted": deleted, "deferred_dirs": deferred,
+            "deleted": deleted, "deferred_dirs": deferred, "base": base,
             "restore": "依 parent 鏈在 restore_from_drive.py run 中套用：先解開本批，再刪除 deleted 列出的路徑；路徑相對於 TS_DATA"}
     dst_dir = os.path.join(DEST, tag); os.makedirs(dst_dir, exist_ok=False)
     dst = os.path.join(dst_dir, os.path.basename(local))

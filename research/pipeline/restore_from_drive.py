@@ -52,6 +52,27 @@ class Fail(Exception):
     pass
 
 
+CONTROL_TOP = {"_restore", "_backup", "qc"}
+
+
+def safe_rel(path):
+    """相對路徑安全檢查（Codex 第 4 輪 #1）：拒絕絕對路徑、磁碟代號／UNC、..、空段與控制目錄；回傳正規化後的路徑。"""
+    p = str(path).replace("\\", "/")
+    if not p or p.startswith("/") or re.match(r"^[A-Za-z]:", p) or p.startswith("//"):
+        raise Fail(f"不安全的路徑：{path}")
+    parts = p.split("/")
+    if any(x in ("", ".", "..") for x in parts) or parts[0] in CONTROL_TOP:
+        raise Fail(f"不安全或控制目錄路徑：{path}")
+    return p
+
+
+def inside(stage, rel):
+    q = os.path.realpath(os.path.join(stage, rel)); base = os.path.realpath(stage)
+    if os.path.commonpath([q, base]) != base:
+        raise Fail(f"路徑離開暫存區：{rel}")
+    return q
+
+
 def log(rec):
     rec["utc"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
     os.makedirs(OUT, exist_ok=True)
@@ -128,19 +149,28 @@ def pc_batches():
     if incomplete:
         log({"step": "pc_batches", "ok": True, "ignored_incomplete": incomplete})
     order = []
-    if new:
-        hp = os.path.join(root, "PC_HEAD.json")
-        if not os.path.exists(hp):
-            raise Fail("有新版電腦端批次但沒有 PC_HEAD.json（無法確認最新批次是否已同步）")
-        head = json.load(open(hp, encoding="utf-8"))["head"]
+    hp = os.path.join(root, "PC_HEAD.json")
+    if new and not os.path.exists(hp):
+        raise Fail("有新版電腦端批次但沒有 PC_HEAD.json（無法確認最新批次是否已同步）")
+    if os.path.exists(hp):                              # HEAD 存在就一定要驗（Codex 第 4 輪 #3）
+        hj = json.load(open(hp, encoding="utf-8")); head = hj["head"]
+        exp_head = os.environ.get("TS_EXPECT_HEAD")       # 第 4 步以雲端核對結果固定的預期 HEAD（有給就必須相同）
+        if exp_head and exp_head != head:
+            raise Fail(f"PC_HEAD 是 {head}，與預期 {exp_head} 不同（同步落後或被改）")
         if head not in new:
             raise Fail(f"PC_HEAD 指向的批次 {head} 不存在或未完成（同步未完成？）")
+        if new[head][0].get("archive_sha256") != hj.get("archive_sha256"):
+            raise Fail("PC_HEAD 記的封存雜湊與該批 batch.json 不符")
         path, cur = [], head
         while True:
             m, fj = new[cur]
             path.append(cur)
             par = m.get("parent") or ""
             if par.startswith("restore:"):
+                base = m.get("base") or {}
+                if base.get("restore_id") != par[len("restore:"):] or not base.get("chain_sha256"):
+                    raise Fail(f"{cur} 的基底資訊不完整（需 restore_id 與 chain_sha256）")
+                root_base = base
                 break
             if par not in new:
                 raise Fail(f"{cur} 的父批次 {par} 不存在（鏈斷裂）")
@@ -151,6 +181,10 @@ def pc_batches():
         stray = sorted(set(new) - set(path))
         if stray:
             raise Fail(f"有已完成的批次不在起點→HEAD 的鏈上：{stray}")
+        # 基底驗證：根批次記錄的基底封存鏈（雜湊序列）必須等於本次要先套用的雲端封存＋舊版批次
+        expect_chain = [x[3] for x in CLOUD_SETS] + [x[3] for x in old]
+        if root_base["chain_sha256"] != expect_chain:
+            raise Fail("電腦端批次鏈的基底與目前雲端封存鏈不一致（基底被改或缺封存）")
         for t in path:
             m, fj = new[t]
             order.append((f"02_每日增量備份/{t}", m["archive"], "r:xz", m["archive_sha256"], fj, m.get("deleted") or []))
@@ -261,22 +295,31 @@ def run():
                         continue
                     if not m.isfile():
                         raise Fail(f"{stem}：封存內有非一般檔案 {m.name}")
-                    if m.name.startswith(("/", "\\")) or ".." in m.name.replace("\\", "/").split("/"):
-                        raise Fail(f"{stem}：不安全的路徑 {m.name}")
-                    t.extract(m, stage, filter="data"); n += 1; names.add(m.name)
+                    nm = safe_rel(m.name); inside(stage, nm)
+                    if nm in names:
+                        raise Fail(f"{stem}：封存內路徑重複 {nm}")
+                    t.extract(m, stage, filter="data"); n += 1; names.add(nm)
             if fj:                                        # 新版批次：封存與 files.jsonl 雙向一致＋逐檔雜湊
                 listed = {}
                 for l in open(fj, encoding="utf-8"):
-                    e = json.loads(l); listed[e["path"]] = e["sha256"]
+                    e = json.loads(l); pth = safe_rel(e["path"])
+                    if pth in listed:
+                        raise Fail(f"{rel}：files.jsonl 路徑重複 {pth}")
+                    listed[pth] = e["sha256"]
                 if set(listed) != names:
                     raise Fail(f"{rel}：封存與 files.jsonl 不一致（只在封存 {len(names - set(listed))}、只在清單 {len(set(listed) - names)}）")
                 for path, want_sha in listed.items():
                     if file_sha(os.path.join(stage, path)) != want_sha:
                         raise Fail(f"{rel}：{path} 與 files.jsonl 不符")
-            for path in deleted:                          # 套用本批的移除（隔離搬走或刪除的檔）
-                q = os.path.join(stage, path)
-                if os.path.exists(q):
+            dl = [safe_rel(x) for x in deleted]           # 先全部驗證，再套用本批的移除（只在暫存區內、只刪一般檔案）
+            if len(set(dl)) != len(dl) or set(dl) & names:
+                raise Fail(f"{rel}：移除清單重複，或與本批新增檔案衝突")
+            for path in dl:
+                q = inside(stage, path)
+                if os.path.isfile(q) and not os.path.islink(q):
                     os.remove(q)
+                elif os.path.exists(q):
+                    raise Fail(f"{rel}：移除目標不是一般檔案 {path}")
             chain.append({"set": rel, "archive": stem, "sha256": want, "files": n, "files_jsonl": bool(fj), "deleted": len(deleted)})
             log({"step": "extract", "set": rel, "files": n, "ok": True})
         stage_pc(stage)
@@ -285,6 +328,7 @@ def run():
             for f in fs:
                 p = os.path.join(root, f); files[os.path.relpath(p, stage).replace("\\", "/")] = [os.path.getsize(p), file_sha(p)]
         cert = {"restore_id": rid, "created_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(), "chain": chain,
+                "chain_sha256": [c["sha256"] for c in chain],
                 "pc_sources": {"pit": "parts_sha256.txt", "twse_raw": TWSE_RAW_EXPECTED, "isin": ISIN}, "file_count": len(files), "files": files}
         json.dump(cert, open(os.path.join(stage, "RESTORE_CERT.json"), "w", encoding="utf-8"), ensure_ascii=False)
         tree = os.path.join(OUT, f"tree_{rid}")

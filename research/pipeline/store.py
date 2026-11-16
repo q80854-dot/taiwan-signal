@@ -84,6 +84,10 @@ def check_existing(raw, name, man, validate):
     for p, why in bad:
         quarantine(raw, p, man, name, why)
     if good:
+        if bad:                                      # 隔離事件之後，補一筆有效紀錄，讓請求終態回到 ok（Codex 第 4 輪 #4）
+            r2 = {k: v for k, v in rec.items() if k not in ("fetched_utc",)}
+            r2.update(state=rec.get("state") or "validated", reinstated_after_quarantine=True, ok=True)
+            man.append(r2)
         return "done", None
     return "invalid", "; ".join(w for _, w in bad)
 
@@ -105,10 +109,12 @@ def write_raw(raw, name, body):
 
 
 def write_pending(raw, name, body):
+    """回傳相對於 raw 的路徑（可隨資料一起還原到別的資料根目錄；Codex 第 4 輪 #5）。"""
     d = os.path.join(raw, "_pending"); os.makedirs(d, exist_ok=True)
-    p = os.path.join(d, f"{name}__F{datetime.datetime.now(datetime.timezone.utc):%Y%m%dT%H%M%SZ}.json.gz")
+    fn = f"{name}__F{datetime.datetime.now(datetime.timezone.utc):%Y%m%dT%H%M%SZ}_{os.urandom(2).hex()}.json.gz"
+    p = os.path.join(d, fn)
     open(p + ".part", "wb").write(gzip.compress(body, 6)); os.replace(p + ".part", p)
-    return p
+    return "_pending/" + fn
 
 
 def finmind_validator(want_date=None, want_id=None, date_range=None, require_date=True):

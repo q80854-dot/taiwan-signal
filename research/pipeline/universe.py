@@ -9,13 +9,19 @@
 抓取程式把快照 ID 記進每筆 manifest；QC 用同一個快照當逐檔資料的分母。"""
 import os, sys, json, gzip, hashlib, datetime
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
-import paths, store, finmind_fetch
+import paths, store, finmind_fetch, locks
 DATA = paths.DATA
 OUT = os.path.join(DATA, "universe"); RAW = os.path.join(OUT, "raw"); os.makedirs(RAW, exist_ok=True)
 MAN_PATH = os.path.join(OUT, "manifest.jsonl")
 
 
 def build(allow_missing=()):
+    """持有 universe 資料夾鎖、並在讀取期間持有 tpex_chips 資料夾鎖（固定來源版本；Codex 第 4 輪 #6）。"""
+    with locks.held(locks.dir_lock(OUT), wait_seconds=3600), locks.held(locks.dir_lock(os.path.join(DATA, "tpex_chips")), wait_seconds=3600):
+        return _build(allow_missing)
+
+
+def _build(allow_missing=()):
     """建新快照：重抓兩份 FinMind 主檔（檔名含建立時間，每次都重抓）、讀 fm 主歷史與櫃買終止上櫃名單，與前一版快照聯集（不縮小）。
     必要來源（stockinfo、delisting、tpex_delist、fm_priceadj）缺少就停止，除非列在 allow_missing（會記在快照 notes）。"""
     man = store.Manifest(MAN_PATH)

@@ -3,7 +3,7 @@ trading_days()：2008-01-02 起全部交易日（含已公告的未來交易日�
 last_closed_day()：已收盤且資料已公布的最新交易日＝台北時間 21:30（融資融券公布時間）以後的今天，否則前一交易日。"""
 import os, sys, json, time, datetime, urllib.request
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
-import finmind_auth, paths
+import finmind_auth, paths, locks
 CACHE = os.path.join(paths.DATA, "cal", "trading_dates.json")
 TPE = datetime.timezone(datetime.timedelta(hours=8))
 
@@ -29,12 +29,21 @@ def trading_days():
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=finmind_auth.headers()), timeout=120) as r:
                 d = json.loads(r.read())
-            assert d.get("status") == 200 and d.get("data"), d.get("msg")
+            if d.get("status") != 200 or not d.get("data"):
+                raise RuntimeError(f"交易日曆回應異常：{d.get('msg')}")
+            ds = [x["date"] for x in d["data"]]
+            if len(ds) != len(set(ds)) or max(ds) < datetime.date.today().isoformat():
+                raise RuntimeError("交易日曆有重複日期或未涵蓋今天")
             os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+            lk = locks.dir_lock(os.path.dirname(CACHE)); tok = locks.try_acquire(lk)
+            if not tok:                                       # 別人正在寫日曆：沿用現有快取
+                if os.path.exists(CACHE):
+                    return json.load(open(CACHE))["dates"]
+                raise SystemExit("交易日曆正被其他程序更新且尚無快取")
             tmp = CACHE + ".part"
             json.dump({"fetched_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
                        "dates": sorted(x["date"] for x in d["data"])}, open(tmp, "w"))
-            os.replace(tmp, CACHE)
+            os.replace(tmp, CACHE); locks.release(lk, tok)
         except Exception as e:
             if not os.path.exists(CACHE):
                 raise SystemExit(f"交易日曆抓不到且沒有快取：{e}")

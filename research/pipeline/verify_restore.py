@@ -30,25 +30,32 @@ PROBLEMS = ("sha_mismatch", "read_error", "ok_without_sha", "ok_but_missing_file
 PENDING_MAX_DAYS = 21     # pending_empty 的證據最多保留這麼多天仍算「待查中」；逾期就是未完成（Codex 第 3 輪 #6）
 
 
-def pending_ok(fdir, r):
-    """近期 0 列待查：證據檔存在、SHA-256＝紀錄、內容確為 0 列、未逾期。"""
-    import datetime as _dt
-    ev = r.get("evidence")
-    if not ev or not os.path.exists(ev):
+def pending_ok(fdir, r, name):
+    """近期 0 列待查（Codex 第 4 輪 #5）：證據以相對路徑在本資料根目錄下解析；SHA-256＝紀錄；status 200 且 data 為空陣列；
+    查詢日＝名稱中的日期且位於最近 10 個已收盤交易日（離線日曆）；自第一次待查起不超過 21 天。"""
+    import datetime as _dt, re as _re
+    ev = r.get("evidence") or ""
+    if not ev or os.path.isabs(ev) or ".." in ev.replace("\\", "/").split("/"):
+        return False
+    p = os.path.realpath(os.path.join(fdir, ev))
+    if os.path.commonpath([p, os.path.realpath(fdir)]) != os.path.realpath(fdir) or not os.path.exists(p):
         return False
     try:
-        b = gzip.decompress(open(ev, "rb").read())
-        if hashlib.sha256(b).hexdigest() != r.get("sha256") or json.loads(b).get("data"):
+        b = gzip.decompress(open(p, "rb").read()); js = json.loads(b)
+        if hashlib.sha256(b).hexdigest() != r.get("sha256") or js.get("status") != 200 or js.get("data") != []:
             return False
-        age = _dt.datetime.now(_dt.timezone.utc) - _dt.datetime.fromisoformat(r["fetched_utc"])
-        return age.days <= PENDING_MAX_DAYS
+        m = _re.search(r"__D(\d{4}-\d{2}-\d{2})$", name)
+        if not m or r.get("query_date") != m.group(1):
+            return False
+        import cal_util
+        os.environ["TS_CAL_OFFLINE"] = "1"
+        days = [d for d in cal_util.trading_days() if d <= cal_util.last_closed_day()]
+        if m.group(1) not in days[-10:]:
+            return False
+        age = _dt.datetime.now(_dt.timezone.utc) - _dt.datetime.fromisoformat(r.get("first_pending_utc") or r["fetched_utc"])
+        return 0 <= age.days <= PENDING_MAX_DAYS
     except Exception:
         return False
-
-
-def sha_of(p):
-    b = open(p, "rb").read()
-    return hashlib.sha256(gzip.decompress(b) if p.endswith(".gz") else b).hexdigest()
 
 
 def sha_of_plain(p):
@@ -139,8 +146,8 @@ def check(man_rel, pool):
          "ok_without_sha": sorted(k for k in ok_names if k in files and not last[k].get("sha256")),
          "ok_but_missing_file": sorted(ok_names - set(files)),
          "file_but_last_not_ok": sorted(k for k in files if k in last and not last[k].get("ok")),
-         "pending_ok": sorted(k for k, r in last.items() if r.get("state") == "pending_empty" and k not in files and pending_ok(fdir, r)),
-         "pending_invalid_or_expired": sorted(k for k, r in last.items() if r.get("state") == "pending_empty" and k not in files and not pending_ok(fdir, r)),
+         "pending_ok": sorted(k for k, r in last.items() if r.get("state") == "pending_empty" and k not in files and pending_ok(fdir, r, k)),
+         "pending_invalid_or_expired": sorted(k for k, r in last.items() if r.get("state") == "pending_empty" and k not in files and not pending_ok(fdir, r, k)),
          "last_not_ok_no_file": sorted(k for k, r in last.items() if not r.get("ok") and k not in files and r.get("state") != "pending_empty"),
          "file_without_manifest": sorted(set(files) - set(last)), "manifest_lines_unmapped": unmapped,
          "empty": (not last and not files), "derived_files": derived,

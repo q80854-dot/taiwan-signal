@@ -1,5 +1,6 @@
 """櫃買官方逐日資料完整性 QC（2026-11-17，Codex 第 3 輪 #7）。只讀、無副作用（日曆離線）。
-用法：python tpex_completeness_qc.py [截止日，預設 spec.END_HISTORY]
+用法：python tpex_completeness_qc.py [截止日，預設＝離線日曆的最新已收盤交易日（與抓取程式相同）]
+截止日之後的檔案另列 after_end（不算多餘檔）。
 分母：spec.TPEX 各類（tpex_extra：fix／odd／block；tpex_chips：insti／margin／sbl）與 tpex_daily（otc，2008-01-02 起）
       從起始日到截止日的每個交易日。終態同 fm_completeness_qc：validated／layout_review（新版面，待審，不算可用）／
       empty_unresolved／missing／invalid（manifest 非 ok、SHA-256 不符、或依 tpex_fetch.check 重新驗證失敗）。
@@ -9,7 +10,7 @@ os.environ["TS_CAL_OFFLINE"] = "1"
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
 import paths, spec, cal_util, store, tpex_fetch
 DATA = paths.DATA
-END = sys.argv[1] if len(sys.argv) > 1 else spec.END_HISTORY
+END = sys.argv[1] if len(sys.argv) > 1 else cal_util.last_closed_day()
 TD = [d for d in cal_util.trading_days() if "2008-01-02" <= d <= END]
 GROUPS = {"tpex_extra": spec.TPEX["tpex_extra"], "tpex_chips": spec.TPEX["tpex_chips"], "tpex_daily": {"otc": "2008-01-02"}}
 fail = False; report = {"spec_version": spec.SPEC_VERSION, "end": END, "calendar": cal_util.snapshot_id(), "groups": {}}
@@ -52,8 +53,11 @@ for g, kinds in GROUPS.items():
         G[k] = R
         print(g, k, json.dumps({x: (len(v) if isinstance(v, list) else v) for x, v in R.items()}, ensure_ascii=False), flush=True)
     present = {n[:-8] if n.endswith(".json.gz") else n[:-5] for n in os.listdir(raw) if n.endswith((".json.gz", ".json"))} if os.path.isdir(raw) else set()
-    extra = sorted(n for n in present - exp if not (n.startswith("delist_") or n in spec.DERIVED_NAMES or n.startswith(spec.DERIVED_PREFIXES)))
-    G["_extra_files"] = extra
+    import re as _re
+    rest = [n for n in present - exp if not (n.startswith("delist_") or n in spec.DERIVED_NAMES or n.startswith(spec.DERIVED_PREFIXES))]
+    after = sorted(n for n in rest if (_m := _re.search(r"_(\d{4}-\d{2}-\d{2})$", n)) and _m.group(1) > END)
+    extra = sorted(set(rest) - set(after))
+    G["_extra_files"] = extra; G["_after_end"] = len(after)
     if extra:
         fail = True
     report["groups"][g] = G

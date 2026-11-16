@@ -48,7 +48,10 @@ def save(raw, man, name, url, kind, want_date=None, pending_empty=False, extra=N
     if err is not None:
         rec.update(ok=False, state="failed", msg=err)
     elif not rows and pending_empty:
-        rec.update(ok=False, state="pending_empty", evidence=store.write_pending(raw, name, body))
+        prev = man.last.get(name) or {}
+        first = prev.get("first_pending_utc") if prev.get("state") == "pending_empty" else None
+        rec.update(ok=False, state="pending_empty", evidence=store.write_pending(raw, name, body),
+                   query_date=want_date, first_pending_utc=first or store.now_utc())   # 期限從第一次待查起算，重查不重置
     else:
         store.write_raw(raw, name, body)
         rec.update(ok=True, state="validated" if rows else "empty_unresolved")
