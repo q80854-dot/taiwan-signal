@@ -62,7 +62,8 @@ def fetch(kind, d):
 if __name__ == "__main__":
     kinds = sys.argv[1:] or ["fix", "odd", "block"]
     todo = [(k, d) for d in reversed(DAYS) for k in kinds
-            if d >= START[k] and not os.path.exists(os.path.join(RAW, f"{k}_{d}.json.gz"))]
+            # 從雲端備份還原的原檔是未壓縮 .json（已逐檔核對 manifest SHA-256），與新抓的 .json.gz 都算已有
+            if d >= START[k] and not any(os.path.exists(os.path.join(RAW, f"{k}_{d}.json{x}")) for x in (".gz", ""))]
     print("todo", len(todo), flush=True)
     n = 0
     for k, d in todo:

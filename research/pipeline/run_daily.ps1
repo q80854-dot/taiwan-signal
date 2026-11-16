@@ -2,7 +2,7 @@
 # 正在被其他程序執行的腳本（例如補抓中的 tpex_extra.py）這次跳過，避免同時寫同一份資料。紀錄：<TS_DATA>\_backup\daily.log
 $u = [Environment]::GetEnvironmentVariable("TS_DATA", "User"); if ($u) { $env:TS_DATA = $u }
 if (-not $env:FINMIND_TOKEN) { $env:FINMIND_TOKEN = [Environment]::GetEnvironmentVariable("FINMIND_TOKEN", "User") }
-$env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"
+$env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"; [Console]::OutputEncoding = [Text.Encoding]::UTF8   # Python 輸出 UTF-8，PowerShell 也以 UTF-8 解讀（否則紀錄檔中文成亂碼）
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $log = Join-Path $env:TS_DATA "_backup\daily.log"
 New-Item -ItemType Directory -Force -Path (Split-Path $log) | Out-Null

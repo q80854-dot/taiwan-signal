@@ -8,7 +8,7 @@ $ErrorActionPreference = "Continue"
 $u = [Environment]::GetEnvironmentVariable("TS_DATA", "User"); if ($u) { $env:TS_DATA = $u }
 if (-not $env:FINMIND_TOKEN) { $env:FINMIND_TOKEN = [Environment]::GetEnvironmentVariable("FINMIND_TOKEN", "User") }
 if (-not $env:TS_DATA) { throw "未設定 TS_DATA" }
-$env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"
+$env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"; [Console]::OutputEncoding = [Text.Encoding]::UTF8   # Python 輸出 UTF-8，PowerShell 也以 UTF-8 解讀（否則紀錄檔中文成亂碼）
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $steps = if ($Lane -eq "finmind") { @("fm_more.py", "fm_gap.py") } else { @("tpex_extra.py", "tpex_chips.py") }
 foreach ($s in $steps) {

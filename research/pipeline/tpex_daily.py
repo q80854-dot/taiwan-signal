@@ -50,7 +50,8 @@ def fetch(d):
 
 
 if __name__ == "__main__":
-    todo = [d for d in DAYS if not os.path.exists(os.path.join(RAW, f"otc_{d}.json.gz"))]
+    # 從雲端備份還原的原檔是未壓縮 .json（已逐檔核對 manifest SHA-256），與新抓的 .json.gz 都算已有
+    todo = [d for d in DAYS if not any(os.path.exists(os.path.join(RAW, f"otc_{d}.json{x}")) for x in (".gz", ""))]
     print("days", len(DAYS), "todo", len(todo), flush=True)
     n = 0
     for d in todo:
