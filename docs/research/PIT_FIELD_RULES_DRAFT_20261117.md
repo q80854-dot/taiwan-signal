@@ -1,128 +1,155 @@
-# A1：逐欄位 PIT（時點）規則草稿 第 2 版（2026-11-17，待 Codex 再審）
+# A1：逐欄位 PIT（時點）規則草稿 第 3 版（2026-11-17，待 Codex 再審）
 
-> 第 1 版（commit 63c5fbb）經 Codex 審查判定「需修正後再審」，原文見 `codex/codex_20261117_a1_v1_answer.md`。
-> 第 2 版依審查意見重寫：**改為證據門檻制**，沒有證據的一律 `PIT 未證實`；延遲只是「研究假設」，不是證據。
-> 本文件只定規則，不建系統；未修改任何程式或資料。欄位名稱與覆蓋率取自實際檔案（`D:\TaiwanSignalData\抓資料`，2026-11-17 掃描）。
-> 未放行模型訓練或回測。
+> 審查紀錄：第 1 版 → `codex/codex_20261117_a1_v1_answer.md`；第 2 版 → `codex/codex_20261117_a1_v2_answer.md`（兩次都判定需修正）。
+> 第 3 版依第 2 輪意見修正：比較式統一為嚴格小於、拆開「假設取得時間」與「首次決策時點」、日期精度規則限用於取得時間、
+> 取得管道固定、修正風險改為「待證」、欄位全部展開、`Note` 等語義不明欄位改為不可用、事件逐類定義、公司行動僅限事後核對。
+> 本文件只定規則，不建系統；未修改任何程式或資料。欄位名稱取自實際檔案（`D:\TaiwanSignalData\抓資料`，2026-11-17 掃描）。
+> **本文件不構成模型訓練、建立訓練資料或回測的許可。**
 
-## 1. 每個欄位要記的五種時間
+## 1. 時間與版本資訊
 
 | 代號 | 名稱 | 說明 | 本庫現況 |
 |---|---|---|---|
-| T_ref | 歸屬時間 | 資料描述的交易日、期間或事件時間（多半是 `date`） | 有 |
-| T_pub | 官方公開時間 | 交易所、櫃買、集保、公司公告首次公開的時刻 | **幾乎全部未知**；只有 Dividend 有 AnnouncementDate＋Time（可能是更正後那次） |
+| T_ref | 歸屬時間 | 資料描述的交易日、期間或事件時間 | 有（逐欄見第 4 節） |
+| T_pub | 官方公開時間 | 交易所、櫃買、集保、公司首次公開時刻 | 幾乎全部未知；Dividend 有 AnnouncementDate＋Time（只能視為待驗證的公告紀錄時間） |
 | T_vend | 供應商可得時間 | FinMind 入庫時間 | 只有 MonthRevenue.create_time（4.6% 列、2026 年起） |
 | T_fetch | 本地擷取時間 | manifest 的 fetched_utc | 有（2026-11-13～17）；202 檔沒有 |
-| V | 版本 | 同一 T_ref 的第幾個公開版本 | **全部未知**：每個請求只保存一次快照 |
+| V | 版本資訊 | 同一 T_ref 的第幾個公開版本 | 全部未知：每個請求只保存一次快照 |
 
-規則：不得用 T_ref 或 T_fetch 代替 T_pub。未知就寫未知。
+不得用 T_ref 或 T_fetch 代替 T_pub／T_vend。未知就寫未知。
 
 ## 2. 決策時間規格
 
-- 時區一律 Asia/Taipei（UTC+8）。
-- **決策時點 T_dec**：下一個適用市場交易日的 08:30（開盤前）。「下一個交易日」用**事後實際交易日曆**（`TaiwanStockTradingDate`），這本身是假設：颱風等臨時休市當時無法預知，但只影響執行日，不影響資料可得性。
-- **只有日期、沒有時刻的時間戳**：視為該日 23:59:59 才可得，所以最早只能用於下一個交易日的 T_dec。
-- **同一時刻發布**：同時刻視為不可用（嚴格小於）。
-- **夜盤（期貨、選擇權 trading_session）**：歸屬於下一個交易日；夜盤資料最早用於其歸屬交易日收盤後的下一個 T_dec。
-- **跨市場（美股、國際原物料、匯率、債券）**：以來源市場的收盤時刻換算成台北時間後，再套用上述規則；來源收盤時刻與假日規則尚未整理 → 目前全部 `PIT 未證實`，並列入排除清單（第 6 節）。
+1. **時區**：Asia/Taipei（UTC+8）。
+2. **決策時點 T_dec(d)**：交易日 d 的 08:30。
+3. **取得管道固定**：
+   - FinMind 資料集只能用 T_vend（或 FinMind 文件載明的提供時程）判定，不能借用官方 T_pub。
+   - `tpex_daily`、`tpex_extra`、`tpex_chips`、`twse_pc/pit_raw` 等官方原始回應只能用該官方來源的 T_pub。
+4. **假設取得時間 A**：研究假設「最晚在此之前可取得」的時刻。不是證據；每欄都要寫出依據或註明「純假設」。
+5. **使用規則**：欄位值只能用於第一個滿足 **A < T_dec(d)**（嚴格小於）的決策 d，以及之後的決策。
+6. **日期精度**：本規則只適用於「發布或取得時間」本身只有日期的情況，此時把 A 設為該日 23:59:59，並另列為研究假設。
+   **只有 T_ref 日期、完全沒有取得時間的欄位，不能套用這條**；它的 A 必須另寫假設（第 4 節逐欄寫明）。
+7. **交易日曆**：用事後實際交易日曆（`TaiwanStockTradingDate`），只用於列出實際開市日。
+   預定開市、事後臨時休市的日子（例如颱風）：原定在該日的決策**順延到下一個實際開市日**，資料截止跟著順延到新的 T_dec。
+   不得把休市日當成「訊號已更新」。預知日曆不在本庫，不能推論當時的行事曆。
+8. **夜盤與跨市場**：trading_session 與交易日的對應尚未確認，跨市場時區與假日規則也尚未整理 → 相關資料全部列入排除（第 6 節）。
 
-## 3. 狀態與證據門檻
+## 3. 狀態、證據門檻與修正風險
 
-| 狀態 | 要達成的證據 | 本版有無欄位達成 |
+| 狀態 | 要達成的條件 | 本版 |
 |---|---|---|
-| **已證實** | (a) 官方或供應商文件載明的 T_pub（或 T_vend）規則，附出處與適用期間；**且** (b) 版本證據：該欄位不會被事後修正，或有當時版本 | **無** |
-| **PIT 未證實－假設可得** | 欄位語義明確（T_ref 清楚），可指定一個保守的「假設可得時間」A；修正風險已評估 | 見第 4 節 |
-| **PIT 未證實－不可用** | 語義不明，或無法指定合理的 A | 見第 4 節 |
+| **已證實** | (1) 欄位與期間對應（欄名、單位、時段、累計或區間值、市場、歷史定義變動）；(2) 適用期間的取得時間證據（發布規則或封存紀錄；可用可靠的發布時間上界）；(3) 版本證據；(4) 今日欄值對應當時版本的來源連結；(5) 證據涵蓋的市場、年份與例外 | **無欄位達成** |
+| **未證實－條件式候選** | 語義明確（T_ref、單位、時段已知），且能寫出 A 與版本假設 | 見第 4 節 |
+| **未證實－不可用** | 語義不明，或寫不出合理的 A，或修正可能性已知很高 | 見第 4 節 |
 | **X 禁用** | 本身含未來資訊 | 見第 4 節 |
-| **排除** | 不在研究範圍，PIT 未審 | 見第 6 節 |
+| **排除** | 不在研究範圍，PIT 未審 | 第 6 節 |
 
-**修正風險**（版本未知時的隔離依據）：低＝交易統計，官方一般不再改；中＝公司行動、事件起訖可能延長或更正；高＝財報、月營收、股數、衍生比率。修正風險高的欄位，即使有假設可得時間，也不得當作當時已知。
+**修正風險**：所有欄位一律為「**待證**」，沒有任何欄位因為「交易統計通常不改」而被評為低風險。
+已知修正可能性高者（財報、月營收、股數、衍生比率）直接列為不可用。
 
-**將來取得多版本時**：選 T_pub（或 T_vend）≤ T_dec 的最新版本；沒有則為 NULL。本次不實作。
+**將來取得多版本時**：依第 2 節第 3 點固定的管道，選 T_pub 或 T_vend **< T_dec(d)** 的最新版本；沒有就是 NULL。本次不實作。
 
 ## 4. 逐欄位規則表
 
-縮寫：A＝假設可得時間（研究假設，不是證據）；「下一 T_dec」＝T_ref 所在交易日之後的下一個 T_dec。
+縮寫：**候選**＝未證實－條件式候選；**不可用**＝未證實－不可用；
+A0＝「T_ref 交易日 23:59:59」（純假設：假設該交易日資料當晚可取得，無證據）。
+所有「候選」欄位的版本假設一律是「今日快照＝當時版本（純假設，待證）」，表中不再重複。
 
 ### 4.1 價格與交易
 
-| 資料集 | 欄位 | T_ref | 狀態 | A | 修正風險 | 備註 |
-|---|---|---|---|---|---|---|
-| TaiwanStockPrice | open、max、min、close、spread、Trading_Volume、Trading_money、Trading_turnover | 交易日 | 未證實－假設可得 | 下一 T_dec | 低 | A3／A4 異常列另行隔離；興櫃 `open`＝前日均價（FinMind 說明），語義不同 |
-| tpex_daily（櫃買官方 otc 原始回應） | 收盤、開高低、成交股數、金額、筆數（依官方表頭） | 交易日 | 未證實－假設可得 | 下一 T_dec | 低 | 原樣保存＋SHA 只證明保存完整，不證明當時公開時間 |
-| twse_pc/pit_raw（證交所 mi 原始回應） | 同上 | 交易日 | 未證實－假設可得 | 下一 T_dec | 低 | 同上 |
-| TaiwanStockPriceAdj | 全部價格欄位 | 交易日 | **X 禁用** | — | — | 全歷史回溯調整（A7） |
-| TaiwanStockPriceLimit | reference_price、limit_up、limit_down | 交易日 | 未證實－不可用（作訊號）；作交易可行性判定時另審 | — | 中 | 「開盤前已知」是待證假設 |
-| TaiwanStockAfterHoursFixedPriceTrading | price、volume、trading_turnover、trading_money、unfilled_buy_volume、unfilled_sell_volume | 交易日（盤後定價時段） | 未證實－假設可得 | 下一 T_dec | 低 | 時段與發布時程未核對 |
-| tpex_extra fix／odd | 依官方表頭 | 交易日 | 未證實－假設可得 | 下一 T_dec | 低 | 同上 |
-| TaiwanStockBlockTrade、tpex_extra block | trade_type、price、volume、trading_money | 交易日 | 未證實－假設可得 | 下一 T_dec | 低 | 整列重複 40,320 列是品質問題，另案處理 |
-| TaiwanStockStatisticsOfOrderBookAndTrade | Total*、Time | 交易日＋盤中時刻 | **未證實－不可用（盤中用途）**；日終彙總可用最後一列，A＝下一 T_dec | 下一 T_dec | 低 | 統計時刻≠可取得時刻 |
-| TaiwanFuturesKBar、TaiwanVariousIndicators5Seconds | open、high、low、close、volume、TAIEX | 分鐘／5 秒 | 未證實－不可用（盤中用途）；日終用途同上 | 下一 T_dec | 低 | K 棒起訖、完成時間、夜盤對應未定義 |
+| 資料集（管道） | 欄位 | T_ref | 狀態 | A |
+|---|---|---|---|---|
+| TaiwanStockPrice（FinMind） | open、max、min、close、spread、Trading_Volume、Trading_money、Trading_turnover | 交易日 | 候選（上市櫃）；興櫃列**不可用**（`open`＝前日均價，語義不同） | A0 |
+| tpex_daily（櫃買官方） | 收盤、漲跌、開盤、最高、最低、成交股數、成交金額(元)、成交筆數、最後買價、最後買量、最後賣價、最後賣量 | 交易日 | 候選 | A0 |
+| 同上 | 發行股數 | 交易日 | 不可用（股數，修正可能性高） | — |
+| 同上 | 次日漲停價、次日跌停價 | 下一交易日 | 候選（屬 D 日發布，描述 D+1 的限制，不是未來資訊） | A0 |
+| twse_pc/pit_raw（證交所官方） | 依各年 mi 表頭；欄位對應尚未逐年整理 | 交易日 | **不可用**，待逐年表頭整理後再審 | — |
+| TaiwanStockPriceAdj | 全部 | 交易日 | **X 禁用**（全歷史回溯調整） | — |
+| TaiwanStockPriceLimit | reference_price、limit_up、limit_down | 交易日 | 不可用 | — |
+| TaiwanStockAfterHoursFixedPriceTrading | market、price、volume、trading_turnover、trading_money、unfilled_buy_volume、unfilled_sell_volume | 交易日（盤後定價時段） | 不可用：時段、統計完成條件與發布時程未核對 | — |
+| tpex_extra fix（櫃買官方） | 委買筆數、委買張數、委賣筆數、委賣張數、成交價(元)、成交筆數、成交張數、成交金額、委買未成交張數、委賣未成交張數 | 交易日 | 不可用（同上） | — |
+| tpex_extra odd（櫃買官方） | 成交股數、成交筆數、成交金額、成交價格(元)、未成交買價、未成交買量、未成交賣價、未成交賣量 | 交易日 | 不可用（同上） | — |
+| TaiwanStockBlockTrade | trade_type、price、volume、trading_money | 交易日 | 不可用（同上；另有整列重複 40,320 列） | — |
+| tpex_extra block（櫃買官方） | 交易型態、交割期別、成交價格(元)、成交股數、成交值(元)、成交時間 | 交易日 | 不可用（同上） | — |
+| TaiwanStockStatisticsOfOrderBookAndTrade | Time、TotalBuyOrder、TotalBuyVolume、TotalSellOrder、TotalSellVolume、TotalDealOrder、TotalDealVolume、TotalDealMoney | 交易日＋盤中時刻 | 不可用（盤中與日終用途都是；累計或區間、完整性、排序未確認） | — |
 
 ### 4.2 籌碼
 
-| 資料集 | 欄位 | 狀態 | A | 修正風險 | 備註 |
-|---|---|---|---|---|---|
-| TaiwanStockInstitutionalInvestorsBuySell、tpex insti | buy、sell、name | 未證實－假設可得 | 下一 T_dec | 低 | 法人類別名稱歷年變動待查；上市 2008–2012 缺口為 NULL |
-| TaiwanStockMarginPurchaseShortSale、tpex margin | MarginPurchase*、ShortSale*、OffsetLoanAndShort、Note | 未證實－假設可得 | 下一 T_dec | 低 | Note 語義待查 |
-| TaiwanDailyShortSaleBalances、tpex sbl | MarginShortSales*、SBLShortSales* | 未證實－假設可得 | 下一 T_dec | 低 | A8 恆等式未結案；不用於放空成本前可排除 |
-| TaiwanStockLoanCollateralBalance、TaiwanStockMarginMaintenance | 各餘額、margin_ratio、margin_maintenance | 未證實－假設可得（餘額）；**未證實－不可用（margin_maintenance 等衍生比率）** | 下一 T_dec | 低／高 | 衍生比率算法與版本未知 |
-| TaiwanStockSecuritiesLending | transaction_type、volume、fee_rate、close | 未證實－假設可得 | 下一 T_dec | 低 | — |
-| 同上 | original_return_date、original_lending_period | 未證實－不可用 | — | 中 | 未來日期；需證明成交當時已知且未被改寫 |
-| TaiwanStockDayTrading | BuyAfterSale、Volume、BuyAmount、SellAmount | 未證實－假設可得 | 下一 T_dec | 低 | — |
-| TaiwanStockDayTradingBorrowingFeeRate | InvestorBorrowedShares、InvestorBorrowingFeeRate | 未證實－假設可得 | 下一 T_dec | 低 | 476 檔資格待查 |
-| TaiwanStockBrokerDailyConcentration、TaiwanStockGovernmentBankBuySell | top_*、buy*、sell*、bank_name | **未證實－不可用** | — | 中 | 供應商衍生；產出方法與時間未知。分點資料不得上網站 |
-| TaiwanStockHoldingSharesPer | HoldingSharesLevel、people、percent、unit | **未證實－不可用** | — | 中 | 集保公告時程未核對；第 1 版的「下一交易日」是任意延遲 |
-| TaiwanStockShareholding | ForeignInvestment*、NumberOfSharesIssued | 未證實－假設可得（外資持股欄）；**未證實－不可用（NumberOfSharesIssued）** | 下一 T_dec | 低／高 | RecentlyDeclareDate 有 `'0'`，不使用，也不代表有其他可得時間 |
-
-### 4.3 事件與公司行動
-
-| 資料集 | 欄位 | 狀態 | 備註 |
+| 資料集（管道） | 欄位 | 狀態 | A／理由 |
 |---|---|---|---|
-| MarginShortSaleSuspension、DayTradingSuspension、DispositionSecuritiesPeriod、Suspended | date（起）、end_date／period_end／resumption_date、reason、condition、measure | **未證實－不可用（訊號）**；「事後交易可行性」用途：只用起日判定當日不可交易，結束日不得預先使用 | 無公告時間；結束日可能是延長或解除後的最終值 |
-| TaiwanStockDividend | AnnouncementDate＋AnnouncementTime | 未證實－假設可得：A＝公告時刻之後的下一 T_dec | 只約束該次公告版本 |
-| 同上 | 金額、除權息交易日、發放日等其餘欄位 | **未證實－不可用** | 無法證明與公告時間屬同一版本（18 列公告晚於除權息日） |
-| TaiwanStockDividendResult、CapitalReductionReferencePrice、ParValueChange、SplitPrice | 參考價、前後價格、漲跌停 | **未證實－不可用（訊號）**；作報酬計算的公司行動調整：限事件發生後使用 | 預告值與事後結果未分；減資參考價、除權息結果各 101 檔無擷取紀錄 |
-| TaiwanStockDelisting、tpex delist | date（下市生效日） | **未證實－不可用（訊號）**；可用於事後生命週期整理（A2） | 生效日≠公告可得日 |
+| TaiwanStockInstitutionalInvestorsBuySell | buy、sell（依 name＝Foreign_Investor、Foreign_Dealer_Self、Investment_Trust、Dealer_self、Dealer_Hedging） | 候選 | A0；法人類別名稱歷年變動待查，上市 2008–2012 缺口為 NULL |
+| tpex_chips insti（櫃買官方） | 各組買進股數、賣出股數、買賣超股數（共 7 組）、三大法人買賣超股數合計 | 不可用 | 表頭沒有組別名稱，各組對應哪一類法人尚未確認 |
+| TaiwanStockMarginPurchaseShortSale | MarginPurchaseBuy、MarginPurchaseSell、MarginPurchaseCashRepayment、MarginPurchaseYesterdayBalance、MarginPurchaseTodayBalance、ShortSaleSell、ShortSaleBuy、ShortSaleCashRepayment、ShortSaleYesterdayBalance、ShortSaleTodayBalance、OffsetLoanAndShort | 候選 | A0 |
+| 同上 | MarginPurchaseLimit、ShortSaleLimit | 不可用 | 限額計算基礎（股數）與更新時點未知 |
+| 同上 | Note | 不可用 | 語義待查 |
+| tpex_chips margin（櫃買官方） | 前資餘額(張)、資買、資賣、現償、資餘額、前券餘額(張)、券賣、券買、券償、券餘額、資券相抵(張) | 候選 | A0 |
+| 同上 | 資屬證金、券屬證金、資使用率(%)、券使用率(%)、資限額、券限額、備註 | 不可用 | 衍生比率、限額或語義未明 |
+| TaiwanDailyShortSaleBalances | MarginShortSalesPreviousDayBalance、MarginShortSalesShortSales、MarginShortSalesShortCovering、MarginShortSalesStockRedemption、MarginShortSalesCurrentDayBalance、SBLShortSalesPreviousDayBalance、SBLShortSalesShortSales、SBLShortSalesReturns、SBLShortSalesAdjustments、SBLShortSalesCurrentDayBalance、SBLShortSalesShortCovering | 不可用 | A8：恆等式 230 列不成立、ShortCovering 正負號未證實 |
+| 同上 | MarginShortSalesQuota、SBLShortSalesQuota | 不可用 | 限額 |
+| tpex_chips sbl（櫃買官方） | 前日餘額、賣出、買進、現券、當日餘額、限額、當日賣出、當日還券、當日調整數額、次一營業日可借券賣出限額、備註 | 不可用 | 表頭有兩組同名「前日餘額／當日餘額」，分組語義未確認；A8 未結案 |
+| TaiwanStockLoanCollateralBalance | 五類（Margin、SecuritiesFirmLoan、UnrestrictedLoan、SecuritiesFinanceSecuredLoan、SettlementMargin）× PreviousDayBalance、Buy、Sell、CashRedemption、Replacement、CurrentDayBalance、NextDayQuota；market | 不可用 | 五類借貸的定義與歷年變動未查 |
+| TaiwanStockMarginMaintenance | margin_balance、margin_cost、margin_ratio、margin_maintenance | 不可用 | 皆為供應商衍生或算法未知 |
+| TaiwanStockSecuritiesLending | transaction_type、volume、fee_rate、close | 候選 | A0；transaction_type 類別待列出 |
+| 同上 | original_return_date、original_lending_period | 不可用 | 約定條件；需證明成交當時已知且未被改寫（未來日期本身不等於洩漏） |
+| TaiwanStockDayTrading | Volume、BuyAmount、SellAmount | 候選 | A0 |
+| 同上 | BuyAfterSale | 不可用 | 樣本值為空字串，語義待查 |
+| TaiwanStockDayTradingBorrowingFeeRate | InvestorBorrowedShares、InvestorBorrowingFeeRate | 候選 | A0；476 檔有交易無資料，資格待查 |
+| TaiwanStockBrokerDailyConcentration、TaiwanStockGovernmentBankBuySell | 全部 | 不可用 | 供應商衍生；分點資料不得上網站 |
+| TaiwanStockHoldingSharesPer | 全部 | 不可用 | 集保公告時程未核對 |
+| TaiwanStockShareholding | ForeignInvestmentShares、ForeignInvestmentSharesRatio、ForeignInvestmentRemainingShares、ForeignInvestmentRemainRatio | 不可用 | 比率分母為發行股數，股數更新與版本未知；剩餘可投資股數依限額計算 |
+| 同上 | ForeignInvestmentUpperLimitRatio、ChineseInvestmentUpperLimitRatio、NumberOfSharesIssued、RecentlyDeclareDate、note、InternationalCode、stock_name | 不可用 | 限額、股數、`'0'` 無效值或語義未明 |
 
-### 4.4 基本面
+### 4.3 事件（逐類定義受限行為；目前全部不可用於訊號）
 
-| 資料集 | 欄位 | 狀態 | 備註 |
-|---|---|---|---|
-| TaiwanStockMonthRevenue | revenue（T_ref＝revenue_year／revenue_month） | **未證實－不可用**（修正風險高） | create_time 只有 2026 年起且為入庫日；法定期限只是代理，不能解除版本不確定性 |
-| TaiwanStockFinancialStatements、BalanceSheet、CashFlowsStatement | type／value（T_ref＝季末） | **未證實－不可用**（修正風險高） | 2011-12-31 等 IFRS 轉換期不得回填 |
-| TaiwanStockPER | PER、PBR、dividend_yield | **未證實－不可用** | 歷史每日發布版本、口徑、修正方式未證實；三欄分別待審 |
-| TaiwanStockMarketValue | market_value | **未證實－不可用** | 股數來源與更新時點未知；與官方當日發布市值未區分 |
+| 資料集 | 受限的交易行為（待核對官方定義） | 狀態 |
+|---|---|---|
+| TaiwanStockMarginShortSaleSuspension（date、end_date、reason） | 暫停**融資買進或融券賣出**；不代表停止一般交易 | 不可用（訊號與事後判定）；起訖可能是延長或解除後的最終值 |
+| TaiwanStockDayTradingSuspension（date、end_date、reason） | 暫停**當日沖銷**；不代表停止一般交易 | 不可用（同上） |
+| TaiwanStockDispositionSecuritiesPeriod（date、period_start、period_end、disposition_cnt、condition、measure） | **處置措施**（例如分盤撮合、預收款券），仍可交易但成交方式受限 | 不可用（同上） |
+| TaiwanStockSuspended（date、suspension_time、resumption_date、resumption_time） | **停止交易** | 不可用（同上）；A2 證券母檔將另審「事後整理停復牌期間」的用途 |
 
-### 4.5 名冊與日曆
+四類不得混用；任何一類用於交易帳本前，須先完成受限行為的官方定義與版本處理，另案審查。
 
-| 資料集 | 欄位 | 狀態 | 備註 |
-|---|---|---|---|
-| TaiwanStockInfo、TaiwanStockIndustryChain | industry_category、type、industry | **X 禁用（作歷史分類）** | 只有 2026-11-16／2026-09-17 單一快照 |
-| TaiwanStockTradingDate | date | 事後實際日曆，只用於「下一交易日」計算（第 2 節）；不作預知日曆 | — |
+### 4.4 公司行動（目前僅限事後核對，不構成報酬計算放行）
 
-## 5. 研究可用性規則（取代第 1 版第 3 節）
+| 資料集 | 欄位 | 狀態 |
+|---|---|---|
+| TaiwanStockDividend | AnnouncementDate＋AnnouncementTime | 不可用（目前）；只能視為待驗證的公告紀錄時間 |
+| 同上 | 其餘全部欄位（金額、除權息交易日、發放日、員工分紅、現增等） | 不可用；無法證明與公告時間屬同一版本 |
+| TaiwanStockDividendResult、TaiwanStockCapitalReductionReferencePrice、TaiwanStockParValueChange、TaiwanStockSplitPrice | 全部 | 不可用（訊號、特徵、報酬計算）；僅可用於事後核對（例如 A5、A7 的價格口徑研究） |
+| TaiwanStockDelisting、tpex delist | date（下市生效日） | 不可用（訊號）；僅可用於 A2 事後生命週期整理 |
 
-1. **沒有任何欄位是「已證實」**。研究報告不得宣稱嚴格 PIT。
-2. 「未證實－假設可得」的欄位，**是否可以在研究設計中以假設可得時間 A 使用**，請 Codex 判定（第 7 節問題 1）。若允許，研究報告必須逐欄列出所依賴的假設。
-3. 「未證實－不可用」與「X 禁用」：不得用於訊號、特徵或報酬計算。
-4. 所有資料版本未知：不只是揭露，修正風險「高」的欄位一律歸為不可用；「中」的只限第 4 節註明的事後用途。
+### 4.5 基本面與名冊
+
+| 資料集 | 欄位 | 狀態 |
+|---|---|---|
+| TaiwanStockMonthRevenue | revenue、revenue_year、revenue_month、country、create_time | 不可用（修正可能性高；歷史無取得時間） |
+| TaiwanStockFinancialStatements、BalanceSheet、CashFlowsStatement | type、value、origin_name | 不可用（同上） |
+| TaiwanStockPER | PER、PBR、dividend_yield（三欄各自待審） | 不可用 |
+| TaiwanStockMarketValue | market_value | 不可用 |
+| TaiwanStockInfo、TaiwanStockIndustryChain | 全部（作歷史分類） | X 禁用（單一現行快照） |
+| TaiwanStockTradingDate | date | 只用於第 2 節第 7 點列出實際開市日 |
+
+## 5. 研究可用性規則
+
+1. 沒有任何欄位是「已證實」，研究不得宣稱嚴格 PIT。
+2. **「未證實－條件式候選」僅可列入研究設計的條件式候選清單**：逐欄記錄語義、適用市場與期間、假設取得時間 A、版本假設及待補證據。
+   不得標示為已驗證可用，**亦不構成建立訓練資料、模型訓練或回測的許可**。
+3. 「不可用」與「X 禁用」：不得列入候選清單，不得用於訊號、特徵或報酬計算。事後核對用途只限第 4 節明文寫出的項目。
+4. 延後 A 不能消除修正風險；發布延遲與事後修正是兩個問題，分開處理。
 5. 缺值、無效列一律 NULL，不補零、不向前填。
 
 ## 6. 排除清單（不在研究範圍，PIT 未審）
 
 TaiwanExchangeRate、GovernmentBondsYield、CrudeOilPrices、GoldPrice、USStockPrice、InterestRate、CnnFearGreedIndex、TaiwanBusinessIndicator、
-可轉債全部資料集（ConvertibleBond*）、TaiwanFuturesSpreadTrading、TaiwanOptionFinalSettlementPrice、期貨與選擇權大額交易人、TaiwanSecuritiesTraderInfo、
-TaiwanStockActiveETFHolding／Change、TaiwanStockIndustryChainMoneyFlow、TaiwanStockTotalReturnIndex、
-TaiwanStockTotalInstitutionalInvestors、TaiwanStockTotalMarginPurchaseShortSale、TaiwanTotalExchangeMarginMaintenance、
-期貨／選擇權日資料與法人（含夜盤）、TaiwanOptionVix。
-任何一項要納入研究，須先依第 3 節補齊欄位規則再審。
+可轉債全部資料集（ConvertibleBond*）、TaiwanFuturesSpreadTrading、TaiwanFuturesKBar、TaiwanVariousIndicators5Seconds、
+TaiwanOptionFinalSettlementPrice、期貨與選擇權大額交易人、TaiwanSecuritiesTraderInfo、TaiwanStockActiveETFHolding／Change、
+TaiwanStockIndustryChainMoneyFlow、TaiwanStockTotalReturnIndex、TaiwanStockTotalInstitutionalInvestors、TaiwanStockTotalMarginPurchaseShortSale、
+TaiwanTotalExchangeMarginMaintenance、期貨／選擇權日資料與法人（含夜盤）、TaiwanOptionVix。
+任何一項要納入，須先依第 3 節補齊欄位規則再審。
 
 ## 7. 請 Codex 再審
 
-1. **關鍵結構問題**：依第 3 節門檻，目前沒有任何欄位能「已證實」（因為只有今日快照、多數資料沒有官方公開時刻）。
-   若規則不允許「未證實－假設可得」欄位在研究中以假設可得時間 A 使用，研究將沒有任何可用資料。
-   是否允許第 5 節第 2 點（逐欄列出假設、不宣稱嚴格 PIT），或是否要求先為交易統計類欄位補官方發布時程出處，才能進入研究設計？
-2. 第 2 節決策時間規格是否足夠。
-3. 第 4 節逐欄位分級是否還有過度樂觀之處。
-4. 最後一行請寫「A1 判定：可結案」或「A1 判定：需修正後再審」。
+1. 第 2 輪各項是否已處理。
+2. 第 4 節「候選」欄位是否仍有語義不明、不該列入候選者。
+3. 最後一行請寫「A1 判定：可結案」或「A1 判定：需修正後再審」。
