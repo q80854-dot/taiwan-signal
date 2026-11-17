@@ -136,8 +136,9 @@ def validate_twse(j, d, base_codes=None):
         if "證券代號" in fl:
             i = fl.index("證券代號")
             codes |= {str(r[i]).strip() for r in t["data"]}
-    dated = [x for x in titles if re.search(r"\d{3}年\d{2}月\d{2}日", str(x))]
-    if not dated or not all(roc_full(d) in str(x) for x in dated):   # 每張帶日期的表名都須含完整民國日期（例 097年01月02日）
+    # 每張表名中出現的「所有」日期字樣（寬鬆樣式，含不完整格式如 96年1月2日）都必須逐一等於指定日的完整民國日期
+    found = [m for x in titles for m in re.findall(r"\d{1,3}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日", str(x))]
+    if not found or any(m.replace(" ", "") != roc_full(d) for m in found):
         return "date_mismatch_title", codes, titles
     if base_codes is not None and codes and codes == base_codes:
         return "param_ignored", codes, titles
