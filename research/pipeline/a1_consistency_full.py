@@ -24,6 +24,7 @@ for fn in os.listdir(FM):
 end = man["params"]["market_end"]["tpex"]
 DS = [("TaiwanStockPrice", None), ("TaiwanStockMarginPurchaseShortSale", None), ("TaiwanStockInstitutionalInvestorsBuySell", "2014-12-01")]
 tot = collections.Counter(); per_year = collections.Counter(); worst = collections.defaultdict(list); fm_missing_code = collections.Counter()
+read_files = {}   # F20：記錄實際讀取的 FinMind 檔案與 SHA-256，固定本次輸入證據
 codes = sorted(tpex_in)
 for code in codes:
     s = segs[code]; inn = tpex_in[code]
@@ -33,7 +34,10 @@ for code in codes:
             fm_missing_code[ds] += 1
         fd = set()
         for fn in files:
-            fd |= {r["date"] for r in load(os.path.join(FM, fn)).get("data") or []}
+            pth = os.path.join(FM, fn)
+            if fn not in read_files:
+                read_files[fn] = (os.path.getsize(pth), hashlib.sha256(open(pth, "rb").read()).hexdigest())
+            fd |= {r["date"] for r in load(pth).get("data") or []}
         lo = max(s["first_seen"], start or "0000")
         hi = s["last_seen"]                     # 只比對上櫃觀測區段內（轉上市後 FinMind 同代號的上市資料不屬上櫃）
         fd = {d for d in fd if lo <= d <= hi}; i2 = {d for d in inn if lo <= d <= hi}
@@ -65,6 +69,19 @@ P("")
 for ds, v in worst.items():
     P(f"{ds}「櫃買表收錄、FinMind 無列」最多的 10 個代號：{sorted(v, reverse=True)[:10]}")
 P("")
-P("判讀：「FinMind 有列、櫃買表未收錄」是上櫃觀測區段內、櫃買表當日未收錄的日子（可能是停牌或其他未收錄原因，未推定），不屬於上櫃觀測，A1 候選欄位在這些日子不可用；「櫃買表收錄、FinMind 無列」為 NULL，不補值。兩者皆為描述，不據此修改任何資料。")
+P("判讀：")
+P("- 「FinMind 有列、櫃買表未收錄」：上櫃觀測區段內、該日**未取得**櫃買官方收錄證據（不推定該日不屬上櫃，也不推定原因）。依保守排除政策，A1 候選欄位在這些日子**暫不使用**；這是證據不足下的政策，不是證明欄位必然不可用。")
+P("- 「櫃買表收錄、FinMind 無列」：為 NULL，不補值。")
+P("- **本次驗證範圍只有資料列的日期涵蓋關係**。未驗證欄位值一致性、同日多列（集合運算會合併同日多列）、法人類別完整性、證券身分連續性與缺列成因。")
+P("")
+# 固定輸入證據：讀取檔案清單與雜湊
+import io
+inp = os.path.splitext(OUT)[0] + "_inputs.csv.gz"
+with gzip.open(inp, "wt", encoding="utf-8", newline="") as fh:
+    w = csv.writer(fh); w.writerow(["file", "bytes", "sha256"])
+    for fn, (sz, sh) in sorted(read_files.items()):
+        w.writerow([f"fm/raw/{fn}", sz, sh])
+agg = hashlib.sha256("".join(f"{fn}{sh}" for fn, (sz, sh) in sorted(read_files.items())).encode()).hexdigest()
+P(f"輸入證據：實際讀取 FinMind 檔 {len(read_files)} 個，清單與逐檔 SHA-256 見 `{os.path.basename(inp)}`；清單彙總雜湊 `{agg}`。A2 母檔輸入見 build `{man['build_id']}` 的 MANIFEST.json。")
 open(OUT, "w", encoding="utf-8").write("\n".join(L) + "\n")
 print("報告：", OUT)
