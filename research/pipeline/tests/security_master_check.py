@@ -58,5 +58,19 @@ check(ev["2718"]["resume_recorded"] and ev["2718"]["resume_date"] == "2024-02-22
 check(ev["3333"]["resume_recorded"] is False, "只有停牌列 → 未記載復牌")
 check(ev["4444"]["date_unparsable"] and ev["4444"]["pairing"] == "resume_row_without_start", "只有復牌列 → 起點無法解析")
 check(ev["5555"]["resume_recorded"] and not ev["5555"]["date_unparsable"], "同列起復")
+# 第 2 次實作（Codex 實作審查第 1 輪）：配對歧義、日期先後、重複列、事件市場
+R = lambda c, sd, rd, src="x", cat="": {"code": c, "name": c, "category": cat, "s_date_raw": sd, "s_time_raw": "8:00" if sd != "-" else "-",
+                                         "r_date_raw": rd, "r_time_raw": "8:00" if rd != "-" else "-", "src": src}
+ev = sm.pair_halt_rows([R("7777", "113/01/02", "-"), R("7777", "113/01/05", "-"), R("7777", "-", "113/01/08")])
+check(any(e.get("pairing") == "resume_row_ambiguous" for e in ev) and sum(1 for e in ev if e.get("pairing") == "start_row" and not e["resume_recorded"]) == 2,
+      "兩筆未結停牌遇一筆復牌 → 歧義不配對")
+ev = sm.pair_halt_rows([R("8888", "113/03/10", "-"), R("8888", "-", "113/03/01")])
+check(any(e.get("pairing") == "resume_row_without_start" for e in ev), "復牌日早於停牌日 → 不配對")
+ev = sm.pair_halt_rows([R("9999", "113/03/10", "113/03/11"), R("9999", "113/03/10", "113/03/11")])
+check(len(ev) == 1 and sm.pair_halt_rows.last_duplicates == 1, "完全相同列去重並計數")
+ev = sm.pair_halt_rows([R("1234", "112/12/28", "-", "a"), R("1234", "-", "113/01/03", "b")])
+check(ev[0]["pairing"] == "paired_rows" and ev[0]["resume_date"] == "2024-01-03", "跨年配對")
+check(sm.event_market_of("tpex", "興櫃－一般板") == "emerging" and sm.event_market_of("tpex", "上櫃股票") == "tpex"
+      and sm.event_market_of("tpex", "") == "tpex_board_unknown" and sm.event_market_of("twse", "") == "twse", "事件市場區分來源機構與類別")
 print("全部通過" if not FAILS else f"失敗 {len(FAILS)} 項：{FAILS}")
 sys.exit(1 if FAILS else 0)
