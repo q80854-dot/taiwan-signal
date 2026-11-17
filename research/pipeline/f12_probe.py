@@ -1,0 +1,180 @@
+"""F12 階段 0 探測（2026-11-17；規劃 docs/research/F12_FETCH_PLAN_20261117.md 第 2 版，Codex 判定可送核准，使用者已核准含雲端備份）。
+硬上限 170 個 HTTP 請求（含重試、頁面、頁面程式）；單執行緒、間隔 ≥3 秒；403／429／驗證或封鎖頁立即全部停止；
+逾時、連線錯誤、5xx 單請求最多重試 2 次（10、30 秒）；連續 3 個請求失敗即停止。不偽裝 User-Agent（使用專案登記的研究用 UA）。
+用法：python f12_probe.py   輸出到 <TS_DATA>/twse_pc/mi_types_probe/ 與 <TS_DATA>/tpex_types_probe/"""
+import os, sys, re, json, gzip, time, hashlib, datetime, urllib.request, urllib.error, html as htmlmod
+BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
+
+UA = "taiwan-signal-research/1.0 (personal research; low rate)"   # 專案登記的研究用 UA；不偽裝瀏覽器
+PACE = 3.0
+CAP = 170
+BUDGET = {"twse_page": 5, "twse_data": 100, "tpex_page": 5, "tpex_data": 50, "retry": 10}
+DATES = ["2008-01-02", "2026-11-13"]
+TWSE_PAGE = "https://www.twse.com.tw/zh/trading/historical/mi-index.html"
+TPEX_PAGE = "https://www.tpex.org.tw/zh-tw/mainboard/trading/info/pricing.html"
+BLOCK_MARKERS = ("captcha", "驗證碼", "請稍後再試", "存取被拒", "access denied", "too many requests", "您的請求")
+
+
+class Stop(Exception):
+    pass
+
+
+class Budget:
+    def __init__(self):
+        self.used = {k: 0 for k in BUDGET}; self.total = 0; self.last = 0.0; self.consec_fail = 0; self.log = []
+
+    def take(self, bucket):
+        if self.total >= CAP or self.used[bucket] >= BUDGET[bucket]:
+            raise Stop(f"請求上限已到（{bucket} {self.used[bucket]}/{BUDGET[bucket]}，合計 {self.total}/{CAP}）")
+        wait = PACE - (time.time() - self.last)
+        if wait > 0:
+            time.sleep(wait)
+        self.used[bucket] += 1; self.total += 1; self.last = time.time()
+
+
+def looks_blocked(body_text):
+    t = body_text.lower()
+    return any(m.lower() in t for m in BLOCK_MARKERS)
+
+
+def get(B, url, bucket, accept):
+    """回傳 (status, bytes)。403／429／封鎖頁 → Stop；暫時性錯誤重試 2 次（重試計入 retry 預算）。"""
+    for attempt in range(3):
+        B.take(bucket if attempt == 0 else "retry")
+        rec = {"utc": datetime.datetime.now(datetime.timezone.utc).isoformat(), "url": url, "bucket": bucket, "attempt": attempt}
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": accept})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                body = r.read(); rec["http"] = r.status
+            B.log.append(rec); B.consec_fail = 0
+            return r.status, body
+        except urllib.error.HTTPError as e:
+            rec["http"] = e.code; B.log.append(rec)
+            if e.code in (403, 429):
+                raise Stop(f"HTTP {e.code}：{url}（依規則立即停止，不繞過）")
+            if 500 <= e.code < 600 and attempt < 2:
+                time.sleep(10 if attempt == 0 else 30); continue
+            B.consec_fail += 1
+            if B.consec_fail >= 3:
+                raise Stop("連續 3 個請求失敗")
+            return e.code, b""
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            rec["error"] = type(e).__name__; B.log.append(rec)
+            if attempt < 2:
+                time.sleep(10 if attempt == 0 else 30); continue
+            B.consec_fail += 1
+            if B.consec_fail >= 3:
+                raise Stop("連續 3 個請求失敗")
+            return None, b""
+
+
+def parse_options(html_text):
+    """查詢頁 <select> 內的 <option value=...>label</option>；回傳 [(select_name, value, label)]。"""
+    out = []
+    for sm in re.finditer(r"<select[^>]*name=\"?([\w\-]+)\"?[^>]*>(.*?)</select>", html_text, flags=re.S | re.I):
+        for om in re.finditer(r"<option[^>]*value=\"([^\"]*)\"[^>]*>(.*?)</option>", sm.group(2), flags=re.S | re.I):
+            out.append((sm.group(1), om.group(1), htmlmod.unescape(re.sub(r"<[^>]+>", "", om.group(2))).strip()))
+    return out
+
+
+def roc(d):
+    y, m, dd = d.split("-")
+    return f"{int(y) - 1911}年{m}月{dd}日"
+
+
+def validate_twse(j, d, base_codes=None):
+    """日期與參數驗證。回傳 (state, codes, titles)。"""
+    if not isinstance(j, dict):
+        return "parse_error", set(), []
+    stat = str(j.get("stat", ""))
+    if stat and stat.upper() != "OK":
+        return ("no_data" if "沒有符合" in stat or "查詢" in stat else f"stat:{stat[:30]}"), set(), []
+    if str(j.get("date", "")) != d.replace("-", ""):
+        return "date_mismatch", set(), []
+    codes, titles = set(), []
+    for t in j.get("tables") or []:
+        if not t.get("data"):
+            continue
+        titles.append(t.get("title"))
+        fl = [str(x) for x in (t.get("fields") or [])]
+        if "證券代號" in fl:
+            i = fl.index("證券代號")
+            codes |= {str(r[i]).strip() for r in t["data"]}
+    if titles and not any(roc(d)[:3] in str(x) or roc(d) in str(x) for x in titles if x):
+        return "date_mismatch_title", codes, titles
+    if base_codes is not None and codes and codes == base_codes:
+        return "param_ignored", codes, titles
+    return ("ok" if codes else "no_security_table"), codes, titles
+
+
+def save(folder, name, body, meta, man):
+    os.makedirs(folder, exist_ok=True)
+    p = os.path.join(folder, name + ".gz")
+    with gzip.open(p, "wb") as f:
+        f.write(body)
+    meta.update({"file": os.path.basename(p), "bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()})
+    man.write(json.dumps(meta, ensure_ascii=False) + "\n"); man.flush()
+
+
+def main():
+    import paths, locks
+    tw_dir = os.path.join(paths.DATA, "twse_pc", "mi_types_probe"); tp_dir = os.path.join(paths.DATA, "tpex_types_probe")
+    os.makedirs(tw_dir, exist_ok=True); os.makedirs(tp_dir, exist_ok=True)
+    B = Budget(); summary = {"ua": UA, "cap": CAP, "budget": BUDGET, "dates": DATES, "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat()}
+    with locks.held(locks.dir_lock(tw_dir)), locks.held(locks.dir_lock(tp_dir)), \
+            open(os.path.join(tw_dir, "manifest.jsonl"), "a", encoding="utf-8") as mtw, open(os.path.join(tp_dir, "manifest.jsonl"), "a", encoding="utf-8") as mtp:
+        try:
+            # ---- 證交所：查詢頁 → 分類代碼
+            st, body = get(B, TWSE_PAGE, "twse_page", "text/html")
+            save(tw_dir, "query_page_mi-index.html", body, {"kind": "query_page", "url": TWSE_PAGE, "http": st}, mtw)
+            opts = parse_options(body.decode("utf-8", "replace"))
+            summary["twse_options"] = opts
+            json.dump(opts, open(os.path.join(tw_dir, "category_options.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            type_opts = [(v, lab) for (sel, v, lab) in opts if sel.lower() == "type"]
+            skip = lambda v, lab: (not v) or v in ("ALL", "ALLBUT0999", "ALLBUT1", "ALLBUT0999_1") or "權證" in lab or "牛證" in lab or "熊證" in lab \
+                or lab in ("大盤統計資訊", "收盤指數資訊", "委託及成交統計資訊") or lab.startswith("全部")
+            cats = [(v, lab) for v, lab in type_opts if not skip(v, lab)]
+            summary["twse_categories_probed"] = cats
+            res = {}
+            for d in DATES:
+                url = f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={d.replace('-', '')}&type=ALLBUT0999&response=json"
+                st, body = get(B, url, "twse_data", "application/json")
+                txt = body.decode("utf-8", "replace")
+                if st == 200 and looks_blocked(txt) and not txt.lstrip().startswith("{"):
+                    raise Stop(f"疑似封鎖或驗證頁：{url}")
+                j = json.loads(txt) if txt.lstrip().startswith("{") else None
+                state, base, titles = validate_twse(j, d)
+                save(tw_dir, f"mi_{d}_ALLBUT0999.json", body, {"kind": "baseline", "url": url, "date": d, "type": "ALLBUT0999", "http": st, "state": state, "codes": len(base)}, mtw)
+                res[(d, "ALLBUT0999")] = (state, base, titles)
+                for v, lab in cats:
+                    url = f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={d.replace('-', '')}&type={v}&response=json"
+                    st, body = get(B, url, "twse_data", "application/json")
+                    txt = body.decode("utf-8", "replace")
+                    if st == 200 and looks_blocked(txt) and not txt.lstrip().startswith("{"):
+                        raise Stop(f"疑似封鎖或驗證頁：{url}")
+                    j = json.loads(txt) if txt.lstrip().startswith("{") else None
+                    state, codes, titles = validate_twse(j, d, base)
+                    save(tw_dir, f"mi_{d}_{v}.json", body, {"kind": "category", "url": url, "date": d, "type": v, "label": lab, "http": st,
+                                                            "state": state, "codes": len(codes), "titles": titles}, mtw)
+                    res[(d, v)] = (state, codes, titles)
+            summary["twse_results"] = {f"{d}|{v}": {"state": s, "codes": sorted(c)} for (d, v), (s, c, t) in res.items()}
+            # ---- 櫃買：查詢頁 → 是否有分類參數
+            st, body = get(B, TPEX_PAGE, "tpex_page", "text/html")
+            save(tp_dir, "query_page_pricing.html", body, {"kind": "query_page", "url": TPEX_PAGE, "http": st}, mtp)
+            topts = parse_options(body.decode("utf-8", "replace"))
+            summary["tpex_options"] = topts
+            json.dump(topts, open(os.path.join(tp_dir, "category_options.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            summary["tpex_note"] = ("查詢頁原始 HTML 找到 select 選項，見 tpex_options" if topts else
+                                    "本次候選端點（查詢頁原始 HTML）未找到可用的分類選項；不推論櫃買沒有歷史官方類別來源")
+        except Stop as e:
+            summary["stopped"] = str(e)
+        summary["requests_total"] = B.total; summary["requests_by_bucket"] = B.used
+        summary["finished_utc"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        json.dump(B.log, open(os.path.join(tw_dir, "request_log.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        json.dump(summary, open(os.path.join(tw_dir, "probe_summary.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=list)
+    print(json.dumps({k: summary.get(k) for k in ("requests_total", "requests_by_bucket", "stopped", "tpex_note")}, ensure_ascii=False))
+    print("分類數：", len(summary.get("twse_categories_probed") or []))
+
+
+if __name__ == "__main__":
+    main()
