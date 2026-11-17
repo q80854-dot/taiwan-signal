@@ -169,33 +169,9 @@ chk(type_unknown_wo_exc == 0, f"類別未知但無 TYPE_UNKNOWN_ON_DATE 的區�
 dv = man["counts"]["daily_view"]
 P(f"`possible_trade_day`＝{dv['possible_trade_day']}。**已驗證普通股交易日子集：空集合**（類別證據只有 {sorted({t['evidence_date'] for t in types})}，非觀測交易日）。不宣稱已建立歷史普通股母體，排除統計不代表倖存者偏差已消除。")
 P()
-# ---- 8 A1 一致性（上櫃候選三類，隨機抽 200 個上櫃 4 碼代號）
-P("## 8. A1 候選欄位與母檔一致性（上櫃；隨機抽樣 200 個 4 碼代號，seed=7）")
-FM = os.path.join(DATA, "fm", "raw"); fmf = os.listdir(FM)
-def fm_dates(ds, code):
-    out = set()
-    for fn in fmf:
-        if fn.startswith(f"{ds}__{code}__") or fn.split(".")[0] == f"{ds}__{code}":
-            out |= {r["date"] for r in load(os.path.join(FM, fn)).get("data") or []}
-    return out
-random.seed(7)
-codes = sorted(c for c in tpex_in if re.fullmatch(r"\d{4}", c))
-sample = random.sample(codes, min(200, len(codes)))
-a1 = collections.Counter()
-for code in sample:
-    s = seg_by_mc[("tpex", code)]
-    inn = tpex_in[code]
-    for ds in ("TaiwanStockPrice", "TaiwanStockMarginPurchaseShortSale", "TaiwanStockInstitutionalInvestorsBuySell"):
-        fd = {d for d in fm_dates(ds, code) if s["first_seen"] <= d <= man["params"]["market_end"]["tpex"]}
-        if ds == "TaiwanStockInstitutionalInvestorsBuySell":
-            fd = {d for d in fd if d >= "2014-12-01"}; inn2 = {d for d in inn if d >= "2014-12-01"}
-        else:
-            inn2 = inn
-        a1[(ds, "FinMind 有列、櫃買表未收錄")] += len(fd - inn2)
-        a1[(ds, "櫃買表收錄、FinMind 無列")] += len(inn2 - fd)
-        a1[(ds, "兩者皆有")] += len(fd & inn2)
-tbl(["資料集", "情況", "代號×日"], [(a, b, n) for (a, b), n in sorted(a1.items())])
-P("判讀：「FinMind 有列、櫃買表未收錄」的日子不屬於上櫃觀測，A1 候選欄位在這些日子不可用；「櫃買表收錄、FinMind 無列」為 NULL，不補值。")
+# ---- 8 A1 一致性：改引用 F20 全量報告（原 200 代號抽樣節已撤回，避免兩份報告結論矛盾；Codex F20 第 2 輪）
+P("## 8. A1 候選欄位與母檔一致性")
+P("原本節的 200 代號抽樣比對**已撤回**（區間未截至上櫃 last_seen，且措辭過度推論）。請改看全量報告 `docs/research/F20_A1_CONSISTENCY_FULL_20261117.md`（全部上櫃 4 碼代號、限上櫃觀測區段、附輸入檔雜湊清單）。")
 P()
 # ---- 8b 收錄組成
 P("## 8b. 櫃買 2010 與 2011 收錄組成（代號樣式只是描述）")

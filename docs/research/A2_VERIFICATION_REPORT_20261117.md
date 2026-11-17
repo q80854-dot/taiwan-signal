@@ -2,7 +2,7 @@
 
 > 建置程式 commit `f9b7a1ea7b3479bca6ca9037eed482e1eba44687`、security_master.py SHA-256 `0d28255bb6fab2e92cfd06376cf80c44d121b59defb7a93caa93c2952233f3a1`、建置時未提交變更：`無`。
 > 依設計第 6 版第 8 節與 Codex 實作審查第 1 輪產出；數字皆由程式計算。本報告不構成訊號、建立訓練資料、模型訓練或回測的許可。
-> 相依程式雜湊：security_master_report.py `41d52580913e005673180db06723062ed308a146794be9bcdd0aa55b745de7ea`；tests/security_master_check.py `0812adc1e06c66ae2f07a1377fb10c14762c77d73ae97f4772a7eb994eb31b4c`；cal_util.py `ccb8d5fa74168fdc0e981caa0e24d2249503584ab9245d0610cc99c364a502c6`。
+> 相依程式雜湊：security_master_report.py `593480c7f36c97f52420ff8b2b827ad686fe23df2916a4b4477e9bd6be38e53f`；tests/security_master_check.py `0812adc1e06c66ae2f07a1377fb10c14762c77d73ae97f4772a7eb994eb31b4c`；cal_util.py `ccb8d5fa74168fdc0e981caa0e24d2249503584ab9245d0610cc99c364a502c6`。
 
 ## 1. 行情解析與交易日曆
 | 市場 | 狀態 | 日數 |
@@ -244,20 +244,8 @@ FinMind 有、官方無：[]；官方有、FinMind 無：[]。
 
 `possible_trade_day`＝0。**已驗證普通股交易日子集：空集合**（類別證據只有 ['2026-11-14']，非觀測交易日）。不宣稱已建立歷史普通股母體，排除統計不代表倖存者偏差已消除。
 
-## 8. A1 候選欄位與母檔一致性（上櫃；隨機抽樣 200 個 4 碼代號，seed=7）
-| 資料集 | 情況 | 代號×日 |
-|---|---|---|
-| TaiwanStockInstitutionalInvestorsBuySell | FinMind 有列、櫃買表未收錄 | 28934 |
-| TaiwanStockInstitutionalInvestorsBuySell | 兩者皆有 | 308994 |
-| TaiwanStockInstitutionalInvestorsBuySell | 櫃買表收錄、FinMind 無列 | 108266 |
-| TaiwanStockMarginPurchaseShortSale | FinMind 有列、櫃買表未收錄 | 38462 |
-| TaiwanStockMarginPurchaseShortSale | 兩者皆有 | 493423 |
-| TaiwanStockMarginPurchaseShortSale | 櫃買表收錄、FinMind 無列 | 106281 |
-| TaiwanStockPrice | FinMind 有列、櫃買表未收錄 | 38664 |
-| TaiwanStockPrice | 兩者皆有 | 594960 |
-| TaiwanStockPrice | 櫃買表收錄、FinMind 無列 | 4744 |
-
-判讀：「FinMind 有列、櫃買表未收錄」的日子不屬於上櫃觀測，A1 候選欄位在這些日子不可用；「櫃買表收錄、FinMind 無列」為 NULL，不補值。
+## 8. A1 候選欄位與母檔一致性
+原本節的 200 代號抽樣比對**已撤回**（區間未截至上櫃 last_seen，且措辭過度推論）。請改看全量報告 `docs/research/F20_A1_CONSISTENCY_FULL_20261117.md`（全部上櫃 4 碼代號、限上櫃觀測區段、附輸入檔雜湊清單）。
 
 ## 8b. 櫃買 2010 與 2011 收錄組成（代號樣式只是描述）
 | 年 | 代號樣式 | 收錄列數 |
