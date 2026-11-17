@@ -1,4 +1,4 @@
-# F12 階段 0 探測報告 第 2 版（證交所 MI_INDEX 分類表；2026-11-17；依 Codex 探測審查第 1 輪修正，待再審）
+# F12 階段 0 探測報告 第 3 版（證交所 MI_INDEX 分類表；2026-11-17；依 Codex 探測審查第 1、2 輪修正，待再審）
 
 > 請求累計 104／170（{'twse_page': 3, 'twse_data': 94, 'tpex_page': 1, 'tpex_data': 0, 'retry': 6}）；第 2 次執行停止原因：無（正常完成），第 1 次執行停止原因見「執行紀錄」；UA：專案登記的研究用 UA（不偽裝瀏覽器）。
 > 第 1 次執行 9 個請求全因 TLS 嚴格模式失敗（診斷：證交所憑證缺 Subject Key Identifier，code 86），改用 tpex_ssl（僅關閉嚴格格式檢查）後重跑；額度跨次累計。
@@ -43,7 +43,7 @@
 - **TLS 診斷**：1 次 TLS 連線，結果「Missing Subject Key Identifier（code 86）」，記於 `diagnostic_log.jsonl`。之後改用 `tpex_ssl`：它以預設驗證環境為基礎，**放寬嚴格 X.509 驗證旗標（移除 VERIFY_X509_STRICT）**，憑證鏈與主機名稱驗證仍保留。
 - **第 2 次執行**：94 個請求全部 HTTP 200，正常完成，無停止事件。
 - 額度跨次累計：104／170；剩餘 66。
-- **實際使用的 User-Agent**：專案登記的研究用 UA（與 `research/pipeline/tpex_fetch.py` 的 `UA` 常數相同），**不是**瀏覽器 UA。
+- **實際使用的 User-Agent 字串**：`taiwan-signal-research/1.0 (personal research; low rate)`（與 `research/pipeline/tpex_fetch.py` 的 `UA` 常數相同），**不是**瀏覽器 UA。
 
 ## 判讀（第 2 版，依 Codex 探測審查第 1 輪修正）
 
@@ -79,9 +79,9 @@
 
 - 請求紀錄共 103 筆（第 1 次 9 筆皆 URLError；第 2 次 94 筆皆 HTTP 200）；另 1 次 TLS 診斷記於 diagnostic_log.jsonl。
 - **覆寫事實**：第 1 次執行寫入 2 筆零位元內容的 manifest 紀錄（檔名 ['query_page_mi-index.html.gz', 'mi_2008-01-02_ALLBUT0999.json.gz']）；第 2 次執行以相同檔名寫入成功內容，**覆寫**了該零位元檔。第 1 次的 manifest 行仍保留，但其 SHA-256（空內容）已無法對應現檔。歷次原始檔並未全部完整保留。
-- 重驗 93 個最新檔：SHA-256 與 manifest 一致 93／93；嚴格日期後的狀態分布 {'ok': 79, 'no_security_table': 13, 'page_ok': 1}。
+- 重驗 94 個最新檔：SHA-256 與 manifest 一致 94／94；嚴格日期後的狀態分布 {'ok': 79, 'no_security_table': 13, 'page_ok': 2}。
 - **參數生效（內容層級）**：同日不同分類資料列內容完全相同的組合 0 個 []。
-- 查詢頁封鎖檢查：[('query_page', 'page_ok')]；非 JSON 資料回應：0。
+- 查詢頁封鎖檢查：[('query_page', 'page_ok'), ('tpex_query_page', 'page_ok')]；非 JSON 資料回應：0。
 
 **no_security_table 逐筆**（只代表解析器未找到含「證券代號」欄的明細表，**不代表**當日該分類無證券，也不代表分類尚未存在）：
 
@@ -198,6 +198,11 @@
 | CB | 2026-11-13 | category | 774 | True | 65 | 2026-11-17T12:34:21.932370+00:00 | no_security_table |
 | TIB | 2026-11-13 | category | 5902 | True | 66 | 2026-11-17T12:34:24.932700+00:00 | ok |
 | query_page | None | query_page | 18618 | True | 10 | 2026-11-17T12:31:36.907899+00:00 | page_ok |
+| tpex_query_page | None | query_page | 10636 | True | 103 | 2026-11-17T12:36:16.134953+00:00 | page_ok |
+
+**既存樣本能確認的範圍（第 3 版補充）**：
+- 能確認：94 個第 2 次執行的回應，在主流程同一套規則下（查詢頁為 HTML 且未命中封鎖特徵；資料回應為 JSON；每張帶日期的表名都含完整民國日期；同日分類內容不重複）全部通過或明列為 0 列。
+- 不能確認：第 1 次執行的 2 個零位元檔已被覆寫，無法重驗；主流程的新檢查（check_page、check_json、全表名日期）是事後加入，第 2 次執行當時程式使用的是較寬的規則，本附錄是以新規則對已存檔做**事後**重驗。
 
 ## 附錄 B：雲端備份確認狀態
 

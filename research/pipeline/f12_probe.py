@@ -90,6 +90,22 @@ def parse_options(html_text):
     return out
 
 
+def check_page(body, kind):
+    """查詢頁檢查（主流程；Codex 探測審查第 2 輪）：必須是 HTML、不得命中封鎖特徵，否則停止。"""
+    txt = body.decode("utf-8", "replace")
+    if not body or "<html" not in txt.lower() or looks_blocked(txt):
+        raise Stop(f"{kind} 查詢頁不是預期的 HTML 或疑似封鎖頁，停止")
+    return txt
+
+
+def check_json(body, url):
+    """資料回應檢查（主流程）：必須是 JSON 物件；任何非 JSON（含未命中特徵字的 HTML）一律停止。"""
+    txt = body.decode("utf-8", "replace")
+    if not txt.lstrip().startswith("{"):
+        raise Stop(f"資料回應不是 JSON，停止：{url}")
+    return json.loads(txt)
+
+
 def roc(d):
     y, m, dd = d.split("-")
     return f"{int(y) - 1911}年{m}月{dd}日"
@@ -112,14 +128,16 @@ def validate_twse(j, d, base_codes=None):
         return "date_mismatch", set(), []
     codes, titles = set(), []
     for t in j.get("tables") or []:
+        if t.get("title"):
+            titles.append(t.get("title"))           # 含空表標題，一併檢查日期（Codex 探測審查第 2 輪）
         if not t.get("data"):
             continue
-        titles.append(t.get("title"))
         fl = [str(x) for x in (t.get("fields") or [])]
         if "證券代號" in fl:
             i = fl.index("證券代號")
             codes |= {str(r[i]).strip() for r in t["data"]}
-    if titles and not any(roc_full(d) in str(x) for x in titles if x):   # 完整民國日期（例 097年01月02日）
+    dated = [x for x in titles if re.search(r"\d{3}年\d{2}月\d{2}日", str(x))]
+    if not dated or not all(roc_full(d) in str(x) for x in dated):   # 每張帶日期的表名都須含完整民國日期（例 097年01月02日）
         return "date_mismatch_title", codes, titles
     if base_codes is not None and codes and codes == base_codes:
         return "param_ignored", codes, titles
@@ -146,7 +164,7 @@ def main():
             # ---- 證交所：查詢頁 → 分類代碼
             st, body = get(B, TWSE_PAGE, "twse_page", "text/html")
             save(tw_dir, "query_page_mi-index.html", body, {"kind": "query_page", "url": TWSE_PAGE, "http": st}, mtw)
-            opts = parse_options(body.decode("utf-8", "replace"))
+            opts = parse_options(check_page(body, "證交所"))
             summary["twse_options"] = opts
             json.dump(opts, open(os.path.join(tw_dir, "category_options.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
             type_opts = [(v, lab) for (sel, v, lab) in opts if sel.lower() == "type"]
@@ -158,20 +176,14 @@ def main():
             for d in DATES:
                 url = f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={d.replace('-', '')}&type=ALLBUT0999&response=json"
                 st, body = get(B, url, "twse_data", "application/json")
-                txt = body.decode("utf-8", "replace")
-                if st == 200 and looks_blocked(txt) and not txt.lstrip().startswith("{"):
-                    raise Stop(f"疑似封鎖或驗證頁：{url}")
-                j = json.loads(txt) if txt.lstrip().startswith("{") else None
+                j = check_json(body, url)
                 state, base, titles = validate_twse(j, d)
                 save(tw_dir, f"mi_{d}_ALLBUT0999.json", body, {"kind": "baseline", "url": url, "date": d, "type": "ALLBUT0999", "http": st, "state": state, "codes": len(base)}, mtw)
                 res[(d, "ALLBUT0999")] = (state, base, titles)
                 for v, lab in cats:
                     url = f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={d.replace('-', '')}&type={v}&response=json"
                     st, body = get(B, url, "twse_data", "application/json")
-                    txt = body.decode("utf-8", "replace")
-                    if st == 200 and looks_blocked(txt) and not txt.lstrip().startswith("{"):
-                        raise Stop(f"疑似封鎖或驗證頁：{url}")
-                    j = json.loads(txt) if txt.lstrip().startswith("{") else None
+                    j = check_json(body, url)
                     state, codes, titles = validate_twse(j, d, base)
                     save(tw_dir, f"mi_{d}_{v}.json", body, {"kind": "category", "url": url, "date": d, "type": v, "label": lab, "http": st,
                                                             "state": state, "codes": len(codes), "titles": titles}, mtw)
@@ -180,7 +192,7 @@ def main():
             # ---- 櫃買：查詢頁 → 是否有分類參數
             st, body = get(B, TPEX_PAGE, "tpex_page", "text/html")
             save(tp_dir, "query_page_pricing.html", body, {"kind": "query_page", "url": TPEX_PAGE, "http": st}, mtp)
-            topts = parse_options(body.decode("utf-8", "replace"))
+            topts = parse_options(check_page(body, "櫃買"))
             summary["tpex_options"] = topts
             json.dump(topts, open(os.path.join(tp_dir, "category_options.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
             summary["tpex_note"] = ("查詢頁原始 HTML 找到 select 選項，見 tpex_options" if topts else

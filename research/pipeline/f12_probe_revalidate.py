@@ -36,12 +36,16 @@ for (d, t), (idx, m) in sorted(latest.items(), key=lambda x: str(x[0])):
     when = req[-1][1] if req else None; rno = req[-1][0] if req else None
     txt = body.decode("utf-8", "replace")
     if m["kind"] == "query_page":
-        blocked = p.looks_blocked(txt)
-        rows.append((t, d, m["kind"], len(body), sha_ok, rno, when, "blocked?" if blocked else "page_ok"))
+        try:
+            p.check_page(body, "查詢頁"); res = "page_ok"
+        except p.Stop:
+            res = "page_check_failed"
+        rows.append((t, d, m["kind"], len(body), sha_ok, rno, when, res))
         continue
-    if not txt.lstrip().startswith("{"):
+    try:
+        j = p.check_json(body, m["url"])          # 與主流程相同的規則：非 JSON 即停止
+    except p.Stop:
         issues["non_json"] += 1; rows.append((t, d, m["kind"], len(body), sha_ok, rno, when, "non_json")); continue
-    j = json.loads(txt)
     st, codes, titles = p.validate_twse(j, d)
     data_rows = [r for tb in (j.get("tables") or []) for r in (tb.get("data") or []) if "證券代號" in [str(x) for x in (tb.get("fields") or [])]]
     h = hashlib.sha256(json.dumps(data_rows, ensure_ascii=False, sort_keys=True).encode()).hexdigest() if data_rows else None
@@ -51,6 +55,19 @@ for (d, t), (idx, m) in sorted(latest.items(), key=lambda x: str(x[0])):
         nst.append((d, t, j.get("stat"), j.get("date"), [(tb.get("title"), len(tb.get("data") or [])) for tb in (j.get("tables") or []) if tb.get("title")]))
     rows.append((t, d, m["kind"], len(body), sha_ok, rno, when, st))
 dups = {k: v for k, v in content_hash.items() if len(v) > 1}
+# 櫃買查詢頁（另一資料夾）
+TPD = os.path.join(os.environ["TS_DATA"], "tpex_types_probe")
+for l in open(os.path.join(TPD, "manifest.jsonl"), encoding="utf-8"):
+    m = json.loads(l)
+    if m.get("kind") == "query_page":
+        body = gzip.open(os.path.join(TPD, m["file"])).read()
+        try:
+            p.check_page(body, "櫃買查詢頁"); res = "page_ok"
+        except p.Stop:
+            res = "page_check_failed"
+        req = seq.get(m["url"], [])
+        rows.append(("tpex_query_page", None, "query_page", len(body), hashlib.sha256(body).hexdigest() == m["sha256"],
+                     req[-1][0] if req else None, req[-1][1] if req else None, res))
 P(f"- 重驗 {len(rows)} 個最新檔：SHA-256 與 manifest 一致 {sum(1 for r in rows if r[4])}／{len(rows)}；嚴格日期後的狀態分布 {dict(collections.Counter(r[7] for r in rows))}。")
 P(f"- **參數生效（內容層級）**：同日不同分類資料列內容完全相同的組合 {len(dups)} 個 {[(k[0], v) for k, v in dups.items()][:10]}。")
 P(f"- 查詢頁封鎖檢查：{[(r[0], r[7]) for r in rows if r[2] == 'query_page']}；非 JSON 資料回應：{issues.get('non_json', 0)}。")
