@@ -31,24 +31,36 @@ CFI_ACCEPT = {
 _IS_COMMON = {"普通股": True}
 
 
+# 官方分組標題 → 正規化類型。取自本機官方快照的**實際標題**，正規化後**完全比對**（Codex F24B #1）。
+# 未列即待確認，不用子字串優先命中（避免「未知特別股分組」被誤分類）。
+SECTION_TITLES = {
+    "股票": "普通股",
+    "創新板": "普通股",
+    "特別股": "特別股",
+    "ETF": "ETF",
+    "ETN": "ETN",
+    "上市認購(售)權證": "權證",
+    "上櫃認購(售)權證": "權證",
+    "受益證券-不動產投資信託": "受益證券",
+    "受益證券-資產基礎證券": "受益證券",
+    "臺灣存託憑證(TDR)": "存託憑證",
+}
+# 正規化：去所有空白、全形括號→半形（容忍（售）這類變體），再完全比對。
+_FW = {"（": "(", "）": ")", "　": ""}
+
+
+def _norm_section(s):
+    s = (s or "")
+    for a, b in _FW.items():
+        s = s.replace(a, b)
+    return re.sub(r"\s", "", s)
+
+
 def _section_type(sec):
-    """官方分組（中文大類）→ 正規化類型；沒看過的分組回 None（→ 待確認，不猜）。明確列舉，不用寬鬆子字串優先命中。"""
-    s = (sec or "").strip()
-    if s in ("股票", "創新板"):
-        return "普通股"
-    if "特別股" in s:
-        return "特別股"
-    if s == "ETF":
-        return "ETF"
-    if s == "ETN":
-        return "ETN"
-    if "權證" in s:
-        return "權證"
-    if "受益證券" in s or "不動產投資信託" in s:
-        return "受益證券"
-    if "存託憑證" in s or "TDR" in s:
-        return "存託憑證"
-    return None
+    """官方分組 → 正規化類型；沒看過的分組回 None（→ 待確認，不猜）。正規化後完全比對，不用子字串。"""
+    if not sec:
+        return None
+    return SECTION_TITLES.get(_norm_section(sec))
 
 
 def classify(section, cfi):
@@ -92,11 +104,13 @@ def load(DATA, inputs=None):
             if l.strip():
                 e = json.loads(l); man[e["name"]] = e
     out = {}
-    missing = []
+    status = {}
     for name, market in ISIN_FILES:
         p = os.path.join(folder, name + ".html")
-        if not os.path.exists(p):
-            missing.append(name); continue
+        st = {"exists": os.path.exists(p), "rows_parsed": 0, "snapshot_date": None, "has_manifest": name in man}
+        status[name] = st
+        if not st["exists"]:
+            continue
         sha = _sha(p)
         if inputs is not None:
             inputs.append((os.path.relpath(p, DATA), sha))
@@ -107,6 +121,7 @@ def load(DATA, inputs=None):
             html = raw.decode("cp950", errors="replace")
         fetched = man.get(name, {}).get("fetched_utc", "")[:19]
         snap = (datetime.datetime.fromisoformat(fetched) + datetime.timedelta(hours=8)).date().isoformat() if fetched else None
+        st["snapshot_date"] = snap
         section = None
         for tds in _rows(html):
             if len(tds) == 1 or (tds and all(not x for x in tds[1:])):
@@ -126,7 +141,8 @@ def load(DATA, inputs=None):
                     "cfi": cfi, "section": section, "sec_type": sec_type,
                     "is_common": is_common, "flag": flag, "snapshot_date": snap,
                     "source": f"twse_pc/isin_raw/{name}.html", "source_sha256": sha}
-    return out, missing
+                st["rows_parsed"] += 1
+    return out, status
 
 
 def classify_code(DATA, market, code, table=None):
@@ -153,7 +169,10 @@ FIELDS = ["market", "code", "name", "isin", "list_date", "market_label", "indust
 def build(DATA, observed_tpex=None):
     """輸出分類表與摘要到 derived/isin_classify/<stamp>/。observed_tpex（可選）：觀測母體代號集合，用來算涵蓋。回傳摘要 dict。"""
     import collections
-    table, missing = load(DATA)
+    table, status = load(DATA)
+    # 輸入完整＝三個檔都在、都有解析到列、都有快照日、都有 manifest（Codex F24B #3：不只看檔案存在）。
+    missing = [n for n, s in status.items() if not s["exists"]]
+    inputs_complete = all(s["exists"] and s["rows_parsed"] > 0 and s["snapshot_date"] and s["has_manifest"] for s in status.values())
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out = os.path.join(DATA, "derived", "isin_classify", stamp); os.makedirs(out, exist_ok=True)
     recs = [table[k] for k in sorted(table)]
@@ -170,7 +189,8 @@ def build(DATA, observed_tpex=None):
     summary = {"snapshot_dates": {m: next((r["snapshot_date"] for r in recs if r["market"] == m), None) for m in ("twse", "tpex", "emerging")},
                "counts_by_market_type": {m: dict(c) for m, c in by_market.items()},
                "flags_by_market": {m: dict(c) for m, c in flags.items()},
-               "inputs_complete": not missing, "missing_source_files": missing, "stamp": stamp}
+               "inputs_complete": inputs_complete, "missing_source_files": missing,
+               "source_status": status, "stamp": stamp}
     if observed_tpex is not None:
         cov = collections.Counter()
         unresolved = []

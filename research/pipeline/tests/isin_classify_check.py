@@ -17,16 +17,21 @@ cases = [
     ("ETF", "CEOIEU", "ETF", False, "ok"),
     ("ETN", "CMXXXU", "ETN", False, "ok"),
     ("上櫃認購(售)權證", "RWSCCA", "權證", False, "ok"),
-    ("受益證券-基礎證券", "DAFUFR", "受益證券", False, "ok"),
-    ("受益證券-指數投資", "CBXXXX", "受益證券", False, "ok"),  # CB＝指數投資型受益證券
+    ("上櫃認購（售）權證", "RWSCCA", "權證", False, "ok"),      # 全形括號正規化後仍判權證
+    ("受益證券-資產基礎證券", "DAFUFR", "受益證券", False, "ok"),
+    ("受益證券-不動產投資信託", "CBXXXX", "受益證券", False, "ok"),  # CB＝不動產投資信託受益證券
     ("臺灣存託憑證(TDR)", "EDSTAR", "存託憑證", False, "ok"),
     ("股票", "CEOIEU", "待確認", None, "cfi_section_conflict"),   # 分組股票但 CFI 是 ETF → 衝突
     ("特別股", "ESVUFR", "待確認", None, "cfi_section_conflict"), # 分組特別股但 CFI 普通股 → 衝突
     ("ETN", "DAFUFR", "待確認", None, "cfi_section_conflict"),    # ETN 只接受 CM；D 開頭不再誤收
-    ("存託憑證", "ESVUFR", "待確認", None, "cfi_section_conflict"), # TDR 只接受 ED；E 開頭不再全收
+    ("臺灣存託憑證(TDR)", "ESVUFR", "待確認", None, "cfi_section_conflict"), # TDR 只接受 ED
     ("股票", "", "待確認", None, "cfi_empty"),                    # CFI 空 → 待確認
     ("股票", "ES123", "待確認", None, "cfi_malformed"),           # 非六碼 → 待確認
     ("股票", "ESVUF1", "待確認", None, "cfi_malformed"),          # 含數字非六碼英文 → 待確認
+    # 未知標題即使含既有關鍵字，也一律待確認（Codex F24B #1：明確列舉、不子字串）
+    ("特別股專區", "EPNRAR", "待確認", None, "section_unknown"),
+    ("受益證券", "DAFUFR", "待確認", None, "section_unknown"),         # 非完整官方標題
+    ("上市認購(售)權證A", "RWSCCA", "待確認", None, "section_unknown"),
     ("某沒看過的分組", "ESVUFR", "待確認", None, "section_unknown"),
     ("", "ESVUFR", "待確認", None, "section_unknown"),
     (None, None, "待確認", None, "section_unknown"),
@@ -61,9 +66,10 @@ tpex_html = mini(["股票", ("1240", "茂生農經", "TW0001240000", "1990/06/25
 twse_html = mini(["股票", ("2330", "台積電", "TW0002330008", "1994/09/05", "上市", "半導體業", "ESVUFR")])
 open(os.path.join(folder, "listed_tpex.html"), "w", encoding="cp950", errors="replace").write(tpex_html)
 open(os.path.join(folder, "listed_twse.html"), "w", encoding="cp950", errors="replace").write(twse_html)
-open(os.path.join(folder, "emerging.html"), "w", encoding="cp950").write(mini([]))
-t, missing = ic.load(d)
-check(not missing, "load：三個來源檔都在 → missing 空")
+open(os.path.join(folder, "emerging.html"), "w", encoding="cp950", errors="replace").write(
+    mini([("1260", "富味鄉", "TW0001260008", "2015/01/01", "興櫃", "", "ESVUFR")]))  # 興櫃無分組 → 待確認
+t, status = ic.load(d)
+check(all(s["exists"] and s["rows_parsed"] > 0 for s in status.values()), "load：三個來源檔都在且有解析到列")
 check(t[("tpex", "1240")]["is_common"] is True and t[("tpex", "1240")]["sec_type"] == "普通股", "解析：1240 → 普通股")
 check(("tpex", "6741") in t and t[("tpex", "6741")]["is_common"] is True, "解析：境外註冊 KYG 6741 不被漏掉、判普通股")
 check(t[("tpex", "1240")]["industry"] == "農業科技業" and t[("tpex", "1240")]["cfi"] == "ESVUFR", "解析：保留產業別與完整 CFI")
@@ -83,11 +89,14 @@ check(cov.get("在櫃_待確認_cfi_empty") == 1, "build：在櫃待確認 1（5
 check(cov.get("在櫃_非普通股_ETF") == 1, "build：在櫃非普通股 ETF 1（00411A）")
 check(cov.get("快照同代號見於twse_普通股") == 1, "build：2330 快照同代號見於 twse 普通股")
 check(cov.get("未於所讀快照找到") == 1, "build：9999 未於所讀快照找到")
-check(summary["inputs_complete"] is True, "build：inputs_complete=True")
+check(summary["inputs_complete"] is True and summary["source_status"]["emerging"]["rows_parsed"] == 1, "build：inputs_complete=True（含 manifest、非空、有快照日）")
 import csv as _csv, io as _io
 rows = list(_csv.DictReader(_io.TextIOWrapper(gzip.open(os.path.join(out, "isin_classification.csv.gz")), encoding="utf-8-sig")))
-vals = {r["is_common"] for r in rows}
-check(vals <= {"true", "false", "unknown"} and "unknown" in vals, "build：CSV is_common 三態字串 true/false/unknown（無空欄）")
+byc = {(r["market"], r["code"]): r["is_common"] for r in rows}
+check(byc[("tpex", "1240")] == "true", "build：CSV 1240 → true")
+check(byc[("tpex", "00411A")] == "false", "build：CSV 00411A → false")
+check(byc[("tpex", "5202")] == "unknown", "build：CSV 5202 → unknown")
+check({r["is_common"] for r in rows} <= {"true", "false", "unknown"}, "build：CSV is_common 僅三態字串（無空欄）")
 
 # 5 缺來源檔 → inputs_complete False，不得宣稱完整涵蓋
 d2 = tempfile.mkdtemp(); f2 = os.path.join(d2, "twse_pc", "isin_raw"); os.makedirs(f2)
