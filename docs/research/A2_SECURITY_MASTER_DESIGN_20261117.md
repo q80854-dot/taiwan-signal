@@ -154,6 +154,12 @@ o_official_record_in_verified_scope，若計算結果是它，一律改為 cover
 - 第一層行情觀測**不會**因為停牌涵蓋未知而改成未知。
 - **不宣稱 2011-10-03 起完整涵蓋**；初始化依上表條件，`available` 只能經驗證升級。
 
+### 3.5 回接契約（實作後補記，Codex 實作審查第 2 輪後續項）
+
+- `quote_observation` 主鍵＝(date, market, code)，每鍵至多一列（同日同市場表內代號唯一；建置時以 dict 收錄，重複代號以表內最後一列為準，驗證報告應列出重複數）。
+- `daily_view` 以同一主鍵回接 `quote_observation`：`in_table=1` 的列必有對應第一層紀錄（名稱、收盤狀態、來源檔、SHA-256、表名）；`in_table=0` 無對應；`in_table` 為空（unparsed_day）不得回接。
+- `daily_view.segment_id`＝market＋code＋`obs1`，回接 `observation_segments`；`halt_event_ids` 以分號分隔，回接 `events.event_id`。
+
 ## 4. 查詢介面 `daily_view`（由三層組合，不是互斥狀態）
 
 每個 date × segment 回傳三個獨立欄位：
