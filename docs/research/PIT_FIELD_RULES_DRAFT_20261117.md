@@ -1,4 +1,4 @@
-# A1：逐欄位 PIT（時點）規則 第 6 版（2026-11-17；第 5 版經 Codex 判定 A1 可結案，第 6 版處理 A1 遺留修正，待 Codex 審）
+# A1：逐欄位 PIT（時點）規則 第 6 版（2026-11-17；**Codex 第 5 輪判定 A1 可結案；第 8 輪判定 A1 遺留修正完成，可進入 A2**）
 
 > **第 6 版（A1 遺留修正）**：使用者要求 A1 的遺留項目修完才進 A2。
 > - F11 6488 異常：兩個異常日（2015-04-10、04-22）不在所掃描的櫃買官方上櫃行情表內（E11）。處置：兩日資料維持不可用，市場身分交由 A2 查證；**異常成因未證實**。
@@ -131,7 +131,6 @@ A0＝「T_ref 交易日 23:59:59」（純假設：假設該交易日資料當晚
 | 同上 | MarginPurchaseLimit、ShortSaleLimit | 不可用 | 限額計算基礎（股數）與更新時點未知 |
 | 同上 | Note | 不可用 | 語義待查 |
 | tpex_chips margin（櫃買官方） | 存量：前資餘額(張)、資餘額、前券餘額(張)、券餘額；流量：資買、資賣、現償、券賣、券買、券償、資券相抵(張) | **候選（第 6 版恢復）** | A0。單位張：官方表 summary 列「合計(張)」涵蓋上述各欄（例 2015-04-10：前資餘額合計 3,218,204、資買 90,188…）；且 E10 與 FinMind 逐欄相同 |
-| 同上 | 資券相抵(張) | （併入上列候選） | — |
 | 同上 | 資屬證金、券屬證金、資使用率(%)、券使用率(%)、資限額、券限額、備註 | 不可用 | 衍生比率、限額或語義未明 |
 | TaiwanDailyShortSaleBalances | MarginShortSalesPreviousDayBalance、MarginShortSalesShortSales、MarginShortSalesShortCovering、MarginShortSalesStockRedemption、MarginShortSalesCurrentDayBalance、SBLShortSalesPreviousDayBalance、SBLShortSalesShortSales、SBLShortSalesReturns、SBLShortSalesAdjustments、SBLShortSalesCurrentDayBalance、SBLShortSalesShortCovering | 不可用 | A8：恆等式 230 列不成立、ShortCovering 正負號未證實 |
 | 同上 | MarginShortSalesQuota、SBLShortSalesQuota | 不可用 | 限額 |
