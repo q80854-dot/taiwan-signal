@@ -143,7 +143,8 @@ class Run:
         try:
             rec = {"event": "result", "seq": self.seq, "tag": self.tag, "url": info.get("url"), "outcome": info.get("outcome"),
                    "reason": info.get("reason"), "phase": info.get("phase"), "status": info.get("status"), "location": info.get("location"),
-                   "headers": info.get("headers"), "complete": info.get("complete"), "sent_utc": info.get("sent_utc")}
+                   "headers": info.get("headers"), "complete": info.get("complete"), "sent_utc": info.get("sent_utc"),
+                   "tls_error": info.get("tls_error")}
             raw = info.get("raw")
             if raw is not None:
                 rsha = hashlib.sha256(raw).hexdigest()
@@ -409,7 +410,9 @@ def select_r3(cands, allowed):
 def run():
     """正式入口：固定路徑；測試掛鉤未復原一律拒絕（無例外、無環境變數放行）。"""
     import socket
-    if G._TARGET is not None or G._TLS is not True or G._create_connection is not socket.create_connection:
+    import ssl
+    if (G._TARGET is not None or G._TLS is not True or G._create_connection is not socket.create_connection
+            or G._ctx_factory is not ssl.create_default_context):
         raise G.Stop("守門測試掛鉤未復原，拒絕正式執行")
     return _run_impl(APPROVAL_PATH, SCOPE_DOC, OUT_ROOT)
 

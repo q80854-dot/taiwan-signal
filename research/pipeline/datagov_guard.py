@@ -52,6 +52,7 @@ STRONG_MARK = ("challenge-platform", "cf_chl", "__cf_chl", "/cdn-cgi/challenge",
 _TARGET = None       # (host, port)：改連的位址（只換目的地，其餘流程相同）
 _TLS = True
 _create_connection = socket.create_connection
+_ctx_factory = ssl.create_default_context   # 測試掛鉤：正式執行必須是 ssl.create_default_context
 
 _consec = 0
 _last_send = 0.0      # 上一個 GET 實際送出的時刻（間隔以此為準）
@@ -328,6 +329,34 @@ def _partial_text(raw, hdr):
     return _decode_lenient(data, hdr) + "\n" + _decode_lenient(raw[:MAX_BYTES], hdr)
 
 
+def tls_context():
+    """data.gov.tw 專用 SSL context：CERT_REQUIRED＋主機名稱驗證（預設值），不安裝全域 opener。"""
+    ctx = _ctx_factory()
+    if ctx.verify_mode != ssl.CERT_REQUIRED or not ctx.check_hostname:
+        raise _TripSig("狀態未知：SSL context 未要求憑證與主機名稱驗證")
+    return ctx
+
+
+def tls_error_info(e, ctx=None):
+    """TLS 失敗的診斷資訊（D0-a）：例外類型、verify_code、verify_message、完整字串、OpenSSL 版本、當時 verify_flags。"""
+    d = {"type": type(e).__name__, "str": str(e), "openssl": ssl.OPENSSL_VERSION}   # 例外字串全文
+    if isinstance(e, ssl.SSLCertVerificationError):
+        d["verify_code"] = getattr(e, "verify_code", None)
+        d["verify_message"] = getattr(e, "verify_message", None)
+    if isinstance(e, ssl.SSLError):
+        d["ssl_reason"] = getattr(e, "reason", None); d["ssl_library"] = getattr(e, "library", None)
+    if ctx is not None:
+        d["verify_flags"] = int(ctx.verify_flags); d["verify_x509_strict"] = bool(ctx.verify_flags & getattr(ssl, "VERIFY_X509_STRICT", 0))
+        d["check_hostname"] = ctx.check_hostname; d["verify_mode"] = int(ctx.verify_mode)
+    return d
+
+
+def tls_reason(info_tls):
+    if info_tls.get("verify_code") is not None:
+        return f"狀態未知：TLS 憑證驗證失敗（verify_code={info_tls['verify_code']}，{info_tls.get('verify_message')}）"
+    return f"狀態未知：TLS 交握失敗（{info_tls['type']}：{info_tls['str'][:200]}）"   # 停止原因只取前 200 字；全文在 tls_error
+
+
 def _exchange(url, info, on_sending=None):
     """實際送出一個 GET。成功回傳 dict(kind=ok|redirect)；封鎖／未知丟 _TripSig；暫時失敗丟 _TempSig。info 隨時補充可記錄的欄位。"""
     u = urllib.parse.urlsplit(url)
@@ -345,12 +374,18 @@ def _exchange(url, info, on_sending=None):
     try:
         # B. TLS
         if _TLS:
+            ctx = None
             try:
-                ctx = ssl.create_default_context()
+                ctx = tls_context()
                 sock = ctx.wrap_socket(sock, server_hostname=ALLOWED_HOST)
+            except _TripSig as t:
+                info["phase"] = "B_tls"
+                info["tls_error"] = {"type": "UnsafeContext", "str": t.reason, "openssl": ssl.OPENSSL_VERSION}
+                raise
             except Exception as e:
                 info["phase"] = "B_tls"
-                raise _TripSig(f"狀態未知：TLS 交握失敗（{type(e).__name__}）")
+                info["tls_error"] = tls_error_info(e, ctx)
+                raise _TripSig(tls_reason(info["tls_error"]))
         sock.settimeout(IO_TIMEOUT)
         conn = http.client.HTTPConnection(ALLOWED_HOST, 443, timeout=IO_TIMEOUT)
         conn.sock = sock
