@@ -26,9 +26,11 @@ import cal_util   # 2026-11-16：日曆與截止日改為共用，讓每日增�
 DAYS = [d for d in cal_util.trading_days() if "2008-01-02" <= d <= cal_util.last_closed_day()]
 
 
+import tpex_fetch   # F22：共用封鎖即停（拒絕／重新導向／驗證頁 → 停止紀錄＋Blocked）
+
+
 def get(url):
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"}), timeout=60) as r:
-        return r.read()
+    return tpex_fetch.open_json(url)
 
 
 def log(rec):
@@ -63,6 +65,7 @@ def fetch_delisted():
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
     stamp = now.strftime("%Y%m%dT%H%M%S")
     fail = 0
+    tpex_fetch.guard_check()                                 # 有封鎖停止紀錄 → 不送請求
     for y in range(now.year, 1999, -1):
         vers = sorted(k for k, r in man.last.items() if k.startswith(f"delist_{y}__F") and r.get("ok"))
         due = y >= now.year - 1 or not vers or \
@@ -81,6 +84,9 @@ def fetch_delisted():
                 else:
                     store.write_raw(RAW, name, body); rec.update(ok=True, state="validated", rows=len(json.loads(body)["data"]))
                 break
+            except tpex_fetch.Blocked:
+                rec.update(state="blocked_stop"); man.append(rec)
+                raise
             except Exception as e:
                 rec.update(state="failed", msg=str(e)[:200]); time.sleep(PACE * (3 + i * 3))
         man.append(rec); fail += not rec["ok"]
