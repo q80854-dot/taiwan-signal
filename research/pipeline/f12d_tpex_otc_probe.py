@@ -21,11 +21,22 @@ class Stop(Exception):
     pass
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """不自動跟隨重新導向：任何 3xx 都交回呼叫端（Codex F12-d 審查第 1 輪 #2），由呼叫端停止。"""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+OPENER = urllib.request.build_opener(urllib.request.HTTPSHandler(context=tpex_ssl.CTX), _NoRedirect())
+
+
 class Budget:
+    """額度帳：須在資料夾鎖內建立（讀帳）；每次 HTTP 請求前寫入總數與最後請求時間，跨重啟維持上限與間隔。"""
     def __init__(self, ledger):
         self.ledger = ledger
-        self.total = json.load(open(ledger, encoding="utf-8"))["total"] if os.path.exists(ledger) else 0
-        self.last = 0.0; self.fail = 0; self.log = []
+        prior = json.load(open(ledger, encoding="utf-8")) if os.path.exists(ledger) else {}
+        self.total = prior.get("total", 0); self.last = prior.get("last_request_epoch", 0.0)
+        self.fail = 0; self.log = []
 
     def take(self):
         if self.total >= CAP:
@@ -34,16 +45,23 @@ class Budget:
         if w > 0:
             time.sleep(w)
         self.total += 1; self.last = time.time()
-        json.dump({"total": self.total, "cap": CAP}, open(self.ledger, "w", encoding="utf-8"))   # 每次請求前就寫入，異常中止也保留
+        json.dump({"total": self.total, "cap": CAP, "last_request_epoch": self.last}, open(self.ledger, "w", encoding="utf-8"))
+
+    def failed(self):
+        """每一次失敗的 HTTP 嘗試都計數；連續第 3 次立即停止（Codex #1）。"""
+        self.fail += 1
+        if self.fail >= 3:
+            raise Stop("連續 3 個 HTTP 請求失敗，立即停止")
 
 
-def get(B, url):
+def get(B, url, opener=None):
+    opener = opener or OPENER
     for attempt in range(3):
         B.take()
-        rec = {"seq": B.total, "utc": datetime.datetime.now(datetime.timezone.utc).isoformat(), "url": url, "attempt": attempt}
+        rec = {"seq": B.total, "utc": datetime.datetime.now(datetime.timezone.utc).isoformat(), "url": url, "attempt": attempt, "ua": UA}
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with opener.open(req, timeout=60) as r:
                 body = r.read(); rec["http"] = r.status; rec["final_url"] = r.geturl()
             B.log.append(rec); B.fail = 0
             return body
@@ -51,23 +69,20 @@ def get(B, url):
             rec["http"] = e.code; B.log.append(rec)
             if e.code in (403, 429):
                 raise Stop(f"HTTP {e.code}，立即停止：{url}")
+            if 300 <= e.code < 400:
+                raise Stop(f"HTTP {e.code} 重新導向（不自動跟隨），立即停止：{url}")
+            B.failed()
             if 500 <= e.code < 600 and attempt < 2:
                 time.sleep(10 if attempt == 0 else 30); continue
-            B.fail += 1
-            if B.fail >= 3:
-                raise Stop("連續 3 個請求失敗")
             return None
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             reason = getattr(e, "reason", e); rec["error"] = type(e).__name__; rec["reason"] = str(reason)[:300]; B.log.append(rec)
             if isinstance(reason, ssl.SSLError):
                 raise Stop(f"TLS／憑證錯誤，立即停止：{rec['reason']}")
+            B.failed()
             if attempt < 2:
                 time.sleep(10 if attempt == 0 else 30); continue
-            B.fail += 1
-            if B.fail >= 3:
-                raise Stop("連續 3 個請求失敗")
             return None
-
 
 def roc_slash(d):
     y, m, dd = d.split("-")
@@ -99,10 +114,10 @@ def check(body, d):
 def main():
     import paths, locks
     out = os.path.join(paths.DATA, "tpex_types_probe", "otc_type_probe"); os.makedirs(out, exist_ok=True)
-    B = Budget(os.path.join(out, "request_budget_ledger.json"))
     summary = {"ua": UA, "cap": CAP, "dates": DATES, "types": TYPES, "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(), "results": []}
     run_id = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     with locks.held(locks.dir_lock(out)), open(os.path.join(out, "manifest.jsonl"), "a", encoding="utf-8") as man:
+        B = Budget(os.path.join(out, "request_budget_ledger.json"))   # 在鎖內讀帳（Codex #3）
         try:
             for t in TYPES:
                 for d in DATES:
