@@ -165,7 +165,11 @@ def pair_halt_rows(rows):
             events.append(ev); open_by_code[r["code"]].append(ev)
         elif has_r:
             rd = parse_date(r["r_date_raw"])
-            cands = [ev for ev in open_by_code.get(r["code"], []) if ev["start_date"] and rd and ev["start_date"] <= rd]
+            # 類別相容（Codex 實作審查第 2 輪）：只有「有價證券類別」原文完全相同（含兩者皆空白）才可配對；
+            # 不同類別、或空白對已知類別，一律不配對（保留不確定性，不繼承一端類別）。
+            cat = str(r.get("category", "")).strip()
+            cands = [ev for ev in open_by_code.get(r["code"], [])
+                     if ev["start_date"] and rd and ev["start_date"] <= rd and str(ev.get("category_raw", "")).strip() == cat]
             if len(cands) == 1:
                 ev = cands[0]; open_by_code[r["code"]].remove(ev)
                 ev["resume_recorded"] = True; ev["resume_date"] = rd; ev["resume_time"] = parse_time(r["r_time_raw"])

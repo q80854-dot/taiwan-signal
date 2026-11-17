@@ -70,6 +70,13 @@ ev = sm.pair_halt_rows([R("9999", "113/03/10", "113/03/11"), R("9999", "113/03/1
 check(len(ev) == 1 and sm.pair_halt_rows.last_duplicates == 1, "完全相同列去重並計數")
 ev = sm.pair_halt_rows([R("1234", "112/12/28", "-", "a"), R("1234", "-", "113/01/03", "b")])
 check(ev[0]["pairing"] == "paired_rows" and ev[0]["resume_date"] == "2024-01-03", "跨年配對")
+ev = sm.pair_halt_rows([R("6885", "112/12/21", "-", cat="興櫃－一般板"), R("6885", "-", "112/12/22", cat="上櫃股票")])
+check(not any(e.get("pairing") == "paired_rows" for e in ev) and any(e.get("pairing") == "resume_row_without_start" and e["category_raw"] == "上櫃股票" for e in ev)
+      and any(e.get("pairing") == "start_row" and e["category_raw"] == "興櫃－一般板" and not e["resume_recorded"] for e in ev), "跨類別（興櫃停牌、上櫃復牌）不配對")
+ev = sm.pair_halt_rows([R("5555", "108/12/30", "-", cat=""), R("5555", "-", "109/01/02", cat="上櫃股票")])
+check(not any(e.get("pairing") == "paired_rows" for e in ev), "空白類別對已知類別不配對")
+ev = sm.pair_halt_rows([R("4444", "109/03/02", "-", cat="上櫃股票"), R("4444", "-", "109/03/03", cat="上櫃股票")])
+check(ev[0]["pairing"] == "paired_rows" and sm.event_market_of("tpex", ev[0]["category_raw"]) == "tpex", "同類別可配對且事件市場正確")
 check(sm.event_market_of("tpex", "興櫃－一般板") == "emerging" and sm.event_market_of("tpex", "上櫃股票") == "tpex"
       and sm.event_market_of("tpex", "") == "tpex_board_unknown" and sm.event_market_of("twse", "") == "twse", "事件市場區分來源機構與類別")
 print("全部通過" if not FAILS else f"失敗 {len(FAILS)} 項：{FAILS}")
