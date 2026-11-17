@@ -1,3 +1,5 @@
+"""【歷史證據，已不可執行】F22（2026-11-17，Codex 第 4 輪）後，探測程式的連網入口（get／run）已無條件停用，本測試的模擬路徑不再可達。
+結果保存在當時的 commit 與報告（F12-d：11/11；F12-e：36/36）。勿再當作現行測試執行。"""
 """F12-d 探測程式保護機制離線模擬（Codex F12-d 審查第 1 輪 #1–#4）。不連網：以假 opener 模擬各種回應。
 用法：python tests/f12d_probe_check.py（在 research/pipeline 下執行，需 TS_DATA）。檔名不以 _test.py 結尾。"""
 import os, sys, io, json, tempfile, ssl, urllib.error

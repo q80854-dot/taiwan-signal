@@ -68,9 +68,8 @@ class Budget:
 
 def get(B, url, opener=None):
     """回傳 (body, content_type)；暫時性錯誤重試耗盡回傳 (None, None)。"""
-    # F22（Codex 第 3 輪 #2）：本模組已無真實 opener；拒絕 None 與任何 urllib OpenerDirector（真實連線器），只接受離線模擬替身
-    if opener is None or isinstance(opener, urllib.request.OpenerDirector):
-        raise SystemExit("F22（2026-11-17）：已結案探測的連網功能停用；新的櫃買探測須另寫並經 tpex_guard.open_json 連線")
+    # F22（Codex 第 4 輪 #1）：無條件停用。不論傳入什麼物件，都在呼叫其 open() 之前拒絕
+    raise SystemExit("F22（2026-11-17）：已結案探測的連網功能停用；新的櫃買探測須另寫並經 tpex_guard.open_json 連線")
     for attempt in range(3):
         B.take()
         rec = {"seq": B.total, "utc": datetime.datetime.now(datetime.timezone.utc).isoformat(), "url": url, "attempt": attempt, "ua": UA}
@@ -158,6 +157,7 @@ def check_step3_url(url, raw_texts):
 
 
 def run(step, url=None, out=None, opener=None):
+    raise SystemExit("F22（2026-11-17）：已結案探測的連網功能停用；新的櫃買探測須另寫並經 tpex_guard.open_json 連線")   # F22（Codex 第 4 輪 #1）：無條件停用
     import paths, locks
     out = out or os.path.join(paths.DATA, "tpex_types_probe", "options_probe"); os.makedirs(out, exist_ok=True)
     run_id = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")

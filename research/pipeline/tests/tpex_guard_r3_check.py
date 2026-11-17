@@ -83,5 +83,20 @@ for name, fn in [("f12d.get(真實連線器)", lambda: d12.get(d12.Budget(os.pat
     except SystemExit as e:
         check("F22" in str(e), f"{name} → 拒絕，不送請求")
 check(d12.OPENER is None and e12.OPENER is None, "舊探測模組已無真實連線器")
+# Codex 第 4 輪 #2：一般包裝物件（open() 可委派到任何連線方式）也必須在其 open() 被呼叫前拒絕
+class Recorder:
+    """無網路能力的記錄替身：只記錄 open() 是否被呼叫。"""
+    def __init__(self): self.calls = 0
+    def open(self, req, timeout=60):
+        self.calls += 1; raise AssertionError("不應被呼叫")
+for name, mk in [("f12d.get(包裝物件)", lambda o: d12.get(d12.Budget(os.path.join(tempfile.mkdtemp(), "l.json")), "https://www.tpex.org.tw/x", o)),
+                 ("f12e.get(包裝物件)", lambda o: e12.get(e12.Budget(os.path.join(tempfile.mkdtemp(), "l.json")), "https://www.tpex.org.tw/x", o)),
+                 ("f12e.run(包裝物件)", lambda o: e12.run(1, out=tempfile.mkdtemp(), opener=o))]:
+    rec = Recorder()
+    try:
+        mk(rec); ok = False
+    except SystemExit as e:
+        ok = "F22" in str(e) and rec.calls == 0
+    check(ok, f"{name} → 在 open() 被呼叫前拒絕（open 呼叫次數 {rec.calls}）")
 print("全部通過" if not FAILS else f"失敗 {len(FAILS)} 項：{FAILS}")
 sys.exit(1 if FAILS else 0)
