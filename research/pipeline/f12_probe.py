@@ -4,6 +4,8 @@
 用法：python f12_probe.py   輸出到 <TS_DATA>/twse_pc/mi_types_probe/ 與 <TS_DATA>/tpex_types_probe/"""
 import os, sys, re, json, gzip, time, hashlib, datetime, urllib.request, urllib.error, html as htmlmod
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
+import tpex_ssl   # 2026-11-17 診斷：證交所憑證同樣缺 Subject Key Identifier（Python 3.14 嚴格模式拒絕，code 86）；
+                  # 只關閉「嚴格格式」檢查，憑證鏈、有效期限、網域名稱照常驗證（不是關閉 SSL 驗證、不是繞過封鎖）
 
 UA = "taiwan-signal-research/1.0 (personal research; low rate)"   # 專案登記的研究用 UA；不偽裝瀏覽器
 PACE = 3.0
@@ -20,8 +22,16 @@ class Stop(Exception):
 
 
 class Budget:
-    def __init__(self):
-        self.used = {k: 0 for k in BUDGET}; self.total = 0; self.last = 0.0; self.consec_fail = 0; self.log = []
+    """請求額度跨次執行累計（ledger 檔）；先前執行與診斷已用的請求都算進 170 上限。"""
+    def __init__(self, ledger=None):
+        self.ledger = ledger
+        prior = json.load(open(ledger, encoding="utf-8")) if (ledger and os.path.exists(ledger)) else {"total": 0, "by_bucket": {}}
+        self.used = {k: prior["by_bucket"].get(k, 0) for k in BUDGET}; self.total = prior["total"]
+        self.last = 0.0; self.consec_fail = 0; self.log = []
+
+    def save(self):
+        if self.ledger:
+            json.dump({"total": self.total, "by_bucket": self.used}, open(self.ledger, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
     def take(self, bucket):
         if self.total >= CAP or self.used[bucket] >= BUDGET[bucket]:
@@ -59,7 +69,7 @@ def get(B, url, bucket, accept):
                 raise Stop("連續 3 個請求失敗")
             return e.code, b""
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-            rec["error"] = type(e).__name__; B.log.append(rec)
+            rec["error"] = type(e).__name__; rec["reason"] = str(getattr(e, "reason", e))[:300]; B.log.append(rec)
             if attempt < 2:
                 time.sleep(10 if attempt == 0 else 30); continue
             B.consec_fail += 1
@@ -120,7 +130,7 @@ def main():
     import paths, locks
     tw_dir = os.path.join(paths.DATA, "twse_pc", "mi_types_probe"); tp_dir = os.path.join(paths.DATA, "tpex_types_probe")
     os.makedirs(tw_dir, exist_ok=True); os.makedirs(tp_dir, exist_ok=True)
-    B = Budget(); summary = {"ua": UA, "cap": CAP, "budget": BUDGET, "dates": DATES, "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat()}
+    B = Budget(os.path.join(tw_dir, "request_budget_ledger.json")); summary = {"ua": UA, "cap": CAP, "budget": BUDGET, "dates": DATES, "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat()}
     with locks.held(locks.dir_lock(tw_dir)), locks.held(locks.dir_lock(tp_dir)), \
             open(os.path.join(tw_dir, "manifest.jsonl"), "a", encoding="utf-8") as mtw, open(os.path.join(tp_dir, "manifest.jsonl"), "a", encoding="utf-8") as mtp:
         try:
@@ -170,7 +180,10 @@ def main():
             summary["stopped"] = str(e)
         summary["requests_total"] = B.total; summary["requests_by_bucket"] = B.used
         summary["finished_utc"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
-        json.dump(B.log, open(os.path.join(tw_dir, "request_log.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        B.save()
+        prev = os.path.join(tw_dir, "request_log.json")
+        old = json.load(open(prev, encoding="utf-8")) if os.path.exists(prev) else []
+        json.dump(old + B.log, open(prev, "w", encoding="utf-8"), ensure_ascii=False, indent=1)   # 累加，不覆蓋前次紀錄
         json.dump(summary, open(os.path.join(tw_dir, "probe_summary.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=list)
     print(json.dumps({k: summary.get(k) for k in ("requests_total", "requests_by_bucket", "stopped", "tpex_note")}, ensure_ascii=False))
     print("分類數：", len(summary.get("twse_categories_probed") or []))
