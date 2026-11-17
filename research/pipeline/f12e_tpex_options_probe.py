@@ -214,6 +214,7 @@ def run(step, url=None, out=None, opener=None):
 
 
 if __name__ == "__main__":
+    sys.exit("F22（2026-11-17）：F12-e 已結案並停用（STOPPED.json）。新的櫃買探測須另寫並經 tpex_guard.open_json 連線。")
     ap = argparse.ArgumentParser(); ap.add_argument("--step", type=int, required=True); ap.add_argument("--url")
     a = ap.parse_args()
     print(json.dumps(run(a.step, a.url), ensure_ascii=False))

@@ -15,9 +15,13 @@ PACE = 3.0
 import cal_util, store, tpex_fetch   # 2026-11-17：改用共用的驗證式續跑與標題契約選表（tpex_fetch.py，kind＝otc）
 DAYS = [d for d in cal_util.trading_days() if "2008-01-02" <= d <= cal_util.last_closed_day()]
 
-if __name__ == "__main__":
+def main():
     import locks
     with locks.held(locks.dir_lock(OUT)):                 # 整個執行期間持有資料夾鎖
         man = store.Manifest(MAN)
-        rc = 1 if tpex_fetch.run(RAW, man, {"otc": "2008-01-02"}, DAYS, PACE) else 0
-    sys.exit(rc)
+        return 1 if tpex_fetch.run(RAW, man, {"otc": "2008-01-02"}, DAYS, PACE) else 0
+
+
+if __name__ == "__main__":
+    import tpex_guard
+    tpex_guard.main_wrapper(main)                         # F22：封鎖 → 結束碼 3

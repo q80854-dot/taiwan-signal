@@ -4,8 +4,8 @@
 驗證：stat＝ok、回應日期＝查詢日、有資料時表格日期（民國）＝查詢日、totalCount＝實際列數、恰好一張表符合標題。
 狀態：validated（有資料）／empty_unresolved（全部表格皆 0 列，原樣保存；不等於確認無資料）／failed。
 已完成＝檔案＋manifest ok＋SHA-256＋重新驗證通過（store.check_existing）；不合格者隔離後重抓。UA 固定、低頻。"""
-import os, json, time, hashlib, datetime, urllib.request, urllib.error
-import store, paths, tpex_ssl  # tpex_ssl：櫃買憑證與 Python 3.13+ 嚴格模式相容（仍完整驗證憑證）
+import json, time, hashlib, datetime
+import store, tpex_ssl  # tpex_ssl：櫃買憑證與 Python 3.13+ 嚴格模式相容（仍完整驗證憑證）
 
 UA = "taiwan-signal-research/1.0 (personal research; low rate)"
 API = "https://www.tpex.org.tw/www/zh-tw/"
@@ -20,56 +20,10 @@ CONTRACT = {   # kind: (端點, 表格標題, 已知欄位數)
 }
 
 
-# ---- 封鎖即停（F22，2026-11-17）：遇拒絕／驗證／限流，整批停止、寫停止紀錄；之後的執行（含每日排程）一律不送請求，
-#      直到經 Codex 判定後由人工移除紀錄。不重試、不換端點、不換 UA。暫時性錯誤（5xx、逾時、連線中斷）仍照原規則重試。
-GUARD = os.path.join(paths.DATA, "_guard", "tpex_blocked.json")
-BLOCK_MARK = ("captcha", "驗證碼", "存取被拒", "access denied", "too many requests", "just a moment", "cf-challenge",
-              "challenge-platform", "attention required", "request rejected")
-MAX_CONSEC_FAIL = 3          # 連續 3 個請求（日）失敗即停止整批
-
-
-class Blocked(Exception):
-    """櫃買拒絕或驗證：呼叫端不得攔下重試。"""
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-OPENER = urllib.request.build_opener(urllib.request.HTTPSHandler(context=tpex_ssl.CTX), _NoRedirect())
-
-
-def guard_check():
-    if os.path.exists(GUARD):
-        raise Blocked(f"櫃買封鎖停止紀錄存在（{GUARD}），不送任何請求；須經判定後由人工移除")
-
-
-def _trip(reason, url):
-    os.makedirs(os.path.dirname(GUARD), exist_ok=True)
-    with open(GUARD, "w", encoding="utf-8") as f:
-        json.dump({"reason": reason, "url": url, "utc": datetime.datetime.now(datetime.timezone.utc).isoformat()}, f, ensure_ascii=False, indent=1)
-    raise Blocked(f"{reason}：{url}（已寫停止紀錄 {GUARD}）")
-
-
-def open_json(url, opener=None):
-    """GET 一個櫃買 JSON 端點。拒絕／重新導向／驗證頁 → 寫停止紀錄並丟 Blocked；暫時性錯誤照常丟出例外由呼叫端重試。"""
-    guard_check()
-    try:
-        with (opener or OPENER).open(urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"}), timeout=60) as r:
-            body = r.read(); hdr = getattr(r, "headers", None)
-    except urllib.error.HTTPError as e:
-        if e.code in (401, 403, 429) or 300 <= e.code < 400:
-            _trip(f"HTTP {e.code}", url)
-        raise
-    if hdr is not None and "challenge" in str(hdr.get("cf-mitigated", "")).lower():
-        _trip("回應標頭 cf-mitigated＝challenge", url)
-    head = body[:4096].decode("utf-8", "replace").lstrip()
-    if not head.startswith(("{", "[")):
-        low = body.decode("utf-8", "replace").lower()
-        if head.startswith("<") or any(m in low for m in BLOCK_MARK):
-            _trip("JSON 端點回傳 HTML 或驗證內容", url)
-    return body
+# ---- 封鎖即停（F22）：所有請求經 tpex_guard.open_json（規則見 tpex_guard.py）。以下名稱保留供既有程式引用。
+import tpex_guard
+Blocked, TooManyFailures = tpex_guard.Blocked, tpex_guard.TooManyFailures
+guard_check, open_json = tpex_guard.check, tpex_guard.open_json
 
 
 def check(kind, d, body):
@@ -119,7 +73,7 @@ def fetch_day(raw, man, kind, d, pace):
     rec = {"name": name, "kind": kind, "date": d, "url": url, "source": "TPEx official", "ok": False, "requeued_because": why}
     for i in range(4):
         try:
-            body = open_json(url)
+            body = tpex_guard.open_json(url)
             err, info = check(kind, d, body)
             rec.update(info, sha256=hashlib.sha256(body).hexdigest(), fetched_utc=store.now_utc())
             if err:
@@ -129,8 +83,11 @@ def fetch_day(raw, man, kind, d, pace):
                 # 未知版面：原始回應照存（ok），但狀態 layout_review，QC 不算已驗證可用（Codex 第 3 輪 #7）
                 rec.update(ok=True, state=("layout_review" if info.get("layout_new") else "validated") if info.get("rows") else "empty_unresolved")
             break
-        except Blocked:
-            rec.update(state="blocked_stop"); man.append(rec)
+        except (tpex_guard.Blocked, tpex_guard.TooManyFailures) as e:   # 不重試；先記 manifest（失敗也不掩蓋原因）再往上丟
+            try:
+                rec.update(state="blocked_stop" if isinstance(e, tpex_guard.Blocked) else "failure_stop", msg=str(e)[:200]); man.append(rec)
+            except Exception:
+                pass
             raise
         except Exception as e:
             rec.update(state="failed", msg=str(e)[:200]); time.sleep(pace * (3 + i * 3))
@@ -140,19 +97,16 @@ def fetch_day(raw, man, kind, d, pace):
 
 def run(raw, man, kinds_start, days, pace):
     """kinds_start：{kind: 起始日}。由新到舊；回傳失敗數。"""
-    guard_check()                                            # 有封鎖停止紀錄 → 整批不執行
+    tpex_guard.check()                                       # 有停止紀錄 → 整批不執行
     todo = [(k, d) for d in reversed(days) for k, s in kinds_start.items() if d >= s]
-    n = fail = consec = 0
+    n = fail = 0
     for k, d in todo:
-        r = fetch_day(raw, man, k, d, pace)                  # Blocked 不攔，直接中止整批（結束碼非零）
+        r = fetch_day(raw, man, k, d, pace)                  # Blocked／TooManyFailures 不攔，直接中止整批
         if r is None:
             continue
-        n += 1; fail += not r["ok"]; consec = 0 if r["ok"] else consec + 1
+        n += 1; fail += not r["ok"]
         if not r["ok"] or n % 300 == 0:
             print(n, k, d, r["ok"], r.get("state"), r.get("rows"), r.get("msg") or "", flush=True)
-        if consec >= MAX_CONSEC_FAIL:
-            print(f"連續 {consec} 個請求失敗，停止整批（不寫封鎖紀錄；下次排程仍會再試）", flush=True)
-            break
         time.sleep(pace)
     print(("ALL DONE" if not fail else "FINISHED WITH FAILURES"), "請求", n, "失敗", fail, flush=True)
     return fail

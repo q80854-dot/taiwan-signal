@@ -212,4 +212,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit("F22（2026-11-17）：本探測已結案並停用。新的櫃買探測須另寫並經 tpex_guard.open_json 連線。")
