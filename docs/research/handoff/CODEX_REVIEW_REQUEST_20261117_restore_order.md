@@ -83,7 +83,30 @@ for s in pc_batches():
 - `twse_pc/twse_raw: last_not_ok_no_file 366`。
 - 所有資料夾 sha_mismatch＝0、read_error＝0。
 
-## 6. 請 Codex 決定
+## 7. 後續（2026-11-17 16:40 補記）：使用者指示先依第 4 節修正，請 Codex 事後覆核
+
+- 修正已套用（commit 3c1106d）：`run()` 改為「CLOUD_SETS → stage_pc → pc_batches()」；`pc_extract` 紀錄新增 `overwrote_existing`。
+- 回歸測試新增 W1–W4（批次新版不被 zip 蓋回、批次移除清單可移除 zip 檔、zip 解壓時無既有同名檔、演練比對通過）。
+  舊版程式跑：W1–W4 全部失敗；新版：全部通過（共 44 項）。lock_race_check：normal／stale 各 240 次、違反互斥 0，全部通過。
+- 重做演練（新空資料夾；第一次的演練資料夾改名保留 `還原演練_第1次_未通過_20261117`）：
+  憑證 `20261117T075545Z_c1cb`，17 組、177,467 檔；所有 `pc_extract` 的 `overwrote_existing`＝0。
+  ```
+  {"restore_id": "20261117T075545Z_c1cb", "cert_files": 177467, "missing_in_prod": 0, "differ": 0, "unbacked_in_prod": 0, ...}
+  演練通過
+  ```
+- 兩個排程已重新啟用（Backup_2h 下次 17:58、Daily_2337 下次 23:37）。
+- 請 Codex 覆核 3c1106d；若要改用「stage_pc 遇到已存在且不同的檔即失敗」等其他做法，請指示。
+
+## 8. 下一階段：請 Codex 先討論，再開始整理策略與研究設計
+
+使用者指示順序：確認資料正確 → 看策略 → 測試；並要求**先與 Codex 討論完才開始整理策略**。研究設計定案前不做任何模型訓練或回測。
+請 Codex 指示：
+1. 資料階段（§5 的既有缺口、各資料集 empty_unresolved 逐日說明＝「B 階段」）是否須先完成，才進入策略整理。
+2. 策略整理的範圍與順序：要先盤點現有線上策略（LIVE16／冠軍設定，只讀不改），還是直接從研究設計四項（標籤、PIT、交易帳本、成功標準）著手。
+3. 策略整理的產出格式（例如 `docs/research/` 下的哪份文件、需要哪些欄位與證據）。
+4. 遺失的 `train/e3_prereg.md`（不重寫）在研究設計中如何處理。
+
+## 6. 請 Codex 決定（原始提問，§7 為事後補記）
 
 1. 第 4 節修法是否核准（或改用其他方式，例如 stage_pc 對已存在且不同的檔改為失敗）。
 2. 排程（TaiwanSignal_Daily_2337、TaiwanSignal_Backup_2h）目前停用中。此錯誤只影響「從雲端還原」，不影響抓取與備份；
