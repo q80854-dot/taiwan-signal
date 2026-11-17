@@ -23,10 +23,14 @@ def tbl(head, rows):
 CHECKS = []
 def chk(ok, label): CHECKS.append(("通過" if ok else "**未通過**", label))
 
-P(f"# A2 歷史證券母檔 驗證報告 第 2 版（build `{man['build_id']}`）")
+P(f"# A2 歷史證券母檔 驗證報告 第 3 版（build `{man['build_id']}`；Codex 實作審查第 3 輪判定 A2 可結案）")
 P()
 P(f"> 建置程式 commit `{man['code_commit']}`、security_master.py SHA-256 `{man['code_sha256']}`、建置時未提交變更：`{man['code_uncommitted_changes'] or '無'}`。")
 P("> 依設計第 6 版第 8 節與 Codex 實作審查第 1 輪產出；數字皆由程式計算。本報告不構成訊號、建立訓練資料、模型訓練或回測的許可。")
+import hashlib
+def _h(p):
+    return hashlib.sha256(open(p, "rb").read()).hexdigest()
+P(f"> 相依程式雜湊：security_master_report.py `{_h(os.path.join(BASE, 'security_master_report.py'))}`；tests/security_master_check.py `{_h(os.path.join(BASE, 'tests', 'security_master_check.py'))}`；cal_util.py `{_h(os.path.join(BASE, 'cal_util.py'))}`。")
 P()
 # ---- 1 解析與日曆
 P("## 1. 行情解析與交易日曆")
@@ -153,6 +157,14 @@ for (m, y) in sorted(year_den):
 tbl(["市場", "年", "區段日（分母）", "被排除區段日", "比例"] + reasons, rows)
 P("每個區段日同時命中的排除原因數分布：" + str(dict(sorted(overlap.items()))))
 P()
+# 回接契約（設計 3.5）：quote_observation 主鍵唯一、daily_view in_table=1 列數＝第一層列數
+qkeys = collections.Counter()
+with gzip.open(os.path.join(B, "quote_observation.csv.gz"), "rt", encoding="utf-8") as f:
+    for r in csv.DictReader(f):
+        qkeys[(r["date"], r["market"], r["code"])] += 1
+dupk = sum(1 for v in qkeys.values() if v > 1)
+chk(dupk == 0, f"quote_observation 主鍵 (date, market, code) 重複＝{dupk}")
+chk(sum(per_day.values()) == len(qkeys), f"daily_view in_table=1 列數 {sum(per_day.values()):,}＝quote_observation 主鍵數 {len(qkeys):,}")
 chk(type_unknown_wo_exc == 0, f"類別未知但無 TYPE_UNKNOWN_ON_DATE 的區段日＝{type_unknown_wo_exc}")
 dv = man["counts"]["daily_view"]
 P(f"`possible_trade_day`＝{dv['possible_trade_day']}。**已驗證普通股交易日子集：空集合**（類別證據只有 {sorted({t['evidence_date'] for t in types})}，非觀測交易日）。不宣稱已建立歷史普通股母體，排除統計不代表倖存者偏差已消除。")
