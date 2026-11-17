@@ -1,6 +1,6 @@
-# A2：歷史證券母檔 設計草稿 第 2 版（2026-11-17，待 Codex 再審）
+# A2：歷史證券母檔 設計草稿 第 3 版（2026-11-17，待 Codex 再審）
 
-> 第 1 版 Codex 判定「需修正後再審」（`codex/codex_20261117_a2_v1_answer.md`）；中間依使用者指示先完成 A1 遺留修正（Codex 第 8 輪判定可進入 A2）。
+> 第 1、2 版 Codex 判定需修正（`codex/codex_20261117_a2_v1_answer.md`、`_a2_v2_answer.md`）。第 3 版處理第 2 輪五項必修：觀測區段與證券身分分離、類別按日期判定、停牌時間與空值契約、衝突與排除規則（含觸發、起訖、解除）、涵蓋矩陣初始化。中間依使用者指示先完成 A1 遺留修正（Codex 第 8 輪判定可進入 A2）。
 > 第 2 版依第 1 輪四項「實作前必須修」重寫：
 > - 行情表收錄改為「正向證據」，不是完整名冊。
 > - 狀態拆成三層，不再用單一互斥狀態。
@@ -59,36 +59,57 @@
 
 ### 3.2 第二層：掛牌區段 `listing_segment`
 
-- **segment_id**：market＋code＋區段序號（例 `tpex:6488:1`）。轉板、代號重用、長期缺席後再出現都開新區段；**不得只靠代號或名稱串接成同一證券**。
+**觀測區段 ≠ 證券身分**（第 3 版）：
+
+- **observation_segment_id**：market＋code＋序號（例 `tpex:6488:obs1`），只是「同一市場、同一代號、連續被觀測」的整理單位。
+  **不代表**上市、下市、轉板、代號重用或新證券；序號不是永久證券身分，不得跨建置版本引用。
+- **切分規則**：**不依缺席長度切分**。同一市場、同一代號只要出現過，就是一個觀測區段，第一次到最後一次收錄為止；所有缺席日都完整列出。
+  - 缺檔與解析失敗日（`unparsed_day`）**不計**為已確認缺席。
+  - 連續缺席 ≥ 20 個交易日只觸發 `long_absence_alert`（待查告警），**不切分**。門檻寫入建置 manifest。
+- **身分待查**：長期缺席、跨市場先後出現、名稱改變，都只產生 `identity_candidate` 紀錄（等級 CANDIDATE），不改區段、不合併。
 - **first_seen／last_seen**：觀測邊界（OBSERVED），**不是**上市或下市生效日。
-  - first_seen＝2008-01-02 → 標 `left_censored`（研究期初已存在，真正上市日未知）。
-  - last_seen＝該市場最後一個觀測日 → 標 `right_censored`（研究期末仍存在）。
-- **區段切分**：連續缺席超過 N 個交易日（N 待定，提案 20）就開新區段；缺席日數與日期全部列出。區段內的缺席日**不補成掛牌**，區段外的日子**不判為未掛牌**，兩者都是 `no_observation`。
-- **事件連結**：每個區段可連到第三層的事件（終止、轉板候選等），並帶證據等級。
+  - first_seen＝該市場第一個觀測日 → `left_censored`；last_seen＝該市場最後一個觀測日 → `right_censored`。
+- **區段內與區段外**：缺席日不補成掛牌，區段外的日子也不判為未掛牌，兩者都是 `no_observation`。
+- **事件連結規則**：
+  - 事件以「市場＋代號＋日期」去找**涵蓋該日期**的觀測區段（first_seen ≤ 事件日 ≤ last_seen＋觀測期末）。
+  - 事件日在區段之後（例：終止日晚於 last_seen）→ 連到該市場該代號**時間上最近且在事件日之前結束**的區段，並標 `linked_after_last_seen`。
+  - **找不到或可連到兩個以上區段** → 事件保留但 `segment=未指派`，標 `link_conflict`，相關期間寫入排除清單（`EVENT_LINK_UNRESOLVED`）。
+  - 不得只按代號把事件套用到該代號所有區段。
+  - S5、S8（VENDOR，無市場別）事件：同一代號同時存在兩市場的區段時，一律 `未指派`。
 
 ### 3.3 第三層：事件 `event`
 
 | 類型 | 欄位 | 區間開閉 | 規則 |
 |---|---|---|---|
 | 終止上市／上櫃 | effective_date、announce_ref（如有）、source、evidence_level | effective_date 當日**不交易**（區間 `[first_seen, effective_date)`） | S4＝OFFICIAL；S5＝VENDOR，只能列候選。最後交易日與生效日**分開記錄**，差距列入驗證報告 |
-| 暫停交易 | halt_start（日期＋時間）、resume（日期＋時間或 NULL）、source、evidence_level | `[halt_start, resume)` | resume 為空＝**未復牌，開放區間**，直到資料截止都視為停牌事件持續、交易可行性 `unknown`。盤中停牌與當日有成交**可以同時成立** |
+| 暫停交易 | halt_start_date、halt_start_time、resume_date、resume_time、resume_recorded（布林）、source、evidence_level | `[halt_start, resume)` | 見下方「停牌時間與空值契約」 |
 | 轉板 | from_segment、to_segment、evidence_level | — | 只由觀測推導時一律 `CANDIDATE`；需官方轉板公告才升為 OFFICIAL（目前本地無此來源） |
 | 代號重用 | code、segment 列表 | — | 只列出，不合併身分 |
 
+**停牌時間與空值契約**（第 3 版）：
+
+| 情況 | 處理 |
+|---|---|
+| resume 欄空白 | `resume_recorded=false`：只表示**來源未記載復牌**，不是「確認未復牌」。限制仍保守視為持續（結束時間 `unknown`），直到資料截止；查詢時回 `halt_end_unknown` |
+| halt_start_time 缺 | 視為當日 00:00 起（最保守）；標 `start_time_missing` |
+| resume_time 缺但有 resume_date | 視為 resume_date 當日 23:59:59 才恢復（最保守）；標 `resume_time_missing` |
+| 日期無法解析 | 事件保留原文，`segment=未指派`，標 `unparsable_halt`，寫入排除清單 |
+| **日查詢彙總** | 事件區間與當日一般交易時段（09:00–13:30，**時段待核對官方規定，按年代可能不同**）有交集 → 當日 `halted_intraday_or_full`。這只表示「當日曾停牌」，**不代表整日停牌**；整日停牌另需區間完全覆蓋交易時段才標 `halted_full_day` |
+
 ### 3.4 停牌涵蓋矩陣 `halt_coverage`（year × market × source）
 
-| 值 | 意義 |
+| 值 | 初始化條件（第 3 版） |
 |---|---|
-| `available` | 有官方檔，列數與交叉核對無明顯矛盾 |
-| `partial_or_unverified` | 有官方檔，但完整性未證（例：證交所 2011 年自 10/03 起、2023 年 7 列） |
-| `none` | 無官方檔或抓取失敗（證交所 2008–2010） |
-| `zero_rows_unverified` | 官方檔回 0 列，無法分辨是真的沒有或端點不提供（櫃買 2008–2010） |
+| `none` | 該年該市場沒有官方檔，或抓取失敗（證交所 2008–2010） |
+| `zero_rows_unverified` | 官方檔存在且回 0 列（櫃買 2008–2010） |
+| `partial_or_unverified` | 官方檔存在且有非零列，但完整性未驗證（初始時所有非零年度） |
+| `available` | 只有驗證後才可升級；必須同時記錄「已核對的日期範圍、證券範圍、核對方法、核對結果」。不能只以「無明顯矛盾」判定 |
 
 **規則**：
 - 已取得的官方停牌事件一律保留為正向證據，不受涵蓋等級影響。
 - 涵蓋不是 `available` 的年度：沒有停牌紀錄**不得**判為未停牌，查詢結果是 `halt_status=unknown`。
 - 第一層行情觀測**不會**因為停牌涵蓋未知而改成未知。
-- **不宣稱 2011-10-03 起完整涵蓋**；所有年度一開始都標 `partial_or_unverified`，驗證後才可升級。
+- **不宣稱 2011-10-03 起完整涵蓋**；初始化依上表條件，`available` 只能經驗證升級。
 
 ## 4. 查詢介面 `daily_view`（由三層組合，不是互斥狀態）
 
@@ -96,31 +117,41 @@
 
 | 欄位 | 值 |
 |---|---|
-| listing_evidence | `in_table`／`no_observation`／`after_official_termination`（有 OFFICIAL 終止事件且日期 ≥ effective_date）／`unparsed_day` |
+| in_table | 布林（當日官方行情表是否收錄）；當日 `unparsed_day` 時為 NULL |
+| termination_evidence | `none`／`official_terminated`（有 OFFICIAL 終止事件且日期 ≥ effective_date）／`vendor_candidate`（只有 VENDOR） |
 | trade_evidence | `volume_positive`／`volume_zero`／`volume_missing`／`n/a`（未收錄） |
-| halt_status | `halted_official`（官方事件涵蓋）／`unknown`（涵蓋不是 available 且無事件）／`no_official_record_in_available_coverage` |
+| halt_status | `halted_full_day`／`halted_intraday_or_full`／`halt_end_unknown`（來源未記載復牌）／`unknown`（涵蓋不是 available 且無事件）／`no_official_record_in_available_coverage` |
+| conflict_flags | 集合：`in_table_after_official_termination`、`cross_market_same_day`、`link_conflict` 等 |
+
+`in_table` 與 `termination_evidence` **分開保存**。兩者同時成立（終止生效日當天或之後仍被收錄）時，兩項證據都保留，`conflict_flags` 加 `in_table_after_official_termination`，該日依第 7 節排除。
 
 **交易帳本使用限制**：
 - `volume_positive` **最多**證明當日該證券有成交，**不證明**特定時間、價格或策略訂單可以成交。
-- 只有 listing_evidence＝`in_table`、trade_evidence＝`volume_positive`，且 halt_status 不是 `halted_official` 的日子，才可以列為「可能有成交」。成交價格與數量另由交易帳本規則審查（本文件不決定）。
+- 只有同時符合以下條件的日子，才可以列為「可能有成交」：in_table＝真、termination_evidence＝`none`、trade_evidence＝`volume_positive`、halt_status 不是 `halted_full_day`／`halted_intraday_or_full`／`halt_end_unknown`、conflict_flags 為空、且該日不在排除清單。成交價格與數量另由交易帳本規則審查（本文件不決定）。
 - 其餘組合一律**不得**假設可成交。
 
 ## 5. 證券類別與普通股母體
 
-- S3 現行名冊的 CFI 代碼與類別**只**套用到 2026-11-14 仍在名冊、且屬同一 segment 的代號，並標「現行快照」。**不得回填**到已下市證券或較早的區段。
-- 已下市或無法連結的區段：`security_type=unknown`。
-- **普通股研究母體**：只收錄「security_type 經證實為普通股」的區段。`unknown` 一律**明確排除**，並寫入排除清單。
-  代號樣式（例如 4 碼數字）只能當描述欄，不能當資格。
-- 這會讓已下市普通股大量排除，產生倖存者偏差。此風險在報告中必須量化（排除區段數、交易日數、市值，若可得）；要補救，必須另外取得官方歷史類別來源，需另行核准。
+類別按**日期**判定（第 3 版）：
+
+- `security_type_evidence` 表：code、market、type（CFI 與名冊類別原文）、evidence_date（S3＝2026-11-14）、source、**valid_from、valid_to**。
+  - S3 只能證明「2026-11-14 這一天」的類別：valid_from＝valid_to＝2026-11-14。
+  - **不得**把快照類別套用到同一區段的其他日期；沒有其他證據的日期，`security_type=unknown`。
+- 每日查詢：`security_type_on_date`＝該日落在某筆證據 [valid_from, valid_to] 內的類別，否則 `unknown`。
+- **已驗證普通股子集**：只收錄 `security_type_on_date` 經證實為普通股的 date × code。
+  在目前來源下，這只會是 2026-11-14 前後極少數日子。也就是說，**目前的資料沒辦法建立任何歷史普通股母體**。
+  `unknown` 一律排除並寫入排除清單（`TYPE_UNKNOWN_ON_DATE`）。代號樣式只能當描述欄。
+- 產出名稱一律是「已驗證普通股子集」，**不得**稱為完整歷史普通股母體。
+- 這等於 A2 若要支援歷史研究，必須另外取得**有日期效力的官方類別證據**（例如歷年官方名冊或公告）。抓取需另行核准，列入待抓清單。報告量化排除程度，但不聲稱偏差已消除。
 
 ## 6. 衝突處理
 
 | 衝突 | 處理 |
 |---|---|
-| 同日同代號同時出現在兩市場 | 兩筆都保留，標 `cross_market_conflict`，該日兩個 segment 的 listing_evidence 都附註；人工核對前不判轉板 |
-| S4 終止日之後仍出現在 S2 | 保留觀測，標衝突；終止事件與觀測都不刪 |
+| 同日同代號同時出現在兩市場 | 兩筆都保留，兩區段該日 `conflict_flags` 加 `cross_market_same_day`，該日兩區段都排除（`CROSS_MARKET_CONFLICT`）；人工核對前不判轉板 |
+| S4 終止生效日當天或之後仍出現在 S2 | 保留觀測與終止事件，`conflict_flags` 加 `in_table_after_official_termination`，這些日子排除（`TERMINATION_CONFLICT`） |
 | S5 與 S4 或觀測邊界不一致 | S5 只列差異，不改任何狀態 |
-| 同一代號名稱改變 | 記錄 name_on_date 變化；不自動開新 segment，除非伴隨缺席或跨市場 |
+| 同一代號名稱改變 | 記錄 name_on_date 變化並產生 `identity_candidate`；不切區段 |
 
 ## 7. 排除清單 `exclusions`（可輸出）
 
@@ -128,8 +159,23 @@
 |---|---|
 | scope | segment_id／market／code／整個市場 |
 | period_start、period_end | 排除期間 |
-| reason_code | `EMERGING_NO_HISTORY`、`TYPE_UNKNOWN_NOT_COMMON_VERIFIED`、`TRANSFER_UNCONFIRMED`、`TERMINATION_UNCONFIRMED`、`HALT_COVERAGE_UNKNOWN`、`UNPARSED_DAY`、`CROSS_MARKET_CONFLICT` 等 |
+| reason_code | 見下表 |
 | source、evidence_level、note | — |
+
+| reason_code | 觸發條件 | 排除起訖（含端點） | 解除條件 |
+|---|---|---|---|
+| `EMERGING_NO_HISTORY` | 興櫃市場 | 整個觀測期間 | 取得官方歷史興櫃資料並另審 |
+| `TYPE_UNKNOWN_ON_DATE` | 該日 `security_type_on_date=unknown` | 每個 unknown 日 | 取得涵蓋該日的官方類別證據 |
+| `TRANSFER_UNCONFIRMED` | 有轉板 `CANDIDATE`（同代號在 A 市場 last_seen 後、於 B 市場 first_seen） | A 市場 last_seen 的次一交易日起，至 B 市場 first_seen 前一交易日；兩區段的 identity 連結不成立 | 官方轉板公告佐證 |
+| `TERMINATION_UNCONFIRMED` | 只有 VENDOR 終止紀錄、或區段 last_seen 不是 right_censored 但無 OFFICIAL 終止事件 | last_seen 的次一交易日起至觀測期末（該區段之後的日子不得被當作「仍掛牌」或「已下市」使用） | 取得 OFFICIAL 終止事件 |
+| `TERMINATION_CONFLICT` | `in_table_after_official_termination` | 衝突日 | 人工核對官方來源後另審 |
+| `HALT_COVERAGE_UNKNOWN` | 該日所屬 year × market 的停牌涵蓋不是 `available`，且無官方停牌事件 | 該年該市場全部交易日 | 涵蓋矩陣經驗證升為 `available` |
+| `HALT_END_UNKNOWN` | 官方停牌事件 `resume_recorded=false` | halt_start 至觀測期末 | 取得復牌紀錄 |
+| `UNPARSED_DAY` | 當日行情檔缺或解析失敗 | 該日該市場 | 修復解析或補檔 |
+| `CROSS_MARKET_CONFLICT` | 同日同代號兩市場收錄 | 衝突日 | 人工核對 |
+| `EVENT_LINK_UNRESOLVED` | 事件無法唯一連結區段 | 事件影響期間 | 人工核對 |
+
+注意：`HALT_COVERAGE_UNKNOWN` 會排除停牌涵蓋未驗證的所有年度。初始時所有年度都未驗證，所以在涵蓋矩陣驗證之前，研究可用日數會是 0。這是刻意的保守設定，驗證報告會列出各年升級的依據。
 
 研究母體＝第 5 節普通股母體，扣掉排除清單的期間。排除的數量與比例，在驗證報告中按年與市場列出。
 
@@ -151,7 +197,7 @@
 
 ## 10. 請 Codex 再審
 
-1. 第 1 輪四項「實作前必須修」是否已處理。
-2. 3.2 區段切分的缺席門檻 N 該怎麼定（提案 20 個交易日），或改成不切分、只列缺席。
-3. 第 5 節「unknown 類別一律排除」會造成大量已下市普通股被排除：是否接受先以此保守規則實作，並在報告量化偏差。
+1. 第 2 輪五項「實作前必須修」是否已處理（觀測區段與身分分離、類別按日期、停牌時間與空值契約、衝突與排除規則、涵蓋矩陣初始化）。
+2. 第 5 節按日期判定類別後，目前資料**無法建立任何歷史普通股母體**；這是否就是預期結論，A2 是否仍可先實作（產出觀測、區段、事件、涵蓋矩陣與排除清單），類別證據列為待抓。
+3. 停牌日查詢用的一般交易時段（09:00–13:30）標「待核對官方規定」，是否可先用並在報告揭露。
 4. 最後一行請寫「A2 設計判定：可進入實作」或「A2 設計判定：需修正後再審」。
