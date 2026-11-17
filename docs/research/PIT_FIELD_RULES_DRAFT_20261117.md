@@ -1,4 +1,4 @@
-# A1：逐欄位 PIT（時點）規則草稿 第 5 版（2026-11-17，待 Codex 再審）
+# A1：逐欄位 PIT（時點）規則 第 5 版（2026-11-17，**Codex 第 5 輪判定：A1 可結案**）
 
 > 審查紀錄：第 1～3 版 → `codex/codex_20261117_a1_v1_answer.md`、`_v2_answer.md`、`_v3_answer.md`（皆判定需修正）。
 > 第 4 版處理第 3 輪「結案前必須修」三項：候選欄位補上單位、時段、存量／流量定義並附本地實證（§4.0）；
@@ -105,11 +105,11 @@ A0＝「T_ref 交易日 23:59:59」（純假設：假設該交易日資料當晚
 
 | 資料集（管道） | 欄位 | 狀態 | A／理由 |
 |---|---|---|---|
-| TaiwanStockInstitutionalInvestorsBuySell | buy、sell（name＝Investment_Trust，2008-01-02 起） | **不可用（第 5 版降級）** | A0。定義：投信當日買進、賣出股數（流量）；單位股（E4）。上市 2008–2012 缺口為 NULL |
+| TaiwanStockInstitutionalInvestorsBuySell | buy、sell（name＝Investment_Trust，2008-01-02 起） | **不可用（第 5 版降級）** | A0。定義：投信當日買進、賣出股數（流量）；單位待驗證（E4 只顯示量級）。上市 2008–2012 缺口為 NULL |
 | 同上 | buy、sell（name＝Foreign_Investor，**2017-12-18 起**） | **不可用（第 5 版降級）** | A0。2017-12-18 起與 Foreign_Dealer_Self 並列（E5）；之前是否包含外資自營商未證實，故 2017-12-18 前不列候選 |
 | 同上 | buy、sell（name＝Foreign_Investor 2017-12-18 前、Foreign_Dealer_Self、Dealer、Dealer_self、Dealer_Hedging） | 不可用 | 類別在 2014-12-01、2017-12-18 拆分；`Dealer` 在拆分後仍零星出現至 2026-10-28（E5），語義不一致 |
 | tpex_chips insti（櫃買官方） | 各組買進股數、賣出股數、買賣超股數（共 7 組）、三大法人買賣超股數合計 | 不可用 | 表頭沒有組別名稱，各組對應哪一類法人尚未確認 |
-| TaiwanStockMarginPurchaseShortSale（**限上櫃**） | 流量（D 日當日發生）：MarginPurchaseBuy、MarginPurchaseSell、MarginPurchaseCashRepayment、ShortSaleSell、ShortSaleBuy、ShortSaleCashRepayment；存量（D 日終）：MarginPurchaseTodayBalance、ShortSaleTodayBalance；存量（D 前一交易日終，隨 D 日紀錄取得）：MarginPurchaseYesterdayBalance、ShortSaleYesterdayBalance | **不可用（第 5 版降級）** | A0。單位張（E6：上櫃 309／309 與櫃買官方「資餘額(張)」相同）；關係式 今資＝昨資＋資買−資賣−現償、今券＝昨券＋券賣−券買−券償（E7：16,489／16,489 列成立） |
+| TaiwanStockMarginPurchaseShortSale（**限上櫃**） | 流量（D 日當日發生）：MarginPurchaseBuy、MarginPurchaseSell、MarginPurchaseCashRepayment、ShortSaleSell、ShortSaleBuy、ShortSaleCashRepayment；存量（D 日終）：MarginPurchaseTodayBalance、ShortSaleTodayBalance；存量（D 前一交易日終，隨 D 日紀錄取得）：MarginPurchaseYesterdayBalance、ShortSaleYesterdayBalance | **不可用（第 5 版降級）** | A0。單位待驗證（E6 只核對融資今日餘額一欄 309／309 與櫃買官方相同）；關係式 今資＝昨資＋資買−資賣−現償、今券＝昨券＋券賣−券買−券償（E7：16,489／16,489 列成立） |
 | 同上（上市） | 同上 | 不可用 | 單位尚未與證交所官方核對 |
 | 同上 | OffsetLoanAndShort | 不可用 | 未納入恆等式驗證、語義未確認 |
 | 同上 | MarginPurchaseLimit、ShortSaleLimit | 不可用 | 限額計算基礎（股數）與更新時點未知 |
@@ -124,7 +124,7 @@ A0＝「T_ref 交易日 23:59:59」（純假設：假設該交易日資料當晚
 | TaiwanStockMarginMaintenance | margin_balance、margin_cost、margin_ratio、margin_maintenance | 不可用 | 皆為供應商衍生或算法未知 |
 | TaiwanStockSecuritiesLending | transaction_type、volume、fee_rate、close | 不可用 | transaction_type 類別、各類下 volume／fee_rate／close 的含義、費率單位與計息期間未定義 |
 | 同上 | original_return_date、original_lending_period | 不可用 | 約定條件；需證明成交當時已知且未被改寫（未來日期本身不等於洩漏） |
-| TaiwanStockDayTrading | Volume、BuyAmount、SellAmount | **不可用（第 5 版降級）** | A0。定義：D 日當沖成交股數與買進、賣出金額（流量）；單位股、元（E8：BuyAmount／Volume／收盤 中位數 0.9989（2330）、1.0012（6488））。涵蓋範圍（是否含零股）未確認，列為待補證據 |
+| TaiwanStockDayTrading | Volume、BuyAmount、SellAmount | **不可用（第 5 版降級）** | A0。定義：D 日當沖成交股數與買進、賣出金額（流量）；單位待驗證（E8 只支持相對尺度：BuyAmount／Volume／收盤 中位數 0.9989（2330）、1.0012（6488））。涵蓋範圍（是否含零股）未確認，列為待補證據 |
 | 同上 | BuyAfterSale | 不可用 | 樣本值為空字串，語義待查 |
 | TaiwanStockDayTradingBorrowingFeeRate | InvestorBorrowedShares、InvestorBorrowingFeeRate | 不可用 | 費率是實際成交、公告或計算結果未區分；單位、期間、彙總方式未定義。476 檔缺資料不推定為零或不具資格 |
 | TaiwanStockBrokerDailyConcentration、TaiwanStockGovernmentBankBuySell | 全部 | 不可用 | 供應商衍生；分點資料不得上網站 |
