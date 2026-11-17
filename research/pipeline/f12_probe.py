@@ -70,6 +70,9 @@ def get(B, url, bucket, accept):
             return e.code, b""
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             rec["error"] = type(e).__name__; rec["reason"] = str(getattr(e, "reason", e))[:300]; B.log.append(rec)
+            import ssl
+            if isinstance(getattr(e, "reason", None), ssl.SSLError):   # 憑證／TLS 錯誤不是暫時性錯誤：不重試，直接停止（Codex 探測審查 #1）
+                raise Stop(f"TLS／憑證錯誤（不重試）：{rec['reason']}")
             if attempt < 2:
                 time.sleep(10 if attempt == 0 else 30); continue
             B.consec_fail += 1
@@ -92,6 +95,12 @@ def roc(d):
     return f"{int(y) - 1911}年{m}月{dd}日"
 
 
+def roc_full(d):
+    """證交所表名的民國日期格式：年份補滿 3 位（例 097年01月02日、115年11月13日）。"""
+    y, m, dd = d.split("-")
+    return f"{int(y) - 1911:03d}年{m}月{dd}日"
+
+
 def validate_twse(j, d, base_codes=None):
     """日期與參數驗證。回傳 (state, codes, titles)。"""
     if not isinstance(j, dict):
@@ -110,7 +119,7 @@ def validate_twse(j, d, base_codes=None):
         if "證券代號" in fl:
             i = fl.index("證券代號")
             codes |= {str(r[i]).strip() for r in t["data"]}
-    if titles and not any(roc(d)[:3] in str(x) or roc(d) in str(x) for x in titles if x):
+    if titles and not any(roc_full(d) in str(x) for x in titles if x):   # 完整民國日期（例 097年01月02日）
         return "date_mismatch_title", codes, titles
     if base_codes is not None and codes and codes == base_codes:
         return "param_ignored", codes, titles
