@@ -150,6 +150,17 @@ def job_report_boot_catchup():
     except Exception as e:
         logger.error(f"job_report_boot_catchup: {e}", exc_info=True)
 
+def job_prune_ohlcv_hourly():
+    """2026-11-17：小時 K 只保留 180 天（程式最多讀最近 220 根≈40 個交易日，180 天為 4 倍以上餘裕）。
+    日線、週線不清。起因：資料庫 1GB 被 ohlcv_bars 塞滿而停機。"""
+    try:
+        from state_store import store
+        n = store.prune_ohlcv_bars("hourly", 180)
+        logger.info(f"job_prune_ohlcv_hourly: 清除 {n} 筆 180 天以前的小時 K")
+    except Exception as e:
+        logger.warning(f"job_prune_ohlcv_hourly: {e}")
+
+
 def job_prune_finmind_persist():
     """每週清理 meta 表裡 finmind_data 持久快取（fm:<雜湊>）中 40 天以上沒更新的鍵。
     鍵含查詢起日：短 TTL 每天換新鍵、長 TTL 每月換新鍵，舊鍵只佔資料庫空間、永遠不會再被讀。"""
@@ -1071,6 +1082,8 @@ def setup_scheduler():
     scheduler.add_job(job_scan_watchdog,    CronTrigger(hour=17, minute=0,  day_of_week="mon-fri", timezone=TZ_TAIPEI), id="scan_watchdog",   replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     scheduler.add_job(job_collect_inst, CronTrigger(hour="17,19", minute=40, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="collect_inst", replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     # 2026-11-14 記憶體／磁碟稽核：每週清一次 FinMind 持久快取中 40 天以上沒更新的鍵（之後不可能再被讀到）
+    scheduler.add_job(job_prune_ohlcv_hourly, CronTrigger(day_of_week="sun", hour=3, minute=47, timezone=TZ_TAIPEI),
+                      id="prune_ohlcv_hourly", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
     scheduler.add_job(job_prune_finmind_persist, CronTrigger(day_of_week="sun", hour=3, minute=23, timezone=TZ_TAIPEI),
                       id="prune_finmind_persist", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
     scheduler.add_job(lambda: logger.debug("❤️ 心跳"), "interval", hours=1, id="heartbeat")

@@ -1,0 +1,100 @@
+"""櫃買中心官方逐日資料的共用抓取與驗證（2026-11-17，Codex 第 2 輪 I05、R05、R07）。
+選表規則（資料契約）：以「表格標題完全相同」選表，不再用「列數最多」或「第一張表」。
+  2026-11-17 實測（2026-11-13、2015-06-02）各端點標題與欄位數如 CONTRACT；欄位數不在已知集合時記 layout_new 供審查（不視為錯）。
+驗證：stat＝ok、回應日期＝查詢日、有資料時表格日期（民國）＝查詢日、totalCount＝實際列數、恰好一張表符合標題。
+狀態：validated（有資料）／empty_unresolved（全部表格皆 0 列，原樣保存；不等於確認無資料）／failed。
+已完成＝檔案＋manifest ok＋SHA-256＋重新驗證通過（store.check_existing）；不合格者隔離後重抓。UA 固定、低頻。"""
+import json, time, hashlib, datetime, urllib.request
+import store, tpex_ssl  # noqa: F401  tpex_ssl：櫃買憑證與 Python 3.13+ 嚴格模式相容（仍完整驗證憑證）
+
+UA = "taiwan-signal-research/1.0 (personal research; low rate)"
+API = "https://www.tpex.org.tw/www/zh-tw/"
+CONTRACT = {   # kind: (端點, 表格標題, 已知欄位數)
+    "otc": ("afterTrading/otc?date={d}&type=EW&response=json", "上櫃股票每日收盤行情(不含定價)", {15, 17}),
+    "fix": ("afterTrading/fixPricing?date={d}&response=json", "盤後定價行情", {12}),
+    "odd": ("afterTrading/odd?date={d}&type=Daily&response=json", "盤後零股每日收盤行情", {10}),
+    "block": ("blockTrade/quote?date={d}&response=json", "鉅額交易個股最新行情", {8}),
+    "insti": ("insti/dailyTrade?type=Daily&sect=AL&date={d}&response=json", "三大法人買賣明細資訊", {16, 24}),
+    "margin": ("margin/balance?date={d}&response=json", "上櫃股票融資融券餘額", {20}),
+    "sbl": ("margin/sbl?date={d}&response=json", "信用額度總量管制餘額表", {15}),
+}
+
+
+def check(kind, d, body):
+    """回傳 (錯誤或 None, 資訊 dict)。"""
+    _, title, known = CONTRACT[kind]
+    try:
+        js = json.loads(body)
+    except Exception:
+        return "不是合法 JSON", {}
+    tabs = js.get("tables") or []
+    hit = [t for t in tabs if (t.get("title") or "").strip() == title]
+    nonempty = [t for t in tabs if t.get("data")]
+    info = {"stat": js.get("stat"), "resp_date": js.get("date"), "n_tables": len(tabs)}
+    if js.get("stat") != "ok":
+        return f"stat {js.get('stat')}", info
+    if js.get("date") and js.get("date") != d.replace("-", ""):
+        return f"resp date {js.get('date')}", info
+    if len(hit) > 1:
+        return f"{len(hit)} 張表標題相同，無法判定", info
+    if not hit:
+        if nonempty:
+            return f"找不到標題「{title}」但有其他表有資料（{[t.get('title') for t in nonempty]}）", info
+        info.update(rows=0); return None, info               # 全部表格皆空 → empty_unresolved
+    t = hit[0]; n = len(t.get("data") or []); want = f"{int(d[:4]) - 1911}/{d[5:7]}/{d[8:]}"
+    nf = len(t.get("fields") or [])
+    info.update(rows=n, table_date=t.get("date"), total=t.get("totalCount"), title=t.get("title"), nfields=nf,
+                layout_new=nf not in known or None, fields_sha=hashlib.sha256(json.dumps(t.get("fields"), ensure_ascii=False).encode()).hexdigest()[:12])
+    if n and t.get("date") != want:
+        return f"table date {t.get('date')} != {want}", info
+    if t.get("totalCount") is not None and t.get("totalCount") != n:
+        return f"totalCount {t.get('totalCount')} != {n}", info
+    wrong = [i for i, r in enumerate(t.get("data") or []) if len(r) != nf]
+    if wrong:
+        return f"{len(wrong)} 列寬度 ≠ 欄位數 {nf}", info
+    other = [x for x in nonempty if x is not t]
+    if other:
+        return f"標題表以外另有 {len(other)} 張表有資料（{[x.get('title') for x in other]}）", info
+    return None, info
+
+
+def fetch_day(raw, man, kind, d, pace):
+    name = f"{kind}_{d}"
+    st, why = store.check_existing(raw, name, man, lambda b: check(kind, d, b)[0])
+    if st == "done":
+        return None
+    url = API + CONTRACT[kind][0].format(d=d.replace("-", "/"))
+    rec = {"name": name, "kind": kind, "date": d, "url": url, "source": "TPEx official", "ok": False, "requeued_because": why}
+    for i in range(4):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"}), timeout=60) as r:
+                body = r.read()
+            err, info = check(kind, d, body)
+            rec.update(info, sha256=hashlib.sha256(body).hexdigest(), fetched_utc=store.now_utc())
+            if err:
+                rec.update(state="failed", msg=err)
+            else:
+                store.write_raw(raw, name, body)
+                # 未知版面：原始回應照存（ok），但狀態 layout_review，QC 不算已驗證可用（Codex 第 3 輪 #7）
+                rec.update(ok=True, state=("layout_review" if info.get("layout_new") else "validated") if info.get("rows") else "empty_unresolved")
+            break
+        except Exception as e:
+            rec.update(state="failed", msg=str(e)[:200]); time.sleep(pace * (3 + i * 3))
+    man.append(rec)
+    return rec
+
+
+def run(raw, man, kinds_start, days, pace):
+    """kinds_start：{kind: 起始日}。由新到舊；回傳失敗數。"""
+    todo = [(k, d) for d in reversed(days) for k, s in kinds_start.items() if d >= s]
+    n = fail = 0
+    for k, d in todo:
+        r = fetch_day(raw, man, k, d, pace)
+        if r is None:
+            continue
+        n += 1; fail += not r["ok"]
+        if not r["ok"] or n % 300 == 0:
+            print(n, k, d, r["ok"], r.get("state"), r.get("rows"), r.get("msg") or "", flush=True)
+        time.sleep(pace)
+    print(("ALL DONE" if not fail else "FINISHED WITH FAILURES"), "請求", n, "失敗", fail, flush=True)
+    return fail

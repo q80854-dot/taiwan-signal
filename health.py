@@ -274,6 +274,22 @@ def check_infra():
                       "寫入後讀回一致" if back == token else "寫入後讀回不一致，持久層可能異常"))
     except Exception as e:
         out.append(_c("資料庫讀寫", "fail", f"讀寫測試失敗：{e}"))
+    # 2b 資料庫磁碟用量（2026-11-17 事件：1GB 被 K 線快取塞滿 → 資料庫停機近 4 小時）
+    #    容量由環境變數 DB_DISK_GB 設定（Render 資料庫磁碟大小，預設 5）；≥70% warn、≥90% fail。
+    try:
+        from state_store import store
+        import os as _os
+        b = store.db_size_bytes()
+        cap = float(_os.environ.get("DB_DISK_GB", "5")) * 1024 ** 3
+        if b is None:
+            out.append(_c("資料庫磁碟用量", "unknown", "取不到資料庫大小"))
+        else:
+            r = b / cap
+            st = "fail" if r >= 0.9 else ("warn" if r >= 0.7 else "ok")
+            out.append(_c("資料庫磁碟用量", st, f"{round(b / 1048576)} MB／{round(cap / 1073741824, 1)} GB（{round(r * 100)}%）"
+                          + ("；請清理或加大磁碟，滿了資料庫會停機" if st != "ok" else "")))
+    except Exception as e:
+        out.append(_c("資料庫磁碟用量", "unknown", str(e)))
     # 3 對外來源連線健康（由 source_health 累積的即時統計彙總）
     try:
         import source_health

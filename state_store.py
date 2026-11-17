@@ -186,7 +186,7 @@ class StateStore:
                     is_final INTEGER, session TEXT, source TEXT, source_time TEXT,
                     PRIMARY KEY (ticker, tf_key, bar_date)
                 );
-                CREATE INDEX IF NOT EXISTS idx_ohlcv_ticker_tf ON ohlcv_bars(ticker, tf_key, bar_date);
+                DROP INDEX IF EXISTS idx_ohlcv_ticker_tf;   -- 2026-11-17：與主鍵完全相同的重複索引，白占空間（資料庫 1GB 爆滿事件）
                 CREATE TABLE IF NOT EXISTS monthly_revenue_history (
                     ticker TEXT, period TEXT, yoy_pct REAL, mom_pct REAL, market TEXT,
                     updated_at TEXT,
@@ -249,7 +249,7 @@ class StateStore:
                     is_final INTEGER, session TEXT, source TEXT, source_time TEXT,
                     PRIMARY KEY (ticker, tf_key, bar_date)
                 );
-                CREATE INDEX IF NOT EXISTS idx_ohlcv_ticker_tf ON ohlcv_bars(ticker, tf_key, bar_date);
+                DROP INDEX IF EXISTS idx_ohlcv_ticker_tf;   -- 2026-11-17：與主鍵完全相同的重複索引，白占空間（資料庫 1GB 爆滿事件）
                 CREATE TABLE IF NOT EXISTS monthly_revenue_history (
                     ticker TEXT, period TEXT, yoy_pct REAL, mom_pct REAL, market TEXT,
                     updated_at TEXT,
@@ -764,6 +764,36 @@ class StateStore:
         except Exception as e:
             logger.warning(f"prune_meta_prefix({prefix}): {e}")
             return 0
+
+    # 2026-11-17 資料庫 1GB 爆滿停機：ohlcv_bars 占 761MB／830MB，主因小時 K 只進不出。
+    # 只允許清理白名單內的週期；日線、週線不清（影子追蹤與回放要讀完整日線）。
+    _OHLCV_PRUNABLE = {"hourly": 120}     # 週期 → 最短保留天數（防呆下限）
+
+    def prune_ohlcv_bars(self, tf_key: str, older_than_days: int) -> int:
+        """刪除指定週期、bar_date 早於 N 天前的 K 棒，回傳刪除筆數。只接受白名單週期且不得短於下限。"""
+        floor = self._OHLCV_PRUNABLE.get(tf_key)
+        if floor is None or older_than_days < floor:
+            return 0
+        cut = (datetime.now(timezone.utc) - timedelta(days=older_than_days)).date().isoformat()
+        try:
+            with self._conn() as conn:
+                cur = conn.execute("DELETE FROM ohlcv_bars WHERE tf_key=? AND bar_date < ?", (tf_key, cut))
+                return int(getattr(cur, "rowcount", 0) or 0)
+        except Exception as e:
+            logger.warning(f"prune_ohlcv_bars({tf_key}): {e}")
+            return 0
+
+    def db_size_bytes(self) -> Optional[int]:
+        """Postgres 資料庫大小（bytes）；SQLite 回傳檔案大小；取不到回傳 None。"""
+        try:
+            if USE_PG:
+                with self._conn() as conn:
+                    return int(conn.execute("SELECT pg_database_size(current_database()) AS b").fetchone()["b"])
+            import os as _os
+            return _os.path.getsize(DB_PATH)
+        except Exception as e:
+            logger.warning(f"db_size_bytes: {e}")
+            return None
 
     def set_meta(self, key: str, value: Any) -> bool:
         """寫入 meta。★ F-07（2026-11-04）：改為回傳是否成功，讓關鍵資料（如每日虧損）
