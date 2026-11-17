@@ -1,0 +1,7 @@
+請審查 F26-P2 分級證據開發清單規則第 1 版（只讀本機、不連網）。
+
+檔案：docs/research/F26_P2_RULES_20261118.md
+背景：docs/research/F26_A2_ZERO_USABLE_DAYS_20261118.md（§7 你的建議、§8 使用者核准 P2）、A2_SECURITY_MASTER_DESIGN_20261117.md、F24B_ISIN_CLASSIFY_REPORT_20261117.md、F12C_PREFERRED_SOURCE_20261117.md、F12_PROBE_REPORT_20261117.md、F19B_HALT_COVERAGE_20261117.md、MASTER_PLAN_DATA_TO_MODEL.md §0、F6_A3A4_RESULTS_20261118.md。
+本機 A2 建置：D:\TaiwanSignalData\抓資料\derived\security_master\20261117T152140Z_9b16\。
+
+請逐項判定文件 §13 的 1–5，最後一行寫「F26-P2 規則判定：可實作」或「F26-P2 規則判定：需修正後再審」。
