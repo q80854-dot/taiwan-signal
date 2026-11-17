@@ -106,5 +106,38 @@ summary2, _ = ic.build(d2, {"2330"})
 check(summary2["inputs_complete"] is False and set(summary2["missing_source_files"]) == {"listed_twse", "emerging"},
       "build：缺上市/興櫃來源 → inputs_complete False 並列出缺檔")
 check(summary2["observed_tpex_coverage"].get("未於所讀快照找到") == 1, "build：輸入不完整時 2330 標未於所讀快照找到（不誤判下市）")
+
+# 6 三檔齊全，但各種完整性缺陷 → inputs_complete 仍須 False（Codex F24B 第 3 輪）
+def mkfolder(manifest_lines, files):
+    dd = tempfile.mkdtemp(); ff = os.path.join(dd, "twse_pc", "isin_raw"); os.makedirs(ff)
+    open(os.path.join(ff, "manifest.jsonl"), "w", encoding="utf-8").write("\n".join(manifest_lines))
+    for nm, html in files.items():
+        open(os.path.join(ff, nm + ".html"), "w", encoding="cp950", errors="replace").write(html)
+    return dd
+ALL = {"listed_tpex": tpex_html, "listed_twse": twse_html,
+       "emerging": mini([("1260", "富味鄉", "TW0001260008", "2015/01/01", "興櫃", "", "ESVUFR")])}
+def man_line(n, utc="2026-11-14T15:44:00Z"):
+    return json.dumps({"name": n, "fetched_utc": utc})
+# (a) 缺一檔的 manifest 紀錄
+d_a = mkfolder([man_line("listed_tpex"), man_line("listed_twse")], ALL)        # emerging 無 manifest
+s_a, _ = ic.build(d_a)
+check(s_a["inputs_complete"] is False and s_a["source_status"]["emerging"]["has_manifest"] is False, "完整性：缺 manifest 紀錄 → inputs_complete False")
+# (b) 缺 fetched_utc → 快照日 None
+d_b = mkfolder([man_line("listed_tpex"), man_line("listed_twse"), json.dumps({"name": "emerging"})], ALL)
+s_b, _ = ic.build(d_b)
+check(s_b["inputs_complete"] is False and s_b["source_status"]["emerging"]["snapshot_date"] is None, "完整性：缺 fetched_utc/快照日 → inputs_complete False")
+# (c) 某檔空、零解析列
+d_c = mkfolder([man_line("listed_tpex"), man_line("listed_twse"), man_line("emerging")], {**ALL, "emerging": mini([])})
+s_c, _ = ic.build(d_c)
+check(s_c["inputs_complete"] is False and s_c["source_status"]["emerging"]["rows_parsed"] == 0, "完整性：空檔/零解析列 → inputs_complete False")
+# (d) 全部齊備 → True（對照）
+d_d = mkfolder([man_line("listed_tpex"), man_line("listed_twse"), man_line("emerging")], ALL)
+s_d, _ = ic.build(d_d)
+check(s_d["inputs_complete"] is True, "完整性：三檔齊全且有 manifest/快照日/列 → inputs_complete True")
+
+# 7 正規化與 TDR 未知標題反例
+check(ic.classify("股 票", "ESVUFR")[0] == "普通股", "正規化：標題內部空白去除後完全比對")
+check(ic.classify("臺灣存託憑證(TDR)主板", "EDSTAR") == ("待確認", None, "section_unknown"), "未知標題含 TDR 關鍵字 → 待確認")
+
 print("全部通過" if not FAILS else f"失敗 {len(FAILS)} 項：{FAILS}")
 sys.exit(1 if FAILS else 0)

@@ -1,4 +1,4 @@
-# F24B：ISIN 官方分類實作與 F12-c 接法 報告 第 3 版（2026-11-17，待 Codex 第 3 輪審）
+# F24B：ISIN 官方分類實作與 F12-c 接法 報告 第 3 版（2026-11-17，待 Codex 第 4 輪審）
 
 > 依 F24（`F24_AUTHORITATIVE_CLASS_SOURCES_20261117.md` 第 2 版，Codex 判定可執行）。程式 `research/pipeline/isin_classify.py`；離線測試 `tests/isin_classify_check.py` 30／30 通過。
 > 第 1 版經 Codex 審查：需修正（`codex/codex_20261117_f24b_v1_*`），對照見 §7。第 2 版 Codex 審查：section 子字串仍會誤分類，需修正（`codex/codex_20261117_f24b_v2_*`）。本版改為官方標題完全比對、並強化輸入完整性，對照見 §7.1。
@@ -88,5 +88,5 @@
 |---|---|---|
 | 1 | section 子字串仍誤分類（特別股/權證/受益/TDR） | §1：改為官方 10 標題正規化後**完全比對**；未知標題（含既有關鍵字）一律待確認；測試補反例 |
 | — | CFI 核對界線應講清楚 | §1：明列「六碼格式＋前兩碼接受集」，非完整編碼驗證 |
-| — | inputs_complete 只看檔案存在 | §3：改為需 manifest＋快照日＋解析到列；附 source_status；測試驗缺檔與空檔 |
+| — | inputs_complete 只看檔案存在 | §3：改為需 manifest＋快照日＋解析到列；附 source_status；測試驗四種負向（缺檔、缺 manifest 紀錄、缺快照日、空檔零列）＋正向對照 |
 | — | CSV 三態應逐列驗 | 測試：逐列驗 1240=true、00411A=false、5202=unknown |
