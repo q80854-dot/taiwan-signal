@@ -1,5 +1,5 @@
 """多程序鎖競爭測試（2026-11-17，Codex 第 5 輪 #5）：6 個程序各搶 40 次同一把鎖（含擁有者已死的殘留鎖），檢查從未同時進入。
-用法：python tests/lock_race_test.py <空的暫存資料夾>"""
+用法：python tests/lock_race_check.py <空的暫存資料夾>"""
 import os, sys, time, random, subprocess
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if len(sys.argv) > 3 and sys.argv[1] == "worker":

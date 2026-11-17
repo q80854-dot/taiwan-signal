@@ -8,7 +8,7 @@
 2. 讓正在跑的 python 抓取程式結束或停止；確認沒有任何 python 程序在寫 TS_DATA。
 3. `git pull`。
 4. **先在這台 Windows 電腦上跑兩個測試**（Windows 的檔案鎖分支尚未實測）：在 `research\pipeline` 下執行
-   `python tests\lock_race_test.py %TEMP%\ts_lock_test` 與 `python tests\regression_restore_backup.py %TEMP%\ts_regress`（資料夾須不存在或為空），
+   `python tests\lock_race_check.py %TEMP%\ts_lock_test` 與 `python tests\regression_restore_backup.py %TEMP%\ts_regress`（資料夾須不存在或為空），
    兩者最後都要印「全部通過」。任何失敗：停下，把輸出貼給雲端工作階段。
 
 ## 第 1 步：還原到全新暫存區並發布（取代之前所有 merge／extract／pc／seed 的結果）
