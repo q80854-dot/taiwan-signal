@@ -115,7 +115,7 @@
 | F21 | 舊抓取腳本使用非專案 UA（Mozilla/5.0），違反「不偽裝 UA」鐵則：證交所 research/twse_fetch.ps1、twse_pit.ps1、twse_isin.ps1；**櫃買 TS_DATA/fetch_tpex.py（2026-11-13 抓 tpex/ 1,826 筆，含 A2 用停牌資料 sprcHis）** | F12 探測、F22 盤點 | 櫃買舊程式已改名 `.disabled_F22`；來源紀錄須註明當時 UA；內容是官方原始回應，不因此判為假；是否重抓另案（須 F22 解除後） |
 | F22 | 櫃買 Cloudflare 與「不繞過封鎖」界定（`F22_TPEX_CLOUDFLARE_20261117.md` 第 5 版） | F12-e | ⏳ Codex 第 5 輪判定可送使用者確認。**研究用櫃買抓取 2026-11-17 22:04 起暫停**（兩處停止紀錄）；共用守門 `tpex_guard` 已上線；恢復須使用者確認＋另有附證據的範圍判定＋解除程式 |
 | F23 | 正式網站程式（app.py、data_fetcher.py、fundamentals.py 等 10 支）以非專案 UA（Mozilla/5.0）連櫃買 | F22 盤點 | 待使用者決定：涉及正式網站與部署，研究端不修改 |
-| F24 | 櫃買分類的權威官方替代來源（`F24_AUTHORITATIVE_CLASS_SOURCES_20261117.md` 第 2 版） | 使用者要求只用權威/官方來源 | ⏳ Codex 第 2 輪判定可執行：證交所 ISIN（isin.twse.com.tw，官方、不在櫃買封鎖後）以 CFICode 權威區分上櫃普通股(ESVUFR)/特別股/ETF/ETN/權證；**僅快照(2026-11-14)非逐日**；FinMind 僅交叉核對；data.gov.tw 官方平臺待逐集驗證。下一步：建 ISIN 分類（本機，不連網）接 F12-c/A2 |
+| F24 | 櫃買分類的權威官方替代來源（`F24_AUTHORITATIVE_CLASS_SOURCES_20261117.md` 第 2 版） | 使用者要求只用權威/官方來源 | ⏳ Codex 第 2 輪判定可執行：證交所 ISIN（isin.twse.com.tw，官方、不在櫃買封鎖後）以 CFICode 權威區分上櫃普通股(ESVUFR)/特別股/ETF/ETN/權證；**僅快照(2026-11-14)非逐日**；FinMind 僅交叉核對；data.gov.tw 官方平臺待逐集驗證。✅ 已建 ISIN 分類 isin_classify.py 接 F12-c（見 F24B，Codex 結案）：上櫃普通股 898 權威判定 |
 | F25 | A2 `security_master.read_isin_types` 用 startswith("TW") 判 ISIN 資料列，漏掉境外註冊（KYG）證券；已證實上櫃普通股 1591、4966、6741 不在 A2 security_type_evidence、被誤標 TYPE_UNKNOWN_ON_DATE | F24B | 待處理：比照 isin_classify 改用 ISIN 格式判列（`^[A-Z]{2}[A-Z0-9]{9}[0-9]$`）；A2 已結案，須另案 Codex 審後重建 |
 | F17 | 雲端硬碟舊「電腦」同步資料夾（指向已刪除的抓資料）仍在設定中 | 第 4 步 | 需使用者在偏好設定移除（使用者操作） |
 

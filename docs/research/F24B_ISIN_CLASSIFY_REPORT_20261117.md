@@ -1,4 +1,4 @@
-# F24B：ISIN 官方分類實作與 F12-c 接法 報告 第 3 版（2026-11-17，待 Codex 第 4 輪審）
+# F24B：ISIN 官方分類實作與 F12-c 接法 報告 第 3 版（2026-11-17，✅ Codex 第 4 輪判定：可結案）
 
 > 依 F24（`F24_AUTHORITATIVE_CLASS_SOURCES_20261117.md` 第 2 版，Codex 判定可執行）。程式 `research/pipeline/isin_classify.py`；離線測試 `tests/isin_classify_check.py` 30／30 通過。
 > 第 1 版經 Codex 審查：需修正（`codex/codex_20261117_f24b_v1_*`），對照見 §7。第 2 版 Codex 審查：section 子字串仍會誤分類，需修正（`codex/codex_20261117_f24b_v2_*`）。本版改為官方標題完全比對、並強化輸入完整性，對照見 §7.1。
@@ -90,3 +90,11 @@
 | — | CFI 核對界線應講清楚 | §1：明列「六碼格式＋前兩碼接受集」，非完整編碼驗證 |
 | — | inputs_complete 只看檔案存在 | §3：改為需 manifest＋快照日＋解析到列；附 source_status；測試驗四種負向（缺檔、缺 manifest 紀錄、缺快照日、空檔零列）＋正向對照 |
 | — | CSV 三態應逐列驗 | 測試：逐列驗 1240=true、00411A=false、5202=unknown |
+
+## 8. 審查結論
+
+- 四輪審查（`codex/codex_20261117_f24b_v1..v4_*`）後，Codex 判定 **F24B 可結案**。
+- F12-c 的上櫃「普通股」自此以官方 ISIN CFICode 判定（快照 898 檔），取代舊「4 碼候選」。
+- 限制維持：快照非逐日歷史；轉板/下市不回填；分類≠可交易；不進入報酬計算或模型母體，直到有當時有效的官方逐日證據。
+- 衍生待辦：F25（A2 read_isin_types 同 bug）、逐日歷史官方來源、data.gov.tw 評估（F24 §5）。
+- 不放行：連網、模型訓練、回測、櫃買封鎖解除。
