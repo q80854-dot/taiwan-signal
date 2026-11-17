@@ -49,7 +49,7 @@ try:
     p.get(B, FAKE_URL, op); check(False, "302 停止")
 except p.Stop as e:
     check(B.total == 1 and "重新導向" in str(e), "HTTP 302 不跟隨、立即停止、計入額度 1")
-check(any(isinstance(h, p._NoRedirect) for h in p.OPENER.handlers), "實際 opener 已裝不跟隨重新導向的處理器")
+check(p.OPENER is None, "F22 後本模組已無真實連線器（只保留離線模擬）")
 # 5 TLS 錯誤立即停止
 B, _ = budget(); op = FakeOpener([urllib.error.URLError(ssl.SSLCertVerificationError("bad"))])
 try:

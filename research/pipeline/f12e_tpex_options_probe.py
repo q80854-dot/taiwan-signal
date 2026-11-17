@@ -40,7 +40,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-OPENER = urllib.request.build_opener(urllib.request.HTTPSHandler(context=tpex_ssl.CTX), _NoRedirect())
+OPENER = None   # F22：移除真實連線器（原為不跟隨重新導向的 opener）；本模組只保留離線模擬用途
 
 
 class Budget:
@@ -68,7 +68,8 @@ class Budget:
 
 def get(B, url, opener=None):
     """回傳 (body, content_type)；暫時性錯誤重試耗盡回傳 (None, None)。"""
-    if opener is None:   # 只允許離線模擬（假 opener）；真實連網停用
+    # F22（Codex 第 3 輪 #2）：本模組已無真實 opener；拒絕 None 與任何 urllib OpenerDirector（真實連線器），只接受離線模擬替身
+    if opener is None or isinstance(opener, urllib.request.OpenerDirector):
         raise SystemExit("F22（2026-11-17）：已結案探測的連網功能停用；新的櫃買探測須另寫並經 tpex_guard.open_json 連線")
     for attempt in range(3):
         B.take()

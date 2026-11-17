@@ -25,12 +25,14 @@ def release(user_confirmation, scope_doc, by, expected_utc):
                 u = None
             if u != expected_utc:
                 raise SystemExit(f"停止紀錄 {g} 的時間 {u!r} 與確認對象 {expected_utc!r} 不符（可能有新的封鎖事件），拒絕解除")
+        import hashlib
+        scope_sha = hashlib.sha256(open(scope_doc, "rb").read()).hexdigest()   # 記錄解除所依據證據的版本（Codex 第 3 輪非必修建議）
         tag = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + f"_{os.getpid()}_{os.urandom(3).hex()}"
         plan = []
         for g in present:   # 第 1 階段：寫稽核（含原文），失敗即中止，停止紀錄原封不動
             d = os.path.join(os.path.dirname(g), "released"); os.makedirs(d, exist_ok=True)
             dst = os.path.join(d, f"{tag}_tpex_blocked.json")
-            audit = {"released_tag": tag, "user_confirmation": user_confirmation, "scope_doc": scope_doc, "by": by,
+            audit = {"released_tag": tag, "user_confirmation": user_confirmation, "scope_doc": scope_doc, "scope_doc_sha256": scope_sha, "by": by,
                      "guard_path": g, "moved_to": dst, "guard_content": open(g, encoding="utf-8-sig", errors="replace").read()}
             ap = dst + ".release.json"
             with open(ap, "w", encoding="utf-8") as f:

@@ -100,7 +100,7 @@ for seq, label, calls in [([http(403)], "403", 1), ([http(429)], "429", 1), ([ht
                           ([http(500), http(502), http(503)], "連續 5xx", 3)]:
     out = outdir(); op = FakeOpener(seq); r = p.run(1, out=out, opener=op)
     check(r["state"] == "stopped" and op.calls == calls and stopped(out), f"{label} → 第 {calls} 次 HTTP 嘗試即停止並終止作業")
-check(any(isinstance(h, p._NoRedirect) for h in p.OPENER.handlers), "實際 opener 已裝不跟隨重新導向的處理器")
+check(p.OPENER is None, "F22 後本模組已無真實連線器（只保留離線模擬）")
 # 7 CAP＝5：送出前記帳、跨重啟維持、第 6 次在連線前被擋
 out = outdir(); led = os.path.join(out, "request_budget_ledger.json")
 B = p.Budget(led)

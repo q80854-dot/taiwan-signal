@@ -110,24 +110,37 @@ def preflight():
 MAX_BODY = 64 * 1024 * 1024   # 歷史最大單一回應遠小於此；超過即停止
 
 
-def _read_all(fp):
-    """讀內文；回傳 (bytes, 是否完整)。讀取中斷時回傳已取得的部分。"""
+def _read_all(fp, headers=None):
+    """讀完整內文；回傳 (bytes, 是否完整)。（Codex F22 第 3 輪 #1）
+    - 用不帶長度的 read()：http.client 在宣告長度未讀滿或分塊中斷時會丟 IncompleteRead（帶長度的 read(n) 不會）。
+    - 另以 Content-Length 核對實際位元組數；不符即視為不完整。
+    - 讀取中斷時回傳已取得的部分。"""
     import http.client
     try:
-        return fp.read(MAX_BODY + 1), True
+        body = fp.read()
     except http.client.IncompleteRead as e:
         return (e.partial or b""), False
     except Exception:
         return b"", False
+    body = body or b""
+    cl = headers.get("Content-Length") if headers is not None else None
+    if cl is not None:
+        try:
+            if int(cl) != len(body):
+                return body, False
+        except ValueError:
+            return body, False
+    return body, True
 
 
 def _judge_partial(part, url, where):
-    """內文不完整：有驗證／HTML 跡象 → 封鎖；完全取不到內容 → 無法判定，停止本程式（不視為已確認無驗證訊號）。"""
+    """內文不完整：有驗證／HTML 跡象 → 封鎖；JSON 開頭 → 交回呼叫端當暫時性錯誤；
+    其他（空白或不明內容）→ 無法判定，停止本程式（不視為已確認無驗證訊號）。"""
     head = part[:4096].decode("utf-8", "replace").lstrip()
     if head.startswith("<") or _has_mark(part.decode("utf-8", "replace")):
         trip(f"{where}：不完整內文含 HTML 或驗證內容", url)
-    if not head:
-        raise TooManyFailures(f"{where}：內文讀取中斷且未取得任何內容，無法判定是否為驗證回應，停止本程式")
+    if not head.startswith(("{", "[")):
+        raise TooManyFailures(f"{where}：內文讀取不完整且不是 JSON 開頭（{'空白' if not head else '不明內容'}），無法判定是否為驗證回應，停止本程式")
 
 
 def _judge_json_body(body, url):
@@ -168,11 +181,11 @@ def _inspect_error(e, url):
         trip(f"HTTP {code} 且標頭 cf-mitigated＝challenge", url)
     if e.fp is None:
         raise TooManyFailures(f"HTTP {code} 沒有可讀內文，無法判定是否為驗證回應，停止本程式")
-    body, complete = _read_all(e)
+    body, complete = _read_all(e, hdr)
     if _has_mark(body.decode("utf-8", "replace")):
         trip(f"HTTP {code} 回應含驗證或拒絕內容", url)
     if not complete:
-        raise TooManyFailures(f"HTTP {code} 內文讀取不完整，無法判定是否為驗證回應，停止本程式")
+        raise TooManyFailures(f"HTTP {code} 內文讀取不完整（含宣告長度不符），無法判定是否為驗證回應，停止本程式")
     if not body.strip():
         raise TooManyFailures(f"HTTP {code} 內文為空，無法判定是否為驗證回應，停止本程式")
     if len(body) > MAX_BODY:
@@ -202,7 +215,7 @@ def open_json(url, opener=None):
             hdr = getattr(r, "headers", None)
             if hdr is not None and "challenge" in str(hdr.get("cf-mitigated", "")).lower():   # 先看標頭再讀內文
                 trip("回應標頭 cf-mitigated＝challenge", url)
-            body, complete = _read_all(r)
+            body, complete = _read_all(r, hdr)
         if not complete:
             _judge_partial(body, url, "回應")
             _failed("內文讀取中斷")
