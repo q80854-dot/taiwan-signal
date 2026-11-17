@@ -5,6 +5,7 @@
 加上停牌涵蓋矩陣、類別證據（按日期）、每日檢視 daily_view、排除清單 exclusions。"""
 import os, sys, re, json, gzip, csv, hashlib, datetime, collections, subprocess
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
+import isin_classify   # F25：共用 ISIN 資料列格式判定（含境外註冊）
 
 SESSION_OPEN = (9, 0)      # 暫定一般交易時段（session_unverified；設計 3.3）
 SESSION_CLOSE = (13, 30)
@@ -356,7 +357,7 @@ def read_isin_types(DATA, inputs):
                 continue
             if len(tds) >= 6:
                 m = re.match(r"(\S+)[\s　]+(.+)", tds[0])
-                if m and tds[1].startswith("TW"):
+                if m and isin_classify.ISIN_RE.match(tds[1]):   # F25：以 ISIN 格式判資料列，含境外註冊（開曼 KYG 等），不可只認 TW
                     out[(market, m.group(1))] = (section, tds[5], tpe)
     return out
 
@@ -616,7 +617,7 @@ def build(DATA, out_root):
                                                "valid_to": v[2], "source": f"twse_pc/isin_raw/listed_{m}.html"} for (m, c), v in sorted(types.items())])
     dump("parse_status.jsonl.gz", [{"market": m, "date": d, "status": s} for m in pstat for d, s in sorted(pstat[m].items())])
     me = os.path.join(BASE, "security_master.py")
-    deps = ["security_master.py", "cal_util.py", "finmind_auth.py", "paths.py", "locks.py"]   # 建置時實際載入的本地程式（F20：建置當下記錄；只記檔案雜湊）
+    deps = ["security_master.py", "cal_util.py", "finmind_auth.py", "paths.py", "locks.py", "isin_classify.py"]   # 建置時實際載入的本地程式（F20：建置當下記錄；只記檔案雜湊）
     manifest = {"build_id": build_id, "created_utc": t0.isoformat(), "design": "docs/research/A2_SECURITY_MASTER_DESIGN_20261117.md 第 6 版",
                 "code_commit": _git("rev-parse", "HEAD"), "code_sha256": _sha(me),
                 "code_uncommitted_changes": _git("status", "--porcelain", "--", "security_master.py") or "",
