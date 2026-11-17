@@ -256,5 +256,19 @@ for tag, files, dl, fb in cases:
         res.append(True)
     shutil.rmtree(f"{D}/02_每日增量備份/{tag}")
 check(all(res), f"U 對帳拒絕：../ 刪除、C: 路徑、反斜線、大小不符（{res}）")
+# ---- 2026-11-17 還原演練發現（CODEX_REVIEW_REQUEST_20261117_restore_order.md）----
+# W 電腦端 zip 底稿必須在 _pc 增量批次之前解壓：批次的新版內容與移除清單都不能被舊 zip 蓋回
+open(data + "/twse_pc/twse_raw/t.csv", "w").write("t_newer")    # zip 底稿內是 "t"
+os.remove(data + "/twse_pc/isin_raw/i.csv")                      # zip 底稿內有此檔
+rc, o = call("backup", "run", data)
+head = json.load(open(hp))["head"]
+rc, o = call("restore_from_drive", "run", S + "/d_w", {"TS_EXPECT_HEAD": head})
+TW = S + "/d_w/_restore/" + [x for x in os.listdir(S + "/d_w/_restore") if x.startswith("tree_")][0]
+check(rc == 0 and open(TW + "/twse_pc/twse_raw/t.csv").read() == "t_newer", "W1 _pc 批次的新版內容不被舊 zip 底稿蓋回")
+check(rc == 0 and not os.path.exists(TW + "/twse_pc/isin_raw/i.csv"), "W2 _pc 批次的移除清單可移除 zip 底稿的檔案")
+pcl = [json.loads(l) for l in open(S + "/d_w/_restore/restore_log.jsonl", encoding="utf-8") if '"pc_extract"' in l]
+check(pcl and all(x.get("overwrote_existing") == 0 for x in pcl), "W3 zip 底稿解壓時暫存區無既有同名檔")
+r = subprocess.run([sys.executable, HERE + "/drill_compare.py", S + "/d_w", data], capture_output=True, text=True)
+check(r.returncode == 0, "W4 演練比對通過")
 print("全部通過" if not FAILS else f"失敗 {len(FAILS)} 項：{FAILS}")
 sys.exit(1 if FAILS else 0)

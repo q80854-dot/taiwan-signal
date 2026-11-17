@@ -10,7 +10,7 @@ python restore_from_drive.py list      列出預期封存與遠端狀態（不�
      之後的電腦端 _pc 增量批次自動發現：每批資料夾內 README 的 sha256＋files.jsonl（逐檔清單）＋parent；依批次時間排序。
   2. 分卷依編號數字排序串接；完整檔 SHA-256 必須相符（尾卷缺失也會在此被抓到）。驗證過的封存放 _restore/archives/<名稱>，
      已存在且雜湊相符就不重做；新的一次合併失敗只另存 .UNVERIFIED_<時間>，**不刪除既有有效封存**。
-  3. 每次 run 都用全新空暫存區 _restore/staging_<ID>/，依順序解開全部封存（後者覆蓋前者），再處理電腦抓的證交所資料
+  3. 每次 run 都用全新空暫存區 _restore/staging_<ID>/，依順序解開全部封存（後者覆蓋前者）：雲端完整／增量 → 電腦抓的證交所資料底稿 → 電腦端 _pc 增量批次（2026-11-17 改順序）。底稿
      （pit_upload 用 parts_sha256.txt、twse_raw 用 TWSE_RAW_EXPECTED 的檔名與大小、isin 用預期大小；先驗證、再解壓）。
      任何一步失敗：暫存區寫 FAILED.txt、保留供調查、非零結束；**失敗的暫存區不得用於 seed 或 publish**。
   4. 全部成功：逐檔計算 SHA-256 寫進 RESTORE_CERT.json（封存鏈、每個封存的雜湊與分卷數、逐檔清單），
@@ -276,8 +276,10 @@ def stage_pc(stage):
                 raise Fail(f"{os.path.basename(p)} CRC 錯誤：{b}")
     for p, to in zips:
         with zipfile.ZipFile(p) as z:
+            pre = [i.filename for i in z.infolist() if not i.is_dir() and os.path.exists(os.path.join(stage, to, i.filename))]
             z.extractall(os.path.join(stage, to))
-            log({"step": "pc_extract", "set": os.path.basename(p), "files": sum(not i.is_dir() for i in z.infolist()), "to": to, "ok": True})
+            log({"step": "pc_extract", "set": os.path.basename(p), "files": sum(not i.is_dir() for i in z.infolist()), "to": to, "ok": True,
+                 "overwrote_existing": len(pre), "overwrote_examples": pre[:5]})   # 底稿在 _pc 批次之前，正常應為 0
 
 
 def run():
@@ -286,8 +288,15 @@ def run():
     os.makedirs(stage, exist_ok=False)
     chain = []; skipped_control = []
     try:
-        sets = [x + (None, []) for x in CLOUD_SETS] + pc_batches()
-        for rel, stem, mode, want, fj, deleted in sets:
+        # 2026-11-17 還原演練發現（CODEX_REVIEW_REQUEST_20261117_restore_order.md）：電腦端 zip 底稿原本在所有批次之後才解壓，
+        # 舊 twse_raw manifest 蓋掉 _pc 增量批次的新版。改為：雲端完整／增量 → 電腦端 zip 底稿 → _pc 增量批次（後者覆蓋前者）。
+        pcb = pc_batches()
+        sets = [x + (None, []) for x in CLOUD_SETS] + [None] + pcb   # None＝在此解壓電腦端 zip 底稿
+        for s in sets:
+            if s is None:
+                stage_pc(stage)
+                continue
+            rel, stem, mode, want, fj, deleted = s
             p = merge_one(rel, stem, want)
             if file_sha(p) != want:                       # 解壓前再驗一次
                 raise Fail(f"{stem} 解壓前 SHA-256 不符")
@@ -327,7 +336,6 @@ def run():
                     raise Fail(f"{rel}：移除目標不是一般檔案 {path}")
             chain.append({"set": rel, "archive": stem, "sha256": want, "files": n, "files_jsonl": bool(fj), "deleted": len(deleted)})
             log({"step": "extract", "set": rel, "files": n, "ok": True})
-        stage_pc(stage)
         files = {}
         for root, _, fs in os.walk(stage):
             for f in fs:
