@@ -1,0 +1,7 @@
+**第 1 輪有三項需修正。** 證交所官方名單符合 F26 補足上市終止事件的來源要求。F22 §5 暫停的是 `www.tpex.org.tw` 的研究抓取，本案指定的 `www.twse.com.tw` 在該範圍外。實際端點、欄位與涵蓋期間仍待階段 0 驗證。本輪僅讀取本機檔案，未連網或修改檔案。 [F27 §2](docs/research/F27_TWSE_DELIST_FETCH_PLAN_20261118.md#2-來源) · [F22](docs/research/F22_TPEX_CLOUDFLARE_20261117.md) · [F26 結果](docs/research/F26_P2_RESULTS_20261118.md)
+
+1. **§3 階段 0 的 TLS、停止與保存規則需補齊。** 6 個請求含重試、至少 5 秒間隔、禁止跟隨轉址，以及原始回應與雜湊留存，足以構成保守的探測框架。`tpex_ssl` 清除的是整個 `VERIFY_X509_STRICT`，且匯入會安裝行程全域的 `urllib` opener。請改為 F27 專用的 HTTPS 連線設定，明訂憑證鏈、有效期及主機名驗證照常執行，並在送出前檢查 HTTPS 白名單。另請定義「連續 2 個失敗」是否含每次重試、如何跨重啟維持同一次核准的請求帳本與停止狀態，以及超限或中斷時如何標記部分回應。60 秒若指整筆請求的上限，應涵蓋讀取回應的時間。 [F27 §3](docs/research/F27_TWSE_DELIST_FETCH_PLAN_20261118.md#3-階段-0探測需使用者核准) · [tpex_ssl.py](research/pipeline/tpex_ssl.py) · [datagov_guard.py](research/pipeline/datagov_guard.py)
+2. **§4 的全量額度需明確涵蓋兩輪。** `N＋3` 未說明是每輪還是兩輪合計，兩輪光是正常分頁就要 `2N` 次。請依探測結果列出各輪與合計硬上限，並保存實際回應格式。若兩輪原始 SHA-256 不一致，請留下逐頁與逐筆差異，以及選用哪份原始快照的審查紀錄。 [F27 §4](docs/research/F27_TWSE_DELIST_FETCH_PLAN_20261118.md#4-階段-1全量另需使用者核准額度依探測結果)
+3. **§5 尚不足以判定哪些列可成為 A2 官方終止事件。** 請明訂如何驗證分頁與年份參數確實生效、官方欄位確為終止上市生效日，以及如何處理重複或衝突列。區段比對的「合理範圍」須有可重現的日期界線與代號重用規則，並交代終止日後若同區段仍有交易觀測該如何處理。A2 應能追溯採用的原始快照、頁面及雜湊。涵蓋報告應說明來源可證實的期間，以及 197 個原因不明區段中有多少能唯一連結，供後續判斷 T3 的適用範圍。 [F27 §5](docs/research/F27_TWSE_DELIST_FETCH_PLAN_20261118.md#5-驗證離線抓完後) · [security_master.py](research/pipeline/security_master.py#L301) · [F26 結果](docs/research/F26_P2_RESULTS_20261118.md)
+
+F27 規劃判定：需修正後再審
