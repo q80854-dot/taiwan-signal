@@ -11,47 +11,63 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 
 ISIN_FILES = (("listed_twse", "twse"), ("listed_tpex", "tpex"), ("emerging", "emerging"))
 
-# 正規化後的類型 → 期望的 CFICode 條件（交叉核對用）。回傳 True 表示 CFI 支持該類型。
-def _cfi_common(c):      return c[:2] == "ES"                      # 權益-普通股
-def _cfi_preferred(c):   return c[:2] in ("EP", "ER", "EF")        # 權益-特別股／可轉換特別股
-def _cfi_etf(c):         return c[:2] in ("CE", "CB", "CI")        # 集合投資-ETF 類
-def _cfi_etn(c):         return c[:2] in ("CM", "DX") or c[:1] == "D"  # ETN（本資料為 CMXXXU）
-def _cfi_warrant(c):     return c[:2] == "RW"                      # 權利-認購售權證
-def _cfi_beneficiary(c): return c[:1] in ("D", "C")               # 受益證券（債務或集合投資型）
-def _cfi_tdr(c):         return c[:2] in ("EM", "ED") or c[:1] == "E"  # 存託憑證
+# ISIN 格式：2 碼國碼（含境外註冊，如開曼 KYG）＋9 碼英數＋1 碼檢核。不可只認 TW（會漏掉 KYG 等境外註冊普通股；Codex F24B #1）。
+ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
+# CFICode（ISO 10962）：恰 6 個大寫英文字母（含 X 表不適用）。
+CFI_RE = re.compile(r"^[A-Z]{6}$")
 
-# section 關鍵字 → (正規化類型, 交叉核對函式, is_common 預設)
-# is_common：True=普通股；False=明確非普通股；None=由分類另判（待確認）
-SECTION_RULES = [
-    (("股票", "創新板"),   "普通股",   _cfi_common,      True),
-    (("特別股",),          "特別股",   _cfi_preferred,   False),
-    (("ETF",),             "ETF",      _cfi_etf,         False),
-    (("ETN",),             "ETN",      _cfi_etn,         False),
-    (("認購", "認售", "權證"), "權證",  _cfi_warrant,     False),
-    (("受益證券", "受益憑證", "不動產投資信託"), "受益證券", _cfi_beneficiary, False),
-    (("存託憑證", "TDR"),  "存託憑證", _cfi_tdr,         False),
-]
+# 各正規化類型接受的 CFI 前兩碼，**取自本機官方原檔實際出現者**（證據型；非 ISO 全集推測）。
+# 新前綴 → 不在集合 → 待確認，供審查，不逕放行。
+CFI_ACCEPT = {
+    "普通股":   {"ES"},
+    "特別股":   {"EP", "EF"},        # 本機：EPNRAR（特別股）、EF（可轉換特別股）
+    "ETF":      {"CE"},
+    "ETN":      {"CM"},
+    "權證":     {"RW"},
+    "受益證券": {"DA", "CB"},        # 本機：DAFU（基礎受益證券）、CB（指數投資型受益證券）
+    "存託憑證": {"ED"},
+}
+# is_common 預設（確定分類時）：只有普通股 True，其餘明確類型 False。
+_IS_COMMON = {"普通股": True}
+
+
+def _section_type(sec):
+    """官方分組（中文大類）→ 正規化類型；沒看過的分組回 None（→ 待確認，不猜）。明確列舉，不用寬鬆子字串優先命中。"""
+    s = (sec or "").strip()
+    if s in ("股票", "創新板"):
+        return "普通股"
+    if "特別股" in s:
+        return "特別股"
+    if s == "ETF":
+        return "ETF"
+    if s == "ETN":
+        return "ETN"
+    if "權證" in s:
+        return "權證"
+    if "受益證券" in s or "不動產投資信託" in s:
+        return "受益證券"
+    if "存託憑證" in s or "TDR" in s:
+        return "存託憑證"
+    return None
 
 
 def classify(section, cfi):
     """回傳 (sec_type, is_common, flag)。
-    flag：ok｜cfi_empty｜cfi_section_conflict｜section_unknown。is_common：True／False／None(待確認)。"""
+    flag：ok｜cfi_empty｜cfi_malformed｜cfi_section_conflict｜section_unknown。is_common：True／False／None(待確認)。"""
     sec = (section or "").strip()
     cfi = (cfi or "").strip()
     if not sec:
         return ("待確認", None, "section_unknown")
-    rule = None
-    for keys, label, chk, isc in SECTION_RULES:
-        if any(k in sec for k in keys):
-            rule = (label, chk, isc); break
-    if rule is None:
+    label = _section_type(sec)
+    if label is None:
         return ("待確認", None, "section_unknown")        # 沒看過的官方分組：不猜
-    label, chk, isc = rule
     if not cfi:
-        return ("待確認", None, "cfi_empty")               # 分組有、CFI 空：待確認，不逕判
-    if not chk(cfi):
-        return ("待確認", None, "cfi_section_conflict")    # 分組與 CFI 衝突：待確認
-    return (label, isc, "ok")                              # 分組與 CFI 一致：確定
+        return ("待確認", None, "cfi_empty")               # 分組有、CFI 空：待確認
+    if not CFI_RE.match(cfi):
+        return ("待確認", None, "cfi_malformed")           # CFI 非六碼英文字母：待確認
+    if cfi[:2] not in CFI_ACCEPT[label]:
+        return ("待確認", None, "cfi_section_conflict")    # CFI 前綴不在該類型的本機證據集：待確認
+    return (label, _IS_COMMON.get(label, False), "ok")
 
 
 def _sha(p):
@@ -76,10 +92,11 @@ def load(DATA, inputs=None):
             if l.strip():
                 e = json.loads(l); man[e["name"]] = e
     out = {}
+    missing = []
     for name, market in ISIN_FILES:
         p = os.path.join(folder, name + ".html")
         if not os.path.exists(p):
-            continue
+            missing.append(name); continue
         sha = _sha(p)
         if inputs is not None:
             inputs.append((os.path.relpath(p, DATA), sha))
@@ -96,7 +113,7 @@ def load(DATA, inputs=None):
                 if tds and tds[0]:
                     section = tds[0].strip()
                 continue
-            if len(tds) >= 6 and tds[1].startswith("TW"):
+            if len(tds) >= 6 and ISIN_RE.match(tds[1]):       # 以 ISIN 格式判資料列（含 KYG 等境外註冊）
                 m = re.match(r"(\S+)[\s ]+(.+)", tds[0])
                 if not m:
                     continue
@@ -109,19 +126,24 @@ def load(DATA, inputs=None):
                     "cfi": cfi, "section": section, "sec_type": sec_type,
                     "is_common": is_common, "flag": flag, "snapshot_date": snap,
                     "source": f"twse_pc/isin_raw/{name}.html", "source_sha256": sha}
-    return out
+    return out, missing
 
 
 def classify_code(DATA, market, code, table=None):
     """查單一 (market, code)。回傳 record 或 None（不在現行名冊快照）。"""
-    t = table if table is not None else load(DATA)
+    t = table if table is not None else load(DATA)[0]
     return t.get((market, code))
 
 
 def common_stock_set(DATA, market, table=None):
     """回傳某市場在快照中 is_common==True 的代號集合（僅快照時點，非逐日歷史）。"""
-    t = table if table is not None else load(DATA)
+    t = table if table is not None else load(DATA)[0]
     return {code for (m, code), r in t.items() if m == market and r["is_common"] is True}
+
+
+# 三態 is_common 的 CSV 契約：true／false／unknown（不用空字串，避免下游把空當 False）。
+def _iscommon_str(v):
+    return "true" if v is True else ("false" if v is False else "unknown")
 
 
 FIELDS = ["market", "code", "name", "isin", "list_date", "market_label", "industry",
@@ -131,14 +153,14 @@ FIELDS = ["market", "code", "name", "isin", "list_date", "market_label", "indust
 def build(DATA, observed_tpex=None):
     """輸出分類表與摘要到 derived/isin_classify/<stamp>/。observed_tpex（可選）：觀測母體代號集合，用來算涵蓋。回傳摘要 dict。"""
     import collections
-    table = load(DATA)
+    table, missing = load(DATA)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out = os.path.join(DATA, "derived", "isin_classify", stamp); os.makedirs(out, exist_ok=True)
     recs = [table[k] for k in sorted(table)]
     with gzip.open(os.path.join(out, "isin_classification.csv.gz"), "wt", encoding="utf-8-sig", newline="") as f:
         w = csv.DictWriter(f, fieldnames=FIELDS); w.writeheader()
         for r in recs:
-            w.writerow(r)
+            w.writerow({**r, "is_common": _iscommon_str(r["is_common"])})
     by_market = collections.defaultdict(lambda: collections.Counter())
     flags = collections.defaultdict(lambda: collections.Counter())
     for r in recs:
@@ -148,7 +170,7 @@ def build(DATA, observed_tpex=None):
     summary = {"snapshot_dates": {m: next((r["snapshot_date"] for r in recs if r["market"] == m), None) for m in ("twse", "tpex", "emerging")},
                "counts_by_market_type": {m: dict(c) for m, c in by_market.items()},
                "flags_by_market": {m: dict(c) for m, c in flags.items()},
-               "stamp": stamp}
+               "inputs_complete": not missing, "missing_source_files": missing, "stamp": stamp}
     if observed_tpex is not None:
         cov = collections.Counter()
         unresolved = []
@@ -163,15 +185,15 @@ def build(DATA, observed_tpex=None):
                     cov["在櫃_待確認_" + r["flag"]] += 1
                     unresolved.append({"code": code, "state": "在櫃_待確認", "flag": r["flag"], "section": r["section"], "cfi": r["cfi"]})
                 continue
-            # 不在上櫃快照：查是否轉到其他市場（轉板／代號異動；Codex F24 #2）。歷史上櫃期間類型不由此證實。
+            # 不在上櫃快照：查同代號是否見於其他市場。單憑同代號不能證明同一證券或已轉板（Codex F24B #2）。
             alt = table.get(("twse", code)) or table.get(("emerging", code))
             if alt is not None:
-                cov[f"現於{alt['market']}市場_{alt['sec_type']}"] += 1
-                unresolved.append({"code": code, "state": f"現於{alt['market']}市場", "now_market": alt["market"],
-                                   "now_sec_type": alt["sec_type"], "note": "可能轉板或代號異動；歷史上櫃期間的類型未證實"})
+                cov[f"快照同代號見於{alt['market']}_{alt['sec_type']}"] += 1
+                unresolved.append({"code": code, "state": f"快照同代號見於{alt['market']}", "now_market": alt["market"],
+                                   "now_sec_type": alt["sec_type"], "note": "同代號不代表同一證券；歷史上櫃期間類型未證實"})
             else:
-                cov["完全不在現行快照"] += 1
-                unresolved.append({"code": code, "state": "完全不在現行快照", "note": "可能已下市；逐日歷史類型未知"})
+                cov["未於所讀快照找到"] += 1
+                unresolved.append({"code": code, "state": "未於所讀快照找到", "note": "原因及歷史類型待確認"})
         summary["observed_tpex_total"] = len(observed_tpex)
         summary["observed_tpex_coverage"] = dict(cov)
         with gzip.open(os.path.join(out, "observed_tpex_unresolved.jsonl.gz"), "wt", encoding="utf-8") as f:
