@@ -8,7 +8,8 @@
 - 停止紀錄寫在兩處：TS_DATA/_guard 與固定位置 %LOCALAPPDATA%/taiwan-signal/_guard。
   任一存在 → 不送請求。換資料根目錄、還原舊資料都不會解除。
   只有 tpex_guard_release.py 依使用者確認紀錄才可移除，移除時移到 released/ 留存。
-- 跨程序共用請求鎖：檢查停止紀錄與送出請求在同一把鎖內，沒有競爭窗口。
+- 跨程序共用請求鎖：檢查停止紀錄、確認停止紀錄可寫、送出、讀取、封鎖判定與寫停止紀錄都在同一把鎖內。
+- 內文無法完整判定（讀取中斷且無內容、錯誤內文不完整）→ 不當作「已確認無驗證訊號」，停止本程式。
 - 每個程序累計：連續 3 次 HTTP 嘗試失敗（逾時、連線中斷、5xx 等）→ 丟 TooManyFailures，停止該程式。不寫停止紀錄。
   不跨程式、不跨排程累計。下次排程會重新計數。
 - UA 固定為專案登記研究用 UA（逐字）：taiwan-signal-research/1.0 (personal research; low rate)"""
@@ -92,6 +93,72 @@ def _has_mark(text):
     return any(m in low for m in BLOCK_MARK)
 
 
+def preflight():
+    """送出請求前確認兩處停止紀錄都可寫（Codex F22 第 2 輪 #5）：任一處不可寫 → 不送請求。"""
+    for gpath in GUARDS:
+        d = os.path.dirname(gpath)
+        try:
+            os.makedirs(d, exist_ok=True)
+            probe = os.path.join(d, f".writable.{os.getpid()}")
+            with open(probe, "w") as f:
+                f.write("ok")
+            os.remove(probe)
+        except Exception as e:
+            raise TooManyFailures(f"停止紀錄位置不可寫（{d}：{type(e).__name__}），為確保封鎖時能持久停止，不送請求")
+
+
+MAX_BODY = 64 * 1024 * 1024   # 歷史最大單一回應遠小於此；超過即停止
+
+
+def _read_all(fp):
+    """讀內文；回傳 (bytes, 是否完整)。讀取中斷時回傳已取得的部分。"""
+    import http.client
+    try:
+        return fp.read(MAX_BODY + 1), True
+    except http.client.IncompleteRead as e:
+        return (e.partial or b""), False
+    except Exception:
+        return b"", False
+
+
+def _judge_partial(part, url, where):
+    """內文不完整：有驗證／HTML 跡象 → 封鎖；完全取不到內容 → 無法判定，停止本程式（不視為已確認無驗證訊號）。"""
+    head = part[:4096].decode("utf-8", "replace").lstrip()
+    if head.startswith("<") or _has_mark(part.decode("utf-8", "replace")):
+        trip(f"{where}：不完整內文含 HTML 或驗證內容", url)
+    if not head:
+        raise TooManyFailures(f"{where}：內文讀取中斷且未取得任何內容，無法判定是否為驗證回應，停止本程式")
+
+
+def _judge_json_body(body, url):
+    head = body[:4096].decode("utf-8", "replace").lstrip()
+    txt = body.decode("utf-8", "replace")
+    if not head.startswith(("{", "[")):
+        if head.startswith("<") or _has_mark(txt):
+            trip("JSON 端點回傳 HTML 或驗證內容", url)
+        return
+    try:
+        js = json.loads(txt)
+    except ValueError:
+        if _has_mark(txt):
+            trip("回應不是合法 JSON 且含驗證或拒絕內容", url)
+        return
+    if isinstance(js, dict):
+        # 控制欄位＝資料列以外的一切（tables／data 只有在是清單時才視為資料）；不論 stat 是否為 ok 都檢查（第 2 輪 #3）
+        ctrl = {k: v for k, v in js.items() if not (k in ("tables", "data") and isinstance(v, list))}
+        for tab in js.get("tables") if isinstance(js.get("tables"), list) else []:
+            if isinstance(tab, dict):
+                ctrl.setdefault("_tables_meta", []).append({k: v for k, v in tab.items() if not (k == "data" and isinstance(v, list))})
+            else:
+                ctrl.setdefault("_tables_meta", []).append(tab)
+        if _has_mark(json.dumps(ctrl, ensure_ascii=False)):
+            trip(f"JSON 回應的控制欄位含拒絕或驗證訊息（stat={js.get('stat')!r}）", url)
+        if str(js.get("stat", "")).lower() not in ("ok", "") and _has_mark(txt):
+            trip(f"JSON 回應 stat={js.get('stat')!r} 且內文含拒絕或驗證訊息", url)
+    elif _has_mark(txt):   # 陣列等其他結構：整份檢查
+        trip("JSON 陣列回應含拒絕或驗證訊息", url)
+
+
 def _inspect_error(e, url):
     code = e.code
     if code in (401, 403, 429) or 300 <= code < 400:
@@ -99,19 +166,26 @@ def _inspect_error(e, url):
     hdr = e.headers
     if hdr is not None and "challenge" in str(hdr.get("cf-mitigated", "")).lower():
         trip(f"HTTP {code} 且標頭 cf-mitigated＝challenge", url)
-    try:
-        body = e.read(65536) if e.fp is not None else b""
-    except Exception:
-        body = b""
+    if e.fp is None:
+        raise TooManyFailures(f"HTTP {code} 沒有可讀內文，無法判定是否為驗證回應，停止本程式")
+    body, complete = _read_all(e)
     if _has_mark(body.decode("utf-8", "replace")):
         trip(f"HTTP {code} 回應含驗證或拒絕內容", url)
+    if not complete:
+        raise TooManyFailures(f"HTTP {code} 內文讀取不完整，無法判定是否為驗證回應，停止本程式")
+    if not body.strip():
+        raise TooManyFailures(f"HTTP {code} 內文為空，無法判定是否為驗證回應，停止本程式")
+    if len(body) > MAX_BODY:
+        raise TooManyFailures(f"HTTP {code} 內文超過 {MAX_BODY} bytes，無法完整判定，停止本程式")
 
 
 def open_json(url, opener=None):
-    """GET 一個櫃買 JSON 端點。封鎖訊號 → trip（Blocked）；暫時性錯誤照常丟出（並計入連續失敗）；成功回傳原始位元組。"""
+    """GET 一個櫃買 JSON 端點。檢查停止紀錄、可寫性、送出、讀取、封鎖判定、寫停止紀錄全部在同一把跨程序請求鎖內（第 2 輪 #1）。
+    封鎖訊號 → trip（Blocked）；暫時性錯誤照常丟出（計入連續失敗）；無法判定 → TooManyFailures；成功回傳原始位元組。"""
     global _consec
     with request_lock():
         check()
+        preflight()
         req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
         try:
             r = (opener or OPENER).open(req, timeout=60)
@@ -128,26 +202,16 @@ def open_json(url, opener=None):
             hdr = getattr(r, "headers", None)
             if hdr is not None and "challenge" in str(hdr.get("cf-mitigated", "")).lower():   # 先看標頭再讀內文
                 trip("回應標頭 cf-mitigated＝challenge", url)
-            try:
-                body = r.read()
-            except Exception as e:
-                _failed(type(e).__name__)
-                raise
-    head = body[:4096].decode("utf-8", "replace").lstrip()
-    if not head.startswith(("{", "[")):
-        if head.startswith("<") or _has_mark(body.decode("utf-8", "replace")):
-            trip("JSON 端點回傳 HTML 或驗證內容", url)
-    else:
-        try:
-            js = json.loads(body)
-        except ValueError:
-            js = None
-        if isinstance(js, dict) and str(js.get("stat", "")).lower() != "ok":
-            msg = json.dumps({k: v for k, v in js.items() if k not in ("tables", "data")}, ensure_ascii=False)
-            if _has_mark(msg):
-                trip(f"JSON 回應內含拒絕或驗證訊息（stat={js.get('stat')!r}）", url)
-    _consec = 0
-    return body
+            body, complete = _read_all(r)
+        if not complete:
+            _judge_partial(body, url, "回應")
+            _failed("內文讀取中斷")
+            raise ConnectionError("回應內文讀取中斷（不完整內文為 JSON 開頭，視為暫時性錯誤）")
+        if len(body) > MAX_BODY:
+            raise TooManyFailures(f"回應超過 {MAX_BODY} bytes，超出預期，停止本程式")
+        _judge_json_body(body, url)
+        _consec = 0
+        return body
 
 
 def main_wrapper(fn):

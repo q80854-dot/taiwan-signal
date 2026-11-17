@@ -55,7 +55,8 @@ class Budget:
 
 
 def get(B, url, opener=None):
-    opener = opener or OPENER
+    if opener is None:   # 只允許離線模擬（假 opener）；真實連網停用
+        raise SystemExit("F22（2026-11-17）：已結案探測的連網功能停用；新的櫃買探測須另寫並經 tpex_guard.open_json 連線")
     for attempt in range(3):
         B.take()
         rec = {"seq": B.total, "utc": datetime.datetime.now(datetime.timezone.utc).isoformat(), "url": url, "attempt": attempt, "ua": UA}

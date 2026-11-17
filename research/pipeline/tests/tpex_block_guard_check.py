@@ -2,6 +2,7 @@
 不連網：以假 opener 模擬回應；停止紀錄、請求鎖、manifest 都改到暫存資料夾（第 15、16 項以子程序實跑，依賴目前真實停止紀錄存在）。
 用法：python tests/tpex_block_guard_check.py（需 TS_DATA）。檔名不以 _test.py 結尾。"""
 import os, sys, io, json, tempfile, subprocess, urllib.error
+os.environ["TS_CAL_OFFLINE"] = "1"   # 交易日曆只讀快取，不連 FinMind（Codex F22 第 2 輪 #8）
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, HERE)
 import tpex_guard as g, tpex_fetch as tf, tpex_chips as tc, locks
 FAILS = []
@@ -28,7 +29,7 @@ class Op:
         if isinstance(x, BaseException): raise x
         return x if isinstance(x, Resp) else Resp(x)
 
-def http(code, hdr=None, body=b""):
+def http(code, hdr=None, body=b"<html>Service Unavailable</html>"):   # 有內文的一般錯誤頁（空內文會被視為無法判定）
     return urllib.error.HTTPError("https://fake.invalid/", code, "x", Hdr({k.lower(): v for k, v in (hdr or {}).items()}), io.BytesIO(body))
 U = "https://fake.invalid/www/zh-tw/afterTrading/otc?date=2026/11/13&type=EW&response=json"
 REAL_GUARDS = list(g.GUARDS)
@@ -74,10 +75,12 @@ fresh(); expect_block(Op([Resp(b"", {"cf-mitigated": "challenge"}, read_fail=Tru
 # 7 停止紀錄寫入失敗仍停止（#5）
 fresh(); blocker = tempfile.mktemp(); open(blocker, "w").close()
 g.GUARDS = [os.path.join(blocker, "x", "tpex_blocked.json")] * 2     # 父路徑是檔案 → 無法建立
+orig_pf = g.preflight; g.preflight = lambda: None    # 模擬「送出前可寫、封鎖時寫入卻失敗」的極端情況
 try:
     g.open_json(U, Op([http(403)])); check(False, "寫入失敗仍停止")
 except g.Blocked as e:
     check("寫入失敗" in str(e), "停止紀錄寫入失敗 → 仍丟 Blocked（訊息註明寫入失敗）")
+g.preflight = orig_pf
 # 8 Blocked 不被一般例外攔下（#5）
 fresh()
 try:
@@ -132,7 +135,7 @@ try:
     tf.fetch_day(tempfile.mkdtemp(), Man(fail=True), "otc", "2026-11-13", 0); check(False, "fetch_day manifest fail")
 except g.Blocked:
     check(True, "manifest 寫入失敗不掩蓋封鎖：仍丟 Blocked")
-fresh(); g.OPENER = Op([http(503)] * 5); m = Man()
+fresh(); g.OPENER = Op([http(503) for _ in range(5)]); m = Man()
 try:
     tf.fetch_day(tempfile.mkdtemp(), m, "otc", "2026-11-13", 0); check(False, "fetch_day consec")
 except g.TooManyFailures:
@@ -148,7 +151,7 @@ try:
     tf.run(tempfile.mkdtemp(), Man(), {"otc": "2026-11-01"}, ["2026-11-13"], 0); check(False, "run guard")
 except g.Blocked:
     check(op.calls == 0, "停止紀錄存在時 run 不送請求")
-fresh(); g.OPENER = Op([http(522)] * 10)
+fresh(); g.OPENER = Op([http(522) for _ in range(10)])
 try:
     tf.run(tempfile.mkdtemp(), Man(), {"otc": "2026-11-01"}, [f"2026-11-{x:02d}" for x in range(3, 14)], 0); check(False, "run consec")
 except g.TooManyFailures:
@@ -167,7 +170,7 @@ try:
 except g.Blocked:
     check(op.calls == 0, "終止上櫃名單：停止紀錄存在時不送請求")
 # 15 主程式結束碼 3（實跑子程序；依賴真實停止紀錄存在，不連網）
-env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8", TS_CAL_OFFLINE="1")
 if any(os.path.exists(x) for x in REAL_GUARDS):
     for s in ("tpex_daily.py", "tpex_extra.py", "tpex_chips.py"):
         p = subprocess.run([sys.executable, os.path.join(HERE, s)], env=env, capture_output=True, text=True, timeout=600)

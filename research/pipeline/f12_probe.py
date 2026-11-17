@@ -49,6 +49,7 @@ def looks_blocked(body_text):
 
 def get(B, url, bucket, accept):
     """回傳 (status, bytes)。403／429／封鎖頁 → Stop；暫時性錯誤重試 2 次（重試計入 retry 預算）。"""
+    raise SystemExit("F22（2026-11-17）：已結案探測的連網功能停用；新的櫃買探測須另寫並經 tpex_guard.open_json 連線")
     for attempt in range(3):
         B.take(bucket if attempt == 0 else "retry")
         rec = {"utc": datetime.datetime.now(datetime.timezone.utc).isoformat(), "url": url, "bucket": bucket, "attempt": attempt}
