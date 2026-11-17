@@ -1,6 +1,6 @@
-# A2 歷史證券母檔 驗證報告 第 3 版（build `20261117T110501Z_7937`；Codex 實作審查第 3 輪判定 A2 可結案）
+# A2 歷史證券母檔 驗證報告 第 3 版（build `20261117T114137Z_c48e`；Codex 實作審查第 3 輪判定 A2 可結案）
 
-> 建置程式 commit `311550c87171a151e72eb02a400d0c76d523d3e7`、security_master.py SHA-256 `3b7d77753ecf1728ab6a3922378eff2cbc417ca67aa860ce5cbc25f1eeaec784`、建置時未提交變更：`無`。
+> 建置程式 commit `f9b7a1ea7b3479bca6ca9037eed482e1eba44687`、security_master.py SHA-256 `0d28255bb6fab2e92cfd06376cf80c44d121b59defb7a93caa93c2952233f3a1`、建置時未提交變更：`無`。
 > 依設計第 6 版第 8 節與 Codex 實作審查第 1 輪產出；數字皆由程式計算。本報告不構成訊號、建立訓練資料、模型訓練或回測的許可。
 > 相依程式雜湊：security_master_report.py `41d52580913e005673180db06723062ed308a146794be9bcdd0aa55b745de7ea`；tests/security_master_check.py `0812adc1e06c66ae2f07a1377fb10c14762c77d73ae97f4772a7eb994eb31b4c`；cal_util.py `ccb8d5fa74168fdc0e981caa0e24d2249503584ab9245d0610cc99c364a502c6`。
 
