@@ -268,3 +268,22 @@ tpex_extra block ['block_2015-04-10.json.gz']
   hit []
 
 ```
+
+## E11 首次出現掃描（可重現）
+
+方法：依檔名排序掃描 `D:\TaiwanSignalData\抓資料\tpex_daily\raw` 全部 `otc_*` 檔（2008-01-02～2026-11-16，共 4,633 個交易日；同日有 .json 與 .json.gz 兩份時兩份皆掃），逐表逐列檢查第一欄代號是否等於 `6488`，回報第一個命中的檔。
+
+```python
+import os, json, gzip
+R = r'D:\TaiwanSignalData\抓資料\tpex_daily\raw'
+for f in sorted(os.listdir(R)):
+    if not f.startswith('otc_'): continue
+    b = open(os.path.join(R, f), 'rb').read(); b = gzip.decompress(b) if f.endswith('.gz') else b
+    j = json.loads(b)
+    if any(r and str(r[0]).strip() == '6488' for t in j.get('tables') or [] for r in (t.get('data') or [])):
+        print('6488 首次出現在櫃買官方 otc 表：', f); break
+```
+
+輸出：`otc_2015-09-25.json`。
+
+涵蓋範圍限制：只掃櫃買官方上櫃行情表；未掃證交所上市表、興櫃資料（本地無歷史興櫃資料）。因此只證明「2015-09-25 前不在上櫃官方表」，不證明當時市場身分。
