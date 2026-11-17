@@ -1,13 +1,18 @@
-# A2 歷史證券母檔 驗證報告（build `20261117T104356Z_7edd`）
+# A2 歷史證券母檔 驗證報告 第 2 版（build `20261117T105649Z_1fd3`）
 
-> 依設計第 6 版第 8 節產出。程式 commit：`cddb1728f5f8b126ba6526dcf5cc2e1989a0e9dd`（報告產生時工作區另含本報告程式）。只讀建置結果與原始資料；數字皆由程式計算。
-> 本報告不構成訊號、建立訓練資料、模型訓練或回測的許可。
+> 建置程式 commit `9b601f8039a775a22ee23e8c406134d0a271375b`、security_master.py SHA-256 `432d0f2961b6a5f4fb505af5ac447a73e09a3b270eebd2f220199d8145a3abc7`、建置時未提交變更：`無`。
+> 依設計第 6 版第 8 節與 Codex 實作審查第 1 輪產出；數字皆由程式計算。本報告不構成訊號、建立訓練資料、模型訓練或回測的許可。
 
-## 1. 行情解析
+## 1. 行情解析與交易日曆
 | 市場 | 狀態 | 日數 |
 |---|---|---|
 | tpex | ok | 4633 |
 | twse | ok | 4632 |
+
+交易日曆來源：FinMind TaiwanStockTradingDate（VENDOR），快照 `fe2d3ba3fbc8`。
+反向差集（資料夾內有行情檔、但不在交易日曆的日期）：{'twse': [], 'tpex': []}
+
+格式修復與去重紀錄：[{'source': 'twse', 'duplicate_rows_removed': 0}, {'file': 'tpex\\raw\\halt_2011.json', 'repair': 'insert_blank_category_column', 'rows': 5}, {'file': 'tpex\\raw\\halt_2012.json', 'repair': 'insert_blank_category_column', 'rows': 8}, {'file': 'tpex\\raw\\halt_2013.json', 'repair': 'insert_blank_category_column', 'rows': 6}, {'file': 'tpex\\raw\\halt_2014.json', 'repair': 'insert_blank_category_column', 'rows': 7}, {'file': 'tpex\\raw\\halt_2015.json', 'repair': 'insert_blank_category_column', 'rows': 1}, {'file': 'tpex\\raw\\halt_2016.json', 'repair': 'insert_blank_category_column', 'rows': 267}, {'file': 'tpex\\raw\\halt_2017.json', 'repair': 'insert_blank_category_column', 'rows': 112}, {'file': 'tpex\\raw\\halt_2018.json', 'repair': 'insert_blank_category_column', 'rows': 589}, {'file': 'tpex\\raw\\halt_2019.json', 'repair': 'insert_blank_category_column', 'rows': 218}, {'source': 'tpex', 'duplicate_rows_removed': 0}]
 
 每年每日收錄列數（最小／中位／最大）：
 | 市場 | 年 | 最小 | 中位 | 最大 |
@@ -52,25 +57,24 @@
 | twse | 2026 | 1332 | 1366 | 1390 |
 
 ## 2. 官方停牌事件日（halt_event_on_date）的收錄與成交量三態
-用來回答「行情表是否收錄停牌證券」。in_table 1＝當日官方表有此代號。
 | 市場 | in_table | 成交量 | 日數 |
 |---|---|---|---|
 | tpex | 0 | n/a | 1 |
-| tpex | 1 | volume_positive | 214 |
-| tpex | 1 | volume_zero | 259 |
+| tpex | 1 | volume_positive | 196 |
+| tpex | 1 | volume_zero | 186 |
 | twse | 1 | volume_positive | 268 |
 | twse | 1 | volume_zero | 435 |
 
-## 3. 觀測區段、代號格式與跨市場
-| 市場 | 代號樣式（只是描述，不是資格） | 區段數 |
-|---|---|---|
-| tpex | 4碼數字 | 1100 |
-| tpex | 含英文 | 146 |
-| tpex | 數字 | 2825 |
-| twse | 4碼數字 | 1227 |
-| twse | 含英文 | 162 |
-| twse | 數字 | 201 |
+「停牌事件日仍有成交」原文樣本（日期、市場、代號、事件原文 [起日, 起時, 復日, 復時]、配對）：
+- 2023-02-24 tpex 1258：['112/02/23', '8:00', '112/02/24', '8:00']，paired_rows，來源 `tpex\raw\halt_2023.json#1+tpex\raw\halt_2023.json#2`
+- 2019-05-22 tpex 1336：['108/05/21', '8:00', '108/05/22', '8:00']，paired_rows，來源 `tpex\raw\halt_2019.json#1+tpex\raw\halt_2019.json#2`
+- 2019-01-29 tpex 1566：['108/01/28', '8:00', '108/01/29', '8:00']，paired_rows，來源 `tpex\raw\halt_2019.json#3+tpex\raw\halt_2019.json#4`
+- 2025-10-02 tpex 1570：['114/10/01', '8:00', '114/10/02', '8:00']，paired_rows，來源 `tpex\raw\halt_2025.json#7+tpex\raw\halt_2025.json#8`
+- 2016-05-10 tpex 1584：['105/05/09', '8:00', '105/05/10', '8:00']，paired_rows，來源 `tpex\raw\halt_2016.json#1+tpex\raw\halt_2016.json#2`
+- 2021-03-17 tpex 1777：['110/03/16', '8:00', '110/03/17', '8:00']，paired_rows，來源 `tpex\raw\halt_2021.json#1+tpex\raw\halt_2021.json#2`
+判讀：`halt_event_on_date` 包含盤中停牌、復牌邊界日與時段未核對（session_dependent）情形；不推定整日停牌或整日可成交。
 
+## 3. 觀測區段、身分待查與跨市場
 | 市場 | left_censored | right_censored | 區段數 |
 |---|---|---|---|
 | tpex | False | False | 2354 |
@@ -82,51 +86,65 @@
 | twse | True | False | 84 |
 | twse | True | True | 633 |
 
-同日同代號兩市場收錄：0 個（代號×日），代號數 0；例：[]
+身分待查候選：{'cross_market_sequential': 84, 'long_absence_alert': 157, 'name_change': 277}；標 `identity_link_unconfirmed` 的區段：168
+同日同代號兩市場收錄：0
+轉板候選：84；有中間交易日：1；無中間交易日：83
 
-身分待查候選：{'long_absence_alert': 157, 'name_change': 277}
-
-## 4. 終止事件與觀測邊界
-| 櫃買官方終止（S4）與 last_seen 的關係 | 筆數 |
+## 4. 終止事件
+| 官方終止（S4）連結 | 筆數 |
 |---|---|
-| 無區段（多為 2008 年前終止或非行情表證券） | 272 |
-| 終止日 ≤ last_seen（終止後仍被收錄，見衝突） | 5 |
-| 終止日在 last_seen 後 1–7 曆日 | 131 |
-| 超過 31 曆日 | 30 |
-| 8–31 曆日 | 41 |
+| after_last_seen | 202 |
+| before_first_seen | 3 |
+| in_segment | 2 |
+| no_segment | 272 |
 
-終止日 ≤ last_seen 例（代號、終止日、first_seen、last_seen）：[('4801', '2007-10-24', '2008-01-02', '2013-04-29'), ('5207', '2007-05-29', '2008-01-02', '2009-02-02'), ('5204', '2008-04-29', '2008-04-29', '2011-08-04'), ('5414', '2008-01-01', '2008-01-02', '2008-04-25'), ('5318', '2009-09-08', '2008-01-02', '2012-11-05')]
+**終止後仍被收錄（TERMINATION_CONFLICT）完整清單**：
+| 市場 | 代號 | 終止清單名稱 | 終止日原文 | 終止日 | 來源檔 | 衝突日數 | 首個衝突日 | 末個衝突日 | first_seen | last_seen |
+|---|---|---|---|---|---|---|---|---|---|---|
+| tpex | 4801 | 碼斯特科技股份有限公司 | 96-10-24 | 2007-10-24 | delist_2007__F20261117T035219.json.gz | 1299 | 2008-01-02 | 2013-04-29 | 2008-01-02 | 2013-04-29 |
+| tpex | 5204 | 得捷股份有限公司 | 97-04-29 | 2008-04-29 | delist_2008__F20261117T035219.json.gz | 806 | 2008-04-29 | 2011-08-04 | 2008-04-29 | 2011-08-04 |
+| tpex | 5207 | 飛雅高科技股份有限公司 | 96-05-29 | 2007-05-29 | delist_2007__F20261117T035219.json.gz | 254 | 2008-01-02 | 2009-02-02 | 2008-01-02 | 2009-02-02 |
+| tpex | 5318 | 佳鼎科技股份有限公司 | 98-09-08 | 2009-09-08 | delist_2009__F20261117T035219.json.gz | 780 | 2009-09-08 | 2012-11-05 | 2008-01-02 | 2012-11-05 |
+| tpex | 5414 | 磐英科技股份有限公司 | 97-04-28 | 2008-04-28 | delist_2008__F20261117T035219.json.gz | 75 | 2008-01-02 | 2008-04-25 | 2008-01-02 | 2008-04-25 |
 
-終止後仍被收錄（TERMINATION_CONFLICT）：3214 個代號×日，代號數 5；前 10 名：[(('tpex', '4801'), 1299), (('tpex', '5204'), 806), (('tpex', '5318'), 780), (('tpex', '5207'), 254), (('tpex', '5414'), 75)]
+處置：保留終止事件與行情觀測兩項官方證據、衝突旗標與逐日排除；成因（疑為代號重新使用或重新掛牌）列後續調查。
 
-供應商終止（S5）連結結果：{'after_last_seen|market_inferred': 275, 'in_segment|market_inferred': 28, 'link_conflict': 413, 'before_first_seen|market_inferred': 10}
+供應商終止（S5）連結：{'after_last_seen|market_inferred': 275, 'in_segment|market_inferred': 28, 'link_conflict': 413, 'before_first_seen|market_inferred': 10}
 
-轉板候選：84；其中有中間交易日（產生 TRANSFER_UNCONFIRMED 排除）：1
+## 5. 官方停牌事件
+| 來源機構 | 事件市場 | 配對 | 筆數 |
+|---|---|---|---|
+| tpex | emerging | paired_rows | 33 |
+| tpex | tpex | paired_rows | 2102 |
+| tpex | tpex | resume_row_ambiguous | 1 |
+| tpex | tpex | resume_row_without_start | 23 |
+| tpex | tpex | start_row | 14 |
+| tpex | tpex_board_unknown | paired_rows | 574 |
+| tpex | tpex_board_unknown | resume_row_ambiguous | 2 |
+| tpex | tpex_board_unknown | resume_row_without_start | 5 |
+| tpex | tpex_board_unknown | same_row | 26 |
+| tpex | tpex_board_unknown | start_row | 32 |
+| twse | twse | same_row | 7225 |
+| twse | twse | start_row | 35 |
 
-## 5. 停牌事件：官方配對結果與 2023 證交所 vs FinMind
-| 市場 | 配對方式 | 筆數 |
+| 事件市場 | 連結 | 筆數 |
 |---|---|---|
-| tpex | paired_rows | 2712 |
-| tpex | resume_row_without_start | 28 |
-| tpex | same_row | 26 |
-| tpex | start_row | 43 |
-| twse | same_row | 7225 |
-| twse | start_row | 35 |
-
-| 市場 | 連結結果 | 筆數 |
-|---|---|---|
-| tpex | before_first_seen | 1 |
-| tpex | in_segment | 237 |
-| tpex | no_segment | 2543 |
-| tpex | unparsable_halt | 28 |
+| emerging | emerging_event | 33 |
+| tpex | in_segment | 113 |
+| tpex | no_segment | 2003 |
+| tpex | unparsable_halt | 24 |
+| tpex_board_unknown | board_unknown_no_segment | 508 |
+| tpex_board_unknown | in_segment|board_inferred_from_observation | 124 |
+| tpex_board_unknown | unparsable_halt | 7 |
 | twse | in_segment | 262 |
 | twse | no_segment | 6998 |
 
-2023：證交所官方事件（代號, 起日）7 筆；FinMind 全部 254 筆，其中代號只在證交所行情表出現者 8 筆（去重後）。
-FinMind 有、官方無（只在證交所出現的代號）：1 筆，例 [('6885', '2023-12-21')]；官方有、FinMind 無：0 筆，例 []
-判讀：若「FinMind 有、官方無」的事件屬於證交所行情表收錄的代號，則官方 2023 檔可能不完整；本報告只列差集，不據此升降涵蓋等級。
+2023（依事件起日當天是否在證交所行情表判定市場）：官方證交所事件 7 筆；FinMind 事件 254 筆，其中起日當天代號在證交所行情表者 7 筆。
+FinMind 有、官方無：[]；官方有、FinMind 無：[]。
+參考：6885 是否在櫃買來源的興櫃事件中：[('6885', '2023-12-21')]
+判讀：差集只列出、不據此升降涵蓋等級；即使差集為零，也不足以升級全年全市場涵蓋。
 
-## 6. 停牌涵蓋矩陣（初始化結果，尚無任何年度升為 available）
+## 6. 停牌涵蓋矩陣
 | 市場 | 年 | 涵蓋 |
 |---|---|---|
 | tpex | 2008 | zero_rows_unverified |
@@ -168,37 +186,80 @@ FinMind 有、官方無（只在證交所出現的代號）：1 筆，例 [('688
 | twse | 2025 | partial_or_unverified |
 | twse | 2026 | partial_or_unverified |
 
-## 7. 排除清單統計
-| reason_code | 筆數 |
+## 7. 排除統計（逐年、逐市場；分母＝daily_view 該年該市場列數，即區段日，已去重）
+| reason_code | 排除紀錄筆數 |
 |---|---|
 | EMERGING_NO_HISTORY | 1 |
-| EVENT_LINK_UNRESOLVED | 29503 |
+| EVENT_LINK_UNRESOLVED | 29746 |
 | HALT_COVERAGE_UNKNOWN | 38 |
-| HALT_END_UNKNOWN | 30 |
+| HALT_END_UNKNOWN | 32 |
 | TERMINATION_CONFLICT | 3214 |
 | TERMINATION_UNCONFIRMED | 3048 |
 | TRANSFER_UNCONFIRMED | 1 |
 | TYPE_UNKNOWN_ON_DATE | 5661 |
 
-| EVENT_LINK_UNRESOLVED 市場 | 等級 | 原因 | 筆數 |
-|---|---|---|---|
-| twse | VENDOR | link_conflict | 9967 |
-| tpex | VENDOR | link_conflict | 9967 |
-| twse | OFFICIAL | no_segment | 6998 |
-| tpex | OFFICIAL | no_segment | 2543 |
-| tpex | OFFICIAL | unparsable_halt | 28 |
+| 市場 | 年 | 區段日（分母） | 被排除區段日 | 比例 | EVENT_LINK_UNRESOLVED | HALT_COVERAGE_UNKNOWN | HALT_END_UNKNOWN | TERMINATION_CONFLICT | TERMINATION_UNCONFIRMED | TRANSFER_UNCONFIRMED | TYPE_UNKNOWN_ON_DATE |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| tpex | 2008 | 370517 | 370517 | 100.0% | 0 | 370517 | 0 | 728 | 113875 | 0 | 370517 |
+| tpex | 2009 | 530438 | 530438 | 100.0% | 312 | 530438 | 0 | 574 | 280013 | 0 | 530438 |
+| tpex | 2010 | 830253 | 830253 | 100.0% | 557 | 830253 | 0 | 753 | 532606 | 0 | 830253 |
+| tpex | 2011 | 849367 | 849367 | 100.0% | 955 | 849367 | 0 | 624 | 689358 | 0 | 849367 |
+| tpex | 2012 | 871033 | 871033 | 100.0% | 1000 | 871033 | 0 | 460 | 697983 | 0 | 871033 |
+| tpex | 2013 | 865728 | 865728 | 100.0% | 1208 | 865728 | 0 | 75 | 686989 | 0 | 865728 |
+| tpex | 2014 | 880696 | 880696 | 100.0% | 1240 | 880696 | 0 | 0 | 692738 | 0 | 880696 |
+| tpex | 2015 | 875116 | 875116 | 100.0% | 1220 | 875116 | 1 | 0 | 681736 | 0 | 875116 |
+| tpex | 2016 | 884731 | 884731 | 100.0% | 1470 | 884731 | 244 | 0 | 681736 | 0 | 884731 |
+| tpex | 2017 | 899625 | 899625 | 100.0% | 2133 | 899625 | 246 | 0 | 687324 | 0 | 899625 |
+| tpex | 2018 | 914555 | 914555 | 100.0% | 2367 | 914555 | 247 | 0 | 690118 | 0 | 914555 |
+| tpex | 2019 | 915012 | 915012 | 100.0% | 2755 | 915012 | 242 | 0 | 676148 | 0 | 915012 |
+| tpex | 2020 | 939394 | 939394 | 100.0% | 3064 | 939394 | 245 | 0 | 685301 | 0 | 939394 |
+| tpex | 2021 | 944158 | 944158 | 100.0% | 3549 | 944158 | 244 | 0 | 685095 | 0 | 944158 |
+| tpex | 2022 | 957199 | 957199 | 100.0% | 3690 | 957199 | 246 | 0 | 693141 | 0 | 957199 |
+| tpex | 2023 | 935580 | 935580 | 100.0% | 3585 | 935580 | 239 | 0 | 676042 | 0 | 935580 |
+| tpex | 2024 | 954777 | 954777 | 100.0% | 3960 | 954777 | 242 | 0 | 685885 | 0 | 954777 |
+| tpex | 2025 | 970942 | 970942 | 100.0% | 4131 | 970942 | 243 | 0 | 689748 | 0 | 970942 |
+| tpex | 2026 | 846184 | 846184 | 100.0% | 3710 | 846184 | 211 | 0 | 594403 | 0 | 846184 |
+| twse | 2008 | 184471 | 184471 | 100.0% | 0 | 184471 | 0 | 0 | 1634 | 102 | 184471 |
+| twse | 2009 | 192743 | 192743 | 100.0% | 312 | 192743 | 0 | 0 | 2915 | 62 | 192743 |
+| twse | 2010 | 202552 | 202552 | 100.0% | 557 | 202552 | 0 | 0 | 4835 | 0 | 202552 |
+| twse | 2011 | 211473 | 211473 | 100.0% | 741 | 211473 | 0 | 0 | 7240 | 0 | 211473 |
+| twse | 2012 | 224391 | 224391 | 100.0% | 750 | 224391 | 0 | 0 | 9092 | 0 | 224391 |
+| twse | 2013 | 226547 | 226547 | 100.0% | 962 | 226547 | 10 | 0 | 10865 | 0 | 226547 |
+| twse | 2014 | 237169 | 237169 | 100.0% | 992 | 237169 | 380 | 0 | 13325 | 0 | 237169 |
+| twse | 2015 | 240681 | 240681 | 100.0% | 976 | 240681 | 488 | 0 | 15050 | 0 | 240681 |
+| twse | 2016 | 252493 | 252493 | 100.0% | 1157 | 252493 | 488 | 0 | 18412 | 0 | 252493 |
+| twse | 2017 | 269680 | 269680 | 100.0% | 1641 | 269680 | 492 | 0 | 20748 | 0 | 269680 |
+| twse | 2018 | 284757 | 284757 | 100.0% | 1873 | 284757 | 494 | 0 | 23186 | 0 | 284757 |
+| twse | 2019 | 292510 | 292510 | 100.0% | 2271 | 292510 | 484 | 0 | 26224 | 0 | 292510 |
+| twse | 2020 | 304518 | 304518 | 100.0% | 2574 | 304518 | 490 | 0 | 30398 | 0 | 304518 |
+| twse | 2021 | 311285 | 311285 | 100.0% | 2865 | 311285 | 488 | 0 | 34141 | 0 | 311285 |
+| twse | 2022 | 326106 | 326106 | 100.0% | 3160 | 326106 | 492 | 0 | 38264 | 0 | 326106 |
+| twse | 2023 | 326830 | 326830 | 100.0% | 3107 | 326830 | 478 | 0 | 39927 | 0 | 326830 |
+| twse | 2024 | 343809 | 343809 | 100.0% | 3701 | 343809 | 484 | 0 | 42243 | 0 | 343809 |
+| twse | 2025 | 360499 | 360499 | 100.0% | 4001 | 360499 | 486 | 0 | 44547 | 0 | 360499 |
+| twse | 2026 | 323959 | 323959 | 100.0% | 3692 | 323959 | 416 | 0 | 40332 | 0 | 323959 |
 
-daily_view 共 21,351,778 列；`possible_trade_day`＝0（因所有年度停牌涵蓋未驗證、且無任何交易日有類別證據）。
+每個區段日同時命中的排除原因數分布：{2: 9044572, 3: 12282359, 4: 24847}
 
-**已驗證普通股交易日子集：空集合。** 類別證據只有 ISIN 擷取日 ['2026-11-14']，該日不是任何市場的觀測交易日。不宣稱已建立歷史普通股母體，排除統計也不代表倖存者偏差已消除。
+`possible_trade_day`＝0。**已驗證普通股交易日子集：空集合**（類別證據只有 ['2026-11-14']，非觀測交易日）。不宣稱已建立歷史普通股母體，排除統計不代表倖存者偏差已消除。
 
-## 8. A1 與 F11
-6488 相關日：[('2015-09-25', 'tpex', '1', 'volume_positive', 'coverage_unknown')]
-6488 觀測區段：[('tpex:6488:obs1', '2015-09-25', '2026-11-16')]
-F11 兩異常日（2015-04-10、04-22）在櫃買觀測區段 first_seen 之前；證交所也無此代號區段。市場身分仍無官方歷史證據（興櫃無歷史），維持不可用，成因未證實。
+## 8. A1 候選欄位與母檔一致性（上櫃；隨機抽樣 200 個 4 碼代號，seed=7）
+| 資料集 | 情況 | 代號×日 |
+|---|---|---|
+| TaiwanStockInstitutionalInvestorsBuySell | FinMind 有列、櫃買表未收錄 | 28934 |
+| TaiwanStockInstitutionalInvestorsBuySell | 兩者皆有 | 308994 |
+| TaiwanStockInstitutionalInvestorsBuySell | 櫃買表收錄、FinMind 無列 | 108266 |
+| TaiwanStockMarginPurchaseShortSale | FinMind 有列、櫃買表未收錄 | 38462 |
+| TaiwanStockMarginPurchaseShortSale | 兩者皆有 | 493423 |
+| TaiwanStockMarginPurchaseShortSale | 櫃買表收錄、FinMind 無列 | 106281 |
+| TaiwanStockPrice | FinMind 有列、櫃買表未收錄 | 38664 |
+| TaiwanStockPrice | 兩者皆有 | 594960 |
+| TaiwanStockPrice | 櫃買表收錄、FinMind 無列 | 4744 |
 
-## 8b. 櫃買每日收錄列數 2008–2010 偏高的組成
-| 年 | 代號樣式 | 收錄列數（全年合計） |
+判讀：「FinMind 有列、櫃買表未收錄」的日子不屬於上櫃觀測，A1 候選欄位在這些日子不可用；「櫃買表收錄、FinMind 無列」為 NULL，不補值。
+
+## 8b. 櫃買 2010 與 2011 收錄組成（代號樣式只是描述）
+| 年 | 代號樣式 | 收錄列數 |
 |---|---|---|
 | 2010 | 4碼數字 | 138490 |
 | 2010 | 5碼數字 | 138726 |
@@ -207,15 +268,26 @@ F11 兩異常日（2015-04-10、04-22）在櫃買觀測區段 first_seen 之前�
 | 2011 | 5碼數字 | 19 |
 | 2011 | 6碼數字 | 670 |
 | 2011 | 其他 | 247 |
-| 2025 | 4碼數字 | 206790 |
-| 2025 | 5碼數字 | 1701 |
-| 2025 | 6碼數字 | 2477 |
-| 2025 | 其他 | 23241 |
 
-判讀：上表若顯示某種代號樣式在 2010 年大量出現、2011 年幾乎消失（本次為 5 碼數字代號；其證券類別未經官方證實，可能是可轉債等），表示櫃買行情表的收錄範圍在 2010→2011 間改變。依設計，收錄只是正向證據，不據此推定任何證券身分；也因此 2008–2010 與之後年度的「每日收錄列數」不可直接比較。
+2010-12-31 櫃買表 5 碼代號樣本（代號、名稱、來源檔）：[('70639', '國泰TA', 'tpex_daily\\raw\\otc_2010-12-31.json')]
+判讀：只能確認代號樣式組成在 2010→2011 明顯改變；證券類別與正式收錄規則未經官方證實。
 
-## 9. 尚未處理、需 Codex 判定的實作選擇
-0. 解析修正（第 2 次建置前）：櫃買 2008–2019 停牌檔資料列比表頭多一欄（空白的「有價證券類別」），依 2020 版欄序對齊；欄數仍不一致則停止建置。另支援民國 7 碼日期（1000929）與 HMMSS 時間（80000），`999999` 視為無效時刻（保守）。修正後官方停牌日期無法解析由 1,236 筆降為 28 筆（皆為只有復牌列、找不到停牌列）。
-1. 櫃買 2020 起停牌與復牌分列，以「同代號停牌列配其後第一筆復牌列」配對（第 5 節表）。
-2. 交易日曆用 FinMind TaiwanStockTradingDate（cal_util），屬 VENDOR；官方行情檔 9,265 日全部存在且解析成功。
-3. daily_view 自 first_seen 起列到該市場觀測期末（含 last_seen 之後），以呈現終止證據。
+## 9. F11
+6488：[('tpex:6488:obs1', '2015-09-25', '2026-11-16')]；[('2015-09-25', 'tpex', '1', 'volume_positive', 'coverage_unknown')]
+早於 first_seen 只證明這份行情觀測不足，不能證明當時不存在該證券；維持不可用、成因未證實。
+
+## 10. 整合驗證檢查
+| 結果 | 檢查 |
+|---|---|
+| 通過 | 所有轉板候選（含無中間交易日）兩區段皆標 identity_link_unconfirmed |
+| 通過 | 官方終止未連結 272 筆皆產生 EVENT_LINK_UNRESOLVED |
+| 通過 | TERMINATION_CONFLICT 排除 3214 列＝daily_view 衝突旗標日數 |
+| 通過 | 日期解析失敗的官方停牌事件全部未指派區段 |
+| 通過 | 興櫃停牌事件不連結上櫃區段 |
+| 通過 | 類別未知但無 TYPE_UNKNOWN_ON_DATE 的區段日＝0 |
+
+## 11. 實作選擇（供審）
+1. 停牌配對：同代號未結事件中、起日 ≤ 復牌日者恰好一筆才配對；兩筆以上標歧義不配對；完全相同列去重（計數見第 1 節）。
+2. 欄位錯位修復只限：櫃買、2008–2019、表頭為舊版 7 欄、資料列 8 欄且第 2 欄全空；其他欄數不符停止建置。
+3. 櫃買停牌類別空白（2008–2019）→ `tpex_board_unknown`：只在事件起日落在上櫃觀測區段內時連結（`board_inferred_from_observation`），否則未指派。
+4. 交易日曆為 VENDOR；反向差集見第 1 節。daily_view 自 first_seen 列到市場期末；區段外未收錄不代表未掛牌。

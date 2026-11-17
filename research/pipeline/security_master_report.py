@@ -1,143 +1,213 @@
-"""A2 驗證報告（設計第 8 節）。用法：python security_master_report.py <build 資料夾> <輸出 .md>
-只讀建置結果與原始資料；不修改任何資料。"""
-import os, sys, json, gzip, csv, collections, re
+"""A2 驗證報告（設計第 8 節；第 2 版依 Codex 實作審查第 1 輪補齊）。
+用法：python security_master_report.py <build 資料夾> <輸出 .md>。只讀建置結果與原始資料；不修改任何資料。"""
+import os, sys, json, gzip, csv, collections, re, random, datetime
 BASE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, BASE)
-import security_master as sm
-
 B, OUT = sys.argv[1], sys.argv[2]
+DATA = os.path.dirname(os.path.dirname(os.path.dirname(B.rstrip("\\/"))))
 def jl(name):
     with gzip.open(os.path.join(B, name), "rt", encoding="utf-8") as f:
         return [json.loads(l) for l in f]
+def load(p):
+    b = open(p, "rb").read()
+    return json.loads(gzip.decompress(b) if p.endswith(".gz") else b)
 man = json.load(open(os.path.join(B, "MANIFEST.json"), encoding="utf-8"))
 segs = jl("observation_segments.jsonl.gz"); events = jl("events.jsonl.gz"); exc = jl("exclusions.jsonl.gz")
 cov = jl("halt_coverage.jsonl.gz"); pst = jl("parse_status.jsonl.gz"); types = jl("security_type_evidence.jsonl.gz")
+seg_by_id = {s["segment_id"]: s for s in segs}; seg_by_mc = {(s["market"], s["code"]): s for s in segs}
 L = []
 def P(s=""): L.append(s)
 def tbl(head, rows):
     P("| " + " | ".join(head) + " |"); P("|" + "---|" * len(head))
     for r in rows: P("| " + " | ".join(str(x) for x in r) + " |")
     P()
-P(f"# A2 歷史證券母檔 驗證報告（build `{man['build_id']}`）")
+CHECKS = []
+def chk(ok, label): CHECKS.append(("通過" if ok else "**未通過**", label))
+
+P(f"# A2 歷史證券母檔 驗證報告 第 2 版（build `{man['build_id']}`）")
 P()
-P(f"> 依設計第 6 版第 8 節產出。程式 commit：`{man['code_commit']}`（報告產生時工作區另含本報告程式）。只讀建置結果與原始資料；數字皆由程式計算。")
-P("> 本報告不構成訊號、建立訓練資料、模型訓練或回測的許可。")
+P(f"> 建置程式 commit `{man['code_commit']}`、security_master.py SHA-256 `{man['code_sha256']}`、建置時未提交變更：`{man['code_uncommitted_changes'] or '無'}`。")
+P("> 依設計第 6 版第 8 節與 Codex 實作審查第 1 輪產出；數字皆由程式計算。本報告不構成訊號、建立訓練資料、模型訓練或回測的許可。")
 P()
-# 1 解析
-P("## 1. 行情解析")
-ps = collections.Counter((r["market"], r["status"]) for r in pst)
-tbl(["市場", "狀態", "日數"], [(m, s, n) for (m, s), n in sorted(ps.items())])
-# 每年列數範圍（以 daily_view in_table=1 統計）
-per_day = collections.Counter(); halt_days = []; trade_by_halt = collections.Counter()
-f11 = []; term_conf = collections.Counter(); a1 = collections.Counter()
-seg_by_id = {s["segment_id"]: s for s in segs}
+# ---- 1 解析與日曆
+P("## 1. 行情解析與交易日曆")
+tbl(["市場", "狀態", "日數"], [(m, s, n) for (m, s), n in sorted(collections.Counter((r["market"], r["status"]) for r in pst).items())])
+P(f"交易日曆來源：{man['params']['calendar_source']}，快照 `{man['params']['calendar']}`。")
+P(f"反向差集（資料夾內有行情檔、但不在交易日曆的日期）：{ {m: v for m, v in man['files_not_in_calendar'].items()} }")
+P()
+P(f"格式修復與去重紀錄：{man['repairs']}")
+P()
+# ---- 讀 daily_view 一次，收集各種統計
+per_day = collections.Counter(); halt_trade = collections.Counter(); halt_trade_ex = []
+year_den = collections.Counter(); year_exc = collections.Counter(); year_reason = collections.Counter(); overlap = collections.Counter()
+term_rows = collections.defaultdict(list); f11 = []; type_unknown_wo_exc = 0; tpex_in = collections.defaultdict(set)
+mix = collections.Counter(); mix_ex = collections.defaultdict(list)
 with gzip.open(os.path.join(B, "daily_view.csv.gz"), "rt", encoding="utf-8") as f:
-    rd = csv.DictReader(f)
-    for r in rd:
+    for r in csv.DictReader(f):
+        m, d, code = r["market"], r["date"], r["code"]; y = d[:4]
         if r["in_table"] == "1":
-            per_day[(r["market"], r["date"])] += 1
+            per_day[(m, d)] += 1
+            if m == "tpex":
+                tpex_in[code].add(d)
+                if y in ("2010", "2011"):
+                    k = "4碼數字" if re.fullmatch(r"\d{4}", code) else ("5碼數字" if re.fullmatch(r"\d{5}", code) else ("6碼數字" if re.fullmatch(r"\d{6}", code) else "其他"))
+                    mix[(y, k)] += 1
         if r["halt_status"] == "halt_event_on_date":
-            trade_by_halt[(r["market"], r["in_table"], r["trade_evidence"])] += 1
-        if r["code"] == "6488":
-            if r["date"] in ("2015-04-10", "2015-04-22", "2015-09-24", "2015-09-25"):
-                f11.append((r["date"], r["market"], r["in_table"], r["trade_evidence"], r["halt_status"]))
+            halt_trade[(m, r["in_table"], r["trade_evidence"])] += 1
+            if r["trade_evidence"] == "volume_positive" and len(halt_trade_ex) < 6:
+                halt_trade_ex.append((d, m, code, r["halt_event_ids"]))
+        rs = [x for x in r["excluded_reasons"].split(";") if x]
+        year_den[(m, y)] += 1
+        if rs:
+            year_exc[(m, y)] += 1
+        for x in rs:
+            year_reason[(m, y, x)] += 1
+        overlap[len(rs)] += 1
         if "in_table_after_official_termination" in r["conflict_flags"]:
-            term_conf[(r["market"], r["code"])] += 1
+            term_rows[(m, code)].append(d)
+        if code == "6488" and d in ("2015-09-24", "2015-09-25"):
+            f11.append((d, m, r["in_table"], r["trade_evidence"], r["halt_status"]))
+        if r["security_type_on_date"] == "unknown" and "TYPE_UNKNOWN_ON_DATE" not in rs:
+            type_unknown_wo_exc += 1
 yr = collections.defaultdict(list)
 for (m, d), n in per_day.items():
     yr[(m, d[:4])].append(n)
 P("每年每日收錄列數（最小／中位／最大）：")
 tbl(["市場", "年", "最小", "中位", "最大"], [(m, y, min(v), sorted(v)[len(v) // 2], max(v)) for (m, y), v in sorted(yr.items())])
-# 2 停牌日的收錄與成交
+# ---- 2 停牌日收錄與成交
 P("## 2. 官方停牌事件日（halt_event_on_date）的收錄與成交量三態")
-P("用來回答「行情表是否收錄停牌證券」。in_table 1＝當日官方表有此代號。")
-tbl(["市場", "in_table", "成交量", "日數"], [(m, i, t, n) for (m, i, t), n in sorted(trade_by_halt.items())])
-# 3 代號格式、跨市場
-P("## 3. 觀測區段、代號格式與跨市場")
-fmt = collections.Counter((s["market"], "4碼數字" if re.fullmatch(r"\d{4}", s["code"]) else ("數字" if s["code"].isdigit() else "含英文")) for s in segs)
-tbl(["市場", "代號樣式（只是描述，不是資格）", "區段數"], [(m, k, n) for (m, k), n in sorted(fmt.items())])
-cens = collections.Counter((s["market"], s["left_censored"], s["right_censored"]) for s in segs)
-tbl(["市場", "left_censored", "right_censored", "區段數"], [(m, a, b, n) for (m, a, b), n in sorted(cens.items())])
+tbl(["市場", "in_table", "成交量", "日數"], [(m, i, t, n) for (m, i, t), n in sorted(halt_trade.items())])
+ev_by_id = {e["event_id"]: e for e in events}
+P("「停牌事件日仍有成交」原文樣本（日期、市場、代號、事件原文 [起日, 起時, 復日, 復時]、配對）：")
+for d, m, code, ids in halt_trade_ex:
+    for i in ids.split(";"):
+        e = ev_by_id.get(i, {})
+        P(f"- {d} {m} {code}：{e.get('raw')}，{e.get('pairing')}，來源 `{e.get('src')}`")
+P("判讀：`halt_event_on_date` 包含盤中停牌、復牌邊界日與時段未核對（session_dependent）情形；不推定整日停牌或整日可成交。")
+P()
+# ---- 3 區段
+P("## 3. 觀測區段、身分待查與跨市場")
+tbl(["市場", "left_censored", "right_censored", "區段數"], [(m, a, b, n) for (m, a, b), n in sorted(collections.Counter((s["market"], s["left_censored"], s["right_censored"]) for s in segs).items())])
+ic = collections.Counter(e["reason"] for e in events if e["type"] == "identity_candidate")
+P(f"身分待查候選：{dict(ic)}；標 `identity_link_unconfirmed` 的區段：{sum(1 for s in segs if s['identity_link_unconfirmed'])}")
 xm = [x for x in exc if x["reason_code"] == "CROSS_MARKET_CONFLICT"]
-P(f"同日同代號兩市場收錄：{len(xm)} 個（代號×日），代號數 {len({x['code'] for x in xm})}；例：{[ (x['code'], x['period_start']) for x in xm[:8]]}")
+P(f"同日同代號兩市場收錄：{len(xm)}")
+tc = [e for e in events if e["type"] == "transfer_candidate"]
+P(f"轉板候選：{len(tc)}；有中間交易日：{sum(1 for e in tc if e['gap'])}；無中間交易日：{sum(1 for e in tc if not e['gap'])}")
 P()
-abs_alert = [e for e in events if e["type"] == "identity_candidate"]
-P("身分待查候選：" + str(dict(collections.Counter(e["reason"] for e in abs_alert))))
-P()
-# 4 終止事件
-P("## 4. 終止事件與觀測邊界")
-cal = {}
+chk(all(seg_by_id[e["from_segment"]]["identity_link_unconfirmed"] and seg_by_id[e["to_segment"]]["identity_link_unconfirmed"] for e in tc),
+    "所有轉板候選（含無中間交易日）兩區段皆標 identity_link_unconfirmed")
+# ---- 4 終止
+P("## 4. 終止事件")
 off = [e for e in events if e["type"] == "termination" and e["evidence_level"] == "OFFICIAL"]
-gaps = collections.Counter(); ex4 = []
-for e in off:
-    s = seg_by_id.get(e["segment_id"]) if e["segment_id"] else None
-    if s is None or not e["effective_date"]:
-        gaps["無區段（多為 2008 年前終止或非行情表證券）"] += 1; continue
-    if e["effective_date"] <= s["last_seen"]:
-        gaps["終止日 ≤ last_seen（終止後仍被收錄，見衝突）"] += 1
-        if len(ex4) < 10: ex4.append((e["code"], e["effective_date"], s["first_seen"], s["last_seen"]))
-    else:
-        import datetime
-        dd = (datetime.date.fromisoformat(e["effective_date"]) - datetime.date.fromisoformat(s["last_seen"])).days
-        gaps["終止日在 last_seen 後 1–7 曆日" if dd <= 7 else ("8–31 曆日" if dd <= 31 else "超過 31 曆日")] += 1
-tbl(["櫃買官方終止（S4）與 last_seen 的關係", "筆數"], list(gaps.items()))
-P(f"終止日 ≤ last_seen 例（代號、終止日、first_seen、last_seen）：{ex4}")
-P()
-P(f"終止後仍被收錄（TERMINATION_CONFLICT）：{sum(term_conf.values())} 個代號×日，代號數 {len(term_conf)}；前 10 名：{term_conf.most_common(10)}")
+tbl(["官方終止（S4）連結", "筆數"], sorted(collections.Counter(e["link"] for e in off).items()))
+unl = [e for e in off if e["segment_id"] is None]
+elu_term = {(x["code"], x["source"]) for x in exc if x["reason_code"] == "EVENT_LINK_UNRESOLVED" and x["evidence_level"] == "OFFICIAL"}
+chk(all((e["code"], e["src"]) in elu_term for e in unl), f"官方終止未連結 {len(unl)} 筆皆產生 EVENT_LINK_UNRESOLVED")
+P("**終止後仍被收錄（TERMINATION_CONFLICT）完整清單**：")
+rows = []
+for (m, code), ds in sorted(term_rows.items()):
+    e = next(x for x in off if x["code"] == code and x["segment_id"] == f"{m}:{code}:obs1")
+    s = seg_by_mc[(m, code)]
+    rows.append((m, code, e["name"], e["raw_date"], e["effective_date"], e["src"], len(ds), ds[0], ds[-1], s["first_seen"], s["last_seen"]))
+tbl(["市場", "代號", "終止清單名稱", "終止日原文", "終止日", "來源檔", "衝突日數", "首個衝突日", "末個衝突日", "first_seen", "last_seen"], rows)
+nconf = sum(1 for x in exc if x["reason_code"] == "TERMINATION_CONFLICT")
+chk(nconf == sum(len(v) for v in term_rows.values()), f"TERMINATION_CONFLICT 排除 {nconf} 列＝daily_view 衝突旗標日數")
+P("處置：保留終止事件與行情觀測兩項官方證據、衝突旗標與逐日排除；成因（疑為代號重新使用或重新掛牌）列後續調查。")
 P()
 ven = [e for e in events if e["type"] == "termination" and e["evidence_level"] == "VENDOR"]
-P("供應商終止（S5）連結結果：" + str(dict(collections.Counter(e["link"] for e in ven))))
+P("供應商終止（S5）連結：" + str(dict(collections.Counter(e["link"] for e in ven))))
 P()
-tc = [e for e in events if e["type"] == "transfer_candidate"]
-P(f"轉板候選：{len(tc)}；其中有中間交易日（產生 TRANSFER_UNCONFIRMED 排除）：{sum(1 for e in tc if e['gap'])}")
-P()
-# 5 停牌來源比較
-P("## 5. 停牌事件：官方配對結果與 2023 證交所 vs FinMind")
+# ---- 5 停牌
+P("## 5. 官方停牌事件")
 oh = [e for e in events if e["type"] == "halt" and e["evidence_level"] == "OFFICIAL"]
-tbl(["市場", "配對方式", "筆數"], [(m, p, n) for (m, p), n in sorted(collections.Counter((e["market"], e.get("pairing", "same_row")) for e in oh).items())])
-tbl(["市場", "連結結果", "筆數"], [(m, l, n) for (m, l), n in sorted(collections.Counter((e["market"], e["link"]) for e in oh).items())])
-tw23 = {(e["code"], e["start_date"]) for e in oh if e["market"] == "twse" and (e["start_date"] or "")[:4] == "2023"}
-vh23 = [e for e in events if e["type"] == "halt" and e["evidence_level"] == "VENDOR" and (e.get("start_date") or "")[:4] == "2023"]
-twse_codes = {s["code"] for s in segs if s["market"] == "twse"}
-v_tw = {(e["code"], e["start_date"]) for e in vh23 if e["code"] in twse_codes and not any(s["code"] == e["code"] and s["market"] == "tpex" for s in segs)}
-P(f"2023：證交所官方事件（代號, 起日）{len(tw23)} 筆；FinMind 全部 {len(vh23)} 筆，其中代號只在證交所行情表出現者 {len(v_tw)} 筆（去重後）。")
-P(f"FinMind 有、官方無（只在證交所出現的代號）：{len(v_tw - tw23)} 筆，例 {sorted(v_tw - tw23)[:10]}；官方有、FinMind 無：{len(tw23 - v_tw)} 筆，例 {sorted(tw23 - v_tw)[:10]}")
-P("判讀：若「FinMind 有、官方無」的事件屬於證交所行情表收錄的代號，則官方 2023 檔可能不完整；本報告只列差集，不據此升降涵蓋等級。")
-P()
-# 6 涵蓋矩陣
-P("## 6. 停牌涵蓋矩陣（初始化結果，尚無任何年度升為 available）")
-tbl(["市場", "年", "涵蓋"], [(c["market"], c["year"], c["coverage"]) for c in cov])
-# 7 排除
-P("## 7. 排除清單統計")
-tbl(["reason_code", "筆數"], sorted(collections.Counter(x["reason_code"] for x in exc).items()))
-elu = collections.Counter((x["market"], x["evidence_level"], x["note"].split("|")[0] if x["note"] else "") for x in exc if x["reason_code"] == "EVENT_LINK_UNRESOLVED")
-tbl(["EVENT_LINK_UNRESOLVED 市場", "等級", "原因", "筆數"], [(a, b, c, n) for (a, b, c), n in elu.most_common()])
-dv = man["counts"]["daily_view"]
-P(f"daily_view 共 {dv['rows']:,} 列；`possible_trade_day`＝{dv['possible_trade_day']}（因所有年度停牌涵蓋未驗證、且無任何交易日有類別證據）。")
-P()
-P("**已驗證普通股交易日子集：空集合。** 類別證據只有 ISIN 擷取日 "
-  f"{sorted({t['evidence_date'] for t in types})}，該日不是任何市場的觀測交易日。不宣稱已建立歷史普通股母體，排除統計也不代表倖存者偏差已消除。")
-P()
-# 8 A1／F11
-P("## 8. A1 與 F11")
-P(f"6488 相關日：{f11}")
-s6488 = [s for s in segs if s["code"] == "6488"]
-P(f"6488 觀測區段：{[(s['segment_id'], s['first_seen'], s['last_seen']) for s in s6488]}")
-P("F11 兩異常日（2015-04-10、04-22）在櫃買觀測區段 first_seen 之前；證交所也無此代號區段。市場身分仍無官方歷史證據（興櫃無歷史），維持不可用，成因未證實。")
-P()
-P("## 8b. 櫃買每日收錄列數 2008–2010 偏高的組成")
-mix = collections.Counter()
-with gzip.open(os.path.join(B, "daily_view.csv.gz"), "rt", encoding="utf-8") as f:
+tbl(["來源機構", "事件市場", "配對", "筆數"], [(a, b, c, n) for (a, b, c), n in sorted(collections.Counter((e["source_institution"], e["market"], e.get("pairing")) for e in oh).items())])
+tbl(["事件市場", "連結", "筆數"], [(a, b, n) for (a, b), n in sorted(collections.Counter((e["market"], e["link"]) for e in oh).items())])
+chk(all(e["segment_id"] is None for e in oh if e["date_unparsable"]), "日期解析失敗的官方停牌事件全部未指派區段")
+chk(all(e["segment_id"] is None for e in oh if e["market"] == "emerging"), "興櫃停牌事件不連結上櫃區段")
+# 2023 依事件當日市場
+q23 = set()
+with gzip.open(os.path.join(B, "quote_observation.csv.gz"), "rt", encoding="utf-8") as f:
     for r in csv.DictReader(f):
-        if r["market"] == "tpex" and r["in_table"] == "1" and r["date"][:4] in ("2010", "2011", "2025"):
-            c = r["code"]
-            mix[(r["date"][:4], "4碼數字" if re.fullmatch(r"\d{4}", c) else ("6碼數字" if re.fullmatch(r"\d{6}", c) else ("5碼數字" if re.fullmatch(r"\d{5}", c) else "其他")))] += 1
-tbl(["年", "代號樣式", "收錄列數（全年合計）"], [(y, k, n) for (y, k), n in sorted(mix.items())])
-P("判讀：上表若顯示某種代號樣式在 2010 年大量出現、2011 年幾乎消失（本次為 5 碼數字代號；其證券類別未經官方證實，可能是可轉債等），表示櫃買行情表的收錄範圍在 2010→2011 間改變。依設計，收錄只是正向證據，不據此推定任何證券身分；也因此 2008–2010 與之後年度的「每日收錄列數」不可直接比較。")
+        if r["market"] == "twse" and r["date"][:4] == "2023":
+            q23.add((r["date"], r["code"]))
+tw23 = {(e["code"], e["start_date"]) for e in oh if e["market"] == "twse" and (e["start_date"] or "")[:4] == "2023"}
+v23 = {(e["code"], e["start_date"]) for e in events if e["type"] == "halt" and e["evidence_level"] == "VENDOR" and (e.get("start_date") or "")[:4] == "2023"}
+v23_tw = {(c, d) for (c, d) in v23 if (d, c) in q23}
+emer23 = {(e["code"], e["start_date"]) for e in oh if e["market"] == "emerging" and (e["start_date"] or "")[:4] == "2023"}
+P(f"2023（依事件起日當天是否在證交所行情表判定市場）：官方證交所事件 {len(tw23)} 筆；FinMind 事件 {len(v23)} 筆，其中起日當天代號在證交所行情表者 {len(v23_tw)} 筆。")
+P(f"FinMind 有、官方無：{sorted(v23_tw - tw23)}；官方有、FinMind 無：{sorted(tw23 - v23_tw)}。")
+P(f"參考：6885 是否在櫃買來源的興櫃事件中：{[x for x in emer23 if x[0] == '6885']}")
+P("判讀：差集只列出、不據此升降涵蓋等級；即使差集為零，也不足以升級全年全市場涵蓋。")
 P()
-P("## 9. 尚未處理、需 Codex 判定的實作選擇")
-P("0. 解析修正（第 2 次建置前）：櫃買 2008–2019 停牌檔資料列比表頭多一欄（空白的「有價證券類別」），依 2020 版欄序對齊；欄數仍不一致則停止建置。另支援民國 7 碼日期（1000929）與 HMMSS 時間（80000），`999999` 視為無效時刻（保守）。修正後官方停牌日期無法解析由 1,236 筆降為 28 筆（皆為只有復牌列、找不到停牌列）。")
-P("1. 櫃買 2020 起停牌與復牌分列，以「同代號停牌列配其後第一筆復牌列」配對（第 5 節表）。")
-P("2. 交易日曆用 FinMind TaiwanStockTradingDate（cal_util），屬 VENDOR；官方行情檔 9,265 日全部存在且解析成功。")
-P("3. daily_view 自 first_seen 起列到該市場觀測期末（含 last_seen 之後），以呈現終止證據。")
+# ---- 6 涵蓋
+P("## 6. 停牌涵蓋矩陣")
+tbl(["市場", "年", "涵蓋"], [(c["market"], c["year"], c["coverage"]) for c in cov])
+# ---- 7 排除
+P("## 7. 排除統計（逐年、逐市場；分母＝daily_view 該年該市場列數，即區段日，已去重）")
+tbl(["reason_code", "排除紀錄筆數"], sorted(collections.Counter(x["reason_code"] for x in exc).items()))
+reasons = sorted({k[2] for k in year_reason})
+rows = []
+for (m, y) in sorted(year_den):
+    den = year_den[(m, y)]
+    rows.append([m, y, den, year_exc[(m, y)], f"{year_exc[(m, y)] / den:.1%}"] + [year_reason.get((m, y, r), 0) for r in reasons])
+tbl(["市場", "年", "區段日（分母）", "被排除區段日", "比例"] + reasons, rows)
+P("每個區段日同時命中的排除原因數分布：" + str(dict(sorted(overlap.items()))))
+P()
+chk(type_unknown_wo_exc == 0, f"類別未知但無 TYPE_UNKNOWN_ON_DATE 的區段日＝{type_unknown_wo_exc}")
+dv = man["counts"]["daily_view"]
+P(f"`possible_trade_day`＝{dv['possible_trade_day']}。**已驗證普通股交易日子集：空集合**（類別證據只有 {sorted({t['evidence_date'] for t in types})}，非觀測交易日）。不宣稱已建立歷史普通股母體，排除統計不代表倖存者偏差已消除。")
+P()
+# ---- 8 A1 一致性（上櫃候選三類，隨機抽 200 個上櫃 4 碼代號）
+P("## 8. A1 候選欄位與母檔一致性（上櫃；隨機抽樣 200 個 4 碼代號，seed=7）")
+FM = os.path.join(DATA, "fm", "raw"); fmf = os.listdir(FM)
+def fm_dates(ds, code):
+    out = set()
+    for fn in fmf:
+        if fn.startswith(f"{ds}__{code}__") or fn.split(".")[0] == f"{ds}__{code}":
+            out |= {r["date"] for r in load(os.path.join(FM, fn)).get("data") or []}
+    return out
+random.seed(7)
+codes = sorted(c for c in tpex_in if re.fullmatch(r"\d{4}", c))
+sample = random.sample(codes, min(200, len(codes)))
+a1 = collections.Counter()
+for code in sample:
+    s = seg_by_mc[("tpex", code)]
+    inn = tpex_in[code]
+    for ds in ("TaiwanStockPrice", "TaiwanStockMarginPurchaseShortSale", "TaiwanStockInstitutionalInvestorsBuySell"):
+        fd = {d for d in fm_dates(ds, code) if s["first_seen"] <= d <= man["params"]["market_end"]["tpex"]}
+        if ds == "TaiwanStockInstitutionalInvestorsBuySell":
+            fd = {d for d in fd if d >= "2014-12-01"}; inn2 = {d for d in inn if d >= "2014-12-01"}
+        else:
+            inn2 = inn
+        a1[(ds, "FinMind 有列、櫃買表未收錄")] += len(fd - inn2)
+        a1[(ds, "櫃買表收錄、FinMind 無列")] += len(inn2 - fd)
+        a1[(ds, "兩者皆有")] += len(fd & inn2)
+tbl(["資料集", "情況", "代號×日"], [(a, b, n) for (a, b), n in sorted(a1.items())])
+P("判讀：「FinMind 有列、櫃買表未收錄」的日子不屬於上櫃觀測，A1 候選欄位在這些日子不可用；「櫃買表收錄、FinMind 無列」為 NULL，不補值。")
+P()
+# ---- 8b 收錄組成
+P("## 8b. 櫃買 2010 與 2011 收錄組成（代號樣式只是描述）")
+tbl(["年", "代號樣式", "收錄列數"], [(y, k, n) for (y, k), n in sorted(mix.items())])
+q = collections.Counter()
+with gzip.open(os.path.join(B, "quote_observation.csv.gz"), "rt", encoding="utf-8") as f:
+    for r in csv.DictReader(f):
+        if r["market"] == "tpex" and r["date"] == "2010-12-31" and re.fullmatch(r"\d{5}", r["code"]) and len(q) < 8:
+            q[(r["code"], r["name_on_date"], r["source_file"])] += 1
+P(f"2010-12-31 櫃買表 5 碼代號樣本（代號、名稱、來源檔）：{list(q)}")
+P("判讀：只能確認代號樣式組成在 2010→2011 明顯改變；證券類別與正式收錄規則未經官方證實。")
+P()
+# ---- 9 F11
+P("## 9. F11")
+P(f"6488：{[(s['segment_id'], s['first_seen'], s['last_seen']) for s in segs if s['code'] == '6488']}；{f11}")
+P("早於 first_seen 只證明這份行情觀測不足，不能證明當時不存在該證券；維持不可用、成因未證實。")
+P()
+# ---- 10 整合驗證
+P("## 10. 整合驗證檢查")
+tbl(["結果", "檢查"], CHECKS)
+P("## 11. 實作選擇（供審）")
+P("1. 停牌配對：同代號未結事件中、起日 ≤ 復牌日者恰好一筆才配對；兩筆以上標歧義不配對；完全相同列去重（計數見第 1 節）。")
+P("2. 欄位錯位修復只限：櫃買、2008–2019、表頭為舊版 7 欄、資料列 8 欄且第 2 欄全空；其他欄數不符停止建置。")
+P("3. 櫃買停牌類別空白（2008–2019）→ `tpex_board_unknown`：只在事件起日落在上櫃觀測區段內時連結（`board_inferred_from_observation`），否則未指派。")
+P("4. 交易日曆為 VENDOR；反向差集見第 1 節。daily_view 自 first_seen 列到市場期末；區段外未收錄不代表未掛牌。")
 open(OUT, "w", encoding="utf-8").write("\n".join(L) + "\n")
 print("報告：", OUT)
