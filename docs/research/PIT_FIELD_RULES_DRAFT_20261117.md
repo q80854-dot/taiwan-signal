@@ -128,7 +128,6 @@ A0＝「T_ref 交易日 23:59:59」（純假設：假設該交易日資料當晚
 | tpex_chips insti（櫃買官方） | 各組買進股數、賣出股數、買賣超股數（共 7 組）、三大法人買賣超股數合計 | 不可用 | 表頭沒有組別名稱，各組對應哪一類法人尚未確認 |
 | TaiwanStockMarginPurchaseShortSale（**限上櫃**） | 流量（D 日當日發生）：MarginPurchaseBuy、MarginPurchaseSell、MarginPurchaseCashRepayment、ShortSaleSell、ShortSaleBuy、ShortSaleCashRepayment、OffsetLoanAndShort；存量（D 日終）：MarginPurchaseTodayBalance、ShortSaleTodayBalance；存量（D 前一交易日終，隨 D 日紀錄取得，A 以 D 日紀錄為準）：MarginPurchaseYesterdayBalance、ShortSaleYesterdayBalance | **候選（第 6 版恢復）** | A0。單位張。依據 E10：13 欄逐欄與櫃買官方對應欄（前資餘額(張)、資買、資賣、現償、資餘額、前券餘額(張)、券賣、券買、券償、券餘額、資券相抵(張)、資限額、券限額）2008–2026 每年抽樣，**每欄 610／610 列相同**；官方表合計列標「合計(張)」 |
 | 同上（上市） | 同上 | 不可用 | 單位尚未與證交所官方核對 |
-| 同上 | OffsetLoanAndShort | （併入上列候選） | 見上列 E10 |
 | 同上 | MarginPurchaseLimit、ShortSaleLimit | 不可用 | 限額計算基礎（股數）與更新時點未知 |
 | 同上 | Note | 不可用 | 語義待查 |
 | tpex_chips margin（櫃買官方） | 存量：前資餘額(張)、資餘額、前券餘額(張)、券餘額；流量：資買、資賣、現償、券賣、券買、券償、資券相抵(張) | **候選（第 6 版恢復）** | A0。單位張：官方表 summary 列「合計(張)」涵蓋上述各欄（例 2015-04-10：前資餘額合計 3,218,204、資買 90,188…）；且 E10 與 FinMind 逐欄相同 |
