@@ -1,6 +1,6 @@
-# A2：歷史證券母檔 設計草稿 第 5 版（2026-11-17，待 Codex 再審）
+# A2：歷史證券母檔 設計草稿 第 6 版（2026-11-17，待 Codex 再審）
 
-> 第 1～3 版 Codex 判定需修正（`codex/codex_20261117_a2_v1_answer.md`、`_a2_v2_answer.md`、`_a2_v3_answer.md`）。第 5 版處理第 4 輪四項：逐事件逐日關係表涵蓋所有分支（缺時間、開盤前復牌、收盤後開始、同日起復）、狀態列舉統一為五種、設限旗標改為可計算條件並修正終止排除觸發、未指派事件三類觸發與範圍明訂。第 4 版處理第 3 輪四項：事件連結改為確定步驟、停牌事實與保守限制分開並定義日狀態優先順序、`available` 須全年全市場、排除期間全部可確定產生（含轉板無中間交易日、日期無法解析）。第 3 版處理第 2 輪五項必修：觀測區段與證券身分分離、類別按日期判定、停牌時間與空值契約、衝突與排除規則（含觸發、起訖、解除）、涵蓋矩陣初始化。中間依使用者指示先完成 A1 遺留修正（Codex 第 8 輪判定可進入 A2）。
+> 第 1～3 版 Codex 判定需修正（`codex/codex_20261117_a2_v1_answer.md`、`_a2_v2_answer.md`、`_a2_v3_answer.md`）。第 6 版處理第 5 輪兩項：日期解析失敗事件退出逐日關係、只走 EVENT_LINK_UNRESOLVED、範圍內日子不得輸出「無官方紀錄」；HALT_END_UNKNOWN 限起點可解析。第 5 版處理第 4 輪四項：逐事件逐日關係表涵蓋所有分支（缺時間、開盤前復牌、收盤後開始、同日起復）、狀態列舉統一為五種、設限旗標改為可計算條件並修正終止排除觸發、未指派事件三類觸發與範圍明訂。第 4 版處理第 3 輪四項：事件連結改為確定步驟、停牌事實與保守限制分開並定義日狀態優先順序、`available` 須全年全市場、排除期間全部可確定產生（含轉板無中間交易日、日期無法解析）。第 3 版處理第 2 輪五項必修：觀測區段與證券身分分離、類別按日期判定、停牌時間與空值契約、衝突與排除規則（含觸發、起訖、解除）、涵蓋矩陣初始化。中間依使用者指示先完成 A1 遺留修正（Codex 第 8 輪判定可進入 A2）。
 > 第 2 版依第 1 輪四項「實作前必須修」重寫：
 > - 行情表收錄改為「正向證據」，不是完整名冊。
 > - 狀態拆成三層，不再用單一互斥狀態。
@@ -109,6 +109,12 @@
 
 令 S＝halt_start_date、R＝resume_date（resume_recorded=false 時不存在）。
 
+**日期解析失敗的事件（第 6 版，先於下表判定）**：只要 halt_start_date 解析失敗，或 esume_recorded=true 但 resume_date 解析失敗，事件就標 date_unparsable：
+- 保留原始事實欄原文，不補值；**退出**下表 a～f 的逐日關係計算。
+- 只觸發第 7 節 EVENT_LINK_UNRESOLVED（**不**觸發 HALT_END_UNKNOWN），排除範圍依該列規則。
+- 落在該排除範圍內的日子：conflict_flags 加 unparsable_halt_event；日狀態照五種規則計算，但**不得**輸出 
+o_official_record_in_verified_scope，若計算結果是它，一律改為 coverage_unknown。這樣不新增狀態，也不會被當成「無官方紀錄」。
+
 | 情況 | 條件 | 事件對 D 的關係 |
 |---|---|---|
 | a | D < S，或（有 R 且 D > R） | `none`（此事件不影響 D） |
@@ -207,7 +213,7 @@
 | `TERMINATION_UNCONFIRMED` | `right_censored=false`（觀測期末前停止收錄）**且**沒有連結到 OFFICIAL 終止事件（只有 VENDOR 紀錄或完全沒有紀錄）。不據此確認下市 | last_seen 的次一交易日起至該市場觀測期末（這些日子不得當作「仍掛牌」或「已下市」使用） | 取得 OFFICIAL 終止事件 |
 | `TERMINATION_CONFLICT` | `in_table_after_official_termination` | 衝突日 | 人工核對官方來源後另審 |
 | `HALT_COVERAGE_UNKNOWN` | 該 year × market 的停牌涵蓋不是 `available`（**以年度市場為單位觸發，與是否有事件無關**） | 該年該市場全部交易日、該市場全部區段（已知事件照樣記錄，只是那些日子同時被排除） | 涵蓋矩陣經全年全市場驗證升為 `available` |
-| `HALT_END_UNKNOWN` | 官方停牌事件 `resume_recorded=false`，或 resume_date 解析失敗 | halt_start 至觀測期末 | 取得復牌紀錄 |
+| `HALT_END_UNKNOWN` | 官方停牌事件 `resume_recorded=false`，**且 halt_start_date 可解析**（日期解析失敗的事件只走 `EVENT_LINK_UNRESOLVED`） | halt_start_date 至觀測期末 | 取得復牌紀錄 |
 | `UNPARSED_DAY` | 當日行情檔缺或解析失敗 | 該日該市場 | 修復解析或補檔 |
 | `CROSS_MARKET_CONFLICT` | 同日同代號兩市場收錄 | 衝突日 | 人工核對 |
 | `EVENT_LINK_UNRESOLVED` | 下列任一：(1) `link_conflict`（VENDOR 事件無法判定市場）；(2) `no_segment`（已知市場，但該市場該代號沒有觀測區段）；(3) `unparsable_halt` 或任何日期欄解析失敗 | **範圍市場**：已知市場（OFFICIAL 事件）只排除該市場；市場未知只能是 VENDOR，排除兩個市場。**範圍期間**：開始日可解析 → 從開始日（停牌取 halt_start_date，終止取 effective_date）到復牌日（無或無法解析則觀測期末）；開始日無法解析 → 從該市場觀測期初到復牌日（無或無法解析則觀測期末）。(2) 因為沒有觀測區段，排除列只是紀錄，不影響可用日數 | 人工核對 |
@@ -234,6 +240,6 @@
 
 ## 10. 請 Codex 再審
 
-1. 第 4 輪四項「實作前必須修」是否已處理。
+1. 第 5 輪兩項「實作前必須修」是否已處理。
 2. 是否還有無法確定產生的規則或狀態矛盾。
 3. 最後一行請寫「A2 設計判定：可進入實作」或「A2 設計判定：需修正後再審」。
