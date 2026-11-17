@@ -1,4 +1,11 @@
-# A1：逐欄位 PIT（時點）規則 第 5 版（2026-11-17，**Codex 第 5 輪判定：A1 可結案**）
+# A1：逐欄位 PIT（時點）規則 第 6 版（2026-11-17；第 5 版經 Codex 判定 A1 可結案，第 6 版處理 A1 遺留修正，待 Codex 審）
+
+> **第 6 版（A1 遺留修正）**：使用者要求 A1 的遺留項目修完才進 A2。
+> - F11 6488 異常：查明屬上櫃前資料（E11）。
+> - F14 降級欄位：以櫃買官方原始表逐欄直接核對（E9、E10），上櫃融資券、上櫃投信（2014-12-01 起）、上櫃外資及陸資（2014-12-01～2017-12-15）恢復為候選；
+>   當沖、借券、借券費率、上市法人與融資券：本地沒有官方對照來源，維持不可用（列入後續需抓官方資料的清單）。
+> - F12 普通股資格：依 Codex A1 第 5 輪屬 A2 範圍。
+> - F13 歷史取得時間與版本證據：本地資料無法提供，需外部官方文件或封存（第 7 節問 Codex 是否屬 A1 必修）。
 
 > 審查紀錄：第 1～3 版 → `codex/codex_20261117_a1_v1_answer.md`、`_v2_answer.md`、`_v3_answer.md`（皆判定需修正）。
 > 第 4 版處理第 3 輪「結案前必須修」三項：候選欄位補上單位、時段、存量／流量定義並附本地實證（§4.0）；
@@ -74,6 +81,14 @@ A0＝「T_ref 交易日 23:59:59」（純假設：假設該交易日資料當晚
 | E7 | 一致性檢查 | 融資券恆等式（2330、2409、6488、3008） | 融資、融券各 16,489／16,489 列成立 | 欄位間關係一致；不證明單位 |
 | E8 | 一致性檢查（尚待確認） | 當沖 BuyAmount／Volume／收盤 | 中位數 0.9989（2330）、1.0012（6488） | 只支持相對尺度；不確立計數方式、單雙邊或涵蓋範圍 |
 
+**第 6 版新增（A1 遺留修正，2026-11-17；腳本與輸出見 `codex/a1_v6_fix_evidence.md`）**
+
+| 代號 | 證據類型 | 檢查 | 結果 | 能支持什麼 |
+|---|---|---|---|---|
+| E9 | **直接核對** | FinMind 法人各類別 (buy, sell) 對櫃買官方三大法人表（只計 FinMind 非零列），2014-12～2026 約 40 日抽樣 | 16 欄版（2014-12～2017-12，官方有欄名）：Foreign_Investor＝外資及陸資 120／120、Investment_Trust＝投信 24／24、Dealer_self＝自營自行 51／51、Dealer_Hedging＝自營避險 35／35。24 欄版（無組名）：Foreign_Investor＝第 0 組（且＝第 2 組）281／281、Investment_Trust＝第 3 組 18／18、Dealer_self＝第 4 組 93／93、Dealer_Hedging＝第 5 組 96／96 | 上櫃各類別與官方逐值一致；官方副標題載明涵蓋「普通股、鉅額、零股、綜合帳戶」。24 欄版組名是依數值對應，不是官方標示 |
+| E10 | **直接核對**（逐欄） | FinMind 融資券 13 欄對櫃買官方融資融券餘額表對應欄，2008–2026 每年抽樣 | **每欄 610／610 列相同** | 上櫃融資券各欄與官方一致；官方合計列標「合計(張)」 |
+| E11 | **直接核對** | 6488 法人異常（2015-04-10、2015-04-22 外資買進 8,859,766、7,303,908 股，超過 FinMind 當日成交量） | 6488 **首次出現在櫃買官方上櫃行情表是 2015-09-25**；兩個異常日都不在官方表內 | 異常日屬上櫃前（興櫃期間）的 FinMind 資料，不是上櫃資料錯誤；興櫃依規則排除 |
+
 以上是語義（單位、口徑）證據，**不是** PIT 取得時間或版本證據。
 
 ### 4.1 價格與交易
@@ -105,17 +120,19 @@ A0＝「T_ref 交易日 23:59:59」（純假設：假設該交易日資料當晚
 
 | 資料集（管道） | 欄位 | 狀態 | A／理由 |
 |---|---|---|---|
-| TaiwanStockInstitutionalInvestorsBuySell | buy、sell（name＝Investment_Trust，2008-01-02 起） | **不可用（第 5 版降級）** | A0。定義：投信當日買進、賣出股數（流量）；單位待驗證（E4 只顯示量級）。上市 2008–2012 缺口為 NULL |
-| 同上 | buy、sell（name＝Foreign_Investor，**2017-12-18 起**） | **不可用（第 5 版降級）** | A0。2017-12-18 起與 Foreign_Dealer_Self 並列（E5）；之前是否包含外資自營商未證實，故 2017-12-18 前不列候選 |
+| TaiwanStockInstitutionalInvestorsBuySell（**限上櫃，2014-12-01 起**） | buy、sell（name＝Investment_Trust） | **候選（第 6 版恢復）** | A0。定義：櫃買官方「三大法人日交易資訊（含普通股、鉅額、零股、綜合帳戶之投信買賣成交量）」中投信的買進股數、賣股數（D 日流量），單位股。依據 E9：2014-12～2017-12 官方欄名「投信買進股數／投信賣股數」24／24 非零列相同；2017-12-18 後官方 JSON 無組名，與第 3 組 18／18 非零列相同（組名屬依數值對應，非官方標示）|
+| 同上（上市；上櫃 2014-12-01 前） | buy、sell（name＝Investment_Trust） | 不可用 | 未與官方核對（櫃買官方法人資料 2014-12-01 起；證交所官方 2008–2012 檔 twt44u 尚未比對） |
+| 同上（**限上櫃，2014-12-01～2017-12-15**） | buy、sell（name＝Foreign_Investor） | **候選（第 6 版恢復）** | A0。定義：官方欄名「外資及陸資買股數／賣股數」（D 日流量），單位股。依據 E9：120／120 非零列相同。是否含外資自營商依官方當時欄名語義，未另證 |
+| 同上（2017-12-18 起；上市） | buy、sell（name＝Foreign_Investor） | 不可用 | 2017-12-18 起官方 JSON 無組名；與第 0 組 281／281 相同，但抽樣中外資自營商皆為 0，第 0 組與合計組無法區分 |
 | 同上 | buy、sell（name＝Foreign_Investor 2017-12-18 前、Foreign_Dealer_Self、Dealer、Dealer_self、Dealer_Hedging） | 不可用 | 類別在 2014-12-01、2017-12-18 拆分；`Dealer` 在拆分後仍零星出現至 2026-10-28（E5），語義不一致 |
 | tpex_chips insti（櫃買官方） | 各組買進股數、賣出股數、買賣超股數（共 7 組）、三大法人買賣超股數合計 | 不可用 | 表頭沒有組別名稱，各組對應哪一類法人尚未確認 |
-| TaiwanStockMarginPurchaseShortSale（**限上櫃**） | 流量（D 日當日發生）：MarginPurchaseBuy、MarginPurchaseSell、MarginPurchaseCashRepayment、ShortSaleSell、ShortSaleBuy、ShortSaleCashRepayment；存量（D 日終）：MarginPurchaseTodayBalance、ShortSaleTodayBalance；存量（D 前一交易日終，隨 D 日紀錄取得）：MarginPurchaseYesterdayBalance、ShortSaleYesterdayBalance | **不可用（第 5 版降級）** | A0。單位待驗證（E6 只核對融資今日餘額一欄 309／309 與櫃買官方相同）；關係式 今資＝昨資＋資買−資賣−現償、今券＝昨券＋券賣−券買−券償（E7：16,489／16,489 列成立） |
+| TaiwanStockMarginPurchaseShortSale（**限上櫃**） | 流量（D 日當日發生）：MarginPurchaseBuy、MarginPurchaseSell、MarginPurchaseCashRepayment、ShortSaleSell、ShortSaleBuy、ShortSaleCashRepayment、OffsetLoanAndShort；存量（D 日終）：MarginPurchaseTodayBalance、ShortSaleTodayBalance；存量（D 前一交易日終，隨 D 日紀錄取得，A 以 D 日紀錄為準）：MarginPurchaseYesterdayBalance、ShortSaleYesterdayBalance | **候選（第 6 版恢復）** | A0。單位張。依據 E10：13 欄逐欄與櫃買官方對應欄（前資餘額(張)、資買、資賣、現償、資餘額、前券餘額(張)、券賣、券買、券償、券餘額、資券相抵(張)、資限額、券限額）2008–2026 每年抽樣，**每欄 610／610 列相同**；官方表合計列標「合計(張)」 |
 | 同上（上市） | 同上 | 不可用 | 單位尚未與證交所官方核對 |
-| 同上 | OffsetLoanAndShort | 不可用 | 未納入恆等式驗證、語義未確認 |
+| 同上 | OffsetLoanAndShort | （併入上列候選） | 見上列 E10 |
 | 同上 | MarginPurchaseLimit、ShortSaleLimit | 不可用 | 限額計算基礎（股數）與更新時點未知 |
 | 同上 | Note | 不可用 | 語義待查 |
-| tpex_chips margin（櫃買官方） | 存量：前資餘額(張)、資餘額、前券餘額(張)、券餘額；流量：資買、資賣、現償、券賣、券買、券償 | **不可用（第 5 版降級）** | A0。單位：表頭只在「前資餘額」「前券餘額」標「(張)」；其餘欄位以 E6（資餘額與 FinMind 張數相同）推定為張，屬推定，待核對表頭說明 |
-| 同上 | 資券相抵(張) | 不可用 | 未驗證 |
+| tpex_chips margin（櫃買官方） | 存量：前資餘額(張)、資餘額、前券餘額(張)、券餘額；流量：資買、資賣、現償、券賣、券買、券償、資券相抵(張) | **候選（第 6 版恢復）** | A0。單位張：官方表 summary 列「合計(張)」涵蓋上述各欄（例 2015-04-10：前資餘額合計 3,218,204、資買 90,188…）；且 E10 與 FinMind 逐欄相同 |
+| 同上 | 資券相抵(張) | （併入上列候選） | — |
 | 同上 | 資屬證金、券屬證金、資使用率(%)、券使用率(%)、資限額、券限額、備註 | 不可用 | 衍生比率、限額或語義未明 |
 | TaiwanDailyShortSaleBalances | MarginShortSalesPreviousDayBalance、MarginShortSalesShortSales、MarginShortSalesShortCovering、MarginShortSalesStockRedemption、MarginShortSalesCurrentDayBalance、SBLShortSalesPreviousDayBalance、SBLShortSalesShortSales、SBLShortSalesReturns、SBLShortSalesAdjustments、SBLShortSalesCurrentDayBalance、SBLShortSalesShortCovering | 不可用 | A8：恆等式 230 列不成立、ShortCovering 正負號未證實 |
 | 同上 | MarginShortSalesQuota、SBLShortSalesQuota | 不可用 | 限額 |
@@ -183,6 +200,9 @@ TaiwanTotalExchangeMarginMaintenance、期貨／選擇權日資料與法人（�
 
 ## 7. 請 Codex 再審
 
-1. 第 4 輪「結案前必須修」四項是否已處理（第 5 版以降級處理）。
-2. 第 4 節「候選」欄位是否仍有語義不明、不該列入候選者。
-3. 最後一行請寫「A1 判定：可結案」或「A1 判定：需修正後再審」。
+1. 第 6 版恢復為候選的三組（上櫃融資券、上櫃投信 2014-12-01 起、上櫃外資及陸資 2014-12-01～2017-12-15）證據是否足夠；
+   特別是 24 欄版官方無組名、組別靠數值對應這一點，是否接受。
+2. 6488 異常（E11）是否可結案。
+3. F13（歷史取得時間與版本證據）本地無法提供：是否屬 A1 必修，或可正式列為後續、不阻擋 A2。
+4. 你第 5 輪「可留到後續」的項目中，還有哪些應在進 A2 前完成。
+5. 最後一行請寫「A1 遺留判定：可進入 A2」或「A1 遺留判定：需修正後再審」。
