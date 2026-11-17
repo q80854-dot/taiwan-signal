@@ -97,7 +97,7 @@
 | F2 | verify_restore Windows 反斜線誤報 | 第 1 步 | ✅ 已修（c04dd8d） |
 | F3 | A1 PIT 規則 | Codex 判定 | ✅ 結案（f64a707，Codex 第 5 輪） |
 | F4 | A1 遺留：降級欄位單位斷言改標待驗證 | Codex A1 第 5 輪 | ✅ 已修（f64a707） |
-| F5 | A2 歷史證券母檔 | Codex 判定 | ⏳ A1 遺留修正經 Codex 第 8 輪判定完成，恢復 A2；設計第 1 版 Codex 判定需修正，意見存 `codex/codex_20261117_a2_v1_answer.md` |
+| F5 | A2 歷史證券母檔 | Codex 判定 | ⏳ 設計第 6 版經 Codex 判定可進入實作（`codex/codex_20261117_a2_v6_answer.md`），實作中；設計第 1 版 Codex 判定需修正，意見存 `codex/codex_20261117_a2_v1_answer.md` |
 | F6 | A3／A4 價格異常逐列分類 | Codex 判定 | 待 A2 完成 |
 | F7 | A5 3454 除權息異常列 | Codex 判定 | 待做 |
 | F8 | A7 價格口徑（原始價＋當時公司行動） | Codex 判定 | 待做 |

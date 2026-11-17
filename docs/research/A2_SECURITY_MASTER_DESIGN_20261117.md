@@ -1,4 +1,4 @@
-# A2：歷史證券母檔 設計草稿 第 6 版（2026-11-17，待 Codex 再審）
+# A2：歷史證券母檔 設計 第 6 版（2026-11-17，**Codex 第 6 輪判定：可進入實作**）
 
 > 第 1～3 版 Codex 判定需修正（`codex/codex_20261117_a2_v1_answer.md`、`_a2_v2_answer.md`、`_a2_v3_answer.md`）。第 6 版處理第 5 輪兩項：日期解析失敗事件退出逐日關係、只走 EVENT_LINK_UNRESOLVED、範圍內日子不得輸出「無官方紀錄」；HALT_END_UNKNOWN 限起點可解析。第 5 版處理第 4 輪四項：逐事件逐日關係表涵蓋所有分支（缺時間、開盤前復牌、收盤後開始、同日起復）、狀態列舉統一為五種、設限旗標改為可計算條件並修正終止排除觸發、未指派事件三類觸發與範圍明訂。第 4 版處理第 3 輪四項：事件連結改為確定步驟、停牌事實與保守限制分開並定義日狀態優先順序、`available` 須全年全市場、排除期間全部可確定產生（含轉板無中間交易日、日期無法解析）。第 3 版處理第 2 輪五項必修：觀測區段與證券身分分離、類別按日期判定、停牌時間與空值契約、衝突與排除規則（含觸發、起訖、解除）、涵蓋矩陣初始化。中間依使用者指示先完成 A1 遺留修正（Codex 第 8 輪判定可進入 A2）。
 > 第 2 版依第 1 輪四項「實作前必須修」重寫：
@@ -109,10 +109,10 @@
 
 令 S＝halt_start_date、R＝resume_date（resume_recorded=false 時不存在）。
 
-**日期解析失敗的事件（第 6 版，先於下表判定）**：只要 halt_start_date 解析失敗，或 esume_recorded=true 但 resume_date 解析失敗，事件就標 date_unparsable：
+**日期解析失敗的事件（第 6 版，先於下表判定）**：只要 halt_start_date 解析失敗，或 `resume_recorded=true` 但 resume_date 解析失敗，事件就標 `date_unparsable`：
 - 保留原始事實欄原文，不補值；**退出**下表 a～f 的逐日關係計算。
-- 只觸發第 7 節 EVENT_LINK_UNRESOLVED（**不**觸發 HALT_END_UNKNOWN），排除範圍依該列規則。
-- 落在該排除範圍內的日子：conflict_flags 加 unparsable_halt_event；日狀態照五種規則計算，但**不得**輸出 
+- 只觸發第 7 節 `EVENT_LINK_UNRESOLVED`（**不**觸發 `HALT_END_UNKNOWN`），排除範圍依該列規則。
+- 落在該排除範圍內的日子：`conflict_flags` 加 `unparsable_halt_event`；日狀態照五種規則計算，但**不得**輸出 `no_official_record_in_verified_scope`，若計算結果是它，一律改為 `coverage_unknown`。這樣不新增狀態，也不會被當成「無官方紀錄」。
 o_official_record_in_verified_scope，若計算結果是它，一律改為 coverage_unknown。這樣不新增狀態，也不會被當成「無官方紀錄」。
 
 | 情況 | 條件 | 事件對 D 的關係 |
