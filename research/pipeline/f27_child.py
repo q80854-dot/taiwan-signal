@@ -13,7 +13,46 @@ HOST = "www.twse.com.tw"
 PORT = 443
 GO_WAIT = 10.0
 _BAD_PATH = re.compile(r"(\\|//|;|/\.\.?(/|$))")
-CTL = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "taiwan-signal", "_guard")
+FOLDERID_PROGRAMDATA = "62AB5D82-FDC1-4DC3-A9DD-070D1D495D97"   # 整台電腦共用（不隨 Windows 帳號改變）
+FOLDERID_LOCALAPPDATA = "F1B32785-6FBA-4FCF-9D55-7B8E7F157091"   # 每個帳號各自一份（僅供診斷，不作控制目錄）
+
+
+def known_folder(folder_id):
+    """以 Windows 已知資料夾 API（SHGetKnownFolderPath）取得資料夾；不讀環境變數。"""
+    import ctypes, uuid
+    from ctypes import wintypes
+
+    class GUID(ctypes.Structure):
+        _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD), ("Data4", ctypes.c_ubyte * 8)]
+    g = GUID.from_buffer_copy(uuid.UUID(folder_id).bytes_le)
+    shell32 = ctypes.WinDLL("shell32"); ole32 = ctypes.WinDLL("ole32")
+    shell32.SHGetKnownFolderPath.argtypes = [ctypes.POINTER(GUID), wintypes.DWORD, wintypes.HANDLE, ctypes.POINTER(ctypes.c_void_p)]
+    shell32.SHGetKnownFolderPath.restype = ctypes.c_long
+    ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+    p = ctypes.c_void_p()
+    hr = shell32.SHGetKnownFolderPath(ctypes.byref(g), 0, None, ctypes.byref(p))
+    try:
+        if hr != 0 or not p.value:
+            raise OSError(f"SHGetKnownFolderPath 失敗（{hr}）")
+        return ctypes.wstring_at(p.value)
+    finally:
+        if p.value:
+            ole32.CoTaskMemFree(p)
+
+
+def local_appdata():
+    return known_folder(FOLDERID_LOCALAPPDATA)
+
+
+def control_root():
+    """F27 固定控制根目錄＝<ProgramData 已知資料夾>\\taiwan-signal：**整台電腦共用一份**控制狀態與請求鎖
+    （換 Windows 帳號也看得到前次的停止紀錄、未結案保留與核准；其他帳號依 ProgramData 預設權限不能改寫建立者的檔案 →
+    無法取得請求鎖或寫入 → 拒送）。環境變數 PROGRAMDATA 若有設定且與已知資料夾不一致 → 拒絕；不退回任何其他目錄。"""
+    base = known_folder(FOLDERID_PROGRAMDATA)
+    env = os.environ.get("PROGRAMDATA")
+    if env is not None and os.path.normcase(os.path.abspath(env)) != os.path.normcase(os.path.abspath(base)):
+        raise RuntimeError("PROGRAMDATA 環境變數與系統已知資料夾不一致")
+    return os.path.join(base, "taiwan-signal")
 TEST_DROP_HEAD = False          # 只有測試替身會設為 True（模擬標頭交付失敗）
 TEST_FAIL_BODY_WRITE = False    # 只有測試替身會設為 True（模擬本機暫存本文寫入失敗）
 TEST_FAIL_BODY_CLOSE = False    # 只有測試替身會設為 True（模擬本文檔關閉失敗）
@@ -23,6 +62,11 @@ TEST_AFTER_SEND_DELAY = 0.0     # 只有測試替身會設定（送出返回後�
 TEST_BODY_READ_DELAY = 0.0      # 只有測試替身會設定（讀完第一段本文後延遲：模擬跨截止）
 TEST_TCP_LOG_DELAY = 0.0        # 只有測試替身會設定（TCP 連線紀錄寫入時延遲：模擬寫檔跨過截止）
 TEST_AFTER_CUT = {}             # 只有測試替身會設定（{步驟: 秒}：該步驟的截止檢查通過後延遲，模擬檢查後被暫停）
+TEST_ALLOW_LOOPBACK = False     # 只有測試替身會設為 True（本機假伺服器在 127.0.0.1；正式一律要求公網位址）
+
+
+class NonGlobalAddress(Exception):
+    """解析結果不是公網位址（本機、私有、保留網段等）：不連線、停送。"""
 
 
 class LocalWriteError(Exception):
@@ -31,7 +75,10 @@ class LocalWriteError(Exception):
 BLOCK_MARK = ("captcha", "驗證碼", "存取被拒", "拒絕存取", "access denied", "too many requests", "rate limit", "just a moment",
               "attention required", "request rejected", "verify you are human", "請求過多", "存取遭拒")
 STRONG_MARK = ("challenge-platform", "cf_chl", "__cf_chl", "/cdn-cgi/challenge", "cf-challenge", "challenges.cloudflare.com")
-_MARK_BYTES = tuple(m.encode("utf-8") for m in BLOCK_MARK + STRONG_MARK)
+_MARK_BYTES_UTF8 = tuple(m.encode("utf-8") for m in BLOCK_MARK + STRONG_MARK)   # 比對前本文轉小寫（UTF-8 中文位元組皆 ≥0x80，不受影響）
+_MARK_BYTES_BIG5 = tuple(m.encode("big5") for m in BLOCK_MARK if any(ord(c) > 127 for c in m))   # 中文標記的 Big5 版本：以**原始位元組**比對
+# （Big5 第二位元組可能落在 0x41–0x5A〔英文大寫範圍〕，轉小寫會破壞字元，故不得先轉小寫）
+_MARK_BYTES = _MARK_BYTES_UTF8 + _MARK_BYTES_BIG5
 _TAIL = max(len(m) for m in _MARK_BYTES)
 
 
@@ -76,8 +123,8 @@ def wait_go():
 
 
 def authorized(token, ctl=None):
-    ctl = ctl or CTL
     try:
+        ctl = ctl or os.path.join(control_root(), "_guard")
         if os.path.exists(os.path.join(ctl, "f27_blocked.json")):
             return False
         items = json.load(open(os.path.join(ctl, "f27", "inflight.json"), encoding="utf-8"))["items"]
@@ -168,7 +215,9 @@ def run(wd, conn_factory, not_before=None, cutoff=None):
         if r <= 0:
             raise DeadlineError(f"{step}:remain")
         return max(0.001, min(base, r))
-    import socket, ssl, http.client
+    for k in ("SSL_CERT_FILE", "SSL_CERT_DIR"):      # 不讓環境變數加入額外的受信任憑證來源（匯入 ssl 之前清除）
+        os.environ.pop(k, None)
+    import socket, ssl, http.client, ipaddress
     job = json.load(open(os.path.join(wd, "job.json"), encoding="utf-8"))
     dns_log = os.path.join(wd, "dns_calls.log")
     inner = socket.getaddrinfo
@@ -209,6 +258,11 @@ def run(wd, conn_factory, not_before=None, cutoff=None):
         if not infos:
             raise OSError("解析無 IPv4 位址")
         af, st, pr, _, sa = infos[0]                   # 只連第一個位址一次（不回退到其他位址）
+        ip = ipaddress.ip_address(sa[0])
+        bad_addr = (not ip.is_global or ip.is_multicast or ip.is_reserved or ip.is_loopback or ip.is_link_local
+                    or ip.is_unspecified or ip.is_private)   # is_global 會放過部分多播網段（如 224.0.0.5），另行排除
+        if bad_addr and not (TEST_ALLOW_LOOPBACK and ip.is_loopback):
+            raise NonGlobalAddress(sa[0])              # 非公網位址：不連線
         def _tcp_log():
             with open(os.path.join(wd, "tcp_connects.log"), "a") as f:
                 f.write(f"{sa[0]}:{sa[1]}\n")
@@ -257,6 +311,27 @@ def run(wd, conn_factory, not_before=None, cutoff=None):
         _cut("before_response")                        # 截止後不開始讀回應
         sk.settimeout(_remain(conn.timeout, "before_response"))   # 讀標頭以截止前剩餘時間為上限
         resp = conn.getresponse()
+        if resp.headers.defects:                       # 標頭有解析缺陷（例如缺冒號的行）：不交付標頭，以無法解析停送
+            raise http.client.HTTPException(f"header defects: {[type(d).__name__ for d in resp.headers.defects][:5]}")
+        # 訊息框架（RFC 9112 §6.3）：任何框架不明確 → 不交付標頭，以無法解析停送
+        cls = resp.headers.get_all("Content-Length") or []
+        tes = resp.headers.get_all("Transfer-Encoding") or []
+        if tes and cls:
+            raise http.client.HTTPException("transfer-encoding and content-length both present")
+        if tes:
+            # 只接受 http.client 會實際啟用分塊解碼的寫法（單一欄、值不分大小寫恰為 chunked、無任何前後空白）
+            if len(tes) != 1 or tes[0].lower() != "chunked":
+                raise http.client.HTTPException(f"unsupported transfer-encoding: {tes[:3]!r}")
+        cl_val = None
+        if cls:
+            vals = {v.strip(" \t") for v in ",".join(cls).split(",")}   # 只去除 HTTP 允許的可選空白（SP、HTAB）
+            if len(vals) != 1 or not all(re.fullmatch(r"[0-9]{1,15}", v) for v in vals):
+                # 非純數字、多個相異值、或超過 15 位（遠大於讀取上限；也避開整數字串轉換上限）→ 框架不明確
+                raise http.client.HTTPException(f"invalid content-length: {[v[:20] for v in sorted(vals)[:3]]!r}")
+            try:
+                cl_val = int(next(iter(vals)))            # 驗證後的唯一長度：本文定界與短讀檢查一律用此值
+            except ValueError as e:                       # 理論上不會發生（已限 15 位）；保險起見一律走無法解析停送
+                raise http.client.HTTPException(f"content-length conversion: {type(e).__name__}")
         stage = "deliver_head"
         _say("RESP")
         head = {"status": resp.status, "reason": resp.reason, "headers": [[k, v] for k, v in resp.getheaders()], "utc": time.time()}
@@ -264,8 +339,9 @@ def run(wd, conn_factory, not_before=None, cutoff=None):
             _say("HEAD " + json.dumps(head, ensure_ascii=True))
         _local(lambda: _atomic(os.path.join(wd, "head.json"), head))
         stage = "body"
-        cap = int(job["max_bytes"]); n = 0; over = False
-        cl = resp.getheader("Content-Length")
+        cap = int(job["max_bytes"]); n = 0; over = False; over_length = False
+        lim = cap if cl_val is None else min(cap, cl_val)   # 有驗證後長度時，以其定界（不超過讀取上限）
+        cl = None if cl_val is None else str(cl_val)
         tail = b""; blocked = False
 
         def put(f, data):
@@ -283,19 +359,24 @@ def run(wd, conn_factory, not_before=None, cutoff=None):
           while True:
                 _cut("before_read")                       # 每次開始讀本文前檢查截止，並重算剩餘時間
                 sk.settimeout(_remain(conn.timeout, "before_read"))
-                chunk = resp.read1(min(65536, cap + 1 - n))
+                chunk = resp.read1(min(65536, lim + 1 - n))
                 if TEST_BODY_READ_DELAY and n == 0:
                     time.sleep(TEST_BODY_READ_DELAY)
                 if not chunk:
                     break
-                window = (tail + chunk).lower()           # 跨讀取區塊也能比對（保留前一塊尾端）
-                if any(m in window for m in _MARK_BYTES):
+                raw_w = tail + chunk                      # 跨讀取區塊也能比對（保留前一塊尾端的原始位元組）
+                window = raw_w.lower()
+                if any(m in window for m in _MARK_BYTES_UTF8) or any(m in raw_w for m in _MARK_BYTES_BIG5):
                     _say("BLOCK"); blocked = True     # 先回報（早於任何寫入），再盡力保存並停止讀取
                     put(f, chunk[:max(0, cap - n)]); n = min(cap, n + len(chunk))
                     break
-                tail = window[-_TAIL:]
-                if n + len(chunk) > cap:
-                    put(f, chunk[:cap - n]); n = cap; over = True
+                tail = raw_w[-_TAIL:]
+                if n + len(chunk) > lim:
+                    put(f, chunk[:lim - n]); n = lim
+                    if cl_val is not None and lim == cl_val:
+                        over_length = True            # 實收超過宣告長度：框架違反，不得視為完整
+                    else:
+                        over = True
                     break
                 put(f, chunk); n += len(chunk)
         finally:
@@ -305,14 +386,20 @@ def run(wd, conn_factory, not_before=None, cutoff=None):
                 f.close()
             except OSError as e:
                 raise LocalWriteError(f"close: {type(e).__name__}: {e}")
-        short = (not over) and cl is not None and cl.strip().isdigit() and n < int(cl)
+        short = ((not over) and cl_val is not None and n < cl_val) or over_length
         _local(lambda: _atomic(os.path.join(wd, "done.json"), {"bytes": n, "over_cap": over, "content_length": cl, "short_read": short or blocked,
-                                                                "blocked": blocked, "utc": time.time()}))
+                                                                "blocked": blocked, "over_length": over_length, "utc": time.time()}))
         _say("DONE")                                   # 完成（含本機紀錄都已落盤）的正面確認
     except DeadlineError as e:
         _say("ERR deadline")                           # 截止：未啟動該網路步驟
         try:
             _atomic(os.path.join(wd, "error.json"), {"kind": "deadline", "stage": stage, "step": str(e)})
+        except Exception:
+            _say("ERR local_write")
+    except NonGlobalAddress as e:
+        _say("ERR addr")
+        try:
+            _atomic(os.path.join(wd, "error.json"), {"kind": "addr", "stage": stage, "addr": str(e)})
         except Exception:
             _say("ERR local_write")
     except LocalWriteError as e:
@@ -329,9 +416,10 @@ def run(wd, conn_factory, not_before=None, cutoff=None):
         except Exception:
             _say("ERR local_write")                    # 錯誤紀錄寫不成也是本機寫入失敗 → 主程序停送
     except Exception as e:
-        _say("ERR io")
+        parse = stage == "await_response" and isinstance(e, http.client.HTTPException) and not isinstance(e, ConnectionError)
+        _say("ERR http_parse" if parse else "ERR io")  # 已收到伺服器資料但狀態列／標頭無法解析 → 停送（不當一般網路錯誤重試）
         try:
-            _atomic(os.path.join(wd, "error.json"), {"kind": "io", "stage": stage, "type": type(e).__name__, "msg": str(e)[:300]})
+            _atomic(os.path.join(wd, "error.json"), {"kind": "http_parse" if parse else "io", "stage": stage, "type": type(e).__name__, "msg": str(e)[:300]})
         except Exception:
             _say("ERR local_write")                    # 錯誤紀錄寫不成 → 不得當成可重試的一般網路錯誤
 

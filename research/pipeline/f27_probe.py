@@ -1,5 +1,5 @@
 """F27 階段 0：證交所官方終止上市名單探測（docs/research/F27_TWSE_DELIST_FETCH_PLAN_20261118.md，規劃第 11 版以後）。
-程式第 24 版：依 Codex 程式審查第 1–23 輪（codex/codex_20261118_f27_code_v1_*～v23_*）修正。
+程式第 29 版：依 Codex 程式審查第 1–28 輪與獨立第二審（codex/codex_20261118_f27_code_v1_*～v28_*）修正。
 **執行須使用者核准**（一次性核准紀錄 _approvals/f27_stage0.json，status=active，綁定資料根目錄）。一次只做一個網址（必要時含一次重試）。
 用法：
   python f27_probe.py status
@@ -26,6 +26,7 @@ CHILD = os.path.join(HERE, "f27_child.py")
 APPROVAL_ID = "F27_STAGE0"
 import f27_child as _CH                    # 封鎖標記單一來源（子程序讀取本文時即時比對）
 BLOCK_MARK, STRONG_MARK = _CH.BLOCK_MARK, _CH.STRONG_MARK
+PROBE_DIR = re.compile(r"probe_\d{8}T\d{6}Z_(?P<aid>[A-Za-z0-9_-]{2,40})")
 _RUN = {"id": None, "trip_failed": False}  # 本次執行的未結案標記與停止紀錄寫入失敗旗標
 _BAD_PATH = re.compile(r"(\\|//|;|/\.\.?(/|$))")
 
@@ -41,12 +42,19 @@ class Unknown(Exception):
 class Config:
     def __init__(self, data_dir=None, fixed_dir=None, approval_path=None, plan_doc=PLAN_DOC, test=None, child_script=CHILD,
                  pace=5.0, t_term=55.0, t_kill=58.0, deadline=60.0, retry_wait=10.0, max_bytes=5_242_880, socket_timeout=30.0,
-                 child_cutoff=None):
+                 child_cutoff=None, legacy_roots=None):
         if data_dir is None:
             import paths
             data_dir = paths.DATA
         self.data_root = os.path.normcase(os.path.abspath(data_dir))
-        fixed_dir = fixed_dir or os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "taiwan-signal")
+        if legacy_roots is None:
+            legacy_roots = []
+        if not fixed_dir:
+            try:
+                fixed_dir = _CH.control_root()             # ProgramData 已知資料夾（整台電腦共用）；環境變數不一致即拒絕
+                legacy_roots = list(legacy_roots) + [os.path.join(_CH.local_appdata(), "taiwan-signal")]   # 切換前的舊控制位置
+            except Exception as e:
+                raise Stop(f"固定控制目錄無法確認（{e}）：拒送")
         self.base = os.path.join(data_dir, "twse_pc", "delist_raw")
         self.ctl = os.path.join(fixed_dir, "_guard", "f27")
         self.guards = [os.path.join(data_dir, "_guard", "f27_blocked.json"), os.path.join(fixed_dir, "_guard", "f27_blocked.json")]
@@ -57,6 +65,7 @@ class Config:
         self.pace, self.t_term, self.t_kill, self.deadline = pace, t_term, t_kill, deadline
         self.retry_wait, self.max_bytes, self.socket_timeout = retry_wait, max_bytes, socket_timeout
         self.child_cutoff = t_term if child_cutoff is None else child_cutoff   # 放行後幾秒起子程序不得再啟動網路步驟
+        self.legacy_roots = list(legacy_roots)        # 舊控制位置（LocalAppData）：有任何 F27 狀態或無法確認 → 拒送
 
 
 def _utc():
@@ -426,7 +435,8 @@ class Job:
 def is_block_page(body, status=None):
     """任何狀態碼、含部分本文都檢查；強標記或一般標記出現在回應任何位置即判（§3.3「回應含封鎖頁標記即停送」）。"""
     t = body.decode("utf-8", "replace").lower()
-    return any(m in t for m in STRONG_MARK) or any(k in t for k in BLOCK_MARK)
+    return (any(m in t for m in STRONG_MARK) or any(k in t for k in BLOCK_MARK)
+            or any(m in body for m in _CH._MARK_BYTES_BIG5))         # 中文標記另比對 Big5 位元組
 
 
 def _spawn(cfg, wd, url_path, accept):
@@ -434,7 +444,8 @@ def _spawn(cfg, wd, url_path, accept):
     if cfg.test is not None:
         job["test"] = cfg.test                       # 只有測試替身子程序讀取；正式子程序不讀
     _atomic(os.path.join(wd, "job.json"), job)
-    proc = subprocess.Popen([sys.executable, "-I", cfg.child_script, wd], stdin=subprocess.PIPE,
+    exe = getattr(sys, "_base_executable", None) or sys.executable   # venv 的 python.exe 是轉向啟動器（PID 不是實際子程序）；子程序只用標準函式庫
+    proc = subprocess.Popen([exe, "-I", cfg.child_script, wd], stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     proc.lines = []; proc.pipe_eof = False; proc.pipe_err = None
 
@@ -469,7 +480,7 @@ def _pipe_state(proc):
                 bad = True
         elif ln in ("RESP", "BLOCK"):
             resp = True
-        elif ln == "DONE" or ln in ("ERR local_write", "ERR tls_verify", "ERR io", "ERR deadline"):
+        elif ln == "DONE" or ln in ("ERR local_write", "ERR tls_verify", "ERR io", "ERR deadline", "ERR http_parse", "ERR addr"):
             pass
         elif ln.startswith("HEAD "):
             try:
@@ -492,6 +503,9 @@ def head_stop(head):
     enc = ",".join(v for k, v in head.get("headers", []) if k.lower() == "content-encoding").strip().lower()
     if enc and enc != "identity":
         return "unexpected_content_encoding"          # 已要求 identity；壓縮本文無法檢查封鎖標記
+    te = ",".join(v for k, v in head.get("headers", []) if k.lower() == "transfer-encoding").strip().lower()
+    if te and te not in ("chunked", "identity"):
+        return "unexpected_transfer_encoding"         # 例如 gzip, chunked：http.client 不解分塊、本文為壓縮位元組，無法檢查封鎖標記
     if 300 <= st < 400:
         locs = [v for k, v in head.get("headers", []) if k.lower() == "location"]
         if len(locs) > 1:
@@ -642,6 +656,10 @@ def _classify(wd, head, stop, killed, lines=(), w=None):
         return "local_write_failed", True, False, "local_write_failed", body, True
     if pipe_err == "tls_verify":
         return "tls_verify_error", True, False, "tls_verify_error", body, partial
+    if pipe_err == "http_parse":
+        return "response_unparsable", True, False, "response_unparsable", body, True   # 伺服器有回應但無法解析：停送
+    if pipe_err == "addr":
+        return "non_global_address", True, False, "non_global_address", body, True     # 解析到非公網位址：停送
     if pipe_err == "deadline" and head is None:
         return "deadline_abort", True, True, None, body, True
     if pipe_err == "deadline" and head is not None and head["status"] < 400 and not (body and is_block_page(body, head["status"])):
@@ -650,6 +668,9 @@ def _classify(wd, head, stop, killed, lines=(), w=None):
         return "tls_verify_error", True, False, "tls_verify_error", body, partial
     if body and is_block_page(body, head.get("status") if head else None):
         return "block_page", True, False, "block_page", body, partial
+    if head is None and not killed and not any(ln == "DONE" or ln.startswith(("NET ", "ERR ")) for ln in lines):
+        # 子程序自行結束卻沒有任何回報（未授權、run 之前失敗等）：結果無法確認，停送（不當網路錯誤重試）
+        return "child_no_outcome", True, False, "child_no_outcome", body, True
     if head is None:
         return ("timeout" if killed else "io_error"), True, True, None, body, True
     st = head["status"]
@@ -663,6 +684,41 @@ def _classify(wd, head, stop, killed, lines=(), w=None):
     return "ok", False, False, None, body, False
 
 
+def legacy_f27_state(cfg):
+    """舊控制位置（控制目錄改到 ProgramData 之前的 LocalAppData）中的 F27 狀態：停止紀錄、控制子目錄、核准檔。
+    回傳存在者清單；無法確認 → Unknown。"""
+    found = []
+    for root in cfg.legacy_roots:
+        for p in (os.path.join(root, "_guard", "f27_blocked.json"), os.path.join(root, "_guard", "f27"),
+                  os.path.join(root, "_approvals", "f27_stage0.json")):
+            if exists_strict(p):
+                found.append(p)
+    return found
+
+
+def foreign_probe_dirs(cfg):
+    """TS_DATA 輸出資料夾中，核准 ID 不在本固定控制目錄登記檔內的探測輸出（＝別的控制目錄留下的前次跡象）。
+    任何無法確認 → Unknown。"""
+    if not exists_strict(cfg.base):
+        return []
+    reg_p = os.path.join(cfg.ctl, "approval_ids.json")
+    try:
+        ids = json.load(open(reg_p, encoding="utf-8"))["ids"] if exists_strict(reg_p) else []
+        names = os.listdir(cfg.base)
+    except Unknown:
+        raise
+    except Exception as e:
+        raise Unknown(f"輸出資料夾或登記檔無法確認：{type(e).__name__}")
+    out = []
+    for nm in names:
+        if not nm.startswith("probe_"):
+            continue
+        mt = PROBE_DIR.fullmatch(nm)
+        if not mt or mt.group("aid") not in ids:
+            out.append(nm)
+    return out
+
+
 def _gate(cfg, bucket, target=None, bound=None):
     """每次嘗試前（含重試）在鎖內重新確認全部狀態。回傳 (核准, 帳本)。"""
     try:
@@ -674,6 +730,20 @@ def _gate(cfg, bucket, target=None, bound=None):
         alive = {str(x.get("child_pid")): pid_alive(x.get("child_pid")) for x in items}
         trip(cfg, "unclosed_reservation", {"items": items, "child_alive": alive})
         raise Stop("發現未結案保留：封存停送（須使用者確認後解除）")
+    try:
+        lg = legacy_f27_state(cfg)
+    except Unknown as e:
+        trip(cfg, "legacy_state_unconfirmed", str(e)); raise Stop(f"舊控制位置的 F27 狀態無法確認（{e}）：封存停送")
+    if lg:
+        trip(cfg, "legacy_f27_state", lg)
+        raise Stop(f"舊控制位置有 F27 狀態（{lg[:3]}）：封存停送（須使用者確認遷移）")
+    try:
+        fp = foreign_probe_dirs(cfg)
+    except Unknown as e:
+        trip(cfg, "foreign_history_unconfirmed", str(e)); raise Stop(f"輸出資料夾前次跡象無法確認（{e}）：封存停送")
+    if fp:
+        trip(cfg, "foreign_probe_history", fp)
+        raise Stop(f"輸出資料夾有本控制目錄未登記的前次探測（{fp[:3]}）：封存停送（須使用者確認）")
     try:
         g = guards_present(cfg)
     except Unknown as e:
@@ -981,6 +1051,18 @@ def approve(cfg, approval_id, hours):
     try:
         if guards_present(cfg) or read_inflight(cfg):
             raise Stop("有停止紀錄或未結案保留，不寫核准")
+        try:
+            lg = legacy_f27_state(cfg)
+        except Unknown as e:
+            raise Stop(f"舊控制位置的 F27 狀態無法確認（{e}），不寫核准")
+        if lg:
+            raise Stop(f"舊控制位置有 F27 狀態（{lg[:3]}），不寫核准（須使用者確認遷移）")
+        try:
+            fp = foreign_probe_dirs(cfg)
+        except Unknown as e:
+            raise Stop(f"輸出資料夾前次跡象無法確認（{e}），不寫核准")
+        if fp:
+            raise Stop(f"輸出資料夾有本控制目錄未登記的前次探測（{fp[:3]}），不寫核准（須使用者確認）")
         if exists_strict(cfg.approval_path):
             old = json.load(open(cfg.approval_path, encoding="utf-8"))
             if old.get("status") == "active":
@@ -1026,7 +1108,10 @@ def status(cfg):
 
 
 def main(argv, config_factory=Config):
-    cfg = config_factory()
+    try:
+        cfg = config_factory()
+    except Stop as e:
+        print(f"停止：{e}"); return 3
     if cfg.test is not None or cfg.child_script != CHILD:
         raise SystemExit("正式執行不得帶測試設定或替身子程序")
     if len(argv) == 3 and argv[0] == "approve":

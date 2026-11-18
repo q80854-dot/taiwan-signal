@@ -27,6 +27,9 @@ def main():
     C.TEST_BODY_READ_DELAY = float(t.get("body_read_delay") or 0)
     C.TEST_TCP_LOG_DELAY = float(t.get("tcp_log_delay") or 0)
     C.TEST_AFTER_CUT = dict(t.get("after_cut") or {})
+    C.TEST_ALLOW_LOOPBACK = not t.get("enforce_global")
+    if t.get("force_no_outcome"):                      # 放行後不回報任何訊息即結束（模擬未授權或 run 之前失敗）
+        os._exit(0)
     import socket as _sk, http.client as _hc
     def _obs(name, real):                              # 觀測實際呼叫（呼叫入口記錄，驗收用）
         def w(*a, **k):
@@ -99,6 +102,9 @@ def main():
         if t.get("dns_delay"):
             time.sleep(float(t["dns_delay"]))
         r = real("127.0.0.1" if host == C.HOST else host, port, *a, **k)
+        if t.get("fake_addr") and host == C.HOST:        # 把第一個位址換成指定位址（驗證位址類型檢查；不會連線成功）
+            af, st, pr, cn, sa = r[0]
+            r = [(af, st, pr, cn, (t["fake_addr"], sa[1]))] + list(r)
         if t.get("multi_addr_dead") and host == C.HOST:  # 第一個位址不通（關閉的埠），第二個才是假伺服器
             af, st, pr, cn, sa = r[0]
             r = [(af, st, pr, cn, ("127.0.0.1", int(t["dead_port"])))] + list(r)
@@ -109,7 +115,8 @@ def main():
         if t.get("pre_dns_delay"):                     # 放行後、開始解析前的延遲（驗證節流以實際解析開始計）
             time.sleep(float(t["pre_dns_delay"]))
         if t.get("tls"):
-            return http.client.HTTPSConnection(C.HOST, int(t["port"]), timeout=timeout, context=C.make_ctx(cafile=t["cafile"]))
+            return http.client.HTTPSConnection(C.HOST, int(t["port"]), timeout=timeout,
+                                               context=C.make_ctx(cafile=None if t.get("tls_no_cafile") else t["cafile"]))
         return http.client.HTTPConnection(C.HOST, int(t["port"]), timeout=timeout)
     C.run(wd, factory, ent.get("not_before_mono"), cutoff)
 

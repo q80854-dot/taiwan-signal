@@ -91,6 +91,39 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(b"3\r\nabc\r\n"); self.wfile.flush()
                 time.sleep(1.6)
                 self.wfile.write(b"3\r\ndef\r\n0\r\n\r\n"); self.wfile.flush()
+            elif p == "/badstatus":                        # 狀態列無法解析（伺服器有回應）
+                self.wfile.write(b"XYZ garbage\r\n\r\n"); self.wfile.flush(); self.close_connection = True
+            elif p == "/bad_hdr503":                       # 合法狀態列 503，但有一行缺冒號的標頭
+                self.wfile.write(b"HTTP/1.1 503 Service Unavailable\r\nX-Bad-Header-Without-Colon\r\nContent-Length: 0\r\n\r\n")
+                self.wfile.flush(); self.close_connection = True
+            elif p == "/bad_cl":                           # 503＋無效 Content-Length
+                self.wfile.write(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: abc\r\n\r\n"); self.wfile.flush(); self.close_connection = True
+            elif p == "/dup_cl":                           # 503＋互相矛盾的重複 Content-Length
+                self.wfile.write(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 5\r\nContent-Length: 7\r\n\r\nhello"); self.wfile.flush(); self.close_connection = True
+            elif p == "/cl_nbsp":                          # 503＋Content-Length「0」後接 0xA0（HTTP 不允許的空白）
+                self.wfile.write(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\xa0\r\n\r\n"); self.wfile.flush(); self.close_connection = True
+            elif p == "/te_space_cl":                      # 503＋「chunked 」（尾端空白）＋Content-Length: 0，分塊本文含封鎖標記
+                self.wfile.write(b"HTTP/1.1 503 Service Unavailable\r\nTransfer-Encoding: chunked \r\nContent-Length: 0\r\n\r\n"
+                                 b"13\r\n<p>Access Denied</p>\r\n0\r\n\r\n"); self.wfile.flush(); self.close_connection = True
+            elif p == "/te_space_only":                     # 503＋「chunked 」（尾端空白），無 Content-Length
+                self.wfile.write(b"HTTP/1.1 503 Service Unavailable\r\nTransfer-Encoding: chunked \r\n\r\n0\r\n\r\n"); self.wfile.flush(); self.close_connection = True
+            elif p == "/te_ok_cl":                         # 503＋合法 chunked＋Content-Length 並存
+                self.wfile.write(b"HTTP/1.1 503 Service Unavailable\r\nTransfer-Encoding: chunked\r\nContent-Length: 0\r\n\r\n0\r\n\r\n"); self.wfile.flush(); self.close_connection = True
+            elif p == "/cl_huge403":                       # 403＋4,301 位數的 Content-Length
+                self.wfile.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: " + b"9" * 4301 + b"\r\n\r\n"); self.wfile.flush(); self.close_connection = True
+            elif p == "/cl_over":                          # 200＋Content-Length: 5，實際送 8 位元組後關閉
+                self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nabcdefgh"); self.wfile.flush(); self.close_connection = True
+            elif p == "/cl_dup_over":                      # 200＋Content-Length: 5, 5（相同重複），實際送 8 位元組
+                self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Length: 5, 5\r\n\r\nabcdefgh"); self.wfile.flush(); self.close_connection = True
+            elif p == "/te_chunked_ok":                    # 合法分塊回應（200）
+                self.wfile.write(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n"); self.wfile.flush(); self.close_connection = True
+            elif p == "/cl_dup_short":                     # 200＋Content-Length: 5, 5（相同重複），只送 3 位元組即關閉
+                self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Length: 5, 5\r\n\r\nabc"); self.wfile.flush(); self.close_connection = True
+            elif p == "/te_gzip":                          # Transfer-Encoding 非 chunked／identity
+                self.send_response(200); self.send_header("Transfer-Encoding", "gzip, chunked"); self.end_headers()
+                self.wfile.write(b"\x1f\x8b" + b"z" * 100); self.wfile.flush(); self.close_connection = True
+            elif p == "/big5block":                        # Big5 編碼的封鎖頁
+                self._send(200, "<html>存取被拒</html>".encode("big5"), [("Content-Type", "text/html; charset=big5")])
             elif p == "/partial_block":
                 self._slow(200, b"<html>" + b"x" * 3000 + b"/cdn-cgi/challenge")
             else:
@@ -150,6 +183,10 @@ def approve(cfg, aid, expires_s=86400, approved_s=-60, data_root=None, plan=None
                                   "expires_utc": (now + datetime.timedelta(seconds=expires_s)).isoformat()})
     if not os.path.exists(P.ledger_path(cfg, aid)):        # 比照 approve()：核准存在即有初始帳本
         P._atomic(P.ledger_path(cfg, aid), P.new_ledger(cfg, aid))
+    reg_p = os.path.join(cfg.ctl, "approval_ids.json")      # 比照 approve()：登記核准 ID
+    reg = json.load(open(reg_p, encoding="utf-8")) if os.path.exists(reg_p) else {"ids": []}
+    if aid not in reg["ids"]:
+        reg["ids"].append(aid); P._atomic(reg_p, reg)
 
 
 def stops(fn):
@@ -394,8 +431,12 @@ for _ in range(150):
                 cp = fl[0]["child_pid"]; break
     except Exception:
         pass
-dp.kill(); dp.wait(10); time.sleep(0.5)
-check(cp is not None and P.pid_alive(cp) is False, "主程序被強制結束 → Job Object 使子程序隨之終止")
+dp.kill(); dp.wait(10)
+for _ in range(50):                                   # TerminateProcess／Job 關閉為非同步：輪詢至多 5 秒確認子程序已退出
+    if cp is None or P.pid_alive(cp) is False:
+        break
+    time.sleep(0.1)
+check(cp is not None and P.pid_alive(cp) is False, "主程序被強制結束 → Job Object 使子程序隨之終止（5 秒內確認退出）")
 approve(cfg, "B2")
 h0 = HITS["*"]; m = stops(lambda: P.get(cfg, "data", U("/ok")))
 check(m is not None and guard_reason(cfg) == "unclosed_reservation" and HITS["*"] == h0 and ledger(cfg, "B2")["total"] == 0,
@@ -1432,6 +1473,204 @@ check(m is not None and guard_reason(cfg) == "termination_request_failed" and le
       and any("terminate" in e for e in rr[0].get("end_errors") or []),
       f"terminate 拋例外、子程序如期退出、無其他停送原因 → termination_request_failed 停送、只扣 1 次（不重試）")
 refused_without_request(cfg, "terminate 失敗（如期退出）後")
+shutil.rmtree(D, ignore_errors=True)
+
+# 81. 固定控制目錄：取自 Windows 已知資料夾 ProgramData（整台電腦共用，不隨帳號改變）；PROGRAMDATA 與之不一致 → 拒絕；
+#     未設定 → 仍用已知資料夾；與每帳號的 LocalAppData 不同
+kf = C.known_folder(C.FOLDERID_PROGRAMDATA)
+old_env = os.environ.get("PROGRAMDATA")
+try:
+    os.environ["PROGRAMDATA"] = os.path.join(tempfile.gettempdir(), "f27_fake_pd")
+    e81 = None
+    try:
+        C.control_root()
+    except RuntimeError as e:
+        e81 = str(e)
+    m81 = None
+    try:
+        P.Config(data_dir=tempfile.gettempdir())
+    except P.Stop as e:
+        m81 = str(e)
+    os.environ.pop("PROGRAMDATA", None)
+    r81 = C.control_root()
+finally:
+    if old_env is not None:
+        os.environ["PROGRAMDATA"] = old_env
+check(e81 is not None and m81 is not None and "固定控制目錄無法確認" in m81 and r81 == os.path.join(kf, "taiwan-signal")
+      and os.path.normcase(kf) == os.path.normcase(old_env or kf)
+      and os.path.normcase(kf) != os.path.normcase(C.local_appdata()),
+      "固定控制目錄取自 ProgramData 已知資料夾（整台電腦共用、非每帳號）：環境變數不一致 → 主程序與子程序都拒絕；未設定 → 仍用已知資料夾")
+def bad_cfg81():
+    raise P.Stop("固定控制目錄無法確認（注入）")
+check(P.main(["status"], config_factory=bad_cfg81) == 3,
+      "命令列：控制目錄無法確認 → 回傳停止碼 3（不送請求）")
+
+# 82. 輸出資料夾有本控制目錄未登記的前次探測（換控制目錄後的前次跡象）→ approve 與 get 皆拒絕
+D, cfg = env()
+os.makedirs(os.path.join(cfg.base, "probe_20261101T000000Z_OTHER1", "work_1"))
+h0 = HITS["*"]; w0 = _workdirs(cfg)
+m82 = stops(lambda: P.get(cfg, "data", U("/ok?fp82")))
+check(m82 is not None and "未登記的前次探測" in m82 and guard_reason(cfg) == "foreign_probe_history" and HITS["*"] == h0 and _workdirs(cfg) == w0,
+      "輸出資料夾有未登記核准 ID 的前次探測 → get 封存停送、0 個請求、未建立子程序")
+shutil.rmtree(D, ignore_errors=True)
+D, cfg = env(); os.remove(cfg.approval_path)
+os.makedirs(os.path.join(cfg.base, "probe_20261101T000000Z_OTHER2"))
+check(stops(lambda: P.approve(cfg, "NEW82", 1)) is not None and not os.path.exists(cfg.approval_path),
+      "輸出資料夾有未登記核准 ID 的前次探測 → approve 拒絕、不寫核准")
+shutil.rmtree(D, ignore_errors=True)
+
+# 83. 子程序放行後沒有任何回報就結束 → child_no_outcome 停送、不重試
+D, cfg = env(test={"force_no_outcome": True})
+h0 = HITS["*"]
+m = stops(lambda: P.get(cfg, "data", U("/ok?no83")))
+check(m is not None and guard_reason(cfg) == "child_no_outcome" and ledger(cfg)["total"] == 1 and HITS["*"] == h0,
+      "子程序無任何回報即結束 → child_no_outcome 停送、只扣 1 次（不重試）、0 個請求")
+refused_without_request(cfg, "子程序無回報後")
+shutil.rmtree(D, ignore_errors=True)
+
+# 84. 伺服器有回應但狀態列無法解析 → response_unparsable 停送、不重試
+D, cfg = env()
+m = stops(lambda: P.get(cfg, "data", U("/badstatus?b84")))
+check(m is not None and guard_reason(cfg) == "response_unparsable" and ledger(cfg)["total"] == 1,
+      "狀態列無法解析 → response_unparsable 停送、只扣 1 次（不重試）")
+refused_without_request(cfg, "回應無法解析後")
+shutil.rmtree(D, ignore_errors=True)
+
+# 85. Transfer-Encoding 非 chunked／identity → 停送；Big5 封鎖頁 → block_page
+D, cfg = env()
+m = stops(lambda: P.get(cfg, "data", U("/te_gzip?t85")))
+check(m is not None and guard_reason(cfg) == "response_unparsable" and ledger(cfg)["total"] == 1,
+      "Transfer-Encoding: gzip, chunked → 子程序在交付標頭前即判框架不明確（response_unparsable）停送、不重試")
+check(P.head_stop({"status": 200, "headers": [["Transfer-Encoding", "gzip, chunked"]]}) == "unexpected_transfer_encoding",
+      "主程序第二層：標頭若已交付，Transfer-Encoding 非 chunked／identity → unexpected_transfer_encoding")
+shutil.rmtree(D, ignore_errors=True)
+D, cfg = env()
+m = stops(lambda: P.get(cfg, "data", U("/big5block?t85")))
+check(m is not None and guard_reason(cfg) == "block_page" and ledger(cfg)["total"] == 1,
+      "Big5 編碼的封鎖頁（存取被拒）→ block_page 停送、不重試")
+rr85 = reqs(cfg)
+check(len(rr85) == 1 and rr85[0]["result"] == "stopped",
+      f"Big5 封鎖頁：子程序讀取時即自行偵測並經管道回報（result=stopped；主程序事後比對會是 block_page；實得 {[x['result'] for x in rr85]}）")
+check(P.is_block_page("<html>存取被拒</html>".encode("big5")) and P.is_block_page("<p>驗證碼</p>".encode("big5")),
+      "主程序事後比對也認得 Big5 編碼的中文封鎖標記（第二層）")
+shutil.rmtree(D, ignore_errors=True)
+
+# 86. 解析到非公網位址（127.0.0.1）且未放寬 → non_global_address 停送、connect() 0 次、不重試
+D, cfg = env(test={"enforce_global": True})
+h0 = HITS["*"]
+m = stops(lambda: P.get(cfg, "data", U("/ok?g86")))
+check(m is not None and guard_reason(cfg) == "non_global_address" and ledger(cfg)["total"] == 1 and calls(cfg, "connect_calls.log") == [0]
+      and HITS["*"] == h0,
+      "解析到非公網位址 → non_global_address 停送、connect() 0 次、只扣 1 次")
+shutil.rmtree(D, ignore_errors=True)
+
+# 88. 標頭有解析缺陷（狀態列合法 503、某行缺冒號）→ 不當 5xx 重試：response_unparsable 停送
+D, cfg = env()
+m = stops(lambda: P.get(cfg, "data", U("/bad_hdr503?h88")))
+check(m is not None and guard_reason(cfg) == "response_unparsable" and ledger(cfg)["total"] == 1,
+      "503＋缺冒號的標頭行 → response_unparsable 停送、只扣 1 次（不當 5xx 重試）")
+refused_without_request(cfg, "標頭缺陷後")
+shutil.rmtree(D, ignore_errors=True)
+
+# 89. 解析到多播位址（224.0.0.5，is_global 可能放過）→ non_global_address 停送、connect() 0 次
+D, cfg = env(test={"enforce_global": True, "fake_addr": "224.0.0.5"})
+m = stops(lambda: P.get(cfg, "data", U("/ok?mc89")))
+check(m is not None and guard_reason(cfg) == "non_global_address" and ledger(cfg)["total"] == 1 and calls(cfg, "connect_calls.log") == [0],
+      "解析到本地鏈路多播位址 224.0.0.5 → non_global_address 停送、connect() 0 次")
+shutil.rmtree(D, ignore_errors=True)
+
+# 90. 無效或互相矛盾的 Content-Length（503）→ 不當 5xx 重試：response_unparsable 停送
+for path, label in (("/bad_cl?c90", "無效 Content-Length"), ("/dup_cl?c90", "互相矛盾的重複 Content-Length")):
+    D, cfg = env()
+    m = stops(lambda: P.get(cfg, "data", U(path)))
+    check(m is not None and guard_reason(cfg) == "response_unparsable" and ledger(cfg)["total"] == 1,
+          f"503＋{label} → response_unparsable 停送、只扣 1 次（不當 5xx 重試）")
+    refused_without_request(cfg, f"{label}後")
+    shutil.rmtree(D, ignore_errors=True)
+
+# 92. 訊息框架：不允許的空白、TE 與 CL 並存、TE 非單純 chunked → response_unparsable 停送；合法分塊正常；相同重複長度的短讀不算完整
+for path, label in (("/cl_nbsp?f92", "Content-Length 含不換行空白"), ("/te_space_cl?f92", "Transfer-Encoding 尾端空白且與 Content-Length 並存"),
+                    ("/te_space_only?f92", "Transfer-Encoding 尾端空白（無 Content-Length）"), ("/te_ok_cl?f92", "合法 chunked 與 Content-Length 並存")):
+    D, cfg = env()
+    m = stops(lambda: P.get(cfg, "data", U(path)))
+    check(m is not None and guard_reason(cfg) == "response_unparsable" and ledger(cfg)["total"] == 1,
+          f"503＋{label} → response_unparsable 停送、只扣 1 次（不當 5xx 重試）")
+    refused_without_request(cfg, f"{label}後")
+    shutil.rmtree(D, ignore_errors=True)
+D, cfg = env()
+r92 = P.get(cfg, "data", U("/te_chunked_ok?f92"))[0]
+raw92 = gzip.open(os.path.join(cfg.base, ledger(cfg)["out_dir"], r92["raw_file"]), "rb").read()
+check(r92["result"] == "ok" and raw92 == b"hello", f"合法分塊回應 → 正常解碼（{r92['result']}、本文 {raw92!r}）")
+shutil.rmtree(D, ignore_errors=True)
+D, cfg = env()
+stops(lambda: P.get(cfg, "data", U("/cl_dup_short?f92")))
+r92b = reqs(cfg)[0]
+check(r92b["result"] != "ok" and r92b["partial"], f"Content-Length: 5, 5 但只收到 3 位元組 → 不算完整（{r92b['result']}、partial）")
+shutil.rmtree(D, ignore_errors=True)
+
+# 93. 超長 Content-Length（403 帶 4,301 位數）→ 不得變成可重試的 io_error：response_unparsable 停送、只扣 1 次
+D, cfg = env()
+m = stops(lambda: P.get(cfg, "data", U("/cl_huge403?h93")))
+check(m is not None and guard_reason(cfg) == "response_unparsable" and ledger(cfg)["total"] == 1,
+      "403＋超長 Content-Length → response_unparsable 停送、只扣 1 次（不被當 io_error 重試）")
+refused_without_request(cfg, "超長 Content-Length 後")
+shutil.rmtree(D, ignore_errors=True)
+# 以驗證後長度定界：實收超過宣告長度 → 不算完整（含 http.client 不定界的相同重複長度）
+for path, label in (("/cl_over?d93", "Content-Length: 5 實送 8 位元組"), ("/cl_dup_over?d93", "Content-Length: 5, 5 實送 8 位元組")):
+    D, cfg = env()
+    stops(lambda: P.get(cfg, "data", U(path)))
+    rr93 = reqs(cfg)
+    raw93 = gzip.open(os.path.join(cfg.base, ledger(cfg)["out_dir"], rr93[0]["raw_file"]), "rb").read() if rr93 else None
+    check(rr93 and rr93[0]["result"] != "ok" and rr93[0]["partial"] and raw93 == b"abcde",
+          f"{label} → 只保存宣告長度內 5 位元組、不算完整（{rr93[0]['result'] if rr93 else None}）")
+    shutil.rmtree(D, ignore_errors=True)
+
+# 91. 舊控制位置（LocalAppData）有 F27 狀態 → approve 拒絕、get 封存停送；無法確認亦拒絕
+for name, label in (("_guard/f27_blocked.json", "舊停止紀錄"), ("_guard/f27/inflight.json", "舊未結案檔"), ("_approvals/f27_stage0.json", "舊核准檔")):
+    D, cfg = env()
+    old = os.path.join(D, "old_lad", "taiwan-signal")
+    os.makedirs(os.path.dirname(os.path.join(old, name)), exist_ok=True)
+    open(os.path.join(old, name), "w").write("{}")
+    cfg.legacy_roots = [old]
+    h0 = HITS["*"]; w0 = _workdirs(cfg)
+    m = stops(lambda: P.get(cfg, "data", U("/ok?lg91")))
+    check(m is not None and "舊控制位置有 F27 狀態" in m and guard_reason(cfg) == "legacy_f27_state" and HITS["*"] == h0 and _workdirs(cfg) == w0,
+          f"舊控制位置有{label} → get 封存停送、0 個請求、未建立子程序")
+    shutil.rmtree(D, ignore_errors=True)
+D, cfg = env(); os.remove(cfg.approval_path)
+old = os.path.join(D, "old_lad", "taiwan-signal"); os.makedirs(os.path.join(old, "_guard", "f27"))
+cfg.legacy_roots = [old]
+check(stops(lambda: P.approve(cfg, "NEW91", 1)) is not None and not os.path.exists(cfg.approval_path), "舊控制位置有 F27 控制子目錄 → approve 拒絕、不寫核准")
+shutil.rmtree(D, ignore_errors=True)
+D, cfg = env()
+real_ex91 = P.exists_strict
+def ex91(p):
+    if "old_lad" in p:
+        raise P.Unknown(f"{p}：PermissionError（注入）")
+    return real_ex91(p)
+cfg.legacy_roots = [os.path.join(D, "old_lad", "taiwan-signal")]
+P.exists_strict = ex91
+try:
+    m = stops(lambda: P.get(cfg, "data", U("/ok?lg91b")))
+finally:
+    P.exists_strict = real_ex91
+check(m is not None and guard_reason(cfg) == "legacy_state_unconfirmed", "舊控制位置狀態無法確認 → 封存停送")
+shutil.rmtree(D, ignore_errors=True)
+check(os.path.normcase(P.Config(data_dir=tempfile.gettempdir()).legacy_roots[0]) == os.path.normcase(os.path.join(C.local_appdata(), "taiwan-signal")),
+      "正式設定的舊控制位置＝目前帳號的 LocalAppData\\taiwan-signal")
+
+# 87. 環境變數 SSL_CERT_FILE 指向測試 CA、未另給 cafile → 子程序清除該變數：測試 CA 不被信任 → TLS 驗證錯誤停送
+old_scf = os.environ.get("SSL_CERT_FILE")
+os.environ["SSL_CERT_FILE"] = os.path.join(CERTD, "ca.pem")
+try:
+    D, cfg = env(test={"tls": True, "port": TLS_GOOD_PORT, "cafile": os.path.join(CERTD, "ca.pem"), "tls_no_cafile": True})
+    m = stops(lambda: P.get(cfg, "data", U("/ok?scf87")))
+finally:
+    if old_scf is None:
+        os.environ.pop("SSL_CERT_FILE", None)
+    else:
+        os.environ["SSL_CERT_FILE"] = old_scf
+check(m is not None and guard_reason(cfg) == "tls_verify_error", "SSL_CERT_FILE 指向非系統 CA → 子程序清除、不信任 → tls_verify_error 停送")
 shutil.rmtree(D, ignore_errors=True)
 
 for s_ in (srv, TLS_GOOD, TLS_WRONG):
