@@ -17,3 +17,13 @@ secrets/
 *.sqlite
 *.sqlite3
 *.db
+
+# 2026-11-18：研究原始資料不進 Git（GitHub 單檔上限 100 MiB；原始資料存 D 槽＋雲端硬碟備份，
+# Git 只存資料清單與 SHA-256 指紋）。
+research/pit_raw/
+research/twse_raw/
+research/isin_raw/
+research/pit_parts/
+research/pit_probe/
+research/pit_upload/
+research/*.zip
