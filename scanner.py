@@ -207,11 +207,22 @@ class TWScanEngine:
             from signal_engine import fit_to_cash
             from config import ACCOUNT_BALANCE_TWD
             from risk_manager import open_risk_cap
-            _cash = ACCOUNT_BALANCE_TWD - sum((p.get("entry_price") or 0) * (p.get("suggested_shares") or p.get("suggested_lots") or 0)
-                                              for p in (active_positions or []))
+            # ★ 2026-11-27（週報 P1-1）：既有部位的股數改由 quantity 依 schema 解析（不再以 `or` 退回
+            # 單位不明的 suggested_lots）；任何一筆數量／進場價無法可信解析＝占用未知 → 拋例外走下方 fail-closed。
+            # 放空部位同樣以「進場價×股數」扣減可用現金（融券賣出所得不視為自由現金，保守口徑）。
+            from quantity import shares_or_raise
+            _cash, _used_risk = ACCOUNT_BALANCE_TWD, 0.0
+            for p in (active_positions or []):
+                _sh = shares_or_raise(p)
+                _px = float(p.get("entry_price") or 0)
+                if _sh > 0 and not (_px > 0):
+                    raise ValueError(f"部位 {p.get('id') or p.get('ticker')} 進場價無效（{p.get('entry_price')!r}），占用現金未知")
+                _cash -= _px * _sh
+                _rt = p.get("risk_twd")
+                # 缺 risk_twd 時以 股數×|進場−停損| 重算，不可當 0（否則低估已占用風險）
+                _used_risk += float(_rt) if _rt is not None else _sh * abs(_px - float(p.get("stop_loss") or 0))
             # 全部未平倉＋新單的停損風險合計上限：扣掉既有部位的停損風險後才是新單可用的額度
-            _risk_left = ACCOUNT_BALANCE_TWD * open_risk_cap() - sum(float(p.get("risk_twd") or 0)
-                                                                    for p in (active_positions or []))
+            _risk_left = ACCOUNT_BALANCE_TWD * open_risk_cap() - _used_risk
             _kept = []
             for _s in final_signals:
                 _before = _s.get("suggested_shares")
@@ -764,7 +775,14 @@ class TWScanEngine:
                         logger.info(f"_resolve_pending_signals: {ticker} 還原價比例 {_s:.4f}（除權息），K 棒已換回訊號當時價格單位")
                 sim_entry = next((b["open"] for b in bars if b.get("open")), None)
                 entry  = sim_entry or sig.get("entry_price") or sig.get("current_price") or 0
-                shares = sig.get("suggested_shares") or sig.get("suggested_lots") or 1  # 明確股數優先；suggested_lots 為歷史遺留欄位（實存股數）
+                # ★ 2026-11-27（週報 P1-1）：原本缺股數時以 `or 1` 捏造 1 股結算。改依 schema 解析；
+                # 無法可信解析者隔離（不結算、記錄原因），由下次掃描的資金檢查 fail closed 提示人工處理。
+                from quantity import resolve_shares as _resolve_shares
+                _qr = _resolve_shares(sig)
+                if not _qr.trusted or not _qr.shares:
+                    logger.error(f"_resolve_pending_signals: {sig.get('id')} {ticker} 數量無法解析（{_qr.status}：{_qr.reason}），隔離不結算")
+                    continue
+                shares = _qr.shares
                 if not bars or not entry:
                     continue
                 # ★ 2026-11-12：到期天數以「這筆訊號產生時記錄的」為準（raw_json.expire_days）；沒有紀錄的

@@ -148,9 +148,13 @@ def fit_to_cash(sig, cash, risk_left=None):
     （risk_left＝帳戶資金 × MAX_DAILY_RISK − 既有部位風險）。回傳調整後的 sig；放不下 1 股回傳 None。
     進場成本＝股數 × 進場價（未含手續費），確保所有追蹤部位的進場成本合計不超過帳戶資金。"""
     price = sig.get("entry_price") or sig.get("current_price") or 0
-    shares = int(sig.get("suggested_shares") or 0)
+    # ★ 2026-11-27（週報 P1-1）：數量或價格無法可信解析時 fail closed（原本原樣放行＝未經資金檢查即發出）。
+    import quantity as _q
+    _qr = _q.resolve_shares(sig, sig.get("qty_unit_schema") or _q.SCHEMA_ENGINE)
+    shares = _qr.shares if _qr.trusted else 0
     if price <= 0 or shares <= 0:
-        return sig
+        logger.warning(f"fit_to_cash：[{sig.get('ticker')}] 價格 {price}／數量 {_qr.status} {_qr.reason} 無效，不發")
+        return None
     rps = abs(price - (sig.get("stop_loss") or price))
     lim = math.floor(max(0.0, cash) / price)
     if risk_left is not None and rps > 0:
@@ -733,7 +737,7 @@ def generate_signal_tw(ticker, stock_info, tf_data, market_overview, inst_data=N
             "tp2_pct":round(abs(tp_info["tp2"]-price)/price*100,2),
             "tp3_pct":round(abs(tp_info["tp3"]-price)/price*100,2),
             "rr1":tp_info["rr1"],"rr2":tp_info["rr2"],"rr3":tp_info["rr3"],"exit_plan":tp_info["exit_plan"],
-            "suggested_shares":pos["shares"],"suggested_lots":pos["lots"],"risk_twd":pos["risk_twd"],"risk_pct":pos["risk_pct"],
+            "suggested_shares":pos["shares"],"suggested_lots":pos["lots"],"qty_unit_schema":"engine_v1","risk_twd":pos["risk_twd"],"risk_pct":pos["risk_pct"],
             "position_value":pos["position_value"],"roundtrip_cost":pos["roundtrip_cost"],"breakeven_pct":pos["breakeven_pct"],
             "adx_value":adx_val,"rsi_value":mtf["rsi_value"],"vol_ratio":vol_ratio,"atr":round(atr,2),
             "atr_pct":round(atr/price*100,2),"sl_atr":round(abs(price-sl)/atr,2) if atr else None,
