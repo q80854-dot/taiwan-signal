@@ -84,6 +84,8 @@ def test_portfolio_risk_basic():
         {"code": "2317", "suggested_lots": 2000, "entry_price": 100, "stop_loss": 95, "direction": "buy", "sector": "電子零組件業"},
         {"code": "2603", "suggested_lots": 1000, "entry_price": 200, "stop_loss": 210, "direction": "sell", "sector": "航運業"},
     ]
+    for r in rows:                     # 2026-11-27：DB 讀取邊界（with_share_units）標記的 schema
+        r["qty_unit_schema"] = "db_row_v1"
     out = rm.portfolio_risk(rows, balance=1_000_000)
     assert out["ok"] and out["n"] == 3
     # 最壞同時停損 = 1000*30 + 2000*5 + 1000*10 = 50000（5%）

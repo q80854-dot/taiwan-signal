@@ -74,7 +74,9 @@ def _pv(sig: Dict) -> float:
     pv = sig.get("position_value")
     if pv:
         return float(pv)
-    shares = sig.get("suggested_shares") or sig.get("suggested_lots") or 0
+    from quantity import resolve_shares          # 2026-11-27 週報 P1-1：依 schema 解析；不明者以 0 計（不捏造市值）
+    _qr = resolve_shares(sig)
+    shares = _qr.shares if _qr.trusted else 0
     price = sig.get("entry_price") or sig.get("current_price") or 0
     return float(shares) * float(price)
 

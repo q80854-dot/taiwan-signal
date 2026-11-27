@@ -9,6 +9,7 @@ import threading
 import pytz
 from datetime import datetime
 from typing import Dict, List
+from quantity import resolve_shares as _resolve_shares
 from config import CIRCUIT_BREAKER as CB, ACCOUNT_BALANCE_TWD, MAX_SIMULTANEOUS_POSITIONS, MAX_DAILY_RISK, MAX_PORTFOLIO_RISK, MAX_RISK_PER_TRADE
 
 logger = logging.getLogger(__name__)
@@ -261,7 +262,12 @@ def plan_rescale(open_rows: List[Dict], balance: float = None, max_positions: in
     cash, risk_left = bal, bal * (max_risk if max_risk is not None else MAX_DAILY_RISK)
     out = []
     for r in sorted(open_rows or [], key=lambda x: str(x.get("generated_at") or "")):
-        px = float(r.get("entry_price") or 0); sh = int(r.get("suggested_shares") or r.get("suggested_lots") or 0)
+        px = float(r.get("entry_price") or 0)
+        _qr = _resolve_shares(r)                      # 2026-11-27 週報 P1-1：依 schema 解析，不猜單位
+        if not _qr.trusted:
+            logger.error(f"rescale：訊號 {r.get('id')} 數量無法解析（{_qr.status}：{_qr.reason}），略過")
+            continue
+        sh = _qr.shares
         rps = abs(px - float(r.get("stop_loss") or px))
         if px <= 0 or sh <= 0:
             continue
@@ -449,9 +455,14 @@ def portfolio_risk(open_rows: List[Dict], balance: float = None) -> Dict:
     方向曝險、情境壓力測試。純唯讀分析、不下單。以開倉部位的 entry/stop/股數/方向/產業計算；
     市場情境採 beta=1 的簡化假設（部位隨大盤等比變動，明確標示），非精確個股 beta。"""
     bal = balance or ACCOUNT_BALANCE_TWD
-    rows = []
+    rows, unresolved = [], []
     for r in (open_rows or []):
-        sh = int(r.get("suggested_shares") or r.get("suggested_lots") or r.get("shares") or 0)
+        _qr = _resolve_shares(r) if (r.get("suggested_shares") is not None or r.get("suggested_lots") is not None) \
+            else _resolve_shares({"suggested_shares": r.get("shares")})
+        if not _qr.trusted:                       # 2026-11-27 週報 P1-1：不明數量不可默默略過＝低估風險，回報出來
+            unresolved.append({"id": r.get("id"), "code": r.get("code"), "status": _qr.status, "reason": _qr.reason})
+            continue
+        sh = _qr.shares
         px = float(r.get("entry_price") or r.get("entry") or 0)
         stop = float(r.get("stop_loss") or r.get("stop") or 0)
         if sh <= 0 or px <= 0:
@@ -463,7 +474,8 @@ def portfolio_risk(open_rows: List[Dict], balance: float = None) -> Dict:
     n = len(rows)
     pct = lambda v: (round(v / bal * 100, 1) if bal else 0.0)
     if n == 0:
-        return {"ok": True, "n": 0, "balance": round(bal, 0), "message": "目前無開倉部位"}
+        return {"ok": True, "n": 0, "balance": round(bal, 0), "message": "目前無開倉部位",
+                "qty_unresolved": unresolved}
     gross = sum(x["value"] for x in rows)
     long_v = sum(x["value"] for x in rows if x["direction"] == "buy")
     short_v = sum(x["value"] for x in rows if x["direction"] == "sell")
@@ -505,7 +517,7 @@ def portfolio_risk(open_rows: List[Dict], balance: float = None) -> Dict:
         flags.append(f"⚠️ 持倉 {n} 檔，超過同時上限 {MAX_SIMULTANEOUS_POSITIONS}")
     if sectors and sectors[0]["pct"] >= 50:
         flags.append(f"⚠️ 產業集中：{sectors[0]['sector']} 佔 {sectors[0]['pct']}%")
-    return {"ok": True, "n": n, "balance": round(bal, 0),
+    return {"ok": True, "n": n, "balance": round(bal, 0), "qty_unresolved": unresolved,
             "gross_exposure": round(gross, 0), "gross_pct": pct(gross),
             "long_pct": pct(long_v), "short_pct": pct(short_v), "net_pct": pct(long_v - short_v),
             "worst_case_loss": round(worst, 0), "worst_case_loss_pct": pct(worst),
