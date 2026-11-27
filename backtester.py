@@ -429,21 +429,10 @@ def _truncate_ohlcv_to_date(data: Optional[Dict], date_end: Optional[str]) -> Op
 def calc_tw_pnl(entry, close, direction, shares, days_held=0, code=None):
     # ★ 2026-10-09：納入滑價與放空借券費，貼近真實成交。買進成交略高、賣出略低（兩邊各 SLIPPAGE_RATE）；
     # 放空另依持有天數計入借券費。手續費／證交稅以「實際成交腳價」計算。
-    from config import SLIPPAGE_RATE, SHORT_BORROW_ANNUAL
-    if direction == "buy":
-        eff_entry = entry * (1 + SLIPPAGE_RATE); eff_exit = close * (1 - SLIPPAGE_RATE)
-        gross = (eff_exit - eff_entry) * shares
-        buy_leg, sell_leg = eff_entry, eff_exit
-    else:
-        eff_entry = entry * (1 - SLIPPAGE_RATE); eff_exit = close * (1 + SLIPPAGE_RATE)   # 放空：賣出開倉偏低、回補偏高
-        gross = (eff_entry - eff_exit) * shares
-        buy_leg, sell_leg = eff_exit, eff_entry
-    buy_fee  = max(MIN_COMMISSION, buy_leg * shares * COMMISSION_RATE)
-    sell_fee = max(MIN_COMMISSION, sell_leg * shares * COMMISSION_RATE)
-    from config import sell_tax_rate
-    sell_tax = sell_leg * shares * sell_tax_rate(code)        # 2026-11-13：ETF 0.1%、股票 0.3%
-    borrow   = sell_leg * shares * SHORT_BORROW_ANNUAL * max(days_held, 0) / 365 if direction == "sell" else 0
-    return round(gross - buy_fee - sell_fee - sell_tax - borrow, 0)
+    # ★ 2026-11-27（週報 P1-2）：改由共用成本引擎 costs.trade_cost（MODE_SIZED＝每腳最低手續費、
+    # 不取整，cost-sized-v1）計算；口徑與數值與原本手寫版完全相同（tests/test_cost_engine_1127.py 對照）。
+    import costs
+    return round(costs.trade_cost(entry, close, direction, shares, days_held, code, mode=costs.MODE_SIZED)["net"], 0)
 
 def _pnl_for(code):
     """綁定股票代號的 calc_tw_pnl（證交稅率依代號：ETF 0.1%、股票 0.3%），供分批出場模擬注入。"""

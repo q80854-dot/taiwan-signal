@@ -46,6 +46,8 @@ def test_plan_rescale_with_live_positions_fits_balance_and_risk():
         {"id": 4, "code": "2027", "entry_price": 50.6, "stop_loss": 48.73, "suggested_lots": 2964, "generated_at": "2026-10-26T08:03"},
         {"id": 5, "code": "2379", "entry_price": 778.0, "stop_loss": 724.36, "suggested_lots": 186, "generated_at": "2026-10-21T08:00"},
     ]
+    for r in rows:                     # 2026-11-27：正式路徑經 state_store.with_share_units 標記 schema（DB 列 suggested_lots＝股）
+        r["qty_unit_schema"] = "db_row_v1"
     plan = {p["id"]: p for p in plan_rescale(rows, balance=500000, max_positions=5, max_risk=0.06)}
     final = {r["id"]: plan[r["id"]]["after"] if r["id"] in plan else r["suggested_lots"] for r in rows}
     cost = sum(final[r["id"]] * r["entry_price"] for r in rows)

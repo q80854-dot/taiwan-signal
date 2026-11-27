@@ -256,10 +256,26 @@ def api_admin_export():
                             headers={"Content-Disposition": f'attachment; filename="{fn}"', "X-Rows": str(n)})
         if kind not in (None, "candidate", "rejected", "control", "matched") or status not in (None, "pending", "closed"):
             return jsonify({"error": "參數錯誤"}), 400
-        body, n = shadow.export_csv(kind, status)
-        fn = f"shadow_{kind or 'all'}_{status or 'all'}_{_core.datetime.now(_core.TZ_TAIPEI).strftime('%Y%m%d')}.csv"
+        # ★ 2026-11-27（週報 P2-5，站主 12/08 核准）：可選日期範圍（嚴格 YYYY-MM-DD）＋可重現性中繼資料
+        # （schema、截止時間、commit、筆數、SHA-256）。只放在回應標頭，不輸出 token／憑證／帳戶識別資料。
+        import os as _os, re as _re, hashlib as _hl
+        dfrom, dto = request.args.get("from") or None, request.args.get("to") or None
+        for _d in (dfrom, dto):
+            if _d is not None and not _re.fullmatch(r"\d{4}-\d{2}-\d{2}", _d):
+                return jsonify({"error": "日期格式須為 YYYY-MM-DD"}), 400
+        if dfrom and dto and dfrom > dto:
+            return jsonify({"error": "from 不可晚於 to"}), 400
+        body, n = shadow.export_csv(kind, status, dfrom, dto)
+        _now = _core.datetime.now(_core.TZ_TAIPEI)
+        fn = f"shadow_{kind or 'all'}_{status or 'all'}_{_now.strftime('%Y%m%d')}.csv"
         return Response(body, mimetype="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": f'attachment; filename="{fn}"', "X-Rows": str(n)})
+                        headers={"Content-Disposition": f'attachment; filename="{fn}"', "X-Rows": str(n),
+                                 "X-Schema-Version": shadow.EXPORT_SCHEMA_VERSION,
+                                 "X-Cutoff": _now.isoformat(timespec="seconds"),
+                                 "X-Date-Range": f"{dfrom or '-'}..{dto or '-'}",
+                                 "X-Commit": (_os.getenv("RENDER_GIT_COMMIT") or "unknown")[:40],
+                                 "X-Checksum-SHA256": _hl.sha256(body.encode("utf-8")).hexdigest(),
+                                 "Cache-Control": "no-store"})
     except Exception as e:
         _core.logger.error(f"api_admin_export: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
 

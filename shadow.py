@@ -1218,18 +1218,11 @@ def _entry_unfillable(row, bars):
 def _shadow_staged_pnl_factory(code=None):
     """回傳一個與 shadow 單次出場『同口徑』的 pnl_fn：滑價＋來回手續費＋證交稅＋（放空）借券費，
     唯張數相消、不套用每筆 20 元最低手續費（與既有 r_multiple 相同假設，兩軌才可直接比較）。"""
-    from config import COMMISSION_RATE, SLIPPAGE_RATE, SHORT_BORROW_ANNUAL, sell_tax_rate
-    TAX_RATE_SELL = sell_tax_rate(code)          # 2026-11-13：ETF 0.1%、股票 0.3%（code 未給＝股票稅率）
+    # ★ 2026-11-27（週報 P1-2）：改由共用成本引擎（MODE_RESEARCH＝cost-prop-v1）計算，數值與原手寫版相同。
+    import costs
 
     def _pnl(entry, exit_price, direction, shares, days_held=0):
-        buy = direction == "buy"
-        eff_in = entry * (1 + SLIPPAGE_RATE) if buy else entry * (1 - SLIPPAGE_RATE)
-        eff_out = exit_price * (1 - SLIPPAGE_RATE) if buy else exit_price * (1 + SLIPPAGE_RATE)
-        gross = (eff_out - eff_in) * shares if buy else (eff_in - eff_out) * shares
-        sell_leg = eff_out if buy else eff_in                       # 賣出腳的每股價（證交稅／借券基準）
-        cost = (eff_in * COMMISSION_RATE + eff_out * COMMISSION_RATE + sell_leg * TAX_RATE_SELL) * shares
-        borrow = sell_leg * shares * SHORT_BORROW_ANNUAL * max(0, days_held) / 365 if not buy else 0
-        return gross - cost - borrow
+        return costs.trade_cost(entry, exit_price, direction, shares, days_held, code, mode=costs.MODE_RESEARCH)["net"]
     return _pnl
 
 
@@ -1517,18 +1510,16 @@ def resolve_pending(max_rows=30000):
                 exitp = sim["exit_price"]
                 # ★ 2026-10-09：以「真實交易」為目標，淨 R 納入滑價、來回手續費＋證交稅、放空借券費，
                 # 與實盤 calc_tw_pnl 同一套口徑（唯張數相消、不套用每筆 20 元最低手續費）。
-                eff_fill = fill * (1 + SLIPPAGE_RATE) if buy else fill * (1 - SLIPPAGE_RATE)
-                eff_exit = exitp * (1 - SLIPPAGE_RATE) if buy else exitp * (1 + SLIPPAGE_RATE)
-                gross_r = (eff_exit - eff_fill) / risk if buy else (eff_fill - eff_exit) / risk
-                sell_leg = eff_exit if buy else eff_fill
-                cost_ps = eff_fill * COMMISSION_RATE + eff_exit * COMMISSION_RATE + sell_leg * sell_tax_rate(row.get("ticker"))
                 try:
                     days_held = max(0, (datetime.strptime(sim["exit_date"], "%Y-%m-%d")
                                         - datetime.strptime(row["bar_date"], "%Y-%m-%d")).days)
                 except Exception:
                     days_held = 0
-                borrow_ps = sell_leg * SHORT_BORROW_ANNUAL * days_held / 365 if not buy else 0
-                net_r = gross_r - (cost_ps + borrow_ps) / risk
+                # ★ 2026-11-27（週報 P1-2）：改由共用成本引擎（MODE_RESEARCH，cost-prop-v1）計每股淨損益 ÷
+                # 初始規劃風險；口徑與原手寫版相同（滑價＋來回手續費＋賣出腳證交稅＋放空借券費，無最低費）。
+                import costs
+                net_r = costs.net_r(fill, exitp, row["direction"], risk, 1, days_held,
+                                    row.get("ticker"), mode=costs.MODE_RESEARCH)
                 fields += ["status='closed'", "result=?", "exit_price=?", "exit_date=?", "r_multiple=?"]
                 vals += [sim["result"], exitp, sim["exit_date"], round(net_r, 3)]
                 # ★ 2026-11-09 Shadow 雙軌：另存 Champion Track（分批出場）淨 R，與單次出場 r_multiple 並列。
@@ -2234,8 +2225,24 @@ def expire_guard():
         return 25
 
 
-def export_csv(kind=None, status=None):
-    """匯出成 CSV（特徵攤平成欄位，UTF-8 BOM 方便 Excel 開啟）。供之後離線做大數據分析。"""
+EXPORT_SCHEMA_VERSION = "shadow-export-v2"   # 2026-11-27：加 CSV 公式注入防護、日期範圍、checksum 中繼資料
+
+
+def _csv_safe(v):
+    """★ 2026-11-27（週報 P2-5）：防 CSV formula injection——以 = + - @ Tab CR 開頭、且不是數字的字串，
+    前置單引號，Excel／Sheets 開啟時不會被當公式執行。數值與可解析為數字的字串（如 "-1.2"）不動。"""
+    if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        try:
+            float(v)
+            return v
+        except ValueError:
+            return "'" + v
+    return v
+
+
+def export_csv(kind=None, status=None, date_from=None, date_to=None):
+    """匯出成 CSV（特徵攤平成欄位，UTF-8 BOM 方便 Excel 開啟）。供之後離線做大數據分析。
+    date_from／date_to：bar_date 範圍（含端點，YYYY-MM-DD；呼叫端負責驗證格式）。"""
     ensure_table()
     from state_store import store
     q, args = "SELECT * FROM shadow_signals", []
@@ -2244,6 +2251,10 @@ def export_csv(kind=None, status=None):
         cond.append("kind=?"); args.append(kind)
     if status:
         cond.append("status=?"); args.append(status)
+    if date_from:
+        cond.append("bar_date>=?"); args.append(date_from)
+    if date_to:
+        cond.append("bar_date<=?"); args.append(date_to)
     if cond:
         q += " WHERE " + " AND ".join(cond)
     q += " ORDER BY bar_date,id"
@@ -2284,7 +2295,7 @@ def export_csv(kind=None, status=None):
     w = csv.writer(out)
     w.writerow(base + derived + ["f_" + k for k in fkeys])
     for x, f in zip(rows, parsed):
-        w.writerow([x.get(k) for k in base] + _derive(x, f) + [f.get(k) for k in fkeys])
+        w.writerow([_csv_safe(v) for v in [x.get(k) for k in base] + _derive(x, f) + [f.get(k) for k in fkeys]])
     return out.getvalue(), len(rows)
 
 

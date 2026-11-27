@@ -10,6 +10,7 @@ import threading
 import pytz
 from datetime import datetime
 from typing import Dict, List
+from quantity import resolve_shares as _resolve_shares
 from config import CIRCUIT_BREAKER as CB, ACCOUNT_BALANCE_TWD, MAX_SIMULTANEOUS_POSITIONS, MAX_DAILY_RISK, MAX_PORTFOLIO_RISK, MAX_RISK_PER_TRADE
 
 logger = logging.getLogger(__name__)
@@ -540,7 +541,12 @@ def plan_rescale(open_rows: List[Dict], balance: float = None, max_positions: in
     cash, risk_left = bal, bal * (max_risk if max_risk is not None else MAX_DAILY_RISK)
     out = []
     for r in sorted(open_rows or [], key=lambda x: str(x.get("generated_at") or "")):
-        px = float(r.get("entry_price") or 0); sh = int(r.get("suggested_shares") or r.get("suggested_lots") or 0)
+        px = float(r.get("entry_price") or 0)
+        _qr = _resolve_shares(r)                      # 2026-11-27 週報 P1-1：依 schema 解析，不猜單位
+        if not _qr.trusted:
+            logger.error(f"rescale：訊號 {r.get('id')} 數量無法解析（{_qr.status}：{_qr.reason}），略過")
+            continue
+        sh = _qr.shares
         rps = abs(px - float(r.get("stop_loss") or px))
         if px <= 0 or sh <= 0:
             continue
@@ -743,11 +749,16 @@ def portfolio_risk(open_rows: List[Dict], balance: float = None) -> Dict:
     方向曝險、情境壓力測試。純唯讀分析、不下單。以開倉部位的 entry/stop/股數/方向/產業計算；
     市場情境採 beta=1 的簡化假設（部位隨大盤等比變動，明確標示），非精確個股 beta。"""
     bal = balance or ACCOUNT_BALANCE_TWD
-    rows = []
+    rows, unresolved = [], []   # unresolved：2026-11-27 週報 P1-1 股數單位不明／衝突的部位
     no_stop = []      # ★ 2026-12-05 稽核 RISK-02：缺停損價的部位風險未知，不當 0 算進「最壞同時停損」而不揭露
     unpriced = []     # 缺股數或進場價、無法納入計算的部位（同樣要揭露，不可默默略過）
     for r in (open_rows or []):
-        sh = int(r.get("suggested_shares") or r.get("suggested_lots") or r.get("shares") or 0)
+        _qr = _resolve_shares(r) if (r.get("suggested_shares") is not None or r.get("suggested_lots") is not None) \
+            else _resolve_shares({"suggested_shares": r.get("shares")})
+        if not _qr.trusted:                       # 2026-11-27 週報 P1-1：不明數量不可默默略過＝低估風險，回報出來
+            unresolved.append({"id": r.get("id"), "code": r.get("code"), "status": _qr.status, "reason": _qr.reason})
+            continue
+        sh = _qr.shares
         px = float(r.get("entry_price") or r.get("entry") or 0)
         stop = float(r.get("stop_loss") or r.get("stop") or 0)
         if not stop:
@@ -762,14 +773,16 @@ def portfolio_risk(open_rows: List[Dict], balance: float = None) -> Dict:
     n = len(rows)
     pct = lambda v: (round(v / bal * 100, 1) if bal else 0.0)
     if n == 0:
-        if unpriced:
+        if unpriced or unresolved:
+            _uq = [str(u.get("code") or "") for u in unresolved]
+            _all = unpriced + _uq
             return {"ok": True, "n": 0, "balance": round(bal, 0), "unpriced": unpriced, "stop_missing": no_stop,
-                    "worst_case_incomplete": True,
-                    "message": f"有 {len(unpriced)} 筆開倉部位缺股數或進場價（{'、'.join(unpriced[:10])}），無法計算組合風險"
+                    "qty_unresolved": unresolved, "worst_case_incomplete": True,
+                    "message": f"有 {len(_all)} 筆開倉部位缺股數、股數單位不明或缺進場價（{'、'.join(_all[:10])}），無法計算組合風險"
                                + (f"；其中缺停損價：{'、'.join(no_stop[:10])}" if no_stop else "")
-                               + (f"；持倉 {len(unpriced)} 檔，超過同時上限 {MAX_SIMULTANEOUS_POSITIONS}"
-                                  if len(unpriced) > MAX_SIMULTANEOUS_POSITIONS else "")}
-        return {"ok": True, "n": 0, "balance": round(bal, 0), "message": "目前無開倉部位"}
+                               + (f"；持倉 {len(_all)} 檔，超過同時上限 {MAX_SIMULTANEOUS_POSITIONS}"
+                                  if len(_all) > MAX_SIMULTANEOUS_POSITIONS else "")}
+        return {"ok": True, "n": 0, "balance": round(bal, 0), "message": "目前無開倉部位", "qty_unresolved": []}
     gross = sum(x["value"] for x in rows)
     long_v = sum(x["value"] for x in rows if x["direction"] == "buy")
     short_v = sum(x["value"] for x in rows if x["direction"] == "sell")
@@ -807,16 +820,20 @@ def portfolio_risk(open_rows: List[Dict], balance: float = None) -> Dict:
         flags.append(f"⚠️ 最壞同時停損 {pct(worst)}%，高於每日風險上限 {round(MAX_DAILY_RISK*100,1)}%（接近組合風險警示門檻 {round(MAX_PORTFOLIO_RISK*100)}%）")
     if largest["value"] > single_cap:
         flags.append(f"⚠️ 單一部位 {largest.get('code')} 佔 {pct(largest['value'])}%，超過單檔上限 {pct(single_cap)}%")
-    if n + len(unpriced) > MAX_SIMULTANEOUS_POSITIONS:          # 檔數以全部開倉計（含缺資料、未納入金額試算的）
-        flags.append(f"⚠️ 持倉 {n + len(unpriced)} 檔，超過同時上限 {MAX_SIMULTANEOUS_POSITIONS}")
+    if n + len(unpriced) + len(unresolved) > MAX_SIMULTANEOUS_POSITIONS:   # 檔數以全部開倉計（含缺資料、股數不明、未納入金額試算的）
+        flags.append(f"⚠️ 持倉 {n + len(unpriced) + len(unresolved)} 檔，超過同時上限 {MAX_SIMULTANEOUS_POSITIONS}")
     if sectors and sectors[0]["pct"] >= 50:
         flags.append(f"⚠️ 產業集中：{sectors[0]['sector']} 佔 {sectors[0]['pct']}%")
     if unpriced:
         flags.append(f"⚠️ {len(unpriced)} 筆開倉部位缺股數或進場價（{'、'.join(unpriced[:10])}），未納入以下所有數字")
+    if unresolved:
+        flags.append(f"⚠️ {len(unresolved)} 筆開倉部位股數單位不明或資料衝突"
+                     f"（{'、'.join(str(u.get('code') or '') for u in unresolved[:10])}），未納入以下所有數字，實際風險未知")
     if no_stop:
         flags.append(f"⚠️ {len(no_stop)} 檔缺停損價（{'、'.join(no_stop[:10])}），最壞同時停損未含這些部位，實際風險未知")
-    return {"ok": True, "n": n, "balance": round(bal, 0),
-            "stop_missing": no_stop, "unpriced": unpriced, "worst_case_incomplete": bool(no_stop or unpriced),
+    return {"ok": True, "n": n, "balance": round(bal, 0), "qty_unresolved": unresolved,
+            "stop_missing": no_stop, "unpriced": unpriced,
+            "worst_case_incomplete": bool(no_stop or unpriced or unresolved),
             "gross_exposure": round(gross, 0), "gross_pct": pct(gross),
             "long_pct": pct(long_v), "short_pct": pct(short_v), "net_pct": pct(long_v - short_v),
             "worst_case_loss": round(worst, 0), "worst_case_loss_pct": pct(worst),
