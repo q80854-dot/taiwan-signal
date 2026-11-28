@@ -614,7 +614,8 @@ def _set_cookie(resp, name, value, ttl):
 _OPEN_PATHS = ("/api/me", "/healthz", "/health", "/auth/", "/api/public/")
 _OWNER_ONLY_GET = ("/api/health", "/api/settings", "/api/audit", "/api/diagnostics", "/api/admin/",
                    "/api/backtest", "/api/backfill", "/api/learning",
-                   "/api/analysis")   # 2026-11-14：外資門檻研究會在背景跑 5～8 分鐘，只限站主
+                   "/api/analysis",   # 2026-11-14：外資門檻研究會在背景跑 5～8 分鐘，只限站主
+                   "/api/watchlist")  # 2026-11-28 資安稽核：單人模式站主自選股（含 note），非站主不應讀；會員用 /api/my/watchlist
 DEFAULT_OWNER = "q80854@gmail.com,q80855@gmail.com"   # 2026-10-08：加入帳號擁有者 q80854；Render 若設了 OWNER_EMAILS 以其為準
 
 
@@ -735,9 +736,18 @@ def viewer_is_owner() -> bool:
         return False
 
 
-# 一般會員（外部測試者）看不到會透露站主本金的欄位：建議張數／股數、風險金額、損益金額
+# 一般會員（外部測試者）看不到會透露站主本金的欄位：建議張數／股數、風險金額、損益金額。
+# 設計哲學：隱藏「金額（TWD 絕對值）」，保留「比率（%）」。
+# 2026-11-28 全站資安稽核：補齊遺漏的金額絕對值欄位——帳戶聚合（long_market_value/long_cost/
+# cash_available/unrealized_pnl/cur_risk/short_notional/short_entry_notional）與訊號部位金額
+# （position_value/roundtrip_cost）。原本遺漏使非站主會員可由 cash_available+long_cost 直接得本金，
+# 或由 position_value÷(margin_pct/100) 反推本金。藏掉這些金額即切斷反推；margin_pct/risk_pct 為
+# 純比率、本身不洩漏本金故保留（與既有「會員看得到 risk_pct」設計一致）。純輸出過濾、不改任何數字。
 _PRIVATE_KEYS = {"suggested_lots", "suggested_shares", "risk_twd", "pnl_twd", "total_risk_twd", "loss_twd",
-                 "lots", "shares", "account_balance"}
+                 "lots", "shares", "account_balance",
+                 "position_value", "roundtrip_cost",
+                 "long_market_value", "long_cost", "cash_available", "unrealized_pnl",
+                 "cur_risk", "short_notional", "short_entry_notional"}
 _PRIVATE_PATHS = ("/api/state", "/api/signals", "/api/positions", "/api/autopsy", "/api/performance",
                   "/api/instruments/", "/api/events", "/api/signal_check/")
 

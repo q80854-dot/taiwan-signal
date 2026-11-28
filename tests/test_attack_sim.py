@@ -242,3 +242,33 @@ def test_watchlist_rejects_malformed_ticker(cl):
     _login(cl, sub="boss", email="boss@example.com")   # /api/watchlist 為站主專屬端點
     r = cl.post("/api/watchlist", json={"ticker": '2330"<x>', "name": "x"}, headers=H)
     assert r.status_code == 400
+
+
+# ───── 2026-11-28 全站資安稽核(機構級審查)：本金／部位金額遮蔽補齊（_PRIVATE_KEYS）─────
+def test_member_cannot_see_capital_or_position_value(cl):
+    """非站主會員 GET /api/positions：帳戶聚合與部位金額等會反推本金的欄位一律被移除。"""
+    _login(cl)  # 一般會員（email=tester，非站主 boss）
+    r = cl.get("/api/positions", headers=H)
+    assert r.status_code == 200
+    data = r.get_json()
+    assert "account_balance" not in data                      # 本金不外洩
+    acc = data.get("account") or {}
+    for k in ("cash_available", "long_cost", "long_market_value", "unrealized_pnl",
+              "cur_risk", "short_notional", "short_entry_notional"):
+        assert k not in acc, f"非站主不應看到帳戶欄位 {k}"
+
+
+def test_owner_still_sees_capital_fields(cl):
+    """站主 GET /api/positions：帳戶聚合欄位照常可見（遮蔽只對非站主）。"""
+    _login(cl, sub="boss", email="boss@example.com")
+    r = cl.get("/api/positions", headers=H)
+    assert r.status_code == 200
+    data = r.get_json()
+    assert "account_balance" in data
+    assert "cash_available" in (data.get("account") or {})
+
+
+def test_member_cannot_read_owner_watchlist(cl):
+    """非站主會員 GET /api/watchlist（站主單人自選股，含 note）→ 403；會員自選走 /api/my/watchlist。"""
+    _login(cl)
+    assert cl.get("/api/watchlist", headers=H).status_code == 403
