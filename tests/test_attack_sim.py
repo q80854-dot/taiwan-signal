@@ -214,3 +214,31 @@ def test_member_list_not_leaked(cl):
 def test_webhook_without_token_is_closed(cl, monkeypatch):
     r = cl.post("/webhook/", json={"message": {"chat": {"id": 1}, "text": "/start"}})
     assert r.status_code in (403, 404, 405)
+
+
+# ───────── 2026-11-28 全站資安稽核：單人模式自選股寫入的儲存型 XSS 消毒 ─────────
+def test_watchlist_write_scrubbed_against_stored_xss(cl):
+    """/api/watchlist 寫入的 name/note 會被消毒：移除 <>&"'\\ 與控制字元、限長，杜絕儲存型 XSS。"""
+    _login(cl, sub="boss", email="boss@example.com")   # /api/watchlist 為站主專屬端點
+    payload = {
+        "ticker": "2330.TW",
+        "code": "2330",
+        "name": '<img src=x onerror=alert(1)>台積電"x\'',
+        "note": "<script>alert(document.cookie)</script>" + ("A" * 400),
+    }
+    r = cl.post("/api/watchlist", json=payload, headers=H)
+    assert r.status_code == 200
+    row = [w for w in r.get_json()["watchlist"] if w.get("ticker") == "2330.TW"]
+    assert row, "寫入後應可讀回"
+    name, note = row[0].get("name", ""), row[0].get("note", "")
+    for bad in ("<", ">", '"', "'", "&", "\\"):
+        assert bad not in name, f"name 仍含危險字元 {bad!r}"
+        assert bad not in note, f"note 仍含危險字元 {bad!r}"
+    assert len(name) <= 40 and len(note) <= 200
+
+
+def test_watchlist_rejects_malformed_ticker(cl):
+    """畸形 ticker（含角括號／引號）直接 400，不進資料庫。"""
+    _login(cl, sub="boss", email="boss@example.com")   # /api/watchlist 為站主專屬端點
+    r = cl.post("/api/watchlist", json={"ticker": '2330"<x>', "name": "x"}, headers=H)
+    assert r.status_code == 400
