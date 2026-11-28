@@ -1997,6 +1997,15 @@ def api_econ_calendar():
         logger.warning(f"api_econ_calendar: {e}")
         return jsonify({"error": str(e)}), 500
 
+# ── 2026-11-28 全站資安稽核：自選股寫入消毒（防儲存型 XSS；只清輸入、不改既有正常行為）──
+_WL_TICKER_RE = _re.compile(r"^[0-9A-Za-z][0-9A-Za-z.\-]{0,15}$")
+
+def _wl_scrub(v, limit: int) -> str:
+    """自由文字欄位（名稱／備註）消毒：移除控制字元與 HTML/屬性危險字元、收斂空白、限長。"""
+    s = _re.sub(r"[\x00-\x1f\x7f]", "", str(v or ""))
+    s = _re.sub(r"[<>&\"'\\]", "", s)
+    return _re.sub(r"\s+", " ", s).strip()[:limit]
+
 @app.route("/api/watchlist", methods=["GET", "POST", "DELETE"])
 def api_watchlist():
     from state_store import store
@@ -2005,8 +2014,13 @@ def api_watchlist():
     j = request.get_json(silent=True) or {}
     t = (j.get("ticker") or request.args.get("ticker") or "").strip()
     if not t: return jsonify({"error": "ticker required"}), 400
+    if not _WL_TICKER_RE.match(t):
+        return jsonify({"error": "invalid ticker"}), 400
     if request.method == "POST":
-        store.watchlist_add(t, j.get("code", ""), j.get("name", ""), j.get("note", ""))
+        code = _re.sub(r"[^0-9A-Za-z]", "", str(j.get("code") or ""))[:8]
+        name = _wl_scrub(j.get("name"), 40)
+        note = _wl_scrub(j.get("note"), 200)
+        store.watchlist_add(t, code, name, note)
     else:
         store.watchlist_remove(t)
     return jsonify({"watchlist": store.watchlist_get()})
