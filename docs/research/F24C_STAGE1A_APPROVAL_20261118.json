@@ -1,0 +1,13 @@
+{
+ "approval_id": "F24C_STAGE1A",
+ "scope_doc": "docs/research/F24C_STAGE1_SCOPE_20261118.md",
+ "scope_sha256_lf": "b59b9812605353ca75914d6bcd8b5294b3f65a553643d9525d717b6670f784f9",
+ "scope_commit": "59eeffb",
+ "user_confirmation": "2026-11-18 使用者在對話中回覆：『核准 1a』",
+ "approved_utc": "2026-11-17T17:36:23.400275+00:00",
+ "expires_utc": "2026-11-24T17:36:23.400275+00:00",
+ "max_requests": 8,
+ "host": "data.gov.tw",
+ "consumed": false,
+ "consumed_utc": null
+}

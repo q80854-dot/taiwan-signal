@@ -6,12 +6,15 @@ $env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"; [Console]::OutputEncodin
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $log = Join-Path $env:TS_DATA "_backup\daily.log"
 New-Item -ItemType Directory -Force -Path (Split-Path $log) | Out-Null
-$failed = @(); $skipped = @()
+$failed = @(); $skipped = @(); $tpexBlocked = $false
 foreach ($s in @("fm_daily.py", "tpex_daily.py", "tpex_extra.py", "tpex_chips.py")) {
+    # F22（2026-11-17）：任一櫃買程式回報封鎖（結束碼 3）→ 其餘櫃買程式本次不執行
+    if ($tpexBlocked -and $s -like "tpex_*") { "===== $(Get-Date -Format s) 跳過 $s（櫃買封鎖停止中）" | Out-File $log -Append -Encoding utf8; $skipped += "$s（櫃買封鎖停止）"; continue }
     $busy = Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -like "*$s*" }
     if ($busy) { "===== $(Get-Date -Format s) 跳過 $s（正在執行中）" | Out-File $log -Append -Encoding utf8; $skipped += $s; continue }
     "===== $(Get-Date -Format s) 開始 $s" | Out-File $log -Append -Encoding utf8
     python (Join-Path $Here $s) 2>&1 | ForEach-Object { "$_" } | Out-File $log -Append -Encoding utf8
+    if ($LASTEXITCODE -eq 3 -and $s -like "tpex_*") { $tpexBlocked = $true }
     if ($LASTEXITCODE -ne 0) { $failed += "$s（結束碼 $LASTEXITCODE）" }
 }
 "===== $(Get-Date -Format s) 備份" | Out-File $log -Append -Encoding utf8

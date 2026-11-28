@@ -57,6 +57,20 @@ def enabled() -> bool:
     return bool(client_id() and _client_secret())
 
 
+def _in_production() -> bool:
+    """是否跑在 Render 正式環境（平台會注入 RENDER／RENDER_SERVICE_ID）。本機／單人研究環境沒有這些變數。"""
+    return bool(os.environ.get("RENDER") or os.environ.get("RENDER_SERVICE_ID"))
+
+
+def login_misconfigured_in_prod() -> bool:
+    """★ 資安（2026-11-28 全站稽核）：正式環境本應啟用 Google 登入，卻偵測不到設定，
+    且操作者並未明確以 REQUIRE_LOGIN=0 關閉登入 → 判定為「登入設定意外遺失」。
+    此情況一律 fail-closed（擋下、非全開），避免環境變數誤刪／金鑰失效時後台對外全開。
+    本機（無 RENDER）、正常正式站（enabled()=True）、刻意關登入（REQUIRE_LOGIN=0）皆不受影響。"""
+    return (_in_production() and not enabled()
+            and os.environ.get("REQUIRE_LOGIN", "1").strip() != "0")
+
+
 def _key() -> bytes:
     base = os.environ.get("SESSION_SECRET", "").strip() or _client_secret()
     return hashlib.sha256(("taiwan-signal-members-v1|" + base).encode()).digest()
@@ -645,6 +659,16 @@ def gate():
     登入功能未設定時完全不鎖；環境變數 REQUIRE_LOGIN=0 可暫時關閉登入牆。"""
     try:
         if not enabled():
+            # ★ 資安（2026-11-28）：正式環境登入設定意外遺失 → 受保護的 /api/ 一律擋下（503），
+            # 不讓「沒設定登入」把整個後台對外全開。開放路徑（/api/me、/api/public、/healthz）與
+            # 靜態頁照常，方便操作者診斷與還原設定。本機／刻意關登入不受影響。
+            if login_misconfigured_in_prod():
+                pp = request.path
+                if pp.startswith("/api/") and not pp.startswith(_OPEN_PATHS):
+                    r = jsonify({"error": "登入設定遺失，服務暫時停用", "login_required": True})
+                    r.status_code = 503
+                    r.headers["Cache-Control"] = "no-store"
+                    return r
             return None
         p = request.path
         # CSRF 第二道防線：會改變資料的請求若帶有 Origin，必須與本站相同（SameSite=Lax 之外再擋一層）
@@ -702,6 +726,9 @@ def viewer_is_owner() -> bool:
     避免「沒設定登入」被當成「所有人都是站主」。預設值保持現狀、不會把既有單人使用者鎖在門外。"""
     try:
         if not enabled() or os.environ.get("REQUIRE_LOGIN", "1").strip() == "0":
+            # ★ 資安（2026-11-28）：正式環境登入設定意外遺失時 fail-closed（不把「沒設定」當成「所有人都是站主」）。
+            if login_misconfigured_in_prod():
+                return False
             return os.environ.get("OWNER_FAIL_OPEN", "1").strip() != "0"
         return is_owner(current_member())
     except Exception:

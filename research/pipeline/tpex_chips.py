@@ -26,9 +26,11 @@ import cal_util   # 2026-11-16：日曆與截止日改為共用，讓每日增�
 DAYS = [d for d in cal_util.trading_days() if "2008-01-02" <= d <= cal_util.last_closed_day()]
 
 
+import tpex_guard   # F22：所有櫃買請求經共用守門（tpex_guard.py）
+
+
 def get(url):
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"}), timeout=60) as r:
-        return r.read()
+    return tpex_guard.open_json(url)
 
 
 def log(rec):
@@ -63,6 +65,7 @@ def fetch_delisted():
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
     stamp = now.strftime("%Y%m%dT%H%M%S")
     fail = 0
+    tpex_guard.check()                                       # 有停止紀錄 → 不送請求
     for y in range(now.year, 1999, -1):
         vers = sorted(k for k, r in man.last.items() if k.startswith(f"delist_{y}__F") and r.get("ok"))
         due = y >= now.year - 1 or not vers or \
@@ -81,6 +84,12 @@ def fetch_delisted():
                 else:
                     store.write_raw(RAW, name, body); rec.update(ok=True, state="validated", rows=len(json.loads(body)["data"]))
                 break
+            except (tpex_guard.Blocked, tpex_guard.TooManyFailures) as e:   # 不重試；先記 manifest 再往上丟
+                try:
+                    rec.update(state="blocked_stop" if isinstance(e, tpex_guard.Blocked) else "failure_stop", msg=str(e)[:200]); man.append(rec)
+                except Exception:
+                    pass
+                raise
             except Exception as e:
                 rec.update(state="failed", msg=str(e)[:200]); time.sleep(PACE * (3 + i * 3))
         man.append(rec); fail += not rec["ok"]
@@ -106,14 +115,18 @@ def fetch_delisted():
     return fail
 
 
-if __name__ == "__main__":
+def main():
     import spec, store, tpex_fetch, locks
     with locks.held(locks.dir_lock(OUT)):                 # 整個執行期間持有資料夾鎖
         f1 = fetch_delisted()
         args = sys.argv[1:]
         if args == ["delist"]:                            # 只更新終止上櫃名單（建母體快照前先跑這個）
-            sys.exit(1 if f1 else 0)
+            return 1 if f1 else 0
         kinds = args or list(spec.TPEX["tpex_chips"])
         man = store.Manifest(MAN)
         f2 = tpex_fetch.run(RAW, man, {k: spec.TPEX["tpex_chips"][k] for k in kinds}, DAYS, PACE)
-    sys.exit(1 if (f1 or f2) else 0)
+    return 1 if (f1 or f2) else 0
+
+
+if __name__ == "__main__":
+    tpex_guard.main_wrapper(main)                         # 封鎖 → 結束碼 3

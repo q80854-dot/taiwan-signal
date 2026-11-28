@@ -4,8 +4,8 @@
 驗證：stat＝ok、回應日期＝查詢日、有資料時表格日期（民國）＝查詢日、totalCount＝實際列數、恰好一張表符合標題。
 狀態：validated（有資料）／empty_unresolved（全部表格皆 0 列，原樣保存；不等於確認無資料）／failed。
 已完成＝檔案＋manifest ok＋SHA-256＋重新驗證通過（store.check_existing）；不合格者隔離後重抓。UA 固定、低頻。"""
-import json, time, hashlib, datetime, urllib.request
-import store, tpex_ssl  # noqa: F401  tpex_ssl：櫃買憑證與 Python 3.13+ 嚴格模式相容（仍完整驗證憑證）
+import json, time, hashlib, datetime
+import store, tpex_ssl  # tpex_ssl：櫃買憑證與 Python 3.13+ 嚴格模式相容（仍完整驗證憑證）
 
 UA = "taiwan-signal-research/1.0 (personal research; low rate)"
 API = "https://www.tpex.org.tw/www/zh-tw/"
@@ -18,6 +18,12 @@ CONTRACT = {   # kind: (端點, 表格標題, 已知欄位數)
     "margin": ("margin/balance?date={d}&response=json", "上櫃股票融資融券餘額", {20}),
     "sbl": ("margin/sbl?date={d}&response=json", "信用額度總量管制餘額表", {15}),
 }
+
+
+# ---- 封鎖即停（F22）：所有請求經 tpex_guard.open_json（規則見 tpex_guard.py）。以下名稱保留供既有程式引用。
+import tpex_guard
+Blocked, TooManyFailures = tpex_guard.Blocked, tpex_guard.TooManyFailures
+guard_check, open_json = tpex_guard.check, tpex_guard.open_json
 
 
 def check(kind, d, body):
@@ -67,8 +73,7 @@ def fetch_day(raw, man, kind, d, pace):
     rec = {"name": name, "kind": kind, "date": d, "url": url, "source": "TPEx official", "ok": False, "requeued_because": why}
     for i in range(4):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"}), timeout=60) as r:
-                body = r.read()
+            body = tpex_guard.open_json(url)
             err, info = check(kind, d, body)
             rec.update(info, sha256=hashlib.sha256(body).hexdigest(), fetched_utc=store.now_utc())
             if err:
@@ -78,6 +83,12 @@ def fetch_day(raw, man, kind, d, pace):
                 # 未知版面：原始回應照存（ok），但狀態 layout_review，QC 不算已驗證可用（Codex 第 3 輪 #7）
                 rec.update(ok=True, state=("layout_review" if info.get("layout_new") else "validated") if info.get("rows") else "empty_unresolved")
             break
+        except (tpex_guard.Blocked, tpex_guard.TooManyFailures) as e:   # 不重試；先記 manifest（失敗也不掩蓋原因）再往上丟
+            try:
+                rec.update(state="blocked_stop" if isinstance(e, tpex_guard.Blocked) else "failure_stop", msg=str(e)[:200]); man.append(rec)
+            except Exception:
+                pass
+            raise
         except Exception as e:
             rec.update(state="failed", msg=str(e)[:200]); time.sleep(pace * (3 + i * 3))
     man.append(rec)
@@ -86,10 +97,11 @@ def fetch_day(raw, man, kind, d, pace):
 
 def run(raw, man, kinds_start, days, pace):
     """kinds_start：{kind: 起始日}。由新到舊；回傳失敗數。"""
+    tpex_guard.check()                                       # 有停止紀錄 → 整批不執行
     todo = [(k, d) for d in reversed(days) for k, s in kinds_start.items() if d >= s]
     n = fail = 0
     for k, d in todo:
-        r = fetch_day(raw, man, k, d, pace)
+        r = fetch_day(raw, man, k, d, pace)                  # Blocked／TooManyFailures 不攔，直接中止整批
         if r is None:
             continue
         n += 1; fail += not r["ok"]

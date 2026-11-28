@@ -57,3 +57,52 @@ def test_gate_fail_closed_allows_open_paths(monkeypatch):
     with app_module.app.test_request_context("/api/me", method="GET"):
         resp = members.gate()
     assert resp is None
+
+
+# ───────── 2026-11-28 全站資安稽核：正式環境登入設定意外遺失時 fail-closed ─────────
+def _clear_login(mp):
+    mp.delenv("GOOGLE_CLIENT_ID", raising=False)
+    mp.delenv("GOOGLE_CLIENT_SECRET", raising=False)
+    mp.delenv("OWNER_FAIL_OPEN", raising=False)
+    mp.delenv("REQUIRE_LOGIN", raising=False)
+    members._ready["ok"] = False
+
+
+def test_prod_login_missing_owner_fail_closed(monkeypatch):
+    # 正式環境（RENDER 存在）＋Google 登入偵測不到＋未明確關登入 → 站主判定 fail-closed
+    _clear_login(monkeypatch)
+    monkeypatch.setenv("RENDER", "true")
+    assert members.login_misconfigured_in_prod() is True
+    assert members.viewer_is_owner() is False            # 不再把「沒設定」當成「所有人都是站主」
+
+
+def test_prod_login_missing_gate_blocks_protected(monkeypatch):
+    _clear_login(monkeypatch)
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-xxx")
+    with app_module.app.test_request_context("/api/learning/models", method="GET"):
+        resp = members.gate()
+    assert resp is not None and resp.status_code == 503   # 後台端點被擋下，不對外全開
+    # 開放路徑仍可用（方便診斷與還原設定）
+    with app_module.app.test_request_context("/api/me", method="GET"):
+        assert members.gate() is None
+
+
+def test_local_single_user_unchanged(monkeypatch):
+    # 本機／單人研究環境（無 RENDER）：維持現狀＝視為站主、不設牆，不鎖人
+    _clear_login(monkeypatch)
+    monkeypatch.delenv("RENDER", raising=False)
+    monkeypatch.delenv("RENDER_SERVICE_ID", raising=False)
+    assert members.login_misconfigured_in_prod() is False
+    assert members.viewer_is_owner() is True
+    with app_module.app.test_request_context("/api/learning/models", method="GET"):
+        assert members.gate() is None
+
+
+def test_prod_deliberate_login_off_unchanged(monkeypatch):
+    # 正式環境但操作者「刻意」以 REQUIRE_LOGIN=0 關閉登入 → 不視為意外，維持原行為（不強制擋下）
+    _clear_login(monkeypatch)
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("REQUIRE_LOGIN", "0")
+    assert members.login_misconfigured_in_prod() is False
+    with app_module.app.test_request_context("/api/learning/models", method="GET"):
+        assert members.gate() is None

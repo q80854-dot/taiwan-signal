@@ -1,0 +1,13 @@
+{
+ "approval_id": "F24C_D0B",
+ "scope_doc": "docs/research/F24C_D0B_SCOPE_20261118.md",
+ "scope_sha256_lf": "4786741cb05ae5ef970e5e34391b6b3a1ef72fd9250e690c4965b54165fe5396",
+ "scope_commit": "00a579c",
+ "user_confirmation": "2026-11-18 使用者在對話中回覆：『同意解除並診斷』（條件：D0-b 範圍經 Codex 審過；Codex D0-b 第 2 輪判定可執行）",
+ "approved_utc": "2026-11-17T18:30:39.411791+00:00",
+ "expires_utc": "2026-11-24T18:30:39.411791+00:00",
+ "max_connections": 1,
+ "host": "data.gov.tw",
+ "consumed": false,
+ "consumed_utc": null
+}

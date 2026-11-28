@@ -1,0 +1,23 @@
+第 7 版需要修正後再審。第 6 版七項阻擋中，**第 4 項的批次缺失計數政策與第 5 項的確認性成交限制已實質解決**。其餘五項已補上重要規則，但仍有會改變訓練樣本、帳本、終態或開發登記效力的缺口。這次只讀取規格與前版審查、查核公開來源，未修改檔案、執行回測或驗證實際資料覆蓋率。 [第 7 版規格](C:/Users/user/Documents/taiwan-signal/docs/research/MASTER_PLAN_DE_AMENDMENT_20261118.md) · [第 6 版審查](C:/Users/user/Documents/taiwan-signal/docs/research/codex/codex_20261118_de_amend_v6_answer.md)
+
+## 【阻擋】主規格須先定案
+
+1. **第 6 版第 1 項部分解決｜C2-1、D2-9、D3-3～5。** `proven_available_at` 已綁定值的版本與用途截止時點，重建值取全部輸入可得時刻的最大值，這部分已解決。獨立官方母表也堵住了先刪證券再算覆蓋率的做法。不過，全期證券日排除率即使低於 1%，仍可能漏掉整組下市或停牌證券的關鍵決策日。只揭露集中度，仍容許有系統缺口的樣本通過 E3。另有一個帳本缺口：D2-9 只指定缺失標記和標籤缺失，未定義缺證期間的估值、何時解除、晚到證據何時入帳，以及 `event_unverified` 何時定案。若用事後才知道的事件，把缺失樣本追溯至生效日封存，會讓重訓提前使用當時無法確定的截面。主規格須定義**集中缺失何時令 E3 不可計算、缺證期間的因果帳本處置，以及缺失標籤最早可封存的時刻**。§G 可用已定政策驗證 ADV20 未知、排除率恰為 1%、及晚到證據等案例。**雙方印證**支持核對官方事件與防範集中缺失的必要性。1% 是專案門檻，未找到官方或權威依據證明它足以控制偏差。 [證交所除權除息結果表](https://www.twse.com.tw/zh/announcement/ex-right/twt49u.html) · [櫃買中心終止上櫃名單](https://www.tpex.org.tw/zh-tw/mainboard/listed/delisted.html) · [Shumway，下市偏差研究](https://onlinelibrary.wiley.com/doi/10.1111/j.1540-6261.1997.tb03818.x)
+
+2. **第 6 版第 2 項部分解決｜D2-3(B)、D1-3、D3-2、E2-4。** `d_s`、`d_r`、`d_n` 與待換發權利 `X` 已建立，`H′＝0` 也有明文。剩餘問題是 `H′ > 0` 時，`d_r` 新認列的減資退款或畸零對價是否要自 `X` 扣除。按現文，若最後舊股市值為 100、應收退款為 40，`X` 可維持 100 且 `D` 再加 40，直到恢復交易才消除重疊。這會改變日報酬及高水位。D3-2 的一般終值公式也未納入 `X`，E2-4 未明示 K9 落在換發途中如何承接 `X`，因此相同經濟權利可能在 NAV、標籤與末日估值有不同結果。主規格須寫死**認列現金後的 `X` 餘額，以及標籤出場窗口或 K9 落在換發途中時的計價或缺失規則**。**僅官方**確認換發日期與復牌日期的制度事實。0050 案的 `d_r＝d_n`，須另用日期分離且帶現金的案例驗收。 [證交所 0050 分割新聞稿](https://www.twse.com.tw/staticFiles/news/news/tsecnews/8a8216d696b406fc0196ce27c2e90063.pdf) · [元大投信分割公告](https://www.twse.com.tw/zh/ETFortune/announcement?company=A00005&date=20250509&fund=0050&seq=1&type=other) · [證交所換發作業程序](https://twse-regulation.twse.com.tw/m/LawContent.aspx?FID=FL007110)
+
+3. **第 6 版第 3 項部分解決｜D2-8、D3-2～3、C1。** 從官方終止生效日起算、換發與股份轉換優先、逾期歸零，均已明列。但 **同一永久 ID 轉上市櫃且權利延續**未明文排除於歸零分支之外。C1 對轉上市櫃保留永久 ID，D2-8 卻會因舊市場終止而進入零估值。D3-3 也一律把搜尋期間的下市送入 D2-8，未交代換發或合併優先分支如何重新銜接可賣日、出場搜尋和標籤定案。主規格須區分**交易場所變更、權利轉換、真正退出**，並固定對價證據以哪個截止時點判斷。尤其 `d_W` 收盤後、21:30 前首次取得證據時，現文的「含 `d_W` 當日」與「`d_W` 收盤仍無證據即歸零」會產生兩種終值。**僅官方**支持終止原市場掛牌後仍可能在另一市場交易。120 日及其截止時點未找到官方或權威依據，屬專案政策。 [總計畫 C1](C:/Users/user/Documents/taiwan-signal/docs/research/MASTER_PLAN_DATA_TO_MODEL.md) · [證交所營業細則第 50 條之 1](https://twse-regulation.twse.com.tw/tw/law/DOC01.aspx?FLCODE=FL007304&FLNO=50-1) · [證交所信用交易契約修正對照表](https://twse-regulation.twse.com.tw/TW/GetFile.ashx?FileID=0000407391)
+
+4. **第 6 版第 6 項部分解決｜E5-A、E5-B、D1-3。** 每日 21:30、同一條因果 NAV、遲到資料不得改寫已產生的 `x_t`，以及停牌沿用與缺資料沿用分開，已解決原先的估值時點問題。剩餘問題是 **21:30 是否同時關閉當日成交及權利認列**。例如第 `n` 日 21:30 後才收到開盤撮合證據，D1-4 可將未能驗證者判為未成交，E5-A 又說晚到資料自下個快照生效。若次日可補認前日成交，持倉、應收應付、預算與第 `n` 日終態就可能來自不同帳本狀態。同樣地，未驗證撮合或缺證權利可能只改變持倉和現金，全程沒有 `missing_carry`，因而繞過確認性資料品質門檻。主規格須固定**成交證據的最晚採納點、已判未成交是否可翻案、晚到權利如何入帳、哪些關鍵缺證使確認性試驗不可行，以及第 `n` 日終態何時鎖定**。**僅權威機構**支持預定估值政策。21:30 與 5% 為專案政策，未找到官方或權威依據支持這兩個數值。 [CFA Institute《GIPS Standards Handbook for Firms》](https://www.gipsstandards.org/standards/gips-standards-for-firms/gips-standards-handbook-for-firms/)
+
+5. **第 6 版第 7 項部分解決｜§H。** 封存清單已涵蓋 K9、原始檔雜湊、R1 准入表、稽核報告、種子、套件版本、§G 紀錄與程式雜湊。缺口在**封存的觸發條件**。§G 禁止裁決時使用真實策略報酬、候選排名表現或門檻結果，但 §H 的明文只卡在第一次真實資料「E3 計算」之前。依字面，可在 §G 通過後、§H 封存前先產生候選日報酬、跑影子帳本或做部分期間試跑，再選 K9、資料版本或種子。主規格須將 §H 提前到**首次以真實資料產生可供選模或調整門檻的策略輸出之前**，涵蓋部分期間、診斷與等價試跑。看過結果後的規格變更仍保留歷史試驗，並明記為已看資料上的開發迭代。**僅權威機構**支持將反覆試驗與選模納入過度擬合評估。未找到官方或權威依據規定本案的精確封存清單。 [Bailey 等人，The Probability of Backtest Overfitting](https://www.davidhbailey.com/dhbpapers/backtest-prob.pdf)
+
+## 【不阻擋】已解決或可由 §G 裁決
+
+- **第 6 版第 4 項已實質解決｜D0-5。** 排名階段的整批缺失固定記 K2 筆、兩市場同缺只記一次，也不依賴事後補排名或空名額。§G 應把這批固定缺失與實體名額日的鍵值、年份歸屬和重疊優先序寫成黃金案例，特別驗證單一市場缺失、正常市場仍有買單、既有待出場單、跨年及恰為 5%。案例須逐欄證明固定缺失完整計入分子與分母，同一機會沒有重複計數。未找到官方或權威依據，這是專案內部計數規則。 [第 7 版 D0-5](C:/Users/user/Documents/taiwan-signal/docs/research/MASTER_PLAN_DE_AMENDMENT_20261118.md:81)
+
+- **第 6 版第 5 項已實質解決｜D1-4。** 確認性帳本已明定無法驗證開盤第一次撮合者一律未成交，開發代理與嚴格對照也分開。§G 可驗證延緩開盤、首輪無成交但稍後有首筆成交、官方來源無紀錄，以及策略與每條隨機路徑使用相同驗證條件。第一輪撮合資料能支持時點判定。新增策略委託在該價位可全量成交，仍是規格明示的影子假設。**僅官方**。 [證交所營業細則第 58 條之 3](https://twse-regulation.twse.com.tw/tw/law/DOC01_print.aspx?FLCODE=FL007304&FLNO=58-3) · [櫃買中心開收盤配套措施](https://www.tpex.org.tw/zh-tw/mainboard/trading/rules/opening-closing.html)
+
+- **其他可留 §G 的細節。** 上述主政策寫定後，可用人工案例裁決 `d₀` 遇非交易日的索引、`d_r＝d_n` 的欄位更新順序、同日多筆 `Q_e`、估值快照的缺失原因碼、同日多筆資金調整及 TWR 切點、套件版本與亂數重建，以及 E4 冠軍交接。TWR 的現金流切點有**僅權威機構**依據。其餘專案特定排序未找到官方或權威依據。 [第 7 版 §G](C:/Users/user/Documents/taiwan-signal/docs/research/MASTER_PLAN_DE_AMENDMENT_20261118.md:262) · [CFA Institute《GIPS Standards Handbook for Firms》](https://www.gipsstandards.org/standards/gips-standards-for-firms/gips-standards-handbook-for-firms/)
+
+D／E 規格判定：需修正後再審

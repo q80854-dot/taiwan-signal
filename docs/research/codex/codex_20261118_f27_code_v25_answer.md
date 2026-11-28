@@ -1,0 +1,16 @@
+**規劃第 29 版與程式第 25 輪目前不可送使用者核准階段 0。** 獨立第二審的阻擋項只修了一部分。同一 Windows 帳號下，改動 `LOCALAPPDATA` 已無法切換控制目錄。跨帳號仍可能看不到前次的停止紀錄與未結案保留。本輪另確認兩項 §3.1 的停送條件仍有漏判。
+
+### 【阻擋】
+
+1. **換 Windows 帳號後，仍可能重新核准並送出。** `SHGetKnownFolderPath` 使用空白權杖時查詢目前使用者，`FOLDERID_LocalAppData` 也是每使用者目錄。因此帳本、未結案檔、核准紀錄與請求鎖仍隨帳號切換。帳號 A 留下未結案保留後，帳號 B 若使用另一個空的 `TS_DATA`，`foreign_probe_dirs()` 會回傳空清單，`approve()` 可建立新核准，後續 `get()` 可放行。核准綁定 `data_root` 只會阻止把 A 的核准拿到另一個資料根目錄使用。即使共用 `TS_DATA`，兩個帳號也能各持自己的鎖，在任一方建立 `probe_*` 前先後通過掃描，因此目錄掃描無法保證互斥。應讓所有允許執行的帳號共用同一份控制狀態與請求鎖，或在其他帳號讀寫任何核准與放行前一律拒絕。測試 #82 只驗證已存在的未登記目錄，未涵蓋上述兩條路徑。Windows API 行為為【僅官方】。 [Microsoft `SHGetKnownFolderPath`](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shgetknownfolderpath) · [Microsoft `KNOWNFOLDERID`](https://learn.microsoft.com/en-us/windows/win32/shell/knownfolderid) · [控制目錄與鎖](/C:/Users/user/Documents/taiwan-signal/research/pipeline/f27_probe.py:55) · [前次輸出檢查](/C:/Users/user/Documents/taiwan-signal/research/pipeline/f27_probe.py:683) · [測試 #82](/C:/Users/user/Documents/taiwan-signal/research/pipeline/tests/f27_probe_check.py:1480)
+2. **畸形回應標頭可能被當成可重試的 5xx。** 子程序只在 `getresponse()` 拋出特定例外時回報 `http_parse`。CPython 的標頭解析器遇到缺冒號的標頭行，可以記下 `MissingHeaderBodySeparatorDefect` 並繼續。若收到 `503` 和這類標頭，子程序仍可交付 `HEAD`，主程序可將它分類為 `http_5xx` 並重試，違反 §3.1 的 `response_unparsable` 停送規則。應在交付標頭前檢查 `resp.headers.defects`，並補測有合法狀態列、畸形標頭的回應，確認寫入停止紀錄且不重試。測試 #84 目前只涵蓋畸形狀態列。標頭語法與解析行為由 IETF 規格及 CPython 實作【雙方印證】。 [RFC 9112 §5](https://www.rfc-editor.org/rfc/rfc9112.html#section-5) · [CPython 3.14.3 標頭解析](https://github.com/python/cpython/blob/v3.14.3/Lib/http/client.py#L212-L229) · [Python 解析缺陷文件](https://docs.python.org/3.14/library/email.errors.html#email.errors.MissingHeaderBodySeparatorDefect) · [子程序標頭交付](/C:/Users/user/Documents/taiwan-signal/research/pipeline/f27_child.py:298) · [主程序 5xx 分類](/C:/Users/user/Documents/taiwan-signal/research/pipeline/f27_probe.py:673)
+3. **`is_global` 會放過本地鏈路的 IPv4 多播位址。** 依專案 `.venv` 所用的 CPython 3.14.3 原始碼，`224.0.0.5` 可通過 `is_global`，但它屬於不轉送出本地鏈路的多播控制網段。若 DNS 首位址落在該網段，程式會進到 `connect()`，漏掉 §3.1 要求的 `non_global_address` 停送。應明確排除 `is_multicast`，並補測該分支的 `connect()` 呼叫數為 0。位址用途與 Python 的判定差異由 IETF 規格及 CPython 實作【雙方印證】。 [RFC 5771 §4](https://www.rfc-editor.org/rfc/rfc5771.html#section-4) · [CPython 3.14.3 位址分類](https://github.com/python/cpython/blob/v3.14.3/Lib/ipaddress.py#L1239-L1268) · [子程序位址檢查](/C:/Users/user/Documents/taiwan-signal/research/pipeline/f27_child.py:252)
+
+### 【不阻擋】
+
+- 規劃第 41 項的「非 chunked 傳輸編碼」省略了 `identity` 例外。§3.1 正文與 `head_stop()` 都接受 `chunked` 和 `identity`，請將對照表改成同樣的敘述。 [規劃第 41 項](/C:/Users/user/Documents/taiwan-signal/docs/research/F27_TWSE_DELIST_FETCH_PLAN_20261118.md:167) · [傳輸編碼判定](/C:/Users/user/Documents/taiwan-signal/research/pipeline/f27_probe.py:495)
+- 驗證摘要寫「8 項」但列出 9 個可獨立辨識的反向驗證項目，宜核對實際改壞次數。`SSL_CERT_FILE` 有直接測試，`SSL_CERT_DIR` 由同一段程式清除，可補獨立覆蓋。 [憑證環境變數清理](/C:/Users/user/Documents/taiwan-signal/research/pipeline/f27_child.py:209) · [測試 #87](/C:/Users/user/Documents/taiwan-signal/research/pipeline/tests/f27_probe_check.py:1537)
+
+唯讀比對也確認，Big5 子程序比對及跨區塊尾端都使用原始位元組，主程序仍有第二層比對。測試 16 的修改限於輪詢子程序退出。本輪未修改檔案、未執行探測或測試，也未透過命令列連網。三次各 227 項全過及反向驗證結果採用你提供的紀錄。依 §3.1 的 API 呼叫入口驗收標準，未發現本輪變更新增截止判斷缺口。
+
+F27 程式判定：需修正後再審
