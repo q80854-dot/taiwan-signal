@@ -1956,6 +1956,11 @@ def api_admin_export():
         from flask import Response
         kind = request.args.get("kind") or None
         status = request.args.get("status") or None
+        if kind == "selection":       # ★ 2026-11-29：最後一層挑選紀錄
+            body, n = shadow.export_selection_csv()
+            fn = f"shadow_selection_{datetime.now().strftime('%Y%m%d')}.csv"
+            return Response(body, mimetype="text/csv; charset=utf-8",
+                            headers={"Content-Disposition": f'attachment; filename="{fn}"', "X-Rows": str(n)})
         if kind not in (None, "candidate", "rejected", "control", "matched") or status not in (None, "pending", "closed"):
             return jsonify({"error": "參數錯誤"}), 400
         body, n = shadow.export_csv(kind, status)

@@ -323,3 +323,69 @@ def test_export_and_slo_follow_new_slot():
     assert config.SHADOW_SAMPLE_SLOT == "2200"
     assert '"sample_slot"' in inspect.getsource(shadow.export_csv)
     assert '"22:45" if SHADOW_SAMPLE_SLOT == "2200"' in inspect.getsource(shadow.slo_report)
+
+
+# ── 最後一層挑選紀錄（shadow_selection，2026-11-29 使用者同意；只記錄不影響決策）──
+def test_selection_log_records_each_stage(env, monkeypatch):
+    eng, plan, store = env["eng"], env["plan"], env["store"]
+
+    def _far(sigs, mo, act=None, pos=None):           # 模擬真實 _filter_and_rank 的關卡標記
+        eng._sel_begin(sigs)
+        keep = [s for s in sigs if s["ticker"] not in (act or set())]
+        eng._sel_mark(keep, "active_dup")
+        for s in keep:
+            if s["ticker"] == _tk("C"):
+                s["score"] -= 12; s["chip_adj"] = -12
+        keep = [s for s in keep if s["score"] >= 75]
+        eng._sel_mark(keep, "chip_below")
+        keep = [s for s in keep if s["ticker"] != _tk("D")]
+        eng._sel_mark(keep, "sector_dedupe")
+        return sorted(keep, key=lambda x: -x["score"])
+    monkeypatch.setattr(eng, "_filter_and_rank", _far)
+    plan.update({_tk(c): _sig(c, sc) for c, sc in (("A", 90), ("B", 85), ("C", 80), ("D", 88), ("E", 78))})
+    with store._conn() as conn:
+        conn.execute("DELETE FROM shadow_selection WHERE ticker LIKE ?", (_PFX + "%",))
+    try:
+        eng.run_daily_scan()
+        with store._conn() as conn:
+            rows = {r["ticker"]: dict(r) for r in conn.execute(
+                "SELECT * FROM shadow_selection WHERE ticker LIKE ?", (_PFX + "%",)).fetchall()}
+        st = {k[len(_PFX):-3]: v["status"] for k, v in rows.items()}
+        assert st == {"A": "sent", "B": "sent", "C": "chip_below", "D": "sector_dedupe", "E": "cap_cut"}
+        assert rows[_tk("C")]["raw_score"] == 80 and rows[_tk("C")]["final_score"] == 68 and rows[_tk("C")]["chip_adj"] == -12
+        assert rows[_tk("A")]["final_rank"] == 1 and rows[_tk("E")]["final_rank"] == 3
+        assert {v["scan_slot"] for v in rows.values()} == {"1630"} and {v["target_session"] for v in rows.values()} == {_TARGET}
+        import shadow
+        body, n = shadow.export_selection_csv()
+        assert n >= 5 and "status_zh" in body.splitlines()[0] and "名額上限" in body
+    finally:
+        with store._conn() as conn:
+            conn.execute("DELETE FROM shadow_selection WHERE ticker LIKE ?", (_PFX + "%",))
+
+
+def test_selection_log_failure_never_breaks_scan(env, monkeypatch):
+    import shadow
+    monkeypatch.setattr(shadow, "record_selection", lambda rows: (_ for _ in ()).throw(RuntimeError("db down")))
+    env["plan"].update({_tk("A"): _sig("A", 90)})
+    env["eng"].run_daily_scan()
+    assert env["reports"] == [[_tk("A")]]
+
+
+def test_export_endpoint_accepts_selection():
+    import inspect, app
+    assert 'if kind == "selection"' in inspect.getsource(app.api_admin_export)
+
+
+def test_real_filter_and_rank_marks_sector_dedupe_and_active_dup(monkeypatch):
+    """真實 _filter_and_rank（外部資料在測試中全部抓不到、各關卡依原設計跳過）：關卡標記照常運作、不改輸出。"""
+    import fundamentals
+    monkeypatch.setattr(fundamentals, "fetch_monthly_revenue_map", lambda *a, **k: {})
+    eng = TWScanEngine()
+    sigs = [dict(_sig("A", 90), sector="鋼鐵業"), dict(_sig("B", 85), sector="鋼鐵業"),
+            dict(_sig("C", 80), sector="半導體業"), dict(_sig("D", 88), sector="航運業")]
+    out = eng._filter_and_rank(sigs, {"market_status": "normal"}, active_tickers={_tk("D")}, active_positions=[])
+    tks = [s["ticker"] for s in out]
+    assert _tk("B") not in tks and _tk("D") not in tks and _tk("A") in tks
+    assert eng._sel[_tk("D")]["status"] == "active_dup"
+    assert eng._sel[_tk("B")]["status"] == "sector_dedupe"
+    assert eng._sel[_tk("A")]["status"] is None and eng._sel[_tk("A")]["raw"] == 90

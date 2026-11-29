@@ -188,6 +188,46 @@ class TWScanEngine:
         st.setdefault("reminded", [])
         return st
 
+    # ───────── 最後一層挑選紀錄（只記錄，不影響決策；見 shadow.record_selection）─────────
+    def _sel_begin(self, signals):
+        try:
+            self._sel = {s.get("ticker"): {"raw": s.get("score"), "status": None, "sig": s} for s in signals or []}
+            self._sel_live = set(self._sel)
+        except Exception:
+            self._sel, self._sel_live = {}, set()
+
+    def _sel_mark(self, signals, stage):
+        """signals＝這一關之後還留著的；從上一關到這一關消失的標的記為 stage。"""
+        try:
+            cur = {s.get("ticker") for s in signals or []}
+            for tk in self._sel_live - cur:
+                if tk in self._sel and self._sel[tk]["status"] is None:
+                    self._sel[tk]["status"] = stage
+            self._sel_live &= cur
+        except Exception:
+            pass
+
+    def _sel_flush(self, run_id, target, final_ranked):
+        try:
+            import shadow
+            rank = {s.get("ticker"): i + 1 for i, s in enumerate(final_ranked or [])}
+            rows = []
+            for tk, v in (getattr(self, "_sel", None) or {}).items():
+                sg = v["sig"]
+                rows.append({"run_id": run_id, "scan_slot": self._slot, "target_session": target,
+                             "bar_date": self._exp_bar_date, "ticker": tk, "code": sg.get("code"), "name": sg.get("name"),
+                             "direction": sg.get("direction"), "raw_score": v["raw"], "final_score": sg.get("score"),
+                             "chase_pen": sg.get("chase_pen"),
+                             "rank_score": (sg.get("score") or 0) - (sg.get("chase_pen") or 0),
+                             "chip_adj": sg.get("chip_adj"), "quality_adj": sg.get("quality_adj"),
+                             "fund_adj": sg.get("fund_adj"), "sector": sg.get("sector"),
+                             "final_rank": rank.get(tk), "status": v["status"] or "sent"})
+            n = shadow.record_selection(rows)
+            logger.info(f"最後一層挑選紀錄：{n} 筆（{self._slot}）")
+        except Exception as e:
+            logger.warning(f"最後一層挑選紀錄失敗（不影響掃描）: {e}")
+        self._sel, self._sel_live = {}, set()
+
     def _session_note_delivered(self, deliveries: Dict):
         """把 Telegram 是否送達記進這個交易時段的已推清單（22:00 補標影子資料的送達狀態用）。"""
         try:
@@ -300,6 +340,7 @@ class TWScanEngine:
         run_id = (f"{'pre' if self._mode == 'premarket' else ('add' + self._slot) if self._is_addon else 'scan'}-"
                   f"{datetime.now(timezone(timedelta(hours=8))).strftime('%Y%m%d-%H%M%S')}-{_uuid.uuid4().hex[:6]}")
         logger.info(f"═══ 開始每日全市場掃描 ═══（run_id={run_id}）")
+        self._sel, self._sel_live = {}, set()      # 最後一層挑選紀錄：每次掃描重新開始
 
         from stock_universe import get_scan_batches, get_stock_info
         from data_fetcher   import fetch_all_timeframes, fetch_market_overview, fetch_stock_institutional, _cache_clear_all
@@ -529,6 +570,10 @@ class TWScanEngine:
         if self._is_addon and not skip_new_signals and market_overview.get("can_trade", True) \
                 and not _sess.get("_read_error") and _stale_share < 0.05:
             _reminders = self._score_drop_reminders(_sess, all_signals, scanned_ok)
+        if skip_new_signals and not hc_mode and all_signals:
+            # 風控熔斷：候選照樣記一筆「risk_gate_skip」，之後才知道熔斷期間錯過了什麼
+            self._sel_begin(all_signals)
+            self._sel_mark([], "risk_gate_skip")
         if skip_new_signals:
             if hc_mode:
                 from risk_manager import high_conf_ok
@@ -617,9 +662,11 @@ class TWScanEngine:
                         f"本次上限由 {signal_cap} 降為 {_sess_left}")
             signal_cap = _sess_left
         final_signals = filtered[:signal_cap]
+        self._sel_mark(final_signals, "cap_cut")
         # ★ 新增：2026-10-28——資金上限：所有追蹤部位的進場成本合計不得超過帳戶資金。
         # ★ 2026-11-13（外部審查 P0）fail-closed：見 _cash_risk_fit()。這道檢查出錯時不得照常發訊號。
         final_signals, _fit_err = self._cash_risk_fit(final_signals, active_positions)
+        self._sel_mark(final_signals, "cash_risk")
         if _fit_err:
             try:
                 store.add_event("risk", "資金／風險上限檢查失敗，本次不發新訊號",
@@ -696,6 +743,8 @@ class TWScanEngine:
                 logger.warning(f"寫回 last_scan_at 失敗（不影響本次掃描結果）: {e}")
 
         final_signals = self._persist_final_signals(final_signals)
+        self._sel_mark(final_signals, "db_unsaved")
+        self._sel_flush(run_id, _target, filtered)
         # ★ 2026-11-29：記錄這個交易時段已推過的訊號（後續掃描只補發、合計上限、分數下修提醒都靠它）
         if not _sess.get("_read_error"):
             for _s in final_signals:
@@ -1417,9 +1466,11 @@ class TWScanEngine:
         # 數量，之後同樣情況發生時，從log就能直接看出是哪一關的問題。
         logger.info(f"_filter_and_rank: 輸入 {len(signals)} 檔候選")
         if not signals: return []
+        self._sel_begin(signals)
         if active_tickers:
             before = len(signals)
             signals = [s for s in signals if s.get("ticker") not in active_tickers]
+            self._sel_mark(signals, "active_dup")
             removed = before - len(signals)
             if removed:
                 logger.info(f"_filter_and_rank: 排除 {removed} 檔已有未平倉訊號的重複標的（見上方新增說明），剩 {len(signals)} 檔")
@@ -1434,6 +1485,7 @@ class TWScanEngine:
         # 開發、忘記寫多單過濾的bug。
         if market_overview.get("market_status") == "stop":
             signals = [s for s in signals if s["direction"] == "sell"]
+            self._sel_mark(signals, "market_stop")
 
         # ★ 新增：2026-09-24——使用者要求波段訊號不能只看技術面，個股基本面
         # （月營收年增率）明顯衰退時要硬性排除，不管技術分數多高。放在同產業
@@ -1464,6 +1516,7 @@ class TWScanEngine:
                             "\n⚠️【月營收】資料無法取得，本檔本次未經過本業衰退檢查（非「已確認正常」）"
                     kept.append(sig)
             signals = kept
+            self._sel_mark(signals, "fund_block")
             if fundamentally_blocked:
                 logger.info(f"_filter_and_rank: 基本面硬性過濾排除 {len(fundamentally_blocked)} 檔：{fundamentally_blocked}")
             if data_missing_count:
@@ -1517,6 +1570,7 @@ class TWScanEngine:
             if _short_blocked:
                 logger.info(f"_filter_and_rank: 放空不可執行，排除 {len(_short_blocked)} 檔：{_short_blocked}")
                 signals = [s for s in signals if s.get("short_availability") not in ("not_marginable", "no_quota")]
+                self._sel_mark(signals, "short_block")
             for sig in signals:
                 code = sig.get("code", "")
                 chip_adj = 0
@@ -1544,6 +1598,7 @@ class TWScanEngine:
                         elif chg_pct is not None and chg_pct > 30 and chg > 20:
                             chip_adj += 2
                             chip_notes.append(f"融券餘額單日+{chg_pct:.0f}%（空方力道增加）")
+                sig["chip_adj"] = chip_adj
                 if chip_adj:
                     sig["score"] = max(0, min(100, sig["score"] + chip_adj))
                     logger.info(f"[{sig.get('ticker')}] 籌碼面評分調整 {chip_adj:+d}：{'；'.join(chip_notes)}")
@@ -1565,6 +1620,7 @@ class TWScanEngine:
                     sig["chip_risk_note"] = "；".join(chip_notes) if chip_notes else ""
             before = len(signals)
             signals = [s for s in signals if s["score"] >= _min_score_for(s.get("direction"))]
+            self._sel_mark(signals, "chip_below")
             if len(signals) != before:
                 logger.info(f"_filter_and_rank: 籌碼面評分調整後，{before - len(signals)} 檔跌破門檻被排除，剩 {len(signals)} 檔")
         except Exception as e:
@@ -1685,6 +1741,7 @@ class TWScanEngine:
                 if news_hits and sig["direction"] == "buy":
                     quality_adj -= 4
                     quality_notes.append(f"近期重大訊息：{news_hits[0].get('subject','')}⚠️")
+                sig["quality_adj"] = quality_adj
                 if quality_adj:
                     sig["score"] = max(0, min(100, sig["score"] + quality_adj))
                     logger.info(f"[{sig.get('ticker')}] 獲利品質/重大訊息評分調整 {quality_adj:+d}：{'；'.join(quality_notes)}")
@@ -1709,6 +1766,7 @@ class TWScanEngine:
                     sig["reason_full"] = sig.get("reason_full", "") + "\n" + "\n".join(display_lines)
             before = len(signals)
             signals = [s for s in signals if s["score"] >= _min_score_for(s.get("direction"))]
+            self._sel_mark(signals, "quality_below")
             if len(signals) != before:
                 logger.info(f"_filter_and_rank: 獲利品質/重大訊息評分調整後，{before - len(signals)} 檔跌破門檻被排除，剩 {len(signals)} 檔")
         except Exception as e:
@@ -1742,6 +1800,7 @@ class TWScanEngine:
                 else:
                     sig["reason_full"] = sig.get("reason_full", "") + "\n【基本面】資料不足，本檔未納入基本面評分"
             signals = [s for s in signals if s["score"] >= _min_score_for(s.get("direction"))]
+            self._sel_mark(signals, "fund_below")
             if len(signals) != before:
                 logger.info(f"_filter_and_rank: 基本面評分調整後，{before - len(signals)} 檔跌破門檻被排除，剩 {len(signals)} 檔")
         except Exception as e:
@@ -1798,6 +1857,7 @@ class TWScanEngine:
                 _sig.update(grade_fields(_sig.get("score") or 0))
         except Exception as e:
             logger.warning(f"_filter_and_rank: 評級重算失敗（沿用原評級）: {e}")
+        self._sel_mark(combined, "sector_dedupe")
         logger.info(f"_filter_and_rank: 同產業去重後剩 {len(combined)} 檔")
 
         # ★ 新增：2026-09-16——啟用 CORRELATION_GROUPS 相關性群組曝險上限（見
@@ -1833,6 +1893,7 @@ class TWScanEngine:
                 f"_filter_and_rank: 相關性群組曝險上限（同群組最多 {MAX_PER_CORRELATION_GROUP} 檔，"
                 f"含既有持倉）排除 {len(excluded_by_group)} 檔訊號：{excluded_by_group}"
             )
+        self._sel_mark(final, "corr_cap")
         logger.info(f"_filter_and_rank: 最終輸出 {len(final)} 檔")
         return final
 
