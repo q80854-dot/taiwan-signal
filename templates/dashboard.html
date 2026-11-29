@@ -3939,7 +3939,7 @@ function go(id){
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('on'));
   document.querySelectorAll('.nav').forEach(n=>n.classList.remove('on'));
   const pg=document.getElementById('page-'+id);if(pg)pg.classList.add('on');
-  document.querySelectorAll('.nav').forEach(n=>{if(n.getAttribute('onclick')&&n.getAttribute('onclick').includes("'"+id+"'"))n.classList.add('on');});
+  document.querySelectorAll('.nav').forEach(n=>{if(n.getAttribute('onclick')&&n.getAttribute('onclick').includes("'"+id+"'")){n.classList.add('on');n.setAttribute('aria-current','page');}else n.removeAttribute('aria-current');});
   document.getElementById('page-title').textContent=TITLES[id]||id;
   {const m=PAGE_META[id],h=document.getElementById('phd');if(h){h.hidden=!m;if(m){setEl('phd-crumb',m[0]);setEl('phd-t',TITLES[id]||id);setEl('phd-d',m[1]);setHtml('phd-r',`<span class="phd-ts">台北時間 ${new Date(Date.now()+8*3600e3).toISOString().slice(0,16).replace('T',' ')} 更新</span>`);}}}
   if(id==='history'&&_state)renderHistory(_state);
@@ -9591,6 +9591,24 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollFreshness();});
   fetchMaterialNews();setInterval(fetchMaterialNews,600000);
 });
+/* 2026-11-29 無障礙（WCAG 2.1.1）：沒有 href 的 <a onclick>（報告目錄、首頁導覽、頁尾等）不在 Tab 順序內，
+   既有的 a11yClickables 刻意排除 <a>，所以這裡只補這一類：tabindex＋role=link，Enter／空白鍵觸發點擊。
+   側欄 .nav 等 div/span 已由 a11yClickables 處理，這裡不重複（避免一次按鍵觸發兩次）。當前頁 aria-current 見 go()。 */
+(function(){
+  const SEL='a[onclick]:not([href])';
+  function enhance(){document.querySelectorAll(SEL).forEach(el=>{if(!el.hasAttribute('tabindex'))el.tabIndex=0;if(!el.hasAttribute('role'))el.setAttribute('role','link');});}
+  document.addEventListener('keydown',e=>{
+    if(e.key!=='Enter'&&e.key!==' ')return;
+    const el=e.target;if(!el||!el.matches||!el.matches(SEL))return;
+    e.preventDefault();el.click();
+  });
+  document.addEventListener('DOMContentLoaded',()=>{
+    enhance();
+    let q=false;
+    new MutationObserver(ms=>{if(q)return;for(const m of ms)for(const n of m.addedNodes)if(n.nodeType===1){q=true;setTimeout(()=>{q=false;enhance();},60);return;}})
+      .observe(document.body,{childList:true,subtree:true});
+  });
+})();
 </script>
 <div id="ad-gate" style="display:none;position:fixed;inset:0;z-index:9999;background:var(--paper,#fff);overflow:auto;padding:16px">
   <div class="panel card" style="max-width:420px;margin:12vh auto 0">
