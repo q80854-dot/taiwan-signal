@@ -34,3 +34,14 @@ print(f"   實際推出 − 同日合格池：{d.mean():+.3f}R（{len(d)} 天）
 # exits breakdown eligible
 print("M. 合格池出場分布：",S.result.value_counts(normalize=True).round(3).to_dict())
 print("   停損出場平均持有日",round(S[S.result=='sl'].bars_held.mean(),1),"；MFE 中位數",round(S.mfe_r.median(),2),"R；MAE 中位數",round(S.mae_r.median(),2),"R")
+
+# ── 補充：只看符合現行規則（≥75、週線偏多）的實際推出訊號 vs 同日合格池（報告第三節第 6 點）──
+snt2=S[S.sent==1]
+d2=np.array([g[y].mean()-S[S.bar_date==dd][y].mean() for dd,g in snt2.groupby("bar_date")])
+bs2=[rng.choice(d2,len(d2)).mean() for _ in range(5000)]
+print(f"N. 符合現行規則且推出 {len(snt2)} 筆／{snt2.bar_date.nunique()} 天，平均 {snt2[y].mean():+.3f}R；"
+      f"− 同日合格池 {d2.mean():+.3f}R 95%CI[{np.percentile(bs2,2.5):+.3f},{np.percentile(bs2,97.5):+.3f}]")
+pools={dd:S[S.bar_date==dd][y].values for dd in snt2.bar_date.unique()}
+cnt={dd:len(g) for dd,g in snt2.groupby("bar_date")}
+sims=np.array([sum(rng.choice(pools[dd],cnt[dd],replace=False).sum() for dd in cnt)/len(snt2) for _ in range(5000)])
+print(f"   同日隨機抽同樣檔數，平均 ≤ 實際的機率 p = {np.mean(sims<=snt2[y].mean()):.3f}")
