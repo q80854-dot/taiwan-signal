@@ -14,7 +14,7 @@
 try{if(localStorage.getItem('dashDensity')==='compact')document.documentElement.classList.add('density-compact');}catch(e2){}
 }catch(e){document.documentElement.setAttribute('data-theme','dark')}})();</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b1f3a'/%3E%3Cpath d='M6 22l6-8 5 5 9-12' stroke='%23e5484d' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js" integrity="sha512-ZwR1/gSZM3ai6vCdI+LVF1zSq/5HznD3ZSTk7kajkaj4D292NLuduDCO1c/NT8Id+jE58KYLKT7hXnbtryGmMg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{
@@ -216,7 +216,7 @@ html.force-mobile #view-auto-btn,html.force-desktop #view-auto-btn{display:inlin
 .fresh-dot.warn{background:var(--warn)}
 .fresh-dot.stale{background:var(--alert)}
 @media(max-width:640px){.fresh-badge{display:none}}
-.idx-src{font-size:9px;color:var(--warn);margin-top:3px;letter-spacing:.2px}
+.idx-src{font-size:11px;color:var(--warn);margin-top:3px;letter-spacing:.2px}
 .idx-src.err{color:var(--alert)}
 /* Shared key/value row */
 .kv{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);font-size:12px}
@@ -2455,7 +2455,7 @@ html[data-theme=dark] .o-foot{background:var(--s1)}
 .c7-cl{display:flex;flex-wrap:wrap;gap:6px}
 .c7-cl button{height:34px;padding:0 14px;border:0;border-radius:999px;background:var(--s1);box-shadow:var(--card-sh);font:500 13px/1 var(--sans);color:var(--t2);cursor:pointer}
 .c7-cl button.on{background:var(--ink);color:var(--s1)}.c7-cl b{font-weight:500;color:var(--t3);margin-left:2px}.c7-cl button.on b{color:#a1a1a8}
-.c7-leg{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--t3)}.c7-leg i{font-style:normal;font-size:9px;letter-spacing:1px}.c7-leg .sq{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--acc-soft);vertical-align:-1px}
+.c7-leg{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--t3)}.c7-leg i{font-style:normal;font-size:11px;letter-spacing:1px}.c7-leg .sq{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--acc-soft);vertical-align:-1px}
 .c7-wrap{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
 .c7-week{flex:3 1 760px;min-width:0;overflow-x:auto}
 .c7-grid{display:grid;grid-template-columns:repeat(5,minmax(132px,1fr)) 104px;gap:10px;min-width:780px}
@@ -2609,7 +2609,7 @@ html[data-theme=dark] .o-foot{background:var(--s1)}
 .o-ev.hi{box-shadow:inset 0 0 0 1.5px var(--ink)}.o-ev.past{opacity:.6}
 .o-ev .m{display:flex;align-items:center;gap:6px;font:500 11px/14px var(--mono);color:var(--t3)}
 .o-ev .m .o-cc{background:var(--s1);color:var(--t2)}
-.o-ev .m i{margin-left:auto;font-style:normal;font-size:9px;letter-spacing:1px;color:var(--ink)}
+.o-ev .m i{margin-left:auto;font-style:normal;font-size:11px;letter-spacing:1px;color:var(--ink)}
 .o-ev .t{margin-top:4px;font:500 12px/17px var(--sans)}
 /* 類股資金流向 */
 .o-sb{display:grid;grid-template-columns:72px 1fr 1fr 54px;align-items:center;gap:6px;height:26px;font-size:12px;cursor:pointer}
@@ -9587,7 +9587,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   fetchState();setInterval(fetchState,30000);
   pollFreshness();setInterval(()=>{if(!document.hidden)pollFreshness();},60000);
   fetchOverviewDash();setInterval(()=>{if(!document.hidden&&window._curPage!=='marketoverview')fetchOverviewDash();},120000);
-  updateStatusBar();setInterval(updateStatusBar,1000);
+  updateStatusBar();setInterval(()=>{if(!document.hidden)updateStatusBar();},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateStatusBar();});  /* 2026-11-29：背景分頁不再每秒更新時鐘 */
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollFreshness();});
   fetchMaterialNews();setInterval(fetchMaterialNews,600000);
 });
