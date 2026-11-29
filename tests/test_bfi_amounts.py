@@ -11,6 +11,7 @@ def test_bfi82u_parses_all_three_amounts(monkeypatch):
     import requests
     monkeypatch.setattr(df, "_cache_get", lambda *a, **k: None)   # 強制不吃快取
     monkeypatch.setattr(df, "_cache_set", lambda k, v: v)
+    monkeypatch.setattr(df, "_foreign_expected_date", lambda: "20261021")   # 2026-11-29 B10：須核對資料日
 
     class R:
         status_code = 200
@@ -38,6 +39,7 @@ def test_bfi82u_missing_rows_degrade_to_none(monkeypatch):
     import requests
     monkeypatch.setattr(df, "_cache_get", lambda *a, **k: None)
     monkeypatch.setattr(df, "_cache_set", lambda k, v: v)
+    monkeypatch.setattr(df, "_foreign_expected_date", lambda: "20261021")   # 2026-11-29 B10：須核對資料日
 
     class R:
         status_code = 200

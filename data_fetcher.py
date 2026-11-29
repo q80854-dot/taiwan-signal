@@ -515,6 +515,98 @@ def _fetch_tpex() -> Optional[Dict]:
 # ════════════════════════════════════════════════
 # VIX / DXY / 美股（強制不快取）
 # ════════════════════════════════════════════════
+# ───────── VIX（2026-11-29 資料源備援 B6，使用者核准）─────────
+# Yahoo（經熔斷器）→ CBOE 官方日收 CSV；兩者都拿不到「最近一個已收盤美股交易日」的值 → 視為拿不到。
+# FRED VIXCLS 比 Yahoo 晚一個美股交易日，依使用者決定視為拿不到，不納入。
+# 拿不到時依 CIRCUIT_BREAKER["vix_missing_stop_new"] 暫停所有新單（不再以 VIX=20 頂替）。
+_CBOE_VIX_CSV = "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv"
+
+
+def _easter(y: int):
+    a = y % 19; b = y // 100; c = y % 100; d = b // 4; e = b % 4; f = (b + 8) // 25; g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30; i = c // 4; k = c % 4; l_ = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l_) // 451; month = (h + l_ - 7 * m + 114) // 31; day = ((h + l_ - 7 * m + 114) % 31) + 1
+    from datetime import date as _d
+    return _d(y, month, day)
+
+
+def us_market_holidays(y: int) -> set:
+    """NYSE 例行休市日（依交易所公告規則計算）。臨時休市（國喪等）不在內——遇到時只會讓 VIX 被判為
+    過期而停新單（保守方向）。"""
+    from datetime import date as _d, timedelta as _td
+
+    def nth(month, weekday, n):
+        d = _d(y, month, 1)
+        d += _td(days=(weekday - d.weekday()) % 7)
+        return d + _td(weeks=n - 1)
+
+    def last(month, weekday):
+        d = _d(y, month + 1, 1) - _td(days=1) if month < 12 else _d(y, 12, 31)
+        return d - _td(days=(d.weekday() - weekday) % 7)
+
+    def observed(d):
+        return d - _td(days=1) if d.weekday() == 5 else d + _td(days=1) if d.weekday() == 6 else d
+
+    hs = {nth(1, 0, 3), nth(2, 0, 3), _easter(y) - _td(days=2), last(5, 0), nth(9, 0, 1), nth(11, 3, 4),
+          observed(_d(y, 7, 4)), observed(_d(y, 12, 25))}
+    nyd = _d(y, 1, 1)
+    if nyd.weekday() != 5:                      # 元旦逢週六不補假（交易所規則）
+        hs.add(observed(nyd))
+    if y >= 2022:
+        hs.add(observed(_d(y, 6, 19)))
+    return hs
+
+
+def expected_us_close_date(now_utc=None):
+    """最近一個「已收盤」的美股交易日（美東日期）。收盤後約 16:15 ET VIX 才定案。"""
+    from zoneinfo import ZoneInfo
+    from datetime import timedelta as _td
+    now = (now_utc or datetime.now(timezone.utc)).astimezone(ZoneInfo("America/New_York"))
+    d = now.date()
+    if not (now.hour * 60 + now.minute >= 16 * 60 + 15):
+        d -= _td(days=1)
+    while d.weekday() >= 5 or d in us_market_holidays(d.year):
+        d -= _td(days=1)
+    return d
+
+
+def _fetch_vix(now_utc=None) -> Optional[Dict]:
+    from datetime import date as _d
+    exp = expected_us_close_date(now_utc)
+    # 1) Yahoo（經熔斷器與來源健康監測）
+    try:
+        h = _yf_history("^VIX", period="5d", interval="1d", auto_adjust=True)
+        if h is not None and not h.empty and len(h) >= 2:
+            p, pv = float(h["Close"].iloc[-1]), float(h["Close"].iloc[-2])
+            asof = h.index[-1].date()
+            if 5 < p < 90 and asof >= exp:
+                return {"price": round(p, 2), "prev": round(pv, 2), "chg": round((p - pv) / pv * 100, 2),
+                        "chg_pt": round(p - pv, 2), "source": "yfinance", "asof": asof.isoformat()}
+            logger.warning(f"VIX Yahoo 資料日 {asof} 早於應有 {exp}（或數值異常 {p}），改試 CBOE")
+    except Exception as e:
+        logger.warning(f"VIX Yahoo 失敗，改試 CBOE：{str(e)[:120]}")
+    # 2) CBOE 官方日收 CSV（免金鑰）
+    try:
+        r = requests.get(_CBOE_VIX_CSV, headers=HEADERS, timeout=12)
+        if r.status_code == 200:
+            rows = [ln.split(",") for ln in r.text.strip().splitlines()[1:] if ln.count(",") >= 4]
+            if len(rows) >= 2:
+                def _dt(x):
+                    mm, dd, yy = x.strip().split("/")
+                    return _d(int(yy), int(mm), int(dd))
+                asof, p, pv = _dt(rows[-1][0]), float(rows[-1][4]), float(rows[-2][4])
+                if 5 < p < 90 and asof >= exp:
+                    return {"price": round(p, 2), "prev": round(pv, 2), "chg": round((p - pv) / pv * 100, 2),
+                            "chg_pt": round(p - pv, 2), "source": "cboe", "asof": asof.isoformat()}
+                logger.warning(f"VIX CBOE 資料日 {asof} 早於應有 {exp}（或數值異常 {p}）")
+        else:
+            logger.warning(f"VIX CBOE HTTP {r.status_code}")
+    except Exception as e:
+        logger.warning(f"VIX CBOE 失敗：{str(e)[:120]}")
+    logger.error(f"VIX：Yahoo 與 CBOE 皆無法取得 {exp} 的收盤值")
+    return None
+
+
 def _fetch_yf_single(sym: str, valid_range: tuple = None) -> Optional[Dict]:
     """通用 yfinance 單一指數抓取"""
     if not YFINANCE_OK:
@@ -688,9 +780,11 @@ def fetch_market_index() -> Dict:
 
     # 3. VIX（強制重新抓）
     _cache_clear("idx_vix")
-    vix = _fetch_yf_single("^VIX", (5, 90))
+    vix = _fetch_vix()
     if vix:
         result["vix"] = vix
+    else:
+        result["vix_unavailable"] = True
 
     # 4. DXY（強制重新抓）
     _cache_clear("idx_dxy")
@@ -742,6 +836,11 @@ def fetch_market_index() -> Dict:
     else:
         result["market_status"]    = "normal"
         result["market_status_zh"] = "大盤正常"
+    # ★ B6：VIX 拿不到（Yahoo、CBOE 皆無最新收盤）→ 依風控設定暫停所有新單（走 data_error：多空皆不產生新訊號）
+    if result.get("vix_unavailable") and CB.get("vix_missing_stop_new") and result["market_status"] in ("normal", "caution"):
+        result["market_status"]    = "data_error"
+        result["market_status_zh"] = "⚠️ VIX 無法取得最新收盤（Yahoo、CBOE 官方皆失敗），依風控設定暫停新單"
+        result["data_error_reason"] = "vix_unavailable"
 
     logger.info(
         f"大盤更新：TWII={result.get('twii',{}).get('price',0):.0f}"
@@ -1464,26 +1563,89 @@ def backfill_inst_daily(store, want_days: int = 30, include_today: bool = True) 
     return {"added": added, "have": got, "tried": tried, "gaps": gaps, "errors": errors}
 
 
+def _foreign_expected_date() -> str:
+    """外資金額「現在應有」的資料日（YYYYMMDD）：今天已過官方公布時間就是今天，否則上一個交易日。"""
+    import freshness
+    hm = next((x[3] for x in freshness.DATASETS if x[0] == "foreign"), "15:30")
+    return freshness.expected_date(hm).replace("-", "")
+
+
+def _foreign_from_finmind(exp: str) -> Optional[Dict]:
+    """BFI82U 拿不到時的備援：FinMind 全市場三大法人買賣金額（同為證交所公布值，單位元）。
+    只接受與應有日期相同的那一天；不用 T86（16:30 前還沒出、單位是股數）。"""
+    try:
+        import finmind_data as fd
+        iso = f"{exp[:4]}-{exp[4:6]}-{exp[6:]}"
+        res = fd.fm_get("TaiwanStockTotalInstitutionalInvestors", None, iso, iso)
+        rows = [r for r in (res.get("rows") or []) if str(r.get("date", ""))[:10] == iso]
+        if not res.get("ok") or not rows:
+            return None
+        by = {}
+        for r in rows:
+            try:
+                by[r.get("name")] = int(round(float(r.get("buy") or 0) - float(r.get("sell") or 0)))
+            except Exception:
+                pass
+        if by.get("Foreign_Investor") is None:
+            return None
+        f_, t_ = by.get("Foreign_Investor"), by.get("Investment_Trust")
+        dl = [by[k] for k in ("Dealer_self", "Dealer_Hedging") if by.get(k) is not None]
+        d_ = sum(dl) if dl else by.get("Dealer")
+        tot = (f_ + t_ + d_) if None not in (f_, t_, d_) else None
+        return {"date": exp, "net_buy_twd": f_,
+                "amounts": {"foreign": f_, "trust": t_, "dealer": d_, "total": tot}, "source": "finmind"}
+    except Exception as e:
+        logger.warning(f"foreign_total FinMind 備援失敗：{str(e)[:120]}")
+        return None
+
+
 def fetch_foreign_total_flow() -> Dict:
-    if c := _cache_get("foreign_total", 3600): return c
+    """★ 2026-11-29 資料源備援 B10：指定「應有日期」去抓並核對回傳日期（不再把舊資料當今天）；
+    證交所 BFI82U 失敗重試一次 → FinMind 同日資料 → 都沒有回 {}（下游標「取不到」，不當 0）。"""
+    exp = _foreign_expected_date()
+    if (c := _cache_get("foreign_total", 3600)) and str(c.get("date", "")) == exp:
+        return c
+    out = None
+    for _try in range(2):
+        out = _fetch_foreign_bfi82u(exp)
+        if out:
+            break
+        if _try == 0:
+            _time_mod.sleep(2)
+    if not out:
+        out = _foreign_from_finmind(exp)
+        if out:
+            logger.warning(f"外資金額：證交所 BFI82U 取不到 {exp}，改用 FinMind 同日資料")
+    if not out:
+        logger.error(f"外資金額：BFI82U 與 FinMind 皆取不到 {exp} 的資料，本次標為取不到")
+        return {}
+    v = out["net_buy_twd"]
+    out["signal"] = "strong_buy" if v > 50e8 else "buy" if v > 0 else "strong_sell" if v < -50e8 else "sell"
+    return _cache_set("foreign_total", out)
+
+
+def _fetch_foreign_bfi82u(exp: str) -> Optional[Dict]:
     # ★ 修正：2026-08-31——原本呼叫的 MI_QFIIS?selectType=Daily 其實是
     # 「外資及陸資持股比率統計」（欄位是發行股數、持股比率等，完全沒有
     # 買賣金額），"data" 永遠是空陣列，導致外資動向一直顯示 0億。
     # 改用正確的「三大法人買賣金額統計表」BFI82U，抓「外資及陸資
     # (不含外資自營商)」那一列的買賣差額（新台幣金額）。
-    url = "https://www.twse.com.tw/fund/BFI82U?response=json&type=day"
+    url = f"https://www.twse.com.tw/fund/BFI82U?response=json&type=day&dayDate={exp}"
     try:
         r = requests.get(url, headers=HEADERS, timeout=15)
-        if r.status_code != 200: return {}
+        if r.status_code != 200: return None
         data = r.json()
-        if data.get("stat") != "OK": return {}
+        if data.get("stat") != "OK": return None
+        if str(data.get("date", "")) != exp:            # ★ B10：回傳日期必須是應有日期
+            logger.warning(f"BFI82U 回傳日期 {data.get('date')} ≠ 應有 {exp}，不採用")
+            return None
         rows = data.get("data", [])
-        if not rows: return {}
+        if not rows: return None
         # 注意：正確那一列的名稱本身就是「外資及陸資(不含外資自營商)」，
         # 字串裡含有「自營商」三個字，不能用排除法；用 startswith 精準比對，
         # 才不會跟另一列「外資自營商」（不同法人）搞混。
         foreign_row = next((row for row in rows if row[0].strip().startswith("外資及陸資")), None)
-        if not foreign_row or len(foreign_row) < 4: return {}
+        if not foreign_row or len(foreign_row) < 4: return None
         net_buy = int(foreign_row[3].replace(",","").replace("+",""))
         # 註：BFI82U 的數字是「買賣差額金額（新台幣元）」。原本另外輸出的 net_buy_lots＝net_buy/1000
         # 是把『金額』除以 1000 當『張』，口徑錯誤且無人使用，已移除以免日後誤用。
@@ -1512,13 +1674,11 @@ def fetch_foreign_total_flow() -> Dict:
         # 合計＝外資(不含外資自營商)＋投信＋自營（與玩股網/媒體呈現一致；不另加外資自營商這一小類）
         amt_total = (amt_foreign + amt_trust + amt_dealer) if None not in (amt_foreign, amt_trust, amt_dealer) else None
         amounts = {"foreign": amt_foreign, "trust": amt_trust, "dealer": amt_dealer, "total": amt_total}
-        return _cache_set("foreign_total", {
-            "date": data.get("date",""), "net_buy_twd": net_buy,
-            "amounts": amounts,              # 三大法人官方買賣差額金額（元），供大盤「張數＋金額並列」顯示
-            "signal": "strong_buy" if net_buy>50e8 else "buy" if net_buy>0 else "strong_sell" if net_buy<-50e8 else "sell"
-        })
+        return {"date": exp, "net_buy_twd": net_buy,
+                "amounts": amounts,          # 三大法人官方買賣差額金額（元），供大盤「張數＋金額並列」顯示
+                "source": "twse_bfi82u"}
     except Exception as e:
-        logger.error(f"foreign_total: {e}"); return {}
+        logger.error(f"foreign_total BFI82U: {e}"); return None
 
 
 # ════════════════════════════════════════════════
@@ -1764,6 +1924,8 @@ def fetch_market_overview() -> Dict:
     # （見該檔案該函式）在資料異常時仍會放行產生新訊號。
     overview["can_trade"]       = overview["index"].get("market_status","normal") not in ("stop","data_error")
     overview["market_status"]   = overview["index"].get("market_status","normal")
+    if overview["index"].get("data_error_reason"):
+        overview["data_error_reason"] = overview["index"]["data_error_reason"]
     overview["is_trading"]      = _is_trading_session()
     return _cache_set("market_overview", overview)
 

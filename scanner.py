@@ -1207,7 +1207,17 @@ class TWScanEngine:
             # 會直接因此擋掉所有新訊號（見該函式 can_trade 檢查），這裡只需要留下
             # 明確的 log，方便事後排查「今天為什麼完全沒訊號」時一眼看出是資料問題
             # 而不是策略本身沒找到機會。
-            logger.warning(f"大盤指數資料異常（twii.source=='error'），本次暫停所有新倉")
+            _why = market_overview.get("data_error_reason") or "twii.source=='error'"
+            logger.warning(f"大盤資料異常（{_why}），本次暫停所有新倉")
+            if _why == "vix_unavailable":
+                try:
+                    from state_store import store as _st
+                    if _st.claim_notice("alert:vix_unavailable", 3 * 3600):
+                        from telegram_bot import send_alert
+                        send_alert("VIX 無法取得最新收盤（Yahoo、CBOE 官方皆失敗），依風控設定本次暫停新單；"
+                                   "既有部位照常追蹤。", level="warning")
+                except Exception as _e:
+                    logger.warning(f"VIX 告警送出失敗：{_e}")
         elif status == "caution":
             logger.warning(f"大盤偏弱 {twii_chg:.1f}%，提高門檻")
         # ★ 新增：2026-09-16——B1財報密集期保護（見 config.py is_earnings_season()
