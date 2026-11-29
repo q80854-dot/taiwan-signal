@@ -188,6 +188,24 @@ class TWScanEngine:
         st.setdefault("reminded", [])
         return st
 
+    def _session_note_delivered(self, deliveries: Dict):
+        """把 Telegram 是否送達記進這個交易時段的已推清單（22:00 補標影子資料的送達狀態用）。"""
+        try:
+            from state_store import store
+            tgt = self.target_session()
+            st = self._session_state(store, tgt)
+            if st.get("_read_error"):
+                return
+            changed = False
+            for t, ok in (deliveries or {}).items():
+                if t in st["tickers"]:
+                    st["tickers"][t]["delivered"] = bool(ok)
+                    changed = True
+            if changed:
+                self._session_save(store, tgt, st)
+        except Exception as e:
+            logger.warning(f"記錄送達狀態失敗: {e}")
+
     @staticmethod
     def _session_save(store, target: str, st: Dict):
         try:
@@ -429,10 +447,21 @@ class TWScanEngine:
         # 所以就算某一檔真的卡住，也不會拖住整批、更不會拖住整個 process
         # （跟先前修的全站凍結是同一個保護機制，這裡只是把它包進並行工作）。
         _SCAN_CONCURRENCY = 8
+        # ★ 2026-11-29 影子學習資料改由 22:00 寫入（config.SHADOW_SAMPLE_SLOT）；22:00 沒完成時隔天 06:00 代寫。
+        # 其他時段不寫，避免同一資料日被重複抽樣、污染策略學習的樣本。
+        self._sample_tag = None
         try:
             import shadow
-            if not self._is_addon:   # 補發掃描（含盤前）不寫學習資料，避免同一資料日被重複抽樣、污染策略學習的樣本
-                shadow.begin_run("熔斷中僅影子追蹤" if skip_new_signals else "")
+            from config import SHADOW_SAMPLE_SLOT
+            if self._slot == SHADOW_SAMPLE_SLOT:
+                self._sample_tag = SHADOW_SAMPLE_SLOT
+            elif SHADOW_SAMPLE_SLOT == "2200" and self._slot == "0600" and not shadow.has_run_for(self._expected_bar_date()):
+                self._sample_tag = "0600_fallback"
+                logger.warning("前一晚 22:00 影子收集沒有完成，本次 06:00 掃描代寫（sample_slot=0600_fallback）")
+            if self._sample_tag:
+                shadow.begin_run("熔斷中僅影子追蹤" if skip_new_signals else "", slot=self._sample_tag)
+            else:
+                shadow.discard_run()
         except Exception as e:
             logger.warning(f"影子追蹤初始化失敗（不影響掃描）: {e}")
         with self._pre_lock:
@@ -478,10 +507,17 @@ class TWScanEngine:
         # 影子追蹤：記錄所有候選與對照組（學習資料），再決定是否真的往下產生實際訊號
         try:
             import shadow
-            if not self._is_addon:
+            if self._sample_tag:
                 shadow.capture_candidates(all_signals, market_overview)
                 shadow.flush_controls(list(self._ctrl))
                 shadow.flush_rejects()
+                shadow.record_cutover(self._exp_bar_date, self._sample_tag)
+                # 這個交易時段稍早（16:30／18:30）已推的訊號，當時還沒有候選列可標記，這裡補標推送與送達
+                _st0 = self._session_state(store, self.target_session())
+                _prev = list((_st0.get("tickers") or {}).keys())
+                if _prev:
+                    shadow.backfill_session_marks(_prev, self._exp_bar_date,
+                                                  {t: bool(v.get("delivered")) for t, v in _st0["tickers"].items()})
         except Exception as e:
             logger.warning(f"影子追蹤記錄失敗（不影響掃描）: {e}")
         # ★ 2026-11-29 分數下修提醒（不撤回）：這個交易時段稍早已推過的訊號，這次重算後不再符合或分數下降 ≥5
@@ -726,6 +762,7 @@ class TWScanEngine:
             import shadow
             if not self._is_addon:
                 shadow.resolve_pending()
+            if self._sample_tag:
                 _p = dict(self._pre)
                 shadow.finish_run(universe=total_tickers, pre_skipped=_p.get("skipped"), pre_passed=_p.get("passed"))
         except Exception as e:
@@ -1870,6 +1907,7 @@ class TWScanEngine:
             try:    # sent→delivered 對帳：只有 Telegram 真收下才標 delivered
                 import shadow
                 shadow.mark_delivered(deliveries)
+                self._session_note_delivered(deliveries)
             except Exception as e:
                 logger.warning(f"_push_premarket: mark_delivered 失敗: {e}")
             if owner_misses:
@@ -1970,6 +2008,7 @@ class TWScanEngine:
         try:    # sent→delivered 對帳：只有 Telegram 真收下才標 delivered
             import shadow
             shadow.mark_delivered(deliveries)
+            self._session_note_delivered(deliveries)
         except Exception as e:
             logger.warning(f"_push_signals: mark_delivered 失敗: {e}")
 

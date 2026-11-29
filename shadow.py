@@ -84,7 +84,12 @@ REASONS = {
 FEATURE_SCHEMA_VERSION = "fs-v1-2026-11-08"
 
 _COLS = ("bar_date,ticker,code,name,kind,direction,score,entry,stop,tp1,tp2,tp3,size_cat,sector,"
-         "sent,features,status,created_at,model_prob,feat_schema_ver,config_ver,expire_days")
+         "sent,features,status,created_at,model_prob,feat_schema_ver,config_ver,expire_days,sample_slot")
+
+# ★ 2026-11-29（使用者核准，docs/ops/SCAN_5X_DESIGN_1129.md 第二節 7）：影子學習資料改由 22:00 掃描寫入
+# （當天三大法人 18:00、外資完整版 19:40、融資約 21:00 都已公布，特徵最完整）。sample_slot 標明每一列是
+# 哪個時段寫的："1630"＝切換前（舊列一次回填）、"2200"＝切換後、"0600_fallback"＝22:00 失敗時隔天清晨代寫。
+# 切換資訊另存 meta shadow_sample_cutover。
 
 
 def _current_expire_days():
@@ -125,15 +130,23 @@ _run = None
 _run_guard = threading.Lock()
 
 
-def begin_run(note=""):
-    """掃描開始時呼叫：之後 signal_engine 才會把被否決的訊號丟進來。"""
+def begin_run(note="", slot=None):
+    """掃描開始時呼叫：之後 signal_engine 才會把被否決的訊號丟進來。slot＝寫入時段（見 sample_slot）。"""
     global _run
     with _run_guard:
-        _run = {"t0": time.time(), "note": note, "feats": {}, "rejects": [], "controls": [], "lock": threading.Lock(),
+        _run = {"t0": time.time(), "note": note, "slot": slot or "unknown",
+                "feats": {}, "rejects": [], "controls": [], "lock": threading.Lock(),
                 "pool": {}, "matched": {},
                 "fund": {}, "stats": {"rej_seen": 0, "cand_found": 0, "cand_saved": 0, "rej_saved": 0,
                                       "ctrl_made": 0, "ctrl_saved": 0, "res_updated": 0, "res_closed": 0,
                                       "secs_capture": 0.0, "secs_resolve": 0.0}, "errors": [], "bar_date": None}
+
+
+def discard_run():
+    """非收集時段的掃描開始時呼叫：丟掉上一輪沒正常收尾的收集狀態，避免否決樣本被塞進舊的 _run。"""
+    global _run
+    with _run_guard:
+        _run = None
 
 
 def _err(msg):
@@ -161,7 +174,7 @@ def _ddl():
         id {pk}, run_at TEXT, bar_date TEXT, note TEXT, universe INTEGER, pre_skipped INTEGER, pre_passed INTEGER,
         cand_found INTEGER, cand_saved INTEGER, rej_seen INTEGER, rej_saved INTEGER, ctrl_made INTEGER,
         ctrl_saved INTEGER, res_updated INTEGER, res_closed INTEGER, secs_capture REAL, secs_resolve REAL,
-        secs_total REAL, errors TEXT
+        secs_total REAL, errors TEXT, sample_slot TEXT
     );
     """
 
@@ -241,7 +254,55 @@ def ensure_table():
             store._migrate_add_column("shadow_signals", "expire_days", "INTEGER")
         except Exception as e:
             logger.debug(f"shadow migrate expire_days: {e}")
+        # 2026-11-29：sample_slot（見 _COLS 上方說明）。切換前只有 16:30 會寫影子資料，所以既有列一次回填 "1630"
+        # （以 meta 旗標確保只做一次；之後每一列寫入時都明確帶時段，不會是 NULL）。
+        for tbl in ("shadow_signals", "shadow_runs"):
+            try:
+                store._migrate_add_column(tbl, "sample_slot", "TEXT")
+            except Exception as e:
+                logger.debug(f"shadow migrate {tbl}.sample_slot: {e}")
+        try:
+            if not store.get_meta("shadow_sample_slot_backfill"):
+                with store._conn() as conn:
+                    n = conn.execute("SELECT COUNT(*) AS n FROM shadow_signals WHERE sample_slot IS NULL").fetchone()
+                    n = int((dict(n) if n else {}).get("n") or 0)
+                    conn.execute("UPDATE shadow_signals SET sample_slot='1630' WHERE sample_slot IS NULL")
+                    conn.execute("UPDATE shadow_runs SET sample_slot='1630' WHERE sample_slot IS NULL")
+                store.set_meta("shadow_sample_slot_backfill",
+                               {"at": datetime.now(timezone.utc).isoformat(), "rows": n, "value": "1630",
+                                "why": "切換前只有 16:30 盤後掃描會寫影子資料"})
+        except Exception as e:
+            logger.warning(f"shadow sample_slot 回填失敗（下次再試）: {e}")
         _ready = True
+
+
+def has_run_for(bar_date) -> bool:
+    """這個資料日是否已有影子收集紀錄（22:00 失敗時，06:00 依此決定要不要代寫）。讀不到時回 True（不代寫，避免重複）。"""
+    try:
+        ensure_table()
+        from state_store import store
+        with store._conn() as conn:
+            row = conn.execute("SELECT COUNT(*) AS n FROM shadow_runs WHERE bar_date=?", (str(bar_date),)).fetchone()
+        return int((dict(row) if row else {}).get("n") or 0) > 0
+    except Exception as e:
+        logger.warning(f"shadow.has_run_for 失敗（視為已有，不代寫）: {e}")
+        return True
+
+
+def record_cutover(bar_date, slot):
+    """第一次由 22:00 寫入時記下切換資訊（只記一次）。"""
+    try:
+        from state_store import store
+        if store.get_meta("shadow_sample_cutover"):
+            return
+        store.set_meta("shadow_sample_cutover", {
+            "first_bar_date": str(bar_date), "from_slot": "1630", "to_slot": str(slot),
+            "at": datetime.now(timezone.utc).isoformat(),
+            "reason": "改用 22:00 寫入影子學習資料：當天三大法人（18:00）、外資完整版（19:40）、融資（約 21:00）"
+                      "都已公布，學習樣本的特徵最完整；16:30 時法人與融資都還是前一交易日。",
+            "design": "docs/ops/SCAN_5X_DESIGN_1129.md", "approved": "使用者 2026-11-29"})
+    except Exception as e:
+        logger.warning(f"shadow.record_cutover 失敗: {e}")
 
 
 # ───────────── 特徵 ─────────────
@@ -535,17 +596,18 @@ def _insert(rows):
     from state_store import store
     _cfg_ver = _config_ver()
     _exp_days = _current_expire_days()
+    _slot = (_run or {}).get("slot") or "unknown"
     with store._conn() as conn:
         before = (conn.execute("SELECT COUNT(*) AS n FROM shadow_signals").fetchone() or {"n": 0})["n"]
         for r in rows:
             try:
                 conn.execute(
-                    f"INSERT INTO shadow_signals ({_COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                    f"INSERT INTO shadow_signals ({_COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
                     "ON CONFLICT (bar_date, ticker) DO NOTHING",
                     (r["bar_date"], r["ticker"], r["code"], r["name"], r["kind"], r["direction"], r["score"],
                      r["entry"], r["stop"], r["tp1"], r["tp2"], r["tp3"], r["size_cat"], r["sector"],
                      0, json.dumps(r["features"], ensure_ascii=False), "pending", r["created_at"],
-                     r.get("model_prob"), FEATURE_SCHEMA_VERSION, _cfg_ver, _exp_days))
+                     r.get("model_prob"), FEATURE_SCHEMA_VERSION, _cfg_ver, _exp_days, _slot))
             except Exception as e:
                 logger.warning(f"shadow insert {r.get('ticker')}: {e}")
                 _err(f"insert {r.get('ticker')}: {e}")
@@ -971,6 +1033,13 @@ def mark_sent(tickers, bar_date=None):
                              "(SELECT MAX(bar_date) FROM shadow_signals WHERE ticker=? AND kind='candidate')", (t, t))
     except Exception as e:
         logger.warning(f"shadow.mark_sent 失敗: {e}")
+
+
+def backfill_session_marks(tickers, bar_date, deliveries):
+    """★ 2026-11-29：22:00 寫入候選列後，補標這個交易時段稍早（16:30／18:30）已推的訊號。當時還沒有同一資料日的
+    候選列可標，所以在這裡補上推送（sent）與送達（delivered）。"""
+    mark_sent(tickers, bar_date=bar_date)
+    mark_delivered(deliveries)
 
 
 def mark_delivered(deliveries):
@@ -1733,7 +1802,9 @@ def slo_report(today=None) -> dict:
     missing = []
     try:
         import freshness
-        last_day = freshness.expected_date("17:30", now=ref)          # 盤後掃描應已完成的最新交易日
+        # 盤後影子收集應已完成的最新交易日（2026-11-29 起改由 22:00 寫入，見 _COLS 上方說明）
+        from config import SHADOW_SAMPLE_SLOT
+        last_day = freshness.expected_date("22:45" if SHADOW_SAMPLE_SLOT == "2200" else "17:30", now=ref)
         start = max(LINEAGE_SINCE, (ref - timedelta(days=10)).strftime("%Y-%m-%d"))
         with store._conn() as conn:
             have = {str(dict(x)["bar_date"])[:10] for x in conn.execute(
@@ -1893,12 +1964,13 @@ def finish_run(universe=None, pre_skipped=None, pre_passed=None):
         with store._conn() as conn:
             conn.execute(
                 "INSERT INTO shadow_runs (run_at,bar_date,note,universe,pre_skipped,pre_passed,cand_found,cand_saved,"
-                "rej_seen,rej_saved,ctrl_made,ctrl_saved,res_updated,res_closed,secs_capture,secs_resolve,secs_total,errors) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "rej_seen,rej_saved,ctrl_made,ctrl_saved,res_updated,res_closed,secs_capture,secs_resolve,secs_total,errors,"
+                "sample_slot) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (datetime.now(timezone.utc).isoformat(), r["bar_date"], r["note"], universe, pre_skipped, pre_passed,
                  s["cand_found"], s["cand_saved"], s["rej_seen"], s["rej_saved"], s["ctrl_made"], s["ctrl_saved"],
                  s["res_updated"], s["res_closed"], round(s["secs_capture"], 2), round(s["secs_resolve"], 2),
-                 round(time.time() - r["t0"], 1), json.dumps(r["errors"], ensure_ascii=False) if r["errors"] else None))
+                 round(time.time() - r["t0"], 1), json.dumps(r["errors"], ensure_ascii=False) if r["errors"] else None,
+                 r.get("slot") or "unknown"))
     except Exception as e:
         logger.warning(f"shadow.finish_run 失敗: {e}")
 
@@ -2079,7 +2151,7 @@ def export_csv(kind=None, status=None):
     fkeys = [k for k, _ in sorted(keys.items(), key=lambda z: -z[1])][:500]   # 2026-10-16：上限 150→500，幾乎匯出全部特徵
     base = ["id", "bar_date", "ticker", "code", "name", "kind", "direction", "score", "entry", "stop", "tp1", "tp2",
             "tp3", "size_cat", "sector", "sent", "status", "result", "exit_price", "exit_date", "r_multiple", "champion_r", "champion_status", "champion_exit_date", "champion_r_prov", "champion_r_legacy",
-            "config_ver", "champion_sim_ver", "feat_schema_ver", "strategy_name",
+            "config_ver", "champion_sim_ver", "feat_schema_ver", "strategy_name", "sample_slot",
             "mfe_r", "mae_r", "bars_held", "gap_pct", "r1", "r5", "r10", "r20", "mae_bars", "mfe_bars", "tp1_before_sl", "created_at"]
     # 2026-10-16：加上離線分析常用的衍生欄位，省得每次自己算
     WIN = ("tp1", "tp2", "tp3")
