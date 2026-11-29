@@ -1214,7 +1214,13 @@ def get_profitability_quality(code: str) -> Optional[Dict]:
         prev2 = None if quarter <= 2 else store.get_quarterly_margin_snapshot(code, f"{year}Q{quarter - 2}")
         prev2_cum = ({"revenue": prev2.get("cum_revenue"), "gross_profit": prev2.get("cum_gross_profit"),
                       "operating_income": prev2.get("cum_operating_income")} if prev2 else None)
-        single_prev = _derive_single_quarter(prev1_cum, prev2_cum, quarter - 1)
+        # ★ 2026-11-29 資料源備援 B13（使用者核准）：上一季是 Q2 以後、卻缺「上上季」快照時，反推不出
+        # 上一季的單季值。原本 _derive_single_quarter 會直接回傳「上一季累計」，等於拿本季單季對上一季累計
+        # 比較（Q3 對上半年），趨勢失真。改為趨勢留空（None，不是 0），單季水準照常提供。
+        if quarter - 1 >= 2 and prev2_cum is None:
+            single_prev = {"revenue": None, "gross_profit": None, "operating_income": None}
+        else:
+            single_prev = _derive_single_quarter(prev1_cum, prev2_cum, quarter - 1)
 
         gm_now, om_now = _margin_from_single(single_now)
         gm_prev, om_prev = _margin_from_single(single_prev)

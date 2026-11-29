@@ -33,6 +33,9 @@ MAX_PORTFOLIO_RISK         = float(os.getenv("MAX_PORTFOLIO_RISK", "0.15"))
 #   以除權息前收盤算出的進場/停損/停利價位會失真，不適合據以進場。
 EVENT_MATERIAL_NEWS_PENALTY = float(os.getenv("EVENT_MATERIAL_NEWS_PENALTY", "20"))
 EVENT_EXDIV_BLOCK_DAYS      = int(os.getenv("EVENT_EXDIV_BLOCK_DAYS", "2"))
+# ★ 2026-11-29 使用者核准：上面的天數改以「交易日」計（今天起往後第 N 個交易日，含）。原本是日曆天，
+# 週四／週五掃描看不到下週一（進場日）的除權息。列入 strategy_version._TRACKED，讓版本可區分。
+EVENT_EXDIV_BLOCK_UNIT      = "trading_days"
 
 # ★ 2026-11-12 LIVE13 計分面（使用者核准「一和二可以做」）：現金殖利率異常上限。台股正常現金
 # 殖利率罕見 >15%，超過多為資料問題（除權息基準／面額變更／拆分／幣別／單位錯置）。

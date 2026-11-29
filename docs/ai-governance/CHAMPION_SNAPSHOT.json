@@ -1,5 +1,5 @@
 {
-  "config_hash": "2a52cce2cfc9dbdd9f862255a74a60d1d1864abd1725fce0c56259660e1f7607",
+  "config_hash": "e03eea9b58e3d30c200893df0c232c8c447aeabef8aade6e4f2d508e1cccf810",
   "constants": {
     "CIRCUIT_BREAKER": {
       "foreign_sell_caution": -50000000000.0,
@@ -55,6 +55,7 @@
     "EARNINGS_SEASON_LOOKBACK_DAYS": 14,
     "ENABLE_SHORT_SIGNALS": false,
     "EVENT_EXDIV_BLOCK_DAYS": 2,
+    "EVENT_EXDIV_BLOCK_UNIT": "trading_days",
     "EVENT_MATERIAL_NEWS_PENALTY": 20.0,
     "INDICATOR_PARAMS": {
       "adx_min": 20,
@@ -173,5 +174,5 @@
   },
   "frozen_at": "2026-11-29",
   "note": "此為 Champion 正式策略/風控常數的凍結快照。要更新，須有意識地改 config 常數並經使用者核准後重新產生本檔（python scripts/freeze_champion.py）。",
-  "strategy_version": "champion-2a52cce2cfc9"
+  "strategy_version": "champion-e03eea9b58e3"
 }
