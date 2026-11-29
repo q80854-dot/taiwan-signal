@@ -88,7 +88,8 @@
 ## 5. 前端美編／排版／無障礙（你特別在意）
 
 - **好的部分（查證無虞）**：有正式 token 層與文件、語意色紀律（紅漲綠跌一致）、skip-link、`prefers-reduced-motion` 全域關動畫、數字 tabular-nums＋千分位＋缺值顯示「—」、表格 `overflow-x:auto`、toast `aria-live`、手機 tabbar 用真 `<button>`、99 個 aria-label。**生效層 `--t3` 淺色文字對比其實通過 AA**（淺 5.2:1／深 5.0:1；你擔心的對比在實際呈現是合格的）。
-- **最該修（High 無障礙）**：桌面主側欄是 34 個 `<div onclick>`，**無法用鍵盤／讀屏操作**（違反 WCAG 2.1.1／4.1.2）。建議改 `<button>` 或加 `role=button tabindex=0`＋Enter/Space。風險中、範圍集中，建議單獨一個 PR 並手動鍵盤走查全部頁籤。
+- ~~**最該修（High 無障礙）**：桌面主側欄是 34 個 `<div onclick>`，無法用鍵盤／讀屏操作。~~
+  **2026-11-29 更正：此項為誤判。** 審查以靜態分析判斷，漏看執行期的 `a11yClickables`（dashboard.html 約 7617 行），它在載入時已替所有只有 onclick 的 div/span（含側欄）加上 `role=button`、`tabindex=0` 與 Enter／空白鍵操作；Playwright 實測可用 Tab 聚焦側欄並以 Enter 換頁。真正的缺口只有：(1) 沒有 href 的 `<a onclick>`（7 個，`a11yClickables` 刻意排除 `<a>`）不在 Tab 順序；(2) 當前頁沒有 `aria-current`。兩者已於 PR（UI-1129-C）補上。
 - **歷史包袱（維護性）**：約 20+ 個被覆蓋的死 skin（1MB 單檔主因）、1,287 個 `!important`、263 色票、8 套徽章並存。建議「一次刪一層死 skin、每層雙主題截圖回歸」逐步瘦身。**風險高、無前端測試**，需謹慎分批，不宜夜間自動動。
 
 ---
