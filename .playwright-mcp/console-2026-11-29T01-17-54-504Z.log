@@ -1,0 +1,2 @@
+[    5608ms] [LOG] getdomain :  {result: -100, errmsg: 帳號逾期，請重新登入} @ https://domain.hinet.net/assets/main-DE0Ox2Xo.js:2
+[    7886ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ https://domain.hinet.net/favicon.ico:1
