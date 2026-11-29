@@ -293,6 +293,22 @@ def _hot_window(now_utc=None) -> bool:
         return False
 
 
+def _is_released(e: dict, today: str) -> bool:
+    """★ 2026-11-29 資料源備援總檢查 A6：事件是否已公佈。原本只比日期（台北當天 00:00 起就算已公佈），
+    美國數據多在台北晚上 20:30／21:30 才發布，白天整天會把上一期數值當成本期公佈值。
+    有實際發布時刻（dt 為含時間的 ISO）就以該時刻判斷；只有日期者保守等到隔天才算已公佈。"""
+    dt = str(e.get("dt") or "")
+    if "T" in dt:
+        try:
+            d = datetime.fromisoformat(dt)
+            if d.tzinfo is None:
+                d = d.replace(tzinfo=timezone.utc)
+            return datetime.now(timezone.utc) >= d
+        except Exception:
+            pass
+    return str(e.get("date") or "") < today
+
+
 def _fred_is_current(release_date: str, obs0_date: str, obs1_date: str) -> bool:
     """FRED 官方庫是否已納入「本期」資料（用來判斷能否以 FRED 覆蓋 FMP 的公佈值）。
     作法與頻率無關：以最近兩筆觀測的日期間隔估計資料頻率（週報≈7天、月報≈30天），若最新觀測
@@ -464,7 +480,7 @@ def fetch_economic_calendar(days_back: int = 1, days_ahead: int = 14, force: boo
             spec = _FRED_SERIES.get(e["zh"])
             if not spec:
                 continue
-            is_released = e["date"] <= today
+            is_released = _is_released(e, today)
             # 未來事件：只在缺值時補前值（維持原行為）；已公佈事件一律進入下方 FRED 官方對帳
             if not is_released and (e["prev"] is not None or e["actual"] is not None):
                 continue
@@ -479,8 +495,12 @@ def fetch_economic_calendar(days_back: int = 1, days_ahead: int = 14, force: boo
                 o1v = obs[1][1] if len(obs) > 1 else None
                 o1d = obs[1][0] if len(obs) > 1 else None
                 if e["actual"] is None:
-                    # FMP 沒給公佈值 → 直接用 FRED（沿用原行為）
-                    e["actual"] = obs[0][1]; e["prev"] = o1v; e["unit"] = unit; e["source"] = "FRED"
+                    # ★ 2026-11-29 資料源備援總檢查 A6：FMP 沒給公佈值時，FRED 最新觀測必須確定是「本期」才能當公佈值；
+                    # 否則它其實是上一期（FRED 通常晚於官方發布才更新），只能當前值、公佈值留空（不以舊值冒充）。
+                    if _fred_is_current(e["date"], o0d, o1d):
+                        e["actual"] = obs[0][1]; e["prev"] = o1v; e["unit"] = unit; e["source"] = "FRED"
+                    else:
+                        e["prev"] = obs[0][1]; e["unit"] = unit; e["source"] = "FRED（本期待更新）"
                 elif _fred_is_current(e["date"], o0d, o1d):
                     # ★ 2026-11-06：FMP 有值、且 FRED 官方已納入本期 → 以官方覆蓋（校正 FMP 可能的初值/錯值）。
                     # 若 FRED 尚未納入本期（_fred_is_current=False）→ 保留 FMP 當下值，待短 TTL 重抓再校正，

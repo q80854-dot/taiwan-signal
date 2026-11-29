@@ -282,9 +282,14 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
             added += 1
         if added:
             logger.info(f"月營收：OpenAPI 尚缺 {exp} 期，由 MOPS 補上 {added} 檔")
-    _rev_state.update({"fetched_at": time.time(), "expected": exp,
-                       "n_expected": sum(1 for v in merged.values() if str(v.get("period")) == exp),
-                       "n_total": len(merged), "mops_added": added})
+    # ★ 2026-11-29 資料源備援總檢查 A9：只在真的取得資料時更新狀態；失敗時保留上次成功的狀態並記錄錯誤，
+    # 否則健檢與狀態頁會顯示「剛剛取得、0 檔」，與實際沿用的舊資料不符。
+    if merged:
+        _rev_state.update({"fetched_at": time.time(), "expected": exp,
+                           "n_expected": sum(1 for v in merged.values() if str(v.get("period")) == exp),
+                           "n_total": len(merged), "mops_added": added, "last_error": None})
+    else:
+        _rev_state.update({"last_error": time.time()})
     if not merged and _cache.get("monthly_revenue"):
         return _cache["monthly_revenue"]["data"]   # 兩邊都抓失敗：沿用舊資料，下次再試
     return _cache_set("monthly_revenue", merged)

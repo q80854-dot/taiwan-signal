@@ -91,21 +91,29 @@ def _model(provider: str) -> str:
     return (os.environ.get(env) or "").strip() or _DEFAULT_MODELS.get(provider, "")
 
 
+def _candidates() -> list:
+    """★ 2026-11-29 資料源備援總檢查 A11：依序嘗試的供應商。指定 LLM_PROVIDER 時先試它，
+    其餘有金鑰的供應商依 _ORDER 作為備援（原本只試第一家，失敗就直接退回規則式）。"""
+    forced = (os.environ.get("LLM_PROVIDER") or "").strip().lower()
+    out = [forced] if forced and _key(forced) else []
+    out += [p for p in _ORDER if p not in out and _key(p)]
+    return out
+
+
 def complete(system: str, user: str, max_tokens: int = 4000, timeout: int = 60) -> str | None:
-    """用目前可用的供應商產生文字。失敗／無金鑰回 None（呼叫端退回規則式）。"""
-    provider = provider_name()
-    if not provider:
-        return None
-    try:
-        if provider == "gemini":
-            return _gemini(system, user, max_tokens, timeout)
-        if provider == "groq":
-            return _groq(system, user, max_tokens, timeout)
-        if provider == "anthropic":
-            return _anthropic(system, user, max_tokens, timeout)
-    except Exception as e:
-        logger.warning(f"llm.complete({provider}) 失敗，退回規則式：{e}")
-        return None
+    """用可用的供應商產生文字，第一家失敗就依序改試下一家。全部失敗／無金鑰回 None（呼叫端退回規則式）。"""
+    fns = {"gemini": _gemini, "groq": _groq, "anthropic": _anthropic}
+    for provider in _candidates():
+        fn = fns.get(provider)
+        if not fn:
+            continue
+        try:
+            text = fn(system, user, max_tokens, timeout)
+            if text:
+                return text
+            logger.warning(f"llm.complete({provider}) 沒有可用輸出，改試下一家")
+        except Exception as e:
+            logger.warning(f"llm.complete({provider}) 失敗，改試下一家：{e}")
     return None
 
 
@@ -144,6 +152,10 @@ def _gemini_once(model: str, system: str, user: str, max_tokens: int, timeout: i
     cands = data.get("candidates") or []
     if not cands:
         logger.warning(f"gemini 無 candidates（可能被安全過濾）：{str(data)[:200]}")
+        return None, None, False
+    if (cands[0].get("finishReason") or "") == "MAX_TOKENS":
+        # ★ A11：輸出被長度上限截斷，半篇報告不可當完整報告發佈 → 視為失敗（不重試同一設定）
+        logger.warning("gemini 輸出被 maxOutputTokens 截斷，視為失敗")
         return None, None, False
     parts = (cands[0].get("content") or {}).get("parts") or []
     text = "".join(p.get("text", "") for p in parts).strip()
@@ -194,6 +206,9 @@ def _groq(system: str, user: str, max_tokens: int, timeout: int) -> str | None:
     ch = data.get("choices") or []
     if not ch:
         return None
+    if ch[0].get("finish_reason") == "length":
+        logger.warning("groq 輸出被 max_tokens 截斷，視為失敗")    # ★ A11
+        return None
     text = (ch[0].get("message") or {}).get("content", "").strip() or None
     if text:
         us = data.get("usage") or {}
@@ -215,7 +230,9 @@ def _anthropic(system: str, user: str, max_tokens: int, timeout: int) -> str | N
         resp = client.messages.create(output_config={"effort": effort}, **kwargs)
     except Exception:
         resp = client.messages.create(**kwargs)
-    if getattr(resp, "stop_reason", None) == "refusal":
+    if getattr(resp, "stop_reason", None) in ("refusal", "max_tokens"):
+        if getattr(resp, "stop_reason", None) == "max_tokens":
+            logger.warning("anthropic 輸出被 max_tokens 截斷，視為失敗")   # ★ A11
         return None
     text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text").strip() or None
     if text:

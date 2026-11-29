@@ -8198,7 +8198,7 @@ async function fetchNewsWatch(){
   try{
     const d=await(await fetch('/api/news/watch',{cache:'no-store'})).json();
     if(!d.codes||!d.codes.length){el.innerHTML='<div class="empty">還沒有追蹤中的標的。有有效訊號或加入觀察清單後，這裡會顯示它們的最新公告。</div>';return;}
-    el.innerHTML=d.news.length?d.news.map(n=>`<div class="kv"><span style="color:var(--t3);min-width:112px;flex:none">${n.date} ${n.time||''}</span><span style="text-align:left;flex:1;font-weight:500;${n.negative?'color:var(--alert)':''}">${n.negative?'⚠ ':''}${escH(n.name||'')}（${escH(n.code||'')}）${escH(n.subject||'')}</span></div>`).join(''):`<div class="empty">追蹤的 ${d.codes.length} 檔標的今天都沒有新公告。</div>`;
+    el.innerHTML=d.news.length?d.news.map(n=>`<div class="kv"><span style="color:var(--t3);min-width:112px;flex:none">${n.date} ${n.time||''}</span><span style="text-align:left;flex:1;font-weight:500;${n.negative?'color:var(--alert)':''}">${n.negative?'⚠ ':''}${escH(n.name||'')}（${escH(n.code||'')}）${escH(n.subject||'')}</span></div>`).join(''):(d.source_ok===false?`<div class="empty">⚠️ 證交所重大訊息來源暫時無法讀取，無法確認追蹤的 ${d.codes.length} 檔今天是否有新公告；恢復後會自動更新。</div>`:`<div class="empty">追蹤的 ${d.codes.length} 檔標的今天都沒有新公告。</div>`);
   }catch(e){el.innerHTML='<div class="empty">載入失敗</div>';}
 }
 // ===== 今日戰報 =====
@@ -8356,7 +8356,18 @@ async function fetchState(){
     if(!r.ok)throw new Error('HTTP '+r.status);
     _state=await r.json();if(_state.error)throw new Error(_state.error);
     _signals=_state.active_signals||[];renderAll(_state);
+    dbWarn(_state.db_ok===false);
   }catch(e){toast(e.message);}
+}
+/* 2026-11-29 資料源備援總檢查 A7：資料庫讀取失敗時，勝率／訊號清單可能是「讀不到」而顯示成 0 或空白，用固定橫幅提醒（不用 toast，避免每 30 秒洗版） */
+function dbWarn(on){
+  let b=document.getElementById('db-warn');
+  if(!on){if(b)b.hidden=true;return;}
+  if(!b){b=document.createElement('div');b.id='db-warn';b.setAttribute('role','alert');
+    b.style.cssText='position:sticky;top:env(safe-area-inset-top,0px);z-index:60;padding:8px 14px;font-size:13px;line-height:1.5;background:var(--s2);color:var(--warn);border-bottom:1px solid var(--line)';
+    b.textContent='⚠️ 資料庫暫時無法讀取：勝率、訊號清單等數字可能不完整，並不是真的為 0 或沒有訊號。系統恢復後會自動更新。';
+    const c=document.getElementById('content')||document.body;c.prepend(b);}
+  b.hidden=false;
 }
 async function forceScan(){
   toast('掃描中…');

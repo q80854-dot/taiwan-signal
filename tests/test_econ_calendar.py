@@ -98,18 +98,24 @@ def test_fred_release_whitelist_only(monkeypatch):
 
 def test_fred_free_enrichment_prev_actual(monkeypatch):
     # FMP 付費端點不可用（無金鑰），改以 FRED series/observations 免費補前值/公佈值。
+    # ★ 2026-11-29 資料源備援總檢查 A6：本測試原本假設「今天的事件＝已公佈」且「FRED 最新一筆＝本期公佈值」，
+    # 這正是要修的 bug（美國數據多在台北晚上才發布；FRED 常晚於官方更新，最新一筆其實是上一期）。
+    # 改為與執行時刻無關的確定情境：昨天已發布、且 FRED 已納入本期 → 最新＝公佈、次新＝前值。
     monkeypatch.delenv("FMP_API_KEY", raising=False)
     monkeypatch.setenv("FRED_API_KEY", "f")
     from datetime import datetime
-    future = (datetime.now(ec._TPE) + timedelta(days=3)).strftime("%Y-%m-%d")
-    today = datetime.now(ec._TPE).strftime("%Y-%m-%d")
+    now = datetime.now(ec._TPE)
+    future = (now + timedelta(days=3)).strftime("%Y-%m-%d")
+    yday = (now - timedelta(days=1)).strftime("%Y-%m-%d")
+    o0 = (now - timedelta(days=31)).strftime("%Y-%m-%d")          # 本期觀測（距發布約一個週期內）
+    o1 = (now - timedelta(days=62)).strftime("%Y-%m-%d")
     releases = [
         {"date": future, "release_id": 10, "release_name": "Consumer Price Index"},   # 未來 → 前值=最後公佈、公佈待出
-        {"date": today, "release_id": 50, "release_name": "Employment Situation"},     # 今日=已公佈 → 最新=公佈、次新=前值
+        {"date": yday, "release_id": 50, "release_name": "Employment Situation"},      # 昨天已發布 → 最新=公佈、次新=前值
     ]
     obs = {
         "CPIAUCSL": {"observations": [{"date": "2026-09-01", "value": "3.2"}, {"date": "2026-08-01", "value": "3.0"}]},
-        "PAYEMS": {"observations": [{"date": "2026-10-01", "value": "150"}, {"date": "2026-09-01", "value": "180"}]},
+        "PAYEMS": {"observations": [{"date": o0, "value": "150"}, {"date": o1, "value": "180"}]},
     }
     monkeypatch.setattr(ec.requests, "get", _route(release_dates=releases, obs=obs))
     out = ec.fetch_economic_calendar(force=True)
@@ -118,8 +124,36 @@ def test_fred_free_enrichment_prev_actual(monkeypatch):
     assert cpi["prev"] == 3.2 and cpi["actual"] is None          # 未來事件：前值=最後公佈、公佈值待出
     assert cpi["estimate"] is None and cpi["unit"] == "%（年增）"   # 預測值無免費來源；單位有標
     nfp = next(e for e in evs if "非農" in e["zh"])
-    assert nfp["actual"] == 150 and nfp["prev"] == 180           # 今日已公佈：最新=公佈、次新=前值
+    assert nfp["actual"] == 150 and nfp["prev"] == 180           # 已公佈且 FRED 已納入本期
     assert nfp["unit"] == "千人" and nfp["source"] == "FRED"
+
+
+def test_fred_stale_value_not_shown_as_actual(monkeypatch):
+    # ★ A6：已發布但 FRED 尚未納入本期（最新一筆其實是上一期）→ 公佈值留空、該值只當前值，不以舊值冒充。
+    monkeypatch.delenv("FMP_API_KEY", raising=False)
+    monkeypatch.setenv("FRED_API_KEY", "f")
+    from datetime import datetime
+    now = datetime.now(ec._TPE)
+    yday = (now - timedelta(days=1)).strftime("%Y-%m-%d")
+    o0 = (now - timedelta(days=90)).strftime("%Y-%m-%d")          # 太舊：FRED 還沒更新到本期
+    o1 = (now - timedelta(days=121)).strftime("%Y-%m-%d")
+    releases = [{"date": yday, "release_id": 50, "release_name": "Employment Situation"}]
+    obs = {"PAYEMS": {"observations": [{"date": o0, "value": "150"}, {"date": o1, "value": "180"}]}}
+    monkeypatch.setattr(ec.requests, "get", _route(release_dates=releases, obs=obs))
+    nfp = next(e for e in ec.fetch_economic_calendar(force=True)["events"] if "非農" in e["zh"])
+    assert nfp["actual"] is None and nfp["prev"] == 150
+
+
+def test_is_released_uses_actual_release_time():
+    # ★ A6：有實際發布時刻者，時刻到了才算已公佈；只有日期者等到隔天
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    today = now.astimezone(ec._TPE).strftime("%Y-%m-%d")
+    assert ec._is_released({"dt": (now - timedelta(minutes=1)).isoformat(), "date": today}, today)
+    assert not ec._is_released({"dt": (now + timedelta(hours=3)).isoformat(), "date": today}, today)
+    assert not ec._is_released({"dt": today, "date": today}, today)
+    yday = (now - timedelta(days=1)).astimezone(ec._TPE).strftime("%Y-%m-%d")
+    assert ec._is_released({"dt": yday, "date": yday}, today)
 
 
 def test_fomc_only_from_official_schedule(monkeypatch):

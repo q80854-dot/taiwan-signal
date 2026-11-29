@@ -50,12 +50,22 @@ def _cached(name, builder):
         ent = _cache.get(name)
         if ent and time.time() - ent["at"] < _TTL:
             return ent["data"]
+        retry_in = None
         try:
             data = builder()
+            if not data:
+                retry_in = 1800                      # 空結果：可能本來就沒資料，也可能來源暫時無回應 → 30 分鐘後再試
         except Exception as e:
             logger.warning(f"company_info {name}: {e}")
-            data = (ent or {}).get("data")          # 失敗時沿用舊快取（若有）
-        _cache[name] = {"at": time.time(), "data": data}
+            data = None
+            retry_in = 120                           # 抓取失敗：2 分鐘後再試
+        if retry_in is not None and (ent or {}).get("data"):
+            data = ent["data"]                       # 失敗時沿用舊快取（若有）
+        # ★ 2026-11-29 資料源備援總檢查 A9：原本失敗時把時間戳重設成「現在」，舊資料被當成新的用 12 小時、不再重試。
+        # 改為保留原本取得時間（fetched_at）並提早重試。
+        at = time.time() if retry_in is None else time.time() - _TTL + retry_in
+        _cache[name] = {"at": at, "data": data,
+                        "fetched_at": time.time() if retry_in is None else (ent or {}).get("fetched_at")}
         return data
 
 

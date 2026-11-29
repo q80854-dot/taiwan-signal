@@ -149,9 +149,16 @@ class _CursorShim:
 
 class StateStore:
     def __init__(self):
+        # ★ 2026-11-29 資料源備援總檢查 A7：最後一次「讀取失敗」的時間。讀取失敗時多數函式回空清單或 0（呼叫端相容），
+        # API 以此判斷本次回應是否含「讀不到」的假空值，讓前端顯示「資料庫暫時無法讀取」而不是把 0 當真。
+        self.last_read_error_at = 0.0
         if not USE_PG:
             os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
         self._init_db()
+
+    def _read_failed(self):
+        import time as _t
+        self.last_read_error_at = _t.time()
 
     @contextmanager
     def _conn(self):
@@ -457,6 +464,7 @@ class StateStore:
                     r["scan_run_id"] = None
             return out
         except Exception as e:
+            self._read_failed()
             logger.error(f"get_recent_signals: {e}"); return []
 
     # ★ 新增：2026-09-29——使用者回報兩個相關 bug：(1) 績效分析頁「總交易 6」
@@ -673,8 +681,9 @@ class StateStore:
                 "winrate_by_weekly_bias": self.get_winrate_by_weekly_bias(),
             }
         except Exception as e:
+            self._read_failed()
             logger.error(f"get_performance_summary: {e}")
-            return {"total":0,"wins":0,"losses":0,"win_rate":0,"total_pnl":0,"recent_trades":[],
+            return {"db_error": True, "total":0,"wins":0,"losses":0,"win_rate":0,"total_pnl":0,"recent_trades":[],
                      "slippage_stats":{"count":0,"avg_slippage_pct":None},"winrate_by_weekly_bias":{}}
 
     # ★ 新增：2026-09-16——回應稽核報告 D 部分（回測沒有真正驗證多時框/週線
@@ -736,6 +745,7 @@ class StateStore:
                 row = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
             return json.loads(row["value"]) if row else default
         except Exception as e:
+            self._read_failed()
             logger.warning(f"get_meta({key}): {e}")
             return default
 

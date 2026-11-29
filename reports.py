@@ -27,6 +27,11 @@ TZ8 = timezone(timedelta(hours=8))
 # 摘要。模型標籤改用 llm.provider_name()（例如 gemini/groq/anthropic）。
 
 
+
+def _pct_plain(v) -> str:
+    """★ 2026-11-29 資料源備援總檢查 A11：水準值（毛利率、殖利率等）用，不加正負號；缺值顯示「—」，不印出「None%」。"""
+    return "—" if v is None else f"{v}%"
+
 def _has_api_key() -> bool:
     import llm
     return llm.available()
@@ -504,7 +509,7 @@ def _collect_stock_facts(code: str) -> dict:
         f["fields"]["月營收"] = {k: rev.get(k) for k in ("period", "yoy_pct", "mom_pct", "cum_yoy_pct") if rev.get(k) is not None}
     pq = g(fd.get_profitability_quality, code) or {}
     if pq:
-        f["fields"]["獲利能力（季）"] = {k: pq.get(k) for k in
+        f["fields"]["獲利能力（當年累計）"] = {k: pq.get(k) for k in
             ("period", "gross_margin_pct", "operating_margin_pct", "gross_margin_chg", "operating_margin_chg") if pq.get(k) is not None}
     prof = g(lambda: __import__("company_info").get_profile(code)) or {}
     if isinstance(prof, dict) and prof:
@@ -535,7 +540,7 @@ def _collect_stock_facts(code: str) -> dict:
                      for r in rows if r.get("code") == code][:8]
     except Exception:
         f["news"] = []
-    f["missing"] = [k for k in ("估值面", "月營收", "獲利能力（季）") if k not in f["fields"]]
+    f["missing"] = [k for k in ("估值面", "月營收", "獲利能力（當年累計）") if k not in f["fields"]]
     return f
 
 
@@ -598,15 +603,15 @@ def build_stock_report(code: str, store=None) -> dict:
         kv = f.get("fields", {})
         if "月營收" in kv:
             r = kv["月營收"]
-            parts.append(f"【營收動能】最新月營收期間 {r.get('period','')}，單月年增 {r.get('yoy_pct')}%、"
-                         f"月增 {r.get('mom_pct')}%、累計年增 {r.get('cum_yoy_pct')}%。")
-        if "獲利能力（季）" in kv:
-            q = kv["獲利能力（季）"]
-            parts.append(f"【獲利能力】{q.get('period','')} 毛利率 {q.get('gross_margin_pct')}%、"
-                         f"營業利益率 {q.get('operating_margin_pct')}%。")
+            parts.append(f"【營收動能】最新月營收期間 {r.get('period','')}，單月年增 {_pct(r.get('yoy_pct'))}、"
+                         f"月增 {_pct(r.get('mom_pct'))}、累計年增 {_pct(r.get('cum_yoy_pct'))}。")
+        if "獲利能力（當年累計）" in kv:
+            q = kv["獲利能力（當年累計）"]
+            parts.append(f"【獲利能力】{q.get('period','')} 當年累計毛利率 {_pct_plain(q.get('gross_margin_pct'))}、"
+                         f"營業利益率 {_pct_plain(q.get('operating_margin_pct'))}。")
         if "估值面" in kv:
             val = kv["估值面"]
-            parts.append(f"【評價水位】本益比 {val.get('pe')}、股價淨值比 {val.get('pb')}、殖利率 {val.get('yield_pct')}%。")
+            parts.append(f"【評價水位】本益比 {_num(val.get('pe'))}、股價淨值比 {_num(val.get('pb'))}、殖利率 {_pct_plain(val.get('yield_pct'))}。")
         if "股利政策" in kv:
             dvk = kv["股利政策"]
             seg = [f"最近配發年度 {dvk['最近配發年度']}" if dvk.get("最近配發年度") else ""]

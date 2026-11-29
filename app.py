@@ -1342,14 +1342,32 @@ def _autopsy_one(r):
             "pnl_pct": r.get("pnl_pct"), "pnl_twd": r.get("pnl_twd"), "generated_at": r.get("generated_at"),
             "tags": [{"tag": t, "why": w} for t, w in tags], "after": after}
 
+import concurrent.futures as _cf
+_OV_POOL = _cf.ThreadPoolExecutor(max_workers=2, thread_name_prefix="ov")
+
+
+def _overview_with_timeout(fn, timeout: float = 20.0):
+    """★ 2026-11-29 資料源備援總檢查 A12：市場總覽冷快取時要連多個外部來源（部分沒有熔斷），來源卡住時
+    整個 /api/state 會被拖住。加總逾時：超時這一區標成資料錯誤，頁面其他區塊照常回應；背景仍會抓完並寫入快取。"""
+    try:
+        return _OV_POOL.submit(fn).result(timeout=timeout)
+    except _cf.TimeoutError:
+        logger.warning(f"api_state: 市場總覽超過 {timeout:.0f} 秒未回應，本次先回傳其餘欄位")
+        return {"can_trade": False, "market_status": "data_error", "data_error_reason": "overview_timeout"}
+    except Exception as e:
+        logger.warning(f"api_state: 市場總覽失敗（{type(e).__name__}），本次先回傳其餘欄位")
+        return {"can_trade": False, "market_status": "data_error", "data_error_reason": f"overview_error:{type(e).__name__}"}
+
+
 @app.route("/api/state")
 def api_state():
+    _t_req = _time.time()
     try:
         from scanner      import scanner
         from data_fetcher import fetch_market_overview, get_market_session
         from state_store  import store
         from risk_manager import get_system_status
-        market   = fetch_market_overview()
+        market   = _overview_with_timeout(fetch_market_overview)
         session  = get_market_session()
         scan_st  = scanner.get_status()
         perf     = store.get_performance_summary()
@@ -1385,6 +1403,8 @@ def api_state():
             "scan_audit":     store.get_meta("last_scan_audit"),
             "material_news_count": news_count,
             "material_news_ok":    news_ok,
+            # ★ 2026-11-29 資料源備援總檢查 A7：本次回應期間資料庫有讀取失敗 → 勝率、訊號清單等可能是「讀不到」的假空值
+            "db_ok":               store.last_read_error_at < _t_req,
         })
     except Exception as e:
         logger.error(f"api_state: {e}"); return jsonify({"error": str(e)}), 500
@@ -2243,11 +2263,13 @@ def api_fundamentals_radar():
 def api_news_watch():
     """我的持倉／觀察清單／今日訊號相關的最新公告（含非負面）。"""
     try:
-        from fundamentals import fetch_all_news_rows
+        from fundamentals import fetch_all_news_rows_with_status
         codes = _watched_codes()
-        rows = [r for r in fetch_all_news_rows() if r["code"] in codes]
+        all_rows, source_ok = fetch_all_news_rows_with_status()
+        rows = [r for r in all_rows if r["code"] in codes]
         rows.sort(key=lambda r: (r.get("date", ""), r.get("time", "")), reverse=True)
-        return jsonify({"codes": sorted(codes), "news": rows[:40]})
+        # ★ 2026-11-29 資料源備援總檢查 A8：回傳來源狀態，讓前端區分「來源讀不到」與「今天沒有公告」
+        return jsonify({"codes": sorted(codes), "news": rows[:40], "source_ok": bool(source_ok)})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
