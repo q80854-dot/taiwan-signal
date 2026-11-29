@@ -273,6 +273,13 @@ class TWScanEngine:
                          f"市場狀態未知，本次不產生新訊號（fail-closed）")
             market_overview = {"can_trade": False, "market_status": "data_error",
                                "data_error_reason": "fetch_market_overview_timeout"}
+        except Exception as e:
+            # ★ 2026-11-29 資料源備援總檢查 A12：原本只接住逾時，其他例外會讓整次掃描中斷（影子追蹤、統計、
+            # 過期告警都不會執行）。改為同樣 fail-closed：本次不產生新訊號，其餘流程照常。
+            logger.error(f"fetch_market_overview 失敗（{type(e).__name__}: {e}），市場狀態未知，本次不產生新訊號（fail-closed）",
+                         exc_info=True)
+            market_overview = {"can_trade": False, "market_status": "data_error",
+                               "data_error_reason": f"fetch_market_overview_error:{type(e).__name__}"}
         self._check_market_status(market_overview)
 
         # ★ 新增：2026-09-16——risk_manager.check_daily_loss_limit() / check_max_positions()
@@ -322,7 +329,16 @@ class TWScanEngine:
         logger.info("Step 2/5: 建立掃描清單...")
         # ★ 2026-10-05：風控熔斷時仍照常掃描，但只做「影子追蹤」(shadow.py) 累積學習資料，
         # 不產生、不推播任何實際訊號（見掃描後 all_signals 被清空）。
-        batches       = get_scan_batches(batch_size=SYSTEM["scan_batch_size"])
+        try:
+            batches = get_scan_batches(batch_size=SYSTEM["scan_batch_size"])
+        except Exception as e:
+            # ★ A12：建立掃描清單失敗（例如快取檔損毀）原本無聲中止，現在先告警再中止（17:00 看門狗會補跑）
+            try:
+                from telegram_bot import send_alert
+                send_alert(f"🛑 建立掃描清單失敗，本次掃描中止：{type(e).__name__}: {str(e)[:200]}", "error")
+            except Exception:
+                pass
+            raise
         total_tickers = sum(len(b) for b in batches)
         if skip_new_signals:
             logger.warning("風控熔斷中：本次只做影子追蹤（記錄候選與對照組），不產生實際訊號")

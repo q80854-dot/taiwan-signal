@@ -81,11 +81,23 @@ def test_news_parse(monkeypatch):
     rows = [{"date": "2026-10-10", "title": "台積電法說會", "source": "鉅亨網", "link": "http://a"},
             {"date": "2026-10-11", "title": "外資調高目標價", "source": "工商", "link": "http://b"},
             {"date": "2026-10-09", "title": "", "source": "x", "link": "http://c"}]
-    monkeypatch.setattr(FM, "_fetch", lambda ds, cid, start: rows)
+    monkeypatch.setattr(FM, "_fetch_ok", lambda ds, cid, start: (rows, True))
     out = FM.news("2330")
     assert len(out) == 2                    # 空標題被濾掉
     assert out[0]["date"] == "2026-10-11"   # 由新到舊
     assert out[0]["title"] == "外資調高目標價"
+
+
+def test_news_fetch_failure_not_cached_as_empty(monkeypatch):
+    # ★ 2026-11-29 資料源備援總檢查 A8：抓取失敗回 None（不顯示新聞區塊），不能快取成「沒有新聞」1 小時
+    monkeypatch.setenv("FINMIND_TOKEN", "x")
+    FM._cache.clear()
+    monkeypatch.setattr(FM, "_fetch_ok", lambda ds, cid, start: ([], False))
+    assert FM.news("2330") is None
+    monkeypatch.setattr(FM, "_fetch_ok", lambda ds, cid, start: ([], True))
+    assert FM.news("2330") is None               # 2 分鐘內沿用失敗結果，不重打
+    FM._cache.clear()
+    assert FM.news("2330") == []                 # 真的沒有新聞 → 空清單
 
 
 def test_build_empty_when_no_rows():

@@ -113,14 +113,20 @@ def _is_quota_err(status_code, j) -> bool:
 
 
 def _fetch(dataset: str, data_id: str, start: str) -> List[dict]:
+    return _fetch_ok(dataset, data_id, start)[0]
+
+
+def _fetch_ok(dataset: str, data_id: str, start: str):
+    """回傳 (rows, ok)。ok=False＝熔斷中／額度用完／連線或 API 失敗（不是「真的沒有資料」）。
+    ★ 2026-11-29 資料源備援總檢查 A8：原本 _fetch 失敗與沒有資料都回 []，呼叫端分不出來。"""
     if circuit_open():          # 熔斷中：直接略過，不連線（避免卡逾時、也避免把封鎖拉更長）
-        return []
+        return [], False
     tok = _token()
     for mode in (["header", "param", "anon"] if tok else ["anon"]):      # token 放標頭被拒→放參數→最後才免登入
         try:
             import finmind_data   # 共用 finmind_data 的每小時額度記帳（每次實際連線都算一次）
             if not finmind_data.reserve_call():
-                return []
+                return [], False
             headers = {"Authorization": f"Bearer {tok}"} if mode == "header" else {}
             prm = {"dataset": dataset, "data_id": data_id, "start_date": start}
             if mode == "param":
@@ -132,14 +138,14 @@ def _fetch(dataset: str, data_id: str, start: str) -> List[dict]:
             except Exception:
                 j = {}
             if r.ok and j.get("status", 200) == 200:
-                return j.get("data") or []
+                return (j.get("data") or []), True
             if _is_quota_err(r.status_code, j):      # 額度上限 → 開熔斷、停止後續嘗試
                 _trip()
-                return []
+                return [], False
             logger.warning(f"finmind {dataset} {data_id}: HTTP {r.status_code} status {j.get('status')} {str(j.get('msg', ''))[:60]}")
         except Exception as e:
             logger.warning(f"finmind {dataset} {data_id}: {type(e).__name__}")
-    return []
+    return [], False
 
 
 def _num(v):
@@ -553,10 +559,15 @@ def news(code: str, days: int = 14, limit: int = 10) -> Optional[list]:
     ck = f"news:{code}"
     with _lock:
         ent = _cache.get(ck)
-        if ent and time.time() - ent["at"] < 3600:
+        if ent and time.time() - ent["at"] < (3600 if ent.get("ok", True) else 120):
             return ent["data"]
     start = time.strftime("%Y-%m-%d", time.localtime(time.time() - days * 86400))
-    rows = _fetch("TaiwanStockNews", code, start)
+    rows, ok = _fetch_ok("TaiwanStockNews", code, start)
+    if not ok:
+        # ★ A8：抓取失敗不要快取成「沒有新聞」1 小時；回 None（前端不顯示新聞區塊，不宣稱沒有），2 分鐘後再試
+        with _lock:
+            _put(ck, {"at": time.time(), "data": None, "ok": False})
+        return None
     out = []
     for r in rows:
         t = str(r.get("title") or "").strip()
