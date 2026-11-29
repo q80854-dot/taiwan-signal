@@ -120,6 +120,7 @@ def job_premarket_report():
         reports.build_report("premarket")
     except Exception as e:
         logger.error(f"job_premarket_report: {e}", exc_info=True)
+        _job_failed("job_premarket_report", e)
 
 def job_postmarket_report():
     logger.info("⏰ 盤後市場報告")
@@ -128,6 +129,7 @@ def job_postmarket_report():
         reports.build_report("postmarket")
     except Exception as e:
         logger.error(f"job_postmarket_report: {e}", exc_info=True)
+        _job_failed("job_postmarket_report", e)
 
 def job_report_boot_catchup():
     """部署／重啟後的補發：若今天某份報告的排程時間已過、但 DB 裡還沒有今天這份
@@ -149,6 +151,7 @@ def job_report_boot_catchup():
             reports.build_report(kind)
     except Exception as e:
         logger.error(f"job_report_boot_catchup: {e}", exc_info=True)
+        _job_failed("job_report_boot_catchup", e)
 
 def job_prune_ohlcv_hourly():
     """2026-11-17：小時 K 只保留 180 天（程式最多讀最近 220 根≈40 個交易日，180 天為 4 倍以上餘裕）。
@@ -219,7 +222,13 @@ def job_premarket_cache_refresh():
         if stats["mismatches"]:
             msg += f"\n⚠️ {len(stats['mismatches'])} 檔快取與最新資料不一致，已記錄於系統日誌，今日訊號請留意：" \
                    + "、".join(m["ticker"] for m in stats["mismatches"][:10])
-        send_alert(msg, "warning" if stats["mismatches"] else "info")
+        # ★ 2026-11-29 資料源備援總檢查 A1：讀到快取也會算「成功」，這裡揭露 Yahoo 實際連線情況
+        y_ok, y_down = stats.get("yahoo_ok", 0), stats.get("yahoo_down", 0)
+        yahoo_bad = bool(stats.get("yahoo_circuit_open")) or (y_down and y_ok == 0)
+        msg += f"\nYahoo 實際連線：成功 {y_ok} 次、連線失敗 {y_down} 次"
+        if yahoo_bad:
+            msg += "\n⚠️ Yahoo 目前連不上（已熔斷或全數失敗），K 線改用資料庫快取＋官方末棒；週 K／小時 K 可能是舊資料"
+        send_alert(msg, "warning" if (stats["mismatches"] or yahoo_bad) else "info")
     except Exception as e:
         logger.error(f"job_premarket_cache_refresh: {e}", exc_info=True)
 
@@ -505,8 +514,10 @@ def job_learning_backup(send: bool = True):
         ds = datetime.now(TZ_TAIPEI).strftime("%Y%m%d")
         fname = f"shadow_signals_{ds}.csv"
         caption = f"策略學習資料每月備份：{n} 筆（{meta.get('first_d')}～{meta.get('last_d')}）"
+        month = datetime.now(TZ_TAIPEI).strftime("%Y-%m")
         if _send_backup_email(body.encode("utf-8"), fname, "台股系統｜策略學習資料每月備份", caption):
             logger.info(f"策略學習資料備份已寄送 Gmail（{n} 筆）")
+            _backup_mark_done(month)
             return
         try:
             from config import TELEGRAM_CHAT_ID
@@ -516,10 +527,51 @@ def job_learning_backup(send: bool = True):
             import telegram_bot as tg
             ok = tg.send_document(str(TELEGRAM_CHAT_ID), body.encode("utf-8"), fname, caption=caption)
             logger.info(f"策略學習資料備份{'已送達' if ok else '傳送失敗'} Telegram（{n} 筆）")
+            if ok:
+                _backup_mark_done(month)
+                return
+            _alert_once(f"backup_failed:{month}", f"策略學習資料每月備份送出失敗（Gmail 未設定或失敗、Telegram 傳送失敗），"
+                                                f"本月尚無異地備份；資料仍在資料庫，可到後台手動下載。", "error", ttl_sec=6 * 3600)
         else:
             logger.warning("策略學習資料備份：未設 Gmail(BACKUP_SMTP_*) 也未設 Telegram，未送出（資料仍在 DB＋可後台下載）")
     except Exception as e:
         logger.warning(f"job_learning_backup: {e}")
+        _job_failed("job_learning_backup", e)
+
+
+def _backup_mark_done(month: str):
+    try:
+        from state_store import store
+        store.set_meta("learning_backup_done_month", month)
+    except Exception as e:
+        logger.warning(f"_backup_mark_done: {e}")
+
+
+def job_learning_backup_boot():
+    """★ 2026-11-29 資料源備援總檢查 A10：開機時若本月 1 日 18:20 已過、但本月備份尚未成功（例如排程時剛好停機），
+    補做一次；其餘情況只記錄就緒度（不寄送，避免每次部署都寄）。"""
+    try:
+        from state_store import store
+        now = datetime.now(TZ_TAIPEI)
+        month = now.strftime("%Y-%m")
+        due = now.day > 1 or (now.hour * 60 + now.minute) >= 18 * 60 + 20
+        if due and (store.get_meta("learning_backup_done_month", "") or "") != month:
+            logger.info(f"⏰ 每月備份補做：{month} 尚未成功備份")
+            return job_learning_backup(send=True)
+    except Exception as e:
+        logger.warning(f"job_learning_backup_boot: {e}")
+    return job_learning_backup(send=False)
+
+
+def _job_failed(name: str, e: Exception):
+    """★ 2026-11-29 資料源備援總檢查 A5：各排程自己 try/except 吞掉例外時，全域監聽器 _on_job_error 收不到，
+    站主就不會知道。這裡統一補告警（同工作＋同錯誤型別 30 分鐘一則）。"""
+    try:
+        _alert_once(f"joberr:{name}:{type(e).__name__}",
+                    f"排程工作「{name}」執行失敗\n{type(e).__name__}：{str(e)[:200]}\n（30 分鐘內同類錯誤只通知一次；完整堆疊見 Render log）",
+                    "error", ttl_sec=1800)
+    except Exception:
+        pass
 
 
 def job_econ_warm():
@@ -1036,11 +1088,13 @@ def setup_scheduler():
     scheduler.add_job(job_world_warm, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=75), id="world_warm_boot", replace_existing=True)
     # 財經日曆：每 30 分鐘預熱一次（FMP 免費版有每日次數上限，快取 1 小時、預熱頻率保守）＋開機後 90 秒暖一次。
     scheduler.add_job(job_learning_backup, CronTrigger(day=1, hour=18, minute=20, timezone=TZ_TAIPEI), id="learning_backup", replace_existing=True, misfire_grace_time=6 * 3600, coalesce=True, max_instances=1)
-    scheduler.add_job(lambda: job_learning_backup(send=False), "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=160), id="learning_backup_boot", replace_existing=True)
+    scheduler.add_job(job_learning_backup_boot, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=160), id="learning_backup_boot", replace_existing=True)
     # Phase 1 維運：定時健檢＋異常主動告警（交易日 09:17／13:17／17:17 台北，分別對應開盤後、盤中、收盤後）
     # ★ 2026-11-05：健檢頻率由 3 次/日改為交易時段每 2 小時（09–21:17）。有 6 小時告警節流，
     # 非崩潰型異常（資料來源持續掛、DB 異常等）能更快被看見而不會因此洗版。
     scheduler.add_job(job_health_watch, CronTrigger(hour="9,11,13,15,17,19,21", minute=17, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="health_watch", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
+    # ★ 2026-11-29 資料源備援總檢查 A5：週末也健檢（原本週末停機或資料庫爆滿要到週一 09:17 才會知道）
+    scheduler.add_job(job_health_watch, CronTrigger(hour="10,16,22", minute=17, day_of_week="sat,sun", timezone=TZ_TAIPEI), id="health_watch_weekend", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
     # ★ 2026-11-05：啟動後檢查是否為交易時段的非預定重啟（OOM），是則主動通知站主。
     scheduler.add_job(job_boot_restart_notice, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=30), id="boot_restart_notice", replace_existing=True)
     scheduler.add_job(job_econ_warm, "interval", minutes=30, id="econ_warm", replace_existing=True, max_instances=1, coalesce=True)
@@ -2230,6 +2284,7 @@ def job_news_watch():
             logger.info(f"job_news_watch: {len(fresh)} 則新公告")
     except Exception as e:
         logger.error(f"job_news_watch: {e}", exc_info=True)
+        _job_failed("job_news_watch", e)
 
 def job_revenue_watch():
     """公告期（每月 1～15 日）每 10 分鐘重抓全市場月營收；持倉／觀察清單／有效訊號的公司有新一期就通知。"""
@@ -2267,6 +2322,7 @@ def job_revenue_watch():
         store.set_meta("rev_seen", list(seen)[-400:])
     except Exception as e:
         logger.error(f"job_revenue_watch: {e}", exc_info=True)
+        _job_failed("job_revenue_watch", e)
 
 
 @app.route("/api/revenue/refresh", methods=["POST"])

@@ -133,6 +133,16 @@ def _mis_breaker_open() -> bool:
     return bool(u) and time.time() < u
 
 
+def _mis_health(ok, t0, code=None, err=None):
+    """★ 2026-11-29 資料源備援總檢查 A1：MIS 用 Session.get（不經 requests.get 包裝），原本來源健康監測看不到；
+    這裡手動記錄，讓 MIS 掛掉時健檢會轉紅並告警。"""
+    try:
+        import source_health
+        source_health.record(MIS_URL, ok, (time.time() - t0) * 1000.0, code, err)
+    except Exception:
+        pass
+
+
 def _fetch_batch(part: List[str]) -> Dict[str, Dict]:
     global _session
     out: Dict[str, Dict] = {}
@@ -140,9 +150,11 @@ def _fetch_batch(part: List[str]) -> Dict[str, Dict]:
         _stats["mis_skipped"] += 1               # 斷路中：直接回空，由呼叫端走富果備援
         return out
     for attempt in (1, 2):
+        _t0 = time.time(); _rec = False
         try:
             r = _get_session().get(MIS_URL, params={"ex_ch": "|".join(part), "json": "1", "delay": "0",
                                                     "_": int(time.time() * 1000)}, timeout=(4, 10))
+            _mis_health(r.status_code == 200, _t0, r.status_code); _rec = True
             if r.status_code != 200:
                 raise RuntimeError(f"HTTP {r.status_code}")
             for row in r.json().get("msgArray") or []:
@@ -155,6 +167,8 @@ def _fetch_batch(part: List[str]) -> Dict[str, Dict]:
             _stats["mis_breaker_until"] = None
             return out
         except Exception as e:
+            if not _rec:
+                _mis_health(False, _t0, None, e)          # 連線類例外（逾時、DNS）；HTTP 回應已在上面記過
             _stats["mis_fail"] += 1
             _stats["last_error"] = f"MIS: {e}"
             logger.warning(f"realtime.fetch_mis 批次失敗（第 {attempt} 次）: {e}")

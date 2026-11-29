@@ -81,7 +81,11 @@ def check_fundamentals():
         p = v.get("period")
         if p: per[p] = per.get(p, 0) + 1
     top = max(per.items(), key=lambda x: x[1]) if per else (None, 0)
-    out.append(_c("月營收", "ok" if len(rv) > 1500 else "warn", f"{len(rv)} 檔；主要期別 {top[0]}（{top[1]} 檔）"))
+    # ★ 2026-11-29 資料源備援總檢查 A5：一檔都沒有＝基本面硬過濾對所有訊號失效（全部以「未檢查」放行），升為異常並告警
+    if not rv:
+        out.append(_c("月營收", "fail", "0 檔：上市與上櫃月營收來源全部取得失敗，基本面硬過濾（年增率 ≤ −30% 擋單）目前對所有訊號失效"))
+    else:
+        out.append(_c("月營收", "ok" if len(rv) > 1500 else "warn", f"{len(rv)} 檔；主要期別 {top[0]}（{top[1]} 檔）"))
     val = fetch_valuation_map()
     out.append(_c("本益比／淨值比／殖利率", "ok" if len(val) > 1500 else "warn", f"{len(val)} 檔"))
     # ★ 2026-11-11 LIVE14 補漏：重大訊息來源取得失敗＝檢查無法完成（外部來源暫時無法連線），
@@ -151,9 +155,37 @@ def check_engine():
     out.append(_c("策略學習後台保護", "ok" if admin_auth.configured() else "fail",
                   "已設定管理密碼，學習資料需登入才能查看" if admin_auth.configured() else "尚未設定 ADMIN_PASSWORD，後台目前鎖死（無法登入）"))
     from config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
-    out.append(_c("Telegram 推播", "ok" if (TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID) else "fail",
-                  "已設定" if (TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID) else "缺少 Token 或 Chat ID"))
+    # ★ 2026-11-29 資料源備援總檢查 A4：原本只檢查「有沒有填設定」，token 被撤銷或 API 掛掉時仍顯示正常。
+    # 改成實際呼叫 getMe 確認 bot 可用；同時揭露 Email 備援管道是否已設定。
+    import os as _os
+    _mail = bool(_os.environ.get("BACKUP_SMTP_USER") and _os.environ.get("BACKUP_SMTP_PASS"))
+    _mail_note = "；告警 Email 備援：" + ("已設定" if _mail else "未設定（Telegram 掛掉時只剩網頁通知中心）")
+    if not (TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID):
+        out.append(_c("Telegram 推播", "fail", "缺少 Token 或 Chat ID" + _mail_note))
+    else:
+        info = _bot_info_cached()
+        if info.get("username"):
+            out.append(_c("Telegram 推播", "ok", f"Bot @{info['username']} 連線正常" + _mail_note))
+        else:
+            out.append(_c("Telegram 推播", "fail", "已設定但 getMe 失敗：Token 可能失效或 Telegram 連不上" + _mail_note))
     return out
+
+
+_BOT_INFO = {"t": 0.0, "v": {}}
+
+
+def _bot_info_cached(ttl: float = 300.0) -> dict:
+    """getMe 結果快取 5 分鐘（健檢頁頻繁刷新時不必每次都打 Telegram）。"""
+    import time as _t
+    if _t.time() - _BOT_INFO["t"] < ttl:
+        return _BOT_INFO["v"]
+    try:
+        import telegram_bot
+        v = telegram_bot.get_bot_info() or {}
+    except Exception:
+        v = {}
+    _BOT_INFO.update(t=_t.time(), v=v)
+    return v
 
 
 def check_strategy():

@@ -44,6 +44,20 @@ def _yf_is_down_err(e) -> bool:
                                 "connection", "too many requests", "429"))
 
 
+_YF_STATS = {"ok": 0, "down": 0}     # 本程序累計：Yahoo 實際連線成功／連線類失敗次數（盤前報告用）
+
+
+def _yf_health(ok, t0, err=None):
+    """★ 2026-11-29 資料源備援總檢查 A1：yfinance 走自己的連線（不經 requests.get），原本來源健康監測看不到
+    Yahoo；這裡手動記錄，讓 Yahoo 掛掉時健檢會轉紅並告警。"""
+    _YF_STATS["ok" if ok else "down"] += 1
+    try:
+        import source_health
+        source_health.record("https://query1.finance.yahoo.com/", ok, (_time_mod.time() - t0) * 1000.0, None, err)
+    except Exception:
+        pass
+
+
 def _yf_history(sym, **kwargs):
     """包一層 yfinance history：熔斷開啟時直接回 None（呼叫端退回快取），
     失敗達門檻即跳閘冷卻；成功則清零。回傳 DataFrame 或 None。"""
@@ -51,13 +65,17 @@ def _yf_history(sym, **kwargs):
         return None
     if yahoo_circuit_open():
         return None
+    _t0 = _time_mod.time()
     try:
         h = yf.Ticker(sym).history(**kwargs)
         if h is not None and not h.empty:
             with _YF_CB["lock"]:
                 _YF_CB["fails"] = 0
+        _yf_health(True, _t0)
         return h
     except Exception as e:
+        # 只把「連線類」錯誤記為連不上；個股無資料等不代表 Yahoo 掛掉，記為可達，避免誤報
+        _yf_health(not _yf_is_down_err(e), _t0, e)
         if _yf_is_down_err(e):
             with _YF_CB["lock"]:
                 _YF_CB["fails"] += 1
@@ -1998,6 +2016,7 @@ def premarket_cache_refresh(sample_validate: int = 20) -> Dict:
     logger.info(f"premarket_cache_refresh: 開始更新 {total} 檔的K線快取")
 
     success, failed = 0, []
+    _yf0 = dict(_YF_STATS)              # ★ 2026-11-29 A1：區分「真的從 Yahoo 更新」與「只讀到快取」
     _CONCURRENCY = 4  # 沿用 scanner.py 的保守並行數，避免早盤前就把 Render 512MB 方案的記憶體/外部API額度用光
     for i in range(0, total, 50):
         batch = tickers[i:i+50]
@@ -2051,6 +2070,9 @@ def premarket_cache_refresh(sample_validate: int = 20) -> Dict:
         "validated": validated_ticker_count, "validated_ok": validated_ok,
         "mismatches": mismatches,
         "checked_at": datetime.now(timezone.utc).isoformat(),
+        "yahoo_ok": _YF_STATS["ok"] - _yf0["ok"],
+        "yahoo_down": _YF_STATS["down"] - _yf0["down"],
+        "yahoo_circuit_open": yahoo_circuit_open(),
     }
     logger.info(
         f"premarket_cache_refresh: 完成，成功 {success}/{total}（失敗 {len(failed)}），"
