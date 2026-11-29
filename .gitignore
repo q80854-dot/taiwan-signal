@@ -27,3 +27,6 @@ research/pit_parts/
 research/pit_probe/
 research/pit_upload/
 research/*.zip
+
+# 瀏覽器自動化工具的暫存紀錄（不進版控）
+.playwright-mcp/
