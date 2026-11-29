@@ -156,7 +156,12 @@ class StateStore:
     @contextmanager
     def _conn(self):
         if USE_PG:
-            raw_conn = psycopg2.connect(DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor)
+            # ★ 2026-11-29 機構級審查：加連線逾時與 TCP keepalive。原本無任何逾時，DB 網路停滯時
+            # connect() 會無限等待，卡到 gunicorn 120s 逾時把唯一 worker 殺掉（全站中斷）。
+            # 10 秒遠大於 Render 內網正常連線時間（<1 秒）；不設 statement_timeout，避免砍掉合法的批次寫入。
+            raw_conn = psycopg2.connect(DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor,
+                                        connect_timeout=10, keepalives=1, keepalives_idle=30,
+                                        keepalives_interval=10, keepalives_count=3)
             cur = raw_conn.cursor()
             try:
                 yield _CursorShim(cur, True)

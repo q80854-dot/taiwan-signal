@@ -1408,26 +1408,10 @@ def _client_ip():
             or request.remote_addr or "?")
 
 
-@app.before_request
-def _rate_guard():
-    if not request.path.startswith("/api/"):
-        return None
-    now = _time.time()
-    ip = _client_ip()
-    q = _RATE.get(ip)
-    if q is None:
-        if len(_RATE) > 5000:
-            _RATE.clear()
-        q = _RATE[ip] = _deque()
-    while q and now - q[0] > 60:
-        q.popleft()
-    if len(q) >= _RATE_LIMIT:
-        r = jsonify({"error": "請求過於頻繁，請稍後再試"})
-        r.status_code = 429
-        r.headers["Retry-After"] = "30"
-        return r
-    q.append(now)
-    return None
+# ★ 2026-11-29 機構級審查：移除舊版 _rate_guard（before_request）。它與 protect.first_guard
+# 重複（protect 為 240/分鐘、排在最前），且保留了「來源表超過 5000 筆就整張清空」的舊漏洞——
+# 攻擊者湊滿 5000 個來源即可把所有人的計數歸零。限流統一由 protect.py 負責（已修正為只清過期鍵）。
+# _RATE 保留為空 dict 僅供既有測試夾具呼叫 .clear()，不再被任何請求路徑使用。
 
 
 @app.after_request
@@ -3800,23 +3784,44 @@ def api_performance():
     from state_store import store
     return jsonify(store.get_performance_summary())
 
+# ★ 2026-11-29 機構級審查（後端穩健）：單檔回測／walk-forward 在請求執行緒內跑 CPU 重工，
+# 唯一 worker 下少量並發即可吃滿 CPU、撞 120s 逾時把整個 worker 殺掉。限制同時最多 2 個
+# （前端是「先回測、再按鈕跑 walk-forward」依序呼叫，正常使用不受影響）；額滿回 503 請稍候。
+# 例外不再把內部錯誤字串回給用戶端（比照全域錯誤處理器），完整堆疊只記在伺服器端。
+import threading as _bt_threading
+_SINGLE_BT_SEM = _bt_threading.BoundedSemaphore(2)
+_SINGLE_BT_BUSY = {"error": "目前已有回測在執行，請稍候 10～30 秒再試"}
+
+
 @app.route("/api/backtest/<ticker>")
 def api_backtest(ticker: str):
+    if not _SINGLE_BT_SEM.acquire(blocking=False):
+        return jsonify(_SINGLE_BT_BUSY), 503
     try:
         from backtester import backtest_symbol_tw
         t = ticker.upper()
         if ".TW" not in t: t += ".TW"
         return jsonify(backtest_symbol_tw(t))
-    except Exception as e: return jsonify({"error": str(e)}), 500
+    except Exception:
+        logger.exception(f"api_backtest {ticker}")
+        return jsonify({"error": "回測失敗，請稍後再試"}), 500
+    finally:
+        _SINGLE_BT_SEM.release()
 
 @app.route("/api/backtest/<ticker>/walkforward")
 def api_walkforward(ticker: str):
+    if not _SINGLE_BT_SEM.acquire(blocking=False):
+        return jsonify(_SINGLE_BT_BUSY), 503
     try:
         from backtester import walk_forward_backtest_tw
         t = ticker.upper()
         if ".TW" not in t: t += ".TW"
         return jsonify(walk_forward_backtest_tw(t))
-    except Exception as e: return jsonify({"error": str(e)}), 500
+    except Exception:
+        logger.exception(f"api_walkforward {ticker}")
+        return jsonify({"error": "樣本外測試失敗，請稍後再試"}), 500
+    finally:
+        _SINGLE_BT_SEM.release()
 
 # ★ 新增：2026-09-19——使用者要求對整套策略（含做多/做空兩個方向）做「非常
 # 詳細的檢測並測驗」，不能只靠邏輯推演回答「可不可行」，需要真的拿歷史資料跑
