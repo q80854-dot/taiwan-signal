@@ -432,6 +432,8 @@ def send_morning_brief(market_overview: Dict):
         # 靜默變成空字串，讓使用者看不出「今天沒有新訊號」是因為資料異常。
         "data_error": "⚠️ 大盤指數資料異常，今日暫停新倉",
     }.get(market_overview.get("market_status", "normal"), "")
+    if market_overview.get("data_error_reason") == "vix_unavailable":
+        status_zh = "⚠️ VIX 無法取得最新收盤，依風控設定今日暫停新單"
 
     from state_store import store
     pending = store.get_pending_signals()

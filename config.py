@@ -240,6 +240,9 @@ CIRCUIT_BREAKER = {
     #   stop −1,800億（~21%，史上前幾大恐慌日才暫停新多單；放空不受影響）。
     "foreign_sell_stop": -1800e8, "foreign_sell_heavy": -1000e8, "foreign_sell_caution": -500e8,
     "margin_change_warning": -5.0,
+    # ★ 2026-11-29 使用者核准（資料源備援 B6）：VIX 在 Yahoo 與 CBOE 官方都拿不到最近一個已收盤美股交易日的值
+    # （FRED 晚一天也視為拿不到）時，暫停所有新單。原本缺值以 VIX=20 頂替，VIX≥30 扣分與 ≥40 停多單都失效。
+    "vix_missing_stop_new": True,
     "max_daily_signals": 10,
     # ★ 修正：2026-09-24——使用者反映實盤「常常停損、很少停利」，追查後用
     # /api/backtest/full 實跑 TW50 得到量化證據：做多勝出（tp1/tp2）交易平均
