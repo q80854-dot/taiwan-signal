@@ -161,6 +161,10 @@ def send_message(chat_id: str, text: str, parse_mode: str = "HTML", _max_retries
         return False
     # ★ 2026-10-06：跨實例去重——部署期間新舊實例並存會讓同一則訊息被各送一次（使用者收到 2～3 則一樣的推播）。
     # 同一個 chat_id＋完全相同內容，10 分鐘內只送一次。
+    # ★ 2026-11-29 資料源備援總檢查 A3：發送失敗時釋放這個登記。原本失敗後 10 分鐘內同內容重送會被
+    # 當成「已送過」略過並回傳 True（送達率失真、失敗告警被壓掉）。仍維持「先登記再發送」，
+    # 這樣部署時新舊實例同時發送仍只會送出一則。
+    _claim_key = None
     try:
         import hashlib
         from state_store import store as _st
@@ -168,8 +172,20 @@ def send_message(chat_id: str, text: str, parse_mode: str = "HTML", _max_retries
         if not _st.claim_notice(_k, 600):
             logger.info(f"send_message: 10 分鐘內已送過相同內容，略過重複推播 chat_id={chat_id}")
             return True
+        _claim_key = _k
     except Exception as _e:
         logger.warning(f"send_message 去重檢查失敗（照常發送）: {_e}")
+    ok = _send_with_retry(chat_id, text, parse_mode, _max_retries)
+    if not ok and _claim_key:
+        try:
+            from state_store import store as _st
+            _st.release_notice(_claim_key)
+        except Exception as _e:
+            logger.warning(f"send_message 釋放去重登記失敗: {_e}")
+    return ok
+
+
+def _send_with_retry(chat_id: str, text: str, parse_mode: str, _max_retries: int) -> bool:
     attempt = 0
     while True:
         attempt += 1
@@ -727,6 +743,49 @@ def send_intraday_digest(pending: List[Dict], prices: Dict[str, float]):
 # ══════════════════════════════════════════════
 # 系統警報
 # ══════════════════════════════════════════════
+_MAIL_DAILY_CAP = 20
+
+
+def _email_alert(subject: str, body: str) -> bool:
+    """告警的第二外部管道（Gmail SMTP）。需 BACKUP_SMTP_USER／BACKUP_SMTP_PASS（Gmail 應用程式密碼），
+    收件者 BACKUP_EMAIL_TO（未設則寄給自己）。同內容 30 分鐘內只寄一次、每天最多 20 封。未設定或失敗回 False。"""
+    import os
+    user = os.environ.get("BACKUP_SMTP_USER", "").strip()
+    pwd = os.environ.get("BACKUP_SMTP_PASS", "").strip()
+    to = os.environ.get("BACKUP_EMAIL_TO", "").strip() or user
+    if not (user and pwd and to):
+        return False
+    try:
+        import hashlib
+        from datetime import datetime, timezone, timedelta
+        from state_store import store
+        day = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+        if not store.claim_notice("mail:" + hashlib.sha1(body.encode("utf-8")).hexdigest(), 1800):
+            return False
+        n = int(store.get_meta(f"alert_mail_count:{day}", "0") or 0)
+        if n >= _MAIL_DAILY_CAP:
+            logger.warning("_email_alert: 今日告警信已達上限，不再寄出")
+            return False
+        store.set_meta(f"alert_mail_count:{day}", str(n + 1))
+    except Exception as e:
+        logger.warning(f"_email_alert 去重／計數失敗（仍嘗試寄出）: {e}")
+    try:
+        import smtplib
+        from email.message import EmailMessage
+        host = os.environ.get("BACKUP_SMTP_HOST", "smtp.gmail.com").strip()
+        port = int(os.environ.get("BACKUP_SMTP_PORT", "465") or "465")
+        msg = EmailMessage()
+        msg["From"], msg["To"], msg["Subject"] = user, to, subject
+        msg.set_content(body)
+        with smtplib.SMTP_SSL(host, port, timeout=20) as s_:
+            s_.login(user, pwd)
+            s_.send_message(msg)
+        return True
+    except Exception as e:
+        logger.warning(f"_email_alert: {e}")
+        return False
+
+
 def send_alert(message: str, level: str = "info"):
     """系統／故障通知。依使用者要求：優先 Telegram 傳，網頁通知中心第二（兩者各自獨立，
     Telegram 失敗也不影響網頁留存，反之亦然，確保站主一定看得到）。"""
@@ -736,13 +795,20 @@ def send_alert(message: str, level: str = "info"):
     # "<urllib3.connection...>"），HTML 模式下 Telegram 會回 400 拒收——故障告警最需要時反而送不到。
     # 呼叫端都傳純文字（沒有人傳 HTML 標籤），一律跳脫；仍失敗就改純文字再送一次。
     import html as _html
+    tg_ok = False
     try:
         subs = _load_subscribers()
         for admin_id in subs.get("admin", []):
-            if not send_message(admin_id, f"{emoji} <b>系統通知</b>\n{_html.escape(str(message), quote=False)}"):
-                send_message(admin_id, f"{emoji} 系統通知\n{message}", parse_mode="")
+            if send_message(admin_id, f"{emoji} <b>系統通知</b>\n{_html.escape(str(message), quote=False)}"):
+                tg_ok = True
+            elif send_message(admin_id, f"{emoji} 系統通知\n{message}", parse_mode=""):
+                tg_ok = True
     except Exception as e:
         logger.warning(f"send_alert Telegram 失敗（仍會寫入網頁通知中心）：{e}")
+    # 1b) ★ 2026-11-29 資料源備援總檢查 A4：Telegram 送不出去時（token 失效、API 掛掉、沒有站主 chat），
+    # 警告／錯誤等級改寄 Email（沿用每月備份已設定的 BACKUP_SMTP_*）。只在 Telegram 失敗時才寄，避免重複。
+    if not tg_ok and level in ("warning", "error"):
+        _email_alert(f"{emoji} 台股系統{'警報' if level == 'error' else '通知'}（Telegram 無法送達）", str(message))
     # 2) 其次：網頁通知中心（即使 Telegram 沒設定／失敗，站主在網頁也看得到故障紀錄）
     try:
         from state_store import store

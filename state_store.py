@@ -911,6 +911,14 @@ class StateStore:
             logger.warning(f"claim_notice: {e}")
             return True
 
+    def release_notice(self, key: str) -> None:
+        """撤銷 claim_notice 的登記（發送失敗時呼叫），讓之後的重送不會被誤判為「已送過」。"""
+        try:
+            with self._conn() as conn:
+                conn.execute("DELETE FROM notice_log WHERE k=?", (key,))
+        except Exception as e:
+            logger.warning(f"release_notice: {e}")
+
     def get_official_volumes(self, code: str, since: str = "2000-01-01") -> Dict[str, int]:
         self._ensure_ov()
         try:

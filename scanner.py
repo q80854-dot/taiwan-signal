@@ -834,6 +834,38 @@ class TWScanEngine:
         if resolved:
             logger.info(f"平倉結算：{resolved} 筆訊號已達停損/停利")
 
+    # ★ 2026-11-29 資料源備援總檢查 A2：安全網抓不到現價時原本只記 log，站主不知道盤中停損停利監看「失明」。
+    # 每分鐘檢查一次：連續 10 次一檔都抓不到、或某幾檔連續 15 次抓不到，當天各告警一次（跨實例去重）。
+    _BLIND_ALL_N = 10
+    _BLIND_TICKER_N = 15
+
+    def _intraday_blind_track(self, today, tickers, prices):
+        try:
+            from state_store import store
+            st = getattr(self, "_blind", None)
+            if not st or st.get("date") != today:
+                st = self._blind = {"date": today, "all": 0, "per": {}}
+            if not prices:
+                st["all"] += 1
+            else:
+                st["all"] = 0
+            for t in tickers:
+                st["per"][t] = 0 if t in prices else st["per"].get(t, 0) + 1
+            msgs = []
+            if st["all"] >= self._BLIND_ALL_N:
+                msgs.append(("all", f"🙈 盤中停損停利安全網已連續 {st['all']} 分鐘抓不到任何即時報價"
+                                    f"（MIS 與富果備援皆失敗），目前 {len(tickers)} 檔未平倉部位無法即時監看，請留意手動盯盤。"))
+            stuck = sorted(t for t, n in st["per"].items() if n >= self._BLIND_TICKER_N)
+            if stuck and st["all"] < self._BLIND_ALL_N:
+                msgs.append(("some:" + ",".join(stuck), f"🙈 盤中安全網：{len(stuck)} 檔連續 {self._BLIND_TICKER_N} 分鐘以上抓不到即時報價，"
+                                                       f"這些部位目前無法即時監看：{', '.join(stuck[:20])}"))
+            for key, msg in msgs:
+                if store.claim_notice(f"alert:intraday_blind:{today}:{key}", 86400):
+                    from telegram_bot import send_alert
+                    send_alert(msg, "warning")
+        except Exception as e:
+            logger.warning(f"_intraday_blind_track: {e}")
+
     def check_intraday_price_alerts(self):
         """
         ★ 新增：2026-09-16——盤中安全網，見 __init__ 裡的說明。設計成排程呼叫
@@ -874,7 +906,9 @@ class TWScanEngine:
                 logger.info(f"check_intraday_price_alerts: 未納入比對 {fp['reasons']}")
         except Exception as e:
             logger.warning(f"check_intraday_price_alerts: 批次抓現價失敗: {e}")
+            self._intraday_blind_track(today, tickers, {})
             return
+        self._intraday_blind_track(today, tickers, prices)
         # ★ 新增：2026-09-18——使用者反映「盤中資訊根本沒有跳出來」。稽核發現這個
         # 函式原本「沒異常就完全沉默」：抓不到現價、現價字典整包是空的、或現價
         # 抓到了但沒有任何一檔真的觸及SL/TP，三種情況在log裡完全一樣（什麼都不
