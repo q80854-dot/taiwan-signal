@@ -34,6 +34,8 @@
 > 依治理規則與你的指示，這兩項我**沒有**變更。核准後我會補證據、加測試、以單獨 PR 處理，並更新 DECISION_LOG。
 
 ### 2-1【中】FinMind 損益表「單季」指標未反累計（de-accumulation 不一致）
+
+> **2026-11-29 結案：此項為誤判，未修改程式。** 以 FinMind API 實際回應查證，損益表（TaiwanStockFinancialStatements）每季本來就是**單季值**：2330 2024 年 EPS 8.70／9.56／12.55／14.45，四季加總 45.26＝全年 EPS；2881 Q4 EPS 2.16 低於 Q3 2.64（累計值不可能遞減），加總 10.77＝全年；2317 加總 11.01＝全年。只有現金流量表是累計值（2330 營業現金流 4,363→8,140→12,060→18,262 億），而程式本來就只對現金流量表反累計。審查依據的 `fundamentals._derive_single_quarter` 註解講的是 TWSE 季報來源，與 FinMind 不同。若照原建議反累計，反而會把正確數字改錯。已在 `finmind_data.sec_indicators` 加註解寫明口徑與證據，防止日後誤修。以下為原審查內容，保留備查。
 - 位置：`finmind_data.py:786-837`（`sec_indicators`）。
 - 問題：TWSE 季報 Revenue／GrossProfit／OperatingIncome／稅後淨利／EPS 皆為**當年度累計**（`fundamentals.py:1093-1101` 已載明、台積電 Q2≈單季兩倍）。但 `sec_indicators` 對損益表欄位直接取用、**未反累計**（只有現金流 fcf/ocf 有做）。
 - 錯誤後果：① `fund_score.py:252`「ROE 近四季合計」把 4 個累計 YTD ROE 相加 → **嚴重灌水**（真實年化 5-6% 可能誤評「優（≥15%）」）；② `eps_ttm` 累加累計 EPS → TTM 灌水；③ Q2-Q4 單季 EPS／營收／淨利絕對值高估（Q2 約 2 倍）卻標「單季」。
