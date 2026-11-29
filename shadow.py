@@ -176,6 +176,13 @@ def _ddl():
         ctrl_saved INTEGER, res_updated INTEGER, res_closed INTEGER, secs_capture REAL, secs_resolve REAL,
         secs_total REAL, errors TEXT, sample_slot TEXT
     );
+    CREATE TABLE IF NOT EXISTS shadow_selection (
+        id {pk}, run_id TEXT, scan_slot TEXT, target_session TEXT, bar_date TEXT, ticker TEXT, code TEXT,
+        name TEXT, direction TEXT, raw_score REAL, final_score REAL, chase_pen REAL, rank_score REAL,
+        chip_adj REAL, quality_adj REAL, fund_adj REAL, sector TEXT, final_rank INTEGER, status TEXT,
+        created_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_shadow_sel_date ON shadow_selection(bar_date, ticker);
     """
 
 
@@ -1033,6 +1040,62 @@ def mark_sent(tickers, bar_date=None):
                              "(SELECT MAX(bar_date) FROM shadow_signals WHERE ticker=? AND kind='candidate')", (t, t))
     except Exception as e:
         logger.warning(f"shadow.mark_sent 失敗: {e}")
+
+
+# ───────────── 最後一層挑選紀錄（2026-11-29 使用者同意）─────────────
+# 研究 docs/research/DAILY_SELECTION_STUDY_1129.md 發現：實際推出的訊號比同日合格池平均差 −0.40R（p=0.01），
+# 但最後一層排序（籌碼／獲利品質／基本面加減分、追高扣分、同產業去重、相關群組上限、名額、資金風險）
+# 原本只存在記憶體，無法拆解。這裡每次掃描（5 個時段都記）把每檔候選的調整後分數與「在哪一關被刷掉或推出」
+# 寫進 shadow_selection。只記錄，不影響任何挑選決策；寫入失敗也不影響掃描。
+SELECTION_STATUSES = {
+    "active_dup": "已有未平倉同檔", "market_stop": "大盤重挫只留放空", "fund_block": "月營收硬性排除",
+    "short_block": "放空不可執行", "chip_below": "籌碼加減分後跌破門檻", "quality_below": "獲利品質／重大訊息加減分後跌破門檻",
+    "fund_below": "基本面加減分後跌破門檻", "sector_dedupe": "同產業只留最高 1 檔", "corr_cap": "相關群組曝險上限",
+    "cap_cut": "名額上限（單次／交易時段合計／剩餘持倉）", "cash_risk": "資金或風險額度不足",
+    "db_unsaved": "寫入資料庫失敗未推", "risk_gate_skip": "風控熔斷暫停新單", "sent": "推出",
+}
+
+
+def record_selection(rows):
+    """rows：每檔一筆 dict（欄位同 shadow_selection）。回傳寫入筆數；失敗回 0、不丟例外。"""
+    if not rows:
+        return 0
+    try:
+        ensure_table()
+        from state_store import store
+        cols = ("run_id,scan_slot,target_session,bar_date,ticker,code,name,direction,raw_score,final_score,"
+                "chase_pen,rank_score,chip_adj,quality_adj,fund_adj,sector,final_rank,status,created_at")
+        keys = cols.split(",")
+        now = datetime.now(timezone.utc).isoformat()
+        with store._conn() as conn:
+            for r in rows:
+                r = dict(r, created_at=r.get("created_at") or now)
+                conn.execute(f"INSERT INTO shadow_selection ({cols}) VALUES ({','.join(['?'] * len(keys))})",
+                             tuple(r.get(k) for k in keys))
+        return len(rows)
+    except Exception as e:
+        logger.warning(f"shadow.record_selection 失敗（不影響掃描）: {e}")
+        return 0
+
+
+def export_selection_csv():
+    """匯出 shadow_selection（UTF-8 BOM），附中文狀態說明。"""
+    import csv, io
+    ensure_table()
+    from state_store import store
+    with store._conn() as conn:
+        rows = [dict(x) for x in conn.execute("SELECT * FROM shadow_selection ORDER BY bar_date, run_id, id").fetchall()]
+    buf = io.StringIO()
+    buf.write("\ufeff")
+    keys = ["id", "run_id", "scan_slot", "target_session", "bar_date", "ticker", "code", "name", "direction",
+            "raw_score", "chip_adj", "quality_adj", "fund_adj", "final_score", "chase_pen", "rank_score", "sector",
+            "final_rank", "status", "status_zh", "created_at"]
+    w = csv.DictWriter(buf, fieldnames=keys, extrasaction="ignore")
+    w.writeheader()
+    for r in rows:
+        r["status_zh"] = SELECTION_STATUSES.get(r.get("status"), "")
+        w.writerow(r)
+    return buf.getvalue(), len(rows)
 
 
 def backfill_session_marks(tickers, bar_date, deliveries):
