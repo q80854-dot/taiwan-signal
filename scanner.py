@@ -140,17 +140,61 @@ class TWScanEngine:
     # 掃描模式："close"＝盤後 16:30 正式掃描；"premarket"＝盤前 08:20 掃描（用昨日收盤日 K＋隔夜資訊與最新處置／暫停名單）。
     # 盤前模式不寫 last_scan_at（避免掩蓋 17:00 看門狗對盤後掃描的檢查）、不佔用「今日盤後報告已送出」旗標，只推新訊號與簡短摘要。
     _mode = "close"
+    # ★ 2026-11-29 一天 5 次正式掃描（使用者核准，見 docs/ops/SCAN_5X_DESIGN_1129.md）：
+    # "addon"＝18:30／22:00／06:00 補發掃描，行為比照盤前（只推這個交易時段還沒推過的新訊號、不寫學習資料）。
+    _slot = "1630"
 
-    def run_daily_scan(self, mode: str = "close") -> Optional[Dict]:
+    @property
+    def _is_addon(self) -> bool:
+        return self._mode in ("premarket", "addon")
+
+    def run_daily_scan(self, mode: str = "close", slot: Optional[str] = None) -> Optional[Dict]:
         if not self._scan_lock.acquire(blocking=False):
             logger.warning("run_daily_scan: 已有掃描正在進行中，本次觸發跳過")
             return None
         try:
-            self._mode = mode if mode in ("close", "premarket") else "close"
+            self._mode = mode if mode in ("close", "premarket", "addon") else "close"
+            self._slot = slot or {"close": "1630", "premarket": "0820"}.get(self._mode, "addon")
             return self._run_daily_scan_impl()
         finally:
             self._mode = "close"
+            self._slot = "1630"
             self._scan_lock.release()
+
+    # ───────── 交易時段（同一個進場日的 5 次掃描共用上限與「已推過」清單）─────────
+    @staticmethod
+    def target_session(now=None) -> str:
+        """這次掃描的訊號是給哪一個交易日進場用的（YYYY-MM-DD）。中午前＝今天（今天是交易日時），
+        中午後＝下一個交易日。06:00／08:20 對應今天；16:30／18:30／22:00 對應下一個交易日。"""
+        import freshness
+        now = now or freshness.now_tpe()
+        d = now
+        if now.hour < 12 and freshness.is_trading_day(d):
+            return d.strftime("%Y-%m-%d")
+        for _ in range(20):
+            d = d + timedelta(days=1)
+            if freshness.is_trading_day(d):
+                break
+        return d.strftime("%Y-%m-%d")
+
+    @staticmethod
+    def _session_state(store, target: str) -> Dict:
+        try:
+            st = store.get_meta(f"session_sent:{target}") or {}
+        except Exception as e:
+            logger.warning(f"讀取交易時段已推清單失敗（{e}），視為讀不到")
+            return {"tickers": {}, "reminded": [], "_read_error": True}
+        st.setdefault("tickers", {})
+        st.setdefault("reminded", [])
+        return st
+
+    @staticmethod
+    def _session_save(store, target: str, st: Dict):
+        try:
+            st = {k: v for k, v in st.items() if not k.startswith("_")}
+            store.set_meta(f"session_sent:{target}", st)
+        except Exception as e:
+            logger.warning(f"寫入交易時段已推清單失敗: {e}")
 
     def _risk_gate(self, store) -> Dict:
         """掃描前的風控閘門。回傳 {skip, hc_mode, hc_record, msgs, risk_unknown}。
@@ -235,7 +279,7 @@ class TWScanEngine:
         # （raw_json 與記憶體 dict）、scan_history 與 last_scan_audit——漏斗/訊號卡可按 run_id
         # 確定性綁定同一批，不再靠日期推測。純血緣 metadata，不參與任何決策。
         import uuid as _uuid
-        run_id = (f"{'pre' if self._mode == 'premarket' else 'scan'}-"
+        run_id = (f"{'pre' if self._mode == 'premarket' else ('add' + self._slot) if self._is_addon else 'scan'}-"
                   f"{datetime.now(timezone(timedelta(hours=8))).strftime('%Y%m%d-%H%M%S')}-{_uuid.uuid4().hex[:6]}")
         logger.info(f"═══ 開始每日全市場掃描 ═══（run_id={run_id}）")
 
@@ -307,11 +351,11 @@ class TWScanEngine:
                 # 出現兩次的根因。用同一個 daily_report_sent_date 旗標判斷「今天
                 # 是否已經跑過一次完整報告」，是的話這則警示也一併跳過，不需要
                 # 額外開一個旗標。
-                already_reported_today = (self._mode == "premarket")   # 盤前掃描不重複發熔斷警示
+                already_reported_today = self._is_addon   # 補發掃描（含盤前）不重複發熔斷警示
                 try:
                     from state_store import store as _store
                     _today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-                    already_reported_today = _store.get_meta("daily_report_sent_date", "") == _today
+                    already_reported_today = already_reported_today or _store.get_meta("daily_report_sent_date", "") == _today
                 except Exception as e:
                     logger.warning(f"風控熔斷通知：讀取今日是否已推播旗標失敗（{e}），保守起見照常推播")
                 if already_reported_today:
@@ -356,6 +400,7 @@ class TWScanEngine:
         all_signals   = []
         scanned_count = 0
         error_count   = 0
+        scanned_ok    = set()      # ★ 2026-11-29：確實掃描成功（非逾時／錯誤）的標的，分數下修提醒只對這些判斷
         # ★ 2026-11-12 掃描錯誤逐類別明細（LIVE14 缺口補齊）：按類型（逾時/例外類名）與市場
         # （上市/上櫃）聚計、記受影響標的（上限 30 檔）——健檢可逐類別呈現，不再只有總數。
         err_detail = {"timeout": 0, "exception": 0, "by_exc": {}, "by_market": {}, "tickers": []}
@@ -386,7 +431,7 @@ class TWScanEngine:
         _SCAN_CONCURRENCY = 8
         try:
             import shadow
-            if self._mode != "premarket":   # 盤前掃描不寫學習資料，避免同一資料日被重複抽樣、污染策略學習的樣本
+            if not self._is_addon:   # 補發掃描（含盤前）不寫學習資料，避免同一資料日被重複抽樣、污染策略學習的樣本
                 shadow.begin_run("熔斷中僅影子追蹤" if skip_new_signals else "")
         except Exception as e:
             logger.warning(f"影子追蹤初始化失敗（不影響掃描）: {e}")
@@ -414,6 +459,7 @@ class TWScanEngine:
                         if sig:
                             all_signals.append(sig)
                         scanned_count += 1
+                        scanned_ok.add(ticker)
                     except concurrent.futures.TimeoutError:
                         error_count += 1
                         _rec_err("timeout", ticker)
@@ -432,12 +478,21 @@ class TWScanEngine:
         # 影子追蹤：記錄所有候選與對照組（學習資料），再決定是否真的往下產生實際訊號
         try:
             import shadow
-            if self._mode != "premarket":
+            if not self._is_addon:
                 shadow.capture_candidates(all_signals, market_overview)
                 shadow.flush_controls(list(self._ctrl))
                 shadow.flush_rejects()
         except Exception as e:
             logger.warning(f"影子追蹤記錄失敗（不影響掃描）: {e}")
+        # ★ 2026-11-29 分數下修提醒（不撤回）：這個交易時段稍早已推過的訊號，這次重算後不再符合或分數下降 ≥5
+        _target = self.target_session()
+        _sess = self._session_state(store, _target)
+        _reminders = []
+        # 行情過期而被略過的標的也會回 None：過期比例 ≥5% 時（資料問題，不是訊號變差）不發提醒，避免誤報
+        _stale_share = int(self._pre.get("stale_skipped", 0)) / max(1, total_tickers)
+        if self._is_addon and not skip_new_signals and market_overview.get("can_trade", True) \
+                and not _sess.get("_read_error") and _stale_share < 0.05:
+            _reminders = self._score_drop_reminders(_sess, all_signals, scanned_ok)
         if skip_new_signals:
             if hc_mode:
                 from risk_manager import high_conf_ok
@@ -516,6 +571,15 @@ class TWScanEngine:
         if _regime_cap < signal_cap:
             logger.info(f"run_daily_scan: 市場情緒 {_sent:.0f}（偏弱），單次訊號上限由 {signal_cap} 降為 {_regime_cap}")
             signal_cap = _regime_cap
+        # ★ 2026-11-29 每個交易時段合計上限（暫行，統計研究完成前）：5 次掃描合計不超過「2 × 單次上限」，
+        # 與原本 16:30＋08:20 兩次的總量相同；每次再扣掉這個時段已推過的檔數。讀不到已推清單時本次不發（fail-closed）。
+        _base_cap = min(TELEGRAM_CONFIG["max_signals_per_day"], _regime_cap)
+        _sent_n = len(_sess.get("tickers") or {})
+        _sess_left = 0 if _sess.get("_read_error") else max(0, 2 * _base_cap - _sent_n)
+        if _sess_left < signal_cap:
+            logger.info(f"run_daily_scan: 交易時段 {_target} 已推 {_sent_n} 檔，合計上限 {2 * _base_cap}，"
+                        f"本次上限由 {signal_cap} 降為 {_sess_left}")
+            signal_cap = _sess_left
         final_signals = filtered[:signal_cap]
         # ★ 新增：2026-10-28——資金上限：所有追蹤部位的進場成本合計不得超過帳戶資金。
         # ★ 2026-11-13（外部審查 P0）fail-closed：見 _cash_risk_fit()。這道檢查出錯時不得照常發訊號。
@@ -540,9 +604,21 @@ class TWScanEngine:
 
         try:
             import shadow
-            shadow.mark_sent([x.get("ticker") for x in final_signals])
+            shadow.mark_sent([x.get("ticker") for x in final_signals], bar_date=self._exp_bar_date)
         except Exception as e:
             logger.warning(f"shadow.mark_sent: {e}")
+        # ★ 2026-11-29：訊號帶上所用總經／籌碼資料的日期與掃描時段（16:30 用前一交易日法人／融資為設計如此）
+        try:
+            from data_fetcher import inst_status as _ist
+            _inst_d = (_ist() or {}).get("date")
+        except Exception:
+            _inst_d = None
+        for _s in final_signals:
+            _s["scan_slot"] = self._slot
+            _s["target_session"] = _target
+            _s["inst_date"] = _inst_d
+            _s["margin_date"] = (market_overview.get("margin") or {}).get("date")
+            _s["foreign_date"] = (market_overview.get("foreign") or {}).get("date")
         for _s in final_signals:                      # run_id 血緣：記憶體 dict＋save_signal raw_json 同步帶
             _s["scan_run_id"] = run_id
         # ★ 2026-11-12 逐棒資料契約階段 2（LIVE10）：每筆訊號附「產生當下所用末根日K」的定案狀態
@@ -559,10 +635,15 @@ class TWScanEngine:
             except Exception:
                 _s["bar_date_used"] = _s["bar_final"] = _s["bar_source"] = None
                 _bar_sum["unknown"] += 1
-        self.signals_today = final_signals
+        if self._is_addon:
+            # 補發掃描：網頁「今日訊號」累加，不覆蓋稍早已推的訊號
+            _new = {x.get("ticker") for x in final_signals}
+            self.signals_today = [x for x in (self.signals_today or []) if x.get("ticker") not in _new] + final_signals
+        else:
+            self.signals_today = final_signals
         self.scan_count   += 1
         _now_iso = datetime.now(timezone.utc).isoformat()
-        if self._mode == "premarket":
+        if self._is_addon:
             try:
                 store.set_meta("last_premarket_scan_at", _now_iso)
             except Exception as e:
@@ -572,13 +653,19 @@ class TWScanEngine:
         # ★ 修正：2026-09-18——同步寫回 DB meta 表，見 __init__() 說明，讓
         # job_scan_watchdog() 在 process 重啟後也能讀到「真正」的上次掃描
         # 時間，不會誤報「從未執行過」。
-        if self._mode != "premarket":
+        if not self._is_addon:
             try:
                 store.set_meta("last_scan_at", self.last_scan_at)
             except Exception as e:
                 logger.warning(f"寫回 last_scan_at 失敗（不影響本次掃描結果）: {e}")
 
         final_signals = self._persist_final_signals(final_signals)
+        # ★ 2026-11-29：記錄這個交易時段已推過的訊號（後續掃描只補發、合計上限、分數下修提醒都靠它）
+        if not _sess.get("_read_error"):
+            for _s in final_signals:
+                _sess["tickers"][_s.get("ticker")] = {"score": _s.get("score"), "slot": self._slot,
+                                                      "name": _s.get("name") or _s.get("code")}
+            self._session_save(store, _target, _sess)
 
         stats = {
             "scanned":       scanned_count,
@@ -630,14 +717,14 @@ class TWScanEngine:
 
         # 5. 推播
         logger.info("Step 5/5: 推播訊號...")
-        if self._mode == "premarket":
-            self._push_premarket(final_signals, stats)
+        if self._is_addon:
+            self._push_premarket(final_signals, stats, reminders=_reminders, slot=self._slot)
         else:
             self._push_signals(final_signals, market_overview, stats)
 
         try:
             import shadow
-            if self._mode != "premarket":
+            if not self._is_addon:
                 shadow.resolve_pending()
                 _p = dict(self._pre)
                 shadow.finish_run(universe=total_tickers, pre_skipped=_p.get("skipped"), pre_passed=_p.get("passed"))
@@ -646,7 +733,7 @@ class TWScanEngine:
 
         # ★ 2026-11-11 策略引擎 2b-2：結算 standalone 策略假想訊號（純研究、獨立表，不影響掃描）。
         try:
-            if self._mode != "premarket":
+            if not self._is_addon:
                 from strategies import store as _strat_store
                 _sr = _strat_store.resolve_pending()
                 if _sr.get("closed"):
@@ -660,7 +747,36 @@ class TWScanEngine:
             f"  發現：{len(all_signals)} → 篩選後：{len(final_signals)}\n"
             f"  耗時：{stats['duration_sec']} 秒"
         )
+        try:   # ★ 2026-11-29：每個排程時段的完成標記（各時段看門狗用）
+            store.set_meta(f"scan_slot_done:{datetime.now(timezone(timedelta(hours=8))).strftime('%Y-%m-%d')}:{self._slot}",
+                           {"at": datetime.now(timezone.utc).isoformat(), "run_id": run_id,
+                            "target": _target, "sent": len(final_signals)})
+        except Exception as e:
+            logger.warning(f"寫入掃描時段完成標記失敗: {e}")
         return stats
+
+    @staticmethod
+    def _score_drop_reminders(sess: Dict, all_signals: List[Dict], scanned_ok: set) -> List[Dict]:
+        """這個交易時段稍早已推過的訊號，這次重算後「不再符合條件」或「分數下降 ≥5」→ 產生提醒（不撤回）。
+        只對這次確實掃描成功的標的判斷（逾時／錯誤不算不符合）；同一檔同一時段只提醒一次。"""
+        out = []
+        now_by = {x.get("ticker"): x for x in all_signals or []}
+        reminded = set(sess.get("reminded") or [])
+        for tk, info in (sess.get("tickers") or {}).items():
+            if tk in reminded or tk not in scanned_ok:
+                continue
+            old = info.get("score")
+            cur = now_by.get(tk)
+            if cur is None:
+                out.append({"ticker": tk, "name": info.get("name"), "old": old, "new": None,
+                            "why": "這次重算已不符合進場條件"})
+            elif old is not None and cur.get("score") is not None and float(old) - float(cur["score"]) >= 5:
+                out.append({"ticker": tk, "name": info.get("name"), "old": old, "new": cur.get("score"),
+                            "why": f"分數由 {old} 降為 {cur.get('score')}"})
+        for r in out:
+            reminded.add(r["ticker"])
+        sess["reminded"] = sorted(reminded)
+        return out
 
     @staticmethod
     def _signal_expire_days(sig) -> int:
@@ -1712,19 +1828,31 @@ class TWScanEngine:
             logger.info(f"通知偏好過濾：{len(signals)} → {len(out)} 檔推播（min_grade={mg}, dir={d}, watchlist_only={prefs.get('watchlist_only')}）")
         return out
 
-    def _push_premarket(self, signals: List[Dict], stats: Dict):
-        """盤前掃描的推播：一則簡短摘要＋逐檔新訊號；同一天只推一次（跨重啟也記得）。"""
+    _SLOT_ZH = {"0600": "清晨 06:00（美股收盤後）", "0820": "盤前 08:20", "1830": "晚間 18:30（三大法人公布後）",
+                "2200": "夜間 22:00（融資公布後）"}
+
+    def _push_premarket(self, signals: List[Dict], stats: Dict, reminders: Optional[List[Dict]] = None,
+                        slot: str = "0820"):
+        """補發掃描（盤前 08:20 及 18:30／22:00／06:00）的推播：逐檔新訊號＋簡短摘要；同一天同一時段只推一次
+        （跨重啟也記得）。08:20 照舊每天都推摘要；其他時段只有新訊號或分數下修提醒時才推。"""
         try:
             from state_store import store
             from telegram_bot import push_signal, send_alert
             today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
-            if store.get_meta("premarket_sent_date", "") == today:
-                logger.warning("_push_premarket: 今天已推播過盤前掃描，本次跳過")
+            _flag = "premarket_sent_date" if slot == "0820" else f"addon_sent_date:{slot}"
+            if store.get_meta(_flag, "") == today:
+                logger.warning(f"_push_premarket: 今天已推播過 {slot} 掃描，本次跳過")
                 return
-            store.set_meta("premarket_sent_date", today)
+            store.set_meta(_flag, today)
+            reminders = reminders or []
             names = "、".join(f"{x.get('name') or x.get('code')}" for x in signals[:8])
-            send_alert(f"🌅 盤前掃描完成（掃 {stats.get('scanned')} 檔，耗時 {stats.get('duration_min')} 分）\n"
-                       + (f"新訊號 {len(signals)} 檔：{names}" if signals else "沒有新的符合條件訊號；正式盤後掃描 16:30 仍會照常執行。"), "info")
+            _zh = self._SLOT_ZH.get(slot, slot)
+            if reminders:
+                send_alert("📉 稍早已推訊號的更新（不撤回，供你進場前參考）\n" + "\n".join(
+                    f"・{r.get('name') or r.get('ticker')}：{r['why']}" for r in reminders[:10]), "info")
+            if slot == "0820" or signals:
+                send_alert(f"🌅 {_zh}補發掃描完成（掃 {stats.get('scanned')} 檔，耗時 {stats.get('duration_min')} 分）\n"
+                           + (f"新訊號 {len(signals)} 檔：{names}" if signals else "沒有新的符合條件訊號；正式盤後掃描 16:30 仍會照常執行。"), "info")
             deliveries = {}
             owner_misses = []       # ★ 2026-11-09 Phase C：站主本人沒收到（即使頻道收到）
             for sig in self._apply_notify_prefs(signals):

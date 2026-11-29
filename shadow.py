@@ -946,13 +946,20 @@ def flush_controls(rows):
             r["stats"]["secs_capture"] += time.time() - t0
 
 
-def mark_sent(tickers):
+def mark_sent(tickers, bar_date=None):
+    """★ 2026-11-29：bar_date（YYYY-MM-DD）指定時只標記「同一資料日」的候選列。原本一律標「該股票最新一列」，
+    一天多次掃描後，補發的股票若當天沒有候選列（影子資料只在主掃描寫入），會誤標到更早的舊列。"""
     try:
         if not tickers:
             return
         ensure_table()
         from state_store import store
         with store._conn() as conn:
+            if bar_date and len(str(bar_date)) == 10:
+                for t in tickers:
+                    conn.execute("UPDATE shadow_signals SET sent=1, delivered=COALESCE(delivered,0) "
+                                 "WHERE ticker=? AND kind='candidate' AND bar_date=?", (t, str(bar_date)))
+                return
             for t in tickers:
                 # ★ 2026-11-12 對帳口徑修正：排入推播時同步把 delivered 初始化為 0（已確認者保持 1）。
                 # delivered 欄 2026-11-06 才新增、且原本只在「送達成功」時寫 1，失敗/未回報與
@@ -982,8 +989,8 @@ def mark_delivered(deliveries):
                 if not ok:
                     continue
                 conn.execute(
-                    "UPDATE shadow_signals SET delivered=1, delivered_at=? WHERE ticker=? AND kind='candidate' "
-                    "AND bar_date=(SELECT MAX(bar_date) FROM shadow_signals WHERE ticker=? AND kind='candidate')",
+                    "UPDATE shadow_signals SET delivered=1, delivered_at=? WHERE ticker=? AND kind='candidate' AND sent=1 "
+                    "AND bar_date=(SELECT MAX(bar_date) FROM shadow_signals WHERE ticker=? AND kind='candidate' AND sent=1)",
                     (now, t, t))
     except Exception as e:
         logger.warning(f"shadow.mark_delivered 失敗: {e}")

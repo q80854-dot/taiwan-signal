@@ -288,6 +288,58 @@ def job_premarket_scan():
     except Exception as e:
         logger.error(f"job_premarket_scan: {e}", exc_info=True)
 
+_ADDON_RETRY_MAX = 3
+
+
+def job_addon_scan(slot: str, attempt: int = 0, reason: str = "排程"):
+    """★ 2026-11-29 一天 5 次正式掃描（使用者核准，docs/ops/SCAN_5X_DESIGN_1129.md）：18:30／22:00／06:00 補發掃描。
+    比照 08:20 盤前：只推這個交易時段還沒推過的新訊號，已推的不撤回；不寫學習資料。
+    休市日跳過；已有掃描在跑時 10 分鐘後重試（最多 3 次），仍不行就告警（原本直接略過）。"""
+    from data_fetcher import get_market_session
+    if get_market_session().get("session") in ("holiday", "weekend"):
+        logger.info(f"⏰ {slot} 補發掃描：今天休市，跳過")
+        return
+    try:
+        from scanner import scanner
+        if scanner.is_scanning:
+            if attempt < _ADDON_RETRY_MAX:
+                logger.warning(f"⏰ {slot} 補發掃描：已有掃描進行中，10 分鐘後重試（第 {attempt + 1} 次）")
+                scheduler.add_job(job_addon_scan, "date", args=[slot, attempt + 1, reason],
+                                  run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(minutes=10),
+                                  id=f"addon_retry_{slot}", replace_existing=True)
+            else:
+                _alert_once(f"addon_busy:{slot}", f"⚠️ {slot} 補發掃描連續 {_ADDON_RETRY_MAX} 次遇到其他掃描進行中，本次未執行", "warning")
+            return
+        logger.info(f"⏰ {slot} 補發掃描（{reason}）")
+        scanner.run_daily_scan(mode="addon", slot=slot)
+    except Exception as e:
+        logger.error(f"job_addon_scan({slot}): {e}", exc_info=True)
+
+
+def job_addon_watchdog(slot: str):
+    """各補發時段的看門狗：預定時間 50 分鐘後檢查完成標記，沒完成且沒有掃描在跑就補跑一次（每時段每天一次）。"""
+    from data_fetcher import get_market_session
+    if get_market_session().get("session") in ("holiday", "weekend"):
+        return
+    try:
+        from state_store import store
+        from scanner import scanner
+        today = datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d")
+        if store.get_meta(f"scan_slot_done:{today}:{slot}"):
+            return
+        if scanner.is_scanning:
+            logger.info(f"job_addon_watchdog({slot}): 掃描仍在進行中，不補跑")
+            return
+        if not store.claim_notice(f"addon_watchdog:{today}:{slot}", 20 * 3600):
+            _alert_once(f"addon_missing:{today}:{slot}", f"🚨 {slot} 補發掃描今天（{today}）補跑後仍未完成，請檢查服務狀態", "error")
+            return
+        logger.error(f"job_addon_watchdog({slot}): 今日 {slot} 掃描未完成，自動補跑一次")
+        _alert_once(f"addon_retry:{today}:{slot}", f"🔁 {slot} 補發掃描今天沒有完成，已自動補跑一次", "warning")
+        job_addon_scan(slot, attempt=0, reason="看門狗補跑")
+    except Exception as e:
+        logger.error(f"job_addon_watchdog({slot}): {e}", exc_info=True)
+
+
 def job_intraday_check():
     # ★ 新增：2026-09-16——使用者質疑「盤中完全沒有掃描」，稽核後認為「盤中不找
     # 新訊號」本身沒錯（波段策略本來就該用收盤後定案的日K找新進場點，盤中日K還
@@ -1057,6 +1109,15 @@ def setup_scheduler():
     # yfinance 定案的時間。
     scheduler.add_job(job_premarket_cache_refresh, CronTrigger(hour=8, minute=0, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="premarket_cache_refresh", replace_existing=True)
     scheduler.add_job(job_premarket_scan,   CronTrigger(hour=8,  minute=20, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="premarket_scan",   replace_existing=True, max_instances=1, coalesce=True)
+    # ★ 2026-11-29 一天 5 次正式掃描：06:00（美股收盤後）、18:30（三大法人公布後）、22:00（融資公布後）補發掃描，
+    # 各自 50 分鐘後看門狗補跑一次。08:20 盤前與 16:30 盤後維持原排程。
+    for _slot, _h, _m, _wh, _wm in (("0600", 6, 0, 6, 50), ("1830", 18, 30, 19, 20), ("2200", 22, 0, 22, 50)):
+        scheduler.add_job(job_addon_scan, CronTrigger(hour=_h, minute=_m, day_of_week="mon-fri", timezone=TZ_TAIPEI),
+                          args=[_slot], id=f"addon_scan_{_slot}", replace_existing=True, max_instances=1, coalesce=True,
+                          misfire_grace_time=1800)
+        scheduler.add_job(job_addon_watchdog, CronTrigger(hour=_wh, minute=_wm, day_of_week="mon-fri", timezone=TZ_TAIPEI),
+                          args=[_slot], id=f"addon_watchdog_{_slot}", replace_existing=True, max_instances=1, coalesce=True,
+                          misfire_grace_time=1800)
     scheduler.add_job(job_morning_brief,    CronTrigger(hour=8,  minute=45, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="morning_brief",    replace_existing=True)
     # ★ 新增：2026-10-16——每日盤前報告 08:35（早於 08:45）、盤後報告 21:35（晚於 21:30），見 job_*_report()
     scheduler.add_job(job_premarket_report,  CronTrigger(hour=8,  minute=35, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="premarket_report",  replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
