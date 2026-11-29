@@ -39,10 +39,17 @@ def env(monkeypatch):
                                  "margin": {"date": "20990102"}, "foreign": {"date": "20990102"}})
     monkeypatch.setattr(data_fetcher, "_cache_clear_all", lambda: None)
     monkeypatch.setattr(data_fetcher, "fetch_institutional_flow", lambda: {})
-    for fn in ("begin_run", "capture_candidates", "flush_controls", "flush_rejects", "resolve_pending",
-               "finish_run", "mark_delivered"):
+    for fn in ("capture_candidates", "flush_controls", "flush_rejects", "resolve_pending",
+               "finish_run", "mark_delivered", "discard_run"):
         monkeypatch.setattr(shadow, fn, lambda *a, _fn=fn, **k: shadow_calls.append(_fn))
-    monkeypatch.setattr(shadow, "mark_sent", lambda *a, **k: None)
+    monkeypatch.setattr(shadow, "begin_run", lambda note="", slot=None: shadow_calls.append(f"begin_run:{slot}"))
+    monkeypatch.setattr(shadow, "record_cutover", lambda bd, slot: shadow_calls.append(f"cutover:{bd}:{slot}"))
+    has_run = {"v": True}
+    monkeypatch.setattr(shadow, "has_run_for", lambda bd: has_run["v"])
+    marked = []
+    monkeypatch.setattr(shadow, "mark_sent", lambda tks, bar_date=None: marked.append((sorted(tks), bar_date)))
+    monkeypatch.setattr(shadow, "backfill_session_marks",
+                        lambda tks, bd, dl: marked.append((sorted(tks), bd)) or shadow_calls.append("backfill"))
     import strategies.store as _ss
     monkeypatch.setattr(_ss, "resolve_pending", lambda: {})
     monkeypatch.setattr(tb, "push_signal", lambda s: pushed.append(s["ticker"]) or {"any_ok": True})
@@ -76,7 +83,7 @@ def env(monkeypatch):
     monkeypatch.setattr(eng, "_push_signals", lambda sigs, mo, st: reports.append([s["ticker"] for s in sigs]))
     monkeypatch.setattr(TWScanEngine, "target_session", staticmethod(lambda now=None: _TARGET))
     yield {"eng": eng, "plan": plan, "pushed": pushed, "alerts": alerts, "reports": reports,
-           "shadow": shadow_calls, "store": store}
+           "shadow": shadow_calls, "store": store, "has_run": has_run, "marked": marked}
     today = datetime.now(_TPE).strftime("%Y-%m-%d")
     with store._conn() as conn:
         conn.execute("DELETE FROM signals WHERE ticker LIKE ?", (_PFX + "%",))
@@ -100,7 +107,8 @@ def test_five_scans_add_only_with_session_cap_and_reminders(env):
     plan.update({_tk("A"): _sig("A", 90), _tk("B"): _sig("B", 85), _tk("C"): _sig("C", 80)})
     eng.run_daily_scan()
     assert env["reports"] == [[_tk("A"), _tk("B")]]
-    assert "begin_run" in env["shadow"]                              # 主掃描照常寫學習資料
+    assert not any(c.startswith("begin_run") for c in env["shadow"])  # 4b：16:30 不再寫學習資料
+    assert "resolve_pending" in env["shadow"] and "discard_run" in env["shadow"]   # 結算照舊在 16:30
     st = store.get_meta(f"session_sent:{_TARGET}")
     assert set(st["tickers"]) == {_tk("A"), _tk("B")} and st["tickers"][_tk("A")]["slot"] == "1630"
     assert store.get_meta(f"scan_slot_done:{today}:1630")
@@ -112,7 +120,7 @@ def test_five_scans_add_only_with_session_cap_and_reminders(env):
                  _tk("F"): "error"})
     eng.run_daily_scan(mode="addon", slot="1830")
     assert env["pushed"] == [_tk("C"), _tk("D")]                     # 已推的 A、B 不重推
-    assert env["shadow"] == ["mark_delivered"]                       # 補發掃描不寫學習資料
+    assert env["shadow"] == ["discard_run", "mark_delivered"]       # 18:30 不寫學習資料
     rem = [m for m in env["alerts"] if "稍早已推訊號的更新" in m]
     assert len(rem) == 1 and "測試A" in rem[0] and "測試B" in rem[0] and "測試F" not in rem[0]
     assert [s["ticker"] for s in eng.signals_today] == [_tk("A"), _tk("B"), _tk("C"), _tk("D")]   # 網頁累加
@@ -131,6 +139,18 @@ def test_five_scans_add_only_with_session_cap_and_reminders(env):
     assert not any("稍早已推訊號的更新" in m and "測試A" in m for m in env["alerts"])
     assert not any("補發掃描完成" in m for m in env["alerts"])     # 22:00 沒有新東西 → 不推摘要
     assert len(store.get_meta(f"session_sent:{_TARGET}")["tickers"]) == 4
+    # 4b：22:00 寫影子學習資料（sample_slot=2200），並補標稍早 16:30／18:30 已推的 4 檔
+    assert "begin_run:2200" in env["shadow"] and "capture_candidates" in env["shadow"]
+    assert "cutover:2099-01-02:2200" in env["shadow"] and "finish_run" in env["shadow"]
+    assert (sorted([_tk("A"), _tk("B"), _tk("C"), _tk("D")]), "2099-01-02") in env["marked"]
+
+
+@pytest.mark.parametrize("has_run,expect", [(False, "begin_run:0600_fallback"), (True, None)])
+def test_0600_writes_shadow_only_when_2200_missing(env, has_run, expect):
+    env["has_run"]["v"] = has_run
+    env["eng"].run_daily_scan(mode="addon", slot="0600")
+    begun = [c for c in env["shadow"] if c.startswith("begin_run")]
+    assert begun == ([expect] if expect else [])
 
 
 def test_no_reminders_when_bars_stale(env, monkeypatch):
@@ -230,3 +250,76 @@ def test_addon_job_retries_when_busy(monkeypatch):
     monkeypatch.setattr(app, "_alert_once", lambda key, msg, *a, **k: sent.append(key))
     app.job_addon_scan("1830", attempt=3)
     assert added == [] and sent == ["addon_busy:1830"]
+
+
+# ── 4b：影子資料改由 22:00 寫入，sample_slot 區分新舊 ──
+def test_sample_slot_backfill_once_and_new_rows_labelled(monkeypatch):
+    import shadow
+    from state_store import store
+    shadow.ensure_table()
+    tk = "Z95SS.TW"
+    with store._conn() as conn:
+        conn.execute("DELETE FROM shadow_signals WHERE ticker=?", (tk,))
+        conn.execute("INSERT INTO shadow_signals (ticker, kind, bar_date) VALUES (?,?,?)", (tk, "candidate", "2099-02-01"))
+    old_flag = store.get_meta("shadow_sample_slot_backfill")
+    try:
+        store.set_meta("shadow_sample_slot_backfill", None)
+        monkeypatch.setattr(shadow, "_ready", False)
+        shadow.ensure_table()                                          # 第一次：舊列回填 1630
+        with store._conn() as conn:
+            assert conn.execute("SELECT sample_slot FROM shadow_signals WHERE ticker=?", (tk,)).fetchone()[0] == "1630"
+            conn.execute("INSERT INTO shadow_signals (ticker, kind, bar_date) VALUES (?,?,?)", (tk, "candidate", "2099-02-02"))
+        assert store.get_meta("shadow_sample_slot_backfill")["value"] == "1630"
+        monkeypatch.setattr(shadow, "_ready", False)
+        shadow.ensure_table()                                          # 第二次：不再回填
+        with store._conn() as conn:
+            assert conn.execute("SELECT sample_slot FROM shadow_signals WHERE ticker=? AND bar_date='2099-02-02'",
+                                (tk,)).fetchone()[0] is None
+        # 新寫入的列一律帶寫入時段
+        shadow.begin_run("", slot="2200")
+        try:
+            shadow._insert([{"bar_date": "2099-02-03", "ticker": tk, "code": "Z95SS", "name": "x", "kind": "candidate",
+                             "direction": "buy", "score": 80, "entry": 10, "stop": 9, "tp1": 11, "tp2": 12, "tp3": 13,
+                             "size_cat": "small", "sector": "", "features": {}, "created_at": "now"}])
+        finally:
+            shadow.discard_run()
+        with store._conn() as conn:
+            assert conn.execute("SELECT sample_slot FROM shadow_signals WHERE ticker=? AND bar_date='2099-02-03'",
+                                (tk,)).fetchone()[0] == "2200"
+    finally:
+        with store._conn() as conn:
+            conn.execute("DELETE FROM shadow_signals WHERE ticker=?", (tk,))
+        store.set_meta("shadow_sample_slot_backfill", old_flag or {"value": "1630"})
+
+
+def test_cutover_recorded_once_and_has_run_for():
+    import shadow
+    from state_store import store
+    old = store.get_meta("shadow_sample_cutover")
+    try:
+        store.set_meta("shadow_sample_cutover", None)
+        shadow.record_cutover("2099-03-02", "2200")
+        shadow.record_cutover("2099-03-03", "2200")
+        c = store.get_meta("shadow_sample_cutover")
+        assert c["first_bar_date"] == "2099-03-02" and c["from_slot"] == "1630" and c["to_slot"] == "2200"
+        assert "融資" in c["reason"]
+    finally:
+        store.set_meta("shadow_sample_cutover", old)
+    shadow.ensure_table()
+    assert shadow.has_run_for("2099-12-31") is False
+    with store._conn() as conn:
+        conn.execute("INSERT INTO shadow_runs (run_at, bar_date, sample_slot) VALUES ('x', '2099-12-31', '2200')")
+    try:
+        assert shadow.has_run_for("2099-12-31") is True
+    finally:
+        with store._conn() as conn:
+            conn.execute("DELETE FROM shadow_runs WHERE bar_date='2099-12-31'")
+
+
+def test_export_and_slo_follow_new_slot():
+    import inspect
+    import shadow
+    import config
+    assert config.SHADOW_SAMPLE_SLOT == "2200"
+    assert '"sample_slot"' in inspect.getsource(shadow.export_csv)
+    assert '"22:45" if SHADOW_SAMPLE_SLOT == "2200"' in inspect.getsource(shadow.slo_report)

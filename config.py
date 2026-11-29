@@ -37,6 +37,11 @@ EVENT_EXDIV_BLOCK_DAYS      = int(os.getenv("EVENT_EXDIV_BLOCK_DAYS", "2"))
 # 週四／週五掃描看不到下週一（進場日）的除權息。列入 strategy_version._TRACKED，讓版本可區分。
 EVENT_EXDIV_BLOCK_UNIT      = "trading_days"
 
+# ★ 2026-11-29 使用者核准：影子學習資料由哪一個掃描時段寫入（"2200"＝22:00 補發掃描；改回 "1630" 即恢復舊做法）。
+# 只影響學習資料的收集時點，不影響正式訊號，所以不列入 strategy_version._TRACKED。
+# 22:00 沒有完成時，隔天 06:00 掃描代寫（sample_slot="0600_fallback"）。
+SHADOW_SAMPLE_SLOT          = os.getenv("SHADOW_SAMPLE_SLOT", "2200")
+
 # ★ 2026-11-12 LIVE13 計分面（使用者核准「一和二可以做」）：現金殖利率異常上限。台股正常現金
 # 殖利率罕見 >15%，超過多為資料問題（除權息基準／面額變更／拆分／幣別／單位錯置）。
 # 未通過核對的異常值不得拿來加分：fund_score._valuation 視同無殖利率（不加分、不入滿分），
