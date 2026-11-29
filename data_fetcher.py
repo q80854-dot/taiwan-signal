@@ -234,8 +234,10 @@ def _fetch_twii() -> Optional[Dict]:
                 row = rows[-1]
                 p   = float(str(row[1]).replace(",", ""))
                 if TWII_MIN < p < TWII_MAX:
-                    return {"price": round(p,2), "prev": round(p,2),
-                            "chg": 0, "chg_pt": 0, "source": "twse_fmnav"}
+                    # ★ 2026-11-29 資料源備援 B8：FMNAV 只有點位、沒有昨收；原本把漲跌填 0 回傳，大盤被判為
+                    # 「持平」，重挫閘門（≤−3.5% 停多單、≤−2% 扣分）在這條路徑上形同失效。改為只記下點位、
+                    # 繼續試下一個有昨收的來源；全部失敗時走 data_error（當天不產生新訊號）。
+                    logger.warning(f"TWII TWSE method2（FMNAV {p:.0f}）沒有昨收、無法計算漲跌，不採用，改試下一來源")
     except Exception as e:
         logger.warning(f"TWII TWSE method2: {e}")
 
@@ -1582,7 +1584,9 @@ MARGIN_CHANGE_FAIL_TTL = 300      # 失敗結果也快取5分鐘，避免無負�
 # 呼應 _fetch_tpex() 的 fail-closed 精神；同時保留 chg_pct 這個 key（值固定
 # 為 0），讓既有 `overview.get("margin",{}).get("chg_pct", 0)` 呼叫端行為不變。
 def _margin_fail(reason: str) -> Dict:
-    return {"chg_pct": 0, "balance": 0, "signal": "no_data", "source": "error",
+    # ★ 2026-11-29 資料源備援 B7：抓不到時 chg_pct 改為 None（原本填 0，被風控判為「有資料、融資持平」）。
+    # 數值效果不變（缺值在情緒分數與融資扣分都計 0），但會正確標成「未知」並列入資料問題。
+    return {"chg_pct": None, "balance": None, "signal": "no_data", "source": "error",
             "reason": reason, "fetched_at": datetime.now().isoformat(timespec="seconds")}
 
 
@@ -1639,6 +1643,8 @@ def fetch_margin_change() -> Dict:
             "balance": today_bal, "chg_pct": chg_pct,
             "signal": "warning" if chg_pct <= CB.get("margin_change_warning", -5.0) else "normal",
             "source": "twse_official", "fetched_at": datetime.now().isoformat(timespec="seconds"),
+            # ★ B7：資料日期。官方約 21:00 才公布當天融資，16:30 盤後掃描用的是前一交易日（設計如此）
+            "date": date_str,
         })
     except Exception as e:
         logger.warning(f"margin_change: {e}")
@@ -1745,7 +1751,8 @@ def fetch_market_overview() -> Dict:
     score += 10 if vix_p<15 else 5 if vix_p<20 else -15 if vix_p>30 else -8 if vix_p>25 else 0
     fn = overview.get("foreign",{}).get("net_buy_twd",0)
     score += 15 if fn>50e8 else 8 if fn>10e8 else -15 if fn<-50e8 else -8 if fn<-10e8 else 0
-    margin_chg = overview.get("margin",{}).get("chg_pct", 0)
+    margin_chg = overview.get("margin",{}).get("chg_pct")
+    margin_chg = 0 if margin_chg is None else margin_chg          # ★ B7：缺值不計分（與原本填 0 的效果相同）
     score += -12 if margin_chg <= CB.get("margin_change_warning", -5.0) else -5 if margin_chg <= -3 else 3 if margin_chg >= 3 else 0
     score = max(0, min(100, score))
     overview["sentiment_score"] = score

@@ -578,18 +578,7 @@ class TWScanEngine:
             except Exception as e:
                 logger.warning(f"寫回 last_scan_at 失敗（不影響本次掃描結果）: {e}")
 
-        for sig in final_signals:
-            store.save_signal(sig)
-            # 網頁通知中心：與 TG 推播同步記錄（即使 TG 推播失敗/被去重擋掉，網頁也看得到）
-            try:
-                store.add_event(
-                    "signal",
-                    f"{sig.get('name','')}（{sig.get('code','')}）{'做多' if sig.get('direction')=='buy' else '做空'}訊號 {sig.get('score')} 分{'（超過持倉上限的例外通知）' if sig.get('over_cap_exception') else ''}",
-                    f"進場 {sig.get('entry_price')}｜停損 {sig.get('stop_loss')}（{sig.get('sl_pct')}%）｜TP1 {sig.get('tp1')}｜追高風險 {({'low':'低','mid':'中','high':'高'}).get(sig.get('chase_level'), '—')}",
-                    sig.get("ticker", ""),
-                )
-            except Exception as e:
-                logger.warning(f"寫入網頁通知事件失敗（不影響訊號）: {e}")
+        final_signals = self._persist_final_signals(final_signals)
 
         stats = {
             "scanned":       scanned_count,
@@ -854,6 +843,39 @@ class TWScanEngine:
     # 每分鐘檢查一次：連續 10 次一檔都抓不到、或某幾檔連續 15 次抓不到，當天各告警一次（跨實例去重）。
     _BLIND_ALL_N = 10
     _BLIND_TICKER_N = 15
+
+    def _persist_final_signals(self, final_signals):
+        """寫入資料庫並記錄網頁通知；回傳成功入帳的訊號（只有這些才推播）。"""
+        from state_store import store
+        # ★ 2026-11-29 資料源備援 B2：寫入資料庫失敗的訊號不推播。原本 save_signal 的回傳值被忽略，
+        # 磁碟滿或資料庫唯讀時會「推播了、資料庫卻沒有」，下一輪風控少算持倉與資金、盤中安全網也不監看它。
+        _unsaved = []
+        for sig in list(final_signals):
+            if not store.save_signal(sig):
+                _unsaved.append(sig)
+                continue
+            # 網頁通知中心：與 TG 推播同步記錄（即使 TG 推播失敗/被去重擋掉，網頁也看得到）
+            try:
+                store.add_event(
+                    "signal",
+                    f"{sig.get('name','')}（{sig.get('code','')}）{'做多' if sig.get('direction')=='buy' else '做空'}訊號 {sig.get('score')} 分{'（超過持倉上限的例外通知）' if sig.get('over_cap_exception') else ''}",
+                    f"進場 {sig.get('entry_price')}｜停損 {sig.get('stop_loss')}（{sig.get('sl_pct')}%）｜TP1 {sig.get('tp1')}｜追高風險 {({'low':'低','mid':'中','high':'高'}).get(sig.get('chase_level'), '—')}",
+                    sig.get("ticker", ""),
+                )
+            except Exception as e:
+                logger.warning(f"寫入網頁通知事件失敗（不影響訊號）: {e}")
+        if _unsaved:
+            final_signals = [x for x in final_signals if x not in _unsaved]
+            self.signals_today = final_signals          # 網頁「今日訊號」也不顯示沒入帳的
+            _names = "、".join(f"{x.get('name','')}（{x.get('code','')}）" for x in _unsaved[:10])
+            logger.error(f"{len(_unsaved)} 筆訊號寫入資料庫失敗，已暫停推播：{_names}")
+            try:
+                from telegram_bot import send_alert
+                send_alert(f"🛑 {len(_unsaved)} 筆新訊號未能寫入資料庫，已暫停推播（避免風控漏算持倉）：{_names}\n"
+                           f"請檢查資料庫狀態（磁碟、連線）；恢復後下次掃描會重新評估。", "error")
+            except Exception as e:
+                logger.warning(f"寫入失敗告警推播失敗: {e}")
+        return final_signals
 
     def _intraday_blind_track(self, today, tickers, prices):
         try:
@@ -1447,11 +1469,21 @@ class TWScanEngine:
                     # 上市但沒查到，且這次五個子端點至少有一個抓成功——
                     # 最可能是異業(mim)分類，目前還沒做，一律當 not_covered。
                     sig["quality_check"] = "not_covered"
-                if sig["quality_check"] == "unavailable" or sig["news_check"] == "unavailable":
+                # ★ 2026-11-29 資料源備援 B3：除權息硬擋單的名單可信度標在訊號上（比照重大訊息）
+                try:
+                    import event_filter
+                    from config import EVENT_EXDIV_BLOCK_DAYS as _EXD
+                    sig["exdiv_check"] = event_filter.exdiv_status(_EXD)
+                except Exception:
+                    sig["exdiv_check"] = "unavailable"
+                if (sig["quality_check"] == "unavailable" or sig["news_check"] == "unavailable"
+                        or sig["exdiv_check"] != "ok"):
                     sig["reason_full"] = sig.get("reason_full", "") + (
                         "\n⚠️【資料品質】" +
                         ("獲利品質本次無法取得、未實際檢查；" if sig["quality_check"] == "unavailable" else "") +
                         ("重大訊息本次無法取得、未實際檢查；" if sig["news_check"] == "unavailable" else "") +
+                        ("除權息預告表本次無法取得、部分市場未檢查；" if sig["exdiv_check"] == "unavailable" else "") +
+                        ("除權息預告表沿用前次成功版本；" if sig["exdiv_check"] == "stale" else "") +
                         "非「已確認正常」"
                     )
                 if q:
