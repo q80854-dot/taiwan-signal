@@ -160,6 +160,24 @@ def _rev_ttl() -> int:
     return 3600 * 6
 
 
+_REV_FAIL_UNTIL = [0.0]
+
+
+def _prev_period(period: str) -> str:
+    """'11411'（民國年＋月）或 '2026-11' 這類期別往前一個月；格式不認得就原樣回傳。"""
+    p = str(period)
+    try:
+        if "-" in p:
+            y, m = int(p[:4]), int(p[5:7])
+            y, m = (y, m - 1) if m > 1 else (y - 1, 12)
+            return f"{y:04d}-{m:02d}"
+        y, m = int(p[:-2]), int(p[-2:])
+        y, m = (y, m - 1) if m > 1 else (y - 1, 12)
+        return f"{y}{m:02d}"
+    except Exception:
+        return p
+
+
 def _rev_cache_fresh() -> bool:
     e = _cache.get("monthly_revenue")
     if not e:
@@ -248,6 +266,8 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
     公告期（每月 1～15 日）快取 10 分鐘；官方 OpenAPI 尚未更新到最新一期時，用 MOPS 補上。"""
     if not force and _rev_cache_fresh():
         return _cache["monthly_revenue"]["data"]
+    if not force and not _cache.get("monthly_revenue") and time.time() < _REV_FAIL_UNTIL[0]:
+        return {}                  # ★ B4：剛剛全部抓失敗，2 分鐘內不重打（避免掃描中每次呼叫都等逾時）
     if not force and _cache.get("monthly_revenue"):
         # 過期但有舊資料：先回舊的（使用者不用等 10 幾秒），同時在背景更新（同時只會有一個）
         if _rev_bg_lock.acquire(blocking=False):
@@ -261,10 +281,28 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
             import threading as _th
             _th.Thread(target=_bg, daemon=True).start()
         return _cache["monthly_revenue"]["data"]
-    merged = {}
-    merged.update(_fetch_twse_monthly_revenue())
-    merged.update(_fetch_tpex_monthly_revenue())
+    # ★ 2026-11-29 資料源備援 B4：
+    #   (1) 單邊失敗：失敗那一邊沿用舊快取裡同市場的資料（原本整份覆蓋，舊的上市或上櫃資料被丟掉），並短時間後重試；
+    #   (2) 冷啟動且兩邊都失敗：改抓 MOPS（上市＋上櫃）當期與上一期；
+    #   (3) 仍然抓不到：不把空資料存成「新鮮」快取（原本存最多 6 小時，期間硬過濾對所有訊號失效），2 分鐘後重試。
+    old = (_cache.get("monthly_revenue") or {}).get("data") or {}
+    twse = _fetch_twse_monthly_revenue()
+    tpex = _fetch_tpex_monthly_revenue()
+    merged, failed_sides = {}, []
+    for rows, srcs, name in ((twse, ("twse_openapi", "mops_sii"), "上市"), (tpex, ("tpex_openapi", "mops_otc"), "上櫃")):
+        if rows:
+            merged.update(rows)
+        else:
+            failed_sides.append(name)
+            merged.update({k: v for k, v in old.items() if v.get("source") in srcs})
     exp = expected_revenue_period()
+    if not merged:
+        for per in (exp, _prev_period(exp)):
+            for code, row in _fetch_mops_period(per).items():
+                if code not in merged and (row.get("yoy_pct") is not None or row.get("revenue") is not None):
+                    merged[code] = row
+        if merged:
+            logger.warning(f"月營收：證交所／櫃買 OpenAPI 皆失敗，改由 MOPS 取得 {len(merged)} 檔")
     n_exp = sum(1 for v in merged.values() if str(v.get("period")) == exp)
     added = 0
     # 公告期內，且最新一期家數明顯不足（OpenAPI 還沒更新完）才去補 MOPS
@@ -292,7 +330,15 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
         _rev_state.update({"last_error": time.time()})
     if not merged and _cache.get("monthly_revenue"):
         return _cache["monthly_revenue"]["data"]   # 兩邊都抓失敗：沿用舊資料，下次再試
-    return _cache_set("monthly_revenue", merged)
+    if not merged:
+        _REV_FAIL_UNTIL[0] = time.time() + 120
+        logger.error("月營收：所有來源皆失敗且無舊資料，本次基本面硬過濾無資料可用（2 分鐘後重試，不快取空結果）")
+        return {}
+    out = _cache_set("monthly_revenue", merged)
+    if failed_sides:
+        _cache["monthly_revenue"]["ts"] = time.time() - _rev_ttl() + 120     # 部分失敗：2 分鐘後就重試
+        logger.warning(f"月營收：{'、'.join(failed_sides)} 來源本次失敗，沿用舊資料（2 分鐘後重試）")
+    return out
 
 
 def refresh_monthly_revenue() -> List[Dict]:

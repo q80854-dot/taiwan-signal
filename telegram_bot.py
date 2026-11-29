@@ -388,6 +388,7 @@ def format_signal_paid(sig: Dict) -> str:
         + ("⚠️ <b>月營收本次無法取得，未經本業衰退檢查</b>\n" if sig.get("revenue_check") == "data_missing" else "")
         + ("⚠️ <b>獲利品質本次無法取得，未經檢查</b>\n" if sig.get("quality_check") == "unavailable" else "")
         + ("⚠️ <b>重大訊息本次無法取得，未經檢查</b>\n" if sig.get("news_check") == "unavailable" else "")
+        + ("⚠️ <b>除權息預告表本次無法取得，未經除權息檢查</b>\n" if sig.get("exdiv_check") == "unavailable" else "")
         + f"\n"
         f"💡 {sig.get('reason_brief','—')}\n"
         f"🕐 {_data_age_str(sig, now_tw)} ・ 有效 {sig.get('expire_days',3)} 日\n"

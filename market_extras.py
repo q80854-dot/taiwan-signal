@@ -174,9 +174,17 @@ def get_flags(force: bool = False) -> Dict:
     try:
         v = build_flags()
         n_ok = 9 - len(v["errors"])
-        if n_ok <= 0 and _cache["v"]:
+        prev = _cache["v"] or _load_last_good()
+        if n_ok <= 0 and prev:
             _status["last_error"] = "; ".join(v["errors"])[:200]
-            return _cache["v"]
+            return prev
+        if v["errors"] and prev:
+            # ★ 2026-11-29 資料源備援 B12：原本只要 9 個來源有 1 個成功就整份覆蓋，失敗來源的名單（例如上櫃處置股）
+            # 被清空、處置股被放回掃描池。改為：排除類名單與上一份成功結果取聯集（寧可多擋一天也不漏擋），
+            # 資訊類欄位沿用上一份；並標出本次失敗的來源。
+            v = _merge_prev(v, prev)
+        elif not v["errors"]:
+            _save_last_good(v)
         with _lock:
             _cache["v"], _cache["ts"] = v, time.time()
         _status["last_ok"] = time.time()
@@ -191,6 +199,49 @@ def get_flags(force: bool = False) -> Dict:
         return _cache["v"] or {"date": None, "halt": {}, "altered": [], "margin_stop": {}, "no_limit": [],
                                "daytrade_ok": [], "daytrade_suspended": [], "sbl_avail": {},
                                "otc_disposal": {}, "otc_attention": {}, "errors": [str(e)]}
+
+
+_EXCLUDE_DICT_KEYS = ("halt", "otc_disposal", "otc_attention")
+_EXCLUDE_LIST_KEYS = ("altered",)
+_INFO_KEYS = {"停資停券": ("margin_stop",), "首五日無漲跌幅": ("no_limit",), "當沖標的": ("daytrade_ok", "daytrade_suspended"),
+              "可借券": ("sbl_avail",)}
+
+
+def _merge_prev(v: Dict, prev: Dict) -> Dict:
+    out = dict(v)
+    for k in _EXCLUDE_DICT_KEYS:
+        merged = dict(prev.get(k) or {})
+        merged.update(v.get(k) or {})
+        out[k] = merged
+    for k in _EXCLUDE_LIST_KEYS:
+        out[k] = sorted(set(prev.get(k) or []) | set(v.get(k) or []))
+    failed = " ".join(v.get("errors") or [])
+    for name, keys in _INFO_KEYS.items():
+        if name in failed:
+            for k in keys:
+                out[k] = prev.get(k, out.get(k))
+    out["stale_sources"] = list(v.get("errors") or [])
+    return out
+
+
+def _save_last_good(v: Dict):
+    try:
+        from state_store import store
+        store.set_meta("market_flags_last_good", {"at": time.time(), "v": v})
+    except Exception as e:
+        logger.warning(f"market_extras _save_last_good: {e}")
+
+
+def _load_last_good(max_age_sec: float = 3 * 86400):
+    """系統每天 16:15 重啟、記憶體快取是空的；從資料庫取最後一份全部成功的名單（3 天內）。"""
+    try:
+        from state_store import store
+        d = store.get_meta("market_flags_last_good", None) or {}
+        if d.get("v") and time.time() - float(d.get("at") or 0) <= max_age_sec:
+            return d["v"]
+    except Exception as e:
+        logger.warning(f"market_extras _load_last_good: {e}")
+    return None
 
 
 def hard_exclude_codes() -> set:

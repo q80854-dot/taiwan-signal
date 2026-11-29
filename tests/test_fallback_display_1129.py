@@ -64,6 +64,7 @@ def test_revenue_state_not_overwritten_on_failure(monkeypatch):
     f._rev_state.update({"n_total": 1800, "fetched_at": 123.0})
     monkeypatch.setattr(f, "_fetch_twse_monthly_revenue", lambda: {})
     monkeypatch.setattr(f, "_fetch_tpex_monthly_revenue", lambda: {})
+    monkeypatch.setattr(f, "_fetch_mops_period", lambda per: {})
     f.fetch_monthly_revenue_map(force=True)
     assert f._rev_state["n_total"] == 1800 and f._rev_state["fetched_at"] == 123.0
     assert f._rev_state.get("last_error")

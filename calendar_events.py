@@ -12,12 +12,39 @@ _cache = {}
 
 def _cached(key, ttl, fn):
     c = _cache.get(key)
-    if c and time.time() - c[0] < ttl:
+    if c and time.time() - c[0] < c[2]:
         return c[1]
     v = fn()
     if v and not v.get("error"):
-        _cache[key] = (time.time(), v)
+        # ★ 2026-11-29 資料源備援 B3：有任一來源失敗（部分失敗）時只快取 2 分鐘，原本當成功快取 1 小時
+        _cache[key] = (time.time(), v, 120 if v.get("errors") else ttl)
     return v
+
+
+_EXDIV_LAST_GOOD_MAX_DAYS = 7     # 預告表沿用上限：太舊可能漏掉新公告的除權息
+
+
+def _save_last_good(market, rows, today):
+    """每個市場抓取成功時把整份預告表存進資料庫（系統每天 16:15 會重啟，記憶體快取撐不到 16:30 掃描）。"""
+    try:
+        from state_store import store
+        store.set_meta(f"exdiv_last_good:{market}", {"as_of": today.isoformat(), "items": rows})
+    except Exception as e:
+        logger.warning(f"exdiv _save_last_good {market}: {e}")
+
+
+def _load_last_good(market, today):
+    try:
+        from state_store import store
+        v = store.get_meta(f"exdiv_last_good:{market}", None) or {}
+        if not v.get("as_of"):
+            return None, None
+        as_of = dt.date.fromisoformat(str(v.get("as_of")))
+        if (today - as_of).days <= _EXDIV_LAST_GOOD_MAX_DAYS and isinstance(v.get("items"), list):
+            return v["items"], as_of.isoformat()
+    except Exception as e:
+        logger.warning(f"exdiv _load_last_good {market}: {e}")
+    return None, None
 
 
 def _tw_taipei_today():
@@ -78,16 +105,29 @@ def get_ex_dividend(days=21):
     def _do():
         today = _tw_taipei_today()
         items, errs = [], []
+        stale, unavailable = [], []
         for url, m in ((TWSE_EX, "上市"), (TPEX_EX, "上櫃")):
             try:
                 rows, e = _fetch_ex(url, m)
-                if e: errs.append(e)
-                items += rows
             except Exception as ex:
-                errs.append(f"{m}: {ex}")
+                rows, e = [], f"{m}: {ex}"
+            if e:
+                errs.append(e)
+                # ★ 2026-11-29 資料源備援 B3：這個市場抓取失敗 → 沿用資料庫最後一份成功的預告表（標 stale）；
+                # 沒有可沿用的才標 unavailable。原本直接當成「這個市場沒有除權息」，除權息硬擋單默默失效。
+                old, as_of = _load_last_good(m, today)
+                if old is not None:
+                    items += old
+                    stale.append(f"{m}（沿用 {as_of}）")
+                else:
+                    unavailable.append(m)
+                continue
+            _save_last_good(m, rows, today)
+            items += rows
         lo, hi = today.isoformat(), (today + dt.timedelta(days=days)).isoformat()
         items = sorted([x for x in items if lo <= x["date"] <= hi], key=lambda x: (x["date"], x["code"]))
         out = {"items": items, "errors": errs, "as_of": lo,
+               "stale_markets": stale, "unavailable_markets": unavailable,
                "source": "TWSE OpenAPI TWT48U_ALL（上市）／TPEx OpenAPI tpex_exright_prepost（上櫃）"}
         if errs and not items:
             out["error"] = "；".join(errs)

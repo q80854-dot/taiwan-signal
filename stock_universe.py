@@ -88,6 +88,25 @@ def _filter_blacklist(universe: List[Dict]) -> List[Dict]:
         logger.info(f"_filter_blacklist: 依最新處置/注意名單即時排除 {removed} 檔（不受全市場清單24小時快取影響）")
     return filtered
 
+def _blk_save(label: str, codes: set):
+    try:
+        from state_store import store
+        store.set_meta(f"blacklist_last_good:{label}", {"at": time.time(), "codes": sorted(codes)})
+    except Exception as e:
+        logger.warning(f"_blk_save {label}: {e}")
+
+
+def _blk_load(label: str, max_age_sec: float = 5 * 86400) -> set:
+    try:
+        from state_store import store
+        d = store.get_meta(f"blacklist_last_good:{label}", None) or {}
+        if d.get("codes") is not None and time.time() - float(d.get("at") or 0) <= max_age_sec:
+            return set(d["codes"])
+    except Exception as e:
+        logger.warning(f"_blk_load {label}: {e}")
+    return set()
+
+
 def _fetch_disposal_and_attention_codes() -> set:
     """
     抓 TWSE 官方「公布處置股票」(punish) + 「當日公布注意股票」(notice) 的即時名單，
@@ -97,30 +116,40 @@ def _fetch_disposal_and_attention_codes() -> set:
     """
     codes = set()
     for url, label in [(TWSE_PUNISH_URL, "處置"), (TWSE_NOTICE_URL, "注意")]:
+        got = None
         try:
             r = requests.get(url, headers=HEADERS, timeout=15)
             if r.status_code != 200:
                 logger.warning(f"{label}股票清單 HTTP {r.status_code}")
-                continue
-            data = r.json()
-            if data.get("stat") != "OK":
-                continue
-            fields = data.get("fields", [])
-            if "證券代號" not in fields:
-                logger.warning(f"{label}股票清單欄位格式異常: {fields}")
-                continue
-            code_idx = fields.index("證券代號")
-            n = 0
-            for row in data.get("data", []):
-                try:
-                    code = str(row[code_idx]).strip()
-                    if code:
-                        codes.add(code); n += 1
-                except (IndexError, ValueError):
-                    continue
-            logger.info(f"TWSE {label}股票：{n} 檔")
+            else:
+                data = r.json()
+                fields = data.get("fields", [])
+                if data.get("stat") != "OK":
+                    logger.warning(f"{label}股票清單 stat={data.get('stat')}")
+                elif "證券代號" not in fields:
+                    logger.warning(f"{label}股票清單欄位格式異常: {fields}")
+                else:
+                    code_idx = fields.index("證券代號")
+                    got = set()
+                    for row in data.get("data", []):
+                        try:
+                            code = str(row[code_idx]).strip()
+                            if code:
+                                got.add(code)
+                        except (IndexError, ValueError):
+                            continue
+                    logger.info(f"TWSE {label}股票：{len(got)} 檔")
         except Exception as e:
             logger.warning(f"_fetch_disposal_and_attention_codes ({label}): {e}")
+        # ★ 2026-11-29 資料源備援 B12：每份名單各自保存最後一次成功結果（存資料庫，系統每天 16:15 會重啟）；
+        # 這份抓取失敗時沿用 5 天內的上一份，而不是讓這一類處置／注意股整個消失、被放回掃描池。
+        if got is not None:
+            _blk_save(label, got)
+        else:
+            got = _blk_load(label)
+            if got:
+                logger.warning(f"{label}股票清單本次失敗，沿用上一份 {len(got)} 檔")
+        codes |= got or set()
     # 暫停交易中、分盤／變更交易的標的買不到或流動性極差，一併排除（market_extras；失敗不影響原清單）
     try:
         import market_extras
@@ -1183,18 +1212,21 @@ def get_tw50_components() -> List[str]:
     ]
 
 def _get_fallback_universe() -> List[Dict]:
-    from config import WATCHLIST_CORE
-    result = []
-    for ticker, info in WATCHLIST_CORE.items():
-        code = ticker.replace(".TW","").replace(".TWO","")
-        result.append({
-            "ticker": ticker, "code": code, "name": info["name"],
-            "market": "TSE", "sector": info.get("cat","其他"),
-            "size_cat": "大型股", "close": 100.0, "volume_lots": 5000,
-            "scan_priority": info.get("priority",3),
-            "is_etf": info.get("cat")=="ETF",
-        })
-    return result
+    """★ 2026-11-29 資料源備援 B11：所有官方來源與前次清單（記憶體、硬碟、資料庫）都拿不到時，
+    原本改用寫死的 16 檔核心清單，收盤價一律 100 元、成交量 5000 張、大型股——這是捏造的數值，
+    會進入部位計算與停損倍數。改為回空清單（本次不掃描、不產生訊號）並告警，絕不以假數字頂替。"""
+    logger.error("股票母體：官方來源與所有前次清單皆無法取得，本次不建立掃描池（不使用捏造的備用清單）")
+    try:
+        from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+        from state_store import store
+        day = _dt.now(_tz(_td(hours=8))).strftime("%Y-%m-%d")
+        if store.claim_notice(f"alert:universe_empty:{day}", 86400):
+            from telegram_bot import send_alert
+            send_alert("🛑 股票母體無法取得（證交所／櫃買官方來源與前次清單皆失敗），本次不掃描、不產生訊號；"
+                       "來源恢復後自動恢復。", "error")
+    except Exception as e:
+        logger.warning(f"_get_fallback_universe 告警失敗: {e}")
+    return []
 
 def refresh_universe_daily():
     universe = build_universe(force_refresh=True)

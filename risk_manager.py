@@ -137,7 +137,8 @@ def check_foreign_flow(market_overview: Dict) -> Dict:
 # 開頭的說明。
 def check_margin_change(market_overview: Dict) -> Dict:
     margin = market_overview.get("margin", {})
-    data_available = "chg_pct" in margin
+    # ★ 2026-11-29 資料源備援 B7：原本只看欄位存不存在；抓取失敗時欄位也在（值 0），被誤判為「有資料」
+    data_available = margin.get("chg_pct") is not None and margin.get("source") != "error"
     chg = float(margin.get("chg_pct", 0) or 0)
     warn_th = CB.get("margin_change_warning", -5.0)
     if not data_available:

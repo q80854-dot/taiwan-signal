@@ -32,8 +32,20 @@ def _get(key, builder):
     except Exception as e:
         logger.warning(f"event_filter {key}: {e}")
         v = c[1] if c else set()        # fail-soft：沿用上一份或回空，不因抓取失敗而擋掉所有訊號
+        if key.startswith("exdiv_") and not c:
+            _EXDIV_STATUS[int(key.split("_")[1])] = "unavailable"
     _cache[key] = (now, v)
     return v
+
+
+_EXDIV_STATUS = {}
+
+
+def exdiv_status(within_days: int = 2) -> str:
+    """★ 2026-11-29 資料源備援 B3：本次除權息名單的可信度。ok＝兩個市場都即時取得；stale＝部分市場沿用
+    前次成功的預告表；unavailable＝至少一個市場完全沒有資料（該市場的除權息未經檢查）。"""
+    imminent_exdiv_codes(within_days)
+    return _EXDIV_STATUS.get(within_days, "unavailable")
 
 
 def imminent_exdiv_codes(within_days: int = 2) -> set:
@@ -41,6 +53,8 @@ def imminent_exdiv_codes(within_days: int = 2) -> set:
     def build():
         import calendar_events
         d = calendar_events.get_ex_dividend(days=within_days + 1) or {}
+        _EXDIV_STATUS[within_days] = ("unavailable" if (d.get("unavailable_markets") or d.get("error"))
+                                      else "stale" if d.get("stale_markets") else "ok")
         lo = _today_iso()
         hi = (datetime.now(_TPE) + timedelta(days=within_days)).strftime("%Y-%m-%d")
         return {str(x.get("code")) for x in (d.get("items") or [])
