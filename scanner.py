@@ -757,7 +757,13 @@ class TWScanEngine:
                 _ref_close = sig.get("current_price") or sig.get("entry_price")
                 if _sig_close and _ref_close:
                     _s = _sig_close / _ref_close
-                    if 0.003 < abs(_s - 1) < 0.4:
+                    # ★ 2026-11-29 F2（使用者核准）：原本限 ±40%，分割／大額配股／減資（Yahoo 記為 Stock Splits，
+                    # 例：6669 2026-09-02 ×2.98）會被靜默略過、以錯的價格單位結算。比例 s 正好是這段期間的累積
+                    # 調整係數，不論原因為何縮放皆正確；只排除明顯垃圾資料（s 不在 0.1～10）。大比例留警告以便稽核。
+                    if abs(_s - 1) >= 0.4:
+                        logger.warning(f"_resolve_pending_signals: {ticker} 大幅還原比例 {_s:.4f}（疑分割／配股／減資）"
+                                       + ("，已縮放" if 0.1 < _s < 10 else "，超出合理範圍視為資料異常、不縮放"))
+                    if 0.003 < abs(_s - 1) and 0.1 < _s < 10:
                         bars = [dict(b, **{k: (b[k] / _s if b.get(k) else b.get(k)) for k in ("open", "high", "low", "close")})
                                 for b in bars]
                         _sig_close = _ref_close

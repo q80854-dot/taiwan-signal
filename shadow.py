@@ -1161,7 +1161,12 @@ def _rescale(row, bars):
     if not sig or not row.get("entry") or not sig.get("close"):
         return row, 1.0
     s = sig["close"] / row["entry"]
-    if 0.003 < abs(s - 1) < 0.4:
+    # ★ 2026-11-29 F2（使用者核准）：與 scanner._resolve_pending_signals 同口徑——不再限 ±40%（分割／大額配股／
+    # 減資會被靜默略過），只排除明顯垃圾資料（s 不在 0.1～10）；大比例留警告以便稽核。
+    if abs(s - 1) >= 0.4:
+        logger.warning(f"shadow._rescale: {row.get('ticker')} {row.get('bar_date')} 大幅還原比例 {s:.4f}"
+                       + ("，已縮放" if 0.1 < s < 10 else "，超出合理範圍視為資料異常、不縮放"))
+    if 0.003 < abs(s - 1) and 0.1 < s < 10:
         r2 = dict(row)
         for k in ("entry", "stop", "tp1", "tp2", "tp3"):
             if r2.get(k):

@@ -765,6 +765,13 @@ def sec_indicators(code: str) -> Dict:
                 q.setdefault(str(r["date"])[:10], {})[r.get("type")] = v
         return q
     inc, bs, cf = pivot(inc_r), pivot(bs_r), pivot(cf_r)
+    # ★ 資料口徑（2026-11-29 以實際 API 回應查證，勿「修正」）：FinMind 的 TaiwanStockFinancialStatements（損益表）
+    # 每季是「單季值」，TaiwanStockCashFlowsStatement（現金流量表）是「當年度累計值」。
+    # 證據：2330 2024 年損益表 Revenue 5,926／6,735／7,597／8,685 億、EPS 8.70／9.56／12.55／14.45（四季加總 45.26
+    # ＝全年 EPS）；2881 Q4 EPS 2.16 < Q3 2.64（累計值不可能遞減），四季加總 10.77＝全年；2317 加總 11.01＝全年。
+    # 現金流量表營業現金流 4,363→8,140→12,060→18,262 億（累計）。所以只有現金流量表需要反累計（下方 fcf／ocf），
+    # 損益表欄位與 eps_ttm（四個單季相加）、fund_score 的「近四季單季 ROE 相加」都是正確的，不需再反累計。
+    # （fundamentals._derive_single_quarter 處理的是 TWSE 季報來源，那個來源才是累計值，與這裡無關。）
 
     def cfv(x):
         return (_pick(x, "CashFlowsFromOperatingActivities", "NetCashInflowFromOperatingActivities", contains="OperatingActivities"),
