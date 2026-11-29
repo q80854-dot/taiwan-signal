@@ -48,15 +48,32 @@ def exdiv_status(within_days: int = 2) -> str:
     return _EXDIV_STATUS.get(within_days, "unavailable")
 
 
+def _window_end(within_days: int, now=None) -> datetime:
+    """★ 2026-11-29（使用者核准）：除權息擋單窗改用「交易日」：今天起往後第 within_days 個交易日。
+    原本是日曆天，週四、週五掃描看不到下週一（正好是進場日）的除權息；連假前同理。"""
+    import freshness
+    d = now or datetime.now(_TPE)
+    n = 0
+    for _ in range(within_days + 20):
+        if n >= within_days:
+            break
+        d = d + timedelta(days=1)
+        if freshness.is_trading_day(d):
+            n += 1
+    return d
+
+
 def imminent_exdiv_codes(within_days: int = 2) -> set:
-    """今天起 within_days 個日曆日內除權息的代號集合。"""
+    """今天起至往後第 within_days 個交易日（含）除權息的代號集合。"""
     def build():
         import calendar_events
-        d = calendar_events.get_ex_dividend(days=within_days + 1) or {}
+        now = datetime.now(_TPE)
+        end = _window_end(within_days, now)
+        d = calendar_events.get_ex_dividend(days=(end.date() - now.date()).days + 1) or {}
         _EXDIV_STATUS[within_days] = ("unavailable" if (d.get("unavailable_markets") or d.get("error"))
                                       else "stale" if d.get("stale_markets") else "ok")
         lo = _today_iso()
-        hi = (datetime.now(_TPE) + timedelta(days=within_days)).strftime("%Y-%m-%d")
+        hi = end.strftime("%Y-%m-%d")
         return {str(x.get("code")) for x in (d.get("items") or [])
                 if x.get("code") and lo <= str(x.get("date") or "") <= hi}
     return _get(f"exdiv_{within_days}", build)
