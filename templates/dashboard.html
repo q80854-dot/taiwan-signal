@@ -9605,7 +9605,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.addEventListener('DOMContentLoaded',()=>{
     enhance();
     let q=false;
-    new MutationObserver(ms=>{if(q)return;for(const m of ms)for(const n of m.addedNodes)if(n.nodeType===1){q=true;requestAnimationFrame(()=>{q=false;enhance();});return;}})
+    new MutationObserver(ms=>{if(q)return;for(const m of ms)for(const n of m.addedNodes)if(n.nodeType===1){q=true;setTimeout(()=>{q=false;enhance();},60);return;}})
       .observe(document.body,{childList:true,subtree:true});
   });
 })();
