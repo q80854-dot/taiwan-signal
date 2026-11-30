@@ -2396,9 +2396,56 @@ def job_news_watch():
             logger.info(f"job_news_watch: 新公告 {len(res['new'])} 則，其中自選股／訊號 {len(fresh)} 則")
         if datetime.now(TZ_TAIPEI).strftime("%H:%M") < "00:16":
             material_news.prune()
+        _watch_flag_alerts(codes)
     except Exception as e:
         logger.error(f"job_news_watch: {e}", exc_info=True)
         _job_failed("job_news_watch", e)
+
+
+def _watch_flag_alerts(codes):
+    """★ 2026-11-30：自選股（與有效訊號）新被列入處置／注意／變更交易／暫停交易／停資停券時，推 Telegram 並說明原因。
+    以「代號＋警示類別＋期間」為一個事件，同一事件只推一次；第一次啟用只建檔不推（避免把既有名單一次推出）。
+    名單來源見 members.flag_details（皆為證交所／櫃買中心官方名單）。"""
+    try:
+        if not codes:
+            return
+        import market_extras
+        import members as _mb
+        from stock_universe import BLACKLIST_CODES
+        from state_store import store
+        fx = market_extras.get_flags() or {}
+        if not fx.get("date"):
+            return
+        seen = set(store.get_meta("watch_flags_seen", []) or [])
+        first = not store.get_meta("watch_flags_seeded")
+        names = {}
+        for k in ("twse_disposal", "otc_disposal", "twse_attention", "otc_attention"):
+            for c, v in (fx.get(k) or {}).items():
+                names.setdefault(c, v.get("name") or "")
+        fresh = []
+        for c in sorted(codes):
+            for f in _mb.flag_details(c, fx, BLACKLIST_CODES):
+                key = f"{c}|{f['key']}|{f.get('period', '')}"
+                if key not in seen:
+                    seen.add(key)
+                    fresh.append((c, f))
+        store.set_meta("watch_flags_seen", sorted(seen)[-800:])
+        if first:
+            store.set_meta("watch_flags_seeded", {"at": datetime.now(TZ_TAIPEI).isoformat(), "n": len(fresh)})
+            return
+        from telegram_bot import send_alert
+        for c, f in fresh[:10]:
+            nm = names.get(c) or ""
+            msg = (f"{'🚨' if f['level'] == 'fail' else '⚠️'} 自選股警示｜{nm}（{c}）列入「{f['label']}」"
+                   + (f"\n期間：{f['period']}" if f.get("period") else "")
+                   + (f"\n原因：{f['reason']}" if f.get("reason") else "")
+                   + (f"\n措施：{f['measures']}" if f.get("measures") else ""))
+            store.add_event("risk", f"{nm}（{c}）列入{f['label']}", (f.get("reason") or "")[:120], c)
+            send_alert(msg, "warning")
+        if fresh:
+            logger.info(f"自選股警示：新增 {len(fresh)} 則")
+    except Exception as e:
+        logger.warning(f"_watch_flag_alerts: {e}")
 
 
 @app.route("/api/watchlist/news")
