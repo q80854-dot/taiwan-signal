@@ -1,0 +1,244 @@
+"""重大訊息公告：上市（證交所）＋上櫃（櫃買中心）官方每日重大訊息，存檔、分類、依自選股查詢。
+
+★ 2026-11-30 使用者需求：自選股多一個「重大訊息公告」功能，只限自選股（例如財務長換人、可能下市）。
+
+來源（皆為官方 OpenAPI，免金鑰）：
+- 上市：https://openapi.twse.com.tw/v1/opendata/t187ap04_L
+- 上櫃：https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap04_O
+兩個端點都只回「最新一批」（約最近一個發言日），不是完整歷史，所以每 15 分鐘巡一次並存進資料庫
+（material_news），自選股頁才看得到過去的公告。公開資訊觀測站的歷史查詢對雲端主機回「安全性考量無法
+呈現」，不使用、也不繞過。
+
+欄位注意：2026-11 實測證交所回傳的欄位名稱是「主旨 」（後面多一個空格），櫃買中心是「主旨」。
+原本程式用「主旨」讀證交所，導致每一筆都讀不到（重大訊息推播與掃描的負面公告扣分都靜默失效）。
+這裡一律先把欄位名稱去空白再讀。
+"""
+import hashlib
+import logging
+import re
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Dict, List, Optional, Tuple
+
+import requests
+
+logger = logging.getLogger(__name__)
+
+TWSE_URL = "https://openapi.twse.com.tw/v1/opendata/t187ap04_L"
+TPEX_URL = "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap04_O"
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)", "Accept": "application/json"}
+_TPE = timezone(timedelta(hours=8))
+KEEP_DAYS = 400
+_DETAIL_MAX = 3000
+
+# ───────── 分類（依主旨＋說明的關鍵字；level：high 需立即注意、medium 留意、low 一般）─────────
+# 順序即優先序：先命中者為主分類。
+_CATS = [
+    ("下市／停止買賣", "high", ["終止上市", "終止上櫃", "下市", "下櫃", "停止買賣", "停止交易", "全額交割",
+                           "變更交易方法", "分盤交易", "暫停交易", "打入全額"]),
+    ("財務危機", "high", ["存款不足", "跳票", "退票", "聲請重整", "重整", "破產", "清算", "債務違約",
+                       "無法如期償還", "財報重編", "重編財務報告", "繼續經營", "淨值低於"]),
+    ("司法／調查", "high", ["檢調", "搜索", "收押", "羈押", "起訴", "背信", "掏空", "淘空", "內線交易", "證交法"]),
+    ("經營層異動", "medium", ["董事長", "總經理", "執行長", "財務長", "財務主管", "會計主管", "發言人",
+                         "稽核主管", "公司治理主管", "研發主管", "更換簽證會計師", "會計師事務所",
+                         "辭任", "解任", "異動", "變動"]),
+    ("訴訟／裁罰", "medium", ["訴訟", "仲裁", "裁罰", "罰鍰", "處分", "糾正", "違反"]),
+    ("營運／資產", "medium", ["停工", "停產", "火災", "災害", "資產減損", "存貨跌價", "重大虧損", "減資",
+                         "處分資產", "取得或處分", "背書保證", "資金貸與", "重大合約", "合併案", "併購", "收購",
+                         "私募", "現金增資", "可轉換公司債", "資訊安全事件", "資安事件"]),
+    ("股利／股東會", "low", ["股利", "除權", "除息", "股東會", "股東常會", "股東臨時會", "配息", "配股"]),
+    ("財報／營收", "low", ["財務報告", "財報", "營收", "自結", "法說會", "業績"]),
+    ("澄清媒體報導", "low", ["澄清", "媒體報導"]),
+    ("公司資料變更", "low", ["更名", "名稱變更", "地址變更", "代號變更"]),
+]
+# 「經營層異動」要同時出現「職稱」與「異動類字眼」才算，避免「董事長致詞」之類誤判
+_ROLE = ["董事長", "總經理", "執行長", "財務長", "財務主管", "會計主管", "發言人", "稽核主管", "公司治理主管", "研發主管"]
+_CHANGE = ["辭任", "解任", "異動", "變動", "新任", "改選", "退休", "離職", "代理"]
+
+
+def classify(subject: str, detail: str = "") -> Tuple[str, str]:
+    """只看主旨：說明欄常引用法條、股東會決議等字眼，拿來分類容易誤判（例如更名公告被當成股東會）。"""
+    s = subject or ""
+    for cat, level, kws in _CATS:
+        if cat == "經營層異動":
+            if ("更換簽證會計師" in s or "會計師事務所" in s
+                    or (any(r in s for r in _ROLE) and any(c in s for c in _CHANGE))):
+                return cat, level
+            continue
+        if any(k in s for k in kws):
+            return cat, level
+    return "其他", "low"
+
+
+# ───────── 解析 ─────────
+def _norm(row: Dict) -> Dict:
+    """欄位名稱去除前後空白（證交所「主旨 」有尾端空格）。"""
+    return {str(k).strip(): v for k, v in (row or {}).items()}
+
+
+def _roc_date(s) -> Optional[str]:
+    s = str(s or "").strip()
+    if not s.isdigit() or len(s) < 6:
+        return None
+    y, m, d = int(s[:-4]) + 1911, int(s[-4:-2]), int(s[-2:])
+    try:
+        return datetime(y, m, d).strftime("%Y-%m-%d")
+    except ValueError:
+        return None
+
+
+def _roc_time(s) -> str:
+    s = str(s or "").strip()
+    if not s.isdigit():
+        return ""
+    s = s.zfill(6)
+    return f"{s[:2]}:{s[2:4]}:{s[4:]}"
+
+
+def parse_row(row: Dict, market: str) -> Optional[Dict]:
+    r = _norm(row)
+    code = str(r.get("公司代號") or r.get("SecuritiesCompanyCode") or "").strip()
+    subject = re.sub(r"\s+", " ", str(r.get("主旨") or "")).strip()
+    date = _roc_date(r.get("發言日期"))
+    if not code or not subject or not date:
+        return None
+    detail = str(r.get("說明") or "").replace("\r\n", "\n").strip()[:_DETAIL_MAX]
+    cat, level = classify(subject, detail)
+    return {"code": code, "name": str(r.get("公司名稱") or r.get("CompanyName") or "").strip(), "market": market,
+            "date": date, "time": _roc_time(r.get("發言時間")), "subject": subject,
+            "clause": str(r.get("符合條款") or "").strip(), "fact_date": _roc_date(r.get("事實發生日")),
+            "detail": detail, "category": cat, "level": level}
+
+
+def fetch_feed(market: str) -> Tuple[List[Dict], bool]:
+    """回傳 (rows, ok)。ok=False＝這次抓取失敗（與「今天沒有公告」區分）。"""
+    url = TWSE_URL if market == "上市" else TPEX_URL
+    t0 = time.time()
+    try:
+        r = requests.get(url, headers=HEADERS, timeout=20)
+        if r.status_code != 200:
+            logger.warning(f"重大訊息（{market}）HTTP {r.status_code}")
+            return [], False
+        data = r.json()
+        if not isinstance(data, list):
+            return [], False
+        rows = [x for x in (parse_row(d, market) for d in data) if x]
+        if data and not rows:
+            # 有資料卻一筆都解析不出來＝格式變了，不能當成「沒有公告」
+            logger.error(f"重大訊息（{market}）回傳 {len(data)} 筆但全部無法解析，欄位：{list(_norm(data[0]).keys())[:12]}")
+            return [], False
+        logger.info(f"重大訊息（{market}）：{len(rows)} 筆，{time.time() - t0:.1f}s")
+        return rows, True
+    except Exception as e:
+        logger.warning(f"重大訊息（{market}）抓取失敗：{str(e)[:150]}")
+        return [], False
+
+
+# ───────── 存檔 ─────────
+_ready = False
+
+
+def ensure_table():
+    global _ready
+    if _ready:
+        return
+    from state_store import store, USE_PG
+    pk = "SERIAL PRIMARY KEY" if USE_PG else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    with store._conn() as conn:
+        conn.executescript(f"""
+        CREATE TABLE IF NOT EXISTS material_news (
+            id {pk}, uid TEXT UNIQUE, code TEXT, name TEXT, market TEXT, date TEXT, time TEXT, subject TEXT,
+            clause TEXT, fact_date TEXT, detail TEXT, category TEXT, level TEXT, first_seen TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_mnews_code_date ON material_news(code, date);
+        CREATE INDEX IF NOT EXISTS idx_mnews_date ON material_news(date);
+        """)
+    _ready = True
+
+
+def _uid(r: Dict) -> str:
+    return hashlib.sha1(f"{r['code']}|{r['date']}|{r['time']}|{r['subject']}".encode("utf-8")).hexdigest()[:24]
+
+
+def archive(rows: List[Dict]) -> List[Dict]:
+    """存進資料庫，回傳「這次才第一次看到」的公告。"""
+    if not rows:
+        return []
+    ensure_table()
+    from state_store import store
+    now = datetime.now(timezone.utc).isoformat()
+    new = []
+    with store._conn() as conn:
+        for r in rows:
+            uid = _uid(r)
+            if conn.execute("SELECT 1 FROM material_news WHERE uid=?", (uid,)).fetchone():
+                continue
+            conn.execute("INSERT INTO material_news (uid,code,name,market,date,time,subject,clause,fact_date,detail,"
+                         "category,level,first_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                         (uid, r["code"], r["name"], r["market"], r["date"], r["time"], r["subject"], r["clause"],
+                          r["fact_date"], r["detail"], r["category"], r["level"], now))
+            new.append(dict(r, uid=uid))
+    return new
+
+
+def poll() -> Dict:
+    """抓上市＋上櫃、存檔。回傳 {new: [...], ok: {上市: bool, 上櫃: bool}, n: {...}}。"""
+    out = {"new": [], "ok": {}, "n": {}}
+    for mk in ("上市", "上櫃"):
+        rows, ok = fetch_feed(mk)
+        out["ok"][mk], out["n"][mk] = ok, len(rows)
+        if ok:
+            try:
+                out["new"].extend(archive(rows))
+            except Exception as e:
+                logger.error(f"重大訊息存檔失敗（{mk}）：{e}")
+                out["ok"][mk] = False
+    try:
+        from state_store import store
+        store.set_meta("material_news_last_poll", {"at": datetime.now(timezone.utc).isoformat(),
+                                                   "ok": out["ok"], "n": out["n"], "new": len(out["new"])})
+    except Exception:
+        pass
+    return out
+
+
+def prune(days: int = KEEP_DAYS) -> int:
+    ensure_table()
+    from state_store import store
+    cut = (datetime.now(_TPE) - timedelta(days=days)).strftime("%Y-%m-%d")
+    with store._conn() as conn:
+        n = conn.execute("SELECT COUNT(*) AS n FROM material_news WHERE date<?", (cut,)).fetchone()
+        conn.execute("DELETE FROM material_news WHERE date<?", (cut,))
+    return int((dict(n) if n else {}).get("n") or 0)
+
+
+def query(codes, days: int = 30, level: Optional[str] = None, limit: int = 300) -> List[Dict]:
+    codes = sorted({str(c).strip().upper() for c in (codes or []) if c})
+    if not codes:
+        return []
+    ensure_table()
+    from state_store import store
+    since = (datetime.now(_TPE) - timedelta(days=max(1, min(int(days), KEEP_DAYS)))).strftime("%Y-%m-%d")
+    ph = ",".join(["?"] * len(codes))
+    sql = (f"SELECT code,name,market,date,time,subject,clause,fact_date,detail,category,level FROM material_news "
+           f"WHERE code IN ({ph}) AND date>=?")
+    args = list(codes) + [since]
+    if level in ("high", "medium"):
+        sql += " AND level IN (" + ("'high'" if level == "high" else "'high','medium'") + ")"
+    sql += " ORDER BY date DESC, time DESC LIMIT ?"
+    args.append(int(limit))
+    with store._conn() as conn:
+        return [dict(r) for r in conn.execute(sql, tuple(args)).fetchall()]
+
+
+def status() -> Dict:
+    """最近一次巡檢狀態（給前端區分「來源讀不到」與「沒有公告」）、存檔涵蓋的最早日期。"""
+    try:
+        from state_store import store
+        ensure_table()
+        last = store.get_meta("material_news_last_poll") or {}
+        with store._conn() as conn:
+            row = conn.execute("SELECT MIN(date) AS d FROM material_news").fetchone()
+        return {"last_poll": last, "archive_since": (dict(row) if row else {}).get("d")}
+    except Exception as e:
+        return {"error": str(e)[:120]}

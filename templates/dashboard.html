@@ -2962,6 +2962,7 @@ html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
   <div class="page" id="page-watchlist">
     <div class="pad">
     <div class="x6" id="wl9"><div class="r-g"><section class="o-card o-c12"><div class="o-ch"><div><h2>自選股走勢</h2><span class="o-mt" id="wl9-mt">近 20 日走勢、52 週位置、量比與外資</span></div><div class="o-tabs" id="wl9-v"><button class="tab on" data-v="cards" onclick="wl9View('cards')">卡片</button><button class="tab" data-v="list" onclick="wl9View('list')">列表</button></div></div><div class="o-cb" id="wl9-cards"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section></div></div>
+    <div class="x6" id="wln"><div class="r-g"><section class="o-card o-c12" aria-label="自選股重大訊息"><div class="o-ch"><div><h2>自選股重大訊息</h2><span class="o-mt" id="wln-mt">證交所（上市）與櫃買中心（上櫃）官方公告，只列你的自選股</span></div><div class="o-tabs" id="wln-d"><button class="tab" data-d="7" onclick="wlnDays(7)">7 天</button><button class="tab on" data-d="30" onclick="wlnDays(30)">30 天</button><button class="tab" data-d="90" onclick="wlnDays(90)">90 天</button></div></div><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 8px"><label style="display:inline-flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" id="wln-imp" onchange="wlnDraw()"> 只看需留意（高風險、經營層異動、訴訟、營運）</label></div><div class="o-cb" id="wln-body"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section></div></div>
     <div id="my-alerts-card"></div>
     <div id="watchlist-container"></div>
     </div>
@@ -3946,7 +3947,7 @@ function go(id){
   if(id==='perf'&&_state)renderPerf(_state.win_rate||{});
   if(id==='market'&&_state){renderMarket(_state);fetchUniverse();}
   if(id==='news'){renderMaterialNewsPage();fetchNewsWatch();}
-  if(id==='watchlist'){renderWatchlistPage();try{wl9Load();}catch(e){console.error(e);}}
+  if(id==='watchlist'){renderWatchlistPage();try{wl9Load();}catch(e){console.error(e);}try{wlnLoad();}catch(e){console.error(e);}}
   if(id==='instrument')instQuick();
   if(id==='rank'){fetchRank();try{k6Load();}catch(e){console.error(e);}}
   if(id==='marketoverview'){try{m6Load();}catch(e){console.error(e);}}
@@ -8996,6 +8997,37 @@ async function wl9Load(){
   wl9Draw();
 }
 function wl9Draw(){v4oWlDraw('wl9-cards','wl9-mt',_x9.wl||[],_x9.wv||'cards');}
+// ★ 2026-11-30 自選股重大訊息：只列自選股的官方公告（上市＋上櫃），依風險等級標色，可展開說明
+const _wln={d:30,j:null,open:{}};
+function wlnDays(d){_wln.d=d;document.querySelectorAll('#wln-d .tab').forEach(b=>b.classList.toggle('on',+b.dataset.d===d));wlnLoad();}
+async function wlnLoad(){
+  const el=document.getElementById('wln-body');if(!el)return;
+  try{let r=await fetch('/api/my/watchlist/news?days='+_wln.d,{cache:'no-store'});if(r.status===503)r=await fetch('/api/watchlist/news?days='+_wln.d,{cache:'no-store'});
+    if(r.status===401||r.status===403){el.innerHTML='<div class="o-lbl" style="padding:8px 0">登入並建立自選股後，這裡會列出自選股的重大訊息公告</div>';return;}
+    if(!r.ok)throw new Error(r.status);_wln.j=await r.json();}catch(e){el.innerHTML='<div class="o-lbl" style="padding:8px 0">重大訊息暫時讀不到，稍後再試（不代表沒有公告）</div>';return;}
+  wlnDraw();
+}
+function wlnToggle(i){_wln.open[i]=!_wln.open[i];wlnDraw();}
+function wlnDraw(){
+  const el=document.getElementById('wln-body'),mt=document.getElementById('wln-mt'),j=_wln.j;if(!el||!j)return;
+  const imp=(document.getElementById('wln-imp')||{}).checked;
+  let rows=(j.news||[]);if(imp)rows=rows.filter(x=>x.level!=='low');
+  const lp=(j.last_poll||{}),ok=lp.ok||{},bad=Object.keys(ok).filter(k=>!ok[k]);
+  const since=j.archive_since?`公告存檔自 ${escH(j.archive_since)} 起`:'公告存檔剛開始累積';
+  if(mt)mt.textContent=`${(j.codes||[]).length} 檔自選股 · 近 ${_wln.d} 天 ${rows.length} 則 · ${since}`+(bad.length?` · ⚠️ ${bad.join('、')}來源上次讀取失敗`:'');
+  if(!(j.codes||[]).length){el.innerHTML='<div class="o-lbl" style="padding:8px 0">還沒有自選股，加入後這裡會列出它們的重大訊息</div>';return;}
+  if(!rows.length){el.innerHTML=`<div class="o-lbl" style="padding:8px 0">近 ${_wln.d} 天自選股沒有${imp?'需留意的':''}重大訊息公告</div>`;return;}
+  const lv={high:['高風險','var(--alert)','var(--alert-soft)'],medium:['留意','var(--warn)','var(--warn-soft)'],low:['一般','var(--t3)','var(--s2)']};
+  el.innerHTML=rows.map((x,i)=>{const L=lv[x.level]||lv.low,op=_wln.open[i];
+    return `<div style="display:flex;gap:10px;padding:10px 0;border-top:1px solid var(--line);align-items:flex-start">
+      <span class="o-mono" style="min-width:86px;font-size:12px;color:var(--t3);line-height:20px">${escH(x.date)}<br>${escH((x.time||'').slice(0,5))}</span>
+      <div style="flex:1;min-width:0">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:4px"><b style="font-size:14px">${escH(x.name)}</b><span class="o-mono" style="font-size:12px;color:var(--t3)">${escH(x.code)} · ${escH(x.market)}</span><span class="o-tag" style="color:${L[1]};background:${L[2]}">${L[0]}</span><span class="o-tag">${escH(x.category)}</span></div>
+        <div style="font-size:14px;line-height:21px;overflow-wrap:anywhere">${escH(x.subject)}</div>
+        ${x.detail?`<button class="btn sm" style="margin-top:6px" onclick="wlnToggle(${i})">${op?'收合說明':'看說明'}</button>`:''}
+        ${op&&x.detail?`<pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:13px/20px var(--sans);color:var(--t2);background:var(--s2);border-radius:10px;padding:10px;margin:6px 0 0">${escH(x.detail)}</pre>`:''}
+      </div></div>`;}).join('')+'<div class="o-lbl" style="margin-top:8px">分類依公告主旨的關鍵字自動判斷，僅供參考；詳細內容以公開資訊觀測站為準。</div>';
+}
 function wl9View(v){_x9.wv=v;document.querySelectorAll('#wl9-v .tab').forEach(b=>b.classList.toggle('on',b.dataset.v===v));wl9Draw();}
 
 

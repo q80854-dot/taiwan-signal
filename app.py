@@ -1183,7 +1183,11 @@ def setup_scheduler():
     scheduler.add_job(lambda: __import__("freshness").log_summary(force=True), "date",
                       run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=150), id="freshness_boot_log", replace_existing=True)
     scheduler.add_job(job_revenue_watch, CronTrigger(day="1-15", hour="8-23", minute="*/10", timezone=TZ_TAIPEI), id="revenue_watch", replace_existing=True, misfire_grace_time=600, coalesce=True, max_instances=1)
-    scheduler.add_job(job_news_watch, CronTrigger(hour="8-21", minute="*/15", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="news_watch", replace_existing=True)
+    # ★ 2026-11-30：公告全天、週末都會發（官方 API 只留最新一批），改為每天 24 小時每 15 分鐘巡一次並存檔
+    scheduler.add_job(job_news_watch, CronTrigger(minute="*/15", timezone=TZ_TAIPEI), id="news_watch", replace_existing=True,
+                      max_instances=1, coalesce=True, misfire_grace_time=600)
+    scheduler.add_job(job_news_watch, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=100),
+                      id="news_watch_boot", replace_existing=True)
     scheduler.add_job(job_refresh_universe, CronTrigger(hour=16, minute=0,  day_of_week="mon-fri", timezone=TZ_TAIPEI), id="refresh_universe", replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     # ★ 新增：2026-09-18——見 job_pre_scan_restart() 說明，在每日掃描前主動
     # 重啟一次 worker、重置記憶體基準，預防跟 2026-09-03/2026-09-18 同一種
@@ -2342,37 +2346,79 @@ def api_news_watch():
 def _watched_codes():
     from state_store import store
     codes = {w.get("code") or (w.get("ticker") or "").split(".")[0] for w in store.watchlist_get()}
+    try:   # ★ 2026-11-30：站主的會員自選股清單（多組）也納入重大訊息推播
+        import members as _mb
+        codes |= set(_mb.owner_watch_codes() or set())
+    except Exception as e:
+        logger.warning(f"_watched_codes owner_watch_codes: {e}")
     for r in store.get_recent_signals(limit=60, days_back=10):
         if r.get("result") == "pending" and r.get("status") == "active":
             codes.add(r.get("code"))
     return {c for c in codes if c}
 
+_NEWS_LEVEL_ZH = {"high": "🚨 高風險", "medium": "⚠️ 留意", "low": "ℹ️"}
+
+
 def job_news_watch():
-    """每 15 分鐘巡一次重大訊息：持倉／觀察清單／有效訊號的公司有新公告就推播並記進通知中心。"""
+    """每 15 分鐘巡一次重大訊息（上市＋上櫃官方，見 material_news.py）：全部存檔；自選股（站主各組清單、
+    單人模式觀察清單）與有效訊號的公司有新公告就推播並記進通知中心。
+    ★ 2026-11-30：改用 material_news（修正證交所「主旨 」欄位讀不到、新增上櫃、分類與存檔）。
+    第一次啟用時資料庫是空的，當下這一批只存檔不推播，避免一次湧入。"""
     try:
-        from fundamentals import fetch_all_news_rows, _cache
+        import material_news
         from state_store import store
-        _cache.pop("all_news_rows", None)
+        first = not store.get_meta("material_news_seeded")
+        res = material_news.poll()
+        if first and any(res["ok"].values()):
+            store.set_meta("material_news_seeded", {"at": datetime.now(TZ_TAIPEI).isoformat(), "n": len(res["new"])})
+            logger.info(f"job_news_watch: 首次建檔 {len(res['new'])} 則，不推播")
+            return
+        if not all(res["ok"].values()):
+            _alert_once("news_feed_down", f"⚠️ 重大訊息來源讀取失敗：{res['ok']}（自選股公告可能漏掉，下次巡檢會再試）",
+                        "warning", ttl_sec=6 * 3600)
         codes = _watched_codes()
-        if not codes: return
-        seen = set(store.get_meta("news_seen", []) or [])
-        fresh = [r for r in fetch_all_news_rows() if r["code"] in codes and f"{r['code']}|{r['date']}|{r['time']}|{r['subject'][:30]}" not in seen]
-        for r in fresh[:6]:
-            key = f"{r['code']}|{r['date']}|{r['time']}|{r['subject'][:30]}"
-            seen.add(key)
-            tag = "⚠️ 風險公告" if r["negative"] else "重大訊息"
-            store.add_event("news", f"{r['name']}（{r['code']}）{tag}", r["subject"][:120], r["code"] + ".TW")
+        fresh = [r for r in res["new"] if r["code"] in codes]
+        fresh.sort(key=lambda r: {"high": 0, "medium": 1}.get(r["level"], 2))
+        for r in fresh[:10]:
+            tag = _NEWS_LEVEL_ZH.get(r["level"], "")
+            tk = r["code"] + (".TWO" if r["market"] == "上櫃" else ".TW")
+            store.add_event("news", f"{r['name']}（{r['code']}）{r['category']}", r["subject"][:120], tk)
             try:
                 from telegram_bot import send_alert
-                send_alert(f"{r['name']}（{r['code']}）{tag}\n{r['subject'][:160]}", "warning" if r["negative"] else "info")
+                send_alert(f"{tag} 自選股重大訊息｜{r['name']}（{r['code']}，{r['market']}）\n"
+                           f"【{r['category']}】{r['subject'][:200]}\n{r['date']} {r['time'][:5]}",
+                           "warning" if r["level"] == "high" else "info")
             except Exception as e:
                 logger.warning(f"job_news_watch TG: {e}")
-        if fresh:
-            store.set_meta("news_seen", list(seen)[-400:])
-            logger.info(f"job_news_watch: {len(fresh)} 則新公告")
+        if len(fresh) > 10:
+            logger.warning(f"job_news_watch: 自選股新公告 {len(fresh)} 則，只推前 10 則（其餘見自選股頁）")
+        if res["new"]:
+            logger.info(f"job_news_watch: 新公告 {len(res['new'])} 則，其中自選股／訊號 {len(fresh)} 則")
+        if datetime.now(TZ_TAIPEI).strftime("%H:%M") < "00:16":
+            material_news.prune()
     except Exception as e:
         logger.error(f"job_news_watch: {e}", exc_info=True)
         _job_failed("job_news_watch", e)
+
+
+@app.route("/api/watchlist/news")
+def api_watchlist_news():
+    """單人模式（登入關閉）時，站內自選股的重大訊息（owner-only，見 members._OWNER_ONLY_GET 的 /api/watchlist）。"""
+    try:
+        import material_news
+        from state_store import store
+        codes = {w.get("code") or (w.get("ticker") or "").split(".")[0] for w in store.watchlist_get()}
+        try:
+            days = max(1, min(int(request.args.get("days", 30) or 30), 365))
+        except ValueError:
+            days = 30
+        level = request.args.get("level") or None
+        return jsonify({"codes": sorted(codes), "news": material_news.query(codes, days, level),
+                        **material_news.status()})
+    except Exception as e:
+        logger.error(f"api_watchlist_news: {e}", exc_info=True)
+        return jsonify({"error": "暫時無法讀取重大訊息"}), 500
+
 
 def job_revenue_watch():
     """公告期（每月 1～15 日）每 10 分鐘重抓全市場月營收；持倉／觀察清單／有效訊號的公司有新一期就通知。"""

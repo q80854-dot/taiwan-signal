@@ -1242,6 +1242,28 @@ def my_watch_get():
     return jsonify({"groups": gs, "grp": grp, "view": view, "items": build_rows(items_of(sub, grp), view)})
 
 
+@bp.route("/api/my/watchlist/news", methods=["GET"])
+@login_required
+def my_watch_news():
+    """★ 2026-11-30：我的自選股（所有清單）的官方重大訊息（上市＋上櫃）。只回本人清單內的代號。"""
+    try:
+        import material_news
+        sub = request.member["sub"]
+        ensure_tables()
+        with _store()._conn() as conn:
+            codes = {r["code"] for r in conn.execute("SELECT DISTINCT code FROM member_watch WHERE sub=?", (sub,)).fetchall()}
+        try:
+            days = max(1, min(int(request.args.get("days", 30) or 30), 365))
+        except ValueError:
+            days = 30
+        level = request.args.get("level") or None
+        return jsonify({"codes": sorted(codes), "news": material_news.query(codes, days, level),
+                        **material_news.status()})
+    except Exception as e:
+        logger.error(f"my_watch_news: {e}", exc_info=True)
+        return jsonify({"error": "暫時無法讀取重大訊息"}), 500
+
+
 @bp.route("/api/my/watchlist", methods=["POST"])
 @login_required
 def my_watch_add():
