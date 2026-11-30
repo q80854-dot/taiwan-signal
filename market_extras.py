@@ -74,7 +74,7 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
     now_s = now.strftime("%Y-%m-%d %H:%M:%S")
     out = {"date": today, "at": time.time(), "halt": {}, "altered": [], "margin_stop": {},
            "no_limit": [], "daytrade_ok": [], "daytrade_suspended": [], "sbl_avail": {},
-           "otc_disposal": {}, "otc_attention": {}, "errors": []}
+           "otc_disposal": {}, "otc_attention": {}, "twse_disposal": {}, "twse_attention": {}, "errors": []}
 
     def run(name, fn):
         try:
@@ -141,6 +141,30 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
                                            "period": _roc(r.get("Date")) or "",
                                            "reason": str(r.get("TradingInformation", "")).strip()[:80]}
 
+    def twse_watch():
+        # ★ 2026-11-30：上市處置／注意股的原因、期間、措施（證交所 OpenAPI announcement/punish、notice）。
+        # 原本上市只存代號（stock_universe.BLACKLIST_CODES，用於掃描排除），畫面只能顯示「處置／注意」四個字。
+        # 這裡只供顯示與自選股警示，不改變掃描排除名單。
+        for r in _get(OPENAPI + "announcement/punish"):
+            c = str(r.get("Code", "")).strip()
+            if c:
+                out["twse_disposal"][c] = {"name": str(r.get("Name", "")).strip(),
+                                           "period": str(r.get("DispositionPeriod", "")).strip(),
+                                           "reason": str(r.get("ReasonsOfDisposition", "")).strip(),
+                                           "measures": str(r.get("DispositionMeasures", "")).strip(),
+                                           "detail": str(r.get("Detail", "")).strip()[:800],
+                                           "announced": _roc(r.get("Date")) or ""}
+        for r in _get(OPENAPI + "announcement/notice"):
+            c = str(r.get("Code", "")).strip()
+            if not c:
+                continue
+            info = str(r.get("TradingInfoForAttention", "")).strip()
+            prev = out["twse_attention"].get(c)
+            out["twse_attention"][c] = {"name": str(r.get("Name", "")).strip(),
+                                        "period": _roc(r.get("Date")) or "",
+                                        "reason": ((prev["reason"] + "；") if prev and prev.get("reason") else "") + info[:200],
+                                        "count": str(r.get("NumberOfAnnouncement", "")).strip()}
+
     def otc_cmode():
         alt = set(out["altered"])
         for r in _get(TPEX + "tpex_cmode"):
@@ -161,7 +185,8 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
 
     for n, f in (("暫停交易", halts), ("變更交易", altered), ("停資停券", mstop), ("首五日無漲跌幅", nolimit),
                  ("當沖標的", daytrade), ("可借券", sbl),
-                 ("上櫃處置注意", otc_watch), ("上櫃變更交易", otc_cmode), ("上櫃暫停交易", otc_halt_today)):
+                 ("上櫃處置注意", otc_watch), ("上櫃變更交易", otc_cmode), ("上櫃暫停交易", otc_halt_today),
+                 ("上市處置注意", twse_watch)):
         run(n, f)
     return out
 
@@ -173,7 +198,7 @@ def get_flags(force: bool = False) -> Dict:
             return _cache["v"]
     try:
         v = build_flags()
-        n_ok = 9 - len(v["errors"])
+        n_ok = 10 - len(v["errors"])
         prev = _cache["v"] or _load_last_good()
         if n_ok <= 0 and prev:
             _status["last_error"] = "; ".join(v["errors"])[:200]
@@ -192,7 +217,8 @@ def get_flags(force: bool = False) -> Dict:
         _status["counts"] = {"halt": len(v["halt"]), "altered": len(v["altered"]), "margin_stop": len(v["margin_stop"]),
                              "no_limit": len(v["no_limit"]), "daytrade_ok": len(v["daytrade_ok"]),
                              "sbl_avail": len(v["sbl_avail"]),
-                             "otc_disposal": len(v["otc_disposal"]), "otc_attention": len(v["otc_attention"])}
+                             "otc_disposal": len(v["otc_disposal"]), "otc_attention": len(v["otc_attention"]),
+                             "twse_disposal": len(v.get("twse_disposal") or {}), "twse_attention": len(v.get("twse_attention") or {})}
         return v
     except Exception as e:
         _status["last_error"] = str(e)
@@ -201,7 +227,7 @@ def get_flags(force: bool = False) -> Dict:
                                "otc_disposal": {}, "otc_attention": {}, "errors": [str(e)]}
 
 
-_EXCLUDE_DICT_KEYS = ("halt", "otc_disposal", "otc_attention")
+_EXCLUDE_DICT_KEYS = ("halt", "otc_disposal", "otc_attention", "twse_disposal", "twse_attention")
 _EXCLUDE_LIST_KEYS = ("altered",)
 _INFO_KEYS = {"停資停券": ("margin_stop",), "首五日無漲跌幅": ("no_limit",), "當沖標的": ("daytrade_ok", "daytrade_suspended"),
               "可借券": ("sbl_avail",)}

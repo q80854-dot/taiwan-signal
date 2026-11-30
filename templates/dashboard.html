@@ -994,6 +994,52 @@ html .ticker,html.force-desktop .ticker,html.force-mobile .ticker{overflow-x:aut
 [style*="gap:1px"][style*="background:var(--line)"]>.kpi{background:var(--s1)!important;padding:16px 18px!important;border:0!important}
 @media(max-width:640px){html:not(.force-desktop) .wl-cards{display:block}html:not(.force-desktop) .wl-tblw{display:none}}
 html.force-mobile .wl-cards{display:block}html.force-mobile .wl-tblw{display:none}
+/* ★ 2026-11-30 自選股頁 v5：左表右動態（參考 TradingView／Koyfin 的清單＋側欄動態、Yahoo奇摩自選股新聞牆） */
+.wlx{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,360px);gap:16px;align-items:start}
+.wlx-main,.wlx-side{min-width:0}
+.wlx-side{position:sticky;top:calc(env(safe-area-inset-top,0px) + 12px)}
+.wlx-fc{padding:18px 18px 14px}
+.wlx-ftabs{margin:4px 0 10px;align-self:flex-start}
+.wlx-sw{display:none;gap:6px;margin:0 0 12px;padding:4px;border-radius:999px;background:var(--s2)}
+.wlx-sw button{flex:1;border:0;background:transparent;color:var(--t2);border-radius:999px;padding:8px 0;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.wlx-sw button.on{background:var(--s1);color:var(--ink);box-shadow:var(--sh)}
+.wlx-swn{margin-left:6px;font-size:12px;color:var(--alert)}
+@media(max-width:1100px){.wlx{grid-template-columns:minmax(0,1fr)}.wlx-side{position:static}.wlx-sw{display:flex}
+  #wlx[data-tab="list"] .wlx-side{display:none}#wlx[data-tab="feed"] .wlx-main{display:none}}
+.wlx-sum{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--t2);margin:10px 0 0}
+.wlx-sum b{color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
+.wlx-sum .up{color:var(--up)}.wlx-sum .dn{color:var(--down)}
+.wlx-nb{display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:999px;font-size:11px;font-weight:600;margin-left:6px;vertical-align:1px;white-space:nowrap;cursor:pointer}
+.wlx-nb.high{color:var(--alert);background:var(--alert-soft)}.wlx-nb.medium{color:var(--warn);background:var(--warn-soft)}.wlx-nb.low{color:var(--t3);background:var(--s2)}
+.mw-tbl tr.wlx-open td{background:var(--s2)}
+.mw-tbl tr.wlx-det>td{background:var(--s2);padding:4px 16px 14px;cursor:default}
+.wlx-d{display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:20px;white-space:normal}
+.wlx-d .acts{display:flex;gap:8px;flex-wrap:wrap}
+.wlx-d .nw{display:flex;gap:8px;align-items:baseline;min-width:0}
+.wlx-d .nw span:last-child{min-width:0;overflow-wrap:anywhere}
+.wlx-d .dt{color:var(--t3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.wlx-spark{display:block;width:96px;height:26px}
+.wlx-pos{position:relative;display:inline-block;width:70px;height:6px;border-radius:3px;background:var(--s3);vertical-align:middle}
+.wlx-pos i{position:absolute;top:-3px;width:2px;height:12px;background:var(--ink);border-radius:1px}
+.wlx-it{display:flex;gap:10px;padding:10px 0;border-top:1px solid var(--line);align-items:flex-start}
+.wlx-it:first-child{border-top:0}
+.wlx-it .when{min-width:52px;font-size:12px;line-height:18px;color:var(--t3);font-variant-numeric:tabular-nums}
+.wlx-it .wlx-ib{flex:1;min-width:0}
+.wlx-it .btn,.wlx-d .btn{width:auto;align-self:flex-start}
+.wlx-it .wlx-ib .hd{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:2px}
+.wlx-it .sj{font-size:13px;line-height:20px;overflow-wrap:anywhere}
+.wlx-chips{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 6px}
+.wlx-chip{border:1px solid var(--line2);background:transparent;color:var(--t2);border-radius:999px;padding:3px 11px;font:inherit;font-size:12px;cursor:pointer}
+.wlx-chip.on{background:var(--ink);border-color:var(--ink);color:var(--s1)}
+.wl-card{flex-wrap:wrap}.wl-card .wlx-d{flex:0 0 100%;width:100%;margin-top:8px;padding-top:10px;border-top:1px solid var(--line);text-align:left}
+.wlx-ft{display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:4px;font-size:11px;font-weight:700;margin-left:6px;vertical-align:1px;white-space:nowrap}
+.wlx-ft.fail{color:#fff;background:var(--alert)}.wlx-ft.warn{color:var(--warn);background:var(--warn-soft);border:1px solid var(--warn)}
+.wlx-warn,.wlx-warnbox{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:10px;background:var(--alert-soft);border:1px solid var(--alert);font-size:13px;line-height:20px}
+.wlx-warnbox{margin:0 0 12px}
+.wlx-warn .wf,.wlx-warnbox .wf{display:flex;flex-direction:column;gap:2px}
+.wlx-warn .wlx-ft,.wlx-warnbox .wlx-ft{margin-left:0}
+.wlx-warn details summary{cursor:pointer;color:var(--t2);font-size:12px}
+.wlx-warn pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/19px var(--sans);color:var(--t2);margin:4px 0 0}
 @media(max-width:1180px){.kpis{grid-template-columns:repeat(3,1fr)}.kpis .kpi.env{grid-column:1/-1}}
 </style>
 <style id="skin-mobile2">
@@ -2961,10 +3007,19 @@ html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
   <!-- Watchlist -->
   <div class="page" id="page-watchlist">
     <div class="pad">
-    <div class="x6" id="wl9"><div class="r-g"><section class="o-card o-c12"><div class="o-ch"><div><h2>自選股走勢</h2><span class="o-mt" id="wl9-mt">近 20 日走勢、52 週位置、量比與外資</span></div><div class="o-tabs" id="wl9-v"><button class="tab on" data-v="cards" onclick="wl9View('cards')">卡片</button><button class="tab" data-v="list" onclick="wl9View('list')">列表</button></div></div><div class="o-cb" id="wl9-cards"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section></div></div>
-    <div class="x6" id="wln"><div class="r-g"><section class="o-card o-c12" aria-label="自選股重大訊息"><div class="o-ch"><div><h2>自選股重大訊息</h2><span class="o-mt" id="wln-mt">證交所（上市）與櫃買中心（上櫃）官方公告，只列你的自選股</span></div><div class="o-tabs" id="wln-d"><button class="tab" data-d="7" onclick="wlnDays(7)">7 天</button><button class="tab on" data-d="30" onclick="wlnDays(30)">30 天</button><button class="tab" data-d="90" onclick="wlnDays(90)">90 天</button></div></div><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 8px"><label style="display:inline-flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" id="wln-imp" onchange="wlnDraw()"> 只看需留意（高風險、經營層異動、訴訟、營運）</label></div><div class="o-cb" id="wln-body"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></section></div></div>
-    <div id="my-alerts-card"></div>
-    <div id="watchlist-container"></div>
+    <!-- ★ 2026-11-30 自選股頁 v5（使用者選「左表右動態」）：清單分頁與搜尋在最上方、只留一張表（報價／走勢／基本／籌碼）、
+         每列標示近 7 天公告、點列展開詳情；右側「自選股動態」＝只篩自選股的官方重大訊息／訊號／到價提醒。手機以「清單｜動態」切換。 -->
+    <div class="wlx-sw" id="wlx-sw" role="tablist" aria-label="自選股檢視"><button role="tab" class="on" data-t="list" aria-selected="true" onclick="wlxTab('list')">清單</button><button role="tab" data-t="feed" aria-selected="false" onclick="wlxTab('feed')">動態<span class="wlx-swn" id="wlx-swn"></span></button></div>
+    <div class="wlx" id="wlx" data-tab="list">
+      <div class="wlx-main"><div id="watchlist-container"></div></div>
+      <aside class="wlx-side" aria-label="自選股動態"><section class="o-card wlx-fc">
+        <div class="o-ch"><div><h2>自選股動態</h2><span class="o-mt" id="wlx-fmt">只列你自選股的官方公告、訊號與到價提醒</span></div></div>
+        <div class="o-tabs wlx-ftabs" id="wlx-ft"><button class="tab on" data-f="news" onclick="wlxFeedTab('news')">公告</button><button class="tab" data-f="sig" onclick="wlxFeedTab('sig')">訊號</button><button class="tab" data-f="alert" onclick="wlxFeedTab('alert')">提醒</button></div>
+        <div id="wlx-p-news"></div>
+        <div id="wlx-p-sig" hidden></div>
+        <div id="wlx-p-alert" hidden><div id="my-alerts-card"></div><div class="o-lbl" id="wlx-alert-hint" style="padding:8px 0">在清單任一檔按 🔔 就能設定目標價／停損價，盤中到價時站內通知。</div></div>
+      </section></aside>
+    </div>
     </div>
   </div>
 
@@ -3947,7 +4002,7 @@ function go(id){
   if(id==='perf'&&_state)renderPerf(_state.win_rate||{});
   if(id==='market'&&_state){renderMarket(_state);fetchUniverse();}
   if(id==='news'){renderMaterialNewsPage();fetchNewsWatch();}
-  if(id==='watchlist'){renderWatchlistPage();try{wl9Load();}catch(e){console.error(e);}try{wlnLoad();}catch(e){console.error(e);}}
+  if(id==='watchlist'){renderWatchlistPage();try{wlnLoad();}catch(e){console.error(e);}try{wlxFeedTab(_wlx.tab||'news');}catch(e){}}
   if(id==='instrument')instQuick();
   if(id==='rank'){fetchRank();try{k6Load();}catch(e){console.error(e);}}
   if(id==='marketoverview'){try{m6Load();}catch(e){console.error(e);}}
@@ -7289,9 +7344,9 @@ async function myAlertDel(code){
   try{await fetch('/api/my/alerts?code='+encodeURIComponent(code),{method:'DELETE',headers:TS_H});toast('已刪除提醒');}catch(e){}
   renderMyAlerts();
 }
-const MW_VIEWS={quote:'報價',basic:'基本',chips:'籌碼'};
+const MW_VIEWS={quote:'報價',trend:'走勢',basic:'基本',chips:'籌碼'};
 async function mwFetch(){
-  const p=new URLSearchParams();if(_mw.grp)p.set('grp',_mw.grp);if(_mw.view!=='quote')p.set('view',_mw.view);
+  const p=new URLSearchParams();if(_mw.grp)p.set('grp',_mw.grp);if(_mw.view!=='quote')p.set('view',_mw.view==='trend'?'cards':_mw.view);
   const r=await fetch('/api/my/watchlist'+(p.toString()?'?'+p:''),{cache:'no-store'});
   if(r.status===401){_mw.data=null;return false;}
   if(!r.ok)return false;
@@ -7338,7 +7393,8 @@ function mwDraw(keep){
   // P2-A B02：可排序欄帶 aria-sort 與 scope，輔助技術可讀目前排序方向
   const th=(c,l,al)=>`<th scope="col" class="${al||''}" onclick="mwSort('${c}')" style="cursor:pointer" aria-sort="${_mw.sort.k===c?(_mw.sort.d>0?'ascending':'descending'):'none'}">${l}${arrow(c)}</th>`;
   const badge=r=>r.signal?`<span class="sig-badge ${esc2(r.signal.direction)}">${r.signal.direction==='buy'?'做多':'做空'} ${esc2(r.signal.score)}</span>`:'';
-  const flags=r=>(r.flags||[]).map(f=>`<span class="pill warn">${esc2(f)}</span>`).join('');
+  // ★ 2026-11-30：有官方明細時顯示具體類別＋期間（滑過看原因），沒有明細才退回舊的籠統標籤
+  const flags=r=>(r.flag_details||[]).length?(r.flag_details.map(f=>`<span class="pill warn" title="${escA(f.reason||'')}">${esc2(f.label)}${f.period?' '+esc2(f.period):''}</span>`).join('')):(r.flags||[]).map(f=>`<span class="pill warn">${esc2(f)}</span>`).join('');
   const instTd=v=>v==null?'—':`<span style="color:${_col(v)}">${_sg(v)}</span>`;
   // 各看盤樣式要顯示的「指標欄」（像三竹切換）：報價 / 基本 / 籌碼
   const COLS={
@@ -7349,6 +7405,12 @@ function mwDraw(keep){
            ['pe','本益比','r',r=>r.pe!=null?_fmtN(r.pe,2):'—'],
            ['yield_pct','殖利率','r',r=>r.yield_pct!=null?_fmtN(r.yield_pct,2)+'%':'—'],
            ['pb','淨值比','r',r=>r.pb!=null?_fmtN(r.pb,2):'—']],
+    trend:[['change_pct','漲跌幅','r',r=>`<span style="color:${mwCol(r.change_pct)}">${r.change_pct!=null?_sg(r.change_pct,2)+'%':'—'}</span>`],
+           ['spark','近 20 日','',r=>wlxSpark(r)],
+           ['ma20_gap','距 20MA','r',r=>r.ma20_gap!=null?`<span style="color:${mwCol(r.ma20_gap)}">${_sg(r.ma20_gap,1)}%</span>`:'—'],
+           ['pos52','52 週位置','r',r=>r.pos52!=null?`<span class="wlx-pos" title="52 週 ${_fmtN(r.lo52,2)}～${_fmtN(r.hi52,2)}"><i style="left:${Math.max(0,Math.min(100,r.pos52))}%"></i></span> ${_fmtN(r.pos52,0)}%`:'—'],
+           ['vol_ratio','量比','r',r=>r.vol_ratio!=null?_fmtN(r.vol_ratio,1)+'x':'—'],
+           ['rsi14','RSI','r',r=>r.rsi14!=null?_fmtN(r.rsi14,1):'—']],
     chips:[['change_pct','漲跌幅','r',r=>`<span style="color:${mwCol(r.change_pct)}">${r.change_pct!=null?_sg(r.change_pct,2)+'%':'—'}</span>`],
            ['inst_foreign','外資(張)','r',r=>instTd(r.inst_foreign)],
            ['inst_trust','投信(張)','r',r=>instTd(r.inst_trust)],
@@ -7363,31 +7425,34 @@ function mwDraw(keep){
   //   不輪播虛構值；比較前次快照、相等不閃；reduce-motion 時 keyframes 被全域關閉開關停用。
   const _pp=window._mwPrevPx||{};
   const pxFlash=r=>{const p=_pp[r.code];return (p!=null&&r.price!=null&&r.price!==p)?(r.price>p?' ts-flash-up':' ts-flash-down'):'';};
-  const body=rows.map(r=>`<tr onclick="goToInstrument('${esc2(r.code)}')" style="cursor:pointer">
-      <td class="num"><b>${esc2(r.code)}</b></td><td>${esc2(r.name||'—')}<span class="mut"> ${r.market==='OTC'?'櫃':'市'}</span></td>
+  const _ncol=3+cols.length+(_mw.view==='quote'?2:1)+1;
+  const body=rows.map(r=>`<tr class="${_wlx.row===r.code?'wlx-open':''}" onclick="wlxRow('${esc2(r.code)}')" style="cursor:pointer" aria-expanded="${_wlx.row===r.code}">
+      <td class="num"><b>${esc2(r.code)}</b></td><td>${esc2(r.name||'—')}<span class="mut"> ${r.market==='OTC'?'櫃':'市'}</span>${wlxBadge(r.code)}${wlxFlagTags(r)}</td>
       <td class="num r${pxFlash(r)}" style="color:${mwCol(r.change_pct)};font-weight:600">${r.price!=null?_fmtN(r.price,2):'—'}</td>
       ${bodyCols(r)}${tailTd(r)}
-      <td class="r" style="white-space:nowrap"><span class="mw-bell" title="到價提醒" onclick="event.stopPropagation();mwAlertOpen('${esc2(r.code)}','${escA(r.name||'')}',${r.price!=null?r.price:"''"})">🔔</span>　<span class="mw-x" title="從清單移除" onclick="event.stopPropagation();mwRemove('${esc2(r.code)}')">×</span></td></tr>`).join('');
+      <td class="r" style="white-space:nowrap"><span class="mw-bell" title="到價提醒" onclick="event.stopPropagation();mwAlertOpen('${esc2(r.code)}','${escA(r.name||'')}',${r.price!=null?r.price:"''"})">🔔</span>　<span class="mw-x" title="從清單移除" onclick="event.stopPropagation();mwRemove('${esc2(r.code)}')">×</span></td></tr>${_wlx.row===r.code?`<tr class="wlx-det"><td colspan="${_ncol}">${wlxDetail(r)}</td></tr>`:''}`).join('');
   // 手機卡片右下角的次要資訊，依樣式變動
   const cardSub=r=>_mw.view==='basic'
       ?`本益比 ${r.pe!=null?_fmtN(r.pe,2):'—'}　殖利率 ${r.yield_pct!=null?_fmtN(r.yield_pct,2)+'%':'—'}`
       :_mw.view==='chips'
       ?`外資今日 ${r.inst_foreign!=null?_sg(r.inst_foreign)+' 張':'—'}`
+      :_mw.view==='trend'
+      ?`距 20MA ${r.ma20_gap!=null?_sg(r.ma20_gap,1)+'%':'—'}　量比 ${r.vol_ratio!=null?_fmtN(r.vol_ratio,1)+'x':'—'}`
       :(r.volume_lots!=null?'量 '+_fmtN(r.volume_lots)+' 張':'');
-  const cards=rows.map(r=>`<div class="wl-card" onclick="goToInstrument('${esc2(r.code)}')">
-      <div class="l"><div class="nm">${esc2(r.name||r.code)}</div><div class="cd">${esc2(r.code)}<i>${r.market==='OTC'?'櫃':'市'}</i></div>${(r.signal||(r.flags||[]).length)?`<div class="tg">${badge(r)}${flags(r)}</div>`:''}</div>
+  const cards=rows.map(r=>`<div class="wl-card" onclick="wlxRow('${esc2(r.code)}')" aria-expanded="${_wlx.row===r.code}">
+      <div class="l"><div class="nm">${esc2(r.name||r.code)}${wlxBadge(r.code)}${wlxFlagTags(r)}</div><div class="cd">${esc2(r.code)}<i>${r.market==='OTC'?'櫃':'市'}</i></div>${(r.signal||((r.flags||[]).length&&!(r.flag_details||[]).length))?`<div class="tg">${badge(r)}${(r.flag_details||[]).length?'':flags(r)}</div>`:''}</div>
       <div class="r"><div class="px" style="color:${mwCol(r.change_pct)}">${r.price!=null?_fmtN(r.price,2):'—'}</div>
         <div class="ch" style="color:${mwCol(r.change_pct)};background:${mwBg(r.change_pct)}">${r.change_pct!=null?mwArrow(r.change_pct)+' '+_fmtN(Math.abs(r.change||0),2)+'（'+_sg(r.change_pct,2)+'%）':'—'}</div>
         <div class="vo">${cardSub(r)}</div>
         <button class="wl-bell" onclick="event.stopPropagation();mwAlertOpen('${esc2(r.code)}','${escA(r.name||'')}',${r.price!=null?r.price:"''"})" title="到價提醒">🔔 提醒</button></div>
-      ${_mw.edit?`<button class="rm" onclick="event.stopPropagation();mwRemove('${esc2(r.code)}')">移除</button>`:''}</div>`).join('');
+      ${_mw.edit?`<button class="rm" onclick="event.stopPropagation();mwRemove('${esc2(r.code)}')">移除</button>`:''}${_wlx.row===r.code?wlxDetail(r):''}</div>`).join('');
   const live=d.items.some(r=>r.live);
   const tabs=d.groups.map(g=>`<button class="mw-tab${g.name===d.grp?' on':''}" data-g="${escA(g.name)}" onclick="mwGroup(this.dataset.g)">${esc2(g.name)}<small>${g.count}</small></button>`).join('');
   const ng=_mw.newg?`<div class="wl-ng"><input id="mw-gn" maxlength="12" placeholder="新清單名稱（最多 12 字）" onkeydown="if(event.key==='Enter')mwNewGroup(true)"><button class="btn primary" onclick="mwNewGroup(true)">建立</button><button class="btn" onclick="_mw.newg=false;mwDraw()">取消</button></div>`:'';
   // 看盤樣式切換 + 排序選單（手機沒有表頭可點，用選單一樣能改排序）
   const viewSeg=Object.entries(MW_VIEWS).map(([v,l])=>`<button class="mw-seg${_mw.view===v?' on':''}" onclick="mwView('${v}')">${l}</button>`).join('');
   const sortOpts=[['code','代號'],['name','名稱'],['price','成交價'],['change_pct','漲跌幅'],['volume_lots','成交量']]
-      .concat(_mw.view==='basic'?[['pe','本益比'],['yield_pct','殖利率'],['pb','淨值比']]:_mw.view==='chips'?[['inst_foreign','外資'],['inst_total','法人合計']]:[['change','漲跌']])
+      .concat(_mw.view==='basic'?[['pe','本益比'],['yield_pct','殖利率'],['pb','淨值比']]:_mw.view==='chips'?[['inst_foreign','外資'],['inst_total','法人合計']]:_mw.view==='trend'?[['ma20_gap','距 20MA'],['pos52','52 週位置'],['vol_ratio','量比'],['rsi14','RSI']]:[['change','漲跌']])
       .map(o=>`<option value="${o[0]}"${k===o[0]?' selected':''}>${o[1]}</option>`).join('');
   const toolbar=d.items.length?`<div class="mw-toolbar"><div class="mw-segs">${viewSeg}</div>
       <span class="mut" style="font-size:12px">共 ${rows.length} 檔</span>
@@ -7396,6 +7461,7 @@ function mwDraw(keep){
   el.innerHTML=`<div class="wl-bar"><div class="mw-tabs">${tabs}<button class="mw-tab add" onclick="mwNewGroup()">＋ 新清單</button></div>${d.items.length?`<button class="wl-edit" onclick="mwEdit()">${_mw.edit?'完成':'編輯'}</button>`:''}</div>${ng}
     <div class="wl-search${typed?' has':''}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/></svg><input id="mw-in" type="search" inputmode="search" enterkeyhint="search" placeholder="搜尋代號或名稱，加入「${escA(d.grp)}」" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="mwSearch()" onfocus="mwOpen(true)" onkeydown="if(event.key==='Enter')mwEnter()" value="${escA(typed)}"><button class="wl-clr" aria-label="清除" onclick="mwClear()">×</button></div>
     <div id="mw-res" onmousedown="event.preventDefault()"></div>
+    ${d.items.length?wlxSummary(d.items):''}
     ${toolbar}
     ${rows.length?`<div class="wl-tblw panel card"><div style="overflow-x:auto"><table class="tbl mw-tbl"><thead><tr>${th('code','代號')}${th('name','名稱')}${th('price','成交價','r')}${headCols}${tailTh}<th></th></tr></thead><tbody>${body}</tbody></table></div></div><div class="wl-cards">${cards}</div>`
       :'<div class="empty" style="margin-top:14px"><div class="empty-label">這個清單還是空的</div>在上面搜尋代號或名稱，點「加入」就會出現在這裡。</div>'}
@@ -7406,6 +7472,8 @@ function mwDraw(keep){
   // P3-B：更新報價快照供下次重繪比較（只存真實 price，null 不覆蓋以免下次誤判為變動）
   {const m={};rows.forEach(r=>{if(r.price!=null)m[r.code]=r.price;});window._mwPrevPx=m;}
   mwRenderRes();
+  try{wlxSigDraw();}catch(e){}
+  try{if(_wlx.news)wlxNewsDraw();}catch(e){}
 }
 function mwSort(c){_mw.sort=_mw.sort.k===c?{k:c,d:-_mw.sort.d}:{k:c,d:(c==='code'||c==='name')?1:-1};mwSavePref();mwDraw(true);}
 function mwSortSel(c){_mw.sort={k:c,d:(c==='code'||c==='name')?1:-1};mwSavePref();mwDraw(true);}
@@ -8997,37 +9065,92 @@ async function wl9Load(){
   wl9Draw();
 }
 function wl9Draw(){v4oWlDraw('wl9-cards','wl9-mt',_x9.wl||[],_x9.wv||'cards');}
-// ★ 2026-11-30 自選股重大訊息：只列自選股的官方公告（上市＋上櫃），依風險等級標色，可展開說明
-const _wln={d:30,j:null,open:{}};
-function wlnDays(d){_wln.d=d;document.querySelectorAll('#wln-d .tab').forEach(b=>b.classList.toggle('on',+b.dataset.d===d));wlnLoad();}
-async function wlnLoad(){
-  const el=document.getElementById('wln-body');if(!el)return;
-  try{let r=await fetch('/api/my/watchlist/news?days='+_wln.d,{cache:'no-store'});if(r.status===503)r=await fetch('/api/watchlist/news?days='+_wln.d,{cache:'no-store'});
-    if(r.status===401||r.status===403){el.innerHTML='<div class="o-lbl" style="padding:8px 0">登入並建立自選股後，這裡會列出自選股的重大訊息公告</div>';return;}
-    if(!r.ok)throw new Error(r.status);_wln.j=await r.json();}catch(e){el.innerHTML='<div class="o-lbl" style="padding:8px 0">重大訊息暫時讀不到，稍後再試（不代表沒有公告）</div>';return;}
-  wlnDraw();
+// ★ 2026-11-30 自選股頁 v5：右側「自選股動態」（官方重大訊息／訊號／到價提醒）、每列公告標記、點列展開詳情
+const _wlx={row:null,news:null,newsAt:0,lv:'all',days:30,code:null,tab:'news',t:null};
+const WLX_LV={high:['高風險','high'],medium:['留意','medium'],low:['一般','low']};
+function wlxTab(t){const w=document.getElementById('wlx');if(w)w.dataset.tab=t;
+  document.querySelectorAll('#wlx-sw button').forEach(b=>{const on=b.dataset.t===t;b.classList.toggle('on',on);b.setAttribute('aria-selected',on);});}
+function wlxFeedTab(t){_wlx.tab=t;document.querySelectorAll('#wlx-ft .tab').forEach(b=>b.classList.toggle('on',b.dataset.f===t));
+  ['news','sig','alert'].forEach(k=>{const el=document.getElementById('wlx-p-'+k);if(el)el.hidden=k!==t;});
+  if(t==='alert'){try{renderMyAlerts().then(()=>{const c=document.getElementById('my-alerts-card'),h=document.getElementById('wlx-alert-hint');if(h)h.hidden=!!(c&&c.innerHTML.trim());});}catch(e){}}}
+function wlxRow(code){_wlx.row=_wlx.row===code?null:code;try{mwDraw(true);}catch(e){}}
+// 公告資料：一次抓 90 天，畫面依天數／等級篩選；每 5 分鐘更新（後端每 15 分鐘巡檢官方來源）
+async function wlnLoad(force){
+  const now=Date.now();if(!force&&_wlx.news&&now-_wlx.newsAt<300000){wlxNewsDraw();return;}
+  try{let r=await fetch('/api/my/watchlist/news?days=90',{cache:'no-store'});if(r.status===503)r=await fetch('/api/watchlist/news?days=90',{cache:'no-store'});
+    if(r.status===401||r.status===403){_wlx.news={codes:[],news:[],_auth:true};}
+    else{if(!r.ok)throw new Error(r.status);_wlx.news=await r.json();}
+    _wlx.newsAt=now;}catch(e){_wlx.news={codes:[],news:[],_err:true};}
+  wlxNewsDraw();try{mwDraw(true);}catch(e){}
+  clearInterval(_wlx.t);_wlx.t=setInterval(()=>{if(!document.hidden&&window._curPage==='watchlist')wlnLoad(true);},300000);
 }
-function wlnToggle(i){_wln.open[i]=!_wln.open[i];wlnDraw();}
-function wlnDraw(){
-  const el=document.getElementById('wln-body'),mt=document.getElementById('wln-mt'),j=_wln.j;if(!el||!j)return;
-  const imp=(document.getElementById('wln-imp')||{}).checked;
-  let rows=(j.news||[]);if(imp)rows=rows.filter(x=>x.level!=='low');
-  const lp=(j.last_poll||{}),ok=lp.ok||{},bad=Object.keys(ok).filter(k=>!ok[k]);
-  const since=j.archive_since?`公告存檔自 ${escH(j.archive_since)} 起`:'公告存檔剛開始累積';
-  if(mt)mt.textContent=`${(j.codes||[]).length} 檔自選股 · 近 ${_wln.d} 天 ${rows.length} 則 · ${since}`+(bad.length?` · ⚠️ ${bad.join('、')}來源上次讀取失敗`:'');
-  if(!(j.codes||[]).length){el.innerHTML='<div class="o-lbl" style="padding:8px 0">還沒有自選股，加入後這裡會列出它們的重大訊息</div>';return;}
-  if(!rows.length){el.innerHTML=`<div class="o-lbl" style="padding:8px 0">近 ${_wln.d} 天自選股沒有${imp?'需留意的':''}重大訊息公告</div>`;return;}
-  const lv={high:['高風險','var(--alert)','var(--alert-soft)'],medium:['留意','var(--warn)','var(--warn-soft)'],low:['一般','var(--t3)','var(--s2)']};
-  el.innerHTML=rows.map((x,i)=>{const L=lv[x.level]||lv.low,op=_wln.open[i];
-    return `<div style="display:flex;gap:10px;padding:10px 0;border-top:1px solid var(--line);align-items:flex-start">
-      <span class="o-mono" style="min-width:86px;font-size:12px;color:var(--t3);line-height:20px">${escH(x.date)}<br>${escH((x.time||'').slice(0,5))}</span>
-      <div style="flex:1;min-width:0">
-        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:4px"><b style="font-size:14px">${escH(x.name)}</b><span class="o-mono" style="font-size:12px;color:var(--t3)">${escH(x.code)} · ${escH(x.market)}</span><span class="o-tag" style="color:${L[1]};background:${L[2]}">${L[0]}</span><span class="o-tag">${escH(x.category)}</span></div>
-        <div style="font-size:14px;line-height:21px;overflow-wrap:anywhere">${escH(x.subject)}</div>
-        ${x.detail?`<button class="btn sm" style="margin-top:6px" onclick="wlnToggle(${i})">${op?'收合說明':'看說明'}</button>`:''}
-        ${op&&x.detail?`<pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:13px/20px var(--sans);color:var(--t2);background:var(--s2);border-radius:10px;padding:10px;margin:6px 0 0">${escH(x.detail)}</pre>`:''}
-      </div></div>`;}).join('')+'<div class="o-lbl" style="margin-top:8px">分類依公告主旨的關鍵字自動判斷，僅供參考；詳細內容以公開資訊觀測站為準。</div>';
-}
+function _wlxDaysAgo(d){return Math.round((Date.parse(new Date(Date.now()+8*3600e3).toISOString().slice(0,10))-Date.parse(d))/864e5);}
+function _wlxRecent(code,days){return ((_wlx.news||{}).news||[]).filter(x=>x.code===code&&_wlxDaysAgo(x.date)<=days);}
+function wlxBadge(code){
+  const it=_wlxRecent(code,7);if(!it.length)return '';
+  const lv=it.some(x=>x.level==='high')?'high':it.some(x=>x.level==='medium')?'medium':'low';
+  return `<span class="wlx-nb ${lv}" title="近 7 天 ${it.length} 則重大訊息" onclick="event.stopPropagation();wlxShowCode('${escA(code)}')">公告 ${it.length}</span>`;}
+function wlxShowCode(code){_wlx.code=code;_wlx.days=Math.max(_wlx.days,30);wlxFeedTab('news');wlxTab('feed');wlxNewsDraw();
+  const s=document.querySelector('.wlx-side');if(s&&window.innerWidth>1100)s.scrollIntoView({block:'nearest',behavior:'smooth'});}
+function wlxSpark(r){const sp=(r.spark||[]).map(Number).filter(v=>!isNaN(v));if(sp.length<2)return '—';
+  const lo=Math.min(...sp),hi=Math.max(...sp),w=96,h=26,pad=2,k=(h-2*pad)/((hi-lo)||1);
+  const pts=sp.map((v,i)=>`${(i/(sp.length-1)*w).toFixed(1)},${(h-pad-(v-lo)*k).toFixed(1)}`).join(' ');
+  const up=sp[sp.length-1]>=sp[0];
+  return `<svg class="wlx-spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="近 20 日收盤${up?'上漲':'下跌'}"><polyline points="${pts}" fill="none" stroke="${up?'var(--up)':'var(--down)'}" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`;}
+function wlxSummary(items){
+  const up=items.filter(r=>(r.change_pct||0)>0).length,dn=items.filter(r=>(r.change_pct||0)<0).length,na=items.filter(r=>r.change_pct==null).length;
+  const sig=items.filter(r=>r.signal).length,fl=items.filter(r=>(r.flags||[]).length).length;
+  const nw=((_wlx.news||{}).news||[]).filter(x=>_wlxDaysAgo(x.date)<=7&&items.some(r=>r.code===x.code));
+  const hi=nw.filter(x=>x.level==='high').length;
+  return `<div class="wlx-sum" aria-label="清單摘要"><span>共 <b>${items.length}</b> 檔</span><span>上漲 <b class="up">${up}</b></span><span>下跌 <b class="dn">${dn}</b></span>${na?`<span>無報價 <b>${na}</b></span>`:''}<span>有效訊號 <b>${sig}</b></span>${fl?`<span>交易警示 <b style="color:var(--alert)">${fl}</b></span>`:''}<span>近 7 天公告 <b>${nw.length}</b>${hi?`（高風險 <b style="color:var(--alert)">${hi}</b>）`:''}</span></div>`;}
+function wlxDetail(r){
+  const nw=_wlxRecent(r.code,30).slice(0,3);
+  const nl=nw.length?nw.map(x=>`<div class="nw"><span class="dt">${escH(x.date.slice(5))}</span><span class="wlx-nb ${WLX_LV[x.level]?WLX_LV[x.level][1]:'low'}" style="margin:0">${escH(x.category)}</span><span>${escH(x.subject)}</span></div>`).join('')
+    +(_wlxRecent(r.code,90).length>nw.length?`<a href="#" onclick="event.stopPropagation();wlxShowCode('${escA(r.code)}');return false">看全部公告 →</a>`:'')
+    :`<div class="mut">近 30 天沒有重大訊息公告${(_wlx.news||{})._err?'（公告來源暫時讀不到，不代表沒有）':''}</div>`;
+  const spark=(r.spark||[]).length>1?`<div style="display:flex;align-items:center;gap:10px"><span class="mut">近 20 日</span>${wlxSpark(r)}${r.ma20_gap!=null?`<span class="mut">距 20MA ${_sg(r.ma20_gap,1)}%</span>`:''}</div>`:'';
+  const fd=(r.flag_details||[]);
+  const fl=fd.length?`<div class="wlx-warn"><b>⚠️ 交易警示</b>${fd.map(f=>`<div class="wf ${f.level==='fail'?'fail':'warn'}"><div><span class="wlx-ft ${f.level==='fail'?'fail':'warn'}">${escH(f.label)}</span>${f.period?` <span class="mut">${escH(f.period)}</span>`:''}</div>${f.reason?`<div>原因：${escH(f.reason)}</div>`:''}${f.measures?`<div>措施：${escH(f.measures)}</div>`:''}${f.detail?`<details><summary>官方公告全文</summary><pre>${escH(f.detail)}</pre></details>`:''}</div>`).join('')}</div>`:'';
+  return `<div class="wlx-d" onclick="event.stopPropagation()">${fl}${spark}<div><b style="font-size:13px">重大訊息</b>${nl}</div>
+    <div class="acts"><button class="btn sm" onclick="goToInstrument('${esc2(r.code)}')">個股研究 →</button><button class="btn sm" onclick="mwAlertOpen('${esc2(r.code)}','${escA(r.name||'')}',${r.price!=null?r.price:"''"})">🔔 到價提醒</button><button class="btn sm" onclick="mwRemove('${esc2(r.code)}')">從清單移除</button></div></div>`;}
+function wlxFlagTags(r){const fd=r.flag_details||[];if(!fd.length)return '';
+  return fd.map(f=>`<span class="wlx-ft ${f.level==='fail'?'fail':'warn'}" title="${escA((f.period?f.period+'　':'')+(f.reason||''))}">${escH(f.label)}</span>`).join('');}
+function wlxWarnBlock(){
+  const it=((_mw.data||{}).items||[]).filter(r=>(r.flag_details||[]).length);if(!it.length)return '';
+  return `<div class="wlx-warnbox" role="alert"><b>⚠️ 警示中（${it.length} 檔）</b>${it.map(r=>(r.flag_details||[]).map(f=>`<div class="wf" style="cursor:pointer" onclick="wlxTab('list');wlxRowOpen('${escA(r.code)}')"><div><span class="wlx-ft ${f.level==='fail'?'fail':'warn'}">${escH(f.label)}</span> <b>${escH(r.name||r.code)}</b> <span class="mut">${escH(r.code)}${f.period?' · '+escH(f.period):''}</span></div>${f.reason?`<div class="mut" style="overflow-wrap:anywhere">原因：${escH(f.reason)}</div>`:''}</div>`).join('')).join('')}</div>`;}
+function wlxRowOpen(code){_wlx.row=code;try{mwDraw(true);}catch(e){}}
+function wlxSetLv(v){_wlx.lv=v;wlxNewsDraw();}
+function wlxSetDays(v){_wlx.days=v;wlxNewsDraw();}
+function wlxClearCode(){_wlx.code=null;wlxNewsDraw();}
+function wlxToggleDetail(i){_wlx['o'+i]=!_wlx['o'+i];wlxNewsDraw();}
+function wlxNewsDraw(){
+  const el=document.getElementById('wlx-p-news'),mt=document.getElementById('wlx-fmt'),j=_wlx.news;if(!el)return;
+  if(!j){el.innerHTML='<div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div>';return;}
+  if(j._auth){el.innerHTML='<div class="o-lbl" style="padding:8px 0">登入並建立自選股後，這裡會列出自選股的重大訊息公告</div>';return;}
+  if(j._err){el.innerHTML='<div class="o-lbl" style="padding:8px 0">重大訊息暫時讀不到，稍後再試（不代表沒有公告）</div>';return;}
+  let rows=(j.news||[]).filter(x=>_wlxDaysAgo(x.date)<=_wlx.days);
+  if(_wlx.lv==='need')rows=rows.filter(x=>x.level!=='low');else if(_wlx.lv==='high')rows=rows.filter(x=>x.level==='high');
+  if(_wlx.code)rows=rows.filter(x=>x.code===_wlx.code);
+  const recentN=(j.news||[]).filter(x=>_wlxDaysAgo(x.date)<=7&&x.level!=='low').length,swn=document.getElementById('wlx-swn');if(swn)swn.textContent=recentN?String(recentN):'';
+  const ok=((j.last_poll||{}).ok)||{},bad=Object.keys(ok).filter(k=>!ok[k]);
+  if(mt)mt.textContent=(j.archive_since?`公告存檔自 ${j.archive_since} 起`:'公告存檔剛開始累積')+(bad.length?` · ⚠️ ${bad.join('、')}來源上次讀取失敗`:'');
+  const chip=(v,l,on,fn)=>`<button class="wlx-chip${on?' on':''}" onclick="${fn}(${typeof v==='string'?`'${v}'`:v})">${l}</button>`;
+  const head=`<div class="wlx-chips">${chip('all','全部',_wlx.lv==='all','wlxSetLv')}${chip('need','需留意',_wlx.lv==='need','wlxSetLv')}${chip('high','高風險',_wlx.lv==='high','wlxSetLv')}<span style="flex:1"></span>${[7,30,90].map(d=>chip(d,d+' 天',_wlx.days===d,'wlxSetDays')).join('')}</div>`
+    +(_wlx.code?`<div class="wlx-chips"><button class="wlx-chip on" onclick="wlxClearCode()">只看 ${escH(_wlx.code)} ✕</button></div>`:'');
+  if(!(j.codes||[]).length){el.innerHTML=wlxWarnBlock()+head+'<div class="o-lbl" style="padding:8px 0">還沒有自選股，加入後這裡會列出它們的重大訊息</div>';return;}
+  if(!rows.length){el.innerHTML=wlxWarnBlock()+head+`<div class="o-lbl" style="padding:8px 0">近 ${_wlx.days} 天沒有${_wlx.lv==='all'?'':'符合篩選的'}重大訊息公告</div>`;return;}
+  el.innerHTML=wlxWarnBlock()+head+rows.slice(0,120).map((x,i)=>{const L=WLX_LV[x.level]||WLX_LV.low,op=_wlx['o'+i];
+    return `<div class="wlx-it"><div class="when">${escH(x.date.slice(5))}<br>${escH((x.time||'').slice(0,5))}</div><div class="wlx-ib">
+      <div class="hd"><b style="font-size:13px;cursor:pointer" onclick="goToInstrument('${escA(x.code)}')">${escH(x.name)}</b><span class="mut" style="font-size:12px">${escH(x.code)}·${escH(x.market)}</span><span class="wlx-nb ${L[1]}" style="margin:0">${L[0]}</span><span class="o-tag">${escH(x.category)}</span></div>
+      <div class="sj">${escH(x.subject)}</div>
+      ${x.detail?`<button class="btn sm" style="margin-top:6px" onclick="wlxToggleDetail(${i})">${op?'收合說明':'看說明'}</button>`:''}
+      ${op&&x.detail?`<pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:12px/19px var(--sans);color:var(--t2);background:var(--s2);border-radius:10px;padding:10px;margin:6px 0 0">${escH(x.detail)}</pre>`:''}
+    </div></div>`;}).join('')+'<div class="o-lbl" style="margin-top:8px">來源：證交所（上市）、櫃買中心（上櫃）官方每日重大訊息。分類依公告主旨的關鍵字自動判斷，僅供參考；詳細內容以公開資訊觀測站為準。</div>';}
+function wlxSigDraw(){
+  const el=document.getElementById('wlx-p-sig');if(!el)return;
+  const it=((_mw.data||{}).items||[]).filter(r=>r.signal);
+  el.innerHTML=it.length?it.map(r=>`<div class="wlx-it" style="cursor:pointer" onclick="goToInstrument('${esc2(r.code)}')"><div class="wlx-ib"><div class="hd"><b style="font-size:13px">${esc2(r.name||r.code)}</b><span class="mut" style="font-size:12px">${esc2(r.code)}</span><span class="sig-badge ${esc2(r.signal.direction)}">${r.signal.direction==='buy'?'做多':'做空'} ${esc2(r.signal.score)}</span></div><div class="sj mut">目前有效訊號，點開看進場、停損與停利</div></div></div>`).join('')+`<a href="#" onclick="go('signals');return false" style="font-size:13px">今日訊號 →</a>`
+    :'<div class="o-lbl" style="padding:8px 0">這個清單目前沒有有效訊號</div>';}
 function wl9View(v){_x9.wv=v;document.querySelectorAll('#wl9-v .tab').forEach(b=>b.classList.toggle('on',b.dataset.v===v));wl9Draw();}
 
 

@@ -33,6 +33,9 @@ def test_build_flags(monkeypatch):
                        {"SecuritiesCompanyCode": "3064", "Date": "1151007", "AlteredTrading": "Ｙ", "PeriodicTrading": "", "ManagedStock": "", "SuspensionOfTrading": ""},
                        {"SecuritiesCompanyCode": "9999", "Date": "1151007", "AlteredTrading": "", "PeriodicTrading": "", "ManagedStock": "", "SuspensionOfTrading": ""}],
         "tpex_spendi_today": [{"SecuritiesCompanyCode": "", "暫停交易": "", "恢復交易": ""}, {"SecuritiesCompanyCode": "6000", "暫停交易": "09:00", "恢復交易": ""}],
+        # 2026-11-30 新增來源：上市處置／注意（證交所 announcement/punish、notice），本測試不驗內容
+        "announcement/punish": [],
+        "announcement/notice": [],
     }
     monkeypatch.setattr(mx, "_get", lambda url, timeout=20: next(v for k, v in data.items() if url.endswith(k)))
     f = mx.build_flags(datetime(2026, 10, 7, 12, 0))

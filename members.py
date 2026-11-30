@@ -1077,13 +1077,46 @@ def _clean_group(v) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[<>&\"'\\]", "", str(v or ""))).strip()[:12]
 
 
+def flag_details(code, fx, black=None):
+    """★ 2026-11-30：自選股警示明細（使用者要求「被列入注意股或相關名單要警示並說明原因」）。
+    來源都是官方名單（market_extras.build_flags）：上市處置／注意＝證交所 announcement/punish、notice；
+    上櫃處置／注意＝櫃買 tpex_disposal_information、tpex_trading_warning_information；暫停交易、變更交易、停資停券同 market_extras。
+    level：fail＝無法正常交易或高風險（暫停交易、變更交易、處置）；warn＝注意股、停資停券。
+    在掃描排除名單（BLACKLIST_CODES）裡、但官方明細表查不到原因時，標「原因待官方明細」，不自行編造原因。"""
+    out = []
+    h = (fx.get("halt") or {}).get(code)
+    if h:
+        out.append({"key": "halt", "level": "fail", "label": "暫停交易",
+                    "period": f"{h.get('from') or ''}～{h.get('to') or '未定'}", "reason": "主管機關或交易所公告暫停交易"})
+    if code in (fx.get("altered") or []):
+        out.append({"key": "altered", "level": "fail", "label": "變更交易",
+                    "reason": "列為變更交易方法（分盤或全額交割類），流動性與成交風險高"})
+    d = (fx.get("twse_disposal") or {}).get(code) or (fx.get("otc_disposal") or {}).get(code)
+    if d:
+        out.append({"key": "disposal", "level": "fail", "label": "處置股", "period": d.get("period", ""),
+                    "reason": d.get("reason", ""), "measures": d.get("measures", ""), "detail": d.get("detail", "")})
+    a = (fx.get("twse_attention") or {}).get(code) or (fx.get("otc_attention") or {}).get(code)
+    if a:
+        out.append({"key": "attention", "level": "warn", "label": "注意股", "period": a.get("period", ""),
+                    "reason": a.get("reason", "")})
+    if not d and not a and black and code in black:
+        out.append({"key": "disposal_or_attention", "level": "warn", "label": "處置／注意",
+                    "reason": "在證交所公布的處置或注意名單中（原因待官方明細）"})
+    m = (fx.get("margin_stop") or {}).get(code)
+    if m:
+        out.append({"key": "margin_stop", "level": "warn", "label": "停資停券",
+                    "period": f"{m.get('from', '')}～{m.get('to', '')}", "reason": m.get("reason", "")})
+    return out
+
+
 def _flags_for(code, market, fx, black):
     out = []
     if code in (fx.get("halt") or {}):
         out.append("暫停交易")
     if code in (fx.get("altered") or []):
         out.append("變更交易")
-    if code in black or code in (fx.get("otc_disposal") or {}) or code in (fx.get("otc_attention") or {}):
+    if (code in black or code in (fx.get("otc_disposal") or {}) or code in (fx.get("otc_attention") or {})
+            or code in (fx.get("twse_disposal") or {}) or code in (fx.get("twse_attention") or {})):
         out.append("處置／注意")
     if code in (fx.get("margin_stop") or {}):
         out.append("停資停券")
@@ -1133,6 +1166,9 @@ def build_rows(items, view="quote"):
         u = uni.get(c) or {}
         sg = sigs.get(c)
         price, chg = u.get("close"), u.get("change_pct")
+        # ★ 2026-11-30：盤中尚未成交時官方快照的收盤價是 0，原本被當成價格顯示「0.00」。≤0 一律視為沒有資料（—）。
+        if price is not None and not (price > 0):
+            price, chg = None, None
         prev = (price / (1 + chg / 100)) if price and chg is not None else None
         row = {
             "code": c, "name": u.get("name") or it.get("name"), "market": u.get("market") or it.get("market"),
@@ -1141,6 +1177,7 @@ def build_rows(items, view="quote"):
             "volume_lots": u.get("volume_lots"), "live": bool(u.get("live")), "quote_date": u.get("quote_date"),
             "signal": ({"direction": sg.get("direction"), "score": sg.get("score")} if sg else None),
             "flags": _flags_for(c, u.get("market"), fx, BLACKLIST_CODES),
+            "flag_details": flag_details(c, fx, BLACKLIST_CODES),
             "listed": bool(u),
         }
         if view == "basic":
