@@ -1276,7 +1276,11 @@ def _fetch_material_news_map() -> tuple:
             logger.warning(f"_fetch_material_news_map: HTTP {r.status_code}")
             return {}, False
         result: Dict[str, List[Dict]] = {}
-        for row in r.json():
+        data = r.json() or []
+        for row in data:
+            # ★ 2026-11-30：證交所欄位名稱是「主旨 」（尾端多一個空格），原本用「主旨」讀到的全是空值，
+            # 負面重大訊息一筆都沒抓到、卻回報抓取成功（掃描的重大訊息扣分因此靜默失效）。欄位名稱一律去空白。
+            row = {str(k).strip(): v for k, v in (row or {}).items()}
             code = (row.get("公司代號") or "").strip()
             subject = (row.get("主旨") or "").strip()
             if not code or not subject:
@@ -1286,6 +1290,9 @@ def _fetch_material_news_map() -> tuple:
                     "date": row.get("發言日期", ""),
                     "subject": subject,
                 })
+        if data and not any((({str(k).strip(): v for k, v in (x or {}).items()}).get("主旨") or "").strip() for x in data):
+            logger.error("_fetch_material_news_map: 有資料但沒有任何一筆讀得到主旨（欄位可能改名），視為抓取失敗")
+            return {}, False
         logger.info(f"重大訊息（負面關鍵字命中）：{len(result)} 檔")
         return result, True
     except Exception as e:
@@ -1306,6 +1313,7 @@ def fetch_all_news_rows_with_status() -> tuple:
         if r.status_code == 200:
             ok = True
             for row in r.json():
+                row = {str(k).strip(): v for k, v in (row or {}).items()}   # ★ 2026-11-30：「主旨 」尾端空格
                 code = (row.get("公司代號") or "").strip()
                 subject = (row.get("主旨") or "").strip()
                 if not code or not subject:
