@@ -340,6 +340,20 @@ def job_addon_watchdog(slot: str):
         logger.error(f"job_addon_watchdog({slot}): {e}", exc_info=True)
 
 
+def job_consensus_fallback():
+    """★ 2026-11-30：08:55 檢查 08:20 綜合定案是否完成；沒完成就用已存的觀察名單候選備援定案（見 scanner.run_consensus_fallback）。"""
+    from data_fetcher import get_market_session
+    if get_market_session().get("session") in ("holiday", "weekend"):
+        return
+    try:
+        from scanner import scanner
+        r = scanner.run_consensus_fallback()
+        if r:
+            logger.warning(f"job_consensus_fallback: {r}")
+    except Exception as e:
+        logger.error(f"job_consensus_fallback: {e}", exc_info=True)
+
+
 def job_intraday_check():
     # ★ 新增：2026-09-16——使用者質疑「盤中完全沒有掃描」，稽核後認為「盤中不找
     # 新訊號」本身沒錯（波段策略本來就該用收盤後定案的日K找新進場點，盤中日K還
@@ -1111,6 +1125,9 @@ def setup_scheduler():
     scheduler.add_job(job_premarket_scan,   CronTrigger(hour=8,  minute=20, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="premarket_scan",   replace_existing=True, max_instances=1, coalesce=True)
     # ★ 2026-11-29 一天 5 次正式掃描：06:00（美股收盤後）、18:30（三大法人公布後）、22:00（融資公布後）補發掃描，
     # 各自 50 分鐘後看門狗補跑一次。08:20 盤前與 16:30 盤後維持原排程。
+    # ★ 2026-11-30：08:20 綜合定案沒完成時，08:55 用已存候選備援定案
+    scheduler.add_job(job_consensus_fallback, CronTrigger(hour=8, minute=55, day_of_week="mon-fri", timezone=TZ_TAIPEI),
+                      id="consensus_fallback", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=240)
     for _slot, _h, _m, _wh, _wm in (("0600", 6, 0, 6, 50), ("1830", 18, 30, 19, 20), ("2200", 22, 0, 22, 50)):
         scheduler.add_job(job_addon_scan, CronTrigger(hour=_h, minute=_m, day_of_week="mon-fri", timezone=TZ_TAIPEI),
                           args=[_slot], id=f"addon_scan_{_slot}", replace_existing=True, max_instances=1, coalesce=True,

@@ -228,6 +228,173 @@ class TWScanEngine:
             logger.warning(f"最後一層挑選紀錄失敗（不影響掃描）: {e}")
         self._sel, self._sel_live = {}, set()
 
+    # ───────── 08:20 綜合定案（consensus.py；設計見 docs/design/SESSION_CONSENSUS_0820_1130.md）─────────
+    _SLOT_ORDER = ["1630", "1830", "2200", "0600", "0820"]
+
+    def _consensus_role(self) -> str:
+        try:
+            from config import SESSION_CONSENSUS as C
+        except Exception:
+            return "legacy"
+        if not C.get("enabled"):
+            return "legacy"
+        return "final" if self._slot == C.get("final_slot", "0820") else "preview"
+
+    def _session_scans(self, target: str) -> List[str]:
+        try:
+            from state_store import store
+            return list((store.get_meta(f"session_scans:{target}") or {}).get("slots") or [])
+        except Exception:
+            return []
+
+    def _session_scan_done(self, target: str, run_id: str):
+        try:
+            from state_store import store
+            st = store.get_meta(f"session_scans:{target}") or {}
+            slots = [x for x in (st.get("slots") or []) if x != self._slot] + [self._slot]
+            slots.sort(key=lambda x: self._SLOT_ORDER.index(x) if x in self._SLOT_ORDER else 99)
+            runs = dict(st.get("runs") or {})
+            runs[self._slot] = run_id
+            store.set_meta(f"session_scans:{target}", {"slots": slots, "runs": runs})
+        except Exception as e:
+            logger.warning(f"記錄交易時段掃描完成失敗: {e}")
+
+    def _session_slot_rows(self, target: str, exclude_slot: Optional[str] = None) -> Dict:
+        """這個交易時段各次掃描（每個時段取最後一次執行）的每檔狀態與排序分數，來源 shadow_selection。"""
+        import shadow
+        from state_store import store
+        shadow.ensure_table()
+        with store._conn() as conn:
+            rows = [dict(r) for r in conn.execute(
+                "SELECT run_id, scan_slot, ticker, status, rank_score FROM shadow_selection WHERE target_session=? ORDER BY id",
+                (target,)).fetchall()]
+        latest = {}
+        for r in rows:
+            latest[r["scan_slot"]] = r["run_id"]
+        out = {}
+        for r in rows:
+            sl = r["scan_slot"]
+            if sl == exclude_slot or r["run_id"] != latest.get(sl):
+                continue
+            out.setdefault(sl, {})[r["ticker"]] = {"status": r["status"], "rank_score": r["rank_score"]}
+        return out
+
+    def _current_slot_rows(self) -> Dict:
+        out = {}
+        for tk, v in (getattr(self, "_sel", None) or {}).items():
+            sg = v["sig"]
+            out[tk] = {"status": v["status"] or "ok",
+                       "rank_score": (sg.get("score") or 0) - (sg.get("chase_pen") or 0)}
+        return out
+
+    @staticmethod
+    def _returns_for(tickers, lookback: int) -> Dict:
+        import consensus
+        from state_store import store
+        out = {}
+        for tk in tickers or []:
+            if not tk or tk in out:
+                continue
+            try:
+                bars = store.get_cached_ohlcv_bars(tk, "daily", limit=int(lookback) + 1)
+                out[tk] = consensus.log_returns({str(b.get("bar_date"))[:10]: b.get("close") for b in bars})
+            except Exception:
+                out[tk] = {}
+        return out
+
+    def _consensus_run(self, target, final_qualified, active_positions, with_corr=True):
+        import consensus
+        from config import SESSION_CONSENSUS as C
+        slot_rows = self._session_slot_rows(target, exclude_slot=self._slot)
+        slot_rows[self._slot] = self._current_slot_rows()
+        done = [x for x in self._session_scans(target) if x != self._slot] + [self._slot]
+        done.sort(key=lambda x: self._SLOT_ORDER.index(x) if x in self._SLOT_ORDER else 99)
+        cand = [s.get("ticker") for s in final_qualified][:60]
+        rets = self._returns_for(cand, C.get("corr_lookback", 60)) if with_corr else {}
+        held = self._returns_for([p.get("ticker") for p in (active_positions or [])], C.get("corr_lookback", 60)) if with_corr else {}
+        return consensus.decide(slot_rows, done, self._slot, final_qualified, rets, held, C)
+
+    def _consensus_preview(self, filtered, target, base_cap):
+        """觀察名單：不推正式訊號。存下通過全部關卡的候選（08:20 失敗時備援用），組出觀察名單文字。"""
+        from config import SESSION_CONSENSUS as C
+        from state_store import store
+        for s in filtered:
+            v = (getattr(self, "_sel", None) or {}).get(s.get("ticker"))
+            if v is not None and v["status"] is None:
+                v["status"] = "preview_ok"
+        try:
+            top = [dict(x) for x in filtered[: int(C.get("store_top", 30))]]
+            store.set_meta(f"session_cands:{target}:{self._slot}",
+                           {"at": datetime.now(timezone.utc).isoformat(), "bar_date": self._exp_bar_date,
+                            "base_cap": base_cap, "signals": top})
+        except Exception as e:
+            logger.warning(f"儲存觀察名單候選失敗（08:20 備援將無此時段資料）: {e}")
+        try:
+            _, records, summary = self._consensus_run(target, filtered, [], with_corr=False)
+            rows = sorted([r for r in records if r["final_ok"]],
+                          key=lambda r: (-r["k"], -(r["lcb"] if r["lcb"] is not None else (r["mean"] or 0))))[:8]
+            names = {s.get("ticker"): (s.get("name") or s.get("code")) for s in filtered}
+            lines = [f"{i + 1}. {names.get(r['ticker'], r['ticker'])}（{str(r['ticker']).split('.')[0]}）"
+                     f" 已合格 {r['k']}/{summary['m']} 次・平均 {r['mean']:.1f}" for i, r in enumerate(rows)]
+            self._preview_text = (f"👀 明日觀察名單（尚未定案；{self._SLOT_ZH.get(self._slot, self._slot) if self._slot in self._SLOT_ZH else '盤後 16:30'}，"
+                                  f"已完成 {summary['m']} 次掃描）\n" + ("\n".join(lines) if lines else "目前沒有合格候選")
+                                  + f"\n正式訊號於 08:20 依各次掃描綜合計算後推出。")
+        except Exception as e:
+            logger.warning(f"觀察名單計算失敗（不影響掃描）: {e}")
+        return []
+
+    def _consensus_pool(self, filtered, target, active_positions):
+        """08:20 定案：依穩健分數排序、去除出現次數不足／08:20 不合格／報酬相關過高者。上限與資金由後續流程處理。"""
+        try:
+            picked, records, summary = self._consensus_run(target, filtered, active_positions)
+        except Exception as e:
+            logger.error(f"綜合定案計算失敗，本次不發正式訊號（fail-closed）: {e}", exc_info=True)
+            try:
+                from telegram_bot import send_alert
+                send_alert(f"🛑 08:20 綜合定案計算失敗，本次不發正式訊號：{type(e).__name__}: {str(e)[:160]}", "error")
+            except Exception:
+                pass
+            return []
+        rec = {r["ticker"]: r for r in records}
+        pk = {s.get("ticker") for s in picked}
+        for s in filtered:
+            tk = s.get("ticker")
+            v = (getattr(self, "_sel", None) or {}).get(tk)
+            if tk not in pk and v is not None and v["status"] is None:
+                v["status"] = "cons_" + ((rec.get(tk) or {}).get("reason") or "other")
+        for s in picked:
+            c = s.get("consensus") or {}
+            s["reason_full"] = (s.get("reason_full") or "") + (
+                f"\n【綜合定案】{c.get('m')} 次掃描中 {c.get('k')} 次合格；平均 {c.get('mean')}±{c.get('se')}（標準誤）、"
+                f"穩健分數 {c.get('lcb')}（t 單尾 90% 信賴下界）"
+                + (f"；與 {c.get('max_corr_with')} 報酬相關 {c.get('max_corr')}" if c.get("max_corr") is not None else "")
+                + (f"；分數趨勢 {c.get('slope'):+.1f}／次" if c.get("slope") is not None else ""))
+        self._cons_pending = (target, records, summary)
+        return picked
+
+    def _consensus_finish(self, target, sent_signals, mode="final"):
+        """定案後留存（session_consensus）並組推播摘要。"""
+        self._cons_text = None
+        if not self._cons_pending:
+            return
+        import consensus
+        from state_store import store
+        _t, records, summary = self._cons_pending
+        sent = [s.get("ticker") for s in sent_signals or []]
+        picked = [r["ticker"] for r in records if r["eligible"]]
+        consensus.save(target, mode, records, summary, picked, sent)
+        try:
+            store.set_meta(f"consensus_done:{target}", {"at": datetime.now(timezone.utc).isoformat(), "mode": mode,
+                                                        "sent": sent, "summary": summary})
+        except Exception as e:
+            logger.warning(f"寫入定案完成標記失敗: {e}")
+        w = summary.get("kendall_w")
+        self._cons_text = (f"🧮 綜合定案（{'備援：' if mode != 'final' else ''}{summary.get('m')} 次掃描：{'、'.join(summary.get('slots_done') or [])}）\n"
+                           f"候選 {summary.get('candidates')} 檔 → 符合一致性 {summary.get('eligible')} 檔 → 去除高相關後 {summary.get('picked')} 檔 → 推出 {len(sent)} 檔"
+                           + (f"\n掃描間排名一致性 Kendall W＝{w}（{summary.get('w_n')} 檔）{'，⚠️ 這次排名不穩定' if w is not None and w < 0.5 else ''}" if w is not None else "")
+                           + (f"\n推出訊號的有效獨立部位數 ≈ {summary.get('effective_n')}（平均相關 {summary.get('mean_pair_corr')}）" if summary.get("effective_n") is not None else ""))
+        self._cons_pending = None
+
     def _session_note_delivered(self, deliveries: Dict):
         """把 Telegram 是否送達記進這個交易時段的已推清單（22:00 補標影子資料的送達狀態用）。"""
         try:
@@ -661,7 +828,22 @@ class TWScanEngine:
             logger.info(f"run_daily_scan: 交易時段 {_target} 已推 {_sent_n} 檔，合計上限 {2 * _base_cap}，"
                         f"本次上限由 {signal_cap} 降為 {_sess_left}")
             signal_cap = _sess_left
-        final_signals = filtered[:signal_cap]
+        # ★ 2026-11-30 08:20 綜合定案（docs/design/SESSION_CONSENSUS_0820_1130.md）：
+        # preview（16:30／18:30／22:00／06:00）只產生觀察名單；final（08:20）依各次掃描的穩健分數與報酬相關定案。
+        self._preview_text = None
+        self._cons_pending = None
+        _role = self._consensus_role()
+        if _role == "final" and not hc_mode:
+            # 08:20 是這個交易時段唯一一次正式推送：上限＝時段合計（2 × 單次上限，與原本 16:30＋08:20 兩次總量相同），
+            # 仍受剩餘持倉名額限制。
+            signal_cap = min(remaining_slots, _sess_left)
+            logger.info(f"run_daily_scan: 08:20 綜合定案，本次上限 {signal_cap}（時段合計剩 {_sess_left}、持倉名額剩 {remaining_slots}）")
+        _pool = filtered
+        if _role == "preview":
+            _pool = self._consensus_preview(filtered, _target, _base_cap)
+        elif _role == "final":
+            _pool = self._consensus_pool(filtered, _target, active_positions)
+        final_signals = _pool[:signal_cap]
         self._sel_mark(final_signals, "cap_cut")
         # ★ 新增：2026-10-28——資金上限：所有追蹤部位的進場成本合計不得超過帳戶資金。
         # ★ 2026-11-13（外部審查 P0）fail-closed：見 _cash_risk_fit()。這道檢查出錯時不得照常發訊號。
@@ -745,6 +927,7 @@ class TWScanEngine:
         final_signals = self._persist_final_signals(final_signals)
         self._sel_mark(final_signals, "db_unsaved")
         self._sel_flush(run_id, _target, filtered)
+        self._consensus_finish(_target, final_signals, mode="final")
         # ★ 2026-11-29：記錄這個交易時段已推過的訊號（後續掃描只補發、合計上限、分數下修提醒都靠它）
         if not _sess.get("_read_error"):
             for _s in final_signals:
@@ -762,6 +945,10 @@ class TWScanEngine:
             "run_id":        run_id,
             "errors_detail": err_detail if error_count else None,   # 無錯誤存 NULL、不存空殼
         }
+        if self._preview_text:
+            stats["preview_text"] = self._preview_text
+        if getattr(self, "_cons_text", None):
+            stats["consensus_text"] = self._cons_text
         store.save_scan_history(stats)
         try:
             _stale = int(self._pre.get("stale_skipped", 0))
@@ -833,6 +1020,7 @@ class TWScanEngine:
             f"  發現：{len(all_signals)} → 篩選後：{len(final_signals)}\n"
             f"  耗時：{stats['duration_sec']} 秒"
         )
+        self._session_scan_done(_target, run_id)
         try:   # ★ 2026-11-29：每個排程時段的完成標記（各時段看門狗用）
             store.set_meta(f"scan_slot_done:{datetime.now(timezone(timedelta(hours=8))).strftime('%Y-%m-%d')}:{self._slot}",
                            {"at": datetime.now(timezone.utc).isoformat(), "run_id": run_id,
@@ -840,6 +1028,76 @@ class TWScanEngine:
         except Exception as e:
             logger.warning(f"寫入掃描時段完成標記失敗: {e}")
         return stats
+
+    def run_consensus_fallback(self) -> Optional[Dict]:
+        """★ 2026-11-30：08:20 綜合定案沒有完成時（08:55 檢查），用已存的最近一次觀察名單候選（優先 06:00）定案。
+        不重新掃描、不抓新行情；風控閘門、名額、資金、風險上限照舊。沒有任何已存候選就不推並告警（不用舊資料硬湊）。"""
+        from config import SESSION_CONSENSUS as C
+        from state_store import store
+        if not C.get("enabled"):
+            return None
+        target = self.target_session()
+        if store.get_meta(f"consensus_done:{target}"):
+            return None
+        if not self._scan_lock.acquire(blocking=False):
+            logger.warning("08:20 定案備援：掃描仍在進行中，交由該掃描完成定案")
+            return None
+        try:
+            self._mode, self._slot = "addon", C.get("final_slot", "0820")
+            src, cands = None, None
+            for sl in (C.get("fallback_slot", "0600"), "2200", "1830", "1630"):
+                c = store.get_meta(f"session_cands:{target}:{sl}")
+                if c and c.get("signals") is not None:
+                    src, cands = sl, c
+                    break
+            from telegram_bot import send_alert
+            if not cands:
+                send_alert(f"🛑 08:20 綜合定案沒有完成，也沒有可用的觀察名單資料（{target}），今天不推正式訊號", "error")
+                return {"ok": False, "reason": "no_candidates"}
+            gate = self._risk_gate(store)
+            st, pending = store.read_pending_signals()
+            if gate["skip"] or st != "ok":
+                send_alert("🛑 08:20 定案備援：風控閘門未通過或持倉讀不到，今天不推正式訊號\n" + "\n".join(gate["msgs"]), "warning")
+                return {"ok": False, "reason": "risk_gate"}
+            held = {p.get("ticker") for p in pending}
+            qualified = [x for x in (cands.get("signals") or []) if x.get("ticker") not in held]
+            self._exp_bar_date = cands.get("bar_date")
+            self._sel = {x.get("ticker"): {"raw": x.get("score"), "status": None, "sig": x} for x in qualified}
+            self._sel_live = set(self._sel)
+            self._cons_pending = None
+            picked = self._consensus_pool(qualified, target, pending)
+            sess = self._session_state(store, target)
+            base = int(cands.get("base_cap") or 0)
+            from config import MAX_SIMULTANEOUS_POSITIONS
+            cap = 0 if sess.get("_read_error") else max(0, min(2 * base - len(sess.get("tickers") or {}),
+                                                              MAX_SIMULTANEOUS_POSITIONS - len(pending)))
+            final, err = self._cash_risk_fit(picked[:cap], pending)
+            final = [] if err else final
+            run_id = f"fb{src}-{datetime.now(timezone(timedelta(hours=8))).strftime('%Y%m%d-%H%M%S')}"
+            for x in final:
+                x["scan_run_id"], x["scan_slot"], x["target_session"] = run_id, f"fallback_{src}", target
+            final = self._persist_final_signals(final)
+            if not sess.get("_read_error"):
+                for x in final:
+                    sess["tickers"][x.get("ticker")] = {"score": x.get("score"), "slot": f"fallback_{src}",
+                                                        "name": x.get("name") or x.get("code")}
+                self._session_save(store, target, sess)
+            try:
+                import shadow
+                shadow.mark_sent([x.get("ticker") for x in final], bar_date=self._exp_bar_date)
+            except Exception as e:
+                logger.warning(f"備援 mark_sent: {e}")
+            self._consensus_finish(target, final, mode=f"fallback_{src}")
+            stats = {"scanned": len(qualified), "duration_min": 0, "run_id": run_id,
+                     "consensus_text": (self._cons_text or "") + f"\n⚠️ 08:20 掃描未完成，本次以 {src} 已存候選備援定案（行情同前一交易日收盤）"}
+            self._push_premarket(final, stats, slot=self._slot)
+            return {"ok": True, "source": src, "sent": len(final)}
+        except Exception as e:
+            logger.error(f"run_consensus_fallback: {e}", exc_info=True)
+            return {"ok": False, "reason": str(e)[:120]}
+        finally:
+            self._mode, self._slot = "close", "1630"
+            self._scan_lock.release()
 
     @staticmethod
     def _score_drop_reminders(sess: Dict, all_signals: List[Dict], scanned_ok: set) -> List[Dict]:
@@ -1945,6 +2203,11 @@ class TWScanEngine:
             reminders = reminders or []
             names = "、".join(f"{x.get('name') or x.get('code')}" for x in signals[:8])
             _zh = self._SLOT_ZH.get(slot, slot)
+            from config import SESSION_CONSENSUS as _SC
+            if _SC.get("enabled") and slot == _SC.get("preview_push_slot") and stats.get("preview_text"):
+                send_alert(stats["preview_text"], "info")
+            if stats.get("consensus_text"):
+                send_alert(stats["consensus_text"], "info")
             if reminders:
                 send_alert("📉 稍早已推訊號的更新（不撤回，供你進場前參考）\n" + "\n".join(
                     f"・{r.get('name') or r.get('ticker')}：{r['why']}" for r in reminders[:10]), "info")
