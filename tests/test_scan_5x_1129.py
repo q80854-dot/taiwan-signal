@@ -63,6 +63,8 @@ def env(monkeypatch):
         return st, [r for r in rows if str(r.get("ticker", "")).startswith(_PFX)]
     monkeypatch.setattr(store, "read_pending_signals", _read)
 
+    import config
+    monkeypatch.setitem(config.SESSION_CONSENSUS, "enabled", False)   # 這組測試驗「每次掃描直接推送」舊路徑；綜合定案見 test_consensus_1130
     eng = TWScanEngine()
     eng.signals_today = []
 
@@ -87,7 +89,10 @@ def env(monkeypatch):
     today = datetime.now(_TPE).strftime("%Y-%m-%d")
     with store._conn() as conn:
         conn.execute("DELETE FROM signals WHERE ticker LIKE ?", (_PFX + "%",))
-    for k in (f"session_sent:{_TARGET}", "premarket_sent_date", "addon_sent_date:1830", "addon_sent_date:2200",
+    for k in (f"session_sent:{_TARGET}", f"session_scans:{_TARGET}", f"consensus_done:{_TARGET}",
+              *[f"session_cands:{_TARGET}:{x}" for x in ("1630", "1830", "2200", "0600")],
+              "addon_sent_date:0600", "addon_sent_date:0820",
+              "premarket_sent_date", "addon_sent_date:1830", "addon_sent_date:2200",
               f"scan_slot_done:{today}:1630", f"scan_slot_done:{today}:1830", f"scan_slot_done:{today}:2200"):
         try:
             store.set_meta(k, None)

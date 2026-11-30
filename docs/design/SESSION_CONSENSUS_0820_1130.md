@@ -1,5 +1,9 @@
 # 5 次掃描「08:20 綜合定案」設計（2026-11-30）
 
+> **實作狀態**：已實作（`consensus.py`、`scanner.py` 的 `_consensus_*`／`run_consensus_fallback`、`app.job_consensus_fallback`）。
+> **測試**：`tests/test_consensus_1130.py`。
+> **參數**：`config.SESSION_CONSENSUS`，版本號 `cf44064008e8`。
+
 > **使用者決定（2026-11-30）**
 > - 「5 到 6 次掃描結果要用分析的方式算出來，而不是隨機亂湊，這樣的數據結果比較穩定。」
 > - 定案時間：**08:20 綜合定案**（進場本來就是隔天 09:00 開盤，08:20 才定案不影響進場價）。

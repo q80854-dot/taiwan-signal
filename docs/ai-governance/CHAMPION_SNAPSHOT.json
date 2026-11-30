@@ -1,5 +1,5 @@
 {
-  "config_hash": "e03eea9b58e3d30c200893df0c232c8c447aeabef8aade6e4f2d508e1cccf810",
+  "config_hash": "cf44064008e8013d5557d1e50ee577d20c973e092968b6bcc60c4393e8476245",
   "constants": {
     "CIRCUIT_BREAKER": {
       "foreign_sell_caution": -50000000000.0,
@@ -98,6 +98,19 @@
     "MAX_RISK_PER_TRADE": 0.02,
     "MAX_SIMULTANEOUS_POSITIONS": 5,
     "MIN_COMMISSION": 1,
+    "SESSION_CONSENSUS": {
+      "conf": 0.9,
+      "corr_lookback": 60,
+      "corr_max": 0.7,
+      "corr_min_overlap": 40,
+      "enabled": true,
+      "fallback_slot": "0600",
+      "final_slot": "0820",
+      "min_ratio": 0.6,
+      "min_scans": 3,
+      "preview_push_slot": "2200",
+      "store_top": 30
+    },
     "SHARES_PER_LOT": 1000,
     "SHORT_BORROW_ANNUAL": 0.04,
     "SHORT_EXECUTABLE": true,
@@ -172,7 +185,7 @@
     },
     "YIELD_ANOMALY_PCT": 15.0
   },
-  "frozen_at": "2026-11-29",
+  "frozen_at": "2026-11-30",
   "note": "此為 Champion 正式策略/風控常數的凍結快照。要更新，須有意識地改 config 常數並經使用者核准後重新產生本檔（python scripts/freeze_champion.py）。",
-  "strategy_version": "champion-e03eea9b58e3"
+  "strategy_version": "champion-cf44064008e8"
 }

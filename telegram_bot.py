@@ -563,6 +563,9 @@ def send_daily_report(signals: List[Dict], market_overview: Dict, scan_stats: Di
         f"━━━━━━━━━━━━━━━━━\n"
         f"⏱ 耗時 {scan_stats.get('duration_min',0):.1f} 分鐘"
     )
+    # ★ 2026-11-30 08:20 綜合定案：盤後只產生觀察名單，正式訊號 08:20 才推
+    if scan_stats.get("preview_text"):
+        msg += "\n━━━━━━━━━━━━━━━━━\n" + scan_stats["preview_text"]
 
     if signals:
         full_list = "\n".join(

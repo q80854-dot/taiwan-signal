@@ -42,6 +42,17 @@ EVENT_EXDIV_BLOCK_UNIT      = "trading_days"
 # 22:00 沒有完成時，隔天 06:00 掃描代寫（sample_slot="0600_fallback"）。
 SHADOW_SAMPLE_SLOT          = os.getenv("SHADOW_SAMPLE_SLOT", "2200")
 
+# ★ 2026-11-30 使用者核准：5 次掃描「08:20 綜合定案」（設計與逐項出處：docs/design/SESSION_CONSENSUS_0820_1130.md）。
+# 16:30／18:30／22:00／06:00 只產生觀察名單；08:20 依各次分數的 t 信賴下界（穩健分數）排序、至少 min_scans 次合格
+# （且 ≥ min_ratio × 已完成次數）、08:20 仍合格，再以近 corr_lookback 日報酬相關 > corr_max 去除同漲同跌，才推正式訊號。
+# min_scans、corr_max 為設計參數（尚未經資料驗證），列入 _TRACKED，改動須經核准。enabled=False 即恢復每次掃描直接推送。
+SESSION_CONSENSUS = {
+    "enabled": True, "final_slot": "0820", "fallback_slot": "0600",
+    "min_scans": 3, "min_ratio": 0.6, "conf": 0.90,
+    "corr_max": 0.7, "corr_lookback": 60, "corr_min_overlap": 40,
+    "preview_push_slot": "2200", "store_top": 30,
+}
+
 # ★ 2026-11-12 LIVE13 計分面（使用者核准「一和二可以做」）：現金殖利率異常上限。台股正常現金
 # 殖利率罕見 >15%，超過多為資料問題（除權息基準／面額變更／拆分／幣別／單位錯置）。
 # 未通過核對的異常值不得拿來加分：fund_score._valuation 視同無殖利率（不加分、不入滿分），
