@@ -132,3 +132,19 @@
 
 ## 重現方式
 分析程式：`research/daily_selection_1129/s5_loss_attribution.py`
+
+## 附錄：依據與出處（2026-11-30 補）
+
+> 使用者要求：「分析的依據要有來源。」下表逐項標明每個數字屬於哪一類依據。
+
+| 本報告的數字 | 依據類別 | 公式／做法 | 出處 |
+|---|---|---|---|
+| 三段拆解（大盤／策略篩選／最後挑選） | 資料計算（同日對照拆解） | 實際 R ＝ 同日隨機對照平均 ＋（同日候選池平均 − 同日隨機對照平均）＋（實際 − 同日候選池平均）；三項相加恆等於實際值 | 概念類比績效歸因的「配置／選股」拆解：Brinson, G. P., Hood, L. R. & Beebower, G. L. (1986). Determinants of portfolio performance. *Financial Analysts Journal*, 42(4), 39–44。本報告的版本以同日隨機對照組當基準，是依資料設計的拆解，不是 Brinson 原式 |
+| 扣除大盤後每筆 R 的 95% CI | 統計學（bootstrap） | 27 筆有放回重抽 5,000 次 | Efron, B. (1979). *Annals of Statistics*, 7(1), 1–26 |
+| 停損 1.39R 的拆解（跳空穿越、成本、進場跳空） | 資料計算（會計恆等式） | 進場跳空 ＝（規劃進場價 − 實際開盤成交價）÷ 1R；跳空穿越 ＝（出場價 − 停損價）÷ 1R；成本 ＝ 淨 R − 毛 R。四項相加恆等於實際 R | 成本參數：`config.COMMISSION_RATE`、`TAX_RATE_SELL`、`SLIPPAGE_RATE`（券商實際費率，見決策紀錄 TS-COST-LINEAGE-1113） |
+| R 的定義 | 交易學慣用量尺 | R ＝ 報酬 ÷ 規劃風險（進場價 − 停損價） | Tharp, V. K. (2008). *Trade Your Way to Financial Freedom* (2nd ed.). McGraw-Hill |
+| 最大有利／不利波動（MFE／MAE） | 交易學 | 持有期間對進場價的最大有利、不利變動（以 R 計） | Sweeney, J. (1996). *Maximum Adverse Excursion: Analyzing Price Fluctuations for Trading Management*. Wiley |
+| 同日連動（ICC 0.08、設計效應 4.8） | 統計學（抽樣） | 同 `DAILY_SELECTION_STUDY_1129.md` 附錄 | Shrout & Fleiss (1979)；Kish (1965) |
+| 特徵百分位與其 95% CI | 資料計算＋bootstrap | 推出股票在同日候選池的百分位（並列取中點），bootstrap 4,000 次 | Efron (1979) |
+| 每日 IC（ATR 等） | 統計學 | 同 `DAILY_SELECTION_STUDY_1129.md` 附錄 | Spearman (1904)；Grinold & Kahn (2000) |
+| 「每筆股數約減 28%」（選項 3） | 數學（比例換算） | 若實際每筆停損 1.39R，要讓實際風險回到設定值，股數乘 1／1.39 ≈ 0.72，即減少約 28% | — |

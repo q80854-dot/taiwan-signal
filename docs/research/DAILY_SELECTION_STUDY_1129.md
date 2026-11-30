@@ -239,3 +239,30 @@ FDR q<0.10 的特徵有 0 個，Bonferroni p<0.05 的也是 0 個。
 2. 合格池篩選：`kind=='candidate' & direction=='buy' & score>=75 & f_weekly_bias=='bullish'`。
 3. 依序執行第二節的各項方法。
 4. 亂數種子固定為 20261129、42、3、5、7、11。
+
+## 附錄：依據與出處（2026-11-30 補）
+
+> 使用者要求：「分析的依據要有來源——是依數據分析、數學公式、經濟學公式還是統計學公式，都要有依據。」
+> 下表逐項標明每個數字屬於哪一類依據。「資料計算」＝直接用影子資料算出的描述性數字，沒有模型假設；其他類別附公式與原始文獻。
+
+| 本報告的數字 | 依據類別 | 公式／做法 | 出處 |
+|---|---|---|---|
+| 平均 R、勝率、出場分布、每日檔數 | 資料計算 | 算術平均、比例 | — |
+| R（以風險為單位的報酬） | 交易學慣用量尺 | R ＝（出場價 − 進場價）÷（進場價 − 停損價）；本系統單次出場 R 已扣手續費、證交稅、滑價（`shadow._shadow_staged_pnl_factory`） | Tharp, V. K. (2008). *Trade Your Way to Financial Freedom* (2nd ed.). McGraw-Hill |
+| 每日 Spearman IC | 統計學（等級相關） | ρ ＝ 1 − 6Σd²／[n(n²−1)]，每天計算一次再取平均 | Spearman, C. (1904). The proof and measurement of association between two things. *American Journal of Psychology*, 15(1), 72–101；IC 用於選股評估：Grinold, R. & Kahn, R. (2000). *Active Portfolio Management* (2nd ed.). McGraw-Hill |
+| 95% 信賴區間（日 iid bootstrap） | 統計學（重抽樣） | 以「交易日」為單位有放回重抽 5,000 次，取 2.5%／97.5% 分位數 | Efron, B. (1979). Bootstrap methods: another look at the jackknife. *Annals of Statistics*, 7(1), 1–26 |
+| 95% 信賴區間（移動區塊 bootstrap，區塊 5 日） | 統計學（相依資料重抽樣） | 依日期排序後，以連續 5 日為一區塊重抽，保留相鄰交易日的相關性（持有期重疊） | Künsch, H. R. (1989). The jackknife and the bootstrap for general stationary observations. *Annals of Statistics*, 17(3), 1217–1241 |
+| 每 +10 分的 R 變化（日固定效果 OLS） | 計量經濟學（面板資料） | Rᵢₜ ＝ αₜ ＋ β·分數ᵢₜ ＋ εᵢₜ，αₜ 為每日固定效果（扣掉當天大盤） | Wooldridge, J. M. (2010). *Econometric Analysis of Cross Section and Panel Data* (2nd ed.). MIT Press |
+| 以日期分群的穩健標準誤 | 計量經濟學 | 同一天的殘差允許相關（cluster-robust 變異數估計） | Liang, K.-Y. & Zeger, S. L. (1986). *Biometrika*, 73(1), 13–22；Cameron, A. C. & Miller, D. L. (2015). A practitioner's guide to cluster-robust inference. *Journal of Human Resources*, 50(2), 317–372 |
+| 勝率～分數（Logistic 迴歸、勝算比） | 統計學 | logit P(勝) ＝ β₀ ＋ β₁·分數；勝算比 ＝ exp(10·β₁) | Cox, D. R. (1958). The regression analysis of binary sequences. *JRSS B*, 20(2), 215–242 |
+| 勝率的 Wilson 區間 | 統計學 | (p̂ ＋ z²/2n ± z√[p̂(1−p̂)/n ＋ z²/4n²]) ／ (1 ＋ z²/n) | Wilson, E. B. (1927). *JASA*, 22(158), 209–212 |
+| 每天取前 k 檔 vs 隨機（p 值） | 統計學（置換檢定） | 每天從同日合格池隨機抽 k 檔，重複 4,000 次，看實際「前 k 平均」在隨機分布中的位置 | Fisher, R. A. (1935). *The Design of Experiments*. Oliver & Boyd；Good, P. (2005). *Permutation, Parametric and Bootstrap Tests of Hypotheses* (3rd ed.). Springer |
+| 57 個特徵的 FDR q 值 | 統計學（多重比較） | Benjamini–Hochberg 程序 | Benjamini, Y. & Hochberg, Y. (1995). *JRSS B*, 57(1), 289–300 |
+| Bonferroni 校正 | 統計學（多重比較） | p × 檢定次數 | Dunn, O. J. (1961). Multiple comparisons among means. *JASA*, 56(293), 52–64 |
+| Holm 校正（第五節計畫） | 統計學（多重比較） | 由小到大逐步校正 | Holm, S. (1979). *Scandinavian Journal of Statistics*, 6(2), 65–70 |
+| Walk-forward 樣本外 | 量化研究方法 | 每個測試日只用它之前的資料決定特徵與方向 | Pardo, R. (2008). *The Evaluation and Optimization of Trading Strategies* (2nd ed.). Wiley |
+| 組內相關 ICC、設計效應、有效樣本 | 統計學（抽樣） | 單因子 ANOVA 估 ICC(1)（組大小不等時用調整後平均組大小 n₀）；設計效應 ＝ 1 ＋ (m−1)·ICC；有效樣本 ＝ n ÷ 設計效應 | Shrout, P. E. & Fleiss, J. L. (1979). *Psychological Bulletin*, 86(2), 420–428；Kish, L. (1965). *Survey Sampling*. Wiley |
+| 需要多少交易日（檢定力） | 統計學 | n ＝ ((z₀.₉₇₅ ＋ z₀.₈)·σ／δ)²，α＝0.05 雙尾、檢定力 80% | Cohen, J. (1988). *Statistical Power Analysis for the Behavioral Sciences* (2nd ed.). Erlbaum |
+| Deflated Sharpe Ratio（第五節門檻） | 量化金融 | 扣除多次試驗與非常態後的夏普值顯著性 | Bailey, D. H. & López de Prado, M. (2014). The deflated Sharpe ratio. *Journal of Portfolio Management*, 40(5), 94–107 |
+
+**限制**：所有公式都用在同一份 36 個交易日、單一弱勢行情的資料上。公式本身是公認方法，但結論的適用範圍受資料限制（見第六節）。
