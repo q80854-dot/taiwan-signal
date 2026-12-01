@@ -210,6 +210,31 @@ def _stable_start(start: Optional[str], ttl: int) -> Optional[str]:
     return start[:8] + "01"           # YYYY-MM-DD → YYYY-MM-01
 
 
+# ★ 2026-12-01：免費（register）等級的 token 查「全市場」（不帶 data_id）的個股資料集會被拒：
+# status 400「Your level is register. Please update your user level」。這是帳號等級限制、不是暫時故障；
+# 記下來 7 天內不再對該資料集發全市場查詢（存資料庫，重啟後仍記得），避免每次重啟都多一筆失敗、
+# 讓健檢顯示「FinMind 成功率偏低」。使用者若換成贊助等級 token，7 天後自動再試（或清掉 meta 立即生效）。
+_LEVEL_DENY_SEC = 7 * 86400
+_level_denied: Dict[str, float] = {}
+
+
+def level_denied(dataset: str) -> bool:
+    """這個資料集的全市場查詢是否因帳號等級被拒（7 天內）。"""
+    if dataset not in _level_denied:
+        try:
+            _level_denied[dataset] = float(_pget(f"fm:level_denied:{dataset}") or 0)
+        except Exception:
+            _level_denied[dataset] = 0.0
+    return time.time() < _level_denied[dataset]
+
+
+def _mark_level_denied(dataset: str):
+    until = time.time() + _LEVEL_DENY_SEC
+    _level_denied[dataset] = until
+    _pset(f"fm:level_denied:{dataset}", str(until))
+    logger.info(f"FinMind {dataset} 全市場查詢：帳號等級不支援（register），{_LEVEL_DENY_SEC // 86400} 天內不再嘗試")
+
+
 def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = None,
            end: Optional[str] = None, ttl: Optional[int] = None, force: bool = False) -> Dict:
     """→ {rows, ok, stale, fetched_at, error}。永遠回傳 dict，不丟例外。"""
@@ -236,6 +261,8 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
 
     if time.time() < _blocked_until:
         return fallback("FinMind 暫停請求中（額度或維護）")
+    if not data_id and level_denied(dataset):
+        return fallback("帳號等級不支援全市場查詢（register），近 7 天內被拒過，不再嘗試")
     if budget_left() <= 0:
         return fallback("本小時 FinMind 額度已用到保護線，改用快取")
     params = {"dataset": dataset}
@@ -292,6 +319,8 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
                 _blocked_until = time.time() + 300      # 帶 token 與免登入都被拒＝額度真的用完，暫停 5 分鐘（寫進 DB，重啟也記得）
                 _pset("fm:blocked_until", str(_blocked_until))
                 return fallback(f"HTTP {r.status_code} status {st} {msg}")
+            if not data_id and "level" in msg.lower():
+                _mark_level_denied(dataset)
             return fallback(f"status {st} {msg}")
         except Exception as e:   # 逾時、連線中斷、非 JSON（只記例外類型，避免把含 token 的網址寫進日誌）
             last = f"{type(e).__name__}"

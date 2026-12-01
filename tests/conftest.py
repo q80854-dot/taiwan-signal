@@ -39,6 +39,7 @@ def _reset_twse_www_cooldown():
         finmind_data._cache.clear()
         finmind_data._calls.clear()
         finmind_data._boot_loaded = True          # 不從測試資料庫載回上一個測試留下的暫停狀態
+        finmind_data._level_denied.clear()
     except Exception:
         pass
     yield

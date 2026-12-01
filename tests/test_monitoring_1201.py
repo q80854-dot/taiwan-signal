@@ -149,3 +149,72 @@ def test_plan_limited_host_not_a_health_warning(monkeypatch):
         sh.record("https://api.finmindtrade.com/api/v4/data", False, 100, code=402)
     level, msg = sh.summary()
     assert level == "warn" and "FinMind" in msg                          # 其他來源額度用完照舊提醒
+
+
+# ───────── 12/01 19:17 留意通知的三項修正 ─────────
+def test_finmind_level_denied_allmarket_not_retried(monkeypatch):
+    import finmind_data as fd
+    from state_store import store
+    calls = []
+
+    class R:
+        status_code = 400
+        def json(self): return {"status": 400, "msg": "Your level is register. Please update your user level."}
+    ds = "TaiwanStockShareholding"
+
+    def fake_get(*a, **k):
+        p = k.get("params") or {}
+        if p.get("dataset") == ds:                                       # 只計本資料集（避免其他背景請求干擾）
+            calls.append(p.get("data_id"))
+        return R()
+    monkeypatch.setattr(fd.requests, "get", fake_get)
+    monkeypatch.setattr(fd, "TOKEN", "")
+    try:
+        r1 = fd.fm_get(ds, None, "2026-12-01", "2026-12-01", force=True)
+        assert len(calls) == 1 and fd.level_denied(ds) and "level" in (r1["error"] or "")
+        r2 = fd.fm_get(ds, None, "2026-12-01", "2026-12-01", force=True)
+        assert len(calls) == 1 and "帳號等級" in r2["error"]                # 不再打
+        fd._level_denied.clear()
+        assert fd.level_denied(ds)                                       # 存在資料庫，重啟後仍記得
+        fd.fm_get(ds, "2330", "2026-12-01", "2026-12-01", force=True)
+        assert len(calls) == 2                                           # 帶代號的單檔查詢不受影響
+    finally:
+        store.set_meta(f"fm:level_denied:{ds}", "0")
+        fd._level_denied.clear()
+
+
+def test_inst_crosscheck_skipped_when_level_denied(monkeypatch):
+    import data_fetcher as df
+    import finmind_data as fd
+    monkeypatch.setattr(fd, "level_denied", lambda ds: True)
+    monkeypatch.setattr(df, "_inst_fm", lambda d: (_ for _ in ()).throw(AssertionError("不該查 FinMind")))
+    assert df.inst_crosscheck(object()) is None
+
+
+def test_material_news_ok_flag_after_fresh_restart(monkeypatch):
+    import fundamentals as fu
+    monkeypatch.setattr(fu, "_fetch_material_news_map", lambda: ({"2330": [{"date": "x", "subject": "y"}]}, True))
+    for k in ("material_news_risk_map", "material_news_fetch_ok", "material_news_recent_fail"):
+        fu._cache.pop(k, None)
+    assert fu.material_news_fetch_ok() is False                          # 還沒人抓過
+    items = health.check_fundamentals()
+    it = next(i for i in items if i["name"] == "重大訊息（僅上市）")
+    assert it["status"] == "ok"                                          # 健檢先抓再讀旗標，不再誤報
+    fu._cache.pop("material_news_fetch_ok", None)
+    assert fu.material_news_fetch_ok() is True                           # 旗標快取先到期也不誤判
+
+
+def test_scan_timeout_late_result_is_collected(monkeypatch):
+    import scanner as sc
+    eng = sc.TWScanEngine.__new__(sc.TWScanEngine)
+    monkeypatch.setattr(sc.TWScanEngine, "_SCAN_SINGLE_TIMEOUT_SEC", 0.1)
+    monkeypatch.setattr(eng, "_scan_single", lambda tk, *a: time.sleep(0.3) or {"ticker": tk, "score": 70})
+    eng._late_futs = {}
+    try:
+        eng._scan_single_with_timeout("5452.TWO", {}, None, None, None, None)
+        assert False, "應該逾時"
+    except Exception as e:
+        assert type(e).__name__ == "TimeoutError"
+    assert list(eng._late_futs) == ["5452.TWO"]
+    got = eng._collect_late_results(deadline_sec=2)
+    assert got == {"5452.TWO": {"ticker": "5452.TWO", "score": 70}}

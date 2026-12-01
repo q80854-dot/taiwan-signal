@@ -1370,6 +1370,8 @@ def material_news_fetch_ok() -> bool:
     fetch_material_news_risk_map() 之前保守回傳 False（視為「不確定」，
     跟 fetch_market_regime() 保守失敗的設計原則一致）。"""
     c = _cache_get("material_news_fetch_ok")
+    if c is None and _cache_get("material_news_risk_map") is not None:
+        return True          # 結果快取還在（代表上次抓取成功），只是旗標的快取先到期
     return bool(c) if c is not None else False
 
 

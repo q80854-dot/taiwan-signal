@@ -635,6 +635,7 @@ class TWScanEngine:
         all_signals   = []
         scanned_count = 0
         error_count   = 0
+        self._late_futs = {}
         scanned_ok    = set()      # ★ 2026-11-29：確實掃描成功（非逾時／錯誤）的標的，分數下修提醒只對這些判斷
         # ★ 2026-11-12 掃描錯誤逐類別明細（LIVE14 缺口補齊）：按類型（逾時/例外類名）與市場
         # （上市/上櫃）聚計、記受影響標的（上限 30 檔）——健檢可逐類別呈現，不再只有總數。
@@ -720,6 +721,28 @@ class TWScanEngine:
             # yfinance/pandas 呼叫產生的暫時物件，降低 512MB 方案上長時間
             # 掃描（30+ 分鐘、1000+ 檔）累積的記憶體壓力。
             gc.collect()
+
+        # ★ 2026-12-01：逾時標的的晚到結果（見 _scan_single_with_timeout）
+        if self._late_futs:
+            recovered = self._collect_late_results()
+            for tk, sig in recovered.items():
+                if sig:
+                    all_signals.append(sig)
+                scanned_count += 1
+                scanned_ok.add(tk)
+                error_count -= 1
+                err_detail["timeout"] = max(0, err_detail.get("timeout", 0) - 1)
+                mk = "上櫃" if str(tk).endswith(".TWO") else ("上市" if str(tk).endswith(".TW") else "其他")
+                if err_detail["by_market"].get(mk):
+                    err_detail["by_market"][mk] -= 1
+                    if not err_detail["by_market"][mk]:
+                        err_detail["by_market"].pop(mk)
+                if tk in err_detail["tickers"]:
+                    err_detail["tickers"].remove(tk)
+            err_detail["late_recovered"] = len(recovered)
+            logger.info(f"逾時晚到結果回收：{len(self._late_futs)} 檔逾時，{len(recovered)} 檔在寬限 {self._LATE_GRACE_SEC} 秒內完成並納入"
+                        + (f"（{'、'.join(recovered)}）" if recovered else ""))
+            self._late_futs = {}
 
         # 影子追蹤：記錄所有候選與對照組（學習資料），再決定是否真的往下產生實際訊號
         try:
@@ -1542,11 +1565,35 @@ class TWScanEngine:
         finally:
             executor.shutdown(wait=False)
 
+    # ★ 2026-12-01：逾時的那幾檔，掃描結束時再等一下它們「晚到的結果」（同一次執行，不重跑、沒有重複副作用）。
+    # 12/01 18:30 掃描 3 檔逾時，日誌顯示都在 25 秒上限後 3～12 秒內算完，結果卻被丟掉。
+    _LATE_GRACE_SEC = 45
+
     def _scan_single_with_timeout(self, ticker, market_overview, fetch_tf, fetch_inst, gen_signal, get_info) -> Optional[Dict]:
-        return self._call_with_timeout(
-            self._SCAN_SINGLE_TIMEOUT_SEC, self._scan_single,
-            ticker, market_overview, fetch_tf, fetch_inst, gen_signal, get_info,
-        )
+        executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        try:
+            future = executor.submit(self._scan_single, ticker, market_overview, fetch_tf, fetch_inst, gen_signal, get_info)
+            try:
+                return future.result(timeout=self._SCAN_SINGLE_TIMEOUT_SEC)
+            except concurrent.futures.TimeoutError:
+                late = getattr(self, "_late_futs", None)
+                if late is not None:
+                    late[ticker] = future
+                raise
+        finally:
+            executor.shutdown(wait=False)
+
+    def _collect_late_results(self, deadline_sec: Optional[float] = None) -> Dict[str, Optional[Dict]]:
+        """回收逾時標的的晚到結果：在總共 deadline_sec 秒內等它們完成。回傳 {ticker: 訊號或 None}（只含成功完成的）。"""
+        late = getattr(self, "_late_futs", None) or {}
+        end = time.time() + (self._LATE_GRACE_SEC if deadline_sec is None else deadline_sec)
+        out = {}
+        for tk, fut in list(late.items()):
+            try:
+                out[tk] = fut.result(timeout=max(0.0, end - time.time()))
+            except Exception:
+                continue
+        return out
 
     def _reconcile_last_bar(self, ticker, stock_info, daily):
         """最新一根日K的收盤價，和證交所／櫃買中心官方收盤資料（股票池來源）逐檔核對。
