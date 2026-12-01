@@ -295,6 +295,8 @@ def _foreign_holding_from_finmind(now) -> dict:
             iso = d.strftime("%Y-%m-%d")
             res = fd.fm_get("TaiwanStockShareholding", None, iso, iso)
             if not res.get("ok"):
+                logger.warning(f"外資持股比率 FinMind 備援 {iso} 失敗：{str(res.get('error'))[:120]}；"
+                               f"{str(getattr(fd, '_stats', {}).get('last_http'))[:120]}")
                 return {}
             m = {}
             for r in res.get("rows") or []:
