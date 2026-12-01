@@ -112,12 +112,24 @@ def test_news_job_seeds_then_pushes_only_watched(clean, monkeypatch):
 
 
 def test_news_job_alerts_when_feed_down(clean, monkeypatch):
-    alerts = []
-    monkeypatch.setattr(app_module, "_alert_once", lambda key, msg, *a, **k: alerts.append(key))
-    monkeypatch.setattr(mn, "fetch_feed", lambda mk: ([], mk != "上櫃"))
+    # 2026-12-01 起：同一來源連續 2 次失敗才通知（單次逾時常見、下一輪即恢復，不會漏公告）；恢復時通知一次
+    alerts, infos = [], []
+    monkeypatch.setattr(app_module, "_alert_once", lambda key, msg, *a, **k: alerts.append((key, msg)))
+    monkeypatch.setattr(app_module, "_notify_owner", lambda msg, *a, **k: infos.append(msg))
+    up = {"上櫃": False}
+    monkeypatch.setattr(mn, "fetch_feed", lambda mk: ([], mk != "上櫃" or up["上櫃"]))
     store.set_meta("material_news_seeded", {"at": "x"})
+    store.set_meta("news_feed_fail_streak", None)
+    store.set_meta("news_feed_alerted", False)
     app_module.job_news_watch()
-    assert alerts == ["news_feed_down"]
+    assert alerts == []                                                       # 第 1 次失敗：不通知
+    app_module.job_news_watch()
+    assert len(alerts) == 1 and alerts[0][0] == "news_feed_down" and "上櫃" in alerts[0][1] and "上市" not in alerts[0][1]
+    up["上櫃"] = True
+    app_module.job_news_watch()
+    assert len(infos) == 1 and "已恢復" in infos[0]
+    app_module.job_news_watch()
+    assert len(infos) == 1
 
 
 @pytest.fixture()

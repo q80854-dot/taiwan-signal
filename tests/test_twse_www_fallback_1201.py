@@ -365,3 +365,65 @@ def test_health_backup_host_down_alone_is_warn_not_fail(monkeypatch):
         sh.record("https://www.twse.com.tw/announcement/punish", False, 100, err="ReadTimeout")
     level, msg = sh.summary()
     assert level == "fail" and "證交所 TWSE" in msg                       # 主站壞了照舊紅燈
+
+
+# ───────── 上市日行情：OpenAPI 落後時改用證交所報表（CSV）；全市場清單單一航班 ─────────
+_SDA_CSV = ("日期,證券代號,證券名稱,成交股數,成交金額,開盤價,最高價,最低價,收盤價,漲跌價差,成交筆數\n"
+            '"1151201","2330","台積電","40249937","92405821913","2270.00","2335.00","2270.00","2280.00","0.0000","104751"\n'
+            '"1151201","2317","鴻海","35458636","8033531602","226.00","228.50","224.00","226.50","-1.0000","27124"\n'
+            '"1151201","1101","台泥","0","0","--","--","--","--","0.0000","0"\n')
+
+
+def test_parse_stock_day_all_csv():
+    st = {s["code"]: s for s in su._parse_stock_day_all_csv(_SDA_CSV)}
+    assert set(st) == {"2330", "2317"}                                  # 沒有收盤價的不收
+    assert st["2317"]["change"] == -1.0 and st["2317"]["change_pct"] == round(-1 / 227.5 * 100, 2)
+    assert st["2330"]["quote_date"] == "2026-12-01" and st["2330"]["volume_lots"] == 40250
+    assert su._parse_stock_day_all_csv("代號,名稱\n1,2\n") == []           # 表頭不符 → 空（不顯示錯誤資料）
+
+
+class _CsvResp:
+    status_code = 200
+    def __init__(self, text): self.content = text.encode("utf-8")
+    def json(self): raise ValueError("not json")
+
+
+def test_openapi_stale_switches_to_newer_report(monkeypatch):
+    monkeypatch.setattr(su, "_twse_list_openapi", lambda: [{"code": "2330", "quote_date": "2026-11-30"}])
+    monkeypatch.setattr(su, "_expected_latest_date", lambda now=None: "2026-12-01")
+    monkeypatch.setattr(twse_http, "get", lambda url, **k: _CsvResp(_SDA_CSV))
+    out = su._fetch_twse_list()
+    assert out and out[0]["quote_date"] == "2026-12-01" and len(out) == 2
+
+
+def test_openapi_current_does_not_call_report(monkeypatch):
+    monkeypatch.setattr(su, "_twse_list_openapi", lambda: [{"code": "2330", "quote_date": "2026-12-01"}])
+    monkeypatch.setattr(su, "_expected_latest_date", lambda now=None: "2026-12-01")
+    monkeypatch.setattr(su, "_twse_list_from_report", lambda: (_ for _ in ()).throw(AssertionError("不該呼叫")))
+    assert su._fetch_twse_list()[0]["quote_date"] == "2026-12-01"
+
+
+def test_report_not_newer_keeps_openapi(monkeypatch):
+    monkeypatch.setattr(su, "_twse_list_openapi", lambda: [{"code": "2330", "quote_date": "2026-11-30"}])
+    monkeypatch.setattr(su, "_expected_latest_date", lambda now=None: "2026-12-01")
+    monkeypatch.setattr(su, "_twse_list_from_report", lambda: [{"code": "2330", "quote_date": "2026-11-30"}])
+    assert su._fetch_twse_list() == [{"code": "2330", "quote_date": "2026-11-30"}]
+
+
+def test_raw_universe_download_is_single_flight(monkeypatch):
+    import threading
+    import time as _t
+    calls = []
+
+    def slow_download():
+        calls.append(1)
+        _t.sleep(0.2)
+        payload = {"stocks": [], "fetched_at": _t.time()}
+        su._raw_mem_cache = payload
+        return payload
+    monkeypatch.setattr(su, "_download_raw_universe", slow_download)
+    monkeypatch.setattr(su, "_raw_mem_cache", None)
+    ts = [threading.Thread(target=su._download_raw_universe_once) for _ in range(8)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len(calls) == 1                                               # 8 個執行緒只下載 1 次
