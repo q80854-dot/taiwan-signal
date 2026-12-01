@@ -77,4 +77,51 @@ def get(url: str, **kw):
 
 
 def status() -> dict:
-    return {"www_down": www_down(), "down_until": _down_until or None, "alt_used": dict(_alt_used)}
+    return {"www_down": www_down(), "down_until": _down_until or None, "alt_used": dict(_alt_used),
+            "last_probe": dict(_last_probe) or None}
+
+
+# ───────── 備用主機自我測試（2026-12-01，使用者要求「做一次 wwwc 的測試」） ─────────
+# 主站正常時根本用不到 wwwc，等到主站故障才發現備用主機也連不上就太晚了。
+# 這裡定期（部署啟動後一次、每個交易日 08:05 一次）直接向 wwwc 抓兩份小報表，
+# 結果寫日誌與 meta「twse_alt_probe」；兩份路徑分別代表「原路徑」與「/fund/ 改 /rwd/zh/fund/」兩種對應方式。
+_PROBE_URLS = (
+    ("處置股票（原路徑）", "https://www.twse.com.tw/announcement/punish?response=json"),
+    ("三大法人買賣金額（/fund/→/rwd/zh/fund/）", "https://www.twse.com.tw/fund/BFI82U?response=json&type=day"),
+)
+_last_probe: dict = {}
+
+
+def probe(timeout: int = 20) -> dict:
+    """直接連備用主機（不經主站），回傳每份報表的結果；不改變主站冷卻狀態。"""
+    items = []
+    for name, url in _PROBE_URLS:
+        alt = alt_url(url)
+        t0 = time.time()
+        it = {"name": name, "url": alt, "ok": False}
+        try:
+            r = requests.get(alt, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"}, timeout=timeout)
+            it["http"] = r.status_code
+            j = r.json() if r.status_code == 200 else {}
+            it["stat"] = j.get("stat")
+            it["rows"] = len(j.get("data") or j.get("tables") or [])
+            # 測的是「連得上、拿得到證交所 JSON 報表」：HTTP 200 且是 JSON 即算成功；
+            # stat 不是 OK（例如當天尚未公布）照實記下，不算連線失敗
+            it["ok"] = r.status_code == 200 and isinstance(j, dict) and "stat" in j
+        except Exception as e:
+            it["err"] = f"{type(e).__name__} {str(e)[:100]}"
+        it["ms"] = int((time.time() - t0) * 1000)
+        items.append(it)
+    out = {"ok": all(i["ok"] for i in items), "at": time.time(), "items": items}
+    _last_probe.clear()
+    _last_probe.update(out)
+    brief = "；".join(f"{i['name']} {'成功' if i['ok'] else '失敗'}"
+                     f"（HTTP {i.get('http', '—')}、stat {i.get('stat', '—')}、{i.get('rows', 0)} 列、{i['ms']} ms"
+                     f"{'、' + i['err'] if i.get('err') else ''}）" for i in items)
+    (logger.info if out["ok"] else logger.warning)(f"證交所備用主機 {ALT} 測試：{'全部成功' if out['ok'] else '有失敗'}｜{brief}")
+    try:
+        from state_store import store
+        store.set_meta("twse_alt_probe", out)
+    except Exception:
+        pass
+    return out

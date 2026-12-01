@@ -750,6 +750,15 @@ def job_freshness_poll():
         logger.warning(f"job_freshness_poll: {e}")
 
 
+def job_twse_alt_probe():
+    """證交所備用主機 wwwc.twse.com.tw 自我測試（主站正常時不會用到它，定期確認它連得上）。"""
+    try:
+        import twse_http
+        twse_http.probe()
+    except Exception as e:
+        logger.warning(f"job_twse_alt_probe: {e}")
+
+
 def job_collect_inst():
     """收盤後把當天三大法人買賣超存進資料庫（T86 約 16:00 後陸續公布，晚上再補一次）。"""
     try:
@@ -1216,6 +1225,7 @@ def setup_scheduler():
     # 造成當天盤後資料／掃描整個沒跑。設定寬限 1 小時後，稍晚也會補跑，不再因為剛好卡住就整天漏掉。
     scheduler.add_job(job_daily_scan,       CronTrigger(hour=16, minute=30, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="daily_scan",       replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     scheduler.add_job(job_scan_watchdog,    CronTrigger(hour=17, minute=0,  day_of_week="mon-fri", timezone=TZ_TAIPEI), id="scan_watchdog",   replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
+    scheduler.add_job(job_twse_alt_probe, CronTrigger(hour=8, minute=5, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="twse_alt_probe", replace_existing=True, misfire_grace_time=1800, coalesce=True, max_instances=1)
     scheduler.add_job(job_collect_inst, CronTrigger(hour="17,19", minute=40, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="collect_inst", replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     # 2026-11-14 記憶體／磁碟稽核：每週清一次 FinMind 持久快取中 40 天以上沒更新的鍵（之後不可能再被讀到）
     scheduler.add_job(job_prune_ohlcv_hourly, CronTrigger(day_of_week="sun", hour=3, minute=47, timezone=TZ_TAIPEI),
@@ -4910,6 +4920,13 @@ try:
         _t2.sleep(90)
         job_collect_inst()
     _wth.Thread(target=_inst_boot, daemon=True).start()
+
+    def _twse_alt_probe_boot():
+        # 部署啟動後測一次證交所備用主機 wwwc（見 twse_http.probe）
+        import time as _t3
+        _t3.sleep(45)
+        job_twse_alt_probe()
+    _wth.Thread(target=_twse_alt_probe_boot, daemon=True).start()
 except Exception:
     pass
 

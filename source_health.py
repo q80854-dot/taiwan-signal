@@ -55,6 +55,11 @@ _OPTIONAL_HOSTS = {
 }
 
 
+# ★ 2026-12-01：備用主機（主站失敗才使用，見 twse_http）。它自己連不上時只標留意；
+# 主站同時故障時，主站本身已會列為異常。
+_BACKUP_HOSTS = {"wwwc.twse.com.tw"}
+
+
 def friendly(host):
     return _FRIENDLY.get(host, host)
 
@@ -168,8 +173,13 @@ def summary():
         return "info", "本次啟動後尚未對外抓取任何來源"
     if c["down"]:
         down_src = [r for r in snap["sources"] if r["state"] == "down"]
-        crit = [r for r in down_src if r["host"] not in _OPTIONAL_HOSTS]
+        crit = [r for r in down_src if r["host"] not in _OPTIONAL_HOSTS and r["host"] not in _BACKUP_HOSTS]
         opt = [r for r in down_src if r["host"] in _OPTIONAL_HOSTS]
+        bak = [r for r in down_src if r["host"] in _BACKUP_HOSTS]
+        if bak and not crit:
+            # 只有備用主機連不上：主站正常時不影響資料，標留意（不發紅燈），提醒「主站故障時將沒有這層備援」
+            return "warn", (f"證交所備用主機連線異常（主站正常，目前資料不受影響；主站故障時將少一層備援）"
+                            f"（共監測 {total} 個來源）")
         if crit:
             names = [r["name"] for r in crit][:4]
             extra = (f"；另有 {len(opt)} 個非關鍵 AI 報告來源連線異常（報告自動退回規則式，不影響訊號）"
