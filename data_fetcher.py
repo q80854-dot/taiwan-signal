@@ -203,13 +203,11 @@ def _fetch_twii() -> Optional[Dict]:
         fg["source"] = "fugle"
         return fg
 
-    # 方法一：TWSE 大盤指數歷史（www.twse.com.tw 冷卻中就跳過方法一、二，見 _twse_www_down）
+    # 方法一：TWSE 大盤指數歷史（主機失敗改用證交所備用主機，見 twse_http；方法二在主機冷卻中略過）
     try:
-        if _twse_www_down():
-            raise RuntimeError("www.twse.com.tw 冷卻中，略過")
         today = (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y%m%d")  # 台北日期（主機為 UTC）
         url   = f"https://www.twse.com.tw/indicesReport/MI_5MINS_HIST?response=json&date={today}"
-        r = requests.get(url, headers=HEADERS, timeout=10)
+        r = twse_http.get(url, headers=HEADERS, timeout=10)
         if r.status_code == 200:
             d    = r.json()
             rows = d.get("data", [])
@@ -224,8 +222,6 @@ def _fetch_twii() -> Optional[Dict]:
                             "source": "twse_official"}
     except Exception as e:
         logger.warning(f"TWII TWSE method1: {e}")
-        if not _twse_www_down() and isinstance(e, (requests.exceptions.Timeout, requests.exceptions.ConnectionError, ValueError)):
-            _twse_www_mark_down(f"MI_5MINS_HIST {e}")
 
     # 方法二：TWSE 每日收盤指數
     try:
@@ -1425,20 +1421,18 @@ def _lots(shares: int) -> int:
     return int((abs(shares) + 500) // 1000) * (1 if shares >= 0 else -1)
 
 
-# ★ 2026-12-01：www.twse.com.tw 從 Render 持續逾時或回非 JSON（2026-11-30 19:00 起，疑似防爬蟲）。
-# 一次失敗後 20 分鐘內不再打它（原本每次掃描預載要白等 60～80 秒），直接走備援。
-_TWSE_WWW_COOLDOWN = 1200
-_twse_www_down_until = 0.0
+# ★ 2026-12-01：www.twse.com.tw 從 Render 持續逾時或回非 JSON（2026-11-30 19:00～12-01 12:12）。
+# 主機失敗時改用證交所另一台主機 wwwc.twse.com.tw 取同一份報表（twse_http.get，兩台逐檔查證相同），
+# 主機失敗後 20 分鐘內直接走 wwwc；兩台都失敗才走 FinMind 等其他備援。
+import twse_http
 
 
 def _twse_www_down() -> bool:
-    return time.time() < _twse_www_down_until
+    return twse_http.www_down()
 
 
 def _twse_www_mark_down(why: str):
-    global _twse_www_down_until
-    _twse_www_down_until = time.time() + _TWSE_WWW_COOLDOWN
-    logger.warning(f"www.twse.com.tw 連線失敗（{why[:100]}），{_TWSE_WWW_COOLDOWN // 60} 分鐘內改走備援")
+    twse_http.mark_down(why)
 
 
 def _inst_try(date_str: str):
@@ -1450,7 +1444,7 @@ def _inst_try(date_str: str):
     last_err = None
     for attempt in range(2):
         try:
-            r = requests.get(url, headers=HEADERS, timeout=(5, 40))
+            r = twse_http.get(url, headers=HEADERS, timeout=(5, 40))
             if r.status_code != 200:
                 last_err = f"HTTP {r.status_code}"; continue
             data = r.json()
@@ -1476,7 +1470,6 @@ def _inst_try(date_str: str):
         except Exception as e:
             last_err = str(e)[:160]
     _inst_meta["err"] = last_err
-    _twse_www_mark_down(f"T86 {last_err}")
     return {}, "error"
 
 
@@ -1527,12 +1520,12 @@ def _inst_fm(date_str: str):
 
 
 def _inst_day(date_str: str):
-    """某一天的三大法人：先證交所 T86；T86 連線失敗（或剛失敗過、冷卻中）才改 FinMind 同日資料。
+    """某一天的三大法人：先證交所 T86（主機 www，失敗改備用主機 wwwc，見 twse_http）；兩台都連不上才改
+    FinMind 同日資料（需贊助等級 token，免費等級會被拒、回 error）。
     T86 明確回「該日無資料」時照舊視為無資料，不改問 FinMind。回傳 (result, status, source)。"""
-    if not _twse_www_down():
-        res, st = _inst_try(date_str)
-        if st != "error":
-            return res, st, "twse_t86"
+    res, st = _inst_try(date_str)
+    if st != "error":
+        return res, st, "twse_t86"
     res, st = _inst_fm(date_str)
     if st == "ok":
         logger.warning(f"三大法人：證交所 T86 取不到 {date_str}，改用 FinMind 同日資料 {len(res)} 檔")
@@ -1767,7 +1760,7 @@ def _fetch_foreign_bfi82u(exp: str) -> Optional[Dict]:
     # (不含外資自營商)」那一列的買賣差額（新台幣金額）。
     url = f"https://www.twse.com.tw/fund/BFI82U?response=json&type=day&dayDate={exp}"
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
+        r = twse_http.get(url, headers=HEADERS, timeout=15)
         if r.status_code != 200: return None
         data = r.json()
         if data.get("stat") != "OK": return None
@@ -1936,30 +1929,26 @@ def fetch_margin_change() -> Dict:
         data = None; parsed = None; last_reason = "no_trading_day_or_not_published"
         src = "twse_official"
         www_err = None
-        if _twse_www_down():
-            www_err = "www.twse.com.tw 冷卻中"
-        else:
-            try:
-                for ds in days:
-                    url = f"https://www.twse.com.tw/exchangeReport/MI_MARGN?response=json&date={ds}&selectType=ALL"
-                    r = requests.get(url, headers=HEADERS, timeout=15)
-                    if r.status_code != 200:
-                        logger.warning(f"margin_change: HTTP {r.status_code}，body前200字={r.text[:200]!r}")
-                        www_err = f"http_{r.status_code}"
-                        break
-                    data = r.json()
-                    if data.get("stat") != "OK":
-                        continue
-                    parsed = _parse_margin_balance_response(data)
-                    if parsed:
-                        break
-                    _tables = data.get("tables") or []
-                    logger.warning(f"margin_change: {ds} 解析不到資料，tables數={len(_tables)}，"
-                                    f"各table標題={[t.get('title') for t in _tables]}")
-                    last_reason = "parse_failed"
-            except Exception as e:      # 逾時、連線中斷、回非 JSON（防爬蟲頁）
-                www_err = f"exception:{str(e)[:120]}"
-                _twse_www_mark_down(f"MI_MARGN {e}")
+        try:
+            for ds in days:
+                url = f"https://www.twse.com.tw/exchangeReport/MI_MARGN?response=json&date={ds}&selectType=ALL"
+                r = twse_http.get(url, headers=HEADERS, timeout=15)
+                if r.status_code != 200:
+                    logger.warning(f"margin_change: HTTP {r.status_code}，body前200字={r.text[:200]!r}")
+                    www_err = f"http_{r.status_code}"
+                    break
+                data = r.json()
+                if data.get("stat") != "OK":
+                    continue
+                parsed = _parse_margin_balance_response(data)
+                if parsed:
+                    break
+                _tables = data.get("tables") or []
+                logger.warning(f"margin_change: {ds} 解析不到資料，tables數={len(_tables)}，"
+                                f"各table標題={[t.get('title') for t in _tables]}")
+                last_reason = "parse_failed"
+        except Exception as e:      # 主機與備用主機都逾時、連線中斷或回非 JSON
+            www_err = f"exception:{str(e)[:120]}"
         if www_err and not parsed:
             # ★ 2026-12-01 備援：證交所連不上 → FinMind 全市場融資金額（同為證交所公布值，單位元 → 換成仟元與 MI_MARGN 一致）
             parsed = _margin_from_finmind(days)

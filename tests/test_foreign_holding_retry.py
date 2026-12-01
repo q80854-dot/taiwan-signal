@@ -30,6 +30,8 @@ def _no_finmind_fallback(monkeypatch):
     """本檔測的是證交所 MI_QFIIS 端點的重試行為與請求次數；2026-12-01 起端點連不上會改問 FinMind
     （見 test_twse_www_fallback_1201.py），這裡把備援固定為「沒有資料」，避免它的請求算進次數。"""
     monkeypatch.setattr(ci, "_foreign_holding_from_finmind", lambda now: {})
+    import twse_http                              # 本檔也不測備用主機（見 test_twse_www_fallback_1201.py）
+    monkeypatch.setattr(twse_http, "alt_url", lambda url: None)
 
 
 _OK = {"stat": "OK", "date": "20261111",

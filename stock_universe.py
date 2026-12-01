@@ -143,7 +143,8 @@ def _fetch_disposal_and_attention_codes() -> set:
     for url, label, alt in [(TWSE_PUNISH_URL, "處置", TWSE_PUNISH_OPENAPI), (TWSE_NOTICE_URL, "注意", TWSE_NOTICE_OPENAPI)]:
         got = None
         try:
-            r = requests.get(url, headers=HEADERS, timeout=15)
+            import twse_http      # 主機失敗改用證交所備用主機 wwwc.twse.com.tw（同一份名單）
+            r = twse_http.get(url, headers=HEADERS, timeout=15)
             if r.status_code != 200:
                 logger.warning(f"{label}股票清單 HTTP {r.status_code}")
             else:
