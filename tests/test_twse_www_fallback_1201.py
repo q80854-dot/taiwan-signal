@@ -328,3 +328,40 @@ def test_watch_lists_use_wwwc_before_openapi(monkeypatch):
     assert su._fetch_disposal_and_attention_codes() == {"3443"}
     assert saved == {"處置": {"3443"}, "注意": {"3443"}}                 # 備用主機是證交所正式來源，照常存成上一份
     assert not any("openapi" in u for u in calls)
+
+
+def test_probe_records_result_without_touching_cooldown(monkeypatch):
+    seen = []
+
+    def fake_get(url, **k):
+        seen.append(url)
+        if "punish" in url:
+            return _Resp({"stat": "OK", "data": [["1"], ["2"]]})
+        return _Resp({"stat": "很抱歉，沒有符合條件的資料!"})           # 當天尚未公布：連線成功，照實記 stat
+    monkeypatch.setattr(twse_http.requests, "get", fake_get)
+    out = twse_http.probe()
+    assert out["ok"] and all(u.startswith("https://wwwc.twse.com.tw/") for u in seen)
+    assert seen[1].startswith("https://wwwc.twse.com.tw/rwd/zh/fund/BFI82U?")
+    assert out["items"][0]["rows"] == 2 and out["items"][1]["stat"].startswith("很抱歉")
+    assert not twse_http.www_down() and twse_http.status()["last_probe"]["ok"]
+
+
+def test_probe_failure_is_reported(monkeypatch):
+    monkeypatch.setattr(twse_http.requests, "get",
+                        lambda url, **k: (_ for _ in ()).throw(requests.exceptions.ConnectionError("refused")))
+    out = twse_http.probe()
+    assert not out["ok"] and all("ConnectionError" in i["err"] for i in out["items"])
+
+
+def test_health_backup_host_down_alone_is_warn_not_fail(monkeypatch):
+    import source_health as sh
+    monkeypatch.setattr(sh, "_hosts", {})
+    for _ in range(5):
+        sh.record("https://wwwc.twse.com.tw/announcement/punish", False, 100, err="ConnectionError")
+        sh.record("https://www.twse.com.tw/announcement/punish", True, 100, code=200)
+    level, msg = sh.summary()
+    assert level == "warn" and "備用主機" in msg
+    for _ in range(5):
+        sh.record("https://www.twse.com.tw/announcement/punish", False, 100, err="ReadTimeout")
+    level, msg = sh.summary()
+    assert level == "fail" and "證交所 TWSE" in msg                       # 主站壞了照舊紅燈

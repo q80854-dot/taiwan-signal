@@ -750,6 +750,67 @@ def job_freshness_poll():
         logger.warning(f"job_freshness_poll: {e}")
 
 
+def job_daily_health_report():
+    """★ 2026-12-01 使用者要求「每日偵測然後回報 TG」：每天 08:40 發一則系統日報（正常也發，
+    讓站主分得出「沒事」與「監測本身壞了」）。內容：健檢總結、異常／留意項目、證交所備用主機測試、
+    今日 08:20 綜合定案狀態。"""
+    try:
+        import health
+        from state_store import store
+        h = health.run_health()
+        cnt = h.get("counts", {})
+        verdict = h.get("verdict")
+        head = {"ok": "✅ 全部正常", "warn": "⚠️ 有留意事項", "fail": "🚨 有異常"}.get(verdict, str(verdict))
+        lines = [f"📋 每日系統健檢（{h.get('generated_at', '')[:16]}）",
+                 f"整體：{head}（正常 {cnt.get('ok', 0)}、留意 {cnt.get('warn', 0)}、異常 {cnt.get('fail', 0)}、"
+                 f"無法檢查 {cnt.get('unknown', 0)}）"]
+        for lvl, mark in (("fail", "🚨 異常"), ("warn", "⚠️ 留意"), ("unknown", "❔ 無法檢查")):
+            items = [i for sec in h.get("sections", []) for i in sec.get("items", []) if i.get("status") == lvl]
+            if items:
+                lines.append(f"{mark}：")
+                lines += [f"• {i.get('name')}：{str(i.get('detail'))[:140]}" for i in items[:6]]
+                if len(items) > 6:
+                    lines.append(f"• …另 {len(items) - 6} 項（詳見網頁）")
+        p = store.get_meta("twse_alt_probe", None) or {}
+        if p.get("at"):
+            t = datetime.fromtimestamp(float(p["at"]), TZ_TAIPEI).strftime("%m/%d %H:%M")
+            ms = "、".join(f"{i.get('ms')}ms" for i in p.get("items") or [])
+            lines.append(f"🔁 證交所備用主機 wwwc：{'連線正常' if p.get('ok') else '連線失敗'}（{t} 測試，{ms}）")
+        else:
+            lines.append("🔁 證交所備用主機 wwwc：尚未測試")
+        today = datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d")
+        if datetime.now(TZ_TAIPEI).weekday() < 5:
+            cd = store.get_meta(f"consensus_done:{today}", None)
+            if isinstance(cd, dict):
+                lines.append(f"📊 今日 08:20 綜合定案：已完成，推出 {len(cd.get('sent') or [])} 檔")
+            else:
+                lines.append("📊 今日 08:20 綜合定案：尚未完成（08:55 會備援定案；若是休市日可忽略）")
+        _notify_owner("\n".join(lines), "error" if verdict == "fail" else ("warning" if verdict == "warn" else "info"))
+        return {"ok": True, "verdict": verdict}
+    except Exception as e:
+        logger.error(f"job_daily_health_report: {e}", exc_info=True)
+        _notify_owner(f"🚨 每日系統健檢本身執行失敗：{e}", "error")
+        return {"ok": False, "error": str(e)}
+
+
+def job_twse_alt_probe():
+    """證交所備用主機 wwwc.twse.com.tw 自我測試（主站正常時不會用到它，定期確認它連得上）。"""
+    try:
+        import twse_http
+        from state_store import store
+        prev_ok = (store.get_meta("twse_alt_probe_state", None) or {}).get("ok")
+        r = twse_http.probe()
+        if not r["ok"]:
+            bad = "；".join(f"{i['name']}：{i.get('err') or ('HTTP ' + str(i.get('http')))}" for i in r["items"] if not i["ok"])
+            _alert_once("twse_alt_probe", f"⚠️ 證交所備用主機 wwwc 測試失敗（主站正常時不影響資料，但主站故障時會少一層備援）：{bad}",
+                        "warning", ttl_sec=6 * 3600)
+        elif prev_ok is False:
+            _notify_owner("✅ 證交所備用主機 wwwc 測試已恢復正常。", "info")
+        store.set_meta("twse_alt_probe_state", {"ok": r["ok"], "at": r["at"]})
+    except Exception as e:
+        logger.warning(f"job_twse_alt_probe: {e}")
+
+
 def job_collect_inst():
     """收盤後把當天三大法人買賣超存進資料庫（T86 約 16:00 後陸續公布，晚上再補一次）。"""
     try:
@@ -989,6 +1050,7 @@ def job_pre_scan_restart():
 # 讓資料來源掛掉/排程停擺/DB 異常等能第一時間被看見，而不是等到開頁面才發現。
 _HEALTH_WATCH_KEY = "health_watch_state"
 _HEALTH_ALERT_THROTTLE_SEC = 6 * 3600
+_HEALTH_WARN_RENOTIFY_SEC = 12 * 3600
 
 
 def _notify_owner(message: str, level: str = "info"):
@@ -1096,12 +1158,31 @@ def job_health_watch():
                 n=h.get("counts", {}).get("fail", 0), body="\n".join("• " + f for f in fails[:8])), "error")
         elif recovered:
             _notify_owner(f"✅ 系統健檢已恢復正常（{verdict}）。", "info")
+        # ★ 2026-12-01 使用者要求「一旦抓到問題就即時回報」：原本只有 fail 會通知，warn／unknown（留意、檢查無法完成，
+        # 例如三大法人取不到、證交所備用主機連不上）要等人上網頁才看得到。改為「新出現」的留意項目立即通知一次；
+        # 同一項 12 小時內不重複，消失後再出現會再通知。異常（fail）照原規則。
+        warns = {f"{i.get('name')}": i.get("detail") for sec in h.get("sections", []) for i in sec.get("items", [])
+                 if i.get("status") in ("warn", "unknown")}
+        seen = prev_state.get("warn_seen") if isinstance(prev_state.get("warn_seen"), dict) else {}
+        new_warns = []
+        for name in warns:
+            try:
+                last = datetime.fromisoformat(seen[name]) if name in seen else None
+            except Exception:
+                last = None
+            if last is None or (now - last).total_seconds() > _HEALTH_WARN_RENOTIFY_SEC:
+                new_warns.append(name)
+        if new_warns:
+            _notify_owner("⚠️ 系統留意事項（新出現，{n} 項）：\n{body}\n（詳見網頁「系統健檢」；12 小時內同一項不重複通知）".format(
+                n=len(new_warns), body="\n".join(f"• {k}：{str(warns[k])[:160]}" for k in new_warns[:8])), "warning")
+        warn_seen = {k: (now.isoformat() if k in new_warns else seen.get(k, now.isoformat())) for k in warns}
         store.set_meta(_HEALTH_WATCH_KEY, {
             "verdict": verdict, "fail_count": h.get("counts", {}).get("fail", 0),
-            "checked_at": now.isoformat(),
+            "checked_at": now.isoformat(), "warn_seen": warn_seen,
             "last_alert_at": now.isoformat() if should_alert else last_alert})
         logger.info(f"job_health_watch: verdict={verdict} fails={len(fails)} alerted={should_alert}")
-        return {"ok": True, "verdict": verdict, "fails": len(fails), "alerted": should_alert, "recovered": recovered}
+        return {"ok": True, "verdict": verdict, "fails": len(fails), "alerted": should_alert, "recovered": recovered,
+                "new_warns": new_warns}
     except Exception as e:
         logger.error(f"job_health_watch: {e}", exc_info=True)
         return {"ok": False, "error": str(e)}
@@ -1170,9 +1251,10 @@ def setup_scheduler():
     # Phase 1 維運：定時健檢＋異常主動告警（交易日 09:17／13:17／17:17 台北，分別對應開盤後、盤中、收盤後）
     # ★ 2026-11-05：健檢頻率由 3 次/日改為交易時段每 2 小時（09–21:17）。有 6 小時告警節流，
     # 非崩潰型異常（資料來源持續掛、DB 異常等）能更快被看見而不會因此洗版。
-    scheduler.add_job(job_health_watch, CronTrigger(hour="9,11,13,15,17,19,21", minute=17, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="health_watch", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
+    # ★ 2026-12-01 使用者要求即時回報：改為每小時、全天候（含假日；原本平日 9～21 點每 2 小時、假日 3 次，夜間掃描時段沒人看）
+    scheduler.add_job(job_health_watch, CronTrigger(minute=17, timezone=TZ_TAIPEI), id="health_watch", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
+    scheduler.add_job(job_daily_health_report, CronTrigger(hour=8, minute=40, timezone=TZ_TAIPEI), id="daily_health_report", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
     # ★ 2026-11-29 資料源備援總檢查 A5：週末也健檢（原本週末停機或資料庫爆滿要到週一 09:17 才會知道）
-    scheduler.add_job(job_health_watch, CronTrigger(hour="10,16,22", minute=17, day_of_week="sat,sun", timezone=TZ_TAIPEI), id="health_watch_weekend", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
     # ★ 2026-11-05：啟動後檢查是否為交易時段的非預定重啟（OOM），是則主動通知站主。
     scheduler.add_job(job_boot_restart_notice, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=30), id="boot_restart_notice", replace_existing=True)
     scheduler.add_job(job_econ_warm, "interval", minutes=30, id="econ_warm", replace_existing=True, max_instances=1, coalesce=True)
@@ -1216,6 +1298,7 @@ def setup_scheduler():
     # 造成當天盤後資料／掃描整個沒跑。設定寬限 1 小時後，稍晚也會補跑，不再因為剛好卡住就整天漏掉。
     scheduler.add_job(job_daily_scan,       CronTrigger(hour=16, minute=30, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="daily_scan",       replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     scheduler.add_job(job_scan_watchdog,    CronTrigger(hour=17, minute=0,  day_of_week="mon-fri", timezone=TZ_TAIPEI), id="scan_watchdog",   replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
+    scheduler.add_job(job_twse_alt_probe, CronTrigger(hour=8, minute=5, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="twse_alt_probe", replace_existing=True, misfire_grace_time=1800, coalesce=True, max_instances=1)
     scheduler.add_job(job_collect_inst, CronTrigger(hour="17,19", minute=40, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="collect_inst", replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     # 2026-11-14 記憶體／磁碟稽核：每週清一次 FinMind 持久快取中 40 天以上沒更新的鍵（之後不可能再被讀到）
     scheduler.add_job(job_prune_ohlcv_hourly, CronTrigger(day_of_week="sun", hour=3, minute=47, timezone=TZ_TAIPEI),
@@ -4910,6 +4993,13 @@ try:
         _t2.sleep(90)
         job_collect_inst()
     _wth.Thread(target=_inst_boot, daemon=True).start()
+
+    def _twse_alt_probe_boot():
+        # 部署啟動後測一次證交所備用主機 wwwc（見 twse_http.probe）
+        import time as _t3
+        _t3.sleep(45)
+        job_twse_alt_probe()
+    _wth.Thread(target=_twse_alt_probe_boot, daemon=True).start()
 except Exception:
     pass
 

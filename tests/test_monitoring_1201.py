@@ -1,0 +1,112 @@
+"""2026-12-01 使用者要求「每日偵測然後回報 TG；一旦抓到問題就即時回報」。
+
+- 健檢每小時、全天候；新出現的留意（warn／unknown）項目立即通知，同一項 12 小時內不重複。
+- 每天 08:40 發系統日報（正常也發）。
+- 證交所備用主機 wwwc 測試失敗立即通知、恢復通知一次；健檢顯示其狀態。
+"""
+import time
+from datetime import datetime, timedelta, timezone
+
+import app
+import health
+import state_store
+import twse_http
+
+
+class _Mem:
+    def __init__(self): self.box = {}
+    def read_meta(self, k): return ("ok", self.box[k]) if k in self.box else ("missing", None)
+    def get_meta(self, k, default=None): return self.box.get(k, default)
+    def set_meta(self, k, v): self.box[k] = v; return True
+    def claim_notice(self, k, ttl): return True
+
+
+def _h(items, verdict="warn"):
+    return {"verdict": verdict, "counts": {"fail": sum(i["status"] == "fail" for i in items)},
+            "generated_at": "2026-12-02 08:40:00", "sections": [{"title": "x", "items": items}]}
+
+
+def test_new_warn_items_notified_once_then_renotified_after_12h(monkeypatch):
+    mem = _Mem()
+    monkeypatch.setattr(state_store, "store", mem)
+    alerts = []
+    monkeypatch.setattr(app, "_notify_owner", lambda m, l="info": alerts.append((l, m)))
+    items = [{"name": "三大法人資料", "status": "unknown", "detail": "取得失敗"},
+             {"name": "月營收新鮮度", "status": "ok", "detail": "ok"}]
+    monkeypatch.setattr(health, "run_health", lambda: _h(items))
+    r = app.job_health_watch()
+    assert r["new_warns"] == ["三大法人資料"] and len(alerts) == 1 and alerts[0][0] == "warning"
+    assert "三大法人資料" in alerts[0][1] and "取得失敗" in alerts[0][1]
+    app.job_health_watch()
+    assert len(alerts) == 1                                              # 同一項不重複
+    st = mem.box[app._HEALTH_WATCH_KEY]
+    st["warn_seen"]["三大法人資料"] = (datetime.now(timezone.utc) - timedelta(hours=13)).isoformat()
+    app.job_health_watch()
+    assert len(alerts) == 2                                              # 超過 12 小時仍存在 → 再提醒
+    monkeypatch.setattr(health, "run_health", lambda: _h([], "ok"))
+    app.job_health_watch()
+    assert mem.box[app._HEALTH_WATCH_KEY]["warn_seen"] == {}             # 消失後清掉，再出現會再通知
+    monkeypatch.setattr(health, "run_health", lambda: _h(items))
+    app.job_health_watch()
+    assert len(alerts) == 3
+
+
+def test_daily_report_sent_even_when_all_ok(monkeypatch):
+    mem = _Mem()
+    monkeypatch.setattr(state_store, "store", mem)
+    alerts = []
+    monkeypatch.setattr(app, "_notify_owner", lambda m, l="info": alerts.append((l, m)))
+    monkeypatch.setattr(health, "run_health", lambda: _h([{"name": "資料庫", "status": "ok", "detail": "ok"}], "ok"))
+    mem.box["twse_alt_probe"] = {"ok": True, "at": time.time(), "items": [{"ms": 120}, {"ms": 140}]}
+    r = app.job_daily_health_report()
+    assert r["ok"] and len(alerts) == 1 and alerts[0][0] == "info"
+    msg = alerts[0][1]
+    assert "每日系統健檢" in msg and "全部正常" in msg and "wwwc：連線正常" in msg
+
+
+def test_daily_report_lists_problems(monkeypatch):
+    mem = _Mem()
+    monkeypatch.setattr(state_store, "store", mem)
+    alerts = []
+    monkeypatch.setattr(app, "_notify_owner", lambda m, l="info": alerts.append((l, m)))
+    monkeypatch.setattr(health, "run_health", lambda: _h(
+        [{"name": "對外資料來源連線", "status": "fail", "detail": "證交所 TWSE 連線異常"},
+         {"name": "三大法人資料", "status": "unknown", "detail": "取得失敗"}], "fail"))
+    app.job_daily_health_report()
+    lvl, msg = alerts[0]
+    assert lvl == "error" and "🚨 異常" in msg and "證交所 TWSE 連線異常" in msg and "無法檢查" in msg
+    assert "wwwc：尚未測試" in msg
+
+
+def test_probe_failure_alerts_and_recovery_notifies(monkeypatch):
+    mem = _Mem()
+    monkeypatch.setattr(state_store, "store", mem)
+    alerts = []
+    monkeypatch.setattr(app, "_notify_owner", lambda m, l="info": alerts.append((l, m)))
+    bad = {"ok": False, "at": time.time(), "items": [{"name": "處置股票（原路徑）", "ok": False, "err": "ConnectionError x"}]}
+    monkeypatch.setattr(twse_http, "probe", lambda: bad)
+    app.job_twse_alt_probe()
+    assert len(alerts) == 1 and alerts[0][0] == "warning" and "wwwc 測試失敗" in alerts[0][1]
+    monkeypatch.setattr(twse_http, "probe", lambda: {"ok": True, "at": time.time(), "items": []})
+    app.job_twse_alt_probe()
+    assert len(alerts) == 2 and "已恢復正常" in alerts[1][1]
+    app.job_twse_alt_probe()
+    assert len(alerts) == 2                                              # 持續正常不再通知
+
+
+def test_health_item_for_twse_alt(monkeypatch):
+    mem = _Mem()
+    monkeypatch.setattr(state_store, "store", mem)
+    assert health._check_twse_alt()["status"] == "info"
+    mem.box["twse_alt_probe"] = {"ok": False, "at": time.time(), "items": [{"name": "處置", "ok": False, "err": "Timeout"}]}
+    assert health._check_twse_alt()["status"] == "warn"
+    mem.box["twse_alt_probe"] = {"ok": True, "at": time.time() - 100 * 3600, "items": []}
+    assert health._check_twse_alt()["status"] == "warn"                 # 太久沒測＝排程可能沒跑
+    mem.box["twse_alt_probe"] = {"ok": True, "at": time.time(), "items": [{"name": "處置", "ms": 100}]}
+    assert health._check_twse_alt()["status"] == "ok"
+
+
+def test_schedules_registered():
+    src = open(app.__file__, encoding="utf-8").read()
+    assert 'id="daily_health_report"' in src and "CronTrigger(hour=8, minute=40, timezone=TZ_TAIPEI)" in src
+    assert 'id="twse_alt_probe"' in src

@@ -134,8 +134,10 @@ def test_swallowed_job_error_alerts(monkeypatch):
 
 
 def test_weekend_health_job_registered():
+    # 2026-12-01 起健檢改為每小時、全天候（含假日），取代原本平日＋假日兩個排程
     src = open(__import__("app").__file__, encoding="utf-8").read()
-    assert 'id="health_watch_weekend"' in src and 'day_of_week="sat,sun"' in src
+    assert 'CronTrigger(minute=17, timezone=TZ_TAIPEI), id="health_watch"' in src
+    assert 'id="health_watch_weekend"' not in src
 
 
 # ── A10：每月備份錯過時開機補做；已成功的月份不重複 ──
