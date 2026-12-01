@@ -1606,6 +1606,10 @@ def inst_crosscheck(store) -> Optional[Dict]:
         return None
     _inst_xcheck_done = True
     try:
+        import finmind_data as _fd
+        if _fd.level_denied("TaiwanStockInstitutionalInvestorsBuySell"):
+            return None          # 帳號等級不支援全市場查詢（使用者 12/01 決定維持現狀），不做無效核對
+
         day = None
         for d in store.get_inst_dates(limit=10):
             src = (store.get_meta(f"inst_source:{d}", None) or {}).get("source")

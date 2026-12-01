@@ -91,8 +91,10 @@ def check_fundamentals():
     # ★ 2026-11-11 LIVE14 補漏：重大訊息來源取得失敗＝檢查無法完成（外部來源暫時無法連線），
     # 屬 unknown（升 warn、不觸發 fail 的 Telegram 紅色告警），不是系統異常 fail。先前此處用 "fail"
     # 被 LIVE14 的 warn→unknown 批次替換漏掉，導致來源短暫失敗就發「系統健檢異常」告警。
-    ok = material_news_fetch_ok()
+    # ★ 2026-12-01：先抓（或讀快取）再讀「抓取是否成功」。原本先讀旗標：系統剛重啟、還沒人抓過時旗標是預設 False，
+    # 第一次健檢就誤報「重大訊息取得失敗」（12/01 19:17 部署後即發生，同時段來源其實正常）。
     n = sum(len(v) for v in fetch_material_news_risk_map().values())
+    ok = material_news_fetch_ok()
     out.append(_c("重大訊息（僅上市）", "ok" if ok else "unknown",
                   f"來源正常，命中風險關鍵字 {n} 則" if ok
                   else "取得失敗——重大訊息來源（僅上市，證交所）暫時無法連線，此期間無法以重大訊息為持倉標記風險旗標；"

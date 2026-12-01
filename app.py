@@ -4997,7 +4997,14 @@ def _warm_caches():
         except Exception as e:
             logger.warning(f"預熱失敗 {name}: {e}")
 
+# ★ 2026-12-01：測試環境（pytest）不啟動開機背景工作，比照 setup_scheduler()。這些執行緒在 import 後
+# 5～90 秒才動作（預熱、法人回補、證交所備用主機測試），會在之後的測試執行中途打出請求，
+# 被其他測試 monkeypatch 的 requests.get 計入，造成偶發失敗（12/01 test_finmind_level_denied 即此）。
+import sys as _boot_sys
+_BOOT_THREADS = "pytest" not in _boot_sys.modules and os.getenv("DISABLE_SCHEDULER") != "1"
 try:
+    if not _BOOT_THREADS:
+        raise RuntimeError("測試環境：略過開機背景工作")
     import threading as _wth
     _wth.Thread(target=_warm_caches, daemon=True).start()
     def _inst_boot():
