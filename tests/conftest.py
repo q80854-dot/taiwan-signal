@@ -21,6 +21,18 @@ def _reset_protect():
 
 
 @pytest.fixture(autouse=True)
+def _reset_twse_www_cooldown():
+    """www.twse.com.tw 失敗冷卻（data_fetcher._twse_www_down_until）是模組層狀態，每個測試前歸零。"""
+    try:
+        import data_fetcher
+        data_fetcher._twse_www_down_until = 0.0
+        data_fetcher._inst_xcheck_done = False
+    except Exception:
+        pass
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _hermetic_network_and_caches(monkeypatch):
     """讓測試完全不打真實外網，並清掉會跨測試污染的模組快取。
 
