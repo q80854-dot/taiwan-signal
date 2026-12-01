@@ -1496,10 +1496,12 @@ def _inst_fm(date_str: str):
                if s.get("market") == "TSE" and s.get("code")}
         if not tse:
             _inst_meta["err"] = "FinMind 備援：取不到上市代號清單"
+            logger.warning(f"三大法人 {date_str}：{_inst_meta['err']}")
             return {}, "error"
         res = fd.fm_get("TaiwanStockInstitutionalInvestorsBuySell", None, iso, iso)
         if not res.get("ok"):
-            _inst_meta["err"] = f"FinMind 備援：{str(res.get('error'))[:120]}"
+            _inst_meta["err"] = f"FinMind 備援：{str(res.get('error'))[:120]}；{str(fd._stats.get('last_http'))[:120]}"
+            logger.warning(f"三大法人 {date_str}：{_inst_meta['err']}")
             return {}, "error"
         by: Dict[str, Dict[str, int]] = {}
         for r in res.get("rows") or []:
@@ -1519,7 +1521,8 @@ def _inst_fm(date_str: str):
                          "signal": "strong_buy" if fn > 500 and tn > 0 else "buy" if fn > 100 else "strong_sell" if fn < -500 else "sell" if fn < -100 else "neutral"}
         return (result, "ok") if result else ({}, "empty")
     except Exception as e:
-        _inst_meta["err"] = f"FinMind 備援：{str(e)[:120]}"
+        _inst_meta["err"] = f"FinMind 備援：{type(e).__name__} {str(e)[:120]}"
+        logger.warning(f"三大法人 {date_str}：{_inst_meta['err']}")
         return {}, "error"
 
 
@@ -1622,9 +1625,12 @@ def inst_crosscheck(store) -> Optional[Dict]:
                                 (day,)).fetchall()
         # 正式環境 Postgres 用 RealDictCursor（列是 dict，不能用位置取值）；SQLite 的 Row 兩種都可以
         ref = {r["code"]: (int(r["foreign_net"]), int(r["trust_net"]), int(r["total_net"])) for r in rows}
+        _t0 = time.time()
         fm, st = _inst_fm(day.replace("-", ""))
+        _secs = round(time.time() - _t0, 1)
         if st != "ok" or not ref:
-            out = {"date": day, "ok": False, "status": st, "n_t86": len(ref)}
+            out = {"date": day, "ok": False, "status": st, "n_t86": len(ref), "secs": _secs,
+                   "err": _inst_meta.get("err") if st == "error" else None}
         else:
             common = [c for c in ref if c in fm]
             def eq(i, k):
