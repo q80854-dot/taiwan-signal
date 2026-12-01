@@ -267,9 +267,29 @@ def check_freshness():
     return out
 
 
+def _check_twse_alt():
+    """證交所備用主機 wwwc 最近一次自我測試（twse_http.probe；部署後與每交易日 08:05）。"""
+    try:
+        import time as _t
+        from state_store import store
+        p = store.get_meta("twse_alt_probe", None) or {}
+        if not p.get("at"):
+            return _c("證交所備用主機（wwwc）", "info", "本次部署後尚未測試（啟動後約 45 秒會測一次）")
+        age_h = (_t.time() - float(p["at"])) / 3600
+        ms = "、".join(f"{i.get('name')} {i.get('ms')}ms" for i in p.get("items") or [])
+        if not p.get("ok"):
+            bad = "；".join(f"{i.get('name')}：{i.get('err') or ('HTTP ' + str(i.get('http')))}" for i in p.get("items") or [] if not i.get("ok"))
+            return _c("證交所備用主機（wwwc）", "warn", f"最近一次測試失敗（{round(age_h, 1)} 小時前）：{bad}。主站正常時不影響資料，主站故障時會少一層備援")
+        if age_h > 80:   # 週末加連假不超過約 3 天
+            return _c("證交所備用主機（wwwc）", "warn", f"最近一次成功測試已是 {round(age_h)} 小時前，定期測試可能沒有執行")
+        return _c("證交所備用主機（wwwc）", "ok", f"{round(age_h, 1)} 小時前測試連線正常（{ms}）")
+    except Exception as e:
+        return _c("證交所備用主機（wwwc）", "unknown", str(e))
+
+
 def check_infra():
     """系統與基礎設施：資料庫連線／完整性／讀寫、對外來源連線健康、記憶體用量。"""
-    out = []
+    out = [_check_twse_alt()]
     # 1 資料庫連線 + 完整性
     try:
         from state_store import store, USE_PG, DB_PATH
