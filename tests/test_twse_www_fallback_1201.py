@@ -28,7 +28,7 @@ def _watch_env(monkeypatch, www_ok, openapi, prev):
 
     def fake_get(url, **k):
         calls.append(url)
-        if "www.twse.com.tw" in url:
+        if "www.twse.com.tw" in url or "wwwc.twse.com.tw" in url:     # 主機與備用主機
             if not www_ok:
                 raise requests.exceptions.ReadTimeout("read timeout")
             return _Resp({"stat": "OK", "fields": ["編號", "證券代號"], "data": [["1", "1111"]]})
@@ -93,10 +93,11 @@ _UNIV = {"stocks": [{"code": "2330", "name": "台積電", "market": "TSE"}, {"co
 
 def _inst_env(monkeypatch, t86):
     import finmind_data as fd
-    hits = {"www": 0, "fm": 0}
+    hits = {"www": 0, "fm": 0, "hosts": []}
 
     def fake_get(url, **k):
         hits["www"] += 1
+        hits["hosts"].append("wwwc" if "wwwc.twse.com.tw" in url else "www")
         if t86 == "timeout":
             raise requests.exceptions.ReadTimeout("read timeout=40")
         if t86 == "nonjson":
@@ -125,8 +126,10 @@ def test_t86_timeout_falls_back_to_finmind_same_day(monkeypatch):
     assert r["total_net"] == 5102
     assert r["name"] == "台積電" and r["signal"] == "strong_buy"
     assert df._twse_www_down()                                           # 進入冷卻
+    # 第一次：www 失敗 → 備用主機 wwwc 失敗 → 重試一次（主機冷卻中只打 wwwc）＝3 次
+    assert hits["www"] == 3 and hits["hosts"] == ["www", "wwwc", "wwwc"]
     df._inst_day("20261130")
-    assert hits["www"] == 2                                              # 冷卻中不再打 www（第一次重試 2 次）
+    assert hits["www"] == 5 and hits["hosts"][3:] == ["wwwc", "wwwc"]   # 冷卻中不再打主機
 
 
 def test_t86_nonjson_also_triggers_fallback(monkeypatch):
@@ -242,3 +245,86 @@ def test_foreign_holding_finmind_error_returns_empty(monkeypatch):
     monkeypatch.setattr(ci.requests, "get", lambda *a, **k: (_ for _ in ()).throw(requests.exceptions.ReadTimeout("t")))
     monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": False, "rows": [], "error": "HTTP 402"})
     assert ci._build_foreign_holding_map() == {}
+
+
+
+# ───────── 證交所備用主機 wwwc.twse.com.tw（twse_http） ─────────
+import twse_http
+
+
+def test_alt_url_mapping():
+    assert twse_http.alt_url("https://www.twse.com.tw/fund/T86?response=json&date=20261130&selectType=ALLBUT0999") == \
+        "https://wwwc.twse.com.tw/rwd/zh/fund/T86?response=json&date=20261130&selectType=ALLBUT0999"   # 舊 /fund/ 在 wwwc 會轉址
+    assert twse_http.alt_url("https://www.twse.com.tw/exchangeReport/MI_MARGN?response=json&date=20261130&selectType=ALL") == \
+        "https://wwwc.twse.com.tw/exchangeReport/MI_MARGN?response=json&date=20261130&selectType=ALL"
+    assert twse_http.alt_url("https://www.twse.com.tw/rwd/zh/fund/MI_QFIIS?response=json") == \
+        "https://wwwc.twse.com.tw/rwd/zh/fund/MI_QFIIS?response=json"
+    assert twse_http.alt_url("https://openapi.twse.com.tw/v1/announcement/punish") is None
+    assert twse_http.alt_url("https://mis.twse.com.tw/stock/api/getStockInfo.jsp") is None
+
+
+def _t86_payload():
+    row = ["2330", "台積電"] + ["0"] * 2 + ["3,663,783"] + ["0"] * 5 + ["1,292,673"] + ["0"] * 7 + ["5,101,731"]
+    return {"stat": "OK", "date": "20261130", "data": [row]}
+
+
+def test_t86_uses_wwwc_when_www_times_out(monkeypatch):
+    seen = []
+
+    def fake_get(url, **k):
+        seen.append(url)
+        if "//www.twse.com.tw" in url:
+            raise requests.exceptions.ReadTimeout("read timeout=40")
+        return _Resp(_t86_payload())
+    monkeypatch.setattr(df.requests, "get", fake_get)
+    res, st, src = df._inst_day("20261130")
+    assert (st, src) == ("ok", "twse_t86")                              # 仍是證交所 T86，不必動用 FinMind
+    assert res["2330"]["foreign_net"] == 3664 and res["2330"]["trust_net"] == 1293 and res["2330"]["total_net"] == 5102
+    assert seen[1].startswith("https://wwwc.twse.com.tw/rwd/zh/fund/T86?")
+    df._inst_day("20261130")
+    assert all("wwwc" in u for u in seen[2:])                            # 冷卻中直接走備用主機
+
+
+def test_non_json_from_www_also_switches(monkeypatch):
+    seen = []
+
+    def fake_get(url, **k):
+        seen.append(url)
+        if "//www.twse.com.tw" in url:
+            return _Resp(ValueError("Expecting value"))                  # 防爬蟲頁、不是 JSON
+        return _Resp(_t86_payload())
+    monkeypatch.setattr(df.requests, "get", fake_get)
+    res, st, src = df._inst_day("20261130")
+    assert st == "ok" and "2330" in res and len(seen) == 2
+
+
+def test_stat_not_ok_does_not_switch_host(monkeypatch):
+    seen = []
+
+    def fake_get(url, **k):
+        seen.append(url)
+        return _Resp({"stat": "很抱歉，沒有符合條件的資料!"})           # 主機正常、該日尚無資料
+    monkeypatch.setattr(df.requests, "get", fake_get)
+    assert twse_http.get("https://www.twse.com.tw/fund/T86?response=json").json()["stat"] != "OK"
+    assert len(seen) == 1 and not twse_http.www_down()
+
+
+def test_watch_lists_use_wwwc_before_openapi(monkeypatch):
+    calls = []
+
+    def fake_get(url, **k):
+        calls.append(url)
+        if "//www.twse.com.tw" in url:
+            raise requests.exceptions.ReadTimeout("t")
+        if "wwwc.twse.com.tw" in url:
+            return _Resp({"stat": "OK", "fields": ["編號", "證券代號"], "data": [["1", "3443"]]})
+        raise AssertionError(url)
+    saved = {}
+    monkeypatch.setattr(su.requests, "get", fake_get)
+    monkeypatch.setattr(su, "_blk_save", lambda label, codes: saved.__setitem__(label, set(codes)))
+    import market_extras
+    monkeypatch.setattr(market_extras, "hard_exclude_codes", lambda: set())
+    monkeypatch.setattr(market_extras, "otc_watch_codes", lambda: set())
+    assert su._fetch_disposal_and_attention_codes() == {"3443"}
+    assert saved == {"處置": {"3443"}, "注意": {"3443"}}                 # 備用主機是證交所正式來源，照常存成上一份
+    assert not any("openapi" in u for u in calls)

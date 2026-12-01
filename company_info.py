@@ -19,6 +19,7 @@ import time
 from typing import Dict, Optional
 
 import requests
+import twse_http
 
 logger = logging.getLogger(__name__)
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
@@ -232,7 +233,7 @@ def _build_foreign_holding_map() -> dict:
             date_unavailable = False
             for st in _QFIIS_SELECT_TYPES:
                 try:
-                    r = requests.get(tmpl.format(ds=ds, st=st), headers=HEADERS, timeout=(5, 30))
+                    r = twse_http.get(tmpl.format(ds=ds, st=st), headers=HEADERS, timeout=(5, 30))   # 主機失敗改用備用主機
                 except Exception as e:
                     broken.add(tmpl); fails.append(f"{ds}/{tag} 連線錯誤 {type(e).__name__}")
                     break

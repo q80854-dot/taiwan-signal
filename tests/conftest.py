@@ -22,10 +22,11 @@ def _reset_protect():
 
 @pytest.fixture(autouse=True)
 def _reset_twse_www_cooldown():
-    """www.twse.com.tw 失敗冷卻（data_fetcher._twse_www_down_until）是模組層狀態，每個測試前歸零。"""
+    """www.twse.com.tw 失敗冷卻（twse_http._down_until）是模組層狀態，每個測試前歸零。"""
     try:
+        import twse_http
+        twse_http._down_until = 0.0
         import data_fetcher
-        data_fetcher._twse_www_down_until = 0.0
         data_fetcher._inst_xcheck_done = False
     except Exception:
         pass

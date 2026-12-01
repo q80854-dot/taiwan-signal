@@ -57,7 +57,8 @@ def _num(x) -> Optional[int]:
 
 
 def _get(url: str, timeout: int = 20):
-    r = requests.get(url, headers=HEADERS, timeout=timeout)
+    import twse_http      # 證交所主站網址：主機失敗改用備用主機 wwwc.twse.com.tw；其他網址照常
+    r = twse_http.get(url, headers=HEADERS, timeout=timeout)
     if r.status_code != 200:
         raise RuntimeError(f"HTTP {r.status_code}")
     return r.json()

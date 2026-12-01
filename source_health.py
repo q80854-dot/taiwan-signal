@@ -25,6 +25,7 @@ _installed = False
 _FRIENDLY = {
     "openapi.twse.com.tw": "證交所 OpenAPI",
     "www.twse.com.tw": "證交所 TWSE",
+    "wwwc.twse.com.tw": "證交所 TWSE 備用主機",
     "mis.twse.com.tw": "證交所 MIS 即時報價",
     "mops.twse.com.tw": "公開資訊觀測站 MOPS",
     "mopsov.twse.com.tw": "公開資訊觀測站 MOPS",
