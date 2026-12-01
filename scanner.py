@@ -617,12 +617,21 @@ class TWScanEngine:
         # 3. 批次掃描
         logger.info("Step 3/5: 開始批次掃描...")
         # 三大法人資料先抓一次（單一航班＋快取）；失敗時各檔直接略過法人加減分，不再每檔各等一次逾時
+        # ★ 2026-12-01 修正：預載結果固定成「本次掃描的快照」，各檔只查這份快照、掃描途中不再連網重抓。
+        # 原本各檔呼叫 fetch_stock_institutional()：預載失敗只冷卻 3 分鐘，掃描（約 20 分鐘）途中每 3 分鐘
+        # 就有一檔重抓 T86、在鎖內等逾時約 80 秒，同時其他 7 個執行緒卡在同一把鎖上，超過單檔 25 秒上限
+        # → 12/01 08:20 掃描 92 檔逾時（日誌：inst_flow 失敗 5 次，間隔約 4.4 分鐘）。
+        # 快照也讓同一次掃描所有股票用同一份法人資料（原本快取 15 分鐘到期時，可能前半用昨天、後半用今天）。
+        _inst = {}
         try:
             from data_fetcher import fetch_institutional_flow, inst_status
-            _inst = fetch_institutional_flow()
+            _inst = fetch_institutional_flow() or {}
             logger.info(f"三大法人預載：{len(_inst)} 檔 {inst_status()}")
         except Exception as _e:
             logger.warning(f"三大法人預載失敗: {_e}")
+
+        def _inst_snapshot(code, date_str=None, _m=_inst):
+            return _m.get(code, {})
         all_signals   = []
         scanned_count = 0
         error_count   = 0
@@ -685,7 +694,7 @@ class TWScanEngine:
                 futures = {}
                 for ticker in batch:
                     fut = pool.submit(self._scan_single_with_timeout, ticker, market_overview,
-                                       fetch_all_timeframes, fetch_stock_institutional,
+                                       fetch_all_timeframes, _inst_snapshot,
                                        generate_signal_tw, get_stock_info)
                     futures[fut] = ticker
                     time.sleep(SYSTEM["scan_delay_sec"])

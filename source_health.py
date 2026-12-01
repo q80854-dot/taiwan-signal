@@ -55,6 +55,10 @@ _OPTIONAL_HOSTS = {
 }
 
 
+# ★ 2026-12-01：付費方案才有、免費方案固定回 402 的來源（已有免費備援，屬預期狀態）。
+# 面板照常顯示「額度達上限」，但不列入健檢留意、不發 Telegram。
+_PLAN_LIMITED_HOSTS = {"financialmodelingprep.com"}   # 財經日曆，改用 FRED（見 econ_calendar）
+
 # ★ 2026-12-01：備用主機（主站失敗才使用，見 twse_http）。它自己連不上時只標留意；
 # 主站同時故障時，主站本身已會列為異常。
 _BACKUP_HOSTS = {"wwwc.twse.com.tw"}
@@ -189,9 +193,10 @@ def summary():
         names = [r["name"] for r in opt][:4]
         return "warn", (f"{len(opt)} 個非關鍵 AI 報告來源連線異常：{'、'.join(names)}"
                         f"（報告已自動退回規則式，不影響訊號與風控；共監測 {total} 個來源）")
-    if c.get("limited"):
-        lims = [r["name"] for r in snap["sources"] if r["state"] == "limited"][:4]
-        return "warn", f"{c['limited']} 個來源額度／頻率達上限：{'、'.join(lims)}（連線正常，已改用快取降級；共監測 {total} 個來源）"
+    lim_src = [r for r in snap["sources"] if r["state"] == "limited" and r["host"] not in _PLAN_LIMITED_HOSTS]
+    if lim_src:
+        lims = [r["name"] for r in lim_src][:4]
+        return "warn", f"{len(lim_src)} 個來源額度／頻率達上限：{'、'.join(lims)}（連線正常，已改用快取降級；共監測 {total} 個來源）"
     if c["warn"]:
         warns = [r["name"] for r in snap["sources"] if r["state"] == "warn"][:4]
         return "warn", f"{c['warn']} 個來源成功率偏低：{'、'.join(warns)}（共監測 {total} 個來源）"
