@@ -2473,9 +2473,21 @@ def job_news_watch():
             store.set_meta("material_news_seeded", {"at": datetime.now(TZ_TAIPEI).isoformat(), "n": len(res["new"])})
             logger.info(f"job_news_watch: 首次建檔 {len(res['new'])} 則，不推播")
             return
-        if not all(res["ok"].values()):
-            _alert_once("news_feed_down", f"⚠️ 重大訊息來源讀取失敗：{res['ok']}（自選股公告可能漏掉，下次巡檢會再試）",
+        # ★ 2026-12-01：單次逾時常見（12/01 18:30 櫃買逾時一次，18:45 即恢復且來源一次回 88 筆、涵蓋多日，不會漏），
+        # 改為同一來源「連續 2 次（約 30 分鐘）」失敗才通知，並寫明是哪個市場；恢復時通知一次。
+        streak = store.get_meta("news_feed_fail_streak", None) or {}
+        bad = [k for k, ok in res["ok"].items() if not ok]
+        streak = {k: (int(streak.get(k, 0)) + 1 if k in bad else 0) for k in res["ok"]}
+        store.set_meta("news_feed_fail_streak", streak)
+        down = [k for k in bad if streak[k] >= 2]
+        if down:
+            _alert_once("news_feed_down", f"⚠️ 重大訊息來源連續 {max(streak[k] for k in down)} 次讀取失敗：{'、'.join(down)}"
+                        f"（約 {15 * max(streak[k] for k in down)} 分鐘；這段期間自選股公告可能漏掉，系統每 15 分鐘會再試）",
                         "warning", ttl_sec=6 * 3600)
+            store.set_meta("news_feed_alerted", True)
+        elif not bad and store.get_meta("news_feed_alerted", False):
+            _notify_owner("✅ 重大訊息來源已恢復正常（上市、上櫃皆可讀取）。", "info")
+            store.set_meta("news_feed_alerted", False)
         codes = _watched_codes()
         fresh = [r for r in res["new"] if r["code"] in codes]
         fresh.sort(key=lambda r: {"high": 0, "medium": 1}.get(r["level"], 2))

@@ -2,7 +2,7 @@
 stock_universe.py — 台股全市場品種管理 v1.1（無 pandas 版）
 移除 pandas 依賴，改用純 Python list/dict
 """
-import os, time, logging, requests, json
+import os, time, logging, requests, json, threading
 from typing import List, Dict, Optional
 from decimal import Decimal, ROUND_FLOOR, ROUND_CEILING
 from config import SIGNAL_THRESHOLDS as THRESH, SYSTEM
@@ -316,6 +316,16 @@ def _fetch_twse_list() -> List[Dict]:
     都可達，所以最後一段用 BWIBBU_ALL 取上市代號、MIS 補價，確保上市市場不會整個消失。）"""
     stocks = _twse_list_openapi()
     if stocks:
+        # ★ 2026-12-01：OpenAPI 常比證交所報表晚好幾個小時更新（12/01 18:47 OpenAPI 仍是 11/30，
+        # 報表已是 12/01）。OpenAPI 日期比「應有最新交易日」舊時，再問報表，報表日期較新就改用報表。
+        od = next((x["quote_date"] for x in stocks if x.get("quote_date")), None)
+        exp = _expected_latest_date()
+        if od and od < exp:
+            alt = _twse_list_from_report()
+            ad = next((x["quote_date"] for x in alt if x.get("quote_date")), None)
+            if alt and ad and ad > od:
+                logger.warning(f"_fetch_twse_list: OpenAPI 上市日行情停在 {od}（應有 {exp}），改用證交所報表 {ad}（{len(alt)} 檔）")
+                return alt
         return stocks
     logger.warning("_fetch_twse_list: openapi 取不到上市日行情，改用 www.twse.com.tw 報表端點備援")
     stocks = _twse_list_from_report()
@@ -397,11 +407,17 @@ def _twse_list_from_report() -> List[Dict]:
     不顯示錯誤資料（寧可沒有也不要錯）。"""
     import re as _re
     try:
-        r = requests.get(TWSE_LIST_URL_WWW, headers=HEADERS, timeout=(5, 12))
+        import twse_http      # 主站失敗改用證交所備用主機 wwwc
+        r = twse_http.get(TWSE_LIST_URL_WWW, headers=HEADERS, timeout=(5, 12))
         if r.status_code != 200:
             logger.warning(f"_twse_list_from_report: HTTP {r.status_code}")
             return []
-        d = r.json()
+        try:
+            d = r.json()
+        except ValueError:
+            # ★ 2026-12-01 實測：此端點即使帶 response=json 也改回 CSV（欄位：日期,證券代號,證券名稱,成交股數,
+            # 成交金額,開盤價,最高價,最低價,收盤價,漲跌價差,成交筆數；漲跌價差已帶正負號、日期為民國 YYYMMDD）
+            return _parse_stock_day_all_csv(r.content.decode("utf-8-sig", errors="replace"))
         if d.get("stat") != "OK":
             return []
         fields = d.get("fields") or []
@@ -461,6 +477,46 @@ def _twse_list_from_report() -> List[Dict]:
         return stocks
     except Exception as e:
         logger.error(f"_twse_list_from_report: {e}"); return []
+
+
+def _parse_stock_day_all_csv(text: str) -> List[Dict]:
+    """證交所 STOCK_DAY_ALL CSV → 與 _twse_list_openapi 相同結構；表頭不符回空（寧可沒有也不要錯）。"""
+    import csv as _csv
+    import io as _io
+    rows = list(_csv.reader(_io.StringIO(text)))
+    if not rows:
+        return []
+    hdr = [h.strip() for h in rows[0]]
+    need = ("日期", "證券代號", "證券名稱", "成交股數", "開盤價", "最高價", "最低價", "收盤價", "漲跌價差")
+    if any(n not in hdr for n in need):
+        logger.warning(f"_twse_list_from_report: CSV 表頭不符，放棄（{hdr[:11]}）")
+        return []
+    ix = {n: hdr.index(n) for n in need}
+    stocks = []
+    for row in rows[1:]:
+        if len(row) < len(hdr):
+            continue
+        code = row[ix["證券代號"]].strip(); name = row[ix["證券名稱"]].strip()
+        if not code or not name or not _is_valid_code(code): continue
+        if code in BLACKLIST_CODES: continue
+        if any(kw in name for kw in BLACKLIST_KEYWORDS): continue
+        close = _pf(row[ix["收盤價"]])
+        if close is None: continue
+        try:
+            vol = float(row[ix["成交股數"]].replace(",", "") or 0)
+        except Exception:
+            vol = 0
+        chg = _parse_change(row[ix["漲跌價差"]])
+        chg_pct = round(chg / (close - chg) * 100, 2) if (chg is not None and close - chg > 0) else None
+        stocks.append({
+            "code": code, "ticker": f"{code}.TW", "name": name, "market": "TSE",
+            "close": close, "open": _pf(row[ix["開盤價"]]), "high": _pf(row[ix["最高價"]]),
+            "low": _pf(row[ix["最低價"]]), "volume_lots": round(vol / 1000, 0),
+            "change": chg, "change_pct": chg_pct, "sector": "", "is_etf": _is_etf_code(code),
+            "size_cat": "", "scan_priority": 9, "quote_date": _parse_roc_date(row[ix["日期"]]),
+        })
+    logger.info(f"TWSE（證交所報表 CSV 備援）：{len(stocks)} 檔（{stocks[0]['quote_date'] if stocks else None}）")
+    return stocks
 
 
 def _twse_list_openapi() -> List[Dict]:
@@ -842,6 +898,26 @@ def _get_raw_universe(force_refresh=False) -> Dict:
         else:
             logger.info("官方日行情的資料日期已過期，重新下載")
 
+    return _download_raw_universe_once()
+
+
+_RAW_DL_LOCK = threading.Lock()
+
+
+def _download_raw_universe_once() -> Dict:
+    """★ 2026-12-01：同時只允許一個執行緒下載全市場清單（單一航班）。
+    日誌 12/01 16:40:51 同一秒有 8 個執行緒各自判定「日期過期」而同時重新下載，等於對證交所／櫃買連打 8 次。
+    拿到鎖之後，若在「等鎖這段期間」別的執行緒剛下載完成，直接沿用它的結果；否則照常下載。"""
+    t_wait = time.time()
+    with _RAW_DL_LOCK:
+        c = _raw_mem_cache
+        if c is not None and float(c.get("fetched_at") or 0) >= t_wait:
+            return c
+        return _download_raw_universe()
+
+
+def _download_raw_universe() -> Dict:
+    global _raw_mem_cache, _raw_mem_cache_at
     logger.info("下載全市場原始品種清單（含上市+上櫃，未過濾）...")
     tse  = _fetch_twse_list()
     tpex = _fetch_tpex_list()
