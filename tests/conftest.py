@@ -29,6 +29,17 @@ def _reset_twse_www_cooldown():
         data_fetcher._inst_xcheck_done = False
     except Exception:
         pass
+    # FinMind 的暫停／額度／快取也是模組層狀態（2026-12-01 起多個證交所來源失敗時會改問 FinMind）。
+    # 不歸零的話，某個測試觸發的「暫停 5 分鐘」會讓後面測試有時打、有時不打 FinMind，結果隨執行順序變動。
+    try:
+        import finmind_data
+        finmind_data._blocked_until = 0.0
+        finmind_data._token_bad_until = 0.0
+        finmind_data._cache.clear()
+        finmind_data._calls.clear()
+        finmind_data._boot_loaded = True          # 不從測試資料庫載回上一個測試留下的暫停狀態
+    except Exception:
+        pass
     yield
 
 

@@ -22,6 +22,16 @@ class _Resp:
         return self._p
 
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _no_finmind_fallback(monkeypatch):
+    """本檔測的是證交所 MI_QFIIS 端點的重試行為與請求次數；2026-12-01 起端點連不上會改問 FinMind
+    （見 test_twse_www_fallback_1201.py），這裡把備援固定為「沒有資料」，避免它的請求算進次數。"""
+    monkeypatch.setattr(ci, "_foreign_holding_from_finmind", lambda now: {})
+
+
 _OK = {"stat": "OK", "date": "20261111",
        "fields": ["證券代號", "證券名稱", "全體外資及陸資持股比率", "全體外資及陸資投資上限比率"],
        "data": [["2330", "台積電", "72.10", "100.00"], ["2317", "鴻海", "40.50", "100.00"]]}
