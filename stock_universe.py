@@ -38,6 +38,10 @@ TWSE_INFO_URL   = "https://openapi.twse.com.tw/v1/opendata/t187ap03_L"
 TPEX_INFO_URL   = "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O"  # 上櫃公司基本資料（含產業別代碼）
 TWSE_PUNISH_URL = "https://www.twse.com.tw/announcement/punish?response=json"   # 集中市場公布處置股票
 TWSE_NOTICE_URL = "https://www.twse.com.tw/announcement/notice?response=json"   # 集中市場當日公布注意股票
+# ★ 2026-12-01 備援：www.twse.com.tw 從 Render 持續逾時／回非 JSON（2026-11-30 19:00 起）。
+# 同一份名單證交所 OpenAPI 也有提供（欄位 Code），主來源失敗時改抓這裡。
+TWSE_PUNISH_OPENAPI = "https://openapi.twse.com.tw/v1/announcement/punish"
+TWSE_NOTICE_OPENAPI = "https://openapi.twse.com.tw/v1/announcement/notice"
 
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 
@@ -107,6 +111,27 @@ def _blk_load(label: str, max_age_sec: float = 5 * 86400) -> set:
     return set()
 
 
+def _fetch_watch_codes_openapi(url: str, label: str):
+    """證交所 OpenAPI 版處置／注意名單 → 代號集合；失敗回 None（不是空集合）。
+    OpenAPI 沒有資料時回一列全空白的占位列（Code=""），這種情況回空集合（代表官方目前沒有名單）。"""
+    try:
+        r = requests.get(url, headers=HEADERS, timeout=15)
+        if r.status_code != 200:
+            logger.warning(f"{label}股票清單 OpenAPI HTTP {r.status_code}")
+            return None
+        rows = r.json()
+        if not isinstance(rows, list):
+            logger.warning(f"{label}股票清單 OpenAPI 格式異常：{type(rows).__name__}")
+            return None
+        if rows and not any(isinstance(x, dict) and "Code" in x for x in rows):
+            logger.warning(f"{label}股票清單 OpenAPI 欄位異常：{list(rows[0])[:6] if isinstance(rows[0], dict) else rows[0]}")
+            return None
+        return {str(x.get("Code", "")).strip() for x in rows if isinstance(x, dict) and str(x.get("Code", "")).strip()}
+    except Exception as e:
+        logger.warning(f"{label}股票清單 OpenAPI：{e}")
+        return None
+
+
 def _fetch_disposal_and_attention_codes() -> set:
     """
     抓 TWSE 官方「公布處置股票」(punish) + 「當日公布注意股票」(notice) 的即時名單，
@@ -115,7 +140,7 @@ def _fetch_disposal_and_attention_codes() -> set:
     tpex_trading_warning_information）取得，併入同一份排除名單（2026-10-07 起）。
     """
     codes = set()
-    for url, label in [(TWSE_PUNISH_URL, "處置"), (TWSE_NOTICE_URL, "注意")]:
+    for url, label, alt in [(TWSE_PUNISH_URL, "處置", TWSE_PUNISH_OPENAPI), (TWSE_NOTICE_URL, "注意", TWSE_NOTICE_OPENAPI)]:
         got = None
         try:
             r = requests.get(url, headers=HEADERS, timeout=15)
@@ -146,8 +171,16 @@ def _fetch_disposal_and_attention_codes() -> set:
         if got is not None:
             _blk_save(label, got)
         else:
-            got = _blk_load(label)
-            if got:
+            # ★ 2026-12-01：主來源失敗 → 證交所 OpenAPI 同一份名單，再「聯集」5 天內上一份成功結果。
+            # 用聯集而不是取代：兩邊公布時點可能不同，寧可多排除幾檔，也不讓該排除的股票被放回掃描池。
+            # 備援結果不寫回「上一份成功結果」，避免名單靠自己不斷續命、永遠不過期。
+            alt_got = _fetch_watch_codes_openapi(alt, label)
+            prev = _blk_load(label)
+            got = (alt_got or set()) | prev
+            if alt_got is not None:
+                logger.warning(f"{label}股票清單主來源失敗，改用證交所 OpenAPI {len(alt_got)} 檔"
+                               f"＋上一份 {len(prev)} 檔（聯集 {len(got)} 檔）")
+            elif got:
                 logger.warning(f"{label}股票清單本次失敗，沿用上一份 {len(got)} 檔")
         codes |= got or set()
     # 暫停交易中、分盤／變更交易的標的買不到或流動性極差，一併排除（market_extras；失敗不影響原清單）

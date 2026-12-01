@@ -1,0 +1,215 @@
+"""2026-12-01 www.twse.com.tw 從 Render 持續逾時／回非 JSON 的備援。
+
+- 上市處置／注意名單：主來源失敗 → 證交所 OpenAPI 同名單 ∪ 5 天內上一份（只會多排除、不會少排除）；
+  備援結果不寫回「上一份成功結果」。
+- 三大法人 T86：連線失敗 → FinMind 同日全市場資料（只取上市、同日期、股換算成張、外資或投信缺列整檔不放）；
+  失敗後 20 分鐘內不再打 www.twse.com.tw；T86 明確回「無資料」時不改問 FinMind。
+"""
+import requests
+
+import data_fetcher as df
+import stock_universe as su
+
+
+class _Resp:
+    def __init__(self, payload, status=200):
+        self._p, self.status_code = payload, status
+
+    def json(self):
+        if isinstance(self._p, Exception):
+            raise self._p
+        return self._p
+
+
+# ───────── 處置／注意名單 ─────────
+def _watch_env(monkeypatch, www_ok, openapi, prev):
+    saved = {}
+    calls = []
+
+    def fake_get(url, **k):
+        calls.append(url)
+        if "www.twse.com.tw" in url:
+            if not www_ok:
+                raise requests.exceptions.ReadTimeout("read timeout")
+            return _Resp({"stat": "OK", "fields": ["編號", "證券代號"], "data": [["1", "1111"]]})
+        if "openapi.twse.com.tw" in url:
+            key = "punish" if "punish" in url else "notice"
+            v = openapi.get(key)
+            if isinstance(v, Exception):
+                raise v
+            return _Resp(v)
+        raise AssertionError(url)
+
+    monkeypatch.setattr(su.requests, "get", fake_get)
+    monkeypatch.setattr(su, "_blk_save", lambda label, codes: saved.__setitem__(label, set(codes)))
+    monkeypatch.setattr(su, "_blk_load", lambda label, max_age_sec=0: set(prev.get(label, set())))
+    import market_extras
+    monkeypatch.setattr(market_extras, "hard_exclude_codes", lambda: set())
+    monkeypatch.setattr(market_extras, "otc_watch_codes", lambda: set())
+    return saved, calls
+
+
+def test_watch_lists_use_openapi_union_previous_when_www_down(monkeypatch):
+    openapi = {"punish": [{"Code": "3443", "Name": "創意"}, {"Code": "3532", "Name": "台勝科"}],
+               "notice": [{"Number": "0", "Code": "", "Name": "", "Date": ""}]}       # OpenAPI 無資料時的占位列
+    saved, calls = _watch_env(monkeypatch, False, openapi, {"處置": {"6456"}, "注意": {"2330"}})
+    codes = su._fetch_disposal_and_attention_codes()
+    assert codes == {"3443", "3532", "6456", "2330"}                   # 聯集：不因換來源而少排除
+    assert saved == {}                                                 # 備援結果不寫回上一份成功結果
+    assert any("openapi.twse.com.tw/v1/announcement/punish" in u for u in calls)
+
+
+def test_watch_lists_keep_previous_when_both_sources_fail(monkeypatch):
+    openapi = {"punish": requests.exceptions.ConnectionError("x"), "notice": _Resp([]).json()}
+    openapi["notice"] = [{"Foo": 1}]                                   # 欄位異常 → 視為失敗，不當成「沒有名單」
+    saved, _ = _watch_env(monkeypatch, False, openapi, {"處置": {"6456"}, "注意": set()})
+    assert su._fetch_disposal_and_attention_codes() == {"6456"}
+
+
+def test_watch_lists_primary_ok_does_not_call_openapi(monkeypatch):
+    saved, calls = _watch_env(monkeypatch, True, {}, {})
+    assert su._fetch_disposal_and_attention_codes() == {"1111"}
+    assert saved == {"處置": {"1111"}, "注意": {"1111"}}
+    assert not any("openapi" in u for u in calls)
+
+
+# ───────── 三大法人 T86 → FinMind ─────────
+# FinMind 2026-11-30 實際回應節錄（單位：股）
+_FM_ROWS = [
+    {"date": "2026-11-30", "stock_id": "2330", "buy": 481224, "name": "Dealer_Hedging", "sell": 347849},
+    {"date": "2026-11-30", "stock_id": "2330", "buy": 218000, "name": "Dealer_self", "sell": 206100},
+    {"date": "2026-11-30", "stock_id": "2330", "buy": 0, "name": "Foreign_Dealer_Self", "sell": 0},
+    {"date": "2026-11-30", "stock_id": "2330", "buy": 54092583, "name": "Foreign_Investor", "sell": 50428800},
+    {"date": "2026-11-30", "stock_id": "2330", "buy": 1749067, "name": "Investment_Trust", "sell": 456394},
+    {"date": "2026-11-30", "stock_id": "6488", "buy": 900000, "name": "Foreign_Investor", "sell": 0},      # 上櫃：不納入
+    {"date": "2026-11-30", "stock_id": "6488", "buy": 0, "name": "Investment_Trust", "sell": 0},
+    {"date": "2026-11-30", "stock_id": "2317", "buy": 5000000, "name": "Foreign_Investor", "sell": 1000000},  # 缺投信列
+    {"date": "2026-11-27", "stock_id": "2454", "buy": 9000000, "name": "Foreign_Investor", "sell": 0},    # 日期不符
+    {"date": "2026-11-27", "stock_id": "2454", "buy": 0, "name": "Investment_Trust", "sell": 0},
+]
+_UNIV = {"stocks": [{"code": "2330", "name": "台積電", "market": "TSE"}, {"code": "2317", "name": "鴻海", "market": "TSE"},
+                    {"code": "2454", "name": "聯發科", "market": "TSE"}, {"code": "6488", "name": "環球晶", "market": "OTC"}]}
+
+
+def _inst_env(monkeypatch, t86):
+    import finmind_data as fd
+    hits = {"www": 0, "fm": 0}
+
+    def fake_get(url, **k):
+        hits["www"] += 1
+        if t86 == "timeout":
+            raise requests.exceptions.ReadTimeout("read timeout=40")
+        if t86 == "nonjson":
+            return _Resp(ValueError("Expecting value: line 1 column 1 (char 0)"))
+        return _Resp({"stat": "很抱歉，沒有符合條件的資料!"})
+
+    def fake_fm(ds, data_id=None, start=None, end=None, **k):
+        hits["fm"] += 1
+        assert ds == "TaiwanStockInstitutionalInvestorsBuySell" and data_id is None and start == end
+        return {"rows": [r for r in _FM_ROWS if r["date"] == start] or [], "ok": True, "stale": False, "error": None}
+
+    monkeypatch.setattr(df.requests, "get", fake_get)
+    monkeypatch.setattr(fd, "fm_get", fake_fm)
+    monkeypatch.setattr(su, "_get_raw_universe", lambda force_refresh=False: _UNIV)
+    return hits
+
+
+def test_t86_timeout_falls_back_to_finmind_same_day(monkeypatch):
+    hits = _inst_env(monkeypatch, "timeout")
+    res, st, src = df._inst_day("20261130")
+    assert (st, src) == ("ok", "finmind")
+    assert set(res) == {"2330"}                                          # 上櫃不納入、缺投信不補 0、別日不混入
+    r = res["2330"]
+    assert r["foreign_net"] == 3664 and r["trust_net"] == 1293           # (54092583−50428800)/1000、(1749067−456394)/1000
+    # 所有身分別加總後才換算成張（=T86 三大法人買賣超股數）：3663783+1292673+133375+11900+0＝5101731 股
+    assert r["total_net"] == 5102
+    assert r["name"] == "台積電" and r["signal"] == "strong_buy"
+    assert df._twse_www_down()                                           # 進入冷卻
+    df._inst_day("20261130")
+    assert hits["www"] == 2                                              # 冷卻中不再打 www（第一次重試 2 次）
+
+
+def test_t86_nonjson_also_triggers_fallback(monkeypatch):
+    _inst_env(monkeypatch, "nonjson")
+    res, st, src = df._inst_day("20261130")
+    assert st == "ok" and src == "finmind" and "2330" in res
+
+
+def test_t86_explicit_empty_does_not_use_finmind(monkeypatch):
+    hits = _inst_env(monkeypatch, "empty")
+    res, st, src = df._inst_day("20261130")
+    assert (res, st, src) == ({}, "empty", "twse_t86") and hits["fm"] == 0
+
+
+def test_finmind_failure_is_error_not_zero(monkeypatch):
+    import finmind_data as fd
+    _inst_env(monkeypatch, "timeout")
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"rows": [], "ok": False, "error": "HTTP 402"})
+    res, st, src = df._inst_day("20261130")
+    assert (res, st) == ({}, "error")
+
+
+def test_fetch_institutional_flow_records_source(monkeypatch):
+    _inst_env(monkeypatch, "timeout")
+    monkeypatch.setattr(df, "_cache_get", lambda *a, **k: None)
+    monkeypatch.setattr(df, "_cache_set", lambda k, v: v)
+    df._inst_fail_until.clear()
+    monkeypatch.setattr(df, "_inst_try", lambda ds: ({}, "error"))       # 今天、前幾天 T86 都連不上
+    out = df.fetch_institutional_flow("20261130")
+    assert "2330" in out and df.inst_status()["source"] == "finmind" and df.inst_status()["date"] == "20261130"
+
+
+def test_inst_crosscheck_compares_t86_day(monkeypatch):
+    _inst_env(monkeypatch, "timeout")
+
+    class _Conn:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def execute(self, sql, args):
+            class R:
+                def fetchall(_s): return [("2330", 3664, 1293, 5102), ("2317", 4000, 0, 4000)]
+            return R()
+
+    class _Store:
+        meta = {}
+        def get_inst_dates(self, limit=10): return ["2026-11-30"]
+        def get_meta(self, k, d=None): return self.meta.get(k, d)
+        def set_meta(self, k, v): self.meta[k] = v
+        def _conn(self): return _Conn()
+
+    st = _Store()
+    out = df.inst_crosscheck(st)
+    assert out["ok"] and out["n_common"] == 1 and out["foreign_match"] == 1 and out["trust_match"] == 1
+    assert out["total_match"] == 1 and out["only_t86"] == 1 and st.meta["inst_crosscheck"] is out
+    assert df.inst_crosscheck(st) is None                                # 每個程序只跑一次
+
+
+# ───────── 融資餘額 MI_MARGN → FinMind ─────────
+def _margin_env(monkeypatch, rows, fm_ok=True):
+    import finmind_data as fd
+    monkeypatch.setattr(df.requests, "get", lambda *a, **k: (_ for _ in ()).throw(requests.exceptions.ReadTimeout("t")))
+    monkeypatch.setattr(df, "_cache_get", lambda *a, **k: None)
+    monkeypatch.setattr(df, "_cache_set", lambda k, v: v)
+    monkeypatch.setattr(fd, "fm_get", lambda ds, d=None, a=None, b=None, **k: {
+        "ok": fm_ok, "rows": [r for r in rows if r["date"] == a], "error": None if fm_ok else "HTTP 402"})
+
+
+def test_margin_falls_back_to_finmind_in_thousands(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    d = datetime.now(timezone.utc) + timedelta(hours=8)
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    iso = d.strftime("%Y-%m-%d")
+    _margin_env(monkeypatch, [   # FinMind 2026-11-30 實際值（元）
+        {"date": iso, "name": "MarginPurchaseMoney", "TodayBalance": 431064581000, "YesBalance": 430171978000},
+        {"date": iso, "name": "MarginPurchase", "TodayBalance": 8711811, "YesBalance": 8724916}])
+    out = df.fetch_margin_change()
+    assert out["source"] == "finmind" and out["balance"] == 431064581 and out["date"] == d.strftime("%Y%m%d")
+    assert out["chg_pct"] == round((431064581 - 430171978) / 430171978 * 100, 2)
+    assert df._twse_www_down()
+
+
+def test_margin_finmind_failure_stays_failed(monkeypatch):
+    _margin_env(monkeypatch, [], fm_ok=False)
+    out = df.fetch_margin_change()
+    assert out.get("source") != "finmind" and out.get("chg_pct") is None

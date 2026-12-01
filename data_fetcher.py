@@ -203,8 +203,10 @@ def _fetch_twii() -> Optional[Dict]:
         fg["source"] = "fugle"
         return fg
 
-    # 方法一：TWSE 大盤指數歷史
+    # 方法一：TWSE 大盤指數歷史（www.twse.com.tw 冷卻中就跳過方法一、二，見 _twse_www_down）
     try:
+        if _twse_www_down():
+            raise RuntimeError("www.twse.com.tw 冷卻中，略過")
         today = (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y%m%d")  # 台北日期（主機為 UTC）
         url   = f"https://www.twse.com.tw/indicesReport/MI_5MINS_HIST?response=json&date={today}"
         r = requests.get(url, headers=HEADERS, timeout=10)
@@ -222,9 +224,13 @@ def _fetch_twii() -> Optional[Dict]:
                             "source": "twse_official"}
     except Exception as e:
         logger.warning(f"TWII TWSE method1: {e}")
+        if not _twse_www_down() and isinstance(e, (requests.exceptions.Timeout, requests.exceptions.ConnectionError, ValueError)):
+            _twse_www_mark_down(f"MI_5MINS_HIST {e}")
 
     # 方法二：TWSE 每日收盤指數
     try:
+        if _twse_www_down():
+            raise RuntimeError("www.twse.com.tw 冷卻中，略過")
         url = "https://www.twse.com.tw/exchangeReport/FMNAV?response=json"
         r   = requests.get(url, headers=HEADERS, timeout=10)
         if r.status_code == 200:
@@ -1419,6 +1425,22 @@ def _lots(shares: int) -> int:
     return int((abs(shares) + 500) // 1000) * (1 if shares >= 0 else -1)
 
 
+# ★ 2026-12-01：www.twse.com.tw 從 Render 持續逾時或回非 JSON（2026-11-30 19:00 起，疑似防爬蟲）。
+# 一次失敗後 20 分鐘內不再打它（原本每次掃描預載要白等 60～80 秒），直接走備援。
+_TWSE_WWW_COOLDOWN = 1200
+_twse_www_down_until = 0.0
+
+
+def _twse_www_down() -> bool:
+    return time.time() < _twse_www_down_until
+
+
+def _twse_www_mark_down(why: str):
+    global _twse_www_down_until
+    _twse_www_down_until = time.time() + _TWSE_WWW_COOLDOWN
+    logger.warning(f"www.twse.com.tw 連線失敗（{why[:100]}），{_TWSE_WWW_COOLDOWN // 60} 分鐘內改走備援")
+
+
 def _inst_try(date_str: str):
     """抓某一天的 T86（三大法人買賣超日報）。selectType=ALLBUT0999 排除權證／牛熊證，
     資料量從約 2 萬列降到約 1 千多列（2026-10-05 實測：用 ALL 時回應巨大，Render 上 15 秒讀取逾時，
@@ -1454,7 +1476,64 @@ def _inst_try(date_str: str):
         except Exception as e:
             last_err = str(e)[:160]
     _inst_meta["err"] = last_err
+    _twse_www_mark_down(f"T86 {last_err}")
     return {}, "error"
+
+
+def _inst_fm(date_str: str):
+    """T86 取不到時的備援：FinMind 全市場個股三大法人買賣（TaiwanStockInstitutionalInvestorsBuySell，
+    資料源同為證交所，單位為股）。為了和 T86 口徑一致：
+    - 只取上市（market=TSE）代號，T86 本來就只有上市；不把上櫃納入，免得上櫃股憑空多出法人加減分。
+    - 只接受日期等於要求日期的列；外資＝Foreign_Investor（T86「外陸資買賣超，不含外資自營商」）、
+      投信＝Investment_Trust、三大法人合計＝該股所有身分別買賣超加總（T86「三大法人買賣超」）。
+    - 外資或投信任一缺列的股票整檔不放（不補 0）。
+    回傳 (result_dict, status)；status: ok / empty（FinMind 該日尚無資料）/ error"""
+    try:
+        import finmind_data as fd
+        import stock_universe as su
+        iso = f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:]}"
+        tse = {s["code"]: s.get("name") or "" for s in (su._get_raw_universe().get("stocks") or [])
+               if s.get("market") == "TSE" and s.get("code")}
+        if not tse:
+            _inst_meta["err"] = "FinMind 備援：取不到上市代號清單"
+            return {}, "error"
+        res = fd.fm_get("TaiwanStockInstitutionalInvestorsBuySell", None, iso, iso)
+        if not res.get("ok"):
+            _inst_meta["err"] = f"FinMind 備援：{str(res.get('error'))[:120]}"
+            return {}, "error"
+        by: Dict[str, Dict[str, int]] = {}
+        for r in res.get("rows") or []:
+            c = str(r.get("stock_id", "")).strip()
+            if str(r.get("date", ""))[:10] != iso or c not in tse:
+                continue
+            try:
+                by.setdefault(c, {})[str(r.get("name"))] = int(round(float(r.get("buy")) - float(r.get("sell"))))
+            except (TypeError, ValueError):
+                continue
+        result = {}
+        for c, v in by.items():
+            if "Foreign_Investor" not in v or "Investment_Trust" not in v:
+                continue
+            fn, tn, tt = _lots(v["Foreign_Investor"]), _lots(v["Investment_Trust"]), _lots(sum(v.values()))
+            result[c] = {"name": tse[c], "foreign_net": fn, "trust_net": tn, "total_net": tt,
+                         "signal": "strong_buy" if fn > 500 and tn > 0 else "buy" if fn > 100 else "strong_sell" if fn < -500 else "sell" if fn < -100 else "neutral"}
+        return (result, "ok") if result else ({}, "empty")
+    except Exception as e:
+        _inst_meta["err"] = f"FinMind 備援：{str(e)[:120]}"
+        return {}, "error"
+
+
+def _inst_day(date_str: str):
+    """某一天的三大法人：先證交所 T86；T86 連線失敗（或剛失敗過、冷卻中）才改 FinMind 同日資料。
+    T86 明確回「該日無資料」時照舊視為無資料，不改問 FinMind。回傳 (result, status, source)。"""
+    if not _twse_www_down():
+        res, st = _inst_try(date_str)
+        if st != "error":
+            return res, st, "twse_t86"
+    res, st = _inst_fm(date_str)
+    if st == "ok":
+        logger.warning(f"三大法人：證交所 T86 取不到 {date_str}，改用 FinMind 同日資料 {len(res)} 檔")
+    return res, st, "finmind"
 
 
 def _inst_ttl(cache_k: str) -> int:
@@ -1485,15 +1564,16 @@ def fetch_institutional_flow(date_str=None) -> Dict:
                 d -= timedelta(days=1)
         else:
             days = [date_str]
-        result, used, st = {}, None, "empty"
+        result, used, st, src = {}, None, "empty", None
         for ds in days:
-            result, st = _inst_try(ds)
+            result, st, src = _inst_day(ds)
             if st == "ok" and result:
                 used = ds; break
             if st == "error":
                 break
         _inst_meta.update({"secs": round(time.time() - t0, 1), "at": time.time(), "date": used, "n": len(result),
-                           "ok": bool(result), "err": None if result else (_inst_meta.get("err") or "查無資料")})
+                           "ok": bool(result), "source": src if result else None,
+                           "err": None if result else (_inst_meta.get("err") or "查無資料")})
         if result:
             _inst_used[cache_k] = used
             logger.info(f"三大法人：{len(result)} 檔（{used}，{_inst_meta['secs']}s）")
@@ -1507,11 +1587,58 @@ def collect_inst_daily(date_str: str, store):
     回傳 (rows_added:int, status:str)；status ∈ ok / empty（該日查無資料，如假日）/ error（連線或解析失敗）。
     ★ 2026-10-15：改成同時回傳狀態，讓回補能區分「假日本來就沒資料(empty)」與「TWSE 連線/解析失敗(error)」，
     後者對『過去交易日』持續發生才值得告警與重試，不會把假日誤當成抓取失敗。"""
-    res, st = _inst_try(date_str)
+    res, st, src = _inst_day(date_str)
     if st != "ok" or not res:
         return 0, st
     iso = f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:]}"
-    return store.upsert_inst_daily(iso, res), "ok"
+    n = store.upsert_inst_daily(iso, res)
+    try:   # 記下這一天是哪個來源寫進資料庫的（日後查錯、交叉核對用）
+        store.set_meta(f"inst_source:{iso}", {"source": src, "n": n, "at": time.time()})
+    except Exception:
+        pass
+    return n, "ok"
+
+
+_inst_xcheck_done = False
+
+
+def inst_crosscheck(store) -> Optional[Dict]:
+    """FinMind 備援與證交所 T86 的口徑核對（每個程序只跑一次，結果寫日誌與 meta「inst_crosscheck」）。
+    取資料庫中最近一個由 T86 寫入的交易日，逐股比較外資、投信、三大法人合計（張）。"""
+    global _inst_xcheck_done
+    if _inst_xcheck_done:
+        return None
+    _inst_xcheck_done = True
+    try:
+        day = None
+        for d in store.get_inst_dates(limit=10):
+            src = (store.get_meta(f"inst_source:{d}", None) or {}).get("source")
+            if src != "finmind":
+                day = d; break
+        if not day:
+            return None
+        with store._conn() as conn:
+            rows = conn.execute("SELECT code, foreign_net, trust_net, total_net FROM inst_daily WHERE trade_date=?",
+                                (day,)).fetchall()
+        ref = {r[0]: (int(r[1]), int(r[2]), int(r[3])) for r in rows}
+        fm, st = _inst_fm(day.replace("-", ""))
+        if st != "ok" or not ref:
+            out = {"date": day, "ok": False, "status": st, "n_t86": len(ref)}
+        else:
+            common = [c for c in ref if c in fm]
+            def eq(i, k):
+                return sum(1 for c in common if abs(ref[c][i] - fm[c][k]) <= 1)   # 四捨五入成張，容許 1 張
+            out = {"date": day, "ok": True, "n_t86": len(ref), "n_finmind": len(fm), "n_common": len(common),
+                   "foreign_match": eq(0, "foreign_net"), "trust_match": eq(1, "trust_net"),
+                   "total_match": eq(2, "total_net"),
+                   "only_t86": len(ref) - len(common), "only_finmind": len(fm) - len(common)}
+        out["at"] = time.time()
+        store.set_meta("inst_crosscheck", out)
+        logger.info(f"三大法人 FinMind 備援口徑核對：{out}")
+        return out
+    except Exception as e:
+        logger.warning(f"inst_crosscheck: {e}")
+        return None
 
 
 def backfill_inst_daily(store, want_days: int = 30, include_today: bool = True) -> Dict:
@@ -1549,6 +1676,7 @@ def backfill_inst_daily(store, want_days: int = 30, include_today: bool = True) 
                 if examined >= want_days:
                     break
         d -= timedelta(days=1)
+    inst_crosscheck(store)
     got = len(set(store.get_inst_dates(limit=180)))
     logger.info(f"三大法人回補：新增 {added} 天（檢查 {examined} 個交易日、嘗試 {tried}、仍缺 {gaps}、"
                 f"其中連線/解析失敗 {errors}，目前共 {got}）")
@@ -1750,6 +1878,38 @@ def _margin_fail(reason: str) -> Dict:
             "reason": reason, "fetched_at": datetime.now().isoformat(timespec="seconds")}
 
 
+def _margin_from_finmind(days: List[str]):
+    """MI_MARGN 的備援：FinMind TaiwanStockTotalMarginPurchaseShortSale 的「MarginPurchaseMoney」
+    （上市融資金額，元）。依 days（新到舊、YYYYMMDD）取第一個日期完全相符的資料，
+    回傳 (前日餘額仟元, 今日餘額仟元, YYYYMMDD) 或 None。順便和資料庫裡證交所來源的前一日餘額核對並寫日誌。"""
+    try:
+        import finmind_data as fd
+        for ds in days:
+            iso = f"{ds[:4]}-{ds[4:6]}-{ds[6:]}"
+            res = fd.fm_get("TaiwanStockTotalMarginPurchaseShortSale", None, iso, iso)
+            if not res.get("ok"):
+                return None
+            row = next((r for r in res.get("rows") or [] if r.get("name") == "MarginPurchaseMoney"
+                        and str(r.get("date", ""))[:10] == iso), None)
+            if not row:
+                continue
+            today = int(round(float(row["TodayBalance"]) / 1000))
+            prev = int(round(float(row["YesBalance"]) / 1000)) if row.get("YesBalance") is not None else None
+            try:
+                from state_store import store
+                ref = [h for h in (store.get_meta("margin_balance_history", []) or []) if h.get("date") < ds]
+                if ref and prev is not None:
+                    last = max(ref, key=lambda h: h["date"])
+                    logger.info(f"融資 FinMind 備援核對：FinMind 前日餘額 {prev} 仟元，資料庫 {last['date']} 餘額 "
+                                f"{last['balance']} 仟元，差 {prev - int(last['balance'])}")
+            except Exception:
+                pass
+            return prev, today, ds
+    except Exception as e:
+        logger.warning(f"margin FinMind 備援失敗：{str(e)[:120]}")
+    return None
+
+
 def fetch_margin_change() -> Dict:
     if c := _cache_get("margin_change", MARGIN_CHANGE_OK_TTL):
         return c
@@ -1767,22 +1927,40 @@ def fetch_margin_change() -> Dict:
             if d.weekday() < 5: days.append(d.strftime("%Y%m%d"))
             d -= timedelta(days=1)
         data = None; parsed = None; last_reason = "no_trading_day_or_not_published"
-        for ds in days:
-            url = f"https://www.twse.com.tw/exchangeReport/MI_MARGN?response=json&date={ds}&selectType=ALL"
-            r = requests.get(url, headers=HEADERS, timeout=15)
-            if r.status_code != 200:
-                logger.warning(f"margin_change: HTTP {r.status_code}，body前200字={r.text[:200]!r}")
-                return _cache_set("margin_change_fail", _margin_fail(f"http_{r.status_code}"))
-            data = r.json()
-            if data.get("stat") != "OK":
-                continue
-            parsed = _parse_margin_balance_response(data)
+        src = "twse_official"
+        www_err = None
+        if _twse_www_down():
+            www_err = "www.twse.com.tw 冷卻中"
+        else:
+            try:
+                for ds in days:
+                    url = f"https://www.twse.com.tw/exchangeReport/MI_MARGN?response=json&date={ds}&selectType=ALL"
+                    r = requests.get(url, headers=HEADERS, timeout=15)
+                    if r.status_code != 200:
+                        logger.warning(f"margin_change: HTTP {r.status_code}，body前200字={r.text[:200]!r}")
+                        www_err = f"http_{r.status_code}"
+                        break
+                    data = r.json()
+                    if data.get("stat") != "OK":
+                        continue
+                    parsed = _parse_margin_balance_response(data)
+                    if parsed:
+                        break
+                    _tables = data.get("tables") or []
+                    logger.warning(f"margin_change: {ds} 解析不到資料，tables數={len(_tables)}，"
+                                    f"各table標題={[t.get('title') for t in _tables]}")
+                    last_reason = "parse_failed"
+            except Exception as e:      # 逾時、連線中斷、回非 JSON（防爬蟲頁）
+                www_err = f"exception:{str(e)[:120]}"
+                _twse_www_mark_down(f"MI_MARGN {e}")
+        if www_err and not parsed:
+            # ★ 2026-12-01 備援：證交所連不上 → FinMind 全市場融資金額（同為證交所公布值，單位元 → 換成仟元與 MI_MARGN 一致）
+            parsed = _margin_from_finmind(days)
             if parsed:
-                break
-            _tables = data.get("tables") or []
-            logger.warning(f"margin_change: {ds} 解析不到資料，tables數={len(_tables)}，"
-                            f"各table標題={[t.get('title') for t in _tables]}")
-            last_reason = "parse_failed"
+                src = "finmind"
+                logger.warning(f"margin_change：證交所 MI_MARGN 取不到（{www_err}），改用 FinMind {parsed[2]} 資料")
+            else:
+                return _cache_set("margin_change_fail", _margin_fail(www_err))
         if not parsed:
             logger.warning(f"margin_change: 最近 4 個平日都沒有可用資料（{last_reason}）")
             return _cache_set("margin_change_fail", _margin_fail(last_reason))
@@ -1802,7 +1980,7 @@ def fetch_margin_change() -> Dict:
         return _cache_set("margin_change", {
             "balance": today_bal, "chg_pct": chg_pct,
             "signal": "warning" if chg_pct <= CB.get("margin_change_warning", -5.0) else "normal",
-            "source": "twse_official", "fetched_at": datetime.now().isoformat(timespec="seconds"),
+            "source": src, "fetched_at": datetime.now().isoformat(timespec="seconds"),
             # ★ B7：資料日期。官方約 21:00 才公布當天融資，16:30 盤後掃描用的是前一交易日（設計如此）
             "date": date_str,
         })
