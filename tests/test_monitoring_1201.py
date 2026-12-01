@@ -110,3 +110,42 @@ def test_schedules_registered():
     src = open(app.__file__, encoding="utf-8").read()
     assert 'id="daily_health_report"' in src and "CronTrigger(hour=8, minute=40, timezone=TZ_TAIPEI)" in src
     assert 'id="twse_alt_probe"' in src
+
+
+# ───────── 12/01 15:17 第一則留意通知的兩項修正 ─────────
+def test_scan_uses_inst_snapshot_not_network():
+    """掃描各檔只查預載快照：原本各檔呼叫 fetch_stock_institutional，預載失敗只冷卻 3 分鐘，
+    掃描途中每 3 分鐘重抓一次 T86（鎖內等約 80 秒），其他執行緒超過單檔 25 秒 → 08:20 掃描 92 檔逾時。"""
+    src = open(__import__("scanner").__file__, encoding="utf-8").read()
+    i = src.index("pool.submit(self._scan_single_with_timeout")
+    assert "_inst_snapshot" in src[i:i + 300] and "fetch_stock_institutional" not in src[i:i + 300]
+    assert "def _inst_snapshot(code, date_str=None, _m=_inst):" in src
+
+
+def test_fmp_402_skips_for_a_day(monkeypatch):
+    import econ_calendar as ec
+    calls = []
+
+    class R:
+        status_code = 402
+        def json(self): return {}
+    monkeypatch.setenv("FMP_API_KEY", "dummy")
+    monkeypatch.setattr(ec, "_fmp_plan_skip_until", 0.0)
+    monkeypatch.setattr(ec.requests, "get", lambda *a, **k: calls.append(1) or R())
+    assert ec._fmp_events("2026-12-01", "2026-12-15") is None
+    assert ec._fmp_events("2026-12-01", "2026-12-15") is None
+    assert len(calls) == 1                                               # 402 之後 24 小時不再打
+
+
+def test_plan_limited_host_not_a_health_warning(monkeypatch):
+    import source_health as sh
+    monkeypatch.setattr(sh, "_hosts", {})
+    for _ in range(4):
+        sh.record("https://financialmodelingprep.com/api/v3/economic_calendar", False, 100, code=402)
+        sh.record("https://openapi.twse.com.tw/v1/x", True, 100, code=200)
+    level, msg = sh.summary()
+    assert level == "ok"                                                 # 付費端點回 402 是預期狀態
+    for _ in range(4):
+        sh.record("https://api.finmindtrade.com/api/v4/data", False, 100, code=402)
+    level, msg = sh.summary()
+    assert level == "warn" and "FinMind" in msg                          # 其他來源額度用完照舊提醒

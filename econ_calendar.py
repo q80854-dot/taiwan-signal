@@ -190,13 +190,24 @@ def _num(v):
         return None
 
 
+# ★ 2026-12-01：FMP 經濟日曆是付費端點，免費方案固定回 402（不是暫時性的額度用完）。原本每次刷新都再打一次，
+# 健檢一直顯示「來源額度／頻率達上限」並觸發 Telegram 留意通知。收到 402 後 24 小時內不再打 FMP，直接走 FRED。
+_FMP_PLAN_SKIP_SEC = 24 * 3600
+_fmp_plan_skip_until = 0.0
+
+
 def _fmp_events(frm: str, to: str):
     """回傳 FMP 美國事件原始列表；金鑰未設或失敗回 None（區分「沒來源」與「來源回空」）。"""
+    global _fmp_plan_skip_until
     key = _fmp_key()
-    if not key:
+    if not key or time.time() < _fmp_plan_skip_until:
         return None
     try:
         r = requests.get(FMP_URL, params={"from": frm, "to": to, "apikey": key}, headers=_HEADERS, timeout=12)
+        if r.status_code == 402:
+            _fmp_plan_skip_until = time.time() + _FMP_PLAN_SKIP_SEC
+            logger.info("econ_calendar FMP HTTP 402（付費端點，目前方案不含），24 小時內改用 FRED，不再重試")
+            return None
         if r.status_code != 200:
             logger.warning(f"econ_calendar FMP HTTP {r.status_code}")
             return None
