@@ -167,7 +167,9 @@ def test_inst_crosscheck_compares_t86_day(monkeypatch):
         def __exit__(self, *a): return False
         def execute(self, sql, args):
             class R:
-                def fetchall(_s): return [("2330", 3664, 1293, 5102), ("2317", 4000, 0, 4000)]
+                def fetchall(_s):   # 模擬正式環境 Postgres RealDictCursor：列是 dict
+                    return [{"code": "2330", "foreign_net": 3664, "trust_net": 1293, "total_net": 5102},
+                            {"code": "2317", "foreign_net": 4000, "trust_net": 0, "total_net": 4000}]
             return R()
 
     class _Store:
@@ -213,3 +215,30 @@ def test_margin_finmind_failure_stays_failed(monkeypatch):
     _margin_env(monkeypatch, [], fm_ok=False)
     out = df.fetch_margin_change()
     assert out.get("source") != "finmind" and out.get("chg_pct") is None
+
+
+# ───────── 外資持股比率 MI_QFIIS → FinMind（僅顯示用） ─────────
+def test_foreign_holding_falls_back_to_finmind(monkeypatch):
+    import company_info as ci
+    import finmind_data as fd
+    monkeypatch.setattr(ci.requests, "get", lambda *a, **k: (_ for _ in ()).throw(requests.exceptions.ReadTimeout("t")))
+    seen = []
+
+    def fake_fm(ds, d=None, a=None, b=None, **k):
+        seen.append(a)
+        rows = [{"date": a, "stock_id": "2330", "ForeignInvestmentSharesRatio": 67.56,
+                 "ForeignInvestmentUpperLimitRatio": 100.0, "ForeignInvestmentShares": 17520674437},
+                {"date": a, "stock_id": "00631L", "ForeignInvestmentSharesRatio": 1.0}] if len(seen) >= 2 else []
+        return {"ok": True, "rows": rows}
+    monkeypatch.setattr(fd, "fm_get", fake_fm)
+    m = ci._build_foreign_holding_map()
+    assert set(m) == {"2330"} and m["2330"]["ratio"] == 67.56 and m["2330"]["source"] == "finmind"
+    assert m["2330"]["date"] == seen[-1].replace("-", "")          # 用的是 FinMind 真正有資料的那一天
+
+
+def test_foreign_holding_finmind_error_returns_empty(monkeypatch):
+    import company_info as ci
+    import finmind_data as fd
+    monkeypatch.setattr(ci.requests, "get", lambda *a, **k: (_ for _ in ()).throw(requests.exceptions.ReadTimeout("t")))
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": False, "rows": [], "error": "HTTP 402"})
+    assert ci._build_foreign_holding_map() == {}

@@ -272,6 +272,43 @@ def _build_foreign_holding_map() -> dict:
         if ok_empty:
             break                                     # 端點正常但每種分類皆空＝參數／結構問題，往前試也一樣
     logger.warning("外資持股比率（證交所 MI_QFIIS）取得失敗：" + "；".join(fails[:8]))
+    if broken:                       # ★ 2026-12-01：證交所端點連不上（逾時／防爬蟲頁）才改用 FinMind，端點正常但無資料不改
+        m = _foreign_holding_from_finmind(now)
+        if m:
+            logger.warning(f"外資持股比率：改用 FinMind TaiwanStockShareholding {next(iter(m.values()))['date']}（{len(m)} 檔）")
+            return m
+    return {}
+
+
+def _foreign_holding_from_finmind(now) -> dict:
+    """MI_QFIIS 的備援：FinMind TaiwanStockShareholding（資料源同為證交所／櫃買外資持股統計）。
+    由今天往前找最近一個有資料的平日（日期必須相符），欄位對應：
+    ratio＝ForeignInvestmentSharesRatio、ceiling＝ForeignInvestmentUpperLimitRatio、held_shares＝ForeignInvestmentShares。
+    取不到回空 map（上游顯示「無」），不以任何推估值替代。"""
+    _dt = __import__("datetime")
+    try:
+        import finmind_data as fd
+        for back in range(0, 8):
+            d = now - _dt.timedelta(days=back)
+            if d.weekday() >= 5:
+                continue
+            iso = d.strftime("%Y-%m-%d")
+            res = fd.fm_get("TaiwanStockShareholding", None, iso, iso)
+            if not res.get("ok"):
+                return {}
+            m = {}
+            for r in res.get("rows") or []:
+                code = str(r.get("stock_id", "")).strip()
+                if str(r.get("date", ""))[:10] != iso or not code.isdigit():
+                    continue
+                m[code] = {"ratio": _num(r.get("ForeignInvestmentSharesRatio")),
+                           "ceiling": _num(r.get("ForeignInvestmentUpperLimitRatio")),
+                           "held_shares": _num(r.get("ForeignInvestmentShares")),
+                           "date": d.strftime("%Y%m%d"), "source": "finmind"}
+            if m:
+                return m
+    except Exception as e:
+        logger.warning(f"外資持股比率 FinMind 備援失敗：{str(e)[:120]}")
     return {}
 
 

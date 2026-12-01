@@ -1620,7 +1620,8 @@ def inst_crosscheck(store) -> Optional[Dict]:
         with store._conn() as conn:
             rows = conn.execute("SELECT code, foreign_net, trust_net, total_net FROM inst_daily WHERE trade_date=?",
                                 (day,)).fetchall()
-        ref = {r[0]: (int(r[1]), int(r[2]), int(r[3])) for r in rows}
+        # 正式環境 Postgres 用 RealDictCursor（列是 dict，不能用位置取值）；SQLite 的 Row 兩種都可以
+        ref = {r["code"]: (int(r["foreign_net"]), int(r["trust_net"]), int(r["total_net"])) for r in rows}
         fm, st = _inst_fm(day.replace("-", ""))
         if st != "ok" or not ref:
             out = {"date": day, "ok": False, "status": st, "n_t86": len(ref)}
