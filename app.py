@@ -2715,7 +2715,7 @@ def api_fundamentals_radar():
             yv = None if (yv is not None and yv > YIELD_ANOMALY_PCT) else yv
             return ((x.get("score") or 0), (x.get("yoy") if kind != "value" else yv) or 0)
         rows.sort(key=_sort_key, reverse=True)
-        return jsonify({"kind": kind, "count": len(rows), "rows": rows[:(400 if kind == "all" else 60)],
+        return jsonify({"kind": kind, "count": len(rows), "rows": rows[:(3000 if kind == "all" else 60)],   # ★ 2026-12-02：all 原上限 400，前端各條件只能在前 400 檔裡篩，「符合 N 檔」失真
                         "yield_anomaly_pct": YIELD_ANOMALY_PCT})
     except Exception as e:
         logger.error(f"api_fundamentals_radar: {e}"); return jsonify({"error": str(e)}), 500
