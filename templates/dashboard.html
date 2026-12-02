@@ -7570,8 +7570,9 @@ function loginWall(){
     // 08:20 這批的綜合定案要後端確認（final_confirmed）：true＝完成；'fallback'＝沒完成、改由 08:55 備援（檔數必須取自同日的備援摘要，
     // 取不到就當作未確認，不拿這批的 sent 充數）；false＝尚未完成；null＝狀態未確認；舊資料沒有此欄位視為已完成
     const fc=sc.final_confirmed,scDay=String(sc.date||'').slice(0,10);
-    const fbKnown=fc==='fallback'&&!!(fl&&flN!=null&&fl.mode==='fallback'&&fl.session===scDay);
-    const finPend=finSlot&&(fc===false||fc===null||(fc==='fallback'&&!fbKnown)),fin=finSlot&&!finPend;
+    // 同日備援以掃描日期比對（不受漏斗是否沿用舊資料影響）：08:20 這批沒完成、當天已有備援定案的檔數
+    const fbKnown=finSlot&&fc!==true&&!!(fl&&flN!=null&&fl.mode==='fallback'&&fl.session===scDay);
+    const finPend=finSlot&&!fbKnown&&(fc===false||fc===null||fc==='fallback'),fin=finSlot&&!finPend;
     const pre=!!(bk&&!bk.final&&!bk.inferred);   // pre＝明確的預覽場次
     const scStale=!!s._scanStale;                // 掃描這次讀取失敗、沿用上一次讀到的漏斗
     const bkLbl=bk&&bk.name?(finPend?`${bk.name.replace('盤前定案','08:20 掃描')}（${fc===false?'定案尚未完成':fc==='fallback'?'未完成定案；備援結果暫時讀不到':'定案狀態未確認'}）`
@@ -7583,7 +7584,7 @@ function loginWall(){
     const flNew=!!(fl&&flN!=null&&(!fnSess||fl.session>fnSess||(fl.session===fnSess&&fl.mode==='fallback')));
     const sameDayFb=!!(flNew&&fnSess&&fl.session===fnSess);   // 漏斗這批是 08:20 掃描，但它的綜合定案沒有完成
     const fnLbl=(flNew||scStale)&&fnSess?(sameDayFb?`${md(fnSess)} 08:20 掃描`:`${md(fnSess)} 盤前定案`):'本次盤前定案';   // 沿用的舊漏斗不稱「本次」
-    const flTxt=flNew?`最近一次盤前定案（${md(fl.session)}${fl.mode==='fallback'?'，08:55 備援定案':''}）：正式訊號 ${fmt(flN,0)} 檔`+(flStale?'（定案摘要暫時讀不到，這是上一次讀到的結果）。':'。'):(flErr?'最近一次盤前定案的摘要暫時讀不到。':'');
+    const flTxt=flNew?`${flStale?'上一次讀到的':'最近一次'}盤前定案（${md(fl.session)}${fl.mode==='fallback'?'，08:55 備援定案':''}）：正式訊號 ${fmt(flN,0)} 檔`+(flStale?'（定案摘要暫時讀不到，這是上一次讀到的結果）。':'。'):(flErr?'最近一次盤前定案的摘要暫時讀不到。':'');
     // 每次重畫先清回初始狀態（避免新舊批次混在一起）
     const bb=$('lp-batch'),fsn=$('lp-fn-sent'),sr=w.querySelector('.lp-fn-row[data-k="sent"] .lp-fn-l span'),mini=$('lp-mini');
     if(bb){bb.hidden=true;bb.textContent='';bb.classList.remove('final');}
@@ -7661,7 +7662,8 @@ function loginWall(){
       .catch(()=>{if(!w.isConnected)return;
         if(_good){   // 整筆更新失敗：用上一份重畫，但所有文字改標「上一次讀到」（不稱本次／最近一次）
           const g=Object.assign({},_good,{_scanStale:!!(_good.scan&&!_good.scan.error&&!_good.scan.none),_finalStale:_good.final!=null,_finalErr:false});
-          renderSum(g);const d=$('lp-scan-date');if(d&&g._scanStale)d.textContent+='（最新摘要暫時讀不到，這是上一次讀到的結果）';
+          renderSum(g);const d=$('lp-scan-date');
+          if(d)d.textContent+=g._scanStale?'（最新摘要暫時讀不到，這是上一次讀到的結果）':'（最新摘要暫時讀不到）';
           w.dataset.rv=String((+w.dataset.rv||0)+1);return;}
         setT('lp-scan-date','掃描摘要暫時讀不到');setT('lp-fn-note','最近一次掃描的資料暫時讀不到，稍後會自動再試。');})
       .finally(()=>{_inflight=null;});

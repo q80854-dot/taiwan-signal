@@ -15,7 +15,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def _node(script, *args, timeout=240):
+def _node(script, *args, timeout=600):
     return subprocess.run(["node", "-", *args], input=script, capture_output=True, text=True, timeout=timeout, cwd=ROOT)
 
 
@@ -77,6 +77,7 @@ SC = {
     # 08:20 沒完成、08:55 備援已完成（final_confirmed="fallback"）：備援檔數只能取自備援摘要
     "fb_done_ferr": dict(_BASE, scan=dict(_FUN, date="2026-12-02 08:36", data_date="2026-12-01", found=5, sent=0, final_confirmed="fallback",
                                           batch={"name": "盤前定案", "final": True}), final={"error": True}),
+    "scan_err_fb2": dict(_BASE, scan={"error": True}, final={"session": "2026-12-02", "mode": "fallback", "sent": 2, "at": "x"}),
     "fb_done_ok": dict(_BASE, scan=dict(_FUN, date="2026-12-02 08:36", data_date="2026-12-01", found=5, sent=0, final_confirmed="fallback",
                                         batch={"name": "盤前定案", "final": True}),
                        final={"session": "2026-12-02", "mode": "fallback", "sent": 2, "at": "x"}),
@@ -128,6 +129,10 @@ const { chromium } = require('playwright');
   await next(p, st, 'fb_done_ok'); out.fbOk = await snap(p); await p.close();
   // 整筆請求失敗（HTTP 500）：用上一份重畫並標示
   [p, st] = await open('d1_final0'); st.status = 500; await next(p, st, 'd1_final0'); out.http500 = await snap(p); await p.close();
+  [p, st] = await open('same_day_fallback'); st.status = 500; await next(p, st, 'same_day_fallback'); out.http500fb = await snap(p); await p.close();
+  [p, st] = await open('none'); st.status = 500; await next(p, st, 'none'); out.http500none = await snap(p); await p.close();
+  // 08:20 尚未完成 → 掃描讀取失敗、但同日備援 2 檔讀到了
+  [p, st] = await open('pending_0820'); await next(p, st, 'scan_err_fb2'); out.pendFb = await snap(p); await p.close();
   [p, st] = await open('old0_new2'); await next(p, st, 'old0_ferr'); out.old0Ferr = await snap(p); await p.close();
   [p, st] = await open('pv_final_err'); out.firstFerr = await snap(p); await p.close();
   [p, st] = await open('pv_final'); out.pv = await snap(p);
@@ -231,6 +236,11 @@ def test_landing_refresh_and_calculator_behaviour(server):
     # HTTP 500：沿用上一份並標示，不稱本次／最近一次
     h5 = o["http500"]
     assert "本次" not in h5["note"] and "上一次讀到" in h5["mini"] and "上一次讀到" in h5["date"]
+    h5f = o["http500fb"]
+    assert "最近一次盤前定案" not in h5f["note"] and "上一次讀到的盤前定案" in h5f["note"] and "上一次讀到" in h5f["mini"]
+    assert "暫時讀不到" in o["http500none"]["date"]
+    pf = o["pendFb"]
+    assert pf["sig"] == "2" and "尚未完成" not in pf["sst"] and "未完成定案" in pf["badge"] and pf["sent"] == "未完成"
     # 12/1 漏斗 0 檔＋12/2 備援 2 檔 → 讀取失敗：0 檔明確歸給 12/1，不寫「本次」
     assert o["old0Ferr"]["sig"] == "2" and "上一次讀到" in o["old0Ferr"]["mini"] and o["old0Ferr"]["sent"] == "0"
     assert "12/2 08:55 備援定案（上一次讀到）" in o["old0Ferr"]["sst"]
