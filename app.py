@@ -3515,6 +3515,8 @@ def _scan_batch_kind(a: dict):
     slot = str(a.get("slot") or "")
     if slot in names:
         return {"slot": slot, "name": names[slot], "final": slot == "0820", "inferred": False}
+    if slot:
+        return None                       # 有記錄但不認得的場次：不推定
     try:
         hh, mm = map(int, str(a.get("date") or "")[11:16].split(":"))
         t = hh * 60 + mm
@@ -3523,7 +3525,8 @@ def _scan_batch_kind(a: dict):
     for lo, hi, sl in ((16 * 60 + 30, 18 * 60 + 30, "1630"), (18 * 60 + 30, 22 * 60, "1830"), (22 * 60, 24 * 60, "2200"),
                        (0, 6 * 60, "2200"), (6 * 60, 8 * 60 + 20, "0600"), (8 * 60 + 20, 10 * 60, "0820")):
         if lo <= t < hi:
-            return {"slot": sl, "name": names[sl], "final": sl == "0820", "inferred": True}
+            # 推定的場次只用來標示，不當成正式定案（正式訊號數必須有確認的定案場次才顯示；Codex 首頁審查第 3 輪）
+            return {"slot": sl, "name": names[sl], "final": False, "inferred": True}
     return None
 
 
@@ -3540,7 +3543,7 @@ def api_public_summary():
         hist = store.get_scan_history(5) or []
         rid = a.get("run_id")
         h = next((x for x in hist if rid and x.get("run_id") == rid), None)
-        _ok = lambda v: v if isinstance(v, (int, float)) and v >= 0 else None
+        _ok = lambda v: int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 and float(v).is_integer() else None
         out["scan"] = {"date": a.get("date"), "run_id_matched": bool(h),
                        "batch": _scan_batch_kind(a), "data_date": a.get("expected_bar_date"),
                        "universe": _ok(a.get("universe")), "examined": _ok(a.get("examined")), "passed": _ok(a.get("passed")),
@@ -3562,14 +3565,20 @@ def api_public_summary():
         out["perf"]["equity"] = [{"d": x.get("date"), "v": x.get("balance")} for x in eq][-120:]
         # ★ 2026-12-02（Codex 首頁審查）：統計期間＝全部已結束訊號的最早／最晚出場日（勝率等彙總的範圍）；
         # 資金曲線只用最近 100 筆出場紀錄，另列曲線範圍，兩者不混用。
+        # 勝率、停利／停損筆數的樣本：已結束、觸及停利或停損、排除研究用的 ETF 空單（與 get_performance_summary 同一條件）
         try:
             with store._conn() as _c:
-                _r = _c.execute("SELECT MIN(closed_at) AS a, MAX(closed_at) AS b FROM signals WHERE status='closed'").fetchone()
+                _r = _c.execute("SELECT MIN(closed_at) AS a, MAX(closed_at) AS b, COUNT(*) AS n FROM signals "
+                                "WHERE status='closed' AND (result IN ('tp1','tp2','tp3') OR result='sl') "
+                                "AND NOT (direction='sell' AND code LIKE ?)", ("00%",)).fetchone()
             _r = dict(_r) if _r else {}
-            out["perf"]["period"] = {"from": str(_r.get("a") or "")[:10] or None, "to": str(_r.get("b") or "")[:10] or None}
+            out["perf"]["period"] = {"from": str(_r.get("a") or "")[:10] or None, "to": str(_r.get("b") or "")[:10] or None,
+                                     "n": _r.get("n")}
         except Exception:
             out["perf"]["period"] = None
-        out["perf"]["curve_trades"] = 100
+        # 資金曲線與最大回撤：最近 100 筆結案（含逾期結案、排除研究用 ETF 空單）依結案順序，範圍另列
+        _eqd = [str(x.get("date") or "")[:10] for x in eq if x.get("date")]
+        out["perf"]["curve"] = {"from": _eqd[0] if _eqd else None, "to": _eqd[-1] if _eqd else None, "n": len(_eqd), "max_trades": 100}
     except Exception as e:
         out["perf"] = {}; logger.warning(f"public summary perf: {e}")
     try:
@@ -3623,8 +3632,10 @@ def api_public_pulse():
         from state_store import store
         snap = store.get_meta("intraday_snapshot") or {}
         idx = snap.get("indices") or {}
+        src, snap_time = "intraday_snapshot", snap.get("time")
         if not any((v or {}).get("price") for v in idx.values()):
             idx = store.get_meta("index_last") or {}            # 即時來源失敗時退回最後一次成功的指數
+            src, snap_time = "index_last", None                 # 備援時不沿用快照時間
         name = "TAIEX" if "TAIEX" in idx else next(iter(idx), None)
         v = idx.get(name) or {}
         cur = store.get_meta("index_intraday") or {}
@@ -3643,7 +3654,7 @@ def api_public_pulse():
                 if pts and pts[-1][0] >= (vdate or ""):
                     vdate, price = pts[-1][0], pts[-1][4]
                     prev = pts[-2][4] if len(pts) > 1 else prev
-                    price_type = "official_close"
+                    price_type, src, snap_time = "official_close", "twse_MI_5MINS_HIST", None
             except Exception:
                 pass
         chg = round(price - prev, 2) if price is not None and prev else None
@@ -3651,7 +3662,8 @@ def api_public_pulse():
         from data_fetcher import get_market_session
         sess = get_market_session()
         return jsonify({"ok": bool(v), "name": name, "price": price, "prev": prev, "chg": chg, "pct": pct,
-                        "date": vdate, "price_type": price_type, "as_of": v.get("time") or snap.get("time"),
+                        "date": vdate, "price_type": price_type, "source": src,
+                        "as_of": (v.get("time") or snap_time) if price_type == "snapshot" else None,
                         "series": series[-80:], "market_open": realtime.market_open(),
                         "session": sess.get("session"), "session_zh": sess.get("session_zh")})
     except Exception:

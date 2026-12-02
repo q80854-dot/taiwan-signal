@@ -60,7 +60,7 @@ def test_index_identity_and_dates():
 def test_risk_and_track_disclosures():
     w = _lw()
     assert "跳空、滑價與交易成本" in w and "最多虧多少" not in w
-    assert "不代表任何使用者的實際成交或報酬" in w and "包含虧損" in w
+    assert "不代表任何使用者的實際成交或報酬" in w and "虧損一併列入" in w
     assert "統計期間" in w and "isoD(eq[0].d)" in w              # 期間由真實日期推得
     assert "/^\\d{4}-\\d{2}-\\d{2}$/.test(m)" in w                  # 只接受完整日期，避免不安全插值
     assert "不構成個人化投資建議" in w
@@ -110,3 +110,17 @@ def test_privacy_notice_reachable_before_login():
     assert 'id="lp-privacy"' in w and w.count('href="#lp-privacy"') >= 3          # CTA 旁、底部 CTA、頁尾都能打開
     assert "帳號識別碼、名稱與電子郵件" in w and "不會取得或保存你的 Google 密碼" in w
     assert "t.tagName==='DETAILS')t.open=true" in w
+
+
+def test_inferred_batch_never_final_and_sample_scopes():
+    import app as app_module
+    assert app_module._scan_batch_kind({"date": "2026-12-03 08:37"})["final"] is False   # 推定的 08:20 場次不當成正式定案
+    assert app_module._scan_batch_kind({"slot": "9999", "date": "2026-12-03 08:37"}) is None   # 不認得的場次不推定
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.py"), encoding="utf-8").read()
+    i = src.index("def api_public_summary")
+    blk = src[i:i + 4000]
+    assert "AND NOT (direction='sell' AND code LIKE ?)" in blk                 # 統計期間與勝率同一樣本
+    assert '"curve"' in blk and '"max_trades": 100' in blk                     # 曲線與回撤範圍另列
+    w = _lw()
+    assert "正式訊號待盤前定案" in w and "定案狀態未確認" in w
+    assert "最大回撤（上方近期結案曲線）" in w and "觸及停利／停損" in w
