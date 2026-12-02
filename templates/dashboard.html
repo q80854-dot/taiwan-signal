@@ -4260,13 +4260,17 @@ function goToInstrument(ticker){
 // ★ 修正：2026-09-29——fundamentals.py 的月營收 period 欄位直接照 TWSE OpenAPI
 // 原始「資料年月」回傳，格式是民國年YYYMM（例如"11508"＝民國115年8月），不轉換
 // 直接印出來使用者看不懂。這裡只在前端顯示時轉成西元 YYYY-MM，不動後端資料。
+// Codex #285 第 3 輪：個股研究資料同一網址並行時只送一次（不做快取，只合併同時發出的請求）
+const _rsInflight={};
+function rsJson(u){const p=_rsInflight[u]||(_rsInflight[u]=fetch(u,{cache:'no-store'}).then(r=>r.json()).finally(()=>{delete _rsInflight[u];}));
+  return p.then(j=>typeof structuredClone==='function'?structuredClone(j):JSON.parse(JSON.stringify(j)));}   // 每個呼叫端各拿一份，彼此修改不互相影響
 function fmtMinguoYM(v){
   if(v===undefined||v===null||v==='')return '—';
   const s=String(v);
   if(!/^\d{5,6}$/.test(s))return s;
   const mm=s.slice(-2), yy=parseInt(s.slice(0,-2),10);
   if(isNaN(yy))return s;
-  return (yy+1911)+'-'+mm;
+  return (yy>=1911?yy:yy+1911)+'-'+mm;   // 6 位數可能已是西元（202609），不可再加 1911
 }
 
 // ★ 新增：2026-09-29——個股研究頁。整合 /api/instruments/<ticker>，把已經存在、
@@ -4302,7 +4306,7 @@ async function fetchInstrument(){
   el.innerHTML='<div class="empty ld"><i class="spin"></i>查詢中…<small id="ld-hint"></small></div>';
   setTimeout(()=>{const h=document.getElementById('ld-hint');if(h)h.textContent='首次查詢這檔股票需要下載歷史 K 線，約 10–30 秒，之後會很快。';},5000);
   try{
-    const d=await(await fetch('/api/instruments/'+encodeURIComponent(ticker),{cache:'no-store'})).json();
+    const d=await rsJson('/api/instruments/'+encodeURIComponent(ticker));
     if(d.error){el.innerHTML=`<div class="empty">${esc2(d.error)}</div>`;return;}
     renderInstrument(d);
     mountStockAIReport(d.code);
@@ -5084,7 +5088,7 @@ function fmStockHtml(p){
   if(!_na('indicators'))h+=fmIndHtml(p.indicators);
   const c=p.chips;
   h+=fmSec('三大法人買賣超（張）');
-  h+=(c&&c.ok)?fmKv([c.sum5?['近 5 日合計',`外資 ${fmS(c.sum5.foreign)}　投信 ${fmS(c.sum5.trust)}　自營 ${fmS(c.sum5.dealer)}`]:['資料天數',`官方只提供近 ${c.n_days||(c.days||[]).length} 日，不足以計算 5 日合計`],c.sum20?['近 20 日合計',`外資 ${fmS(c.sum20.foreign)}　投信 ${fmS(c.sum20.trust)}　自營 ${fmS(c.sum20.dealer)}`]:null].filter(Boolean))+fmTbl(['日期','外資','投信','自營商','合計'],c.days.slice().reverse().map(x=>[fmE(x.date),fmS(x.foreign),fmS(x.trust),fmS(x.dealer),fmS(x.total)])):fmMiss('法人買賣超');
+  h+=(c&&c.ok)?fmKv([c.sum5?['近 5 日合計',`外資 ${fmS(c.sum5.foreign)}　投信 ${fmS(c.sum5.trust)}　自營 ${fmS(c.sum5.dealer)}`]:((c.days||[]).length>=5&&!c.fallback?['近 5 日合計','近 5 個交易日的資料不完整（中間缺交易日或缺某類法人），不計算合計']:['資料天數',`只取得近 ${c.n_days||(c.days||[]).length} 日，不足以計算 5 日合計`]),c.sum20?['近 20 日合計',`外資 ${fmS(c.sum20.foreign)}　投信 ${fmS(c.sum20.trust)}　自營 ${fmS(c.sum20.dealer)}`]:null].filter(Boolean))+fmTbl(['日期','外資','投信','自營商','合計'],c.days.slice().reverse().map(x=>[fmE(x.date),fmS(x.foreign),fmS(x.trust),fmS(x.dealer),fmS(x.total)])):fmMiss('法人買賣超');
   const m=p.margin,fh=p.foreign_hold,lend=p.lending,dt=p.daytrade;
   const fmOff=x=>x&&x.fallback==='official'?`<div style="font-size:11px;color:var(--t3);margin:6px 0 0">FinMind 暫時取不到，改用官方資料（${fmE(x.source||'')}）；只有最新一期${x.date?'，資料日 '+fmE(x.date):'，官方未附日期'}。重新整理會重新載入；暫時無法取得歷史時，仍顯示官方資料。</div>`:'';
   h+=fmSec('融資融券・借券・外資持股・當沖');
@@ -5154,7 +5158,7 @@ async function loadFmStock(code){
   const el=document.getElementById('fm-stock');if(!el)return;
   el.dataset.code=code;
   try{
-    const p=await(await fetch('/api/finmind/stock/'+encodeURIComponent(code),{cache:'no-store'})).json();
+    const p=await rsJson('/api/finmind/stock/'+encodeURIComponent(code));
     const e2=document.getElementById('fm-stock');
     if(e2&&e2.dataset.code===code)e2.innerHTML=fmStockHtml(p);
   }catch(e){const e2=document.getElementById('fm-stock');if(e2)e2.innerHTML=fmSec('深度分析（FinMind）')+'<div class="panel card"><div class="panel-body"><div class="empty">暫時無法載入，請稍後再試</div></div></div>';}
@@ -5374,7 +5378,7 @@ async function s8Load(){
 function s8Pick(d,i){if(d)_x8.sd=d;_x8.si=i||0;s8Draw();}
 async function s8Inst(code){
   if(_x8.inst[code])return;_x8.inst[code]='loading';
-  try{_x8.inst[code]=await(await fetch('/api/instruments/'+encodeURIComponent(code),{cache:'no-store'})).json();}catch(e){_x8.inst[code]={};}
+  try{_x8.inst[code]=await rsJson('/api/instruments/'+encodeURIComponent(code));}catch(e){_x8.inst[code]={};}
   s8Draw();
 }
 async function s8Explain(code,dir){
@@ -5688,7 +5692,7 @@ async function f7Load(){
 function f7Set(k){_x7.fp=k;const L=_x7.f.filter(F7_P.find(p=>p[0]===k)[3]);if(L.length&&!L.some(r=>r.code===_x7.sel))_x7.sel=L[0].code;f7Draw();f7Pick(_x7.sel,true);}
 async function f7Pick(code,quiet){
   if(!code)return;_x7.sel=code;if(!quiet)f7Draw();
-  if(!_x7.fm[code]){try{_x7.fm[code]=await(await fetch('/api/finmind/stock/'+encodeURIComponent(code),{cache:'no-store'})).json();}catch(e){_x7.fm[code]={};}}
+  if(!_x7.fm[code]){try{_x7.fm[code]=await rsJson('/api/finmind/stock/'+encodeURIComponent(code));}catch(e){_x7.fm[code]={};}}
   if(_x7.sel===code)f7Side();
 }
 function f7Draw(){
@@ -6013,7 +6017,9 @@ function c7Draw(){
 // ===== 2026-10-28 v6：市場總覽／市場環境／排行榜依 Design 定稿（Markets／Market／Rank.dc.html，手機 MMarkets／MMarket／MRank） =====
 // 只用既有 API 的真實資料；設計稿中沒有資料來源的欄位（類股指數點數與 5／20 日、台指期價差、權值股貢獻點數、52 週新高新低、量比／週轉率排行等）不放示意數字。
 var _x6={c:{},t:{},mk:'TSE',etab:'all',k:'gain',kmk:'ALL',ksec:'',kval:0,kmine:false};
-async function x6Get(u,ttl=120e3){const n=Date.now();if(_x6.c[u]&&n-_x6.t[u]<ttl)return _x6.c[u];const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),15000);/* 2026-11-28 資安稽核：加逾時，後端慢或無回應時不讓畫面永遠卡在骨架；逾時走既有 catch 回傳快取或 null */try{const j=await(await fetch(u,{cache:'no-store',signal:ac.signal})).json();_x6.c[u]=j;_x6.t[u]=n;return j;}catch(e){return _x6.c[u]||null;}finally{clearTimeout(tm);}}
+async function x6Get(u,ttl=120e3){const n=Date.now();if(_x6.c[u]&&n-_x6.t[u]<ttl)return _x6.c[u];_x6.p=_x6.p||{};if(_x6.p[u])return _x6.p[u];   /* Codex #285 第 3 輪：同鍵請求合併，並行時只送一次 */
+  return (_x6.p[u]=_x6GetOnce(u,n).finally(()=>{delete _x6.p[u];}));}
+async function _x6GetOnce(u,n){const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),15000);/* 2026-11-28 資安稽核：加逾時，後端慢或無回應時不讓畫面永遠卡在骨架；逾時走既有 catch 回傳快取或 null */try{const j=await(await fetch(u,{cache:'no-store',signal:ac.signal})).json();_x6.c[u]=j;_x6.t[u]=n;return j;}catch(e){return _x6.c[u]||null;}finally{clearTimeout(tm);}}
 const x6Sp=(vals,W=120,H=30,pad=2)=>{const a=(vals||[]).map(Number).filter(isFinite);if(a.length<2)return '';const mn=Math.min(...a),mx=Math.max(...a),rg=(mx-mn)||1;return a.map((v,i)=>(i?'L':'M')+(i*W/(a.length-1)).toFixed(1)+','+(pad+(H-2*pad)*(1-(v-mn)/rg)).toFixed(1)).join(' ');};
 const x6Pct=v=>v==null||!isFinite(v)?'—':(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(2)+'%';
 const x6Md=d=>d?String(d).replace(/^(\d{4})(\d\d)(\d\d)$/,'$1-$2-$3').slice(5).replace('-','/'):'';
@@ -6468,7 +6474,7 @@ function v5TabOv(){
   const ring=(n,t)=>{const r=32,c=2*Math.PI*r,p=Math.max(0,Math.min(1,n/t));return `<svg viewBox="0 0 80 80" style="width:80px;height:80px;flex:none" aria-hidden="true"><circle cx="40" cy="40" r="${r}" style="fill:none;stroke:var(--s3);stroke-width:8"/><circle cx="40" cy="40" r="${r}" style="fill:none;stroke:var(--ink);stroke-width:8;stroke-linecap:round;stroke-dasharray:${(c*p).toFixed(1)} ${c.toFixed(1)};transform:rotate(-90deg);transform-origin:40px 40px"/><text x="40" y="45" text-anchor="middle" style="font:600 ${t===100?20:18}px var(--sans);fill:var(--ink)">${t===100?n:n+'/'+t}</text></svg>`;};
   const failed=C?C.G.flatMap(g=>g[1]).filter(c=>c.ok===false).map(c=>c.n):[];
   const fund=v5Card('o-c4','基本面體檢',C?`FinMind 財報 ${C.n} 項檢核`:'營收・獲利・估值',`<div style="display:flex;flex-direction:column;gap:14px"><div style="display:flex;align-items:center;gap:16px">${C?ring(C.pass,C.n):ring(fp.score??0,100)}<div><div style="font:600 15px/20px var(--sans)">${C?(C.pass>=C.n-1?'財務體質優良':C.pass>=C.n*.7?'財務體質尚可':'財務體質偏弱'):'基本面 '+v5E(fp.grade||'—')}</div><div style="font-size:12px;line-height:18px;color:var(--t3)">${C?(failed.length?'未通過：'+v5E(failed.slice(0,3).join('、')):'全部通過'):'財報資料載入中…'}</div></div></div>
-    <div class="r-kv"><span>月營收年增（${v5E(fmtMinguoYM(rev.period))}）</span><b class="${v5C(rev.yoy_pct)}">${v5SP(rev.yoy_pct,1)}</b></div><div class="r-kv"><span>累計營收年增${/^\d{5,6}$/.test(String(rev.period||''))?`（${v5E(String(rev.period).slice(0,-2))}年 1～${+String(rev.period).slice(-2)} 月）`:''}</span><b class="${v5C(rev.cum_yoy_pct)}">${v5SP(rev.cum_yoy_pct,1)}</b></div>
+    <div class="r-kv"><span>月營收年增（${v5E(fmtMinguoYM(rev.period))}）</span><b class="${v5C(rev.yoy_pct)}">${v5SP(rev.yoy_pct,1)}</b></div><div class="r-kv"><span>累計營收年增${(()=>{const p=fmtMinguoYM(rev.period),m=/^(\d{4})-(\d{2})$/.exec(p);return m?`（${m[1]} 年 ${+m[2]===1?'1 月':'1～'+(+m[2])+' 月'}）`:'';})()}</span><b class="${v5C(rev.cum_yoy_pct)}">${v5SP(rev.cum_yoy_pct,1)}</b></div>
     ${(()=>{/* 第三方 H1：總覽與財務分頁口徑一致——優先用「單季」（財務分頁也是單季）；反推不出時才用年初累計，並寫明 */
       const sq=pq.gross_margin_pct_single_q!=null||pq.operating_margin_pct_single_q!=null,
             gm=sq?pq.gross_margin_pct_single_q:pq.gross_margin_pct,om=sq?pq.operating_margin_pct_single_q:pq.operating_margin_pct??pq.operating_margin_pct_cum,
