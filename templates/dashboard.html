@@ -7115,7 +7115,7 @@ function loginWall(){
   #login-wall a{color:inherit}
   #login-wall :focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:4px}
   #login-wall .lp-end :focus-visible{outline-color:#fff}
-  #login-wall [id^="lp-"][tabindex="-1"]:focus{outline:none}
+  #login-wall [tabindex="-1"]:focus,#login-wall [tabindex="-1"]:focus-visible{outline:none}
   #login-wall .lp-wrap{max-width:1184px;margin:0 auto;padding-inline:32px}
   #login-wall .ld{color:var(--faint);font:400 14px/1.4 var(--sans)}
   #login-wall .nb{display:inline-block}
@@ -7143,7 +7143,7 @@ function loginWall(){
   #login-wall .lp-kick::before{content:"";width:28px;height:2px;background:var(--rule)}
   #login-wall h1{font:700 46px/1.2 var(--serif);letter-spacing:.01em;margin:0 0 22px;text-wrap:balance;color:var(--ink)}
   #login-wall .lp-lede{font:400 18px/1.75 var(--sans);color:var(--muted);margin:0 0 32px;max-width:32em}
-  #login-wall .lp-cta{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+  #login-wall .lp-cta{display:flex;align-items:center;gap:12px 24px;flex-wrap:wrap}
   #login-wall .lp-gbtn{display:inline-flex;align-items:center;gap:12px;min-height:52px;padding:0 24px 0 18px;background:var(--brand);color:#fff;border-radius:8px;text-decoration:none;font:600 16px/1 var(--sans)}
   #login-wall .lp-gbtn:hover{background:var(--brand-2)}
   #login-wall .lp-gbtn .lp-g{background:#fff;border-radius:4px;padding:3px;width:26px;height:26px;flex:none}
@@ -7157,6 +7157,8 @@ function loginWall(){
   #login-wall .lp-brief-hd{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:6px 16px;padding:20px 24px 14px;border-bottom:1px solid var(--line2)}
   #login-wall .lp-brief-hd h2{font:700 19px/1.3 var(--serif);margin:0}
   #login-wall .lp-brief-hd p{margin:4px 0 0;font:400 14px/1.4 var(--sans);color:var(--faint)}
+  #login-wall .lp-batch{display:inline-block;margin-left:10px;padding:3px 8px;border-radius:4px;background:var(--brand-soft);color:var(--brand);font:600 13px/1.2 var(--sans);vertical-align:3px}
+  #login-wall .lp-batch.final{background:#f6edda;color:#6b4c12}
   #login-wall .lp-brief-sig{font:500 15px/1.2 var(--sans);color:var(--muted);white-space:nowrap}
   #login-wall .lp-brief-sig b{font:600 26px/1 var(--num);color:var(--ink);margin:0 4px}
   #login-wall .lp-fn-cap{display:flex;justify-content:space-between;gap:12px;margin:0;padding:12px 24px 0;font:400 13px/1.4 var(--sans);color:var(--faint)}
@@ -7219,7 +7221,8 @@ function loginWall(){
   #login-wall .lp-trk-c figcaption{font:500 14px/1.5 var(--sans);color:var(--muted);margin:0 0 10px}
   #login-wall .lp-trk-plot{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}
   #login-wall .lp-trk-plot svg{display:block;width:100%;height:150px}
-  #login-wall .lp-trk-y{display:flex;flex-direction:column;justify-content:space-between;font:400 13px/1 var(--num);color:var(--faint);text-align:right;padding:2px 0}
+  #login-wall .lp-trk-y{position:relative;width:76px;font:400 13px/1.4 var(--num);color:var(--faint)}
+  #login-wall .lp-trk-y span{position:absolute;right:0;transform:translateY(-50%);white-space:nowrap}
   #login-wall .lp-trk-ax{display:flex;justify-content:space-between;gap:8px;font:400 13px/1.4 var(--num);color:var(--faint);margin-top:6px}
   #login-wall .lp-disc{margin:0 0 14px;padding:12px 16px;background:var(--notice);color:var(--notice-ink);border-radius:6px;font:400 14px/1.7 var(--sans)}
   #login-wall .lp-empty{padding:22px 20px;color:var(--muted);font:400 15px/1.7 var(--sans)}
@@ -7261,10 +7264,10 @@ function loginWall(){
     #login-wall .lp-kick{margin-bottom:12px;font-size:14px}
     #login-wall h1{font-size:32px;line-height:1.2;margin-bottom:14px}
     #login-wall .lp-lede{font-size:16px;line-height:1.6;margin-bottom:20px}
-    #login-wall .lp-cta{gap:4px;flex-direction:column;align-items:stretch}
+    #login-wall .lp-cta{gap:12px;flex-direction:column;align-items:stretch}
     #login-wall .lp-gbtn{justify-content:center}
-    #login-wall .lp-tl{text-align:center}
-    #login-wall .lp-note{text-align:center;margin-top:8px}
+    #login-wall .lp-tl{text-align:left;padding:4px 0}
+    #login-wall .lp-note{margin-top:16px}
     #login-wall .lp-brief-hd,#login-wall .lp-fn,#login-wall .lp-ix,#login-wall .lp-fn-cap{padding-inline:16px}
     #login-wall .lp-fn-note{margin-inline:16px}
     #login-wall .lp-fn-row{grid-template-columns:minmax(0,1fr) 52px 52px;gap:10px}
@@ -7272,8 +7275,9 @@ function loginWall(){
     #login-wall .lp-sec{padding-block:44px}
     #login-wall h2.lp-h2{font-size:24px}
     #login-wall .lp-tline{--rail:76px}
-    #login-wall .lp-tline li{gap:36px}
-    #login-wall .lp-tline .lp-t{font-size:16px}
+    #login-wall .lp-tline li{gap:24px}
+    #login-wall .lp-tline .lp-t.sm{font-size:13px}
+    #login-wall .lp-tline .lp-t{font-size:15px}
     #login-wall .lp-tline .lp-t.sm{font-size:14px}
     #login-wall .lp-feat,#login-wall .lp-risk{grid-template-columns:minmax(0,1fr)}
     #login-wall .lp-trk-meta{grid-template-columns:minmax(0,1fr)}
@@ -7299,15 +7303,15 @@ function loginWall(){
   <main id="lp-main" tabindex="-1">
     <section class="lp-hero" aria-labelledby="lp-h1"><div class="lp-wrap lp-hero-g">
       <div class="lp-hero-copy">
-        <p class="lp-kick">每個交易日 08:20 開盤前更新</p>
+        <p class="lp-kick">例行定案時間：每個交易日 08:20（台北時間）</p>
         <h1 id="lp-h1">台股盤前波段研究</h1>
-        <p class="lp-lede">用同一套規則掃描上市櫃股票，在開盤前定案當天的正式訊號。登入後可以查看每檔訊號的進場區間、停損、三段目標價與部位試算。</p>
-        <div class="lp-cta">${gBtn('')}<a class="lp-tl" href="#lp-brief" id="lp-mini">查看公開掃描摘要</a></div>
+        <p class="lp-lede">用同一套規則掃描上市櫃股票，開盤前定案台股波段訊號。登入後可查看進場區間、停損、三段目標價與部位試算。</p>
+        <div class="lp-cta">${gBtn('')}<a class="lp-tl" href="#lp-brief" id="lp-mini">查看完整篩選摘要</a></div>
         <p class="lp-note">免費使用。登入會前往 Google 驗證身分，本站不保存你的密碼。</p>
       </div>
       <div>
         <aside class="lp-brief" id="lp-brief" tabindex="-1" aria-labelledby="lp-brief-h">
-          <div class="lp-brief-hd"><div><h2 id="lp-brief-h">最近一次掃描</h2><p id="lp-scan-date">${LD}</p></div><div class="lp-brief-sig">正式訊號<b class="num" id="lp-sig-n">—</b>檔</div></div>
+          <div class="lp-brief-hd"><div><h2 id="lp-brief-h">最近一次掃描<span class="lp-batch" id="lp-batch" hidden></span></h2><p id="lp-scan-date">${LD}</p></div><div class="lp-brief-sig"><span id="lp-sig-k">正式訊號</span><b class="num" id="lp-sig-n">—</b>檔</div></div>
           <p class="lp-fn-cap"><span>篩選階段</span><span>檔數；長條以納入掃描的檔數為 100%</span></p>
           <ol class="lp-fn">
             ${stage('universe','納入掃描','流動性達門檻的上市櫃股票')}
@@ -7330,7 +7334,7 @@ function loginWall(){
       <div><h2 class="lp-h2" id="lp-h-method">每個交易日的研究流程</h2><p class="lp-sub">收盤資料更新後開始篩選，晚間與清晨再確認，於次一交易日開盤前定案正式訊號；盤中不臨時追加。</p></div>
       <ol class="lp-tline">
         <li><time class="lp-t" datetime="16:30">16:30</time><div><h3>收盤資料更新後，第一次掃描</h3><p>彙整證交所、櫃買中心的價量、三大法人與融資融券，對每一檔套用相同的波段規則。</p></div></li>
-        <li><time class="lp-t" datetime="18:30">18:30 起</time><div><h3>晚間到清晨再掃描 3 次</h3><p>18:30、22:00、06:00 各掃描一次，納入晚間公布的資料；結果先列為觀察名單，不提前發出正式訊號。</p></div></li>
+        <li><time class="lp-t" datetime="18:30">18:30</time><div><h3>晚間至清晨複掃 3 次</h3><p>18:30、22:00、06:00 各掃描一次，納入晚間公布的資料；結果先列為觀察名單，不提前發出正式訊號。</p></div></li>
         <li class="key"><time class="lp-t" datetime="08:20">08:20</time><div><h3>開盤前定案</h3><p>綜合 5 次掃描結果，排除處置股與暫停交易標的，並檢查單筆與整體風險上限後，發出當天的正式訊號。這是例行定案時間，實際完成時間以掃描摘要為準。</p></div></li>
         <li><span class="lp-t sm">交易時段</span><div><h3>追蹤每一筆訊號</h3><p>依訊號原本的停損與目標價追蹤到出場，結果全部列入下方的規則追蹤。</p></div></li>
       </ol>
@@ -7392,9 +7396,10 @@ function loginWall(){
   const isoD=d=>{const m=String(d||'').slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(m)?m:null;};   // 只接受完整日期，避免把不明字串插進頁面
   const md=d=>{const m=isoD(d);return m?`${+m.slice(5,7)}/${+m.slice(8,10)}`:'';};
   // 加權指數：日線收盤與公開快照取日期較新的一份，兩者同日時以快照（盤後即收盤）為準
-  let _ixDate='';
-  const ixShow=(px,chg,pct,date,label)=>{
-    const d=isoD(date);if(px==null||!d||d<_ixDate)return;_ixDate=d;
+  let _ixDate='',_ixOff=false;
+  const ixShow=(px,chg,pct,date,label,official)=>{
+    const d=isoD(date);if(px==null||!d||d<_ixDate||(d===_ixDate&&_ixOff&&!official))return;   // 同一天已有官方收盤時，快照不覆蓋
+    _ixDate=d;_ixOff=!!official;
     setT('lp-ix-px',fmt(px));
     const ch=$('lp-ix-ch');
     if(ch){if(chg!=null&&isFinite(chg)){const c=chg>0?'up':chg<0?'down':'flat';ch.className='lp-ix-ch num '+c;
@@ -7403,7 +7408,8 @@ function loginWall(){
   };
   const pPulse=fetch('/api/public/pulse',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{
     if(!d||!d.ok||d.name!=='TAIEX'||num(d.price)==null)return;
-    ixShow(d.price,num(d.chg),num(d.pct),d.date,d.market_open?'最近可用快照':'收盤');
+    const off=d.price_type==='official_close',tm=/^\d{2}:\d{2}/.test(String(d.as_of||''))?String(d.as_of).slice(0,5):'';
+    ixShow(d.price,num(d.chg),num(d.pct),d.date,off?'收盤':`最近可用快照${tm?' '+tm:''}`,off);
   }).catch(()=>{});
   const pSum=fetch('/api/public/summary',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}).then(s=>{
     if(!s||typeof s!=='object')throw new Error('bad');
@@ -7414,27 +7420,35 @@ function loginWall(){
       const ln=k.map((x,i)=>(i?'L':'M')+X(i)+','+Y(x.c)).join(' ');
       const e=$('lp-ix-svg');if(e)e.innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="加權指數近 ${k.length} 個交易日收盤走勢，區間最高 ${fmt(hi)}，最低 ${fmt(lo)}"><path d="${ln} L${W},${H} L0,${H} Z" fill="rgba(18,59,102,.07)"/><path d="${ln}" fill="none" stroke="#123b66" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
       const ax=$('lp-ix-ax');if(ax)ax.innerHTML=`<span>${md(k[0].d)}</span><span>近 ${k.length} 個交易日收盤</span><span>${md(k[k.length-1].d)}</span>`;
-      const l=k[k.length-1],p=k[k.length-2];ixShow(l.c,p?l.c-p.c:null,p?(l.c/p.c-1)*100:null,l.d,'收盤');
+      const l=k[k.length-1],p=k[k.length-2];ixShow(l.c,p?l.c-p.c:null,p?(l.c/p.c-1)*100:null,l.d,'收盤',true);   // 證交所官方日線收盤
     }
-    // 掃描漏斗：同一批掃描的五個階段；0 就是 0，缺值留「—」
+    // 掃描漏斗：同一批掃描的五個階段；0 就是 0，缺值留「—」。盤後初掃與複掃不發正式訊號（08:20 才定案），不把 0 說成「正式訊號 0 檔」
     const sc=s.scan||{},keys=['universe','examined','passed','found','sent'];
     const head=['universe','examined','passed'].every(x=>num(sc[x])!=null)&&sc.universe>0;
+    const bk=sc.batch&&typeof sc.batch==='object'?sc.batch:null,fin=!!(bk&&bk.final);
     if(head){
       const dm=String(sc.date||'').match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/);
-      setT('lp-scan-date',dm?`掃描完成 ${dm[1]}/${+dm[2]}/${+dm[3]} ${dm[4]}（台北時間）`:'掃描完成時間未提供');
-      keys.forEach(x=>{const v=num(sc[x]);setT('lp-fn-'+x,v==null?'—':fmt(v,0));
+      setT('lp-scan-date',(dm?`完成 ${dm[1]}/${+dm[2]}/${+dm[3]} ${dm[4]}（台北時間）`:'完成時間未提供')+(isoD(sc.data_date)?`；資料交易日 ${md(sc.data_date)}`:'')+(bk&&bk.inferred?'；場次依完成時間判斷':''));
+      const bb=$('lp-batch');if(bb&&bk&&bk.name){bb.textContent=bk.name;bb.hidden=false;if(fin)bb.classList.add('final');}
+      keys.forEach(x=>{let v=num(sc[x]);if(x==='sent'&&!fin)v=null;
+        setT('lp-fn-'+x,v==null?'—':fmt(v,0));
         const bar=w.querySelector(`.lp-fn-row[data-k="${x}"] .lp-fn-bar i`);if(bar&&v!=null)bar.style.width=Math.min(100,v/sc.universe*100).toFixed(1)+'%';});
+      if(!fin){const sr=w.querySelector('.lp-fn-row[data-k="sent"] .lp-fn-l span');if(sr)sr.textContent='於 08:20 盤前定案時產生';}
       const sent=num(sc.sent),found=num(sc.found);
-      setT('lp-sig-n',sent==null?'—':fmt(sent,0));
-      setT('lp-fn-note',sent==null||found==null?'這一批的候選與正式訊號數還在整理，暫不顯示，避免和另一批掃描混用。'
-        :sent>0?`本次有 ${fmt(sent,0)} 檔通過全部條件，成為正式訊號；個股、價位與部位試算請登入後查看。`
+      setT('lp-sig-k',fin?'正式訊號':'候選');setT('lp-sig-n',(fin?sent:found)==null?'—':fmt(fin?sent:found,0));
+      setT('lp-fn-note',found==null||(fin&&sent==null)?'本批候選及正式訊號數暫未確認，先不顯示，避免和另一批掃描混用。'
+        :!fin?`這是${bk&&bk.name?bk.name:'盤前定案前的掃描'}：符合候選條件 ${fmt(found,0)} 檔。正式訊號會在 08:20 盤前定案時，綜合 5 次掃描產生。`
+        :sent>0?`本次盤前定案有 ${fmt(sent,0)} 檔通過全部條件，成為正式訊號；個股、價位與部位試算請登入後查看。`
         :found>0?`有 ${fmt(found,0)} 檔符合候選條件，但未通過風險上限檢查，本次無正式訊號。`
-        :'本次無符合全部條件的正式訊號。');
-      const mini=$('lp-mini');if(mini&&sent!=null)mini.innerHTML=`最近一次掃描：正式訊號 <b>${fmt(sent,0)}</b> 檔，查看公開摘要`;
+        :'本次盤前定案無符合全部條件的正式訊號。');
+      const mini=$('lp-mini');
+      if(mini&&(fin?sent:found)!=null)mini.innerHTML=fin?`最近一次盤前定案：正式訊號 <b>${fmt(sent,0)}</b> 檔，查看完整篩選摘要`
+        :`最近一次掃描（${bk&&bk.name?bk.name:'盤前定案前'}）：候選 <b>${fmt(found,0)}</b> 檔，查看完整篩選摘要`;
     }else{
-      setT('lp-scan-date',s.scan?'尚無掃描紀錄':'掃描摘要暫時讀不到');
+      const none=!!sc.none;
+      setT('lp-scan-date',none?'尚無掃描紀錄':'掃描摘要暫時讀不到');
       keys.forEach(x=>setT('lp-fn-'+x,'—'));
-      setT('lp-fn-note',s.scan?'第一次掃描完成後，這裡會顯示每個階段的檔數。':'掃描摘要暫時讀不到，請稍後重新整理。');
+      setT('lp-fn-note',none?'第一次掃描完成後，這裡會顯示每個階段的檔數。':'掃描摘要暫時讀不到，請稍後重新整理。');
     }
     // 單筆部位試算：用真實設定值，示例資金 NT$200,000
     const rk=s.risk||{},rp=$('lp-risk-p'),pt=num(rk.per_trade_pct);
@@ -7445,8 +7459,8 @@ function loginWall(){
     if(!box)return;
     if(!pf||typeof pf!=='object'||num(pf.closed)==null){box.innerHTML='<div class="lp-empty">規則追蹤資料暫時讀不到，請稍後重新整理；不以 0 或估計值代替。</div>';return;}
     const eq=(pf.equity||[]).filter(x=>x&&num(x.v)!=null&&isoD(x.d));
-    const tracking=num(pf.total)!=null?Math.max(0,pf.total-pf.closed):null;
-    if(mt)mt.innerHTML=`<dl class="lp-trk-meta"><div><dt>統計期間</dt><dd>${eq.length>1?`${isoD(eq[0].d)} 至 ${isoD(eq[eq.length-1].d)}`:'—'}</dd></div><div><dt>已出場／追蹤中</dt><dd>${fmt(pf.closed,0)} 筆／${tracking==null?'—':fmt(tracking,0)+' 筆'}</dd></div><div><dt>計算方式</dt><dd style="font-family:var(--sans)">依訊號原訂價位進出場</dd></div></dl>`;
+    const tracking=num(pf.pending),expired=num(pf.expired),per=pf.period||{};   // 追蹤中＝尚未出場；逾期結案另列（不混進追蹤中）
+    if(mt)mt.innerHTML=`<dl class="lp-trk-meta"><div><dt>統計期間（出場日）</dt><dd>${isoD(per.from)&&isoD(per.to)?`${isoD(per.from)} 至 ${isoD(per.to)}`:'—'}</dd></div><div><dt>停利停損出場／追蹤中</dt><dd>${fmt(pf.closed,0)} 筆／${tracking==null?'—':fmt(tracking,0)+' 筆'}</dd></div><div><dt>計算方式</dt><dd style="font-family:var(--sans)">依訊號原訂價位進出場${expired?`；逾期結案 ${fmt(expired,0)} 筆另計`:''}</dd></div></dl>`;
     if(pf.closed>0){
       const wr=num(pf.win_rate)!=null?fmt(pf.win_rate,1)+'%':'—';
       const aw=num(pf.avg_win),al=num(pf.avg_loss),plr=(aw!=null&&al)?fmt(Math.abs(aw/al),2)+' 倍':'—';
@@ -7455,12 +7469,12 @@ function loginWall(){
       if(eq.length>1){const W=600,H=150,vs=eq.map(x=>x.v),lo=Math.min(...vs),hi=Math.max(...vs),rg=(hi-lo)||1,
           X=i=>(i*(W/(eq.length-1))).toFixed(1),Y=v=>(6+(H-12)*(1-(v-lo)/rg)).toFixed(1),mid=(hi+lo)/2;
         const ln=eq.map((x,i)=>(i?'L':'M')+X(i)+','+Y(x.v)).join(' ');
-        chart=`<figure class="lp-trk-c" style="margin:0"><figcaption>規則追蹤資金曲線（新台幣元，依出場紀錄順序）：由 NT$${fmt(eq[0].v,0)} 到 NT$${fmt(eq[eq.length-1].v,0)}</figcaption>
+        chart=`<figure class="lp-trk-c" style="margin:0"><figcaption>規則追蹤資金曲線：最近 ${fmt(eq.length,0)} 筆結案（含逾期結案）後的資金餘額，依結案順序繪製（單位：新臺幣元）。由 ${fmt(eq[0].v,0)} 到 ${fmt(eq[eq.length-1].v,0)}。</figcaption>
           <div class="lp-trk-plot"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 ${Y(hi)}H${W} M0 ${Y(mid)}H${W} M0 ${Y(lo)}H${W}" stroke="#e7ecf2" stroke-width="1" vector-effect="non-scaling-stroke"/><path d="${ln}" fill="none" stroke="#123b66" stroke-width="1.8" vector-effect="non-scaling-stroke"/></svg>
-          <div class="lp-trk-y" aria-hidden="true"><span>${fmt(hi,0)}</span><span>${fmt(mid,0)}</span><span>${fmt(lo,0)}</span></div></div>
+          <div class="lp-trk-y" aria-hidden="true">${[hi,mid,lo].map(v=>`<span style="top:${(Y(v)/H*100).toFixed(2)}%">${fmt(v,0)}</span>`).join('')}</div></div>
           <div class="lp-trk-ax" aria-hidden="true"><span>${isoD(eq[0].d)}</span><span>${isoD(eq[eq.length-1].d)}</span></div></figure>`;}
       box.innerHTML=`${chart}<table class="lp-trk-t"><caption class="sr-only">規則追蹤統計</caption><tbody>
-        <tr><th scope="row">已出場訊號</th><td>${fmt(pf.closed,0)} 筆</td></tr>
+        <tr><th scope="row">停利或停損出場</th><td>${fmt(pf.closed,0)} 筆</td></tr>
         <tr><th scope="row">獲利／虧損</th><td>${num(pf.wins)==null?'—':fmt(pf.wins,0)+' 筆'}／${num(pf.losses)==null?'—':fmt(pf.losses,0)+' 筆'}</td></tr>
         <tr><th scope="row">勝率</th><td>${wr}</td></tr>
         <tr><th scope="row">平均獲利 ÷ 平均虧損（絕對值）</th><td>${plr}</td></tr>

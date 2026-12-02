@@ -1164,6 +1164,7 @@ class TWScanEngine:
             tot = pre["skipped"] + pre["passed"]
             store.set_meta("last_scan_audit", {
                 "run_id": run_id,
+                "slot": getattr(self, "_slot", None),   # 2026-12-02：只記是哪一場掃描（公開首頁標示批次用），不影響任何計算
                 "date": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),
                 "universe": total_tickers, "examined": tot, "skipped": pre["skipped"], "passed": pre["passed"],
                 "skip_rate": round(pre["skipped"] / tot * 100, 1) if tot else None,

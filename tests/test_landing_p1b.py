@@ -22,7 +22,7 @@ def test_headline_and_schedule_factual():
     w = _lw()
     assert '<h1 id="lp-h1">台股盤前波段研究</h1>' in w
     assert "收盤後 30 分鐘" not in w and "收盤後三小時" not in w
-    assert "08:20 開盤前更新" in w and "18:30、22:00、06:00" in w
+    assert "例行定案時間：每個交易日 08:20（台北時間）" in w and "18:30、22:00、06:00" in w
 
 
 def test_login_cta_debounce_keeps_oauth_contract():
@@ -44,7 +44,8 @@ def test_funnel_real_numbers_and_zero_state():
     w = _lw()
     for k in ("universe", "examined", "passed", "found", "sent"):
         assert f"stage('{k}'" in w
-    assert "本次無符合全部條件的正式訊號" in w                  # 0 檔照實說明
+    assert "本次盤前定案無符合全部條件的正式訊號" in w            # 0 檔照實說明
+    assert "if(x==='sent'&&!fin)v=null" in w and "於 08:20 盤前定案時產生" in w   # 盤後初掃／複掃不把 0 說成「正式訊號 0 檔」
     assert "避免和另一批掃描混用" in w                          # 五個階段必須同一批
     assert "lw-sig" not in w and "lw-blur" not in w and "🔒" not in w   # 不再用鎖頭＋模糊表格
 
@@ -91,3 +92,14 @@ def test_public_summary_same_scan_run():
 def test_page_title_matches_positioning():
     s = _dash()
     assert "<title>台股波段｜盤前研究</title>" in s and "智慧交易系統</title>" not in s
+
+
+def test_scan_batch_kind_and_perf_fields():
+    import app as app_module
+    k = app_module._scan_batch_kind({"date": "2026-12-02 16:46"})
+    assert k["name"] == "盤後初掃" and k["final"] is False and k["inferred"] is True
+    assert app_module._scan_batch_kind({"slot": "0820"})["final"] is True
+    w = _lw()
+    assert "num(pf.pending)" in w and "pf.total-pf.closed" not in w        # 追蹤中＝尚未出場，不把逾期結案算進去
+    assert "統計期間（出場日）" in w and "per.from" in w
+    assert "d===_ixDate&&_ixOff&&!official" in w                           # 同日官方收盤不被快照覆蓋
