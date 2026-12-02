@@ -6292,7 +6292,7 @@ function v5Chart(){
         return `<path d="M${(x-4.5).toFixed(1)} ${(buy?yy+7:yy-7).toFixed(1)}H${(x+4.5).toFixed(1)}L${x.toFixed(1)} ${yy.toFixed(1)}Z" style="fill:${buy?'var(--chart-up)':'var(--chart-down)'}"><title>${tip}</title></path>`;
       }
       const yy=Math.max(18,y(b.h)-10);
-      const tip=v5E(`${e.h.exit_estimated?(e.h.exit_estimated==='locked'?`估算結算日 ${String(e.h.exit_date||'').slice(0,10)}（一價鎖死無法成交，寬限期滿以這天收盤價估算，不是實際出清日）`:`最後可得價格日 ${String(e.h.exit_date||'').slice(0,10)}（資料停更：以這天收盤價估算結算，不是實際出清日）`):`最後出場日 ${String(e.h.exit_date||'').slice(0,10)}（部位在這天全部出清）`} · 整筆結果：${e.h.result==='sl'&&+e.h.pnl_pct>0?'停損觸發出場（費後淨獲利）':(RES[e.h.result]||e.h.result)}；分批出場可能跨日，損益為整筆費後合計（來源：訊號結算紀錄）`);
+      const tip=v5E(`${e.h.exit_estimated?(e.h.exit_estimated==='locked'?`估算取價日 ${String(e.h.exit_date||'').slice(0,10)}（一價鎖死無法成交，寬限期滿後以這天收盤價估算結算，不是實際出清日）`:`最後可得價格日 ${String(e.h.exit_date||'').slice(0,10)}（資料停更：以這天收盤價估算結算，不是實際出清日）`):`最後出場日 ${String(e.h.exit_date||'').slice(0,10)}（部位在這天全部出清）`} · 整筆結果：${e.h.result==='sl'&&+e.h.pnl_pct>0?'停損觸發出場（費後淨獲利）':(RES[e.h.result]||e.h.result)}；分批出場可能跨日，損益為整筆費後合計（來源：訊號結算紀錄）`);
       return `<rect x="${(x-3.5).toFixed(1)}" y="${(yy-3.5).toFixed(1)}" width="7" height="7" transform="rotate(45 ${x.toFixed(1)} ${yy.toFixed(1)})" style="fill:var(--t2)"><title>${tip}</title></rect>`;
     }).join('');
   }}catch(e){evSvg='';evn=0;}   // 事件層失敗絕不影響主圖

@@ -1494,6 +1494,14 @@ class TWScanEngine:
                 stale_price = False
                 _forced = bool(sim.get("legs")) and bool(sim["legs"][-1].get("estimated"))
                 _est_locked = _forced and sim["legs"][-1].get("estimated") == "locked"   # 有最新行情但一價鎖死無法成交
+                if _est_locked and gen_dt and expire_days:
+                    # ★ 2026-12-02（Codex 第 10 輪）：最後一根鎖死的 K 棒若早於到期日，表示到期時已沒有有效行情 → 歸為資料停更
+                    try:
+                        _last_d = datetime.strptime(str(sim["legs"][-1].get("bar_date") or sim.get("exit_date") or "")[:10], "%Y-%m-%d")
+                        if (_last_d - gen_dt).days < expire_days:
+                            _est_locked = False
+                    except ValueError:
+                        _est_locked = False
                 if _ex.staged_open_at_end(sim, gen_date, expire_days) or _forced:
                     # ★ 2026-12-02（Codex 第 8 輪）：到期當根仍一價鎖死，模擬器以該根收盤補估算腿——同樣先等下一根可成交的 K 棒
                     if _age_days < expire_days + self._STALE_PRICE_GRACE_DAYS:
