@@ -127,3 +127,34 @@ def test_summary_top3_skips_unscored():
     import explain, inspect
     src = inspect.getsource(explain)
     assert 'isinstance(s.get("score"), (int, float))' in src
+
+
+def test_autopsy_skips_limit_locked_day(monkeypatch):
+    """一價鎖跌停那天賣不掉：解剖與結算一樣順延到可成交日（Codex 第 7 輪）。"""
+    import app as A
+    data = {"dates": ["2026-12-01", "2026-12-02", "2026-12-03"], "opens": [100, 90, 96],
+            "highs": [101, 90, 97], "lows": [99, 90, 94], "closes": [100, 90, 96.5]}
+    monkeypatch.setattr(A, "_bars_since", lambda t, g: (data, [1, 2]))
+    c = A._autopsy_one({"ticker": "9999.TW", "direction": "buy", "entry_price": 100, "stop_loss": 95,
+                        "generated_at": "2026-12-01T08:40:00+00:00", "raw_json": "{}", "pnl_pct": -5.3, "close_price": 95})
+    tags = {t["tag"]: t["why"] for t in c["tags"]}
+    assert "一價鎖死順延" in tags and "2026-12-03" in tags["一價鎖死順延"]
+    assert "跳空穿越" not in tags                                          # 不把鎖死日的開盤 90 當成交依據
+    assert c["after"]["stop_date"] == "2026-12-03"
+
+
+def test_stale_price_settlement_flagged():
+    import json, uuid
+    from state_store import store
+    sid = "t-" + uuid.uuid4().hex[:8]
+    with store._conn() as conn:
+        conn.execute("INSERT INTO signals (id, ticker, direction, score, result, status, generated_at, raw_json) VALUES (?,?,?,?,?,?,?,?)",
+                     (sid, "9999.TW", "buy", 70, "pending", "active", "2026-09-25T08:40:00+00:00", "{}"))
+    try:
+        assert store.update_signal_result(sid, "expired", 101, 300, 0.1, exit_date="2026-11-20", exit_estimated=True)
+        with store._conn() as conn:
+            raw = json.loads(conn.execute("SELECT raw_json FROM signals WHERE id=?", (sid,)).fetchone()["raw_json"])
+        assert raw == {"exit_date": "2026-11-20", "exit_estimated": True}
+    finally:
+        with store._conn() as conn:
+            conn.execute("DELETE FROM signals WHERE id=?", (sid,))

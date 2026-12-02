@@ -34,11 +34,11 @@ def _num(v) -> Optional[float]:
         return None
 
 
-def _get_list(url: str, tries: int = 2):
+def _get_list(url: str, tries: int = 2, timeout=(5, 25)):
     last = None
     for i in range(tries):
         try:
-            r = requests.get(url, headers=HEADERS, timeout=(5, 25))
+            r = requests.get(url, headers=HEADERS, timeout=timeout)
             if r.status_code == 200:
                 j = r.json()
                 if isinstance(j, list) and j and isinstance(j[0], dict):
@@ -336,6 +336,10 @@ _TPEX_PER = "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_peratio_analysis"
 _TWSE_MARGN = "https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN"
 _TPEX_MARGN = "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_margin_balance"
 _LATEST_TTL = 30 * 60
+# ★ 2026-12-02（Codex 第 7 輪）：補位只在個股研究頁的請求裡執行，官方端點逾時不能久占查詢名額：
+# 短逾時、不重試；失敗結果共用 2 分鐘（並行請求不重複等待）
+_FAST_TIMEOUT = (4, 8)
+_FAIL_TTL = 120
 
 
 def _roc_iso(v) -> Optional[str]:
@@ -356,7 +360,7 @@ def _valuation_map() -> Dict[str, Dict]:
                                      (_TPEX_PER, "SecuritiesCompanyCode", "PriceEarningRatio", "YieldRatio", "PriceBookRatio",
                                       "櫃買中心 OpenAPI 本益比分析")):
         try:
-            for r in _get_list(url):
+            for r in _get_list(url, tries=1, timeout=_FAST_TIMEOUT):
                 c = str(r.get(ck) or "").strip()
                 d = _roc_iso(r.get("Date"))
                 if not c or not d:
@@ -377,13 +381,19 @@ def _valuation_latest() -> Dict[str, Dict]:
     c = _VAL_CACHE.get("v")
     if c and time.time() - c["at"] < _LATEST_TTL:
         return c["data"]
+    if time.time() - _VAL_CACHE.get("fail_at", 0) < _FAIL_TTL:
+        return {}                                    # 剛失敗過：不再等待
     with _VAL_LOCK:                                  # 同時只有一個請求重抓，避免較晚完成的舊結果覆蓋較新的（Codex 第 2 輪）
         c = _VAL_CACHE.get("v")
         if c and time.time() - c["at"] < _LATEST_TTL:
             return c["data"]
+        if time.time() - _VAL_CACHE.get("fail_at", 0) < _FAIL_TTL:
+            return {}
         data = _valuation_map()
         if data:
             _VAL_CACHE["v"] = {"at": time.time(), "data": data}
+        else:
+            _VAL_CACHE["fail_at"] = time.time()
         return data
 
 
@@ -408,11 +418,18 @@ def _margin_rows(market: str) -> Dict[str, Dict]:
     c = _MARGIN_CACHE.get(market)
     if c and time.time() - c["at"] < _LATEST_TTL:
         return c["data"]
+    if time.time() - _MARGIN_CACHE.get("fail_" + market, {}).get("at", 0) < _FAIL_TTL:
+        return {}
     with _MARGIN_LOCK:
         c = _MARGIN_CACHE.get(market)
         if c and time.time() - c["at"] < _LATEST_TTL:
             return c["data"]
-        return _margin_fetch(market)
+        if time.time() - _MARGIN_CACHE.get("fail_" + market, {}).get("at", 0) < _FAIL_TTL:
+            return {}
+        out = _margin_fetch(market)
+        if not out:
+            _MARGIN_CACHE["fail_" + market] = {"at": time.time()}
+        return out
 
 
 def _margin_fetch(market: str) -> Dict[str, Dict]:
@@ -420,7 +437,7 @@ def _margin_fetch(market: str) -> Dict[str, Dict]:
     out: Dict[str, Dict] = {}
     try:
         if market == "TSE":
-            for r in _get_list(_TWSE_MARGN):
+            for r in _get_list(_TWSE_MARGN, tries=1, timeout=_FAST_TIMEOUT):
                 code = str(r.get("股票代號") or "").strip()
                 mb, mp = _num(r.get("融資今日餘額")), _num(r.get("融資前日餘額"))
                 sb, sp = _num(r.get("融券今日餘額")), _num(r.get("融券前日餘額"))
@@ -428,7 +445,7 @@ def _margin_fetch(market: str) -> Dict[str, Dict]:
                     out[code] = {"date": None, "mb": mb, "mp": mp, "sb": sb, "sp": sp, "lim": _num(r.get("融資限額")),
                                  "source": "證交所 OpenAPI MI_MARGN（最新一期，官方未附日期）"}
         else:
-            for r in _get_list(_TPEX_MARGN):
+            for r in _get_list(_TPEX_MARGN, tries=1, timeout=_FAST_TIMEOUT):
                 code = str(r.get("SecuritiesCompanyCode") or "").strip()
                 mb, mp = _num(r.get("MarginPurchaseBalance")), _num(r.get("MarginPurchaseBalancePreviousDay"))
                 sb, sp = _num(r.get("ShortSaleBalance")), _num(r.get("ShortSaleBalancePreviousDay"))

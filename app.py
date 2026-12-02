@@ -1565,9 +1565,18 @@ def _autopsy_one(r):
     try:
         data, idx = _bars_since(r.get("ticker"), gen)
         ds, op, hi, lo, cl = data.get("dates", []), data.get("opens", []), data.get("highs", []), data.get("lows", []), data.get("closes", [])
-        hit = None
+        hit = touch = None
+        from execution import exit_blocked_by_limit as _blk
         for i in idx:
-            if (buy and lo[i] <= sl) or ((not buy) and hi[i] >= sl): hit = i; break
+            if (buy and lo[i] <= sl) or ((not buy) and hi[i] >= sl):
+                if touch is None:
+                    touch = i
+                _bar = {"open": op[i] if i < len(op) else None, "high": hi[i], "low": lo[i], "close": cl[i]}
+                if _blk("buy" if buy else "sell", _bar, cl[i - 1] if i > 0 else None):
+                    continue                        # ★ 2026-12-02（Codex 第 7 輪）：一價鎖死無法成交，與結算一樣順延到可成交日
+                hit = i; break
+        if touch is not None and hit is not None and touch != hit:
+            tags.append(("一價鎖死順延", f"{ds[touch]} 觸及停損 {sl} 但一價鎖死無法成交，順延到 {ds[hit]} 才出場"))
         if hit is not None:
             o = op[hit] if hit < len(op) else None
             _pp = r.get("pnl_pct")
@@ -1578,7 +1587,7 @@ def _autopsy_one(r):
             elif o and ((buy and o < sl) or ((not buy) and o > sl)):
                 tags.append(("跳空穿越", f"開盤 {o} 已越過停損 {sl}，實際成交較差"))
             # ★ LIVE20：描述觀察事實，不加「進場位置不佳」等因果判斷
-            if hit == idx[0]: tags.append(("隔日即停損", "訊號後第一根 K 棒即觸及停損價"))
+            if (touch if touch is not None else hit) == idx[0]: tags.append(("隔日即停損", "訊號後第一根 K 棒即觸及停損價"))
             later = [cl[j] for j in range(hit + 1, len(cl))]
             n_after = len(later)
             if later:
@@ -4585,7 +4594,8 @@ def api_instrument(ticker: str):
         for h in history[:20]:                      # 實際出場日（結算時存在 raw_json；舊紀錄沒有就留空，不拿 closed_at 冒充）
             if not h.get("exit_date"):
                 try:
-                    h["exit_date"] = (__import__("json").loads(h.get("raw_json") or "{}") or {}).get("exit_date")
+                    _rj = __import__("json").loads(h.get("raw_json") or "{}") or {}
+                    h["exit_date"], h["exit_estimated"] = _rj.get("exit_date"), bool(_rj.get("exit_estimated"))
                 except Exception:
                     h["exit_date"] = None
         out["signal_history"] = history[:20]

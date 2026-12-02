@@ -4,7 +4,7 @@ import official_pack as op
 
 
 def _fake_lists(monkeypatch, table):
-    def fake(url, tries=2):
+    def fake(url, tries=2, **kw):
         for k, v in table.items():
             if url.endswith(k):
                 if isinstance(v, Exception):
@@ -57,7 +57,7 @@ def test_margin_failure_does_not_reuse_undated_old_data(monkeypatch):
     assert op.margin("2330")["latest"]["margin"] == 1
     op._MARGIN_CACHE["TSE"]["at"] -= 10 ** 6                              # 快取過期，之後官方端點都失敗
 
-    def down(url, tries=2):
+    def down(url, tries=2, **kw):
         raise RuntimeError("down")
     monkeypatch.setattr(op, "_get_list", down)
     assert op.margin("2330") is None                                       # 沒附日期的舊資料不沿用成「最新」
@@ -82,7 +82,7 @@ def test_valuation_failure_does_not_reuse_old_data(monkeypatch):
     assert op.valuation("2330")["date"] == "2026-11-20"
     op._VAL_CACHE["v"]["at"] -= 10 ** 6
 
-    def down(url, tries=2):
+    def down(url, tries=2, **kw):
         raise RuntimeError("down")
     monkeypatch.setattr(op, "_get_list", down)
     assert op.valuation("2330") is None
@@ -144,3 +144,20 @@ def test_v5_retry_merges_per_section_and_drops_withdrawn_official():
                encoding="utf-8").read()
     assert "o.ok&&o.fallback!=='official'&&nw&&typeof nw==='object'&&!nw.ok&&!nw.na)m[k]=o" in src
     assert "本益比門檻分（≤15 倍 80 分" in src                          # 雷達注解依實際口徑
+
+
+def test_official_failure_is_shared_briefly_and_fast(monkeypatch):
+    """官方端點失敗：短期共用失敗結果，並行請求不重複等待（Codex 第 7 輪）。"""
+    calls = []
+
+    def down(url, tries=2, timeout=None, **kw):
+        calls.append((url, tries, timeout))
+        raise RuntimeError("timeout")
+    monkeypatch.setattr(op, "_get_list", down)
+    op._VAL_CACHE.clear(); op._MARGIN_CACHE.clear()
+    assert op.valuation("2330") is None and op.valuation("2330") is None
+    assert len([c for c in calls if "BWIBBU" in c[0]]) == 1                 # 第二次直接用失敗快取
+    assert all(c[1] == 1 and c[2] == op._FAST_TIMEOUT for c in calls)       # 不重試、短逾時
+    n = len(calls)
+    assert op.margin("2330") is None and op.margin("2330") is None
+    assert len(calls) - n == 2                                              # 上市＋上櫃各一次，之後共用失敗

@@ -1086,7 +1086,8 @@ def insights(p: Dict) -> List[Dict]:
     if m.get("ok"):
         la = m["latest"]
         if la.get("ratio") is not None and la["ratio"] >= 15:
-            add("warn", f"券資比 {la['ratio']}%，空方部位偏高，若股價轉強有軋空可能，反之表示市場看空意願強。")
+            _w = ("（官方最新一期，" + (m.get("date") or "官方未附日期") + "）") if m.get("fallback") == "official" else ""
+            add("warn", f"券資比 {la['ratio']}%{_w}，空方部位偏高，若股價轉強有軋空可能，反之表示市場看空意願強。")
         if la.get("margin_chg") is not None and m["days"] and len(m["days"]) >= 5:
             tot = sum(x["margin_chg"] or 0 for x in m["days"][-5:])
             if tot > 0 and (((p.get("chips") or {}).get("sum5") or {}).get("total") or 0) < 0:
