@@ -310,9 +310,10 @@ def status() -> Dict:
         _off = _official_left(raw, now)
         _loc = _budget_cap(raw, now) - len(_calls)
         _left = max(0, min(_loc, _off) if _off is not None else _loc)
+        _n_local = len(_calls)                                         # 與餘額同一時間點
     return {"has_token": bool(TOKEN), "hourly_limit": _lim,          # 與 _budget_cap() 實際採用的上限一致
             "hourly_limit_source": _src, "budget_left": _left,
-            "local_calls_1h": len(_calls), "official_usage": official_usage(kick=False, raw=raw, now=now),
+            "local_calls_1h": _n_local, "official_usage": official_usage(kick=False, raw=raw, now=now),
             "cache_entries": len(_cache), "blocked_for_sec": max(0, int(_blocked_until - time.time())),
             "token_fallback_sec": max(0, int(_token_bad_until - time.time())), **_stats}
 

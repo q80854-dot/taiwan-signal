@@ -1286,7 +1286,7 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
             s2["close"] = price
             s2["change"] = round(price - prev, 4)
             s2["change_pct"] = round((price / prev - 1) * 100, 2)
-            s2["volume_lots"] = vol or 0
+            s2["volume_lots"] = vol if vol is not None else None     # 缺量就留空，不寫成 0 張（Codex #291 第 10 輪）
             if len(q) > 6:                      # MIS 給的當日漲跌停價，判斷漲跌停最準
                 s2["limit_up_px"], s2["limit_down_px"] = q[5], q[6]
         elif price:                             # 有成交價但缺昨收：成交價與量照實保留，只有漲跌留空（Codex 第 2 輪）
@@ -1295,7 +1295,9 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
             s2["change_pct"] = None
             s2["volume_lots"] = vol if vol is not None else None
         else:                                   # 今日尚無成交：close 只是參考價（昨收），另標示
-            s2["close"] = prev or s2.get("close")
+            # 參考價只用快照的昨收；快照沒給時，只有底表「同一天」已標尚無成交的參考價可沿用，
+            # 不拿更早那天的收盤掛上今天的日期（Codex #291 第 10 輪）
+            s2["close"] = prev or (s.get("close") if (s.get("no_trade_today") and (s.get("quote_date") or "") >= today) else None)
             s2["change"] = None                 # 沒成交就沒有今天的漲跌，不沿用舊值
             s2["change_pct"] = None
             s2["volume_lots"] = 0

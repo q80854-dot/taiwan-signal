@@ -168,13 +168,22 @@ def test_same_day_reference_price_kept_without_prev_close(monkeypatch):
     assert inf["no_trade_today"] is True and inf["close"] == 101.0          # 同日已確認的參考價不清掉（Codex 第 9 輪）
 
 
-def test_live_snapshot_overrides_reference_row(monkeypatch):
-    """MIS 備援盤前只有昨收的列，盤中有成交時要被覆蓋並清掉無成交標記（Codex 第 9 輪）。"""
+def _live(monkeypatch, base, quotes):
     import stock_universe as su
+    monkeypatch.setattr(su, "build_full_universe", lambda force_refresh=False: [dict(x) for x in base])
+    monkeypatch.setattr(su, "_get_live_snapshot", lambda: {"quotes": quotes})
+    return {r["code"]: r for r in su.build_live_universe()}
+
+
+def test_live_snapshot_overrides_reference_row(monkeypatch):
+    """MIS 備援盤前只有昨收的列，盤中有成交時要被覆蓋並清掉無成交標記；缺量留空（Codex 第 9、10 輪）。"""
     d = _today()
-    base = [{"code": "2330", "ticker": "2330.TW", "close": 101.0, "change": None, "change_pct": None,
-             "quote_date": d, "no_trade_today": True, "market": "TSE"}]
-    monkeypatch.setattr(su, "_get_live_snapshot", lambda: {"quotes": {"2330": [103.0, 101.0, 30, "10:00:00", d]}})
-    monkeypatch.setattr(su, "build_universe_any", lambda *a, **k: base, raising=False)
-    src = __import__("inspect").getsource(su.build_live_universe)
-    assert 'not (s.get("no_trade_today") and q[0])' in src and 's2.pop("no_trade_today", None)' in src
+    base = [{"code": "2330", "close": 101.0, "change": None, "change_pct": None, "quote_date": d, "no_trade_today": True},
+            {"code": "2317", "close": 100.0, "change": 1.0, "change_pct": 1.0, "quote_date": "2026-11-30"},
+            {"code": "1301", "close": 50.0, "change": None, "change_pct": None, "quote_date": d, "no_trade_today": True}]
+    r = _live(monkeypatch, base, {"2330": [102.0, 101.0, None, "10:00:00", d],
+                                  "2317": [None, None, 0, "10:00:00", d],
+                                  "1301": [None, None, 0, "10:00:00", d]})
+    assert r["2330"]["close"] == 102.0 and "no_trade_today" not in r["2330"] and r["2330"]["volume_lots"] is None
+    assert r["2317"]["close"] is None and r["2317"]["no_trade_today"] is True     # 不拿 11/30 收盤掛上今天
+    assert r["1301"]["close"] == 50.0                                              # 同日已確認的參考價保留
