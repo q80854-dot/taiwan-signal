@@ -45,7 +45,7 @@ def test_funnel_real_numbers_and_zero_state():
     for k in ("universe", "examined", "passed", "found", "sent"):
         assert f"stage('{k}'" in w
     assert "無符合全部條件的正式訊號" in w and "本次盤前定案" in w            # 0 檔照實說明
-    assert "if(x==='sent'&&!fin)v=null" in w and "setT('lp-fn-sent',pre?'未定案':'未確認')" in w   # 盤後初掃／複掃不把 0 說成「正式訊號 0 檔」
+    assert "if(x==='sent'&&!fin)v=null" in w and "setT('lp-fn-sent',pre?'未定案':finPend" in w   # 盤後初掃／複掃不把 0 說成「正式訊號 0 檔」
     assert "避免和另一批掃描混用" in w                          # 五個階段必須同一批
     assert "lw-sig" not in w and "lw-blur" not in w and "🔒" not in w   # 不再用鎖頭＋模糊表格
 
@@ -222,3 +222,16 @@ def test_public_summary_hist_read_failure_without_audit(monkeypatch):
     monkeypatch.setattr(store, "read_scan_history", lambda n=5: ("error", []))
     j = A.app.test_client().get("/api/public/summary").get_json()
     assert j["scan"] == {"error": True}
+
+
+def test_public_summary_final_confirmed_flag(monkeypatch):
+    """Codex 複審第 9 輪：08:20 這批的綜合定案是否完成，由 consensus_done 確認（完成／尚未完成／讀取失敗）。"""
+    import app as A
+    from state_store import store
+    audit = {"date": "2026-12-02 08:36", "slot": "0820", "run_id": "r1", "universe": 10, "examined": 9, "passed": 8}
+    monkeypatch.setattr(store, "read_scan_history", lambda n=5: ("ok", [{"run_id": "r1", "signals_found": 5, "signals_sent": 0}]))
+    for cons, want in ((("ok", {"mode": "final"}), True), (("missing", None), False), (("error", None), None)):
+        monkeypatch.setattr(store, "read_meta", lambda k, cons=cons: ("ok", audit) if k == "last_scan_audit"
+                            else (cons if k == "consensus_done:2026-12-02" else ("missing", None)))
+        j = A.app.test_client().get("/api/public/summary").get_json()
+        assert j["scan"]["final_confirmed"] is want, cons

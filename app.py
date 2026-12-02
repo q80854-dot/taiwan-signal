@@ -3578,6 +3578,13 @@ def api_public_summary():
                        "universe": _ok(a.get("universe")), "examined": _ok(a.get("examined")), "passed": _ok(a.get("passed")),
                        "found": _ok((h or {}).get("signals_found")), "sent": _ok((h or {}).get("signals_sent")),
                        "duration_min": (h or {}).get("duration_min")} if a else {"none": True}   # none＝確實還沒有掃描紀錄
+        # ★ 2026-12-02（Codex 首頁複審第 9 輪）：08:20 這批的綜合定案是否真的完成（consensus_done:場次日）。
+        #   綜合計算失敗時掃描仍會寫稽核，前端不能只憑場次名稱就宣稱「已定案、正式訊號 N 檔」。
+        #   True＝已完成；False＝尚未完成；None＝讀取失敗（狀態未確認）
+        if a and (out["scan"].get("batch") or {}).get("final"):
+            _sd = str(a.get("date") or "")[:10]
+            _cs, _ = store.read_meta(f"consensus_done:{_sd}") if len(_sd) == 10 else ("error", None)
+            out["scan"]["final_confirmed"] = True if _cs == "ok" else (False if _cs == "missing" else None)
     except Exception as e:
         out["scan"] = {"error": True}; logger.warning(f"public summary scan: {e}")   # 讀取失敗，與「沒有紀錄」分開
     # ★ 2026-12-02（Codex 首頁複審）：08:55 備援定案不寫掃描稽核，漏斗看不到 → 另外公開「最近一次盤前定案」的

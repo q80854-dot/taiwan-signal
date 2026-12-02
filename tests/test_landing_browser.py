@@ -65,6 +65,15 @@ SC = {
                       final={"session": "2026-12-02", "mode": "fallback", "sent": 2, "at": "x"}),
     "old0_ferr": dict(_BASE, scan=dict(_FUN, date="2026-12-01 08:36", data_date="2026-11-28", found=5, sent=0,
                                        batch={"name": "盤前定案", "final": True}), final={"error": True}),
+    # 12/2 08:20 綜合定案失敗、08:55 備援尚未完成：不可宣稱「已定案、正式訊號 0 檔」
+    "pending_0820": dict(_BASE, scan=dict(_FUN, date="2026-12-02 08:36", data_date="2026-12-01", found=5, sent=0, final_confirmed=False,
+                                          batch={"name": "盤前定案", "final": True}),
+                         final={"session": "2026-12-01", "mode": "final", "sent": 3, "at": "x"}),
+    # 12/1 定案（0 檔）→ 隔日掃描與定案都讀取失敗：沿用的舊漏斗不稱「本次」
+    "d1_final0": dict(_BASE, scan=dict(_FUN, date="2026-12-01 08:36", data_date="2026-11-28", found=5, sent=0, final_confirmed=True,
+                                       batch={"name": "盤前定案", "final": True}),
+                      final={"session": "2026-12-01", "mode": "final", "sent": 0, "at": "x"}),
+    "both_err": dict(_BASE, scan={"error": True}, final={"error": True}),
     "same_day_final3_ferr": dict(_BASE, scan=dict(_FUN, date="2026-12-02 08:36", data_date="2026-12-01", found=5, sent=3,
                                                   batch={"name": "盤前定案", "final": True}), final={"error": True}),
     "none": dict(_BASE, scan={"none": True}, risk={}),
@@ -107,6 +116,8 @@ const { chromium } = require('playwright');
   await next(p, st, 'same_day_ferr'); out.sameDayFerr = await snap(p);
   await next(p, st, 'same_day_final3_ferr'); out.sameDayStale = await snap(p); await p.close();
   [p, st] = await open('old_final_new_fallback'); await next(p, st, 'old_final_ferr'); out.oldNewFerr = await snap(p); await p.close();
+  [p, st] = await open('pending_0820'); out.pending = await snap(p); await p.close();
+  [p, st] = await open('d1_final0'); await next(p, st, 'both_err'); out.bothErr = await snap(p); await p.close();
   [p, st] = await open('old0_new2'); await next(p, st, 'old0_ferr'); out.old0Ferr = await snap(p); await p.close();
   [p, st] = await open('pv_final_err'); out.firstFerr = await snap(p); await p.close();
   [p, st] = await open('pv_final'); out.pv = await snap(p);
@@ -195,8 +206,16 @@ def test_landing_refresh_and_calculator_behaviour(server):
         assert "上一次讀到" in o[k]["mini"] and "上一次讀到" in o[k]["note"] and "以 08:55 備援定案為準" not in o[k]["note"], k
     assert o["oldNewFerr"]["sig"] == "0" and "12/2" in o["oldNewFerr"]["mini"] and "上一次讀到" in o["oldNewFerr"]["mini"]
     assert "12/1 盤前定案" in o["oldNewFerr"]["note"] and "本次" not in o["oldNewFerr"]["note"]
+    # 08:20 綜合定案尚未完成：不宣稱已定案；最近一次已完成的定案另外標日期
+    pd = o["pending"]
+    assert pd["sigk"] == "本批初步候選" and pd["sig"] == "5" and "定案尚未完成" in pd["badge"] and pd["sent"] == "尚未完成"
+    assert "12/1" in pd["mini"] and "正式訊號 3 檔" in pd["mini"].replace("\u00a0", " ") and "正式訊號 0" not in pd["note"]
+    # 掃描與定案都讀取失敗：沿用的舊漏斗標「上一次讀到」，不稱「本次」
+    be = o["bothErr"]
+    assert "本次" not in be["note"] and "12/1 盤前定案" in be["note"] and "上一次讀到的盤前定案（12/1）" in be["mini"]
     # 12/1 漏斗 0 檔＋12/2 備援 2 檔 → 讀取失敗：0 檔明確歸給 12/1，不寫「本次」
-    assert o["old0Ferr"]["sig"] == "2" and "上一次讀到" in o["old0Ferr"]["mini"]
+    assert o["old0Ferr"]["sig"] == "2" and "上一次讀到" in o["old0Ferr"]["mini"] and o["old0Ferr"]["sent"] == "0"
+    assert "12/2 08:55 備援定案（上一次讀到）" in o["old0Ferr"]["sst"]
     assert "12/1 盤前定案有 5 檔初步候選" in o["old0Ferr"]["note"] and "本次" not in o["old0Ferr"]["note"]
     # 第一次載入定案就讀取失敗：照實說讀不到
     assert "摘要暫時讀不到" in o["firstFerr"]["note"]
