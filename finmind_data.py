@@ -650,7 +650,9 @@ def sec_chips(code: str) -> Dict:
         v = {}
         for k, names in groups.items():
             rows = [r for r in rs if r.get("name") in names]
-            v[k] = sum(_lots((_f(r.get("buy")) or 0) - (_f(r.get("sell")) or 0)) for r in rows) if rows else None
+            # 該類沒有任何一列，或任一列缺買／賣欄位：這一天這一類留空，不把缺的那邊當 0
+            ok = rows and all(_f(r.get("buy")) is not None and _f(r.get("sell")) is not None for r in rows)
+            v[k] = sum(_lots(_f(r.get("buy")) - _f(r.get("sell"))) for r in rows) if ok else None
         tot = None if any(x is None for x in v.values()) else v["foreign"] + v["trust"] + v["dealer"]
         days.append({"date": d, **v, "total": tot})
     out = _sec(res, days)

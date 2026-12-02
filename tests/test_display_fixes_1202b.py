@@ -386,3 +386,37 @@ def test_chips_missing_category_and_calendar_gap(monkeypatch):
     gap = ["2026-11-20", "2026-11-23", "2026-11-25", "2026-11-26", "2026-11-27"]     # 缺 11/24
     monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows(gap), "stale": False})
     assert fd.sec_chips("2330")["sum5"] is None
+
+
+def test_v5inst_uses_trading_calendar():
+    """研究主頁法人合計：有交易日曆時要求連續交易日；缺一天就不算（Codex #285 第 3 輪、獨立審查 #293）。"""
+    a = SRC.index("function v5Inst(){")
+    b = SRC.index("\n}\n", a) + 2
+    td = ["2026-11-20", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"]
+    def run(days):
+        js = "var _v5={d:{trading_days:%s,inst:{days:%s}},fm:{}};\n%s\nconsole.log(JSON.stringify(v5Inst().sum5));" % (
+            json.dumps(td), json.dumps([{"date": d, "foreign": 1, "trust": 1, "dealer": 1, "total": 3} for d in days]), SRC[a:b])
+        return json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    assert run(td[1:])["total"] == 15                                   # 11/23～11/27 連續
+    assert run(["2026-11-20", "2026-11-23", "2026-11-25", "2026-11-26", "2026-11-27"]) == {}   # 缺 11/24
+
+
+def test_chips_missing_buy_or_sell_is_missing(monkeypatch):
+    import finmind_data as fd
+    rows = [{"date": "2026-11-27", "name": "Foreign_Investor", "buy": 2000, "sell": None},
+            {"date": "2026-11-27", "name": "Investment_Trust", "buy": 2000, "sell": 1000},
+            {"date": "2026-11-27", "name": "Dealer_self", "buy": 2000, "sell": 1000}]
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})
+    day = fd.sec_chips("2330")["days"][0]
+    assert day["foreign"] is None and day["trust"] == 1 and day["total"] is None
+
+
+def test_instrument_returns_trading_days(monkeypatch):
+    import app as A, realtime, finmind_data, stock_universe
+    monkeypatch.setenv("REQUIRE_LOGIN", "0")
+    monkeypatch.setattr(stock_universe, "get_stock_info_any", lambda t, include_inactive=False: dict(BASE) if t == "2330.TW" else None)
+    monkeypatch.setattr(realtime, "get_quote", lambda c, m=None: None)
+    monkeypatch.setattr(finmind_data, "latest_official_bar", lambda c: None)
+    j = A.app.test_client().get("/api/instruments/2330").get_json()
+    td = j["trading_days"]
+    assert isinstance(td, list) and td == sorted(td) and len(td) >= 30

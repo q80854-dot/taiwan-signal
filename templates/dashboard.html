@@ -4262,7 +4262,8 @@ function goToInstrument(ticker){
 // 直接印出來使用者看不懂。這裡只在前端顯示時轉成西元 YYYY-MM，不動後端資料。
 // Codex #285 第 3 輪：個股研究資料同一網址並行時只送一次（不做快取，只合併同時發出的請求）
 const _rsInflight={};
-function rsJson(u){const p=_rsInflight[u]||(_rsInflight[u]=fetch(u,{cache:'no-store'}).then(r=>r.json()).finally(()=>{delete _rsInflight[u];}));
+function rsJson(u){const p=_rsInflight[u]||(_rsInflight[u]=(()=>{const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),45000);   // 卡住時 45 秒放棄，之後的呼叫能重新送出
+    return fetch(u,{cache:'no-store',signal:ac.signal}).then(r=>r.json()).finally(()=>{clearTimeout(tm);delete _rsInflight[u];});})());
   return p.then(j=>typeof structuredClone==='function'?structuredClone(j):JSON.parse(JSON.stringify(j)));}   // 每個呼叫端各拿一份，彼此修改不互相影響
 function fmtMinguoYM(v){
   if(v===undefined||v===null||v==='')return '—';
@@ -5088,7 +5089,7 @@ function fmStockHtml(p){
   if(!_na('indicators'))h+=fmIndHtml(p.indicators);
   const c=p.chips;
   h+=fmSec('三大法人買賣超（張）');
-  h+=(c&&c.ok)?fmKv([c.sum5?['近 5 日合計',`外資 ${fmS(c.sum5.foreign)}　投信 ${fmS(c.sum5.trust)}　自營 ${fmS(c.sum5.dealer)}`]:((c.days||[]).length>=5&&!c.fallback?['近 5 日合計','近 5 個交易日的資料不完整（中間缺交易日或缺某類法人），不計算合計']:['資料天數',`只取得近 ${c.n_days||(c.days||[]).length} 日，不足以計算 5 日合計`]),c.sum20?['近 20 日合計',`外資 ${fmS(c.sum20.foreign)}　投信 ${fmS(c.sum20.trust)}　自營 ${fmS(c.sum20.dealer)}`]:null].filter(Boolean))+fmTbl(['日期','外資','投信','自營商','合計'],c.days.slice().reverse().map(x=>[fmE(x.date),fmS(x.foreign),fmS(x.trust),fmS(x.dealer),fmS(x.total)])):fmMiss('法人買賣超');
+  h+=(c&&c.ok)?fmKv([c.sum5?['近 5 日合計',`外資 ${fmS(c.sum5.foreign)}　投信 ${fmS(c.sum5.trust)}　自營 ${fmS(c.sum5.dealer)}`]:((c.days||[]).length>=5&&!c.fallback?['近 5 日合計','最近 5 筆不是連續的 5 個交易日（或無法確認交易日曆），不計算合計']:['資料天數',`只取得近 ${c.n_days||(c.days||[]).length} 日，不足以計算 5 日合計`]),c.sum20?['近 20 日合計',`外資 ${fmS(c.sum20.foreign)}　投信 ${fmS(c.sum20.trust)}　自營 ${fmS(c.sum20.dealer)}`]:null].filter(Boolean))+fmTbl(['日期','外資','投信','自營商','合計'],c.days.slice().reverse().map(x=>[fmE(x.date),fmS(x.foreign),fmS(x.trust),fmS(x.dealer),fmS(x.total)])):fmMiss('法人買賣超');
   const m=p.margin,fh=p.foreign_hold,lend=p.lending,dt=p.daytrade;
   const fmOff=x=>x&&x.fallback==='official'?`<div style="font-size:11px;color:var(--t3);margin:6px 0 0">FinMind 暫時取不到，改用官方資料（${fmE(x.source||'')}）；只有最新一期${x.date?'，資料日 '+fmE(x.date):'，官方未附日期'}。重新整理會重新載入；暫時無法取得歷史時，仍顯示官方資料。</div>`:'';
   h+=fmSec('融資融券・借券・外資持股・當沖');
@@ -6378,7 +6379,11 @@ function v5Inst(){
   /* 2026-12-02（Codex 最終審查）：天數不足 n 日就不算「近 n 日合計」（例如官方補位只有 1 日），評分也因此留空，不拿 1 天冒充 5／20 日 */
   /* 第 2 輪：須滿 n 筆、且這 n 筆落在合理日曆範圍內（存檔中斷造成的跳日不算連續），任一日缺值該欄合計就留空，不把缺值當 0 */
   const days=Object.keys(by).sort().map(k=>by[k]),_span=(a,b)=>(Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/864e5,
-    sum=n=>{const a=days.slice(-n);if(a.length<n||!(_span(a[0].date,a[a.length-1].date)<=(n<=5?13:40)))return null;
+    _td=Array.isArray(d.trading_days)&&d.trading_days.length?d.trading_days:null,
+    /* 有交易日曆時：這 n 筆必須正好是日曆上連續的 n 個交易日（Codex #285 第 3 輪）；沒有日曆才退回日曆天近似 */
+    _cont=a=>{if(!_td)return _span(a[0].date,a[a.length-1].date)<=(a.length<=5?13:40);const i=_td.indexOf(String(a[a.length-1].date).slice(0,10));
+      return i>=a.length-1&&a.every((x,k)=>String(x.date).slice(0,10)===_td[i-(a.length-1)+k]);},
+    sum=n=>{const a=days.slice(-n);if(a.length<n||!_cont(a))return null;
       const s=k=>a.every(x=>x[k]!=null&&isFinite(+x[k]))?a.reduce((t,x)=>t+(+x[k]),0):null;
       return {foreign:s('foreign'),trust:s('trust'),dealer:s('dealer'),total:s('total'),n:a.length};};
   const st=(fm.chips&&fm.chips.streak)||((d.inst||{}).streak)||{};
@@ -6567,8 +6572,8 @@ function v5TabChip(){
   const asc=a=>(a||[]).slice().sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:0);   // 來源有的新到舊，統一舊到新
   const d=_v5.d,fm=_v5.fm,IV=v5Inst(),allD=IV.days,days=allD.slice(-20),k=_v5.cflow;
   const val=x=>k==='total'?x.total:x[k];
-  const mx=Math.max(1,...days.map(x=>Math.abs(val(x)||0)));
-  const flows=days.length?`<div style="display:flex;gap:5px;height:170px">${days.map(x=>{const v=val(x)||0,h=Math.abs(v)/mx*80;return `<div style="flex:1;display:flex;flex-direction:column" title="${v5E(x.date)} ${v5S(v)} 張"><div style="flex:1;display:flex;align-items:flex-end"><i style="display:block;width:100%;height:${v>0?h:0}px;border-radius:3px 3px 1px 1px;background:var(--chart-up)"></i></div><div style="height:1px;background:var(--line2)"></div><div style="flex:1;display:flex;align-items:flex-start"><i style="display:block;width:100%;height:${v<0?h:0}px;border-radius:1px 1px 3px 3px;background:var(--chart-down)"></i></div></div>`;}).join('')}</div>
+  const mx=Math.max(1,...days.map(x=>{const v=val(x);return v==null||!isFinite(+v)?0:Math.abs(+v);}));
+  const flows=days.length?`<div style="display:flex;gap:5px;height:170px">${days.map(x=>{const v0=val(x),miss=v0==null||!isFinite(+v0),v=miss?0:+v0,h=Math.abs(v)/mx*80;   /* 缺值不畫成 0：留空並標「無資料」 */return `<div style="flex:1;display:flex;flex-direction:column${miss?';opacity:.35;background:repeating-linear-gradient(45deg,transparent 0 4px,var(--s3) 4px 5px)':''}" title="${v5E(x.date)} ${miss?'無資料':v5S(v)+' 張'}"><div style="flex:1;display:flex;align-items:flex-end"><i style="display:block;width:100%;height:${v>0?h:0}px;border-radius:3px 3px 1px 1px;background:var(--chart-up)"></i></div><div style="height:1px;background:var(--line2)"></div><div style="flex:1;display:flex;align-items:flex-start"><i style="display:block;width:100%;height:${v<0?h:0}px;border-radius:1px 1px 3px 3px;background:var(--chart-down)"></i></div></div>`;}).join('')}</div>
     <div style="display:flex;gap:5px;margin-top:4px" aria-hidden="true">${days.map((x,i)=>`<span style="flex:1;min-width:0;text-align:center;font:400 10.5px/14px var(--mono);color:var(--t3);white-space:nowrap;overflow:hidden">${(i===0||i===days.length-1||i%Math.max(1,Math.ceil(days.length/5))===0)?v5E(String(x.date||'').slice(5).replace('-','/')):''}</span>`).join('')}</div>`:'';   /* 2026-12-02（第三方審查）：補日期軸 */
   const s20=IV.sum20,fh=(fm&&fm.foreign_hold)||{};
   const flowC=v5Card('o-c8','三大法人買賣超',`近 ${days.length} 日 · 張${IV.latest?' · '+v5E(IV.latest.slice(5).replace('-','/')):''}`,days.length?`<div style="display:flex;flex-direction:column;gap:14px">${flows}
