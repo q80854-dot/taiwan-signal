@@ -1717,12 +1717,13 @@ def screen_universe(filters: Dict) -> List[Dict]:
         if q and _match_rank(q, s) is None: continue
         if sector and s.get("sector") != sector: continue
         if size_cat and s.get("size_cat") != size_cat: continue
-        if min_price is not None and s.get("close",0) < min_price: continue
-        if max_price is not None and s.get("close",0) > max_price: continue
+        px, vl = s.get("close"), s.get("volume_lots")       # 缺值的列不符合數值條件，略過（不當 0、也不讓比較出錯）
+        if min_price is not None and (px is None or px < min_price): continue
+        if max_price is not None and (px is None or px > max_price): continue
         cp = s.get("change_pct")
         if min_chg is not None and (cp is None or cp < min_chg): continue
         if max_chg is not None and (cp is None or cp > max_chg): continue
-        if min_vol is not None and s.get("volume_lots",0) < min_vol: continue
+        if min_vol is not None and (vl is None or vl < min_vol): continue
         out.append(s)
     if q:
         out.sort(key=lambda s: (_match_rank(q, s), -(s.get("volume_lots") or 0)))

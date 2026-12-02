@@ -187,3 +187,25 @@ def test_live_snapshot_overrides_reference_row(monkeypatch):
     assert r["2330"]["close"] == 102.0 and "no_trade_today" not in r["2330"] and r["2330"]["volume_lots"] is None
     assert r["2317"]["close"] is None and r["2317"]["no_trade_today"] is True     # 不拿 11/30 收盤掛上今天
     assert r["1301"]["close"] == 50.0                                              # 同日已確認的參考價保留
+
+
+def test_watchlist_rows_tolerate_missing_price_and_volume(monkeypatch):
+    """全市場快照可能把價格或量留空：自選股列表不可因此出錯（Codex 第 11 輪連帶檢查）。"""
+    import stock_universe as su, members
+    row = {"code": "2330", "ticker": "2330.TW", "name": "台積電", "market": "TSE", "close": None, "change": None,
+           "change_pct": None, "volume_lots": None, "quote_date": _today(), "no_trade_today": True, "sector": "半導體業"}
+    monkeypatch.setattr(su, "build_live_universe", lambda *a, **k: [dict(row)])
+    for view in ("cards", "table", None):
+        out = members.build_rows([{"code": "2330", "name": "台積電", "market": "TSE"}], view)
+        assert isinstance(out, list)
+
+
+def test_screener_skips_missing_values(monkeypatch):
+    import stock_universe as su
+    rows = [{"code": "1", "ticker": "1.TW", "close": None, "volume_lots": 500, "change_pct": None},
+            {"code": "2", "ticker": "2.TW", "close": 50.0, "volume_lots": None, "change_pct": 1.0},
+            {"code": "3", "ticker": "3.TW", "close": 50.0, "volume_lots": 500, "change_pct": 1.0}]
+    monkeypatch.setattr(su, "build_live_universe", lambda *a, **k: [dict(r) for r in rows])
+    assert [s["code"] for s in su.screen_universe({"min_price": 10})] == ["2", "3"]
+    assert [s["code"] for s in su.screen_universe({"max_price": 100})] == ["2", "3"]
+    assert [s["code"] for s in su.screen_universe({"min_volume_lots": 200})] == ["1", "3"]
