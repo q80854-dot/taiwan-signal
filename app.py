@@ -1628,6 +1628,20 @@ def api_state():
         logger.error(f"api_state: {e}"); return jsonify({"error": str(e)}), 500
 
 
+@app.route("/api/admin/deliveries")
+def api_admin_deliveries():
+    """★ 2026-12-02 Codex 實作規劃 D1：推播投遞帳本（站主專屬讀取）。?status=unknown 可只看結果不確定的。"""
+    try:
+        import delivery
+        st = request.args.get("status")
+        st = st if st in delivery.STATUSES else None
+        lim = max(1, min(int(request.args.get("limit", 100) or 100), 500))
+        return jsonify({"counts": delivery.counts_by_status(), "rows": delivery.recent(lim, st)})
+    except Exception as e:
+        logger.warning(f"api_admin_deliveries: {e}")
+        return jsonify({"error": "投遞紀錄暫時讀不到"}), 503
+
+
 @app.route("/api/admin/perf")
 def api_admin_perf():
     """★ 2026-12-02 Codex 實作規劃 P1：站主看 /api/state 分段耗時（最近 50 筆）與掃描資源觀測。/api/admin/ 為站主專屬讀取路徑。"""
@@ -4277,6 +4291,19 @@ def api_instrument(ticker: str):
     _tk("total")
     logger.info(f"instrument timing {t}: {out['timing']}")
     return jsonify(out)
+
+@app.route("/api/admin/deliveries/<int:row_id>/resend", methods=["POST"])
+@owner_action("delivery_resend")
+def api_admin_delivery_resend(row_id):
+    """站主確認「結果不確定／被拒」的那一筆後手動補發（不會自動重送）。"""
+    try:
+        import delivery
+        r = delivery.resend(row_id)
+        return jsonify(r), (200 if r.get("ok") else 409)
+    except Exception as e:
+        logger.warning(f"api_admin_delivery_resend: {e}")
+        return jsonify({"error": "補發失敗"}), 503
+
 
 @app.route("/api/scan/force", methods=["POST"])
 @owner_action("force_scan")
