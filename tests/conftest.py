@@ -90,7 +90,7 @@ def _reset_run_leases_and_slot_marks():
     try:
         from state_store import store
         with store._conn() as conn:
-            conn.execute("DELETE FROM meta WHERE key LIKE 'scan_slot_done:%'")
+            conn.execute("DELETE FROM meta WHERE key LIKE 'scan_slot_done:%' OR key = 'scheduler_tick'")
             try:
                 conn.execute("DELETE FROM run_lease")
             except Exception:

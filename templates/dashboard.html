@@ -3131,6 +3131,8 @@ html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
     <div class="panel card" style="margin-bottom:14px"><div class="panel-head"><span>一鍵系統健檢</span><button class="btn primary" id="hl-btn" onclick="fetchHealth(true)">立即健檢</button></div>
       <div class="panel-body" id="hl-sum"><div class="empty">載入中…</div></div></div>
     <div id="hl-body"></div>
+    <div class="sec-label"><div class="bar"></div><div class="tx">今天的關鍵排程（應執行／完成）</div><button type="button" class="lnk" style="background:none;border:0;padding:0" onclick="loadJobs()">重新整理</button></div>
+    <div id="jobs-panel" aria-live="polite"><div class="empty">載入中…</div></div>
     <div class="sec-label" id="dl-anchor"><div class="bar"></div><div class="tx">推播投遞紀錄（每則訊號對每位收件人的結果）</div><button type="button" class="lnk" style="background:none;border:0;padding:0" onclick="loadDeliveries()">重新整理</button></div>
     <div id="dl-panel" aria-live="polite"><div class="empty">載入中…</div></div>
     <div class="sec-label"><div class="bar"></div><div class="tx">外部 API 用量（AI token、FinMind 額度、記憶體）</div><div class="lnk" onclick="loadUsagePanel()">重新整理</div></div>
@@ -4016,7 +4018,7 @@ function go(id){
   if(id==='report'){try{r7Load();}catch(e){console.error(e);}}
   if(id==='calendar'){try{c7Load();}catch(e){console.error(e);}}
   if(id==='audit')fetchAudit();
-  if(id==='health'){fetchHealth();loadDeliveries();}
+  if(id==='health'){fetchHealth();loadJobs();loadDeliveries();}
   if(id==='learning')fetchLearning();
   if(id==='positions'){fetchPositions();try{h8Load();}catch(e){console.error(e);}}
   if(id==='risk')fetchRisk();
@@ -7827,6 +7829,15 @@ const STI={ok:['✓','var(--t1)'],warn:['!','var(--warn)'],fail:['✕','var(--al
 function chkRow(i){const m=STI[i.status]||STI.info;return `<div class="chk"><span class="chk-i" style="color:${m[1]};border-color:${m[1]}">${m[0]}</span><div class="chk-b"><b>${i.name}</b><span>${i.detail}</span></div></div>`;}
 /* ★ 2026-12-02 Codex 實作規劃 D2：推播投遞紀錄。「結果不確定」不會自動重送，站主確認後才補發。 */
 const DL_ZH={accepted:'已送達 Telegram',rejected:'被拒收',retryable:'待重試',unknown:'結果不確定',sending:'傳送中',pending:'待送'};
+const JOB_ZH={done:'✅ 已完成',zero:'✅ 已完成（零筆）',running:'⏳ 執行中',pending:'… 尚未到時間',late:'🚨 逾時未完成',missing:'🚨 沒有開始',not_applicable:'— 休市不適用',failed:'🚨 失敗',blocked:'⚠️ 被擋下'};
+async function loadJobs(){
+  const el=document.getElementById('jobs-panel');if(!el)return;
+  let d;try{const r=await fetch('/api/admin/jobs',{cache:'no-store'});if(!r.ok){el.innerHTML='<div class="empty">'+(r.status===403||r.status===401?'僅站主可查看':'暫時讀不到排程紀錄')+'</div>';return;}d=await r.json();}catch(e){el.innerHTML='<div class="empty">暫時讀不到排程紀錄</div>';return;}
+  const tk=d.scheduler_tick_min_ago;
+  const head='<div class="note-box" style="margin-bottom:8px">'+escH(d.date||'')+(d.trading_day===false?'（休市）':'')+'・排程器心跳：'+(tk==null?'尚無紀錄':(tk>5?'🚨 '+escH(tk)+' 分鐘前（排程器可能停了）':escH(tk)+' 分鐘前'))+'</div>';
+  const tr=(d.jobs||[]).map(j=>'<tr><td>'+escH(j.label)+'</td><td>'+escH(j.start)+'～'+escH(j.due)+'</td><td>'+escH(JOB_ZH[j.state]||j.state)+(j.reason?'<br><span style="color:var(--t3);font-size:11px">'+escH(j.reason)+'</span>':'')+'</td><td>'+escH(j.attempts==null?'—':j.attempts)+'</td></tr>').join('');
+  el.innerHTML=head+'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th scope="col">排程</th><th scope="col">應完成時段</th><th scope="col">狀態</th><th scope="col">嘗試次數</th></tr></thead><tbody>'+tr+'</tbody></table></div>';
+}
 async function loadDeliveries(){
   const el=document.getElementById('dl-panel');if(!el)return;
   let d;try{const r=await fetch('/api/admin/deliveries?limit=60',{cache:'no-store'});if(!r.ok){el.innerHTML='<div class="empty">'+(r.status===403||r.status===401?'僅站主可查看':'暫時讀不到投遞紀錄')+'</div>';return;}d=await r.json();}catch(e){el.innerHTML='<div class="empty">暫時讀不到投遞紀錄</div>';return;}
