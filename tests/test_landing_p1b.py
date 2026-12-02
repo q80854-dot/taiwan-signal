@@ -103,3 +103,10 @@ def test_scan_batch_kind_and_perf_fields():
     assert "num(pf.pending)" in w and "pf.total-pf.closed" not in w        # 追蹤中＝尚未出場，不把逾期結案算進去
     assert "統計期間（出場日）" in w and "per.from" in w
     assert "d===_ixDate&&_ixOff&&!official" in w                           # 同日官方收盤不被快照覆蓋
+
+
+def test_privacy_notice_reachable_before_login():
+    w = _lw()
+    assert 'id="lp-privacy"' in w and w.count('href="#lp-privacy"') >= 3          # CTA 旁、底部 CTA、頁尾都能打開
+    assert "帳號識別碼、名稱與電子郵件" in w and "不會取得或保存你的 Google 密碼" in w
+    assert "t.tagName==='DETAILS')t.open=true" in w
