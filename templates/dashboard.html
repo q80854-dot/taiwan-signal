@@ -6400,8 +6400,13 @@ function v5Inst(){
       /* 合併明細因「用完」或「缺日」而停（不是遇到反向／0）：各來源後端用完整資料、檢查交易日算出的天數，
          只要該來源最新日＝合併明細最新日、方向相同且更長，就採用（FinMind 明細只回最近 10 筆；Codex #295 第 4、5 輪） */
       if(n&&!valStop){const last=days.length?String(days[days.length-1].date).slice(0,10):null;
+        const byD={};days.forEach(x=>{byD[String(x.date).slice(0,10)]=x;});
+        /* 延伸區間內若有已知的反向或 0（合併明細優先），只能算到那天之前（Codex #295 第 7 輪） */
+        const capped=c=>{let m=0,dt=last;for(let j=0;j<c;j++){if(!dt){m+=c-j;break;}   /* 超出日曆範圍：沒有已知衝突，照後端天數 */
+          const x=byD[dt],v=x?x[k]:null;
+          if(x&&v!=null&&isFinite(+v)&&(+v===0||Math.sign(+v)!==sg))break;m++;dt=_td?_prevTd(dt):_prevWd(dt);}return m;};
         [[((fm.chips||{}).streak||{})[k],_lastD((fm.chips||{}).days)],[(((d.inst||{}).streak)||{})[k],_lastD((d.inst||{}).days)]].forEach(([c,ld])=>{
-          if(c!=null&&isFinite(+c)&&ld===last&&Math.sign(+c)===sg&&Math.abs(+c)>n)n=Math.abs(+c);});}
+          if(c!=null&&isFinite(+c)&&ld===last&&Math.sign(+c)===sg&&Math.abs(+c)>n)n=Math.max(n,capped(Math.abs(+c)));});}
       return n*sg;},
     st=days.length?{foreign:stk('foreign'),trust:stk('trust'),dealer:stk('dealer')}:{};   // 連續天數不需滿 5 筆（5 筆門檻只用於 5 日合計）
   return {days,sum5:sum(5)||{},sum20:sum(20)||{},streak:st,latest:days.length?days[days.length-1].date:null};

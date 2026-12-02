@@ -505,6 +505,9 @@ def test_v5inst_streak_uses_backend_when_detail_runs_out():
     for old in (-5, 0):
         js4 = js.replace("inst:{days:[]}", 'inst:{days:[{"date":"2026-11-04","foreign":%d,"trust":-1,"dealer":0,"total":0}]}' % old)
         assert json.loads(subprocess.run(["node", "-e", js4], capture_output=True, text=True, timeout=60).stdout)["foreign"] == 20
+    # 延伸區間內有已知的反向（T86 優先）：只能算到那天之前（Codex #295 第 7 輪）
+    js5 = js.replace("inst:{days:[]}", 'inst:{days:[{"date":"2026-11-18","foreign":-4,"trust":-1,"dealer":0,"total":-5}]}')
+    assert json.loads(subprocess.run(["node", "-e", js5], capture_output=True, text=True, timeout=60).stdout)["foreign"] == 10
     # 最新一天是反向（真的斷了）：不採用後端的舊天數
     fm2 = [dict(x) for x in fm_days]; fm2[-1]["foreign"] = -2
     js3 = js.replace(json.dumps(fm_days), json.dumps(fm2))

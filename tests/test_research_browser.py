@@ -99,6 +99,6 @@ def test_v5_render_header_streak_updates_after_finmind(server):
     assert "外資連買 4 日" in o["before"] and "投信連買 4 日" in o["before"]   # 4 筆也顯示
     assert "外資連買 7 日" in o["after"] and "投信連買 7 日" in o["after"]     # FinMind 補上前 3 日後更新
     assert o["err2"] is None, o["err2"]
-    assert "外資連買 20 日" in o["tag20"] and "外資連續買超" in o["body2"] and "20 日" in o["body2"]
-    if o["tot"] is not None:                                                # 頁首評分與 v5Score 一致
-        assert not o["hdHidden"] and str(o["tot"]) in (o["hdText"] or "")
+    assert "外資連買 20 日" in o["tag20"] and "外資連續買超20 日" in o["body2"].replace(" ", "").replace("買超20", "買超20 ")
+    assert o["chip"] == 100 and o["tot"] is not None                       # 籌碼滿分；頁首評分與 v5Score 一致
+    assert not o["hdHidden"] and f"系統評分 {o['tot']}" in (o["hdText"] or "")
