@@ -5271,7 +5271,10 @@ function s8Draw(){
   const days=Object.keys(byD).filter(Boolean).sort().slice(-5);if(_x8.sd&&!days.includes(_x8.sd))days.push(_x8.sd);days.sort();
   const dayList=(_x8.sd===x8Date((act[0]||{}).generated_at)&&act.length?act:(byD[_x8.sd]||[])).slice().sort((a,b)=>(b.score||0)-(a.score||0));
   const a=(st&&st.scan_audit)||{},h=((st&&st.scan_history)||[])[0]||{};
-  bar.innerHTML=`<span class="o-mt">${st&&st.last_scan_time?'最近掃描 '+v5E(toTaipeiStr(st.last_scan_time)||''):'尚未掃描'}${a.duration_sec?' · 耗時 '+v5F(a.duration_sec/60,1)+' 分':''}</span>
+  /* ★ 2026-12-02 外行人檢查：訊號頁頁首先給「今天正式訊號」的唯一結論（與總覽同一個來源 today_final），再列掃描細節 */
+  const _tf=(st&&st.today_final)||{},_tfTxt=_tf.state==='done'?(Number(_tf.sent)>0?`今日正式訊號 ${_tf.sent} 檔`:'今日已定案：沒有符合條件的訊號')
+    :_tf.state==='closed'?'今天休市':_tf.state==='pending'?'今日 08:20 定案（尚未到時間）':_tf.state==='running'?'08:20 定案進行中':_tf.state==='missing'?'今日正式定案未完成':'';
+  bar.innerHTML=`${_tfTxt?`<b class="o-mt" style="color:var(--t1)">${v5E(_tfTxt)}</b><span class="o-mt"> · </span>`:''}<span class="o-mt">${st&&st.last_scan_time?'最近掃描 '+v5E(toTaipeiStr(st.last_scan_time)||''):'尚未掃描'}${a.duration_sec?' · 耗時 '+v5F(a.duration_sec/60,1)+' 分':''}</span>
     <div class="r7-dts">${days.map(d=>`<button class="r7-dt${d===_x8.sd?' on':''}" onclick="s8Pick('${d}',0)" style="position:relative">${+d.slice(8)}<small>週${x7Wk(d)}</small><span class="s8-c">${(byD[d]||[]).length}</span></button>`).join('')}</div>`;
   // 篩選漏斗
   // ★ 2026-11-11 LIVE07：批次綁定誠實化——漏斗前三階段來自 scan_audit(a)、後兩階段來自
@@ -7018,7 +7021,7 @@ function loginWall(){
     #login-wall .lw-hero{background:transparent;box-shadow:none;padding:16px 4px 8px;gap:16px}
     #login-wall h1{font-size:34px;line-height:43px}
     #login-wall .lw-sub{font-size:15px;line-height:25px}
-    #login-wall .lw-hero .lw-row .lw-btn{width:100%;height:52px}#login-wall .lw-hero .lw-row .lw-btn+.lw-btn{display:none}
+    #login-wall .lw-hero .lw-row .lw-btn{width:100%;height:52px}#login-wall .lw-hero .lw-row .lw-btn+.lw-btn{display:inline-flex;height:46px}   /* 2026-12-02：手機也保留「先看看」入口，不必先註冊 */
     #login-wall .lw-trust{justify-content:center;gap:14px}#login-wall .lw-trust span:nth-child(2){display:none}
     #login-wall .lw-side{gap:10px}
     #login-wall .lw-side .lw-sig .lw-inset{display:none}
@@ -7081,7 +7084,7 @@ function loginWall(){
           <div class="lw-inset" style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div class="lw-stat">停損<b>登入查看</b></div><div class="lw-stat">目標<b>登入查看</b></div></div>
         </div>
         <div class="lw-card lw-dark" style="padding:18px;gap:8px;justify-content:space-between">
-          <span class="lw-lbl">單筆風險上限 · 以資金 20 萬為例</span>
+          <span class="lw-lbl">試算：每筆交易最多虧多少 · 以資金 20 萬為例</span>
           <span style="font:500 30px/36px var(--sans);letter-spacing:-.03em" id="lw-risk-amt"><span class="ld" style="color:var(--tm-t2)">載入中…</span></span>
           <div style="font-size:12px;color:var(--tm-t2)" id="lw-risk-note">依停損距離換算建議股數</div>
         </div>
@@ -7183,8 +7186,8 @@ function loginWall(){
     const sc=s.scan||{},rk=s.risk||{},pf=s.perf||{};
     if(sc.universe||s.listed){setT('lw-f-uni',fmt(sc.universe||s.listed,0)+' 檔');}
     if(sc.date&&sc.universe!=null&&sc.sent!=null){const t=$('lw-scan-tag');if(t)t.innerHTML=`<i></i>${sc.date.slice(5).replace('-','/')} 掃描完成 · ${fmt(sc.universe,0)} 檔 → ${sc.sent} 檔訊號${Number(sc.sent)===0?'（沒有符合條件的就不硬湊）':''}`;}
-    setT('lw-sig-n',sc.sent!=null?String(sc.sent):'—');if(sc.date)setT('lw-sig-date',sc.date.slice(5).replace('-','/')+' 掃描');
-    if(rk.per_trade_pct!=null){setT('lw-f-risk',rk.per_trade_pct+'%');setT('lw-risk-amt',fmt(200000*rk.per_trade_pct/100,0)+' 元');setT('lw-risk-note',`資金 × ${rk.per_trade_pct}%；停損距離越遠，股數越少`);}
+    setT('lw-sig-n',sc.sent!=null?String(sc.sent):'—');/* ★ 2026-12-02 外行人檢查：0 檔時不再顯示鎖頭與「登入查看」（沒東西可看），改說明原因 */if(Number(sc.sent)===0){const ins=document.querySelector('#login-wall .lw-sig .lw-inset');if(ins)ins.innerHTML='<div class="lw-stat" style="grid-column:1/-1">本次沒有符合全部條件的股票——寧可不發，也不硬湊</div>';}if(sc.date)setT('lw-sig-date',sc.date.slice(5).replace('-','/')+' 掃描');
+    if(rk.per_trade_pct!=null){setT('lw-f-risk',rk.per_trade_pct+'%');setT('lw-risk-amt',fmt(200000*rk.per_trade_pct/100,0)+' 元');setT('lw-risk-note',`＝資金 20 萬 × ${rk.per_trade_pct}%（觸及停損時的預估虧損上限，不是費用）；停損距離越遠，買的股數越少`);}
     if(rk.portfolio_hard_cap_pct!=null)setT('lw-k4',rk.portfolio_hard_cap_pct+'%');
     setT('lw-f-trk',pf.total!=null?fmt(pf.total,0)+' 筆':'—');setT('lw-k5',pf.closed!=null?fmt(pf.closed,0)+' 筆':'—');
     if(sc.sent!=null)setT('lw-today-txt',`${sc.date?sc.date.slice(5,10).replace('-','/')+' ':''}${sc.sent} 檔訊號、價位與部位計算，登入後查看`);
@@ -9342,7 +9345,7 @@ function v4oAttn(){
   if(window._v4oUnread)need.push(['brand',`${window._v4oUnread} 則未讀通知`,'watchlist']);
   const dot=t=>t==='alert'?'var(--c-alert,var(--alert))':t==='warn'?'var(--c-warn,var(--warn))':'var(--c-brand,var(--acc))';
   const nd=need.length?need.slice(0,4).map(([t,x,pg])=>`<div class="o-row2" style="align-items:flex-start;cursor:pointer" onclick="go('${pg}')"><span style="flex:none;width:8px;height:8px;border-radius:50%;margin-top:5px;background:${dot(t)}"></span><span style="flex:1;font-size:13px;line-height:19px">${v4oE(x)}</span></div>`).join('')
-    :(op===undefined?'<div class="o-lbl" style="padding:2px 0">載入中…</div>':'<div class="o-row2" style="align-items:center"><span style="color:var(--c-ok,var(--ok))">✓</span><span style="font-size:13px;color:var(--t2)">目前沒有需要立即處理的部位或通知</span></div>');
+    :(op===undefined?'<div class="o-lbl" style="padding:2px 0">載入中…</div>':'<div class="o-row2" style="align-items:center"><span style="color:var(--c-ok,var(--ok))">✓</span><span style="font-size:13px;color:var(--t2)">你的持倉與通知目前沒有需要處理的事</span></div>');
   let fr=null;try{fr=_frLast;}catch(e){}
   const it=(fr&&fr.items)||[],late=it.filter(i=>i.status==='late'),okN=it.filter(i=>i.status==='ok').length,unkN=it.filter(i=>i.status==='unknown').length;
   const scanT=window._v4oScanT;
@@ -9351,7 +9354,7 @@ function v4oAttn(){
     :`<div style="display:flex;flex-direction:column;gap:6px">
       <div style="display:flex;align-items:center;gap:8px"><span class="fresh-dot ${late.length?'warn':'ok'}"></span><span style="font-size:13px">${okN}/${it.length} 項資料已是最新</span></div>
       ${late.length?`<div style="font-size:12px;line-height:17px;color:var(--c-warn,var(--warn))">尚未更新：${late.slice(0,3).map(i=>v4oE(i.name)).join('、')}${late.length>3?' 等 '+late.length+' 項':''}（多為官方尚未公布）</div>`:''}
-      ${unkN?`<div style="font-size:12px;line-height:17px;color:var(--t3)">另有 ${unkN} 項來源尚未提供資料（無資料≠正常，詳見資料狀態頁）</div>`:''}
+      ${unkN?`<div style="font-size:12px;line-height:17px;color:var(--t3)">另有 ${unkN} 項今天還沒有資料（多半是官方還沒公布）；缺的資料不會拿舊的充當今天的，詳見資料狀態頁</div>`:''}
       <div style="font-size:11px;color:var(--t3)">${scanT?'最後掃描 '+v4oE(scanT)+' · ':''}檢查時間 ${fr.now?v4oE(String(fr.now).slice(5,16)):'—'}</div></div>`);
   /* ★ 2026-12-02 Codex 實作規劃 U2 [10]：第一行固定回答「今天正式訊號定案了沒、幾檔」——合法零筆、未定案、休市各有文字，不用跨卡片拼湊 */
   const tf=window._v4oTF||(_state&&_state.today_final)||null;
@@ -9368,8 +9371,10 @@ function v4oAttn(){
     const col=tone==='ok'?'var(--c-ok,var(--ok))':tone==='warn'?'var(--c-warn,var(--warn))':tone==='alert'?'var(--c-alert,var(--alert))':'var(--t3)';
     tfRow=`<div class="o-row2" role="status" style="align-items:center;gap:10px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line)"><span style="flex:none;width:10px;height:10px;border-radius:50%;background:${col}"></span><span style="flex:1;font-size:14px;font-weight:600;line-height:20px">${v4oE(txt)}</span>${act}</div>`;
   }
-  el.innerHTML=tfRow+`<div style="display:flex;gap:24px;flex-wrap:wrap"><div style="flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:8px"><div class="o-lbl" style="margin-bottom:2px">需處理</div>${nd}</div><div style="flex:0 1 300px;min-width:240px"><div class="o-lbl" style="margin-bottom:8px">資料可信狀態</div>${frB}</div></div>`;
-  if(mt)mt.textContent=`${need.length?need.length+' 項需注意':(op===undefined?'載入中':'無需立即處理')}${it.length?` · 資料 ${okN}/${it.length} 最新`:''}`;
+  el.innerHTML=tfRow+`<div style="display:flex;gap:24px;flex-wrap:wrap"><div style="flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:8px"><div class="o-lbl" style="margin-bottom:2px">你的待辦</div>${nd}</div><div style="flex:0 1 300px;min-width:240px"><div class="o-lbl" style="margin-bottom:8px">資料可信狀態</div>${frB}</div></div>`;
+  /* ★ 2026-12-02 外行人檢查：副標先講系統是否正常（與第一行同一件事），再講個人待辦，避免「無需處理」與「定案沒完成」互相矛盾 */
+  const _tfBad=tf&&(tf.state==='missing'||tf.state==='unknown');
+  if(mt)mt.textContent=`${_tfBad?'今日正式訊號未完成':(tf&&tf.state==='done'?'今日已定案':'')}${_tfBad||(tf&&tf.state==='done')?' · ':''}${need.length?'你有 '+need.length+' 項需注意':(op===undefined?'載入中':'你的持倉與通知：沒有待辦')}${it.length?` · 資料 ${okN}/${it.length} 已更新`:''}`;
 }
 // 今日訊號：第一檔有效訊號＋價位尺（停損／進場區／目標 1／目標 2）
 function v4oSignal(d){

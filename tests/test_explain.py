@@ -90,7 +90,7 @@ def test_summary_counts_and_posture():
     assert "外資買超 85.0 億" in out["market"]
     assert "市場情緒偏多" in out["market"]
     assert "A 級 1" in " ".join(out["points"])
-    assert out["posture"].startswith("明日方向：中性觀察")   # 62 分 → 中性
+    assert out["posture"].startswith("市場觀察：中性觀察")   # 62 分 → 中性（2026-12-02 改稱「市場觀察」）
 
 
 def test_summary_vix_missing_flags_incomplete():
