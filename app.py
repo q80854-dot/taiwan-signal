@@ -1533,19 +1533,55 @@ def _overview_with_timeout(fn, timeout: float = 20.0):
         return {"can_trade": False, "market_status": "data_error", "data_error_reason": f"overview_error:{type(e).__name__}"}
 
 
+import time as _time   # 下方 1600 行附近也會 import；這裡先載入供計時使用
+_PROC_START = _time.time()
+_STATE_TIMING = {"n": 0, "slow": 0, "recent": []}   # 程序內統計（最近 50 筆分段耗時），站主診斷用
+_STATE_SLOW_MS = 800
+
+
+def _state_timing_note(seg: dict, total_ms: float):
+    """★ 2026-12-02 Codex 實作規劃 P1：/api/state 分段計時。慢請求（>800ms）一律記日誌，其餘每 50 次抽樣一次，
+    用來確認冷啟動 14 秒到底卡在哪一段（外部來源、資料庫、序列化），再決定快照怎麼做。"""
+    try:
+        _STATE_TIMING["n"] += 1
+        rec = {"at": int(_time.time()), "up_s": int(_time.time() - _PROC_START), "total_ms": round(total_ms),
+               **{k: round(v) for k, v in seg.items()}}
+        _STATE_TIMING["recent"] = (_STATE_TIMING["recent"] + [rec])[-50:]
+        slow = total_ms > _STATE_SLOW_MS
+        if slow:
+            _STATE_TIMING["slow"] += 1
+        if slow or _STATE_TIMING["n"] % 50 == 1:
+            logger.info("api_state timing " + " ".join(f"{k}={v}" for k, v in rec.items()))
+    except Exception:
+        pass
+
+
 @app.route("/api/state")
 def api_state():
     _t_req = _time.time()
+    _pc = _time.perf_counter
+    seg, t0 = {}, _pc()
+
+    def _lap(name, _t=[t0]):
+        now = _pc()
+        seg[name] = (now - _t[0]) * 1000
+        _t[0] = now
     try:
         from scanner      import scanner
         from data_fetcher import fetch_market_overview, get_market_session
         from state_store  import store
         from risk_manager import get_system_status
+        _lap("import")
         market   = _overview_with_timeout(fetch_market_overview)
+        _lap("overview")
         session  = get_market_session()
+        _lap("session")
         scan_st  = scanner.get_status()
+        _lap("scanner_status")
         perf     = store.get_performance_summary()
+        _lap("performance_db")
         sys_stat = get_system_status(market)
+        _lap("system_status")
         # ★ 新增：2026-09-29——使用者反饋「資料量太少，希望包含重大訊息公告」。
         # fundamentals.fetch_material_news_risk_map() 有 6 小時記憶體快取
         # （見 fundamentals.py），這裡只是讀快取算個數，不會對外重抓，跟
@@ -1560,28 +1596,51 @@ def api_state():
         except Exception as _e:
             logger.warning(f"api_state: material_news 讀取失敗（不影響其餘欄位）: {_e}")
             news_count, news_ok = 0, False
-        return jsonify({
+        _lap("material_news")
+        active = (scan_st["signals"] or _db_today_signals())[:15]
+        _lap("signals_db_fallback")
+        hist, audit = store.get_scan_history(5), store.get_meta("last_scan_audit")
+        _lap("history_audit")
+        resp = jsonify({
             "version":        SYSTEM["version"],
             "system_name":    SYSTEM["name"],
             "scan_count":     scan_st["scan_count"],
             "signal_count":   scan_st["signal_count"],
             "last_scan_time": scan_st["last_scan_at"],
-            "active_signals": (scan_st["signals"] or _db_today_signals())[:15],
+            "active_signals": active,
             "market_overview":market,
             "market_session": session,
             "win_rate":       perf,
             "system_status":  sys_stat,
             "sentiment_score":market.get("sentiment_score", 50),
             "sentiment_zh":   market.get("sentiment_zh", "中性"),
-            "scan_history":   store.get_scan_history(5),
-            "scan_audit":     store.get_meta("last_scan_audit"),
+            "scan_history":   hist,
+            "scan_audit":     audit,
             "material_news_count": news_count,
             "material_news_ok":    news_ok,
             # ★ 2026-11-29 資料源備援總檢查 A7：本次回應期間資料庫有讀取失敗 → 勝率、訊號清單等可能是「讀不到」的假空值
             "db_ok":               store.last_read_error_at < _t_req,
         })
+        _lap("serialize")
+        _state_timing_note(seg, (_pc() - t0) * 1000)
+        return resp
     except Exception as e:
         logger.error(f"api_state: {e}"); return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/admin/perf")
+def api_admin_perf():
+    """★ 2026-12-02 Codex 實作規劃 P1：站主看 /api/state 分段耗時（最近 50 筆）與掃描資源觀測。/api/admin/ 為站主專屬讀取路徑。"""
+    try:
+        from scanner import resource_snapshot
+        res = resource_snapshot()
+    except Exception:
+        res = None
+    rec = list(_STATE_TIMING["recent"])
+    tot = sorted(r["total_ms"] for r in rec)
+    p95 = tot[min(len(tot) - 1, int(0.95 * len(tot)))] if tot else None
+    return jsonify({"state_requests": _STATE_TIMING["n"], "state_slow": _STATE_TIMING["slow"], "state_p95_ms_recent": p95,
+                    "state_recent": rec[-20:], "uptime_s": int(_time.time() - _PROC_START), "resources": res})
 
 
 # ── 管理後台（策略學習）：需密碼登入，見 admin_auth.py ──
