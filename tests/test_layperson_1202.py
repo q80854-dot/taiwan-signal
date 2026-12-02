@@ -7,9 +7,10 @@ SRC = open(os.path.join(os.path.dirname(__file__), "..", "templates", "dashboard
 
 
 def test_landing_zero_and_risk_semantics():
-    assert "本次沒有符合全部條件的股票——寧可不發，也不硬湊" in SRC          # 0 檔不再顯示鎖頭與「登入查看」
-    assert "試算：每筆交易最多虧多少" in SRC and "不是費用" in SRC          # 4,000 元不會被看成收費
-    assert "#login-wall .lw-hero .lw-row .lw-btn+.lw-btn{display:inline-flex" in SRC   # 手機也保留「看今日訊號」
+    # 2026-12-02 未登入首頁重做：0 檔照實說明；風險試算改稱「單筆風險預算」並揭露跳空滑價；手機保留「先看最近一次掃描」
+    assert "本次盤前定案無符合全部條件的正式訊號" in SRC
+    assert "作為單筆風險預算" in SRC and "最多虧多少" not in SRC
+    assert 'href="#lp-brief" id="lp-mini">查看完整篩選摘要</a>' in SRC
 
 
 def test_status_wording_consistent():
