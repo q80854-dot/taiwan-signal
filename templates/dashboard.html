@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}</style>
-<title>台股波段智慧交易系統</title>
-<meta name="description" content="台股波段訊號研究平台：多週期技術面、籌碼、基本面共振，每筆訊號全程追蹤，績效與資料來源完整公開。">
-<meta property="og:title" content="台股波段智慧交易系統"><meta property="og:description" content="多因子波段訊號、透明績效、資料來源公開（研究用途，非投資建議）">
+<title>台股波段｜盤前研究</title>
+<meta name="description" content="台股盤前波段研究：每個交易日開盤前定案正式訊號，公開掃描摘要、研究方法與規則追蹤結果（研究參考，非投資建議）。">
+<meta property="og:title" content="台股波段｜盤前研究"><meta property="og:description" content="查看上市櫃股票的掃描摘要、研究方法與訊號追蹤結果（研究參考，非投資建議）">
 <meta property="og:type" content="website"><meta name="theme-color" content="#f1f1ef">
 <link rel="manifest" href="/manifest.webmanifest">
 <script>(function(){try{var t=localStorage.getItem('dashTheme');if(!localStorage.getItem('dashThemeV3')){t='light';localStorage.setItem('dashTheme','light');localStorage.setItem('dashThemeV3','1');}if(t==='system'){t=(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';}/* 2026-12-02 設定：跟隨系統 */if(t!=='dark'&&t!=='light')t='light';/* 2026-10-23：設計系統 v3 改為淺色預設，未設定過一律淺色 */document.documentElement.setAttribute('data-theme',t);if(t==='dark'){var m=document.querySelector('meta[name=theme-color]');if(m)m.content='#0a0b0d'}
@@ -7063,39 +7063,48 @@ async function loadMe(force){
 }
 function loginWall(){
   /* ★ 2026-12-02 未登入首頁重做（使用者：「很像 AI 隨便做的，品質太差，人家看第一眼就不想登入；要做到像大型金融機構、甚至超越」）。
-     設計：一份「盤前研究簡報」——首屏右側直接交付最近一次掃描的真實篩選數字（本站獨有的內容），
+     設計：一份「盤前研究簡報」——首屏直接交付最近一次掃描的真實篩選數字（本站獨有的內容），
      深藍＋紙白的研究報告語彙、Noto Serif TC 標題＋Noto Sans TC 內文＋IBM Plex Sans 數字。
-     依據：docs/research/codex/codex_20261202_landing_answer.md（Codex 參考 Schwab、Morningstar、Bloomberg、元大、富邦等官網原則）。
-     數字只用真實資料：/api/public/pulse（加權）、/api/public/summary（掃描漏斗、規則追蹤彙總、加權日 K）；不公開個股名稱與價位。
+     依據：docs/research/codex/codex_20261202_landing_answer.md（改版規格）、codex_20261202_landing_review_answer.md（截圖審查第 2 輪）。
+     數字只用真實資料：/api/public/pulse（加權）、/api/public/summary（同一批掃描的漏斗、規則追蹤彙總、加權日 K）；不公開個股。
      登入流程不變（Google，/auth/google）。 */
   let w=document.getElementById('login-wall');
   const need=_me.login_enabled&&!_me.user;
-  if(!need){if(w)w.remove();try{document.querySelectorAll('body > [data-lw-inert]').forEach(c=>{c.inert=false;c.removeAttribute('data-lw-inert');});}catch(e){}return;}
+  const meta=document.querySelector('meta[name=theme-color]');
+  if(!need){
+    if(w){w.remove();try{document.querySelectorAll('body > [data-lw-inert]').forEach(c=>{c.inert=false;c.removeAttribute('data-lw-inert');});}catch(e){}
+      try{if(meta&&meta.dataset.lwPrev!=null){meta.content=meta.dataset.lwPrev;delete meta.dataset.lwPrev;}}catch(e){}}
+    return;}
   if(w)return;
   w=document.createElement('div');w.id='login-wall';
   w.setAttribute('role','document');w.setAttribute('aria-label','台股波段：盤前研究');
   w.style.cssText='position:fixed;inset:0;z-index:9999;overflow-y:auto';
-  // 登入 CTA 防重送：按下即鎖全部登入入口、顯示「前往中」，返回（bfcache）時復原
-  window.lwGo=window.lwGo||function(b){
+  // 登入 CTA 防重送：滑鼠與鍵盤共用同一個「前往中」狀態；返回（bfcache）或導轉失敗時復原
+  window.lwGo=window.lwGo||function(b,ev){
+    if(ev&&(ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.button===1))return true;      // 保留新分頁等原生行為
+    if(window._lwPending)return false;
+    window._lwPending=true;
     try{
-      document.querySelectorAll('#login-wall .lw-btn,#login-wall .lw-lk').forEach(x=>{x.style.pointerEvents='none';x.classList.add('busy');x.setAttribute('aria-disabled','true');});
+      document.querySelectorAll('#login-wall .lw-btn,#login-wall .lw-lk').forEach(x=>{x.classList.add('busy');x.setAttribute('aria-disabled','true');});
+      const st=document.getElementById('lp-status');if(st)st.textContent='正在前往 Google 登入…';
       if(b&&b.querySelector&&b.querySelector('.lp-gt')){const t=b.querySelector('.lp-gt');b.dataset.txt=t.textContent;t.textContent='前往 Google 登入…';}
     }catch(e){}
+    setTimeout(()=>{window._lwPending=false;try{document.querySelectorAll('#login-wall .busy').forEach(x=>{x.classList.remove('busy');x.removeAttribute('aria-disabled');});
+      document.querySelectorAll('#login-wall [data-txt]').forEach(b=>{const t=b.querySelector('.lp-gt');if(t)t.textContent=b.dataset.txt;delete b.dataset.txt;});}catch(e){}},15000);   // 導轉沒成功時 15 秒後可再按
     location.href='/auth/google';
     return false;
   };
   if(!window._lwPageshow){window._lwPageshow=1;
-    window.addEventListener('pageshow',e=>{if(!e.persisted)return;const lw=document.getElementById('login-wall');if(!lw)return;
-      lw.querySelectorAll('.lw-btn,.lw-lk').forEach(x=>{x.style.pointerEvents='';x.classList.remove('busy');x.removeAttribute('aria-disabled');});
-      lw.querySelectorAll('[data-txt]').forEach(b=>{const t=b.querySelector('.lp-gt');if(t)t.textContent=b.dataset.txt;delete b.dataset.txt;});});}
-  const G=`<svg class="lp-g" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.72A5.4 5.4 0 0 1 3.68 9c0-.6.1-1.18.29-1.72V4.95H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.05l3.01-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>`;
-  const gBtn=(cls)=>`<a class="lp-gbtn lw-btn ${cls||''}" href="/auth/google" onclick="return lwGo(this)">${G}<span class="lp-gt">使用 Google 帳號登入</span></a>`;
-  const tw=new Date(Date.now()+8*3600e3),wk='日一二三四五六'[tw.getUTCDay()];
-  const today=`${tw.getUTCFullYear()} 年 ${tw.getUTCMonth()+1} 月 ${tw.getUTCDate()} 日（${wk}）`;
+    window.addEventListener('pageshow',e=>{if(!e.persisted)return;window._lwPending=false;const lw=document.getElementById('login-wall');if(!lw)return;
+      lw.querySelectorAll('.lw-btn,.lw-lk').forEach(x=>{x.classList.remove('busy');x.removeAttribute('aria-disabled');});
+      lw.querySelectorAll('[data-txt]').forEach(b=>{const t=b.querySelector('.lp-gt');if(t)t.textContent=b.dataset.txt;delete b.dataset.txt;});
+      const st=document.getElementById('lp-status');if(st)st.textContent='';});}
+  const G=`<svg class="lp-g" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" focusable="false"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.72A5.4 5.4 0 0 1 3.68 9c0-.6.1-1.18.29-1.72V4.95H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.05l3.01-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>`;
+  const gBtn=(cls)=>`<a class="lp-gbtn lw-btn ${cls||''}" href="/auth/google" onclick="return lwGo(this,event)">${G}<span class="lp-gt">使用 Google 帳號登入</span></a>`;
   const LD='<span class="ld">載入中…</span>';
-  const stage=(k,name,desc)=>`<li class="lp-fn-row" data-k="${k}"><div class="lp-fn-l"><b>${name}</b><span>${desc}</span></div><div class="lp-fn-bar"><i></i></div><div class="lp-fn-n num" id="lp-fn-${k}">${LD}</div></li>`;
+  const stage=(k,name,desc)=>`<li class="lp-fn-row" data-k="${k}"><div class="lp-fn-l"><b>${name}</b><span>${desc}</span></div><div class="lp-fn-bar" aria-hidden="true"><i></i></div><div class="lp-fn-n num" id="lp-fn-${k}">${LD}</div></li>`;
   w.innerHTML=`<style>
-  #login-wall{--paper:#f4f6f9;--surface:#fff;--ink:#0d1f33;--muted:#4b5c6e;--faint:#6b7b8c;--line:#d8e0e9;--line2:#e7ecf2;
+  #login-wall{--paper:#f4f6f9;--surface:#fff;--ink:#0d1f33;--muted:#45576a;--faint:#53667c;--line:#d8e0e9;--line2:#e7ecf2;
     --brand:#123b66;--brand-2:#0b2b4d;--brand-soft:#e8eef5;--focus:#1762b0;--rule:#a77d2f;
     --up:#b42318;--down:#17643f;--notice:#fff6e3;--notice-ink:#5f430c;
     --serif:"Noto Serif TC","Songti TC","PMingLiU",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
@@ -7105,309 +7114,366 @@ function loginWall(){
   #login-wall .num{font-family:var(--num);font-variant-numeric:tabular-nums lining-nums}
   #login-wall a{color:inherit}
   #login-wall :focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:4px}
+  #login-wall .lp-end :focus-visible{outline-color:#fff}
+  #login-wall [id^="lp-"][tabindex="-1"]:focus{outline:none}
   #login-wall .lp-wrap{max-width:1184px;margin:0 auto;padding-inline:32px}
   #login-wall .ld{color:var(--faint);font:400 14px/1.4 var(--sans)}
   #login-wall .nb{display:inline-block}
   #login-wall .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  #login-wall .lp-skip{position:absolute;left:16px;top:-60px;z-index:3;background:var(--brand);color:#fff;padding:10px 16px;border-radius:6px;font:600 15px/1 var(--sans);text-decoration:none}
+  #login-wall .lp-skip:focus{top:12px}
+  #login-wall section[id],#login-wall aside[id]{scroll-margin-top:84px}
   /* 頁首 */
-  #login-wall .lp-top{position:sticky;top:0;z-index:2;background:rgba(255,255,255,.94);backdrop-filter:saturate(1.4) blur(8px);-webkit-backdrop-filter:saturate(1.4) blur(8px);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top,0px)}
-  #login-wall .lp-top-in{height:68px;display:flex;align-items:center;gap:40px}
+  #login-wall .lp-top{position:sticky;top:0;z-index:2;background:rgba(255,255,255,.95);backdrop-filter:saturate(1.4) blur(8px);-webkit-backdrop-filter:saturate(1.4) blur(8px);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top,0px)}
+  #login-wall .lp-top-in{height:68px;display:flex;align-items:center;gap:36px}
   #login-wall .lp-brand{display:flex;align-items:baseline;gap:10px;text-decoration:none;color:var(--ink);white-space:nowrap}
   #login-wall .lp-brand b{font:700 21px/1 var(--serif);letter-spacing:.04em}
   #login-wall .lp-brand span{font:500 13px/1 var(--sans);color:var(--faint);padding-left:10px;border-left:1px solid var(--line)}
-  #login-wall .lp-nav{display:flex;gap:28px;margin-right:auto}
-  #login-wall .lp-nav a{font:500 15px/1 var(--sans);color:var(--muted);text-decoration:none;padding:10px 0;border-bottom:2px solid transparent}
+  #login-wall .lp-nav{display:flex;gap:26px;margin-right:auto}
+  #login-wall .lp-nav a{font:500 15px/1 var(--sans);color:var(--muted);text-decoration:none;padding:12px 0;border-bottom:2px solid transparent;white-space:nowrap}
   #login-wall .lp-nav a:hover{color:var(--ink);border-bottom-color:var(--line)}
-  #login-wall .lp-top .lp-in{font:600 15px/1 var(--sans);color:var(--brand);text-decoration:none;padding:12px 18px;border:1px solid var(--brand);border-radius:6px;white-space:nowrap;min-height:44px;display:inline-flex;align-items:center}
+  #login-wall .lp-top .lp-in{display:inline-flex;align-items:center;gap:8px;font:600 15px/1 var(--sans);color:var(--brand);text-decoration:none;padding:0 16px;border:1px solid var(--brand);border-radius:8px;white-space:nowrap;min-height:44px;margin-left:auto}
   #login-wall .lp-top .lp-in:hover{background:var(--brand-soft)}
+  #login-wall .lp-top .lp-in .lp-g{width:16px;height:16px}
   /* 首屏 */
-  #login-wall .lp-hero{padding-block:72px 64px;background:var(--surface);border-bottom:1px solid var(--line)}
-  #login-wall .lp-hero-g{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:64px;align-items:center}
-  #login-wall .lp-dateline{font:500 14px/1.4 var(--sans);color:var(--faint);display:flex;align-items:center;gap:12px;margin:0 0 28px}
-  #login-wall .lp-dateline::before{content:"";width:28px;height:2px;background:var(--rule)}
-  #login-wall h1{font:700 48px/1.22 var(--serif);letter-spacing:.01em;margin:0 0 24px;text-wrap:balance;color:var(--ink)}
-  #login-wall .lp-lede{font:400 18px/1.75 var(--sans);color:var(--muted);margin:0 0 36px;max-width:34em}
-  #login-wall .lp-cta{display:flex;align-items:center;gap:28px;flex-wrap:wrap}
-  #login-wall .lp-gbtn{display:inline-flex;align-items:center;gap:12px;height:52px;padding:0 24px 0 20px;background:var(--brand);color:#fff;border-radius:6px;text-decoration:none;font:600 16px/1 var(--sans);box-shadow:0 1px 0 rgba(13,31,51,.08)}
+  #login-wall .lp-hero{padding-block:64px 56px;background:var(--surface);border-bottom:1px solid var(--line)}
+  #login-wall .lp-hero-g{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);column-gap:56px;row-gap:40px;align-items:start}
+  #login-wall .lp-hero-copy{padding-top:40px}
+  #login-wall .lp-kick{font:600 15px/1.4 var(--sans);color:var(--brand);margin:0 0 18px;display:flex;align-items:center;gap:12px}
+  #login-wall .lp-kick::before{content:"";width:28px;height:2px;background:var(--rule)}
+  #login-wall h1{font:700 46px/1.2 var(--serif);letter-spacing:.01em;margin:0 0 22px;text-wrap:balance;color:var(--ink)}
+  #login-wall .lp-lede{font:400 18px/1.75 var(--sans);color:var(--muted);margin:0 0 32px;max-width:32em}
+  #login-wall .lp-cta{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+  #login-wall .lp-gbtn{display:inline-flex;align-items:center;gap:12px;min-height:52px;padding:0 24px 0 18px;background:var(--brand);color:#fff;border-radius:8px;text-decoration:none;font:600 16px/1 var(--sans)}
   #login-wall .lp-gbtn:hover{background:var(--brand-2)}
-  #login-wall .lp-gbtn .lp-g{background:#fff;border-radius:3px;padding:3px;width:24px;height:24px;flex:none}
-  #login-wall .lp-gbtn.busy{opacity:.75;cursor:progress}
-  #login-wall .lp-tl{font:500 16px/1 var(--sans);color:var(--brand);text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:1px;padding:12px 0}
+  #login-wall .lp-gbtn .lp-g{background:#fff;border-radius:4px;padding:3px;width:26px;height:26px;flex:none}
+  #login-wall .busy{opacity:.72;cursor:progress}
+  #login-wall .lp-tl{font:500 16px/1.4 var(--sans);color:var(--brand);text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:1px;padding:10px 0}
   #login-wall .lp-tl:hover{text-decoration-thickness:2px}
-  #login-wall .lp-assure{display:flex;flex-wrap:wrap;gap:8px 28px;margin:32px 0 0;padding:20px 0 0;border-top:1px solid var(--line2);list-style:none;font:400 14px/1.5 var(--sans);color:var(--muted)}
-  #login-wall .lp-assure li{display:flex;gap:8px;align-items:baseline}
-  #login-wall .lp-assure li::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--brand);transform:translateY(-2px);flex:none}
+  #login-wall .lp-tl b{font-family:var(--num);font-weight:600}
+  #login-wall .lp-note{margin:16px 0 0;font:400 14px/1.6 var(--sans);color:var(--faint)}
   /* 研究簡報（首屏右側，本頁唯一的重點視覺） */
-  #login-wall .lp-brief{background:var(--surface);border:1px solid var(--line);border-top:3px solid var(--brand);border-radius:2px 2px 8px 8px;box-shadow:0 18px 40px -28px rgba(13,31,51,.45)}
-  #login-wall .lp-brief-hd{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:22px 24px 16px;border-bottom:1px solid var(--line2)}
+  #login-wall .lp-brief{background:var(--surface);border:1px solid var(--line);border-top:3px solid var(--brand);border-radius:2px 2px 10px 10px;box-shadow:0 8px 24px rgba(13,31,51,.08)}
+  #login-wall .lp-brief-hd{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:6px 16px;padding:20px 24px 14px;border-bottom:1px solid var(--line2)}
   #login-wall .lp-brief-hd h2{font:700 19px/1.3 var(--serif);margin:0}
-  #login-wall .lp-brief-hd span{font:400 14px/1.3 var(--num);color:var(--faint);white-space:nowrap}
-  #login-wall .lp-fn{list-style:none;margin:0;padding:8px 24px 4px}
-  #login-wall .lp-fn-row{display:grid;grid-template-columns:minmax(0,1fr) 92px 64px;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line2)}
+  #login-wall .lp-brief-hd p{margin:4px 0 0;font:400 14px/1.4 var(--sans);color:var(--faint)}
+  #login-wall .lp-brief-sig{font:500 15px/1.2 var(--sans);color:var(--muted);white-space:nowrap}
+  #login-wall .lp-brief-sig b{font:600 26px/1 var(--num);color:var(--ink);margin:0 4px}
+  #login-wall .lp-fn-cap{display:flex;justify-content:space-between;gap:12px;margin:0;padding:12px 24px 0;font:400 13px/1.4 var(--sans);color:var(--faint)}
+  #login-wall .lp-fn{list-style:none;margin:0;padding:2px 24px 4px}
+  #login-wall .lp-fn-row{display:grid;grid-template-columns:minmax(0,1fr) 88px 64px;gap:14px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line2)}
   #login-wall .lp-fn-row:last-child{border-bottom:none}
   #login-wall .lp-fn-l b{display:block;font:600 15px/1.35 var(--sans)}
   #login-wall .lp-fn-l span{display:block;font:400 13px/1.45 var(--sans);color:var(--faint)}
   #login-wall .lp-fn-bar{height:6px;background:var(--line2);border-radius:3px;overflow:hidden}
-  #login-wall .lp-fn-bar i{display:block;height:100%;width:0;background:var(--brand);border-radius:3px;transition:width .9s cubic-bezier(.2,.7,.2,1)}
+  #login-wall .lp-fn-bar i{display:block;height:100%;width:0;background:var(--brand);border-radius:3px}
+  @media (prefers-reduced-motion:no-preference){#login-wall .lp-fn-bar i{transition:width .3s ease-out}}
   #login-wall .lp-fn-row[data-k=sent] .lp-fn-bar i{background:var(--rule)}
   #login-wall .lp-fn-n{text-align:right;font-size:20px;font-weight:500;line-height:1}
-  #login-wall .lp-fn-row[data-k=sent] .lp-fn-n{font-weight:600}
-  #login-wall .lp-fn-note{margin:0 24px 20px;padding:14px 16px;background:var(--brand-soft);border-radius:6px;font:400 14px/1.65 var(--sans);color:var(--ink)}
-  #login-wall .lp-ix{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px;align-items:end;padding:18px 24px 20px;border-top:1px solid var(--line2);background:#fafbfd;border-radius:0 0 8px 8px}
-  #login-wall .lp-ix-k{font:400 13px/1.4 var(--sans);color:var(--faint);grid-column:1/-1}
+  #login-wall .lp-fn-row[data-k=sent] .lp-fn-l b,#login-wall .lp-fn-row[data-k=sent] .lp-fn-n{font-weight:700}
+  #login-wall .lp-fn-note{margin:0 24px 20px;padding:12px 16px;background:var(--brand-soft);border-radius:6px;font:400 14px/1.65 var(--sans);color:var(--ink)}
+  #login-wall .lp-ix{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px;align-items:end;padding:16px 24px 18px;border-top:1px solid var(--line2);background:#fafbfd;border-radius:0 0 10px 10px}
+  #login-wall .lp-ix-k{font:400 14px/1.4 var(--sans);color:var(--faint);grid-column:1/-1;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
   #login-wall .lp-ix-px{font:500 30px/1.05 var(--num);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
   #login-wall .lp-ix-ch{font:500 15px/1.4 var(--num);font-variant-numeric:tabular-nums;margin-top:6px}
-  #login-wall .lp-ix svg{display:block;width:100%;height:64px}
-  #login-wall .lp-ix-ax{display:flex;justify-content:space-between;font:400 12px/1 var(--num);color:var(--faint);margin-top:4px}
+  #login-wall .lp-ix svg{display:block;width:100%;height:60px}
+  #login-wall .lp-ix-ax{display:flex;justify-content:space-between;gap:8px;font:400 13px/1.4 var(--num);color:var(--faint);margin-top:4px}
   #login-wall .up{color:var(--up)}#login-wall .down{color:var(--down)}#login-wall .flat{color:var(--muted)}
-  #login-wall .lp-src{font:400 13px/1.55 var(--sans);color:var(--faint);margin:14px 2px 0}
   /* 章節 */
-  #login-wall .lp-sec{padding-block:88px}
+  #login-wall .lp-sec{padding-block:64px}
   #login-wall .lp-sec+.lp-sec{border-top:1px solid var(--line)}
-  #login-wall .lp-sh{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:64px;align-items:start}
-  #login-wall h2.lp-h2{font:700 32px/1.3 var(--serif);margin:0 0 16px;text-wrap:balance}
-  #login-wall .lp-sub{font:400 17px/1.75 var(--sans);color:var(--muted);margin:0;max-width:30em}
-  /* 研究流程（真的有先後順序：用時間軸） */
-  #login-wall .lp-tline{list-style:none;margin:0;padding:0;position:relative}
-  #login-wall .lp-tline li{display:grid;grid-template-columns:96px minmax(0,1fr);gap:24px;padding:0 0 32px;position:relative}
-  #login-wall .lp-tline li::before{content:"";position:absolute;left:103px;top:10px;bottom:-4px;width:1px;background:var(--line)}
+  #login-wall .lp-sec.lp-white{background:var(--surface)}
+  #login-wall .lp-sh{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:56px;align-items:start}
+  #login-wall h2.lp-h2{font:700 30px/1.3 var(--serif);margin:0 0 14px;text-wrap:balance}
+  #login-wall .lp-sub{font:400 16px/1.75 var(--sans);color:var(--muted);margin:0;max-width:30em}
+  /* 研究流程（真的有先後順序：時間軸；圓點與連線用同一條軸線定位） */
+  #login-wall .lp-tline{--rail:104px;list-style:none;margin:0;padding:0}
+  #login-wall .lp-tline li{display:grid;grid-template-columns:calc(var(--rail) - 20px) minmax(0,1fr);gap:40px;padding:0 0 28px;position:relative}
+  #login-wall .lp-tline li:last-child{padding-bottom:0}
+  #login-wall .lp-tline li::before{content:"";position:absolute;left:var(--rail);top:14px;bottom:-14px;width:1px;background:var(--line);transform:translateX(-.5px)}
   #login-wall .lp-tline li:last-child::before{display:none}
-  #login-wall .lp-tline time{font:500 20px/1.3 var(--num);font-variant-numeric:tabular-nums;color:var(--brand);text-align:right;padding-right:22px;position:relative}
-  #login-wall .lp-tline time::after{content:"";position:absolute;right:-4px;top:9px;width:9px;height:9px;border-radius:50%;background:var(--surface);border:2px solid var(--brand)}
-  #login-wall .lp-tline li.key time::after{background:var(--rule);border-color:var(--rule)}
-  #login-wall .lp-tline h3{font:600 18px/1.45 var(--sans);margin:0 0 6px}
+  #login-wall .lp-tline li::after{content:"";position:absolute;left:var(--rail);top:9px;width:11px;height:11px;margin-left:-5.5px;border-radius:50%;background:var(--paper);border:2px solid var(--brand);box-sizing:border-box}
+  #login-wall .lp-tline li.key::after{background:var(--rule);border-color:var(--rule)}
+  #login-wall .lp-tline .lp-t{font:500 18px/1.4 var(--num);font-variant-numeric:tabular-nums;color:var(--brand);text-align:right}
+  #login-wall .lp-tline .lp-t.sm{font:500 15px/1.6 var(--sans)}
+  #login-wall .lp-tline h3{font:600 17px/1.45 var(--sans);margin:0 0 6px}
   #login-wall .lp-tline p{font:400 15px/1.7 var(--sans);color:var(--muted);margin:0;max-width:36em}
   /* 登入後可用 */
   #login-wall .lp-feat{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 48px;margin:0;padding:0}
-  #login-wall .lp-feat div{padding:22px 0;border-top:1px solid var(--line)}
+  #login-wall .lp-feat div{padding:20px 0;border-top:1px solid var(--line)}
   #login-wall .lp-feat dt{font:600 17px/1.45 var(--sans);margin:0 0 6px}
   #login-wall .lp-feat dd{font:400 15px/1.7 var(--sans);color:var(--muted);margin:0}
   /* 規則追蹤 */
+  #login-wall .lp-trk-meta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:0 0 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+  #login-wall .lp-trk-meta div{padding:12px 16px;border-left:1px solid var(--line2)}
+  #login-wall .lp-trk-meta div:first-child{border-left:none}
+  #login-wall .lp-trk-meta dt{font:400 13px/1.4 var(--sans);color:var(--faint);margin:0 0 4px}
+  #login-wall .lp-trk-meta dd{font:500 15px/1.45 var(--num);margin:0}
   #login-wall .lp-trk{background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow:hidden}
   #login-wall .lp-trk-t{width:100%;border-collapse:collapse}
-  #login-wall .lp-trk-t th,#login-wall .lp-trk-t td{padding:14px 20px;border-bottom:1px solid var(--line2);text-align:left;font:400 15px/1.5 var(--sans)}
-  #login-wall .lp-trk-t th{color:var(--muted);font-weight:500;width:46%}
+  #login-wall .lp-trk-t th,#login-wall .lp-trk-t td{padding:13px 20px;border-bottom:1px solid var(--line2);text-align:left;font:400 15px/1.5 var(--sans)}
+  #login-wall .lp-trk-t tr:last-child th,#login-wall .lp-trk-t tr:last-child td{border-bottom:none}
+  #login-wall .lp-trk-t th{color:var(--muted);font-weight:500;width:52%}
   #login-wall .lp-trk-t td{text-align:right;font-family:var(--num);font-variant-numeric:tabular-nums;font-size:17px;font-weight:500}
-  #login-wall .lp-trk-c{padding:20px 20px 12px}
-  #login-wall .lp-trk-c svg{display:block;width:100%;height:150px}
-  #login-wall .lp-trk-ax{display:flex;justify-content:space-between;font:400 12px/1 var(--num);color:var(--faint);margin-top:6px}
-  #login-wall .lp-disc{margin:16px 0 0;padding:14px 16px;background:var(--notice);color:var(--notice-ink);border-radius:6px;font:400 14px/1.7 var(--sans)}
+  #login-wall .lp-trk-c{padding:18px 20px 14px;border-bottom:1px solid var(--line2)}
+  #login-wall .lp-trk-c figcaption{font:500 14px/1.5 var(--sans);color:var(--muted);margin:0 0 10px}
+  #login-wall .lp-trk-plot{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}
+  #login-wall .lp-trk-plot svg{display:block;width:100%;height:150px}
+  #login-wall .lp-trk-y{display:flex;flex-direction:column;justify-content:space-between;font:400 13px/1 var(--num);color:var(--faint);text-align:right;padding:2px 0}
+  #login-wall .lp-trk-ax{display:flex;justify-content:space-between;gap:8px;font:400 13px/1.4 var(--num);color:var(--faint);margin-top:6px}
+  #login-wall .lp-disc{margin:0 0 14px;padding:12px 16px;background:var(--notice);color:var(--notice-ink);border-radius:6px;font:400 14px/1.7 var(--sans)}
+  #login-wall .lp-empty{padding:22px 20px;color:var(--muted);font:400 15px/1.7 var(--sans)}
   /* 資料與風險 */
   #login-wall .lp-risk{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px}
-  #login-wall .lp-risk h3{font:600 17px/1.45 var(--sans);margin:0 0 10px;padding-top:18px;border-top:2px solid var(--ink)}
+  #login-wall .lp-risk h3{font:600 17px/1.45 var(--sans);margin:0 0 10px;padding-top:16px;border-top:2px solid var(--ink)}
   #login-wall .lp-risk p{font:400 15px/1.75 var(--sans);color:var(--muted);margin:0}
+  #login-wall .lp-risk p+p{margin-top:10px}
   #login-wall .lp-risk .num{color:var(--ink);font-weight:500}
+  #login-wall .lp-calc{display:block;margin-top:10px;padding:10px 14px;background:var(--paper);border-radius:6px;font:500 15px/1.5 var(--num);color:var(--ink)}
   /* 結尾 */
-  #login-wall .lp-end{background:var(--brand-2);color:#fff;padding-block:72px}
-  #login-wall .lp-end-g{display:flex;justify-content:space-between;align-items:center;gap:40px;flex-wrap:wrap}
-  #login-wall .lp-end h2{font:700 30px/1.35 var(--serif);margin:0 0 10px;color:#fff}
-  #login-wall .lp-end p{margin:0;color:#c9d6e4;font:400 16px/1.7 var(--sans);max-width:34em}
+  #login-wall .lp-end{background:var(--brand-2);color:#fff;padding-block:64px}
+  #login-wall .lp-end-g{display:flex;justify-content:space-between;align-items:center;gap:32px 48px;flex-wrap:wrap}
+  #login-wall .lp-end h2{font:700 28px/1.35 var(--serif);margin:0 0 10px;color:#fff}
+  #login-wall .lp-end p{margin:0;color:#d3deea;font:400 16px/1.7 var(--sans);max-width:34em}
   #login-wall .lp-end .lp-gbtn{background:#fff;color:var(--brand-2)}
   #login-wall .lp-end .lp-gbtn:hover{background:#e9f0f7}
-  #login-wall .lp-end .lp-gbtn .lp-g{padding:0;width:18px;height:18px}
-  #login-wall .lp-foot{padding-block:36px calc(40px + env(safe-area-inset-bottom,0px));font:400 13px/1.75 var(--sans);color:var(--faint);background:var(--paper)}
-  #login-wall .lp-foot p{margin:0 0 8px;max-width:64em}
+  #login-wall .lp-end .lp-gbtn .lp-g{padding:3px}
+  #login-wall .lp-end .lp-note{color:#b9c8d8;margin-top:10px}
+  #login-wall .lp-foot{padding-block:32px calc(40px + env(safe-area-inset-bottom,0px));font:400 14px/1.75 var(--sans);color:var(--faint);background:var(--paper)}
+  #login-wall .lp-foot nav{display:flex;flex-wrap:wrap;gap:8px 24px;margin:0 0 14px}
+  #login-wall .lp-foot nav a{color:var(--muted);text-underline-offset:4px}
+  #login-wall .lp-foot p{margin:0 0 6px;max-width:64em}
   #login-wall .lp-foot b{color:var(--muted);font-weight:600}
   @media (max-width:1023px){
-    #login-wall .lp-hero-g,#login-wall .lp-sh{grid-template-columns:minmax(0,1fr);gap:40px}
-    #login-wall .lp-risk{grid-template-columns:minmax(0,1fr);gap:28px}
-    #login-wall .lp-nav{display:none}
-    #login-wall .lp-top-in{justify-content:space-between}
+    #login-wall .lp-hero-g,#login-wall .lp-sh{grid-template-columns:minmax(0,1fr);gap:32px}
+    #login-wall .lp-hero-copy{padding-top:0}
+    #login-wall .lp-risk{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 32px}
+    #login-wall .lp-risk>div:last-child{grid-column:1/-1}
+    #login-wall .lp-nav{gap:20px}
+    #login-wall .lp-sec{padding-block:56px}
   }
   @media (max-width:767px){
     #login-wall .lp-wrap{padding-inline:16px}
     #login-wall .lp-top-in{height:60px;gap:12px}
-    #login-wall .lp-brand span{display:none}
-    #login-wall .lp-top .lp-in{padding:10px 14px;font-size:14px}
-    #login-wall .lp-hero{padding-block:36px 40px}
-    #login-wall h1{font-size:32px;line-height:1.3;margin-bottom:16px}
-    #login-wall .lp-lede{font-size:16px;line-height:1.75;margin-bottom:28px}
-    #login-wall .lp-cta{gap:16px}
-    #login-wall .lp-gbtn{width:100%;justify-content:center}
-    #login-wall .lp-assure{flex-direction:column;gap:8px}
-    #login-wall .lp-brief-hd,#login-wall .lp-fn,#login-wall .lp-ix{padding-inline:16px}
+    #login-wall .lp-brand span,#login-wall .lp-nav{display:none}
+    #login-wall .lp-top .lp-in{padding:0 12px;font-size:14px}
+    #login-wall .lp-hero{padding-block:24px 32px}
+    #login-wall .lp-kick{margin-bottom:12px;font-size:14px}
+    #login-wall h1{font-size:32px;line-height:1.2;margin-bottom:14px}
+    #login-wall .lp-lede{font-size:16px;line-height:1.6;margin-bottom:20px}
+    #login-wall .lp-cta{gap:4px;flex-direction:column;align-items:stretch}
+    #login-wall .lp-gbtn{justify-content:center}
+    #login-wall .lp-tl{text-align:center}
+    #login-wall .lp-note{text-align:center;margin-top:8px}
+    #login-wall .lp-brief-hd,#login-wall .lp-fn,#login-wall .lp-ix,#login-wall .lp-fn-cap{padding-inline:16px}
     #login-wall .lp-fn-note{margin-inline:16px}
-    #login-wall .lp-fn-row{grid-template-columns:minmax(0,1fr) 56px 52px;gap:10px}
+    #login-wall .lp-fn-row{grid-template-columns:minmax(0,1fr) 52px 52px;gap:10px}
     #login-wall .lp-fn-n{font-size:18px}
-    #login-wall .lp-sec{padding-block:56px}
+    #login-wall .lp-sec{padding-block:44px}
     #login-wall h2.lp-h2{font-size:24px}
-    #login-wall .lp-sub{font-size:16px}
-    #login-wall .lp-tline li{grid-template-columns:64px minmax(0,1fr);gap:18px}
-    #login-wall .lp-tline li::before{left:71px}
-    #login-wall .lp-tline time{font-size:16px;padding-right:18px}
-    #login-wall .lp-feat{grid-template-columns:minmax(0,1fr)}
+    #login-wall .lp-tline{--rail:76px}
+    #login-wall .lp-tline li{gap:36px}
+    #login-wall .lp-tline .lp-t{font-size:16px}
+    #login-wall .lp-tline .lp-t.sm{font-size:14px}
+    #login-wall .lp-feat,#login-wall .lp-risk{grid-template-columns:minmax(0,1fr)}
+    #login-wall .lp-trk-meta{grid-template-columns:minmax(0,1fr)}
+    #login-wall .lp-trk-meta div{border-left:none;border-top:1px solid var(--line2)}
+    #login-wall .lp-trk-meta div:first-child{border-top:none}
     #login-wall .lp-trk-t th,#login-wall .lp-trk-t td{padding:12px 14px}
-    #login-wall .lp-end{padding-block:48px}
-    #login-wall .lp-end h2{font-size:24px}
+    #login-wall .lp-end{padding-block:44px}
+    #login-wall .lp-end h2{font-size:23px}
     #login-wall .lp-end .lp-gbtn{width:100%;justify-content:center}
   }
-  @media (prefers-reduced-motion:reduce){#login-wall .lp-fn-bar i{transition:none}#login-wall{scroll-behavior:auto}}
+  @media (max-width:360px){
+    #login-wall .lp-ix{grid-template-columns:minmax(0,1fr)}
+    #login-wall .lp-fn-bar{display:none}
+    #login-wall .lp-fn-row{grid-template-columns:minmax(0,1fr) 52px}
+  }
   </style>
+  <a class="lp-skip" href="#lp-main">跳到主要內容</a>
   <header class="lp-top"><div class="lp-wrap lp-top-in">
     <a class="lp-brand" href="#lp-main"><b>台股波段</b><span>盤前研究</span></a>
-    <nav class="lp-nav" aria-label="頁內導覽"><a href="#lp-brief">最近一次掃描</a><a href="#lp-method">研究流程</a><a href="#lp-track">規則追蹤</a><a href="#lp-risk">資料與風險</a></nav>
-    <a class="lp-in lw-lk" href="/auth/google" onclick="return lwGo(this)">登入</a>
+    <nav class="lp-nav" aria-label="頁內導覽"><a href="#lp-brief">掃描摘要</a><a href="#lp-method">研究流程</a><a href="#lp-track">規則追蹤</a><a href="#lp-risk">資料與風險</a></nav>
+    <a class="lp-in lw-lk" href="/auth/google" onclick="return lwGo(this,event)">${G}<span>Google 登入</span></a>
   </div></header>
-  <main id="lp-main">
+  <main id="lp-main" tabindex="-1">
     <section class="lp-hero" aria-labelledby="lp-h1"><div class="lp-wrap lp-hero-g">
-      <div>
-        <p class="lp-dateline">${today}</p>
-        <h1 id="lp-h1"><span class="nb">開盤前，</span><span class="nb">先讀一份</span><span class="nb">台股波段研究</span></h1>
-        <p class="lp-lede">收盤後到隔天清晨，用同一套規則掃描上市櫃股票 5 次，08:20 開盤前定案。每一檔訊號都附進場區間、停損與目標價，並依你的資金與風險上限算好股數。</p>
-        <div class="lp-cta">${gBtn('')}<a class="lp-tl" href="#lp-brief">先看最近一次掃描</a></div>
-        <ul class="lp-assure"><li>免費使用</li><li>只用 Google 驗證身分，本站不保存密碼</li><li>研究參考，不代客操作</li></ul>
+      <div class="lp-hero-copy">
+        <p class="lp-kick">每個交易日 08:20 開盤前更新</p>
+        <h1 id="lp-h1">台股盤前波段研究</h1>
+        <p class="lp-lede">用同一套規則掃描上市櫃股票，在開盤前定案當天的正式訊號。登入後可以查看每檔訊號的進場區間、停損、三段目標價與部位試算。</p>
+        <div class="lp-cta">${gBtn('')}<a class="lp-tl" href="#lp-brief" id="lp-mini">查看公開掃描摘要</a></div>
+        <p class="lp-note">免費使用。登入會前往 Google 驗證身分，本站不保存你的密碼。</p>
       </div>
       <div>
-        <aside class="lp-brief" id="lp-brief" aria-labelledby="lp-brief-h">
-          <div class="lp-brief-hd"><h2 id="lp-brief-h">最近一次掃描</h2><span id="lp-scan-date">${LD}</span></div>
-          <ol class="lp-fn" aria-describedby="lp-fn-note">
-            ${stage('universe','掃描池','流動性達門檻的上市櫃股票')}
-            ${stage('examined','完成日線檢查','有最新日線、可以判斷')}
-            ${stage('passed','進入完整分析','通過日線預篩')}
-            ${stage('found','產生候選','技術、籌碼、基本面條件都符合')}
-            ${stage('sent','正式訊號','再通過風險上限檢查')}
+        <aside class="lp-brief" id="lp-brief" tabindex="-1" aria-labelledby="lp-brief-h">
+          <div class="lp-brief-hd"><div><h2 id="lp-brief-h">最近一次掃描</h2><p id="lp-scan-date">${LD}</p></div><div class="lp-brief-sig">正式訊號<b class="num" id="lp-sig-n">—</b>檔</div></div>
+          <p class="lp-fn-cap"><span>篩選階段</span><span>檔數；長條以納入掃描的檔數為 100%</span></p>
+          <ol class="lp-fn">
+            ${stage('universe','納入掃描','流動性達門檻的上市櫃股票')}
+            ${stage('examined','日線資料齊備','有最新交易日的日線')}
+            ${stage('passed','通過日線預篩','進入技術、籌碼、基本面完整分析')}
+            ${stage('found','符合候選條件','各項條件都符合')}
+            ${stage('sent','正式訊號','再通過單筆與整體風險上限')}
           </ol>
-          <p class="lp-fn-note" id="lp-fn-note" aria-live="polite">${LD}</p>
-          <div class="lp-ix" aria-live="polite">
-            <div class="lp-ix-k" id="lp-ix-k">加權指數</div>
+          <p class="lp-fn-note" id="lp-fn-note">${LD}</p>
+          <div class="lp-ix">
+            <div class="lp-ix-k"><span id="lp-ix-k">加權指數</span><span>行情來源：臺灣證券交易所</span></div>
             <div><div class="lp-ix-px num" id="lp-ix-px">${LD}</div><div class="lp-ix-ch num" id="lp-ix-ch"></div></div>
             <div><div id="lp-ix-svg"></div><div class="lp-ix-ax" id="lp-ix-ax"></div></div>
           </div>
         </aside>
-        <p class="lp-src">來源：臺灣證券交易所（加權指數）；掃描結果為本站規則計算，只公開彙總數字，不公開個股。</p>
       </div>
     </div></section>
 
-    <section class="lp-sec" id="lp-method" aria-labelledby="lp-h-method"><div class="lp-wrap lp-sh">
-      <div><h2 class="lp-h2" id="lp-h-method">每個交易日的研究流程</h2><p class="lp-sub">訊號不是盤中臨時喊出來的。收盤資料齊了才開始算，前一晚到隔天清晨反覆確認，開盤前只定案一次。</p></div>
+    <section class="lp-sec" id="lp-method" tabindex="-1" aria-labelledby="lp-h-method"><div class="lp-wrap lp-sh">
+      <div><h2 class="lp-h2" id="lp-h-method">每個交易日的研究流程</h2><p class="lp-sub">收盤資料更新後開始篩選，晚間與清晨再確認，於次一交易日開盤前定案正式訊號；盤中不臨時追加。</p></div>
       <ol class="lp-tline">
-        <li><time class="num">16:30</time><div><h3>收盤資料到齊，第一次掃描</h3><p>彙整證交所、櫃買中心的價量、三大法人與融資融券，對掃描池每一檔跑同一套波段規則。</p></div></li>
-        <li><time class="num">06:00</time><div><h3>晚間到清晨，再掃描 3 次</h3><p>18:30、22:00、06:00 各再掃一次，納入晚間公布的資料與隔夜消息；結果先列為觀察名單，不提前發訊號。</p></div></li>
-        <li class="key"><time class="num">08:20</time><div><h3>開盤前定案</h3><p>綜合 5 次掃描，排除處置股與暫停交易標的，再檢查單筆與整體風險上限，發出當天的正式訊號。</p></div></li>
-        <li><time class="num">盤中</time><div><h3>追蹤每一筆訊號</h3><p>依原本的停損與目標價追蹤到出場，結果全部計入下方的規則追蹤，不挑選、不刪除。</p></div></li>
+        <li><time class="lp-t" datetime="16:30">16:30</time><div><h3>收盤資料更新後，第一次掃描</h3><p>彙整證交所、櫃買中心的價量、三大法人與融資融券，對每一檔套用相同的波段規則。</p></div></li>
+        <li><time class="lp-t" datetime="18:30">18:30 起</time><div><h3>晚間到清晨再掃描 3 次</h3><p>18:30、22:00、06:00 各掃描一次，納入晚間公布的資料；結果先列為觀察名單，不提前發出正式訊號。</p></div></li>
+        <li class="key"><time class="lp-t" datetime="08:20">08:20</time><div><h3>開盤前定案</h3><p>綜合 5 次掃描結果，排除處置股與暫停交易標的，並檢查單筆與整體風險上限後，發出當天的正式訊號。這是例行定案時間，實際完成時間以掃描摘要為準。</p></div></li>
+        <li><span class="lp-t sm">交易時段</span><div><h3>追蹤每一筆訊號</h3><p>依訊號原本的停損與目標價追蹤到出場，結果全部列入下方的規則追蹤。</p></div></li>
       </ol>
     </div></section>
 
-    <section class="lp-sec" id="lp-feat" aria-labelledby="lp-h-feat"><div class="lp-wrap lp-sh">
-      <div><h2 class="lp-h2" id="lp-h-feat">登入後可以使用</h2><p class="lp-sub">用 Google 帳號登入即可使用，不需要另外註冊或填寫資料。</p></div>
+    <section class="lp-sec lp-white" id="lp-feat" aria-labelledby="lp-h-feat"><div class="lp-wrap lp-sh">
+      <div><h2 class="lp-h2" id="lp-h-feat">登入後可查看的研究與工具</h2><p class="lp-sub">以 Google 帳號登入即可使用，不需另外註冊。</p></div>
       <dl class="lp-feat">
-        <div><dt>當天正式訊號</dt><dd>每檔附進場區間、停損、三段目標價，以及依你的資金算好的建議股數。</dd></div>
-        <div><dt>個股研究</dt><dd>上市櫃每一檔都查得到：技術、三大法人與融資、月營收與財報、公司資料與公告。</dd></div>
-        <div><dt>自選股與到價提醒</dt><dd>自己的觀察清單，價位到了在站內通知；換手機或電腦登入，清單和設定都跟著走。</dd></div>
-        <div><dt>盤前與盤後報告</dt><dd>大盤、資金流向、類股與訊號整理成一份報告，盤前一份、盤後一份。</dd></div>
+        <div><dt>當天正式訊號</dt><dd>每檔附進場區間、停損、三段目標價，以及依你的資金與風險上限試算的股數。</dd></div>
+        <div><dt>上市櫃個股研究</dt><dd>技術、三大法人、融資融券、月營收與財報、公司資料與公告；欄位依官方來源的公布狀況而定。</dd></div>
+        <div><dt>自選股與到價提醒</dt><dd>建立自己的觀察清單，價位到了在站內通知；清單與個人設定可跨裝置同步。</dd></div>
+        <div><dt>盤前與盤後報告</dt><dd>大盤、資金流向、類股與訊號整理成報告，盤前一份、盤後一份。</dd></div>
       </dl>
     </div></section>
 
-    <section class="lp-sec" id="lp-track" aria-labelledby="lp-h-track"><div class="lp-wrap lp-sh">
-      <div><h2 class="lp-h2" id="lp-h-track">規則追蹤結果</h2><p class="lp-sub">每一筆正式訊號都照原本的進場、停損與目標價追蹤到出場。這裡顯示全部結果，包含虧損。</p></div>
-      <div><div class="lp-trk" id="lp-trk" aria-live="polite"><div class="lp-trk-c"><span class="ld">載入中…</span></div></div>
-        <p class="lp-disc">這是系統依規則追蹤的結果，不代表任何使用者的實際成交或報酬；過去的結果不保證未來表現。</p></div>
+    <section class="lp-sec" id="lp-track" tabindex="-1" aria-labelledby="lp-h-track"><div class="lp-wrap lp-sh">
+      <div><h2 class="lp-h2" id="lp-h-track">規則追蹤結果</h2><p class="lp-sub">每一筆正式訊號都依原本的進場、停損與目標價追蹤到出場。這裡列出全部結果，包含虧損。</p></div>
+      <div>
+        <p class="lp-disc">本區為系統依規則追蹤的結果，不代表任何使用者的實際成交或報酬；過去的結果不保證未來表現。</p>
+        <div id="lp-trk-meta"></div>
+        <div class="lp-trk" id="lp-trk"><div class="lp-empty">${LD}</div></div>
+      </div>
     </div></section>
 
-    <section class="lp-sec" id="lp-risk" aria-labelledby="lp-h-risk"><div class="lp-wrap">
-      <h2 class="lp-h2" id="lp-h-risk" style="margin-bottom:32px">資料與風險</h2>
+    <section class="lp-sec lp-white" id="lp-risk" tabindex="-1" aria-labelledby="lp-h-risk"><div class="lp-wrap">
+      <h2 class="lp-h2" id="lp-h-risk" style="margin-bottom:28px">資料與風險</h2>
       <div class="lp-risk">
-        <div><h3>資料從哪裡來</h3><p>價量、三大法人、融資融券來自臺灣證券交易所與證券櫃檯買賣中心的公開資料；財報與營收以公開資訊為主，缺漏時以官方資料補上並標示來源。查不到的欄位留空，不估算。</p></div>
-        <div><h3>單筆風險怎麼算</h3><p id="lp-risk-p">每一筆訊號的停損風險，以帳戶資金的固定比例為上限，股數由停損距離回推。<span class="ld">載入中…</span></p></div>
-        <div><h3>投資風險</h3><p>本站提供台股研究資訊與規則篩選結果，僅供研究參考，不構成個人化投資建議或買賣指示。證券投資可能損失本金，請依自身財務狀況獨立判斷。</p></div>
+        <div><h3>資料來源</h3><p>價量、三大法人與融資融券取自臺灣證券交易所、證券櫃檯買賣中心的公開資料；財報與營收以公開資訊為主，缺漏時以官方資料補上並標示來源。查不到的欄位留空，不估算。</p></div>
+        <div><h3>單筆部位試算</h3><div id="lp-risk-p"><p>${LD}</p></div></div>
+        <div><h3>投資風險</h3><p>本站提供台股研究資訊與規則篩選結果，僅供研究參考，不構成個人化投資建議或買賣指示，也不代客操作。證券投資可能損失本金，請依自身財務狀況獨立判斷。</p></div>
       </div>
     </div></section>
 
     <section class="lp-end" aria-labelledby="lp-h-end"><div class="lp-wrap lp-end-g">
-      <div><h2 id="lp-h-end">今天的研究，開盤前就準備好</h2><p>登入後可以看到當天訊號的價位與股數、上市櫃個股研究，以及你的自選股與提醒。</p></div>
-      ${gBtn('')}
+      <div><h2 id="lp-h-end">查看盤前訊號與個股研究</h2><p>登入後可以看到正式訊號的價位與部位試算、上市櫃個股研究，以及你的自選股與提醒。</p></div>
+      <div>${gBtn('')}<p class="lp-note">登入會前往 Google 驗證身分。</p></div>
     </div></section>
   </main>
   <footer class="lp-foot"><div class="lp-wrap">
+    <nav aria-label="頁尾連結"><a href="#lp-brief">掃描摘要</a><a href="#lp-method">研究方法</a><a href="#lp-track">規則追蹤</a><a href="#lp-risk">資料來源與投資風險</a></nav>
     <p><b>台股波段</b>　台股盤前波段研究。資料來源：臺灣證券交易所、證券櫃檯買賣中心等公開資訊。</p>
-    <p>登入會前往 Google 驗證身分；本站只用來辨識會員帳號，不會取得或保存你的 Google 密碼。</p>
+    <p>登入會前往 Google 驗證身分；本站只用來辨識會員帳號，不會取得或保存你的 Google 密碼。登入後可在「問題回報」頁聯絡站方。</p>
     <p>本站內容僅供研究參考，不構成投資建議；投資有風險，請自行判斷並承擔交易結果。</p>
-  </div></footer>`;
+  </div></footer>
+  <div class="sr-only" role="status" aria-live="polite" id="lp-status"></div>`;
   document.body.appendChild(w);
   try{[...document.body.children].forEach(c=>{if(c!==w&&c.tagName!=='SCRIPT'&&!c.inert){c.inert=true;c.setAttribute('data-lw-inert','1');}});}catch(e){}   /* 背後的儀表板不可被 Tab 或讀屏器讀到 */
-  // 頁內錨點：在覆蓋層內捲動（減少動態效果時不做平滑捲動）
+  try{if(meta&&meta.dataset.lwPrev==null){meta.dataset.lwPrev=meta.content;meta.content='#ffffff';}}catch(e){}   /* 公開首頁固定淺色：瀏覽器外框同步淺色 */
+  try{w.querySelector('#lp-main').focus({preventScroll:true});}catch(e){}
+  // 頁內錨點：在覆蓋層內捲動並把焦點移到目標（減少動態效果時不做平滑捲動）
   const _rm=()=>{try{return matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(e){return false;}};
   w.querySelectorAll('a[href^="#lp-"]').forEach(a=>a.addEventListener('click',ev=>{const t=w.querySelector(a.getAttribute('href'));if(!t)return;ev.preventDefault();
-    const top=t.getBoundingClientRect().top-w.getBoundingClientRect().top+w.scrollTop-76;w.scrollTo({top:Math.max(0,top),behavior:_rm()?'auto':'smooth'});}));
+    const hd=(w.querySelector('.lp-top')||{}).offsetHeight||68;
+    const top=t.getBoundingClientRect().top-w.getBoundingClientRect().top+w.scrollTop-hd-12;w.scrollTo({top:Math.max(0,top),behavior:_rm()?'auto':'smooth'});
+    try{t.focus({preventScroll:true});}catch(e){}}));
   const $=id=>w.querySelector('#'+id),fmt=(v,d=2)=>v==null||!isFinite(v)?'—':Number(v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
   const setT=(id,t)=>{const e=$(id);if(e)e.textContent=t;};
-  const md=d=>{const m=String(d||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${+m[2]}/${+m[3]}`:'';};
-  // 載入結束後仍無值→「未取得」（不以 0 或估計值代替；真值一到會覆寫）
-  const lwFin=()=>w.querySelectorAll('.ld').forEach(e=>{if(e.textContent==='載入中…')e.textContent='未取得';});
-  let _ixDone=false;
-  const ixShow=(px,chg,pct,date,closeOrSnap)=>{
-    if(px==null)return;_ixDone=true;
+  const num=v=>typeof v==='number'&&isFinite(v)?v:null;
+  const isoD=d=>{const m=String(d||'').slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(m)?m:null;};   // 只接受完整日期，避免把不明字串插進頁面
+  const md=d=>{const m=isoD(d);return m?`${+m.slice(5,7)}/${+m.slice(8,10)}`:'';};
+  // 加權指數：日線收盤與公開快照取日期較新的一份，兩者同日時以快照（盤後即收盤）為準
+  let _ixDate='';
+  const ixShow=(px,chg,pct,date,label)=>{
+    const d=isoD(date);if(px==null||!d||d<_ixDate)return;_ixDate=d;
     setT('lp-ix-px',fmt(px));
     const ch=$('lp-ix-ch');
     if(ch){if(chg!=null&&isFinite(chg)){const c=chg>0?'up':chg<0?'down':'flat';ch.className='lp-ix-ch num '+c;
       ch.textContent=`${chg>0?'▲':chg<0?'▼':''} ${fmt(Math.abs(chg))}${pct!=null&&isFinite(pct)?`（${pct>0?'+':pct<0?'−':''}${fmt(Math.abs(pct))}%）`:''}`;}else ch.textContent='';}
-    setT('lp-ix-k',`加權指數　${md(date)} ${closeOrSnap}`);
+    setT('lp-ix-k',`加權指數　${md(d)} ${label}`);
   };
-  // 加權指數：公開快照（必須是 TAIEX 才標加權指數）
-  fetch('/api/public/pulse',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{
-    if(!d||!d.ok||d.price==null||(d.name&&d.name!=='TAIEX'))return;
-    ixShow(d.price,d.chg,d.pct,d.date,d.market_open?'最近可用快照':'收盤');
+  const pPulse=fetch('/api/public/pulse',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{
+    if(!d||!d.ok||d.name!=='TAIEX'||num(d.price)==null)return;
+    ixShow(d.price,num(d.chg),num(d.pct),d.date,d.market_open?'最近可用快照':'收盤');
   }).catch(()=>{});
-  // 彙總：掃描漏斗、加權日線、規則追蹤（只有數字，不含個股）
-  fetch('/api/public/summary',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}).then(s=>{
-    // 加權近期走勢（收盤價折線，標起訖日與區間高低）
-    const k=(s.index||[]).filter(x=>x&&x.c!=null&&x.d).slice(-30);
-    if(k.length>=5){const W=320,H=64,cs=k.map(x=>x.c),lo=Math.min(...cs),hi=Math.max(...cs),rg=(hi-lo)||1,
+  const pSum=fetch('/api/public/summary',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}).then(s=>{
+    if(!s||typeof s!=='object')throw new Error('bad');
+    // 加權近期走勢（收盤價折線，標起訖日）
+    const k=(s.index||[]).filter(x=>x&&num(x.c)!=null&&isoD(x.d)).slice(-30);
+    if(k.length>=5){const W=320,H=60,cs=k.map(x=>x.c),lo=Math.min(...cs),hi=Math.max(...cs),rg=(hi-lo)||1,
         X=i=>(i*(W/(k.length-1))).toFixed(1),Y=v=>(4+(H-8)*(1-(v-lo)/rg)).toFixed(1);
       const ln=k.map((x,i)=>(i?'L':'M')+X(i)+','+Y(x.c)).join(' ');
-      const e=$('lp-ix-svg');if(e)e.innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="加權指數近 ${k.length} 個交易日收盤走勢，最高 ${fmt(hi)}，最低 ${fmt(lo)}"><path d="${ln} L${W},${H} L0,${H} Z" fill="rgba(18,59,102,.07)"/><path d="${ln}" fill="none" stroke="#123b66" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
-      const ax=$('lp-ix-ax');if(ax)ax.innerHTML=`<span>${md(k[0].d)}</span><span>近 ${k.length} 個交易日</span><span>${md(k[k.length-1].d)}</span>`;
-      if(!_ixDone){const l=k[k.length-1],p=k[k.length-2];ixShow(l.c,p?l.c-p.c:null,p?(l.c/p.c-1)*100:null,l.d,'收盤');}
+      const e=$('lp-ix-svg');if(e)e.innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="加權指數近 ${k.length} 個交易日收盤走勢，區間最高 ${fmt(hi)}，最低 ${fmt(lo)}"><path d="${ln} L${W},${H} L0,${H} Z" fill="rgba(18,59,102,.07)"/><path d="${ln}" fill="none" stroke="#123b66" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
+      const ax=$('lp-ix-ax');if(ax)ax.innerHTML=`<span>${md(k[0].d)}</span><span>近 ${k.length} 個交易日收盤</span><span>${md(k[k.length-1].d)}</span>`;
+      const l=k[k.length-1],p=k[k.length-2];ixShow(l.c,p?l.c-p.c:null,p?(l.c/p.c-1)*100:null,l.d,'收盤');
     }
-    // 掃描漏斗：五個階段的真實檔數；0 就是 0
+    // 掃描漏斗：同一批掃描的五個階段；0 就是 0，缺值留「—」
     const sc=s.scan||{},keys=['universe','examined','passed','found','sent'];
-    const ok=keys.every(x=>sc[x]!=null&&isFinite(sc[x]))&&sc.universe>0;
-    if(ok){
-      setT('lp-scan-date',String(sc.date||'').replace(/^(\d{4})-(\d{2})-(\d{2})/,(m,y,mo,d)=>`${y}/${+mo}/${+d}`));
-      keys.forEach(x=>{const n=$('lp-fn-'+x);if(n)n.textContent=fmt(sc[x],0);
-        const bar=w.querySelector(`.lp-fn-row[data-k="${x}"] .lp-fn-bar i`);if(bar)bar.style.width=(sc[x]/sc.universe*100).toFixed(1)+'%';   /* 長條先以 0 寬畫出，資料到了才設寬度 → 只播一次的展開（減少動態時無過場） */});
-      const sent=+sc.sent,found=+sc.found;
-      setT('lp-fn-note',sent>0?`這次有 ${fmt(sent,0)} 檔通過全部條件，成為正式訊號；個股、價位與建議股數登入後查看。`
-        :found>0?`這次有 ${fmt(found,0)} 檔產生候選，但沒有通過風險上限檢查，所以沒有發出正式訊號。`
-        :'這次沒有股票通過全部條件，所以沒有發出訊號。條件不會為了湊數而放寬。');
+    const head=['universe','examined','passed'].every(x=>num(sc[x])!=null)&&sc.universe>0;
+    if(head){
+      const dm=String(sc.date||'').match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/);
+      setT('lp-scan-date',dm?`掃描完成 ${dm[1]}/${+dm[2]}/${+dm[3]} ${dm[4]}（台北時間）`:'掃描完成時間未提供');
+      keys.forEach(x=>{const v=num(sc[x]);setT('lp-fn-'+x,v==null?'—':fmt(v,0));
+        const bar=w.querySelector(`.lp-fn-row[data-k="${x}"] .lp-fn-bar i`);if(bar&&v!=null)bar.style.width=Math.min(100,v/sc.universe*100).toFixed(1)+'%';});
+      const sent=num(sc.sent),found=num(sc.found);
+      setT('lp-sig-n',sent==null?'—':fmt(sent,0));
+      setT('lp-fn-note',sent==null||found==null?'這一批的候選與正式訊號數還在整理，暫不顯示，避免和另一批掃描混用。'
+        :sent>0?`本次有 ${fmt(sent,0)} 檔通過全部條件，成為正式訊號；個股、價位與部位試算請登入後查看。`
+        :found>0?`有 ${fmt(found,0)} 檔符合候選條件，但未通過風險上限檢查，本次無正式訊號。`
+        :'本次無符合全部條件的正式訊號。');
+      const mini=$('lp-mini');if(mini&&sent!=null)mini.innerHTML=`最近一次掃描：正式訊號 <b>${fmt(sent,0)}</b> 檔，查看公開摘要`;
     }else{
-      setT('lp-scan-date','尚無紀錄');
+      setT('lp-scan-date',s.scan?'尚無掃描紀錄':'掃描摘要暫時讀不到');
       keys.forEach(x=>setT('lp-fn-'+x,'—'));
-      setT('lp-fn-note','第一次掃描完成後，這裡會顯示每個階段的檔數。');
+      setT('lp-fn-note',s.scan?'第一次掃描完成後，這裡會顯示每個階段的檔數。':'掃描摘要暫時讀不到，請稍後重新整理。');
     }
-    // 單筆風險：用真實設定值，示例資金 NT$200,000
-    const rk=s.risk||{};
-    const rp=$('lp-risk-p');
-    if(rp&&rk.per_trade_pct!=null&&isFinite(rk.per_trade_pct)){
-      rp.innerHTML=`目前單筆停損風險上限是帳戶資金的 <span class="num">${fmt(rk.per_trade_pct,1).replace(/\.0$/,'')}%</span>。以資金 <span class="num">NT$200,000</span> 為例，單筆風險預算約 <span class="num">NT$${fmt(200000*rk.per_trade_pct/100,0)}</span>，股數由停損距離回推。實際虧損可能因跳空、滑價與交易成本而超過試算金額。`;}
-    // 規則追蹤：全部結果（含虧損）；期間由真實 equity 日期推得
-    const pf=s.perf||{},box=$('lp-trk'),eq=(pf.equity||[]).filter(x=>x&&x.v!=null&&/^\d{4}-\d{2}-\d{2}/.test(String(x.d||'')));
+    // 單筆部位試算：用真實設定值，示例資金 NT$200,000
+    const rk=s.risk||{},rp=$('lp-risk-p'),pt=num(rk.per_trade_pct);
+    if(rp)rp.innerHTML=pt!=null?`<p>每一筆訊號的部位試算，以帳戶資金的 <span class="num">${fmt(pt,1).replace(/\.0$/,'')}%</span> 作為單筆風險預算，股數由停損距離回推。<span class="lp-calc">NT$200,000 × ${fmt(pt,1).replace(/\.0$/,'')}% ＝ NT$${fmt(200000*pt/100,0)}</span></p><p>實際虧損可能因跳空、滑價與交易成本而超過試算金額。</p>`
+      :'<p>單筆風險預算的設定暫時讀不到，請稍後重新整理。</p>';
+    // 規則追蹤：全部結果（含虧損）；期間與曲線由真實日期推得
+    const pf=s.perf,box=$('lp-trk'),mt=$('lp-trk-meta');
     if(!box)return;
-    if((pf.closed||0)>0){
-      const wr=pf.win_rate!=null?fmt(pf.win_rate,1)+'%':'—';
-      const plr=(pf.avg_loss&&pf.avg_win!=null)?fmt(Math.abs(pf.avg_win/pf.avg_loss),2)+' 倍':'—';
-      const mdd=pf.max_drawdown!=null&&isFinite(pf.max_drawdown)?(pf.max_drawdown>0?'−':'')+fmt(Math.abs(pf.max_drawdown),1)+'%':'—';
+    if(!pf||typeof pf!=='object'||num(pf.closed)==null){box.innerHTML='<div class="lp-empty">規則追蹤資料暫時讀不到，請稍後重新整理；不以 0 或估計值代替。</div>';return;}
+    const eq=(pf.equity||[]).filter(x=>x&&num(x.v)!=null&&isoD(x.d));
+    const tracking=num(pf.total)!=null?Math.max(0,pf.total-pf.closed):null;
+    if(mt)mt.innerHTML=`<dl class="lp-trk-meta"><div><dt>統計期間</dt><dd>${eq.length>1?`${isoD(eq[0].d)} 至 ${isoD(eq[eq.length-1].d)}`:'—'}</dd></div><div><dt>已出場／追蹤中</dt><dd>${fmt(pf.closed,0)} 筆／${tracking==null?'—':fmt(tracking,0)+' 筆'}</dd></div><div><dt>計算方式</dt><dd style="font-family:var(--sans)">依訊號原訂價位進出場</dd></div></dl>`;
+    if(pf.closed>0){
+      const wr=num(pf.win_rate)!=null?fmt(pf.win_rate,1)+'%':'—';
+      const aw=num(pf.avg_win),al=num(pf.avg_loss),plr=(aw!=null&&al)?fmt(Math.abs(aw/al),2)+' 倍':'—';
+      const mdd=num(pf.max_drawdown)!=null?(pf.max_drawdown>0?'−':'')+fmt(Math.abs(pf.max_drawdown),1)+'%':'—';
       let chart='';
-      if(eq.length>1){const W=640,H=150,vs=eq.map(x=>x.v),lo=Math.min(...vs),hi=Math.max(...vs),rg=(hi-lo)||1,
-          X=i=>(i*(W/(eq.length-1))).toFixed(1),Y=v=>(8+(H-16)*(1-(v-lo)/rg)).toFixed(1);
+      if(eq.length>1){const W=600,H=150,vs=eq.map(x=>x.v),lo=Math.min(...vs),hi=Math.max(...vs),rg=(hi-lo)||1,
+          X=i=>(i*(W/(eq.length-1))).toFixed(1),Y=v=>(6+(H-12)*(1-(v-lo)/rg)).toFixed(1),mid=(hi+lo)/2;
         const ln=eq.map((x,i)=>(i?'L':'M')+X(i)+','+Y(x.v)).join(' ');
-        chart=`<div class="lp-trk-c"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="規則追蹤資金曲線，期間 ${eq[0].d} 至 ${eq[eq.length-1].d}，最高 ${fmt(hi,0)} 元，最低 ${fmt(lo,0)} 元"><path d="M0 ${Y(hi)}H${W} M0 ${Y(lo)}H${W}" stroke="#e7ecf2" stroke-width="1" vector-effect="non-scaling-stroke"/><path d="${ln}" fill="none" stroke="#123b66" stroke-width="1.8" vector-effect="non-scaling-stroke"/></svg>
-          <div class="lp-trk-ax"><span>${String(eq[0].d).slice(0,10)}</span><span>規則追蹤資金曲線（元）　最高 ${fmt(hi,0)}　最低 ${fmt(lo,0)}</span><span>${String(eq[eq.length-1].d).slice(0,10)}</span></div></div>`;}
-      const per=eq.length>1?`期間 ${String(eq[0].d).slice(0,10)} 至 ${String(eq[eq.length-1].d).slice(0,10)}`:'';
-      box.innerHTML=`${chart}<table class="lp-trk-t"><caption class="sr-only">規則追蹤統計${per?'，'+per:''}</caption><tbody>
+        chart=`<figure class="lp-trk-c" style="margin:0"><figcaption>規則追蹤資金曲線（新台幣元，依出場紀錄順序）：由 NT$${fmt(eq[0].v,0)} 到 NT$${fmt(eq[eq.length-1].v,0)}</figcaption>
+          <div class="lp-trk-plot"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 ${Y(hi)}H${W} M0 ${Y(mid)}H${W} M0 ${Y(lo)}H${W}" stroke="#e7ecf2" stroke-width="1" vector-effect="non-scaling-stroke"/><path d="${ln}" fill="none" stroke="#123b66" stroke-width="1.8" vector-effect="non-scaling-stroke"/></svg>
+          <div class="lp-trk-y" aria-hidden="true"><span>${fmt(hi,0)}</span><span>${fmt(mid,0)}</span><span>${fmt(lo,0)}</span></div></div>
+          <div class="lp-trk-ax" aria-hidden="true"><span>${isoD(eq[0].d)}</span><span>${isoD(eq[eq.length-1].d)}</span></div></figure>`;}
+      box.innerHTML=`${chart}<table class="lp-trk-t"><caption class="sr-only">規則追蹤統計</caption><tbody>
         <tr><th scope="row">已出場訊號</th><td>${fmt(pf.closed,0)} 筆</td></tr>
-        <tr><th scope="row">追蹤中</th><td>${fmt(Math.max(0,(pf.total||0)-(pf.closed||0)),0)} 筆</td></tr>
-        <tr><th scope="row">獲利／虧損筆數</th><td>${fmt(pf.wins||0,0)}／${fmt(pf.losses||0,0)}</td></tr>
+        <tr><th scope="row">獲利／虧損</th><td>${num(pf.wins)==null?'—':fmt(pf.wins,0)+' 筆'}／${num(pf.losses)==null?'—':fmt(pf.losses,0)+' 筆'}</td></tr>
         <tr><th scope="row">勝率</th><td>${wr}</td></tr>
-        <tr><th scope="row">平均獲利÷平均虧損</th><td>${plr}</td></tr>
+        <tr><th scope="row">平均獲利 ÷ 平均虧損（絕對值）</th><td>${plr}</td></tr>
         <tr><th scope="row">最大回撤</th><td>${mdd}</td></tr></tbody></table>`;
     }else{
-      box.innerHTML=`<table class="lp-trk-t"><tbody><tr><th scope="row">已出場訊號</th><td>0 筆</td></tr><tr><th scope="row">追蹤中</th><td>${fmt(pf.total||0,0)} 筆</td></tr></tbody></table><div class="lp-trk-c" style="color:var(--muted);font-size:15px">樣本累積中：第一筆訊號出場後，這裡會開始顯示勝率與資金曲線。</div>`;
+      box.innerHTML=`<div class="lp-empty">樣本累積中：目前沒有已出場的訊號${tracking?`（追蹤中 ${fmt(tracking,0)} 筆）`:''}。第一筆出場後，這裡會開始顯示勝率與資金曲線。</div>`;
     }
-    lwFin();
-  }).catch(()=>{lwFin();const b=$('lp-trk');if(b)b.innerHTML='<div class="lp-trk-c" style="color:var(--muted);font-size:15px">規則追蹤資料暫時讀不到，請稍後重新整理；不以 0 或估計值代替。</div>';
-    setT('lp-fn-note','最近一次掃描的資料暫時讀不到，請稍後重新整理。');});
-  setTimeout(lwFin,15000);
+  }).catch(()=>{const b=$('lp-trk');if(b)b.innerHTML='<div class="lp-empty">規則追蹤資料暫時讀不到，請稍後重新整理；不以 0 或估計值代替。</div>';
+    setT('lp-scan-date','掃描摘要暫時讀不到');setT('lp-fn-note','最近一次掃描的資料暫時讀不到，請稍後重新整理。');
+    const rp=$('lp-risk-p');if(rp)rp.innerHTML='<p>單筆風險預算的設定暫時讀不到，請稍後重新整理。</p>';});
+  // 兩支 API 都結束後，仍在「載入中」的欄位改成「未取得」（不以 0 或估計值代替）
+  const lwFin=()=>w.querySelectorAll('.ld').forEach(e=>{if(e.textContent==='載入中…')e.textContent='未取得';});
+  Promise.allSettled([pPulse,pSum]).then(lwFin);
 }
 async function loadMembersPage(){
   let d;try{const r=await fetch('/api/admin/members',{cache:'no-store'});if(!r.ok)throw 0;d=await r.json();}

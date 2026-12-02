@@ -3516,10 +3516,16 @@ def api_public_summary():
     try:
         from state_store import store
         a = store.get_meta("last_scan_audit") or {}
-        h = (store.get_scan_history(1) or [{}])[0]
-        out["scan"] = {"date": a.get("date"), "universe": a.get("universe"), "examined": a.get("examined"),
-                       "passed": a.get("passed"), "found": h.get("signals_found"), "sent": h.get("signals_sent"),
-                       "duration_min": h.get("duration_min")}
+        # ★ 2026-12-02（Codex 首頁審查）：五個階段必須是同一批掃描。前三個取自掃描稽核、後兩個取自掃描紀錄，
+        # 以 run_id 對上同一批才一起公開；對不上時候選／正式訊號留空，不拿另一批的數字湊成漏斗。
+        hist = store.get_scan_history(5) or []
+        rid = a.get("run_id")
+        h = next((x for x in hist if rid and x.get("run_id") == rid), None)
+        _ok = lambda v: v if isinstance(v, (int, float)) and v >= 0 else None
+        out["scan"] = {"date": a.get("date"), "run_id_matched": bool(h),
+                       "universe": _ok(a.get("universe")), "examined": _ok(a.get("examined")), "passed": _ok(a.get("passed")),
+                       "found": _ok((h or {}).get("signals_found")), "sent": _ok((h or {}).get("signals_sent")),
+                       "duration_min": (h or {}).get("duration_min")} if a else {}
     except Exception as e:
         out["scan"] = {}; logger.warning(f"public summary scan: {e}")
     try:   # 還沒有掃描紀錄時，涵蓋標的改用上市櫃完整清單檔數（已快取）

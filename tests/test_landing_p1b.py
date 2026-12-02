@@ -20,15 +20,16 @@ def _lw():
 
 def test_headline_and_schedule_factual():
     w = _lw()
-    assert "先讀一份" in w and "台股波段研究" in w
+    assert '<h1 id="lp-h1">台股盤前波段研究</h1>' in w
     assert "收盤後 30 分鐘" not in w and "收盤後三小時" not in w
-    assert "08:20 開盤前定案" in w and "18:30、22:00、06:00" in w
+    assert "08:20 開盤前更新" in w and "18:30、22:00、06:00" in w
 
 
 def test_login_cta_debounce_keeps_oauth_contract():
     w = _lw()
-    assert "window.lwGo" in w and "lwGo(this)" in w
+    assert "window.lwGo" in w and "lwGo(this,event)" in w
     assert "location.href='/auth/google'" in w and 'href="/auth/google"' in w
+    assert "if(window._lwPending)return false" in w                       # 鍵盤 Enter 也不會重送
     assert "pageshow" in w
     assert "使用 Google 帳號登入" in w
 
@@ -43,13 +44,15 @@ def test_funnel_real_numbers_and_zero_state():
     w = _lw()
     for k in ("universe", "examined", "passed", "found", "sent"):
         assert f"stage('{k}'" in w
-    assert "條件不會為了湊數而放寬" in w                       # 0 檔照實說明
+    assert "本次無符合全部條件的正式訊號" in w                  # 0 檔照實說明
+    assert "避免和另一批掃描混用" in w                          # 五個階段必須同一批
     assert "lw-sig" not in w and "lw-blur" not in w and "🔒" not in w   # 不再用鎖頭＋模糊表格
 
 
 def test_index_identity_and_dates():
     w = _lw()
     assert "d.name!=='TAIEX'" in w                              # 備援指數不冒充加權指數
+    assert "d<_ixDate" in w                                     # 較舊的資料不覆蓋較新的
     assert "最近可用快照" in w                                  # 盤中只說是快照，不宣稱即時
 
 
@@ -57,18 +60,34 @@ def test_risk_and_track_disclosures():
     w = _lw()
     assert "跳空、滑價與交易成本" in w and "最多虧多少" not in w
     assert "不代表任何使用者的實際成交或報酬" in w and "包含虧損" in w
-    assert "期間 ${String(eq[0].d).slice(0,10)}" in w           # 期間由真實日期推得
+    assert "統計期間" in w and "isoD(eq[0].d)" in w              # 期間由真實日期推得
+    assert "/^\\d{4}-\\d{2}-\\d{2}$/.test(m)" in w                  # 只接受完整日期，避免不安全插值
     assert "不構成個人化投資建議" in w
 
 
 def test_accessibility_and_motion():
     w = _lw()
     assert "c.inert=true" in w and "data-lw-inert" in w          # 背後儀表板不可被 Tab／讀屏器讀到
-    assert "prefers-reduced-motion:reduce" in w and ":focus-visible" in w
+    assert "prefers-reduced-motion:no-preference" in w and "prefers-reduced-motion: reduce" in w and ":focus-visible" in w
     assert 'aria-label="頁內導覽"' in w and "<main" in w and "<footer" in w
+    assert "跳到主要內容" in w and "t.focus({preventScroll:true})" in w   # 跳轉後焦點跟著移動
+    assert "Promise.allSettled([pPulse,pSum]).then(lwFin)" in w
 
 
 def test_no_template_tells():
     w = _lw()
     for bad in ("FEATURES", "HOW IT WORKS", "TRACK RECORD", "lw-flow", "lw-fl-pause"):
         assert bad not in w
+
+
+def test_public_summary_same_scan_run():
+    import os as _os
+    src = open(_os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "app.py"), encoding="utf-8").read()
+    i = src.index("def api_public_summary")
+    blk = src[i:i + 2200]
+    assert 'x.get("run_id") == rid' in blk and '"run_id_matched"' in blk
+
+
+def test_page_title_matches_positioning():
+    s = _dash()
+    assert "<title>台股波段｜盤前研究</title>" in s and "智慧交易系統</title>" not in s

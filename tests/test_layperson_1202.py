@@ -8,9 +8,9 @@ SRC = open(os.path.join(os.path.dirname(__file__), "..", "templates", "dashboard
 
 def test_landing_zero_and_risk_semantics():
     # 2026-12-02 未登入首頁重做：0 檔照實說明；風險試算改稱「單筆風險預算」並揭露跳空滑價；手機保留「先看最近一次掃描」
-    assert "條件不會為了湊數而放寬" in SRC
-    assert "單筆風險預算約" in SRC and "最多虧多少" not in SRC
-    assert '<a class="lp-tl" href="#lp-brief">先看最近一次掃描</a>' in SRC
+    assert "本次無符合全部條件的正式訊號" in SRC
+    assert "作為單筆風險預算" in SRC and "最多虧多少" not in SRC
+    assert 'href="#lp-brief" id="lp-mini">查看公開掃描摘要</a>' in SRC
 
 
 def test_status_wording_consistent():
