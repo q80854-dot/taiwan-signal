@@ -1612,6 +1612,33 @@ def _state_timing_note(seg: dict, total_ms: float):
         pass
 
 
+def _today_final_status(store) -> dict:
+    """★ 2026-12-02 Codex 實作規劃 U2 [10]：總覽「今天正式訊號是否已定案」。只讀兩個完成標記，不對外連線。
+    state：closed（休市）／pending（未到 08:20）／running（08:20～08:59 尚未完成）／done（已定案，sent 檔數，0＝合法零筆）
+          ／missing（09:00 後仍未完成）／unknown（讀不到）。"""
+    try:
+        now = datetime.now(TZ_TAIPEI)
+        today = now.strftime("%Y-%m-%d")
+        try:
+            import freshness
+            trading = bool(freshness.is_trading_day(now))
+        except Exception:
+            trading = None
+        if trading is False:
+            return {"date": today, "state": "closed"}
+        fin = store.get_meta(f"consensus_done:{today}") or store.get_meta(f"scan_slot_done:{today}:0820")
+        if isinstance(fin, dict):
+            sent = fin.get("sent")
+            n = len(sent) if isinstance(sent, list) else (int(sent) if isinstance(sent, (int, float)) else None)
+            return {"date": today, "state": "done", "sent": n, "mode": fin.get("mode"), "at": fin.get("at")}
+        hm = now.hour * 60 + now.minute
+        st = "pending" if hm < 8 * 60 + 20 else ("running" if hm < 9 * 60 else "missing")
+        return {"date": today, "state": st}
+    except Exception as e:
+        logger.warning(f"_today_final_status: {e}")
+        return {"state": "unknown"}
+
+
 @app.route("/api/state")
 def api_state():
     _t_req = _time.time()
@@ -1657,6 +1684,8 @@ def api_state():
         _lap("signals_db_fallback")
         hist, audit = store.get_scan_history(5), store.get_meta("last_scan_audit")
         _lap("history_audit")
+        today_final = _today_final_status(store)
+        _lap("today_final")
         resp = jsonify({
             "version":        SYSTEM["version"],
             "system_name":    SYSTEM["name"],
@@ -1674,6 +1703,7 @@ def api_state():
             "scan_audit":     audit,
             "material_news_count": news_count,
             "material_news_ok":    news_ok,
+            "today_final":         today_final,
             # ★ 2026-11-29 資料源備援總檢查 A7：本次回應期間資料庫有讀取失敗 → 勝率、訊號清單等可能是「讀不到」的假空值
             "db_ok":               store.last_read_error_at < _t_req,
         })
