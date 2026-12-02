@@ -137,7 +137,11 @@ def test_stored_xss_payload_is_data_not_markup(cl):
     cl.post("/api/my/groups", json={"name": payload}, headers=H)
     r = cl.get("/api/my/watchlist")
     assert r.headers["Content-Type"].startswith("application/json")       # JSON 不會被瀏覽器當 HTML 執行
-    html = app_module.app.test_client().get("/").get_data(as_text=True)
+    c = app_module.app.test_client()
+    html = c.get("/").get_data(as_text=True)
+    import re as _re                                                       # 2026-12-02 P2b：主程式拆到 /assets/dash.*.js
+    for src in _re.findall(r'src="(/assets/dash\.[0-9a-f]{12}\.js)"', html):
+        html += c.get(src).get_data(as_text=True)
     assert "const escH=" in html and "safe=(v,fb='—')=>(v===null||v===undefined||v===''||v!==v)?fb:(typeof v==='string'?escH(v):v)" in html
 
 

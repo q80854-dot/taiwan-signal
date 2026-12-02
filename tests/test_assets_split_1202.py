@@ -71,11 +71,11 @@ def test_persist_writes_current_version():
 
 
 def test_index_shell_switch_and_304(client, monkeypatch):
-    monkeypatch.delenv("DASH_SPLIT_SHELL", raising=False)
+    monkeypatch.setenv("DASH_SPLIT_SHELL", "0")
     full = client.get("/")
-    assert full.status_code == 200 and b"/assets/dash." not in full.data           # P2a：預設仍是內嵌版
-    monkeypatch.setenv("DASH_SPLIT_SHELL", "1")
-    r = client.get("/")
+    assert full.status_code == 200 and b"/assets/dash." not in full.data           # 回滾開關：整份內嵌版
+    monkeypatch.delenv("DASH_SPLIT_SHELL")
+    r = client.get("/")                                                             # P2b：預設送殼
     assert r.status_code == 200 and b"/assets/dash." in r.data and len(r.data) < len(full.data) * 0.2
     assert r.headers["Cache-Control"] == "no-cache" and r.headers.get("ETag")
     r2 = client.get("/", headers={"If-None-Match": r.headers["ETag"]})
