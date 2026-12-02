@@ -149,3 +149,16 @@ def test_left_reads_snapshot_once(monkeypatch):
     first, after = run((0, 1600, time.time()))           # 新快照：上限較高
     assert first == fd.BUDGET and after == int(1600 * 0.9)   # 不可混成 1600×0.9 再扣舊的
     monkeypatch.setattr(fd, "_UI_SNAP", None)
+
+
+def test_anonymous_fallback_uses_free_limit(monkeypatch):
+    """token 被拒改走免登入時，不可沿用付費方案上限（Codex 第 12 輪）。"""
+    monkeypatch.setattr(fd, "TOKEN", "x")
+    _set_ui(monkeypatch, 0, 1600)
+    monkeypatch.setattr(fd, "_calls", fd.deque([time.time()] * fd.ANON_BUDGET))
+    monkeypatch.setattr(fd, "_token_bad_until", time.time() + 600)
+    monkeypatch.setattr(fd, "_cache", {})
+    sent = []
+    monkeypatch.setattr(fd.requests, "get", lambda *a, **k: sent.append(1))
+    r = fd.fm_get("TaiwanStockPER", "2330", "2026-10-01")
+    assert sent == [] and not r.get("ok")

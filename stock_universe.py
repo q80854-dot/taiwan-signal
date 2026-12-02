@@ -361,6 +361,14 @@ def _twse_codes_from_valuation() -> Dict[str, str]:
         return {}
 
 
+def _today_tpe() -> str:
+    try:
+        import realtime
+        return realtime.now_tpe().strftime("%Y-%m-%d")
+    except Exception:
+        return ""
+
+
 def _twse_list_from_mis() -> List[Dict]:
     """最後備援：以 BWIBBU_ALL 取得上市代號，再用證交所 MIS 官方報價補價（盤中即時、盤後定案，
     MIS 線上實測從 Render 可達）。讓上市在清單裡不消失，排行榜／個股查詢／法人板塊圖都能恢復。
@@ -397,7 +405,8 @@ def _twse_list_from_mis() -> List[Dict]:
             "change": chg, "change_pct": chg_pct, "sector": "", "is_etf": _is_etf_code(code),
             "size_cat": "", "scan_priority": 9, "quote_date": q.get("date"),
             # 只有昨收、今天尚未成交：close 只是參考價，標示出來給顯示用（選股不讀這個欄位；Codex #291 第 8 輪）
-            **({} if traded else {"no_trade_today": True}),
+            # 只有「今天」的報價才標尚無成交；沿用到隔天的舊列不可被說成今天（Codex #291 第 12 輪）
+            **({"no_trade_today": True} if (not traded and q.get("date") == _today_tpe()) else {}),
         })
     logger.info(f"上市清單（估值代號＋MIS 官方報價備援）：{len(out)} 檔")
     return out

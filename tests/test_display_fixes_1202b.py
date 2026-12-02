@@ -25,7 +25,7 @@ def test_no_raw_percent_suffix_on_helpers():
 
 def test_no_trade_header_and_limit_date():
     assert "今日尚無成交 · 參考價（昨收）" in SRC and "當日無成交" in SRC
-    assert "const ch=info.no_trade_today||info.close==null?null:" in SRC
+    assert "const ch=info.no_trade_today||info.no_trade_date||info.close==null?null:" in SRC
     assert "交易所即時報價沒有提供漲跌停價" in SRC and " 盤）</small>" in SRC
 
 
@@ -135,9 +135,10 @@ def test_frontend_no_open_high_low_when_no_trade():
 def test_mis_fallback_list_marks_reference_price(monkeypatch):
     import stock_universe as su, realtime
     monkeypatch.setattr(su, "_twse_codes_from_valuation", lambda: {"2330": "台積電", "2317": "鴻海"})
+    d = _today()
     monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {
-        "2330": {"price": None, "prev_close": 101.0, "date": "2026-12-02"},
-        "2317": {"price": 150.0, "prev_close": 149.0, "date": "2026-12-02"}})
+        "2330": {"price": None, "prev_close": 101.0, "date": d},
+        "2317": {"price": 150.0, "prev_close": 149.0, "date": d}})
     rows = {r["code"]: r for r in su._twse_list_from_mis()}
     assert rows["2330"]["no_trade_today"] is True and rows["2330"]["change"] is None
     assert "no_trade_today" not in rows["2317"]
@@ -209,3 +210,17 @@ def test_screener_skips_missing_values(monkeypatch):
     assert [s["code"] for s in su.screen_universe({"min_price": 10})] == ["2", "3"]
     assert [s["code"] for s in su.screen_universe({"max_price": 100})] == ["2", "3"]
     assert [s["code"] for s in su.screen_universe({"min_volume_lots": 200})] == ["1", "3"]
+
+
+def test_mis_fallback_old_row_not_marked_today(monkeypatch):
+    import stock_universe as su, realtime
+    monkeypatch.setattr(su, "_twse_codes_from_valuation", lambda: {"2330": "台積電"})
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"price": None, "prev_close": 100.0, "date": "2000-01-03"}})
+    assert "no_trade_today" not in su._twse_list_from_mis()[0]
+
+
+def test_old_no_trade_row_labelled_with_its_date(monkeypatch):
+    info = dict(BASE, close=100.0, change=None, change_pct=None, quote_date="2026-12-01", no_trade_today=True)
+    inf = _instrument(monkeypatch, info, None, None)
+    assert inf["no_trade_today"] is False and inf["no_trade_date"] == "2026-12-01"
+    assert "info.no_trade_date?`${v5E(String(info.no_trade_date).slice(5)" in SRC

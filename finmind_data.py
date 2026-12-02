@@ -37,6 +37,7 @@ BASE = "https://api.finmindtrade.com/api/v4/data"
 TOKEN = os.environ.get("FINMIND_TOKEN", "").strip()
 HOURLY_LIMIT = 600 if TOKEN else 300
 BUDGET = int(HOURLY_LIMIT * 0.9)            # 留 10% 給排程與意外
+ANON_BUDGET = int(300 * 0.9)                 # 免登入（不帶 token）的官方上限 300 次／時，同樣留 10%
 _calls: deque = deque()                     # 最近一小時每次對外請求的時間
 _lock = threading.Lock()
 _cache: Dict[tuple, dict] = {}
@@ -424,6 +425,9 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
                     return fallback("本小時 FinMind 額度保留給選股掃描，研究頁先用快取／官方資料")
                 if _left_locked() <= 0:                                  # 檢查與記帳在同一鎖內（含每次認證重試）
                     return fallback("本小時 FinMind 額度已用到保護線，改用快取")
+                if mode == "anon" and TOKEN and len(_calls) >= ANON_BUDGET:
+                    # token 被拒改走免登入：免登入只有 300 次／時，不可沿用付費方案的上限（Codex #291 第 12 輪）
+                    return fallback(last if token_denied else "本小時免登入額度已用到保護線，改用快取")
                 _calls.append(time.time())
             _calls_persist()
             _stats["calls"] += 1

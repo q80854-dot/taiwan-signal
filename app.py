@@ -4268,6 +4268,9 @@ def api_instrument(ticker: str):
         _inf = out.get("info") or {}
         _q = realtime.get_quote(code, _inf.get("market"))
         _qd0 = _inf.get("quote_date") or ""
+        if _inf.get("no_trade_today") and _qd0 != realtime.now_tpe().strftime("%Y-%m-%d"):
+            # 「今日尚無成交」只對今天成立；較早日期的列改標「那一天無成交」，價格仍只是參考價（Codex 第 12 輪）
+            _inf.update({"no_trade_today": False, "no_trade_date": _qd0 or None})
         # 同一天但頁首沒有有效成交（價格空白、或掛牌表標未成交）時，已選出的成交報價也要接手（Codex #291 第 7 輪）
         _hdr_empty = bool(_inf) and (_inf.get("close") is None or _inf.get("no_trade_today") or (
             _inf.get("from_master") and not _inf.get("traded_on_quote_date")))
@@ -4277,7 +4280,7 @@ def api_instrument(ticker: str):
                          "volume_lots": _q.get("volume_lots"),   # MIS 沒給量就留空，不沿用前一天的量（Codex 最終審查）
                          "quote_date": _q["date"], "quote_time": _q.get("time"), "quote_source": _q.get("source"),
                          "live": bool(_q.get("live")), "from_master": False, "traded_on_quote_date": True,
-                         "no_trade_today": False, "quote_applied": True})
+                         "no_trade_today": False, "no_trade_date": None, "quote_applied": True})
             _mis_applied = True
         elif (_q and _inf and _q.get("price") is None and _q.get("date") == realtime.now_tpe().strftime("%Y-%m-%d")
               and (_q["date"] > _qd0 or (_q["date"] == _qd0 and _hdr_empty))):
@@ -4285,7 +4288,7 @@ def api_instrument(ticker: str):
             # 價格只當參考價（昨收）顯示，漲跌留空
             # 日期標成 MIS 今天；價格是 MIS 給的昨收（參考價，沒有就留空）；今天沒有開高低，不沿用更早那天的（Codex 第 5 輪）
             _inf["official"] = {k: _inf.get(k) for k in ("close", "change_pct", "volume_lots", "quote_date")}
-            _inf.update({"no_trade_today": True, "change": None, "change_pct": None, "volume_lots": 0,
+            _inf.update({"no_trade_today": True, "no_trade_date": None, "change": None, "change_pct": None, "volume_lots": 0,
                          # MIS 沒給昨收時，只保留「同一天」已確認的參考價（清單已標尚無成交）；其他情況留空
                          "close": _q.get("prev_close") or (_inf.get("close") if (_inf.get("no_trade_today") and _qd0 == _q["date"]) else None),
                          "quote_date": _q["date"],
@@ -4316,7 +4319,7 @@ def api_instrument(ticker: str):
                              "open": _ob["open"], "high": _ob["high"], "low": _ob["low"],
                              "volume_lots": _ob["volume_lots"], "quote_date": _ob["date"],
                              "quote_source": "證交所／櫃買官方日行情（經 FinMind）", "live": False, "header_official": True, "quote_time": None,
-                             "from_master": False, "traded_on_quote_date": True, "no_trade_today": False,
+                             "from_master": False, "traded_on_quote_date": True, "no_trade_today": False, "no_trade_date": None,
                              "quote_applied": False})
     except Exception as e:
         logger.warning(f"latest_official_bar {code}: {e}")
