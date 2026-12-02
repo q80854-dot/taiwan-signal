@@ -997,6 +997,9 @@ class TWScanEngine:
                 f"本次只取分數最高的 {len(final_signals)} 檔，其餘留到下次未平倉數降低後再掃"
             )
 
+        # ★ 2026-12-02 Codex 實作規劃：執行權確認要在 shadow.mark_sent 之前，否則失去執行權時影子資料仍被標成「已發」
+        if not self._lease_fence(f"{self._slot} 掃描"):
+            final_signals = []
         try:
             import shadow
             shadow.mark_sent([x.get("ticker") for x in final_signals], bar_date=self._exp_bar_date)
@@ -1054,7 +1057,7 @@ class TWScanEngine:
             except Exception as e:
                 logger.warning(f"寫回 last_scan_at 失敗（不影響本次掃描結果）: {e}")
 
-        if not self._lease_fence(f"{self._slot} 掃描"):
+        if final_signals and not self._lease_fence(f"{self._slot} 掃描（寫入前）"):
             final_signals = []
         final_signals = self._persist_final_signals(final_signals)
         self._sel_mark(final_signals, "db_unsaved")
