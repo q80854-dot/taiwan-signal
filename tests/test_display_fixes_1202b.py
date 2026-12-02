@@ -311,3 +311,35 @@ def test_instrument_ref_price_row_not_shown_as_close(monkeypatch):
     info = dict(BASE, close=100.0, change=None, change_pct=None, quote_date=_today(), price_is_ref=True, volume_lots=1200)
     inf = _instrument(monkeypatch, info, None, None)
     assert inf["close"] is None
+
+
+def test_overview_margins_use_single_quarter_and_financial_template():
+    """第三方 H1／M3：總覽毛利率優先用單季並寫明口徑；金融業不顯示毛利、金控銀行改稱稅前淨利率。"""
+    assert "pq.gross_margin_pct_single_q" in SRC and "'單季':'年初累計'" in SRC
+    assert "不適用（金融業無毛利）" in SRC and "pre?'稅前淨利率':'營業利益率'" in SRC
+    assert "_finNoGm=['bd','fh','basi'].includes(" in SRC and "今年累計營收年增" not in SRC and "年 1～" in SRC
+
+
+def test_index_1m_axis_uses_dates():
+    assert "if(_ms.length<3&&pts.length>2){" in SRC
+
+
+def test_overview_margin_labels_behaviour():
+    """實際執行總覽毛利率片段：單季、累計、Q1、金控、空資料（獨立審查 #292）。"""
+    a = SRC.index("${(()=>{/* 第三方 H1")
+    b = SRC.index("})()}", a) + len("})()}")
+    body = SRC[a + 2:b - 1]                      # 去掉外層 ${ }
+    helpers = "\n".join([_fn("v5F"), re.search(r"const v5S=[^\n]*", SRC).group(0),
+                         re.search(r"const v5SP=.*?;\n", SRC).group(0)])
+    js = helpers + "\nconst v5E=x=>String(x);\nconst run=pq=>" + body + ";\nconsole.log(JSON.stringify([" + ",".join([
+        "run({period:'2026Q3',gross_margin_pct:40,gross_margin_pct_single_q:45,operating_margin_pct:20,operating_margin_pct_single_q:22})",
+        "run({period:'2026Q3',gross_margin_pct:40,operating_margin_pct:20})",
+        "run({period:'2026Q1',gross_margin_pct:40,operating_margin_pct:20})",
+        "run({period:'2026Q3',industry_type:'fh',operating_margin_pct:30})",
+        "run({})"]) + "]));"
+    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    assert "2026Q3 單季" in out[0] and "45.0%" in out[0] and "22.0%" in out[0]
+    assert "2026Q3 年初累計" in out[1] and "40.0%" in out[1]
+    assert "2026Q1 單季" in out[2]
+    assert "不適用（金融業無毛利）" in out[3] and "稅前淨利率" in out[3]
+    assert "年初累計" not in out[4] and "單季" not in out[4]
