@@ -3243,7 +3243,7 @@ def api_market_rankings():
     全部由 build_full_universe() 既有快取算出，不額外打外部 API。"""
     try:
         from stock_universe import build_live_universe, get_universe_data_meta, dominant_quote_date
-        uni0 = [s for s in build_live_universe() if s.get("close")]
+        uni0 = [s for s in build_live_universe() if s.get("close") and not s.get("no_trade_today")]   # 參考價（昨收）不上今天的榜
         out = {}
         # 2026-12-02（第三方審查／Codex 根因 2）：每個市場只用「多數股票所在的那個交易日」，
         # 不再把 12/01 的上市與 12/02 的上櫃混在一起、再貼一個全市場最大日期當標題
@@ -3277,7 +3277,7 @@ def api_market_rankings():
                          "share": round(sum((s.get("close") or 0) * (s.get("volume_lots") or 0) for s in L) / tot * 100, 1),
                          "leader": {"code": lead["code"], "name": lead["name"], "chg": lead["change_pct"]}})
         heat.sort(key=lambda x: -x["avg"])
-        same = mk_date.get("TSE") == mk_date.get("OTC")
+        same = bool(mk_date.get("TSE")) and mk_date.get("TSE") == mk_date.get("OTC")   # 兩邊日期都不明也不算同日
         if not same:
             heat = []          # 產業熱度跨上市櫃計算；兩市場不同日時不混算
         return jsonify({"date": mk_date.get("TSE") if same else None, "dates": mk_date, "dates_mismatch": not same,
@@ -4130,7 +4130,7 @@ def api_instrument(ticker: str):
                 _inf.update({"close": _ob["close"], "change": _ob["change"], "change_pct": _ob["change_pct"],
                              "open": _ob["open"], "high": _ob["high"], "low": _ob["low"],
                              "volume_lots": _ob["volume_lots"], "quote_date": _ob["date"],
-                             "quote_source": "證交所／櫃買官方日行情（經 FinMind）", "live": False,
+                             "quote_source": "證交所／櫃買官方日行情（經 FinMind）", "live": False, "header_official": True,
                              "from_master": False, "traded_on_quote_date": True})
     except Exception as e:
         logger.warning(f"latest_official_bar {code}: {e}")

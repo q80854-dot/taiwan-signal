@@ -1284,10 +1284,16 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
             s2["volume_lots"] = vol or 0
             if len(q) > 6:                      # MIS 給的當日漲跌停價，判斷漲跌停最準
                 s2["limit_up_px"], s2["limit_down_px"] = q[5], q[6]
-        else:                                   # 今日尚無成交
+        elif price:                             # 有成交價但缺昨收：成交價與量照實保留，只有漲跌留空（Codex 第 2 輪）
+            s2["close"] = price
+            s2["change"] = None
+            s2["change_pct"] = None
+            s2["volume_lots"] = vol if vol is not None else None
+        else:                                   # 今日尚無成交：close 只是參考價（昨收），另標示
             s2["close"] = prev or s2.get("close")
             s2["change_pct"] = None
             s2["volume_lots"] = 0
+            s2["no_trade_today"] = True
         out.append(s2)
     return out
 

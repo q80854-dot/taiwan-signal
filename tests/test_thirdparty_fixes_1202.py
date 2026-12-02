@@ -72,7 +72,7 @@ def test_v5_prev_close_same_day_basis():
     s = _dash()
     i = s.index("const _sq=q.date&&q.date===info.quote_date")
     blk = s[i:i + 600]
-    assert "info.close-info.change" in blk and "o.closes[_bi-1]" in blk
+    assert "info.close-info.change" in blk and "!info.header_official" in blk and "o.closes[_bi-1]" not in blk   # 不退到還原 K 線
     assert "const prev=q.prev_close??(n>1?o.closes[n-2]:null)" not in s   # 不再拿日期不明的倒數第二根
     assert "amp=prev>0&&HI!=null&&LO!=null" in s
     assert '<div class="o-stat">最高<b class="${prev>0&&HI!=null?v5C(HI-prev)' in s   # 個股頁最高／最低依昨收上色，不再寫死紅綠
@@ -203,9 +203,9 @@ def test_breadth_unknown_date_not_summed(monkeypatch):
 def test_frontend_final_review_fixes():
     s = _dash()
     assert "(rk&&rk.dates_mismatch)?[...((M.TSE||{}).value||[]).slice(0,5)" in s   # 跨日不混排
-    assert "_x6.secAll)?5:ss.length" in s                                          # 手機「顯示全部」真的會出現
+    assert "_x6.secAll?ss.length:(sb9Mobile()?5:10)" in s                                          # 手機「顯示全部」真的會出現
     assert "if(!arr||!dates||!dates.length||!arr.length)return null" in s           # 無日 K 不中斷
-    assert "setUTCMonth(from.getUTCMonth()-months)" in s                             # 不受台灣時區影響
+    assert "function v3MonthsBack(iso,months)" in s and "Math.min(d.getUTCDate(),dim)" in s   # UTC、月底夾值
     assert "if(!r.ok)throw new Error('HTTP '+r.status)" in s and "!Array.isArray(fm.failed)" in s
     assert "${d.advancers??'—'}" in s
 
