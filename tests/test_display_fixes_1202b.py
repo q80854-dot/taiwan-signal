@@ -71,6 +71,14 @@ BASE = {"code": "2330", "name": "台積電", "market": "TSE", "close": 100.0, "c
 def test_instrument_intraday_no_trade_with_prev_close(monkeypatch):
     inf = _instrument(monkeypatch, BASE, {"price": None, "prev_close": 101.0, "date": _today()}, None)
     assert inf["no_trade_today"] is True and inf["close"] == 101.0 and inf["change"] is None and inf["change_pct"] is None
+    assert inf["quote_date"] == _today() and inf.get("open") is None and inf.get("high") is None   # 不掛在更早的日期、不沿用舊開高低
+
+
+def test_instrument_same_day_official_trade_replaces_intraday_no_trade(monkeypatch):
+    d = _today()
+    bar = {"date": d, "close": 103.0, "change": 2.0, "change_pct": 1.98, "open": 101, "high": 104, "low": 100, "volume_lots": 9}
+    inf = _instrument(monkeypatch, BASE, {"price": None, "prev_close": 101.0, "date": d}, bar)
+    assert inf["close"] == 103.0 and not inf.get("no_trade_today") and inf["open"] == 101
 
 
 def test_instrument_no_prev_close_does_not_use_older_official_close(monkeypatch):
@@ -78,7 +86,7 @@ def test_instrument_no_prev_close_does_not_use_older_official_close(monkeypatch)
     bar = {"date": "2026-11-30", "close": 100.0, "change": 1.0, "change_pct": 1.0, "open": 99, "high": 101, "low": 98,
            "volume_lots": 10}
     inf = _instrument(monkeypatch, BASE, {"price": None, "prev_close": None, "date": _today()}, bar)
-    assert inf["no_trade_today"] is True and inf["close"] is None and inf["quote_date"] == "2026-11-27"
+    assert inf["no_trade_today"] is True and inf["close"] is None and inf["quote_date"] == _today()
 
 
 def test_instrument_same_day_official_trade_replaces_master_no_trade(monkeypatch):

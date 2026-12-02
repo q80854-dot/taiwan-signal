@@ -244,7 +244,11 @@ def _official_left():
 def _budget_cap() -> int:
     """本小時可用上限：官方回報的方案上限（付費方案可能高於預設 600）×90%；查不到就用預設。"""
     snap = _snap()
-    return int(snap[1] * 0.9) if snap else BUDGET
+    if snap:
+        return int(snap[1] * 0.9)
+    old = _UI_SNAP if TOKEN else None
+    # 快照過期（舊用量已不計）：曾確認過的官方上限若比預設低，仍以較低者為準，不因查不到就放寬（Codex 第 5 輪）
+    return min(BUDGET, int(old[1] * 0.9)) if old else BUDGET
 
 
 def _left_locked() -> int:

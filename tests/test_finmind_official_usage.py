@@ -107,3 +107,12 @@ def test_calls_during_refresh_are_deducted_and_bool_rejected(monkeypatch):
     monkeypatch.setattr(fd.requests, "get", lambda *a, **k: R({"user_count": False, "api_request_limit": True}))
     fd._refresh_official_usage()
     assert fd._UI_SNAP == good and fd._UI["error"]
+
+
+def test_expired_snapshot_keeps_lower_known_limit(monkeypatch):
+    """快照過期後舊用量不計，但曾確認的較低官方上限仍採用（Codex 第 5 輪）。"""
+    monkeypatch.setattr(fd, "_calls", fd.deque())
+    _set_ui(monkeypatch, 200, 300, at=time.time() - 3700)
+    assert fd.budget_left() == int(300 * 0.9)
+    _set_ui(monkeypatch, 200, 1600, at=time.time() - 3700)   # 較高的上限過期後不再沿用，回到預設
+    assert fd.budget_left() == fd.BUDGET
