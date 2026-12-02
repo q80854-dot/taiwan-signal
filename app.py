@@ -4082,7 +4082,7 @@ def api_instrument(ticker: str):
             _inf.update({"close": _q["price"], "change_pct": _q.get("change_pct"), "change": _q.get("change"),
                          "volume_lots": _q.get("volume_lots") if _q.get("volume_lots") is not None else _inf.get("volume_lots"),
                          "quote_date": _q["date"], "quote_time": _q.get("time"), "quote_source": _q.get("source"),
-                         "live": bool(_q.get("live"))})
+                         "live": bool(_q.get("live")), "from_master": False, "traded_on_quote_date": True})
         out["quote"] = _q
     except Exception as e:
         out["quote_error"] = str(e)
@@ -4325,6 +4325,20 @@ def api_instrument(ticker: str):
         out["material_news"] = []; out["material_news_error"] = str(e)
         out["material_news_coverage"] = {"covered": False, "market": None,
                                          "note": "重大訊息查核失敗，暫列未涵蓋(unknown)"}
+    try:
+        # ★ 2026-12-02：個股頁「公告」改用重大訊息完整存檔（上市＋上櫃、所有公告、近 30 天），
+        # 原本的 material_news 只有「命中負面關鍵字的上市公告」，上櫃與一般公告永遠空白卻顯示「沒有公告」。
+        import material_news as _mn
+        _st = _mn.status() or {}
+        _poll = (_st.get("last_poll") or {}).get("ok") or {}
+        _mk = "上櫃" if t.upper().endswith(".TWO") else "上市"
+        out["announcements"] = {
+            "items": [{"date": r.get("date"), "time": r.get("time"), "subject": r.get("subject"),
+                       "category": r.get("category"), "level": r.get("level")}
+                      for r in _mn.query([code], days=30, limit=30)],
+            "ok": bool(_poll.get(_mk)), "market": _mk, "since": _st.get("archive_since"), "days": 30}
+    except Exception as e:
+        out["announcements"] = {"items": [], "ok": False, "error": type(e).__name__}
     # ★ 2026-10-11：個股研究延伸資料（使用者要求）——公司概況、外資（機構）持股比率、
     # 集保股權分散（大戶／散戶）、技術指標白話解讀。逐項優雅降級，缺就不顯示。
     # （2026-10-15：以上四項與個股新聞已於前面並行送出，這裡只取回結果。）

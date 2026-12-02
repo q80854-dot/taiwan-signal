@@ -523,7 +523,9 @@ def _collect_stock_facts(code: str) -> dict:
         info = {}
     f["name"] = info.get("name", "") or ""
     if info:
-        f["fields"]["基本資料"] = {k: info.get(k) for k in ("name", "sector", "market", "close", "change_pct") if info.get(k) is not None}
+        # 價格一定帶上官方行情日期（Codex 2026-12-02：不可只有收盤價、沒有日期）
+        f["fields"]["基本資料"] = {k: info.get(k) for k in ("name", "sector", "market", "close", "change_pct", "quote_date")
+                                 if info.get(k) is not None}
 
     import fundamentals as fd
     val = g(lambda: fd.fetch_valuation_map().get(code)) or {}

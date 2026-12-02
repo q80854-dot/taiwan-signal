@@ -24,7 +24,7 @@ def test_b1_defer_refresh_while_user_busy():
         assert k in busy, k
     assert "a.id!=='gs-in'||a.value" in busy           # 空白的搜尋框不算正在打字（不然永遠不更新）
     fs = _fn(s, "async function fetchState(){")
-    assert "_ui.rendered&&userBusy()" in fs and "_applyState(_state)" in fs
+    assert "_ui.rendered&&userBusy()" in fs and "_applyState(d)" in fs
     fl = _fn(s, "function _flushPending(){")
     assert "60000" in fl                                # 最多延後 60 秒，不會永遠不更新
 

@@ -1271,6 +1271,10 @@ def get_profitability_quality(code: str, include_otc: bool = False) -> Optional[
     # fund_score、shadow）不帶 include_otc → 行為與原本完全相同；只有個股頁顯示、AI 整理帶 include_otc=True。
     if not info and include_otc:
         info = fetch_profitability_quality_map_otc().get(code)
+        if info:
+            # 上櫃顯示用：只回當期水準，不讀寫共用的季度快照（那份快照也給上市評分反推單季用；
+            # 轉板股若混入上櫃期間的快照會間接改變策略輸入——Codex 2026-12-02 第 2 輪）
+            return dict(info, gross_margin_chg=None, operating_margin_chg=None)
     if not info:
         return None
     if not include_otc and str(info.get("source", "")).startswith("tpex_openapi"):

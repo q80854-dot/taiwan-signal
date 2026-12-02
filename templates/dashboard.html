@@ -6365,9 +6365,13 @@ function v5TabOv(){
   const hist=d.signal_history||[];
   const hC=v5Card('o-c7','本檔歷史訊號',`近 180 天 ${hist.length} 筆`,hist.length?`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>訊號日</th><th>方向</th><th>評分</th><th>當時價格</th><th>結果</th></tr></thead><tbody>${hist.map(h=>`<tr><td class="o-mono">${v5E((h.generated_at||'').slice(0,10))}</td><td><span class="o-tag solid-${h.direction==='buy'?'up':'dn'}">${h.direction==='buy'?'多':'空'}</span></td><td>${v5E(h.score)}</td><td>${v5F(h.current_price)}</td><td style="color:var(--t3)">${v5E(({tp1:'達目標 1',tp2:'達目標 2',tp3:'達目標 3',sl:'停損',expired:'到期出場',pending:'追蹤中'})[h.result]||h.result||'—')}</td></tr>`).join('')}</tbody></table></div>`:v5Empty('近 180 天沒有訊號','這檔股票近期未觸發系統的波段訊號。'),`<span class="o-lk" onclick="go('backtest')">回測細節 →</span>`);
   // 新聞與公告
-  const nk=_v5.news||'all',ann=(d.material_news||[]).map(n=>({k:'公告',kc:'warn',t:n.subject,s:n.date})),nw=((fm&&fm.news&&fm.news.items)||[]).map(n=>({k:'新聞',kc:'',t:n.title,s:(n.date||'')+' · '+(n.source||''),u:n.link}));
+  const _an=d.announcements||null,nk=_v5.news||'all',ann=(_an?_an.items:(d.material_news||[])).map(n=>({k:n.category||'公告',kc:(!_an||n.level==='high')?'warn':'',t:n.subject,s:(n.date||'')+(n.time?' '+String(n.time).slice(0,5):'')})),nw=((fm&&fm.news&&fm.news.items)||[]).map(n=>({k:'新聞',kc:'',t:n.title,s:(n.date||'')+' · '+(n.source||''),u:n.link}));
   const nl=(nk==='ann'?ann:nk==='news'?nw:[...ann,...nw]).slice(0,6);
-  const nC=v5Card('o-c5','新聞與公告','重大訊息與近期新聞',nl.length?nl.map(n=>`<div class="o-row2"><span class="o-tag ${n.kc}" style="flex:none">${n.k}</span><span style="flex:1;min-width:0;font:500 13px/19px var(--sans)">${n.u?`<a href="${v5E(n.u)}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none">${v5E(n.t)}</a>`:v5E(n.t)}<span style="display:block;font:400 12px/16px var(--sans);color:var(--t3);margin-top:2px">${v5E(n.s)}</span></span></div>`).join(''):'<div class="o-lbl" style="padding:12px 0">近期沒有公告或新聞</div>',`<div class="o-tabs">${[['all','全部'],['ann','公告'],['news','新聞']].map(([k,n])=>`<button class="tab${k===nk?' on':''}" onclick="_v5.news='${k}';v5Draw()">${n}</button>`).join('')}</div>`);
+  const nC=v5Card('o-c5','新聞與公告',`重大訊息（${_an&&_an.market?v5E(_an.market)+'・':''}近 30 天）與近期新聞`,nl.length?nl.map(n=>`<div class="o-row2"><span class="o-tag ${n.kc}" style="flex:none">${n.k}</span><span style="flex:1;min-width:0;font:500 13px/19px var(--sans)">${n.u?`<a href="${v5E(n.u)}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none">${v5E(n.t)}</a>`:v5E(n.t)}<span style="display:block;font:400 12px/16px var(--sans);color:var(--t3);margin-top:2px">${v5E(n.s)}</span></span></div>`).join(''):`<div class="o-lbl" style="padding:12px 0">${(()=>{const fn=fm&&fm.news;const newsSure=!!(fn&&fn.ok&&fn.complete);const annSure=!!(_an&&_an.ok);
+      /* 2026-12-02（Codex 第 2 輪）：只有「確實查完且為空」才說沒有；新聞查詢失敗／部分日期查不到／還在載入時照實說 */
+      if(nk==='ann')return annSure?`近 ${_an.days||30} 天沒有重大訊息公告`:'重大訊息公告暫時查不到，稍後重新整理會再試';
+      if(nk==='news')return !fm?'新聞載入中…':newsSure?'近 7 天沒有這檔的相關新聞':'新聞有部分日期暫時查不到，稍後重新整理會再試';
+      return (annSure&&newsSure)?'近期沒有公告或新聞':!fm?'新聞載入中…':'目前查到的範圍內沒有公告或新聞，但有部分資料暫時查不到，稍後重新整理會再試';})()}</div>`,`<div class="o-tabs">${[['all','全部'],['ann','公告'],['news','新聞']].map(([k,n])=>`<button class="tab${k===nk?' on':''}" onclick="_v5.news='${k}';v5Draw()">${n}</button>`).join('')}</div>`);
   return score+summ+fund+valC+riskC+tl+hC+nC;
 }
 function v5TabTech(){
@@ -6457,11 +6461,11 @@ function v5TabFin(){
   const kpiC=v5Card('o-c12','財務指標',`${v5E(lv('eps').period||inc.date||'')} · 最新一季`,`<div class="r-8">${kp.map(([n,v,c])=>`<div class="o-inset"><div class="o-stat">${n}<b>${v}</b>${c!=null?`<span class="${v5C(c)}" style="font-size:11px">年增 ${v5S(c,1)} pt</span>`:''}</div></div>`).join('')}</div>`,'<span class="o-tag">資料來源 FinMind</span>');
   const ms=(rv.months||[]).slice(-12),rmx=Math.max(1,...ms.map(m=>m.revenue||0)),last=ms[ms.length-1]||{};
   const revC=v5Card('o-c6','月營收','億元 · 柱上為年增率',ms.length?`<div style="display:flex;flex-direction:column;gap:16px"><div style="display:flex;gap:6px;height:170px;align-items:flex-end">${ms.map(m=>`<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0" title="${v5E(m.ym)} ${v5F(m.revenue/1e8,0)} 億"><span class="o-mono ${v5C(m.yoy)}" style="font-size:9px">${m.yoy!=null?v5S(m.yoy,0)+'%':''}</span><i style="display:block;width:100%;height:${(m.revenue/rmx*130).toFixed(0)}px;border-radius:4px 4px 2px 2px;background:${m===last?'var(--acc)':'var(--s3)'}"></i><span style="font-size:10px;color:var(--t3)">${+m.ym.slice(5)}月</span></div>`).join('')}</div>
-    <div class="o-inset" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px"><div class="o-stat">${+String(last.ym||'').slice(5)||''} 月營收<b>${v5F((last.revenue||0)/1e8,0)} 億</b></div><div class="o-stat">月增<b class="${v5C(last.mom)}">${v5S(last.mom,1)}%</b></div><div class="o-stat">年增<b class="${v5C(last.yoy)}">${v5S(last.yoy,1)}%</b></div><div class="o-stat">累計年增<b class="${v5C(rv.ytd_yoy)}">${v5S(rv.ytd_yoy,1)}%</b></div></div></div>`:v5Empty('沒有月營收資料',''));
+    <div class="o-inset" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px"><div class="o-stat">${+String(last.ym||'').slice(5)||''} 月營收<b>${last.revenue==null?'—':v5F(last.revenue/1e8,0)+' 億'}</b></div><div class="o-stat">月增<b class="${v5C(last.mom)}">${v5S(last.mom,1)}%</b></div><div class="o-stat">年增<b class="${v5C(last.yoy)}">${v5S(last.yoy,1)}%</b></div><div class="o-stat">累計年增<b class="${v5C(rv.ytd_yoy)}">${v5S(rv.ytd_yoy,1)}%</b></div></div></div>`:v5Empty('沒有月營收資料',''));
   const pmx=Math.max(1,...q.flatMap(x=>[x.gross,x.op,x.net].map(v=>Math.abs(+v||0)))),ql=x=>x.date?x.date.slice(2,4)+'Q'+Math.ceil(+x.date.slice(5,7)/3):'';
   const lq=q[q.length-1]||{},pq=q[q.length-2]||{};
-  const profC=v5Card('o-c6','每季獲利',`億元 · 近 ${q.length} 季`,q.length?`<div style="display:flex;flex-direction:column;gap:16px"><div style="display:flex;gap:10px;height:170px;align-items:flex-end">${q.map(x=>`<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0"><div style="display:flex;gap:2px;align-items:flex-end;width:100%;height:150px">${[['gross','var(--s3)'],['op','#9a86ec'],['net','var(--acc)']].map(([kk,c])=>`<i style="flex:1;height:${Math.min(150,Math.max(0,(x[kk]||0)/pmx*150)).toFixed(0)}px;border-radius:3px 3px 1px 1px;background:${c}" title="${kk} ${v5F((x[kk]||0)/1e8,0)} 億"></i>`).join('')}</div><span style="font-size:10px;color:var(--t3)">${ql(x)}</span></div>`).join('')}</div>
-    <div class="o-inset" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px"><div class="o-stat">${ql(lq)} 稅後淨利<b>${v5F((lq.net||0)/1e8,0)} 億</b></div><div class="o-stat">季增<b class="${v5C(pq.net?lq.net/pq.net-1:null)}">${pq.net?v5S((lq.net/pq.net-1)*100,1)+'%':'—'}</b></div><div class="o-stat">EPS 年增<b class="${v5C(lq.eps_yoy)}">${v5S(lq.eps_yoy,1)}%</b></div><div class="o-stat">${ql(lq)} EPS<b>${v5F(lq.eps,2)} 元</b></div></div></div>`:v5Empty('沒有季報資料',''),
+  const profC=v5Card('o-c6','每季獲利',`億元 · 近 ${q.length} 季`,q.length?`<div style="display:flex;flex-direction:column;gap:16px"><div style="display:flex;gap:10px;height:170px;align-items:flex-end">${q.map(x=>`<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0"><div style="display:flex;gap:2px;align-items:flex-end;width:100%;height:150px">${[['gross','var(--s3)'],['op','#9a86ec'],['net','var(--acc)']].map(([kk,c])=>`<i style="flex:1;height:${Math.min(150,Math.max(0,(x[kk]||0)/pmx*150)).toFixed(0)}px;border-radius:3px 3px 1px 1px;background:${c}" title="${({gross:'毛利',op:'營業利益',net:'稅後淨利'})[kk]} ${x[kk]==null?'—':v5F(x[kk]/1e8,0)+' 億'}"></i>`).join('')}</div><span style="font-size:10px;color:var(--t3)">${ql(x)}</span></div>`).join('')}</div>
+    <div class="o-inset" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px"><div class="o-stat">${ql(lq)} 稅後淨利<b>${lq.net==null?'—':v5F(lq.net/1e8,0)+' 億'}</b></div><div class="o-stat">季增<b class="${v5C(lq.net!=null&&pq.net>0?lq.net/pq.net-1:null)}">${lq.net!=null&&pq.net>0?v5S((lq.net/pq.net-1)*100,1)+'%':'—'}</b></div><div class="o-stat">EPS 年增<b class="${v5C(lq.eps_yoy)}">${v5S(lq.eps_yoy,1)}%</b></div><div class="o-stat">${ql(lq)} EPS<b>${v5F(lq.eps,2)} 元</b></div></div></div>`:v5Empty('沒有季報資料',''),
     '<span style="display:flex;gap:12px"><span class="o-leg"><i style="height:8px;width:8px;background:var(--s3)"></i>毛利</span><span class="o-leg"><i style="height:8px;width:8px;background:#9a86ec"></i>營業利益</span><span class="o-leg"><i style="height:8px;width:8px;background:var(--acc)"></i>稅後淨利</span></span>');
   /* 2026-12-02：缺值不可顯示成 0（null/1e8 在 JS 會變 0，銀行股的「毛利」原本顯示 0 億）；銀行業營收列標「淨收益」 */
   const d8=v=>v==null?null:v/1e8,pc=(v,dg)=>v==null?'—':v5F(v,dg)+'%',rl=inc.revenue_label||'營業收入';
@@ -6553,7 +6557,7 @@ function v5Render(el,d){
   if(sc.tot!=null)tags.push(`<span class="o-tag r-dk">系統評分 ${sc.tot}</span>`);
   const val=d.valuation||{},pos=hi52>lo52?(info.close-lo52)/(hi52-lo52)*100:null,dg=info.close>=1000?0:2;
   el.innerHTML=`<div class="r-wrap">
-    <header class="r-ph"><div><div class="r-eb">個股研究 · ${v5E((info.quote_date||'').slice(5).replace('-','/'))} ${info.no_trade_today?'最近一次成交':info.live?'盤中':'收盤'} · ${v5E(info.quote_source||'')}</div>${info.no_trade_today?`<div class="o-lbl" style="margin-top:4px">這檔今天還沒有成交（冷門標的常見），價格是 ${v5E(info.quote_date||'')} 最近一次成交的收盤價。</div>`:''}<h1>${v5E(info.name)} <span>${v5E(info.code)}</span></h1></div>
+    <header class="r-ph"><div><div class="r-eb">個股研究 · ${v5E((info.quote_date||'').slice(5).replace('-','/'))} ${info.from_master?'官方日行情':info.live?'盤中':'收盤'} · ${v5E(info.quote_source||'')}</div>${info.from_master?`<div class="o-lbl" style="margin-top:4px">${info.traded_on_quote_date?`這檔今天不在本站即時清單（冷門標的常見），價格是官方 ${v5E(info.quote_date||'')} 日行情的收盤價。`:`官方${info.quote_date?' '+v5E(info.quote_date)+' ':''}日行情顯示這檔當日沒有成交，所以沒有當日收盤價；K 線為過去有成交的日子。`}</div>`:''}<h1>${v5E(info.name)} <span>${v5E(info.code)}</span></h1></div>
       <div class="r-recent">${rec.map(r=>`<span class="${r.c===info.code?'on':''}" onclick="goToInstrument('${v5E(r.c)}')">${v5E(r.n||r.c)}</span>`).join('')}</div><span style="flex:1"></span>
       ${_me&&_me.user?`<button class="btn" onclick="mwAlertOpen('${v5E(info.code)}','${escA(info.name||'')}',${info.close??"''"})">價格提醒</button>`:''}<span class="r-star">${wlStar(d.ticker)}</span></header>
     <section class="o-card r-hd"><div class="r-hd1">
@@ -8652,6 +8656,7 @@ function userBusy(){
 }
 function _applyState(d){
   const c=document.getElementById('content'),y=c?c.scrollTop:0,wy=window.scrollY;
+  _state=d;_signals=d.active_signals||[];   // 畫面使用的狀態在這裡一次提交（延後重畫時不會各區先後不一）
   renderAll(d);_ui.shownAt=Date.now();   // 畫面實際套用資料的時間（網路提示顯示這個，不是最後收到回應的時間）
   try{if(c&&c.scrollTop!==y)c.scrollTop=y;if(window.scrollY!==wy)window.scrollTo(0,wy);}catch(e){}
 }
@@ -8667,7 +8672,7 @@ function netWarn(on){
     b.style.cssText='position:sticky;top:env(safe-area-inset-top,0px);z-index:61;padding:8px 14px;font-size:13px;line-height:1.5;background:var(--s2);color:var(--t1);border-bottom:1px solid var(--line)';
     const c=document.getElementById('content')||document.body;c.prepend(b);}
   const t=_ui.shownAt?new Date(_ui.shownAt+8*3600e3).toISOString().slice(11,16):'';
-  b.innerHTML=(navigator.onLine===false?'📶 目前沒有網路連線。':'⏳ 暫時連不上伺服器，正在自動重試。')+(t?` 畫面上是台北 ${t} 的資料。`:'')+' <button type="button" class="btn" style="margin-left:6px" onclick="fetchState()">立即重試</button>';
+  b.innerHTML=(navigator.onLine===false?'📶 目前沒有網路連線。':'⏳ 暫時連不上伺服器，正在自動重試。')+(t?` 畫面最後更新於台北 ${t}。`:'')+' <button type="button" class="btn" style="margin-left:6px" onclick="fetchState()">立即重試</button>';
   b.hidden=false;
 }
 window.addEventListener('online',()=>{try{fetchState();}catch(e){}});
@@ -8679,10 +8684,10 @@ async function fetchState(){
     if(!r.ok)throw new Error('HTTP '+r.status);
     const d=await r.json();if(d.error)throw new Error(d.error);
     if(my!==_ui.seq)return;
-    _state=d;_signals=_state.active_signals||[];_ui.okAt=Date.now();_ui.fails=0;netWarn(false);
-    if(_ui.rendered&&userBusy()){const first=!_ui.pend;_ui.pend=_state;if(first){_ui.pendSince=Date.now();setTimeout(_flushPending,1500);}}
-    else{_ui.pend=null;_ui.pendSince=0;_applyState(_state);_ui.rendered=true;}
-    dbWarn(_state.db_ok===false);
+    _ui.okAt=Date.now();_ui.fails=0;netWarn(false);
+    if(_ui.rendered&&userBusy()){const first=!_ui.pend;_ui.pend=d;if(first){_ui.pendSince=Date.now();setTimeout(_flushPending,1500);}}
+    else{_ui.pend=null;_ui.pendSince=0;_applyState(d);_ui.rendered=true;}
+    dbWarn(d.db_ok===false);
   }catch(e){
     if(my!==_ui.seq)return;
     _ui.fails++;

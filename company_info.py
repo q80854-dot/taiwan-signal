@@ -110,7 +110,10 @@ def _cached(name, builder):
             data = None
             retry_in = 120                           # 抓取失敗：2 分鐘後再試
         if retry_in is not None and (ent or {}).get("data"):
-            data = ent["data"]                       # 失敗時沿用舊快取（若有）
+            data = ent["data"]                       # 失敗時沿用舊快取（若有），每筆標 stale（Codex 2026-12-02）
+            if isinstance(data, dict):
+                data = {k: (dict(v, stale=True) if isinstance(v, dict) else v) for k, v in data.items()}
+        _PARTIAL.pop(name, None)
         # ★ 2026-11-29 資料源備援總檢查 A9：原本失敗時把時間戳重設成「現在」，舊資料被當成新的用 12 小時、不再重試。
         # 改為保留原本取得時間（fetched_at）並提早重試。
         at = time.time() if retry_in is None else time.time() - _TTL + retry_in
@@ -142,11 +145,11 @@ def _build_profile_map() -> Dict[str, dict]:
 
     def ingest(rows, market):
         if not isinstance(rows, list) or not rows:
-            return
+            raise RuntimeError("公司基本資料空清單")
         sample = rows[0]
         k_code = _find_key(sample, "公司代號", "SecuritiesCompanyCode", "Code", "代號")
         if not k_code:
-            return
+            raise RuntimeError("公司基本資料欄位不符（找不到公司代號）")
         k_name = _find_key(sample, "公司簡稱", "公司名稱", "CompanyName", "簡稱", "名稱")
         k_ind = _find_key(sample, "產業別", "Industry")
         k_est = _find_key(sample, "成立日期", "Establishment")
@@ -384,6 +387,8 @@ def _build_tpex_foreign_map() -> dict:
         out[code] = {"ratio": ratio, "ceiling": _num(r.get("UpperLimitOfRegulatedInvestment")),
                      "held_shares": _num(r.get("CurrentlySharesOC/FIHeld")),
                      "date": _roc_date8(r.get("Date")), "source": "tpex_openapi"}
+    if not out:
+        raise RuntimeError("tpex_3insti_qfii 解析不到任何持股比率（欄位可能改名）")
     return out
 
 
@@ -398,7 +403,9 @@ def _build_foreign_holding_map() -> dict:
         _mark_partial("qfiis", "上市 MI_QFIIS", "TSE")
     try:
         for k, v in _build_tpex_foreign_map().items():
-            out.setdefault(k, dict(v, market="OTC"))      # 上市資料優先；上櫃只補沒有的代號
+            # 上市（MI_QFIIS）資料優先；FinMind 備援表若含上櫃代號，以櫃買官方資料為準
+            if k not in out or out[k].get("source") == "finmind":
+                out[k] = dict(v, market="OTC")
     except Exception as e:
         _mark_partial("qfiis", f"上櫃 tpex_3insti_qfii: {e}", "OTC")
     return out
@@ -495,11 +502,12 @@ def _build_board_holding_map() -> Dict[str, dict]:
     - 比率分母＝公司基本資料的已發行普通股數（最新值）；取不到就只給股數、不給比率。
     實測 2330（2026-10 申報）≈6.5%。Codex 2026-12-02 交叉審查意見已納入。"""
     rows_by: Dict[tuple, list] = {}           # (code, ym) -> [(title, name, shares, pledged)]
+    periods: Dict[str, set] = {}              # code -> 該公司所有申報年月（不分職稱），用來先決定「最新一期」
     market_of: Dict[str, str] = {}
 
     def ingest(rows, mk):
         if not isinstance(rows, list) or not rows:
-            return
+            raise RuntimeError("董監明細空清單")
         s0 = rows[0]
         k_code = _find_key(s0, "公司代號", "證券代號", "代號", "Code")
         k_title = _find_key(s0, "職稱")
@@ -511,45 +519,55 @@ def _build_board_holding_map() -> Dict[str, dict]:
             raise RuntimeError("董監明細欄位不符（找不到公司代號／職稱／目前持股）")
         for r in rows:
             code = str(r.get(k_code, "")).strip()
-            title = str(r.get(k_title, "")).strip()
-            if not code or not code.isdigit() or title not in _DIRECTOR_TITLES:
+            if not code or not code.isdigit():
                 continue
             ym = str(r.get(k_ym, "")).strip() if k_ym else ""
+            periods.setdefault(code, set()).add(ym)
+            market_of[code] = mk
+            title = str(r.get(k_title, "")).strip()
+            if title not in _DIRECTOR_TITLES:
+                continue
             nm = str(r.get(k_name, "")).strip() if k_name else ""
             rows_by.setdefault((code, ym), []).append(
                 (title, nm, _num(r.get(k_now)), _num(r.get(k_pl)) if k_pl else None))
-            market_of[code] = mk
     for url, label, mk in ((TWSE_BOARD_URL, "TWSE", "TSE"), (TPEX_BOARD_URL, "TPEx", "OTC")):
         try:
-            ingest(_get_json(url), mk)
+            rows = _get_json(url)
+            ingest(rows, mk)
         except Exception as e:
             _mark_partial("board", f"{label}: {e}", mk)
-    if not rows_by:
+    if not periods:
         return {}
-    latest: Dict[str, str] = {}
-    for code, ym in rows_by:
-        if code not in latest or (ym.isdigit() and (not latest[code].isdigit() or int(ym) > int(latest[code]))):
-            latest[code] = ym
     prof = _cached("profile", _build_profile_map) or {}
     out: Dict[str, dict] = {}
-    for code, ym in latest.items():
-        people: Dict[str, tuple] = {}
-        conflict = False
-        for i_, (title, nm, sh, pl) in enumerate(rows_by[(code, ym)]):
+    for code, yms in periods.items():
+        valid = [y for y in yms if _roc_ym(y)]
+        if len(valid) != len(yms) or not valid:
+            # 申報年月無法辨識（格式異常）：不猜哪一期是最新，整筆標資料異常
+            out[code] = {"ratio": None, "shares": None, "issued": None, "pledge_pct": None, "directors": 0,
+                         "period": None, "market": market_of.get(code), "error": "申報年月格式無法辨識"}
+            continue
+        ym = max(valid, key=lambda y: _roc_ym(y))
+        rows = rows_by.get((code, ym), [])
+        if not rows:
+            continue                          # 最新一期沒有董監「本人」列：不拿更早一期充數
+        sh_by: Dict[str, set] = {}
+        pl_by: Dict[str, set] = {}
+        for i_, (title, nm, sh, pl) in enumerate(rows):
             key = nm or f"#{i_}"
-            if key in people:
-                if people[key] != (sh, pl):
-                    conflict = True
-                continue
-            people[key] = (sh, pl)
-        vals = list(people.values())
-        shares = None if conflict or any(v[0] is None for v in vals) else sum(v[0] for v in vals)
-        pledged = None if conflict or any(v[1] is None for v in vals) else sum(v[1] for v in vals)
-        issued = (prof.get(code) or {}).get("issued_shares")
+            sh_by.setdefault(key, set()).add(sh)
+            pl_by.setdefault(key, set()).add(pl)
+        # 持股與設質分開判斷：同一人多列數字不一致或缺值 → 該項留空（不猜）
+        sh_ok = all(len(v) == 1 and None not in v for v in sh_by.values())
+        pl_ok = all(len(v) == 1 and None not in v for v in pl_by.values())
+        shares = sum(next(iter(v)) for v in sh_by.values()) if sh_ok else None
+        pledged = sum(next(iter(v)) for v in pl_by.values()) if pl_ok else None
+        pr = prof.get(code) or {}
+        issued = pr.get("issued_shares") if not pr.get("stale") else None   # 分母是沿用的舊資料就不算比率
         out[code] = {"ratio": round(shares / issued * 100, 2) if shares is not None and issued and issued > 0 else None,
                      "shares": shares, "issued": issued,
                      "pledge_pct": round(pledged / shares * 100, 2) if pledged is not None and shares else None,
-                     "directors": len(vals), "period": _roc_ym(ym), "market": market_of.get(code),
+                     "directors": len(sh_by), "period": _roc_ym(ym), "market": market_of.get(code),
                      "method": "董事＋獨立董事＋監察人本人目前持股加總 ÷ 已發行普通股數（公司基本資料最新值）"}
     return out
 

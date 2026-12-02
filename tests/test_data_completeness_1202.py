@@ -102,7 +102,7 @@ def test_news_walks_back_day_by_day(monkeypatch):
     monkeypatch.setattr(fm, "budget_left", lambda: 500)
     o = fm.recent_news("2849")
     assert asked[0] == fm._day(0) and asked[1] == fm._day(-1)          # 從今天開始，不是 7 天前那一天
-    assert len(asked) == fm.NEWS_LOOKBACK_DAYS + 1
+    assert len(asked) == fm.NEWS_LOOKBACK_DAYS                          # 含今天共 7 個日期
     assert o["ok"] is True and [x["title"] for x in o["items"]] == ["冷門股新聞"]
 
 
@@ -111,7 +111,7 @@ def test_news_empty_but_checked_is_ok_not_failure(monkeypatch):
     monkeypatch.setattr(fm, "fm_get", lambda *a, **k: {"rows": [], "ok": True, "stale": False, "error": None})
     monkeypatch.setattr(fm, "budget_left", lambda: 500)
     o = fm.recent_news("2849")
-    assert o["ok"] is True and o["items"] == [] and o["days_checked"] == fm.NEWS_LOOKBACK_DAYS + 1
+    assert o["ok"] is True and o["items"] == [] and o["days_checked"] == fm.NEWS_LOOKBACK_DAYS
     assert o["complete"] is True and o["partial"] is False
 
 
@@ -402,20 +402,36 @@ def test_display_ohlcv_never_writes_shared_store(monkeypatch):
     assert o["display_only"] is True and o["bar_count"] == 5 and o["volumes"][0] == 0.3   # 不足 1 張保留小數，不丟棄
 
 
-def test_listing_registry_finds_no_trade_instrument(monkeypatch):
+def test_listing_master_finds_every_listed_instrument(monkeypatch):
+    """使用者：只要是上市櫃就要找得到，跟有沒有成交無關。官方總表含當日無成交者（收盤空白→價格留空）。"""
     import stock_universe as su
+
+    class R:
+        def __init__(self, d):
+            self.d, self.status_code = d, 200
+
+        def json(self):
+            return self.d
+    tw = [{"Date": "1151201", "Code": "020020", "Name": "元大台股領航N", "TradeVolume": "2000", "ClosingPrice": "25.64", "Change": "0.6600"},
+          {"Date": "1151201", "Code": "00625K", "Name": "富邦上証+R", "TradeVolume": "", "ClosingPrice": "", "Change": "0.0000"}]
+    tp = [{"Date": "1151201", "SecuritiesCompanyCode": "2073", "CompanyName": "雄順", "Close": "----", "TradingShares": "0", "Change": "0.00"}]
+    monkeypatch.setattr(su.requests, "get", lambda u, **k: R(tw if "twse" in u else tp))
+    import company_info
+    monkeypatch.setitem(company_info._cache, "profile", {"at": time.time(), "data": {"9999": {"name": "暫停交易公司", "market": "TSE"}}})
     from state_store import store
     monkeypatch.setattr(store, "set_meta", lambda *a, **k: True)
-    monkeypatch.setattr(su, "_listing", {"loaded": True, "map": {}, "saved_day": None, "seeded": True})
-    su._remember_listings([{"code": "020020", "ticker": "020020.TW", "name": "元大台股領航N", "market": "TSE",
-                            "is_etf": False, "close": 25.64, "quote_date": "2026-12-01"}])
-    info = su.listed_not_in_today("020020.TW")
-    assert info["no_trade_today"] is True and info["close"] == 25.64 and info["quote_date"] == "2026-12-01"
+    monkeypatch.setattr(su, "_master", {"at": 0.0, "map": None, "loaded": True, "building": False})
+    m = su.listing_master()
+    assert m["020020.TW"]["close"] == 25.64 and m["020020.TW"]["quote_date"] == "2026-12-01" and m["020020.TW"]["inst_type"] == "ETN"
+    assert m["00625K.TW"]["close"] is None and m["00625K.TW"]["traded_on_quote_date"] is False      # 無成交：不編價格
+    assert m["2073.TWO"]["close"] is None and m["2073.TWO"]["market"] == "OTC"
+    assert m["9999.TW"]["master_source"] == "company_profile"
     assert su._listing_search("領航", set())[0]["code"] == "020020"
     monkeypatch.setattr(su, "build_full_universe", lambda *a, **k: [])
     monkeypatch.setattr(su, "_ANY_IDX", None)
-    assert su.get_stock_info_any("020020.TW") is None                         # 預設不回舊價（例如 challenger 參考價）
-    assert su.get_stock_info_any("020020.TW", include_inactive=True)["no_trade_today"] is True
+    assert su.get_stock_info_any("2073.TWO") is None                          # 預設不回（例如 challenger 參考價）
+    info = su.get_stock_info_any("2073.TWO", include_inactive=True)
+    assert info["from_master"] is True and info["close"] is None
 
 
 # ───────── 前端 ─────────
@@ -425,6 +441,8 @@ def test_dashboard_wiring():
     assert "Object.entries(bh)" not in s and "董監持股比率<b>" in s           # 不再把 ratio/shares 英文鍵原樣秀出
     assert "const _na=k=>!!(p[k]&&p[k].na);" in s and "ETF／ETN 沒有月營收、財報與本益比" in s
     assert "已逐日查過，不是取不到" in s and "nw.complete" in s and "部分日期暫時查不到" in s
-    assert "info.no_trade_today" in s and "最近一次成交" in s
+    assert "info.from_master" in s and "當日沒有成交" in s
+    assert "近期沒有公告或新聞" in s and "annSure&&newsSure" in s                 # 只有兩邊都確認為空才說沒有
+    assert "title=\"${kk} ${v5F((x[kk]||0)/1e8,0)} 億\"" not in s and "(lq.net||0)/1e8" not in s   # 缺值不再顯示 0
     assert "是<b>興櫃</b>股票" in s and "是興櫃股票（尚未上市櫃）" in s
     assert "可能已下市或尚未掛牌" in s

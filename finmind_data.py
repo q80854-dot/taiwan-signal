@@ -298,8 +298,10 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
                 j = r.json()
             except Exception:
                 j = {}
-            if r.status_code == 200 and (not isinstance(j, dict) or not isinstance(j.get("data", []), list)
-                                         or ("data" not in j and "status" not in j)):
+            if r.status_code == 200 and isinstance(j, dict) and j.get("status", 200) == 200 and (
+                    not isinstance(j.get("data"), list) or any(not isinstance(x, dict) for x in j["data"])):
+                raise ValueError("FinMind 回應缺 data 清單或列格式不符")
+            if r.status_code == 200 and not isinstance(j, dict):
                 # ★ 2026-12-02（Codex 交叉審查）：HTTP 200 但不是 FinMind 的 JSON（維護頁、代理錯誤頁）
                 # 原本被當成「成功、0 筆」並快取 → 各區塊誤顯示「沒有資料／沒有新聞」。改當失敗處理。
                 raise ValueError("回應不是 FinMind JSON")
@@ -606,18 +608,22 @@ def sec_income(code: str) -> Dict:
         last4 = rows[-4:]
         eps4 = [r["eps"] for r in last4 if r["eps"] is not None]
         # 近四季 EPS 必須是「連續四個季末」（缺一季就不加總，不拿更早的季度補）
-        consecutive = len(last4) == 4 and all(_qidx(last4[k + 1]["date"]) - _qidx(last4[k]["date"]) == 1 for k in range(3))
+        qi = [_qidx(r["date"]) for r in last4]
+        consecutive = len(qi) == 4 and None not in qi and all(qi[k + 1] - qi[k] == 1 for k in range(3))
         out.update({"date": rows[-1]["date"], "quarters": rows[-8:], "latest": rows[-1],
                     "eps_ttm": round(sum(eps4), 2) if len(eps4) == 4 and consecutive else None})
     return out
 
 
 def _qidx(d: str) -> int:
-    """季末日期 → 連續季序號（2026-09-30 → 2026*4+2）；格式不符回極小值，讓連續性檢查失敗。"""
+    """季末日期 → 連續季序號（2026-09-30 → 2026*4+2）；不是季末日期回 None，讓連續性檢查失敗。"""
     try:
+        md = d[5:10]
+        if md not in ("03-31", "06-30", "09-30", "12-31"):
+            return None                               # 非季末日期：連續性檢查一定失敗
         return int(d[:4]) * 4 + (int(d[5:7]) - 1) // 3
     except Exception:
-        return -10 ** 6
+        return None
 
 
 def _revenue(x: Dict[str, float]):
@@ -778,7 +784,7 @@ def recent_news(code: str, limit: int = 12, lookback: int = NEWS_LOOKBACK_DAYS) 
     code = _clean_code(code)
     items, seen = [], set()
     oks, fails, stale, err, checked = 0, 0, False, None, 0
-    for off in range(0, max(0, int(lookback)) + 1):
+    for off in range(0, max(1, int(lookback))):            # lookback＝含今天共幾個日期（7＝今天＋往前 6 天）
         if off >= 2 and budget_left() < 120:
             break                          # 額度保護：本小時剩不多時只看今天、昨天（留給財報、籌碼等更重要的查詢）
         ttl = 900 if off == 0 else (3 * 3600 if off == 1 else 24 * 3600)
@@ -790,16 +796,17 @@ def recent_news(code: str, limit: int = 12, lookback: int = NEWS_LOOKBACK_DAYS) 
         else:
             fails += 1
             err = res.get("error")
+        qd = _day(-off)
         for r in sorted(res["rows"], key=lambda x: str(x.get("date", "")), reverse=True):
             t = str(r.get("title") or "").strip()
-            if not t or t in seen:
+            if not t or t in seen or str(r.get("date", ""))[:10] != qd:     # 只收查詢那一天的新聞
                 continue
             seen.add(t)
             items.append({"date": str(r.get("date", ""))[:16], "title": t[:120],
                           "source": str(r.get("source") or "")[:20], "link": _safe_url(r.get("link"))})
         if len(items) >= limit:
             break
-    want = max(0, int(lookback)) + 1
+    want = max(1, int(lookback))
     complete = fails == 0 and not stale and (checked == want or len(items) >= limit)
     # complete＝目標期間每一天都查成功（或已湊滿筆數）。只有 complete 且沒有新聞時，前端才說「沒有相關新聞」；
     # 有失敗、沿用舊快取或因額度提早停止時，標 partial，前端說「部分日期暫時查不到」。（Codex 2026-12-02 審查）
@@ -893,8 +900,8 @@ def sec_indicators(code: str) -> Dict:
     for d in sorted(set(inc) | set(bs) | set(fcf) | set(ocfq)):
         i_, b_ = inc.get(d, {}), bs.get(d, {})
         v: Dict[str, float] = {}
-        rev = _revenue(i_)[0]
-        rev = rev if rev is not None and rev > 0 else None     # 比率分母需為正
+        rev_raw = _revenue(i_)[0]
+        rev = rev_raw if rev_raw is not None and rev_raw > 0 else None     # 比率分母需為正（原值另存，不因 ≤0 消失）
         net = _pick(i_, "IncomeAfterTaxes", "IncomeAfterTax", "IncomeFromContinuingOperations")   # 金融保險業用 IncomeAfterTax
         if i_.get("EPS") is not None:
             v["eps"] = i_["EPS"]
@@ -921,8 +928,9 @@ def sec_indicators(code: str) -> Dict:
             v["equity_ratio"] = eq / ta * 100
         if d in fcf:
             v["fcf"] = fcf[d]
+        if rev_raw is not None:
+            v["revenue"] = rev_raw
         if rev:
-            v["revenue"] = rev
             if i_.get("GrossProfit") is not None and i_.get("OperatingIncome") is not None:
                 v["opex_ratio"] = (i_["GrossProfit"] - i_["OperatingIncome"]) / rev * 100
         if i_.get("OperatingIncome") is not None:

@@ -134,9 +134,10 @@ def test_stock_pack_rejects_bad_code_and_survives_empty(monkeypatch):
 
 
 def test_news_links_sanitized(monkeypatch):
+    d0 = fm._day(0)   # 2026-12-02：新聞只收「查詢那一天」的列（FinMind 新聞一次只回一天）
     _fake(monkeypatch, {"TaiwanStockNews": [
-        {"date": "2026-10-08 10:00:00", "title": "好消息", "source": "x", "link": "javascript:alert(1)"},
-        {"date": "2026-10-08 09:00:00", "title": "另一則", "source": "y", "link": "https://example.com/a"}]})
+        {"date": d0 + " 10:00:00", "title": "好消息", "source": "x", "link": "javascript:alert(1)"},
+        {"date": d0 + " 09:00:00", "title": "另一則", "source": "y", "link": "https://example.com/a"}]})
     items = fm.sec_news("2330")["items"]
     assert items[0]["link"] == "" and items[1]["link"].startswith("https://")
 

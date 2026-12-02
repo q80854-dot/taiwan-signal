@@ -82,9 +82,9 @@ def _hermetic_network_and_caches(monkeypatch):
         monkeypatch.setattr(fundamentals, "_RETRY_SLEEP", 0, raising=False)
     except Exception:
         pass
-    try:   # 2026-12-02：掛牌名冊（今天沒成交的標的）是模組層狀態，每個測試從空的開始、不打網路補種子
+    try:   # 2026-12-02：官方掛牌總表是模組層狀態，每個測試從空表開始、不打網路
         import stock_universe
-        monkeypatch.setattr(stock_universe, "_listing", {"loaded": True, "map": {}, "saved_day": None, "seeded": True},
+        monkeypatch.setattr(stock_universe, "_master", {"at": 4102444800.0, "map": {}, "loaded": True, "building": False},
                             raising=False)
     except Exception:
         pass
