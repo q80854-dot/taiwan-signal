@@ -7570,8 +7570,9 @@ function loginWall(){
     const bkLbl=bk&&bk.name?bk.name+(bk.inferred?'（推定）':''):'定案狀態未確認的掃描';   // 頁首、說明共用同一個場次標籤
     const fnSess=fin&&/^\d{4}-\d{2}-\d{2}/.test(String(sc.date||''))?String(sc.date).slice(0,10):null;    // 漏斗這批若是定案，它的場次日
     const flStale=!!s._finalStale,flErr=!!s._finalErr;   // 定案摘要這次讀取失敗：沿用上一次讀到的／完全沒有可沿用的
-    // 獨立的定案結果比漏斗那批新（同日 08:55 備援＝08:20 綜合定案未完成）才以它為準；沿用的舊摘要只能當歷史參考，不覆蓋定案漏斗
-    const flNew=!!(fl&&flN!=null&&(!fnSess||(!flStale&&(fl.session>fnSess||(fl.session===fnSess&&fl.mode==='fallback')))));
+    // 定案結果比漏斗那批新（同日 08:55 備援＝08:20 綜合定案未完成）就以它為準。這次讀取失敗而沿用上一次確認的結果時，
+    // 判斷照舊（不倒退成漏斗數字），但所有文字都標「上一次讀到」，不替本次下結論
+    const flNew=!!(fl&&flN!=null&&(!fnSess||fl.session>fnSess||(fl.session===fnSess&&fl.mode==='fallback')));
     const sameDayFb=!!(flNew&&fnSess&&fl.session===fnSess);   // 漏斗這批是 08:20 掃描，但它的綜合定案沒有完成
     const fnLbl=flNew&&fnSess?(sameDayFb?`${md(fnSess)} 08:20 掃描`:`${md(fnSess)} 盤前定案`):'本次盤前定案';
     const flTxt=flNew?`最近一次盤前定案（${md(fl.session)}${fl.mode==='fallback'?'，08:55 備援定案':''}）：正式訊號 ${fmt(flN,0)} 檔`+(flStale?'（定案摘要暫時讀不到，這是上一次讀到的結果）。':'。'):(flErr?'最近一次盤前定案的摘要暫時讀不到。':'');
@@ -7599,7 +7600,8 @@ function loginWall(){
       if(fin&&flNew){setT('lp-sig-n',fmt(flN,0));setT('lp-sig-st',`${md(fl.session)} ${fl.mode==='fallback'?'08:55 備援定案':'盤前定案'}`+(flStale?'（上一次讀到）':''));}   // 頁首以較新的定案為準
       setT('lp-fn-note',found==null||(fin&&sent==null)?'本批初步候選及正式訊號數暫未確認，先不顯示，避免和另一批掃描混用。'+flTxt
         :!fin?`這是${bkLbl}：初步候選 ${fmt(found,0)} 檔（尚未排名與檢查風險上限）。正式訊號在盤前定案時，綜合多場掃描產生。`+flTxt
-        :(flNew&&fl.session===fnSess?`${md(fnSess)} 08:20 掃描的綜合定案沒有完成，正式訊號以 08:55 備援定案為準。`
+        :(sameDayFb?(flStale?`依上一次讀到的定案摘要，${md(fnSess)} 08:20 掃描的綜合定案沒有完成、當時改以 08:55 備援定案。`
+                             :`${md(fnSess)} 08:20 掃描的綜合定案沒有完成，正式訊號以 08:55 備援定案為準。`)
         :sent>0?`${fnLbl}有 ${fmt(sent,0)} 檔通過全部條件，成為正式訊號；個股、價位與部位試算請登入後查看。`
         :found>0?`有 ${fmt(found,0)} 檔初步候選，最後沒有成為正式訊號，本次無正式訊號。`
         :`${fnLbl}無符合全部條件的正式訊號。`)+flTxt);
@@ -7644,7 +7646,7 @@ function loginWall(){
           if(!s.risk||!Object.keys(s.risk).length)s.risk=_good.risk;
           if(!Array.isArray(s.index)||!s.index.length)s.index=_good.index;
         }
-        renderSum(s);_good=s;
+        renderSum(s);_good=s;w.dataset.rv=String((+w.dataset.rv||0)+1);
         if(stale){const d=$('lp-scan-date');if(d)d.textContent+='（最新摘要暫時讀不到，這是上一次讀到的結果）';}
       })
       .catch(()=>{if(_good||!w.isConnected)return;   /* 已有畫面時，背景更新失敗就保留原內容 */

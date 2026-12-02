@@ -56,6 +56,10 @@ SC = {
                                           batch={"name": "盤後初掃", "final": False}), final={"error": True}),
     "scan_err_final_null": dict(_BASE, scan={"error": True}, final=None),
     # 同日：08:20 定案 3 檔（新鮮），定案摘要卻讀取失敗 → 沿用的舊備援只是歷史，不可覆蓋
+    "same_day_ferr": dict(_BASE, scan=dict(_FUN, date="2026-12-02 08:36", data_date="2026-12-01", found=5, sent=0,
+                                           batch={"name": "盤前定案", "final": True}), final={"error": True}),
+    "old_final_ferr": dict(_BASE, scan=dict(_FUN, date="2026-12-01 08:36", data_date="2026-11-28", found=5, sent=3,
+                                            batch={"name": "盤前定案", "final": True}), final={"error": True}),
     "same_day_final3_ferr": dict(_BASE, scan=dict(_FUN, date="2026-12-02 08:36", data_date="2026-12-01", found=5, sent=3,
                                                   batch={"name": "盤前定案", "final": True}), final={"error": True}),
     "none": dict(_BASE, scan={"none": True}, risk={}),
@@ -85,16 +89,19 @@ const { chromium } = require('playwright');
   const snap = p => p.evaluate(() => { const t = id => (document.getElementById(id) || {}).textContent || '';
     return { badge: t('lp-batch'), mini: t('lp-mini'), sigk: t('lp-sig-k'), sig: t('lp-sig-n'), sst: t('lp-sig-st'), sent: t('lp-fn-sent'), date: t('lp-scan-date'), note: t('lp-fn-note'), pt: t('lp-sp-pt') }; });
   // 5 分鐘後換成下一份回應，等到 DOM 有變化
-  const next = async (p, st, key) => { const before = st.n; st.body = JSON.stringify(SC[key]); await p.clock.runFor(301000); const t0 = Date.now();
-    while ((st.n === before || st.active > 0) && Date.now() - t0 < 5000) await new Promise(r => setTimeout(r, 50));
-    await p.waitForTimeout(150); };   // 等回應送出後再讀 DOM
+  // 換下一份回應：等頁面實際重畫（#login-wall 的 data-rv 遞增）；逾時直接失敗
+  const next = async (p, st, key) => { const rv = await p.evaluate(() => +(document.getElementById('login-wall').dataset.rv || 0));
+    st.body = JSON.stringify(SC[key]); await p.clock.runFor(301000);
+    await p.waitForFunction(v => +(document.getElementById('login-wall').dataset.rv || 0) > v, rv, { timeout: 8000 }); };
 
   let [p, st] = await open('old_final_new_fallback'); out.oldNew = await snap(p); await p.close();
   [p, st] = await open('unknown_batch'); out.unknown = await snap(p); await p.close();
   [p, st] = await open('inferred'); out.inferred = await snap(p); await p.close();
 
   [p, st] = await open('same_day_fallback'); out.sameDay = await snap(p);
+  await next(p, st, 'same_day_ferr'); out.sameDayFerr = await snap(p);
   await next(p, st, 'same_day_final3_ferr'); out.sameDayStale = await snap(p); await p.close();
+  [p, st] = await open('old_final_new_fallback'); await next(p, st, 'old_final_ferr'); out.oldNewFerr = await snap(p); await p.close();
   [p, st] = await open('pv_final_err'); out.firstFerr = await snap(p); await p.close();
   [p, st] = await open('pv_final'); out.pv = await snap(p);
   await next(p, st, 'pv_final_err'); out.pvErr = await snap(p);
@@ -176,8 +183,12 @@ def test_landing_refresh_and_calculator_behaviour(server):
     # 同日 08:55 備援：正式訊號以備援為準，漏斗保留原掃描數字
     assert o["sameDay"]["sig"] == "2" and "正式訊號 2 檔" in o["sameDay"]["mini"].replace("\u00a0", " ")
     assert "08:55 備援定案為準" in o["sameDay"]["note"] and o["sameDay"]["sent"] == "未完成" and "未完成定案" in o["sameDay"]["badge"]
-    # 沿用的同日備援不覆蓋新鮮的 08:20 定案，也不替本次下結論
-    assert o["sameDayStale"]["sig"] == "3" and "為準" not in o["sameDayStale"]["note"] and o["sameDayStale"]["badge"] == "盤前定案"
+    # 定案摘要讀取失敗：沿用上一次確認的結果（不倒退成漏斗數字），全部標「上一次讀到」、不替本次下結論
+    for k in ("sameDayFerr", "sameDayStale"):
+        assert o[k]["sig"] == "2" and "未完成定案" in o[k]["badge"] and o[k]["sent"] == "未完成", k
+        assert "上一次讀到" in o[k]["mini"] and "上一次讀到" in o[k]["note"] and "以 08:55 備援定案為準" not in o[k]["note"], k
+    assert o["oldNewFerr"]["sig"] == "0" and "12/2" in o["oldNewFerr"]["mini"] and "上一次讀到" in o["oldNewFerr"]["mini"]
+    assert "12/1 盤前定案" in o["oldNewFerr"]["note"] and "本次" not in o["oldNewFerr"]["note"]
     # 第一次載入定案就讀取失敗：照實說讀不到
     assert "摘要暫時讀不到" in o["firstFerr"]["note"]
     # 定案讀取失敗：沿用並標示；之後成功讀到 null：不再顯示舊定案
