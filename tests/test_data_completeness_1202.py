@@ -464,3 +464,31 @@ def test_dashboard_wiring():
     assert "title=\"${kk} ${v5F((x[kk]||0)/1e8,0)} 億\"" not in s and "(lq.net||0)/1e8" not in s   # 缺值不再顯示 0
     assert "是<b>興櫃</b>股票" in s and "是興櫃股票（尚未上市櫃）" in s
     assert "可能已下市或尚未掛牌" in s
+
+
+def test_research_denial_does_not_pause_scanner(monkeypatch):
+    """研究頁查詢被 FinMind 拒（429）時，不可讓選股掃描共用的暫停開關打開（Codex 第 3 輪）。"""
+    import finmind_data as fm
+
+    class R:
+        status_code = 429
+        text = "{}"
+
+        def json(self):
+            return {"status": 429, "msg": "Requests reach the upper limit"}
+    monkeypatch.setattr(fm.requests, "get", lambda *a, **k: R())
+    monkeypatch.setattr(fm, "_persist_load", lambda key: None)
+    monkeypatch.setattr(fm, "_blocked_until", 0)
+    monkeypatch.setattr(fm, "_token_bad_until", 0)
+    monkeypatch.setattr(fm, "_calls", fm.deque())
+    r = fm.research_call(fm.fm_get, "TaiwanStockNews", "9996", "2026-12-01", force=True)
+    assert r["ok"] is False and fm._blocked_until == 0 and fm._token_bad_until == 0
+
+
+def test_reserve_call_respects_research_reserve(monkeypatch):
+    import finmind_data as fm
+    monkeypatch.setattr(fm, "_blocked_until", 0)
+    monkeypatch.setattr(fm, "_calls", fm.deque([fm.time.time()] * (fm.BUDGET - fm.RESEARCH_RESERVE)))
+    monkeypatch.setattr(fm, "_calls_persist", lambda: None)
+    assert fm.research_call(fm.reserve_call) is False                    # 研究：剩 RESERVE 次不再用
+    assert fm.reserve_call() is True                                     # 非研究（掃描）照常

@@ -3136,7 +3136,7 @@ def api_index_history():
         except Exception:
             val = {}
         import data_fetcher as _df
-        _mm = (_df.INDEX_HISTORY_MISSING or {}).get(max(1, min(months, 24)), [])
+        _mm = _df._index_missing_months(pts, max(1, min(months, 24))) if pts else []   # 由同一份序列算，不會配錯
         return jsonify({"ok": bool(pts), "months": max(1, min(months, 24)),
                         "missing_months": [f"{m[:4]}-{m[4:]}" for m in _mm],     # 官方暫時查不到的月份（前端斷線並註明）
                         "source": "臺灣證券交易所 MI_5MINS_HIST（加權指數每日開高低收）、FMTQIK（成交金額）",
@@ -3259,8 +3259,9 @@ def api_market_rankings():
             out[mk] = {
                 "gain": [_rk_row(s) for s in sorted(liquid, key=lambda s: -s["change_pct"])[:20]],
                 "loss": [_rk_row(s) for s in sorted(liquid, key=lambda s: s["change_pct"])[:20]],
-                "value": [_rk_row(s) for s in sorted(L, key=lambda s: -val(s))[:20]],
-                "volume": [_rk_row(s) for s in sorted(L, key=lambda s: -(s.get("volume_lots") or 0))[:20]],
+                # 成交量未知或為 0 的列不上成交值／成交量榜（Codex 第 3 輪）
+                "value": [_rk_row(s) for s in sorted([x for x in L if (x.get("volume_lots") or 0) > 0], key=lambda s: -val(s))[:20]],
+                "volume": [_rk_row(s) for s in sorted([x for x in L if (x.get("volume_lots") or 0) > 0], key=lambda s: -(s.get("volume_lots") or 0))[:20]],
                 "n": len(L), "date": mk_date.get(mk),
             }
         by = {}
@@ -3785,7 +3786,19 @@ def api_taifex():
         return jsonify({"error": str(e)}), 500
 
 
+def _research_ctx(fn):
+    """個股研究頁的請求在「研究情境」下執行：FinMind 查詢遵守研究保留額度，被拒時不動選股掃描共用的狀態。"""
+    import functools
+
+    @functools.wraps(fn)
+    def _w(*a, **k):
+        import finmind_data as _f
+        return _f.research_call(fn, *a, **k)
+    return _w
+
+
 @app.route("/api/finmind/stock/<code>")
+@_research_ctx
 def api_finmind_stock(code: str):
     """個股研究的 FinMind 補充資料：籌碼、融資券、借券、外資持股、估值位置、營收、三表、股利、新聞＋白話解讀。"""
     try:
@@ -4044,7 +4057,14 @@ def _long_history(t):
         return None
 
 
+def _rsubmit(fn, *a):
+    """把工作丟到執行緒池時，讓工作本身也在研究情境下執行（contextvars 不會自動帶進執行緒池）。"""
+    import finmind_data as _f
+    return _INST_POOL.submit(_f.research_call, fn, *a)
+
+
 @app.route("/api/instruments/<ticker>")
+@_research_ctx
 def api_instrument(ticker: str):
     """★ 新增：2026-09-29——個股研究頁的主要資料來源，把已經存在、但分散在
     各個模組的資料聚合成一份回應：基本資料（stock_universe）、日線行情+
@@ -4133,14 +4153,14 @@ def api_instrument(ticker: str):
                 _inf.update({"close": _ob["close"], "change": _ob["change"], "change_pct": _ob["change_pct"],
                              "open": _ob["open"], "high": _ob["high"], "low": _ob["low"],
                              "volume_lots": _ob["volume_lots"], "quote_date": _ob["date"],
-                             "quote_source": "證交所／櫃買官方日行情（經 FinMind）", "live": False, "header_official": True,
+                             "quote_source": "證交所／櫃買官方日行情（經 FinMind）", "live": False, "header_official": True, "quote_time": None,
                              "from_master": False, "traded_on_quote_date": True})
     except Exception as e:
         logger.warning(f"latest_official_bar {code}: {e}")
     try:
         from data_fetcher import fetch_ohlcv
         # 5 年長歷史與一年日線互不相依，原本串行（冷快取時合計近 20 秒），改成同時抓。
-        _fut_long = _INST_POOL.submit(_long_history, t)
+        _fut_long = _rsubmit(_long_history, t)
         try:
             from data_fetcher import fill_from_finmind
             fill_from_finmind(t)
@@ -4352,7 +4372,7 @@ def api_instrument(ticker: str):
     _jobs = {"ex_dividend": _ex_div, "company_profile": _profile, "foreign_holding": _foreign,
              "dispersion": _disp, "board_holding": _board, "news_items": _news,
              "efficiency_days": _efficiency, "analyst_consensus": _analyst}
-    _futs = {k: _INST_POOL.submit(fn) for k, fn in _jobs.items()}
+    _futs = {k: _rsubmit(fn) for k, fn in _jobs.items()}
     # ★ 2026-10-16 加速：每個子區塊最多等 _SECT 秒就先回，不讓最慢的一塊（集保分散／
     # 董監持股／外資持股這些較慢的官方端點）把整頁拖到 20 幾秒（手機 4G 常在載完前就逾時、
     # 整頁空白）。逾時的區塊這次先留空，但背景執行緒會跑完並寫入快取，使用者下次打開就有了，

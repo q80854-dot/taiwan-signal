@@ -179,6 +179,8 @@ def reserve_call() -> bool:
     if time.time() < _blocked_until or budget_left() <= 0:
         return False
     with _lock:
+        if _RESEARCH.get() and BUDGET - len(_calls) <= RESEARCH_RESERVE:
+            return False                      # 研究頁查詢：保留額度給選股掃描（Codex 第 3 輪）
         _calls.append(time.time())
     _calls_persist()
     _stats["calls"] += 1
@@ -272,7 +274,7 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
     if budget_left() <= 0:
         return fallback("本小時 FinMind 額度已用到保護線，改用快取")
     research = _RESEARCH.get()
-    if research and budget_left() < RESEARCH_RESERVE:
+    if research and budget_left() <= RESEARCH_RESERVE:
         return fallback("本小時 FinMind 額度保留給選股掃描，研究頁先用快取／官方資料")
     params = {"dataset": dataset}
     if data_id:
@@ -294,7 +296,7 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
         prm = dict(params, token=TOKEN) if mode == "param" else params
         try:
             with _lock:
-                if research and BUDGET - len(_calls) < RESEARCH_RESERVE:
+                if research and BUDGET - len(_calls) <= RESEARCH_RESERVE:     # 扣完仍需保留 RESERVE 次
                     return fallback("本小時 FinMind 額度保留給選股掃描，研究頁先用快取／官方資料")
                 _calls.append(time.time())
             _calls_persist()
@@ -327,6 +329,9 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
                 return {"rows": rows, "ok": True, "stale": False, "fetched_at": _cache[key]["ts"], "error": None}
             _stats["last_http"] = f"{dataset} {mode} HTTP {r.status_code} status {st} {msg}"[:200]
             denied = r.status_code in (401, 402, 403, 429) or st in (401, 402, 403, 429) or "limit" in msg.lower() or "token" in msg.lower()
+            if denied and research:
+                # 研究頁查詢被拒：不動選股掃描共用的認證、暫停狀態，也不換認證重試（Codex 第 3 輪）
+                return fallback(f"HTTP {r.status_code} status {st} {msg}")
             if denied and mode != "anon":
                 token_denied += 1
                 continue
