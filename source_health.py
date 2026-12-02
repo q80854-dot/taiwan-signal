@@ -64,6 +64,57 @@ _PLAN_LIMITED_HOSTS = {"financialmodelingprep.com"}   # 財經日曆，改用 FR
 _BACKUP_HOSTS = {"wwwc.twse.com.tw"}
 
 
+# ★ 2026-12-02 使用者要求「監測的詳細程度可以即時通報讓我們可以做即時修正」：每個關鍵來源異常時，
+# 通知裡一併說明「影響什麼、系統已自動做了什麼、需不需要人處理」。只寫已實作的備援，不誇大。
+_PLAYBOOK = {
+    "mis.twse.com.tw": ("盤中即時報價、持倉到價檢查、盤中快照與市場廣度",
+                        "已暫停 MIS（5→10→20→30 分鐘漸進），現價改用富果備援；兩者都無則不判斷、不以舊價替代",
+                        "通常不用：多為證交所限流，數分鐘至半小時恢復；超過 1 小時未恢復請告訴我"),
+    "www.twse.com.tw": ("三大法人、外資金額、融資、處置／注意名單、外資持股、加權指數、日行情報表",
+                        "已自動改用證交所備用主機 wwwc（同一份報表），兩台都失敗才走 OpenAPI／FinMind／上一份",
+                        "通常不用；若同時出現「備用主機」異常請告訴我"),
+    "openapi.twse.com.tw": ("上市日行情、重大訊息（上市）、處置／注意名單備援",
+                            "日行情改用證交所報表（含 CSV）與 MIS 補價；重大訊息下一輪重試",
+                            "通常不用；超過 1 小時未恢復請告訴我"),
+    "www.tpex.org.tw": ("上櫃日行情、上櫃重大訊息、上櫃處置／注意名單",
+                        "沿用前一份上櫃清單（標示過期）、下一輪重試；不把舊資料當今天",
+                        "通常不用；收盤後仍未恢復會影響當晚上櫃訊號，請告訴我"),
+    "api.fugle.tw": ("盤中報價備援（MIS 失效時才用到）、加權指數第一來源",
+                     "加權指數改用證交所指數報表與 yfinance；MIS 正常時不受影響",
+                     "MIS 也同時異常時，盤中持倉檢查會暫停，請告訴我"),
+    "query1.finance.yahoo.com": ("日 K 歷史資料、VIX 第一來源",
+                                 "VIX 改用 CBOE 官方；日 K 沿用資料庫快取並以官方收盤核對",
+                                 "通常不用；掃描前仍未恢復會影響訊號產生，請告訴我"),
+    "query2.finance.yahoo.com": ("日 K 歷史資料", "沿用資料庫快取並以官方收盤核對", "通常不用"),
+    "api.finmindtrade.com": ("外資金額與融資的備援、期貨籌碼、個股財報頁", "改用快取；外資與融資以證交所為主",
+                             "通常不用"),
+    "www.taifex.com.tw": ("期交所三大法人期貨／選擇權", "OpenAPI 與網站 CSV 互為備援、下一輪重試", "通常不用"),
+}
+
+
+def playbook(host):
+    """回傳（影響、系統已做的處置、需不需要人處理）或 None。"""
+    return _PLAYBOOK.get(host)
+
+
+def _ago(sec):
+    if sec is None:
+        return "本次啟動後從未成功"
+    sec = int(sec)
+    return f"{sec // 60} 分鐘前" if sec >= 60 else f"{sec} 秒前"
+
+
+def _detail_lines(rows):
+    out = []
+    for r in rows:
+        line = f"【{r['name']}】最後成功 {_ago(r.get('last_success_ago'))}；最近錯誤：{str(r.get('last_err') or '—')[:90]}"
+        pb = playbook(r["host"])
+        if pb:
+            line += f"\n　影響：{pb[0]}\n　系統已處置：{pb[1]}\n　需要你處理嗎：{pb[2]}"
+        out.append(line)
+    return out
+
+
 def friendly(host):
     return _FRIENDLY.get(host, host)
 
@@ -188,7 +239,8 @@ def summary():
             names = [r["name"] for r in crit][:4]
             extra = (f"；另有 {len(opt)} 個非關鍵 AI 報告來源連線異常（報告自動退回規則式，不影響訊號）"
                      if opt else "")
-            return "fail", f"{len(crit)} 個來源連線異常：{'、'.join(names)}（共監測 {total} 個來源）{extra}"
+            return "fail", (f"{len(crit)} 個來源連線異常：{'、'.join(names)}（共監測 {total} 個來源）{extra}\n"
+                            + "\n".join(_detail_lines(crit[:4])))
         # 只有「可選的 AI 報告來源」連不上 → 不發紅燈，標留意即可（報告自動退回規則式）
         names = [r["name"] for r in opt][:4]
         return "warn", (f"{len(opt)} 個非關鍵 AI 報告來源連線異常：{'、'.join(names)}"

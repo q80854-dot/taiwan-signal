@@ -42,6 +42,14 @@ def _reset_twse_www_cooldown():
         finmind_data._level_denied.clear()
     except Exception:
         pass
+    # MIS 全域節流（realtime._MIS_MIN_INTERVAL）在測試中設為 0，避免拖慢；專門的測試自行設定
+    try:
+        import realtime
+        realtime._MIS_MIN_INTERVAL = 0
+        realtime._mis_last_req = 0.0
+        realtime._stats["mis_trips"] = 0
+    except Exception:
+        pass
     yield
 
 

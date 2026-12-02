@@ -42,7 +42,27 @@ _stats = {"mis_ok": 0, "mis_fail": 0, "fugle_ok": 0, "last_error": None, "last_o
 # 連續失敗達門檻即暫停 MIS 一段時間、直接走既有富果備援（fresh_prices 逐檔改用 Fugle，兩者皆無
 # 則 fail closed 不判斷——行為與現況相同，只是不再白打注定失敗的請求）；冷卻後放一次試探。
 _MIS_TRIP_AFTER = 2          # 連續失敗幾批就跳閘
-_MIS_COOLDOWN_SEC = 300      # 跳閘後暫停 MIS 的秒數
+_MIS_COOLDOWN_SEC = 300      # 跳閘後暫停 MIS 的秒數（第一次）
+# ★ 2026-12-02：12/02 11:30 起 MIS 先逾時、後「Remote end closed connection」，同一秒常有多批並行請求。
+# 開發者社群普遍回報 MIS 限制約為「同一 IP 每 5 秒 3 個請求」，超過即暫時封鎖。全市場快照每 5 分鐘約 47 批、
+# 原本 3 條並行同時發，瞬間流量遠超過此限制；部署時新舊兩台重疊又會加倍。
+# 修正：① 全域節流，所有 MIS 請求（跨執行緒）間隔至少 _MIS_MIN_INTERVAL 秒（≈每 5 秒 3 個）；
+# ② 斷路冷卻漸進加長（5→10→20→30 分鐘），封鎖期間不再一直敲門；成功一次即全部重置。
+_MIS_MIN_INTERVAL = 1.7
+_MIS_COOLDOWN_MAX = 1800
+_mis_gate = threading.Lock()
+_mis_last_req = 0.0
+
+
+def _mis_throttle():
+    """在發出 MIS 請求前呼叫：與上一個 MIS 請求（任何執行緒）至少相隔 _MIS_MIN_INTERVAL 秒。"""
+    global _mis_last_req
+    with _mis_gate:
+        wait = _mis_last_req + _MIS_MIN_INTERVAL - time.time()
+        if wait > 0:
+            _stats["mis_throttled"] = _stats.get("mis_throttled", 0) + 1
+            time.sleep(wait)
+        _mis_last_req = time.time()
 
 
 def now_tpe() -> datetime:
@@ -152,6 +172,9 @@ def _fetch_batch(part: List[str]) -> Dict[str, Dict]:
     for attempt in (1, 2):
         _t0 = time.time(); _rec = False
         try:
+            if _mis_breaker_open():
+                return out                           # 等節流時別的執行緒已跳閘：不再敲門
+            _mis_throttle()
             r = _get_session().get(MIS_URL, params={"ex_ch": "|".join(part), "json": "1", "delay": "0",
                                                     "_": int(time.time() * 1000)}, timeout=(4, 10))
             _mis_health(r.status_code == 200, _t0, r.status_code); _rec = True
@@ -165,6 +188,7 @@ def _fetch_batch(part: List[str]) -> Dict[str, Dict]:
             _stats["last_ok_at"] = time.time()
             _stats["mis_consec_fail"] = 0             # 成功即復原
             _stats["mis_breaker_until"] = None
+            _stats["mis_trips"] = 0
             return out
         except Exception as e:
             if not _rec:
@@ -175,9 +199,12 @@ def _fetch_batch(part: List[str]) -> Dict[str, Dict]:
             _session = None                          # 下次重建 session（可能是 cookie 失效）
             time.sleep(0.5)
     _stats["mis_consec_fail"] += 1                   # 本批兩次都失敗
-    if _stats["mis_consec_fail"] >= _MIS_TRIP_AFTER:
-        _stats["mis_breaker_until"] = time.time() + _MIS_COOLDOWN_SEC
-        logger.warning(f"realtime: MIS 連續 {_stats['mis_consec_fail']} 批失敗，暫停 MIS {_MIS_COOLDOWN_SEC // 60} 分鐘，"
+    if _stats["mis_consec_fail"] >= _MIS_TRIP_AFTER and not _mis_breaker_open():
+        trips = _stats.get("mis_trips", 0)
+        cool = min(_MIS_COOLDOWN_SEC * (2 ** trips), _MIS_COOLDOWN_MAX)   # 5→10→20→30 分鐘
+        _stats["mis_trips"] = trips + 1
+        _stats["mis_breaker_until"] = time.time() + cool
+        logger.warning(f"realtime: MIS 連續 {_stats['mis_consec_fail']} 批失敗（第 {trips + 1} 次跳閘），暫停 MIS {cool // 60} 分鐘，"
                        f"期間現價改用富果備援（皆無則不判斷，不以舊價替代）")
     return out
 
