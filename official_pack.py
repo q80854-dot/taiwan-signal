@@ -369,18 +369,22 @@ def _valuation_map() -> Dict[str, Dict]:
 
 
 _VAL_CACHE: Dict[str, Dict] = {}
+_VAL_LOCK = threading.Lock()
 
 
 def _valuation_latest() -> Dict[str, Dict]:
     """估值最新一期：只用 30 分鐘內成功抓到的；抓取失敗不沿用舊資料（舊值不能標成「最新一期」，Codex PR #289 審查）。"""
-    now = time.time()
     c = _VAL_CACHE.get("v")
-    if c and now - c["at"] < _LATEST_TTL:
+    if c and time.time() - c["at"] < _LATEST_TTL:
         return c["data"]
-    data = _valuation_map()
-    if data:
-        _VAL_CACHE["v"] = {"at": now, "data": data}
-    return data
+    with _VAL_LOCK:                                  # 同時只有一個請求重抓，避免較晚完成的舊結果覆蓋較新的（Codex 第 2 輪）
+        c = _VAL_CACHE.get("v")
+        if c and time.time() - c["at"] < _LATEST_TTL:
+            return c["data"]
+        data = _valuation_map()
+        if data:
+            _VAL_CACHE["v"] = {"at": time.time(), "data": data}
+        return data
 
 
 def valuation(code: str) -> Optional[Dict]:
@@ -395,15 +399,24 @@ def valuation(code: str) -> Optional[Dict]:
 
 
 _MARGIN_CACHE: Dict[str, Dict] = {}
+_MARGIN_LOCK = threading.Lock()
 
 
 def _margin_rows(market: str) -> Dict[str, Dict]:
     """單一市場最新一期融資融券。證交所 MI_MARGN 不附日期 → date=None；為避免把舊資料當成最新，
     這份不沿用失敗前的舊快取（只用 30 分鐘內成功抓到的）。"""
-    now = time.time()
     c = _MARGIN_CACHE.get(market)
-    if c and now - c["at"] < _LATEST_TTL:
+    if c and time.time() - c["at"] < _LATEST_TTL:
         return c["data"]
+    with _MARGIN_LOCK:
+        c = _MARGIN_CACHE.get(market)
+        if c and time.time() - c["at"] < _LATEST_TTL:
+            return c["data"]
+        return _margin_fetch(market)
+
+
+def _margin_fetch(market: str) -> Dict[str, Dict]:
+    now = time.time()
     out: Dict[str, Dict] = {}
     try:
         if market == "TSE":

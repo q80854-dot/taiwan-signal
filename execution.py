@@ -294,6 +294,37 @@ class StagedPosition:
         return tp_hits[-1] if tp_hits else ("sl" if any(l["stage"] == "stop" for l in self.legs) else "expired")
 
 
+def leg_labels(legs) -> str:
+    """★ 2026-12-02（使用者：「報酬賺 1.2% 卻寫停損，應該是停利吧？停利停損要搞清楚」）：
+    分批出場各段的中文名稱。依 StagedPosition 狀態機：達目標 1 後剩餘部位的停損移到成本價（保本），
+    達目標 2 後移到目標 1（鎖利）。所以「目標之後的停損段」不是虧損出場：
+      - 只達目標 1 後觸及 → 「保本出場」（停在成本價；扣手續費、稅可能小賠）
+      - 達目標 2 後觸及 → 「移動停利」（停在目標 1，獲利出場）
+      - 沒達任何目標就觸及 → 「停損」（原始停損，虧損出場）"""
+    out, hit = [], set()
+    for l in legs or []:
+        st = l.get("stage")
+        if st in ("tp1", "tp2", "tp3"):
+            hit.add(st)
+            out.append({"tp1": "停利一", "tp2": "停利二", "tp3": "停利三"}[st])
+        elif st == "stop":
+            out.append("移動停利（停在目標 1）" if "tp2" in hit else "保本出場（停在成本價）" if "tp1" in hit else "停損")
+        elif st == "expired":
+            out.append("逾期")
+        else:
+            out.append(str(st))
+    return "＋".join(out)
+
+
+def relabel_exit_text(text):
+    """事件紀錄的舊文字（2026-12-02 以前寫成「停利一＋停損」）顯示時改成正確名稱；資料庫原文不改（稽核）。
+    狀態機裡停損段一定是最後一段（同一根 K 棒先判停損，停損後部位已全數出清），所以對照是精確的。"""
+    if not isinstance(text, str) or "停損" not in text:
+        return text
+    return (text.replace("停利一＋停利二＋停損", "停利一＋停利二＋移動停利（停在目標 1）")
+                .replace("停利一＋停損", "停利一＋保本出場（停在成本價）"))
+
+
 def simulate_staged_exit(bars, entry, sl, tp1, tp2, tp3, direction, shares, gen_date, pnl_fn,
                          expire_days=None, prev_close=None):
     """分批出場模擬器（2026-11-08，Phase 1：backtester 與此共用同一實作）。

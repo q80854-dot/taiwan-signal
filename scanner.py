@@ -1503,7 +1503,7 @@ class TWScanEngine:
                     from risk_manager import record_signal_loss
                     record_signal_loss(pnl)
                 resolved += 1
-                _legs_zh = "＋".join({"tp1": "停利一", "tp2": "停利二", "tp3": "停利三", "stop": "停損", "expired": "逾期"}.get(l["stage"], l["stage"]) for l in sim["legs"])
+                _legs_zh = _ex.leg_labels(sim["legs"])   # 目標之後的停損段＝保本／移動停利，不寫成「停損」（使用者 12/02）
                 if stale_price:
                     _legs_zh += "（資料停更：以最後可得收盤價結算，非到期日價格）"
                 try:

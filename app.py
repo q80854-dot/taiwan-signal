@@ -2509,7 +2509,12 @@ def api_audit():
 @app.route("/api/events")
 def api_events():
     from state_store import store
-    return jsonify({"events": store.get_events(limit=int(request.args.get("limit", 60)))})
+    from execution import relabel_exit_text
+    evs = store.get_events(limit=int(request.args.get("limit", 60)))
+    for e in evs:                                   # 舊紀錄「停利一＋停損」顯示為「停利一＋保本出場」（資料庫原文不改）
+        if e.get("kind") == "result":
+            e["title"] = relabel_exit_text(e.get("title"))
+    return jsonify({"events": evs})
 
 
 @app.route("/api/world")

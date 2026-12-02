@@ -117,5 +117,30 @@ def test_frontend_labels_official_fallback():
     assert "官方最新一期（沒有近一年區間）" in src
     assert "if(pv&&pv.pctile!=null)rk.push(" in src                        # 風險卡不會出現 undefined 百分位
     assert "fvo?'官方最新一期'" in src and "融資券 官方最新一期（未附日期）" in src
-    assert "p.retry_after?'系統會自動重試。'" in src
+    assert "FinMind 恢復後重新整理即可看到完整歷史" in src and "系統會自動重試。'" not in src
     assert re.search(r"const fmOff=x=>x&&x\.fallback==='official'", src)
+
+
+def test_valuation_cache_single_flight(monkeypatch):
+    """並行請求時只有一個會重抓；較晚完成的舊結果不會覆蓋較新的（Codex 第 2 輪）。"""
+    import threading, time as _t
+    calls = []
+
+    def slow_map():
+        calls.append(1)
+        _t.sleep(0.2)
+        return {"2330": {"date": "2026-12-02", "pe": 25.0, "pb": 8.0, "yield": 1.0, "source": "x"}}
+    monkeypatch.setattr(op, "_valuation_map", slow_map)
+    op._VAL_CACHE.clear()
+    ts = [threading.Thread(target=op.valuation, args=("2330",)) for _ in range(5)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len(calls) == 1 and op.valuation("2330")["per"] == {"cur": 25.0}
+
+
+def test_v5_retry_merges_per_section_and_drops_withdrawn_official():
+    import os
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html"),
+               encoding="utf-8").read()
+    assert "o.ok&&o.fallback!=='official'&&nw&&typeof nw==='object'&&!nw.ok&&!nw.na)m[k]=o" in src
+    assert "本益比門檻分（≤15 倍 80 分" in src                          # 雷達注解依實際口徑
