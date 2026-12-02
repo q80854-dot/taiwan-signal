@@ -581,3 +581,5 @@ def test_v5inst_field_merge_and_bad_dates():
     bad = fm_days + [{"date": "bad", "foreign": 5, "trust": 1, "dealer": 1, "total": 7},
                      {"date": "None", "foreign": 5, "trust": 1, "dealer": 1, "total": 7}]
     assert run(None, [], bad)["foreign"] >= 1                         # 無日曆＋無效日期：不拋例外
+    nonexist = fm_days + [{"date": "2026-11-31", "foreign": -9, "trust": -1, "dealer": 0, "total": -10}]
+    assert run(td, [], nonexist)["foreign"] == 10                     # 不存在的日期（11/31）不採用
