@@ -1308,8 +1308,13 @@ def _otc_strategy_quality(code: str, info: Dict) -> Dict:
         from state_store import store
         # 營收（淨收益）與營業利益兩欄有值才寫：金融業（證券、金控、銀行）本來就沒有毛利科目，不能因此不存
         if cum_now["revenue"] is not None and cum_now["operating_income"] is not None:
-            store.save_quarterly_margin(key, period, info.get("gross_margin_pct"), cum_pct,
-                                        cum_now["revenue"], cum_now["gross_profit"], cum_now["operating_income"])
+            # 同一季已有的有效欄位不被這次的缺值覆寫（例如先存了毛利、後來的列缺毛利；Codex 第 4 輪）
+            old = store.get_quarterly_margin_snapshot(key, period) or {}
+            gp_save = cum_now["gross_profit"] if cum_now["gross_profit"] is not None else old.get("cum_gross_profit")
+            gm_save = info.get("gross_margin_pct") if info.get("gross_margin_pct") is not None else old.get("gross_margin_pct")
+            store.save_quarterly_margin(key, period, gm_save, cum_pct, cum_now["revenue"], gp_save, cum_now["operating_income"])
+            if cum_now["gross_profit"] is None and gp_save is not None:
+                cum_now["gross_profit"] = gp_save        # 本季計算也沿用已知的有效毛利
         if quarter == 1:
             single_now = cum_now                                   # 第 1 季累計＝單季
         else:

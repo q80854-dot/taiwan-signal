@@ -630,3 +630,21 @@ def test_otc_financial_sector_snapshot_without_gross_profit(monkeypatch):
     monkeypatch.setattr(f, "fetch_profitability_quality_map_otc", lambda: {code: q2})
     q = f.get_profitability_quality(code, include_otc=True, strategy=True)
     assert q["operating_margin_pct_single_q"] == 20.0 and q["operating_margin_chg"] == 10.0
+
+
+def test_otc_snapshot_keeps_known_gross_profit(monkeypatch):
+    """Codex 第 4 輪重現：同一季先存有效毛利 300，後來的列缺毛利也不得覆寫成空值；Q2 毛利率變動仍可算出。"""
+    import uuid
+    import fundamentals as f
+    from state_store import store
+    code = "9G" + uuid.uuid4().hex[:6].upper()
+    monkeypatch.setattr(f, "fetch_profitability_quality_map", lambda: {})
+    monkeypatch.setattr(f, "fetch_profitability_quality_map_otc", lambda: {code: _otc_row("2026Q1", 1000, 300, 100)})
+    f.get_profitability_quality(code, include_otc=True, strategy=True)
+    q1_missing_gp = dict(_otc_row("2026Q1", 1000, 300, 100), gross_profit=None, gross_margin_pct=None)
+    monkeypatch.setattr(f, "fetch_profitability_quality_map_otc", lambda: {code: q1_missing_gp})
+    f.get_profitability_quality(code, include_otc=True, strategy=True)
+    assert store.get_quarterly_margin_snapshot(f"{code}@OTC", "2026Q1")["cum_gross_profit"] == 300
+    monkeypatch.setattr(f, "fetch_profitability_quality_map_otc", lambda: {code: _otc_row("2026Q2", 2000, 700, 300)})
+    q = f.get_profitability_quality(code, include_otc=True, strategy=True)
+    assert q["gross_margin_chg"] == 10.0                               # Q1 30% → Q2 單季 40%
