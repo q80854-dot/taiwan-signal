@@ -168,7 +168,7 @@ def build_fundamental_profile(code: str, deep: bool = False) -> Dict:
             from config import OTC_FUNDAMENTALS_IN_SCAN as _otc_fund
         except Exception:
             _otc_fund = False
-        q = get_profitability_quality(code, include_otc=_otc_fund)   # ★ 2026-12-02 STRAT-1202-OTCFUND：上櫃也評分
+        q = get_profitability_quality(code, include_otc=_otc_fund, strategy=True)   # ★ 2026-12-02 STRAT-1202-OTCFUND：上櫃也評分（單季口徑）
     except Exception:
         q = None
     try:

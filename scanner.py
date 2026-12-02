@@ -2178,13 +2178,22 @@ class TWScanEngine:
                 from config import OTC_FUNDAMENTALS_IN_SCAN as _otc_fund
             except Exception:
                 _otc_fund = False
+            try:
+                from fundamentals import profitability_quality_otc_fetch_ok as _otc_ok_fn
+                _otc_ok = _otc_ok_fn() if _otc_fund else False
+            except Exception:
+                _otc_ok = False
             for sig in signals:
                 code = sig.get("code", "")
                 quality_adj = 0
                 quality_notes = []
                 # ★ 2026-12-02 STRAT-1202-OTCFUND（使用者核准）：上櫃獲利品質也納入（config.OTC_FUNDAMENTALS_IN_SCAN）
-                q = get_profitability_quality(code, include_otc=_otc_fund)
-                sig["data_scope"] = "otc_fund_1202" if _otc_fund else "twse_only"   # 追溯：這筆訊號的基本面涵蓋範圍
+                try:
+                    q = get_profitability_quality(code, include_otc=_otc_fund, strategy=True)
+                except Exception as _qe:                     # 單檔取數失敗只影響這檔，不中斷其他候選的檢查
+                    logger.warning(f"獲利品質 {code}: {_qe}")
+                    q = None
+                sig["data_scope"] = "otc_quality_1202" if _otc_fund else "twse_quality_only"   # 追溯：獲利品質的涵蓋範圍（只描述獲利品質）
                 # revenue_map 的 source 欄位（twse_openapi/tpex_openapi）用來
                 # 判斷這檔的市場別——重大訊息公告只有上市公司的資料源，上櫃
                 # 一律 not_covered，不管這次 fetch 有沒有成功。
@@ -2198,8 +2207,14 @@ class TWScanEngine:
                 # 獲利品質目前只做上市「一般業/保險業/證券期貨業/金控業/
                 # 銀行業」五個子分類，上櫃／異業(mim) 一律 not_covered；q 不是
                 # None 就代表這次確實查到、算出結果了（checked）。
-                if q is not None:
+                _usable = bool(q) and any(q.get(k) is not None for k in (
+                    "operating_margin_pct_single_q", "operating_margin_pct", "gross_margin_chg", "operating_margin_chg"))
+                if q is not None and _usable:
                     sig["quality_check"] = "checked"
+                elif q is not None:
+                    sig["quality_check"] = "not_covered"      # 有財報列但沒有可評分的欄位（例如上櫃第一次看到、無上一季可反推單季）
+                elif _market_source == "tpex_openapi" and _otc_fund and not _otc_ok:
+                    sig["quality_check"] = "unavailable"      # 上櫃已納入，但這次上櫃端點抓取失敗
                 elif _market_source == "tpex_openapi":
                     sig["quality_check"] = "not_covered"
                 elif not _quality_ok:
