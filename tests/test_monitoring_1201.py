@@ -229,3 +229,17 @@ def test_gemini_overload_backoff_and_recovers(monkeypatch):
     monkeypatch.setattr(_time, "sleep", lambda s: sleeps.append(s))
     assert llm._gemini("sys", "user", 100, 10) == "OK"
     assert sleeps == [10, 30] and len(calls) == 3
+
+
+def test_source_failure_alert_explains_impact_and_handling(monkeypatch):
+    """12/02 使用者要求：異常通知要能讓人即時判斷——影響什麼、系統已做什麼、需不需要人處理。"""
+    import source_health as sh
+    monkeypatch.setattr(sh, "_hosts", {})
+    for _ in range(5):
+        sh.record("https://mis.twse.com.tw/stock/api/getStockInfo.jsp", False, 100,
+                  err="RemoteDisconnected('Remote end closed connection without response')")
+        sh.record("https://openapi.twse.com.tw/v1/x", True, 100, code=200)
+    level, msg = sh.summary()
+    assert level == "fail" and "證交所 MIS 即時報價" in msg
+    assert "最後成功 本次啟動後從未成功" in msg and "RemoteDisconnected" in msg
+    assert "影響：盤中即時報價" in msg and "系統已處置：" in msg and "富果" in msg and "需要你處理嗎：" in msg

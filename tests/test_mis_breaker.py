@@ -92,3 +92,47 @@ def test_fetch_indices_skips_mis_while_breaker_open(monkeypatch):
         pass                                             # 備援來源在測試環境可能不可用，這裡只驗證不打 MIS
     assert calls == []
     _reset()
+
+
+# ── 2026-12-02：全域節流（每 5 秒約 3 個請求）＋漸進式斷路 ──
+def test_global_throttle_spaces_requests_across_threads(monkeypatch):
+    import threading
+    _reset()
+    stamps = []
+
+    class S:
+        headers = {}
+        def get(self, url, **k):
+            stamps.append(rt.time.time())
+
+            class R:
+                status_code = 200
+                def json(self_): return {"msgArray": []}
+            return R()
+    monkeypatch.setattr(rt, "_get_session", lambda: S())
+    monkeypatch.setattr(rt, "_MIS_MIN_INTERVAL", 0.15)
+    ts = [threading.Thread(target=rt._fetch_batch, args=(["tse_2330.tw"],)) for _ in range(4)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    stamps.sort()
+    gaps = [b - a for a, b in zip(stamps, stamps[1:])]
+    assert len(stamps) == 4 and min(gaps) >= 0.14                     # 並行也不會同時打出去
+
+
+def test_breaker_cooldown_grows_and_resets(monkeypatch):
+    _reset()
+    rt._stats["mis_trips"] = 0
+    monkeypatch.setattr(rt, "_get_session", lambda: _Sess(fail=True))
+    monkeypatch.setattr(rt.time, "sleep", lambda s: None)
+    cools = []
+    for _ in range(5):
+        rt._stats["mis_breaker_until"] = None
+        rt._stats["mis_consec_fail"] = rt._MIS_TRIP_AFTER - 1
+        t0 = rt.time.time()
+        rt._fetch_batch(["tse_2330.tw"])
+        cools.append(round((rt._stats["mis_breaker_until"] - t0) / 60))
+    assert cools == [5, 10, 20, 30, 30]                                 # 5→10→20→30 分鐘封頂
+    monkeypatch.setattr(rt, "_get_session", lambda: _Sess(fail=False))
+    rt._stats["mis_breaker_until"] = None
+    rt._fetch_batch(["tse_2330.tw"])
+    assert rt._stats["mis_trips"] == 0 and rt._stats["mis_consec_fail"] == 0   # 成功一次即重置
