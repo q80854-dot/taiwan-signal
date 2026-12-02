@@ -218,3 +218,14 @@ def test_scan_timeout_late_result_is_collected(monkeypatch):
     assert list(eng._late_futs) == ["5452.TWO"]
     got = eng._collect_late_results(deadline_sec=2)
     assert got == {"5452.TWO": {"ticker": "5452.TWO", "score": 70}}
+
+
+def test_gemini_overload_backoff_and_recovers(monkeypatch):
+    """12/02 08:35 Gemini 連 3 次 503（模型過載）：改為退避 10s／30s 後重試（原本 2s／4s）。"""
+    import llm
+    sleeps, calls = [], []
+    monkeypatch.setattr(llm, "_gemini_once", lambda m, s, u, mt, t: (calls.append(1), (None, None, "http") if len(calls) < 3 else ("OK", None, False))[1])
+    import time as _time
+    monkeypatch.setattr(_time, "sleep", lambda s: sleeps.append(s))
+    assert llm._gemini("sys", "user", 100, 10) == "OK"
+    assert sleeps == [10, 30] and len(calls) == 3

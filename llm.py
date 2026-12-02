@@ -165,6 +165,9 @@ def _gemini_once(model: str, system: str, user: str, max_tokens: int, timeout: i
     return (text or None), None, False
 
 
+_GEMINI_BACKOFF = (10, 30)   # HTTP 429／5xx 暫時性錯誤的退避秒數（第 1、2 次重試前）
+
+
 def _gemini(system: str, user: str, max_tokens: int, timeout: int) -> str | None:
     import time
     # 免費版 Gemini 有時很慢，給足讀取時間（至少 90 秒）
@@ -181,7 +184,9 @@ def _gemini(system: str, user: str, max_tokens: int, timeout: int) -> str | None
             continue
         if transient and attempt < 2:
             if transient == "http":
-                time.sleep(2 * (attempt + 1))   # HTTP 429/5xx 退避 2s/4s
+                # ★ 2026-12-02：12/02 08:35 盤前報告 Gemini 連 3 次 HTTP 503（模型過載），原本只退避 2s/4s，
+                # 過載通常要幾十秒到幾分鐘才消，等於白試。改為 10s／30s（最多多等 40 秒，報告 08:35 產生、09:00 開盤前仍來得及）。
+                time.sleep(_GEMINI_BACKOFF[attempt])
             logger.info(f"gemini 暫時性錯誤（{transient}），重試（第 {attempt + 1} 次）")
             continue
         return None
