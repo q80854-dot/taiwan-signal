@@ -1,5 +1,5 @@
 {
-  "config_hash": "cf44064008e8013d5557d1e50ee577d20c973e092968b6bcc60c4393e8476245",
+  "config_hash": "f233cd85a8767fd2e3950c935349db6574a782e40ac65f63155c2498e725dfd2",
   "constants": {
     "CIRCUIT_BREAKER": {
       "foreign_sell_caution": -50000000000.0,
@@ -88,6 +88,7 @@
       "vol_period": 20,
       "vol_surge_ratio": 1.5
     },
+    "LONG_BLOCK_IN_BEARISH_REGIME": true,
     "LONG_REQUIRE_WEEKLY_BULLISH": true,
     "LONG_SIGNAL_THRESH": {
       "min_score": 75
@@ -185,7 +186,7 @@
     },
     "YIELD_ANOMALY_PCT": 15.0
   },
-  "frozen_at": "2026-11-30",
+  "frozen_at": "2026-12-02",
   "note": "此為 Champion 正式策略/風控常數的凍結快照。要更新，須有意識地改 config 常數並經使用者核准後重新產生本檔（python scripts/freeze_champion.py）。",
-  "strategy_version": "champion-cf44064008e8"
+  "strategy_version": "champion-f233cd85a876"
 }

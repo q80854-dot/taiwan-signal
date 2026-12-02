@@ -113,6 +113,15 @@ BLOCKED_REGISTRY: List[Dict] = [
      "min_oos_days": 40, "min_oos_trades": 200, "day_label": "訊號日", "unit_label": "假想做多單",
      "review_note": "仍須人工審查回撤與尾端風險，並經使用者同意後才可恢復，不自動開放。",
      "doc": "docs/experiments/E06_restore_long_score.yaml"},
+    # ★ 2026-12-02 另立 family（不屬 2026-11-12 登錄的 E01～E10）：大盤空頭時停發做多後的恢復觀察。
+    {"id": "E11", "name": "恢復大盤空頭時的做多", "direction": "buy", "reject_reason": "gate_bearish_long",
+     "hypothesis": "大盤中期空頭時的做多已停發；其中通過其餘全部做多關卡的假想單，Champion 淨 R 的期望值轉為正，值得恢復。",
+     "filter": "kind = rejected AND features.reject = 'gate_bearish_long' AND direction = buy",
+     "threshold_source": "其餘做多關卡與停發前完全相同；空頭判定沿用放空閘門的 _regime_from_closes，不新增門檻",
+     "min_oos_days": 40, "min_oos_trades": 200, "day_label": "訊號日", "unit_label": "假想做多單",
+     "oos_start": "2026-12-03", "family": "2026-12-02",
+     "review_note": "空頭期間通常不連續，累積會很慢；仍須人工審查並經使用者同意後才可恢復，不自動開放。",
+     "doc": "docs/experiments/E11_restore_long_bearish.yaml"},
 ]
 
 
@@ -285,9 +294,10 @@ def _boot_mean_ci(by_day: Dict[str, list], n_boot=N_BOOT, seed=BOOT_SEED):
 
 
 def _blocked_window(exp: Dict, rows: List[Dict], oos: bool) -> Dict:
+    oos_start = exp.get("oos_start", OOS_START)       # ★ 2026-12-02：之後登錄的實驗有自己的樣本外起點（E11）
     in_win = [r for r in rows if r.get("kind") == "rejected" and r.get("direction") == exp["direction"]
               and r["f"].get("reject") == exp["reject_reason"]
-              and ((r.get("bar_date") or "") >= OOS_START) == oos]
+              and ((r.get("bar_date") or "") >= oos_start) == oos]
     final = [r for r in in_win if r.get("champion_status") == "final" and r.get("champion_r") is not None]
     by_day = {}
     for r in final:
