@@ -465,9 +465,13 @@ class StateStore:
             # 提取這一個鍵供前端批次綁定；舊訊號 raw_json 無此鍵＝None（誠實的「無紀錄」，不補）。
             for r in out:
                 try:
-                    r["scan_run_id"] = (json.loads(r.get("raw_json") or "{}") or {}).get("scan_run_id")
+                    _rj = json.loads(r.get("raw_json") or "{}") or {}
                 except Exception:
-                    r["scan_run_id"] = None
+                    _rj = {}
+                r["scan_run_id"] = _rj.get("scan_run_id")
+                # ★ 2026-12-02 U2 [11]：發布方式（08:20 定案／08:55 備援／盤後）與進場日，前端訊號卡標示用；舊資料無此鍵＝None
+                r["scan_slot"] = _rj.get("scan_slot")
+                r["target_session"] = _rj.get("target_session")
             return out
         except Exception as e:
             self._read_failed()

@@ -5194,6 +5194,15 @@ function s8K(s,d){
   return `<svg viewBox="0 0 ${W} 280" preserveAspectRatio="none" style="display:block;width:100%;height:280px" role="img" aria-label="${v5E(s.name)} 近 ${N} 日 K 線與進出場價位">${svg}</svg>
     <div style="display:flex;gap:14px;flex-wrap:wrap"><span class="o-leg"><i style="height:8px;width:14px;background:var(--acc-soft);box-shadow:inset 0 0 0 1px var(--acc)"></i>進場區間 ${v5F(s.entry_zone_low)}–${v5F(s.entry_zone_high)}</span><span class="o-leg"><i style="background:var(--amber)"></i>20 日均線</span></div>`;
 }
+/* ★ 2026-12-02 Codex 實作規劃 U2 [11]：訊號卡標明「怎麼發布的」——08:20 綜合定案／08:55 備援定案／盤後掃描，
+   以及給哪一個交易日進場，避免把觀察名單、備援與正式訊號混讀。缺欄位（舊資料）就不顯示。 */
+function s8Pub(s){
+  const sl=String(s.scan_slot||'');let t='';
+  if(sl==='0820')t='08:20 正式定案';else if(sl.startsWith('fallback'))t='08:55 備援定案';else if(sl==='1630')t='盤後正式訊號';else if(sl)t=sl+' 時段發出';
+  const tg=s.target_session?`進場日 ${v5E(s.target_session)}`:'';
+  const parts=[t&&('<b>'+v5E(t)+'</b>'),tg].filter(Boolean);
+  return parts.length?parts.join(' · ')+' · ':'';
+}
 function s8Draw(){
   const bar=document.getElementById('s8-bar'),el=document.getElementById('s8-body');if(!el||!_x8.s)return;
   const {st,sg,pf}=_x8.s,act=(st&&st.active_signals)||[],t=x7Today();
@@ -5230,14 +5239,14 @@ function s8Draw(){
   if(!s){
     // ★ LIVE07：0 訊號也明示原因（今日掃描已跑完沒選出 vs 尚未掃描），並指向仍在追蹤的舊訊號
     const scannedToday=String(a.date||'')===t;
-    const why=_x8.sd===t?(scannedToday?`今日掃描已完成（${hMatch&&h.signals_found!=null?`候選 ${h.signals_found}、最終 ${h.signals_sent}`:'無選出'}），沒有符合全部條件的股票；既有訊號仍持續追蹤（見下方近期訊號追蹤）。`:'今日尚未掃描（每交易日 16:30 盤後）；既有訊號仍持續追蹤（見下方近期訊號追蹤）。'):'這一天的掃描沒有符合全部條件的股票；可以看看下方近期訊號的追蹤結果。';
+    const why=_x8.sd===t?(scannedToday?`今日掃描已完成（${hMatch&&h.signals_found!=null?`候選 ${h.signals_found}、最終 ${h.signals_sent}`:'無選出'}），沒有符合全部條件的股票；既有訊號仍持續追蹤（見下方近期訊號追蹤）。`:'今日尚未定案（每交易日 08:20 綜合定案；前一晚的掃描只是觀察名單，不是正式訊號）；既有訊號仍持續追蹤（見下方近期訊號追蹤）。'):'這一天的掃描沒有符合全部條件的股票；可以看看下方近期訊號的追蹤結果。';
     main=`<section class="o-card o-c8"><div class="o-cb">${v5Empty(_x8.sd===t?'今日沒有新訊號':'這一天沒有訊號',why)}</div></section>`;calc=`<section class="o-card o-dark o-c4"><div class="o-ch"><div><h2>部位計算</h2><span class="o-mt">有訊號時依風險設定自動計算</span></div></div><div class="o-cb"><div class="o-lbl">—</div></div></section>`;}
   else{const code=s.code||String(s.ticker||'').split('.')[0],buy=s.direction==='buy';if(!_x8.inst[code])s8Inst(code);
     const tabs=dayList.length>1?`<div class="o-tabs" style="flex-wrap:wrap">${dayList.map((x,i)=>`<button class="tab${i===_x8.si?' on':''}" onclick="s8Pick(null,${i})">${v5E(x.name)}</button>`).join('')}</div>`:'';
     const cm=(Array.isArray(s.conditions_met)?s.conditions_met:[]),cf=(Array.isArray(s.conditions_fail)?s.conditions_fail:[]);
     const conds=cm.length||cf.length?`<div><div class="o-lbl" style="margin-bottom:8px">觸發條件 · ${cm.length} / ${cm.length+cf.length} 通過</div><div class="s8-cg">${cm.map(c=>`<div class="s8-cond"><span class="m">✓</span><span><b>${v5E(c)}</b></span></div>`).join('')}${cf.map(c=>`<div class="s8-cond"><span class="m no">✕</span><span><b>${v5E(c)}</b></span></div>`).join('')}</div></div>`:'';
     const chase=s.chase_level==='high'?`<div class="s8-note"><span>◆</span><div><b>追高風險高</b>：離 20 日線 ${v5F(s.ext_atr,1)} ATR，建議分批或等回檔進場。</div></div>`:'';
-    main=`<section class="o-card o-c8"><div class="o-ch"><div style="display:flex;align-items:center;gap:12px">${v4oAv(s.name,0).replace('o-av','o-av s8-av44')}<div><h2 style="font-size:17px">${v5E(s.name)} <span class="o-mono" style="font-size:13px;color:var(--t3);font-weight:500">${v5E(code)} · ${v5E(s.sector||'')}</span></h2><span class="o-mt">觸發 ${v5E(toTaipeiStr(s.generated_at)||'')}${s.expire_days?' · 有效 '+s.expire_days+' 個交易日':''}</span></div></div><div class="o-row" style="gap:8px"><span class="o-tag solid-${buy?'up':'dn'}">${buy?'多方':'空方'} · 評分 ${v5E(s.score)}</span><span class="o-lk" onclick="goToInstrument('${v5E(code)}')">個股研究 →</span></div></div>
+    main=`<section class="o-card o-c8"><div class="o-ch"><div style="display:flex;align-items:center;gap:12px">${v4oAv(s.name,0).replace('o-av','o-av s8-av44')}<div><h2 style="font-size:17px">${v5E(s.name)} <span class="o-mono" style="font-size:13px;color:var(--t3);font-weight:500">${v5E(code)} · ${v5E(s.sector||'')}</span></h2><span class="o-mt">${s8Pub(s)}觸發 ${v5E(toTaipeiStr(s.generated_at)||'')}${s.expire_days?' · 有效 '+s.expire_days+' 個交易日':''}</span></div></div><div class="o-row" style="gap:8px"><span class="o-tag solid-${buy?'up':'dn'}">${buy?'多方':'空方'} · 評分 ${v5E(s.score)}</span><span class="o-lk" onclick="goToInstrument('${v5E(code)}')">個股研究 →</span></div></div>
       <div class="o-cb" style="display:flex;flex-direction:column;gap:16px">${tabs}<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="o-big">${v5F(s.current_price)}</span>${v4oTag(s.change_pct)}<span style="font-size:12px;color:var(--t3)">量比 ${v5F(s.vol_ratio,1)}x · RSI ${v5F(s.rsi_value,0)} · ADX ${v5F(s.adx_value,0)}${s.weekly_bias?' · 週線 '+v5E(s.weekly_bias):''}</span></div>
       ${s8K(s,_x8.inst[code])}${conds}${chase}${s.reason_brief?`<div class="s8-note" style="background:var(--s2);color:var(--t2)"><span>i</span><div>${v5E(s.reason_brief)}</div></div>`:''}${s8ExpBlock(s,code)}</div></section>`;
     // ★ 2026-11-06 單位修正：/api/state 的 active 訊號有 suggested_shares（股數，優先用）；

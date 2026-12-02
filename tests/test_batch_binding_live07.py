@@ -23,7 +23,7 @@ def test_funnel_batch_mismatch_notes_present():
 def test_zero_signal_reason_present():
     s = _dash()
     assert "今日掃描已完成" in s
-    assert "今日尚未掃描" in s
+    assert "今日尚未定案" in s          # 2026-12-02 U2：08:20 綜合定案後改為「尚未定案」（前一晚掃描只是觀察名單）
     assert "既有訊號仍持續追蹤" in s
 
 

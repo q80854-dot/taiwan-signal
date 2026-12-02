@@ -61,3 +61,25 @@ def test_overview_renders_row():
     src = open(os.path.join(os.path.dirname(__file__), "..", "templates", "dashboard.html"), encoding="utf-8").read()
     assert "今日已定案：沒有符合條件的訊號" in src and "今天的正式定案沒有完成——今日沒有正式訊號" in src
     assert "window._v4oTF=d.today_final" in src and 'role="status"' in src
+
+
+def test_signal_card_publication_label():
+    import os
+    src = open(os.path.join(os.path.dirname(__file__), "..", "templates", "dashboard.html"), encoding="utf-8").read()
+    assert "function s8Pub(s)" in src and "08:55 備援定案" in src and "${s8Pub(s)}觸發" in src
+
+
+def test_recent_signals_expose_slot_and_target():
+    import json
+    from datetime import datetime, timezone
+    with store._conn() as conn:
+        conn.execute("DELETE FROM signals WHERE ticker='U2TEST.TW'")
+        conn.execute("INSERT INTO signals (ticker, direction, generated_at, raw_json) VALUES (?,?,?,?)",
+                     ("U2TEST.TW", "buy", datetime.now(timezone.utc).isoformat(),
+                      json.dumps({"scan_slot": "fallback_0600", "target_session": "2026-12-03", "scan_run_id": "r1"})))
+    try:
+        got = [r for r in store.get_recent_signals(limit=50) if r["ticker"] == "U2TEST.TW"][0]
+        assert got["scan_slot"] == "fallback_0600" and got["target_session"] == "2026-12-03" and got["scan_run_id"] == "r1"
+    finally:
+        with store._conn() as conn:
+            conn.execute("DELETE FROM signals WHERE ticker='U2TEST.TW'")
