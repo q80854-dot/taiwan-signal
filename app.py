@@ -4295,10 +4295,10 @@ def api_instrument(ticker: str):
                          "quote_date": _q["date"],
                          "open": None, "high": None, "low": None, "from_master": False, "quote_source": _q.get("source"),
                          "quote_applied": True})
-        elif (_q and _inf and _inf.get("no_trade_today") and _q.get("price") is None and (_q.get("volume_lots") or 0) > 0
-              and _q.get("date") == _qd0):
+        elif (_q and _inf and (_inf.get("no_trade_today") or _inf.get("no_trade_date")) and _q.get("price") is None
+              and (_q.get("volume_lots") or 0) > 0 and _q.get("date") == _qd0):
             # 同日標「尚無成交」但報價已有成交量（只是這一盤缺價）：撤銷標記，價格與漲跌留空，量照實（Codex #291 第 15 輪）
-            _inf.update({"no_trade_today": False, "close": None, "change": None, "change_pct": None,
+            _inf.update({"no_trade_today": False, "no_trade_date": None, "close": None, "change": None, "change_pct": None,
                          "volume_lots": _q.get("volume_lots"), "quote_applied": True,
                          "live": bool(_q.get("live")), "quote_time": _q.get("time"), "quote_source": _q.get("source")})
         out["quote"] = _q

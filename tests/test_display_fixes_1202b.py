@@ -247,7 +247,9 @@ def test_live_and_fallback_keep_volume_rows(monkeypatch):
     d = _today()
     base = [{"code": "2330", "close": 100.0, "change": 1.0, "change_pct": 1.0, "quote_date": "2026-11-30", "volume_lots": 10}]
     r = _live(monkeypatch, base, {"2330": [None, 100.0, 1200, "10:00:00", d]})
-    assert r["2330"]["quote_date"] == "2026-11-30" and "no_trade_today" not in r["2330"]
+    x = r["2330"]       # 今天的日期與量，價格與漲跌留空（不沿用 11/30 的漲跌進今天的統計；第 17 輪）
+    assert x["quote_date"] == d and x["close"] is None and x["change_pct"] is None and x["volume_lots"] == 1200
+    assert "no_trade_today" not in x
     monkeypatch.setattr(su, "_twse_codes_from_valuation", lambda: {"2330": "台積電"})
     monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"price": None, "prev_close": 100.0, "volume_lots": 1200, "date": d}})
     row = su._twse_list_from_mis()[0]
@@ -284,3 +286,10 @@ def test_revoked_no_trade_keeps_live_state(monkeypatch):
     info = dict(BASE, close=100.0, change=None, change_pct=None, quote_date=d, no_trade_today=True, volume_lots=0)
     inf = _instrument(monkeypatch, info, {"price": None, "prev_close": 100.0, "volume_lots": 1200, "date": d, "live": True}, None)
     assert inf["live"] is True
+
+
+def test_old_no_trade_date_revoked_when_volume_appears(monkeypatch):
+    info = dict(BASE, close=100.0, change=None, change_pct=None, quote_date="2026-12-02", no_trade_date="2026-12-02",
+                volume_lots=0)
+    inf = _instrument(monkeypatch, info, {"price": None, "prev_close": 100.0, "volume_lots": 1200, "date": "2026-12-02"}, None)
+    assert not inf.get("no_trade_date") and inf["volume_lots"] == 1200 and inf["close"] is None

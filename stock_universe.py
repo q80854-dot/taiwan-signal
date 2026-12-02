@@ -1288,13 +1288,13 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
         price, prev, vol = q[0], q[1], q[2]
         if not price and (vol or 0) > 0:
             # MIS 這一盤缺成交價但當日已有成交量：不能說「尚無成交」，也沒有可用價格（Codex #291 第 14、15 輪）
-            if s.get("no_trade_today") and (s.get("quote_date") or "") >= today:
-                s2 = dict(s)                    # 同日底表原本標尚無成交：撤銷標記，當日價格與漲跌留空，量照實
-                s2.pop("no_trade_today", None)
-                s2.update({"close": None, "change": None, "change_pct": None, "volume_lots": vol, "live": True, "live_time": q[3]})
-                out.append(s2)
-            else:
-                out.append(s)                   # 其餘保留底表原樣（含原本日期）
+            # 日期換成今天、量照實，價格與漲跌留空（不沿用舊日漲跌，也不把它算進今天的廣度；第 17 輪）
+            s2 = dict(s)
+            s2.pop("no_trade_today", None)
+            s2.pop("no_trade_date", None)
+            s2.update({"close": None, "change": None, "change_pct": None, "volume_lots": vol,
+                       "quote_date": today, "live": True, "live_time": q[3]})
+            out.append(s2)
             continue
         s2 = dict(s)
         s2.pop("no_trade_date", None)           # 換成今天的快照後，舊日的「無成交」標記不再適用
