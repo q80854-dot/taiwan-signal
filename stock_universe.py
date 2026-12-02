@@ -1577,6 +1577,18 @@ def limit_state(s: Dict) -> int:
     return 0
 
 
+def dominant_quote_date(rows) -> Optional[str]:
+    """一群股票裡「最多檔」所在的行情日期（同數時取較新的）。用來避免把兩個交易日的資料混在一起算。"""
+    cnt: Dict[str, int] = {}
+    for s in rows:
+        d = s.get("quote_date")
+        if d:
+            cnt[d] = cnt.get(d, 0) + 1
+    if not cnt:
+        return None
+    return max(cnt, key=lambda d: (cnt[d], d))
+
+
 def get_market_breadth() -> Dict:
     """漲跌家數：只算股票（不含 ETF／ETN，與證交所、櫃買「股票」家數同一口徑）。"""
     universe = [s for s in build_live_universe() if not s.get("is_etf")]
@@ -1605,6 +1617,11 @@ def get_market_breadth() -> Dict:
     # 並在兩邊日期不一致時明確示警——不拿掉原本的合計欄位（避免破壞既有
     # 前端相容性），但合計不再是唯一可信的數字。
     def _breadth_for(group):
+        # 2026-12-02（第三方審查／Codex 根因 2）：同一市場也可能混到不同交易日（部分即時快照覆蓋），
+        # 只算「多數股票所在的那個交易日」，其他日期的列不混進來（另外回報筆數）
+        dd = dominant_quote_date(group)
+        other = [s for s in group if dd and s.get("quote_date") and s.get("quote_date") != dd]
+        group = [s for s in group if not dd or s.get("quote_date") in (dd, None)]
         cov = [s for s in group if s.get("change_pct") is not None]
         u = [s for s in cov if s["change_pct"] > 0]
         d = [s for s in cov if s["change_pct"] < 0]
@@ -1616,7 +1633,7 @@ def get_market_breadth() -> Dict:
             "total": len(group), "covered": len(cov),
             "advancers": len(u), "decliners": len(d), "unchanged": len(f),
             "limit_up": len(lu), "limit_down": len(ld),
-            "quote_date": dates[-1] if dates else None,
+            "quote_date": dd or (dates[-1] if dates else None), "excluded_other_date": len(other),
         }
     tse_group = [s for s in universe if s.get("market") == "TSE"]
     otc_group = [s for s in universe if s.get("market") == "OTC"]
@@ -1625,13 +1642,21 @@ def get_market_breadth() -> Dict:
     dates_mismatch = bool(tse_breadth["quote_date"] and otc_breadth["quote_date"]
                            and tse_breadth["quote_date"] != otc_breadth["quote_date"])
 
+    if dates_mismatch:
+        # 上市、上櫃不是同一個交易日：不提供合計（原本直接相加，出現 878／931 這種跨日數字再拿去算廣度分數）
+        return {"total": None, "covered": None, "advancers": None, "decliners": None, "unchanged": None,
+                "limit_up": None, "limit_down": None, "coverage_ok": False, "scope": "股票（不含 ETF）",
+                "tse": tse_breadth, "otc": otc_breadth, "dates_mismatch": True,
+                "note": f"上市（{tse_breadth['quote_date']}）與上櫃（{otc_breadth['quote_date']}）不是同一個交易日，不合計"}
+    t, o = tse_breadth, otc_breadth
     return {
-        "total": len(universe), "covered": len(covered),
-        "advancers": len(up), "decliners": len(down), "unchanged": len(flat),
-        "limit_up": len(limit_up), "limit_down": len(limit_down),
-        "coverage_ok": len(covered) > 0, "scope": "股票（不含 ETF）",
-        "tse": tse_breadth, "otc": otc_breadth,
-        "dates_mismatch": dates_mismatch,
+        "total": t["total"] + o["total"], "covered": t["covered"] + o["covered"],
+        "advancers": t["advancers"] + o["advancers"], "decliners": t["decliners"] + o["decliners"],
+        "unchanged": t["unchanged"] + o["unchanged"],
+        "limit_up": t["limit_up"] + o["limit_up"], "limit_down": t["limit_down"] + o["limit_down"],
+        "coverage_ok": (t["covered"] + o["covered"]) > 0, "scope": "股票（不含 ETF）",
+        "tse": tse_breadth, "otc": otc_breadth, "date": t["quote_date"] or o["quote_date"],
+        "dates_mismatch": False,
     }
 
 def get_sector_performance() -> List[Dict]:

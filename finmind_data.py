@@ -775,6 +775,18 @@ def sec_dividend(code: str) -> Dict:
 NEWS_LOOKBACK_DAYS = 7
 
 
+def _utc_to_tpe(ts: str) -> str:
+    """FinMind 新聞時間是 UTC（2026-12-02 第三方審查：〈台股盤後〉被標成 06:24，實際是台北 14:24）。
+    轉成台北時間 'YYYY-MM-DD HH:MM'；只有日期或格式不符就原樣（截到 16 字）回傳，不猜。"""
+    try:
+        if len(ts) >= 16 and ts[10] == " ":
+            dt = datetime.strptime(ts[:16], "%Y-%m-%d %H:%M") + timedelta(hours=8)
+            return dt.strftime("%Y-%m-%d %H:%M")
+    except Exception:
+        pass
+    return ts[:16]
+
+
 def recent_news(code: str, limit: int = 12, lookback: int = NEWS_LOOKBACK_DAYS) -> Dict:
     """個股近期新聞。★ 2026-12-02 根因修正：FinMind TaiwanStockNews 一次只回「start_date 那一天」的新聞，
     原本 start=7 天前 → 實際只拿到「7 天前那一天」：熱門股看起來有新聞但其實是一週前的舊聞，
@@ -802,7 +814,7 @@ def recent_news(code: str, limit: int = 12, lookback: int = NEWS_LOOKBACK_DAYS) 
             if not t or t in seen or str(r.get("date", ""))[:10] != qd:     # 只收查詢那一天的新聞
                 continue
             seen.add(t)
-            items.append({"date": str(r.get("date", ""))[:16], "title": t[:120],
+            items.append({"date": _utc_to_tpe(str(r.get("date", ""))), "title": t[:120],
                           "source": str(r.get("source") or "")[:20], "link": _safe_url(r.get("link"))})
         if len(items) >= limit:
             break
@@ -990,9 +1002,10 @@ def insights(p: Dict) -> List[Dict]:
     c = p.get("chips") or {}
     if c.get("ok"):
         s5, st = c["sum5"], c["streak"]
-        add("good" if s5["total"] > 0 else "warn",
-            f"三大法人近 5 日合計{'買超' if s5['total'] > 0 else '賣超'} {abs(s5['total']):,} 張"
-            f"（外資 {s5['foreign']:+,}、投信 {s5['trust']:+,}、自營 {s5['dealer']:+,}）。")
+        if s5["total"] != 0:      # 合計 0 張（相抵或四捨五入）不列為賣超警示（第三方審查）
+            add("good" if s5["total"] > 0 else "warn",
+                f"三大法人近 5 日合計{'買超' if s5['total'] > 0 else '賣超'} {abs(s5['total']):,} 張"
+                f"（外資 {s5['foreign']:+,}、投信 {s5['trust']:+,}、自營 {s5['dealer']:+,}）。")
         if st["foreign"] >= 3:
             add("good", f"外資連續買超 {st['foreign']} 天。")
         elif st["foreign"] <= -3:

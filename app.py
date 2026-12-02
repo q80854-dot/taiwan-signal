@@ -3231,9 +3231,13 @@ def api_market_rankings():
     """排行榜（漲幅／跌幅／成交金額／成交量，上市＋上櫃分開）＋產業熱度（每產業平均漲跌、領漲股、成交金額占比）。
     全部由 build_full_universe() 既有快取算出，不額外打外部 API。"""
     try:
-        from stock_universe import build_live_universe, get_universe_data_meta
-        uni = [s for s in build_live_universe() if s.get("close")]
+        from stock_universe import build_live_universe, get_universe_data_meta, dominant_quote_date
+        uni0 = [s for s in build_live_universe() if s.get("close")]
         out = {}
+        # 2026-12-02（第三方審查／Codex 根因 2）：每個市場只用「多數股票所在的那個交易日」，
+        # 不再把 12/01 的上市與 12/02 的上櫃混在一起、再貼一個全市場最大日期當標題
+        mk_date = {mk: dominant_quote_date([s for s in uni0 if s.get("market") == mk]) for mk in ("TSE", "OTC")}
+        uni = [s for s in uni0 if not mk_date.get(s.get("market")) or s.get("quote_date") == mk_date[s.get("market")]]
         for mk in ("TSE", "OTC"):
             L = [s for s in uni if s.get("market") == mk]
             liquid = [s for s in L if (s.get("volume_lots") or 0) >= 500 and s.get("change_pct") is not None and not s.get("is_etf")]
@@ -3243,7 +3247,7 @@ def api_market_rankings():
                 "loss": [_rk_row(s) for s in sorted(liquid, key=lambda s: s["change_pct"])[:20]],
                 "value": [_rk_row(s) for s in sorted(L, key=lambda s: -val(s))[:20]],
                 "volume": [_rk_row(s) for s in sorted(L, key=lambda s: -(s.get("volume_lots") or 0))[:20]],
-                "n": len(L),
+                "n": len(L), "date": mk_date.get(mk),
             }
         by = {}
         for s in uni:
@@ -3262,9 +3266,11 @@ def api_market_rankings():
                          "share": round(sum((s.get("close") or 0) * (s.get("volume_lots") or 0) for s in L) / tot * 100, 1),
                          "leader": {"code": lead["code"], "name": lead["name"], "chg": lead["change_pct"]}})
         heat.sort(key=lambda x: -x["avg"])
-        dates = [s.get("quote_date") for s in uni if s.get("quote_date")]
-        return jsonify({"date": max(dates) if dates else None, "markets": out, "heat": heat,
-                        "data_sources": get_universe_data_meta()})
+        same = mk_date.get("TSE") == mk_date.get("OTC")
+        if not same:
+            heat = []          # 產業熱度跨上市櫃計算；兩市場不同日時不混算
+        return jsonify({"date": mk_date.get("TSE") if same else None, "dates": mk_date, "dates_mismatch": not same,
+                        "markets": out, "heat": heat, "data_sources": get_universe_data_meta()})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
