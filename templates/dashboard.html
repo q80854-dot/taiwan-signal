@@ -7603,7 +7603,7 @@ function loginWall(){
         :(sameDayFb?(flStale?`依上一次讀到的定案摘要，${md(fnSess)} 08:20 掃描的綜合定案沒有完成、當時改以 08:55 備援定案。`
                              :`${md(fnSess)} 08:20 掃描的綜合定案沒有完成，正式訊號以 08:55 備援定案為準。`)
         :sent>0?`${fnLbl}有 ${fmt(sent,0)} 檔通過全部條件，成為正式訊號；個股、價位與部位試算請登入後查看。`
-        :found>0?`有 ${fmt(found,0)} 檔初步候選，最後沒有成為正式訊號，本次無正式訊號。`
+        :found>0?`${fnLbl}有 ${fmt(found,0)} 檔初步候選，最後沒有成為正式訊號。`
         :`${fnLbl}無符合全部條件的正式訊號。`)+flTxt);
       if(mini){
         if(flNew)mini.innerHTML=`<span class="lp-mini-x">${flStale?'上一次讀到的':'最近一次'}盤前定案（${md(fl.session)}${fl.mode==='fallback'?'，備援':''}）：正式訊號 <b>${fmt(flN,0)}</b> 檔，</span>查看掃描摘要`;
