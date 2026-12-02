@@ -1,0 +1,313 @@
+"""第三方複測（2026-12-02）顯示層修正：—%、-0、無成交頁首、配色、K 線標籤、漲跌停日期。只影響畫面。"""
+import os, re, subprocess, json
+
+SRC = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html"),
+           encoding="utf-8").read()
+
+
+def _fn(name):
+    m = re.search(r"const " + name + r"=\(.*?\};", SRC, re.S)
+    assert m, name
+    return m.group(0)
+
+
+def test_number_helpers_no_dash_percent_no_negative_zero():
+    js = "\n".join([_fn("v5F"), _fn("v5S"), re.search(r"const v5SP=.*?;\n", SRC).group(0)]) + """
+    console.log(JSON.stringify([v5F(-0.001,2),v5S(-0.004,2),v5SP(null,1),v5FP(undefined,1),v5SP(1.234,1),v5FP(-2.5,1),v5S(3,0),v5S(-3,0)]));"""
+    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    assert out == ["0.00", "0.00", "—", "—", "+1.2%", "-2.5%", "+3", "−3"]
+
+
+def test_no_raw_percent_suffix_on_helpers():
+    assert not re.search(r"\$\{v5[SF]\([^{}]*\)\}%", SRC)
+    assert not re.search(r"v5[SF]\((?:[^()]|\([^()]*\))*\)\+'%'", SRC)
+
+
+def test_no_trade_header_and_limit_date():
+    assert "今日尚無成交 · 參考價（昨收）" in SRC and "當日無成交" in SRC
+    assert "const ch=info.no_trade_today||info.no_trade_date||info.close==null?null:" in SRC
+    assert "交易所即時報價沒有提供漲跌停價" in SRC and " 盤）</small>" in SRC
+
+
+def test_colors_follow_preference_and_tags_stay_in_chart():
+    assert ".r-lv b.u{color:var(--up)}.r-lv b.d{color:var(--down)}" in SRC
+    assert "rgba(200,16,46" not in SRC and "rgba(14,159,110" not in SRC
+    assert "for(let i=tg.length-1,mx=256;i>=0;i--)" in SRC
+
+
+def test_no_trade_clears_change():
+    import inspect, stock_universe
+    assert 's2["change"] = None                 # 沒成交就沒有今天的漲跌' in inspect.getsource(stock_universe)
+
+
+def test_missing_ratio_operands_and_split_periods():
+    js = re.search(r"const v5Pct=[^\n]*", SRC).group(0) + "\n" + "console.log(JSON.stringify([v5Pct(null,100),v5Pct(5,0),v5Pct(5,'' ),v5Pct(25,100)]));"
+    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    assert out == [None, None, None, 25]
+    assert "v5FP(B.cash/assets" not in SRC and "v5FP(li/assets" not in SRC
+    assert "借券近 ${ld.length} 個交易日" in SRC and "Math.max(ld.length,dt.length)" not in SRC
+    assert "info.from_master&&!info.traded_on_quote_date&&info.quote_date?'當日無成交':'行情暫缺'" in SRC and '缺現金資料，無法畫出組成' in SRC
+
+
+def _instrument(monkeypatch, info, quote, bar):
+    import app as A, realtime, finmind_data, stock_universe
+    monkeypatch.setenv("REQUIRE_LOGIN", "0")
+    monkeypatch.setattr(stock_universe, "get_stock_info_any",
+                        lambda t, include_inactive=False: dict(info) if t == "2330.TW" else None)
+    monkeypatch.setattr(realtime, "get_quote", lambda c, m=None: dict(quote) if quote else None)
+    monkeypatch.setattr(finmind_data, "latest_official_bar", lambda c: dict(bar) if bar else None)
+    return A.app.test_client().get("/api/instruments/2330").get_json()["info"]
+
+
+def _today():
+    import realtime
+    return realtime.now_tpe().strftime("%Y-%m-%d")
+
+
+BASE = {"code": "2330", "name": "台積電", "market": "TSE", "close": 100.0, "change": 0.0, "change_pct": 0.0,
+        "quote_date": "2026-11-27"}
+
+
+def test_instrument_intraday_no_trade_with_prev_close(monkeypatch):
+    inf = _instrument(monkeypatch, BASE, {"price": None, "prev_close": 101.0, "volume_lots": 0, "date": _today()}, None)
+    assert inf["no_trade_today"] is True and inf["close"] == 101.0 and inf["change"] is None and inf["change_pct"] is None
+    assert inf["quote_date"] == _today() and inf.get("open") is None and inf.get("high") is None   # 不掛在更早的日期、不沿用舊開高低
+
+
+def test_instrument_same_day_official_trade_replaces_intraday_no_trade(monkeypatch):
+    d = _today()
+    bar = {"date": d, "close": 103.0, "change": 2.0, "change_pct": 1.98, "open": 101, "high": 104, "low": 100, "volume_lots": 9}
+    inf = _instrument(monkeypatch, BASE, {"price": None, "prev_close": 101.0, "volume_lots": 0, "date": d}, bar)
+    assert inf["close"] == 103.0 and not inf.get("no_trade_today") and inf["open"] == 101
+
+
+def test_instrument_no_prev_close_does_not_use_older_official_close(monkeypatch):
+    """MIS 沒給昨收、官方日線停在更早的日子：價格留空，不把較早的收盤當昨收（Codex 第 4 輪）。"""
+    bar = {"date": "2026-11-30", "close": 100.0, "change": 1.0, "change_pct": 1.0, "open": 99, "high": 101, "low": 98,
+           "volume_lots": 10}
+    inf = _instrument(monkeypatch, BASE, {"price": None, "prev_close": None, "volume_lots": 0, "date": _today()}, bar)
+    assert inf["no_trade_today"] is True and inf["close"] is None and inf["quote_date"] == _today()
+
+
+def test_instrument_same_day_official_trade_replaces_master_no_trade(monkeypatch):
+    """掛牌表同日標無成交、官方同日日線有成交：整組接手（Codex 第 4 輪）。"""
+    d = _today()
+    info = dict(BASE, close=None, change=None, change_pct=None, quote_date=d, from_master=True, traded_on_quote_date=False)
+    bar = {"date": d, "close": 105.0, "change": 2.0, "change_pct": 1.94, "open": 103, "high": 106, "low": 102,
+           "volume_lots": 50}
+    inf = _instrument(monkeypatch, info, {"price": None, "prev_close": 103.0, "volume_lots": 0, "date": d}, bar)
+    assert inf["close"] == 105.0 and inf["change"] == 2.0 and inf["traded_on_quote_date"] is True
+    assert not inf.get("no_trade_today")
+
+
+def test_same_day_master_no_trade_uses_mis_prev_close(monkeypatch):
+    d = _today()
+    info = dict(BASE, close=None, change=None, change_pct=None, quote_date=d, from_master=True, traded_on_quote_date=False)
+    inf = _instrument(monkeypatch, info, {"price": None, "prev_close": 101.0, "volume_lots": 0, "date": d}, None)
+    assert inf["no_trade_today"] is True and inf["close"] == 101.0 and inf["from_master"] is False
+
+
+def test_older_fugle_does_not_override_mis_no_trade(monkeypatch):
+    import realtime
+    d = _today()
+    monkeypatch.setattr(realtime, "_cache", {})
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"price": None, "prev_close": 101.0, "volume_lots": 0, "date": d}})
+    monkeypatch.setattr(realtime, "fetch_fugle", lambda c: {"price": 99.0, "date": "2000-01-03"})
+    q = realtime.get_quote("2330", "TSE")
+    assert q["price"] is None and q["date"] == d
+    monkeypatch.setattr(realtime, "fetch_fugle", lambda c: {"price": 102.0, "date": d})
+    monkeypatch.setattr(realtime, "_cache", {})
+    assert realtime.get_quote("2330", "TSE")["price"] == 102.0          # 同日的富果成交價照常採用（同一代號、清快取）
+
+
+def test_same_day_fugle_trade_replaces_master_no_trade(monkeypatch):
+    d = _today()
+    info = dict(BASE, close=None, change=None, change_pct=None, quote_date=d, from_master=True, traded_on_quote_date=False)
+    inf = _instrument(monkeypatch, info, {"price": 102.0, "prev_close": 101.0, "change": 1.0, "change_pct": 0.99, "date": d,
+                                          "source": "富果 Fugle（備援）"}, None)
+    assert inf["close"] == 102.0 and inf["traded_on_quote_date"] is True and not inf.get("no_trade_today")
+
+
+def test_frontend_no_open_high_low_when_no_trade():
+    assert "OP=_nt?null:sameQ?q.open:info.open" in SRC
+
+
+def test_mis_fallback_list_marks_reference_price(monkeypatch):
+    import stock_universe as su, realtime
+    monkeypatch.setattr(su, "_twse_codes_from_valuation", lambda: {"2330": "台積電", "2317": "鴻海"})
+    d = _today()
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {
+        "2330": {"price": None, "prev_close": 101.0, "volume_lots": 0, "date": d},
+        "2317": {"price": 150.0, "prev_close": 149.0, "date": d}})
+    rows = {r["code"]: r for r in su._twse_list_from_mis()}
+    assert rows["2330"]["no_trade_today"] is True and rows["2330"]["change"] is None
+    assert "no_trade_today" not in rows["2317"]
+
+
+def test_universe_reference_price_header_takes_same_day_trade(monkeypatch):
+    d = _today()
+    info = dict(BASE, close=101.0, change=None, change_pct=None, quote_date=d, no_trade_today=True)
+    inf = _instrument(monkeypatch, info, {"price": 102.0, "prev_close": 101.0, "change": 1.0, "change_pct": 0.99, "date": d}, None)
+    assert inf["close"] == 102.0 and not inf.get("no_trade_today") and inf["quote_applied"] is True
+
+
+def test_universe_reference_price_header_stays_no_trade(monkeypatch):
+    d = _today()
+    info = dict(BASE, close=101.0, change=None, change_pct=None, quote_date=d, no_trade_today=True)
+    inf = _instrument(monkeypatch, info, {"price": None, "prev_close": 101.0, "volume_lots": 0, "date": d}, None)
+    assert inf["no_trade_today"] is True and inf["close"] == 101.0 and inf["quote_applied"] is True
+
+
+def test_frontend_uses_quote_fields_only_when_applied():
+    assert "const _sq=!!info.quote_applied||(q.date&&q.date===info.quote_date&&!info.header_official&&info.quote_applied!==false&&q.price!=null&&!info.from_master);" in SRC
+
+
+def test_same_day_reference_price_kept_without_prev_close(monkeypatch):
+    d = _today()
+    info = dict(BASE, close=101.0, change=None, change_pct=None, quote_date=d, no_trade_today=True)
+    inf = _instrument(monkeypatch, info, {"price": None, "prev_close": None, "volume_lots": 0, "date": d}, None)
+    assert inf["no_trade_today"] is True and inf["close"] == 101.0          # 同日已確認的參考價不清掉（Codex 第 9 輪）
+
+
+def _live(monkeypatch, base, quotes):
+    import stock_universe as su
+    monkeypatch.setattr(su, "build_full_universe", lambda force_refresh=False: [dict(x) for x in base])
+    monkeypatch.setattr(su, "_get_live_snapshot", lambda: {"quotes": quotes})
+    return {r["code"]: r for r in su.build_live_universe()}
+
+
+def test_live_snapshot_overrides_reference_row(monkeypatch):
+    """MIS 備援盤前只有昨收的列，盤中有成交時要被覆蓋並清掉無成交標記；缺量留空（Codex 第 9、10 輪）。"""
+    d = _today()
+    base = [{"code": "2330", "close": 101.0, "change": None, "change_pct": None, "quote_date": d, "no_trade_today": True},
+            {"code": "2317", "close": 100.0, "change": 1.0, "change_pct": 1.0, "quote_date": "2026-11-30"},
+            {"code": "1301", "close": 50.0, "change": None, "change_pct": None, "quote_date": d, "no_trade_today": True}]
+    r = _live(monkeypatch, base, {"2330": [102.0, 101.0, None, "10:00:00", d],
+                                  "2317": [None, None, 0, "10:00:00", d],
+                                  "1301": [None, None, 0, "10:00:00", d]})
+    assert r["2330"]["close"] == 102.0 and "no_trade_today" not in r["2330"] and r["2330"]["volume_lots"] is None
+    assert r["2317"]["close"] is None and r["2317"]["no_trade_today"] is True     # 不拿 11/30 收盤掛上今天
+    assert r["1301"]["close"] == 50.0                                              # 同日已確認的參考價保留
+
+
+def test_watchlist_rows_tolerate_missing_price_and_volume(monkeypatch):
+    """全市場快照可能把價格或量留空：自選股列表不可因此出錯（Codex 第 11 輪連帶檢查）。"""
+    import stock_universe as su, members
+    row = {"code": "2330", "ticker": "2330.TW", "name": "台積電", "market": "TSE", "close": None, "change": None,
+           "change_pct": None, "volume_lots": None, "quote_date": _today(), "no_trade_today": True, "sector": "半導體業"}
+    monkeypatch.setattr(su, "build_live_universe", lambda *a, **k: [dict(row)])
+    for view in ("cards", "table", None):
+        out = members.build_rows([{"code": "2330", "name": "台積電", "market": "TSE"}], view)
+        assert isinstance(out, list)
+
+
+def test_screener_skips_missing_values(monkeypatch):
+    import stock_universe as su
+    rows = [{"code": "1", "ticker": "1.TW", "close": None, "volume_lots": 500, "change_pct": None},
+            {"code": "2", "ticker": "2.TW", "close": 50.0, "volume_lots": None, "change_pct": 1.0},
+            {"code": "3", "ticker": "3.TW", "close": 50.0, "volume_lots": 500, "change_pct": 1.0}]
+    monkeypatch.setattr(su, "build_live_universe", lambda *a, **k: [dict(r) for r in rows])
+    assert [s["code"] for s in su.screen_universe({"min_price": 10})] == ["2", "3"]
+    assert [s["code"] for s in su.screen_universe({"max_price": 100})] == ["2", "3"]
+    assert [s["code"] for s in su.screen_universe({"min_volume_lots": 200})] == ["1", "3"]
+
+
+def test_mis_fallback_old_row_not_marked_today(monkeypatch):
+    import stock_universe as su, realtime
+    monkeypatch.setattr(su, "_twse_codes_from_valuation", lambda: {"2330": "台積電"})
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"price": None, "prev_close": 100.0, "volume_lots": 0, "date": "2000-01-03"}})
+    row = su._twse_list_from_mis()[0]
+    assert "no_trade_today" not in row and row["no_trade_date"] == "2000-01-03"     # 較早日期：標那一天無成交
+
+
+def test_old_no_trade_row_labelled_with_its_date(monkeypatch):
+    info = dict(BASE, close=100.0, change=None, change_pct=None, quote_date="2026-12-01", no_trade_today=True)
+    inf = _instrument(monkeypatch, info, None, None)
+    assert inf["no_trade_today"] is False and inf["no_trade_date"] == "2026-12-01"
+    assert "info.no_trade_date?`${v5E(String(info.no_trade_date).slice(5)" in SRC
+
+
+def test_old_no_trade_row_taken_over_by_same_day_trade(monkeypatch):
+    info = dict(BASE, close=100.0, change=None, change_pct=None, quote_date="2026-12-01", no_trade_date="2026-12-01")
+    bar = {"date": "2026-12-01", "close": 102.0, "change": 2.0, "change_pct": 2.0, "open": 101, "high": 103, "low": 100,
+           "volume_lots": 5}
+    inf = _instrument(monkeypatch, info, None, bar)
+    assert inf["close"] == 102.0 and not inf.get("no_trade_date") and inf["change"] == 2.0
+
+
+def test_missing_price_with_volume_is_not_no_trade(monkeypatch):
+    """MIS 這一盤缺成交價但當日已有量：不可標「尚無成交」、不可把量改成 0（Codex 第 14 輪）。"""
+    d = _today()
+    inf = _instrument(monkeypatch, BASE, {"price": None, "prev_close": 100.0, "volume_lots": 1200, "date": d}, None)
+    assert not inf.get("no_trade_today") and inf["quote_date"] == BASE["quote_date"] and inf["close"] == 100.0
+
+
+def test_live_and_fallback_keep_volume_rows(monkeypatch):
+    import stock_universe as su, realtime
+    d = _today()
+    base = [{"code": "2330", "close": 100.0, "change": 1.0, "change_pct": 1.0, "quote_date": "2026-11-30", "volume_lots": 10}]
+    r = _live(monkeypatch, base, {"2330": [None, 100.0, 1200, "10:00:00", d]})
+    x = r["2330"]       # 今天的日期與量，價格與漲跌留空（不沿用 11/30 的漲跌進今天的統計；第 17 輪）
+    assert x["quote_date"] == d and x["close"] is None and x["change_pct"] is None and x["volume_lots"] == 1200
+    assert "no_trade_today" not in x
+    monkeypatch.setattr(su, "_twse_codes_from_valuation", lambda: {"2330": "台積電"})
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"price": None, "prev_close": 100.0, "volume_lots": 1200, "date": d}})
+    row = su._twse_list_from_mis()[0]
+    assert "no_trade_today" not in row and "no_trade_date" not in row
+
+
+def test_same_day_no_trade_row_revoked_when_volume_appears(monkeypatch):
+    d = _today()
+    base = [{"code": "2330", "close": 100.0, "change": None, "change_pct": None, "quote_date": d, "no_trade_today": True,
+             "volume_lots": 0}]
+    r = _live(monkeypatch, base, {"2330": [None, 100.0, 1200, "10:00:00", d]})
+    assert "no_trade_today" not in r["2330"] and r["2330"]["close"] is None and r["2330"]["volume_lots"] == 1200
+
+
+def test_instrument_same_day_no_trade_revoked_when_volume_appears(monkeypatch):
+    d = _today()
+    info = dict(BASE, close=100.0, change=None, change_pct=None, quote_date=d, no_trade_today=True, volume_lots=0)
+    inf = _instrument(monkeypatch, info, {"price": None, "prev_close": 100.0, "volume_lots": 1200, "date": d}, None)
+    assert not inf["no_trade_today"] and inf["close"] is None and inf["volume_lots"] == 1200
+
+
+def test_missing_volume_does_not_claim_no_trade(monkeypatch):
+    """MIS 量欄位是 "-"（缺量）時不可說「尚無成交」；明確 "0" 才算（Codex 第 16 輪）。"""
+    import realtime
+    q = realtime.parse_mis_row({"c": "2330", "z": "-", "y": "100", "v": "-", "d": "20261202"})
+    assert q["volume_lots"] is None
+    assert realtime.parse_mis_row({"c": "2330", "z": "-", "y": "100", "v": "0", "d": "20261202"})["volume_lots"] == 0
+    inf = _instrument(monkeypatch, BASE, {"price": None, "prev_close": 100.0, "volume_lots": None, "date": _today()}, None)
+    assert not inf.get("no_trade_today") and inf["quote_date"] == BASE["quote_date"]
+
+
+def test_revoked_no_trade_keeps_live_state(monkeypatch):
+    d = _today()
+    info = dict(BASE, close=100.0, change=None, change_pct=None, quote_date=d, no_trade_today=True, volume_lots=0)
+    inf = _instrument(monkeypatch, info, {"price": None, "prev_close": 100.0, "volume_lots": 1200, "date": d, "live": True}, None)
+    assert inf["live"] is True
+
+
+def test_old_no_trade_date_revoked_when_volume_appears(monkeypatch):
+    info = dict(BASE, close=100.0, change=None, change_pct=None, quote_date="2026-12-02", no_trade_date="2026-12-02",
+                volume_lots=0)
+    inf = _instrument(monkeypatch, info, {"price": None, "prev_close": 100.0, "volume_lots": 1200, "date": "2026-12-02"}, None)
+    assert not inf.get("no_trade_date") and inf["volume_lots"] == 1200 and inf["close"] is None
+
+
+def test_same_day_fallback_row_then_snapshot(monkeypatch):
+    """MIS 備援列（今日無價、量 1200、close 用昨收）再疊今日快照（仍無價、量 1250）：價格留空、量更新（Codex 第 18 輪）。"""
+    import stock_universe as su, realtime
+    d = _today()
+    monkeypatch.setattr(su, "_twse_codes_from_valuation", lambda: {"2330": "台積電"})
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"price": None, "prev_close": 100.0, "volume_lots": 1200, "date": d}})
+    base = su._twse_list_from_mis()
+    assert base[0]["close"] == 100.0 and base[0]["price_is_ref"] is True        # 掃描池照舊看得到 close
+    r = _live(monkeypatch, base, {"2330": [None, 100.0, 1250, "10:00:00", d]})
+    assert r["2330"]["close"] is None and r["2330"]["volume_lots"] == 1250 and "price_is_ref" not in r["2330"]
+
+
+def test_instrument_ref_price_row_not_shown_as_close(monkeypatch):
+    info = dict(BASE, close=100.0, change=None, change_pct=None, quote_date=_today(), price_is_ref=True, volume_lots=1200)
+    inf = _instrument(monkeypatch, info, None, None)
+    assert inf["close"] is None

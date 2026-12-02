@@ -3281,7 +3281,8 @@ def api_market_rankings():
     全部由 build_full_universe() 既有快取算出，不額外打外部 API。"""
     try:
         from stock_universe import build_live_universe, get_universe_data_meta, dominant_quote_date
-        uni0 = [s for s in build_live_universe() if s.get("close") and not s.get("no_trade_today")]   # 參考價（昨收）不上今天的榜
+        uni0 = [s for s in build_live_universe() if s.get("close") and not s.get("no_trade_today") and not s.get("no_trade_date")
+                and not s.get("price_is_ref")]   # 參考價（昨收）不上今天的榜
         out = {}
         # 2026-12-02（第三方審查／Codex 根因 2）：每個市場只用「多數股票所在的那個交易日」，
         # 不再把 12/01 的上市與 12/02 的上櫃混在一起、再貼一個全市場最大日期當標題
@@ -4267,13 +4268,43 @@ def api_instrument(ticker: str):
         import realtime
         _inf = out.get("info") or {}
         _q = realtime.get_quote(code, _inf.get("market"))
-        if _q and _q.get("price") and _q.get("date") and _inf and _q["date"] > (_inf.get("quote_date") or ""):
+        if _inf.get("price_is_ref") and not _inf.get("no_trade_today") and not _inf.get("no_trade_date"):
+            # 備援列沒有成交價、close 只是昨收，且不確定有沒有成交：頁首價格與漲跌留空（第 18 輪）
+            _inf.update({"close": None, "change": None, "change_pct": None})
+        _qd0 = _inf.get("quote_date") or ""
+        if _inf.get("no_trade_today") and _qd0 != realtime.now_tpe().strftime("%Y-%m-%d"):
+            # 「今日尚無成交」只對今天成立；較早日期的列改標「那一天無成交」，價格仍只是參考價（Codex 第 12 輪）
+            _inf.update({"no_trade_today": False, "no_trade_date": _qd0 or None})
+        # 同一天但頁首沒有有效成交（價格空白、或掛牌表標未成交）時，已選出的成交報價也要接手（Codex #291 第 7 輪）
+        _hdr_empty = bool(_inf) and (_inf.get("close") is None or _inf.get("no_trade_today") or _inf.get("no_trade_date") or (
+            _inf.get("from_master") and not _inf.get("traded_on_quote_date")))
+        if _q and _q.get("price") and _q.get("date") and _inf and (_q["date"] > _qd0 or (_q["date"] == _qd0 and _hdr_empty)):
             _inf["official"] = {k: _inf.get(k) for k in ("close", "change_pct", "volume_lots", "quote_date")}
             _inf.update({"close": _q["price"], "change_pct": _q.get("change_pct"), "change": _q.get("change"),
                          "volume_lots": _q.get("volume_lots"),   # MIS 沒給量就留空，不沿用前一天的量（Codex 最終審查）
                          "quote_date": _q["date"], "quote_time": _q.get("time"), "quote_source": _q.get("source"),
-                         "live": bool(_q.get("live")), "from_master": False, "traded_on_quote_date": True})
+                         "live": bool(_q.get("live")), "from_master": False, "traded_on_quote_date": True,
+                         "no_trade_today": False, "no_trade_date": None, "quote_applied": True, "price_is_ref": False})
             _mis_applied = True
+        elif (_q and _inf and _q.get("price") is None and _q.get("volume_lots") == 0   # 只有明確 0 張才算「尚無成交」；缺量不下結論（第 14、16 輪）
+              and _q.get("date") == realtime.now_tpe().strftime("%Y-%m-%d")
+              and (_q["date"] > _qd0 or (_q["date"] == _qd0 and _hdr_empty))):
+            # 盤中 MIS 確認「今天還沒有成交」：頁首不可拿舊收盤＋舊漲跌冒充今天（Codex #291 第 2 輪）。
+            # 價格只當參考價（昨收）顯示，漲跌留空
+            # 日期標成 MIS 今天；價格是 MIS 給的昨收（參考價，沒有就留空）；今天沒有開高低，不沿用更早那天的（Codex 第 5 輪）
+            _inf["official"] = {k: _inf.get(k) for k in ("close", "change_pct", "volume_lots", "quote_date")}
+            _inf.update({"no_trade_today": True, "no_trade_date": None, "change": None, "change_pct": None, "volume_lots": 0,
+                         # MIS 沒給昨收時，只保留「同一天」已確認的參考價（清單已標尚無成交）；其他情況留空
+                         "close": _q.get("prev_close") or (_inf.get("close") if (_inf.get("no_trade_today") and _qd0 == _q["date"]) else None),
+                         "quote_date": _q["date"],
+                         "open": None, "high": None, "low": None, "from_master": False, "quote_source": _q.get("source"),
+                         "quote_applied": True})
+        elif (_q and _inf and (_inf.get("no_trade_today") or _inf.get("no_trade_date")) and _q.get("price") is None
+              and (_q.get("volume_lots") or 0) > 0 and _q.get("date") == _qd0):
+            # 同日標「尚無成交」但報價已有成交量（只是這一盤缺價）：撤銷標記，價格與漲跌留空，量照實（Codex #291 第 15 輪）
+            _inf.update({"no_trade_today": False, "no_trade_date": None, "close": None, "change": None, "change_pct": None,
+                         "volume_lots": _q.get("volume_lots"), "quote_applied": True,
+                         "live": bool(_q.get("live")), "quote_time": _q.get("time"), "quote_source": _q.get("source")})
         out["quote"] = _q
     except Exception as e:
         out["quote_error"] = str(e)
@@ -4286,14 +4317,21 @@ def api_instrument(ticker: str):
             _ob = _fmd.latest_official_bar(code)
             _qd = _inf.get("quote_date") or ""
             # 較新的官方交易日一律接手；同一天但頁首來自非盤中的 MIS 快照時，也由官方定案收盤整組接手
-            if _ob and not _ob.get("stale") and (_ob["date"] > _qd or (_ob["date"] == _qd and _mis_applied)):
+            # 今天尚無成交、官方日線還停在更早的日子：不接手（無法確認那天就是昨收，寧可留空）
+            _nt_older = _inf.get("no_trade_today") and _ob and _ob["date"] < ((_q or {}).get("date") or "")
+            # 頁首同一天卻沒有有效成交（掛牌表標無成交、或價格空白）時，官方同日日線有成交就整組接手
+            _same_day_empty = bool(_ob) and _ob["date"] == _qd and (_inf.get("close") is None or _inf.get("no_trade_today") or _inf.get("no_trade_date") or (
+                _inf.get("from_master") and not _inf.get("traded_on_quote_date")))
+            if _ob and not _ob.get("stale") and not _nt_older and (
+                    _ob["date"] > _qd or (_ob["date"] == _qd and (_mis_applied or _same_day_empty))):
                 if not _mis_applied:
                     _inf["official"] = {k: _inf.get(k) for k in ("close", "change_pct", "volume_lots", "quote_date")}
                 _inf.update({"close": _ob["close"], "change": _ob["change"], "change_pct": _ob["change_pct"],
                              "open": _ob["open"], "high": _ob["high"], "low": _ob["low"],
                              "volume_lots": _ob["volume_lots"], "quote_date": _ob["date"],
                              "quote_source": "證交所／櫃買官方日行情（經 FinMind）", "live": False, "header_official": True, "quote_time": None,
-                             "from_master": False, "traded_on_quote_date": True})
+                             "from_master": False, "traded_on_quote_date": True, "no_trade_today": False, "no_trade_date": None, "price_is_ref": False,
+                             "quote_applied": False})
     except Exception as e:
         logger.warning(f"latest_official_bar {code}: {e}")
     try:

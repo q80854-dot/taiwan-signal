@@ -127,7 +127,7 @@ def _fetch_ok(dataset: str, data_id: str, start: str):
     for mode in (["header", "param", "anon"] if tok else ["anon"]):      # token 放標頭被拒→放參數→最後才免登入
         try:
             import finmind_data   # 共用 finmind_data 的每小時額度記帳（每次實際連線都算一次）
-            if not finmind_data.reserve_call():
+            if not finmind_data.reserve_call(mode):
                 return [], False
             headers = {"Authorization": f"Bearer {tok}"} if mode == "header" else {}
             prm = {"dataset": dataset, "data_id": data_id, "start_date": start}
