@@ -127,17 +127,25 @@ def test_status_reports_effective_limit(monkeypatch):
 
 
 def test_left_reads_snapshot_once(monkeypatch):
-    """背景刷新在判斷途中換掉快照，也不可混用兩代（Codex 第 8 輪）。"""
+    """背景刷新在判斷途中換掉快照，也不可混用兩代（Codex 第 8、9 輪）。"""
     monkeypatch.setattr(fd, "TOKEN", "x")
-    monkeypatch.setattr(fd, "_calls", fd.deque())
-    monkeypatch.setattr(fd, "_UI_SNAP", None)
     real = fd._official_left
 
-    def swap(raw=None, now=None):
-        r = real(raw, now)
-        fd._UI_SNAP = (300, 300, time.time())          # 判斷途中發布「已用完」的快照
-        return r
-    monkeypatch.setattr(fd, "_official_left", swap)
-    assert fd._left_locked() == fd.BUDGET               # 這次判斷整個用「無快照」那一份
-    monkeypatch.setattr(fd, "_official_left", real)
-    assert fd._left_locked() <= 0                        # 下一次判斷才用新快照
+    def run(new_snap):
+        monkeypatch.setattr(fd, "_UI_SNAP", None)
+        monkeypatch.setattr(fd, "_calls", fd.deque())
+
+        def swap(raw=fd._UNSET, now=None):
+            r = real(raw, now)
+            fd._UI_SNAP = new_snap                       # 判斷途中發布新快照
+            return r
+        monkeypatch.setattr(fd, "_official_left", swap)
+        first = fd._left_locked()
+        monkeypatch.setattr(fd, "_official_left", real)
+        return first, fd._left_locked()
+
+    first, after = run((300, 300, time.time()))          # 新快照：已用完
+    assert first == fd.BUDGET and after <= 0             # 這次整個用「無快照」，下一次才用新的
+    first, after = run((0, 1600, time.time()))           # 新快照：上限較高
+    assert first == fd.BUDGET and after == int(1600 * 0.9)   # 不可混成 1600×0.9 再扣舊的
+    monkeypatch.setattr(fd, "_UI_SNAP", None)

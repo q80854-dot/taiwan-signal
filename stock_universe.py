@@ -1271,7 +1271,8 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
     out = []
     for s in uni:
         q = quotes.get(s.get("code"))
-        if not q or q[4] != today or (s.get("quote_date") or "") >= today:
+        # 底表同日但只是參考價（MIS 備援盤前只有昨收）時，盤中有成交的快照仍要覆蓋（Codex #291 第 9 輪）
+        if not q or q[4] != today or ((s.get("quote_date") or "") >= today and not (s.get("no_trade_today") and q[0])):
             out.append(s)
             continue
         price, prev, vol = q[0], q[1], q[2]
@@ -1279,6 +1280,8 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
         s2["quote_date"] = today
         s2["live"] = True
         s2["live_time"] = q[3]
+        if price:
+            s2.pop("no_trade_today", None)      # 有成交價就不是「尚無成交」
         if price and prev:
             s2["close"] = price
             s2["change"] = round(price - prev, 4)

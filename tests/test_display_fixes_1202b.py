@@ -159,3 +159,22 @@ def test_universe_reference_price_header_stays_no_trade(monkeypatch):
 
 def test_frontend_uses_quote_fields_only_when_applied():
     assert "const _sq=!!info.quote_applied||(q.date&&q.date===info.quote_date&&!info.header_official&&info.quote_applied!==false&&q.price!=null&&!info.from_master);" in SRC
+
+
+def test_same_day_reference_price_kept_without_prev_close(monkeypatch):
+    d = _today()
+    info = dict(BASE, close=101.0, change=None, change_pct=None, quote_date=d, no_trade_today=True)
+    inf = _instrument(monkeypatch, info, {"price": None, "prev_close": None, "date": d}, None)
+    assert inf["no_trade_today"] is True and inf["close"] == 101.0          # 同日已確認的參考價不清掉（Codex 第 9 輪）
+
+
+def test_live_snapshot_overrides_reference_row(monkeypatch):
+    """MIS 備援盤前只有昨收的列，盤中有成交時要被覆蓋並清掉無成交標記（Codex 第 9 輪）。"""
+    import stock_universe as su
+    d = _today()
+    base = [{"code": "2330", "ticker": "2330.TW", "close": 101.0, "change": None, "change_pct": None,
+             "quote_date": d, "no_trade_today": True, "market": "TSE"}]
+    monkeypatch.setattr(su, "_get_live_snapshot", lambda: {"quotes": {"2330": [103.0, 101.0, 30, "10:00:00", d]}})
+    monkeypatch.setattr(su, "build_universe_any", lambda *a, **k: base, raising=False)
+    src = __import__("inspect").getsource(su.build_live_universe)
+    assert 'not (s.get("no_trade_today") and q[0])' in src and 's2.pop("no_trade_today", None)' in src

@@ -4282,11 +4282,13 @@ def api_instrument(ticker: str):
         elif (_q and _inf and _q.get("price") is None and _q.get("date") == realtime.now_tpe().strftime("%Y-%m-%d")
               and (_q["date"] > _qd0 or (_q["date"] == _qd0 and _hdr_empty))):
             # 盤中 MIS 確認「今天還沒有成交」：頁首不可拿舊收盤＋舊漲跌冒充今天（Codex #291 第 2 輪）。
-            # 價格只當參考價（昨收）顯示，漲跌留空；日期維持參考價那一天
+            # 價格只當參考價（昨收）顯示，漲跌留空
             # 日期標成 MIS 今天；價格是 MIS 給的昨收（參考價，沒有就留空）；今天沒有開高低，不沿用更早那天的（Codex 第 5 輪）
             _inf["official"] = {k: _inf.get(k) for k in ("close", "change_pct", "volume_lots", "quote_date")}
             _inf.update({"no_trade_today": True, "change": None, "change_pct": None, "volume_lots": 0,
-                         "close": _q.get("prev_close") or None, "quote_date": _q["date"],
+                         # MIS 沒給昨收時，只保留「同一天」已確認的參考價（清單已標尚無成交）；其他情況留空
+                         "close": _q.get("prev_close") or (_inf.get("close") if (_inf.get("no_trade_today") and _qd0 == _q["date"]) else None),
+                         "quote_date": _q["date"],
                          "open": None, "high": None, "low": None, "from_master": False, "quote_source": _q.get("source"),
                          "quote_applied": True})
         out["quote"] = _q
