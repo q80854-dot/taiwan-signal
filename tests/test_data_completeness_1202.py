@@ -573,5 +573,44 @@ def test_otc_flag_off_restores_original_margin_cache(monkeypatch):
 def test_scanner_quality_tristate_and_isolation_source():
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scanner.py"), encoding="utf-8").read()
     assert "strategy=True" in src and "except Exception as _qe:" in src       # 單檔失敗不中斷其他候選
-    assert '_market_source == "tpex_openapi" and _otc_fund and not _otc_ok' in src
+    assert "_is_otc and _otc_fund and not _otc_ok" in src
     assert "q is not None and _usable" in src
+
+
+def test_otc_negative_single_quarter_revenue_not_judged_loss(monkeypatch):
+    """Codex 第 2 輪重現：累計營收 2,000→1,900（下修）、累計營業利益 60→70，反推單季營收 −100 → 比率無意義，必須留空。"""
+    import uuid
+    import fundamentals as f
+    from state_store import store
+    code = "9N" + uuid.uuid4().hex[:6].upper()
+    monkeypatch.setattr(f, "fetch_profitability_quality_map", lambda: {})
+    store.save_quarterly_margin(f"{code}@OTC", "2026Q2", 25.0, 3.0, 2000, 500, 60)
+    monkeypatch.setattr(f, "fetch_profitability_quality_map_otc", lambda: {code: _otc_row("2026Q3", 1900, 480, 70)})
+    q = f.get_profitability_quality(code, include_otc=True, strategy=True)
+    assert q["operating_margin_pct_single_q"] is None and q["operating_margin_chg"] is None
+
+
+def test_otc_partial_row_does_not_overwrite_snapshot(monkeypatch):
+    import uuid
+    import fundamentals as f
+    from state_store import store
+    code = "9P" + uuid.uuid4().hex[:6].upper()
+    monkeypatch.setattr(f, "fetch_profitability_quality_map", lambda: {})
+    store.save_quarterly_margin(f"{code}@OTC", "2026Q1", 30.0, 10.0, 1000, 300, 100)
+    row = _otc_row("2026Q1", 1000, 300, 100)
+    row["operating_income"] = None                                   # 部分欄位缺漏
+    monkeypatch.setattr(f, "fetch_profitability_quality_map_otc", lambda: {code: row})
+    f.get_profitability_quality(code, include_otc=True, strategy=True)
+    snap = store.get_quarterly_margin_snapshot(f"{code}@OTC", "2026Q1")
+    assert snap["cum_operating_income"] == 100                       # 好的快照沒被 NULL 蓋掉
+
+
+def test_scanner_tristate_rules_source():
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scanner.py"), encoding="utf-8").read()
+    i = src.index("_q_err = False")
+    blk = src[i:i + 4000]
+    assert "_otc_map_fn()" in src                                    # 健康旗標對應本輪取數
+    assert 'endswith(".TWO")' in blk                                 # 市場別看代號，不靠月營收來源
+    assert blk.index("elif _q_err:") < blk.index("elif q is not None:")
+    j = blk.index("elif q is not None:")
+    assert 'sig["quality_check"] = "unavailable"' in blk[j:j + 300]  # 應涵蓋卻沒有可用值 → unavailable

@@ -1,0 +1,17 @@
+**PR #287 不可合併。** `dd9bea5` 已修正上櫃以累計營益率代替單季營益率的問題，也通過暖快取回滾測試。掃描器仍會把應涵蓋但缺資料的個股標成 `not_covered`，漏掉 `unavailable` 警示。單季反推也有一條會誤判虧損的路徑。
+
+| 嚴重度 | file:line | 問題 | 建議 |
+|---|---|---|---|
+| 高 | [scanner.py:2176](/home/user/taiwan-signal/scanner.py:2176)、[scanner.py:2200](/home/user/taiwan-signal/scanner.py:2200)、[fundamentals.py:1213](/home/user/taiwan-signal/fundamentals.py:1213) | **上一輪三態問題未修完。** 健康旗標在逐股取數前讀取，可能早於本輪實際抓取。TPEx 又只看一般業端點，證券業端點失敗時會被一般業成功掩蓋。月營收缺列的上櫃股仍走上市分支。已涵蓋但缺前季快照、財報欄位全空或逐股取數拋錯時，也可能被標為 `not_covered`。 | 用掛牌市場及適用分類判斷涵蓋範圍，以同一批取數結果判斷可用性。只有已知不適用才標 `not_covered`。補冷快取、單一分類失敗、月營收缺列及逐股例外的行為測試。 |
+| 高 | [fundamentals.py:1260](/home/user/taiwan-signal/fundamentals.py:1260)、[fundamentals.py:1307](/home/user/taiwan-signal/fundamentals.py:1307)、[scanner.py:2255](/home/user/taiwan-signal/scanner.py:2255) | **新問題。** 單季分母只檢查是否非零。已重現累計營收由 2,000 降至 1,900、累計營業利益由 60 升至 70 時，反推結果為 −10%，做多訊號會被當作營業虧損扣 3 分，儘管反推的營業利益為正。 | 單季分母為零或負值時，將比率及依賴它的趨勢留空。分別測試一般業營收與金融業的收益分母。 |
+| 高（已修） | [fundamentals.py:1282](/home/user/taiwan-signal/fundamentals.py:1282)、[fundamentals.py:1296](/home/user/taiwan-signal/fundamentals.py:1296)、[state_store.py:1379](/home/user/taiwan-signal/state_store.py:1379) | **上一輪累計口徑問題已修。** Q1 直接用當季累計，Q2 至 Q4 用同年度相鄰累計數相減。Q2 已驗證累計 +3%、單季 −4%。另驗證 Q3 對 Q2 的兩項趨勢均為 +15 個百分點，移除 Q1 後 Q3 單季值仍可用，兩項趨勢留空。`代號@OTC` 依完整鍵與期間查詢，與上市快照隔離。 | 將 Q3 及缺上上季的案例納入回歸測試。用 TPEx 各分類的官方樣本確認會計期間與欄位口徑。 |
+| 中 | [fundamentals.py:1298](/home/user/taiwan-signal/fundamentals.py:1298)、[state_store.py:1332](/home/user/taiwan-signal/state_store.py:1332) | **新問題。** 部分欄位缺失的當期資料仍會覆寫同季快照。已有的有效累計值可能被 `NULL` 取代，使下一季失去原本可用的反推輸入。快照也只在個股走到策略查詢時寫入，首次進入候選且已到 Q2 至 Q4 的股票可能缺前季。 | 定義同季快照的更新條件，保留曾取得的有效快照。驗證部分回應、後續恢復與首次進入候選的行為。 |
+| 中 | [fundamentals.py:670](/home/user/taiwan-signal/fundamentals.py:670)、[scanner.py:2191](/home/user/taiwan-signal/scanner.py:2191)、[fund_score.py:92](/home/user/taiwan-signal/fund_score.py:92) | **上一輪有限值與例外隔離部分修正。** 逐股取數例外已限制在該股，後續候選與重大訊息檢查可繼續。上櫃策略也清理了本期原始數值，但共用 `_f` 仍接受 `NaN`／`Inf`，上市獲利仍可能把無效值算進分母或給滿分。 | 在財報解析時拒絕非有限值，並對歷史快照與衍生比率套用同樣驗證。 |
+| 中 | [fundamentals.py:860](/home/user/taiwan-signal/fundamentals.py:860)、[fundamentals.py:1210](/home/user/taiwan-signal/fundamentals.py:1210) | **上一輪重試與失敗快取問題未修。** 融資融券部分成功仍會把合併表快取 12 小時。上櫃財報全空時，下一檔候選仍可重跑五端點、每端點最多三次的批次。同一批部分成功時，失敗分類也會隨合併表留到快取到期。 | 同一輪共享成功與失敗結果，並對失敗市場或分類設短冷卻，保留重試次數與耗時供追查。 |
+| 中（已修） | [fundamentals.py:856](/home/user/taiwan-signal/fundamentals.py:856)、[scanner.py:2196](/home/user/taiwan-signal/scanner.py:2196)、[tests/test_data_completeness_1202.py:551](/home/user/taiwan-signal/tests/test_data_completeness_1202.py:551) | **上一輪融資融券暖快取回滾已修。** 開啟使用 `margin_short_map_otc3`，關閉使用原鍵 `margin_short_map`。暖快取由開轉關已驗證回到一次嘗試。`data_scope` 的值也已限定語義為獲利品質。 | 保留暖快取回歸測試。 |
+| 中 | [scanner.py:2321](/home/user/taiwan-signal/scanner.py:2321)、[shadow.py:571](/home/user/taiwan-signal/shadow.py:571)、[shadow.py:704](/home/user/taiwan-signal/shadow.py:704) | **上一輪影子一致性與追溯問題未修。** 正式與影子共用基本面公式及開關，但影子仍另行計算，遇到資料恢復時可能和正式候選取到不同值。影子基本面特徵仍缺涵蓋範圍及取數狀態，新舊樣本共用同一 `config_hash`。 | 正式候選的影子紀錄沿用該輪已算出的基本面結果，並保存 `data_scope` 與取數狀態。 |
+| 核對通過 | [config.py:490](/home/user/taiwan-signal/config.py:490)、[strategy_version.py:59](/home/user/taiwan-signal/strategy_version.py:59) | `origin/main`、`dd9bea5`、`HEAD` 重算的完整 SHA-256 相同，前 12 碼均為 `f233cd85a876`。評分門檻、權重及凍結常數未變。 | 保留雜湊回歸檢查，透過樣本的資料涵蓋欄位追溯此次輸入變更。 |
+
+已審閱 `dd9bea5` 與 `origin/main...HEAD` 的差異，未開啟 `members.py`。使用記憶體 SQLite 執行的 6 項相關測試全數通過。Scanner 現有的三態測試只檢查原始碼字串，上表的錯標另以實際分支驗證。本次未驗證 TPEx 即時回應。
+
+**合併判定：不可合併。** 合併前須修正三態錯標及負分母造成的錯誤扣分，並以行為測試覆蓋故障與缺季情境。

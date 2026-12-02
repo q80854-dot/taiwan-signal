@@ -1210,7 +1210,7 @@ def fetch_profitability_quality_map_otc() -> Dict[str, Dict]:
     with ThreadPoolExecutor(max_workers=5) as ex:
         res = list(ex.map(_safe, fns))
     # 上櫃健康旗標（STRAT-1202-OTCFUND）：一般業（ci）端點成功才算「這次有查到」，供掃描判斷 unavailable／not_covered
-    _cache_set("profitability_quality_otc_fetch_ok", bool(res and res[0]))
+    _cache_set("profitability_quality_otc_fetch_ok", bool(res) and all(bool(x) for x in res))
     merged = {}
     for d in res:
         for code, v in d.items():
@@ -1274,6 +1274,17 @@ def _finite(v):
         return None
 
 
+def _otc_margin(single: Dict) -> tuple:
+    """上櫃策略用：單季分母（營收或淨收益）必須是有限正數，否則比率留空——累計營收被下修時反推的單季營收
+    可能 ≤0，算出的比率沒有意義，不能拿來判定「營業虧損」（Codex 第 2 輪審查重現：營業利益為正卻被判 −10%）。"""
+    rev = _finite((single or {}).get("revenue"))
+    if rev is None or rev <= 0:
+        return None, None
+    gp, oi = _finite(single.get("gross_profit")), _finite(single.get("operating_income"))
+    return (round(gp / rev * 100, 2) if gp is not None else None,
+            round(oi / rev * 100, 2) if oi is not None else None)
+
+
 def _otc_strategy_quality(code: str, info: Dict) -> Dict:
     """★ 2026-12-02 STRAT-1202-OTCFUND（Codex 審查）：選股用的上櫃獲利品質必須和上市同一口徑——用「單季」營益率，
     不拿年初累計數冒充本季（Q2 起累計與單季可能正負相反）。上櫃另存一組季度累計快照（鍵 `代號@OTC`，
@@ -1295,8 +1306,9 @@ def _otc_strategy_quality(code: str, info: Dict) -> Dict:
     key = f"{code}@OTC"
     try:
         from state_store import store
-        store.save_quarterly_margin(key, period, info.get("gross_margin_pct"), cum_pct,
-                                    cum_now["revenue"], cum_now["gross_profit"], cum_now["operating_income"])
+        if all(cum_now[k] is not None for k in ("revenue", "gross_profit", "operating_income")):
+            store.save_quarterly_margin(key, period, info.get("gross_margin_pct"), cum_pct,
+                                        cum_now["revenue"], cum_now["gross_profit"], cum_now["operating_income"])
         if quarter == 1:
             single_now = cum_now                                   # 第 1 季累計＝單季
         else:
@@ -1306,8 +1318,8 @@ def _otc_strategy_quality(code: str, info: Dict) -> Dict:
             prev1_cum = {"revenue": prev1.get("cum_revenue"), "gross_profit": prev1.get("cum_gross_profit"),
                          "operating_income": prev1.get("cum_operating_income")}
             single_now = _derive_single_quarter(cum_now, prev1_cum, quarter)
-        gm_now, om_now = _margin_from_single(single_now)
-        info["gross_margin_pct_single_q"], info["operating_margin_pct_single_q"] = _finite(gm_now), _finite(om_now)
+        gm_now, om_now = _otc_margin(single_now)
+        info["gross_margin_pct_single_q"], info["operating_margin_pct_single_q"] = gm_now, om_now
         # 趨勢：需要上一季的單季值
         if quarter >= 2:
             prev1 = store.get_quarterly_margin_snapshot(key, f"{year}Q{quarter - 1}")
@@ -1317,7 +1329,7 @@ def _otc_strategy_quality(code: str, info: Dict) -> Dict:
                       "operating_income": prev1.get("cum_operating_income")}
                 p2 = ({"revenue": prev2.get("cum_revenue"), "gross_profit": prev2.get("cum_gross_profit"),
                        "operating_income": prev2.get("cum_operating_income")} if prev2 else None)
-                gm_p, om_p = _margin_from_single(p1 if quarter - 1 == 1 else _derive_single_quarter(p1, p2, quarter - 1))
+                gm_p, om_p = _otc_margin(p1 if quarter - 1 == 1 else _derive_single_quarter(p1, p2, quarter - 1))
                 if gm_now is not None and gm_p is not None:
                     info["gross_margin_chg"] = round(gm_now - gm_p, 2)
                 if om_now is not None and om_p is not None:
