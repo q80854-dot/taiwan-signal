@@ -42,6 +42,19 @@ def _iso(d) -> Optional[str]:
     return f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) == 8 and d.isdigit() else None
 
 
+class CsvText(str):
+    """OpenAPI 回的是 CSV 文字（不是 JSON）時的標記型別。"""
+
+
+def _decode(b: bytes) -> str:
+    for enc in ("utf-8-sig", "cp950", "big5"):
+        try:
+            return b.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return b.decode("utf-8", "replace")
+
+
 def _get(path: str, tries: int = 3):
     """期交所偶爾回 200 但內容是空的（資料重發佈時段），重試幾次再放棄；失敗訊息帶狀態碼與長度方便查。"""
     last = None
@@ -55,9 +68,14 @@ def _get(path: str, tries: int = 3):
             try:
                 return r.json()
             except ValueError:
-                if r.text.lstrip("\ufeff").count("\n") <= 1 and "," in r.text[:200]:
-                    raise NoData(f"尚無資料（只有 CSV 標題列：{r.text[:30]!r}…，多為假日或尚未公布）")
-                raise RuntimeError(f"非 JSON 回應（{r.headers.get('Content-Type', '?')}，開頭：{r.text[:60]!r}）")
+                text = _decode(r.content)
+                if text.count("\n") <= 1 and "," in text[:200]:
+                    raise NoData(f"尚無資料（只有 CSV 標題列：{text[:30]!r}…，多為假日或尚未公布）")
+                if "," in text[:200] and text.count("\n") >= 2 and not text.lstrip().startswith("<"):
+                    # ★ 2026-12-02：期交所 OpenAPI 同一網址有時回 JSON、有時回中文標題 CSV（正式站 12/02 整天收到 CSV，
+                    # 期貨三大法人因此每次解析失敗）。改為兩種格式都接受，交給各自的解析器。
+                    return CsvText(text)
+                raise RuntimeError(f"非 JSON 回應（{r.headers.get('Content-Type', '?')}，開頭：{text[:60]!r}）")
         except Exception as e:
             last = e
             if isinstance(e, NoData):
@@ -209,7 +227,14 @@ def fetch_taifex() -> Dict:
                           ("options", "/MarketDataOfMajorInstitutionalTradersDetailsOfCallsAndPutsBytheDate", parse_options),
                           ("pcr", "/PutCallRatio", parse_pcr), ("large", "/OpenInterestOfLargeTradersFutures", parse_large)):
         try:
-            out[key] = fn(_get(path))
+            raw = _get(path)
+            if isinstance(raw, CsvText):
+                if key != "futures":
+                    raise RuntimeError(f"OpenAPI 回 CSV 格式（{key} 尚未支援 CSV 解析，本次略過、不以舊值冒充）")
+                out[key] = parse_futures_csv(raw)
+                out["futures_source"] = "期交所 OpenAPI（CSV 格式）"
+            else:
+                out[key] = fn(raw)
         except Exception as e:
             out["errors"].append(f"{key}: {e}")
             (logger.info if isinstance(e, NoData) else logger.warning)(f"taifex {key}: {e}")

@@ -3904,29 +3904,61 @@ function gsPages(q){
   return GS_PAGES.filter(p=>(!p[3]||isOwner)&&((p[1]+' '+(p[2]||'')).toLowerCase().includes(lq))).slice(0,5);
 }
 function gsGo(k){const i=document.getElementById('gs-in');i.value='';i.blur();document.getElementById('gs-dd').classList.remove('on');try{go(k);}catch(e){}}
+/* ★ 2026-12-02（使用者回報：搜尋「安泰銀」第一次報錯、第二次才找到）：
+   原本請求失敗（第一次載入股票清單較慢、逾時）會靜默關掉下拉，看起來像壞掉。改為：
+   顯示「搜尋中…」→ 失敗自動重試一次 → 仍失敗才用白話說明，並允許直接輸入代號按 Enter；
+   以序號丟棄過期回應（打字快時不會被舊結果覆蓋）。比對改在後端做正規化（全形、臺／台、.TW、較長的全名）。 */
+var _gsSeq=0;
+async function _gsFetch(q){
+  for(let t=0;t<2;t++){
+    try{
+      const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),t?12000:8000);
+      const r=await fetch('/api/screener?limit=8&q='+encodeURIComponent(q),{signal:ac.signal});clearTimeout(tm);
+      if(r.ok){const d=await r.json();if(!d.error)return d;}
+    }catch(e){}
+    if(!t)await new Promise(z=>setTimeout(z,700));
+  }
+  return null;
+}
 function gsQuery(){
   clearTimeout(_gsT);const q=(document.getElementById('gs-in').value||'').trim(),dd=document.getElementById('gs-dd');
   if(!q){dd.classList.remove('on');return;}
+  const seq=++_gsSeq;_gsItems=[];_gsSel=-1;   // 新的輸入：清掉上一次的結果，避免 Enter 選到舊的股票
   _gsT=setTimeout(async()=>{
-    try{
-      const pages=gsPages(q);
-      const pageHtml=pages.length?'<div class="gs-grp">功能頁</div>'+pages.map(p=>`<div class="gs-i gs-pg" onmousedown="gsGo('${p[0]}')"><span class="n">${esc2(p[1])}</span><em style="color:var(--t3)">前往 →</em></div>`).join(''):'';
-      const d=await (await fetch('/api/screener?limit=8&q='+encodeURIComponent(q))).json();
-      _gsItems=(d.items||[]).sort((a,b)=>(String(a.code).startsWith(q)?0:1)-(String(b.code).startsWith(q)?0:1));_gsSel=_gsItems.length?0:-1;
-      const stockHtml=_gsItems.length?(pages.length?'<div class="gs-grp">股票</div>':'')+_gsItems.map((x,i)=>{const c=x.change_pct;const col=c==null?'var(--t3)':c>0?'var(--up)':c<0?'var(--down)':'var(--t3)';
-        return `<div class="gs-i${i===0?' sel':''}" onmousedown="gsPick('${esc2(x.code)}')"><b>${esc2(x.code)}</b><span class="n">${esc2(x.name)}</span><span class="s">${esc2(x.sector||'')}</span><em style="color:${col}">${c==null?'—':(c>0?'+':'')+c.toFixed(2)+'%'}</em></div>`}).join(''):(pages.length?'':'<div class="gs-empty">找不到符合的股票或功能頁</div>');
-      dd.innerHTML=pageHtml+stockHtml;
-      dd.classList.add('on');
-    }catch(e){dd.classList.remove('on');}
+    const pages=gsPages(q);
+    const pageHtml=pages.length?'<div class="gs-grp">功能頁</div>'+pages.map(p=>`<div class="gs-i gs-pg" onmousedown="gsGo('${p[0]}')"><span class="n">${esc2(p[1])}</span><em style="color:var(--t3)">前往 →</em></div>`).join(''):'';
+    const slow=setTimeout(()=>{if(seq===_gsSeq){dd.innerHTML=pageHtml+'<div class="gs-empty" role="status">搜尋中…</div>';dd.classList.add('on');}},300);
+    const d=await _gsFetch(q);clearTimeout(slow);
+    if(seq!==_gsSeq)return;                                    // 已經有更新的輸入，丟棄這次結果
+    const isCode=/^[0-9A-Za-z]{4,6}$/.test(q.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)));
+    if(!d){
+      _gsItems=[];_gsSel=-1;
+      dd.innerHTML=pageHtml+`<div class="gs-empty" role="alert">搜尋暫時沒有回應，請稍後再試${isCode?'；或直接按 Enter 開啟代號 '+esc2(q)+' 的個股頁':''}</div>`;
+      dd.classList.add('on');return;
+    }
+    _gsItems=d.items||[];_gsSel=_gsItems.length?0:-1;
+    const stockHtml=_gsItems.length?(pages.length?'<div class="gs-grp">股票</div>':'')+_gsItems.map((x,i)=>{const c=x.change_pct;const col=c==null?'var(--t3)':c>0?'var(--up)':c<0?'var(--down)':'var(--t3)';
+      return `<div class="gs-i${i===0?' sel':''}" onmousedown="gsPick('${esc2(x.code)}')"><b>${esc2(x.code)}</b><span class="n">${esc2(x.name)}</span><span class="s">${esc2(x.sector||'')}</span><em style="color:${col}">${c==null?'—':(c>0?'+':'')+c.toFixed(2)+'%'}</em></div>`}).join('')
+      :(pages.length?'':`<div class="gs-empty">找不到「${esc2(q)}」。可以輸入代號（例：2849）或名稱的一部分（例：安泰）</div>`);
+    dd.innerHTML=pageHtml+stockHtml;
+    dd.classList.add('on');
   },160);
 }
 function gsPick(code){const i=document.getElementById('gs-in');i.value='';i.blur();document.getElementById('gs-dd').classList.remove('on');goToInstrument(code);}
 function gsKey(e){
   const dd=document.getElementById('gs-dd'),rows=dd.querySelectorAll('.gs-i');
   if(e.key==='Escape'){dd.classList.remove('on');e.target.blur();return;}
+  if(_gsEnterFallback(e))return;
   if(!rows.length)return;
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();_gsSel=(_gsSel+(e.key==='ArrowDown'?1:-1)+rows.length)%rows.length;rows.forEach((r,i)=>r.classList.toggle('sel',i===_gsSel));}
   else if(e.key==='Enter'){e.preventDefault();const x=_gsItems[Math.max(_gsSel,0)];if(x)gsPick(x.code);}
+}
+function _gsEnterFallback(e){
+  /* 下拉還沒出來（或搜尋失敗）時按 Enter：輸入是代號就直接開個股頁，不讓使用者卡住 */
+  if(e.key!=='Enter')return false;
+  const q=(e.target.value||'').trim().replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)).replace(/\.TWO?$/i,'');
+  if(_gsItems.length||!/^[0-9A-Za-z]{4,6}$/.test(q))return false;
+  e.preventDefault();gsPick(q.toUpperCase());return true;
 }
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();const i=document.getElementById('gs-in');if(i){i.focus();i.select();}}});
 document.addEventListener('click',e=>{if(!e.target.closest('.gs'))document.getElementById('gs-dd')?.classList.remove('on');});
@@ -4067,7 +4099,7 @@ function fmtMinguoYM(v){
 // 跟 scanner.py 產生即時訊號用的是同一套計算，避免這裡跟訊號卡數字對不上。
 async function fetchInstrument(){
   const raw=(document.getElementById('inst-ticker').value||'').trim();
-  if(!raw){toast('請輸入股票代號');return;}
+  if(!raw){toast('請輸入股票代號或名稱');return;}
   try{if(/^\d{4,6}[A-Z]?$/i.test(raw.split('.')[0]))is9Remember(raw.split('.')[0].toUpperCase());}catch(e){}
   // ★ 修正：2026-09-29——使用者回報「個股研究的資料有錯誤」，這裡找到另一個
   // 獨立的根因：前端原本不管使用者有沒有輸入後綴，只要沒帶「.」就一律自己補
@@ -4079,8 +4111,18 @@ async function fetchInstrument(){
   // ——單純輸入代號查一檔上櫃股票（例如 6488 環球晶），會被誤判成「查無
   // 資料」，即使該股票的資料其實存在、也正確。修正：前端不再自己猜後綴，
   // 原始輸入（只 trim 不加「.TW」）直接交給後端做完整的上市/上櫃自動判斷。
-  const ticker=raw;
+  let ticker=raw;
   const el=document.getElementById('inst-result');
+  /* ★ 2026-12-02：輸入的是名稱（例：安泰銀、台積電）而不是代號時，先用搜尋換成代號，不再直接拿名稱去查而「查無資料」 */
+  const _codeLike=/^[0-9A-Za-z]{4,6}(\.TWO?)?$/i.test(raw.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)));
+  if(!_codeLike){
+    el.innerHTML='<div class="empty ld"><i class="spin"></i>正在找「'+esc2(raw)+'」…</div>';
+    const d=await _gsFetch(raw);const it=(d&&d.items)||[];
+    if(!d){el.innerHTML='<div class="empty">搜尋暫時沒有回應，請稍後再試，或直接輸入股票代號（例：2849）</div>';return;}
+    if(!it.length){el.innerHTML='<div class="empty">找不到「'+esc2(raw)+'」。請輸入代號（例：2849）或名稱的一部分（例：安泰）</div>';return;}
+    ticker=it[0].code;const inp=document.getElementById('inst-ticker');if(inp)inp.value=ticker;
+    try{is9Remember(String(ticker).toUpperCase());}catch(e){}
+  }
   el.innerHTML='<div class="empty ld"><i class="spin"></i>查詢中…<small id="ld-hint"></small></div>';
   setTimeout(()=>{const h=document.getElementById('ld-hint');if(h)h.textContent='首次查詢這檔股票需要下載歷史 K 線，約 10–30 秒，之後會很快。';},5000);
   try{

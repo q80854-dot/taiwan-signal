@@ -5272,18 +5272,23 @@ def _backfill_official_volume(code, is_otc, months=4):
                     yy, mm, dd = x[0].split("/")
                     rows.append((code, f"{int(yy)+1911}-{mm}-{dd}", int(x[1].replace(",", "")) // 1000))
             else:
-                r = _rq.get("https://www.tpex.org.tw/web/stock/aftertrading/daily_trading_info/st43_result.php",
-                            params={"l": "zh-tw", "d": f"{y-1911}/{m:02d}", "stkno": code},
+                # ★ 2026-12-02：櫃買舊端點 st43_result.php 已下線（302 轉 /errors，線上回 HTML），改用新版官網 JSON：
+                # /www/zh-tw/afterTrading/tradingStock，欄位「成交張數」（張），日期為民國年。
+                r = _rq.get("https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock",
+                            params={"code": code, "date": f"{y}/{m:02d}/01", "id": "", "response": "json"},
                             headers=hdr, timeout=(5, 15))
-                for x in (r.json().get("aaData") or []):
+                _tb = ((r.json().get("tables") or [{}])[0]) or {}
+                _f = [str(x).replace(" ", "") for x in (_tb.get("fields") or [])]
+                _iv = _f.index("成交張數") if "成交張數" in _f else 1
+                for x in (_tb.get("data") or []):
                     yy, mm, dd = x[0].split("/")
-                    rows.append((code, f"{int(yy)+1911}-{mm}-{dd}", int(float(x[1].replace(",", "")))))
+                    rows.append((code, f"{int(yy)+1911}-{mm}-{dd}", int(float(str(x[_iv]).replace(",", "")))))
         except _rq.exceptions.JSONDecodeError:
             # ★ 2026-11-12：回應非 JSON＝端點失效或被擋（線上 5013 每個月份都「Expecting value」）。
             # 剩餘月份打同一端點只會一樣失敗，直接停止並記下實際狀態，避免對官方來源重複請求。
             # 只攔 JSON 解碼錯誤：單筆資料數字格式異常（ValueError）仍沿用下方「記錄後試下個月」。
             logger.warning(f"official volume backfill {code} {y}-{m}: 回應非 JSON（HTTP {r.status_code}，"
-                           f"{r.headers.get('Content-Type', '?')}），{'櫃買 st43' if is_otc else '證交所 STOCK_DAY'}"
+                           f"{r.headers.get('Content-Type', '?')}），{'櫃買 tradingStock' if is_otc else '證交所 STOCK_DAY'}"
                            f" 端點疑似失效或被擋，停止本次回補")
             break
         except Exception as e:
