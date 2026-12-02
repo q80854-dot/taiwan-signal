@@ -74,8 +74,20 @@ def _hermetic_network_and_caches(monkeypatch):
     try:
         import company_info
         company_info._cache.clear()
+        monkeypatch.setattr(company_info, "_RETRY_SLEEP", 0, raising=False)   # 2026-12-02：官方端點重試不等待
     except Exception:
         company_info = None
+    try:
+        import fundamentals
+        monkeypatch.setattr(fundamentals, "_RETRY_SLEEP", 0, raising=False)
+    except Exception:
+        pass
+    try:   # 2026-12-02：掛牌名冊（今天沒成交的標的）是模組層狀態，每個測試從空的開始、不打網路補種子
+        import stock_universe
+        monkeypatch.setattr(stock_universe, "_listing", {"loaded": True, "map": {}, "saved_day": None, "seeded": True},
+                            raising=False)
+    except Exception:
+        pass
     yield
     try:
         if company_info is not None:

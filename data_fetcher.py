@@ -1299,6 +1299,48 @@ def fill_from_finmind(ticker: str) -> int:
         logger.warning(f"fill_from_finmind {ticker}: {e}")
         return 0
 
+_DISPLAY_OHLCV = {}      # ticker -> {"at": ts, "data": dict|None}
+
+
+def display_ohlcv_from_finmind(ticker: str, days: int = 400) -> Optional[Dict]:
+    """★ 2026-12-02：個股頁「顯示專用」日 K 備援——Yahoo 完全沒有這檔（例如 ETN 020020、部分新掛牌 ETF），
+    fetch_ohlcv() 回空時，用 FinMind TaiwanStockPrice（證交所／櫃買官方日行情）組一份日 K 給畫面看。
+    刻意「不」寫進共用的 ohlcv 快取表（scanner、shadow 讀同一張表，寫入會間接改變策略輸入；Codex 2026-12-02 審查）。
+    成交量保留小數張（冷門 ETN 一天可能不到 1 張），不把它截成 0 而丟掉整根。取不到時 10 分鐘內不重查（負快取）。"""
+    now = time.time()
+    c = _DISPLAY_OHLCV.get(ticker)
+    if c and now - c["at"] < (900 if c["data"] else 600):
+        return c["data"]
+    data = None
+    try:
+        import finmind_data as finmind
+        res = finmind.fm_get("TaiwanStockPrice", ticker.split(".")[0], finmind._day(-days))
+        bars = []
+        for r in res.get("rows") or []:
+            o, h, l, cl, v = (finmind._f(r.get(k)) for k in ("open", "max", "min", "close", "Trading_Volume"))
+            if None in (o, h, l, cl, v) or cl <= 0 or v <= 0 or h < l:
+                continue
+            bars.append((str(r["date"])[:10], o, h, l, cl, round(v / 1000, 3)))
+        bars.sort()
+        if res.get("ok") and len(bars) >= 2:
+            closes = [b[4] for b in bars]
+            data = {"ticker": ticker, "tf_key": "daily", "label": "日線",
+                    "dates": [b[0] for b in bars], "opens": [b[1] for b in bars], "highs": [b[2] for b in bars],
+                    "lows": [b[3] for b in bars], "closes": closes, "volumes": [b[5] for b in bars],
+                    "current_price": closes[-1], "prev_close": closes[-2],
+                    "change_pct": round((closes[-1] - closes[-2]) / closes[-2] * 100, 2),
+                    "bar_count": len(bars), "source": "finmind_display", "display_only": True,
+                    "stale": bool(res.get("stale")), "last_bar_final": 1, "last_bar_source": "finmind",
+                    "last_bar_session": "regular"}
+    except Exception as e:
+        logger.warning(f"display_ohlcv_from_finmind {ticker}: {e}")
+    _DISPLAY_OHLCV[ticker] = {"at": now, "data": data}
+    if len(_DISPLAY_OHLCV) > 200:
+        for k in sorted(_DISPLAY_OHLCV, key=lambda k: _DISPLAY_OHLCV[k]["at"])[:50]:
+            _DISPLAY_OHLCV.pop(k, None)
+    return data
+
+
 def fetch_ohlcv(ticker: str, tf_key: str = "daily") -> Optional[Dict]:
     cache_k = f"ohlcv_{ticker}_{tf_key}"
     if c := _cache_get(cache_k, _effective_ohlcv_ttl()):

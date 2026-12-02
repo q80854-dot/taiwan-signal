@@ -517,7 +517,8 @@ def _collect_stock_facts(code: str) -> dict:
 
     try:
         from stock_universe import get_stock_info_any
-        info = get_stock_info_any(code + ".TW") or get_stock_info_any(code + ".TWO") or {}
+        info = (get_stock_info_any(code + ".TW", include_inactive=True)
+                or get_stock_info_any(code + ".TWO", include_inactive=True) or {})
     except Exception:
         info = {}
     f["name"] = info.get("name", "") or ""
@@ -531,7 +532,7 @@ def _collect_stock_facts(code: str) -> dict:
     rev = g(lambda: fd.fetch_monthly_revenue_map().get(code)) or {}
     if rev:
         f["fields"]["月營收"] = {k: rev.get(k) for k in ("period", "yoy_pct", "mom_pct", "cum_yoy_pct") if rev.get(k) is not None}
-    pq = g(fd.get_profitability_quality, code) or {}
+    pq = g(lambda: fd.get_profitability_quality(code, include_otc=True)) or {}
     if pq:
         f["fields"]["獲利能力（當年累計）"] = {k: pq.get(k) for k in
             ("period", "gross_margin_pct", "operating_margin_pct", "gross_margin_chg", "operating_margin_chg") if pq.get(k) is not None}

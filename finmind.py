@@ -561,8 +561,18 @@ def news(code: str, days: int = 14, limit: int = 10) -> Optional[list]:
         ent = _cache.get(ck)
         if ent and time.time() - ent["at"] < (3600 if ent.get("ok", True) else 120):
             return ent["data"]
-    start = time.strftime("%Y-%m-%d", time.localtime(time.time() - days * 86400))
-    rows, ok = _fetch_ok("TaiwanStockNews", code, start)
+    # ★ 2026-12-02：TaiwanStockNews 一次只回 start_date「那一天」；原本 start=14 天前＝只拿到兩週前那天的新聞。
+    # 改用 finmind_data.recent_news 從今天往回逐日查（共用額度記帳與快取）。
+    if circuit_open():
+        return None
+    try:
+        import finmind_data
+        res = finmind_data.recent_news(code, limit=limit, lookback=min(int(days), finmind_data.NEWS_LOOKBACK_DAYS))
+        ok, rows = bool(res.get("ok")), res.get("items") or []
+        partial = bool(res.get("partial"))
+    except Exception as e:
+        logger.warning(f"finmind news {code}: {type(e).__name__}")
+        ok, rows, partial = False, [], True
     if not ok:
         # ★ A8：抓取失敗不要快取成「沒有新聞」1 小時；回 None（前端不顯示新聞區塊，不宣稱沒有），2 分鐘後再試
         with _lock:
@@ -579,5 +589,6 @@ def news(code: str, days: int = 14, limit: int = 10) -> Optional[list]:
     out.sort(key=lambda x: x["date"], reverse=True)
     out = out[:limit]
     with _lock:
-        _put(ck, {"at": time.time(), "data": out})
+        # 部分日期查不到時只快取 2 分鐘（比照失敗），完整查過才快取 1 小時
+        _put(ck, {"at": time.time() - (3600 - 120 if partial else 0), "data": out})
     return out

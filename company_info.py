@@ -43,6 +43,42 @@ def _lock(name):
         return lk
 
 
+_RETRY_SLEEP = 1.5     # 官方端點重試間隔（秒）；測試時設 0
+_PARTIAL = {}          # name -> {失敗的市場 TSE/OTC}：本次建表有市場取不到，資料不完整
+
+
+def _mark_partial(name: str, why: str, market: Optional[str] = None):
+    """記下本次建表有哪個市場（TSE 上市／OTC 上櫃）取不到。"""
+    _PARTIAL.setdefault(name, set()).add(market or "?")
+    logger.warning(f"company_info {name} 部分來源取不到（{why}），先用其餘資料、10 分鐘後重試")
+
+
+def _get_json(url: str, timeout=30, tries: int = 3):
+    """官方 OpenAPI 取 JSON 清單；TPEx 偶爾回防爬蟲頁（非 JSON）或連線中斷，重試最多 tries 次。
+    ★ 2026-12-02：原本一次失敗就整個上櫃市場缺資料，而且整張表（只剩上市）被快取 12 小時
+    ——這是「冷門股（多在上櫃）資料比熱門股少」的主因之一。"""
+    last = None
+    for i in range(tries):
+        try:
+            r = requests.get(url, headers=HEADERS, timeout=timeout)
+            if r.ok:
+                j = r.json()
+                if isinstance(j, list):
+                    if j:
+                        return j
+                    raise RuntimeError(f"{url.rsplit('/', 1)[-1]}: 空清單")     # 端點正常但沒資料：不重試
+                last = "格式不符"
+            else:
+                last = f"HTTP {r.status_code}"
+        except RuntimeError:
+            raise
+        except Exception as e:
+            last = type(e).__name__
+        if i + 1 < tries:
+            time.sleep(_RETRY_SLEEP * (i + 1))
+    raise RuntimeError(f"{url.rsplit('/', 1)[-1]}: {last}")
+
+
 def _cached(name, builder):
     ent = _cache.get(name)
     if ent and time.time() - ent["at"] < _TTL:
@@ -52,10 +88,23 @@ def _cached(name, builder):
         if ent and time.time() - ent["at"] < _TTL:
             return ent["data"]
         retry_in = None
+        _PARTIAL.pop(name, None)
         try:
             data = builder()
             if not data:
                 retry_in = 1800                      # 空結果：可能本來就沒資料，也可能來源暫時無回應 → 30 分鐘後再試
+            elif name in _PARTIAL:
+                # 只取到部分市場：只把「失敗那個市場」的舊資料留下來並標 stale（成功市場一律用新資料，
+                # 已消失的代號不會被舊表帶回來），10 分鐘後再重抓。舊資料保留它原本的日期欄位。
+                failed = _PARTIAL.pop(name)
+                old = (ent or {}).get("data")
+                if isinstance(old, dict) and isinstance(data, dict):
+                    for k, v in old.items():
+                        if k not in data and isinstance(v, dict) and (v.get("market") in failed or "?" in failed):
+                            data[k] = dict(v, stale=True)
+                _cache[name] = {"at": time.time() - _TTL + 600, "data": data,
+                                "fetched_at": (ent or {}).get("fetched_at")}
+                return data
         except Exception as e:
             logger.warning(f"company_info {name}: {e}")
             data = None
@@ -108,6 +157,7 @@ def _build_profile_map() -> Dict[str, dict]:
         k_spk = _find_key(sample, "發言人", "Spokesman")
         k_web = _find_key(sample, "網址", "WebSite", "Website", "URL")
         k_biz = _find_key(sample, "主要經營業務", "營業項目", "經營業務", "Business")
+        k_iss = _find_key(sample, "已發行普通股數", "IssueShares")
         for r in rows:
             code = str(r.get(k_code, "")).strip()
             if not code or not code.isdigit():
@@ -124,20 +174,14 @@ def _build_profile_map() -> Dict[str, dict]:
                 "spokesman": str(r.get(k_spk, "")).strip() if k_spk else None,
                 "website": str(r.get(k_web, "")).strip() if k_web else None,
                 "business": (str(r.get(k_biz, "")).strip() or None) if k_biz else None,
+                "issued_shares": _num(r.get(k_iss)) if k_iss else None,
             }
 
-    try:
-        r = requests.get(TWSE_INFO_URL, headers=HEADERS, timeout=15)
-        if r.ok:
-            ingest(r.json(), "TSE")
-    except Exception as e:
-        logger.warning(f"profile TWSE: {e}")
-    try:
-        r = requests.get(TPEX_INFO_URL, headers=HEADERS, timeout=20)
-        if r.ok:
-            ingest(r.json(), "OTC")
-    except Exception as e:
-        logger.warning(f"profile TPEx: {e}")
+    for url, mk in ((TWSE_INFO_URL, "TSE"), (TPEX_INFO_URL, "OTC")):
+        try:
+            ingest(_get_json(url), mk)
+        except Exception as e:
+            _mark_partial("profile", f"{mk}: {e}", mk)
     return out
 
 
@@ -213,7 +257,7 @@ def _parse_qfiis(j: dict, ds: str, fields=None, rows=None) -> dict:
     return m
 
 
-def _build_foreign_holding_map() -> dict:
+def _build_twse_foreign_map() -> dict:
     """★ 2026-11-12 修正：原本所有失敗（HTTP 非 200、stat 非 OK、無資料）都直接 continue、不留紀錄，
     線上「外資持股比率 無」原因完全無從查起；且一次最多打 8 個請求。改為：
     - 記下每次失敗的實際原因（HTTP 狀態／stat／例外類型），彙整成一行警告；
@@ -315,6 +359,51 @@ def _foreign_holding_from_finmind(now) -> dict:
     return {}
 
 
+TPEX_QFII_URL = "https://www.tpex.org.tw/openapi/v1/tpex_3insti_qfii"
+
+
+def _roc_date8(v) -> Optional[str]:
+    """民國日期 1151201 → 20261201。"""
+    v = str(v or "").strip()
+    if v.isdigit() and len(v) in (6, 7):
+        return f"{int(v[:-4]) + 1911}{v[-4:]}"
+    return None
+
+
+def _build_tpex_foreign_map() -> dict:
+    """上櫃外資及陸資持股比率（櫃買中心 OpenAPI tpex_3insti_qfii，全部上櫃股約 900 檔）。
+    ★ 2026-12-02 新增：原本只有證交所 MI_QFIIS（上市），上櫃股外資持股一律空白。"""
+    out = {}
+    for r in _get_json(TPEX_QFII_URL):
+        code = str(r.get("SecuritiesCompanyCode", "")).strip()
+        if not code:
+            continue
+        ratio = _num(r.get("PercentageOfSharesOC/FMIHeld"))
+        if ratio is None:
+            continue
+        out[code] = {"ratio": ratio, "ceiling": _num(r.get("UpperLimitOfRegulatedInvestment")),
+                     "held_shares": _num(r.get("CurrentlySharesOC/FIHeld")),
+                     "date": _roc_date8(r.get("Date")), "source": "tpex_openapi"}
+    return out
+
+
+def _build_foreign_holding_map() -> dict:
+    out = {}
+    try:
+        for k, v in (_build_twse_foreign_map() or {}).items():
+            out[k] = dict(v, market="TSE")
+    except Exception as e:
+        logger.warning(f"外資持股比率（上市）失敗：{e}")
+    if not out:
+        _mark_partial("qfiis", "上市 MI_QFIIS", "TSE")
+    try:
+        for k, v in _build_tpex_foreign_map().items():
+            out.setdefault(k, dict(v, market="OTC"))      # 上市資料優先；上櫃只補沒有的代號
+    except Exception as e:
+        _mark_partial("qfiis", f"上櫃 tpex_3insti_qfii: {e}", "OTC")
+    return out
+
+
 def get_foreign_holding(code: str) -> Optional[dict]:
     return (_cached("qfiis", _build_foreign_holding_map) or {}).get(str(code).strip())
 
@@ -382,52 +471,117 @@ TWSE_BOARD_URL = "https://openapi.twse.com.tw/v1/opendata/t187ap11_L"
 TPEX_BOARD_URL = "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap11_O"
 
 
-def _build_board_holding_map() -> Dict[str, dict]:
-    out: Dict[str, dict] = {}
+_DIRECTOR_TITLES = ("董事長本人", "副董事長本人", "常務董事本人", "董事本人", "獨立董事本人", "監察人本人")
 
-    def ingest(rows):
+
+def _roc_ym(v) -> Optional[str]:
+    """民國年月 11510 → 2026-10；格式不符回 None。"""
+    v = str(v or "").strip()
+    if len(v) in (5, 4) and v.isdigit():
+        y, m = int(v[:-2]) + 1911, int(v[-2:])
+        if 1 <= m <= 12:
+            return f"{y}-{m:02d}"
+    return None
+
+
+def _build_board_holding_map() -> Dict[str, dict]:
+    """董監持股。★ 2026-12-02 根因修正：官方 t187ap11（上市 TWSE／上櫃 TPEx）是「內部人逐人明細」
+    （每列一位董事／經理人／大股東，欄位：職稱、姓名、目前持股、設質股數、資料年月…），原本程式找「全體董監持股」
+    這種彙總欄位，永遠找不到 → 全市場董監持股都空白。改為：
+    - 每家公司只取「最新資料年月」那一期（不混期）；
+    - 職稱為董事長／副董事長／常務董事／董事／獨立董事／監察人「本人」者，目前持股加總（法人代表人本身持股為 0、不計）；
+    - 同一期同名多列（同一人兼多職）只算一次；同名但股數不同＝無法判定 → 該公司持股留空（不猜）；
+    - 任一合格列持股缺值／無法解析 → 持股與比率留空；設質任一列缺值 → 設質比率留空（官方寫 0 就是 0）；
+    - 比率分母＝公司基本資料的已發行普通股數（最新值）；取不到就只給股數、不給比率。
+    實測 2330（2026-10 申報）≈6.5%。Codex 2026-12-02 交叉審查意見已納入。"""
+    rows_by: Dict[tuple, list] = {}           # (code, ym) -> [(title, name, shares, pledged)]
+    market_of: Dict[str, str] = {}
+
+    def ingest(rows, mk):
         if not isinstance(rows, list) or not rows:
             return
-        s = rows[0]
-        k_code = _find_key(s, "公司代號", "證券代號", "代號", "Code")
-        if not k_code:
-            return
-        k_issued = _find_key(s, "發行股數", "已發行", "issued")
-        # 直接的「成數／比率」欄位（實際、目前），排除法定應持有
-        k_ratio = _find_key(s, "持股成數", "持股比率", "percentage")
-        if k_ratio and any(x in str(k_ratio) for x in ("法定", "應")):
-            k_ratio = None
-        # 董事、監察人持股（可能分開，也可能已有合計）
-        k_all = _find_key(s, "全體董監", "董監事持股", "董監持股")
-        k_dir = _find_key(s, "全體董事持股", "董事持股", "董事目前")
-        k_sup = _find_key(s, "全體監察人持股", "監察人持股", "監察人目前")
-        k_pledge = _find_key(s, "設質", "質押", "pledge")
+        s0 = rows[0]
+        k_code = _find_key(s0, "公司代號", "證券代號", "代號", "Code")
+        k_title = _find_key(s0, "職稱")
+        k_name = _find_key(s0, "姓名")
+        k_now = _find_key(s0, "目前持股")
+        k_pl = _find_key(s0, "設質股數")
+        k_ym = _find_key(s0, "資料年月")
+        if not (k_code and k_title and k_now):
+            raise RuntimeError("董監明細欄位不符（找不到公司代號／職稱／目前持股）")
         for r in rows:
             code = str(r.get(k_code, "")).strip()
-            if not code or not code.isdigit():
+            title = str(r.get(k_title, "")).strip()
+            if not code or not code.isdigit() or title not in _DIRECTOR_TITLES:
                 continue
-            shares = None
-            if k_all:
-                shares = _num(r.get(k_all))
-            elif k_dir or k_sup:
-                shares = (_num(r.get(k_dir)) or 0) + (_num(r.get(k_sup)) or 0)
-            issued = _num(r.get(k_issued)) if k_issued else None
-            ratio = _num(r.get(k_ratio)) if k_ratio else None
-            if ratio is None and shares and issued:
-                ratio = round(shares / issued * 100, 2)
-            if ratio is None and shares is None:
-                continue
-            out[code] = {"ratio": ratio, "shares": shares, "issued": issued,
-                         "pledge_pct": _num(r.get(k_pledge)) if k_pledge else None}
-    for url, label in ((TWSE_BOARD_URL, "TWSE"), (TPEX_BOARD_URL, "TPEx")):
+            ym = str(r.get(k_ym, "")).strip() if k_ym else ""
+            nm = str(r.get(k_name, "")).strip() if k_name else ""
+            rows_by.setdefault((code, ym), []).append(
+                (title, nm, _num(r.get(k_now)), _num(r.get(k_pl)) if k_pl else None))
+            market_of[code] = mk
+    for url, label, mk in ((TWSE_BOARD_URL, "TWSE", "TSE"), (TPEX_BOARD_URL, "TPEx", "OTC")):
         try:
-            r = requests.get(url, headers=HEADERS, timeout=20)
-            if r.ok:
-                ingest(r.json())
+            ingest(_get_json(url), mk)
         except Exception as e:
-            logger.warning(f"board_holding {label}: {e}")
+            _mark_partial("board", f"{label}: {e}", mk)
+    if not rows_by:
+        return {}
+    latest: Dict[str, str] = {}
+    for code, ym in rows_by:
+        if code not in latest or (ym.isdigit() and (not latest[code].isdigit() or int(ym) > int(latest[code]))):
+            latest[code] = ym
+    prof = _cached("profile", _build_profile_map) or {}
+    out: Dict[str, dict] = {}
+    for code, ym in latest.items():
+        people: Dict[str, tuple] = {}
+        conflict = False
+        for i_, (title, nm, sh, pl) in enumerate(rows_by[(code, ym)]):
+            key = nm or f"#{i_}"
+            if key in people:
+                if people[key] != (sh, pl):
+                    conflict = True
+                continue
+            people[key] = (sh, pl)
+        vals = list(people.values())
+        shares = None if conflict or any(v[0] is None for v in vals) else sum(v[0] for v in vals)
+        pledged = None if conflict or any(v[1] is None for v in vals) else sum(v[1] for v in vals)
+        issued = (prof.get(code) or {}).get("issued_shares")
+        out[code] = {"ratio": round(shares / issued * 100, 2) if shares is not None and issued and issued > 0 else None,
+                     "shares": shares, "issued": issued,
+                     "pledge_pct": round(pledged / shares * 100, 2) if pledged is not None and shares else None,
+                     "directors": len(vals), "period": _roc_ym(ym), "market": market_of.get(code),
+                     "method": "董事＋獨立董事＋監察人本人目前持股加總 ÷ 已發行普通股數（公司基本資料最新值）"}
     return out
 
 
 def get_board_holding(code: str) -> Optional[dict]:
     return (_cached("board", _build_board_holding_map) or {}).get(str(code).strip())
+
+
+# ──────────────────── 興櫃名單（只給搜尋提示用） ────────────────────
+TPEX_EMERGING_URL = "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_R"
+
+
+def _build_emerging_map() -> Dict[str, dict]:
+    out: Dict[str, dict] = {}
+    for r in _get_json(TPEX_EMERGING_URL):
+        code = str(r.get("SecuritiesCompanyCode", "")).strip()
+        if code:
+            out[code] = {"code": code, "name": str(r.get("CompanyAbbreviation") or r.get("CompanyName") or "").strip()}
+    return out
+
+
+def find_emerging(q: str, limit: int = 5) -> list:
+    """搜尋找不到上市櫃標的時，查是不是興櫃股票（櫃買中心興櫃公司基本資料，約 380 家）。
+    本站目前不分析興櫃，只用來告訴使用者「這是興櫃股票」而不是只說找不到。★ 2026-12-02 新增。"""
+    try:
+        from stock_universe import _norm_q
+        nq = _norm_q(q)
+    except Exception:
+        nq = str(q or "").strip().lower()
+    if not nq:
+        return []
+    m = _cached("emerging", _build_emerging_map) or {}
+    hits = [v for k, v in m.items() if k == nq or k.startswith(nq) or (len(nq) >= 2 and nq in v["name"].lower())]
+    hits.sort(key=lambda v: (v["code"] != nq, v["code"]))
+    return hits[:limit]

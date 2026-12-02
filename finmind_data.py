@@ -198,6 +198,10 @@ def _prune():
         _cache.pop(k, None)
 
 
+# FinMind 對這些資料集「一次只回 start_date 那一天」（帶 end_date 會回 400：we only send one day data）。
+_ONE_DAY_SETS = {"TaiwanStockNews"}
+
+
 def _stable_start(start: Optional[str], ttl: int) -> Optional[str]:
     """★ 2026-10-16 根因修復：原本各 sec_* 都用 start=_day(-N)（今天往前推 N 天），
     這個 start 每天都不一樣，而快取鍵包含 start，所以昨天存進 DB 的季報／月營收等
@@ -240,7 +244,8 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
     """→ {rows, ok, stale, fetched_at, error}。永遠回傳 dict，不丟例外。"""
     global _blocked_until, _token_bad_until, _auth_mode
     ttl = TTL.get(dataset, 900) if ttl is None else ttl
-    start = _stable_start(start, ttl)        # 長 TTL 對齊月初，讓快取鍵不隨日期漂移
+    if dataset not in _ONE_DAY_SETS:
+        start = _stable_start(start, ttl)    # 長 TTL 對齊月初，讓快取鍵不隨日期漂移（單日資料集不可對齊，否則查錯日子）
     key = (dataset, data_id, start, end)
     _load_block_once()
     c = _cache.get(key)
@@ -293,6 +298,11 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
                 j = r.json()
             except Exception:
                 j = {}
+            if r.status_code == 200 and (not isinstance(j, dict) or not isinstance(j.get("data", []), list)
+                                         or ("data" not in j and "status" not in j)):
+                # ★ 2026-12-02（Codex 交叉審查）：HTTP 200 但不是 FinMind 的 JSON（維護頁、代理錯誤頁）
+                # 原本被當成「成功、0 筆」並快取 → 各區塊誤顯示「沒有資料／沒有新聞」。改當失敗處理。
+                raise ValueError("回應不是 FinMind JSON")
             st = j.get("status", r.status_code)
             msg = str(j.get("msg", ""))[:80]
             if st == 200 and r.status_code == 200:
@@ -570,27 +580,57 @@ def sec_income(code: str) -> Dict:
             q.setdefault(str(r["date"])[:10], {})[r.get("type")] = v
     rows = []
     dates = sorted(q)
+    bank = False
     for d in dates:
         x = q[d]
-        rev = x.get("Revenue")
-        if not rev:
-            continue
+        rev, kind = _revenue(x)
         ni = _pick(x, "IncomeAfterTaxes", "IncomeAfterTax", "IncomeFromContinuingOperations")
+        if rev is None and x.get("EPS") is None and ni is None:
+            continue                       # 這一季真的沒有可用數字才略過（不再因為缺 Revenue 就整季丟掉）
+        bank = bank or kind == "bank_net" or (x.get("NetInterestIncome") is not None and x.get("GrossProfit") is None)
+        pos = rev is not None and rev > 0  # 比率只在分母為正時計算
         rows.append({"date": d, "revenue": rev, "gross": x.get("GrossProfit"),
                      "op": x.get("OperatingIncome"), "net": ni, "eps": x.get("EPS"),
-                     "gm": round(x["GrossProfit"] / rev * 100, 1) if x.get("GrossProfit") is not None else None,
-                     "om": round(x["OperatingIncome"] / rev * 100, 1) if x.get("OperatingIncome") is not None else None,
-                     "nm": round(ni / rev * 100, 1) if ni is not None else None})
+                     "gm": round(x["GrossProfit"] / rev * 100, 1) if pos and x.get("GrossProfit") is not None else None,
+                     "om": round(x["OperatingIncome"] / rev * 100, 1) if pos and x.get("OperatingIncome") is not None else None,
+                     "nm": round(ni / rev * 100, 1) if pos and ni is not None else None})
     for i, r in enumerate(rows):
         ly = next((p for p in rows[:i] if p["date"][5:] == r["date"][5:] and int(r["date"][:4]) - int(p["date"][:4]) == 1), None)
-        r["rev_yoy"] = round((r["revenue"] / ly["revenue"] - 1) * 100, 1) if ly and ly["revenue"] else None
+        r["rev_yoy"] = (round((r["revenue"] / ly["revenue"] - 1) * 100, 1)
+                        if ly and ly["revenue"] is not None and ly["revenue"] > 0 and r["revenue"] is not None else None)
         r["eps_yoy"] = round((r["eps"] / ly["eps"] - 1) * 100, 1) if ly and ly["eps"] and r["eps"] is not None and ly["eps"] > 0 else None
     out = _sec(res, rows)
+    if bank:
+        out["revenue_label"] = "淨收益"    # 銀行業：利息淨收益＋利息以外淨收益（與 FinMind 金控 Revenue 定義相同）
     if rows:
-        eps4 = [r["eps"] for r in rows[-4:] if r["eps"] is not None]
+        last4 = rows[-4:]
+        eps4 = [r["eps"] for r in last4 if r["eps"] is not None]
+        # 近四季 EPS 必須是「連續四個季末」（缺一季就不加總，不拿更早的季度補）
+        consecutive = len(last4) == 4 and all(_qidx(last4[k + 1]["date"]) - _qidx(last4[k]["date"]) == 1 for k in range(3))
         out.update({"date": rows[-1]["date"], "quarters": rows[-8:], "latest": rows[-1],
-                    "eps_ttm": round(sum(eps4), 2) if len(eps4) == 4 else None})
+                    "eps_ttm": round(sum(eps4), 2) if len(eps4) == 4 and consecutive else None})
     return out
+
+
+def _qidx(d: str) -> int:
+    """季末日期 → 連續季序號（2026-09-30 → 2026*4+2）；格式不符回極小值，讓連續性檢查失敗。"""
+    try:
+        return int(d[:4]) * 4 + (int(d[5:7]) - 1) // 3
+    except Exception:
+        return -10 ** 6
+
+
+def _revenue(x: Dict[str, float]):
+    """回傳 (營收, 種類)。一般公司用 Revenue；銀行業（如 2849 安泰銀、2834 臺企銀、2801 彰銀）
+    FinMind 不給 Revenue，只給 NetInterestIncome／NetNonInterestIncome。2026-12-02 實測金控 2891／5880
+    的 Revenue 與這兩項相加完全相等，因此兩項都有時才相加當「淨收益」；缺任何一項就維持 None，不猜。"""
+    rev = x.get("Revenue")
+    if rev is not None:
+        return rev, "revenue"              # 官方申報的 0 也照實呈現（比率類只在 >0 時才算）
+    a, b = x.get("NetInterestIncome"), x.get("NetNonInterestIncome")
+    if a is not None and b is not None:
+        return a + b, "bank_net"
+    return None, None
 
 
 def _pick(d: Dict[str, float], *names, contains: str = "") -> Optional[float]:
@@ -726,20 +766,50 @@ def sec_dividend(code: str) -> Dict:
     return out
 
 
-def sec_news(code: str) -> Dict:
-    res = fm_get("TaiwanStockNews", code, _day(-7))
-    rows = []
-    seen = set()
-    for r in sorted(res["rows"], key=lambda x: str(x.get("date", "")), reverse=True):
-        t = str(r.get("title") or "").strip()
-        if not t or t in seen:
-            continue
-        seen.add(t)
-        rows.append({"date": str(r.get("date", ""))[:16], "title": t[:120], "source": str(r.get("source") or "")[:20],
-                     "link": _safe_url(r.get("link"))})
-        if len(rows) >= 12:
+NEWS_LOOKBACK_DAYS = 7
+
+
+def recent_news(code: str, limit: int = 12, lookback: int = NEWS_LOOKBACK_DAYS) -> Dict:
+    """個股近期新聞。★ 2026-12-02 根因修正：FinMind TaiwanStockNews 一次只回「start_date 那一天」的新聞，
+    原本 start=7 天前 → 實際只拿到「7 天前那一天」：熱門股看起來有新聞但其實是一週前的舊聞，
+    冷門股那天剛好沒新聞就整塊空白（使用者回報「冷門股資料比熱門股少很多」的原因之一）。
+    改為從今天往回逐日查，湊滿 limit 則或查完 lookback 天為止；過去的日子新聞不會再變，快取較久省額度。
+    ok＝至少有一天查成功（此時 items 為空代表「這段期間真的沒有新聞」，不是取不到）。"""
+    code = _clean_code(code)
+    items, seen = [], set()
+    oks, fails, stale, err, checked = 0, 0, False, None, 0
+    for off in range(0, max(0, int(lookback)) + 1):
+        if off >= 2 and budget_left() < 120:
+            break                          # 額度保護：本小時剩不多時只看今天、昨天（留給財報、籌碼等更重要的查詢）
+        ttl = 900 if off == 0 else (3 * 3600 if off == 1 else 24 * 3600)
+        res = fm_get("TaiwanStockNews", code, _day(-off), ttl=ttl)
+        checked += 1
+        if res.get("ok"):
+            oks += 1
+            stale = stale or bool(res.get("stale"))
+        else:
+            fails += 1
+            err = res.get("error")
+        for r in sorted(res["rows"], key=lambda x: str(x.get("date", "")), reverse=True):
+            t = str(r.get("title") or "").strip()
+            if not t or t in seen:
+                continue
+            seen.add(t)
+            items.append({"date": str(r.get("date", ""))[:16], "title": t[:120],
+                          "source": str(r.get("source") or "")[:20], "link": _safe_url(r.get("link"))})
+        if len(items) >= limit:
             break
-    return _sec(res, rows, {"items": rows})
+    want = max(0, int(lookback)) + 1
+    complete = fails == 0 and not stale and (checked == want or len(items) >= limit)
+    # complete＝目標期間每一天都查成功（或已湊滿筆數）。只有 complete 且沒有新聞時，前端才說「沒有相關新聞」；
+    # 有失敗、沿用舊快取或因額度提早停止時，標 partial，前端說「部分日期暫時查不到」。（Codex 2026-12-02 審查）
+    return {"ok": oks > 0, "stale": stale, "error": None if oks else err, "items": items[:limit],
+            "days_checked": checked, "days_ok": oks, "lookback": lookback,
+            "partial": not complete, "complete": complete}
+
+
+def sec_news(code: str) -> Dict:
+    return recent_news(code)
 
 
 def industry_of(code: str) -> Optional[str]:
@@ -823,7 +893,8 @@ def sec_indicators(code: str) -> Dict:
     for d in sorted(set(inc) | set(bs) | set(fcf) | set(ocfq)):
         i_, b_ = inc.get(d, {}), bs.get(d, {})
         v: Dict[str, float] = {}
-        rev = i_.get("Revenue")
+        rev = _revenue(i_)[0]
+        rev = rev if rev is not None and rev > 0 else None     # 比率分母需為正
         net = _pick(i_, "IncomeAfterTaxes", "IncomeAfterTax", "IncomeFromContinuingOperations")   # 金融保險業用 IncomeAfterTax
         if i_.get("EPS") is not None:
             v["eps"] = i_["EPS"]
@@ -996,12 +1067,21 @@ def insights(p: Dict) -> List[Dict]:
     return out
 
 
+_ETF_NA = ("valuation", "revenue", "income", "balance", "cashflow")
+
+
 def stock_pack(code: str) -> Dict:
     code = _clean_code(code)
     if not code:
         return {"error": "股票代號格式不正確"}
-    futs = {name: _POOL.submit(fn, code) for name, fn in SECTIONS.items()}
-    out = {"code": code, "source": "FinMind", "at": time.time()}
+    # ★ 2026-12-02：ETF／ETN（00 開頭、02 開頭 6 碼）沒有月營收、財報、估值，原本照樣打 FinMind
+    # （白花額度）再顯示「暫時取不到」，外行人會以為壞掉。改成標為「不適用」、不查詢、前端整段不顯示。
+    fund_like = code.startswith("00") or (len(code) == 6 and code.startswith("02"))
+    na = set(_ETF_NA) if fund_like else set()
+    futs = {name: _POOL.submit(fn, code) for name, fn in SECTIONS.items() if name not in na}
+    out = {"code": code, "source": "FinMind", "at": time.time(), "is_fund": fund_like}
+    for name in na:
+        out[name] = {"ok": False, "na": True, "error": None}
     for name, f in futs.items():
         try:
             out[name] = f.result(timeout=40)
@@ -1009,7 +1089,7 @@ def stock_pack(code: str) -> Dict:
             logger.warning("finmind %s %s: %s", code, name, e)
             out[name] = {"ok": False, "error": type(e).__name__}
     try:
-        out["indicators"] = sec_indicators(code)
+        out["indicators"] = {"ok": False, "na": True, "error": None} if fund_like else sec_indicators(code)
     except Exception as e:
         logger.warning("finmind indicators %s: %s", code, e)
         out["indicators"] = {"ok": False, "error": type(e).__name__}
@@ -1018,7 +1098,7 @@ def stock_pack(code: str) -> Dict:
     out["latest_date"] = max(dates) if dates else None
     out["budget_left"] = budget_left()
     out["any_stale"] = any(isinstance(v, dict) and v.get("stale") for v in out.values())
-    out["failed"] = [k for k in SECTIONS if not (out.get(k) or {}).get("ok")]
+    out["failed"] = [k for k in SECTIONS if not (out.get(k) or {}).get("ok") and not (out.get(k) or {}).get("na")]
     return out
 
 

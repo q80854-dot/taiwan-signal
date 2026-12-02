@@ -1063,7 +1063,91 @@ def build_full_universe(force_refresh=False) -> List[Dict]:
         result.append(s)
     result.sort(key=lambda x: x["code"])
     _persist_official_volumes(result)
+    _remember_listings(result)
     return result
+
+
+# ───────── 掛牌名冊（★ 2026-12-02：冷門 ETF／ETN／股票「今天沒成交」就從搜尋消失的修正） ─────────
+# 官方日行情（尤其 www 報表與盤中來源）只列「當天有成交」的標的；冷門 ETF、ETN（例：020020）、冷門股常整天
+# 沒有成交 → 不在當天清單 → 搜尋找不到、個股頁顯示「查無」。build_full_universe() 被漲跌家數、盤中快照等
+# 共用，不能直接塞「沒成交」的列；改為另外記一份「最近 45 天出現過的標的」名冊，只給搜尋與個股頁查詢用，
+# 並誠實標示最近一次成交的日期與收盤價（不當成今天的價格）。
+_LISTING_KEEP_DAYS = 45
+_listing = {"loaded": False, "map": {}, "saved_day": None}
+_listing_lock = threading.Lock()
+
+
+def _listing_load():
+    if _listing["loaded"]:
+        return
+    _listing["loaded"] = True
+    try:
+        from state_store import store
+        m = store.get_meta("listing_registry") or {}
+        if isinstance(m, dict):
+            _listing["map"] = m
+    except Exception as e:
+        logger.warning(f"listing_registry 載入失敗：{e}")
+
+
+def _remember_listings(universe: List[Dict]):
+    try:
+        with _listing_lock:
+            _listing_load()
+            m = _listing["map"]
+            if len(m) < 500 and not _listing.get("seeded"):
+                # 第一次（名冊還是空的）：用證交所 OpenAPI 前一交易日全表（含 ETF／ETN）補種子，只做一次
+                _listing["seeded"] = True
+                try:
+                    universe = list(universe) + [x for x in _twse_list_openapi() if x.get("close")]
+                except Exception as e:
+                    logger.warning(f"listing_registry 種子失敗：{e}")
+            today = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 8 * 3600))
+            for x in universe:
+                t = x.get("ticker")
+                if not t or not x.get("close"):
+                    continue
+                m[t] = {"code": x["code"], "ticker": t, "name": x.get("name"), "market": x.get("market"),
+                        "is_etf": bool(x.get("is_etf")), "sector": x.get("sector") or "",
+                        "last_close": x.get("close"), "last_date": x.get("quote_date"), "seen": today}
+            cutoff = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 8 * 3600 - _LISTING_KEEP_DAYS * 86400))
+            for t in [k for k, v in m.items() if (v.get("seen") or "") < cutoff]:
+                m.pop(t, None)
+            if _listing["saved_day"] != today and len(m) >= 300:
+                from state_store import store
+                store.set_meta("listing_registry", m)
+                _listing["saved_day"] = today
+    except Exception as e:
+        logger.warning(f"listing_registry 更新失敗：{e}")
+
+
+def listed_not_in_today(ticker: str) -> Optional[Dict]:
+    """今天清單裡沒有、但最近 45 天出現過的標的（多半是今天沒成交的冷門 ETF／ETN／股票）。
+    close 是「最近一次成交日」的收盤價，quote_date 是那一天；no_trade_today=True 讓前端標示清楚。"""
+    with _listing_lock:
+        _listing_load()
+        v = _listing["map"].get(ticker)
+    if not v:
+        return None
+    return {"code": v["code"], "ticker": v["ticker"], "name": v.get("name"), "market": v.get("market"),
+            "is_etf": v.get("is_etf"), "sector": v.get("sector") or "其他", "close": v.get("last_close"),
+            "quote_date": v.get("last_date"), "change": None, "change_pct": None, "volume_lots": None,
+            "size_cat": "ETF" if v.get("is_etf") else "", "in_scan_universe": False,
+            "is_disposal_or_attention": v["code"] in BLACKLIST_CODES, "no_trade_today": True}
+
+
+def _listing_search(q: str, exclude: set, limit: int = 10) -> List[Dict]:
+    with _listing_lock:
+        _listing_load()
+        cands = [v for k, v in _listing["map"].items() if k not in exclude]
+    hits = []
+    for v in cands:
+        s = {"code": v["code"], "name": v.get("name") or ""}
+        r = _match_rank(q, s)
+        if r is not None:
+            hits.append((r, v["ticker"]))
+    hits.sort()
+    return [x for x in (listed_not_in_today(t) for _, t in hits[:limit]) if x]
 
 
 _live_cache = {"ts": 0.0, "snap": None}
@@ -1274,7 +1358,7 @@ def get_stock_info(ticker: str) -> Optional[Dict]:
             return s
     return None
 
-def get_stock_info_any(ticker: str) -> Optional[Dict]:
+def get_stock_info_any(ticker: str, include_inactive: bool = False) -> Optional[Dict]:
     """★ 新增：2026-09-29——查全部上市櫃股票（不受掃描池門檻限制），供個股
     研究頁查詢用。跟 get_stock_info() 的差別只在資料來源：這個查
     build_full_universe()。
@@ -1285,7 +1369,12 @@ def get_stock_info_any(ticker: str) -> Optional[Dict]:
     src = build_full_universe
     if _ANY_IDX is None or now - _ANY_IDX[0] > 60 or _ANY_IDX[2] is not src:
         _ANY_IDX = (now, {s["ticker"]: s for s in src()}, src)
-    return _ANY_IDX[1].get(ticker)
+    hit = _ANY_IDX[1].get(ticker)
+    if hit is None and include_inactive:
+        # 只給個股頁／報告顯示用：今天沒成交的掛牌標的（價格是「最近一次成交日」的，帶 no_trade_today 標記）。
+        # 其他呼叫端（例如 challenger 參考價）預設拿不到，避免把舊價格當今天的用。
+        return listed_not_in_today(ticker)
+    return hit
 
 
 _ANY_IDX = None
@@ -1533,6 +1622,12 @@ def screen_universe(filters: Dict) -> List[Dict]:
         out.append(s)
     if q:
         out.sort(key=lambda s: (_match_rank(q, s), -(s.get("volume_lots") or 0)))
+        # 只有單純搜尋（沒有價格／漲跌／成交量等條件）時，補上今天沒成交、但仍掛牌的標的（排在後面）
+        if not any(v is not None for v in (min_price, max_price, min_chg, max_chg, min_vol)) and not sector and not size_cat:
+            try:
+                out += _listing_search(q, {s.get("ticker") for s in universe})
+            except Exception as e:
+                logger.warning(f"_listing_search: {e}")
     return out
 
 

@@ -43,7 +43,7 @@ def test_both_endpoints_broken_stops_after_two_requests_and_logs_reason(monkeypa
     calls = []
     monkeypatch.setattr(ci.requests, "get", lambda url, **k: calls.append(url) or _Resp(404))
     with caplog.at_level("WARNING"):
-        m = ci._build_foreign_holding_map()
+        m = ci._build_twse_foreign_map()
     assert m == {}                                       # 取不到 → 空，不以推估值替代
     assert len(calls) == 2                               # 兩端點皆失效即停，不再往前打 8 天
     assert "HTTP 404" in caplog.text and "MI_QFIIS" in caplog.text   # 失敗原因留紀錄
@@ -60,7 +60,7 @@ def test_current_rwd_endpoint_tried_first_and_walks_back_on_no_data(monkeypatch)
             return _Resp(200, _OK)
         return _Resp(200, {"stat": "很抱歉，沒有符合條件的資料!"})
     monkeypatch.setattr(ci.requests, "get", fake)
-    m = ci._build_foreign_holding_map()
+    m = ci._build_twse_foreign_map()
     assert "/rwd/" in calls[0]                           # 現行端點優先
     assert m["2330"]["ratio"] == 72.10 and m["2330"]["date"] == "20261111"
 
@@ -68,14 +68,14 @@ def test_current_rwd_endpoint_tried_first_and_walks_back_on_no_data(monkeypatch)
 def test_legacy_endpoint_used_when_rwd_broken(monkeypatch):
     monkeypatch.setattr(ci.requests, "get",
                         lambda url, **k: _Resp(500) if "/rwd/" in url else _Resp(200, _OK))
-    m = ci._build_foreign_holding_map()
+    m = ci._build_twse_foreign_map()
     assert m["2317"]["ratio"] == 40.50                   # 舊端點備援仍可用
 
 
 def test_non_json_response_marks_endpoint_broken(monkeypatch):
     calls = []
     monkeypatch.setattr(ci.requests, "get", lambda url, **k: calls.append(url) or _Resp(200, bad_json=True))
-    assert ci._build_foreign_holding_map() == {}
+    assert ci._build_twse_foreign_map() == {}
     assert len(calls) == 2
 
 
@@ -113,7 +113,7 @@ def test_new_tables_format_is_parsed(monkeypatch):
             return _Resp(200, {"stat": "查詢日期大於可查詢最大日期，請重新查詢!"})   # 今日尚未公布
         return _Resp(200, _NEW_FMT)
     monkeypatch.setattr(ci.requests, "get", fake)
-    m = ci._build_foreign_holding_map()
+    m = ci._build_twse_foreign_map()
     assert m["2330"]["ratio"] == 72.10 and m["2454"]["ratio"] == 55.20      # 新格式能解析
     assert m["2330"]["date"] == "20261111"
 
@@ -122,14 +122,14 @@ def test_stat_ok_without_any_table_logs_response_shape(monkeypatch, caplog):
     monkeypatch.setattr(ci.requests, "get",
                         lambda url, **k: _Resp(200, {"stat": "OK", "date": "20261111", "title": "x", "notes": []}))
     with caplog.at_level("WARNING"):
-        assert ci._build_foreign_holding_map() == {}
+        assert ci._build_twse_foreign_map() == {}
     assert "stat=OK 但無資料列" in caplog.text
     assert "'notes'" in caplog.text and "'title'" in caplog.text            # 頂層欄位名稱可見
 
 
 def test_old_top_level_format_still_parsed(monkeypatch):
     monkeypatch.setattr(ci.requests, "get", lambda url, **k: _Resp(200, _OK))
-    assert ci._build_foreign_holding_map()["2317"]["ratio"] == 40.50        # 舊格式相容
+    assert ci._build_twse_foreign_map()["2317"]["ratio"] == 40.50        # 舊格式相容
 
 
 # ── #205 上線後線上日誌（2026-11-12 05:13Z）的真實回應：頂層欄位
@@ -156,7 +156,7 @@ def test_empty_data_with_all_falls_back_to_other_select_type(monkeypatch):
             return _d.datetime(2026, 11, 12, 5, 0, tzinfo=_d.timezone.utc)
     monkeypatch.setattr(_d, "datetime", _FixedDT)
     monkeypatch.setattr(ci.requests, "get", fake)
-    m = ci._build_foreign_holding_map()
+    m = ci._build_twse_foreign_map()
     assert m["2330"]["ratio"] == 72.10                       # 換分類代碼後取得真實資料
     assert any("selectType=ALLBUT0999" in u for u in calls)
 
@@ -177,7 +177,7 @@ def test_all_select_types_empty_stops_early_and_logs_total(monkeypatch, caplog):
     monkeypatch.setattr(_d, "datetime", _FixedDT)
     monkeypatch.setattr(ci.requests, "get", fake)
     with caplog.at_level("WARNING"):
-        assert ci._build_foreign_holding_map() == {}         # 仍空 → 回空，不以推估值替代
+        assert ci._build_twse_foreign_map() == {}         # 仍空 → 回空，不以推估值替代
     # 今日未公布 1 次 + 11-11 現行端點兩種分類各 1 次；不再重打舊端點、不再往前 8 天
     assert len(calls) == 3
     assert "total=0" in caplog.text and "外資及陸資投資持股統計" in caplog.text

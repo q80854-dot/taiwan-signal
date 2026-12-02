@@ -522,6 +522,12 @@ def job_warm_instrument():
              ("重大訊息", lambda: __import__("fundamentals").fetch_material_news_risk_map()),
              ("股票清單", lambda: __import__("stock_universe").get_stock_info_any("2330.TW")),
              ("獲利品質", lambda: __import__("fundamentals").get_profitability_quality("2330")),
+             # ★ 2026-12-02：公司概況／董監持股／外資持股（上市＋上櫃全表）第一次建表要 10～20 秒，
+             # 個股頁每區塊只等幾秒，第一位使用者會看到空白 → 一併預熱。
+             ("上櫃獲利品質", lambda: __import__("fundamentals").fetch_profitability_quality_map_otc()),
+             ("公司概況", lambda: __import__("company_info").get_profile("2330")),
+             ("董監持股", lambda: __import__("company_info").get_board_holding("2330")),
+             ("外資持股", lambda: __import__("company_info").get_foreign_holding("2330")),
              ("經營效率", lambda: __import__("finmind").efficiency_days("2330")),
              ("法人目標價", lambda: __import__("data_fetcher").fetch_analyst_consensus("2330.TW")))
     for name, fn in steps:
@@ -3955,8 +3961,15 @@ def api_screener():
         signal_tickers = {s.get("ticker") for s in scanner.get_status().get("signals", [])}
         for s in results:
             s["has_signal"] = s.get("ticker") in signal_tickers
+        extra = {}
+        if filters.get("q") and not results:
+            try:   # 上市櫃／ETF 都找不到時，查是不是興櫃（只用來給明確提示，不提供分析）
+                import company_info
+                extra["emerging"] = company_info.find_emerging(filters["q"])
+            except Exception as _e:
+                logger.warning(f"find_emerging: {_e}")
         return jsonify({"count": len(results), "total_matched": len(results), "items": results[:limit],
-                         "data_sources": get_universe_data_meta()})
+                         "data_sources": get_universe_data_meta(), **extra})
     except Exception as e: return jsonify({"error": str(e)}), 500
 
 _long_hist_cache = {}
@@ -4030,7 +4043,7 @@ def api_instrument(ticker: str):
         out.setdefault("timing", {})[k] = round(__import__("time").time() - _T0, 1)
     try:
         from stock_universe import get_stock_info_any
-        info = get_stock_info_any(t)
+        info = get_stock_info_any(t, include_inactive=True)
         # 使用者只輸入代號、不帶 .TW/.TWO 後綴時，這裡預設先猜 .TW（上市），但
         # 很多股票其實是上櫃（.TWO），猜錯會導致整頁查無資料。build_full_universe()
         # 同時涵蓋上市+上櫃全部股票，所以猜 .TW 沒找到、使用者原本又沒指定後綴時，
@@ -4038,11 +4051,17 @@ def api_instrument(ticker: str):
         # （例如下市、代號輸入錯誤）。
         if info is None and not had_suffix:
             t2 = code + ".TWO"
-            info2 = get_stock_info_any(t2)
+            info2 = get_stock_info_any(t2, include_inactive=True)
             if info2 is not None:
                 t = t2; info = info2
                 out["ticker"] = t
         out["info"] = info
+        if info is None:
+            try:
+                import company_info
+                out["emerging"] = [x for x in company_info.find_emerging(code) if x["code"] == code]
+            except Exception:
+                pass
     except Exception as e:
         out["info"] = None; out["info_error"] = str(e)
     try:
@@ -4077,6 +4096,12 @@ def api_instrument(ticker: str):
         except Exception as _e:
             logger.warning(f"fill_from_finmind {t}: {_e}")
         ohlcv = fetch_ohlcv(t, "daily")
+        if not ohlcv and out.get("info"):
+            try:   # Yahoo 沒有這檔（ETN、冷門新掛牌）→ FinMind 官方日行情，「只給畫面用」，不寫進掃描共用的行情表
+                from data_fetcher import display_ohlcv_from_finmind
+                ohlcv = display_ohlcv_from_finmind(t)
+            except Exception as _e:
+                logger.warning(f"display_ohlcv_from_finmind {t}: {_e}")
         _tk("fill_and_ohlcv")
         try:   # 收盤後 K 線（Yahoo）還沒有今天這根時，用 MIS 當日定案的開高低收補上，指標才會是最新的
             import realtime as _rt
@@ -4145,7 +4170,7 @@ def api_instrument(ticker: str):
     try:
         from fundamentals import get_profitability_quality, fetch_valuation_map, fetch_monthly_revenue_map
         _tk("before_fundamentals")
-        out["profitability_quality"] = get_profitability_quality(code)
+        out["profitability_quality"] = get_profitability_quality(code, include_otc=True)   # 顯示用：含上櫃
         _tk("profitability_quality")
         out["valuation"] = fetch_valuation_map().get(code)
         out["monthly_revenue"] = fetch_monthly_revenue_map().get(code)
@@ -4285,8 +4310,8 @@ def api_instrument(ticker: str):
             out[key] = default; out[key + "_error"] = str(e)
     _resolve("ex_dividend", [])
     try:
-        from fundamentals import fetch_margin_short_map
-        out["margin"] = fetch_margin_short_map().get(code)
+        from fundamentals import fetch_margin_short_map_display   # 顯示用（重試＋部分失敗短快取），掃描用的不動
+        out["margin"] = fetch_margin_short_map_display().get(code)
     except Exception as e:
         out["margin_error"] = str(e)
     _tk("inst20_done")
