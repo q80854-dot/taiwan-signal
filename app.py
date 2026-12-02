@@ -3530,17 +3530,46 @@ def _scan_batch_kind(a: dict):
     return None
 
 
+def _next_scan_info(now=None):
+    """公開首頁：下一次排程掃描（交易日才有；國定假日依 freshness.is_trading_day 排除）。"""
+    from datetime import timedelta as _td
+    import freshness
+    now = now or freshness.now_tpe()
+    names = {"0600": "清晨複掃", "0820": "盤前定案", "1630": "盤後初掃", "1830": "晚間複掃", "2200": "夜間複掃"}
+    for dd in range(0, 10):
+        day = (now + _td(days=dd)).replace(hour=0, minute=0, second=0, microsecond=0)
+        if not freshness.is_trading_day(day):
+            continue
+        for slot in ("0600", "0820", "1630", "1830", "2200"):
+            at = day.replace(hour=int(slot[:2]), minute=int(slot[2:]))
+            if at > now:
+                return {"slot": slot, "name": names[slot], "at": at.strftime("%Y-%m-%dT%H:%M:00+08:00")}
+    return None
+
+
 @app.route("/api/public/summary")
 def api_public_summary():
     """2026-10-28 未登入首頁（Design 定稿 Main.dc.html）用：只公開彙總數字，不含任何個股名稱或價位。
-    掃描漏斗（全市場→預篩→通過→候選→最終訊號）、訊號追蹤績效彙總、加權指數近 20 日開高低收。全部讀快取。"""
+    掃描漏斗（全市場→預篩→通過→初步候選→最終訊號）、最近一次盤前定案（含備援）、加權指數近 20 日開高低收、
+    風控設定、下一次排程。多數讀快取；加權日線快取未命中時會向證交所取數。
+    2026-12-02 起不回傳績效（使用者要求未登入頁移除規則追蹤結果）。"""
     out = {"ok": True}
     try:
+        out["next_scan"] = _next_scan_info()
+    except Exception:
+        out["next_scan"] = None
+    try:
         from state_store import store
-        a = store.get_meta("last_scan_audit") or {}
+        # ★ 2026-12-02（Codex 首頁複審）：讀取失敗與「沒有紀錄」分開——讀取失敗回 error，前端保留上一份畫面
+        _st, a = store.read_meta("last_scan_audit")
+        if _st == "error":
+            raise RuntimeError("last_scan_audit 讀取失敗")
+        a = a if isinstance(a, dict) else {}
         # ★ 2026-12-02（Codex 首頁審查）：五個階段必須是同一批掃描。前三個取自掃描稽核、後兩個取自掃描紀錄，
         # 以 run_id 對上同一批才一起公開；對不上時候選／正式訊號留空，不拿另一批的數字湊成漏斗。
-        hist = store.get_scan_history(5) or []
+        _hs, hist = store.read_scan_history(5)
+        if _hs == "error":
+            raise RuntimeError("scan_history 讀取失敗")   # 沒有稽核時也一樣：讀不到≠沒有紀錄
         rid = a.get("run_id")
         h = next((x for x in hist if rid and x.get("run_id") == rid), None)
         _ok = lambda v: int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 and float(v).is_integer() else None
@@ -3549,38 +3578,30 @@ def api_public_summary():
                        "universe": _ok(a.get("universe")), "examined": _ok(a.get("examined")), "passed": _ok(a.get("passed")),
                        "found": _ok((h or {}).get("signals_found")), "sent": _ok((h or {}).get("signals_sent")),
                        "duration_min": (h or {}).get("duration_min")} if a else {"none": True}   # none＝確實還沒有掃描紀錄
+        # ★ 2026-12-02（Codex 首頁複審第 9 輪）：08:20 這批的綜合定案是否真的完成（consensus_done:場次日）。
+        #   綜合計算失敗時掃描仍會寫稽核，前端不能只憑場次名稱就宣稱「已定案、正式訊號 N 檔」。
+        #   True＝08:20 這批完成綜合定案；"fallback"＝這批沒完成、改由 08:55 備援定案（正式訊號數看 final 摘要）；
+        #   False＝尚未完成；None＝讀取失敗（狀態未確認）
+        if a and (out["scan"].get("batch") or {}).get("final"):
+            _sd = str(a.get("date") or "")[:10]
+            _cs, _cv = store.read_meta(f"consensus_done:{_sd}") if len(_sd) == 10 else ("error", None)
+            _md = str((_cv or {}).get("mode") or "") if isinstance(_cv, dict) else ""
+            out["scan"]["final_confirmed"] = (None if _cs == "error" else False if _cs == "missing"
+                                              else True if _md == "final" else "fallback" if _md.startswith("fallback") else None)
     except Exception as e:
         out["scan"] = {"error": True}; logger.warning(f"public summary scan: {e}")   # 讀取失敗，與「沒有紀錄」分開
+    # ★ 2026-12-02（Codex 首頁複審）：08:55 備援定案不寫掃描稽核，漏斗看不到 → 另外公開「最近一次盤前定案」的
+    #   場次日、方式（例行／備援）與正式訊號檔數（只有數字，不含個股）。讀不到就是 None，不拿漏斗的數字代替。
+    try:
+        out["final"] = _latest_final_public()
+    except Exception as e:
+        out["final"] = {"error": True}; logger.warning(f"public summary final: {e}")   # 讀取失敗≠沒有定案
     try:   # 還沒有掃描紀錄時，涵蓋標的改用上市櫃完整清單檔數（已快取）
         from stock_universe import build_full_universe
         out["listed"] = len(build_full_universe() or [])
     except Exception:
         out["listed"] = None
-    try:
-        from state_store import store
-        p = store.get_performance_summary() or {}
-        eq = [x for x in (p.get("equity_curve") or []) if isinstance(x, dict)]
-        out["perf"] = {k: p.get(k) for k in ("total", "closed", "wins", "losses", "win_rate", "max_drawdown", "avg_win", "avg_loss",
-                                             "pending", "expired")}
-        out["perf"]["equity"] = [{"d": x.get("date"), "v": x.get("balance")} for x in eq][-120:]
-        # ★ 2026-12-02（Codex 首頁審查）：統計期間＝全部已結束訊號的最早／最晚出場日（勝率等彙總的範圍）；
-        # 資金曲線只用最近 100 筆出場紀錄，另列曲線範圍，兩者不混用。
-        # 勝率、停利／停損筆數的樣本：已結束、觸及停利或停損、排除研究用的 ETF 空單（與 get_performance_summary 同一條件）
-        try:
-            with store._conn() as _c:
-                _r = _c.execute("SELECT MIN(closed_at) AS a, MAX(closed_at) AS b, COUNT(*) AS n FROM signals "
-                                "WHERE status='closed' AND (result IN ('tp1','tp2','tp3') OR result='sl') "
-                                "AND NOT (direction='sell' AND code LIKE ?)", ("00%",)).fetchone()
-            _r = dict(_r) if _r else {}
-            out["perf"]["period"] = {"from": str(_r.get("a") or "")[:10] or None, "to": str(_r.get("b") or "")[:10] or None,
-                                     "n": _r.get("n")}
-        except Exception:
-            out["perf"]["period"] = None
-        # 資金曲線與最大回撤：最近 100 筆結案（含逾期結案、排除研究用 ETF 空單）依結案順序，範圍另列
-        _eqd = [str(x.get("date") or "")[:10] for x in eq if x.get("date")]
-        out["perf"]["curve"] = {"from": _eqd[0] if _eqd else None, "to": _eqd[-1] if _eqd else None, "n": len(_eqd), "max_trades": 100}
-    except Exception as e:
-        out["perf"] = {}; logger.warning(f"public summary perf: {e}")
+    # ★ 2026-12-02 使用者：未登入頁移除規則追蹤結果 → 公開摘要不再回傳績效（登入後的績效頁不受影響）
     try:
         from data_fetcher import twse_index_history
         out["index"] = [{"d": d, "o": o, "h": h, "l": l, "c": c} for d, o, h, l, c in twse_index_history(2)][-20:]
@@ -3590,9 +3611,40 @@ def api_public_summary():
         # ★ 2026-11-11 LIVE03：改用風控三上限的單一事實來源（單筆/單日新增/組合硬上限各自命名、不混用）。
         import risk_manager as _rm
         out["risk"] = _rm.risk_basis()
+        try:
+            from config import EVENT_EXDIV_BLOCK_DAYS as _exd
+            out["risk"]["exdiv_block_days"] = int(_exd)      # 公開首頁風控規格表用（系統實際設定）
+        except Exception:
+            pass
     except Exception:
         out["risk"] = {}
     return jsonify(out)
+
+
+def _latest_final_public(now=None):
+    """最近一次已完成的盤前定案（含 08:55 備援）。由今天（台北）往前找最多 10 個日曆日的 consensus_done 標記。
+    回傳 {"session","mode":"final"|"fallback","sent"(檔數),"at"}；找不到回 None；資料庫讀取失敗則拋例外。"""
+    import freshness
+    from datetime import timedelta as _td
+    from state_store import store
+    now = now or freshness.now_tpe()
+    for i in range(10):
+        d = now - _td(days=i)
+        if i == 0 and now.hour * 60 + now.minute < 8 * 60 + 20:
+            continue                                   # 今天還沒到定案時間：不可能有今天的定案
+        if not freshness.is_trading_day(d):
+            continue
+        key = d.strftime("%Y-%m-%d")
+        st, m = store.read_meta(f"consensus_done:{key}")
+        if st == "error":
+            raise RuntimeError(f"consensus_done:{key} 讀取失敗")
+        if not isinstance(m, dict):
+            continue
+        sent = m.get("sent")
+        mode = str(m.get("mode") or "")
+        return {"session": key, "mode": "final" if mode == "final" else ("fallback" if mode.startswith("fallback") else None),
+                "sent": len(sent) if isinstance(sent, list) else None, "at": m.get("at")}
+    return None
 
 
 @app.route("/api/public/research-snapshots")

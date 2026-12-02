@@ -1581,3 +1581,17 @@ def _scan_hist(self, n: int = 5):
         return []
 
 StateStore.get_scan_history = _scan_hist
+
+
+def _read_scan_hist(self, n: int = 5):
+    """★ 2026-12-02（Codex 首頁複審）：與 get_scan_history 相同，但區分「讀取失敗」與「沒有資料」。
+    回傳 ("ok", rows) 或 ("error", [])。"""
+    try:
+        with self._conn() as conn:
+            rows = conn.execute("SELECT scan_date,scanned,signals_found,signals_sent,duration_min,errors,run_id FROM scan_history ORDER BY id DESC LIMIT ?", (n,)).fetchall()
+        return ("ok", [dict(r) for r in rows])
+    except Exception as e:
+        logger.warning(f"read_scan_history: {e}")
+        return ("error", [])
+
+StateStore.read_scan_history = _read_scan_hist

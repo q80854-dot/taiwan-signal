@@ -44,8 +44,8 @@ def test_funnel_real_numbers_and_zero_state():
     w = _lw()
     for k in ("universe", "examined", "passed", "found", "sent"):
         assert f"stage('{k}'" in w
-    assert "本次盤前定案無符合全部條件的正式訊號" in w            # 0 檔照實說明
-    assert "if(x==='sent'&&!fin)v=null" in w and "於 08:20 盤前定案時產生" in w   # 盤後初掃／複掃不把 0 說成「正式訊號 0 檔」
+    assert "無符合全部條件的正式訊號" in w and "本次盤前定案" in w            # 0 檔照實說明
+    assert "if(x==='sent'&&!fin)v=null" in w and "setT('lp-fn-sent',pre?'未定案':finPend" in w   # 盤後初掃／複掃不把 0 說成「正式訊號 0 檔」
     assert "避免和另一批掃描混用" in w                          # 五個階段必須同一批
     assert "lw-sig" not in w and "lw-blur" not in w and "🔒" not in w   # 不再用鎖頭＋模糊表格
 
@@ -57,11 +57,11 @@ def test_index_identity_and_dates():
     assert "最近可用快照" in w                                  # 盤中只說是快照，不宣稱即時
 
 
-def test_risk_and_track_disclosures():
+def test_risk_disclosures_and_no_track_record_on_landing():
+    """2026-12-02 使用者：「未登入頁的規則追蹤結果刪除，換成別的」→ 不放績效；改放審核關卡、風控規格、試算器。"""
     w = _lw()
-    assert "跳空、滑價與交易成本" in w and "最多虧多少" not in w
-    assert "不代表任何使用者的實際成交或報酬" in w and "虧損一併列入" in w
-    assert "統計期間" in w and "isoD(eq[0].d)" in w              # 期間由真實日期推得
+    assert "實際虧損可能超過試算" in w and "最多虧多少" not in w
+    assert "lp-track" not in w and "lp-trk" not in w and "規則追蹤結果" not in w and "勝率" not in w
     assert "/^\\d{4}-\\d{2}-\\d{2}$/.test(m)" in w                  # 只接受完整日期，避免不安全插值
     assert "不構成個人化投資建議" in w
 
@@ -100,8 +100,6 @@ def test_scan_batch_kind_and_perf_fields():
     assert k["name"] == "盤後初掃" and k["final"] is False and k["inferred"] is True
     assert app_module._scan_batch_kind({"slot": "0820"})["final"] is True
     w = _lw()
-    assert "num(pf.pending)" in w and "pf.total-pf.closed" not in w        # 追蹤中＝尚未出場，不把逾期結案算進去
-    assert "統計期間（出場日）" in w and "per.from" in w
     assert "d===_ixDate&&_ixOff&&!official" in w                           # 同日官方收盤不被快照覆蓋
 
 
@@ -119,14 +117,122 @@ def test_inferred_batch_never_final_and_sample_scopes():
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.py"), encoding="utf-8").read()
     i = src.index("def api_public_summary")
     blk = src[i:i + 4000]
-    assert "AND NOT (direction='sell' AND code LIKE ?)" in blk                 # 統計期間與勝率同一樣本
-    assert '"curve"' in blk and '"max_trades": 100' in blk                     # 曲線與回撤範圍另列
+    assert "get_performance_summary" not in blk and 'out["perf"]' not in blk   # 未登入頁移除績效：公開摘要不回傳
     w = _lw()
     assert "正式訊號待盤前定案" in w and "定案狀態未確認" in w
-    assert "最大回撤（上方近期結案曲線）" in w and "觸及停利／停損" in w
+
 
 
 def test_public_contact_without_login():
     w = _lw()
     assert w.count("taiwansignalonrender@gmail.com") >= 4                     # 隱私告知與頁尾都有（連結＋文字）
     assert "（不需登入）" in w
+
+
+def test_landing_v5_showcase_sections():
+    w = _lw()
+    for sec in ('id="lp-checks"', 'id="lp-rspec"', 'id="lp-cal"', 'id="lp-faq"', "我們不做的事"):
+        assert sec in w, sec
+    assert w.count('<li><span class="k num">') == 8                            # 8 道關卡
+    assert "rs.per_trade_pct" in w and "rs.exdiv_block_days" in w              # 規格表讀系統實際設定
+    assert "capC*bp/1000000n" in w and "停損價需低於進場價" in w and "不是交易建議" in w                    # 試算器公式與標示
+    assert "s.next_scan" in w and "clearInterval(_tk)" in w                    # 倒數用後端排程、頁面移除即停止
+    assert "w.setAttribute('data-ud',b.dataset.ud)" in w                       # 漲跌配色即時切換
+
+
+def test_next_scan_skips_weekends_and_holidays():
+    from datetime import datetime, timedelta, timezone
+    import app as app_module
+    tz = timezone(timedelta(hours=8))
+    f = lambda t: app_module._next_scan_info(datetime.strptime(t, "%Y-%m-%d %H:%M").replace(tzinfo=tz))
+    assert f("2026-12-02 17:00")["slot"] == "1830"
+    assert f("2026-12-04 23:00")["at"].startswith("2026-12-07T06:00")          # 週五夜 → 下週一清晨
+    assert f("2026-12-31 23:00")["at"].startswith("2027-01-04T06:00")          # 元旦與週末跳過
+
+
+def test_v5_review_risk_wording_matches_enforcement():
+    """Codex v5 審查：15% 只是組合風險面板警示，發訊前以未平倉合計上限為準；8 項檢查不寫成逐關淘汰；補 08:55 備援。"""
+    w = _lw()
+    assert "組合風險警示門檻" in w and "超過就暫停新單" not in w and "最壞情況上限" not in w
+    assert "發訊前未平倉風險上限" in w
+    assert "盤前定案的 8 項檢查" in w and "任何一關資料不足或不符合" not in w
+    assert "08:55" in w and "已到排程時間，等待掃描結果" in w and "nextAt&&Date.now()>=nextAt?g>60000:g>300000" in w
+    assert "未檢查資金是否足以買入" in w
+
+
+def test_landing_v5c_refresh_and_copy():
+    """Codex 複審（12/02）：排程時間到或每 5 分鐘重新取得整份摘要並重畫掃描卡；文案與實作一致。"""
+    w = _lw()
+    assert "const renderSum=s=>{" in w and "if(_inflight)return _inflight;" in w            # 單一調度、同時間只有一筆
+    assert "if(!w.isConnected){clearInterval(_tk)" in w and "if(!w.isConnected)return;" in w # 離開頁面就停、回應也忽略
+    assert "if(s.scan&&s.scan.error&&_good.scan&&!_good.scan.error" in w                               # HTTP 200 部分失敗保留上一份
+    assert "mini.textContent='查看掃描摘要'" in w                                           # 重畫先清回初始狀態
+    assert "stage('found','初步候選'" in w and "到隔天清晨掃描 5 次" not in w
+    assert "資料不完整的股票不會產生訊號" not in w and "不單獨淘汰" not in w
+    assert "部分基本面條件不符時直接排除" in w and "嘗試備援定案" in w
+    assert "綜合 5 次掃描產生" not in w and "未通過風險上限檢查" not in w
+    assert 'href="#lp-rspec">風控規格</a>' in w
+
+
+def test_risk_basis_15pct_is_warning_only():
+    import risk_manager, inspect
+    src = inspect.getsource(risk_manager)
+    assert "超過即暫停新單" not in src and "組合風險面板警示" in src
+
+
+def test_public_summary_reports_fallback_final(monkeypatch):
+    """Codex 複審：08:55 備援定案不寫掃描稽核 → 公開摘要另給「最近一次盤前定案」（只有檔數，不含個股）。"""
+    import app as A, freshness
+    from datetime import datetime
+    from state_store import store
+    tpe = freshness.now_tpe().tzinfo
+    now = datetime(2026, 12, 2, 9, 30, tzinfo=tpe)   # 週三
+    monkeypatch.setattr(freshness, "is_trading_day", lambda d, *a, **k: d.weekday() < 5)
+    store.set_meta("consensus_done:2026-12-02", {"at": "2026-12-02T00:56:00+00:00", "mode": "fallback_0600",
+                                                 "sent": ["2330.TW", "6488.TWO"], "summary": {}})
+    f = A._latest_final_public(now)
+    assert f == {"session": "2026-12-02", "mode": "fallback", "sent": 2, "at": "2026-12-02T00:56:00+00:00"}
+    # 08:20 前不可能有當天定案：往前找上一個交易日
+    store.set_meta("consensus_done:2026-12-01", {"at": "x", "mode": "final", "sent": [], "summary": {}})
+    f2 = A._latest_final_public(datetime(2026, 12, 2, 7, 0, tzinfo=tpe))
+    assert f2["session"] == "2026-12-01" and f2["mode"] == "final" and f2["sent"] == 0
+    assert "2330" not in str(f)                       # 不公開個股
+
+
+def test_public_summary_read_failure_is_error_not_none(monkeypatch):
+    """Codex 複審：資料庫讀取失敗要回 error（前端保留上一份），不能偽裝成「尚無紀錄」或「沒有定案」。"""
+    import app as A
+    from state_store import store
+    monkeypatch.setattr(store, "read_meta", lambda k: ("error", None))
+    j = A.app.test_client().get("/api/public/summary").get_json()
+    assert j["scan"] == {"error": True} and j["final"] == {"error": True}
+    # 稽核讀得到、掃描紀錄讀不到：同樣是 error，不公開只有一半的漏斗
+    monkeypatch.setattr(store, "read_meta", lambda k: ("ok", {"date": "2026-12-02 08:36", "run_id": "r1", "universe": 10,
+                                                                "examined": 9, "passed": 8}) if k == "last_scan_audit" else ("missing", None))
+    monkeypatch.setattr(store, "read_scan_history", lambda n=5: ("error", []))
+    j = A.app.test_client().get("/api/public/summary").get_json()
+    assert j["scan"] == {"error": True} and j["final"] is None
+
+
+def test_public_summary_hist_read_failure_without_audit(monkeypatch):
+    """沒有稽核紀錄、但掃描紀錄也讀不到：是讀取失敗，不是「尚無紀錄」。"""
+    import app as A
+    from state_store import store
+    monkeypatch.setattr(store, "read_meta", lambda k: ("missing", None))
+    monkeypatch.setattr(store, "read_scan_history", lambda n=5: ("error", []))
+    j = A.app.test_client().get("/api/public/summary").get_json()
+    assert j["scan"] == {"error": True}
+
+
+def test_public_summary_final_confirmed_flag(monkeypatch):
+    """Codex 複審第 9 輪：08:20 這批的綜合定案是否完成，由 consensus_done 確認（完成／尚未完成／讀取失敗）。"""
+    import app as A
+    from state_store import store
+    audit = {"date": "2026-12-02 08:36", "slot": "0820", "run_id": "r1", "universe": 10, "examined": 9, "passed": 8}
+    monkeypatch.setattr(store, "read_scan_history", lambda n=5: ("ok", [{"run_id": "r1", "signals_found": 5, "signals_sent": 0}]))
+    for cons, want in ((("ok", {"mode": "final"}), True), (("ok", {"mode": "fallback_0600"}), "fallback"),
+                       (("missing", None), False), (("error", None), None)):
+        monkeypatch.setattr(store, "read_meta", lambda k, cons=cons: ("ok", audit) if k == "last_scan_audit"
+                            else (cons if k == "consensus_done:2026-12-02" else ("missing", None)))
+        j = A.app.test_client().get("/api/public/summary").get_json()
+        assert j["scan"]["final_confirmed"] == want and type(j["scan"]["final_confirmed"]) is type(want), cons
