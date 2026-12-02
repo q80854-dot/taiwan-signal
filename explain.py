@@ -246,7 +246,8 @@ def daily_summary_text(signals: List[Dict], market_overview: Dict, scan_stats: D
         gb = sum(1 for s in signals if s.get("grade") == "B")
         gc = len(signals) - ga - gb
         points.append(f"等級分布：A 級 {ga}、B 級 {gb}、C 級 {gc}")
-        top = sorted(signals, key=lambda x: x.get("score") or 0, reverse=True)[:3]
+        top = sorted([s for s in signals if isinstance(s.get("score"), (int, float))],
+                     key=lambda x: x["score"], reverse=True)[:3]          # 沒有評分的不參與排名（不顯示「None 分」）
         for s in top:
             d = "做多" if s.get("direction") == "buy" else "做空"
             points.append(f"{s.get('name')}（{s.get('code')}）{d} {s.get('score')} 分"

@@ -102,3 +102,28 @@ def test_autopsy_uses_settlement_reference_date(monkeypatch):
     A._autopsy_one({"ticker": "9999.TW", "direction": "buy", "entry_price": 110, "stop_loss": 103,
                     "generated_at": "2026-12-02T00:25:00+00:00", "raw_json": "{}", "pnl_pct": 3.23, "close_price": 103})
     assert seen["gen"] == "2026-12-01"                                   # 盤前訊號：當天即可進場，與結算同一起算日
+
+
+def test_settlement_close_only_once():
+    """兩個實例同時結算同一筆：只有第一個取得結案權（Codex 第 5 輪）。"""
+    import json, uuid
+    from state_store import store
+    sid = "t-" + uuid.uuid4().hex[:8]
+    with store._conn() as conn:
+        conn.execute("INSERT INTO signals (id, ticker, direction, score, result, status, generated_at, raw_json) VALUES (?,?,?,?,?,?,?,?)",
+                     (sid, "9999.TW", "buy", 70, "pending", "active", "2026-12-01T00:25:00+00:00", "{}"))
+    try:
+        assert store.update_signal_result(sid, "tp1", 106, 5000, 1.2, exit_date="2026-12-02") is True
+        assert store.update_signal_result(sid, "sl", 95, -9000, -3.0, exit_date="2026-12-05") is False
+        with store._conn() as conn:
+            row = conn.execute("SELECT result, pnl_pct, raw_json FROM signals WHERE id=?", (sid,)).fetchone()
+        assert row["result"] == "tp1" and row["pnl_pct"] == 1.2 and json.loads(row["raw_json"])["exit_date"] == "2026-12-02"
+    finally:
+        with store._conn() as conn:
+            conn.execute("DELETE FROM signals WHERE id=?", (sid,))
+
+
+def test_summary_top3_skips_unscored():
+    import explain, inspect
+    src = inspect.getsource(explain)
+    assert 'isinstance(s.get("score"), (int, float))' in src

@@ -1498,7 +1498,10 @@ class TWScanEngine:
                         continue
                     stale_price = True
                 result, close_price, pnl, pnl_pct = sim["result"], sim["exit_price"], sim["pnl"], sim["pnl_pct"]
-                store.update_signal_result(sig["id"], result, close_price, pnl, pnl_pct, exit_date=sim.get("exit_date"))
+                if not store.update_signal_result(sig["id"], result, close_price, pnl, pnl_pct, exit_date=sim.get("exit_date")):
+                    # 另一個實例已先結案（或寫入失敗）：不重複記虧損、不發事件與通知（Codex 第 5 輪）
+                    logger.info(f"_resolve_pending_signals: {ticker} 已由其他實例結案或寫入失敗，略過通知")
+                    continue
                 if pnl < 0:
                     from risk_manager import record_signal_loss
                     record_signal_loss(pnl)

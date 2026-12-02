@@ -443,13 +443,17 @@ class StateStore:
             logger.error(f"save_signal {sig.get('id')}: {e}"); return False
 
     def update_signal_result(self, sig_id: str, result: str,
-                              close_price: float, pnl_twd: float, pnl_pct: float = 0, exit_date: Optional[str] = None):
+                              close_price: float, pnl_twd: float, pnl_pct: float = 0, exit_date: Optional[str] = None) -> bool:
+        """結案寫入。★ 2026-12-02（Codex 第 5 輪）：只允許「尚未結案 → closed」，回傳是否真的取得結案權；
+        兩個掃描實例同時結算同一筆時，只有一個會成功，另一個不可再記虧損、發事件或覆寫損益與出場日。"""
         try:
             with self._conn() as conn:
-                conn.execute("""
+                cur = conn.execute("""
                     UPDATE signals SET result=?,close_price=?,pnl_twd=?,pnl_pct=?,
-                    status='closed',closed_at=? WHERE id=?
+                    status='closed',closed_at=? WHERE id=? AND (status IS NULL OR status<>'closed')
                 """, (result,close_price,pnl_twd,pnl_pct,datetime.now(timezone.utc).isoformat(),sig_id))
+                if not getattr(cur, "rowcount", 0):
+                    return False
                 if exit_date:
                     # ★ 2026-12-02（Codex 第 4 輪）：closed_at 是寫入時間、不是實際出場日。實際出場日（模擬結算的
                     # K 棒日期）存進 raw_json.exit_date，供個股日 K 標示結案位置；不改資料表結構
@@ -457,11 +461,16 @@ class StateStore:
                     try:
                         raw = json.loads((row["raw_json"] if row else None) or "{}")
                     except Exception:
-                        raw = {}
+                        raw = None                           # 格式異常：保留原文，不整欄覆寫
                     if isinstance(raw, dict):
                         raw["exit_date"] = str(exit_date)[:10]
                         conn.execute("UPDATE signals SET raw_json=? WHERE id=?", (json.dumps(raw, ensure_ascii=False), sig_id))
-        except Exception as e: logger.error(f"update_signal_result: {e}")
+                    else:
+                        logger.warning(f"update_signal_result {sig_id}: raw_json 不是物件，保留原文、不寫出場日")
+            return True
+        except Exception as e:
+            logger.error(f"update_signal_result: {e}")
+            return False
 
     def get_recent_signals(self, limit: int = 20, days_back: int = 30) -> List[Dict]:
         try:
