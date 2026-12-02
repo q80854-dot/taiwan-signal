@@ -3783,6 +3783,14 @@ def api_finmind_stock(code: str):
         return jsonify({"error": "資料暫時無法取得"}), 500
 
 
+@app.route("/api/admin/data_gaps")
+@members.owner_required
+def api_admin_data_gaps():
+    """站主：個股研究資料缺漏自動偵測統計（近 1 小時／24 小時）：主來源失敗、官方補上、仍缺。"""
+    import official_pack
+    return jsonify({"h1": official_pack.stats(3600), "h24": official_pack.stats(86400)})
+
+
 @app.route("/api/finmind/market")
 def api_finmind_market():
     """大盤三大法人、融資融券、台指期（日盤／夜盤）、期貨三大法人。"""

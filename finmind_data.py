@@ -1134,12 +1134,29 @@ def stock_pack(code: str) -> Dict:
     except Exception as e:
         logger.warning("finmind indicators %s: %s", code, e)
         out["indicators"] = {"ok": False, "error": type(e).__name__}
+    # ★ 2026-12-02 自動偵測＋官方補位：FinMind 這幾個區塊抓不到時，立刻改用證交所／櫃買官方資料補上（只補官方有的，
+    # 官方只有最新一期就標 fallback="official"），並記錄缺漏統計給健康頁監控。
+    primary_failed = [k for k in SECTIONS if not (out.get(k) or {}).get("ok") and not (out.get(k) or {}).get("na")]
+    filled: List[str] = []
+    if primary_failed and not fund_like:
+        try:
+            import official_pack
+            filled = official_pack.fill(code, out)
+        except Exception as e:
+            logger.warning("official_pack fill %s: %s", code, e)
+    out["filled_official"] = filled
     out["insights"] = insights(out)
     dates = [out[k].get("date") for k in ("chips", "margin", "valuation") if isinstance(out.get(k), dict) and out[k].get("date")]
     out["latest_date"] = max(dates) if dates else None
     out["budget_left"] = budget_left()
     out["any_stale"] = any(isinstance(v, dict) and v.get("stale") for v in out.values())
     out["failed"] = [k for k in SECTIONS if not (out.get(k) or {}).get("ok") and not (out.get(k) or {}).get("na")]
+    out["retry_after"] = 60 if [k for k in primary_failed if k not in ("news",)] else None   # 前端據此自動重抓
+    try:
+        import official_pack
+        official_pack.record(code, primary_failed, filled, out["failed"])
+    except Exception:
+        pass
     return out
 
 
