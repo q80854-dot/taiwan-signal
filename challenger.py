@@ -1,0 +1,324 @@
+"""挑戰者策略（新量化）影子並行：接收、驗證、存檔、與現有策略同口徑結算、比較。
+
+設計文件：docs/design/CHALLENGER_INTERFACE_1202.md（使用者 2026-12-02：「現在就開始準備新量化接入介面」）。
+
+原則
+- 只記錄、不推播、不影響現有訊號與風控（不碰 scanner 的決策流程、不改 config_hash）。
+- 結算與現有策略的影子資料「完全同一套」：shadow._load_bars／_rescale／_entry_unfillable／_champion_track
+  （隔日開盤成交、分批出場、移動停損、到期、漲跌停鎖死不成交、滑價＋手續費＋證交稅＋借券費）。
+- 寧可不收也不收錯：日期不是最新交易日（過期或未來）整批拒收；每一筆價位、方向、停損位置不合理就拒收該筆，
+  並回傳拒收原因（不默默丟掉）。
+"""
+import hmac
+import json
+import logging
+import os
+import re
+import time
+from datetime import datetime, timedelta, timezone
+
+logger = logging.getLogger(__name__)
+TPE = timezone(timedelta(hours=8))
+
+MAX_ROWS_PER_UPLOAD = 200
+MAX_BODY_BYTES = 256 * 1024
+_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_\-]{1,39}$")
+_TICKER_RE = re.compile(r"^[0-9]{4,6}[A-Z]?\.(TW|TWO)$")
+_ready = False
+
+
+def _ddl():
+    from state_store import USE_PG
+    pk = "SERIAL PRIMARY KEY" if USE_PG else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    return f"""
+    CREATE TABLE IF NOT EXISTS challenger_signals (
+        id {pk}, strategy TEXT, model_version TEXT, bar_date TEXT, ticker TEXT, code TEXT, name TEXT,
+        direction TEXT, score REAL, entry REAL, stop REAL, tp1 REAL, tp2 REAL, tp3 REAL, reason TEXT,
+        features TEXT, status TEXT DEFAULT 'pending', champion_r REAL, champion_status TEXT,
+        exit_date TEXT, note TEXT, uploaded_at TEXT, settled_at TEXT,
+        UNIQUE (strategy, bar_date, ticker)
+    );
+    CREATE INDEX IF NOT EXISTS idx_chal_status ON challenger_signals(strategy, status);
+    CREATE INDEX IF NOT EXISTS idx_chal_date ON challenger_signals(bar_date);
+    """
+
+
+def ensure_table():
+    global _ready
+    if _ready:
+        return
+    from state_store import store
+    with store._conn() as conn:
+        for stmt in [s.strip() for s in _ddl().split(";") if s.strip()]:
+            conn.execute(stmt)
+    _ready = True
+
+
+# ───────── 上傳權限 ─────────
+def upload_enabled() -> bool:
+    return bool((os.environ.get("CHALLENGER_UPLOAD_TOKEN") or "").strip())
+
+
+def token_ok(header_value: str) -> bool:
+    """Authorization: Bearer <token>，常數時間比較；未設定 token 時一律不通過（功能關閉）。"""
+    tok = (os.environ.get("CHALLENGER_UPLOAD_TOKEN") or "").strip()
+    if not tok or len(tok) < 24:
+        return False
+    v = (header_value or "").strip()
+    if not v.lower().startswith("bearer "):
+        return False
+    return hmac.compare_digest(v[7:].strip().encode(), tok.encode())
+
+
+# ───────── 驗證 ─────────
+def _num(x):
+    try:
+        v = float(x)
+        return v if v == v and v not in (float("inf"), float("-inf")) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def latest_trading_date() -> str:
+    """平台目前掌握的最新官方交易日（上市／上櫃日行情較新者）；取不到時以「平日 15:30 後為今天」推估。"""
+    try:
+        import stock_universe as su
+        raw = su._raw_mem_cache or su._load_raw_from_db() or {}
+        ds = [d for d in (raw.get("tse_quote_date"), raw.get("otc_quote_date")) if d]
+        if ds:
+            return max(ds)
+        return su._expected_latest_date()
+    except Exception:
+        now = datetime.now(TPE)
+        d = now.date() if (now.weekday() < 5 and now.hour * 60 + now.minute >= 930) else now.date() - timedelta(days=1)
+        while d.weekday() > 4:
+            d -= timedelta(days=1)
+        return d.isoformat()
+
+
+def validate(payload, latest_date=None, ref_close=None):
+    """payload → (accepted_rows, rejected[{index, ticker, reason}], error or None)。
+    ref_close(ticker) → 官方收盤價或 None，用來擋價位明顯不合理（偏離 ±15% 以上）的資料。"""
+    if not isinstance(payload, dict):
+        return [], [], "格式錯誤：最外層必須是物件"
+    strategy = str(payload.get("strategy") or "").strip().lower()
+    if not _NAME_RE.match(strategy):
+        return [], [], "strategy 必須是 2～40 字的小寫英數字、底線或連字號"
+    model_version = str(payload.get("model_version") or "").strip()[:64]
+    if not model_version:
+        return [], [], "缺少 model_version（用來追溯是哪一版模型產生的）"
+    asof = str(payload.get("asof_bar_date") or "").strip()[:10]
+    try:
+        datetime.strptime(asof, "%Y-%m-%d")
+    except ValueError:
+        return [], [], "asof_bar_date 必須是 YYYY-MM-DD"
+    latest = latest_date or latest_trading_date()
+    if asof != latest:
+        return [], [], (f"asof_bar_date {asof} 不是平台最新交易日 {latest}："
+                        + ("資料過期，整批拒收（不把舊資料當今天）" if asof < latest else "日期在未來，整批拒收"))
+    items = payload.get("candidates")
+    if not isinstance(items, list):
+        return [], [], "candidates 必須是陣列"
+    if len(items) > MAX_ROWS_PER_UPLOAD:
+        return [], [], f"一次最多 {MAX_ROWS_PER_UPLOAD} 筆"
+    ok, bad, seen = [], [], set()
+    now = datetime.now(TPE).isoformat(timespec="seconds")
+    for i, c in enumerate(items):
+        def rej(reason, _i=i, _c=c):
+            bad.append({"index": _i, "ticker": (_c or {}).get("ticker") if isinstance(_c, dict) else None, "reason": reason})
+        if not isinstance(c, dict):
+            rej("每一筆必須是物件"); continue
+        tk = str(c.get("ticker") or "").strip().upper()
+        if not _TICKER_RE.match(tk):
+            rej("ticker 格式錯誤（例：2330.TW、6488.TWO）"); continue
+        if tk in seen:
+            rej("同一批重複的 ticker"); continue
+        d = str(c.get("direction") or "").strip().lower()
+        if d not in ("buy", "sell"):
+            rej("direction 只能是 buy 或 sell"); continue
+        entry, stop = _num(c.get("entry")), _num(c.get("stop"))
+        tps = [_num(c.get(k)) if c.get(k) is not None else None for k in ("tp1", "tp2", "tp3")]
+        if not entry or entry <= 0 or not stop or stop <= 0:
+            rej("entry、stop 必須是正數"); continue
+        if (d == "buy" and stop >= entry) or (d == "sell" and stop <= entry):
+            rej("停損在錯的一邊（做多停損要低於進場、放空要高於進場）"); continue
+        if abs(entry - stop) / entry < 0.005:
+            rej("停損距離小於 0.5%，R 沒有意義"); continue
+        if any(t is not None and ((d == "buy" and t <= entry) or (d == "sell" and t >= entry)) for t in tps):
+            rej("停利在錯的一邊"); continue
+        if ref_close:
+            rc = ref_close(tk)
+            if rc and abs(entry / rc - 1) > 0.15:
+                rej(f"進場價 {entry} 與官方收盤 {rc} 相差超過 15%，疑似資料錯誤"); continue
+        score = _num(c.get("score")) if c.get("score") is not None else None
+        feats = c.get("features")
+        try:
+            feats_s = json.dumps(feats, ensure_ascii=False)[:4000] if feats is not None else None
+        except (TypeError, ValueError):
+            feats_s = None
+        seen.add(tk)
+        ok.append({"strategy": strategy, "model_version": model_version, "bar_date": asof, "ticker": tk,
+                   "code": tk.split(".")[0], "name": str(c.get("name") or "")[:40], "direction": d, "score": score,
+                   "entry": round(entry, 4), "stop": round(stop, 4), "tp1": tps[0], "tp2": tps[1], "tp3": tps[2],
+                   "reason": str(c.get("reason") or "")[:300], "features": feats_s, "uploaded_at": now})
+    return ok, bad, None
+
+
+def save(rows) -> dict:
+    """存檔；同一策略同一天同一檔已存在則不覆蓋（第一次上傳為準，避免事後改答案）。"""
+    if not rows:
+        return {"inserted": 0, "duplicate": 0}
+    ensure_table()
+    from state_store import store
+    cols = ["strategy", "model_version", "bar_date", "ticker", "code", "name", "direction", "score", "entry",
+            "stop", "tp1", "tp2", "tp3", "reason", "features", "uploaded_at"]
+    ins = dup = 0
+    with store._conn() as conn:
+        for r in rows:
+            ex = conn.execute("SELECT 1 FROM challenger_signals WHERE strategy=? AND bar_date=? AND ticker=?",
+                              (r["strategy"], r["bar_date"], r["ticker"])).fetchone()
+            if ex:
+                dup += 1
+                continue
+            conn.execute(f"INSERT INTO challenger_signals ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
+                         tuple(r[c] for c in cols))
+            ins += 1
+    return {"inserted": ins, "duplicate": dup}
+
+
+def ingest(payload, latest_date=None, ref_close=None) -> dict:
+    ok, bad, err = validate(payload, latest_date=latest_date, ref_close=ref_close)
+    if err:
+        logger.warning(f"challenger 上傳整批拒收：{err}")
+        return {"ok": False, "error": err, "accepted": 0, "rejected": bad}
+    res = save(ok)
+    logger.info(f"challenger 上傳：{payload.get('strategy')} {payload.get('asof_bar_date')} "
+                f"收 {res['inserted']}、重複 {res['duplicate']}、拒收 {len(bad)}")
+    return {"ok": True, "accepted": res["inserted"], "duplicate": res["duplicate"], "rejected": bad}
+
+
+# ───────── 結算（與影子資料同一套） ─────────
+def resolve_pending(max_rows=5000) -> dict:
+    ensure_table()
+    import shadow
+    from state_store import store
+    exp_days = shadow._current_expire_days()
+    today = datetime.now(TPE).strftime("%Y-%m-%d")
+    with store._conn() as conn:
+        rows = [dict(x) for x in conn.execute(
+            "SELECT * FROM challenger_signals WHERE status='pending' AND bar_date<? ORDER BY bar_date LIMIT ?",
+            (today, max_rows)).fetchall()]
+    if not rows:
+        return {"checked": 0}
+    since = min(r["bar_date"] for r in rows)
+    bars = shadow._load_bars(sorted({r["ticker"] for r in rows}), (datetime.strptime(since, "%Y-%m-%d")
+                                                                   - timedelta(days=10)).strftime("%Y-%m-%d"))
+    out = {"checked": len(rows), "final": 0, "unfilled": 0, "no_fresh_price": 0, "no_bars": 0, "still_open": 0}
+    now = datetime.now(TPE).isoformat(timespec="seconds")
+    with store._conn() as conn:
+        for r in rows:
+            b = bars.get(r["ticker"]) or []
+            age = (datetime.now(TPE).replace(tzinfo=None) - datetime.strptime(r["bar_date"], "%Y-%m-%d")).days
+            if not b:
+                if age > exp_days + shadow.CHAMPION_GRACE_DAYS:
+                    conn.execute("UPDATE challenger_signals SET status='unresolved', note=?, settled_at=? WHERE id=?",
+                                 ("平台沒有這檔的日 K（不在掃描母體）", now, r["id"]))
+                    out["no_bars"] += 1
+                continue
+            row, _scale = shadow._rescale(dict(r), b)       # 還原權息：與影子資料同一套縮放
+            if shadow._entry_unfillable(row, b):
+                conn.execute("UPDATE challenger_signals SET status='unfilled', note=?, settled_at=? WHERE id=?",
+                             ("隔日一價鎖死，無法成交", now, r["id"]))
+                out["unfilled"] += 1
+                continue
+            tr = shadow._champion_track(row, b, exp_days)
+            if not tr:
+                out["still_open"] += 1
+                continue
+            if tr["status"] == "final":
+                conn.execute("UPDATE challenger_signals SET status='closed', champion_r=?, champion_status='final', "
+                             "exit_date=?, settled_at=? WHERE id=?", (tr["r"], tr.get("exit_date"), now, r["id"]))
+                out["final"] += 1
+            elif tr["status"] == "no_fresh_price":
+                conn.execute("UPDATE challenger_signals SET status='unresolved', champion_status='no_fresh_price', "
+                             "note=?, settled_at=? WHERE id=?", ("到期前 K 棒停更", now, r["id"]))
+                out["no_fresh_price"] += 1
+            else:
+                out["still_open"] += 1
+    return out
+
+
+# ───────── 比較 ─────────
+def _boot_ci(groups, n=2000, seed=11):
+    import random
+    keys = list(groups)
+    if len(keys) < 2:
+        return None, None
+    rnd = random.Random(seed)
+    ms = []
+    for _ in range(n):
+        smp = [x for k in (rnd.choice(keys) for _ in keys) for x in groups[k]]
+        ms.append(sum(smp) / len(smp))
+    ms.sort()
+    return round(ms[int(0.025 * n)], 3), round(ms[int(0.975 * n)], 3)
+
+
+def summary(strategy=None) -> dict:
+    """每個挑戰者策略 vs 現有策略（影子 candidate）在「同一批訊號日」的已定案淨 R 比較。
+    信賴區間以訊號日為叢集拔靴（同一天的訊號高度相關，不能當獨立樣本）。"""
+    ensure_table()
+    from state_store import store
+    with store._conn() as conn:
+        q = "SELECT strategy, bar_date, direction, champion_r, status FROM challenger_signals"
+        rows = [dict(x) for x in conn.execute(q + (" WHERE strategy=?" if strategy else ""),
+                                              ((strategy,) if strategy else ())).fetchall()]
+        champ = [dict(x) for x in conn.execute(
+            "SELECT bar_date, champion_r FROM shadow_signals WHERE kind='candidate' AND champion_status='final' "
+            "AND champion_r IS NOT NULL").fetchall()]
+    by_c = {}
+    for c in champ:
+        by_c.setdefault(c["bar_date"], []).append(float(c["champion_r"]))
+    out = {}
+    for s in sorted({r["strategy"] for r in rows}):
+        rs = [r for r in rows if r["strategy"] == s]
+        fin = [r for r in rs if r["status"] == "closed" and r["champion_r"] is not None]
+        days = sorted({r["bar_date"] for r in rs})
+        g = {}
+        for r in fin:
+            g.setdefault(r["bar_date"], []).append(float(r["champion_r"]))
+        common = sorted(set(g) & set(by_c))
+        gc = {d: by_c[d] for d in common}
+        ch_n = sum(len(v) for v in gc.values())
+        my_c = [x for d in common for x in g[d]]
+        out[s] = {
+            "signal_days": len(days), "rows": len(rs), "closed": len(fin),
+            "pending": sum(r["status"] == "pending" for r in rs),
+            "unfilled": sum(r["status"] == "unfilled" for r in rs),
+            "unresolved": sum(r["status"] == "unresolved" for r in rs),
+            "avg_r": round(sum(float(r["champion_r"]) for r in fin) / len(fin), 3) if fin else None,
+            "avg_r_ci95": _boot_ci(g),
+            "same_days": {"days": len(common),
+                          "challenger_avg_r": round(sum(my_c) / len(my_c), 3) if my_c else None,
+                          "champion_avg_r": round(sum(x for v in gc.values() for x in v) / ch_n, 3) if ch_n else None,
+                          "champion_rows": ch_n},
+            "promotion_gate": {"min_trading_days": 60, "min_closed": 300,
+                               "ready": len(days) >= 60 and len(fin) >= 300},
+        }
+    return out
+
+
+def export_csv(strategy=None):
+    import csv
+    import io
+    ensure_table()
+    from state_store import store
+    with store._conn() as conn:
+        rows = [dict(x) for x in conn.execute(
+            "SELECT * FROM challenger_signals" + (" WHERE strategy=?" if strategy else "") + " ORDER BY bar_date, strategy, ticker",
+            ((strategy,) if strategy else ())).fetchall()]
+    buf = io.StringIO()
+    if rows:
+        w = csv.DictWriter(buf, fieldnames=list(rows[0].keys()))
+        w.writeheader()
+        w.writerows(rows)
+    return buf.getvalue(), len(rows)
