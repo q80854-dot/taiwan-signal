@@ -5195,7 +5195,7 @@ function s8Draw(){
   const {st,sg,pf}=_x8.s,act=(st&&st.active_signals)||[],t=x7Today();
   const byD={};sg.forEach(r=>{const d=x8Date(r.generated_at);(byD[d]=byD[d]||[]).push(r);});
   act.forEach(r=>{const d=x8Date(r.generated_at);byD[d]=byD[d]||[];if(!byD[d].some(x=>x.ticker===r.ticker))byD[d].push(r);});
-  const days=Object.keys(byD).sort().slice(-5);if(!days.includes(_x8.sd))days.push(_x8.sd);days.sort();
+  const days=Object.keys(byD).filter(Boolean).sort().slice(-5);if(_x8.sd&&!days.includes(_x8.sd))days.push(_x8.sd);days.sort();
   const dayList=(_x8.sd===x8Date((act[0]||{}).generated_at)&&act.length?act:(byD[_x8.sd]||[])).slice().sort((a,b)=>(b.score||0)-(a.score||0));
   const a=(st&&st.scan_audit)||{},h=((st&&st.scan_history)||[])[0]||{};
   bar.innerHTML=`<span class="o-mt">${st&&st.last_scan_time?'最近掃描 '+v5E(toTaipeiStr(st.last_scan_time)||''):'尚未掃描'}${a.duration_sec?' · 耗時 '+v5F(a.duration_sec/60,1)+' 分':''}</span>
@@ -5424,7 +5424,8 @@ function ev9Draw(){
 
 // ===== 2026-10-28 v7：基本面雷達／績效回測／每日報告／財經日曆依 Design 定稿（Fundamentals／Backtest／Report／Calendar.dc.html，手機 MFund／MBacktest／MReport） =====
 var _x7={fp:'all',sel:null,fm:{},bt:null,btT:'all',rk:'postmarket',rd:null,cw:0,cv:'week',cf:'all'};
-const x7Wk=d=>'日一二三四五六'[new Date(d+'T00:00:00Z').getUTCDay()];
+// 2026-12-02：日期缺值或格式不對時回空字串（原本顯示「週undefined」）
+const x7Wk=d=>{const n=new Date(String(d||'').slice(0,10)+'T00:00:00Z').getUTCDay();return isNaN(n)?'':'日一二三四五六'[n];};
 const x7Today=()=>new Date(Date.now()+8*3600e3).toISOString().slice(0,10);
 const x7Add=(d,n)=>new Date(new Date(d+'T00:00:00Z').getTime()+n*864e5).toISOString().slice(0,10);
 
@@ -5747,6 +5748,8 @@ function c7Draw(){
   const mC=v5Card('','與我相關',`自選 ${_x7.c.wl.size} 檔 · 訊號 ${(((_x7.c.s||{}).active_signals)||[]).length} 檔`,mine.length?mine.map(e=>`<div class="c7-rel"><span class="c7-db">${+e.date.slice(8)}<small>週${x7Wk(e.date)}</small></span><span style="min-width:0"><span style="display:block;font:500 13px/18px var(--sans)">${v5E(e.t)}</span><span style="display:block;font-size:12px;color:var(--t3)">${v5E(e.note||'')}</span></span><span class="o-tag">${e.cat==='ex'?'除權息':'事件'}</span></div>`).join(''):'<div class="o-lbl" style="padding:8px 0">近期沒有與自選股或訊號相關的事件</div>');
   // ★ 2026-11-11 LIVE12：分子＝已公布本期家數(received_for_period/n_expected)、分母＝全市場總數(universe_total/n_total)。
   // 原本寫成 n_total/n_expected 顛倒，會顯示「1988/1849 已公布」這種 >100% 的錯誤。
+  // 2026-12-02：rv 原本未定義（ReferenceError，日曆頁在此中斷、右側欄後面的卡片都不顯示）；資料在 /api/calendar 的 revenue
+  const rv=((_x7.c||{}).cal||{}).revenue||{};
   const _rcv=rv.received_for_period!=null?rv.received_for_period:rv.n_expected,_uni=rv.universe_total!=null?rv.universe_total:rv.n_total;
   const pct=_uni?Math.min(100,_rcv/_uni*100):0;
   const rC=v5Card('',`${v5E(fmtMinguoYM(rv.expected_period||rv.have_period))} 營收公布進度`,rv.deadline?`截止 ${v5E(String(rv.deadline).slice(5).replace('-','/'))}`:'每月 10 日前',_uni?`<div style="display:flex;align-items:baseline;gap:8px"><span class="o-big" style="font-size:26px">${v5F(_rcv,0)}</span><span style="font-size:13px;color:var(--t3)">/ ${v5F(_uni,0)} 家已公布</span></div><div class="o-bar" style="height:8px;margin-top:12px;background:var(--s3)"><i style="flex:${pct};background:var(--ink)"></i><i style="flex:${100-pct}"></i></div><div style="font-size:12px;color:var(--t3);margin-top:10px">${rv.in_window?'公布期間內，系統每 10 分鐘補抓一次。':rv.is_latest?'本期已全數到齊。':'下一期將於月初開始公布。'}</div>`:'<div class="o-lbl">營收狀態暫無資料</div>');
