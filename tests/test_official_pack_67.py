@@ -64,12 +64,13 @@ def test_margin_failure_does_not_reuse_undated_old_data(monkeypatch):
 
 
 def test_foreign_hold_official_only(monkeypatch):
-    import company_info
-    monkeypatch.setattr(company_info, "get_foreign_holding",
-                        lambda c: {"2330": {"ratio": 67.594, "ceiling": 100.0, "date": "20261202", "source": "twse"},
-                                   "1111": {"ratio": 5.0, "date": "20261202", "source": "finmind"},
-                                   "2222": {"ratio": 5.0, "date": None, "source": "tpex_openapi"},
-                                   "3333": {"ratio": 5.0, "date": "20261120", "source": "tpex_openapi", "stale": True}}.get(c))
+    import company_info, time as _t
+    data = {"2330": {"ratio": 67.594, "ceiling": 100.0, "date": "20261202", "source": "twse"},
+            "1111": {"ratio": 5.0, "date": "20261202", "source": "finmind"},
+            "2222": {"ratio": 5.0, "date": None, "source": "tpex_openapi"},
+            "3333": {"ratio": 5.0, "date": "20261120", "source": "tpex_openapi", "stale": True}}
+    monkeypatch.setitem(company_info._cache, "qfiis", {"at": _t.time(), "data": data})
+    monkeypatch.setattr(company_info, "get_foreign_holding", lambda c: (_ for _ in ()).throw(AssertionError("補位不可觸發抓取")))
     f = op.foreign_hold("2330")
     assert f["latest"] == {"date": "2026-12-02", "ratio": 67.59, "limit": 100.0} and f["recent_only"] and "chg5" not in f
     assert op.foreign_hold("1111") is None and op.foreign_hold("2222") is None
@@ -161,3 +162,26 @@ def test_official_failure_is_shared_briefly_and_fast(monkeypatch):
     n = len(calls)
     assert op.margin("2330") is None and op.margin("2330") is None
     assert len(calls) - n == 2                                              # 上市＋上櫃各一次，之後共用失敗
+
+
+def test_foreign_hold_expired_cache_not_used(monkeypatch):
+    import company_info
+    monkeypatch.setitem(company_info._cache, "qfiis", {"at": 0, "data": {"2330": {"ratio": 1.0, "date": "20261202", "source": "twse"}}})
+    assert op.foreign_hold("2330") is None                              # 過期快取不補、也不在請求裡重抓
+
+
+def test_concurrent_requests_do_not_wait_for_lock(monkeypatch):
+    """已有請求在重抓官方資料時，其他請求立即略過，不排隊占名額（Codex 第 8 輪）。"""
+    op._VAL_CACHE.clear(); op._MARGIN_CACHE.clear()
+    assert op._VAL_LOCK.acquire()
+    try:
+        monkeypatch.setattr(op, "_valuation_map", lambda: (_ for _ in ()).throw(AssertionError("不可在等待中重抓")))
+        assert op.valuation("2330") is None
+    finally:
+        op._VAL_LOCK.release()
+    assert op._MARGIN_LOCK.acquire()
+    try:
+        monkeypatch.setattr(op, "_margin_fetch", lambda m: (_ for _ in ()).throw(AssertionError("不可在等待中重抓")))
+        assert op.margin("2330") is None
+    finally:
+        op._MARGIN_LOCK.release()

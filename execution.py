@@ -387,6 +387,8 @@ def simulate_staged_exit(bars, entry, sl, tp1, tp2, tp3, direction, shares, gen_
         _valid = [b for b in bars if bar_ok(b)]
         if _valid:
             pos.force_close(_valid[-1])     # 以最後一根「有效」K 棒收盤暫估，不用 NaN
+            if pos.legs:
+                pos.legs[-1]['estimated'] = True   # ★ 2026-12-02（Codex 第 8 輪）：資料用盡（或到期當根鎖死）補的估算腿
     legs, exit_date = pos.legs, pos.exit_date
     if not legs:
         return None

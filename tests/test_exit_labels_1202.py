@@ -49,7 +49,7 @@ def test_scanner_and_frontend_use_correct_labels():
     assert '"stop": "停損"' not in sc and '_ex.leg_labels(sim["legs"], entry=entry, sl=sl' in sc
     assert 'if result == "sl" and pnl > 0:' in sc and '"🔴" if pnl < 0' in sc
     html = open(os.path.join(root, "templates", "dashboard.html"), encoding="utf-8").read()
-    assert "停損價出場（淨獲利）" in html and "x8ResL(r.result,r.pnl_pct)" in html
+    assert "停損觸發出場（費後淨獲利）" in html and "停損價出場（淨獲利）" not in html and "x8ResL(r.result,r.pnl_pct)" in html
 
 
 def test_radar_note_variable_in_scope_and_no_false_retry_promise():
@@ -158,3 +158,23 @@ def test_stale_price_settlement_flagged():
     finally:
         with store._conn() as conn:
             conn.execute("DELETE FROM signals WHERE id=?", (sid,))
+
+
+def test_forced_close_leg_marked_estimated():
+    """資料用盡（或到期當根鎖死）時補的收盤腿標 estimated，結算據此等待或標示估算（Codex 第 8 輪）。"""
+    pnl = lambda e, x, d, sh, days_held=0: (x - e) * sh
+    bars = [{"bar_date": "2026-12-01", "open": 100, "high": 101, "low": 99, "close": 100}]
+    sim = ex.simulate_staged_exit(bars, 100, 95, 106, 112, 120, "buy", 3000, "2026-11-28", pnl)
+    assert sim["legs"][-1]["stage"] == "expired" and sim["legs"][-1].get("estimated") is True
+
+
+def test_autopsy_rescales_adjusted_prices(monkeypatch):
+    """Yahoo 還原價把訊號日收盤調成 90（記錄為 100）：解剖換回訊號當時價格再比對停損 95。"""
+    import app as A
+    data = {"dates": ["2026-12-01", "2026-12-02", "2026-12-03"], "opens": [90, 90, 85],
+            "highs": [91, 92, 86], "lows": [89, 88, 84], "closes": [90, 90, 85.5]}
+    monkeypatch.setattr(A, "_bars_since", lambda t, g: (data, [1, 2]))
+    c = A._autopsy_one({"ticker": "9999.TW", "direction": "buy", "entry_price": 100, "current_price": 100, "stop_loss": 95,
+                        "generated_at": "2026-12-01T08:40:00+00:00", "raw_json": "{}", "pnl_pct": -5.5, "close_price": 94.44})
+    tags = {t["tag"] for t in c["tags"]}
+    assert "價格已還原比對" in tags and c["after"]["stop_date"] == "2026-12-03"   # 換算後 12/02 低點 97.8 未觸及停損

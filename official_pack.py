@@ -383,7 +383,9 @@ def _valuation_latest() -> Dict[str, Dict]:
         return c["data"]
     if time.time() - _VAL_CACHE.get("fail_at", 0) < _FAIL_TTL:
         return {}                                    # 剛失敗過：不再等待
-    with _VAL_LOCK:                                  # 同時只有一個請求重抓，避免較晚完成的舊結果覆蓋較新的（Codex 第 2 輪）
+    if not _VAL_LOCK.acquire(blocking=False):        # 已有請求在重抓：這次直接略過，不排隊等待（Codex 第 8 輪）
+        return {}
+    try:
         c = _VAL_CACHE.get("v")
         if c and time.time() - c["at"] < _LATEST_TTL:
             return c["data"]
@@ -395,6 +397,8 @@ def _valuation_latest() -> Dict[str, Dict]:
         else:
             _VAL_CACHE["fail_at"] = time.time()
         return data
+    finally:
+        _VAL_LOCK.release()
 
 
 def valuation(code: str) -> Optional[Dict]:
@@ -420,7 +424,9 @@ def _margin_rows(market: str) -> Dict[str, Dict]:
         return c["data"]
     if time.time() - _MARGIN_CACHE.get("fail_" + market, {}).get("at", 0) < _FAIL_TTL:
         return {}
-    with _MARGIN_LOCK:
+    if not _MARGIN_LOCK.acquire(blocking=False):     # 已有請求在重抓：略過，不排隊等待
+        return {}
+    try:
         c = _MARGIN_CACHE.get(market)
         if c and time.time() - c["at"] < _LATEST_TTL:
             return c["data"]
@@ -430,6 +436,8 @@ def _margin_rows(market: str) -> Dict[str, Dict]:
         if not out:
             _MARGIN_CACHE["fail_" + market] = {"at": time.time()}
         return out
+    finally:
+        _MARGIN_LOCK.release()
 
 
 def _margin_fetch(market: str) -> Dict[str, Dict]:
@@ -486,7 +494,10 @@ def margin(code: str, market: Optional[str] = None) -> Optional[Dict]:
 def foreign_hold(code: str) -> Optional[Dict]:
     try:
         import company_info
-        x = company_info.get_foreign_holding(code)
+        # ★ 2026-12-02（Codex 第 8 輪）：補位只讀已在有效期內的外資持股快取，不在研究請求裡觸發（可能很慢的）官方抓取
+        ent = company_info._cache.get("qfiis") or {}
+        fresh = ent.get("data") if (time.time() - ent.get("at", 0) < company_info._TTL) else None
+        x = (fresh or {}).get(str(code).strip()) if isinstance(fresh, dict) else None
     except Exception as e:
         logger.warning(f"official_pack foreign_hold {code}: {e}")
         return None

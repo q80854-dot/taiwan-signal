@@ -1565,6 +1565,15 @@ def _autopsy_one(r):
     try:
         data, idx = _bars_since(r.get("ticker"), gen)
         ds, op, hi, lo, cl = data.get("dates", []), data.get("opens", []), data.get("highs", []), data.get("lows", []), data.get("closes", [])
+        # ★ 2026-12-02（Codex 第 8 輪）：Yahoo 還原價遇除權息／分割會整段調整；比照結算，把 K 棒換回訊號當時的價格單位
+        _sc = next((cl[i] for i in range(len(ds) - 1, -1, -1) if ds[i] and ds[i] <= gen and i < len(cl) and cl[i]), None)
+        _rc = r.get("current_price") or r.get("entry_price")
+        if _sc and _rc:
+            _s = _sc / _rc
+            if 0.003 < abs(_s - 1) and 0.1 < _s < 10:
+                _f = lambda a: [(x / _s if x else x) for x in a]
+                op, hi, lo, cl = _f(op), _f(hi), _f(lo), _f(cl)
+                tags.append(("價格已還原比對", f"期間有除權息或股本變動（比例 {_s:.4f}），K 棒已換回訊號當時的價格單位"))
         hit = touch = None
         from execution import exit_blocked_by_limit as _blk
         for i in idx:
@@ -1587,7 +1596,7 @@ def _autopsy_one(r):
             elif o and ((buy and o < sl) or ((not buy) and o > sl)):
                 tags.append(("跳空穿越", f"開盤 {o} 已越過停損 {sl}，實際成交較差"))
             # ★ LIVE20：描述觀察事實，不加「進場位置不佳」等因果判斷
-            if (touch if touch is not None else hit) == idx[0]: tags.append(("隔日即停損", "訊號後第一根 K 棒即觸及停損價"))
+            if (touch if touch is not None else hit) == idx[0]: tags.append(("首根可進場日 K 即觸價", "訊號後第一根可進場的 K 棒即觸及停損價"))
             later = [cl[j] for j in range(hit + 1, len(cl))]
             n_after = len(later)
             if later:

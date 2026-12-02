@@ -1492,7 +1492,9 @@ class TWScanEngine:
                 # 結算，並在事件與通知明講「資料停更」（部位不能永久佔住名額，但也不假裝是正常到期）。
                 import execution as _ex
                 stale_price = False
-                if _ex.staged_open_at_end(sim, gen_date, expire_days):
+                _forced = bool(sim.get("legs")) and bool(sim["legs"][-1].get("estimated"))
+                if _ex.staged_open_at_end(sim, gen_date, expire_days) or _forced:
+                    # ★ 2026-12-02（Codex 第 8 輪）：到期當根仍一價鎖死，模擬器以該根收盤補估算腿——同樣先等下一根可成交的 K 棒
                     if _age_days < expire_days + self._STALE_PRICE_GRACE_DAYS:
                         logger.info(f"_resolve_pending_signals: {ticker} 已到期但尚無到期日之後的 K 棒，暫不結算（等待新資料）")
                         continue
