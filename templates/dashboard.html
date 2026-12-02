@@ -6391,12 +6391,16 @@ function v5Inst(){
   const _prevTd=dt=>{if(_td){const i=_td.indexOf(String(dt).slice(0,10));return i>0?_td[i-1]:null;}return null;},
     /* 沒有交易日曆時只接受「前一個平日」（遇到假日寧可少算，不跨過缺漏的交易日；Codex #295 第 4 輪） */
     _prevWd=dt=>{const t=new Date(String(dt).slice(0,10)+'T00:00:00Z');do{t.setUTCDate(t.getUTCDate()-1);}while(t.getUTCDay()===0||t.getUTCDay()===6);return t.toISOString().slice(0,10);},
-    stk=k=>{let n=0,sg=0,ranOut=true;for(let i=days.length-1;i>=0;i--){const x=days[i],v=x[k];
-      if(v==null||!isFinite(+v)||+v===0||(sg&&(+v>0)!==(sg>0))){ranOut=false;break;}
-      if(i<days.length-1){const nx=days[i+1].date;if((_td?_prevTd(nx):_prevWd(nx))!==String(x.date).slice(0,10)){ranOut=false;break;}}
+    _lastD=a=>{const ds=(a||[]).map(x=>String((x||{}).date||'').slice(0,10)).filter(Boolean).sort();return ds.length?ds[ds.length-1]:null;},
+    stk=k=>{let n=0,sg=0,valStop=false;for(let i=days.length-1;i>=0;i--){const x=days[i],v=x[k];
+      if(v==null||!isFinite(+v)||+v===0||(sg&&(+v>0)!==(sg>0))){valStop=v!=null&&isFinite(+v);break;}
+      if(i<days.length-1){const nx=days[i+1].date;if((_td?_prevTd(nx):_prevWd(nx))!==String(x.date).slice(0,10))break;}
       sg=sg||(+v>0?1:-1);n++;}
-      /* 明細只到最舊那天就用完（FinMind 明細只回傳最近 10 筆）：後端用完整資料、同樣檢查交易日算出的天數若同方向且更長，採用它 */
-      if(ranOut&&n){[((fm.chips||{}).streak||{})[k],(((d.inst||{}).streak)||{})[k]].forEach(c=>{if(c!=null&&isFinite(+c)&&Math.sign(+c)===sg&&Math.abs(+c)>n)n=Math.abs(+c);});}
+      /* 合併明細因「用完」或「缺日」而停（不是遇到反向／0）：各來源後端用完整資料、檢查交易日算出的天數，
+         只要該來源最新日＝合併明細最新日、方向相同且更長，就採用（FinMind 明細只回最近 10 筆；Codex #295 第 4、5 輪） */
+      if(n&&!valStop){const last=days.length?String(days[days.length-1].date).slice(0,10):null;
+        [[((fm.chips||{}).streak||{})[k],_lastD((fm.chips||{}).days)],[(((d.inst||{}).streak)||{})[k],_lastD((d.inst||{}).days)]].forEach(([c,ld])=>{
+          if(c!=null&&isFinite(+c)&&ld===last&&Math.sign(+c)===sg&&Math.abs(+c)>n)n=Math.abs(+c);});}
       return n*sg;},
     st=days.length?{foreign:stk('foreign'),trust:stk('trust'),dealer:stk('dealer')}:{};   // 連續天數不需滿 5 筆（5 筆門檻只用於 5 日合計）
   return {days,sum5:sum(5)||{},sum20:sum(20)||{},streak:st,latest:days.length?days[days.length-1].date:null};
