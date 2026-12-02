@@ -52,7 +52,7 @@ def env(monkeypatch):
                         lambda tks, bd, dl: marked.append((sorted(tks), bd)) or shadow_calls.append("backfill"))
     import strategies.store as _ss
     monkeypatch.setattr(_ss, "resolve_pending", lambda: {})
-    monkeypatch.setattr(tb, "push_signal", lambda s: pushed.append(s["ticker"]) or {"any_ok": True})
+    monkeypatch.setattr(tb, "push_signal", lambda s, **k: pushed.append(s["ticker"]) or {"any_ok": True})
     monkeypatch.setattr(tb, "send_alert", lambda msg, *a, **k: alerts.append(msg))
     monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
 

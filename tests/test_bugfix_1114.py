@@ -76,7 +76,7 @@ def test_second_scan_same_day_still_pushes_new_signals(monkeypatch):
     reports, pushed = [], []
     import telegram_bot as tb
     monkeypatch.setattr(tb, "send_daily_report", lambda *a, **k: reports.append(1))
-    monkeypatch.setattr(tb, "push_signal", lambda s: pushed.append(s["ticker"]) or {"any_ok": True})
+    monkeypatch.setattr(tb, "push_signal", lambda s, **k: pushed.append(s["ticker"]) or {"any_ok": True})
     monkeypatch.setattr(tb, "send_alert", lambda *a, **k: None)
     monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
     import shadow

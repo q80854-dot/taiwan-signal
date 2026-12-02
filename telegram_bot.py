@@ -648,11 +648,29 @@ def _generate_tomorrow_plan(signals: List[Dict], market_overview: Dict) -> Dict:
 # ══════════════════════════════════════════════
 # 推播個別訊號
 # ══════════════════════════════════════════════
-def push_signal(sig: Dict) -> Dict:
+def push_signal(sig: Dict, occurrence: Optional[str] = None) -> Dict:
     """推播單檔訊號。★ 2026-11-06：回傳送達對帳結果（供 scanner 寫入 shadow.delivered、
     並在『全部目標都沒送出』時也能被當成推播失敗警示）。any_ok=True 代表至少一個 Telegram
-    目標（免費/付費頻道或站主）回 200。"""
+    目標（免費/付費頻道或站主）回 200。
+    ★ 2026-12-02 Codex 實作規劃 D2：帶 occurrence（台北場次鍵）時改走投遞帳本 delivery.deliver——
+    同一場次同一訊號對同一收件人最多被 Telegram 接受一次（部署重疊、重跑、換文案都不重送）；
+    回應遺失記為 unknown、不自動重送（寧可漏發），由站主在 /api/admin/deliveries 確認後補發。
+    帳本寫不進去時本則不送（fail-closed），回傳 any_ok=False 讓上層告警。"""
     paid_msg = format_signal_paid(sig)
+    if occurrence:
+        try:
+            import delivery
+            subject = f"{sig.get('ticker') or sig.get('code')}:{sig.get('direction') or ''}"
+            ref = str(sig.get("id") or sig.get("scan_run_id") or "") or None
+            r = delivery.deliver(occurrence, "signal", subject, paid_msg, ref=ref)
+            logger.info(f"訊號推播（帳本）：{sig.get('name','')} {sig.get('direction','')} score={sig.get('score')} "
+                        f"accepted={r['accepted']} rejected={r['rejected']} unknown={r['unknown']} owner_ok={r['owner_ok']}")
+            return {"any_ok": r["any_ok"], "owner_ok": r["owner_ok"], "owner_configured": r["owner_configured"],
+                    "unknown": r["unknown"], "rejected": r["rejected"], "accepted": r["accepted"], "ledger": True}
+        except Exception as e:
+            logger.error(f"push_signal：投遞帳本失敗，本則不送（避免無紀錄的重複推播）: {e}", exc_info=True)
+            return {"any_ok": False, "owner_ok": False, "owner_configured": bool(TELEGRAM_CHAT_ID),
+                    "ledger_error": str(e)[:120], "ledger": True}
 
     if TELEGRAM_FREE_CHANNEL:
         free_ok = send_message(TELEGRAM_FREE_CHANNEL, paid_msg)

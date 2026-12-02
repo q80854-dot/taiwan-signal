@@ -2407,6 +2407,17 @@ class TWScanEngine:
     _SLOT_ZH = {"0600": "清晨 06:00（美股收盤後）", "0820": "盤前 08:20", "1830": "晚間 18:30（三大法人公布後）",
                 "2200": "夜間 22:00（融資公布後）"}
 
+    def _occurrence(self, slot: str) -> str:
+        """★ 2026-12-02 D2：投遞帳本的場次鍵＝「訊號給哪一個交易日進場」＋邏輯時段。08:20 定案與 08:55 備援共用 final；
+        16:30 排程、補跑、手動重跑共用 close；其他補發時段各自一個。"""
+        try:
+            from config import SESSION_CONSENSUS as _SC
+            final_slot = _SC.get("final_slot", "0820")
+        except Exception:
+            final_slot = "0820"
+        logical = "final" if slot in (final_slot, "0820") else ("close" if slot == "1630" else slot)
+        return f"{self.target_session()}:{logical}"
+
     def _push_premarket(self, signals: List[Dict], stats: Dict, reminders: Optional[List[Dict]] = None,
                         slot: str = "0820"):
         """補發掃描（盤前 08:20 及 18:30／22:00／06:00）的推播：逐檔新訊號＋簡短摘要；同一天同一時段只推一次
@@ -2436,11 +2447,15 @@ class TWScanEngine:
                            + (f"新訊號 {len(signals)} 檔：{names}" if signals else "沒有新的符合條件訊號；正式盤後掃描 16:30 仍會照常執行。"), "info")
             deliveries = {}
             owner_misses = []       # ★ 2026-11-09 Phase C：站主本人沒收到（即使頻道收到）
+            unknowns = []           # ★ 2026-12-02 D2：送出後沒拿到確認（不自動重送，請站主確認）
+            occ = self._occurrence(slot)
             for sig in self._apply_notify_prefs(signals):
                 label = sig.get("name") or sig.get("code") or sig.get("ticker") or "?"
                 try:
-                    res = push_signal(sig) or {}
+                    res = push_signal(sig, occurrence=occ) or {}
                     deliveries[sig.get("ticker")] = bool(res.get("any_ok"))
+                    if res.get("unknown"):
+                        unknowns.append(label)
                     if res.get("owner_configured") and not res.get("owner_ok"):
                         owner_misses.append(label)
                         logger.error(f"_push_premarket: {label} 站主本人未收到（owner_ok=False）")
@@ -2454,6 +2469,8 @@ class TWScanEngine:
                 self._session_note_delivered(deliveries)
             except Exception as e:
                 logger.warning(f"_push_premarket: mark_delivered 失敗: {e}")
+            if unknowns:
+                self._alert_unknown(unknowns, send_alert)
             if owner_misses:
                 try:
                     send_alert(
@@ -2530,13 +2547,17 @@ class TWScanEngine:
         time.sleep(1)
         push_failures = []
         owner_misses = []       # ★ 2026-11-09 Phase C：站主本人沒收到（即使頻道收到）
+        unknowns = []           # ★ 2026-12-02 D2
         deliveries = {}
+        occ = self._occurrence(getattr(self, "_slot", "1630") or "1630")
         for sig in self._apply_notify_prefs(signals):
             label = sig.get("name") or sig.get("code") or sig.get("ticker") or "?"
             try:
-                res = push_signal(sig) or {}
+                res = push_signal(sig, occurrence=occ) or {}
                 ok = bool(res.get("any_ok"))
                 deliveries[sig.get("ticker")] = ok
+                if res.get("unknown"):
+                    unknowns.append(label)
                 if not ok:      # ★ 2026-11-06：所有目標都沒送出（非例外，但 Telegram 沒收下）也算失敗
                     push_failures.append(label)
                     logger.error(f"_push_signals: {label} 推播未送達任何目標（any_ok=False）")
@@ -2556,6 +2577,8 @@ class TWScanEngine:
         except Exception as e:
             logger.warning(f"_push_signals: mark_delivered 失敗: {e}")
 
+        if unknowns:
+            self._alert_unknown(unknowns, send_alert)
         if owner_misses:
             # 專屬告警，與 any_ok 失敗分開：這些訊號「有人收到、但你本人沒收到」。
             try:
@@ -2575,6 +2598,15 @@ class TWScanEngine:
                 )
             except Exception as e:
                 logger.error(f"_push_signals: 推播失敗警示本身也送不出去: {e}")
+
+    @staticmethod
+    def _alert_unknown(labels, send_alert):
+        try:
+            send_alert(f"❔ {len(labels)} 檔訊號送出後沒有收到 Telegram 確認（可能已送達，也可能沒有）：{'、'.join(labels[:10])}\n"
+                       "系統不會自動重送（避免重複推播）。請到網站「站主 → 投遞紀錄」確認；確定沒收到再按補發。",
+                       "warning")
+        except Exception as e:
+            logger.error(f"結果不確定告警送不出去: {e}")
 
     def get_today_signals(self) -> List[Dict]:
         return self.signals_today

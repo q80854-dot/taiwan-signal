@@ -3131,6 +3131,8 @@ html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
     <div class="panel card" style="margin-bottom:14px"><div class="panel-head"><span>一鍵系統健檢</span><button class="btn primary" id="hl-btn" onclick="fetchHealth(true)">立即健檢</button></div>
       <div class="panel-body" id="hl-sum"><div class="empty">載入中…</div></div></div>
     <div id="hl-body"></div>
+    <div class="sec-label" id="dl-anchor"><div class="bar"></div><div class="tx">推播投遞紀錄（每則訊號對每位收件人的結果）</div><button type="button" class="lnk" style="background:none;border:0;padding:0" onclick="loadDeliveries()">重新整理</button></div>
+    <div id="dl-panel" aria-live="polite"><div class="empty">載入中…</div></div>
     <div class="sec-label"><div class="bar"></div><div class="tx">外部 API 用量（AI token、FinMind 額度、記憶體）</div><div class="lnk" onclick="loadUsagePanel()">重新整理</div></div>
     <div id="usage-panel"><div class="empty">載入中…</div></div>
     <div class="sec-label"><div class="bar"></div><div class="tx">目前生效的策略與風控設定（唯讀）</div></div>
@@ -4014,7 +4016,7 @@ function go(id){
   if(id==='report'){try{r7Load();}catch(e){console.error(e);}}
   if(id==='calendar'){try{c7Load();}catch(e){console.error(e);}}
   if(id==='audit')fetchAudit();
-  if(id==='health')fetchHealth();
+  if(id==='health'){fetchHealth();loadDeliveries();}
   if(id==='learning')fetchLearning();
   if(id==='positions'){fetchPositions();try{h8Load();}catch(e){console.error(e);}}
   if(id==='risk')fetchRisk();
@@ -7823,6 +7825,24 @@ async function fetchAudit(refresh){
 /* ★ LIVE14：unknown＝檢查無法完成（灰「?」，非綠勾、非異常）；na＝不適用（灰「—」）。 */
 const STI={ok:['✓','var(--t1)'],warn:['!','var(--warn)'],fail:['✕','var(--alert)'],info:['i','var(--t3)'],unknown:['?','var(--t3)'],na:['—','var(--t3)']};
 function chkRow(i){const m=STI[i.status]||STI.info;return `<div class="chk"><span class="chk-i" style="color:${m[1]};border-color:${m[1]}">${m[0]}</span><div class="chk-b"><b>${i.name}</b><span>${i.detail}</span></div></div>`;}
+/* ★ 2026-12-02 Codex 實作規劃 D2：推播投遞紀錄。「結果不確定」不會自動重送，站主確認後才補發。 */
+const DL_ZH={accepted:'已送達 Telegram',rejected:'被拒收',retryable:'待重試',unknown:'結果不確定',sending:'傳送中',pending:'待送'};
+async function loadDeliveries(){
+  const el=document.getElementById('dl-panel');if(!el)return;
+  let d;try{const r=await fetch('/api/admin/deliveries?limit=60',{cache:'no-store'});if(!r.ok){el.innerHTML='<div class="empty">'+(r.status===403||r.status===401?'僅站主可查看':'暫時讀不到投遞紀錄')+'</div>';return;}d=await r.json();}catch(e){el.innerHTML='<div class="empty">暫時讀不到投遞紀錄</div>';return;}
+  const c=d.counts||{},rows=d.rows||[];
+  const sum=Object.keys(DL_ZH).filter(k=>c[k]).map(k=>escH(DL_ZH[k])+' '+c[k]).join('・')||'尚無紀錄';
+  const warn=(c.unknown||0)+(c.rejected||0);
+  const head='<div class="note-box" style="margin-bottom:8px">'+(warn?'⚠️ 有 '+warn+' 筆需要你確認（結果不確定或被拒收）。確定對方沒收到再按「補發」；系統不會自動重送，避免重複推播。<br>':'')+'統計：'+sum+'</div>';
+  const tr=rows.map(r=>{const bad=r.status==='unknown'||r.status==='rejected'||r.status==='retryable';
+    return '<tr><td>'+escH(r.occurrence_key||'')+'</td><td>'+escH(r.subject_key||'')+'</td><td>'+escH(r.recipient_key||'')+'<br><span style="color:var(--t3);font-size:11px">'+escH(r.roles||'')+'</span></td><td>'+escH(DL_ZH[r.status]||r.status)+(r.error?'<br><span style="color:var(--t3);font-size:11px">'+escH(r.error)+'</span>':'')+'</td><td>'+escH(String(r.updated_at||'').replace('T',' ').slice(0,16))+'</td><td>'+(bad?'<button type="button" class="btn" onclick="resendDelivery('+Number(r.id)+',this)">補發</button>':'')+'</td></tr>';}).join('');
+  el.innerHTML=head+(rows.length?'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th scope="col">場次</th><th scope="col">訊號</th><th scope="col">收件人</th><th scope="col">結果</th><th scope="col">時間（UTC）</th><th scope="col">操作</th></tr></thead><tbody>'+tr+'</tbody></table></div>':'');
+}
+async function resendDelivery(id,btn){
+  if(btn){btn.disabled=true;btn.textContent='補發中…';}
+  try{const r=await fetch('/api/admin/deliveries/'+Number(id)+'/resend',{method:'POST',headers:{'X-TS':'1'}});const j=await r.json();toast(j.ok?('已補發：'+(DL_ZH[j.status]||j.status)):'補發未執行（'+(j.error||'失敗')+'）');}catch(e){toast('補發失敗');}
+  loadDeliveries();
+}
 async function fetchHealth(manual){
   if(!await adGuard(()=>fetchHealth(manual)))return;
   const b=document.getElementById('hl-btn');if(manual&&b){b.disabled=true;b.textContent='檢查中…';}
