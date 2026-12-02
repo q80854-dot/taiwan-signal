@@ -162,3 +162,10 @@ def test_anonymous_fallback_uses_free_limit(monkeypatch):
     monkeypatch.setattr(fd.requests, "get", lambda *a, **k: sent.append(1))
     r = fd.fm_get("TaiwanStockPER", "2330", "2026-10-01")
     assert sent == [] and not r.get("ok")
+
+
+def test_reserve_call_anon_uses_free_limit(monkeypatch):
+    monkeypatch.setattr(fd, "TOKEN", "x")
+    _set_ui(monkeypatch, 0, 1600)
+    monkeypatch.setattr(fd, "_calls", fd.deque([time.time()] * fd.ANON_BUDGET))
+    assert fd.reserve_call("anon") is False and fd.reserve_call("header") is True

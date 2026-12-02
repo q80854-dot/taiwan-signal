@@ -216,7 +216,8 @@ def test_mis_fallback_old_row_not_marked_today(monkeypatch):
     import stock_universe as su, realtime
     monkeypatch.setattr(su, "_twse_codes_from_valuation", lambda: {"2330": "台積電"})
     monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"price": None, "prev_close": 100.0, "date": "2000-01-03"}})
-    assert "no_trade_today" not in su._twse_list_from_mis()[0]
+    row = su._twse_list_from_mis()[0]
+    assert "no_trade_today" not in row and row["no_trade_date"] == "2000-01-03"     # 較早日期：標那一天無成交
 
 
 def test_old_no_trade_row_labelled_with_its_date(monkeypatch):
@@ -224,3 +225,11 @@ def test_old_no_trade_row_labelled_with_its_date(monkeypatch):
     inf = _instrument(monkeypatch, info, None, None)
     assert inf["no_trade_today"] is False and inf["no_trade_date"] == "2026-12-01"
     assert "info.no_trade_date?`${v5E(String(info.no_trade_date).slice(5)" in SRC
+
+
+def test_old_no_trade_row_taken_over_by_same_day_trade(monkeypatch):
+    info = dict(BASE, close=100.0, change=None, change_pct=None, quote_date="2026-12-01", no_trade_date="2026-12-01")
+    bar = {"date": "2026-12-01", "close": 102.0, "change": 2.0, "change_pct": 2.0, "open": 101, "high": 103, "low": 100,
+           "volume_lots": 5}
+    inf = _instrument(monkeypatch, info, None, bar)
+    assert inf["close"] == 102.0 and not inf.get("no_trade_date") and inf["change"] == 2.0

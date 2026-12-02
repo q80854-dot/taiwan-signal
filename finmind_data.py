@@ -284,7 +284,7 @@ def budget_left() -> int:
         return max(0, _left_locked())
 
 
-def reserve_call() -> bool:
+def reserve_call(mode: str = None) -> bool:
     """2026-11-14（使用者同意第一批清理）：給 finmind.py（財報去累計、經營效率、個股法人、新聞）用的共用額度記帳。
     原本 finmind.py 自己打 FinMind、沒算進這裡的每小時額度，90% 保護線會被繞過。
     額度還有 → 記一次並回 True；已到保護線或暫停中 → 回 False（呼叫端改走快取／回空）。"""
@@ -296,6 +296,8 @@ def reserve_call() -> bool:
             return False                      # 研究頁查詢：保留額度給選股掃描（Codex 第 3 輪）
         if _left_locked() <= 0:
             return False                      # 檢查與記帳在同一鎖內
+        if mode == "anon" and TOKEN and len(_calls) >= ANON_BUDGET:
+            return False                      # 免登入只有 300 次／時，不沿用付費方案上限（Codex #291 第 13 輪）
         _calls.append(time.time())
     _calls_persist()
     _stats["calls"] += 1

@@ -3281,7 +3281,7 @@ def api_market_rankings():
     全部由 build_full_universe() 既有快取算出，不額外打外部 API。"""
     try:
         from stock_universe import build_live_universe, get_universe_data_meta, dominant_quote_date
-        uni0 = [s for s in build_live_universe() if s.get("close") and not s.get("no_trade_today")]   # 參考價（昨收）不上今天的榜
+        uni0 = [s for s in build_live_universe() if s.get("close") and not s.get("no_trade_today") and not s.get("no_trade_date")]   # 參考價（昨收）不上今天的榜
         out = {}
         # 2026-12-02（第三方審查／Codex 根因 2）：每個市場只用「多數股票所在的那個交易日」，
         # 不再把 12/01 的上市與 12/02 的上櫃混在一起、再貼一個全市場最大日期當標題
@@ -4272,7 +4272,7 @@ def api_instrument(ticker: str):
             # 「今日尚無成交」只對今天成立；較早日期的列改標「那一天無成交」，價格仍只是參考價（Codex 第 12 輪）
             _inf.update({"no_trade_today": False, "no_trade_date": _qd0 or None})
         # 同一天但頁首沒有有效成交（價格空白、或掛牌表標未成交）時，已選出的成交報價也要接手（Codex #291 第 7 輪）
-        _hdr_empty = bool(_inf) and (_inf.get("close") is None or _inf.get("no_trade_today") or (
+        _hdr_empty = bool(_inf) and (_inf.get("close") is None or _inf.get("no_trade_today") or _inf.get("no_trade_date") or (
             _inf.get("from_master") and not _inf.get("traded_on_quote_date")))
         if _q and _q.get("price") and _q.get("date") and _inf and (_q["date"] > _qd0 or (_q["date"] == _qd0 and _hdr_empty)):
             _inf["official"] = {k: _inf.get(k) for k in ("close", "change_pct", "volume_lots", "quote_date")}
@@ -4309,7 +4309,7 @@ def api_instrument(ticker: str):
             # 今天尚無成交、官方日線還停在更早的日子：不接手（無法確認那天就是昨收，寧可留空）
             _nt_older = _inf.get("no_trade_today") and _ob and _ob["date"] < ((_q or {}).get("date") or "")
             # 頁首同一天卻沒有有效成交（掛牌表標無成交、或價格空白）時，官方同日日線有成交就整組接手
-            _same_day_empty = bool(_ob) and _ob["date"] == _qd and (_inf.get("close") is None or _inf.get("no_trade_today") or (
+            _same_day_empty = bool(_ob) and _ob["date"] == _qd and (_inf.get("close") is None or _inf.get("no_trade_today") or _inf.get("no_trade_date") or (
                 _inf.get("from_master") and not _inf.get("traded_on_quote_date")))
             if _ob and not _ob.get("stale") and not _nt_older and (
                     _ob["date"] > _qd or (_ob["date"] == _qd and (_mis_applied or _same_day_empty))):

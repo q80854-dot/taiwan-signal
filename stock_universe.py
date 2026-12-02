@@ -406,7 +406,7 @@ def _twse_list_from_mis() -> List[Dict]:
             "size_cat": "", "scan_priority": 9, "quote_date": q.get("date"),
             # 只有昨收、今天尚未成交：close 只是參考價，標示出來給顯示用（選股不讀這個欄位；Codex #291 第 8 輪）
             # 只有「今天」的報價才標尚無成交；沿用到隔天的舊列不可被說成今天（Codex #291 第 12 輪）
-            **({"no_trade_today": True} if (not traded and q.get("date") == _today_tpe()) else {}),
+            **({} if traded else ({"no_trade_today": True} if q.get("date") == _today_tpe() else {"no_trade_date": q.get("date")})),
         })
     logger.info(f"上市清單（估值代號＋MIS 官方報價備援）：{len(out)} 檔")
     return out
@@ -1286,6 +1286,7 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
             continue
         price, prev, vol = q[0], q[1], q[2]
         s2 = dict(s)
+        s2.pop("no_trade_date", None)           # 換成今天的快照後，舊日的「無成交」標記不再適用
         s2["quote_date"] = today
         s2["live"] = True
         s2["live_time"] = q[3]
