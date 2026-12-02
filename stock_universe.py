@@ -1291,6 +1291,7 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
             s2["volume_lots"] = vol if vol is not None else None
         else:                                   # 今日尚無成交：close 只是參考價（昨收），另標示
             s2["close"] = prev or s2.get("close")
+            s2["change"] = None                 # 沒成交就沒有今天的漲跌，不沿用舊值
             s2["change_pct"] = None
             s2["volume_lots"] = 0
             s2["no_trade_today"] = True

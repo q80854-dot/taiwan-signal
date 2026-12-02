@@ -110,3 +110,19 @@ def _reset_run_leases_and_slot_marks():
     except Exception:
         pass
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_finmind_usage_refresh(monkeypatch):
+    """FinMind 官方用量查詢（#64）在背景執行緒呼叫 requests.get；測試會替換 requests.get，
+    背景刷新若同時跑就會打到假的 get、干擾其他測試的呼叫順序。測試預設不刷新，
+    需要驗證刷新的測試自行呼叫 _refresh_official_usage()。"""
+    try:
+        import finmind_data as _fd
+        monkeypatch.setattr(_fd, "_UI_SNAP", None, raising=False)
+        monkeypatch.setitem(_fd._UI, "at", float("inf"))
+        monkeypatch.setitem(_fd._UI, "busy", False)
+        monkeypatch.setitem(_fd._UI, "error", None)
+    except Exception:
+        pass
+    yield

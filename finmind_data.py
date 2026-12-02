@@ -168,48 +168,73 @@ def _day(offset_days: int = 0) -> str:
 # （api.web.finmindtrade.com/v2/user_info：user_count／api_request_limit），兩者取較保守的一個。
 # 背景執行緒查詢、5 分鐘一次，不卡住任何請求；查不到或欄位不合理時照舊只用本機計數。
 USER_INFO_URL = "https://api.web.finmindtrade.com/v2/user_info"
-_UI = {"at": 0.0, "count": None, "limit": None, "error": None, "busy": False}
 _UI_TTL = 300
+# 最近一次「成功」的官方快照（整組一次發布，讀取不會混到兩代值）：(user_count, api_request_limit, ok_at)
+_UI_SNAP = None
+# 最近一次刷新的狀態（失敗不清掉仍有效的快照——Codex #64 審查）
+_UI = {"at": 0.0, "error": None, "busy": False}
+_UI_LOCK = threading.Lock()
 
 
 def _refresh_official_usage():
+    global _UI_SNAP
     try:
-        r = requests.get(USER_INFO_URL, params={"token": TOKEN}, timeout=(4, 8))
+        # token 放在 Authorization 標頭（官方文件與 SDK 的傳法），不放網址，避免進入任何請求日誌
+        r = requests.get(USER_INFO_URL, headers={"Authorization": f"Bearer {TOKEN}"}, timeout=(4, 8))
         j = r.json() if r.status_code == 200 else {}
         cnt, lim = j.get("user_count"), j.get("api_request_limit")
         if isinstance(cnt, int) and isinstance(lim, int) and lim > 0 and 0 <= cnt <= lim * 3:
-            _UI.update(count=cnt, limit=lim, error=None)
+            _UI_SNAP = (cnt, lim, time.time())
+            _UI["error"] = None
         else:
-            _UI.update(count=None, limit=None, error=f"HTTP {r.status_code} 欄位不符")
+            _UI["error"] = f"HTTP {r.status_code} 欄位不符"
     except Exception as e:
-        _UI.update(count=None, limit=None, error=type(e).__name__)
+        _UI["error"] = type(e).__name__
     finally:
         _UI["at"] = time.time()
         _UI["busy"] = False
 
 
 def official_usage(kick: bool = True) -> Dict:
-    """FinMind 官方回報的本小時用量（快取 5 分鐘）。過期時在背景更新，這次先回上一份。"""
-    if TOKEN and kick and not _UI["busy"] and time.time() - _UI["at"] > _UI_TTL:
-        _UI["busy"] = True
-        threading.Thread(target=_refresh_official_usage, daemon=True, name="fm-user-info").start()
-    fresh = time.time() - _UI["at"] <= _UI_TTL * 2
-    return {"count": _UI["count"] if fresh else None, "limit": _UI["limit"] if fresh else None,
-            "checked_at": _UI["at"] or None, "error": _UI["error"]}
+    """FinMind 官方回報的本小時用量。成功快照有效 10 分鐘；超過 5 分鐘就在背景更新（失敗保留原快照）。"""
+    if TOKEN and kick:
+        start = False
+        with _UI_LOCK:
+            if not _UI["busy"] and time.time() - _UI["at"] > _UI_TTL:
+                _UI["busy"] = True
+                start = True
+        if start:
+            try:
+                threading.Thread(target=_refresh_official_usage, daemon=True, name="fm-user-info").start()
+            except Exception as e:                         # 執行緒開不起來：清旗標、照舊用本機計數，下次再試
+                logger.warning("finmind user_info 背景查詢無法啟動：%s", e)
+                _UI["busy"] = False
+                _UI["at"] = time.time()
+    snap = _UI_SNAP
+    fresh = bool(snap) and time.time() - snap[2] <= _UI_TTL * 2
+    return {"count": snap[0] if fresh else None, "limit": snap[1] if fresh else None,
+            "snapshot_at": snap[2] if snap else None, "refreshed_at": _UI["at"] or None, "error": _UI["error"]}
+
+
+def _snap():
+    snap = _UI_SNAP
+    return snap if (TOKEN and snap and time.time() - snap[2] <= _UI_TTL * 2) else None
 
 
 def _official_left():
-    """官方用量換算的剩餘次數（只讀快取，不發請求；可在鎖內呼叫）。沒有就回 None。"""
-    if not TOKEN or time.time() - _UI["at"] > _UI_TTL * 2:
+    """官方快照換算的剩餘次數，並扣掉「快照之後」本機已送出的請求（只讀記憶體，可在鎖內呼叫）。沒有快照回 None。"""
+    snap = _snap()
+    if not snap:
         return None
-    c, l = _UI["count"], _UI["limit"]
-    return (int(l * 0.9) - c) if (c is not None and l) else None
+    cnt, lim, at = snap
+    since = sum(1 for t in _calls if t > at)
+    return int(lim * 0.9) - cnt - since
 
 
 def _budget_cap() -> int:
     """本小時可用上限：官方回報的方案上限（付費方案可能高於預設 600）×90%；查不到就用預設。"""
-    l = _UI["limit"] if (TOKEN and time.time() - _UI["at"] <= _UI_TTL * 2) else None
-    return int(l * 0.9) if l else BUDGET
+    snap = _snap()
+    return int(snap[1] * 0.9) if snap else BUDGET
 
 
 def _left_locked() -> int:
@@ -240,6 +265,8 @@ def reserve_call() -> bool:
     with _lock:
         if _RESEARCH.get() and _left_locked() <= RESEARCH_RESERVE:
             return False                      # 研究頁查詢：保留額度給選股掃描（Codex 第 3 輪）
+        if _left_locked() <= 0:
+            return False                      # 檢查與記帳在同一鎖內
         _calls.append(time.time())
     _calls_persist()
     _stats["calls"] += 1
@@ -358,6 +385,8 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
             with _lock:
                 if research and _left_locked() <= RESEARCH_RESERVE:     # 扣完仍需保留 RESERVE 次
                     return fallback("本小時 FinMind 額度保留給選股掃描，研究頁先用快取／官方資料")
+                if _left_locked() <= 0:                                  # 檢查與記帳在同一鎖內（含每次認證重試）
+                    return fallback("本小時 FinMind 額度已用到保護線，改用快取")
                 _calls.append(time.time())
             _calls_persist()
             _stats["calls"] += 1

@@ -5,10 +5,10 @@ import finmind_data as fd
 
 def _set_ui(monkeypatch, count, limit, at=None):
     monkeypatch.setattr(fd, "TOKEN", "x")
-    monkeypatch.setitem(fd._UI, "count", count)
-    monkeypatch.setitem(fd._UI, "limit", limit)
-    monkeypatch.setitem(fd._UI, "at", time.time() if at is None else at)
-    monkeypatch.setitem(fd._UI, "busy", False)
+    t = time.time() if at is None else at
+    monkeypatch.setattr(fd, "_UI_SNAP", (count, limit, t) if count is not None else None)
+    monkeypatch.setitem(fd._UI, "at", t)
+    monkeypatch.setitem(fd._UI, "busy", True)               # 測試中不啟動背景查詢
 
 
 def test_budget_uses_more_conservative_of_local_and_official(monkeypatch):
@@ -22,7 +22,6 @@ def test_budget_uses_more_conservative_of_local_and_official(monkeypatch):
 def test_stale_or_missing_official_falls_back_to_local(monkeypatch):
     monkeypatch.setattr(fd, "_calls", fd.deque())
     _set_ui(monkeypatch, 590, 600, at=time.time() - 3600)   # 太舊：不採用
-    monkeypatch.setitem(fd._UI, "busy", True)                # 不觸發背景查詢
     assert fd.budget_left() == fd.BUDGET
     _set_ui(monkeypatch, None, None)
     assert fd.budget_left() == fd.BUDGET
@@ -34,12 +33,18 @@ def test_refresh_parses_and_rejects_bad_payload(monkeypatch):
     class R:
         def __init__(self, code, j): self.status_code, self._j = code, j
         def json(self): return self._j
-    monkeypatch.setattr(fd.requests, "get", lambda *a, **k: R(200, {"user_count": 123, "api_request_limit": 1600}))
+    seen = {}
+
+    def ok(url, **k):
+        seen.update(k)
+        return R(200, {"user_count": 123, "api_request_limit": 1600})
+    monkeypatch.setattr(fd.requests, "get", ok)
     fd._refresh_official_usage()
-    assert fd._UI["count"] == 123 and fd._UI["limit"] == 1600 and fd._UI["error"] is None
+    assert fd._UI_SNAP[:2] == (123, 1600) and fd._UI["error"] is None
+    assert seen["headers"]["Authorization"] == "Bearer x" and "params" not in seen     # token 不放網址
     monkeypatch.setattr(fd.requests, "get", lambda *a, **k: R(400, {"msg": "請提供 token"}))
     fd._refresh_official_usage()
-    assert fd._UI["count"] is None and "400" in fd._UI["error"]
+    assert fd._UI_SNAP[:2] == (123, 1600) and "400" in fd._UI["error"]            # 失敗不清掉仍有效的快照
 
 
 def test_research_reserve_respects_official_usage(monkeypatch):
@@ -57,3 +62,24 @@ def test_paid_plan_limit_from_official(monkeypatch):
     monkeypatch.setattr(fd, "_calls", fd.deque())
     _set_ui(monkeypatch, 100, 1600)
     assert fd.budget_left() == int(1600 * 0.9) - 100
+
+
+def test_calls_after_snapshot_are_deducted(monkeypatch):
+    """快照之後本機送出的請求要從官方餘額扣掉（Codex #64 審查：研究頁不可用光掃描保留額度）。"""
+    t0 = time.time() - 10
+    _set_ui(monkeypatch, 380, 600, at=t0)
+    monkeypatch.setattr(fd, "_calls", fd.deque([t0 + 1] * 30))
+    assert fd.budget_left() == int(600 * 0.9) - 380 - 30
+
+
+def test_thread_start_failure_does_not_raise_or_stick(monkeypatch):
+    monkeypatch.setattr(fd, "TOKEN", "x")
+    monkeypatch.setitem(fd._UI, "busy", False)
+    monkeypatch.setitem(fd._UI, "at", 0.0)
+
+    class Boom:
+        def __init__(self, *a, **k): pass
+        def start(self): raise RuntimeError("can't start new thread")
+    monkeypatch.setattr(fd.threading, "Thread", Boom)
+    fd.official_usage()                                     # 不可拋例外
+    assert fd._UI["busy"] is False
