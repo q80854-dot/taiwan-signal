@@ -1498,7 +1498,7 @@ class TWScanEngine:
                         continue
                     stale_price = True
                 result, close_price, pnl, pnl_pct = sim["result"], sim["exit_price"], sim["pnl"], sim["pnl_pct"]
-                store.update_signal_result(sig["id"], result, close_price, pnl, pnl_pct)
+                store.update_signal_result(sig["id"], result, close_price, pnl, pnl_pct, exit_date=sim.get("exit_date"))
                 if pnl < 0:
                     from risk_manager import record_signal_loss
                     record_signal_loss(pnl)

@@ -443,13 +443,24 @@ class StateStore:
             logger.error(f"save_signal {sig.get('id')}: {e}"); return False
 
     def update_signal_result(self, sig_id: str, result: str,
-                              close_price: float, pnl_twd: float, pnl_pct: float = 0):
+                              close_price: float, pnl_twd: float, pnl_pct: float = 0, exit_date: Optional[str] = None):
         try:
             with self._conn() as conn:
                 conn.execute("""
                     UPDATE signals SET result=?,close_price=?,pnl_twd=?,pnl_pct=?,
                     status='closed',closed_at=? WHERE id=?
                 """, (result,close_price,pnl_twd,pnl_pct,datetime.now(timezone.utc).isoformat(),sig_id))
+                if exit_date:
+                    # ★ 2026-12-02（Codex 第 4 輪）：closed_at 是寫入時間、不是實際出場日。實際出場日（模擬結算的
+                    # K 棒日期）存進 raw_json.exit_date，供個股日 K 標示結案位置；不改資料表結構
+                    row = conn.execute("SELECT raw_json FROM signals WHERE id=?", (sig_id,)).fetchone()
+                    try:
+                        raw = json.loads((row["raw_json"] if row else None) or "{}")
+                    except Exception:
+                        raw = {}
+                    if isinstance(raw, dict):
+                        raw["exit_date"] = str(exit_date)[:10]
+                        conn.execute("UPDATE signals SET raw_json=? WHERE id=?", (json.dumps(raw, ensure_ascii=False), sig_id))
         except Exception as e: logger.error(f"update_signal_result: {e}")
 
     def get_recent_signals(self, limit: int = 20, days_back: int = 30) -> List[Dict]:

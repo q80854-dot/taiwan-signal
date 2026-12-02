@@ -91,11 +91,11 @@ def _stats(rows):
     profit_factor = round(gross_win / gross_loss, 2) if gross_loss > 1e-9 else (None if gross_win == 0 else 99.9)
     payoff = round(abs(avg_win / avg_loss), 2) if (avg_win is not None and avg_loss not in (None, 0)) else None
     sharpe = round(m / sd, 2) if sd > 0 else None        # 每筆 R 的夏普式比值（期望值÷波動）
-    # 最長連敗（依日期序，停損或 R<0 視為敗）
+    # 最長連敗（依日期序；有淨 R 就看淨 R<0，沒有淨 R 才以停損事件代替）——★ 2026-12-02：費後獲利的停損不算敗
     mcl = cur = 0
     for r in rows:
         rv = r.get("r_multiple")
-        loss_flag = r.get("result") == "sl" or (rv is not None and rv < 0)
+        loss_flag = (rv < 0) if rv is not None else (r.get("result") == "sl")
         cur = cur + 1 if loss_flag else 0
         mcl = max(mcl, cur)
     tbs = [r["tp1_before_sl"] for r in rows if r.get("tp1_before_sl") is not None]

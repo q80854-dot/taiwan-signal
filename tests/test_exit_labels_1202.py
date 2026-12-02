@@ -61,3 +61,44 @@ def test_radar_note_variable_in_scope_and_no_false_retry_promise():
     assert "vNote='100 − 本益比近一年百分位'" in body and "估值＝${v5E(vNote)}" in body and "pp.pctile!=null?'100 − 本益比近一年百分位':'本益比門檻分" in body
     assert "${pp." not in body.split("box.innerHTML=")[1]                  # 注解不可再讀區塊內的 pp（ReferenceError）
     assert "系統會自動重試" not in html
+
+
+def test_old_event_tiny_profit_uses_amount_not_rounded_pct():
+    """+56 元但百分比四捨五入成 +0.0%：依金額判定為淨獲利（Codex 第 4 輪）。"""
+    assert ex.relabel_exit_text("X 停損", "均價 99.80｜分批損益合計 +56 元（+0.0%）") == "X 停損（費後淨獲利）"
+    assert ex.relabel_exit_text("X 停損", "均價 95｜分批損益合計 -1,234 元（-0.4%）") == "X 停損"
+
+
+def test_settlement_persists_actual_exit_date():
+    import json, uuid
+    from state_store import store
+    sid = "t-" + uuid.uuid4().hex[:8]
+    with store._conn() as conn:
+        conn.execute("INSERT INTO signals (id, ticker, direction, result, status, generated_at, raw_json) VALUES (?,?,?,?,?,?,?)",
+                     (sid, "9999.TW", "buy", "pending", "active", "2026-12-01T00:25:00+00:00", json.dumps({"sl_atr": 1.5})))
+    store.update_signal_result(sid, "sl", 103.0, 9000, 3.23, exit_date="2026-12-03")
+    with store._conn() as conn:
+        row = conn.execute("SELECT raw_json, status FROM signals WHERE id=?", (sid,)).fetchone()
+    raw = json.loads(row["raw_json"])
+    try:
+        assert raw["exit_date"] == "2026-12-03" and raw["sl_atr"] == 1.5 and row["status"] == "closed"
+    finally:
+        with store._conn() as conn:                                     # 不留測試資料，避免影響其他測試
+            conn.execute("DELETE FROM signals WHERE id=?", (sid,))
+
+
+def test_learning_streak_uses_net_r():
+    import learning
+    rows = [{"result": "sl", "r_multiple": 0.6, "bar_date": "2026-12-01"},
+            {"result": "sl", "r_multiple": -1.0, "bar_date": "2026-12-02"}]
+    st = learning._stats(rows)
+    assert st["max_consec_loss"] == 1                                    # 費後獲利的停損不算敗
+
+
+def test_autopsy_uses_settlement_reference_date(monkeypatch):
+    import app as A
+    seen = {}
+    monkeypatch.setattr(A, "_bars_since", lambda t, g: (seen.setdefault("gen", g), ({}, []))[1])
+    A._autopsy_one({"ticker": "9999.TW", "direction": "buy", "entry_price": 110, "stop_loss": 103,
+                    "generated_at": "2026-12-02T00:25:00+00:00", "raw_json": "{}", "pnl_pct": 3.23, "close_price": 103})
+    assert seen["gen"] == "2026-12-01"                                   # 盤前訊號：當天即可進場，與結算同一起算日

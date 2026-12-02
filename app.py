@@ -1544,6 +1544,11 @@ def _autopsy_one(r):
     sl = r.get("stop_loss") or 0
     buy = r.get("direction") == "buy"
     gen = (r.get("generated_at") or "")[:10]
+    try:                                            # ★ 2026-12-02（Codex 第 4 輪）：與結算用同一個「訊號日」（盤前訊號當天即可進場）
+        from scanner import TWScanEngine as _SE
+        gen = _SE._signal_ref_date(r) or gen
+    except Exception:
+        pass
     tags = []
     try:
         import json as _j
@@ -4575,6 +4580,12 @@ def api_instrument(ticker: str):
     try:
         from state_store import store
         history = [s for s in store.get_recent_signals(limit=300, days_back=180) if s.get("ticker") == t]
+        for h in history[:20]:                      # 實際出場日（結算時存在 raw_json；舊紀錄沒有就留空，不拿 closed_at 冒充）
+            if not h.get("exit_date"):
+                try:
+                    h["exit_date"] = (__import__("json").loads(h.get("raw_json") or "{}") or {}).get("exit_date")
+                except Exception:
+                    h["exit_date"] = None
         out["signal_history"] = history[:20]
         # ★ 2026-11-11 LIVE09：區分「今日新訊號(active)」與「仍在追蹤的既有訊號(tracked，非今日新發但未結案)」。
         # 避免個股頁顯示「無有效訊號」卻在事件/持倉看到此股仍被追蹤的矛盾（active 僅指本日掃描新訊號）。

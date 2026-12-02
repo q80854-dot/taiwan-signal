@@ -344,8 +344,17 @@ def relabel_exit_text(text, body=None):
     if "停利一＋停損" in text:
         return text.replace("停利一＋停損", "停利一＋觸及保本停損（停損已移至成本價）")
     import re
-    m = re.search(r"（([+-]?\d+(?:\.\d+)?)%）", str(body or ""))
-    if m and float(m.group(1)) > 0 and "淨獲利" not in text:
+    b = str(body or "")
+    m = re.search(r"合計\s*([+-]?[\d,]+(?:\.\d+)?)\s*元", b)      # 先看金額（百分比四捨五入後可能是 +0.0%）
+    if m:
+        try:
+            amt = float(m.group(1).replace(",", ""))
+        except ValueError:
+            amt = None
+    else:
+        m2 = re.search(r"（([+-]?\d+(?:\.\d+)?)%）", b)
+        amt = float(m2.group(1)) if m2 else None
+    if amt is not None and amt > 0 and "淨獲利" not in text:
         return text + "（費後淨獲利）"
     return text
 
