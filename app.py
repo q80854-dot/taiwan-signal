@@ -1544,6 +1544,11 @@ def _autopsy_one(r):
     sl = r.get("stop_loss") or 0
     buy = r.get("direction") == "buy"
     gen = (r.get("generated_at") or "")[:10]
+    try:                                            # ★ 2026-12-02（Codex 第 4 輪）：與結算用同一個「訊號日」（盤前訊號當天即可進場）
+        from scanner import TWScanEngine as _SE
+        gen = _SE._signal_ref_date(r) or gen
+    except Exception:
+        pass
     tags = []
     try:
         import json as _j
@@ -1560,15 +1565,38 @@ def _autopsy_one(r):
     try:
         data, idx = _bars_since(r.get("ticker"), gen)
         ds, op, hi, lo, cl = data.get("dates", []), data.get("opens", []), data.get("highs", []), data.get("lows", []), data.get("closes", [])
-        hit = None
+        # ★ 2026-12-02（Codex 第 8 輪）：Yahoo 還原價遇除權息／分割會整段調整；比照結算，把 K 棒換回訊號當時的價格單位
+        _sc = next((cl[i] for i in range(len(ds) - 1, -1, -1) if ds[i] and ds[i] <= gen and i < len(cl) and cl[i]), None)
+        _rc = r.get("current_price") or r.get("entry_price")
+        if _sc and _rc:
+            _s = _sc / _rc
+            if 0.003 < abs(_s - 1) and 0.1 < _s < 10:
+                _f = lambda a: [(x / _s if x else x) for x in a]
+                op, hi, lo, cl = _f(op), _f(hi), _f(lo), _f(cl)
+                tags.append(("價格已還原比對", f"期間有除權息或股本變動（比例 {_s:.4f}），K 棒已換回訊號當時的價格單位"))
+        hit = touch = None
+        from execution import exit_blocked_by_limit as _blk
         for i in idx:
-            if (buy and lo[i] <= sl) or ((not buy) and hi[i] >= sl): hit = i; break
+            if (buy and lo[i] <= sl) or ((not buy) and hi[i] >= sl):
+                if touch is None:
+                    touch = i
+                _bar = {"open": op[i] if i < len(op) else None, "high": hi[i], "low": lo[i], "close": cl[i]}
+                if _blk("buy" if buy else "sell", _bar, cl[i - 1] if i > 0 else None):
+                    continue                        # ★ 2026-12-02（Codex 第 7 輪）：一價鎖死無法成交，與結算一樣順延到可成交日
+                hit = i; break
+        if touch is not None and hit is not None and touch != hit:
+            tags.append(("一價鎖死順延", f"{ds[touch]} 觸及停損 {sl} 但一價鎖死無法成交，順延到 {ds[hit]} 才出場"))
         if hit is not None:
             o = op[hit] if hit < len(op) else None
-            if o and ((buy and o < sl) or ((not buy) and o > sl)):
+            _pp = r.get("pnl_pct")
+            if _pp is not None and _pp > 0:
+                # ★ 2026-12-02（Codex 第 3 輪）：觸價日與實際成交不同（例如一價鎖死順延），費後反而獲利 → 照實分開寫
+                tags.append(("觸及停損但費後獲利", f"{ds[hit] if hit < len(ds) else ''} 觸及停損 {sl}；結算成交價 {r.get('close_price')}"
+                                                   f"（可能因一價鎖死順延到可成交日），費後 {_pp:+.2f}%"))
+            elif o and ((buy and o < sl) or ((not buy) and o > sl)):
                 tags.append(("跳空穿越", f"開盤 {o} 已越過停損 {sl}，實際成交較差"))
             # ★ LIVE20：描述觀察事實，不加「進場位置不佳」等因果判斷
-            if hit == idx[0]: tags.append(("隔日即停損", "訊號後第一根 K 棒即觸及停損價"))
+            if (touch if touch is not None else hit) == idx[0]: tags.append(("首根可進場日 K 即觸價", "訊號後第一根可進場的 K 棒即觸及停損價"))
             later = [cl[j] for j in range(hit + 1, len(cl))]
             n_after = len(later)
             if later:
@@ -2509,7 +2537,12 @@ def api_audit():
 @app.route("/api/events")
 def api_events():
     from state_store import store
-    return jsonify({"events": store.get_events(limit=int(request.args.get("limit", 60)))})
+    from execution import relabel_exit_text
+    evs = store.get_events(limit=int(request.args.get("limit", 60)))
+    for e in evs:                                   # 舊紀錄「停利一＋停損」顯示為「停利一＋保本出場」（資料庫原文不改）
+        if e.get("kind") == "result":
+            e["title"] = relabel_exit_text(e.get("title"), e.get("body"))
+    return jsonify({"events": evs})
 
 
 @app.route("/api/world")
@@ -2664,7 +2697,9 @@ def api_autopsy():
     for c in cases:
         for t in c["tags"]: agg[t["tag"]] = agg.get(t["tag"], 0) + 1
     closed = [r for r in rows if r.get("result") not in ("pending", None)]
+    _lp = [float(r["pnl_pct"]) for r in sl if isinstance(r.get("pnl_pct"), (int, float)) and r["pnl_pct"] < 0]
     return jsonify({"cases": cases, "tag_counts": agg, "stop_count": len(sl), "closed_count": len(closed),
+                    "avg_loss_pct": (sum(_lp) / len(_lp)) if _lp else None, "avg_loss_n": len(_lp),
                     "total_signals": len(rows),
                     "note": "樣本偏小時（已結案 < 20 筆）統計僅供參考，不宜據此過度調參。"})
 
@@ -4565,6 +4600,15 @@ def api_instrument(ticker: str):
     try:
         from state_store import store
         history = [s for s in store.get_recent_signals(limit=300, days_back=180) if s.get("ticker") == t]
+        for h in history[:20]:                      # 實際出場日（結算時存在 raw_json；舊紀錄沒有就留空，不拿 closed_at 冒充）
+            if not h.get("exit_date"):
+                try:
+                    _rj = __import__("json").loads(h.get("raw_json") or "{}") or {}
+                    h["exit_date"] = _rj.get("exit_date")
+                    _ee = _rj.get("exit_estimated")
+                    h["exit_estimated"] = ("stale" if _ee is True else _ee) or None
+                except Exception:
+                    h["exit_date"] = None
         out["signal_history"] = history[:20]
         # ★ 2026-11-11 LIVE09：區分「今日新訊號(active)」與「仍在追蹤的既有訊號(tracked，非今日新發但未結案)」。
         # 避免個股頁顯示「無有效訊號」卻在事件/持倉看到此股仍被追蹤的矛盾（active 僅指本日掃描新訊號）。

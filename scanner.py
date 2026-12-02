@@ -1492,19 +1492,41 @@ class TWScanEngine:
                 # 結算，並在事件與通知明講「資料停更」（部位不能永久佔住名額，但也不假裝是正常到期）。
                 import execution as _ex
                 stale_price = False
-                if _ex.staged_open_at_end(sim, gen_date, expire_days):
+                _forced = bool(sim.get("legs")) and bool(sim["legs"][-1].get("estimated"))
+                _est_locked = _forced and sim["legs"][-1].get("estimated") == "locked"   # 有最新行情但一價鎖死無法成交
+                if _est_locked and gen_dt and expire_days:
+                    # ★ 2026-12-02（Codex 第 10 輪）：最後一根鎖死的 K 棒若早於到期日，表示到期時已沒有有效行情 → 歸為資料停更
+                    try:
+                        _last_d = datetime.strptime(str(sim["legs"][-1].get("bar_date") or sim.get("exit_date") or "")[:10], "%Y-%m-%d")
+                        if (_last_d - gen_dt).days < expire_days:
+                            _est_locked = False
+                    except ValueError:
+                        _est_locked = False
+                if _ex.staged_open_at_end(sim, gen_date, expire_days) or _forced:
+                    # ★ 2026-12-02（Codex 第 8 輪）：到期當根仍一價鎖死，模擬器以該根收盤補估算腿——同樣先等下一根可成交的 K 棒
                     if _age_days < expire_days + self._STALE_PRICE_GRACE_DAYS:
-                        logger.info(f"_resolve_pending_signals: {ticker} 已到期但尚無到期日之後的 K 棒，暫不結算（等待新資料）")
+                        logger.info(f"_resolve_pending_signals: {ticker} 已到期但"
+                                    + ("最後一根 K 棒一價鎖死無法成交" if _est_locked else "尚無到期日之後的 K 棒")
+                                    + "，暫不結算（等待可成交的 K 棒）")
                         continue
-                    stale_price = True
+                    stale_price = "locked" if _est_locked else "stale"
                 result, close_price, pnl, pnl_pct = sim["result"], sim["exit_price"], sim["pnl"], sim["pnl_pct"]
-                store.update_signal_result(sig["id"], result, close_price, pnl, pnl_pct)
+                if not store.update_signal_result(sig["id"], result, close_price, pnl, pnl_pct, exit_date=sim.get("exit_date"),
+                                                  exit_estimated=stale_price):
+                    # 另一個實例已先結案（或寫入失敗）：不重複記虧損、不發事件與通知（Codex 第 5 輪）
+                    logger.info(f"_resolve_pending_signals: {ticker} 已由其他實例結案或寫入失敗，略過通知")
+                    continue
                 if pnl < 0:
                     from risk_manager import record_signal_loss
                     record_signal_loss(pnl)
                 resolved += 1
-                _legs_zh = "＋".join({"tp1": "停利一", "tp2": "停利二", "tp3": "停利三", "stop": "停損", "expired": "逾期"}.get(l["stage"], l["stage"]) for l in sim["legs"])
-                if stale_price:
+                # 目標之後的停損段＝保本／移動停損，不寫成「停損」；觸發價與成交價分開寫（使用者 12/02、Codex 第 3 輪）
+                _legs_zh = _ex.leg_labels(sim["legs"], entry=entry, sl=sl, tp1=sig.get("tp1"))
+                if result == "sl" and pnl > 0:
+                    _legs_zh += "（費後淨獲利）"            # 例如一價鎖死、隔日以高於進場價成交
+                if stale_price == "locked":
+                    _legs_zh += "（一價鎖死無法成交：寬限期滿，以最後收盤價估算結算）"
+                elif stale_price:
                     _legs_zh += "（資料停更：以最後可得收盤價結算，非到期日價格）"
                 try:
                     store.add_event("result", f"{sig.get('name','')}（{sig.get('code','')}）{_legs_zh}",
@@ -1513,11 +1535,11 @@ class TWScanEngine:
                     pass
                 try:
                     from telegram_bot import send_alert
-                    _icon = "🔴" if result == "sl" else ("🎯" if result == "tp3" else "✅")
+                    _icon = "🔴" if pnl < 0 else ("🎯" if result == "tp3" else "✅")   # 圖示依實際損益，不依出場代碼
                     send_alert(
                         f"{sig.get('name','')}（{sig.get('code','')}）{_icon} 分批出場：{_legs_zh}\n"
                         f"均價 {close_price:.2f}｜損益合計 {pnl:+,.0f} 元（{pnl_pct:+.1f}%）",
-                        "warning" if result == "sl" else "info",
+                        "warning" if pnl < 0 else "info",
                     )
                 except Exception as e:
                     logger.warning(f"_resolve_pending_signals 通知失敗 {sig.get('id')}: {e}")

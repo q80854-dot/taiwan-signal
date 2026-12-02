@@ -5,7 +5,7 @@ finmind_data.stock_pack() 某個區塊抓不到（FinMind 額度用完、暫停�
 或「資料庫裡每天從官方累積的歷史」補上同一個區塊。原則：
 - 只用官方來源；欄位對照都以 2026-12-02 實際回應確認過（見各函式說明）。
 - 官方只有最新一期的就只給最新一期，並標 fallback="official"、cumulative 等口徑，前端照實標示，不冒充歷史走勢。
-- 官方也沒有（例如個股逐日借券成交、當沖成交比）就不補，維持空白並說明。
+- 官方也沒有（例如個股逐日借券成交、當沖成交比：官方 OpenAPI 沒有同口徑的逐股資料）就不補，維持空白並說明。
 - 單位一律換成與 FinMind 區塊相同：金額「元」（官方財報是千元 ×1000）、張數「張」（官方是股 ÷1000）。
 - 只供個股研究頁顯示；不寫入任何掃描、評分、影子追蹤用的資料表。
 """
@@ -34,11 +34,11 @@ def _num(v) -> Optional[float]:
         return None
 
 
-def _get_list(url: str, tries: int = 2):
+def _get_list(url: str, tries: int = 2, timeout=(5, 25)):
     last = None
     for i in range(tries):
         try:
-            r = requests.get(url, headers=HEADERS, timeout=(5, 25))
+            r = requests.get(url, headers=HEADERS, timeout=timeout)
             if r.status_code == 200:
                 j = r.json()
                 if isinstance(j, list) and j and isinstance(j[0], dict):
@@ -323,7 +323,197 @@ def dividend(code: str) -> Optional[Dict]:
             "source": "證交所 OpenAPI 股利分派（今年董事會決議；不含過去年度）", "recent_only": True, "stale": False, "error": None}
 
 
-FALLBACKS = {"income": income, "balance": balance, "revenue": revenue, "dividend": dividend}
+# ───────── 估值、融資融券、外資持股（★ 2026-12-02 #67：FinMind 額度不足時的官方補位）─────────
+# 官方 OpenAPI 只有「最新一期」：只給當期數值、標 recent_only，不產生近一年區間／百分位，也不湊 5 日變化。
+# 欄位以 2026-12-02 實際回應確認：
+#   證交所 BWIBBU_ALL：Date(民國)／Code／PEratio／DividendYield／PBratio
+#   櫃買 tpex_mainboard_peratio_analysis：Date／SecuritiesCompanyCode／PriceEarningRatio／YieldRatio／PriceBookRatio
+#   證交所 MI_MARGN：股票代號／融資今日餘額／融資前日餘額／融資限額／融券今日餘額／融券前日餘額（單位：張；未附日期）
+#   櫃買 tpex_mainboard_margin_balance：Date／MarginPurchaseBalance(PreviousDay)／MarginPurchaseQuota／ShortSaleBalance(PreviousDay)（張）
+#   外資持股：company_info（證交所 MI_QFIIS／櫃買 tpex_3insti_qfii），只採官方來源
+_TWSE_BWIBBU = "https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL"
+_TPEX_PER = "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_peratio_analysis"
+_TWSE_MARGN = "https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN"
+_TPEX_MARGN = "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_margin_balance"
+_LATEST_TTL = 30 * 60
+# ★ 2026-12-02（Codex 第 7 輪）：補位只在個股研究頁的請求裡執行，官方端點逾時不能久占查詢名額：
+# 短逾時、不重試；失敗結果共用 2 分鐘（並行請求不重複等待）
+_FAST_TIMEOUT = (4, 8)
+_FAIL_TTL = 120
+
+
+def _roc_iso(v) -> Optional[str]:
+    """民國日期 1151201 → 2026-12-01；格式不對回 None（不猜日期）。"""
+    v = str(v or "").strip()
+    if v.isdigit() and len(v) == 7:
+        return f"{int(v[:3]) + 1911}-{v[3:5]}-{v[5:]}"
+    return None
+
+
+def _pos(v) -> Optional[float]:
+    return v if v is not None and v > 0 else None
+
+
+def _valuation_map() -> Dict[str, Dict]:
+    out: Dict[str, Dict] = {}
+    for url, ck, pe, yl, pb, src in ((_TWSE_BWIBBU, "Code", "PEratio", "DividendYield", "PBratio", "證交所 OpenAPI BWIBBU_ALL"),
+                                     (_TPEX_PER, "SecuritiesCompanyCode", "PriceEarningRatio", "YieldRatio", "PriceBookRatio",
+                                      "櫃買中心 OpenAPI 本益比分析")):
+        try:
+            for r in _get_list(url, tries=1, timeout=_FAST_TIMEOUT):
+                c = str(r.get(ck) or "").strip()
+                d = _roc_iso(r.get("Date"))
+                if not c or not d:
+                    continue                      # 沒有日期的列不採用（無法標示資料日）
+                out.setdefault(c, {"date": d, "pe": _pos(_num(r.get(pe))), "pb": _pos(_num(r.get(pb))),
+                                   "yield": _num(r.get(yl)), "source": src})
+        except Exception as e:
+            logger.warning(f"official_pack valuation {src}: {e}")
+    return out
+
+
+_VAL_CACHE: Dict[str, Dict] = {}
+_VAL_LOCK = threading.Lock()
+
+
+def _valuation_latest() -> Dict[str, Dict]:
+    """估值最新一期：只用 30 分鐘內成功抓到的；抓取失敗不沿用舊資料（舊值不能標成「最新一期」，Codex PR #289 審查）。"""
+    c = _VAL_CACHE.get("v")
+    if c and time.time() - c["at"] < _LATEST_TTL:
+        return c["data"]
+    if time.time() - _VAL_CACHE.get("fail_at", 0) < _FAIL_TTL:
+        return {}                                    # 剛失敗過：不再等待
+    if not _VAL_LOCK.acquire(blocking=False):        # 已有請求在重抓：這次直接略過，不排隊等待（Codex 第 8 輪）
+        return {}
+    try:
+        c = _VAL_CACHE.get("v")
+        if c and time.time() - c["at"] < _LATEST_TTL:
+            return c["data"]
+        if time.time() - _VAL_CACHE.get("fail_at", 0) < _FAIL_TTL:
+            return {}
+        data = _valuation_map()
+        if data:
+            _VAL_CACHE["v"] = {"at": time.time(), "data": data}
+        else:
+            _VAL_CACHE["fail_at"] = time.time()
+        return data
+    finally:
+        _VAL_LOCK.release()
+
+
+def valuation(code: str) -> Optional[Dict]:
+    x = _valuation_latest().get(code)
+    if not x or (x["pe"] is None and x["pb"] is None):
+        return None
+    return {"ok": True, "fallback": "official", "recent_only": True, "date": x["date"],
+            "per": {"cur": round(x["pe"], 2)} if x["pe"] is not None else None,
+            "pbr": {"cur": round(x["pb"], 2)} if x["pb"] is not None else None,
+            "yield": x["yield"], "n_days": None, "source": x["source"] + "（最新一期，無近一年區間）",
+            "stale": False, "error": None}
+
+
+_MARGIN_CACHE: Dict[str, Dict] = {}
+_MARGIN_LOCK = threading.Lock()
+
+
+def _margin_rows(market: str) -> Dict[str, Dict]:
+    """單一市場最新一期融資融券。證交所 MI_MARGN 不附日期 → date=None；為避免把舊資料當成最新，
+    這份不沿用失敗前的舊快取（只用 30 分鐘內成功抓到的）。"""
+    c = _MARGIN_CACHE.get(market)
+    if c and time.time() - c["at"] < _LATEST_TTL:
+        return c["data"]
+    if time.time() - _MARGIN_CACHE.get("fail_" + market, {}).get("at", 0) < _FAIL_TTL:
+        return {}
+    if not _MARGIN_LOCK.acquire(blocking=False):     # 已有請求在重抓：略過，不排隊等待
+        return {}
+    try:
+        c = _MARGIN_CACHE.get(market)
+        if c and time.time() - c["at"] < _LATEST_TTL:
+            return c["data"]
+        if time.time() - _MARGIN_CACHE.get("fail_" + market, {}).get("at", 0) < _FAIL_TTL:
+            return {}
+        out = _margin_fetch(market)
+        if not out:
+            _MARGIN_CACHE["fail_" + market] = {"at": time.time()}
+        return out
+    finally:
+        _MARGIN_LOCK.release()
+
+
+def _margin_fetch(market: str) -> Dict[str, Dict]:
+    now = time.time()
+    out: Dict[str, Dict] = {}
+    try:
+        if market == "TSE":
+            for r in _get_list(_TWSE_MARGN, tries=1, timeout=_FAST_TIMEOUT):
+                code = str(r.get("股票代號") or "").strip()
+                mb, mp = _num(r.get("融資今日餘額")), _num(r.get("融資前日餘額"))
+                sb, sp = _num(r.get("融券今日餘額")), _num(r.get("融券前日餘額"))
+                if code and mb is not None and sb is not None:
+                    out[code] = {"date": None, "mb": mb, "mp": mp, "sb": sb, "sp": sp, "lim": _num(r.get("融資限額")),
+                                 "source": "證交所 OpenAPI MI_MARGN（最新一期，官方未附日期）"}
+        else:
+            for r in _get_list(_TPEX_MARGN, tries=1, timeout=_FAST_TIMEOUT):
+                code = str(r.get("SecuritiesCompanyCode") or "").strip()
+                mb, mp = _num(r.get("MarginPurchaseBalance")), _num(r.get("MarginPurchaseBalancePreviousDay"))
+                sb, sp = _num(r.get("ShortSaleBalance")), _num(r.get("ShortSaleBalancePreviousDay"))
+                d = _roc_iso(r.get("Date"))
+                if code and d and mb is not None and sb is not None:
+                    out[code] = {"date": d, "mb": mb, "mp": mp, "sb": sb, "sp": sp, "lim": _num(r.get("MarginPurchaseQuota")),
+                                 "source": "櫃買中心 OpenAPI 融資融券餘額（最新一期）"}
+    except Exception as e:
+        logger.warning(f"official_pack margin {market}: {e}")
+    if out:
+        _MARGIN_CACHE[market] = {"at": now, "data": out}
+    return out
+
+
+def margin(code: str, market: Optional[str] = None) -> Optional[Dict]:
+    x = None
+    for mk in (("TSE", "OTC") if market != "OTC" else ("OTC",)):
+        if market == "TSE" and mk == "OTC":
+            break
+        x = _margin_rows(mk).get(code)
+        if x:
+            break
+    if not x:
+        return None
+    mb, sb = int(x["mb"]), int(x["sb"])
+    last = {"date": x["date"], "margin": mb, "short": sb,
+            "margin_chg": int(mb - x["mp"]) if x["mp"] is not None else None,
+            "short_chg": int(sb - x["sp"]) if x["sp"] is not None else None,
+            "ratio": round(sb / mb * 100, 1) if mb else None,
+            "margin_limit": int(x["lim"]) if x["lim"] else None}
+    out = {"ok": True, "fallback": "official", "recent_only": True, "date": x["date"], "days": [last], "latest": last,
+           "source": x["source"], "stale": False, "error": None}
+    if last["margin_limit"]:
+        out["margin_use_pct"] = round(mb / last["margin_limit"] * 100, 1)
+    return out
+
+
+def foreign_hold(code: str) -> Optional[Dict]:
+    try:
+        import company_info
+        # ★ 2026-12-02（Codex 第 8 輪）：補位只讀已在有效期內的外資持股快取，不在研究請求裡觸發（可能很慢的）官方抓取
+        ent = company_info._cache.get("qfiis") or {}
+        fresh = ent.get("data") if (time.time() - ent.get("at", 0) < company_info._TTL) else None
+        x = (fresh or {}).get(str(code).strip()) if isinstance(fresh, dict) else None
+    except Exception as e:
+        logger.warning(f"official_pack foreign_hold {code}: {e}")
+        return None
+    if not x or x.get("source") == "finmind" or x.get("ratio") is None or x.get("stale"):
+        return None                                 # 只採官方來源；抓取失敗沿用的舊快取（stale）不當成最新一期
+    d8 = str(x.get("date") or "")
+    d = f"{d8[:4]}-{d8[4:6]}-{d8[6:8]}" if d8.isdigit() and len(d8) == 8 else None
+    if not d:
+        return None                                 # 沒有日期就不補（無法標示資料日）
+    last = {"date": d, "ratio": round(float(x["ratio"]), 2), "limit": x.get("ceiling")}
+    return {"ok": True, "fallback": "official", "recent_only": True, "date": d, "latest": last, "days": [last],
+            "source": "證交所 MI_QFIIS／櫃買 tpex_3insti_qfii（最新一期）", "stale": False, "error": None}
+
+
+FALLBACKS = {"income": income, "balance": balance, "revenue": revenue, "dividend": dividend,
+             "valuation": valuation, "foreign_hold": foreign_hold}
 
 
 def fill(code: str, out: Dict, market: Optional[str] = None) -> List[str]:
@@ -342,6 +532,17 @@ def fill(code: str, out: Dict, market: Optional[str] = None) -> List[str]:
             v["primary_error"] = sec.get("error")
             out[name] = v
             filled.append(name)
+    sec = out.get("margin") or {}
+    if not sec.get("ok") and not sec.get("na"):
+        try:
+            v = margin(code, market)
+        except Exception as e:
+            logger.warning(f"official_pack fill margin {code}: {e}")
+            v = None
+        if v:
+            v["primary_error"] = sec.get("error")
+            out["margin"] = v
+            filled.append("margin")
     sec = out.get("chips") or {}
     if not sec.get("ok") and not sec.get("na"):
         try:

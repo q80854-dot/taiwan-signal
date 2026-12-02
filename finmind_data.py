@@ -1086,15 +1086,18 @@ def insights(p: Dict) -> List[Dict]:
     if m.get("ok"):
         la = m["latest"]
         if la.get("ratio") is not None and la["ratio"] >= 15:
-            add("warn", f"券資比 {la['ratio']}%，空方部位偏高，若股價轉強有軋空可能，反之表示市場看空意願強。")
+            _w = ("（官方最新一期，" + (m.get("date") or "官方未附日期") + "）") if m.get("fallback") == "official" else ""
+            add("warn", f"券資比 {la['ratio']}%{_w}，空方部位偏高，若股價轉強有軋空可能，反之表示市場看空意願強。")
         if la.get("margin_chg") is not None and m["days"] and len(m["days"]) >= 5:
             tot = sum(x["margin_chg"] or 0 for x in m["days"][-5:])
             if tot > 0 and (((p.get("chips") or {}).get("sum5") or {}).get("total") or 0) < 0:
                 add("warn", f"融資近 5 日增加 {tot:,} 張、但法人同期賣超：籌碼由散戶承接，較不穩。")
         if m.get("margin_use_pct") and m["margin_use_pct"] >= 60:
-            add("warn", f"融資使用率 {m['margin_use_pct']}%，偏高，下跌時可能引發斷頭賣壓。")
+            _when = (f"（官方最新一期，{m.get('date')}）" if m.get("date") else "（官方最新一期，官方未附日期）") \
+                if m.get("fallback") == "official" else (f"（{m.get('date')}）" if m.get("date") else "")
+            add("warn", f"融資使用率 {m['margin_use_pct']}%{_when}，偏高，下跌時可能引發斷頭賣壓。")
     v = p.get("valuation") or {}
-    if v.get("ok") and v.get("per"):
+    if v.get("ok") and v.get("per") and v["per"].get("pctile") is not None:   # 官方補位只有當期值，沒有近一年位置
         pe = v["per"]
         pos = "偏高" if pe["pctile"] >= 80 else "偏低" if pe["pctile"] <= 20 else "中間區間"
         add("warn" if pe["pctile"] >= 80 else "good" if pe["pctile"] <= 20 else "info",

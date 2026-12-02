@@ -250,6 +250,7 @@ class StagedPosition:
         # 這根不產生任何成交，停損與到期都順延到下一根可成交的 K 棒。
         locked = exit_blocked_by_limit(self.direction, b, self.prev_close)
         self.prev_close = b.get("close") or self.prev_close
+        self.last_bar_locked = bool(locked)          # 最後一根是否鎖死（估算腿的原因）
         if locked:
             self.locked_bars = getattr(self, "locked_bars", 0) + 1
             return []
@@ -294,6 +295,71 @@ class StagedPosition:
         return tp_hits[-1] if tp_hits else ("sl" if any(l["stage"] == "stop" for l in self.legs) else "expired")
 
 
+def leg_labels(legs, entry=None, sl=None, tp1=None) -> str:
+    """★ 2026-12-02（使用者：「報酬賺 1.2% 卻寫停損，應該是停利吧？停利停損要搞清楚」）：
+    分批出場各段的中文名稱。依 StagedPosition 狀態機：達目標 1 後剩餘部位的停損移到成本價（保本），
+    達目標 2 後移到目標 1（鎖利）。停損段一定是最後一段（一次出清剩餘股數）。
+    名稱說的是「觸發的是哪一條停損線」；實際成交價可能因跳空或一價鎖死而不同，所以給了價位就把
+    「觸發價」與「成交價」分開寫，不把觸發價當成交價（Codex PR #289 第 3 輪）。"""
+    def _px(v):
+        try:
+            return f"{float(v):g}"
+        except Exception:
+            return None
+
+    out, hit = [], set()
+    for l in legs or []:
+        st = l.get("stage")
+        if st in ("tp1", "tp2", "tp3"):
+            hit.add(st)
+            out.append({"tp1": "停利一", "tp2": "停利二", "tp3": "停利三"}[st])
+        elif st == "stop":
+            if "tp2" in hit:
+                name, trig = "觸及移動停損（停損已移至目標 1）", tp1
+            elif "tp1" in hit:
+                name, trig = "觸及保本停損（停損已移至成本價）", entry
+            else:
+                name, trig = "停損", sl
+            px, tp = _px(l.get("price")), _px(trig)
+            if px and tp and px != tp:
+                name += f"（觸發 {tp}，實際成交 {px}）"
+            elif px:
+                name += f"（成交 {px}）"
+            out.append(name)
+        elif st == "expired":
+            out.append("逾期")
+        else:
+            out.append(str(st))
+    return "＋".join(out)
+
+
+def relabel_exit_text(text, body=None):
+    """事件紀錄的舊文字（2026-12-02 以前寫成「停利一＋停損」）顯示時改成正確名稱；資料庫原文不改（稽核）。
+    狀態機裡停損段一定是最後一段，所以「停利一＋停損」的停損段觸發的必定是移到成本價的停損線；
+    舊事件沒有各段成交價，只說觸發的是哪條線，不推斷成交價。
+    只寫「停損」但內文損益合計為正（例如一價鎖死後隔日才成交）→ 補「費後淨獲利」，不讓標題與數字矛盾。"""
+    if not isinstance(text, str) or "停損" not in text:
+        return text
+    if "停利一＋停利二＋停損" in text:
+        return text.replace("停利一＋停利二＋停損", "停利一＋停利二＋觸及移動停損（停損已移至目標 1）")
+    if "停利一＋停損" in text:
+        return text.replace("停利一＋停損", "停利一＋觸及保本停損（停損已移至成本價）")
+    import re
+    b = str(body or "")
+    m = re.search(r"合計\s*([+-]?[\d,]+(?:\.\d+)?)\s*元", b)      # 先看金額（百分比四捨五入後可能是 +0.0%）
+    if m:
+        try:
+            amt = float(m.group(1).replace(",", ""))
+        except ValueError:
+            amt = None
+    else:
+        m2 = re.search(r"（([+-]?\d+(?:\.\d+)?)%）", b)
+        amt = float(m2.group(1)) if m2 else None
+    if amt is not None and amt > 0 and "淨獲利" not in text:
+        return text + "（費後淨獲利）"
+    return text
+
+
 def simulate_staged_exit(bars, entry, sl, tp1, tp2, tp3, direction, shares, gen_date, pnl_fn,
                          expire_days=None, prev_close=None):
     """分批出場模擬器（2026-11-08，Phase 1：backtester 與此共用同一實作）。
@@ -322,6 +388,9 @@ def simulate_staged_exit(bars, entry, sl, tp1, tp2, tp3, direction, shares, gen_
         _valid = [b for b in bars if bar_ok(b)]
         if _valid:
             pos.force_close(_valid[-1])     # 以最後一根「有效」K 棒收盤暫估，不用 NaN
+            if pos.legs:
+                # ★ 2026-12-02（Codex 第 8、9 輪）：資料用盡補的估算腿，並記原因：最後一根一價鎖死＝"locked"，否則＝"data_end"
+                pos.legs[-1]['estimated'] = "locked" if getattr(pos, "last_bar_locked", False) else "data_end"
     legs, exit_date = pos.legs, pos.exit_date
     if not legs:
         return None
