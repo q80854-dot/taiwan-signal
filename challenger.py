@@ -96,6 +96,32 @@ def latest_trading_date() -> str:
         return d.isoformat()
 
 
+CUTOFF_HM = (8, 30)   # 下一交易日 08:30（台北）前收件；與正式訊號 08:20 定案同一時點附近、早於 09:00 開盤
+
+
+def _now():
+    return datetime.now(TPE)
+
+
+def submit_cutoff(asof: str) -> datetime:
+    """asof_bar_date 之後第一個交易日的 08:30（台北）。休市日以 freshness.is_trading_day 判斷（含國定假日／颱風）。"""
+    d = datetime.strptime(asof, "%Y-%m-%d").replace(tzinfo=TPE) + timedelta(days=1)
+    try:
+        from freshness import is_trading_day
+    except Exception:
+        def is_trading_day(x):
+            return x.weekday() < 5
+    for _ in range(15):
+        try:
+            if is_trading_day(d):
+                break
+        except Exception:
+            if d.weekday() < 5:
+                break
+        d += timedelta(days=1)
+    return d.replace(hour=CUTOFF_HM[0], minute=CUTOFF_HM[1], second=0, microsecond=0)
+
+
 def validate(payload, latest_date=None, ref_close=None):
     """payload → (accepted_rows, rejected[{index, ticker, reason}], error or None)。
     ref_close(ticker) → 官方收盤價或 None，用來擋價位明顯不合理（偏離 ±15% 以上）的資料。"""
@@ -113,6 +139,12 @@ def validate(payload, latest_date=None, ref_close=None):
     except ValueError:
         return [], [], "asof_bar_date 必須是 YYYY-MM-DD"
     latest = latest_date or latest_trading_date()
+    cutoff = submit_cutoff(asof)
+    if _now() >= cutoff:
+        # ★ 2026-12-02 Codex 審查 [25]：候選以「下一交易日開盤」成交結算，必須在開盤前送達；
+        # 否則官方日行情尚未更新的盤中時段，可能已看到當天走勢才補上傳（事後選股）。
+        return [], [], (f"已超過收件截止 {cutoff.strftime('%Y-%m-%d %H:%M')}（台北）：asof_bar_date {asof} 的候選"
+                        "須在下一交易日開盤前送達，整批拒收")
     if asof != latest:
         return [], [], (f"asof_bar_date {asof} 不是平台最新交易日 {latest}："
                         + ("資料過期，整批拒收（不把舊資料當今天）" if asof < latest else "日期在未來，整批拒收"))
@@ -175,14 +207,14 @@ def save(rows) -> dict:
     ins = dup = 0
     with store._conn() as conn:
         for r in rows:
-            ex = conn.execute("SELECT 1 FROM challenger_signals WHERE strategy=? AND bar_date=? AND ticker=?",
-                              (r["strategy"], r["bar_date"], r["ticker"])).fetchone()
-            if ex:
+            # ★ 2026-12-02 Codex 審查 [29]：原本「先查再插」在同批併發重送時會撞唯一鍵 → 500。
+            # 改由資料庫原子處理（SQLite ≥3.24／Postgres 都支援 ON CONFLICT DO NOTHING），以影響列數判斷是否重複。
+            cur = conn.execute(f"INSERT INTO challenger_signals ({','.join(cols)}) VALUES ({','.join('?' * len(cols))}) "
+                               "ON CONFLICT (strategy, bar_date, ticker) DO NOTHING", tuple(r[c] for c in cols))
+            if getattr(cur, "rowcount", 1) == 0:
                 dup += 1
-                continue
-            conn.execute(f"INSERT INTO challenger_signals ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
-                         tuple(r[c] for c in cols))
-            ins += 1
+            else:
+                ins += 1
     return {"inserted": ins, "duplicate": dup}
 
 
@@ -320,5 +352,13 @@ def export_csv(strategy=None):
     if rows:
         w = csv.DictWriter(buf, fieldnames=list(rows[0].keys()))
         w.writeheader()
-        w.writerows(rows)
+        w.writerows([{k: _csv_safe(v) for k, v in r.items()} for r in rows])
     return buf.getvalue(), len(rows)
+
+
+def _csv_safe(v):
+    """★ 2026-12-02 Codex 審查 [30]：上傳者可控的文字（reason、name、features）若以 = + - @ 或 Tab／CR 開頭，
+    用試算表開啟時會被當成公式執行。文字欄前面加單引號使其成為純文字；數字欄位不動。"""
+    if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + v
+    return v

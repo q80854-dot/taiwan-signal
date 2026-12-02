@@ -903,11 +903,15 @@ def handle_update(update: Dict) -> Optional[str]:
         )
     return None
 
-def set_webhook(webhook_url: str) -> bool:
+def set_webhook(webhook_url: str, secret_token: str = "") -> bool:
+    """secret_token：Telegram 之後每次呼叫都會帶 X-Telegram-Bot-Api-Secret-Token 標頭，由 app 端驗證。"""
     try:
+        body = {"url": webhook_url}
+        if secret_token:
+            body["secret_token"] = secret_token
         r = requests.post(
             f"{BASE_URL}/setWebhook",
-            json={"url": webhook_url},
+            json=body,
             timeout=15,
         )
         if r.status_code == 200 and r.json().get("ok"):
