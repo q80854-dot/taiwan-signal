@@ -1513,7 +1513,7 @@ def screen_universe(filters: Dict) -> List[Dict]:
     ★ 修正：2026-09-29——改用不設門檻的 build_full_universe()，查詢範圍涵蓋
     全部上市＋上櫃股票，不再受 build_universe() 的200張成交量門檻限制。"""
     universe = build_live_universe()
-    q = (filters.get("q") or "").strip().lower()
+    q = _norm_q(filters.get("q") or "")
     sector = filters.get("sector") or ""
     size_cat = filters.get("size_cat") or ""
     min_price = filters.get("min_price"); max_price = filters.get("max_price")
@@ -1521,7 +1521,7 @@ def screen_universe(filters: Dict) -> List[Dict]:
     min_vol = filters.get("min_volume_lots")
     out = []
     for s in universe:
-        if q and q not in s.get("code","").lower() and q not in s.get("name","").lower(): continue
+        if q and _match_rank(q, s) is None: continue
         if sector and s.get("sector") != sector: continue
         if size_cat and s.get("size_cat") != size_cat: continue
         if min_price is not None and s.get("close",0) < min_price: continue
@@ -1531,4 +1531,43 @@ def screen_universe(filters: Dict) -> List[Dict]:
         if max_chg is not None and (cp is None or cp > max_chg): continue
         if min_vol is not None and s.get("volume_lots",0) < min_vol: continue
         out.append(s)
+    if q:
+        out.sort(key=lambda s: (_match_rank(q, s), -(s.get("volume_lots") or 0)))
     return out
+
+
+_FW = str.maketrans("０１２３４５６７８９ＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐｑｒｓｔｕｖｗｘｙｚ－",
+                    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-")
+
+
+def _norm_q(x: str) -> str:
+    """★ 2026-12-02（使用者回報「搜尋安泰銀第一次報錯、要打中文名才找得到」）：搜尋字串正規化——
+    全形→半形、去空白與「.TW／.TWO」、臺→台、轉小寫。"""
+    x = str(x or "").translate(_FW).replace("臺", "台").replace(" ", "").replace("\u3000", "").strip().lower()
+    for suf in (".two", ".tw"):
+        if x.endswith(suf):
+            x = x[: -len(suf)]
+    return x
+
+
+def _match_rank(q: str, s: Dict):
+    """比對名次（越小越前面），不符合回 None：
+    0 代號完全相同／1 名稱完全相同／2 代號開頭／3 名稱開頭／4 名稱包含／
+    5 輸入比名稱長但以名稱開頭（例：「安泰銀行」→ 安泰銀、「台積電公司」→ 台積電；至少 2 字）。"""
+    code = str(s.get("code") or "").lower()
+    name = str(s.get("name") or "").replace("臺", "台").replace(" ", "").lower()
+    if not q:
+        return 0
+    if q == code:
+        return 0
+    if q == name:
+        return 1
+    if code.startswith(q):
+        return 2
+    if name.startswith(q):
+        return 3
+    if q in name:
+        return 4
+    if len(name) >= 2 and q.startswith(name):
+        return 5
+    return None

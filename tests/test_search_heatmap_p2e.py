@@ -27,7 +27,7 @@ def test_b08_search_function_pages_grouped():
     assert "GS_PAGES" in s and "function gsPages" in s and "function gsGo" in s
     assert "gs-grp" in s and "功能頁" in s and "股票" in s        # 分組標頭
     assert "classList.contains('is-owner')" in s                  # 站主頁過濾
-    assert "找不到符合的股票或功能頁" in s                         # 空狀態涵蓋兩類
+    assert "找不到「" in s and "可以輸入代號" in s                 # 空狀態：白話說明怎麼搜（2026-12-02 改寫）
 
 
 def test_b08_ctrlk_shortcut_no_conflict():
