@@ -27,7 +27,7 @@ var os=/iPhone|iPod/.test(ua)?'ios':(/iPad/.test(ua)||((/Mac/.test(plat)||/Macin
 var br=/SamsungBrowser/.test(ua)?'samsung':/Edg\//.test(ua)?'edge':/CriOS|Chrome\//.test(ua)?'chrome':/FxiOS|Firefox\//.test(ua)?'firefox':/Safari\//.test(ua)?'safari':'other';
 d.classList.add('os-'+os);
 var mm=function(q){try{return matchMedia(q).matches;}catch(e){return false;}};
-var dev=window.__dev={os:os,br:br,manual:(vm==='mobile'||vm==='desktop')?vm:''};
+var dev=window.__dev={os:os,br:br,manual:(vm==='mobile'||vm==='desktop')?vm:''};/* 安全區（瀏海／動態島／Home 指示條）：只有手機（短邊 <600px 的觸控裝置）才讓畫面延伸到螢幕邊緣（viewport-fit=cover），手機版的頂欄、底欄、側欄、搜尋面板都已預留 env(safe-area-inset-*)；平板與電腦維持瀏覽器預設，避免被系統列擋住。 */try{var sm=Math.min(screen.width||9999,screen.height||9999);if(touch&&sm<600){var vp=document.querySelector('meta[name=viewport]');if(vp&&vp.content.indexOf('viewport-fit')<0)vp.setAttribute('content',vp.content+',viewport-fit=cover');d.classList.add('vp-cover');dev.cover=1;}}catch(e){}
 function geo(){
   var w=window.innerWidth,h=window.innerHeight,coarse=mm('(pointer:coarse)')||(!mm('(hover:hover)')&&touch);
   var land=w>h,shortLand=coarse&&land&&h<500&&w<=1100;
@@ -2825,6 +2825,13 @@ html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
 .c7-ev .o-cc,#c7 .o-dark .o-cc{font-size:11px;height:auto;min-height:18px}
 .o-mk .ft{font-size:11px;line-height:14px}
 .c9-exl>span>*{white-space:normal;overflow-wrap:anywhere;min-width:0}
+/* 安全區：只在 viewport-fit=cover 的手機上生效（html.vp-cover），其他裝置 env() 為 0、不影響 */
+html.vp-cover.force-mobile .gs.m-open,html.vp-cover:not(.force-desktop) .gs.m-open{top:calc(52px + env(safe-area-inset-top,0px))}
+html.vp-cover .top{padding-left:max(10px,env(safe-area-inset-left,0px))!important;padding-right:max(10px,env(safe-area-inset-right,0px))!important}
+html.vp-cover .tabbar{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+html.vp-cover .content{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+html.vp-cover .side{padding-left:env(safe-area-inset-left,0px)}
+html.vp-cover.force-mobile .side{padding-bottom:20px!important}   /* 底部安全區只由 .sfoot 負責一次（原本兩處各加一次） */
 @media (pointer:coarse){
   .x6-ctb{height:auto;min-height:44px}
   .c9-exl>span{min-height:44px;align-items:center;padding:8px 0}

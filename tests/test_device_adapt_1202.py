@@ -32,3 +32,10 @@ def test_device_info_panel_and_feedback():
     import json
     assert json.loads(feedback._clean_ctx({"dev": "系統：iPhone" + "x" * 1000}))["dev"].startswith("系統：iPhone")
     assert len(json.loads(feedback._clean_ctx({"dev": "x" * 1000}))["dev"]) == 600
+
+
+def test_safe_area_cover_only_on_phones():
+    assert "if(touch&&sm<600)" in HEAD and "viewport-fit=cover" in HEAD and "d.classList.add('vp-cover')" in HEAD
+    assert ".gs.m-open{top:calc(52px + env(safe-area-inset-top,0px))}" in SRC        # 搜尋面板避開動態島
+    assert "html.vp-cover .top{padding-left:max(10px,env(safe-area-inset-left,0px))" in SRC   # 橫放左右瀏海
+    assert "html.vp-cover.force-mobile .side{padding-bottom:20px!important}" in SRC         # 底部安全區只算一次
