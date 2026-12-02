@@ -7,6 +7,7 @@
 """
 import math
 import random
+import zlib
 
 import pytest
 
@@ -36,7 +37,7 @@ def _fake_returns(tickers, lookback):
         if tk in (_tk("A"), _tk("F")):
             out[tk] = {k: v + (0.0005 if tk == _tk("F") else 0) for k, v in base.items()}
         else:
-            r = random.Random(hash(tk) % 1000)
+            r = random.Random(zlib.crc32(tk.encode()))   # 固定種子：hash() 每個程序隨機，曾讓兩檔報酬相同而被相關性去除（CI 偶發失敗）
             out[tk] = {k: r.gauss(0, 0.02) for k in base}
     return out
 
