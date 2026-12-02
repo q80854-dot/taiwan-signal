@@ -386,6 +386,26 @@ def price_bars(code: str, days: int = 20) -> Tuple[List[Dict], Dict]:
     return bars, res
 
 
+def latest_official_bar(code: str) -> Optional[Dict]:
+    """最近一個交易日的官方日行情（FinMind TaiwanStockPrice＝證交所／櫃買官方，未還原）：收盤、官方漲跌（spread）、
+    開高低、成交張數。與 price_bars(code, 12) 共用同一個快取鍵，不多耗額度。成交為 0 或欄位缺就回 None。
+    ★ 2026-12-02（第三方審查／Codex 根因 3）：給個股頁頁首報價對齊用，不寫入任何掃描用資料。"""
+    try:
+        res = fm_get("TaiwanStockPrice", code, _day(-12))
+        rows = [r for r in res.get("rows") or [] if (_f(r.get("Trading_Volume")) or 0) > 0 and _f(r.get("close"))]
+        if not rows:
+            return None
+        r = max(rows, key=lambda x: str(x.get("date")))
+        c, sp = _f(r.get("close")), _f(r.get("spread"))
+        return {"date": str(r["date"])[:10], "close": c, "change": sp,
+                "change_pct": round(sp / (c - sp) * 100, 2) if sp is not None and c - sp > 0 else None,
+                "open": _f(r.get("open")), "high": _f(r.get("max")), "low": _f(r.get("min")),
+                "volume_lots": int(_f(r.get("Trading_Volume")) // 1000), "stale": bool(res.get("stale"))}
+    except Exception as e:
+        logger.warning("finmind latest_official_bar %s: %s", code, e)
+        return None
+
+
 def newer_bars(code: str, cached_last_date: Optional[str]) -> List[Dict]:
     """快取最後一根之後的新 K 棒（K 線沿用舊資料時用來補上）。"""
     try:

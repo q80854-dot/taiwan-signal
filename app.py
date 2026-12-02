@@ -4093,6 +4093,22 @@ def api_instrument(ticker: str):
     except Exception as e:
         out["quote_error"] = str(e)
     try:
+        # ★ 2026-12-02（第三方審查／Codex 根因 3）：頁首仍停在較舊交易日（例：12/01 2,280），但官方已有較新一天收盤
+        # （12/02 2,310）→ 用官方日行情（未還原）的收盤、官方漲跌、開高低與張數「整組」更新，日期一起換；只影響畫面。
+        _inf = out.get("info") or {}
+        if _inf and not _inf.get("live"):
+            import finmind_data as _fmd
+            _ob = _fmd.latest_official_bar(code)
+            if _ob and _ob["date"] > (_inf.get("quote_date") or "") and not _ob.get("stale"):
+                _inf["official"] = {k: _inf.get(k) for k in ("close", "change_pct", "volume_lots", "quote_date")}
+                _inf.update({"close": _ob["close"], "change": _ob["change"], "change_pct": _ob["change_pct"],
+                             "open": _ob["open"], "high": _ob["high"], "low": _ob["low"],
+                             "volume_lots": _ob["volume_lots"], "quote_date": _ob["date"],
+                             "quote_source": "證交所／櫃買官方日行情（經 FinMind）", "live": False,
+                             "from_master": False, "traded_on_quote_date": True})
+    except Exception as e:
+        logger.warning(f"latest_official_bar {code}: {e}")
+    try:
         from data_fetcher import fetch_ohlcv
         # 5 年長歷史與一年日線互不相依，原本串行（冷快取時合計近 20 秒），改成同時抓。
         _fut_long = _INST_POOL.submit(_long_history, t)

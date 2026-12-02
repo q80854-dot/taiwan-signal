@@ -115,7 +115,9 @@ def _fetch_fugle_index(symbol: str) -> Optional[Dict]:
                 return {"price": round(p,2), "prev": round(pv,2) if pv else round(p,2),
                         "chg": round((p-pv)/pv*100,2) if pv else 0,
                         "chg_pt": round(p-pv,2) if pv else 0,
-                        "source": "fugle"}
+                        "source": "fugle",
+                        # 2026-12-02：附上行情日期（只給畫面對齊用；掃描只讀 price/chg，不受影響）
+                        "date": str(d.get("date") or "")[:10] or None, "prev_known": bool(pv)}
             logger.warning(f"Fugle {symbol}: HTTP 200 但無有效價格欄位 - {r.text[:200]}")
         else:
             logger.warning(f"Fugle {symbol}: HTTP {r.status_code} - {r.text[:200]}")
@@ -217,9 +219,11 @@ def _fetch_twii() -> Optional[Dict]:
                 pv = float(str(prev[-1]).replace(",", ""))
                 if TWII_MIN < p < TWII_MAX:
                     logger.info(f"TWII TWSE: {p:.0f}（{(p-pv)/pv*100:+.2f}%）")
+                    _rd = str(last[0]).strip().split("/")
+                    _dt = (f"{int(_rd[0]) + 1911}-{int(_rd[1]):02d}-{int(_rd[2]):02d}" if len(_rd) == 3 and all(x.isdigit() for x in _rd) else None)
                     return {"price": round(p,2), "prev": round(pv,2),
                             "chg": round((p-pv)/pv*100,2), "chg_pt": round(p-pv,2),
-                            "source": "twse_official"}
+                            "source": "twse_official", "date": _dt}
     except Exception as e:
         logger.warning(f"TWII TWSE method1: {e}")
 
@@ -255,9 +259,13 @@ def _fetch_twii() -> Optional[Dict]:
                     pv = float(close_col.iloc[-2])
                     if TWII_MIN < p < TWII_MAX:
                         logger.info(f"TWII yfinance({period}): {p:.0f}")
+                        try:
+                            _dt = h.index[-1].strftime("%Y-%m-%d")
+                        except Exception:
+                            _dt = None
                         return {"price": round(p,2), "prev": round(pv,2),
                                 "chg": round((p-pv)/pv*100,2), "chg_pt": round(p-pv,2),
-                                "source": f"yfinance_{period}"}
+                                "source": f"yfinance_{period}", "date": _dt}
                 time.sleep(0.3)
             except Exception as e:
                 logger.warning(f"TWII yfinance {period}: {e}")
