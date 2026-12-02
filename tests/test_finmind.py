@@ -81,7 +81,8 @@ def test_news_parse(monkeypatch):
     rows = [{"date": "2026-10-10", "title": "台積電法說會", "source": "鉅亨網", "link": "http://a"},
             {"date": "2026-10-11", "title": "外資調高目標價", "source": "工商", "link": "http://b"},
             {"date": "2026-10-09", "title": "", "source": "x", "link": "http://c"}]
-    monkeypatch.setattr(FM, "_fetch_ok", lambda ds, cid, start: (rows, True))
+    import finmind_data   # 2026-12-02：新聞改由 finmind_data.recent_news 逐日往回查（FinMind 新聞一次只回一天）
+    monkeypatch.setattr(finmind_data, "recent_news", lambda code, limit=10, lookback=7: {"ok": True, "items": rows})
     out = FM.news("2330")
     assert len(out) == 2                    # 空標題被濾掉
     assert out[0]["date"] == "2026-10-11"   # 由新到舊
@@ -92,9 +93,10 @@ def test_news_fetch_failure_not_cached_as_empty(monkeypatch):
     # ★ 2026-11-29 資料源備援總檢查 A8：抓取失敗回 None（不顯示新聞區塊），不能快取成「沒有新聞」1 小時
     monkeypatch.setenv("FINMIND_TOKEN", "x")
     FM._cache.clear()
-    monkeypatch.setattr(FM, "_fetch_ok", lambda ds, cid, start: ([], False))
+    import finmind_data
+    monkeypatch.setattr(finmind_data, "recent_news", lambda code, limit=10, lookback=7: {"ok": False, "items": []})
     assert FM.news("2330") is None
-    monkeypatch.setattr(FM, "_fetch_ok", lambda ds, cid, start: ([], True))
+    monkeypatch.setattr(finmind_data, "recent_news", lambda code, limit=10, lookback=7: {"ok": True, "items": []})
     assert FM.news("2330") is None               # 2 分鐘內沿用失敗結果，不重打
     FM._cache.clear()
     assert FM.news("2330") == []                 # 真的沒有新聞 → 空清單

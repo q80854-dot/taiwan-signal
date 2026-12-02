@@ -522,6 +522,12 @@ def job_warm_instrument():
              ("重大訊息", lambda: __import__("fundamentals").fetch_material_news_risk_map()),
              ("股票清單", lambda: __import__("stock_universe").get_stock_info_any("2330.TW")),
              ("獲利品質", lambda: __import__("fundamentals").get_profitability_quality("2330")),
+             # ★ 2026-12-02：公司概況／董監持股／外資持股（上市＋上櫃全表）第一次建表要 10～20 秒，
+             # 個股頁每區塊只等幾秒，第一位使用者會看到空白 → 一併預熱。
+             ("上櫃獲利品質", lambda: __import__("fundamentals").fetch_profitability_quality_map_otc()),
+             ("公司概況", lambda: __import__("company_info").get_profile("2330")),
+             ("董監持股", lambda: __import__("company_info").get_board_holding("2330")),
+             ("外資持股", lambda: __import__("company_info").get_foreign_holding("2330")),
              ("經營效率", lambda: __import__("finmind").efficiency_days("2330")),
              ("法人目標價", lambda: __import__("data_fetcher").fetch_analyst_consensus("2330.TW")))
     for name, fn in steps:
@@ -1495,6 +1501,17 @@ def _position_view(r):
     except Exception as e:
         out["error"] = str(e)[:80]
     return out
+
+def _ann_days(since) -> int:
+    """重大訊息存檔實際涵蓋的天數（最多 30）。存檔才開始幾天時，不能宣稱「近 30 天沒有公告」（Codex 最終審查）。"""
+    try:
+        import datetime as _d
+        d0 = _d.date.fromisoformat(str(since)[:10])
+        today = (_d.datetime.utcnow() + _d.timedelta(hours=8)).date()
+        return max(1, min(30, (today - d0).days + 1))
+    except Exception:
+        return 0
+
 
 def _material_news_coverage(ticker):
     """★ 2026-11-11 LIVE19：重大訊息公告來源僅涵蓋上市（TWSE）；上櫃(.TWO)無對應公開源。
@@ -3118,7 +3135,10 @@ def api_index_history():
             val = twse_market_value(2)   # 成交金額（元），只補近兩個月，其餘留 None
         except Exception:
             val = {}
+        import data_fetcher as _df
+        _mm = _df._index_missing_months(pts, max(1, min(months, 24))) if pts else []   # 由同一份序列算，不會配錯
         return jsonify({"ok": bool(pts), "months": max(1, min(months, 24)),
+                        "missing_months": [f"{m[:4]}-{m[4:]}" for m in _mm],     # 官方暫時查不到的月份（前端斷線並註明）
                         "source": "臺灣證券交易所 MI_5MINS_HIST（加權指數每日開高低收）、FMTQIK（成交金額）",
                         "series": [{"d": d, "o": o, "h": h, "l": l, "c": c, "v": val.get(d)} for d, o, h, l, c in pts]})
     except Exception as e:
@@ -3225,9 +3245,13 @@ def api_market_rankings():
     """排行榜（漲幅／跌幅／成交金額／成交量，上市＋上櫃分開）＋產業熱度（每產業平均漲跌、領漲股、成交金額占比）。
     全部由 build_full_universe() 既有快取算出，不額外打外部 API。"""
     try:
-        from stock_universe import build_live_universe, get_universe_data_meta
-        uni = [s for s in build_live_universe() if s.get("close")]
+        from stock_universe import build_live_universe, get_universe_data_meta, dominant_quote_date
+        uni0 = [s for s in build_live_universe() if s.get("close") and not s.get("no_trade_today")]   # 參考價（昨收）不上今天的榜
         out = {}
+        # 2026-12-02（第三方審查／Codex 根因 2）：每個市場只用「多數股票所在的那個交易日」，
+        # 不再把 12/01 的上市與 12/02 的上櫃混在一起、再貼一個全市場最大日期當標題
+        mk_date = {mk: dominant_quote_date([s for s in uni0 if s.get("market") == mk]) for mk in ("TSE", "OTC")}
+        uni = [s for s in uni0 if not mk_date.get(s.get("market")) or s.get("quote_date") == mk_date[s.get("market")]]
         for mk in ("TSE", "OTC"):
             L = [s for s in uni if s.get("market") == mk]
             liquid = [s for s in L if (s.get("volume_lots") or 0) >= 500 and s.get("change_pct") is not None and not s.get("is_etf")]
@@ -3235,9 +3259,10 @@ def api_market_rankings():
             out[mk] = {
                 "gain": [_rk_row(s) for s in sorted(liquid, key=lambda s: -s["change_pct"])[:20]],
                 "loss": [_rk_row(s) for s in sorted(liquid, key=lambda s: s["change_pct"])[:20]],
-                "value": [_rk_row(s) for s in sorted(L, key=lambda s: -val(s))[:20]],
-                "volume": [_rk_row(s) for s in sorted(L, key=lambda s: -(s.get("volume_lots") or 0))[:20]],
-                "n": len(L),
+                # 成交量未知或為 0 的列不上成交值／成交量榜（Codex 第 3 輪）
+                "value": [_rk_row(s) for s in sorted([x for x in L if (x.get("volume_lots") or 0) > 0], key=lambda s: -val(s))[:20]],
+                "volume": [_rk_row(s) for s in sorted([x for x in L if (x.get("volume_lots") or 0) > 0], key=lambda s: -(s.get("volume_lots") or 0))[:20]],
+                "n": len(L), "date": mk_date.get(mk),
             }
         by = {}
         for s in uni:
@@ -3256,9 +3281,11 @@ def api_market_rankings():
                          "share": round(sum((s.get("close") or 0) * (s.get("volume_lots") or 0) for s in L) / tot * 100, 1),
                          "leader": {"code": lead["code"], "name": lead["name"], "chg": lead["change_pct"]}})
         heat.sort(key=lambda x: -x["avg"])
-        dates = [s.get("quote_date") for s in uni if s.get("quote_date")]
-        return jsonify({"date": max(dates) if dates else None, "markets": out, "heat": heat,
-                        "data_sources": get_universe_data_meta()})
+        same = bool(mk_date.get("TSE")) and mk_date.get("TSE") == mk_date.get("OTC")   # 兩邊日期都不明也不算同日
+        if not same:
+            heat = []          # 產業熱度跨上市櫃計算；兩市場不同日時不混算
+        return jsonify({"date": mk_date.get("TSE") if same else None, "dates": mk_date, "dates_mismatch": not same,
+                        "markets": out, "heat": heat, "data_sources": get_universe_data_meta()})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -3759,7 +3786,19 @@ def api_taifex():
         return jsonify({"error": str(e)}), 500
 
 
+def _research_ctx(fn):
+    """個股研究頁的請求在「研究情境」下執行：FinMind 查詢遵守研究保留額度，被拒時不動選股掃描共用的狀態。"""
+    import functools
+
+    @functools.wraps(fn)
+    def _w(*a, **k):
+        import finmind_data as _f
+        return _f.research_call(fn, *a, **k)
+    return _w
+
+
 @app.route("/api/finmind/stock/<code>")
+@_research_ctx
 def api_finmind_stock(code: str):
     """個股研究的 FinMind 補充資料：籌碼、融資券、借券、外資持股、估值位置、營收、三表、股利、新聞＋白話解讀。"""
     try:
@@ -3769,6 +3808,14 @@ def api_finmind_stock(code: str):
     except Exception as e:
         logger.warning(f"api_finmind_stock {code}: {e}")
         return jsonify({"error": "資料暫時無法取得"}), 500
+
+
+@app.route("/api/admin/data_gaps")
+@members.owner_required
+def api_admin_data_gaps():
+    """站主：個股研究資料缺漏自動偵測統計（近 1 小時／24 小時）：主來源失敗、官方補上、仍缺。"""
+    import official_pack
+    return jsonify({"h1": official_pack.stats(3600), "h24": official_pack.stats(86400)})
 
 
 @app.route("/api/finmind/market")
@@ -3955,8 +4002,15 @@ def api_screener():
         signal_tickers = {s.get("ticker") for s in scanner.get_status().get("signals", [])}
         for s in results:
             s["has_signal"] = s.get("ticker") in signal_tickers
+        extra = {}
+        if filters.get("q") and not results:
+            try:   # 上市櫃／ETF 都找不到時，查是不是興櫃（只用來給明確提示，不提供分析）
+                import company_info
+                extra["emerging"] = company_info.find_emerging(filters["q"])
+            except Exception as _e:
+                logger.warning(f"find_emerging: {_e}")
         return jsonify({"count": len(results), "total_matched": len(results), "items": results[:limit],
-                         "data_sources": get_universe_data_meta()})
+                         "data_sources": get_universe_data_meta(), **extra})
     except Exception as e: return jsonify({"error": str(e)}), 500
 
 _long_hist_cache = {}
@@ -4003,7 +4057,14 @@ def _long_history(t):
         return None
 
 
+def _rsubmit(fn, *a):
+    """把工作丟到執行緒池時，讓工作本身也在研究情境下執行（contextvars 不會自動帶進執行緒池）。"""
+    import finmind_data as _f
+    return _INST_POOL.submit(_f.research_call, fn, *a)
+
+
 @app.route("/api/instruments/<ticker>")
+@_research_ctx
 def api_instrument(ticker: str):
     """★ 新增：2026-09-29——個股研究頁的主要資料來源，把已經存在、但分散在
     各個模組的資料聚合成一份回應：基本資料（stock_universe）、日線行情+
@@ -4030,7 +4091,8 @@ def api_instrument(ticker: str):
         out.setdefault("timing", {})[k] = round(__import__("time").time() - _T0, 1)
     try:
         from stock_universe import get_stock_info_any
-        info = get_stock_info_any(t)
+        info = get_stock_info_any(t, include_inactive=True)
+        info = dict(info) if info else None     # ★ 2026-12-02（Codex 最終審查）：複製一份，頁首報價更新不可改到全市場共用索引（challenger 參考價等）
         # 使用者只輸入代號、不帶 .TW/.TWO 後綴時，這裡預設先猜 .TW（上市），但
         # 很多股票其實是上櫃（.TWO），猜錯會導致整頁查無資料。build_full_universe()
         # 同時涵蓋上市+上櫃全部股票，所以猜 .TW 沒找到、使用者原本又沒指定後綴時，
@@ -4038,11 +4100,18 @@ def api_instrument(ticker: str):
         # （例如下市、代號輸入錯誤）。
         if info is None and not had_suffix:
             t2 = code + ".TWO"
-            info2 = get_stock_info_any(t2)
+            info2 = get_stock_info_any(t2, include_inactive=True)
+            info2 = dict(info2) if info2 else None
             if info2 is not None:
                 t = t2; info = info2
                 out["ticker"] = t
         out["info"] = info
+        if info is None:
+            try:
+                import company_info
+                out["emerging"] = [x for x in company_info.find_emerging(code) if x["code"] == code]
+            except Exception:
+                pass
     except Exception as e:
         out["info"] = None; out["info_error"] = str(e)
     try:
@@ -4054,6 +4123,7 @@ def api_instrument(ticker: str):
     # 2026-10-08：官方日行情（上市）常晚一天更新，研究頁會停在前一天。改抓證交所 MIS 這一檔的最新成交，
     # 日期較新就以 MIS 為準（收盤後為當日定案價），官方數字保留在 info.official 供對照。
     _q = None
+    _mis_applied = False
     try:
         import realtime
         _inf = out.get("info") or {}
@@ -4061,22 +4131,48 @@ def api_instrument(ticker: str):
         if _q and _q.get("price") and _q.get("date") and _inf and _q["date"] > (_inf.get("quote_date") or ""):
             _inf["official"] = {k: _inf.get(k) for k in ("close", "change_pct", "volume_lots", "quote_date")}
             _inf.update({"close": _q["price"], "change_pct": _q.get("change_pct"), "change": _q.get("change"),
-                         "volume_lots": _q.get("volume_lots") if _q.get("volume_lots") is not None else _inf.get("volume_lots"),
+                         "volume_lots": _q.get("volume_lots"),   # MIS 沒給量就留空，不沿用前一天的量（Codex 最終審查）
                          "quote_date": _q["date"], "quote_time": _q.get("time"), "quote_source": _q.get("source"),
-                         "live": bool(_q.get("live"))})
+                         "live": bool(_q.get("live")), "from_master": False, "traded_on_quote_date": True})
+            _mis_applied = True
         out["quote"] = _q
     except Exception as e:
         out["quote_error"] = str(e)
     try:
+        # ★ 2026-12-02（第三方審查／Codex 根因 3）：頁首仍停在較舊交易日（例：12/01 2,280），但官方已有較新一天收盤
+        # （12/02 2,310）→ 用官方日行情（未還原）的收盤、官方漲跌、開高低與張數「整組」更新，日期一起換；只影響畫面。
+        _inf = out.get("info") or {}
+        if _inf and not _inf.get("live"):
+            import finmind_data as _fmd
+            _ob = _fmd.latest_official_bar(code)
+            _qd = _inf.get("quote_date") or ""
+            # 較新的官方交易日一律接手；同一天但頁首來自非盤中的 MIS 快照時，也由官方定案收盤整組接手
+            if _ob and not _ob.get("stale") and (_ob["date"] > _qd or (_ob["date"] == _qd and _mis_applied)):
+                if not _mis_applied:
+                    _inf["official"] = {k: _inf.get(k) for k in ("close", "change_pct", "volume_lots", "quote_date")}
+                _inf.update({"close": _ob["close"], "change": _ob["change"], "change_pct": _ob["change_pct"],
+                             "open": _ob["open"], "high": _ob["high"], "low": _ob["low"],
+                             "volume_lots": _ob["volume_lots"], "quote_date": _ob["date"],
+                             "quote_source": "證交所／櫃買官方日行情（經 FinMind）", "live": False, "header_official": True, "quote_time": None,
+                             "from_master": False, "traded_on_quote_date": True})
+    except Exception as e:
+        logger.warning(f"latest_official_bar {code}: {e}")
+    try:
         from data_fetcher import fetch_ohlcv
         # 5 年長歷史與一年日線互不相依，原本串行（冷快取時合計近 20 秒），改成同時抓。
-        _fut_long = _INST_POOL.submit(_long_history, t)
+        _fut_long = _rsubmit(_long_history, t)
         try:
             from data_fetcher import fill_from_finmind
             fill_from_finmind(t)
         except Exception as _e:
             logger.warning(f"fill_from_finmind {t}: {_e}")
         ohlcv = fetch_ohlcv(t, "daily")
+        if not ohlcv and out.get("info"):
+            try:   # Yahoo 沒有這檔（ETN、冷門新掛牌）→ FinMind 官方日行情，「只給畫面用」，不寫進掃描共用的行情表
+                from data_fetcher import display_ohlcv_from_finmind
+                ohlcv = display_ohlcv_from_finmind(t)
+            except Exception as _e:
+                logger.warning(f"display_ohlcv_from_finmind {t}: {_e}")
         _tk("fill_and_ohlcv")
         try:   # 收盤後 K 線（Yahoo）還沒有今天這根時，用 MIS 當日定案的開高低收補上，指標才會是最新的
             import realtime as _rt
@@ -4145,7 +4241,7 @@ def api_instrument(ticker: str):
     try:
         from fundamentals import get_profitability_quality, fetch_valuation_map, fetch_monthly_revenue_map
         _tk("before_fundamentals")
-        out["profitability_quality"] = get_profitability_quality(code)
+        out["profitability_quality"] = get_profitability_quality(code, include_otc=True)   # 顯示用：含上櫃
         _tk("profitability_quality")
         out["valuation"] = fetch_valuation_map().get(code)
         out["monthly_revenue"] = fetch_monthly_revenue_map().get(code)
@@ -4203,8 +4299,11 @@ def api_instrument(ticker: str):
                         sg = sg or (1 if v > 0 else -1); n += 1
                     return n * sg
                 out["inst"] = {"days": fdays, "latest_market_date": fdays[0]["date"],
-                               "sum5": {k: sum((x[k] or 0) for x in fdays[:5]) for k in ("foreign", "trust", "dealer", "total")},
-                               "sum20": {k: sum((x[k] or 0) for x in fdays) for k in ("foreign", "trust", "dealer", "total")},
+                               # 天數不足或任一日缺值：該欄合計留空，不把缺值當 0（Codex 第 2 輪）
+                               "sum5": {k: (sum(x[k] for x in fdays[:5]) if len(fdays) >= 5 and all(x[k] is not None for x in fdays[:5]) else None)
+                                        for k in ("foreign", "trust", "dealer", "total")},
+                               "sum20": {k: (sum(x[k] for x in fdays[:20]) if len(fdays) >= 20 and all(x[k] is not None for x in fdays[:20]) else None)
+                                         for k in ("foreign", "trust", "dealer", "total")},
                                "streak": {k: _fstreak(k) for k in ("foreign", "trust")},
                                "source": "FinMind 個股三大法人買賣超（單位：張；上市/上櫃皆有）"}
     except Exception as e:
@@ -4273,7 +4372,7 @@ def api_instrument(ticker: str):
     _jobs = {"ex_dividend": _ex_div, "company_profile": _profile, "foreign_holding": _foreign,
              "dispersion": _disp, "board_holding": _board, "news_items": _news,
              "efficiency_days": _efficiency, "analyst_consensus": _analyst}
-    _futs = {k: _INST_POOL.submit(fn) for k, fn in _jobs.items()}
+    _futs = {k: _rsubmit(fn) for k, fn in _jobs.items()}
     # ★ 2026-10-16 加速：每個子區塊最多等 _SECT 秒就先回，不讓最慢的一塊（集保分散／
     # 董監持股／外資持股這些較慢的官方端點）把整頁拖到 20 幾秒（手機 4G 常在載完前就逾時、
     # 整頁空白）。逾時的區塊這次先留空，但背景執行緒會跑完並寫入快取，使用者下次打開就有了，
@@ -4285,8 +4384,8 @@ def api_instrument(ticker: str):
             out[key] = default; out[key + "_error"] = str(e)
     _resolve("ex_dividend", [])
     try:
-        from fundamentals import fetch_margin_short_map
-        out["margin"] = fetch_margin_short_map().get(code)
+        from fundamentals import fetch_margin_short_map_display   # 顯示用（重試＋部分失敗短快取），掃描用的不動
+        out["margin"] = fetch_margin_short_map_display().get(code)
     except Exception as e:
         out["margin_error"] = str(e)
     _tk("inst20_done")
@@ -4300,6 +4399,20 @@ def api_instrument(ticker: str):
         out["material_news"] = []; out["material_news_error"] = str(e)
         out["material_news_coverage"] = {"covered": False, "market": None,
                                          "note": "重大訊息查核失敗，暫列未涵蓋(unknown)"}
+    try:
+        # ★ 2026-12-02：個股頁「公告」改用重大訊息完整存檔（上市＋上櫃、所有公告、近 30 天），
+        # 原本的 material_news 只有「命中負面關鍵字的上市公告」，上櫃與一般公告永遠空白卻顯示「沒有公告」。
+        import material_news as _mn
+        _st = _mn.status() or {}
+        _poll = (_st.get("last_poll") or {}).get("ok") or {}
+        _mk = "上櫃" if t.upper().endswith(".TWO") else "上市"
+        out["announcements"] = {
+            "items": [{"date": r.get("date"), "time": r.get("time"), "subject": r.get("subject"),
+                       "category": r.get("category"), "level": r.get("level")}
+                      for r in _mn.query([code], days=30, limit=30)],
+            "ok": bool(_poll.get(_mk)), "market": _mk, "since": _st.get("archive_since"), "days": _ann_days(_st.get("archive_since"))}
+    except Exception as e:
+        out["announcements"] = {"items": [], "ok": False, "error": type(e).__name__}
     # ★ 2026-10-11：個股研究延伸資料（使用者要求）——公司概況、外資（機構）持股比率、
     # 集保股權分散（大戶／散戶）、技術指標白話解讀。逐項優雅降級，缺就不顯示。
     # （2026-10-15：以上四項與個股新聞已於前面並行送出，這裡只取回結果。）

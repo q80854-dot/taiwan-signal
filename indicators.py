@@ -300,7 +300,13 @@ def interpret(ind):
         bias = ema.get("bias", "neutral")
         tone = "up" if bias == "bullish" else ("down" if bias == "bearish" else "neutral")
         above200 = ema.get("above_e200")
-        tail = "，站上年線（200 日）長多格局" if above200 else ("，仍在年線下方" if above200 is False else "")
+        # 2026-12-02（第三方審查）：原本「空頭排列，站上年線長多格局」自相矛盾——長多格局只在多頭排列時說
+        # 欄位名 above_e200 是歷史命名，實際比較的是設定的趨勢均線（config ema_trend，目前 60 日）
+        tp = P.get("ema_trend", 60)
+        if above200:
+            tail = f"，站上 {tp} 日趨勢線，中期偏多" if bias == "bullish" else f"，但仍在 {tp} 日趨勢線之上"
+        else:
+            tail = f"，仍在 {tp} 日趨勢線下方" if above200 is False else ""
         cross = ema.get("cross")
         if cross and cross != "無交叉":
             tail += f"；近日出現{cross}"
@@ -377,9 +383,10 @@ def interpret(ind):
     rd = ind.get("rsi_divergence") or {}
     if rd.get("valid") and (rd.get("bullish_divergence") or rd.get("bearish_divergence")):
         if rd.get("bullish_divergence"):
-            add("RSI 背離", "底背離", "價創新低但 RSI 未創新低（底背離），下跌動能衰竭，留意反轉。", "up")
+            # 文字照實描述判斷方式（近 10 日 vs 前 10 日），不說「創新低」以免被讀成 52 週新低（第三方審查）
+            add("RSI 背離", "短線底背離", "近 10 個交易日的股價低點比前 10 日更低，但 RSI 低點沒有更低（短線底背離），短線下跌動能減弱，留意反彈。", "up")
         else:
-            add("RSI 背離", "頂背離", "價創新高但 RSI 未創新高（頂背離），上漲動能衰竭，留意拉回。", "down")
+            add("RSI 背離", "短線頂背離", "近 10 個交易日的股價高點比前 10 日更高，但 RSI 高點沒有更高（短線頂背離），短線上漲動能減弱，留意拉回。", "down")
 
     # 支撐壓力
     sr = ind.get("support_resistance") or {}

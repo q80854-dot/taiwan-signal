@@ -39,5 +39,6 @@ def test_rate_limit_returns_429(client, monkeypatch):
 
 def test_dashboard_has_theme_and_guide(client):
     html = client.get("/").get_data(as_text=True)
-    for needle in ('id="theme-btn"', 'id="page-guide"', 'data-theme', 'rel="manifest"'):
+    # 2026-12-02：主題切換移到設定頁（頁首改成一顆「個人設定」）
+    for needle in ('id="settings-btn"', 'id="page-guide"', 'data-theme', 'rel="manifest"'):
         assert needle in html

@@ -796,16 +796,30 @@ def _fetch_twse_margin_short() -> Dict[str, Dict]:
         return {}
 
 
-def _fetch_tpex_margin_short() -> Dict[str, Dict]:
-    """上櫃個股融資融券餘額，TPEx OpenAPI。"""
+def _fetch_tpex_margin_short(tries: int = 1) -> Dict[str, Dict]:
+    """上櫃個股融資融券餘額，TPEx OpenAPI。tries=1＝原本行為（掃描用，不改）；個股頁顯示用帶 tries=3。"""
     url = "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_margin_balance"
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
-        if r.status_code != 200:
-            logger.warning(f"_fetch_tpex_margin_short: HTTP {r.status_code}")
+        rows = None
+        for i in range(max(1, tries)):     # ★ 2026-12-02：顯示用時 TPEx 偶爾回非 JSON（防爬蟲頁）／中斷 → 重試
+            try:
+                r = requests.get(url, headers=HEADERS, timeout=15)
+                if r.status_code == 200:
+                    j = r.json()
+                    if isinstance(j, list) and j and isinstance(j[0], dict):
+                        rows = j
+                        break
+                    logger.warning("_fetch_tpex_margin_short: 回應格式不符")
+                else:
+                    logger.warning(f"_fetch_tpex_margin_short: HTTP {r.status_code}")
+            except Exception as e:
+                logger.warning(f"_fetch_tpex_margin_short 第 {i + 1} 次：{type(e).__name__}")
+            if i + 1 < tries:
+                time.sleep(_RETRY_SLEEP * 1.5 * (i + 1))
+        if not rows:
             return {}
         result = {}
-        for row in r.json():
+        for row in rows:
             code = (row.get("SecuritiesCompanyCode") or "").strip()
             if not code:
                 continue
@@ -841,6 +855,23 @@ def fetch_margin_short_map() -> Dict[str, Dict]:
     merged.update(_fetch_twse_margin_short())
     merged.update(_fetch_tpex_margin_short())
     return _cache_set("margin_short_map", merged)
+
+
+def fetch_margin_short_map_display() -> Dict[str, Dict]:
+    """個股頁「顯示用」的融資融券表（★ 2026-12-02）：上櫃端點重試 3 次；任一市場取不到時只快取 2 分鐘
+    （原本上櫃一失敗，所有上櫃股的融資融券整段時效都空白）。刻意獨立快取鍵、不動 fetch_margin_short_map()
+    ——那張表給選股掃描評分用，抓取行為改變會間接改變策略輸入（需使用者核准）。也不拿舊值補洞。"""
+    if c := _cache_get("margin_short_map_disp"):
+        return c
+    tw, tp = _fetch_twse_margin_short(), _fetch_tpex_margin_short(tries=3)
+    merged = {}
+    merged.update(tw)
+    merged.update(tp)
+    if not tw or not tp:
+        ttl = _TTL_OVERRIDE.get("margin_short_map", _CACHE_TTL_SEC)
+        _cache["margin_short_map_disp"] = {"data": merged, "ts": time.time() - ttl + 120}
+        return merged
+    return _cache_set("margin_short_map_disp", merged)
 
 
 def fetch_market_daytrading_overlay() -> Dict:
@@ -897,6 +928,35 @@ def fetch_market_daytrading_overlay() -> Dict:
 #   basi（銀行業）：繼續營業單位稅前淨利（淨損）
 _QUALITY_CACHE_TTL_SEC = 3600 * 24  # 季報一季才更新一次，24小時快取足夠保守
 
+def _income_url(kind: str, market: str) -> str:
+    if market == "O":
+        return f"https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap06_O_{kind}"
+    return f"https://openapi.twse.com.tw/v1/opendata/t187ap06_L_{kind}"
+
+
+_RETRY_SLEEP = 1.0     # 官方端點重試間隔（秒）；測試時設 0
+_TPEX_KEYMAP = {"SecuritiesCompanyCode": "公司代號", "CompanyName": "公司名稱", "Year": "年度", "Season": "季別", "Date": "出表日期"}
+
+
+def _income_rows(url: str, tries: int = 1):
+    """抓綜合損益表 JSON（tries=1＝上市原本行為：失敗不重試；上櫃顯示用 tries=3）；上櫃（TPEx）欄位的代號／年度／季別是英文鍵，轉成與上市相同的中文鍵，
+    其餘科目欄位兩邊同名（2026-12-02 實測 mopsfin_t187ap06_O_ci 與 t187ap06_L_ci 對照）。"""
+    for i in range(max(1, tries)):
+        try:
+            r = requests.get(url, headers=HEADERS, timeout=15)
+            if r.status_code == 200:
+                rows = r.json()
+                if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+                    return [{_TPEX_KEYMAP.get(k, k): v for k, v in row.items()} for row in rows]
+            else:
+                logger.warning(f"income {url.rsplit('/', 1)[-1]}: HTTP {r.status_code}")
+        except Exception as e:
+            logger.warning(f"income {url.rsplit('/', 1)[-1]} 第 {i + 1} 次：{type(e).__name__}")
+        if i + 1 < tries:
+            time.sleep(_RETRY_SLEEP * (i + 1))
+    return None
+
+
 def _parse_common(row: Dict) -> tuple:
     code = (row.get("公司代號") or "").strip()
     year = (row.get("年度") or "").strip()
@@ -905,16 +965,15 @@ def _parse_common(row: Dict) -> tuple:
     return code, period
 
 
-def _fetch_twse_income_statement_ci() -> Dict[str, Dict]:
+def _fetch_twse_income_statement_ci(market: str = "L") -> Dict[str, Dict]:
     """上市「一般業」公司最新一期綜合損益表，TWSE OpenAPI。"""
-    url = "https://openapi.twse.com.tw/v1/opendata/t187ap06_L_ci"
+    url = _income_url("ci", market)
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
-        if r.status_code != 200:
-            logger.warning(f"_fetch_twse_income_statement_ci: HTTP {r.status_code}")
+        rows = _income_rows(url, 3 if market == "O" else 1)
+        if not rows:
             return {}
         result = {}
-        for row in r.json():
+        for row in rows:
             code, period = _parse_common(row)
             if not code:
                 continue
@@ -939,17 +998,16 @@ def _fetch_twse_income_statement_ci() -> Dict[str, Dict]:
         return {}
 
 
-def _fetch_twse_income_statement_ins() -> Dict[str, Dict]:
+def _fetch_twse_income_statement_ins(market: str = "L") -> Dict[str, Dict]:
     """上市「保險業」，欄位結構跟一般業相同（有營業收入/營業成本/營業利益），
     差別只是沒有單獨的「營業毛利」科目，用 revenue-cost 自己算。"""
-    url = "https://openapi.twse.com.tw/v1/opendata/t187ap06_L_ins"
+    url = _income_url("ins", market)
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
-        if r.status_code != 200:
-            logger.warning(f"_fetch_twse_income_statement_ins: HTTP {r.status_code}")
+        rows = _income_rows(url, 3 if market == "O" else 1)
+        if not rows:
             return {}
         result = {}
-        for row in r.json():
+        for row in rows:
             code, period = _parse_common(row)
             if not code:
                 continue
@@ -973,16 +1031,15 @@ def _fetch_twse_income_statement_ins() -> Dict[str, Dict]:
         return {}
 
 
-def _fetch_twse_income_statement_bd() -> Dict[str, Dict]:
+def _fetch_twse_income_statement_bd(market: str = "L") -> Dict[str, Dict]:
     """上市「證券期貨業」，沒有毛利概念（收益-支出及費用=營業利益）。"""
-    url = "https://openapi.twse.com.tw/v1/opendata/t187ap06_L_bd"
+    url = _income_url("bd", market)
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
-        if r.status_code != 200:
-            logger.warning(f"_fetch_twse_income_statement_bd: HTTP {r.status_code}")
+        rows = _income_rows(url, 3 if market == "O" else 1)
+        if not rows:
             return {}
         result = {}
-        for row in r.json():
+        for row in rows:
             code, period = _parse_common(row)
             if not code:
                 continue
@@ -1004,7 +1061,7 @@ def _fetch_twse_income_statement_bd() -> Dict[str, Dict]:
         return {}
 
 
-def _fetch_twse_income_statement_fh() -> Dict[str, Dict]:
+def _fetch_twse_income_statement_fh(market: str = "L") -> Dict[str, Dict]:
     """上市「金控業」，沒有毛利概念，operating_margin_pct 這裡用「稅前損益率」
     （繼續營業單位稅前損益/利息以外淨收益）替代——金控業損益表沒有單獨的
     營業利益科目，這是最接近的替代指標，嚴格說不是傳統定義的營益率（見
@@ -1019,14 +1076,13 @@ def _fetch_twse_income_statement_fh() -> Dict[str, Dict]:
     其他收益及費損淨額」的加總，也就是金控業扣除各項費用「之前」的總
     收益，這是 TWSE 資料源本身欄位命名容易誤導的地方（銀行業 basi 分類
     沒有這個問題，欄位命名邏輯正常，已用彰銀2801的真實數字驗證過）。"""
-    url = "https://openapi.twse.com.tw/v1/opendata/t187ap06_L_fh"
+    url = _income_url("fh", market)
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
-        if r.status_code != 200:
-            logger.warning(f"_fetch_twse_income_statement_fh: HTTP {r.status_code}")
+        rows = _income_rows(url, 3 if market == "O" else 1)
+        if not rows:
             return {}
         result = {}
-        for row in r.json():
+        for row in rows:
             code, period = _parse_common(row)
             if not code:
                 continue
@@ -1048,18 +1104,17 @@ def _fetch_twse_income_statement_fh() -> Dict[str, Dict]:
         return {}
 
 
-def _fetch_twse_income_statement_basi() -> Dict[str, Dict]:
+def _fetch_twse_income_statement_basi(market: str = "L") -> Dict[str, Dict]:
     """上市「銀行業」，跟金控業同樣沒有毛利概念，revenue 用「利息淨收益+
     利息以外淨損益」相加（這個資料源沒有給一個現成的「總收益」欄位，要
     自己加總），operating_margin_pct 用稅前淨利率替代（理由同金控業）。"""
-    url = "https://openapi.twse.com.tw/v1/opendata/t187ap06_L_basi"
+    url = _income_url("basi", market)
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
-        if r.status_code != 200:
-            logger.warning(f"_fetch_twse_income_statement_basi: HTTP {r.status_code}")
+        rows = _income_rows(url, 3 if market == "O" else 1)
+        if not rows:
             return {}
         result = {}
-        for row in r.json():
+        for row in rows:
             code, period = _parse_common(row)
             if not code:
                 continue
@@ -1129,6 +1184,36 @@ def fetch_profitability_quality_map() -> Dict[str, Dict]:
     return _cache_set("profitability_quality_map", merged)
 
 
+def fetch_profitability_quality_map_otc() -> Dict[str, Dict]:
+    """★ 2026-12-02 新增：上櫃（TPEx 同格式綜合損益表）獲利品質，「只給個股頁／AI 整理顯示」。
+    刻意與 fetch_profitability_quality_map()（上市、掃描評分用）分開快取與抓取：上市那張的抓取方式、
+    快取、健康旗標完全不變，掃描輸入不受影響；是否把上櫃納入策略需使用者核准。5 個端點同時抓、各重試 3 次。"""
+    if c := _cache_get("profitability_quality_map_otc"):
+        return c
+    from concurrent.futures import ThreadPoolExecutor
+    fns = (_fetch_twse_income_statement_ci, _fetch_twse_income_statement_ins,
+           _fetch_twse_income_statement_bd, _fetch_twse_income_statement_fh,
+           _fetch_twse_income_statement_basi)
+
+    def _safe(fn):
+        try:
+            return fn("O")
+        except Exception as e:
+            logger.warning(f"獲利品質（上櫃）{fn.__name__}: {e}")
+            return {}
+    with ThreadPoolExecutor(max_workers=5) as ex:
+        res = list(ex.map(_safe, fns))
+    merged = {}
+    for d in res:
+        for code, v in d.items():
+            v = dict(v)
+            v["source"] = str(v.get("source", "")).replace("twse_openapi", "tpex_openapi")
+            merged.setdefault(code, v)
+    if not merged:
+        return {}                     # 全部失敗：不快取空表，下次再抓
+    return _cache_set("profitability_quality_map_otc", merged)
+
+
 def profitability_quality_fetch_ok() -> bool:
     """★ 新增：2026-09-28（三態資料品質，item 2）——回傳「最近一次
     fetch_profitability_quality_map() 是否至少有一個子分類端點抓成功」。
@@ -1168,7 +1253,7 @@ def _margin_from_single(single: Dict) -> tuple:
     return gross_margin, op_margin
 
 
-def get_profitability_quality(code: str) -> Optional[Dict]:
+def get_profitability_quality(code: str, include_otc: bool = False) -> Optional[Dict]:
     """對外接口：只針對「單一檔股票」做資料庫讀寫來算季度趨勢，供 scanner.py
     對候選訊號逐檔呼叫用——絕對不要在全市場迴圈裡呼叫這個函式（見上方
     fetch_profitability_quality_map() 的效能教訓），只給已經篩到候選名單的
@@ -1182,7 +1267,17 @@ def get_profitability_quality(code: str) -> Optional[Dict]:
     fetch_profitability_quality_map() 裡沒有資料（例如上櫃、異業分類）
     時回傳 None。"""
     info = fetch_profitability_quality_map().get(code)
+    # ★ 2026-12-02：上櫃另一張表（fetch_profitability_quality_map_otc）。選股掃描／基本面評分（scanner、
+    # fund_score、shadow）不帶 include_otc → 行為與原本完全相同；只有個股頁顯示、AI 整理帶 include_otc=True。
+    if not info and include_otc:
+        info = fetch_profitability_quality_map_otc().get(code)
+        if info:
+            # 上櫃顯示用：只回當期水準，不讀寫共用的季度快照（那份快照也給上市評分反推單季用；
+            # 轉板股若混入上櫃期間的快照會間接改變策略輸入——Codex 2026-12-02 第 2 輪）
+            return dict(info, gross_margin_chg=None, operating_margin_chg=None)
     if not info:
+        return None
+    if not include_otc and str(info.get("source", "")).startswith("tpex_openapi"):
         return None
     info = dict(info)  # 複製一份，避免修改到共用快取裡的物件
     period = info.get("period", "")

@@ -1066,6 +1066,149 @@ def build_full_universe(force_refresh=False) -> List[Dict]:
     return result
 
 
+# ───────── 全市場掛牌總表（★ 2026-12-02 使用者：「只要是上市櫃就要找得到，跟有沒有成交無關」） ─────────
+# 研究用清單（build_full_universe）的來源常是「當天有成交才列出」的報表，又排除收盤價 ≤0，冷門 ETF／ETN／股票
+# 整天沒成交就從搜尋與個股頁消失。這裡另外維護一份「官方掛牌總表」，只給搜尋與個股頁查詢用（不併入
+# build_full_universe：那份被漲跌家數、盤中快照、掃描等共用，不能動）：
+#   ① 證交所 OpenAPI STOCK_DAY_ALL（上市全部證券，含當日無成交者，2026-12-02 實測 1397 檔）
+#   ② 櫃買 OpenAPI tpex_mainboard_quotes（上櫃全部，含無成交者，實測 1023 檔）
+#   ③ 證交所／櫃買公司基本資料（補上暫停交易等不在行情表的公司）
+# 價格只採「該官方日行情當日確實有成交」的收盤價並附上那一天的日期；當日無成交就留空（不拿更舊的價格冒充）。
+TWSE_DAYALL_OPENAPI = "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL"
+TPEX_QUOTES_OPENAPI = "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes"
+_MASTER_TTL = 6 * 3600
+_master = {"at": 0.0, "map": None, "loaded": False, "building": False}
+_master_lock = threading.Lock()
+
+
+def _inst_type(code: str) -> str:
+    if code.startswith("00"):
+        return "ETF"
+    if len(code) == 6 and code.startswith("02"):
+        return "ETN"
+    return "股票"
+
+
+def _master_entry(code, name, market, close, chg, vol_lots, qdate, src):
+    traded = close is not None and (vol_lots or 0) > 0
+    close = close if traded else None
+    chg = chg if traded else None
+    chg_pct = round(chg / (close - chg) * 100, 2) if (traded and chg is not None and close - chg > 0) else None
+    return {"code": code, "ticker": f"{code}.{'TW' if market == 'TSE' else 'TWO'}", "name": name, "market": market,
+            "close": close, "change": chg, "change_pct": chg_pct, "volume_lots": vol_lots if traded else 0,
+            "quote_date": qdate, "traded_on_quote_date": traded, "inst_type": _inst_type(code),
+            "is_etf": _is_etf_code(code), "sector": "", "size_cat": "ETF" if _is_etf_code(code) else "",
+            "in_scan_universe": False, "from_master": True, "master_source": src}
+
+
+def _master_fetch() -> Dict[str, Dict]:
+    out: Dict[str, Dict] = {}
+    ok_markets = set()
+    try:
+        r = requests.get(TWSE_DAYALL_OPENAPI, headers=HEADERS, timeout=(5, 25))
+        rows = r.json() if r.status_code == 200 else None
+        if isinstance(rows, list) and rows:
+            for it in rows:
+                code = str(it.get("Code") or "").strip()
+                name = str(it.get("Name") or "").strip()
+                if not code or not name or not _is_valid_code(code):
+                    continue
+                try:
+                    vol = float(str(it.get("TradeVolume") or "0").replace(",", "") or 0) / 1000
+                except Exception:
+                    vol = 0
+                e = _master_entry(code, name, "TSE", _pf(it.get("ClosingPrice")), _parse_change(it.get("Change")),
+                                  round(vol, 3), _parse_roc_date(it.get("Date")), "twse_openapi_stock_day_all")
+                out[e["ticker"]] = e
+            ok_markets.add("TSE")
+    except Exception as ex:
+        logger.warning(f"掛牌總表（上市）失敗：{type(ex).__name__}")
+    try:
+        r = requests.get(TPEX_QUOTES_OPENAPI, headers=HEADERS, timeout=(5, 25))
+        rows = r.json() if r.status_code == 200 else None
+        if isinstance(rows, list) and rows:
+            for it in rows:
+                code = str(it.get("SecuritiesCompanyCode") or "").strip()
+                name = str(it.get("CompanyName") or "").strip()
+                if not code or not name or not _is_valid_code(code):
+                    continue
+                try:
+                    vol = float(str(it.get("TradingShares") or "0").replace(",", "") or 0) / 1000
+                except Exception:
+                    vol = 0
+                e = _master_entry(code, name, "OTC", _pf(it.get("Close")), _parse_change(it.get("Change")),
+                                  round(vol, 3), _parse_roc_date(it.get("Date")), "tpex_openapi_mainboard_quotes")
+                out[e["ticker"]] = e
+            ok_markets.add("OTC")
+    except Exception as ex:
+        logger.warning(f"掛牌總表（上櫃）失敗：{type(ex).__name__}")
+    try:   # 公司基本資料：補上不在行情表裡的公司（暫停交易等），只有名稱、沒有價格
+        import company_info
+        prof = company_info._cached("profile", company_info._build_profile_map) or {}
+        for code, p in prof.items():
+            mk = "TSE" if p.get("market") == "TSE" else "OTC"
+            t = f"{code}.{'TW' if mk == 'TSE' else 'TWO'}"
+            if t not in out and code.isdigit() and (p.get("name") or "").strip():
+                out[t] = _master_entry(code, str(p.get("name")).strip(), mk, None, None, 0, None, "company_profile")
+    except Exception as ex:
+        logger.warning(f"掛牌總表（公司基本資料）失敗：{type(ex).__name__}")
+    return out if ok_markets else {}
+
+
+def listing_master() -> Dict[str, Dict]:
+    now = time.time()
+    if not _master["loaded"]:
+        _master["loaded"] = True
+        try:
+            from state_store import store
+            saved = store.get_meta("listing_master") or {}
+            if isinstance(saved, dict) and isinstance(saved.get("map"), dict) and now - float(saved.get("at") or 0) < 36 * 3600:
+                _master.update(map=saved["map"], at=float(saved["at"]))
+        except Exception as ex:
+            logger.warning(f"掛牌總表載入失敗：{ex}")
+    m = _master["map"]
+    if m is not None and now - _master["at"] < _MASTER_TTL:
+        return m
+    if not _master_lock.acquire(blocking=m is None):
+        return m or {}                       # 已有人在更新：先用舊表
+    try:
+        if _master["map"] is not None and time.time() - _master["at"] < _MASTER_TTL:
+            return _master["map"]
+        fresh = _master_fetch()
+        if fresh:
+            _master.update(map=fresh, at=time.time())
+            try:
+                from state_store import store
+                store.set_meta("listing_master", {"at": _master["at"], "map": fresh})
+            except Exception as ex:
+                logger.warning(f"掛牌總表儲存失敗：{ex}")
+        elif _master["map"] is None:
+            _master.update(map={}, at=time.time() - _MASTER_TTL + 300)   # 都失敗：5 分鐘後再試
+        else:
+            _master["at"] = time.time() - _MASTER_TTL + 600              # 沿用舊表，10 分鐘後再試
+        return _master["map"] or {}
+    finally:
+        _master_lock.release()
+
+
+def listed_not_in_today(ticker: str) -> Optional[Dict]:
+    """官方掛牌總表裡有、但今天研究清單裡沒有的標的（多半是今天沒成交的冷門 ETF／ETN／股票）。"""
+    v = listing_master().get(ticker)
+    return dict(v, sector=v.get("sector") or "其他") if v else None
+
+
+def _listing_search(q: str, exclude: set, limit: int = 10) -> List[Dict]:
+    hits = []
+    for t, v in listing_master().items():
+        if t in exclude:
+            continue
+        r = _match_rank(q, {"code": v["code"], "name": v.get("name") or ""})
+        if r is not None:
+            hits.append((r, v["code"], t))
+    hits.sort()
+    return [x for x in (listed_not_in_today(t) for _, _, t in hits[:limit]) if x]
+
+
 _live_cache = {"ts": 0.0, "snap": None}
 _LIVE_MAX_AGE = 600          # 快照超過 10 分鐘就不採用（寧可顯示官方收盤資料，也不顯示過期的「即時」）
 
@@ -1141,10 +1284,16 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
             s2["volume_lots"] = vol or 0
             if len(q) > 6:                      # MIS 給的當日漲跌停價，判斷漲跌停最準
                 s2["limit_up_px"], s2["limit_down_px"] = q[5], q[6]
-        else:                                   # 今日尚無成交
+        elif price:                             # 有成交價但缺昨收：成交價與量照實保留，只有漲跌留空（Codex 第 2 輪）
+            s2["close"] = price
+            s2["change"] = None
+            s2["change_pct"] = None
+            s2["volume_lots"] = vol if vol is not None else None
+        else:                                   # 今日尚無成交：close 只是參考價（昨收），另標示
             s2["close"] = prev or s2.get("close")
             s2["change_pct"] = None
             s2["volume_lots"] = 0
+            s2["no_trade_today"] = True
         out.append(s2)
     return out
 
@@ -1274,7 +1423,7 @@ def get_stock_info(ticker: str) -> Optional[Dict]:
             return s
     return None
 
-def get_stock_info_any(ticker: str) -> Optional[Dict]:
+def get_stock_info_any(ticker: str, include_inactive: bool = False) -> Optional[Dict]:
     """★ 新增：2026-09-29——查全部上市櫃股票（不受掃描池門檻限制），供個股
     研究頁查詢用。跟 get_stock_info() 的差別只在資料來源：這個查
     build_full_universe()。
@@ -1285,7 +1434,12 @@ def get_stock_info_any(ticker: str) -> Optional[Dict]:
     src = build_full_universe
     if _ANY_IDX is None or now - _ANY_IDX[0] > 60 or _ANY_IDX[2] is not src:
         _ANY_IDX = (now, {s["ticker"]: s for s in src()}, src)
-    return _ANY_IDX[1].get(ticker)
+    hit = _ANY_IDX[1].get(ticker)
+    if hit is None and include_inactive:
+        # 只給個股頁／報告顯示用：官方掛牌總表（含今天沒成交的標的；價格附官方日行情日期，無成交則留空）。
+        # 其他呼叫端（例如 challenger 參考價）預設拿不到，避免把非今天的價格當今天的用。
+        return listed_not_in_today(ticker)
+    return hit
 
 
 _ANY_IDX = None
@@ -1429,6 +1583,18 @@ def limit_state(s: Dict) -> int:
     return 0
 
 
+def dominant_quote_date(rows) -> Optional[str]:
+    """一群股票裡「最多檔」所在的行情日期（同數時取較新的）。用來避免把兩個交易日的資料混在一起算。"""
+    cnt: Dict[str, int] = {}
+    for s in rows:
+        d = s.get("quote_date")
+        if d:
+            cnt[d] = cnt.get(d, 0) + 1
+    if not cnt:
+        return None
+    return max(cnt, key=lambda d: (cnt[d], d))
+
+
 def get_market_breadth() -> Dict:
     """漲跌家數：只算股票（不含 ETF／ETN，與證交所、櫃買「股票」家數同一口徑）。"""
     universe = [s for s in build_live_universe() if not s.get("is_etf")]
@@ -1457,6 +1623,12 @@ def get_market_breadth() -> Dict:
     # 並在兩邊日期不一致時明確示警——不拿掉原本的合計欄位（避免破壞既有
     # 前端相容性），但合計不再是唯一可信的數字。
     def _breadth_for(group):
+        # 2026-12-02（第三方審查／Codex 根因 2）：同一市場也可能混到不同交易日（部分即時快照覆蓋），
+        # 只算「多數股票所在的那個交易日」，其他日期的列不混進來（另外回報筆數）
+        dd = dominant_quote_date(group)
+        other = [s for s in group if dd and s.get("quote_date") and s.get("quote_date") != dd]
+        unknown = [s for s in group if dd and not s.get("quote_date")]          # 日期不明的列不算進已知日期（Codex 最終審查）
+        group = [s for s in group if not dd or s.get("quote_date") == dd]
         cov = [s for s in group if s.get("change_pct") is not None]
         u = [s for s in cov if s["change_pct"] > 0]
         d = [s for s in cov if s["change_pct"] < 0]
@@ -1468,7 +1640,8 @@ def get_market_breadth() -> Dict:
             "total": len(group), "covered": len(cov),
             "advancers": len(u), "decliners": len(d), "unchanged": len(f),
             "limit_up": len(lu), "limit_down": len(ld),
-            "quote_date": dates[-1] if dates else None,
+            "quote_date": dd or (dates[-1] if dates else None), "excluded_other_date": len(other),
+            "excluded_unknown_date": len(unknown),
         }
     tse_group = [s for s in universe if s.get("market") == "TSE"]
     otc_group = [s for s in universe if s.get("market") == "OTC"]
@@ -1476,14 +1649,26 @@ def get_market_breadth() -> Dict:
     otc_breadth = _breadth_for(otc_group)
     dates_mismatch = bool(tse_breadth["quote_date"] and otc_breadth["quote_date"]
                            and tse_breadth["quote_date"] != otc_breadth["quote_date"])
+    # 一邊日期已知、另一邊有資料但日期不明：無法確認同日 → 也不合計（兩邊都沒有日期欄位的舊資料維持原行為）
+    _kn = [bool(x["quote_date"]) for x in (tse_breadth, otc_breadth) if x["total"]]
+    if not dates_mismatch and any(_kn) and not all(_kn):
+        dates_mismatch = True
 
+    if dates_mismatch:
+        # 上市、上櫃不是同一個交易日：不提供合計（原本直接相加，出現 878／931 這種跨日數字再拿去算廣度分數）
+        return {"total": None, "covered": None, "advancers": None, "decliners": None, "unchanged": None,
+                "limit_up": None, "limit_down": None, "coverage_ok": False, "scope": "股票（不含 ETF）",
+                "tse": tse_breadth, "otc": otc_breadth, "dates_mismatch": True,
+                "note": f"上市（{tse_breadth['quote_date'] or '日期不明'}）與上櫃（{otc_breadth['quote_date'] or '日期不明'}）無法確認是同一個交易日，不合計"}
+    t, o = tse_breadth, otc_breadth
     return {
-        "total": len(universe), "covered": len(covered),
-        "advancers": len(up), "decliners": len(down), "unchanged": len(flat),
-        "limit_up": len(limit_up), "limit_down": len(limit_down),
-        "coverage_ok": len(covered) > 0, "scope": "股票（不含 ETF）",
-        "tse": tse_breadth, "otc": otc_breadth,
-        "dates_mismatch": dates_mismatch,
+        "total": t["total"] + o["total"], "covered": t["covered"] + o["covered"],
+        "advancers": t["advancers"] + o["advancers"], "decliners": t["decliners"] + o["decliners"],
+        "unchanged": t["unchanged"] + o["unchanged"],
+        "limit_up": t["limit_up"] + o["limit_up"], "limit_down": t["limit_down"] + o["limit_down"],
+        "coverage_ok": (t["covered"] + o["covered"]) > 0, "scope": "股票（不含 ETF）",
+        "tse": tse_breadth, "otc": otc_breadth, "date": t["quote_date"] or o["quote_date"],
+        "dates_mismatch": False,
     }
 
 def get_sector_performance() -> List[Dict]:
@@ -1533,6 +1718,12 @@ def screen_universe(filters: Dict) -> List[Dict]:
         out.append(s)
     if q:
         out.sort(key=lambda s: (_match_rank(q, s), -(s.get("volume_lots") or 0)))
+        # 只有單純搜尋（沒有價格／漲跌／成交量等條件）時，補上今天沒成交、但仍掛牌的標的（排在後面）
+        if not any(v is not None for v in (min_price, max_price, min_chg, max_chg, min_vol)) and not sector and not size_cat:
+            try:
+                out += _listing_search(q, {s.get("ticker") for s in universe})
+            except Exception as e:
+                logger.warning(f"_listing_search: {e}")
     return out
 
 

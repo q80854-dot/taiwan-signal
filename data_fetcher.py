@@ -115,7 +115,9 @@ def _fetch_fugle_index(symbol: str) -> Optional[Dict]:
                 return {"price": round(p,2), "prev": round(pv,2) if pv else round(p,2),
                         "chg": round((p-pv)/pv*100,2) if pv else 0,
                         "chg_pt": round(p-pv,2) if pv else 0,
-                        "source": "fugle"}
+                        "source": "fugle",
+                        # 2026-12-02：附上行情日期（只給畫面對齊用；掃描只讀 price/chg，不受影響）
+                        "date": str(d.get("date") or "")[:10] or None, "prev_known": bool(pv)}
             logger.warning(f"Fugle {symbol}: HTTP 200 但無有效價格欄位 - {r.text[:200]}")
         else:
             logger.warning(f"Fugle {symbol}: HTTP {r.status_code} - {r.text[:200]}")
@@ -217,9 +219,11 @@ def _fetch_twii() -> Optional[Dict]:
                 pv = float(str(prev[-1]).replace(",", ""))
                 if TWII_MIN < p < TWII_MAX:
                     logger.info(f"TWII TWSE: {p:.0f}（{(p-pv)/pv*100:+.2f}%）")
+                    _rd = str(last[0]).strip().split("/")
+                    _dt = (f"{int(_rd[0]) + 1911}-{int(_rd[1]):02d}-{int(_rd[2]):02d}" if len(_rd) == 3 and all(x.isdigit() for x in _rd) else None)
                     return {"price": round(p,2), "prev": round(pv,2),
                             "chg": round((p-pv)/pv*100,2), "chg_pt": round(p-pv,2),
-                            "source": "twse_official"}
+                            "source": "twse_official", "date": _dt}
     except Exception as e:
         logger.warning(f"TWII TWSE method1: {e}")
 
@@ -255,9 +259,13 @@ def _fetch_twii() -> Optional[Dict]:
                     pv = float(close_col.iloc[-2])
                     if TWII_MIN < p < TWII_MAX:
                         logger.info(f"TWII yfinance({period}): {p:.0f}")
+                        try:
+                            _dt = h.index[-1].strftime("%Y-%m-%d")
+                        except Exception:
+                            _dt = None
                         return {"price": round(p,2), "prev": round(pv,2),
                                 "chg": round((p-pv)/pv*100,2), "chg_pt": round(p-pv,2),
-                                "source": f"yfinance_{period}"}
+                                "source": f"yfinance_{period}", "date": _dt}
                 time.sleep(0.3)
             except Exception as e:
                 logger.warning(f"TWII yfinance {period}: {e}")
@@ -299,7 +307,67 @@ def twse_index_history(months: int = 12) -> list:
     if c := _cache_get(ck, 1800):
         return c
     pts = _twse_index_daily_ohlc(months, pause=0.25)
-    return _cache_set(ck, pts) if pts else []
+    # ★ 2026-12-02（第三方複測：一年走勢少了整個 4 月，03/30 直接接 05/04）：逐月抓取某月失敗會被默默跳過。
+    # 只在「顯示用」這條路徑補抓缺的月份（大盤多空判斷用的 _twse_index_daily_ohlc 不動，避免改變策略輸入）；
+    # 補不到的月份記在 INDEX_HISTORY_MISSING，前端據此斷線並註明，且不做長快取。
+    missing = _index_missing_months(pts, months)
+    if missing:
+        have = {d: (o, h, l, c) for d, o, h, l, c in pts}
+        for ym in list(missing):
+            for _try in range(2):
+                time.sleep(1.0 + _try)
+                got = _twse_index_month(ym)
+                if got:
+                    have.update(got)
+                    missing.remove(ym)
+                    break
+        pts = [(k, *have[k]) for k in sorted(have)]
+    INDEX_HISTORY_MISSING[months] = sorted(missing)
+    if not pts:
+        return []
+    if missing:
+        _cache[ck] = {"data": pts, "ts": time.time() - 1800 + 120}     # 有缺月：只快取 2 分鐘，很快再補一次
+        return pts
+    return _cache_set(ck, pts)
+
+
+INDEX_HISTORY_MISSING: dict = {}
+
+
+def _index_missing_months(pts: list, months: int) -> list:
+    """應有資料卻沒有任何一天的月份（YYYYMM）。本月在月初尚無交易日時不算缺。"""
+    now = datetime.now(timezone.utc) + timedelta(hours=8)
+    y, m = now.year, now.month
+    have = {d[:7].replace("-", "") for d, *_ in pts}
+    out = []
+    for i in range(months):
+        ym = f"{y:04d}{m:02d}"
+        if ym not in have and not (i == 0 and now.day <= 5):
+            out.append(ym)
+        m -= 1
+        if m == 0:
+            m = 12; y -= 1
+    return out
+
+
+def _twse_index_month(ym: str) -> dict:
+    """單月 MI_5MINS_HIST：{iso: (o, h, l, c)}；失敗回 {}。"""
+    num = lambda v: float(str(v).replace(",", ""))
+    out = {}
+    try:
+        r = requests.get(f"https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_HIST?date={ym}01&response=json",
+                         headers=HEADERS, timeout=(5, 20))
+        d = r.json() if r.status_code == 200 else {}
+        if d.get("stat") == "OK":
+            for row in d.get("data", []):
+                try:
+                    pa = str(row[0]).split("/")
+                    out[f"{int(pa[0]) + 1911:04d}-{int(pa[1]):02d}-{int(pa[2]):02d}"] = (num(row[1]), num(row[2]), num(row[3]), num(row[4]))
+                except Exception:
+                    continue
+    except Exception as e:
+        logger.debug(f"_twse_index_month {ym}: {e}")
+    return out
 
 
 def twse_market_stats(months: int = 2) -> dict:
@@ -1298,6 +1366,50 @@ def fill_from_finmind(ticker: str) -> int:
     except Exception as e:
         logger.warning(f"fill_from_finmind {ticker}: {e}")
         return 0
+
+_DISPLAY_OHLCV = {}      # ticker -> {"at": ts, "data": dict|None}
+
+
+def display_ohlcv_from_finmind(ticker: str, days: int = 400) -> Optional[Dict]:
+    """★ 2026-12-02：個股頁「顯示專用」日 K 備援——Yahoo 完全沒有這檔（例如 ETN 020020、部分新掛牌 ETF），
+    fetch_ohlcv() 回空時，用 FinMind TaiwanStockPrice（證交所／櫃買官方日行情）組一份日 K 給畫面看。
+    刻意「不」寫進共用的 ohlcv 快取表（scanner、shadow 讀同一張表，寫入會間接改變策略輸入；Codex 2026-12-02 審查）。
+    成交量保留小數張（冷門 ETN 一天可能不到 1 張），不把它截成 0 而丟掉整根。取不到時 10 分鐘內不重查（負快取）。"""
+    now = time.time()
+    c = _DISPLAY_OHLCV.get(ticker)
+    if c and now - c["at"] < (900 if c["data"] else 600):
+        return c["data"]
+    data = None
+    try:
+        import finmind_data as finmind
+        if not finmind.research_budget_ok():
+            return None                    # 額度留給選股掃描
+        res = finmind.research_call(finmind.fm_get, "TaiwanStockPrice", ticker.split(".")[0], finmind._day(-days))
+        bars = []
+        for r in res.get("rows") or []:
+            o, h, l, cl, v = (finmind._f(r.get(k)) for k in ("open", "max", "min", "close", "Trading_Volume"))
+            if None in (o, h, l, cl, v) or cl <= 0 or v <= 0 or h < l:
+                continue
+            bars.append((str(r["date"])[:10], o, h, l, cl, round(v / 1000, 3)))
+        bars.sort()
+        if res.get("ok") and len(bars) >= 2:
+            closes = [b[4] for b in bars]
+            data = {"ticker": ticker, "tf_key": "daily", "label": "日線",
+                    "dates": [b[0] for b in bars], "opens": [b[1] for b in bars], "highs": [b[2] for b in bars],
+                    "lows": [b[3] for b in bars], "closes": closes, "volumes": [b[5] for b in bars],
+                    "current_price": closes[-1], "prev_close": closes[-2],
+                    "change_pct": round((closes[-1] - closes[-2]) / closes[-2] * 100, 2),
+                    "bar_count": len(bars), "source": "finmind_display", "display_only": True,
+                    "stale": bool(res.get("stale")), "last_bar_final": 1, "last_bar_source": "finmind",
+                    "last_bar_session": "regular"}
+    except Exception as e:
+        logger.warning(f"display_ohlcv_from_finmind {ticker}: {e}")
+    _DISPLAY_OHLCV[ticker] = {"at": now, "data": data}
+    if len(_DISPLAY_OHLCV) > 200:
+        for k in sorted(_DISPLAY_OHLCV, key=lambda k: _DISPLAY_OHLCV[k]["at"])[:50]:
+            _DISPLAY_OHLCV.pop(k, None)
+    return data
+
 
 def fetch_ohlcv(ticker: str, tf_key: str = "daily") -> Optional[Dict]:
     cache_k = f"ohlcv_{ticker}_{tf_key}"

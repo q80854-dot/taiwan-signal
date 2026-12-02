@@ -239,10 +239,12 @@ def test_build_stock_report_rule_mode(reports, monkeypatch):
     import fundamentals as fd
     monkeypatch.setattr(fd, "fetch_valuation_map", lambda: {"2330": {"pe": 20.1, "pb": 5.2, "yield_pct": 1.8}})
     monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: {"2330": {"period": "202609", "yoy_pct": 12.3, "mom_pct": 2.1, "cum_yoy_pct": 15.0}})
-    monkeypatch.setattr(fd, "get_profitability_quality", lambda c: {"period": "2026Q2", "gross_margin_pct": 54.0, "operating_margin_pct": 42.0})
+    # 2026-12-02：報告改呼叫 get_profitability_quality(code, include_otc=True)／get_stock_info_any(t, include_inactive=True)，
+    # mock 要接受關鍵字參數，否則 TypeError 會被報告的容錯吞掉、欄位默默消失（Codex 審查指出）
+    monkeypatch.setattr(fd, "get_profitability_quality", lambda c, **k: {"period": "2026Q2", "gross_margin_pct": 54.0, "operating_margin_pct": 42.0})
     import sys, types
     stub = types.ModuleType("stock_universe")
-    stub.get_stock_info_any = lambda t: {"name": "台積電", "sector": "半導體", "market": "上市", "close": 1085, "change_pct": 1.4} if t.startswith("2330") else None
+    stub.get_stock_info_any = lambda t, **k: {"name": "台積電", "sector": "半導體", "market": "上市", "close": 1085, "change_pct": 1.4} if t.startswith("2330") else None
     monkeypatch.setitem(sys.modules, "stock_universe", stub)
     import finmind_data as fm
     monkeypatch.setattr(fm, "sec_dividend", lambda c: {"ok": True, "summary": {
@@ -252,6 +254,7 @@ def test_build_stock_report_rule_mode(reports, monkeypatch):
     rep = reports.build_stock_report("2330", store=store)
     assert rep["narrative_source"] == "rule" and rep["code"] == "2330"
     assert "月營收" in rep["fields"] and "估值面" in rep["fields"]
+    assert "獲利能力（當年累計）" in rep["fields"]
     assert "股利政策" in rep["fields"] and rep["fields"]["股利政策"]["連續配息年數"] == 7
     assert "股利政策" in rep["narrative"] and "連續配息 7 年" in rep["narrative"]
     assert "12.3" in rep["narrative"] or "12" in rep["narrative"]

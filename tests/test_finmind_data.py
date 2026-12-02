@@ -101,12 +101,21 @@ def test_futures_price_skips_placeholders_and_spreads(monkeypatch):
 def test_chips_and_streak(monkeypatch):
     def r(d, n, b, s): return {"date": d, "name": n, "buy": b, "sell": s}
     rows = []
-    for i, d in enumerate(["2026-10-06", "2026-10-07", "2026-10-08"]):
+    for i, d in enumerate(["2026-10-02", "2026-10-03", "2026-10-06", "2026-10-07", "2026-10-08"]):
         rows += [r(d, "Foreign_Investor", 3_000_000, 1_000_000), r(d, "Investment_Trust", 100_000, 0), r(d, "Dealer_self", 0, 500_000)]
     _fake(monkeypatch, {"TaiwanStockInstitutionalInvestorsBuySell": rows})
     c = fm.sec_chips("2330")
     assert c["days"][-1]["foreign"] == 2000 and c["days"][-1]["dealer"] == -500
-    assert c["sum5"]["trust"] == 300 and c["streak"]["foreign"] == 3 and c["date"] == "2026-10-08"
+    assert c["sum5"]["trust"] == 500 and c["streak"]["foreign"] == 5 and c["date"] == "2026-10-08"
+    assert c["sum20"] is None                                           # 不足 20 日不湊 20 日合計
+
+
+def test_chips_short_history_no_period_sums(monkeypatch):
+    def r(d, n, b, s): return {"date": d, "name": n, "buy": b, "sell": s}
+    rows = [r(d, "Foreign_Investor", 3_000_000, 1_000_000) for d in ("2026-10-06", "2026-10-07", "2026-10-08")]
+    _fake(monkeypatch, {"TaiwanStockInstitutionalInvestorsBuySell": rows})
+    c = fm.sec_chips("2330")
+    assert len(c["days"]) == 3 and c["sum5"] is None and c["streak"] is None   # 3 天不冒充 5 日，也不確定連買天數
 
 
 def test_revenue_yoy_mom(monkeypatch):
@@ -134,9 +143,10 @@ def test_stock_pack_rejects_bad_code_and_survives_empty(monkeypatch):
 
 
 def test_news_links_sanitized(monkeypatch):
+    d0 = fm._day(0)   # 2026-12-02：新聞只收「查詢那一天」的列（FinMind 新聞一次只回一天）
     _fake(monkeypatch, {"TaiwanStockNews": [
-        {"date": "2026-10-08 10:00:00", "title": "好消息", "source": "x", "link": "javascript:alert(1)"},
-        {"date": "2026-10-08 09:00:00", "title": "另一則", "source": "y", "link": "https://example.com/a"}]})
+        {"date": d0 + " 10:00:00", "title": "好消息", "source": "x", "link": "javascript:alert(1)"},
+        {"date": d0 + " 09:00:00", "title": "另一則", "source": "y", "link": "https://example.com/a"}]})
     items = fm.sec_news("2330")["items"]
     assert items[0]["link"] == "" and items[1]["link"].startswith("https://")
 

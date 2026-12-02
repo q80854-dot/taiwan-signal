@@ -50,10 +50,12 @@ def circuit_open() -> bool:
     return time.time() < _cooldown_until
 
 
-def _trip(secs: Optional[int] = None):
+def _trip(secs: Optional[int] = None, why: str = ""):
     global _cooldown_until
     _cooldown_until = time.time() + (secs or _COOLDOWN)
-    logger.warning(f"finmind：已達額度上限，熔斷 {int((secs or _COOLDOWN) / 60)} 分鐘，期間改用資料庫快取或略過")
+    # 2026-12-02：本站計數還剩約 500 次時也出現過這行（金鑰未與其他工作共用），把 FinMind 的實際回應記下來以便查明
+    logger.warning(f"finmind：已達額度上限，熔斷 {int((secs or _COOLDOWN) / 60)} 分鐘，期間改用資料庫快取或略過"
+                   + (f"（{why}）" if why else ""))
 
 
 def _db_get(key: str):
@@ -140,7 +142,13 @@ def _fetch_ok(dataset: str, data_id: str, start: str):
             if r.ok and j.get("status", 200) == 200:
                 return (j.get("data") or []), True
             if _is_quota_err(r.status_code, j):      # 額度上限 → 開熔斷、停止後續嘗試
-                _trip()
+                try:
+                    import finmind_data as _fd
+                    _left = _fd.budget_left()
+                except Exception:
+                    _left = None
+                _trip(why=f"{dataset} {mode} HTTP {r.status_code} status {j.get('status')} "
+                          f"msg={str(j.get('msg', ''))[:80]} 本站計數剩 {_left}")
                 return [], False
             logger.warning(f"finmind {dataset} {data_id}: HTTP {r.status_code} status {j.get('status')} {str(j.get('msg', ''))[:60]}")
         except Exception as e:
@@ -561,8 +569,18 @@ def news(code: str, days: int = 14, limit: int = 10) -> Optional[list]:
         ent = _cache.get(ck)
         if ent and time.time() - ent["at"] < (3600 if ent.get("ok", True) else 120):
             return ent["data"]
-    start = time.strftime("%Y-%m-%d", time.localtime(time.time() - days * 86400))
-    rows, ok = _fetch_ok("TaiwanStockNews", code, start)
+    # ★ 2026-12-02：TaiwanStockNews 一次只回 start_date「那一天」；原本 start=14 天前＝只拿到兩週前那天的新聞。
+    # 改用 finmind_data.recent_news 從今天往回逐日查（共用額度記帳與快取）。
+    if circuit_open():
+        return None
+    try:
+        import finmind_data
+        res = finmind_data.recent_news(code, limit=limit, lookback=min(int(days), finmind_data.NEWS_LOOKBACK_DAYS))
+        ok, rows = bool(res.get("ok")), res.get("items") or []
+        partial = bool(res.get("partial"))
+    except Exception as e:
+        logger.warning(f"finmind news {code}: {type(e).__name__}")
+        ok, rows, partial = False, [], True
     if not ok:
         # ★ A8：抓取失敗不要快取成「沒有新聞」1 小時；回 None（前端不顯示新聞區塊，不宣稱沒有），2 分鐘後再試
         with _lock:
@@ -579,5 +597,6 @@ def news(code: str, days: int = 14, limit: int = 10) -> Optional[list]:
     out.sort(key=lambda x: x["date"], reverse=True)
     out = out[:limit]
     with _lock:
-        _put(ck, {"at": time.time(), "data": out})
+        # 部分日期查不到時只快取 2 分鐘（比照失敗），完整查過才快取 1 小時
+        _put(ck, {"at": time.time() - (3600 - 120 if partial else 0), "data": out})
     return out

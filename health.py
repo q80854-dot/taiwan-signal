@@ -93,6 +93,19 @@ def check_fundamentals():
     # 被 LIVE14 的 warn→unknown 批次替換漏掉，導致來源短暫失敗就發「系統健檢異常」告警。
     # ★ 2026-12-01：先抓（或讀快取）再讀「抓取是否成功」。原本先讀旗標：系統剛重啟、還沒人抓過時旗標是預設 False，
     # 第一次健檢就誤報「重大訊息取得失敗」（12/01 19:17 部署後即發生，同時段來源其實正常）。
+    # ★ 2026-12-02 個股研究資料缺漏自動偵測：近 1 小時開過的個股頁，主來源（FinMind）失敗多少、官方補上多少、仍缺多少
+    try:
+        import official_pack
+        gs = official_pack.stats(3600)
+        if gs["packs"] >= 5 and (gs["missing_rate"] or 0) >= 40:
+            out.append(_c("個股研究資料完整度", "warn",
+                          f"近 1 小時 {gs['packs']} 次查詢中 {gs['packs_with_missing']} 次仍有缺漏（{gs['missing_rate']}%），"
+                          f"最常缺：{gs['worst_section']}。主來源多半是 FinMind 額度用完，已自動改用官方資料補上能補的部分"))
+        else:
+            out.append(_c("個股研究資料完整度", "ok" if gs["packs"] else "info",
+                          f"近 1 小時 {gs['packs']} 次查詢，仍有缺漏 {gs['packs_with_missing']} 次" if gs["packs"] else "近 1 小時尚無個股查詢"))
+    except Exception:
+        pass
     n = sum(len(v) for v in fetch_material_news_risk_map().values())
     ok = material_news_fetch_ok()
     out.append(_c("重大訊息（僅上市）", "ok" if ok else "unknown",

@@ -20,7 +20,8 @@ def test_b01_density_local_pref_and_early_apply():
     head = s[:s.index("</head>")]
     assert "localStorage.getItem('dashDensity')" in head
     assert "function toggleDensity" in s and "localStorage.setItem('dashDensity'" in s
-    assert 'id="density-btn"' in s and "aria-pressed" in s
+    # 2026-12-02：密度切換移到設定頁（UiPrefs.setDensity），頁首不再放按鈕
+    assert "UiPrefs.setDensity" in s and "['comfort','舒適'],['compact','緊湊']" in s
 
 
 def test_b01_compact_only_shrinks_spacing_not_body_font():
