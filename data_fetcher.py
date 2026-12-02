@@ -307,7 +307,67 @@ def twse_index_history(months: int = 12) -> list:
     if c := _cache_get(ck, 1800):
         return c
     pts = _twse_index_daily_ohlc(months, pause=0.25)
-    return _cache_set(ck, pts) if pts else []
+    # ★ 2026-12-02（第三方複測：一年走勢少了整個 4 月，03/30 直接接 05/04）：逐月抓取某月失敗會被默默跳過。
+    # 只在「顯示用」這條路徑補抓缺的月份（大盤多空判斷用的 _twse_index_daily_ohlc 不動，避免改變策略輸入）；
+    # 補不到的月份記在 INDEX_HISTORY_MISSING，前端據此斷線並註明，且不做長快取。
+    missing = _index_missing_months(pts, months)
+    if missing:
+        have = {d: (o, h, l, c) for d, o, h, l, c in pts}
+        for ym in list(missing):
+            for _try in range(2):
+                time.sleep(1.0 + _try)
+                got = _twse_index_month(ym)
+                if got:
+                    have.update(got)
+                    missing.remove(ym)
+                    break
+        pts = [(k, *have[k]) for k in sorted(have)]
+    INDEX_HISTORY_MISSING[months] = sorted(missing)
+    if not pts:
+        return []
+    if missing:
+        _cache[ck] = {"data": pts, "ts": time.time() - 1800 + 120}     # 有缺月：只快取 2 分鐘，很快再補一次
+        return pts
+    return _cache_set(ck, pts)
+
+
+INDEX_HISTORY_MISSING: dict = {}
+
+
+def _index_missing_months(pts: list, months: int) -> list:
+    """應有資料卻沒有任何一天的月份（YYYYMM）。本月在月初尚無交易日時不算缺。"""
+    now = datetime.now(timezone.utc) + timedelta(hours=8)
+    y, m = now.year, now.month
+    have = {d[:7].replace("-", "") for d, *_ in pts}
+    out = []
+    for i in range(months):
+        ym = f"{y:04d}{m:02d}"
+        if ym not in have and not (i == 0 and now.day <= 5):
+            out.append(ym)
+        m -= 1
+        if m == 0:
+            m = 12; y -= 1
+    return out
+
+
+def _twse_index_month(ym: str) -> dict:
+    """單月 MI_5MINS_HIST：{iso: (o, h, l, c)}；失敗回 {}。"""
+    num = lambda v: float(str(v).replace(",", ""))
+    out = {}
+    try:
+        r = requests.get(f"https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_HIST?date={ym}01&response=json",
+                         headers=HEADERS, timeout=(5, 20))
+        d = r.json() if r.status_code == 200 else {}
+        if d.get("stat") == "OK":
+            for row in d.get("data", []):
+                try:
+                    pa = str(row[0]).split("/")
+                    out[f"{int(pa[0]) + 1911:04d}-{int(pa[1]):02d}-{int(pa[2]):02d}"] = (num(row[1]), num(row[2]), num(row[3]), num(row[4]))
+                except Exception:
+                    continue
+    except Exception as e:
+        logger.debug(f"_twse_index_month {ym}: {e}")
+    return out
 
 
 def twse_market_stats(months: int = 2) -> dict:

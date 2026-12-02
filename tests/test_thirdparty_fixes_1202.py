@@ -220,3 +220,29 @@ def test_search_enter_ignores_stale_rows():
     s = _dash()
     assert "if(e.key==='Enter'&&_gsState===''){e.preventDefault();return;}" in s
     assert "if(!q){++_gsSeq;_gsItems=[];" in s
+
+
+def test_index_history_month_gap_refilled_and_marked(monkeypatch):
+    import data_fetcher as df
+    monkeypatch.setattr(df.time, "sleep", lambda *_: None)
+    df._cache.pop("twse_index_ohlc_3", None)
+    now = df.datetime.now(df.timezone.utc) + df.timedelta(hours=8)
+    yms = []
+    y, m = now.year, now.month
+    for _ in range(3):
+        yms.append(f"{y:04d}{m:02d}"); m -= 1
+        if m == 0:
+            m = 12; y -= 1
+    full = {ym: {f"{ym[:4]}-{ym[4:]}-10": (1, 2, 0.5, 1.5)} for ym in yms}
+    missing = yms[1]
+    monkeypatch.setattr(df, "_twse_index_daily_ohlc", lambda months, pause=0: [(d, *v) for ym in yms if ym != missing for d, v in full[ym].items()])
+    monkeypatch.setattr(df, "_twse_index_month", lambda ym: full[ym])            # 補抓成功
+    pts = df.twse_index_history(3)
+    assert any(p[0].startswith(f"{missing[:4]}-{missing[4:]}") for p in pts) and df.INDEX_HISTORY_MISSING[3] == []
+    df._cache.pop("twse_index_ohlc_3", None)
+    monkeypatch.setattr(df, "_twse_index_month", lambda ym: {})                  # 補抓失敗 → 註明，不長快取
+    pts = df.twse_index_history(3)
+    assert missing in df.INDEX_HISTORY_MISSING[3]
+    df._cache.pop("twse_index_ohlc_3", None)
+    s = _dash()
+    assert "if(gap>20)_segs.push([i])" in s and "官方資料暫時查不到，圖上斷開不補值" in s

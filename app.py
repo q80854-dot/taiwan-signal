@@ -3135,7 +3135,10 @@ def api_index_history():
             val = twse_market_value(2)   # 成交金額（元），只補近兩個月，其餘留 None
         except Exception:
             val = {}
+        import data_fetcher as _df
+        _mm = (_df.INDEX_HISTORY_MISSING or {}).get(max(1, min(months, 24)), [])
         return jsonify({"ok": bool(pts), "months": max(1, min(months, 24)),
+                        "missing_months": [f"{m[:4]}-{m[4:]}" for m in _mm],     # 官方暫時查不到的月份（前端斷線並註明）
                         "source": "臺灣證券交易所 MI_5MINS_HIST（加權指數每日開高低收）、FMTQIK（成交金額）",
                         "series": [{"d": d, "o": o, "h": h, "l": l, "c": c, "v": val.get(d)} for d, o, h, l, c in pts]})
     except Exception as e:

@@ -9286,7 +9286,12 @@ function v3DrawChart(){
   const pts=v3Slice(all,_v3Rng);
   if(pts.length<2){box.innerHTML=`<div class="empty"><div class="empty-label">加權指數走勢</div>${_v3Hist&&_v3Hist.ok===false?'官方指數歷史暫時抓不到（TWSE），稍後自動重試':'載入中…'}</div>`;if(src)src.textContent='';return;}
   const W=1000,H=300,P=14,vals=pts.map(p=>p.c),xy=v3Path(vals,W,H,P);
-  const line='M'+xy.map(([x,y])=>x.toFixed(1)+','+y.toFixed(1)).join(' L');
+  /* 第三方複測：官方資料缺整個月時（例：缺 4 月），不再把前後兩點連成一道假的垂直跳升 → 相隔超過 20 天就斷線 */
+  const _segs=[[0]];for(let i=1;i<pts.length;i++){const gap=(Date.parse(pts[i].d+'T00:00:00Z')-Date.parse(pts[i-1].d+'T00:00:00Z'))/864e5;if(gap>20)_segs.push([i]);else _segs[_segs.length-1].push(i);}
+  const _pt=i=>xy[i][0].toFixed(1)+','+xy[i][1].toFixed(1);
+  const line=_segs.map(sg=>'M'+sg.map(_pt).join(' L')).join(' ');
+  const _fill=_segs.filter(sg=>sg.length>1).map(sg=>`M${_pt(sg[0])} L${sg.map(_pt).join(' L')} L${xy[sg[sg.length-1]][0].toFixed(1)},${H} L${xy[sg[0]][0].toFixed(1)},${H} Z`).join(' ');
+  const _miss=((_v3Hist&&_v3Hist.missing_months)||[]).filter(m=>pts.length&&m>=pts[0].d.slice(0,7));
   const lo=Math.min(...vals),hi=Math.max(...vals);
   const grid=[0,1,2,3].map(k=>`<path class="gl" d="M0 ${(P+(H-2*P)*k/3).toFixed(1)}H${W}"/>`).join('');
   const yax=[0,1,2,3].map(k=>`<span style="top:${((P+(H-2*P)*k/3)/H*100).toFixed(2)}%">${v3Fmt(hi-(hi-lo)*k/3,0)}</span>`).join('');
@@ -9294,7 +9299,7 @@ function v3DrawChart(){
   const seen={};const ax=[];const _ms=[];pts.forEach((p,i)=>{const m=p.d.slice(0,7);if(!seen[m]){seen[m]=1;_ms.push([i,p.d]);}});
   const _cap=box.clientWidth<520?6:12,_st=Math.max(1,Math.ceil(_ms.length/_cap));
   _ms.forEach(([i,d],k)=>{const fx=i/(pts.length-1);if(fx>0.02&&fx<0.98&&(_ms.length-1-k)%_st===0)ax.push(`<span style="left:${(fx*100).toFixed(2)}%">${+d.slice(5,7)===1?d.slice(2,4)+'/1月':(+d.slice(5,7))+'月'}</span>`);});
-  box.innerHTML=`<div class="v3-plot"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${grid}<path class="fill" d="${line} L${W},${H} L0,${H} Z"/><path class="ln" d="${line}"/></svg><div class="v3-band"></div><div class="v3-cross"></div><div class="v3-dot"></div><div class="v3-tip"></div><div class="v3-axis">${ax.join('')}</div></div><div class="v3-yax">${yax}</div>`;
+  box.innerHTML=`<div class="v3-plot"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${grid}<path class="fill" d="${_fill}"/><path class="ln" d="${line}"/></svg><div class="v3-band"></div><div class="v3-cross"></div><div class="v3-dot"></div><div class="v3-tip"></div><div class="v3-axis">${ax.join('')}</div></div><div class="v3-yax">${yax}</div>`;
   const plot=box.querySelector('.v3-plot');
   /* 2026-12-02（第三方審查／Codex 根因 5）：區間報酬的基準＝區間起點「當日或之前」最近一個交易日收盤；資料不夠長就照實標「資料起點」 */
   const _all=(_v3Hist&&_v3Hist.series)||pts,_iso=v3MonthsBack(pts[pts.length-1].d,_v3Rng);
@@ -9302,7 +9307,7 @@ function v3DrawChart(){
   const lastp=pts[pts.length-1].c,first=_bi>=0?_all[_bi].c:pts[0].c,rc=(lastp-first)/first*100;
   const _lab=_bi>=0?({1:'近 1 個月',3:'近 3 個月',6:'近 6 個月',12:'近 12 個月'})[_v3Rng]:`${String(pts[0].d).slice(0,10).replace(/-/g,'/')} 起（資料不足 ${_v3Rng} 個月）`;
   const rcEl=document.getElementById('v3c-range-chg');if(rcEl)rcEl.innerHTML=`${_lab} <span class="${v3Cls(rc)}">${v3Sgn(rc)}%</span> · 收盤 ${v3Fmt(lastp)}`;
-  if(src)src.textContent=`資料：${_v3Hist.source||'TWSE'}，${pts[0].d} ～ ${pts[pts.length-1].d} 共 ${pts.length} 個交易日`;
+  if(src)src.textContent=`資料：${_v3Hist.source||'TWSE'}，${pts[0].d} ～ ${pts[pts.length-1].d} 共 ${pts.length} 個交易日${_miss.length?`；${_miss.join('、')} 官方資料暫時查不到，圖上斷開不補值`:(_segs.length>1?'；圖上斷開處為缺資料期間，不補值':'')}`;
   const band=plot.querySelector('.v3-band'),cross=plot.querySelector('.v3-cross'),dot=plot.querySelector('.v3-dot'),tip=plot.querySelector('.v3-tip');
   const show=e=>{const r=plot.getBoundingClientRect();const cx=(e.touches?e.touches[0].clientX:e.clientX)-r.left;
     const i=Math.max(0,Math.min(pts.length-1,Math.round(cx/r.width*(pts.length-1))));const x=i/(pts.length-1)*r.width,y=xy[i][1]/H*r.height;
