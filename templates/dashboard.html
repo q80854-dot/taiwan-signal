@@ -6389,10 +6389,15 @@ function v5Inst(){
       return {foreign:s('foreign'),trust:s('trust'),dealer:s('dealer'),total:s('total'),n:a.length};};
   /* Codex #295：連買／連賣天數從「同一份合併後的明細」計算（與合計、明細表一致），缺值、0、方向改變或交易日不連續即停 */
   const _prevTd=dt=>{if(_td){const i=_td.indexOf(String(dt).slice(0,10));return i>0?_td[i-1]:null;}return null;},
-    stk=k=>{let n=0,sg=0;for(let i=days.length-1;i>=0;i--){const x=days[i],v=x[k];
-      if(v==null||!isFinite(+v)||+v===0||(sg&&(+v>0)!==(sg>0)))break;
-      if(i<days.length-1){const nx=days[i+1].date;if(_td?_prevTd(nx)!==String(x.date).slice(0,10):!(_span(x.date,nx)<=4))break;}
-      sg=sg||(+v>0?1:-1);n++;}return n*sg;},
+    /* 沒有交易日曆時只接受「前一個平日」（遇到假日寧可少算，不跨過缺漏的交易日；Codex #295 第 4 輪） */
+    _prevWd=dt=>{const t=new Date(String(dt).slice(0,10)+'T00:00:00Z');do{t.setUTCDate(t.getUTCDate()-1);}while(t.getUTCDay()===0||t.getUTCDay()===6);return t.toISOString().slice(0,10);},
+    stk=k=>{let n=0,sg=0,ranOut=true;for(let i=days.length-1;i>=0;i--){const x=days[i],v=x[k];
+      if(v==null||!isFinite(+v)||+v===0||(sg&&(+v>0)!==(sg>0))){ranOut=false;break;}
+      if(i<days.length-1){const nx=days[i+1].date;if((_td?_prevTd(nx):_prevWd(nx))!==String(x.date).slice(0,10)){ranOut=false;break;}}
+      sg=sg||(+v>0?1:-1);n++;}
+      /* 明細只到最舊那天就用完（FinMind 明細只回傳最近 10 筆）：後端用完整資料、同樣檢查交易日算出的天數若同方向且更長，採用它 */
+      if(ranOut&&n){[((fm.chips||{}).streak||{})[k],(((d.inst||{}).streak)||{})[k]].forEach(c=>{if(c!=null&&isFinite(+c)&&Math.sign(+c)===sg&&Math.abs(+c)>n)n=Math.abs(+c);});}
+      return n*sg;},
     st=days.length?{foreign:stk('foreign'),trust:stk('trust'),dealer:stk('dealer')}:{};   // 連續天數不需滿 5 筆（5 筆門檻只用於 5 日合計）
   return {days,sum5:sum(5)||{},sum20:sum(20)||{},streak:st,latest:days.length?days[days.length-1].date:null};
 }

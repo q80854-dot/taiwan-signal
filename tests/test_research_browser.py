@@ -52,7 +52,8 @@ const { chromium } = require('playwright');
     let err = null;
     try { v5Render(el, d); } catch (e) { err = String(e); }
     const before = (document.getElementById('v5-stf') || {}).textContent || null;
-    release(); await new Promise(r => setTimeout(r, 300));
+    release();
+    for (let k = 0; k < 50; k++) { const t = (document.getElementById('v5-stf') || {}).textContent || ''; if (t.includes('7 日')) break; await new Promise(r => setTimeout(r, 100)); }
     const after = (document.getElementById('v5-stf') || {}).textContent || null;
     window.fetch = of;
     return { err, before, after };
@@ -81,5 +82,6 @@ def test_v5_render_header_streak_updates_after_finmind(server):
     assert r.returncode == 0, r.stderr[-3000:]
     o = json.loads(r.stdout.strip().splitlines()[-1])
     assert o["err"] is None, o["err"]                                       # 不可丟例外退回舊版
+    assert not o["pageErrors"], o["pageErrors"]
     assert "外資連買 4 日" in o["before"] and "投信連買 4 日" in o["before"]   # 4 筆也顯示
     assert "外資連買 7 日" in o["after"] and "投信連買 7 日" in o["after"]     # FinMind 補上前 3 日後更新

@@ -471,9 +471,10 @@ def test_v5inst_streak_without_calendar_and_header_tag():
         js = "var _v5={d:{inst:{days:%s}},fm:{}};\n%s\nconsole.log(JSON.stringify([v5Inst().streak.foreign,v5StfTag()]));" % (
             json.dumps(days), SRC[a:b])
         return json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
-    ok = run(["2026-11-20", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"])     # 相隔 4 天可延續
-    assert ok[0] == 5 and "外資連買 5 日" in ok[1]
-    assert run(["2026-11-19", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"])[0] == 4   # 相隔 5 天截斷
+    ok = run(["2026-11-21", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"])     # 沒有日曆：只認前一個平日
+    assert ok[0] == 4 and "外資連買 4 日" in ok[1]                                       # 11/21 是週六 → 不連續
+    assert run(["2026-11-20", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26"])[0] == 5   # 跨週末連續
+    assert run(["2026-11-19", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26"])[0] == 4   # 缺 11/20（平日）截斷
     assert 'id="v5-stf"' in SRC and "t.innerHTML=v5StfTag()" in SRC
 
 
@@ -485,3 +486,15 @@ def test_tday_does_not_cache_today(monkeypatch):
     assert fd._tday(today) is True
     state["v"] = False                                   # 稍後判定颱風休市
     assert fd._tday(today) is False
+
+
+def test_v5inst_streak_uses_backend_when_detail_runs_out():
+    """FinMind 明細只回傳最近 10 筆：明細用完時採用後端以完整資料算出、同方向且更長的天數（Codex #295 第 4 輪）。"""
+    a = SRC.index("function v5StfTag(){")
+    b = SRC.index("\n}\n", SRC.index("function v5Inst(){")) + 2
+    td = ["2026-11-%02d" % d for d in (17, 18, 19, 20, 23, 24, 25, 26, 27)] + ["2026-11-30", "2026-12-01", "2026-12-02"]
+    fm_days = [{"date": d, "foreign": 5, "trust": -1, "dealer": 1, "total": 5} for d in td[-10:]]
+    js = "var _v5={d:{trading_days:%s,inst:{days:[]}},fm:{chips:{days:%s,streak:{foreign:20,trust:-15}}}};\n%s\nconsole.log(JSON.stringify(v5Inst().streak));" % (
+        json.dumps(td), json.dumps(fm_days), SRC[a:b])
+    st = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    assert st["foreign"] == 20 and st["trust"] == -15
