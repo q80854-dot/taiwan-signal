@@ -1306,7 +1306,8 @@ def _otc_strategy_quality(code: str, info: Dict) -> Dict:
     key = f"{code}@OTC"
     try:
         from state_store import store
-        if all(cum_now[k] is not None for k in ("revenue", "gross_profit", "operating_income")):
+        # 營收（淨收益）與營業利益兩欄有值才寫：金融業（證券、金控、銀行）本來就沒有毛利科目，不能因此不存
+        if cum_now["revenue"] is not None and cum_now["operating_income"] is not None:
             store.save_quarterly_margin(key, period, info.get("gross_margin_pct"), cum_pct,
                                         cum_now["revenue"], cum_now["gross_profit"], cum_now["operating_income"])
         if quarter == 1:

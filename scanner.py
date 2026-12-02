@@ -2221,8 +2221,10 @@ class TWScanEngine:
                 elif q is not None:
                     # 有財報列但沒有可評分的欄位（例如上櫃第一次看到、無上一季快照可反推單季）：應涵蓋卻取不到可用值
                     sig["quality_check"] = "unavailable"
-                elif _is_otc and _otc_fund and not _otc_ok:
-                    sig["quality_check"] = "unavailable"      # 上櫃已納入，但這次上櫃有分類端點抓取失敗
+                elif _is_otc and _otc_fund:
+                    # 上櫃已納入：上櫃公司都要申報財報，這次查不到就是「應涵蓋卻取不到」（端點失敗或該檔缺列），
+                    # 一律 unavailable 並附警示，不當成不適用（Codex 第 3 輪）
+                    sig["quality_check"] = "unavailable"
                 elif _is_otc or _market_source == "tpex_openapi":
                     sig["quality_check"] = "not_covered"
                 elif not _quality_ok:

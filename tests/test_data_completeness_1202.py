@@ -573,7 +573,7 @@ def test_otc_flag_off_restores_original_margin_cache(monkeypatch):
 def test_scanner_quality_tristate_and_isolation_source():
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scanner.py"), encoding="utf-8").read()
     assert "strategy=True" in src and "except Exception as _qe:" in src       # 單檔失敗不中斷其他候選
-    assert "_is_otc and _otc_fund and not _otc_ok" in src
+    assert "elif _is_otc and _otc_fund:" in src
     assert "q is not None and _usable" in src
 
 
@@ -614,3 +614,19 @@ def test_scanner_tristate_rules_source():
     assert blk.index("elif _q_err:") < blk.index("elif q is not None:")
     j = blk.index("elif q is not None:")
     assert 'sig["quality_check"] = "unavailable"' in blk[j:j + 300]  # 應涵蓋卻沒有可用值 → unavailable
+
+
+def test_otc_financial_sector_snapshot_without_gross_profit(monkeypatch):
+    """Codex 第 3 輪重現：證券業沒有毛利科目，Q1 收益 1,000、營業利益 100 → 10% 要存檔；Q2 累計 2,000／300 → 單季 20%。"""
+    import uuid
+    import fundamentals as f
+    code = "9F" + uuid.uuid4().hex[:6].upper()
+    monkeypatch.setattr(f, "fetch_profitability_quality_map", lambda: {})
+    q1 = {"period": "2026Q1", "revenue": 1000, "gross_profit": None, "operating_income": 100,
+          "gross_margin_pct": None, "operating_margin_pct": 10.0, "source": "tpex_openapi_bd"}
+    monkeypatch.setattr(f, "fetch_profitability_quality_map_otc", lambda: {code: q1})
+    assert f.get_profitability_quality(code, include_otc=True, strategy=True)["operating_margin_pct_single_q"] == 10.0
+    q2 = dict(q1, period="2026Q2", revenue=2000, operating_income=300, operating_margin_pct=15.0)
+    monkeypatch.setattr(f, "fetch_profitability_quality_map_otc", lambda: {code: q2})
+    q = f.get_profitability_quality(code, include_otc=True, strategy=True)
+    assert q["operating_margin_pct_single_q"] == 20.0 and q["operating_margin_chg"] == 10.0
