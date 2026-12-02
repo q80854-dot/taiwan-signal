@@ -668,7 +668,15 @@ def sec_chips(code: str) -> Dict:
     days = []
     groups = {"foreign": ("Foreign_Investor", "Foreign_Dealer_Self"), "trust": ("Investment_Trust",),
               "dealer": ("Dealer_self", "Dealer_Hedging")}
+    def _valid_day(d):
+        try:
+            from datetime import datetime as _dt
+            return _dt.strptime(str(d)[:10], "%Y-%m-%d").strftime("%Y-%m-%d") == str(d)[:10]
+        except Exception:
+            return False
     for d, rs in sorted(_by_date(res["rows"]).items()):
+        if not _valid_day(d):
+            continue                                  # 不存在或格式錯的日期（如 2026-11-31、None）不採用（Codex #295 第 14 輪）
         v = {}
         for k, names in groups.items():
             rows = [r for r in rs if r.get("name") in names]

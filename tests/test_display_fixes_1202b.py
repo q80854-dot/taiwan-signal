@@ -583,3 +583,22 @@ def test_v5inst_field_merge_and_bad_dates():
     assert run(None, [], bad)["foreign"] >= 1                         # 無日曆＋無效日期：不拋例外
     nonexist = fm_days + [{"date": "2026-11-31", "foreign": -9, "trust": -1, "dealer": 0, "total": -10}]
     assert run(td, [], nonexist)["foreign"] == 10                     # 不存在的日期（11/31）不採用
+
+
+def test_sec_chips_drops_invalid_dates(monkeypatch):
+    """後端先剔除無效日期，再算連買與裁切明細（Codex #295 第 14 輪）。"""
+    import finmind_data as fd, freshness
+    monkeypatch.setattr(freshness, "is_trading_day", lambda d, holiday=None: d.weekday() < 5)
+    from datetime import date, timedelta
+    days, t = [], date(2026, 11, 2)
+    while len(days) < 20:
+        if t.weekday() < 5:
+            days.append(t.isoformat())
+        t += timedelta(days=1)
+    rows = []
+    for d in days + ["2026-11-31", "None"]:
+        for n in ("Foreign_Investor", "Investment_Trust", "Dealer_self"):
+            rows.append({"date": d, "name": n, "buy": 3000, "sell": 1000})
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})
+    c = fd.sec_chips("2330")
+    assert c["streak"]["foreign"] == 20 and c["date"] == days[-1] and all(x["date"] in days for x in c["days"])
