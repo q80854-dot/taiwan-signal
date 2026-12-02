@@ -289,9 +289,11 @@ def reserve_call() -> bool:
 
 def status() -> Dict:
     """給管理頁／健康檢查：額度、快取、最近錯誤（不含 token）。"""
-    _sn = _snap()
-    return {"has_token": bool(TOKEN), "hourly_limit": (_sn[1] if _sn else HOURLY_LIMIT),
-            "hourly_limit_source": "official" if _sn else "default", "budget_left": budget_left(),
+    _sn, _old = _snap(), (_UI_SNAP if TOKEN else None)
+    _lim, _src = ((_sn[1], "official") if _sn else
+                  (_old[1], "official_expired") if (_old and int(_old[1] * 0.9) < BUDGET) else (HOURLY_LIMIT, "default"))
+    return {"has_token": bool(TOKEN), "hourly_limit": _lim,          # 與 _budget_cap() 實際採用的上限一致
+            "hourly_limit_source": _src, "budget_left": budget_left(),
             "local_calls_1h": len(_calls), "official_usage": official_usage(kick=False),
             "cache_entries": len(_cache), "blocked_for_sec": max(0, int(_blocked_until - time.time())),
             "token_fallback_sec": max(0, int(_token_bad_until - time.time())), **_stats}

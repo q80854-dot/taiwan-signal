@@ -4267,7 +4267,10 @@ def api_instrument(ticker: str):
         import realtime
         _inf = out.get("info") or {}
         _q = realtime.get_quote(code, _inf.get("market"))
-        if _q and _q.get("price") and _q.get("date") and _inf and _q["date"] > (_inf.get("quote_date") or ""):
+        _qd0 = _inf.get("quote_date") or ""
+        # 同一天但頁首沒有有效成交（價格空白、或掛牌表標未成交）時，已選出的成交報價也要接手（Codex #291 第 7 輪）
+        _hdr_empty = bool(_inf) and (_inf.get("close") is None or (_inf.get("from_master") and not _inf.get("traded_on_quote_date")))
+        if _q and _q.get("price") and _q.get("date") and _inf and (_q["date"] > _qd0 or (_q["date"] == _qd0 and _hdr_empty)):
             _inf["official"] = {k: _inf.get(k) for k in ("close", "change_pct", "volume_lots", "quote_date")}
             _inf.update({"close": _q["price"], "change_pct": _q.get("change_pct"), "change": _q.get("change"),
                          "volume_lots": _q.get("volume_lots"),   # MIS 沒給量就留空，不沿用前一天的量（Codex 最終審查）

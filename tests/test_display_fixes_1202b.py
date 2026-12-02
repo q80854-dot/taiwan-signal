@@ -116,7 +116,16 @@ def test_older_fugle_does_not_override_mis_no_trade(monkeypatch):
     q = realtime.get_quote("2330", "TSE")
     assert q["price"] is None and q["date"] == d
     monkeypatch.setattr(realtime, "fetch_fugle", lambda c: {"price": 102.0, "date": d})
-    assert realtime.get_quote("2331", "TSE")["price"] == 102.0          # 同日的富果成交價照常採用
+    monkeypatch.setattr(realtime, "_cache", {})
+    assert realtime.get_quote("2330", "TSE")["price"] == 102.0          # 同日的富果成交價照常採用（同一代號、清快取）
+
+
+def test_same_day_fugle_trade_replaces_master_no_trade(monkeypatch):
+    d = _today()
+    info = dict(BASE, close=None, change=None, change_pct=None, quote_date=d, from_master=True, traded_on_quote_date=False)
+    inf = _instrument(monkeypatch, info, {"price": 102.0, "prev_close": 101.0, "change": 1.0, "change_pct": 0.99, "date": d,
+                                          "source": "富果 Fugle（備援）"}, None)
+    assert inf["close"] == 102.0 and inf["traded_on_quote_date"] is True and not inf.get("no_trade_today")
 
 
 def test_frontend_no_open_high_low_when_no_trade():
