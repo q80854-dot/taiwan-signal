@@ -132,19 +132,28 @@ def income(code: str) -> Optional[Dict]:
     if not r:
         return None
     k = lambda *names: next((_num(r.get(n)) for n in names if _num(r.get(n)) is not None), None)
-    rev = k("營業收入", "收益", "營業收入合計")
+    kind = r.get("_kind")
     label = None
-    if rev is None:
-        a, b = k("利息淨收益"), k("利息以外淨損益", "利息以外淨收益")
-        if a is not None and b is not None:
-            rev, label = a + b, "淨收益"
+    # 依業別取「總收益」欄位（Codex 2026-12-02 最終審查：金控若照銀行公式相加會重複計入）：
+    # - 銀行 basi：利息淨收益＋利息以外淨損益（fundamentals 已用彰銀 2801 驗證）
+    # - 金控 fh：「利息以外淨收益」本身就是總收益（欄位名稱易誤導，fundamentals 已實測說明）
+    # - 一般 ci／保險 ins／異業 mim：營業收入；證券 bd：收益
+    if kind == "basi":
+        a, b = k("利息淨收益"), k("利息以外淨損益")
+        rev, label = ((a + b), "淨收益") if a is not None and b is not None else (None, None)
+    elif kind == "fh":
+        rev, label = k("利息以外淨收益"), "淨收益"
+    elif kind == "bd":
+        rev = k("收益")
+    else:
+        rev = k("營業收入")
     gross = k("營業毛利（毛損）淨額", "營業毛利（毛損）")
     op = k("營業利益（損失）")
     net = k("本期淨利（淨損）", "本期稅後淨利（淨損）")
     eps = k("基本每股盈餘（元）")
     q = str(r.get("季別") or r.get("Season") or "").strip()
     y = str(r.get("年度") or r.get("Year") or "").strip()
-    end = _qend(y, q)
+    end = _qend(y, q) if q in ("1", "2", "3", "4") else None      # 季別必須是 1～4（避免 0 變成第四季）
     if not end or (rev is None and net is None and eps is None):
         return None
     to_yuan = lambda v: v * 1000 if v is not None else None
@@ -167,13 +176,14 @@ def balance(code: str) -> Optional[Dict]:
         return None
     ta, tl, eq = _num(r.get("資產總計") or r.get("資產總額")), _num(r.get("負債總計") or r.get("負債總額")), _num(r.get("權益總計") or r.get("權益總額"))
     ca, cl = _num(r.get("流動資產")), _num(r.get("流動負債"))
-    end = _qend(r.get("年度") or r.get("Year"), r.get("季別") or r.get("Season"))
+    _q = str(r.get("季別") or r.get("Season") or "").strip()
+    end = _qend(r.get("年度") or r.get("Year"), _q) if _q in ("1", "2", "3", "4") else None
     if not ta or not end:
         return None
     to_yuan = lambda v: v * 1000 if v is not None else None
     row = {"date": end, "assets": to_yuan(ta), "liabilities": to_yuan(tl), "equity": to_yuan(eq), "cash": None,
            "debt_ratio": round(tl / ta * 100, 1) if tl is not None else None,
-           "current_ratio": round(ca / cl * 100, 1) if ca and cl else None, "quick_ratio": None,
+           "current_ratio": round(ca / cl * 100, 1) if ca is not None and cl else None, "quick_ratio": None,
            "bvps": _num(r.get("每股參考淨值"))}
     return {"ok": True, "fallback": "official", "date": end, "latest": row, "quarters": [row],
             "source": ("證交所" if r["_market"] == "L" else "櫃買中心") + " OpenAPI 資產負債表", "stale": False, "error": None}
@@ -222,9 +232,11 @@ def _tpex_inst_map() -> Dict[str, Dict]:
         d = str(r.get("Date") or "").strip()
         if None in (f1, tr, dl, tot) or not (d.isdigit() and len(d) == 7):
             continue
+        # 外資口徑與上市 T86 存檔一致：外陸資（不含外資自營商）；外資自營商另列，不併入（Codex 最終審查）
         out[c] = {"date": f"{int(d[:3]) + 1911}-{d[3:5]}-{d[5:]}",
-                  "foreign": int(round((f1 + (f2 or 0)) / 1000)), "trust": int(round(tr / 1000)),
-                  "dealer": int(round(dl / 1000)), "total": int(round(tot / 1000))}
+                  "foreign": int(round(f1 / 1000)), "trust": int(round(tr / 1000)),
+                  "dealer": int(round(dl / 1000)), "total": int(round(tot / 1000)),
+                  "foreign_dealer": int(round(f2 / 1000)) if f2 is not None else None}
     return out
 
 
@@ -242,9 +254,10 @@ def chips(code: str, market: Optional[str] = None) -> Optional[Dict]:
                 f, t, tot = (_num(r.get(k)) for k in ("foreign_net", "trust_net", "total_net"))
                 if None in (f, t, tot):
                     continue
-                days.append({"date": str(r["trade_date"])[:10], "foreign": int(round(f / 1000)), "trust": int(round(t / 1000)),
-                             "dealer": int(round((tot - f - t) / 1000)), "total": int(round(tot / 1000))})
-            src = "證交所 T86（本站逐日存檔）" if days else None
+                # inst_daily 存檔時已換算成「張」（data_fetcher T86 解析用 _lots）——不可再除以 1000（Codex 最終審查）
+                days.append({"date": str(r["trade_date"])[:10], "foreign": int(f), "trust": int(t),
+                             "dealer": int(tot - f - t), "total": int(tot)})
+            src = "本站逐日存檔（證交所 T86 為主）" if days else None
         except Exception as e:
             logger.warning(f"official_pack chips TSE {code}: {e}")
     if not days and market != "TSE":
@@ -265,11 +278,13 @@ def chips(code: str, market: Optional[str] = None) -> Optional[Dict]:
             else:
                 break
         return n
+    # 天數不足就不產生「近 5 日／近 20 日合計」與連續天數（Codex 最終審查：只有 1 天卻被當成近 5 日、還拿去評分）
+    ks = ("foreign", "trust", "dealer", "total")
     return {"ok": True, "fallback": "official", "source": src, "date": days[-1]["date"], "days": days[-10:],
-            "sum5": {k: sum(x[k] for x in days[-5:]) for k in ("foreign", "trust", "dealer", "total")},
-            "sum20": {k: sum(x[k] for x in days[-20:]) for k in ("foreign", "trust", "dealer", "total")},
-            "streak": {k: streak(k) for k in ("foreign", "trust", "dealer")}, "n_days": len(days),
-            "stale": False, "error": None}
+            "sum5": {k: sum(x[k] for x in days[-5:]) for k in ks} if len(days) >= 5 else None,
+            "sum20": {k: sum(x[k] for x in days[-20:]) for k in ks} if len(days) >= 20 else None,
+            "streak": {k: streak(k) for k in ("foreign", "trust", "dealer")} if len(days) >= 5 else None,
+            "n_days": len(days), "stale": False, "error": None}
 
 
 # ───────── 股利（董事會決議）─────────

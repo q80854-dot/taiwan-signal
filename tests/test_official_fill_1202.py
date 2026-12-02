@@ -76,19 +76,28 @@ def test_chips_tpex_latest_day_in_lots(monkeypatch):
     import official_pack as op
     v = op.chips("5536", "OTC")
     d = v["days"][-1]
-    assert d == {"date": "2026-12-02", "foreign": -57, "trust": 66, "dealer": -5, "total": 3}
+    # 外資口徑與上市 T86 一致（不含外資自營商），外資自營商另列
+    assert d == {"date": "2026-12-02", "foreign": -57, "trust": 66, "dealer": -5, "total": 3, "foreign_dealer": 0}
     assert "櫃買中心" in v["source"]
 
 
 def test_chips_tse_from_official_t86_archive(monkeypatch):
     import official_pack as op
     from state_store import store
-    rows = [{"trade_date": "2026-12-01", "foreign_net": 2000000, "trust_net": -500000, "total_net": 1700000},
-            {"trade_date": "2026-12-02", "foreign_net": -1000000, "trust_net": 0, "total_net": -900000}]
+    # inst_daily 存檔本來就是「張」（data_fetcher._lots 已換算），補位不可再除以 1,000（Codex 最終審查）
+    rows = [{"trade_date": f"2026-11-{d:02d}", "foreign_net": 2000, "trust_net": -500, "total_net": 1700} for d in (25, 26, 27, 28)]
+    rows += [{"trade_date": "2026-12-01", "foreign_net": 2000, "trust_net": -500, "total_net": 1700},
+             {"trade_date": "2026-12-02", "foreign_net": -1000, "trust_net": 0, "total_net": -900}]
     monkeypatch.setattr(store, "get_inst_since", lambda since, code=None: rows)
     v = op.chips("2330", "TSE")
     assert v["days"][-1] == {"date": "2026-12-02", "foreign": -1000, "trust": 0, "dealer": 100, "total": -900}
-    assert v["sum5"]["total"] == 800 and "T86" in v["source"]
+    assert v["sum5"]["total"] == 1700 * 4 - 900 and v["sum20"] is None     # 未滿 20 日不湊 20 日合計
+
+
+def test_chips_one_day_no_period_sums():
+    import official_pack as op
+    v = op.chips("5536", "OTC")
+    assert len(v["days"]) == 1 and v["sum5"] is None and v["sum20"] is None and v["streak"] is None   # 1 天不冒充 5 日
 
 
 def test_revenue_official_latest_month(monkeypatch):

@@ -1621,7 +1621,8 @@ def get_market_breadth() -> Dict:
         # 只算「多數股票所在的那個交易日」，其他日期的列不混進來（另外回報筆數）
         dd = dominant_quote_date(group)
         other = [s for s in group if dd and s.get("quote_date") and s.get("quote_date") != dd]
-        group = [s for s in group if not dd or s.get("quote_date") in (dd, None)]
+        unknown = [s for s in group if dd and not s.get("quote_date")]          # 日期不明的列不算進已知日期（Codex 最終審查）
+        group = [s for s in group if not dd or s.get("quote_date") == dd]
         cov = [s for s in group if s.get("change_pct") is not None]
         u = [s for s in cov if s["change_pct"] > 0]
         d = [s for s in cov if s["change_pct"] < 0]
@@ -1634,6 +1635,7 @@ def get_market_breadth() -> Dict:
             "advancers": len(u), "decliners": len(d), "unchanged": len(f),
             "limit_up": len(lu), "limit_down": len(ld),
             "quote_date": dd or (dates[-1] if dates else None), "excluded_other_date": len(other),
+            "excluded_unknown_date": len(unknown),
         }
     tse_group = [s for s in universe if s.get("market") == "TSE"]
     otc_group = [s for s in universe if s.get("market") == "OTC"]
@@ -1641,13 +1643,17 @@ def get_market_breadth() -> Dict:
     otc_breadth = _breadth_for(otc_group)
     dates_mismatch = bool(tse_breadth["quote_date"] and otc_breadth["quote_date"]
                            and tse_breadth["quote_date"] != otc_breadth["quote_date"])
+    # 一邊日期已知、另一邊有資料但日期不明：無法確認同日 → 也不合計（兩邊都沒有日期欄位的舊資料維持原行為）
+    _kn = [bool(x["quote_date"]) for x in (tse_breadth, otc_breadth) if x["total"]]
+    if not dates_mismatch and any(_kn) and not all(_kn):
+        dates_mismatch = True
 
     if dates_mismatch:
         # 上市、上櫃不是同一個交易日：不提供合計（原本直接相加，出現 878／931 這種跨日數字再拿去算廣度分數）
         return {"total": None, "covered": None, "advancers": None, "decliners": None, "unchanged": None,
                 "limit_up": None, "limit_down": None, "coverage_ok": False, "scope": "股票（不含 ETF）",
                 "tse": tse_breadth, "otc": otc_breadth, "dates_mismatch": True,
-                "note": f"上市（{tse_breadth['quote_date']}）與上櫃（{otc_breadth['quote_date']}）不是同一個交易日，不合計"}
+                "note": f"上市（{tse_breadth['quote_date'] or '日期不明'}）與上櫃（{otc_breadth['quote_date'] or '日期不明'}）無法確認是同一個交易日，不合計"}
     t, o = tse_breadth, otc_breadth
     return {
         "total": t["total"] + o["total"], "covered": t["covered"] + o["covered"],

@@ -386,16 +386,32 @@ def price_bars(code: str, days: int = 20) -> Tuple[List[Dict], Dict]:
     return bars, res
 
 
+RESEARCH_RESERVE = 150
+
+
+def research_budget_ok() -> bool:
+    """個股研究頁額外的 FinMind 查詢（逐日新聞、頁首官方日行情、顯示用日 K、自動重試）只在本小時額度
+    還剩 RESEARCH_RESERVE 以上時才做，把額度留給選股掃描的法人備援等（Codex 2026-12-02 最終審查）。"""
+    try:
+        return budget_left() >= RESEARCH_RESERVE
+    except Exception:
+        return False
+
+
 def latest_official_bar(code: str) -> Optional[Dict]:
     """最近一個交易日的官方日行情（FinMind TaiwanStockPrice＝證交所／櫃買官方，未還原）：收盤、官方漲跌（spread）、
     開高低、成交張數。與 price_bars(code, 12) 共用同一個快取鍵，不多耗額度。成交為 0 或欄位缺就回 None。
     ★ 2026-12-02（第三方審查／Codex 根因 3）：給個股頁頁首報價對齊用，不寫入任何掃描用資料。"""
+    if not research_budget_ok():
+        return None
     try:
         res = fm_get("TaiwanStockPrice", code, _day(-12))
-        rows = [r for r in res.get("rows") or [] if (_f(r.get("Trading_Volume")) or 0) > 0 and _f(r.get("close"))]
+        rows = [r for r in res.get("rows") or [] if r.get("date")]
         if not rows:
             return None
-        r = max(rows, key=lambda x: str(x.get("date")))
+        r = max(rows, key=lambda x: str(x.get("date")))      # 先取最新一個官方交易日（Codex 最終審查）
+        if not ((_f(r.get("Trading_Volume")) or 0) > 0 and _f(r.get("close"))):
+            return None                                       # 最新一日無成交：不拿更早的日子冒充
         c, sp = _f(r.get("close")), _f(r.get("spread"))
         return {"date": str(r["date"])[:10], "close": c, "change": sp,
                 "change_pct": round(sp / (c - sp) * 100, 2) if sp is not None and c - sp > 0 else None,
@@ -817,8 +833,8 @@ def recent_news(code: str, limit: int = 12, lookback: int = NEWS_LOOKBACK_DAYS) 
     items, seen = [], set()
     oks, fails, stale, err, checked = 0, 0, False, None, 0
     for off in range(0, max(1, int(lookback))):            # lookback＝含今天共幾個日期（7＝今天＋往前 6 天）
-        if off >= 2 and budget_left() < 120:
-            break                          # 額度保護：本小時剩不多時只看今天、昨天（留給財報、籌碼等更重要的查詢）
+        if (off >= 2 and budget_left() < RESEARCH_RESERVE) or (off >= 1 and budget_left() < 60):
+            break                          # 額度保護：本小時剩不多時只看今天（昨天），留給選股掃描與財報、籌碼
         ttl = 900 if off == 0 else (3 * 3600 if off == 1 else 24 * 3600)
         res = fm_get("TaiwanStockNews", code, _day(-off), ttl=ttl)
         checked += 1
@@ -1021,16 +1037,16 @@ def insights(p: Dict) -> List[Dict]:
         out.append({"level": level, "text": text})
     c = p.get("chips") or {}
     if c.get("ok"):
-        s5, st = c["sum5"], c["streak"]
-        if s5["total"] != 0:      # 合計 0 張（相抵或四捨五入）不列為賣超警示（第三方審查）
+        s5, st = c.get("sum5") or {}, c.get("streak") or {}     # 官方補位天數不足時為 None（不湊近 5 日）
+        if s5 and s5.get("total"):      # 合計 0 張（相抵或四捨五入）不列為賣超警示（第三方審查）
             add("good" if s5["total"] > 0 else "warn",
                 f"三大法人近 5 日合計{'買超' if s5['total'] > 0 else '賣超'} {abs(s5['total']):,} 張"
                 f"（外資 {s5['foreign']:+,}、投信 {s5['trust']:+,}、自營 {s5['dealer']:+,}）。")
-        if st["foreign"] >= 3:
+        if (st.get("foreign") or 0) >= 3:
             add("good", f"外資連續買超 {st['foreign']} 天。")
-        elif st["foreign"] <= -3:
+        elif (st.get("foreign") or 0) <= -3:
             add("warn", f"外資連續賣超 {-st['foreign']} 天。")
-        if st["trust"] >= 3:
+        if (st.get("trust") or 0) >= 3:
             add("good", f"投信連續買超 {st['trust']} 天，投信偏好中長線，連買常代表有計畫布局。")
     m = p.get("margin") or {}
     if m.get("ok"):
@@ -1039,7 +1055,7 @@ def insights(p: Dict) -> List[Dict]:
             add("warn", f"券資比 {la['ratio']}%，空方部位偏高，若股價轉強有軋空可能，反之表示市場看空意願強。")
         if la.get("margin_chg") is not None and m["days"] and len(m["days"]) >= 5:
             tot = sum(x["margin_chg"] or 0 for x in m["days"][-5:])
-            if tot > 0 and (p.get("chips") or {}).get("sum5", {}).get("total", 0) < 0:
+            if tot > 0 and (((p.get("chips") or {}).get("sum5") or {}).get("total") or 0) < 0:
                 add("warn", f"融資近 5 日增加 {tot:,} 張、但法人同期賣超：籌碼由散戶承接，較不穩。")
         if m.get("margin_use_pct") and m["margin_use_pct"] >= 60:
             add("warn", f"融資使用率 {m['margin_use_pct']}%，偏高，下跌時可能引發斷頭賣壓。")
@@ -1151,7 +1167,8 @@ def stock_pack(code: str) -> Dict:
     out["budget_left"] = budget_left()
     out["any_stale"] = any(isinstance(v, dict) and v.get("stale") for v in out.values())
     out["failed"] = [k for k in SECTIONS if not (out.get(k) or {}).get("ok") and not (out.get(k) or {}).get("na")]
-    out["retry_after"] = 60 if [k for k in primary_failed if k not in ("news",)] else None   # 前端據此自動重抓
+    # 前端據此自動重抓；本小時額度偏低時不重抓（避免研究頁流量擠壓選股掃描的額度）
+    out["retry_after"] = 60 if ([k for k in out["failed"] if k not in ("news", "lending", "daytrade")] and research_budget_ok()) else None
     try:
         import official_pack
         official_pack.record(code, primary_failed, filled, out["failed"])

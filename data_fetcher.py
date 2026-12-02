@@ -1322,6 +1322,8 @@ def display_ohlcv_from_finmind(ticker: str, days: int = 400) -> Optional[Dict]:
     data = None
     try:
         import finmind_data as finmind
+        if not finmind.research_budget_ok():
+            return None                    # 額度留給選股掃描
         res = finmind.fm_get("TaiwanStockPrice", ticker.split(".")[0], finmind._day(-days))
         bars = []
         for r in res.get("rows") or []:

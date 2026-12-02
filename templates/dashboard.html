@@ -5045,7 +5045,7 @@ function fmStockHtml(p){
   if(!_na('indicators'))h+=fmIndHtml(p.indicators);
   const c=p.chips;
   h+=fmSec('三大法人買賣超（張）');
-  h+=(c&&c.ok)?fmKv([['近 5 日合計',`外資 ${fmS(c.sum5.foreign)}　投信 ${fmS(c.sum5.trust)}　自營 ${fmS(c.sum5.dealer)}`],['近 20 日合計',`外資 ${fmS(c.sum20.foreign)}　投信 ${fmS(c.sum20.trust)}　自營 ${fmS(c.sum20.dealer)}`]])+fmTbl(['日期','外資','投信','自營商','合計'],c.days.slice().reverse().map(x=>[fmE(x.date),fmS(x.foreign),fmS(x.trust),fmS(x.dealer),fmS(x.total)])):fmMiss('法人買賣超');
+  h+=(c&&c.ok)?fmKv([c.sum5?['近 5 日合計',`外資 ${fmS(c.sum5.foreign)}　投信 ${fmS(c.sum5.trust)}　自營 ${fmS(c.sum5.dealer)}`]:['資料天數',`官方只提供近 ${c.n_days||(c.days||[]).length} 日，不足以計算 5 日合計`],c.sum20?['近 20 日合計',`外資 ${fmS(c.sum20.foreign)}　投信 ${fmS(c.sum20.trust)}　自營 ${fmS(c.sum20.dealer)}`]:null].filter(Boolean))+fmTbl(['日期','外資','投信','自營商','合計'],c.days.slice().reverse().map(x=>[fmE(x.date),fmS(x.foreign),fmS(x.trust),fmS(x.dealer),fmS(x.total)])):fmMiss('法人買賣超');
   const m=p.margin,fh=p.foreign_hold,lend=p.lending,dt=p.daytrade;
   h+=fmSec('融資融券・借券・外資持股・當沖');
   if(m&&m.ok){const l=m.latest;
@@ -6026,14 +6026,15 @@ function m6Draw(){
     ${top10!=null?`<div><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--t3);margin-bottom:6px"><span>前 10 大成交占比（上市）</span><b style="color:var(--ink);font-weight:500">${top10.toFixed(1)}%</b></div><div class="o-bar" style="height:10px"><i style="flex:${top10};background:var(--ink)"></i><i style="flex:${100-top10};background:var(--s3)"></i></div></div>`:''}
     <div class="r-kv"><span>櫃買指數</span><b class="${v5C((I.tpex||{}).chg)}">${v5F((I.tpex||{}).price)} · ${x6Pct((I.tpex||{}).chg)}</b></div></div>`);
   // 成交值排行
-  const vals=(mk==='ALL'?[...((M.TSE||{}).value||[]),...((M.OTC||{}).value||[])].sort((a,b)=>b.value_yi-a.value_yi):((M[mk]||{}).value||[])).slice(0,10);
+  /* 2026-12-02 Codex：上市、上櫃日期不同時不跨日排序，各取前 5 名分列 */
+  const vals=mk==='ALL'?((rk&&rk.dates_mismatch)?[...((M.TSE||{}).value||[]).slice(0,5),...((M.OTC||{}).value||[]).slice(0,5)]:[...((M.TSE||{}).value||[]),...((M.OTC||{}).value||[])].sort((a,b)=>b.value_yi-a.value_yi).slice(0,10)):((M[mk]||{}).value||[]).slice(0,10);
   const _rkd=mk==='ALL'?((rk&&rk.date)?x6Md(rk.date):((rk&&rk.dates)?`上市 ${x6Md(rk.dates.TSE)}・上櫃 ${x6Md(rk.dates.OTC)}`:'')):x6Md(((M[mk]||{}).date)||(rk&&rk.date));
   const topC=v5Card('o-c6','成交值排行',`前 10 名 · 億元 · ${v5E(_rkd)}`,vals.length?`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>股票</th><th>收盤</th><th>漲跌幅</th><th>成交值</th>${mk==='TSE'&&tl.value?'<th>占比</th>':'<th>市場</th>'}</tr></thead><tbody>${vals.map(r=>`<tr onclick="goToInstrument('${v5E(r.code)}')" style="cursor:pointer"><td><span class="o-mono" style="color:var(--t3);margin-right:8px">${v5E(r.code)}</span><span style="color:var(--ink)">${v5E(r.name)}</span></td><td>${v5F(r.close)}</td><td class="${v5C(r.change_pct)}">${x6Pct(r.change_pct)}</td><td>${v5F(r.value_yi,1)}</td>${mk==='TSE'&&tl.value?`<td style="color:var(--t3)">${(r.value_yi*1e8/tl.value*100).toFixed(1)}%</td>`:`<td style="color:var(--t3)">${r.market==='OTC'?'上櫃':'上市'}</td>`}</tr>`).join('')}</tbody></table></div>`:v5Empty('暫無資料',''),`<span class="o-lk" onclick="go('rank')">排行榜 →</span>`);
   // 類股（產業）
   const heat=(rk&&rk.heat)||[],shareOf={};heat.forEach(h=>shareOf[h.sector]=h.share);
   const ss=((sec&&sec.sectors)||[]).slice().sort((a,b)=>(shareOf[b.sector]||0)-(shareOf[a.sector]||0)).slice(0,10),smx=Math.max(1,...ss.map(s=>shareOf[s.sector]||0));
   /* 2026-12-02（第三方審查：手機上類股表現每列拆成多行，整頁長到約 5000px）：手機先顯示前 10 個類股，可展開全部 */
-  const _secN=(sb9Mobile()&&!_x6.secAll)?10:ss.length,ssv=ss.slice(0,_secN);
+  const _secN=(sb9Mobile()&&!_x6.secAll)?5:ss.length,ssv=ss.slice(0,_secN);
   const secC=v5Card('o-c6','類股表現','依成交比重排序 · 平均漲跌幅',ss.length?`<div style="overflow-x:auto"><table class="r-t m6-sec"><thead><tr><th>類股</th><th>檔數</th><th>漲跌幅</th><th>上漲／下跌</th><th>成交比重</th></tr></thead><tbody>${ssv.map(s=>{const sh=shareOf[s.sector];return `<tr><td>${v5E(String(s.sector).replace(/業$/,''))}</td><td>${s.n}</td><td class="${v5C(s.avg_change_pct)}">${x6Pct(s.avg_change_pct)}</td><td><span class="up">${s.up}</span> / <span class="down">${s.down}</span></td><td><span style="display:inline-flex;align-items:center;gap:8px"><span class="o-bar" style="width:64px;height:5px;background:var(--s3)"><i style="flex:${sh||0};background:var(--ink)"></i><i style="flex:${smx-(sh||0)}"></i></span>${sh!=null?v5F(sh,1)+'%':'—'}</span></td></tr>`;}).join('')}</tbody></table></div>${ss.length>_secN?`<button type="button" class="btn" style="margin-top:10px;min-height:44px;width:100%" onclick="_x6.secAll=true;m6Draw()">顯示全部 ${ss.length} 個類股</button>`:''}`:v5Empty('暫無資料',''),`<span class="o-lk" onclick="go('market')">類股熱力圖 →</span>`);
   // 三大法人（上市，張）
   const dd=x6Asc(inf&&inf.days).slice(-5).reverse(),hd=(inf&&inf.headline)||{},am=((inf&&inf.foreign_amount)||{}).amounts||{};
@@ -6320,7 +6321,8 @@ function v5Inst(){
   const d=_v5.d||{},fm=_v5.fm||{},by={};
   ((fm.chips&&fm.chips.days)||[]).forEach(x=>{if(x&&x.date)by[x.date]=x;});
   (((d.inst||{}).days)||[]).forEach(x=>{if(x&&x.date)by[x.date]=x;});
-  const days=Object.keys(by).sort().map(k=>by[k]),sum=n=>{const a=days.slice(-n);return a.length?{foreign:a.reduce((t,x)=>t+(x.foreign||0),0),trust:a.reduce((t,x)=>t+(x.trust||0),0),dealer:a.reduce((t,x)=>t+(x.dealer||0),0),total:a.reduce((t,x)=>t+(x.total||0),0),n:a.length}:null;};
+  /* 2026-12-02（Codex 最終審查）：天數不足 n 日就不算「近 n 日合計」（例如官方補位只有 1 日），評分也因此留空，不拿 1 天冒充 5／20 日 */
+  const days=Object.keys(by).sort().map(k=>by[k]),sum=n=>{const a=days.slice(-n);return a.length>=(n<=5?n:Math.ceil(n*0.75))?{foreign:a.reduce((t,x)=>t+(x.foreign||0),0),trust:a.reduce((t,x)=>t+(x.trust||0),0),dealer:a.reduce((t,x)=>t+(x.dealer||0),0),total:a.reduce((t,x)=>t+(x.total||0),0),n:a.length}:null;};
   const st=(fm.chips&&fm.chips.streak)||((d.inst||{}).streak)||{};
   return {days,sum5:sum(5)||{},sum20:sum(20)||{},streak:st,latest:days.length?days[days.length-1].date:null};
 }
@@ -6451,9 +6453,9 @@ function v5TabOv(){
   // 新聞與公告
   const _an=d.announcements||null,nk=_v5.news||'all',ann=(_an?_an.items:(d.material_news||[])).map(n=>({k:n.category||'公告',kc:(!_an||n.level==='high')?'warn':'',t:n.subject,s:(n.date||'')+(n.time?' '+String(n.time).slice(0,5):'')})),nw=((fm&&fm.news&&fm.news.items)||[]).map(n=>({k:'新聞',kc:'',t:n.title,s:(n.date||'')+' · '+(n.source||''),u:n.link}));
   const nl=(nk==='ann'?ann:nk==='news'?nw:[...ann,...nw]).slice(0,6);
-  const nC=v5Card('o-c5','新聞與公告',`重大訊息（${_an&&_an.market?v5E(_an.market)+'・':''}近 30 天）與近期新聞`,nl.length?nl.map(n=>`<div class="o-row2"><span class="o-tag ${n.kc}" style="flex:none">${n.k}</span><span style="flex:1;min-width:0;font:500 13px/19px var(--sans)">${n.u?`<a href="${v5E(n.u)}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none">${v5E(n.t)}</a>`:v5E(n.t)}<span style="display:block;font:400 12px/16px var(--sans);color:var(--t3);margin-top:2px">${v5E(n.s)}</span></span></div>`).join(''):`<div class="o-lbl" style="padding:12px 0">${(()=>{const fn=fm&&fm.news;const newsSure=!!(fn&&fn.ok&&fn.complete);const annSure=!!(_an&&_an.ok);
+  const nC=v5Card('o-c5','新聞與公告',`重大訊息（${_an&&_an.market?v5E(_an.market)+'・':''}近 ${_an&&_an.days?_an.days:30} 天）與近期新聞`,nl.length?nl.map(n=>`<div class="o-row2"><span class="o-tag ${n.kc}" style="flex:none">${n.k}</span><span style="flex:1;min-width:0;font:500 13px/19px var(--sans)">${n.u?`<a href="${v5E(n.u)}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none">${v5E(n.t)}</a>`:v5E(n.t)}<span style="display:block;font:400 12px/16px var(--sans);color:var(--t3);margin-top:2px">${v5E(n.s)}</span></span></div>`).join(''):`<div class="o-lbl" style="padding:12px 0">${(()=>{const fn=fm&&fm.news;const newsSure=!!(fn&&fn.ok&&fn.complete);const annSure=!!(_an&&_an.ok&&_an.days>0);
       /* 2026-12-02（Codex 第 2 輪）：只有「確實查完且為空」才說沒有；新聞查詢失敗／部分日期查不到／還在載入時照實說 */
-      if(nk==='ann')return annSure?`近 ${_an.days||30} 天沒有重大訊息公告`:'重大訊息公告暫時查不到，稍後重新整理會再試';
+      if(nk==='ann')return annSure?`近 ${_an.days} 天沒有重大訊息公告（公告存檔涵蓋的期間）`:'重大訊息公告暫時查不到，稍後重新整理會再試';
       if(nk==='news')return !fm?'新聞載入中…':newsSure?'近 7 天沒有這檔的相關新聞':'新聞有部分日期暫時查不到，稍後重新整理會再試';
       return (annSure&&newsSure)?'近期沒有公告或新聞':!fm?'新聞載入中…':'目前查到的範圍內沒有公告或新聞，但有部分資料暫時查不到，稍後重新整理會再試';})()}</div>`,`<div class="o-tabs">${[['all','全部'],['ann','公告'],['news','新聞']].map(([k,n])=>`<button class="tab${k===nk?' on':''}" onclick="_v5.news='${k}';v5Draw()">${n}</button>`).join('')}</div>`);
   /* 2026-12-02（第三方審查）：ETF／ETN 沒有營收、獲利、本益比——基本面體檢與估值卡不顯示（原本一排「—」與「財報資料載入中」） */
@@ -6477,7 +6479,7 @@ function v5TabTech(){
   const techC=v5Card('o-c4','技術指標總覽',`日線 · 多 ${nb} 空 ${ns} 中性 ${rows.length-nb-ns}`,`<table class="r-t"><thead><tr><th>指標</th><th>數值</th><th>訊號</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</tbody></table>`);
   // 報酬表現：與加權指數比較
   const ix=(_v3Hist&&_v3Hist.series)||[],ret=(arr,dates,days)=>{if(!arr.length)return null;const last=arr[arr.length-1],ld=dates[dates.length-1],from=new Date(new Date(ld+'T00:00:00Z').getTime()-days*864e5).toISOString().slice(0,10);/* 2026-12-02（第三方審查／Codex 根因 5）：基準日取「該日或之前最近一個交易日」；資料起點晚於基準日（資料不夠長）就留空，不拿第一筆冒充 */let i=-1;for(let k=dates.length-1;k>=0;k--){if(dates[k]<=from){i=k;break;}}if(i<0)return null;return (last/arr[i]-1)*100;};
-  const ytd=(arr,dates)=>{const y=dates[dates.length-1].slice(0,4);const i=dates.findIndex(x=>x.slice(0,4)===y);return i<1?null:(arr[arr.length-1]/arr[i-1]-1)*100;};   /* 基準＝去年最後一個交易日收盤；沒有就留空 */
+  const ytd=(arr,dates)=>{if(!arr||!dates||!dates.length||!arr.length)return null;const y=String(dates[dates.length-1]).slice(0,4);const i=dates.findIndex(x=>x.slice(0,4)===y);return i<1?null:(arr[arr.length-1]/arr[i-1]-1)*100;};   /* 基準＝去年最後一個交易日收盤；沒有就留空 */
   const sc=b.map(x=>x.c),sd=b.map(x=>x.d),ic=ix.map(x=>x.c),idt=ix.map(x=>x.d);
   const P=[['1 週',7],['1 個月',30],['3 個月',91],['6 個月',182],['今年以來',-1],['1 年',365]],_sameEnd=!!(sd.length&&idt.length&&sd[sd.length-1]===idt[idt.length-1]);   /* 超額報酬只在兩邊同一個終點日時才算 */
   const perf=P.map(([n,dd])=>{const a=dd<0?ytd(sc,sd):ret(sc,sd,dd),bb=ic.length?(dd<0?ytd(ic,idt):ret(ic,idt,dd)):null;return `<tr><td>${n}</td><td class="${v5C(a)}" style="font-weight:500">${a==null?'—':v5S(a,1)+'%'}</td><td class="${v5C(bb)}">${bb==null?'—':v5S(bb,1)+'%'}</td><td class="${v5C(a!=null&&bb!=null&&_sameEnd?a-bb:null)}">${a!=null&&bb!=null&&_sameEnd?v5S(a-bb,1)+' pt':'—'}</td></tr>`;}).join('');
@@ -6671,7 +6673,7 @@ function v5Render(el,d){
     <section class="o-card r-hd"><div class="r-hd1">
       <div style="display:flex;align-items:center;gap:14px;min-width:0">${v4oAv(info.name,0).replace('o-av','o-av r-av56')}<div style="min-width:0"><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="o-big" style="font-size:36px;line-height:42px">${v5F(info.close)}</span><span class="o-tag ${v5C(info.change_pct)}" style="height:26px;font-size:13px">${v3Arr(info.change_pct)}${v5F(Math.abs(ch),2)} · ${v5F(Math.abs(info.change_pct),2)}%</span></div><div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">${tags.join('')}</div></div></div>
       <div class="r-ohlc"><div class="o-stat">開盤<b class="${prev>0&&OP!=null?v5C(OP-prev):''}">${v5F(OP)}</b></div><div class="o-stat">最高<b class="${prev>0&&HI!=null?v5C(HI-prev):''}">${v5F(HI)}</b></div><div class="o-stat">最低<b class="${prev>0&&LO!=null?v5C(LO-prev):''}">${v5F(LO)}</b></div><div class="o-stat">昨收<b>${v5F(prev)}</b></div><div class="o-stat">成交量<b>${v5F(info.volume_lots,0)} 張</b></div><div class="o-stat">成交值<b>${(info.volume_lots&&info.close)?((info.close*info.volume_lots*1000)>=1e7?v5F(info.close*info.volume_lots*1000/1e8,1)+' 億':v5F(info.close*info.volume_lots*1000/1e4,0)+' 萬'):'—'}</b></div></div></div>
-      <div class="r-qd"><div class="o-stat">漲停／跌停<b><span class="up">${v5F(q.limit_up,dg)}</span> / <span class="down">${v5F(q.limit_down,dg)}</span></b></div><div class="o-stat">振幅<b>${amp!=null?v5F(amp,2)+'%':'—'}</b></div><div class="o-stat">本益比<b>${v5F(val.pe,1)}</b></div><div class="o-stat">股價淨值比<b>${v5F(val.pb,2)}</b></div><div class="o-stat">殖利率<b>${v5F(val.yield_pct,2)}%</b></div><div class="o-stat">規模<b>${v5E(info.size_cat||'—')}</b></div><div class="o-stat">掃描池<b>${info.in_scan_universe?'在內':'未達門檻'}</b></div>
+      <div class="r-qd"><div class="o-stat">漲停／跌停<b>${q.no_price_limit?'<span style="color:var(--t3)">無漲跌幅限制</span>':`<span class="up">${v5F(q.limit_up,dg)}</span> / <span class="down">${v5F(q.limit_down,dg)}</span>`}</b></div><div class="o-stat">振幅<b>${amp!=null?v5F(amp,2)+'%':'—'}</b></div><div class="o-stat">本益比<b>${v5F(val.pe,1)}</b></div><div class="o-stat">股價淨值比<b>${v5F(val.pb,2)}</b></div><div class="o-stat">殖利率<b>${v5F(val.yield_pct,2)}%</b></div><div class="o-stat">規模<b>${v5E(info.size_cat||'—')}</b></div><div class="o-stat">掃描池<b>${info.in_scan_universe?'在內':'未達門檻'}</b></div>
         <div class="o-stat">52 週區間<b>${v5F(lo52,dg)} – ${v5F(hi52,dg)}</b>${pos!=null?`<div class="o-pos" style="margin-top:7px;height:4px"><i style="left:${pos.toFixed(0)}%;width:10px;height:10px;margin-left:-5px;top:-3px"></i></div>`:''}</div></div>${info.live?`<div style="font-size:11px;color:var(--t3);padding:0 2px 6px">⏱ 價格為盤中即時；本益比／淨值比／殖利率為官方收盤後估值（非盤中同一時點），成交量為暫定值、收盤後以官方日線為準。</div>`:''}</section>
     <nav class="r-tabs" id="v5-tabs" aria-label="個股研究分頁">${[['ov','總覽'],['tech','技術'],['chip','籌碼'],['fin','財務'],['co','公司']].map(([k,n2])=>`<button data-t="${k}" onclick="v5Set('tab','${k}')">${n2}</button>`).join('')}</nav>
     <div id="v5-body"></div>
@@ -6679,9 +6681,11 @@ function v5Render(el,d){
     <div id="v5-ai" hidden></div></div>`;
   v5Draw();
   /* 2026-12-02 自動偵測缺漏：有區塊暫時抓不到（後端回 retry_after）→ 1 分鐘後自動重抓，最多 3 次；補到就更新畫面 */
-  const _fmLoad=(n)=>fetch('/api/finmind/stock/'+encodeURIComponent(d.code)+(n?'?r='+n+'_'+Date.now():''),{cache:'no-store'}).then(r=>r.json()).then(fm=>{
-    if(_v5.d!==d)return;const before=((_v5.fm||{}).failed||[]).length;
-    if(!_v5.fm||((fm.failed||[]).length<=before)){_v5.fm=fm;v5Draw();}
+  const _fmLoad=(n)=>fetch('/api/finmind/stock/'+encodeURIComponent(d.code)+(n?'?r='+n+'_'+Date.now():''),{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}).then(fm=>{
+    if(_v5.d!==d)return;
+    if(!fm||typeof fm!=='object'||!Array.isArray(fm.failed))throw new Error('bad payload');   /* 結構不對不採用，不蓋掉上一份有效結果 */
+    const before=((_v5.fm||{}).failed||[]).length;
+    if(!_v5.fm||(fm.failed.length<=before)){_v5.fm=fm;v5Draw();}
     if(fm.retry_after&&n<3)setTimeout(()=>{if(_v5.d===d)_fmLoad(n+1);},Math.max(30,+fm.retry_after||60)*1000);
   }).catch(()=>{if(n<3)setTimeout(()=>{if(_v5.d===d)_fmLoad(n+1);},60000);});
   _fmLoad(0);
@@ -6895,11 +6899,11 @@ async function fetchMarketBreadth(){
         <div style="font-size:10.5px;color:var(--t3);margin-top:4px">用本系統自己的日線資料計算（還原價，除權息日可能與官方略有出入），僅含流動性達掃描門檻的股票；官方全市場統計在上方，上市常晚一天更新。</div>
       </div>`:'';
     el.innerHTML=`
-      <div class="kpi" style="border-left:none"><div class="kpi-label">上漲家數${d.dates_mismatch?'（合計，跨日期）':''}</div><div class="kpi-val" style="color:var(--up)">${d.advancers}</div></div>
-      <div class="kpi"><div class="kpi-label">下跌家數${d.dates_mismatch?'（合計，跨日期）':''}</div><div class="kpi-val" style="color:var(--down)">${d.decliners}</div></div>
-      <div class="kpi"><div class="kpi-label">平盤家數</div><div class="kpi-val">${d.unchanged}</div></div>
-      <div class="kpi"><div class="kpi-label">漲停家數</div><div class="kpi-val" style="color:var(--up)">${d.limit_up}</div></div>
-      <div class="kpi"><div class="kpi-label">跌停家數</div><div class="kpi-val" style="color:var(--down)">${d.limit_down}</div>${warn}</div>
+      <div class="kpi" style="border-left:none"><div class="kpi-label">上漲家數${d.dates_mismatch?'（上市、上櫃日期不同，不合計）':''}</div><div class="kpi-val" style="color:var(--up)">${d.advancers??'—'}</div></div>
+      <div class="kpi"><div class="kpi-label">下跌家數</div><div class="kpi-val" style="color:var(--down)">${d.decliners??'—'}</div></div>
+      <div class="kpi"><div class="kpi-label">平盤家數</div><div class="kpi-val">${d.unchanged??'—'}</div></div>
+      <div class="kpi"><div class="kpi-label">漲停家數</div><div class="kpi-val" style="color:var(--up)">${d.limit_up??'—'}</div></div>
+      <div class="kpi"><div class="kpi-label">跌停家數</div><div class="kpi-val" style="color:var(--down)">${d.limit_down??'—'}</div>${warn}</div>
       ${d.scope?`<div style="grid-column:1/-1;font-size:11px;color:var(--t3);padding-top:6px">統計範圍：上市＋上櫃${safe(d.scope)}；漲停／跌停以收盤價是否等於當日漲跌停價判定。</div>`:''}
       ${breakdownHtml}
       ${poolHtml}
@@ -9256,7 +9260,7 @@ async function v3LoadBreadth(){
 }
 function v3Slice(series,months){
   if(!series||!series.length)return [];
-  const last=new Date(series[series.length-1].d+'T00:00:00');const from=new Date(last);from.setMonth(from.getMonth()-months);
+  const last=new Date(series[series.length-1].d+'T00:00:00Z');const from=new Date(last);from.setUTCMonth(from.getUTCMonth()-months);   /* UTC 計算，避免台灣時區把日期往前推一天 */
   const iso=from.toISOString().slice(0,10);return series.filter(p=>p.d>iso);
 }
 function v3Path(vals,w,h,pad){

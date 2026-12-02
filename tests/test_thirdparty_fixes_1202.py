@@ -80,7 +80,12 @@ def test_v5_prev_close_same_day_basis():
 
 def test_mis_limit_placeholders_dropped():
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "realtime.py"), encoding="utf-8").read()
-    assert "v < 9999" in src and "v > 0.011" in src
+    assert '"no_price_limit"' in src and "u >= 9999" in src          # 原始值照存，另標示無漲跌幅限制
+    import realtime
+    q = realtime.parse_mis_row({"c": "00631L", "z": "20.5", "y": "20", "u": "9999.95", "w": "0.01", "d": "20261202", "t": "13:30:00", "v": "10"})
+    if q:
+        assert q["limit_up"] == 9999.95 and q["no_price_limit"] is True
+    assert "q.no_price_limit?" in _dash()
 
 
 # ── 加權指數（根因 1） ──
@@ -124,7 +129,7 @@ def test_bull_reasons_exclude_negative_tags_and_zero_chips():
     assert "_ft.filter(_pos)" in s and "_ft.filter(_neg)" in s
     assert "...((d.fundamental_profile||{}).tags||[]).slice(0,2)]" not in s
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "finmind_data.py"), encoding="utf-8").read()
-    assert 'if s5["total"] != 0:' in src
+    assert 'if s5 and s5.get("total"):' in src                              # 合計 0 或天數不足（None）都不列
 
 
 def test_header_score_synced_on_redraw():
@@ -156,3 +161,56 @@ def test_etf_tabs_not_company_template():
 def test_ios_no_zoom_on_search_input():
     s = _dash()
     assert "@media(pointer:coarse){#gs-in" in s and "font-size:16px!important" in s
+
+
+# ── Codex PR #285 最終審查修正 ──
+def test_latest_official_bar_no_trade_latest_day_returns_none(monkeypatch):
+    import finmind_data as fm
+    rows = [{"date": "2026-12-01", "close": 68.8, "spread": 0.5, "open": 68, "max": 69, "min": 67.9, "Trading_Volume": 9000000},
+            {"date": "2026-12-02", "close": 0, "spread": 0, "open": 0, "max": 0, "min": 0, "Trading_Volume": 0}]
+    monkeypatch.setattr(fm, "fm_get", lambda *a, **k: {"rows": rows, "ok": True, "stale": False, "error": None})
+    monkeypatch.setattr(fm, "research_budget_ok", lambda: True)
+    assert fm.latest_official_bar("2891") is None                         # 最新一日無成交，不拿 12/01 冒充
+
+
+def test_research_traffic_skipped_when_quota_low(monkeypatch):
+    import finmind_data as fm
+    monkeypatch.setattr(fm, "budget_left", lambda: fm.RESEARCH_RESERVE - 1)
+    called = []
+    monkeypatch.setattr(fm, "fm_get", lambda *a, **k: called.append(1) or {"rows": []})
+    assert fm.research_budget_ok() is False and fm.latest_official_bar("2330") is None and not called
+
+
+def test_announcement_days_reflect_archive_coverage():
+    import datetime as d
+    import app as app_module
+    today = (d.datetime.utcnow() + d.timedelta(hours=8)).date()
+    assert app_module._ann_days(today.isoformat()) == 1
+    assert app_module._ann_days((today - d.timedelta(days=90)).isoformat()) == 30
+    assert app_module._ann_days(None) == 0
+    s = _dash()
+    assert "_an.ok&&_an.days>0" in s
+
+
+def test_breadth_unknown_date_not_summed(monkeypatch):
+    import stock_universe as su
+    rows = [_row("1101", "TSE", "2026-12-02", 1), _row("5536", "OTC", None, 2)]
+    monkeypatch.setattr(su, "build_live_universe", lambda *a, **k: rows)
+    b = su.get_market_breadth()
+    assert b["dates_mismatch"] is True and b["advancers"] is None
+
+
+def test_frontend_final_review_fixes():
+    s = _dash()
+    assert "(rk&&rk.dates_mismatch)?[...((M.TSE||{}).value||[]).slice(0,5)" in s   # 跨日不混排
+    assert "_x6.secAll)?5:ss.length" in s                                          # 手機「顯示全部」真的會出現
+    assert "if(!arr||!dates||!dates.length||!arr.length)return null" in s           # 無日 K 不中斷
+    assert "setUTCMonth(from.getUTCMonth()-months)" in s                             # 不受台灣時區影響
+    assert "if(!r.ok)throw new Error('HTTP '+r.status)" in s and "!Array.isArray(fm.failed)" in s
+    assert "${d.advancers??'—'}" in s
+
+
+def test_instrument_header_does_not_mutate_shared_index():
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.py"), encoding="utf-8").read()
+    assert "info = dict(info) if info else None" in src
+    assert '"volume_lots": _q.get("volume_lots"),' in src and "_mis_applied" in src

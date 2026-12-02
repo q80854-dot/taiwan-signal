@@ -1502,6 +1502,17 @@ def _position_view(r):
         out["error"] = str(e)[:80]
     return out
 
+def _ann_days(since) -> int:
+    """重大訊息存檔實際涵蓋的天數（最多 30）。存檔才開始幾天時，不能宣稱「近 30 天沒有公告」（Codex 最終審查）。"""
+    try:
+        import datetime as _d
+        d0 = _d.date.fromisoformat(str(since)[:10])
+        today = (_d.datetime.utcnow() + _d.timedelta(hours=8)).date()
+        return max(1, min(30, (today - d0).days + 1))
+    except Exception:
+        return 0
+
+
 def _material_news_coverage(ticker):
     """★ 2026-11-11 LIVE19：重大訊息公告來源僅涵蓋上市（TWSE）；上櫃(.TWO)無對應公開源。
     上櫃個股回 covered=False（未查核/unknown），前端須明示『未涵蓋≠無風險』，不可當成無公告。"""
@@ -4058,6 +4069,7 @@ def api_instrument(ticker: str):
     try:
         from stock_universe import get_stock_info_any
         info = get_stock_info_any(t, include_inactive=True)
+        info = dict(info) if info else None     # ★ 2026-12-02（Codex 最終審查）：複製一份，頁首報價更新不可改到全市場共用索引（challenger 參考價等）
         # 使用者只輸入代號、不帶 .TW/.TWO 後綴時，這裡預設先猜 .TW（上市），但
         # 很多股票其實是上櫃（.TWO），猜錯會導致整頁查無資料。build_full_universe()
         # 同時涵蓋上市+上櫃全部股票，所以猜 .TW 沒找到、使用者原本又沒指定後綴時，
@@ -4066,6 +4078,7 @@ def api_instrument(ticker: str):
         if info is None and not had_suffix:
             t2 = code + ".TWO"
             info2 = get_stock_info_any(t2, include_inactive=True)
+            info2 = dict(info2) if info2 else None
             if info2 is not None:
                 t = t2; info = info2
                 out["ticker"] = t
@@ -4087,6 +4100,7 @@ def api_instrument(ticker: str):
     # 2026-10-08：官方日行情（上市）常晚一天更新，研究頁會停在前一天。改抓證交所 MIS 這一檔的最新成交，
     # 日期較新就以 MIS 為準（收盤後為當日定案價），官方數字保留在 info.official 供對照。
     _q = None
+    _mis_applied = False
     try:
         import realtime
         _inf = out.get("info") or {}
@@ -4094,9 +4108,10 @@ def api_instrument(ticker: str):
         if _q and _q.get("price") and _q.get("date") and _inf and _q["date"] > (_inf.get("quote_date") or ""):
             _inf["official"] = {k: _inf.get(k) for k in ("close", "change_pct", "volume_lots", "quote_date")}
             _inf.update({"close": _q["price"], "change_pct": _q.get("change_pct"), "change": _q.get("change"),
-                         "volume_lots": _q.get("volume_lots") if _q.get("volume_lots") is not None else _inf.get("volume_lots"),
+                         "volume_lots": _q.get("volume_lots"),   # MIS 沒給量就留空，不沿用前一天的量（Codex 最終審查）
                          "quote_date": _q["date"], "quote_time": _q.get("time"), "quote_source": _q.get("source"),
                          "live": bool(_q.get("live")), "from_master": False, "traded_on_quote_date": True})
+            _mis_applied = True
         out["quote"] = _q
     except Exception as e:
         out["quote_error"] = str(e)
@@ -4107,8 +4122,11 @@ def api_instrument(ticker: str):
         if _inf and not _inf.get("live"):
             import finmind_data as _fmd
             _ob = _fmd.latest_official_bar(code)
-            if _ob and _ob["date"] > (_inf.get("quote_date") or "") and not _ob.get("stale"):
-                _inf["official"] = {k: _inf.get(k) for k in ("close", "change_pct", "volume_lots", "quote_date")}
+            _qd = _inf.get("quote_date") or ""
+            # 較新的官方交易日一律接手；同一天但頁首來自非盤中的 MIS 快照時，也由官方定案收盤整組接手
+            if _ob and not _ob.get("stale") and (_ob["date"] > _qd or (_ob["date"] == _qd and _mis_applied)):
+                if not _mis_applied:
+                    _inf["official"] = {k: _inf.get(k) for k in ("close", "change_pct", "volume_lots", "quote_date")}
                 _inf.update({"close": _ob["close"], "change": _ob["change"], "change_pct": _ob["change_pct"],
                              "open": _ob["open"], "high": _ob["high"], "low": _ob["low"],
                              "volume_lots": _ob["volume_lots"], "quote_date": _ob["date"],
@@ -4366,7 +4384,7 @@ def api_instrument(ticker: str):
             "items": [{"date": r.get("date"), "time": r.get("time"), "subject": r.get("subject"),
                        "category": r.get("category"), "level": r.get("level")}
                       for r in _mn.query([code], days=30, limit=30)],
-            "ok": bool(_poll.get(_mk)), "market": _mk, "since": _st.get("archive_since"), "days": 30}
+            "ok": bool(_poll.get(_mk)), "market": _mk, "since": _st.get("archive_since"), "days": _ann_days(_st.get("archive_since"))}
     except Exception as e:
         out["announcements"] = {"items": [], "ok": False, "error": type(e).__name__}
     # ★ 2026-10-11：個股研究延伸資料（使用者要求）——公司概況、外資（機構）持股比率、
