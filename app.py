@@ -2681,7 +2681,7 @@ def api_autopsy():
     closed = [r for r in rows if r.get("result") not in ("pending", None)]
     _lp = [float(r["pnl_pct"]) for r in sl if isinstance(r.get("pnl_pct"), (int, float)) and r["pnl_pct"] < 0]
     return jsonify({"cases": cases, "tag_counts": agg, "stop_count": len(sl), "closed_count": len(closed),
-                    "avg_loss_pct": round(sum(_lp) / len(_lp), 2) if _lp else None, "avg_loss_n": len(_lp),
+                    "avg_loss_pct": (sum(_lp) / len(_lp)) if _lp else None, "avg_loss_n": len(_lp),
                     "total_signals": len(rows),
                     "note": "樣本偏小時（已結案 < 20 筆）統計僅供參考，不宜據此過度調參。"})
 

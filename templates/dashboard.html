@@ -5607,7 +5607,7 @@ async function au9Load(){
   let d;try{d=await(await fetch('/api/autopsy',{cache:'no-store'})).json();}catch(e){el.innerHTML=v5Card('o-c12','停損解剖','',v5Empty('載入失敗','請稍後重新整理。'));return;}
   const tc=Object.entries(d.tag_counts||{}).sort((a,b)=>b[1]-a[1]),mx=Math.max(1,...tc.map(x=>x[1])),cs=d.cases||[];
   const avg=d.avg_loss_pct??null;   // 後端以同一批停損列（近 60 天）計算，只算實際虧損的
-  const ks=`<section class="o-card o-c12 h8-ks x9-k4" aria-label="停損概況">${x9Kpi('停損筆數',d.stop_count??0,d.closed_count?`占已結案 ${v5F((d.stop_count||0)/d.closed_count*100,0)}%`:'')}${x9Kpi('已結案',d.closed_count??0,'所有出場結果')}${x9Kpi('近 60 天訊號',d.total_signals??0,'')}${x9Kpi('平均停損幅度',avg==null?'—':v5S(avg,1)+'%',d.avg_loss_n?`近 60 天實際虧損的 ${d.avg_loss_n} 筆`:'',avg!=null?'down':'')}</section>`;
+  const ks=`<section class="o-card o-c12 h8-ks x9-k4" aria-label="停損概況">${x9Kpi('停損筆數',d.stop_count??0,d.closed_count?`占已結案 ${v5F((d.stop_count||0)/d.closed_count*100,0)}%`:'')}${x9Kpi('已結案',d.closed_count??0,'所有出場結果')}${x9Kpi('近 60 天訊號',d.total_signals??0,'')}${x9Kpi('平均停損幅度',avg==null?'—':v5S(avg,1)+'%',d.avg_loss_n?`近 60 天最新 100 筆訊號內，實際虧損的 ${d.avg_loss_n} 筆`:'',avg!=null?'down':'')}</section>`;
   const note=d.note?`<div class="o-foot o-c12" style="margin-top:0"><span class="o-tag warn">樣本</span><span>${v5E(d.note)}</span></div>`:'';
   if(!cs.length){el.innerHTML=ks+note+v5Card('o-c12','逐筆解剖','',v5Empty('近期沒有停損紀錄','有停損出場時，系統會逐筆列出可檢結構項（停損過窄／追高／跳空／隔日停損／停損後是否回到進場價），為描述性觀察、非因果判定。'));return;}
   const why=v5Card('o-c5','被洗出去的原因','依標籤次數',tc.map(([k,v])=>`<div class="x9-hb"><span>${v5E(k)}</span><div class="o-bar" style="height:8px;background:var(--s2)"><i style="flex:${v};background:${k==='未命中可檢項目'?'var(--t3)':'#c33f3c'}"></i><i style="flex:${mx-v}"></i></div><b>${v}</b></div>`).join(''));
@@ -6292,7 +6292,7 @@ function v5Chart(){
         return `<path d="M${(x-4.5).toFixed(1)} ${(buy?yy+7:yy-7).toFixed(1)}H${(x+4.5).toFixed(1)}L${x.toFixed(1)} ${yy.toFixed(1)}Z" style="fill:${buy?'var(--chart-up)':'var(--chart-down)'}"><title>${tip}</title></path>`;
       }
       const yy=Math.max(18,y(b.h)-10);
-      const tip=v5E(`最後出場日 ${String(e.h.exit_date||'').slice(0,10)}（部位在這天全部出清）· 整筆結果：${e.h.result==='sl'&&+e.h.pnl_pct>0?'停損價出場（淨獲利）':(RES[e.h.result]||e.h.result)}；分批出場時各段在不同日期，損益為整筆費後合計（來源：訊號結算紀錄）`);
+      const tip=v5E(`最後出場日 ${String(e.h.exit_date||'').slice(0,10)}（部位在這天全部出清）· 整筆結果：${e.h.result==='sl'&&+e.h.pnl_pct>0?'停損價出場（淨獲利）':(RES[e.h.result]||e.h.result)}；分批出場可能跨日，損益為整筆費後合計（來源：訊號結算紀錄）`);
       return `<rect x="${(x-3.5).toFixed(1)}" y="${(yy-3.5).toFixed(1)}" width="7" height="7" transform="rotate(45 ${x.toFixed(1)} ${yy.toFixed(1)})" style="fill:var(--t2)"><title>${tip}</title></rect>`;
     }).join('');
   }}catch(e){evSvg='';evn=0;}   // 事件層失敗絕不影響主圖
