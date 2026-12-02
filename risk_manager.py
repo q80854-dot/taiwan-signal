@@ -31,7 +31,8 @@ def risk_basis(balance: float = None) -> Dict:
     """風控三上限的權威來源，供所有頁面/端點引用（禁止各自硬編）。
       - per_trade_pct        單筆預算：每筆停損時最多虧本金的比例（MAX_RISK_PER_TRADE）
       - daily_new_pct        單日新增：當日所有『新』單的風險總和上限（MAX_DAILY_RISK）
-      - portfolio_hard_cap_pct 組合硬上限：所有部位『最壞同時停損』總和的門檻，超過時在組合風險面板警示；正式發訊以未平倉風險上限控管（MAX_PORTFOLIO_RISK）
+      - portfolio_hard_cap_pct 組合風險警示門檻（MAX_PORTFOLIO_RISK）：所有部位『最壞同時停損』總和超過時在組合風險面板警示，
+        不擋單；正式發訊的未平倉風險上限取 open_risk_cap()（目前＝MAX_DAILY_RISK）
     三者語意不同、不可互相代用；歷史訊號的風險%為其產生當時的實算值，不以現行上限回填。"""
     bal = ACCOUNT_BALANCE_TWD if balance is None else balance
     cfg_ver = None

@@ -3550,7 +3550,8 @@ def _next_scan_info(now=None):
 @app.route("/api/public/summary")
 def api_public_summary():
     """2026-10-28 未登入首頁（Design 定稿 Main.dc.html）用：只公開彙總數字，不含任何個股名稱或價位。
-    掃描漏斗（全市場→預篩→通過→候選→最終訊號）、加權指數近 20 日開高低收、風控設定、下一次排程。全部讀快取；
+    掃描漏斗（全市場→預篩→通過→初步候選→最終訊號）、最近一次盤前定案（含備援）、加權指數近 20 日開高低收、
+    風控設定、下一次排程。多數讀快取；加權日線快取未命中時會向證交所取數。
     2026-12-02 起不回傳績效（使用者要求未登入頁移除規則追蹤結果）。"""
     out = {"ok": True}
     try:
@@ -3573,6 +3574,12 @@ def api_public_summary():
                        "duration_min": (h or {}).get("duration_min")} if a else {"none": True}   # none＝確實還沒有掃描紀錄
     except Exception as e:
         out["scan"] = {"error": True}; logger.warning(f"public summary scan: {e}")   # 讀取失敗，與「沒有紀錄」分開
+    # ★ 2026-12-02（Codex 首頁複審）：08:55 備援定案不寫掃描稽核，漏斗看不到 → 另外公開「最近一次盤前定案」的
+    #   場次日、方式（例行／備援）與正式訊號檔數（只有數字，不含個股）。讀不到就是 None，不拿漏斗的數字代替。
+    try:
+        out["final"] = _latest_final_public()
+    except Exception as e:
+        out["final"] = None; logger.warning(f"public summary final: {e}")
     try:   # 還沒有掃描紀錄時，涵蓋標的改用上市櫃完整清單檔數（已快取）
         from stock_universe import build_full_universe
         out["listed"] = len(build_full_universe() or [])
@@ -3596,6 +3603,30 @@ def api_public_summary():
     except Exception:
         out["risk"] = {}
     return jsonify(out)
+
+
+def _latest_final_public(now=None):
+    """最近一次已完成的盤前定案（含 08:55 備援）。由今天（台北）往前找最多 10 個日曆日的 consensus_done 標記。
+    回傳 {"session","mode":"final"|"fallback","sent"(檔數),"at"}；找不到回 None。"""
+    import freshness
+    from datetime import timedelta as _td
+    from state_store import store
+    now = now or freshness.now_tpe()
+    for i in range(10):
+        d = now - _td(days=i)
+        if i == 0 and now.hour * 60 + now.minute < 8 * 60 + 20:
+            continue                                   # 今天還沒到定案時間：不可能有今天的定案
+        if not freshness.is_trading_day(d):
+            continue
+        key = d.strftime("%Y-%m-%d")
+        m = store.get_meta(f"consensus_done:{key}")
+        if not isinstance(m, dict):
+            continue
+        sent = m.get("sent")
+        mode = str(m.get("mode") or "")
+        return {"session": key, "mode": "final" if mode == "final" else ("fallback" if mode.startswith("fallback") else None),
+                "sent": len(sent) if isinstance(sent, list) else None, "at": m.get("at")}
+    return None
 
 
 @app.route("/api/public/research-snapshots")
