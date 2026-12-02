@@ -11,7 +11,7 @@ from config import (
     COMMISSION_RATE, TAX_RATE_SELL, SHARES_PER_LOT, MIN_COMMISSION,
     MAX_RISK_PER_TRADE, ENABLE_SHORT_SIGNALS, SHORT_EXECUTABLE,
     SHORT_SIGNAL_THRESH, SHORT_MAX_SENTIMENT, SHORT_REQUIRE_WEEKLY_BEARISH,
-    LONG_SIGNAL_THRESH, LONG_REQUIRE_WEEKLY_BULLISH,
+    LONG_SIGNAL_THRESH, LONG_REQUIRE_WEEKLY_BULLISH, LONG_BLOCK_IN_BEARISH_REGIME,
     EVENT_MATERIAL_NEWS_PENALTY, EVENT_EXDIV_BLOCK_DAYS,
 )
 
@@ -483,6 +483,11 @@ def generate_signal_tw(ticker, stock_info, tf_data, market_overview, inst_data=N
         _long_block = None
         if direction=="buy" and LONG_REQUIRE_WEEKLY_BULLISH and "bullish" not in str(mtf.get("weekly_bias","neutral")):
             _long_block = "gate_weekly_long"
+        # ★ 2026-12-02 使用者核准：大盤中期空頭時不發新的做多（見 config.LONG_BLOCK_IN_BEARISH_REGIME）。
+        # 與週線條件相同：不在這裡直接擋，走完其餘全部關卡後以 gate_bearish_long 記成假想單。
+        if (direction=="buy" and _long_block is None and LONG_BLOCK_IN_BEARISH_REGIME
+                and (market_overview.get("regime") or {}).get("trend") == "bearish"):
+            _long_block = "gate_bearish_long"
         if direction=="sell":
             # --- Layer 1: Market Regime Gate -------------------------------
             regime = market_overview.get("regime", {})

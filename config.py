@@ -214,7 +214,8 @@ THRESH = SIGNAL_THRESHOLDS
 #   停發這三類後，以新規則實際重播的結果：驗證期總虧損減少約 60%、訊號數減少約 36%；每筆期望值由
 #   −0.146R 改善為 −0.095R（上線前以舊重播逐筆篩選的估計為 68%／45%／−0.085R，略為高估，
 #   見 docs/research/EXIT_STUDY_2020_2026.md 第一節）。這是「減少虧損」，不是轉虧為盈。
-#   三類被擋下的訊號，影子追蹤照常以假想單記錄並追蹤結果（short_off／gate_weekly_long／long_score），
+#   三類被擋下的訊號，影子追蹤照常以假想單記錄並追蹤結果（short_off／gate_weekly_long／long_score；
+#   2026-12-02 另加第四類 gate_bearish_long，見 LONG_BLOCK_IN_BEARISH_REGIME），
 #   日後若行情改變使其轉正，資料會顯示出來；屆時再依證據決定是否恢復。
 #   放空的各項關卡與門檻（下方）保留不動：影子假想單仍照這套關卡判定「若開放會不會發」。
 ENABLE_SHORT_SIGNALS = False   # 2026-11-12 由 True 改為 False（放空僅做影子追蹤，不發正式訊號）
@@ -223,6 +224,13 @@ LONG_SIGNAL_THRESH = {
     "min_score": 75,         # 做多的正式發訊門檻（最終分數）。SIGNAL_THRESHOLDS["min_score"]=65 保留為
 }                            # 「影子觀察下限」：65～74 分的做多仍記成假想單追蹤，但不發正式訊號。
 LONG_REQUIRE_WEEKLY_BULLISH = True   # 做多的硬性條件：週線須偏多（原本只是逆勢扣 2 分）
+# ★ 2026-12-02 使用者核准（DECISION_LOG RES-1202-STOPRATE／CHG-1202-BEARLONG）：大盤中期空頭時不發新的做多訊號。
+# 判定與放空閘門同一函式 data_fetcher._regime_from_closes（價格 < 60MA、60MA 斜率 < 0、20MA < 60MA 三者同時成立）。
+# 依據：7 年重播（docs/research/STOP_RATE_OPTIONS_1202.md）空頭時做多兩段樣本皆顯著為負
+#（2020–23 −0.19R [−0.34,−0.02]；2024–26 −0.73R [−1.00,−0.44]）。被擋的訊號照樣走完全部關卡，
+# 以 gate_bearish_long 記成影子假想單（＝若取消此條件真的會發的訊號），可持續驗證。既有持倉照常結算。
+# 大盤趨勢資料取不到（regime 不可用）時不擋（與加入此條件前相同；健檢會另行告警資料來源異常）。
+LONG_BLOCK_IN_BEARISH_REGIME = True
 SHORT_SIGNAL_THRESH = {
     "min_score": 70,        # 比做多的65高，做空仍要求較強的訊號共振才進場
     "min_adx": 22,           # 比做多的20高，要求較明確的趨勢強度（須先過ADX方向確認）

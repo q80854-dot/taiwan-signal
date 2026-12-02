@@ -58,6 +58,7 @@ def _risk_ok(entry, stop) -> bool:
 REASONS = {
     "short_off": "放空已停發（通過全部放空關卡的假想單）",
     "gate_weekly_long": "做多：週線不是偏多",
+    "gate_bearish_long": "做多：大盤中期空頭（2026-12-02 起停發）",
     "long_score": "做多：最終分數未達 75",
     "gate_regime": "放空：大盤不是明確中期空頭",
     "gate_shock": "放空：大盤單日情緒過高",

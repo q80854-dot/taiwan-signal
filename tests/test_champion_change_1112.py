@@ -49,7 +49,7 @@ def test_config_and_hash_reflect_the_change():
     assert config.LONG_REQUIRE_WEEKLY_BULLISH is True and config.LONG_SIGNAL_THRESH["min_score"] == 75
     assert config.SIGNAL_THRESHOLDS["min_score"] == 65            # 保留為影子觀察下限
     assert {"LONG_SIGNAL_THRESH", "LONG_REQUIRE_WEEKLY_BULLISH", "ENABLE_SHORT_SIGNALS"} <= set(sv._TRACKED)
-    assert sv.config_hash().startswith("cf44064008e8")            # 目前的 Champion 版本（…11-29 VIX 缺值停新單、除權息窗改交易日；11-30 08:20 綜合定案）
+    assert sv.config_hash().startswith("f233cd85a876")            # 目前的 Champion 版本（…11-30 08:20 綜合定案；12-02 大盤空頭停發做多）
     assert se.min_score_for("buy") == 75 and se.min_score_for("sell") == 65
 
 
@@ -153,4 +153,25 @@ def test_blocked_classes_have_preregistered_restoration_watch():
     o = ex.evaluate_blocked("E04", winning + losing)["oos"]                          # 不同原因互不混入
     assert o["n_final"] == 270 and o["verdict"] == "supported" and "不自動開放" in o["verdict_note"]
     assert ex.evaluate_blocked("E04", [row("2026-11-10", 5.0, "short_off", "sell")] * 300)["exploratory"]["verdict"] == "exploratory_only"
-    assert len(ex.REGISTRY) + len(ex.BLOCKED_REGISTRY) + len(ex.ALT_EXIT_REGISTRY) == 10   # family_size（各定義檔同步寫 size = 10）
+    fam_1112 = [e for e in ex.REGISTRY + ex.BLOCKED_REGISTRY + ex.ALT_EXIT_REGISTRY if e.get("family", "2026-11-12") == "2026-11-12"]
+    assert len(fam_1112) == 10                                       # 2026-11-12 family_size（各定義檔同步寫 size = 10）
+    assert [e["id"] for e in ex.BLOCKED_REGISTRY if e.get("family") == "2026-12-02"] == ["E11"]   # 12-02 另立 family
+
+
+# ── 2026-12-02 使用者核准：大盤中期空頭時停發做多（gate_bearish_long；DECISION_LOG CHG-1202-BEARLONG） ──
+def test_bearish_regime_blocks_new_long_but_records_hypothetical(monkeypatch):
+    assert config.LONG_BLOCK_IN_BEARISH_REGIME is True and "LONG_BLOCK_IN_BEARISH_REGIME" in sv._TRACKED
+    import experiments as ex
+    e11 = next(e for e in ex.BLOCKED_REGISTRY if e["id"] == "E11")
+    doc = open(e11["doc"], encoding="utf-8").read()
+    assert e11["reject_reason"] == "gate_bearish_long" and e11["oos_start"] == "2026-12-03" and "id: E11" in doc
+    assert "正式訊號維持停發" in doc and "gate_bearish_long" in __import__("shadow").REASONS
+
+    def row(day, r):
+        return {"bar_date": day, "kind": "rejected", "direction": "buy", "status": "closed", "champion_r": r,
+                "champion_status": "final", "f": {"reject": "gate_bearish_long"}}
+    o = ex.evaluate_blocked("E11", [row("2026-11-20", 0.5)] * 300)
+    assert o["exploratory"]["n_final"] == 300 and o["oos"]["n_final"] == 0   # 12-03 之前的不算樣本外
+    src = open(se.__file__, encoding="utf-8").read()
+    i = src.index('_long_block = "gate_bearish_long"')
+    assert "_long_block is None" in src[i - 300:i] and '.get("trend") == "bearish"' in src[i - 300:i]
