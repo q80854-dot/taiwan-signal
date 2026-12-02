@@ -4055,7 +4055,7 @@ async function _gsFetch(q){
 }
 function gsQuery(){
   clearTimeout(_gsT);const q=(document.getElementById('gs-in').value||'').trim(),dd=document.getElementById('gs-dd');
-  if(!q){dd.classList.remove('on');return;}
+  if(!q){++_gsSeq;_gsItems=[];_gsSel=-1;_gsState='';dd.classList.remove('on');return;}   /* 清空輸入也讓進行中的舊查詢失效 */
   const seq=++_gsSeq;_gsItems=[];_gsSel=-1;_gsState='';   // 新的輸入：清掉上一次的結果，避免 Enter 選到舊的股票
   _gsT=setTimeout(async()=>{
     const pages=gsPages(q);
@@ -4084,6 +4084,7 @@ function gsKey(e){
   const dd=document.getElementById('gs-dd'),rows=dd.querySelectorAll('.gs-i');
   if(e.key==='Escape'){dd.classList.remove('on');e.target.blur();return;}
   if(_gsEnterFallback(e))return;
+  if(e.key==='Enter'&&_gsState===''){e.preventDefault();return;}   /* 新查詢結果還沒回來：畫面上是上一次的列，不開（Codex 最終審查） */
   if(!rows.length)return;
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();_gsSel=(_gsSel+(e.key==='ArrowDown'?1:-1)+rows.length)%rows.length;rows.forEach((r,i)=>r.classList.toggle('sel',i===_gsSel));}
   else if(e.key==='Enter'){e.preventDefault();   /* 2026-12-02（第三方審查）：Enter 開「目前反白的那一列」——功能頁或股票都算，與畫面一致 */
@@ -6376,7 +6377,7 @@ function v5Draw(){
   const chart=`<section class="o-card o-c8"><div class="o-ch" style="align-items:flex-start"><div><h2>技術線圖</h2><span class="o-mt" id="v5-chart-mt"></span></div><div class="v5-ctl r-ctl"></div></div><div class="o-cb" id="v5-chart"></div></section>`;
   const html={ov:v5TabOv,tech:v5TabTech,chip:v5TabChip,fin:v5TabFin,co:v5TabCo}[t]();
   /* 2026-12-02（第三方審查／Codex 根因 7）：FinMind 資料晚到會改變評分；頁首與評分卡用同一次計算，避免 36 vs 53 */
-  try{const hs=document.getElementById('v5-hd-score'),sc2=v5Score();if(hs&&sc2&&sc2.tot!=null)hs.textContent='系統評分 '+sc2.tot;}catch(e){}
+  try{const hs=document.getElementById('v5-hd-score'),sc2=v5Score();if(hs){const ok=!!(sc2&&sc2.tot!=null);hs.hidden=!ok;hs.textContent=ok?'系統評分 '+sc2.tot:'';}}catch(e){}
   el.innerHTML=`<div class="r-g">${t==='ov'||t==='tech'?chart:''}${html}</div>`;
   if(t==='ov'||t==='tech')v5Chart();
   const ai=document.getElementById('v5-ai-host');if(ai&&_v5.aiNode)ai.appendChild(_v5.aiNode);
@@ -6664,7 +6665,7 @@ function v5Render(el,d){
   fl.slice(0,2).forEach(f=>tags.push(`<span class="o-tag ${f.level==='fail'?'alert':'warn'}">${v5E(String(f.text||'').slice(0,16))}</span>`));
   const stf=((d.inst||{}).streak||{});if(stf.foreign&&Math.abs(stf.foreign)>=3)tags.push(`<span class="o-tag">外資連${stf.foreign>0?'買':'賣'} ${Math.abs(stf.foreign)} 日</span>`);
   if(stf.trust&&Math.abs(stf.trust)>=3)tags.push(`<span class="o-tag">投信連${stf.trust>0?'買':'賣'} ${Math.abs(stf.trust)} 日</span>`);
-  if(sc.tot!=null)tags.push(`<span class="o-tag r-dk" id="v5-hd-score">系統評分 ${sc.tot}</span>`);
+  tags.push(`<span class="o-tag r-dk" id="v5-hd-score"${sc.tot!=null?'':' hidden'}>系統評分 ${sc.tot!=null?sc.tot:''}</span>`);   /* 節點固定保留，晚到的資料可更新／清除 */
   const val=d.valuation||{},pos=(hi52>lo52&&info.close!=null)?Math.max(0,Math.min(100,(info.close-lo52)/(hi52-lo52)*100)):null,dg=info.close>=1000?0:2;
   el.innerHTML=`<div class="r-wrap">
     <header class="r-ph"><div><div class="r-eb">個股研究 · ${v5E((info.quote_date||'').slice(5).replace('-','/'))} ${info.from_master?'官方日行情':info.live?'盤中':'收盤'}${info.quote_source?' · '+v5E(info.quote_source):''}</div>${info.from_master?`<div class="o-lbl" style="margin-top:4px">${info.traded_on_quote_date?`這檔今天不在本站即時清單（冷門標的常見），價格是官方 ${v5E(info.quote_date||'')} 日行情的收盤價。`:`官方${info.quote_date?' '+v5E(info.quote_date)+' ':''}日行情顯示這檔當日沒有成交，所以沒有當日收盤價；K 線為過去有成交的日子。`}</div>`:''}<h1>${v5E(info.name)} <span>${v5E(info.code)}</span></h1></div>

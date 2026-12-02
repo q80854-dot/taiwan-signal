@@ -134,7 +134,7 @@ def test_bull_reasons_exclude_negative_tags_and_zero_chips():
 
 def test_header_score_synced_on_redraw():
     s = _dash()
-    assert 'id="v5-hd-score"' in s and "hs.textContent='系統評分 '+sc2.tot" in s
+    assert 'id="v5-hd-score"' in s and "hs.textContent=ok?'系統評分 '+sc2.tot:''" in s
 
 
 # ── 其他 ──
@@ -214,3 +214,9 @@ def test_instrument_header_does_not_mutate_shared_index():
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.py"), encoding="utf-8").read()
     assert "info = dict(info) if info else None" in src
     assert '"volume_lots": _q.get("volume_lots"),' in src and "_mis_applied" in src
+
+
+def test_search_enter_ignores_stale_rows():
+    s = _dash()
+    assert "if(e.key==='Enter'&&_gsState===''){e.preventDefault();return;}" in s
+    assert "if(!q){++_gsSeq;_gsItems=[];" in s
