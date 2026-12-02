@@ -4882,7 +4882,9 @@ const fmSec=t=>`<div class="sec-label"><div class="bar"></div><div class="tx">${
 const fmMiss=t=>`<div class="panel card"><div class="panel-body"><div class="empty">${t}：這項資料暫時取不到，稍後重新整理會再試</div></div></div>`;
 function fmTbl(head,rows){return `<div class="panel card"><div style="overflow-x:auto"><table class="tbl"><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;}
 function fmKv(rows){return `<div class="panel card"><div class="panel-body">${rows.filter(Boolean).map(r=>`<div class="kv"><span>${r[0]}</span><span>${r[1]}</span></div>`).join('')}</div></div>`;}
-function fmPos(x,label){if(!x)return null;const w=Math.max(2,Math.min(98,x.pctile));
+function fmPos(x,label){if(!x)return null;
+  if(x.pctile==null||x.min==null||x.max==null)return [label,`<span class="num">${fmN(x.cur,2)}</span>　<small style="color:var(--t3)">官方最新一期（沒有近一年區間）</small>`];   // #67 官方補位只有當期值
+  const w=Math.max(2,Math.min(98,x.pctile));
   return [label,`<span class="num">${fmN(x.cur,2)}</span>　<small style="color:var(--t3)">近一年 ${fmN(x.min,1)}～${fmN(x.max,1)}，位置 ${x.pctile}%</small><div style="height:4px;background:var(--line2);border-radius:2px;margin-top:5px;position:relative"><i style="position:absolute;left:${w}%;top:-3px;width:3px;height:10px;background:var(--t1);border-radius:1px"></i></div>`];}
 /* ───── 財務指標（單季）：手機優先版 ───── */
 const _FI_G=[['profit','獲利能力',['eps','eps_ttm','gross','op','net','opex_ratio','roe','roa']],
@@ -5046,19 +5048,21 @@ function fmStockHtml(p){
   h+=fmSec('三大法人買賣超（張）');
   h+=(c&&c.ok)?fmKv([c.sum5?['近 5 日合計',`外資 ${fmS(c.sum5.foreign)}　投信 ${fmS(c.sum5.trust)}　自營 ${fmS(c.sum5.dealer)}`]:['資料天數',`官方只提供近 ${c.n_days||(c.days||[]).length} 日，不足以計算 5 日合計`],c.sum20?['近 20 日合計',`外資 ${fmS(c.sum20.foreign)}　投信 ${fmS(c.sum20.trust)}　自營 ${fmS(c.sum20.dealer)}`]:null].filter(Boolean))+fmTbl(['日期','外資','投信','自營商','合計'],c.days.slice().reverse().map(x=>[fmE(x.date),fmS(x.foreign),fmS(x.trust),fmS(x.dealer),fmS(x.total)])):fmMiss('法人買賣超');
   const m=p.margin,fh=p.foreign_hold,lend=p.lending,dt=p.daytrade;
+  const fmOff=x=>x&&x.fallback==='official'?`<div style="font-size:11px;color:var(--t3);margin:6px 0 0">FinMind 暫時取不到，改用官方資料（${fmE(x.source||'')}）；只有最新一期，系統會自動重試。</div>`:'';
   h+=fmSec('融資融券・借券・外資持股・當沖');
   if(m&&m.ok){const l=m.latest;
     h+=fmKv([['融資餘額（張）',`${fmN(l.margin)}　${fmS(l.margin_chg)}`],['融券餘額（張）',`${fmN(l.short)}　${fmS(l.short_chg)}`],['券資比',l.ratio==null?'—':l.ratio+'%'],m.margin_use_pct!=null?['融資使用率',m.margin_use_pct+'%']:null,['資料日期',fmE(m.date)]]);
-    h+=fmTbl(['日期','融資餘額','增減','融券餘額','增減'],m.days.slice().reverse().map(x=>[fmE(x.date),fmN(x.margin),fmS(x.margin_chg),fmN(x.short),fmS(x.short_chg)]));
+    if(m.fallback!=='official')h+=fmTbl(['日期','融資餘額','增減','融券餘額','增減'],m.days.slice().reverse().map(x=>[fmE(x.date),fmN(x.margin),fmS(x.margin_chg),fmN(x.short),fmS(x.short_chg)]));
+    h+=fmOff(m);
   }else h+=fmMiss('融資融券');
   const rows2=[];
   if(fh&&fh.ok)rows2.push(['外資持股比率',`${fh.latest.ratio}%${fh.chg5!=null?`　近 5 日 ${fmS(fh.chg5,2)} 個百分點`:''}`]);
   if(lend&&lend.ok)rows2.push(['借券成交（張）',lend.days.map(x=>`${fmE(x.date.slice(5))} ${fmN(x.lots)}`).join('　')]);
   if(dt&&dt.ok)rows2.push(['當沖比率',dt.days.map(x=>`${fmE(x.date.slice(5))} ${x.ratio==null?'—':x.ratio+'%'}`).join('　')]);
-  if(rows2.length)h+=fmKv(rows2);
+  if(rows2.length)h+=fmKv(rows2)+fmOff(fh&&fh.ok?fh:null);
   const v=p.valuation;
   if(!_na('valuation')){h+=fmSec('估值位置');
-  h+=(v&&v.ok&&(v.per||v.pbr))?fmKv([fmPos(v.per,'本益比 PER'),fmPos(v.pbr,'股價淨值比 PBR'),v.yield!=null?['殖利率',v.yield+'%']:null,['資料日期',fmE(v.date)]]):fmMiss('估值');}
+  h+=(v&&v.ok&&(v.per||v.pbr))?fmKv([fmPos(v.per,'本益比 PER'),fmPos(v.pbr,'股價淨值比 PBR'),v.yield!=null?['殖利率',v.yield+'%']:null,['資料日期',fmE(v.date)]])+fmOff(v):fmMiss('估值');}
   const r=p.revenue;
   if(!_na('revenue')){h+=fmSec('月營收（億元）');
   h+=(r&&r.ok)?fmTbl(['月份','營收','年增','月增'],r.months.slice().reverse().map(x=>[fmE(x.ym),fmYi(x.revenue),fmS(x.yoy,1)+'%',fmS(x.mom,1)+'%']))+`<div style="font-size:11px;color:var(--t3);margin:6px 0 0">今年累計年增 ${fmS(r.ytd_yoy,1)}%　近 3 個月平均年增 ${fmS(r.yoy_3m_avg,1)}%</div>`:fmMiss('月營收');}

@@ -1,0 +1,103 @@
+"""#67（2026-12-02）：FinMind 額度不足時，估值／融資融券／外資持股改用證交所、櫃買官方資料補位。
+原則：只用官方、只給最新一期（recent_only）、沒有日期就不猜、不產生近一年區間或 5 日變化。"""
+import official_pack as op
+
+
+def _fake_lists(monkeypatch, table):
+    def fake(url, tries=2):
+        for k, v in table.items():
+            if url.endswith(k):
+                if isinstance(v, Exception):
+                    raise v
+                return v
+        raise RuntimeError("unexpected url " + url)
+    monkeypatch.setattr(op, "_get_list", fake)
+    op._cache.clear()
+    op._MARGIN_CACHE.clear()
+
+
+def test_valuation_latest_only(monkeypatch):
+    _fake_lists(monkeypatch, {
+        "BWIBBU_ALL": [{"Date": "1151201", "Code": "2330", "PEratio": "23.21", "DividendYield": "0.96", "PBratio": "8.45"},
+                       {"Date": "1151201", "Code": "9999", "PEratio": "", "DividendYield": "0", "PBratio": "0.00"}],
+        "tpex_mainboard_peratio_analysis": [{"Date": "1151202", "SecuritiesCompanyCode": "1240", "PriceEarningRatio": "11.20",
+                                             "YieldRatio": "0.97", "PriceBookRatio": "1.58"},
+                                            {"Date": "", "SecuritiesCompanyCode": "8888", "PriceEarningRatio": "9",
+                                             "YieldRatio": "1", "PriceBookRatio": "1"}]})
+    v = op.valuation("2330")
+    assert v["ok"] and v["fallback"] == "official" and v["recent_only"] and v["date"] == "2026-12-01"
+    assert v["per"] == {"cur": 23.21} and v["pbr"] == {"cur": 8.45} and v["yield"] == 0.96 and v["n_days"] is None
+    assert op.valuation("1240")["date"] == "2026-12-02"
+    assert op.valuation("9999") is None          # 本益比、淨值比都沒有正值 → 不補
+    assert op.valuation("8888") is None          # 沒有日期的列不採用
+
+
+def test_margin_units_change_and_no_guessed_date(monkeypatch):
+    _fake_lists(monkeypatch, {
+        "MI_MARGN": [{"股票代號": "2330", "融資今日餘額": "27030", "融資前日餘額": "27790", "融資限額": "6483092",
+                      "融券今日餘額": "35", "融券前日餘額": "43"}],
+        "tpex_mainboard_margin_balance": [{"Date": "1151201", "SecuritiesCompanyCode": "6488", "MarginPurchaseBalance": "1000",
+                                           "MarginPurchaseBalancePreviousDay": "900", "MarginPurchaseQuota": "5000",
+                                           "ShortSaleBalance": "50", "ShortSaleBalancePreviousDay": ""}]})
+    m = op.margin("2330")
+    la = m["latest"]
+    assert m["date"] is None and la["date"] is None                       # 證交所 MI_MARGN 未附日期：留空，不猜
+    assert la["margin"] == 27030 and la["margin_chg"] == -760 and la["short"] == 35 and la["short_chg"] == -8
+    assert la["ratio"] == 0.1 and m["margin_use_pct"] == 0.4 and len(m["days"]) == 1
+    o = op.margin("6488")
+    assert o["date"] == "2026-12-01" and o["latest"]["short_chg"] is None and o["latest"]["margin_chg"] == 100
+    assert op.margin("6488", "TSE") is None                               # 指定上市就不查上櫃
+
+
+def test_margin_failure_does_not_reuse_undated_old_data(monkeypatch):
+    _fake_lists(monkeypatch, {"MI_MARGN": [{"股票代號": "2330", "融資今日餘額": "1", "融資前日餘額": "1",
+                                            "融資限額": "", "融券今日餘額": "0", "融券前日餘額": "0"}],
+                              "tpex_mainboard_margin_balance": RuntimeError("down")})
+    assert op.margin("2330")["latest"]["margin"] == 1
+    op._MARGIN_CACHE["TSE"]["at"] -= 10 ** 6                              # 快取過期，之後官方端點都失敗
+
+    def down(url, tries=2):
+        raise RuntimeError("down")
+    monkeypatch.setattr(op, "_get_list", down)
+    assert op.margin("2330") is None                                       # 沒附日期的舊資料不沿用成「最新」
+
+
+def test_foreign_hold_official_only(monkeypatch):
+    import company_info
+    monkeypatch.setattr(company_info, "get_foreign_holding",
+                        lambda c: {"2330": {"ratio": 67.594, "ceiling": 100.0, "date": "20261202", "source": "twse"},
+                                   "1111": {"ratio": 5.0, "date": "20261202", "source": "finmind"},
+                                   "2222": {"ratio": 5.0, "date": None, "source": "tpex_openapi"}}.get(c))
+    f = op.foreign_hold("2330")
+    assert f["latest"] == {"date": "2026-12-02", "ratio": 67.59, "limit": 100.0} and f["recent_only"] and "chg5" not in f
+    assert op.foreign_hold("1111") is None and op.foreign_hold("2222") is None
+
+
+def test_fill_uses_official_and_insights_tolerate_latest_only(monkeypatch):
+    import finmind_data as fd
+    monkeypatch.setattr(op, "valuation", lambda c: {"ok": True, "fallback": "official", "recent_only": True, "date": "2026-12-01",
+                                                    "per": {"cur": 20.0}, "pbr": {"cur": 2.0}, "yield": 3.0, "n_days": None})
+    monkeypatch.setattr(op, "margin", lambda c, m=None: {"ok": True, "fallback": "official", "date": None,
+                                                         "latest": {"margin": 10, "short": 2, "ratio": 20.0, "margin_chg": 1},
+                                                         "days": [{"margin": 10, "short": 2, "margin_chg": 1}]})
+    monkeypatch.setattr(op, "foreign_hold", lambda c: None)
+    for k in ("income", "balance", "revenue", "dividend"):
+        monkeypatch.setitem(op.FALLBACKS, k, lambda c: None)
+    monkeypatch.setitem(op.FALLBACKS, "valuation", op.valuation)
+    monkeypatch.setitem(op.FALLBACKS, "foreign_hold", op.foreign_hold)
+    monkeypatch.setattr(op, "chips", lambda c, m=None: None)
+    out = {"valuation": {"ok": False, "error": "quota"}, "margin": {"ok": False, "error": "quota"},
+           "foreign_hold": {"ok": False, "error": "quota"}, "chips": {"ok": True}}
+    filled = op.fill("2330", out)
+    assert set(filled) == {"valuation", "margin"} and out["valuation"]["primary_error"] == "quota"
+    assert out["foreign_hold"]["ok"] is False                             # 官方也沒有 → 維持缺漏，不亂補
+    ins = fd.insights(out)                                                # 不可因為沒有 pctile 而出錯
+    assert not any("本益比" in x["text"] for x in ins)                    # 沒有近一年位置就不說偏高／偏低
+    assert any("券資比 20.0%" in x["text"] for x in ins)
+
+
+def test_frontend_labels_official_fallback():
+    import re
+    src = open(__file__.rsplit("/tests/", 1)[0] + "/templates/dashboard.html", encoding="utf-8").read()
+    assert "官方最新一期（沒有近一年區間）" in src
+    assert re.search(r"const fmOff=x=>x&&x\.fallback==='official'", src)

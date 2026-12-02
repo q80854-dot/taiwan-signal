@@ -1094,7 +1094,7 @@ def insights(p: Dict) -> List[Dict]:
         if m.get("margin_use_pct") and m["margin_use_pct"] >= 60:
             add("warn", f"融資使用率 {m['margin_use_pct']}%，偏高，下跌時可能引發斷頭賣壓。")
     v = p.get("valuation") or {}
-    if v.get("ok") and v.get("per"):
+    if v.get("ok") and v.get("per") and v["per"].get("pctile") is not None:   # 官方補位只有當期值，沒有近一年位置
         pe = v["per"]
         pos = "偏高" if pe["pctile"] >= 80 else "偏低" if pe["pctile"] <= 20 else "中間區間"
         add("warn" if pe["pctile"] >= 80 else "good" if pe["pctile"] <= 20 else "info",
