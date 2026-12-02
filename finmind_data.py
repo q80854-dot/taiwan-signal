@@ -623,17 +623,32 @@ def _by_date(rows: List[Dict]) -> Dict[str, List[Dict]]:
     return out
 
 
+_TDAY_CACHE: Dict[str, bool] = {}
+
+
+def _tday(d) -> bool:
+    """交易日判斷（同一程序內依日期快取；每天換日清一次，颱風臨時休市當天之後才會被記錄）。"""
+    import freshness
+    key = d.strftime("%Y-%m-%d")
+    today = freshness.now_tpe().strftime("%Y-%m-%d")
+    if _TDAY_CACHE.get("__day__") != today:
+        _TDAY_CACHE.clear()
+        _TDAY_CACHE["__day__"] = today
+    if key not in _TDAY_CACHE:
+        _TDAY_CACHE[key] = bool(freshness.is_trading_day(d))
+    return _TDAY_CACHE[key]
+
+
 def _chips_window_complete(dates: List[str]) -> bool:
     """期間合計用：這幾天在交易日曆上是否連續（中間沒有缺一天）。查不到日曆時保守視為不完整。"""
     try:
         from datetime import datetime as _dt, timedelta as _td
-        import freshness
         ds = [_dt.strptime(x[:10], "%Y-%m-%d") for x in dates]
-        if len(set(ds)) != len(ds) or not all(freshness.is_trading_day(x) for x in ds):
+        if len(set(ds)) != len(ds) or not all(_tday(x) for x in ds):
             return False                                  # 有重複日期或非交易日（例如週六）：不算連續
-        n, d = 0, min(ds)
-        while d <= max(ds):
-            if freshness.is_trading_day(d):
+        n, d, hi = 0, min(ds), max(ds)
+        while d <= hi:
+            if _tday(d):
                 n += 1
             d += _td(days=1)
         return n == len(dates)

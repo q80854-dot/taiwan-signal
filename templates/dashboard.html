@@ -6386,7 +6386,13 @@ function v5Inst(){
     sum=n=>{const a=days.slice(-n);if(a.length<n||!_cont(a))return null;
       const s=k=>a.every(x=>x[k]!=null&&isFinite(+x[k]))?a.reduce((t,x)=>t+(+x[k]),0):null;
       return {foreign:s('foreign'),trust:s('trust'),dealer:s('dealer'),total:s('total'),n:a.length};};
-  const st=(fm.chips&&fm.chips.streak)||((d.inst||{}).streak)||{};
+  /* Codex #295：連買／連賣天數從「同一份合併後的明細」計算（與合計、明細表一致），缺值、0、方向改變或交易日不連續即停 */
+  const _prevTd=dt=>{if(_td){const i=_td.indexOf(String(dt).slice(0,10));return i>0?_td[i-1]:null;}return null;},
+    stk=k=>{let n=0,sg=0;for(let i=days.length-1;i>=0;i--){const x=days[i],v=x[k];
+      if(v==null||!isFinite(+v)||+v===0||(sg&&(+v>0)!==(sg>0)))break;
+      if(i<days.length-1){const nx=days[i+1].date;if(_td?_prevTd(nx)!==String(x.date).slice(0,10):!(_span(x.date,nx)<=4))break;}
+      sg=sg||(+v>0?1:-1);n++;}return n*sg;},
+    st=days.length>=5?{foreign:stk('foreign'),trust:stk('trust'),dealer:stk('dealer')}:{};
   return {days,sum5:sum(5)||{},sum20:sum(20)||{},streak:st,latest:days.length?days[days.length-1].date:null};
 }
 // 系統評分（本頁規則計算，非訊號掃描分數）：技術 40% · 籌碼 30% · 基本面 30%

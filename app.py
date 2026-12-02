@@ -4209,6 +4209,7 @@ def _inst_streak(seq, k):
     from datetime import datetime as _dt, timedelta as _td
     try:
         import freshness as _fr
+        from finmind_data import _tday
     except Exception:
         _fr = None
     n, sg, prev = 0, 0, None
@@ -4220,8 +4221,8 @@ def _inst_streak(seq, k):
         if prev is not None:
             try:
                 want = _dt.strptime(prev, "%Y-%m-%d") - _td(days=1)
-                for _ in range(15):                       # 往前找上一個交易日
-                    if _fr is None or _fr.is_trading_day(want):
+                for _ in range(15):                       # 往前找上一個交易日（共用快取）
+                    if _fr is None or _tday(want):
                         break
                     want -= _td(days=1)
                 if _fr is None or want.strftime("%Y-%m-%d") != d:
@@ -4296,8 +4297,9 @@ def api_instrument(ticker: str):
         import freshness as _fr
         from datetime import timedelta as _td
         _t0 = _fr.now_tpe().replace(hour=0, minute=0, second=0, microsecond=0)
+        from finmind_data import _tday as _tdy
         out["trading_days"] = [(_t0 - _td(days=k)).strftime("%Y-%m-%d") for k in range(60, -1, -1)
-                               if _fr.is_trading_day(_t0 - _td(days=k))]
+                               if _tdy(_t0 - _td(days=k))]
     except Exception:
         out["trading_days"] = None      # 查不到日曆：前端退回原本的日曆天近似
     # 2026-10-08：官方日行情（上市）常晚一天更新，研究頁會停在前一天。改抓證交所 MIS 這一檔的最新成交，

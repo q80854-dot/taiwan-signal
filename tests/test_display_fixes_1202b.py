@@ -446,3 +446,18 @@ def test_window_complete_rejects_non_trading_dates(monkeypatch):
     monkeypatch.setattr(freshness, "is_trading_day", lambda d, holiday=None: d.weekday() < 5)
     assert fd._chips_window_complete(["2026-10-02", "2026-10-05", "2026-10-06"]) is True
     assert fd._chips_window_complete(["2026-10-02", "2026-10-03", "2026-10-06"]) is False   # 週六混入、缺 10/5
+
+
+def test_v5inst_streak_from_merged_days():
+    """Codex #295：研究頁連買天數由合併後的明細計算，與合計一致；跨缺日即停。"""
+    a = SRC.index("function v5Inst(){")
+    b = SRC.index("\n}\n", a) + 2
+    td = ["2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-30", "2026-12-01", "2026-12-02"]
+    def run(inst_days, fm_days, fm_streak):
+        js = "var _v5={d:{trading_days:%s,inst:{days:%s}},fm:{chips:{days:%s,streak:%s}}};\n%s\nconsole.log(JSON.stringify(v5Inst().streak));" % (
+            json.dumps(td), json.dumps(inst_days), json.dumps(fm_days), json.dumps(fm_streak), SRC[a:b])
+        return json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    full = [{"date": d, "foreign": 5, "trust": 2, "dealer": 1, "total": 8} for d in td]
+    assert run(full, full[-2:], {"foreign": 2, "trust": 2})["foreign"] == 7      # 不採用 FinMind 單獨算的 2
+    gap = [x for x in full if x["date"] != "2026-11-27"]
+    assert run(gap, [], {})["foreign"] == 3                                      # 11/30～12/02，不跨過缺的 11/27

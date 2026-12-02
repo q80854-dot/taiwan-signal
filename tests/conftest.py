@@ -126,3 +126,19 @@ def _no_finmind_usage_refresh(monkeypatch):
     except Exception:
         pass
     yield
+
+
+@pytest.fixture(autouse=True)
+def _clear_trading_day_cache():
+    """finmind_data._tday 依日期快取交易日判斷；測試會替換 is_trading_day，每個測試前後清空避免互相污染。"""
+    try:
+        import finmind_data as _fd
+        _fd._TDAY_CACHE.clear()
+    except Exception:
+        pass
+    yield
+    try:
+        import finmind_data as _fd
+        _fd._TDAY_CACHE.clear()
+    except Exception:
+        pass
