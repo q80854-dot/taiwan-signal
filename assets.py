@@ -1,0 +1,171 @@
+"""首頁拆檔與長期快取（2026-12-02，Codex 實作規劃 P2：docs/research/codex/codex_20261202_impl_plan_v1_answer.md 第 3 章）。
+
+templates/dashboard.html 仍是唯一原始檔（開發與既有測試照舊讀它）。程式啟動時：
+  · 把 <head> 裡第 2 個起的 <style> 區塊依原順序合併成一個 CSS 檔；把 body 裡最大的主程式 <script> 抽成一個 JS 檔；
+  · 檔名帶內容雜湊（dash.<sha256 前 12 碼>.css／.js），內容不變網址就不變，可用 `immutable` 長期快取；
+  · 首頁殼（HTML）只剩版面與兩個引用，仍用 no-cache＋ETag 每次驗證。
+部署交接（新舊兩台並存）時，舊頁面可能打到新實例、新頁面可能打到舊實例：每台啟動時都把自己的資產寫進資料庫
+（static_assets，保留 14 天），任何一台都能從資料庫取回另一版的檔案，所以兩個方向都不會 404。
+上線分兩段：P2a 先讓所有實例具備 /assets/ 路由與資料庫資產（首頁仍是原本內嵌版）；P2b 再把首頁切成殼。
+保留的內嵌部分（執行順序敏感）：最前面的小樣式、主題初始化腳本、Chart.js（SRI）、最後的小腳本。
+"""
+import hashlib
+import logging
+import os
+import re
+import threading
+import time
+from typing import Dict, Optional, Tuple
+
+logger = logging.getLogger(__name__)
+
+_DIR = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.join(_DIR, "templates", "dashboard.html")
+RETAIN_DAYS = 14
+_lock = threading.Lock()
+_state: Dict = {"mtime": None}
+_TAG = re.compile(r"<(style|script)([^>]*)>")
+CTYPES = {"css": "text/css; charset=utf-8", "js": "text/javascript; charset=utf-8"}
+
+
+def _blocks(s: str):
+    """依瀏覽器解析規則（找第一個對應的結束標籤）列出 style／script 區塊：(tag, start, content_start, content_end, end, attrs)。"""
+    out, pos = [], 0
+    while True:
+        m = _TAG.search(s, pos)
+        if not m:
+            return out
+        tag = m.group(1)
+        ce = s.find(f"</{tag}>", m.end())
+        if ce < 0:
+            return out
+        end = ce + len(f"</{tag}>")
+        out.append((tag, m.start(), m.end(), ce, end, m.group(2)))
+        pos = end
+
+
+def split(html: str) -> Tuple[str, Dict[str, Tuple[bytes, str]]]:
+    """回傳 (首頁殼 HTML, {檔名: (內容 bytes, content-type)})。無法安全拆分時回傳原文與空資產。"""
+    head_end = html.find("</head>")
+    bl = _blocks(html)
+    styles = [b for b in bl if b[0] == "style" and b[1] < head_end and "src=" not in b[5]]
+    scripts = [b for b in bl if b[0] == "script" and b[1] > head_end and "src=" not in b[5]]
+    if len(styles) < 2 or not scripts or head_end < 0:
+        return html, {}
+    css_blocks = styles[1:]                                   # 第一個極小樣式在 <title> 前，保留內嵌
+    main = max(scripts, key=lambda b: b[3] - b[2])            # 主程式＝body 裡最大的內嵌腳本
+    if main[3] - main[2] < 50_000:
+        return html, {}
+    css = "\n".join(html[b[2]:b[3]] for b in css_blocks)
+    js = html[main[2]:main[3]]
+    css_b, js_b = css.encode("utf-8"), js.encode("utf-8")
+    css_name = f"dash.{hashlib.sha256(css_b).hexdigest()[:12]}.css"
+    js_name = f"dash.{hashlib.sha256(js_b).hexdigest()[:12]}.js"
+    # 由後往前替換，避免位移
+    edits = [(main[1], main[4], f'<script src="/assets/{js_name}"></script>')]
+    edits.append((css_blocks[0][1], css_blocks[0][4], f'<link rel="stylesheet" href="/assets/{css_name}">'))
+    for b in css_blocks[1:]:
+        edits.append((b[1], b[4], ""))
+    shell = html
+    for a, z, rep in sorted(edits, key=lambda e: -e[0]):
+        shell = shell[:a] + rep + shell[z:]
+    return shell, {css_name: (css_b, CTYPES["css"]), js_name: (js_b, CTYPES["js"])}
+
+
+def _load() -> Dict:
+    """讀原始檔並拆分（檔案改動時重新拆，方便本機開發）。"""
+    try:
+        mt = os.path.getmtime(SRC)
+    except OSError:
+        return _state
+    if _state.get("mtime") == mt:
+        return _state
+    with _lock:
+        if _state.get("mtime") == mt:
+            return _state
+        html = open(SRC, encoding="utf-8").read()
+        shell, assets = split(html)
+        shell_b = shell.encode("utf-8")
+        _state.update({"mtime": mt, "shell": shell_b, "full": html.encode("utf-8"), "assets": assets,
+                       "shell_etag": hashlib.sha256(shell_b).hexdigest()[:20],
+                       "full_etag": hashlib.sha256(html.encode("utf-8")).hexdigest()[:20]})
+        logger.info(f"assets: 首頁拆檔 殼 {len(shell_b) // 1024} KB、資產 "
+                    + "、".join(f"{k} {len(v[0]) // 1024} KB" for k, v in assets.items()))
+    return _state
+
+
+def shell_enabled() -> bool:
+    """P2b 開關：DASH_SPLIT_SHELL=1 才把首頁換成殼（P2a 預設關，先讓所有實例都能供應資產）。"""
+    return os.environ.get("DASH_SPLIT_SHELL", "0").strip() == "1"
+
+
+def page() -> Tuple[bytes, str]:
+    """回傳 (首頁 HTML bytes, ETag)。拆檔失敗或未開啟時回原本內嵌版。"""
+    st = _load()
+    if shell_enabled() and st.get("assets"):
+        return st["shell"], st["shell_etag"]
+    return st["full"], st["full_etag"]
+
+
+# ───────── 資料庫保存（跨版本交接）─────────
+_db_ready = False
+
+
+def _ensure_db():
+    global _db_ready
+    if _db_ready:
+        return
+    from state_store import store
+    with store._conn() as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS static_assets (name TEXT PRIMARY KEY, ctype TEXT, body TEXT, created_at BIGINT)")
+    _db_ready = True
+
+
+def persist() -> int:
+    """把本版資產寫進資料庫（已存在不動），並清掉超過保留期的舊版。回傳新寫入數。失敗不影響服務。"""
+    try:
+        st = _load()
+        _ensure_db()
+        from state_store import store, USE_PG
+        n = 0
+        now = int(time.time())
+        with store._conn() as conn:
+            for name, (body, ctype) in (st.get("assets") or {}).items():
+                sql = ("INSERT INTO static_assets (name, ctype, body, created_at) VALUES (?,?,?,?) "
+                       + ("ON CONFLICT (name) DO NOTHING" if USE_PG else "ON CONFLICT (name) DO NOTHING"))
+                cur = conn.execute(sql, (name, ctype, body.decode("utf-8"), now))
+                n += 1 if (cur.rowcount or 0) > 0 else 0
+            conn.execute("DELETE FROM static_assets WHERE created_at < ?", (now - RETAIN_DAYS * 86400,))
+        return n
+    except Exception as e:
+        logger.warning(f"assets.persist: {e}")
+        return 0
+
+
+_db_cache: Dict[str, Tuple[bytes, str]] = {}
+
+
+def get(name: str) -> Optional[Tuple[bytes, str]]:
+    """本版記憶體 → 先前從資料庫取過的 → 資料庫（另一版的檔案）。"""
+    if not re.fullmatch(r"dash\.[0-9a-f]{12}\.(css|js)", name or ""):
+        return None
+    st = _load()
+    if name in (st.get("assets") or {}):
+        return st["assets"][name]
+    if name in _db_cache:
+        return _db_cache[name]
+    try:
+        _ensure_db()
+        from state_store import store
+        with store._conn() as conn:
+            r = conn.execute("SELECT ctype, body FROM static_assets WHERE name=?", (name,)).fetchone()
+        if r:
+            r = dict(r)
+            v = (r["body"].encode("utf-8"), r["ctype"])
+            if len(_db_cache) > 20:
+                _db_cache.clear()
+            _db_cache[name] = v
+            return v
+    except Exception as e:
+        logger.warning(f"assets.get({name}): {e}")
+    return None
