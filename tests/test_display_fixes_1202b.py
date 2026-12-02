@@ -252,3 +252,18 @@ def test_live_and_fallback_keep_volume_rows(monkeypatch):
     monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"price": None, "prev_close": 100.0, "volume_lots": 1200, "date": d}})
     row = su._twse_list_from_mis()[0]
     assert "no_trade_today" not in row and "no_trade_date" not in row
+
+
+def test_same_day_no_trade_row_revoked_when_volume_appears(monkeypatch):
+    d = _today()
+    base = [{"code": "2330", "close": 100.0, "change": None, "change_pct": None, "quote_date": d, "no_trade_today": True,
+             "volume_lots": 0}]
+    r = _live(monkeypatch, base, {"2330": [None, 100.0, 1200, "10:00:00", d]})
+    assert "no_trade_today" not in r["2330"] and r["2330"]["close"] is None and r["2330"]["volume_lots"] == 1200
+
+
+def test_instrument_same_day_no_trade_revoked_when_volume_appears(monkeypatch):
+    d = _today()
+    info = dict(BASE, close=100.0, change=None, change_pct=None, quote_date=d, no_trade_today=True, volume_lots=0)
+    inf = _instrument(monkeypatch, info, {"price": None, "prev_close": 100.0, "volume_lots": 1200, "date": d}, None)
+    assert not inf["no_trade_today"] and inf["close"] is None and inf["volume_lots"] == 1200
