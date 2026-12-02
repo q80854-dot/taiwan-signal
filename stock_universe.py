@@ -396,7 +396,7 @@ def _twse_list_from_mis() -> List[Dict]:
             continue
         prev = q.get("prev_close")
         traded = bool(q.get("price"))               # 今日有成交才算漲跌幅；只有昨收則留空
-        no_trade = not q.get("price") and not (q.get("volume_lots") or 0)   # 缺成交價但有量：不是「無成交」
+        no_trade = not q.get("price") and q.get("volume_lots") == 0   # 明確 0 張才算無成交；有量或缺量都不下結論
         chg = round(price - prev, 4) if (prev and traded) else None
         chg_pct = round((price / prev - 1) * 100, 2) if (prev and traded and prev > 0) else None
         out.append({

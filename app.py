@@ -4282,7 +4282,7 @@ def api_instrument(ticker: str):
                          "live": bool(_q.get("live")), "from_master": False, "traded_on_quote_date": True,
                          "no_trade_today": False, "no_trade_date": None, "quote_applied": True})
             _mis_applied = True
-        elif (_q and _inf and _q.get("price") is None and not (_q.get("volume_lots") or 0)   # 有量就不是「尚無成交」（第 14 輪）
+        elif (_q and _inf and _q.get("price") is None and _q.get("volume_lots") == 0   # 只有明確 0 張才算「尚無成交」；缺量不下結論（第 14、16 輪）
               and _q.get("date") == realtime.now_tpe().strftime("%Y-%m-%d")
               and (_q["date"] > _qd0 or (_q["date"] == _qd0 and _hdr_empty))):
             # 盤中 MIS 確認「今天還沒有成交」：頁首不可拿舊收盤＋舊漲跌冒充今天（Codex #291 第 2 輪）。
@@ -4299,7 +4299,8 @@ def api_instrument(ticker: str):
               and _q.get("date") == _qd0):
             # 同日標「尚無成交」但報價已有成交量（只是這一盤缺價）：撤銷標記，價格與漲跌留空，量照實（Codex #291 第 15 輪）
             _inf.update({"no_trade_today": False, "close": None, "change": None, "change_pct": None,
-                         "volume_lots": _q.get("volume_lots"), "quote_applied": True})
+                         "volume_lots": _q.get("volume_lots"), "quote_applied": True,
+                         "live": bool(_q.get("live")), "quote_time": _q.get("time"), "quote_source": _q.get("source")})
         out["quote"] = _q
     except Exception as e:
         out["quote_error"] = str(e)

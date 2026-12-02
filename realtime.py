@@ -137,7 +137,8 @@ def parse_mis_row(r: Dict) -> Optional[Dict]:
     q = {"code": code, "name": r.get("n"), "market": (r.get("ex") or "").upper(),
          "price": price, "prev_close": prev,
          "open": _num(r.get("o")), "high": _num(r.get("h")), "low": _num(r.get("l")),
-         "volume_lots": int(float(r["v"])) if _num(r.get("v")) else None,
+         # 明確的 0 張回 0；"-"／缺欄位回 None（兩者意義不同：0＝確認沒成交，None＝不知道；Codex #291 第 16 輪）
+         "volume_lots": int(float(r["v"])) if _num(r.get("v")) else (0 if str(r.get("v", "")).strip() in ("0", "0.0") else None),
          # 2026-12-02（第三方審查）：無漲跌幅限制的標的（部分 ETF／新上市前五日），MIS 以 9999.95／0.01 當佔位值。
          # Codex 最終審查：原始值照存（快照與廣度計算不變），另標示「MIS 佔位值＝無漲跌幅限制」，只給畫面判斷
          "limit_up": _num(r.get("u")), "limit_down": _num(r.get("w")),
