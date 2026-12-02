@@ -272,3 +272,38 @@ def test_member_cannot_read_owner_watchlist(cl):
     """非站主會員 GET /api/watchlist（站主單人自選股，含 note）→ 403；會員自選走 /api/my/watchlist。"""
     _login(cl)
     assert cl.get("/api/watchlist", headers=H).status_code == 403
+
+
+# ── 2026-12-02 Codex 審查 [28]：webhook 不再把 Bot token 放在網址（Render 請求日誌會記下完整路徑）──
+def test_webhook_requires_secret_header_not_token_path(cl, monkeypatch):
+    import app as app_module
+    monkeypatch.setattr(app_module, "TELEGRAM_BOT_TOKEN", "123456789:" + "A" * 35, raising=False)
+    monkeypatch.delenv("TELEGRAM_WEBHOOK_SECRET", raising=False)
+    sec = app_module._tg_webhook_secret()
+    assert sec and "AAAA" not in sec and ":" not in sec                    # 衍生值，不含 token 本身
+    body = {"message": {"chat": {"id": 1}, "text": "/help"}}
+    assert cl.post("/webhook/123456789:" + "A" * 35, json=body).status_code == 404   # 舊的 token 路徑已移除
+    assert cl.post("/webhook/telegram", json=body).status_code == 403              # 沒帶憑證
+    assert cl.post("/webhook/telegram", json=body,
+                   headers={"X-Telegram-Bot-Api-Secret-Token": "wrong"}).status_code == 403
+    import telegram_bot
+    monkeypatch.setattr(telegram_bot, "handle_update", lambda u: None)
+    assert cl.post("/webhook/telegram", json=body,
+                   headers={"X-Telegram-Bot-Api-Secret-Token": sec}).status_code == 200
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "my-own_secret")
+    assert app_module._tg_webhook_secret() == "my-own_secret"
+
+
+def test_set_webhook_sends_secret_token(monkeypatch):
+    import telegram_bot
+    sent = {}
+
+    class _R:
+        status_code = 200
+
+        def json(self):
+            return {"ok": True}
+
+    monkeypatch.setattr(telegram_bot.requests, "post", lambda url, json=None, timeout=None: sent.update(json) or _R())
+    assert telegram_bot.set_webhook("https://example.com/webhook/telegram", secret_token="abc")
+    assert sent == {"url": "https://example.com/webhook/telegram", "secret_token": "abc"}

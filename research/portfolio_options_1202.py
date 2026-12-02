@@ -91,12 +91,26 @@ def simulate(rows, start, end, weak="none", realized=False, day_cap=None, seed=7
             open_pos.append((r["exit_date"], r["ticker"], need))
             pnl = r["R"] * size
             trades.append({"day": day, "R": r["R"], "size": size, "pnl": pnl, "result": r.get("result"),
-                           "dir": r["direction"]})
+                           "dir": r["direction"], "exit": r["exit_date"]})
             new_today += 1
         day_pnl = sum(t["pnl"] for t in trades if t["day"] == day)
         cum += day_pnl
         curve.append(cum)
     return trades, curve
+
+
+def curve_by_exit(trades):
+    """★ 2026-12-02 Codex 審查 [21]：simulate() 的曲線把整筆最終損益記在「訊號日」（事先知道結果），
+    回撤會被低估、時點也不對。這裡改在「出場日」才認列損益，較接近帳戶實際看到的權益變化。
+    仍非逐日盯市（重播沒有每日收盤估值），分批停利也一律記在最終出場日——是近似值，報告須標明。"""
+    by_exit = defaultdict(float)
+    for t in trades:
+        by_exit[t["exit"]] += t["pnl"]
+    cum, curve = 0.0, []
+    for d in sorted(by_exit):
+        cum += by_exit[d]
+        curve.append(cum)
+    return curve
 
 
 def max_dd(curve):
@@ -132,8 +146,9 @@ def summarize(trades, curve):
     stop = sum(1 for t in trades if t["result"] == "sl") / n
     ret = sum(t["pnl"] for t in trades)
     dd = max_dd(curve)
+    dd_exit = max_dd(curve_by_exit(trades))
     lo, hi = boot_ci(trades)
-    return {"n": n, "avg_r": avg_r, "ci": (lo, hi), "win": win, "stop": stop, "ret": ret, "dd": dd,
+    return {"n": n, "avg_r": avg_r, "ci": (lo, hi), "win": win, "stop": stop, "ret": ret, "dd": dd, "dd_exit": dd_exit,
             "ret_dd": (ret / -dd) if dd < 0 else None, "avg_size": sum(t["size"] for t in trades) / n}
 
 
@@ -155,18 +170,20 @@ def main(path):
           f"（做多 {len(longs)}、放空 {len(rows) - len(longs)}），{len({r['ticker'] for r in rows})} 檔。\n")
     for title, s, e in PERIODS:
         print(f"\n## {title}\n")
-        print("| 方案 | 交易數 | 每筆平均 R（95% CI） | 勝率 | 停損率 | 累計報酬（本金%） | 最大回撤 | 報酬／回撤 | 平均部位風險 |")
-        print("|---|---|---|---|---|---|---|---|---|")
+        print("| 方案 | 交易數 | 每筆平均 R（95% CI） | 勝率 | 停損率 | 累計報酬（本金%） | 最大回撤（訊號日歸因） "
+              "| 最大回撤（出場日認列） | 報酬／回撤 | 平均部位風險 |")
+        print("|---|---|---|---|---|---|---|---|---|---|")
         for name, kw in SCENARIOS:
             tr, cv = simulate(rows, s, e, **kw)
             m = summarize(tr, cv)
             if not m:
-                print(f"| {name} | 0 | — | — | — | — | — | — | — |")
+                print(f"| {name} | 0 | — | — | — | — | — | — | — | — |")
                 continue
             ci = f"{m['ci'][0]:+.3f}～{m['ci'][1]:+.3f}" if m["ci"][0] is not None else "—"
             rd = f"{m['ret_dd']:.2f}" if m["ret_dd"] is not None else "—"
             print(f"| {name} | {m['n']} | {m['avg_r']:+.3f}（{ci}） | {m['win']:.0%} | {m['stop']:.0%} | "
-                  f"{m['ret'] * 100:+.1f}% | {m['dd'] * 100:.1f}% | {rd} | {m['avg_size'] * 100:.2f}% |")
+                  f"{m['ret'] * 100:+.1f}% | {m['dd'] * 100:.1f}% | {m['dd_exit'] * 100:.1f}% | {rd} | "
+                  f"{m['avg_size'] * 100:.2f}% |")
 
 
 if __name__ == "__main__":

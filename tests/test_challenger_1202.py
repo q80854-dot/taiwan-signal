@@ -19,6 +19,12 @@ def _payload(**kw):
     return p
 
 
+@pytest.fixture(autouse=True)
+def _fixed_now(monkeypatch):
+    """收件截止（下一交易日 08:30）以「現在」判斷；測試固定在 2026-11-03 18:00，早於所有測試 asof 的截止。"""
+    monkeypatch.setattr(challenger, "_now", lambda: challenger.datetime(2026, 11, 3, 18, 0, tzinfo=challenger.TPE))
+
+
 @pytest.fixture()
 def clean():
     challenger.ensure_table()
@@ -124,3 +130,39 @@ def test_summary_and_upload_route(clean, monkeypatch):
     assert r.status_code == 422 and "過期" in r.get_json()["error"]
     s = challenger.summary()["quant-v1"]
     assert s["rows"] == 2 and s["pending"] == 2 and s["promotion_gate"]["ready"] is False
+
+
+# ───────── 2026-12-02 Codex 審查 [25][29][30] ─────────
+def test_submit_cutoff_next_trading_day_0830(monkeypatch):
+    import freshness
+    monkeypatch.setattr(freshness, "_is_holiday", lambda d: False)
+    monkeypatch.setattr(freshness, "is_trading_day", lambda d, holiday=None: d.weekday() < 5)
+    assert challenger.submit_cutoff("2026-12-01").strftime("%Y-%m-%d %H:%M") == "2026-12-02 08:30"   # 週二→週三
+    assert challenger.submit_cutoff("2026-12-04").strftime("%Y-%m-%d %H:%M") == "2026-12-07 08:30"   # 週五→下週一
+
+
+def test_upload_after_next_open_rejected(monkeypatch):
+    """官方日行情還沒更新到今天的盤中時段，最新交易日仍是昨天——此時才上傳昨天的候選＝可能已看到今天走勢，整批拒收。"""
+    import freshness
+    monkeypatch.setattr(freshness, "is_trading_day", lambda d, holiday=None: d.weekday() < 5)
+    monkeypatch.setattr(challenger, "_now", lambda: challenger.datetime(2026, 12, 2, 10, 0, tzinfo=challenger.TPE))
+    ok, bad, err = challenger.validate(_payload(), latest_date="2026-12-01")
+    assert ok == [] and err and "截止" in err
+    monkeypatch.setattr(challenger, "_now", lambda: challenger.datetime(2026, 12, 2, 8, 29, tzinfo=challenger.TPE))
+    ok, bad, err = challenger.validate(_payload(), latest_date="2026-12-01")
+    assert err is None and len(ok) == 2
+
+
+def test_save_duplicate_is_atomic_no_error(clean):
+    ok, _, _ = challenger.validate(_payload(), latest_date="2026-12-01")
+    assert challenger.save(ok) == {"inserted": 2, "duplicate": 0}
+    assert challenger.save(ok) == {"inserted": 0, "duplicate": 2}     # 重送不報錯、不多寫
+
+
+def test_export_csv_neutralizes_formulas(clean):
+    p = _payload()
+    p["candidates"][0]["reason"] = "=HYPERLINK(\"http://x\",\"y\")"
+    ok, _, _ = challenger.validate(p, latest_date="2026-12-01")
+    challenger.save(ok)
+    text, n = challenger.export_csv()
+    assert n == 2 and "'=HYPERLINK" in text and "\n=HYPERLINK" not in text and ",=HYPERLINK" not in text

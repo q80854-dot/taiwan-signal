@@ -1162,7 +1162,11 @@ def job_health_watch():
             _notify_owner("🚨 系統健檢異常（fail {n}）：\n{body}".format(
                 n=h.get("counts", {}).get("fail", 0), body="\n".join("• " + f for f in fails[:8])), "error")
         elif recovered:
-            _notify_owner(f"✅ 系統健檢已恢復正常（{verdict}）。", "info")
+            # ★ 2026-12-02 Codex 審查 [06]：fail 降為 warn 時原本也寫「恢復正常」，會讓人以為全部沒事
+            if verdict == "ok":
+                _notify_owner("✅ 系統健檢已恢復正常。", "info")
+            else:
+                _notify_owner(f"🟡 異常（fail）已解除，但仍有留意項目（目前狀態 {verdict}）；詳見網頁「系統健檢」。", "info")
         # ★ 2026-12-01 使用者要求「一旦抓到問題就即時回報」：原本只有 fail 會通知，warn／unknown（留意、檢查無法完成，
         # 例如三大法人取不到、證交所備用主機連不上）要等人上網頁才看得到。改為「新出現」的留意項目立即通知一次；
         # 同一項 12 小時內不重複，消失後再出現會再通知。異常（fail）照原規則。
@@ -4691,11 +4695,33 @@ def api_backtest_ablation_result():
     })
 
 # ── Telegram Webhook ──
-@app.route(f"/webhook/{TELEGRAM_BOT_TOKEN}", methods=["POST"])
-def telegram_webhook():
-    # 2026-10-08 攻擊模擬發現：沒設 TELEGRAM_BOT_TOKEN 時這條路由會變成「/webhook/」，任何人都能送假指令進來
+_TG_WEBHOOK_PATH = "/webhook/telegram"
+
+
+def _tg_webhook_secret() -> str:
+    """Telegram webhook 的驗證憑證（放在 X-Telegram-Bot-Api-Secret-Token 標頭，不放網址）。
+    ★ 資安（2026-12-02 Codex 審查 [28]）：原本 webhook 網址是 /webhook/<Bot token>，Render 的「請求日誌」
+    會記下完整路徑＝token 明文（應用程式日誌的遮蔽過濾器管不到平台層）。改為固定路徑＋標頭憑證：
+    優先用環境變數 TELEGRAM_WEBHOOK_SECRET；未設時由 Bot token 以 HMAC 衍生（不可逆推回 token）。"""
+    import hashlib
+    import hmac as _hmac
+    s = _re.sub(r"[^A-Za-z0-9_-]", "", (os.environ.get("TELEGRAM_WEBHOOK_SECRET") or "").strip())[:128]
+    if s:
+        return s
     if not TELEGRAM_BOT_TOKEN:
+        return ""
+    return _hmac.new(TELEGRAM_BOT_TOKEN.encode(), b"taiwan-signal-webhook-v1", hashlib.sha256).hexdigest()[:48]
+
+
+@app.route(_TG_WEBHOOK_PATH, methods=["POST"])
+def telegram_webhook():
+    # 2026-10-08 攻擊模擬：沒設 TELEGRAM_BOT_TOKEN 時不能變成開放端點
+    import hmac as _hmac
+    sec = _tg_webhook_secret()
+    if not sec:
         return jsonify({"error": "not found"}), 404
+    if not _hmac.compare_digest(request.headers.get("X-Telegram-Bot-Api-Secret-Token", ""), sec):
+        return jsonify({"error": "forbidden"}), 403
     try:
         from telegram_bot import handle_update, send_message
         update  = request.get_json()
@@ -4755,7 +4781,7 @@ def set_webhook():
         return jsonify({"error": "網址不合法：僅接受 HTTPS 且非內部位址的網址"}), 400
     try:
         from telegram_bot import set_webhook as _sw
-        return jsonify({"ok": _sw(f"{url}/webhook/{TELEGRAM_BOT_TOKEN}")})
+        return jsonify({"ok": _sw(f"{url.rstrip('/')}{_TG_WEBHOOK_PATH}", secret_token=_tg_webhook_secret())})
     except Exception as e:
         logger.error(f"set_webhook: {e}")
         return jsonify({"error": "設定失敗，請稍後再試"}), 500
@@ -4970,7 +4996,7 @@ def create_app():
     if webhook_url and TELEGRAM_BOT_TOKEN:
         try:
             from telegram_bot import set_webhook
-            set_webhook(f"{webhook_url}/webhook/{TELEGRAM_BOT_TOKEN}")
+            set_webhook(f"{webhook_url.rstrip('/')}{_TG_WEBHOOK_PATH}", secret_token=_tg_webhook_secret())
         except Exception as e: logger.warning(f"Webhook 設定失敗: {e}")
     logger.info(f"✅ {SYSTEM['name']} v{SYSTEM['version']} 啟動")
     return app
