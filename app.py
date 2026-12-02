@@ -3580,11 +3580,14 @@ def api_public_summary():
                        "duration_min": (h or {}).get("duration_min")} if a else {"none": True}   # none＝確實還沒有掃描紀錄
         # ★ 2026-12-02（Codex 首頁複審第 9 輪）：08:20 這批的綜合定案是否真的完成（consensus_done:場次日）。
         #   綜合計算失敗時掃描仍會寫稽核，前端不能只憑場次名稱就宣稱「已定案、正式訊號 N 檔」。
-        #   True＝已完成；False＝尚未完成；None＝讀取失敗（狀態未確認）
+        #   True＝08:20 這批完成綜合定案；"fallback"＝這批沒完成、改由 08:55 備援定案（正式訊號數看 final 摘要）；
+        #   False＝尚未完成；None＝讀取失敗（狀態未確認）
         if a and (out["scan"].get("batch") or {}).get("final"):
             _sd = str(a.get("date") or "")[:10]
-            _cs, _ = store.read_meta(f"consensus_done:{_sd}") if len(_sd) == 10 else ("error", None)
-            out["scan"]["final_confirmed"] = True if _cs == "ok" else (False if _cs == "missing" else None)
+            _cs, _cv = store.read_meta(f"consensus_done:{_sd}") if len(_sd) == 10 else ("error", None)
+            _md = str((_cv or {}).get("mode") or "") if isinstance(_cv, dict) else ""
+            out["scan"]["final_confirmed"] = (None if _cs == "error" else False if _cs == "missing"
+                                              else True if _md == "final" else "fallback" if _md.startswith("fallback") else None)
     except Exception as e:
         out["scan"] = {"error": True}; logger.warning(f"public summary scan: {e}")   # 讀取失敗，與「沒有紀錄」分開
     # ★ 2026-12-02（Codex 首頁複審）：08:55 備援定案不寫掃描稽核，漏斗看不到 → 另外公開「最近一次盤前定案」的

@@ -74,6 +74,12 @@ SC = {
                                        batch={"name": "盤前定案", "final": True}),
                       final={"session": "2026-12-01", "mode": "final", "sent": 0, "at": "x"}),
     "both_err": dict(_BASE, scan={"error": True}, final={"error": True}),
+    # 08:20 沒完成、08:55 備援已完成（final_confirmed="fallback"）：備援檔數只能取自備援摘要
+    "fb_done_ferr": dict(_BASE, scan=dict(_FUN, date="2026-12-02 08:36", data_date="2026-12-01", found=5, sent=0, final_confirmed="fallback",
+                                          batch={"name": "盤前定案", "final": True}), final={"error": True}),
+    "fb_done_ok": dict(_BASE, scan=dict(_FUN, date="2026-12-02 08:36", data_date="2026-12-01", found=5, sent=0, final_confirmed="fallback",
+                                        batch={"name": "盤前定案", "final": True}),
+                       final={"session": "2026-12-02", "mode": "fallback", "sent": 2, "at": "x"}),
     "same_day_final3_ferr": dict(_BASE, scan=dict(_FUN, date="2026-12-02 08:36", data_date="2026-12-01", found=5, sent=3,
                                                   batch={"name": "盤前定案", "final": True}), final={"error": True}),
     "none": dict(_BASE, scan={"none": True}, risk={}),
@@ -94,7 +100,7 @@ const { chromium } = require('playwright');
     await p.route('**/api/public/summary', async r => {
       st.n++; st.active++; st.maxActive = Math.max(st.maxActive, st.active);
       if (st.delay) await new Promise(res => setTimeout(res, st.delay));
-      st.active--; await r.fulfill({ contentType: 'application/json', body: st.body }).catch(() => {});   // 回應時才取內容
+      st.active--; await r.fulfill(st.status ? { status: st.status, body: 'x' } : { contentType: 'application/json', body: st.body }).catch(() => {});   // 回應時才取內容
     });
     await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
     await p.waitForFunction(() => { const e = document.getElementById('lp-scan-date'); return e && !/載入/.test(e.textContent); });
@@ -118,6 +124,10 @@ const { chromium } = require('playwright');
   [p, st] = await open('old_final_new_fallback'); await next(p, st, 'old_final_ferr'); out.oldNewFerr = await snap(p); await p.close();
   [p, st] = await open('pending_0820'); out.pending = await snap(p); await p.close();
   [p, st] = await open('d1_final0'); await next(p, st, 'both_err'); out.bothErr = await snap(p); await p.close();
+  [p, st] = await open('pending_0820'); await next(p, st, 'fb_done_ferr'); out.fbFerr = await snap(p);
+  await next(p, st, 'fb_done_ok'); out.fbOk = await snap(p); await p.close();
+  // 整筆請求失敗（HTTP 500）：用上一份重畫並標示
+  [p, st] = await open('d1_final0'); st.status = 500; await next(p, st, 'd1_final0'); out.http500 = await snap(p); await p.close();
   [p, st] = await open('old0_new2'); await next(p, st, 'old0_ferr'); out.old0Ferr = await snap(p); await p.close();
   [p, st] = await open('pv_final_err'); out.firstFerr = await snap(p); await p.close();
   [p, st] = await open('pv_final'); out.pv = await snap(p);
@@ -213,6 +223,14 @@ def test_landing_refresh_and_calculator_behaviour(server):
     # 掃描與定案都讀取失敗：沿用的舊漏斗標「上一次讀到」，不稱「本次」
     be = o["bothErr"]
     assert "本次" not in be["note"] and "12/1 盤前定案" in be["note"] and "上一次讀到的盤前定案（12/1）" in be["mini"]
+    # 08:55 備援已完成但備援摘要讀不到：不拿這批的 0 充數
+    ff = o["fbFerr"]
+    assert ff["sig"] == "5" and ff["sigk"] == "本批初步候選" and "備援結果暫時讀不到" in ff["badge"] and "正式訊號 0" not in ff["mini"]
+    fo = o["fbOk"]
+    assert fo["sig"] == "2" and "未完成定案" in fo["badge"] and fo["sent"] == "未完成" and "08:55 備援定案為準" in fo["note"]
+    # HTTP 500：沿用上一份並標示，不稱本次／最近一次
+    h5 = o["http500"]
+    assert "本次" not in h5["note"] and "上一次讀到" in h5["mini"] and "上一次讀到" in h5["date"]
     # 12/1 漏斗 0 檔＋12/2 備援 2 檔 → 讀取失敗：0 檔明確歸給 12/1，不寫「本次」
     assert o["old0Ferr"]["sig"] == "2" and "上一次讀到" in o["old0Ferr"]["mini"] and o["old0Ferr"]["sent"] == "0"
     assert "12/2 08:55 備援定案（上一次讀到）" in o["old0Ferr"]["sst"]

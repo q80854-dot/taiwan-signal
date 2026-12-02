@@ -165,7 +165,7 @@ def test_landing_v5c_refresh_and_copy():
     w = _lw()
     assert "const renderSum=s=>{" in w and "if(_inflight)return _inflight;" in w            # 單一調度、同時間只有一筆
     assert "if(!w.isConnected){clearInterval(_tk)" in w and "if(!w.isConnected)return;" in w # 離開頁面就停、回應也忽略
-    assert "if(s.scan&&s.scan.error){s.scan=_good.scan" in w                               # HTTP 200 部分失敗保留上一份
+    assert "if(s.scan&&s.scan.error&&_good.scan&&!_good.scan.error" in w                               # HTTP 200 部分失敗保留上一份
     assert "mini.textContent='查看掃描摘要'" in w                                           # 重畫先清回初始狀態
     assert "stage('found','初步候選'" in w and "到隔天清晨掃描 5 次" not in w
     assert "資料不完整的股票不會產生訊號" not in w and "不單獨淘汰" not in w
@@ -230,8 +230,9 @@ def test_public_summary_final_confirmed_flag(monkeypatch):
     from state_store import store
     audit = {"date": "2026-12-02 08:36", "slot": "0820", "run_id": "r1", "universe": 10, "examined": 9, "passed": 8}
     monkeypatch.setattr(store, "read_scan_history", lambda n=5: ("ok", [{"run_id": "r1", "signals_found": 5, "signals_sent": 0}]))
-    for cons, want in ((("ok", {"mode": "final"}), True), (("missing", None), False), (("error", None), None)):
+    for cons, want in ((("ok", {"mode": "final"}), True), (("ok", {"mode": "fallback_0600"}), "fallback"),
+                       (("missing", None), False), (("error", None), None)):
         monkeypatch.setattr(store, "read_meta", lambda k, cons=cons: ("ok", audit) if k == "last_scan_audit"
                             else (cons if k == "consensus_done:2026-12-02" else ("missing", None)))
         j = A.app.test_client().get("/api/public/summary").get_json()
-        assert j["scan"]["final_confirmed"] is want, cons
+        assert j["scan"]["final_confirmed"] == want and type(j["scan"]["final_confirmed"]) is type(want), cons
