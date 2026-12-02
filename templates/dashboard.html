@@ -6323,7 +6323,11 @@ function v5Inst(){
   ((fm.chips&&fm.chips.days)||[]).forEach(x=>{if(x&&x.date)by[x.date]=x;});
   (((d.inst||{}).days)||[]).forEach(x=>{if(x&&x.date)by[x.date]=x;});
   /* 2026-12-02（Codex 最終審查）：天數不足 n 日就不算「近 n 日合計」（例如官方補位只有 1 日），評分也因此留空，不拿 1 天冒充 5／20 日 */
-  const days=Object.keys(by).sort().map(k=>by[k]),sum=n=>{const a=days.slice(-n);return a.length>=(n<=5?n:Math.ceil(n*0.75))?{foreign:a.reduce((t,x)=>t+(x.foreign||0),0),trust:a.reduce((t,x)=>t+(x.trust||0),0),dealer:a.reduce((t,x)=>t+(x.dealer||0),0),total:a.reduce((t,x)=>t+(x.total||0),0),n:a.length}:null;};
+  /* 第 2 輪：須滿 n 筆、且這 n 筆落在合理日曆範圍內（存檔中斷造成的跳日不算連續），任一日缺值該欄合計就留空，不把缺值當 0 */
+  const days=Object.keys(by).sort().map(k=>by[k]),_span=(a,b)=>(Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/864e5,
+    sum=n=>{const a=days.slice(-n);if(a.length<n||!(_span(a[0].date,a[a.length-1].date)<=(n<=5?13:40)))return null;
+      const s=k=>a.every(x=>x[k]!=null&&isFinite(+x[k]))?a.reduce((t,x)=>t+(+x[k]),0):null;
+      return {foreign:s('foreign'),trust:s('trust'),dealer:s('dealer'),total:s('total'),n:a.length};};
   const st=(fm.chips&&fm.chips.streak)||((d.inst||{}).streak)||{};
   return {days,sum5:sum(5)||{},sum20:sum(20)||{},streak:st,latest:days.length?days[days.length-1].date:null};
 }
@@ -6332,7 +6336,7 @@ function v5Score(){
   const d=_v5.d||{},it=((d.indicator_reading||{}).items||[]);
   const tech=it.length?Math.round(it.reduce((a,x)=>a+(x.tone==='up'?1:x.tone==='neutral'?.5:0),0)/it.length*100):null;
   const IV=v5Inst(),s20=IV.sum20,s5=IV.sum5,st=IV.streak;
-  let chip=null;if(s20.total!=null){chip=50+(s20.total>0?15:s20.total<0?-15:0)+(s5.total>0?10:s5.total<0?-10:0)+((st.trust||0)>=3?10:(st.trust||0)<=-3?-10:0)+((st.foreign||0)>=3?15:(st.foreign||0)<=-3?-15:0);chip=Math.max(0,Math.min(100,chip));}
+  let chip=null;if(s20.total!=null&&s5.total!=null){chip=50+(s20.total>0?15:s20.total<0?-15:0)+(s5.total>0?10:s5.total<0?-10:0)+((st.trust||0)>=3?10:(st.trust||0)<=-3?-10:0)+((st.foreign||0)>=3?15:(st.foreign||0)<=-3?-15:0);chip=Math.max(0,Math.min(100,chip));}
   const fund=(d.fundamental_profile||{}).score??null;
   const parts=[[tech,.4],[chip,.3],[fund,.3]].filter(x=>x[0]!=null),w=parts.reduce((a,x)=>a+x[1],0);
   const tot=w?Math.round(parts.reduce((a,x)=>a+x[0]*x[1],0)/w):null;

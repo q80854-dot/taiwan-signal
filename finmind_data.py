@@ -22,6 +22,7 @@ import os
 import re
 import threading
 import time
+import contextvars
 import zlib
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -270,6 +271,9 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
         return fallback("帳號等級不支援全市場查詢（register），近 7 天內被拒過，不再嘗試")
     if budget_left() <= 0:
         return fallback("本小時 FinMind 額度已用到保護線，改用快取")
+    research = _RESEARCH.get()
+    if research and budget_left() < RESEARCH_RESERVE:
+        return fallback("本小時 FinMind 額度保留給選股掃描，研究頁先用快取／官方資料")
     params = {"dataset": dataset}
     if data_id:
         params["data_id"] = data_id
@@ -290,6 +294,8 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
         prm = dict(params, token=TOKEN) if mode == "param" else params
         try:
             with _lock:
+                if research and BUDGET - len(_calls) < RESEARCH_RESERVE:
+                    return fallback("本小時 FinMind 額度保留給選股掃描，研究頁先用快取／官方資料")
                 _calls.append(time.time())
             _calls_persist()
             _stats["calls"] += 1
@@ -298,13 +304,12 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
                 j = r.json()
             except Exception:
                 j = {}
-            if r.status_code == 200 and isinstance(j, dict) and j.get("status", 200) == 200 and (
-                    not isinstance(j.get("data"), list) or any(not isinstance(x, dict) for x in j["data"])):
-                raise ValueError("FinMind 回應缺 data 清單或列格式不符")
-            if r.status_code == 200 and not isinstance(j, dict):
-                # ★ 2026-12-02（Codex 交叉審查）：HTTP 200 但不是 FinMind 的 JSON（維護頁、代理錯誤頁）
-                # 原本被當成「成功、0 筆」並快取 → 各區塊誤顯示「沒有資料／沒有新聞」。改當失敗處理。
-                raise ValueError("回應不是 FinMind JSON")
+            if research and r.status_code == 200 and (not isinstance(j, dict) or (j.get("status", 200) == 200 and (
+                    not isinstance(j.get("data"), list) or any(not isinstance(x, dict) for x in j["data"])))):
+                # ★ 2026-12-02（Codex 交叉審查）：研究頁查詢遇到 HTTP 200 但不是 FinMind 的 JSON（維護頁、代理錯誤頁）
+                # 或缺 data 清單 → 當失敗、不快取、不換認證重試（原本被當成「成功、0 筆」→ 誤顯示「沒有資料」）。
+                # 選股掃描等非研究呼叫維持原行為，不改變策略輸入。
+                return fallback("FinMind 回應格式不符（非 JSON 或缺 data）")
             st = j.get("status", r.status_code)
             msg = str(j.get("msg", ""))[:80]
             if st == 200 and r.status_code == 200:
@@ -387,6 +392,19 @@ def price_bars(code: str, days: int = 20) -> Tuple[List[Dict], Dict]:
 
 
 RESEARCH_RESERVE = 150
+# 個股研究頁的查詢在這個情境下執行（stock_pack、頁首官方日行情、顯示用日 K、逐日新聞）。
+# 研究查詢：額度剩不到 RESEARCH_RESERVE 不送出（扣額與檢查在同一把鎖內）、回應格式不對直接失敗不換認證重試。
+# 不在研究情境的呼叫（選股掃描的法人備援等）行為與改版前完全相同（Codex 2026-12-02 第 2 輪）。
+_RESEARCH = contextvars.ContextVar("fm_research", default=False)
+
+
+def research_call(fn, *a, **k):
+    """在研究情境下執行 fn（同一執行緒）。"""
+    tok = _RESEARCH.set(True)
+    try:
+        return fn(*a, **k)
+    finally:
+        _RESEARCH.reset(tok)
 
 
 def research_budget_ok() -> bool:
@@ -399,6 +417,11 @@ def research_budget_ok() -> bool:
 
 
 def latest_official_bar(code: str) -> Optional[Dict]:
+    """研究頁查詢（額度保留給選股掃描）。實作見 _latest_official_bar_impl。"""
+    return research_call(_latest_official_bar_impl, code)
+
+
+def _latest_official_bar_impl(code: str) -> Optional[Dict]:
     """最近一個交易日的官方日行情（FinMind TaiwanStockPrice＝證交所／櫃買官方，未還原）：收盤、官方漲跌（spread）、
     開高低、成交張數。與 price_bars(code, 12) 共用同一個快取鍵，不多耗額度。成交為 0 或欄位缺就回 None。
     ★ 2026-12-02（第三方審查／Codex 根因 3）：給個股頁頁首報價對齊用，不寫入任何掃描用資料。"""
@@ -483,9 +506,10 @@ def sec_chips(code: str) -> Dict:
             return n
         out.update({
             "date": days[-1]["date"], "days": days[-10:],
-            "sum5": {k: sum(x[k] for x in days[-5:]) for k in ("foreign", "trust", "dealer", "total")},
-            "sum20": {k: sum(x[k] for x in days[-20:]) for k in ("foreign", "trust", "dealer", "total")},
-            "streak": {"foreign": streak("foreign"), "trust": streak("trust"), "dealer": streak("dealer")},
+            # 天數不足就不產生固定期間合計（研究頁用；Codex 第 2 輪）
+            "sum5": {k: sum(x[k] for x in days[-5:]) for k in ("foreign", "trust", "dealer", "total")} if len(days) >= 5 else None,
+            "sum20": {k: sum(x[k] for x in days[-20:]) for k in ("foreign", "trust", "dealer", "total")} if len(days) >= 20 else None,
+            "streak": {"foreign": streak("foreign"), "trust": streak("trust"), "dealer": streak("dealer")} if len(days) >= 5 else None,
         })
     return out
 
@@ -824,6 +848,11 @@ def _utc_to_tpe(ts: str) -> str:
 
 
 def recent_news(code: str, limit: int = 12, lookback: int = NEWS_LOOKBACK_DAYS) -> Dict:
+    """研究頁查詢（額度保留給選股掃描）。實作見 _recent_news_impl。"""
+    return research_call(_recent_news_impl, code, limit, lookback)
+
+
+def _recent_news_impl(code: str, limit: int = 12, lookback: int = NEWS_LOOKBACK_DAYS) -> Dict:
     """個股近期新聞。★ 2026-12-02 根因修正：FinMind TaiwanStockNews 一次只回「start_date 那一天」的新聞，
     原本 start=7 天前 → 實際只拿到「7 天前那一天」：熱門股看起來有新聞但其實是一週前的舊聞，
     冷門股那天剛好沒新聞就整塊空白（使用者回報「冷門股資料比熱門股少很多」的原因之一）。
@@ -1135,7 +1164,7 @@ def stock_pack(code: str) -> Dict:
     # （白花額度）再顯示「暫時取不到」，外行人會以為壞掉。改成標為「不適用」、不查詢、前端整段不顯示。
     fund_like = code.startswith("00") or (len(code) == 6 and code.startswith("02"))
     na = set(_ETF_NA) if fund_like else set()
-    futs = {name: _POOL.submit(fn, code) for name, fn in SECTIONS.items() if name not in na}
+    futs = {name: _POOL.submit(research_call, fn, code) for name, fn in SECTIONS.items() if name not in na}
     out = {"code": code, "source": "FinMind", "at": time.time(), "is_fund": fund_like}
     for name in na:
         out[name] = {"ok": False, "na": True, "error": None}

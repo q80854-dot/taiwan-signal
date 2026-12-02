@@ -149,8 +149,26 @@ def test_fm_get_non_json_200_is_failure_not_empty(monkeypatch):
     monkeypatch.setattr(fm, "_persist_load", lambda key: None)
     monkeypatch.setattr(fm, "_blocked_until", 0)
     fm._cache.pop(("TaiwanStockNews", "9998", "2026-12-01", None), None)
-    r = fm.fm_get("TaiwanStockNews", "9998", "2026-12-01", force=True)
+    # 研究頁查詢：非 JSON 當失敗、不快取、不換認證重試
+    r = fm.research_call(fm.fm_get, "TaiwanStockNews", "9998", "2026-12-01", force=True)
     assert r["ok"] is False and r["rows"] == []
+    assert ("TaiwanStockNews", "9998", "2026-12-01", None) not in fm._cache
+    # 選股掃描等非研究呼叫：維持改版前的行為（不改變策略輸入；Codex 第 2 輪）
+    r2 = fm.fm_get("TaiwanStockNews", "9998", "2026-12-01", force=True)
+    assert r2["ok"] is True and r2["rows"] == []
+    fm._cache.pop(("TaiwanStockNews", "9998", "2026-12-01", None), None)
+
+
+def test_research_reserve_checked_atomically(monkeypatch):
+    import finmind_data as fm
+    sent = []
+    monkeypatch.setattr(fm.requests, "get", lambda *a, **k: sent.append(1))
+    monkeypatch.setattr(fm, "_persist_load", lambda key: None)
+    monkeypatch.setattr(fm, "_blocked_until", 0)
+    monkeypatch.setattr(fm, "budget_left", lambda: 500)                 # 入口檢查放行
+    monkeypatch.setattr(fm, "_calls", fm.deque([fm.time.time()] * (fm.BUDGET - fm.RESEARCH_RESERVE + 1)))
+    r = fm.research_call(fm.fm_get, "TaiwanStockPrice", "9997", "2026-12-01", force=True)
+    assert r["ok"] is False and not sent                                 # 鎖內再檢查：不送出
 
 
 def test_news_dataset_start_not_aligned_to_month():

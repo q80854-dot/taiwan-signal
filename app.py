@@ -4276,8 +4276,11 @@ def api_instrument(ticker: str):
                         sg = sg or (1 if v > 0 else -1); n += 1
                     return n * sg
                 out["inst"] = {"days": fdays, "latest_market_date": fdays[0]["date"],
-                               "sum5": {k: sum((x[k] or 0) for x in fdays[:5]) for k in ("foreign", "trust", "dealer", "total")},
-                               "sum20": {k: sum((x[k] or 0) for x in fdays) for k in ("foreign", "trust", "dealer", "total")},
+                               # 天數不足或任一日缺值：該欄合計留空，不把缺值當 0（Codex 第 2 輪）
+                               "sum5": {k: (sum(x[k] for x in fdays[:5]) if len(fdays) >= 5 and all(x[k] is not None for x in fdays[:5]) else None)
+                                        for k in ("foreign", "trust", "dealer", "total")},
+                               "sum20": {k: (sum(x[k] for x in fdays[:20]) if len(fdays) >= 20 and all(x[k] is not None for x in fdays[:20]) else None)
+                                         for k in ("foreign", "trust", "dealer", "total")},
                                "streak": {k: _fstreak(k) for k in ("foreign", "trust")},
                                "source": "FinMind 個股三大法人買賣超（單位：張；上市/上櫃皆有）"}
     except Exception as e:

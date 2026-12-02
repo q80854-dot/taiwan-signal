@@ -1324,7 +1324,7 @@ def display_ohlcv_from_finmind(ticker: str, days: int = 400) -> Optional[Dict]:
         import finmind_data as finmind
         if not finmind.research_budget_ok():
             return None                    # 額度留給選股掃描
-        res = finmind.fm_get("TaiwanStockPrice", ticker.split(".")[0], finmind._day(-days))
+        res = finmind.research_call(finmind.fm_get, "TaiwanStockPrice", ticker.split(".")[0], finmind._day(-days))
         bars = []
         for r in res.get("rows") or []:
             o, h, l, cl, v = (finmind._f(r.get(k)) for k in ("open", "max", "min", "close", "Trading_Volume"))
