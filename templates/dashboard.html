@@ -7569,10 +7569,12 @@ function loginWall(){
     const fl=s.final&&typeof s.final==='object'&&isoD(s.final.session)?s.final:null,flN=fl?num(fl.sent):null;
     const bkLbl=bk&&bk.name?bk.name+(bk.inferred?'（推定）':''):'定案狀態未確認的掃描';   // 頁首、說明共用同一個場次標籤
     const fnSess=fin&&/^\d{4}-\d{2}-\d{2}/.test(String(sc.date||''))?String(sc.date).slice(0,10):null;    // 漏斗這批若是定案，它的場次日
-    const flNew=!!(fl&&flN!=null&&(!fnSess||fl.session>fnSess||(fl.session===fnSess&&fl.mode==='fallback')));   // 同日備援：08:20 綜合定案未完成，以備援結果為準                                        // 獨立的定案結果比漏斗那批新
-    const fnLbl=flNew&&fnSess?(fl.session===fnSess?`${md(fnSess)} 08:20 掃描`:`${md(fnSess)} 盤前定案`):'本次盤前定案';
-    const flStale=!!s._finalStale;   // 定案摘要這次讀取失敗、沿用上一次讀到的
-    const flTxt=flNew?`最近一次盤前定案（${md(fl.session)}${fl.mode==='fallback'?'，08:55 備援定案':''}）：正式訊號 ${fmt(flN,0)} 檔`+(flStale?'（定案摘要暫時讀不到，這是上一次讀到的結果）。':'。'):'';
+    const flStale=!!s._finalStale,flErr=!!s._finalErr;   // 定案摘要這次讀取失敗：沿用上一次讀到的／完全沒有可沿用的
+    // 獨立的定案結果比漏斗那批新（同日 08:55 備援＝08:20 綜合定案未完成）才以它為準；沿用的舊摘要只能當歷史參考，不覆蓋定案漏斗
+    const flNew=!!(fl&&flN!=null&&(!fnSess||(!flStale&&(fl.session>fnSess||(fl.session===fnSess&&fl.mode==='fallback')))));
+    const sameDayFb=!!(flNew&&fnSess&&fl.session===fnSess);   // 漏斗這批是 08:20 掃描，但它的綜合定案沒有完成
+    const fnLbl=flNew&&fnSess?(sameDayFb?`${md(fnSess)} 08:20 掃描`:`${md(fnSess)} 盤前定案`):'本次盤前定案';
+    const flTxt=flNew?`最近一次盤前定案（${md(fl.session)}${fl.mode==='fallback'?'，08:55 備援定案':''}）：正式訊號 ${fmt(flN,0)} 檔`+(flStale?'（定案摘要暫時讀不到，這是上一次讀到的結果）。':'。'):(flErr?'最近一次盤前定案的摘要暫時讀不到。':'');
     // 每次重畫先清回初始狀態（避免新舊批次混在一起）
     const bb=$('lp-batch'),fsn=$('lp-fn-sent'),sr=w.querySelector('.lp-fn-row[data-k="sent"] .lp-fn-l span'),mini=$('lp-mini');
     if(bb){bb.hidden=true;bb.textContent='';bb.classList.remove('final');}
@@ -7584,7 +7586,7 @@ function loginWall(){
     if(head){
       const dm=String(sc.date||'').match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/);
       setT('lp-scan-date',(dm?`完成 ${dm[1]}/${+dm[2]}/${+dm[3]} ${dm[4]}（台北時間）`:'完成時間未提供')+(isoD(sc.data_date)?`；資料交易日 ${md(sc.data_date)}`:'')+(bk&&bk.inferred?'；場次依完成時間判斷':''));
-      if(bb&&bk&&bk.name){bb.textContent=bk.name+(bk.inferred?'（推定）':'');bb.hidden=false;bb.classList.toggle('final',fin);}
+      if(bb&&bk&&bk.name){bb.textContent=sameDayFb?'08:20 掃描（未完成定案）':bk.name+(bk.inferred?'（推定）':'');bb.hidden=false;bb.classList.toggle('final',fin&&!sameDayFb);}
       keys.forEach(x=>{let v=num(sc[x]);if(x==='sent'&&!fin)v=null;
         setT('lp-fn-'+x,v==null?'—':fmt(v,0));
         const bar=w.querySelector(`.lp-fn-row[data-k="${x}"] .lp-fn-bar i`);if(bar)bar.style.width=v==null?'0%':Math.min(100,v/sc.universe*100).toFixed(1)+'%';});
@@ -7592,6 +7594,8 @@ function loginWall(){
       const sent=num(sc.sent),found=num(sc.found);
       setT('lp-sig-k',fin?'正式訊號':'本批初步候選');setT('lp-sig-n',(fin?sent:found)==null?'—':fmt(fin?sent:found,0));
       setT('lp-sig-st',fin?'':(pre?'正式訊號待盤前定案':'定案狀態未確認'));
+      if(sameDayFb){if(sr)sr.textContent='這一批的綜合定案沒有完成';if(fsn)fsn.classList.add('txt');setT('lp-fn-sent','未完成');
+        const _b=w.querySelector('.lp-fn-row[data-k="sent"] .lp-fn-bar i');if(_b)_b.style.width='0%';}   // 不把這批的 0 說成正式定案結果
       if(fin&&flNew){setT('lp-sig-n',fmt(flN,0));setT('lp-sig-st',`${md(fl.session)} ${fl.mode==='fallback'?'08:55 備援定案':'盤前定案'}`+(flStale?'（上一次讀到）':''));}   // 頁首以較新的定案為準
       setT('lp-fn-note',found==null||(fin&&sent==null)?'本批初步候選及正式訊號數暫未確認，先不顯示，避免和另一批掃描混用。'+flTxt
         :!fin?`這是${bkLbl}：初步候選 ${fmt(found,0)} 檔（尚未排名與檢查風險上限）。正式訊號在盤前定案時，綜合多場掃描產生。`+flTxt
@@ -7633,7 +7637,7 @@ function loginWall(){
         if(!s||typeof s!=='object')throw new Error('bad');
         // 後端單一區塊讀取失敗（HTTP 200）：已有畫面時沿用上一次讀到的該區塊，並在卡片上標示
         let stale=false;
-        if(s.final&&s.final.error){s.final=_goodFinal;s._finalStale=_goodFinal!=null;}   // 定案摘要讀取失敗≠沒有定案：沿用上一次並標示
+        if(s.final&&s.final.error){s.final=_goodFinal;s._finalStale=_goodFinal!=null;s._finalErr=_goodFinal==null;}   // 定案摘要讀取失敗≠沒有定案：沿用上一次並標示
         else _goodFinal=s.final==null?null:s.final;                                   // 成功讀到（含 null＝確實沒有）就以這次為準
         if(_good){
           if(s.scan&&s.scan.error){s.scan=_good.scan;stale=true;}                      // 掃描區塊只管掃描，不動定案
