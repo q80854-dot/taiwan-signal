@@ -14,6 +14,7 @@ def _fake_lists(monkeypatch, table):
     monkeypatch.setattr(op, "_get_list", fake)
     op._cache.clear()
     op._MARGIN_CACHE.clear()
+    op._VAL_CACHE.clear()
 
 
 def test_valuation_latest_only(monkeypatch):
@@ -67,10 +68,24 @@ def test_foreign_hold_official_only(monkeypatch):
     monkeypatch.setattr(company_info, "get_foreign_holding",
                         lambda c: {"2330": {"ratio": 67.594, "ceiling": 100.0, "date": "20261202", "source": "twse"},
                                    "1111": {"ratio": 5.0, "date": "20261202", "source": "finmind"},
-                                   "2222": {"ratio": 5.0, "date": None, "source": "tpex_openapi"}}.get(c))
+                                   "2222": {"ratio": 5.0, "date": None, "source": "tpex_openapi"},
+                                   "3333": {"ratio": 5.0, "date": "20261120", "source": "tpex_openapi", "stale": True}}.get(c))
     f = op.foreign_hold("2330")
     assert f["latest"] == {"date": "2026-12-02", "ratio": 67.59, "limit": 100.0} and f["recent_only"] and "chg5" not in f
     assert op.foreign_hold("1111") is None and op.foreign_hold("2222") is None
+    assert op.foreign_hold("3333") is None                                # 抓取失敗沿用的舊快取不當成最新一期
+
+
+def test_valuation_failure_does_not_reuse_old_data(monkeypatch):
+    _fake_lists(monkeypatch, {"BWIBBU_ALL": [{"Date": "1151120", "Code": "2330", "PEratio": "20", "DividendYield": "1", "PBratio": "5"}],
+                              "tpex_mainboard_peratio_analysis": []})
+    assert op.valuation("2330")["date"] == "2026-11-20"
+    op._VAL_CACHE["v"]["at"] -= 10 ** 6
+
+    def down(url, tries=2):
+        raise RuntimeError("down")
+    monkeypatch.setattr(op, "_get_list", down)
+    assert op.valuation("2330") is None
 
 
 def test_fill_uses_official_and_insights_tolerate_latest_only(monkeypatch):
@@ -100,4 +115,7 @@ def test_frontend_labels_official_fallback():
     import re
     src = open(__file__.rsplit("/tests/", 1)[0] + "/templates/dashboard.html", encoding="utf-8").read()
     assert "官方最新一期（沒有近一年區間）" in src
+    assert "if(pv&&pv.pctile!=null)rk.push(" in src                        # 風險卡不會出現 undefined 百分位
+    assert "fvo?'官方最新一期'" in src and "融資券 官方最新一期（未附日期）" in src
+    assert "p.retry_after?'系統會自動重試。'" in src
     assert re.search(r"const fmOff=x=>x&&x\.fallback==='official'", src)

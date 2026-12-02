@@ -368,8 +368,23 @@ def _valuation_map() -> Dict[str, Dict]:
     return out
 
 
+_VAL_CACHE: Dict[str, Dict] = {}
+
+
+def _valuation_latest() -> Dict[str, Dict]:
+    """估值最新一期：只用 30 分鐘內成功抓到的；抓取失敗不沿用舊資料（舊值不能標成「最新一期」，Codex PR #289 審查）。"""
+    now = time.time()
+    c = _VAL_CACHE.get("v")
+    if c and now - c["at"] < _LATEST_TTL:
+        return c["data"]
+    data = _valuation_map()
+    if data:
+        _VAL_CACHE["v"] = {"at": now, "data": data}
+    return data
+
+
 def valuation(code: str) -> Optional[Dict]:
-    x = _cached("valuation_latest", _LATEST_TTL, _valuation_map).get(code)
+    x = _valuation_latest().get(code)
     if not x or (x["pe"] is None and x["pb"] is None):
         return None
     return {"ok": True, "fallback": "official", "recent_only": True, "date": x["date"],
@@ -445,8 +460,8 @@ def foreign_hold(code: str) -> Optional[Dict]:
     except Exception as e:
         logger.warning(f"official_pack foreign_hold {code}: {e}")
         return None
-    if not x or x.get("source") == "finmind" or x.get("ratio") is None:
-        return None                                 # 只採官方來源；FinMind 來源不算官方補位
+    if not x or x.get("source") == "finmind" or x.get("ratio") is None or x.get("stale"):
+        return None                                 # 只採官方來源；抓取失敗沿用的舊快取（stale）不當成最新一期
     d8 = str(x.get("date") or "")
     d = f"{d8[:4]}-{d8[4:6]}-{d8[6:8]}" if d8.isdigit() and len(d8) == 8 else None
     if not d:
