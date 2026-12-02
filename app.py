@@ -4260,6 +4260,15 @@ def api_instrument(ticker: str):
         out["flags"] = market_extras.stock_flags(code, (out.get("info") or {}).get("volume_lots"), _st2)
     except Exception as e:
         out["flags"] = {"flags": [], "error": str(e)}
+    try:
+        # Codex #285 第 3 輪：法人「近 5／20 日合計」要確認交易日連續——給前端近 60 天的交易日曆（只讀本機假日表）
+        import freshness as _fr
+        from datetime import timedelta as _td
+        _t0 = _fr.now_tpe().replace(hour=0, minute=0, second=0, microsecond=0)
+        out["trading_days"] = [(_t0 - _td(days=k)).strftime("%Y-%m-%d") for k in range(60, -1, -1)
+                               if _fr.is_trading_day(_t0 - _td(days=k))]
+    except Exception:
+        out["trading_days"] = None      # 查不到日曆：前端退回原本的日曆天近似
     # 2026-10-08：官方日行情（上市）常晚一天更新，研究頁會停在前一天。改抓證交所 MIS 這一檔的最新成交，
     # 日期較新就以 MIS 為準（收盤後為當日定案價），官方數字保留在 info.official 供對照。
     _q = None
