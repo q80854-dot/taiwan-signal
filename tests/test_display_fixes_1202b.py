@@ -606,3 +606,22 @@ def test_sec_chips_drops_invalid_dates(monkeypatch):
     monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})
     c = fd.sec_chips("2330")
     assert c["streak"]["foreign"] == 20 and c["date"] == days[-1] and all(x["date"] in days for x in c["days"])
+
+
+def test_garbage_dated_source_not_used_for_extension():
+    """被日期驗證剔除的來源資料，也不可用來延長連買（Codex #295 第 16 輪）。"""
+    a = SRC.index("function v5StfTag(){")
+    b = SRC.index("\n}\n", SRC.index("function v5Inst(){")) + 2
+    td = ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"]
+    t86 = [{"date": d + "garbage", "foreign": 5, "trust": 1, "dealer": 1, "total": 7} for d in td]
+    fm_days = [{"date": d, "foreign": 5, "trust": 1, "dealer": 1, "total": 7} for d in td[-2:]]
+    js = "var _v5={d:{trading_days:%s,inst:{days:%s,streak:{foreign:5,trust:5}}},fm:{chips:{days:%s,streak:{foreign:2,trust:2}}}};\n%s\nconsole.log(JSON.stringify(v5Inst().streak));" % (
+        json.dumps(td), json.dumps(t86), json.dumps(fm_days), SRC[a:b])
+    assert json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)["foreign"] == 2
+
+
+def test_valid_raw_date_rejects_bad_time():
+    import finmind_data as fd
+    assert fd._valid_raw_date("2026-11-30") and fd._valid_raw_date("2026-11-30T00:00:00")
+    assert not fd._valid_raw_date("2026-11-30T99:99") and not fd._valid_raw_date("2026-11-31")
+    assert not fd._valid_raw_date("2026-11-30garbage") and not fd._valid_raw_date(None)

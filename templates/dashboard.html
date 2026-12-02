@@ -6379,6 +6379,7 @@ function v5Inst(){
      日期不是 YYYY-MM-DD 的列不採用 */
   const _okD=x=>{if(!x)return false;const raw=String(x.date??'').trim();   // 先驗證原始字串：只接受 YYYY-MM-DD（可帶時間），不截斷後才驗
     if(!/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(raw))return false;const s=raw.slice(0,10);
+    if(raw.length>10&&isNaN(Date.parse(raw.replace(' ','T'))))return false;   // 時間也必須合法（99:99 不收）
     const t=new Date(s+'T00:00:00Z');return !isNaN(t)&&t.toISOString().slice(0,10)===s;};   // 2026-11-31 這類不存在的日期會被 JS 改成 12/01，須轉回比對
   ((fm.chips&&fm.chips.days)||[]).forEach(x=>{if(_okD(x))by[String(x.date).slice(0,10)]=Object.assign({},x,{date:String(x.date).slice(0,10)});});
   (((d.inst||{}).days)||[]).forEach(x=>{if(!_okD(x))return;const k=String(x.date).slice(0,10),o=Object.assign({},by[k]||{});
@@ -6397,7 +6398,7 @@ function v5Inst(){
   const _prevTd=dt=>{if(_td){const i=_td.indexOf(String(dt).slice(0,10));return i>0?_td[i-1]:null;}return null;},
     /* 沒有交易日曆時只接受「前一個平日」（遇到假日寧可少算，不跨過缺漏的交易日；Codex #295 第 4 輪） */
     _prevWd=dt=>{const t=new Date(String(dt).slice(0,10)+'T00:00:00Z');if(isNaN(t))return null;do{t.setUTCDate(t.getUTCDate()-1);}while(t.getUTCDay()===0||t.getUTCDay()===6);return t.toISOString().slice(0,10);},
-    _lastD=a=>{const ds=(a||[]).map(x=>String((x||{}).date||'').slice(0,10)).filter(Boolean).sort();return ds.length?ds[ds.length-1]:null;},
+    _lastD=a=>{const ds=(a||[]).filter(_okD).map(x=>String(x.date).slice(0,10)).sort();return ds.length?ds[ds.length-1]:null;},   // 與明細同一套日期驗證
     stk=k=>{let n=0,sg=0,valStop=false;const walked=[];for(let i=days.length-1;i>=0;i--){const x=days[i],v=x[k];
       /* 先看日期是否相鄰（缺日之後的舊資料不算數），再看數值是否中斷（Codex #295 第 6 輪） */
       if(i<days.length-1){const nx=days[i+1].date;if((_td?_prevTd(nx):_prevWd(nx))!==String(x.date).slice(0,10))break;}

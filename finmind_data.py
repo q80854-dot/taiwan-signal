@@ -633,7 +633,11 @@ def _valid_raw_date(v) -> bool:
         return False
     try:
         from datetime import datetime as _dt
-        return _dt.strptime(s[:10], "%Y-%m-%d").strftime("%Y-%m-%d") == s[:10]
+        if _dt.strptime(s[:10], "%Y-%m-%d").strftime("%Y-%m-%d") != s[:10]:
+            return False
+        if len(s) > 10:                                # 帶時間時，時間也必須合法（99:99 不收）
+            _dt.fromisoformat(s.replace("Z", "+00:00").replace(" ", "T", 1))
+        return True
     except Exception:
         return False
 

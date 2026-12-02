@@ -4482,7 +4482,9 @@ def api_instrument(ticker: str):
         from state_store import store as _st3
         dates = _st3.get_inst_dates(limit=20)
         if dates:
-            rows = [r for r in _st3.get_inst_since(dates[-1], code=code) if r.get("code") == code]
+            from finmind_data import _valid_raw_date as _vrd
+            rows = [r for r in _st3.get_inst_since(dates[-1], code=code)
+                    if r.get("code") == code and _vrd(r.get("trade_date"))]   # 日期不合法的列不採用（明細、合計、連買同一批）
             seq = [{"date": r["trade_date"], "foreign": r["foreign_net"], "trust": r["trust_net"],
                     # 自營商＝合計−外資−投信；任一缺值就留空，不把缺值當 0
                     "dealer": (None if None in (r["total_net"], r["foreign_net"], r["trust_net"])
@@ -4502,7 +4504,8 @@ def api_instrument(ticker: str):
     try:
         if not (out.get("inst") or {}).get("days"):
             import finmind
-            fdays = finmind.institutional(code, days=20)
+            from finmind_data import _valid_raw_date as _vrd2
+            fdays = [x for x in (finmind.institutional(code, days=20) or []) if _vrd2(x.get("date"))]
             if fdays:
                 out["inst"] = {"days": fdays, "latest_market_date": fdays[0]["date"],
                                # 天數不足或任一日缺值：該欄合計留空，不把缺值當 0（Codex 第 2 輪）
