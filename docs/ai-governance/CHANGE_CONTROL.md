@@ -72,3 +72,9 @@
 - Champion 常數變更：還原 `config.py` 常數 + 還原 `CHAMPION_SNAPSHOT.json` 到前一版，
   跑 `test_champion_freeze` 確認綠燈。
 - 變更前先確認可回滾版本存在；變更後跑回歸測試。
+
+## 6. 變更紀錄（不在凍結清單內、但影響策略輸入的變更）
+
+| 日期 | ID | 內容 | 核准 | 回滾 |
+|---|---|---|---|---|
+| 2026-12-02 | STRAT-1202-OTCFUND | 選股掃描與基本面評分納入上櫃獲利品質；選股用融資融券上櫃端點重試 3 次。只改資料涵蓋範圍，不改門檻與權重，config_hash 不變；訊號記 `data_scope`。 | 使用者 12/02（DECISION_LOG） | `config.OTC_FUNDAMENTALS_IN_SCAN = False` |

@@ -483,3 +483,9 @@ TW_MARKET_HOLIDAYS = {
     },
 }
 
+
+# ★ 2026-12-02 策略輸入變更（使用者核准：「上櫃的融資融券與獲利品質也可以讓選股策略使用」；DECISION_LOG STRAT-1202-OTCFUND）：
+# 選股掃描與基本面評分（正式策略與影子對照）納入上櫃獲利品質；選股用融資融券表的上櫃端點失敗時重試 3 次。
+# 不在 strategy_version._TRACKED 內（只改資料涵蓋範圍，不改任何門檻或權重），config_hash 不變；
+# 每筆訊號另記 data_scope 以便追溯。要回滾時改成 False 即可恢復原行為。
+OTC_FUNDAMENTALS_IN_SCAN = True

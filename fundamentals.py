@@ -13,7 +13,7 @@ _fetch_tpex() 的詳細除錯記錄），採用同一套 curl_cffi 偽裝瀏覽�
 這裡先不做——避免用不可靠的關鍵字分類把好訊號誤殺，同時在下面留下清楚的
 TODO 說明，避免以後有人以為這塊已經做了。
 """
-import time, re, logging, requests
+import time, re, logging, requests, math
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from typing import Dict, List, Optional
@@ -849,12 +849,18 @@ def fetch_margin_short_map() -> Dict[str, Dict]:
     short_balance_chg > 0 代表融券餘額比前一交易日增加（放空/避險部位增加，
     籌碼面風險上升訊號之一），short_utilization_pct 是融券使用率（今日餘額
     佔限額比例），數字愈高代表愈接近該股融券額度上限。"""
-    if c := _cache_get("margin_short_map"):
+    try:
+        from config import OTC_FUNDAMENTALS_IN_SCAN as _otc_fund
+    except Exception:
+        _otc_fund = False
+    ck = "margin_short_map" if not _otc_fund else "margin_short_map_otc3"   # 開關切換時不沿用另一種取法的快取（可完整回滾）
+    if c := _cache_get(ck):
         return c
     merged = {}
     merged.update(_fetch_twse_margin_short())
-    merged.update(_fetch_tpex_margin_short())
-    return _cache_set("margin_short_map", merged)
+    # ★ 2026-12-02 STRAT-1202-OTCFUND（使用者核准）：上櫃端點偶爾回非 JSON／中斷，原本一次失敗整批上櫃股融資融券空白 → 重試 3 次
+    merged.update(_fetch_tpex_margin_short(tries=3 if _otc_fund else 1))
+    return _cache_set(ck, merged)
 
 
 def fetch_margin_short_map_display() -> Dict[str, Dict]:
@@ -1203,6 +1209,8 @@ def fetch_profitability_quality_map_otc() -> Dict[str, Dict]:
             return {}
     with ThreadPoolExecutor(max_workers=5) as ex:
         res = list(ex.map(_safe, fns))
+    # 上櫃健康旗標（STRAT-1202-OTCFUND）：一般業（ci）端點成功才算「這次有查到」，供掃描判斷 unavailable／not_covered
+    _cache_set("profitability_quality_otc_fetch_ok", bool(res) and all(bool(x) for x in res))
     merged = {}
     for d in res:
         for code, v in d.items():
@@ -1212,6 +1220,11 @@ def fetch_profitability_quality_map_otc() -> Dict[str, Dict]:
     if not merged:
         return {}                     # 全部失敗：不快取空表，下次再抓
     return _cache_set("profitability_quality_map_otc", merged)
+
+
+def profitability_quality_otc_fetch_ok() -> bool:
+    """上櫃獲利品質最近一次抓取是否成功（一般業端點）。還沒抓過時回 False。"""
+    return bool(_cache_get("profitability_quality_otc_fetch_ok"))
 
 
 def profitability_quality_fetch_ok() -> bool:
@@ -1253,7 +1266,91 @@ def _margin_from_single(single: Dict) -> tuple:
     return gross_margin, op_margin
 
 
-def get_profitability_quality(code: str, include_otc: bool = False) -> Optional[Dict]:
+def _finite(v):
+    try:
+        f = float(v)
+        return f if math.isfinite(f) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _otc_margin(single: Dict) -> tuple:
+    """上櫃策略用：單季分母（營收或淨收益）必須是有限正數，否則比率留空——累計營收被下修時反推的單季營收
+    可能 ≤0，算出的比率沒有意義，不能拿來判定「營業虧損」（Codex 第 2 輪審查重現：營業利益為正卻被判 −10%）。"""
+    rev = _finite((single or {}).get("revenue"))
+    if rev is None or rev <= 0:
+        return None, None
+    gp, oi = _finite(single.get("gross_profit")), _finite(single.get("operating_income"))
+    return (round(gp / rev * 100, 2) if gp is not None else None,
+            round(oi / rev * 100, 2) if oi is not None else None)
+
+
+def _otc_strategy_quality(code: str, info: Dict) -> Dict:
+    """★ 2026-12-02 STRAT-1202-OTCFUND（Codex 審查）：選股用的上櫃獲利品質必須和上市同一口徑——用「單季」營益率，
+    不拿年初累計數冒充本季（Q2 起累計與單季可能正負相反）。上櫃另存一組季度累計快照（鍵 `代號@OTC`，
+    不與上市快照混用，避免轉板股混期），由前一季累計反推本季；反推不出時單季與趨勢都留空、累計營益率不提供給評分。"""
+    info = dict(info)
+    cum_pct = info.get("operating_margin_pct")
+    info["operating_margin_pct_cum"] = cum_pct                 # 透明保留「截至本季累計」，評分不用
+    info["operating_margin_pct"] = None
+    info["gross_margin_chg"] = info["operating_margin_chg"] = None
+    info["gross_margin_pct_single_q"] = info["operating_margin_pct_single_q"] = None
+    for k in ("revenue", "gross_profit", "operating_income"):
+        info[k] = _finite(info.get(k))
+    period = info.get("period", "")
+    try:
+        year, quarter = (int(x) for x in str(period).split("Q", 1))
+    except (ValueError, TypeError):
+        return info
+    cum_now = {k: info.get(k) for k in ("revenue", "gross_profit", "operating_income")}
+    key = f"{code}@OTC"
+    try:
+        from state_store import store
+        # 營收（淨收益）與營業利益兩欄有值才寫：金融業（證券、金控、銀行）本來就沒有毛利科目，不能因此不存
+        if cum_now["revenue"] is not None and cum_now["operating_income"] is not None:
+            # 同一季已有的有效欄位不被這次的缺值覆寫（例如先存了毛利、後來的列缺毛利；Codex 第 4 輪）
+            old = store.get_quarterly_margin_snapshot(key, period) or {}
+            same_ver = (old and _finite(old.get("cum_revenue")) == cum_now["revenue"]
+                        and _finite(old.get("cum_operating_income")) == cum_now["operating_income"])
+            if cum_now["gross_profit"] is not None:
+                store.save_quarterly_margin(key, period, info.get("gross_margin_pct"), cum_pct,
+                                            cum_now["revenue"], cum_now["gross_profit"], cum_now["operating_income"])
+            elif not old or old.get("cum_gross_profit") is None:
+                store.save_quarterly_margin(key, period, None, cum_pct, cum_now["revenue"], None, cum_now["operating_income"])
+            elif same_ver:
+                cum_now["gross_profit"] = old.get("cum_gross_profit")   # 同一版本（營收、營業利益都相同）才沿用已存的毛利
+            # 否則：財報已修正但這次缺毛利 → 不動原快照，本季毛利率與其趨勢留空，避免新舊版本混用（Codex 第 5 輪）
+        if quarter == 1:
+            single_now = cum_now                                   # 第 1 季累計＝單季
+        else:
+            prev1 = store.get_quarterly_margin_snapshot(key, f"{year}Q{quarter - 1}")
+            if prev1 is None:
+                return info                                        # 沒有上一季可反推：留空，不用累計數
+            prev1_cum = {"revenue": prev1.get("cum_revenue"), "gross_profit": prev1.get("cum_gross_profit"),
+                         "operating_income": prev1.get("cum_operating_income")}
+            single_now = _derive_single_quarter(cum_now, prev1_cum, quarter)
+        gm_now, om_now = _otc_margin(single_now)
+        info["gross_margin_pct_single_q"], info["operating_margin_pct_single_q"] = gm_now, om_now
+        # 趨勢：需要上一季的單季值
+        if quarter >= 2:
+            prev1 = store.get_quarterly_margin_snapshot(key, f"{year}Q{quarter - 1}")
+            prev2 = None if quarter - 1 < 2 else store.get_quarterly_margin_snapshot(key, f"{year}Q{quarter - 2}")
+            if prev1 is not None and (quarter - 1 == 1 or prev2 is not None):
+                p1 = {"revenue": prev1.get("cum_revenue"), "gross_profit": prev1.get("cum_gross_profit"),
+                      "operating_income": prev1.get("cum_operating_income")}
+                p2 = ({"revenue": prev2.get("cum_revenue"), "gross_profit": prev2.get("cum_gross_profit"),
+                       "operating_income": prev2.get("cum_operating_income")} if prev2 else None)
+                gm_p, om_p = _otc_margin(p1 if quarter - 1 == 1 else _derive_single_quarter(p1, p2, quarter - 1))
+                if gm_now is not None and gm_p is not None:
+                    info["gross_margin_chg"] = round(gm_now - gm_p, 2)
+                if om_now is not None and om_p is not None:
+                    info["operating_margin_chg"] = round(om_now - om_p, 2)
+    except Exception as e:
+        logger.warning(f"_otc_strategy_quality({code}): {e}")
+    return info
+
+
+def get_profitability_quality(code: str, include_otc: bool = False, strategy: bool = False) -> Optional[Dict]:
     """對外接口：只針對「單一檔股票」做資料庫讀寫來算季度趨勢，供 scanner.py
     對候選訊號逐檔呼叫用——絕對不要在全市場迴圈裡呼叫這個函式（見上方
     fetch_profitability_quality_map() 的效能教訓），只給已經篩到候選名單的
@@ -1271,6 +1368,8 @@ def get_profitability_quality(code: str, include_otc: bool = False) -> Optional[
     # fund_score、shadow）不帶 include_otc → 行為與原本完全相同；只有個股頁顯示、AI 整理帶 include_otc=True。
     if not info and include_otc:
         info = fetch_profitability_quality_map_otc().get(code)
+        if info and strategy:
+            return _otc_strategy_quality(code, info)   # 選股用：單季口徑（STRAT-1202-OTCFUND）
         if info:
             # 上櫃顯示用：只回當期水準，不讀寫共用的季度快照（那份快照也給上市評分反推單季用；
             # 轉板股若混入上櫃期間的快照會間接改變策略輸入——Codex 2026-12-02 第 2 輪）

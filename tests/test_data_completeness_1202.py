@@ -283,8 +283,11 @@ def test_foreign_holding_twse_first_tpex_fills(monkeypatch):
 
 
 def test_strategy_margin_map_behavior_unchanged(monkeypatch):
-    """掃描用的 fetch_margin_short_map：上櫃只打一次、照原本方式快取（不因本次修正改變策略輸入）。"""
+    """掃描用的 fetch_margin_short_map：開關關閉時上櫃只打一次、照原本方式快取（回滾路徑保持原行為）。
+    2026-12-02 STRAT-1202-OTCFUND 經使用者核准預設開啟（上櫃重試 3 次），見 test_strategy_otc_fund_opt_in。"""
     import fundamentals as f
+    import config
+    monkeypatch.setattr(config, "OTC_FUNDAMENTALS_IN_SCAN", False)
     calls = []
 
     class R:
@@ -374,10 +377,35 @@ def test_twse_quality_map_fetch_unchanged_single_attempt(monkeypatch):
         f._cache.pop("profitability_quality_map", None)
 
 
-def test_strategy_callers_do_not_opt_in_otc_quality():
+def test_strategy_otc_fund_opt_in():
+    """2026-12-02 STRAT-1202-OTCFUND（使用者核准）：選股掃描與基本面評分只透過 config.OTC_FUNDAMENTALS_IN_SCAN 納入上櫃；
+    shadow 經由 fund_score 共用同一範圍（正式與影子對照口徑一致）；開關不在凍結追蹤清單內。"""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    for fn in ("scanner.py", "fund_score.py", "shadow.py"):
-        assert "include_otc" not in open(os.path.join(root, fn), encoding="utf-8").read(), fn
+    sc = open(os.path.join(root, "scanner.py"), encoding="utf-8").read()
+    fs = open(os.path.join(root, "fund_score.py"), encoding="utf-8").read()
+    assert "include_otc=_otc_fund" in sc and "include_otc=_otc_fund" in fs
+    assert "include_otc=True" not in sc and "include_otc=True" not in fs      # 不寫死，留回滾開關
+    assert "include_otc" not in open(os.path.join(root, "shadow.py"), encoding="utf-8").read()
+    assert 'sig["data_scope"]' in sc
+    import config
+    import strategy_version
+    assert config.OTC_FUNDAMENTALS_IN_SCAN is True
+    assert strategy_version.config_hash()[:12] == "f233cd85a876"
+
+
+def test_strategy_margin_map_otc_retries_when_enabled(monkeypatch):
+    import fundamentals as f
+    import config
+    monkeypatch.setattr(config, "OTC_FUNDAMENTALS_IN_SCAN", True)
+    seen = []
+    monkeypatch.setattr(f, "_fetch_twse_margin_short", lambda: {})
+    monkeypatch.setattr(f, "_fetch_tpex_margin_short", lambda tries=1: seen.append(tries) or {})
+    f._cache.pop("margin_short_map", None)
+    try:
+        f.fetch_margin_short_map()
+        assert seen == [3]
+    finally:
+        f._cache.pop("margin_short_map", None)
 
 
 # ───────── 5. ETF 不適用 ─────────
@@ -492,3 +520,149 @@ def test_reserve_call_respects_research_reserve(monkeypatch):
     monkeypatch.setattr(fm, "_calls_persist", lambda: None)
     assert fm.research_call(fm.reserve_call) is False                    # 研究：剩 RESERVE 次不再用
     assert fm.reserve_call() is True                                     # 非研究（掃描）照常
+
+
+# ── STRAT-1202-OTCFUND（Codex 審查後）：上櫃選股口徑＝單季，不拿累計冒充 ──
+def _otc_row(period, rev, gp, oi):
+    return {"period": period, "revenue": rev, "gross_profit": gp, "operating_income": oi,
+            "gross_margin_pct": round(gp / rev * 100, 2), "operating_margin_pct": round(oi / rev * 100, 2),
+            "source": "tpex_openapi_ci"}
+
+
+def test_otc_strategy_uses_single_quarter_not_cumulative(monkeypatch):
+    import fundamentals as f
+    from state_store import store
+    import uuid
+    code = "9O" + uuid.uuid4().hex[:6].upper()          # 每次用新代號：測試資料庫跨次保留快照，避免上一輪留下的 Q1 影響
+    monkeypatch.setattr(f, "fetch_profitability_quality_map", lambda: {})
+    # 沒有上一季快照：Q2 不拿累計 +3% 冒充本季，單季與評分用營益率都留空
+    monkeypatch.setattr(f, "fetch_profitability_quality_map_otc", lambda: {code: _otc_row("2026Q2", 2000, 500, 60)})
+    q = f.get_profitability_quality(code, include_otc=True, strategy=True)
+    assert q["operating_margin_pct"] is None and q["operating_margin_pct_single_q"] is None
+    assert q["operating_margin_pct_cum"] == 3.0
+    # 有 Q1 快照：Q1 累計 +100／1000，上半年累計 +60／2000 → Q2 單季 −40／1000 ＝ −4%（累計卻是 +3%，正負相反）
+    store.save_quarterly_margin(f"{code}@OTC", "2026Q1", 30.0, 10.0, 1000, 300, 100)
+    q = f.get_profitability_quality(code, include_otc=True, strategy=True)
+    assert q["operating_margin_pct_single_q"] == -4.0
+    assert q["operating_margin_chg"] == round(-4.0 - 10.0, 2)
+    # 顯示用（非策略）路徑維持原樣
+    d = f.get_profitability_quality(code, include_otc=True)
+    assert d["operating_margin_pct"] == 3.0 and d["operating_margin_chg"] is None
+    # 上櫃快照與上市快照分開存
+    assert store.get_quarterly_margin_snapshot(code, "2026Q2") is None
+
+
+def test_otc_flag_off_restores_original_margin_cache(monkeypatch):
+    import fundamentals as f
+    import config
+    calls = []
+    monkeypatch.setattr(f, "_fetch_twse_margin_short", lambda: {})
+    monkeypatch.setattr(f, "_fetch_tpex_margin_short", lambda tries=1: calls.append(tries) or {"5536": {"t": tries}})
+    for k in ("margin_short_map", "margin_short_map_otc3"):
+        f._cache.pop(k, None)
+    try:
+        monkeypatch.setattr(config, "OTC_FUNDAMENTALS_IN_SCAN", True)
+        assert f.fetch_margin_short_map()["5536"]["t"] == 3
+        monkeypatch.setattr(config, "OTC_FUNDAMENTALS_IN_SCAN", False)      # 暖快取下關閉：不沿用重試取得的表
+        assert f.fetch_margin_short_map()["5536"]["t"] == 1 and calls == [3, 1]
+    finally:
+        for k in ("margin_short_map", "margin_short_map_otc3"):
+            f._cache.pop(k, None)
+
+
+def test_scanner_quality_tristate_and_isolation_source():
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scanner.py"), encoding="utf-8").read()
+    assert "strategy=True" in src and "except Exception as _qe:" in src       # 單檔失敗不中斷其他候選
+    assert "elif _is_otc and _otc_fund:" in src
+    assert "q is not None and _usable" in src
+
+
+def test_otc_negative_single_quarter_revenue_not_judged_loss(monkeypatch):
+    """Codex 第 2 輪重現：累計營收 2,000→1,900（下修）、累計營業利益 60→70，反推單季營收 −100 → 比率無意義，必須留空。"""
+    import uuid
+    import fundamentals as f
+    from state_store import store
+    code = "9N" + uuid.uuid4().hex[:6].upper()
+    monkeypatch.setattr(f, "fetch_profitability_quality_map", lambda: {})
+    store.save_quarterly_margin(f"{code}@OTC", "2026Q2", 25.0, 3.0, 2000, 500, 60)
+    monkeypatch.setattr(f, "fetch_profitability_quality_map_otc", lambda: {code: _otc_row("2026Q3", 1900, 480, 70)})
+    q = f.get_profitability_quality(code, include_otc=True, strategy=True)
+    assert q["operating_margin_pct_single_q"] is None and q["operating_margin_chg"] is None
+
+
+def test_otc_partial_row_does_not_overwrite_snapshot(monkeypatch):
+    import uuid
+    import fundamentals as f
+    from state_store import store
+    code = "9P" + uuid.uuid4().hex[:6].upper()
+    monkeypatch.setattr(f, "fetch_profitability_quality_map", lambda: {})
+    store.save_quarterly_margin(f"{code}@OTC", "2026Q1", 30.0, 10.0, 1000, 300, 100)
+    row = _otc_row("2026Q1", 1000, 300, 100)
+    row["operating_income"] = None                                   # 部分欄位缺漏
+    monkeypatch.setattr(f, "fetch_profitability_quality_map_otc", lambda: {code: row})
+    f.get_profitability_quality(code, include_otc=True, strategy=True)
+    snap = store.get_quarterly_margin_snapshot(f"{code}@OTC", "2026Q1")
+    assert snap["cum_operating_income"] == 100                       # 好的快照沒被 NULL 蓋掉
+
+
+def test_scanner_tristate_rules_source():
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scanner.py"), encoding="utf-8").read()
+    i = src.index("_q_err = False")
+    blk = src[i:i + 4000]
+    assert "_otc_map_fn()" in src                                    # 健康旗標對應本輪取數
+    assert 'endswith(".TWO")' in blk                                 # 市場別看代號，不靠月營收來源
+    assert blk.index("elif _q_err:") < blk.index("elif q is not None:")
+    j = blk.index("elif q is not None:")
+    assert 'sig["quality_check"] = "unavailable"' in blk[j:j + 300]  # 應涵蓋卻沒有可用值 → unavailable
+
+
+def test_otc_financial_sector_snapshot_without_gross_profit(monkeypatch):
+    """Codex 第 3 輪重現：證券業沒有毛利科目，Q1 收益 1,000、營業利益 100 → 10% 要存檔；Q2 累計 2,000／300 → 單季 20%。"""
+    import uuid
+    import fundamentals as f
+    code = "9F" + uuid.uuid4().hex[:6].upper()
+    monkeypatch.setattr(f, "fetch_profitability_quality_map", lambda: {})
+    q1 = {"period": "2026Q1", "revenue": 1000, "gross_profit": None, "operating_income": 100,
+          "gross_margin_pct": None, "operating_margin_pct": 10.0, "source": "tpex_openapi_bd"}
+    monkeypatch.setattr(f, "fetch_profitability_quality_map_otc", lambda: {code: q1})
+    assert f.get_profitability_quality(code, include_otc=True, strategy=True)["operating_margin_pct_single_q"] == 10.0
+    q2 = dict(q1, period="2026Q2", revenue=2000, operating_income=300, operating_margin_pct=15.0)
+    monkeypatch.setattr(f, "fetch_profitability_quality_map_otc", lambda: {code: q2})
+    q = f.get_profitability_quality(code, include_otc=True, strategy=True)
+    assert q["operating_margin_pct_single_q"] == 20.0 and q["operating_margin_chg"] == 10.0
+
+
+def test_otc_snapshot_keeps_known_gross_profit(monkeypatch):
+    """Codex 第 4 輪重現：同一季先存有效毛利 300，後來的列缺毛利也不得覆寫成空值；Q2 毛利率變動仍可算出。"""
+    import uuid
+    import fundamentals as f
+    from state_store import store
+    code = "9G" + uuid.uuid4().hex[:6].upper()
+    monkeypatch.setattr(f, "fetch_profitability_quality_map", lambda: {})
+    monkeypatch.setattr(f, "fetch_profitability_quality_map_otc", lambda: {code: _otc_row("2026Q1", 1000, 300, 100)})
+    f.get_profitability_quality(code, include_otc=True, strategy=True)
+    q1_missing_gp = dict(_otc_row("2026Q1", 1000, 300, 100), gross_profit=None, gross_margin_pct=None)
+    monkeypatch.setattr(f, "fetch_profitability_quality_map_otc", lambda: {code: q1_missing_gp})
+    f.get_profitability_quality(code, include_otc=True, strategy=True)
+    assert store.get_quarterly_margin_snapshot(f"{code}@OTC", "2026Q1")["cum_gross_profit"] == 300
+    monkeypatch.setattr(f, "fetch_profitability_quality_map_otc", lambda: {code: _otc_row("2026Q2", 2000, 700, 300)})
+    q = f.get_profitability_quality(code, include_otc=True, strategy=True)
+    assert q["gross_margin_chg"] == 10.0                               # Q1 30% → Q2 單季 40%
+
+
+def test_otc_revised_report_without_gross_profit_not_mixed(monkeypatch):
+    """Codex 第 5 輪重現：Q2 累計營收 2,000→2,500 修正且缺毛利，不可沿用舊版毛利算出假的毛利率季減。"""
+    import uuid
+    import fundamentals as f
+    from state_store import store
+    code = "9R" + uuid.uuid4().hex[:6].upper()
+    monkeypatch.setattr(f, "fetch_profitability_quality_map", lambda: {})
+    store.save_quarterly_margin(f"{code}@OTC", "2026Q1", 30.0, 10.0, 1000, 300, 100)
+    store.save_quarterly_margin(f"{code}@OTC", "2026Q2", 35.0, 15.0, 2000, 700, 300)
+    revised = dict(_otc_row("2026Q2", 2500, 700, 400), gross_profit=None, gross_margin_pct=None)
+    monkeypatch.setattr(f, "fetch_profitability_quality_map_otc", lambda: {code: revised})
+    q = f.get_profitability_quality(code, include_otc=True, strategy=True)
+    assert q["gross_margin_chg"] is None and q["gross_margin_pct_single_q"] is None
+    assert q["operating_margin_pct_single_q"] == 20.0                              # (400−100)/(2500−1000)
+    snap = store.get_quarterly_margin_snapshot(f"{code}@OTC", "2026Q2")
+    assert snap["cum_revenue"] == 2000 and snap["cum_gross_profit"] == 700         # 原快照不動
