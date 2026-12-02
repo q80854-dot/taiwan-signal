@@ -623,27 +623,43 @@ def _by_date(rows: List[Dict]) -> Dict[str, List[Dict]]:
     return out
 
 
+def _chips_window_complete(dates: List[str]) -> bool:
+    """期間合計用：這幾天在交易日曆上是否連續（中間沒有缺一天）。查不到日曆時保守視為不完整。"""
+    try:
+        from datetime import datetime as _dt, timedelta as _td
+        import freshness
+        d0, d1 = _dt.strptime(dates[0][:10], "%Y-%m-%d"), _dt.strptime(dates[-1][:10], "%Y-%m-%d")
+        n, d = 0, d0
+        while d <= d1:
+            if freshness.is_trading_day(d):
+                n += 1
+            d += _td(days=1)
+        return n == len(dates)
+    except Exception:
+        return False
+
+
 def sec_chips(code: str) -> Dict:
-    """三大法人買賣超（張）：近 10 日、5 日／20 日累計、連買連賣天數。"""
+    """三大法人買賣超（張）：近 10 日、5 日／20 日累計、連買連賣天數。
+    ★ Codex #285 第 3 輪：某天缺某一類法人的資料就留空（不當 0）；期間合計要求每天都齊、而且在交易日曆上連續。"""
     res = fm_get("TaiwanStockInstitutionalInvestorsBuySell", code, _day(-45))
     days = []
+    groups = {"foreign": ("Foreign_Investor", "Foreign_Dealer_Self"), "trust": ("Investment_Trust",),
+              "dealer": ("Dealer_self", "Dealer_Hedging")}
     for d, rs in sorted(_by_date(res["rows"]).items()):
-        v = {"foreign": 0, "trust": 0, "dealer": 0}
-        for r in rs:
-            net = _lots((_f(r.get("buy")) or 0) - (_f(r.get("sell")) or 0))
-            n = r.get("name")
-            if n in ("Foreign_Investor", "Foreign_Dealer_Self"):
-                v["foreign"] += net
-            elif n == "Investment_Trust":
-                v["trust"] += net
-            elif n in ("Dealer_self", "Dealer_Hedging"):
-                v["dealer"] += net
-        days.append({"date": d, **v, "total": v["foreign"] + v["trust"] + v["dealer"]})
+        v = {}
+        for k, names in groups.items():
+            rows = [r for r in rs if r.get("name") in names]
+            v[k] = sum(_lots((_f(r.get("buy")) or 0) - (_f(r.get("sell")) or 0)) for r in rows) if rows else None
+        tot = None if any(x is None for x in v.values()) else v["foreign"] + v["trust"] + v["dealer"]
+        days.append({"date": d, **v, "total": tot})
     out = _sec(res, days)
     if days:
         def streak(k):
             n, s = 0, 0
             for x in reversed(days):
+                if x[k] is None:
+                    break
                 if x[k] > 0 and s >= 0:
                     s, n = 1, n + 1
                 elif x[k] < 0 and s <= 0:
@@ -651,11 +667,16 @@ def sec_chips(code: str) -> Dict:
                 else:
                     break
             return n
+
+        def window_sum(n):
+            w = days[-n:]
+            if len(w) < n or not _chips_window_complete([x["date"] for x in w]):
+                return None                                   # 天數不足或中間缺交易日：不產生合計
+            return {k: (None if any(x[k] is None for x in w) else sum(x[k] for x in w))
+                    for k in ("foreign", "trust", "dealer", "total")}
         out.update({
             "date": days[-1]["date"], "days": days[-10:],
-            # 天數不足就不產生固定期間合計（研究頁用；Codex 第 2 輪）
-            "sum5": {k: sum(x[k] for x in days[-5:]) for k in ("foreign", "trust", "dealer", "total")} if len(days) >= 5 else None,
-            "sum20": {k: sum(x[k] for x in days[-20:]) for k in ("foreign", "trust", "dealer", "total")} if len(days) >= 20 else None,
+            "sum5": window_sum(5), "sum20": window_sum(20),
             "streak": {"foreign": streak("foreign"), "trust": streak("trust"), "dealer": streak("dealer")} if len(days) >= 5 else None,
         })
     return out

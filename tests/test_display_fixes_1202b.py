@@ -317,7 +317,7 @@ def test_overview_margins_use_single_quarter_and_financial_template():
     """第三方 H1／M3：總覽毛利率優先用單季並寫明口徑；金融業不顯示毛利、金控銀行改稱稅前淨利率。"""
     assert "pq.gross_margin_pct_single_q" in SRC and "'單季':'年初累計'" in SRC
     assert "不適用（金融業無毛利）" in SRC and "pre?'稅前淨利率':'營業利益率'" in SRC
-    assert "_finNoGm=['bd','fh','basi'].includes(" in SRC and "今年累計營收年增" not in SRC and "年 1～" in SRC
+    assert "_finNoGm=['bd','fh','basi'].includes(" in SRC and "今年累計營收年增" not in SRC and "'1～'+(+m[2])" in SRC
 
 
 def test_index_1m_axis_uses_dates():
@@ -343,3 +343,46 @@ def test_overview_margin_labels_behaviour():
     assert "2026Q1 單季" in out[2]
     assert "不適用（金融業無毛利）" in out[3] and "稅前淨利率" in out[3]
     assert "年初累計" not in out[4] and "單季" not in out[4]
+
+
+def test_minguo_ym_handles_western_six_digits():
+    js = re.search(r"function fmtMinguoYM\(v\)\{.*?\n\}", SRC, re.S).group(0) + \
+        "\nconsole.log(JSON.stringify([fmtMinguoYM('11510'),fmtMinguoYM('202609'),fmtMinguoYM(''),fmtMinguoYM('2026-09')]));"
+    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    assert out == ["2026-10", "2026-09", "—", "2026-09"]
+
+
+def test_concurrent_same_url_requests_merged():
+    """Codex #285 第 3 輪：同鍵請求合併——並行時只送一次，各呼叫端拿到獨立的一份。"""
+    a = SRC.index("const _rsInflight={};")
+    b = SRC.index("function fmtMinguoYM(v){")
+    js = """let n=0;global.fetch=u=>{n++;return new Promise(r=>setTimeout(()=>r({json:()=>Promise.resolve({v:1})}),20));};
+""" + SRC[a:b] + """
+Promise.all([rsJson('/x'),rsJson('/x'),rsJson('/y')]).then(([a,b,c])=>{a.v=9;console.log(JSON.stringify([n,b.v]));});"""
+    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    assert out == [2, 1]
+    assert "if(_x6.p[u])return _x6.p[u];" in SRC
+
+
+def test_chips_missing_category_and_calendar_gap(monkeypatch):
+    """Codex #285 第 3 輪：缺某類法人不當 0；期間合計要求交易日連續。"""
+    import finmind_data as fd, freshness
+    monkeypatch.setattr(freshness, "_is_holiday", lambda d: False)
+    monkeypatch.setattr(freshness, "is_trading_day", lambda d, holiday=None: d.weekday() < 5)
+    def rows(dates, skip_trust_on=None):
+        out = []
+        for d in dates:
+            for n in ("Foreign_Investor", "Investment_Trust", "Dealer_self"):
+                if n == "Investment_Trust" and d == skip_trust_on:
+                    continue
+                out.append({"date": d, "name": n, "buy": 2000, "sell": 1000})
+        return out
+    week = ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"]
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows(week, skip_trust_on="2026-11-25"), "stale": False})
+    c = fd.sec_chips("2330")
+    day = [x for x in c["days"] if x["date"] == "2026-11-25"][0]
+    assert day["trust"] is None and day["total"] is None and day["foreign"] == 1
+    assert c["sum5"]["trust"] is None and c["sum5"]["foreign"] == 5 and c["sum5"]["total"] is None
+    gap = ["2026-11-20", "2026-11-23", "2026-11-25", "2026-11-26", "2026-11-27"]     # 缺 11/24
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows(gap), "stale": False})
+    assert fd.sec_chips("2330")["sum5"] is None
