@@ -17,8 +17,9 @@ def _dash():
 def test_l03_headline_factual():
     s = _dash()
     assert "收盤後 30 分鐘" not in s                    # 13:30 收盤、16:30 掃描——30 分鐘不實
-    assert "收盤後三小時" in s
-    assert "16:30 收盤後掃描全市場" in s                # 事實標籤保留
+    # 2026-12-02：正式訊號改為「前一晚到當天早上 5 次掃描、08:20 開盤前定案」，舊標語「收盤後三小時」已不符事實
+    assert "收盤後三小時" not in s and "<h1>開盤前，<br>就知道今天該盯哪幾檔。</h1>" in s
+    assert "每個交易日 08:20 開盤前定案正式訊號" in s     # 事實標籤
 
 
 def test_d2_flow_visual_pausable_reduced_motion():

@@ -176,7 +176,7 @@ def test_no_reminders_when_bars_stale(env, monkeypatch):
 def test_premarket_0820_keeps_daily_summary(env):
     eng, plan = env["eng"], env["plan"]
     eng.run_daily_scan(mode="premarket")
-    assert any("盤前 08:20補發掃描完成" in m and "沒有新的符合條件訊號" in m for m in env["alerts"])
+    assert any("盤前 08:20補發掃描完成" in m and "沒有符合全部條件的正式訊號" in m for m in env["alerts"])   # 2026-12-02 文字改為現行流程
 
 
 def test_session_state_unreadable_fails_closed(env, monkeypatch):
