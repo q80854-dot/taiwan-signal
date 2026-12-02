@@ -4480,9 +4480,9 @@ def api_instrument(ticker: str):
     _tk("fundamentals_done")
     try:   # 三大法人近 20 個交易日（T86，僅上市；張）
         from state_store import store as _st3
-        dates = _st3.get_inst_dates(limit=20)
+        from finmind_data import _valid_raw_date as _vrd
+        dates = [x for x in (_st3.get_inst_dates(limit=25) or []) if _vrd(x)][:20]   # 先驗證日期再決定視窗與最新市場日
         if dates:
-            from finmind_data import _valid_raw_date as _vrd
             rows = [r for r in _st3.get_inst_since(dates[-1], code=code)
                     if r.get("code") == code and _vrd(r.get("trade_date"))]   # 日期不合法的列不採用（明細、合計、連買同一批）
             seq = [{"date": r["trade_date"], "foreign": r["foreign_net"], "trust": r["trust_net"],

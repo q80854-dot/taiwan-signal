@@ -585,6 +585,8 @@ def test_v5inst_field_merge_and_bad_dates():
     assert run(td, [], nonexist)["foreign"] == 10                     # 不存在的日期（11/31）不採用
     garbage = fm_days[:-1] + [dict(fm_days[-1], date=fm_days[-1]["date"] + "garbage")]
     assert run(td, [], garbage)["foreign"] == 9                       # 尾巴夾雜其他字的日期不採用
+    tz = fm_days[:-1] + [dict(fm_days[-1], date=fm_days[-1]["date"] + "T00:00:00+24:00")]
+    assert run(td, [], tz)["foreign"] == 9                            # 時區偏移 +24:00 不收（與後端相同）
     t24 = fm_days[:-1] + [dict(fm_days[-1], date=fm_days[-1]["date"] + "T24:00:00")]
     assert run(td, [], t24)["foreign"] == 9                           # 24:00 與後端一樣不收
     ts = fm_days[:-1] + [dict(fm_days[-1], date=fm_days[-1]["date"] + "T00:00:00")]
