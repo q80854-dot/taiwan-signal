@@ -427,10 +427,19 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
                     return fallback("本小時 FinMind 額度保留給選股掃描，研究頁先用快取／官方資料")
                 if _left_locked() <= 0:                                  # 檢查與記帳在同一鎖內（含每次認證重試）
                     return fallback("本小時 FinMind 額度已用到保護線，改用快取")
-                if mode == "anon" and TOKEN and len(_calls) >= ANON_BUDGET:
-                    # token 被拒改走免登入：免登入只有 300 次／時，不可沿用付費方案的上限（Codex #291 第 12 輪）
-                    return fallback(last if token_denied else "本小時免登入額度已用到保護線，改用快取")
-                _calls.append(time.time())
+                anon_capped = bool(mode == "anon" and TOKEN and len(_calls) >= ANON_BUDGET)
+                if not anon_capped:
+                    _calls.append(time.time())                           # 檢查與記帳仍在同一把鎖內
+            if anon_capped:
+                # token 被拒改走免登入：免登入只有 300 次／時，不可沿用付費方案的上限（Codex #291 第 12 輪）。
+                # 帶 token 都被拒、免登入也不能再送＝實際上已無額度：比照「全部被拒」暫停 5 分鐘，
+                # 不讓之後每次呼叫都再浪費兩次被拒的請求（獨立審查 #291）
+                if token_denied:
+                    _token_bad_until = time.time() + 600
+                    _blocked_until = time.time() + 300
+                    _pset("fm:blocked_until", str(_blocked_until))
+                    return fallback(last)
+                return fallback("本小時免登入額度已用到保護線，改用快取")
             _calls_persist()
             _stats["calls"] += 1
             r = requests.get(BASE, params=prm, headers=headers, timeout=20)
@@ -466,6 +475,7 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
                 return fallback(f"HTTP {r.status_code} status {st} {msg}")
             if denied and mode != "anon":
                 token_denied += 1
+                last = f"HTTP {r.status_code} status {st} {msg}"     # 回報實際被拒原因，不是「未知錯誤」
                 continue
             if denied:
                 if token_denied:

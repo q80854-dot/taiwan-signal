@@ -169,3 +169,27 @@ def test_reserve_call_anon_uses_free_limit(monkeypatch):
     _set_ui(monkeypatch, 0, 1600)
     monkeypatch.setattr(fd, "_calls", fd.deque([time.time()] * fd.ANON_BUDGET))
     assert fd.reserve_call("anon") is False and fd.reserve_call("header") is True
+
+
+def test_token_denied_and_anon_capped_trips_breaker(monkeypatch):
+    """帶 token 都被 402 拒、免登入又已到免費上限：暫停 5 分鐘，不再每次浪費兩次請求（獨立審查 #291）。"""
+    monkeypatch.setattr(fd, "TOKEN", "x")
+    monkeypatch.setattr(fd, "HOURLY_LIMIT", 600)
+    monkeypatch.setattr(fd, "BUDGET", 540)                      # 有 token 時的預設預算
+    monkeypatch.setattr(fd, "_calls", fd.deque([time.time()] * 300))
+    monkeypatch.setattr(fd, "_blocked_until", 0)
+    monkeypatch.setattr(fd, "_token_bad_until", 0)
+    monkeypatch.setattr(fd, "_cache", {})
+    monkeypatch.setattr(fd, "_pset", lambda *a, **k: None, raising=False)
+    monkeypatch.setattr(fd.time, "sleep", lambda s: None)
+    sent = []
+
+    class R:
+        status_code = 402
+        def json(self): return {"status": 402, "msg": "Requests reach the upper limit"}
+    monkeypatch.setattr(fd.requests, "get", lambda *a, **k: (sent.append(1), R())[1])
+    first = fd.fm_get("TaiwanStockPER", "2330", "2026-10-01")
+    for _ in range(9):
+        r = fd.fm_get("TaiwanStockPER", "2330", "2026-10-01")
+    assert len(sent) == 2 and fd._blocked_until > time.time()
+    assert "402" in (first.get("error") or "") and "暫停" in (r.get("error") or "")   # 第一次回報實際原因，之後暫停
