@@ -180,11 +180,15 @@ def _refresh_official_usage():
     global _UI_SNAP
     try:
         # token 放在 Authorization 標頭（官方文件與 SDK 的傳法），不放網址，避免進入任何請求日誌
+        # 扣除分界取「送出查詢之前」：查詢途中本機送出的請求一律再扣一次（寧可多扣，不可漏扣；Codex 第 2 輪）
+        t0 = time.time()
         r = requests.get(USER_INFO_URL, headers={"Authorization": f"Bearer {TOKEN}"}, timeout=(4, 8))
         j = r.json() if r.status_code == 200 else {}
+        j = j if isinstance(j, dict) else {}
         cnt, lim = j.get("user_count"), j.get("api_request_limit")
-        if isinstance(cnt, int) and isinstance(lim, int) and lim > 0 and 0 <= cnt <= lim * 3:
-            _UI_SNAP = (cnt, lim, time.time())
+        # bool 是 int 的子類別，true/false 不可當成數字
+        if type(cnt) is int and type(lim) is int and lim > 0 and 0 <= cnt <= lim * 3:
+            _UI_SNAP = (cnt, lim, t0)
             _UI["error"] = None
         else:
             _UI["error"] = f"HTTP {r.status_code} 欄位不符"
@@ -275,7 +279,9 @@ def reserve_call() -> bool:
 
 def status() -> Dict:
     """給管理頁／健康檢查：額度、快取、最近錯誤（不含 token）。"""
-    return {"has_token": bool(TOKEN), "hourly_limit": HOURLY_LIMIT, "budget_left": budget_left(),
+    _sn = _snap()
+    return {"has_token": bool(TOKEN), "hourly_limit": (_sn[1] if _sn else HOURLY_LIMIT),
+            "hourly_limit_source": "official" if _sn else "default", "budget_left": budget_left(),
             "local_calls_1h": len(_calls), "official_usage": official_usage(kick=False),
             "cache_entries": len(_cache), "blocked_for_sec": max(0, int(_blocked_until - time.time())),
             "token_fallback_sec": max(0, int(_token_bad_until - time.time())), **_stats}

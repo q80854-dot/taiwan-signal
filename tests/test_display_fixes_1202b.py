@@ -38,3 +38,24 @@ def test_colors_follow_preference_and_tags_stay_in_chart():
 def test_no_trade_clears_change():
     import inspect, stock_universe
     assert 's2["change"] = None                 # 沒成交就沒有今天的漲跌' in inspect.getsource(stock_universe)
+
+
+def test_missing_ratio_operands_and_split_periods():
+    js = re.search(r"const v5Pct=[^\n]*", SRC).group(0) + "\n" + "console.log(JSON.stringify([v5Pct(null,100),v5Pct(5,0),v5Pct(5,'' ),v5Pct(25,100)]));"
+    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    assert out == [None, None, None, 25]
+    assert "v5FP(B.cash/assets" not in SRC and "v5FP(li/assets" not in SRC
+    assert "借券近 ${ld.length} 個交易日" in SRC and "Math.max(ld.length,dt.length)" not in SRC
+    assert "info.from_master&&!info.traded_on_quote_date?'當日無成交':'行情暫缺'" in SRC
+
+
+def test_instrument_marks_intraday_no_trade(monkeypatch):
+    import app as A, realtime, finmind_data, stock_universe
+    monkeypatch.setattr(A, "get_stock_info_any", lambda t, include_inactive=False: {
+        "code": "2330", "name": "台積電", "market": "TSE", "close": 100.0, "change": 0.0, "change_pct": 0.0,
+        "quote_date": "2026-12-01"} if t == "2330.TW" else None, raising=False)
+    today = realtime.now_tpe().strftime("%Y-%m-%d")
+    monkeypatch.setattr(realtime, "get_quote", lambda c, m=None: {"price": None, "prev_close": 100.0, "date": today})
+    monkeypatch.setattr(finmind_data, "latest_official_bar", lambda c: None)
+    src = __import__("inspect").getsource(A)
+    assert '"no_trade_today": True, "change": None, "change_pct": None' in src

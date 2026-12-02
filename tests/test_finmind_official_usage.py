@@ -83,3 +83,25 @@ def test_thread_start_failure_does_not_raise_or_stick(monkeypatch):
     monkeypatch.setattr(fd.threading, "Thread", Boom)
     fd.official_usage()                                     # 不可拋例外
     assert fd._UI["busy"] is False
+
+
+def test_calls_during_refresh_are_deducted_and_bool_rejected(monkeypatch):
+    """查詢途中本機送出的請求也要扣（分界取送出前）；true/false 欄位不可蓋掉有效快照（Codex 第 2 輪）。"""
+    monkeypatch.setattr(fd, "TOKEN", "x")
+    monkeypatch.setattr(fd, "_calls", fd.deque())
+
+    class R:
+        def __init__(self, j): self.status_code, self._j = 200, j
+        def json(self): return self._j
+
+    def slow(url, **k):                 # 回應抵達前本機記帳 10 次
+        now = time.time()
+        fd._calls.extend([now + 0.001] * 10)
+        return R({"user_count": 530, "api_request_limit": 600})
+    monkeypatch.setattr(fd.requests, "get", slow)
+    fd._refresh_official_usage()
+    assert fd.budget_left() == 0                           # 540 − 530 − 10 → 0（快照分界若取回應後會得到 10）
+    good = fd._UI_SNAP
+    monkeypatch.setattr(fd.requests, "get", lambda *a, **k: R({"user_count": False, "api_request_limit": True}))
+    fd._refresh_official_usage()
+    assert fd._UI_SNAP == good and fd._UI["error"]
