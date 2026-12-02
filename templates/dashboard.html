@@ -6468,14 +6468,15 @@ function v5TabOv(){
   const ring=(n,t)=>{const r=32,c=2*Math.PI*r,p=Math.max(0,Math.min(1,n/t));return `<svg viewBox="0 0 80 80" style="width:80px;height:80px;flex:none" aria-hidden="true"><circle cx="40" cy="40" r="${r}" style="fill:none;stroke:var(--s3);stroke-width:8"/><circle cx="40" cy="40" r="${r}" style="fill:none;stroke:var(--ink);stroke-width:8;stroke-linecap:round;stroke-dasharray:${(c*p).toFixed(1)} ${c.toFixed(1)};transform:rotate(-90deg);transform-origin:40px 40px"/><text x="40" y="45" text-anchor="middle" style="font:600 ${t===100?20:18}px var(--sans);fill:var(--ink)">${t===100?n:n+'/'+t}</text></svg>`;};
   const failed=C?C.G.flatMap(g=>g[1]).filter(c=>c.ok===false).map(c=>c.n):[];
   const fund=v5Card('o-c4','基本面體檢',C?`FinMind 財報 ${C.n} 項檢核`:'營收・獲利・估值',`<div style="display:flex;flex-direction:column;gap:14px"><div style="display:flex;align-items:center;gap:16px">${C?ring(C.pass,C.n):ring(fp.score??0,100)}<div><div style="font:600 15px/20px var(--sans)">${C?(C.pass>=C.n-1?'財務體質優良':C.pass>=C.n*.7?'財務體質尚可':'財務體質偏弱'):'基本面 '+v5E(fp.grade||'—')}</div><div style="font-size:12px;line-height:18px;color:var(--t3)">${C?(failed.length?'未通過：'+v5E(failed.slice(0,3).join('、')):'全部通過'):'財報資料載入中…'}</div></div></div>
-    <div class="r-kv"><span>月營收年增（${v5E(fmtMinguoYM(rev.period))}）</span><b class="${v5C(rev.yoy_pct)}">${v5SP(rev.yoy_pct,1)}</b></div><div class="r-kv"><span>今年累計營收年增${rev.period?`（至 ${v5E(fmtMinguoYM(rev.period))}）`:''}</span><b class="${v5C(rev.cum_yoy_pct)}">${v5SP(rev.cum_yoy_pct,1)}</b></div>
+    <div class="r-kv"><span>月營收年增（${v5E(fmtMinguoYM(rev.period))}）</span><b class="${v5C(rev.yoy_pct)}">${v5SP(rev.yoy_pct,1)}</b></div><div class="r-kv"><span>累計營收年增${/^\d{5,6}$/.test(String(rev.period||''))?`（${v5E(String(rev.period).slice(0,-2))}年 1～${+String(rev.period).slice(-2)} 月）`:''}</span><b class="${v5C(rev.cum_yoy_pct)}">${v5SP(rev.cum_yoy_pct,1)}</b></div>
     ${(()=>{/* 第三方 H1：總覽與財務分頁口徑一致——優先用「單季」（財務分頁也是單季）；反推不出時才用年初累計，並寫明 */
       const sq=pq.gross_margin_pct_single_q!=null||pq.operating_margin_pct_single_q!=null,
             gm=sq?pq.gross_margin_pct_single_q:pq.gross_margin_pct,om=sq?pq.operating_margin_pct_single_q:pq.operating_margin_pct??pq.operating_margin_pct_cum,
-            lb=pq.period?`${v5E(pq.period)} ${sq?'單季':'年初累計'}`:(sq?'單季':'年初累計');
+            q1=/Q1$/.test(String(pq.period||'')),   /* 第一季的年初累計就是單季 */
+            lb=pq.period?`${v5E(pq.period)} ${sq||q1?'單季':'年初累計'}`:(sq?'單季':'');
       /* 第三方 M3：金融業財報模板不同——證券（bd）、金控（fh）、銀行（basi）沒有毛利；金控與銀行的「營益率」欄位其實是稅前淨利率 */
       const it=pq.industry_type,noGm=['bd','fh','basi'].includes(it),pre=['fh','basi'].includes(it);
-      return `<div class="r-kv"><span>毛利率${noGm?'':`（${lb}）`}</span><b>${noGm?'<span style="color:var(--t3);font-weight:400">不適用（金融業無毛利）</span>':v5FP(gm,1)}</b></div><div class="r-kv"><span>${pre?'稅前淨利率':'營業利益率'}（${lb}）</span><b>${v5FP(om,1)}</b></div>`;})()}</div>`,`<span class="o-lk" onclick="v5Set('tab','fin')">詳細 →</span>`);
+      return `<div class="r-kv"><span>毛利率${noGm||!lb?'':`（${lb}）`}</span><b>${noGm?'<span style="color:var(--t3);font-weight:400">不適用（金融業無毛利）</span>':v5FP(gm,1)}</b></div><div class="r-kv"><span>${pre?'稅前淨利率':'營業利益率'}${lb?`（${lb}）`:''}</span><b>${v5FP(om,1)}</b></div>`;})()}</div>`,`<span class="o-lk" onclick="v5Set('tab','fin')">詳細 →</span>`);
   // 估值位置
   const pv=(fm&&fm.valuation&&fm.valuation.per)||null,val=d.valuation||{},peers=d.peers||{};
   const fvo=fm&&fm.valuation&&fm.valuation.ok&&fm.valuation.fallback==='official'?fm.valuation:null;   // #67 官方補位：只有最新一期
