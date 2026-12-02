@@ -250,6 +250,7 @@ class StagedPosition:
         # 這根不產生任何成交，停損與到期都順延到下一根可成交的 K 棒。
         locked = exit_blocked_by_limit(self.direction, b, self.prev_close)
         self.prev_close = b.get("close") or self.prev_close
+        self.last_bar_locked = bool(locked)          # 最後一根是否鎖死（估算腿的原因）
         if locked:
             self.locked_bars = getattr(self, "locked_bars", 0) + 1
             return []
@@ -388,7 +389,8 @@ def simulate_staged_exit(bars, entry, sl, tp1, tp2, tp3, direction, shares, gen_
         if _valid:
             pos.force_close(_valid[-1])     # 以最後一根「有效」K 棒收盤暫估，不用 NaN
             if pos.legs:
-                pos.legs[-1]['estimated'] = True   # ★ 2026-12-02（Codex 第 8 輪）：資料用盡（或到期當根鎖死）補的估算腿
+                # ★ 2026-12-02（Codex 第 8、9 輪）：資料用盡補的估算腿，並記原因：最後一根一價鎖死＝"locked"，否則＝"data_end"
+                pos.legs[-1]['estimated'] = "locked" if getattr(pos, "last_bar_locked", False) else "data_end"
     legs, exit_date = pos.legs, pos.exit_date
     if not legs:
         return None

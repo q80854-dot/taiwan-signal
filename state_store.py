@@ -444,7 +444,7 @@ class StateStore:
 
     def update_signal_result(self, sig_id: str, result: str,
                               close_price: float, pnl_twd: float, pnl_pct: float = 0, exit_date: Optional[str] = None,
-                              exit_estimated: bool = False) -> bool:
+                              exit_estimated=False) -> bool:
         """結案寫入。★ 2026-12-02（Codex 第 5 輪）：只允許「尚未結案 → closed」，回傳是否真的取得結案權；
         兩個掃描實例同時結算同一筆時，只有一個會成功，另一個不可再記虧損、發事件或覆寫損益與出場日。"""
         try:
@@ -466,7 +466,8 @@ class StateStore:
                     if isinstance(raw, dict):
                         raw["exit_date"] = str(exit_date)[:10]
                         if exit_estimated:
-                            raw["exit_estimated"] = True        # 資料停更：以最後可得收盤價估算結算，不是實際出清日
+                            # 估算結算的原因："stale"＝資料停更、"locked"＝有行情但一價鎖死無法成交（舊呼叫傳 True＝stale）
+                            raw["exit_estimated"] = exit_estimated if isinstance(exit_estimated, str) else "stale"
                         conn.execute("UPDATE signals SET raw_json=? WHERE id=?", (json.dumps(raw, ensure_ascii=False), sig_id))
                     else:
                         logger.warning(f"update_signal_result {sig_id}: raw_json 不是物件，保留原文、不寫出場日")

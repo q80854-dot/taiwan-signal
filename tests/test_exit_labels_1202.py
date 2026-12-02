@@ -151,10 +151,10 @@ def test_stale_price_settlement_flagged():
         conn.execute("INSERT INTO signals (id, ticker, direction, score, result, status, generated_at, raw_json) VALUES (?,?,?,?,?,?,?,?)",
                      (sid, "9999.TW", "buy", 70, "pending", "active", "2026-09-25T08:40:00+00:00", "{}"))
     try:
-        assert store.update_signal_result(sid, "expired", 101, 300, 0.1, exit_date="2026-11-20", exit_estimated=True)
+        assert store.update_signal_result(sid, "expired", 101, 300, 0.1, exit_date="2026-11-20", exit_estimated="stale")
         with store._conn() as conn:
             raw = json.loads(conn.execute("SELECT raw_json FROM signals WHERE id=?", (sid,)).fetchone()["raw_json"])
-        assert raw == {"exit_date": "2026-11-20", "exit_estimated": True}
+        assert raw == {"exit_date": "2026-11-20", "exit_estimated": "stale"}
     finally:
         with store._conn() as conn:
             conn.execute("DELETE FROM signals WHERE id=?", (sid,))
@@ -165,7 +165,16 @@ def test_forced_close_leg_marked_estimated():
     pnl = lambda e, x, d, sh, days_held=0: (x - e) * sh
     bars = [{"bar_date": "2026-12-01", "open": 100, "high": 101, "low": 99, "close": 100}]
     sim = ex.simulate_staged_exit(bars, 100, 95, 106, 112, 120, "buy", 3000, "2026-11-28", pnl)
-    assert sim["legs"][-1]["stage"] == "expired" and sim["legs"][-1].get("estimated") is True
+    assert sim["legs"][-1]["stage"] == "expired" and sim["legs"][-1].get("estimated") == "data_end"
+
+
+def test_forced_leg_reason_locked_when_last_bar_limit_locked():
+    """到期後一直一價跌停：有行情但賣不掉 → 估算原因是 locked，不是資料停更（Codex 第 9 輪）。"""
+    pnl = lambda e, x, d, sh, days_held=0: (x - e) * sh
+    bars = [{"bar_date": "2026-12-01", "open": 100, "high": 101, "low": 99, "close": 100},
+            {"bar_date": "2026-12-02", "open": 90, "high": 90, "low": 90, "close": 90}]      # 一價鎖跌停（前收 100）
+    sim = ex.simulate_staged_exit(bars, 100, 85, 106, 112, 120, "buy", 3000, "2026-11-28", pnl, prev_close=100)
+    assert sim["legs"][-1].get("estimated") == "locked"
 
 
 def test_autopsy_rescales_adjusted_prices(monkeypatch):

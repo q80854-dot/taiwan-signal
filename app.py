@@ -4604,7 +4604,9 @@ def api_instrument(ticker: str):
             if not h.get("exit_date"):
                 try:
                     _rj = __import__("json").loads(h.get("raw_json") or "{}") or {}
-                    h["exit_date"], h["exit_estimated"] = _rj.get("exit_date"), bool(_rj.get("exit_estimated"))
+                    h["exit_date"] = _rj.get("exit_date")
+                    _ee = _rj.get("exit_estimated")
+                    h["exit_estimated"] = ("stale" if _ee is True else _ee) or None
                 except Exception:
                     h["exit_date"] = None
         out["signal_history"] = history[:20]
