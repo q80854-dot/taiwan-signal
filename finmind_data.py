@@ -642,25 +642,13 @@ def _valid_raw_date(v) -> bool:
         return False
 
 
-_TDAY_CACHE: Dict[str, Tuple[bool, float]] = {}
-_TDAY_TTL = 600
 
 
 def _tday(d) -> bool:
-    """交易日判斷的短期快取（10 分鐘）：同一次研究查詢會問到同一天很多次，只省重複計算；
-    底層假日表（官方休市日曆、颱風判定）更新後，最多 10 分鐘內就反映（Codex #295 第 9 輪）。
-    昨天、今天與之後不快取，臨時休市判定能立即反映。"""
+    """交易日判斷：每次直接讀底層日曆（與 main 相同），不跨請求快取——快取曾造成休市資料更新後仍用舊判定
+    （Codex #295 第 9、19 輪）。底層假日表本身在記憶體中，逐日查詢成本很低。"""
     import freshness
-    now = freshness.now_tpe()
-    key = d.strftime("%Y-%m-%d")
-    if key >= (now - __import__("datetime").timedelta(days=1)).strftime("%Y-%m-%d"):
-        return bool(freshness.is_trading_day(d))
-    hit = _TDAY_CACHE.get(key)
-    t = time.time()
-    if hit is None or t - hit[1] > _TDAY_TTL:
-        hit = (bool(freshness.is_trading_day(d)), t)
-        _TDAY_CACHE[key] = hit
-    return hit[0]
+    return bool(freshness.is_trading_day(d))
 
 
 def _chips_window_complete(dates: List[str]) -> bool:

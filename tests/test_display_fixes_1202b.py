@@ -478,16 +478,6 @@ def test_v5inst_streak_without_calendar_and_header_tag():
     assert 'id="v5-stf"' in SRC and "t.innerHTML=v5StfTag()" in SRC
 
 
-def test_tday_does_not_cache_today(monkeypatch):
-    import finmind_data as fd, freshness
-    today = freshness.now_tpe().replace(hour=0, minute=0, second=0, microsecond=0)
-    state = {"v": True}
-    monkeypatch.setattr(freshness, "is_trading_day", lambda d, holiday=None: state["v"])
-    assert fd._tday(today) is True
-    state["v"] = False                                   # 稍後判定颱風休市
-    assert fd._tday(today) is False
-
-
 def test_v5inst_streak_uses_backend_when_detail_runs_out():
     """FinMind 明細只回傳最近 10 筆：明細用完時採用後端以完整資料算出、同方向且更長的天數（Codex #295 第 4 輪）。"""
     a = SRC.index("function v5StfTag(){")
@@ -524,20 +514,6 @@ def test_v5inst_no_calendar_does_not_extend_with_backend():
         json.dumps(fm_days), SRC[a:b])
     st = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
     assert st["foreign"] == 10
-
-
-def test_tday_cache_expires(monkeypatch):
-    """官方休市日曆補上某天後，_tday 最多 10 分鐘內反映（Codex #295 第 9 輪）。"""
-    import finmind_data as fd, freshness
-    from datetime import timedelta
-    old = freshness.now_tpe().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=5)
-    state = {"v": True}
-    monkeypatch.setattr(freshness, "is_trading_day", lambda d, holiday=None: state["v"])
-    assert fd._tday(old) is True
-    state["v"] = False
-    assert fd._tday(old) is True                              # 快取期間內
-    fd._TDAY_CACHE[old.strftime("%Y-%m-%d")] = (True, 0.0)     # 模擬已過 10 分鐘
-    assert fd._tday(old) is False
 
 
 def test_v5inst_joins_backend_streak_ending_earlier():
@@ -645,3 +621,15 @@ def test_finmind_institutional_validates_raw_date(monkeypatch):
     monkeypatch.setattr(finmind, "_fetch", lambda *a, **k: rows)
     out = finmind.institutional("98765", days=20) or []          # 用其他測試不會用到的代號（結果會寫入 DB 快取）
     assert [x["date"] for x in out] == ["2026-11-27", "2026-11-26"]
+
+
+def test_tday_reads_calendar_every_time(monkeypatch):
+    """交易日判斷不跨請求快取：底層日曆更新（例如補入颱風休市）後立即反映（Codex #295 第 19 輪）。"""
+    import finmind_data as fd, freshness
+    from datetime import timedelta
+    old = freshness.now_tpe().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=5)
+    state = {"v": True}
+    monkeypatch.setattr(freshness, "is_trading_day", lambda d, holiday=None: state["v"])
+    assert fd._tday(old) is True
+    state["v"] = False
+    assert fd._tday(old) is False
