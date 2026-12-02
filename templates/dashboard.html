@@ -6375,8 +6375,12 @@ function v5Chart(){
 function v5StfTag(){const st=v5Inst().streak||{},t=(k,n)=>{const f=st[k];return f&&Math.abs(f)>=3?`<span class="o-tag">${n}連${f>0?'買':'賣'} ${Math.abs(f)} 日</span>`:'';};return t('foreign','外資')+t('trust','投信');}   // 外資、投信共用合併明細
 function v5Inst(){
   const d=_v5.d||{},fm=_v5.fm||{},by={};
-  ((fm.chips&&fm.chips.days)||[]).forEach(x=>{if(x&&x.date)by[x.date]=x;});
-  (((d.inst||{}).days)||[]).forEach(x=>{if(x&&x.date)by[x.date]=x;});
+  /* 同一天：逐欄合併——T86 有效值優先，T86 缺的欄位用 FinMind 同日有效值補（不讓 T86 的缺值蓋掉 FinMind；Codex #295 第 12 輪）。
+     日期不是 YYYY-MM-DD 的列不採用 */
+  const _okD=x=>x&&/^\d{4}-\d{2}-\d{2}$/.test(String(x.date||'').slice(0,10))&&!isNaN(Date.parse(String(x.date).slice(0,10)+'T00:00:00Z'));
+  ((fm.chips&&fm.chips.days)||[]).forEach(x=>{if(_okD(x))by[String(x.date).slice(0,10)]=Object.assign({},x,{date:String(x.date).slice(0,10)});});
+  (((d.inst||{}).days)||[]).forEach(x=>{if(!_okD(x))return;const k=String(x.date).slice(0,10),o=Object.assign({},by[k]||{});
+    Object.keys(x).forEach(f=>{if(x[f]!=null)o[f]=x[f];});o.date=k;by[k]=o;});
   /* 2026-12-02（Codex 最終審查）：天數不足 n 日就不算「近 n 日合計」（例如官方補位只有 1 日），評分也因此留空，不拿 1 天冒充 5／20 日 */
   /* 第 2 輪：須滿 n 筆、且這 n 筆落在合理日曆範圍內（存檔中斷造成的跳日不算連續），任一日缺值該欄合計就留空，不把缺值當 0 */
   const days=Object.keys(by).sort().map(k=>by[k]),_span=(a,b)=>(Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/864e5,
@@ -6390,7 +6394,7 @@ function v5Inst(){
   /* Codex #295：連買／連賣天數從「同一份合併後的明細」計算（與合計、明細表一致），缺值、0、方向改變或交易日不連續即停 */
   const _prevTd=dt=>{if(_td){const i=_td.indexOf(String(dt).slice(0,10));return i>0?_td[i-1]:null;}return null;},
     /* 沒有交易日曆時只接受「前一個平日」（遇到假日寧可少算，不跨過缺漏的交易日；Codex #295 第 4 輪） */
-    _prevWd=dt=>{const t=new Date(String(dt).slice(0,10)+'T00:00:00Z');do{t.setUTCDate(t.getUTCDate()-1);}while(t.getUTCDay()===0||t.getUTCDay()===6);return t.toISOString().slice(0,10);},
+    _prevWd=dt=>{const t=new Date(String(dt).slice(0,10)+'T00:00:00Z');if(isNaN(t))return null;do{t.setUTCDate(t.getUTCDate()-1);}while(t.getUTCDay()===0||t.getUTCDay()===6);return t.toISOString().slice(0,10);},
     _lastD=a=>{const ds=(a||[]).map(x=>String((x||{}).date||'').slice(0,10)).filter(Boolean).sort();return ds.length?ds[ds.length-1]:null;},
     stk=k=>{let n=0,sg=0,valStop=false;const walked=[];for(let i=days.length-1;i>=0;i--){const x=days[i],v=x[k];
       /* 先看日期是否相鄰（缺日之後的舊資料不算數），再看數值是否中斷（Codex #295 第 6 輪） */

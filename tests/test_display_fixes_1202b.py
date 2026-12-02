@@ -561,3 +561,23 @@ def test_v5inst_ignores_official_fallback_streak():
     js = "var _v5={d:{trading_days:%s,inst:{days:[]}},fm:{chips:{fallback:'official',days:%s,streak:{foreign:12,trust:12}}}};\n%s\nconsole.log(JSON.stringify(v5Inst().streak));" % (
         json.dumps(td), json.dumps(fm_days), SRC[a:b])
     assert json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)["foreign"] == 5
+
+
+def test_v5inst_field_merge_and_bad_dates():
+    """同日逐欄合併（T86 缺值不蓋掉 FinMind）；無效日期不採用、不拋例外（Codex #295 第 12 輪）。"""
+    a = SRC.index("function v5StfTag(){")
+    b = SRC.index("\n}\n", SRC.index("function v5Inst(){")) + 2
+    td = ["2026-11-%02d" % d for d in (17, 18, 19, 20, 23, 24, 25, 26, 27)] + ["2026-11-30"]
+    t86 = [{"date": d, "foreign": 4, "trust": 2, "dealer": 0, "total": 6} for d in td]
+    t86[-1]["foreign"] = None
+    fm_days = [{"date": d, "foreign": 5, "trust": 1, "dealer": 1, "total": 7} for d in td]
+    def run(tdx, inst, fmd):
+        js = "var _v5={d:{trading_days:%s,inst:{days:%s}},fm:{chips:{days:%s,streak:{}}}};\n%s\nconsole.log(JSON.stringify(v5Inst().streak));" % (
+            json.dumps(tdx), json.dumps(inst), json.dumps(fmd), SRC[a:b])
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60)
+        assert r.returncode == 0, r.stderr
+        return json.loads(r.stdout)
+    assert run(td, t86, fm_days)["foreign"] == 10                     # 最新一天用 FinMind 補上
+    bad = fm_days + [{"date": "bad", "foreign": 5, "trust": 1, "dealer": 1, "total": 7},
+                     {"date": "None", "foreign": 5, "trust": 1, "dealer": 1, "total": 7}]
+    assert run(None, [], bad)["foreign"] >= 1                         # 無日曆＋無效日期：不拋例外
