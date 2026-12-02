@@ -6711,7 +6711,9 @@ function v5Render(el,d){
      都對不上就留空（不拿日期不明的 K 線倒數第二根硬湊，K 線也可能是除權息還原價）。 */
   /* 第 2 輪：頁首若已由官方日行情整組接手（header_official），昨收與開高低都用官方那一組，不混用同日 MIS；
      也不再退到 K 線（可能是除權息還原價），對不上就留空 */
-  const _sq=q.date&&q.date===info.quote_date&&!info.header_official;
+  // 第 8 輪：只有頁首確實採用了這份單檔報價（quote_applied），或報價同日且確有成交時，才用它的昨收與開高低；
+  // 頁首若是官方整日資料，同日 MIS 的「未成交快照」不可混進來
+  const _sq=!!info.quote_applied||(q.date&&q.date===info.quote_date&&!info.header_official&&info.quote_applied!==false&&q.price!=null&&!info.from_master);
   const prev=(_sq&&q.prev_close!=null)?q.prev_close:(info.close!=null&&info.change!=null)?+(info.close-info.change).toFixed(4):null,hi52=n?Math.max(...o.highs.slice(-250)):null,lo52=n?Math.min(...o.lows.slice(-250)):null;
   // 價格已用 MIS 最新成交覆蓋時，開高低也要取同一份報價（官方日行情可能還停在前一天）
   const sameQ=_sq,_nt=!!info.no_trade_today,OP=_nt?null:sameQ?q.open:info.open,HI=_nt?null:sameQ?q.high:info.high,LO=_nt?null:sameQ?q.low:info.low;   // 今天尚無成交：沒有開高低

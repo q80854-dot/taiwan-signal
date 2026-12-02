@@ -124,3 +124,20 @@ def test_status_reports_effective_limit(monkeypatch):
     _set_ui(monkeypatch, 0, 200, at=time.time() - 3700)
     st = fd.status()
     assert st["hourly_limit"] == 200 and st["hourly_limit_source"] == "official_expired" and st["budget_left"] == 180
+
+
+def test_left_reads_snapshot_once(monkeypatch):
+    """背景刷新在判斷途中換掉快照，也不可混用兩代（Codex 第 8 輪）。"""
+    monkeypatch.setattr(fd, "TOKEN", "x")
+    monkeypatch.setattr(fd, "_calls", fd.deque())
+    monkeypatch.setattr(fd, "_UI_SNAP", None)
+    real = fd._official_left
+
+    def swap(raw=None, now=None):
+        r = real(raw, now)
+        fd._UI_SNAP = (300, 300, time.time())          # 判斷途中發布「已用完」的快照
+        return r
+    monkeypatch.setattr(fd, "_official_left", swap)
+    assert fd._left_locked() == fd.BUDGET               # 這次判斷整個用「無快照」那一份
+    monkeypatch.setattr(fd, "_official_left", real)
+    assert fd._left_locked() <= 0                        # 下一次判斷才用新快照

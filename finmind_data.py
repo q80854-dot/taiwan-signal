@@ -200,7 +200,7 @@ def _refresh_official_usage():
         _UI["busy"] = False
 
 
-def official_usage(kick: bool = True) -> Dict:
+def official_usage(kick: bool = True, raw=None) -> Dict:
     """FinMind 官方回報的本小時用量。超過 5 分鐘就在背景更新；刷新失敗時最近一次成功快照在 1 小時內仍採用。"""
     if TOKEN and kick:
         start = False
@@ -215,25 +215,27 @@ def official_usage(kick: bool = True) -> Dict:
                 logger.warning("finmind user_info 背景查詢無法啟動：%s", e)
                 _UI["busy"] = False
                 _UI["at"] = time.time()
-    snap = _UI_SNAP
+    snap = _UI_SNAP if raw is None else raw
     fresh = bool(snap) and time.time() - snap[2] <= _SNAP_MAX_AGE
     return {"count": snap[0] if fresh else None, "limit": snap[1] if fresh else None,
             "snapshot_at": snap[2] if snap else None, "age_sec": int(time.time() - snap[2]) if snap else None, "refreshed_at": _UI["at"] or None, "error": _UI["error"]}
 
 
-def _snap():
-    snap = _UI_SNAP
+def _snap(raw=None, now=None):
+    """raw：呼叫端先讀好的同一份 _UI_SNAP（同一次判斷只讀一次，避免背景刷新中途換掉快照；Codex 第 8 輪）。"""
+    snap = _UI_SNAP if raw is None else raw
+    now = time.time() if now is None else now
     # 成功快照 1 小時內都採用（之後再由本機扣掉快照後送出的請求）。官方用量只會因時間經過而下降，
     # 沿用較舊的快照只會更保守；若改成 10 分鐘就失效，刷新持續失敗時會跳回本機預算而超用（Codex 第 3 輪）。
     # 超過 1 小時後，快照計入的請求不論官方採整點重置或滾動一小時都已不再計算，沿用它沒有意義；
     # 快照之後「其他程序」的用量本來就看不到（快照才 10 秒也一樣），屬 DECISION_LOG 已載明的多程序限制，
     # 超過時由 402 斷路與官方資料補位處理（Codex 第 4 輪討論）。
-    return snap if (TOKEN and snap and time.time() - snap[2] <= _SNAP_MAX_AGE) else None
+    return snap if (TOKEN and snap and now - snap[2] <= _SNAP_MAX_AGE) else None
 
 
-def _official_left():
+def _official_left(raw=None, now=None):
     """官方快照換算的剩餘次數，並扣掉「快照之後」本機已送出的請求（只讀記憶體，可在鎖內呼叫）。沒有快照回 None。"""
-    snap = _snap()
+    snap = _snap(raw, now)
     if not snap:
         return None
     cnt, lim, at = snap
@@ -241,20 +243,30 @@ def _official_left():
     return int(lim * 0.9) - cnt - since
 
 
-def _budget_cap() -> int:
-    """本小時可用上限：官方回報的方案上限（付費方案可能高於預設 600）×90%；查不到就用預設。"""
-    snap = _snap()
+def _cap_info(raw=None, now=None):
+    """(上限次數×1 的方案上限, 來源)：與 _budget_cap() 同一套規則，供額度判斷與健康頁共用。"""
+    raw = _UI_SNAP if raw is None else raw
+    snap = _snap(raw, now)
     if snap:
-        return int(snap[1] * 0.9)
-    old = _UI_SNAP if TOKEN else None
+        return snap[1], "official"
+    old = raw if TOKEN else None
     # 快照過期（舊用量已不計）：曾確認過的官方上限若比預設低，仍以較低者為準，不因查不到就放寬（Codex 第 5 輪）
-    return min(BUDGET, int(old[1] * 0.9)) if old else BUDGET
+    if old and int(old[1] * 0.9) < BUDGET:
+        return old[1], "official_expired"
+    return HOURLY_LIMIT, "default"
+
+
+def _budget_cap(raw=None, now=None) -> int:
+    """本小時可用上限：官方回報的方案上限（付費方案可能高於預設 600）×90%；查不到就用預設。"""
+    lim, src = _cap_info(raw, now)
+    return BUDGET if src == "default" else int(lim * 0.9)
 
 
 def _left_locked() -> int:
-    """鎖內使用：本機計數與官方用量取較保守者（上限依官方方案）。"""
-    off = _official_left()
-    local = _budget_cap() - len(_calls)
+    """鎖內使用：本機計數與官方用量取較保守者（上限依官方方案）。快照只讀一次，同一時間點計算。"""
+    raw, now = _UI_SNAP, time.time()
+    off = _official_left(raw, now)
+    local = _budget_cap(raw, now) - len(_calls)
     return min(local, off) if off is not None else local
 
 
@@ -289,12 +301,16 @@ def reserve_call() -> bool:
 
 def status() -> Dict:
     """給管理頁／健康檢查：額度、快取、最近錯誤（不含 token）。"""
-    _sn, _old = _snap(), (_UI_SNAP if TOKEN else None)
-    _lim, _src = ((_sn[1], "official") if _sn else
-                  (_old[1], "official_expired") if (_old and int(_old[1] * 0.9) < BUDGET) else (HOURLY_LIMIT, "default"))
+    budget_left()                                                      # 清掉一小時前的紀錄（必要時觸發背景刷新）
+    raw, now = _UI_SNAP, time.time()                                   # 之後只用這一份快照、同一時間點
+    _lim, _src = _cap_info(raw, now)
+    with _lock:
+        _off = _official_left(raw, now)
+        _loc = _budget_cap(raw, now) - len(_calls)
+        _left = max(0, min(_loc, _off) if _off is not None else _loc)
     return {"has_token": bool(TOKEN), "hourly_limit": _lim,          # 與 _budget_cap() 實際採用的上限一致
-            "hourly_limit_source": _src, "budget_left": budget_left(),
-            "local_calls_1h": len(_calls), "official_usage": official_usage(kick=False),
+            "hourly_limit_source": _src, "budget_left": _left,
+            "local_calls_1h": len(_calls), "official_usage": official_usage(kick=False, raw=raw),
             "cache_entries": len(_cache), "blocked_for_sec": max(0, int(_blocked_until - time.time())),
             "token_fallback_sec": max(0, int(_token_bad_until - time.time())), **_stats}
 

@@ -396,6 +396,8 @@ def _twse_list_from_mis() -> List[Dict]:
             "volume_lots": round(float(q.get("volume_lots") or 0)),
             "change": chg, "change_pct": chg_pct, "sector": "", "is_etf": _is_etf_code(code),
             "size_cat": "", "scan_priority": 9, "quote_date": q.get("date"),
+            # 只有昨收、今天尚未成交：close 只是參考價，標示出來給顯示用（選股不讀這個欄位；Codex #291 第 8 輪）
+            **({} if traded else {"no_trade_today": True}),
         })
     logger.info(f"上市清單（估值代號＋MIS 官方報價備援）：{len(out)} 檔")
     return out

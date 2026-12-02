@@ -4269,24 +4269,26 @@ def api_instrument(ticker: str):
         _q = realtime.get_quote(code, _inf.get("market"))
         _qd0 = _inf.get("quote_date") or ""
         # 同一天但頁首沒有有效成交（價格空白、或掛牌表標未成交）時，已選出的成交報價也要接手（Codex #291 第 7 輪）
-        _hdr_empty = bool(_inf) and (_inf.get("close") is None or (_inf.get("from_master") and not _inf.get("traded_on_quote_date")))
+        _hdr_empty = bool(_inf) and (_inf.get("close") is None or _inf.get("no_trade_today") or (
+            _inf.get("from_master") and not _inf.get("traded_on_quote_date")))
         if _q and _q.get("price") and _q.get("date") and _inf and (_q["date"] > _qd0 or (_q["date"] == _qd0 and _hdr_empty)):
             _inf["official"] = {k: _inf.get(k) for k in ("close", "change_pct", "volume_lots", "quote_date")}
             _inf.update({"close": _q["price"], "change_pct": _q.get("change_pct"), "change": _q.get("change"),
                          "volume_lots": _q.get("volume_lots"),   # MIS 沒給量就留空，不沿用前一天的量（Codex 最終審查）
                          "quote_date": _q["date"], "quote_time": _q.get("time"), "quote_source": _q.get("source"),
-                         "live": bool(_q.get("live")), "from_master": False, "traded_on_quote_date": True})
+                         "live": bool(_q.get("live")), "from_master": False, "traded_on_quote_date": True,
+                         "no_trade_today": False, "quote_applied": True})
             _mis_applied = True
         elif (_q and _inf and _q.get("price") is None and _q.get("date") == realtime.now_tpe().strftime("%Y-%m-%d")
-              and (_q["date"] > (_inf.get("quote_date") or "") or (_q["date"] == _inf.get("quote_date") and (
-                  _inf.get("close") is None or (_inf.get("from_master") and not _inf.get("traded_on_quote_date")))))):
+              and (_q["date"] > _qd0 or (_q["date"] == _qd0 and _hdr_empty))):
             # 盤中 MIS 確認「今天還沒有成交」：頁首不可拿舊收盤＋舊漲跌冒充今天（Codex #291 第 2 輪）。
             # 價格只當參考價（昨收）顯示，漲跌留空；日期維持參考價那一天
             # 日期標成 MIS 今天；價格是 MIS 給的昨收（參考價，沒有就留空）；今天沒有開高低，不沿用更早那天的（Codex 第 5 輪）
             _inf["official"] = {k: _inf.get(k) for k in ("close", "change_pct", "volume_lots", "quote_date")}
             _inf.update({"no_trade_today": True, "change": None, "change_pct": None, "volume_lots": 0,
                          "close": _q.get("prev_close") or None, "quote_date": _q["date"],
-                         "open": None, "high": None, "low": None, "from_master": False, "quote_source": _q.get("source")})
+                         "open": None, "high": None, "low": None, "from_master": False, "quote_source": _q.get("source"),
+                         "quote_applied": True})
         out["quote"] = _q
     except Exception as e:
         out["quote_error"] = str(e)
@@ -4312,7 +4314,8 @@ def api_instrument(ticker: str):
                              "open": _ob["open"], "high": _ob["high"], "low": _ob["low"],
                              "volume_lots": _ob["volume_lots"], "quote_date": _ob["date"],
                              "quote_source": "證交所／櫃買官方日行情（經 FinMind）", "live": False, "header_official": True, "quote_time": None,
-                             "from_master": False, "traded_on_quote_date": True, "no_trade_today": False})
+                             "from_master": False, "traded_on_quote_date": True, "no_trade_today": False,
+                             "quote_applied": False})
     except Exception as e:
         logger.warning(f"latest_official_bar {code}: {e}")
     try:

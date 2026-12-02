@@ -70,7 +70,7 @@ def test_latest_official_bar_parses_finmind(monkeypatch):
 
 def test_v5_prev_close_same_day_basis():
     s = _dash()
-    i = s.index("const _sq=q.date&&q.date===info.quote_date")
+    i = s.index("const _sq=!!info.quote_applied||(q.date&&q.date===info.quote_date")
     blk = s[i:i + 600]
     assert "info.close-info.change" in blk and "!info.header_official" in blk and "o.closes[_bi-1]" not in blk   # 不退到還原 K 線
     assert "const prev=q.prev_close??(n>1?o.closes[n-2]:null)" not in s   # 不再拿日期不明的倒數第二根

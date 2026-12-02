@@ -130,3 +130,32 @@ def test_same_day_fugle_trade_replaces_master_no_trade(monkeypatch):
 
 def test_frontend_no_open_high_low_when_no_trade():
     assert "OP=_nt?null:sameQ?q.open:info.open" in SRC
+
+
+def test_mis_fallback_list_marks_reference_price(monkeypatch):
+    import stock_universe as su, realtime
+    monkeypatch.setattr(su, "_twse_codes_from_valuation", lambda: {"2330": "台積電", "2317": "鴻海"})
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {
+        "2330": {"price": None, "prev_close": 101.0, "date": "2026-12-02"},
+        "2317": {"price": 150.0, "prev_close": 149.0, "date": "2026-12-02"}})
+    rows = {r["code"]: r for r in su._twse_list_from_mis()}
+    assert rows["2330"]["no_trade_today"] is True and rows["2330"]["change"] is None
+    assert "no_trade_today" not in rows["2317"]
+
+
+def test_universe_reference_price_header_takes_same_day_trade(monkeypatch):
+    d = _today()
+    info = dict(BASE, close=101.0, change=None, change_pct=None, quote_date=d, no_trade_today=True)
+    inf = _instrument(monkeypatch, info, {"price": 102.0, "prev_close": 101.0, "change": 1.0, "change_pct": 0.99, "date": d}, None)
+    assert inf["close"] == 102.0 and not inf.get("no_trade_today") and inf["quote_applied"] is True
+
+
+def test_universe_reference_price_header_stays_no_trade(monkeypatch):
+    d = _today()
+    info = dict(BASE, close=101.0, change=None, change_pct=None, quote_date=d, no_trade_today=True)
+    inf = _instrument(monkeypatch, info, {"price": None, "prev_close": 101.0, "date": d}, None)
+    assert inf["no_trade_today"] is True and inf["close"] == 101.0 and inf["quote_applied"] is True
+
+
+def test_frontend_uses_quote_fields_only_when_applied():
+    assert "const _sq=!!info.quote_applied||(q.date&&q.date===info.quote_date&&!info.header_official&&info.quote_applied!==false&&q.price!=null&&!info.from_master);" in SRC
