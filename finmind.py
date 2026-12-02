@@ -50,10 +50,12 @@ def circuit_open() -> bool:
     return time.time() < _cooldown_until
 
 
-def _trip(secs: Optional[int] = None):
+def _trip(secs: Optional[int] = None, why: str = ""):
     global _cooldown_until
     _cooldown_until = time.time() + (secs or _COOLDOWN)
-    logger.warning(f"finmind：已達額度上限，熔斷 {int((secs or _COOLDOWN) / 60)} 分鐘，期間改用資料庫快取或略過")
+    # 2026-12-02：本站計數還剩約 500 次時也出現過這行（金鑰未與其他工作共用），把 FinMind 的實際回應記下來以便查明
+    logger.warning(f"finmind：已達額度上限，熔斷 {int((secs or _COOLDOWN) / 60)} 分鐘，期間改用資料庫快取或略過"
+                   + (f"（{why}）" if why else ""))
 
 
 def _db_get(key: str):
@@ -140,7 +142,13 @@ def _fetch_ok(dataset: str, data_id: str, start: str):
             if r.ok and j.get("status", 200) == 200:
                 return (j.get("data") or []), True
             if _is_quota_err(r.status_code, j):      # 額度上限 → 開熔斷、停止後續嘗試
-                _trip()
+                try:
+                    import finmind_data as _fd
+                    _left = _fd.budget_left()
+                except Exception:
+                    _left = None
+                _trip(why=f"{dataset} {mode} HTTP {r.status_code} status {j.get('status')} "
+                          f"msg={str(j.get('msg', ''))[:80]} 本站計數剩 {_left}")
                 return [], False
             logger.warning(f"finmind {dataset} {data_id}: HTTP {r.status_code} status {j.get('status')} {str(j.get('msg', ''))[:60]}")
         except Exception as e:
