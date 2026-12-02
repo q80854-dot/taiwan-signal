@@ -551,3 +551,13 @@ def test_v5inst_joins_backend_streak_ending_earlier():
         json.dumps(td), json.dumps(t86), json.dumps(fm_days), SRC[a:b])
     st = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
     assert st["foreign"] == 21 and st["trust"] == 21
+
+
+def test_v5inst_ignores_official_fallback_streak():
+    a = SRC.index("function v5StfTag(){")
+    b = SRC.index("\n}\n", SRC.index("function v5Inst(){")) + 2
+    td = ["2026-11-%02d" % d for d in (17, 18, 19, 20, 23, 24, 25, 26, 27)] + ["2026-11-30"]
+    fm_days = [{"date": d, "foreign": 5, "trust": 1, "dealer": 1, "total": 7} for d in td[-5:]]
+    js = "var _v5={d:{trading_days:%s,inst:{days:[]}},fm:{chips:{fallback:'official',days:%s,streak:{foreign:12,trust:12}}}};\n%s\nconsole.log(JSON.stringify(v5Inst().streak));" % (
+        json.dumps(td), json.dumps(fm_days), SRC[a:b])
+    assert json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)["foreign"] == 5

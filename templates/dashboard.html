@@ -6406,7 +6406,9 @@ function v5Inst(){
         const capped=c=>{let m=0,dt=last;for(let j=0;j<c;j++){if(!dt){m+=c-j;break;}   /* 超出日曆範圍：沒有已知衝突，照後端天數 */
           const x=byD[dt],v=x?x[k]:null;   // 此時一定有交易日曆
           if(x&&v!=null&&isFinite(+v)&&(+v===0||Math.sign(+v)!==sg))break;m++;dt=_prevTd(dt);}return m;};
-        [[((fm.chips||{}).streak||{})[k],_lastD((fm.chips||{}).days)],[(((d.inst||{}).streak)||{})[k],_lastD((d.inst||{}).days)]].forEach(([c,ld])=>{
+        /* 只採用有檢查交易日連續的來源：FinMind（sec_chips）與 T86（_inst_streak）；官方補位的天數沒有檢查交易日，不採用（Codex #295 第 11 輪） */
+        const _fc=(fm.chips&&fm.chips.fallback!=='official')?fm.chips:{};
+        [[(_fc.streak||{})[k],_lastD(_fc.days)],[(((d.inst||{}).streak)||{})[k],_lastD((d.inst||{}).days)]].forEach(([c,ld])=>{
           /* 來源末日可以早於合併末日，只要那天在已走過（同方向、交易日連續）的明細裡就能接上：總天數＝之後的天數＋來源天數（Codex #295 第 10 輪） */
           const at=ld?walked.indexOf(ld):-1;
           if(c!=null&&isFinite(+c)&&at>=0&&Math.sign(+c)===sg&&at+Math.abs(+c)>n)n=Math.max(n,capped(at+Math.abs(+c)));});}
