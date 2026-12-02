@@ -2785,7 +2785,7 @@ html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
 <body>
 <div class="shell">
 <div class="side-backdrop" id="side-backdrop" onclick="closeSide()"></div>
-<nav class="tabbar" id="tabbar" aria-label="主要分頁"><button class="tab" data-p="overview" onclick="go('overview')" aria-label="總覽"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>總覽</button><button class="tab" data-p="signals" onclick="go('signals')" aria-label="訊號"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16"/><path d="M8 15l4-5 3 3 5-6"/></svg>訊號</button><button class="tab" data-p="marketoverview" onclick="go('marketoverview')" aria-label="市場"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>市場</button><button class="tab" data-p="watchlist" onclick="go('watchlist')" aria-label="自選股"><svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.5 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>自選股</button><button class="tab" data-p="more" onclick="toggleSide()" aria-label="更多"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>更多</button></nav>
+<nav class="tabbar" id="tabbar" aria-label="主要分頁"><button class="tab" data-p="overview" onclick="go('overview')" aria-label="總覽"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>總覽</button><button class="tab" data-p="signals" onclick="go('signals')" aria-label="訊號"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16"/><path d="M8 15l4-5 3 3 5-6"/></svg>訊號</button><button class="tab" data-p="marketoverview" onclick="go('marketoverview')" aria-label="市場"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>市場</button><button class="tab" data-p="watchlist" onclick="go('watchlist')" aria-label="自選股"><svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.5 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>自選股</button><button class="tab" data-p="more" onclick="toggleSide()" aria-label="更多" aria-expanded="false" aria-controls="side"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>更多</button></nav>
 <!-- Sidebar -->
 <a class="skip-link" href="#content">跳到主要內容</a>
 <div class="side" id="side" role="navigation" aria-label="主選單">
@@ -2843,7 +2843,7 @@ html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
 <div class="body">
   <div class="top">
     <div class="top-l">
-      <div class="hamburger" onclick="toggleSide()" aria-label="開關選單">☰</div>
+      <button type="button" class="hamburger" id="hamburger" onclick="toggleSide()" aria-label="開關選單" aria-expanded="false" aria-controls="side" style="padding:0;font-family:inherit">☰</button>
       <span id="page-title">總覽</span>
     </div>
     <div class="gs"><input id="gs-in" placeholder="搜尋代號或名稱　Ctrl+K" autocomplete="off" spellcheck="false" oninput="gsQuery()" onkeydown="gsKey(event)" onfocus="gsQuery()"><div id="gs-dd" class="gs-dd"></div></div>
@@ -6803,7 +6803,7 @@ async function loadMe(force){
   loginWall();applyRoleUI();renderAcct();try{sb9User();}catch(e){}
   try{MyNotif.start();}catch(e){}   // 會員站內到價通知輪詢
   const q=new URLSearchParams(location.search).get('login');
-  if(q){history.replaceState(null,'',location.pathname);
+  if(q){history.replaceState(null,'',location.pathname+location.hash);
     toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',banned:'此帳號已被停用，如有疑問請聯絡站主'})[q]||'尚未啟用會員登入');}
   return _me;
 }
@@ -7630,14 +7630,45 @@ function is9Hot(){const el=document.getElementById('is9-hot');if(!el)return;let 
   el.classList.toggle('on',a.length>0);
   el.innerHTML='<span class="o-lbl">最近查詢</span>'+a.map(c=>`<button type="button" class="is9-chip" onclick="goToInstrument('${esc2(c)}')"><b>${esc2(c)}</b>${esc2(nm(c))}</button>`).join('');}
 document.addEventListener('DOMContentLoaded',()=>{try{is9Hot();sb9User();}catch(e){}});
+function _sideAria(open){
+  ['hamburger'].forEach(i=>{const b=document.getElementById(i);if(b)b.setAttribute('aria-expanded',open?'true':'false');});
+  const m=document.querySelector('#tabbar [data-p="more"]');if(m)m.setAttribute('aria-expanded',open?'true':'false');
+}
 function toggleSide(){
-  document.getElementById('side').classList.toggle('open');
-  document.getElementById('side-backdrop').classList.toggle('open');
+  const open=document.getElementById('side').classList.toggle('open');
+  document.getElementById('side-backdrop').classList.toggle('open',open);
+  _sideAria(open);
 }
 function closeSide(){
   document.getElementById('side').classList.remove('open');
   document.getElementById('side-backdrop').classList.remove('open');
+  _sideAria(false);
 }
+/* ★ 2026-12-02 Codex 實作規劃 U1 [09]：可分享網址（/#頁面）、瀏覽器上一頁／下一頁、
+   使用者從選單換頁後焦點移到頁標題、Esc 關閉側欄選單並把焦點還給開關按鈕。 */
+(function(){
+  const valid=id=>!!(id&&/^[a-z0-9]+$/.test(id)&&document.getElementById('page-'+id));
+  const _go=go;let fromHist=false;
+  window.go=function(id){
+    const a=document.activeElement,byNav=!!(a&&a.closest&&a.closest('#side,#tabbar'));
+    const r=_go.apply(this,arguments);
+    try{
+      if(valid(id)&&window._curPage===id){
+        if(!fromHist&&location.hash!=='#'+id)history.pushState({p:id},'','#'+id);
+        if(byNav){const t=document.getElementById('page-title');if(t){t.setAttribute('tabindex','-1');t.focus({preventScroll:true});}}
+      }
+    }catch(e){}
+    return r;
+  };
+  const fromHash=()=>{const id=location.hash.slice(1)||'overview';if(valid(id)&&id!==window._curPage){fromHist=true;try{window.go(id);}finally{fromHist=false;}}};
+  window.addEventListener('popstate',fromHash);
+  document.addEventListener('DOMContentLoaded',()=>{if(location.hash.length>1)fromHash();});
+  document.addEventListener('keydown',e=>{
+    if(e.key!=='Escape')return;
+    const sd=document.getElementById('side');
+    if(sd&&sd.classList.contains('open')){closeSide();const h=document.getElementById('hamburger');if(h&&h.offsetParent)h.focus();}
+  });
+})();
 
 // ★ 新增：2026-09-29——手動切換電腦版／手機版（使用者要求）。預設不強制套用
 // 任何 class，維持原本「照實際螢幕寬度自動判斷」的行為；只有使用者真的按過
