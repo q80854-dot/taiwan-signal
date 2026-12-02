@@ -420,3 +420,29 @@ def test_instrument_returns_trading_days(monkeypatch):
     j = A.app.test_client().get("/api/instruments/2330").get_json()
     td = j["trading_days"]
     assert isinstance(td, list) and td == sorted(td) and len(td) >= 30
+
+
+def test_inst_streak_stops_at_missing_or_gap(monkeypatch):
+    """連買連賣：缺值或交易日不連續就停（Codex #285 第 3 輪、獨立審查 #294）。"""
+    import app as A, freshness, finmind_data as fd
+    monkeypatch.setattr(freshness, "is_trading_day", lambda d, holiday=None: d.weekday() < 5)
+    seq = [{"date": "2026-11-27", "foreign": 5}, {"date": "2026-11-26", "foreign": 3},
+           {"date": "2026-11-25", "foreign": None}, {"date": "2026-11-24", "foreign": 9}]
+    assert A._inst_streak(seq, "foreign") == 2
+    gap = [{"date": "2026-11-27", "foreign": 5}, {"date": "2026-11-25", "foreign": 3}, {"date": "2026-11-24", "foreign": 1}]
+    assert A._inst_streak(gap, "foreign") == 1                       # 缺 11/26
+    wk = [{"date": "2026-11-23", "foreign": -2}, {"date": "2026-11-20", "foreign": -1}]   # 跨週末仍連續
+    assert A._inst_streak(wk, "foreign") == -2
+    rows = []
+    for d in ("2026-11-18", "2026-11-19", "2026-11-20", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"):   # 缺 11/23
+        for n in ("Foreign_Investor", "Investment_Trust", "Dealer_self"):
+            rows.append({"date": d, "name": n, "buy": 2000, "sell": 1000})
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})
+    assert fd.sec_chips("2330")["streak"]["foreign"] == 4             # 11/24～11/27，不跨過缺的 11/23
+
+
+def test_window_complete_rejects_non_trading_dates(monkeypatch):
+    import finmind_data as fd, freshness
+    monkeypatch.setattr(freshness, "is_trading_day", lambda d, holiday=None: d.weekday() < 5)
+    assert fd._chips_window_complete(["2026-10-02", "2026-10-05", "2026-10-06"]) is True
+    assert fd._chips_window_complete(["2026-10-02", "2026-10-03", "2026-10-06"]) is False   # 週六混入、缺 10/5

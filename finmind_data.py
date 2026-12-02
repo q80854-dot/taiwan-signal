@@ -628,9 +628,11 @@ def _chips_window_complete(dates: List[str]) -> bool:
     try:
         from datetime import datetime as _dt, timedelta as _td
         import freshness
-        d0, d1 = _dt.strptime(dates[0][:10], "%Y-%m-%d"), _dt.strptime(dates[-1][:10], "%Y-%m-%d")
-        n, d = 0, d0
-        while d <= d1:
+        ds = [_dt.strptime(x[:10], "%Y-%m-%d") for x in dates]
+        if len(set(ds)) != len(ds) or not all(freshness.is_trading_day(x) for x in ds):
+            return False                                  # 有重複日期或非交易日（例如週六）：不算連續
+        n, d = 0, min(ds)
+        while d <= max(ds):
             if freshness.is_trading_day(d):
                 n += 1
             d += _td(days=1)
@@ -658,10 +660,13 @@ def sec_chips(code: str) -> Dict:
     out = _sec(res, days)
     if days:
         def streak(k):
-            n, s = 0, 0
+            n, s, nxt = 0, 0, None
             for x in reversed(days):
                 if x[k] is None:
                     break
+                if nxt is not None and not _chips_window_complete([x["date"], nxt]):
+                    break                                     # 與後一筆之間缺交易日：不知道那天買或賣，連續天數到此為止
+                nxt = x["date"]
                 if x[k] > 0 and s >= 0:
                     s, n = 1, n + 1
                 elif x[k] < 0 and s <= 0:
