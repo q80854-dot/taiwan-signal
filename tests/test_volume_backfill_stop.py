@@ -39,7 +39,17 @@ def test_stops_after_first_non_json(monkeypatch):
 
 
 def test_bad_row_value_does_not_abort_other_months(monkeypatch):
-    bad_row = _R({"aaData": [["114/11/03", "not-a-number"]]})          # 單筆數字格式異常
-    good = _R({"aaData": [["114/10/01", "1,234"]]})
+    # 2026-12-02：櫃買改用新版 tradingStock 端點（tables[0].fields／data，「成交張數」）
+    F = ["日 期", "成交張數", "成交仟元"]
+    bad_row = _R({"tables": [{"fields": F, "data": [["114/11/03", "not-a-number", "1"]]}]})   # 單筆數字格式異常
+    good = _R({"tables": [{"fields": F, "data": [["114/10/01", "1,234", "9"]]}]})
     calls, saved = _run(monkeypatch, [bad_row, good, good, good])
     assert len(calls) == 4                     # 單筆壞資料只略過該月，仍試其他月份
+
+
+
+def test_new_tpex_endpoint_parses_lots(monkeypatch):
+    F = ["日 期", "成交張數", "成交仟元", "開盤"]
+    good = _R({"tables": [{"fields": F, "data": [["115/11/02", "10,402", "7,831,069", "740.00"]]}]})
+    calls, saved = _run(monkeypatch, [good, good, good, good])
+    assert ("5013", "2026-11-02", 10402) in saved
