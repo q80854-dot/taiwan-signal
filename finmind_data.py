@@ -163,12 +163,71 @@ def _day(offset_days: int = 0) -> str:
     return (tpe_now() + timedelta(days=offset_days)).strftime("%Y-%m-%d")
 
 
+# ★ 2026-12-02（#64 額度少算）：本機只記得「這個程序」打出去的次數；多個程序或重新部署時會少算，
+# 導致以為還有額度、實際已被 FinMind 拒絕。改為定期向 FinMind 官方查詢本小時實際用量
+# （api.web.finmindtrade.com/v2/user_info：user_count／api_request_limit），兩者取較保守的一個。
+# 背景執行緒查詢、5 分鐘一次，不卡住任何請求；查不到或欄位不合理時照舊只用本機計數。
+USER_INFO_URL = "https://api.web.finmindtrade.com/v2/user_info"
+_UI = {"at": 0.0, "count": None, "limit": None, "error": None, "busy": False}
+_UI_TTL = 300
+
+
+def _refresh_official_usage():
+    try:
+        r = requests.get(USER_INFO_URL, params={"token": TOKEN}, timeout=(4, 8))
+        j = r.json() if r.status_code == 200 else {}
+        cnt, lim = j.get("user_count"), j.get("api_request_limit")
+        if isinstance(cnt, int) and isinstance(lim, int) and lim > 0 and 0 <= cnt <= lim * 3:
+            _UI.update(count=cnt, limit=lim, error=None)
+        else:
+            _UI.update(count=None, limit=None, error=f"HTTP {r.status_code} 欄位不符")
+    except Exception as e:
+        _UI.update(count=None, limit=None, error=type(e).__name__)
+    finally:
+        _UI["at"] = time.time()
+        _UI["busy"] = False
+
+
+def official_usage(kick: bool = True) -> Dict:
+    """FinMind 官方回報的本小時用量（快取 5 分鐘）。過期時在背景更新，這次先回上一份。"""
+    if TOKEN and kick and not _UI["busy"] and time.time() - _UI["at"] > _UI_TTL:
+        _UI["busy"] = True
+        threading.Thread(target=_refresh_official_usage, daemon=True, name="fm-user-info").start()
+    fresh = time.time() - _UI["at"] <= _UI_TTL * 2
+    return {"count": _UI["count"] if fresh else None, "limit": _UI["limit"] if fresh else None,
+            "checked_at": _UI["at"] or None, "error": _UI["error"]}
+
+
+def _official_left():
+    """官方用量換算的剩餘次數（只讀快取，不發請求；可在鎖內呼叫）。沒有就回 None。"""
+    if not TOKEN or time.time() - _UI["at"] > _UI_TTL * 2:
+        return None
+    c, l = _UI["count"], _UI["limit"]
+    return (int(l * 0.9) - c) if (c is not None and l) else None
+
+
+def _budget_cap() -> int:
+    """本小時可用上限：官方回報的方案上限（付費方案可能高於預設 600）×90%；查不到就用預設。"""
+    l = _UI["limit"] if (TOKEN and time.time() - _UI["at"] <= _UI_TTL * 2) else None
+    return int(l * 0.9) if l else BUDGET
+
+
+def _left_locked() -> int:
+    """鎖內使用：本機計數與官方用量取較保守者（上限依官方方案）。"""
+    off = _official_left()
+    local = _budget_cap() - len(_calls)
+    return min(local, off) if off is not None else local
+
+
 def budget_left() -> int:
     now = time.time()
     with _lock:
         while _calls and now - _calls[0] > 3600:
             _calls.popleft()
-        return max(0, BUDGET - len(_calls))
+    official_usage()                                  # 過期時在背景更新
+    with _lock:
+        # 上限依官方方案；本機這 5 分鐘內新打的次數官方可能還沒算進去，所以本機與官方取較少者
+        return max(0, _left_locked())
 
 
 def reserve_call() -> bool:
@@ -179,7 +238,7 @@ def reserve_call() -> bool:
     if time.time() < _blocked_until or budget_left() <= 0:
         return False
     with _lock:
-        if _RESEARCH.get() and BUDGET - len(_calls) <= RESEARCH_RESERVE:
+        if _RESEARCH.get() and _left_locked() <= RESEARCH_RESERVE:
             return False                      # 研究頁查詢：保留額度給選股掃描（Codex 第 3 輪）
         _calls.append(time.time())
     _calls_persist()
@@ -190,6 +249,7 @@ def reserve_call() -> bool:
 def status() -> Dict:
     """給管理頁／健康檢查：額度、快取、最近錯誤（不含 token）。"""
     return {"has_token": bool(TOKEN), "hourly_limit": HOURLY_LIMIT, "budget_left": budget_left(),
+            "local_calls_1h": len(_calls), "official_usage": official_usage(kick=False),
             "cache_entries": len(_cache), "blocked_for_sec": max(0, int(_blocked_until - time.time())),
             "token_fallback_sec": max(0, int(_token_bad_until - time.time())), **_stats}
 
@@ -296,7 +356,7 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
         prm = dict(params, token=TOKEN) if mode == "param" else params
         try:
             with _lock:
-                if research and BUDGET - len(_calls) <= RESEARCH_RESERVE:     # 扣完仍需保留 RESERVE 次
+                if research and _left_locked() <= RESEARCH_RESERVE:     # 扣完仍需保留 RESERVE 次
                     return fallback("本小時 FinMind 額度保留給選股掃描，研究頁先用快取／官方資料")
                 _calls.append(time.time())
             _calls_persist()
