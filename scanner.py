@@ -262,7 +262,25 @@ class TWScanEngine:
                 return None
             self._lease = lease
             self._mode, self._slot = mode, slot_r
-            return self._run_daily_scan_impl()
+            job = None
+            try:
+                import jobrun
+                job = jobrun.SLOT_JOB.get(slot_r)
+                if job:
+                    jobrun.start(job)
+            except Exception:
+                job = None
+            try:
+                res = self._run_daily_scan_impl()
+            except Exception as e:
+                if job:
+                    jobrun.finish(job, "failed", reason=type(e).__name__)
+                raise
+            if job:
+                sent = (res or {}).get("signals_sent") if isinstance(res, dict) else None
+                jobrun.finish(job, ("zero" if sent == 0 else "ok") if res else "failed",
+                              reason=None if res else "no_result", detail=f"sent={sent}" if sent is not None else None)
+            return res
         finally:
             self._mode = "close"
             self._slot = "1630"
@@ -270,6 +288,14 @@ class TWScanEngine:
             if lease:
                 lease.release()
             self._scan_lock.release()
+
+    @staticmethod
+    def _jobrun_final(result, reason=None, detail=None):
+        try:
+            import jobrun
+            jobrun.finish("final", result, reason=reason, detail=detail)
+        except Exception:
+            pass
 
     def _lease_fence(self, where: str) -> bool:
         """寫入正式訊號前確認仍持有執行權、且正式環境確實接著 Postgres；任一不成立本次不寫、不推，並告警。"""
@@ -1224,6 +1250,11 @@ class TWScanEngine:
             logger.warning("08:20 定案備援：另一個實例正在執行 08:20 掃描或備援，交由它完成")
             return None
         self._lease = lease
+        try:
+            import jobrun
+            jobrun.start("final")
+        except Exception:
+            pass
         if store.get_meta(f"consensus_done:{target}"):          # 取得執行權後再確認一次（可能剛被另一台完成）
             self._lease = None
             lease.release()
@@ -1240,11 +1271,13 @@ class TWScanEngine:
             from telegram_bot import send_alert
             if not cands:
                 send_alert(f"🛑 08:20 綜合定案沒有完成，也沒有可用的觀察名單資料（{target}），今天不推正式訊號", "error")
+                self._jobrun_final("blocked", "no_candidates")
                 return {"ok": False, "reason": "no_candidates"}
             gate = self._risk_gate(store)
             st, pending = store.read_pending_signals()
             if gate["skip"] or st != "ok":
                 send_alert("🛑 08:20 定案備援：風控閘門未通過或持倉讀不到，今天不推正式訊號\n" + "\n".join(gate["msgs"]), "warning")
+                self._jobrun_final("blocked", "risk_gate")
                 return {"ok": False, "reason": "risk_gate"}
             held = {p.get("ticker") for p in pending}
             qualified = [x for x in (cands.get("signals") or []) if x.get("ticker") not in held]
@@ -1280,9 +1313,11 @@ class TWScanEngine:
             stats = {"scanned": len(qualified), "duration_min": 0, "run_id": run_id,
                      "consensus_text": (self._cons_text or "") + f"\n⚠️ 08:20 掃描未完成，本次以 {src} 已存候選備援定案（行情同前一交易日收盤）"}
             self._push_premarket(final, stats, slot=self._slot)
+            self._jobrun_final("ok" if final else "zero", f"fallback_{src}", f"sent={len(final)}")
             return {"ok": True, "source": src, "sent": len(final)}
         except Exception as e:
             logger.error(f"run_consensus_fallback: {e}", exc_info=True)
+            self._jobrun_final("failed", type(e).__name__)
             return {"ok": False, "reason": str(e)[:120]}
         finally:
             self._mode, self._slot = "close", "1630"

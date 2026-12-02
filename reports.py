@@ -383,8 +383,32 @@ def _meta_key(kind: str, date_str: str) -> str:
 
 
 def build_report(kind: str, store=None) -> dict:
-    """產生一份報告並存入 DB。kind in {premarket, postmarket}。回傳報告 dict。"""
+    """產生一份報告並存入 DB。kind in {premarket, postmarket}。回傳報告 dict。
+    ★ 2026-12-02 Codex 實作規劃 M2：排程、開機補發、手動重建都經過這裡，統一記錄應執行／完成（jobrun）。"""
     assert kind in ("premarket", "postmarket")
+    try:
+        import jobrun
+        jobrun.start(f"{kind}_report")
+    except Exception:
+        pass
+    try:
+        rep = _build_report_impl(kind, store)
+    except Exception as e:
+        try:
+            import jobrun
+            jobrun.finish(f"{kind}_report", "failed", reason=type(e).__name__)
+        except Exception:
+            pass
+        raise
+    try:
+        import jobrun
+        jobrun.finish(f"{kind}_report", "ok", detail=str((rep or {}).get("narrative_source") or ""))
+    except Exception:
+        pass
+    return rep
+
+
+def _build_report_impl(kind: str, store=None) -> dict:
     if store is None:
         from state_store import store as _store
         store = _store

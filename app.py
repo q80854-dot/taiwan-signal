@@ -909,8 +909,18 @@ def job_shadow_resolve(reason: str = "排程"):
             logger.info(f"⏰ 影子結算（{reason}）：掃描進行中，交由掃描收尾結算，本次跳過")
             return
         import shadow
+        try:
+            import jobrun
+            jobrun.start("shadow_settle")
+        except Exception:
+            pass
         r = shadow.resolve_pending()
         logger.info(f"⏰ 影子結算（{reason}）完成：{r}")
+        try:
+            import jobrun
+            jobrun.finish("shadow_settle", "ok", detail=f"{reason}")
+        except Exception:
+            pass
         try:
             # ★ 2026-11-12（S-P0-01）：Champion 軌定案——最後一腿真的出場或到期才寫 champion_r；
             # 並以真實 K 棒重驗舊值（舊值保留於 champion_r_legacy）。只讀資料庫、冪等。
@@ -1197,6 +1207,14 @@ def job_health_watch():
         return {"ok": False, "error": str(e)}
 
 
+def _scheduler_tick():
+    try:
+        import jobrun
+        jobrun.tick()
+    except Exception as e:
+        logger.warning(f"_scheduler_tick: {e}")
+
+
 def setup_scheduler():
     if not SCHEDULER_OK: return
     # ★ 2026-11-11：測試環境不啟動背景排程器。app 於 import 時即 create_app()，排程器的 boot/
@@ -1261,6 +1279,9 @@ def setup_scheduler():
     # ★ 2026-11-05：健檢頻率由 3 次/日改為交易時段每 2 小時（09–21:17）。有 6 小時告警節流，
     # 非崩潰型異常（資料來源持續掛、DB 異常等）能更快被看見而不會因此洗版。
     # ★ 2026-12-01 使用者要求即時回報：改為每小時、全天候（含假日；原本平日 9～21 點每 2 小時、假日 3 次，夜間掃描時段沒人看）
+    # ★ 2026-12-02 Codex 實作規劃 M2：每分鐘排程器心跳（站外心跳 5 分鐘內就能發現排程器停擺）
+    scheduler.add_job(_scheduler_tick, "interval", minutes=1, id="scheduler_tick", replace_existing=True,
+                      max_instances=1, coalesce=True, misfire_grace_time=60)
     scheduler.add_job(job_health_watch, CronTrigger(minute=17, timezone=TZ_TAIPEI), id="health_watch", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
     scheduler.add_job(job_daily_health_report, CronTrigger(hour=8, minute=40, timezone=TZ_TAIPEI), id="daily_health_report", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
     # ★ 2026-11-29 資料源備援總檢查 A5：週末也健檢（原本週末停機或資料庫爆滿要到週一 09:17 才會知道）
@@ -1642,6 +1663,19 @@ def api_admin_deliveries():
         return jsonify({"error": "投遞紀錄暫時讀不到"}), 503
 
 
+@app.route("/api/admin/jobs")
+def api_admin_jobs():
+    """★ 2026-12-02 Codex 實作規劃 M2：今天關鍵排程的應執行／完成狀態（站主專屬讀取）。"""
+    try:
+        import jobrun
+        st = jobrun.status()
+        st["scheduler_tick_min_ago"] = jobrun.tick_age_min()
+        return jsonify(st)
+    except Exception as e:
+        logger.warning(f"api_admin_jobs: {e}")
+        return jsonify({"error": "排程紀錄暫時讀不到"}), 503
+
+
 @app.route("/api/admin/perf")
 def api_admin_perf():
     """★ 2026-12-02 Codex 實作規劃 P1：站主看 /api/state 分段耗時（最近 50 筆）與掃描資源觀測。/api/admin/ 為站主專屬讀取路徑。"""
@@ -1774,6 +1808,7 @@ def healthz():
 
 _HEARTBEAT_SCHED_STALE_MIN = 130     # 健檢每小時 :17 跑一次；超過 2 小時 10 分沒跑＝排程器停了
 _HEARTBEAT_FINAL_DUE = (9, 0)        # 08:20 定案、08:55 備援；09:00 仍沒有完成標記＝今天正式定案沒完成
+_HEARTBEAT_TICK_STALE_MIN = 5        # 每分鐘的排程器心跳超過 5 分鐘沒更新＝排程器停了
 
 
 @app.route("/api/public/heartbeat")
@@ -1791,8 +1826,17 @@ def public_heartbeat():
         age_min = round((datetime.now(timezone.utc) - datetime.fromisoformat(hw.get("checked_at"))).total_seconds() / 60)
     except Exception:
         pass
-    if age_min is None or age_min > _HEARTBEAT_SCHED_STALE_MIN:
-        problems.append("scheduler_stale")          # 程序活著、排程沒在跑
+    tick_min = None
+    try:
+        import jobrun
+        tick_min = jobrun.tick_age_min()
+    except Exception:
+        pass
+    if tick_min is not None:
+        if tick_min > _HEARTBEAT_TICK_STALE_MIN:
+            problems.append("scheduler_stale")      # 每分鐘的排程器心跳停了
+    elif age_min is None or age_min > _HEARTBEAT_SCHED_STALE_MIN:
+        problems.append("scheduler_stale")          # 新版心跳尚無紀錄時，退回看每小時健檢
     if hw.get("verdict") == "fail":
         problems.append("health_fail")              # 站內健檢異常（Telegram 也壞掉時，這是第二條通知管道）
     trading = None
@@ -1810,7 +1854,8 @@ def public_heartbeat():
         if (now.hour, now.minute) >= _HEARTBEAT_FINAL_DUE and not final:
             problems.append("finalize_missing")     # 今天 08:20 正式定案（含 08:55 備援）沒完成
     body = {"ok": not problems, "problems": problems, "at": now.isoformat(timespec="seconds"),
-            "trading_day": trading, "scheduler_checked_min_ago": age_min, "health_verdict": hw.get("verdict"),
+            "trading_day": trading, "scheduler_checked_min_ago": age_min, "scheduler_tick_min_ago": tick_min,
+            "health_verdict": hw.get("verdict"),
             "finalize_done_today": (bool(final) if trading else None),
             "finalize_mode": (final or {}).get("mode") if isinstance(final, dict) else None}
     return jsonify(body), (503 if problems else 200)
