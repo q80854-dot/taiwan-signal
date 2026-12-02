@@ -238,7 +238,8 @@ def test_landing_refresh_and_calculator_behaviour(server):
     assert "本次" not in h5["note"] and "上一次讀到" in h5["mini"] and "上一次讀到" in h5["date"]
     h5f = o["http500fb"]
     assert "最近一次盤前定案" not in h5f["note"] and "上一次讀到的盤前定案" in h5f["note"] and "上一次讀到" in h5f["mini"]
-    assert "暫時讀不到" in o["http500none"]["date"]
+    hn = o["http500none"]   # 「尚無紀錄」之後整筆失敗：不再沿用「尚無紀錄／第一次掃描完成後」
+    assert "暫時讀不到" in hn["date"] and "尚無掃描紀錄" not in hn["date"] and "第一次掃描完成後" not in hn["note"] and "暫時讀不到" in hn["note"]
     pf = o["pendFb"]
     assert pf["sig"] == "2" and "尚未完成" not in pf["sst"] and "未完成定案" in pf["badge"] and pf["sent"] == "未完成"
     # 12/1 漏斗 0 檔＋12/2 備援 2 檔 → 讀取失敗：0 檔明確歸給 12/1，不寫「本次」

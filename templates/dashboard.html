@@ -7661,9 +7661,11 @@ function loginWall(){
       })
       .catch(()=>{if(!w.isConnected)return;
         if(_good){   // 整筆更新失敗：用上一份重畫，但所有文字改標「上一次讀到」（不稱本次／最近一次）
-          const g=Object.assign({},_good,{_scanStale:!!(_good.scan&&!_good.scan.error&&!_good.scan.none),_finalStale:_good.final!=null,_finalErr:false});
+          const sOk=!!(_good.scan&&!_good.scan.error&&!_good.scan.none);
+          // 上一份是「尚無紀錄」時不能沿用（之後可能已掃描過）：改成「讀不到掃描摘要」
+          const g=Object.assign({},_good,{scan:sOk?_good.scan:{error:true},_scanStale:sOk,_finalStale:_good.final!=null,_finalErr:false});
           renderSum(g);const d=$('lp-scan-date');
-          if(d)d.textContent+=g._scanStale?'（最新摘要暫時讀不到，這是上一次讀到的結果）':'（最新摘要暫時讀不到）';
+          if(d&&sOk)d.textContent+='（最新摘要暫時讀不到，這是上一次讀到的結果）';
           w.dataset.rv=String((+w.dataset.rv||0)+1);return;}
         setT('lp-scan-date','掃描摘要暫時讀不到');setT('lp-fn-note','最近一次掃描的資料暫時讀不到，稍後會自動再試。');})
       .finally(()=>{_inflight=null;});
