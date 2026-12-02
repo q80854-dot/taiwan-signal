@@ -9283,14 +9283,29 @@ function v4oAttn(){
       ${late.length?`<div style="font-size:12px;line-height:17px;color:var(--c-warn,var(--warn))">尚未更新：${late.slice(0,3).map(i=>v4oE(i.name)).join('、')}${late.length>3?' 等 '+late.length+' 項':''}（多為官方尚未公布）</div>`:''}
       ${unkN?`<div style="font-size:12px;line-height:17px;color:var(--t3)">另有 ${unkN} 項來源尚未提供資料（無資料≠正常，詳見資料狀態頁）</div>`:''}
       <div style="font-size:11px;color:var(--t3)">${scanT?'最後掃描 '+v4oE(scanT)+' · ':''}檢查時間 ${fr.now?v4oE(String(fr.now).slice(5,16)):'—'}</div></div>`);
-  el.innerHTML=`<div style="display:flex;gap:24px;flex-wrap:wrap"><div style="flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:8px"><div class="o-lbl" style="margin-bottom:2px">需處理</div>${nd}</div><div style="flex:0 1 300px;min-width:240px"><div class="o-lbl" style="margin-bottom:8px">資料可信狀態</div>${frB}</div></div>`;
+  /* ★ 2026-12-02 Codex 實作規劃 U2 [10]：第一行固定回答「今天正式訊號定案了沒、幾檔」——合法零筆、未定案、休市各有文字，不用跨卡片拼湊 */
+  const tf=window._v4oTF||(_state&&_state.today_final)||null;
+  const tfAt=tf&&tf.at?(()=>{try{return toTaipeiHM(tf.at)||'';}catch(e){return '';}})():'';
+  const TF={closed:['muted','今天休市，不發正式訊號'],pending:['muted','今天 08:20 定案正式訊號（尚未到時間）'],
+    running:['warn','08:20 定案進行中…（08:55 有備援定案）'],missing:['alert','今天的正式定案沒有完成——今日沒有正式訊號'],unknown:['muted','今日定案狀態暫時讀不到']};
+  let tfRow='';
+  if(tf){
+    let tone,txt,act='';
+    if(tf.state==='done'){tone='ok';txt=tf.sent>0?`今日正式訊號已定案：${tf.sent} 檔${tfAt?'（'+tfAt+'）':''}`:`今日已定案：沒有符合條件的訊號${tfAt?'（'+tfAt+'）':''}`;
+      if(tf.mode&&String(tf.mode).startsWith('fallback'))txt+='・備援定案';
+      if(tf.sent>0)act='<button type="button" class="btn" onclick="go(\'signals\')">查看訊號</button>';}
+    else{[tone,txt]=TF[tf.state]||TF.unknown;}
+    const col=tone==='ok'?'var(--c-ok,var(--ok))':tone==='warn'?'var(--c-warn,var(--warn))':tone==='alert'?'var(--c-alert,var(--alert))':'var(--t3)';
+    tfRow=`<div class="o-row2" role="status" style="align-items:center;gap:10px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line)"><span style="flex:none;width:10px;height:10px;border-radius:50%;background:${col}"></span><span style="flex:1;font-size:14px;font-weight:600;line-height:20px">${v4oE(txt)}</span>${act}</div>`;
+  }
+  el.innerHTML=tfRow+`<div style="display:flex;gap:24px;flex-wrap:wrap"><div style="flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:8px"><div class="o-lbl" style="margin-bottom:2px">需處理</div>${nd}</div><div style="flex:0 1 300px;min-width:240px"><div class="o-lbl" style="margin-bottom:8px">資料可信狀態</div>${frB}</div></div>`;
   if(mt)mt.textContent=`${need.length?need.length+' 項需注意':(op===undefined?'載入中':'無需立即處理')}${it.length?` · 資料 ${okN}/${it.length} 最新`:''}`;
 }
 // 今日訊號：第一檔有效訊號＋價位尺（停損／進場區／目標 1／目標 2）
 function v4oSignal(d){
   const el=document.getElementById('v4o-sig'),mt=document.getElementById('v4o-sig-mt');if(!el)return;
   const sigs=(d&&d.active_signals)||[];
-  try{window._v4oScanT=d&&d.last_scan_time?toTaipeiHM(d.last_scan_time):window._v4oScanT;v4oAttn();}catch(e){}
+  try{if(d&&d.today_final)window._v4oTF=d.today_final;window._v4oScanT=d&&d.last_scan_time?toTaipeiHM(d.last_scan_time):window._v4oScanT;v4oAttn();}catch(e){}
   const nb=sigs.filter(s=>s.direction==='buy').length,ns=sigs.length-nb;
   // ★ 2026-11-11 LIVE07：顯示中的有效訊號可能是較早批次（例如昨日盤後），不得以「今日訊號」
   // 的標題讓人誤以為是今天新發——副標明示批次日期與「最近有效訊號（非今日新發）」。
