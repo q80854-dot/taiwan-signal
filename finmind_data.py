@@ -623,23 +623,25 @@ def _by_date(rows: List[Dict]) -> Dict[str, List[Dict]]:
     return out
 
 
-_TDAY_CACHE: Dict[str, bool] = {}
+_TDAY_CACHE: Dict[str, Tuple[bool, float]] = {}
+_TDAY_TTL = 600
 
 
 def _tday(d) -> bool:
-    """交易日判斷（同一程序內依日期快取；每天換日清一次，颱風臨時休市當天之後才會被記錄）。"""
+    """交易日判斷的短期快取（10 分鐘）：同一次研究查詢會問到同一天很多次，只省重複計算；
+    底層假日表（官方休市日曆、颱風判定）更新後，最多 10 分鐘內就反映（Codex #295 第 9 輪）。
+    昨天、今天與之後不快取，臨時休市判定能立即反映。"""
     import freshness
+    now = freshness.now_tpe()
     key = d.strftime("%Y-%m-%d")
-    today = freshness.now_tpe().strftime("%Y-%m-%d")
-    if _TDAY_CACHE.get("__day__") != today:
-        _TDAY_CACHE.clear()
-        _TDAY_CACHE["__day__"] = today
-    yday = (freshness.now_tpe() - __import__("datetime").timedelta(days=1)).strftime("%Y-%m-%d")
-    if key >= yday:                                   # 昨天、今天（含之後）不快取：臨時休市可能稍後才判定或補入（Codex #295）
+    if key >= (now - __import__("datetime").timedelta(days=1)).strftime("%Y-%m-%d"):
         return bool(freshness.is_trading_day(d))
-    if key not in _TDAY_CACHE:
-        _TDAY_CACHE[key] = bool(freshness.is_trading_day(d))
-    return _TDAY_CACHE[key]
+    hit = _TDAY_CACHE.get(key)
+    t = time.time()
+    if hit is None or t - hit[1] > _TDAY_TTL:
+        hit = (bool(freshness.is_trading_day(d)), t)
+        _TDAY_CACHE[key] = hit
+    return hit[0]
 
 
 def _chips_window_complete(dates: List[str]) -> bool:

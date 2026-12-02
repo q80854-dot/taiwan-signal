@@ -524,3 +524,17 @@ def test_v5inst_no_calendar_does_not_extend_with_backend():
         json.dumps(fm_days), SRC[a:b])
     st = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
     assert st["foreign"] == 10
+
+
+def test_tday_cache_expires(monkeypatch):
+    """官方休市日曆補上某天後，_tday 最多 10 分鐘內反映（Codex #295 第 9 輪）。"""
+    import finmind_data as fd, freshness
+    from datetime import timedelta
+    old = freshness.now_tpe().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=5)
+    state = {"v": True}
+    monkeypatch.setattr(freshness, "is_trading_day", lambda d, holiday=None: state["v"])
+    assert fd._tday(old) is True
+    state["v"] = False
+    assert fd._tday(old) is True                              # 快取期間內
+    fd._TDAY_CACHE[old.strftime("%Y-%m-%d")] = (True, 0.0)     # 模擬已過 10 分鐘
+    assert fd._tday(old) is False
