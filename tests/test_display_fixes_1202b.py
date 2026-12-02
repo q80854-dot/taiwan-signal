@@ -633,3 +633,22 @@ def test_tday_reads_calendar_every_time(monkeypatch):
     assert fd._tday(old) is True
     state["v"] = False
     assert fd._tday(old) is False
+
+
+def test_foreign_definition_matches_t86(monkeypatch):
+    """外資不含外資自營商（與 T86 同口徑），外資自營商歸入自營商（Codex #295 第 20 輪）。"""
+    import finmind_data as fd, finmind
+    rows = [{"date": "2026-11-27", "name": "Foreign_Investor", "buy": 1000, "sell": 2000},
+            {"date": "2026-11-27", "name": "Foreign_Dealer_Self", "buy": 3000, "sell": 0},
+            {"date": "2026-11-27", "name": "Investment_Trust", "buy": 1000, "sell": 0},
+            {"date": "2026-11-27", "name": "Dealer_self", "buy": 0, "sell": 1000}]
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})
+    d = fd.sec_chips("2330")["days"][0]
+    assert d["foreign"] == -1 and d["dealer"] == 2 and d["total"] == 2
+    monkeypatch.setattr(finmind, "enabled", lambda: True)
+    monkeypatch.setattr(finmind, "_cache", {})
+    monkeypatch.setattr(finmind, "_db_put", lambda *a, **k: None)
+    monkeypatch.setattr(finmind, "_db_get", lambda *a, **k: None)
+    monkeypatch.setattr(finmind, "_fetch", lambda *a, **k: rows)
+    x = (finmind.institutional("98766", days=20) or [None])[0]
+    assert x and x["foreign"] == -1 and x["dealer"] == 2 and x["total"] == 2

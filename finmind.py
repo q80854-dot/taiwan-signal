@@ -528,6 +528,7 @@ def institutional(code: str, days: int = 30) -> Optional[list]:
         if dealer is None:
             dealer = legs.get("dealer_self", 0.0) + legs.get("dealer_hedge", 0.0)
         total = foreign + legs.get("foreign_dealer", 0.0) + trust + dealer
+        dealer = dealer + legs.get("foreign_dealer", 0.0)   # 與 T86 同口徑：自營商＝合計−外資−投信（含外資自營商）
         row = {"date": str(d)[:10], "foreign": _lots(foreign), "trust": _lots(trust),
                "dealer": _lots(dealer), "total": _lots(total)}
         if any(v is None for v in row.values()):

@@ -673,8 +673,10 @@ def sec_chips(code: str) -> Dict:
     ★ Codex #285 第 3 輪：某天缺某一類法人的資料就留空（不當 0）；期間合計要求每天都齊、而且在交易日曆上連續。"""
     res = fm_get("TaiwanStockInstitutionalInvestorsBuySell", code, _day(-45))
     days = []
-    groups = {"foreign": ("Foreign_Investor", "Foreign_Dealer_Self"), "trust": ("Investment_Trust",),
-              "dealer": ("Dealer_self", "Dealer_Hedging")}
+    # 口徑與證交所 T86 一致：「外資」＝外資及陸資（不含外資自營商）；外資自營商歸入自營商（T86 的自營商＝合計−外資−投信）。
+    # 研究頁會把 T86 與 FinMind 同日逐欄合併、算連買天數，口徑不同會接錯（Codex #295 第 20 輪）。
+    groups = {"foreign": ("Foreign_Investor",), "trust": ("Investment_Trust",),
+              "dealer": ("Dealer_self", "Dealer_Hedging", "Foreign_Dealer_Self")}
     # 先驗證「原始」日期字串再分組：只接受 YYYY-MM-DD（可帶時間），不存在的日期（11/31）、None、尾巴夾雜其他字的都不採用
     # （Codex #295 第 14、15 輪）
     rows_ok = [r for r in res["rows"] if _valid_raw_date(r.get("date"))]
