@@ -2781,6 +2781,24 @@ html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
 .lrn-clamp.open{max-height:none}
 .lrn-more{margin:8px 14px 12px}
 </style>
+<style id="ux-layfix">
+/* ★ 2026-12-02 外行人第一眼檢查（9 種裝置 × 21 頁自動量測後修正）：
+   ① 說明文字下限 11px（圖表軸文字除外）② 觸控裝置的可點列與按鈕至少約 44px 高
+   ③ 財經日曆長名稱可換行，不截斷 */
+.x6 .o-cc,.c10-et .o-cc,.c10-cdh .o-cc{font-size:11px;height:auto;min-height:16px;padding:1px 5px}
+.o-lbl small,.v9p-kv small,.c9-exl b{font-size:11px}
+.c7-ev .o-cc,#c7 .o-dark .o-cc{font-size:11px;height:auto;min-height:18px}
+.o-mk .ft{font-size:11px;line-height:14px}
+.c9-exl>span>*{white-space:normal;overflow-wrap:anywhere;min-width:0}
+@media (pointer:coarse){
+  .x6-ctb{height:auto;min-height:44px}
+  .c9-exl>span{min-height:44px;align-items:center;padding:8px 0}
+  .r-tl button{height:38px;min-width:44px}
+  .wl-star{min-width:44px;min-height:44px}
+  html[data-theme] .is9-chip{height:40px;line-height:38px}
+  .o-lk{display:inline-flex;align-items:center;min-height:40px}
+}
+</style>
 </head>
 <body>
 <div class="shell">
@@ -2853,7 +2871,7 @@ html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
       <span id="tw-time" style="font-size:11.5px;color:var(--t3);font-variant-numeric:tabular-nums"></span>
       <button class="srch-btn" onclick="mSearch()" aria-label="搜尋股票"><svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/></svg></button>
       <div class="acct" id="mnotif" hidden style="position:relative"><button class="bell" onclick="MyNotif.toggle(event)" title="我的提醒" aria-label="我的提醒" style="background:none;border:none;padding:0"><svg viewBox="0 0 24 24" class="ic"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span class="cnt" id="mnotif-cnt" hidden>0</span></button><div class="acct-menu" id="mnotif-menu" role="menu"></div></div>
-      <div class="bell" onclick="go('events')" title="系統／訊號通知" role="button" aria-label="系統／訊號通知"><svg viewBox="0 0 24 24" class="ic"><path d="M3 11v2a1 1 0 0 0 1 1h3l4 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 8.5a4 4 0 0 1 0 7"/></svg><span class="cnt" id="bell-cnt">0</span></div>
+      <div class="bell" onclick="go('events')" title="系統／訊號通知" role="button" aria-label="系統／訊號通知"><svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span class="cnt" id="bell-cnt">0</span></div>
       <div class="acct" id="acct" hidden><button class="acct-btn" id="acct-btn" onclick="acctToggle(event)" aria-haspopup="menu" aria-expanded="false" aria-label="帳號選單">我</button><div class="acct-menu" id="acct-menu" role="menu"></div></div>
       <button class="btn" id="login-btn" onclick="memberBtn()" hidden>Google 登入</button>
       <button class="btn" id="density-btn" onclick="toggleDensity()" aria-label="切換表格密度（緊湊／舒適）" title="切換表格密度（緊湊／舒適）" aria-pressed="false"><svg viewBox="0 0 24 24" class="ic"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg></button>
@@ -3115,7 +3133,7 @@ html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
   <div class="page" id="page-news">
     <div class="pad">
     <div class="note-box" style="border-left-color:var(--alert);margin-bottom:16px" id="news-source-note">資料來源：TWSE OpenAPI（上市公司重大訊息公告）· 載入中…</div>
-    <div class="panel card" style="margin-bottom:14px"><div class="panel-head"><div class="bar"></div><span class="panel-title">我的標的公告（持倉／觀察清單／有效訊號，每 15 分鐘巡一次）</span></div><div class="panel-body" id="news-watch"><div class="empty">載入中…</div></div></div>
+    <div class="panel card" style="margin-bottom:14px"><div class="panel-head"><div class="bar"></div><span class="panel-title">我的標的公告（持倉／自選股／有效訊號，每 15 分鐘巡一次）</span></div><div class="panel-body" id="news-watch"><div class="empty">載入中…</div></div></div>
     <div class="panel card"><div class="panel-head"><div class="bar" style="background:var(--alert)"></div><span class="panel-title">重大訊息公告（風險關鍵字命中）</span></div>
       <div style="overflow-x:auto"><table class="tbl">
         <thead><tr><th>發言日期</th><th>股票</th><th>代號</th><th>公告主旨</th></tr></thead>
@@ -3477,9 +3495,9 @@ html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
       <div class="guide-sec on" id="guide-start">
         <div class="panel"><div class="panel-body ab9-steps">
           <p><b>1. 先看「總覽」</b>最上方是大盤與國際指數；中間說明今天大盤情緒與最新一批訊號；右上角的分數是「大盤環境分」，越高代表環境越適合做多。</p>
-          <p><b>2. 到「今日訊號」看候選</b>每個交易日 16:30 收盤後掃描全市場，挑出符合條件的股票。每張卡片會寫明進場區、止損、目標價與理由。</p>
+          <p><b>2. 到「今日訊號」看候選</b>每個交易日從前一晚到當天早上掃描全市場 5 次（16:30、18:30、22:00、06:00、08:20），08:20 開盤前綜合定案，挑出符合條件的股票；前一晚的掃描結果只是觀察名單。每張卡片會寫明進場區、止損、目標價與理由。</p>
           <p><b>3. 看懂一張訊號卡</b>左上是股票與評級（甲／乙／丙）；右上大數字是總分。中間依序是現價、進場區、止損、TP1、TP2。下方的「追高風險」與「基本面」是兩道額外提醒。</p>
-          <p><b>4. 決定要不要追蹤</b>按星號加入「觀察清單」。訊號發出後系統會自動追蹤，到價停損或停利時會在「通知中心」與 Telegram 提醒；「持倉追蹤」看目前進行中的訊號。</p>
+          <p><b>4. 決定要不要追蹤</b>按星號加入「自選股」。訊號發出後系統會自動追蹤，到價停損或停利時會在「通知中心」與 Telegram 提醒；「持倉追蹤」看目前進行中的訊號。</p>
           <p><b>5. 想研究某一檔</b>按 <b>Ctrl+K</b>（手機點上方搜尋框）輸入代號或名稱，直接打開「個股研究」：K 線、指標、基本面、法人、歷史訊號都在同一頁。</p>
           <p><b>6. 設定自己的到價提醒</b>想被盯著某個價位？在「個股研究」頁或「自選股」每一檔按 <b>🔔</b>，填目標價／停損價（可只填一個）。盤中到價時，右上角你專屬的「<b>我的提醒</b>」🔔 會通知你（同方向每天最多一次）。所有提醒都列在「自選股」頁上方，可隨時編輯或刪除。</p>
           <p><b>7. 看市場熱度</b>「排行榜」有漲跌幅、成交值、成交量，以及產業熱度與法人買賣超。</p>
@@ -3514,7 +3532,7 @@ html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
       <div class="guide-sec" id="guide-faq">
         <div class="panel"><div class="panel-body">
           <details><summary><b>為什麼今天沒有訊號？</b></summary><p>系統只在條件同時成立時才發出訊號，市場偏空或整體量能不足時，沒有訊號是正常結果，不會為了湊數而放寬標準。</p></details>
-          <details><summary><b>訊號什麼時候更新？</b></summary><p>每個交易日 16:30 收盤後掃描一次。盤中（09:00–13:30）每 30 分鐘只檢查已追蹤訊號是否到價，不會產生新訊號。</p></details>
+          <details><summary><b>訊號什麼時候更新？</b></summary><p>每個交易日 08:20（開盤前）定案正式訊號：綜合前一晚 16:30、18:30、22:00 與當天 06:00、08:20 共 5 次掃描，只採用多次都合格、分數穩定的股票；08:20 若沒完成，08:55 會用已存的資料備援定案。盤中（09:00–13:30）只檢查已追蹤訊號是否到價，不會產生新訊號。</p></details>
           <details><summary><b>勝率與報酬怎麼算？</b></summary><p>每筆訊號從發出日起全程追蹤，以停損、停利或到期結算。結果是「假想成交」，已估列手續費、證交稅、滑價與放空借券費（估計值）；實際成交仍可能有落差。細節見「方法論與風險聲明」。</p></details>
           <details><summary><b>數字和券商 App 不一樣？</b></summary><p>可能是資料延遲或來源不同。日線用還原價，除權息日的漲跌幅可能與官方參考價有差；成交量已改用官方數字。「資料稽核」頁會列出差異。</p></details>
           <details><summary><b>可以照著訊號直接下單嗎？</b></summary><p>不建議。訊號僅供研究參考，不構成投資建議。請搭配自己的資金規劃，每筆風險建議不超過資金的 2%。</p></details>
@@ -5253,7 +5271,10 @@ function s8Draw(){
   const days=Object.keys(byD).filter(Boolean).sort().slice(-5);if(_x8.sd&&!days.includes(_x8.sd))days.push(_x8.sd);days.sort();
   const dayList=(_x8.sd===x8Date((act[0]||{}).generated_at)&&act.length?act:(byD[_x8.sd]||[])).slice().sort((a,b)=>(b.score||0)-(a.score||0));
   const a=(st&&st.scan_audit)||{},h=((st&&st.scan_history)||[])[0]||{};
-  bar.innerHTML=`<span class="o-mt">${st&&st.last_scan_time?'最近掃描 '+v5E(toTaipeiStr(st.last_scan_time)||''):'尚未掃描'}${a.duration_sec?' · 耗時 '+v5F(a.duration_sec/60,1)+' 分':''}</span>
+  /* ★ 2026-12-02 外行人檢查：訊號頁頁首先給「今天正式訊號」的唯一結論（與總覽同一個來源 today_final），再列掃描細節 */
+  const _tf=(st&&st.today_final)||{},_tfTxt=_tf.state==='done'?(Number(_tf.sent)>0?`今日正式訊號 ${_tf.sent} 檔`:'今日已定案：沒有符合條件的訊號')
+    :_tf.state==='closed'?'今天休市':_tf.state==='pending'?'今日 08:20 定案（尚未到時間）':_tf.state==='running'?'08:20 定案進行中':_tf.state==='missing'?'今日正式定案未完成':'';
+  bar.innerHTML=`${_tfTxt?`<b class="o-mt" style="color:var(--t1)">${v5E(_tfTxt)}</b><span class="o-mt"> · </span>`:''}<span class="o-mt">${st&&st.last_scan_time?'最近掃描 '+v5E(toTaipeiStr(st.last_scan_time)||''):'尚未掃描'}${a.duration_sec?' · 耗時 '+v5F(a.duration_sec/60,1)+' 分':''}</span>
     <div class="r7-dts">${days.map(d=>`<button class="r7-dt${d===_x8.sd?' on':''}" onclick="s8Pick('${d}',0)" style="position:relative">${+d.slice(8)}<small>週${x7Wk(d)}</small><span class="s8-c">${(byD[d]||[]).length}</span></button>`).join('')}</div>`;
   // 篩選漏斗
   // ★ 2026-11-11 LIVE07：批次綁定誠實化——漏斗前三階段來自 scan_audit(a)、後兩階段來自
@@ -5273,7 +5294,7 @@ function s8Draw(){
     !hMatch?(aRid&&hRid?`「候選/最終」屬批次 ${v5E(hRid)}，與前三階段（${v5E(aRid)}）非同一批，僅供參考`
       :`「候選/最終」來自 ${v5E(h.scan_date)} 掃描，與前三階段（${v5E(a.date)}）非同一批，僅供參考`):''
   ].filter(Boolean);
-  const fnC=v5Card('o-c12','篩選漏斗',a.date?`${v5E(a.date)} 掃描${aRid?' · run '+v5E(aRid):''} · 全市場依序通過各道條件`:'最近一次盤後掃描',fn.every(f=>f[1]!=null)?`<div class="s8-fn">${fn.map((f,i)=>`<div class="s8-fs${i===4?' last':''}"><div class="bx" style="height:${Math.max(40,Math.round(Math.sqrt(f[1]/mx)*140))}px;--w:${Math.max(14,Math.sqrt(f[1]/mx)*100).toFixed(0)}%">${v5F(f[1],0)}</div><span><b>${f[0]}</b><br><small>${f[2]}</small></span></div>`).join('')}</div>`:v5Empty('還沒有掃描紀錄','每個交易日 16:30 收盤後掃描，完成後顯示各階段檔數。'),
+  const fnC=v5Card('o-c12','篩選漏斗',a.date?`${v5E(a.date)} 掃描${aRid?' · run '+v5E(aRid):''} · 全市場依序通過各道條件`:'最近一次盤後掃描',fn.every(f=>f[1]!=null)?`<div class="s8-fn">${fn.map((f,i)=>`<div class="s8-fs${i===4?' last':''}"><div class="bx" style="height:${Math.max(40,Math.round(Math.sqrt(f[1]/mx)*140))}px;--w:${Math.max(14,Math.sqrt(f[1]/mx)*100).toFixed(0)}%">${v5F(f[1],0)}</div><span><b>${f[0]}</b><br><small>${f[2]}</small></span></div>`).join('')}</div>`:v5Empty('還沒有掃描紀錄','每個交易日從前一晚 16:30 到當天 08:20 共掃描 5 次，完成後顯示各階段檔數。'),
     `<div class="o-row" style="gap:8px;flex-wrap:wrap"><span class="o-tag up">多 ${nb}</span><span class="o-tag">空 ${dayList.length-nb}</span>${avg!=null?`<span class="o-tag">近期平均 ${v5F(avg,1)} 檔／日</span>`:''}</div>${batchNotes.length?`<div style="font-size:11px;color:var(--warn);margin-top:6px">${batchNotes.map(n=>'⚠ '+n).join('<br>')}</div>`:''}`);
   // 主訊號卡
   const s=dayList[Math.min(_x8.si,dayList.length-1)];
@@ -6811,14 +6832,15 @@ function toggleWatchlistByTicker(ticker){
 }
 function wlStar(ticker){
   const on=isInWatchlist(ticker);
-  return `<span onclick="event.stopPropagation();toggleWatchlistByTicker('${ticker}')" title="${on?'移除觀察清單':'加入觀察清單'}" style="cursor:pointer;color:${on?'var(--warn)':'var(--t3)'};font-size:15px;margin-left:8px">${on?'★':'☆'}</span>`;
+  /* ★ 2026-12-02 外行人檢查：原本是 15×19px 的 <span>，手指很難點中、讀屏也不知道是按鈕；用語統一為「自選股」 */
+  return `<button type="button" class="wl-star" onclick="event.stopPropagation();toggleWatchlistByTicker('${ticker}')" title="${on?'從自選股移除':'加入自選股'}" aria-label="${on?'從自選股移除':'加入自選股'}" aria-pressed="${on?'true':'false'}" style="cursor:pointer;color:${on?'var(--warn)':'var(--t3)'};font-size:15px;margin-left:4px;background:none;border:0;padding:4px 6px;line-height:1">${on?'★':'☆'}</button>`;
 }
 function renderWatchlistPage(){
   const el=document.getElementById('watchlist-container');if(!el)return;
   try{renderMyAlerts();}catch(e){}   // 我的到價提醒清單（登入會員）
   if(_me.login_enabled){renderMyWatch();return;}
   const list=getWatchlist();
-  if(!list.length){el.innerHTML='<div class="empty"><div class="empty-label">觀察清單</div>目前是空的，在訊號卡上按 ☆ 加入</div>';return;}
+  if(!list.length){el.innerHTML='<div class="empty"><div class="empty-label">自選股</div>目前是空的，在訊號卡上按 ☆ 加入</div>';return;}
   el.innerHTML=list.map(w=>{
     const live=(_signals||[]).find(s=>s.ticker===w.ticker);
     if(live){
@@ -6887,7 +6909,7 @@ function loginWall(){
   const F=(icon,tone,t,b,k,id)=>`<article class="lw-card lw-feat"><span class="lw-ic ${tone}">${ic(icon)}</span><div class="lw-ft"><h3>${t}</h3><p>${b}</p></div><div class="lw-inset lw-fk"><span>${k}</span><b id="${id||''}">${id?'—':''}</b></div></article>`;
   const tw=new Date(Date.now()+8*3600e3),wd=tw.getUTCDay(),hm=tw.getUTCHours()*60+tw.getUTCMinutes();
   let nx=new Date(tw);if(wd===0||wd===6||hm>=990){do{nx=new Date(nx.getTime()+864e5);}while(nx.getUTCDay()===0||nx.getUTCDay()===6);}
-  const nextScan=`${nx.getUTCMonth()+1}/${nx.getUTCDate()}（${'日一二三四五六'[nx.getUTCDay()]}）16:30`;
+  const nextScan=`${nx.getUTCMonth()+1}/${nx.getUTCDate()}（${'日一二三四五六'[nx.getUTCDay()]}）08:20 定案`;
   w.innerHTML=`<style>
   /* P1-B 註：未登入首頁刻意固定淺色（行銷頁單一主題），值鏡像 ts-tokens 淺色組；
      若日後改全站主題連動，另立 PR 驗深色整頁。 */
@@ -6999,7 +7021,7 @@ function loginWall(){
     #login-wall .lw-hero{background:transparent;box-shadow:none;padding:16px 4px 8px;gap:16px}
     #login-wall h1{font-size:34px;line-height:43px}
     #login-wall .lw-sub{font-size:15px;line-height:25px}
-    #login-wall .lw-hero .lw-row .lw-btn{width:100%;height:52px}#login-wall .lw-hero .lw-row .lw-btn+.lw-btn{display:none}
+    #login-wall .lw-hero .lw-row .lw-btn{width:100%;height:52px}#login-wall .lw-hero .lw-row .lw-btn+.lw-btn{display:inline-flex;height:46px}   /* 2026-12-02：手機也保留「先看看」入口，不必先註冊 */
     #login-wall .lw-trust{justify-content:center;gap:14px}#login-wall .lw-trust span:nth-child(2){display:none}
     #login-wall .lw-side{gap:10px}
     #login-wall .lw-side .lw-sig .lw-inset{display:none}
@@ -7035,9 +7057,9 @@ function loginWall(){
     <section class="lw-g" style="align-items:stretch">
       <div class="lw-card lw-hero">
         <div style="display:flex;flex-direction:column;gap:18px">
-          <span class="lw-tag ok" id="lw-scan-tag"><i></i>每個交易日 16:30 收盤後掃描全市場</span>
-          <h1>收盤後三小時，<br>知道明天該盯哪幾檔。</h1>
-          <p class="lw-sub">每天掃描上市櫃全部股票，用同一套波段規則篩出訊號，附進場區間、停損、目標價，並依資金與單筆風險上限算好股數。</p>
+          <span class="lw-tag ok" id="lw-scan-tag"><i></i>每個交易日 08:20 開盤前定案正式訊號</span>
+          <h1>開盤前，<br>就知道今天該盯哪幾檔。</h1>
+          <p class="lw-sub">從前一晚到當天早上掃描上市櫃全部股票 5 次，用同一套波段規則篩出訊號，附進場區間、停損、目標價，並依資金與單筆風險上限算好股數。</p>
           <div class="lw-flow" id="lw-flow" role="img" aria-label="研究流程示意：訊號形成、風險檢核、影子追蹤">
             <span class="lw-fl-node"><i>1</i>訊號形成</span><span class="lw-fl-seg"><b></b></span>
             <span class="lw-fl-node"><i>2</i>風險檢核</span><span class="lw-fl-seg"><b style="animation-delay:1.4s"></b></span>
@@ -7062,7 +7084,7 @@ function loginWall(){
           <div class="lw-inset" style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div class="lw-stat">停損<b>登入查看</b></div><div class="lw-stat">目標<b>登入查看</b></div></div>
         </div>
         <div class="lw-card lw-dark" style="padding:18px;gap:8px;justify-content:space-between">
-          <span class="lw-lbl">單筆風險上限 · 以資金 20 萬為例</span>
+          <span class="lw-lbl">試算：每筆交易最多虧多少 · 以資金 20 萬為例</span>
           <span style="font:500 30px/36px var(--sans);letter-spacing:-.03em" id="lw-risk-amt"><span class="ld" style="color:var(--tm-t2)">載入中…</span></span>
           <div style="font-size:12px;color:var(--tm-t2)" id="lw-risk-note">依停損距離換算建議股數</div>
         </div>
@@ -7070,7 +7092,7 @@ function loginWall(){
     </section>
 
     <section class="lw-card lw-facts" aria-label="系統規模">
-      <div><div class="lw-lbl">每日掃描</div><div class="lw-big" style="margin-top:6px">16:30</div><div class="s">收盤後自動執行</div></div>
+      <div><div class="lw-lbl">正式定案</div><div class="lw-big" style="margin-top:6px">08:20</div><div class="s">開盤前，綜合 5 次掃描</div></div>
       <div><div class="lw-lbl">涵蓋標的</div><div class="lw-big" style="margin-top:6px" id="lw-f-uni"><span class="ld">載入中…</span></div><div class="s">上市、上櫃股票</div></div>
       <div><div class="lw-lbl">已追蹤訊號</div><div class="lw-big" style="margin-top:6px" id="lw-f-trk"><span class="ld">載入中…</span></div><div class="s">每筆從進場追到出場</div></div>
       <div><div class="lw-lbl">單筆風險上限</div><div class="lw-big" style="margin-top:6px" id="lw-f-risk"><span class="ld">載入中…</span></div><div class="s">依停損距離算股數</div></div>
@@ -7078,7 +7100,7 @@ function loginWall(){
 
     <div class="lw-hd" id="lw-features"><div><span class="lw-eb">FEATURES</span><h2>盤後要做的研究，一個地方做完</h2></div></div>
     <section class="lw-g lw-feats">
-      ${F('M13 2L4 14h7l-1 8 9-12h-7z','p','盤後訊號','多道條件篩選全市場，附進場區間、停損、三段目標與建議股數，並持續追蹤每筆結果。','掃描時間','lw-k1')}
+      ${F('M13 2L4 14h7l-1 8 9-12h-7z','p','開盤前訊號','多道條件篩選全市場、綜合 5 次掃描定案，附進場區間、停損、三段目標與建議股數，並持續追蹤每筆結果。','定案時間','lw-k1')}
       ${F('M7 3v18 M17 3v18 M5 8h4v7H5z M15 6h4v9h-4z','b','個股研究','總覽、技術、籌碼、財務、公司五個分頁；K 線可切換均線、EMA、布林、MACD、KD、RSI。','研究分頁','lw-k2')}
       ${F('M12 3l8.5 6.2-3.2 10H6.7L3.5 9.2z M12 8l4 3-1.5 4.5h-5L8 11z','a','基本面雷達','月營收、獲利與估值綜合評分，FinMind 財報 12 項體檢一眼看懂體質。','財報體檢','lw-k3')}
       ${F('M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z','c','持倉風控','追蹤每檔停損與目標、組合風險上限，接近停損或到價時提醒。','組合風險上限','lw-k4')}
@@ -7088,9 +7110,9 @@ function loginWall(){
 
     <div class="lw-hd" id="lw-how"><div><span class="lw-eb">HOW IT WORKS</span><h2>每個交易日的四個時間點</h2></div></div>
     <section class="lw-card lw-steps">
-      <div class="lw-step"><span class="t">08:20</span><b>盤前掃描</b><span>納入隔夜消息與最新處置、暫停交易名單，更新有效訊號。</span></div>
+      <div class="lw-step"><span class="t">08:20</span><b>正式定案</b><span>納入隔夜消息與最新處置、暫停交易名單，綜合前一晚到今早的 5 次掃描，推出正式訊號。</span></div>
       <div class="lw-step"><span class="t">13:30</span><b>收盤</b><span>彙整 TWSE／TPEx 價量、三大法人與信用交易資料。</span></div>
-      <div class="lw-step"><span class="t">16:30</span><b>全市場掃描</b><span>上市櫃逐檔套用規則，產出今日訊號與建議股數。</span></div>
+      <div class="lw-step"><span class="t">16:30～06:00</span><b>全市場掃描</b><span>收盤後到隔天清晨掃描 4 次，逐檔套用規則，整理成明天的觀察名單與建議股數。</span></div>
       <div class="lw-step"><span class="t">21:35</span><b>盤後報告</b><span>大盤、資金與訊號整理成報告，並結算追蹤中的訊號。</span></div>
     </section>
 
@@ -7120,7 +7142,7 @@ function loginWall(){
     </section>
 
     <section class="lw-card lw-dark lw-end">
-      <div style="flex:1 1 420px;display:flex;flex-direction:column;gap:10px"><span class="lw-lbl">下一次掃描 · ${nextScan}</span><h2>今晚的訊號，一起看。</h2><p style="margin:0;font-size:14px;line-height:22px;color:var(--tm-t2)">設定自選股與到價提醒，訊號出現或價格到位時站內通知。使用 Google 帳號登入，30 秒完成。</p></div>
+      <div style="flex:1 1 420px;display:flex;flex-direction:column;gap:10px"><span class="lw-lbl">下一次掃描 · ${nextScan}</span><h2>明早的訊號，一起看。</h2><p style="margin:0;font-size:14px;line-height:22px;color:var(--tm-t2)">設定自選股與到價提醒，訊號出現或價格到位時站內通知。使用 Google 帳號登入，30 秒完成。</p></div>
       <div class="lw-row"><button class="lw-btn lg" ${go}>免費註冊</button><button class="lw-btn lg ol" ${go}>已有帳號，登入</button></div>
     </section>
 
@@ -7141,7 +7163,7 @@ function loginWall(){
   // P1-B L05：載入結束後仍無值→「未取得」（不以 — 或 0 裝飾；真值一到會覆寫）
   const lwFin=()=>['lw-f-uni','lw-f-trk','lw-f-risk','lw-risk-amt','lw-sig-n','lw-ix-px'].forEach(id=>{
     const e=$(id);if(e&&e.querySelector&&e.querySelector('.ld'))e.innerHTML='<span class="ld">未取得</span>';});
-  setT('lw-k1','08:20・16:30');setT('lw-k2','5 個');setT('lw-k3','12 項');setT('lw-k6','08:35・21:35');
+  setT('lw-k1','每日 08:20');setT('lw-k2','5 個');setT('lw-k3','12 項');setT('lw-k6','08:35・21:35');
   // 加權指數：即時快照
   fetch('/api/public/pulse',{cache:'no-store'}).then(r=>r.json()).then(d=>{
     if(!d||!d.ok||d.price==null)return;
@@ -7163,9 +7185,9 @@ function loginWall(){
       if(!$('lw-ix-px').textContent.match(/\d/)){const l=k[k.length-1],p=k[k.length-2];setT('lw-ix-px',fmt(l.c));setT('lw-ix-lbl',`加權指數 · ${l.d.slice(5).replace('-','/')} 收盤`);if(p){const up=l.c>=p.c,ch=$('lw-ix-ch'),tg=$('lw-ix-tag');ch.className=up?'up':'down';ch.textContent=`${up?'▲':'▼'} ${fmt(Math.abs(l.c-p.c))}`;tg.className='lw-tag '+(up?'up':'down');tg.textContent=`${up?'▲':'▼'} ${fmt(Math.abs((l.c/p.c-1)*100))}%`;}}}
     const sc=s.scan||{},rk=s.risk||{},pf=s.perf||{};
     if(sc.universe||s.listed){setT('lw-f-uni',fmt(sc.universe||s.listed,0)+' 檔');}
-    if(sc.date&&sc.universe!=null&&sc.sent!=null){const t=$('lw-scan-tag');if(t)t.innerHTML=`<i></i>${sc.date.slice(5).replace('-','/')} 掃描完成 · ${fmt(sc.universe,0)} 檔 → ${sc.sent} 檔訊號`;}
-    setT('lw-sig-n',sc.sent!=null?String(sc.sent):'—');if(sc.date)setT('lw-sig-date',sc.date.slice(5).replace('-','/')+' 掃描');
-    if(rk.per_trade_pct!=null){setT('lw-f-risk',rk.per_trade_pct+'%');setT('lw-risk-amt',fmt(200000*rk.per_trade_pct/100,0)+' 元');setT('lw-risk-note',`資金 × ${rk.per_trade_pct}%；停損距離越遠，股數越少`);}
+    if(sc.date&&sc.universe!=null&&sc.sent!=null){const t=$('lw-scan-tag');if(t)t.innerHTML=`<i></i>${sc.date.slice(5).replace('-','/')} 掃描完成 · ${fmt(sc.universe,0)} 檔 → ${sc.sent} 檔訊號${Number(sc.sent)===0?'（沒有符合條件的就不硬湊）':''}`;}
+    setT('lw-sig-n',sc.sent!=null?String(sc.sent):'—');/* ★ 2026-12-02 外行人檢查：0 檔時不再顯示鎖頭與「登入查看」（沒東西可看），改說明原因 */if(Number(sc.sent)===0){const ins=document.querySelector('#login-wall .lw-sig .lw-inset');if(ins)ins.innerHTML='<div class="lw-stat" style="grid-column:1/-1">本次沒有符合全部條件的股票——寧可不發，也不硬湊</div>';}if(sc.date)setT('lw-sig-date',sc.date.slice(5).replace('-','/')+' 掃描');
+    if(rk.per_trade_pct!=null){setT('lw-f-risk',rk.per_trade_pct+'%');setT('lw-risk-amt',fmt(200000*rk.per_trade_pct/100,0)+' 元');setT('lw-risk-note',`＝資金 20 萬 × ${rk.per_trade_pct}%（觸及停損時的預估虧損上限，不是費用）；停損距離越遠，買的股數越少`);}
     if(rk.portfolio_hard_cap_pct!=null)setT('lw-k4',rk.portfolio_hard_cap_pct+'%');
     setT('lw-f-trk',pf.total!=null?fmt(pf.total,0)+' 筆':'—');setT('lw-k5',pf.closed!=null?fmt(pf.closed,0)+' 筆':'—');
     if(sc.sent!=null)setT('lw-today-txt',`${sc.date?sc.date.slice(5,10).replace('-','/')+' ':''}${sc.sent} 檔訊號、價位與部位計算，登入後查看`);
@@ -8382,7 +8404,7 @@ async function fetchNewsWatch(){
   const el=document.getElementById('news-watch');if(!el)return;
   try{
     const d=await(await fetch('/api/news/watch',{cache:'no-store'})).json();
-    if(!d.codes||!d.codes.length){el.innerHTML='<div class="empty">還沒有追蹤中的標的。有有效訊號或加入觀察清單後，這裡會顯示它們的最新公告。</div>';return;}
+    if(!d.codes||!d.codes.length){el.innerHTML='<div class="empty">還沒有追蹤中的標的。有有效訊號或加入自選股後，這裡會顯示它們的最新公告。</div>';return;}
     el.innerHTML=d.news.length?d.news.map(n=>`<div class="kv"><span style="color:var(--t3);min-width:112px;flex:none">${n.date} ${n.time||''}</span><span style="text-align:left;flex:1;font-weight:500;${n.negative?'color:var(--alert)':''}">${n.negative?'⚠ ':''}${escH(n.name||'')}（${escH(n.code||'')}）${escH(n.subject||'')}</span></div>`).join(''):(d.source_ok===false?`<div class="empty">⚠️ 證交所重大訊息來源暫時無法讀取，無法確認追蹤的 ${d.codes.length} 檔今天是否有新公告；恢復後會自動更新。</div>`:`<div class="empty">追蹤的 ${d.codes.length} 檔標的今天都沒有新公告。</div>`);
   }catch(e){el.innerHTML='<div class="empty">載入失敗</div>';}
 }
@@ -8410,7 +8432,7 @@ function renderMast(d){
     line+=`外資現貨${fn>=0?'買超':'賣超'} <em>${yi>=1?yi.toFixed(0):yi.toFixed(1)}</em> 億。`;
   }
   line+=sigs.length?`最新一批有 <em>${sigs.length}</em> 檔訊號${buys?`，其中 ${buys} 檔做多`:''}${hot?`，<em>${hot}</em> 檔屬追高位置`:''}。`:'目前沒有新訊號。';
-  const sub=sc<40&&sigs.length?'大盤偏弱時系統會自動限縮訊號數量，寧可少做。':'訊號每個交易日 16:30 盤後掃描；此處綜合大盤情緒、環境分與外資籌碼。';
+  const sub=sc<40&&sigs.length?'大盤偏弱時系統會自動限縮訊號數量，寧可少做。':'訊號每個交易日 08:20 開盤前定案；此處綜合大盤情緒、環境分與外資籌碼。';
   const cls=sc<40?'sell':'';
   el.innerHTML=`<div class="dt"><b>${now.getMonth()+1}月${now.getDate()}日</b><span>民國${roc}年 週${wk}</span></div>
     <div class="say">${line}<small>${sub}</small></div>`;
@@ -9323,7 +9345,7 @@ function v4oAttn(){
   if(window._v4oUnread)need.push(['brand',`${window._v4oUnread} 則未讀通知`,'watchlist']);
   const dot=t=>t==='alert'?'var(--c-alert,var(--alert))':t==='warn'?'var(--c-warn,var(--warn))':'var(--c-brand,var(--acc))';
   const nd=need.length?need.slice(0,4).map(([t,x,pg])=>`<div class="o-row2" style="align-items:flex-start;cursor:pointer" onclick="go('${pg}')"><span style="flex:none;width:8px;height:8px;border-radius:50%;margin-top:5px;background:${dot(t)}"></span><span style="flex:1;font-size:13px;line-height:19px">${v4oE(x)}</span></div>`).join('')
-    :(op===undefined?'<div class="o-lbl" style="padding:2px 0">載入中…</div>':'<div class="o-row2" style="align-items:center"><span style="color:var(--c-ok,var(--ok))">✓</span><span style="font-size:13px;color:var(--t2)">目前沒有需要立即處理的部位或通知</span></div>');
+    :(op===undefined?'<div class="o-lbl" style="padding:2px 0">載入中…</div>':'<div class="o-row2" style="align-items:center"><span style="color:var(--c-ok,var(--ok))">✓</span><span style="font-size:13px;color:var(--t2)">你的持倉與通知目前沒有需要處理的事</span></div>');
   let fr=null;try{fr=_frLast;}catch(e){}
   const it=(fr&&fr.items)||[],late=it.filter(i=>i.status==='late'),okN=it.filter(i=>i.status==='ok').length,unkN=it.filter(i=>i.status==='unknown').length;
   const scanT=window._v4oScanT;
@@ -9332,7 +9354,7 @@ function v4oAttn(){
     :`<div style="display:flex;flex-direction:column;gap:6px">
       <div style="display:flex;align-items:center;gap:8px"><span class="fresh-dot ${late.length?'warn':'ok'}"></span><span style="font-size:13px">${okN}/${it.length} 項資料已是最新</span></div>
       ${late.length?`<div style="font-size:12px;line-height:17px;color:var(--c-warn,var(--warn))">尚未更新：${late.slice(0,3).map(i=>v4oE(i.name)).join('、')}${late.length>3?' 等 '+late.length+' 項':''}（多為官方尚未公布）</div>`:''}
-      ${unkN?`<div style="font-size:12px;line-height:17px;color:var(--t3)">另有 ${unkN} 項來源尚未提供資料（無資料≠正常，詳見資料狀態頁）</div>`:''}
+      ${unkN?`<div style="font-size:12px;line-height:17px;color:var(--t3)">另有 ${unkN} 項今天還沒有資料（多半是官方還沒公布）；缺的資料不會拿舊的充當今天的，詳見資料狀態頁</div>`:''}
       <div style="font-size:11px;color:var(--t3)">${scanT?'最後掃描 '+v4oE(scanT)+' · ':''}檢查時間 ${fr.now?v4oE(String(fr.now).slice(5,16)):'—'}</div></div>`);
   /* ★ 2026-12-02 Codex 實作規劃 U2 [10]：第一行固定回答「今天正式訊號定案了沒、幾檔」——合法零筆、未定案、休市各有文字，不用跨卡片拼湊 */
   const tf=window._v4oTF||(_state&&_state.today_final)||null;
@@ -9349,8 +9371,10 @@ function v4oAttn(){
     const col=tone==='ok'?'var(--c-ok,var(--ok))':tone==='warn'?'var(--c-warn,var(--warn))':tone==='alert'?'var(--c-alert,var(--alert))':'var(--t3)';
     tfRow=`<div class="o-row2" role="status" style="align-items:center;gap:10px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line)"><span style="flex:none;width:10px;height:10px;border-radius:50%;background:${col}"></span><span style="flex:1;font-size:14px;font-weight:600;line-height:20px">${v4oE(txt)}</span>${act}</div>`;
   }
-  el.innerHTML=tfRow+`<div style="display:flex;gap:24px;flex-wrap:wrap"><div style="flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:8px"><div class="o-lbl" style="margin-bottom:2px">需處理</div>${nd}</div><div style="flex:0 1 300px;min-width:240px"><div class="o-lbl" style="margin-bottom:8px">資料可信狀態</div>${frB}</div></div>`;
-  if(mt)mt.textContent=`${need.length?need.length+' 項需注意':(op===undefined?'載入中':'無需立即處理')}${it.length?` · 資料 ${okN}/${it.length} 最新`:''}`;
+  el.innerHTML=tfRow+`<div style="display:flex;gap:24px;flex-wrap:wrap"><div style="flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:8px"><div class="o-lbl" style="margin-bottom:2px">你的待辦</div>${nd}</div><div style="flex:0 1 300px;min-width:240px"><div class="o-lbl" style="margin-bottom:8px">資料可信狀態</div>${frB}</div></div>`;
+  /* ★ 2026-12-02 外行人檢查：副標先講系統是否正常（與第一行同一件事），再講個人待辦，避免「無需處理」與「定案沒完成」互相矛盾 */
+  const _tfBad=tf&&(tf.state==='missing'||tf.state==='unknown');
+  if(mt)mt.textContent=`${_tfBad?'今日正式訊號未完成':(tf&&tf.state==='done'?'今日已定案':'')}${_tfBad||(tf&&tf.state==='done')?' · ':''}${need.length?'你有 '+need.length+' 項需注意':(op===undefined?'載入中':'你的持倉與通知：沒有待辦')}${it.length?` · 資料 ${okN}/${it.length} 已更新`:''}`;
 }
 // 今日訊號：第一檔有效訊號＋價位尺（停損／進場區／目標 1／目標 2）
 function v4oSignal(d){
@@ -9362,7 +9386,7 @@ function v4oSignal(d){
   // 的標題讓人誤以為是今天新發——副標明示批次日期與「最近有效訊號（非今日新發）」。
   const _bd=sigs.length?x8Date(sigs[0].generated_at):null,_isToday=_bd===x7Today();
   if(mt)mt.textContent=(sigs.length&&!_isToday?`${_bd} 批次（最近有效訊號，非今日新發） · `:(d&&d.last_scan_time?toTaipeiHM(d.last_scan_time)+' · ':''))+(sigs.length?[nb?nb+' 檔多方':'',ns?ns+' 檔空方':''].filter(Boolean).join('、'):'尚無訊號');
-  if(!sigs.length){el.innerHTML=`<div class="o-empty"><span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></span><b>今日尚無訊號</b><p>每個交易日 16:30 收盤後掃描全市場，有訊號會出現在這裡。</p></div>`;el.style.display='flex';return;}
+  if(!sigs.length){el.innerHTML=`<div class="o-empty"><span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></span><b>今日尚無訊號</b><p>每個交易日 08:20 開盤前定案正式訊號，有訊號會出現在這裡。</p></div>`;el.style.display='flex';return;}
   el.style.display='';
   const s=sigs[0],buy=s.direction==='buy',cd=s.code||s.ticker;
   const pts=[s.stop_loss,s.entry_zone_low,s.entry_zone_high,s.tp1,s.tp2,s.current_price].map(Number).filter(isFinite);
@@ -9436,7 +9460,7 @@ function v4oSectors(heat,date){
 function renderLatestSignals(sigs){
   // 2026-10-23 v3：改為三欄訊號卡（名稱代號、現價與漲跌、評分、進場／停損／目標、建議股數、產生時間）
   const el=document.getElementById('latest-signals');
-  if(!sigs||!sigs.length){el.innerHTML='<div class="panel" style="grid-column:1/-1"><div class="empty"><div class="empty-label">今日尚無訊號</div>每日 16:30 收盤後掃描全市場</div></div>';return;}
+  if(!sigs||!sigs.length){el.innerHTML='<div class="panel" style="grid-column:1/-1"><div class="empty"><div class="empty-label">今日尚無訊號</div>每個交易日 08:20 開盤前定案正式訊號</div></div>';return;}
   el.innerHTML=sigs.slice(0,3).map(s=>{const buy=s.direction==='buy';const cd=s.code||s.ticker;return `
     <article class="v3-sig" onclick="go('signals')">
       <div class="v3s-head"><span class="v3-av">${safe((s.name||'').slice(0,1),'?')}</span><div class="v3s-nm">${safe(s.name)}<small>${safe(cd)} · ${safe(s.sector,'未分類')}</small></div>${wlStar(s.ticker)}<span class="v3s-dir ${buy?'':'sell'}">${buy?'多':'空'}</span></div>

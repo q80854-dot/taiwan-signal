@@ -274,7 +274,10 @@ def daily_summary_text(signals: List[Dict], market_overview: Dict, scan_stats: D
         "headline": headline,
         "market": market,
         "points": points,
-        "posture": f"明日方向：{pos['direction']} — {pos['strategy']}",
+        # ★ 2026-12-02 外行人檢查（Codex 視覺審查）：原本沒有訊號時仍寫「明日方向：選強勢股分批進場」，像在叫人自行找股進場。
+        # 改稱「市場觀察」，沒有正式訊號時明講不建議另找標的。
+        "posture": (f"市場觀察：{pos['direction']} — {pos['strategy']}" if signals else
+                    f"市場觀察：{pos['direction']} — 今天沒有正式訊號，系統不建議另外找股票進場"),
         "caveats": caveats,
         "counts": {"signals": len(signals), "buy": len(buy), "sell": len(sell),
                    "scanned": scanned},

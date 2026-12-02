@@ -2479,7 +2479,9 @@ class TWScanEngine:
                     f"・{r.get('name') or r.get('ticker')}：{r['why']}" for r in reminders[:10]), "info")
             if slot == "0820" or signals:
                 send_alert(f"🌅 {_zh}補發掃描完成（掃 {stats.get('scanned')} 檔，耗時 {stats.get('duration_min')} 分）\n"
-                           + (f"新訊號 {len(signals)} 檔：{names}" if signals else "沒有新的符合條件訊號；正式盤後掃描 16:30 仍會照常執行。"), "info")
+                           + (f"新訊號 {len(signals)} 檔：{names}" if signals else
+                              ("今天沒有符合全部條件的正式訊號（寧可不發，也不硬湊）。" if slot == "0820"
+                               else "這次沒有新的符合條件訊號；08:20 會綜合各次掃描定案。")), "info")
             deliveries = {}
             owner_misses = []       # ★ 2026-11-09 Phase C：站主本人沒收到（即使頻道收到）
             unknowns = []           # ★ 2026-12-02 D2：送出後沒拿到確認（不自動重送，請站主確認）
