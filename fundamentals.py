@@ -1310,11 +1310,16 @@ def _otc_strategy_quality(code: str, info: Dict) -> Dict:
         if cum_now["revenue"] is not None and cum_now["operating_income"] is not None:
             # 同一季已有的有效欄位不被這次的缺值覆寫（例如先存了毛利、後來的列缺毛利；Codex 第 4 輪）
             old = store.get_quarterly_margin_snapshot(key, period) or {}
-            gp_save = cum_now["gross_profit"] if cum_now["gross_profit"] is not None else old.get("cum_gross_profit")
-            gm_save = info.get("gross_margin_pct") if info.get("gross_margin_pct") is not None else old.get("gross_margin_pct")
-            store.save_quarterly_margin(key, period, gm_save, cum_pct, cum_now["revenue"], gp_save, cum_now["operating_income"])
-            if cum_now["gross_profit"] is None and gp_save is not None:
-                cum_now["gross_profit"] = gp_save        # 本季計算也沿用已知的有效毛利
+            same_ver = (old and _finite(old.get("cum_revenue")) == cum_now["revenue"]
+                        and _finite(old.get("cum_operating_income")) == cum_now["operating_income"])
+            if cum_now["gross_profit"] is not None:
+                store.save_quarterly_margin(key, period, info.get("gross_margin_pct"), cum_pct,
+                                            cum_now["revenue"], cum_now["gross_profit"], cum_now["operating_income"])
+            elif not old or old.get("cum_gross_profit") is None:
+                store.save_quarterly_margin(key, period, None, cum_pct, cum_now["revenue"], None, cum_now["operating_income"])
+            elif same_ver:
+                cum_now["gross_profit"] = old.get("cum_gross_profit")   # 同一版本（營收、營業利益都相同）才沿用已存的毛利
+            # 否則：財報已修正但這次缺毛利 → 不動原快照，本季毛利率與其趨勢留空，避免新舊版本混用（Codex 第 5 輪）
         if quarter == 1:
             single_now = cum_now                                   # 第 1 季累計＝單季
         else:

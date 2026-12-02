@@ -648,3 +648,21 @@ def test_otc_snapshot_keeps_known_gross_profit(monkeypatch):
     monkeypatch.setattr(f, "fetch_profitability_quality_map_otc", lambda: {code: _otc_row("2026Q2", 2000, 700, 300)})
     q = f.get_profitability_quality(code, include_otc=True, strategy=True)
     assert q["gross_margin_chg"] == 10.0                               # Q1 30% → Q2 單季 40%
+
+
+def test_otc_revised_report_without_gross_profit_not_mixed(monkeypatch):
+    """Codex 第 5 輪重現：Q2 累計營收 2,000→2,500 修正且缺毛利，不可沿用舊版毛利算出假的毛利率季減。"""
+    import uuid
+    import fundamentals as f
+    from state_store import store
+    code = "9R" + uuid.uuid4().hex[:6].upper()
+    monkeypatch.setattr(f, "fetch_profitability_quality_map", lambda: {})
+    store.save_quarterly_margin(f"{code}@OTC", "2026Q1", 30.0, 10.0, 1000, 300, 100)
+    store.save_quarterly_margin(f"{code}@OTC", "2026Q2", 35.0, 15.0, 2000, 700, 300)
+    revised = dict(_otc_row("2026Q2", 2500, 700, 400), gross_profit=None, gross_margin_pct=None)
+    monkeypatch.setattr(f, "fetch_profitability_quality_map_otc", lambda: {code: revised})
+    q = f.get_profitability_quality(code, include_otc=True, strategy=True)
+    assert q["gross_margin_chg"] is None and q["gross_margin_pct_single_q"] is None
+    assert q["operating_margin_pct_single_q"] == 20.0                              # (400−100)/(2500−1000)
+    snap = store.get_quarterly_margin_snapshot(f"{code}@OTC", "2026Q2")
+    assert snap["cum_revenue"] == 2000 and snap["cum_gross_profit"] == 700         # 原快照不動
