@@ -3530,11 +3530,32 @@ def _scan_batch_kind(a: dict):
     return None
 
 
+def _next_scan_info(now=None):
+    """公開首頁：下一次排程掃描（交易日才有；國定假日依 freshness.is_trading_day 排除）。"""
+    from datetime import timedelta as _td
+    import freshness
+    now = now or freshness.now_tpe()
+    names = {"0600": "清晨複掃", "0820": "盤前定案", "1630": "盤後初掃", "1830": "晚間複掃", "2200": "夜間複掃"}
+    for dd in range(0, 10):
+        day = (now + _td(days=dd)).replace(hour=0, minute=0, second=0, microsecond=0)
+        if not freshness.is_trading_day(day):
+            continue
+        for slot in ("0600", "0820", "1630", "1830", "2200"):
+            at = day.replace(hour=int(slot[:2]), minute=int(slot[2:]))
+            if at > now:
+                return {"slot": slot, "name": names[slot], "at": at.strftime("%Y-%m-%dT%H:%M:00+08:00")}
+    return None
+
+
 @app.route("/api/public/summary")
 def api_public_summary():
     """2026-10-28 未登入首頁（Design 定稿 Main.dc.html）用：只公開彙總數字，不含任何個股名稱或價位。
     掃描漏斗（全市場→預篩→通過→候選→最終訊號）、訊號追蹤績效彙總、加權指數近 20 日開高低收。全部讀快取。"""
     out = {"ok": True}
+    try:
+        out["next_scan"] = _next_scan_info()
+    except Exception:
+        out["next_scan"] = None
     try:
         from state_store import store
         a = store.get_meta("last_scan_audit") or {}
@@ -3590,6 +3611,11 @@ def api_public_summary():
         # ★ 2026-11-11 LIVE03：改用風控三上限的單一事實來源（單筆/單日新增/組合硬上限各自命名、不混用）。
         import risk_manager as _rm
         out["risk"] = _rm.risk_basis()
+        try:
+            from config import EVENT_EXDIV_BLOCK_DAYS as _exd
+            out["risk"]["exdiv_block_days"] = int(_exd)      # 公開首頁風控規格表用（系統實際設定）
+        except Exception:
+            pass
     except Exception:
         out["risk"] = {}
     return jsonify(out)

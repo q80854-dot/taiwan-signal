@@ -57,11 +57,11 @@ def test_index_identity_and_dates():
     assert "最近可用快照" in w                                  # 盤中只說是快照，不宣稱即時
 
 
-def test_risk_and_track_disclosures():
+def test_risk_disclosures_and_no_track_record_on_landing():
+    """2026-12-02 使用者：「未登入頁的規則追蹤結果刪除，換成別的」→ 不放績效；改放審核關卡、風控規格、試算器。"""
     w = _lw()
-    assert "跳空、滑價與交易成本" in w and "最多虧多少" not in w
-    assert "不代表任何使用者的實際成交或報酬" in w and "虧損一併列入" in w
-    assert "統計期間" in w and "isoD(eq[0].d)" in w              # 期間由真實日期推得
+    assert "實際虧損可能超過試算" in w and "最多虧多少" not in w
+    assert "lp-track" not in w and "lp-trk" not in w and "規則追蹤結果" not in w and "勝率" not in w
     assert "/^\\d{4}-\\d{2}-\\d{2}$/.test(m)" in w                  # 只接受完整日期，避免不安全插值
     assert "不構成個人化投資建議" in w
 
@@ -100,8 +100,6 @@ def test_scan_batch_kind_and_perf_fields():
     assert k["name"] == "盤後初掃" and k["final"] is False and k["inferred"] is True
     assert app_module._scan_batch_kind({"slot": "0820"})["final"] is True
     w = _lw()
-    assert "num(pf.pending)" in w and "pf.total-pf.closed" not in w        # 追蹤中＝尚未出場，不把逾期結案算進去
-    assert "統計期間（出場日）" in w and "per.from" in w
     assert "d===_ixDate&&_ixOff&&!official" in w                           # 同日官方收盤不被快照覆蓋
 
 
@@ -123,10 +121,31 @@ def test_inferred_batch_never_final_and_sample_scopes():
     assert '"curve"' in blk and '"max_trades": 100' in blk                     # 曲線與回撤範圍另列
     w = _lw()
     assert "正式訊號待盤前定案" in w and "定案狀態未確認" in w
-    assert "最大回撤（上方近期結案曲線）" in w and "觸及停利／停損" in w
+
 
 
 def test_public_contact_without_login():
     w = _lw()
     assert w.count("taiwansignalonrender@gmail.com") >= 4                     # 隱私告知與頁尾都有（連結＋文字）
     assert "（不需登入）" in w
+
+
+def test_landing_v5_showcase_sections():
+    w = _lw()
+    for sec in ('id="lp-checks"', 'id="lp-rspec"', 'id="lp-cal"', 'id="lp-faq"', "我們不做的事"):
+        assert sec in w, sec
+    assert w.count('<li><span class="k num">') == 8                            # 8 道關卡
+    assert "rs.per_trade_pct" in w and "rs.exdiv_block_days" in w              # 規格表讀系統實際設定
+    assert "Math.floor(bud/ps)" in w and "不是交易建議" in w                    # 試算器公式與標示
+    assert "s.next_scan" in w and "clearInterval(_tk)" in w                    # 倒數用後端排程、頁面移除即停止
+    assert "w.setAttribute('data-ud',b.dataset.ud)" in w                       # 漲跌配色即時切換
+
+
+def test_next_scan_skips_weekends_and_holidays():
+    from datetime import datetime, timedelta, timezone
+    import app as app_module
+    tz = timezone(timedelta(hours=8))
+    f = lambda t: app_module._next_scan_info(datetime.strptime(t, "%Y-%m-%d %H:%M").replace(tzinfo=tz))
+    assert f("2026-12-02 17:00")["slot"] == "1830"
+    assert f("2026-12-04 23:00")["at"].startswith("2026-12-07T06:00")          # 週五夜 → 下週一清晨
+    assert f("2026-12-31 23:00")["at"].startswith("2027-01-04T06:00")          # 元旦與週末跳過
