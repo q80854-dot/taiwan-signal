@@ -634,6 +634,8 @@ def _tday(d) -> bool:
     if _TDAY_CACHE.get("__day__") != today:
         _TDAY_CACHE.clear()
         _TDAY_CACHE["__day__"] = today
+    if key >= today:                                  # 今天（含之後）不快取：颱風臨時休市可能稍後才判定（Codex #295）
+        return bool(freshness.is_trading_day(d))
     if key not in _TDAY_CACHE:
         _TDAY_CACHE[key] = bool(freshness.is_trading_day(d))
     return _TDAY_CACHE[key]

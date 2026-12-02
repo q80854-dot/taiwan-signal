@@ -461,3 +461,27 @@ def test_v5inst_streak_from_merged_days():
     assert run(full, full[-2:], {"foreign": 2, "trust": 2})["foreign"] == 7      # 不採用 FinMind 單獨算的 2
     gap = [x for x in full if x["date"] != "2026-11-27"]
     assert run(gap, [], {})["foreign"] == 3                                      # 11/30～12/02，不跨過缺的 11/27
+
+
+def test_v5inst_streak_without_calendar_and_header_tag():
+    a = SRC.index("function v5StfTag(){")
+    b = SRC.index("\n}\n", SRC.index("function v5Inst(){")) + 2
+    def run(dates):
+        days = [{"date": d, "foreign": 5, "trust": 1, "dealer": 1, "total": 7} for d in dates]
+        js = "var _v5={d:{inst:{days:%s}},fm:{}};\n%s\nconsole.log(JSON.stringify([v5Inst().streak.foreign,v5StfTag()]));" % (
+            json.dumps(days), SRC[a:b])
+        return json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    ok = run(["2026-11-20", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"])     # 相隔 4 天可延續
+    assert ok[0] == 5 and "外資連買 5 日" in ok[1]
+    assert run(["2026-11-19", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"])[0] == 4   # 相隔 5 天截斷
+    assert 'id="v5-stf"' in SRC and "t.innerHTML=v5StfTag()" in SRC
+
+
+def test_tday_does_not_cache_today(monkeypatch):
+    import finmind_data as fd, freshness
+    today = freshness.now_tpe().replace(hour=0, minute=0, second=0, microsecond=0)
+    state = {"v": True}
+    monkeypatch.setattr(freshness, "is_trading_day", lambda d, holiday=None: state["v"])
+    assert fd._tday(today) is True
+    state["v"] = False                                   # 稍後判定颱風休市
+    assert fd._tday(today) is False

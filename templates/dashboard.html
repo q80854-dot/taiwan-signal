@@ -6372,6 +6372,7 @@ function v5Chart(){
   hit.addEventListener('mousemove',mv);hit.addEventListener('touchmove',mv,{passive:true});hit.addEventListener('mouseleave',()=>{cr.setAttribute('d','');ibx.innerHTML=ib(N-1);});
 }
 // 三大法人逐日買賣超：證交所 T86（僅上市，歷史常有缺日）與 FinMind（上市櫃、連續）依日期合併，同日以 T86 為準；單位皆為張
+function v5StfTag(){const f=(v5Inst().streak||{}).foreign;return f&&Math.abs(f)>=3?`<span class="o-tag">外資連${f>0?'買':'賣'} ${Math.abs(f)} 日</span>`:'';}
 function v5Inst(){
   const d=_v5.d||{},fm=_v5.fm||{},by={};
   ((fm.chips&&fm.chips.days)||[]).forEach(x=>{if(x&&x.date)by[x.date]=x;});
@@ -6748,7 +6749,8 @@ function v5Render(el,d){
   if(sg)tags.push(`<span class="o-tag solid-${sg.direction==='buy'?'up':'dn'}">${sg.direction==='buy'?'多':'空'}方訊號 · ${v5E(sg.score)}</span>`);
   if(info.is_disposal_or_attention)tags.push('<span class="o-tag alert">處置／注意股</span>');
   fl.slice(0,2).forEach(f=>tags.push(`<span class="o-tag ${f.level==='fail'?'alert':'warn'}">${v5E(String(f.text||'').slice(0,16))}</span>`));
-  const stf=((d.inst||{}).streak||{});if(stf.foreign&&Math.abs(stf.foreign)>=3)tags.push(`<span class="o-tag">外資連${stf.foreign>0?'買':'賣'} ${Math.abs(stf.foreign)} 日</span>`);
+  /* Codex #295：頁首的外資連買／連賣與總覽、合計用同一份合併明細（v5Inst）；FinMind 載入後由 v5StfTag 更新 */
+  tags.push(`<span id="v5-stf">${v5StfTag()}</span>`);
   if(stf.trust&&Math.abs(stf.trust)>=3)tags.push(`<span class="o-tag">投信連${stf.trust>0?'買':'賣'} ${Math.abs(stf.trust)} 日</span>`);
   tags.push(`<span class="o-tag r-dk" id="v5-hd-score"${sc.tot!=null?'':' hidden'}>系統評分 ${sc.tot!=null?sc.tot:''}</span>`);   /* 節點固定保留，晚到的資料可更新／清除 */
   const val=d.valuation||{},pos=(hi52>lo52&&info.close!=null)?Math.max(0,Math.min(100,(info.close-lo52)/(hi52-lo52)*100)):null,dg=info.close>=1000?0:2;
@@ -6778,6 +6780,7 @@ function v5Render(el,d){
         if(o&&typeof o==='object'&&o.ok&&o.fallback!=='official'&&nw&&typeof nw==='object'&&!nw.ok&&!nw.na)m[k]=o;});
       m.failed=(fm.failed||[]).filter(k=>!(m[k]&&m[k].ok));_v5.fm=m;}
     v5Draw();
+    {const t=document.getElementById('v5-stf');if(t)t.innerHTML=v5StfTag();}   // 合併明細更新後，頁首連買天數跟著更新
     if(fm.retry_after&&n<3)setTimeout(()=>{if(_v5.d===d)_fmLoad(n+1);},Math.max(30,+fm.retry_after||60)*1000);
   }).catch(()=>{if(n<3)setTimeout(()=>{if(_v5.d===d)_fmLoad(n+1);},60000);});
   _fmLoad(0);
