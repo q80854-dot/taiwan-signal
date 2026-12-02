@@ -501,6 +501,10 @@ def test_v5inst_streak_uses_backend_when_detail_runs_out():
     # T86 只有一筆較舊的同方向資料（合併後中間缺日）：仍採用 FinMind 以完整資料確認的 20 日（Codex #295 第 5 輪）
     js2 = js.replace("inst:{days:[]}", 'inst:{days:[{"date":"2026-11-09","foreign":3,"trust":-1,"dealer":0,"total":2}]}')
     assert json.loads(subprocess.run(["node", "-e", js2], capture_output=True, text=True, timeout=60).stdout)["foreign"] == 20
+    # 缺日之後的舊資料是賣超或 0：不影響（先判斷日期相鄰；Codex #295 第 6 輪）
+    for old in (-5, 0):
+        js4 = js.replace("inst:{days:[]}", 'inst:{days:[{"date":"2026-11-04","foreign":%d,"trust":-1,"dealer":0,"total":0}]}' % old)
+        assert json.loads(subprocess.run(["node", "-e", js4], capture_output=True, text=True, timeout=60).stdout)["foreign"] == 20
     # 最新一天是反向（真的斷了）：不採用後端的舊天數
     fm2 = [dict(x) for x in fm_days]; fm2[-1]["foreign"] = -2
     js3 = js.replace(json.dumps(fm_days), json.dumps(fm2))

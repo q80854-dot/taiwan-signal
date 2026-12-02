@@ -6393,8 +6393,9 @@ function v5Inst(){
     _prevWd=dt=>{const t=new Date(String(dt).slice(0,10)+'T00:00:00Z');do{t.setUTCDate(t.getUTCDate()-1);}while(t.getUTCDay()===0||t.getUTCDay()===6);return t.toISOString().slice(0,10);},
     _lastD=a=>{const ds=(a||[]).map(x=>String((x||{}).date||'').slice(0,10)).filter(Boolean).sort();return ds.length?ds[ds.length-1]:null;},
     stk=k=>{let n=0,sg=0,valStop=false;for(let i=days.length-1;i>=0;i--){const x=days[i],v=x[k];
-      if(v==null||!isFinite(+v)||+v===0||(sg&&(+v>0)!==(sg>0))){valStop=v!=null&&isFinite(+v);break;}
+      /* 先看日期是否相鄰（缺日之後的舊資料不算數），再看數值是否中斷（Codex #295 第 6 輪） */
       if(i<days.length-1){const nx=days[i+1].date;if((_td?_prevTd(nx):_prevWd(nx))!==String(x.date).slice(0,10))break;}
+      if(v==null||!isFinite(+v)||+v===0||(sg&&(+v>0)!==(sg>0))){valStop=v!=null&&isFinite(+v);break;}
       sg=sg||(+v>0?1:-1);n++;}
       /* 合併明細因「用完」或「缺日」而停（不是遇到反向／0）：各來源後端用完整資料、檢查交易日算出的天數，
          只要該來源最新日＝合併明細最新日、方向相同且更長，就採用（FinMind 明細只回最近 10 筆；Codex #295 第 4、5 輪） */

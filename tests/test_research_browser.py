@@ -56,7 +56,20 @@ const { chromium } = require('playwright');
     for (let k = 0; k < 50; k++) { const t = (document.getElementById('v5-stf') || {}).textContent || ''; if (t.includes('7 日')) break; await new Promise(r => setTimeout(r, 100)); }
     const after = (document.getElementById('v5-stf') || {}).textContent || null;
     window.fetch = of;
-    return { err, before, after };
+    // 第二組：20 個連續交易日都買超 → 頁首 20 日、總覽風險卡「外資連續買超 20 日」、系統評分出現（與 v5Score 一致）
+    const td20 = []; { const t = new Date('2026-11-03T00:00:00Z'); while (td20.length < 20) { if (t.getUTCDay() % 6) td20.push(t.toISOString().slice(0, 10)); t.setUTCDate(t.getUTCDate() + 1); } }
+    window.fetch = (u, o) => String(u).includes('/api/finmind/stock/') ? new Promise(() => {}) : of(u, o);
+    el.remove();                                                   // 兩次渲染的頁首 id 相同，先移除第一組
+    const el2 = document.createElement('div'); document.body.appendChild(el2);
+    let err2 = null;
+    try { v5Render(el2, { code: '2317', ticker: '2317.TW', info: { code: '2317', name: '鴻海', close: 200, quote_date: td20[19] },
+      ohlcv: { dates: [], closes: [], opens: [], highs: [], lows: [], volumes: [] }, trading_days: td20,
+      inst: { days: td20.map(d => ({ date: d, foreign: 9, trust: 4, dealer: 1, total: 14 })) } }); } catch (e) { err2 = String(e); }
+    const tag20 = (document.getElementById('v5-stf') || {}).textContent || '';
+    const sc = (typeof v5Score === 'function') ? v5Score() : null;
+    const hd = document.getElementById('v5-hd-score');
+    window.fetch = of;
+    return { err, before, after, err2, tag20, chip: sc && sc.chip, tot: sc && sc.tot, hdText: hd ? hd.textContent : null, hdHidden: hd ? hd.hidden : null, body2: el2.textContent };
   });
   out.pageErrors = errs;
   console.log(JSON.stringify(out));
@@ -85,3 +98,7 @@ def test_v5_render_header_streak_updates_after_finmind(server):
     assert not o["pageErrors"], o["pageErrors"]
     assert "外資連買 4 日" in o["before"] and "投信連買 4 日" in o["before"]   # 4 筆也顯示
     assert "外資連買 7 日" in o["after"] and "投信連買 7 日" in o["after"]     # FinMind 補上前 3 日後更新
+    assert o["err2"] is None, o["err2"]
+    assert "外資連買 20 日" in o["tag20"] and "外資連續買超" in o["body2"] and "20 日" in o["body2"]
+    if o["tot"] is not None:                                                # 頁首評分與 v5Score 一致
+        assert not o["hdHidden"] and str(o["tot"]) in (o["hdText"] or "")
