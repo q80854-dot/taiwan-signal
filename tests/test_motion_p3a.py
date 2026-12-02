@@ -55,4 +55,7 @@ def test_quote_flash_keyframes_ready_under_no_preference():
 def test_only_oneshot_raf():
     s = _dash()
     # 禁止清單：不得有連續 rAF 迴圈——全檔 requestAnimationFrame 僅 1 處且為一次性 layout 修正
-    assert s.count("requestAnimationFrame") == 1
+    # 2026-12-02：另允許裝置自適應的「一次性重算節流」（resize／轉向時合併成下一幀重算一次，不會自我重排程）
+    assert s.count("requestAnimationFrame") == 2
+    i = s.index("function sched(){if(q)return;q=requestAnimationFrame(function(){q=0;geo();")
+    assert "sched()" not in s[i + 60:i + 200]                       # 回呼內不會再呼叫自己（不是迴圈）

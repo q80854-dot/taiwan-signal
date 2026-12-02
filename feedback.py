@@ -49,7 +49,9 @@ def _now() -> str:
 def _clean_ctx(c) -> str:
     c = c if isinstance(c, dict) else {}
     out = {"ua": str(c.get("ua", ""))[:200], "version": str(c.get("version", ""))[:20],
-           "theme": str(c.get("theme", ""))[:10], "mode": str(c.get("mode", ""))[:10]}
+           "theme": str(c.get("theme", ""))[:10], "mode": str(c.get("mode", ""))[:10],
+           # ★ 2026-12-02：附上「裝置與顯示資訊」（系統／瀏覽器推測、版面、畫面大小、安全區），方便重現；只存文字、限長
+           "dev": str(c.get("dev", ""))[:600]}
     for k in ("vw", "vh"):
         try:
             out[k] = max(0, min(10000, int(c.get(k) or 0)))

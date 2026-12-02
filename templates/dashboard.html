@@ -13,6 +13,41 @@
 /* 2026-11-11 P2-A B01：資訊密度偏好（compact/舒適），只存本機、不影響任何模型參數 */
 try{if(localStorage.getItem('dashDensity')==='compact')document.documentElement.classList.add('density-compact');}catch(e2){}
 }catch(e){document.documentElement.setAttribute('data-theme','dark')}})();</script>
+<script>/* ★ 2026-12-02 裝置自動適應（Codex 規劃 A1／A2，docs/research/codex/codex_20261202_device_human_v1_answer.md）：
+   第一次繪製前就決定版面，之後轉向、分割視窗、縮放、折疊機開合時即時重算。
+   · 手動選過「手機版／電腦版」者一律照手動（原本要等主程式載入才套用，會閃一下）；
+   · 自動模式：寬度 ≤640px 由 CSS 處理；另外「觸控為主、橫放、可用高度 <500px」（手機橫放）也用手機版（原本會跳成電腦版）；
+   · 平板（觸控、寬度 >640px）維持寬版排版，但觸控目標放大（見 #ux-layfix 的 pointer:coarse 規則）；
+   · 系統／瀏覽器只用於「裝置與顯示資訊」與回報，版面判斷看實際可用空間與輸入方式，不看型號。 */
+(function(){var d=document.documentElement,n=navigator,ua=n.userAgent||'',vm=null;
+try{vm=localStorage.getItem('dashViewMode');}catch(e){}
+if(vm==='mobile')d.classList.add('force-mobile');else if(vm==='desktop')d.classList.add('force-desktop');
+var touch=(n.maxTouchPoints||0)>1||(function(){try{return matchMedia('(pointer:coarse)').matches;}catch(e){return false;}})(),plat=((n.userAgentData&&n.userAgentData.platform)||n.platform||'');
+var os=/iPhone|iPod/.test(ua)?'ios':(/iPad/.test(ua)||((/Mac/.test(plat)||/Macintosh/.test(ua))&&touch))?'ipados':/Android/.test(ua)?'android':(/Win/.test(plat)||/Windows/.test(ua))?'windows':(/Mac/.test(plat)||/Macintosh/.test(ua))?'mac':/CrOS/.test(ua)?'chromeos':/Linux/.test(plat)?'linux':'other';
+var br=/SamsungBrowser/.test(ua)?'samsung':/Edg\//.test(ua)?'edge':/CriOS|Chrome\//.test(ua)?'chrome':/FxiOS|Firefox\//.test(ua)?'firefox':/Safari\//.test(ua)?'safari':'other';
+d.classList.add('os-'+os);
+var mm=function(q){try{return matchMedia(q).matches;}catch(e){return false;}};
+var dev=window.__dev={os:os,br:br,manual:(vm==='mobile'||vm==='desktop')?vm:''};
+function geo(){
+  var w=window.innerWidth,h=window.innerHeight,coarse=mm('(pointer:coarse)')||(!mm('(hover:hover)')&&touch);
+  var land=w>h,shortLand=coarse&&land&&h<500&&w<=1100;
+  if(!dev.manual){
+    if(shortLand&&!d.classList.contains('force-mobile')){d.classList.add('force-mobile');d.setAttribute('data-auto-mobile','1');}
+    else if(!shortLand&&d.getAttribute('data-auto-mobile')){d.classList.remove('force-mobile');d.removeAttribute('data-auto-mobile');}
+  }
+  var mode=d.classList.contains('force-mobile')?'mobile':d.classList.contains('force-desktop')?'desktop':(w<=640?'mobile':(coarse&&w<=1100?'tablet':'desktop'));
+  d.setAttribute('data-layout',mode);
+  d.classList.toggle('touch-ui',!!coarse);
+  dev.w=w;dev.h=h;dev.dpr=window.devicePixelRatio||1;dev.coarse=!!coarse;dev.land=land;dev.layout=mode;
+  dev.display=mm('(display-mode: fullscreen)')?'fullscreen':(mm('(display-mode: standalone)')||n.standalone===true)?'app':mm('(display-mode: minimal-ui)')?'minimal-ui':'browser';
+}
+geo();window.__devGeo=geo;
+var q=0;function sched(){if(q)return;q=requestAnimationFrame(function(){q=0;geo();try{if(window.updateViewToggleBtn)updateViewToggleBtn();}catch(e){}});}
+window.addEventListener('resize',sched);window.addEventListener('orientationchange',sched);
+try{if(screen.orientation)screen.orientation.addEventListener('change',sched);}catch(e){}
+try{if(window.visualViewport)visualViewport.addEventListener('resize',sched);}catch(e){}
+['(pointer:coarse)','(display-mode: standalone)','(display-mode: fullscreen)'].forEach(function(qs){try{var m=matchMedia(qs);(m.addEventListener?m.addEventListener('change',sched):m.addListener(sched));}catch(e){}});
+})();</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b1f3a'/%3E%3Cpath d='M6 22l6-8 5 5 9-12' stroke='%23e5484d' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js" integrity="sha512-ZwR1/gSZM3ai6vCdI+LVF1zSq/5HznD3ZSTk7kajkaj4D292NLuduDCO1c/NT8Id+jE58KYLKT7hXnbtryGmMg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <style>
@@ -3490,6 +3525,7 @@ html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
         <button onclick="guideTab('terms')">名詞說明</button>
         <button onclick="guideTab('faq')">常見問題</button>
         <button onclick="guideTab('log')">更新紀錄</button>
+        <button onclick="guideTab('device');devInfoRender()">裝置資訊</button>
       </div>
 
       <div class="guide-sec on" id="guide-start">
@@ -3543,6 +3579,11 @@ html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
         </div></div>
       </div>
 
+      <div class="guide-sec" id="guide-device">
+        <div class="note-box"><b>裝置與顯示資訊</b>（網站自動偵測，用來調整版面；回報問題時附上這段能幫我們更快找到原因）</div>
+        <div id="dev-info" style="font-variant-numeric:tabular-nums;line-height:1.9;margin:10px 0"></div>
+        <button type="button" class="btn" onclick="devInfoCopy(this)">複製這段資訊</button>
+      </div>
       <div class="guide-sec" id="guide-log">
         <div class="panel"><div class="panel-body">
           <p><b>2026-11-04（組合級回測）</b></p>
@@ -7763,14 +7804,36 @@ function updateViewToggleBtn(){
 }
 function applyForcedMode(mode){
   const html=document.documentElement;
-  html.classList.remove('force-mobile','force-desktop');
+  html.classList.remove('force-mobile','force-desktop');html.removeAttribute('data-auto-mobile');
   if(mode)html.classList.add(mode==='mobile'?'force-mobile':'force-desktop');
   updateViewToggleBtn();
   try{
     if(mode)localStorage.setItem('dashViewMode',mode);
     else localStorage.removeItem('dashViewMode');
   }catch(e){/* 私密瀏覽模式等情況下 localStorage 可能不可用，不影響切換本身 */}
+  try{if(window.__dev){window.__dev.manual=mode||'';}if(window.__devGeo)window.__devGeo();}catch(e){}   /* 2026-12-02：同步頁首的版面判斷 */
 }
+/* ★ 2026-12-02 裝置自動適應：顯示目前偵測結果（系統／瀏覽器只是推測，版面依實際可用空間決定） */
+const DEV_ZH={os:{ios:'iPhone（iOS）',ipados:'iPad（iPadOS）',android:'Android',windows:'Windows',mac:'Mac',chromeos:'ChromeOS',linux:'Linux',other:'無法確認'},
+  br:{safari:'Safari',chrome:'Chrome',edge:'Edge',firefox:'Firefox',samsung:'三星瀏覽器',other:'無法確認'},
+  layout:{mobile:'手機版',tablet:'平板版（寬版＋觸控）',desktop:'電腦版'},display:{browser:'一般瀏覽器',app:'主畫面 App 模式',fullscreen:'全螢幕',['minimal-ui']:'精簡瀏覽器'}};
+function devSafeArea(){
+  try{const p=document.createElement('div');p.style.cssText='position:fixed;left:0;top:0;visibility:hidden;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
+    document.body.appendChild(p);const c=getComputedStyle(p),v=[c.paddingTop,c.paddingRight,c.paddingBottom,c.paddingLeft].map(x=>Math.round(parseFloat(x)||0));p.remove();return v;}catch(e){return [0,0,0,0];}
+}
+function devInfoLines(){
+  try{window.__devGeo&&window.__devGeo();}catch(e){}
+  const d=window.__dev||{},sa=devSafeArea();
+  return [['系統（推測）',DEV_ZH.os[d.os]||d.os||'—'],['瀏覽器（推測）',DEV_ZH.br[d.br]||d.br||'—'],
+    ['目前版面',(DEV_ZH.layout[d.layout]||d.layout||'—')+(d.manual?'（手動指定）':'（自動）')],
+    ['可用畫面',`${d.w||'—'} × ${d.h||'—'}（${d.land?'橫放':'直放'}）`],['像素密度',d.dpr?('×'+(+d.dpr).toFixed(2)):'—'],
+    ['操作方式',d.coarse?'觸控為主':'滑鼠／觸控板為主'],['開啟方式',DEV_ZH.display[d.display]||d.display||'—'],
+    ['螢幕安全區（上／右／下／左）',sa.join(' / ')+' px'],['佈景',document.documentElement.getAttribute('data-theme')==='dark'?'深色':'淺色']];
+}
+function devInfoRender(){const el=document.getElementById('dev-info');if(!el)return;el.innerHTML=devInfoLines().map(([k,v])=>`<div><span style="color:var(--t3)">${escH(k)}：</span><b>${escH(v)}</b></div>`).join('');}
+function devInfoCopy(btn){const t=devInfoLines().map(([k,v])=>k+'：'+v).join('\n')+'\n'+navigator.userAgent;
+  const ok=()=>{try{toast('已複製裝置資訊');}catch(e){}};
+  try{navigator.clipboard.writeText(t).then(ok,()=>{prompt('請手動複製：',t);});}catch(e){try{prompt('請手動複製：',t);}catch(e2){}}}
 function guideTab(k){
   document.querySelectorAll('#guide-tabs button').forEach(b=>b.classList.toggle('on',(b.getAttribute('onclick')||'').includes("'"+k+"'")));
   document.querySelectorAll('.guide-sec').forEach(s=>s.classList.toggle('on',s.id==='guide-'+k));
@@ -9877,7 +9940,7 @@ async function fbSubmit(ev){
   const btn=document.getElementById('fb-btn');btn.disabled=true;btn.textContent='送出中…';
   try{
     const r=await fetch('/api/my/feedback',{method:'POST',headers:TS_H,body:JSON.stringify({category:cat,message:msg,page:window._fbFrom||'',
-      ctx:{ua:navigator.userAgent,vw:window.innerWidth,vh:window.innerHeight,theme:document.documentElement.getAttribute('data-theme')||'',mode:document.documentElement.classList.contains('force-mobile')?'mobile':''}})});
+      ctx:{ua:navigator.userAgent,vw:window.innerWidth,vh:window.innerHeight,theme:document.documentElement.getAttribute('data-theme')||'',mode:document.documentElement.classList.contains('force-mobile')?'mobile':'',dev:(()=>{try{return devInfoLines().map(([k,v])=>k+'：'+v).join('；');}catch(e){return '';}})()}})});
     const j=await r.json().catch(()=>({}));
     if(!r.ok){toast(j.error||'送出失敗');return;}
     document.getElementById('fb-msg').value='';setEl('fb-cnt','0 / 2000');setEl('fb-msg-st','已送出，感謝你的回報！');toast('已送出回報');fbLoadMine();
