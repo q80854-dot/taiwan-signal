@@ -62,6 +62,38 @@ def _correlation_group_key(sector: str, ticker: str = "") -> str:
 _BASE_MIN_SCORE = THRESH["min_score"]
 
 
+_ORPHANS = set()            # ★ 2026-12-02 Codex 實作規劃 P1：逾時後仍在背景跑的工作（觀測用，決定要不要加在途上限）
+_ORPHANS_LOCK = threading.Lock()
+_ORPHAN_PEAK = {"n": 0}
+
+
+def _track_orphan(fut):
+    with _ORPHANS_LOCK:
+        _ORPHANS.add(fut)
+        _ORPHAN_PEAK["n"] = max(_ORPHAN_PEAK["n"], len(_ORPHANS))
+
+    def _done(f):
+        with _ORPHANS_LOCK:
+            _ORPHANS.discard(f)
+    fut.add_done_callback(_done)
+
+
+def resource_snapshot() -> Dict:
+    """執行緒數、逾時仍在跑的工作數（含峰值）、常駐記憶體 MB。只讀，失敗回 None 欄位。"""
+    rss = None
+    try:
+        with open("/proc/self/status") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    rss = round(int(line.split()[1]) / 1024)
+                    break
+    except Exception:
+        pass
+    with _ORPHANS_LOCK:
+        n = len(_ORPHANS)
+    return {"threads": threading.active_count(), "orphans_alive": n, "orphans_peak": _ORPHAN_PEAK["n"], "rss_mb": rss}
+
+
 LEASE_TTL_SEC = 180
 LEASE_RENEW_SEC = 60
 
@@ -1149,6 +1181,14 @@ class TWScanEngine:
         except Exception as e:
             logger.warning(f"策略 shadow 結算失敗（不影響掃描）: {e}")
 
+        try:
+            _rs = resource_snapshot()
+            stats["resources"] = _rs
+            logger.info("掃描資源觀測 " + " ".join(f"{k}={v}" for k, v in _rs.items()))
+            with _ORPHANS_LOCK:
+                _ORPHAN_PEAK["n"] = len(_ORPHANS)        # 峰值以「每次掃描」為單位重新起算
+        except Exception:
+            pass
         logger.info(
             f"═══ 掃描完成 ═══\n"
             f"  掃描：{scanned_count} 檔（錯誤：{error_count}）\n"
@@ -1680,7 +1720,11 @@ class TWScanEngine:
         executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         try:
             future = executor.submit(fn, *args, **kwargs)
-            return future.result(timeout=timeout_sec)
+            try:
+                return future.result(timeout=timeout_sec)
+            except concurrent.futures.TimeoutError:
+                _track_orphan(future)
+                raise
         finally:
             executor.shutdown(wait=False)
 
@@ -1695,6 +1739,7 @@ class TWScanEngine:
             try:
                 return future.result(timeout=self._SCAN_SINGLE_TIMEOUT_SEC)
             except concurrent.futures.TimeoutError:
+                _track_orphan(future)
                 late = getattr(self, "_late_futs", None)
                 if late is not None:
                     late[ticker] = future
