@@ -730,7 +730,10 @@ def viewer_is_owner() -> bool:
             # ★ 資安（2026-11-28）：正式環境登入設定意外遺失時 fail-closed（不把「沒設定」當成「所有人都是站主」）。
             if login_misconfigured_in_prod():
                 return False
-            return os.environ.get("OWNER_FAIL_OPEN", "1").strip() != "0"
+            # ★ 2026-12-02 Codex 審查 [27]：正式環境（Render）預設改為 fail-closed——刻意關登入（REQUIRE_LOGIN=0）時
+            # 不再把所有訪客當站主；要單人模式必須明確設 OWNER_FAIL_OPEN=1。本機研究環境維持原本預設（視為站主）。
+            default = "0" if _in_production() else "1"
+            return os.environ.get("OWNER_FAIL_OPEN", default).strip() != "0"
         return is_owner(current_member())
     except Exception:
         return False

@@ -267,7 +267,7 @@ def job_daily_scan(force=False):
         except Exception as _e:
             logger.warning(f"掃描前官方日 K 檢查失敗：{_e}")
         from scanner import scanner
-        scanner.run_daily_scan()
+        scanner.run_daily_scan(manual=bool(force))
         try:
             import data_fetcher as _df
             logger.info(f"掃描完成｜官方日 K 套用統計：{_df._obar_stats}")
@@ -1697,6 +1697,50 @@ def healthz():
         pass
     return jsonify({"ok": True, "t": int(_time.time()),
                     "commit": (_os.environ.get("RENDER_GIT_COMMIT") or "")[:12] or None, "config_version": _cfg})
+
+
+_HEARTBEAT_SCHED_STALE_MIN = 130     # 健檢每小時 :17 跑一次；超過 2 小時 10 分沒跑＝排程器停了
+_HEARTBEAT_FINAL_DUE = (9, 0)        # 08:20 定案、08:55 備援；09:00 仍沒有完成標記＝今天正式定案沒完成
+
+
+@app.route("/api/public/heartbeat")
+def public_heartbeat():
+    """★ 2026-12-02 Codex 審查 [05][06]：給站外監測（UptimeRobot 等）用的「今天該做的事有沒有做完」。
+    /healthz 只代表程序活著；程序活著但排程器停了、或 08:20 正式定案沒完成時，/healthz 仍是 200，站內告警也可能發不出去。
+    這裡回 200＝正常；503＝需要處理（problems 列出原因代碼）。只回狀態，不含任何訊號內容、持倉或個資。"""
+    from state_store import store
+    problems = []
+    now = datetime.now(TZ_TAIPEI)
+    today = now.strftime("%Y-%m-%d")
+    hw = store.get_meta(_HEALTH_WATCH_KEY) or {}
+    age_min = None
+    try:
+        age_min = round((datetime.now(timezone.utc) - datetime.fromisoformat(hw.get("checked_at"))).total_seconds() / 60)
+    except Exception:
+        pass
+    if age_min is None or age_min > _HEARTBEAT_SCHED_STALE_MIN:
+        problems.append("scheduler_stale")          # 程序活著、排程沒在跑
+    if hw.get("verdict") == "fail":
+        problems.append("health_fail")              # 站內健檢異常（Telegram 也壞掉時，這是第二條通知管道）
+    trading = None
+    final = None
+    try:
+        import freshness
+        trading = freshness.is_trading_day(now)
+    except Exception:
+        pass
+    if trading:
+        try:
+            final = store.get_meta(f"consensus_done:{today}") or store.get_meta(f"scan_slot_done:{today}:0820")
+        except Exception:
+            final = None
+        if (now.hour, now.minute) >= _HEARTBEAT_FINAL_DUE and not final:
+            problems.append("finalize_missing")     # 今天 08:20 正式定案（含 08:55 備援）沒完成
+    body = {"ok": not problems, "problems": problems, "at": now.isoformat(timespec="seconds"),
+            "trading_day": trading, "scheduler_checked_min_ago": age_min, "health_verdict": hw.get("verdict"),
+            "finalize_done_today": (bool(final) if trading else None),
+            "finalize_mode": (final or {}).get("mode") if isinstance(final, dict) else None}
+    return jsonify(body), (503 if problems else 200)
 
 
 @app.route("/manifest.webmanifest")

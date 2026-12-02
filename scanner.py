@@ -62,6 +62,62 @@ def _correlation_group_key(sector: str, ticker: str = "") -> str:
 _BASE_MIN_SCORE = THRESH["min_score"]
 
 
+LEASE_TTL_SEC = 180
+LEASE_RENEW_SEC = 60
+
+
+def _instance_id() -> str:
+    import os
+    import socket
+    return f"{os.environ.get('RENDER_INSTANCE_ID') or socket.gethostname()}:{os.getpid()}"
+
+
+class _RunLease:
+    """★ 2026-12-02 Codex 審查 [01]：跨實例執行權。同一個掃描時段（日期＋時段）同時只有一台能跑；
+    持有期間背景每 60 秒續約，程序被砍掉時 3 分鐘後失效，讓看門狗／補跑接手。
+    寫入正式訊號前再確認一次仍是持有者（fence），避免租約被接手後舊的那台還寫入、推播。"""
+
+    def __init__(self, key: str):
+        import uuid
+        self.key = key
+        self.holder = f"{_instance_id()}:{uuid.uuid4().hex[:8]}"
+        self.lost = False
+        self._stop = threading.Event()
+        self._t = None
+
+    def acquire(self) -> bool:
+        from state_store import store
+        if not store.acquire_lease(self.key, self.holder, LEASE_TTL_SEC):
+            return False
+        self._t = threading.Thread(target=self._loop, daemon=True, name=f"lease-{self.key}")
+        self._t.start()
+        return True
+
+    def _loop(self):
+        from state_store import store
+        while not self._stop.wait(LEASE_RENEW_SEC):
+            if not store.renew_lease(self.key, self.holder, LEASE_TTL_SEC):
+                self.lost = True
+                logger.error(f"執行權 {self.key} 已被其他實例接手（本機續約失敗）")
+                return
+
+    def still_held(self) -> bool:
+        if self.lost:
+            return False
+        from state_store import store
+        ok = store.renew_lease(self.key, self.holder, LEASE_TTL_SEC)
+        self.lost = not ok
+        return ok
+
+    def release(self):
+        self._stop.set()
+        try:
+            from state_store import store
+            store.release_lease(self.key, self.holder)
+        except Exception:
+            pass
+
+
 class TWScanEngine:
 
     def __init__(self):
@@ -148,18 +204,60 @@ class TWScanEngine:
     def _is_addon(self) -> bool:
         return self._mode in ("premarket", "addon")
 
-    def run_daily_scan(self, mode: str = "close", slot: Optional[str] = None) -> Optional[Dict]:
+    _lease: Optional[_RunLease] = None
+
+    def run_daily_scan(self, mode: str = "close", slot: Optional[str] = None, manual: bool = False) -> Optional[Dict]:
+        """manual＝站主手動「立即掃描」：不因「今天這個時段已完成」而跳過，但仍要取得跨實例執行權。"""
         if not self._scan_lock.acquire(blocking=False):
             logger.warning("run_daily_scan: 已有掃描正在進行中，本次觸發跳過")
             return None
+        lease = None
         try:
-            self._mode = mode if mode in ("close", "premarket", "addon") else "close"
-            self._slot = slot or {"close": "1630", "premarket": "0820"}.get(self._mode, "addon")
+            mode = mode if mode in ("close", "premarket", "addon") else "close"
+            slot_r = slot or {"close": "1630", "premarket": "0820"}.get(mode, "addon")
+            today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+            try:
+                from state_store import store
+                if not manual and store.get_meta(f"scan_slot_done:{today}:{slot_r}"):
+                    logger.warning(f"run_daily_scan: {today} {slot_r} 已完成（可能由另一個實例執行），本次排程觸發跳過")
+                    return None
+            except Exception as e:
+                logger.warning(f"run_daily_scan: 讀取時段完成標記失敗（{e}），照常執行")
+            lease = _RunLease(f"scan:{today}:{slot_r}")
+            if not lease.acquire():
+                logger.warning(f"run_daily_scan: {today} {slot_r} 已由另一個實例執行中（部署交接期間），本次跳過")
+                lease = None
+                return None
+            self._lease = lease
+            self._mode, self._slot = mode, slot_r
             return self._run_daily_scan_impl()
         finally:
             self._mode = "close"
             self._slot = "1630"
+            self._lease = None
+            if lease:
+                lease.release()
             self._scan_lock.release()
+
+    def _lease_fence(self, where: str) -> bool:
+        """寫入正式訊號前確認仍持有執行權、且正式環境確實接著 Postgres；任一不成立本次不寫、不推，並告警。"""
+        try:
+            from state_store import prod_db_misconfigured
+            bad_db = prod_db_misconfigured()
+        except Exception:
+            bad_db = False
+        lease = self._lease
+        if not bad_db and (lease is None or lease.still_held()):
+            return True
+        msg = (f"🛑 {where}：正式環境沒有設定 DATABASE_URL（退回本機 SQLite），本次不寫入、不推播正式訊號" if bad_db else
+               f"🛑 {where}：本機已失去執行權（另一個實例接手），本次不寫入、不推播正式訊號，避免重複")
+        logger.error(msg)
+        try:
+            from telegram_bot import send_alert
+            send_alert(msg, "warning")
+        except Exception:
+            pass
+        return False
 
     # ───────── 交易時段（同一個進場日的 5 次掃描共用上限與「已推過」清單）─────────
     @staticmethod
@@ -899,6 +997,9 @@ class TWScanEngine:
                 f"本次只取分數最高的 {len(final_signals)} 檔，其餘留到下次未平倉數降低後再掃"
             )
 
+        # ★ 2026-12-02 Codex 實作規劃：執行權確認要在 shadow.mark_sent 之前，否則失去執行權時影子資料仍被標成「已發」
+        if not self._lease_fence(f"{self._slot} 掃描"):
+            final_signals = []
         try:
             import shadow
             shadow.mark_sent([x.get("ticker") for x in final_signals], bar_date=self._exp_bar_date)
@@ -956,6 +1057,8 @@ class TWScanEngine:
             except Exception as e:
                 logger.warning(f"寫回 last_scan_at 失敗（不影響本次掃描結果）: {e}")
 
+        if final_signals and not self._lease_fence(f"{self._slot} 掃描（寫入前）"):
+            final_signals = []
         final_signals = self._persist_final_signals(final_signals)
         self._sel_mark(final_signals, "db_unsaved")
         self._sel_flush(run_id, _target, filtered)
@@ -1074,6 +1177,18 @@ class TWScanEngine:
         if not self._scan_lock.acquire(blocking=False):
             logger.warning("08:20 定案備援：掃描仍在進行中，交由該掃描完成定案")
             return None
+        today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+        lease = _RunLease(f"scan:{today}:{C.get('final_slot', '0820')}")   # 與 08:20 掃描同一把：兩者不會同時定案
+        if not lease.acquire():
+            self._scan_lock.release()
+            logger.warning("08:20 定案備援：另一個實例正在執行 08:20 掃描或備援，交由它完成")
+            return None
+        self._lease = lease
+        if store.get_meta(f"consensus_done:{target}"):          # 取得執行權後再確認一次（可能剛被另一台完成）
+            self._lease = None
+            lease.release()
+            self._scan_lock.release()
+            return None
         try:
             self._mode, self._slot = "addon", C.get("final_slot", "0820")
             src, cands = None, None
@@ -1108,6 +1223,8 @@ class TWScanEngine:
             run_id = f"fb{src}-{datetime.now(timezone(timedelta(hours=8))).strftime('%Y%m%d-%H%M%S')}"
             for x in final:
                 x["scan_run_id"], x["scan_slot"], x["target_session"] = run_id, f"fallback_{src}", target
+            if not self._lease_fence("08:20 定案備援"):
+                return {"ok": False, "reason": "lease_lost"}
             final = self._persist_final_signals(final)
             if not sess.get("_read_error"):
                 for x in final:
@@ -1129,6 +1246,8 @@ class TWScanEngine:
             return {"ok": False, "reason": str(e)[:120]}
         finally:
             self._mode, self._slot = "close", "1630"
+            self._lease = None
+            lease.release()
             self._scan_lock.release()
 
     @staticmethod

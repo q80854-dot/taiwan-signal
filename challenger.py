@@ -295,13 +295,42 @@ def _boot_ci(groups, n=2000, seed=11):
     return round(ms[int(0.025 * n)], 3), round(ms[int(0.975 * n)], 3)
 
 
+def _paired_diff_ci(mine: dict, champ: dict, n=2000, seed=13):
+    """★ 2026-12-02 Codex 審查 [23][26]：同一批訊號日的配對差值。每天先算「挑戰者當日平均 − 現有策略當日平均」，
+    再以訊號日重抽（兩策略同一組日期一起抽），估計等權日平均差與 95% 區間。少於 2 個共同日回 None。"""
+    import random
+    days = sorted(set(mine) & set(champ))
+    if len(days) < 2:
+        return None
+    diffs = [sum(mine[d]) / len(mine[d]) - sum(champ[d]) / len(champ[d]) for d in days]
+    rnd = random.Random(seed)
+    ms = sorted(sum(rnd.choice(diffs) for _ in diffs) / len(diffs) for _ in range(n))
+    return {"days": len(days), "mean_diff_r": round(sum(diffs) / len(diffs), 3),
+            "ci95": [round(ms[int(0.025 * n)], 3), round(ms[int(0.975 * n)], 3)],
+            "estimand": "等權訊號日平均淨 R 差（挑戰者 − 現有策略）"}
+
+
+def _stats(rs, by_c):
+    fin = [r for r in rs if r["status"] == "closed" and r["champion_r"] is not None]
+    g = {}
+    for r in fin:
+        g.setdefault(r["bar_date"], []).append(float(r["champion_r"]))
+    common = sorted(set(g) & set(by_c))
+    gc = {d: by_c[d] for d in common}
+    ch_n = sum(len(v) for v in gc.values())
+    my_c = [x for d in common for x in g[d]]
+    return fin, g, common, gc, ch_n, my_c
+
+
 def summary(strategy=None) -> dict:
     """每個挑戰者策略 vs 現有策略（影子 candidate）在「同一批訊號日」的已定案淨 R 比較。
-    信賴區間以訊號日為叢集拔靴（同一天的訊號高度相關，不能當獨立樣本）。"""
+    信賴區間以訊號日為叢集拔靴（同一天的訊號高度相關，不能當獨立樣本）。
+    ★ 2026-12-02 Codex 審查 [25][26]：依 model_version 分開統計（混合版本的數字沒有前瞻驗證意義）；
+    驗收樣本以「兩邊都已定案的共同訊號日」計，並附配對差值；sample_ready 只代表樣本量夠、可以開始審查，不代表可以替換。"""
     ensure_table()
     from state_store import store
     with store._conn() as conn:
-        q = "SELECT strategy, bar_date, direction, champion_r, status FROM challenger_signals"
+        q = "SELECT strategy, model_version, bar_date, direction, champion_r, status FROM challenger_signals"
         rows = [dict(x) for x in conn.execute(q + (" WHERE strategy=?" if strategy else ""),
                                               ((strategy,) if strategy else ())).fetchall()]
         champ = [dict(x) for x in conn.execute(
@@ -313,15 +342,20 @@ def summary(strategy=None) -> dict:
     out = {}
     for s in sorted({r["strategy"] for r in rows}):
         rs = [r for r in rows if r["strategy"] == s]
-        fin = [r for r in rs if r["status"] == "closed" and r["champion_r"] is not None]
+        fin, g, common, gc, ch_n, my_c = _stats(rs, by_c)
         days = sorted({r["bar_date"] for r in rs})
-        g = {}
-        for r in fin:
-            g.setdefault(r["bar_date"], []).append(float(r["champion_r"]))
-        common = sorted(set(g) & set(by_c))
-        gc = {d: by_c[d] for d in common}
-        ch_n = sum(len(v) for v in gc.values())
-        my_c = [x for d in common for x in g[d]]
+        versions = sorted({r.get("model_version") or "" for r in rs})
+        by_version = {}
+        for v in versions:
+            vr = [r for r in rs if (r.get("model_version") or "") == v]
+            vfin, vg, vcommon, _gc, _n, _my = _stats(vr, by_c)
+            by_version[v] = {"rows": len(vr), "closed": len(vfin), "signal_days": len({r["bar_date"] for r in vr}),
+                             "first_day": min(r["bar_date"] for r in vr), "last_day": max(r["bar_date"] for r in vr),
+                             "avg_r": round(sum(float(r["champion_r"]) for r in vfin) / len(vfin), 3) if vfin else None,
+                             "common_days": len(vcommon), "paired_diff": _paired_diff_ci(vg, by_c)}
+        latest_v = max(versions, key=lambda v: by_version[v]["last_day"]) if versions else None
+        lv = by_version.get(latest_v) or {}
+        sample_ready = (lv.get("common_days") or 0) >= 60 and (lv.get("closed") or 0) >= 300
         out[s] = {
             "signal_days": len(days), "rows": len(rs), "closed": len(fin),
             "pending": sum(r["status"] == "pending" for r in rs),
@@ -333,8 +367,13 @@ def summary(strategy=None) -> dict:
                           "challenger_avg_r": round(sum(my_c) / len(my_c), 3) if my_c else None,
                           "champion_avg_r": round(sum(x for v in gc.values() for x in v) / ch_n, 3) if ch_n else None,
                           "champion_rows": ch_n},
-            "promotion_gate": {"min_trading_days": 60, "min_closed": 300,
-                               "ready": len(days) >= 60 and len(fin) >= 300},
+            "versions": versions,
+            "mixed_versions": len(versions) > 1,
+            "by_version": by_version,
+            "promotion_gate": {"min_common_days": 60, "min_closed": 300, "evaluated_version": latest_v,
+                               "sample_ready": sample_ready, "ready": sample_ready,
+                               "note": "只代表最新版本的樣本量達到可以開始審查的下限；替換仍須配對差值區間、帳戶層模擬、"
+                                       "Paper 證據與使用者核准（CHANGE_CONTROL 第四節）"},
         }
     return out
 
