@@ -7491,9 +7491,9 @@ function loginWall(){
         <div><h2 class="lp-h2" id="lp-h-faq">常見問題</h2></div>
         <div class="lp-faq">
           <details><summary>需要付費嗎？</summary><p>目前免費使用，只要用 Google 帳號登入。</p></details>
-          <details><summary>正式訊號是怎麼產生的？</summary><p>例行時段是 16:30、18:30、22:00、06:00 四場預覽掃描，加上 08:20 定案掃描，都套用上面的 8 項檢查；定案時綜合多場結果（未完成時 08:55 嘗試備援定案），再依風險上限算出股數。沒有符合條件的股票，當天就沒有訊號。</p></details>
+          <details><summary>正式訊號是怎麼產生的？</summary><p>16:30、18:30、22:00、06:00 四場預覽掃描產生候選；08:20 定案掃描綜合多場結果，發訊前再檢查風險上限並算出股數（未完成時 08:55 嘗試備援定案）。沒有符合條件的股票，當天就沒有訊號。</p></details>
           <details><summary>資料從哪裡來？多久更新？</summary><p>以臺灣證券交易所、證券櫃檯買賣中心的公開資料為主，收盤資料於當天更新，三大法人與融資融券依官方公布時間更新。每個數字旁都標示資料日期。</p></details>
-          <details><summary>沒有登入可以看到什麼？</summary><p>可以看最近一次掃描每一關剩幾檔、加權指數、研究流程與風控規格。個股、價位與部位試算需要登入。</p></details>
+          <details><summary>沒有登入可以看到什麼？</summary><p>可以看最近一次掃描每一關剩幾檔、加權指數、研究流程與風控規格。個股、價位與個股的部位試算需要登入；本頁的試算器只示範公式。</p></details>
           <details><summary>我的帳號資料怎麼處理？</summary><p>只用 Google 驗證身分，本站不保存你的密碼。詳細內容請看頁尾的「隱私與個資告知」。</p></details>
         </div>
       </div>
@@ -7567,7 +7567,11 @@ function loginWall(){
     const bk=sc.batch&&typeof sc.batch==='object'?sc.batch:null,fin=!!(bk&&bk.final),pre=!!(bk&&!bk.final&&!bk.inferred);   // pre＝明確的預覽場次
     // 最近一次盤前定案（含 08:55 備援；後端只給場次日、方式、檔數）
     const fl=s.final&&typeof s.final==='object'&&isoD(s.final.session)?s.final:null,flN=fl?num(fl.sent):null;
-    const flTxt=fl&&flN!=null?`最近一次盤前定案（${md(fl.session)}${fl.mode==='fallback'?'，08:55 備援定案':''}）：正式訊號 ${fmt(flN,0)} 檔。`:'';
+    const bkLbl=bk&&bk.name?bk.name+(bk.inferred?'（推定）':''):'定案狀態未確認的掃描';   // 頁首、說明共用同一個場次標籤
+    const fnSess=fin&&/^\d{4}-\d{2}-\d{2}/.test(String(sc.date||''))?String(sc.date).slice(0,10):null;    // 漏斗這批若是定案，它的場次日
+    const flNew=!!(fl&&flN!=null&&(!fnSess||fl.session>fnSess));                                        // 獨立的定案結果比漏斗那批新
+    const fnLbl=flNew&&fnSess?`${md(fnSess)} 盤前定案`:'本次盤前定案';
+    const flTxt=flNew?`最近一次盤前定案（${md(fl.session)}${fl.mode==='fallback'?'，08:55 備援定案':''}）：正式訊號 ${fmt(flN,0)} 檔。`:'';
     // 每次重畫先清回初始狀態（避免新舊批次混在一起）
     const bb=$('lp-batch'),fsn=$('lp-fn-sent'),sr=w.querySelector('.lp-fn-row[data-k="sent"] .lp-fn-l span'),mini=$('lp-mini');
     if(bb){bb.hidden=true;bb.textContent='';bb.classList.remove('final');}
@@ -7587,15 +7591,16 @@ function loginWall(){
       const sent=num(sc.sent),found=num(sc.found);
       setT('lp-sig-k',fin?'正式訊號':'本批初步候選');setT('lp-sig-n',(fin?sent:found)==null?'—':fmt(fin?sent:found,0));
       setT('lp-sig-st',fin?'':(pre?'正式訊號待盤前定案':'定案狀態未確認'));
+      if(fin&&flNew){setT('lp-sig-n',fmt(flN,0));setT('lp-sig-st',`${md(fl.session)} ${fl.mode==='fallback'?'08:55 備援定案':'盤前定案'}`);}   // 頁首以較新的定案為準
       setT('lp-fn-note',found==null||(fin&&sent==null)?'本批初步候選及正式訊號數暫未確認，先不顯示，避免和另一批掃描混用。'+flTxt
-        :!fin?`這是${bk&&bk.name?bk.name:'定案狀態未確認的掃描'}：初步候選 ${fmt(found,0)} 檔（尚未排名與檢查風險上限）。正式訊號在盤前定案時，綜合多場掃描產生。`+flTxt
-        :sent>0?`本次盤前定案有 ${fmt(sent,0)} 檔通過全部條件，成為正式訊號；個股、價位與部位試算請登入後查看。`
+        :!fin?`這是${bkLbl}：初步候選 ${fmt(found,0)} 檔（尚未排名與檢查風險上限）。正式訊號在盤前定案時，綜合多場掃描產生。`+flTxt
+        :(sent>0?`${fnLbl}有 ${fmt(sent,0)} 檔通過全部條件，成為正式訊號；個股、價位與部位試算請登入後查看。`
         :found>0?`有 ${fmt(found,0)} 檔初步候選，最後沒有成為正式訊號，本次無正式訊號。`
-        :'本次盤前定案無符合全部條件的正式訊號。');
+        :`${fnLbl}無符合全部條件的正式訊號。`)+flTxt);
       if(mini){
-        if(fin&&sent!=null)mini.innerHTML=`<span class="lp-mini-x">最近一次盤前定案：正式訊號 <b>${fmt(sent,0)}</b> 檔，</span>查看掃描摘要`;
-        else if(!fin&&flN!=null)mini.innerHTML=`<span class="lp-mini-x">最近一次盤前定案（${md(fl.session)}）：正式訊號 <b>${fmt(flN,0)}</b> 檔，</span>查看掃描摘要`;
-        else if(!fin&&found!=null)mini.innerHTML=`<span class="lp-mini-x">最近一次掃描（${bk&&bk.name?bk.name:'定案前'}）：初步候選 <b>${fmt(found,0)}</b> 檔，</span>查看掃描摘要`;}
+        if(flNew)mini.innerHTML=`<span class="lp-mini-x">最近一次盤前定案（${md(fl.session)}${fl.mode==='fallback'?'，備援':''}）：正式訊號 <b>${fmt(flN,0)}</b> 檔，</span>查看掃描摘要`;
+        else if(fin&&sent!=null)mini.innerHTML=`<span class="lp-mini-x">最近一次盤前定案：正式訊號 <b>${fmt(sent,0)}</b> 檔，</span>查看掃描摘要`;
+        else if(!fin&&found!=null)mini.innerHTML=`<span class="lp-mini-x">最近一次掃描（${bkLbl}）：初步候選 <b>${fmt(found,0)}</b> 檔，</span>查看掃描摘要`;}
     }else if(num(sc.universe)===0){
       setT('lp-scan-date','本批掃描池為 0 檔');
       setT('lp-fn-note','這一批的掃描池為 0 檔（當天資料不足），沒有進行篩選。'+flTxt);
@@ -7626,6 +7631,7 @@ function loginWall(){
         if(!s||typeof s!=='object')throw new Error('bad');
         // 後端單一區塊讀取失敗（HTTP 200）：已有畫面時沿用上一次讀到的該區塊，並在卡片上標示
         let stale=false;
+        if(s.final&&s.final.error)s.final=_good?_good.final:null;   // 定案摘要讀取失敗≠沒有定案
         if(_good){
           if(s.scan&&s.scan.error){s.scan=_good.scan;if(s.final==null)s.final=_good.final;stale=true;}
           if(!s.risk||!Object.keys(s.risk).length)s.risk=_good.risk;
@@ -7643,20 +7649,26 @@ function loginWall(){
   // 部位試算器：股數＝單筆風險預算 ÷（進場價 − 停損價），無條件捨去；只在預算比例讀到後計算
   let calcPct=null;
   function calc(){
-    const raw=id=>{const e=$(id);return e?String(e.value).replace(/[,\s]/g,''):'';};
+    // 格式：純數字，或標準千分位（1,234,567）；最多兩位小數。空白、錯置的逗號都不接受
+    const raw=id=>{const e=$(id);return e?String(e.value).trim():'';};
+    const fmtOk=x=>/^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(x);
+    const cents=x=>{const [i,f='']=x.replace(/,/g,'').split('.');return BigInt(i)*100n+BigInt((f+'00').slice(0,2));};   // 字串直接換算成「分」，不經浮點
     const sCap=raw('lp-c-cap'),sIn=raw('lp-c-in'),sSl=raw('lp-c-sl');
-    const pos=x=>/^\d+(\.\d+)?$/.test(x)&&Number(x)>0,d2=x=>/^\d+(\.\d{1,2})?$/.test(x);
-    const cents=x=>{const [i,f='']=x.split('.');return Number(i)*100+Number((f+'00').slice(0,2));};   // 字串直接換算成「分」，不經浮點
-    const capOk=pos(sCap)&&d2(sCap),pxOk=pos(sIn)&&pos(sSl)&&d2(sIn)&&d2(sSl);
-    setT('lp-c-err',!pos(sCap)?'請輸入大於 0 的帳戶資金':!d2(sCap)?'資金最多到小數第二位'
-      :!(pos(sIn)&&pos(sSl))?'請輸入大於 0 的進場價與停損價':!(d2(sIn)&&d2(sSl))?'價格最多到小數第二位'
-      :cents(sSl)>=cents(sIn)?'停損價需低於進場價':'');
-    const budC=capOk&&calcPct!=null?Math.floor(cents(sCap)*calcPct/100+1e-7):NaN;   // 預算（分）；1e-7 分只吸收比例的浮點誤差
-    const psC=pxOk&&cents(sIn)>cents(sSl)?cents(sIn)-cents(sSl):NaN;                 // 每股風險（分），整數
-    setT('lp-c-bud',isFinite(budC)?fmt(budC/100,0)+' 元':'—');setT('lp-c-ps',isFinite(psC)?fmt(psC/100,2)+' 元':'—');
-    let sh=NaN;
-    if(isFinite(budC)&&isFinite(psC)){sh=Math.floor(budC/psC);while((sh+1)*psC<=budC)sh++;while(sh>0&&sh*psC>budC)sh--;}   // 整數除法，校正邊界
-    setT('lp-c-sh',isFinite(sh)?fmt(sh,0)+' 股':'—');
+    const CAP_MAX=100000000000000n,PX_MAX=10000000n;   // 資金上限 1 兆元、價格上限 10 萬元（以分計）
+    const capC=fmtOk(sCap)?cents(sCap):null,inC=fmtOk(sIn)?cents(sIn):null,slC=fmtOk(sSl)?cents(sSl):null;
+    const err=capC==null?'帳戶資金格式不正確（例如 200000 或 200,000，最多兩位小數）':capC<=0n?'請輸入大於 0 的帳戶資金':capC>CAP_MAX?'帳戶資金上限為 1 兆元'
+      :inC==null||slC==null?'價格格式不正確（最多兩位小數）':inC<=0n||slC<=0n?'請輸入大於 0 的進場價與停損價':inC>PX_MAX||slC>PX_MAX?'價格上限為 100,000 元'
+      :slC>=inC?'停損價需低於進場價':'';
+    setT('lp-c-err',err);
+    const capOk=capC!=null&&capC>0n&&capC<=CAP_MAX,pxOk=!err;
+    // 預算（分）＝資金（分）× 比例；比例換成百萬分之一的整數（2% → 20000），BigInt 向下整除，全程不經浮點
+    const bp=calcPct!=null&&isFinite(calcPct)&&calcPct>0?BigInt(Math.round(calcPct*10000)):null;
+    const budC=capOk&&bp!=null?capC*bp/1000000n:null;
+    const psC=pxOk?inC-slC:null;
+    const yuan=(c,dp)=>fmt(Number(c)/100,dp);
+    setT('lp-c-bud',budC!=null?yuan(budC,budC%100n===0n?0:2)+' 元':'—');
+    setT('lp-c-ps',psC!=null?yuan(psC,2)+' 元':'—');
+    setT('lp-c-sh',budC!=null&&psC!=null?fmt(Number(budC/psC),0)+' 股':'—');   // 整數一次向下整除；上限內結果 < 2^53
   }
   ['lp-c-cap','lp-c-in','lp-c-sl'].forEach(id=>{const e=$(id);if(e)e.addEventListener('input',calc);});
   // 漲跌配色即時切換（只影響這一頁的預覽；登入後在「個人設定」可保存）

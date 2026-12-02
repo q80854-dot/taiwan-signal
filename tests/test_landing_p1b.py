@@ -44,7 +44,7 @@ def test_funnel_real_numbers_and_zero_state():
     w = _lw()
     for k in ("universe", "examined", "passed", "found", "sent"):
         assert f"stage('{k}'" in w
-    assert "本次盤前定案無符合全部條件的正式訊號" in w            # 0 檔照實說明
+    assert "無符合全部條件的正式訊號" in w and "本次盤前定案" in w            # 0 檔照實說明
     assert "if(x==='sent'&&!fin)v=null" in w and "setT('lp-fn-sent',pre?'未定案':'未確認')" in w   # 盤後初掃／複掃不把 0 說成「正式訊號 0 檔」
     assert "避免和另一批掃描混用" in w                          # 五個階段必須同一批
     assert "lw-sig" not in w and "lw-blur" not in w and "🔒" not in w   # 不再用鎖頭＋模糊表格
@@ -135,7 +135,7 @@ def test_landing_v5_showcase_sections():
         assert sec in w, sec
     assert w.count('<li><span class="k num">') == 8                            # 8 道關卡
     assert "rs.per_trade_pct" in w and "rs.exdiv_block_days" in w              # 規格表讀系統實際設定
-    assert "Math.floor(budC/psC)" in w and "停損價需低於進場價" in w and "不是交易建議" in w                    # 試算器公式與標示
+    assert "capC*bp/1000000n" in w and "停損價需低於進場價" in w and "不是交易建議" in w                    # 試算器公式與標示
     assert "s.next_scan" in w and "clearInterval(_tk)" in w                    # 倒數用後端排程、頁面移除即停止
     assert "w.setAttribute('data-ud',b.dataset.ud)" in w                       # 漲跌配色即時切換
 
@@ -197,3 +197,18 @@ def test_public_summary_reports_fallback_final(monkeypatch):
     f2 = A._latest_final_public(datetime(2026, 12, 2, 7, 0, tzinfo=tpe))
     assert f2["session"] == "2026-12-01" and f2["mode"] == "final" and f2["sent"] == 0
     assert "2330" not in str(f)                       # 不公開個股
+
+
+def test_public_summary_read_failure_is_error_not_none(monkeypatch):
+    """Codex 複審：資料庫讀取失敗要回 error（前端保留上一份），不能偽裝成「尚無紀錄」或「沒有定案」。"""
+    import app as A
+    from state_store import store
+    monkeypatch.setattr(store, "read_meta", lambda k: ("error", None))
+    j = A.app.test_client().get("/api/public/summary").get_json()
+    assert j["scan"] == {"error": True} and j["final"] == {"error": True}
+    # 稽核讀得到、掃描紀錄讀不到：同樣是 error，不公開只有一半的漏斗
+    monkeypatch.setattr(store, "read_meta", lambda k: ("ok", {"date": "2026-12-02 08:36", "run_id": "r1", "universe": 10,
+                                                                "examined": 9, "passed": 8}) if k == "last_scan_audit" else ("missing", None))
+    monkeypatch.setattr(store, "read_scan_history", lambda n=5: ("error", []))
+    j = A.app.test_client().get("/api/public/summary").get_json()
+    assert j["scan"] == {"error": True} and j["final"] is None

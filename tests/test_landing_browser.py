@@ -1,13 +1,13 @@
 """未登入首頁的瀏覽器行為測試（Codex 12/02 複審要求：用行為而非字串驗證）。
-需要 node 與 playwright（雲端開發環境有；CI 沒有時自動略過）。
-涵蓋：完整批次→無紀錄的重畫不殘留、HTTP 200 部分失敗保留上一份、頁面移除後不再發請求、
-試算器 100.01−100 精度與輸入檢查。"""
+需要 node 與 playwright（雲端開發環境有；CI 沒有時自動略過）。探測與執行都在專案根目錄、
+都以「node 從 stdin 讀腳本」的方式進行，模組解析位置一致。
+涵蓋：舊漏斗＋較新的備援定案、未知場次、HTTP 200 部分失敗保留上一份、完整批次→無紀錄不殘留、
+慢請求不重複發、頁面移除後不再發請求、試算器精度／格式／上限。"""
 import json
 import os
 import shutil
 import socket
 import subprocess
-import tempfile
 import threading
 
 import pytest
@@ -15,60 +15,94 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def _node(script, *args, timeout=240):
+    return subprocess.run(["node", "-", *args], input=script, capture_output=True, text=True, timeout=timeout, cwd=ROOT)
+
+
 def _have_playwright():
     if not shutil.which("node"):
         return False
     try:
-        r = subprocess.run(["node", "-e", "require('playwright')"], capture_output=True, timeout=20)
-        return r.returncode == 0
+        return _node("require('playwright');", timeout=30).returncode == 0
     except Exception:
         return False
 
 
 pytestmark = pytest.mark.skipif(not _have_playwright(), reason="需要 node＋playwright")
 
-_BASE = {"ok": True, "next_scan": {"at": "2099-01-01T00:00:00+08:00", "name": "夜間複掃"},
-         "index": [], "risk": {"per_trade_pct": 2.0, "daily_new_pct": 6.0, "portfolio_hard_cap_pct": 15.0,
-                               "max_positions": 5, "exdiv_block_days": 3}, "final": None}
-FINAL = dict(_BASE, scan={"date": "2026-12-02 08:36", "data_date": "2026-12-01", "universe": 1200, "examined": 1190,
-                          "passed": 1100, "found": 5, "sent": 3, "batch": {"name": "盤前定案", "final": True}})
-NONE = dict(_BASE, scan={"none": True}, risk={})
-ERR = dict(_BASE, scan={"error": True})
+_RISK = {"per_trade_pct": 2.0, "daily_new_pct": 6.0, "portfolio_hard_cap_pct": 15.0, "max_positions": 5, "exdiv_block_days": 3}
+_BASE = {"ok": True, "next_scan": {"at": "2099-01-01T00:00:00+08:00", "name": "夜間複掃"}, "index": [], "risk": _RISK, "final": None}
+_FUN = {"universe": 1200, "examined": 1190, "passed": 1100}
+SC = {
+    # 12/1 08:20 定案 3 檔的漏斗，但 12/2 已有 08:55 備援定案 0 檔
+    "old_final_new_fallback": dict(_BASE, scan=dict(_FUN, date="2026-12-01 08:36", data_date="2026-11-28", found=5, sent=3,
+                                                    batch={"name": "盤前定案", "final": True}),
+                                   final={"session": "2026-12-02", "mode": "fallback", "sent": 0, "at": "x"}),
+    "final3": dict(_BASE, scan=dict(_FUN, date="2026-12-02 08:36", data_date="2026-12-01", found=5, sent=3,
+                                    batch={"name": "盤前定案", "final": True})),
+    "unknown_batch": dict(_BASE, scan=dict(_FUN, date="2026-12-02 16:46", data_date="2026-12-02", found=4, sent=None, batch=None)),
+    "inferred": dict(_BASE, scan=dict(_FUN, date="2026-12-02 16:46", data_date="2026-12-02", found=4, sent=None,
+                                      batch={"name": "盤後初掃", "final": False, "inferred": True})),
+    "scan_err": dict(_BASE, scan={"error": True}, final={"error": True}),
+    "none": dict(_BASE, scan={"none": True}, risk={}),
+}
 
 JS = r"""
 const { chromium } = require('playwright');
 (async () => {
-  const [base, F, N, E] = process.argv.slice(2);
-  const out = {};
+  const [base, scJson] = process.argv.slice(2);
+  const SC = JSON.parse(scJson), out = {};
   const b = await chromium.launch();
-  const p = await (await b.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
-  let body = F, n = 0;
-  await p.clock.install();
-  await p.route('**/api/me', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ login_enabled: true, user: null }) }));
-  await p.route('**/api/public/pulse', r => r.fulfill({ contentType: 'application/json', body: '{}' }));
-  await p.route('**/api/public/summary', r => { n++; r.fulfill({ contentType: 'application/json', body }); });
-  await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
-  await p.waitForSelector('#lp-fn-sent');
-  await p.clock.runFor(1500);
-  const snap = () => p.evaluate(() => ({ mini: document.getElementById('lp-mini').textContent,
-    sig: document.getElementById('lp-sig-n').textContent, sent: document.getElementById('lp-fn-sent').textContent,
-    date: document.getElementById('lp-scan-date').textContent, pt: document.getElementById('lp-sp-pt').textContent }));
-  out.first = await snap();
-  body = E; await p.clock.runFor(301000); await p.waitForTimeout(200);
-  out.err = await snap();
-  body = N; await p.clock.runFor(301000); await p.waitForTimeout(200);
-  out.none = await snap();
+  const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } });
+  const open = async (first) => {
+    const p = await ctx.newPage(); const st = { body: JSON.stringify(SC[first]), n: 0, active: 0, maxActive: 0, delay: 0 };
+    await p.clock.install();
+    await p.route('**/api/me', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ login_enabled: true, user: null }) }));
+    await p.route('**/api/public/pulse', r => r.fulfill({ contentType: 'application/json', body: '{}' }));
+    await p.route('**/api/public/summary', async r => {
+      const body = st.body; st.n++; st.active++; st.maxActive = Math.max(st.maxActive, st.active);
+      if (st.delay) await new Promise(res => setTimeout(res, st.delay));
+      st.active--; await r.fulfill({ contentType: 'application/json', body }).catch(() => {});
+    });
+    await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
+    await p.waitForFunction(() => { const e = document.getElementById('lp-scan-date'); return e && !/載入/.test(e.textContent); });
+    return [p, st];
+  };
+  const snap = p => p.evaluate(() => { const t = id => (document.getElementById(id) || {}).textContent || '';
+    return { mini: t('lp-mini'), sigk: t('lp-sig-k'), sig: t('lp-sig-n'), sst: t('lp-sig-st'), sent: t('lp-fn-sent'), date: t('lp-scan-date'), note: t('lp-fn-note'), pt: t('lp-sp-pt') }; });
+  // 5 分鐘後換成下一份回應，等到 DOM 有變化
+  const next = async (p, st, key) => { const before = st.n; st.body = JSON.stringify(SC[key]); await p.clock.runFor(301000); const t0 = Date.now();
+    while (st.n === before && Date.now() - t0 < 5000) await new Promise(r => setTimeout(r, 50));
+    await p.waitForTimeout(150); };
+
+  let [p, st] = await open('old_final_new_fallback'); out.oldNew = await snap(p); await p.close();
+  [p, st] = await open('unknown_batch'); out.unknown = await snap(p); await p.close();
+  [p, st] = await open('inferred'); out.inferred = await snap(p); await p.close();
+
+  [p, st] = await open('final3'); out.first = await snap(p);
+  await next(p, st, 'scan_err'); out.err = await snap(p);
+  await next(p, st, 'none'); out.none = await snap(p);
+  // 慢請求：回應要 1.5 秒，期間計時器多次到期也只能有一筆在途
+  st.delay = 1500; st.body = JSON.stringify(SC.final3);
+  for (let i = 0; i < 3; i++) { await p.clock.runFor(301000); await p.waitForTimeout(100); }
+  await p.waitForTimeout(1800); out.maxActive = st.maxActive;
   // 試算器
-  body = F; await p.clock.runFor(301000); await p.waitForTimeout(200);
   const setv = async (id, v) => { await p.fill(id, v); await p.dispatchEvent(id, 'input'); };
-  await setv('#lp-c-cap', '200000'); await setv('#lp-c-in', '100.01'); await setv('#lp-c-sl', '100');
-  out.calc = { sh: await p.textContent('#lp-c-sh'), err: await p.textContent('#lp-c-err') };
-  await setv('#lp-c-cap', '');
-  out.calcBlank = { sh: await p.textContent('#lp-c-sh'), err: await p.textContent('#lp-c-err') };
-  // 頁面移除後不再發請求
+  const calc = async (cap, pin, psl) => { await setv('#lp-c-cap', cap); await setv('#lp-c-in', pin); await setv('#lp-c-sl', psl);
+    return { sh: await p.textContent('#lp-c-sh'), bud: await p.textContent('#lp-c-bud'), err: await p.textContent('#lp-c-err') }; };
+  out.calc = await calc('200000', '100.01', '100');
+  out.calcComma = await calc('200,000', '100.01', '100');
+  out.calcBadSep = await calc('2 00,,000', '100.01', '100');
+  out.calcHuge = await calc('4503599627370496', '100.01', '100');
+  out.calcSmall = await calc('0.50', '100.01', '100');
+  out.calcBlank = await calc('', '100', '95');
+  out.calcStop = await calc('200000', '100', '100');
+  // 頁面移除：在途回應回來後不再更新、也不再發請求
+  st.delay = 800; await p.clock.runFor(301000); await p.waitForTimeout(50);
   await p.evaluate(() => document.getElementById('login-wall').remove());
-  const before = n; await p.clock.runFor(700000); await p.waitForTimeout(200);
-  out.afterRemove = n - before;
+  await p.waitForTimeout(1200); const before = st.n;
+  await p.clock.runFor(900000); await p.waitForTimeout(300);
+  out.afterRemove = st.n - before;
   console.log(JSON.stringify(out));
   await b.close();
 })().catch(e => { console.error(e); process.exit(1); });
@@ -88,20 +122,27 @@ def server():
 
 
 def test_landing_refresh_and_calculator_behaviour(server):
-    d = tempfile.mkdtemp()
-    js = os.path.join(d, "lw.js")
-    open(js, "w", encoding="utf-8").write(JS)
-    r = subprocess.run(["node", js, server, json.dumps(FINAL), json.dumps(NONE), json.dumps(ERR)],
-                       capture_output=True, text=True, timeout=180, cwd=d)
-    assert r.returncode == 0, r.stderr[-2000:]
+    r = _node(JS, server, json.dumps(SC, ensure_ascii=False))
+    assert r.returncode == 0, r.stderr[-3000:]
     o = json.loads(r.stdout.strip().splitlines()[-1])
-    assert "正式訊號 3 檔" in o["first"]["mini"] and o["first"]["sig"] == "3" and o["first"]["sent"] == "3"
-    # HTTP 200 但掃描區塊失敗：保留上一份並標示
+    # 舊的 12/1 定案漏斗＋較新的 12/2 備援 0 檔：頁首與說明以較新的定案為準
+    assert "12/2" in o["oldNew"]["mini"] and "正式訊號 0 檔" in o["oldNew"]["mini"].replace(" ", " ")
+    assert o["oldNew"]["sig"] == "0" and "備援" in o["oldNew"]["sst"] and "08:55 備援定案" in o["oldNew"]["note"]
+    # 未知場次、推定場次：不暗示已知順序
+    assert "定案狀態未確認的掃描" in o["unknown"]["mini"] and o["unknown"]["sent"] == "未確認"
+    assert "盤後初掃（推定）" in o["inferred"]["mini"] and o["inferred"]["sent"] == "未確認"
+    # 完整批次 → HTTP 200 部分失敗：保留上一份並標示
+    assert o["first"]["sig"] == "3" and "正式訊號 3 檔" in o["first"]["mini"]
     assert o["err"]["sig"] == "3" and "上一次讀到" in o["err"]["date"]
-    # 換成「尚無紀錄」：不殘留上一批的 3 檔；風控設定空的時候沿用上一份
-    assert o["none"]["mini"] == "查看掃描摘要" and o["none"]["sig"] == "—" and o["none"]["sent"] == "—"
-    assert o["none"]["pt"] == "2%"
-    # 試算器：200,000×2%＝4,000 元；每股風險 0.01 元 → 400,000 股（浮點不可少算成 399,999）
-    assert o["calc"]["sh"] == "400,000 股" and o["calc"]["err"] == ""
+    # → 尚無紀錄：不殘留 3 檔；風控設定空的時候沿用上一份
+    assert o["none"]["mini"] == "查看掃描摘要" and o["none"]["sig"] == "—" and o["none"]["sent"] == "—" and o["none"]["pt"] == "2%"
+    # 同時間只有一筆摘要請求
+    assert o["maxActive"] == 1
+    # 試算器
+    assert o["calc"]["sh"] == "400,000 股" and o["calc"]["err"] == "" and o["calcComma"]["sh"] == "400,000 股"
+    assert o["calcBadSep"]["sh"] == "—" and "格式" in o["calcBadSep"]["err"]
+    assert o["calcHuge"]["sh"] == "—" and "上限" in o["calcHuge"]["err"]
+    assert o["calcSmall"]["bud"] == "0.01 元" and o["calcSmall"]["sh"] == "1 股"
     assert o["calcBlank"]["sh"] == "—" and "帳戶資金" in o["calcBlank"]["err"]
+    assert "停損價需低於進場價" in o["calcStop"]["err"]
     assert o["afterRemove"] == 0

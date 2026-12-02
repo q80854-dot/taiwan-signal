@@ -3560,10 +3560,16 @@ def api_public_summary():
         out["next_scan"] = None
     try:
         from state_store import store
-        a = store.get_meta("last_scan_audit") or {}
+        # ★ 2026-12-02（Codex 首頁複審）：讀取失敗與「沒有紀錄」分開——讀取失敗回 error，前端保留上一份畫面
+        _st, a = store.read_meta("last_scan_audit")
+        if _st == "error":
+            raise RuntimeError("last_scan_audit 讀取失敗")
+        a = a if isinstance(a, dict) else {}
         # ★ 2026-12-02（Codex 首頁審查）：五個階段必須是同一批掃描。前三個取自掃描稽核、後兩個取自掃描紀錄，
         # 以 run_id 對上同一批才一起公開；對不上時候選／正式訊號留空，不拿另一批的數字湊成漏斗。
-        hist = store.get_scan_history(5) or []
+        _hs, hist = store.read_scan_history(5)
+        if _hs == "error" and a:
+            raise RuntimeError("scan_history 讀取失敗")
         rid = a.get("run_id")
         h = next((x for x in hist if rid and x.get("run_id") == rid), None)
         _ok = lambda v: int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 and float(v).is_integer() else None
@@ -3579,7 +3585,7 @@ def api_public_summary():
     try:
         out["final"] = _latest_final_public()
     except Exception as e:
-        out["final"] = None; logger.warning(f"public summary final: {e}")
+        out["final"] = {"error": True}; logger.warning(f"public summary final: {e}")   # 讀取失敗≠沒有定案
     try:   # 還沒有掃描紀錄時，涵蓋標的改用上市櫃完整清單檔數（已快取）
         from stock_universe import build_full_universe
         out["listed"] = len(build_full_universe() or [])
@@ -3607,7 +3613,7 @@ def api_public_summary():
 
 def _latest_final_public(now=None):
     """最近一次已完成的盤前定案（含 08:55 備援）。由今天（台北）往前找最多 10 個日曆日的 consensus_done 標記。
-    回傳 {"session","mode":"final"|"fallback","sent"(檔數),"at"}；找不到回 None。"""
+    回傳 {"session","mode":"final"|"fallback","sent"(檔數),"at"}；找不到回 None；資料庫讀取失敗則拋例外。"""
     import freshness
     from datetime import timedelta as _td
     from state_store import store
@@ -3619,7 +3625,9 @@ def _latest_final_public(now=None):
         if not freshness.is_trading_day(d):
             continue
         key = d.strftime("%Y-%m-%d")
-        m = store.get_meta(f"consensus_done:{key}")
+        st, m = store.read_meta(f"consensus_done:{key}")
+        if st == "error":
+            raise RuntimeError(f"consensus_done:{key} 讀取失敗")
         if not isinstance(m, dict):
             continue
         sent = m.get("sent")
