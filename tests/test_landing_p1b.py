@@ -124,3 +124,9 @@ def test_inferred_batch_never_final_and_sample_scopes():
     w = _lw()
     assert "正式訊號待盤前定案" in w and "定案狀態未確認" in w
     assert "最大回撤（上方近期結案曲線）" in w and "觸及停利／停損" in w
+
+
+def test_public_contact_without_login():
+    w = _lw()
+    assert w.count("taiwansignalonrender@gmail.com") >= 4                     # 隱私告知與頁尾都有（連結＋文字）
+    assert "（不需登入）" in w
