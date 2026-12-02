@@ -921,6 +921,11 @@ def job_shadow_resolve(reason: str = "排程"):
             logger.info(f"⏰ 出場 Challenger 定案（{reason}）完成：{shadow.finalize_alt_exit_tracks()}")
         except Exception as e:
             logger.warning(f"job_shadow_resolve finalize_alt_exit_tracks: {e}")
+        try:     # ★ 2026-12-02：挑戰者策略（新量化）候選，與影子資料同一套結算
+            import challenger
+            logger.info(f"⏰ 挑戰者策略結算（{reason}）完成：{challenger.resolve_pending()}")
+        except Exception as e:
+            logger.warning(f"job_shadow_resolve challenger: {e}")
         try:
             logger.info(f"⏰ 影子資料品質（{reason}）：{shadow.data_quality_counts()}")
         except Exception as e:
@@ -2049,6 +2054,61 @@ def api_admin_tools_run():
     except Exception as e:
         logger.error(f"api_admin_tools_run {action}: {e}", exc_info=True)
         return jsonify({"error": str(e)}), 500
+
+
+# ★ 2026-12-02 挑戰者策略（新量化）影子並行：docs/design/CHALLENGER_INTERFACE_1202.md
+@app.route("/api/public/challenger/upload", methods=["POST"])
+def api_challenger_upload():
+    """新量化每日上傳候選清單（只記錄、不推播）。未設 CHALLENGER_UPLOAD_TOKEN＝功能關閉（回 403）。
+    權限：Authorization: Bearer <CHALLENGER_UPLOAD_TOKEN>（常數時間比較）；本體上限 256KB、一次最多 200 筆。"""
+    import challenger
+    if not challenger.upload_enabled():
+        return jsonify({"error": "功能未啟用"}), 403        # 寫入端點拒絕一律 401／403（test_attack_sim）
+    if not challenger.token_ok(request.headers.get("Authorization", "")):
+        return jsonify({"error": "unauthorized"}), 401
+    if (request.content_length or 0) > challenger.MAX_BODY_BYTES:
+        return jsonify({"error": f"本體超過 {challenger.MAX_BODY_BYTES // 1024}KB"}), 413
+    payload = request.get_json(silent=True)
+    if payload is None:
+        return jsonify({"error": "本體必須是 JSON"}), 400
+    try:
+        from stock_universe import get_stock_info_any
+
+        def _ref(tk):
+            info = get_stock_info_any(tk) or {}
+            return info.get("close") or None
+        res = challenger.ingest(payload, ref_close=_ref)
+        return jsonify(res), (200 if res.get("ok") else 422)
+    except Exception as e:
+        logger.error(f"api_challenger_upload: {e}", exc_info=True)
+        return jsonify({"error": "處理失敗"}), 500
+
+
+@app.route("/api/admin/challenger")
+@members.owner_required
+@admin_auth.admin_required
+def api_admin_challenger():
+    try:
+        import challenger
+        return jsonify({"upload_enabled": challenger.upload_enabled(), "strategies": challenger.summary()})
+    except Exception as e:
+        logger.error(f"api_admin_challenger: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/admin/challenger/export.csv")
+@members.owner_required
+@admin_auth.admin_required
+def api_admin_challenger_export():
+    try:
+        import challenger
+        from flask import Response
+        st = (request.args.get("strategy") or "").strip().lower() or None
+        body, n = challenger.export_csv(st)
+        fn = f"challenger_{st or 'all'}_{datetime.now().strftime('%Y%m%d')}.csv"
+        return Response(body, mimetype="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{fn}"', "X-Rows": str(n)})
+    except Exception as e:
+        logger.error(f"api_admin_challenger_export: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
 
 
 @app.route("/api/admin/shadow/export.csv")
