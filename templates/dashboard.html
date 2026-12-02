@@ -6372,7 +6372,7 @@ function v5Chart(){
   hit.addEventListener('mousemove',mv);hit.addEventListener('touchmove',mv,{passive:true});hit.addEventListener('mouseleave',()=>{cr.setAttribute('d','');ibx.innerHTML=ib(N-1);});
 }
 // 三大法人逐日買賣超：證交所 T86（僅上市，歷史常有缺日）與 FinMind（上市櫃、連續）依日期合併，同日以 T86 為準；單位皆為張
-function v5StfTag(){const f=(v5Inst().streak||{}).foreign;return f&&Math.abs(f)>=3?`<span class="o-tag">外資連${f>0?'買':'賣'} ${Math.abs(f)} 日</span>`:'';}
+function v5StfTag(){const st=v5Inst().streak||{},t=(k,n)=>{const f=st[k];return f&&Math.abs(f)>=3?`<span class="o-tag">${n}連${f>0?'買':'賣'} ${Math.abs(f)} 日</span>`:'';};return t('foreign','外資')+t('trust','投信');}   // 外資、投信共用合併明細
 function v5Inst(){
   const d=_v5.d||{},fm=_v5.fm||{},by={};
   ((fm.chips&&fm.chips.days)||[]).forEach(x=>{if(x&&x.date)by[x.date]=x;});
@@ -6393,7 +6393,7 @@ function v5Inst(){
       if(v==null||!isFinite(+v)||+v===0||(sg&&(+v>0)!==(sg>0)))break;
       if(i<days.length-1){const nx=days[i+1].date;if(_td?_prevTd(nx)!==String(x.date).slice(0,10):!(_span(x.date,nx)<=4))break;}
       sg=sg||(+v>0?1:-1);n++;}return n*sg;},
-    st=days.length>=5?{foreign:stk('foreign'),trust:stk('trust'),dealer:stk('dealer')}:{};
+    st=days.length?{foreign:stk('foreign'),trust:stk('trust'),dealer:stk('dealer')}:{};   // 連續天數不需滿 5 筆（5 筆門檻只用於 5 日合計）
   return {days,sum5:sum(5)||{},sum20:sum(20)||{},streak:st,latest:days.length?days[days.length-1].date:null};
 }
 // 系統評分（本頁規則計算，非訊號掃描分數）：技術 40% · 籌碼 30% · 基本面 30%
@@ -6751,7 +6751,6 @@ function v5Render(el,d){
   fl.slice(0,2).forEach(f=>tags.push(`<span class="o-tag ${f.level==='fail'?'alert':'warn'}">${v5E(String(f.text||'').slice(0,16))}</span>`));
   /* Codex #295：頁首的外資連買／連賣與總覽、合計用同一份合併明細（v5Inst）；FinMind 載入後由 v5StfTag 更新 */
   tags.push(`<span id="v5-stf">${v5StfTag()}</span>`);
-  if(stf.trust&&Math.abs(stf.trust)>=3)tags.push(`<span class="o-tag">投信連${stf.trust>0?'買':'賣'} ${Math.abs(stf.trust)} 日</span>`);
   tags.push(`<span class="o-tag r-dk" id="v5-hd-score"${sc.tot!=null?'':' hidden'}>系統評分 ${sc.tot!=null?sc.tot:''}</span>`);   /* 節點固定保留，晚到的資料可更新／清除 */
   const val=d.valuation||{},pos=(hi52>lo52&&info.close!=null)?Math.max(0,Math.min(100,(info.close-lo52)/(hi52-lo52)*100)):null,dg=info.close>=1000?0:2;
   el.innerHTML=`<div class="r-wrap">

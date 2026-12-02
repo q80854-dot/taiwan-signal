@@ -1,0 +1,85 @@
+"""個股研究頁（v5Render）的瀏覽器行為測試：實際渲染、確認沒有例外退回舊版，
+頁首外資／投信連買標籤與合併明細一致，FinMind 載入後會更新（Codex #295 第 3 輪：字串測試漏掉未宣告變數）。"""
+import json
+import os
+import shutil
+import socket
+import subprocess
+import threading
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _node(script, *args, timeout=600):
+    return subprocess.run(["node", "-", *args], input=script, capture_output=True, text=True, timeout=timeout, cwd=ROOT)
+
+
+def _have_playwright():
+    if not shutil.which("node"):
+        return False
+    try:
+        return _node("require('playwright');", timeout=30).returncode == 0
+    except Exception:
+        return False
+
+
+pytestmark = pytest.mark.skipif(not _have_playwright(), reason="需要 node＋playwright")
+
+JS = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [base] = process.argv.slice(2);
+  const b = await chromium.launch(); const p = await b.newPage();
+  const errs = []; p.on('pageerror', e => errs.push(String(e)));
+  await p.route('**/api/me', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ login_enabled: false, user: null }) }));
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => typeof v5Render === 'function');
+  const out = await p.evaluate(async () => {
+    const td = ['2026-11-24','2026-11-25','2026-11-26','2026-11-27','2026-11-30','2026-12-01','2026-12-02'];
+    const inst = td.slice(-4).map(d => ({ date: d, foreign: 5, trust: 3, dealer: 1, total: 9 }));   // 只有 4 筆也要顯示連買
+    const fmDays = td.slice(0, 3).map(d => ({ date: d, foreign: 2, trust: 1, dealer: 1, total: 4 }));
+    let release; const gate = new Promise(r => release = r);
+    const of = window.fetch;
+    window.fetch = (u, o) => {
+      if (String(u).includes('/api/finmind/stock/')) return gate.then(() => new Response(JSON.stringify({ failed: [], chips: { ok: true, days: fmDays, streak: { foreign: 3, trust: 3 } } }), { headers: { 'Content-Type': 'application/json' } }));
+      return of(u, o);
+    };
+    const el = document.createElement('div'); document.body.appendChild(el);
+    const d = { code: '2330', ticker: '2330.TW', info: { code: '2330', name: '台積電', close: 100, quote_date: '2026-12-02' },
+                ohlcv: { dates: [], closes: [], opens: [], highs: [], lows: [], volumes: [] }, inst: { days: inst }, trading_days: td };
+    let err = null;
+    try { v5Render(el, d); } catch (e) { err = String(e); }
+    const before = (document.getElementById('v5-stf') || {}).textContent || null;
+    release(); await new Promise(r => setTimeout(r, 300));
+    const after = (document.getElementById('v5-stf') || {}).textContent || null;
+    window.fetch = of;
+    return { err, before, after };
+  });
+  out.pageErrors = errs;
+  console.log(JSON.stringify(out));
+  await b.close();
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+
+
+@pytest.fixture(scope="module")
+def server():
+    from werkzeug.serving import make_server
+    os.environ.setdefault("DISABLE_SCHEDULER", "1")
+    import app as A
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+    srv = make_server("127.0.0.1", port, A.app, threaded=True)
+    t = threading.Thread(target=srv.serve_forever, daemon=True); t.start()
+    yield f"http://127.0.0.1:{port}"
+    srv.shutdown()
+
+
+def test_v5_render_header_streak_updates_after_finmind(server):
+    r = _node(JS, server)
+    assert r.returncode == 0, r.stderr[-3000:]
+    o = json.loads(r.stdout.strip().splitlines()[-1])
+    assert o["err"] is None, o["err"]                                       # 不可丟例外退回舊版
+    assert "外資連買 4 日" in o["before"] and "投信連買 4 日" in o["before"]   # 4 筆也顯示
+    assert "外資連買 7 日" in o["after"] and "投信連買 7 日" in o["after"]     # FinMind 補上前 3 日後更新
