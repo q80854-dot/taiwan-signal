@@ -583,6 +583,10 @@ def test_v5inst_field_merge_and_bad_dates():
     assert run(None, [], bad)["foreign"] >= 1                         # 無日曆＋無效日期：不拋例外
     nonexist = fm_days + [{"date": "2026-11-31", "foreign": -9, "trust": -1, "dealer": 0, "total": -10}]
     assert run(td, [], nonexist)["foreign"] == 10                     # 不存在的日期（11/31）不採用
+    garbage = fm_days[:-1] + [dict(fm_days[-1], date=fm_days[-1]["date"] + "garbage")]
+    assert run(td, [], garbage)["foreign"] == 9                       # 尾巴夾雜其他字的日期不採用
+    ts = fm_days[:-1] + [dict(fm_days[-1], date=fm_days[-1]["date"] + "T00:00:00")]
+    assert run(td, [], ts)["foreign"] == 10                           # 帶時間的正常格式照收
 
 
 def test_sec_chips_drops_invalid_dates(monkeypatch):
@@ -596,7 +600,7 @@ def test_sec_chips_drops_invalid_dates(monkeypatch):
             days.append(t.isoformat())
         t += timedelta(days=1)
     rows = []
-    for d in days + ["2026-11-31", "None"]:
+    for d in days + ["2026-11-31", "None", "2026-12-01garbage"]:
         for n in ("Foreign_Investor", "Investment_Trust", "Dealer_self"):
             rows.append({"date": d, "name": n, "buy": 3000, "sell": 1000})
     monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})

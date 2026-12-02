@@ -623,6 +623,21 @@ def _by_date(rows: List[Dict]) -> Dict[str, List[Dict]]:
     return out
 
 
+_RAW_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$")
+
+
+def _valid_raw_date(v) -> bool:
+    """原始日期字串是否為真實存在的日期（YYYY-MM-DD，可帶時間）。"""
+    s = str(v or "").strip()
+    if not _RAW_DATE_RE.match(s):
+        return False
+    try:
+        from datetime import datetime as _dt
+        return _dt.strptime(s[:10], "%Y-%m-%d").strftime("%Y-%m-%d") == s[:10]
+    except Exception:
+        return False
+
+
 _TDAY_CACHE: Dict[str, Tuple[bool, float]] = {}
 _TDAY_TTL = 600
 
@@ -668,15 +683,10 @@ def sec_chips(code: str) -> Dict:
     days = []
     groups = {"foreign": ("Foreign_Investor", "Foreign_Dealer_Self"), "trust": ("Investment_Trust",),
               "dealer": ("Dealer_self", "Dealer_Hedging")}
-    def _valid_day(d):
-        try:
-            from datetime import datetime as _dt
-            return _dt.strptime(str(d)[:10], "%Y-%m-%d").strftime("%Y-%m-%d") == str(d)[:10]
-        except Exception:
-            return False
-    for d, rs in sorted(_by_date(res["rows"]).items()):
-        if not _valid_day(d):
-            continue                                  # 不存在或格式錯的日期（如 2026-11-31、None）不採用（Codex #295 第 14 輪）
+    # 先驗證「原始」日期字串再分組：只接受 YYYY-MM-DD（可帶時間），不存在的日期（11/31）、None、尾巴夾雜其他字的都不採用
+    # （Codex #295 第 14、15 輪）
+    rows_ok = [r for r in res["rows"] if _valid_raw_date(r.get("date"))]
+    for d, rs in sorted(_by_date(rows_ok).items()):
         v = {}
         for k, names in groups.items():
             rows = [r for r in rs if r.get("name") in names]

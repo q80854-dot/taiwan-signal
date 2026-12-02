@@ -6377,7 +6377,8 @@ function v5Inst(){
   const d=_v5.d||{},fm=_v5.fm||{},by={};
   /* 同一天：逐欄合併——T86 有效值優先，T86 缺的欄位用 FinMind 同日有效值補（不讓 T86 的缺值蓋掉 FinMind；Codex #295 第 12 輪）。
      日期不是 YYYY-MM-DD 的列不採用 */
-  const _okD=x=>{if(!x)return false;const s=String(x.date||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;
+  const _okD=x=>{if(!x)return false;const raw=String(x.date??'').trim();   // 先驗證原始字串：只接受 YYYY-MM-DD（可帶時間），不截斷後才驗
+    if(!/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(raw))return false;const s=raw.slice(0,10);
     const t=new Date(s+'T00:00:00Z');return !isNaN(t)&&t.toISOString().slice(0,10)===s;};   // 2026-11-31 這類不存在的日期會被 JS 改成 12/01，須轉回比對
   ((fm.chips&&fm.chips.days)||[]).forEach(x=>{if(_okD(x))by[String(x.date).slice(0,10)]=Object.assign({},x,{date:String(x.date).slice(0,10)});});
   (((d.inst||{}).days)||[]).forEach(x=>{if(!_okD(x))return;const k=String(x.date).slice(0,10),o=Object.assign({},by[k]||{});
