@@ -1348,7 +1348,22 @@ def setup_scheduler():
 # ── Routes ──
 @app.route("/")
 def index():
-    """★ 改用 send_from_directory，完全繞過 Jinja2 解析"""
+    """★ 改用 send_from_directory，完全繞過 Jinja2 解析
+    ★ 2026-12-02 Codex 實作規劃 P2：DASH_SPLIT_SHELL=1 時改送「首頁殼」（CSS／主程式拆成帶雜湊、可長期快取的檔案，見 assets.py）；
+    未開啟時維持原本整份內嵌版。"""
+    try:
+        import assets
+        if assets.shell_enabled():
+            body, etag = assets.page()
+            if request.if_none_match and request.if_none_match.contains(etag):
+                r = Response(status=304)
+                r.set_etag(etag)
+                return r
+            r = Response(body, mimetype="text/html")
+            r.set_etag(etag)
+            return r
+    except Exception as e:
+        logger.warning(f"index: 首頁殼失敗，改送原本內嵌版：{e}")
     try:
         return send_from_directory(TEMPLATE_DIR, "dashboard.html")
     except Exception as e:
@@ -1361,6 +1376,26 @@ def index():
             f"<a href='/api/diagnostics' style='color:#4d9eff'>/api/diagnostics</a><br>"
             f"錯誤：{e}</p>"
         ), 200
+
+
+@app.route("/assets/<name>")
+def static_asset(name):
+    """★ 2026-12-02 P2：首頁拆出的 CSS／JS。檔名含內容雜湊，內容永不改變 → immutable 長期快取。
+    本版沒有時從資料庫取另一版（部署交接時新舊頁面都拿得到自己的檔案）。"""
+    try:
+        import assets
+        v = assets.get(name)
+    except Exception as e:
+        logger.warning(f"static_asset({name}): {e}")
+        v = None
+    if not v:
+        r = Response("not found", status=404, mimetype="text/plain")
+        r.headers["Cache-Control"] = "no-store"
+        return r
+    body, ctype = v
+    r = Response(body, content_type=ctype)
+    r.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return r
 
 
 def _db_today_signals():
@@ -5166,6 +5201,11 @@ def diagnostics():
 # ── 啟動 ──
 def create_app():
     os.makedirs("instance", exist_ok=True)
+    try:   # ★ 2026-12-02 P2：本版首頁資產先寫進資料庫，部署交接時另一台也拿得到
+        import assets
+        assets.persist()
+    except Exception as e:
+        logger.warning(f"assets.persist 失敗（不影響服務）: {e}")
     setup_scheduler()
     webhook_url = os.getenv("RENDER_EXTERNAL_URL", "")
     if webhook_url and TELEGRAM_BOT_TOKEN:
