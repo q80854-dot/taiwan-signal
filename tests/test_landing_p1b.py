@@ -45,7 +45,7 @@ def test_funnel_real_numbers_and_zero_state():
     for k in ("universe", "examined", "passed", "found", "sent"):
         assert f"stage('{k}'" in w
     assert "本次盤前定案無符合全部條件的正式訊號" in w            # 0 檔照實說明
-    assert "if(x==='sent'&&!fin)v=null" in w and "setT('lp-fn-sent','未定案')" in w   # 盤後初掃／複掃不把 0 說成「正式訊號 0 檔」
+    assert "if(x==='sent'&&!fin)v=null" in w and "setT('lp-fn-sent',bk&&bk.inferred?'未確認':'未定案')" in w   # 盤後初掃／複掃不把 0 說成「正式訊號 0 檔」
     assert "避免和另一批掃描混用" in w                          # 五個階段必須同一批
     assert "lw-sig" not in w and "lw-blur" not in w and "🔒" not in w   # 不再用鎖頭＋模糊表格
 
@@ -135,7 +135,7 @@ def test_landing_v5_showcase_sections():
         assert sec in w, sec
     assert w.count('<li><span class="k num">') == 8                            # 8 道關卡
     assert "rs.per_trade_pct" in w and "rs.exdiv_block_days" in w              # 規格表讀系統實際設定
-    assert "Math.floor(bud/ps)" in w and "不是交易建議" in w                    # 試算器公式與標示
+    assert "Math.floor(bud/ps+1e-9)" in w and "停損價需低於進場價" in w and "不是交易建議" in w                    # 試算器公式與標示
     assert "s.next_scan" in w and "clearInterval(_tk)" in w                    # 倒數用後端排程、頁面移除即停止
     assert "w.setAttribute('data-ud',b.dataset.ud)" in w                       # 漲跌配色即時切換
 
@@ -158,3 +158,23 @@ def test_v5_review_risk_wording_matches_enforcement():
     assert "盤前定案的 8 項檢查" in w and "任何一關資料不足或不符合" not in w
     assert "08:55" in w and "已到排程時間，等待掃描結果" in w and "refetchNext()" in w
     assert "未檢查資金是否足以買入" in w
+
+
+def test_landing_v5c_refresh_and_copy():
+    """Codex 複審（12/02）：排程時間到或每 5 分鐘重新取得整份摘要並重畫掃描卡；文案與實作一致。"""
+    w = _lw()
+    assert "const renderSum=s=>{" in w and "function refetchNext(){loadSum();}" in w      # 整張卡重畫，不是只更新排程
+    assert "Date.now()-_lastLoad>300000" in w                                              # 定期更新
+    assert "if(!w.isConnected){clearInterval(_tk)" in w                                    # 離開頁面就停計時器
+    assert "if(_sumOk)return;" in w                                                        # 背景更新失敗保留原畫面
+    assert "bb.classList.toggle('final',fin)" in w and "classList.toggle('txt',!fin)" in w # 重畫不殘留上一批狀態
+    assert "資料不完整的股票不會產生訊號" not in w and "不單獨淘汰" not in w
+    assert "部分基本面條件不符時直接排除" in w and "嘗試備援定案" in w
+    assert "綜合 5 次掃描產生" not in w and "未通過風險上限檢查" not in w
+    assert 'href="#lp-rspec">風控規格</a>' in w
+
+
+def test_risk_basis_15pct_is_warning_only():
+    import risk_manager, inspect
+    src = inspect.getsource(risk_manager)
+    assert "超過即暫停新單" not in src and "組合風險面板警示" in src

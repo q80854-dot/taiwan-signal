@@ -31,7 +31,7 @@ def risk_basis(balance: float = None) -> Dict:
     """風控三上限的權威來源，供所有頁面/端點引用（禁止各自硬編）。
       - per_trade_pct        單筆預算：每筆停損時最多虧本金的比例（MAX_RISK_PER_TRADE）
       - daily_new_pct        單日新增：當日所有『新』單的風險總和上限（MAX_DAILY_RISK）
-      - portfolio_hard_cap_pct 組合硬上限：所有部位『最壞同時停損』總和的硬上限，超過即暫停新單（MAX_PORTFOLIO_RISK）
+      - portfolio_hard_cap_pct 組合硬上限：所有部位『最壞同時停損』總和的門檻，超過時在組合風險面板警示；正式發訊以未平倉風險上限控管（MAX_PORTFOLIO_RISK）
     三者語意不同、不可互相代用；歷史訊號的風險%為其產生當時的實算值，不以現行上限回填。"""
     bal = ACCOUNT_BALANCE_TWD if balance is None else balance
     cfg_ver = None
@@ -58,7 +58,7 @@ def risk_basis(balance: float = None) -> Dict:
                                   "更嚴，正式發訊流程不會先觸及此上限（check_margin_usage 未接入發訊流程）",
         },
         "basis": "三個上限語意不同、不可混用：單筆預算＝每筆停損最多虧本金比例；單日新增＝當日所有新單"
-                 "風險總和上限；組合硬上限＝所有部位最壞同時停損總和的硬上限（超過即暫停新單、不動既有部位）。"
+                 "風險總和上限；組合硬上限＝所有部位同時停損的估算風險合計，用於組合風險面板警示（正式發訊以未平倉風險上限為準，見 enforcement）。"
                  "參數隨程式部署生效（effective_at 為現行凍結日）；歷史訊號的風險%為產生當時的實算值，不回填現行上限。",
     }
 
@@ -291,7 +291,7 @@ def check_margin_usage(active_signals: List[Dict]) -> Dict:
           "portfolio_pct":portfolio_pct,"hard_limit_pct":round(hard,1)}
     if total_risk_pct>hard:
         return {**base,"warning":True,"exceeded":True,
-                "message":f"🔴 組合總風險 {total_risk_pct:.1f}% 超過硬上限 {hard:.0f}%，暫停新增訊號（不影響既有部位）"}
+                "message":f"🔴 組合總風險 {total_risk_pct:.1f}% 超過組合風險警示門檻 {hard:.0f}%"}   # check_margin_usage 未接入發訊流程（見 risk_basis.enforcement）
     if total_risk_pct>10:
         return {**base,"warning":True,"exceeded":False,"message":f"⚠️ 組合總風險 {total_risk_pct:.1f}%，接近組合硬上限 {hard:.0f}%（所有部位最壞同時停損總和）"}
     return {**base,"warning":False,"exceeded":False}
@@ -497,7 +497,7 @@ def portfolio_risk(open_rows: List[Dict], balance: float = None) -> Dict:
     single_cap = bal / max(1, MAX_SIMULTANEOUS_POSITIONS)
     flags = []
     if worst > hard_port:
-        flags.append(f"🔴 最壞同時停損 {pct(worst)}% 超過組合硬上限 {round(MAX_PORTFOLIO_RISK*100)}%，已暫停新增訊號")
+        flags.append(f"🔴 最壞同時停損 {pct(worst)}% 超過組合風險警示門檻 {round(MAX_PORTFOLIO_RISK*100)}%（新訊號另受未平倉風險上限 {round(MAX_DAILY_RISK*100,1)}% 控管）")   # 12/02 Codex 查證：15% 只是面板警示，不擋單
     elif worst > bal * MAX_DAILY_RISK:
         flags.append(f"⚠️ 最壞同時停損 {pct(worst)}%，高於每日風險上限 {round(MAX_DAILY_RISK*100,1)}%（接近組合硬上限 {round(MAX_PORTFOLIO_RISK*100)}%）")
     if largest["value"] > single_cap:

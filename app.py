@@ -3550,7 +3550,8 @@ def _next_scan_info(now=None):
 @app.route("/api/public/summary")
 def api_public_summary():
     """2026-10-28 未登入首頁（Design 定稿 Main.dc.html）用：只公開彙總數字，不含任何個股名稱或價位。
-    掃描漏斗（全市場→預篩→通過→候選→最終訊號）、訊號追蹤績效彙總、加權指數近 20 日開高低收。全部讀快取。"""
+    掃描漏斗（全市場→預篩→通過→候選→最終訊號）、加權指數近 20 日開高低收、風控設定、下一次排程。全部讀快取；
+    2026-12-02 起不回傳績效（使用者要求未登入頁移除規則追蹤結果）。"""
     out = {"ok": True}
     try:
         out["next_scan"] = _next_scan_info()
