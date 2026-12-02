@@ -4282,7 +4282,8 @@ def api_instrument(ticker: str):
                          "live": bool(_q.get("live")), "from_master": False, "traded_on_quote_date": True,
                          "no_trade_today": False, "no_trade_date": None, "quote_applied": True})
             _mis_applied = True
-        elif (_q and _inf and _q.get("price") is None and _q.get("date") == realtime.now_tpe().strftime("%Y-%m-%d")
+        elif (_q and _inf and _q.get("price") is None and not (_q.get("volume_lots") or 0)   # 有量就不是「尚無成交」（第 14 輪）
+              and _q.get("date") == realtime.now_tpe().strftime("%Y-%m-%d")
               and (_q["date"] > _qd0 or (_q["date"] == _qd0 and _hdr_empty))):
             # 盤中 MIS 確認「今天還沒有成交」：頁首不可拿舊收盤＋舊漲跌冒充今天（Codex #291 第 2 輪）。
             # 價格只當參考價（昨收）顯示，漲跌留空

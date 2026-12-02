@@ -233,3 +233,22 @@ def test_old_no_trade_row_taken_over_by_same_day_trade(monkeypatch):
            "volume_lots": 5}
     inf = _instrument(monkeypatch, info, None, bar)
     assert inf["close"] == 102.0 and not inf.get("no_trade_date") and inf["change"] == 2.0
+
+
+def test_missing_price_with_volume_is_not_no_trade(monkeypatch):
+    """MIS 這一盤缺成交價但當日已有量：不可標「尚無成交」、不可把量改成 0（Codex 第 14 輪）。"""
+    d = _today()
+    inf = _instrument(monkeypatch, BASE, {"price": None, "prev_close": 100.0, "volume_lots": 1200, "date": d}, None)
+    assert not inf.get("no_trade_today") and inf["quote_date"] == BASE["quote_date"] and inf["close"] == 100.0
+
+
+def test_live_and_fallback_keep_volume_rows(monkeypatch):
+    import stock_universe as su, realtime
+    d = _today()
+    base = [{"code": "2330", "close": 100.0, "change": 1.0, "change_pct": 1.0, "quote_date": "2026-11-30", "volume_lots": 10}]
+    r = _live(monkeypatch, base, {"2330": [None, 100.0, 1200, "10:00:00", d]})
+    assert r["2330"]["quote_date"] == "2026-11-30" and "no_trade_today" not in r["2330"]
+    monkeypatch.setattr(su, "_twse_codes_from_valuation", lambda: {"2330": "台積電"})
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"price": None, "prev_close": 100.0, "volume_lots": 1200, "date": d}})
+    row = su._twse_list_from_mis()[0]
+    assert "no_trade_today" not in row and "no_trade_date" not in row

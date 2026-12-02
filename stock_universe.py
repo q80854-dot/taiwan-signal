@@ -396,6 +396,7 @@ def _twse_list_from_mis() -> List[Dict]:
             continue
         prev = q.get("prev_close")
         traded = bool(q.get("price"))               # 今日有成交才算漲跌幅；只有昨收則留空
+        no_trade = not q.get("price") and not (q.get("volume_lots") or 0)   # 缺成交價但有量：不是「無成交」
         chg = round(price - prev, 4) if (prev and traded) else None
         chg_pct = round((price / prev - 1) * 100, 2) if (prev and traded and prev > 0) else None
         out.append({
@@ -406,7 +407,7 @@ def _twse_list_from_mis() -> List[Dict]:
             "size_cat": "", "scan_priority": 9, "quote_date": q.get("date"),
             # 只有昨收、今天尚未成交：close 只是參考價，標示出來給顯示用（選股不讀這個欄位；Codex #291 第 8 輪）
             # 只有「今天」的報價才標尚無成交；沿用到隔天的舊列不可被說成今天（Codex #291 第 12 輪）
-            **({} if traded else ({"no_trade_today": True} if q.get("date") == _today_tpe() else {"no_trade_date": q.get("date")})),
+            **({} if not no_trade else ({"no_trade_today": True} if q.get("date") == _today_tpe() else {"no_trade_date": q.get("date")})),
         })
     logger.info(f"上市清單（估值代號＋MIS 官方報價備援）：{len(out)} 檔")
     return out
@@ -1285,6 +1286,10 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
             out.append(s)
             continue
         price, prev, vol = q[0], q[1], q[2]
+        if not price and (vol or 0) > 0:
+            # MIS 這一盤缺成交價但當日已有成交量：不能說「尚無成交」，也沒有可用價格 → 保留底表原樣（Codex #291 第 14 輪）
+            out.append(s)
+            continue
         s2 = dict(s)
         s2.pop("no_trade_date", None)           # 換成今天的快照後，舊日的「無成交」標記不再適用
         s2["quote_date"] = today
