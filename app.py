@@ -3281,7 +3281,8 @@ def api_market_rankings():
     全部由 build_full_universe() 既有快取算出，不額外打外部 API。"""
     try:
         from stock_universe import build_live_universe, get_universe_data_meta, dominant_quote_date
-        uni0 = [s for s in build_live_universe() if s.get("close") and not s.get("no_trade_today") and not s.get("no_trade_date")]   # 參考價（昨收）不上今天的榜
+        uni0 = [s for s in build_live_universe() if s.get("close") and not s.get("no_trade_today") and not s.get("no_trade_date")
+                and not s.get("price_is_ref")]   # 參考價（昨收）不上今天的榜
         out = {}
         # 2026-12-02（第三方審查／Codex 根因 2）：每個市場只用「多數股票所在的那個交易日」，
         # 不再把 12/01 的上市與 12/02 的上櫃混在一起、再貼一個全市場最大日期當標題
@@ -4267,6 +4268,9 @@ def api_instrument(ticker: str):
         import realtime
         _inf = out.get("info") or {}
         _q = realtime.get_quote(code, _inf.get("market"))
+        if _inf.get("price_is_ref") and not _inf.get("no_trade_today") and not _inf.get("no_trade_date"):
+            # 備援列沒有成交價、close 只是昨收，且不確定有沒有成交：頁首價格與漲跌留空（第 18 輪）
+            _inf.update({"close": None, "change": None, "change_pct": None})
         _qd0 = _inf.get("quote_date") or ""
         if _inf.get("no_trade_today") and _qd0 != realtime.now_tpe().strftime("%Y-%m-%d"):
             # 「今日尚無成交」只對今天成立；較早日期的列改標「那一天無成交」，價格仍只是參考價（Codex 第 12 輪）
@@ -4280,7 +4284,7 @@ def api_instrument(ticker: str):
                          "volume_lots": _q.get("volume_lots"),   # MIS 沒給量就留空，不沿用前一天的量（Codex 最終審查）
                          "quote_date": _q["date"], "quote_time": _q.get("time"), "quote_source": _q.get("source"),
                          "live": bool(_q.get("live")), "from_master": False, "traded_on_quote_date": True,
-                         "no_trade_today": False, "no_trade_date": None, "quote_applied": True})
+                         "no_trade_today": False, "no_trade_date": None, "quote_applied": True, "price_is_ref": False})
             _mis_applied = True
         elif (_q and _inf and _q.get("price") is None and _q.get("volume_lots") == 0   # 只有明確 0 張才算「尚無成交」；缺量不下結論（第 14、16 輪）
               and _q.get("date") == realtime.now_tpe().strftime("%Y-%m-%d")
@@ -4326,7 +4330,7 @@ def api_instrument(ticker: str):
                              "open": _ob["open"], "high": _ob["high"], "low": _ob["low"],
                              "volume_lots": _ob["volume_lots"], "quote_date": _ob["date"],
                              "quote_source": "證交所／櫃買官方日行情（經 FinMind）", "live": False, "header_official": True, "quote_time": None,
-                             "from_master": False, "traded_on_quote_date": True, "no_trade_today": False, "no_trade_date": None,
+                             "from_master": False, "traded_on_quote_date": True, "no_trade_today": False, "no_trade_date": None, "price_is_ref": False,
                              "quote_applied": False})
     except Exception as e:
         logger.warning(f"latest_official_bar {code}: {e}")

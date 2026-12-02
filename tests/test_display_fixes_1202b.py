@@ -293,3 +293,21 @@ def test_old_no_trade_date_revoked_when_volume_appears(monkeypatch):
                 volume_lots=0)
     inf = _instrument(monkeypatch, info, {"price": None, "prev_close": 100.0, "volume_lots": 1200, "date": "2026-12-02"}, None)
     assert not inf.get("no_trade_date") and inf["volume_lots"] == 1200 and inf["close"] is None
+
+
+def test_same_day_fallback_row_then_snapshot(monkeypatch):
+    """MIS 備援列（今日無價、量 1200、close 用昨收）再疊今日快照（仍無價、量 1250）：價格留空、量更新（Codex 第 18 輪）。"""
+    import stock_universe as su, realtime
+    d = _today()
+    monkeypatch.setattr(su, "_twse_codes_from_valuation", lambda: {"2330": "台積電"})
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"price": None, "prev_close": 100.0, "volume_lots": 1200, "date": d}})
+    base = su._twse_list_from_mis()
+    assert base[0]["close"] == 100.0 and base[0]["price_is_ref"] is True        # 掃描池照舊看得到 close
+    r = _live(monkeypatch, base, {"2330": [None, 100.0, 1250, "10:00:00", d]})
+    assert r["2330"]["close"] is None and r["2330"]["volume_lots"] == 1250 and "price_is_ref" not in r["2330"]
+
+
+def test_instrument_ref_price_row_not_shown_as_close(monkeypatch):
+    info = dict(BASE, close=100.0, change=None, change_pct=None, quote_date=_today(), price_is_ref=True, volume_lots=1200)
+    inf = _instrument(monkeypatch, info, None, None)
+    assert inf["close"] is None

@@ -408,6 +408,8 @@ def _twse_list_from_mis() -> List[Dict]:
             # 只有昨收、今天尚未成交：close 只是參考價，標示出來給顯示用（選股不讀這個欄位；Codex #291 第 8 輪）
             # 只有「今天」的報價才標尚無成交；沿用到隔天的舊列不可被說成今天（Codex #291 第 12 輪）
             **({} if not no_trade else ({"no_trade_today": True} if q.get("date") == _today_tpe() else {"no_trade_date": q.get("date")})),
+            # 沒有成交價、close 用的是昨收：只給畫面判斷（掃描池照舊用這個 close，不影響選股；第 18 輪）
+            **({} if traded else {"price_is_ref": True}),
         })
     logger.info(f"上市清單（估值代號＋MIS 官方報價備援）：{len(out)} 檔")
     return out
@@ -1282,7 +1284,8 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
     for s in uni:
         q = quotes.get(s.get("code"))
         # 底表同日但只是參考價（MIS 備援盤前只有昨收）時，盤中有成交的快照仍要覆蓋（Codex #291 第 9 輪）
-        if not q or q[4] != today or ((s.get("quote_date") or "") >= today and not (s.get("no_trade_today") and (q[0] or (q[2] or 0) > 0))):
+        _ref = s.get("no_trade_today") or s.get("price_is_ref")      # 底表價格只是參考價
+        if not q or q[4] != today or ((s.get("quote_date") or "") >= today and not (_ref and (q[0] or (q[2] or 0) > 0))):
             out.append(s)
             continue
         price, prev, vol = q[0], q[1], q[2]
@@ -1292,12 +1295,14 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
             s2 = dict(s)
             s2.pop("no_trade_today", None)
             s2.pop("no_trade_date", None)
+            s2.pop("price_is_ref", None)
             s2.update({"close": None, "change": None, "change_pct": None, "volume_lots": vol,
                        "quote_date": today, "live": True, "live_time": q[3]})
             out.append(s2)
             continue
         s2 = dict(s)
         s2.pop("no_trade_date", None)           # 換成今天的快照後，舊日的「無成交」標記不再適用
+        s2.pop("price_is_ref", None)
         s2["quote_date"] = today
         s2["live"] = True
         s2["live_time"] = q[3]
