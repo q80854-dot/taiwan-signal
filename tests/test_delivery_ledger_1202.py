@@ -120,3 +120,19 @@ def test_admin_route_masks_chat_ids():
     with app_module.app.test_request_context("/api/admin/deliveries"):
         j = app_module.api_admin_deliveries().get_json()
     assert j["counts"] == {"accepted": 1} and j["rows"][0]["recipient_key"] == "…6789"
+
+
+def test_manual_resend_links_original_and_only_for_unresolved():
+    s, calls = _sender({"111": {"result": "unknown", "error": "ReadTimeout"}})
+    delivery.deliver("o", "signal", "x", "內容", R[:1], sender=s)
+    with store._conn() as conn:
+        rid = dict(conn.execute("SELECT id FROM notification_deliveries").fetchone())["id"]
+    s2, calls2 = _sender({})
+    r = delivery.resend(rid, sender=s2)
+    assert r == {"ok": True, "status": "accepted"} and calls2 == ["111"]
+    with store._conn() as conn:
+        rows = [dict(x) for x in conn.execute("SELECT subject_key, status, resend_of, body FROM notification_deliveries ORDER BY id")]
+    assert rows[0]["status"] == "unknown" and rows[1] == {"subject_key": "x#resend1", "status": "accepted",
+                                                          "resend_of": rid, "body": "內容"}
+    assert delivery.resend(rid + 1)["error"] == "status_accepted"     # 已接受的不能補發
+    assert "body" not in delivery.recent()[0]                          # 查詢不回傳內文

@@ -4292,6 +4292,19 @@ def api_instrument(ticker: str):
     logger.info(f"instrument timing {t}: {out['timing']}")
     return jsonify(out)
 
+@app.route("/api/admin/deliveries/<int:row_id>/resend", methods=["POST"])
+@owner_action("delivery_resend")
+def api_admin_delivery_resend(row_id):
+    """站主確認「結果不確定／被拒」的那一筆後手動補發（不會自動重送）。"""
+    try:
+        import delivery
+        r = delivery.resend(row_id)
+        return jsonify(r), (200 if r.get("ok") else 409)
+    except Exception as e:
+        logger.warning(f"api_admin_delivery_resend: {e}")
+        return jsonify({"error": "補發失敗"}), 503
+
+
 @app.route("/api/scan/force", methods=["POST"])
 @owner_action("force_scan")
 def api_force_scan():

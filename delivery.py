@@ -46,11 +46,22 @@ def ensure_table():
             id {idt},
             occurrence_key TEXT NOT NULL, message_kind TEXT NOT NULL, subject_key TEXT NOT NULL,
             recipient_key TEXT NOT NULL, roles TEXT, status TEXT NOT NULL, attempt_token TEXT,
-            attempts INTEGER DEFAULT 0, message_id TEXT, error TEXT, text_hash TEXT, ref TEXT,
+            attempts INTEGER DEFAULT 0, message_id TEXT, error TEXT, text_hash TEXT, ref TEXT, body TEXT,
             resend_of INTEGER, created_at TEXT, updated_at TEXT,
             UNIQUE (occurrence_key, message_kind, subject_key, recipient_key))""")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_nd_occ ON notification_deliveries(occurrence_key)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_nd_status ON notification_deliveries(status)")
+    for col in ("body TEXT", "resend_of INTEGER"):          # 舊表補欄位（各自一個交易，失敗不影響其他）
+        try:
+            with store._conn() as conn:
+                if USE_PG:
+                    conn.execute(f"ALTER TABLE notification_deliveries ADD COLUMN IF NOT EXISTS {col}")
+                else:
+                    cols = {dict(r)["name"] for r in conn.execute("PRAGMA table_info(notification_deliveries)").fetchall()}
+                    if col.split()[0] not in cols:
+                        conn.execute(f"ALTER TABLE notification_deliveries ADD COLUMN {col}")
+        except Exception as e:
+            logger.warning(f"notification_deliveries 補欄位 {col}: {e}")
     _ready = True
 
 
@@ -140,7 +151,7 @@ def _row(conn, key):
 
 
 def plan(occurrence_key: str, message_kind: str, subject_key: str, text: str, recipients: List[Dict],
-         ref: Optional[str] = None) -> int:
+         ref: Optional[str] = None, resend_of: Optional[int] = None) -> int:
     """建立 pending 列（已存在的不動）。回傳新建筆數。"""
     ensure_table()
     from state_store import store, USE_PG
@@ -150,10 +161,11 @@ def plan(occurrence_key: str, message_kind: str, subject_key: str, text: str, re
         for rc in recipients:
             cur = conn.execute(
                 "INSERT INTO notification_deliveries (occurrence_key, message_kind, subject_key, recipient_key, roles, "
-                "status, attempts, text_hash, ref, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) "
+                "status, attempts, text_hash, ref, body, resend_of, created_at, updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) "
                 "ON CONFLICT (occurrence_key, message_kind, subject_key, recipient_key) DO NOTHING",
                 (occurrence_key, message_kind, subject_key, rc["recipient_key"], ",".join(rc.get("roles") or []),
-                 "pending", 0, th, ref, _now(), _now()))
+                 "pending", 0, th, ref, text, resend_of, _now(), _now()))
             n += 1 if (cur.rowcount or 0) > 0 else 0
     return n
 
@@ -181,13 +193,13 @@ def _finish(key, tok, res: Dict):
 
 def deliver(occurrence_key: str, message_kind: str, subject_key: str, text: str,
             recipients: Optional[List[Dict]] = None, ref: Optional[str] = None, parse_mode: str = "HTML",
-            sender=None) -> Dict:
+            sender=None, resend_of: Optional[int] = None) -> Dict:
     """對每位收件人最多送一次。已 accepted／rejected／unknown／sending 的不再送。
     回傳 {recipient_key: 最終狀態, ...} 與彙總（含站主本人是否 accepted）。資料庫失敗時不送（fail-closed），
     由呼叫端決定是否改走舊路徑。"""
     sender = sender or send_once
     recipients = resolve_signal_recipients() if recipients is None else recipients
-    plan(occurrence_key, message_kind, subject_key, text, recipients, ref)
+    plan(occurrence_key, message_kind, subject_key, text, recipients, ref, resend_of)
     sweep_stale()
     results = {}
     for rc in recipients:
@@ -248,7 +260,31 @@ def recent(limit: int = 100, status: Optional[str] = None) -> List[Dict]:
         rk = str(r.get("recipient_key") or "")
         r["recipient_key"] = rk if rk.startswith("@") else ("…" + rk[-4:] if len(rk) > 4 else rk)
         r.pop("attempt_token", None)
+        r.pop("body", None)
     return rows
+
+
+def resend(row_id: int, sender=None) -> Dict:
+    """站主確認後手動補發一筆（只限 unknown／rejected／retryable）。新建一列（subject 加 #resendN、resend_of 指向原列），
+    原列保持原狀以便對帳。回傳新列的狀態。"""
+    ensure_table()
+    from state_store import store
+    with store._conn() as conn:
+        r = conn.execute("SELECT * FROM notification_deliveries WHERE id=?", (row_id,)).fetchone()
+        if not r:
+            return {"ok": False, "error": "not_found"}
+        r = dict(r)
+        if r["status"] not in ("unknown", "rejected", "retryable"):
+            return {"ok": False, "error": f"status_{r['status']}"}
+        n = conn.execute("SELECT COUNT(*) AS n FROM notification_deliveries WHERE resend_of=?", (row_id,)).fetchone()
+        n = int(dict(n)["n"]) + 1
+    if not r.get("body"):
+        return {"ok": False, "error": "no_body"}
+    roles = [x for x in (r.get("roles") or "").split(",") if x]
+    out = deliver(r["occurrence_key"], r["message_kind"], f"{r['subject_key']}#resend{n}", r["body"],
+                  [{"recipient_key": r["recipient_key"], "roles": roles}], ref=r.get("ref"), sender=sender,
+                  resend_of=row_id)
+    return {"ok": True, "status": next(iter(out["by_recipient"].values()), None)}
 
 
 def counts_by_status(occurrence_key: Optional[str] = None) -> Dict[str, int]:
