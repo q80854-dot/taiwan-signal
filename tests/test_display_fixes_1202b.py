@@ -538,3 +538,16 @@ def test_tday_cache_expires(monkeypatch):
     assert fd._tday(old) is True                              # 快取期間內
     fd._TDAY_CACHE[old.strftime("%Y-%m-%d")] = (True, 0.0)     # 模擬已過 10 分鐘
     assert fd._tday(old) is False
+
+
+def test_v5inst_joins_backend_streak_ending_earlier():
+    """FinMind 晚一天：來源末日在合併明細已走過的同向交易日裡，就接上（Codex #295 第 10 輪）。"""
+    a = SRC.index("function v5StfTag(){")
+    b = SRC.index("\n}\n", SRC.index("function v5Inst(){")) + 2
+    td = ["2026-11-%02d" % d for d in (17, 18, 19, 20, 23, 24, 25, 26, 27)] + ["2026-11-30", "2026-12-01"]
+    fm_days = [{"date": d, "foreign": 5, "trust": 1, "dealer": 1, "total": 7} for d in td[:-1]]
+    t86 = [{"date": "2026-12-01", "foreign": 4, "trust": 2, "dealer": 0, "total": 6}]
+    js = "var _v5={d:{trading_days:%s,inst:{days:%s}},fm:{chips:{days:%s,streak:{foreign:20,trust:20}}}};\n%s\nconsole.log(JSON.stringify(v5Inst().streak));" % (
+        json.dumps(td), json.dumps(t86), json.dumps(fm_days), SRC[a:b])
+    st = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    assert st["foreign"] == 21 and st["trust"] == 21
