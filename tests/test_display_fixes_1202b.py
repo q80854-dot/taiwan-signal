@@ -512,3 +512,15 @@ def test_v5inst_streak_uses_backend_when_detail_runs_out():
     fm2 = [dict(x) for x in fm_days]; fm2[-1]["foreign"] = -2
     js3 = js.replace(json.dumps(fm_days), json.dumps(fm2))
     assert json.loads(subprocess.run(["node", "-e", js3], capture_output=True, text=True, timeout=60).stdout)["foreign"] == -1
+
+
+def test_v5inst_no_calendar_does_not_extend_with_backend():
+    """沒有交易日曆：不採用後端延伸天數（無法核對平日休市與區間內的反向；Codex #295 第 8 輪）。"""
+    a = SRC.index("function v5StfTag(){")
+    b = SRC.index("\n}\n", SRC.index("function v5Inst(){")) + 2
+    td = ["2026-11-%02d" % d for d in (17, 18, 19, 20, 23, 24, 25, 26, 27)] + ["2026-11-30"]
+    fm_days = [{"date": d, "foreign": 5, "trust": 1, "dealer": 1, "total": 7} for d in td]
+    js = "var _v5={d:{trading_days:null,inst:{days:[{date:'2026-11-02',foreign:-3,trust:0,dealer:0,total:-3}]}},fm:{chips:{days:%s,streak:{foreign:20,trust:3}}}};\n%s\nconsole.log(JSON.stringify(v5Inst().streak));" % (
+        json.dumps(fm_days), SRC[a:b])
+    st = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    assert st["foreign"] == 10
