@@ -21,7 +21,9 @@ def test_budget_uses_more_conservative_of_local_and_official(monkeypatch):
 
 def test_stale_or_missing_official_falls_back_to_local(monkeypatch):
     monkeypatch.setattr(fd, "_calls", fd.deque())
-    _set_ui(monkeypatch, 590, 600, at=time.time() - 3600)   # 太舊：不採用
+    _set_ui(monkeypatch, 590, 600, at=time.time() - 700)    # 刷新失敗超過 10 分鐘：仍沿用，不跳回本機預算（Codex 第 3 輪）
+    assert fd.budget_left() == 0
+    _set_ui(monkeypatch, 590, 600, at=time.time() - 3700)   # 超過 1 小時：不採用
     assert fd.budget_left() == fd.BUDGET
     _set_ui(monkeypatch, None, None)
     assert fd.budget_left() == fd.BUDGET

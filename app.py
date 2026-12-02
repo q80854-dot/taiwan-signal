@@ -4278,9 +4278,8 @@ def api_instrument(ticker: str):
               and _q["date"] > (_inf.get("quote_date") or "")):
             # 盤中 MIS 確認「今天還沒有成交」：頁首不可拿舊收盤＋舊漲跌冒充今天（Codex #291 第 2 輪）。
             # 價格只當參考價（昨收）顯示，漲跌留空；日期維持參考價那一天
-            _inf.update({"no_trade_today": True, "change": None, "change_pct": None, "volume_lots": 0})
-            if _q.get("prev_close"):
-                _inf["close"] = _q["prev_close"]
+            _inf.update({"no_trade_today": True, "change": None, "change_pct": None, "volume_lots": 0,
+                         "close": _q.get("prev_close") or None})     # 沒有昨收就留空，不拿更舊的收盤冒充
         out["quote"] = _q
     except Exception as e:
         out["quote_error"] = str(e)
@@ -4293,17 +4292,20 @@ def api_instrument(ticker: str):
             _ob = _fmd.latest_official_bar(code)
             _qd = _inf.get("quote_date") or ""
             # 較新的官方交易日一律接手；同一天但頁首來自非盤中的 MIS 快照時，也由官方定案收盤整組接手
-            if _ob and not _ob.get("stale") and _inf.get("no_trade_today"):
-                if _ob["date"] > _qd:            # 今天尚無成交：只把參考價換成最近一次官方收盤，漲跌維持留空
-                    _inf.update({"close": _ob["close"], "quote_date": _ob["date"]})
-            elif _ob and not _ob.get("stale") and (_ob["date"] > _qd or (_ob["date"] == _qd and _mis_applied)):
+            # 今天尚無成交、官方日線還停在更早的日子：不接手（無法確認那天就是昨收，寧可留空）
+            _nt_older = _inf.get("no_trade_today") and _ob and _ob["date"] < ((_q or {}).get("date") or "")
+            # 頁首同一天卻沒有有效成交（掛牌表標無成交、或價格空白）時，官方同日日線有成交就整組接手
+            _same_day_empty = bool(_ob) and _ob["date"] == _qd and (_inf.get("close") is None or (
+                _inf.get("from_master") and not _inf.get("traded_on_quote_date")))
+            if _ob and not _ob.get("stale") and not _nt_older and (
+                    _ob["date"] > _qd or (_ob["date"] == _qd and (_mis_applied or _same_day_empty))):
                 if not _mis_applied:
                     _inf["official"] = {k: _inf.get(k) for k in ("close", "change_pct", "volume_lots", "quote_date")}
                 _inf.update({"close": _ob["close"], "change": _ob["change"], "change_pct": _ob["change_pct"],
                              "open": _ob["open"], "high": _ob["high"], "low": _ob["low"],
                              "volume_lots": _ob["volume_lots"], "quote_date": _ob["date"],
                              "quote_source": "證交所／櫃買官方日行情（經 FinMind）", "live": False, "header_official": True, "quote_time": None,
-                             "from_master": False, "traded_on_quote_date": True})
+                             "from_master": False, "traded_on_quote_date": True, "no_trade_today": False})
     except Exception as e:
         logger.warning(f"latest_official_bar {code}: {e}")
     try:

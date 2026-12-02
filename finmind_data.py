@@ -174,6 +174,7 @@ _UI_SNAP = None
 # 最近一次刷新的狀態（失敗不清掉仍有效的快照——Codex #64 審查）
 _UI = {"at": 0.0, "error": None, "busy": False}
 _UI_LOCK = threading.Lock()
+_SNAP_MAX_AGE = 3600
 
 
 def _refresh_official_usage():
@@ -200,7 +201,7 @@ def _refresh_official_usage():
 
 
 def official_usage(kick: bool = True) -> Dict:
-    """FinMind 官方回報的本小時用量。成功快照有效 10 分鐘；超過 5 分鐘就在背景更新（失敗保留原快照）。"""
+    """FinMind 官方回報的本小時用量。超過 5 分鐘就在背景更新；刷新失敗時最近一次成功快照在 1 小時內仍採用。"""
     if TOKEN and kick:
         start = False
         with _UI_LOCK:
@@ -215,14 +216,19 @@ def official_usage(kick: bool = True) -> Dict:
                 _UI["busy"] = False
                 _UI["at"] = time.time()
     snap = _UI_SNAP
-    fresh = bool(snap) and time.time() - snap[2] <= _UI_TTL * 2
+    fresh = bool(snap) and time.time() - snap[2] <= _SNAP_MAX_AGE
     return {"count": snap[0] if fresh else None, "limit": snap[1] if fresh else None,
-            "snapshot_at": snap[2] if snap else None, "refreshed_at": _UI["at"] or None, "error": _UI["error"]}
+            "snapshot_at": snap[2] if snap else None, "age_sec": int(time.time() - snap[2]) if snap else None, "refreshed_at": _UI["at"] or None, "error": _UI["error"]}
 
 
 def _snap():
     snap = _UI_SNAP
-    return snap if (TOKEN and snap and time.time() - snap[2] <= _UI_TTL * 2) else None
+    # 成功快照 1 小時內都採用（之後再由本機扣掉快照後送出的請求）。官方用量只會因時間經過而下降，
+    # 沿用較舊的快照只會更保守；若改成 10 分鐘就失效，刷新持續失敗時會跳回本機預算而超用（Codex 第 3 輪）。
+    # 超過 1 小時後，快照計入的請求不論官方採整點重置或滾動一小時都已不再計算，沿用它沒有意義；
+    # 快照之後「其他程序」的用量本來就看不到（快照才 10 秒也一樣），屬 DECISION_LOG 已載明的多程序限制，
+    # 超過時由 402 斷路與官方資料補位處理（Codex 第 4 輪討論）。
+    return snap if (TOKEN and snap and time.time() - snap[2] <= _SNAP_MAX_AGE) else None
 
 
 def _official_left():

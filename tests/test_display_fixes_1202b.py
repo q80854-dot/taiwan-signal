@@ -46,16 +46,47 @@ def test_missing_ratio_operands_and_split_periods():
     assert out == [None, None, None, 25]
     assert "v5FP(B.cash/assets" not in SRC and "v5FP(li/assets" not in SRC
     assert "借券近 ${ld.length} 個交易日" in SRC and "Math.max(ld.length,dt.length)" not in SRC
-    assert "info.from_master&&!info.traded_on_quote_date?'當日無成交':'行情暫缺'" in SRC
+    assert "info.from_master&&!info.traded_on_quote_date&&info.quote_date?'當日無成交':'行情暫缺'" in SRC and '缺現金資料，無法畫出組成' in SRC
 
 
-def test_instrument_marks_intraday_no_trade(monkeypatch):
+def _instrument(monkeypatch, info, quote, bar):
     import app as A, realtime, finmind_data, stock_universe
-    monkeypatch.setattr(A, "get_stock_info_any", lambda t, include_inactive=False: {
-        "code": "2330", "name": "台積電", "market": "TSE", "close": 100.0, "change": 0.0, "change_pct": 0.0,
-        "quote_date": "2026-12-01"} if t == "2330.TW" else None, raising=False)
-    today = realtime.now_tpe().strftime("%Y-%m-%d")
-    monkeypatch.setattr(realtime, "get_quote", lambda c, m=None: {"price": None, "prev_close": 100.0, "date": today})
-    monkeypatch.setattr(finmind_data, "latest_official_bar", lambda c: None)
-    src = __import__("inspect").getsource(A)
-    assert '"no_trade_today": True, "change": None, "change_pct": None' in src
+    monkeypatch.setenv("REQUIRE_LOGIN", "0")
+    monkeypatch.setattr(stock_universe, "get_stock_info_any",
+                        lambda t, include_inactive=False: dict(info) if t == "2330.TW" else None)
+    monkeypatch.setattr(realtime, "get_quote", lambda c, m=None: dict(quote) if quote else None)
+    monkeypatch.setattr(finmind_data, "latest_official_bar", lambda c: dict(bar) if bar else None)
+    return A.app.test_client().get("/api/instruments/2330").get_json()["info"]
+
+
+def _today():
+    import realtime
+    return realtime.now_tpe().strftime("%Y-%m-%d")
+
+
+BASE = {"code": "2330", "name": "台積電", "market": "TSE", "close": 100.0, "change": 0.0, "change_pct": 0.0,
+        "quote_date": "2026-11-27"}
+
+
+def test_instrument_intraday_no_trade_with_prev_close(monkeypatch):
+    inf = _instrument(monkeypatch, BASE, {"price": None, "prev_close": 101.0, "date": _today()}, None)
+    assert inf["no_trade_today"] is True and inf["close"] == 101.0 and inf["change"] is None and inf["change_pct"] is None
+
+
+def test_instrument_no_prev_close_does_not_use_older_official_close(monkeypatch):
+    """MIS 沒給昨收、官方日線停在更早的日子：價格留空，不把較早的收盤當昨收（Codex 第 4 輪）。"""
+    bar = {"date": "2026-11-30", "close": 100.0, "change": 1.0, "change_pct": 1.0, "open": 99, "high": 101, "low": 98,
+           "volume_lots": 10}
+    inf = _instrument(monkeypatch, BASE, {"price": None, "prev_close": None, "date": _today()}, bar)
+    assert inf["no_trade_today"] is True and inf["close"] is None and inf["quote_date"] == "2026-11-27"
+
+
+def test_instrument_same_day_official_trade_replaces_master_no_trade(monkeypatch):
+    """掛牌表同日標無成交、官方同日日線有成交：整組接手（Codex 第 4 輪）。"""
+    d = _today()
+    info = dict(BASE, close=None, change=None, change_pct=None, quote_date=d, from_master=True, traded_on_quote_date=False)
+    bar = {"date": d, "close": 105.0, "change": 2.0, "change_pct": 1.94, "open": 103, "high": 106, "low": 102,
+           "volume_lots": 50}
+    inf = _instrument(monkeypatch, info, {"price": None, "prev_close": 103.0, "date": d}, bar)
+    assert inf["close"] == 105.0 and inf["change"] == 2.0 and inf["traded_on_quote_date"] is True
+    assert not inf.get("no_trade_today")
