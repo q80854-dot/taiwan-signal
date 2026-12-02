@@ -501,6 +501,13 @@ def institutional(code: str, days: int = 30) -> Optional[list]:
         d = r.get("date"); leg = _inst_leg(r.get("name"))
         if not d or leg is None:
             continue
+        try:
+            from finmind_data import _valid_raw_date
+            if not _valid_raw_date(d):                # 先驗證原始日期再截斷分組（Codex #295 第 17 輪）
+                continue
+        except ImportError:
+            pass
+        d = str(d)[:10]
         net = None
         if r.get("buy") is not None or r.get("sell") is not None:
             try:

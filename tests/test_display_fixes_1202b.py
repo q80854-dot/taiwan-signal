@@ -585,6 +585,8 @@ def test_v5inst_field_merge_and_bad_dates():
     assert run(td, [], nonexist)["foreign"] == 10                     # 不存在的日期（11/31）不採用
     garbage = fm_days[:-1] + [dict(fm_days[-1], date=fm_days[-1]["date"] + "garbage")]
     assert run(td, [], garbage)["foreign"] == 9                       # 尾巴夾雜其他字的日期不採用
+    t24 = fm_days[:-1] + [dict(fm_days[-1], date=fm_days[-1]["date"] + "T24:00:00")]
+    assert run(td, [], t24)["foreign"] == 9                           # 24:00 與後端一樣不收
     ts = fm_days[:-1] + [dict(fm_days[-1], date=fm_days[-1]["date"] + "T00:00:00")]
     assert run(td, [], ts)["foreign"] == 10                           # 帶時間的正常格式照收
 
@@ -625,3 +627,19 @@ def test_valid_raw_date_rejects_bad_time():
     assert fd._valid_raw_date("2026-11-30") and fd._valid_raw_date("2026-11-30T00:00:00")
     assert not fd._valid_raw_date("2026-11-30T99:99") and not fd._valid_raw_date("2026-11-31")
     assert not fd._valid_raw_date("2026-11-30garbage") and not fd._valid_raw_date(None)
+
+
+def test_finmind_institutional_validates_raw_date(monkeypatch):
+    import finmind
+    monkeypatch.setattr(finmind, "enabled", lambda: True)
+    monkeypatch.setattr(finmind, "_cache", {})
+    monkeypatch.setattr(finmind, "_db_put", lambda *a, **k: None)          # 不寫入本機資料庫，避免污染其他測試
+    monkeypatch.setattr(finmind, "_db_get", lambda *a, **k: None)
+    rows = []
+    for d in ("2026-11-23garbage", "2026-11-24garbage", "2026-11-26", "2026-11-27"):
+        rows += [{"date": d, "name": "Foreign_Investor", "buy": 3000, "sell": 1000},
+                 {"date": d, "name": "Investment_Trust", "buy": 2000, "sell": 1000},
+                 {"date": d, "name": "Dealer_self", "buy": 1000, "sell": 1000}]
+    monkeypatch.setattr(finmind, "_fetch", lambda *a, **k: rows)
+    out = finmind.institutional("98765", days=20) or []          # 用其他測試不會用到的代號（結果會寫入 DB 快取）
+    assert [x["date"] for x in out] == ["2026-11-27", "2026-11-26"]
