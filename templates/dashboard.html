@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}</style>
 <title>台股波段｜盤前研究</title>
-<meta name="description" content="台股盤前波段研究：每個交易日開盤前定案正式訊號，公開掃描摘要、研究方法與規則追蹤結果（研究參考，非投資建議）。">
-<meta property="og:title" content="台股波段｜盤前研究"><meta property="og:description" content="查看上市櫃股票的掃描摘要、研究方法與訊號追蹤結果（研究參考，非投資建議）">
+<meta name="description" content="台股盤前波段研究：每個交易日開盤前定案，公開掃描摘要、研究方法與風控規格（研究參考，非投資建議）。">
+<meta property="og:title" content="台股波段｜盤前研究"><meta property="og:description" content="查看上市櫃股票的掃描摘要、研究方法與風控規格（研究參考，非投資建議）">
 <meta property="og:type" content="website"><meta name="theme-color" content="#f1f1ef">
 <link rel="manifest" href="/manifest.webmanifest">
 <script>(function(){try{var t=localStorage.getItem('dashTheme');if(!localStorage.getItem('dashThemeV3')){t='light';localStorage.setItem('dashTheme','light');localStorage.setItem('dashThemeV3','1');}if(t==='system'){t=(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';}/* 2026-12-02 設定：跟隨系統 */if(t!=='dark'&&t!=='light')t='light';/* 2026-10-23：設計系統 v3 改為淺色預設，未設定過一律淺色 */document.documentElement.setAttribute('data-theme',t);if(t==='dark'){var m=document.querySelector('meta[name=theme-color]');if(m)m.content='#0a0b0d'}
@@ -7143,6 +7143,7 @@ function loginWall(){
   #login-wall .lp-kick::before{content:"";width:28px;height:2px;background:var(--rule)}
   #login-wall h1{font:700 46px/1.2 var(--serif);letter-spacing:.01em;margin:0 0 22px;text-wrap:balance;color:var(--ink)}
   #login-wall .lp-lede{font:400 18px/1.75 var(--sans);color:var(--muted);margin:0 0 32px;max-width:32em}
+  #login-wall .lp-lede-s{display:none}
   #login-wall .lp-cta{display:flex;align-items:center;gap:12px 24px;flex-wrap:wrap}
   #login-wall .lp-gbtn{display:inline-flex;align-items:center;gap:12px;min-height:52px;padding:0 24px 0 18px;background:var(--brand);color:#fff;border-radius:8px;text-decoration:none;font:600 16px/1 var(--sans)}
   #login-wall .lp-gbtn:hover{background:var(--brand-2)}
@@ -7185,7 +7186,8 @@ function loginWall(){
     #login-wall .lp-fn.go li:nth-child(2) .lp-fn-bar i{transition-delay:.06s}#login-wall .lp-fn.go li:nth-child(3) .lp-fn-bar i{transition-delay:.12s}
     #login-wall .lp-fn.go li:nth-child(4) .lp-fn-bar i{transition-delay:.18s}#login-wall .lp-fn.go li:nth-child(5) .lp-fn-bar i{transition-delay:.24s}}
   #login-wall .lp-fn-row[data-k=sent] .lp-fn-bar i{background:var(--rule)}
-  #login-wall .lp-fn-n{text-align:right;font-size:20px;font-weight:500;line-height:1}
+  #login-wall .lp-fn-n{text-align:right;font-size:20px;font-weight:500;line-height:1;white-space:nowrap}
+  #login-wall .lp-fn-n.txt{font:600 14px/1.2 var(--sans);color:var(--muted)}
   #login-wall .lp-fn-row[data-k=sent] .lp-fn-l b,#login-wall .lp-fn-row[data-k=sent] .lp-fn-n{font-weight:700}
   #login-wall .lp-fn-note{margin:0 24px 20px;padding:12px 16px;background:var(--brand-soft);border-radius:6px;font:400 14px/1.65 var(--sans);color:var(--ink)}
   #login-wall .lp-ix{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px;align-items:end;padding:16px 24px 18px;border-top:1px solid var(--line2);background:#fafbfd;border-radius:0 0 10px 10px}
@@ -7323,6 +7325,8 @@ function loginWall(){
     #login-wall .lp-kick{margin-bottom:12px;font-size:14px}
     #login-wall h1{font-size:32px;line-height:1.2;margin-bottom:14px}
     #login-wall .lp-lede{font-size:16px;line-height:1.6;margin-bottom:20px}
+    #login-wall .lp-lede-l{display:none}#login-wall .lp-lede-s{display:inline}
+    #login-wall #lp-rspec .lp-sh,#login-wall #lp-checks .lp-sh{gap:12px}#login-wall #lp-rspec .lp-h2,#login-wall #lp-checks .lp-h2{margin-bottom:0}
     #login-wall .lp-cta{gap:12px;flex-direction:column;align-items:stretch}
     #login-wall .lp-gbtn{justify-content:center}
     #login-wall .lp-tl{text-align:left;padding:4px 0}
@@ -7372,8 +7376,8 @@ function loginWall(){
       <div class="lp-hero-copy">
         <p class="lp-kick">例行定案時間：每個交易日 08:20（台北時間）</p>
         <h1 id="lp-h1">台股盤前波段研究</h1>
-        <p class="lp-lede">用同一套規則掃描上市櫃股票，開盤前定案台股波段訊號。登入後可查看進場區間、停損、三段目標價與部位試算。</p>
-        <div class="lp-cta">${gBtn('')}<a class="lp-tl" href="#lp-brief" id="lp-mini">查看完整篩選摘要</a></div>
+        <p class="lp-lede"><span class="lp-lede-l">用同一套規則掃描上市櫃股票，開盤前定案台股波段研究結果。登入後可查看個股研究、價位區間與部位試算。</span><span class="lp-lede-s">每個交易日盤前，以同一套規則篩選上市櫃股票。登入可看個股研究與部位試算。</span></p>
+        <div class="lp-cta">${gBtn('')}<a class="lp-tl" href="#lp-brief" id="lp-mini">查看掃描摘要</a></div>
         <p class="lp-note">免費使用。登入會前往 Google 驗證身分，本站不保存你的密碼。<a href="#lp-privacy">隱私與個資告知</a></p>
       </div>
       <div>
@@ -7403,7 +7407,7 @@ function loginWall(){
       <ol class="lp-tline">
         <li><time class="lp-t" datetime="16:30">16:30</time><div><h3>收盤資料更新後，第一次掃描</h3><p>彙整證交所、櫃買中心的價量、三大法人與融資融券，對每一檔套用相同的波段規則。</p></div></li>
         <li><time class="lp-t" datetime="18:30">18:30</time><div><h3>晚間至清晨複掃 3 次</h3><p>18:30、22:00、06:00 各掃描一次，納入晚間公布的資料；結果先列為觀察名單，不提前發出正式訊號。</p></div></li>
-        <li class="key"><time class="lp-t" datetime="08:20">08:20</time><div><h3>開盤前定案</h3><p>綜合 5 次掃描結果，排除處置股與暫停交易標的，並檢查單筆與整體風險上限後，發出當天的正式訊號。這是例行定案時間，實際完成時間以掃描摘要為準。</p></div></li>
+        <li class="key"><time class="lp-t" datetime="08:20">08:20</time><div><h3>開盤前定案</h3><p>綜合多場掃描結果，排除處置股與暫停交易標的，並檢查風險上限後，發出當天的正式訊號。08:20 是例行定案時間；未完成時，08:55 依已存的候選資料備援定案。</p></div></li>
         <li><span class="lp-t sm">交易時段</span><div><h3>追蹤每一筆訊號</h3><p>依訊號原本的停損與目標價追蹤到出場；登入後可查看每一筆的追蹤紀錄。</p></div></li>
       </ol>
     </div></section>
@@ -7422,16 +7426,16 @@ function loginWall(){
     </div></section>
 
     <section class="lp-sec lp-white" id="lp-checks" tabindex="-1" aria-labelledby="lp-h-checks"><div class="lp-wrap">
-      <div class="lp-sh" style="margin-bottom:28px"><div><h2 class="lp-h2" id="lp-h-checks">每一筆正式訊號要通過的關卡</h2></div>
-        <p class="lp-sub" style="align-self:end">不是看到一根長紅就發訊號。每一檔都要依序通過下列檢查，任何一關資料不足或不符合，就不會成為正式訊號。</p></div>
+      <div class="lp-sh" style="margin-bottom:28px"><div><h2 class="lp-h2" id="lp-h-checks">盤前定案的 8 項檢查</h2></div>
+        <p class="lp-sub" style="align-self:end">系統先檢查資料與交易資格，再綜合技術、籌碼、基本面與多場次結果評估，發訊前另外檢查風險上限。資料不完整的股票不會產生訊號。</p></div>
       <ol class="lp-chk">
         <li><span class="k num">01</span><b>流動性門檻</b><span>成交量太小、容易被少數人影響價格的股票，不進入掃描池。</span><em>資料：證交所、櫃買中心日成交</em></li>
         <li><span class="k num">02</span><b>最新日線</b><span>最後一根日 K 必須是應有的最新交易日；資料過期或盤中未收盤，一律略過。</span><em>資料：官方日行情</em></li>
         <li><span class="k num">03</span><b>多週期技術面</b><span>日線與週線的趨勢、均線排列與動能一起確認，不只看單一指標。</span><em>資料：日 K、週 K</em></li>
         <li><span class="k num">04</span><b>三大法人與融資融券</b><span>外資、投信、自營商買賣超，以及融資融券增減，確認籌碼方向。</span><em>資料：證交所 T86、櫃買中心</em></li>
-        <li><span class="k num">05</span><b>月營收與財報</b><span>營收年增、獲利品質與營益率趨勢納入評分；上市與上櫃都涵蓋。</span><em>資料：公開資訊、官方 OpenAPI</em></li>
+        <li><span class="k num">05</span><b>月營收與財報</b><span>營收年增、獲利品質與營益率趨勢列入評分加減，不單獨淘汰；上市與上櫃都涵蓋。</span><em>資料：公開資訊、官方 OpenAPI</em></li>
         <li><span class="k num">06</span><b>重大訊息與除權息</b><span>重大訊息命中風險關鍵字會扣分；臨近除權息日的股票不發新單。</span><em>資料：證交所、櫃買中心公告</em></li>
-        <li><span class="k num">07</span><b>五次掃描一致性</b><span>前一晚到清晨的多次掃描都要穩定入選，08:20 才定案，避免一次性的雜訊。</span><em>16:30、18:30、22:00、06:00、08:20</em></li>
+        <li><span class="k num">07</span><b>多場次一致性</b><span>綜合前一晚到清晨的多場掃描，依一致性規則篩選，降低一次性的雜訊。</span><em>16:30、18:30、22:00、06:00、08:20</em></li>
         <li><span class="k num">08</span><b>風險上限</b><span>單筆與整體的停損風險都在上限內，才依停損距離算出股數並發出。</span><em>規格見下方</em></li>
       </ol>
     </div></section>
@@ -7441,24 +7445,24 @@ function loginWall(){
         <p class="lp-sub" style="align-self:end">下表數字直接讀取系統目前的設定。部位試算器用同一套公式，你可以自己輸入看看股數怎麼算。</p></div>
       <div class="lp-rk">
         <table class="lp-spec" aria-label="風控規格"><tbody id="lp-spec">
-          <tr><th scope="row">單筆風險預算</th><td><span class="v num" id="lp-sp-pt">—</span>每一筆訊號觸及停損時，預估虧損以帳戶資金的這個比例為上限，股數由停損距離回推。</td></tr>
-          <tr><th scope="row">未平倉風險合計</th><td><span class="v num" id="lp-sp-dn">—</span>既有未平倉部位與新訊號的停損風險合計，超過就縮小股數或不發。</td></tr>
-          <tr><th scope="row">組合硬上限</th><td><span class="v num" id="lp-sp-cap">—</span>所有部位同時觸及停損的最壞情況上限，超過就暫停新單。</td></tr>
+          <tr><th scope="row">單筆風險預算</th><td><span class="v num" id="lp-sp-pt">—</span>每一筆訊號以帳戶資金的這個比例作為估算停損風險，股數由停損距離回推；跳空或滑價時實際虧損可能較大。</td></tr>
+          <tr><th scope="row">發訊前未平倉風險上限</th><td><span class="v num" id="lp-sp-dn">—</span>既有未平倉部位與本次新增訊號的估算停損風險合計，超過時縮減股數或不發訊號。</td></tr>
+          <tr><th scope="row">組合風險警示門檻</th><td><span class="v num" id="lp-sp-cap">—</span>假設各部位都在設定的停損價出場時，估算風險合計達到這個比例，會在組合風險面板提示；發訊時以上一列的上限為準。</td></tr>
           <tr><th scope="row">同時持有檔數</th><td><span class="v num" id="lp-sp-mp">—</span>分散風險，不把資金集中在少數幾檔。</td></tr>
           <tr><th scope="row">除權息前不發新單</th><td><span class="v num" id="lp-sp-ex">—</span>今天起往後這幾個交易日內除權息的股票，不發新的訊號。</td></tr>
         </tbody></table>
         <form class="lp-cal" id="lp-cal" aria-labelledby="lp-cal-h" onsubmit="return false">
           <h3 id="lp-cal-h">部位試算器</h3>
-          <p>輸入資金與價位，依目前的單筆風險預算計算股數。僅為公式示範，不是交易建議。</p>
+          <p>依輸入條件估算風險部位：以目前的單筆風險預算與停損距離試算股數。僅為公式示範，不是交易建議。</p>
           <label>帳戶資金（元）<input id="lp-c-cap" class="num" inputmode="numeric" value="200000" aria-describedby="lp-c-note"></label>
           <label>進場價（元）<input id="lp-c-in" class="num" inputmode="decimal" value="100"></label>
           <label>停損價（元）<input id="lp-c-sl" class="num" inputmode="decimal" value="95"></label>
           <div class="lp-cal-out" aria-live="polite">
             <div><span>單筆風險預算</span><b id="lp-c-bud">—</b></div>
             <div><span>每股風險</span><b id="lp-c-ps">—</b></div>
-            <div><span>可買股數</span><b id="lp-c-sh">—</b></div>
+            <div><span>依停損距離試算股數</span><b id="lp-c-sh">—</b></div>
           </div>
-          <p class="lp-cal-note" id="lp-c-note">股數＝單筆風險預算 ÷（進場價 − 停損價），無條件捨去；未含手續費、交易稅與滑價，實際虧損可能超過試算。</p>
+          <p class="lp-cal-note" id="lp-c-note">股數＝單筆風險預算 ÷（進場價 − 停損價），無條件捨去。僅按風險預算估算，未檢查資金是否足以買入，也未含手續費、交易稅與滑價；實際虧損可能超過試算。</p>
         </form>
       </div>
     </div></section>
@@ -7477,13 +7481,13 @@ function loginWall(){
         <li><b>不代客操作</b><span>不經手你的資金或帳戶，所有交易由你自己決定、自己下單。</span></li>
         <li><b>不保證獲利</b><span>研究與規則篩選都可能出錯，任何訊號都可能虧損。</span></li>
         <li><b>不報明牌</b><span>不經營私訊群組，不推銷付費「飆股」，也不收取個股推薦費。</span></li>
-        <li><b>不改寫紀錄</b><span>資料缺漏就留空，不估算、不補假數字；查不到會照實寫查不到。</span></li>
+        <li><b>缺資料就留空</b><span>資料缺漏不估算、不補假數字；查不到會照實寫查不到。</span></li>
       </ul>
       <div class="lp-sh" style="margin-top:56px">
         <div><h2 class="lp-h2" id="lp-h-faq">常見問題</h2></div>
         <div class="lp-faq">
           <details><summary>需要付費嗎？</summary><p>目前免費使用，只要用 Google 帳號登入。</p></details>
-          <details><summary>正式訊號是怎麼產生的？</summary><p>收盤後到隔天清晨掃描 5 次，每一檔依序通過上面的 8 道關卡；08:20 綜合各次掃描結果定案，再依風險上限算出股數。沒有符合條件的股票，當天就沒有訊號。</p></details>
+          <details><summary>正式訊號是怎麼產生的？</summary><p>收盤後到隔天清晨掃描 5 次，套用上面的 8 項檢查；08:20 綜合各場結果定案（未完成時 08:55 備援定案），再依風險上限算出股數。沒有符合條件的股票，當天就沒有訊號。</p></details>
           <details><summary>資料從哪裡來？多久更新？</summary><p>以臺灣證券交易所、證券櫃檯買賣中心的公開資料為主，收盤資料於當天更新，三大法人與融資融券依官方公布時間更新。每個數字旁都標示資料日期。</p></details>
           <details><summary>沒有登入可以看到什麼？</summary><p>可以看最近一次掃描每一關剩幾檔、加權指數、研究流程與風控規格。個股、價位與部位試算需要登入。</p></details>
           <details><summary>我的帳號資料怎麼處理？</summary><p>只用 Google 驗證身分，本站不保存你的密碼。詳細內容請看頁尾的「隱私與個資告知」。</p></details>
@@ -7492,7 +7496,7 @@ function loginWall(){
     </div></section>
 
     <section class="lp-end" aria-labelledby="lp-h-end"><div class="lp-wrap lp-end-g">
-      <div><h2 id="lp-h-end">查看盤前訊號與個股研究</h2><p>登入後可以看到正式訊號的價位與部位試算、上市櫃個股研究，以及你的自選股與提醒。</p></div>
+      <div><h2 id="lp-h-end">登入查看盤前篩選與個股研究</h2><p>登入後可以看到正式訊號的價位與部位試算、上市櫃個股研究，以及你的自選股與提醒。</p></div>
       <div>${gBtn('')}<p class="lp-note">登入會前往 Google 驗證身分。<a href="#lp-privacy">隱私與個資告知</a></p></div>
     </div></section>
   </main>
@@ -7565,9 +7569,9 @@ function loginWall(){
       keys.forEach(x=>{let v=num(sc[x]);if(x==='sent'&&!fin)v=null;
         setT('lp-fn-'+x,v==null?'—':fmt(v,0));
         const bar=w.querySelector(`.lp-fn-row[data-k="${x}"] .lp-fn-bar i`);if(bar&&v!=null)bar.style.width=Math.min(100,v/sc.universe*100).toFixed(1)+'%';});
-      if(!fin){const sr=w.querySelector('.lp-fn-row[data-k="sent"] .lp-fn-l span');if(sr)sr.textContent='於 08:20 盤前定案時產生';}
+      if(!fin){const sr=w.querySelector('.lp-fn-row[data-k="sent"] .lp-fn-l span');if(sr)sr.textContent='正式訊號以盤前定案結果為準';setT('lp-fn-sent','未定案');const _fs=$('lp-fn-sent');if(_fs)_fs.classList.add('txt');}
       const sent=num(sc.sent),found=num(sc.found);
-      setT('lp-sig-k',fin?'正式訊號':'候選');setT('lp-sig-n',(fin?sent:found)==null?'—':fmt(fin?sent:found,0));
+      setT('lp-sig-k',fin?'正式訊號':'本批候選');setT('lp-sig-n',(fin?sent:found)==null?'—':fmt(fin?sent:found,0));
       const sst=$('lp-sig-st');if(sst)sst.textContent=fin?'':(bk&&bk.inferred?'定案狀態未確認':'正式訊號待盤前定案');
       setT('lp-fn-note',found==null||(fin&&sent==null)?'本批候選及正式訊號數暫未確認，先不顯示，避免和另一批掃描混用。'
         :!fin?`這是${bk&&bk.name?bk.name:'盤前定案前的掃描'}：符合候選條件 ${fmt(found,0)} 檔。正式訊號會在 08:20 盤前定案時，綜合 5 次掃描產生。`
@@ -7575,8 +7579,8 @@ function loginWall(){
         :found>0?`有 ${fmt(found,0)} 檔符合候選條件，但未通過風險上限檢查，本次無正式訊號。`
         :'本次盤前定案無符合全部條件的正式訊號。');
       const mini=$('lp-mini');
-      if(mini&&(fin?sent:found)!=null)mini.innerHTML=fin?`<span class="lp-mini-x">最近一次盤前定案：正式訊號 <b>${fmt(sent,0)}</b> 檔，</span>查看完整篩選摘要`
-        :`<span class="lp-mini-x">最近一次掃描（${bk&&bk.name?bk.name:'盤前定案前'}）：候選 <b>${fmt(found,0)}</b> 檔，</span>查看完整篩選摘要`;
+      if(mini&&(fin?sent:found)!=null)mini.innerHTML=fin?`<span class="lp-mini-x">最近一次盤前定案：正式訊號 <b>${fmt(sent,0)}</b> 檔，</span>查看掃描摘要`
+        :`<span class="lp-mini-x">最近一次掃描（${bk&&bk.name?bk.name:'盤前定案前'}）：候選 <b>${fmt(found,0)}</b> 檔，</span>查看掃描摘要`;
     }else if(num(sc.universe)===0){
       setT('lp-scan-date','本批掃描池為 0 檔');keys.forEach(x=>setT('lp-fn-'+x,'—'));
       setT('lp-fn-note','這一批的掃描池為 0 檔（當天資料不足），沒有進行篩選。');
@@ -7605,7 +7609,7 @@ function loginWall(){
     const cap=v('lp-c-cap'),pin=v('lp-c-in'),psl=v('lp-c-sl');
     if(calcPct==null){setT('lp-c-bud','—');setT('lp-c-ps','—');setT('lp-c-sh','—');return;}
     const bud=cap>0?cap*calcPct/100:NaN,ps=pin>0&&psl>0&&pin>psl?pin-psl:NaN;
-    setT('lp-c-bud',isFinite(bud)?fmt(bud,0)+' 元':'—');setT('lp-c-ps',isFinite(ps)?fmt(ps,2)+' 元':'停損需低於進場');
+    setT('lp-c-bud',isFinite(bud)?fmt(bud,0)+' 元':'—');setT('lp-c-ps',isFinite(ps)?fmt(ps,2)+' 元':'—');
     const sh=isFinite(bud)&&isFinite(ps)?Math.floor(bud/ps):NaN;
     setT('lp-c-sh',isFinite(sh)?fmt(sh,0)+' 股':'—');
   }
@@ -7614,14 +7618,17 @@ function loginWall(){
   w.querySelectorAll('.lp-ud button').forEach(b=>b.addEventListener('click',()=>{
     w.setAttribute('data-ud',b.dataset.ud);w.querySelectorAll('.lp-ud button').forEach(x=>x.setAttribute('aria-checked',String(x===b)));}));
   // 下一次掃描倒數：每秒更新文字（不是動畫）；頁面移除後自動停止
-  let nextAt=null,nextName='';
+  let nextAt=null,nextName='',_lastRefetch=Date.now();
+  function refetchNext(){fetch('/api/public/summary',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(x=>{
+    if(x&&x.next_scan&&x.next_scan.at){const t=Date.parse(x.next_scan.at);if(isFinite(t)&&t>Date.now()){nextAt=t;nextName=x.next_scan.name||'';tick();}}}).catch(()=>{});}
   const pad=n=>String(n).padStart(2,'0');
   function tick(){
     const el=$('lp-next');if(!el)return;
     if(!nextAt){el.textContent='下一次掃描：依交易日排程';return;}
     const d=Math.max(0,Math.floor((nextAt-Date.now())/1000)),t=new Date(nextAt+8*3600e3);
     const when=`${t.getUTCMonth()+1}/${t.getUTCDate()} ${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}`;
-    el.textContent=d<=0?`${nextName||'排程掃描'}進行中，完成後更新`:`下一次掃描 ${when} ${nextName}｜${d>=86400?Math.floor(d/86400)+' 天 ':''}${pad(Math.floor(d%86400/3600))}:${pad(Math.floor(d%3600/60))}:${pad(d%60)}`;
+    if(d<=0){el.textContent='已到排程時間，等待掃描結果';if(Date.now()-_lastRefetch>60000){_lastRefetch=Date.now();refetchNext();}return;}
+    el.textContent=`下次排程 ${when} ${nextName}｜${d>=86400?Math.floor(d/86400)+' 天 ':''}${pad(Math.floor(d%86400/3600))}:${pad(Math.floor(d%3600/60))}:${pad(d%60)}`;
   }
   const _tk=setInterval(()=>{if(!document.getElementById('login-wall')){clearInterval(_tk);return;}tick();},1000);
   // 兩支 API 都結束後，仍在「載入中」的欄位改成「未取得」（不以 0 或估計值代替）

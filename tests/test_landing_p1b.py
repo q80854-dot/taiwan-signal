@@ -45,7 +45,7 @@ def test_funnel_real_numbers_and_zero_state():
     for k in ("universe", "examined", "passed", "found", "sent"):
         assert f"stage('{k}'" in w
     assert "本次盤前定案無符合全部條件的正式訊號" in w            # 0 檔照實說明
-    assert "if(x==='sent'&&!fin)v=null" in w and "於 08:20 盤前定案時產生" in w   # 盤後初掃／複掃不把 0 說成「正式訊號 0 檔」
+    assert "if(x==='sent'&&!fin)v=null" in w and "setT('lp-fn-sent','未定案')" in w   # 盤後初掃／複掃不把 0 說成「正式訊號 0 檔」
     assert "避免和另一批掃描混用" in w                          # 五個階段必須同一批
     assert "lw-sig" not in w and "lw-blur" not in w and "🔒" not in w   # 不再用鎖頭＋模糊表格
 
@@ -117,8 +117,7 @@ def test_inferred_batch_never_final_and_sample_scopes():
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.py"), encoding="utf-8").read()
     i = src.index("def api_public_summary")
     blk = src[i:i + 4000]
-    assert "AND NOT (direction='sell' AND code LIKE ?)" in blk                 # 統計期間與勝率同一樣本
-    assert '"curve"' in blk and '"max_trades": 100' in blk                     # 曲線與回撤範圍另列
+    assert "get_performance_summary" not in blk and 'out["perf"]' not in blk   # 未登入頁移除績效：公開摘要不回傳
     w = _lw()
     assert "正式訊號待盤前定案" in w and "定案狀態未確認" in w
 
@@ -149,3 +148,13 @@ def test_next_scan_skips_weekends_and_holidays():
     assert f("2026-12-02 17:00")["slot"] == "1830"
     assert f("2026-12-04 23:00")["at"].startswith("2026-12-07T06:00")          # 週五夜 → 下週一清晨
     assert f("2026-12-31 23:00")["at"].startswith("2027-01-04T06:00")          # 元旦與週末跳過
+
+
+def test_v5_review_risk_wording_matches_enforcement():
+    """Codex v5 審查：15% 只是組合風險面板警示，發訊前以未平倉合計上限為準；8 項檢查不寫成逐關淘汰；補 08:55 備援。"""
+    w = _lw()
+    assert "組合風險警示門檻" in w and "超過就暫停新單" not in w and "最壞情況上限" not in w
+    assert "發訊前未平倉風險上限" in w
+    assert "盤前定案的 8 項檢查" in w and "任何一關資料不足或不符合" not in w
+    assert "08:55" in w and "已到排程時間，等待掃描結果" in w and "refetchNext()" in w
+    assert "未檢查資金是否足以買入" in w

@@ -3577,31 +3577,7 @@ def api_public_summary():
         out["listed"] = len(build_full_universe() or [])
     except Exception:
         out["listed"] = None
-    try:
-        from state_store import store
-        p = store.get_performance_summary() or {}
-        eq = [x for x in (p.get("equity_curve") or []) if isinstance(x, dict)]
-        out["perf"] = {k: p.get(k) for k in ("total", "closed", "wins", "losses", "win_rate", "max_drawdown", "avg_win", "avg_loss",
-                                             "pending", "expired")}
-        out["perf"]["equity"] = [{"d": x.get("date"), "v": x.get("balance")} for x in eq][-120:]
-        # ★ 2026-12-02（Codex 首頁審查）：統計期間＝全部已結束訊號的最早／最晚出場日（勝率等彙總的範圍）；
-        # 資金曲線只用最近 100 筆出場紀錄，另列曲線範圍，兩者不混用。
-        # 勝率、停利／停損筆數的樣本：已結束、觸及停利或停損、排除研究用的 ETF 空單（與 get_performance_summary 同一條件）
-        try:
-            with store._conn() as _c:
-                _r = _c.execute("SELECT MIN(closed_at) AS a, MAX(closed_at) AS b, COUNT(*) AS n FROM signals "
-                                "WHERE status='closed' AND (result IN ('tp1','tp2','tp3') OR result='sl') "
-                                "AND NOT (direction='sell' AND code LIKE ?)", ("00%",)).fetchone()
-            _r = dict(_r) if _r else {}
-            out["perf"]["period"] = {"from": str(_r.get("a") or "")[:10] or None, "to": str(_r.get("b") or "")[:10] or None,
-                                     "n": _r.get("n")}
-        except Exception:
-            out["perf"]["period"] = None
-        # 資金曲線與最大回撤：最近 100 筆結案（含逾期結案、排除研究用 ETF 空單）依結案順序，範圍另列
-        _eqd = [str(x.get("date") or "")[:10] for x in eq if x.get("date")]
-        out["perf"]["curve"] = {"from": _eqd[0] if _eqd else None, "to": _eqd[-1] if _eqd else None, "n": len(_eqd), "max_trades": 100}
-    except Exception as e:
-        out["perf"] = {}; logger.warning(f"public summary perf: {e}")
+    # ★ 2026-12-02 使用者：未登入頁移除規則追蹤結果 → 公開摘要不再回傳績效（登入後的績效頁不受影響）
     try:
         from data_fetcher import twse_index_history
         out["index"] = [{"d": d, "o": o, "h": h, "l": l, "c": c} for d, o, h, l, c in twse_index_history(2)][-20:]
