@@ -82,3 +82,19 @@ def _hermetic_network_and_caches(monkeypatch):
             company_info._cache.clear()
     except Exception:
         pass
+
+
+@pytest.fixture(autouse=True)
+def _reset_run_leases_and_slot_marks():
+    """2026-12-02 跨實例執行權：測試會在同一個真實日期重複跑同一時段，先清掉時段完成標記與租約，避免測試互相影響。"""
+    try:
+        from state_store import store
+        with store._conn() as conn:
+            conn.execute("DELETE FROM meta WHERE key LIKE 'scan_slot_done:%'")
+            try:
+                conn.execute("DELETE FROM run_lease")
+            except Exception:
+                pass
+    except Exception:
+        pass
+    yield

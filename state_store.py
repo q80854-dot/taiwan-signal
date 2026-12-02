@@ -117,6 +117,12 @@ DB_PATH = SYSTEM["db_path"]
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 USE_PG = bool(DATABASE_URL)
 
+
+def prod_db_misconfigured() -> bool:
+    """★ 2026-12-02 Codex 審查 [04]：正式環境（Render）卻沒有 DATABASE_URL＝退回本機 SQLite。重啟即遺失、
+    與另一個實例資料分岔（假空、重複推播）。此時健檢判 fail，掃描不寫入、不推播正式訊號。"""
+    return bool(os.environ.get("RENDER") or os.environ.get("RENDER_SERVICE_ID")) and not USE_PG
+
 if USE_PG:
     import psycopg2
     import psycopg2.extras
@@ -920,6 +926,66 @@ class StateStore:
         except Exception as e:
             logger.warning(f"claim_notice: {e}")
             return True
+
+    # ───────── 跨實例執行權（lease）─────────
+    # ★ 2026-12-02 Codex 審查 [01]：Render 零停機部署時新舊兩台會同時跑排程，掃描與 08:20 正式定案可能各跑一次
+    # （各自占用風險額度、重複推播）。程序內的鎖管不到另一台，改以共用資料庫的「租約」決定誰執行：
+    # 取得者每 60 秒續約；程序被砍掉時租約最多 ttl 秒後自動失效，讓看門狗／補跑可以接手。
+    _lease_ready = False
+
+    def _ensure_lease(self):
+        if not self._lease_ready:
+            with self._conn() as conn:
+                conn.execute("CREATE TABLE IF NOT EXISTS run_lease (k TEXT PRIMARY KEY, holder TEXT, "
+                             "expires BIGINT, acquired BIGINT)")
+            self._lease_ready = True
+
+    def acquire_lease(self, key: str, holder: str, ttl_sec: int = 180) -> bool:
+        """沒有人持有（或前一個持有者已逾期）時取得租約，回傳 True。資料庫出錯時放行（寧可偶爾重複，不能漏跑）。"""
+        import time as _t
+        try:
+            self._ensure_lease()
+            now = int(_t.time())
+            with self._conn() as conn:
+                conn.execute("INSERT INTO run_lease(k,holder,expires,acquired) VALUES(?,?,?,?) "
+                             "ON CONFLICT (k) DO UPDATE SET holder=excluded.holder, expires=excluded.expires, "
+                             "acquired=excluded.acquired WHERE run_lease.expires < ?",
+                             (key, holder, now + ttl_sec, now, now))
+                row = conn.execute("SELECT holder FROM run_lease WHERE k=?", (key,)).fetchone()
+            return bool(row) and row["holder"] == holder
+        except Exception as e:
+            logger.warning(f"acquire_lease({key}): {e}（放行）")
+            return True
+
+    def renew_lease(self, key: str, holder: str, ttl_sec: int = 180) -> bool:
+        """續約；回傳是否仍是持有者。資料庫出錯時回 True（無法確認就不中斷進行中的工作）。"""
+        import time as _t
+        try:
+            self._ensure_lease()
+            with self._conn() as conn:
+                cur = conn.execute("UPDATE run_lease SET expires=? WHERE k=? AND holder=?",
+                                   (int(_t.time()) + ttl_sec, key, holder))
+                return (cur.rowcount or 0) > 0
+        except Exception as e:
+            logger.warning(f"renew_lease({key}): {e}")
+            return True
+
+    def release_lease(self, key: str, holder: str) -> None:
+        try:
+            self._ensure_lease()
+            with self._conn() as conn:
+                conn.execute("DELETE FROM run_lease WHERE k=? AND holder=?", (key, holder))
+        except Exception as e:
+            logger.warning(f"release_lease({key}): {e}")
+
+    def lease_info(self, key: str):
+        try:
+            self._ensure_lease()
+            with self._conn() as conn:
+                row = conn.execute("SELECT holder, expires, acquired FROM run_lease WHERE k=?", (key,)).fetchone()
+            return dict(row) if row else None
+        except Exception:
+            return None
 
     def release_notice(self, key: str) -> None:
         """撤銷 claim_notice 的登記（發送失敗時呼叫），讓之後的重送不會被誤判為「已送過」。"""

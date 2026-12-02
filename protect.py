@@ -235,11 +235,16 @@ def _scrub_internal(resp):
         resp.headers["Content-Length"] = str(len(resp.get_data()))
 
 
+_KEEP_5XX_BODY = ("/api/public/heartbeat",)
+
+
 def after(resp):
     try:
         _note_denied(resp.status_code)
         # 5xx 的 JSON 不外洩例外內容
-        if resp.status_code >= 500 and request.path.startswith("/api/") and (resp.content_type or "").startswith("application/json"):
+        # ★ 2026-12-02：站外心跳端點刻意用 503 表示「需要處理」，內容只有狀態代碼、不含例外細節，保留原文
+        if (resp.status_code >= 500 and request.path.startswith("/api/") and request.path not in _KEEP_5XX_BODY
+                and (resp.content_type or "").startswith("application/json")):
             logger.warning(f"5xx {request.method} {request.path}: {resp.get_data(as_text=True)[:200]}")
             body = jsonify({"error": "伺服器暫時無法處理，請稍後再試"})
             resp.set_data(body.get_data())

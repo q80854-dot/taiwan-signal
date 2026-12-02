@@ -289,9 +289,41 @@ def _check_twse_alt():
         return _c("證交所備用主機（wwwc）", "unknown", str(e))
 
 
+def _check_prod_config():
+    """★ 2026-12-02 Codex 審查 [04][27]：正式環境關鍵設定自檢（只看「有沒有設」，不讀出任何祕密的值）。"""
+    import os as _os
+    in_prod = bool(_os.environ.get("RENDER") or _os.environ.get("RENDER_SERVICE_ID"))
+    name = "正式環境設定"
+    if not in_prod:
+        return _c(name, "ok", "非正式環境（本機／測試），不檢查")
+    fails, warns = [], []
+    try:
+        from state_store import prod_db_misconfigured
+        if prod_db_misconfigured():
+            fails.append("沒有 DATABASE_URL：正在用本機 SQLite（重啟即遺失；已停止推播正式訊號）")
+    except Exception as e:
+        warns.append(f"資料庫設定無法檢查（{e}）")
+    try:
+        import members as _m
+        if _m.login_misconfigured_in_prod():
+            fails.append("Google 登入設定遺失（受保護的 API 已全部擋下）")
+        elif _os.environ.get("REQUIRE_LOGIN", "1").strip() == "0":
+            warns.append("REQUIRE_LOGIN=0：登入牆已關閉" + ("，且 OWNER_FAIL_OPEN=1＝所有訪客都是站主"
+                                                       if _os.environ.get("OWNER_FAIL_OPEN", "0").strip() == "1" else ""))
+    except Exception as e:
+        warns.append(f"登入設定無法檢查（{e}）")
+    if not (_os.environ.get("SESSION_SECRET") or "").strip():
+        warns.append("沒有 SESSION_SECRET（登入憑證改用 Google 用戶端密鑰衍生；建議另設獨立密鑰）")
+    if fails:
+        return _c(name, "fail", "；".join(fails + warns))
+    if warns:
+        return _c(name, "warn", "；".join(warns))
+    return _c(name, "ok", "資料庫為 Postgres、登入牆啟用、站主授權 fail-closed")
+
+
 def check_infra():
     """系統與基礎設施：資料庫連線／完整性／讀寫、對外來源連線健康、記憶體用量。"""
-    out = [_check_twse_alt()]
+    out = [_check_prod_config(), _check_twse_alt()]
     # 1 資料庫連線 + 完整性
     try:
         from state_store import store, USE_PG, DB_PATH
