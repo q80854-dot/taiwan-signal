@@ -1,0 +1,261 @@
+"""推播投遞帳本（2026-12-02，依 Codex 實作規劃 D1：docs/research/codex/codex_20261202_impl_plan_v1_answer.md 第 1 章）。
+
+目的：每一則正式訊息對每一位收件人「最多被 Telegram 接受一次」，並且每次嘗試的結果都留下紀錄。
+  · 唯一鍵 (occurrence_key, message_kind, subject_key, recipient_key)：
+      occurrence_key＝台北場次（例：2026-12-03:final），message_kind＝訊息種類（signal、premarket_summary…），
+      subject_key＝業務身分（訊號：完整代號:方向），recipient_key＝正規化後的 chat（數字 ID 或 @頻道）。
+  · 狀態：pending → sending → accepted／rejected／retryable／unknown。
+      accepted   Telegram 回 200（只代表 Telegram 收下請求）
+      rejected   明確永久拒絕（4xx，例如 chat not found、bot 被封鎖）
+      retryable  明確沒送出、可安全再試（429 限流、連線根本沒建立）
+      unknown    可能已送出但沒拿到確認（讀取逾時、連線中斷、5xx、程序死在送出與寫回之間）
+  · 回應遺失時的取捨（站主 2026-12-02 知悉）：**寧可可能漏發，不自動重送**——unknown 不自動重試，
+    在站主頁顯示，由站主確認後手動補發（留下關聯）。
+  · 搶占：送出前以條件更新把 pending／retryable 改成 sending 並帶本次 attempt token，只有搶到的那一台會送；
+    結果只寫回同一個 token，舊實例遲到的寫回不會覆蓋。
+
+D1 只提供帳本、單次傳輸、收件人解析與查詢；正式推播仍走 telegram_bot 舊路徑，D2 才切換。
+"""
+import hashlib
+import logging
+import time
+import uuid
+from datetime import datetime, timezone
+from typing import Dict, List, Optional
+
+logger = logging.getLogger(__name__)
+
+STATUSES = ("pending", "sending", "accepted", "rejected", "retryable", "unknown")
+SENDING_STALE_SEC = 600          # sending 超過 10 分鐘沒寫回＝程序可能死在送出與寫回之間 → unknown
+MAX_429_RETRIES = 3
+_ready = False
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def ensure_table():
+    global _ready
+    if _ready:
+        return
+    from state_store import store, USE_PG
+    idt = "SERIAL PRIMARY KEY" if USE_PG else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    with store._conn() as conn:
+        conn.execute(f"""CREATE TABLE IF NOT EXISTS notification_deliveries (
+            id {idt},
+            occurrence_key TEXT NOT NULL, message_kind TEXT NOT NULL, subject_key TEXT NOT NULL,
+            recipient_key TEXT NOT NULL, roles TEXT, status TEXT NOT NULL, attempt_token TEXT,
+            attempts INTEGER DEFAULT 0, message_id TEXT, error TEXT, text_hash TEXT, ref TEXT,
+            resend_of INTEGER, created_at TEXT, updated_at TEXT,
+            UNIQUE (occurrence_key, message_kind, subject_key, recipient_key))""")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_nd_occ ON notification_deliveries(occurrence_key)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_nd_status ON notification_deliveries(status)")
+    _ready = True
+
+
+# ───────── 收件人 ─────────
+def normalize_chat(chat) -> Optional[str]:
+    s = str(chat or "").strip()
+    if not s:
+        return None
+    if s.startswith("@"):
+        return "@" + s[1:].lower()
+    return s
+
+
+def resolve_signal_recipients() -> List[Dict]:
+    """與 telegram_bot.push_signal 相同的規則：頻道優先，無頻道則依訂閱名單；另加管理員與站主。
+    依正規化後的 chat 去重並保留角色集合（站主同時是管理員也只送一次）。"""
+    import telegram_bot as tb
+    subs = tb._load_subscribers()
+    out: Dict[str, set] = {}
+
+    def add(chat, role):
+        k = normalize_chat(chat)
+        if k:
+            out.setdefault(k, set()).add(role)
+    if tb.TELEGRAM_FREE_CHANNEL:
+        add(tb.TELEGRAM_FREE_CHANNEL, "free_channel")
+    else:
+        for c in subs.get("free", []):
+            add(c, "free")
+    if tb.TELEGRAM_PAID_CHANNEL:
+        add(tb.TELEGRAM_PAID_CHANNEL, "paid_channel")
+    else:
+        for c in subs.get("paid", []):
+            add(c, "paid")
+    for c in subs.get("admin", []):
+        add(c, "admin")
+    if tb.TELEGRAM_CHAT_ID:
+        add(tb.TELEGRAM_CHAT_ID, "owner")
+    return [{"recipient_key": k, "roles": sorted(v)} for k, v in out.items()]
+
+
+# ───────── 單次傳輸（不重試、不去重；分類結果）─────────
+def send_once(chat_id: str, text: str, parse_mode: str = "HTML") -> Dict:
+    import requests
+    import telegram_bot as tb
+    if not tb.TELEGRAM_BOT_TOKEN:
+        return {"result": "rejected", "error": "no_token"}
+    try:
+        r = requests.post(f"{tb.BASE_URL}/sendMessage",
+                          json={"chat_id": str(chat_id), "text": text, "disable_web_page_preview": True,
+                                **({"parse_mode": parse_mode} if parse_mode else {})},
+                          timeout=(5, 15))
+    except requests.exceptions.ConnectTimeout:
+        return {"result": "retryable", "error": "connect_timeout"}          # 連線沒建立＝確定沒送出
+    except requests.exceptions.SSLError as e:
+        return {"result": "retryable", "error": f"ssl:{type(e).__name__}"}
+    except (requests.exceptions.ReadTimeout, requests.exceptions.ConnectionError) as e:
+        return {"result": "unknown", "error": type(e).__name__}             # 可能已送出
+    except Exception as e:
+        return {"result": "unknown", "error": type(e).__name__}
+    if r.status_code == 200:
+        mid = None
+        try:
+            mid = str(((r.json() or {}).get("result") or {}).get("message_id") or "") or None
+        except Exception:
+            pass
+        return {"result": "accepted", "message_id": mid}
+    if r.status_code == 429:
+        try:
+            ra = int((r.json() or {}).get("parameters", {}).get("retry_after", 3))
+        except Exception:
+            ra = 3
+        return {"result": "retryable", "retry_after": min(max(ra, 1), 30), "error": "429"}
+    if r.status_code >= 500:
+        return {"result": "unknown", "error": f"http_{r.status_code}"}
+    try:
+        desc = str((r.json() or {}).get("description") or "")[:200]
+    except Exception:
+        desc = ""
+    return {"result": "rejected", "error": f"http_{r.status_code}:{desc}"}
+
+
+# ───────── 帳本操作 ─────────
+def _row(conn, key):
+    return conn.execute("SELECT * FROM notification_deliveries WHERE occurrence_key=? AND message_kind=? "
+                        "AND subject_key=? AND recipient_key=?", key).fetchone()
+
+
+def plan(occurrence_key: str, message_kind: str, subject_key: str, text: str, recipients: List[Dict],
+         ref: Optional[str] = None) -> int:
+    """建立 pending 列（已存在的不動）。回傳新建筆數。"""
+    ensure_table()
+    from state_store import store, USE_PG
+    th = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    n = 0
+    with store._conn() as conn:
+        for rc in recipients:
+            cur = conn.execute(
+                "INSERT INTO notification_deliveries (occurrence_key, message_kind, subject_key, recipient_key, roles, "
+                "status, attempts, text_hash, ref, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) "
+                "ON CONFLICT (occurrence_key, message_kind, subject_key, recipient_key) DO NOTHING",
+                (occurrence_key, message_kind, subject_key, rc["recipient_key"], ",".join(rc.get("roles") or []),
+                 "pending", 0, th, ref, _now(), _now()))
+            n += 1 if (cur.rowcount or 0) > 0 else 0
+    return n
+
+
+def _claim(key) -> Optional[str]:
+    """pending／retryable → sending（帶 token）；搶不到回 None。"""
+    from state_store import store
+    tok = uuid.uuid4().hex
+    with store._conn() as conn:
+        cur = conn.execute("UPDATE notification_deliveries SET status='sending', attempt_token=?, "
+                           "attempts=attempts+1, updated_at=? WHERE occurrence_key=? AND message_kind=? AND "
+                           "subject_key=? AND recipient_key=? AND status IN ('pending','retryable')",
+                           (tok, _now()) + tuple(key))
+        return tok if (cur.rowcount or 0) > 0 else None
+
+
+def _finish(key, tok, res: Dict):
+    from state_store import store
+    with store._conn() as conn:
+        conn.execute("UPDATE notification_deliveries SET status=?, message_id=COALESCE(?, message_id), error=?, "
+                     "updated_at=? WHERE occurrence_key=? AND message_kind=? AND subject_key=? AND recipient_key=? "
+                     "AND attempt_token=? AND status='sending'",
+                     (res["result"], res.get("message_id"), res.get("error"), _now()) + tuple(key) + (tok,))
+
+
+def deliver(occurrence_key: str, message_kind: str, subject_key: str, text: str,
+            recipients: Optional[List[Dict]] = None, ref: Optional[str] = None, parse_mode: str = "HTML",
+            sender=None) -> Dict:
+    """對每位收件人最多送一次。已 accepted／rejected／unknown／sending 的不再送。
+    回傳 {recipient_key: 最終狀態, ...} 與彙總（含站主本人是否 accepted）。資料庫失敗時不送（fail-closed），
+    由呼叫端決定是否改走舊路徑。"""
+    sender = sender or send_once
+    recipients = resolve_signal_recipients() if recipients is None else recipients
+    plan(occurrence_key, message_kind, subject_key, text, recipients, ref)
+    sweep_stale()
+    results = {}
+    for rc in recipients:
+        key = (occurrence_key, message_kind, subject_key, rc["recipient_key"])
+        for _ in range(MAX_429_RETRIES + 1):
+            tok = _claim(key)
+            if not tok:
+                break
+            res = sender(rc["recipient_key"], text, parse_mode)
+            _finish(key, tok, res)
+            if res["result"] == "retryable" and res.get("retry_after"):
+                time.sleep(res["retry_after"])
+                continue
+            break
+        results[rc["recipient_key"]] = status_of(key)
+    return summarize(results, recipients)
+
+
+def status_of(key) -> Optional[str]:
+    ensure_table()
+    from state_store import store
+    with store._conn() as conn:
+        r = _row(conn, key)
+    return dict(r)["status"] if r else None
+
+
+def summarize(results: Dict[str, str], recipients: List[Dict]) -> Dict:
+    roles = {rc["recipient_key"]: set(rc.get("roles") or []) for rc in recipients}
+    owner = [k for k, v in roles.items() if "owner" in v]
+    acc = [k for k, s in results.items() if s == "accepted"]
+    return {"by_recipient": results, "accepted": len(acc),
+            "rejected": sum(s == "rejected" for s in results.values()),
+            "unknown": sum(s == "unknown" for s in results.values()),
+            "pending": sum(s in ("pending", "retryable", "sending") for s in results.values()),
+            "any_ok": bool(acc), "owner_configured": bool(owner),
+            "owner_ok": bool(owner) and all(results.get(k) == "accepted" for k in owner)}
+
+
+def sweep_stale(now_ts: Optional[float] = None) -> int:
+    """sending 超過 SENDING_STALE_SEC 沒寫回 → unknown（禁止自動接手重送）。"""
+    ensure_table()
+    from state_store import store
+    cutoff = datetime.fromtimestamp((now_ts or time.time()) - SENDING_STALE_SEC, timezone.utc).isoformat(timespec="seconds")
+    with store._conn() as conn:
+        cur = conn.execute("UPDATE notification_deliveries SET status='unknown', error='stale_sending', updated_at=? "
+                           "WHERE status='sending' AND updated_at < ?", (_now(), cutoff))
+        return cur.rowcount or 0
+
+
+def recent(limit: int = 100, status: Optional[str] = None) -> List[Dict]:
+    """站主查詢用。recipient_key 只露出末 4 碼（日誌與介面不放完整 chat ID）。"""
+    ensure_table()
+    from state_store import store
+    q = "SELECT * FROM notification_deliveries" + (" WHERE status=?" if status else "") + " ORDER BY id DESC LIMIT ?"
+    with store._conn() as conn:
+        rows = [dict(r) for r in conn.execute(q, ((status, limit) if status else (limit,))).fetchall()]
+    for r in rows:
+        rk = str(r.get("recipient_key") or "")
+        r["recipient_key"] = rk if rk.startswith("@") else ("…" + rk[-4:] if len(rk) > 4 else rk)
+        r.pop("attempt_token", None)
+    return rows
+
+
+def counts_by_status(occurrence_key: Optional[str] = None) -> Dict[str, int]:
+    ensure_table()
+    from state_store import store
+    q = "SELECT status, COUNT(*) AS n FROM notification_deliveries" + (" WHERE occurrence_key=?" if occurrence_key else "") \
+        + " GROUP BY status"
+    with store._conn() as conn:
+        rows = conn.execute(q, ((occurrence_key,) if occurrence_key else ())).fetchall()
+    return {dict(r)["status"]: int(dict(r)["n"]) for r in rows}
