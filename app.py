@@ -3568,8 +3568,8 @@ def api_public_summary():
         # ★ 2026-12-02（Codex 首頁審查）：五個階段必須是同一批掃描。前三個取自掃描稽核、後兩個取自掃描紀錄，
         # 以 run_id 對上同一批才一起公開；對不上時候選／正式訊號留空，不拿另一批的數字湊成漏斗。
         _hs, hist = store.read_scan_history(5)
-        if _hs == "error" and a:
-            raise RuntimeError("scan_history 讀取失敗")
+        if _hs == "error":
+            raise RuntimeError("scan_history 讀取失敗")   # 沒有稽核時也一樣：讀不到≠沒有紀錄
         rid = a.get("run_id")
         h = next((x for x in hist if rid and x.get("run_id") == rid), None)
         _ok = lambda v: int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 and float(v).is_integer() else None

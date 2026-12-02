@@ -212,3 +212,13 @@ def test_public_summary_read_failure_is_error_not_none(monkeypatch):
     monkeypatch.setattr(store, "read_scan_history", lambda n=5: ("error", []))
     j = A.app.test_client().get("/api/public/summary").get_json()
     assert j["scan"] == {"error": True} and j["final"] is None
+
+
+def test_public_summary_hist_read_failure_without_audit(monkeypatch):
+    """沒有稽核紀錄、但掃描紀錄也讀不到：是讀取失敗，不是「尚無紀錄」。"""
+    import app as A
+    from state_store import store
+    monkeypatch.setattr(store, "read_meta", lambda k: ("missing", None))
+    monkeypatch.setattr(store, "read_scan_history", lambda n=5: ("error", []))
+    j = A.app.test_client().get("/api/public/summary").get_json()
+    assert j["scan"] == {"error": True}

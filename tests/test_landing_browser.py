@@ -44,6 +44,17 @@ SC = {
     "inferred": dict(_BASE, scan=dict(_FUN, date="2026-12-02 16:46", data_date="2026-12-02", found=4, sent=None,
                                       batch={"name": "盤後初掃", "final": False, "inferred": True})),
     "scan_err": dict(_BASE, scan={"error": True}, final={"error": True}),
+    # 同日：08:20 掃描有寫稽核（正式訊號 0），但綜合定案失敗、08:55 備援定案 2 檔
+    "same_day_fallback": dict(_BASE, scan=dict(_FUN, date="2026-12-02 08:36", data_date="2026-12-01", found=5, sent=0,
+                                               batch={"name": "盤前定案", "final": True}),
+                              final={"session": "2026-12-02", "mode": "fallback", "sent": 2, "at": "x"}),
+    # 預覽批次＋定案 → 定案讀取失敗（沿用並標示）→ 掃描失敗但定案確實沒有（null 照收）
+    "pv_final": dict(_BASE, scan=dict(_FUN, date="2026-12-02 16:46", data_date="2026-12-02", found=4, sent=None,
+                                      batch={"name": "盤後初掃", "final": False}),
+                     final={"session": "2026-12-02", "mode": "fallback", "sent": 0, "at": "x"}),
+    "pv_final_err": dict(_BASE, scan=dict(_FUN, date="2026-12-02 16:46", data_date="2026-12-02", found=4, sent=None,
+                                          batch={"name": "盤後初掃", "final": False}), final={"error": True}),
+    "scan_err_final_null": dict(_BASE, scan={"error": True}, final=None),
     "none": dict(_BASE, scan={"none": True}, risk={}),
 }
 
@@ -60,9 +71,9 @@ const { chromium } = require('playwright');
     await p.route('**/api/me', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ login_enabled: true, user: null }) }));
     await p.route('**/api/public/pulse', r => r.fulfill({ contentType: 'application/json', body: '{}' }));
     await p.route('**/api/public/summary', async r => {
-      const body = st.body; st.n++; st.active++; st.maxActive = Math.max(st.maxActive, st.active);
+      st.n++; st.active++; st.maxActive = Math.max(st.maxActive, st.active);
       if (st.delay) await new Promise(res => setTimeout(res, st.delay));
-      st.active--; await r.fulfill({ contentType: 'application/json', body }).catch(() => {});
+      st.active--; await r.fulfill({ contentType: 'application/json', body: st.body }).catch(() => {});   // 回應時才取內容
     });
     await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
     await p.waitForFunction(() => { const e = document.getElementById('lp-scan-date'); return e && !/載入/.test(e.textContent); });
@@ -79,12 +90,18 @@ const { chromium } = require('playwright');
   [p, st] = await open('unknown_batch'); out.unknown = await snap(p); await p.close();
   [p, st] = await open('inferred'); out.inferred = await snap(p); await p.close();
 
+  [p, st] = await open('same_day_fallback'); out.sameDay = await snap(p); await p.close();
+  [p, st] = await open('pv_final'); out.pv = await snap(p);
+  await next(p, st, 'pv_final_err'); out.pvErr = await snap(p);
+  await next(p, st, 'scan_err_final_null'); out.pvNull = await snap(p); await p.close();
+
   [p, st] = await open('final3'); out.first = await snap(p);
   await next(p, st, 'scan_err'); out.err = await snap(p);
   await next(p, st, 'none'); out.none = await snap(p);
   // 慢請求：回應要 1.5 秒，期間計時器多次到期也只能有一筆在途
-  st.delay = 1500; st.body = JSON.stringify(SC.final3);
+  st.delay = 1500; st.body = JSON.stringify(SC.final3); st.maxActive = 0; const n0 = st.n;
   for (let i = 0; i < 3; i++) { await p.clock.runFor(301000); await p.waitForTimeout(100); }
+  out.slowStarted = st.n - n0;                       // 延遲中的請求確實已送出
   await p.waitForTimeout(1800); out.maxActive = st.maxActive;
   // 試算器
   const setv = async (id, v) => { await p.fill(id, v); await p.dispatchEvent(id, 'input'); };
@@ -99,8 +116,12 @@ const { chromium } = require('playwright');
   out.calcStop = await calc('200000', '100', '100');
   // 頁面移除：在途回應回來後不再更新、也不再發請求
   st.delay = 800; await p.clock.runFor(301000); await p.waitForTimeout(50);
+  st.body = JSON.stringify(SC.none); const inflightAtRemove = st.active;   // 在途回應若被套用會畫出「尚無紀錄」
+  const wallRef = await p.evaluateHandle(() => document.getElementById('login-wall'));
   await p.evaluate(() => document.getElementById('login-wall').remove());
   await p.waitForTimeout(1200); const before = st.n;
+  out.removedInflight = inflightAtRemove;
+  out.removedDomDate = await wallRef.evaluate(w => (w.querySelector('#lp-scan-date') || {}).textContent || '');
   await p.clock.runFor(900000); await p.waitForTimeout(300);
   out.afterRemove = st.n - before;
   console.log(JSON.stringify(out));
@@ -146,3 +167,12 @@ def test_landing_refresh_and_calculator_behaviour(server):
     assert o["calcBlank"]["sh"] == "—" and "帳戶資金" in o["calcBlank"]["err"]
     assert "停損價需低於進場價" in o["calcStop"]["err"]
     assert o["afterRemove"] == 0
+    assert o["removedInflight"] == 1 and "尚無掃描紀錄" not in o["removedDomDate"]   # 移除後回來的回應不套用
+    # 同日 08:55 備援：正式訊號以備援為準，漏斗保留原掃描數字
+    assert o["sameDay"]["sig"] == "2" and "正式訊號 2 檔" in o["sameDay"]["mini"].replace("\u00a0", " ")
+    assert "08:55 備援定案為準" in o["sameDay"]["note"] and o["sameDay"]["sent"] == "0"
+    # 定案讀取失敗：沿用並標示；之後成功讀到 null：不再顯示舊定案
+    assert "正式訊號 0 檔" in o["pv"]["mini"].replace("\u00a0", " ") and "上一次" not in o["pv"]["mini"]
+    assert "上一次讀到" in o["pvErr"]["mini"] and "上一次讀到" in o["pvErr"]["note"]
+    assert "盤前定案（12/2" not in o["pvNull"]["mini"] and "備援定案" not in o["pvNull"]["note"]
+    assert o["slowStarted"] >= 1
