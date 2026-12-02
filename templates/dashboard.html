@@ -6714,7 +6714,7 @@ function v5Render(el,d){
   const _sq=q.date&&q.date===info.quote_date&&!info.header_official;
   const prev=(_sq&&q.prev_close!=null)?q.prev_close:(info.close!=null&&info.change!=null)?+(info.close-info.change).toFixed(4):null,hi52=n?Math.max(...o.highs.slice(-250)):null,lo52=n?Math.min(...o.lows.slice(-250)):null;
   // 價格已用 MIS 最新成交覆蓋時，開高低也要取同一份報價（官方日行情可能還停在前一天）
-  const sameQ=_sq,OP=sameQ?q.open:info.open,HI=sameQ?q.high:info.high,LO=sameQ?q.low:info.low;
+  const sameQ=_sq,_nt=!!info.no_trade_today,OP=_nt?null:sameQ?q.open:info.open,HI=_nt?null:sameQ?q.high:info.high,LO=_nt?null:sameQ?q.low:info.low;   // 今天尚無成交：沒有開高低
   const ch=info.no_trade_today||info.close==null?null:(info.change??(prev!=null?info.close-prev:null)),amp=prev>0&&HI!=null&&LO!=null?(HI-LO)/prev*100:null;
   const sg=d.active_signal,fl=(d.flags||{}).flags||[],sc=v5Score(),rec=v5Recent(info.code,info.name);
   const tags=[`<span class="o-tag">${(d.ticker||'').includes('.TWO')?'上櫃':'上市'} · ${v5E(info.sector||'未分類')}</span>`];

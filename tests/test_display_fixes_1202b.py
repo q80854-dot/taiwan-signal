@@ -98,3 +98,26 @@ def test_instrument_same_day_official_trade_replaces_master_no_trade(monkeypatch
     inf = _instrument(monkeypatch, info, {"price": None, "prev_close": 103.0, "date": d}, bar)
     assert inf["close"] == 105.0 and inf["change"] == 2.0 and inf["traded_on_quote_date"] is True
     assert not inf.get("no_trade_today")
+
+
+def test_same_day_master_no_trade_uses_mis_prev_close(monkeypatch):
+    d = _today()
+    info = dict(BASE, close=None, change=None, change_pct=None, quote_date=d, from_master=True, traded_on_quote_date=False)
+    inf = _instrument(monkeypatch, info, {"price": None, "prev_close": 101.0, "date": d}, None)
+    assert inf["no_trade_today"] is True and inf["close"] == 101.0 and inf["from_master"] is False
+
+
+def test_older_fugle_does_not_override_mis_no_trade(monkeypatch):
+    import realtime
+    d = _today()
+    monkeypatch.setattr(realtime, "_cache", {})
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"price": None, "prev_close": 101.0, "date": d}})
+    monkeypatch.setattr(realtime, "fetch_fugle", lambda c: {"price": 99.0, "date": "2000-01-03"})
+    q = realtime.get_quote("2330", "TSE")
+    assert q["price"] is None and q["date"] == d
+    monkeypatch.setattr(realtime, "fetch_fugle", lambda c: {"price": 102.0, "date": d})
+    assert realtime.get_quote("2331", "TSE")["price"] == 102.0          # 同日的富果成交價照常採用
+
+
+def test_frontend_no_open_high_low_when_no_trade():
+    assert "OP=_nt?null:sameQ?q.open:info.open" in SRC

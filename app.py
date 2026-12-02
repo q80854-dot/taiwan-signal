@@ -4275,7 +4275,8 @@ def api_instrument(ticker: str):
                          "live": bool(_q.get("live")), "from_master": False, "traded_on_quote_date": True})
             _mis_applied = True
         elif (_q and _inf and _q.get("price") is None and _q.get("date") == realtime.now_tpe().strftime("%Y-%m-%d")
-              and _q["date"] > (_inf.get("quote_date") or "")):
+              and (_q["date"] > (_inf.get("quote_date") or "") or (_q["date"] == _inf.get("quote_date") and (
+                  _inf.get("close") is None or (_inf.get("from_master") and not _inf.get("traded_on_quote_date")))))):
             # 盤中 MIS 確認「今天還沒有成交」：頁首不可拿舊收盤＋舊漲跌冒充今天（Codex #291 第 2 輪）。
             # 價格只當參考價（昨收）顯示，漲跌留空；日期維持參考價那一天
             # 日期標成 MIS 今天；價格是 MIS 給的昨收（參考價，沒有就留空）；今天沒有開高低，不沿用更早那天的（Codex 第 5 輪）

@@ -273,7 +273,8 @@ def get_quote(code: str, market: Optional[str] = None) -> Optional[Dict]:
     q = fetch_mis([(code, market)]).get(code)
     if not q or not q.get("price"):
         fq = fetch_fugle(code)
-        if fq:
+        # 富果備援只在不比 MIS 舊時採用：MIS 已確認「今天尚無成交」時，不拿前一交易日的價格蓋掉（Codex #291 第 6 輪）
+        if fq and (not q or (fq.get("date") or "") >= (q.get("date") or "")):
             q = fq
     if not q:
         return None
