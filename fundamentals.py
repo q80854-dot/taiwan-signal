@@ -853,7 +853,12 @@ def fetch_margin_short_map() -> Dict[str, Dict]:
         return c
     merged = {}
     merged.update(_fetch_twse_margin_short())
-    merged.update(_fetch_tpex_margin_short())
+    try:
+        from config import OTC_FUNDAMENTALS_IN_SCAN as _otc_fund
+    except Exception:
+        _otc_fund = False
+    # ★ 2026-12-02 STRAT-1202-OTCFUND（使用者核准）：上櫃端點偶爾回非 JSON／中斷，原本一次失敗整批上櫃股融資融券空白 → 重試 3 次
+    merged.update(_fetch_tpex_margin_short(tries=3 if _otc_fund else 1))
     return _cache_set("margin_short_map", merged)
 
 

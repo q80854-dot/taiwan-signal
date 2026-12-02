@@ -2174,11 +2174,17 @@ class TWScanEngine:
             #                  「沒有風險提示」不代表「已確認乾淨」
             _news_ok = material_news_fetch_ok()
             _quality_ok = profitability_quality_fetch_ok()
+            try:
+                from config import OTC_FUNDAMENTALS_IN_SCAN as _otc_fund
+            except Exception:
+                _otc_fund = False
             for sig in signals:
                 code = sig.get("code", "")
                 quality_adj = 0
                 quality_notes = []
-                q = get_profitability_quality(code)
+                # ★ 2026-12-02 STRAT-1202-OTCFUND（使用者核准）：上櫃獲利品質也納入（config.OTC_FUNDAMENTALS_IN_SCAN）
+                q = get_profitability_quality(code, include_otc=_otc_fund)
+                sig["data_scope"] = "otc_fund_1202" if _otc_fund else "twse_only"   # 追溯：這筆訊號的基本面涵蓋範圍
                 # revenue_map 的 source 欄位（twse_openapi/tpex_openapi）用來
                 # 判斷這檔的市場別——重大訊息公告只有上市公司的資料源，上櫃
                 # 一律 not_covered，不管這次 fetch 有沒有成功。

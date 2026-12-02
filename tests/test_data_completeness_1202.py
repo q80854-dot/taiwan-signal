@@ -283,8 +283,11 @@ def test_foreign_holding_twse_first_tpex_fills(monkeypatch):
 
 
 def test_strategy_margin_map_behavior_unchanged(monkeypatch):
-    """掃描用的 fetch_margin_short_map：上櫃只打一次、照原本方式快取（不因本次修正改變策略輸入）。"""
+    """掃描用的 fetch_margin_short_map：開關關閉時上櫃只打一次、照原本方式快取（回滾路徑保持原行為）。
+    2026-12-02 STRAT-1202-OTCFUND 經使用者核准預設開啟（上櫃重試 3 次），見 test_strategy_otc_fund_opt_in。"""
     import fundamentals as f
+    import config
+    monkeypatch.setattr(config, "OTC_FUNDAMENTALS_IN_SCAN", False)
     calls = []
 
     class R:
@@ -374,10 +377,35 @@ def test_twse_quality_map_fetch_unchanged_single_attempt(monkeypatch):
         f._cache.pop("profitability_quality_map", None)
 
 
-def test_strategy_callers_do_not_opt_in_otc_quality():
+def test_strategy_otc_fund_opt_in():
+    """2026-12-02 STRAT-1202-OTCFUND（使用者核准）：選股掃描與基本面評分只透過 config.OTC_FUNDAMENTALS_IN_SCAN 納入上櫃；
+    shadow 經由 fund_score 共用同一範圍（正式與影子對照口徑一致）；開關不在凍結追蹤清單內。"""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    for fn in ("scanner.py", "fund_score.py", "shadow.py"):
-        assert "include_otc" not in open(os.path.join(root, fn), encoding="utf-8").read(), fn
+    sc = open(os.path.join(root, "scanner.py"), encoding="utf-8").read()
+    fs = open(os.path.join(root, "fund_score.py"), encoding="utf-8").read()
+    assert "include_otc=_otc_fund" in sc and "include_otc=_otc_fund" in fs
+    assert "include_otc=True" not in sc and "include_otc=True" not in fs      # 不寫死，留回滾開關
+    assert "include_otc" not in open(os.path.join(root, "shadow.py"), encoding="utf-8").read()
+    assert 'sig["data_scope"]' in sc
+    import config
+    import strategy_version
+    assert config.OTC_FUNDAMENTALS_IN_SCAN is True
+    assert strategy_version.config_hash()[:12] == "f233cd85a876"
+
+
+def test_strategy_margin_map_otc_retries_when_enabled(monkeypatch):
+    import fundamentals as f
+    import config
+    monkeypatch.setattr(config, "OTC_FUNDAMENTALS_IN_SCAN", True)
+    seen = []
+    monkeypatch.setattr(f, "_fetch_twse_margin_short", lambda: {})
+    monkeypatch.setattr(f, "_fetch_tpex_margin_short", lambda tries=1: seen.append(tries) or {})
+    f._cache.pop("margin_short_map", None)
+    try:
+        f.fetch_margin_short_map()
+        assert seen == [3]
+    finally:
+        f._cache.pop("margin_short_map", None)
 
 
 # ───────── 5. ETF 不適用 ─────────
