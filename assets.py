@@ -95,8 +95,8 @@ def _load() -> Dict:
 
 
 def shell_enabled() -> bool:
-    """P2b 開關：DASH_SPLIT_SHELL=1 才把首頁換成殼（P2a 預設關，先讓所有實例都能供應資產）。"""
-    return os.environ.get("DASH_SPLIT_SHELL", "0").strip() == "1"
+    """P2b（2026-12-02）：預設送首頁殼。回滾不需改程式：在 Render 設環境變數 DASH_SPLIT_SHELL=0 即回到整份內嵌版。"""
+    return os.environ.get("DASH_SPLIT_SHELL", "1").strip() != "0"
 
 
 def page() -> Tuple[bytes, str]:
