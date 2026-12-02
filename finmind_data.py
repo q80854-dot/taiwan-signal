@@ -1092,7 +1092,9 @@ def insights(p: Dict) -> List[Dict]:
             if tot > 0 and (((p.get("chips") or {}).get("sum5") or {}).get("total") or 0) < 0:
                 add("warn", f"融資近 5 日增加 {tot:,} 張、但法人同期賣超：籌碼由散戶承接，較不穩。")
         if m.get("margin_use_pct") and m["margin_use_pct"] >= 60:
-            add("warn", f"融資使用率 {m['margin_use_pct']}%，偏高，下跌時可能引發斷頭賣壓。")
+            _when = (f"（官方最新一期，{m.get('date')}）" if m.get("date") else "（官方最新一期，官方未附日期）") \
+                if m.get("fallback") == "official" else (f"（{m.get('date')}）" if m.get("date") else "")
+            add("warn", f"融資使用率 {m['margin_use_pct']}%{_when}，偏高，下跌時可能引發斷頭賣壓。")
     v = p.get("valuation") or {}
     if v.get("ok") and v.get("per") and v["per"].get("pctile") is not None:   # 官方補位只有當期值，沒有近一年位置
         pe = v["per"]

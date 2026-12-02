@@ -1503,7 +1503,10 @@ class TWScanEngine:
                     from risk_manager import record_signal_loss
                     record_signal_loss(pnl)
                 resolved += 1
-                _legs_zh = _ex.leg_labels(sim["legs"])   # 目標之後的停損段＝保本／移動停利，不寫成「停損」（使用者 12/02）
+                # 目標之後的停損段＝保本／移動停損，不寫成「停損」；觸發價與成交價分開寫（使用者 12/02、Codex 第 3 輪）
+                _legs_zh = _ex.leg_labels(sim["legs"], entry=entry, sl=sl, tp1=sig.get("tp1"))
+                if result == "sl" and pnl > 0:
+                    _legs_zh += "（費後淨獲利）"            # 例如一價鎖死、隔日以高於進場價成交
                 if stale_price:
                     _legs_zh += "（資料停更：以最後可得收盤價結算，非到期日價格）"
                 try:
@@ -1513,11 +1516,11 @@ class TWScanEngine:
                     pass
                 try:
                     from telegram_bot import send_alert
-                    _icon = "🔴" if result == "sl" else ("🎯" if result == "tp3" else "✅")
+                    _icon = "🔴" if pnl < 0 else ("🎯" if result == "tp3" else "✅")   # 圖示依實際損益，不依出場代碼
                     send_alert(
                         f"{sig.get('name','')}（{sig.get('code','')}）{_icon} 分批出場：{_legs_zh}\n"
                         f"均價 {close_price:.2f}｜損益合計 {pnl:+,.0f} 元（{pnl_pct:+.1f}%）",
-                        "warning" if result == "sl" else "info",
+                        "warning" if pnl < 0 else "info",
                     )
                 except Exception as e:
                     logger.warning(f"_resolve_pending_signals 通知失敗 {sig.get('id')}: {e}")

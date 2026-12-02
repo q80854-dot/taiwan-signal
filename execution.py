@@ -294,13 +294,18 @@ class StagedPosition:
         return tp_hits[-1] if tp_hits else ("sl" if any(l["stage"] == "stop" for l in self.legs) else "expired")
 
 
-def leg_labels(legs) -> str:
+def leg_labels(legs, entry=None, sl=None, tp1=None) -> str:
     """★ 2026-12-02（使用者：「報酬賺 1.2% 卻寫停損，應該是停利吧？停利停損要搞清楚」）：
     分批出場各段的中文名稱。依 StagedPosition 狀態機：達目標 1 後剩餘部位的停損移到成本價（保本），
-    達目標 2 後移到目標 1（鎖利）。所以「目標之後的停損段」不是虧損出場：
-      - 只達目標 1 後觸及 → 「保本出場」（停在成本價；扣手續費、稅可能小賠）
-      - 達目標 2 後觸及 → 「移動停利」（停在目標 1，獲利出場）
-      - 沒達任何目標就觸及 → 「停損」（原始停損，虧損出場）"""
+    達目標 2 後移到目標 1（鎖利）。停損段一定是最後一段（一次出清剩餘股數）。
+    名稱說的是「觸發的是哪一條停損線」；實際成交價可能因跳空或一價鎖死而不同，所以給了價位就把
+    「觸發價」與「成交價」分開寫，不把觸發價當成交價（Codex PR #289 第 3 輪）。"""
+    def _px(v):
+        try:
+            return f"{float(v):g}"
+        except Exception:
+            return None
+
     out, hit = [], set()
     for l in legs or []:
         st = l.get("stage")
@@ -308,7 +313,18 @@ def leg_labels(legs) -> str:
             hit.add(st)
             out.append({"tp1": "停利一", "tp2": "停利二", "tp3": "停利三"}[st])
         elif st == "stop":
-            out.append("移動停利（停在目標 1）" if "tp2" in hit else "保本出場（停在成本價）" if "tp1" in hit else "停損")
+            if "tp2" in hit:
+                name, trig = "觸及移動停損（停損已移至目標 1）", tp1
+            elif "tp1" in hit:
+                name, trig = "觸及保本停損（停損已移至成本價）", entry
+            else:
+                name, trig = "停損", sl
+            px, tp = _px(l.get("price")), _px(trig)
+            if px and tp and px != tp:
+                name += f"（觸發 {tp}，實際成交 {px}）"
+            elif px:
+                name += f"（成交 {px}）"
+            out.append(name)
         elif st == "expired":
             out.append("逾期")
         else:
@@ -316,13 +332,22 @@ def leg_labels(legs) -> str:
     return "＋".join(out)
 
 
-def relabel_exit_text(text):
+def relabel_exit_text(text, body=None):
     """事件紀錄的舊文字（2026-12-02 以前寫成「停利一＋停損」）顯示時改成正確名稱；資料庫原文不改（稽核）。
-    狀態機裡停損段一定是最後一段（同一根 K 棒先判停損，停損後部位已全數出清），所以對照是精確的。"""
+    狀態機裡停損段一定是最後一段，所以「停利一＋停損」的停損段觸發的必定是移到成本價的停損線；
+    舊事件沒有各段成交價，只說觸發的是哪條線，不推斷成交價。
+    只寫「停損」但內文損益合計為正（例如一價鎖死後隔日才成交）→ 補「費後淨獲利」，不讓標題與數字矛盾。"""
     if not isinstance(text, str) or "停損" not in text:
         return text
-    return (text.replace("停利一＋停利二＋停損", "停利一＋停利二＋移動停利（停在目標 1）")
-                .replace("停利一＋停損", "停利一＋保本出場（停在成本價）"))
+    if "停利一＋停利二＋停損" in text:
+        return text.replace("停利一＋停利二＋停損", "停利一＋停利二＋觸及移動停損（停損已移至目標 1）")
+    if "停利一＋停損" in text:
+        return text.replace("停利一＋停損", "停利一＋觸及保本停損（停損已移至成本價）")
+    import re
+    m = re.search(r"（([+-]?\d+(?:\.\d+)?)%）", str(body or ""))
+    if m and float(m.group(1)) > 0 and "淨獲利" not in text:
+        return text + "（費後淨獲利）"
+    return text
 
 
 def simulate_staged_exit(bars, entry, sl, tp1, tp2, tp3, direction, shares, gen_date, pnl_fn,

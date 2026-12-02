@@ -1565,7 +1565,12 @@ def _autopsy_one(r):
             if (buy and lo[i] <= sl) or ((not buy) and hi[i] >= sl): hit = i; break
         if hit is not None:
             o = op[hit] if hit < len(op) else None
-            if o and ((buy and o < sl) or ((not buy) and o > sl)):
+            _pp = r.get("pnl_pct")
+            if _pp is not None and _pp > 0:
+                # ★ 2026-12-02（Codex 第 3 輪）：觸價日與實際成交不同（例如一價鎖死順延），費後反而獲利 → 照實分開寫
+                tags.append(("觸及停損但費後獲利", f"{ds[hit] if hit < len(ds) else ''} 觸及停損 {sl}；結算成交價 {r.get('close_price')}"
+                                                   f"（可能因一價鎖死順延到可成交日），費後 {_pp:+.2f}%"))
+            elif o and ((buy and o < sl) or ((not buy) and o > sl)):
                 tags.append(("跳空穿越", f"開盤 {o} 已越過停損 {sl}，實際成交較差"))
             # ★ LIVE20：描述觀察事實，不加「進場位置不佳」等因果判斷
             if hit == idx[0]: tags.append(("隔日即停損", "訊號後第一根 K 棒即觸及停損價"))
@@ -2513,7 +2518,7 @@ def api_events():
     evs = store.get_events(limit=int(request.args.get("limit", 60)))
     for e in evs:                                   # 舊紀錄「停利一＋停損」顯示為「停利一＋保本出場」（資料庫原文不改）
         if e.get("kind") == "result":
-            e["title"] = relabel_exit_text(e.get("title"))
+            e["title"] = relabel_exit_text(e.get("title"), e.get("body"))
     return jsonify({"events": evs})
 
 
