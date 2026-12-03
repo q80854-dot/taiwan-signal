@@ -216,3 +216,8 @@ def test_firstlook_p2_wording_1204():
     assert "證交所 T86（僅上市）" not in HTML
     src = open(os.path.join(os.path.dirname(__file__), "..", "app.py"), encoding="utf-8").read()
     assert "MI_5MINS_HIST（加權指數每日開高低收）" not in src
+
+
+def test_firstlook_p2_28_no_recent_chips_beside_title():
+    # 首測 #28：個股標題旁的「最近查詢」膠囊像相關標籤，與上方最近查詢列重複 → 移除
+    assert '<div class="r-recent">' not in HTML
