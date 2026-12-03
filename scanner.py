@@ -2109,7 +2109,7 @@ class TWScanEngine:
             kept = []
             data_missing_count = 0
             for sig in signals:
-                chk = check_fundamental_hard_filter(sig.get("code", ""), revenue_map)
+                chk = check_fundamental_hard_filter(sig.get("code", ""), revenue_map, sector=sig.get("sector"))
                 if chk["blocked"]:
                     fundamentally_blocked.append(f"{sig.get('ticker')}（{chk['reason']}）")
                 else:
@@ -2118,7 +2118,8 @@ class TWScanEngine:
                     # 跟『根本沒查到』」列為高優先風險。這裡把 data_missing 明確標在訊號
                     # 上（推播文字＋一個獨立欄位），讓使用者自己判斷要不要對這種訊號
                     # 更保守，而不是讓它看起來跟「已通過月營收檢查」的訊號一模一樣。
-                    sig["revenue_check"] = "data_missing" if chk.get("data_missing") else "passed"
+                    sig["revenue_check"] = ("not_applicable" if chk.get("not_applicable")
+                                            else "data_missing" if chk.get("data_missing") else "passed")
                     if chk.get("data_missing"):
                         data_missing_count += 1
                         sig["reason_full"] = sig.get("reason_full", "") + \
@@ -2430,7 +2431,7 @@ class TWScanEngine:
             _persist_current_period(_frm())
             before = len(signals)
             for sig in signals:
-                prof = build_fundamental_profile(sig.get("code", ""))
+                prof = build_fundamental_profile(sig.get("code", ""), sector=sig.get("sector"))
                 adj = fund_adjustment(prof, sig["direction"])
                 sig["fund_score"] = prof.get("score")
                 sig["fund_grade"] = prof.get("grade")

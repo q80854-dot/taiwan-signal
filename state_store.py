@@ -516,6 +516,7 @@ class StateStore:
         self._migrate_add_column("quarterly_margin_snapshot", "cum_revenue", "REAL")
         self._migrate_add_column("quarterly_margin_snapshot", "cum_gross_profit", "REAL")
         self._migrate_add_column("quarterly_margin_snapshot", "cum_operating_income", "REAL")
+        self._migrate_add_column("quarterly_margin_snapshot", "cum_net_income", "REAL")   # STRAT-1203-FINGROWTH
         logger.info(f"資料庫初始化：{'Postgres（持久化）' if USE_PG else DB_PATH}")
 
     def _migrate_add_column(self, table: str, column: str, coltype: str):
@@ -1515,7 +1516,8 @@ class StateStore:
     def save_quarterly_margin(self, code: str, period: str,
                                gross_margin_pct: Optional[float], operating_margin_pct: Optional[float],
                                cum_revenue: Optional[float] = None, cum_gross_profit: Optional[float] = None,
-                               cum_operating_income: Optional[float] = None) -> bool:
+                               cum_operating_income: Optional[float] = None,
+                               cum_net_income: Optional[float] = None) -> bool:
         """cum_revenue/cum_gross_profit/cum_operating_income 是「累計原始數字」
         （不是比率），用來讓下一季呼叫時反推單季數字（見上方 _init_db() 遷移
         的說明）。舊呼叫端不傳這三個參數時是 None，等於只存比率，沒辦法反推
@@ -1526,21 +1528,30 @@ class StateStore:
             if USE_PG:
                 sql = ("INSERT INTO quarterly_margin_snapshot"
                        "(code,period,gross_margin_pct,operating_margin_pct,"
-                       "cum_revenue,cum_gross_profit,cum_operating_income,updated_at) "
-                       "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT (code,period) DO UPDATE SET "
+                       "cum_revenue,cum_gross_profit,cum_operating_income,cum_net_income,updated_at) "
+                       "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT (code,period) DO UPDATE SET "
                        "gross_margin_pct=EXCLUDED.gross_margin_pct,"
                        "operating_margin_pct=EXCLUDED.operating_margin_pct,"
                        "cum_revenue=EXCLUDED.cum_revenue,"
                        "cum_gross_profit=EXCLUDED.cum_gross_profit,"
                        "cum_operating_income=EXCLUDED.cum_operating_income,"
+                       "cum_net_income=COALESCE(EXCLUDED.cum_net_income,quarterly_margin_snapshot.cum_net_income),"
                        "updated_at=EXCLUDED.updated_at")
             else:
-                sql = ("INSERT OR REPLACE INTO quarterly_margin_snapshot"
+                sql = ("INSERT INTO quarterly_margin_snapshot"
                        "(code,period,gross_margin_pct,operating_margin_pct,"
-                       "cum_revenue,cum_gross_profit,cum_operating_income,updated_at) VALUES(?,?,?,?,?,?,?,?)")
+                       "cum_revenue,cum_gross_profit,cum_operating_income,cum_net_income,updated_at) "
+                       "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT (code,period) DO UPDATE SET "
+                       "gross_margin_pct=excluded.gross_margin_pct,"
+                       "operating_margin_pct=excluded.operating_margin_pct,"
+                       "cum_revenue=excluded.cum_revenue,"
+                       "cum_gross_profit=excluded.cum_gross_profit,"
+                       "cum_operating_income=excluded.cum_operating_income,"
+                       "cum_net_income=COALESCE(excluded.cum_net_income,quarterly_margin_snapshot.cum_net_income),"
+                       "updated_at=excluded.updated_at")
             with self._conn() as conn:
                 conn.execute(sql, (code, period, gross_margin_pct, operating_margin_pct,
-                                    cum_revenue, cum_gross_profit, cum_operating_income, now))
+                                    cum_revenue, cum_gross_profit, cum_operating_income, cum_net_income, now))
             return True
         except Exception as e:
             logger.warning(f"save_quarterly_margin {code}/{period}: {e}")

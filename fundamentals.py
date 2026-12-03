@@ -626,13 +626,33 @@ def backfill_monthly_revenue_history(months_back: int = 15, progress_cb=None) ->
             "completed_at": datetime.now(timezone.utc).isoformat()}
 
 
-def check_fundamental_hard_filter_asof(code: str, asof_date: str) -> Dict:
+# ★ 2026-12-03 STRAT-1203-FINGROWTH（使用者核准）：金融保險業的「營收」是含投資損益的淨收益，
+# 月營收年增率不代表本業好壞（金控單月可因評價損益大幅正負擺盪），不拿來當硬性門檻、也不拿來評分。
+# 判斷依據：官方產業別（證交所／櫃買「金融保險」類，代碼 17）；個別呼叫端拿不到產業別時，
+# 改看官方季報分類（fh 金控、basi 銀行、ins 保險、bd 證券期貨）。
+FIN_INDUSTRY_TYPES = ("fh", "basi", "ins", "bd")
+
+
+def is_financial_sector(sector) -> bool:
+    s = str(sector or "")
+    return ("金融" in s) or ("保險" in s)
+
+
+def _fin_not_applicable() -> Dict:
+    return {"blocked": False, "reason": None, "yoy_pct": None, "data_missing": False,
+            "not_applicable": True,
+            "note": "金融保險業月營收含投資損益、波動大，不適用月營收門檻"}
+
+
+def check_fundamental_hard_filter_asof(code: str, asof_date: str, sector: Optional[str] = None) -> Dict:
     """回測專用的「事後」point-in-time 查詢版本，跟 check_fundamental_hard_filter()
     的差別：不是查「現在最新一期」，而是查「asof_date 這一天，系統實際上應該
     已經看得到的最新一期月營收」，避免用未來才會公告的資料回頭作弊（look-ahead
     bias）。月營收官方公告截止日通常落在次月10日前後，所以這裡用一個保守的
     申報時間差規則：asof_date 若是當月10號（含）之後，視為「上個月」已公告；
     10號之前，保守退一步視為「上上個月」才確定已公告齊全。"""
+    if is_financial_sector(sector):
+        return _fin_not_applicable()
     from state_store import store
     try:
         d = datetime.strptime(asof_date, "%Y-%m-%d")
@@ -672,12 +692,16 @@ REVENUE_YOY_HARD_FLOOR = -30.0
 # 這裡新增 data_missing 欄位，不改變「不擋」這個行為本身（仍然是 fail-open，
 # 不是改成 fail-closed 誤殺資料源故障的正常股票），但讓下游可以把「沒查到」
 # 明確標示出來，而不是讓它悄悄跟「查過沒事」變成同一種外觀。
-def check_fundamental_hard_filter(code: str, revenue_map: Optional[Dict] = None) -> Dict:
+def check_fundamental_hard_filter(code: str, revenue_map: Optional[Dict] = None,
+                                  sector: Optional[str] = None) -> Dict:
     """回傳 {"blocked": bool, "reason": str|None, "yoy_pct": float|None, "data_missing": bool}。
     找不到資料（新股、資料源當天失敗等）一律不擋，「不知道」不等於「有問題」，
     跟這個專案其他過濾邏輯（sector/相關性群組）的既有原則一致——但會用
     data_missing=True 明確標示「這筆沒有真的被檢查過」，避免跟「檢查過確認
-    正常」的情況混在一起、讓使用者誤以為所有訊號都經過月營收把關。"""
+    正常」的情況混在一起、讓使用者誤以為所有訊號都經過月營收把關。
+    金融保險業（sector 含「金融／保險」）回傳 not_applicable=True、不擋（STRAT-1203-FINGROWTH）。"""
+    if is_financial_sector(sector):
+        return _fin_not_applicable()
     revenue_map = revenue_map if revenue_map is not None else fetch_monthly_revenue_map()
     info = revenue_map.get(code)
     if not info or info.get("yoy_pct") is None:
@@ -1583,6 +1607,24 @@ def _otc_strategy_quality(code: str, info: Dict) -> Dict:
     return info
 
 
+NET_INCOME_YOY_MIN_BASE = 1.0   # 去年同期累計淨利（千元）須 > 此值才算年增率；≤ 0 屬「轉盈／虧損」，年增率無意義
+
+
+def net_income_yoy(cum_now, ly_snap: Optional[Dict]) -> Dict:
+    """回傳 {net_income_yoy_pct, net_income_ly, net_income_yoy_note}。只用官方季報累計淨利。"""
+    ly = (ly_snap or {}).get("cum_net_income")
+    out = {"net_income_yoy_pct": None, "net_income_ly": ly, "net_income_yoy_note": None}
+    if cum_now is None:
+        out["net_income_yoy_note"] = "本期淨利無資料"
+    elif ly_snap is None or ly is None:
+        out["net_income_yoy_note"] = "尚無去年同期官方季報快照（資料累積中）"
+    elif ly <= NET_INCOME_YOY_MIN_BASE:
+        out["net_income_yoy_note"] = "去年同期虧損或趨近於零，年增率不具意義"
+    else:
+        out["net_income_yoy_pct"] = round((cum_now - ly) / ly * 100, 1)
+    return out
+
+
 def get_profitability_quality(code: str, include_otc: bool = False, strategy: bool = False) -> Optional[Dict]:
     """對外接口：只針對「單一檔股票」做資料庫讀寫來算季度趨勢，供 scanner.py
     對候選訊號逐檔呼叫用——絕對不要在全市場迴圈裡呼叫這個函式（見上方
@@ -1628,7 +1670,13 @@ def get_profitability_quality(code: str, include_otc: bool = False, strategy: bo
         # gross_margin_pct/operating_margin_pct 這裡存的是累計比率，只是
         # 給人工查資料庫時參考用，真正拿來算 trend 的是 cum_* 三個原始欄位。
         store.save_quarterly_margin(code, period, info.get("gross_margin_pct"), info.get("operating_margin_pct"),
-                                     cum_now.get("revenue"), cum_now.get("gross_profit"), cum_now.get("operating_income"))
+                                     cum_now.get("revenue"), cum_now.get("gross_profit"), cum_now.get("operating_income"),
+                                     cum_net_income=info.get("net_income"))
+        # ★ 2026-12-03 STRAT-1203-FINGROWTH：累計淨利年增（本期累計 vs 去年同期累計，兩者都是官方季報、
+        # 存在本系統的快照）。去年同期沒有快照、或去年同期淨利 ≤ 0（基期為負或零，年增率沒有意義）時為 None。
+        _ni_yoy = net_income_yoy(info.get("net_income"),
+                                 store.get_quarterly_margin_snapshot(code, f"{year - 1}Q{quarter}"))
+        info.update(_ni_yoy)
 
         prev1 = None if quarter == 1 else store.get_quarterly_margin_snapshot(code, f"{year}Q{quarter - 1}")
         if prev1 is None:

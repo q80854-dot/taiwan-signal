@@ -96,6 +96,25 @@ def _growth(rev: Optional[Dict], series: List[Dict]):
             "accel": None if accel is None else round(accel, 1), "streak": streak}
 
 
+def _fin_growth(q: Optional[Dict]):
+    """★ 2026-12-03 STRAT-1203-FINGROWTH（使用者核准）：金融保險業的成長面改看「累計淨利年增」
+    （官方季報，本期累計 vs 去年同期累計），月營收不計分。滿分 40，級距比照月營收年增。
+    去年同期無快照或基期 ≤ 0 → None（成長面不計入分母，不補中性分）。"""
+    if not q or q.get("net_income_yoy_pct") is None:
+        return None
+    y = q["net_income_yoy_pct"]
+    got = 0
+    for lim, pts in ((40, 40), (25, 34), (12, 26), (3, 18), (0, 11), (-10, 5)):
+        if y >= lim:
+            got = pts
+            break
+    tags = []
+    if y >= 25: tags.append(f"累計淨利年增 {y:+.0f}%")
+    elif y < 0: tags.append(f"累計淨利年減 {y:+.0f}%")
+    return {"got": got, "max": 40, "tags": tags, "net_income_yoy": y,
+            "period": q.get("period"), "basis": "累計淨利年增（官方季報）"}
+
+
 def _profit(q: Optional[Dict]):
     """獲利面（滿分 30）：營益率水準 14、毛利率趨勢 8、營益率趨勢 8。"""
     if not q:
@@ -168,8 +187,9 @@ def _valuation(v: Optional[Dict]):
             "yield_anomaly": y_anom}
 
 
-def build_fundamental_profile(code: str, deep: bool = False) -> Dict:
-    from fundamentals import (fetch_monthly_revenue_map, fetch_valuation_map, get_profitability_quality)
+def build_fundamental_profile(code: str, deep: bool = False, sector: Optional[str] = None) -> Dict:
+    from fundamentals import (fetch_monthly_revenue_map, fetch_valuation_map, get_profitability_quality,
+                              is_financial_sector, FIN_INDUSTRY_TYPES)
     from state_store import store
     out = {"code": code, "score": None, "grade": None, "coverage": 0, "parts": {}, "tags": [], "missing": []}
     rev_map = fetch_monthly_revenue_map()
@@ -190,7 +210,17 @@ def build_fundamental_profile(code: str, deep: bool = False) -> Dict:
         val = fetch_valuation_map().get(code)
     except Exception:
         val = None
-    parts = {"成長": (_growth(rev, series), 50), "獲利": (_profit(q), 30), "估值": (_valuation(val), 20)}
+    fin = is_financial_sector(sector) if sector else bool(q and q.get("industry_type") in FIN_INDUSTRY_TYPES)
+    out["financial"] = fin
+    if fin:
+        g = _fin_growth(q)
+        out["growth_basis"] = "累計淨利年增（官方季報）"
+        if g is None:
+            out["growth_note"] = ("金融保險業月營收不列入評分；累計淨利年增" +
+                                  (f"：{q.get('net_income_yoy_note')}" if q and q.get("net_income_yoy_note") else "：無資料"))
+        parts = {"成長": (g, 50), "獲利": (_profit(q), 30), "估值": (_valuation(val), 20)}
+    else:
+        parts = {"成長": (_growth(rev, series), 50), "獲利": (_profit(q), 30), "估值": (_valuation(val), 20)}
     got = mx = full = 0
     for k, (p, cap) in parts.items():
         full += cap
@@ -208,6 +238,7 @@ def build_fundamental_profile(code: str, deep: bool = False) -> Dict:
         out["grade"] = "強" if s >= 70 else "中" if s >= 50 else "弱" if s >= 30 else "差"
     if rev:
         out["revenue"] = {k: rev.get(k) for k in ("period", "revenue", "revenue_ly", "cum_revenue", "yoy_pct", "mom_pct", "cum_yoy_pct")}
+        out["revenue"]["scored"] = not fin
         out["name"] = rev.get("name")
     out["history"] = list(reversed(series))
     if deep:

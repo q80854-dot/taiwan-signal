@@ -78,6 +78,7 @@
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
 | 2026-12-03 | SEC-1203-INTERNALS | 隱私稽核（使用者：系統有什麼問題只有站主看得到）：未登入者的站外心跳只回 ok 與 HTTP 狀態碼（細節給站主或帶 HEARTBEAT_TOKEN 的監測）；公開研究快照清單不列失敗列與錯誤字串；會員拿不到即時報價來源健康／斷路器計數、FinMind 剩餘額度、掃描比對樣本、原始錯誤字串（改成一句通用說明）、站主實際成交價；說明文字不再指向會員打不開的站主頁；自選股與到價提醒的刪除改用 body，代號不進存取紀錄。 | 使用者 12/03 指示 | revert 該 commit |
+| 2026-12-03 | STRAT-1203-FINGROWTH | 金融保險業：月營收門檻不適用（掃描＋回測）、成長面改用官方季報累計淨利年增（缺值不計入）、季度快照新增 cum_net_income；相關顯示改為不適用／不警示、ROA 門檻、小基期防呆。其他產業與 config_hash 不變。 | 使用者 12/03（DECISION_LOG） | revert 該 commit（新欄位保留無害） |
 | 2026-12-03 | STRAT-1203-SENTIMENT | 情緒分數四項都有才算，缺值顯示「—」；降載改用保守下限；放空情緒條件缺值不放行。不改公式、門檻與權重，config_hash 不變。 | 使用者 12/03（DECISION_LOG） | revert 該 commit |
 | 2026-12-03 | STRAT-1203-REGIMEGAP | 大盤中期趨勢資料不全時不發新的做多（影子記 gate_regime_missing_long），站主收到提醒。不改門檻與權重，config_hash 不變。 | 使用者 12/03（DECISION_LOG） | `config.LONG_BLOCK_WHEN_REGIME_MISSING = False` |
 | 2026-12-03 | STRAT-1203-FALLBACK | 08:55 備援定案只用真的有跑完的掃描，不再把 06:00 名單重複當成一次 08:20 掃描。不改門檻與權重，config_hash 不變。 | 使用者 12/03（DECISION_LOG） | revert 該 commit |
