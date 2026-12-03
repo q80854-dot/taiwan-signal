@@ -289,6 +289,8 @@ def reserve_call(mode: str = None) -> bool:
     原本 finmind.py 自己打 FinMind、沒算進這裡的每小時額度，90% 保護線會被繞過。
     額度還有 → 記一次並回 True；已到保護線或暫停中 → 回 False（呼叫端改走快取／回空）。"""
     _load_block_once()
+    if _CACHE_ONLY.get():
+        return False                          # 該會員本小時查詢較多：只用快取（資安稽核 #1）
     if time.time() < _blocked_until or budget_left() <= 0:
         return False
     with _lock:
@@ -417,6 +419,8 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
             return {"rows": c["rows"], "ok": True, "stale": True, "fetched_at": c["ts"], "error": err}
         return {"rows": [], "ok": False, "stale": False, "fetched_at": None, "error": err}
 
+    if _CACHE_ONLY.get():
+        return fallback("本小時你查詢的個股較多，這部分先用快取／官方資料（約一小時後恢復）")
     if time.time() < _blocked_until:
         return fallback("FinMind 暫停請求中（額度或維護）")
     if not data_id and level_denied(dataset):
@@ -573,14 +577,19 @@ RESEARCH_RESERVE = 150
 # 研究查詢：額度剩不到 RESEARCH_RESERVE 不送出（扣額與檢查在同一把鎖內）、回應格式不對直接失敗不換認證重試。
 # 不在研究情境的呼叫（選股掃描的法人備援等）行為與改版前完全相同（Codex 2026-12-02 第 2 輪）。
 _RESEARCH = contextvars.ContextVar("fm_research", default=False)
+# 2026-12-03（資安稽核 #1）：單一會員本小時查過太多不同個股時，該請求只用快取／官方資料，不再向 FinMind 送新請求，
+# 避免一位會員把全站共用的研究額度用完（站主不受限）。
+_CACHE_ONLY = contextvars.ContextVar("fm_cache_only", default=False)
 
 
-def research_call(fn, *a, **k):
-    """在研究情境下執行 fn（同一執行緒）。"""
+def research_call(fn, *a, cache_only: bool = False, **k):
+    """在研究情境下執行 fn（同一執行緒）。cache_only=True：本次只用快取／官方資料，不送新的 FinMind 請求。"""
     tok = _RESEARCH.set(True)
+    tok2 = _CACHE_ONLY.set(bool(cache_only) or _CACHE_ONLY.get())     # 巢狀呼叫沿用外層的限制
     try:
         return fn(*a, **k)
     finally:
+        _CACHE_ONLY.reset(tok2)
         _RESEARCH.reset(tok)
 
 
@@ -588,6 +597,8 @@ def research_budget_ok() -> bool:
     """個股研究頁額外的 FinMind 查詢（逐日新聞、頁首官方日行情、顯示用日 K、自動重試）只在本小時額度
     還剩 RESEARCH_RESERVE 以上時才做，把額度留給選股掃描的法人備援等（Codex 2026-12-02 最終審查）。"""
     try:
+        if _CACHE_ONLY.get():
+            return False
         return budget_left() >= RESEARCH_RESERVE
     except Exception:
         return False

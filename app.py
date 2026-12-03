@@ -4509,6 +4509,40 @@ def api_taifex():
         return jsonify({"error": str(e)}), 500
 
 
+_MEMBER_FM_CODES_PER_HOUR = 15          # 每位會員每小時可觸發 FinMind 新查詢的「不同個股」數；同一檔重看不計
+_member_fm_seen = {}                     # sub -> {code: 首次查詢時間}
+_member_fm_lock = _th.Lock()
+
+
+def _member_fm_cache_only(code) -> bool:
+    """2026-12-03（資安稽核 #1）：一般會員本小時已查過 N 檔不同個股、這次又是新的一檔 → 本次只用快取／官方資料。
+    站主、單人模式不受限。只影響 FinMind 補充資料，官方資料照常顯示。"""
+    try:
+        if members.viewer_is_owner():
+            return False
+        sub = (members.current_member() or {}).get("sub")
+        if not sub:
+            return False
+        import time as _t
+        now, c = _t.time(), str(code or "").upper()[:12]
+        with _member_fm_lock:
+            seen = {k: v for k, v in (_member_fm_seen.get(sub) or {}).items() if now - v < 3600}
+            if c in seen:
+                _member_fm_seen[sub] = seen
+                return False
+            if len(seen) >= _MEMBER_FM_CODES_PER_HOUR:
+                _member_fm_seen[sub] = seen
+                return True
+            seen[c] = now
+            _member_fm_seen[sub] = seen
+            if len(_member_fm_seen) > 5000:          # 防止長期累積
+                for k in [k for k, v in _member_fm_seen.items() if not v][:1000]:
+                    _member_fm_seen.pop(k, None)
+            return False
+    except Exception:
+        return False
+
+
 def _research_ctx(fn):
     """個股研究頁的請求在「研究情境」下執行：FinMind 查詢遵守研究保留額度，被拒時不動選股掃描共用的狀態。"""
     import functools
@@ -4516,7 +4550,8 @@ def _research_ctx(fn):
     @functools.wraps(fn)
     def _w(*a, **k):
         import finmind_data as _f
-        return _f.research_call(fn, *a, **k)
+        code = k.get("code") or k.get("ticker") or (a[0] if a else "")
+        return _f.research_call(fn, *a, cache_only=_member_fm_cache_only(code), **k)
     return _w
 
 
