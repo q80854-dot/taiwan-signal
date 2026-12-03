@@ -284,3 +284,39 @@ def test_income_placeholder_keeps_previous_category(monkeypatch):
     parts, failed = F._pq_parts_fetch("pq_parts_test", (F._fetch_twse_income_statement_fh,), lambda fn: {}, market="L")
     assert failed == [] and parts["_fetch_twse_income_statement_fh"] == {"2881": {"x": 1}}
     F._cache.pop("pq_parts_test", None)
+
+
+def test_taifex_stale_cache_returns_immediately_and_refreshes_once(monkeypatch):
+    import threading
+    import taifex as T
+    gate, calls = threading.Event(), []
+
+    def slow_fetch():
+        calls.append(1)
+        gate.wait(5)
+        return {"futures": {"date": "2099-01-01", "items": {"外資及陸資": {"equiv_net_oi": 1}}}, "errors": []}
+    monkeypatch.setattr(T, "fetch_taifex", slow_fetch)
+    monkeypatch.setattr(T, "apply_finmind", lambda v: v)
+    old = {"futures": {"date": "2026-12-03", "items": {"外資及陸資": {"equiv_net_oi": -5}}}, "errors": []}
+    monkeypatch.setattr(T, "_cache", {"ts": 0.0, "v": old})
+    monkeypatch.setattr(T, "_refreshing", {"on": False})
+    t0 = time.time()
+    assert T.get_taifex() is old and T.get_taifex() is old          # 過期：立刻回舊資料（含原日期）
+    assert time.time() - t0 < 1
+    gate.set()
+    for _ in range(50):
+        if not T._refreshing["on"]:
+            break
+        time.sleep(0.05)
+    assert len(calls) == 1                                          # 兩次請求只開一條背景更新
+    assert T._cache["v"]["futures"]["date"] == "2099-01-01"
+
+
+def test_taifex_force_and_empty_cache_still_fetch_sync(monkeypatch):
+    import taifex as T
+    monkeypatch.setattr(T, "fetch_taifex", lambda: {"futures": {"date": "2026-12-04", "items": {"x": {}}}, "errors": []})
+    monkeypatch.setattr(T, "apply_finmind", lambda v: v)
+    monkeypatch.setattr(T, "_cache", {"ts": 0.0, "v": None})
+    assert T.get_taifex()["futures"]["date"] == "2026-12-04"          # 冷啟動沒有舊資料：照舊同步抓
+    monkeypatch.setattr(T, "fetch_taifex", lambda: {"futures": {"date": "2026-12-05", "items": {"x": {}}}, "errors": []})
+    assert T.get_taifex(force=True)["futures"]["date"] == "2026-12-05"

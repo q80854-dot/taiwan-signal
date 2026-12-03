@@ -263,10 +263,29 @@ def fetch_taifex() -> Dict:
     return out
 
 
+_refreshing = {"on": False}
+
+
+def _bg_refresh():
+    try:
+        get_taifex(force=True)
+    except Exception as e:
+        logger.warning(f"taifex 背景更新失敗: {e}")
+    finally:
+        _refreshing["on"] = False
+
+
 def get_taifex(force: bool = False) -> Dict:
     with _lock:
         ttl = 180 if _cache["v"] and _need_newer(((_cache["v"].get("futures") or {}).get("date"))) else _TTL
         if not force and _cache["v"] and time.time() - _cache["ts"] < ttl:
+            return _cache["v"]
+        if not force and _cache["v"]:
+            # ★ 2026-12-04：快取過期時網頁請求不再同步等期交所（12/04 07:27 期交所逾時，網頁卡 15.8 秒被使用者放棄）。
+            # 先回上一次的資料（帶原本的資料日期，前端照實顯示日期），背景只開一條更新；排程與輪詢用 force=True 照舊同步抓
+            if not _refreshing["on"]:
+                _refreshing["on"] = True
+                threading.Thread(target=_bg_refresh, name="taifex-refresh", daemon=True).start()
             return _cache["v"]
     v = merge_keep_last(fetch_taifex(), _cache["v"])
     v = apply_finmind(v)
