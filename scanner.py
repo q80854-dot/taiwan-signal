@@ -472,8 +472,12 @@ class TWScanEngine:
         import consensus
         from config import SESSION_CONSENSUS as C
         slot_rows = self._session_slot_rows(target, exclude_slot=self._slot)
-        slot_rows[self._slot] = self._current_slot_rows()
-        done = [x for x in self._session_scans(target) if x != self._slot] + [self._slot]
+        done = [x for x in self._session_scans(target) if x != self._slot]
+        # ★ 2026-12-03（使用者核准 STRAT-1203-FALLBACK）：08:55 備援沒有真的 08:20 掃描，候選是 06:00（或更早）已存的名單；
+        # 原本仍把它當成一次「08:20 掃描」加進去，等於同一次掃描算兩次（k 與一致性被灌高）。備援只用真的有跑完的掃描。
+        if not getattr(self, "_fallback_src", None):
+            slot_rows[self._slot] = self._current_slot_rows()
+            done.append(self._slot)
         done.sort(key=lambda x: self._SLOT_ORDER.index(x) if x in self._SLOT_ORDER else 99)
         cand = [s.get("ticker") for s in final_qualified][:60]
         rets = self._returns_for(cand, C.get("corr_lookback", 60)) if with_corr else {}
@@ -1308,7 +1312,11 @@ class TWScanEngine:
             self._sel = {x.get("ticker"): {"raw": x.get("score"), "status": None, "sig": x} for x in qualified}
             self._sel_live = set(self._sel)
             self._cons_pending = None
-            picked = self._consensus_pool(qualified, target, pending)
+            self._fallback_src = src                  # 讓綜合定案只用真的有跑完的掃描（不把備援當一次 08:20 掃描）
+            try:
+                picked = self._consensus_pool(qualified, target, pending)
+            finally:
+                self._fallback_src = None
             sess = self._session_state(store, target)
             base = int(cands.get("base_cap") or 0)
             from config import MAX_SIMULTANEOUS_POSITIONS
