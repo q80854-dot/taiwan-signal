@@ -241,5 +241,6 @@ def test_source_failure_alert_explains_impact_and_handling(monkeypatch):
         sh.record("https://openapi.twse.com.tw/v1/x", True, 100, code=200)
     level, msg = sh.summary()
     assert level == "fail" and "證交所 MIS 即時報價" in msg
-    assert "最後成功 本次啟動後從未成功" in msg and "RemoteDisconnected" in msg
+    # 2026-12-03：通知只寫原因類別，不帶原始例外字串（原始字串留在站主診斷頁）
+    assert "最後成功 本次啟動後從未成功" in msg and "連線被對方中斷" in msg and "RemoteDisconnected" not in msg
     assert "影響：盤中即時報價" in msg and "系統已處置：" in msg and "富果" in msg and "需要你處理嗎：" in msg

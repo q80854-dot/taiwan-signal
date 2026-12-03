@@ -108,7 +108,7 @@ def test_one_year_return_base_on_or_before():
     assert "/api/index/history?months=12" not in s and "/api/index/history?months=14" in s
     assert "if(dates[k]<=from){i=k;break;}" in s
     assert "return i<1?null:(arr[arr.length-1]/arr[i-1]-1)*100" in s       # YTD 基準＝去年最後一個交易日
-    assert "_sameEnd" in s and "資料不足 ${_v3Rng} 個月" in s
+    assert "_sameEnd" in s and "'資料不足 '+_v3Rng+' 個月'" in s
 
 
 # ── 研究摘要（根因 6）與評分同步（根因 7） ──
@@ -245,4 +245,4 @@ def test_index_history_month_gap_refilled_and_marked(monkeypatch):
     assert missing in df.INDEX_HISTORY_MISSING[3]
     df._cache.pop("twse_index_ohlc_3", None)
     s = _dash()
-    assert "if(gap>20)_segs.push([i])" in s and "官方資料暫時查不到，圖上斷開不補值" in s
+    assert "if(gap>20)_segs.push([i])" in s and "官方資料暫時查不到" in s and "區間內缺月圖上斷開不補值" in s   # 第 8 輪起：區間內有缺月才說圖上斷開

@@ -104,10 +104,45 @@ def _ago(sec):
     return f"{sec // 60} 分鐘前" if sec >= 60 else f"{sec} 秒前"
 
 
+def brief_error(err) -> str:
+    """通知用的簡短錯誤原因（2026-12-03）：原始例外字串含主機與連線細節，會被站上的內部細節外洩攔截擋下，
+    也不好讀；通知只寫原因類別，原始字串留在站主診斷頁。"""
+    e = str(err or "")
+    if not e:
+        return "—"
+    low = e.lower()
+    if "額度" in e or "頻率達上限" in e:       # record() 記下的限流訊息：保留「已改用快取降級、非連線中斷」
+        return "額度／頻率達上限（已改用快取降級，非連線中斷）"
+    if "read timed out" in low:
+        return "讀取逾時（對方回應太慢，常見於限流）"
+    if "connecttimeout" in low or "connect timeout" in low or ("connection to" in low and "timed out" in low):
+        return "連線逾時"
+    if "reset by peer" in low or "connection aborted" in low or "remotedisconnected" in low:
+        return "連線被對方中斷（常見於限流）"
+    if "expecting value" in low or "jsondecode" in low:
+        return "回應不是正常資料格式（可能被限流擋下）"
+    import re as _re
+    # 只認明確的 HTTP 狀態格式（「HTTP 503」「status 503」「503 Server Error」「狀態碼 503」）；
+    # 不可把連線埠（port=443）或主機字串裡的數字當成狀態碼（Codex 審查）
+    # 狀態碼必須是獨立的三位整數（後面不可再接數字或小數，例如 503.5 不算）；分隔為 1～8 個空白（含換行）、冒號或等號
+    m = (_re.search(r"(?:\bHTTP(?:/\d(?:\.\d)?)?|\bstatus(?:[ _]code)?|狀態碼)[\s:=：]{1,8}([45]\d\d)(?!\d|\.\d)", e, _re.I)
+         or _re.search(r"(?<![\d.])\b([45]\d\d) (?:Client|Server) Error\b", e))
+    if m:
+        return f"對方回應錯誤（HTTP {m.group(1)}）"
+    if "name or service not known" in low or "nodename" in low or "getaddrinfo" in low:
+        return "網域解析失敗"
+    if "ssl" in low or "certificate" in low:
+        return "加密連線錯誤"
+    return "連線錯誤"
+
+
 def _detail_lines(rows):
     out = []
     for r in rows:
-        line = f"【{r['name']}】最後成功 {_ago(r.get('last_success_ago'))}；最近錯誤：{str(r.get('last_err') or '—')[:90]}"
+        _sa = r.get("last_success_ago")
+        # 已判定中斷（down）或額度受限時不寫「間歇失敗」：最近仍有成功，但最近幾次都失敗
+        _inter = "間歇失敗；" if (_sa is not None and _sa < 300 and r.get("state") not in ("down", "limited")) else ""
+        line = f"【{r['name']}】{_inter}最後成功 {_ago(_sa)}；最近錯誤：{brief_error(r.get('last_err'))}"
         pb = playbook(r["host"])
         if pb:
             line += f"\n　影響：{pb[0]}\n　系統已處置：{pb[1]}\n　需要你處理嗎：{pb[2]}"

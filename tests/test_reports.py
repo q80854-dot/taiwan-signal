@@ -217,14 +217,22 @@ def test_rule_narrative_has_summary_and_watch(reports):
 
 def test_breadth_from_snapshot(reports, monkeypatch):
     import state_store
+    import stock_universe
+    monkeypatch.setattr(stock_universe, "snap_is_final", lambda *a, **k: True)
     monkeypatch.setattr(state_store.store, "get_meta",
-                        lambda k, default=None: ({"breadth": {"advancers": 612, "decliners": 318, "limit_up": 7, "limit_down": 2}}
+                        lambda k, default=None: ({"at": __import__("time").time(), "completeness": 0.99,
+                                                  "coverage": 0.97, "n_stock_req": 900, "n_stock_today": 873,
+                                                  "breadth": {"up": 500, "down": 300, "flat": 73, "limit_up": 7, "limit_down": 2}}
                                                  if k == "intraday_snapshot" else default))
     f = reports._collect_facts("postmarket")
     tw = [it["label"] for it in f["sections"][-1]["items"]]
-    assert "上漲／下跌家數" in tw and "漲停／跌停家數" in tw
+    scope = "（取自 873／900 檔有當日報價的股票）"
+    assert "上漲／下跌家數" + scope in tw and "漲停／跌停家數" + scope in tw     # 標示取樣範圍，不寫成全市場家數
     txt = reports._facts_as_text(f)
-    assert "612 / 318" in txt
+    assert "500 / 300" in txt
+    # 盤前報告（含開盤後補發）不放開盤後才知道的家數
+    f = reports._collect_facts("premarket")
+    assert not any(it["label"].startswith("上漲／下跌家數") for it in f["sections"][-1]["items"])
 
 
 def test_news_collected_into_facts(reports):
@@ -317,3 +325,39 @@ def test_fetch_all_news_rows_with_status_distinguishes_failure(monkeypatch):
     monkeypatch.setattr(fd.requests, "get", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
     assert fd.fetch_all_news_rows_with_status() == ([], False) and fd.fetch_all_news_rows() == []
     fd._cache.pop("all_news_rows", None); fd._cache.pop("all_news_rows_ok", None)
+
+
+def test_breadth_skipped_when_partial_stale_or_empty(reports, monkeypatch):
+    """2026-12-03（MIS 限流事件）：不完整、涵蓋率未知、非今天、全為 0、或還不是收盤定案的快照，都不列漲跌家數。"""
+    import time
+    import state_store
+    import stock_universe
+    monkeypatch.setattr(stock_universe, "snap_is_final", lambda s, now: s.get("_final", True))
+    full = {"up": 500, "down": 100, "limit_up": 3, "limit_down": 0}
+    cases = [{"at": time.time(), "breadth": full},                                             # 涵蓋率未知
+             {"at": time.time(), "completeness": 1.0, "breadth": full},                         # 舊格式：只有回應率
+             {"at": time.time(), "coverage": None, "n_stock_req": 0, "completeness": 1.0, "breadth": full},
+             {"at": time.time(), "coverage": 0.4, "n_stock_req": 10, "completeness": 1.0, "breadth": full},   # 回應率 100% 但今日涵蓋不足
+             {"at": time.time(), "coverage": 1.0, "n_stock_req": 10, "breadth": full, "_final": False},       # 盤中快照
+             {"at": time.time(), "completeness": 0.5, "breadth": {"up": 500, "down": 100, "limit_up": 3, "limit_down": 0}},
+             {"at": time.time() - 3 * 86400, "coverage": 1.0, "n_stock_req": 10, "breadth": {"up": 500, "down": 100, "limit_up": 3, "limit_down": 0}},
+             {"at": time.time(), "coverage": 1.0, "n_stock_req": 10, "breadth": {"up": 0, "down": 0, "flat": 0, "limit_up": 0, "limit_down": 0}}]
+    for snap in cases:
+        monkeypatch.setattr(state_store.store, "get_meta",
+                            lambda k, default=None, _s=snap: (_s if k == "intraday_snapshot" else default))
+        f = reports._collect_facts("postmarket")
+        tw = [it["label"] for it in f["sections"][-1]["items"]]
+        assert not any(x.startswith("上漲／下跌家數") or x.startswith("漲停／跌停家數") for x in tw), snap
+
+
+def test_report_limit_counts_omitted_when_limit_prices_missing(reports, monkeypatch):
+    import time
+    import state_store
+    import stock_universe
+    monkeypatch.setattr(stock_universe, "snap_is_final", lambda *a, **k: True)
+    snap = {"at": time.time(), "coverage": 1.0, "n_stock_req": 900, "n_stock_today": 900,
+            "breadth": {"up": 500, "down": 300, "flat": 100, "limit_up": 0, "limit_down": 0, "limit_known": 0}}
+    monkeypatch.setattr(state_store.store, "get_meta", lambda k, default=None: snap if k == "intraday_snapshot" else default)
+    tw = [it["label"] for it in reports._collect_facts("postmarket")["sections"][-1]["items"]]
+    assert any(x.startswith("上漲／下跌家數") for x in tw)
+    assert not any(x.startswith("漲停／跌停家數") for x in tw)       # 漲跌停價缺失：不寫成 0 / 0

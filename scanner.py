@@ -833,7 +833,8 @@ class TWScanEngine:
                 self._sample_tag = "0600_fallback"
                 logger.warning("前一晚 22:00 影子收集沒有完成，本次 06:00 掃描代寫（sample_slot=0600_fallback）")
             if self._sample_tag:
-                shadow.begin_run("熔斷中僅影子追蹤" if skip_new_signals else "", slot=self._sample_tag)
+                shadow.begin_run("熔斷中僅影子追蹤" if skip_new_signals else "", slot=self._sample_tag,
+                                 bar_date=self._expected_bar_date())
             else:
                 shadow.discard_run()
         except Exception as e:

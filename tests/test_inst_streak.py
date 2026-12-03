@@ -65,8 +65,8 @@ def test_market_inst_flow_aggregates(client, monkeypatch):
     days = {r["date"]: r for r in j["days"]}
     assert days["2026-10-01"]["foreign"] == 300 and days["2026-10-01"]["trust"] == 5
     assert days["2026-10-01"]["total"] == 305 and days["2026-10-01"]["dealer"] == 0
-    # headline 近 5 日加總（此處共 2 天）：外資 300-40=260
-    assert j["headline"]["foreign"]["sum5"] == 260
+    # headline 近 5 日加總：此處只累積 2 天，不足 5 個交易日 → 留空，不把 2 天加總標成 5 日（2026-12-03 第三方複測 M1）
+    assert j["headline"]["foreign"]["sum5"] is None
     assert j["headline"]["foreign"]["d1"] == -40        # 最新一日（新到舊第一筆）
 
 

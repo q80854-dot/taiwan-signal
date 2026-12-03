@@ -138,6 +138,8 @@ def test_valuation_percentile(monkeypatch):
 def test_stock_pack_rejects_bad_code_and_survives_empty(monkeypatch):
     assert "error" in fm.stock_pack("../etc")
     _fake(monkeypatch, {})
+    import official_pack
+    monkeypatch.setattr(official_pack, "fill", lambda code, out: [])   # 官方補位不在本測試範圍，也不連網
     p = fm.stock_pack("2330")
     assert p["code"] == "2330" and len(p["failed"]) == len(fm.SECTIONS) and p["insights"] == []
 

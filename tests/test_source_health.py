@@ -78,3 +78,43 @@ def test_localhost_ignored():
     _reset()
     sh.record("http://127.0.0.1:5000/api/x", True, 1.0, 200)
     assert sh.snapshot()["sources"] == []
+
+
+def test_brief_error_classifies_without_host_details():
+    """2026-12-03：通知只寫原因類別，不帶主機與連線細節。"""
+    raw = ("HTTPSConnectionPool(host='mis.twse.com.tw', port=443): Read timed out. (read timeout=8)")
+    out = sh.brief_error(raw)
+    assert out.startswith("讀取逾時") and "mis.twse" not in out
+    assert sh.brief_error("Expecting value: line 1 column 1 (char 0)").startswith("回應不是正常資料格式")
+    assert sh.brief_error("('Connection aborted.', RemoteDisconnected('x'))").startswith("連線被對方中斷")
+    assert sh.brief_error("HTTP status 503") == "對方回應錯誤（HTTP 503）"
+    assert sh.brief_error(None) == "—"
+    assert sh.brief_error("weird") == "連線錯誤"
+    # 連線埠或主機字串裡的數字不可當成 HTTP 狀態碼（Codex 審查）
+    assert sh.brief_error("HTTPSConnectionPool(host='x.invalid', port=443): Max retries exceeded") == "連線錯誤"
+    assert sh.brief_error("503 Server Error: Service Unavailable for url") == "對方回應錯誤（HTTP 503）"
+    assert sh.brief_error("狀態碼 404") == "對方回應錯誤（HTTP 404）"
+    assert sh.brief_error("HTTP://503.example") == "連線錯誤"
+    assert sh.brief_error("HTTP503") == "連線錯誤" and sh.brief_error("status503") == "連線錯誤"
+    assert sh.brief_error("HTTP    503") == "對方回應錯誤（HTTP 503）"
+    assert sh.brief_error("HTTP/1.1 503 Service Unavailable") == "對方回應錯誤（HTTP 503）"
+    # 分隔 1～8 個空白（含換行）；9 個不算；後面接小數或數字的不是狀態碼
+    assert sh.brief_error("HTTP 503") == sh.brief_error("HTTP\n503") == sh.brief_error("HTTP" + " " * 8 + "503") == "對方回應錯誤（HTTP 503）"
+    assert sh.brief_error("HTTP" + " " * 9 + "503") == "連線錯誤"
+    assert sh.brief_error("HTTP:503.5") == "連線錯誤" and sh.brief_error("HTTP 5034") == "連線錯誤"
+    assert sh.brief_error("HTTP 503.") == "對方回應錯誤（HTTP 503）"
+    assert sh.brief_error("503.504 Server Error") == "連線錯誤"            # 小數尾端不是另一個狀態碼
+    # record() 記下的限流訊息保留「快取降級、非連線中斷」
+    assert sh.brief_error("額度/頻率達上限（HTTP 429），已改用快取降級，非連線中斷").startswith("額度／頻率達上限")
+
+
+def test_detail_lines_mark_intermittent():
+    lines = sh._detail_lines([{"name": "證交所 MIS", "host": "example.invalid", "last_success_ago": 50,
+                               "last_err": "Read timed out."}])
+    assert "間歇失敗" in lines[0] and "讀取逾時" in lines[0] and "Read timed out" not in lines[0]
+
+
+def test_detail_lines_not_intermittent_when_down():
+    lines = sh._detail_lines([{"name": "證交所 MIS", "host": "example.invalid", "last_success_ago": 50,
+                               "state": "down", "last_err": "Read timed out."}])
+    assert "間歇失敗" not in lines[0]
