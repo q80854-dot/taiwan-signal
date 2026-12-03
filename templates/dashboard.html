@@ -6523,7 +6523,7 @@ function v5Chart(){
   const legAt=i=>ovl.map(([n,a,c])=>`<span><i style="background:${c}"></i>${n} <b>${v5F(a[i])}</b></span>`).join('');
   const slegAt=i=>sleg.map(([n,a,c,fm])=>`<span><i style="background:${c}"></i>${n} <b>${a[i]==null?'—':fm(a[i])}</b></span>`).join('');
   const ib=i=>{const x=bars[i],pv=off+i>0?all[off+i-1].c:null,ch=pv!=null?x.c-pv:null,cc=ch==null||ch===0?'':ch>0?'up':'down';
-    return `<span>${dlab(x.d)}</span><span>開 <b>${v5F(x.o)}</b></span><span>高 <b class="up">${v5F(x.h)}</b></span><span>低 <b class="down">${v5F(x.l)}</b></span><span>收 <b>${v5F(x.c)}</b></span>${ch==null?'':`<span>漲跌 <b class="${cc}">${v5S(ch,2)}（${v5S(ch/pv*100,2)}%）</b></span>`}<span>量 <b>${v5F(x.v,0)}</b></span>`;};
+    return `<span>${dlab(x.d)}</span><span>開 <b>${v5F(x.o)}</b></span><span>高 <b class="up">${v5F(x.h)}</b></span><span>低 <b class="down">${v5F(x.l)}</b></span><span>收 <b>${v5F(x.c)}</b></span>${ch==null?'':`<span>漲跌 <b class="${cc}">${v5S(ch,2)}（${v5SP(ch/pv*100,2)}）</b></span>`}<span>量 <b>${v5F(x.v,0)}</b></span>`;};
   const unit={d:'個交易日',w:'週',m:'個月'}[per],pn={d:'日 K',w:'週 K',m:'月 K'}[per];
   const plab=`${pn} · ${_v5.zend?`${bars[0].d.replace(/-/g,'/')}–${bars[N-1].d.replace(/-/g,'/')}（${N} ${unit}）`:`近 ${N} ${unit}`} · 還原價${_lg?' · 對數座標':''}`;
   const mt=document.getElementById('v5-chart-mt');if(mt)mt.textContent=plab;
@@ -6592,7 +6592,7 @@ function v5KlBind(sv,box){
   hit.addEventListener('mousemove',e=>{if(!_v5._drag&&!fromTouch())v5XAt(sv,e.clientX,e.clientY);});
   hit.addEventListener('mouseleave',()=>{if(!_v5._drag&&!fromTouch())v5XHide();});
   hit.addEventListener('dblclick',()=>{if(fromTouch())return;_v5.zn=null;_v5.zend=0;v5Chart();});
-  /* 滑鼠拖曳平移：只在按住時於 document 上監聽，放開即移除；requestAnimationFrame 合併重畫 */
+  /* 滑鼠拖曳平移：只在按住時於 document 上監聽，放開即移除；下一幀合併重畫一次 */
   hit.addEventListener('mousedown',e=>{const R=_v5._r;if(e.button!==0||!R.more||fromTouch())return;e.preventDefault();v5XHide();
     const r=sv.getBoundingClientRect(),ppb=r.width*(R.PX/R.W)/R.N,st={x:e.clientX,z:_v5.zend||0};_v5._drag=true;hit.style.cursor='grabbing';
     const onMv=ev=>setZ(st.z+Math.round((ev.clientX-st.x)/ppb));
