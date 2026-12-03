@@ -243,12 +243,14 @@ def test_frontend_reloads_on_logout_and_identity_change():
         assert "clearPrivateState();location.reload();" in src[i:i + 400], fn
     assert "const k=_idHash(JSON.stringify([!!_me.login_enabled,_me.user||null]));" in src
     assert "addEventListener('storage',e=>{if(e.key==='tsIdent'" in src           # 其他分頁換身分時立刻清空重載
-    assert "addEventListener('pageshow',e=>{if(e.persisted){try{loadMe(true)" in src
+    assert "addEventListener('pageshow',e=>{if(e.persisted&&_meKey!==null){clearPrivateState();location.reload();}});" in src
+    assert "if(!r.ok)throw 0;" in src and "typeof j.login_enabled!=='boolean'" in src     # 錯誤回應不當成身分
     assert "Date.now()-_idChkAt" not in src                                       # 回到前景每次都確認身分
     assert "if(_meKey!==null&&k!==_meKey){clearPrivateState();_meKey=k;location.reload();return _me;}" in src
     i = src.index("function clearPrivateState()")
-    for el in ("ev9-body", "v4o-wl", "v4o-nt", "wlx-p-news", "news-watch", "wl9-cards"):
-        assert el in src[i:i + 900], el
+    for el in ("ev9-body", "v4o-wl", "v4o-nt", "wlx-p-news", "news-watch", "wl9-cards", "wlx-p-sig", "wlx-swn",
+               "_v4o.wl=null", "_x9.wl=null", "_x6.k6=null"):
+        assert el in src[i:i + 1100], el
 
 
 def test_private_alert_goes_only_to_owner_chat(monkeypatch):
@@ -302,3 +304,30 @@ def test_flag_alerts_reuse_snapshot_read_before_private_matching(monkeypatch):
 def test_events_not_in_shared_cache():
     import protect
     assert protect._CACHE_TTL["/api/events"] is None and protect._CACHE_TTL["/api/news/watch"] is None
+
+
+def test_delivery_alerts_that_depend_on_owner_list_go_only_to_owner(monkeypatch):
+    """站主漏收、結果不明、全部失敗的逐檔告警會隨站主自選股（只推自選股）變動，只送站主本人。"""
+    from scanner import TWScanEngine
+    got = []
+    TWScanEngine._alert_unknown(["甲"], lambda m, lvl, **k: got.append(k))
+    assert got == [{"private": True}]
+    src = open("scanner.py", encoding="utf-8").read()
+    for marker in ("你本人（站主）未收到", "盤前：你本人（站主）未收到", "檔訊號推播失敗"):
+        i = src.index(marker)
+        assert "private=True" in src[i:i + 300], marker
+    assert "站主本人未收到（owner_ok=False" not in src         # 日誌不逐檔記站主本人那一份
+
+
+def test_source_health_hides_telegram_from_members(cl, monkeypatch):
+    import source_health
+    snap = {"at": 0, "sources": [{"host": "api.telegram.org", "state": "ok"}, {"host": "mis.twse.com.tw", "state": "warn"}],
+            "counts": {"ok": 1, "warn": 1, "down": 0, "limited": 0, "unknown": 0}}
+    monkeypatch.setattr(source_health, "snapshot", lambda: snap)
+    _member(cl)
+    j = cl.get("/api/source_health", headers=H).get_json()
+    assert [r["host"] for r in j["sources"]] == ["mis.twse.com.tw"]
+    assert j["counts"]["ok"] == 0 and j["counts"]["warn"] == 1
+    _owner(cl)
+    j = cl.get("/api/source_health", headers=H).get_json()
+    assert {r["host"] for r in j["sources"]} == {"api.telegram.org", "mis.twse.com.tw"}
