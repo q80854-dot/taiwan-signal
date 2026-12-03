@@ -802,6 +802,9 @@ _PRIVATE_KEYS = {"suggested_lots", "suggested_shares", "risk_twd", "pnl_twd", "t
 _PRIVATE_PATHS = ("/api/state", "/api/signals", "/api/positions", "/api/autopsy", "/api/performance",
                   "/api/instruments/", "/api/events", "/api/signal_check/",
                   "/api/quote_status", "/api/market_extras", "/api/freshness")
+# 2026-12-03：個股頁的「董監持股」是證交所／櫃買公開申報的股數（含內部人名單），跟站主本金無關；
+# 原本因欄位名也叫 shares 被一併移除，會員看到「董監持股（張）—」。這些區塊整塊不過濾。
+_PUBLIC_SUBTREES = {"board_holding"}
 _LOTS_TEXT = re.compile(r"建議約\s*[\d.,]+\s*張[，,]?\s*")
 
 
@@ -832,6 +835,9 @@ def _strip(o):
         out = {}
         for k, v in o.items():
             if k in _PRIVATE_KEYS:
+                continue
+            if k in _PUBLIC_SUBTREES:     # 公開申報資料（與站主本金無關），整塊原樣保留
+                out[k] = v
                 continue
             out[k] = _equity_index(v) if (k == "equity_curve" and isinstance(v, list)) else _strip(v)
         aw, al = o.get("avg_win"), o.get("avg_loss")

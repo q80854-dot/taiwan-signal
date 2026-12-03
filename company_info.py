@@ -447,9 +447,11 @@ def _build_dispersion_map() -> dict:
         if not code or pct is None:
             continue
         data_date = data_date or (str(row.get(kd, "")).strip() if kd else None)
-        a = agg.setdefault(code, {"big": 0.0, "small": 0.0, "holders": None})
+        a = agg.setdefault(code, {"big": 0.0, "small": 0.0, "k1000": 0.0, "holders": None})
         if lvl in _BIG_LEVELS:
             a["big"] += pct
+            if lvl == "15":             # 1,000,001 股以上＝千張大戶（2026-12-03：前端原本把 ≥400 張誤標成千張）
+                a["k1000"] += pct
         elif lvl in _SMALL_LEVELS:
             a["small"] += pct
         if lvl == "17" and kh:          # 合計列帶總股東人數
@@ -457,6 +459,7 @@ def _build_dispersion_map() -> dict:
     for code, a in agg.items():
         a["big"] = round(a["big"], 2)
         a["small"] = round(a["small"], 2)
+        a["k1000"] = round(a["k1000"], 2)
     return {"date": data_date, "map": agg}
 
 
@@ -465,8 +468,9 @@ def get_dispersion(code: str) -> Optional[dict]:
     row = (d.get("map") or {}).get(str(code).strip())
     if not row:
         return None
-    return {"date": d.get("date"), "big_pct": row.get("big"),
-            "small_pct": row.get("small"), "holders": row.get("holders")}
+    return {"date": d.get("date"), "big_pct": row.get("big"), "k1000_pct": row.get("k1000"),
+            "small_pct": row.get("small"), "holders": row.get("holders"),
+            "levels": "大戶＝400 張以上（集保分級 12–15）；千張大戶＝1,000 張以上（分級 15）；散戶＝10 張以下（分級 1–3）"}
 
 
 # ──────────────────── 董監事持股（內部人持股） ────────────────────
@@ -502,6 +506,7 @@ def _build_board_holding_map() -> Dict[str, dict]:
     - 比率分母＝公司基本資料的已發行普通股數（最新值）；取不到就只給股數、不給比率。
     實測 2330（2026-10 申報）≈6.5%。Codex 2026-12-02 交叉審查意見已納入。"""
     rows_by: Dict[tuple, list] = {}           # (code, ym) -> [(title, name, shares, pledged)]
+    all_by: Dict[tuple, list] = {}            # (code, ym) -> 全部內部人列（董監、經理人、大股東；2026-12-03 名單顯示用）
     periods: Dict[str, set] = {}              # code -> 該公司所有申報年月（不分職稱），用來先決定「最新一期」
     market_of: Dict[str, str] = {}
 
@@ -525,9 +530,11 @@ def _build_board_holding_map() -> Dict[str, dict]:
             periods.setdefault(code, set()).add(ym)
             market_of[code] = mk
             title = str(r.get(k_title, "")).strip()
+            nm = str(r.get(k_name, "")).strip() if k_name else ""
+            all_by.setdefault((code, ym), []).append(
+                (title, nm, _num(r.get(k_now)), _num(r.get(k_pl)) if k_pl else None))
             if title not in _DIRECTOR_TITLES:
                 continue
-            nm = str(r.get(k_name, "")).strip() if k_name else ""
             rows_by.setdefault((code, ym), []).append(
                 (title, nm, _num(r.get(k_now)), _num(r.get(k_pl)) if k_pl else None))
     for url, label, mk in ((TWSE_BOARD_URL, "TWSE", "TSE"), (TPEX_BOARD_URL, "TPEx", "OTC")):
@@ -568,8 +575,35 @@ def _build_board_holding_map() -> Dict[str, dict]:
                      "shares": shares, "issued": issued,
                      "pledge_pct": round(pledged / shares * 100, 2) if pledged is not None and shares else None,
                      "directors": len(sh_by), "period": _roc_ym(ym), "market": market_of.get(code),
-                     "method": "董事＋獨立董事＋監察人本人目前持股加總 ÷ 已發行普通股數（公司基本資料最新值）"}
+                     "method": "董事＋獨立董事＋監察人本人目前持股加總 ÷ 已發行普通股數（公司基本資料最新值）",
+                     "people": _insider_people(all_by.get((code, ym), []), issued)}
     return out
+
+
+def _insider_people(rows, issued, limit: int = 40) -> list:
+    """內部人名單（官方申報原樣：職稱、姓名、目前持股、設質股數）。
+    同一人兼多個職稱（例：董事長兼總經理，官方各列一筆、持股相同）合併成一列，職稱以「、」串接；
+    同名但持股不同視為不同人，不合併。持股比＝目前持股 ÷ 已發行普通股數（取不到分母就留空）；依持股多到少排序。"""
+    by, order = {}, []
+    for title, nm, sh, pl in rows:
+        if not nm:
+            continue
+        t = (title or "").replace("本人", "").strip() or "—"
+        key = (nm, sh)
+        if key not in by:
+            by[key] = {"titles": [], "name": nm, "shares": sh, "pledged": pl}
+            order.append(key)
+        if t not in by[key]["titles"]:
+            by[key]["titles"].append(t)
+    out = []
+    for key in order:
+        r = by[key]
+        sh, pl = r["shares"], r["pledged"]
+        out.append({"title": "、".join(r["titles"]), "name": r["name"], "shares": sh, "pledged": pl,
+                    "pct": round(sh / issued * 100, 3) if sh is not None and issued and issued > 0 else None,
+                    "pledge_pct": round(pl / sh * 100, 1) if pl is not None and sh else None})
+    out.sort(key=lambda x: -(x["shares"] or 0))
+    return out[:limit]
 
 
 def get_board_holding(code: str) -> Optional[dict]:
