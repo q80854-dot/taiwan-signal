@@ -42,7 +42,7 @@ def env(monkeypatch):
     for fn in ("capture_candidates", "flush_controls", "flush_rejects", "resolve_pending",
                "finish_run", "mark_delivered", "discard_run"):
         monkeypatch.setattr(shadow, fn, lambda *a, _fn=fn, **k: shadow_calls.append(_fn))
-    monkeypatch.setattr(shadow, "begin_run", lambda note="", slot=None: shadow_calls.append(f"begin_run:{slot}"))
+    monkeypatch.setattr(shadow, "begin_run", lambda note="", slot=None, bar_date=None: shadow_calls.append(f"begin_run:{slot}"))
     monkeypatch.setattr(shadow, "record_cutover", lambda bd, slot: shadow_calls.append(f"cutover:{bd}:{slot}"))
     has_run = {"v": True}
     monkeypatch.setattr(shadow, "has_run_for", lambda bd: has_run["v"])

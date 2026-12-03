@@ -14,7 +14,7 @@
 效能：資料庫每次 store._conn() 都是一條新連線，所以這裡一律「批次」查詢與寫入
 （結算時一次撈回所有股票的K棒，而不是一檔一次連線）。
 """
-import csv, io, json, logging, random, threading, time
+import csv, io, json, logging, random, re, threading, time
 from datetime import datetime, timezone, timedelta
 
 logger = logging.getLogger(__name__)
@@ -131,16 +131,20 @@ _run = None
 _run_guard = threading.Lock()
 
 
-def begin_run(note="", slot=None):
-    """掃描開始時呼叫：之後 signal_engine 才會把被否決的訊號丟進來。slot＝寫入時段（見 sample_slot）。"""
+def begin_run(note="", slot=None, bar_date=None):
+    """掃描開始時呼叫：之後 signal_engine 才會把被否決的訊號丟進來。slot＝寫入時段（見 sample_slot）。
+    bar_date＝這次掃描應有的資料日（掃描端給）。2026-12-03：風控熔斷時候選為 0 筆，原本 bar_date 只在
+    寫入候選時才設定，shadow_runs 會記成空值，隔天 06:00 的 has_run_for 查不到而重複代寫；改為開始時先帶入，
+    有候選時仍以候選的實際日 K 日期為準。"""
     global _run
+    _bd = str(bar_date)[:10] if bar_date and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(bar_date)[:10]) else None
     with _run_guard:
         _run = {"t0": time.time(), "note": note, "slot": slot or "unknown",
                 "feats": {}, "rejects": [], "controls": [], "lock": threading.Lock(),
                 "pool": {}, "matched": {},
                 "fund": {}, "stats": {"rej_seen": 0, "cand_found": 0, "cand_saved": 0, "rej_saved": 0,
                                       "ctrl_made": 0, "ctrl_saved": 0, "res_updated": 0, "res_closed": 0,
-                                      "secs_capture": 0.0, "secs_resolve": 0.0}, "errors": [], "bar_date": None}
+                                      "secs_capture": 0.0, "secs_resolve": 0.0}, "errors": [], "bar_date": _bd}
 
 
 def discard_run():
