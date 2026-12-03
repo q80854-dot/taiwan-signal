@@ -1,0 +1,21 @@
+"""上市綜合損益表維持原始欄位解析；英文鍵轉換只用在上櫃（Codex #285 第 3 輪：上市評分輸入不可被改變）。"""
+
+
+class _R:
+    status_code = 200
+
+    def __init__(self, rows):
+        self._rows = rows
+
+    def json(self):
+        return self._rows
+
+
+def test_income_rows_keymap_only_for_otc(monkeypatch):
+    import fundamentals as f
+    rows = [{"公司代號": "2330", "SecuritiesCompanyCode": "9999", "年度": "114", "季別": "3"}]
+    monkeypatch.setattr(f.requests, "get", lambda *a, **k: _R([dict(r) for r in rows]))
+    tse = f._income_rows("https://x/t187ap06_L_ci")
+    assert tse[0]["公司代號"] == "2330" and tse[0]["SecuritiesCompanyCode"] == "9999"   # 上市不轉換
+    otc = f._income_rows("https://x/mopsfin_t187ap06_O_ci", keymap=True)
+    assert "SecuritiesCompanyCode" not in otc[0]                                     # 上櫃英文鍵轉成中文鍵

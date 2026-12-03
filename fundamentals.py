@@ -944,7 +944,7 @@ _RETRY_SLEEP = 1.0     # 官方端點重試間隔（秒）；測試時設 0
 _TPEX_KEYMAP = {"SecuritiesCompanyCode": "公司代號", "CompanyName": "公司名稱", "Year": "年度", "Season": "季別", "Date": "出表日期"}
 
 
-def _income_rows(url: str, tries: int = 1):
+def _income_rows(url: str, tries: int = 1, keymap: bool = False):
     """抓綜合損益表 JSON（tries=1＝上市原本行為：失敗不重試；上櫃顯示用 tries=3）；上櫃（TPEx）欄位的代號／年度／季別是英文鍵，轉成與上市相同的中文鍵，
     其餘科目欄位兩邊同名（2026-12-02 實測 mopsfin_t187ap06_O_ci 與 t187ap06_L_ci 對照）。"""
     for i in range(max(1, tries)):
@@ -953,7 +953,8 @@ def _income_rows(url: str, tries: int = 1):
             if r.status_code == 200:
                 rows = r.json()
                 if isinstance(rows, list) and rows and isinstance(rows[0], dict):
-                    return [{_TPEX_KEYMAP.get(k, k): v for k, v in row.items()} for row in rows]
+                    # 英文鍵轉換只用在上櫃；上市維持原始欄位解析（評分輸入不變；Codex #285 第 3 輪）
+                    return [{_TPEX_KEYMAP.get(k, k): v for k, v in row.items()} for row in rows] if keymap else rows
             else:
                 logger.warning(f"income {url.rsplit('/', 1)[-1]}: HTTP {r.status_code}")
         except Exception as e:
@@ -975,7 +976,7 @@ def _fetch_twse_income_statement_ci(market: str = "L") -> Dict[str, Dict]:
     """上市「一般業」公司最新一期綜合損益表，TWSE OpenAPI。"""
     url = _income_url("ci", market)
     try:
-        rows = _income_rows(url, 3 if market == "O" else 1)
+        rows = _income_rows(url, 3 if market == "O" else 1, keymap=market == "O")
         if not rows:
             return {}
         result = {}
@@ -1009,7 +1010,7 @@ def _fetch_twse_income_statement_ins(market: str = "L") -> Dict[str, Dict]:
     差別只是沒有單獨的「營業毛利」科目，用 revenue-cost 自己算。"""
     url = _income_url("ins", market)
     try:
-        rows = _income_rows(url, 3 if market == "O" else 1)
+        rows = _income_rows(url, 3 if market == "O" else 1, keymap=market == "O")
         if not rows:
             return {}
         result = {}
@@ -1041,7 +1042,7 @@ def _fetch_twse_income_statement_bd(market: str = "L") -> Dict[str, Dict]:
     """上市「證券期貨業」，沒有毛利概念（收益-支出及費用=營業利益）。"""
     url = _income_url("bd", market)
     try:
-        rows = _income_rows(url, 3 if market == "O" else 1)
+        rows = _income_rows(url, 3 if market == "O" else 1, keymap=market == "O")
         if not rows:
             return {}
         result = {}
@@ -1084,7 +1085,7 @@ def _fetch_twse_income_statement_fh(market: str = "L") -> Dict[str, Dict]:
     沒有這個問題，欄位命名邏輯正常，已用彰銀2801的真實數字驗證過）。"""
     url = _income_url("fh", market)
     try:
-        rows = _income_rows(url, 3 if market == "O" else 1)
+        rows = _income_rows(url, 3 if market == "O" else 1, keymap=market == "O")
         if not rows:
             return {}
         result = {}
@@ -1116,7 +1117,7 @@ def _fetch_twse_income_statement_basi(market: str = "L") -> Dict[str, Dict]:
     自己加總），operating_margin_pct 用稅前淨利率替代（理由同金控業）。"""
     url = _income_url("basi", market)
     try:
-        rows = _income_rows(url, 3 if market == "O" else 1)
+        rows = _income_rows(url, 3 if market == "O" else 1, keymap=market == "O")
         if not rows:
             return {}
         result = {}

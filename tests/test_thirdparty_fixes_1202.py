@@ -108,7 +108,7 @@ def test_one_year_return_base_on_or_before():
     assert "/api/index/history?months=12" not in s and "/api/index/history?months=14" in s
     assert "if(dates[k]<=from){i=k;break;}" in s
     assert "return i<1?null:(arr[arr.length-1]/arr[i-1]-1)*100" in s       # YTD 基準＝去年最後一個交易日
-    assert "_sameEnd" in s and "資料不足 ${_v3Rng} 個月" in s
+    assert "_sameEnd" in s and "'資料不足 '+_v3Rng+' 個月'" in s
 
 
 # ── 研究摘要（根因 6）與評分同步（根因 7） ──

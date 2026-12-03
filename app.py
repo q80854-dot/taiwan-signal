@@ -3280,14 +3280,18 @@ def api_market_rankings():
     """排行榜（漲幅／跌幅／成交金額／成交量，上市＋上櫃分開）＋產業熱度（每產業平均漲跌、領漲股、成交金額占比）。
     全部由 build_full_universe() 既有快取算出，不額外打外部 API。"""
     try:
-        from stock_universe import build_live_universe, get_universe_data_meta, dominant_quote_date
+        from stock_universe import build_live_universe, get_universe_data_meta, dominant_quote_key, quote_phase
         uni0 = [s for s in build_live_universe() if s.get("close") and not s.get("no_trade_today") and not s.get("no_trade_date")
                 and not s.get("price_is_ref")]   # 參考價（昨收）不上今天的榜
         out = {}
         # 2026-12-02（第三方審查／Codex 根因 2）：每個市場只用「多數股票所在的那個交易日」，
         # 不再把 12/01 的上市與 12/02 的上櫃混在一起、再貼一個全市場最大日期當標題
-        mk_date = {mk: dominant_quote_date([s for s in uni0 if s.get("market") == mk]) for mk in ("TSE", "OTC")}
-        uni = [s for s in uni0 if not mk_date.get(s.get("market")) or s.get("quote_date") == mk_date[s.get("market")]]
+        # 2026-12-03（Codex #285 第 3 輪）：同一天也要同一個行情階段（盤中快照／收盤），不混排
+        mk_key = {mk: dominant_quote_key([s for s in uni0 if s.get("market") == mk]) for mk in ("TSE", "OTC")}
+        mk_date = {mk: (mk_key[mk] or (None,))[0] for mk in mk_key}
+        mk_phase = {mk: (mk_key[mk] or (None, None))[1] for mk in mk_key}
+        uni = [s for s in uni0 if mk_key.get(s.get("market"))
+               and (s.get("quote_date"), quote_phase(s)) == mk_key[s.get("market")]]
         for mk in ("TSE", "OTC"):
             L = [s for s in uni if s.get("market") == mk]
             liquid = [s for s in L if (s.get("volume_lots") or 0) >= 500 and s.get("change_pct") is not None and not s.get("is_etf")]
@@ -3298,14 +3302,23 @@ def api_market_rankings():
                 # 成交量未知或為 0 的列不上成交值／成交量榜（Codex 第 3 輪）
                 "value": [_rk_row(s) for s in sorted([x for x in L if (x.get("volume_lots") or 0) > 0], key=lambda s: -val(s))[:20]],
                 "volume": [_rk_row(s) for s in sorted([x for x in L if (x.get("volume_lots") or 0) > 0], key=lambda s: -(s.get("volume_lots") or 0))[:20]],
-                "n": len(L), "date": mk_date.get(mk),
+                "n": len(L), "date": mk_date.get(mk), "phase": mk_phase.get(mk),
+                "excluded": sum(1 for s in uni0 if s.get("market") == mk) - len(L),   # 因日期或行情階段不同而未列入的檔數
+                "live_time": max((s.get("live_time") or "" for s in L), default="") or None if mk_phase.get(mk) == "intraday" else None,
             }
-        by = {}
+        by, by_all = {}, {}
         for s in uni:
-            if s.get("change_pct") is None or s.get("is_etf"):
+            if s.get("is_etf"):
                 continue
-            by.setdefault(s.get("sector") or "其他", []).append(s)
-        tot = sum((s.get("close") or 0) * (s.get("volume_lots") or 0) for L in by.values() for s in L) or 1
+            by_all.setdefault(s.get("sector") or "其他", []).append(s)       # 成交比重：同一份對齊資料的全部列
+            if s.get("change_pct") is not None:
+                by.setdefault(s.get("sector") or "其他", []).append(s)       # 平均漲跌：只用有漲跌幅的列
+        # 成交比重：只用成交量已知的列；分母為 0 或未知時比重留空，不寫成 0%（Codex 排行榜審查）
+        _vk = lambda s: s.get("volume_lots") is not None and s.get("close")
+        tot = sum(s["close"] * s["volume_lots"] for L in by_all.values() for s in L if _vk(s))
+        vol_unknown = sum(1 for L in by_all.values() for s in L if not _vk(s))
+        _share = lambda L: (round(sum(s["close"] * s["volume_lots"] for s in L if _vk(s)) / tot * 100, 1)
+                            if tot > 0 and any(_vk(s) for s in L) else None)
         heat = []
         for sec, L in by.items():
             if len(L) < 5 or sec == "其他":
@@ -3314,14 +3327,27 @@ def api_market_rankings():
             lead = max(liq, key=lambda s: s["change_pct"])
             heat.append({"sector": sec, "n": len(L), "avg": round(sum(s["change_pct"] for s in L) / len(L), 2),
                          "up": sum(1 for s in L if s["change_pct"] > 0), "down": sum(1 for s in L if s["change_pct"] < 0),
-                         "share": round(sum((s.get("close") or 0) * (s.get("volume_lots") or 0) for s in L) / tot * 100, 1),
+                         "share": _share(by_all.get(sec, L)),
                          "leader": {"code": lead["code"], "name": lead["name"], "chg": lead["change_pct"]}})
         heat.sort(key=lambda x: -x["avg"])
-        same = bool(mk_date.get("TSE")) and mk_date.get("TSE") == mk_date.get("OTC")   # 兩邊日期都不明也不算同日
+        # 類股表現（全部類股；與熱度同一份對齊資料，漲跌與成交比重同源）
+        # 以全部列分組：整個類股都缺漲跌幅時仍保留成交比重，平均漲跌留空（Codex 排行榜審查第 4 輪）
+        sectors = []
+        for sec, LA in by_all.items():
+            L = by.get(sec, [])
+            sectors.append({"sector": sec, "n": len(LA), "n_change": len(L),
+                            "avg_change_pct": round(sum(s["change_pct"] for s in L) / len(L), 2) if L else None,
+                            "up": sum(1 for s in L if s["change_pct"] > 0), "down": sum(1 for s in L if s["change_pct"] < 0),
+                            "share": _share(LA)})
+        sectors.sort(key=lambda x: -(x["share"] if x["share"] is not None else -1))
+        # 兩邊日期或階段不明、或不一致，都不算同一份資料
+        same = bool(mk_key.get("TSE")) and mk_key.get("TSE") == mk_key.get("OTC")
         if not same:
-            heat = []          # 產業熱度跨上市櫃計算；兩市場不同日時不混算
-        return jsonify({"date": mk_date.get("TSE") if same else None, "dates": mk_date, "dates_mismatch": not same,
-                        "markets": out, "heat": heat, "data_sources": get_universe_data_meta()})
+            heat, sectors = [], []   # 產業熱度、類股表現跨上市櫃計算；兩市場日期或行情階段不同時不混算
+        return jsonify({"date": mk_date.get("TSE") if same else None, "phase": mk_phase.get("TSE") if same else None,
+                        "dates": mk_date, "phases": mk_phase, "dates_mismatch": not same,
+                        "markets": out, "heat": heat, "sectors": sectors, "share_vol_unknown": vol_unknown if same else None,
+                        "data_sources": get_universe_data_meta()})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -4532,16 +4558,25 @@ def api_instrument(ticker: str):
         _inf = out.get("info") or {}
         sec = _inf.get("sector")
         if sec and sec not in ("其他", "未分類"):
-            from stock_universe import build_live_universe
+            from stock_universe import build_live_universe, dominant_quote_key, quote_phase
             from fundamentals import fetch_valuation_map
             vm = fetch_valuation_map()
             same = [x for x in build_live_universe() if x.get("sector") == sec and not x.get("is_etf") and x.get("close")]
-            same.sort(key=lambda x: -(x.get("close") or 0) * (x.get("volume_lots") or 0))
-            top = same[:8]
+            # 2026-12-03（Codex 排行榜審查）：成交值排序、平均漲跌與名次只用同一個（日期, 行情階段）的同業，
+            # 不把昨日收盤與今日盤中混在一起；估值排名（官方估值表）仍用全產業
+            _pk = dominant_quote_key(same)
+            cur = [x for x in same if _pk and (x.get("quote_date"), quote_phase(x)) == _pk]   # 沒有可對齊分組就不做行情比較
+            # 成交值可計算的列才排成交值、才算進「成交值前 N 檔」（缺量不當 0，也不佔名額；Codex 排行榜審查第 4 輪）
+            ranked = sorted([x for x in cur if x.get("volume_lots") is not None],
+                            key=lambda x: -((x.get("close") or 0) * x["volume_lots"]))
+            top = ranked[:8] if ranked else (cur or same)[:8]
+            n_ranked = min(8, len(ranked))
             if code not in [x.get("code") for x in top]:
                 top += [x for x in same if x.get("code") == code]
-            chg = [x["change_pct"] for x in same if x.get("change_pct") is not None]
-            rank = sorted(chg, reverse=True).index(_inf["change_pct"]) + 1 if _inf.get("change_pct") in chg else None
+            chg = [x["change_pct"] for x in cur if x.get("change_pct") is not None]
+            _me = next((x for x in cur if x.get("code") == code), None)
+            rank = (sorted(chg, reverse=True).index(_me["change_pct"]) + 1
+                    if _me is not None and _me.get("change_pct") is not None else None)
             # 同業定位：用整個產業（非只前 8 名）算本檔在本益比／殖利率的排名，零額外抓取（same、vm 都已在手）。
             # 只排「有該指標」的同業，標清楚母體 n；本益比取正值（虧損無本益比不納入），由低到高（第 1＝最便宜）；
             # 殖利率由高到低（第 1＝最高）。資料全來自官方估值表，不推估。
@@ -4554,17 +4589,23 @@ def api_instrument(ticker: str):
             def _rk(arr, val):
                 return [arr.index(val) + 1, len(arr)] if (val is not None and val in arr) else None
             out["peers"] = {"sector": sec, "n": len(same), "avg_change_pct": round(sum(chg) / len(chg), 2) if chg else None,
-                            "rank_by_change": rank,
+                            "rank_by_change": rank, "n_change": len(chg), "n_ranked": n_ranked,
+                            "quote_date": _pk[0] if _pk else None, "phase": _pk[1] if _pk else None,
+                            "excluded": len(same) - len(cur),
                             "self_pe": self_pe, "self_yield": self_yield,
                             "rank_by_pe": _rk(pes, self_pe), "rank_by_yield": _rk(yds, self_yield),
                             "median_pe": round(_stats.median(pes), 2) if pes else None,
                             "median_yield": round(_stats.median(yds), 2) if yds else None,
                             "rows": [{"code": x.get("code"), "name": x.get("name"), "market": x.get("market"),
-                                      "close": x.get("close"), "change_pct": x.get("change_pct"),
-                                      "value_yi": round((x.get("close") or 0) * (x.get("volume_lots") or 0) * 1000 / 1e8, 2),
+                                      # 行情時間不同的列不顯示價格（避免把別的時點價格放進同一欄）
+                                      "close": x.get("close") if (_pk and (x.get("quote_date"), quote_phase(x)) == _pk) else None,
+                                      "change_pct": x.get("change_pct") if (_pk and (x.get("quote_date"), quote_phase(x)) == _pk) else None,
+                                      "value_yi": (round((x.get("close") or 0) * x["volume_lots"] * 1000 / 1e8, 2)
+                                                   if x.get("volume_lots") is not None and (_pk and (x.get("quote_date"), quote_phase(x)) == _pk) else None),
                                       "pe": (vm.get(x.get("code")) or {}).get("pe"),
                                       "yield_pct": (vm.get(x.get("code")) or {}).get("yield_pct"),
-                                      "pb": (vm.get(x.get("code")) or {}).get("pb"), "self": x.get("code") == code}
+                                      "pb": (vm.get(x.get("code")) or {}).get("pb"), "self": x.get("code") == code,
+                                      "other_time": not _pk or (x.get("quote_date"), quote_phase(x)) != _pk}
                                      for x in top]}
     except Exception as e:
         out["peers_error"] = str(e)

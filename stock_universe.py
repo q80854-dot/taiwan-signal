@@ -376,6 +376,14 @@ def _twse_list_from_mis() -> List[Dict]:
     codes = _twse_codes_from_valuation()
     if not codes:
         return []
+    # 行情階段依「開始抓取」的時間判斷：13:33 前開始的批次一律視為盤中（跨過門檻的批次不會被誤標收盤）
+    _t_start = time.time()
+    try:
+        import realtime as _rt
+        _n = _rt.now_tpe()
+        _intra_cut = _n.strftime("%Y-%m-%d"), (_n.hour * 60 + _n.minute) < 13 * 60 + 33
+    except Exception:
+        _intra_cut = (None, False)
     try:
         import realtime
         quotes = realtime.fetch_mis([(c, "TSE") for c in codes])
@@ -410,6 +418,8 @@ def _twse_list_from_mis() -> List[Dict]:
             **({} if not no_trade else ({"no_trade_today": True} if q.get("date") == _today_tpe() else {"no_trade_date": q.get("date")})),
             # 沒有成交價、close 用的是昨收：只給畫面判斷（掃描池照舊用這個 close，不影響選股；第 18 輪）
             **({} if traded else {"price_is_ref": True}),
+            # 盤中抓的底表：標盤中並記下取樣開始時間（較舊的快照不可覆蓋它；只給顯示判斷）
+            **({"intraday_base": True, "base_at": _t_start} if (_intra_cut[1] and q.get("date") == _intra_cut[0]) else {}),
         })
     logger.info(f"上市清單（估值代號＋MIS 官方報價備援）：{len(out)} 檔")
     return out
@@ -873,7 +883,34 @@ def _raw_cache_valid():
     if not os.path.exists(RAW_CACHE_PATH): return False
     return time.time() - os.path.getmtime(RAW_CACHE_PATH) < CACHE_TTL
 
+def _mark_intraday_base(payload):
+    """在台北時間 13:33 前抓到、而行情日期就是抓取當天的列，只可能是盤中行情（官方日行情收盤後才有當天日期）。
+    舊版 MIS 備援底表沒有 intraday_base 標記，部署後仍可能從快取讀到；這裡依抓取時間補上，
+    避免 13:33 後被當成收盤而與上櫃收盤合併計算，或擋住較新的收盤快照（Codex 排行榜審查第 4 輪）。"""
+    try:
+        if not isinstance(payload, dict) or payload.get("_ib_marked"):
+            return payload
+        fa = payload.get("fetched_at")
+        if fa:
+            from datetime import datetime as _dt, timezone as _tz, timedelta as _tdl
+            n = _dt.fromtimestamp(float(fa), _tz(_tdl(hours=8)))
+            if (n.hour * 60 + n.minute) < 13 * 60 + 33:
+                day = n.strftime("%Y-%m-%d")
+                for r in payload.get("stocks") or []:
+                    if r.get("quote_date") == day and not r.get("intraday_base") and not r.get("live"):
+                        r["intraday_base"] = True
+                        r["base_at"] = float(fa)
+        payload["_ib_marked"] = True
+    except Exception as e:
+        logger.warning(f"_mark_intraday_base: {e}")
+    return payload
+
+
 def _get_raw_universe(force_refresh=False) -> Dict:
+    return _mark_intraday_base(_get_raw_universe_inner(force_refresh))
+
+
+def _get_raw_universe_inner(force_refresh=False) -> Dict:
     """抓（或讀快取）全市場「未經任何流動性/價格門檻過濾」的原始清單＋產業分類。
     回傳 {"stocks":[...每檔股票原始資料...], "sector_map":{代號:產業}, "fetched_at":
     抓取時間戳, "fetch_ok": 本次是否真的成功抓到資料（False代表用的是舊快取或備援）}。
@@ -1228,10 +1265,11 @@ _LIVE_MAX_AGE = 600          # 快照超過 10 分鐘就不採用（寧可顯示
 
 
 def snap_is_final(snap, now_ts) -> bool:
-    """收盤後（台北時間 13:33 起）拍下、且與現在同一天的快照＝當日最終資料，收盤後仍可採用，不受 10 分鐘限制。"""
+    """收盤後（台北時間 13:33 起）「開始」拍、且與現在同一天的快照＝當日最終資料，收盤後仍可採用，不受 10 分鐘限制。
+    2026-12-03（Codex 排行榜審查）：用取樣開始時間（at − secs），跨過 13:33 的批次仍算盤中；排行、即時總覽、過期判斷共用。"""
     try:
         from datetime import datetime, timedelta, timezone
-        t = datetime.fromtimestamp(snap["at"], timezone.utc).replace(tzinfo=None) + timedelta(hours=8)
+        t = datetime.fromtimestamp((snap["at"] or 0) - (snap.get("secs") or 0), timezone.utc).replace(tzinfo=None) + timedelta(hours=8)
         n = datetime.fromtimestamp(now_ts, timezone.utc).replace(tzinfo=None) + timedelta(hours=8)
         return t.date() == n.date() and t.hour * 60 + t.minute >= 13 * 60 + 33
     except Exception:
@@ -1280,12 +1318,18 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
         today = realtime.now_tpe().strftime("%Y-%m-%d")
     except Exception:
         return uni
+    # 收盤後（13:33 起）「開始」拍的快照＝當日收盤資料；跨過門檻的批次仍算盤中（Codex 排行榜審查）
+    _snap_start = (snap.get("at") or 0) - (snap.get("secs") or 0)
+    _final = snap_is_final(snap, time.time())
     out = []
     for s in uni:
         q = quotes.get(s.get("code"))
         # 底表同日但只是參考價（MIS 備援盤前只有昨收）時，盤中有成交的快照仍要覆蓋（Codex #291 第 9 輪）
         _ref = s.get("no_trade_today") or s.get("price_is_ref")      # 底表價格只是參考價
-        if not q or q[4] != today or ((s.get("quote_date") or "") >= today and not (_ref and (q[0] or (q[2] or 0) > 0))):
+        # 底表是今天盤中抓的 MIS 備援（intraday_base）時，較新的快照（含收盤後快照）照樣覆蓋
+        _older = bool(s.get("intraday_base") and snap.get("at") and _snap_start < (s.get("base_at") or 0))   # 快照比盤中底表還舊：不倒退
+        if not q or q[4] != today or _older or ((s.get("quote_date") or "") >= today and quote_phase(s) != "intraday"
+                                                and not (_ref and (q[0] or (q[2] or 0) > 0))):
             out.append(s)
             continue
         price, prev, vol = q[0], q[1], q[2]
@@ -1293,19 +1337,24 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
             # MIS 這一盤缺成交價但當日已有成交量：不能說「尚無成交」，也沒有可用價格（Codex #291 第 14、15 輪）
             # 日期換成今天、量照實，價格與漲跌留空（不沿用舊日漲跌，也不把它算進今天的廣度；第 17 輪）
             s2 = dict(s)
+            s2.pop("intraday_base", None)
+            s2.pop("base_at", None)
             s2.pop("no_trade_today", None)
             s2.pop("no_trade_date", None)
             s2.pop("price_is_ref", None)
             s2.update({"close": None, "change": None, "change_pct": None, "volume_lots": vol,
-                       "quote_date": today, "live": True, "live_time": q[3]})
+                       "quote_date": today, "live": True, "live_time": q[3], "live_final": _final})
             out.append(s2)
             continue
         s2 = dict(s)
+        s2.pop("intraday_base", None)           # 已換成快照，階段改看 live_final
+        s2.pop("base_at", None)
         s2.pop("no_trade_date", None)           # 換成今天的快照後，舊日的「無成交」標記不再適用
         s2.pop("price_is_ref", None)
         s2["quote_date"] = today
         s2["live"] = True
         s2["live_time"] = q[3]
+        s2["live_final"] = _final
         if price:
             s2.pop("no_trade_today", None)      # 有成交價就不是「尚無成交」
         if price and prev:
@@ -1617,6 +1666,47 @@ def limit_state(s: Dict) -> int:
     return 0
 
 
+_pre_close_cache = {"t": 0.0, "v": None}
+
+
+def _today_if_pre_close() -> Optional[str]:
+    """台北時間今天 13:33 前回今天日期（此時任何標今天的非快照列都不可能是收盤行情），否則 None。5 秒快取。"""
+    now = time.time()
+    if now - _pre_close_cache["t"] > 5:
+        try:
+            import realtime
+            n = realtime.now_tpe()
+            _pre_close_cache["v"] = n.strftime("%Y-%m-%d") if (n.hour * 60 + n.minute) < 13 * 60 + 33 else None
+        except Exception:
+            _pre_close_cache["v"] = None
+        _pre_close_cache["t"] = now
+    return _pre_close_cache["v"]
+
+
+def quote_phase(s) -> str:
+    """行情階段：盤中即時快照（尚未收盤）為 "intraday"；收盤後的快照或官方日行情為 "close"。
+    同一天的盤中快照與收盤行情不可混排或合併計算（Codex #285 第 3 輪）。
+    13:33 前標今天日期的非快照列（例如部署前留下、沒有 intraday_base 標記的 MIS 備援底表）也一律算盤中。"""
+    if s.get("intraday_base") or (s.get("live") and not s.get("live_final")):
+        return "intraday"
+    if not s.get("live") and s.get("quote_date") and s.get("quote_date") == _today_if_pre_close():
+        return "intraday"
+    return "close"
+
+
+def dominant_quote_key(rows):
+    """一群股票裡最多檔所在的（行情日期, 行情階段）；同數時取較新的日期、收盤優先。"""
+    cnt: Dict = {}
+    for s in rows:
+        d = s.get("quote_date")
+        if d:
+            k = (d, quote_phase(s))
+            cnt[k] = cnt.get(k, 0) + 1
+    if not cnt:
+        return None
+    return max(cnt, key=lambda k: (cnt[k], k[0], k[1] == "close"))
+
+
 def dominant_quote_date(rows) -> Optional[str]:
     """一群股票裡「最多檔」所在的行情日期（同數時取較新的）。用來避免把兩個交易日的資料混在一起算。"""
     cnt: Dict[str, int] = {}
@@ -1659,10 +1749,12 @@ def get_market_breadth() -> Dict:
     def _breadth_for(group):
         # 2026-12-02（第三方審查／Codex 根因 2）：同一市場也可能混到不同交易日（部分即時快照覆蓋），
         # 只算「多數股票所在的那個交易日」，其他日期的列不混進來（另外回報筆數）
-        dd = dominant_quote_date(group)
-        other = [s for s in group if dd and s.get("quote_date") and s.get("quote_date") != dd]
+        # 2026-12-03：同一天也只算多數股票所在的行情階段（盤中快照／收盤），不混算（Codex 排行榜審查）
+        key = dominant_quote_key(group)
+        dd, ph = (key or (None, None))
+        other = [s for s in group if dd and s.get("quote_date") and (s.get("quote_date"), quote_phase(s)) != key]
         unknown = [s for s in group if dd and not s.get("quote_date")]          # 日期不明的列不算進已知日期（Codex 最終審查）
-        group = [s for s in group if not dd or s.get("quote_date") == dd]
+        group = [s for s in group if not dd or (s.get("quote_date"), quote_phase(s)) == key]
         cov = [s for s in group if s.get("change_pct") is not None]
         u = [s for s in cov if s["change_pct"] > 0]
         d = [s for s in cov if s["change_pct"] < 0]
@@ -1674,7 +1766,7 @@ def get_market_breadth() -> Dict:
             "total": len(group), "covered": len(cov),
             "advancers": len(u), "decliners": len(d), "unchanged": len(f),
             "limit_up": len(lu), "limit_down": len(ld),
-            "quote_date": dd or (dates[-1] if dates else None), "excluded_other_date": len(other),
+            "quote_date": dd or (dates[-1] if dates else None), "phase": ph, "excluded_other_date": len(other),
             "excluded_unknown_date": len(unknown),
         }
     tse_group = [s for s in universe if s.get("market") == "TSE"]
@@ -1682,7 +1774,8 @@ def get_market_breadth() -> Dict:
     tse_breadth = _breadth_for(tse_group)
     otc_breadth = _breadth_for(otc_group)
     dates_mismatch = bool(tse_breadth["quote_date"] and otc_breadth["quote_date"]
-                           and tse_breadth["quote_date"] != otc_breadth["quote_date"])
+                           and (tse_breadth["quote_date"] != otc_breadth["quote_date"]
+                                or tse_breadth["phase"] != otc_breadth["phase"]))      # 同日但一邊盤中一邊收盤也不合計
     # 一邊日期已知、另一邊有資料但日期不明：無法確認同日 → 也不合計（兩邊都沒有日期欄位的舊資料維持原行為）
     _kn = [bool(x["quote_date"]) for x in (tse_breadth, otc_breadth) if x["total"]]
     if not dates_mismatch and any(_kn) and not all(_kn):
@@ -1693,7 +1786,7 @@ def get_market_breadth() -> Dict:
         return {"total": None, "covered": None, "advancers": None, "decliners": None, "unchanged": None,
                 "limit_up": None, "limit_down": None, "coverage_ok": False, "scope": "股票（不含 ETF）",
                 "tse": tse_breadth, "otc": otc_breadth, "dates_mismatch": True,
-                "note": f"上市（{tse_breadth['quote_date'] or '日期不明'}）與上櫃（{otc_breadth['quote_date'] or '日期不明'}）無法確認是同一個交易日，不合計"}
+                "note": f"上市（{tse_breadth['quote_date'] or '日期不明'}{'盤中' if tse_breadth['phase'] == 'intraday' else ''}）與上櫃（{otc_breadth['quote_date'] or '日期不明'}{'盤中' if otc_breadth['phase'] == 'intraday' else ''}）無法確認是同一個交易日、同一個行情階段，不合計"}
     t, o = tse_breadth, otc_breadth
     return {
         "total": t["total"] + o["total"], "covered": t["covered"] + o["covered"],
@@ -1702,11 +1795,21 @@ def get_market_breadth() -> Dict:
         "limit_up": t["limit_up"] + o["limit_up"], "limit_down": t["limit_down"] + o["limit_down"],
         "coverage_ok": (t["covered"] + o["covered"]) > 0, "scope": "股票（不含 ETF）",
         "tse": tse_breadth, "otc": otc_breadth, "date": t["quote_date"] or o["quote_date"],
-        "dates_mismatch": False,
+        "phase": t["phase"] or o["phase"], "dates_mismatch": False,
     }
 
 def get_sector_performance() -> List[Dict]:
-    universe = build_live_universe()
+    """產業平均漲跌（舊版頁面用）。每個市場只取多數股票所在的（日期, 行情階段）；
+    兩市場不同時不跨市場合算，回空（Codex 排行榜審查）。"""
+    uni0 = build_live_universe()
+    uni0 = [s for s in uni0 if s.get("change_pct") is not None]      # 有效漲跌列決定市場是否有資料與主要分組
+    keys = {mk: dominant_quote_key([s for s in uni0 if s.get("market") == mk]) for mk in ("TSE", "OTC")}
+    present = [mk for mk in keys if any(s.get("market") == mk for s in uni0)]
+    if len(present) > 1 and (any(keys[mk] is None for mk in present) or len({keys[mk] for mk in present}) > 1):
+        return []
+    # 只有一個市場有資料時照常計算；日期不明的列不和已知日期混算
+    universe = [s for s in uni0 if s.get("market") in present and (not keys.get(s.get("market"))
+                or (s.get("quote_date"), quote_phase(s)) == keys[s.get("market")])]
     by_sector: Dict[str, List[float]] = {}
     for s in universe:
         cp = s.get("change_pct")

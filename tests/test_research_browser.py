@@ -154,3 +154,62 @@ def test_profit_chart_draws_losses_below_zero(server):
     assert o["neg"] >= 3 and o["wrongSide"] == 0                     # 三個負值（含 −1 億小額虧損）都在零軸下方且看得到
     hs = o["hs"]                                                     # 第一季：毛利 500、營業利益 490、稅後淨利 −1 億
     assert hs["毛利"] > hs["營業利益"] + 1 and hs["稅後淨利"] < 0, hs  # 兩根正柱不被截成同高，小額虧損仍畫在下方
+
+
+JS_INDEX = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [base] = process.argv.slice(2);
+  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1200, height: 900 } });
+  const errs = []; p.on('pageerror', e => errs.push(String(e)));
+  await p.route('**/api/me', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ login_enabled: false, user: null }) }));
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => typeof v3DrawChart === 'function');
+  const out = await p.evaluate(() => {
+    ['v3-area', 'v3c-src', 'v3c-range-chg'].forEach(id => { const e = document.getElementById(id); if (e) e.removeAttribute('id'); });
+    const w = document.createElement('div'); w.style.cssText = 'position:fixed;left:0;top:0;width:800px;z-index:99999;background:#fff';
+    w.innerHTML = '<div id="v3c-range-chg"></div><div class="v3-area" id="v3-area" style="height:300px"></div><div id="v3c-src"></div>';
+    document.body.appendChild(w);
+    // 2025-11-01 ～ 2026-12-02 的平日；缺 2025-11-15～2025-12-31 與整個 2026 年 4 月
+    const series = []; const t = new Date('2025-11-01T00:00:00Z'); let c = 20000;
+    while (t <= new Date('2026-12-02T00:00:00Z')) {
+      const d = t.toISOString().slice(0, 10);
+      if (t.getUTCDay() % 6 && !(d > '2025-11-14' && d < '2026-01-01') && d.slice(0, 7) !== '2026-04') series.push({ d, c: c += 10 });
+      t.setUTCDate(t.getUTCDate() + 1);
+    }
+    _v3Hist = { ok: true, source: 'TWSE', series, missing_months: ['2025-12', '2026-04'] }; _v3Rng = 12;
+    v3DrawChart();
+    const ln = document.querySelector('#v3-area path.ln').getAttribute('d');
+    const segs = ln.split('M').filter(Boolean).map(sg => sg.trim().split(' L').map(q => q.split(',').map(Number)));
+    const x0 = segs[0][0][0];
+    const marEnd = segs[0][segs[0].length - 1][0], mayStart = segs[1] ? segs[1][0][0] : null;
+    const r = { rects: document.querySelectorAll('#v3-area rect').length, segs: segs.length, x0, gapW: mayStart - marEnd,
+                avgStep: (segs[0][segs[0].length - 1][0] - x0) / (segs[0].length - 1),
+                lab: document.getElementById('v3c-range-chg').textContent, src: document.getElementById('v3c-src').textContent,
+                gapLab: document.getElementById('v3-area').textContent };
+    // 第二組：11 月整月缺、前一筆 10/30（距區間起點 11/02 只差 3 天），近 1 個月 → 仍要標實際起算日
+    const s2 = series.filter(p => p.d <= '2026-10-30' || p.d >= '2026-12-01');
+    _v3Hist = { ok: true, source: 'TWSE', series: s2, missing_months: ['2026-11'] }; _v3Rng = 1;
+    v3DrawChart(); r.lab2 = document.getElementById('v3c-range-chg').textContent;
+    w.remove();
+    return r;
+  });
+  out.pageErrors = errs;
+  console.log(JSON.stringify(out));
+  await b.close();
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+
+
+def test_index_chart_axis_by_date_with_gaps(server):
+    """加權走勢：橫軸依日期配置，缺月留白並標示；區間起點落在缺口時標實際起算日（Codex #285 第 3 輪）。"""
+    r = _node(JS_INDEX, server)
+    assert r.returncode == 0, r.stderr[-3000:]
+    o = json.loads(r.stdout.strip().splitlines()[-1])
+    assert not o["pageErrors"], o
+    assert o["rects"] == 2 and o["segs"] == 2, o                 # 起點缺口（12 月）與 4 月各一塊；線斷成兩段
+    assert o["x0"] > 50, o                                        # 起點缺口留白，第一筆不貼左邊
+    assert o["gapW"] > 15 * o["avgStep"], o                       # 4 月缺口按日期留出約一個月寬，不是一格
+    assert "2026/01/01 起（區間起點缺資料）" in o["lab"], o
+    assert "4月缺資料" in o["gapLab"] and "2025-12、2026-04" in o["src"], o
+    assert "2026/12/01 起（區間起點缺資料）" in o["lab2"], o
