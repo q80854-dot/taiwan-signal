@@ -1080,7 +1080,7 @@ _WORLD_GROUPS = {
         ("sp_fut",     "標普500期貨",     "ES=F",       (1000, 30000)),
         ("vix",        "VIX 波動率指數",  "^VIX",       (3, 200)),
         ("nikkei_fut", "日經225期貨",     "NIY=F",      (5000, 100000)),
-        ("hsi_fut",    "恒生指數",        "^HSI",       (5000, 80000)),
+        ("hsi_fut",    "恒生指數（現貨）", "^HSI",       (5000, 80000)),
     ],
     "indices": [
         ("nasdaq", "那斯達克綜合",   "^IXIC",      (2000, 100000)),
@@ -2307,7 +2307,7 @@ def _fetch_market_overview_uncached() -> Dict:
     score += -12 if margin_chg <= CB.get("margin_change_warning", -5.0) else -5 if margin_chg <= -3 else 3 if margin_chg >= 3 else 0
     score = max(0, min(100, score))
     overview["sentiment_score"] = score
-    overview["sentiment_zh"]    = "強烈看多" if score>=80 else "偏多" if score>=60 else "中性" if score>=40 else "偏空" if score>=20 else "強烈看空"
+    overview["sentiment_zh"]    = "極度樂觀" if score>=80 else "樂觀" if score>=60 else "中性" if score>=40 else "悲觀" if score>=20 else "極度悲觀"  # 2026-12-04 財經觀察員 #10：描述氣氛，不用看多／看空等建議字眼
     # ★ 修正：2026-09-26（稽核 finding #2）——can_trade 原本只在 market_status=="stop"
     # 才關閉，但 market_status 現在可能是 "data_error"（大盤指數資料完全抓不到，
     # 見上面 fetch_market_index() 的說明），這種情況一樣要 fail-closed 關閉

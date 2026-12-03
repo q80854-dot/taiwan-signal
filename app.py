@@ -3892,7 +3892,12 @@ def api_market_inst_rank():
                          "close": u.get("close"), "change_pct": u.get("change_pct"),
                          "foreign": v.get("foreign_net", 0), "trust": v.get("trust_net", 0), "total": v.get("total_net", 0)})
         top = lambda k, rev: sorted(rows, key=lambda r: r[k], reverse=rev)[:20]
-        return jsonify({"date": meta.get("date"), "n": len(rows),
+        # 2026-12-04 財經觀察員 #13：收盤價／漲跌取自即時母體，日期可能晚於 T86（13:30～約 16:00 之間是不同天），
+        # 另外回傳股價日期，前端與法人日期不同時分開標示。
+        from collections import Counter
+        _pd = Counter((px.get(r["code"]) or {}).get("quote_date") for r in rows if (px.get(r["code"]) or {}).get("quote_date"))
+        px_date = _pd.most_common(1)[0][0] if _pd else None
+        return jsonify({"date": meta.get("date"), "px_date": px_date, "n": len(rows),
                         "foreign_buy": top("foreign", True), "foreign_sell": top("foreign", False),
                         "trust_buy": top("trust", True), "trust_sell": top("trust", False)})
     except Exception as e:

@@ -234,8 +234,8 @@ def daily_summary_text(signals: List[Dict], market_overview: Dict, scan_stats: D
     if fn is not None:
         mkt_bits.append(f"外資{'買超' if fn >= 0 else '賣超'} {abs(fn)/1e8:.1f} 億")
     if score is not None:
-        mood = ("強烈看多" if score >= 80 else "偏多" if score >= 60 else
-                "中性" if score >= 40 else "偏空" if score >= 20 else "強烈看空")
+        mood = ("極度樂觀" if score >= 80 else "樂觀" if score >= 60 else
+                "中性" if score >= 40 else "悲觀" if score >= 20 else "極度悲觀")
         mkt_bits.append(f"市場情緒{mood}（{score}/100）")
     market = "｜".join(mkt_bits) if mkt_bits else "暫無"
 

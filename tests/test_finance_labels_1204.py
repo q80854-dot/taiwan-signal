@@ -1,0 +1,66 @@
+"""2026-12-04 財經觀察員 #6 #10 #13 #18 #20：標籤、單位與日期照實寫（只改顯示文字，不動分數與門檻）。"""
+import re
+
+HTML = open("templates/dashboard.html", encoding="utf-8").read()
+
+
+def test_futures_units_and_basis_labelled():
+    assert "外資等效大台淨部位（口）" in HTML
+    assert "前十大交易人淨部位（口）" in HTML
+    assert "<th>大台多單</th><th>大台空單</th><th>大台淨部位</th><th>等效大台</th>" in HTML
+    assert "外資臺指選擇權淨未平倉（口）" in HTML
+    assert "等效大台＝大台＋小台÷4＋微台÷20" in HTML
+    assert "臺股期貨（大台＋小台÷4）所有月份合計" in HTML
+
+
+def test_index_names_unambiguous():
+    assert "['indices','nasdaq','那斯達克綜合']" in HTML
+    df = open("data_fetcher.py", encoding="utf-8").read()
+    assert '"恒生指數（現貨）", "^HSI"' in df
+
+
+def test_thresholds_disclosed_and_sentiment_renamed():
+    assert "P/C ≥120% 標偏多避險、≤70% 標偏空；外資期貨 ±3 萬口內為中性" in HTML
+    assert "單日情緒分數（加權漲跌・美國 VIX・外資金額・融資增減）" in HTML
+
+
+def test_sentiment_words_are_descriptive_not_advice():
+    for p in ("data_fetcher.py", "telegram_bot.py", "explain.py"):
+        s = open(p, encoding="utf-8").read()
+        assert "強烈看多" not in s and "強烈看空" not in s, p
+        assert "極度樂觀" in s and "極度悲觀" in s, p
+
+
+def test_sentiment_thresholds_unchanged():
+    s = open("data_fetcher.py", encoding="utf-8").read()
+    line = next(l for l in s.splitlines() if 'overview["sentiment_zh"]' in l)
+    assert re.findall(r"score>=(\d+)", line) == ["80", "60", "40", "20"]
+
+
+def test_inst_rank_returns_price_date(monkeypatch):
+    import app as A
+    import data_fetcher, stock_universe
+    monkeypatch.setattr(data_fetcher, "fetch_institutional_flow",
+                        lambda: {"2330": {"name": "台積電", "foreign_net": 100, "trust_net": 5, "total_net": 120}})
+    monkeypatch.setattr(data_fetcher, "inst_status", lambda: {"date": "20261203"})
+    monkeypatch.setattr(stock_universe, "build_live_universe",
+                        lambda: [{"code": "2330", "name": "台積電", "close": 1000, "change_pct": 1.0, "quote_date": "2026-12-04"}])
+    with A.app.test_request_context("/api/market/inst-rank"):
+        r = A.api_market_inst_rank()
+    d = r.get_json()
+    assert d["date"] == "20261203" and d["px_date"] == "2026-12-04"
+    assert "function irPxNote(d)" in HTML and "${irPxNote(ir)}" in HTML and "${esc2(irPxNote(d))}" in HTML
+
+
+def test_radar_discloses_exclusions_and_mixed_periods():
+    assert "名單不含金融保險股與單月營收未滿 1 億的公司" in HTML
+    assert "function f7Period(A)" in HTML and "月營收 ${f7Period(A)}" in HTML
+
+
+def test_overview_index_tiles_label_close_after_hours_and_prefer_newer_official():
+    """市場總覽指數列：收盤後不再標「報價 {抓取時間}」；即時報價日期比官方日線舊時改用官方日線收盤。"""
+    i = HTML.index("function m6Draw(){")
+    body = HTML[i:i + 4000]
+    assert "const twiiLive=(I.twii||{}).price!=null&&!(last.d&&_twD&&_twD<last.d);" in body
+    assert "(_open?('報價 '+(_moHM||'最新')):(_twD?x6Md(_twD)+' 收盤':'收盤'))" in body
+    assert "['加權指數','TW',twiiV,twiiChg," in body
