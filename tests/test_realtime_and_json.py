@@ -108,6 +108,9 @@ def test_live_universe_overlay(monkeypatch):
             {"code": "1103", "close": 20.0, "change_pct": 3.0, "volume_lots": 100, "quote_date": today},
             {"code": "1104", "close": 10.0, "change_pct": 4.0, "volume_lots": 100, "quote_date": "2000-01-01"}]
     monkeypatch.setattr(su, "build_full_universe", lambda force_refresh=False: base)
+    # 「官方日期已是今天」只可能出現在收盤後：固定為 13:33 之後（13:33 前標今天日期的非快照列一律視為盤中，
+    # 會被較新的快照覆蓋，見 quote_phase；不固定時這個測試在台北時間 13:33 前執行會失敗）
+    monkeypatch.setattr(su, "_today_if_pre_close", lambda: None)
     snap = {"at": time.time(), "quotes": {"1101": [44.0, 40.0, 9000, "10:00:00", today, None, None],
                                           "1102": [None, 30.0, None, None, today, None, None],
                                           "1103": [99.0, 20.0, 1, "10:00:00", today, None, None]}}

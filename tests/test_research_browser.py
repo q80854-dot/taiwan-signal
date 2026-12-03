@@ -177,7 +177,7 @@ const { chromium } = require('playwright');
       if (t.getUTCDay() % 6 && !(d > '2025-11-14' && d < '2026-01-01') && d.slice(0, 7) !== '2026-04') series.push({ d, c: c += 10 });
       t.setUTCDate(t.getUTCDate() + 1);
     }
-    _v3Hist = { ok: true, source: 'TWSE', series, missing_months: ['2026-04', '2025-12'] }; _v3Rng = 12;   // API 由新到舊（Codex 第 6 輪）
+    _v3Hist = { ok: true, source: 'TWSE', series, missing_months: ['2026-04', '2025-12'] }; _v3Rng = 12;   // 刻意不照時間排序，前端要自己排（Codex 第 6、9 輪）
     v3DrawChart();
     const ln = document.querySelector('#v3-area path.ln').getAttribute('d');
     const segs = ln.split('M').filter(Boolean).map(sg => sg.trim().split(' L').map(q => q.split(',').map(Number)));
@@ -199,7 +199,16 @@ const { chromium } = require('playwright');
     v3DrawChart(); r.lab3 = document.getElementById('v3c-range-chg').textContent;
     // 第四組：最後一筆 11-30、API 回報 12 月整月缺：來源說明仍要列出 2026-12（Codex 第 7 輪）
     _v3Hist = { ok: true, source: 'TWSE', series: series.filter(p => p.d <= '2026-11-30'), missing_months: ['2026-12', '2026-09'] }; _v3Rng = 1;
-    v3DrawChart(); r.src4 = document.getElementById('v3c-src').textContent;
+    v3DrawChart(); r.src4 = document.getElementById('v3c-src').textContent; r.rects4 = document.querySelectorAll('#v3-area rect').length;
+    // 第五組：資料從 2026-01-05 開始、官方回報 2025-12 缺，近 12 個月 → 起點缺資料，不是資料不足（Codex 第 9 輪）
+    _v3Hist = { ok: true, source: 'TWSE', series: series.filter(p => p.d >= '2026-01-05'), missing_months: ['2025-12'] }; _v3Rng = 12;
+    v3DrawChart(); r.lab5 = document.getElementById('v3c-range-chg').textContent;
+    // 第六組：先畫近 12 個月，再切到只剩 1 筆的近 1 個月 → 不顯示載入中、報酬欄不殘留、來源照列缺月
+    const s6 = series.filter(p => p.d <= '2026-10-30' || p.d === '2026-12-01');
+    _v3Hist = { ok: true, source: 'TWSE', series: s6, missing_months: ['2026-11'] }; _v3Rng = 12; v3DrawChart();
+    _v3Rng = 1; v3DrawChart();
+    r.area6 = document.getElementById('v3-area').textContent; r.lab6 = document.getElementById('v3c-range-chg').textContent;
+    r.src6 = document.getElementById('v3c-src').textContent;
     w.remove();
     return r;
   });
@@ -224,3 +233,7 @@ def test_index_chart_axis_by_date_with_gaps(server):
     assert "2026/12/01 起（區間起點缺資料）" in o["lab2"], o
     assert "近 1 個月" in o["lab3"] and "缺資料" not in o["lab3"], o
     assert "2026-09、2026-12" in o["src4"], o   # 區間外的缺月也列出（第 8 輪）
+    assert o["rects4"] == 0 and "區間內缺月" not in o["src4"], o   # 兩個缺月都不在區間內：圖上不畫、也不說圖上斷開
+    assert "區間起點缺資料" in o["lab5"] and "資料不足" not in o["lab5"], o
+    assert "載入中" not in o["area6"] and "只有 1 個交易日" in o["area6"], o
+    assert "%" not in o["lab6"] and "2026-11" in o["src6"], o

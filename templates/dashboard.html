@@ -6094,7 +6094,7 @@ function m6Draw(){
   /* 2026-12-02 Codex：上市、上櫃日期不同時不跨日排序，各取前 5 名分列 */
   const vals=mk==='ALL'?((rk&&rk.dates_mismatch)?[...((M.TSE||{}).value||[]).slice(0,5),...((M.OTC||{}).value||[]).slice(0,5)]:[...((M.TSE||{}).value||[]),...((M.OTC||{}).value||[])].sort((a,b)=>b.value_yi-a.value_yi).slice(0,10)):((M[mk]||{}).value||[]).slice(0,10);
   const _rkd=x6RkLbl(rk,mk);
-  const topC=v5Card('o-c6','成交值排行',`${mk==='ALL'&&rk&&rk.dates_mismatch?'上市、上櫃各前 5 名':'前 10 名'} · 億元 · ${v5E(_rkd)}${v5E(x6RkEx(rk,mk))}`,vals.length?`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>股票</th><th>收盤</th><th>漲跌幅</th><th>成交值</th>${mk==='TSE'&&tl.value&&_tseSame?'<th>占比</th>':'<th>市場</th>'}</tr></thead><tbody>${vals.map(r=>`<tr onclick="goToInstrument('${v5E(r.code)}')" style="cursor:pointer"><td><span class="o-mono" style="color:var(--t3);margin-right:8px">${v5E(r.code)}</span><span style="color:var(--ink)">${v5E(r.name)}</span></td><td>${v5F(r.close)}</td><td class="${v5C(r.change_pct)}">${x6Pct(r.change_pct)}</td><td>${v5F(r.value_yi,1)}</td>${mk==='TSE'&&tl.value&&_tseSame?`<td style="color:var(--t3)">${(r.value_yi*1e8/tl.value*100).toFixed(1)}%</td>`:`<td style="color:var(--t3)">${r.market==='OTC'?'上櫃':'上市'}</td>`}</tr>`).join('')}</tbody></table></div>`:v5Empty('暫無資料',''),`<span class="o-lk" onclick="go('rank')">排行榜 →</span>`);
+  const topC=v5Card('o-c6','成交值排行',`${mk==='ALL'&&rk&&rk.dates_mismatch?'上市、上櫃各前 5 名':'前 10 名'} · 億元 · ${v5E(_rkd)}${v5E(x6RkEx(rk,mk))}`,vals.length?`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>股票</th><th>${rk&&rk.phase==='intraday'?'現價':'收盤'}</th><th>漲跌幅</th><th>成交值</th>${mk==='TSE'&&tl.value&&_tseSame?'<th>占比</th>':'<th>市場</th>'}</tr></thead><tbody>${vals.map(r=>`<tr onclick="goToInstrument('${v5E(r.code)}')" style="cursor:pointer"><td><span class="o-mono" style="color:var(--t3);margin-right:8px">${v5E(r.code)}</span><span style="color:var(--ink)">${v5E(r.name)}</span></td><td>${v5F(r.close)}</td><td class="${v5C(r.change_pct)}">${x6Pct(r.change_pct)}</td><td>${v5F(r.value_yi,1)}</td>${mk==='TSE'&&tl.value&&_tseSame?`<td style="color:var(--t3)">${(r.value_yi*1e8/tl.value*100).toFixed(1)}%</td>`:`<td style="color:var(--t3)">${r.market==='OTC'?'上櫃':'上市'}</td>`}</tr>`).join('')}</tbody></table></div>`:v5Empty('暫無資料',''),`<span class="o-lk" onclick="go('rank')">排行榜 →</span>`);
   // 類股（產業）
   /* 類股表現改用排行榜同一份對齊資料（漲跌與成交比重同源、同日同階段；Codex #285 第 3 輪） */
   const shareOf={};((rk&&rk.sectors)||[]).forEach(h=>shareOf[h.sector]=h.share);
@@ -9763,7 +9763,13 @@ function v3DrawChart(){
   const src=document.getElementById('v3c-src');
   const all=(_v3Hist&&_v3Hist.series)||[];
   const pts=v3Slice(all,_v3Rng);
-  if(pts.length<2){box.innerHTML=`<div class="empty"><div class="empty-label">加權指數走勢</div>${_v3Hist&&_v3Hist.ok===false?'官方指數歷史暫時抓不到（TWSE），稍後自動重試':'載入中…'}</div>`;if(src)src.textContent='';return;}
+  if(pts.length<2){
+    /* 有資料但所選區間不到 2 筆：照實說明，不顯示「載入中」；報酬欄清掉上一個區間的值，來源說明照列缺月（Codex 第 9 輪） */
+    const _has=!!(_v3Hist&&_v3Hist.ok!==false&&all.length),_mA=((_v3Hist&&_v3Hist.missing_months)||[]).slice().sort();
+    box.innerHTML=`<div class="empty"><div class="empty-label">加權指數走勢</div>${_v3Hist&&_v3Hist.ok===false?'官方指數歷史暫時抓不到（TWSE），稍後自動重試':_has?`所選區間只有 ${pts.length} 個交易日的資料，無法畫出走勢`:'載入中…'}</div>`;
+    const _rc=document.getElementById('v3c-range-chg');if(_rc)_rc.textContent=_has?'區間資料不足，無法計算報酬':'';
+    if(src)src.textContent=_has?`資料：${_v3Hist.source||'TWSE'}${pts.length?`，${pts[0].d} 共 1 個交易日`:''}${_mA.length?`；${_mA.join('、')} 官方資料暫時查不到`:''}`:'';
+    return;}
   const W=1000,H=300,P=14,vals=pts.map(p=>p.c);
   /* 2026-12-03（Codex #285 第 3 輪）：橫軸依「日期」配置（不是依資料筆數），缺月在圖上留白並標示；
      區間起點有缺口時也留白，報酬基準落在缺口時改標實際起算日 */
@@ -9801,7 +9807,9 @@ function v3DrawChart(){
   /* 也用官方缺月清單判斷：基準日與區間起點之間隔著已知缺月，就算只差幾天也視為落在缺口（Codex 第 2 輪） */
   const _bGap=_bi>=0&&((_T(_iso)-_T(_all[_bi].d))/864e5>15||((_v3Hist&&_v3Hist.missing_months)||[]).some(m=>m>_all[_bi].d.slice(0,7)&&m<=_iso.slice(0,7))),_bp=(_bi>=0&&!_bGap)?_all[_bi]:pts[0];
   const lastp=pts[pts.length-1].c,first=_bp.c,rc=(lastp-first)/first*100;
-  const _lab=(_bi>=0&&!_bGap)?({1:'近 1 個月',3:'近 3 個月',6:'近 6 個月',12:'近 12 個月'})[_v3Rng]:`${String(_bp.d).slice(0,10).replace(/-/g,'/')} 起（${_bGap?'區間起點缺資料':'資料不足 '+_v3Rng+' 個月'}）`;
+  /* 區間起點之前沒有資料、但起點到第一筆之間有官方回報的缺月：是缺資料，不是歷史長度不足（Codex 第 9 輪） */
+  const _sGap=_bi<0&&_missAll.some(m=>m>=_iso.slice(0,7)&&m<=pts[0].d.slice(0,7));
+  const _lab=(_bi>=0&&!_bGap)?({1:'近 1 個月',3:'近 3 個月',6:'近 6 個月',12:'近 12 個月'})[_v3Rng]:`${String(_bp.d).slice(0,10).replace(/-/g,'/')} 起（${(_bGap||_sGap)?'區間起點缺資料':'資料不足 '+_v3Rng+' 個月'}）`;
   const rcEl=document.getElementById('v3c-range-chg');if(rcEl)rcEl.innerHTML=`${_lab} <span class="${v3Cls(rc)}">${v3Sgn(rc)}%</span> · 收盤 ${v3Fmt(lastp)}`;
   if(src)src.textContent=`資料：${_v3Hist.source||'TWSE'}，${pts[0].d} ～ ${pts[pts.length-1].d} 共 ${pts.length} 個交易日${_missAll.length?`；${_missAll.join('、')} 官方資料暫時查不到${_miss.length?'，區間內缺月圖上斷開不補值':''}`:(_segs.length>1?'；圖上斷開處為缺資料期間，不補值':'')}`;
   const band=plot.querySelector('.v3-band'),cross=plot.querySelector('.v3-cross'),dot=plot.querySelector('.v3-dot'),tip=plot.querySelector('.v3-tip');
