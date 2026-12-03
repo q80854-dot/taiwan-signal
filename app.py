@@ -4385,7 +4385,8 @@ def api_usage():
         today = (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y-%m-%d")
         out["llm"] = {"provider": llm.provider_name(), "available": llm.available(),
                       "total": u.get("total", {}), "today": (u.get("by_day", {}) or {}).get(today, {}),
-                      "by_day": u.get("by_day", {}), "last": u.get("last")}
+                      "by_day": u.get("by_day", {}), "last": u.get("last"),
+                      "claude_month_usd": llm.anthropic_month_spend(), "claude_budget_usd": llm._anthropic_budget_usd()}
     except Exception as e:
         out["llm_error"] = str(e)
     try:
