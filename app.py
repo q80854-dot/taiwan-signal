@@ -3016,7 +3016,7 @@ def api_positions():
     from state_store import store
     rows = store.get_recent_signals(limit=60, days_back=30)
     open_rows = store.get_open_signals()      # ★ 2026-12-03：未平倉不設日期窗（持有期 60 天）
-    closed = [r for r in rows if r.get("result") not in ("pending", None)]
+    closed = [r for r in rows if r.get("result") not in ("pending", None, "unfilled")]   # 未成交不算出場紀錄
     from config import ACCOUNT_BALANCE_TWD, MAX_SIMULTANEOUS_POSITIONS
     # account_balance 只給站主（members._PRIVATE_KEYS 會對一般會員移除）；前端用它算資金使用率，
     # 不再從 risk_twd ÷ risk_pct 反推（四捨五入後會出現 499,371 這種錯誤本金）
@@ -3069,7 +3069,7 @@ def api_autopsy():
     agg = {}
     for c in cases:
         for t in c["tags"]: agg[t["tag"]] = agg.get(t["tag"], 0) + 1
-    closed = [r for r in rows if r.get("result") not in ("pending", None)]
+    closed = [r for r in rows if r.get("result") not in ("pending", None, "unfilled")]   # 未成交不算出場紀錄
     _lp = [float(r["pnl_pct"]) for r in sl if isinstance(r.get("pnl_pct"), (int, float)) and r["pnl_pct"] < 0]
     return jsonify({"cases": cases, "tag_counts": agg, "stop_count": len(sl), "closed_count": len(closed),
                     "avg_loss_pct": (sum(_lp) / len(_lp)) if _lp else None, "avg_loss_n": len(_lp),

@@ -602,6 +602,35 @@ class StateStore:
             logger.error(f"update_signal_result: {e}")
             return False
 
+    def mark_signal_unfilled(self, sig_id, reason: str, fill_open=None, bar_date=None) -> bool:
+        """★ 2026-12-03（使用者核准 STRAT-1203-UNFILLED）：進場當日買不到或計畫已失效（鎖漲停、開盤已越過目標 1、
+        開盤已穿過停損）＝未成交。status='unresolved'、result='unfilled'，離開所有績效統計（統計只看 status='closed'），
+        與回測 _bt_fill_valid、影子 unfilled_limit 同一規則。只處理仍未結案的訊號；回傳是否真的寫入。"""
+        try:
+            with self._conn() as conn:
+                cur = conn.execute(
+                    "UPDATE signals SET status='unresolved', result='unfilled', pnl_twd=0, pnl_pct=0, closed_at=? "
+                    "WHERE id=? AND status='active' AND result='pending'",
+                    (datetime.now(timezone.utc).isoformat(), sig_id))
+                if not getattr(cur, "rowcount", 0):
+                    return False
+                row = conn.execute("SELECT raw_json FROM signals WHERE id=?", (sig_id,)).fetchone()
+                try:
+                    raw = json.loads((row["raw_json"] if row else None) or "{}")
+                except Exception:
+                    raw = None
+                if isinstance(raw, dict):
+                    raw["unfilled_reason"] = str(reason)[:120]
+                    if fill_open is not None:
+                        raw["unfilled_open"] = round(float(fill_open), 4)
+                    if bar_date:
+                        raw["unfilled_date"] = str(bar_date)[:10]
+                    conn.execute("UPDATE signals SET raw_json=? WHERE id=?", (json.dumps(raw, ensure_ascii=False), sig_id))
+            return True
+        except Exception as e:
+            logger.error(f"mark_signal_unfilled: {e}")
+            return False
+
     def get_recent_signals(self, limit: int = 20, days_back: int = 30) -> List[Dict]:
         try:
             cutoff = (datetime.now(timezone.utc)-timedelta(days=days_back)).isoformat()

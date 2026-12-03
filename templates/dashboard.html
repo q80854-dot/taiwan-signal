@@ -5511,7 +5511,7 @@ var _x8={sd:null,si:0,inst:{},exp:{},sum:null};
 const x8Date=s=>{if(!s)return '';const t=new Date(s).getTime();return isNaN(t)?'':new Date(t+8*3600e3).toISOString().slice(0,10);};   /* 壞時間戳不讓整頁出錯（SWE #21） */
 // 訊號根據哪一天的收盤（臺北時間；09:00 前產生的盤前訊號＝前一日收盤），與後端結算的訊號日同規則
 const x8RefDate=s=>{if(!s)return '';const t=new Date(new Date(s).getTime()+8*3600e3);if(isNaN(t))return String(s).slice(0,10);if(t.getUTCHours()<9)t.setUTCDate(t.getUTCDate()-1);return t.toISOString().slice(0,10);};
-const x8Res={tp1:'達目標 1',tp2:'達目標 2',tp3:'達目標 3',sl:'停損',expired:'到期出場',pending:'持有中'};
+const x8Res={tp1:'達目標 1',tp2:'達目標 2',tp3:'達目標 3',sl:'停損',expired:'到期出場',pending:'持有中',unfilled:'未成交（不計績效）'};
 /* 2026-12-02 使用者：「賺 1.2% 卻寫停損」——結果標籤不得與實際損益矛盾：停損結果但淨獲利時照實寫 */
 const x8ResL=(r,pnl)=>r==='sl'&&pnl!=null&&+pnl>0?'停損觸發出場（費後淨獲利）':(x8Res[r]||r||'—');
 // 部位股數：API 的 shares 為股數（DB 欄位 suggested_lots 實際存股數，舊版前端誤乘 1000）
@@ -6640,7 +6640,7 @@ function v5Chart(){
   try{if(per==='d'){
     const hist=(_v5.d&&_v5.d.signal_history)||[];
     const di={};bars.forEach((x,i)=>{di[x.d]=i;});
-    const RES={tp1:'達目標 1',tp2:'達目標 2',tp3:'達目標 3',sl:'停損',expired:'到期出場'};
+    const RES={tp1:'達目標 1',tp2:'達目標 2',tp3:'達目標 3',sl:'停損',expired:'到期出場',unfilled:'未成交'};
     const evs=[];
     hist.forEach(h=>{
       const d0=x8RefDate(h.generated_at);
@@ -11087,6 +11087,7 @@ const RESULT_LABEL={
   tp1:'<span class="tag green">目標 1</span>', tp2:'<span class="tag green">目標 2</span>',
   tp3:'<span class="tag green">TP3</span>', sl:'<span class="tag red">SL</span>',
   expired:'<span class="tag blue">到期出場</span>',
+  unfilled:'<span class="tag" title="進場當日買不到或計畫已失效，不計入績效">未成交</span>',
 };
 function resultTag(result, pendingLabel){
   return RESULT_LABEL[result] || `<span class="tag blue">${pendingLabel}</span>`;

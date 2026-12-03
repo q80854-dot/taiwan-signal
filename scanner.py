@@ -1487,6 +1487,27 @@ class TWScanEngine:
                 shares = sig.get("suggested_shares") or sig.get("suggested_lots") or 1  # 明確股數優先；suggested_lots 為歷史遺留欄位（實存股數）
                 if not bars or not entry:
                     continue
+                # ★ 2026-12-03（使用者核准 STRAT-1203-UNFILLED）：進場當日買不到（鎖漲停）或開盤已越過目標 1／
+                # 已穿過停損＝計畫失效，記為「未成交」、不計績效。規則與回測 backtester._bt_fill_valid 相同。
+                if sim_entry:
+                    _fb = next((b for b in bars if b.get("open")), None)
+                    from backtester import _bt_fill_valid
+                    import execution as _ex0
+                    if _fb is not None and tp1 and sl and not _bt_fill_valid(direction, sim_entry, sl, tp1, _fb, _sig_close):
+                        if _ex0.entry_blocked_by_limit(direction, _fb, _sig_close):
+                            _why = "進場當日一價鎖" + ("漲停，買不到" if direction == "buy" else "跌停，空不到")
+                        elif (direction == "buy" and sim_entry >= tp1) or (direction != "buy" and sim_entry <= tp1):
+                            _why = f"開盤價 {sim_entry:.2f} 已越過目標 1（{tp1:.2f}），計畫失效"
+                        else:
+                            _why = f"開盤價 {sim_entry:.2f} 已穿過停損（{sl:.2f}），計畫失效"
+                        if store.mark_signal_unfilled(sig["id"], _why, sim_entry, _fb.get("bar_date")):
+                            logger.info(f"_resolve_pending_signals: {ticker} 未成交：{_why}")
+                            try:
+                                store.add_event("result", f"{sig.get('name','')}（{sig.get('code','')}）未成交",
+                                                f"{_why}；不計入績效", ticker)
+                            except Exception:
+                                pass
+                        continue
                 # ★ 2026-11-12：到期天數以「這筆訊號產生時記錄的」為準（raw_json.expire_days）；沒有紀錄的
                 # 舊訊號適用當時的 15 天。規則改為 60 天後，已經發出去的訊號不會被悄悄延長。
                 expire_days = self._signal_expire_days(sig)
