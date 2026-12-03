@@ -99,3 +99,12 @@ def test_tpex_index_carries_official_date(monkeypatch):
 
     monkeypatch.setattr(D.requests, "get", lambda *a, **k: R7())
     assert D._fetch_tpex()["date"] == "2026-12-03"
+
+
+def test_report_live_sections_carry_their_own_dates():
+    """財經 #15：每日報告內即時區塊（技術面、資金與籌碼、類股輪動）各標自己的資料日期；外資來源照實。"""
+    assert "20 日均線${H.length?' · '+v5E(x6Md(H[H.length-1].d))+' 收盤':''}`" in HTML
+    assert "add('資金與籌碼',`三大法人${" in HTML and "外資大台淨部位" in HTML
+    assert "${x6RkLbl(L.rk,'ALL')?' · '+v5E(x6RkLbl(L.rk,'ALL')):''}`" in HTML
+    rp = open("reports.py", encoding="utf-8").read()
+    assert '"source": fo.get("source") or "twse"' in rp

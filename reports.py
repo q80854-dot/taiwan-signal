@@ -137,7 +137,7 @@ def _collect_facts(kind: str) -> dict:
     if fo.get("net_buy_twd") is not None:
         net_yi = fo["net_buy_twd"] / 1e8  # 元 → 億
         tw.append({"label": "外資買賣超", "value": f"{net_yi:+,.0f} 億", "chg": "",
-                   "raw": round(net_yi, 1), "raw_chg": None, "source": "twse"})
+                   "raw": round(net_yi, 1), "raw_chg": None, "source": fo.get("source") or "twse"})
     sent = ov.get("sentiment_score")
     if sent is not None:
         tw.append({"label": "市場情緒分數", "value": f"{sent}（{ov.get('sentiment_zh','')}）",
