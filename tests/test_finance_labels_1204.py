@@ -150,6 +150,7 @@ def test_accent_stripe_follows_card_corners():
 
 def test_calendar_event_category_edge_follows_corners():
     """設計觀察員 #17：行事曆事件卡類別色改 inset 陰影，不再用 3px 左框配圓角。"""
-    assert "border-left:3px solid var(--cc" not in HTML
+    import re
+    assert not re.search(r"c7-ev[^{]*\{[^}]*border-left:3px", HTML)
     assert "html[data-theme] .c7-board .c7-ev{box-shadow:inset 3px 0 0 var(--cc,var(--line2))" in HTML
     assert "html[data-theme] .c7-list .c7-ev.hi{box-shadow:inset 3px 0 0 var(--cc,var(--line2)),inset 0 0 0 1.5px var(--ink)}" in HTML
