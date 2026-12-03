@@ -3473,7 +3473,10 @@ def api_market_rankings():
                             "share": _share(LA)})
         sectors.sort(key=lambda x: -(x["share"] if x["share"] is not None else -1))
         # 兩邊日期或階段不明、或不一致，都不算同一份資料
-        same = bool(mk_key.get("TSE")) and mk_key.get("TSE") == mk_key.get("OTC")
+        # 行情階段不明（舊快取 13:33～14:00 寫入）時，即使兩邊同為「不明」也不算同一份（可能一邊盤中、一邊收盤；
+        # Codex 最終交叉檢查 2026-12-03）
+        same = (bool(mk_key.get("TSE")) and mk_key.get("TSE") == mk_key.get("OTC")
+                and mk_phase.get("TSE") in ("intraday", "close"))
         if not same:
             heat, sectors = [], []   # 產業熱度、類股表現跨上市櫃計算；兩市場日期或行情階段不同時不混算
         return jsonify({"date": mk_date.get("TSE") if same else None, "phase": mk_phase.get("TSE") if same else None,

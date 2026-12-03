@@ -260,6 +260,15 @@ class TWScanEngine:
                 logger.warning(f"run_daily_scan: {today} {slot_r} 已由另一個實例執行中（部署交接期間），本次跳過")
                 lease = None
                 return None
+            # 取得執行權後再讀一次完成標記：另一台（看門狗或開機補跑）可能在我們第一次檢查後才跑完並釋放執行權
+            # （Codex 最終交叉檢查 2026-12-03）
+            try:
+                from state_store import store
+                if not manual and store.get_meta(f"scan_slot_done:{today}:{slot_r}"):
+                    logger.warning(f"run_daily_scan: {today} {slot_r} 取得執行權時已由另一個實例完成，本次跳過")
+                    return None
+            except Exception as e:
+                logger.warning(f"run_daily_scan: 取得執行權後讀取完成標記失敗（{e}），照常執行")
             self._lease = lease
             self._mode, self._slot = mode, slot_r
             job = None
@@ -828,7 +837,12 @@ class TWScanEngine:
             import shadow
             from config import SHADOW_SAMPLE_SLOT
             if self._slot == SHADOW_SAMPLE_SLOT:
-                self._sample_tag = SHADOW_SAMPLE_SLOT
+                # 同一資料日已有收集紀錄（例如 22:00 收集已寫入、還沒寫完成標記就被打斷，之後補跑）就不再寫一次
+                # （Codex 最終交叉檢查 2026-12-03）
+                if shadow.has_run_for(self._expected_bar_date(), default=False):
+                    logger.warning(f"{SHADOW_SAMPLE_SLOT} 影子收集：這個資料日已有收集紀錄（補跑），本次不重複寫入")
+                else:
+                    self._sample_tag = SHADOW_SAMPLE_SLOT
             elif SHADOW_SAMPLE_SLOT == "2200" and self._slot == "0600" and not shadow.has_run_for(self._expected_bar_date()):
                 self._sample_tag = "0600_fallback"
                 logger.warning("前一晚 22:00 影子收集沒有完成，本次 06:00 掃描代寫（sample_slot=0600_fallback）")
@@ -2520,6 +2534,16 @@ class TWScanEngine:
             today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
             _flag = "premarket_sent_date" if slot == "0820" else f"addon_sent_date:{slot}"
             if store.get_meta(_flag, "") == today:
+                # 推播開始了、但這個時段沒有完成標記＝上一次在推播途中被部署或重啟打斷。不自動補送（訊號篩選、
+                # 08:20 定案與投遞帳本的狀態無法可靠還原，補送可能重複或漏判），只通知站主一次去網站核對
+                # （Codex 最終交叉檢查 2026-12-03）。時段已完成則照舊安靜跳過。
+                # 08:20 定案另有 08:55 備援路徑（不寫 0820 完成標記），不適用這個判斷
+                if slot != "0820" and not store.get_meta(f"scan_slot_done:{today}:{slot}"):
+                    # 跨實例原子去重（同一場每天最多一則；資料庫出錯時放行，寧可偶爾重複也不漏提醒）
+                    if store.claim_notice(f"push_interrupted:{today}:{slot}", 20 * 3600):
+                        send_alert(f"⚠️ {self._SLOT_ZH.get(slot, slot)}：服務在推播開始後、這個場次完成前重新啟動，"
+                                   f"推播可能沒有完整送出。系統不自動重送（避免重複通知），"
+                                   f"請到網站查看今天的訊號。", "warning", private=True)
                 logger.warning(f"_push_premarket: 今天已推播過 {slot} 掃描，本次跳過")
                 return
             store.set_meta(_flag, today)

@@ -45,7 +45,7 @@ def env(monkeypatch):
     monkeypatch.setattr(shadow, "begin_run", lambda note="", slot=None, bar_date=None: shadow_calls.append(f"begin_run:{slot}"))
     monkeypatch.setattr(shadow, "record_cutover", lambda bd, slot: shadow_calls.append(f"cutover:{bd}:{slot}"))
     has_run = {"v": True}
-    monkeypatch.setattr(shadow, "has_run_for", lambda bd: has_run["v"])
+    monkeypatch.setattr(shadow, "has_run_for", lambda bd, default=True: has_run["v"])
     marked = []
     monkeypatch.setattr(shadow, "mark_sent", lambda tks, bar_date=None: marked.append((sorted(tks), bar_date)))
     monkeypatch.setattr(shadow, "backfill_session_marks",
@@ -139,6 +139,7 @@ def test_five_scans_add_only_with_session_cap_and_reminders(env):
     env["pushed"].clear()
     plan.clear()
     plan.update({_tk("A"): _sig("A", 70), _tk("E"): _sig("E", 95)})
+    env["has_run"]["v"] = False                                     # 這個資料日還沒有影子收集紀錄
     eng.run_daily_scan(mode="addon", slot="2200")
     assert env["pushed"] == []
     assert not any("稍早已推訊號的更新" in m and "測試A" in m for m in env["alerts"])
@@ -154,6 +155,15 @@ def test_five_scans_add_only_with_session_cap_and_reminders(env):
 def test_0600_writes_shadow_only_when_2200_missing(env, has_run, expect):
     env["has_run"]["v"] = has_run
     env["eng"].run_daily_scan(mode="addon", slot="0600")
+    begun = [c for c in env["shadow"] if c.startswith("begin_run")]
+    assert begun == ([expect] if expect else [])
+
+
+@pytest.mark.parametrize("has_run,expect", [(False, "begin_run:2200"), (True, None)])
+def test_2200_retry_does_not_write_shadow_twice(env, has_run, expect):
+    """2026-12-03（Codex 最終交叉檢查）：22:00 收集已寫入、完成標記前被打斷 → 補跑時同一資料日不重複寫入。"""
+    env["has_run"]["v"] = has_run
+    env["eng"].run_daily_scan(mode="addon", slot="2200")
     begun = [c for c in env["shadow"] if c.startswith("begin_run")]
     assert begun == ([expect] if expect else [])
 

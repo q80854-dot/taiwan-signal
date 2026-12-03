@@ -428,3 +428,15 @@ def test_rankings_page_price_header_uses_phase_label():
     body = html[i:html.index("\nfunction ", i + 10)]
     assert "['close',instOnly?'收盤':x6PxHd(rk,_x6.kmk)" in body
     assert "['close','收盤'" not in body
+
+
+def test_both_markets_phase_unknown_not_merged(monkeypatch):
+    """兩市場都是階段不明（舊快取）時也不合併排序，舊版頁面不標成收盤（Codex 最終交叉檢查）。"""
+    rows = [dict(_row("2330", "TSE", "2026-12-03", 1.0), phase_unknown=True),
+            dict(_row("6488", "OTC", "2026-12-03", 2.0), phase_unknown=True)]
+    j = _get(monkeypatch, rows)
+    assert j["phases"] == {"TSE": "unknown", "OTC": "unknown"}
+    assert j["dates_mismatch"] is True and j["date"] is None and j["phase"] is None
+    assert j["heat"] == [] and j["sectors"] == []
+    s = _dash()
+    assert "d.phase==='close'?' 收盤':''" in s and "行情暫時分不出盤中或收盤" in s
