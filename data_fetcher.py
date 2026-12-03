@@ -837,7 +837,8 @@ def fetch_analyst_consensus(sym: str) -> Optional[Dict]:
                         f"has_info={bool(info)}")
     except Exception as e:
         logger.warning(f"analyst_consensus {sym}: {type(e).__name__}: {str(e)[:120]}")
-        data = None
+        _ANALYST_CACHE[sym] = (time.time() - _ANALYST_TTL + 600, None)   # 2026-12-03：抓取失敗 10 分鐘後再試（原本 6 小時都顯示無資料）
+        return None
     _ANALYST_CACHE[sym] = (time.time(), data)
     return data
 

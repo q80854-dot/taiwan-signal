@@ -4,6 +4,7 @@ stock_universe.py — 台股全市場品種管理 v1.1（無 pandas 版）
 """
 import os, time, logging, requests, json, threading
 from typing import List, Dict, Optional
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_FLOOR, ROUND_CEILING
 from config import SIGNAL_THRESHOLDS as THRESH, SYSTEM
 
@@ -1252,7 +1253,27 @@ def _master_fetch() -> Dict[str, Dict]:
                 out[t] = _master_entry(code, str(p.get("name")).strip(), mk, None, None, 0, None, "company_profile")
     except Exception as ex:
         logger.warning(f"掛牌總表（公司基本資料）失敗：{type(ex).__name__}")
+    _master["ok_markets"] = set(ok_markets)
     return out if ok_markets else {}
+
+
+def _master_max_date(m) -> str:
+    try:
+        return max((str(v.get("quote_date") or "") for v in (m or {}).values()), default="")
+    except Exception:
+        return ""
+
+
+def _master_ttl(m) -> float:
+    """★ 2026-12-03 使用者「资料发布之后都要去抓取」：平日 15:30（台北）後，手上的掛牌總表若還不是今天的收盤，
+    30 分鐘就重抓（原本固定 6 小時，13 點抓的表會把前一天收盤用到晚上 7 點）。"""
+    try:
+        now = datetime.now(timezone(timedelta(hours=8)))
+        if now.weekday() < 5 and (now.hour, now.minute) >= (15, 30) and _master.get("qd", "") < now.date().isoformat():
+            return 1800
+    except Exception:
+        pass
+    return _MASTER_TTL
 
 
 def listing_master() -> Dict[str, Dict]:
@@ -1267,16 +1288,26 @@ def listing_master() -> Dict[str, Dict]:
         except Exception as ex:
             logger.warning(f"掛牌總表載入失敗：{ex}")
     m = _master["map"]
-    if m is not None and now - _master["at"] < _MASTER_TTL:
+    if m is not None and "qd" not in _master:
+        _master["qd"] = _master_max_date(m)
+    if m is not None and now - _master["at"] < _master_ttl(m):
         return m
     if not _master_lock.acquire(blocking=m is None):
         return m or {}                       # 已有人在更新：先用舊表
     try:
-        if _master["map"] is not None and time.time() - _master["at"] < _MASTER_TTL:
+        if _master["map"] is not None and time.time() - _master["at"] < _master_ttl(_master["map"]):
             return _master["map"]
         fresh = _master_fetch()
+        ok = _master.get("ok_markets") or set()
+        partial = bool(fresh) and ok != {"TSE", "OTC"}
+        if partial and _master["map"]:
+            # 只抓到一個市場：另一個市場沿用舊表（不讓那個市場整批變成沒有價格），10 分鐘後再試（2026-12-03）
+            for t, v in _master["map"].items():
+                if v.get("market") not in ok and (t not in fresh or fresh[t].get("close") is None):
+                    fresh[t] = v
         if fresh:
-            _master.update(map=fresh, at=time.time())
+            _master.update(map=fresh, at=time.time() if not partial else time.time() - _MASTER_TTL + 600,
+                           qd=_master_max_date(fresh))
             try:
                 from state_store import store
                 store.set_meta("listing_master", {"at": _master["at"], "map": fresh})

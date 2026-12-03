@@ -16,6 +16,7 @@ import io
 import logging
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional
 
 import requests
@@ -79,13 +80,31 @@ def _get_json(url: str, timeout=30, tries: int = 3):
     raise RuntimeError(f"{url.rsplit('/', 1)[-1]}: {last}")
 
 
+def _ttl_of(name, ent) -> int:
+    """★ 2026-12-03：集保股權分散每週公布一次（通常週五傍晚，資料日期＝週五）。手上的資料若比「最近一次應已公布的
+    週五」舊，快取縮成 1 小時，公布後很快就換成新的；已是最新的一期就照原本 12 小時。"""
+    if name != "tdcc" or not ent:
+        return _TTL
+    d = (ent.get("data") or {}).get("date") if isinstance(ent.get("data"), dict) else None
+    try:
+        have = datetime.strptime(str(d)[:8], "%Y%m%d").date()
+    except (TypeError, ValueError):
+        return 3600
+    now = datetime.now(timezone(timedelta(hours=8)))
+    back = (now.weekday() - 4) % 7                    # 距離最近一個週五幾天
+    if back == 0 and now.hour < 20:                  # 週五 20:00 前，本週這期還不一定出來
+        back = 7
+    expect = now.date() - timedelta(days=back)
+    return 3600 if have < expect else _TTL
+
+
 def _cached(name, builder):
     ent = _cache.get(name)
-    if ent and time.time() - ent["at"] < _TTL:
+    if ent and time.time() - ent["at"] < _ttl_of(name, ent):
         return ent["data"]
     with _lock(name):
         ent = _cache.get(name)
-        if ent and time.time() - ent["at"] < _TTL:
+        if ent and time.time() - ent["at"] < _ttl_of(name, ent):
             return ent["data"]
         retry_in = None
         _PARTIAL.pop(name, None)
@@ -427,8 +446,8 @@ _SMALL_LEVELS = {"1", "2", "3"}
 
 def _build_dispersion_map() -> dict:
     r = requests.get(TDCC_DISPERSION_URL, headers=HEADERS, timeout=30)
-    if not r.ok:
-        return {"date": None, "map": {}}
+    if not r.ok:          # 2026-12-03：回 {}（空）才會被 _cached 當成失敗、沿用舊資料；原本回非空 dict 會把好資料洗掉 12 小時
+        raise RuntimeError(f"TDCC HTTP {r.status_code}")
     text = r.content.decode("utf-8-sig", errors="replace")
     reader = csv.DictReader(io.StringIO(text))
     agg: Dict[str, dict] = {}
@@ -460,6 +479,8 @@ def _build_dispersion_map() -> dict:
         a["big"] = round(a["big"], 2)
         a["small"] = round(a["small"], 2)
         a["k1000"] = round(a["k1000"], 2)
+    if not agg:           # 欄位名稱認不得／空檔：當失敗處理（沿用舊資料、2 分鐘後再試），不覆蓋
+        raise RuntimeError("TDCC 回應沒有可辨識的資料列")
     return {"date": data_date, "map": agg}
 
 

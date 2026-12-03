@@ -328,6 +328,28 @@ def _prune():
         _cache.pop(k, None)
 
 
+# ★ 2026-12-03 使用者：「资料在发布之后都要去抓取，并更新我们的旧资料」。慢變資料在「公布期」縮短快取：
+# 月營收每月 1–15 日（法定 10 日前，部分公司更早）1 小時；季報（3/31、5/15、8/14、11/14 截止，陸續申報）
+# 所在月份 6 小時；股利 1 天。其他時間維持原本長快取。快取鍵的月初對齊仍用原本的 TTL（額度用完時才找得到前一天的資料）。
+# 這些資料集只給個股研究頁顯示（掃描評分用的是 fundamentals.py 的官方資料，不受影響）。
+_FILING_MONTHS = {3, 4, 5, 7, 8, 10, 11}
+
+
+def _publish_ttl(dataset: str, base: int) -> int:
+    try:
+        now = datetime.now(timezone(timedelta(hours=8)))
+    except Exception:
+        return base
+    if dataset == "TaiwanStockMonthRevenue" and now.day <= 15:
+        return min(base, 3600)
+    if dataset in ("TaiwanStockFinancialStatements", "TaiwanStockBalanceSheet",
+                   "TaiwanStockCashFlowsStatement") and now.month in _FILING_MONTHS:
+        return min(base, 6 * 3600)
+    if dataset == "TaiwanStockDividend":
+        return min(base, 24 * 3600)
+    return base
+
+
 # FinMind 對這些資料集「一次只回 start_date 那一天」（帶 end_date 會回 400：we only send one day data）。
 _ONE_DAY_SETS = {"TaiwanStockNews"}
 
@@ -373,9 +395,10 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
            end: Optional[str] = None, ttl: Optional[int] = None, force: bool = False) -> Dict:
     """→ {rows, ok, stale, fetched_at, error}。永遠回傳 dict，不丟例外。"""
     global _blocked_until, _token_bad_until, _auth_mode
-    ttl = TTL.get(dataset, 900) if ttl is None else ttl
+    base_ttl = TTL.get(dataset, 900) if ttl is None else ttl
     if dataset not in _ONE_DAY_SETS:
-        start = _stable_start(start, ttl)    # 長 TTL 對齊月初，讓快取鍵不隨日期漂移（單日資料集不可對齊，否則查錯日子）
+        start = _stable_start(start, base_ttl)    # 長 TTL 對齊月初，讓快取鍵不隨日期漂移（單日資料集不可對齊，否則查錯日子）
+    ttl = _publish_ttl(dataset, base_ttl) if ttl is None else ttl
     key = (dataset, data_id, start, end)
     _load_block_once()
     c = _cache.get(key)
