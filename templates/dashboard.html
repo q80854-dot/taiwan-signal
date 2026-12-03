@@ -3814,7 +3814,7 @@ html[data-qflash=off] .ts-flash-up,html[data-qflash=off] .ts-flash-down{animatio
     <div class="panel card" style="margin-top:14px"><div class="panel-head"><div class="bar"></div><span class="panel-title">登入時段分佈（台北）</span></div><div class="panel-body" id="mem-hours"></div></div>
     <div class="mem-2col" style="margin-top:14px">
       <div class="panel card"><div class="panel-head"><div class="bar" style="background:var(--alert)"></div><span class="panel-title">登入失敗原因（近 60 天）</span></div><div class="panel-body" id="mem-fails"></div></div>
-      <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">自選股使用與裝置分佈</span></div><div class="panel-body" id="mem-usage"></div></div>
+      <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">登入裝置分佈</span></div><div class="panel-body" id="mem-usage"></div></div>
     </div>
     <div class="panel card" style="margin-top:14px"><div class="panel-head"><div class="bar"></div><span class="panel-title">會員名單</span></div><div style="overflow-x:auto" id="mem-table"></div></div>
     <div class="panel card" style="margin-top:14px"><div class="panel-head"><div class="bar" style="background:var(--alert)"></div><span class="panel-title">最近登入紀錄（含失敗）</span></div><div style="overflow-x:auto" id="mem-events"></div></div>
@@ -7175,11 +7175,23 @@ function renderWatchlistPage(){
 }
 // ═══ 2026-10-08 會員（Google 登入）與每人自己的自選股（三竹式報價表） ═══
 var _me={login_enabled:false,user:null},_meLoaded=false;
+/* 2026-12-03 自選股隱私：登出或同一瀏覽器換了帳號時，清掉上一位的自選股、公告與通知（畫面與記憶體），
+   並讓上一個身分尚未回來的請求作廢（_sessGen 不同就不寫回畫面）。 */
+var _sessGen=0,_meKey=null;
+function clearPrivateState(){
+  _sessGen++;
+  try{_mw.data=null;}catch(e){}
+  _wl=[];setEl('wl-count-badge',0);
+  try{clearInterval(_wlx.t);Object.assign(_wlx,{row:null,news:null,newsAt:0,code:null});}catch(e){}
+  try{_events=[];updateEvBadge();}catch(e){}
+  ['events-body','news-watch','wlx-p-news','watchlist-container'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+}
 const TS_H={'X-TS':'1','Content-Type':'application/json'};
 async function loadMe(force){
   if(_meLoaded&&!force)return _me;
   try{_me=await(await fetch('/api/me',{cache:'no-store'})).json();}catch(e){_me={login_enabled:true,user:null,_err:true};}   // 查不到身分時一律當一般會員，不顯示站主功能
   _meLoaded=true;
+  if(!_me._err){const k=_me.user?JSON.stringify(_me.user):'';if(_meKey!==null&&k!==_meKey)clearPrivateState();_meKey=k;}
   const b=document.getElementById('login-btn');
   if(b){b.hidden=!_me.login_enabled;b.textContent=_me.user?('登出　'+String(_me.user.name||'').slice(0,8)):'Google 登入';}
   loginWall();applyRoleUI();renderAcct();try{sb9User();}catch(e){}
@@ -7850,7 +7862,7 @@ async function loadMembersPage(){
   let d;try{const r=await fetch('/api/admin/members',{cache:'no-store'});if(!r.ok)throw 0;d=await r.json();}
   catch(e){document.getElementById('mem-kpi').innerHTML='<div class="empty">會員統計載入失敗（需要站主身分登入）</div>';return;}
   const k=(v,l,w)=>`<div class="mem-k${w?' warn':''}"><b>${v}</b><span>${l}</span></div>`;
-  document.getElementById('mem-kpi').innerHTML=k(d.total,'會員總數')+k(d.new_today,'今日新增')+k(d.new_7d,'近 7 天新增')+k(d.new_30d,'近 30 天新增')+k(d.active_today,'今日登入人數')+k(d.active_7d,'7 天內活躍')+k(d.active_30d,'30 天內活躍')+k(d.watch_total,'自選股總檔數')+k(d.watch_users,'有自選股人數')+k(d.watch_avg,'平均檔數/人')+k(d.groups_total,'自選股分組數')+k(d.fails_24h,'24 小時登入失敗',d.fails_24h>0)+k(d.disabled,'已停權');
+  document.getElementById('mem-kpi').innerHTML=k(d.total,'會員總數')+k(d.new_today,'今日新增')+k(d.new_7d,'近 7 天新增')+k(d.new_30d,'近 30 天新增')+k(d.active_today,'今日登入人數')+k(d.active_7d,'7 天內活躍')+k(d.active_30d,'30 天內活躍')+k(d.fails_24h,'24 小時登入失敗',d.fails_24h>0)+k(d.disabled,'已停權');
   // 登入次數（堆疊）＋新增會員（折線）近 60 天
   const S=d.series,mx=Math.max(1,...S.map(x=>x.ok+x.fail)),nmx=Math.max(1,...S.map(x=>x.new||0)),W=720,H=140,bw=W/S.length;
   const nl=S.map((x,i)=>`${i?'L':'M'}${(i*bw+bw/2).toFixed(1)} ${(H-(x.new||0)/nmx*H).toFixed(1)}`).join(' ');
@@ -7863,12 +7875,9 @@ async function loadMembersPage(){
   // 登入失敗原因
   const FR=d.fail_reasons||[];
   document.getElementById('mem-fails').innerHTML=FR.length?FR.map(x=>`<div class="kv"><span>${esc2(x.reason)}</span><span style="color:var(--alert);font-weight:600">${x.n}</span></div>`).join(''):'<div class="empty" style="padding:10px">近 60 天沒有登入失敗</div>';
-  // 自選股使用與裝置分佈
+  // 裝置分佈（2026-12-03 自選股隱私：不列自選股人數／檔數／分組統計，會員少時可由前後差異推回個人清單）
   const dv=d.devices||{mobile:0,desktop:0},dt=dv.mobile+dv.desktop||1;
-  document.getElementById('mem-usage').innerHTML=`<div class="kv"><span>有建立自選股的人數</span><span>${d.watch_users} / ${d.total}（未建立 ${d.watch_none}）</span></div>`
-    +`<div class="kv"><span>平均每人檔數</span><span>${d.watch_avg}　最多 ${d.watch_max} 檔</span></div>`
-    +`<div class="kv"><span>自選股分組總數</span><span>${d.groups_total}</span></div>`
-    +`<div class="kv"><span>登入裝置（近 60 天）</span><span>手機 ${dv.mobile}（${Math.round(dv.mobile/dt*100)}%）・桌機 ${dv.desktop}（${Math.round(dv.desktop/dt*100)}%）</span></div>`;
+  document.getElementById('mem-usage').innerHTML=`<div class="kv"><span>登入裝置（近 60 天）</span><span>手機 ${dv.mobile}（${Math.round(dv.mobile/dt*100)}%）・桌機 ${dv.desktop}（${Math.round(dv.desktop/dt*100)}%）</span></div>`;
   const mStatus=m=>m.disabled?'<span class="pill warn">已停權</span>':m.suspended?`<span class="pill warn">暫停至 ${esc2(m.suspended_until||'')}</span>`:'正常';
   const mActs=m=>{if(m.owner)return '';const blocked=m.disabled||m.suspended;
     return `<div class="mem-acts">`
@@ -7912,7 +7921,7 @@ async function memberDelete(sub,label){
 async function logoutAll(){
   if(!confirm('要登出所有裝置嗎？包含這台，之後都需要重新登入。'))return;
   try{await fetch('/auth/logout_all',{method:'POST',headers:TS_H});}catch(e){}
-  _mw.data=null;_wl=[];setEl('wl-count-badge',0);await loadMe(true);toast('已登出所有裝置');
+  clearPrivateState();await loadMe(true);toast('已登出所有裝置');
 }
 /* 2026-10-08：站主專用的頁面與按鈕（含需密碼的後台）預設隱藏，確認是站主後才顯示；一般會員完全看不到 */
 function applyRoleUI(){
@@ -7925,7 +7934,7 @@ function applyRoleUI(){
 async function memberBtn(){
   if(!_me.user){location.href='/auth/google';return;}
   try{await fetch('/auth/logout',{method:'POST',headers:TS_H});}catch(e){}
-  _mw.data=null;_wl=[];setEl('wl-count-badge',0);
+  clearPrivateState();
   await loadMe(true);renderLatestSignals(_signals||[]);renderSignals();
   if(document.getElementById('page-watchlist').classList.contains('on'))renderMyWatch();
   toast('已登出');loginWall();
@@ -8061,10 +8070,12 @@ async function myAlertDel(code){
 const MW_VIEWS={quote:'報價',trend:'走勢',basic:'基本',chips:'籌碼'};
 async function mwFetch(){
   const p=new URLSearchParams();if(_mw.grp)p.set('grp',_mw.grp);if(_mw.view!=='quote')p.set('view',_mw.view==='trend'?'cards':_mw.view);
-  const r=await fetch('/api/my/watchlist'+(p.toString()?'?'+p:''),{cache:'no-store'});
+  const g=_sessGen,r=await fetch('/api/my/watchlist'+(p.toString()?'?'+p:''),{cache:'no-store'});
+  if(g!==_sessGen)return false;
   if(r.status===401){_mw.data=null;return false;}
   if(!r.ok)return false;
-  _mw.data=await r.json();_mw.grp=_mw.data.grp;
+  const j=await r.json();if(g!==_sessGen)return false;
+  _mw.data=j;_mw.grp=_mw.data.grp;
   _mw.at=new Date();   // P2-B B09：最後成功更新時間（顯示於頁尾）
   return true;
 }
@@ -9143,7 +9154,8 @@ function adRender(d,o){
 async function fetchNewsWatch(){
   const el=document.getElementById('news-watch');if(!el)return;
   try{
-    const d=await(await fetch('/api/news/watch',{cache:'no-store'})).json();
+    const g=_sessGen,d=await(await fetch('/api/news/watch',{cache:'no-store'})).json();
+    if(g!==_sessGen)return;
     if(!d.codes||!d.codes.length){el.innerHTML='<div class="empty">還沒有追蹤中的標的。有有效訊號或加入自選股後，這裡會顯示它們的最新公告。</div>';return;}
     el.innerHTML=d.news.length?d.news.map(n=>`<div class="kv"><span style="color:var(--t3);min-width:112px;flex:none">${n.date} ${n.time||''}</span><span style="text-align:left;flex:1;font-weight:500;${n.negative?'color:var(--alert)':''}">${n.negative?'⚠ ':''}${escH(n.name||'')}（${escH(n.code||'')}）${escH(n.subject||'')}</span></div>`).join(''):(d.source_ok===false?`<div class="empty">⚠️ 證交所重大訊息來源暫時無法讀取，無法確認追蹤的 ${d.codes.length} 檔今天是否有新公告；恢復後會自動更新。</div>`:`<div class="empty">追蹤的 ${d.codes.length} 檔標的今天都沒有新公告。</div>`);
   }catch(e){el.innerHTML='<div class="empty">載入失敗</div>';}
@@ -9283,9 +9295,9 @@ function updateEvBadge(){
   const c=document.getElementById('bell-cnt');if(c){c.textContent=n>99?'99+':n;c.classList.toggle('on',n>0);}
   const b=document.getElementById('ev-count-badge');if(b){b.textContent=n||'';b.classList.toggle('hot',n>0);}
 }
-async function loadEvents(){try{const d=await(await fetch('/api/events',{cache:'no-store'})).json();_events=d.events||[];updateEvBadge();}catch(e){}}
+async function loadEvents(){try{const g=_sessGen,d=await(await fetch('/api/events',{cache:'no-store'})).json();if(g!==_sessGen)return;_events=d.events||[];updateEvBadge();}catch(e){}}
 async function fetchEvents(){
-  await loadEvents();
+  const g=_sessGen;await loadEvents();if(g!==_sessGen)return;
   const seen=evLastSeen();
   const el=document.getElementById('events-body');
   el.innerHTML=_events.length?_events.map(e=>`<div class="ev ${e.ts>seen?'new':''}"><div class="tt">${escH(e.title||'')}</div>${e.body?`<div class="bd">${escH(e.body).replace(/追高風險 (low|mid|high)/g,(m,k)=>'追高風險 '+({low:'低',mid:'中',high:'高'})[k])}</div>`:''}<div class="tm">${toTaipeiStr(e.ts)||''}${e.ticker?`　<a href="#" onclick="goToInstrument('${e.ticker}');return false" style="color:var(--accent)">看個股</a>`:''}</div></div>`).join(''):'<div class="empty"><div class="empty-label">通知</div>還沒有通知，下次掃描出訊號後會出現在這裡</div>';
@@ -10037,10 +10049,12 @@ function wlxRow(code){_wlx.row=_wlx.row===code?null:code;try{mwDraw(true);}catch
 // 公告資料：一次抓 90 天，畫面依天數／等級篩選；每 5 分鐘更新（後端每 15 分鐘巡檢官方來源）
 async function wlnLoad(force){
   const now=Date.now();if(!force&&_wlx.news&&now-_wlx.newsAt<300000){wlxNewsDraw();return;}
+  const g=_sessGen;
   try{let r=await fetch('/api/my/watchlist/news?days=90',{cache:'no-store'});if(r.status===503)r=await fetch('/api/watchlist/news?days=90',{cache:'no-store'});
+    if(g!==_sessGen)return;
     if(r.status===401||r.status===403){_wlx.news={codes:[],news:[],_auth:true};}
-    else{if(!r.ok)throw new Error(r.status);_wlx.news=await r.json();}
-    _wlx.newsAt=now;}catch(e){_wlx.news={codes:[],news:[],_err:true};}
+    else{if(!r.ok)throw new Error(r.status);const j=await r.json();if(g!==_sessGen)return;_wlx.news=j;}
+    _wlx.newsAt=now;}catch(e){if(g!==_sessGen)return;_wlx.news={codes:[],news:[],_err:true};}
   wlxNewsDraw();try{mwDraw(true);}catch(e){}
   clearInterval(_wlx.t);_wlx.t=setInterval(()=>{if(!document.hidden&&window._curPage==='watchlist')wlnLoad(true);},300000);
 }
@@ -10732,6 +10746,16 @@ document.addEventListener('DOMContentLoaded',()=>{
   fetchOverviewDash();setInterval(()=>{if(!document.hidden&&window._curPage!=='marketoverview')fetchOverviewDash();},120000);
   updateStatusBar();setInterval(()=>{if(!document.hidden)updateStatusBar();},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateStatusBar();});  /* 2026-11-29：背景分頁不再每秒更新時鐘 */
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollFreshness();});
+  /* 2026-12-03 自選股隱私：回到這個分頁時重新確認身分；若其他分頁已登出或換了帳號，清掉上一位的私人資料並重新載入 */
+  let _idChkAt=0;
+  document.addEventListener('visibilitychange',async()=>{
+    if(document.hidden||Date.now()-_idChkAt<5000)return;_idChkAt=Date.now();
+    const k=_meKey;try{await loadMe(true);}catch(e){return;}
+    if(_meKey===k)return;
+    try{await loadWatchlist();}catch(e){}
+    try{if(window._curPage==='watchlist'){renderMyWatch();wlnLoad(true);}}catch(e){}
+    try{loadEvents();fetchNewsWatch();}catch(e){}
+  });
   fetchMaterialNews();setInterval(fetchMaterialNews,600000);
 });
 /* 2026-11-29 無障礙（WCAG 2.1.1）：沒有 href 的 <a onclick>（報告目錄、首頁導覽、頁尾等）不在 Tab 順序內，

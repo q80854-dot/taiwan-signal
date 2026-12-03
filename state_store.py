@@ -334,6 +334,8 @@ class StateStore:
                     id SERIAL PRIMARY KEY, ts TEXT, kind TEXT, title TEXT, body TEXT, ticker TEXT
                 );
                 CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
+                CREATE INDEX IF NOT EXISTS idx_events_public_ts ON events(ts DESC, id DESC)
+                    WHERE (kind IN ('result', 'signal') OR (kind = 'risk' AND COALESCE(ticker, '') = ''));
                 CREATE TABLE IF NOT EXISTS watchlist (
                     ticker TEXT PRIMARY KEY, code TEXT, name TEXT, note TEXT, added_at TEXT
                 );
@@ -344,6 +346,8 @@ class StateStore:
                     id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, kind TEXT, title TEXT, body TEXT, ticker TEXT
                 );
                 CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
+                CREATE INDEX IF NOT EXISTS idx_events_public_ts ON events(ts DESC, id DESC)
+                    WHERE (kind IN ('result', 'signal') OR (kind = 'risk' AND COALESCE(ticker, '') = ''));
                 CREATE TABLE IF NOT EXISTS watchlist (
                     ticker TEXT PRIMARY KEY, code TEXT, name TEXT, note TEXT, added_at TEXT
                 );

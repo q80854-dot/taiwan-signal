@@ -1825,6 +1825,9 @@ def _scrub_member_watch_stats(resp):
         if not isinstance(j, dict):
             raise ValueError("unexpected body")
         j.pop("popular_watch", None)
+        # 整體的自選股統計（總檔數、人數、平均、最多、分組數）在會員少時也能從前後差異推回個人檔數，一併不列
+        for k in ("watch_total", "watch_users", "watch_none", "watch_avg", "watch_max", "groups_total"):
+            j.pop(k, None)
         for m in j.get("members") or []:
             if isinstance(m, dict):
                 m.pop("watch", None)
@@ -2928,14 +2931,13 @@ def _watch_flag_alerts(codes):
     以「代號＋警示類別＋期間」為一個事件，同一事件只推一次；第一次啟用只建檔不推（避免把既有名單一次推出）。
     名單來源見 members.flag_details（皆為證交所／櫃買中心官方名單）。"""
     try:
-        if not codes:
-            return
         import market_extras
         import members as _mb
         from stock_universe import BLACKLIST_CODES
         from state_store import store
+        # 不論清單是否為空都照常讀取（共用的市場旗標更新時間不可透露站主清單是否為空）
         fx = market_extras.get_flags() or {}
-        if not fx.get("date"):
+        if not codes or not fx.get("date"):
             return
         seen = set(store.get_meta("watch_flags_seen", []) or [])
         first = not store.get_meta("watch_flags_seeded")

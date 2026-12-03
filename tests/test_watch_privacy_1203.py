@@ -125,7 +125,6 @@ def test_admin_member_stats_omit_popular_watch(cl):
     j = r.get_json()
     assert "popular_watch" not in j
     assert "大立光" not in r.get_data(as_text=True)              # 不出現任何會員加入的股票（用名稱比對，避免與數字欄位撞號）
-    assert "watch_users" in j                                    # 不含股票的人數統計保留
     assert all("watch" not in m and "groups" not in m for m in j["members"])   # 不列個人檔數／分組數
 
 
@@ -181,3 +180,67 @@ def test_public_channel_not_filtered_by_owner_watchlist(monkeypatch):
     assert [r["recipient_key"] for r in got["rcpt"]] == ["@chan"]
     tb.push_signal({"code": "2330", "ticker": "2330.TW", "direction": "buy"}, occurrence="o")
     assert got["rcpt"] is None                                   # 一般訊號照舊送全部收件人
+
+
+def test_public_only_keeps_chat_that_is_also_public(monkeypatch):
+    """同一個 chat 同時是訂閱者與管理員：公開投遞照送（是否收到不可隨站主清單改變）；純管理員／站主才略過。"""
+    import delivery
+    import telegram_bot as tb
+    rc = [{"recipient_key": "222", "roles": ["admin", "free"]}, {"recipient_key": "111", "roles": ["admin", "owner"]}]
+    monkeypatch.setattr(delivery, "resolve_signal_recipients", lambda: rc)
+    got = {}
+    def fake_deliver(occ, kind, subject, text, ref=None, recipients=None, **k):
+        got["rcpt"] = recipients
+        return {"any_ok": True, "owner_ok": False, "owner_configured": False, "unknown": 0, "rejected": 0, "accepted": 1}
+    monkeypatch.setattr(delivery, "deliver", fake_deliver)
+    monkeypatch.setattr(tb, "format_signal_paid", lambda s: "msg")
+    tb.push_signal({"code": "2330", "ticker": "2330.TW", "direction": "buy"}, occurrence="o", public_only=True)
+    assert [r["recipient_key"] for r in got["rcpt"]] == ["222"]
+
+
+def test_admin_member_stats_omit_aggregate_watch_counts(cl):
+    """會員少時，整體自選股總檔數／人數／平均／最多／分組數的前後差異也能推回個人清單，一律不列。"""
+    m = cl.application.test_client()
+    _member(m)
+    m.post("/api/my/watchlist", json={"code": "3008"}, headers=H)
+    _owner(cl)
+    j = cl.get("/api/admin/members").get_json()
+    for k in ("watch_total", "watch_users", "watch_none", "watch_avg", "watch_max", "groups_total", "popular_watch"):
+        assert k not in j
+    src = open("templates/dashboard.html", encoding="utf-8").read()
+    assert "d.watch_total" not in src and "d.watch_users" not in src and "d.groups_total" not in src
+
+
+def test_public_events_query_has_matching_partial_index():
+    """通知中心的公開查詢有專用的部分索引，查詢耗時不隨私人通知筆數變化（SQLite 驗查詢計畫）。"""
+    from state_store import store, USE_PG
+    if USE_PG:
+        pytest.skip("SQLite only")
+    with store._conn() as conn:
+        plan = conn.execute(f"EXPLAIN QUERY PLAN SELECT id, ts, kind, title, body, ticker FROM events "
+                            f"WHERE {store.PUBLIC_EVENT_SQL} ORDER BY ts DESC, id DESC LIMIT 1").fetchall()
+    assert any("idx_events_public_ts" in str(tuple(r)) for r in plan), plan
+
+
+def test_flag_refresh_does_not_depend_on_watchlist_being_empty(monkeypatch):
+    """共用的市場旗標更新時間不可透露站主清單是否為空：空清單也照常讀取旗標。"""
+    import market_extras
+    calls = []
+    monkeypatch.setattr(market_extras, "get_flags", lambda *a, **k: calls.append(1) or {})
+    app_module._watch_flag_alerts(set())
+    app_module._watch_flag_alerts({"2330"})
+    assert len(calls) == 2
+
+
+def test_frontend_clears_private_state_on_logout_and_identity_change():
+    src = open("templates/dashboard.html", encoding="utf-8").read()
+    assert "function clearPrivateState()" in src
+    i = src.index("async function memberBtn(")
+    assert "clearPrivateState()" in src[i:i + 400]
+    i = src.index("async function logoutAll(")
+    assert "clearPrivateState()" in src[i:i + 400]
+    # 身分改變（其他分頁登出或換帳號）時也清掉，舊請求的回應不寫回畫面
+    assert "k!==_meKey)clearPrivateState()" in src
+    for fn in ("async function wlnLoad(", "async function loadEvents(", "async function fetchNewsWatch(", "async function mwFetch("):
+        i = src.index(fn)
+        assert "g!==_sessGen" in src[i:i + 900], fn

@@ -666,8 +666,10 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
             ref = str(sig.get("id") or sig.get("scan_run_id") or "") or None
             rcpt = None
             if public_only:
+                # 同一個 chat 同時是頻道／訂閱者與管理員時，仍以公開身分照送（公開投遞不受站主清單影響）；
+                # 只有純站主／管理員的私人收件端才略過。
                 rcpt = [rc for rc in delivery.resolve_signal_recipients()
-                        if not ({"owner", "admin"} & set(rc.get("roles") or []))]
+                        if set(rc.get("roles") or []) - {"owner", "admin"}]
             r = delivery.deliver(occurrence, "signal", subject, paid_msg, ref=ref, recipients=rcpt)
             logger.info(f"訊號推播（帳本）：{sig.get('name','')} {sig.get('direction','')} score={sig.get('score')} "
                         f"accepted={r['accepted']} rejected={r['rejected']} unknown={r['unknown']} owner_ok={r['owner_ok']}")
