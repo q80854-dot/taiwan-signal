@@ -75,3 +75,34 @@ def test_watchlist_delete_accepts_json_body(cl, monkeypatch):
     assert cl.delete("/api/my/alerts", json={"code": "3008"}, headers=H).status_code == 200
     html = open("templates/dashboard.html", encoding="utf-8").read()
     assert "/api/my/watchlist?code=" not in html and "/api/my/alerts?code=" not in html and "/api/my/groups?name=" not in html
+
+
+def test_scan_audit_and_run_ids_member_safe():
+    d = {"scan_audit": {"run_id": "20261203-0820-abc", "date": "2026-12-03 08:20", "universe": 1900, "examined": 1100,
+                        "passed": 300, "skipped": 800, "duration_sec": 420, "audited": 40, "mismatch": 1,
+                        "recon_checked": 50, "recon_fixed": 2, "bar_final_summary": {"x": 1}, "expected_bar_date": "2026-12-02"},
+         "scan_history": [{"scan_date": "2026-12-03", "run_id": "20261203-0820-abc", "errors": 3,
+                           "errors_detail": [{"ticker": "1234.TW", "err": "HTTP 500"}], "signals_found": 5}],
+         "active_signals": [{"code": "2330", "scan_run_id": "20261203-0820-abc"}]}
+    out = members._strip_internal(d)
+    a = out["scan_audit"]
+    assert set(a) == {"run_id", "date", "universe", "examined", "passed", "skipped", "duration_sec"}
+    assert a["run_id"] != "20261203-0820-abc" and a["run_id"].startswith("b")
+    h = out["scan_history"][0]
+    assert "errors" not in h and "errors_detail" not in h and h["signals_found"] == 5
+    # 同一批次 → 同一個代稱（前端仍能比對漏斗與訊號卡是否同批）
+    assert h["run_id"] == a["run_id"] == out["active_signals"][0]["scan_run_id"]
+
+
+def test_member_state_has_no_raw_run_id(cl, monkeypatch):
+    from state_store import store
+    store.set_meta("last_scan_audit", {"run_id": "RAW-RUN-XYZ", "date": "2026-12-03 08:20", "audited": 9, "universe": 10})
+    try:
+        _as(cl, "m9@example.com")
+        txt = cl.get("/api/state").get_data(as_text=True)
+        assert "RAW-RUN-XYZ" not in txt and '"audited"' not in txt
+        _as(cl, "boss@example.com")
+        txt2 = cl.get("/api/state").get_data(as_text=True)
+        assert "RAW-RUN-XYZ" in txt2
+    finally:
+        store.set_meta("last_scan_audit", None)

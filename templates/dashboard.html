@@ -10795,7 +10795,9 @@ function tsCtxLine(extra,rid){
   // ★ 2026-11-12：scan_run_id 已落盤（LIVE07 完整版）——有 rid 顯示本批 run_id；
   //   無 rid（跨批頁面或舊資料）改指向逐筆紀錄，不再標「後端未記錄」。
   const c=window._tsCtx||{};
-  return `研究脈絡：策略版本 ${c.cfg?('champion-'+c.cfg):'未取得'}${c.eff?'（參數凍結日 '+esc2(String(c.eff))+'）':''}${extra||''} · run_id：${rid?esc2(String(rid)):'逐筆見訊號紀錄（2026-11-12 起記錄，舊訊號無）'}`;
+  /* 2026-12-03 隱私觀察員：批次代號只給站主看 */
+  const _own=document.documentElement.classList.contains('is-owner');
+  return `研究脈絡：策略版本 ${c.cfg?('champion-'+c.cfg):'未取得'}${c.eff?'（參數凍結日 '+esc2(String(c.eff))+'）':''}${extra||''}${_own?` · run_id：${rid?esc2(String(rid)):'逐筆見訊號紀錄（2026-11-12 起記錄，舊訊號無）'}`:''}`;
 }
 // P2-B B03：移除單一篩選或重置全部（只動 select 值與重繪，不保存、不動資料）
 function sigClearFilter(k){

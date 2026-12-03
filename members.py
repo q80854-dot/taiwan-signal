@@ -809,10 +809,23 @@ _PRIVATE_PATHS = ("/api/state", "/api/signals", "/api/positions", "/api/autopsy"
 # （前端只用來判斷要不要顯示「部分資料暫時抓不到」）。欄位名稱都是內部專用，不會誤刪行情資料。
 _INTERNAL_KEYS = {"budget_left", "mis_breaker_until", "mis_consec_fail", "mis_fail", "mis_trips",
                   "mis_throttled", "fugle_ok", "fugle_fail", "recon_samples", "stale_samples",
-                  "mismatch_samples", "official_bars"}
+                  "mismatch_samples", "official_bars", "errors_detail"}
 _INTERNAL_PATHS = ("/api/quote/", "/api/quote_status", "/api/finmind/stock/", "/api/finmind/market",
-                   "/api/calendar", "/api/market_extras", "/api/intraday/", "/api/instruments/", "/api/state")
+                   "/api/calendar", "/api/market_extras", "/api/intraday/", "/api/instruments/", "/api/state",
+                   "/api/signals")
 _GENERIC_ERR = "部分資料來源暫時抓取失敗，稍後會自動重試"
+# 2026-12-03 隱私觀察員 P1-6：掃描批次代號（run_id）是內部除錯資訊。會員端只拿到同值同碼的代稱
+# （前端仍可比對「漏斗與訊號卡是不是同一批」），看不到真正的批次代號。
+_RUN_ID_KEYS = {"run_id", "scan_run_id"}
+# /api/state 的 scan_audit：會員端只留漏斗用的公開統計（掃描時間、檢查／通過檔數、耗時），抽查與校正細節只給站主
+_AUDIT_PUBLIC = {"run_id", "slot", "date", "universe", "examined", "skipped", "passed", "skip_rate", "duration_sec"}
+
+
+def _rid_tag(v):
+    if not isinstance(v, str) or not v:
+        return v
+    import hashlib
+    return "b" + hashlib.sha256(("ts-run:" + v).encode("utf-8")).hexdigest()[:10]
 
 
 def _strip_internal(o):
@@ -821,8 +834,18 @@ def _strip_internal(o):
         for k, v in o.items():
             if k in _INTERNAL_KEYS:
                 continue
+            if k in _RUN_ID_KEYS:
+                out[k] = _rid_tag(v)
+                continue
             if k == "errors" and isinstance(v, list) and v and all(isinstance(x, str) for x in v):
                 out[k] = [_GENERIC_ERR]
+                continue
+            if k == "scan_audit" and isinstance(v, dict):
+                out[k] = {kk: (_rid_tag(vv) if kk in _RUN_ID_KEYS else vv) for kk, vv in v.items() if kk in _AUDIT_PUBLIC}
+                continue
+            if k == "scan_history" and isinstance(v, list):
+                out[k] = [_strip_internal({kk: vv for kk, vv in r.items() if kk != "errors"}) if isinstance(r, dict) else r
+                          for r in v]
                 continue
             out[k] = _strip_internal(v)
         return out
