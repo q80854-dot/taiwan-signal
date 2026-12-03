@@ -310,7 +310,10 @@ def interpret(ind):
         cross = ema.get("cross")
         if cross and cross != "無交叉":
             tail += f"；近日出現{cross}"
-        add("均線排列", al, f"短中長期均線呈「{al}」{tail}。", tone)
+        # 2026-12-04 外行人首測 #28：頁面顯示的是 MA5/MA20（簡單均線），這裡判斷用的是指數均線（EMA），
+        # 兩者不同會讓人以為「MA5>MA20 卻說空頭排列」自相矛盾；文字直接寫明用的是哪幾條 EMA。
+        _ep = f"EMA {P.get('ema_fast', 10)}/{P.get('ema_mid', 20)}/{P.get('ema_slow', 60)} 日"
+        add("均線排列", al, f"指數均線（{_ep}）呈「{al}」{tail}。", tone)
 
     # RSI
     rsi = ind.get("rsi") or {}

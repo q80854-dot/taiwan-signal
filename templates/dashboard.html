@@ -5870,8 +5870,8 @@ function f7Draw(){
   const fs=mob?9:10,boxes=[],labs=[];
   [...dots].sort((a,b)=>(b.me-a.me)||(b.h-a.h)).forEach(d=>{if(!(lab.has(d.r.code)&&(d.h||d.me)))return;const w=String(d.r.name).length*fs*1.02+4,x0=Math.max(L0,Math.min(R0-w,d.x-w/2)),y0=d.y-d.rr-4-fs;if(!d.me&&boxes.some(b=>x0<b[0]+b[2]&&x0+w>b[0]&&y0<b[1]+fs+2&&y0+fs+2>b[1]))return;boxes.push([x0,y0,w]);labs.push(`<text x="${(x0+w/2).toFixed(1)}" y="${(y0+fs).toFixed(1)}" text-anchor="middle" style="font:${d.me?600:500} ${fs}px var(--sans);fill:var(--ink);pointer-events:none;paint-order:stroke;stroke:var(--s1);stroke-width:3px">${v5E(d.r.name)}</text>`);});
   const xt=mob?[0,50,100,150]:[-40,0,40,80,120];
-  const svg=`<svg viewBox="0 0 ${W} ${H}" style="display:block;width:100%;height:auto;max-height:${mob?460:380}px" role="img" aria-label="營收成長與本益比散佈圖"><rect x="${X(20).toFixed(1)}" y="${Y(15).toFixed(1)}" width="${(R0-X(20)).toFixed(1)}" height="${(B0-Y(15)).toFixed(1)}" fill="#e6f4ec" opacity=".6"/>
-    <text x="${R0-4}" y="${B0-8}" text-anchor="end" style="font:600 ${mob?10:12}px var(--sans);fill:#0b7a40">高成長 · 低估值</text><text x="${L0+6}" y="${T0+12}" style="font:500 ${mob?10:11}px var(--sans);fill:var(--t3)">低成長 · 高估值</text>
+  const svg=`<svg viewBox="0 0 ${W} ${H}" style="display:block;width:100%;height:auto;max-height:${mob?460:380}px" role="img" aria-label="營收成長與本益比散佈圖"><rect x="${X(20).toFixed(1)}" y="${Y(15).toFixed(1)}" width="${(R0-X(20)).toFixed(1)}" height="${(B0-Y(15)).toFixed(1)}" style="fill:#1f9d5a;fill-opacity:.1"/>
+    <text x="${R0-4}" y="${B0-8}" text-anchor="end" style="font:600 ${mob?10:12}px var(--sans);fill:#1f9d5a">高成長 · 低估值</text><text x="${L0+6}" y="${T0+12}" style="font:500 ${mob?10:11}px var(--sans);fill:var(--t3)">低成長 · 高估值</text>
     ${xt.map(v=>`<path d="M${X(v).toFixed(1)} ${T0}V${B0}" stroke="var(--line)"/><text x="${X(v).toFixed(1)}" y="${H-8}" text-anchor="middle" style="font:400 ${fs}px var(--mono);fill:var(--t3)">${v>0?'+':''}${v}%</text>`).join('')}
     ${[0,10,20,30,40].map(v=>`<path d="M${L0} ${Y(v).toFixed(1)}H${R0}" stroke="var(--line)"/><text x="${L0-6}" y="${(Y(v)+3).toFixed(1)}" text-anchor="end" style="font:400 ${fs}px var(--mono);fill:var(--t3)">${v}x</text>`).join('')}
     ${dots.map(d=>`<circle cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="${d.rr.toFixed(1)}" fill="${d.me?'var(--acc)':d.h?'rgba(111,85,224,.35)':'var(--s3)'}" stroke="${d.me?'var(--ink)':'none'}" stroke-width="2" style="cursor:pointer" onclick="f7Pick('${v5E(d.r.code)}')"><title>${v5E(d.r.name)} 年增 ${x6Pct(d.r.yoy)}・本益比 ${v5F(d.r.pe,1)}</title></circle>`).join('')}${labs.join('')}</svg>`;
@@ -5883,7 +5883,7 @@ function f7Draw(){
 function f7Side(){
   const box=document.getElementById('f7-side');if(!box)return;
   const r=(_x7.f||[]).find(x=>x.code===_x7.sel);if(!r){box.innerHTML=`<div class="o-cb">${v5Empty('請選擇股票','')}</div>`;return;}
-  const fm=_x7.fm[r.code],C=fm&&fm.indicators?v5Checks(fm):null;
+  const fm=_x7.fm[r.code],C=fm&&fm.indicators?v5Checks(fm,v5IsFin(r.sector)):null;
   let radar=fm?'':v5Empty('財報資料載入中…',''),vNote='100 − 本益比近一年百分位';
   const lv=k=>{const a=(C&&C.M[k])||[];return a.length?a[a.length-1]:{};};
   if(C){const gs=C.G.map(g=>{const k=g[1].filter(c=>c.ok!=null);return k.length?Math.round(k.filter(c=>c.ok).length/k.length*100):0;}),roa=lv('roa').value,pp=(fm.valuation&&fm.valuation.per)||{};
@@ -6853,13 +6853,18 @@ function v5Levels(){
 }
 function v5Lv(){return v5Levels().map(([k,m,v,c])=>`<div class="r-lv"><span>${k}</span><span class="m">${m}</span><b class="${c==='up'?'u':c==='down'?'d':''}">${v5F(v)}</b></div>`).join('');}
 // 財報體質 12 項（FinMind 財報指標，最新一季）
-function v5Checks(fmIn){
+/* 外行人首測 #28：金融業（銀行／金控／保險／證券）沒有毛利、營業利益，負債比與權益比天生不同，
+   這幾項標「不適用」，不算未通過（原本每家銀行都被判「財務體質偏弱」）。 */
+function v5IsFin(sector,type){return ['bd','fh','basi','ins'].includes(type)||/金融|銀行|保險|證券|金控/.test(String(sector||''));}
+function v5Checks(fmIn,finIn){
   const fm=fmIn||_v5.fm;if(!fm||!fm.indicators||!fm.indicators.ok)return null;
   const M={};(fm.indicators.metrics||[]).forEach(m=>{M[m.key]=m.rows||[];});
   const L=k=>{const r=M[k]||[];return r.length?r[r.length-1]:null;},v=k=>(L(k)||{}).value,yo=k=>(L(k)||{}).yoy;
   const ttm=k=>{const r=(M[k]||[]).slice(-4);return r.length===4?r.reduce((a,x)=>a+(x.value||0),0):null;};
   const rv=(fm.revenue||{});
-  const ck=(ok,n,rule,val)=>({ok:ok==null?null:!!ok,n,rule,val});
+  const _d5=_v5.d||{},fin=finIn!=null?!!finIn:(!fmIn&&v5IsFin((_d5.info||{}).sector,(_d5.profitability_quality||{}).industry_type));
+  const NA=new Set(fin?['毛利率','營業利益率','負債比率','流動比率','股東權益比率']:[]);
+  const ck=(ok,n,rule,val)=>NA.has(n)?{ok:null,na:true,n,rule,val:'不適用（金融業）'}:({ok:ok==null?null:!!ok,n,rule,val});
   const G=[
     ['獲利能力',[ck(v('gross')!=null?v('gross')>=30:null,'毛利率','≥ 30%',v5FP(v('gross'),1)),ck(v('op')!=null?v('op')>=10:null,'營業利益率','≥ 10%',v5FP(v('op'),1)),ck(v('roe')!=null?v('roe')>=3:null,'單季 ROE','≥ 3%（年化約 12%）',v5FP(v('roe'),2))]],
     ['成長動能',[ck(yo('revenue')!=null?yo('revenue')>0:null,'季營收年增','> 0',v5SP(yo('revenue'),1)),ck(yo('eps')!=null?yo('eps')>0:null,'EPS 年增','> 0',v5SP(yo('eps'),1)),ck(rv.yoy_3m_avg!=null?rv.yoy_3m_avg>0:null,'近 3 月營收年增','> 0',v5SP(rv.yoy_3m_avg,1))]],
@@ -6867,7 +6872,7 @@ function v5Checks(fmIn){
     ['現金流',[ck(ttm('ocf')!=null?ttm('ocf')>0:null,'營業現金流（近四季）','> 0',v5F(ttm('ocf'),0)+' 億'),ck(ttm('fcf')!=null?ttm('fcf')>0:null,'自由現金流（近四季）','> 0',v5F(ttm('fcf'),0)+' 億'),ck(v('ocf_ni')!=null?v('ocf_ni')>=80:null,'營業現金流／淨利','≥ 80%',v5FP(v('ocf_ni'),0))]]
   ];
   const all=G.flatMap(g=>g[1]),pass=all.filter(c=>c.ok===true).length,n=all.filter(c=>c.ok!=null).length;
-  return {G,pass,n,period:(L('eps')||{}).period,M,ttm,v};
+  return {G,pass,n,fin,na:all.filter(c=>c.na).length,period:(L('eps')||{}).period,M,ttm,v};
 }
 function v5Draw(){
   const el=document.getElementById('v5-body');if(!el)return;
@@ -6885,9 +6890,9 @@ function v5TabOv(){
   const d=_v5.d,fm=_v5.fm,sc=v5Score(),sg=d.active_signal,info=d.info||{};
   const bar=(n,v)=>`<div class="r-sc"><span>${n}</span><div class="o-bar" style="background:#2a2a2e"><i style="flex:${v??0};background:#fff"></i><i style="flex:${100-(v??0)}"></i></div><span class="o-mono" style="text-align:right">${v??'—'}</span></div>`;
   const plan=sg?`以訊號停損 <b style="color:#fff">${v5F(sg.stop_loss)}</b> 計算，建議 <b style="color:#fff">${(sg.suggested_shares||0).toLocaleString()} 股</b>（風險 ${v5FP(sg.risk_pct,2)}）。`:`目前無有效訊號；價位僅供觀察，不產生部位建議。`;
-  const score=`<section class="o-card o-dark o-c4"><div class="o-ch"><div><h2>系統評分</h2><span class="o-mt">技術 40% · 籌碼 30% · 基本面 30%</span></div></div><div class="o-cb" style="display:flex;flex-direction:column;gap:16px">
+  const score=`<section class="o-card o-dark o-c4"><div class="o-ch"><div><h2>系統評分</h2><span class="o-mt">技術 40% · 籌碼 30% · 基本面 30%${[sc.tech,sc.chip,sc.fund].some(v=>v==null)?'（缺資料的項目不計入，其餘依比例加權）':''}</span></div></div><div class="o-cb" style="display:flex;flex-direction:column;gap:16px">
     <div style="display:flex;align-items:flex-end;gap:14px"><span style="font:500 64px/60px var(--sans);letter-spacing:-.04em">${sc.tot??'—'}</span><span style="padding-bottom:6px"><span style="display:block;font:600 15px/20px var(--sans)">${sc.lab}</span><span style="display:block;font-size:12px;color:#a1a1a8">本頁規則計算 · 非掃描訊號分數</span></span></div>
-    <div style="display:flex;flex-direction:column;gap:10px">${bar('技術面',sc.tech)}${bar('籌碼面',sc.chip)}${bar('基本面',sc.fund)}</div>
+    <div style="display:flex;flex-direction:column;gap:10px">${bar('技術面',sc.tech)}${bar('籌碼面',sc.chip)}${bar('基本面',sc.fund)}</div>${sc.chip==null?'<div style="font-size:12px;color:#a1a1a8">籌碼面需要近 20 日三大法人買賣超，這檔目前讀不到，總分只用技術面與基本面計算。</div>':''}
     <div><div class="o-lbl" style="margin-bottom:2px">關鍵價位${info.live?'（含今日暫定K棒，未收盤）':''}</div>${v5Lv()}</div>
     <div class="o-inset" style="font-size:12px;line-height:18px;color:#a1a1a8">${plan}</div></div></section>`;
   // 研究摘要
@@ -6915,7 +6920,7 @@ function v5TabOv(){
   const fp=d.fundamental_profile||{},rev=d.monthly_revenue||{},pq=d.profitability_quality||{},C=v5Checks();
   const ring=(n,t)=>{const r=32,c=2*Math.PI*r,p=Math.max(0,Math.min(1,n/t));return `<svg viewBox="0 0 80 80" style="width:80px;height:80px;flex:none" aria-hidden="true"><circle cx="40" cy="40" r="${r}" style="fill:none;stroke:var(--s3);stroke-width:8"/><circle cx="40" cy="40" r="${r}" style="fill:none;stroke:var(--ink);stroke-width:8;stroke-linecap:round;stroke-dasharray:${(c*p).toFixed(1)} ${c.toFixed(1)};transform:rotate(-90deg);transform-origin:40px 40px"/><text x="40" y="45" text-anchor="middle" style="font:600 ${t===100?20:18}px var(--sans);fill:var(--ink)">${t===100?n:n+'/'+t}</text></svg>`;};
   const failed=C?C.G.flatMap(g=>g[1]).filter(c=>c.ok===false).map(c=>c.n):[];
-  const fund=v5Card('o-c4','基本面體檢',C?`FinMind 財報 ${C.n} 項檢核`:'營收・獲利・估值',`<div style="display:flex;flex-direction:column;gap:14px"><div style="display:flex;align-items:center;gap:16px">${C?ring(C.pass,C.n):ring(fp.score??0,100)}<div><div style="font:600 15px/20px var(--sans)">${C?(C.pass>=C.n-1?'財務體質優良':C.pass>=C.n*.7?'財務體質尚可':'財務體質偏弱'):'基本面 '+v5E(fp.grade||'—')}</div><div style="font-size:12px;line-height:18px;color:var(--t3)">${C?(failed.length?'未通過：'+v5E(failed.slice(0,3).join('、')):'全部通過'):'財報資料載入中…'}</div></div></div>
+  const fund=v5Card('o-c4','基本面體檢',C?`FinMind 財報 ${C.n} 項檢核`:'營收・獲利・估值',`<div style="display:flex;flex-direction:column;gap:14px"><div style="display:flex;align-items:center;gap:16px">${C?ring(C.pass,C.n):ring(fp.score??0,100)}<div><div style="font:600 15px/20px var(--sans)">${C?(C.pass>=C.n-1?'財務體質優良':C.pass>=C.n*.7?'財務體質尚可':'財務體質偏弱'):'基本面 '+v5E(fp.grade||'—')}</div><div style="font-size:12px;line-height:18px;color:var(--t3)">${C?(failed.length?`未通過 ${failed.length} 項：`+v5E(failed.slice(0,4).join('、'))+(failed.length>4?' 等':''):'全部通過')+(C.na?`；金融業不適用 ${C.na} 項`:''):'財報資料載入中…'}</div></div></div>
     <div class="r-kv"><span>月營收年增（${v5E(fmtMinguoYM(rev.period))}）</span><b class="${v5C(rev.yoy_pct)}">${v5SP(rev.yoy_pct,1)}</b></div><div class="r-kv"><span>累計營收年增${(()=>{const p=fmtMinguoYM(rev.period),m=/^(\d{4})-(\d{2})$/.exec(p);return m?`（${m[1]} 年 ${+m[2]===1?'1 月':'1～'+(+m[2])+' 月'}）`:'';})()}</span><b class="${v5C(rev.cum_yoy_pct)}">${v5SP(rev.cum_yoy_pct,1)}</b></div>
     ${(()=>{/* 第三方 H1：總覽與財務分頁口徑一致——優先用「單季」（財務分頁也是單季）；反推不出時才用年初累計，並寫明 */
       const sq=pq.gross_margin_pct_single_q!=null||pq.operating_margin_pct_single_q!=null,
@@ -7196,7 +7201,7 @@ function v5Render(el,d){
   const sameQ=_sq,_nt=!!(info.no_trade_today||info.no_trade_date),OP=_nt?null:sameQ?q.open:info.open,HI=_nt?null:sameQ?q.high:info.high,LO=_nt?null:sameQ?q.low:info.low;   // 今天尚無成交：沒有開高低
   const ch=info.no_trade_today||info.no_trade_date||info.close==null?null:(info.change??(prev!=null?info.close-prev:null)),amp=prev>0&&HI!=null&&LO!=null?(HI-LO)/prev*100:null;
   const sg=d.active_signal,fl=(d.flags||{}).flags||[],sc=v5Score(),rec=v5Recent(info.code,info.name);
-  const tags=[`<span class="o-tag">${(d.ticker||'').includes('.TWO')?'上櫃':'上市'} · ${v5E(info.sector||'未分類')}</span>`];
+  const tags=[`<span class="o-tag">${(d.ticker||'').includes('.TWO')?'上櫃':'上市'} · ${v5E((_v5IsFund()&&(!info.sector||info.sector==='其他'))?'ETF／ETN':(info.sector||'未分類'))}</span>`];   /* 首測 #28：0050 原顯示「其他」 */
   if(sg)tags.push(`<span class="o-tag solid-${sg.direction==='buy'?'up':'dn'}">${sg.direction==='buy'?'多':'空'}方訊號 · ${v5E(sg.score)}</span>`);
   if(info.is_disposal_or_attention)tags.push('<span class="o-tag alert">處置／注意股</span>');
   fl.slice(0,2).forEach(f=>tags.push(`<span class="o-tag ${f.level==='fail'?'alert':'warn'}">${v5E(String(f.text||'').slice(0,16))}</span>`));

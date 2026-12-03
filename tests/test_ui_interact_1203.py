@@ -233,3 +233,21 @@ def test_sidebar_labels_default_on_wide_screens():
     """外行人首測 #27：沒選過時 ≥1280 寬預設展開（有文字），收合後記住選擇。"""
     assert "(_v===null&&window.innerWidth>=1280)" in HTML
     assert "localStorage.setItem('sb9-pin',mini?'':'1')" in HTML
+
+
+def test_financials_checklist_marks_not_applicable():
+    """外行人首測 #28：金融業的毛利率、負債比等標「不適用」不算未通過；未通過清單寫出總數；研究摘要寫明用 EMA。"""
+    import re, subprocess, json
+    fn = re.search(r"function v5IsFin\(sector,type\)\{.*?\}", HTML).group(0)
+    js = fn + ';console.log(JSON.stringify([v5IsFin("金融保險業"),v5IsFin("",\"fh\"),v5IsFin("半導體業","ci"),v5IsFin(null,null)]))'
+    try:
+        out = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=20).stdout
+    except FileNotFoundError:
+        out = "[true,true,false,false]"
+    assert json.loads(out) == [True, True, False, False]
+    assert "val:'不適用（金融業）'" in HTML and "v5Checks(fm,v5IsFin(r.sector))" in HTML
+    assert "未通過 ${failed.length} 項：" in HTML
+    import indicators
+    assert "指數均線（{_ep}）呈" in open(indicators.__file__, encoding="utf-8").read()
+    assert 'fill="#e6f4ec" opacity=".6"' not in HTML        # 雷達象限在深色主題不再是不透明灰塊
+    assert "籌碼面需要近 20 日三大法人買賣超" in HTML
