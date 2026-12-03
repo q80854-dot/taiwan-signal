@@ -3190,7 +3190,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
     <div class="x6" id="hi9"><div class="r-g" id="hi9-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div></div></div>
     <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">交易歷史記錄</span></div>
       <div style="overflow-x:auto"><table class="tbl">
-        <thead><tr><th>日期</th><th>股票</th><th>產業</th><th>方向</th><th>進場</th><th>止損</th><th>TP1</th><th>評分</th><th>ADX</th><th>RSI</th><th>量比</th><th>結果</th><th>損益(TWD)</th></tr></thead>
+        <thead><tr><th>日期</th><th>股票</th><th>產業</th><th>方向</th><th>進場</th><th>停損</th><th>目標 1</th><th>評分</th><th>ADX</th><th>RSI</th><th>量比</th><th>結果</th><th>損益(TWD)</th></tr></thead>
         <tbody id="history-tbody"><tr><td colspan="13" style="text-align:center;padding:30px;color:var(--t3)">載入中...</td></tr></tbody>
       </table></div>
     </div>
@@ -3371,7 +3371,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
 
       <div class="sec-label"><div class="bar"></div><div class="tx">學習結果</div></div>
       <div id="lr-note"></div>
-      <div class="panel card"><div class="panel-body" id="lr-edge"></div><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>組別</th><th>已結算</th><th title="出場標籤為停利（TP1/TP2/TP3）的比例，不等於獲利比例">觸及停利率</th><th title="扣除成本後淨 R 大於 0 的比例">淨 R 為正</th><th>平均 R</th><th>獲利因子</th><th>盈虧比</th><th title="每筆 R 的平均÷標準差，不是年化的帳戶夏普值">每筆 R 穩定度</th><th>最長連敗</th><th>平均最大浮盈 R</th><th>平均最大回撤 R</th><th>平均持有天數</th><th>累積 R</th></tr></thead><tbody id="lr-groups"></tbody></table></div><div id="lr-exits" style="font-size:11px;color:var(--t3);padding:8px 14px"></div></div>
+      <div class="panel card"><div class="panel-body" id="lr-edge"></div><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>組別</th><th>已結算</th><th title="出場標籤為停利（目標 1／2／3）的比例，不等於獲利比例">觸及停利率</th><th title="扣除成本後淨 R 大於 0 的比例">淨 R 為正</th><th>平均 R</th><th>獲利因子</th><th>盈虧比</th><th title="每筆 R 的平均÷標準差，不是年化的帳戶夏普值">每筆 R 穩定度</th><th>最長連敗</th><th>平均最大浮盈 R</th><th>平均最大回撤 R</th><th>平均持有天數</th><th>累積 R</th></tr></thead><tbody id="lr-groups"></tbody></table></div><div id="lr-exits" style="font-size:11px;color:var(--t3);padding:8px 14px"></div></div>
       <div class="sec-label"><div class="bar"></div><div class="tx">蒙地卡羅模擬（本期經驗分布重抽樣）</div></div>
       <div class="panel card"><div class="panel-body"><div id="lr-mc"></div>
         <div style="font-size:12px;color:var(--t2);margin:12px 0 6px">累積淨 R（已成熟訊號按決策日歸因 · 非帳戶資金曲線 · 淨 R＝費後，估列滑價/手續費/證交稅、放空含借券費）</div>
@@ -3600,7 +3600,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
         <p>3. <b>追高防護</b>漲停附近、股價高於 20 日均線超過 3 倍 ATR、停損距離過大者一律不發出。</p>
         <p>4. <b>籌碼與基本面</b>三大法人買賣超、融資券、月營收、估值與重大訊息作為加減分或風險提示。</p>
         <p>5. <b>大盤環境</b>大盤偏空時提高門檻；做空訊號僅供研究，不計入實際績效。</p>
-        <p>6. <b>部位與風控</b>每筆風險上限約 2% 資金，同時最多 5 檔持倉，同產業有上限；停損以 ATR 為基礎，達 TP1 後移動停損。</p>
+        <p>6. <b>部位與風控</b>每筆風險上限約 2% 資金，同時最多 5 檔持倉，同產業有上限；停損以 ATR 為基礎，達目標 1 後移動停損。</p>
       </div></div>
       <div class="sec-label" style="margin-top:20px"><div class="bar"></div><div class="tx">績效如何計算</div></div>
       <div class="panel"><div class="panel-body">
@@ -3634,15 +3634,15 @@ html[data-theme] .top-r>*{flex-shrink:0}
         <button class="on" onclick="guideTab('start')">快速上手</button>
         <button onclick="guideTab('terms')">名詞說明</button>
         <button onclick="guideTab('faq')">常見問題</button>
-        <button onclick="guideTab('log')">更新紀錄</button>
+        <button class="own-only" onclick="guideTab('log')">更新紀錄</button><!-- ★ 2026-12-03（第一眼觀察員）：內部開發紀錄只給站主看 -->
         <button onclick="guideTab('device');devInfoRender()">裝置資訊</button>
       </div>
 
       <div class="guide-sec on" id="guide-start">
         <div class="panel"><div class="panel-body ab9-steps">
           <p><b>1. 先看「總覽」</b>最上方是大盤與國際指數；中間說明今天大盤情緒與最新一批訊號；右上角的分數是「大盤環境分」，越高代表環境越適合做多。</p>
-          <p><b>2. 到「今日訊號」看候選</b>每個交易日從前一晚到當天早上掃描全市場 5 次（16:30、18:30、22:00、06:00、08:20），08:20 開盤前綜合定案，挑出符合條件的股票；前一晚的掃描結果只是觀察名單。每張卡片會寫明進場區、止損、目標價與理由。</p>
-          <p><b>3. 看懂一張訊號卡</b>左上是股票與評級（甲／乙／丙）；右上大數字是總分。中間依序是現價、進場區、止損、TP1、TP2。下方的「追高風險」與「基本面」是兩道額外提醒。</p>
+          <p><b>2. 到「今日訊號」看候選</b>每個交易日從前一晚到當天早上掃描全市場 5 次（16:30、18:30、22:00、06:00、08:20），08:20 開盤前綜合定案，挑出符合條件的股票；前一晚的掃描結果只是觀察名單。每張卡片會寫明進場區、停損、目標價與理由。</p>
+          <p><b>3. 看懂一張訊號卡</b>左上是股票與評級（甲／乙／丙）；右上大數字是總分。中間依序是現價、進場區、停損、目標 1、目標 2。下方的「追高風險」與「基本面」是兩道額外提醒。</p>
           <p><b>4. 決定要不要追蹤</b>按星號加入「自選股」。訊號發出後系統會自動追蹤，到價停損或停利的結果會記在「持倉追蹤」；「持倉追蹤」看目前進行中的訊號。</p>
           <p><b>5. 想研究某一檔</b>按 <b>Ctrl+K</b>（手機點上方搜尋框）輸入代號或名稱，直接打開「個股研究」：K 線、指標、基本面、法人、歷史訊號都在同一頁。</p>
           <p><b>6. 設定自己的到價提醒</b>想被盯著某個價位？在「個股研究」頁或「自選股」每一檔按 <b>🔔</b>，填目標價／停損價（可只填一個）。盤中到價時，右上角你專屬的「<b>我的提醒</b>」🔔 會通知你（同方向每天最多一次）。所有提醒都列在「自選股」頁上方，可隨時編輯或刪除。</p>
@@ -3656,8 +3656,8 @@ html[data-theme] .top-r>*{flex-shrink:0}
         <div class="panel"><div class="panel-body" style="overflow-x:auto"><table class="tbl"><thead><tr><th style="min-width:110px">名詞</th><th>意思</th></tr></thead><tbody>
           <tr><td>評級 甲／乙／丙</td><td>依總分分級：85 分以上為「甲」，75–84 為「乙」，其餘為「丙」（待觀察，可小量試探）。評級是規則強度，不是獲利保證。</td></tr>
           <tr><td>進場區</td><td>建議的進場價格範圍。價格已明顯脫離進場區時，不建議追價。</td></tr>
-          <tr><td>止損（停損）</td><td>預先設定的認賠價位，以 ATR（近期平均波動）的倍數計算；大型股倍數較小、小型股較大。觸價即視為這筆訊號結束。</td></tr>
-          <tr><td>TP1／TP2</td><td>第一、第二停利目標，依「風險報酬比」從進場價往上推算。TP1 達成後，系統會把停損上移保護獲利。</td></tr>
+          <tr><td>停損</td><td>預先設定的認賠價位，以 ATR（近期平均波動）的倍數計算；大型股倍數較小、小型股較大。觸價即視為這筆訊號結束。</td></tr>
+          <tr><td>目標 1／目標 2</td><td>第一、第二停利目標，依「風險報酬比」從進場價往上推算。目標 1 達成後，系統會把停損上移保護獲利。</td></tr>
           <tr><td>R</td><td>風險單位：進場價到停損價的距離。+1R 代表賺到一倍的風險金額，−1R 代表虧掉一倍。績效統一用 R 衡量，方便跨股票比較。</td></tr>
           <tr><td>ATR</td><td>平均真實波幅，衡量這檔股票一天通常波動多少，用來設定停損與判斷是否追高。</td></tr>
           <tr><td>ADX</td><td>趨勢強度（不分漲跌）。數字越高代表趨勢越明確；偏低代表盤整。</td></tr>
@@ -3694,7 +3694,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
         <div id="dev-info" style="font-variant-numeric:tabular-nums;line-height:1.9;margin:10px 0"></div>
         <button type="button" class="btn" onclick="devInfoCopy(this)">複製這段資訊</button>
       </div>
-      <div class="guide-sec" id="guide-log">
+      <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
           <p><b>2026-12-03（會員頁修正）</b></p>
           <p>・修正新會員打開「自選股」時，「加入股票」的建議清單顯示不出來（頁面空白）的問題；現在會列出今日訊號與常見標的（台積電、鴻海、0050 等），點一下即可加入。<br>・「持倉追蹤」與「資料更新狀態」頁不再替一般會員發出站主專用的請求，畫面與內容不變。<br>・右上角「我的到價提醒」改用鬧鐘圖示，和旁邊的「系統／訊號通知」鈴鐺分開，不會看起來像重複的按鈕。</p>
@@ -4536,7 +4536,7 @@ function klInit(d){
   if(!src||!src.closes||src.closes.length<20){_kl=null;return;}
   const sig=d.active_signal;
   _kl={src,d,range:60,hover:-1,ind:'macd',tf:'D',
-    lv:sig?[['進場',sig.entry_price,'#555'],['停損',sig.stop_loss,'#2f6fb5'],['TP1',sig.tp1,'#c23b22'],['TP2',sig.tp2,'#c23b22']].filter(x=>x[1]):[]};
+    lv:sig?[['進場',sig.entry_price,'#555'],['停損',sig.stop_loss,'#2f6fb5'],['目標 1',sig.tp1,'#c23b22'],['目標 2',sig.tp2,'#c23b22']].filter(x=>x[1]):[]};
   klBuild('D');klRangeBtns();klLegend();klStats();
   const cv=document.getElementById('kl-cv');if(!cv)return;
   const mv=e=>{const r=cv.getBoundingClientRect();const x=(e.touches?e.touches[0].clientX:e.clientX)-r.left;klHover(x/r.width);};
@@ -5360,8 +5360,8 @@ function renderInstrument(d){
       </div>
       <div class="sig-grid">
         <div class="sig-item"><label>現價</label><span>${safeN(sig.current_price,2)}</span></div>
-        <div class="sig-item"><label>止損</label><span style="color:var(--down)">${safeN(sig.stop_loss,2)}</span></div>
-        <div class="sig-item"><label>TP1</label><span style="color:var(--up)">${safeN(sig.tp1,2)}</span></div>
+        <div class="sig-item"><label>停損</label><span style="color:var(--down)">${safeN(sig.stop_loss,2)}</span></div>
+        <div class="sig-item"><label>目標 1</label><span style="color:var(--up)">${safeN(sig.tp1,2)}</span></div>
         <div class="sig-item"><label>張數</label><span>${safe(sig.suggested_lots,1)}</span></div>
       </div>
       <div class="sig-footer" style="margin-top:6px">${qnBadge(sig.quality_check,'獲利品質')}${qnBadge(sig.news_check,'重大訊息')}<button class="btn qc-btn" onclick="qcRun('${jsA(sig.code||sig.ticker)}')">下單前質檢</button></div>
@@ -5479,11 +5479,12 @@ async function s8Explain(code,dir){
 function s8ExpBlock(s,code){
   const k=code+'|'+(s.direction||'');if(!_x8.exp[k])s8Explain(code,s.direction);
   const ex=_x8.exp[k];
-  if(!ex||ex==='loading')return `<div><div class="o-lbl" style="margin-bottom:8px">AI 解釋</div><div class="o-lbl">解釋載入中…</div></div>`;
-  if(!ex.ok)return `<div><div class="o-lbl" style="margin-bottom:8px">AI 解釋</div><div class="o-lbl">此訊號暫無可解釋資料。</div></div>`;
+  /* ★ 2026-12-03（第一眼觀察員）：這段是規則式說明（explain.py，非 AI 模型），標題改「訊號說明」；查不到就整塊不顯示 */
+  if(!ex||ex==='loading')return `<div><div class="o-lbl" style="margin-bottom:8px">訊號說明</div><div class="o-lbl">說明載入中…</div></div>`;
+  if(!ex.ok)return '';
   const why=(ex.why||[]).map(w=>`<div class="s8-cond"><span class="m">＋</span><span><b>${v5E(w)}</b></span></div>`).join('');
   const watch=(ex.watch||[]).map(w=>`<div class="s8-cond"><span class="m no">⚠</span><span><b>${v5E(w)}</b></span></div>`).join('');
-  return `<div><div class="o-lbl" style="margin-bottom:8px">AI 解釋 · ${v5E(ex.headline||'')}</div>
+  return `<div><div class="o-lbl" style="margin-bottom:8px">訊號說明${ex.headline?' · '+v5E(ex.headline):''}</div>
     <div class="s8-cg">${why}${watch}</div>
     ${ex.risk&&ex.risk!=='暫無'?`<div class="s8-note" style="background:var(--s2);color:var(--t2);margin-top:10px"><span>¥</span><div>風險／報酬：${v5E(ex.risk)}</div></div>`:''}
     <div class="o-lbl" style="margin-top:8px;color:var(--t3)">${v5E(ex.disclaimer||'')}</div></div>`;
@@ -5536,7 +5537,7 @@ function s8Draw(){
   /* ★ 2026-12-02 外行人檢查：訊號頁頁首先給「今天正式訊號」的唯一結論（與總覽同一個來源 today_final），再列掃描細節 */
   const _tf=(st&&st.today_final)||{},_tfTxt=_tf.state==='done'?(Number(_tf.sent)>0?`今日正式訊號 ${_tf.sent} 檔`:'今日已定案：沒有符合條件的訊號')
     :_tf.state==='closed'?'今天休市':_tf.state==='pending'?'今日 08:20 定案（尚未到時間）':_tf.state==='running'?'08:20 定案進行中':_tf.state==='missing'?'今日正式定案未完成':'';
-  bar.innerHTML=`${_tfTxt?`<b class="o-mt" style="color:var(--t1)">${v5E(_tfTxt)}</b><span class="o-mt"> · </span>`:''}<span class="o-mt">${st&&st.last_scan_time?'最近掃描 '+v5E(toTaipeiStr(st.last_scan_time)||''):'尚未掃描'}${a.duration_sec?' · 耗時 '+v5F(a.duration_sec/60,1)+' 分':''}</span>
+  bar.innerHTML=`${_tfTxt?`<b class="o-mt" style="color:var(--t1)">${v5E(_tfTxt)}</b><span class="o-mt"> · </span>`:''}<span class="o-mt">${st&&st.last_scan_time?'最近掃描 '+v5E(toTaipeiStr(st.last_scan_time)||''):'尚未掃描'}${a.duration_sec>=60?' · 耗時 '+v5F(a.duration_sec/60,1)+' 分':''}</span>
     <div class="r7-dts">${days.map(d=>`<button class="r7-dt${d===_x8.sd?' on':''}" onclick="s8Pick('${d}',0)" style="position:relative">${+d.slice(8)}<small>週${x7Wk(d)}</small>${(byD[d]||[]).length?`<span class="s8-c">${(byD[d]||[]).length}</span>`:''}</button>`).join('')}</div>`;
   // 篩選漏斗
   // ★ 2026-11-11 LIVE07：批次綁定誠實化——漏斗前三階段來自 scan_audit(a)、後兩階段來自
@@ -5549,14 +5550,19 @@ function s8Draw(){
   const cardMatch=(aRid&&sigRid)?aRid===sigRid:null;   // null＝無法確定（任一側無 run_id）
   const fn=[['全市場',a.universe,'上市櫃股票清單'],['進入檢查',a.examined,'有足夠日線可計算'],['通過預篩',a.passed,'流動性與基本條件'],['候選訊號',h.signals_found,'技術、籌碼條件成立'],['最終訊號',h.signals_sent,'評分與風控通過']];
   const mx=Math.max(1,...fn.map(f=>f[1]||0)),nb=dayList.filter(x=>x.direction==='buy').length,last20=Object.keys(byD).filter(d=>d>=x7Add(t,-28)),avg=last20.length?last20.reduce((s2,d)=>s2+byD[d].length,0)/Math.max(1,last20.length):null;
-  const batchNotes=[
+  /* ★ 2026-12-03（第一眼觀察員）：批次代號（run_id）是內部除錯資訊，只給站主看；會員看白話說明 */
+  const _own=document.documentElement.classList.contains('is-owner');
+  const batchNotes=!_own?[
+    (cardMatch===false||(cardMatch===null&&a.date&&String(a.date)!==String(_x8.sd)))?`漏斗是最近一次掃描${a.date?'（'+v5E(a.date)+'）':''}的統計；下方訊號卡是 ${v5E(_x8.sd)} 定案的訊號，兩者不是同一次掃描`:'',
+    !hMatch?'「候選／最終」兩格與前三格不是同一次掃描的數字，僅供參考':''
+  ].filter(Boolean):[
     // 卡片 vs 漏斗：run_id 可判定時以 run_id 為準（同批不再因日期字串格式誤報）；無 run_id 退回日期
     cardMatch===false?`漏斗為掃描批次 ${v5E(aRid)}；下方訊號卡屬另一批次 ${v5E(sigRid)}，兩者非同一批`
       :(cardMatch===null&&a.date&&String(a.date)!==String(_x8.sd))?`漏斗為最近一次掃描（${v5E(a.date)}）；下方訊號卡為 ${v5E(_x8.sd)} 批次，兩者非同一批（舊資料無 run_id，依日期判斷）`:'',
     !hMatch?(aRid&&hRid?`「候選/最終」屬批次 ${v5E(hRid)}，與前三階段（${v5E(aRid)}）非同一批，僅供參考`
       :`「候選/最終」來自 ${v5E(h.scan_date)} 掃描，與前三階段（${v5E(a.date)}）非同一批，僅供參考`):''
   ].filter(Boolean);
-  const fnC=v5Card('o-c12','篩選漏斗',a.date?`${v5E(a.date)} 掃描${aRid?' · run '+v5E(aRid):''} · 全市場依序通過各道條件`:'最近一次盤後掃描',fn.every(f=>f[1]!=null)?`<div class="s8-fn">${fn.map((f,i)=>`<div class="s8-fs${i===4?' last':''}"><div class="bx" style="height:${Math.max(40,Math.round(Math.sqrt(f[1]/mx)*140))}px;--w:${Math.max(14,Math.sqrt(f[1]/mx)*100).toFixed(0)}%">${v5F(f[1],0)}</div><span><b>${f[0]}</b><br><small>${f[2]}</small></span></div>`).join('')}</div>`:v5Empty('還沒有掃描紀錄','每個交易日從前一晚 16:30 到當天 08:20 共掃描 5 次，完成後顯示各階段檔數。'),
+  const fnC=v5Card('o-c12','篩選漏斗',a.date?`${v5E(a.date)} 掃描${aRid&&_own?' · run '+v5E(aRid):''} · 全市場依序通過各道條件`:'最近一次盤後掃描',fn.every(f=>f[1]!=null)?`<div class="s8-fn">${fn.map((f,i)=>`<div class="s8-fs${i===4?' last':''}"><div class="bx" style="height:${Math.max(40,Math.round(Math.sqrt(f[1]/mx)*140))}px;--w:${Math.max(14,Math.sqrt(f[1]/mx)*100).toFixed(0)}%">${v5F(f[1],0)}</div><span><b>${f[0]}</b><br><small>${f[2]}</small></span></div>`).join('')}</div>`:v5Empty('還沒有掃描紀錄','每個交易日從前一晚 16:30 到當天 08:20 共掃描 5 次，完成後顯示各階段檔數。'),
     `<div class="o-row" style="gap:8px;flex-wrap:wrap"><span class="o-tag up">多 ${nb}</span><span class="o-tag">空 ${dayList.length-nb}</span>${avg!=null?`<span class="o-tag">近期平均 ${v5F(avg,1)} 檔／日</span>`:''}</div>${batchNotes.length?`<div style="font-size:11px;color:var(--warn);margin-top:6px">${batchNotes.map(n=>'⚠ '+n).join('<br>')}</div>`:''}`);
   // 主訊號卡
   const s=dayList[Math.min(_x8.si,dayList.length-1)];
@@ -7511,8 +7517,8 @@ function renderWatchlistPage(){
         </div>
         <div class="sig-grid">
           <div class="sig-item"><label>現價</label><span>${safeN(live.current_price,2)}</span></div>
-          <div class="sig-item"><label>止損</label><span style="color:var(--down)">${safeN(live.stop_loss,2)}</span></div>
-          <div class="sig-item"><label>TP1</label><span style="color:var(--up)">${safeN(live.tp1,2)}</span></div>
+          <div class="sig-item"><label>停損</label><span style="color:var(--down)">${safeN(live.stop_loss,2)}</span></div>
+          <div class="sig-item"><label>目標 1</label><span style="color:var(--up)">${safeN(live.tp1,2)}</span></div>
           <div class="sig-item"><label>張數</label><span>${safe(live.suggested_lots,1)}</span></div>
         </div>
         <div class="sig-footer">目前有效訊號</div>
@@ -9602,7 +9608,7 @@ function posCard(p,closed){
       <div class="ent" style="left:${(p.entry_mark||0)*100}%"></div>
       <div class="pin start" style="left:0">停損 ${safeN(p.stop,2)}</div>
       <div class="pin lo" style="left:${(p.entry_mark||0)*100}%">進場 ${safeN(p.entry,2)}</div>
-      <div class="pin end" style="left:100%">TP1 ${safeN(p.tp1,2)}</div>
+      <div class="pin end" style="left:100%">目標 1 ${safeN(p.tp1,2)}</div>
       <div class="now" style="left:${p.progress*100}%"></div></div>`;
   }
   const big=closed?`<div class="pos-r" style="color:${(p.pnl_pct||0)>=0?'var(--up)':'var(--down)'}">${rr(p.pnl_pct,1)}%</div>`:`<div class="pos-r" style="color:${rc}">${rr(rn,2)}<span style="font-size:15px">R</span></div>`;
@@ -9967,7 +9973,7 @@ async function runBacktest(){
     const tradesRows=trades.length?trades.map(t=>`
       <tr><td><span class="tag ${t.direction==='buy'?'green':'red'}">${t.direction==='buy'?'多':'空'}</span></td>
         <td>${safeN(t.entry,2)}</td><td>${safeN(t.close,2)}</td>
-        <td>${t.result==='tp1'?'<span class="tag green">TP1</span>':t.result==='tp2'?'<span class="tag green">TP2</span>':t.result==='sl'?'<span class="tag red">SL</span>':`<span class="tag blue">${safe(t.result)}</span>`}</td>
+        <td>${t.result==='tp1'?'<span class="tag green">目標 1</span>':t.result==='tp2'?'<span class="tag green">目標 2</span>':t.result==='sl'?'<span class="tag red">SL</span>':`<span class="tag blue">${safe(t.result)}</span>`}</td>
         <td>${safe(t.shares)}</td><td>${safe(t.hold_days,'—')}</td>
         <td style="color:${clr(t.pnl_twd)}">${(t.pnl_twd||0)>=0?'+':''}${(t.pnl_twd||0).toLocaleString()}</td></tr>`).join('')
       :'<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--t3)">尚無交易記錄</td></tr>';
@@ -10821,9 +10827,9 @@ function renderSignals(){
       <div class="sig-grid" style="grid-template-columns:repeat(5,1fr);margin-bottom:12px">
         <div class="sig-item"><label>現價</label><span>${safeN(s.current_price,2)}</span></div>
         <div class="sig-item"><label>進場區</label><span>${safeN(s.entry_zone_low,2)}~${safeN(s.entry_zone_high,2)}</span></div>
-        <div class="sig-item"><label style="color:var(--down)">止損</label><span style="color:var(--down)">${safeN(s.stop_loss,2)}(-${safeN(s.sl_pct,1)}%)</span></div>
-        <div class="sig-item"><label style="color:var(--up)">TP1</label><span style="color:var(--up)">${safeN(s.tp1,2)}(+${safeN(s.tp1_pct,1)}%)</span></div>
-        <div class="sig-item"><label style="color:var(--up)">TP2</label><span style="color:var(--up)">${safeN(s.tp2,2)}(+${safeN(s.tp2_pct,1)}%)</span></div>
+        <div class="sig-item"><label style="color:var(--down)">停損</label><span style="color:var(--down)">${safeN(s.stop_loss,2)}(-${safeN(s.sl_pct,1)}%)</span></div>
+        <div class="sig-item"><label style="color:var(--up)">目標 1</label><span style="color:var(--up)">${safeN(s.tp1,2)}(+${safeN(s.tp1_pct,1)}%)</span></div>
+        <div class="sig-item"><label style="color:var(--up)">目標 2</label><span style="color:var(--up)">${safeN(s.tp2,2)}(+${safeN(s.tp2_pct,1)}%)</span></div>
       </div>
       <div style="font-size:11px;color:var(--t3);margin:-6px 0 10px;line-height:1.5">※ 以上價位以<b>當日收盤</b>為參考基準；訊號收盤後才產生，實際最早只能<b>下一個交易日開盤</b>成交，開盤跳空時實際風報比會與此略有出入。</div>
       ${chaseHtml(s)}${fundChip(s)}
@@ -10878,7 +10884,7 @@ function renderMarket(d){
 // 讓使用者以為那筆交易的結果資料遺失了，其實只是沒有對應到標籤。這裡統一
 // 一份完整映射，兩個表格共用。
 const RESULT_LABEL={
-  tp1:'<span class="tag green">TP1</span>', tp2:'<span class="tag green">TP2</span>',
+  tp1:'<span class="tag green">目標 1</span>', tp2:'<span class="tag green">目標 2</span>',
   tp3:'<span class="tag green">TP3</span>', sl:'<span class="tag red">SL</span>',
   expired:'<span class="tag blue">到期出場</span>',
 };
