@@ -251,3 +251,10 @@ def test_financials_checklist_marks_not_applicable():
     assert "指數均線（{_ep}）呈" in open(indicators.__file__, encoding="utf-8").read()
     assert 'fill="#e6f4ec" opacity=".6"' not in HTML        # 雷達象限在深色主題不再是不透明灰塊
     assert "籌碼面需要近 20 日三大法人買賣超" in HTML
+
+
+def test_missing_prices_and_equity_caption():
+    """外行人首測 #23：價格 0／缺值顯示「—」；權益曲線說明不再出現「起始 起」與「−0.0%」。"""
+    assert "const x9Px=v=>(v==null||v===''||!(+v>0))?'—':v5F(v);" in HTML
+    assert "v5F(t.stop_loss)}</td><td>${v5F(t.tp1)}" not in HTML and "v5F(p.stop)" not in HTML
+    assert "${v5E(eq[0].date)} 起" not in HTML and "Math.abs(pf.max_drawdown)<0.05?'0.0%'" in HTML
