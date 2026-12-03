@@ -810,9 +810,11 @@ def _email_alert(subject: str, body: str) -> bool:
         return False
 
 
-def send_alert(message: str, level: str = "info"):
+def send_alert(message: str, level: str = "info", web_event: bool = True):
     """系統／故障通知。依使用者要求：優先 Telegram 傳，網頁通知中心第二（兩者各自獨立，
-    Telegram 失敗也不影響網頁留存，反之亦然，確保站主一定看得到）。"""
+    Telegram 失敗也不影響網頁留存，反之亦然，確保站主一定看得到）。
+    web_event=False：呼叫端已自行寫入專屬類別的通知（例如自選股重大訊息），不再另存一份系統通知
+    （2026-12-03 自選股隱私：系統通知副本會出現在所有會員的通知中心）。"""
     emoji = {"info": "ℹ️", "warning": "⚠️", "error": "🚨"}.get(level, "📢")
     # 1) 優先：Telegram（站主）
     # ★ 2026-11-14（稽核 BUG-3，使用者同意修正）：訊息常含例外字串（如 "'<' not supported"、
@@ -834,6 +836,8 @@ def send_alert(message: str, level: str = "info"):
     if not tg_ok and level in ("warning", "error"):
         _email_alert(f"{emoji} 台股系統{'警報' if level == 'error' else '通知'}（Telegram 無法送達）", str(message))
     # 2) 其次：網頁通知中心（即使 Telegram 沒設定／失敗，站主在網頁也看得到故障紀錄）
+    if not web_event:
+        return
     try:
         from state_store import store
         title = {"error": "🚨 系統警報", "warning": "⚠️ 系統通知"}.get(level, "ℹ️ 系統通知")

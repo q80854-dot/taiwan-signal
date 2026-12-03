@@ -1815,6 +1815,23 @@ protect.install(app)   # 流量湧入防護：全域限流、參數檢查、短�
 app.after_request(members.scrub_private)   # 一般會員移除本金相關欄位（註冊在 protect 之後＝在快取寫入之前執行）
 
 
+def _scrub_member_watch_stats(resp):
+    """★ 2026-12-03 自選股隱私：站主的會員統計不列出「哪些股票被多少會員加入」（人數少時等於揭露個別會員的自選股）。
+    只保留人數、平均檔數等不含股票的統計。"""
+    try:
+        if request.path == "/api/admin/members" and resp.is_json:
+            j = resp.get_json(silent=True)
+            if isinstance(j, dict) and "popular_watch" in j:
+                j.pop("popular_watch", None)
+                resp.set_data(__import__("json").dumps(j, ensure_ascii=False))
+    except Exception as e:
+        logger.warning(f"_scrub_member_watch_stats: {e}")
+    return resp
+
+
+app.after_request(_scrub_member_watch_stats)
+
+
 # ★ 2026-11-04（第三方 brief §3 權限 / §4#4）：敏感「寫入」操作（掃描、回填、重跑回測、資料刷新、
 # 報告重建）的縱深防禦。原本這些端點僅靠 before_request 的 members.gate 擋（非機主的寫入一律 403），
 # 這裡再加路由層 owner_required＋審計 log（只記動作、路徑與機主識別雜湊前綴，不記 email/IP/任何敏感值），
@@ -2534,11 +2551,43 @@ def api_audit():
         logger.error(f"api_audit: {e}"); return jsonify({"error": str(e)}), 500
 
 
+def _viewer_is_owner() -> bool:
+    """目前瀏覽者是否為站主（登入功能關閉＝單人模式時由會員模組回報）。判斷失敗一律當成非站主（寧可少給）。"""
+    try:
+        return bool(members.viewer_is_owner())
+    except Exception:
+        return False
+
+
+# ★ 2026-12-03 自選股隱私（使用者要求）：誰加了哪些自選股、這些股票的重大訊息／警示／月營收通知，
+# 只有加的人自己看得到。站主自選股衍生的通知不可出現在其他會員的通知中心。
+_WATCH_EVENT_KINDS = ("news", "revenue")           # 只由自選股／持倉／訊號追蹤清單產生的通知
+_WATCH_SYS_RE = _re.compile(r"自選股重大訊息｜|自選股警示｜|（\d{4,6}[A-Z]?）\d{4}/\d{2} 營收")   # 舊版 send_alert 另存的系統通知副本
+
+
+def _is_private_watch_event(e) -> bool:
+    k = e.get("kind") or "system"
+    if k in _WATCH_EVENT_KINDS:
+        return True
+    if k == "risk" and (e.get("ticker") or ""):       # 自選股列入處置／注意等（_watch_flag_alerts）才帶個股代號
+        return True
+    if k == "system" and _WATCH_SYS_RE.search(f"{e.get('title') or ''}\n{e.get('body') or ''}"):
+        return True
+    return False
+
+
 @app.route("/api/events")
 def api_events():
     from state_store import store
     from execution import relabel_exit_text
-    evs = store.get_events(limit=int(request.args.get("limit", 60)))
+    try:
+        lim = max(1, min(int(request.args.get("limit", 60) or 60), 200))
+    except ValueError:
+        lim = 60
+    if _viewer_is_owner():
+        evs = store.get_events(limit=lim)
+    else:
+        evs = [e for e in store.get_events(limit=lim * 3) if not _is_private_watch_event(e)][:lim]
     for e in evs:                                   # 舊紀錄「停利一＋停損」顯示為「停利一＋保本出場」（資料庫原文不改）
         if e.get("kind") == "result":
             e["title"] = relabel_exit_text(e.get("title"), e.get("body"))
@@ -2774,10 +2823,11 @@ def api_fundamentals_radar():
 
 @app.route("/api/news/watch")
 def api_news_watch():
-    """我的持倉／觀察清單／今日訊號相關的最新公告（含非負面）。"""
+    """我的持倉／觀察清單／今日訊號相關的最新公告（含非負面）。
+    ★ 2026-12-03 自選股隱私：站主看自己的追蹤清單；其他會員只看自己的自選股＋公開的有效訊號，看不到站主加了哪些。"""
     try:
         from fundamentals import fetch_all_news_rows_with_status
-        codes = _watched_codes()
+        codes = _watched_codes() if _viewer_is_owner() else (_member_own_codes() | _active_signal_codes())
         all_rows, source_ok = fetch_all_news_rows_with_status()
         rows = [r for r in all_rows if r["code"] in codes]
         rows.sort(key=lambda r: (r.get("date", ""), r.get("time", "")), reverse=True)
@@ -2785,6 +2835,26 @@ def api_news_watch():
         return jsonify({"codes": sorted(codes), "news": rows[:40], "source_ok": bool(source_ok)})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+def _active_signal_codes():
+    from state_store import store
+    return {r.get("code") for r in store.get_recent_signals(limit=60, days_back=10)
+            if r.get("result") == "pending" and r.get("status") == "active" and r.get("code")}
+
+
+def _member_own_codes():
+    """目前登入會員「自己的」自選股代號（經會員模組的本人清單端點取得，只會拿到本人的）。"""
+    try:
+        rv = app.view_functions["members.my_watch_get"]()
+        resp = rv[0] if isinstance(rv, tuple) else rv
+        if getattr(resp, "status_code", 200) != 200:
+            return set()
+        j = resp.get_json(silent=True) or {}
+        return {str(it.get("code")) for it in (j.get("items") or []) if it.get("code")}
+    except Exception as e:
+        logger.warning(f"_member_own_codes: {e}")
+        return set()
+
 
 def _watched_codes():
     from state_store import store
@@ -2842,7 +2912,7 @@ def job_news_watch():
                 from telegram_bot import send_alert
                 send_alert(f"{tag} 自選股重大訊息｜{r['name']}（{r['code']}，{r['market']}）\n"
                            f"【{r['category']}】{r['subject'][:200]}\n{r['date']} {r['time'][:5]}",
-                           "warning" if r["level"] == "high" else "info")
+                           "warning" if r["level"] == "high" else "info", web_event=False)
             except Exception as e:
                 logger.warning(f"job_news_watch TG: {e}")
         if len(fresh) > 10:
@@ -2896,7 +2966,7 @@ def _watch_flag_alerts(codes):
                    + (f"\n原因：{f['reason']}" if f.get("reason") else "")
                    + (f"\n措施：{f['measures']}" if f.get("measures") else ""))
             store.add_event("risk", f"{nm}（{c}）列入{f['label']}", (f.get("reason") or "")[:120], c)
-            send_alert(msg, "warning")
+            send_alert(msg, "warning", web_event=False)
         if fresh:
             logger.info(f"自選股警示：新增 {len(fresh)} 則")
     except Exception as e:
@@ -2952,7 +3022,7 @@ def job_revenue_watch():
             store.add_event("revenue", f"{r['name']}（{r['code']}）公布 {ym} 月營收", body, r["code"] + ".TW")
             try:
                 from telegram_bot import send_alert
-                send_alert(f"{r['name']}（{r['code']}）{body}", "info")
+                send_alert(f"{r['name']}（{r['code']}）{body}", "info", web_event=False)
             except Exception as e:
                 logger.warning(f"job_revenue_watch TG: {e}")
         store.set_meta("rev_seen", list(seen)[-400:])

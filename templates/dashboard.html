@@ -3811,10 +3811,7 @@ html[data-qflash=off] .ts-flash-up,html[data-qflash=off] .ts-flash-down{animatio
     <div class="pad">
     <div id="mem-kpi" class="mem-kpi"></div>
     <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">近 60 天登入次數與新增會員</span></div><div class="panel-body" id="mem-chart"></div></div>
-    <div class="mem-2col" style="margin-top:14px">
-      <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">熱門自選股（最多會員加入）</span></div><div style="overflow-x:auto" id="mem-popular"></div></div>
-      <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">登入時段分佈（台北）</span></div><div class="panel-body" id="mem-hours"></div></div>
-    </div>
+    <div class="panel card" style="margin-top:14px"><div class="panel-head"><div class="bar"></div><span class="panel-title">登入時段分佈（台北）</span></div><div class="panel-body" id="mem-hours"></div></div>
     <div class="mem-2col" style="margin-top:14px">
       <div class="panel card"><div class="panel-head"><div class="bar" style="background:var(--alert)"></div><span class="panel-title">登入失敗原因（近 60 天）</span></div><div class="panel-body" id="mem-fails"></div></div>
       <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">自選股使用與裝置分佈</span></div><div class="panel-body" id="mem-usage"></div></div>
@@ -7859,8 +7856,7 @@ async function loadMembersPage(){
   const nl=S.map((x,i)=>`${i?'L':'M'}${(i*bw+bw/2).toFixed(1)} ${(H-(x.new||0)/nmx*H).toFixed(1)}`).join(' ');
   document.getElementById('mem-chart').innerHTML=`<svg viewBox="0 0 ${W} ${H+22}" width="100%" role="img" aria-label="近60天登入與新增">${S.map((x,i)=>{const h=x.ok/mx*H,f=x.fail/mx*H;return `<rect x="${(i*bw+1).toFixed(1)}" y="${(H-h).toFixed(1)}" width="${(bw-2).toFixed(1)}" height="${h.toFixed(1)}" fill="var(--navy)" opacity=".85"><title>${x.d}：成功 ${x.ok}、失敗 ${x.fail}、新增 ${x.new||0}</title></rect>`+(f?`<rect x="${(i*bw+1).toFixed(1)}" y="${(H-h-f).toFixed(1)}" width="${(bw-2).toFixed(1)}" height="${f.toFixed(1)}" fill="var(--up)"/>`:'');}).join('')}<path d="${nl}" fill="none" stroke="var(--accent)" stroke-width="1.8"/><text x="0" y="${H+16}" font-size="11" fill="var(--t3)">${S[0].d}</text><text x="${W}" y="${H+16}" font-size="11" fill="var(--t3)" text-anchor="end">${S[S.length-1].d}</text></svg><div class="mut">深色＝成功登入、紅色＝失敗（最高一天 ${mx} 次）；<span style="color:var(--accent)">藍線＝當日新增會員</span>（最高 ${nmx} 人）。</div>`;
   // 熱門自選股
-  const P=d.popular_watch||[];
-  document.getElementById('mem-popular').innerHTML=P.length?`<table class="tbl mem-tbl"><thead><tr><th class="r">#</th><th>代號</th><th>名稱</th><th class="r">加入會員數</th></tr></thead><tbody>${P.map((x,i)=>`<tr><td class="num r">${i+1}</td><td class="num">${esc2(x.code)}</td><td>${esc2(x.name||'—')}</td><td class="num r">${x.members}</td></tr>`).join('')}</tbody></table>`:'<div class="empty" style="padding:14px">尚無自選股資料</div>';
+  /* 2026-12-03 自選股隱私：不列出各股被多少會員加入（人數少時等於揭露個別會員的自選股） */
   // 登入時段分佈（24 格柱狀）
   const Hh=d.login_hours||[],hmx=Math.max(1,...Hh);
   document.getElementById('mem-hours').innerHTML=`<div class="mem-hours">${Hh.map((n,h)=>`<div class="mh-col" title="${h}:00　${n} 次"><div class="mh-bar" style="height:${(n/hmx*100).toFixed(0)}%"></div><span>${h%6===0?h:''}</span></div>`).join('')}</div><div class="mut">顯示近 60 天各時段（台北 0–23 時）成功登入次數，看會員大多什麼時候上線。</div>`;
