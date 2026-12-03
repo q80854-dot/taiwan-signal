@@ -121,3 +121,12 @@ def test_tablet_overview_no_orphan_cards_and_logout_label_not_cut():
     assert "@media(min-width:761px) and (max-width:1100px){#v4o>.o-c4:not(:has(+ .o-c4)):not(.o-c4 + .o-c4)" in HTML
     assert "html:not(.force-mobile) #login-btn .lb-nm{display:none}" in HTML
     assert "nm.className='lb-nm';nm.textContent='　'+String(_me.user.name||'').slice(0,8)" in HTML
+
+
+def test_source_notes_truthful_about_finmind_and_yahoo():
+    """財經觀察員 #16：市場脈動與資金卡照實標示 FinMind 轉載與 Yahoo VIX，不再只寫官方。"""
+    assert "function x6SrcNote(mk)" in HTML
+    assert "mt.textContent=x6SrcNote(mk)" in HTML
+    assert "'資料來源：證交所、櫃買中心、期交所（每格標註資料日期）'" not in HTML
+    assert "情緒分數含美國 VIX（Yahoo Finance 延遲報價，非官方）" in HTML
+    assert "經 FinMind 轉載）':''}`" in HTML
