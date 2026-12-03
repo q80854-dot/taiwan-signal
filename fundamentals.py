@@ -1129,6 +1129,13 @@ def _income_url(kind: str, market: str) -> str:
 
 
 _RETRY_SLEEP = 1.0     # 官方端點重試間隔（秒）；測試時設 0
+_income_none: Dict[str, float] = {}   # 官方明確回「這一類沒有公司」（只有空白佔位列）的端點 → 時間
+
+
+def _pq_none(fn, market: str) -> bool:
+    """這個子端點最近 10 分鐘內被官方明確回「沒有公司」。"""
+    url = _income_url(fn.__name__.rsplit("_", 1)[-1], market)
+    return time.time() - _income_none.get(url, 0) < 600
 _TPEX_KEYMAP = {"SecuritiesCompanyCode": "公司代號", "CompanyName": "公司名稱", "Year": "年度", "Season": "季別", "Date": "出表日期"}
 
 
@@ -1141,7 +1148,14 @@ def _income_rows(url: str, tries: int = 1):
             if r.status_code == 200:
                 rows = r.json()
                 if isinstance(rows, list) and rows and isinstance(rows[0], dict):
-                    return [{_TPEX_KEYMAP.get(k, k): v for k, v in row.items()} for row in rows]
+                    rows = [{_TPEX_KEYMAP.get(k, k): v for k, v in row.items()} for row in rows]
+                    if not any(str(row.get("公司代號") or "").strip() for row in rows):
+                        # ★ 2026-12-04：官方只回一列空白佔位（例：上櫃沒有金控／銀行／保險公司）＝這一類本來就沒有公司，
+                        # 不是抓取失敗；記下來讓呼叫端不當失敗重試（原本每 2 分鐘重打 5 個端點、每小時告警）
+                        _income_none[url] = time.time()
+                        return []
+                    _income_none.pop(url, None)
+                    return rows
             else:
                 logger.warning(f"income {url.rsplit('/', 1)[-1]}: HTTP {r.status_code}")
         except Exception as e:
@@ -1420,7 +1434,7 @@ def fetch_profitability_quality_map() -> Dict[str, Dict]:
     return out
 
 
-def _pq_parts_fetch(key: str, fns, call):
+def _pq_parts_fetch(key: str, fns, call, market: str = "L"):
     """逐一抓獲利品質子端點；失敗（空）的那一類沿用上次成功的結果。回傳 ({子端點名: 資料}, [失敗的子端點名])。
     上次成功的結果存在 _cache[key]，不設期限（只在新抓失敗時拿來補）。"""
     old = (_cache.get(key) or {}).get("data") or {}
@@ -1433,6 +1447,10 @@ def _pq_parts_fetch(key: str, fns, call):
             d = {}
         if d:
             parts[fn.__name__] = d
+        elif _pq_none(fn, market):
+            # 官方回「這一類沒有公司」：算成功、不重試、不告警。之前有過公司的那一類（可能是官方更新中暫時清空）
+            # 保守沿用上次資料，不把整類清掉
+            parts[fn.__name__] = old.get(fn.__name__) or {}
         else:
             failed.append(fn.__name__)
             if old.get(fn.__name__):
@@ -1462,7 +1480,7 @@ def fetch_profitability_quality_map_otc() -> Dict[str, Dict]:
     with ThreadPoolExecutor(max_workers=5) as ex:
         res = dict(zip(fns, ex.map(_safe, fns)))
     # ★ 2026-12-03 DATA-1203-SCANFRESH (d)：失敗的那一類沿用上次成功的資料、2 分鐘後重試（同上市）
-    parts, failed = _pq_parts_fetch("pq_parts_O", fns, lambda fn: res[fn])
+    parts, failed = _pq_parts_fetch("pq_parts_O", fns, lambda fn: res[fn], market="O")
     # 上櫃健康旗標（STRAT-1202-OTCFUND）：五類都有資料（新抓或沿用）才算「這次有查到」，供掃描判斷 unavailable／not_covered
     _cache_set("profitability_quality_otc_fetch_ok", len(parts) == len(fns))
     merged = {}

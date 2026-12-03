@@ -1,4 +1,5 @@
 """2026-12-04 資料新鮮度稽核：落後告警、重試間隔、排程漏跑告警、自選股法人資料日期。"""
+import time
 from datetime import datetime, timezone
 
 import freshness
@@ -245,3 +246,41 @@ def test_poll_early_inst_uses_today(monkeypatch):
     monkeypatch.setattr(data_fetcher, "collect_inst_daily", lambda d, store: calls.append(d) or (0, "empty"))
     freshness.job_poll()
     assert calls == ["20261204"]
+
+
+class _Resp:
+    def __init__(self, rows, code=200):
+        self._rows, self.status_code = rows, code
+
+    def json(self):
+        return self._rows
+
+
+def test_income_placeholder_is_not_failure(monkeypatch):
+    import fundamentals as F
+    ph = [{"Date": "1151203", "Year": "", "Season": "", "SecuritiesCompanyCode": "", "CompanyName": ""}]
+    real = [{"SecuritiesCompanyCode": "6488", "CompanyName": "環球晶", "Year": "115", "Season": "3",
+             "營業收入": "100", "營業毛利（毛損）淨額": "40", "營業利益（損失）": "20", "本期淨利（淨損）": "15"}]
+
+    def fake_get(url, headers=None, timeout=None):
+        return _Resp(real if url.endswith("_ci") else ph)
+    monkeypatch.setattr(F.requests, "get", fake_get)
+    monkeypatch.setattr(F, "_RETRY_SLEEP", 0)
+    monkeypatch.setattr(F, "_income_none", {})
+    for k in ("profitability_quality_map_otc", "profitability_quality_otc_fetch_ok", "pq_parts_O"):
+        F._cache.pop(k, None)
+    out = F.fetch_profitability_quality_map_otc()
+    assert "6488" in out
+    assert F.profitability_quality_otc_fetch_ok() is True                       # 五類都「有回應」
+    ttl = F._TTL_OVERRIDE["profitability_quality_map_otc"]
+    assert time.time() - F._cache["profitability_quality_map_otc"]["ts"] < 5     # 沒被設成 2 分鐘後重抓
+    assert ttl > 600
+
+
+def test_income_placeholder_keeps_previous_category(monkeypatch):
+    import fundamentals as F
+    monkeypatch.setattr(F, "_income_none", {F._income_url("fh", "L"): time.time()})
+    F._cache["pq_parts_test"] = {"data": {"_fetch_twse_income_statement_fh": {"2881": {"x": 1}}}, "ts": 0}
+    parts, failed = F._pq_parts_fetch("pq_parts_test", (F._fetch_twse_income_statement_fh,), lambda fn: {}, market="L")
+    assert failed == [] and parts["_fetch_twse_income_statement_fh"] == {"2881": {"x": 1}}
+    F._cache.pop("pq_parts_test", None)
