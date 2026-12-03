@@ -30,6 +30,8 @@ _CACHE_TTL = {
     "/api/events": 20, "/api/news": 120, "/api/material_news": 120, "/api/fundamentals": 300,
     "/api/analysis": 120, "/api/fundamentals_radar": 300, "/api/quote/": 10,
     "/api/finmind/market": 120, "/api/finmind/stock/": 300,
+    # 2026-12-03 自選股隱私：依登入者個人清單產生的端點一律不快取（快取鍵只分站主／會員兩種身分，會串給別的會員）
+    "/api/news/watch": None,
 }
 _HEAVY = ("/api/screener", "/api/instruments/", "/api/fundamentals", "/api/news", "/api/material_news",
           "/api/market/inst-streak", "/api/market/inst-rank", "/api/analysis", "/api/finmind/stock/")

@@ -1816,16 +1816,23 @@ app.after_request(members.scrub_private)   # 一般會員移除本金相關欄�
 
 
 def _scrub_member_watch_stats(resp):
-    """★ 2026-12-03 自選股隱私：站主的會員統計不列出「哪些股票被多少會員加入」（人數少時等於揭露個別會員的自選股）。
-    只保留人數、平均檔數等不含股票的統計。"""
+    """★ 2026-12-03 自選股隱私：站主的會員統計不列出「哪些股票被多少會員加入」，也不列出每位會員的自選股檔數與分組數
+    （對照個人檔數變化就能推敲他加了什麼）。只保留不含股票、不對應到個人的整體統計。處理失敗時不回原始內容（fail-closed）。"""
+    if request.path != "/api/admin/members" or resp.status_code != 200:
+        return resp
     try:
-        if request.path == "/api/admin/members" and resp.is_json:
-            j = resp.get_json(silent=True)
-            if isinstance(j, dict) and "popular_watch" in j:
-                j.pop("popular_watch", None)
-                resp.set_data(__import__("json").dumps(j, ensure_ascii=False))
+        j = resp.get_json(silent=True)
+        if not isinstance(j, dict):
+            raise ValueError("unexpected body")
+        j.pop("popular_watch", None)
+        for m in j.get("members") or []:
+            if isinstance(m, dict):
+                m.pop("watch", None)
+                m.pop("groups", None)
+        resp.set_data(__import__("json").dumps(j, ensure_ascii=False))
     except Exception as e:
-        logger.warning(f"_scrub_member_watch_stats: {e}")
+        logger.warning(f"_scrub_member_watch_stats: {type(e).__name__}")
+        return Response('{"error":"會員統計暫時無法顯示"}', status=500, mimetype="application/json")
     return resp
 
 
@@ -2560,20 +2567,7 @@ def _viewer_is_owner() -> bool:
 
 
 # ★ 2026-12-03 自選股隱私（使用者要求）：誰加了哪些自選股、這些股票的重大訊息／警示／月營收通知，
-# 只有加的人自己看得到。站主自選股衍生的通知不可出現在其他會員的通知中心。
-_WATCH_EVENT_KINDS = ("news", "revenue")           # 只由自選股／持倉／訊號追蹤清單產生的通知
-_WATCH_SYS_RE = _re.compile(r"自選股重大訊息｜|自選股警示｜|（\d{4,6}[A-Z]?）\d{4}/\d{2} 營收")   # 舊版 send_alert 另存的系統通知副本
-
-
-def _is_private_watch_event(e) -> bool:
-    k = e.get("kind") or "system"
-    if k in _WATCH_EVENT_KINDS:
-        return True
-    if k == "risk" and (e.get("ticker") or ""):       # 自選股列入處置／注意等（_watch_flag_alerts）才帶個股代號
-        return True
-    if k == "system" and _WATCH_SYS_RE.search(f"{e.get('title') or ''}\n{e.get('body') or ''}"):
-        return True
-    return False
+# 只有加的人自己看得到。一般會員的通知中心只列全站公開的類別（state_store.PUBLIC_EVENT_SQL，在資料層先篩再取筆數）。
 
 
 @app.route("/api/events")
@@ -2581,13 +2575,14 @@ def api_events():
     from state_store import store
     from execution import relabel_exit_text
     try:
-        lim = max(1, min(int(request.args.get("limit", 60) or 60), 200))
+        lim = max(1, min(int(request.args.get("limit", 60) or 60), 500))
     except ValueError:
         lim = 60
-    if _viewer_is_owner():
-        evs = store.get_events(limit=lim)
-    else:
-        evs = [e for e in store.get_events(limit=lim * 3) if not _is_private_watch_event(e)][:lim]
+    owner = _viewer_is_owner()
+    evs = store.get_events(limit=lim, public_only=not owner)
+    if not owner:
+        for e in evs:
+            e.pop("id", None)          # 全站流水號的缺號會透露中間有幾則私人通知
     for e in evs:                                   # 舊紀錄「停利一＋停損」顯示為「停利一＋保本出場」（資料庫原文不改）
         if e.get("kind") == "result":
             e["title"] = relabel_exit_text(e.get("title"), e.get("body"))
@@ -2843,16 +2838,17 @@ def _active_signal_codes():
 
 
 def _member_own_codes():
-    """目前登入會員「自己的」自選股代號（經會員模組的本人清單端點取得，只會拿到本人的）。"""
+    """目前登入會員「自己的」自選股代號（全部分組）。經會員模組的本人公告端點取得（只依目前登入者查詢），
+    任何錯誤或非 200 一律回空集合（寧可少給，不猜）。"""
     try:
-        rv = app.view_functions["members.my_watch_get"]()
-        resp = rv[0] if isinstance(rv, tuple) else rv
-        if getattr(resp, "status_code", 200) != 200:
+        rv = app.view_functions["members.my_watch_news"]()
+        resp, status = (rv[0], rv[1] if len(rv) > 1 and isinstance(rv[1], int) else None) if isinstance(rv, tuple) else (rv, None)
+        if (status or getattr(resp, "status_code", 200)) != 200:
             return set()
         j = resp.get_json(silent=True) or {}
-        return {str(it.get("code")) for it in (j.get("items") or []) if it.get("code")}
+        return {str(c) for c in (j.get("codes") or []) if c}
     except Exception as e:
-        logger.warning(f"_member_own_codes: {e}")
+        logger.warning(f"_member_own_codes: {type(e).__name__}")
         return set()
 
 

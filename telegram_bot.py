@@ -648,7 +648,7 @@ def _generate_tomorrow_plan(signals: List[Dict], market_overview: Dict) -> Dict:
 # ══════════════════════════════════════════════
 # 推播個別訊號
 # ══════════════════════════════════════════════
-def push_signal(sig: Dict, occurrence: Optional[str] = None) -> Dict:
+def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool = False) -> Dict:
     """推播單檔訊號。★ 2026-11-06：回傳送達對帳結果（供 scanner 寫入 shadow.delivered、
     並在『全部目標都沒送出』時也能被當成推播失敗警示）。any_ok=True 代表至少一個 Telegram
     目標（免費/付費頻道或站主）回 200。
@@ -656,13 +656,19 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None) -> Dict:
     同一場次同一訊號對同一收件人最多被 Telegram 接受一次（部署重疊、重跑、換文案都不重送）；
     回應遺失記為 unknown、不自動重送（寧可漏發），由站主在 /api/admin/deliveries 確認後補發。
     帳本寫不進去時本則不送（fail-closed），回傳 any_ok=False 讓上層告警。"""
+    # public_only（2026-12-03 自選股隱私）：站主開「只推自選股」時，不在站主自選股的訊號只送頻道／訂閱者，不送站主與管理員。
+    sig = {k: v for k, v in sig.items() if k != "_public_only"}
     paid_msg = format_signal_paid(sig)
     if occurrence:
         try:
             import delivery
             subject = f"{sig.get('ticker') or sig.get('code')}:{sig.get('direction') or ''}"
             ref = str(sig.get("id") or sig.get("scan_run_id") or "") or None
-            r = delivery.deliver(occurrence, "signal", subject, paid_msg, ref=ref)
+            rcpt = None
+            if public_only:
+                rcpt = [rc for rc in delivery.resolve_signal_recipients()
+                        if not ({"owner", "admin"} & set(rc.get("roles") or []))]
+            r = delivery.deliver(occurrence, "signal", subject, paid_msg, ref=ref, recipients=rcpt)
             logger.info(f"訊號推播（帳本）：{sig.get('name','')} {sig.get('direction','')} score={sig.get('score')} "
                         f"accepted={r['accepted']} rejected={r['rejected']} unknown={r['unknown']} owner_ok={r['owner_ok']}")
             return {"any_ok": r["any_ok"], "owner_ok": r["owner_ok"], "owner_configured": r["owner_configured"],
@@ -683,12 +689,12 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None) -> Dict:
         paid_ok = broadcast(paid_msg, tier="paid") > 0
 
     subs = _load_subscribers()
-    admin_ids = subs.get("admin", [])
+    admin_ids = [] if public_only else subs.get("admin", [])
     # ★ 2026-11-09 Phase C：逐 admin 記送達結果，才能單獨判斷「站主本人」有沒有收到。
     # 原本只算 admin_ok 總數，站主私訊失敗會被其他 admin/頻道的成功掩蓋（審查 §五）。
     admin_results = {str(admin_id): send_message(admin_id, paid_msg) for admin_id in admin_ids}
     admin_ok  = sum(1 for v in admin_results.values() if v)
-    owner_id = str(TELEGRAM_CHAT_ID) if TELEGRAM_CHAT_ID else None
+    owner_id = str(TELEGRAM_CHAT_ID) if (TELEGRAM_CHAT_ID and not public_only) else None
     owner_configured = bool(owner_id)
     if owner_configured and owner_id not in admin_results:
         # _load_subscribers 正常會把站主併入 admin；萬一沒有，直接補送一次確認本人送達。
