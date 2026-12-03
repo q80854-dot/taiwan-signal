@@ -8855,7 +8855,7 @@ function sb9Search(){if(sb9Mobile()){closeSide();mSearch();return;}const i=docum
 function sb9PinUI(){const b=document.querySelector('.sb9-brand .sb9-ic');if(!b)return;const pin=!document.documentElement.classList.contains('sb9-mini');b.setAttribute('aria-label',pin?'收合成圖示列':'固定展開選單');b.title=pin?'收合成圖示列':'固定展開選單';b.innerHTML=pin?'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="M15 10l-2 2 2 2"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/></svg>';}
 function sb9Collapse(){if(sb9Mobile()){closeSide();return;}const mini=document.documentElement.classList.toggle('sb9-mini');try{localStorage.setItem('sb9-pin',mini?'':'1');}catch(e){}sb9PinUI();if(mini&&document.activeElement)document.activeElement.blur();}
 // 桌機預設為圖示列（使用者要求）；按過「固定展開」才記住展開
-try{if(localStorage.getItem('sb9-pin')!=='1')document.documentElement.classList.add('sb9-mini');}catch(e){document.documentElement.classList.add('sb9-mini');}
+/* 外行人首測 #27：沒自己選過時，寬度 ≥1280 預設展開（有文字標籤），較窄才只顯示圖示；按收合鈕後記住選擇 */try{const _v=localStorage.getItem('sb9-pin');if(!(_v==='1'||(_v===null&&window.innerWidth>=1280)))document.documentElement.classList.add('sb9-mini');}catch(e){document.documentElement.classList.add('sb9-mini');}
 document.addEventListener('DOMContentLoaded',sb9PinUI);
 function sb9Settings(e){const u=_me&&_me.user;if(u){if(e)e.stopPropagation();closeSide();acctToggle(e);return;}if(_me&&_me.login_enabled){location.href='/auth/google';return;}closeSide();go('settings');}   /* 2026-12-02：個人化調整集中到設定頁 */
 function sb9User(){const u=_me&&_me.user;const nm=u?String(u.name||u.email||'會員').trim():'訪客';

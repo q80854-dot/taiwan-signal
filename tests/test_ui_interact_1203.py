@@ -227,3 +227,9 @@ def test_logged_out_page_skips_member_apis():
     assert "localStorage.setItem('tsOut','1')" in HTML
     # 頁尾用語與導覽一致、隱私只留一個入口
     assert '<a href="#lp-method">研究方法</a>' not in HTML and "隱私說明全文" not in HTML
+
+
+def test_sidebar_labels_default_on_wide_screens():
+    """外行人首測 #27：沒選過時 ≥1280 寬預設展開（有文字），收合後記住選擇。"""
+    assert "(_v===null&&window.innerWidth>=1280)" in HTML
+    assert "localStorage.setItem('sb9-pin',mini?'':'1')" in HTML
