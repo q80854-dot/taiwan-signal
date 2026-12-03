@@ -681,13 +681,15 @@ def sec_chips(code: str) -> Dict:
     # （Codex #295 第 14、15 輪）
     rows_ok = [r for r in res["rows"] if _valid_raw_date(r.get("date"))]
     for d, rs in sorted(_by_date(rows_ok).items()):
-        v = {}
+        v, raw = {}, {}
         for k, names in groups.items():
             rows = [r for r in rs if r.get("name") in names]
             # 該類沒有任何一列，或任一列缺買／賣欄位：這一天這一類留空，不把缺的那邊當 0
             ok = rows and all(_f(r.get("buy")) is not None and _f(r.get("sell")) is not None for r in rows)
-            v[k] = _lots(sum(_f(r.get("buy")) - _f(r.get("sell")) for r in rows)) if ok else None   # 先加總股數再換張，不逐列取整
-        tot = None if any(x is None for x in v.values()) else v["foreign"] + v["trust"] + v["dealer"]
+            raw[k] = sum(_f(r.get("buy")) - _f(r.get("sell")) for r in rows) if ok else None
+            v[k] = _lots(raw[k]) if ok else None        # 先加總股數再換張，不逐列取整
+        # 合計也用原始股數加總後只換張一次（與 finmind.institutional 一致；Codex #295 第 22 輪）
+        tot = None if any(x is None for x in raw.values()) else _lots(raw["foreign"] + raw["trust"] + raw["dealer"])
         days.append({"date": d, **v, "total": tot})
     out = _sec(res, days)
     if days:

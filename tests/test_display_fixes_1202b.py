@@ -669,3 +669,11 @@ def test_finmind_inst_cache_is_versioned():
     import inspect, finmind
     src = inspect.getsource(finmind.institutional)
     assert 'dbkey = f"finmind_inst_v2_{code}"' in src and 'ck = f"inst2:{code}"' in src
+
+
+def test_chips_total_from_raw_shares(monkeypatch):
+    import finmind_data as fd
+    rows = [{"date": "2026-11-27", "name": n, "buy": b, "sell": 0} for n, b in
+            (("Foreign_Investor", 600), ("Foreign_Dealer_Self", 400), ("Dealer_self", 400), ("Investment_Trust", 0), ("Dealer_Hedging", 0))]
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})
+    assert fd.sec_chips("2330")["days"][0]["total"] == 1             # 1,400 股＝1 張（不是 1＋0＋1）
