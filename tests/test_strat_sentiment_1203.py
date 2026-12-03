@@ -4,7 +4,7 @@ import data_fetcher as df
 
 def test_full_inputs_same_formula():
     o = df.sentiment_from_inputs({"chg": 0.8}, {"price": 18}, {"net_buy_twd": 20e8}, {"chg_pct": 0.5})
-    assert o["sentiment_score"] == 50 + 8 + 5 + 8 + 0 and o["sentiment_missing"] == [] and o["sentiment_zh"] == "偏多"
+    assert o["sentiment_score"] == 50 + 8 + 5 + 8 + 0 and o["sentiment_missing"] == [] and o["sentiment_zh"] == "樂觀"
     assert o["sentiment_floor"] == o["sentiment_score"]
 
 

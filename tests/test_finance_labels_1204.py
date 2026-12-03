@@ -34,8 +34,11 @@ def test_sentiment_words_are_descriptive_not_advice():
 
 def test_sentiment_thresholds_unchanged():
     s = open("data_fetcher.py", encoding="utf-8").read()
-    line = next(l for l in s.splitlines() if 'overview["sentiment_zh"]' in l)
-    assert re.findall(r"score>=(\d+)", line) == ["80", "60", "40", "20"]
+    # STRAT-1203-SENTIMENT 後分數與文字移到 sentiment_from_inputs；門檻不變、用詞為氣氛描述
+    line = next(l for l in s.splitlines() if l.strip().startswith('zh = "極度樂觀"'))
+    assert re.findall(r"score >= ?(\d+)", line) == ["80", "60", "40", "20"]
+    code = line.split("#")[0]
+    assert "看多" not in code and "看空" not in code
 
 
 def test_inst_rank_returns_price_date(monkeypatch):
