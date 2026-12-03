@@ -4245,13 +4245,14 @@ function _gsEnterFallback(e){
 }
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();const i=document.getElementById('gs-in');if(i){i.focus();i.select();}}});
 document.addEventListener('click',e=>{if(!e.target.closest('.gs'))document.getElementById('gs-dd')?.classList.remove('on');});
-var _rk={tab:'gain',mk:'TSE',data:null,inst:null,loading:false};
+var _rk={tab:'gain',mk:'TSE',data:null,inst:null,loading:false,at:0};
 async function fetchRank(){
-  if(_rk.data){rkRender();return;}
+  /* SWE #10：超過 60 秒就重抓（原本整個分頁只抓一次，09:05 開的頁面整天停在 09:05） */
+  if(_rk.data&&Date.now()-_rk.at<60e3){rkRender();return;}
   if(_rk.loading)return;_rk.loading=true;
   try{
     const d=await (await fetch('/api/market/rankings')).json();if(d.error)throw new Error(d.error);
-    _rk.data=d;
+    _rk.data=d;_rk.at=Date.now();
     const _unk=d.phases&&d.phases.TSE==='unknown'&&d.phases.OTC==='unknown';
     const dateTxt=d.date?('資料日期 '+d.date+(d.phase==='intraday'?' 盤中':d.phase==='close'?' 收盤':'')):(d.dates_mismatch?(_unk?'行情暫時分不出盤中或收盤（'+x6RkLbl(d,'ALL')+'），產業熱度暫不合併計算':'上市與上櫃行情時間不同（'+x6RkLbl(d,'ALL')+'），產業熱度暫不合併計算'+(x6Sec(d).only?'；下方改列'+x6Sec(d).lbl:'')):'');
     const _xk=x6Sec(d),h=_xk.heat,mx=Math.max(3,...h.map(x=>Math.abs(x.avg)).filter(v=>isFinite(v)));
@@ -5488,7 +5489,7 @@ function renderInstrument(d){
 // ===== 2026-10-28 v8：今日訊號／持倉追蹤依 Design 定稿（Signals／Holdings.dc.html，手機 MSignals／MHoldings） =====
 // 持倉＝系統依訊號自動追蹤的部位（照訊號價位、建議張數計算），不是券商帳戶；「接近觸發」名單目前沒有資料來源。
 var _x8={sd:null,si:0,inst:{},exp:{},sum:null};
-const x8Date=s=>s?new Date(new Date(s).getTime()+8*3600e3).toISOString().slice(0,10):'';
+const x8Date=s=>{if(!s)return '';const t=new Date(s).getTime();return isNaN(t)?'':new Date(t+8*3600e3).toISOString().slice(0,10);};   /* 壞時間戳不讓整頁出錯（SWE #21） */
 // 訊號根據哪一天的收盤（臺北時間；09:00 前產生的盤前訊號＝前一日收盤），與後端結算的訊號日同規則
 const x8RefDate=s=>{if(!s)return '';const t=new Date(new Date(s).getTime()+8*3600e3);if(isNaN(t))return String(s).slice(0,10);if(t.getUTCHours()<9)t.setUTCDate(t.getUTCDate()-1);return t.toISOString().slice(0,10);};
 const x8Res={tp1:'達目標 1',tp2:'達目標 2',tp3:'達目標 3',sl:'停損',expired:'到期出場',pending:'持有中'};
@@ -8464,7 +8465,7 @@ var _mw={grp:null,star:null,data:null,sort:{k:'code',d:1},view:'quote',t:null,ed
 (function mwLoadPref(){try{
   const p=JSON.parse(localStorage.getItem('mwPref')||'{}');
   if(p&&typeof p==='object'){
-    if(['quote','basic','chips'].includes(p.view))_mw.view=p.view;
+    if(['quote','trend','basic','chips'].includes(p.view))_mw.view=p.view;
     if(p.sort&&p.sort.k)_mw.sort={k:String(p.sort.k),d:p.sort.d===-1?-1:1};
   }
 }catch(e){}})();
@@ -8478,7 +8479,7 @@ const MyPrefs={_server:null,_loaded:false,_t:null,
   }catch(e){this._loaded=true;}},
   apply(){const p=this._server||{};
     if(['dark','light','system'].includes(p.theme)){try{applyThemeMode(p.theme,true);}catch(e){}}
-    if(['quote','basic','chips'].includes(p.view))_mw.view=p.view;
+    if(['quote','trend','basic','chips'].includes(p.view))_mw.view=p.view;
     if(p.sort&&p.sort.k)_mw.sort={k:String(p.sort.k),d:p.sort.d===-1?-1:1};
     try{localStorage.setItem('mwPref',JSON.stringify({view:_mw.view,sort:_mw.sort}));}catch(e){}
     /* 2026-12-02 個人設定：漲跌配色跟帳號同步（帳號有值才套用，沒有就沿用本機） */
@@ -9028,7 +9029,7 @@ const UiPrefs={
     uiRepaint();},
   setQflash(v){const off=v==='off';if(off)document.documentElement.setAttribute('data-qflash','off');else document.documentElement.removeAttribute('data-qflash');
     try{localStorage.setItem('dashQuoteFlash',off?'off':'on');}catch(e){}},
-  setWlView(v){if(!['quote','basic','chips'].includes(v)||typeof _mw==='undefined')return;_mw.view=v;_mw.data=null;mwSavePref();},
+  setWlView(v){if(!['quote','trend','basic','chips'].includes(v)||typeof _mw==='undefined')return;_mw.view=v;_mw.data=null;mwSavePref();},
   setWlSort(k,d){if(typeof _mw==='undefined'||!['code','name','price','change_pct','volume_lots'].includes(k))return;_mw.sort={k:k,d:d===-1?-1:1};mwSavePref();},
   reset(){const D=UiPrefs.DEF;UiPrefs.setTheme(D.theme);UiPrefs.setView(D.view);UiPrefs.setDensity(D.density);UiPrefs.setMp(D.mp);
     UiPrefs.setQflash(D.qflash);UiPrefs.setWlView(D.wlView);UiPrefs.setWlSort(D.wlSort,D.wlDir);}
@@ -10112,7 +10113,7 @@ let _btTicker=null;
 async function runBacktest(){
   const raw=document.getElementById('bt-ticker').value.trim();
   if(!raw){toast('請輸入股票代號');return;}
-  const ticker=raw.includes('.')?raw:raw+'.TW';
+  const ticker=encodeURIComponent(raw.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)));   /* 不自己補 .TW：伺服器會判斷上市／上櫃（SWE #8） */
   _btTicker=ticker;
   document.getElementById('bt-result').innerHTML='<div class="empty">回測中（約10秒）…</div>';
   try{

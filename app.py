@@ -5217,6 +5217,11 @@ def api_instrument(ticker: str):
             from state_store import store as _st
             ov = _st.get_official_volumes(code)
             n_ov = 0
+            # ★ 2026-12-04 SWE 觀察員 #7：fetch_ohlcv／長歷史回傳的是快取裡的同一份 dict；直接寫入會改到掃描共用的快取，
+            # 讓掃描的量能輸入取決於「有沒有人剛好看過這檔」。先複製一份再改，只影響這次回應。
+            for _k in ("ohlcv", "ohlcv_long"):
+                if isinstance(out.get(_k), dict):
+                    out[_k] = dict(out[_k])
             for _o in (out.get("ohlcv"), out.get("ohlcv_long")):
                 if not _o or not _o.get("dates"):
                     continue
@@ -5517,14 +5522,29 @@ _SINGLE_BT_SEM = _bt_threading.BoundedSemaphore(2)
 _SINGLE_BT_BUSY = {"error": "目前已有回測在執行，請稍候 10～30 秒再試"}
 
 
+def _bt_ticker(ticker: str) -> str:
+    """回測用代號：沒帶後綴時查全市場清單判斷上市（.TW）或上櫃（.TWO）。
+    ★ 2026-12-04 SWE 觀察員 #8：原本一律補 .TW，上櫃股（例 6488）送去抓 6488.TW 沒資料、回測失敗。"""
+    t = (ticker or "").strip().upper()
+    if "." in t:
+        return t
+    try:
+        from stock_universe import get_stock_info_any
+        if get_stock_info_any(t + ".TW", include_inactive=True) is None and \
+                get_stock_info_any(t + ".TWO", include_inactive=True) is not None:
+            return t + ".TWO"
+    except Exception:
+        pass
+    return t + ".TW"
+
+
 @app.route("/api/backtest/<ticker>")
 def api_backtest(ticker: str):
     if not _SINGLE_BT_SEM.acquire(blocking=False):
         return jsonify(_SINGLE_BT_BUSY), 503
     try:
         from backtester import backtest_symbol_tw
-        t = ticker.upper()
-        if ".TW" not in t: t += ".TW"
+        t = _bt_ticker(ticker)
         return jsonify(backtest_symbol_tw(t))
     except Exception:
         logger.exception(f"api_backtest {ticker}")
@@ -5538,8 +5558,7 @@ def api_walkforward(ticker: str):
         return jsonify(_SINGLE_BT_BUSY), 503
     try:
         from backtester import walk_forward_backtest_tw
-        t = ticker.upper()
-        if ".TW" not in t: t += ".TW"
+        t = _bt_ticker(ticker)
         return jsonify(walk_forward_backtest_tw(t))
     except Exception:
         logger.exception(f"api_walkforward {ticker}")

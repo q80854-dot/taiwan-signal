@@ -165,13 +165,15 @@ def _cache_set(key, data):
             if len(_cache) > _CACHE_MAX_ENTRIES:
                 # 2026-10-05：掃描時每檔股票塞 3 筆 K 線快取，會把『三大法人、大盤、營收』等小而貴的全市場資料
                 # 擠出去（造成法人資料每隔約 130 檔就被迫重抓一次）。先只淘汰 K 線快取，其他資料盡量保留。
+                # ★ 2026-12-04 SWE #22：先取快照再排序（原本「k in _cache 再讀 _cache[k]」兩步之間別的執行緒可能剛好刪掉 → KeyError）
                 extra = len(_cache) - _CACHE_MAX_ENTRIES
-                ks = sorted((k for k in list(_cache.keys()) if str(k).startswith("ohlcv_")), key=lambda k: _cache[k]["ts"] if k in _cache else 0)[:extra]
+                _ts = lambda kv: (kv[1] or {}).get("ts", 0) if isinstance(kv[1], dict) else 0
+                ks = [k for k, _ in sorted((kv for kv in list(_cache.items()) if str(kv[0]).startswith("ohlcv_")), key=_ts)[:extra]]
                 for k in ks:
                     _cache.pop(k, None)
                 extra = len(_cache) - _CACHE_MAX_ENTRIES
                 if extra > 0:
-                    for k in sorted(list(_cache.keys()), key=lambda k: _cache[k]["ts"] if k in _cache else 0)[:extra]:
+                    for k, _ in sorted(list(_cache.items()), key=_ts)[:extra]:
                         _cache.pop(k, None)
     return data
 

@@ -56,3 +56,27 @@ def test_large_trader_has_date():
              "Top5Buy": "10", "Top5Sell": "5", "Top10Buy": "20", "Top10Sell": "8", "OIOfMarket": "100"}]
     r = taifex.parse_large(rows)
     assert r["date"] == "2026-12-02" and r["top10_net"] == 12
+
+
+def test_backtest_ticker_resolves_otc(monkeypatch):
+    import stock_universe as su2
+    idx = {"6488.TWO": {"code": "6488"}, "2330.TW": {"code": "2330"}}
+    monkeypatch.setattr(su2, "get_stock_info_any", lambda t, include_inactive=False: idx.get(t))
+    assert app_module._bt_ticker("6488") == "6488.TWO"
+    assert app_module._bt_ticker("2330") == "2330.TW"
+    assert app_module._bt_ticker("6488.two") == "6488.TWO"
+
+
+def test_cache_eviction_survives_concurrent_pops(monkeypatch):
+    import data_fetcher as df
+    monkeypatch.setattr(df, "_CACHE_MAX_ENTRIES", 3)
+    monkeypatch.setattr(df, "_cache", {f"ohlcv_{i}": {"data": i, "ts": i} for i in range(5)})
+    df._cache_set("ohlcv_new", 1)
+    assert len(df._cache) <= 3 and "ohlcv_new" in df._cache
+
+
+def test_frontend_small_fixes():
+    s = _html()
+    assert "isNaN(t)?'':new Date(t+8*3600e3)" in s
+    assert "['quote','trend','basic','chips'].includes(p.view)" in s
+    assert "Date.now()-_rk.at<60e3" in s and "_rk.at=Date.now()" in s
