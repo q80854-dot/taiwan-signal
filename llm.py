@@ -233,9 +233,13 @@ def _groq(system: str, user: str, max_tokens: int, timeout: int) -> str | None:
 
 
 # ── Anthropic Claude（付費，用官方 SDK）────────────────
-# 2026-12-03 使用者：「我每個月有 $100 以內的 API 呼叫額度」→ 本月 Claude 花費（依實際 token 用量估算）
-# 到達上限就不再呼叫，報告退回規則版摘要。預設上限 90 美元，留 10 美元給計價誤差與其他用途；
-# 可用環境變數 ANTHROPIC_MONTHLY_BUDGET_USD 調整。
+# 2026-12-03 使用者：「我每個月有 $100 以內的 API 呼叫額度」「11 月 30 號給我，12 月 11 號 $100 就過期了…
+# 過期以後要使用我們自己的 API 的話，你要去偵測，就不要通過，或改使用別的。所以你要去計算我們的使用量。」
+# → 只在贈送額度期間（台北 11/30 起，12/11 00:00 前停用，保守提早不碰到期當天）呼叫 Claude；
+#   期間內累計花費（依實際 token 用量估算）到上限也不呼叫。不呼叫時改試下一家（Groq），都沒有就退回規則版摘要。
+#   預設上限 90 美元，留 10 美元給計價誤差與其他用途。
+#   可用環境變數調整：ANTHROPIC_CREDIT_START、ANTHROPIC_CREDIT_EXPIRES（YYYY-MM-DD，台北日期，當天起停用）、
+#   ANTHROPIC_MONTHLY_BUDGET_USD（額度期間的花費上限）。
 _ANTHROPIC_PRICE_PER_MTOK = {"in": 4.0, "out": 20.0}     # Claude Opus 5.5：輸入 $4、輸出 $20／百萬 token（輸出含思考）
 _ANTHROPIC_CALL_RESERVE_USD = 0.5                         # 單次最壞約 1 萬輸入 + 1.6 萬輸出 ≈ $0.36，再留一點餘裕
 
@@ -247,18 +251,35 @@ def _anthropic_budget_usd() -> float:
         return 90.0
 
 
+def _anthropic_credit_window() -> tuple[str, str]:
+    start = (os.environ.get("ANTHROPIC_CREDIT_START") or "2026-11-30").strip()
+    expires = (os.environ.get("ANTHROPIC_CREDIT_EXPIRES") or "2026-12-11").strip()
+    return start, expires
+
+
+def _taipei_today() -> str:
+    return (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y-%m-%d")
+
+
+def anthropic_credit_active() -> bool:
+    """今天（台北）是否在贈送額度期間內：start ≤ 今天 < expires。"""
+    start, expires = _anthropic_credit_window()
+    return start <= _taipei_today() < expires
+
+
 def anthropic_month_spend() -> float | None:
-    """本月（台北時間）Claude 估算花費（美元）。讀不到用量紀錄回 None。"""
+    """額度期間內（台北日期 start ≤ 日期 < expires）Claude 估算花費（美元）。讀不到用量紀錄回 None。
+    （名稱沿用 month；實際以贈送額度期間計算。）"""
     try:
         from state_store import store
         u = store.get_meta("llm_usage") or {}
     except Exception as e:
         logger.warning(f"讀取 AI 用量失敗：{e}")
         return None
-    month = (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y-%m")
+    start, expires = _anthropic_credit_window()
     tin = tout = 0
     for day, rec in (u.get("by_day") or {}).items():
-        if str(day).startswith(month):
+        if start <= str(day) < expires:
             a = (rec or {}).get("anthropic") or {}
             tin += int(a.get("in") or 0); tout += int(a.get("out") or 0)
     return round(tin / 1e6 * _ANTHROPIC_PRICE_PER_MTOK["in"] + tout / 1e6 * _ANTHROPIC_PRICE_PER_MTOK["out"], 4)
@@ -266,10 +287,15 @@ def anthropic_month_spend() -> float | None:
 
 def _anthropic(system: str, user: str, max_tokens: int, timeout: int) -> str | None:
     """2026-12-03：Gemini 出問題時的第一備援。
-    - 每月花費上限：超過（或讀不到用量紀錄、無法確認）就不呼叫。
+    - 贈送額度到期（台北日期 ≥ ANTHROPIC_CREDIT_EXPIRES）或還沒開始：不呼叫，避免動用自費額度。
+    - 額度期間花費上限：超過（或讀不到用量紀錄、無法確認）就不呼叫。
     - 逾時：SDK 預設 10 分鐘太長（會佔住網站執行緒），改為 max(timeout, 120) 秒、SDK 內建重試 2 次。
     - 輸出長度：Claude Opus 5.5 一律先思考，思考也算在 max_tokens 裡；只給 4000 容易被截斷而整份作廢，
       改為 16000（只按實際用量計費）。"""
+    if not anthropic_credit_active():
+        start, expires = _anthropic_credit_window()
+        logger.warning(f"Claude 贈送額度期間外（{start}～{expires} 前），本次不呼叫")
+        return None
     spent = anthropic_month_spend()
     budget = _anthropic_budget_usd()
     if spent is None or spent + _ANTHROPIC_CALL_RESERVE_USD > budget:

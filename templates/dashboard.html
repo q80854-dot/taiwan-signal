@@ -9046,7 +9046,7 @@ async function loadUsagePanel(){
   const fm=d.finmind||{};
   const fmHtml=`<div class="kv"><span>FinMind 財報額度</span><span>${fm.has_token?'已設 token（'+(fm.hourly_limit_source==='official'?'官方回報上限 ':fm.hourly_limit_source==='official_expired'?'沿用上次官方上限 ':'預設上限 ')+nf(fm.hourly_limit)+' 次/時'+(fm.official_usage&&fm.official_usage.count!=null?'，官方已用 '+nf(fm.official_usage.count)+(fm.official_usage.age_sec!=null?'（'+Math.round(fm.official_usage.age_sec/60)+' 分鐘前查詢）':''):'')+'）':'未設 token（免費上限 '+nf(fm.hourly_limit||300)+' 次/時）'}　剩餘約 <b>${nf(fm.budget_left)}</b> 次</span></div>`
     +(d.memory_rss_mb!=null?`<div class="kv"><span>本進程記憶體 RSS</span><span>${d.memory_rss_mb} MB</span></div>`:'')
-    +(L.claude_budget_usd!=null?`<div class="kv"><span>Claude 本月花費（估算）</span><span>${L.claude_month_usd==null?'—':'約 US$'+Number(L.claude_month_usd).toFixed(2)}／上限 US$${Number(L.claude_budget_usd).toFixed(0)}　<small style="color:var(--t3)">到上限就不再呼叫 Claude，報告改用規則版摘要</small></span></div>`:'')
+    +(L.claude_budget_usd!=null?`<div class="kv"><span>Claude 額度期間花費（估算）</span><span>${L.claude_month_usd==null?'—':'約 US$'+Number(L.claude_month_usd).toFixed(2)}／上限 US$${Number(L.claude_budget_usd).toFixed(0)}　<small style="color:var(--t3)">到上限就不再呼叫 Claude，報告改用規則版摘要</small></span></div>`:'')
     +(L.last?`<div class="kv"><span>最近一次 AI 產生</span><span>${esc2((pvName[L.last.provider]||L.last.provider))}　${esc2(L.last.model||'')}　進 ${nf(L.last.in)}／出 ${nf(L.last.out)} token</span></div>`:'');
   el.innerHTML=`<div class="panel card"><div class="panel-body">${ai}</div></div>`
     +`<div class="panel card" style="margin-top:10px"><div class="panel-body">${fmHtml}</div></div>`

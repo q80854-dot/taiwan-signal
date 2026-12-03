@@ -174,11 +174,96 @@ def job_morning_brief():
 # 盤前報告排 08:35（早於使用者要求的 08:45），盤後排 21:35（晚於 21:30），國定
 # 假日照常產生（國際市場與美股在台股休市日仍有行情，報告仍有價值）。報告內容與
 # 發佈邏輯見 reports.py。
+# 2026-12-03 使用者：「還有沒有其他方式可以替代…特別是我們盤前跟盤後這個很重要」
+# → 準時那一次若所有 AI 都失敗，先照常發佈規則版（數字 100% 來自來源），再重試 AI：
+#   盤前 8、16 分鐘後（9:00 開盤前），盤後 20、40 分鐘後；重試成功就換成 AI 版，仍失敗則保留規則版。
+#   只在有設定 AI 金鑰時重試，不影響掃描。
+# 使用者 12/03：「AI 財報、盤前、盤後的 AI 整理好，到時候可以推播到 TG」
+# → 報告一產生就推給站主 Telegram（只送站主本人）；先推規則版、之後 AI 版補上時再推一次「AI 完整版」。
+_REPORT_AI_RETRY_MIN = {"premarket": (8, 16), "postmarket": (20, 40)}
+_REPORT_LABEL = {"premarket": "盤前", "postmarket": "盤後"}
+
+
+def _push_report_tg(kind: str, rep) -> bool:
+    """把盤前／盤後報告推給站主 Telegram。同一天同一版本（AI／規則）只推一次（跨實例去重）。"""
+    try:
+        if not rep or not rep.get("narrative"):
+            return False
+        import html as _h
+        import telegram_bot
+        from state_store import store
+        chat = str(getattr(telegram_bot, "TELEGRAM_CHAT_ID", "") or "")
+        if not chat or not getattr(telegram_bot, "TELEGRAM_BOT_TOKEN", ""):
+            return False
+        src = rep.get("narrative_source")
+        if not store.claim_notice(f"report_tg:{kind}:{rep.get('date')}:{src}", 2 * 86400):
+            return False
+        label = _REPORT_LABEL.get(kind, kind)
+        tag = "AI 整理" if src == "ai" else "規則版摘要（AI 暫時無法使用，稍後若有 AI 版會再推一次）"
+        head = f"📰 <b>{label}市場報告 {_h.escape(str(rep.get('date') or ''))}</b>\n<i>{_h.escape(tag)}</i>"
+        body = _h.escape(str(rep["narrative"]), quote=False)
+        tail = "\n\n完整數據：taiwan-signal.onrender.com 每日報告頁"
+        # Telegram 單則上限 4096 字；依段落切成多則
+        parts, cur = [], head + "\n\n"
+        for para in body.split("\n"):
+            while len(para) > 3500:
+                parts.append(cur); cur = ""
+                parts.append(para[:3500]); para = para[3500:]
+            if len(cur) + len(para) + 1 > 3500:
+                parts.append(cur); cur = ""
+            cur += para + "\n"
+        parts.append(cur + tail)
+        ok = True
+        for i, t in enumerate([p for p in parts if p.strip()]):
+            ok = telegram_bot.send_message(chat, t) and ok
+        logger.info(f"[報告] {kind} {rep.get('date')}（{src}）已推播站主 Telegram：{'成功' if ok else '部分失敗'}")
+        return ok
+    except Exception as e:
+        logger.warning(f"_push_report_tg({kind}): {e}")
+        return False
+
+
+def _schedule_report_ai_retry(kind: str, rep, attempt: int) -> None:
+    try:
+        import llm
+        if not rep or rep.get("narrative_source") != "rule" or not llm.available():
+            return
+        plan = _REPORT_AI_RETRY_MIN.get(kind, (20, 40))
+        if attempt >= len(plan) or not SCHEDULER_OK:
+            return
+        gap = plan[attempt] - (plan[attempt - 1] if attempt else 0)
+        run_at = datetime.now(TZ_TAIPEI) + timedelta(minutes=gap)
+        scheduler.add_job(_report_ai_retry, "date", run_date=run_at, args=(kind, rep.get("date"), attempt + 1),
+                          id=f"report_ai_retry_{kind}", replace_existing=True, misfire_grace_time=600)
+        logger.info(f"[報告] {kind} 目前為規則版，{run_at:%H:%M} 重試 AI（第 {attempt + 1} 次）")
+    except Exception as e:
+        logger.warning(f"_schedule_report_ai_retry: {e}")
+
+
+def _report_ai_retry(kind: str, date_str, attempt: int) -> None:
+    try:
+        import reports
+        cur = reports.get_report(kind, date=date_str) if date_str else None
+        if not cur or cur.get("narrative_source") != "rule":
+            return                                    # 已經是 AI 版（或日期已換），不重做
+        if datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d") != date_str:
+            return
+        rep = reports.build_report(kind)
+        logger.info(f"[報告] {kind} AI 重試第 {attempt} 次：{(rep or {}).get('narrative_source')}")
+        if (rep or {}).get("narrative_source") == "ai":
+            _push_report_tg(kind, rep)
+        _schedule_report_ai_retry(kind, rep, attempt)
+    except Exception as e:
+        logger.warning(f"_report_ai_retry({kind}): {e}")
+
+
 def job_premarket_report():
     logger.info("⏰ 盤前市場報告")
     try:
         import reports
-        reports.build_report("premarket")
+        rep = reports.build_report("premarket")
+        _push_report_tg("premarket", rep)
+        _schedule_report_ai_retry("premarket", rep, 0)
     except Exception as e:
         logger.error(f"job_premarket_report: {e}", exc_info=True)
         _job_failed("job_premarket_report", e)
@@ -187,7 +272,9 @@ def job_postmarket_report():
     logger.info("⏰ 盤後市場報告")
     try:
         import reports
-        reports.build_report("postmarket")
+        rep = reports.build_report("postmarket")
+        _push_report_tg("postmarket", rep)
+        _schedule_report_ai_retry("postmarket", rep, 0)
     except Exception as e:
         logger.error(f"job_postmarket_report: {e}", exc_info=True)
         _job_failed("job_postmarket_report", e)
@@ -209,7 +296,9 @@ def job_report_boot_catchup():
             if raw:
                 continue
             logger.info(f"⏰ 報告補發：{kind}（{today} 排程時間已過但尚無報告）")
-            reports.build_report(kind)
+            rep = reports.build_report(kind)
+            _push_report_tg(kind, rep)
+            _schedule_report_ai_retry(kind, rep, 0)
     except Exception as e:
         logger.error(f"job_report_boot_catchup: {e}", exc_info=True)
         _job_failed("job_report_boot_catchup", e)
