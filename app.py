@@ -3529,14 +3529,12 @@ def api_market_inst_flow():
         try:
             from state_store import store
             days = store.get_market_inst_flow(limit=60)   # 新到舊
+            # 2026-12-03（第三方複測 M1）：累積不足 n 個交易日、或中間缺一天時，「n 日合計」留空，
+            # 不把 2 天的加總標成 5 日；沒有資料時單日也留空，不寫成 0 張（與研究頁同一規則）
             def _sum(key, n):
-                return sum(d[key] for d in days[:n]) if days else 0
-            headline = {
-                "foreign": {"d1": days[0]["foreign"] if days else 0, "sum5": _sum("foreign", 5), "sum20": _sum("foreign", 20)},
-                "trust":   {"d1": days[0]["trust"] if days else 0,   "sum5": _sum("trust", 5),   "sum20": _sum("trust", 20)},
-                "dealer":  {"d1": days[0]["dealer"] if days else 0,  "sum5": _sum("dealer", 5),  "sum20": _sum("dealer", 20)},
-                "total":   {"d1": days[0]["total"] if days else 0,   "sum5": _sum("total", 5),   "sum20": _sum("total", 20)},
-            }
+                return _inst_window_sum(days, n, key)
+            headline = {k: {"d1": days[0][k] if days else None, "sum5": _sum(k, 5), "sum20": _sum(k, 20)}
+                        for k in ("foreign", "trust", "dealer", "total")}
             # 官方 BFI82U 三大法人買賣金額（最新一日，金額口徑；與上方張數並列顯示，供規模對照）
             foreign_amt = None
             try:
