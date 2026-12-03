@@ -3824,7 +3824,7 @@ def api_market_inst_flow():
             return jsonify(_c["v"])
         try:
             from state_store import store
-            days = store.get_market_inst_flow(limit=60)   # 新到舊
+            days = _inst_flow_mark_partial(store.get_market_inst_flow(limit=60))   # 新到舊
             # 2026-12-03（第三方複測 M1）：累積不足 n 個交易日、或中間缺一天時，「n 日合計」留空，
             # 不把 2 天的加總標成 5 日；沒有資料時單日也留空，不寫成 0 張（與研究頁同一規則）
             def _sum(key, n):
@@ -4798,6 +4798,27 @@ def _peers_block(code, sec):
                               "pb": (vm.get(x.get("code")) or {}).get("pb"), "self": x.get("code") == code,
                               "other_time": not _pk or (x.get("quote_date"), quote_phase(x)) != _pk}
                              for x in top]}
+
+
+def _inst_flow_mark_partial(days):
+    """2026-12-03（會員頁查證）：某交易日只存到部分個股時（例如官方全市場檔尚未寫入、只有零星個股先寫進來），
+    把那幾檔加總當成「全市場」會與官方金額口徑嚴重矛盾（實例：外資 −656 張 vs 官方外資買超 +343.8 億）。
+    規則：以近 10 個交易日個股數的中位數為基準，當日個股數 < 90% 者標記 partial，四個數值改為 None
+    （畫面顯示「—」、n 日合計自動不計），保留 n 供說明。不推估、不補值。"""
+    try:
+        ns = sorted(int(d.get("n") or 0) for d in days[:11] if int(d.get("n") or 0) > 0)
+        if len(ns) < 3:
+            return days
+        med = ns[len(ns) // 2]
+        out = []
+        for d in days:
+            n = int(d.get("n") or 0)
+            if n < 0.9 * med:
+                d = dict(d, foreign=None, trust=None, dealer=None, total=None, partial=True, n_expected=med)
+            out.append(d)
+        return out
+    except Exception:
+        return days
 
 
 def _inst_window_sum(seq, n, k):
