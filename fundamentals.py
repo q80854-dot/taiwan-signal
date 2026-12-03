@@ -1150,15 +1150,22 @@ def _income_rows(url: str, tries: int = 1):
                 if isinstance(rows, list) and rows and isinstance(rows[0], dict):
                     rows = [{_TPEX_KEYMAP.get(k, k): v for k, v in row.items()} for row in rows]
                     if not any(str(row.get("公司代號") or "").strip() for row in rows):
-                        # ★ 2026-12-04：官方只回一列空白佔位（例：上櫃沒有金控／銀行／保險公司）＝這一類本來就沒有公司，
-                        # 不是抓取失敗；記下來讓呼叫端不當失敗重試（原本每 2 分鐘重打 5 個端點、每小時告警）
-                        _income_none[url] = time.time()
-                        return []
+                        # ★ 2026-12-04：櫃買中心只回空白佔位列（代號欄位存在但是空的；例：上櫃沒有金控／銀行／保險公司）
+                        # ＝這一類本來就沒有公司，不是抓取失敗；記下來讓呼叫端不當失敗重試（原本每 2 分鐘重打 5 個端點、每小時告警）。
+                        # 只認上櫃端點、且每列都有代號欄位；上市端點或欄位名稱變了（可能是錯誤訊息或改版）一律當失敗
+                        if "_O_" in url and all("公司代號" in row for row in rows):
+                            _income_none[url] = time.time()
+                            return []
+                        _income_none.pop(url, None)
+                        logger.warning(f"income {url.rsplit('/', 1)[-1]}: 回應沒有任何公司代號，當抓取失敗")
+                        return None
                     _income_none.pop(url, None)
                     return rows
             else:
+                _income_none.pop(url, None)
                 logger.warning(f"income {url.rsplit('/', 1)[-1]}: HTTP {r.status_code}")
         except Exception as e:
+            _income_none.pop(url, None)
             logger.warning(f"income {url.rsplit('/', 1)[-1]} 第 {i + 1} 次：{type(e).__name__}")
         if i + 1 < tries:
             time.sleep(_RETRY_SLEEP * (i + 1))
@@ -1447,10 +1454,10 @@ def _pq_parts_fetch(key: str, fns, call, market: str = "L"):
             d = {}
         if d:
             parts[fn.__name__] = d
-        elif _pq_none(fn, market):
-            # 官方回「這一類沒有公司」：算成功、不重試、不告警。之前有過公司的那一類（可能是官方更新中暫時清空）
-            # 保守沿用上次資料，不把整類清掉
-            parts[fn.__name__] = old.get(fn.__name__) or {}
+        elif _pq_none(fn, market) and not old.get(fn.__name__):
+            # 官方回「這一類沒有公司」、且這一類從來沒有過資料：算成功（空）、不重試、不告警。
+            # 之前有過公司的那一類突然變空（可能是官方更新中暫時清空）→ 照舊當失敗：沿用上次資料並 2 分鐘後重試
+            parts[fn.__name__] = {}
         else:
             failed.append(fn.__name__)
             if old.get(fn.__name__):

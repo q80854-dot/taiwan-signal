@@ -285,7 +285,11 @@ def get_taifex(force: bool = False) -> Dict:
             # 先回上一次的資料（帶原本的資料日期，前端照實顯示日期），背景只開一條更新；排程與輪詢用 force=True 照舊同步抓
             if not _refreshing["on"]:
                 _refreshing["on"] = True
-                threading.Thread(target=_bg_refresh, name="taifex-refresh", daemon=True).start()
+                try:
+                    threading.Thread(target=_bg_refresh, name="taifex-refresh", daemon=True).start()
+                except Exception as e:                 # 開不了執行緒：不讓旗標卡住，下次請求再試；本次照樣回舊資料
+                    _refreshing["on"] = False
+                    logger.warning(f"taifex 背景更新無法啟動: {e}")
             return _cache["v"]
     v = merge_keep_last(fetch_taifex(), _cache["v"])
     v = apply_finmind(v)

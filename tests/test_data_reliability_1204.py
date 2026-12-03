@@ -282,8 +282,25 @@ def test_income_placeholder_keeps_previous_category(monkeypatch):
     monkeypatch.setattr(F, "_income_none", {F._income_url("fh", "L"): time.time()})
     F._cache["pq_parts_test"] = {"data": {"_fetch_twse_income_statement_fh": {"2881": {"x": 1}}}, "ts": 0}
     parts, failed = F._pq_parts_fetch("pq_parts_test", (F._fetch_twse_income_statement_fh,), lambda fn: {}, market="L")
-    assert failed == [] and parts["_fetch_twse_income_statement_fh"] == {"2881": {"x": 1}}
+    # 之前有過公司的類別突然變空：照舊當失敗（沿用上次資料、會重試）
+    assert failed == ["_fetch_twse_income_statement_fh"] and parts["_fetch_twse_income_statement_fh"] == {"2881": {"x": 1}}
     F._cache.pop("pq_parts_test", None)
+
+
+def test_income_placeholder_only_for_otc_shape(monkeypatch):
+    import fundamentals as F
+    monkeypatch.setattr(F, "_income_none", {})
+    ph = [{"SecuritiesCompanyCode": "", "CompanyName": "", "Year": ""}]
+    monkeypatch.setattr(F.requests, "get", lambda *a, **k: _Resp(ph))
+    assert F._income_rows(F._income_url("fh", "O")) == []                  # 上櫃空白佔位：沒有公司
+    assert F._income_url("fh", "O") in F._income_none
+    assert F._income_rows(F._income_url("fh", "L")) is None                # 上市同樣形狀：當失敗
+    assert F._income_url("fh", "L") not in F._income_none
+    monkeypatch.setattr(F.requests, "get", lambda *a, **k: _Resp([{"message": "error"}]))
+    assert F._income_rows(F._income_url("ins", "O")) is None               # 欄位對不上（錯誤訊息／改版）：當失敗
+    monkeypatch.setattr(F.requests, "get", lambda *a, **k: _Resp([], code=500))
+    assert F._income_rows(F._income_url("fh", "O")) is None                # 之後抓失敗：清掉「沒有公司」標記
+    assert F._income_url("fh", "O") not in F._income_none
 
 
 def test_taifex_stale_cache_returns_immediately_and_refreshes_once(monkeypatch):
