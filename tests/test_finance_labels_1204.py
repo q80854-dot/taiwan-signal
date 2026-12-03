@@ -160,3 +160,9 @@ def test_pill_selects_have_no_inner_border():
     """設計觀察員 #15：膠囊裡的下拉選單不再被全域 .content select 規則加上第二圈框。"""
     assert ".content .k6-sel select,.content .r-sel select{border:0!important;background-color:transparent!important" in HTML
     assert ".content .k6-sel select{height:34px}" in HTML
+
+
+def test_desktop_top_bar_does_not_repeat_page_title():
+    """設計觀察員 #10：桌機（≥1024）有頁首大標時，頂列頁名與空的左區塊隱藏；手機與無頁首的頁不受影響。"""
+    assert ("@media(min-width:1024px){html[data-theme]:not(.force-mobile) body:has(#phd:not([hidden])) #page-title{display:none!important}"
+            "html[data-theme]:not(.force-mobile) body:has(#phd:not([hidden])) .top-l{display:none}}") in HTML
