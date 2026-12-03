@@ -1,4 +1,5 @@
 """2026-12-04 財經觀察員 #6 #10 #13 #18 #20：標籤、單位與日期照實寫（只改顯示文字，不動分數與門檻）。"""
+import os
 import re
 
 HTML = open("templates/dashboard.html", encoding="utf-8").read()
@@ -204,3 +205,14 @@ def test_signal_mini_chart_tags_are_html_and_spaced():
 def test_watchlist_warn_uses_text_glyph():
     """設計觀察員 #12：自選股警示框不用彩色表情符號，改文字樣式 ⚠（U+FE0E）。"""
     assert "<b>⚠︎ 警示中（${it.length} 檔）</b>" in HTML
+
+
+def test_firstlook_p2_wording_1204():
+    # 外行人首測 P2 #21／#25／#30：會員頁不出現裸資料集代號、到價提醒不用彩色表情、夏普值用詞一致
+    assert "x9Kpi('Sharpe'" not in HTML and "x9Kpi('夏普值'" in HTML
+    assert "今日已到 ✅" not in HTML and "今日已破 ⚠️" not in HTML
+    assert "提醒價離目前股價" in HTML
+    assert "TWSE T86、BFI82U、MI_MARGN" not in HTML
+    assert "證交所 T86（僅上市）" not in HTML
+    src = open(os.path.join(os.path.dirname(__file__), "..", "app.py"), encoding="utf-8").read()
+    assert "MI_5MINS_HIST（加權指數每日開高低收）" not in src

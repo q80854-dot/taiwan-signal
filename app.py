@@ -3662,7 +3662,7 @@ def api_index_history():
         _mm = _df._index_missing_months(pts, max(1, min(months, 24))) if pts else []   # 由同一份序列算，不會配錯
         return jsonify({"ok": bool(pts), "months": max(1, min(months, 24)),
                         "missing_months": [f"{m[:4]}-{m[4:]}" for m in _mm],     # 官方暫時查不到的月份（前端斷線並註明）
-                        "source": "臺灣證券交易所 MI_5MINS_HIST（加權指數每日開高低收）、FMTQIK（成交金額）",
+                        "source": "臺灣證券交易所（加權指數每日開高低收、市場成交金額）",
                         "series": [{"d": d, "o": o, "h": h, "l": l, "c": c, "v": val.get(d)} for d, o, h, l, c in pts]})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e), "series": []}), 500
