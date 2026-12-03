@@ -1773,10 +1773,12 @@ html[data-theme] .c7-board .c7-col.today{background:color-mix(in srgb,var(--acc)
 html[data-theme] .c7-board .c7-h{box-shadow:none!important;background:transparent;border-radius:0;margin:0 -10px 4px;padding:14px 14px 12px;border-bottom:1px solid var(--line)}
 html[data-theme] .c7-board .c7-h.today{background:var(--acc-soft);color:var(--acc);border-bottom-color:var(--acc)}
 html[data-theme] .c7-board .c7-h.wk{box-shadow:none}
-html[data-theme] .c7-board .c7-ev{box-shadow:none;border:1px solid var(--line);border-left:3px solid var(--cc,var(--line2));border-radius:10px;padding:10px}
-html[data-theme] .c7-board .c7-ev.hi{box-shadow:none;border-color:var(--ink);border-left-color:var(--cc,var(--ink))}
+/* 2026-12-04 設計觀察員 #17：類別色改用 inset 陰影，順著圓角，不再是圓角卡上的硬直條 */
+html[data-theme] .c7-board .c7-ev{box-shadow:inset 3px 0 0 var(--cc,var(--line2));border:1px solid var(--line);border-radius:10px;padding:10px 10px 10px 12px}
+html[data-theme] .c7-board .c7-ev.hi{box-shadow:inset 3px 0 0 var(--cc,var(--ink));border-color:var(--ink)}
 html[data-theme] .c7-board .c7-ev.mine{background:var(--acc-soft)}
-html[data-theme] .c7-list .c7-ev{border-left:3px solid var(--cc,var(--line2))}
+html[data-theme] .c7-list .c7-ev{box-shadow:inset 3px 0 0 var(--cc,var(--line2)),var(--card-sh)}
+html[data-theme] .c7-list .c7-ev.hi{box-shadow:inset 3px 0 0 var(--cc,var(--line2)),inset 0 0 0 1.5px var(--ink)}
 .c7-none{padding:10px 2px;font-size:12px;color:var(--t3);text-align:center;border:1px dashed var(--line2);border-radius:10px}
 .c9-mg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center}
 .c9-mg>b{font:500 11px/24px var(--sans);color:var(--t3)}
@@ -1830,7 +1832,7 @@ html[data-theme] .c9-focus{flex-basis:100%;display:grid!important;grid-template-
 .c9-dh.today{background:var(--acc-soft);color:var(--acc);border-bottom-color:var(--acc)}
 .c9-dh.today span,.c9-dh.today em{color:var(--acc)}
 .c9-de{display:flex;flex-direction:column;gap:8px;padding:10px}
-.c9-de .c7-ev{box-shadow:none;border:1px solid var(--line);border-left:3px solid var(--cc,var(--line2));border-radius:12px}
+.c9-de .c7-ev{box-shadow:inset 3px 0 0 var(--cc,var(--line2));border:1px solid var(--line);border-radius:12px}
 @media(max-width:900px){html[data-theme] .c9-focus{grid-template-columns:repeat(2,minmax(0,1fr))}.c9-focus>div:nth-child(3){border-left:0}.c9-focus>div:nth-child(n+3){border-top:1px solid var(--line)}}
 
 /* v9：每日報告頁首、休市標示、近期關注 */
@@ -1968,7 +1970,7 @@ html[data-theme] .c7-board .c7-grid{min-width:880px;grid-template-columns:repeat
 html[data-theme] .c7-board .c7-col{padding-top:0;padding-bottom:16px}
 html[data-theme] .c7-board .c7-h span{display:inline-flex;align-items:center}
 html[data-theme] .c7-board .c7-ev{transition:box-shadow .15s,transform .15s}
-html[data-theme] .c7-board .c7-ev:hover{box-shadow:0 6px 18px rgba(17,17,19,.08);transform:translateY(-1px)}
+html[data-theme] .c7-board .c7-ev:hover{box-shadow:inset 3px 0 0 var(--cc,var(--line2)),0 6px 18px rgba(17,17,19,.08);transform:translateY(-1px)}
 .c7-none{border-style:dashed;opacity:.8}
 </style>
 <style id="role-guard">html:not(.is-owner) .own-only{display:none!important}</style>
