@@ -55,6 +55,21 @@ _OPTIONAL_HOSTS = {
 }
 
 
+# ★ 2026-12-03：只在盤中才會用到的來源（證交所 MIS 即時報價）。收盤後證交所常直接拒絕連線（限流），
+# 但收盤後的訊號、風控、掃描都不依賴它（當日定案日 K 於 13:40／14:10 另存），因此非交易時段連不上
+# 只標「留意」，不發紅色「異常」；交易時段（週一至週五 08:45～14:15）連不上照舊標 fail。
+_SESSION_ONLY_HOSTS = {"mis.twse.com.tw"}
+
+
+def _in_trading_window(now=None) -> bool:
+    from datetime import datetime, timezone, timedelta
+    t = now or datetime.now(timezone(timedelta(hours=8)))
+    if t.weekday() >= 5:
+        return False
+    hm = t.hour * 60 + t.minute
+    return 8 * 60 + 45 <= hm <= 14 * 60 + 15
+
+
 # ★ 2026-12-01：付費方案才有、免費方案固定回 402 的來源（已有免費備援，屬預期狀態）。
 # 面板照常顯示「額度達上限」，但不列入健檢留意、不發 Telegram。
 _PLAN_LIMITED_HOSTS = {"financialmodelingprep.com"}   # 財經日曆，改用 FRED（見 econ_calendar）
@@ -279,22 +294,28 @@ def summary():
     if c["down"]:
         down_src = [r for r in snap["sources"] if r["state"] == "down"]
         crit = [r for r in down_src if r["host"] not in _OPTIONAL_HOSTS and r["host"] not in _BACKUP_HOSTS]
+        off = [] if _in_trading_window() else [r for r in crit if r["host"] in _SESSION_ONLY_HOSTS]
+        crit = [r for r in crit if r not in off]
+        off_note = (f"；{'、'.join(r['name'] for r in off)}連線異常，但目前非交易時段（盤中報價與到價檢查此時不運作，"
+                    f"不影響訊號與風控；開盤時段仍異常會改發異常告警）" if off else "")
         opt = [r for r in down_src if r["host"] in _OPTIONAL_HOSTS]
         bak = [r for r in down_src if r["host"] in _BACKUP_HOSTS]
+        if off and not crit and not bak and not opt:
+            return "warn", (f"{off_note.lstrip('；')}（共監測 {total} 個來源）")
         if bak and not crit:
             # 只有備用主機連不上：主站正常時不影響資料，標留意（不發紅燈），提醒「主站故障時將沒有這層備援」
             return "warn", (f"證交所備用主機連線異常（主站正常，目前資料不受影響；主站故障時將少一層備援）"
-                            f"（共監測 {total} 個來源）")
+                            f"（共監測 {total} 個來源）{off_note}")
         if crit:
             names = [r["name"] for r in crit][:4]
             extra = (f"；另有 {len(opt)} 個非關鍵 AI 報告來源連線異常（報告自動退回規則式，不影響訊號）"
                      if opt else "")
-            return "fail", (f"{len(crit)} 個來源連線異常：{'、'.join(names)}（共監測 {total} 個來源）{extra}\n"
+            return "fail", (f"{len(crit)} 個來源連線異常：{'、'.join(names)}（共監測 {total} 個來源）{extra}{off_note}\n"
                             + "\n".join(_detail_lines(crit[:4])))
         # 只有「可選的 AI 報告來源」連不上 → 不發紅燈，標留意即可（報告自動退回規則式）
         names = [r["name"] for r in opt][:4]
         return "warn", (f"{len(opt)} 個非關鍵 AI 報告來源連線異常：{'、'.join(names)}"
-                        f"（報告已自動退回規則式，不影響訊號與風控；共監測 {total} 個來源）")
+                        f"（報告已自動退回規則式，不影響訊號與風控；共監測 {total} 個來源）{off_note}")
     lim_src = [r for r in snap["sources"] if r["state"] == "limited" and r["host"] not in _PLAN_LIMITED_HOSTS]
     if lim_src:
         lims = [r["name"] for r in lim_src][:4]

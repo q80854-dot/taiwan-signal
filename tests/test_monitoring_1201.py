@@ -235,6 +235,7 @@ def test_source_failure_alert_explains_impact_and_handling(monkeypatch):
     """12/02 使用者要求：異常通知要能讓人即時判斷——影響什麼、系統已做什麼、需不需要人處理。"""
     import source_health as sh
     monkeypatch.setattr(sh, "_hosts", {})
+    monkeypatch.setattr(sh, "_in_trading_window", lambda now=None: True)   # 交易時段：MIS 異常照舊發紅色告警
     for _ in range(5):
         sh.record("https://mis.twse.com.tw/stock/api/getStockInfo.jsp", False, 100,
                   err="RemoteDisconnected('Remote end closed connection without response')")
@@ -244,3 +245,25 @@ def test_source_failure_alert_explains_impact_and_handling(monkeypatch):
     # 2026-12-03：通知只寫原因類別，不帶原始例外字串（原始字串留在站主診斷頁）
     assert "最後成功 本次啟動後從未成功" in msg and "連線被對方中斷" in msg and "RemoteDisconnected" not in msg
     assert "影響：盤中即時報價" in msg and "系統已處置：" in msg and "富果" in msg and "需要你處理嗎：" in msg
+
+
+def test_mis_down_off_hours_is_warn_not_fail(monkeypatch):
+    """2026-12-03 使用者回報：收盤後 MIS 被證交所拒絕連線，健檢發紅色「異常」。收盤後訊號與風控不用 MIS，降為留意。"""
+    import source_health as sh
+    from datetime import datetime, timezone, timedelta
+    tpe = timezone(timedelta(hours=8))
+    assert sh._in_trading_window(datetime(2026, 12, 3, 10, 0, tzinfo=tpe))
+    assert not sh._in_trading_window(datetime(2026, 12, 3, 16, 17, tzinfo=tpe))
+    assert not sh._in_trading_window(datetime(2026, 12, 5, 10, 0, tzinfo=tpe))      # 週六
+    monkeypatch.setattr(sh, "_hosts", {})
+    monkeypatch.setattr(sh, "_in_trading_window", lambda now=None: False)
+    for _ in range(5):
+        sh.record("https://mis.twse.com.tw/stock/api/getStockInfo.jsp", False, 100, err="RemoteDisconnected")
+        sh.record("https://openapi.twse.com.tw/v1/x", True, 100, code=200)
+    level, msg = sh.summary()
+    assert level == "warn" and "非交易時段" in msg and "證交所 MIS 即時報價" in msg
+    # 其他關鍵來源同時異常：照舊 fail，並附註 MIS 屬盤後
+    for _ in range(5):
+        sh.record("https://mops.twse.com.tw/x", False, 100, err="timeout")
+    level, msg = sh.summary()
+    assert level == "fail" and "非交易時段" in msg
