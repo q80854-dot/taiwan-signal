@@ -78,6 +78,7 @@
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
 | 2026-12-03 | SEC-1203-INTERNALS | 隱私稽核（使用者：系統有什麼問題只有站主看得到）：未登入者的站外心跳只回 ok 與 HTTP 狀態碼（細節給站主或帶 HEARTBEAT_TOKEN 的監測）；公開研究快照清單不列失敗列與錯誤字串；會員拿不到即時報價來源健康／斷路器計數、FinMind 剩餘額度、掃描比對樣本、原始錯誤字串（改成一句通用說明）、站主實際成交價；說明文字不再指向會員打不開的站主頁；自選股與到價提醒的刪除改用 body，代號不進存取紀錄。 | 使用者 12/03 指示 | revert 該 commit |
+| 2026-12-03 | STRAT-1203-REGIMEGAP | 大盤中期趨勢資料不全時不發新的做多（影子記 gate_regime_missing_long），站主收到提醒。不改門檻與權重，config_hash 不變。 | 使用者 12/03（DECISION_LOG） | `config.LONG_BLOCK_WHEN_REGIME_MISSING = False` |
 | 2026-12-03 | STRAT-1203-FALLBACK | 08:55 備援定案只用真的有跑完的掃描，不再把 06:00 名單重複當成一次 08:20 掃描。不改門檻與權重，config_hash 不變。 | 使用者 12/03（DECISION_LOG） | revert 該 commit |
 | 2026-12-03 | STRAT-1203-UNFILLED | 正式結算：進場當日鎖漲／跌停、開盤已越過目標 1 或已穿過停損 → 記「未成交」（unresolved／unfilled），不計績效；與回測同規則。不改選股、門檻與權重，config_hash 不變。 | 使用者 12/03（DECISION_LOG） | revert 該 commit；已標未成交的訊號可用 `UPDATE signals SET status='active', result='pending' WHERE result='unfilled'` 還原，下次結算重算 |
 | 2026-12-03 | DATA-1203-TPEDATE | 日期一律以臺北時間計算（使用者 12/03 指示「日期不要用 UTC」）：重啟時還原「最近訊號日」、持倉持有天數的起算日、驗證頁訊號日期、績效曲線日期、掃描紀錄日期、市場通知「資料是否過期」、盤中提醒與熔斷通知的「今天」、回測區間、前端個股訊號日與回測完成日，原本用 UTC 會在臺北 00:00–08:00 差一天。不改選股與結算規則，config_hash 不變。 | 使用者 12/03 指示 | revert 該 commit |

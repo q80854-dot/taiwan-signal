@@ -11,7 +11,7 @@ from config import (
     COMMISSION_RATE, TAX_RATE_SELL, SHARES_PER_LOT, MIN_COMMISSION,
     MAX_RISK_PER_TRADE, ENABLE_SHORT_SIGNALS, SHORT_EXECUTABLE,
     SHORT_SIGNAL_THRESH, SHORT_MAX_SENTIMENT, SHORT_REQUIRE_WEEKLY_BEARISH,
-    LONG_SIGNAL_THRESH, LONG_REQUIRE_WEEKLY_BULLISH, LONG_BLOCK_IN_BEARISH_REGIME,
+    LONG_SIGNAL_THRESH, LONG_REQUIRE_WEEKLY_BULLISH, LONG_BLOCK_IN_BEARISH_REGIME, LONG_BLOCK_WHEN_REGIME_MISSING,
     EVENT_MATERIAL_NEWS_PENALTY, EVENT_EXDIV_BLOCK_DAYS,
 )
 
@@ -488,6 +488,10 @@ def generate_signal_tw(ticker, stock_info, tf_data, market_overview, inst_data=N
         if (direction=="buy" and _long_block is None and LONG_BLOCK_IN_BEARISH_REGIME
                 and (market_overview.get("regime") or {}).get("trend") == "bearish"):
             _long_block = "gate_bearish_long"
+        # ★ 2026-12-03 使用者核准（STRAT-1203-REGIMEGAP）：大盤趨勢資料不全時先擋新的做多（fail-closed）。
+        if (direction=="buy" and _long_block is None and LONG_BLOCK_WHEN_REGIME_MISSING
+                and not (market_overview.get("regime") or {}).get("available")):
+            _long_block = "gate_regime_missing_long"
         if direction=="sell":
             # --- Layer 1: Market Regime Gate -------------------------------
             regime = market_overview.get("regime", {})

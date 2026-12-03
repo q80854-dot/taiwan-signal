@@ -175,3 +175,16 @@ def test_bearish_regime_blocks_new_long_but_records_hypothetical(monkeypatch):
     src = open(se.__file__, encoding="utf-8").read()
     i = src.index('_long_block = "gate_bearish_long"')
     assert "_long_block is None" in src[i - 300:i] and '.get("trend") == "bearish"' in src[i - 300:i]
+
+
+# ── 2026-12-03 使用者核准：大盤趨勢資料不全時先擋新的做多（STRAT-1203-REGIMEGAP） ──
+def test_missing_regime_blocks_new_long_but_tracked(monkeypatch):
+    assert config.LONG_BLOCK_WHEN_REGIME_MISSING is True
+    assert "LONG_BLOCK_WHEN_REGIME_MISSING" not in sv._TRACKED and sv.config_hash().startswith("f233cd85a876")
+    assert "gate_regime_missing_long" in shadow.REASONS
+    for reg in ({"available": False, "trend": "unknown"}, None):
+        sig, calls = _run(monkeypatch, "buy", 80, "bullish", regime=reg)
+        assert sig is None and [c[0] for c in calls] == ["gate_regime_missing_long"]
+        assert calls[0][1] is not None                               # 走完其餘關卡才記（影子可驗證）
+    sig, calls = _run(monkeypatch, "buy", 80, "bullish")             # 資料齊全照常發
+    assert sig and calls == []

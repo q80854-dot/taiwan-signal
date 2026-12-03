@@ -2009,6 +2009,22 @@ class TWScanEngine:
                     logger.warning(f"VIX 告警送出失敗：{_e}")
         elif status == "caution":
             logger.warning(f"大盤偏弱 {twii_chg:.1f}%，提高門檻")
+        # ★ 2026-12-03（STRAT-1203-REGIMEGAP）：大盤中期趨勢資料不全時新的做多會被擋（signal_engine）；
+        # 告訴站主（Telegram 只給站主，3 小時最多一次），以免誤以為策略沒找到機會。
+        try:
+            from config import LONG_BLOCK_WHEN_REGIME_MISSING as _blk
+        except Exception:
+            _blk = False
+        if _blk and status not in ("stop", "data_error") and not (market_overview.get("regime") or {}).get("available"):
+            logger.warning("大盤中期趨勢資料不全，本次不發新的做多（fail-closed）")
+            try:
+                from state_store import store as _st
+                if _st.claim_notice("alert:regime_missing", 3 * 3600):
+                    from telegram_bot import send_alert
+                    send_alert("大盤中期趨勢資料（加權指數 20／60 日均線）這次取不到，依使用者 12/03 核准的規則，"
+                               "本次不發新的做多訊號；既有部位照常追蹤。資料恢復後下次掃描自動恢復。", level="warning")
+            except Exception as _e:
+                logger.warning(f"大盤趨勢缺資料告警送出失敗：{_e}")
         # ★ 新增：2026-09-16——B1財報密集期保護（見 config.py is_earnings_season()
         # 註解）。跟大盤 caution 的門檻提升「取較大值、不相加」——過去
         # THRESH["min_score"] += 5 曾經造成永久疊加的重大bug（見上方模組層級
