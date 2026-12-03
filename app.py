@@ -4134,7 +4134,7 @@ _RPT_BUILD_SEM = threading.BoundedSemaphore(2)   # 2026-12-03 資安稽核：同
 
 def _report_build_quota(per_ip: int = 6, total: int = 60, per_member: int = 6) -> bool:
     """每小時：每個來源 IP 6 份、每位會員 6 份（2026-12-03 資安稽核：多開 IP 就能用光全站額度 → 再加會員別上限）、
-    全站 60 份。站主不受個人上限限制（仍計入全站總量）。"""
+    全站 60 份。站主只受 IP 與全站上限（與原本相同），不受會員別上限。"""
     import time as _t
     try:
         import protect
@@ -4147,19 +4147,19 @@ def _report_build_quota(per_ip: int = 6, total: int = 60, per_member: int = 6) -
         sub = (members.current_member() or {}).get("sub") or ""
     except Exception:
         pass
-    keys = [] if owner else ["ip:" + ip] + (["sub:" + sub] if sub else [])
+    keys = ["ip:" + ip] + (["sub:" + sub] if (sub and not owner) else [])
     now = _t.time()
     with _RPT_LOCK:
         for k in list(_RPT_BUILDS):
             _RPT_BUILDS[k] = [x for x in _RPT_BUILDS[k] if now - x < 3600]
             if not _RPT_BUILDS[k]:
                 _RPT_BUILDS.pop(k)
-        if sum(len(v) for k, v in _RPT_BUILDS.items() if k.startswith("ip:") or k == "owner") >= total:
+        if sum(len(v) for k, v in _RPT_BUILDS.items() if k.startswith("ip:")) >= total:
             return False
         for k in keys:
             if len(_RPT_BUILDS.get(k, [])) >= (per_member if k.startswith("sub:") else per_ip):
                 return False
-        for k in (keys or ["owner"]):
+        for k in keys:
             _RPT_BUILDS.setdefault(k, []).append(now)
         return True
 

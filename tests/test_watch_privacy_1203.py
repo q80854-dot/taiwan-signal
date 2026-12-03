@@ -330,9 +330,8 @@ def test_source_health_hides_telegram_from_members(cl, monkeypatch):
             "counts": {"ok": 1, "warn": 1, "down": 0, "limited": 0, "unknown": 0}}
     monkeypatch.setattr(source_health, "snapshot", lambda: snap)
     _member(cl)
-    j = cl.get("/api/source_health", headers=H).get_json()
-    assert [r["host"] for r in j["sources"]] == ["mis.twse.com.tw"]
-    assert j["counts"]["ok"] == 0 and j["counts"]["warn"] == 1
+    # 2026-12-03 上線前隱私稽核：資料來源連線狀態整個改為站主專屬（原本只濾掉 Telegram 一列）
+    assert cl.get("/api/source_health", headers=H).status_code == 403
     _owner(cl)
     j = cl.get("/api/source_health", headers=H).get_json()
     assert {r["host"] for r in j["sources"]} == {"api.telegram.org", "mis.twse.com.tw"}
