@@ -134,6 +134,9 @@ def test_verify_id_token(cl):
     assert members.verify_id_token(_idt(dict(ok, iss="evil.com")), "n1") is None
     assert members.verify_id_token(_idt(ok), "wrong") is None
     assert members.verify_id_token(_idt(dict(ok, email_verified=False)), "n1") is None
+    no_ev = {k: v for k, v in ok.items() if k != "email_verified"}
+    assert members.verify_id_token(_idt(no_ev), "n1") is None            # 2026-12-03：欄位缺少也不放行
+    assert members.verify_id_token(_idt(dict(ok, email_verified="true")), "n1")["sub"] == "123"
 
 
 def test_cookie_tamper_and_callback_state(cl):

@@ -12,7 +12,7 @@ def _patch_push(monkeypatch, send_ok=True, broadcast_n=1, admin=("A1",)):
     monkeypatch.setattr(tb, "broadcast", lambda text, tier="free": broadcast_n)
     monkeypatch.setattr(tb, "_load_subscribers", lambda: {"admin": list(admin), "free": [], "paid": []})
     monkeypatch.setattr(tb, "send_message", lambda cid, text, *a, **k: send_ok)
-    monkeypatch.setattr(tb, "format_signal_paid", lambda sig: "msg")
+    monkeypatch.setattr(tb, "format_signal_paid", lambda sig, private=True: "msg")
     monkeypatch.setattr(tb.time, "sleep", lambda *a, **k: None)
 
 
@@ -27,6 +27,8 @@ def test_push_signal_any_ok_true_when_admin_ok(monkeypatch):
 
 
 def test_push_signal_any_ok_true_when_broadcast_ok(monkeypatch):
+    import config
+    monkeypatch.setattr(config, "TELEGRAM_OWNER_ONLY", False)    # 開放訂閱時的對帳；預設只給站主
     _patch_push(monkeypatch, send_ok=False, broadcast_n=3, admin=())
     out = tb.push_signal(_sig())
     assert out["any_ok"] is True and out["free_ok"] is True

@@ -86,16 +86,17 @@ def resolve_signal_recipients() -> List[Dict]:
         k = normalize_chat(chat)
         if k:
             out.setdefault(k, set()).add(role)
-    if tb.TELEGRAM_FREE_CHANNEL:
-        add(tb.TELEGRAM_FREE_CHANNEL, "free_channel")
-    else:
-        for c in subs.get("free", []):
-            add(c, "free")
-    if tb.TELEGRAM_PAID_CHANNEL:
-        add(tb.TELEGRAM_PAID_CHANNEL, "paid_channel")
-    else:
-        for c in subs.get("paid", []):
-            add(c, "paid")
+    if not tb.owner_only():          # 2026-12-03 使用者：Telegram 只給站主，不送頻道與訂閱者
+        if tb.TELEGRAM_FREE_CHANNEL:
+            add(tb.TELEGRAM_FREE_CHANNEL, "free_channel")
+        else:
+            for c in subs.get("free", []):
+                add(c, "free")
+        if tb.TELEGRAM_PAID_CHANNEL:
+            add(tb.TELEGRAM_PAID_CHANNEL, "paid_channel")
+        else:
+            for c in subs.get("paid", []):
+                add(c, "paid")
     for c in subs.get("admin", []):
         add(c, "admin")
     if tb.TELEGRAM_CHAT_ID:
@@ -150,22 +151,33 @@ def _row(conn, key):
                         "AND subject_key=? AND recipient_key=?", key).fetchone()
 
 
+def body_for(text: str, rc: Dict, text_for=None) -> str:
+    """2026-12-03（全站檢視）：同一則訊息可依收件人角色給不同內容（公開頻道不含站主倉位）。沒給 text_for 就全部同一份。"""
+    if text_for is None:
+        return text
+    try:
+        return text_for(list(rc.get("roles") or []))
+    except Exception:
+        return text
+
+
 def plan(occurrence_key: str, message_kind: str, subject_key: str, text: str, recipients: List[Dict],
-         ref: Optional[str] = None, resend_of: Optional[int] = None) -> int:
-    """建立 pending 列（已存在的不動）。回傳新建筆數。"""
+         ref: Optional[str] = None, resend_of: Optional[int] = None, text_for=None) -> int:
+    """建立 pending 列（已存在的不動）。回傳新建筆數。每位收件人存自己那一份內容（補發時照原樣送）。"""
     ensure_table()
     from state_store import store, USE_PG
-    th = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
     n = 0
     with store._conn() as conn:
         for rc in recipients:
+            body = body_for(text, rc, text_for)
+            th = hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
             cur = conn.execute(
                 "INSERT INTO notification_deliveries (occurrence_key, message_kind, subject_key, recipient_key, roles, "
                 "status, attempts, text_hash, ref, body, resend_of, created_at, updated_at) "
                 "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) "
                 "ON CONFLICT (occurrence_key, message_kind, subject_key, recipient_key) DO NOTHING",
                 (occurrence_key, message_kind, subject_key, rc["recipient_key"], ",".join(rc.get("roles") or []),
-                 "pending", 0, th, ref, text, resend_of, _now(), _now()))
+                 "pending", 0, th, ref, body, resend_of, _now(), _now()))
             n += 1 if (cur.rowcount or 0) > 0 else 0
     return n
 
@@ -193,13 +205,13 @@ def _finish(key, tok, res: Dict):
 
 def deliver(occurrence_key: str, message_kind: str, subject_key: str, text: str,
             recipients: Optional[List[Dict]] = None, ref: Optional[str] = None, parse_mode: str = "HTML",
-            sender=None, resend_of: Optional[int] = None) -> Dict:
+            sender=None, resend_of: Optional[int] = None, text_for=None) -> Dict:
     """對每位收件人最多送一次。已 accepted／rejected／unknown／sending 的不再送。
     回傳 {recipient_key: 最終狀態, ...} 與彙總（含站主本人是否 accepted）。資料庫失敗時不送（fail-closed），
     由呼叫端決定是否改走舊路徑。"""
     sender = sender or send_once
     recipients = resolve_signal_recipients() if recipients is None else recipients
-    plan(occurrence_key, message_kind, subject_key, text, recipients, ref, resend_of)
+    plan(occurrence_key, message_kind, subject_key, text, recipients, ref, resend_of, text_for)
     sweep_stale()
     results = {}
     for rc in recipients:
@@ -208,7 +220,7 @@ def deliver(occurrence_key: str, message_kind: str, subject_key: str, text: str,
             tok = _claim(key)
             if not tok:
                 break
-            res = sender(rc["recipient_key"], text, parse_mode)
+            res = sender(rc["recipient_key"], body_for(text, rc, text_for), parse_mode)
             _finish(key, tok, res)
             if res["result"] == "retryable" and res.get("retry_after"):
                 time.sleep(res["retry_after"])

@@ -81,6 +81,8 @@ def test_stale_sending_becomes_unknown():
 
 def test_recipient_resolution_dedupes_owner_admin(monkeypatch):
     import telegram_bot as tb
+    import config
+    monkeypatch.setattr(config, "TELEGRAM_OWNER_ONLY", False)    # 測「開放訂閱時」的去重機制；預設只給站主見 test_compliance_1203
     monkeypatch.setattr(tb, "TELEGRAM_FREE_CHANNEL", "@Free", raising=False)
     monkeypatch.setattr(tb, "TELEGRAM_PAID_CHANNEL", "", raising=False)
     monkeypatch.setattr(tb, "TELEGRAM_CHAT_ID", "111", raising=False)

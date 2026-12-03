@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{{ title }}｜台股波段</title>
+<meta name="description" content="{{ desc }}">
+<link rel="canonical" href="{{ request.url_root.rstrip('/') }}/{{ kind }}">
+<style>
+:root{--bg:#f6f7f9;--paper:#fff;--ink:#16202e;--t2:#46546a;--t3:#6b7889;--line:#dde2ea;--acc:#1d3a63;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0f141b;--paper:#161d27;--ink:#e6ebf2;--t2:#b3bdcb;--t3:#8995a6;--line:#2a3442;--acc:#9cc0ef;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.8 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;padding:32px 16px 64px}
+main{max-width:720px;margin:0 auto;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:28px 24px}
+h1{font-size:26px;line-height:1.35;margin:0 0 4px}
+h2{font-size:18px;margin:28px 0 6px}
+p,li{color:var(--t2)}
+p{margin:6px 0}
+ul{margin:6px 0;padding-left:1.3em}
+.meta{color:var(--t3);font-size:14px;margin-bottom:18px}
+nav{max-width:720px;margin:0 auto 14px;display:flex;gap:16px;flex-wrap:wrap;font-size:15px}
+a{color:var(--acc)}
+.note{border-left:3px solid var(--acc);padding:8px 12px;background:var(--bg);border-radius:0 4px 4px 0}
+</style>
+</head>
+<body>
+<nav aria-label="頁面連結"><a href="/">回到台股波段</a><a href="/terms">服務條款</a><a href="/privacy">隱私說明</a></nav>
+<main>
+{% if kind == 'privacy' %}
+<h1>隱私說明</h1>
+<p class="meta">版本 {{ ver }}，自該日起適用。</p>
+<p>本說明依個人資料保護法第 8 條的告知事項撰寫，說明台股波段（以下稱「本站」）蒐集哪些個人資料、為什麼蒐集、保存多久，以及你可以怎麼查詢或刪除。</p>
+<p><b>蒐集者</b>：台股波段站主（個人經營，非公司組織）。聯絡方式見本頁最下方。</p>
+
+<h2>蒐集的資料</h2>
+<ul>
+  <li>使用 Google 登入時，Google 提供的帳號識別碼、名稱與電子郵件。本站不會取得或保存你的 Google 密碼。</li>
+  <li>你在站內建立的資料：自選股與分組、到價提醒、個人設定、站內通知。</li>
+  <li>你送出的問題回報內容，以及送出時所在的頁面。</li>
+  <li>登入紀錄：時間、是否成功、經雜湊處理後的 IP（無法還原成原本的 IP）、瀏覽器資訊（前 120 字）。</li>
+  <li>你同意服務條款與本說明的版本與時間。</li>
+</ul>
+
+<h2>使用目的</h2>
+<ul>
+  <li>辨識會員身分，提供自選股、到價提醒與個人設定的跨裝置同步。</li>
+  <li>處理你提出的問題回報與帳號相關請求。</li>
+  <li>維護安全，例如發現異常登入或濫用。</li>
+</ul>
+
+<h2>保存期間</h2>
+<ul>
+  <li>帳號、自選股、提醒、設定、通知與同意紀錄：保存到你刪除帳號為止。</li>
+  <li>登入紀錄：{{ login_days }} 天，系統每天自動刪除超過期限的紀錄。</li>
+  <li>問題回報：自送出起 {{ fb_years }} 年，系統每天自動刪除超過期限的回報；你刪除帳號時也會一併刪除。</li>
+  <li>問題回報送出時，會把你的名稱、頁面與內容前 200 字即時通知到站主的 Telegram。這份通知副本不會隨網站資料自動刪除，由站主定期手動清除；你刪除帳號後也可以來信要求清除。</li>
+  <li>資料庫服務商的備份：刪除後，資料可能還會留在服務商的備份中一段時間，直到備份依服務商的週期自然過期。</li>
+</ul>
+
+<h2>誰看得到</h2>
+<ul>
+  <li>你的自選股清單與相關公告只有你自己看得到。站主在網站的管理頁面上也看不到你加了哪些股票、加了幾檔，網站也不提供「熱門自選股」之類的統計。</li>
+  <li>站主可以看到會員名單（名稱、電子郵件、登入次數與時間）和問題回報，用來處理帳號與問題。</li>
+  <li>本站不出售個人資料，也不提供給廣告業者。</li>
+</ul>
+
+<h2>委託處理與第三方</h2>
+<ul>
+  <li>Google：登入身分驗證。</li>
+  <li>Render：網站主機與資料庫（雲端服務業者，資料庫位於新加坡，屬於跨境傳輸）。</li>
+  <li>Telegram：本站的 Telegram 機器人只供站主使用，不提供會員訂閱；問題回報會通知到站主的 Telegram（見上方「保存期間」）。</li>
+  <li>Google Fonts 與 cdnjs：網頁會從這兩個服務載入字型與程式庫，你的瀏覽器會因此把 IP 位址等連線資訊送到這些服務。</li>
+  <li>行情與公開資訊來源（臺灣證券交易所、證券櫃檯買賣中心、FinMind 等）：本站只向它們取得公開資料，不會傳送你的個人資料。</li>
+</ul>
+
+<h2>Cookie 與瀏覽器儲存</h2>
+<p>登入後，本站會放一個登入用的 cookie，有效 30 天；登出即刪除。主題、K 線等畫面偏好存在你的瀏覽器裡。本站沒有使用廣告或分析追蹤工具。</p>
+
+<h2>你的權利與刪除帳號</h2>
+<p>依個人資料保護法第 3 條，你可以請求查詢、閱覽、製給複製本、補充或更正，以及停止蒐集、處理、利用或刪除你的個人資料。</p>
+<p class="note">登入後到「設定」頁最下方的「刪除我的帳號」，可以自行永久刪除帳號與上面列出的所有站內資料。其他請求請寄信到 <a href="mailto:taiwansignalonrender@gmail.com">taiwansignalonrender@gmail.com</a>，或登入後在「問題回報」頁提出。</p>
+<p>如果你不提供上述資料，仍可瀏覽未登入的公開首頁，但無法使用自選股、提醒等會員功能。</p>
+
+{% else %}
+<h1>服務條款</h1>
+<p class="meta">版本 {{ ver }}，自該日起適用。使用 Google 登入本站，即表示你已閱讀並同意本條款與<a href="/privacy">隱私說明</a>。</p>
+
+<h2>一、服務內容</h2>
+<p>本站依臺灣證券交易所、證券櫃檯買賣中心等公開資料，以固定的規則計算並呈現台股研究資訊與掃描紀錄。資料在收盤後與排定時段更新，不是即時行情。</p>
+
+<h2>二、不構成投資建議</h2>
+<p>本站內容僅供研究與學習參考，不構成任何投資建議、要約或邀約，也不是針對你個人財務狀況的建議。本站不是證券投資顧問事業，不提供個別諮詢，也不代客操作。訊號中的價位與條件是規則計算的結果，不是對你個人的買賣指示。</p>
+
+<h2>三、投資風險</h2>
+<p>投資有風險，過去的結果不代表未來表現。資料可能延遲、缺漏或有誤；缺少的資料本站會顯示「—」，不會自行補值。請自行判斷，並自行承擔交易結果。</p>
+
+<h2>四、帳號與使用規範</h2>
+<ul>
+  <li>會員以 Google 帳號登入，請妥善保管你的 Google 帳號。</li>
+  <li>請勿以程式大量擷取資料、干擾或攻擊系統、冒用他人身分；違反時本站可以暫停或終止帳號。</li>
+  <li>你可以隨時在「設定」頁自行刪除帳號。</li>
+</ul>
+
+<h2>五、服務變更</h2>
+<p>本站目前免費提供，不向使用者收取費用。功能可能調整、暫停或終止；重要變更會公布在站內的「更新紀錄」。條款修改時會更新版本日期；重大修改會另外在站內公告。</p>
+
+<h2>六、權利歸屬與責任</h2>
+<p>市場資料的權利屬於原提供者。在法律允許的範圍內，本站對於因使用或無法使用本站內容所生的損失不負賠償責任。</p>
+
+<h2>七、準據法</h2>
+<p>本條款以中華民國法律為準據法。</p>
+{% endif %}
+</main>
+</body>
+</html>

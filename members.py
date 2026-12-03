@@ -148,6 +148,9 @@ def ensure_tables():
             id TEXT PRIMARY KEY, sub TEXT, at TEXT, kind TEXT, title TEXT, body TEXT, code TEXT, read INTEGER DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS idx_member_notes_sub ON member_notes(sub, at);
+        CREATE TABLE IF NOT EXISTS member_consent (
+            sub TEXT, ver TEXT, at TEXT, PRIMARY KEY (sub, ver)
+        );
     """
     with _store()._conn() as conn:
         conn.executescript(ddl)
@@ -581,11 +584,36 @@ def record_login(sub: str, email: str, ok: bool, reason: str = ""):
             conn.execute("INSERT INTO login_events (id, at, sub, email, ok, reason, ip_hash, ua) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                          (secrets.token_hex(8), _now(), sub or "", email or "", 1 if ok else 0, reason[:40],
                           _ip_hash(), (request.headers.get("User-Agent") or "")[:120]))
-            if secrets.randbelow(50) == 0:      # 偶爾清掉 90 天前的紀錄
-                cut = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
-                conn.execute("DELETE FROM login_events WHERE at < ?", (cut,))
     except Exception as e:
         logger.warning(f"record_login: {e}")
+    purge_expired()
+
+
+# ★ 2026-12-03（全站檢視：登入紀錄原本是隨機 1/50 機率才清，可能久久不清；意見回饋沒有保存期限）：
+# 改成每個程序每 24 小時固定清一次。保存期限寫在隱私說明頁，兩邊一起改。
+# 獨立審查（12/03）建議：回饋 1 年（最長 2 年）；登入紀錄 90 天。另外掛在每日排程（app.py），沒人登入時也會清。
+LOGIN_EVENTS_KEEP_DAYS = 90
+FEEDBACK_KEEP_DAYS = 365
+_PURGE = {"at": 0.0}
+
+
+def purge_expired(force: bool = False) -> bool:
+    now = time.time()
+    if not force and now - _PURGE["at"] < 86400:
+        return False
+    _PURGE["at"] = now
+    try:
+        ensure_tables()
+        _ensure_feedback_table()
+        cut = (datetime.now(timezone.utc) - timedelta(days=LOGIN_EVENTS_KEEP_DAYS)).isoformat()
+        cut_fb = (datetime.now(timezone.utc) - timedelta(days=FEEDBACK_KEEP_DAYS)).isoformat()
+        with _store()._conn() as conn:
+            conn.execute("DELETE FROM login_events WHERE at < ?", (cut,))
+            conn.execute("DELETE FROM feedback WHERE at < ?", (cut_fb,))
+        return True
+    except Exception as e:
+        logger.warning(f"purge_expired: {e}")
+        return False
 
 
 def login_required(f):
@@ -624,7 +652,10 @@ _OPEN_PATHS = ("/api/me", "/healthz", "/health", "/auth/", "/api/public/")
 _OWNER_ONLY_GET = ("/api/health", "/api/settings", "/api/audit", "/api/diagnostics", "/api/admin/",
                    "/api/backtest", "/api/backfill", "/api/learning",
                    "/api/analysis",   # 2026-11-14：外資門檻研究會在背景跑 5～8 分鐘，只限站主
-                   "/api/watchlist")  # 2026-11-28 資安稽核：單人模式站主自選股（含 note），非站主不應讀；會員用 /api/my/watchlist
+                   "/api/watchlist",  # 2026-11-28 資安稽核：單人模式站主自選股（含 note），非站主不應讀；會員用 /api/my/watchlist
+                   # 2026-12-03 上線前隱私／資安稽核：資料來源額度與錯誤狀態屬系統內部資訊，只給站主
+                   # （/api/finmind/status 原本只掛 admin_required，ADMIN_AUTH_REQUIRED=0 時等於沒保護）
+                   "/api/finmind/status", "/api/source_health")
 DEFAULT_OWNER = "q80854@gmail.com,q80855@gmail.com"   # 2026-10-08：加入帳號擁有者 q80854；Render 若設了 OWNER_EMAILS 以其為準
 
 
@@ -759,16 +790,60 @@ _PRIVATE_KEYS = {"suggested_lots", "suggested_shares", "risk_twd", "pnl_twd", "t
                  "lots", "shares", "account_balance",
                  "position_value", "roundtrip_cost",
                  "long_market_value", "long_cost", "cash_available", "unrealized_pnl",
-                 "cur_risk", "short_notional", "short_entry_notional"}
+                 "cur_risk", "short_notional", "short_entry_notional",
+                 # 2026-12-03 上線前隱私稽核（會員實測拿得到、可直接或反推本金）：
+                 #  account_balance_twd：風控說明裡的本金；raw_json：訊號原文字串（內含張數、風險金額、部位市值，
+                 #  _strip 解析不到字串內容，整個拿掉，前端沒用到）；total_pnl／total_pnl_twd／avg_win／avg_loss：
+                 #  新台幣損益（改給比率 pl_ratio）；daily_loss：當日虧損金額與上限（上限＝本金×比例）。
+                 "account_balance_twd", "raw_json", "total_pnl", "total_pnl_twd", "avg_win", "avg_loss",
+                 "daily_loss",
+                 # 系統內部狀態只給站主（使用者 12/03：系統有什麼問題只有站主看得到）
+                 "errors_detail", "data_issues", "db_ok", "last_err", "last_error"}
 _PRIVATE_PATHS = ("/api/state", "/api/signals", "/api/positions", "/api/autopsy", "/api/performance",
-                  "/api/instruments/", "/api/events", "/api/signal_check/")
+                  "/api/instruments/", "/api/events", "/api/signal_check/",
+                  "/api/quote_status", "/api/market_extras", "/api/freshness")
+_LOTS_TEXT = re.compile(r"建議約\s*[\d.,]+\s*張[，,]?\s*")
+
+
+def _equity_index(curve):
+    """資金曲線改成以第一點＝100 的指數（形狀、報酬率完全相同，但看不出本金金額）。"""
+    base = None
+    for p in curve:
+        b = p.get("balance") if isinstance(p, dict) else p
+        if isinstance(b, (int, float)) and not isinstance(b, bool) and b:
+            base = float(b)
+            break
+    out = []
+    for p in curve:
+        if isinstance(p, dict):
+            q = {k: _strip(v) for k, v in p.items() if k not in _PRIVATE_KEYS}
+            b = p.get("balance")
+            q["balance"] = round(b / base * 100, 4) if base and isinstance(b, (int, float)) else None
+            out.append(q)
+        elif isinstance(p, (int, float)) and not isinstance(p, bool):
+            out.append(round(p / base * 100, 4) if base else None)
+        else:
+            out.append(None)
+    return out
 
 
 def _strip(o):
     if isinstance(o, dict):
-        return {k: _strip(v) for k, v in o.items() if k not in _PRIVATE_KEYS}
+        out = {}
+        for k, v in o.items():
+            if k in _PRIVATE_KEYS:
+                continue
+            out[k] = _equity_index(v) if (k == "equity_curve" and isinstance(v, list)) else _strip(v)
+        aw, al = o.get("avg_win"), o.get("avg_loss")
+        if (isinstance(aw, (int, float)) and isinstance(al, (int, float)) and al
+                and not isinstance(aw, bool) and "pl_ratio" not in out):
+            out["pl_ratio"] = round(abs(aw / al), 4)      # 盈虧比（只給比率，不含金額）
+        return out
     if isinstance(o, list):
         return [_strip(v) for v in o]
+    if isinstance(o, str) and "建議約" in o:
+        # health.check_signal 的流動性說明「建議約 N 張，占當日成交…」：張數配合公開的風險%可反推本金
+        return _LOTS_TEXT.sub("", o)
     return o
 
 
@@ -826,7 +901,8 @@ def verify_id_token(idt: str, nonce: str, now=None):
         return None
     if claims.get("nonce") != nonce or not claims.get("sub"):
         return None
-    if claims.get("email_verified") is False:
+    # 2026-12-03 資安稽核：原本只擋「明確為 False」，欄位缺少時會放行；站主身分以 email 判斷，改為必須明確驗證過
+    if claims.get("email_verified") not in (True, "true"):
         return None
     return claims
 
@@ -865,6 +941,7 @@ def auth_callback():
             return redirect("/?login=banned")
         upsert_member(sub, claims.get("email", ""), (claims.get("name") or "")[:40])
         record_login(sub, claims.get("email", ""), True, "ok")
+        record_consent(sub)
     except Exception as e:
         logger.warning(f"auth_callback: {e}")
         return redirect("/?login=failed")
@@ -1077,11 +1154,81 @@ def admin_member_delete():
         return jsonify({"error": "找不到會員"}), 404
     if is_owner(target):
         return jsonify({"error": "不能刪除站主帳號"}), 400
-    with _store()._conn() as conn:
-        for tbl in ("member_watch", "member_groups", "member_status", "member_prefs", "member_alerts", "member_notes", "login_events", "members"):
-            conn.execute(f"DELETE FROM {tbl} WHERE sub=?", (sub,))
-    invalidate_member(sub)
+    try:
+        delete_member_data(sub)
+    except Exception:
+        return jsonify({"error": "刪除失敗，資料沒有變動"}), 500
     return jsonify({"ok": True})
+
+
+# ★ 2026-12-03（全站檢視：使用者不能自己刪帳號；站主刪除時漏掉意見回饋）：一個函式刪完這個人的所有資料，
+# 站主刪除與本人刪除共用，之後新增個人資料表只要加進這份清單。
+MEMBER_TABLES = ("member_watch", "member_groups", "member_status", "member_prefs", "member_alerts",
+                 "member_notes", "member_consent", "login_events", "members")
+
+
+def _ensure_feedback_table():
+    try:
+        import feedback as _fb     # 函式內匯入：feedback 模組本身匯入 members
+        _fb.ensure_table()
+    except Exception as e:
+        logger.warning(f"feedback ensure_table: {type(e).__name__}")
+
+
+def delete_member_data(sub: str):
+    """同一個交易內刪完（任何一步失敗就整批回復，不會只刪一半），失敗會記錄並往上拋。
+    也刪掉同一個 email、但沒有 sub 的登入紀錄（登入失敗時只記得到 email）。"""
+    ensure_tables()
+    _ensure_feedback_table()
+    email = ((get_member(sub) or {}).get("email") or "").strip()
+    try:
+        with _store()._conn() as conn:
+            for tbl in MEMBER_TABLES:
+                conn.execute(f"DELETE FROM {tbl} WHERE sub=?", (sub,))
+            conn.execute("DELETE FROM feedback WHERE sub=?", (sub,))
+            if email:
+                conn.execute("DELETE FROM login_events WHERE email=? AND (sub='' OR sub IS NULL)", (email,))
+    except Exception as e:
+        logger.error(f"delete_member_data failed: {type(e).__name__}: {e}")
+        raise
+    invalidate_member(sub)
+
+
+@bp.route("/api/my/account/delete", methods=["POST"])
+def my_account_delete():
+    """本人永久刪除帳號：自選股、分組、提醒、設定、通知、回饋、登入紀錄、同意紀錄全部刪除（不可復原）。
+    需在頁面輸入「刪除」確認；站主帳號不能用這個方式刪除。"""
+    if request.headers.get("X-TS") != "1":
+        return jsonify({"error": "請求來源不正確"}), 403
+    m = current_member()
+    if not m:
+        return jsonify({"error": "請先登入"}), 401
+    if is_owner(m):
+        return jsonify({"error": "站主帳號不能在這裡刪除"}), 400
+    if str((request.get_json(silent=True) or {}).get("confirm") or "").strip() != "刪除":
+        return jsonify({"error": "請輸入「刪除」確認"}), 400
+    try:
+        delete_member_data(m["sub"])
+    except Exception:
+        return jsonify({"error": "刪除失敗，資料沒有變動，請稍後再試"}), 500
+    logger.info("member self-deleted")
+    resp = jsonify({"ok": True})
+    resp.delete_cookie(COOKIE, path="/")
+    return resp
+
+
+# ★ 2026-12-03：服務條款與隱私說明的同意紀錄。登入頁寫明「登入即表示同意」並附連結；每次登入記下目前版本（同版本只記一次）。
+TERMS_VERSION = "2026-12-03"
+
+
+def record_consent(sub: str):
+    try:
+        ensure_tables()
+        with _store()._conn() as conn:
+            conn.execute("INSERT INTO member_consent (sub, ver, at) VALUES (?, ?, ?) ON CONFLICT (sub, ver) DO NOTHING",
+                         (sub, TERMS_VERSION, _now()))
+    except Exception as e:
+        logger.warning(f"record_consent: {e}")
 
 
 # ───────── 路由：自選股 ─────────
@@ -1250,6 +1397,40 @@ def _attach_card_metrics(rows):
         list(ex.map(one, rows))
 
 
+# 2026-12-03 上線前資安稽核：會員連續重新整理自選股時，每次都排進證交所 MIS 的全域節流閘門（每次間隔 1.7 秒），
+# 可以把全站共用的執行緒卡住、拖慢站主盤中快照。同一檔 15 秒內共用同一份報價（與 /api/quote_status 快取同級）。
+_MIS_TTL = 15.0
+_MIS_CACHE: dict = {}
+_MIS_LOCK = __import__("threading").Lock()
+
+
+def _mis_cached(pairs):
+    import realtime
+    now = time.time()
+    out, need = {}, []
+    with _MIS_LOCK:
+        for code, mk in pairs:
+            c = str(code or "").upper()
+            hit = _MIS_CACHE.get(c)
+            if hit and now - hit[0] < _MIS_TTL:
+                if hit[1]:
+                    out[c] = hit[1]
+            else:
+                need.append((code, mk))
+    if need:
+        got = realtime.fetch_mis(need) or {}
+        with _MIS_LOCK:
+            if len(_MIS_CACHE) > 3000:
+                _MIS_CACHE.clear()
+            for code, _mk in need:
+                c = str(code or "").upper()
+                q = got.get(c)
+                _MIS_CACHE[c] = (now, q)
+                if q:
+                    out[c] = q
+    return out
+
+
 def _overlay_fresh_quotes(rows):
     """★ 修正：2026-10-23——使用者回報「自選股漲跌跟個股研究不一樣（大盤跌、自選股卻顯示上漲）」。
     根因：build_live_universe() 的官方日行情（尤其上市）常晚一天更新，自選股仍顯示前一交易日的
@@ -1260,7 +1441,7 @@ def _overlay_fresh_quotes(rows):
         return
     try:
         import realtime
-        got = realtime.fetch_mis([(r["code"], r.get("market")) for r in rows if r.get("code")])
+        got = _mis_cached([(r["code"], r.get("market")) for r in rows if r.get("code")])
     except Exception as e:
         logger.warning(f"watchlist MIS overlay 失敗：{e}")
         return

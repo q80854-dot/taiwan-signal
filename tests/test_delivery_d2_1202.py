@@ -14,7 +14,7 @@ def clean(monkeypatch):
     monkeypatch.setattr(delivery, "resolve_signal_recipients",
                         lambda: [{"recipient_key": "111", "roles": ["admin", "owner"]},
                                  {"recipient_key": "@free", "roles": ["free_channel"]}])
-    monkeypatch.setattr(tb, "format_signal_paid", lambda sig: f"訊號 {sig['ticker']}")
+    monkeypatch.setattr(tb, "format_signal_paid", lambda sig, private=True: f"訊號 {sig['ticker']}")
     yield
     with store._conn() as conn:
         conn.execute("DELETE FROM notification_deliveries")

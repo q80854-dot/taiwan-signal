@@ -94,7 +94,14 @@ def _shared_cache(ttl: float):
                 rv = app.make_response(fn(*a, **kw))
                 if rv.status_code == 200 and not rv.direct_passthrough and "Set-Cookie" not in rv.headers:
                     if len(_RESP_CACHE) > 256:
-                        _RESP_CACHE.clear()
+                        # 2026-12-03 資安稽核：原本整張清空——匿名者帶 300 個不同查詢參數就能把站主
+                        # /api/learning（重算約 40 秒）等快取一起洗掉。改成先清過期、再清最舊的一半。
+                        _now = _t.time()
+                        for _k in [k for k, v in list(_RESP_CACHE.items()) if _now - v[0] > 600]:
+                            _RESP_CACHE.pop(_k, None)
+                        if len(_RESP_CACHE) > 256:
+                            for _k, _ in sorted(list(_RESP_CACHE.items()), key=lambda kv: kv[1][0])[:128]:
+                                _RESP_CACHE.pop(_k, None)
                     hdr = [(k, v) for k, v in rv.headers.items() if k.lower() not in ("content-length", "content-type", "set-cookie")]
                     _RESP_CACHE[key] = (_t.time(), rv.get_data(), rv.mimetype, hdr)
                 return rv
@@ -167,11 +174,96 @@ def job_morning_brief():
 # 盤前報告排 08:35（早於使用者要求的 08:45），盤後排 21:35（晚於 21:30），國定
 # 假日照常產生（國際市場與美股在台股休市日仍有行情，報告仍有價值）。報告內容與
 # 發佈邏輯見 reports.py。
+# 2026-12-03 使用者：「還有沒有其他方式可以替代…特別是我們盤前跟盤後這個很重要」
+# → 準時那一次若所有 AI 都失敗，先照常發佈規則版（數字 100% 來自來源），再重試 AI：
+#   盤前 8、16 分鐘後（9:00 開盤前），盤後 20、40 分鐘後；重試成功就換成 AI 版，仍失敗則保留規則版。
+#   只在有設定 AI 金鑰時重試，不影響掃描。
+# 使用者 12/03：「AI 財報、盤前、盤後的 AI 整理好，到時候可以推播到 TG」
+# → 報告一產生就推給站主 Telegram（只送站主本人）；先推規則版、之後 AI 版補上時再推一次「AI 完整版」。
+_REPORT_AI_RETRY_MIN = {"premarket": (8, 16), "postmarket": (20, 40)}
+_REPORT_LABEL = {"premarket": "盤前", "postmarket": "盤後"}
+
+
+def _push_report_tg(kind: str, rep) -> bool:
+    """把盤前／盤後報告推給站主 Telegram。同一天同一版本（AI／規則）只推一次（跨實例去重）。"""
+    try:
+        if not rep or not rep.get("narrative"):
+            return False
+        import html as _h
+        import telegram_bot
+        from state_store import store
+        chat = str(getattr(telegram_bot, "TELEGRAM_CHAT_ID", "") or "")
+        if not chat or not getattr(telegram_bot, "TELEGRAM_BOT_TOKEN", ""):
+            return False
+        src = rep.get("narrative_source")
+        if not store.claim_notice(f"report_tg:{kind}:{rep.get('date')}:{src}", 2 * 86400):
+            return False
+        label = _REPORT_LABEL.get(kind, kind)
+        tag = "AI 整理" if src == "ai" else "規則版摘要（AI 暫時無法使用，稍後若有 AI 版會再推一次）"
+        head = f"📰 <b>{label}市場報告 {_h.escape(str(rep.get('date') or ''))}</b>\n<i>{_h.escape(tag)}</i>"
+        body = _h.escape(str(rep["narrative"]), quote=False)
+        tail = "\n\n完整數據：taiwan-signal.onrender.com 每日報告頁"
+        # Telegram 單則上限 4096 字；依段落切成多則
+        parts, cur = [], head + "\n\n"
+        for para in body.split("\n"):
+            while len(para) > 3500:
+                parts.append(cur); cur = ""
+                parts.append(para[:3500]); para = para[3500:]
+            if len(cur) + len(para) + 1 > 3500:
+                parts.append(cur); cur = ""
+            cur += para + "\n"
+        parts.append(cur + tail)
+        ok = True
+        for i, t in enumerate([p for p in parts if p.strip()]):
+            ok = telegram_bot.send_message(chat, t) and ok
+        logger.info(f"[報告] {kind} {rep.get('date')}（{src}）已推播站主 Telegram：{'成功' if ok else '部分失敗'}")
+        return ok
+    except Exception as e:
+        logger.warning(f"_push_report_tg({kind}): {e}")
+        return False
+
+
+def _schedule_report_ai_retry(kind: str, rep, attempt: int) -> None:
+    try:
+        import llm
+        if not rep or rep.get("narrative_source") != "rule" or not llm.available():
+            return
+        plan = _REPORT_AI_RETRY_MIN.get(kind, (20, 40))
+        if attempt >= len(plan) or not SCHEDULER_OK:
+            return
+        gap = plan[attempt] - (plan[attempt - 1] if attempt else 0)
+        run_at = datetime.now(TZ_TAIPEI) + timedelta(minutes=gap)
+        scheduler.add_job(_report_ai_retry, "date", run_date=run_at, args=(kind, rep.get("date"), attempt + 1),
+                          id=f"report_ai_retry_{kind}", replace_existing=True, misfire_grace_time=600)
+        logger.info(f"[報告] {kind} 目前為規則版，{run_at:%H:%M} 重試 AI（第 {attempt + 1} 次）")
+    except Exception as e:
+        logger.warning(f"_schedule_report_ai_retry: {e}")
+
+
+def _report_ai_retry(kind: str, date_str, attempt: int) -> None:
+    try:
+        import reports
+        cur = reports.get_report(kind, date=date_str) if date_str else None
+        if not cur or cur.get("narrative_source") != "rule":
+            return                                    # 已經是 AI 版（或日期已換），不重做
+        if datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d") != date_str:
+            return
+        rep = reports.build_report(kind)
+        logger.info(f"[報告] {kind} AI 重試第 {attempt} 次：{(rep or {}).get('narrative_source')}")
+        if (rep or {}).get("narrative_source") == "ai":
+            _push_report_tg(kind, rep)
+        _schedule_report_ai_retry(kind, rep, attempt)
+    except Exception as e:
+        logger.warning(f"_report_ai_retry({kind}): {e}")
+
+
 def job_premarket_report():
     logger.info("⏰ 盤前市場報告")
     try:
         import reports
-        reports.build_report("premarket")
+        rep = reports.build_report("premarket")
+        _push_report_tg("premarket", rep)
+        _schedule_report_ai_retry("premarket", rep, 0)
     except Exception as e:
         logger.error(f"job_premarket_report: {e}", exc_info=True)
         _job_failed("job_premarket_report", e)
@@ -180,7 +272,9 @@ def job_postmarket_report():
     logger.info("⏰ 盤後市場報告")
     try:
         import reports
-        reports.build_report("postmarket")
+        rep = reports.build_report("postmarket")
+        _push_report_tg("postmarket", rep)
+        _schedule_report_ai_retry("postmarket", rep, 0)
     except Exception as e:
         logger.error(f"job_postmarket_report: {e}", exc_info=True)
         _job_failed("job_postmarket_report", e)
@@ -202,7 +296,9 @@ def job_report_boot_catchup():
             if raw:
                 continue
             logger.info(f"⏰ 報告補發：{kind}（{today} 排程時間已過但尚無報告）")
-            reports.build_report(kind)
+            rep = reports.build_report(kind)
+            _push_report_tg(kind, rep)
+            _schedule_report_ai_retry(kind, rep, 0)
     except Exception as e:
         logger.error(f"job_report_boot_catchup: {e}", exc_info=True)
         _job_failed("job_report_boot_catchup", e)
@@ -797,6 +893,15 @@ def job_world_warm():
         logger.info(f"全球市場看板已預熱：{ok} 個標的有資料")
     except Exception as e:
         logger.warning(f"job_world_warm: {e}")
+        b = None
+    # 2026-12-03 使用者：全球／台股／加密貨幣重大波動 → 站主與會員都看得到的市場公告（見 market_alerts.py）
+    try:
+        import market_alerts
+        n = market_alerts.run(b)
+        if n:
+            logger.info(f"全球市場重大波動公告：{n} 則")
+    except Exception as e:
+        logger.warning(f"market_alerts: {type(e).__name__}")
 
 
 def job_market_extras():
@@ -868,6 +973,14 @@ def job_freshness_poll():
         freshness.job_poll()
     except Exception as e:
         logger.warning(f"job_freshness_poll: {e}")
+
+
+def job_privacy_purge():
+    try:
+        import members
+        members.purge_expired(force=True)
+    except Exception as e:
+        logger.warning(f"privacy purge: {type(e).__name__}")
 
 
 def job_daily_health_report():
@@ -1404,6 +1517,8 @@ def setup_scheduler():
                       max_instances=1, coalesce=True, misfire_grace_time=60)
     scheduler.add_job(job_health_watch, CronTrigger(minute=17, timezone=TZ_TAIPEI), id="health_watch", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
     scheduler.add_job(job_daily_health_report, CronTrigger(hour=8, minute=40, timezone=TZ_TAIPEI), id="daily_health_report", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
+    # 2026-12-03 獨立審查：過期登入紀錄（90 天）與回饋（365 天）原本只在有人登入時才清，改成每天固定清一次。
+    scheduler.add_job(job_privacy_purge, CronTrigger(hour=3, minute=23, timezone=TZ_TAIPEI), id="privacy_purge", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
     # ★ 2026-11-29 資料源備援總檢查 A5：週末也健檢（原本週末停機或資料庫爆滿要到週一 09:17 才會知道）
     # ★ 2026-11-05：啟動後檢查是否為交易時段的非預定重啟（OOM），是則主動通知站主。
     scheduler.add_job(job_addon_boot_catchup, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=360),
@@ -2124,7 +2239,29 @@ def manifest():
 
 @app.route("/robots.txt")
 def robots_txt():
-    return ("User-agent: *\nDisallow: /api/\nAllow: /\n", 200, {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400"})
+    return ("User-agent: *\nDisallow: /api/\nAllow: /\nSitemap: " + request.url_root.rstrip("/") + "/sitemap.xml\n", 200, {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400"})
+
+
+@app.route("/privacy")
+@app.route("/terms")
+def legal_page():
+    """★ 2026-12-03（全站檢視：/terms、/privacy 原本 404）：服務條款與隱私說明獨立頁，版本與登入同意紀錄共用。"""
+    from flask import render_template
+    import members as _m
+    kind = "privacy" if request.path.rstrip("/") == "/privacy" else "terms"
+    title = "隱私說明" if kind == "privacy" else "服務條款"
+    desc = "台股波段蒐集哪些個人資料、保存多久與如何刪除。" if kind == "privacy" else "台股波段的服務內容、非投資建議聲明與使用規範。"
+    html = render_template("legal.html", kind=kind, title=title, desc=desc, ver=_m.TERMS_VERSION,
+                           login_days=_m.LOGIN_EVENTS_KEEP_DAYS, fb_years=_m.FEEDBACK_KEEP_DAYS // 365)
+    return (html, 200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=3600"})
+
+
+@app.route("/sitemap.xml")
+def sitemap_xml():
+    base = request.url_root.rstrip("/")
+    urls = "".join(f"<url><loc>{base}{p}</loc></url>" for p in ("/", "/terms", "/privacy"))
+    body = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
+    return (body, 200, {"Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=86400"})
 
 
 @app.route("/favicon.ico")
@@ -2709,6 +2846,8 @@ def api_events():
     if not owner:
         for e in evs:
             e.pop("id", None)          # 全站流水號的缺號會透露中間有幾則私人通知
+        # 2026-12-03 使用者：會員的通知中心＝全站市場公告＋「自己」自選股的重大訊息（依本人清單即時篩，不寫入共用通知表）
+        evs = sorted(evs + _member_watch_news_events(), key=lambda e: e.get("ts") or "", reverse=True)[:lim]
     for e in evs:                                   # 舊紀錄「停利一＋停損」顯示為「停利一＋保本出場」（資料庫原文不改）
         if e.get("kind") == "result":
             e["title"] = relabel_exit_text(e.get("title"), e.get("body"))
@@ -2953,7 +3092,8 @@ def api_news_watch():
     ★ 2026-12-03 自選股隱私：站主看自己的追蹤清單；其他會員只看自己的自選股＋公開的有效訊號，看不到站主加了哪些。"""
     try:
         from fundamentals import fetch_all_news_rows_with_status
-        codes = _watched_codes() if _viewer_is_owner() else (_member_own_codes() | _active_signal_codes())
+        # 2026-12-03 使用者：「自選股的部分，你要去偵測看誰的自選股是什麼，而去公告什麼」——會員只看自己的自選股
+        codes = _watched_codes() if _viewer_is_owner() else _member_own_codes()
         all_rows, source_ok = fetch_all_news_rows_with_status()
         rows = [r for r in all_rows if r["code"] in codes]
         rows.sort(key=lambda r: (r.get("date", ""), r.get("time", "")), reverse=True)
@@ -2962,10 +3102,41 @@ def api_news_watch():
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
-def _active_signal_codes():
-    from state_store import store
-    return {r.get("code") for r in store.get_recent_signals(limit=60, days_back=10)
-            if r.get("result") == "pending" and r.get("status") == "active" and r.get("code")}
+def _news_row_ts(r) -> str:
+    """官方重大訊息日期（民國 1151202）與時間（142320）→ UTC ISO，給通知中心排序與未讀判斷；格式不對回空字串。"""
+    a, t = str(r.get("date") or ""), str(r.get("time") or "").zfill(6)
+    try:
+        if len(a) == 7 and a.isdigit():
+            y, m, d = int(a[:3]) + 1911, int(a[3:5]), int(a[5:])
+        else:
+            y, m, d = (int(x) for x in a.replace("/", "-")[:10].split("-"))
+        hh, mm, ss = (int(t[:2]), int(t[2:4]), int(t[4:6])) if t.isdigit() else (0, 0, 0)
+        tw = datetime(y, m, d, hh, mm, ss, tzinfo=timezone(timedelta(hours=8)))
+        return tw.astimezone(timezone.utc).isoformat()
+    except (TypeError, ValueError):
+        return ""
+
+
+def _member_watch_news_events(limit: int = 20) -> list:
+    """目前登入會員「自己」自選股的重大訊息，轉成通知中心格式。未登入或沒有自選股回空。"""
+    try:
+        codes = _member_own_codes()
+        if not codes:
+            return []
+        from fundamentals import fetch_all_news_rows_with_status
+        rows, _ok = fetch_all_news_rows_with_status()
+        out = []
+        for r in rows:
+            if r.get("code") in codes:
+                ts = _news_row_ts(r)
+                if ts:
+                    out.append({"ts": ts, "kind": "news", "title": f"{r.get('name') or ''}（{r['code']}）重大訊息",
+                                "body": str(r.get("subject") or "")[:120], "ticker": r["code"]})
+        out.sort(key=lambda e: e["ts"], reverse=True)
+        return out[:limit]
+    except Exception as e:
+        logger.warning(f"_member_watch_news_events: {type(e).__name__}")
+        return []
 
 
 def _member_own_codes():
@@ -3879,6 +4050,7 @@ def api_public_summary():
         # ★ 2026-11-11 LIVE03：改用風控三上限的單一事實來源（單筆/單日新增/組合硬上限各自命名、不混用）。
         import risk_manager as _rm
         out["risk"] = _rm.risk_basis()
+        out["risk"].pop("account_balance_twd", None)   # 2026-12-03 隱私稽核：公開端點不得含站主本金
         try:
             from config import EVENT_EXDIV_BLOCK_DAYS as _exd
             out["risk"]["exdiv_block_days"] = int(_exd)      # 公開首頁風控規格表用（系統實際設定）
@@ -4046,22 +4218,38 @@ _RPT_BUILDS: dict = {}
 _RPT_LOCK = threading.Lock()
 
 
-def _report_build_quota(per_ip: int = 6, total: int = 60) -> bool:
+_RPT_BUILD_SEM = threading.BoundedSemaphore(2)   # 2026-12-03 資安稽核：同時最多 2 份在產生（每份可能跑 90 秒以上）
+
+
+def _report_build_quota(per_ip: int = 6, total: int = 60, per_member: int = 6) -> bool:
+    """每小時：每個來源 IP 6 份、每位會員 6 份（2026-12-03 資安稽核：多開 IP 就能用光全站額度 → 再加會員別上限）、
+    全站 60 份。站主只受 IP 與全站上限（與原本相同），不受會員別上限。"""
     import time as _t
     try:
         import protect
         ip = protect._ip()
     except Exception:
         ip = request.remote_addr or "?"
+    owner = _viewer_is_owner()
+    sub = ""
+    try:
+        sub = (members.current_member() or {}).get("sub") or ""
+    except Exception:
+        pass
+    keys = ["ip:" + ip] + (["sub:" + sub] if (sub and not owner) else [])
     now = _t.time()
     with _RPT_LOCK:
         for k in list(_RPT_BUILDS):
             _RPT_BUILDS[k] = [x for x in _RPT_BUILDS[k] if now - x < 3600]
             if not _RPT_BUILDS[k]:
                 _RPT_BUILDS.pop(k)
-        if len(_RPT_BUILDS.get(ip, [])) >= per_ip or sum(len(v) for v in _RPT_BUILDS.values()) >= total:
+        if sum(len(v) for k, v in _RPT_BUILDS.items() if k.startswith("ip:")) >= total:
             return False
-        _RPT_BUILDS.setdefault(ip, []).append(now)
+        for k in keys:
+            if len(_RPT_BUILDS.get(k, [])) >= (per_member if k.startswith("sub:") else per_ip):
+                return False
+        for k in keys:
+            _RPT_BUILDS.setdefault(k, []).append(now)
         return True
 
 
@@ -4075,6 +4263,10 @@ def api_stock_report(code):
         import reports
         rep = reports.get_stock_report(code)
         if not rep and request.args.get("build") == "1":
+            # 2026-12-03 資安稽核：產生報告會耗用共用額度；要求網頁自己的 X-TS 標頭，
+            # 別的網站無法用連結或圖片讓已登入的人在不知情下觸發（跨站請求帶不了自訂標頭）
+            if request.headers.get("X-TS") != "1":
+                return jsonify({"ok": False, "error": "請從網頁上的按鈕產生"}), 403
             # ★ 2026-12-03 資安稽核：產生報告會呼叫外部模型（共用額度）。只接受股票清單裡真的有的代號，
             # 並限制每個來源每小時 6 份、全站每小時 60 份，避免被拿來大量消耗模型額度
             try:
@@ -4086,7 +4278,12 @@ def api_stock_report(code):
                 logger.warning(f"api_stock_report 代號檢查失敗（照常產生）：{_e}")
             if not _report_build_quota():
                 return jsonify({"ok": False, "error": "產生次數已達上限，請稍後再試"}), 429
-            rep = reports.build_stock_report(code)
+            if not _RPT_BUILD_SEM.acquire(blocking=False):
+                return jsonify({"ok": False, "error": "目前有其他報告正在產生，請稍候 1～2 分鐘再試"}), 429
+            try:
+                rep = reports.build_stock_report(code)
+            finally:
+                _RPT_BUILD_SEM.release()
         if not rep:
             return jsonify({"ok": False, "report": None, "msg": "尚未產生，點『產生 AI 財報整理』即可"})
         return jsonify({"ok": True, "report": rep})
@@ -4277,7 +4474,8 @@ def api_usage():
         today = (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y-%m-%d")
         out["llm"] = {"provider": llm.provider_name(), "available": llm.available(),
                       "total": u.get("total", {}), "today": (u.get("by_day", {}) or {}).get(today, {}),
-                      "by_day": u.get("by_day", {}), "last": u.get("last")}
+                      "by_day": u.get("by_day", {}), "last": u.get("last"),
+                      "claude_month_usd": llm.anthropic_month_spend(), "claude_budget_usd": llm._anthropic_budget_usd()}
     except Exception as e:
         out["llm_error"] = str(e)
     try:
@@ -4346,6 +4544,10 @@ def api_quote_status():
         from state_store import store
         snap = store.get_meta("intraday_snapshot") or {}
         _probe = request.args.get("probe")
+        if _probe and not _viewer_is_owner():
+            # 2026-12-03 資安稽核：probe 每次直接打證交所 MIS（不經節流），會員可輪換代號洗請求、
+            # 佔住全站執行緒或害伺服器 IP 被封鎖 → 只給站主診斷用
+            return jsonify({"error": "此功能僅限站主使用", "forbidden": True}), 403
         if _probe:
             return jsonify({"probe": realtime.probe(_probe.split(".")[0].upper(), request.args.get("market"))})
         _qs = (snap.get("quotes") or {})

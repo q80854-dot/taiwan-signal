@@ -4,10 +4,11 @@
 complete()，依環境變數自動挑一個「有金鑰」的供應商；全部都沒設時回 None，呼叫端
 （reports.py）會自動退回規則式摘要。全部用 requests 直接打 REST，不綁任何 SDK。
 
-支援（擇一，依出現順序，或用 LLM_PROVIDER 強制指定）：
+支援（依出現順序；前一家失敗就改用下一家，或用 LLM_PROVIDER 強制指定第一家）：
   - gemini：Google Gemini 免費版（免費、免信用卡）。金鑰 GEMINI_API_KEY（或 GOOGLE_API_KEY）。
+  - anthropic：Claude（付費）。金鑰 ANTHROPIC_API_KEY。2026-12-03 使用者：「AI 財報用 Gemini 一旦出現問題，
+    改用 Anthropic 的 Claude」→ 排在 Gemini 之後第一順位。
   - groq  ：Groq（Llama，免費、免信用卡、速度快）。金鑰 GROQ_API_KEY。
-  - anthropic：Claude（付費）。金鑰 ANTHROPIC_API_KEY。
 
 資料安全：送出的只有公開市場數據與公開新聞標題，不含機敏資料；金鑰只讀環境變數、
 不寫入任何日誌或回應。
@@ -57,8 +58,9 @@ _DEFAULT_MODELS = {
     "groq": "llama-3.3-70b-versatile",
     "anthropic": "claude-opus-5-5",
 }
-# 依序偵測；第一個有金鑰的就用。免費的排前面，符合使用者「不想被付費金鑰綁住」。
-_ORDER = ["gemini", "groq", "anthropic"]
+# 依序偵測；第一個有金鑰的就用。免費的 Gemini 排第一（使用者「不想被付費金鑰綁住」），
+# 2026-12-03 使用者指定 Gemini 出問題時改用 Claude → Claude 排第二。
+_ORDER = ["gemini", "anthropic", "groq"]
 
 
 def _key(provider: str) -> str:
@@ -103,12 +105,17 @@ def _candidates() -> list:
 def complete(system: str, user: str, max_tokens: int = 4000, timeout: int = 60) -> str | None:
     """用可用的供應商產生文字，第一家失敗就依序改試下一家。全部失敗／無金鑰回 None（呼叫端退回規則式）。"""
     fns = {"gemini": _gemini, "groq": _groq, "anthropic": _anthropic}
-    for provider in _candidates():
+    cands = _candidates()
+    for i, provider in enumerate(cands):
         fn = fns.get(provider)
         if not fn:
             continue
         try:
-            text = fn(system, user, max_tokens, timeout)
+            if provider == "gemini":
+                # 後面還有別家可接手時，Gemini 不再等滿 3 次（最壞約 5 分鐘），盡快交給下一家
+                text = fn(system, user, max_tokens, timeout, i < len(cands) - 1)
+            else:
+                text = fn(system, user, max_tokens, timeout)
             if text:
                 return text
             logger.warning(f"llm.complete({provider}) 沒有可用輸出，改試下一家")
@@ -168,13 +175,15 @@ def _gemini_once(model: str, system: str, user: str, max_tokens: int, timeout: i
 _GEMINI_BACKOFF = (10, 30)   # HTTP 429／5xx 暫時性錯誤的退避秒數（第 1、2 次重試前）
 
 
-def _gemini(system: str, user: str, max_tokens: int, timeout: int) -> str | None:
+def _gemini(system: str, user: str, max_tokens: int, timeout: int, quick: bool = False) -> str | None:
     import time
     # 免費版 Gemini 有時很慢，給足讀取時間（至少 90 秒）
     timeout = max(timeout, 90)
     model = _model("gemini")
-    # 最多嘗試 3 次，避免手動重產時使用者等太久（逾時不額外退避、HTTP 暫時性才退避）
-    for attempt in range(3):
+    # 最多嘗試 3 次，避免手動重產時使用者等太久（逾時不額外退避、HTTP 暫時性才退避）。
+    # quick（後面還有 Claude 等可接手）：只試 2 次、暫時性錯誤只等 5 秒，最壞約 3 分鐘內交棒。
+    tries = 2 if quick else 3
+    for attempt in range(tries):
         text, retry_model, transient = _gemini_once(model, system, user, max_tokens, timeout)
         if text is not None:
             return text
@@ -182,8 +191,10 @@ def _gemini(system: str, user: str, max_tokens: int, timeout: int) -> str | None
             logger.info(f"gemini 模型 {model} 已淘汰，改用 Google 建議的 {retry_model} 重試")
             model = retry_model
             continue
-        if transient and attempt < 2:
-            if transient == "http":
+        if transient and attempt < tries - 1:
+            if transient == "http" and quick:
+                time.sleep(5)
+            elif transient == "http":
                 # ★ 2026-12-02：12/02 08:35 盤前報告 Gemini 連 3 次 HTTP 503（模型過載），原本只退避 2s/4s，
                 # 過載通常要幾十秒到幾分鐘才消，等於白試。改為 10s／30s（最多多等 40 秒，報告 08:35 產生、09:00 開盤前仍來得及）。
                 time.sleep(_GEMINI_BACKOFF[attempt])
@@ -221,26 +232,89 @@ def _groq(system: str, user: str, max_tokens: int, timeout: int) -> str | None:
     return text
 
 
-# ── Anthropic Claude（付費，用 SDK）────────────────────
+# ── Anthropic Claude（付費，用官方 SDK）────────────────
+# 2026-12-03 使用者：「我每個月有 $100 以內的 API 呼叫額度」「11 月 30 號給我，12 月 11 號 $100 就過期了…
+# 過期以後要使用我們自己的 API 的話，你要去偵測，就不要通過，或改使用別的。所以你要去計算我們的使用量。」
+# → 只在贈送額度期間（台北 11/30 起，12/11 00:00 前停用，保守提早不碰到期當天）呼叫 Claude；
+#   期間內累計花費（依實際 token 用量估算）到上限也不呼叫。不呼叫時改試下一家（Groq），都沒有就退回規則版摘要。
+#   預設上限 90 美元，留 10 美元給計價誤差與其他用途。
+#   可用環境變數調整：ANTHROPIC_CREDIT_START、ANTHROPIC_CREDIT_EXPIRES（YYYY-MM-DD，台北日期，當天起停用）、
+#   ANTHROPIC_MONTHLY_BUDGET_USD（額度期間的花費上限）。
+_ANTHROPIC_PRICE_PER_MTOK = {"in": 4.0, "out": 20.0}     # Claude Opus 5.5：輸入 $4、輸出 $20／百萬 token（輸出含思考）
+_ANTHROPIC_CALL_RESERVE_USD = 0.5                         # 單次最壞約 1 萬輸入 + 1.6 萬輸出 ≈ $0.36，再留一點餘裕
+
+
+def _anthropic_budget_usd() -> float:
+    try:
+        return float(os.environ.get("ANTHROPIC_MONTHLY_BUDGET_USD") or 90)
+    except ValueError:
+        return 90.0
+
+
+def _anthropic_credit_window() -> tuple[str, str]:
+    start = (os.environ.get("ANTHROPIC_CREDIT_START") or "2026-11-30").strip()
+    expires = (os.environ.get("ANTHROPIC_CREDIT_EXPIRES") or "2026-12-11").strip()
+    return start, expires
+
+
+def _taipei_today() -> str:
+    return (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y-%m-%d")
+
+
+def anthropic_credit_active() -> bool:
+    """今天（台北）是否在贈送額度期間內：start ≤ 今天 < expires。"""
+    start, expires = _anthropic_credit_window()
+    return start <= _taipei_today() < expires
+
+
+def anthropic_month_spend() -> float | None:
+    """額度期間內（台北日期 start ≤ 日期 < expires）Claude 估算花費（美元）。讀不到用量紀錄回 None。
+    （名稱沿用 month；實際以贈送額度期間計算。）"""
+    try:
+        from state_store import store
+        u = store.get_meta("llm_usage") or {}
+    except Exception as e:
+        logger.warning(f"讀取 AI 用量失敗：{e}")
+        return None
+    start, expires = _anthropic_credit_window()
+    tin = tout = 0
+    for day, rec in (u.get("by_day") or {}).items():
+        if start <= str(day) < expires:
+            a = (rec or {}).get("anthropic") or {}
+            tin += int(a.get("in") or 0); tout += int(a.get("out") or 0)
+    return round(tin / 1e6 * _ANTHROPIC_PRICE_PER_MTOK["in"] + tout / 1e6 * _ANTHROPIC_PRICE_PER_MTOK["out"], 4)
+
+
 def _anthropic(system: str, user: str, max_tokens: int, timeout: int) -> str | None:
+    """2026-12-03：Gemini 出問題時的第一備援。
+    - 贈送額度到期（台北日期 ≥ ANTHROPIC_CREDIT_EXPIRES）或還沒開始：不呼叫，避免動用自費額度。
+    - 額度期間花費上限：超過（或讀不到用量紀錄、無法確認）就不呼叫。
+    - 逾時：SDK 預設 10 分鐘太長（會佔住網站執行緒），改為 max(timeout, 120) 秒、SDK 內建重試 2 次。
+    - 輸出長度：Claude Opus 5.5 一律先思考，思考也算在 max_tokens 裡；只給 4000 容易被截斷而整份作廢，
+      改為 16000（只按實際用量計費）。"""
+    if not anthropic_credit_active():
+        start, expires = _anthropic_credit_window()
+        logger.warning(f"Claude 贈送額度期間外（{start}～{expires} 前），本次不呼叫")
+        return None
+    spent = anthropic_month_spend()
+    budget = _anthropic_budget_usd()
+    if spent is None or spent + _ANTHROPIC_CALL_RESERVE_USD > budget:
+        logger.warning(f"Claude 本月額度保護：已用約 ${spent}／上限 ${budget}，本次不呼叫")
+        return None
     try:
         import anthropic
     except Exception:
         return None
-    client = anthropic.Anthropic()
+    client = anthropic.Anthropic(api_key=_key("anthropic"), timeout=float(max(timeout, 120)), max_retries=2)
     effort = (os.environ.get("REPORT_AI_EFFORT") or "medium").strip() or "medium"
-    kwargs = dict(model=_model("anthropic"), max_tokens=max_tokens, system=system,
-                  messages=[{"role": "user", "content": user}])
-    try:
-        resp = client.messages.create(output_config={"effort": effort}, **kwargs)
-    except Exception:
-        resp = client.messages.create(**kwargs)
-    if getattr(resp, "stop_reason", None) in ("refusal", "max_tokens"):
-        if getattr(resp, "stop_reason", None) == "max_tokens":
-            logger.warning("anthropic 輸出被 max_tokens 截斷，視為失敗")   # ★ A11
+    resp = client.messages.create(model=_model("anthropic"), max_tokens=max(max_tokens, 16000), system=system,
+                                  messages=[{"role": "user", "content": user}], output_config={"effort": effort})
+    us = getattr(resp, "usage", None)
+    # 有回應就記帳（被截斷、拒答也照樣計費），額度保護才準
+    _record_usage("anthropic", getattr(resp, "model", None) or _model("anthropic"),
+                  getattr(us, "input_tokens", 0), getattr(us, "output_tokens", 0))
+    stop = getattr(resp, "stop_reason", None)
+    if stop in ("refusal", "max_tokens"):
+        logger.warning(f"anthropic 沒有完整輸出（{stop}），視為失敗")   # ★ A11：截斷或拒答不當成完整報告
         return None
-    text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text").strip() or None
-    if text:
-        us = getattr(resp, "usage", None)
-        _record_usage("anthropic", _model("anthropic"), getattr(us, "input_tokens", 0), getattr(us, "output_tokens", 0))
-    return text
+    return "".join(b.text for b in resp.content if getattr(b, "type", "") == "text").strip() or None

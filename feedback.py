@@ -71,7 +71,8 @@ def _notify(cat: str, name: str, page: str, msg: str):
     def run():
         try:
             from telegram_bot import send_alert
-            send_alert(f"📝 新的問題回報（{CATEGORIES.get(cat, cat)}）\n來自：{name or '會員'}　頁面：{page or '—'}\n{msg[:200]}", "info")
+            send_alert(f"📝 新的問題回報（{CATEGORIES.get(cat, cat)}）\n來自：{name or '會員'}　頁面：{page or '—'}\n{msg[:200]}", "info",
+                       web_event=False)   # 2026-12-03 隱私稽核：不再把會員姓名與內容另存一份到通知表（刪帳號時清不到、也不受 365 天保存期管理）；站主在「回報管理」頁看
         except Exception as e:
             logger.warning(f"feedback notify: {e}")
     threading.Thread(target=run, daemon=True).start()
