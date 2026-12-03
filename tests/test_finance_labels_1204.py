@@ -130,3 +130,13 @@ def test_source_notes_truthful_about_finmind_and_yahoo():
     assert "'資料來源：證交所、櫃買中心、期交所（每格標註資料日期）'" not in HTML
     assert "情緒分數含美國 VIX（Yahoo Finance 延遲報價，非官方）" in HTML
     assert "經 FinMind 轉載）':''}`" in HTML
+
+
+def test_breadcrumbs_match_sidebar_groups_and_rail_fade():
+    """設計觀察員 #30／#25：麵包屑分組與左側選單一致；選單下方有被遮住項目時底部淡出。"""
+    for k, g in (("report", "報告"), ("news", "報告"), ("freshness", "報告"), ("radar", "市場"),
+                 ("learning", "站主工具"), ("backtest", "站主工具"), ("members", "站主工具")):
+        assert f'"{k}": ["{g}"' in HTML, k
+    assert '"fbadmin":["站主工具"' in HTML
+    assert ".side-scroll.more-below{" in HTML
+    assert "el.classList.toggle('more-below'" in HTML
