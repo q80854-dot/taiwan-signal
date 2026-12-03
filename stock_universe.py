@@ -66,10 +66,16 @@ BLACKLIST_CODES = set()
 _BLACKLIST_TTL = 900
 _blacklist_refreshed_at = 0.0
 
-def _refresh_blacklist_if_stale():
+# ★ 2026-12-03 速度稽核：名單過期時，原本每個同時進來的請求都各自同步去抓證交所／櫃買（實測一波 7 個請求
+# 一起卡 30～37 秒，還把 TPEx 打到斷線）。改為「同一時間只有一個在抓」：
+# ・網頁請求：手上有 1 小時內的舊名單 → 直接用舊名單，背景開一條執行緒更新（只會有一條）；
+# ・掃描（sync=True）或沒有可用舊名單 → 同步等這一次更新完成，排除名單仍維持 15 分鐘新鮮度。
+_BLACKLIST_STALE_OK = 3600
+_blk_lock = threading.Lock()
+
+
+def _blacklist_do_refresh():
     global BLACKLIST_CODES, _blacklist_refreshed_at
-    if time.time() - _blacklist_refreshed_at < _BLACKLIST_TTL:
-        return
     fresh = _fetch_disposal_and_attention_codes()
     if fresh:
         BLACKLIST_CODES = fresh
@@ -82,6 +88,33 @@ def _refresh_blacklist_if_stale():
             logger.warning("_refresh_blacklist_if_stale: 處置/注意股清單刷新失敗，沿用舊名單")
         else:
             logger.warning("_refresh_blacklist_if_stale: 處置/注意股清單刷新失敗且無舊名單可沿用")
+
+
+def _blacklist_refresh_bg():
+    try:
+        _blacklist_do_refresh()
+    except Exception as e:
+        logger.warning(f"背景更新處置/注意股清單失敗：{e}")
+    finally:
+        _blk_lock.release()
+
+
+def _refresh_blacklist_if_stale(sync: bool = False):
+    age = time.time() - _blacklist_refreshed_at
+    if age < _BLACKLIST_TTL:
+        return
+    if not sync and BLACKLIST_CODES and age < _BLACKLIST_STALE_OK:
+        if _blk_lock.acquire(blocking=False):
+            try:
+                threading.Thread(target=_blacklist_refresh_bg, daemon=True, name="blacklist-refresh").start()
+            except Exception:
+                _blk_lock.release()
+                raise
+        return
+    with _blk_lock:
+        if time.time() - _blacklist_refreshed_at < _BLACKLIST_TTL:
+            return          # 等鎖期間別人已經更新好了
+        _blacklist_do_refresh()
 
 def _filter_blacklist(universe: List[Dict]) -> List[Dict]:
     if not BLACKLIST_CODES:
@@ -1524,6 +1557,7 @@ def get_universe_data_meta() -> Dict:
 
 def get_scan_batches(batch_size=None) -> List[List[str]]:
     batch_size = batch_size or SYSTEM["scan_batch_size"]
+    _refresh_blacklist_if_stale(sync=True)     # 掃描一定用 15 分鐘內的排除名單（不接受背景更新中的舊名單）
     tickers = [s["ticker"] for s in build_universe()]
     return [tickers[i:i+batch_size] for i in range(0, len(tickers), batch_size)]
 
@@ -1633,7 +1667,6 @@ def get_volume_threshold_distribution(candidate_thresholds=None) -> Dict:
         n = sum(1 for s in priced if s["volume_lots"] >= t)
         result["by_threshold"][str(t)] = n
     return result
-    return len(universe)
 
 # ── app.py 的 api_universe 路由需對應修改 ──
 # 原本：df.groupby("sector").size().to_dict()

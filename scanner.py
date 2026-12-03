@@ -883,6 +883,12 @@ class TWScanEngine:
                         _rec_err("timeout", ticker)
                         logger.warning(f"[{ticker}] 掃描逾時（{self._SCAN_SINGLE_TIMEOUT_SEC}秒），放棄這檔繼續下一檔")
                     except Exception as e:
+                        # 2026-12-03 稽核：程式正在關閉（部署重啟）時，剩下每一檔都會秒回
+                        # 「cannot schedule new futures after interpreter shutdown」。原本當成單檔錯誤繼續，
+                        # 結果把只掃了一部分的結果當成完整掃描存檔。改為整次中止，交給開機補跑重做。
+                        if isinstance(e, RuntimeError) and "interpreter shutdown" in str(e):
+                            logger.warning(f"程式關閉中，掃描中止於 {ticker}（已掃 {scanned_count} 檔），不存成完整結果")
+                            raise
                         error_count += 1
                         _rec_err("exception", ticker, e)
                         logger.warning(f"[{ticker}] 掃描錯誤: {e}")
@@ -1583,7 +1589,7 @@ class TWScanEngine:
                 store.add_event(
                     "signal",
                     f"{sig.get('name','')}（{sig.get('code','')}）{'做多' if sig.get('direction')=='buy' else '做空'}訊號 {sig.get('score')} 分{'（超過持倉上限的例外通知）' if sig.get('over_cap_exception') else ''}",
-                    f"進場 {sig.get('entry_price')}｜停損 {sig.get('stop_loss')}（{sig.get('sl_pct')}%）｜TP1 {sig.get('tp1')}｜追高風險 {({'low':'低','mid':'中','high':'高'}).get(sig.get('chase_level'), '—')}",
+                    f"進場 {sig.get('entry_price')}｜停損 {sig.get('stop_loss')}{('（%s%%）' % sig.get('sl_pct')) if sig.get('sl_pct') is not None else ''}｜TP1 {sig.get('tp1')}｜追高風險 {({'low':'低','mid':'中','high':'高'}).get(sig.get('chase_level'), '—')}",
                     sig.get("ticker", ""),
                 )
             except Exception as e:

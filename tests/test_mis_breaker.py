@@ -135,4 +135,30 @@ def test_breaker_cooldown_grows_and_resets(monkeypatch):
     monkeypatch.setattr(rt, "_get_session", lambda: _Sess(fail=False))
     rt._stats["mis_breaker_until"] = None
     rt._fetch_batch(["tse_2330.tw"])
-    assert rt._stats["mis_trips"] == 0 and rt._stats["mis_consec_fail"] == 0   # 成功一次即重置
+    # 2026-12-03：成功後連續失敗歸零，但跳閘次數保留到距上次跳閘超過 1 小時（否則漸進式冷卻永遠是第 1 次）
+    assert rt._stats["mis_consec_fail"] == 0 and rt._stats["mis_trips"] == 5
+    rt._stats["mis_last_trip_at"] = rt.time.time() - 3700
+    rt._fetch_batch(["tse_2330.tw"])
+    assert rt._stats["mis_trips"] == 0
+
+
+def test_mis_200_non_json_counts_as_failure(monkeypatch):
+    """MIS 被限流時回 HTTP 200 但內容是 HTML：要記成失敗（健檢與斷路都要看得到），不能當成功。"""
+    _reset()
+    rt._stats["mis_trips"] = 0
+    rec = []
+    monkeypatch.setattr(rt, "_mis_health", lambda ok, t0, code=None, err=None: rec.append(ok))
+    monkeypatch.setattr(rt.time, "sleep", lambda s: None)
+
+    class _Html:
+        headers = {}
+        def get(self, url, **k):
+            class R:
+                status_code = 200
+                def json(self_): raise ValueError("Expecting value: line 22 column 1")
+            return R()
+    monkeypatch.setattr(rt, "_get_session", lambda: _Html())
+    rt._stats["mis_consec_fail"] = rt._MIS_TRIP_AFTER - 1
+    assert rt._fetch_batch(["tse_2330.tw"]) == {}
+    assert rec and not any(rec)                       # 兩次嘗試都記失敗
+    assert rt._mis_breaker_open()                    # 與連線失敗一樣會跳閘

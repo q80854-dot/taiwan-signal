@@ -134,7 +134,7 @@ def _gemini_once(model: str, system: str, user: str, max_tokens: int, timeout: i
         "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.4},
     }
     try:
-        r = requests.post(url, params={"key": _key("gemini")}, json=body, timeout=timeout)
+        r = requests.post(url, headers={"x-goog-api-key": _key("gemini")}, json=body, timeout=timeout)   # 2026-12-03 稽核：金鑰放標頭，不出現在網址（錯誤訊息與日誌會印網址）
     except (requests.Timeout, requests.ConnectionError) as e:
         # 免費版 Gemini 偶爾很慢／連線逾時 → 當暫時性錯誤重試（逾時本身已經等很久，不再額外退避）
         logger.warning(f"gemini 連線逾時/中斷，當暫時性重試：{str(e)[:120]}")

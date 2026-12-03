@@ -151,7 +151,7 @@ def test_gemini_retries_on_retired_model(monkeypatch):
             self.status_code = code; self._p = payload or {}; self.text = text
         def json(self): return self._p
 
-    def fake_post(url, params=None, json=None, timeout=None):
+    def fake_post(url, params=None, json=None, timeout=None, headers=None):
         calls["n"] += 1
         if "gemini-2.0-flash" in url:
             return R(404, text='{"error":{"message":"This model models/gemini-2.0-flash is no longer available. Please update your code to use models/gemini-3.8-flash"}}')
@@ -175,7 +175,7 @@ def test_gemini_retries_on_transient_503(monkeypatch):
             self.status_code = code; self._p = payload or {}; self.text = text
         def json(self): return self._p
 
-    def fake_post(url, params=None, json=None, timeout=None):
+    def fake_post(url, params=None, json=None, timeout=None, headers=None):
         calls["n"] += 1
         if calls["n"] == 1:
             return R(503, text='{"error":{"code":503,"message":"The model is overloaded. Please try again later."}}')
@@ -199,7 +199,7 @@ def test_gemini_retries_on_read_timeout(monkeypatch):
         text = ""
         def json(self): return {"candidates": [{"content": {"parts": [{"text": "【測試】逾時後重試成功。"}]}}]}
 
-    def fake_post(url, params=None, json=None, timeout=None):
+    def fake_post(url, params=None, json=None, timeout=None, headers=None):
         calls["n"] += 1
         if calls["n"] == 1:
             raise requests.Timeout("read timed out")

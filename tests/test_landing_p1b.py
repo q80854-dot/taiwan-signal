@@ -210,6 +210,7 @@ def test_public_summary_read_failure_is_error_not_none(monkeypatch):
     monkeypatch.setattr(store, "read_meta", lambda k: ("ok", {"date": "2026-12-02 08:36", "run_id": "r1", "universe": 10,
                                                                 "examined": 9, "passed": 8}) if k == "last_scan_audit" else ("missing", None))
     monkeypatch.setattr(store, "read_scan_history", lambda n=5: ("error", []))
+    A._RESP_CACHE.clear()                             # 公開摘要共用 30 秒；同一測試換資料要先清掉
     j = A.app.test_client().get("/api/public/summary").get_json()
     assert j["scan"] == {"error": True} and j["final"] is None
 
@@ -234,5 +235,6 @@ def test_public_summary_final_confirmed_flag(monkeypatch):
                        (("missing", None), False), (("error", None), None)):
         monkeypatch.setattr(store, "read_meta", lambda k, cons=cons: ("ok", audit) if k == "last_scan_audit"
                             else (cons if k == "consensus_done:2026-12-02" else ("missing", None)))
+        A._RESP_CACHE.clear()
         j = A.app.test_client().get("/api/public/summary").get_json()
         assert j["scan"]["final_confirmed"] == want and type(j["scan"]["final_confirmed"]) is type(want), cons

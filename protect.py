@@ -36,6 +36,7 @@ _CACHE_TTL = {
 }
 _HEAVY = ("/api/screener", "/api/instruments/", "/api/fundamentals", "/api/news", "/api/material_news",
           "/api/market/inst-streak", "/api/market/inst-rank", "/api/analysis", "/api/finmind/stock/")
+# /api/stock_report/ 刻意不列入：產生 AI 財報可能要數分鐘，會佔住全站共用的重運算名額；它另有每 IP／全站產生上限（app._report_build_quota）
 
 RATE_LIMIT = 240          # 每 IP 每分鐘（所有 /api、/auth）
 HEAVY_LIMIT = 40          # 每 IP 每分鐘（重端點）
