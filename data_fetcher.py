@@ -120,8 +120,12 @@ def _fetch_fugle_index(symbol: str) -> Optional[Dict]:
                         "date": str(d.get("date") or "")[:10] or None, "prev_known": bool(pv)}
             # 2026-12-03（Render 日誌）：盤前（約 07:30～09:00）指數還沒有成交價、只有昨收，屬正常狀態，
             # 每 8 分鐘一則 WARNING 會淹沒真正的警告；有昨收時只記 INFO，連昨收都沒有才是異常
-            (logger.info if pv > 0 else logger.warning)(
-                f"Fugle {symbol}: HTTP 200 但{'尚無成交價（盤前，只有昨收）' if pv > 0 else '無有效價格欄位'} - {r.text[:200]}")
+            # 只有「盤前（台北 09:00 前）＋有昨收＋成交價欄位根本沒給」才降級；盤中缺價或價格是負數照樣警告（Codex 審查）
+            _now_tw = datetime.now(timezone(timedelta(hours=8)))
+            _preopen = (pv > 0 and _now_tw.strftime("%H:%M") < "09:00"
+                        and d.get("closePrice") in (None, "", 0) and d.get("lastPrice") in (None, "", 0))
+            (logger.info if _preopen else logger.warning)(
+                f"Fugle {symbol}: HTTP 200 但{'尚無成交價（盤前，只有昨收）' if _preopen else '無有效價格欄位'} - {r.text[:200]}")
         else:
             logger.warning(f"Fugle {symbol}: HTTP {r.status_code} - {r.text[:200]}")
     except Exception as e:

@@ -144,7 +144,8 @@ def begin_run(note="", slot=None, bar_date=None):
                 "pool": {}, "matched": {},
                 "fund": {}, "stats": {"rej_seen": 0, "cand_found": 0, "cand_saved": 0, "rej_saved": 0,
                                       "ctrl_made": 0, "ctrl_saved": 0, "res_updated": 0, "res_closed": 0,
-                                      "secs_capture": 0.0, "secs_resolve": 0.0}, "errors": [], "bar_date": _bd}
+                                      "secs_capture": 0.0, "secs_resolve": 0.0}, "errors": [], "bar_date": _bd,
+                "bar_date_prefilled": bool(_bd)}
 
 
 def discard_run():
@@ -2029,6 +2030,11 @@ def finish_run(universe=None, pre_skipped=None, pre_passed=None):
         ensure_table()
         from state_store import store
         s = r["stats"]
+        # 開始時預填的資料日只在這輪真的收到資料時才算數（候選、被擋樣本、對照組至少一項）；
+        # 例如全部標的因日 K 過期被略過時不記，讓隔天 06:00 照常代寫（Codex 審查 2026-12-03）
+        if r.get("bar_date") and r.get("bar_date_prefilled") and not (
+                s["cand_found"] or s["rej_seen"] or s["ctrl_made"]):
+            r["bar_date"] = None
         with store._conn() as conn:
             conn.execute(
                 "INSERT INTO shadow_runs (run_at,bar_date,note,universe,pre_skipped,pre_passed,cand_found,cand_saved,"
