@@ -2987,7 +2987,7 @@ def _account_aggregates(views, balance):
 def api_positions():
     from state_store import store
     rows = store.get_recent_signals(limit=60, days_back=30)
-    open_rows = [r for r in rows if r.get("result") == "pending" and r.get("status") == "active"]
+    open_rows = store.get_open_signals()      # ★ 2026-12-03：未平倉不設日期窗（持有期 60 天）
     closed = [r for r in rows if r.get("result") not in ("pending", None)]
     from config import ACCOUNT_BALANCE_TWD, MAX_SIMULTANEOUS_POSITIONS
     # account_balance 只給站主（members._PRIVATE_KEYS 會對一般會員移除）；前端用它算資金使用率，
@@ -3011,8 +3011,7 @@ def api_risk_portfolio():
     try:
         from state_store import store
         import risk_manager
-        rows = store.get_recent_signals(limit=60, days_back=30)
-        open_rows = [r for r in rows if r.get("result") == "pending" and r.get("status") == "active"]
+        open_rows = store.get_open_signals()      # ★ 2026-12-03：未平倉不設日期窗
         return jsonify(risk_manager.portfolio_risk(open_rows))
     except Exception as e:
         logger.error(f"api_risk_portfolio: {e}", exc_info=True)
@@ -4715,9 +4714,8 @@ def api_calendar():
         wt = get_listed_watch() or {}
         mine = set()
         try:
-            for p in store.get_recent_signals(limit=60, days_back=30):
-                if p.get("result") == "pending" and p.get("status") == "active":
-                    mine.add(str(p.get("ticker", "")).split(".")[0])
+            for p in store.get_open_signals():
+                mine.add(str(p.get("ticker", "")).split(".")[0])
         except Exception:
             pass
         for x in ex.get("items", []):
