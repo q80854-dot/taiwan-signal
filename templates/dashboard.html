@@ -3696,6 +3696,8 @@ html[data-theme] .top-r>*{flex-shrink:0}
       </div>
       <div class="guide-sec" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-03（會員頁修正）</b></p>
+          <p>・修正新會員打開「自選股」時，「加入股票」的建議清單顯示不出來（頁面空白）的問題；現在會列出今日訊號與常見標的（台積電、鴻海、0050 等），點一下即可加入。<br>・「持倉追蹤」與「資料更新狀態」頁不再替一般會員發出站主專用的請求，畫面與內容不變。</p>
           <p><b>2026-12-03（選股用資料公布後就更新）</b></p>
           <p>・選股掃描用的融資融券、本益比改成每場掃描都重抓（原本一抓就用 12 小時，早上 08:20 定案時用到的是兩個交易日前的數字）。上市股優先用證交所網站當天公布的資料（融資融券約 21:30、本益比收盤後），比證交所開放資料平台早一個晚上。<br>・季報資料改成 3 小時更新一次；某一類（例如金控）暫時抓不到時，那一類沿用上次成功的資料，不再整段時間當成「資料源失敗」。<br>・月營收：已經拿到的新一期，不會再被來源還沒更新的舊一期蓋回；公司事後更正的營收數字也會寫進歷史紀錄。<br>・除權息預告：官方暫時回空清單時，保留上一份成功的預告表，避免之後抓取失敗時漏擋即將除權息的股票。<br>・選股門檻、權重與規則都沒有改變。</p>
           <p><b>2026-12-03（個股資料補齊）</b></p>
@@ -8258,6 +8260,8 @@ async function logoutAll(){
   clearPrivateState();location.reload();
 }
 /* 2026-10-08：站主專用的頁面與按鈕（含需密碼的後台）預設隱藏，確認是站主後才顯示；一般會員完全看不到 */
+/* 身分確認後才判斷是否站主（直接開連結進頁面時，身分可能尚未載入） */
+async function _ownerNow(){if(!_meLoaded){try{await loadMe();}catch(e){}}return document.documentElement.classList.contains('is-owner');}
 function applyRoleUI(){
   const owner=!_me.login_enabled||!!(_me.user&&_me.user.owner);
   document.documentElement.classList.toggle('is-owner',owner);
@@ -8580,6 +8584,8 @@ function mwSearch(){
     mwRenderRes();
   },150);
 }
+/* 2026-12-03 修正：WL_HOT 從未定義 → 新會員自選股頁 JS 錯誤、加入建議不顯示。固定常見標的（代號／名稱皆為公開資訊） */
+const WL_HOT=[['2330','台積電'],['2317','鴻海'],['2454','聯發科'],['2308','台達電'],['2881','富邦金'],['2882','國泰金'],['2412','中華電'],['0050','元大台灣50'],['0056','元大高股息'],['00878','國泰永續高股息']];
 function mwRenderRes(){
   const box=document.getElementById('mw-res');if(!box)return;
   if(!_mw.open){box.innerHTML='';return;}
@@ -9585,6 +9591,7 @@ async function renderPortfolioRisk(){
   const lab=document.getElementById('pos-risk-label'),box=document.getElementById('pos-risk');
   if(!lab||!box)return;
   const hide=()=>{lab.style.display='none';box.style.display='none';};
+  if(!(await _ownerNow())){hide();return;}   // 一般會員不發站主專用請求（避免 403）
   try{
     const r=await fetch('/api/risk/portfolio',{cache:'no-store'});
     if(!r.ok){hide();return;}                 // 非機主(403)/未登入(401)→ 不顯示
@@ -10947,6 +10954,7 @@ async function pollFreshness(render){
 const _SH_ST={ok:['正常','var(--ok,#16a34a)','ok'],warn:['不穩','var(--warn,#d97706)','warn'],down:['異常','var(--alert,#dc2626)','alert'],limited:['額度達上限','var(--warn,#d97706)','warn'],unknown:['未測','var(--t3)','']};
 function _agoTxt(s){if(s==null)return '—';if(s<60)return s+' 秒前';if(s<3600)return Math.round(s/60)+' 分前';if(s<86400)return Math.round(s/3600)+' 時前';return Math.round(s/86400)+' 天前';}
 async function pollSourceHealth(){
+  if(!(await _ownerNow())){const w=document.getElementById('sh-wrap');if(w)w.hidden=true;return;}   // 一般會員不發站主專用請求（避免 403）
   let d;try{d=await(await fetch('/api/source_health',{cache:'no-store'})).json();}catch(e){return;}
   /* 2026-12-03 隱私：資料來源連線狀態屬系統內部資訊，只有站主看得到（會員端點回 403） */
   const shw=document.getElementById('sh-wrap');if(shw)shw.hidden=!(d&&Array.isArray(d.sources));if(!(d&&Array.isArray(d.sources)))return;
