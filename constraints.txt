@@ -50,4 +50,4 @@ tzlocal==5.4.5
 urllib3==2.8.0
 websockets==17.4
 werkzeug==3.1.9
-yfinance==0.2.66
+yfinance==1.8.0
