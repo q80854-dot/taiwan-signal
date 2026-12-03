@@ -80,3 +80,12 @@ def test_frontend_small_fixes():
     assert "isNaN(t)?'':new Date(t+8*3600e3)" in s
     assert "['quote','trend','basic','chips'].includes(p.view)" in s
     assert "Date.now()-_rk.at<60e3" in s and "_rk.at=Date.now()" in s
+
+
+def test_source_attribution_is_honest():
+    import pathlib
+    s = _html()
+    assert "國際行情、匯率、VIX 為 Yahoo Finance 延遲報價" in s
+    assert "上市融資金額日增減" in s and "依產生當時可取得的資料自動產生" in s
+    rp = pathlib.Path(__file__).resolve().parents[1].joinpath("reports.py").read_text(encoding="utf-8")
+    assert "數字皆取自官方" not in rp

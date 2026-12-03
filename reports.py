@@ -297,7 +297,7 @@ def _rule_narrative(kind: str, facts: dict) -> str:
     us10 = _find(facts, "美債10年殖利率"); dxy = _find(facts, "美元指數"); fx = _find(facts, "美元/台幣")
     vix = _find(facts, "VIX 波動率")
     twii = _find(facts, "加權指數"); foreign = _find(facts, "外資買賣超"); sent = _find(facts, "市場情緒分數")
-    out = ["（本段為規則式自動摘要；數字皆取自官方／市場即時來源，未經 AI 潤飾）"]
+    out = ["（本段為規則式自動摘要；台股數字取自證交所／櫃買／期交所（部分經 FinMind），國際行情與匯率為 Yahoo Finance 延遲報價，未經 AI 潤飾）"]
 
     # 今日重點摘要：以美股、外資、情緒合成一個整體基調
     tone = 0
@@ -647,7 +647,7 @@ def build_stock_report(code: str, store=None) -> dict:
     source = "ai"
     if not narrative:
         source = "rule"
-        parts = [f"（本段為規則式摘要；數字皆取自官方來源，未經 AI 潤飾）"]
+        parts = [f"（本段為規則式摘要；台股數字取自證交所／櫃買／期交所（部分經 FinMind），國際行情為 Yahoo Finance 延遲報價，未經 AI 潤飾）"]
         kv = f.get("fields", {})
         if "月營收" in kv:
             r = kv["月營收"]
