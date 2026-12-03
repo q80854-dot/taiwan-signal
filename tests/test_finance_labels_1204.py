@@ -221,3 +221,7 @@ def test_firstlook_p2_wording_1204():
 def test_firstlook_p2_28_no_recent_chips_beside_title():
     # 首測 #28：個股標題旁的「最近查詢」膠囊像相關標籤，與上方最近查詢列重複 → 移除
     assert '<div class="r-recent">' not in HTML
+
+
+def test_firstlook_p2_26_short_mobile_title():
+    assert "window.innerWidth<=640&&({method:'方法論與風險'})[id]" in HTML
