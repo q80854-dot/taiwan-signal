@@ -507,7 +507,10 @@ def _safe_url(u) -> str:
 
 
 def _lots(shares) -> int:
-    return int(round((_f(shares) or 0) / 1000))
+    """股→張，半張往遠離 0 的方向進位（與 finmind._lots 相同，避免同一批資料因來源路徑不同而差一張；Codex #295 第 23 輪）。"""
+    import math
+    x = (_f(shares) or 0) / 1000
+    return int(math.copysign(math.floor(abs(x) + 0.5), x))
 
 
 def _sec(res: Dict, rows=None, extra: Optional[Dict] = None) -> Dict:

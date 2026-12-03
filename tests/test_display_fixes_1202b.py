@@ -677,3 +677,10 @@ def test_chips_total_from_raw_shares(monkeypatch):
             (("Foreign_Investor", 600), ("Foreign_Dealer_Self", 400), ("Dealer_self", 400), ("Investment_Trust", 0), ("Dealer_Hedging", 0))]
     monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})
     assert fd.sec_chips("2330")["days"][0]["total"] == 1             # 1,400 股＝1 張（不是 1＋0＋1）
+
+
+def test_lots_rounding_matches_finmind():
+    """兩條法人路徑的「股→張」半張進位規則相同（Codex #295 第 23 輪）。"""
+    import finmind_data as fd, finmind
+    for v in (2500, -2500, 1500, -1500, 499, 500, -500, 1400, 0, 999.9):
+        assert fd._lots(v) == finmind._lots(v), v
