@@ -719,3 +719,23 @@ def test_inst_window_sum_requires_consecutive_trading_days(monkeypatch):
     gap = [{"date": d, "foreign": 1} for d in ("2026-11-27", "2026-11-26", "2026-11-25", "2026-11-23", "2026-11-20")]
     assert A._inst_window_sum(gap, 5, "foreign") is None              # 缺 11/24
     assert A._inst_window_sum(full[:4], 5, "foreign") is None
+
+
+def test_profit_chart_zero_axis_and_pref_sync_notice():
+    """季度獲利負值以零軸往下畫；個人設定寫回帳號失敗時提示（Codex #285 第 2 輪）。"""
+    assert "hNeg=pNeg>0?hNegIn+1:0" in SRC                              # 有虧損就保留負值區（含零軸）
+    assert "Math.max(2,Math.abs(v)*pk)" in SRC                          # 同一比例尺、非零值至少 2px
+    assert "設定沒能同步到帳號，已先存在這台瀏覽器" in SRC and "MyPrefs.syncErr?" in SRC
+
+
+def test_pref_sync_status_follows_latest_request():
+    """較早送出的同步失敗，不可覆蓋較新的成功狀態（Codex #297）。"""
+    a = SRC.index("const MyPrefs={")
+    b = SRC.index("try{MyPrefs.load();}catch(e){}", a)
+    js = """var toasts=[];function toast(m){toasts.push(m);}var TS_H={};var _mw={};var window={_curPage:''};
+let calls=0;global.fetch=(u,o)=>{calls++;const n=calls;return new Promise(r=>setTimeout(()=>r({ok:n!==1,status:n===1?500:200}),n===1?80:10));};
+""" + SRC[a:b] + """
+(async()=>{MyPrefs._server={a:1};const p1=MyPrefs._flush();const p2=MyPrefs._flush();await Promise.all([p1,p2]);
+console.log(JSON.stringify({err:MyPrefs.syncErr,toasts:toasts.length}));})();"""
+    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    assert out == {"err": False, "toasts": 0}
