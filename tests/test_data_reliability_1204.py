@@ -1,0 +1,222 @@
+"""2026-12-04 資料新鮮度稽核：落後告警、重試間隔、排程漏跑告警、自選股法人資料日期。"""
+from datetime import datetime, timezone
+
+import freshness
+
+
+def _now(h, m, day="2026-12-04"):
+    d = datetime.strptime(day, "%Y-%m-%d")
+    return d.replace(hour=h, minute=m, tzinfo=timezone.utc)   # now_tpe() 的慣例：台北牆上時間、tzinfo=UTC
+
+
+def _items(**st):
+    base = {"key": "margin", "name": "融資餘額", "source": "證交所", "publish": "21:30",
+            "date": "2026-12-03", "expected": "2026-12-04", "status": "late"}
+    base.update(st)
+    return [base]
+
+
+def test_overdue_only_after_grace():
+    assert freshness.overdue(_now(22, 30), _items()) == []                 # 公布後 60 分：還在寬限內
+    od = freshness.overdue(_now(23, 5), _items())                          # 公布後 95 分
+    assert len(od) == 1 and od[0]["key"] == "margin" and od[0]["late_min"] == 95
+
+
+def test_overdue_skips_ok_and_self_monitored():
+    assert freshness.overdue(_now(23, 30), _items(status="ok")) == []
+    assert freshness.overdue(_now(23, 30), _items(key="scan")) == []
+    assert freshness.overdue(_now(23, 30), _items(key="intraday")) == []
+
+
+def test_previous_day_missing_counts_as_overdue():
+    od = freshness.overdue(_now(8, 0, "2026-12-07"), _items(expected="2026-12-04", date="2026-12-03"))
+    assert od and od[0]["late_min"] > 24 * 60
+
+
+def test_retry_cooldown_lets_every_5min_poll_retry():
+    assert freshness._RETRY_COOLDOWN_SEC < 300
+
+
+def test_alert_overdue_needs_two_consecutive_polls(monkeypatch):
+    import app as A
+    sent = []
+    monkeypatch.setattr(A, "_alert_once", lambda key, msg, level="error", ttl_sec=0: sent.append(key) or True)
+    monkeypatch.setattr(A, "_overdue_prev", set())
+    it = [{"key": "margin", "name": "融資餘額", "expected": "2026-12-04", "date": None, "late_min": 100, "source": "x"}]
+    A._alert_overdue(it)
+    assert sent == []                       # 第一輪（可能是剛重啟、快取空的）不通知
+    A._alert_overdue(it)
+    assert sent == ["late:margin:2026-12-04"]
+    A._alert_overdue([])                    # 恢復正常後清掉
+    A._alert_overdue(it)
+    assert sent == ["late:margin:2026-12-04"]
+
+
+def test_missed_job_alerts_except_quiet(monkeypatch):
+    import app as A
+    sent = []
+    monkeypatch.setattr(A, "_alert_once", lambda key, msg, level="error", ttl_sec=0: sent.append((key, level)) or True)
+
+    class Ev:
+        def __init__(self, jid):
+            self.job_id, self.scheduled_run_time = jid, "2026-12-04 13:40"
+    A._on_job_missed(Ev("intraday_check"))
+    assert sent == []
+    A._on_job_missed(Ev("daily_scan"))
+    assert sent == [("jobmissed:daily_scan", "warning")]
+
+
+def test_scheduler_defaults_have_grace():
+    src = open("app.py", encoding="utf-8").read()
+    assert '"misfire_grace_time": 120' in src and "EVENT_JOB_MISSED" in src
+    assert "scheduler.add_listener(_on_job_missed, EVENT_JOB_MISSED)" in src
+
+
+def test_inst_used_date_reports_actual_day(monkeypatch):
+    import data_fetcher as df
+    monkeypatch.setitem(df._inst_used, "inst_today", "20261203")
+    assert df.inst_used_date() == "2026-12-03"
+    monkeypatch.setitem(df._inst_used, "inst_today", "")
+    assert df.inst_used_date() is None
+
+
+def test_watchlist_rows_carry_inst_date(monkeypatch):
+    import members, data_fetcher, stock_universe
+    monkeypatch.setattr(stock_universe, "build_live_universe",
+                        lambda: [{"code": "2330", "name": "台積電", "market": "TSE", "close": 1000.0, "change_pct": 1.0}])
+    monkeypatch.setattr(data_fetcher, "fetch_institutional_flow",
+                        lambda date_str=None: {"2330": {"foreign_net": 1200, "trust_net": -5, "total_net": 1100}})
+    monkeypatch.setitem(data_fetcher._inst_used, "inst_today", "20261203")
+    r = members.build_rows([{"code": "2330", "market": "TSE"}], "chips")[0]
+    assert r["inst_foreign"] == 1200 and r["inst_date"] == "2026-12-03"
+
+
+def test_frontend_labels_inst_by_date():
+    html = open("templates/dashboard.html", encoding="utf-8").read()
+    assert "外資今日 ${r.inst_foreign" not in html
+    assert "r.inst_date===x7Today()?'外資今日'" in html
+
+
+def test_poll_runs_groups_in_parallel_with_timeout():
+    src = open("freshness.py", encoding="utf-8").read()
+    assert "ThreadPoolExecutor(max_workers=len(groups)" in src and "wait(futs, timeout=_POLL_WAIT_SEC)" in src
+
+
+class _Clock:
+    def __init__(self, h, m, wd=3):
+        self.hour, self.minute, self._wd = h, m, wd
+
+    def weekday(self):
+        return self._wd
+
+    def strftime(self, f):
+        return {"%Y-%m-%d": "2026-12-04", "%H:%M": f"{self.hour:02d}:{self.minute:02d}"}[f]
+
+
+def _final_setup(monkeypatch, h, m, saved):
+    import app as A, realtime, data_fetcher
+    calls, sent = [], []
+    monkeypatch.setattr(realtime, "now_tpe", lambda: _Clock(h, m))
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda: {"session": "post"})
+    monkeypatch.setattr(A, "_final_bars_today", lambda d: saved)
+    monkeypatch.setattr(A, "_take_snapshot", lambda **k: calls.append(k))
+    monkeypatch.setattr(A, "_alert_once", lambda key, msg, level="error", ttl_sec=0: sent.append(key) or True)
+    return A, calls, sent
+
+
+def test_final_bars_skips_when_already_saved(monkeypatch):
+    A, calls, sent = _final_setup(monkeypatch, 14, 0, True)
+    A.job_final_bars()
+    assert calls == [] and sent == []
+
+
+def test_final_bars_retries_and_alerts_after_1600(monkeypatch):
+    A, calls, sent = _final_setup(monkeypatch, 15, 0, False)
+    A.job_final_bars()
+    assert len(calls) == 1 and sent == []
+    A, calls, sent = _final_setup(monkeypatch, 16, 0, False)
+    A.job_final_bars()
+    assert len(calls) == 1 and sent == ["final_bars_missing:2026-12-04"]
+    A, calls, sent = _final_setup(monkeypatch, 16, 20, False)     # 16:10 之後不再打 MIS
+    A.job_final_bars()
+    assert calls == []
+
+
+def test_mis_low_needs_two_runs_and_resets(monkeypatch):
+    import app as A
+    sent = []
+    monkeypatch.setattr(A, "_alert_once", lambda key, msg, level="error", ttl_sec=0: sent.append(key) or True)
+    monkeypatch.setitem(A._MIS_LOW, "streak", 0)
+    bad, good, t = {"n_ok": 300, "n_req": 2000, "coverage": 0.15}, {"n_ok": 1900, "n_req": 2000, "coverage": 0.97}, _Clock(10, 0)
+    A._mis_low_check(bad, t); assert sent == []
+    A._mis_low_check(good, t); A._mis_low_check(bad, t); assert sent == []
+    A._mis_low_check(bad, t); assert sent == ["mis_snapshot_low"]
+    monkeypatch.setitem(A._MIS_LOW, "streak", 5)
+    A._mis_low_check(bad, _Clock(13, 45)); assert sent == ["mis_snapshot_low"]   # 收盤後不判斷
+
+
+def test_inst_lock_wait_is_bounded(monkeypatch):
+    import data_fetcher as df
+    monkeypatch.setattr(df, "_INST_LOCK_WAIT", 0.05)
+    monkeypatch.setattr(df, "_cache_get", lambda k, ttl: None)
+    monkeypatch.setitem(df._cache, "inst_20991231", {"data": {"2330": {"foreign_net": 1}}, "ts": 0})
+    assert df._inst_lock.acquire(timeout=1)
+    try:
+        assert df.fetch_institutional_flow("20991231") == {"2330": {"foreign_net": 1}}
+        df._cache.pop("inst_20991231", None)
+        assert df.fetch_institutional_flow("20991231") == {}
+    finally:
+        df._inst_lock.release()
+
+
+def test_final_bars_partial_save_is_not_done(monkeypatch):
+    import app as A
+    from state_store import store
+    meta = {}
+    monkeypatch.setattr(store, "get_meta", lambda k, d=None: meta.get(k, d))
+    meta["day_bars_mis"] = {"date": "2026-12-04", "n": 791, "n_req": 2335}     # 12/01 13:40 實例：限流只拿到一部分
+    assert A._final_bars_today("2026-12-04") is False
+    meta["day_bars_mis"] = {"date": "2026-12-04", "n": 2286, "n_req": 2335}
+    assert A._final_bars_today("2026-12-04") is True
+    meta["day_bars_mis"] = {"date": "2026-12-04", "n": 2286}                    # 舊格式（沒記要求檔數）→ 繼續重抓合併
+    assert A._final_bars_today("2026-12-04") is False
+    meta["day_bars_mis"] = {"date": "2026-12-03", "n": 2300, "n_req": 2335}
+    assert A._final_bars_today("2026-12-04") is False
+
+
+def test_mis_low_streak_resets_outside_window(monkeypatch):
+    import app as A
+    sent = []
+    monkeypatch.setattr(A, "_alert_once", lambda key, msg, level="error", ttl_sec=0: sent.append(key) or True)
+    monkeypatch.setitem(A._MIS_LOW, "streak", 1)                 # 前一天 13:30 最後一輪不足
+    A._mis_low_check({"n_ok": 0, "n_req": 2335, "coverage": 0.0}, _Clock(18, 0))
+    A._mis_low_check({"n_ok": 0, "n_req": 2335, "coverage": 0.0}, _Clock(9, 10))
+    assert sent == []
+
+
+def test_high_frequency_jobs_do_not_alert_on_miss():
+    import app as A
+    for jid in ("scheduler_tick", "intraday_snapshot", "final_bars", "freshness_poll", "news_watch"):
+        assert jid in A._MISSED_QUIET
+
+
+def test_poll_skips_group_still_running(monkeypatch):
+    from concurrent.futures import Future
+    monkeypatch.setattr(freshness, "status", lambda now=None: {"items": [
+        {"key": "taifex", "status": "late"}, {"key": "inst", "status": "late", "expected": "2026-12-04"},
+        {"key": "tse_quote", "status": "ok"}, {"key": "otc_quote", "status": "ok"}]})
+    monkeypatch.setattr(freshness, "_last_try", {})
+    running = Future()                                           # 上一輪期交所還沒跑完
+    monkeypatch.setattr(freshness, "_inflight", {"taifex": running})
+    calls = []
+    import data_fetcher
+    monkeypatch.setattr(data_fetcher, "collect_inst_daily", lambda d, store: calls.append(d) or (0, "empty"))
+    freshness.job_poll()
+    assert calls == ["20261204"]                                 # 證交所組照跑
+    assert "taifex" not in freshness._last_try                   # 期交所組整組跳過，不更新重試時間
+    assert freshness._inflight["taifex"] is running
+
+
+def test_scanner_waits_for_inst_without_cap():
+    src = open("scanner.py", encoding="utf-8").read()
+    assert "fetch_institutional_flow(wait=-1)" in src

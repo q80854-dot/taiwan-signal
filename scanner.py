@@ -795,7 +795,7 @@ class TWScanEngine:
         _inst = {}
         try:
             from data_fetcher import fetch_institutional_flow, inst_status
-            _inst = fetch_institutional_flow() or {}
+            _inst = fetch_institutional_flow(wait=-1) or {}
             logger.info(f"三大法人預載：{len(_inst)} 檔 {inst_status()}")
         except Exception as _e:
             logger.warning(f"三大法人預載失敗: {_e}")

@@ -1387,6 +1387,15 @@ def build_rows(items, view="quote"):
             inst = fetch_institutional_flow() or {}
         except Exception:
             inst = {}
+    # 2026-12-04 資料新鮮度稽核 B3：T86 當天還沒公布時，fetch_institutional_flow 會往前拿最近一個交易日的資料，
+    # 原本不帶日期、前端標「外資今日」，等於把昨天的數字當今天。附上實際資料日期，前端依日期標示。
+    inst_date = None
+    if inst:
+        try:
+            from data_fetcher import inst_used_date
+            inst_date = inst_used_date()
+        except Exception:
+            inst_date = None
     rows = []
     for it in items:
         c = it["code"]
@@ -1417,7 +1426,7 @@ def build_rows(items, view="quote"):
         elif view in ("chips", "cards"):
             q = inst.get(c) or {}
             row.update({"inst_foreign": q.get("foreign_net"), "inst_trust": q.get("trust_net"),
-                        "inst_total": q.get("total_net")})
+                        "inst_total": q.get("total_net"), "inst_date": inst_date if q else None})
         rows.append(row)
     _overlay_fresh_quotes(rows)
     if view == "cards":

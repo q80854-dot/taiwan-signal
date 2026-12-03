@@ -1748,39 +1748,64 @@ def _inst_ttl(cache_k: str) -> int:
 _inst_used: Dict[str, str] = {}
 
 
-def fetch_institutional_flow(date_str=None) -> Dict:
+def inst_used_date(date_str=None) -> Optional[str]:
+    """fetch_institutional_flow(date_str) 這份快取實際用的是哪一天（YYYY-MM-DD）；沒抓過或沒資料回 None。
+    當天 T86 未公布時 today 會回退到前一個交易日，畫面要依這個日期標示，不能一律寫「今日」。"""
+    d = str(_inst_used.get(f"inst_{date_str or 'today'}") or "")
+    return f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) == 8 and d.isdigit() else None
+
+
+def fetch_institutional_flow(date_str=None, wait: Optional[float] = None) -> Dict:
+    """wait：等別人正在抓的最長秒數（網頁請求用預設 45 秒）；掃描傳 wait=-1 表示一定等到抓完
+    （掃描整輪只讀一次法人資料，不能因為剛好有網頁請求在抓就拿到空值或舊資料）。"""
     cache_k = f"inst_{date_str or 'today'}"
     if c := _cache_get(cache_k, _inst_ttl(cache_k)): return c
     if time.time() < _inst_fail_until.get(cache_k, 0): return {}      # 剛失敗過，短時間內不再重打（避免每檔股票各等一次逾時）
-    with _inst_lock:                                                   # 單一航班：同時多檔只有一個人真的去抓
-        if c := _cache_get(cache_k, _inst_ttl(cache_k)): return c
-        if time.time() < _inst_fail_until.get(cache_k, 0): return {}
-        t0 = time.time()
-        if date_str is None:
-            # 今天還沒公布就往前找最近 4 個平日（回測指定日期時不回退）
-            days = []; d = datetime.now(timezone.utc) + timedelta(hours=8)   # 台北日期
-            while len(days) < 4:
-                if d.weekday() < 5: days.append(d.strftime("%Y%m%d"))
-                d -= timedelta(days=1)
-        else:
-            days = [date_str]
-        result, used, st, src = {}, None, "empty", None
-        for ds in days:
-            result, st, src = _inst_day(ds)
-            if st == "ok" and result:
-                used = ds; break
-            if st == "error":
-                break
-        _inst_meta.update({"secs": round(time.time() - t0, 1), "at": time.time(), "date": used, "n": len(result),
-                           "ok": bool(result), "source": src if result else None,
-                           "err": None if result else (_inst_meta.get("err") or "查無資料")})
-        if result:
-            _inst_used[cache_k] = used
-            logger.info(f"三大法人：{len(result)} 檔（{used}，{_inst_meta['secs']}s）")
-            return _cache_set(cache_k, result)
-        _inst_fail_until[cache_k] = time.time() + 180
-        logger.error(f"inst_flow: 取不到三大法人資料（{_inst_meta['err']}），3 分鐘內不重試")
-        return {}
+    # 單一航班：同時多檔只有一個人真的去抓。2026-12-04 稽核 B9：等鎖最多 45 秒（原本無上限，來源卡住時
+    # 掃描與網頁請求會一路排隊）；等不到就先用手上最後一份（日期仍由 inst_used_date 照實標示），沒有就回空。
+    lim = _INST_LOCK_WAIT if wait is None else wait
+    if not _inst_lock.acquire(timeout=lim):
+        e = _cache.get(cache_k)
+        logger.warning(f"inst_flow: 等待法人資料抓取逾 {lim}s，先用{'既有快取' if e else '空值'}")
+        return e["data"] if e else {}
+    try:
+        return _inst_fetch_locked(date_str, cache_k)
+    finally:
+        _inst_lock.release()
+
+
+_INST_LOCK_WAIT = 45
+
+
+def _inst_fetch_locked(date_str, cache_k) -> Dict:
+    if c := _cache_get(cache_k, _inst_ttl(cache_k)): return c
+    if time.time() < _inst_fail_until.get(cache_k, 0): return {}
+    t0 = time.time()
+    if date_str is None:
+        # 今天還沒公布就往前找最近 4 個平日（回測指定日期時不回退）
+        days = []; d = datetime.now(timezone.utc) + timedelta(hours=8)   # 台北日期
+        while len(days) < 4:
+            if d.weekday() < 5: days.append(d.strftime("%Y%m%d"))
+            d -= timedelta(days=1)
+    else:
+        days = [date_str]
+    result, used, st, src = {}, None, "empty", None
+    for ds in days:
+        result, st, src = _inst_day(ds)
+        if st == "ok" and result:
+            used = ds; break
+        if st == "error":
+            break
+    _inst_meta.update({"secs": round(time.time() - t0, 1), "at": time.time(), "date": used, "n": len(result),
+                       "ok": bool(result), "source": src if result else None,
+                       "err": None if result else (_inst_meta.get("err") or "查無資料")})
+    if result:
+        _inst_used[cache_k] = used
+        logger.info(f"三大法人：{len(result)} 檔（{used}，{_inst_meta['secs']}s）")
+        return _cache_set(cache_k, result)
+    _inst_fail_until[cache_k] = time.time() + 180
+    logger.error(f"inst_flow: 取不到三大法人資料（{_inst_meta['err']}），3 分鐘內不重試")
+    return {}
 
 def collect_inst_daily(date_str: str, store):
     """抓某一天的三大法人並存進資料庫。date_str=YYYYMMDD。
