@@ -126,6 +126,7 @@ def prod_db_misconfigured() -> bool:
 if USE_PG:
     import psycopg2
     import psycopg2.extras
+    import psycopg2.extensions
     # Render/一般雲端供應商常給 "postgres://" 開頭的連線字串，
     # psycopg2 本身可以接受，但保留正規化以避免未來換成需要 "postgresql://" 的工具時出錯。
     if DATABASE_URL.startswith("postgres://"):
@@ -153,6 +154,104 @@ class _CursorShim:
             self._raw.executescript(sql)
 
 
+# ★ 2026-12-03 速度稽核：資料庫連線池。原本每次讀寫都新開一條 Postgres 連線（TLS 握手＋驗證），
+# 一頁 /api/state 就要開關十幾次。改成用完放回閒置池、下一次直接拿來用。
+# 不改任何查詢與資料。池裡沒有閒置連線就新開一條（與以前相同）；放回時閒置池已滿就直接關掉，
+# 所以尖峰時的行為和以前一樣，只是平常少了大量重複連線。
+# 只放回「交易已結束、沒出錯」的連線；每次取出都先 SELECT 1 確認還活著（資料庫重啟或維護時，
+# 閒置連線會被切斷但程式要到下次使用才知道），死的丟掉換新的，不讓真正的讀寫撞上壞連線。
+# 池子依程序（PID）分開：gunicorn fork 之後子程序不會拿到父程序的連線。
+# （不用 psycopg2.pool：它只保留 minconn 條閒置連線，其餘用完就關，minconn 又會在啟動時一次全部連上。）
+# tcp_user_timeout：網路無聲斷線（沒有回 reset）時，送出的資料 30 秒沒被確認就判定斷線，
+# 不會等作業系統預設的十幾分鐘重傳逾時（連線重用後這種情況才會出現在查詢途中）。
+_PG_CONNECT_KW = dict(connect_timeout=10, keepalives=1, keepalives_idle=30,
+                      keepalives_interval=10, keepalives_count=3, tcp_user_timeout=30000)
+
+
+def _env_int(name, default, lo, hi):
+    try:
+        return max(lo, min(hi, int(os.environ.get(name, default))))
+    except Exception:
+        return default
+
+
+PG_POOL_MAX = _env_int("PG_POOL_MAX", 5, 0, 40)    # 最多保留幾條閒置連線；0＝關閉連線池（回到每次新開）
+# 預設 5：正式資料庫方案 1GB，12/02～12/03 記憶體已用 60～92%，先保守，觀察後再調整。
+_pool_lock = __import__("threading").Lock()
+_idle = []                                          # [(連線, 放回時間)]，後進先出
+_pool_pid = os.getpid()
+_inherited = []                                     # fork 後從父程序繼承的連線：留著不用也不關
+
+
+def _after_fork_in_child():
+    # 子程序：換一把新鎖（父程序 fork 當下若有執行緒拿著鎖，子程序會永遠等不到），
+    # 繼承來的連線移到 _inherited 保留參照——若被回收，psycopg2 會送出結束訊息，切斷父程序那一條。
+    global _pool_lock, _pool_pid
+    _pool_lock = __import__("threading").Lock()
+    _inherited.extend(c for c, _ in _idle)
+    _idle.clear()
+    _pool_pid = os.getpid()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_after_fork_in_child)
+
+
+def _new_pg_conn():
+    return psycopg2.connect(DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor, **_PG_CONNECT_KW)
+
+
+def _conn_alive(c) -> bool:
+    try:
+        with c.cursor() as k:
+            k.execute("SELECT 1")
+        c.rollback()
+        return True
+    except Exception:
+        return False
+
+
+def _close_quiet(c):
+    try:
+        c.close()
+    except Exception:
+        pass
+
+
+def _checkout():
+    """從閒置池拿一條可用連線；沒有就新開。連不上資料庫時照舊拋出 OperationalError。"""
+    global _pool_pid
+    import time as _t
+    while True:
+        with _pool_lock:
+            if _pool_pid != os.getpid():            # 保險：沒經過 register_at_fork 的 fork
+                _inherited.extend(x for x, _ in _idle)
+                _idle.clear()
+                _pool_pid = os.getpid()
+            if not _idle:
+                break
+            c, at = _idle.pop()
+        if c.closed:
+            continue
+        if not _conn_alive(c):
+            _close_quiet(c)
+            continue
+        return c
+    return _new_pg_conn()
+
+
+def _checkin(c, broken: bool):
+    import time as _t
+    ok = (not broken and not c.closed and
+          c.info.transaction_status == psycopg2.extensions.TRANSACTION_STATUS_IDLE)
+    if ok:
+        with _pool_lock:
+            if _pool_pid == os.getpid() and len(_idle) < PG_POOL_MAX:
+                _idle.append((c, _t.time()))
+                return
+    _close_quiet(c)
+
+
 class StateStore:
     def __init__(self):
         # ★ 2026-11-29 資料源備援總檢查 A7：最後一次「讀取失敗」的時間。讀取失敗時多數函式回空清單或 0（呼叫端相容），
@@ -172,19 +271,27 @@ class StateStore:
             # ★ 2026-11-29 機構級審查：加連線逾時與 TCP keepalive。原本無任何逾時，DB 網路停滯時
             # connect() 會無限等待，卡到 gunicorn 120s 逾時把唯一 worker 殺掉（全站中斷）。
             # 10 秒遠大於 Render 內網正常連線時間（<1 秒）；不設 statement_timeout，避免砍掉合法的批次寫入。
-            raw_conn = psycopg2.connect(DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor,
-                                        connect_timeout=10, keepalives=1, keepalives_idle=30,
-                                        keepalives_interval=10, keepalives_count=3)
+            # ★ 2026-12-03：改從連線池取用（見 _checkout），用完 commit/rollback 後放回；連線壞了就丟掉不放回。
+            raw_conn = _checkout()
+            broken = False
             cur = raw_conn.cursor()
             try:
                 yield _CursorShim(cur, True)
                 raw_conn.commit()
-            except Exception:
-                raw_conn.rollback()
+            except BaseException as e:
+                if isinstance(e, (psycopg2.OperationalError, psycopg2.InterfaceError)):
+                    broken = True
+                try:
+                    raw_conn.rollback()
+                except Exception:
+                    broken = True
                 raise
             finally:
-                cur.close()
-                raw_conn.close()
+                try:
+                    cur.close()
+                except Exception:
+                    broken = True
+                _checkin(raw_conn, broken)
         else:
             raw_conn = sqlite3.connect(DB_PATH, check_same_thread=False)
             raw_conn.row_factory = sqlite3.Row
