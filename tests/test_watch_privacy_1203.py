@@ -83,26 +83,31 @@ def test_events_hide_watch_derived_from_members(cl):
     store.add_event("system", "⚠️ 系統通知", f"資料源一般告警{tag}")
     store.add_event("risk", f"行情資料過期，多數標的未產生訊號{tag}", "x")
     store.add_event("system", "台泥（1101）重大訊息", f"舊版格式{tag}")
+    store.add_event("signal", f"台積電（2330）做多訊號{tag}", "進場 1000｜停損 950", "2330.TW")
+    store.add_event("result", f"台積電（2330）停利一{tag}", "x", "2330.TW")
+    store.add_event("market", f"加權指數盤中急跌{tag}", "x")
     _member(cl)
     evs = cl.get("/api/events?t=m").get_json()["events"]
     mine = [e for e in evs if tag in (e["title"] + e["body"])]
-    assert [e["kind"] for e in mine] == ["risk"] and "1101" not in mine[0]["title"]      # 只剩全站公開的風險通知
+    # 2026-12-03 使用者：系統問題、訊號、進出場只給站主；會員只看得到全站重大市場通知
+    assert [e["kind"] for e in mine] == ["market"]
     assert all("id" not in e for e in evs)                                                # 不給全站流水號
     _owner(cl)
     mine = [e for e in cl.get("/api/events?t=o").get_json()["events"] if tag in (e["title"] + e["body"])]
-    assert len(mine) == 8
+    assert len(mine) == 11
 
 
 def test_events_limit_applies_after_filter(cl):
     """先在資料層篩出公開通知再取筆數：後面多了私人通知，也不會把會員看得到的那筆擠掉。"""
     from state_store import store
     tag = uuid.uuid4().hex[:6]
-    store.add_event("result", f"公開結算{tag}", "x")
+    store.add_event("market", f"公開市場通知{tag}", "x")
     for i in range(3):
         store.add_event("news", f"台泥（1101）私人{i}{tag}", "x", "1101.TW")
+        store.add_event("signal", f"私人訊號{i}{tag}", "x", "2330.TW")
     _member(cl)
     evs = cl.get("/api/events?limit=1&t=l").get_json()["events"]
-    assert len(evs) == 1 and evs[0]["title"] == f"公開結算{tag}"
+    assert len(evs) == 1 and evs[0]["title"] == f"公開市場通知{tag}"
 
 
 def test_news_watch_includes_all_member_groups(cl, monkeypatch):
@@ -175,7 +180,7 @@ def test_public_channel_not_filtered_by_owner_watchlist(monkeypatch):
         got["rcpt"] = recipients
         return {"any_ok": True, "owner_ok": False, "owner_configured": False, "unknown": 0, "rejected": 0, "accepted": 1}
     monkeypatch.setattr(delivery, "deliver", fake_deliver)
-    monkeypatch.setattr(tb, "format_signal_paid", lambda s: "msg")
+    monkeypatch.setattr(tb, "format_signal_paid", lambda s, private=True: "msg")
     tb.push_signal({"code": "2330", "ticker": "2330.TW", "direction": "buy", "_public_only": True}, occurrence="o", public_only=True)
     assert [r["recipient_key"] for r in got["rcpt"]] == ["@chan"]
     tb.push_signal({"code": "2330", "ticker": "2330.TW", "direction": "buy"}, occurrence="o")
@@ -194,7 +199,7 @@ def test_public_only_keeps_chat_that_is_also_public(monkeypatch):
         got["rcpt"] = recipients
         return {"any_ok": True, "owner_ok": False, "owner_configured": False, "unknown": 0, "rejected": 0, "accepted": 1}
     monkeypatch.setattr(delivery, "deliver", fake_deliver)
-    monkeypatch.setattr(tb, "format_signal_paid", lambda s: "msg")
+    monkeypatch.setattr(tb, "format_signal_paid", lambda s, private=True: "msg")
     tb.push_signal({"code": "2330", "ticker": "2330.TW", "direction": "buy"}, occurrence="o", public_only=True)
     # 其他管理員（333）與有公開身分的 chat（222）照送，收到哪些訊號不隨站主清單改變；只有站主本人（111）略過
     assert [r["recipient_key"] for r in got["rcpt"]] == ["222", "333"]
@@ -221,7 +226,7 @@ def test_public_events_query_has_matching_partial_index():
     with store._conn() as conn:
         plan = conn.execute(f"EXPLAIN QUERY PLAN SELECT id, ts, kind, title, body, ticker FROM events "
                             f"WHERE {store.PUBLIC_EVENT_SQL} ORDER BY ts DESC, id DESC LIMIT 1").fetchall()
-    assert any("idx_events_public_ts" in str(tuple(r)) for r in plan), plan
+    assert any("idx_events_market_ts" in str(tuple(r)) for r in plan), plan
 
 
 def test_flag_refresh_does_not_depend_on_watchlist_being_empty(monkeypatch):

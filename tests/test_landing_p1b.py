@@ -105,7 +105,8 @@ def test_scan_batch_kind_and_perf_fields():
 
 def test_privacy_notice_reachable_before_login():
     w = _lw()
-    assert 'id="lp-privacy"' in w and w.count('href="#lp-privacy"') >= 3          # CTA 旁、底部 CTA、頁尾都能打開
+    # CTA 旁、底部 CTA、頁尾都能打開（2026-12-03 CTA 旁改連到獨立的 /privacy 隱私說明頁）
+    assert 'id="lp-privacy"' in w and w.count('href="#lp-privacy"') + w.count('href="/privacy"') >= 3
     assert "帳號識別碼、名稱與電子郵件" in w and "不會取得或保存你的 Google 密碼" in w
     assert "t.tagName==='DETAILS')t.open=true" in w
 

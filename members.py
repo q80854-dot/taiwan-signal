@@ -148,6 +148,9 @@ def ensure_tables():
             id TEXT PRIMARY KEY, sub TEXT, at TEXT, kind TEXT, title TEXT, body TEXT, code TEXT, read INTEGER DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS idx_member_notes_sub ON member_notes(sub, at);
+        CREATE TABLE IF NOT EXISTS member_consent (
+            sub TEXT, ver TEXT, at TEXT, PRIMARY KEY (sub, ver)
+        );
     """
     with _store()._conn() as conn:
         conn.executescript(ddl)
@@ -581,11 +584,36 @@ def record_login(sub: str, email: str, ok: bool, reason: str = ""):
             conn.execute("INSERT INTO login_events (id, at, sub, email, ok, reason, ip_hash, ua) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                          (secrets.token_hex(8), _now(), sub or "", email or "", 1 if ok else 0, reason[:40],
                           _ip_hash(), (request.headers.get("User-Agent") or "")[:120]))
-            if secrets.randbelow(50) == 0:      # 偶爾清掉 90 天前的紀錄
-                cut = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
-                conn.execute("DELETE FROM login_events WHERE at < ?", (cut,))
     except Exception as e:
         logger.warning(f"record_login: {e}")
+    purge_expired()
+
+
+# ★ 2026-12-03（全站檢視：登入紀錄原本是隨機 1/50 機率才清，可能久久不清；意見回饋沒有保存期限）：
+# 改成每個程序每 24 小時固定清一次。保存期限寫在隱私說明頁，兩邊一起改。
+# 獨立審查（12/03）建議：回饋 1 年（最長 2 年）；登入紀錄 90 天。另外掛在每日排程（app.py），沒人登入時也會清。
+LOGIN_EVENTS_KEEP_DAYS = 90
+FEEDBACK_KEEP_DAYS = 365
+_PURGE = {"at": 0.0}
+
+
+def purge_expired(force: bool = False) -> bool:
+    now = time.time()
+    if not force and now - _PURGE["at"] < 86400:
+        return False
+    _PURGE["at"] = now
+    try:
+        ensure_tables()
+        _ensure_feedback_table()
+        cut = (datetime.now(timezone.utc) - timedelta(days=LOGIN_EVENTS_KEEP_DAYS)).isoformat()
+        cut_fb = (datetime.now(timezone.utc) - timedelta(days=FEEDBACK_KEEP_DAYS)).isoformat()
+        with _store()._conn() as conn:
+            conn.execute("DELETE FROM login_events WHERE at < ?", (cut,))
+            conn.execute("DELETE FROM feedback WHERE at < ?", (cut_fb,))
+        return True
+    except Exception as e:
+        logger.warning(f"purge_expired: {e}")
+        return False
 
 
 def login_required(f):
@@ -865,6 +893,7 @@ def auth_callback():
             return redirect("/?login=banned")
         upsert_member(sub, claims.get("email", ""), (claims.get("name") or "")[:40])
         record_login(sub, claims.get("email", ""), True, "ok")
+        record_consent(sub)
     except Exception as e:
         logger.warning(f"auth_callback: {e}")
         return redirect("/?login=failed")
@@ -1077,11 +1106,81 @@ def admin_member_delete():
         return jsonify({"error": "找不到會員"}), 404
     if is_owner(target):
         return jsonify({"error": "不能刪除站主帳號"}), 400
-    with _store()._conn() as conn:
-        for tbl in ("member_watch", "member_groups", "member_status", "member_prefs", "member_alerts", "member_notes", "login_events", "members"):
-            conn.execute(f"DELETE FROM {tbl} WHERE sub=?", (sub,))
-    invalidate_member(sub)
+    try:
+        delete_member_data(sub)
+    except Exception:
+        return jsonify({"error": "刪除失敗，資料沒有變動"}), 500
     return jsonify({"ok": True})
+
+
+# ★ 2026-12-03（全站檢視：使用者不能自己刪帳號；站主刪除時漏掉意見回饋）：一個函式刪完這個人的所有資料，
+# 站主刪除與本人刪除共用，之後新增個人資料表只要加進這份清單。
+MEMBER_TABLES = ("member_watch", "member_groups", "member_status", "member_prefs", "member_alerts",
+                 "member_notes", "member_consent", "login_events", "members")
+
+
+def _ensure_feedback_table():
+    try:
+        import feedback as _fb     # 函式內匯入：feedback 模組本身匯入 members
+        _fb.ensure_table()
+    except Exception as e:
+        logger.warning(f"feedback ensure_table: {type(e).__name__}")
+
+
+def delete_member_data(sub: str):
+    """同一個交易內刪完（任何一步失敗就整批回復，不會只刪一半），失敗會記錄並往上拋。
+    也刪掉同一個 email、但沒有 sub 的登入紀錄（登入失敗時只記得到 email）。"""
+    ensure_tables()
+    _ensure_feedback_table()
+    email = ((get_member(sub) or {}).get("email") or "").strip()
+    try:
+        with _store()._conn() as conn:
+            for tbl in MEMBER_TABLES:
+                conn.execute(f"DELETE FROM {tbl} WHERE sub=?", (sub,))
+            conn.execute("DELETE FROM feedback WHERE sub=?", (sub,))
+            if email:
+                conn.execute("DELETE FROM login_events WHERE email=? AND (sub='' OR sub IS NULL)", (email,))
+    except Exception as e:
+        logger.error(f"delete_member_data failed: {type(e).__name__}: {e}")
+        raise
+    invalidate_member(sub)
+
+
+@bp.route("/api/my/account/delete", methods=["POST"])
+def my_account_delete():
+    """本人永久刪除帳號：自選股、分組、提醒、設定、通知、回饋、登入紀錄、同意紀錄全部刪除（不可復原）。
+    需在頁面輸入「刪除」確認；站主帳號不能用這個方式刪除。"""
+    if request.headers.get("X-TS") != "1":
+        return jsonify({"error": "請求來源不正確"}), 403
+    m = current_member()
+    if not m:
+        return jsonify({"error": "請先登入"}), 401
+    if is_owner(m):
+        return jsonify({"error": "站主帳號不能在這裡刪除"}), 400
+    if str((request.get_json(silent=True) or {}).get("confirm") or "").strip() != "刪除":
+        return jsonify({"error": "請輸入「刪除」確認"}), 400
+    try:
+        delete_member_data(m["sub"])
+    except Exception:
+        return jsonify({"error": "刪除失敗，資料沒有變動，請稍後再試"}), 500
+    logger.info("member self-deleted")
+    resp = jsonify({"ok": True})
+    resp.delete_cookie(COOKIE, path="/")
+    return resp
+
+
+# ★ 2026-12-03：服務條款與隱私說明的同意紀錄。登入頁寫明「登入即表示同意」並附連結；每次登入記下目前版本（同版本只記一次）。
+TERMS_VERSION = "2026-12-03"
+
+
+def record_consent(sub: str):
+    try:
+        ensure_tables()
+        with _store()._conn() as conn:
+            conn.execute("INSERT INTO member_consent (sub, ver, at) VALUES (?, ?, ?) ON CONFLICT (sub, ver) DO NOTHING",
+                         (sub, TERMS_VERSION, _now()))
+    except Exception as e:
+        logger.warning(f"record_consent: {e}")
 
 
 # ───────── 路由：自選股 ─────────

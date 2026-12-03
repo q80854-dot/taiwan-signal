@@ -797,6 +797,15 @@ def job_world_warm():
         logger.info(f"全球市場看板已預熱：{ok} 個標的有資料")
     except Exception as e:
         logger.warning(f"job_world_warm: {e}")
+        b = None
+    # 2026-12-03 使用者：全球／台股／加密貨幣重大波動 → 站主與會員都看得到的市場公告（見 market_alerts.py）
+    try:
+        import market_alerts
+        n = market_alerts.run(b)
+        if n:
+            logger.info(f"全球市場重大波動公告：{n} 則")
+    except Exception as e:
+        logger.warning(f"market_alerts: {type(e).__name__}")
 
 
 def job_market_extras():
@@ -868,6 +877,14 @@ def job_freshness_poll():
         freshness.job_poll()
     except Exception as e:
         logger.warning(f"job_freshness_poll: {e}")
+
+
+def job_privacy_purge():
+    try:
+        import members
+        members.purge_expired(force=True)
+    except Exception as e:
+        logger.warning(f"privacy purge: {type(e).__name__}")
 
 
 def job_daily_health_report():
@@ -1404,6 +1421,8 @@ def setup_scheduler():
                       max_instances=1, coalesce=True, misfire_grace_time=60)
     scheduler.add_job(job_health_watch, CronTrigger(minute=17, timezone=TZ_TAIPEI), id="health_watch", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
     scheduler.add_job(job_daily_health_report, CronTrigger(hour=8, minute=40, timezone=TZ_TAIPEI), id="daily_health_report", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
+    # 2026-12-03 獨立審查：過期登入紀錄（90 天）與回饋（365 天）原本只在有人登入時才清，改成每天固定清一次。
+    scheduler.add_job(job_privacy_purge, CronTrigger(hour=3, minute=23, timezone=TZ_TAIPEI), id="privacy_purge", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
     # ★ 2026-11-29 資料源備援總檢查 A5：週末也健檢（原本週末停機或資料庫爆滿要到週一 09:17 才會知道）
     # ★ 2026-11-05：啟動後檢查是否為交易時段的非預定重啟（OOM），是則主動通知站主。
     scheduler.add_job(job_addon_boot_catchup, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=360),
@@ -2124,7 +2143,29 @@ def manifest():
 
 @app.route("/robots.txt")
 def robots_txt():
-    return ("User-agent: *\nDisallow: /api/\nAllow: /\n", 200, {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400"})
+    return ("User-agent: *\nDisallow: /api/\nAllow: /\nSitemap: " + request.url_root.rstrip("/") + "/sitemap.xml\n", 200, {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400"})
+
+
+@app.route("/privacy")
+@app.route("/terms")
+def legal_page():
+    """★ 2026-12-03（全站檢視：/terms、/privacy 原本 404）：服務條款與隱私說明獨立頁，版本與登入同意紀錄共用。"""
+    from flask import render_template
+    import members as _m
+    kind = "privacy" if request.path.rstrip("/") == "/privacy" else "terms"
+    title = "隱私說明" if kind == "privacy" else "服務條款"
+    desc = "台股波段蒐集哪些個人資料、保存多久與如何刪除。" if kind == "privacy" else "台股波段的服務內容、非投資建議聲明與使用規範。"
+    html = render_template("legal.html", kind=kind, title=title, desc=desc, ver=_m.TERMS_VERSION,
+                           login_days=_m.LOGIN_EVENTS_KEEP_DAYS, fb_years=_m.FEEDBACK_KEEP_DAYS // 365)
+    return (html, 200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=3600"})
+
+
+@app.route("/sitemap.xml")
+def sitemap_xml():
+    base = request.url_root.rstrip("/")
+    urls = "".join(f"<url><loc>{base}{p}</loc></url>" for p in ("/", "/terms", "/privacy"))
+    body = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
+    return (body, 200, {"Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=86400"})
 
 
 @app.route("/favicon.ico")
@@ -2709,6 +2750,8 @@ def api_events():
     if not owner:
         for e in evs:
             e.pop("id", None)          # 全站流水號的缺號會透露中間有幾則私人通知
+        # 2026-12-03 使用者：會員的通知中心＝全站市場公告＋「自己」自選股的重大訊息（依本人清單即時篩，不寫入共用通知表）
+        evs = sorted(evs + _member_watch_news_events(), key=lambda e: e.get("ts") or "", reverse=True)[:lim]
     for e in evs:                                   # 舊紀錄「停利一＋停損」顯示為「停利一＋保本出場」（資料庫原文不改）
         if e.get("kind") == "result":
             e["title"] = relabel_exit_text(e.get("title"), e.get("body"))
@@ -2953,7 +2996,8 @@ def api_news_watch():
     ★ 2026-12-03 自選股隱私：站主看自己的追蹤清單；其他會員只看自己的自選股＋公開的有效訊號，看不到站主加了哪些。"""
     try:
         from fundamentals import fetch_all_news_rows_with_status
-        codes = _watched_codes() if _viewer_is_owner() else (_member_own_codes() | _active_signal_codes())
+        # 2026-12-03 使用者：「自選股的部分，你要去偵測看誰的自選股是什麼，而去公告什麼」——會員只看自己的自選股
+        codes = _watched_codes() if _viewer_is_owner() else _member_own_codes()
         all_rows, source_ok = fetch_all_news_rows_with_status()
         rows = [r for r in all_rows if r["code"] in codes]
         rows.sort(key=lambda r: (r.get("date", ""), r.get("time", "")), reverse=True)
@@ -2962,10 +3006,41 @@ def api_news_watch():
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
-def _active_signal_codes():
-    from state_store import store
-    return {r.get("code") for r in store.get_recent_signals(limit=60, days_back=10)
-            if r.get("result") == "pending" and r.get("status") == "active" and r.get("code")}
+def _news_row_ts(r) -> str:
+    """官方重大訊息日期（民國 1151202）與時間（142320）→ UTC ISO，給通知中心排序與未讀判斷；格式不對回空字串。"""
+    a, t = str(r.get("date") or ""), str(r.get("time") or "").zfill(6)
+    try:
+        if len(a) == 7 and a.isdigit():
+            y, m, d = int(a[:3]) + 1911, int(a[3:5]), int(a[5:])
+        else:
+            y, m, d = (int(x) for x in a.replace("/", "-")[:10].split("-"))
+        hh, mm, ss = (int(t[:2]), int(t[2:4]), int(t[4:6])) if t.isdigit() else (0, 0, 0)
+        tw = datetime(y, m, d, hh, mm, ss, tzinfo=timezone(timedelta(hours=8)))
+        return tw.astimezone(timezone.utc).isoformat()
+    except (TypeError, ValueError):
+        return ""
+
+
+def _member_watch_news_events(limit: int = 20) -> list:
+    """目前登入會員「自己」自選股的重大訊息，轉成通知中心格式。未登入或沒有自選股回空。"""
+    try:
+        codes = _member_own_codes()
+        if not codes:
+            return []
+        from fundamentals import fetch_all_news_rows_with_status
+        rows, _ok = fetch_all_news_rows_with_status()
+        out = []
+        for r in rows:
+            if r.get("code") in codes:
+                ts = _news_row_ts(r)
+                if ts:
+                    out.append({"ts": ts, "kind": "news", "title": f"{r.get('name') or ''}（{r['code']}）重大訊息",
+                                "body": str(r.get("subject") or "")[:120], "ticker": r["code"]})
+        out.sort(key=lambda e: e["ts"], reverse=True)
+        return out[:limit]
+    except Exception as e:
+        logger.warning(f"_member_watch_news_events: {type(e).__name__}")
+        return []
 
 
 def _member_own_codes():

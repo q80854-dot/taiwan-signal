@@ -22,8 +22,21 @@ _subscribers_lock = threading.Lock()
 from config import (
     TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID,
     TELEGRAM_FREE_CHANNEL, TELEGRAM_PAID_CHANNEL,
-    TELEGRAM_CONFIG, DISCLAIMER, SYSTEM, is_earnings_season,
+    TELEGRAM_CONFIG, DISCLAIMER, DISCLAIMER_PUBLIC, SYSTEM, is_earnings_season,
 )
+import config as _config
+
+
+def owner_only() -> bool:
+    """Telegram 只給站主（config.TELEGRAM_OWNER_ONLY；測試可改模組屬性）。"""
+    return bool(getattr(_config, "TELEGRAM_OWNER_ONLY", True))
+
+
+def _is_admin_chat(chat_id) -> bool:
+    try:
+        return str(chat_id) in {str(a) for a in (_load_subscribers().get("admin") or [])}
+    except Exception:
+        return False
 
 BASE_URL = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
 
@@ -250,6 +263,8 @@ def _send_with_retry(chat_id: str, text: str, parse_mode: str, _max_retries: int
             return False
 
 def broadcast(text: str, tier: str = "free") -> int:
+    if owner_only():
+        return 0          # 2026-12-03 使用者：Telegram 只給站主；訂閱者名單不再收到任何推播
     subs = _load_subscribers()
     targets = (
         list(set(subs.get("free", []) + subs.get("paid", [])))
@@ -277,7 +292,7 @@ def broadcast(text: str, tier: str = "free") -> int:
 # 先用這個低成本版本補上「完全沒有提示」的缺口。
 def _weekend_gap_warning(now_tw: datetime) -> str:
     if now_tw.weekday() in (3, 4):  # 3=週四, 4=週五
-        return "⚠️ 週末前訊號：週末系統不監控盤中，週一跳空可能直接穿越停損，建議減碼或等週一確認。\n"
+        return "⚠️ 週末前訊號：週末系統不監控盤中，週一跳空可能直接穿越規則停損價。\n"
     return ""
 
 
@@ -289,7 +304,7 @@ def _weekend_gap_warning(now_tw: datetime) -> str:
 def _earnings_season_warning(now_tw: datetime) -> str:
     season = is_earnings_season(now_tw)
     if season["in_season"]:
-        return (f"⚠️ 財報密集期（截止 {season['deadline']}，剩 {season['days_left']} 天）：個股隨時可能公告財報、跳空機率高，請留意並酌情減碼。\n")
+        return (f"⚠️ 財報密集期（截止 {season['deadline']}，剩 {season['days_left']} 天）：個股隨時可能公告財報、跳空機率較高。\n")
     return ""
 
 
@@ -330,21 +345,87 @@ def _data_age_str(sig: Dict, now_tw: datetime) -> str:
 # ══════════════════════════════════════════════
 # 版本 C2 — 付費版完整訊號格式
 # ══════════════════════════════════════════════
-def format_signal_paid(sig: Dict) -> str:
+# 2026-12-03（全站檢視）：公開頻道與訂閱者看到的版本不含倉位區塊（張數、市值、風險金額、費稅）——
+# 那是依站主資金算出的數字，公開出去既洩漏站主部位，也像在對每位讀者給個人化的下單張數。
+# 只有站主與管理員私訊保留完整版。
+PRIVATE_ROLES = {"owner", "admin"}
+
+
+def _n(v, spec: str = ".2f", dash: str = "—") -> str:
+    """缺值顯示「—」，不補 0/1/50 之類的預設數字（2026-12-03 審查：Telegram 原本會用預設值補缺值）。"""
+    if v is None or isinstance(v, bool):
+        return dash
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return dash
+    if x != x:
+        return dash
+    return format(x, spec)
+
+
+def _pct(arrow: str, v) -> str:
+    t = _n(v, ".1f")
+    return "" if t == "—" else f"　{arrow}{t}%"
+
+
+def _rr(v) -> str:
+    t = _n(v, "g")
+    return "" if t == "—" else f"　R{t}"
+
+
+def _chg(v) -> str:
+    if v is None or isinstance(v, bool):
+        return "—"
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return "—"
+    if x != x:
+        return "—"
+    return f"{'▲' if x >= 0 else '▼'}{abs(x):.2f}%"
+
+
+def _mood(score):
+    """市場情緒：缺值時三項都顯示「—」，不當成 50 分（中性）。"""
+    if not isinstance(score, (int, float)) or isinstance(score, bool):
+        return "⚪", "—", "—"
+    emoji_s = "🟢" if score >= 70 else "🟡" if score >= 50 else "🟠" if score >= 30 else "🔴"
+    mood = ("強烈看多" if score >= 80 else "偏多" if score >= 60 else
+            "中性" if score >= 40 else "偏空" if score >= 20 else "強烈看空")
+    return emoji_s, mood, f"{score:g}/100"
+
+
+def _foreign(fn):
+    """外資買賣超：缺值顯示「—」，不寫成「買超 0.0億」。"""
+    if not isinstance(fn, (int, float)) or isinstance(fn, bool):
+        return "⚪", "—"
+    return ("💚" if fn >= 0 else "❤️"), f"{'▲買超' if fn >= 0 else '▼賣超'} {abs(fn)/1e8:.1f}億"
+
+
+def is_private_roles(roles) -> bool:
+    r = set(roles or [])
+    return bool(r) and r <= PRIVATE_ROLES
+
+
+def format_signal_public(sig: Dict) -> str:
+    return format_signal_paid(sig, private=False)
+
+
+def format_signal_paid(sig: Dict, private: bool = True) -> str:
     now_tw   = datetime.now(timezone(timedelta(hours=8)))
     isBuy    = sig["direction"] == "buy"
     dir_str  = "📈 做多" if isBuy else "📉 做空"
     sl_arrow = "▼" if isBuy else "▲"
     tp_arrow = "▲" if isBuy else "▼"
     grade_em = {"A": "🔥", "B": "✅", "C": "👀"}.get(sig.get("grade", "C"), "📊")
-    chg      = sig.get("change_pct", 0)
-    chg_str  = f"{'▲' if chg >= 0 else '▼'}{abs(chg):.2f}%"
+    chg_str  = _chg(sig.get("change_pct"))
     weekly_zh = {
         "bullish":        "週線多頭✓",
         "strong_bullish": "週線強多✓✓",
         "bearish":        "週線空頭",
         "neutral":        "週線橫盤",
-    }.get(sig.get("weekly_bias", "neutral"), "—")
+    }.get(sig.get("weekly_bias"), "週線—")
     conds_met  = " ・ ".join(sig.get("conditions_met",  [])[:4])
     conds_fail = " ・ ".join(sig.get("conditions_fail", [])[:3])
     inst = sig.get("inst_signal", "") or "資料更新中"
@@ -384,19 +465,19 @@ def format_signal_paid(sig: Dict) -> str:
         f"{grade_em} <b>{sig.get('grade','C')}級　{sig['name']}　{sig.get('code','')}</b>\n"
         f"{sig.get('sector','—')} ・ {dir_str} ・ {sig.get('size_cat','—')}\n"
         f"━━━━━━━━━━━━━━━\n"
-        f"💰 現價 <b>{sig['current_price']:.2f}</b>　{chg_str}\n"
-        f"🎯 進場 {sig.get('entry_zone_low',0):.2f} – {sig.get('entry_zone_high',0):.2f}\n"
+        f"💰 現價 <b>{_n(sig.get('current_price'))}</b>　{chg_str}\n"
+        f"🎯 規則進場區 {_n(sig.get('entry_zone_low'))} – {_n(sig.get('entry_zone_high'))}\n"
         f"\n"
-        f"🛑 止損 <b>{sig['stop_loss']:.2f}</b>　{sl_arrow}{sig.get('sl_pct',0):.1f}%\n"
-        f"🥇 TP1 <b>{sig['tp1']:.2f}</b>　{tp_arrow}{sig.get('tp1_pct',0):.1f}%　R{sig.get('rr1',1.5)}\n"
-        f"🥈 TP2 <b>{sig.get('tp2',0):.2f}</b>　{tp_arrow}{sig.get('tp2_pct',0):.1f}%　R{sig.get('rr2',2.5)}\n"
-        f"🥉 TP3 <b>{sig.get('tp3',0):.2f}</b>　{tp_arrow}{sig.get('tp3_pct',0):.1f}%　R{sig.get('rr3',4.0)}\n"
-        f"　　<i>各出 1/3</i>\n"
-        f"\n"
-        f"📦 倉位 <b>{sig.get('suggested_lots',1)} 張</b> ・ 市值 {sig.get('position_value',0):,}\n"
-        f"　　風險 {sig.get('risk_twd',0):,}（{sig.get('risk_pct',0):.1f}%） ・ 費稅 {sig.get('roundtrip_cost',0):,}\n"
-        f"\n"
-        f"📊 技術 評分{sig['score']} ・ ADX{sig.get('adx_value',0):.0f} ・ RSI{sig.get('rsi_value',50):.0f} ・ 量{sig.get('vol_ratio',1):.1f}x ・ {weekly_zh}\n"
+        f"🛑 規則停損 <b>{_n(sig.get('stop_loss'))}</b>{_pct(sl_arrow, sig.get('sl_pct'))}\n"
+        f"🥇 TP1 <b>{_n(sig.get('tp1'))}</b>{_pct(tp_arrow, sig.get('tp1_pct'))}{_rr(sig.get('rr1'))}\n"
+        f"🥈 TP2 <b>{_n(sig.get('tp2'))}</b>{_pct(tp_arrow, sig.get('tp2_pct'))}{_rr(sig.get('rr2'))}\n"
+        f"🥉 TP3 <b>{_n(sig.get('tp3'))}</b>{_pct(tp_arrow, sig.get('tp3_pct'))}{_rr(sig.get('rr3'))}\n"
+        + ("　　<i>各出 1/3</i>\n" if private else "　　<i>價位為規則計算結果，不是買賣指示</i>\n")
+        + "\n"
+        + ((f"📦 倉位 <b>{_n(sig.get('suggested_lots'), 'g')} 張</b> ・ 市值 {_n(sig.get('position_value'), ',.0f')}\n"
+            f"　　風險 {_n(sig.get('risk_twd'), ',.0f')}（{_n(sig.get('risk_pct'), '.1f')}%） ・ 費稅 {_n(sig.get('roundtrip_cost'), ',.0f')}\n"
+            f"\n") if private else "")
+        + f"📊 技術 評分{_n(sig.get('score'), 'g')} ・ ADX{_n(sig.get('adx_value'), '.0f')} ・ RSI{_n(sig.get('rsi_value'), '.0f')} ・ 量{_n(sig.get('vol_ratio'), '.1f')}x ・ {weekly_zh}\n"
         f"🏦 籌碼 {inst}\n"
         + (f"✅ {conds_met}\n" if conds_met else "")
         + (f"⚠️ {conds_fail}\n" if conds_fail else "")
@@ -410,11 +491,11 @@ def format_signal_paid(sig: Dict) -> str:
         f"🕐 {_data_age_str(sig, now_tw)} ・ 有效 {sig.get('expire_days',3)} 日\n"
         + _weekend_gap_warning(now_tw)
         + _earnings_season_warning(now_tw)
-        + f"<i>{DISCLAIMER}</i>"
+        + f"<i>{DISCLAIMER if private else DISCLAIMER_PUBLIC}</i>"
     )
 
 # ══════════════════════════════════════════════
-# 盤前集結建議（08:45 台北時間）
+# 盤前市場摘要（原「盤前集結建議」）（08:45 台北時間）
 # ══════════════════════════════════════════════
 def send_morning_brief(market_overview: Dict):
     now_tw  = datetime.now(timezone(timedelta(hours=8)))
@@ -423,31 +504,24 @@ def send_morning_brief(market_overview: Dict):
     vix     = idx.get("vix",   {});  dxy    = idx.get("dxy",    {})
     twii    = idx.get("twii",  {})
     foreign = market_overview.get("foreign", {})
-    score   = market_overview.get("sentiment_score", 50)
-
-    emoji_s = "🟢" if score >= 70 else "🟡" if score >= 50 else "🟠" if score >= 30 else "🔴"
-    mood    = ("強烈看多" if score >= 80 else "偏多" if score >= 60 else
-               "中性"     if score >= 40 else "偏空" if score >= 20 else "強烈看空")
+    emoji_s, mood, score_str = _mood(market_overview.get("sentiment_score"))
 
     def fmt(d, decs=2):
-        if not d: return "—"
-        p = d.get("price", 0); chg = d.get("chg", 0)
-        return f"{p:,.{decs}f}　{'▲' if chg >= 0 else '▼'}{abs(chg):.2f}%"
+        if not d or d.get("price") is None: return "—"
+        return f"{_n(d.get('price'), f',.{decs}f')}　{_chg(d.get('chg'))}"
 
-    fn     = foreign.get("net_buy_twd", 0) or 0
-    fn_str = f"{'▲買超' if fn >= 0 else '▼賣超'} {abs(fn)/1e8:.1f}億"
-    fn_em  = "💚" if fn >= 0 else "❤️"
+    fn_em, fn_str = _foreign(foreign.get("net_buy_twd"))
 
     status_zh = {
-        "stop":       "🔴 大盤重挫，今日以觀望為主",
-        "caution":    "🟠 大盤偏弱，謹慎控制倉位",
-        "normal":     "🟢 大盤正常，依訊號操作",
+        "stop":       "🔴 大盤重挫，系統今日不產生新訊號",
+        "caution":    "🟠 大盤偏弱",
+        "normal":     "🟢 大盤正常",
         # ★ 修正：2026-09-26（稽核 finding #2）——data_fetcher.fetch_market_index()
         # 新增的 "data_error" 狀態（大盤指數資料抓不到，不是真的大盤正常也不是
         # 真的重挫），這裡補上對應文字，避免這個狀態出現時 .get() 沒 match 到
         # 靜默變成空字串，讓使用者看不出「今天沒有新訊號」是因為資料異常。
         "data_error": "⚠️ 大盤指數資料異常，今日暫停新倉",
-    }.get(market_overview.get("market_status", "normal"), "")
+    }.get(market_overview.get("market_status"), "")
     if market_overview.get("data_error_reason") == "vix_unavailable":
         status_zh = "⚠️ VIX 無法取得最新收盤，依風控設定今日暫停新單"
 
@@ -456,24 +530,23 @@ def send_morning_brief(market_overview: Dict):
     tracking_str = ""
     if pending:
         tracking_str = (
-            f"━━━━━━━━━━━━━━━━━\n"
-            f"📌 <b>持倉追蹤（{len(pending)} 筆）</b>\n"
+            f"📌 <b>追蹤中的訊號（{len(pending)} 筆）</b>\n"
             + "\n".join(
                 f"  ▪ {s['name']}（{s.get('code','')}）"
                 f"{'📈' if s['direction']=='buy' else '📉'} "
-                f"SL {s['stop_loss']:.2f}｜TP1 {s['tp1']:.2f}"
+                f"停損 {_n(s.get('stop_loss'))}｜TP1 {_n(s.get('tp1'))}"
                 for s in pending[:5]
             )
-            + "\n⚠️ 今日請留意止損位\n"
+            + "\n━━━━━━━━━━━━━━━━━\n"
         )
 
     weekdays = ['週一','週二','週三','週四','週五','週六','週日']
     msg = (
-        f"🌅 <b>盤前集結建議</b> "
+        f"🌅 <b>盤前市場摘要</b> "
         f"{now_tw.strftime('%m/%d')}（{weekdays[now_tw.weekday()]}）\n"
         f"⏰ 台北時間 {now_tw.strftime('%H:%M')}\n"
         f"━━━━━━━━━━━━━━━━━\n"
-        f"{emoji_s} <b>市場情緒：{mood}</b>（{score}/100）\n"
+        f"{emoji_s} <b>市場情緒：{mood}</b>（{score_str}）\n"
         f"━━━━━━━━━━━━━━━━━\n"
         f"🌏 <b>昨日美股收盤</b>\n"
         f"S&P 500：{fmt(sp500)}\n"
@@ -488,11 +561,11 @@ def send_morning_brief(market_overview: Dict):
         f"{fn_em} {fn_str}\n"
         f"━━━━━━━━━━━━━━━━━\n"
         f"{tracking_str}"
+        f"📋 <b>今日大盤狀態</b>\n"
+        f"{status_zh or '—'}\n"
         f"━━━━━━━━━━━━━━━━━\n"
-        f"📋 <b>今日操作建議</b>\n"
-        f"{status_zh}\n"
-        f"━━━━━━━━━━━━━━━━━\n"
-        f"<i>盤後 16:45 發送選股訊號</i>"
+        f"<i>盤後 16:45 發送選股訊號</i>\n"
+        f"<i>{DISCLAIMER_PUBLIC}</i>"
     )
 
     subs = _load_subscribers()
@@ -500,7 +573,7 @@ def send_morning_brief(market_overview: Dict):
         send_message(admin_id, msg)
     broadcast(msg, tier="free")
     broadcast(msg, tier="paid")
-    logger.info("盤前集結建議已發送")
+    logger.info("盤前市場摘要已發送")
 
 # ══════════════════════════════════════════════
 # 盤後集結報告（16:45 台北時間）
@@ -510,32 +583,27 @@ def send_daily_report(signals: List[Dict], market_overview: Dict, scan_stats: Di
     idx     = market_overview.get("index", {})
     twii    = idx.get("twii", {});  vix = idx.get("vix", {})
     foreign = market_overview.get("foreign", {})
-    score   = market_overview.get("sentiment_score", 50)
+    emoji_s, mood, score_str = _mood(market_overview.get("sentiment_score"))
 
     buy_sigs  = [s for s in signals if s["direction"] == "buy"]
     sell_sigs = [s for s in signals if s["direction"] == "sell"]
     top3      = sorted(signals, key=lambda x: x["score"], reverse=True)[:3]
 
-    twii_chg = twii.get("chg", 0)
+    twii_chg = twii.get("chg")
+    _pt = twii.get("chg_pt")
     twii_str = (
-        f"{twii.get('price',0):,.0f}點　"
-        f"{'▲' if twii_chg>=0 else '▼'}{abs(twii_chg):.2f}%　"
-        f"{'▲' if twii.get('chg_pt',0)>=0 else '▼'}{abs(twii.get('chg_pt',0)):,.0f}點"
-    ) if twii else "—"
+        f"{_n(twii.get('price'), ',.0f')}點　{_chg(twii_chg)}　"
+        + (f"{'▲' if _pt >= 0 else '▼'}{abs(_pt):,.0f}點" if isinstance(_pt, (int, float)) else "—")
+    ) if twii and twii.get("price") is not None else "—"
 
-    fn     = foreign.get("net_buy_twd", 0) or 0
-    fn_str = f"{'▲買超' if fn >= 0 else '▼賣超'} {abs(fn)/1e8:.1f}億"
-    fn_em  = "💚" if fn >= 0 else "❤️"
+    fn_em, fn_str = _foreign(foreign.get("net_buy_twd"))
 
-    emoji_s = "🟢" if score >= 70 else "🟡" if score >= 50 else "🟠" if score >= 30 else "🔴"
-    mood    = ("強烈看多" if score >= 80 else "偏多" if score >= 60 else
-               "中性"     if score >= 40 else "偏空" if score >= 20 else "強烈看空")
-
-    if twii_chg > 1.5:    comment = "大盤強勁，多頭氣氛濃厚"
-    elif twii_chg > 0.3:  comment = "大盤小漲，偏多格局"
-    elif twii_chg > -0.3: comment = "大盤盤整，方向未明"
-    elif twii_chg > -1.5: comment = "大盤小跌，注意風險"
-    else:                  comment = "大盤重挫，謹慎保守"
+    if not isinstance(twii_chg, (int, float)): comment = "—"
+    elif twii_chg > 1.5:  comment = "大盤大漲"
+    elif twii_chg > 0.3:  comment = "大盤小漲"
+    elif twii_chg > -0.3: comment = "大盤平盤附近"
+    elif twii_chg > -1.5: comment = "大盤小跌"
+    else:                  comment = "大盤重挫"
 
     tomorrow = _generate_tomorrow_plan(signals, market_overview)
 
@@ -543,8 +611,8 @@ def send_daily_report(signals: List[Dict], market_overview: Dict, scan_stats: Di
         f"  {i+1}. {'🔥' if s.get('grade')=='A' else '✅' if s.get('grade')=='B' else '👀'} "
         f"<b>{s['name']}（{s.get('code','')}）</b> "
         f"{'📈' if s['direction']=='buy' else '📉'} {s['score']}分\n"
-        f"     進場 {s.get('entry_zone_low',0):.2f}~{s.get('entry_zone_high',0):.2f}｜"
-        f"SL {s['stop_loss']:.2f}｜TP1 {s['tp1']:.2f}"
+        f"     進場區 {_n(s.get('entry_zone_low'))}~{_n(s.get('entry_zone_high'))}｜"
+        f"停損 {_n(s.get('stop_loss'))}｜TP1 {_n(s.get('tp1'))}"
         for i, s in enumerate(top3)
     ) if top3 else "  今日無高分訊號"
 
@@ -558,26 +626,26 @@ def send_daily_report(signals: List[Dict], market_overview: Dict, scan_stats: Di
         f"━━━━━━━━━━━━━━━━━\n"
         f"🇹🇼 <b>今日大盤</b>\n"
         f"加權指數：{twii_str}\n"
-        f"VIX：{vix.get('price',0):.1f}\n"
+        f"VIX：{_n(vix.get('price'), '.1f')}\n"
         f"評語：{comment}\n"
         f"━━━━━━━━━━━━━━━━━\n"
         f"👥 <b>今日法人動向</b>\n"
         f"{fn_em} 外資：{fn_str}\n"
         f"━━━━━━━━━━━━━━━━━\n"
-        f"{emoji_s} <b>市場情緒：{mood}</b>（{score}/100）\n"
+        f"{emoji_s} <b>市場情緒：{mood}</b>（{score_str}）\n"
         f"━━━━━━━━━━━━━━━━━\n"
         f"📡 <b>今日選股結果</b>\n"
-        f"掃描　{scan_stats.get('scanned',0)} 檔\n"
+        f"掃描　{_n(scan_stats.get('scanned'), 'g')} 檔\n"
         f"訊號　<b>{len(signals)} 個</b>　"
         f"📈 做多 {len(buy_sigs)}｜📉 做空 {len(sell_sigs)}\n"
         f"━━━━━━━━━━━━━━━━━\n"
         f"🏆 <b>今日最強訊號（前3）</b>\n"
         f"{top3_str}\n"
         f"━━━━━━━━━━━━━━━━━\n"
-        f"📋 <b>明日操作計畫</b>\n"
+        f"📋 <b>明日觀察重點</b>\n"
         f"{tomorrow['brief']}\n"
         f"━━━━━━━━━━━━━━━━━\n"
-        f"⏱ 耗時 {scan_stats.get('duration_min',0):.1f} 分鐘"
+        f"⏱ 耗時 {_n(scan_stats.get('duration_min'), '.1f')} 分鐘"
     )
     # ★ 2026-11-30 08:20 綜合定案：盤後只產生觀察名單，正式訊號 08:20 才推
     if scan_stats.get("preview_text"):
@@ -588,20 +656,19 @@ def send_daily_report(signals: List[Dict], market_overview: Dict, scan_stats: Di
             f"{i+1}. {'🔥' if s.get('grade')=='A' else '✅' if s.get('grade')=='B' else '👀'} "
             f"{s['name']}（{s.get('code','')}）"
             f"{'📈' if s['direction']=='buy' else '📉'} {s['score']}分\n"
-            f"   進場 {s.get('entry_zone_low',0):.2f}~{s.get('entry_zone_high',0):.2f}｜"
-            f"SL {s['stop_loss']:.2f}｜TP1 {s['tp1']:.2f}｜"
-            f"建議{s.get('suggested_lots',1)}張"
+            f"   進場區 {_n(s.get('entry_zone_low'))}~{_n(s.get('entry_zone_high'))}｜"
+            f"停損 {_n(s.get('stop_loss'))}｜TP1 {_n(s.get('tp1'))}"   # 2026-12-03：這份會廣播給訂閱者，不放依站主資金算的張數
             for i, s in enumerate(signals)
         )
         msg = (
             msg
             + f"\n━━━━━━━━━━━━━━━━━\n"
             f"📋 <b>完整訊號清單</b>\n\n{full_list}\n\n"
-            f"<b>明日完整計畫</b>\n{tomorrow['full']}\n\n"
-            f"<i>{DISCLAIMER}</i>"
+            f"<b>明日觀察清單</b>\n{tomorrow['full']}\n\n"
+            f"<i>{DISCLAIMER_PUBLIC}</i>"
         )
     else:
-        msg = msg + f"\n━━━━━━━━━━━━━━━━━\n<i>{DISCLAIMER}</i>"
+        msg = msg + f"\n━━━━━━━━━━━━━━━━━\n<i>{DISCLAIMER_PUBLIC}</i>"
 
     subs = _load_subscribers()
     for admin_id in subs.get("admin", []):
@@ -612,9 +679,11 @@ def send_daily_report(signals: List[Dict], market_overview: Dict, scan_stats: Di
 
 
 def _generate_tomorrow_plan(signals: List[Dict], market_overview: Dict) -> Dict:
-    score   = market_overview.get("sentiment_score", 50)
+    score   = market_overview.get("sentiment_score")
     status  = market_overview.get("market_status", "normal")
-    fn      = market_overview.get("foreign", {}).get("net_buy_twd", 0) or 0
+    fn      = market_overview.get("foreign", {}).get("net_buy_twd")
+    _, _, score_str = _mood(score)
+    _, fn_str = _foreign(fn)
     buy_cnt = len([s for s in signals if s["direction"] == "buy"])
     # ★ 修正：2026-09-19——稽核發現明日計畫的 full 文字只統計 buy_cnt、完全沒提
     # 做空機會數，即使未來 ENABLE_SHORT_SIGNALS 重啟、signals 裡真的出現 sell
@@ -624,39 +693,37 @@ def _generate_tomorrow_plan(signals: List[Dict], market_overview: Dict) -> Dict:
     sell_cnt = len([s for s in signals if s["direction"] == "sell"])
     top_sig = max(signals, key=lambda x: x["score"], default=None) if signals else None
 
-    if score >= 65 and fn >= 0 and status == "normal":
-        direction = "偏多操作"
-        strategy  = "可積極建立多頭部位，量能放大才追"
+    # 2026-12-03 全站審查：只描述市場狀態，不寫「積極建立部位」「分批進場」之類的操作指示。
+    if not isinstance(score, (int, float)):
+        direction = "—"
+    elif score >= 65 and isinstance(fn, (int, float)) and fn >= 0 and status == "normal":
+        direction = "市場情緒偏多"
     elif score >= 50:
-        direction = "中性觀察"
-        strategy  = "選強勢股分批進場，嚴格執行停損"
+        direction = "市場情緒中性"
     else:
-        direction = "偏空謹慎"
-        strategy  = "以觀望為主，避免逆勢操作"
+        direction = "市場情緒偏弱"
 
     if top_sig:
         brief = (
-            f"方向：{direction}\n"
-            f"重點：{top_sig['name']}（{top_sig.get('code','')}）{top_sig['score']}分\n"
-            f"注意進場區 {top_sig.get('entry_zone_low',0):.2f}~{top_sig.get('entry_zone_high',0):.2f}\n"
-            f"策略：{strategy}"
+            f"市場：{direction}\n"
+            f"最高分：{top_sig['name']}（{top_sig.get('code','')}）{top_sig['score']}分\n"
+            f"規則進場區 {_n(top_sig.get('entry_zone_low'))}~{_n(top_sig.get('entry_zone_high'))}"
         )
         full = (
-            f"整體方向：{direction}\n"
-            f"市場情緒：{score}/100\n"
-            f"外資：{'買超' if fn>=0 else '賣超'}{abs(fn)/1e8:.1f}億\n\n"
-            f"今日 {buy_cnt} 個做多機會" + (f"、{sell_cnt} 個做空機會" if sell_cnt else "") + "\n"
-            f"策略：{strategy}\n\n"
-            f"重點標的：\n"
+            f"市場：{direction}\n"
+            f"市場情緒：{score_str}\n"
+            f"外資：{fn_str}\n\n"
+            f"今日 {buy_cnt} 檔做多條件觸發" + (f"、{sell_cnt} 檔做空條件觸發" if sell_cnt else "") + "\n\n"
+            f"觀察清單：\n"
             + "\n".join(
                 f"  ▪ {s['name']}（{s.get('code','')}）"
-                f"進場 {s.get('entry_zone_low',0):.2f}~{s.get('entry_zone_high',0):.2f}｜"
-                f"SL {s['stop_loss']:.2f}"
+                f"進場區 {_n(s.get('entry_zone_low'))}~{_n(s.get('entry_zone_high'))}｜"
+                f"停損 {_n(s.get('stop_loss'))}"
                 for s in signals[:5]
             )
         )
     else:
-        brief = f"方向：{direction}\n今日無明確訊號，明日持續觀察\n{strategy}"
+        brief = f"市場：{direction}\n今日沒有觸發條件的個股"
         full  = brief
 
     return {"brief": brief, "full": full}
@@ -676,6 +743,7 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
     # 只有站主本人那一份略過——除了站主自己，任何收件人收到哪些訊號都不隨站主清單改變。
     sig = {k: v for k, v in sig.items() if k != "_public_only"}
     paid_msg = format_signal_paid(sig)
+    public_msg = format_signal_public(sig)
     if occurrence:
         try:
             import delivery
@@ -686,7 +754,8 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
                 # 只略過「站主本人」的 chat；同一 chat 若另有頻道／訂閱者身分仍以公開身分照送。
                 rcpt = [rc for rc in delivery.resolve_signal_recipients()
                         if "owner" not in (rc.get("roles") or []) or set(rc.get("roles") or []) - {"owner", "admin"}]
-            r = delivery.deliver(occurrence, "signal", subject, paid_msg, ref=ref, recipients=rcpt)
+            r = delivery.deliver(occurrence, "signal", subject, paid_msg, ref=ref, recipients=rcpt,
+                                 text_for=lambda roles: paid_msg if is_private_roles(roles) else public_msg)
             logger.info(f"訊號推播（帳本）：{sig.get('name','')} {sig.get('direction','')} score={sig.get('score')} "
                         f"accepted={r['accepted']} rejected={r['rejected']} unknown={r['unknown']}")
             return {"any_ok": r["any_ok"], "owner_ok": r["owner_ok"], "owner_configured": r["owner_configured"],
@@ -696,15 +765,18 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
             return {"any_ok": False, "owner_ok": False, "owner_configured": bool(TELEGRAM_CHAT_ID),
                     "ledger_error": str(e)[:120], "ledger": True}
 
-    if TELEGRAM_FREE_CHANNEL:
-        free_ok = send_message(TELEGRAM_FREE_CHANNEL, paid_msg)
+    if owner_only():
+        free_ok = paid_ok = False
     else:
-        free_ok = broadcast(paid_msg, tier="free") > 0
-    time.sleep(0.3)
-    if TELEGRAM_PAID_CHANNEL:
-        paid_ok = send_message(TELEGRAM_PAID_CHANNEL, paid_msg)
-    else:
-        paid_ok = broadcast(paid_msg, tier="paid") > 0
+        if TELEGRAM_FREE_CHANNEL:
+            free_ok = send_message(TELEGRAM_FREE_CHANNEL, public_msg)
+        else:
+            free_ok = broadcast(public_msg, tier="free") > 0
+        time.sleep(0.3)
+        if TELEGRAM_PAID_CHANNEL:
+            paid_ok = send_message(TELEGRAM_PAID_CHANNEL, public_msg)
+        else:
+            paid_ok = broadcast(public_msg, tier="paid") > 0
 
     subs = _load_subscribers()
     admin_ids = [a for a in subs.get("admin", []) if not (public_only and TELEGRAM_CHAT_ID and str(a) == str(TELEGRAM_CHAT_ID))]
@@ -885,8 +957,11 @@ def handle_update(update: Dict) -> Optional[str]:
         return None
     cmd = text.split()[0].lower()
 
+    if owner_only() and cmd in ("/start", "/help") and not _is_admin_chat(chat_id):
+        return "這個機器人目前只供站主使用，不提供訂閱。網站內容請到 taiwan-signal.onrender.com 查看。"
     if cmd == "/start":
-        add_subscriber(chat_id, "free")
+        if not owner_only():
+            add_subscriber(chat_id, "free")
         # ★ 修正：2026-09-19——使用者指示「統一為付費版」後，所有訂閱者收到的
         # 訊號內容已經完全一致（TP1/TP2/TP3、建議張數、法人動向都有），不再有
         # 「加購解鎖」這件事，所以歡迎詞跟 /upgrade 一併移除舊的升級推銷文字，
@@ -895,15 +970,15 @@ def handle_update(update: Dict) -> Optional[str]:
         return (
             f"👋 歡迎！<b>{SYSTEM['name']}</b>\n\n"
             f"📅 <b>推播時間</b>\n"
-            f"🌅 08:45 盤前集結建議\n"
+            f"🌅 08:45 盤前市場摘要\n"
             f"📊 16:45 盤後選股報告（完整訊號清單）\n\n"
-            f"📊 <b>訊號等級</b>\n"
-            f"🔥 A級（85+）強力建議\n"
-            f"✅ B級（75+）良好訊號\n"
-            f"👀 C級（65+）觀察機會\n\n"
+            f"📊 <b>訊號等級（依規則評分）</b>\n"
+            f"🔥 A級（評分 85+）\n"
+            f"✅ B級（評分 75+）\n"
+            f"👀 C級（評分 65+）\n\n"
             f"/fill 代號 價格 — 回報實際成交價（站主專用，例：/fill 2330 985.5）\n"
             f"/help — 使用說明\n\n"
-            f"<i>{DISCLAIMER}</i>"
+            f"<i>{DISCLAIMER_PUBLIC}</i>"
         )
     elif cmd == "/stop":
         remove_subscriber(chat_id)
@@ -950,14 +1025,14 @@ def handle_update(update: Dict) -> Optional[str]:
         return (
             f"📖 <b>使用說明</b>\n\n"
             f"每日掃描 1000+ 台股，波段策略選股。\n\n"
-            f"🌅 08:45 盤前集結建議\n"
-            f"美股昨收｜外資動向｜持倉追蹤｜今日計畫\n\n"
+            f"🌅 08:45 盤前市場摘要\n"
+            f"美股昨收｜外資動向｜追蹤中的訊號｜大盤狀態\n\n"
             f"📊 16:45 盤後選股報告\n"
-            f"今日大盤｜法人動向｜選股訊號｜明日計畫\n\n"
+            f"今日大盤｜法人動向｜條件觸發的個股｜明日觀察清單\n\n"
             f"💡 <b>/fill 代號 價格</b>（站主專用）\n"
             f"收到訊號後，如果你有實際下單，可以回報實際成交價（例：/fill 2330 985.5），"
             f"幫助我們累積真實滑價資料，未來讓績效統計更貼近你的實際結果。\n\n"
-            f"<i>{DISCLAIMER}</i>"
+            f"<i>{DISCLAIMER_PUBLIC}</i>"
         )
     return None
 

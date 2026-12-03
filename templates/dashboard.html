@@ -2904,7 +2904,8 @@ html[data-mp=acc][data-theme=dark]{--hm-u1b:#3a2c14;--hm-u1f:#ffc078;--hm-d1b:#1
 .st-k{grid-row:span 3;width:100%;max-width:160px;height:auto;justify-self:end}
 .st-br{display:flex;height:8px;border-radius:6px;overflow:hidden;grid-column:1/-1}.st-br i{display:block}
 .st-pl{display:flex;justify-content:space-between;font-size:12px;grid-column:1/-1}
-.st-foot{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.st-note{font-size:12.5px;color:var(--t3)}
+.st-foot{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.st-del{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.st-del input{flex:1 1 200px;min-width:0;height:40px;padding:0 12px;border:1px solid var(--line2);border-radius:6px;background:var(--s1);color:var(--t1);font-size:16px}
+.st-note{font-size:12.5px;color:var(--t3)}
 @media(max-width:640px){.st-row{flex-direction:column}.st-c{max-width:none;width:100%}.st-opts{justify-content:flex-start}.st-sort{align-items:flex-start}.st-k{grid-row:auto;justify-self:start}.st-prev{grid-template-columns:1fr}}
 /* 2026-12-02（第三方審查）：iPhone 點進字級小於 16px 的輸入框會自動放大整頁 → 觸控裝置上搜尋框用 16px */
 @media(pointer:coarse){#gs-in,#mw-in,#inst-input,.gs input,.wl-search input{font-size:16px!important}}
@@ -3155,7 +3156,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
   <div class="page" id="page-events">
     <div class="pad">
     <div class="x6" id="ev9"><div class="r-g" id="ev9-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div></div></div>
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:10px"><div class="note-box" style="flex:1">Telegram 推播過的訊號與結算結果都會留在這裡，換裝置或系統重啟也不會消失。</div><button class="btn" onclick="markEventsRead()">全部標為已讀</button></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:10px"><div class="note-box" style="flex:1">通知會留在這裡，換裝置或系統重啟也不會消失。</div><button class="btn" onclick="markEventsRead()">全部標為已讀</button></div>
     <div class="tl" id="events-body"><div class="empty">載入中…</div></div>
     </div>
   </div>
@@ -3637,7 +3638,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
           <p><b>1. 先看「總覽」</b>最上方是大盤與國際指數；中間說明今天大盤情緒與最新一批訊號；右上角的分數是「大盤環境分」，越高代表環境越適合做多。</p>
           <p><b>2. 到「今日訊號」看候選</b>每個交易日從前一晚到當天早上掃描全市場 5 次（16:30、18:30、22:00、06:00、08:20），08:20 開盤前綜合定案，挑出符合條件的股票；前一晚的掃描結果只是觀察名單。每張卡片會寫明進場區、止損、目標價與理由。</p>
           <p><b>3. 看懂一張訊號卡</b>左上是股票與評級（甲／乙／丙）；右上大數字是總分。中間依序是現價、進場區、止損、TP1、TP2。下方的「追高風險」與「基本面」是兩道額外提醒。</p>
-          <p><b>4. 決定要不要追蹤</b>按星號加入「自選股」。訊號發出後系統會自動追蹤，到價停損或停利時會在「通知中心」與 Telegram 提醒；「持倉追蹤」看目前進行中的訊號。</p>
+          <p><b>4. 決定要不要追蹤</b>按星號加入「自選股」。訊號發出後系統會自動追蹤，到價停損或停利的結果會記在「持倉追蹤」；「持倉追蹤」看目前進行中的訊號。</p>
           <p><b>5. 想研究某一檔</b>按 <b>Ctrl+K</b>（手機點上方搜尋框）輸入代號或名稱，直接打開「個股研究」：K 線、指標、基本面、法人、歷史訊號都在同一頁。</p>
           <p><b>6. 設定自己的到價提醒</b>想被盯著某個價位？在「個股研究」頁或「自選股」每一檔按 <b>🔔</b>，填目標價／停損價（可只填一個）。盤中到價時，右上角你專屬的「<b>我的提醒</b>」🔔 會通知你（同方向每天最多一次）。所有提醒都列在「自選股」頁上方，可隨時編輯或刪除。</p>
           <p><b>7. 看市場熱度</b>「排行榜」有漲跌幅、成交值、成交量，以及產業熱度與法人買賣超。</p>
@@ -3690,6 +3691,8 @@ html[data-theme] .top-r>*{flex-shrink:0}
       </div>
       <div class="guide-sec" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-03（服務條款、隱私說明、自行刪除帳號、通知範圍）</b></p>
+          <p>・新增<a href="/terms">服務條款</a>與<a href="/privacy">隱私說明</a>頁，寫明蒐集哪些資料、用途、保存期間（登入紀錄 90 天、問題回報 1 年）、哪些服務會接觸到資料，以及如何查詢或刪除。<br>・登入後可在「設定」頁最下方自行永久刪除帳號，自選股、提醒、設定、通知、問題回報與登入紀錄會一次全部刪除。<br>・新增「市場公告」：台股加權、美股、亞洲與歐洲主要指數、比特幣與以太幣、原油、黃金、美元兌台幣出現重大漲跌（例如加密貨幣單日跌超過 10%），或 VIX 恐慌指數升到 35 以上時，所有人的通知中心都會收到一則公告。<br>・會員的通知中心只顯示市場公告與「自己」自選股的重大訊息；系統異常、訊號與進出場結果不再出現在會員的通知中心。<br>・Telegram 機器人改為只供站主使用，不再提供訂閱；推播用詞改成描述規則結果，缺少的數字顯示「—」，不再用 0 或 50 代替。選股規則與評分都不變。</p>
           <p><b>2026-12-03（個股 K 線強化、K 線個人設定）</b></p>
           <p>・日 K 可以看到最長約 5 年：新增 1 月、3 月、半年、1 年、3 年、全部等區間，也能用「－／＋」縮放、「‹ ›」往前往後看、「»」回到最新。<br>・操作更直覺：電腦上直接拖曳左右移動、雙擊回到預設範圍、按住 Ctrl（Mac 為 ⌘）加滾輪縮放（一般滾輪照常捲動頁面）、點一下圖表後可用方向鍵移動與＋／－縮放；手機上左右滑動移動、兩指縮放、點一下看那一天的數值，上下滑照常捲動頁面。<br>・十字線會在價格軸標出價格、時間軸標出日期，上方的開高低收、漲跌、均線與下方指標數值都跟著換成游標那一天；價格軸另外標出最新收盤價。<br>・新增指標：DMI／ADX、威廉指標、CCI、心理線、真實波幅（ATR）、能量潮（OBV），以及主圖的拋物線 SAR；均線可選 5、10、20、60、120、240 日。<br>・新增對數座標，拉長到數年時用漲跌比例看走勢比較不失真。日 K 上標出除息、除權交易日（滑過可看股利金額與來源）。<br>・設定頁新增 K 線均線、預設副圖、預設疊圖、價格座標；登入後同步到帳號。另修正「漲跌配色」其實沒有存到帳號的問題。<br>・圖上的最新價、壓力、支撐標籤和刻度會自動錯開，十字線出現時附近的標籤先讓位，價格與日期不會疊在一起；同一天或太靠近的除權息標記合併顯示。手機上圖表文字不再被壓扁變形。<br>・所有指標都用已經下載的 K 線在瀏覽器計算，不增加伺服器負擔；這些都只是顯示，不影響訊號、評分與選股。</p>
           <p><b>2026-12-03（資料庫連線重複使用）</b></p>
@@ -5717,7 +5720,7 @@ async function au9Load(){
 async function ev9Load(){await loadEvents();ev9Draw();}
 function ev9Draw(){
   const el=document.getElementById('ev9-body');if(!el)return;
-  const seen=evLastSeen(),K={result:['結算','up'],news:['重大訊息','alert'],revenue:['月營收','warn'],system:['系統',''],signal:['訊號','solid-up'],risk:['風險','alert']};
+  const seen=evLastSeen(),K={result:['結算','up'],news:['重大訊息','alert'],revenue:['月營收','warn'],system:['系統',''],signal:['訊號','solid-up'],risk:['風險','alert'],market:['市場公告','alert']};
   const kinds=[...new Set(_events.map(e=>e.kind||'system'))],f=_x9.ef,unread=_events.filter(e=>e.ts>seen).length;
   const rows=_events.filter(e=>f==='all'?true:f==='unread'?e.ts>seen:(e.kind||'system')===f);
   const tabs=`<div class="o-tabs">${[['all','全部 '+_events.length],['unread','未讀 '+unread],...kinds.map(k=>[k,(K[k]||[k])[0]])].map(([k,n])=>`<button class="tab${k===f?' on':''}" onclick="_x9.ef='${k}';ev9Draw()">${n}</button>`).join('')}</div>`;
@@ -7796,7 +7799,7 @@ function loginWall(){
         <h1 id="lp-h1">台股盤前波段研究</h1>
         <p class="lp-lede"><span class="lp-lede-l">用同一套規則掃描上市櫃股票，開盤前定案台股波段研究結果。登入後可查看個股研究、價位區間與部位試算。</span><span class="lp-lede-s">每個交易日盤前，以同一套規則篩選上市櫃股票。登入可看個股研究與部位試算。</span></p>
         <div class="lp-cta">${gBtn('')}<a class="lp-tl" href="#lp-brief" id="lp-mini">查看掃描摘要</a><a class="lp-tl" href="#lp-rspec">風控規格</a></div>
-        <p class="lp-note">免費使用。登入會前往 Google 驗證身分，本站不保存你的密碼。<a href="#lp-privacy">隱私與個資告知</a></p>
+        <p class="lp-note">免費使用。登入會前往 Google 驗證身分，本站不保存你的密碼。登入即表示你同意<a href="/terms">服務條款</a>與<a href="/privacy">隱私說明</a>。</p>
       </div>
       <div>
         <div class="lp-brief-wrap"><aside class="lp-brief" id="lp-brief" tabindex="-1" aria-labelledby="lp-brief-h">
@@ -7909,24 +7912,24 @@ function loginWall(){
           <details><summary>正式訊號是怎麼產生的？</summary><p>16:30、18:30、22:00、06:00 四場預覽掃描產生候選；08:20 定案掃描綜合多場結果，發訊前再檢查風險上限並算出股數（未完成時 08:55 嘗試備援定案）。沒有符合條件的股票，當天就沒有訊號。</p></details>
           <details><summary>資料從哪裡來？多久更新？</summary><p>以臺灣證券交易所、證券櫃檯買賣中心的公開資料為主，收盤資料於當天更新，三大法人與融資融券依官方公布時間更新。每個數字旁都標示資料日期。</p></details>
           <details><summary>沒有登入可以看到什麼？</summary><p>可以看最近一次掃描每一關剩幾檔、加權指數、研究流程與風控規格。個股、價位與個股的部位試算需要登入；本頁的試算器只示範公式。</p></details>
-          <details><summary>我的帳號資料怎麼處理？</summary><p>只用 Google 驗證身分，本站不保存你的密碼。詳細內容請看頁尾的「隱私與個資告知」。</p></details>
+          <details><summary>我的帳號資料怎麼處理？</summary><p>只用 Google 驗證身分，本站不保存你的密碼。詳細內容請看<a href="/privacy">隱私說明</a>；登入後可在「設定」頁自行刪除帳號與所有站內資料。</p></details>
         </div>
       </div>
     </div></section>
 
     <section class="lp-end" aria-labelledby="lp-h-end"><div class="lp-wrap lp-end-g">
       <div><h2 id="lp-h-end">登入查看盤前篩選與個股研究</h2><p>登入後可以看到正式訊號的價位與部位試算、上市櫃個股研究，以及你的自選股與提醒。</p></div>
-      <div>${gBtn('')}<p class="lp-note">登入會前往 Google 驗證身分。<a href="#lp-privacy">隱私與個資告知</a></p></div>
+      <div>${gBtn('')}<p class="lp-note">登入會前往 Google 驗證身分。登入即表示你同意<a href="/terms">服務條款</a>與<a href="/privacy">隱私說明</a>。</p></div>
     </div></section>
   </main>
   <footer class="lp-foot"><div class="lp-wrap">
-    <nav aria-label="頁尾連結"><a href="#lp-brief">掃描摘要</a><a href="#lp-method">研究方法</a><a href="#lp-checks">8 項檢查</a><a href="#lp-rspec">風控規格</a><a href="#lp-faq">常見問題</a><a href="#lp-risk">資料來源與投資風險</a><a href="#lp-privacy">隱私與個資告知</a></nav>
+    <nav aria-label="頁尾連結"><a href="#lp-brief">掃描摘要</a><a href="#lp-method">研究方法</a><a href="#lp-checks">8 項檢查</a><a href="#lp-rspec">風控規格</a><a href="#lp-faq">常見問題</a><a href="#lp-risk">資料來源與投資風險</a><a href="#lp-privacy">隱私與個資告知</a><a href="/privacy">隱私說明全文</a><a href="/terms">服務條款</a></nav>
     <details class="lp-priv" id="lp-privacy" tabindex="-1"><summary>隱私與個資告知</summary>
       <dl>
         <div><dt>蒐集的資料</dt><dd>使用 Google 登入時，Google 提供的帳號識別碼、名稱與電子郵件；以及你在站內建立的自選股、到價提醒與個人設定。本站不會取得或保存你的 Google 密碼。</dd></div>
         <div><dt>使用目的</dt><dd>辨識會員身分，並提供自選股、到價提醒與個人設定跨裝置同步等功能。</dd></div>
         <div><dt>未登入時</dt><dd>瀏覽公開首頁不需要提供任何個人資料；主題等畫面偏好只存在你的瀏覽器。</dd></div>
-        <div><dt>查詢與刪除</dt><dd>可寄信到 <a class="lp-mail" href="mailto:taiwansignalonrender@gmail.com">taiwansignalonrender@gmail.com</a>（不需登入），或登入後在「問題回報」頁提出查詢、更正或刪除帳號資料的請求。</dd></div>
+        <div><dt>查詢與刪除</dt><dd>可寄信到 <a class="lp-mail" href="mailto:taiwansignalonrender@gmail.com">taiwansignalonrender@gmail.com</a>（不需登入），或登入後在「問題回報」頁提出查詢或更正的請求；登入後也可在「設定」頁自行刪除帳號與所有站內資料。完整內容見<a href="/privacy">隱私說明</a>。</dd></div>
       </dl>
     </details>
     <p><b>台股波段</b>　台股盤前波段研究。資料來源：臺灣證券交易所、證券櫃檯買賣中心等公開資訊。</p>
@@ -8817,10 +8820,22 @@ function stRender(){
     ${row('預設樣式','打開自選股時先顯示哪一種欄位組合。',opt('自選股預設樣式',P.wlView,[['quote','報價'],['basic','基本面'],['chips','籌碼']],'UiPrefs.setWlView'),sync)}
     ${row('預設排序','自選清單預設的排列方式。',`<div class="st-sort"><select aria-label="自選股排序欄位" onchange="UiPrefs.setWlSort(this.value,UiPrefs.get().wlDir);stRender()">${[['code','代號'],['name','名稱'],['price','成交價'],['change_pct','漲跌幅'],['volume_lots','成交量']].map(([v,l])=>`<option value="${v}"${P.wlSort===v?' selected':''}>${l}</option>`).join('')}</select>${opt('排序方向',String(P.wlDir),[['1','由小到大'],['-1','由大到小']],'stDir')}</div>`,sync)}
   </section>
+  ${(typeof _me!=='undefined'&&_me&&_me.login_enabled&&_me.user&&!_me.user.owner)?`<section class="st-card"><h3>刪除我的帳號</h3>
+    <p class="st-note">永久刪除帳號，以及自選股、分組、到價提醒、個人設定、站內通知、問題回報、登入與同意紀錄，刪除後無法復原。詳見<a href="/privacy" target="_blank" rel="noopener">隱私說明</a>。</p>
+    <div class="st-del"><input id="st-del-in" aria-label="輸入「刪除」兩個字確認" placeholder="輸入「刪除」兩個字確認" autocomplete="off"><button type="button" class="btn" onclick="stDelAcct()">永久刪除帳號</button></div>
+    <p id="st-del-msg" class="st-note" role="status" aria-live="polite"></p></section>`:''}
   <div class="st-foot"><button type="button" class="btn" onclick="UiPrefs.reset();KlPrefs.set(Object.assign({},KlPrefs.DEF,{mas:KlPrefs.DEF.mas.slice()}));stRender();try{toast('已恢復預設：紅漲綠跌、淺色、自動版型、舒適密度、行情閃動開啟、自選股報價／代號排序、K 線 MA5／20／60＋MACD')}catch(e){}">恢復全部預設</button>
     <span class="st-note">這些設定只改變你自己的畫面，不會影響任何訊號、評分、風控、推播或掃描結果。</span></div>
   </div>`;
 }
+/* 2026-12-03 全站檢視：本人可自行永久刪除帳號（後端同時刪掉所有個人資料表與問題回報）。確認在頁面上完成，不用瀏覽器對話框 */
+async function stDelAcct(){const i=document.getElementById('st-del-in'),m=document.getElementById('st-del-msg');if(!i||!m)return;
+  if(i.value.trim()!=='刪除'){m.textContent='請在框內輸入「刪除」兩個字，再按「永久刪除帳號」。';i.focus();return;}
+  m.textContent='刪除中…';
+  try{const r=await fetch('/api/my/account/delete',{method:'POST',headers:TS_H,body:JSON.stringify({confirm:'刪除'})});const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.ok){m.textContent=(j&&j.error)||'刪除失敗，請稍後再試。';return;}
+    try{clearPrivateState();}catch(e){}m.textContent='帳號與所有站內資料已刪除，即將回到首頁。';setTimeout(()=>{location.href='/';},1500);
+  }catch(e){m.textContent='連線失敗，帳號尚未刪除，請稍後再試。';}}
 function stKl(k,v){const p=KlPrefs.get();p[k]=v;KlPrefs.set(p);stRender();}
 function stKlOv(v){stKl('ov',v);}
 function stKlLog(v){stKl('log',v==='log');}
@@ -9438,7 +9453,7 @@ async function fetchNewsWatch(){
   try{
     const g=_sessGen,d=await(await fetch('/api/news/watch',{cache:'no-store'})).json();
     if(g!==_sessGen)return;
-    if(!d.codes||!d.codes.length){el.innerHTML='<div class="empty">還沒有追蹤中的標的。有有效訊號或加入自選股後，這裡會顯示它們的最新公告。</div>';return;}
+    if(!d.codes||!d.codes.length){el.innerHTML='<div class="empty">還沒有自選股。加入自選股後，這裡會顯示它們的最新公告。</div>';return;}
     const _nd=n=>{const a=String(n.date||''),t=String(n.time||'');   /* 官方原始格式 1151202／142320 → 115/12/02 14:23 */
       const dd=/^\d{7}$/.test(a)?`${a.slice(0,3)}/${a.slice(3,5)}/${a.slice(5)}`:a,tt=/^\d{6}$/.test(t)?`${t.slice(0,2)}:${t.slice(2,4)}`:t;return (dd+' '+tt).trim();};
     el.innerHTML=d.news.length?d.news.map(n=>`<div class="kv"><span style="color:var(--t3);min-width:112px;flex:none">${escH(_nd(n))}</span><span style="text-align:left;flex:1;font-weight:500;${n.negative?'color:var(--alert)':''}">${n.negative?'⚠ ':''}${escH(n.name||'')}（${escH(n.code||'')}）${escH(n.subject||'')}</span></div>`).join(''):(d.source_ok===false?`<div class="empty">⚠️ 證交所重大訊息來源暫時無法讀取，無法確認追蹤的 ${d.codes.length} 檔今天是否有新公告；恢復後會自動更新。</div>`:`<div class="empty">追蹤的 ${d.codes.length} 檔標的今天都沒有新公告。</div>`);
