@@ -2337,7 +2337,7 @@ html[data-theme] .v4i-pane[data-pane=kl]+.v4i-pane{margin-top:16px}
 @media(min-width:761px) and (max-width:1100px){#v4o>.o-c4:not(:has(+ .o-c4)):not(.o-c4 + .o-c4),#v4o>.o-c4+.o-c4+.o-c4:not(:has(+ .o-c4)){grid-column:span 12}}
 .o-card{background:var(--s1);border-radius:20px;box-shadow:var(--card-sh);display:flex;flex-direction:column;min-width:0;color:var(--ink)}
 .o-ch{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:20px 22px 0}
-.o-ch h2{margin:0;font:600 15px/22px var(--sans)}
+.o-ch h2{margin:0;font:600 16px/22px var(--sans)}
 .o-mt{display:block;margin-top:2px;font:400 12px/16px var(--sans);color:var(--t3)}
 .o-mono{font-family:var(--mono)}
 .o-lk{font:500 12px/16px var(--sans);color:var(--acc);cursor:pointer;white-space:nowrap}.o-lk:hover{color:var(--ink)}
@@ -2655,7 +2655,8 @@ html[data-theme=dark] .s8-note{background:rgba(242,197,92,.12);color:#f2d38a}
 .s8-star .wl-star,.s8-star button{font-size:20px}
 .h8-ks{display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
 .h8-ks>div{padding:18px 20px;display:flex;flex-direction:column;gap:4px;min-width:0}.h8-ks>div+div{border-left:1px solid var(--line)}
-.h8-v{font:500 22px/28px var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums}.h8-v.up{color:var(--o-up)}.h8-v.down{color:var(--o-dn)}
+/* 2026-12-04 設計觀察員 #7：KPI 數字比頁標大一級（寬螢幕放大到 26px、粗一級），卡片標題 16px，拉開層級 */
+.h8-v{font:600 clamp(22px,1.8vw,26px)/1.25 var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}.h8-v.up{color:var(--o-up)}.h8-v.down{color:var(--o-dn)}
 .h8-s{font-size:12px;color:var(--t3)}
 .h8-t th:first-child,.h8-t td:first-child{text-align:left}
 .h8-prg{position:relative;height:6px;border-radius:6px;background:linear-gradient(90deg,var(--chart-down),var(--s3) 35%,var(--s3) 65%,var(--chart-up))}

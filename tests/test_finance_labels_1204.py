@@ -166,3 +166,9 @@ def test_desktop_top_bar_does_not_repeat_page_title():
     """設計觀察員 #10：桌機（≥1024）有頁首大標時，頂列頁名與空的左區塊隱藏；手機與無頁首的頁不受影響。"""
     assert ("@media(min-width:1024px){html[data-theme]:not(.force-mobile) body:has(#phd:not([hidden])) #page-title{display:none!important}"
             "html[data-theme]:not(.force-mobile) body:has(#phd:not([hidden])) .top-l{display:none}}") in HTML
+
+
+def test_kpi_value_hierarchy():
+    """設計觀察員 #7：KPI 數字放大一級並不換行；卡片標題 16px。"""
+    assert ".h8-v{font:600 clamp(22px,1.8vw,26px)/1.25 var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}" in HTML
+    assert ".o-ch h2{margin:0;font:600 16px/22px var(--sans)}" in HTML
