@@ -420,3 +420,292 @@ def test_instrument_returns_trading_days(monkeypatch):
     j = A.app.test_client().get("/api/instruments/2330").get_json()
     td = j["trading_days"]
     assert isinstance(td, list) and td == sorted(td) and len(td) >= 30
+
+
+def test_inst_streak_stops_at_missing_or_gap(monkeypatch):
+    """連買連賣：缺值或交易日不連續就停（Codex #285 第 3 輪、獨立審查 #294）。"""
+    import app as A, freshness, finmind_data as fd
+    monkeypatch.setattr(freshness, "is_trading_day", lambda d, holiday=None: d.weekday() < 5)
+    seq = [{"date": "2026-11-27", "foreign": 5}, {"date": "2026-11-26", "foreign": 3},
+           {"date": "2026-11-25", "foreign": None}, {"date": "2026-11-24", "foreign": 9}]
+    assert A._inst_streak(seq, "foreign") == 2
+    gap = [{"date": "2026-11-27", "foreign": 5}, {"date": "2026-11-25", "foreign": 3}, {"date": "2026-11-24", "foreign": 1}]
+    assert A._inst_streak(gap, "foreign") == 1                       # 缺 11/26
+    wk = [{"date": "2026-11-23", "foreign": -2}, {"date": "2026-11-20", "foreign": -1}]   # 跨週末仍連續
+    assert A._inst_streak(wk, "foreign") == -2
+    rows = []
+    for d in ("2026-11-18", "2026-11-19", "2026-11-20", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"):   # 缺 11/23
+        for n in ("Foreign_Investor", "Investment_Trust", "Dealer_self"):
+            rows.append({"date": d, "name": n, "buy": 2000, "sell": 1000})
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})
+    assert fd.sec_chips("2330")["streak"]["foreign"] == 4             # 11/24～11/27，不跨過缺的 11/23
+
+
+def test_window_complete_rejects_non_trading_dates(monkeypatch):
+    import finmind_data as fd, freshness
+    monkeypatch.setattr(freshness, "is_trading_day", lambda d, holiday=None: d.weekday() < 5)
+    assert fd._chips_window_complete(["2026-10-02", "2026-10-05", "2026-10-06"]) is True
+    assert fd._chips_window_complete(["2026-10-02", "2026-10-03", "2026-10-06"]) is False   # 週六混入、缺 10/5
+
+
+def test_v5inst_streak_from_merged_days():
+    """Codex #295：研究頁連買天數由合併後的明細計算，與合計一致；跨缺日即停。"""
+    a = SRC.index("function v5Inst(){")
+    b = SRC.index("\n}\n", a) + 2
+    td = ["2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-30", "2026-12-01", "2026-12-02"]
+    def run(inst_days, fm_days, fm_streak):
+        js = "var _v5={d:{trading_days:%s,inst:{days:%s}},fm:{chips:{days:%s,streak:%s}}};\n%s\nconsole.log(JSON.stringify(v5Inst().streak));" % (
+            json.dumps(td), json.dumps(inst_days), json.dumps(fm_days), json.dumps(fm_streak), SRC[a:b])
+        return json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    full = [{"date": d, "foreign": 5, "trust": 2, "dealer": 1, "total": 8} for d in td]
+    assert run(full, full[-2:], {"foreign": 2, "trust": 2})["foreign"] == 7      # 不採用 FinMind 單獨算的 2
+    gap = [x for x in full if x["date"] != "2026-11-27"]
+    assert run(gap, [], {})["foreign"] == 3                                      # 11/30～12/02，不跨過缺的 11/27
+
+
+def test_v5inst_streak_without_calendar_and_header_tag():
+    a = SRC.index("function v5StfTag(){")
+    b = SRC.index("\n}\n", SRC.index("function v5Inst(){")) + 2
+    def run(dates):
+        days = [{"date": d, "foreign": 5, "trust": 1, "dealer": 1, "total": 7} for d in dates]
+        js = "var _v5={d:{inst:{days:%s}},fm:{}};\n%s\nconsole.log(JSON.stringify([v5Inst().streak.foreign,v5StfTag()]));" % (
+            json.dumps(days), SRC[a:b])
+        return json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    ok = run(["2026-11-21", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"])     # 沒有日曆：只認前一個平日
+    assert ok[0] == 4 and "外資連買 4 日" in ok[1]                                       # 11/21 是週六 → 不連續
+    assert run(["2026-11-20", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26"])[0] == 5   # 跨週末連續
+    assert run(["2026-11-19", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26"])[0] == 4   # 缺 11/20（平日）截斷
+    assert 'id="v5-stf"' in SRC and "t.innerHTML=v5StfTag()" in SRC
+
+
+def test_v5inst_streak_uses_backend_when_detail_runs_out():
+    """FinMind 明細只回傳最近 10 筆：明細用完時採用後端以完整資料算出、同方向且更長的天數（Codex #295 第 4 輪）。"""
+    a = SRC.index("function v5StfTag(){")
+    b = SRC.index("\n}\n", SRC.index("function v5Inst(){")) + 2
+    td = ["2026-11-%02d" % d for d in (17, 18, 19, 20, 23, 24, 25, 26, 27)] + ["2026-11-30", "2026-12-01", "2026-12-02"]
+    fm_days = [{"date": d, "foreign": 5, "trust": -1, "dealer": 1, "total": 5} for d in td[-10:]]
+    js = "var _v5={d:{trading_days:%s,inst:{days:[]}},fm:{chips:{days:%s,streak:{foreign:20,trust:-15}}}};\n%s\nconsole.log(JSON.stringify(v5Inst().streak));" % (
+        json.dumps(td), json.dumps(fm_days), SRC[a:b])
+    st = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    assert st["foreign"] == 20 and st["trust"] == -15
+    # T86 只有一筆較舊的同方向資料（合併後中間缺日）：仍採用 FinMind 以完整資料確認的 20 日（Codex #295 第 5 輪）
+    js2 = js.replace("inst:{days:[]}", 'inst:{days:[{"date":"2026-11-09","foreign":3,"trust":-1,"dealer":0,"total":2}]}')
+    assert json.loads(subprocess.run(["node", "-e", js2], capture_output=True, text=True, timeout=60).stdout)["foreign"] == 20
+    # 缺日之後的舊資料是賣超或 0：不影響（先判斷日期相鄰；Codex #295 第 6 輪）
+    for old in (-5, 0):
+        js4 = js.replace("inst:{days:[]}", 'inst:{days:[{"date":"2026-11-04","foreign":%d,"trust":-1,"dealer":0,"total":0}]}' % old)
+        assert json.loads(subprocess.run(["node", "-e", js4], capture_output=True, text=True, timeout=60).stdout)["foreign"] == 20
+    # 延伸區間內有已知的反向（T86 優先）：只能算到那天之前（Codex #295 第 7 輪）
+    js5 = js.replace("inst:{days:[]}", 'inst:{days:[{"date":"2026-11-18","foreign":-4,"trust":-1,"dealer":0,"total":-5}]}')
+    assert json.loads(subprocess.run(["node", "-e", js5], capture_output=True, text=True, timeout=60).stdout)["foreign"] == 10
+    # 最新一天是反向（真的斷了）：不採用後端的舊天數
+    fm2 = [dict(x) for x in fm_days]; fm2[-1]["foreign"] = -2
+    js3 = js.replace(json.dumps(fm_days), json.dumps(fm2))
+    assert json.loads(subprocess.run(["node", "-e", js3], capture_output=True, text=True, timeout=60).stdout)["foreign"] == -1
+
+
+def test_v5inst_no_calendar_does_not_extend_with_backend():
+    """沒有交易日曆：不採用後端延伸天數（無法核對平日休市與區間內的反向；Codex #295 第 8 輪）。"""
+    a = SRC.index("function v5StfTag(){")
+    b = SRC.index("\n}\n", SRC.index("function v5Inst(){")) + 2
+    td = ["2026-11-%02d" % d for d in (17, 18, 19, 20, 23, 24, 25, 26, 27)] + ["2026-11-30"]
+    fm_days = [{"date": d, "foreign": 5, "trust": 1, "dealer": 1, "total": 7} for d in td]
+    js = "var _v5={d:{trading_days:null,inst:{days:[{date:'2026-11-02',foreign:-3,trust:0,dealer:0,total:-3}]}},fm:{chips:{days:%s,streak:{foreign:20,trust:3}}}};\n%s\nconsole.log(JSON.stringify(v5Inst().streak));" % (
+        json.dumps(fm_days), SRC[a:b])
+    st = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    assert st["foreign"] == 10
+
+
+def test_v5inst_joins_backend_streak_ending_earlier():
+    """FinMind 晚一天：來源末日在合併明細已走過的同向交易日裡，就接上（Codex #295 第 10 輪）。"""
+    a = SRC.index("function v5StfTag(){")
+    b = SRC.index("\n}\n", SRC.index("function v5Inst(){")) + 2
+    td = ["2026-11-%02d" % d for d in (17, 18, 19, 20, 23, 24, 25, 26, 27)] + ["2026-11-30", "2026-12-01"]
+    fm_days = [{"date": d, "foreign": 5, "trust": 1, "dealer": 1, "total": 7} for d in td[:-1]]
+    t86 = [{"date": "2026-12-01", "foreign": 4, "trust": 2, "dealer": 0, "total": 6}]
+    js = "var _v5={d:{trading_days:%s,inst:{days:%s}},fm:{chips:{days:%s,streak:{foreign:20,trust:20}}}};\n%s\nconsole.log(JSON.stringify(v5Inst().streak));" % (
+        json.dumps(td), json.dumps(t86), json.dumps(fm_days), SRC[a:b])
+    st = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    assert st["foreign"] == 21 and st["trust"] == 21
+
+
+def test_v5inst_ignores_official_fallback_streak():
+    a = SRC.index("function v5StfTag(){")
+    b = SRC.index("\n}\n", SRC.index("function v5Inst(){")) + 2
+    td = ["2026-11-%02d" % d for d in (17, 18, 19, 20, 23, 24, 25, 26, 27)] + ["2026-11-30"]
+    fm_days = [{"date": d, "foreign": 5, "trust": 1, "dealer": 1, "total": 7} for d in td[-5:]]
+    js = "var _v5={d:{trading_days:%s,inst:{days:[]}},fm:{chips:{fallback:'official',days:%s,streak:{foreign:12,trust:12}}}};\n%s\nconsole.log(JSON.stringify(v5Inst().streak));" % (
+        json.dumps(td), json.dumps(fm_days), SRC[a:b])
+    assert json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)["foreign"] == 5
+
+
+def test_v5inst_field_merge_and_bad_dates():
+    """同日逐欄合併（T86 缺值不蓋掉 FinMind）；無效日期不採用、不拋例外（Codex #295 第 12 輪）。"""
+    a = SRC.index("function v5StfTag(){")
+    b = SRC.index("\n}\n", SRC.index("function v5Inst(){")) + 2
+    td = ["2026-11-%02d" % d for d in (17, 18, 19, 20, 23, 24, 25, 26, 27)] + ["2026-11-30"]
+    t86 = [{"date": d, "foreign": 4, "trust": 2, "dealer": 0, "total": 6} for d in td]
+    t86[-1]["foreign"] = None
+    fm_days = [{"date": d, "foreign": 5, "trust": 1, "dealer": 1, "total": 7} for d in td]
+    def run(tdx, inst, fmd):
+        js = "var _v5={d:{trading_days:%s,inst:{days:%s}},fm:{chips:{days:%s,streak:{}}}};\n%s\nconsole.log(JSON.stringify(v5Inst().streak));" % (
+            json.dumps(tdx), json.dumps(inst), json.dumps(fmd), SRC[a:b])
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60)
+        assert r.returncode == 0, r.stderr
+        return json.loads(r.stdout)
+    assert run(td, t86, fm_days)["foreign"] == 10                     # 最新一天用 FinMind 補上
+    bad = fm_days + [{"date": "bad", "foreign": 5, "trust": 1, "dealer": 1, "total": 7},
+                     {"date": "None", "foreign": 5, "trust": 1, "dealer": 1, "total": 7}]
+    assert run(None, [], bad)["foreign"] >= 1                         # 無日曆＋無效日期：不拋例外
+    nonexist = fm_days + [{"date": "2026-11-31", "foreign": -9, "trust": -1, "dealer": 0, "total": -10}]
+    assert run(td, [], nonexist)["foreign"] == 10                     # 不存在的日期（11/31）不採用
+    garbage = fm_days[:-1] + [dict(fm_days[-1], date=fm_days[-1]["date"] + "garbage")]
+    assert run(td, [], garbage)["foreign"] == 9                       # 尾巴夾雜其他字的日期不採用
+    tz = fm_days[:-1] + [dict(fm_days[-1], date=fm_days[-1]["date"] + "T00:00:00+24:00")]
+    assert run(td, [], tz)["foreign"] == 9                            # 時區偏移 +24:00 不收（與後端相同）
+    t24 = fm_days[:-1] + [dict(fm_days[-1], date=fm_days[-1]["date"] + "T24:00:00")]
+    assert run(td, [], t24)["foreign"] == 9                           # 24:00 與後端一樣不收
+    ts = fm_days[:-1] + [dict(fm_days[-1], date=fm_days[-1]["date"] + "T00:00:00")]
+    assert run(td, [], ts)["foreign"] == 10                           # 帶時間的正常格式照收
+
+
+def test_sec_chips_drops_invalid_dates(monkeypatch):
+    """後端先剔除無效日期，再算連買與裁切明細（Codex #295 第 14 輪）。"""
+    import finmind_data as fd, freshness
+    monkeypatch.setattr(freshness, "is_trading_day", lambda d, holiday=None: d.weekday() < 5)
+    from datetime import date, timedelta
+    days, t = [], date(2026, 11, 2)
+    while len(days) < 20:
+        if t.weekday() < 5:
+            days.append(t.isoformat())
+        t += timedelta(days=1)
+    rows = []
+    for d in days + ["2026-11-31", "None", "2026-12-01garbage"]:
+        for n in ("Foreign_Investor", "Investment_Trust", "Dealer_self"):
+            rows.append({"date": d, "name": n, "buy": 3000, "sell": 1000})
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})
+    c = fd.sec_chips("2330")
+    assert c["streak"]["foreign"] == 20 and c["date"] == days[-1] and all(x["date"] in days for x in c["days"])
+
+
+def test_garbage_dated_source_not_used_for_extension():
+    """被日期驗證剔除的來源資料，也不可用來延長連買（Codex #295 第 16 輪）。"""
+    a = SRC.index("function v5StfTag(){")
+    b = SRC.index("\n}\n", SRC.index("function v5Inst(){")) + 2
+    td = ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"]
+    t86 = [{"date": d + "garbage", "foreign": 5, "trust": 1, "dealer": 1, "total": 7} for d in td]
+    fm_days = [{"date": d, "foreign": 5, "trust": 1, "dealer": 1, "total": 7} for d in td[-2:]]
+    js = "var _v5={d:{trading_days:%s,inst:{days:%s,streak:{foreign:5,trust:5}}},fm:{chips:{days:%s,streak:{foreign:2,trust:2}}}};\n%s\nconsole.log(JSON.stringify(v5Inst().streak));" % (
+        json.dumps(td), json.dumps(t86), json.dumps(fm_days), SRC[a:b])
+    assert json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)["foreign"] == 2
+
+
+def test_valid_raw_date_rejects_bad_time():
+    import finmind_data as fd
+    assert fd._valid_raw_date("2026-11-30") and fd._valid_raw_date("2026-11-30T00:00:00")
+    assert not fd._valid_raw_date("2026-11-30T99:99") and not fd._valid_raw_date("2026-11-31")
+    assert not fd._valid_raw_date("2026-11-30garbage") and not fd._valid_raw_date(None)
+
+
+def test_finmind_institutional_validates_raw_date(monkeypatch):
+    import finmind
+    monkeypatch.setattr(finmind, "enabled", lambda: True)
+    monkeypatch.setattr(finmind, "_cache", {})
+    monkeypatch.setattr(finmind, "_db_put", lambda *a, **k: None)          # 不寫入本機資料庫，避免污染其他測試
+    monkeypatch.setattr(finmind, "_db_get", lambda *a, **k: None)
+    rows = []
+    for d in ("2026-11-23garbage", "2026-11-24garbage", "2026-11-26", "2026-11-27"):
+        rows += [{"date": d, "name": "Foreign_Investor", "buy": 3000, "sell": 1000},
+                 {"date": d, "name": "Investment_Trust", "buy": 2000, "sell": 1000},
+                 {"date": d, "name": "Dealer_self", "buy": 1000, "sell": 1000}]
+    monkeypatch.setattr(finmind, "_fetch", lambda *a, **k: rows)
+    out = finmind.institutional("98765", days=20) or []          # 用其他測試不會用到的代號（結果會寫入 DB 快取）
+    assert [x["date"] for x in out] == ["2026-11-27", "2026-11-26"]
+
+
+def test_tday_reads_calendar_every_time(monkeypatch):
+    """交易日判斷不跨請求快取：底層日曆更新（例如補入颱風休市）後立即反映（Codex #295 第 19 輪）。"""
+    import finmind_data as fd, freshness
+    from datetime import timedelta
+    old = freshness.now_tpe().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=5)
+    state = {"v": True}
+    monkeypatch.setattr(freshness, "is_trading_day", lambda d, holiday=None: state["v"])
+    assert fd._tday(old) is True
+    state["v"] = False
+    assert fd._tday(old) is False
+
+
+def test_foreign_definition_matches_t86(monkeypatch):
+    """外資不含外資自營商（與 T86 同口徑），外資自營商歸入自營商（Codex #295 第 20 輪）。"""
+    import finmind_data as fd, finmind
+    rows = [{"date": "2026-11-27", "name": "Foreign_Investor", "buy": 1000, "sell": 2000},
+            {"date": "2026-11-27", "name": "Foreign_Dealer_Self", "buy": 3000, "sell": 0},
+            {"date": "2026-11-27", "name": "Investment_Trust", "buy": 1000, "sell": 0},
+            {"date": "2026-11-27", "name": "Dealer_self", "buy": 0, "sell": 1000}]
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})
+    d = fd.sec_chips("2330")["days"][0]
+    assert d["foreign"] == -1 and d["dealer"] == 2 and d["total"] == 2
+    monkeypatch.setattr(finmind, "enabled", lambda: True)
+    monkeypatch.setattr(finmind, "_cache", {})
+    monkeypatch.setattr(finmind, "_db_put", lambda *a, **k: None)
+    monkeypatch.setattr(finmind, "_db_get", lambda *a, **k: None)
+    monkeypatch.setattr(finmind, "_fetch", lambda *a, **k: rows)
+    x = (finmind.institutional("98766", days=20) or [None])[0]
+    assert x and x["foreign"] == -1 and x["dealer"] == 2 and x["total"] == 2
+
+
+def test_chips_sum_shares_before_rounding(monkeypatch):
+    import finmind_data as fd
+    rows = []
+    for n, b in (("Foreign_Investor", 1000), ("Investment_Trust", 1000), ("Dealer_self", 600), ("Foreign_Dealer_Self", 600),
+                 ("Dealer_Hedging", 0)):
+        rows.append({"date": "2026-11-27", "name": n, "buy": b, "sell": 0})
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})
+    d = fd.sec_chips("2330")["days"][0]
+    assert d["dealer"] == 1 and d["total"] == 3                      # 600＋600 股＝1.2 張→1，不是 1＋1
+
+
+def test_finmind_inst_cache_is_versioned():
+    import inspect, finmind
+    src = inspect.getsource(finmind.institutional)
+    assert 'dbkey = f"finmind_inst_v2_{code}"' in src and 'ck = f"inst2:{code}"' in src
+
+
+def test_chips_total_from_raw_shares(monkeypatch):
+    import finmind_data as fd
+    rows = [{"date": "2026-11-27", "name": n, "buy": b, "sell": 0} for n, b in
+            (("Foreign_Investor", 600), ("Foreign_Dealer_Self", 400), ("Dealer_self", 400), ("Investment_Trust", 0), ("Dealer_Hedging", 0))]
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})
+    assert fd.sec_chips("2330")["days"][0]["total"] == 1             # 1,400 股＝1 張（不是 1＋0＋1）
+
+
+def test_lots_rounding_matches_finmind():
+    """兩條法人路徑的「股→張」半張進位規則相同（Codex #295 第 23 輪）。"""
+    import finmind_data as fd, finmind
+    for v in (2500, -2500, 1500, -1500, 499, 500, -500, 1400, 0, 999.9):
+        assert fd._inst_lots(v) == finmind._lots(v), v
+    assert fd._lots(500) == 0                                         # 借券、當沖維持原本的進位
+
+
+def test_finmind_inst_falls_back_to_v1_cache_without_dealer(monkeypatch):
+    """v2 快取尚未寫入、FinMind 又取不到：沿用 v1 歷史，自營商留空（Codex #295 第 24 輪）。"""
+    import finmind
+    monkeypatch.setattr(finmind, "enabled", lambda: True)
+    monkeypatch.setattr(finmind, "_cache", {})
+    monkeypatch.setattr(finmind, "_fetch", lambda *a, **k: [])
+    store = {"finmind_inst_6488": {"at": 1, "data": [{"date": "2026-11-27", "foreign": 3, "trust": 1, "dealer": 2, "total": 6}]}}
+    monkeypatch.setattr(finmind, "_db_get", lambda k: store.get(k))
+    monkeypatch.setattr(finmind, "_db_put", lambda *a, **k: None)
+    out = finmind.institutional("6488", days=20)
+    assert out == [{"date": "2026-11-27", "foreign": 3, "trust": 1, "dealer": None, "total": 6}]
+
+
+def test_dealer_derived_like_t86(monkeypatch):
+    """自營商＝合計張數−外資張數−投信張數（與 T86 同算法；Codex #295 第 25 輪）。"""
+    import finmind_data as fd
+    rows = [{"date": "2026-11-27", "name": n, "buy": b, "sell": s} for n, b, s in
+            (("Foreign_Investor", 400, 0), ("Investment_Trust", 0, 0), ("Dealer_self", 600, 0), ("Dealer_Hedging", 0, 200),
+             ("Foreign_Dealer_Self", 0, 0))]
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})
+    d = fd.sec_chips("2330")["days"][0]
+    assert d["total"] == 1 and d["foreign"] == 0 and d["dealer"] == 1     # 800 股合計＝1 張；1−0−0＝1

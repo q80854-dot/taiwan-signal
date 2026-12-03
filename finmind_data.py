@@ -510,6 +510,13 @@ def _lots(shares) -> int:
     return int(round((_f(shares) or 0) / 1000))
 
 
+def _inst_lots(shares) -> int:
+    """法人用的股→張：半張往遠離 0 進位，與 finmind._lots 相同（只用在三大法人，借券、當沖維持原本 _lots；Codex #295 第 23、25 輪）。"""
+    import math
+    x = (_f(shares) or 0) / 1000
+    return int(math.copysign(math.floor(abs(x) + 0.5), x))
+
+
 def _sec(res: Dict, rows=None, extra: Optional[Dict] = None) -> Dict:
     d = {"ok": bool(res.get("ok")) and bool(res["rows"] if rows is None else rows),
          "stale": bool(res.get("stale")), "error": res.get("error")}
@@ -623,15 +630,44 @@ def _by_date(rows: List[Dict]) -> Dict[str, List[Dict]]:
     return out
 
 
+_RAW_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$")
+
+
+def _valid_raw_date(v) -> bool:
+    """原始日期字串是否為真實存在的日期（YYYY-MM-DD，可帶時間）。"""
+    s = str(v or "").strip()
+    if not _RAW_DATE_RE.match(s):
+        return False
+    try:
+        from datetime import datetime as _dt
+        if _dt.strptime(s[:10], "%Y-%m-%d").strftime("%Y-%m-%d") != s[:10]:
+            return False
+        if len(s) > 10:                                # 帶時間時，時間也必須合法（99:99 不收）
+            _dt.fromisoformat(s.replace("Z", "+00:00").replace(" ", "T", 1))
+        return True
+    except Exception:
+        return False
+
+
+
+
+def _tday(d) -> bool:
+    """交易日判斷：每次直接讀底層日曆（與 main 相同），不跨請求快取——快取曾造成休市資料更新後仍用舊判定
+    （Codex #295 第 9、19 輪）。底層假日表本身在記憶體中，逐日查詢成本很低。"""
+    import freshness
+    return bool(freshness.is_trading_day(d))
+
+
 def _chips_window_complete(dates: List[str]) -> bool:
     """期間合計用：這幾天在交易日曆上是否連續（中間沒有缺一天）。查不到日曆時保守視為不完整。"""
     try:
         from datetime import datetime as _dt, timedelta as _td
-        import freshness
-        d0, d1 = _dt.strptime(dates[0][:10], "%Y-%m-%d"), _dt.strptime(dates[-1][:10], "%Y-%m-%d")
-        n, d = 0, d0
-        while d <= d1:
-            if freshness.is_trading_day(d):
+        ds = [_dt.strptime(x[:10], "%Y-%m-%d") for x in dates]
+        if len(set(ds)) != len(ds) or not all(_tday(x) for x in ds):
+            return False                                  # 有重複日期或非交易日（例如週六）：不算連續
+        n, d, hi = 0, min(ds), max(ds)
+        while d <= hi:
+            if _tday(d):
                 n += 1
             d += _td(days=1)
         return n == len(dates)
@@ -644,24 +680,37 @@ def sec_chips(code: str) -> Dict:
     ★ Codex #285 第 3 輪：某天缺某一類法人的資料就留空（不當 0）；期間合計要求每天都齊、而且在交易日曆上連續。"""
     res = fm_get("TaiwanStockInstitutionalInvestorsBuySell", code, _day(-45))
     days = []
-    groups = {"foreign": ("Foreign_Investor", "Foreign_Dealer_Self"), "trust": ("Investment_Trust",),
-              "dealer": ("Dealer_self", "Dealer_Hedging")}
-    for d, rs in sorted(_by_date(res["rows"]).items()):
-        v = {}
+    # 口徑與證交所 T86 一致：「外資」＝外資及陸資（不含外資自營商）；外資自營商歸入自營商（T86 的自營商＝合計−外資−投信）。
+    # 研究頁會把 T86 與 FinMind 同日逐欄合併、算連買天數，口徑不同會接錯（Codex #295 第 20 輪）。
+    groups = {"foreign": ("Foreign_Investor",), "trust": ("Investment_Trust",),
+              "dealer": ("Dealer_self", "Dealer_Hedging", "Foreign_Dealer_Self")}
+    # 先驗證「原始」日期字串再分組：只接受 YYYY-MM-DD（可帶時間），不存在的日期（11/31）、None、尾巴夾雜其他字的都不採用
+    # （Codex #295 第 14、15 輪）
+    rows_ok = [r for r in res["rows"] if _valid_raw_date(r.get("date"))]
+    for d, rs in sorted(_by_date(rows_ok).items()):
+        v, raw = {}, {}
         for k, names in groups.items():
             rows = [r for r in rs if r.get("name") in names]
             # 該類沒有任何一列，或任一列缺買／賣欄位：這一天這一類留空，不把缺的那邊當 0
             ok = rows and all(_f(r.get("buy")) is not None and _f(r.get("sell")) is not None for r in rows)
-            v[k] = sum(_lots(_f(r.get("buy")) - _f(r.get("sell"))) for r in rows) if ok else None
-        tot = None if any(x is None for x in v.values()) else v["foreign"] + v["trust"] + v["dealer"]
+            raw[k] = sum(_f(r.get("buy")) - _f(r.get("sell")) for r in rows) if ok else None
+            v[k] = _inst_lots(raw[k]) if ok else None   # 先加總股數再換張，不逐列取整
+        # 合計用原始股數加總後只換張一次；自營商與 T86 同算法＝合計張數−外資張數−投信張數，
+        # 研究頁逐日混用 T86 與 FinMind 時期間合計才一致（Codex #295 第 22、25 輪）
+        tot = None if any(x is None for x in raw.values()) else _inst_lots(raw["foreign"] + raw["trust"] + raw["dealer"])
+        if tot is not None:
+            v["dealer"] = tot - v["foreign"] - v["trust"]
         days.append({"date": d, **v, "total": tot})
     out = _sec(res, days)
     if days:
         def streak(k):
-            n, s = 0, 0
+            n, s, nxt = 0, 0, None
             for x in reversed(days):
                 if x[k] is None:
                     break
+                if nxt is not None and not _chips_window_complete([x["date"], nxt]):
+                    break                                     # 與後一筆之間缺交易日：不知道那天買或賣，連續天數到此為止
+                nxt = x["date"]
                 if x[k] > 0 and s >= 0:
                     s, n = 1, n + 1
                 elif x[k] < 0 and s <= 0:

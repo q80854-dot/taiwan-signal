@@ -487,8 +487,9 @@ def institutional(code: str, days: int = 30) -> Optional[list]:
     if not enabled():
         return None
     code = str(code).strip()
-    ck = f"inst:{code}"
-    dbkey = f"finmind_inst_{code}"
+    # v2：自營商改為與 T86 同口徑（含外資自營商），舊口徑的快取不沿用（Codex #295 第 21 輪）
+    ck = f"inst2:{code}"
+    dbkey = f"finmind_inst_v2_{code}"
     with _lock:
         ent = _cache.get(ck)
         if ent and (ent.get("fallback") and time.time() - ent["at"] < _FALLBACK_TTL
@@ -501,6 +502,13 @@ def institutional(code: str, days: int = 30) -> Optional[list]:
         d = r.get("date"); leg = _inst_leg(r.get("name"))
         if not d or leg is None:
             continue
+        try:
+            from finmind_data import _valid_raw_date
+            if not _valid_raw_date(d):                # 先驗證原始日期再截斷分組（Codex #295 第 17 輪）
+                continue
+        except ImportError:
+            pass
+        d = str(d).strip()[:10]
         net = None
         if r.get("buy") is not None or r.get("sell") is not None:
             try:
@@ -521,8 +529,11 @@ def institutional(code: str, days: int = 30) -> Optional[list]:
         if dealer is None:
             dealer = legs.get("dealer_self", 0.0) + legs.get("dealer_hedge", 0.0)
         total = foreign + legs.get("foreign_dealer", 0.0) + trust + dealer
-        row = {"date": str(d)[:10], "foreign": _lots(foreign), "trust": _lots(trust),
-               "dealer": _lots(dealer), "total": _lots(total)}
+        dealer = dealer + legs.get("foreign_dealer", 0.0)   # 與 T86 同口徑：自營商＝合計−外資−投信（含外資自營商）
+        _t, _fo, _tr = _lots(total), _lots(foreign), _lots(trust)
+        # 自營商與 T86 同算法：合計張數−外資張數−投信張數（逐日混用來源時期間合計才一致；Codex #295 第 25 輪）
+        row = {"date": str(d)[:10], "foreign": _fo, "trust": _tr,
+               "dealer": (_t - _fo - _tr) if None not in (_t, _fo, _tr) else None, "total": _t}
         if any(v is None for v in row.values()):
             continue
         out.append(row)
@@ -531,10 +542,16 @@ def institutional(code: str, days: int = 30) -> Optional[list]:
     if not out:
         # live 抓不到（熔斷中或上游失敗）→ 回退資料庫最近一次正確法人資料
         cached = _db_get(dbkey)
-        if cached and cached.get("data"):
+        data = cached.get("data") if cached else None
+        if not data:
+            # v2 還沒寫過：沿用舊鍵（v1）的歷史，外資、投信、合計口徑相同；自營商口徑不同，留空不沿用（Codex #295 第 24 輪）
+            old = _db_get(f"finmind_inst_{code}")
+            if old and old.get("data"):
+                data = [dict(x, dealer=None) for x in old["data"] if isinstance(x, dict)]
+        if data:
             with _lock:
-                _put(ck, {"at": time.time(), "data": cached["data"], "fallback": True})
-            return cached["data"]
+                _put(ck, {"at": time.time(), "data": data, "fallback": True})
+            return data
         return None
     with _lock:
         _put(ck, {"at": time.time(), "data": out})

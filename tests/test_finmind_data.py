@@ -101,7 +101,7 @@ def test_futures_price_skips_placeholders_and_spreads(monkeypatch):
 def test_chips_and_streak(monkeypatch):
     def r(d, n, b, s): return {"date": d, "name": n, "buy": b, "sell": s}
     rows = []
-    for i, d in enumerate(["2026-10-02", "2026-10-03", "2026-10-06", "2026-10-07", "2026-10-08"]):
+    for i, d in enumerate(["2026-10-02", "2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08"]):   # 連續交易日（10/3 是週六）
         rows += [r(d, "Foreign_Investor", 3_000_000, 1_000_000), r(d, "Investment_Trust", 100_000, 0), r(d, "Dealer_self", 0, 500_000)]
     _fake(monkeypatch, {"TaiwanStockInstitutionalInvestorsBuySell": rows})
     c = fm.sec_chips("2330")
