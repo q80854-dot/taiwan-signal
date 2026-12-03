@@ -1201,7 +1201,7 @@ def sec_indicators(code: str) -> Dict:
       自由現金流               ＝ 營業活動現金流 − 購置不動產廠房及設備（現金流量表為年度累計，已相減還原單季）
       流動比率                 ＝ 流動資產 ÷ 流動負債
       股東權益比率             ＝ 權益總額 ÷ 資產總額
-      淨資產收益率 ROE（單季） ＝ 歸屬母公司淨利 ÷ 歸屬母公司權益（期末）；缺母公司科目時改用稅後淨利 ÷ 權益總額
+      股東權益報酬率 ROE（單季） ＝ 歸屬母公司淨利 ÷ 歸屬母公司權益（期末）；缺母公司科目時改用稅後淨利 ÷ 權益總額
       總資產收益率 ROA（單季） ＝ 稅後淨利 ÷ 資產總額（期末）
       毛利率／營業利益率／淨利率 ＝ 毛利／營業利益／稅後淨利 ÷ 營業收入
     科目缺漏的季度該指標留空，不推估。同比＝與去年同季相比。"""
@@ -1296,10 +1296,10 @@ def sec_indicators(code: str) -> Dict:
         win = ds_all[i - 3:i + 1] if i >= 3 else []
         if len(win) == 4 and all(inc[x].get("EPS") is not None for x in win) and win[0] >= _shift_q(d, -3):
             vals.setdefault(d, {})["eps_ttm"] = sum(inc[x]["EPS"] for x in win)
-    spec = [("eps", "每股收益", "元"), ("eps_ttm", "近四季EPS", "元"), ("revenue", "營業收入", "億"),
+    spec = [("eps", "每股盈餘", "元"), ("eps_ttm", "近四季EPS", "元"), ("revenue", "營業收入", "億"),
             ("net_income", "稅後淨利", "億"), ("op_income", "營業利益", "億"),
             ("gross", "毛利率", "%"), ("op", "營業利益率", "%"), ("net", "淨利率", "%"), ("opex_ratio", "營業費用率", "%"),
-            ("roe", "淨資產收益率", "%"), ("roa", "總資產收益率", "%"),
+            ("roe", "股東權益報酬率", "%"), ("roa", "資產報酬率", "%"),
             ("ocf", "營業現金流", "億"), ("fcf", "自由現金流", "億"), ("ocf_ni", "現金流量比", "%"),
             ("current_ratio", "流動比率", "%"), ("equity_ratio", "股東權益比率", "%"), ("debt_ratio", "負債比率", "%")]
     metrics = []
@@ -1428,6 +1428,33 @@ def insights(p: Dict) -> List[Dict]:
 _ETF_NA = ("valuation", "revenue", "income", "balance", "cashflow")
 
 
+def _official_revenue_overlay(code: str, out: Dict) -> None:
+    """★ 2026-12-04 會計觀察員 #3：最新一個月的年增／累計年增以證交所／櫃買官方月營收為準。
+    FinMind 用「去年原公告數」自己算年增；金融保險業（IFRS 17）去年數字會重編，兩者可差很多甚至正負相反
+    （例：2881 115/10 官方累計 +21.5%、自算 −10.6%）。只讀已在記憶體的官方快取（不額外連線、不拖慢頁面），
+    月份一致才覆蓋；更早月份維持依原公告數計算。"""
+    sec = out.get("revenue") or {}
+    lt = sec.get("latest") if isinstance(sec, dict) else None
+    if not sec.get("ok") or not isinstance(lt, dict) or sec.get("fallback") == "official":
+        return
+    try:
+        import fundamentals
+        r = ((fundamentals._cache.get("monthly_revenue") or {}).get("data") or {}).get(code)
+    except Exception:
+        return
+    if not r:
+        return
+    p = str(r.get("period") or "").strip()
+    if not (p.isdigit() and len(p) in (4, 5)) or f"{int(p[:-2]) + 1911}-{int(p[-2:]):02d}" != lt.get("ym"):
+        return
+    rd = lambda v: round(v, 1) if v is not None else None
+    if r.get("yoy_pct") is not None:
+        lt["yoy"] = rd(r["yoy_pct"])
+    if r.get("cum_yoy_pct") is not None:
+        sec["ytd_yoy"] = rd(r["cum_yoy_pct"])
+    sec["latest_official"] = True
+
+
 def stock_pack(code: str) -> Dict:
     code = _clean_code(code)
     if not code:
@@ -1462,6 +1489,7 @@ def stock_pack(code: str) -> Dict:
         except Exception as e:
             logger.warning("official_pack fill %s: %s", code, e)
     out["filled_official"] = filled
+    _official_revenue_overlay(code, out)
     out["insights"] = insights(out)
     dates = [out[k].get("date") for k in ("chips", "margin", "valuation") if isinstance(out.get(k), dict) and out[k].get("date")]
     out["latest_date"] = max(dates) if dates else None

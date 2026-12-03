@@ -3757,11 +3757,22 @@ def api_market_sectors():
     except Exception as e: return jsonify({"error": str(e)}), 500
 
 
+def _rk_value(s):
+    """成交值（元）：有證交所／櫃買官方成交金額就用官方；盤中即時快照沒有成交金額，才用 收盤價 × 成交股數 估算。
+    ★ 2026-12-04 財經觀察員 A2：原本一律估算，與官方差到 4～7%（例：致茂 12/02 官方 96.5 億、估算 89.6 億）。"""
+    tv = s.get("trade_value")
+    if tv:
+        return float(tv), False
+    c, v = s.get("close") or 0, s.get("volume_lots") or 0
+    return c * v * 1000, True
+
+
 def _rk_row(s):
     c, v = s.get("close") or 0, s.get("volume_lots") or 0
+    val, est = _rk_value(s)
     return {"code": s.get("code"), "name": s.get("name"), "sector": s.get("sector") or "", "market": s.get("market"),
             "close": c, "change_pct": s.get("change_pct"), "volume_lots": int(v),
-            "value_yi": round(c * v * 1000 / 1e8, 2), "is_etf": bool(s.get("is_etf"))}
+            "value_yi": round(val / 1e8, 2), "value_est": est, "is_etf": bool(s.get("is_etf"))}
 
 
 def _rk_sector_tables(uni):
@@ -3775,9 +3786,9 @@ def _rk_sector_tables(uni):
             by.setdefault(s.get("sector") or "其他", []).append(s)       # 平均漲跌：只用有漲跌幅的列
     # 成交比重：只用成交量已知的列；分母為 0 或未知時比重留空，不寫成 0%（Codex 排行榜審查）
     _vk = lambda s: s.get("volume_lots") is not None and not s.get("volume_unknown") and s.get("close")
-    tot = sum(s["close"] * s["volume_lots"] for L in by_all.values() for s in L if _vk(s))
+    tot = sum(_rk_value(s)[0] for L in by_all.values() for s in L if _vk(s))
     vol_unknown = sum(1 for L in by_all.values() for s in L if not _vk(s))
-    _share = lambda L: (round(sum(s["close"] * s["volume_lots"] for s in L if _vk(s)) / tot * 100, 1)
+    _share = lambda L: (round(sum(_rk_value(s)[0] for s in L if _vk(s)) / tot * 100, 1)
                         if tot > 0 and any(_vk(s) for s in L) else None)
     heat = []
     for sec, L in by.items():
@@ -3826,7 +3837,7 @@ def api_market_rankings():
         for mk in ("TSE", "OTC"):
             L = [s for s in uni if s.get("market") == mk]
             liquid = [s for s in L if (s.get("volume_lots") or 0) >= 500 and s.get("change_pct") is not None and not s.get("is_etf")]
-            val = lambda s: (s.get("close") or 0) * (s.get("volume_lots") or 0)
+            val = lambda s: _rk_value(s)[0]
             out[mk] = {
                 "gain": [_rk_row(s) for s in sorted(liquid, key=lambda s: -s["change_pct"])[:20]],
                 "loss": [_rk_row(s) for s in sorted(liquid, key=lambda s: s["change_pct"])[:20]],
@@ -4892,7 +4903,7 @@ def _peers_block(code, sec):
     # 今天尚無成交（close 只是昨收參考價）或成交量其實未知的列：不排成交值、不顯示為現價（Codex 第 5 輪）
     _trd = lambda x: not (x.get("no_trade_today") or x.get("price_is_ref") or x.get("no_trade_date"))
     ranked = sorted([x for x in cur if x.get("volume_lots") is not None and not x.get("volume_unknown") and _trd(x)],
-                    key=lambda x: -((x.get("close") or 0) * x["volume_lots"]))
+                    key=lambda x: -_rk_value(x)[0])
     top = ranked[:8] if ranked else (cur or same)[:8]
     n_ranked = min(8, len(ranked))
     if code not in [x.get("code") for x in top]:
@@ -4924,7 +4935,7 @@ def _peers_block(code, sec):
                               # 行情時間不同的列不顯示價格（避免把別的時點價格放進同一欄）
                               "close": x.get("close") if (_pk and (x.get("quote_date"), quote_phase(x)) == _pk and _trd(x)) else None,
                               "change_pct": x.get("change_pct") if (_pk and (x.get("quote_date"), quote_phase(x)) == _pk) else None,
-                              "value_yi": (round((x.get("close") or 0) * x["volume_lots"] * 1000 / 1e8, 2)
+                              "value_yi": (round(_rk_value(x)[0] / 1e8, 2)
                                            if x.get("volume_lots") is not None and not x.get("volume_unknown") and _trd(x) and (_pk and (x.get("quote_date"), quote_phase(x)) == _pk) else None),
                               "pe": (vm.get(x.get("code")) or {}).get("pe"),
                               "yield_pct": (vm.get(x.get("code")) or {}).get("yield_pct"),

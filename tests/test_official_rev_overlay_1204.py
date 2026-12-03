@@ -1,0 +1,50 @@
+"""會計觀察員 #3（12/04）：最新月份營收年增以官方為準（金融業 IFRS 17 重編去年數，FinMind 自算會差很多）。"""
+import finmind_data as fd
+import fundamentals
+
+
+def _pack():
+    lt = {"ym": "2026-10", "revenue": 1.0, "yoy": -74.5, "mom": 1.0}
+    return {"revenue": {"ok": True, "latest": lt, "months": [lt], "ytd_yoy": -10.6}}
+
+
+def test_overlay_uses_official_when_month_matches(monkeypatch):
+    monkeypatch.setitem(fundamentals._cache, "monthly_revenue",
+                        {"data": {"2881": {"period": "11510", "yoy_pct": -83.43, "cum_yoy_pct": 21.52}}, "at": 0})
+    out = _pack()
+    fd._official_revenue_overlay("2881", out)
+    r = out["revenue"]
+    assert r["latest"]["yoy"] == -83.4 and r["months"][-1]["yoy"] == -83.4
+    assert r["ytd_yoy"] == 21.5 and r["latest_official"] is True
+
+
+def test_overlay_skips_other_month_or_missing(monkeypatch):
+    monkeypatch.setitem(fundamentals._cache, "monthly_revenue",
+                        {"data": {"2881": {"period": "11509", "yoy_pct": 5.0, "cum_yoy_pct": 6.0}}, "at": 0})
+    out = _pack()
+    fd._official_revenue_overlay("2881", out)
+    assert out["revenue"]["latest"]["yoy"] == -74.5 and out["revenue"]["ytd_yoy"] == -10.6
+    fd._official_revenue_overlay("9999", out)
+    assert "latest_official" not in out["revenue"]
+
+
+def _html():
+    import pathlib
+    return pathlib.Path(__file__).resolve().parents[1].joinpath("templates", "dashboard.html").read_text(encoding="utf-8")
+
+
+def test_quarter_table_flags_tiny_base():
+    assert "基期過低" in _html() and "+x.rev_yoy>=400" in _html()
+
+
+def test_radar_missing_axis_is_dash_not_zero():
+    s = _html()
+    assert "k.length?Math.round(k.filter(c=>c.ok).length/k.length*100):0;" not in s
+    assert s.count("${x[1]==null?'—':x[1]}") == 2
+    assert "面向資料不足" in s
+
+
+def test_taiwan_terms_for_ratios():
+    import inspect
+    src = inspect.getsource(fd)
+    assert "每股收益" not in src and "淨資產收益率" not in src and "股東權益報酬率" in src
