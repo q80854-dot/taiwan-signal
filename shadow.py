@@ -289,8 +289,9 @@ def ensure_table():
         _ready = True
 
 
-def has_run_for(bar_date) -> bool:
-    """這個資料日是否已有影子收集紀錄（22:00 失敗時，06:00 依此決定要不要代寫）。讀不到時回 True（不代寫，避免重複）。"""
+def has_run_for(bar_date, default: bool = True) -> bool:
+    """這個資料日是否已有影子收集紀錄（22:00 失敗時，06:00 依此決定要不要代寫）。讀不到時回 default
+    （06:00 代寫用 True＝不代寫，避免重複；22:00 補跑檢查用 False＝照常寫，不因暫時讀取失敗漏掉當天樣本）。"""
     try:
         ensure_table()
         from state_store import store
@@ -298,8 +299,8 @@ def has_run_for(bar_date) -> bool:
             row = conn.execute("SELECT COUNT(*) AS n FROM shadow_runs WHERE bar_date=?", (str(bar_date),)).fetchone()
         return int((dict(row) if row else {}).get("n") or 0) > 0
     except Exception as e:
-        logger.warning(f"shadow.has_run_for 失敗（視為已有，不代寫）: {e}")
-        return True
+        logger.warning(f"shadow.has_run_for 失敗（視為{'已有' if default else '沒有'}）: {e}")
+        return default
 
 
 def record_cutover(bar_date, slot):

@@ -260,6 +260,15 @@ class TWScanEngine:
                 logger.warning(f"run_daily_scan: {today} {slot_r} 已由另一個實例執行中（部署交接期間），本次跳過")
                 lease = None
                 return None
+            # 取得執行權後再讀一次完成標記：另一台（看門狗或開機補跑）可能在我們第一次檢查後才跑完並釋放執行權
+            # （Codex 最終交叉檢查 2026-12-03）
+            try:
+                from state_store import store
+                if not manual and store.get_meta(f"scan_slot_done:{today}:{slot_r}"):
+                    logger.warning(f"run_daily_scan: {today} {slot_r} 取得執行權時已由另一個實例完成，本次跳過")
+                    return None
+            except Exception as e:
+                logger.warning(f"run_daily_scan: 取得執行權後讀取完成標記失敗（{e}），照常執行")
             self._lease = lease
             self._mode, self._slot = mode, slot_r
             job = None
@@ -828,7 +837,12 @@ class TWScanEngine:
             import shadow
             from config import SHADOW_SAMPLE_SLOT
             if self._slot == SHADOW_SAMPLE_SLOT:
-                self._sample_tag = SHADOW_SAMPLE_SLOT
+                # 同一資料日已有收集紀錄（例如 22:00 收集已寫入、還沒寫完成標記就被打斷，之後補跑）就不再寫一次
+                # （Codex 最終交叉檢查 2026-12-03）
+                if shadow.has_run_for(self._expected_bar_date(), default=False):
+                    logger.warning(f"{SHADOW_SAMPLE_SLOT} 影子收集：這個資料日已有收集紀錄（補跑），本次不重複寫入")
+                else:
+                    self._sample_tag = SHADOW_SAMPLE_SLOT
             elif SHADOW_SAMPLE_SLOT == "2200" and self._slot == "0600" and not shadow.has_run_for(self._expected_bar_date()):
                 self._sample_tag = "0600_fallback"
                 logger.warning("前一晚 22:00 影子收集沒有完成，本次 06:00 掃描代寫（sample_slot=0600_fallback）")
@@ -2519,22 +2533,31 @@ class TWScanEngine:
             from telegram_bot import push_signal, send_alert
             today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
             _flag = "premarket_sent_date" if slot == "0820" else f"addon_sent_date:{slot}"
+            _resume = False
             if store.get_meta(_flag, "") == today:
-                logger.warning(f"_push_premarket: 今天已推播過 {slot} 掃描，本次跳過")
-                return
+                # 推播開始了、但這個時段沒有完成標記＝上一次在推播途中被部署或重啟打斷。補跑時摘要不重發，
+                # 逐檔訊號照常走投遞帳本（已送達的收件人不會重送、送出未確認的不自動重送），補上沒送出的
+                # （Codex 最終交叉檢查 2026-12-03）。時段已完成（例如站主手動重掃）則照舊整個跳過。
+                if store.get_meta(f"scan_slot_done:{today}:{slot}"):
+                    logger.warning(f"_push_premarket: 今天已推播過 {slot} 掃描，本次跳過")
+                    return
+                _resume = True
+                logger.warning(f"_push_premarket: {slot} 上次推播途中中斷，本次只補送逐檔訊號（摘要不重發）")
             store.set_meta(_flag, today)
             reminders = reminders or []
             names = "、".join(f"{x.get('name') or x.get('code')}" for x in signals[:8])
             _zh = self._SLOT_ZH.get(slot, slot)
             from config import SESSION_CONSENSUS as _SC
-            if _SC.get("enabled") and slot == _SC.get("preview_push_slot") and stats.get("preview_text"):
+            if not _resume and _SC.get("enabled") and slot == _SC.get("preview_push_slot") and stats.get("preview_text"):
                 send_alert(stats["preview_text"], "info")
-            if stats.get("consensus_text"):
+            if not _resume and stats.get("consensus_text"):
                 send_alert(stats["consensus_text"], "info")
+            if _resume:
+                reminders = []
             if reminders:
                 send_alert("📉 稍早已推訊號的更新（不撤回，供你進場前參考）\n" + "\n".join(
                     f"・{r.get('name') or r.get('ticker')}：{r['why']}" for r in reminders[:10]), "info")
-            if slot == "0820" or signals:
+            if not _resume and (slot == "0820" or signals):
                 send_alert(f"🌅 {_zh}補發掃描完成（掃 {stats.get('scanned')} 檔，耗時 {stats.get('duration_min')} 分）\n"
                            + (f"新訊號 {len(signals)} 檔：{names}" if signals else
                               ("今天沒有符合全部條件的正式訊號（寧可不發，也不硬湊）。" if slot == "0820"
