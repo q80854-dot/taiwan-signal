@@ -283,8 +283,9 @@ def test_foreign_holding_twse_first_tpex_fills(monkeypatch):
 
 
 def test_strategy_margin_map_behavior_unchanged(monkeypatch):
-    """掃描用的 fetch_margin_short_map：開關關閉時上櫃只打一次、照原本方式快取（回滾路徑保持原行為）。
-    2026-12-02 STRAT-1202-OTCFUND 經使用者核准預設開啟（上櫃重試 3 次），見 test_strategy_otc_fund_opt_in。"""
+    """掃描用的 fetch_margin_short_map：開關關閉時上櫃只打一次（回滾路徑保持原行為）。
+    2026-12-02 STRAT-1202-OTCFUND 經使用者核准預設開啟（上櫃重試 3 次），見 test_strategy_otc_fund_opt_in。
+    2026-12-03 DATA-1203-SCANFRESH（使用者核准）：任一市場沒取到時只快取 2 分鐘（原本整段 12 小時）。"""
     import fundamentals as f
     import config
     monkeypatch.setattr(config, "OTC_FUNDAMENTALS_IN_SCAN", False)
@@ -297,11 +298,13 @@ def test_strategy_margin_map_behavior_unchanged(monkeypatch):
             return {}
     monkeypatch.setattr(f.requests, "get", lambda *a, **k: calls.append(a[0]) or R())
     monkeypatch.setattr(f, "_fetch_twse_margin_short", lambda: {"2330": {"margin_balance": 10.0}})
+    monkeypatch.setattr(f, "_fetch_twse_margin_short_web", lambda: {})
     f._cache.pop("margin_short_map", None)
     try:
         m = f.fetch_margin_short_map()
         assert m == {"2330": {"margin_balance": 10.0}} and len(calls) == 1
-        assert f._cache_get("margin_short_map") == m                          # 照原本：整段時效快取
+        assert f._cache_get("margin_short_map") == m                          # 有快取，但上櫃沒取到 → 2 分鐘後重抓
+        assert time.time() - f._cache["margin_short_map"]["ts"] > f._TTL_OVERRIDE["margin_short_map"] - 130
     finally:
         f._cache.pop("margin_short_map", None)
 

@@ -122,7 +122,10 @@ def get_ex_dividend(days=21):
                 else:
                     unavailable.append(m)
                 continue
-            _save_last_good(m, rows, today)
+            # ★ 2026-12-03 DATA-1203-SCANFRESH (e)（使用者核准）：官方回空清單時不覆蓋「最後一份成功的預告表」。
+            # 原本會存成空表，之後該市場抓取失敗就沿用空表，除權息硬擋單默默失效。沿用時仍只取今天起的日期。
+            if rows:
+                _save_last_good(m, rows, today)
             items += rows
         lo, hi = today.isoformat(), (today + dt.timedelta(days=days)).isoformat()
         items = sorted([x for x in items if lo <= x["date"] <= hi], key=lambda x: (x["date"], x["code"]))

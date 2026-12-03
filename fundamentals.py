@@ -28,6 +28,13 @@ _TTL_OVERRIDE = {"material_news_risk_map": 900, "material_news_fetch_ok": 900, "
 # ★ 2026-12-03 使用者「资料发布之后都要去抓取并更新旧资料」：個股頁「顯示用」融資融券（每晚約 21:00–21:30 公布）
 # 改 30 分鐘就重抓，不再整晚顯示前一天的餘額。掃描評分用的 margin_short_map 不動（改抓取時效會改變策略輸入，需使用者核准）。
 _TTL_OVERRIDE["margin_short_map_disp"] = 1800
+# ★ 2026-12-03 DATA-1203-SCANFRESH（使用者核准 (a)(b)(d)）：掃描用的融資融券、估值、季報表縮短快取，
+# 讓每一場掃描（間隔至少 1.5 小時）都重抓官方最新一期。原本 12 小時：22:00 抓的前一天資料會一路用到
+# 隔天 10:00，08:20 正式定案場用的是兩個交易日前的融資融券與本益比。
+_TTL_OVERRIDE.update({"margin_short_map": 1800, "margin_short_map_otc3": 1800, "valuation_map": 3600,
+                      "profitability_quality_map": 3 * 3600, "profitability_quality_fetch_ok": 3 * 3600,
+                      "profitability_quality_map_otc": 3 * 3600, "profitability_quality_otc_fetch_ok": 3 * 3600})
+_PARTIAL_RETRY_SEC = 120          # 部分來源失敗時，幾秒後重試
 
 def _cache_get(key):
     e = _cache.get(key)
@@ -181,6 +188,14 @@ def _prev_period(period: str) -> str:
         return p
 
 
+def _period_int(p) -> int:
+    """'11510'（民國年＋月）→ 11510；空值或格式不認得 → -1（比任何期別都舊）。"""
+    try:
+        return int(str(p).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
 def _rev_cache_fresh() -> bool:
     e = _cache.get("monthly_revenue")
     if not e:
@@ -322,6 +337,16 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
                     merged[code] = row
         if merged:
             logger.warning(f"月營收：證交所／櫃買 OpenAPI 皆失敗，改由 MOPS 取得 {len(merged)} 檔")
+    # ★ 2026-12-03 DATA-1203-SCANFRESH (c)（使用者核准）：期別不倒退。MOPS 先補到的新一期，下次重抓時
+    # 若 OpenAPI 還是舊一期（或 MOPS 這次沒抓到／已過 15 日不再補），原本會被舊一期蓋回。同一期以新抓的為準（更正）。
+    _kept = 0
+    for code, o in old.items():
+        n = merged.get(code)
+        if n is not None and _period_int(o.get("period")) > _period_int(n.get("period")):
+            merged[code] = o
+            _kept += 1
+    if _kept:
+        logger.info(f"月營收：{_kept} 檔保留較新一期（本次來源仍是舊一期）")
     n_exp = sum(1 for v in merged.values() if str(v.get("period")) == exp)
     added = 0
     # 公告期內，且最新一期家數明顯不足（OpenAPI 還沒更新完）才去補 MOPS
@@ -697,6 +722,69 @@ def _f(v) -> Optional[float]:
         return None
 
 
+def _fz(v) -> Optional[float]:
+    """證交所網站報表的數字：0 一律當成空值。OpenAPI 同一份資料把 0 留空（2026-12-03 實測 MI_MARGN
+    7,444 個空格、0 個 "0"；BWIBBU 殖利率 0 也是空），兩個來源換用時評分輸入才會一模一樣。"""
+    x = _f(v)
+    return None if x == 0 else x
+
+
+def _twse_web_days(n: int = 2) -> List[str]:
+    """要向證交所網站查的日期：今天，再往前 n-1 個平日（YYYYMMDD，台北時間）。"""
+    d = _taipei_now()
+    out = []
+    while len(out) < n:
+        if d.weekday() < 5:
+            out.append(d.strftime("%Y%m%d"))
+        d -= _td(days=1)
+    return out
+
+
+def _twse_web_table(url_tmpl: str, fields: List[str], label: str):
+    """依序查今天、上一個平日的證交所網站報表，回傳 (日期, 資料列)；都沒有（尚未公布、假日、欄位不符、
+    連線失敗）回 (None, None)，呼叫端改用 OpenAPI。主站失敗自動改備用主機（twse_http）。"""
+    import twse_http
+    for ymd in _twse_web_days():
+        try:
+            r = twse_http.get(url_tmpl.format(d=ymd), headers=HEADERS, timeout=15)
+            if r.status_code != 200:
+                logger.info(f"{label} 網站版 {ymd}: HTTP {r.status_code}")
+                return None, None
+            j = r.json()
+            if j.get("stat") != "OK" or str(j.get("date") or "") != ymd:
+                continue                       # 這天還沒公布或不是交易日 → 再查前一個平日
+            tables = j.get("tables") or [j]
+            t = next((t for t in tables if t.get("fields") == fields), None)
+            if not t or not t.get("data"):
+                logger.warning(f"{label} 網站版 {ymd}: 欄位與預期不符，改用 OpenAPI")
+                return None, None
+            return ymd, t["data"]
+        except Exception as e:
+            logger.warning(f"{label} 網站版 {ymd}: {type(e).__name__} {str(e)[:80]}")
+            return None, None
+    return None, None
+
+
+_TWSE_WEB_VAL_URL = "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d?date={d}&selectType=ALL&response=json"
+_TWSE_WEB_VAL_FIELDS = ["證券代號", "證券名稱", "收盤價", "殖利率(%)", "股利年度", "本益比", "股價淨值比", "財報年/季"]
+
+
+def _fetch_twse_valuation_web() -> Dict[str, Dict]:
+    """上市本益比／殖利率／股價淨值比（證交所網站 BWIBBU_d，當天收盤後即公布；OpenAPI 要到隔天清晨約 05:20 才更新）。"""
+    ymd, rows = _twse_web_table(_TWSE_WEB_VAL_URL, _TWSE_WEB_VAL_FIELDS, "估值（上市）")
+    if not rows:
+        return {}
+    result = {}
+    for row in rows:
+        if len(row) < 7:
+            continue
+        code = str(row[0]).strip()
+        if code:
+            result[code] = {"pe": _fz(row[5]), "yield_pct": _fz(row[3]), "pb": _fz(row[6]), "source": "twse_web"}
+    logger.info(f"估值面（上市，網站版 {ymd}）：{len(result)} 檔")
+    return result
+
+
 def _fetch_twse_valuation() -> Dict[str, Dict]:
     """上市個股本益比/殖利率/股價淨值比，TWSE OpenAPI（依代碼查詢，全市場一次回傳）。"""
     url = "https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL"
@@ -756,10 +844,25 @@ def fetch_valuation_map() -> Dict[str, Dict]:
     一次已經足夠即時）。"""
     if c := _cache_get("valuation_map"):
         return c
-    merged = {}
-    merged.update(_fetch_twse_valuation())
-    merged.update(_fetch_tpex_valuation())
-    return _cache_set("valuation_map", merged)
+    # ★ 2026-12-03 DATA-1203-SCANFRESH (b)（使用者核准）：上市先用網站版當天資料，沒有才用 OpenAPI；
+    # 快取 1 小時。單一市場失敗時，那個市場沿用上次的值（本益比一天內變動小），2 分鐘後重試，不再把缺一邊的表快取 12 小時。
+    old = (_cache.get("valuation_map") or {}).get("data") or {}
+    tw = _fetch_twse_valuation_web() or _fetch_twse_valuation()
+    tp = _fetch_tpex_valuation()
+    merged, failed = {}, []
+    for rows, srcs, name in ((tw, ("twse_web", "twse_openapi"), "上市"), (tp, ("tpex_openapi",), "上櫃")):
+        if rows:
+            merged.update(rows)
+        else:
+            failed.append(name)
+            merged.update({k: v for k, v in old.items() if v.get("source") in srcs})
+    if not merged:
+        return {}
+    out = _cache_set("valuation_map", merged)
+    if failed:
+        _cache["valuation_map"]["ts"] = time.time() - _TTL_OVERRIDE["valuation_map"] + _PARTIAL_RETRY_SEC
+        logger.warning(f"估值：{'、'.join(failed)} 本次抓取失敗，沿用上次的值（2 分鐘後重試）")
+    return out
 
 
 # ════════════════════════════════════════════════
@@ -813,6 +916,40 @@ def _fetch_twse_margin_short() -> Dict[str, Dict]:
     except Exception as e:
         logger.warning(f"_fetch_twse_margin_short: {e}")
         return {}
+
+
+_TWSE_WEB_MARGIN_URL = "https://www.twse.com.tw/exchangeReport/MI_MARGN?response=json&date={d}&selectType=ALL"
+_TWSE_WEB_MARGIN_FIELDS = ["代號", "名稱", "買進", "賣出", "現金償還", "前日餘額", "今日餘額", "次一營業日限額",
+                           "買進", "賣出", "現券償還", "前日餘額", "今日餘額", "次一營業日限額", "資券互抵", "註記"]
+
+
+def _fetch_twse_margin_short_web() -> Dict[str, Dict]:
+    """上市融資融券餘額（證交所網站 MI_MARGN，當天約 21:30 公布；OpenAPI 要到隔天清晨約 05:20 才更新）。
+    欄位順序：融資 2–7、融券 8–13、資券互抵 14。輸出格式與 _fetch_twse_margin_short() 相同。"""
+    ymd, rows = _twse_web_table(_TWSE_WEB_MARGIN_URL, _TWSE_WEB_MARGIN_FIELDS, "融資融券（上市）")
+    if not rows:
+        return {}
+    result = {}
+    for row in rows:
+        if len(row) < 15:
+            continue
+        code = str(row[0]).strip()
+        if not code:
+            continue
+        short_today, short_prev, short_quota = _fz(row[12]), _fz(row[11]), _fz(row[13])
+        result[code] = {
+            "short_balance": short_today,
+            "short_balance_chg": (short_today - short_prev)
+                                  if (short_today is not None and short_prev is not None) else None,
+            "short_utilization_pct": round(short_today / short_quota * 100, 2)
+                                      if (short_today and short_quota) else None,
+            "margin_balance": _fz(row[6]),
+            "margin_quota": _fz(row[7]),
+            "offsetting": _fz(row[14]),
+            "source": "twse_web",
+        }
+    logger.info(f"融資融券餘額（上市，網站版 {ymd}）：{len(result)} 檔")
+    return result
 
 
 def _fetch_tpex_margin_short(tries: int = 1) -> Dict[str, Dict]:
@@ -876,10 +1013,17 @@ def fetch_margin_short_map() -> Dict[str, Dict]:
     if c := _cache_get(ck):
         return c
     merged = {}
-    merged.update(_fetch_twse_margin_short())
+    # ★ 2026-12-03 DATA-1203-SCANFRESH (a)（使用者核准）：上市先用網站版（當天約 21:30 公布），沒有才用 OpenAPI；
+    # 快取 30 分鐘。任一市場失敗時只快取 2 分鐘（不拿舊值補：券源判定要知道「這次沒取到」）。
+    tw = _fetch_twse_margin_short_web() or _fetch_twse_margin_short()
+    merged.update(tw)
     # ★ 2026-12-02 STRAT-1202-OTCFUND（使用者核准）：上櫃端點偶爾回非 JSON／中斷，原本一次失敗整批上櫃股融資融券空白 → 重試 3 次
-    merged.update(_fetch_tpex_margin_short(tries=3 if _otc_fund else 1))
-    return _cache_set(ck, merged)
+    tp = _fetch_tpex_margin_short(tries=3 if _otc_fund else 1)
+    merged.update(tp)
+    out = _cache_set(ck, merged)
+    if not tw or not tp:
+        _cache[ck]["ts"] = time.time() - _TTL_OVERRIDE[ck] + _PARTIAL_RETRY_SEC
+    return out
 
 
 def fetch_margin_short_map_display() -> Dict[str, Dict]:
@@ -888,7 +1032,8 @@ def fetch_margin_short_map_display() -> Dict[str, Dict]:
     ——那張表給選股掃描評分用，抓取行為改變會間接改變策略輸入（需使用者核准）。也不拿舊值補洞。"""
     if c := _cache_get("margin_short_map_disp"):
         return c
-    tw, tp = _fetch_twse_margin_short(), _fetch_tpex_margin_short(tries=3)
+    tw = _fetch_twse_margin_short_web() or _fetch_twse_margin_short()      # 2026-12-03：同掃描，先用當天網站版
+    tp = _fetch_tpex_margin_short(tries=3)
     merged = {}
     merged.update(tw)
     merged.update(tp)
@@ -1183,7 +1328,8 @@ def fetch_profitability_quality_map() -> Dict[str, Dict]:
     資料庫讀寫（也就是「趨勢比對」）搬到 get_profitability_quality(code)，
     只在呼叫端真的要看某一檔股票時才做，把資料庫I/O從900+次降到呼叫端
     實際需要的幾十次。"""
-    if c := _cache_get("profitability_quality_map"):
+    c = _cache_get("profitability_quality_map")
+    if c is not None:                 # 空表（全部失敗）也命中短暫快取，掃描逐檔查詢時不會每檔都重打 5 個端點
         return c
     merged = {}
     # 合併順序沒有特別意義（每個分類彼此的代號不會重疊，同一檔股票只會
@@ -1195,25 +1341,52 @@ def fetch_profitability_quality_map() -> Dict[str, Dict]:
     # 這次抓成功，就不算整體 unavailable——个股層級的細緻歸屬（例如金控股
     # 剛好碰到 fh 端點失敗）目前不做，呼叫端只能知道「這次整體資料源健康
     # 與否」，這是刻意的簡化範圍，非完整方案。
-    any_ok = False
-    for fetch_fn in (
+    # ★ 2026-12-03 DATA-1203-SCANFRESH (d)（使用者核准）：快取 12 小時 → 3 小時（官方每天清晨約 05:30 更新，
+    # 06:00 場就能用到）；某個子端點失敗時，那一類沿用上次成功的資料、2 分鐘後重試（原本缺一類的表會被快取 12 小時，
+    # 那一類公司整段時間被當成「資料源失敗」）。健康旗標＝至少一類有資料（新抓或沿用）。
+    parts, failed = _pq_parts_fetch("pq_parts_L", (
         _fetch_twse_income_statement_ci, _fetch_twse_income_statement_ins,
         _fetch_twse_income_statement_bd, _fetch_twse_income_statement_fh,
         _fetch_twse_income_statement_basi,
-    ):
-        d = fetch_fn()
-        if d:
-            any_ok = True
+    ), lambda fn: fn())
+    for d in parts.values():
         merged.update(d)
-    _cache_set("profitability_quality_fetch_ok", any_ok)
-    return _cache_set("profitability_quality_map", merged)
+    _cache_set("profitability_quality_fetch_ok", bool(parts))
+    out = _cache_set("profitability_quality_map", merged)
+    if failed:
+        for k in ("profitability_quality_map", "profitability_quality_fetch_ok"):
+            _cache[k]["ts"] = time.time() - _TTL_OVERRIDE[k] + _PARTIAL_RETRY_SEC
+        logger.warning(f"獲利品質（上市）：{len(failed)} 個子端點本次失敗{'，沿用上次資料' if parts else ''}（2 分鐘後重試）")
+    return out
+
+
+def _pq_parts_fetch(key: str, fns, call):
+    """逐一抓獲利品質子端點；失敗（空）的那一類沿用上次成功的結果。回傳 ({子端點名: 資料}, [失敗的子端點名])。
+    上次成功的結果存在 _cache[key]，不設期限（只在新抓失敗時拿來補）。"""
+    old = (_cache.get(key) or {}).get("data") or {}
+    parts, failed = {}, []
+    for fn in fns:
+        try:
+            d = call(fn)
+        except Exception as e:
+            logger.warning(f"獲利品質 {fn.__name__}: {e}")
+            d = {}
+        if d:
+            parts[fn.__name__] = d
+        else:
+            failed.append(fn.__name__)
+            if old.get(fn.__name__):
+                parts[fn.__name__] = old[fn.__name__]
+    _cache[key] = {"data": {**old, **parts}, "ts": time.time()}
+    return parts, failed
 
 
 def fetch_profitability_quality_map_otc() -> Dict[str, Dict]:
     """★ 2026-12-02 新增：上櫃（TPEx 同格式綜合損益表）獲利品質，「只給個股頁／AI 整理顯示」。
     刻意與 fetch_profitability_quality_map()（上市、掃描評分用）分開快取與抓取：上市那張的抓取方式、
     快取、健康旗標完全不變，掃描輸入不受影響；是否把上櫃納入策略需使用者核准。5 個端點同時抓、各重試 3 次。"""
-    if c := _cache_get("profitability_quality_map_otc"):
+    c = _cache_get("profitability_quality_map_otc")
+    if c is not None:                 # 空表（全部失敗）也命中 2 分鐘短暫快取，逐檔查詢時不會每檔都重打 5 個端點
         return c
     from concurrent.futures import ThreadPoolExecutor
     fns = (_fetch_twse_income_statement_ci, _fetch_twse_income_statement_ins,
@@ -1227,18 +1400,23 @@ def fetch_profitability_quality_map_otc() -> Dict[str, Dict]:
             logger.warning(f"獲利品質（上櫃）{fn.__name__}: {e}")
             return {}
     with ThreadPoolExecutor(max_workers=5) as ex:
-        res = list(ex.map(_safe, fns))
-    # 上櫃健康旗標（STRAT-1202-OTCFUND）：一般業（ci）端點成功才算「這次有查到」，供掃描判斷 unavailable／not_covered
-    _cache_set("profitability_quality_otc_fetch_ok", bool(res) and all(bool(x) for x in res))
+        res = dict(zip(fns, ex.map(_safe, fns)))
+    # ★ 2026-12-03 DATA-1203-SCANFRESH (d)：失敗的那一類沿用上次成功的資料、2 分鐘後重試（同上市）
+    parts, failed = _pq_parts_fetch("pq_parts_O", fns, lambda fn: res[fn])
+    # 上櫃健康旗標（STRAT-1202-OTCFUND）：五類都有資料（新抓或沿用）才算「這次有查到」，供掃描判斷 unavailable／not_covered
+    _cache_set("profitability_quality_otc_fetch_ok", len(parts) == len(fns))
     merged = {}
-    for d in res:
-        for code, v in d.items():
+    for fn in fns:
+        for code, v in (parts.get(fn.__name__) or {}).items():
             v = dict(v)
             v["source"] = str(v.get("source", "")).replace("twse_openapi", "tpex_openapi")
             merged.setdefault(code, v)
-    if not merged:
-        return {}                     # 全部失敗：不快取空表，下次再抓
-    return _cache_set("profitability_quality_map_otc", merged)
+    out = _cache_set("profitability_quality_map_otc", merged)   # 全部失敗時是空表，下面設成 2 分鐘後重抓
+    if failed:
+        for k in ("profitability_quality_map_otc", "profitability_quality_otc_fetch_ok"):
+            _cache[k]["ts"] = time.time() - _TTL_OVERRIDE[k] + _PARTIAL_RETRY_SEC
+        logger.warning(f"獲利品質（上櫃）：{len(failed)} 個子端點本次失敗{'，沿用上次資料' if parts else ''}（2 分鐘後重試）")
+    return out
 
 
 def profitability_quality_otc_fetch_ok() -> bool:
