@@ -2847,7 +2847,9 @@ def api_events():
         for e in evs:
             e.pop("id", None)          # 全站流水號的缺號會透露中間有幾則私人通知
         # 2026-12-03 使用者：會員的通知中心＝全站市場公告＋「自己」自選股的重大訊息（依本人清單即時篩，不寫入共用通知表）
-        evs = sorted(evs + _member_watch_news_events(), key=lambda e: e.get("ts") or "", reverse=True)[:lim]
+        _own = _member_own_codes()
+        evs = sorted(evs + _member_watch_news_events(codes=_own) + _member_watch_move_events(_own),
+                     key=lambda e: e.get("ts") or "", reverse=True)[:lim]
     for e in evs:                                   # 舊紀錄「停利一＋停損」顯示為「停利一＋保本出場」（資料庫原文不改）
         if e.get("kind") == "result":
             e["title"] = relabel_exit_text(e.get("title"), e.get("body"))
@@ -3117,10 +3119,10 @@ def _news_row_ts(r) -> str:
         return ""
 
 
-def _member_watch_news_events(limit: int = 20) -> list:
+def _member_watch_news_events(limit: int = 20, codes=None) -> list:
     """目前登入會員「自己」自選股的重大訊息，轉成通知中心格式。未登入或沒有自選股回空。"""
     try:
-        codes = _member_own_codes()
+        codes = _member_own_codes() if codes is None else codes
         if not codes:
             return []
         from fundamentals import fetch_all_news_rows_with_status
@@ -3136,6 +3138,54 @@ def _member_watch_news_events(limit: int = 20) -> list:
         return out[:limit]
     except Exception as e:
         logger.warning(f"_member_watch_news_events: {type(e).__name__}")
+        return []
+
+
+# 2026-12-03 使用者（#78）：會員自選股暴漲暴跌，每人只看到自己的。
+# 用官方收盤日行情（掛牌總表，與個股頁、搜尋共用的記憶體快取）；這裡只讀快取、不觸發對外抓取，
+# 快取還沒建好就不產生（寧可少，不猜）。股票 ±7%、ETF／ETN ±4% 起算；超過 ±10.5%（非新上市漲跌幅限制內不可能）不發。
+_WATCH_MOVE_PCT = {"stock": 7.0, "fund": 4.0}
+_WATCH_MOVE_MAX_AGE_DAYS = 5
+
+
+def _member_watch_move_events(codes) -> list:
+    try:
+        if not codes:
+            return []
+        import stock_universe as su
+        m = su._master.get("map") or {}
+        if not m:
+            return []
+        today = datetime.now(timezone(timedelta(hours=8))).date()
+        out = []
+        for v in m.values():
+            c = str(v.get("code") or "")
+            if c not in codes:
+                continue
+            pct, qd = v.get("change_pct"), str(v.get("quote_date") or "")[:10]
+            if pct is None or not v.get("traded_on_quote_date"):
+                continue
+            try:
+                age = (today - datetime.strptime(qd, "%Y-%m-%d").date()).days
+            except ValueError:
+                continue
+            if not 0 <= age <= _WATCH_MOVE_MAX_AGE_DAYS:
+                continue
+            fund = bool(v.get("is_etf")) or v.get("inst_type") in ("ETF", "ETN")
+            if abs(pct) < _WATCH_MOVE_PCT["fund" if fund else "stock"] or abs(pct) > 10.5:
+                continue
+            up = pct > 0
+            lim = (not fund) and abs(pct) >= 9.5
+            word = ("收盤漲停附近" if up else "收盤跌停附近") if lim else ("收盤大漲" if up else "收盤大跌")
+            out.append({"ts": f"{qd}T05:30:00+00:00", "kind": "watch",
+                        "title": f"{v.get('name') or c}（{c}）{word} {pct:+.2f}%",
+                        "body": f"{qd} 官方收盤 {v.get('close')} 元，漲跌 {v.get('change'):+g} 元。你的自選股。"
+                                if v.get("close") is not None and v.get("change") is not None else f"{qd} 官方收盤。你的自選股。",
+                        "ticker": c})
+        out.sort(key=lambda e: e["ts"], reverse=True)
+        return out[:20]
+    except Exception as e:
+        logger.warning(f"_member_watch_move_events: {type(e).__name__}")
         return []
 
 

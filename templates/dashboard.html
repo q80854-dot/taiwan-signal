@@ -3697,7 +3697,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
       <div class="guide-sec" id="guide-log">
         <div class="panel"><div class="panel-body">
           <p><b>2026-12-03（個股資料補齊）</b></p>
-          <p>・「公司」頁新增董監事與經理人持股名單：姓名、職稱、持股張數、占已發行股數、設質比率，資料來自證交所／櫃買中心每月內部人申報；一人兼任多個職稱合併成一列。<br>・「公司」頁新增市值（已發行普通股數 × 目前股價，估算值）。<br>・「籌碼」頁：股權分散的「大戶」是 400 張以上，原本誤標成「千張以上」，已更正，並另外列出千張以上的比例；融資融券餘額走勢改為獨立一張卡片，不再因為有董監持股資料就被隱藏；當沖比例加上近 5 日逐日數字。<br>・「財務」頁的現金流量加上投資現金流與籌資現金流（近四季合計，任一季缺資料就顯示「—」）。<br>・事件時間軸加入法說會與股東會的公告（日期為公告日）。<br>・修正一般會員看不到董監持股張數的問題。</p>
+          <p>・「公司」頁新增董監事與經理人持股名單：姓名、職稱、持股張數、占已發行股數、設質比率，資料來自證交所／櫃買中心每月內部人申報；一人兼任多個職稱合併成一列。<br>・「公司」頁新增市值（已發行普通股數 × 目前股價，估算值）。<br>・「籌碼」頁：股權分散的「大戶」是 400 張以上，原本誤標成「千張以上」，已更正，並另外列出千張以上的比例；融資融券餘額走勢改為獨立一張卡片，不再因為有董監持股資料就被隱藏；當沖比例加上近 5 日逐日數字。<br>・「財務」頁的現金流量加上投資現金流與籌資現金流（近四季合計，任一季缺資料就顯示「—」）。<br>・事件時間軸加入法說會與股東會的公告（日期為公告日）。<br>・修正一般會員看不到董監持股張數的問題。<br>・通知中心新增「自選股異動」：你的自選股收盤大漲或大跌（股票 ±7%、ETF ±4% 以上，依官方收盤行情）會列在這裡，只有你自己看得到。</p>
           <p><b>2026-12-03（K 線可以同時看多個指標）</b></p>
           <p>・副圖最多可以同時開 3 個，例如成交量＋MACD、或成交量＋MACD＋KD，由上往下排；每個副圖都能上移、下移或移除，「＋副圖」再加一個。<br>・主圖疊圖可以複選，例如均線和布林通道一起看；全部取消也可以。布林通道改用自己的顏色，不再和 5 日均線同色。<br>・十字線移到哪一天，主圖與每個副圖的數值都會一起顯示那一天的值。<br>・預設改為成交量＋MACD 兩個副圖（成交量移到副圖後，主圖底部不再重複畫量）；「設定」頁可以改預設的副圖與疊圖，設定會記住。</p>
           <p><b>2026-12-03（隱私與資安檢查）</b></p>
@@ -5731,14 +5731,15 @@ async function au9Load(){
 async function ev9Load(){await loadEvents();ev9Draw();}
 function ev9Draw(){
   const el=document.getElementById('ev9-body');if(!el)return;
-  const seen=evLastSeen(),K={result:['結算','up'],news:['重大訊息','alert'],revenue:['月營收','warn'],system:['系統',''],signal:['訊號','solid-up'],risk:['風險','alert'],market:['市場公告','alert']};
+  const seen=evLastSeen(),K={result:['結算','up'],news:['重大訊息','alert'],revenue:['月營收','warn'],system:['系統',''],signal:['訊號','solid-up'],risk:['風險','alert'],market:['市場公告','alert'],watch:['自選股異動','warn']};
+  const own=document.documentElement.classList.contains('is-owner');   /* 會員：只有市場公告與自己的自選股，沒有 Telegram 推播 */
   const kinds=[...new Set(_events.map(e=>e.kind||'system'))],f=_x9.ef,unread=_events.filter(e=>e.ts>seen).length;
   const rows=_events.filter(e=>f==='all'?true:f==='unread'?e.ts>seen:(e.kind||'system')===f);
   const tabs=`<div class="o-tabs">${[['all','全部 '+_events.length],['unread','未讀 '+unread],...kinds.map(k=>[k,(K[k]||[k])[0]])].map(([k,n])=>`<button class="tab${k===f?' on':''}" onclick="_x9.ef='${k}';ev9Draw()">${n}</button>`).join('')}</div>`;
   const day=e=>x8Date(e.ts);let last='';
   const list=rows.length?rows.map(e=>{const d=day(e),hd=d!==last?(last=d,`<div class="x9-day">${d?d.replace(/-/g,'/')+'（'+x7Wk(d)+'）':''}</div>`):'',k=K[e.kind]||[e.kind||'通知',''],c=String(e.ticker||'').split('.')[0];
-    return hd+`<div class="x9-ev${e.ts>seen?' new':''}"><span class="o-tag ${k[1]}">${v5E(k[0])}</span><div style="flex:1;min-width:0"><b>${escH(String(e.title||'').replace(/^[ℹ⚠️\s]+/,''))}</b>${e.body?`<p>${escH(e.body).replace(/追高風險 (low|mid|high)/g,(m,x)=>'追高風險 '+({low:'低',mid:'中',high:'高'})[x])}</p>`:''}</div><span class="x9-evm">${toTaipeiHM(e.ts)||''}${c?`<a class="o-lk" onclick="goToInstrument('${jsA(v5E(c))}')">看個股 →</a>`:''}</span></div>`;}).join(''):v5Empty(f==='unread'?'沒有未讀通知':'目前沒有通知','訊號、結算、重大訊息與系統狀態會依時間排在這裡，換裝置也不會消失。');
-  el.innerHTML=`<div class="x6-bar o-c12">${tabs}<button class="btn sm" onclick="markEventsRead();setTimeout(ev9Draw,50)"${unread?'':' disabled'}>全部標為已讀</button></div>`+v5Card('o-c12','通知紀錄',`Telegram 推播過的訊號與結算結果 · ${unread} 則未讀`,list);
+    return hd+`<div class="x9-ev${e.ts>seen?' new':''}"><span class="o-tag ${k[1]}">${v5E(k[0])}</span><div style="flex:1;min-width:0"><b>${escH(String(e.title||'').replace(/^[ℹ⚠️\s]+/,''))}</b>${e.body?`<p>${escH(e.body).replace(/追高風險 (low|mid|high)/g,(m,x)=>'追高風險 '+({low:'低',mid:'中',high:'高'})[x])}</p>`:''}</div><span class="x9-evm">${toTaipeiHM(e.ts)||''}${c?`<a class="o-lk" onclick="goToInstrument('${jsA(v5E(c))}')">看個股 →</a>`:''}</span></div>`;}).join(''):v5Empty(f==='unread'?'沒有未讀通知':'目前沒有通知',own?'訊號、結算、重大訊息與系統狀態會依時間排在這裡，換裝置也不會消失。':'全球市場重大波動公告，以及你的自選股重大訊息、收盤大漲大跌，會依時間排在這裡。');
+  el.innerHTML=`<div class="x6-bar o-c12">${tabs}<button class="btn sm" onclick="markEventsRead();setTimeout(ev9Draw,50)"${unread?'':' disabled'}>全部標為已讀</button></div>`+v5Card('o-c12','通知紀錄',`${own?'Telegram 推播過的訊號與結算結果':'市場公告與你的自選股動態'} · ${unread} 則未讀`,list);
 }
 
 // ===== 2026-10-28 v7：基本面雷達／績效回測／每日報告／財經日曆依 Design 定稿（Fundamentals／Backtest／Report／Calendar.dc.html，手機 MFund／MBacktest／MReport） =====

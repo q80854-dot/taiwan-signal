@@ -65,3 +65,54 @@ def test_timeline_has_meeting_announcements():
     i = HTML.index("const ny=new Date(today+'T00:00:00Z')")
     seg = HTML[i - 800:i]
     assert "法說會公告" in seg and "股東會公告" in seg and "d.announcements" in seg
+
+
+# ───────── #78 會員自選股收盤大漲大跌（每人只看自己的） ─────────
+def _mv(code, pct, qd, etf=False, traded=True, close=100.0):
+    chg = round(close - close / (1 + pct / 100), 2)
+    return {"code": code, "name": "測" + code, "change_pct": pct, "quote_date": qd, "traded_on_quote_date": traded,
+            "close": close, "change": chg, "is_etf": etf, "inst_type": "ETF" if etf else "股票"}
+
+
+def test_watch_move_events_thresholds(monkeypatch):
+    import app as app_module
+    import stock_universe as su
+    from datetime import datetime, timedelta, timezone
+    today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
+    old = (datetime.now(timezone(timedelta(hours=8))).date() - timedelta(days=9)).isoformat()
+    m = {"a.TW": _mv("1111", 7.5, today), "b.TW": _mv("2222", -9.8, today), "c.TW": _mv("3333", 5.0, today),
+         "d.TW": _mv("0050", 4.2, today, etf=True), "e.TW": _mv("4444", 8.0, old), "f.TW": _mv("5555", 30.0, today),
+         "g.TW": _mv("6666", 8.0, today, traded=False), "h.TW": _mv("7777", 8.0, today)}
+    monkeypatch.setitem(su._master, "map", m)
+    ev = app_module._member_watch_move_events({"1111", "2222", "3333", "0050", "4444", "5555", "6666"})
+    t = {e["ticker"]: e["title"] for e in ev}
+    assert set(t) == {"1111", "2222", "0050"}                   # 7777 不在本人清單；其他未達門檻／太舊／異常／未成交
+    assert "收盤大漲 +7.50%" in t["1111"] and "跌停附近" in t["2222"] and "收盤大漲" in t["0050"]
+    assert all(e["kind"] == "watch" for e in ev)
+    assert app_module._member_watch_move_events(set()) == []
+
+
+def test_watch_move_events_no_fetch_when_cache_cold(monkeypatch):
+    import app as app_module
+    import stock_universe as su
+    monkeypatch.setitem(su._master, "map", None)
+    monkeypatch.setattr(su, "_master_fetch", lambda: (_ for _ in ()).throw(AssertionError("不可對外抓")))
+    assert app_module._member_watch_move_events({"2330"}) == []
+
+
+def test_events_endpoint_uses_own_codes_once(monkeypatch):
+    import app as app_module
+    calls = []
+    monkeypatch.setattr(app_module, "_viewer_is_owner", lambda: False)
+    monkeypatch.setattr(app_module, "_member_own_codes", lambda: calls.append(1) or {"2330"})
+    monkeypatch.setattr(app_module, "_member_watch_news_events", lambda limit=20, codes=None: [])
+    monkeypatch.setattr(app_module, "_member_watch_move_events",
+                        lambda codes: [{"ts": "2099-01-01T05:30:00+00:00", "kind": "watch", "title": "x", "ticker": "2330"}]
+                        if codes == {"2330"} else [])
+    app_module.app.config["TESTING"] = True
+    j = app_module.app.test_client().get("/api/events").get_json()
+    assert j["events"][0]["kind"] == "watch" and len(calls) == 1
+
+
+def test_notification_center_member_wording():
+    assert "watch:['自選股異動','warn']" in HTML and "市場公告與你的自選股動態" in HTML
