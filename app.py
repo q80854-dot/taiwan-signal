@@ -54,6 +54,54 @@ app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 256 * 1024     # 請求內容上限 256KB，避免被塞超大請求
 app.config["JSON_AS_ASCII"] = False
 
+# ★ 2026-12-03 速度稽核：大盤廣度、排行榜、重大訊息、未登入首頁彙總這幾支「每個人看到都一樣」的公開 API，
+# 原本每個請求都從全市場約 2300 檔重算一次（同時有人開首頁時一起卡 30 秒以上）。這裡把成功的回應存幾十秒，
+# 同一時間只讓一個請求去算（single-flight），其他請求等它算完直接拿結果。只用在不看登入者身分、
+# 不帶查詢參數的端點；失敗（非 200）不快取。
+import functools as _functools
+_RESP_CACHE: dict = {}
+_RESP_LOCKS: dict = {}
+_RESP_GUARD = threading.Lock()
+
+
+def _shared_cache(ttl: float):
+    def deco(fn):
+        name = fn.__name__
+
+        def _hit(key, now):
+            hit = _RESP_CACHE.get(key)
+            if hit and now - hit[0] < ttl:
+                return Response(hit[1], status=200, mimetype=hit[2], headers=hit[3])
+            return None
+
+        @_functools.wraps(fn)
+        def wrapper(*a, **kw):
+            import time as _t
+            # 鍵包含查詢參數（不同市場／排序各自一份）；路徑參數也一併納入
+            key = name + "|" + repr(sorted(kw.items())) + "|" + "&".join(
+                f"{k}={v}" for k, v in sorted(request.args.items(multi=True)))
+            rv = _hit(key, _t.time())
+            if rv is not None:
+                return rv
+            with _RESP_GUARD:
+                lk = _RESP_LOCKS.setdefault(key, threading.Lock())
+                if len(_RESP_LOCKS) > 512:              # 隨意帶參數的請求不讓鎖表無限長大
+                    _RESP_LOCKS.clear(); _RESP_LOCKS[key] = lk
+            with lk:
+                rv = _hit(key, _t.time())
+                if rv is not None:
+                    return rv
+                rv = app.make_response(fn(*a, **kw))
+                if rv.status_code == 200 and not rv.direct_passthrough and "Set-Cookie" not in rv.headers:
+                    if len(_RESP_CACHE) > 256:
+                        _RESP_CACHE.clear()
+                    hdr = [(k, v) for k, v in rv.headers.items() if k.lower() not in ("content-length", "content-type", "set-cookie")]
+                    _RESP_CACHE[key] = (_t.time(), rv.get_data(), rv.mimetype, hdr)
+                return rv
+        return wrapper
+    return deco
+
+
 # 2026-10-07：指標算不出來時（例如新上市 ETF 的 K 線不足）會產生 NaN，Python 會把它輸出成 JSON 裡的
 # 「NaN」，但那不是合法 JSON，瀏覽器 JSON.parse 會直接失敗，整個個股頁就變成「沒有任何資料」
 # （00631L、0050 就是這樣）。這裡全站統一把 NaN／無限大轉成 null。
@@ -484,9 +532,18 @@ def _take_snapshot(save_live=True, save_bars=False):
     _nn = realtime.now_tpe()
     if save_bars and snap["n_ok"] > 0 and _nn.hour * 60 + _nn.minute >= 13 * 60 + 33:   # 收盤定案後才存，盤中不存
         today = _nn.strftime("%Y-%m-%d")
-        bars = {c: [q[7], q[8], q[9], q[0], q[2] or 0] for c, q in snap["quotes"].items()
-                if len(q) > 9 and q[4] == today and q[0] and q[7] and q[8] and q[9]}
+        # 2026-12-03 資料來源稽核：成交量缺值的不存（原本缺值記成 0 張，收盤掃描會把它當成「當天沒量」）
+        bars = {c: [q[7], q[8], q[9], q[0], q[2]] for c, q in snap["quotes"].items()
+                if len(q) > 9 and q[4] == today and q[0] and q[7] and q[8] and q[9] and q[2] is not None}
         if len(bars) >= 0.8 * snap["n_ok"]:
+            # 收盤後每 5 分鐘一輪：後一輪若被限流只拿到少數幾檔，不可把前一輪完整的定案資料整份蓋掉——
+            # 同一天的舊資料先保留，再用這一輪有拿到的覆蓋（收盤後的價量是定案值，兩輪相同）
+            try:
+                _old = store.get_meta("day_bars_mis", None) or {}
+                if _old.get("date") == today and isinstance(_old.get("bars"), dict):
+                    bars = {**_old["bars"], **bars}
+            except Exception as _e:
+                logger.warning(f"day_bars_mis 讀取舊資料失敗（照常存這一輪）：{_e}")
             store.set_meta("day_bars_mis", {"date": today, "at": snap["at"], "n": len(bars), "bars": bars})
             logger.info(f"當日定案 OHLCV 已存檔（MIS）：{today} {len(bars)} 檔")
         else:
@@ -1437,10 +1494,8 @@ def index():
             f"<h1 style='color:#00d47e;font-family:system-ui;padding:20px'>"
             f"🇹🇼 台股波段智慧交易系統 v{SYSTEM['version']}</h1>"
             f"<p style='padding:0 20px;color:#e6edf3;font-family:system-ui'>"
-            f"✅ 系統運行中 | <a href='/api/state' style='color:#4d9eff'>/api/state</a> | "
-            f"<a href='/api/diagnostics' style='color:#4d9eff'>/api/diagnostics</a><br>"
-            f"錯誤：{e}</p>"
-        ), 200
+            f"網頁暫時無法載入，請稍後重新整理。</p>"     # 2026-12-03 資安稽核：不把內部錯誤訊息送給訪客（完整錯誤只寫日誌）
+        ), 503
 
 
 @app.route("/assets/<name>")
@@ -2121,6 +2176,7 @@ def api_admin_logout():
 @app.route("/api/learning")
 @members.owner_required
 @admin_auth.admin_required
+@_shared_cache(60)     # 站主專用、內容與看的人無關；完整重算約 40 秒，1 分鐘內共用同一份（按重新整理最多晚 1 分鐘）
 def api_learning():
     try:
         import learning
@@ -2203,6 +2259,8 @@ def api_learning_score_calibration():
 def api_learning_train():
     """站主：用已累積 shadow 資料訓練暖啟動勝率模型並回報評估（交叉驗證 AUC vs 規則基準、
     十分位勝率/平均 R、重要特徵）。只訓練＋評估＋存模型係數，不改即時訊號。"""
+    if request.headers.get("X-TS") != "1":      # 2026-12-03 資安稽核：會寫入資料的動作要求自訂標頭（擋跨站觸發）
+        return jsonify({"error": "需要由網站按鈕觸發"}), 403
     try:
         import learning_model
         out = learning_model.train_and_eval()
@@ -2222,6 +2280,8 @@ def api_learning_train():
 def api_learning_backup_now():
     """站主：立即執行一次策略學習資料備份並寄送（Gmail 優先，未設 SMTP 退回 Telegram）。
     用於「現在先備份」；每月 1 號仍會自動執行。回報就緒度與送出管道。"""
+    if request.headers.get("X-TS") != "1":      # 2026-12-03 資安稽核：會寄出資料的動作要求自訂標頭（擋跨站觸發）
+        return jsonify({"error": "需要由網站按鈕觸發"}), 403
     try:
         import shadow
         ov = shadow.overview() or {}
@@ -2243,6 +2303,8 @@ def api_learning_backup_now():
 def api_learning_compete():
     """站主：多模型競賽——同一批 shadow 資料、同一套時序 walk-forward，比較多種特徵組合／
     正則強度，產出排行榜。只評估比較，不改 champion、不自動晉升（維持暫停自動進化）。"""
+    if request.headers.get("X-TS") != "1":      # 2026-12-03 資安稽核：會寫入競賽紀錄，要求自訂標頭
+        return jsonify({"error": "需要由網站按鈕觸發"}), 403
     try:
         import learning_model
         out = learning_model.run_competition()
@@ -2514,6 +2576,8 @@ def api_admin_health_watch():
     try:
         from state_store import store
         if request.args.get("run") == "1":
+            if request.headers.get("X-TS") != "1":     # 2026-12-03 資安稽核：會發告警的動作要求自訂標頭
+                return jsonify({"error": "需要由網站按鈕觸發"}), 403
             return jsonify({"ran": True, "result": job_health_watch(),
                             "state": store.get_meta(_HEALTH_WATCH_KEY)})
         return jsonify({"ran": False, "state": store.get_meta(_HEALTH_WATCH_KEY),
@@ -2757,9 +2821,14 @@ def api_positions():
     from config import ACCOUNT_BALANCE_TWD, MAX_SIMULTANEOUS_POSITIONS
     # account_balance 只給站主（members._PRIVATE_KEYS 會對一般會員移除）；前端用它算資金使用率，
     # 不再從 risk_twd ÷ risk_pct 反推（四捨五入後會出現 499,371 這種錯誤本金）
-    open_views = [_position_view(r) for r in open_rows]
+    # ★ 2026-12-03 速度稽核：原本逐筆依序算（每筆可能要等一次 K 線查詢，最多約 60 筆、實測 40 秒），
+    # 改成最多 6 筆同時算，結果順序不變
+    _all = list(open_rows) + list(closed[:30])
+    with _cf.ThreadPoolExecutor(max_workers=6, thread_name_prefix="posview") as _ex:
+        _views = list(_ex.map(_position_view, _all))
+    open_views = _views[:len(open_rows)]
     return jsonify({"open": open_views,
-                    "closed": [_position_view(r) for r in closed[:30]],
+                    "closed": _views[len(open_rows):],
                     "account": _account_aggregates(open_views, ACCOUNT_BALANCE_TWD),
                     "account_balance": ACCOUNT_BALANCE_TWD, "max_positions": MAX_SIMULTANEOUS_POSITIONS})
 
@@ -3114,6 +3183,7 @@ _rev_refresh_ts = 0.0
 
 
 @app.route("/api/material_news")
+@_shared_cache(60)
 def api_material_news():
     """★ 新增：2026-09-29——公開版「重大訊息公告」清單，給前端獨立面板用。
     跟 /api/diagnostics/quality_and_news 不同：這裡把 code 解析成公司名稱、
@@ -3332,6 +3402,7 @@ def api_universe():
     except Exception as e: return jsonify({"error": str(e)}), 500
 
 @app.route("/api/market/breadth")
+@_shared_cache(30)
 def api_market_breadth():
     """使用者要求「市場總覽頁」，這裡是漲跌家數/漲跌停家數，資料來自
     stock_universe.get_market_breadth()（用 build_full_universe() 既有快取
@@ -3408,6 +3479,7 @@ def _rk_row(s):
 
 
 @app.route("/api/market/rankings")
+@_shared_cache(30)
 def api_market_rankings():
     """排行榜（漲幅／跌幅／成交金額／成交量，上市＋上櫃分開）＋產業熱度（每產業平均漲跌、領漲股、成交金額占比）。
     全部由 build_full_universe() 既有快取算出，不額外打外部 API。"""
@@ -3743,6 +3815,7 @@ def _next_scan_info(now=None):
 
 
 @app.route("/api/public/summary")
+@_shared_cache(30)
 def api_public_summary():
     """2026-10-28 未登入首頁（Design 定稿 Main.dc.html）用：只公開彙總數字，不含任何個股名稱或價位。
     掃描漏斗（全市場→預篩→通過→初步候選→最終訊號）、最近一次盤前定案（含備援）、加權指數近 20 日開高低收、
@@ -3969,6 +4042,29 @@ def api_report_rebuild(kind):
 # 的快取；帶 ?build=1 時即時產生一次（會呼叫 AI，當日快取避免重複花成本）。路徑刻意
 # 不放在 /api/instruments/ 之下，避免 protect.first_guard 的代號格式檢查把帶子路徑的
 # 網址誤判成格式錯誤而在登入檢查前先回 400。
+_RPT_BUILDS: dict = {}
+_RPT_LOCK = threading.Lock()
+
+
+def _report_build_quota(per_ip: int = 6, total: int = 60) -> bool:
+    import time as _t
+    try:
+        import protect
+        ip = protect._ip()
+    except Exception:
+        ip = request.remote_addr or "?"
+    now = _t.time()
+    with _RPT_LOCK:
+        for k in list(_RPT_BUILDS):
+            _RPT_BUILDS[k] = [x for x in _RPT_BUILDS[k] if now - x < 3600]
+            if not _RPT_BUILDS[k]:
+                _RPT_BUILDS.pop(k)
+        if len(_RPT_BUILDS.get(ip, [])) >= per_ip or sum(len(v) for v in _RPT_BUILDS.values()) >= total:
+            return False
+        _RPT_BUILDS.setdefault(ip, []).append(now)
+        return True
+
+
 @app.route("/api/stock_report/<code>")
 @members.login_required
 def api_stock_report(code):
@@ -3979,6 +4075,17 @@ def api_stock_report(code):
         import reports
         rep = reports.get_stock_report(code)
         if not rep and request.args.get("build") == "1":
+            # ★ 2026-12-03 資安稽核：產生報告會呼叫外部模型（共用額度）。只接受股票清單裡真的有的代號，
+            # 並限制每個來源每小時 6 份、全站每小時 60 份，避免被拿來大量消耗模型額度
+            try:
+                from stock_universe import get_stock_info_any
+                if not (get_stock_info_any(f"{code}.TW", include_inactive=True)
+                        or get_stock_info_any(f"{code}.TWO", include_inactive=True)):
+                    return jsonify({"ok": False, "error": "找不到這個代號"}), 404
+            except Exception as _e:
+                logger.warning(f"api_stock_report 代號檢查失敗（照常產生）：{_e}")
+            if not _report_build_quota():
+                return jsonify({"ok": False, "error": "產生次數已達上限，請稍後再試"}), 429
             rep = reports.build_stock_report(code)
         if not rep:
             return jsonify({"ok": False, "report": None, "msg": "尚未產生，點『產生 AI 財報整理』即可"})
@@ -5566,6 +5673,15 @@ def set_webhook():
         return jsonify({"error": "url 必填"}), 400
     if not _webhook_url_ok(url):
         return jsonify({"error": "網址不合法：僅接受 HTTPS 且非內部位址的網址"}), 400
+    # ★ 2026-12-03 資安稽核：只允許指回本站（RENDER_EXTERNAL_URL 或 WEBHOOK_ALLOWED_HOSTS 列出的主機），
+    # 避免管理密鑰外洩時，Bot 的所有訊息與 webhook 驗證標頭被轉到別人的網站
+    from urllib.parse import urlsplit as _us
+    _allowed = {h.strip().lower() for h in (os.environ.get("WEBHOOK_ALLOWED_HOSTS") or "").split(",") if h.strip()}
+    _own = (_us(os.environ.get("RENDER_EXTERNAL_URL", "")).hostname or "").lower()
+    if _own:
+        _allowed.add(_own)
+    if _allowed and (_us(url).hostname or "").lower() not in _allowed:
+        return jsonify({"error": "網址不合法：只能指向本站"}), 400
     try:
         from telegram_bot import set_webhook as _sw
         return jsonify({"ok": _sw(f"{url.rstrip('/')}{_TG_WEBHOOK_PATH}", secret_token=_tg_webhook_secret())})

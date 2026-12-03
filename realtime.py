@@ -187,18 +187,30 @@ def _fetch_batch(part: List[str]) -> Dict[str, Dict]:
             _mis_throttle()
             r = _get_session().get(MIS_URL, params={"ex_ch": "|".join(part), "json": "1", "delay": "0",
                                                     "_": int(time.time() * 1000)}, timeout=(4, 10))
-            _mis_health(r.status_code == 200, _t0, r.status_code); _rec = True
             if r.status_code != 200:
+                _mis_health(False, _t0, r.status_code); _rec = True
                 raise RuntimeError(f"HTTP {r.status_code}")
-            for row in r.json().get("msgArray") or []:
+            # ★ 2026-12-03 資料來源稽核：MIS 被限流時常回 HTTP 200 但內容是 HTML（不是 JSON）。原本一拿到 200
+            # 就記「成功」，解析失敗也不再記失敗，健檢一直只顯示黃燈；改成解析成功才算成功
+            try:
+                _js = r.json()
+            except ValueError as _je:
+                raise RuntimeError(f"HTTP 200 但內容不是 JSON（可能被限流）：{type(_je).__name__}") from None
+            if not isinstance(_js, dict):
+                raise RuntimeError(f"HTTP 200 但格式異常：{type(_js).__name__}")
+            for row in _js.get("msgArray") or []:
                 q = parse_mis_row(row)
                 if q:
                     out[q["code"]] = q
+            _mis_health(True, _t0, r.status_code); _rec = True
             _stats["mis_ok"] += 1
             _stats["last_ok_at"] = time.time()
             _stats["mis_consec_fail"] = 0             # 成功即復原
             _stats["mis_breaker_until"] = None
-            _stats["mis_trips"] = 0
+            # 跳閘次數不再一成功就歸零（原本每次冷卻後第一批成功就歸零，整天都是「第 1 次跳閘」，
+            # 5→10→20→30 分鐘的漸進式斷路從沒生效）；距離上次跳閘超過 1 小時才重新計算
+            if _stats.get("mis_trips") and time.time() - (_stats.get("mis_last_trip_at") or 0) > 3600:
+                _stats["mis_trips"] = 0
             return out
         except Exception as e:
             if not _rec:
@@ -213,6 +225,7 @@ def _fetch_batch(part: List[str]) -> Dict[str, Dict]:
         trips = _stats.get("mis_trips", 0)
         cool = min(_MIS_COOLDOWN_SEC * (2 ** trips), _MIS_COOLDOWN_MAX)   # 5→10→20→30 分鐘
         _stats["mis_trips"] = trips + 1
+        _stats["mis_last_trip_at"] = time.time()
         _stats["mis_breaker_until"] = time.time() + cool
         logger.warning(f"realtime: MIS 連續 {_stats['mis_consec_fail']} 批失敗（第 {trips + 1} 次跳閘），暫停 MIS {cool // 60} 分鐘，"
                        f"期間現價改用富果備援（皆無則不判斷，不以舊價替代）")
@@ -255,7 +268,9 @@ def fetch_fugle(code: str) -> Optional[Dict]:
         tm = None
         if j.get("lastUpdated"):
             try:
-                tm = datetime.fromtimestamp(int(j["lastUpdated"]) / 1e6, TZ).strftime("%H:%M:%S")
+                _dt = datetime.fromtimestamp(int(j["lastUpdated"]) / 1e6, TZ)
+                tm = _dt.strftime("%H:%M:%S")
+                d = d or _dt.strftime("%Y-%m-%d")      # 沒帶日期時用最後更新時間推日期（不再留空被當成今天）
             except Exception:
                 tm = None
         _stats["fugle_ok"] += 1
@@ -462,7 +477,8 @@ def fresh_prices(pairs: Iterable[tuple]) -> Dict:
         q = got.get(code)
         if not q or not q.get("price"):
             fq = fetch_fugle(code)
-            if fq and fq.get("date") in (today, None) and fq.get("price"):
+            # 2026-12-03 資料來源稽核：風控現價只收「確定是今天」的備援價；日期不明不採用（原本日期空白會被當成今天）
+            if fq and fq.get("date") == today and fq.get("price"):
                 q = fq
         if not q:
             reasons[code] = "source_missing"

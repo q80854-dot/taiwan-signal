@@ -26,6 +26,22 @@ from config import (
 )
 
 BASE_URL = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
+
+
+class _TokenRedact(logging.Filter):
+    """2026-12-03 稽核：requests 的連線錯誤訊息會帶完整網址（含機器人金鑰），寫進日誌前遮掉。"""
+    def filter(self, record):
+        if TELEGRAM_BOT_TOKEN:
+            try:
+                msg = record.getMessage()
+                if TELEGRAM_BOT_TOKEN in msg:
+                    record.msg, record.args = msg.replace(TELEGRAM_BOT_TOKEN, "***"), ()
+            except Exception:
+                pass
+        return True
+
+
+logger.addFilter(_TokenRedact())
 SUBSCRIBERS_PATH = "instance/subscribers.json"
 
 # ★ 修正：2026-09-29（跨AI覆核發現，經 grep/Read 驗證屬實：state_store.py
@@ -885,7 +901,7 @@ def handle_update(update: Dict) -> Optional[str]:
             f"🔥 A級（85+）強力建議\n"
             f"✅ B級（75+）良好訊號\n"
             f"👀 C級（65+）觀察機會\n\n"
-            f"/fill 代號 價格 — 回報實際成交價（例：/fill 2330 985.5）\n"
+            f"/fill 代號 價格 — 回報實際成交價（站主專用，例：/fill 2330 985.5）\n"
             f"/help — 使用說明\n\n"
             f"<i>{DISCLAIMER}</i>"
         )
@@ -897,19 +913,26 @@ def handle_update(update: Dict) -> Optional[str]:
         # 可以回報實際成交價，用來累積「訊號參考價 vs 實際成交價」的真實滑價
         # 資料（見 state_store.py actual_entry_price/get_slippage_stats() 說明），
         # 而不是像現在只能在 DISCLAIMER 裡誠實承認「不知道滑價多少」。
+        # ★ 2026-12-03 資安稽核（Codex 高嚴重度）：成交價寫在全站共用的訊號紀錄上，原本任何能跟 Bot 對話的人
+        # 都能改寫（還能重複覆蓋）。改為只接受站主本人（TELEGRAM_CHAT_ID）與管理員；代號要完全相同、價格要是有限正數。
+        _admins = {str(a) for a in (_load_subscribers().get("admin") or [])}
+        if chat_id not in _admins:
+            return "這個指令目前只開放站主回報成交價。"
         parts = text.split()
         if len(parts) < 3:
             return "用法：/fill 股票代號 實際成交價\n例如：/fill 2330 985.5\n（會記錄在你目前該檔最新一筆未平倉訊號上，用來幫助未來校正系統的滑價估計）"
-        code_arg = parts[1].strip()
+        code_arg = parts[1].strip().upper().split(".")[0]
         try:
             actual_price = float(parts[2])
         except ValueError:
             return "價格格式錯誤，請輸入數字，例如：/fill 2330 985.5"
-        if actual_price <= 0:
-            return "價格必須大於 0。"
+        import math as _m
+        if not _m.isfinite(actual_price) or actual_price <= 0 or actual_price > 100000:
+            return "價格必須是大於 0 的合理數字。"
         from state_store import store
         pending = store.get_pending_signals()
-        matches = [s for s in pending if s.get("code") == code_arg or str(s.get("ticker", "")).startswith(code_arg)]
+        matches = [s for s in pending if str(s.get("code") or "").upper() == code_arg
+                   or str(s.get("ticker", "")).upper().split(".")[0] == code_arg]
         if not matches:
             return f"找不到代號 {code_arg} 目前有效（未平倉）的訊號，請確認代號是否正確。"
         matches.sort(key=lambda s: s.get("generated_at", ""), reverse=True)
@@ -931,7 +954,7 @@ def handle_update(update: Dict) -> Optional[str]:
             f"美股昨收｜外資動向｜持倉追蹤｜今日計畫\n\n"
             f"📊 16:45 盤後選股報告\n"
             f"今日大盤｜法人動向｜選股訊號｜明日計畫\n\n"
-            f"💡 <b>/fill 代號 價格</b>\n"
+            f"💡 <b>/fill 代號 價格</b>（站主專用）\n"
             f"收到訊號後，如果你有實際下單，可以回報實際成交價（例：/fill 2330 985.5），"
             f"幫助我們累積真實滑價資料，未來讓績效統計更貼近你的實際結果。\n\n"
             f"<i>{DISCLAIMER}</i>"

@@ -56,6 +56,14 @@ def _is_json(r) -> bool:
         return False
 
 
+def _bad_content(url: str, why: str):
+    try:
+        import source_health
+        source_health.mark_bad_content(url, why)
+    except Exception:
+        pass
+
+
 def get(url: str, **kw):
     """同 requests.get；證交所主站失敗時改用備用主機。兩邊都失敗時丟出最後一個例外或回最後一個回應。"""
     alt = alt_url(url)
@@ -67,10 +75,14 @@ def get(url: str, **kw):
             if r.status_code == 200 and _is_json(r):
                 return r
             why = f"HTTP {r.status_code}" if r.status_code != 200 else "回應不是 JSON"
+            if r.status_code == 200:
+                _bad_content(url, "HTTP 200 但回應不是 JSON（可能被限流）")
         except Exception as e:
             why = f"{type(e).__name__} {str(e)[:80]}"
         mark_down(why)
     r2 = requests.get(alt, **kw)
+    if r2.status_code == 200 and not _is_json(r2):
+        _bad_content(alt, "HTTP 200 但回應不是 JSON（可能被限流）")
     _alt_used["n"] += 1
     _alt_used["last"] = time.time()
     return r2

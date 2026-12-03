@@ -196,6 +196,21 @@ def record(url, ok, ms, code=None, err=None):
             h["last_err"] = (str(err)[:160] if err else (f"HTTP {code}" if code else "連線失敗"))
 
 
+def mark_bad_content(url, err):
+    """★ 2026-12-03 資料來源稽核：HTTP 200 但內容不能用（例如被限流時回 HTML 而不是 JSON）。
+    requests.get 包裝只看狀態碼，已把這次記成「成功」；這裡把同一主機最後一筆成功改記為失敗，
+    讓健檢能如實轉黃／轉紅，而不是一直顯示正常。"""
+    host = _host_of(url)
+    with _LOCK:
+        h = _hosts.get(host)
+        if not h or not h["ring"]:
+            return
+        if h["ring"][-1] == 1 and not (h["lim"] and h["lim"][-1]):
+            h["ring"][-1] = 0
+        h["last_err"] = str(err)[:160]
+        h["last_code"] = 200
+
+
 def _state(ring, last_ok, lim=None):
     n = len(ring)
     if n == 0:

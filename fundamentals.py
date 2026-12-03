@@ -296,6 +296,22 @@ def fetch_monthly_revenue_map(force: bool = False) -> Dict[str, Dict]:
             failed_sides.append(name)
             merged.update({k: v for k, v in old.items() if v.get("source") in srcs})
     exp = expected_revenue_period()
+    # ★ 2026-12-03 資料來源稽核：冷啟動時只有一邊失敗（例如櫃買連不上），舊快取裡也沒有那一邊的資料 →
+    # 原本 MOPS 備援只在「兩邊都失敗」才啟動，上櫃股整批變成「無資料」而被放行。改為失敗那一邊單獨向 MOPS 補。
+    if merged and failed_sides:
+        _side_src = {"上市": ("twse_openapi", "mops_sii"), "上櫃": ("tpex_openapi", "mops_otc")}
+        _need = [n for n in failed_sides if not any(v.get("source") in _side_src[n] for v in merged.values())]
+        if _need:
+            _want = {"mops_sii" if n == "上市" else "mops_otc" for n in _need}
+            _add = 0
+            for per in (exp, _prev_period(exp)):
+                for code, row in _fetch_mops_period(per).items():
+                    if row.get("source") in _want and code not in merged and \
+                            (row.get("yoy_pct") is not None or row.get("revenue") is not None):
+                        merged[code] = row
+                        _add += 1
+            if _add:
+                logger.warning(f"月營收：{'、'.join(_need)} OpenAPI 失敗且無舊資料，改由 MOPS 補上 {_add} 檔")
     if not merged:
         for per in (exp, _prev_period(exp)):
             for code, row in _fetch_mops_period(per).items():

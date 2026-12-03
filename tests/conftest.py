@@ -17,6 +17,9 @@ def _reset_protect():
         protect.clear_cache(); protect._rate.clear(); protect._heavy_rate.clear(); protect._denies.clear(); protect._banned.clear()
     except Exception:
         pass
+    _app = sys.modules.get("app")              # 公開 API 共用結果（2026-12-03 稽核）：測試間不共用
+    if _app is not None and hasattr(_app, "_RESP_CACHE"):
+        _app._RESP_CACHE.clear()
     yield
 
 

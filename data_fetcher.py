@@ -178,10 +178,51 @@ def _cache_set(key, data):
 def _cache_clear(key):
     _cache.pop(key, None)
 
+# ★ 2026-12-03 速度稽核：同一份資料過期時，原本每個同時進來的請求都各自去抓外部 API（一波好幾個請求一起卡
+# 十幾秒）。_sf_lock(key) 讓同一份資料同一時間只有一個在抓，其他請求等它抓完直接讀快取。
+_sf_locks: Dict[str, threading.Lock] = {}
+_sf_guard = threading.Lock()
+
+
+def _sf_lock(key: str) -> threading.Lock:
+    with _sf_guard:
+        lk = _sf_locks.get(key)
+        if lk is None:
+            lk = _sf_locks[key] = threading.Lock()
+        return lk
+
+
+class _sf_hold:
+    """有上限的等待：拿不到鎖超過 timeout 秒（前一個抓取卡住）就不再等，自己抓一次（原本的行為），
+    不讓所有請求無限期排在一個卡住的抓取後面。"""
+    def __init__(self, key: str, timeout: float = 45.0):
+        self._lk, self._t, self._held = _sf_lock(key), timeout, False
+
+    def __enter__(self):
+        self._held = self._lk.acquire(timeout=self._t)
+        if not self._held:
+            logger.warning(f"single-flight 等待逾時 {self._t:.0f} 秒，改為自行抓取")
+        return self._held
+
+    def __exit__(self, *exc):
+        if self._held:
+            self._lk.release()
+        return False
+
+
+def _offhours_tpe() -> bool:
+    """週末或台北 22:00～07:30（與 app._offhours_skip 同一定義）。"""
+    now = datetime.now(timezone(timedelta(hours=8)))
+    return now.weekday() >= 5 or now.hour >= 22 or (now.hour * 60 + now.minute) < 7 * 60 + 30
+
+
 def _cache_clear_all():
     """在每次全市場掃描開始前呼叫，避免記憶體內快取跨多次掃描無限累積。"""
     n = len(_cache)
+    # 首頁加權指數走勢（純顯示、逐月抓最多 24 個請求）不參與掃描，保留下來，免得每次掃描開始後首頁冷抓十幾秒
+    keep = {k: v for k, v in list(_cache.items()) if str(k).startswith("twse_index_ohlc_")}
     _cache.clear()
+    _cache.update(keep)
     # ★ 新增：2026-09-18——單獨清空 _cache 字典本身省下的記憶體有限（字典
     # 上限只有 400 筆），真正的風險是掃描期間大量 yfinance/pandas DataFrame
     # 物件產生的 CPython 記憶體碎片化（詳見 app.py job_pre_scan_restart() 的
@@ -220,6 +261,19 @@ def _fetch_twii() -> Optional[Dict]:
         if r.status_code == 200:
             d    = r.json()
             rows = d.get("data", [])
+            if rows and len(rows) == 1:
+                # 每月第一個交易日當月只有一列、沒有昨收：補抓上個月最後一天當昨收（原本這天這條路徑一定失敗）
+                try:
+                    _first = (datetime.now(timezone.utc) + timedelta(hours=8)).replace(day=1)
+                    _pm = (_first - timedelta(days=1)).strftime("%Y%m01")
+                    _rp = twse_http.get(f"https://www.twse.com.tw/indicesReport/MI_5MINS_HIST?response=json&date={_pm}",
+                                        headers=HEADERS, timeout=10)
+                    if _rp.status_code == 200:
+                        _prow = (_rp.json().get("data") or [])
+                        if _prow:
+                            rows = [_prow[-1]] + rows
+                except Exception as _e:
+                    logger.warning(f"TWII TWSE method1 補上月：{_e}")
             if rows and len(rows) >= 2:
                 last  = rows[-1];   prev = rows[-2]
                 p  = float(str(last[-1]).replace(",", ""))
@@ -258,8 +312,10 @@ def _fetch_twii() -> Optional[Dict]:
     if YFINANCE_OK:
         for period in ["3mo", "6mo", "1y"]:
             try:
-                ticker = yf.Ticker("^TWII")
-                h = ticker.history(period=period, interval="1d")
+                # 2026-12-03 資料來源稽核：改走有熔斷與健康紀錄的 _yf_history（原本直接呼叫，Yahoo 掛掉時每次都卡）
+                h = _yf_history("^TWII", period=period, interval="1d")
+                if h is None and yahoo_circuit_open():
+                    break
                 if h is not None and not h.empty and len(h) >= 2:
                     close_col = h["Close"]
                     p  = float(close_col.iloc[-1])
@@ -313,6 +369,13 @@ def twse_index_history(months: int = 12) -> list:
     ck = f"twse_index_ohlc_{months}"
     if c := _cache_get(ck, 1800):
         return c
+    with _sf_hold(ck):      # 同一個月數同時只抓一次（逐月抓、最多 24 個請求）
+        if c := _cache_get(ck, 1800):
+            return c
+        return _twse_index_history_build(months, ck)
+
+
+def _twse_index_history_build(months: int, ck: str) -> list:
     pts = _twse_index_daily_ohlc(months, pause=0.25)
     # ★ 2026-12-02（第三方複測：一年走勢少了整個 4 月，03/30 直接接 05/04）：逐月抓取某月失敗會被默默跳過。
     # 只在「顯示用」這條路徑補抓缺的月份（大盤多空判斷用的 _twse_index_daily_ohlc 不動，避免改變策略輸入）；
@@ -562,8 +625,9 @@ def _fetch_tpex() -> Optional[Dict]:
             row = items[0]
             p = float(str(row[1]).replace(",", "")) if len(row) > 1 else 0
             if 50 < p < 5000:
-                return {"price": round(p, 2), "prev": round(p, 2),
-                        "chg": 0, "chg_pt": 0, "source": source}
+                # 這個備援只有收盤點位、沒有昨收：漲跌留空（原本填 0，畫面看起來像平盤；2026-12-03 資料來源稽核）
+                return {"price": round(p, 2), "prev": None,
+                        "chg": None, "chg_pt": None, "source": source}
         return None
 
     try:
@@ -853,7 +917,8 @@ def fetch_market_index() -> Dict:
     # source=="error" 的字典，讓 fail 狀態可見（fail-closed 精神：寧可顯示
     # 明確錯誤，不要靜默消失）。
     tpex = _fetch_tpex()
-    result["tpex"] = tpex if tpex else {"price": 0, "prev": 0, "chg": 0, "chg_pt": 0, "source": "error"}
+    # 2026-12-03：取不到時點位與漲跌留空（原本填 0，畫面會顯示「櫃買指數 0.00、0.00%」）
+    result["tpex"] = tpex if tpex else {"price": None, "prev": None, "chg": None, "chg_pt": None, "source": "error"}
 
     # 3. VIX（強制重新抓）
     _cache_clear("idx_vix")
@@ -2084,7 +2149,8 @@ def fetch_margin_change() -> Dict:
             logger.warning(f"margin_change: 最近 4 個平日都沒有可用資料（{last_reason}）")
             return _cache_set("margin_change_fail", _margin_fail(last_reason))
         prev_bal, today_bal, date_str = parsed
-        chg_pct = round((today_bal - prev_bal) / prev_bal * 100, 2) if prev_bal else 0
+        # 前日餘額為 0＝資料缺漏，不是「沒變動」：留空（風控與情緒分數對空值的處理與原本的 0 相同，只是畫面不再顯示 0%）
+        chg_pct = round((today_bal - prev_bal) / prev_bal * 100, 2) if prev_bal else None
         # 順手把每天的餘額存進 meta（供 /api/diagnostics 等處查閱連續趨勢用），
         # 但 chg_pct 本身已經不依賴這份歷史——見上面 _parse_margin_balance_response
         # 的說明，單一天的回應就同時有前日/今日兩個數字，不怕重啟後歸零。
@@ -2178,8 +2244,20 @@ def backfill_margin_history(days_back: int = 400, progress_cb=None) -> Dict:
 # ════════════════════════════════════════════════
 # 市場總覽
 # ════════════════════════════════════════════════
+def _overview_ttl() -> int:
+    # 非交易時段（週末、22:00～07:30）背景預熱 30 分鐘才跑一次，快取也放寬到 30 分鐘，免得網頁請求自己冷抓；
+    # 掃描開始前會清空快取（scanner._cache_clear_all），掃描用的永遠是當下重抓的值，不受影響。
+    return 1800 if _offhours_tpe() else 300
+
+
 def fetch_market_overview() -> Dict:
-    if c := _cache_get("market_overview", 300): return c
+    if c := _cache_get("market_overview", _overview_ttl()): return c
+    with _sf_hold("market_overview"):
+        if c := _cache_get("market_overview", _overview_ttl()): return c
+        return _fetch_market_overview_uncached()
+
+
+def _fetch_market_overview_uncached() -> Dict:
     overview = {"fetched_at": datetime.now(timezone.utc).isoformat()}
     overview["index"]         = fetch_market_index()
     overview["foreign"]       = fetch_foreign_total_flow()

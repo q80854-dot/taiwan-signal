@@ -192,11 +192,33 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
     return out
 
 
+_build_lock = threading.Lock()
+
+
 def get_flags(force: bool = False) -> Dict:
-    """15 分鐘記憶體快取；整批失敗時沿用舊資料（不回空，避免誤放行）。"""
+    """15 分鐘記憶體快取；整批失敗時沿用舊資料（不回空，避免誤放行）。
+    ★ 2026-12-03 速度稽核：過期時同一時間只讓一個請求去抓 10 個官方來源（原本多個請求同時各抓一輪，
+    一波卡 30 秒以上、還把 TPEx 打到斷線）；別的請求在有舊資料時先用舊資料，沒有才排隊等同一次結果。"""
     with _lock:
         if not force and _cache["v"] and time.time() - _cache["ts"] < _TTL:
             return _cache["v"]
+        # 舊資料只在 1 小時內可直接沿用（掃描剔除處置／注意股靠它；太舊就排隊等這一輪結果，不拿前一晚的名單）
+        stale = _cache["v"] if time.time() - _cache["ts"] < 3600 else None
+    if stale and not force:
+        if not _build_lock.acquire(blocking=False):
+            return stale
+    else:
+        _build_lock.acquire()
+    try:
+        with _lock:     # 等鎖期間別人可能已經更新好了
+            if not force and _cache["v"] and time.time() - _cache["ts"] < _TTL:
+                return _cache["v"]
+        return _get_flags_build()
+    finally:
+        _build_lock.release()
+
+
+def _get_flags_build() -> Dict:
     try:
         v = build_flags()
         n_ok = 10 - len(v["errors"])

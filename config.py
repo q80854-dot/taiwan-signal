@@ -355,7 +355,11 @@ def is_earnings_season(dt=None):
     """回傳 dt（預設現在）是否落在上述任一財報申報截止日前 EARNINGS_SEASON_LOOKBACK_DAYS
     天內（含截止日當天）。回傳 {"in_season": bool, "deadline": "MM/DD"|None, "days_left": int|None}。
     只依賴固定日期計算，不需要任何外部資料源，年年適用、不會因為上游API失效而悄悄失效。"""
-    dt = dt or datetime.now()
+    # 2026-12-03 稽核：預設改用台北時間。主機是 UTC，06:00 盤前掃描在 UTC 仍是前一天，
+    # 財報密集期的第一天／最後一天會差一天（法定截止日以台灣日期為準）。門檻與天數都沒改。
+    if dt is None:
+        from zoneinfo import ZoneInfo
+        dt = datetime.now(ZoneInfo("Asia/Taipei"))
     today = dt.date()
     for month, day in EARNINGS_SEASON_DEADLINES:
         deadline = datetime(dt.year, month, day).date()
