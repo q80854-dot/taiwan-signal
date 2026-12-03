@@ -1913,6 +1913,36 @@ def _today_final_status(store) -> dict:
         return {"state": "unknown"}
 
 
+
+def _market_for_display(market):
+    """2026-12-03（資管稽核 P0）：給畫面用的大盤資料副本，不改內部物件（內部的 source=error 仍供
+    「資料錯誤 → 停止產生新訊號」的保護判斷使用）。
+    ① 加權指數所有來源都失敗時，內部用 0 佔位；畫面改為 None，顯示「—」而不是「0.00／+0.00%」。
+    ② 情緒分數的輸入缺值時（計算時以中性處理），列出缺了哪幾項，畫面註明，不讓分數看起來是完整資料算的。
+       （分數本身的算法屬選股流程的一部分，未經核准不改。）"""
+    try:
+        if not isinstance(market, dict):
+            return market
+        m = dict(market)
+        ix = dict(m.get("index") or {})
+        tw = ix.get("twii") or {}
+        if tw.get("source") == "error":
+            ix["twii"] = dict(tw, price=None, prev=None, chg=None, chg_pt=None)
+        m["index"] = ix
+        miss = []
+        if tw.get("source") == "error" or tw.get("chg") is None:
+            miss.append("加權指數漲跌")
+        if (ix.get("vix") or {}).get("price") is None:
+            miss.append("VIX")
+        if (m.get("foreign") or {}).get("net_buy_twd") is None:
+            miss.append("外資買賣超")
+        if (m.get("margin") or {}).get("chg_pct") is None:
+            miss.append("融資餘額變化")
+        m["sentiment_missing"] = miss
+        return m
+    except Exception:
+        return market
+
 @app.route("/api/state")
 def api_state():
     _t_req = _time.time()
@@ -1967,7 +1997,7 @@ def api_state():
             "signal_count":   scan_st["signal_count"],
             "last_scan_time": scan_st["last_scan_at"],
             "active_signals": active,
-            "market_overview":market,
+            "market_overview":_market_for_display(market),
             "market_session": session,
             "win_rate":       perf,
             "system_status":  sys_stat,
