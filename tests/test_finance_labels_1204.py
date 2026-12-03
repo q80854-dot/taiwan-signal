@@ -114,3 +114,10 @@ def test_report_live_sections_carry_their_own_dates():
 def test_margin_change_shows_its_date():
     """財經 #17：上市融資金額日增減標出資料日期（兩處）。"""
     assert HTML.count("上市融資金額日增減${(mo.margin||{}).date?'（'+v5E(x6Md(mo.margin.date))+'）':''}") == 2
+
+
+def test_tablet_overview_no_orphan_cards_and_logout_label_not_cut():
+    """設計觀察員 #28／#1：平板總覽落單卡片改滿版；登出鈕名字放獨立 span，平板只顯示「登出」。"""
+    assert "@media(min-width:761px) and (max-width:1100px){#v4o>.o-c4:not(:has(+ .o-c4)):not(.o-c4 + .o-c4)" in HTML
+    assert "html:not(.force-mobile) #login-btn .lb-nm{display:none}" in HTML
+    assert "nm.className='lb-nm';nm.textContent='　'+String(_me.user.name||'').slice(0,8)" in HTML

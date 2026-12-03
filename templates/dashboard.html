@@ -1088,7 +1088,7 @@ html.force-mobile .wl-cards{display:block}html.force-mobile .wl-tblw{display:non
 #mnotif:not([hidden]){display:block}
 @media(min-width:641px){html:not(.force-mobile) .top-r .srch-btn{display:none!important}}
 /* 互動觀察員 #5：平板直式（641–900）站主多一顆「立即掃描」會被擠出畫面——收起盤況膠囊（總覽頁有盤況），登出鈕縮短 */
-@media(min-width:641px) and (max-width:900px){html:not(.force-mobile) .top .mkt-pill{display:none!important}html:not(.force-mobile) #login-btn{max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}   /* 寬螢幕已有搜尋框，放大鏡按鈕重複（把位子讓給搜尋框） */   /* 2026-12-03 互動觀察員 #8：到價提醒鈴在平板／桌機也要看得到（原本跟著 .acct 一起被藏） */
+@media(min-width:641px) and (max-width:900px){html:not(.force-mobile) .top .mkt-pill{display:none!important}html:not(.force-mobile) #login-btn{max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}html:not(.force-mobile) #login-btn .lb-nm{display:none}}   /* 寬螢幕已有搜尋框，放大鏡按鈕重複（把位子讓給搜尋框） */   /* 2026-12-03 互動觀察員 #8：到價提醒鈴在平板／桌機也要看得到（原本跟著 .acct 一起被藏） */
 .acct{position:relative}
 .acct-btn,.srch-btn{width:36px;height:36px;border-radius:50%;border:1px solid var(--line2);background:var(--s1);color:var(--ink);font:inherit;font-weight:700;font-size:14px;cursor:pointer;align-items:center;justify-content:center;padding:0}
 .acct-btn{background:var(--navy);color:#fff;border-color:var(--navy)}
@@ -2325,6 +2325,8 @@ html[data-theme] .v4i-pane[data-pane=kl]+.v4i-pane{margin-top:16px}
 .o-c4{grid-column:span 4}.o-c8{grid-column:span 8}.o-c12{grid-column:span 12}
 @media(max-width:1100px){.o-c4{grid-column:span 6}.o-c8{grid-column:span 12}}
 @media(max-width:760px){.o-c4,.o-c8{grid-column:span 12}}
+/* 2026-12-04 設計觀察員 #28：總覽在平板寬度，前後都不是四欄卡的單張卡、以及連續三張的第三張，改為滿版 */
+@media(min-width:761px) and (max-width:1100px){#v4o>.o-c4:not(:has(+ .o-c4)):not(.o-c4 + .o-c4),#v4o>.o-c4+.o-c4+.o-c4:not(:has(+ .o-c4)){grid-column:span 12}}
 .o-card{background:var(--s1);border-radius:20px;box-shadow:var(--card-sh);display:flex;flex-direction:column;min-width:0;color:var(--ink)}
 .o-ch{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:20px 22px 0}
 .o-ch h2{margin:0;font:600 15px/22px var(--sans)}
@@ -7689,7 +7691,9 @@ async function _loadMeImpl(force){
     if(_meKey!==null&&k!==_meKey){clearPrivateState();_meKey=k;location.reload();return _me;}_meKey=k;}
   else if(_meKey!==null)clearPrivateState();   /* 查不到身分：先把私人資料從畫面拿掉，等下次確認 */
   const b=document.getElementById('login-btn');
-  if(b){b.hidden=!_me.login_enabled;b.textContent=_me.user?('登出　'+String(_me.user.name||'').slice(0,8)):'Google 登入';}
+  /* 2026-12-04 設計觀察員 #1／#28：平板寬度按鈕只有 96px，名字被從中間切掉（「試用會」）；名字放獨立 span，平板只留「登出」 */
+  if(b){b.hidden=!_me.login_enabled;b.textContent=_me.user?'登出':'Google 登入';
+    if(_me.user){const nm=document.createElement('span');nm.className='lb-nm';nm.textContent='　'+String(_me.user.name||'').slice(0,8);b.appendChild(nm);}}
   loginWall();applyRoleUI();renderAcct();try{sb9User();}catch(e){}
   try{MyNotif.start();}catch(e){}   // 會員站內到價通知輪詢
   const q=new URLSearchParams(location.search).get('login');
