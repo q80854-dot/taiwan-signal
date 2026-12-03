@@ -199,3 +199,8 @@ def test_signal_mini_chart_tags_are_html_and_spaced():
     assert "if(tg[i].yy-tg[i-1].yy<16)tg[i].yy=tg[i-1].yy+16" in HTML
     assert 'aria-label="${v5E(s.name)} 近 ${N} 日 K 線與進出場價位">${svg}</svg>${tags}</div>' in HTML
     assert 'text-anchor="end" style="font:500 11px var(--mono);fill:${c}">${t} · ${v5F(v)}</text>' not in HTML
+
+
+def test_watchlist_warn_uses_text_glyph():
+    """設計觀察員 #12：自選股警示框不用彩色表情符號，改文字樣式 ⚠（U+FE0E）。"""
+    assert "<b>⚠︎ 警示中（${it.length} 檔）</b>" in HTML
