@@ -351,8 +351,29 @@ def test_prior_rows_marked_before_reuse(monkeypatch):
 def test_legacy_zero_volume_with_trade_is_unknown():
     import stock_universe as su
     p = {"fetched_at": 0, "stocks": [{"code": "1", "change_pct": 1.0, "volume_lots": 0},
+                                     {"code": "4", "change_pct": 1.0, "volume_lots": 0.0},   # 官方零股成交 400 股→0.0 張：已知量
                                      {"code": "2", "change_pct": None, "volume_lots": 0, "no_trade_today": True},
                                      {"code": "3", "change_pct": 1.0, "volume_lots": 5}]}
     su._mark_intraday_base(p)
-    a, b, c = p["stocks"]
+    a, d, b, c = p["stocks"]
     assert a.get("volume_unknown") is True and "volume_unknown" not in b and "volume_unknown" not in c
+    assert "volume_unknown" not in d
+
+
+def test_snapshot_missing_price_and_volume_keeps_traded_base(monkeypatch):
+    """收盤快照對已成交的股票回傳缺價缺量：不可改成「今日無成交」，保留底表（Codex 第 7 輪）。"""
+    import datetime as _dt
+    import types
+    import stock_universe as su
+    import realtime
+    tz = _dt.timezone(_dt.timedelta(hours=8))
+    ts = lambda h, m: _dt.datetime(2026, 12, 3, h, m, tzinfo=tz).timestamp()
+    base = [{"code": "2330", "market": "TSE", "quote_date": "2026-12-03", "close": 500.0, "change_pct": 1.0,
+             "volume_lots": 800, "intraday_base": True, "base_at": ts(13, 32)}]
+    monkeypatch.setattr(su, "build_full_universe", lambda *a, **k: [dict(x) for x in base])
+    monkeypatch.setattr(su, "_get_live_snapshot", lambda: {"at": ts(13, 36), "secs": 60,
+                        "quotes": {"2330": [None, 495.0, None, None, "2026-12-03"]}})
+    monkeypatch.setattr(realtime, "now_tpe", lambda: _dt.datetime(2026, 12, 3, 13, 40, tzinfo=tz))
+    monkeypatch.setattr(su, "time", types.SimpleNamespace(time=lambda: ts(13, 40)))
+    r = su.build_live_universe()[0]
+    assert r["close"] == 500.0 and r["volume_lots"] == 800 and not r.get("no_trade_today")

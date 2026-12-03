@@ -904,9 +904,12 @@ def _mark_intraday_base(payload):
                     if r.get("quote_date") == day and not r.get("intraday_base") and not r.get("live"):
                         r["intraday_base"] = True
                         r["base_at"] = float(fa)      # 寫入時間（晚於取樣）；收盤快照不受此限，見 build_live_universe
-        # 舊版 MIS 備援把未知成交量存成 0：今天有成交價（有漲跌幅）卻 0 張不可能，標為成交量未知（Codex 第 6 輪）
+        # 舊版 MIS 備援把未知成交量存成 0：有成交價（有漲跌幅）卻 0 張，標為成交量未知（Codex 第 6 輪）。
+        # 只認 MIS 列：MIS 解析寫整數 0；官方日行情解析寫浮點（round(股數/1000, 0)），不足 1 張的零股成交會是 0.0，
+        # 那是官方已知的量，不可改成未知（Codex 第 7 輪）
         for r in payload.get("stocks") or []:
-            if (r.get("volume_lots") == 0 and r.get("change_pct") is not None and not r.get("volume_unknown")
+            if (type(r.get("volume_lots")) is int and r.get("volume_lots") == 0
+                    and r.get("change_pct") is not None and not r.get("volume_unknown")
                     and not (r.get("no_trade_today") or r.get("price_is_ref") or r.get("no_trade_date"))):
                 r["volume_unknown"] = True
         payload["_ib_marked"] = True
@@ -1344,6 +1347,10 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
             out.append(s)
             continue
         price, prev, vol = q[0], q[1], q[2]
+        if not price and vol is None and (s.get("quote_date") or "") >= today and not _ref and s.get("change_pct") is not None:
+            # 快照這一筆缺價又缺量（MIS 的 None＝未知），底表已有今天的成交：不能據此判為「今日無成交」，保留底表（Codex 第 7 輪）
+            out.append(s)
+            continue
         if not price and (vol or 0) > 0:
             # MIS 這一盤缺成交價但當日已有成交量：不能說「尚無成交」，也沒有可用價格（Codex #291 第 14、15 輪）
             # 日期換成今天、量照實，價格與漲跌留空（不沿用舊日漲跌，也不把它算進今天的廣度；第 17 輪）

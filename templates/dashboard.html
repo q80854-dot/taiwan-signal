@@ -9769,7 +9769,7 @@ function v3DrawChart(){
      區間起點有缺口時也留白，報酬基準落在缺口時改標實際起算日 */
   const _all=(_v3Hist&&_v3Hist.series)||pts,_iso=v3MonthsBack(pts[pts.length-1].d,_v3Rng),_T=d=>Date.parse(String(d).slice(0,10)+'T00:00:00Z');
   let _bi=-1;for(let k=_all.length-1;k>=0;k--){if(_all[k].d<=_iso){_bi=k;break;}}
-  const _lm=pts[pts.length-1].d.slice(0,7),_miss=((_v3Hist&&_v3Hist.missing_months)||[]).filter(m=>m>=_iso.slice(0,7)&&m<=_lm).sort();
+  const _lm=pts[pts.length-1].d.slice(0,7),_missAll=((_v3Hist&&_v3Hist.missing_months)||[]).filter(m=>m>=_iso.slice(0,7)).sort(),_miss=_missAll.filter(m=>m<=_lm);   /* 圖上只畫到最後一筆；來源說明列出全部缺月（含最後一筆之後；Codex 第 7 輪） */
   const _T0=(_bi>=0||_miss.some(m=>m<=pts[0].d.slice(0,7)))?Math.min(_T(_iso),_T(pts[0].d)):_T(pts[0].d),_T1=_T(pts[pts.length-1].d),_span=Math.max(1,_T1-_T0);
   const _fx=d=>Math.max(0,Math.min(1,(_T(d)-_T0)/_span));
   const _lo0=Math.min(...vals),_rg0=(Math.max(...vals)-_lo0)||1;
@@ -9803,7 +9803,7 @@ function v3DrawChart(){
   const lastp=pts[pts.length-1].c,first=_bp.c,rc=(lastp-first)/first*100;
   const _lab=(_bi>=0&&!_bGap)?({1:'近 1 個月',3:'近 3 個月',6:'近 6 個月',12:'近 12 個月'})[_v3Rng]:`${String(_bp.d).slice(0,10).replace(/-/g,'/')} 起（${_bGap?'區間起點缺資料':'資料不足 '+_v3Rng+' 個月'}）`;
   const rcEl=document.getElementById('v3c-range-chg');if(rcEl)rcEl.innerHTML=`${_lab} <span class="${v3Cls(rc)}">${v3Sgn(rc)}%</span> · 收盤 ${v3Fmt(lastp)}`;
-  if(src)src.textContent=`資料：${_v3Hist.source||'TWSE'}，${pts[0].d} ～ ${pts[pts.length-1].d} 共 ${pts.length} 個交易日${_miss.length?`；${_miss.join('、')} 官方資料暫時查不到，圖上斷開不補值`:(_segs.length>1?'；圖上斷開處為缺資料期間，不補值':'')}`;
+  if(src)src.textContent=`資料：${_v3Hist.source||'TWSE'}，${pts[0].d} ～ ${pts[pts.length-1].d} 共 ${pts.length} 個交易日${_missAll.length?`；${_missAll.join('、')} 官方資料暫時查不到，圖上斷開不補值`:(_segs.length>1?'；圖上斷開處為缺資料期間，不補值':'')}`;
   const band=plot.querySelector('.v3-band'),cross=plot.querySelector('.v3-cross'),dot=plot.querySelector('.v3-dot'),tip=plot.querySelector('.v3-tip');
   const show=e=>{const r=plot.getBoundingClientRect();const cx=(e.touches?e.touches[0].clientX:e.clientX)-r.left;
     const fr=cx/r.width;let i=0,bd=9;for(let k=0;k<pts.length;k++){const dd=Math.abs(xy[k][0]/W-fr);if(dd<bd){bd=dd;i=k;}}const x=xy[i][0]/W*r.width,y=xy[i][1]/H*r.height;
