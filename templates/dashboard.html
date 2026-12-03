@@ -5350,7 +5350,7 @@ function renderInstrument(d){
       :`<div class="panel card"><div class="panel-body"><div class="empty">查無 ${safe(d.code)}——上市、上櫃與 ETF 清單中都沒有這個代號（可能是代號輸入錯誤，或該股票已下市）</div></div></div>`;
   }else{
     html+=`<div class="hero-row" style="grid-template-columns:repeat(5,1fr)">
-      <div class="kpi" style="border-left:none"><div class="kpi-label">${safe(info.name)}（${safe(info.code)}）</div><div class="kpi-val">${safeN(info.close,2)}</div><div class="kpi-sub" style="color:${clr(info.change_pct)}">${info.change_pct!==undefined&&info.change_pct!==null?(info.change_pct>0?'+':'')+info.change_pct+'%':'—'}</div></div>
+      <div class="kpi" style="border-left:none"><div class="kpi-label">${safe(info.name)}${info.code?'（'+safe(info.code)+'）':''}</div><div class="kpi-val">${safeN(info.close,2)}</div><div class="kpi-sub" style="color:${clr(info.change_pct)}">${info.change_pct!==undefined&&info.change_pct!==null?(info.change_pct>0?'+':'')+info.change_pct+'%':'—'}</div></div>
       <div class="kpi"><div class="kpi-label">產業</div><div class="kpi-val" style="font-size:14px">${safe(info.sector)}</div></div>
       <div class="kpi"><div class="kpi-label">規模</div><div class="kpi-val" style="font-size:14px">${safe(info.size_cat)}</div></div>
       <div class="kpi"><div class="kpi-label">市場</div><div class="kpi-val" style="font-size:14px">${(d.ticker||'').includes('.TWO')?'上櫃':'上市'}</div></div>
@@ -7578,7 +7578,7 @@ function renderWatchlistPage(){
       </div>`;
     }
     return `<div class="sig-card" style="border-left-color:var(--line2)">
-      <div class="sig-head"><div><span class="sig-name">${safe(w.name)}（${safe(w.code)}）</span></div>${wlStar(w.ticker)}</div>
+      <div class="sig-head"><div><span class="sig-name">${safe(w.name)}${w.code?'（'+safe(w.code)+'）':''}</span></div>${wlStar(w.ticker)}</div>
       <div style="font-size:11px;color:var(--t3)">目前無有效訊號　加入時間：${toTaipeiStr(w.added_at)||'—'}</div>
     </div>`;
   }).join('');
@@ -9710,7 +9710,7 @@ function posCard(p,closed){
       <div class="now" style="left:${p.progress*100}%"></div></div>`;
   }
   const big=closed?`<div class="pos-r" style="color:${(p.pnl_pct||0)>=0?'var(--up)':'var(--down)'}">${rr(p.pnl_pct,1)}%</div>`:`<div class="pos-r" style="color:${rc}">${rr(rn,2)}<span style="font-size:15px">R</span></div>`;
-  return `<div class="pos"><div class="pos-h"><div><span class="sig-name" style="cursor:pointer" onclick="goToInstrument('${jsA(p.ticker)}')">${escH(p.name||'')}（${escH(p.code||'')}）</span><span class="sig-badge ${p.direction}" style="margin-left:9px;color:#fff;background:${c}">${buy?'做多':'做空'}</span>${closed&&res?`<span class="chip ${p.result==='sl'?'':'fine'}" style="margin-left:9px;margin-bottom:0">${res}</span>`:''}</div>${big}</div>
+  return `<div class="pos"><div class="pos-h"><div><span class="sig-name" style="cursor:pointer" onclick="goToInstrument('${jsA(p.ticker)}')">${escH(p.name||'')}${p.code?'（'+escH(p.code)+'）':''}</span><span class="sig-badge ${p.direction}" style="margin-left:9px;color:#fff;background:${c}">${buy?'做多':'做空'}</span>${closed&&res?`<span class="chip ${p.result==='sl'?'':'fine'}" style="margin-left:9px;margin-bottom:0">${res}</span>`:''}</div>${big}</div>
     ${closed?'':ruler}
     <div class="pos-stats"><div>持有<b>${safe(p.days_held,0)} 個交易日</b></div><div>現價<b>${safeN(p.last,2)}</b></div>
       <div>離停損<b>${p.cushion_pct!==undefined&&p.cushion_pct!==null?safeN(p.cushion_pct,1)+'%':'—'}</b></div>
@@ -9785,7 +9785,7 @@ async function fetchAutopsy(){
     if(!d.cases.length){el.innerHTML=h+'<div class="empty"><div class="empty-label">停損解剖</div>近期沒有停損紀錄</div>';return;}
     h+=`<div class="sec-label" style="margin-top:0"><div class="bar"></div><div class="tx">被洗出去的原因</div></div><div class="panel card"><div class="panel-body bars">${tc.map(([k,v])=>`<div class="r"><span>${k}</span><div class="t"><i style="width:${v/mx*100}%"></i></div><b>${v}</b></div>`).join('')}</div></div>
       <div class="sec-label"><div class="bar"></div><div class="tx">逐筆解剖</div></div>`;
-    h+=d.cases.map(c=>`<div class="autop"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><span class="sig-name">${escH(c.name||'')}（${escH(c.code||'')}）</span><b style="color:var(--down);font-family:var(--serif);font-size:18px">${rr(c.pnl_pct,1)}%</b></div>
+    h+=d.cases.map(c=>`<div class="autop"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><span class="sig-name">${escH(c.name||'')}${c.code?'（'+escH(c.code)+'）':''}</span><b style="color:var(--down);font-family:var(--serif);font-size:18px">${rr(c.pnl_pct,1)}%</b></div>
       <div style="font-size:11px;color:var(--t3);margin:3px 0 8px">${toTaipeiStr(c.generated_at)||''}　進場 ${safeN(c.entry,2)}　停損 ${safeN(c.stop,2)}　出場 ${safeN(c.close_price,2)}　評分 ${safe(c.score)}</div>
       ${c.tags.map(t=>`<span class="chip ${t.tag==='正常停損'?'fine':''}">${t.tag}</span>`).join('')}
       <ul>${c.tags.map(t=>`<li>${escH(t.why)}</li>`).join('')}</ul></div>`).join('');
@@ -10022,7 +10022,7 @@ function renderMaterialNewsPreview(){
   el.innerHTML=_materialNews.slice(0,5).map(n=>`
     <div style="padding:13px 20px;border-bottom:1px solid var(--line);display:flex;gap:14px;align-items:flex-start">
       <span style="font-size:10px;color:var(--t3);white-space:nowrap;padding-top:2px">${safe(n.date)}</span>
-      <div style="min-width:0"><span style="font-weight:800;color:var(--t1);font-size:12px">${safe(n.name)}（${safe(n.code)}）</span>
+      <div style="min-width:0"><span style="font-weight:800;color:var(--t1);font-size:12px">${safe(n.name)}${n.code?'（'+safe(n.code)+'）':''}</span>
         <div style="font-size:11.5px;color:var(--t2);margin-top:2px">${safe(n.subject)}</div></div>
     </div>`).join('');
 }
@@ -10920,7 +10920,7 @@ function renderSignals(){
     return `<div class="sig-card ${isBuy?'':'sell'}">
       <div class="sig-head">
         <div style="display:flex;align-items:center;gap:0">
-          <div><div class="sig-name">${escH(s.name||'')}（${escH(s.code||s.ticker||'')}）</div><div class="sig-sub">${safe(s.sector)} · ${safe(s.size_cat)}</div></div>
+          <div><div class="sig-name">${escH(s.name||'')}${(s.code||s.ticker)?'（'+escH(s.code||s.ticker)+'）':''}</div><div class="sig-sub">${safe(s.sector)} · ${safe(s.size_cat)}</div></div>
           <span class="sig-badge ${s.direction}">${isBuy?'做多':'做空'}</span>${wlStar(s.ticker)}
         </div>
         ${sealHtml(s)}
@@ -11009,7 +11009,7 @@ function renderHistory(d){
     const genDate=genP?`${new Date(s.generated_at).getFullYear()}/${genP.month}/${genP.day}`:'—';
     return `<tr>
       <td>${genDate}</td>
-      <td><b>${escH(s.name||'')}</b>（${escH(s.code||'')}）${s.research_only?' <span class="tag blue" style="font-size:9.5px">研究</span>':''}</td>
+      <td><b>${escH(s.name||'')}</b>${s.code?'（'+escH(s.code)+'）':''}${s.research_only?' <span class="tag blue" style="font-size:9.5px">研究</span>':''}</td>
       <td style="color:var(--t3)">${safe(s.sector)}</td>
       <td><span class="tag ${s.direction==='buy'?'green':'red'}">${s.direction==='buy'?'多':'空'}</span></td>
       <td>${safeN(s.entry_price,2)}</td><td style="color:var(--down)">${safeN(s.stop_loss,2)}</td>

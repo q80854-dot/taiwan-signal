@@ -3545,7 +3545,8 @@ def api_explain_signal():
     elif signals:
         sig = signals[0]
     if not sig:
-        return jsonify({"ok": False, "reason": "not_found"}), 404
+        # 2026-12-03 外行人首測 #10：查無說明是正常的「空結果」，回 200（原本 404 會在瀏覽器主控台留下紅色錯誤）
+        return jsonify({"ok": False, "reason": "not_found"})
     return jsonify(_explain.explain_signal_text(sig))
 
 
@@ -3554,7 +3555,11 @@ def api_summary_today():
     """AI 當日摘要（#5）：把今日掃描結果＋大盤環境翻成白話摘要。市場資料缺則標暫無。"""
     from state_store import store
     import explain as _explain
-    signals = store.get_recent_signals(limit=60)
+    # 2026-12-03 外行人首測 #11：原本取近 30 天最新 60 筆，標題卻寫「今日產生 N 個訊號」→ 只算今天（臺北日期）產生的
+    from state_store import tpe_date_of
+    _today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+    signals = [s for s in store.get_recent_signals(limit=60, days_back=2)
+               if tpe_date_of(s.get("generated_at")) == _today]
     try:
         from data_fetcher import fetch_market_overview
         mo = fetch_market_overview()
@@ -3564,7 +3569,7 @@ def api_summary_today():
     scanned = None
     try:
         hist = store.get_scan_history(1)
-        if hist:
+        if hist and str(hist[0].get("scan_date") or "")[:10] == _today:     # 不是今天的掃描就不寫成「今日掃描」
             scanned = hist[0].get("scanned")
     except Exception:
         pass

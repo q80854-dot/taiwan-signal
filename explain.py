@@ -250,7 +250,8 @@ def daily_summary_text(signals: List[Dict], market_overview: Dict, scan_stats: D
                      key=lambda x: x["score"], reverse=True)[:3]          # 沒有評分的不參與排名（不顯示「None 分」）
         for s in top:
             d = "做多" if s.get("direction") == "buy" else "做空"
-            points.append(f"{s.get('name')}（{s.get('code')}）{d} {s.get('score')} 分"
+            _c = f"（{s.get('code')}）" if s.get("code") else ""        # 沒有代號不留空括號
+            points.append(f"{s.get('name') or s.get('code') or '—'}{_c}{d} {s.get('score')} 分"
                           + (f"：{(s.get('reason_brief') or '').strip()}" if s.get("reason_brief") else ""))
         if buy and not sell:
             points.append("今日清一色做多訊號，無做空機會")

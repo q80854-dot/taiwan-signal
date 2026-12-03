@@ -125,3 +125,29 @@ def test_performance_numbers_consistent_for_members():
 def test_member_help_text_hides_owner_only_pages():
     assert '<span class="o-lk own-only" onclick="go(\'backtest\')">回測細節 →</span>' in HTML
     assert '<span class="own-only" style="font-size:11px">參數版本' in HTML
+
+
+def test_daily_summary_counts_only_today(monkeypatch):
+    """當日摘要標題寫「今日」，只能算今天（臺北）產生的訊號；沒有代號不留空括號。"""
+    import datetime as dt
+    from state_store import store
+    import data_fetcher
+    now = dt.datetime.now(dt.timezone.utc)
+    old = (now - dt.timedelta(days=1, hours=1)).isoformat()
+    sigs = [{"code": "2330", "name": "台積電", "direction": "buy", "score": 70, "generated_at": now.isoformat()},
+            {"code": "", "name": "測試", "direction": "buy", "score": 66, "generated_at": now.isoformat()},
+            {"code": "2317", "name": "鴻海", "direction": "buy", "score": 80, "generated_at": old}]
+    monkeypatch.setattr(store, "get_recent_signals", lambda limit=20, days_back=30: sigs)
+    monkeypatch.setattr(store, "get_scan_history", lambda n=1: [{"scan_date": "1999-01-01", "scanned": 1}])
+    monkeypatch.setattr(data_fetcher, "fetch_market_overview", lambda *a, **k: {})
+    app_module.app.config["TESTING"] = True
+    app_module._RATE.clear()
+    j = app_module.app.test_client().get("/api/summary/today").get_json()
+    assert "產生 2 個訊號" in j["headline"] and "今日掃描 暫無" in j["headline"]
+    assert not any("（）" in p for p in j["points"]) and not any("鴻海" in p for p in j["points"])
+
+
+def test_explain_signal_missing_is_not_http_error():
+    app_module.app.config["TESTING"] = True
+    src = open(os.path.join(ROOT, "app.py"), encoding="utf-8").read()
+    assert 'return jsonify({"ok": False, "reason": "not_found"}), 404' not in src
