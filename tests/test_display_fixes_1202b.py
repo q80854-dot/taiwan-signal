@@ -723,5 +723,19 @@ def test_inst_window_sum_requires_consecutive_trading_days(monkeypatch):
 
 def test_profit_chart_zero_axis_and_pref_sync_notice():
     """季度獲利負值以零軸往下畫；個人設定寫回帳號失敗時提示（Codex #285 第 2 輪）。"""
-    assert "hPos=Math.round(150*(pPos/pmx||0)),hNeg=150-hPos" in SRC and "height:${v<0?h.toFixed(0):0}px" in SRC
+    assert "hNeg0=pNeg>0?Math.max(8,Math.round(150*pNeg/pmx)):0" in SRC and "hNeg=150-hPos" in SRC   # 有虧損就保留負值區
+    assert "Math.max(2,Math.abs(v)/pmx*150)" in SRC                     # 非零值至少 2px
     assert "設定沒能同步到帳號，已先存在這台瀏覽器" in SRC and "MyPrefs.syncErr?" in SRC
+
+
+def test_pref_sync_status_follows_latest_request():
+    """較早送出的同步失敗，不可覆蓋較新的成功狀態（Codex #297）。"""
+    a = SRC.index("const MyPrefs={")
+    b = SRC.index("try{MyPrefs.load();}catch(e){}", a)
+    js = """var toasts=[];function toast(m){toasts.push(m);}var TS_H={};var _mw={};var window={_curPage:''};
+let calls=0;global.fetch=(u,o)=>{calls++;const n=calls;return new Promise(r=>setTimeout(()=>r({ok:n!==1,status:n===1?500:200}),n===1?80:10));};
+""" + SRC[a:b] + """
+(async()=>{MyPrefs._server={a:1};const p1=MyPrefs._flush();const p2=MyPrefs._flush();await Promise.all([p1,p2]);
+console.log(JSON.stringify({err:MyPrefs.syncErr,toasts:toasts.length}));})();"""
+    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    assert out == {"err": False, "toasts": 0}

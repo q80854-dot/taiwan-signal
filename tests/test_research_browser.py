@@ -115,7 +115,7 @@ const { chromium } = require('playwright');
   await p.waitForFunction(() => typeof v5Render === 'function');
   const out = await p.evaluate(async () => {
     const of = window.fetch;
-    const quarters = [{ date: '2026-03-31', gross: 5e8, op: 2e8, net: 1e8, eps: 0.5 }, { date: '2026-06-30', gross: 4e8, op: -3e8, net: -2e8, eps: -0.8 }];
+    const quarters = [{ date: '2026-03-31', gross: 500e8, op: 40e8, net: -1e8, eps: 0.5 }, { date: '2026-06-30', gross: 4e8, op: -3e8, net: -2e8, eps: -0.8 }];
     window.fetch = (u, o) => String(u).includes('/api/finmind/stock/')
       ? Promise.resolve(new Response(JSON.stringify({ failed: [], income: { ok: true, quarters, latest: {} } }), { headers: { 'Content-Type': 'application/json' } }))
       : of(u, o);
@@ -126,9 +126,17 @@ const { chromium } = require('playwright');
     for (let k = 0; k < 30 && !(_v5.fm && _v5.fm.income); k++) await new Promise(r => setTimeout(r, 100));
     try { v5Set('tab', 'fin'); } catch (e) { err = err || String(e); }
     await new Promise(r => setTimeout(r, 200));
-    const neg = [...el.querySelectorAll('i')].filter(i => /border-radius:\s*1px 1px 3px 3px/.test(i.getAttribute('style') || '') && parseFloat(i.style.height) > 0).length;
+    // 用實際座標：負值柱必須在零軸（上下兩區的分界）之下，且看得到（高度 > 0）
+    let neg = 0, wrongSide = 0;
+    el.querySelectorAll('div[title]').forEach(col => {
+      if (!/毛利|營業利益|稅後淨利/.test(col.title)) return;
+      const [up, dn] = col.children; if (!up || !dn) return;
+      const axis = dn.getBoundingClientRect().top, bu = up.querySelector('i').getBoundingClientRect(), bd = dn.querySelector('i').getBoundingClientRect();
+      if (bd.height > 0) { neg++; if (bd.top < axis - 0.5) wrongSide++; }
+      if (bu.height > 0 && bu.bottom > axis + 0.5) wrongSide++;
+    });
     window.fetch = of;
-    return { err, neg };
+    return { err, neg, wrongSide };
   });
   out.pageErrors = errs;
   console.log(JSON.stringify(out));
@@ -142,4 +150,4 @@ def test_profit_chart_draws_losses_below_zero(server):
     assert r.returncode == 0, r.stderr[-3000:]
     o = json.loads(r.stdout.strip().splitlines()[-1])
     assert o["err"] is None and not o["pageErrors"], o
-    assert o["neg"] >= 2                                             # 營業利益、稅後淨利為負時往下畫
+    assert o["neg"] >= 3 and o["wrongSide"] == 0                     # 三個負值（含 −1 億小額虧損）都在零軸下方且看得到

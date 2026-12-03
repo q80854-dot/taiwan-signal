@@ -6680,10 +6680,11 @@ function v5TabFin(){
   /* Codex #285 第 2 輪：虧損不再畫成 0 高度——以零軸分上下，正值在上、負值在下（比例相同） */
   const _qv=q.flatMap(x=>[x.gross,x.op,x.net]).filter(v=>v!=null&&isFinite(+v)).map(Number),
     pPos=Math.max(0,..._qv),pNeg=Math.max(0,..._qv.map(v=>-v)),pmx=Math.max(1,pPos+pNeg),
-    hPos=Math.round(150*(pPos/pmx||0)),hNeg=150-hPos,ql=x=>x.date?x.date.slice(2,4)+'Q'+Math.ceil(+x.date.slice(5,7)/3):'';
+    hNeg0=pNeg>0?Math.max(8,Math.round(150*pNeg/pmx)):0,hPos=pPos>0?Math.max(8,150-hNeg0):0,hNeg=150-hPos,   // 有虧損就保留可見的負值區
+    ql=x=>x.date?x.date.slice(2,4)+'Q'+Math.ceil(+x.date.slice(5,7)/3):'';
   const lq=q[q.length-1]||{},pq=q[q.length-2]||{};
-  const profC=v5Card('o-c6','每季獲利',`億元 · 近 ${q.length} 季`,q.length?`<div style="display:flex;flex-direction:column;gap:16px"><div style="display:flex;gap:10px;height:170px;align-items:flex-end">${q.map(x=>`<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0"><div style="display:flex;gap:2px;width:100%;height:150px">${[['gross','var(--s3)'],['op','#9a86ec'],['net','var(--acc)']].map(([kk,c])=>{const v=x[kk]==null||!isFinite(+x[kk])?null:+x[kk],h=v==null?0:Math.abs(v)/pmx*150,t=`${({gross:'毛利',op:'營業利益',net:'稅後淨利'})[kk]} ${v==null?'—':v5F(v/1e8,0)+' 億'}`;
-      return `<div style="flex:1;display:flex;flex-direction:column" title="${t}"><div style="height:${hPos}px;display:flex;align-items:flex-end"><i style="display:block;width:100%;height:${v>0?h.toFixed(0):0}px;border-radius:3px 3px 1px 1px;background:${c}"></i></div><div style="height:${hNeg}px;display:flex;align-items:flex-start;${hNeg?'border-top:1px solid var(--line2)':''}"><i style="display:block;width:100%;height:${v<0?h.toFixed(0):0}px;border-radius:1px 1px 3px 3px;background:${c};opacity:.75"></i></div></div>`;}).join('')}</div><span style="font-size:10px;color:var(--t3)">${ql(x)}</span></div>`).join('')}</div>
+  const profC=v5Card('o-c6','每季獲利',`億元 · 近 ${q.length} 季`,q.length?`<div style="display:flex;flex-direction:column;gap:16px"><div style="display:flex;gap:10px;height:170px;align-items:flex-end">${q.map(x=>`<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0"><div style="display:flex;gap:2px;width:100%;height:150px">${[['gross','var(--s3)'],['op','#9a86ec'],['net','var(--acc)']].map(([kk,c])=>{const v=x[kk]==null||!isFinite(+x[kk])?null:+x[kk],h=v==null||v===0?0:Math.max(2,Math.abs(v)/pmx*150)/* 非零值至少 2px，小額虧損不會消失 */,t=`${({gross:'毛利',op:'營業利益',net:'稅後淨利'})[kk]} ${v==null?'—':v5F(v/1e8,0)+' 億'}`;
+      return `<div style="flex:1;display:flex;flex-direction:column" title="${t}"><div style="height:${hPos}px;display:flex;align-items:flex-end"><i style="display:block;width:100%;height:${v>0?Math.min(hPos,h).toFixed(0):0}px;border-radius:3px 3px 1px 1px;background:${c}"></i></div><div style="height:${hNeg}px;box-sizing:border-box;display:flex;align-items:flex-start;${hNeg?'border-top:1px solid var(--line2)':''}"><i style="display:block;width:100%;height:${v<0?Math.min(Math.max(0,hNeg-1),h).toFixed(0):0}px;border-radius:1px 1px 3px 3px;background:${c};opacity:.75"></i></div></div>`;}).join('')}</div><span style="font-size:10px;color:var(--t3)">${ql(x)}</span></div>`).join('')}</div>
     <div class="o-inset" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px"><div class="o-stat">${ql(lq)} 稅後淨利<b>${lq.net==null?'—':v5F(lq.net/1e8,0)+' 億'}</b></div><div class="o-stat">季增<b class="${v5C(lq.net!=null&&pq.net>0?lq.net/pq.net-1:null)}">${lq.net!=null&&pq.net>0?v5SP((lq.net/pq.net-1)*100,1):'—'}</b></div><div class="o-stat">EPS 年增<b class="${v5C(lq.eps_yoy)}">${v5SP(lq.eps_yoy,1)}</b></div><div class="o-stat">${ql(lq)} EPS<b>${v5F(lq.eps,2)} 元</b></div></div></div>`:v5Empty('沒有季報資料',''),
     '<span style="display:flex;gap:12px"><span class="o-leg"><i style="height:8px;width:8px;background:var(--s3)"></i>毛利</span><span class="o-leg"><i style="height:8px;width:8px;background:#9a86ec"></i>營業利益</span><span class="o-leg"><i style="height:8px;width:8px;background:var(--acc)"></i>稅後淨利</span></span>');
   /* 2026-12-02：缺值不可顯示成 0（null/1e8 在 JS 會變 0，銀行股的「毛利」原本顯示 0 億）；銀行業營收列標「淨收益」 */
@@ -7981,8 +7982,9 @@ const MyPrefs={_server:null,_loaded:false,_t:null,
   set(patch){this._server=Object.assign({},this._server||{},patch);               // 合併＋防抖寫回
     if(this._t)clearTimeout(this._t);this._t=setTimeout(()=>this._flush(),600);},
   /* Codex #285 第 2 輪：寫回帳號失敗不再無聲——提示「已先存在這台瀏覽器」，設定頁也標示未同步（未登入 401 不提示） */
-  async _flush(){let ok=false,quiet=false;
+  async _flush(){let ok=false,quiet=false;const seq=(this._seq=(this._seq||0)+1);   // 只讓最新送出的請求決定同步狀態
     try{const r=await fetch('/api/my/prefs',{method:'PUT',headers:TS_H,body:JSON.stringify({prefs:this._server})});ok=r.ok;quiet=r.status===401;}catch(e){}
+    if(seq!==this._seq)return;
     this.syncErr=!ok&&!quiet;
     if(this.syncErr){try{toast('設定沒能同步到帳號，已先存在這台瀏覽器；稍後再調整一次即可重新同步');}catch(e){}}
     try{if(window._curPage==='settings')stRender();}catch(e){}}};
