@@ -6677,9 +6677,13 @@ function v5TabFin(){
   const ms=(rv.months||[]).slice(-12),rmx=Math.max(1,...ms.map(m=>m.revenue||0)),last=ms[ms.length-1]||{};
   const revC=v5Card('o-c6','月營收','億元 · 柱上為年增率',ms.length?`<div style="display:flex;flex-direction:column;gap:16px"><div style="display:flex;gap:6px;height:170px;align-items:flex-end">${ms.map(m=>`<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0" title="${v5E(m.ym)} ${v5F(m.revenue/1e8,0)} 億"><span class="o-mono ${v5C(m.yoy)}" style="font-size:9px">${m.yoy!=null?v5SP(m.yoy,0):''}</span><i style="display:block;width:100%;height:${(m.revenue/rmx*130).toFixed(0)}px;border-radius:4px 4px 2px 2px;background:${m===last?'var(--acc)':'var(--s3)'}"></i><span style="font-size:10px;color:var(--t3)">${+m.ym.slice(5)}月</span></div>`).join('')}</div>
     <div class="o-inset" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px"><div class="o-stat">${+String(last.ym||'').slice(5)||''} 月營收<b>${last.revenue==null?'—':v5F(last.revenue/1e8,0)+' 億'}</b></div><div class="o-stat">月增<b class="${v5C(last.mom)}">${v5SP(last.mom,1)}</b></div><div class="o-stat">年增<b class="${v5C(last.yoy)}">${v5SP(last.yoy,1)}</b></div><div class="o-stat">累計年增<b class="${v5C(rv.ytd_yoy)}">${v5SP(rv.ytd_yoy,1)}</b></div></div></div>`:v5Empty('沒有月營收資料',''));
-  const pmx=Math.max(1,...q.flatMap(x=>[x.gross,x.op,x.net].map(v=>Math.abs(+v||0)))),ql=x=>x.date?x.date.slice(2,4)+'Q'+Math.ceil(+x.date.slice(5,7)/3):'';
+  /* Codex #285 第 2 輪：虧損不再畫成 0 高度——以零軸分上下，正值在上、負值在下（比例相同） */
+  const _qv=q.flatMap(x=>[x.gross,x.op,x.net]).filter(v=>v!=null&&isFinite(+v)).map(Number),
+    pPos=Math.max(0,..._qv),pNeg=Math.max(0,..._qv.map(v=>-v)),pmx=Math.max(1,pPos+pNeg),
+    hPos=Math.round(150*(pPos/pmx||0)),hNeg=150-hPos,ql=x=>x.date?x.date.slice(2,4)+'Q'+Math.ceil(+x.date.slice(5,7)/3):'';
   const lq=q[q.length-1]||{},pq=q[q.length-2]||{};
-  const profC=v5Card('o-c6','每季獲利',`億元 · 近 ${q.length} 季`,q.length?`<div style="display:flex;flex-direction:column;gap:16px"><div style="display:flex;gap:10px;height:170px;align-items:flex-end">${q.map(x=>`<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0"><div style="display:flex;gap:2px;align-items:flex-end;width:100%;height:150px">${[['gross','var(--s3)'],['op','#9a86ec'],['net','var(--acc)']].map(([kk,c])=>`<i style="flex:1;height:${Math.min(150,Math.max(0,(x[kk]||0)/pmx*150)).toFixed(0)}px;border-radius:3px 3px 1px 1px;background:${c}" title="${({gross:'毛利',op:'營業利益',net:'稅後淨利'})[kk]} ${x[kk]==null?'—':v5F(x[kk]/1e8,0)+' 億'}"></i>`).join('')}</div><span style="font-size:10px;color:var(--t3)">${ql(x)}</span></div>`).join('')}</div>
+  const profC=v5Card('o-c6','每季獲利',`億元 · 近 ${q.length} 季`,q.length?`<div style="display:flex;flex-direction:column;gap:16px"><div style="display:flex;gap:10px;height:170px;align-items:flex-end">${q.map(x=>`<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0"><div style="display:flex;gap:2px;width:100%;height:150px">${[['gross','var(--s3)'],['op','#9a86ec'],['net','var(--acc)']].map(([kk,c])=>{const v=x[kk]==null||!isFinite(+x[kk])?null:+x[kk],h=v==null?0:Math.abs(v)/pmx*150,t=`${({gross:'毛利',op:'營業利益',net:'稅後淨利'})[kk]} ${v==null?'—':v5F(v/1e8,0)+' 億'}`;
+      return `<div style="flex:1;display:flex;flex-direction:column" title="${t}"><div style="height:${hPos}px;display:flex;align-items:flex-end"><i style="display:block;width:100%;height:${v>0?h.toFixed(0):0}px;border-radius:3px 3px 1px 1px;background:${c}"></i></div><div style="height:${hNeg}px;display:flex;align-items:flex-start;${hNeg?'border-top:1px solid var(--line2)':''}"><i style="display:block;width:100%;height:${v<0?h.toFixed(0):0}px;border-radius:1px 1px 3px 3px;background:${c};opacity:.75"></i></div></div>`;}).join('')}</div><span style="font-size:10px;color:var(--t3)">${ql(x)}</span></div>`).join('')}</div>
     <div class="o-inset" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px"><div class="o-stat">${ql(lq)} 稅後淨利<b>${lq.net==null?'—':v5F(lq.net/1e8,0)+' 億'}</b></div><div class="o-stat">季增<b class="${v5C(lq.net!=null&&pq.net>0?lq.net/pq.net-1:null)}">${lq.net!=null&&pq.net>0?v5SP((lq.net/pq.net-1)*100,1):'—'}</b></div><div class="o-stat">EPS 年增<b class="${v5C(lq.eps_yoy)}">${v5SP(lq.eps_yoy,1)}</b></div><div class="o-stat">${ql(lq)} EPS<b>${v5F(lq.eps,2)} 元</b></div></div></div>`:v5Empty('沒有季報資料',''),
     '<span style="display:flex;gap:12px"><span class="o-leg"><i style="height:8px;width:8px;background:var(--s3)"></i>毛利</span><span class="o-leg"><i style="height:8px;width:8px;background:#9a86ec"></i>營業利益</span><span class="o-leg"><i style="height:8px;width:8px;background:var(--acc)"></i>稅後淨利</span></span>');
   /* 2026-12-02：缺值不可顯示成 0（null/1e8 在 JS 會變 0，銀行股的「毛利」原本顯示 0 億）；銀行業營收列標「淨收益」 */
@@ -7976,7 +7980,12 @@ const MyPrefs={_server:null,_loaded:false,_t:null,
     if(['tw','intl','acc'].includes(p.marketPalette)&&document.documentElement.getAttribute('data-mp')!==p.marketPalette){try{UiPrefs.setMp(p.marketPalette,true);}catch(e){}}},
   set(patch){this._server=Object.assign({},this._server||{},patch);               // 合併＋防抖寫回
     if(this._t)clearTimeout(this._t);this._t=setTimeout(()=>this._flush(),600);},
-  async _flush(){try{await fetch('/api/my/prefs',{method:'PUT',headers:TS_H,body:JSON.stringify({prefs:this._server})});}catch(e){}}};
+  /* Codex #285 第 2 輪：寫回帳號失敗不再無聲——提示「已先存在這台瀏覽器」，設定頁也標示未同步（未登入 401 不提示） */
+  async _flush(){let ok=false,quiet=false;
+    try{const r=await fetch('/api/my/prefs',{method:'PUT',headers:TS_H,body:JSON.stringify({prefs:this._server})});ok=r.ok;quiet=r.status===401;}catch(e){}
+    this.syncErr=!ok&&!quiet;
+    if(this.syncErr){try{toast('設定沒能同步到帳號，已先存在這台瀏覽器；稍後再調整一次即可重新同步');}catch(e){}}
+    try{if(window._curPage==='settings')stRender();}catch(e){}}};
 try{MyPrefs.load();}catch(e){}
 
 // 會員站內通知（到價提醒）：登入後每分鐘查一次未讀，🔔 下拉顯示；打開即標為已讀。
@@ -8493,7 +8502,7 @@ function stRender(){
   const el=document.getElementById('st-root');if(!el)return;const P=UiPrefs.get(),login=!!(typeof _me!=='undefined'&&_me&&_me.user);
   const opt=(name,cur,items,fn)=>`<div class="st-opts" role="radiogroup" aria-label="${escA(name)}">${items.map(([v,l,sub])=>`<button type="button" class="st-opt${cur===v?' on':''}" role="radio" aria-checked="${cur===v}" onclick="${fn}('${v}');stRender()"><b>${escH(l)}</b>${sub?`<small>${escH(sub)}</small>`:''}</button>`).join('')}</div>`;
   const row=(t,d,ctl,scope)=>`<div class="st-row"><div class="st-l"><div class="st-t">${escH(t)}</div><div class="st-d">${escH(d)}</div><div class="st-sc">${escH(scope)}</div></div><div class="st-c">${ctl}</div></div>`;
-  const sync=login?'登入後同步到你的帳號（換手機／電腦也一樣）':'存在這台瀏覽器（登入後可同步到帳號）',local='只存在這台裝置';
+  const sync=login?(MyPrefs.syncErr?'上次同步到帳號失敗，目前只存在這台瀏覽器':'登入後同步到你的帳號（換手機／電腦也一樣）'):'存在這台瀏覽器（登入後可同步到帳號）',local='只存在這台裝置';
   const prev=`<div class="st-prev" aria-label="配色預覽">
     <div class="st-pq"><span>台積電</span><b class="up">▲ +12.50（+1.15%）</b></div>
     <div class="st-pq"><span>鴻海</span><b class="down">▼ −2.00（−0.95%）</b></div>

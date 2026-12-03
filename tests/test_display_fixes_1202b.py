@@ -719,3 +719,9 @@ def test_inst_window_sum_requires_consecutive_trading_days(monkeypatch):
     gap = [{"date": d, "foreign": 1} for d in ("2026-11-27", "2026-11-26", "2026-11-25", "2026-11-23", "2026-11-20")]
     assert A._inst_window_sum(gap, 5, "foreign") is None              # 缺 11/24
     assert A._inst_window_sum(full[:4], 5, "foreign") is None
+
+
+def test_profit_chart_zero_axis_and_pref_sync_notice():
+    """季度獲利負值以零軸往下畫；個人設定寫回帳號失敗時提示（Codex #285 第 2 輪）。"""
+    assert "hPos=Math.round(150*(pPos/pmx||0)),hNeg=150-hPos" in SRC and "height:${v<0?h.toFixed(0):0}px" in SRC
+    assert "設定沒能同步到帳號，已先存在這台瀏覽器" in SRC and "MyPrefs.syncErr?" in SRC

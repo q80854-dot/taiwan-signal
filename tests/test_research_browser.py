@@ -102,3 +102,44 @@ def test_v5_render_header_streak_updates_after_finmind(server):
     assert "外資連買 20 日" in o["tag20"] and "外資連續買超20 日" in o["body2"].replace(" ", "").replace("買超20", "買超20 ")
     assert o["chip"] == 100 and o["tot"] is not None                       # 籌碼滿分；頁首評分與 v5Score 一致
     assert not o["hdHidden"] and f"系統評分 {o['tot']}" in (o["hdText"] or "")
+
+
+JS_PROFIT = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [base] = process.argv.slice(2);
+  const b = await chromium.launch(); const p = await b.newPage();
+  const errs = []; p.on('pageerror', e => errs.push(String(e)));
+  await p.route('**/api/me', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ login_enabled: false, user: null }) }));
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => typeof v5Render === 'function');
+  const out = await p.evaluate(async () => {
+    const of = window.fetch;
+    const quarters = [{ date: '2026-03-31', gross: 5e8, op: 2e8, net: 1e8, eps: 0.5 }, { date: '2026-06-30', gross: 4e8, op: -3e8, net: -2e8, eps: -0.8 }];
+    window.fetch = (u, o) => String(u).includes('/api/finmind/stock/')
+      ? Promise.resolve(new Response(JSON.stringify({ failed: [], income: { ok: true, quarters, latest: {} } }), { headers: { 'Content-Type': 'application/json' } }))
+      : of(u, o);
+    const el = document.createElement('div'); document.body.appendChild(el);
+    let err = null;
+    try { v5Render(el, { code: '2330', ticker: '2330.TW', info: { code: '2330', name: '台積電', close: 100, quote_date: '2026-12-02' },
+      ohlcv: { dates: [], closes: [], opens: [], highs: [], lows: [], volumes: [] } }); } catch (e) { err = String(e); }
+    for (let k = 0; k < 30 && !(_v5.fm && _v5.fm.income); k++) await new Promise(r => setTimeout(r, 100));
+    try { v5Set('tab', 'fin'); } catch (e) { err = err || String(e); }
+    await new Promise(r => setTimeout(r, 200));
+    const neg = [...el.querySelectorAll('i')].filter(i => /border-radius:\s*1px 1px 3px 3px/.test(i.getAttribute('style') || '') && parseFloat(i.style.height) > 0).length;
+    window.fetch = of;
+    return { err, neg };
+  });
+  out.pageErrors = errs;
+  console.log(JSON.stringify(out));
+  await b.close();
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+
+
+def test_profit_chart_draws_losses_below_zero(server):
+    r = _node(JS_PROFIT, server)
+    assert r.returncode == 0, r.stderr[-3000:]
+    o = json.loads(r.stdout.strip().splitlines()[-1])
+    assert o["err"] is None and not o["pageErrors"], o
+    assert o["neg"] >= 2                                             # 營業利益、稅後淨利為負時往下畫
