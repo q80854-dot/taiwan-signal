@@ -2539,11 +2539,10 @@ class TWScanEngine:
                 # （Codex 最終交叉檢查 2026-12-03）。時段已完成則照舊安靜跳過。
                 # 08:20 定案另有 08:55 備援路徑（不寫 0820 完成標記），不適用這個判斷
                 if slot != "0820" and not store.get_meta(f"scan_slot_done:{today}:{slot}"):
-                    _k = f"push_interrupted_alerted:{today}:{slot}"
-                    if not store.get_meta(_k):
-                        store.set_meta(_k, True)
-                        send_alert(f"⚠️ {self._SLOT_ZH.get(slot, slot)}的推播上次在途中被打斷（服務重新啟動），"
-                                   f"可能有部分訊號沒有送到 Telegram。系統不自動重送（避免重複通知），"
+                    # 跨實例原子去重（同一場每天最多一則；資料庫出錯時放行，寧可偶爾重複也不漏提醒）
+                    if store.claim_notice(f"push_interrupted:{today}:{slot}", 20 * 3600):
+                        send_alert(f"⚠️ {self._SLOT_ZH.get(slot, slot)}：服務在推播開始後、這個場次完成前重新啟動，"
+                                   f"推播可能沒有完整送出。系統不自動重送（避免重複通知），"
                                    f"請到網站查看今天的訊號。", "warning", private=True)
                 logger.warning(f"_push_premarket: 今天已推播過 {slot} 掃描，本次跳過")
                 return

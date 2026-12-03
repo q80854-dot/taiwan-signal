@@ -16,8 +16,13 @@ def _today():
 
 
 def _clear(store):
+    with store._conn() as conn:
+        try:
+            conn.execute("DELETE FROM notice_log WHERE k=?", (f"push_interrupted:{_today()}:{_SLOT}",))
+        except Exception:
+            pass
     for k in (f"scan_slot_done:{_today()}:{_SLOT}", f"addon_sent_date:{_SLOT}",
-              f"push_interrupted_alerted:{_today()}:{_SLOT}"):
+              ):
         store.set_meta(k, None)
 
 
