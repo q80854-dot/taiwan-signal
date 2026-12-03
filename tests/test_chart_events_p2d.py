@@ -40,5 +40,5 @@ def test_b06_event_markers_real_data_only():
     assert "依結算規則" in blk and "訊號結算紀錄" in blk
     assert "<title>" in blk                                       # tooltip
     # 事件層在 hit 層之後（才能 hover 出 title）
-    assert 'id="v5-hit"/>${evSvg}' in s
+    assert 'id="v5-hit"/><g id="v5-ov">${evSvg}' in s           # 事件層在 hit 層之上（2026-12-03 改為獨立圖層，重畫時只換內容）
     assert "▲▼ 訊號日 · ◆ 結案日" in s                            # 圖例

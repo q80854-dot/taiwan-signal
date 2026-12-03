@@ -256,7 +256,9 @@ def remove_group(sub: str, name: str) -> str:
 # 使用者要求「提升會員的功能和設定可調整的東西」。原本看盤樣式／排序／主題只存在瀏覽器
 # localStorage，換手機或換電腦就不見。這裡把少量個人偏好存進帳號，前端登入後讀回、變更
 # 時寫回（未登入仍用 localStorage）。只收白名單鍵、值做型別與長度清洗，避免被塞任意資料。
-_PREF_KEYS = {"view", "sort", "sort_dir", "theme", "default_grp", "mobile", "density"}
+# 2026-12-03：marketPalette（漲跌配色，前端早就會送但白名單漏列，所以一直沒真的存到帳號）、
+# kline（K 線個人設定短字串「均線|副圖|疊圖|對數」，例如 "5,20,60|macd|ma|0"）
+_PREF_KEYS = {"view", "sort", "sort_dir", "theme", "default_grp", "mobile", "density", "marketPalette", "kline"}
 _PREF_MAX_BYTES = 4000
 
 
@@ -270,6 +272,13 @@ def _sanitize_prefs(raw: dict) -> dict:
             col = re.sub(r"[^a-zA-Z0-9_]", "", str(v.get("k", "")))[:24]
             if col:
                 out["sort"] = {"k": col, "d": -1 if v.get("d") in (-1, "-1", "desc") else 1}
+        elif k == "kline":
+            kv = re.sub(r"[^0-9a-z,|]", "", str(v))[:40]   # 只留數字、小寫字母、逗號、直線
+            if kv:
+                out["kline"] = kv
+        elif k == "marketPalette":
+            if v in ("tw", "intl", "acc"):
+                out["marketPalette"] = v
         elif isinstance(v, bool):
             out[k] = v
         elif isinstance(v, (int, float)):
