@@ -26,7 +26,7 @@ _CACHE_TTL_SEC = 3600 * 12  # 月營收一個月才更新一次，12小時已經
 
 _TTL_OVERRIDE = {"material_news_risk_map": 900, "material_news_fetch_ok": 900, "all_news_rows": 600, "all_news_rows_ok": 600}  # 重大訊息 10~15 分鐘更新
 # ★ 2026-12-03 使用者「资料发布之后都要去抓取并更新旧资料」：個股頁「顯示用」融資融券（每晚約 21:00–21:30 公布）
-# 改 30 分鐘就重抓，不再整晚顯示前一天的餘額。掃描評分用的 margin_short_map 不動（改抓取時效會改變策略輸入，需使用者核准）。
+# 改 30 分鐘就重抓，不再整晚顯示前一天的餘額。（掃描用的表同日稍後經使用者核准也改 30 分鐘，見下方 DATA-1203-SCANFRESH。）
 _TTL_OVERRIDE["margin_short_map_disp"] = 1800
 # ★ 2026-12-03 DATA-1203-SCANFRESH（使用者核准 (a)(b)(d)）：掃描用的融資融券、估值、季報表縮短快取，
 # 讓每一場掃描（間隔至少 1.5 小時）都重抓官方最新一期。原本 12 小時：22:00 抓的前一天資料會一路用到
@@ -1028,8 +1028,8 @@ def fetch_margin_short_map() -> Dict[str, Dict]:
 
 def fetch_margin_short_map_display() -> Dict[str, Dict]:
     """個股頁「顯示用」的融資融券表（★ 2026-12-02）：上櫃端點重試 3 次；任一市場取不到時只快取 2 分鐘
-    （原本上櫃一失敗，所有上櫃股的融資融券整段時效都空白）。刻意獨立快取鍵、不動 fetch_margin_short_map()
-    ——那張表給選股掃描評分用，抓取行為改變會間接改變策略輸入（需使用者核准）。也不拿舊值補洞。"""
+    （原本上櫃一失敗，所有上櫃股的融資融券整段時效都空白）。與掃描用的 fetch_margin_short_map() 分開快取
+    （掃描用的上櫃重試次數受 config.OTC_FUNDAMENTALS_IN_SCAN 控制，可單獨回滾）。也不拿舊值補洞。"""
     if c := _cache_get("margin_short_map_disp"):
         return c
     tw = _fetch_twse_margin_short_web() or _fetch_twse_margin_short()      # 2026-12-03：同掃描，先用當天網站版
