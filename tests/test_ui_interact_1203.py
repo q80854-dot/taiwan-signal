@@ -65,3 +65,33 @@ def test_calendar_sources_fetched_concurrently(monkeypatch):
     r = app_module.app.test_client().get("/api/calendar")
     assert r.status_code == 200 and "ex" in r.get_json()
     assert time.time() - t0 < 1.1
+
+
+def test_fomc_dates_are_2pm_new_york_and_cover_2027():
+    """FOMC 決議時刻＝會議第 2 天美東 14:00；2027 已依 Fed 官方行事曆補齊（8 場）。"""
+    import datetime as dt
+    import zoneinfo
+    import econ_calendar as ec
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    for iso in ec._FOMC_DECISIONS_UTC:
+        t = dt.datetime.fromisoformat(iso).astimezone(ny)
+        assert (t.hour, t.minute, t.weekday()) == (14, 0, 2), iso      # 週三 14:00 ET
+    assert sum(1 for x in ec._FOMC_DECISIONS_UTC if x.startswith("2027-")) == 8
+
+
+def test_forum_posts_not_shown_as_news():
+    import finmind_data as fm
+    assert fm._is_forum_post("2330 台積電 - 最新插播：髒東西該整頓一下了 - 股市爆料同學會 - CMoney")
+    assert fm._is_forum_post("音量🔊趕快來幫台股應援一下", "CMoney", "https://www.cmoney.tw/forum/article/123")
+    assert not fm._is_forum_post("台積電 11 月營收年增 30%", "經濟日報", "https://money.udn.com/money/story/1")
+    assert not fm._is_forum_post("台積電法說會重點整理", "CMoney", "https://www.cmoney.tw/notes/note-detail.aspx?nid=1")
+
+
+def test_watchlist_waits_for_identity_and_wording_neutral():
+    """手機直接開 /#watchlist：先等身分再畫（原本誤走單人模式→空白）；身分查詢共用進行中的請求。"""
+    assert "if(!_meLoaded){loadMe().then(()=>{if(window._curPage==='watchlist')renderWatchlistPage();})" in HTML
+    assert "if(!force&&_meInflight)return _meInflight;" in HTML
+    # 用語：規則試算，不是建議
+    for bad in ("建議股數<", "操作建議</div>", "可小量試探", "${safe(s.action)}"):
+        assert bad not in HTML, bad
+    assert "富果 Fugle 即時報價（備援 Yahoo）" not in HTML and "證交所 MIS 盤中即時成交（備援：富果 Fugle）" in HTML

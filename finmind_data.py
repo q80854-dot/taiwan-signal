@@ -1107,6 +1107,18 @@ def recent_news(code: str, limit: int = 12, lookback: int = NEWS_LOOKBACK_DAYS) 
     return research_call(_recent_news_impl, code, limit, lookback)
 
 
+# ★ 2026-12-03 第一眼審查 #4：個股「新聞」混入 CMoney 股市爆料同學會等論壇貼文（例：「音量🔊趕快來幫台股應援一下」）。
+# 只擋論壇／社群討論，不擋 CMoney 等網站的正式文章。
+_FORUM_TITLE_MARKS = ("股市爆料同學會", "爆料同學會")
+_FORUM_LINK_MARKS = ("/forum/", "cmoney.tw/forum", "ptt.cc/bbs", "dcard.tw/f/", "/club/", "/discussion/")
+
+
+def _is_forum_post(title, source=None, link=None) -> bool:
+    t = str(title or "")
+    l = str(link or "").lower()
+    return any(m in t for m in _FORUM_TITLE_MARKS) or any(m in l for m in _FORUM_LINK_MARKS)
+
+
 def _recent_news_impl(code: str, limit: int = 12, lookback: int = NEWS_LOOKBACK_DAYS) -> Dict:
     """個股近期新聞。★ 2026-12-02 根因修正：FinMind TaiwanStockNews 一次只回「start_date 那一天」的新聞，
     原本 start=7 天前 → 實際只拿到「7 天前那一天」：熱門股看起來有新聞但其實是一週前的舊聞，
@@ -1132,6 +1144,8 @@ def _recent_news_impl(code: str, limit: int = 12, lookback: int = NEWS_LOOKBACK_
         for r in sorted(res["rows"], key=lambda x: str(x.get("date", "")), reverse=True):
             t = str(r.get("title") or "").strip()
             if not t or t in seen or str(r.get("date", ""))[:10] != qd:     # 只收查詢那一天的新聞
+                continue
+            if _is_forum_post(t, r.get("source"), r.get("link")):          # 論壇貼文不是新聞（第一眼審查 #4）
                 continue
             seen.add(t)
             items.append({"date": _utc_to_tpe(str(r.get("date", ""))), "title": t[:120],

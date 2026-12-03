@@ -3626,7 +3626,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
         <p>3. <b>追高防護</b>漲停附近、股價高於 20 日均線超過 3 倍 ATR、停損距離過大者一律不發出。</p>
         <p>4. <b>籌碼與基本面</b>三大法人買賣超、融資券、月營收、估值與重大訊息作為加減分或風險提示。</p>
         <p>5. <b>大盤環境</b>大盤偏空時提高門檻；做空訊號僅供研究，不計入實際績效。</p>
-        <p>6. <b>部位與風控</b>每筆風險上限約 2% 資金，同時最多 5 檔持倉，同產業有上限；停損以 ATR 為基礎，達目標 1 後移動停損。</p>
+        <p>6. <b>部位與風控</b>每筆停損最多虧本金約 2%；全部未平倉部位同時停損的風險合計不超過本金 6%（超過時縮小股數或不發新訊號）；同時最多 5 檔持倉，同產業有上限；停損以 ATR 為基礎，達目標 1 後移動停損。</p>
       </div></div>
       <div class="sec-label" style="margin-top:20px"><div class="bar"></div><div class="tx">績效如何計算</div></div>
       <div class="panel"><div class="panel-body">
@@ -3635,11 +3635,12 @@ html[data-theme] .top-r>*{flex-shrink:0}
       </div></div>
       <div class="sec-label" style="margin-top:20px"><div class="bar"></div><div class="tx">資料來源與更新頻率</div></div>
       <div class="panel"><div class="panel-body" style="overflow-x:auto"><table class="tbl"><thead><tr><th>資料</th><th>來源</th><th>更新</th></tr></thead><tbody>
-        <tr><td>盤中現價</td><td>富果 Fugle 即時報價（備援 Yahoo）</td><td>盤中每 30 分鐘檢查</td></tr>
+        <tr><td>盤中現價</td><td>證交所 MIS 盤中即時成交（備援：富果 Fugle）</td><td>盤中每 5 分鐘全市場快照；個股頁即時查詢</td></tr>
         <tr><td>日線與 K 線</td><td>Yahoo Finance（還原價）；成交量以官方數字覆蓋</td><td>每日收盤後</td></tr>
         <tr><td>行情、漲跌家數、產業</td><td>TWSE／TPEx OpenAPI</td><td>每日收盤後</td></tr>
         <tr><td>三大法人、融資餘額</td><td>TWSE T86、BFI82U、MI_MARGN</td><td>收盤後公布</td></tr>
         <tr><td>月營收、重大訊息</td><td>公開資訊觀測站、TWSE OpenAPI</td><td>每日</td></tr>
+        <tr><td>財報、股利、上櫃法人、個股新聞</td><td>FinMind（彙整官方資料；額度不足時改用公開資訊觀測站／TWSE／TPEx 官方資料）；新聞已排除論壇貼文</td><td>依官方公布時程</td></tr>
         <tr><td>國際市場（VIX、S&amp;P 500、黃金、比特幣）</td><td>Yahoo Finance</td><td>約 15 分鐘延遲</td></tr>
       </tbody></table></div></div>
       <div class="sec-label" style="margin-top:20px"><div class="bar"></div><div class="tx">已知限制</div></div>
@@ -3680,7 +3681,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
 
       <div class="guide-sec" id="guide-terms">
         <div class="panel"><div class="panel-body" style="overflow-x:auto"><table class="tbl"><thead><tr><th style="min-width:110px">名詞</th><th>意思</th></tr></thead><tbody>
-          <tr><td>評級 甲／乙／丙</td><td>依總分分級：85 分以上為「甲」，75–84 為「乙」，其餘為「丙」（待觀察，可小量試探）。評級是規則強度，不是獲利保證。</td></tr>
+          <tr><td>評級 甲／乙／丙</td><td>依總分分級：85 分以上為「甲」，75–84 為「乙」，其餘為「丙」（規則強度較弱，待觀察）。評級是規則強度，不是獲利保證。</td></tr>
           <tr><td>進場區</td><td>建議的進場價格範圍。價格已明顯脫離進場區時，不建議追價。</td></tr>
           <tr><td>停損</td><td>預先設定的認賠價位，以 ATR（近期平均波動）的倍數計算；大型股倍數較小、小型股較大。觸價即視為這筆訊號結束。</td></tr>
           <tr><td>目標 1／目標 2</td><td>第一、第二停利目標，依「風險報酬比」從進場價往上推算。目標 1 達成後，系統會把停損上移保護獲利。</td></tr>
@@ -5616,7 +5617,7 @@ function s8Draw(){
     const fld=(k,v,c)=>`<div class="b7-fld"><span>${k}</span><b${c?` class="${c}"`:''}>${v}</b></div>`,out=(k,v,c,t)=>`<div class="s8-out"${t?` title="${t}"`:''}><span>${k}</span><b${c?` style="color:${c}"`:''}>${v}</b></div>`;
     calc=`<section class="o-card o-dark o-c4"><div class="o-ch"><div><h2>部位計算</h2><span class="o-mt">依系統風險設定計算</span></div></div><div class="o-cb" style="display:flex;flex-direction:column;gap:14px">
       <div style="display:flex;flex-direction:column;gap:6px">${fld('帳戶資金',bal?v5F(bal,0):'—')}${fld('本筆風險（實算）',s.risk_pct!=null?v5F(s.risk_pct,1)+'% · '+v5F(s.risk_twd,0):'—')}${fld('進場價（收盤）',v5F(px))}${fld('停損價',v5F(stp),'')}</div>
-      <div style="padding:16px;border-radius:14px;background:#fff;color:#111113"><div class="o-lbl">建議股數</div><div style="display:flex;align-items:baseline;gap:6px"><span style="font:500 40px/44px var(--sans);letter-spacing:-.03em">${v5F(sh,0)}</span><span style="font-size:14px;color:#6b6c74">股${sh&&sh<1000?'（零股）':s.suggested_lots?'（'+v5F(s.suggested_lots,1)+' 張）':''}</span></div><div style="font-size:12px;color:#6b6c74;margin-top:2px">每股風險 ${v5F(rps)} × ${v5F(sh,0)} ＝ ${v5F(rps*sh,0)}</div></div>
+      <div style="padding:16px;border-radius:14px;background:#fff;color:#111113"><div class="o-lbl">規則試算股數</div><div style="display:flex;align-items:baseline;gap:6px"><span style="font:500 40px/44px var(--sans);letter-spacing:-.03em">${v5F(sh,0)}</span><span style="font-size:14px;color:#6b6c74">股${sh&&sh<1000?'（零股）':s.suggested_lots?'（'+v5F(s.suggested_lots,1)+' 張）':''}</span></div><div style="font-size:12px;color:#6b6c74;margin-top:2px">每股風險 ${v5F(rps)} × ${v5F(sh,0)} ＝ ${v5F(rps*sh,0)}</div></div>
       <div>${out('投入金額',v5F(inv,0)+(bal?' · 占 '+v5FP(inv/bal*100,0):''))}${out('停損估損（進場→停損）',(rps*sh>0?'−':'')+v5F(rps*sh,0)+(bal?' · '+v5FP(rps*sh/bal*100,2):''),'var(--down)','按停損價估算：進場價−停損價×股數，未含手續費/稅與跳空；實際跳空時可能超過')}${s.tp1?out('目標 1　'+v5F(s.tp1),'+'+v5F(g(s.tp1),0)+' · 風報比 1 : '+v5F(rr(s.tp1),1),'#ff7a74'):''}${s.tp2?out('目標 2　'+v5F(s.tp2),'+'+v5F(g(s.tp2),0)+' · 風報比 1 : '+v5F(rr(s.tp2),1),'#ff7a74'):''}${s.roundtrip_cost?out('來回手續費＋稅',v5F(s.roundtrip_cost,0)):''}</div>
       <div class="o-lbl" style="color:#a1a1a8">訊號收盤後才產生，最早只能下一個交易日開盤成交，開盤跳空時實際風報比會不同。</div>
       <div style="display:flex;gap:8px;align-items:center"><button class="btn lg" style="flex:1;background:#fff;color:#111113;border-color:#fff" onclick="goToInstrument('${jsA(v5E(code))}')">看個股研究</button><span class="s8-star">${wlStar(s.ticker)}</span></div></div></section>`;}
@@ -6016,7 +6017,7 @@ function r7Draw(){
     const _xr=x6Sec(L.rk),heat=_xr.heat.slice().sort((a,b)=>b.avg-a.avg),hs=[...heat.slice(0,3),...heat.slice(-3)],hmx=Math.max(1,...hs.map(h=>Math.abs(h.avg)));
     if(hs.length)add('類股輪動',`${v5E((heat[0]||{}).sector||'')}領漲；${v5E((heat[heat.length-1]||{}).sector||'')}最弱${_xr.only?'（'+v5E(_xr.lbl)+'）':''}`,`<div style="display:flex;flex-direction:column;gap:4px;max-width:680px">${hs.map(h=>{const w=(Math.abs(h.avg)/hmx*100).toFixed(0)+'%';return `<div class="r7-sb"><span>${v5E(secS(h.sector))}</span><span class="l"><i style="width:${h.avg<0?w:'0%'};background:var(--chart-down)"></i></span><span><i style="width:${h.avg>0?w:'0%'};background:var(--chart-up)"></i></span><span class="o-mono ${v5C(h.avg)}" style="text-align:right">${x6Pct(h.avg)}</span></div>`;}).join('')}</div>`);
     const sg=((L.s||{}).active_signals)||[];
-    add('今日訊號',sg.length?`${sg.length} 檔有效訊號`:'今日沒有新訊號',sg.length?sg.slice(0,3).map(x=>`<div class="o-inset r7-sig"><div class="o-stat">${v5E(x.name)} ${v5E(x.code||x.ticker)}<b>${x.direction==='buy'?'多方':'空方'} · 評分 ${v5E(x.score)}</b></div><div class="o-stat">收盤<b>${v5F(x.current_price)} <span class="${v5C(x.change_pct)}" style="font-size:12px">${x6Pct(x.change_pct)}</span></b></div><div class="o-stat">進場區間<b>${v5F(x.entry_zone_low)}–${v5F(x.entry_zone_high)}</b></div><div class="o-stat">停損<b class="down">${v5F(x.stop_loss)}</b></div><div class="o-stat">目標 1／2<b class="up">${v5F(x.tp1)} / ${v5F(x.tp2)}</b></div><div class="o-stat">建議股數<b>${(x.suggested_shares||0).toLocaleString()} 股</b></div></div>`).join(''):'<p>收盤後掃描沒有符合條件的股票。</p>');
+    add('今日訊號',sg.length?`${sg.length} 檔有效訊號`:'今日沒有新訊號',sg.length?sg.slice(0,3).map(x=>`<div class="o-inset r7-sig"><div class="o-stat">${v5E(x.name)} ${v5E(x.code||x.ticker)}<b>${x.direction==='buy'?'多方':'空方'} · 評分 ${v5E(x.score)}</b></div><div class="o-stat">收盤<b>${v5F(x.current_price)} <span class="${v5C(x.change_pct)}" style="font-size:12px">${x6Pct(x.change_pct)}</span></b></div><div class="o-stat">進場區間<b>${v5F(x.entry_zone_low)}–${v5F(x.entry_zone_high)}</b></div><div class="o-stat">停損<b class="down">${v5F(x.stop_loss)}</b></div><div class="o-stat">目標 1／2<b class="up">${v5F(x.tp1)} / ${v5F(x.tp2)}</b></div><div class="o-stat">規則試算股數<b>${x.suggested_shares>0?Number(x.suggested_shares).toLocaleString()+' 股':'—'}</b></div></div>`).join(''):'<p>收盤後掃描沒有符合條件的股票。</p>');
     const op=((L.pos||{}).open)||[];
     add('持倉追蹤',op.length?`追蹤中 ${op.length} 檔`:'目前沒有追蹤中的部位',op.length?`<div>${op.slice(0,6).map(p=>`<div class="o-row2" style="align-items:center"><span style="flex:1;font:500 14px/20px var(--sans)">${v5E(p.name)} <span class="o-mono" style="color:var(--t3)">${v5E(p.code)}</span></span><span style="font-size:13px;color:var(--t3)">${p.direction==='buy'?'多':'空'} · 持有 ${p.days_held??'—'} 日 · 停損 ${v5F(p.stop)}</span></div>`).join('')}</div>`:'<p>訊號成立後會自動追蹤停損與目標。</p>');
     let evs=[];try{evs=c7Events();}catch(e){}
@@ -6875,7 +6876,7 @@ function v5TabOv(){
   const sessTxt=(_lbSame&&_ohl.last_bar_final===1)?'收盤（K棒已定案）':(_lbSame&&_ohl.last_bar_final===0)?_prov:(info.live?_prov:'收盤');
   const summ=`<section class="o-card o-c12"><div class="o-ch"><div><h2>研究摘要</h2><span class="o-mt">依技術、籌碼、財報規則自動整理 · ${v5E((info.quote_date||'').slice(5).replace('-','/'))} ${sessTxt}</span></div><span class="o-tag r-dk">結論：${sc.lab}</span></div>
     <div class="o-cb r-3"><div style="display:flex;flex-direction:column;gap:8px"><div class="o-lbl">多方理由</div>${ul(bull,'▲','var(--o-up)')}</div><div style="display:flex;flex-direction:column;gap:8px"><div class="o-lbl">留意事項</div>${ul(risk,'◆','var(--warn)')}</div>
-    <div class="o-inset" style="display:flex;flex-direction:column;gap:10px;background:var(--acc-soft)"><div class="o-lbl" style="color:var(--acc)">操作建議</div><div style="font:500 14px/22px var(--sans)">${act}</div><div class="o-row" style="gap:8px;flex-wrap:wrap">${_me&&_me.user?`<button class="btn primary sm" onclick="mwAlertOpen('${v5E(info.code)}','${escA(info.name||'')}',${info.close??"''"})">設價格提醒</button>`:''}<span>${wlStar(d.ticker)}</span></div></div></div></section>`;
+    <div class="o-inset" style="display:flex;flex-direction:column;gap:10px;background:var(--acc-soft)"><div class="o-lbl" style="color:var(--acc)">規則摘要</div><div style="font:500 14px/22px var(--sans)">${act}</div><div class="o-row" style="gap:8px;flex-wrap:wrap">${_me&&_me.user?`<button class="btn primary sm" onclick="mwAlertOpen('${v5E(info.code)}','${escA(info.name||'')}',${info.close??"''"})">設價格提醒</button>`:''}<span>${wlStar(d.ticker)}</span></div></div></div></section>`;
   // 基本面體檢
   const fp=d.fundamental_profile||{},rev=d.monthly_revenue||{},pq=d.profitability_quality||{},C=v5Checks();
   const ring=(n,t)=>{const r=32,c=2*Math.PI*r,p=Math.max(0,Math.min(1,n/t));return `<svg viewBox="0 0 80 80" style="width:80px;height:80px;flex:none" aria-hidden="true"><circle cx="40" cy="40" r="${r}" style="fill:none;stroke:var(--s3);stroke-width:8"/><circle cx="40" cy="40" r="${r}" style="fill:none;stroke:var(--ink);stroke-width:8;stroke-linecap:round;stroke-dasharray:${(c*p).toFixed(1)} ${c.toFixed(1)};transform:rotate(-90deg);transform-origin:40px 40px"/><text x="40" y="45" text-anchor="middle" style="font:600 ${t===100?20:18}px var(--sans);fill:var(--ink)">${t===100?n:n+'/'+t}</text></svg>`;};
@@ -7533,6 +7534,8 @@ function wlStar(ticker){
 }
 function renderWatchlistPage(){
   const el=document.getElementById('watchlist-container');if(!el)return;
+  /* 第一眼審查 #10：手機直接開 /#watchlist 時身分還沒回來，_me.login_enabled 未定 → 誤走單人模式畫出空白。先等身分。 */
+  if(!_meLoaded){loadMe().then(()=>{if(window._curPage==='watchlist')renderWatchlistPage();}).catch(()=>{});return;}
   try{renderMyAlerts();}catch(e){}   // 我的到價提醒清單（登入會員）
   if(_me.login_enabled){renderMyWatch();return;}
   const list=getWatchlist();
@@ -7580,8 +7583,16 @@ function clearPrivateState(){
   ['events-body','ev9-body','news-watch','wlx-p-news','wlx-p-sig','wlx-swn','watchlist-container','v4o-wl','v4o-nt','wl9-cards'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
 }
 const TS_H={'X-TS':'1','Content-Type':'application/json'};
-async function loadMe(force){
-  if(_meLoaded&&!force)return _me;
+/* 身分查詢共用同一個進行中的請求：直接開 /#watchlist 時頁面比身分先畫，各處各自 loadMe() 會重複打 /api/me。 */
+var _meInflight=null;
+function loadMe(force){
+  if(_meLoaded&&!force)return Promise.resolve(_me);
+  if(!force&&_meInflight)return _meInflight;
+  const p=_loadMeImpl(force).finally(()=>{if(_meInflight===p)_meInflight=null;});
+  if(!force)_meInflight=p;
+  return p;
+}
+async function _loadMeImpl(force){
   /* 只接受成功且格式正確的身分回應；429／500 或解析失敗一律當「查不到身分」，不寫入 tsIdent、不當成換人 */
   /* 暫時失敗（429／500／斷線）先在原地重試一次；仍失敗就顯示「重新確認中」並在背景退避重試，
      不把已登入的會員丟回登入頁（互動觀察員 #4）。登入牆只在伺服器明確回覆「未登入」時才出現。 */
@@ -10727,7 +10738,7 @@ function v4oSignal(d){
     ${s.reason_brief?`<div style="font-size:12px;line-height:18px;color:var(--t2)">${v4oE(s.reason_brief)}</div>`:''}
     <div><div class="o-lad"><div class="tk"></div><div class="zn" style="left:${P(zl)};width:${((zh-zl)/rg*100).toFixed(1)}%"></div>${lab.map(([k,v])=>{const f=(Number(v)-lo)/rg;return `<span class="lb" style="left:${P(v)};transform:translateX(${f<.08?'0':f>.92?'-100%':'-50%'})">${k}</span>`;}).join('')}<div class="pt" style="left:${P(s.current_price)}"></div></div>
       <div style="display:flex;justify-content:space-between;font:500 11px/14px var(--mono)"><span class="down">${v3Fmt(s.stop_loss)}</span><span style="color:var(--acc)">${v3Fmt(zl)}–${v3Fmt(zh)}</span><span class="up">${v3Fmt(s.tp1)}</span><span class="up">${v3Fmt(s.tp2)}</span></div></div>
-    <div class="o-inset" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="o-stat">建議股數<b>${(s.suggested_shares||0).toLocaleString()} 股</b></div><div class="o-stat">單筆風險<b>${s.risk_pct!=null?safeN(s.risk_pct,2)+'%':'—'}</b></div></div>
+    <div class="o-inset" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="o-stat">規則試算股數<b>${s.suggested_shares>0?Number(s.suggested_shares).toLocaleString()+' 股':'—'}</b></div><div class="o-stat">單筆風險<b>${s.risk_pct!=null?safeN(s.risk_pct,2)+'%':'—'}</b></div></div>
     ${sigs.length>1?`<span class="o-lk" onclick="go('signals')">另有 ${sigs.length-1} 檔訊號 →</span>`:''}</div>`;
 }
 
@@ -10786,7 +10797,7 @@ function v4oSectors(heat,date){
 }
 
 function renderLatestSignals(sigs){
-  // 2026-10-23 v3：改為三欄訊號卡（名稱代號、現價與漲跌、評分、進場／停損／目標、建議股數、產生時間）
+  // 2026-10-23 v3：改為三欄訊號卡（名稱代號、現價與漲跌、評分、進場／停損／目標、規則試算股數、產生時間）
   const el=document.getElementById('latest-signals');
   if(!sigs||!sigs.length){el.innerHTML='<div class="panel" style="grid-column:1/-1"><div class="empty"><div class="empty-label">今日尚無訊號</div>每個交易日 08:20 開盤前定案正式訊號</div></div>';return;}
   el.innerHTML=sigs.slice(0,3).map(s=>{const buy=s.direction==='buy';const cd=s.code||s.ticker;return `
@@ -10910,7 +10921,7 @@ function renderSignals(){
       <div style="font-size:11px;margin-bottom:10px;display:flex;gap:14px;flex-wrap:wrap">${qnBadge(s.quality_check,'獲利品質')}${qnBadge(s.news_check,'重大訊息')}</div>
       ${cMet?`<details style="margin-bottom:8px"><summary style="cursor:pointer;font-size:10px;color:var(--t3);letter-spacing:.3px">條件詳情</summary><div style="margin-top:8px;line-height:2">${cMet}${cFail?'<br>'+cFail:''}</div></details>`:''}
       <div class="note-box" style="border-left-color:var(--line2);color:var(--t2)">${safe(s.reason_brief,'—')}</div>
-      <div style="font-size:10.5px;color:var(--t3);margin-top:10px;display:flex;justify-content:space-between"><span>${safe(s.action)}</span><span>資料基準 ${scanDateStr} · 有效 ${safe(s.expire_days,3)} 個交易日</span></div>
+      <div style="font-size:10.5px;color:var(--t3);margin-top:10px;display:flex;justify-content:space-between"><span>${s.grade&&GRADE_ZH[s.grade]?'評級 '+GRADE_ZH[s.grade]+'（規則強度，非獲利保證）':''}</span><span>資料基準 ${scanDateStr} · 有效 ${safe(s.expire_days,3)} 個交易日</span></div>
     </div>`;
   }).join('');
 }
