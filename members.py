@@ -798,10 +798,37 @@ _PRIVATE_KEYS = {"suggested_lots", "suggested_shares", "risk_twd", "pnl_twd", "t
                  "account_balance_twd", "raw_json", "total_pnl", "total_pnl_twd", "avg_win", "avg_loss",
                  "daily_loss",
                  # 系統內部狀態只給站主（使用者 12/03：系統有什麼問題只有站主看得到）
-                 "errors_detail", "data_issues", "db_ok", "last_err", "last_error"}
+                 "errors_detail", "data_issues", "db_ok", "last_err", "last_error",
+                 # 2026-12-03 隱私稽核：站主用 Telegram /fill 回報的實際成交價（站主個人交易紀錄）
+                 "actual_entry_price"}
 _PRIVATE_PATHS = ("/api/state", "/api/signals", "/api/positions", "/api/autopsy", "/api/performance",
                   "/api/instruments/", "/api/events", "/api/signal_check/",
                   "/api/quote_status", "/api/market_extras", "/api/freshness")
+# 2026-12-03 隱私稽核（使用者：系統有什麼問題只有站主看得到）：以下路徑對非站主再拿掉系統內部狀態——
+# 資料源額度、即時報價斷路器計數、掃描比對樣本；「errors」若是原始錯誤字串清單，改成一句通用說明
+# （前端只用來判斷要不要顯示「部分資料暫時抓不到」）。欄位名稱都是內部專用，不會誤刪行情資料。
+_INTERNAL_KEYS = {"budget_left", "mis_breaker_until", "mis_consec_fail", "mis_fail", "mis_trips",
+                  "mis_throttled", "fugle_ok", "fugle_fail", "recon_samples", "stale_samples",
+                  "mismatch_samples", "official_bars"}
+_INTERNAL_PATHS = ("/api/quote/", "/api/quote_status", "/api/finmind/stock/", "/api/finmind/market",
+                   "/api/calendar", "/api/market_extras", "/api/intraday/", "/api/instruments/", "/api/state")
+_GENERIC_ERR = "部分資料來源暫時抓取失敗，稍後會自動重試"
+
+
+def _strip_internal(o):
+    if isinstance(o, dict):
+        out = {}
+        for k, v in o.items():
+            if k in _INTERNAL_KEYS:
+                continue
+            if k == "errors" and isinstance(v, list) and v and all(isinstance(x, str) for x in v):
+                out[k] = [_GENERIC_ERR]
+                continue
+            out[k] = _strip_internal(v)
+        return out
+    if isinstance(o, list):
+        return [_strip_internal(v) for v in o]
+    return o
 # 2026-12-03：個股頁的「董監持股」是證交所／櫃買公開申報的股數（含內部人名單），跟站主本金無關；
 # 原本因欄位名也叫 shares 被一併移除，會員看到「董監持股（張）—」。這些區塊整塊不過濾。
 _PUBLIC_SUBTREES = {"board_holding"}
@@ -856,10 +883,16 @@ def _strip(o):
 def scrub_private(resp):
     """after_request：非站主的回應移除本金相關欄位。須在 protect.install 之後註冊（先於快取寫入執行）。"""
     try:
-        if (request.path.startswith(_PRIVATE_PATHS) and resp.status_code == 200
+        p = request.path
+        priv, internal = p.startswith(_PRIVATE_PATHS), p.startswith(_INTERNAL_PATHS)
+        if ((priv or internal) and resp.status_code in (200, 400)
                 and (resp.content_type or "").startswith("application/json") and not viewer_is_owner()):
             data = json.loads(resp.get_data(as_text=True))
-            resp.set_data(json.dumps(_strip(data), ensure_ascii=False))
+            if priv and resp.status_code == 200:
+                data = _strip(data)
+            if internal:
+                data = _strip_internal(data)
+            resp.set_data(json.dumps(data, ensure_ascii=False))
             resp.headers["Content-Length"] = str(len(resp.get_data()))
     except Exception as e:
         logger.warning(f"scrub_private: {e}")
@@ -1529,8 +1562,11 @@ def my_watch_add():
 @bp.route("/api/my/watchlist", methods=["DELETE"])
 @login_required
 def my_watch_remove():
-    code = str(request.args.get("code", "")).strip().upper()
-    grp = _clean_group(request.args.get("grp")) or DEFAULT_GROUP
+    # 2026-12-03 隱私稽核：代號與清單名稱改放 body（放網址會進存取紀錄，站主看得到）；仍相容舊的網址參數
+    j = request.get_json(silent=True)
+    j = j if isinstance(j, dict) else {}
+    code = str(j.get("code") or request.args.get("code", "")).strip().upper()
+    grp = _clean_group(j.get("grp") or request.args.get("grp")) or DEFAULT_GROUP
     if not _CODE_RE.match(code):
         return jsonify({"error": "代號格式不正確"}), 400
     remove_item(request.member["sub"], grp, code)
@@ -1554,7 +1590,9 @@ def my_group_add():
 @bp.route("/api/my/groups", methods=["DELETE"])
 @login_required
 def my_group_remove():
-    r = remove_group(request.member["sub"], _clean_group(request.args.get("name")))
+    j = request.get_json(silent=True)                           # 清單名稱放 body，不進存取紀錄
+    j = j if isinstance(j, dict) else {}
+    r = remove_group(request.member["sub"], _clean_group(j.get("name") or request.args.get("name")))
     if r == "last":
         return jsonify({"error": "至少要保留一個清單"}), 400
     return jsonify({"ok": True})
@@ -1607,7 +1645,9 @@ def my_alerts_set():
 @bp.route("/api/my/alerts", methods=["DELETE"])
 @login_required
 def my_alerts_remove():
-    code = str(request.args.get("code", "")).strip().upper()
+    j = request.get_json(silent=True)                           # 代號放 body，不進存取紀錄
+    j = j if isinstance(j, dict) else {}
+    code = str(j.get("code") or request.args.get("code", "")).strip().upper()
     if not _CODE_RE.match(code):
         return jsonify({"error": "代號格式不正確"}), 400
     remove_alert(request.member["sub"], code)

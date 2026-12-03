@@ -6,6 +6,12 @@ import pytest
 from state_store import store
 
 
+@pytest.fixture(autouse=True)
+def _hb_token(monkeypatch):
+    monkeypatch.setenv("HEARTBEAT_TOKEN", "hb-test")      # 心跳細節只給站主或帶 token 的監測服務
+
+
+
 @pytest.fixture()
 def client():
     import app as app_module
@@ -36,7 +42,7 @@ def test_heartbeat_ok_and_no_sensitive_fields(client, monkeypatch):
     today = _freeze(monkeypatch, 2026, 12, 3, 10, 0)
     _set_watch(20)
     store.set_meta(f"consensus_done:{today}", {"mode": "final", "sent": ["2330.TW"], "summary": {}})
-    r = client.get("/api/public/heartbeat")
+    r = client.get("/api/public/heartbeat?key=hb-test")
     j = r.get_json()
     assert r.status_code == 200 and j["ok"] and j["finalize_done_today"] is True and j["finalize_mode"] == "final"
     assert "2330" not in r.get_data(as_text=True)                       # 不外流訊號內容
@@ -46,24 +52,24 @@ def test_heartbeat_finalize_missing_after_0900(client, monkeypatch):
     today = _freeze(monkeypatch, 2026, 12, 4, 9, 5)
     _set_watch(20)
     store.set_meta(f"consensus_done:{today}", None)
-    r = client.get("/api/public/heartbeat")
+    r = client.get("/api/public/heartbeat?key=hb-test")
     assert r.status_code == 503 and "finalize_missing" in r.get_json()["problems"]
 
 
 def test_heartbeat_before_due_or_holiday_is_ok(client, monkeypatch):
     _freeze(monkeypatch, 2026, 12, 7, 8, 40)
     _set_watch(20)
-    assert client.get("/api/public/heartbeat").status_code == 200       # 08:40 還沒到期
+    assert client.get("/api/public/heartbeat?key=hb-test").status_code == 200       # 08:40 還沒到期
     _freeze(monkeypatch, 2026, 12, 7, 10, 0, trading=False)
-    assert client.get("/api/public/heartbeat").status_code == 200       # 休市日不要求定案
+    assert client.get("/api/public/heartbeat?key=hb-test").status_code == 200       # 休市日不要求定案
 
 
 def test_heartbeat_scheduler_stale_and_health_fail(client, monkeypatch):
     _freeze(monkeypatch, 2026, 12, 5, 20, 0, trading=False)
     _set_watch(200)
-    assert "scheduler_stale" in client.get("/api/public/heartbeat").get_json()["problems"]
+    assert "scheduler_stale" in client.get("/api/public/heartbeat?key=hb-test").get_json()["problems"]
     _set_watch(10, verdict="fail")
-    j = client.get("/api/public/heartbeat").get_json()
+    j = client.get("/api/public/heartbeat?key=hb-test").get_json()
     assert j["problems"] == ["health_fail"]
 
 
@@ -131,3 +137,17 @@ def test_challenger_summary_splits_versions(monkeypatch):
     assert s["promotion_gate"]["sample_ready"] is False and "使用者核准" in s["promotion_gate"]["note"]
     with store._conn() as conn:
         conn.execute("DELETE FROM challenger_signals")
+
+
+def test_heartbeat_anonymous_gets_status_only(client, monkeypatch):
+    """2026-12-03 隱私稽核：沒登入、沒帶 token 只拿到 ok 與 HTTP 狀態碼，不含原因代碼與排程器狀態。"""
+    import members
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "cid.apps.googleusercontent.com")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "secret-for-test")
+    monkeypatch.setenv("OWNER_EMAILS", "boss@example.com")
+    members._ready["ok"] = False
+    _freeze(monkeypatch, 2026, 12, 4, 9, 5)
+    _set_watch(20)
+    r = client.get("/api/public/heartbeat")
+    assert r.status_code == 503 and r.get_json() == {"ok": False}
+    assert client.get("/api/public/heartbeat?key=wrong").get_json() == {"ok": False}

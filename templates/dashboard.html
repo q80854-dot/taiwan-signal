@@ -3596,7 +3596,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
       <div class="sec-label"><div class="bar"></div><div class="tx">訊號如何產生</div></div>
       <div class="panel"><div class="panel-body ab9-steps">
         <p>1. <b>股票池</b>全部上市櫃普通股，先以成交量與流動性門檻過濾，排除處置股與全額交割股。</p>
-        <p>2. <b>多週期技術面</b>日線 12 項條件（趨勢、動能、量能、型態等）計分，再加上小時線共振；<b>做多</b>總分達 65 分（<b>做空</b>門檻較高，需 ≥70 分且週線須偏空）且趨勢強度（ADX）、量比、風險報酬比（≥1.5）都過關才成為訊號。<span style="color:var(--t3)">以上門檻為現行部署值，實際參數與版本以「系統檢查與設定」頁（config_version）所列為準，歷史訊號依其產生當時的參數判讀。</span></p>
+        <p>2. <b>多週期技術面</b>日線 12 項條件（趨勢、動能、量能、型態等）計分，再加上小時線共振；<b>做多</b>總分達 65 分（<b>做空</b>門檻較高，需 ≥70 分且週線須偏空）且趨勢強度（ADX）、量比、風險報酬比（≥1.5）都過關才成為訊號。<span style="color:var(--t3)">以上門檻為現行部署值，歷史訊號依其產生當時的參數判讀<span class="own-only">（實際參數與版本以「系統檢查與設定」頁的 config_version 為準）</span>。</span></p>
         <p>3. <b>追高防護</b>漲停附近、股價高於 20 日均線超過 3 倍 ATR、停損距離過大者一律不發出。</p>
         <p>4. <b>籌碼與基本面</b>三大法人買賣超、融資券、月營收、估值與重大訊息作為加減分或風險提示。</p>
         <p>5. <b>大盤環境</b>大盤偏空時提高門檻；做空訊號僅供研究，不計入實際績效。</p>
@@ -3647,7 +3647,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
           <p><b>5. 想研究某一檔</b>按 <b>Ctrl+K</b>（手機點上方搜尋框）輸入代號或名稱，直接打開「個股研究」：K 線、指標、基本面、法人、歷史訊號都在同一頁。</p>
           <p><b>6. 設定自己的到價提醒</b>想被盯著某個價位？在「個股研究」頁或「自選股」每一檔按 <b>🔔</b>，填目標價／停損價（可只填一個）。盤中到價時，右上角你專屬的「<b>我的提醒</b>」🔔 會通知你（同方向每天最多一次）。所有提醒都列在「自選股」頁上方，可隨時編輯或刪除。</p>
           <p><b>7. 看市場熱度</b>「排行榜」有漲跌幅、成交值、成交量，以及產業熱度與法人買賣超。</p>
-          <p><b>8. 檢驗系統是否可信</b>「績效分析」看實際追蹤的勝率與資金曲線；「回測」可以用歷史資料檢驗規則；「資料稽核」會比對我們的數字與官方數字是否一致。</p>
+          <p><b>8. 檢驗系統是否可信</b>「績效分析」看實際追蹤的勝率與資金曲線；「資料更新狀態」看每項資料的日期與來源<span class="own-only">；「回測」可以用歷史資料檢驗規則；「資料稽核」會比對我們的數字與官方數字是否一致</span>。</p>
           <p style="color:var(--t3);font-size:12.5px">小技巧：右上角可切換深色／淺色與手機版／電腦版；所有可點的項目都能用鍵盤 Tab 選取、按 Enter 開啟。</p>
         </div></div>
       </div>
@@ -3680,10 +3680,10 @@ html[data-theme] .top-r>*{flex-shrink:0}
           <details><summary><b>為什麼今天沒有訊號？</b></summary><p>系統只在條件同時成立時才發出訊號，市場偏空或整體量能不足時，沒有訊號是正常結果，不會為了湊數而放寬標準。</p></details>
           <details><summary><b>訊號什麼時候更新？</b></summary><p>每個交易日 08:20（開盤前）定案正式訊號：綜合前一晚 16:30、18:30、22:00 與當天 06:00、08:20 共 5 次掃描，只採用多次都合格、分數穩定的股票；08:20 若沒完成，08:55 會用已存的資料備援定案。盤中（09:00–13:30）只檢查已追蹤訊號是否到價，不會產生新訊號。</p></details>
           <details><summary><b>勝率與報酬怎麼算？</b></summary><p>每筆訊號從發出日起全程追蹤，以停損、停利或到期結算。結果是「假想成交」，已估列手續費、證交稅、滑價與放空借券費（估計值）；實際成交仍可能有落差。細節見「方法論與風險聲明」。</p></details>
-          <details><summary><b>數字和券商 App 不一樣？</b></summary><p>可能是資料延遲或來源不同。日線用還原價，除權息日的漲跌幅可能與官方參考價有差；成交量已改用官方數字。「資料稽核」頁會列出差異。</p></details>
+          <details><summary><b>數字和券商 App 不一樣？</b></summary><p>可能是資料延遲或來源不同。日線用還原價，除權息日的漲跌幅可能與官方參考價有差；成交量已改用官方數字。<span class="own-only">「資料稽核」頁會列出差異。</span></p></details>
           <details><summary><b>可以照著訊號直接下單嗎？</b></summary><p>不建議。訊號僅供研究參考，不構成投資建議。請搭配自己的資金規劃，每筆風險建議不超過資金的 2%。</p></details>
           <details><summary><b>做空訊號算績效嗎？</b></summary><p>不算。做空訊號僅供研究，不計入實際績效。</p></details>
-          <details><summary><b>資料顯示過期或缺漏怎麼辦？</b></summary><p>系統會標示資料日期與來源狀態，並在頂端顯示最後更新時間；資料抓取失敗時不會用假資料補洞。可到「系統檢查」查看各資料源狀態。</p></details>
+          <details><summary><b>資料顯示過期或缺漏怎麼辦？</b></summary><p>系統會標示資料日期與來源狀態，並在頂端顯示最後更新時間；資料抓取失敗時不會用假資料補洞。可到「資料更新狀態」查看各項資料的日期與來源。</p></details>
           <details><summary><b>手機上怎麼用？</b></summary><p>網頁會依螢幕寬度自動切換版面；也可以按右上角「手機版／電腦版」手動切換。點左上角 ☰ 開關選單。</p></details>
           <details><summary><b>深色模式怎麼開？</b></summary><p>按右上角「深色」。第一次進站會跟隨你裝置的系統設定，之後記住你的選擇。</p></details>
         </div></div>
@@ -4568,7 +4568,7 @@ function klStats(){
   if(info.quote_date&&lastD===info.quote_date&&info.close&&Math.abs(last/info.close-1)>0.005)warns.push(`官方收盤 ${info.close}、K 線還原收盤 ${last.toFixed(2)}：差異來自除權息還原，屬正常`);
   if(info._bar)warns.push(`上方行情卡已採用 K 線最新收盤（${lastD}，Yahoo），官方行情仍停在 ${info._official.date}`);
   if(ql.bad_ohlc)warns.push(`⚠ 有 ${ql.bad_ohlc} 根 K 棒開高低收不合邏輯`);
-  setHtml('kl-foot',`資料：${ql.source||'Yahoo 還原價'}；共 ${n} 根日K（${s.dates[0]} ～ ${lastD}），成交量單位為張；${(()=>{const f=s.vol_official||[];const k=f.reduce((a,b)=>a+b,0);return k?`其中 ${k} 日為證交所/櫃買官方成交量（逐日累積中），其餘為 Yahoo 估計值（約為官方的 85～104%）`:'目前為 Yahoo 估計值（約為官方的 85～104%，官方逐日量累積中）';})()}。指標由系統依同一公式計算；抽樣與官方逐日對照見「資料稽核」。${warns.length?'<div style="margin-top:4px;color:var(--warn)">'+warns.join('<br>')+'</div>':''}`);
+  setHtml('kl-foot',`資料：${ql.source||'Yahoo 還原價'}；共 ${n} 根日K（${s.dates[0]} ～ ${lastD}），成交量單位為張；${(()=>{const f=s.vol_official||[];const k=f.reduce((a,b)=>a+b,0);return k?`其中 ${k} 日為證交所/櫃買官方成交量（逐日累積中），其餘為 Yahoo 估計值（約為官方的 85～104%）`:'目前為 Yahoo 估計值（約為官方的 85～104%，官方逐日量累積中）';})()}。指標由系統依同一公式計算<span class="own-only">；抽樣與官方逐日對照見「資料稽核」</span>。${warns.length?'<div style="margin-top:4px;color:var(--warn)">'+warns.join('<br>')+'</div>':''}`);
 }
 function klDraw(){
   const K=_kl,cv=document.getElementById('kl-cv');if(!K||!cv)return;
@@ -8325,8 +8325,7 @@ async function toggleMyStar(ticker){
   const code=String(ticker).split('.')[0],grp=_mw.star||'自選股';
   const on=isInWatchlist(ticker);
   try{
-    const r=await fetch(on?'/api/my/watchlist?code='+encodeURIComponent(code)+'&grp='+encodeURIComponent(grp):'/api/my/watchlist',
-      {method:on?'DELETE':'POST',headers:TS_H,body:on?undefined:JSON.stringify({code,grp})});
+    const r=await fetch('/api/my/watchlist',{method:on?'DELETE':'POST',headers:TS_H,body:JSON.stringify({code,grp})});
     if(!r.ok){const d=await r.json().catch(()=>({}));toast(d.error||'操作失敗');return;}
   }catch(e){toast('操作失敗');return;}
   await loadMyStarList();
@@ -8416,7 +8415,7 @@ async function mwAlertSave(){
 }
 async function mwAlertDelete(){
   const el=document.getElementById('alert-modal'),code=el.dataset.code;
-  try{await fetch('/api/my/alerts?code='+encodeURIComponent(code),{method:'DELETE',headers:TS_H});toast('已移除提醒');}catch(e){}
+  try{await fetch('/api/my/alerts',{method:'DELETE',headers:TS_H,body:JSON.stringify({code})});toast('已移除提醒');}catch(e){}
   mwAlertClose();try{renderMyAlerts();}catch(e){}
 }
 // 我的到價提醒管理清單（顯示在自選股頁最上方；一眼看到所有提醒＋今日是否觸發，可編輯/刪除）
@@ -8437,7 +8436,7 @@ async function renderMyAlerts(){
   }catch(e){el.innerHTML='';}
 }
 async function myAlertDel(code){
-  try{await fetch('/api/my/alerts?code='+encodeURIComponent(code),{method:'DELETE',headers:TS_H});toast('已刪除提醒');}catch(e){}
+  try{await fetch('/api/my/alerts',{method:'DELETE',headers:TS_H,body:JSON.stringify({code})});toast('已刪除提醒');}catch(e){}
   renderMyAlerts();
 }
 const MW_VIEWS={quote:'報價',trend:'走勢',basic:'基本',chips:'籌碼'};
@@ -8607,12 +8606,12 @@ async function mwDelGroup(){
   const n=_mw.grp;if(!n)return;
   if(!_mw.delArm){_mw.delArm=true;mwDraw(true);setTimeout(()=>{if(_mw.delArm){_mw.delArm=false;if(document.getElementById('mw-in'))mwDraw(true);}},5000);return;}
   _mw.delArm=false;
-  const r=await fetch('/api/my/groups?name='+encodeURIComponent(n),{method:'DELETE',headers:TS_H});
+  const r=await fetch('/api/my/groups',{method:'DELETE',headers:TS_H,body:JSON.stringify({name:n})});
   const d=await r.json().catch(()=>({}));if(!r.ok){toast(d.error||'刪除失敗');return;}
   _mw.grp=null;_mw.data=null;await loadMyStarList();renderMyWatch();
 }
 async function mwRemove(code){
-  await fetch('/api/my/watchlist?code='+encodeURIComponent(code)+'&grp='+encodeURIComponent(_mw.grp),{method:'DELETE',headers:TS_H});
+  await fetch('/api/my/watchlist',{method:'DELETE',headers:TS_H,body:JSON.stringify({code,grp:_mw.grp})});
   await mwFetch();mwDraw(true);loadMyStarList();
 }
 var _mwT=null;

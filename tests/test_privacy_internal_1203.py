@@ -1,0 +1,77 @@
+"""2026-12-03 隱私稽核（使用者：系統有什麼問題只有站主看得到）：會員與未登入者拿不到系統內部狀態。"""
+import time
+import uuid
+
+import pytest
+
+import members
+import app as app_module
+
+
+@pytest.fixture()
+def cl(monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "cid.apps.googleusercontent.com")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "secret-for-test")
+    monkeypatch.setenv("OWNER_EMAILS", "boss@example.com")
+    members._ready["ok"] = False
+    app_module.app.config["TESTING"] = True
+    app_module._RATE.clear()
+    yield app_module.app.test_client()
+
+
+def _as(c, email):
+    sub = "p-" + uuid.uuid4().hex[:8]
+    members.upsert_member(sub, email, "測試者")
+    c.set_cookie(members.COOKIE, members.sign({"sub": sub, "exp": int(time.time()) + 3600}))
+
+
+def test_strip_internal_keys_and_errors():
+    d = {"budget_left": 150, "rows": [{"mis_fail": 3, "close": 1.0}], "errors": ["上櫃處置注意: HTTP 525"],
+         "scan": {"errors": 2, "recon_samples": [1]}, "flags": {"errors": []}}
+    out = members._strip_internal(d)
+    assert "budget_left" not in out and out["rows"] == [{"close": 1.0}]
+    assert out["errors"] == [members._GENERIC_ERR]
+    assert out["scan"] == {"errors": 2} and out["flags"] == {"errors": []}
+
+
+def test_actual_entry_price_is_private():
+    assert "actual_entry_price" in members._PRIVATE_KEYS
+
+
+def test_member_quote_status_minimal(cl):
+    _as(cl, "m1@example.com")
+    j = cl.get("/api/quote_status").get_json()
+    assert set(j) <= {"market_open", "snapshot_at"}
+
+
+def test_member_finmind_market_has_no_budget(cl, monkeypatch):
+    import finmind_data
+    monkeypatch.setattr(finmind_data, "market_pack", lambda: {"budget_left": 99, "inst": [], "errors": ["x: Expecting value"]})
+    _as(cl, "m2@example.com")
+    j = cl.get("/api/finmind/market").get_json()
+    assert "budget_left" not in j and j["errors"] == [members._GENERIC_ERR]
+
+
+def test_public_snapshots_hide_errors(cl, monkeypatch):
+    import research_archive
+    monkeypatch.setattr(research_archive, "index", lambda lim: [
+        {"id": 1, "source": "twse", "status": "ok", "error": None},
+        {"id": 2, "source": "tpex", "status": "error", "error": "Expecting value: line 1 column 1 (char 0)"}])
+    j = cl.get("/api/public/research-snapshots").get_json()
+    assert [r["id"] for r in j["snapshots"]] == [1] and "error" not in j["snapshots"][0]
+
+
+def test_watchlist_delete_accepts_json_body(cl, monkeypatch):
+    """代號與清單名稱放 body，不放網址（網址會進存取紀錄）。"""
+    import stock_universe as su
+    uni = [{"code": "3008", "name": "大立光", "market": "TSE"}]
+    monkeypatch.setattr(su, "build_full_universe", lambda *a, **k: uni)
+    _as(cl, "m3@example.com")
+    H = {"X-TS": "1"}
+    assert cl.post("/api/my/watchlist", json={"code": "3008"}, headers=H).status_code == 200
+    assert "3008" in str(cl.get("/api/my/watchlist").get_json())
+    assert cl.delete("/api/my/watchlist", json={"code": "3008"}, headers=H).status_code == 200
+    assert "3008" not in str(cl.get("/api/my/watchlist").get_json().get("items"))
+    assert cl.delete("/api/my/alerts", json={"code": "3008"}, headers=H).status_code == 200
+    html = open("templates/dashboard.html", encoding="utf-8").read()
+    assert "/api/my/watchlist?code=" not in html and "/api/my/alerts?code=" not in html and "/api/my/groups?name=" not in html

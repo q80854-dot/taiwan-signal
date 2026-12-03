@@ -2270,6 +2270,12 @@ def public_heartbeat():
             "health_verdict": hw.get("verdict"),
             "finalize_done_today": (bool(final) if trading else None),
             "finalize_mode": (final or {}).get("mode") if isinstance(final, dict) else None}
+    # 2026-12-03 隱私稽核（使用者：系統有什麼問題只有站主看得到）：站外監測只需要 HTTP 狀態碼（200／503）；
+    # 細節（原因代碼、排程器分鐘數）只給站主，或帶 HEARTBEAT_TOKEN 的監測服務（?key=）。
+    _tok = os.environ.get("HEARTBEAT_TOKEN", "")
+    import hmac as _hm
+    if not (_viewer_is_owner() or (_tok and _hm.compare_digest(str(request.args.get("key", "")), _tok))):
+        body = {"ok": not problems}
     return jsonify(body), (503 if problems else 200)
 
 
@@ -4051,8 +4057,10 @@ def api_quote(code):
                 mk = s.get("market"); break
         q = realtime.get_quote(c, mk)
         if not q:
-            return jsonify({"ok": False, "code": c, "error": "即時報價暫時抓不到（證交所 MIS 與備援都失敗）",
-                            "status": realtime.status()}), 200
+            _b = {"ok": False, "code": c, "error": "即時報價暫時抓不到（證交所 MIS 與備援都失敗）"}
+            if _viewer_is_owner():
+                _b["status"] = realtime.status()      # 來源健康與斷路器狀態只給站主
+            return jsonify(_b), 200
         q["ok"] = True
         q["market_open"] = realtime.market_open()
         return jsonify(q)
@@ -4208,8 +4216,12 @@ def api_public_research_snapshots():
     try:
         import research_archive
         lim = max(1, min(int(request.args.get("limit", 500)), 2000))
+        rows = research_archive.index(lim)
+        if not _viewer_is_owner():
+            # 2026-12-03 隱私稽核：抓取失敗列與原始錯誤字串屬系統狀態，只給站主；公開清單只列可下載的成功快照
+            rows = [{k: v for k, v in r.items() if k != "error"} for r in rows if (r.get("status") or "ok") == "ok"]
         return jsonify({"ok": True, "license": "政府資料開放授權條款；來源：臺灣證券交易所、證券櫃檯買賣中心、臺灣集中保管結算所",
-                        "snapshots": research_archive.index(lim)})
+                        "snapshots": rows})
     except Exception as e:
         logger.error(f"api_public_research_snapshots: {e}")
         return jsonify({"ok": False}), 500
@@ -4704,6 +4716,8 @@ def api_quote_status():
             return jsonify({"probe": realtime.probe(_probe.split(".")[0].upper(), request.args.get("market"))})
         _qs = (snap.get("quotes") or {})
         import data_fetcher as _df
+        if not _viewer_is_owner():                  # 2026-12-03 隱私稽核：來源健康、斷路器計數只給站主
+            return jsonify({"market_open": realtime.market_open(), "snapshot_at": snap.get("at")})
         return jsonify({"source": realtime.status(), "market_open": realtime.market_open(),
                         "official_bars": _df._obar_stats,
                         "snapshot_priced": sum(1 for v in _qs.values() if v and v[0]),

@@ -6,6 +6,12 @@ import pytest
 import jobrun
 from state_store import store
 
+
+@pytest.fixture(autouse=True)
+def _hb_token(monkeypatch):
+    monkeypatch.setenv("HEARTBEAT_TOKEN", "hb-test")      # 心跳細節只給站主或帶 token 的監測服務
+
+
 TPE = timezone(timedelta(hours=8))
 
 
@@ -55,10 +61,10 @@ def test_tick_and_heartbeat_stale(monkeypatch):
     assert jobrun.tick_age_min() is not None and jobrun.tick_age_min() < 1
     store.set_meta(jobrun.TICK_KEY, {"at": (datetime.now(timezone.utc) - timedelta(minutes=9)).isoformat()})
     import app as app_module
-    j = app_module.app.test_client().get("/api/public/heartbeat").get_json()
+    j = app_module.app.test_client().get("/api/public/heartbeat?key=hb-test").get_json()
     assert "scheduler_stale" in j["problems"] and j["scheduler_tick_min_ago"] >= 9
     jobrun.tick()
-    j = app_module.app.test_client().get("/api/public/heartbeat").get_json()
+    j = app_module.app.test_client().get("/api/public/heartbeat?key=hb-test").get_json()
     assert "scheduler_stale" not in j["problems"]
 
 
