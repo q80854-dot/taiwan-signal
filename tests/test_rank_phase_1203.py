@@ -229,6 +229,9 @@ def test_legacy_base_overlaid_by_newer_close_snapshot(monkeypatch):
     monkeypatch.setattr(su, "_get_live_snapshot", lambda: {"at": snap_at, "secs": 30,
                         "quotes": {"2330": [510.0, 500.0, 2000, "13:30:00", "2026-12-03"]}})
     monkeypatch.setattr(realtime, "now_tpe", lambda: _dt.datetime(2026, 12, 3, 13, 45, tzinfo=tz))
+    import types
+    _now = _dt.datetime(2026, 12, 3, 13, 45, tzinfo=tz).timestamp()
+    monkeypatch.setattr(su, "time", types.SimpleNamespace(time=lambda: _now))   # 固定時鐘：任何日期單跑都一樣
     r = su.build_live_universe()[0]
     assert r["close"] == 510.0 and r["live"] is True and su.quote_phase(r) == "close"
 
@@ -244,13 +247,66 @@ def test_sector_without_any_change_kept_with_share(monkeypatch):
     assert j["share_vol_unknown"] == 0
 
 
-def test_peers_rank_only_known_value_and_frontend_label():
-    import inspect
+def _peers(monkeypatch, rows, code):
     import app as A
-    src = inspect.getsource(A)
-    assert 'ranked = sorted([x for x in cur if x.get("volume_lots") is not None]' in src
-    assert '"n_ranked": n_ranked' in src
+    import stock_universe as su
+    import fundamentals
+    monkeypatch.setattr(su, "build_live_universe", lambda *a, **k: rows)
+    monkeypatch.setattr(fundamentals, "fetch_valuation_map", lambda *a, **k: {})
+    return A._peers_block(code, "電子")
+
+
+def test_peers_rank_only_known_value(monkeypatch):
+    """缺量、成交量未知、今天尚無成交（昨收參考價）的同業不排成交值、不顯示為現價（Codex 第 4、5 輪）。"""
+    rows = [_row("2330", "TSE", "2026-12-03", 1.0, close=500, vol=1000),
+            _row("2317", "TSE", "2026-12-03", 2.0, close=100, vol=None),
+            dict(_row("2454", "TSE", "2026-12-03", 1.0, close=900, vol=0), volume_unknown=True),
+            dict(_row("3008", "TSE", "2026-12-03", None, close=2000, vol=0), no_trade_today=True)]
+    p = _peers(monkeypatch, rows, "3008")
+    assert p["n_ranked"] == 1 and p["rows"][0]["code"] == "2330"
+    by = {r["code"]: r for r in p["rows"]}
+    assert by["3008"]["close"] is None and by["3008"]["value_yi"] is None      # 本檔昨收參考價不當現價
+    assert by["2330"]["close"] == 500 and by["2330"]["value_yi"] == 5.0
+
+
+def test_peers_no_known_value_labels_unranked(monkeypatch):
+    rows = [dict(_row("2330", "TSE", "2026-12-03", 1.0, close=500, vol=0), no_trade_today=True)]
+    p = _peers(monkeypatch, rows, "2330")
+    assert p["n_ranked"] == 0 and p["rows"][0]["close"] is None
+
+
+def test_peers_frontend_label():
     s = _dash()
     assert "pz.n_ranked?'成交值前 '" in s and "無法依成交值排序" in s
     assert "pz.phase==='intraday'?'現價':'收盤'" in s
     assert "rest.some(x=>x.share==null)?null" in s                 # 熱力圖尾組未知比重不當 0%
+
+
+def test_mis_unknown_volume_flag_counts_as_unknown(monkeypatch):
+    """MIS 備援成交量未知：掃描池仍是 0（不改選股），排行成交比重列為未知（Codex 第 5 輪）。"""
+    import stock_universe as su
+    import realtime
+    monkeypatch.setattr(su, "_twse_codes_from_valuation", lambda: {"2330": "台積電"})
+    monkeypatch.setattr(realtime, "fetch_mis", lambda *a, **k: {"2330": {"price": 510.0, "prev_close": 500.0,
+                        "volume_lots": None, "date": "2026-12-02"}})
+    r = su._twse_list_from_mis()[0]
+    assert r["volume_lots"] == 0 and r["volume_unknown"] is True
+    rows = [dict(_row("1101", "TSE", "2026-12-03", 1.0, vol=1000)),
+            dict(_row("5501", "OTC", "2026-12-03", 1.0, vol=0, sector="航運"), volume_unknown=True)]
+    j = _get(monkeypatch, rows)
+    sec = {x["sector"]: x["share"] for x in j["sectors"]}
+    assert j["share_vol_unknown"] == 1 and sec["航運"] is None and sec["電子"] == 100.0
+
+
+def test_legacy_payload_written_after_cut_still_intraday():
+    """舊快取 13:32 開始抓、13:34 才寫入：仍標盤中（14:00 前寫入、標當天的非快照列）；新版下載的 payload 不再推估。"""
+    import datetime as _dt
+    import stock_universe as su
+    tz = _dt.timezone(_dt.timedelta(hours=8))
+    fa = _dt.datetime(2026, 12, 3, 13, 34, tzinfo=tz).timestamp()
+    p = {"fetched_at": fa, "stocks": [{"code": "2330", "quote_date": "2026-12-03"}]}
+    su._mark_intraday_base(p)
+    assert p["stocks"][0]["intraday_base"] is True
+    p2 = {"fetched_at": fa, "phase_marked": True, "stocks": [{"code": "2330", "quote_date": "2026-12-03"}]}
+    su._mark_intraday_base(p2)
+    assert "intraday_base" not in p2["stocks"][0]

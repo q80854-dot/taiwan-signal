@@ -191,6 +191,12 @@ const { chromium } = require('playwright');
     const s2 = series.filter(p => p.d <= '2026-10-30' || p.d >= '2026-12-01');
     _v3Hist = { ok: true, source: 'TWSE', series: s2, missing_months: ['2026-11'] }; _v3Rng = 1;
     v3DrawChart(); r.lab2 = document.getElementById('v3c-range-chg').textContent;
+    // 第三組：春節正常休市（02-12～02-22 無交易），尾日 03-20、近 1 個月起點 02-20 落在假期 → 不算缺資料（Codex 第 5 輪）
+    const s3 = []; const t3 = new Date('2026-01-02T00:00:00Z'); let c3 = 20000;
+    while (t3 <= new Date('2026-03-20T00:00:00Z')) { const d = t3.toISOString().slice(0, 10);
+      if (t3.getUTCDay() % 6 && !(d >= '2026-02-12' && d <= '2026-02-22')) s3.push({ d, c: c3 += 10 }); t3.setUTCDate(t3.getUTCDate() + 1); }
+    _v3Hist = { ok: true, source: 'TWSE', series: s3, missing_months: [] }; _v3Rng = 1;
+    v3DrawChart(); r.lab3 = document.getElementById('v3c-range-chg').textContent;
     w.remove();
     return r;
   });
@@ -213,3 +219,4 @@ def test_index_chart_axis_by_date_with_gaps(server):
     assert "2026/01/01 起（區間起點缺資料）" in o["lab"], o
     assert "4月缺資料" in o["gapLab"] and "2025-12、2026-04" in o["src"], o
     assert "2026/12/01 起（區間起點缺資料）" in o["lab2"], o
+    assert "近 1 個月" in o["lab3"] and "缺資料" not in o["lab3"], o

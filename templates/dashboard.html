@@ -9799,7 +9799,7 @@ function v3DrawChart(){
   /* 2026-12-02（第三方審查／Codex 根因 5）：區間報酬的基準＝區間起點「當日或之前」最近一個交易日收盤；資料不夠長就照實標「資料起點」 */
   /* 基準＝區間起點當日或之前最近一個交易日；它若落在缺口裡（距起點超過 7 天），改從區間內第一筆起算並標實際起算日 */
   /* 也用官方缺月清單判斷：基準日與區間起點之間隔著已知缺月，就算只差幾天也視為落在缺口（Codex 第 2 輪） */
-  const _bGap=_bi>=0&&((_T(_iso)-_T(_all[_bi].d))/864e5>7||((_v3Hist&&_v3Hist.missing_months)||[]).some(m=>m>_all[_bi].d.slice(0,7)&&m<=_iso.slice(0,7))),_bp=(_bi>=0&&!_bGap)?_all[_bi]:pts[0];
+  const _bGap=_bi>=0&&((_T(_iso)-_T(_all[_bi].d))/864e5>15||((_v3Hist&&_v3Hist.missing_months)||[]).some(m=>m>_all[_bi].d.slice(0,7)&&m<=_iso.slice(0,7))),_bp=(_bi>=0&&!_bGap)?_all[_bi]:pts[0];
   const lastp=pts[pts.length-1].c,first=_bp.c,rc=(lastp-first)/first*100;
   const _lab=(_bi>=0&&!_bGap)?({1:'近 1 個月',3:'近 3 個月',6:'近 6 個月',12:'近 12 個月'})[_v3Rng]:`${String(_bp.d).slice(0,10).replace(/-/g,'/')} 起（${_bGap?'區間起點缺資料':'資料不足 '+_v3Rng+' 個月'}）`;
   const rcEl=document.getElementById('v3c-range-chg');if(rcEl)rcEl.innerHTML=`${_lab} <span class="${v3Cls(rc)}">${v3Sgn(rc)}%</span> · 收盤 ${v3Fmt(lastp)}`;

@@ -411,6 +411,8 @@ def _twse_list_from_mis() -> List[Dict]:
             "code": code, "ticker": f"{code}.TW", "name": name or code, "market": "TSE",
             "close": price, "open": q.get("open"), "high": q.get("high"), "low": q.get("low"),
             "volume_lots": round(float(q.get("volume_lots") or 0)),
+            # 掃描池沿用 0（不改選股行為）；顯示端以 volume_unknown 判斷成交量其實未知（Codex 排行榜審查第 5 輪）
+            **({"volume_unknown": True} if q.get("volume_lots") is None else {}),
             "change": chg, "change_pct": chg_pct, "sector": "", "is_etf": _is_etf_code(code),
             "size_cat": "", "scan_priority": 9, "quote_date": q.get("date"),
             # 只有昨收、今天尚未成交：close 只是參考價，標示出來給顯示用（選股不讀這個欄位；Codex #291 第 8 輪）
@@ -888,13 +890,15 @@ def _mark_intraday_base(payload):
     舊版 MIS 備援底表沒有 intraday_base 標記，部署後仍可能從快取讀到；這裡依抓取時間補上，
     避免 13:33 後被當成收盤而與上櫃收盤合併計算，或擋住較新的收盤快照（Codex 排行榜審查第 4 輪）。"""
     try:
-        if not isinstance(payload, dict) or payload.get("_ib_marked"):
-            return payload
+        if not isinstance(payload, dict) or payload.get("_ib_marked") or payload.get("phase_marked"):
+            return payload            # 新版下載時已依「開始抓取」時間精確標記，不再推估
         fa = payload.get("fetched_at")
         if fa:
             from datetime import datetime as _dt, timezone as _tz, timedelta as _tdl
             n = _dt.fromtimestamp(float(fa), _tz(_tdl(hours=8)))
-            if (n.hour * 60 + n.minute) < 13 * 60 + 33:
+            # 舊快取只有「完成」時間：MIS 批次可能 13:32 開始、13:34 才寫入。官方日行情 14:00 前不會有當天日期，
+            # 所以 14:00 前寫入、標當天的非快照列一律視為盤中（寧可保守；較新的收盤快照仍會覆蓋；Codex 第 5 輪）
+            if (n.hour * 60 + n.minute) < 14 * 60:
                 day = n.strftime("%Y-%m-%d")
                 for r in payload.get("stocks") or []:
                     if r.get("quote_date") == day and not r.get("intraday_base") and not r.get("live"):
@@ -1048,7 +1052,7 @@ def _download_raw_universe() -> Dict:
     quote_trading_date = tse_quote_date or otc_quote_date
 
     payload = {"stocks": all_stocks, "sector_map": sector_map,
-               "fetched_at": time.time(), "fetch_ok": True,
+               "fetched_at": time.time(), "fetch_ok": True, "phase_marked": True,
                "quote_trading_date": quote_trading_date,
                "tse_quote_date": tse_quote_date,
                "otc_quote_date": otc_quote_date,
@@ -1342,6 +1346,7 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
             s2.pop("no_trade_today", None)
             s2.pop("no_trade_date", None)
             s2.pop("price_is_ref", None)
+            s2.pop("volume_unknown", None)
             s2.update({"close": None, "change": None, "change_pct": None, "volume_lots": vol,
                        "quote_date": today, "live": True, "live_time": q[3], "live_final": _final})
             out.append(s2)
@@ -1351,6 +1356,7 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
         s2.pop("base_at", None)
         s2.pop("no_trade_date", None)           # 換成今天的快照後，舊日的「無成交」標記不再適用
         s2.pop("price_is_ref", None)
+        s2.pop("volume_unknown", None)
         s2["quote_date"] = today
         s2["live"] = True
         s2["live_time"] = q[3]
