@@ -723,8 +723,8 @@ def test_inst_window_sum_requires_consecutive_trading_days(monkeypatch):
 
 def test_profit_chart_zero_axis_and_pref_sync_notice():
     """季度獲利負值以零軸往下畫；個人設定寫回帳號失敗時提示（Codex #285 第 2 輪）。"""
-    assert "hNeg0=pNeg>0?Math.max(8,Math.round(150*pNeg/pmx)):0" in SRC and "hNeg=150-hPos" in SRC   # 有虧損就保留負值區
-    assert "Math.max(2,Math.abs(v)/pmx*150)" in SRC                     # 非零值至少 2px
+    assert "hNeg=pNeg>0?hNegIn+1:0" in SRC                              # 有虧損就保留負值區（含零軸）
+    assert "Math.max(2,Math.abs(v)*pk)" in SRC                          # 同一比例尺、非零值至少 2px
     assert "設定沒能同步到帳號，已先存在這台瀏覽器" in SRC and "MyPrefs.syncErr?" in SRC
 
 
