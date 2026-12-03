@@ -487,8 +487,9 @@ def institutional(code: str, days: int = 30) -> Optional[list]:
     if not enabled():
         return None
     code = str(code).strip()
-    ck = f"inst:{code}"
-    dbkey = f"finmind_inst_{code}"
+    # v2：自營商改為與 T86 同口徑（含外資自營商），舊口徑的快取不沿用（Codex #295 第 21 輪）
+    ck = f"inst2:{code}"
+    dbkey = f"finmind_inst_v2_{code}"
     with _lock:
         ent = _cache.get(ck)
         if ent and (ent.get("fallback") and time.time() - ent["at"] < _FALLBACK_TTL

@@ -652,3 +652,20 @@ def test_foreign_definition_matches_t86(monkeypatch):
     monkeypatch.setattr(finmind, "_fetch", lambda *a, **k: rows)
     x = (finmind.institutional("98766", days=20) or [None])[0]
     assert x and x["foreign"] == -1 and x["dealer"] == 2 and x["total"] == 2
+
+
+def test_chips_sum_shares_before_rounding(monkeypatch):
+    import finmind_data as fd
+    rows = []
+    for n, b in (("Foreign_Investor", 1000), ("Investment_Trust", 1000), ("Dealer_self", 600), ("Foreign_Dealer_Self", 600),
+                 ("Dealer_Hedging", 0)):
+        rows.append({"date": "2026-11-27", "name": n, "buy": b, "sell": 0})
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})
+    d = fd.sec_chips("2330")["days"][0]
+    assert d["dealer"] == 1 and d["total"] == 3                      # 600＋600 股＝1.2 張→1，不是 1＋1
+
+
+def test_finmind_inst_cache_is_versioned():
+    import inspect, finmind
+    src = inspect.getsource(finmind.institutional)
+    assert 'dbkey = f"finmind_inst_v2_{code}"' in src and 'ck = f"inst2:{code}"' in src
