@@ -377,6 +377,7 @@ def test_member_cannot_see_capital_fields_but_owner_can(cl, monkeypatch):
              "status": "active", "entry_price": 100, "stop_loss": 95, "suggested_lots": 7, "risk_twd": 35000,
              "risk_pct": 1.0, "pnl_twd": 1234, "generated_at": "2026-10-08T08:30:00"}]
     monkeypatch.setattr(store, "get_recent_signals", lambda limit=60, days_back=30: rows)
+    monkeypatch.setattr(store, "get_open_signals", lambda limit=200: rows)   # 2026-12-03：未平倉改用不設日期窗的查詢
     monkeypatch.setattr(app_module, "_bars_since", lambda t, g: ({}, []))
     login(cl)
     j = cl.get("/api/positions").get_json()

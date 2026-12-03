@@ -3617,6 +3617,8 @@ def api_index_history():
         months = int(request.args.get("months", 12) or 12)
     except (TypeError, ValueError):
         months = 12
+    from data_fetcher import index_months_bucket
+    months = index_months_bucket(months)       # ★ 2026-12-03：只允許固定幾種月數
     try:
         from data_fetcher import twse_index_history, twse_market_value
         pts = twse_index_history(months)
@@ -4318,9 +4320,10 @@ _RPT_LOCK = threading.Lock()
 _RPT_BUILD_SEM = threading.BoundedSemaphore(2)   # 2026-12-03 資安稽核：同時最多 2 份在產生（每份可能跑 90 秒以上）
 
 
-def _report_build_quota(per_ip: int = 6, total: int = 60, per_member: int = 6) -> bool:
+def _report_build_quota(per_ip: int = 6, total: int = 60, per_member: int = 6, per_member_day: int = 15) -> bool:
     """每小時：每個來源 IP 6 份、每位會員 6 份（2026-12-03 資安稽核：多開 IP 就能用光全站額度 → 再加會員別上限）、
-    全站 60 份。站主只受 IP 與全站上限（與原本相同），不受會員別上限。"""
+    全站 60 份；另每位會員每天 15 份（2026-12-03 資安稽核：避免單人整天持續消耗付費模型額度）。
+    站主只受 IP 上限，不受全站與會員別上限（會員用量不會把站主擋在外面）。"""
     import time as _t
     try:
         import protect
@@ -4333,17 +4336,19 @@ def _report_build_quota(per_ip: int = 6, total: int = 60, per_member: int = 6) -
         sub = (members.current_member() or {}).get("sub") or ""
     except Exception:
         pass
-    keys = ["ip:" + ip] + (["sub:" + sub] if (sub and not owner) else [])
+    keys = ["ip:" + ip] + (["sub:" + sub, "day:" + sub] if (sub and not owner) else [])
+    lim = lambda k: per_member if k.startswith("sub:") else per_member_day if k.startswith("day:") else per_ip
     now = _t.time()
     with _RPT_LOCK:
         for k in list(_RPT_BUILDS):
-            _RPT_BUILDS[k] = [x for x in _RPT_BUILDS[k] if now - x < 3600]
+            win = 86400 if k.startswith("day:") else 3600
+            _RPT_BUILDS[k] = [x for x in _RPT_BUILDS[k] if now - x < win]
             if not _RPT_BUILDS[k]:
                 _RPT_BUILDS.pop(k)
-        if sum(len(v) for k, v in _RPT_BUILDS.items() if k.startswith("ip:")) >= total:
+        if not owner and sum(len(v) for k, v in _RPT_BUILDS.items() if k.startswith("ip:")) >= total:
             return False
         for k in keys:
-            if len(_RPT_BUILDS.get(k, [])) >= (per_member if k.startswith("sub:") else per_ip):
+            if len(_RPT_BUILDS.get(k, [])) >= lim(k):
                 return False
         for k in keys:
             _RPT_BUILDS.setdefault(k, []).append(now)

@@ -361,11 +361,24 @@ def _twse_index_daily_closes(months: int = 5) -> list:
     return [c for _, c in _twse_index_daily_points(months)]
 
 
+_INDEX_MONTH_BUCKETS = (1, 2, 3, 6, 12, 14, 24)
+
+
+def index_months_bucket(months) -> int:
+    """★ 2026-12-03（資安稽核）：月數只允許固定幾種（取不小於要求的最小一檔），
+    避免有人逐一要 1～24 個月、每種各打一次官方逐月查詢（最多約 300 次請求）。"""
+    try:
+        m = max(1, min(int(months), 24))
+    except (TypeError, ValueError):
+        m = 12
+    return next(b for b in _INDEX_MONTH_BUCKETS if b >= m)
+
+
 def twse_index_history(months: int = 12) -> list:
     """★ 新增：2026-10-23——總覽頁「加權指數走勢」圖用。官方 TWSE MI_5MINS_HIST
     每日開高低收，回傳 [(YYYY-MM-DD, open, high, low, close), ...] 由舊到新；30 分鐘快取，失敗回 []（不快取空值）。
     2026-10-28：加入開高低，供總覽頁加權指數卡畫日 K。"""
-    months = max(1, min(int(months), 24))
+    months = index_months_bucket(months)
     ck = f"twse_index_ohlc_{months}"
     if c := _cache_get(ck, 1800):
         return c

@@ -306,3 +306,17 @@ def test_member_sees_market_and_only_own_watch_news(cl, monkeypatch):
     assert "台達電" not in txt and "站主自選" not in txt
     nw = cl.get(f"/api/news/watch?t={tag}").get_json()
     assert nw["codes"] == ["3008"]
+
+
+def test_deleting_banned_member_keeps_ban():
+    """2026-12-03 資安稽核：停權中的會員被刪除後，停權紀錄要留下（只留 sub 與旗標，無個資），否則再登入就是新帳號。"""
+    members.upsert_member("ban-1", "ban1@example.com", "x")
+    members.upsert_member("ok-1", "ok1@example.com", "y")
+    with members._store()._conn() as conn:
+        conn.execute("UPDATE member_status SET disabled=1 WHERE sub=?", ("ban-1",))
+    members.invalidate_member("ban-1")
+    members.delete_member_data("ban-1")
+    members.delete_member_data("ok-1")
+    assert members.status_of("ban-1").get("disabled") == 1
+    assert _count("SELECT COUNT(*) AS n FROM members WHERE sub=?", ("ban-1",)) == 0      # 個資照刪
+    assert _count("SELECT COUNT(*) AS n FROM member_status WHERE sub=?", ("ok-1",)) == 0  # 一般會員全刪

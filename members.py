@@ -1187,9 +1187,15 @@ def delete_member_data(sub: str):
     ensure_tables()
     _ensure_feedback_table()
     email = ((get_member(sub) or {}).get("email") or "").strip()
+    # ★ 2026-12-03（資安稽核）：被停權的會員若被刪除，原本連停權紀錄一起刪掉 → 再用 Google 登入就是全新帳號。
+    # 停權中的帳號保留 member_status 這一列（只有 sub 與停權旗標，沒有 email／姓名等個資），並讓舊登入失效。
+    keep_ban = effective_disabled(status_of(sub))
     try:
         with _store()._conn() as conn:
             for tbl in MEMBER_TABLES:
+                if keep_ban and tbl == "member_status":
+                    conn.execute("UPDATE member_status SET sess_ver=sess_ver+1, login_count=0 WHERE sub=?", (sub,))
+                    continue
                 conn.execute(f"DELETE FROM {tbl} WHERE sub=?", (sub,))
             conn.execute("DELETE FROM feedback WHERE sub=?", (sub,))
             if email:
