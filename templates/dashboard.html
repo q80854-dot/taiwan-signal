@@ -6932,7 +6932,7 @@ function renderMoSourceNote(ds){
   // 避免使用者把 TWSE/TPEX 官方尚未更新（非今日）誤會成張數算錯。
   const tdate=qs.quote_trading_date;
   const lv=ds.intraday||(ds.quote_and_sector||{}).intraday;
-  const tdateHtml=(lv&&lv.active)?`<div style="font-size:12px;line-height:1.6;color:var(--t2);font-weight:400;margin-bottom:4px"><b style="color:var(--t1);font-weight:600">${lv.final?'今日收盤最終資料':'盤中即時資料'}</b>（證交所 MIS，${lv.final?'定案於':'更新於'} ${new Date(lv.snapshot_at*1000).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}${lv.final?'；官方日行情公布後會自動換成官方數字':'，約 5 分鐘更新一次'}；${lv.n_ok} 檔，完整度 ${lv.completeness!=null?(lv.completeness*100).toFixed(1)+'%':'—'}）。上市／上櫃皆為同一時點。</div>`:tdate?`<div style="font-size:12px;color:var(--t1);font-weight:600;margin-bottom:4px">📅 以下統計為 <span style="color:var(--down)">${tdate}</span> 收盤後資料${tdate!==todayISO()?'（非今日，TWSE/TPEX 官方尚未公布更新的收盤資料，屬正常現象，不是張數算錯）':'（今日收盤後最新資料）'}</div>`:'<div style="color:var(--warn)">⚠ 無法判斷這份資料實際交易日期，請自行核對是否為最新收盤資料</div>';
+  const tdateHtml=(lv&&lv.active)?`<div style="font-size:12px;line-height:1.6;color:var(--t2);font-weight:400;margin-bottom:4px"><b style="color:var(--t1);font-weight:600">${lv.final?'今日收盤最終資料':'盤中即時資料'}</b>（證交所 MIS，${lv.final?'定案於':'更新於'} ${new Date(lv.snapshot_at*1000).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}${lv.final?'；官方日行情公布後會自動換成官方數字':'，約 5 分鐘更新一次'}；${lv.n_stock_req!=null?(lv.coverage!=null?`股票當日報價 ${lv.n_stock_today}／${lv.n_stock_req} 檔（${(Math.floor(lv.coverage*1000)/10).toFixed(1)}%）${lv.coverage<0.9?'，部分資料':''}`:`${lv.n_ok} 檔（這一輪沒有要求股票，股票涵蓋率不適用）`):`${lv.n_ok} 檔，回應率 ${lv.completeness!=null?(Math.floor(lv.completeness*1000)/10).toFixed(1)+'%'+(lv.completeness<0.9?'，部分資料':''):'—'}`}）。上市／上櫃皆為同一時點。</div>`:tdate?`<div style="font-size:12px;color:var(--t1);font-weight:600;margin-bottom:4px">📅 以下統計為 <span style="color:var(--down)">${tdate}</span> 收盤後資料${tdate!==todayISO()?'（非今日，TWSE/TPEX 官方尚未公布更新的收盤資料，屬正常現象，不是張數算錯）':'（今日收盤後最新資料）'}</div>`:'<div style="color:var(--warn)">⚠ 無法判斷這份資料實際交易日期，請自行核對是否為最新收盤資料</div>';
   // ★ 新增：2026-09-29——使用者回報「市場總覽的上漲/下跌加起來的數字都有
   // 錯」，根因是 TWSE(上市)／TPEX(上櫃) 兩邊官方資料常常不是同一交易日
   // （見 stock_universe.get_market_breadth() 修正說明），把兩邊混在一起
@@ -7007,15 +7007,25 @@ async function fetchLiveStrip(){
         <div class="tsp">${chart}${note}</div>
         <div class="tm num">${x.date&&x.date!==todayISO()?x.date+' ':''}${x.time||''}</div></div>`;}).join('');
     const b=d.breadth||{};let br='';
-    if(b.up!=null){
-      const tot=(b.up+b.down+(b.flat||0))||1;
-      br=`<div class="breadth"><div class="bl"><span>市場廣度${b.scope?`<small style="color:var(--t3)">（${safe(b.scope)}）</small>`:''}</span><span class="num"><b style="color:var(--up)">上漲 ${b.up}</b>　<b style="color:var(--down)">下跌 ${b.down}</b>　平盤 ${b.flat}　漲停 <b style="color:var(--up)">${b.limit_up}</b>　跌停 <b style="color:var(--down)">${b.limit_down}</b></span></div>
+    /* 2026-12-03（MIS 限流事件）：快照沒抓到任何股票時不顯示 0／0。資料狀態另列一行、不依附在廣度條件內：
+       股票今日報價涵蓋不到 9 成時標「部分資料」（每輪照實顯示最新一輪，不沿用舊報價） */
+    const _bt=b.up!=null?(b.up+b.down+(b.flat||0)):0;
+    if(b.up!=null&&_bt>0){
+      const tot=_bt;
+      /* 漲跌停價有缺時（MIS 回 "-"）家數未知，顯示 —，不寫成 0（舊快照沒有 limit_known 照舊顯示） */
+      const _lmOk=b.limit_known==null||b.limit_known*10>=_bt*9;
+      br=`<div class="breadth"><div class="bl"><span>市場廣度${b.scope?`<small style="color:var(--t3)">（${safe(b.scope)}）</small>`:''}</span><span class="num"><b style="color:var(--up)">上漲 ${b.up}</b>　<b style="color:var(--down)">下跌 ${b.down}</b>　平盤 ${b.flat}　漲停 <b style="color:var(--up)">${_lmOk?b.limit_up:'—'}</b>　跌停 <b style="color:var(--down)">${_lmOk?b.limit_down:'—'}</b></span></div>
         <div class="bb" role="img" aria-label="上漲${b.up}檔、平盤${b.flat}檔、下跌${b.down}檔"><i style="width:${b.up/tot*100}%;background:var(--up)"></i><i style="width:${(b.flat||0)/tot*100}%;background:var(--line2)"></i><i style="width:${b.down/tot*100}%;background:var(--down)"></i></div></div>`;
     }
+    const _cv=d.coverage,_dn=[];
+    if(_cv!=null&&_cv<0.9)_dn.push(d.n_stock_req!=null
+      ?`部分資料：股票只取得 ${_fmtN(d.n_stock_today,0)}／${_fmtN(d.n_stock_req,0)} 檔的當日報價${_bt>0?'，上面的漲跌家數只算這些':''}`
+      :`部分資料：這一輪只取得約 ${Math.floor(_cv*100)}% 的報價${_bt>0?'，上面的漲跌家數只算這些':''}`);
+    if(_dn.length)br+=`<div class="mut" style="color:var(--warn);font-size:12px;margin-top:4px">${_dn.join('；')}</div>`;
     const ql=d.quality;
     const qn=(ql&&ql.mismatch_rate!=null)?`資料核對：昨收與官方吻合 ${((1-ql.mismatch_rate)*100).toFixed(1)}%（${ql.checked} 檔）`:'';
     el.hidden=false;
-    el.innerHTML=`<header><span class="pill ${st[0]}">${st[1]}</span><span class="mut">${qn}</span></header><div class="tiles">${tiles}</div>${br}`;
+    el.innerHTML=`<header><span class="pill ${st[0]}">${st[1]}</span>${d.snap_time?`<span class="mut num"${d.snap_today===false?' style="color:var(--warn)"':''}>報價取樣 ${safe(d.snap_time)}${d.snap_today===false?'（非今日）':''}</span>`:''}<span class="mut">${qn}</span></header><div class="tiles">${tiles}</div>${br}`;
     {const ov=document.getElementById('ov-live'),w=document.getElementById('ov-live-wrap');if(ov&&w){ov.innerHTML=el.innerHTML;w.hidden=false;}}
     if(!_liveStripT)_liveStripT=setInterval(()=>{if(document.hidden)return;fetchLiveStrip();},30000);
   }catch(e){el.hidden=true;}

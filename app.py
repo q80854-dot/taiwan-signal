@@ -459,6 +459,7 @@ def _take_snapshot(save_live=True, save_bars=False):
     except Exception as _e:
         logger.warning(f"quality_check: {_e}")
     if save_live and snap["n_ok"] > 0:
+        # 2026-12-03（MIS 限流事件）：照實存最新一輪（不沿用舊報價、不保留舊快照），涵蓋率不足由畫面標示「部分資料」
         store.set_meta("intraday_snapshot", snap)
         if any((v or {}).get("price") for v in (snap.get("indices") or {}).values()):
             try:
@@ -469,9 +470,15 @@ def _take_snapshot(save_live=True, save_bars=False):
             _append_index_series(store, snap)
         except Exception as _e:
             logger.warning(f"index_intraday: {_e}")
-    logger.info(f"盤中快照：要求 {snap['n_req']} 檔、取得 {snap['n_ok']} 檔（完整度 {snap.get('completeness')}）、耗時 {snap['secs']}s、廣度 {snap.get('breadth')}")
-    if snap.get("completeness") is not None and snap["completeness"] < 0.9:
-        logger.warning(f"盤中快照完整度偏低（{snap['completeness']}），來源可能限流或不完整")
+    logger.info(f"盤中快照：要求 {snap['n_req']} 檔、取得 {snap['n_ok']} 檔（完整度 {snap.get('completeness')}，"
+                f"股票今日涵蓋 {snap.get('coverage')}）、耗時 {snap['secs']}s、廣度 {snap.get('breadth')}")
+    # 回應率（含 ETF）與股票今日涵蓋率各自檢查：任一低於九成都告警（只看涵蓋率會漏掉 ETF 大量沒回的情況）
+    # 用原始筆數判斷（不用四捨五入後的比例；89.995% 不可被進位成 90%）；回應率只算要求清單內的回應
+    _cm, _cv = snap.get("completeness"), snap.get("coverage")
+    _nr, _nk = snap.get("n_req") or 0, snap.get("n_req_ok")
+    _low_resp = (_nk * 10 < _nr * 9) if (_nk is not None and _nr) else (_cm is not None and _cm < realtime.SNAP_FULL)
+    if _low_resp or (_cv is not None and _cv < realtime.SNAP_FULL):
+        logger.warning(f"盤中快照不完整（回應率 {_cm}、股票今日涵蓋率 {_cv}），來源可能限流或不完整")
     if snap["n_ok"] == 0:
         logger.warning(f"盤中快照：證交所 MIS 全部抓不到（{realtime.status().get('last_error')}）")
     _nn = realtime.now_tpe()
@@ -3980,6 +3987,14 @@ def api_stock_report(code):
         return jsonify({"ok": False, "error": "財報整理產生失敗"}), 500
 
 
+def _snap_time_label(at):
+    if not at:
+        return None
+    import realtime
+    t = datetime.fromtimestamp(at, realtime.TZ)
+    return t.strftime("%H:%M") if t.date() == realtime.now_tpe().date() else f"{t.month}/{t.day} {t:%H:%M}"
+
+
 @app.route("/api/intraday/overview")
 def api_intraday_overview():
     """盤中市場總覽：指數、漲跌家數、漲跌停家數，皆來自最近一次官方即時快照；超過 10 分鐘就標示過期。"""
@@ -3999,6 +4014,11 @@ def api_intraday_overview():
         return jsonify({"ok": bool(snap), "fresh": fresh, "final": final, "age_secs": age, "market_open": realtime.market_open(),
                         "indices": idx, "breadth": snap.get("breadth"), "n_ok": snap.get("n_ok"),
                         "n_req": snap.get("n_req"), "completeness": snap.get("completeness"),
+                        "coverage": realtime.snap_quality(snap) if snap else None,
+                        "n_stock_req": snap.get("n_stock_req"), "n_stock_today": snap.get("n_stock_today"),
+                        # 取樣時間；快照不是今天的就連日期一起顯示（跨日沿用的舊快照不能看起來像今天）
+                        "snap_time": _snap_time_label(at),
+                        "snap_today": (datetime.fromtimestamp(at, realtime.TZ).date() == realtime.now_tpe().date()) if at else None,
                         "quality": snap.get("quality")})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500

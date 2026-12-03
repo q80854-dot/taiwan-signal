@@ -145,14 +145,35 @@ def _collect_facts(kind: str) -> dict:
     # 市場廣度：直接讀已快取的盤中快照（store meta），零網路、零 FinMind 額度。
     try:
         from state_store import store as _store
-        br = (_store.get_meta("intraday_snapshot") or {}).get("breadth") or {}
-        adv, dec = br.get("advancers"), br.get("decliners")
+        # 2026-12-03（MIS 限流事件）：只用「今天的收盤定案快照」且涵蓋率確定達九成；快照欄位是 up／down
+        # （舊程式讀 advancers／decliners 一直讀不到）；涵蓋率未知（含舊格式快照）、盤中快照、全部為 0 都不列，不寫成 0／0。
+        _sn = _store.get_meta("intraday_snapshot") or {}
+        import time as _time
+        import realtime as _rt
+        from datetime import datetime as _dtm
+        from stock_universe import snap_is_final as _final
+        _today = _rt.now_tpe().strftime("%Y-%m-%d")
+        _cv = _sn.get("coverage") if "n_stock_req" in _sn else None   # 舊快照只有回應率，不能證明今日股票涵蓋率
+        # 只有盤後報告用（盤前報告在開盤前產生；補發時也不可放入開盤後才知道的家數）
+        _ok = (kind == "postmarket" and bool(_sn.get("at")) and _dtm.fromtimestamp(_sn["at"], _rt.TZ).strftime("%Y-%m-%d") == _today
+               and _cv is not None and _cv >= _rt.SNAP_FULL and _final(_sn, _time.time()))
+        br = (_sn.get("breadth") or {}) if _ok else {}
+        adv, dec = br.get("up", br.get("advancers")), br.get("down", br.get("decliners"))
+        if not ((adv or 0) + (dec or 0) + (br.get("flat") or 0)):
+            br, adv, dec = {}, None, None
+        # 家數只來自已取得當日報價的股票：標示取樣範圍（例如 873／900 檔），不寫成無限定的全市場家數
+        _scope = (f"（取自 {_sn.get('n_stock_today')}／{_sn.get('n_stock_req')} 檔有當日報價的股票）"
+                  if br and _sn.get("n_stock_req") else "")
         if adv is not None and dec is not None:
-            tw.append({"label": "上漲／下跌家數", "value": f"{adv} / {dec}", "chg": "",
+            tw.append({"label": "上漲／下跌家數" + _scope, "value": f"{adv} / {dec}", "chg": "",
                        "raw": None, "raw_chg": None, "source": "snapshot"})
         lu, ld = br.get("limit_up"), br.get("limit_down")
+        # 漲跌停價有缺（MIS 回 "-"）時家數是未知，不可寫成 0：能判定漲跌的列至少九成有漲跌停價才列
+        _dec = (adv or 0) + (dec or 0) + (br.get("flat") or 0)
+        if "limit_known" in br and not (_dec and br["limit_known"] * 10 >= _dec * 9):
+            lu = ld = None
         if lu is not None and ld is not None:
-            tw.append({"label": "漲停／跌停家數", "value": f"{lu} / {ld}", "chg": "",
+            tw.append({"label": "漲停／跌停家數" + _scope, "value": f"{lu} / {ld}", "chg": "",
                        "raw": None, "raw_chg": None, "source": "snapshot"})
     except Exception as e:
         logger.warning(f"reports._collect_facts breadth: {e}")

@@ -11,6 +11,8 @@ meta["intraday_snapshot"]，個股頁另外即時查單一檔（10 秒快取）�
 import logging
 import os
 import threading
+import math
+import re
 import time
 from datetime import datetime
 from typing import Dict, Iterable, List, Optional
@@ -144,6 +146,10 @@ def parse_mis_row(r: Dict) -> Optional[Dict]:
          "limit_up": _num(r.get("u")), "limit_down": _num(r.get("w")),
          "no_price_limit": (lambda u, w: (u is not None and u >= 9999) or (w is not None and 0 < w <= 0.011))(_num(r.get("u")), _num(r.get("w"))),
          "time": trade_time, "date": date, "source": "證交所 MIS"}
+    # 2026-12-03：來源是否「明確回報成交量為 0」（只給涵蓋率判斷用；volume_lots 的既有轉換不變——
+    # 例如 "0.5" 仍落盤為 0，但它不是明確的 0，不能當成確認未成交）
+    # 只認字面上就是 0 的寫法（0、0.0、0.00…）；1e-400、0,,0 這類會被轉成 0 的怪格式不算
+    q["vol_zero"] = bool(re.fullmatch(r"0+(?:\.0+)?", str(r.get("v", "")).strip()))
     if price and prev:
         q["change"] = round(price - prev, 2)
         q["change_pct"] = round((price / prev - 1) * 100, 2)
@@ -294,7 +300,8 @@ def compute_breadth(quotes: Dict[str, Dict], today: Optional[str] = None, skip: 
     """由即時報價算盤中市場廣度。只算資料日期是今天的；沒成交價的歸 no_trade，資料日期不是今天的歸 stale。
     skip：不列入家數的代號（ETF／ETN），讓家數與證交所、櫃買公布的「股票」漲跌家數同一口徑。"""
     today = today or now_tpe().strftime("%Y-%m-%d")
-    b = {"up": 0, "down": 0, "flat": 0, "limit_up": 0, "limit_down": 0, "no_trade": 0, "stale": 0}
+    # limit_known：能判定漲跌的列中，漲停與跌停價都有值的檔數（MIS 回 "-" 時漲跌停家數其實是未知，不是 0）
+    b = {"up": 0, "down": 0, "flat": 0, "limit_up": 0, "limit_down": 0, "no_trade": 0, "stale": 0, "limit_known": 0}
     for code, q in quotes.items():
         if skip and code in skip:
             continue
@@ -306,6 +313,8 @@ def compute_breadth(quotes: Dict[str, Dict], today: Optional[str] = None, skip: 
             b["no_trade"] += 1
             continue
         b["up" if p > pv else "down" if p < pv else "flat"] += 1
+        if q.get("limit_up") and q.get("limit_down"):
+            b["limit_known"] += 1
         if q.get("limit_up") and p >= q["limit_up"]:
             b["limit_up"] += 1
         elif q.get("limit_down") and p <= q["limit_down"]:
@@ -370,13 +379,46 @@ def snapshot(universe: List[Dict]) -> Dict:
     slim = {c: [q["price"], q["prev_close"], q["volume_lots"], q["time"], q["date"],
                 q.get("limit_up"), q.get("limit_down"), q.get("open"), q.get("high"), q.get("low")]
             for c, q in quotes.items()}
-    breadth = compute_breadth(quotes, skip={s["code"] for s in universe if s.get("is_etf")})
+    _etf = {s["code"] for s in universe if s.get("is_etf")}
+    _req = {c for c, _m in pairs}
+    # 廣度與涵蓋率用同一份要求清單（不在要求清單的回應列不算進漲跌家數）
+    breadth = compute_breadth({c: q for c, q in quotes.items() if c in _req}, skip=_etf)
     breadth["scope"] = "股票（不含 ETF）"
     missing = len(pairs) - len(quotes)          # 來源根本沒回（不同於「有回但沒成交」）
+    # 2026-12-03（MIS 限流事件）：股票涵蓋率＝要求的股票（不含 ETF、代號去重）中，取得「今天」且狀態明確的比例：
+    # 能判定漲跌（有成交價與昨收），或確認今日未成交（無成交價且來源明確回報成交量 0，見 parse_mis_row 的 vol_zero）。日期不是今天、缺量、有量缺價、缺昨收等
+    # 無法判定的列都不算；不在要求清單的回應列不算（涵蓋率不會超過 100%）。無條件捨去到萬分位，不會四捨五入跨過門檻。
+    _today = now_tpe().strftime("%Y-%m-%d")
+    _req_stk = {c for c, _m in pairs if c not in _etf}
+
+    def _known(q):
+        if not q or q.get("date") != _today:
+            return False
+        if q.get("price") and q.get("prev_close"):
+            return True
+        return not q.get("price") and q.get("vol_zero") is True
+    n_stk = len(_req_stk)
+    n_req_ok = sum(1 for c in _req if c in quotes)   # 要求清單內有回應的檔數（不在清單的回應列不算）
+    n_cov = sum(1 for c in _req_stk if _known(quotes.get(c)))
     return {"at": time.time(), "n_req": len(pairs), "n_ok": len(quotes), "n_missing": missing,
             "secs": round(time.time() - t0, 1), "quotes": slim, "breadth": breadth,
             "indices": fetch_indices(),
-            "completeness": round(len(quotes) / len(pairs), 4) if pairs else None}
+            "completeness": round(len(quotes) / len(pairs), 4) if pairs else None,
+            "n_stock_req": n_stk, "n_stock_today": n_cov, "n_req_ok": n_req_ok,
+            "coverage": math.floor(n_cov * 10000 / n_stk) / 10000 if n_stk else None}
+
+
+SNAP_FULL = 0.9          # 涵蓋率至少九成才算「完整」快照
+
+
+def snap_quality(snap: Optional[Dict]):
+    """快照的涵蓋率：新版快照（有 n_stock_req）用 coverage（今天的股票報價比例；分母為 0 時是 None＝未知）；
+    舊快照沒有這些欄位就退回 completeness（回應率，僅供相容顯示）；都沒有回 None。"""
+    if not snap:
+        return None
+    if "n_stock_req" in snap:
+        return snap.get("coverage")
+    return snap.get("completeness")
 
 
 def quality_check(quotes: Dict[str, List], official: List[Dict], today: Optional[str] = None) -> Dict:
