@@ -89,3 +89,9 @@ def test_source_attribution_is_honest():
     assert "上市融資金額日增減" in s and "依產生當時可取得的資料自動產生" in s
     rp = pathlib.Path(__file__).resolve().parents[1].joinpath("reports.py").read_text(encoding="utf-8")
     assert "數字皆取自官方" not in rp
+
+
+def test_background_tabs_do_not_poll():
+    s = _html()
+    assert "tick();if(!document.hidden&&_due())loadSum();" in s
+    assert "if(!document.hidden&&_mktOpenNow())liveQuote(code);" in s

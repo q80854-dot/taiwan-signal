@@ -3983,7 +3983,7 @@ async function liveQuote(code){
 let _lqCode=null;
 function startLiveQuote(code){
   clearInterval(_lqTimer);_lqCode=code;liveQuote(code);
-  _lqTimer=setInterval(()=>{if(!document.getElementById('live-quote')){clearInterval(_lqTimer);return;}if(_mktOpenNow())liveQuote(code);},15000);
+  _lqTimer=setInterval(()=>{if(!document.getElementById('live-quote')){clearInterval(_lqTimer);return;}if(!document.hidden&&_mktOpenNow())liveQuote(code);},15000);
 }
 function todayISO(){
   const fmt=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'});
@@ -8353,7 +8353,7 @@ function loginWall(){
   }
   // 唯一的更新調度：排程時間已到→每分鐘重新取得一次；平常→每 5 分鐘一次（都重畫整張掃描卡）
   const _due=()=>{const g=Date.now()-_lastLoad;return nextAt&&Date.now()>=nextAt?g>60000:g>300000;};
-  const _tk=setInterval(()=>{if(!w.isConnected){clearInterval(_tk);return;}tick();if(_due())loadSum();},1000);
+  const _tk=setInterval(()=>{if(!w.isConnected){clearInterval(_tk);return;}tick();if(!document.hidden&&_due())loadSum();},1000);   /* SRE #10：背景分頁不輪詢 */
   // 兩支 API 都結束後，仍在「載入中」的欄位改成「未取得」（不以 0 或估計值代替）
   const lwFin=()=>w.querySelectorAll('.ld').forEach(e=>{if(e.textContent==='載入中…')e.textContent='未取得';});
   Promise.allSettled([pPulse,pSum]).then(lwFin);
