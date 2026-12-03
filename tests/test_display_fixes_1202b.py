@@ -709,3 +709,13 @@ def test_dealer_derived_like_t86(monkeypatch):
     monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})
     d = fd.sec_chips("2330")["days"][0]
     assert d["total"] == 1 and d["foreign"] == 0 and d["dealer"] == 1     # 800 股合計＝1 張；1−0−0＝1
+
+
+def test_inst_window_sum_requires_consecutive_trading_days(monkeypatch):
+    import app as A, freshness
+    monkeypatch.setattr(freshness, "is_trading_day", lambda d, holiday=None: d.weekday() < 5)
+    full = [{"date": d, "foreign": 1} for d in ("2026-11-27", "2026-11-26", "2026-11-25", "2026-11-24", "2026-11-23")]
+    assert A._inst_window_sum(full, 5, "foreign") == 5
+    gap = [{"date": d, "foreign": 1} for d in ("2026-11-27", "2026-11-26", "2026-11-25", "2026-11-23", "2026-11-20")]
+    assert A._inst_window_sum(gap, 5, "foreign") is None              # 缺 11/24
+    assert A._inst_window_sum(full[:4], 5, "foreign") is None

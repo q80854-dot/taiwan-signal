@@ -4203,6 +4203,20 @@ def _rsubmit(fn, *a):
     return _INST_POOL.submit(_f.research_call, fn, *a)
 
 
+def _inst_window_sum(seq, n, k):
+    """研究頁法人 n 日合計（seq 由新到舊）：須滿 n 筆、每筆有值，且在交易日曆上連續（與 sec_chips 相同規則）。"""
+    w = seq[:n]
+    if len(w) < n or any(x.get(k) is None for x in w):
+        return None
+    try:
+        from finmind_data import _chips_window_complete
+        if not _chips_window_complete([str(x.get("date"))[:10] for x in reversed(w)]):
+            return None
+    except Exception:
+        return None
+    return sum(x[k] for x in w)
+
+
 def _inst_streak(seq, k):
     """連買／連賣天數（seq 由新到舊）。缺值或 0 就停；兩筆之間在交易日曆上不連續也停（中間缺的那天不知道買還是賣）。
     Codex #285 第 3 輪、獨立審查 #294：原本缺值當 0、也不檢查交易日連續。只影響研究頁顯示。"""
@@ -4221,7 +4235,7 @@ def _inst_streak(seq, k):
         if prev is not None:
             try:
                 want = _dt.strptime(prev, "%Y-%m-%d") - _td(days=1)
-                for _ in range(15):                       # 往前找上一個交易日（共用快取）
+                for _ in range(15):                       # 往前找上一個交易日
                     if _fr is None or _tday(want):
                         break
                     want -= _td(days=1)
@@ -4490,10 +4504,9 @@ def api_instrument(ticker: str):
                     "dealer": (None if None in (r["total_net"], r["foreign_net"], r["trust_net"])
                                else r["total_net"] - r["foreign_net"] - r["trust_net"]),
                     "total": r["total_net"]} for r in sorted(rows, key=lambda r: r["trade_date"], reverse=True)]
-            _sumk = lambda xs, k: sum(x[k] for x in xs) if xs and all(x[k] is not None for x in xs) else None
             out["inst"] = {"days": seq, "latest_market_date": dates[0],
-                           "sum5": {k: _sumk(seq[:5], k) if len(seq) >= 5 else None for k in ("foreign", "trust", "dealer", "total")},
-                           "sum20": {k: _sumk(seq, k) if len(seq) >= 20 else None for k in ("foreign", "trust", "dealer", "total")},
+                           "sum5": {k: _inst_window_sum(seq, 5, k) for k in ("foreign", "trust", "dealer", "total")},
+                           "sum20": {k: _inst_window_sum(seq, 20, k) for k in ("foreign", "trust", "dealer", "total")},
                            "streak": {k: _inst_streak(seq, k) for k in ("foreign", "trust")},
                            "source": "證交所 T86 三大法人買賣超日報（僅上市；單位：張）。自營商欄含外資自營商（＝合計−外資−投信）"}
     except Exception as e:
@@ -4508,11 +4521,9 @@ def api_instrument(ticker: str):
             fdays = [x for x in (finmind.institutional(code, days=20) or []) if _vrd2(x.get("date"))]
             if fdays:
                 out["inst"] = {"days": fdays, "latest_market_date": fdays[0]["date"],
-                               # 天數不足或任一日缺值：該欄合計留空，不把缺值當 0（Codex 第 2 輪）
-                               "sum5": {k: (sum(x[k] for x in fdays[:5]) if len(fdays) >= 5 and all(x[k] is not None for x in fdays[:5]) else None)
-                                        for k in ("foreign", "trust", "dealer", "total")},
-                               "sum20": {k: (sum(x[k] for x in fdays[:20]) if len(fdays) >= 20 and all(x[k] is not None for x in fdays[:20]) else None)
-                                         for k in ("foreign", "trust", "dealer", "total")},
+                               # 天數不足、任一日缺值或交易日不連續：該欄合計留空，不把缺值當 0
+                               "sum5": {k: _inst_window_sum(fdays, 5, k) for k in ("foreign", "trust", "dealer", "total")},
+                               "sum20": {k: _inst_window_sum(fdays, 20, k) for k in ("foreign", "trust", "dealer", "total")},
                                "streak": {k: _inst_streak(fdays, k) for k in ("foreign", "trust")},
                                "source": "FinMind 個股三大法人買賣超（單位：張；上市/上櫃皆有）"}
     except Exception as e:
