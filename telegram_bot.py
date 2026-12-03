@@ -708,7 +708,7 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
     # 機主看 Render log 即可確認「本人」到底有沒有真的收到這一筆（而非只看有沒有人收到）。
     logger.info(
         f"訊號推播：{sig.get('name','')} {sig.get('direction','')} score={sig['score']} "
-        f"admin {admin_ok}/{len(admin_ids)} owner_ok={owner_ok} any_ok={any_ok}"
+        f"admin {admin_ok}/{len(admin_ids)} any_ok={any_ok}"   # 2026-12-03 隱私：不記站主本人那一份（會隨自選股變動）
     )
     return {"any_ok": any_ok, "admin_ok": admin_ok, "admin_total": len(admin_ids),
             "free_ok": bool(free_ok), "paid_ok": bool(paid_ok),

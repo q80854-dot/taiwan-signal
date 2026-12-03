@@ -64,5 +64,5 @@ def test_occurrence_keys():
 def test_unknown_alert_text():
     msgs = []
     from scanner import TWScanEngine
-    TWScanEngine._alert_unknown(["台積電"], lambda m, lvl: msgs.append(m))
+    TWScanEngine._alert_unknown(["台積電"], lambda m, lvl, **k: msgs.append(m))
     assert "不會自動重送" in msgs[0] and "台積電" in msgs[0]

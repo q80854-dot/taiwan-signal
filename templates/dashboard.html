@@ -7182,20 +7182,23 @@ var _sessGen=0,_meKey=null;
 function _idHash(t){let h=5381;for(let i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))|0;return 'i'+(h>>>0).toString(36);}
 /* 其他分頁登入、登出或換帳號時（localStorage 的 tsIdent 改變），這個分頁即使在背景也立刻清空並重新載入 */
 addEventListener('storage',e=>{if(e.key==='tsIdent'&&_meKey!==null&&e.newValue&&e.newValue!==_meKey){clearPrivateState();location.reload();}});
-/* 從瀏覽器往返快取（上一頁／下一頁）回來時重新確認身分 */
-addEventListener('pageshow',e=>{if(e.persisted){try{loadMe(true);}catch(_){}}});
+/* 從瀏覽器往返快取（上一頁／下一頁）回來時：舊畫面可能屬於上一位，先清空再整頁重新載入（不等身分確認） */
+addEventListener('pageshow',e=>{if(e.persisted&&_meKey!==null){clearPrivateState();location.reload();}});
 function clearPrivateState(){
   _sessGen++;
   try{_mw.data=null;}catch(e){}
   _wl=[];setEl('wl-count-badge',0);
   try{clearInterval(_wlx.t);Object.assign(_wlx,{row:null,news:null,newsAt:0,code:null});}catch(e){}
   try{_events=[];updateEvBadge();}catch(e){}
-  ['events-body','ev9-body','news-watch','wlx-p-news','watchlist-container','v4o-wl','v4o-nt','wl9-cards'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+  try{_v4o.wl=null;_v4o.loaded=false;}catch(e){}try{_x9.wl=null;}catch(e){}try{_x6.k6=null;_x7.c=null;}catch(e){}
+  ['events-body','ev9-body','news-watch','wlx-p-news','wlx-p-sig','wlx-swn','watchlist-container','v4o-wl','v4o-nt','wl9-cards'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
 }
 const TS_H={'X-TS':'1','Content-Type':'application/json'};
 async function loadMe(force){
   if(_meLoaded&&!force)return _me;
-  try{_me=await(await fetch('/api/me',{cache:'no-store'})).json();}catch(e){_me={login_enabled:true,user:null,_err:true};}   // 查不到身分時一律當一般會員，不顯示站主功能
+  /* 只接受成功且格式正確的身分回應；429／500 或解析失敗一律當「查不到身分」，不寫入 tsIdent、不當成換人 */
+  try{const r=await fetch('/api/me',{cache:'no-store'});if(!r.ok)throw 0;const j=await r.json();
+    if(!j||typeof j!=='object'||typeof j.login_enabled!=='boolean')throw 0;_me=j;}catch(e){_me={login_enabled:true,user:null,_err:true};}   // 查不到身分時一律當一般會員，不顯示站主功能
   _meLoaded=true;
   /* 身分鍵含登入模式：單人模式↔登入模式、登出、換帳號都算改變。改變時先清畫面，再整頁重新載入——
      所有記憶體狀態、畫面與上一個身分尚未回來的請求一併作廢，不靠逐一清理（避免漏網）。 */

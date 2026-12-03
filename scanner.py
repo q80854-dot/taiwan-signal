@@ -2551,7 +2551,7 @@ class TWScanEngine:
                         unknowns.append(label)
                     if res.get("owner_configured") and not res.get("owner_ok"):
                         owner_misses.append(label)
-                        logger.error(f"_push_premarket: {label} 站主本人未收到（owner_ok=False）")
+                        logger.error("_push_premarket: 站主本人有一檔未收到（明細見站主私訊與投遞紀錄）")
                 except Exception as e:
                     deliveries[sig.get("ticker")] = False
                     logger.error(f"_push_premarket: 訊號推播失敗 {sig.get('ticker')}: {e}")
@@ -2569,7 +2569,7 @@ class TWScanEngine:
                     send_alert(
                         f"⚠️ 盤前：你本人（站主）未收到 {len(owner_misses)} 檔訊號：{'、'.join(owner_misses)}\n"
                         f"頻道或其他管理員可能已收到。請檢查是否封鎖了 bot、或 TELEGRAM_CHAT_ID 設定。",
-                        "warning")
+                        "warning", private=True)   # 2026-12-03 隱私：漏收名單隨站主自選股變動，只給站主本人
                 except Exception as e:
                     logger.error(f"_push_premarket: 站主漏收告警也送不出去: {e}")
         except Exception as e:
@@ -2657,7 +2657,7 @@ class TWScanEngine:
                 elif res.get("owner_configured") and not res.get("owner_ok"):
                     # 有設站主 chat 但本人沒收到——即使頻道/其他 admin 收到也要讓機主知道
                     owner_misses.append(label)
-                    logger.error(f"_push_signals: {label} 站主本人未收到（owner_ok=False，但其他目標已送達）")
+                    logger.error("_push_signals: 站主本人有一檔未收到（其他目標已送達；明細見站主私訊與投遞紀錄）")
             except Exception as e:
                 deliveries[sig.get("ticker")] = False
                 push_failures.append(label)
@@ -2678,7 +2678,7 @@ class TWScanEngine:
                 send_alert(
                     f"⚠️ 你本人（站主）未收到 {len(owner_misses)} 檔訊號：{'、'.join(owner_misses)}\n"
                     f"頻道或其他管理員可能已收到。請檢查是否封鎖了 bot、或 TELEGRAM_CHAT_ID 設定是否正確。",
-                    "warning")
+                    "warning", private=True)   # 2026-12-03 隱私：只給站主本人
             except Exception as e:
                 logger.error(f"_push_signals: 站主漏收告警也送不出去: {e}")
 
@@ -2687,7 +2687,7 @@ class TWScanEngine:
                 send_alert(
                     f"⚠️ 今日有 {len(push_failures)} 檔訊號推播失敗：{'、'.join(push_failures)}\n"
                     f"請至網站確認這幾檔的進出場資訊",
-                    "warning",
+                    "warning", private=True,   # 2026-12-03 隱私：是否「全部目標都失敗」會隨站主自選股變動
                 )
             except Exception as e:
                 logger.error(f"_push_signals: 推播失敗警示本身也送不出去: {e}")
@@ -2697,7 +2697,7 @@ class TWScanEngine:
         try:
             send_alert(f"❔ {len(labels)} 檔訊號送出後沒有收到 Telegram 確認（可能已送達，也可能沒有）：{'、'.join(labels[:10])}\n"
                        "系統不會自動重送（避免重複推播）。請到網站「站主 → 投遞紀錄」確認；確定沒收到再按補發。",
-                       "warning")
+                       "warning", private=True)   # 2026-12-03 隱私：結果不明的名單含站主本人那一份
         except Exception as e:
             logger.error(f"結果不確定告警送不出去: {e}")
 

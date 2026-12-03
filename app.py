@@ -3959,12 +3959,23 @@ def api_freshness():
         return jsonify({"error": str(e)}), 500
 
 
+_PRIVATE_DELIVERY_HOSTS = {"api.telegram.org"}
+
+
 @app.route("/api/source_health")
 def api_source_health():
     """各外部資料來源（依主機分類）的連線健康：最近成功率、延遲、最後成功時間。"""
     try:
         import source_health
-        return jsonify(source_health.snapshot())
+        snap = source_health.snapshot()
+        if not _viewer_is_owner():
+            # 2026-12-03 自選股隱私：Telegram 只用來投遞（含只送站主本人的自選股公告／警示），
+            # 它的請求次數與最後請求時間會隨站主自選股命中而變動，一般會員看不到這一列。
+            src = [r for r in snap.get("sources", []) if r.get("host") not in _PRIVATE_DELIVERY_HOSTS]
+            snap = {**snap, "sources": src,
+                    "counts": {k: sum(1 for r in src if r.get("state") == k)
+                               for k in ("ok", "warn", "down", "limited", "unknown")}}
+        return jsonify(snap)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
