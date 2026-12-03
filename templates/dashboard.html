@@ -4151,7 +4151,7 @@ async function fetchReport(){
     const mo=st.market_overview||{},fn=(mo.foreign&&typeof mo.foreign.net_buy_twd==='number'&&isFinite(mo.foreign.net_buy_twd))?mo.foreign.net_buy_twd:null,sigs=st.active_signals||[],open=ps.open||[];
     const adv=br.advancers,dec=br.decliners;
     const kpi=document.getElementById('rp-kpi');if(kpi)kpi.innerHTML=[
-      ['市場情緒',esc(st.sentiment_score),esc(st.sentiment_zh)+((mo.sentiment_missing||[]).length?'（缺 '+esc(mo.sentiment_missing.join('、'))+'，以中性計）':'')],['外資買賣超',fn==null?'—':(fn>=0?'+':'−')+Math.abs(fn/1e8).toFixed(0)+' 億','外資及陸資（不含自營）'],
+      ['市場情緒',esc(st.sentiment_score),esc(st.sentiment_zh)+((mo.sentiment_missing||[]).length?'（缺 '+esc(mo.sentiment_missing.join('、'))+'，分數不計算）':'')],['外資買賣超',fn==null?'—':(fn>=0?'+':'−')+Math.abs(fn/1e8).toFixed(0)+' 億','外資及陸資（不含自營）'],
       ['上漲／下跌家數',adv!=null?adv+' / '+dec:'—',br.date?('官方 '+esc(br.date)):''],['漲停／跌停',br.limit_up!=null?br.limit_up+' / '+br.limit_down:'—','']
     ].map(k=>`<div class="kpi"><div class="kpi-label">${k[0]}</div><div class="kpi-val">${k[1]}</div><div class="kpi-sub">${k[2]}</div></div>`).join('');
     const secs=(sc.sectors||[]).filter(x=>x.n>=8&&x.sector!=='其他'),row=x=>`<div class="kv"><span>${esc(x.sector)}（${x.n}）</span><span style="color:${x.avg_change_pct>=0?'var(--up)':'var(--down)'}">${x.avg_change_pct>=0?'+':''}${x.avg_change_pct}%</span></div>`;
@@ -6383,7 +6383,7 @@ function e6Draw(){
     ['P/C 未平倉比',pcr!=null?v5FP(pcr,1):'—',pcr==null?['—','']:pcr>=120?['偏多避險','warn']:pcr<=70?['偏空','warn']:['中性',''],pos(pcr,40,160),'40–160%'],
     [`上市融資金額日增減${(mo.margin||{}).date?'（'+v5E(x6Md(mo.margin.date))+'）':''}`,mg!=null?v5SP(mg,2):'—',mg==null?['—','']:mg>1?['擴張','warn']:mg<-1?['去槓桿','']:['持平',''],pos(mg,-3,3),'−3%–+3%'],
     ['外資期貨等效部位',fe!=null?v5S(fe):'—',fe==null?['—','']:fe<-30000?['偏空','warn']:fe>30000?['偏多','']:['中性',''],pos(fe,-120000,120000),'±12 萬口'],
-    ['單日情緒分數',ss!=null?String(ss):'—',[v5E(mo.sentiment_zh||'—'),''],pos(ss,0,100),'組成：加權漲跌・美國 VIX・外資金額・融資增減 · 0–100'+((mo.sentiment_missing||[]).length?' · 缺 '+v5E(mo.sentiment_missing.join('、'))+'（以中性計）':'')]];
+    ['單日情緒分數',ss!=null?String(ss):'—',[v5E(mo.sentiment_zh||'—'),''],pos(ss,0,100),'組成：加權漲跌・美國 VIX・外資金額・融資增減 · 0–100'+((mo.sentiment_missing||[]).length?' · 缺 '+v5E(mo.sentiment_missing.join('、'))+'，分數不計算（資料不全）':'')]];
   const seC=v5Card('o-c4','情緒指標','標記位置為各指標常見區間；P/C ≥120% 標偏多避險、≤70% 標偏空；外資期貨 ±3 萬口內為中性',sent.map(([n,v,[st2,tc],p,rng])=>`<div class="x6-sent"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span style="font:500 13px/18px var(--sans)">${n}</span><span><b style="font-weight:500;font-variant-numeric:tabular-nums">${v}</b> <span class="o-tag ${tc}" style="margin-left:6px">${st2}</span></span></div>${p!=null?`<div class="o-pos" style="height:4px"><i style="left:${p.toFixed(0)}%;width:10px;height:10px;margin-left:-5px;top:-3px"></i></div><div class="o-lbl" style="text-align:right">${rng}</div>`:''}</div>`).join(''),'',' data-e="mood"');
   // 資金與量能
   const td=((to&&to.days)||[]).slice(-10),tl=td[td.length-1]||{},avg5=td.slice(-6,-1).reduce((a,x)=>a+x.value,0)/Math.max(1,td.slice(-6,-1).length),tmx=Math.max(1,...td.map(x=>x.value)),am=((inf&&inf.foreign_amount)||{}).amounts||{};
@@ -9762,11 +9762,11 @@ function renderMast(d){
   const now=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Taipei'}));
   const wk='日一二三四五六'[now.getDay()];
   const roc=now.getFullYear()-1911;
-  const sc=d.sentiment_score??50, sigs=(d.active_signals||[]);
+  const sc=d.sentiment_score, sigs=(d.active_signals||[]);
   const buys=sigs.filter(s=>s.direction==='buy').length;
-  const tone=sc<40?'偏弱':sc<60?'中性':'偏強';
+  const tone=sc==null?'資料不全':sc<40?'偏弱':sc<60?'中性':'偏強';
   const hot=sigs.filter(s=>s.chase_level==='high').length;
-  let line=`大盤情緒 <em>${sc}</em>（${tone}）。`;
+  let line=`大盤情緒 <em>${sc==null?'—':sc}</em>（${tone}）。`;
   // ② 2026-10-11 資訊量加強：一句話同時帶出「環境分＋可否操作」與「外資現貨買賣超」，
   // 皆取自 /api/state 既有欄位，不額外抓資料。
   const sys=d.system_status||{};
@@ -10279,7 +10279,7 @@ function renderIndex(idx){
 function renderKPIs(d){
   const sys=d.system_status||{};const wr=d.win_rate||{};
   // 大盤資料異常時後端回 env_score=null：顯示「—」，不再拿情緒分數或 50 頂替
-  const envNA=('env_score' in sys)&&sys.env_score==null;const env=envNA?null:(sys.env_score??d.sentiment_score??50);
+  const envNA0=('env_score' in sys)&&sys.env_score==null;const env=envNA0?null:(sys.env_score??d.sentiment_score??null);const envNA=envNA0||env==null;
   setEl('env-score',envNA?'—':safeN(env,0));setEl('env-status',safe(sys.env_status||'—'));
   setColor('env-score',envNA?'var(--t3)':env>=70?'var(--up)':env>=40?'var(--warn)':'var(--alert)');
   {const eb=document.getElementById('env-bar');if(eb){eb.style.width=envNA?'0%':Math.max(0,Math.min(100,Number(env)||0))+'%';eb.style.background=envNA?'var(--t3)':env>=70?'var(--up)':env>=40?'var(--warn)':'var(--alert)';}}

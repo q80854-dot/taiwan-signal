@@ -2023,8 +2023,8 @@ def api_state():
             "market_session": session,
             "win_rate":       perf,
             "system_status":  sys_stat,
-            "sentiment_score":market.get("sentiment_score", 50),
-            "sentiment_zh":   market.get("sentiment_zh", "中性"),
+            "sentiment_score":market.get("sentiment_score"),            # 缺資料為 None（前端顯示「—」），不補 50
+            "sentiment_zh":   market.get("sentiment_zh") or "—",
             "scan_history":   hist,
             "scan_audit":     audit,
             "material_news_count": news_count,

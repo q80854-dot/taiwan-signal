@@ -1025,10 +1025,15 @@ class TWScanEngine:
         # 外資連續賣超，系統卻在兩天內連推 6 檔做多，且全部同方向、同時進場，等於把
         # 同一個「大盤再下殺」風險重複押了 6 次。情緒 < 40 時單次最多 2 檔，< 50 最多 3
         # 檔，把部位曝險隨大盤環境往下收，而不是只靠訊號分數（分數貼頂、沒有鑑別力）。
+        # ★ 2026-12-03 使用者核准（STRAT-1203-SENTIMENT）：情緒分數缺資料時不再當 50 分（中性），
+        # 改用「缺的項目以最不利計」的保守下限；連下限都沒有就當最弱（單次最多 2 檔）。
+        _sv = market_overview.get("sentiment_score")
+        if _sv is None:
+            _sv = market_overview.get("sentiment_floor")
         try:
-            _sent = float(market_overview.get("sentiment_score", 50) or 50)
+            _sent = float(_sv) if _sv is not None else 0.0
         except Exception:
-            _sent = 50
+            _sent = 0.0
         _regime_cap = 2 if _sent < 40 else 3 if _sent < 50 else signal_cap
         if _regime_cap < signal_cap:
             logger.info(f"run_daily_scan: 市場情緒 {_sent:.0f}（偏弱），單次訊號上限由 {signal_cap} 降為 {_regime_cap}")
