@@ -6358,7 +6358,7 @@ function e6Draw(){
   const pos=(v,a,z)=>v==null?null:Math.max(0,Math.min(100,(v-a)/(z-a)*100));
   const sent=[[((mo.index||{}).vix||{}).asof?`VIX 波動率（美股 ${v5E(String(mo.index.vix.asof).slice(5).replace('-','/'))} 收盤）`:'美國 VIX 波動率',vix!=null?v5F(vix,1):'—',vix==null?['—','']:vix<20?['平穩','']:vix<30?['偏高','warn']:['恐慌','alert'],pos(vix,10,40),'10–40'],
     ['P/C 未平倉比',pcr!=null?v5FP(pcr,1):'—',pcr==null?['—','']:pcr>=120?['偏多避險','warn']:pcr<=70?['偏空','warn']:['中性',''],pos(pcr,40,160),'40–160%'],
-    ['上市融資金額日增減',mg!=null?v5SP(mg,2):'—',mg==null?['—','']:mg>1?['擴張','warn']:mg<-1?['去槓桿','']:['持平',''],pos(mg,-3,3),'−3%–+3%'],
+    [`上市融資金額日增減${(mo.margin||{}).date?'（'+v5E(x6Md(mo.margin.date))+'）':''}`,mg!=null?v5SP(mg,2):'—',mg==null?['—','']:mg>1?['擴張','warn']:mg<-1?['去槓桿','']:['持平',''],pos(mg,-3,3),'−3%–+3%'],
     ['外資期貨等效部位',fe!=null?v5S(fe):'—',fe==null?['—','']:fe<-30000?['偏空','warn']:fe>30000?['偏多','']:['中性',''],pos(fe,-120000,120000),'±12 萬口'],
     ['單日情緒分數（加權漲跌・美國 VIX・外資金額・融資增減）',ss!=null?String(ss):'—',[v5E(mo.sentiment_zh||'—'),''],pos(ss,0,100),(mo.sentiment_missing||[]).length?'0–100 · 缺 '+v5E(mo.sentiment_missing.join('、'))+'（以中性計）':'0–100']];
   const seC=v5Card('o-c4','情緒指標','標記位置為各指標常見區間；P/C ≥120% 標偏多避險、≤70% 標偏空；外資期貨 ±3 萬口內為中性',sent.map(([n,v,[st2,tc],p,rng])=>`<div class="x6-sent"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span style="font:500 13px/18px var(--sans)">${n}</span><span><b style="font-weight:500;font-variant-numeric:tabular-nums">${v}</b> <span class="o-tag ${tc}" style="margin-left:6px">${st2}</span></span></div>${p!=null?`<div class="o-pos" style="height:4px"><i style="left:${p.toFixed(0)}%;width:10px;height:10px;margin-left:-5px;top:-3px"></i></div><div class="o-lbl" style="text-align:right">${rng}</div>`:''}</div>`).join(''),'',' data-e="mood"');
@@ -6367,7 +6367,7 @@ function e6Draw(){
   const fl=(n,v,u='億')=>`<div class="o-row2" style="padding:9px 0;align-items:center"><span style="flex:1;color:var(--t2);font-size:13px">${n}</span><b class="${v5C(v)}" style="font-weight:500;font-variant-numeric:tabular-nums">${v==null?'—':v5S(v,u==='億'?1:2)+' '+u}</b></div>`;
   const flC=v5Card('o-c4','資金與量能',`上市 · ${v5E(x6Md(tl.d))}`,`<div style="display:flex;flex-direction:column;gap:14px"><div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span class="o-big">${tl.value?v5F(tl.value/1e8,0):'—'}</span><span style="font-size:12px;color:var(--t3)">億 成交金額${avg5?' · 5 日均 '+v5F(avg5/1e8,0):''}</span></div>
     <div style="display:flex;gap:6px;height:64px;align-items:flex-end">${td.map((x,i)=>`<i style="flex:1;display:block;height:${(x.value/tmx*100).toFixed(0)}%;border-radius:3px;background:${i===td.length-1?'var(--ink)':'var(--s3)'}" title="${v5E(x.d)} ${v5F(x.value/1e8,0)} 億"></i>`).join('')}</div>
-    <div>${fl('外資及陸資',am.foreign!=null?am.foreign/1e8:null)}${fl('投信',am.trust!=null?am.trust/1e8:null)}${fl('自營商',am.dealer!=null?am.dealer/1e8:null)}${fl('上市融資金額日增減',mg,'%')}</div></div>`,'',' data-e="flow"');
+    <div>${fl('外資及陸資',am.foreign!=null?am.foreign/1e8:null)}${fl('投信',am.trust!=null?am.trust/1e8:null)}${fl('自營商',am.dealer!=null?am.dealer/1e8:null)}${fl(`上市融資金額日增減${(mo.margin||{}).date?'（'+v5E(x6Md(mo.margin.date))+'）':''}`,mg,'%')}</div></div>`,'',' data-e="flow"');
   // 類股熱力圖
   const _xe=x6Sec(rk),heat=_xe.heat.slice().sort((a,b)=>(b.share??-1)-(a.share??-1)),top=heat.slice(0,11),rest=heat.slice(11);
   /* 尾組「其他」：成交比重有一個未知就整組留空（不當 0%）；平均漲跌依檔數加權，不受未知比重影響（Codex 排行榜審查第 4 輪） */

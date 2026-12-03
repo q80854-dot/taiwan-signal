@@ -108,3 +108,8 @@ def test_report_live_sections_carry_their_own_dates():
     assert "${x6RkLbl(L.rk,'ALL')?' · '+v5E(x6RkLbl(L.rk,'ALL')):''}`" in HTML
     rp = open("reports.py", encoding="utf-8").read()
     assert '"source": fo.get("source") or "twse"' in rp
+
+
+def test_margin_change_shows_its_date():
+    """財經 #17：上市融資金額日增減標出資料日期（兩處）。"""
+    assert HTML.count("上市融資金額日增減${(mo.margin||{}).date?'（'+v5E(x6Md(mo.margin.date))+'）':''}") == 2
