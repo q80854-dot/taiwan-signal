@@ -1085,6 +1085,10 @@ html.force-mobile .wl-cards{display:block}html.force-mobile .wl-tblw{display:non
 <style id="skin-mobile2">
 /* ───── 登入後介面：手機版重做（帳號選單、底部分頁列、搜尋、觸控尺寸） ───── */
 .acct,.tabbar,.srch-btn{display:none}
+#mnotif:not([hidden]){display:block}
+@media(min-width:641px){html:not(.force-mobile) .top-r .srch-btn{display:none!important}}
+/* 互動觀察員 #5：平板直式（641–900）站主多一顆「立即掃描」會被擠出畫面——收起盤況膠囊（總覽頁有盤況），登出鈕縮短 */
+@media(min-width:641px) and (max-width:900px){html:not(.force-mobile) .top .mkt-pill{display:none!important}html:not(.force-mobile) #login-btn{max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}   /* 寬螢幕已有搜尋框，放大鏡按鈕重複（把位子讓給搜尋框） */   /* 2026-12-03 互動觀察員 #8：到價提醒鈴在平板／桌機也要看得到（原本跟著 .acct 一起被藏） */
 .acct{position:relative}
 .acct-btn,.srch-btn{width:36px;height:36px;border-radius:50%;border:1px solid var(--line2);background:var(--s1);color:var(--ink);font:inherit;font-weight:700;font-size:14px;cursor:pointer;align-items:center;justify-content:center;padding:0}
 .acct-btn{background:var(--navy);color:#fff;border-color:var(--navy)}
@@ -1102,6 +1106,10 @@ html.force-mobile .wl-cards{display:block}html.force-mobile .wl-tblw{display:non
 .amodal .box{animation:amodal-in .16s ease}
 @keyframes amodal-in{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
 .amodal .box .amx{position:absolute;top:10px;right:12px;border:none;background:none;color:var(--t3);font-size:22px;line-height:1;cursor:pointer;padding:4px}
+/* 2026-12-03 互動觀察員 #7 #12：關閉鈕至少 36×36；長提示不貼左邊、不蓋住手機下方分頁列 */
+.amodal .box .amx{min-width:36px;min-height:36px;top:6px;right:6px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%}
+.toast{max-width:calc(100vw - 24px);box-sizing:border-box}
+@media(max-width:640px){html:not(.force-desktop) .toast{left:12px;right:12px;bottom:calc(var(--tabbar-h,64px) + 12px + env(safe-area-inset-bottom,0px))}}
 .amodal .box{position:relative}
 .amodal .am-cur{font-size:13px;color:var(--t2);margin:2px 0 0}
 .amodal .box{background:var(--s1);border:1px solid var(--line2);border-radius:16px;max-width:360px;width:100%;padding:18px;box-shadow:0 20px 50px rgba(11,31,58,.3)}
@@ -1121,6 +1129,8 @@ html.force-mobile .wl-cards{display:block}html.force-mobile .wl-tblw{display:non
 .ma-act{display:flex;gap:6px}
 .ma-act .btn{padding:4px 10px;font-size:12px}
 .mw-bell{display:inline-block;padding:2px 6px;border-radius:7px}.mw-bell:hover{background:var(--s2)}
+/* 互動觀察員 #11：自選股列的 ×／🔔 觸控區至少 32×32 */
+.mw-x,.mw-bell{display:inline-flex!important;align-items:center;justify-content:center;min-width:32px;min-height:32px;box-sizing:border-box}
 /* 全球市場看板（首頁） */
 .wtabs{display:flex;gap:8px;margin:2px 0 10px;flex-wrap:wrap}
 .wtabs button{border:1px solid var(--line2);background:var(--s1);color:var(--t2);border-radius:999px;padding:6px 15px;font-size:13px;cursor:pointer}
@@ -1405,10 +1415,13 @@ html,body{max-width:100%;overflow-x:hidden}
   html:not(.force-desktop) .top{position:sticky;top:0;z-index:120;padding-top:env(safe-area-inset-top)!important;height:calc(52px + env(safe-area-inset-top))!important;min-width:0}
   html:not(.force-desktop) .top-l{flex:1 1 auto;min-width:0;overflow:hidden}
   html:not(.force-desktop) #page-title{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;font-size:17px!important}
-  html:not(.force-desktop) .top-r{flex:0 1 auto;min-width:0;gap:6px!important}
+  /* top-r 不縮（裡面的按鈕都是固定寬，縮了只會溢出畫面）；要讓位的是標題（省略號） */
+  html:not(.force-desktop) .top-r{flex:0 0 auto;min-width:0;gap:6px!important}
   html:not(.force-desktop) .mkt-pill{padding:3px 8px!important;font-size:11.5px!important;white-space:nowrap}
   /* 2026-12-03 版面觀察員：320px 寬時會員頭像被擠出畫面——極窄螢幕收起盤況膠囊、縮小間距 */
-  @media(max-width:360px){html:not(.force-desktop) .top .mkt-pill{display:none!important}html:not(.force-desktop) .top-r{gap:4px!important}}
+  /* 2026-12-03 互動觀察員：390/375 寬時長標題頁（重大訊息公告、方法論…）把「我」擠出畫面——≤420 收起盤況膠囊（總覽頁本身有盤況） */
+  @media(max-width:420px){html:not(.force-desktop) .top .mkt-pill{display:none!important}}
+  @media(max-width:360px){html:not(.force-desktop) .top-r{gap:4px!important}}
   html:not(.force-desktop) .srch-btn,html:not(.force-desktop) .bell,html:not(.force-desktop) .acct-btn{width:34px!important;height:34px!important;flex:none}
   html:not(.force-desktop) .side{z-index:400!important;padding-top:env(safe-area-inset-top);height:100dvh}
   html:not(.force-desktop) .side-backdrop{z-index:390!important}
@@ -2019,7 +2032,7 @@ html[data-theme] #page-title{font:600 18px/1 var(--sans)!important;letter-spacin
 html[data-theme] #page-title::before,html[data-theme] #page-title::after{display:none!important;content:none!important}
 html[data-theme] .gs input{height:40px!important;border-radius:var(--rp)!important;background:var(--s1)!important;border:1px solid transparent!important;box-shadow:var(--card-sh)!important;padding:0 16px 0 40px!important;font:400 13px var(--sans)!important;color:var(--ink)!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23858590' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-4-4'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:14px 50%!important;background-size:16px!important}
 html[data-theme] .gs input:focus{border-color:var(--focus)!important;box-shadow:0 0 0 1px var(--focus)!important}
-html[data-theme] .gs-dd{border-radius:16px!important;border:0!important;box-shadow:var(--pop-sh)!important;background:var(--s1)!important;overflow:hidden}
+html[data-theme] .gs-dd{border-radius:16px!important;border:0!important;box-shadow:var(--pop-sh)!important;background:var(--s1)!important;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}
 html[data-theme] .bell,html[data-theme] .srch-btn,html[data-theme] .btn-ic,html[data-theme] #theme-btn{width:38px!important;height:38px!important;padding:0!important;border-radius:50%!important;display:inline-grid!important;place-items:center!important;background:var(--s1)!important;border:0!important;box-shadow:var(--card-sh)!important;color:var(--ink)!important}
 html[data-theme] .bell .cnt{background:var(--seal)!important;color:#fff!important;border:2px solid var(--bg)!important;border-radius:var(--rp)!important}
 html[data-theme] .fresh-badge,html[data-theme] .mkt-pill{height:30px;display:inline-flex!important;align-items:center;gap:6px;padding:0 12px!important;border-radius:var(--rp)!important;background:var(--s1)!important;border:0!important;box-shadow:var(--card-sh)!important;font:500 12px var(--sans)!important;color:var(--t2)!important}
@@ -2381,6 +2394,9 @@ html[data-theme=dark] .o-foot{background:var(--s1)}
 .r-ib b{font-weight:500;color:var(--ink)}.r-ib b.up{color:var(--o-up)}.r-ib b.down{color:var(--o-dn)}
 .r-ib i{display:inline-block;width:10px;height:2px;vertical-align:middle;margin-right:4px}
 .kl-subs{align-items:center;gap:6px}.kl-chip{display:inline-flex;align-items:center;gap:2px;padding:0 2px 0 8px;border:1px solid var(--line2);border-radius:6px;font-size:12px}
+/* 2026-12-03 互動觀察員 #2：手機上 K 線控制列（均線、副圖）超出卡片且無法橫捲——允許換行、不得撐寬卡片 */
+.v5-ctl{min-width:0;max-width:100%}.v5-ctl .r-tl{flex-wrap:wrap;max-width:100%}.kl-chip{white-space:nowrap}
+@media(max-width:640px){.v5-ctl .r-tl{border-radius:14px}}
 .kl-note{font-size:11px;color:var(--t3)}.kl-chip b{font-weight:500;color:var(--ink);margin-right:2px}.kl-chip button{min-width:24px;padding:2px 4px}
 .r-kx{display:block;width:100%;height:450px;margin:8px 0;touch-action:pan-y;-webkit-user-select:none;user-select:none}
 .r-kx:focus{outline:none}.r-kx:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:4px}
@@ -4212,7 +4228,7 @@ function gsKey(e){
   if(_gsEnterFallback(e))return;
   if(e.key==='Enter'&&_gsState===''){e.preventDefault();return;}   /* 新查詢結果還沒回來：畫面上是上一次的列，不開（Codex 最終審查） */
   if(!rows.length)return;
-  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();_gsSel=(_gsSel+(e.key==='ArrowDown'?1:-1)+rows.length)%rows.length;rows.forEach((r,i)=>r.classList.toggle('sel',i===_gsSel));}
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();_gsSel=(_gsSel+(e.key==='ArrowDown'?1:-1)+rows.length)%rows.length;rows.forEach((r,i)=>r.classList.toggle('sel',i===_gsSel));try{rows[_gsSel].scrollIntoView({block:'nearest'});}catch(_){}}
   else if(e.key==='Enter'){e.preventDefault();   /* 2026-12-02（第三方審查）：Enter 開「目前反白的那一列」——功能頁或股票都算，與畫面一致 */
     const r=rows[Math.max(_gsSel,0)];if(r)r.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));}
 }
@@ -4245,7 +4261,7 @@ async function fetchRank(){
       const miss=(x.avg==null||!isFinite(x.avg)||((x.up||0)+(x.down||0))===0);
       if(miss)return `<div class="hx hx-na"><div class="hx-n">${esc2(x.sector)}</div><div class="hx-v" style="color:var(--t3)">未取得</div><div class="hx-s">無有效漲跌資料（家數 0 或缺值）</div></div>`;
       const a=Math.min(1,Math.abs(x.avg)/mx),up=x.avg>=0,bg=`color-mix(in srgb,var(${up?'--chart-up':'--chart-down'}) ${Math.round((.06+a*.5)*100)}%,transparent)`,col=up?'var(--up)':'var(--down)';
-      return `<div class="hx" style="background:${bg}"><div class="hx-n">${esc2(x.sector)}</div><div class="hx-v" style="color:${col}">${x.avg>0?'+':''}${x.avg.toFixed(2)}%</div>${x.leader?`<div class="hx-l" onclick="goToInstrument('${jsA(esc2(x.leader.code))}')">領漲 ${esc2(x.leader.name)} <b style="color:${x.leader.chg>0?'var(--up)':x.leader.chg<0?'var(--down)':'var(--t3)'}">${x.leader.chg>0?'+':''}${x.leader.chg.toFixed(1)}%</b></div>`:''}<div class="hx-s">上漲 ${x.up}／下跌 ${x.down}　成交占比 ${x.share==null?'—':x.share+'%'}</div></div>`}).join('')||'<div class="empty">沒有資料</div>';
+      return `<div class="hx" style="background:${bg}"><div class="hx-n">${esc2(x.sector)}</div><div class="hx-v" style="color:${col}">${x.avg>0?'+':''}${x.avg.toFixed(2)}%</div>${x.leader&&!(x.leader.chg>0)?`<div class="hx-l" style="cursor:default">量大股無上漲</div>`:x.leader?`<div class="hx-l" onclick="goToInstrument('${jsA(esc2(x.leader.code))}')">領漲 ${esc2(x.leader.name)} <b style="color:${x.leader.chg>0?'var(--up)':x.leader.chg<0?'var(--down)':'var(--t3)'}">${x.leader.chg>0?'+':''}${x.leader.chg.toFixed(1)}%</b></div>`:''}<div class="hx-s">上漲 ${x.up}／下跌 ${x.down}　成交占比 ${x.share==null?'—':x.share+'%'}</div></div>`}).join('')||'<div class="empty">沒有資料</div>';
     rkRender();
   }catch(e){document.getElementById('rk-heat').innerHTML='<div class="empty">載入失敗：'+esc2(e.message)+'</div>';}
   finally{_rk.loading=false;}
@@ -6308,8 +6324,10 @@ function e6Draw(){
   const hmC=v5Card('o-c8','類股熱力圖',`面積依成交比重排序 · 顏色＝平均漲跌幅${_xe.only?' · '+v5E(_xe.lbl):''}`,top.length?`<div class="x6-tm">${top.map((h,i)=>`<div class="x6-t ${tc(h.avg)}" style="grid-column:span ${span[i][0]};grid-row:span ${span[i][1]}" title="${v5E(h.sector)} ${x6Pct(h.avg)}"><span>${v5E(secS(h.sector))}</span><span><b>${x6Pct(h.avg)}</b><span style="display:block;font-size:11px;opacity:.8">成交 ${v5FP(h.share,1)}</span></span></div>`).join('')}</div>
     <div style="display:flex;align-items:center;gap:4px;margin-top:12px;font-size:11px;color:var(--t3)"><span>−2%</span>${['d3','d2','d1','f','u1','u2','u3'].map(k=>`<i class="x6-t ${k}" style="width:24px;height:8px;border-radius:2px;padding:0;min-height:0"></i>`).join('')}<span>+2%</span></div>`:v5Empty('暫無資料',''),'',' data-e="sec"');
   // 類股排行
+  /* 類股排行的領漲／領跌：只取成交 ≥500 張的個股；該方向沒有任何一檔有動就直說，不顯示「領漲 0.00%」 */
+  const x6Lead=(h,d)=>{const L=d==='up'?h.leader:(h.laggard||null);if(!L)return '';const ok=d==='up'?L.chg>0:L.chg<0;return ok?`領${d==='up'?'漲':'跌'} ${v5E(L.name)} ${x6Pct(L.chg)}`:`量大股${d==='up'?'無上漲':'無下跌'}`;};
   const dir=_x6.erk||'up',hs=_xe.heat.slice().sort((a,b)=>dir==='up'?b.avg-a.avg:a.avg-b.avg).slice(0,6);
-  const rkC=v5Card('o-c4','類股排行',_xe.only?`平均漲跌幅 · ${v5E(_xe.lbl)}`:'今日平均漲跌幅',hs.map((h,i)=>`<div class="o-row2" style="align-items:center"><span class="o-mono" style="width:18px;font-size:12px;color:var(--t3)">${i+1}</span><span style="flex:1;min-width:0"><span style="display:block;font:500 13px/18px var(--sans)">${v5E(h.sector)}</span><span style="display:block;font-size:12px;color:var(--t3)">${h.leader?`領${dir==='up'?'漲':'跌'} ${v5E(h.leader.name)} ${x6Pct(h.leader.chg)}`:''} · ${h.up} 漲 ${h.down} 跌</span></span><span class="o-tag ${v5C(h.avg)}" style="min-width:64px;justify-content:center">${x6Pct(h.avg)}</span></div>`).join(''),`<div class="o-tabs"><button class="tab${dir==='up'?' on':''}" onclick="_x6.erk='up';e6Draw()">強勢</button><button class="tab${dir==='dn'?' on':''}" onclick="_x6.erk='dn';e6Draw()">弱勢</button></div>`,' data-e="sec"');
+  const rkC=v5Card('o-c4','類股排行',_xe.only?`平均漲跌幅 · ${v5E(_xe.lbl)}`:'今日平均漲跌幅',hs.map((h,i)=>`<div class="o-row2" style="align-items:center"><span class="o-mono" style="width:18px;font-size:12px;color:var(--t3)">${i+1}</span><span style="flex:1;min-width:0"><span style="display:block;font:500 13px/18px var(--sans)">${v5E(h.sector)}</span><span style="display:block;font-size:12px;color:var(--t3)">${x6Lead(h,dir)} · ${h.up} 漲 ${h.down} 跌</span></span><span class="o-tag ${v5C(h.avg)}" style="min-width:64px;justify-content:center">${x6Pct(h.avg)}</span></div>`).join(''),`<div class="o-tabs"><button class="tab${dir==='up'?' on':''}" onclick="_x6.erk='up';e6Draw()">強勢</button><button class="tab${dir==='dn'?' on':''}" onclick="_x6.erk='dn';e6Draw()">弱勢</button></div>`,' data-e="sec"');
   // 2026-10-28：缺指數權重算不出貢獻點數，改列成交值前 10 大權值股的今日漲跌（上市）
   const tv=((((rk||{}).markets||{}).TSE||{}).value||[]).slice(0,10),tvm=Math.max(0.01,...tv.map(r=>Math.abs(r.change_pct||0)));
   const ctC=v5Card('o-c6','權值股表現',`成交值前 10 大（上市）· ${v5E(x6RkLbl(rk,'TSE'))}`,tv.length?tv.map(r=>{const w=(Math.abs(r.change_pct||0)/tvm*100).toFixed(0)+'%';return `<div class="x6-ctb" style="grid-template-columns:72px 1fr 1fr 64px;cursor:pointer" onclick="goToInstrument('${jsA(v5E(r.code))}')" title="成交值 ${v5F(r.value_yi,1)} 億"><span style="color:var(--t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${v5E(r.name)}</span><span class="l"><i style="width:${r.change_pct<0?w:'0%'};background:var(--o-cd)"></i></span><span><i style="width:${r.change_pct>0?w:'0%'};background:var(--o-cu)"></i></span><span class="o-mono ${v5C(r.change_pct)}" style="text-align:right">${x6Pct(r.change_pct)}</span></div>`;}).join('')+'<div class="o-lbl" style="margin-top:8px">成交值大的權值股對加權指數影響最大；正式的貢獻點數需要指數權重，尚無資料來源。</div>':v5Empty('暫無資料',''),'',' data-e="flow"');
@@ -7565,8 +7583,14 @@ const TS_H={'X-TS':'1','Content-Type':'application/json'};
 async function loadMe(force){
   if(_meLoaded&&!force)return _me;
   /* 只接受成功且格式正確的身分回應；429／500 或解析失敗一律當「查不到身分」，不寫入 tsIdent、不當成換人 */
-  try{const r=await fetch('/api/me',{cache:'no-store'});if(!r.ok)throw 0;const j=await r.json();
-    if(!j||typeof j!=='object'||typeof j.login_enabled!=='boolean')throw 0;_me=j;}catch(e){_me={login_enabled:true,user:null,_err:true};}   // 查不到身分時一律當一般會員，不顯示站主功能
+  /* 暫時失敗（429／500／斷線）先在原地重試一次；仍失敗就顯示「重新確認中」並在背景退避重試，
+     不把已登入的會員丟回登入頁（互動觀察員 #4）。登入牆只在伺服器明確回覆「未登入」時才出現。 */
+  let j=null;
+  for(let a=0;a<2&&!j;a++){if(a)await new Promise(r=>setTimeout(r,900));
+    try{const r=await fetch('/api/me',{cache:'no-store'});if(!r.ok)throw 0;const x=await r.json();
+      if(!x||typeof x!=='object'||typeof x.login_enabled!=='boolean')throw 0;j=x;}catch(e){}}
+  _me=j||{login_enabled:true,user:null,_err:true};   // 查不到身分時一律當一般會員，不顯示站主功能
+  meRetryUI(!!_me._err);
   _meLoaded=true;
   /* 身分鍵含登入模式：單人模式↔登入模式、登出、換帳號都算改變。改變時先清畫面，再整頁重新載入——
      所有記憶體狀態、畫面與上一個身分尚未回來的請求一併作廢，不靠逐一清理（避免漏網）。 */
@@ -7583,6 +7607,18 @@ async function loadMe(force){
     toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',banned:'此帳號已被停用，如有疑問請聯絡站主'})[q]||'尚未啟用會員登入');}
   return _me;
 }
+var _meRetry={t:null,n:0};   // var：loadMe 可能在本行執行前就被呼叫（避免 TDZ）
+function meRetryUI(err){
+  let b=document.getElementById('me-retry');
+  if(!err){_meRetry.n=0;clearTimeout(_meRetry.t);_meRetry.t=null;if(b)b.remove();return;}
+  if(!b){b=document.createElement('div');b.id='me-retry';b.setAttribute('role','status');
+    b.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:10050;max-width:calc(100vw - 24px);padding:8px 14px;border-radius:10px;background:var(--ink,#1f2937);color:#fff;font:500 13px/18px var(--sans,system-ui);box-shadow:0 4px 16px rgba(0,0,0,.18);display:flex;gap:10px;align-items:center';
+    b.innerHTML='<span>連線不穩，正在重新確認登入狀態…</span><button type="button" style="all:unset;cursor:pointer;text-decoration:underline;padding:4px 2px">立即重試</button>';
+    b.querySelector('button').onclick=()=>{clearTimeout(_meRetry.t);_meRetry.t=null;loadMe(true);};
+    document.body.appendChild(b);}
+  clearTimeout(_meRetry.t);const d=Math.min(30000,3000*Math.pow(2,_meRetry.n++));
+  _meRetry.t=setTimeout(()=>{_meRetry.t=null;loadMe(true);},d);
+}
 function loginWall(){
   /* ★ 2026-12-02 未登入首頁重做（使用者：「很像 AI 隨便做的，品質太差，人家看第一眼就不想登入；要做到像大型金融機構、甚至超越」）。
      設計：一份「盤前研究簡報」——首屏直接交付最近一次掃描的真實篩選數字（本站獨有的內容），
@@ -7590,6 +7626,7 @@ function loginWall(){
      依據：docs/research/codex/codex_20261202_landing_answer.md（改版規格）、codex_20261202_landing_review_answer.md（截圖審查第 2 輪）。
      數字只用真實資料：/api/public/pulse（加權）、/api/public/summary（同一批掃描的漏斗、加權日 K、風控設定、下一次排程）；不公開個股、不放績效。
      登入流程不變（Google，/auth/google）。 */
+  if(_me._err)return;   /* 查不到身分 ≠ 未登入：登入牆維持原狀（不新增也不移除），交給 meRetryUI 重試 */
   let w=document.getElementById('login-wall');
   const need=_me.login_enabled&&!_me.user;
   const meta=document.querySelector('meta[name=theme-color]');
@@ -8569,7 +8606,7 @@ function mwDraw(keep){
       ${_mw.edit?`<button class="rm" onclick="event.stopPropagation();mwRemove('${esc2(r.code)}')">移除</button>`:''}${_wlx.row===r.code?wlxDetail(r):''}</div>`).join('');
   const live=d.items.some(r=>r.live);
   const tabs=d.groups.map(g=>`<button class="mw-tab${g.name===d.grp?' on':''}" data-g="${escA(g.name)}" onclick="mwGroup(this.dataset.g)">${esc2(g.name)}<small>${g.count}</small></button>`).join('');
-  const ng=_mw.newg?`<div class="wl-ng"><input id="mw-gn" maxlength="12" placeholder="新清單名稱（最多 12 字）" onkeydown="if(event.key==='Enter')mwNewGroup(true)"><button class="btn primary" onclick="mwNewGroup(true)">建立</button><button class="btn" onclick="_mw.newg=false;mwDraw()">取消</button></div>`:'';
+  const ng=_mw.newg?`<div class="wl-ng"><input id="mw-gn" maxlength="12" placeholder="新清單名稱（最多 12 字）" onkeydown="if(event.key==='Enter')mwNewGroup(true);else if(event.key==='Escape'){_mw.newg=false;mwDraw();}"><button class="btn primary" onclick="mwNewGroup(true)">建立</button><button class="btn" onclick="_mw.newg=false;mwDraw()">取消</button></div>`:'';
   // 看盤樣式切換 + 排序選單（手機沒有表頭可點，用選單一樣能改排序）
   const viewSeg=Object.entries(MW_VIEWS).map(([v,l])=>`<button class="mw-seg${_mw.view===v?' on':''}" onclick="mwView('${v}')">${l}</button>`).join('');
   const sortOpts=[['code','代號'],['name','名稱'],['price','成交價'],['change_pct','漲跌幅'],['volume_lots','成交量']]
@@ -8700,8 +8737,16 @@ function syncTabbar(id){
 function acctToggle(e){
   if(e)e.stopPropagation();
   const m=document.getElementById('acct-menu'),on=!m.classList.contains('on');
+  if(on){const n=document.getElementById('mnotif-menu');if(n)n.classList.remove('on');}   /* 兩個選單不同時開（互動觀察員 #6） */
   m.classList.toggle('on',on);document.getElementById('acct-btn').setAttribute('aria-expanded',on?'true':'false');
 }
+/* Esc 關閉帳號選單與到價提醒選單，焦點回到開啟它的按鈕（互動觀察員 #6） */
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape')return;
+  const a=document.getElementById('acct-menu'),n=document.getElementById('mnotif-menu');
+  if(a&&a.classList.contains('on')){a.classList.remove('on');const b=document.getElementById('acct-btn');if(b){b.setAttribute('aria-expanded','false');b.focus();}}
+  if(n&&n.classList.contains('on')){n.classList.remove('on');const b=document.querySelector('#mnotif .bell');if(b)b.focus();}
+});
 document.addEventListener('click',e=>{
   const a=document.getElementById('acct');
   if(a&&!a.contains(e.target)){const m=document.getElementById('acct-menu');if(m)m.classList.remove('on');}
@@ -9170,6 +9215,7 @@ async function loadUsagePanel(){
     +`<div class="mut" style="margin-top:6px">AI token 用量自 2026-10-20 起累積（存於資料庫、不隨部署清空），只記 token 數與呼叫次數、不存內容。免費供應商（Gemini／Groq）token 不計費，此處供你掌握用量；FinMind 額度每小時自動回補。</div>`;
 }
 function qcClose(){document.getElementById('qc-modal').classList.remove('on');}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){const m=document.getElementById('qc-modal');if(m&&m.classList.contains('on'))qcClose();}});
 async function qcRun(key){
   const m=document.getElementById('qc-modal'),bx=document.getElementById('qc-box');m.classList.add('on');
   bx.innerHTML='<div class="empty" style="padding:30px">正在用即時資料重新驗證這筆訊號…</div>';

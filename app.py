@@ -3774,10 +3774,12 @@ def _rk_sector_tables(uni):
             continue
         liq = [s for s in L if (s.get("volume_lots") or 0) >= 500] or L
         lead = max(liq, key=lambda s: s["change_pct"])
+        lag = min(liq, key=lambda s: s["change_pct"])     # 領跌（弱勢排行用；不能拿最大漲幅那檔當領跌）
         heat.append({"sector": sec, "n": len(L), "avg": round(sum(s["change_pct"] for s in L) / len(L), 2),
                      "up": sum(1 for s in L if s["change_pct"] > 0), "down": sum(1 for s in L if s["change_pct"] < 0),
                      "share": _share(by_all.get(sec, L)),
-                     "leader": {"code": lead["code"], "name": lead["name"], "chg": lead["change_pct"]}})
+                     "leader": {"code": lead["code"], "name": lead["name"], "chg": lead["change_pct"]},
+                     "laggard": {"code": lag["code"], "name": lag["name"], "chg": lag["change_pct"]}})
     heat.sort(key=lambda x: -x["avg"])
     # 類股表現（全部類股；與熱度同一份對齊資料，漲跌與成交比重同源）
     # 以全部列分組：整個類股都缺漲跌幅時仍保留成交比重，平均漲跌留空（Codex 排行榜審查第 4 輪）
