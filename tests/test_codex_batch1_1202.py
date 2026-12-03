@@ -120,7 +120,9 @@ def test_challenger_paired_diff_and_versions():
 
 def test_challenger_summary_splits_versions(monkeypatch):
     import challenger
+    import shadow
     challenger.ensure_table()
+    shadow.ensure_table()   # summary() 會讀 shadow_signals；單獨執行此檔時表格尚未建立
     with store._conn() as conn:
         conn.execute("DELETE FROM challenger_signals")
     monkeypatch.setattr(challenger, "_now", lambda: datetime(2026, 11, 3, 18, 0, tzinfo=challenger.TPE))
