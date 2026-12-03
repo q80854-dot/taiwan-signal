@@ -192,3 +192,10 @@ def test_radar_scatter_discloses_clamped_points_and_tick_not_clipped():
     assert "${d.cl?'（超出圖表範圍，畫在邊緣）':''}" in HTML
     assert "' · 超出範圍：'+edg" in HTML
     assert "text-anchor=\"${X(v)>=R0-1?'end':'middle'}\"" in HTML
+
+
+def test_signal_mini_chart_tags_are_html_and_spaced():
+    """設計觀察員 #11：訊號卡 K 線的價位標籤放 HTML 疊層（不被拉伸），相鄰標籤至少錯開 16px。"""
+    assert "if(tg[i].yy-tg[i-1].yy<16)tg[i].yy=tg[i-1].yy+16" in HTML
+    assert 'aria-label="${v5E(s.name)} 近 ${N} 日 K 線與進出場價位">${svg}</svg>${tags}</div>' in HTML
+    assert 'text-anchor="end" style="font:500 11px var(--mono);fill:${c}">${t} · ${v5F(v)}</text>' not in HTML

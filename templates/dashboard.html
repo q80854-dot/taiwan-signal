@@ -5570,10 +5570,13 @@ function s8K(s,d){
   const W=760,PX=660,y=v=>(8+(1-(v-(lo-pd))/(rg+2*pd))*220).toFixed(1),cx=i=>i*PX/N+PX/N/2,bw=Math.max(2,PX/N*.6),vmax=Math.max(1,...b.map(x=>x.v));   // 右側 100px 留給價位標籤
   let svg='';
   if(s.entry_zone_low&&s.entry_zone_high){const a=+y(Math.max(s.entry_zone_low,s.entry_zone_high)),z=+y(Math.min(s.entry_zone_low,s.entry_zone_high));svg+=`<rect x="0" y="${a}" width="${PX}" height="${Math.max(2,z-a).toFixed(1)}" fill="var(--acc-soft)"/>`;}
-  svg+=lv.map(([v,t,c])=>`<path d="M0 ${y(v)}H${PX}" stroke="${c}" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/><text x="${W-4}" y="${(+y(v)+4).toFixed(1)}" text-anchor="end" style="font:500 11px var(--mono);fill:${c}">${t} · ${v5F(v)}</text>`).join('');
+  svg+=lv.map(([v,t,c])=>`<path d="M0 ${y(v)}H${PX}" stroke="${c}" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>`).join('');
+  /* 2026-12-04 設計觀察員 #11：價位標籤改放 HTML 疊層（SVG 被橫向拉伸，手機上文字只剩約 9px 且變形），並依序錯開至少 16px 不重疊 */
+  const tg=lv.map(([v,t,c])=>({v,t,c,yy:+y(v)})).sort((p,q)=>p.yy-q.yy);for(let i=1;i<tg.length;i++)if(tg[i].yy-tg[i-1].yy<16)tg[i].yy=tg[i-1].yy+16;
+  const tags=tg.map(x=>`<span style="position:absolute;right:0;top:${(Math.min(270,Math.max(8,x.yy))-9).toFixed(1)}px;font:500 11px/18px var(--sans);font-variant-numeric:tabular-nums;color:${x.c};background:var(--s1);padding:0 4px;border-radius:4px;white-space:nowrap">${x.t} · ${v5F(x.v)}</span>`).join('');
   svg+=b.map((x,i)=>{const col=x.c>=x.o?'var(--chart-up)':'var(--chart-down)',t=+y(Math.max(x.o,x.c)),bt=+y(Math.min(x.o,x.c)),vh=x.v/vmax*36;return `<path d="M${cx(i).toFixed(1)} ${y(x.h)}V${y(x.l)}" stroke="${col}" vector-effect="non-scaling-stroke"/><rect x="${(cx(i)-bw/2).toFixed(1)}" y="${t}" width="${bw.toFixed(1)}" height="${Math.max(1,bt-t).toFixed(1)}" fill="${col}"/><rect x="${(cx(i)-bw/2).toFixed(1)}" y="${(278-vh).toFixed(1)}" width="${bw.toFixed(1)}" height="${vh.toFixed(1)}" fill="${col}" opacity=".28"/>`;}).join('');
   svg+=`<path d="${m20.map((v,i)=>v==null?'':(m20[i-1]==null?'M':'L')+cx(i).toFixed(1)+','+y(v)).join('')}" fill="none" stroke="var(--amber)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
-  return `<svg viewBox="0 0 ${W} 280" preserveAspectRatio="none" style="display:block;width:100%;height:280px" role="img" aria-label="${v5E(s.name)} 近 ${N} 日 K 線與進出場價位">${svg}</svg>
+  return `<div style="position:relative"><svg viewBox="0 0 ${W} 280" preserveAspectRatio="none" style="display:block;width:100%;height:280px" role="img" aria-label="${v5E(s.name)} 近 ${N} 日 K 線與進出場價位">${svg}</svg>${tags}</div>
     <div style="display:flex;gap:14px;flex-wrap:wrap"><span class="o-leg"><i style="height:8px;width:14px;background:var(--acc-soft);box-shadow:inset 0 0 0 1px var(--acc)"></i>進場區間 ${v5F(s.entry_zone_low)}–${v5F(s.entry_zone_high)}</span><span class="o-leg"><i style="background:var(--amber)"></i>20 日均線</span></div>`;
 }
 /* ★ 2026-12-02 Codex 實作規劃 U2 [11]：訊號卡標明「怎麼發布的」——08:20 綜合定案／08:55 備援定案／盤後掃描，
