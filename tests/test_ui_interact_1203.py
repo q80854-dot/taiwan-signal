@@ -151,3 +151,23 @@ def test_explain_signal_missing_is_not_http_error():
     app_module.app.config["TESTING"] = True
     src = open(os.path.join(ROOT, "app.py"), encoding="utf-8").read()
     assert 'return jsonify({"ok": False, "reason": "not_found"}), 404' not in src
+
+
+def test_watchlist_change_uses_official_amount(monkeypatch):
+    """自選股漲跌金額用官方值（5.00），不用漲跌幅倒推（5.08）。"""
+    import members as m
+    import stock_universe
+    monkeypatch.setattr(stock_universe, "build_live_universe",
+                        lambda *a, **k: [{"code": "2330", "name": "台積電", "market": "TSE", "close": 2315.0,
+                                          "change": 5.0, "change_pct": 0.22, "quote_date": "2026-12-03"}])
+    monkeypatch.setattr(m, "_overlay_fresh_quotes", lambda rows: None)
+    monkeypatch.setattr(m, "_store", lambda: type("S", (), {"get_recent_signals": lambda self, **k: []})())
+    r = m.build_rows([{"code": "2330", "market": "TSE"}])[0]
+    assert r["change"] == 5.0 and r["change_pct"] == 0.22
+
+
+def test_same_metric_same_value_on_screen():
+    """同一畫面同一指標同一個值：個股頁本益比／淨值比以官方值為準；市場環境的 VIX 標出是哪一天的美股收盤。"""
+    assert "const peNow=val.pe!=null?val.pe:pv.cur" in HTML and "${v5F(peNow,1)}" in HTML
+    assert "v5F(val.pb??(fm.valuation.pbr||{}).cur,2)" in HTML
+    assert "VIX 波動率（美股 ${" in HTML

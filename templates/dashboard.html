@@ -6283,7 +6283,7 @@ function e6Factors(){
   const b=brd||{};if(b.advancers!=null&&((b.advancers||0)+(b.decliners||0))>0){const r=b.advancers/((b.advancers+b.decliners)||1)*100;out.push(['廣度',cl(r),`上漲 ${b.advancers}、下跌 ${b.decliners}（上市＋上櫃，不含 ETF）`]);}
   if(n>=21){const r=(c[n-1]/c[n-21]-1)*100;out.push(['動能',cl(50+r*5),`加權指數近 20 日 ${x6Pct(r)}`]);}
   const hd=(inf&&inf.headline)||{},f5=(hd.foreign||{}).sum5,t5=(hd.total||{}).sum5;if(f5!=null){out.push(['資金',cl(50+(f5>0?20:-20)+(t5==null?0:t5>0?15:-15)),`外資 5 日 ${v5S(f5)} 張、三大法人合計 ${t5==null?'不足 5 個交易日、不計':v5S(t5)+' 張'}（上市）`]);}
-  const vix=((mo.index||{}).vix||{}).price;if(vix!=null)out.push(['波動',cl((35-vix)/25*100),`VIX ${v5F(vix,1)}，${vix<20?'低於 20，波動平穩':vix<30?'20–30，波動偏高':'高於 30，恐慌'}`]);
+  const vix=((mo.index||{}).vix||{}).price;if(vix!=null)out.push(['波動',cl((35-vix)/25*100),`VIX ${v5F(vix,1)}${((mo.index||{}).vix||{}).asof?'（美股 '+v5E(String(mo.index.vix.asof).slice(5).replace('-','/'))+' 收盤）':''}，${vix<20?'低於 20，波動平穩':vix<30?'20–30，波動偏高':'高於 30，恐慌'}`]);
   return out;
 }
 function e6Draw(){
@@ -6324,7 +6324,7 @@ function e6Draw(){
   // 情緒指標（位置依各自常見區間標示）
   const vix=((mo.index||{}).vix||{}).price,pcr=tx&&tx.pcr?tx.pcr.oi_ratio:null,mg=(mo.margin||{}).chg_pct,ss=mo.sentiment_score,fe=tx?tx.foreign_equiv_net_oi:null;
   const pos=(v,a,z)=>v==null?null:Math.max(0,Math.min(100,(v-a)/(z-a)*100));
-  const sent=[['VIX 波動率',vix!=null?v5F(vix,1):'—',vix==null?['—','']:vix<20?['平穩','']:vix<30?['偏高','warn']:['恐慌','alert'],pos(vix,10,40),'10–40'],
+  const sent=[[((mo.index||{}).vix||{}).asof?`VIX 波動率（美股 ${v5E(String(mo.index.vix.asof).slice(5).replace('-','/'))} 收盤）`:'VIX 波動率',vix!=null?v5F(vix,1):'—',vix==null?['—','']:vix<20?['平穩','']:vix<30?['偏高','warn']:['恐慌','alert'],pos(vix,10,40),'10–40'],
     ['P/C 未平倉比',pcr!=null?v5FP(pcr,1):'—',pcr==null?['—','']:pcr>=120?['偏多避險','warn']:pcr<=70?['偏空','warn']:['中性',''],pos(pcr,40,160),'40–160%'],
     ['融資餘額日變化',mg!=null?v5SP(mg,2):'—',mg==null?['—','']:mg>1?['擴張','warn']:mg<-1?['去槓桿','']:['持平',''],pos(mg,-3,3),'−3%–+3%'],
     ['外資期貨等效部位',fe!=null?v5S(fe):'—',fe==null?['—','']:fe<-30000?['偏空','warn']:fe>30000?['偏多','']:['中性',''],pos(fe,-120000,120000),'±12 萬口'],
@@ -6917,11 +6917,12 @@ function v5TabOv(){
   let valB;
   if(fvo){valB=`<div class="r-kv"><span>本益比</span><b>${v5F((fvo.per||{}).cur,1)} 倍</b></div><div class="r-kv"><span>股價淨值比</span><b>${v5F((fvo.pbr||{}).cur,2)} 倍</b></div><div class="r-kv"><span>殖利率</span><b>${v5FP(fvo.yield,2)}</b></div><div class="r-kv"><span>同業本益比中位數</span><b>${v5F(peers.median_pe,1)} 倍</b></div>
       <div class="o-lbl" style="margin-top:8px">FinMind 暫時取不到近一年本益比，這裡是官方最新一期（${v5E(fvo.source||'')}，資料日 ${v5E(fvo.date||'—')}），沒有近一年位置。</div>`;}
-  else if(pv&&pv.min!=null&&pv.max>pv.min){const pos=Math.max(0,Math.min(100,(pv.cur-pv.min)/(pv.max-pv.min)*100)),tag=pv.pctile>=80?['偏高','alert']:pv.pctile>=60?['略高於中位','warn']:pv.pctile<=20?['偏低','up']:['合理區間',''];
-    valB=`<div style="display:flex;align-items:baseline;gap:8px"><span class="o-big">${v5F(pv.cur,1)}<span style="font-size:14px;color:var(--t3)"> 倍</span></span><span class="o-tag ${tag[1]}">${tag[0]}</span></div>
+  else if(pv&&pv.min!=null&&pv.max>pv.min){/* 2026-12-03 外行人首測 #16：頁首與本卡同一個本益比／淨值比（官方值優先；沒有才用近一年序列的最新值） */
+    const peNow=val.pe!=null?val.pe:pv.cur,pos=Math.max(0,Math.min(100,(peNow-pv.min)/(pv.max-pv.min)*100)),tag=pv.pctile>=80?['偏高','alert']:pv.pctile>=60?['略高於中位','warn']:pv.pctile<=20?['偏低','up']:['合理區間',''];
+    valB=`<div style="display:flex;align-items:baseline;gap:8px"><span class="o-big">${v5F(peNow,1)}<span style="font-size:14px;color:var(--t3)"> 倍</span></span><span class="o-tag ${tag[1]}">${tag[0]}</span></div>
       <div><div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;height:10px"><i style="border-radius:3px;background:#e6f4ec"></i><i style="border-radius:3px;background:var(--s3)"></i><i style="border-radius:3px;background:#fdf3e6"></i><i style="border-radius:3px;background:#fdecea"></i></div><div style="position:relative;height:0"><i style="position:absolute;left:${pos.toFixed(0)}%;top:-14px;width:3px;height:18px;margin-left:-1.5px;border-radius:2px;background:var(--ink)"></i></div>
       <div style="display:flex;justify-content:space-between;font:400 11px/14px var(--mono);color:var(--t3);margin-top:8px"><span>${v5F(pv.min,1)}x</span><span>中位 ${v5F(pv.median,1)}x</span><span>${v5F(pv.max,1)}x</span></div></div>
-      <div><div class="r-kv"><span>本益比百分位（近 ${v5E((fm.valuation||{}).n_days)} 日）</span><b>${v5E(pv.pctile)}%</b></div><div class="r-kv"><span>股價淨值比</span><b>${v5F((fm.valuation.pbr||{}).cur??val.pb,2)} 倍</b></div><div class="r-kv"><span>殖利率</span><b>${v5FP(fm.valuation.yield??val.yield_pct,2)}</b></div><div class="r-kv"><span>同業本益比中位數</span><b>${v5F(peers.median_pe,1)} 倍</b></div></div>`;}
+      <div><div class="r-kv"><span>本益比百分位（近 ${v5E((fm.valuation||{}).n_days)} 日）</span><b>${v5E(pv.pctile)}%</b></div><div class="r-kv"><span>股價淨值比</span><b>${v5F(val.pb??(fm.valuation.pbr||{}).cur,2)} 倍</b></div><div class="r-kv"><span>殖利率</span><b>${v5FP(val.yield_pct??fm.valuation.yield,2)}</b></div><div class="r-kv"><span>同業本益比中位數</span><b>${v5F(peers.median_pe,1)} 倍</b></div></div>`;}
   else valB=`<div class="r-kv"><span>本益比</span><b>${v5F(val.pe,1)} 倍</b></div><div class="r-kv"><span>股價淨值比</span><b>${v5F(val.pb,2)} 倍</b></div><div class="r-kv"><span>殖利率</span><b>${v5FP(val.yield_pct,2)}</b></div><div class="r-kv"><span>同業本益比中位數</span><b>${v5F(peers.median_pe,1)} 倍</b></div>${fm?'':'<div class="o-lbl" style="margin-top:8px">本益比區間載入中…</div>'}`;
   const valC=v5Card('o-c4','估值位置',fvo?'官方最新一期':pv&&pv.min!=null?'本益比近一年區間':'官方估值',`<div style="display:flex;flex-direction:column;gap:16px">${valB}</div>`,`<span class="o-lk" onclick="v5Set('tab','fin')">河流圖 →</span>`);
   // 風險警示

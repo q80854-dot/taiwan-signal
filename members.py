@@ -1397,10 +1397,14 @@ def build_rows(items, view="quote"):
         if price is not None and not (price > 0):
             price, chg = None, None
         prev = (price / (1 + chg / 100)) if price and chg is not None else None
+        # 2026-12-03 外行人首測 #17：漲跌「金額」原本用四捨五入後的漲跌幅倒推（台積電顯示 ▲5.08，實際是 5.00），
+        # 會出現台股不存在的跳動單位。官方行情有漲跌金額就直接用；沒有才倒推。
+        _oc = u.get("change")
         row = {
             "code": c, "name": u.get("name") or it.get("name"), "market": u.get("market") or it.get("market"),
             "sector": u.get("sector"), "price": price,
-            "change": round(price - prev, 2) if prev else None, "change_pct": chg,
+            "change": (None if price is None else round(float(_oc), 2) if isinstance(_oc, (int, float)) and not isinstance(_oc, bool)
+                       else round(price - prev, 2) if prev else None), "change_pct": chg,
             "volume_lots": u.get("volume_lots"), "live": bool(u.get("live")), "quote_date": u.get("quote_date"),
             "signal": ({"direction": sg.get("direction"), "score": sg.get("score")} if sg else None),
             "flags": _flags_for(c, u.get("market"), fx, BLACKLIST_CODES),
