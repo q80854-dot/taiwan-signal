@@ -27,9 +27,12 @@ _CACHE_TTL = {
     "/api/signals": 15, "/api/market": 20, "/api/universe": 60, "/api/quote_status": 15,
     "/api/intraday": 20, "/api/freshness": 20, "/api/taifex": 60, "/api/market_extras": 60, "/api/calendar": 300,
     "/api/screener": 30, "/api/instruments/": 60, "/api/performance": 60, "/api/positions": 20,
-    "/api/events": 20, "/api/news": 120, "/api/material_news": 120, "/api/fundamentals": 300,
+    "/api/news": 120, "/api/material_news": 120, "/api/fundamentals": 300,
     "/api/analysis": 120, "/api/fundamentals_radar": 300, "/api/quote/": 10,
     "/api/finmind/market": 120, "/api/finmind/stock/": 300,
+    # 2026-12-03 自選股隱私：依登入者個人清單產生的端點一律不快取（快取鍵只分站主／會員兩種身分，會串給別的會員）
+    "/api/news/watch": None,
+    "/api/events": None,       # 站主與會員的通知不共用快取空間（站主回應大小不影響會員的快取命中；2026-12-03）
 }
 _HEAVY = ("/api/screener", "/api/instruments/", "/api/fundamentals", "/api/news", "/api/material_news",
           "/api/market/inst-streak", "/api/market/inst-rank", "/api/analysis", "/api/finmind/stock/")
@@ -225,7 +228,8 @@ def _scrub_internal(resp):
         return
     if not _SENSITIVE.search(raw):
         return
-    logger.warning(f"內部細節外洩攔截 {request.method} {request.path} ({resp.status_code}): {raw[:200]}")
+    logger.warning(f"內部細節外洩攔截 {request.method} {request.path} ({resp.status_code})"
+                   + ("" if _private_path(request.path) else f": {raw[:200]}"))
     try:
         import json as _json
         resp.set_data(_json.dumps(_redact(_json.loads(raw)), ensure_ascii=False))
@@ -236,6 +240,12 @@ def _scrub_internal(resp):
 
 
 _KEEP_5XX_BODY = ("/api/public/heartbeat",)
+# 個人資料端點（自選股、本人公告、通知中心）：日誌只記路徑與狀態碼，不記回應內容（2026-12-03 自選股隱私）
+_PRIVATE_PREFIXES = ("/api/my/", "/api/news/watch", "/api/watchlist", "/api/events", "/api/admin/members")
+
+
+def _private_path(p: str) -> bool:
+    return any(p.startswith(x) for x in _PRIVATE_PREFIXES)
 
 
 def after(resp):
@@ -245,7 +255,8 @@ def after(resp):
         # ★ 2026-12-02：站外心跳端點刻意用 503 表示「需要處理」，內容只有狀態代碼、不含例外細節，保留原文
         if (resp.status_code >= 500 and request.path.startswith("/api/") and request.path not in _KEEP_5XX_BODY
                 and (resp.content_type or "").startswith("application/json")):
-            logger.warning(f"5xx {request.method} {request.path}: {resp.get_data(as_text=True)[:200]}")
+            logger.warning(f"5xx {request.method} {request.path}"
+                           + ("" if _private_path(request.path) else f": {resp.get_data(as_text=True)[:200]}"))
             body = jsonify({"error": "伺服器暫時無法處理，請稍後再試"})
             resp.set_data(body.get_data())
             resp.headers["Content-Length"] = str(len(resp.get_data()))

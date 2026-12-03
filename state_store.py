@@ -334,6 +334,8 @@ class StateStore:
                     id SERIAL PRIMARY KEY, ts TEXT, kind TEXT, title TEXT, body TEXT, ticker TEXT
                 );
                 CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
+                CREATE INDEX IF NOT EXISTS idx_events_public_ts ON events(ts DESC, id DESC)
+                    WHERE (kind IN ('result', 'signal') OR (kind = 'risk' AND COALESCE(ticker, '') = ''));
                 CREATE TABLE IF NOT EXISTS watchlist (
                     ticker TEXT PRIMARY KEY, code TEXT, name TEXT, note TEXT, added_at TEXT
                 );
@@ -344,6 +346,8 @@ class StateStore:
                     id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, kind TEXT, title TEXT, body TEXT, ticker TEXT
                 );
                 CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
+                CREATE INDEX IF NOT EXISTS idx_events_public_ts ON events(ts DESC, id DESC)
+                    WHERE (kind IN ('result', 'signal') OR (kind = 'risk' AND COALESCE(ticker, '') = ''));
                 CREATE TABLE IF NOT EXISTS watchlist (
                     ticker TEXT PRIMARY KEY, code TEXT, name TEXT, note TEXT, added_at TEXT
                 );
@@ -1502,11 +1506,16 @@ class StateStore:
             logger.warning(f"add_event {kind}: {e}")
             return False
 
-    def get_events(self, limit: int = 60) -> List[Dict]:
+    # 2026-12-03 自選股隱私：一般會員只看得到這些「全站公開」的通知類別（白名單，新類別預設不公開）。
+    # 自選股衍生的重大訊息／月營收／警示（帶個股代號的 risk）與系統通知（可能含站主追蹤標的或內部錯誤）都只給站主。
+    PUBLIC_EVENT_SQL = "(kind IN ('result', 'signal') OR (kind = 'risk' AND COALESCE(ticker, '') = ''))"
+
+    def get_events(self, limit: int = 60, public_only: bool = False) -> List[Dict]:
         try:
+            where = f"WHERE {self.PUBLIC_EVENT_SQL} " if public_only else ""
             with self._conn() as conn:
                 rows = conn.execute(
-                    "SELECT id, ts, kind, title, body, ticker FROM events ORDER BY ts DESC, id DESC LIMIT ?",
+                    f"SELECT id, ts, kind, title, body, ticker FROM events {where}ORDER BY ts DESC, id DESC LIMIT ?",
                     (limit,),
                 ).fetchall()
             return [dict(r) for r in rows]

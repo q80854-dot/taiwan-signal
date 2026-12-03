@@ -2482,11 +2482,13 @@ class TWScanEngine:
         if d in ("buy", "sell"):
             out = [s for s in out if s.get("direction") == d]
         if prefs.get("watchlist_only"):
+            # ★ 2026-12-03 自選股隱私：「只推自選股」只限站主本人（與管理員）的私人推播；頻道與訂閱者照常收到
+            # 符合等級／方向的全部訊號。否則公開頻道收到哪些、少了哪些，就等於透露站主加了哪些自選股。
             try:
                 import members
                 codes = members.owner_watch_codes()
                 if codes:
-                    out = [s for s in out if str(s.get("code")) in codes]
+                    out = [s if str(s.get("code")) in codes else {**s, "_public_only": True} for s in out]
             except Exception as e:
                 logger.warning(f"_apply_notify_prefs watchlist: {e}")
         if len(out) != len(signals):
@@ -2543,7 +2545,7 @@ class TWScanEngine:
             for sig in self._apply_notify_prefs(signals):
                 label = sig.get("name") or sig.get("code") or sig.get("ticker") or "?"
                 try:
-                    res = push_signal(sig, occurrence=occ) or {}
+                    res = push_signal(sig, occurrence=occ, public_only=bool(sig.get("_public_only"))) or {}
                     deliveries[sig.get("ticker")] = bool(res.get("any_ok"))
                     if res.get("unknown"):
                         unknowns.append(label)
@@ -2644,7 +2646,7 @@ class TWScanEngine:
         for sig in self._apply_notify_prefs(signals):
             label = sig.get("name") or sig.get("code") or sig.get("ticker") or "?"
             try:
-                res = push_signal(sig, occurrence=occ) or {}
+                res = push_signal(sig, occurrence=occ, public_only=bool(sig.get("_public_only"))) or {}
                 ok = bool(res.get("any_ok"))
                 deliveries[sig.get("ticker")] = ok
                 if res.get("unknown"):

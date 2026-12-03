@@ -227,8 +227,9 @@ def test_admin_member_stats_owner_only(cl):
     assert d["total"] >= 2 and len(d["series"]) == 60 and "members" in d and "events" in d
     assert d["active_today"] >= 1 and d["new_today"] >= 1
     # 新增的統計面向都在，且型別正確
-    assert len(d["login_hours"]) == 24 and isinstance(d["popular_watch"], list)
-    assert "watch_users" in d and "watch_avg" in d and "groups_total" in d
+    assert len(d["login_hours"]) == 24
+    assert "popular_watch" not in d          # 2026-12-03 自選股隱私：不列出各股被多少會員加入（使用者要求）
+    assert "watch_users" not in d and "watch_avg" not in d and "groups_total" not in d   # 整體自選股統計也不列（可推回個人）
     assert isinstance(d["devices"], dict) and "mobile" in d["devices"]
     assert all("new" in s for s in d["series"])
 
