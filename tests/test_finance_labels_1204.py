@@ -140,3 +140,9 @@ def test_breadcrumbs_match_sidebar_groups_and_rail_fade():
     assert '"fbadmin":["站主工具"' in HTML
     assert ".side-scroll.more-below{" in HTML
     assert "el.classList.toggle('more-below'" in HTML
+
+
+def test_accent_stripe_follows_card_corners():
+    """設計觀察員 #16：重點卡頂部色條改 inset 陰影，不再是內縮 22px 的脫離直條。"""
+    assert ".o-dark{background:var(--s1);color:var(--ink);box-shadow:inset 0 3px 0 var(--acc),var(--card-sh)" in HTML
+    assert ".o-dark::before{content:'';position:absolute;left:22px" not in HTML

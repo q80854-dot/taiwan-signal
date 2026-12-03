@@ -2680,8 +2680,8 @@ html[data-theme=dark] .s8-note{background:rgba(242,197,92,.12);color:#f2d38a}
 .o-k .last{stroke:var(--ink);stroke-dasharray:3 3;stroke-width:1;vector-effect:non-scaling-stroke}
 /* 深色全球市場卡 */
 /* 2026-10-29：使用者要求取消黑色卡，o-dark 改為與一般卡片相同的淺色設計，只保留頂部細色條作為重點卡識別 */
-.o-dark{background:var(--s1);color:var(--ink);box-shadow:var(--card-sh);position:relative}
-.o-dark::before{content:'';position:absolute;left:22px;right:22px;top:0;height:3px;border-radius:0 0 3px 3px;background:var(--acc)}
+.o-dark{background:var(--s1);color:var(--ink);box-shadow:inset 0 3px 0 var(--acc),var(--card-sh);position:relative}
+/* 2026-12-04 設計觀察員 #16：頂部色條改用 inset 陰影，順著圓角貼齊卡片上緣（原本內縮 22px 的直條看起來像脫離卡片） */
 
 
 .o-sess{display:grid;grid-template-columns:96px 1fr;gap:8px 14px;align-items:center}
