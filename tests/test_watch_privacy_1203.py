@@ -186,7 +186,8 @@ def test_public_only_keeps_chat_that_is_also_public(monkeypatch):
     """同一個 chat 同時是訂閱者與管理員：公開投遞照送（是否收到不可隨站主清單改變）；純管理員／站主才略過。"""
     import delivery
     import telegram_bot as tb
-    rc = [{"recipient_key": "222", "roles": ["admin", "free"]}, {"recipient_key": "111", "roles": ["admin", "owner"]}]
+    rc = [{"recipient_key": "222", "roles": ["admin", "free"]}, {"recipient_key": "111", "roles": ["admin", "owner"]},
+          {"recipient_key": "333", "roles": ["admin"]}]
     monkeypatch.setattr(delivery, "resolve_signal_recipients", lambda: rc)
     got = {}
     def fake_deliver(occ, kind, subject, text, ref=None, recipients=None, **k):
@@ -195,7 +196,8 @@ def test_public_only_keeps_chat_that_is_also_public(monkeypatch):
     monkeypatch.setattr(delivery, "deliver", fake_deliver)
     monkeypatch.setattr(tb, "format_signal_paid", lambda s: "msg")
     tb.push_signal({"code": "2330", "ticker": "2330.TW", "direction": "buy"}, occurrence="o", public_only=True)
-    assert [r["recipient_key"] for r in got["rcpt"]] == ["222"]
+    # 其他管理員（333）與有公開身分的 chat（222）照送，收到哪些訊號不隨站主清單改變；只有站主本人（111）略過
+    assert [r["recipient_key"] for r in got["rcpt"]] == ["222", "333"]
 
 
 def test_admin_member_stats_omit_aggregate_watch_counts(cl):
@@ -239,10 +241,13 @@ def test_frontend_reloads_on_logout_and_identity_change():
     for fn in ("async function memberBtn(", "async function logoutAll("):
         i = src.index(fn)
         assert "clearPrivateState();location.reload();" in src[i:i + 400], fn
-    assert "const k=JSON.stringify([!!_me.login_enabled,_me.user||null]);" in src
+    assert "const k=_idHash(JSON.stringify([!!_me.login_enabled,_me.user||null]));" in src
+    assert "addEventListener('storage',e=>{if(e.key==='tsIdent'" in src           # 其他分頁換身分時立刻清空重載
+    assert "addEventListener('pageshow',e=>{if(e.persisted){try{loadMe(true)" in src
+    assert "Date.now()-_idChkAt" not in src                                       # 回到前景每次都確認身分
     assert "if(_meKey!==null&&k!==_meKey){clearPrivateState();_meKey=k;location.reload();return _me;}" in src
     i = src.index("function clearPrivateState()")
-    for el in ("ev9-body", "v4o-wl", "v4o-nt", "wlx-p-news", "news-watch"):
+    for el in ("ev9-body", "v4o-wl", "v4o-nt", "wlx-p-news", "news-watch", "wl9-cards"):
         assert el in src[i:i + 900], el
 
 
@@ -275,3 +280,25 @@ def test_news_watch_refreshes_shared_flags_before_private_matching():
     assert "其中自選股" not in src                       # 日誌不記自選股命中數
     for fn in (app_module._watch_flag_alerts, app_module.job_revenue_watch):
         assert "private=True" in inspect.getsource(fn)
+
+
+def test_private_job_failure_alert_has_no_exception_text(monkeypatch):
+    got = []
+    monkeypatch.setattr(app_module, "_alert_once", lambda key, msg, *a, **k: got.append(msg))
+    app_module._job_failed("job_news_watch", ValueError("台泥（1101）董事會決議"))
+    app_module._job_failed("job_other", ValueError("boom detail"))
+    assert "1101" not in got[0] and "台泥" not in got[0] and "ValueError" in got[0]
+    assert "boom detail" in got[1]
+
+
+def test_flag_alerts_reuse_snapshot_read_before_private_matching(monkeypatch):
+    import market_extras
+    calls = []
+    monkeypatch.setattr(market_extras, "get_flags", lambda *a, **k: calls.append(1) or {})
+    app_module._watch_flag_alerts({"2330"}, {})
+    assert calls == []                                   # 沿用呼叫端先讀好的那一份，不在私人投遞後再讀
+
+
+def test_events_not_in_shared_cache():
+    import protect
+    assert protect._CACHE_TTL["/api/events"] is None and protect._CACHE_TTL["/api/news/watch"] is None

@@ -635,12 +635,17 @@ def job_learning_backup_boot():
     return job_learning_backup(send=False)
 
 
+# 處理站主私人自選股的排程：失敗通知只寫錯誤型別，不帶例外內容（可能夾帶股票代號或公告主旨；2026-12-03 自選股隱私）
+_PRIVATE_JOBS = {"job_news_watch", "job_revenue_watch"}
+
+
 def _job_failed(name: str, e: Exception):
     """★ 2026-11-29 資料源備援總檢查 A5：各排程自己 try/except 吞掉例外時，全域監聽器 _on_job_error 收不到，
     站主就不會知道。這裡統一補告警（同工作＋同錯誤型別 30 分鐘一則）。"""
     try:
+        _detail = "（處理自選股的工作，不列例外內容）" if name in _PRIVATE_JOBS else str(e)[:200]
         _alert_once(f"joberr:{name}:{type(e).__name__}",
-                    f"排程工作「{name}」執行失敗\n{type(e).__name__}：{str(e)[:200]}\n（30 分鐘內同類錯誤只通知一次；完整堆疊見 Render log）",
+                    f"排程工作「{name}」執行失敗\n{type(e).__name__}：{_detail}\n（30 分鐘內同類錯誤只通知一次；完整堆疊見 Render log）",
                     "error", ttl_sec=1800)
     except Exception:
         pass
@@ -2900,10 +2905,12 @@ def job_news_watch():
         elif not bad and store.get_meta("news_feed_alerted", False):
             _notify_owner("✅ 重大訊息來源已恢復正常（上市、上櫃皆可讀取）。", "info")
             store.set_meta("news_feed_alerted", False)
+        _fx = None
         try:
-            # 共用的市場旗標先更新（在任何私人比對與投遞之前），更新時間不受站主清單內容影響
+            # 共用的市場旗標先讀一次（在任何私人比對與投遞之前），後面的自選股警示沿用這一份，
+            # 不在私人投遞之後再讀（更新時間不受站主清單內容或私人投遞耗時影響）
             import market_extras as _mx
-            _mx.get_flags()
+            _fx = _mx.get_flags() or {}
         except Exception as _e:
             logger.warning(f"job_news_watch flags: {type(_e).__name__}")
         codes = _watched_codes()
@@ -2920,19 +2927,17 @@ def job_news_watch():
                            "warning" if r["level"] == "high" else "info", web_event=False, private=True)
             except Exception as e:
                 logger.warning(f"job_news_watch TG: {e}")
-        if len(fresh) > 10:
-            logger.warning("job_news_watch: 自選股新公告超過 10 則，只推前 10 則（其餘見自選股頁）")
         if res["new"]:
             logger.info(f"job_news_watch: 新公告 {len(res['new'])} 則")   # 不記自選股命中數（可對照推回清單）
         if datetime.now(TZ_TAIPEI).strftime("%H:%M") < "00:16":
             material_news.prune()
-        _watch_flag_alerts(codes)
+        _watch_flag_alerts(codes, _fx)
     except Exception as e:
         logger.error(f"job_news_watch: {e}", exc_info=True)
         _job_failed("job_news_watch", e)
 
 
-def _watch_flag_alerts(codes):
+def _watch_flag_alerts(codes, fx=None):
     """★ 2026-11-30：自選股（與有效訊號）新被列入處置／注意／變更交易／暫停交易／停資停券時，推 Telegram 並說明原因。
     以「代號＋警示類別＋期間」為一個事件，同一事件只推一次；第一次啟用只建檔不推（避免把既有名單一次推出）。
     名單來源見 members.flag_details（皆為證交所／櫃買中心官方名單）。"""
@@ -2941,8 +2946,9 @@ def _watch_flag_alerts(codes):
         import members as _mb
         from stock_universe import BLACKLIST_CODES
         from state_store import store
-        # 不論清單是否為空都照常讀取（共用的市場旗標更新時間不可透露站主清單是否為空）
-        fx = market_extras.get_flags() or {}
+        # 呼叫端已先讀好就沿用；否則照常讀取（不論清單是否為空，共用旗標更新時間不可透露站主清單是否為空）
+        if fx is None:
+            fx = market_extras.get_flags() or {}
         if not codes or not fx.get("date"):
             return
         seen = set(store.get_meta("watch_flags_seen", []) or [])

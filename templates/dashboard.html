@@ -7108,7 +7108,8 @@ function getWatchlist(){return _wl;}
 function saveWatchlist(list){_wl=list;setEl('wl-count-badge',list.length);}
 async function loadWatchlist(){
   await loadMe();
-  if(_me.login_enabled){await loadMyStarList();return;}
+  if(_me.login_enabled){try{localStorage.removeItem('dashWatchlist');}catch(e){}   /* 舊版單人模式留在瀏覽器的清單：登入模式不再使用，移除 */
+    await loadMyStarList();return;}
   try{
     const d=await(await fetch('/api/watchlist',{cache:'no-store'})).json();
     _wl=d.watchlist||[];
@@ -7178,13 +7179,18 @@ var _me={login_enabled:false,user:null},_meLoaded=false;
 /* 2026-12-03 自選股隱私：登出或同一瀏覽器換了帳號時，清掉上一位的自選股、公告與通知（畫面與記憶體），
    並讓上一個身分尚未回來的請求作廢（_sessGen 不同就不寫回畫面）。 */
 var _sessGen=0,_meKey=null;
+function _idHash(t){let h=5381;for(let i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))|0;return 'i'+(h>>>0).toString(36);}
+/* 其他分頁登入、登出或換帳號時（localStorage 的 tsIdent 改變），這個分頁即使在背景也立刻清空並重新載入 */
+addEventListener('storage',e=>{if(e.key==='tsIdent'&&_meKey!==null&&e.newValue&&e.newValue!==_meKey){clearPrivateState();location.reload();}});
+/* 從瀏覽器往返快取（上一頁／下一頁）回來時重新確認身分 */
+addEventListener('pageshow',e=>{if(e.persisted){try{loadMe(true);}catch(_){}}});
 function clearPrivateState(){
   _sessGen++;
   try{_mw.data=null;}catch(e){}
   _wl=[];setEl('wl-count-badge',0);
   try{clearInterval(_wlx.t);Object.assign(_wlx,{row:null,news:null,newsAt:0,code:null});}catch(e){}
   try{_events=[];updateEvBadge();}catch(e){}
-  ['events-body','ev9-body','news-watch','wlx-p-news','watchlist-container','v4o-wl','v4o-nt'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+  ['events-body','ev9-body','news-watch','wlx-p-news','watchlist-container','v4o-wl','v4o-nt','wl9-cards'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
 }
 const TS_H={'X-TS':'1','Content-Type':'application/json'};
 async function loadMe(force){
@@ -7193,8 +7199,10 @@ async function loadMe(force){
   _meLoaded=true;
   /* 身分鍵含登入模式：單人模式↔登入模式、登出、換帳號都算改變。改變時先清畫面，再整頁重新載入——
      所有記憶體狀態、畫面與上一個身分尚未回來的請求一併作廢，不靠逐一清理（避免漏網）。 */
-  if(!_me._err){const k=JSON.stringify([!!_me.login_enabled,_me.user||null]);
+  if(!_me._err){const k=_idHash(JSON.stringify([!!_me.login_enabled,_me.user||null]));
+    try{if(localStorage.getItem('tsIdent')!==k)localStorage.setItem('tsIdent',k);}catch(e){}   /* 通知同一瀏覽器的其他分頁 */
     if(_meKey!==null&&k!==_meKey){clearPrivateState();_meKey=k;location.reload();return _me;}_meKey=k;}
+  else if(_meKey!==null)clearPrivateState();   /* 查不到身分：先把私人資料從畫面拿掉，等下次確認 */
   const b=document.getElementById('login-btn');
   if(b){b.hidden=!_me.login_enabled;b.textContent=_me.user?('登出　'+String(_me.user.name||'').slice(0,8)):'Google 登入';}
   loginWall();applyRoleUI();renderAcct();try{sb9User();}catch(e){}
@@ -10747,9 +10755,8 @@ document.addEventListener('DOMContentLoaded',()=>{
   updateStatusBar();setInterval(()=>{if(!document.hidden)updateStatusBar();},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateStatusBar();});  /* 2026-11-29：背景分頁不再每秒更新時鐘 */
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollFreshness();});
   /* 2026-12-03 自選股隱私：回到這個分頁時重新確認身分；若其他分頁已登出或換了帳號，清掉上一位的私人資料並重新載入 */
-  let _idChkAt=0;
   document.addEventListener('visibilitychange',async()=>{
-    if(document.hidden||Date.now()-_idChkAt<5000)return;_idChkAt=Date.now();
+    if(document.hidden)return;
     try{await loadMe(true);}catch(e){}   /* 身分若已改變，loadMe 會清畫面並整頁重新載入 */
   });
   fetchMaterialNews();setInterval(fetchMaterialNews,600000);
