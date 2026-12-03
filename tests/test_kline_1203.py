@@ -79,7 +79,7 @@ def test_drag_listeners_removed_on_mouseup():
 def test_interaction_layer_bound_once_and_reads_current_state():
     s = _dash()
     chart = _fn(s, "function v5Chart(){")
-    assert "if(sv&&+sv.dataset.w===W){" in chart            # 同寬度只換圖形內容，不重建操作層
+    assert "if(sv&&+sv.dataset.w===W&&+sv.dataset.h===Ht){" in chart            # 同寬度只換圖形內容，不重建操作層
     assert chart.count("v5KlBind(") == 1
     bind = _fn(s, "function v5KlBind(sv,box){")
     assert "const R=_v5._r" in bind                         # 每次事件都讀目前畫面，不用舊閉包
@@ -307,11 +307,30 @@ def test_ma_list_deduped_and_sorted():
     js += s[s.index("const KL_SUBS="):s.index("\n", s.index("const KL_SUBS=")) + 1]
     kp = s[s.index("const KlPrefs={"):s.index("function v5KlInit(")]
     js += "var localStorage={getItem(){return null},setItem(){}};var MyPrefs={};" + kp
-    js += "process.stdout.write(JSON.stringify(KlPrefs.parse('60,5,20,5,999|kd|boll|1')));"
+    js += s[s.index("const KL_SUB_MAX="):s.index("\n", s.index("const KL_SUB_MAX=")) + 1]
+    js += ("process.stdout.write(JSON.stringify([KlPrefs.parse('60,5,20,5,999|kd|boll|1'),KlPrefs.parse('5|vol+macd+kd+rsi|ma+boll+evil|0'),"
+           "KlPrefs.parse('5|none|none|0'),KlPrefs.parse(null),KlPrefs.str(KlPrefs.parse('5,20|vol+macd|boll+ma|1'))]));")
     r = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
-    p = json.loads(r.stdout)
-    assert p["mas"] == [5, 20, 60] and p["sub"] == "kd" and p["ov"] == "boll" and p["log"] is True
+    old, multi, empty, dflt, back = json.loads(r.stdout)
+    assert old["mas"] == [5, 20, 60] and old["subs"] == ["kd"] and old["ovs"] == ["boll"] and old["log"] is True   # 舊格式照樣讀
+    assert multi["subs"] == ["vol", "macd", "kd"] and multi["ovs"] == ["ma", "boll"]   # 副圖最多 3 個；不認得的疊圖丟掉
+    assert empty["subs"] == [] and empty["ovs"] == []                                 # 使用者可以全部關掉
+    assert dflt["subs"] == ["vol", "macd"] and dflt["ovs"] == ["ma"]                   # 預設：成交量＋MACD 兩個副圖
+    assert back == "5,20|vol+macd|boll+ma|1"
+
+
+def test_multi_pane_layout_and_controls():
+    # 使用者 12/03：「TradingView 一次可以套用 2 個以上…成交量加 MACD、布林通道搭配 MACD」
+    s = _dash()
+    chart = _fn(s, "function v5Chart(){")
+    assert "panes=subs.map(" in chart and "pane(k,s0,s1)" in chart           # 每個副圖各自一塊
+    assert 'viewBox="0 0 ${W} ${Ht}"' in chart and "height:${Ht}px" in chart   # 高度依副圖數量
+    assert "v5SubAdd(this.value)" in chart and "v5SubDel(" in chart and "v5SubMove(" in chart
+    assert "v5OvToggle(" in chart and "aria-pressed" in chart
+    xat = _fn(s, "function v5XAt(sv,cxp,cyp){", "}}\n")
+    assert "R.panes.some(" in xat and "R.Ht" in xat                         # 十字線涵蓋每個副圖
+    assert "function v5SubAdd(k)" in s and "KL_SUB_MAX" in s
 
 
 def test_sar_flip_starts_beyond_prior_two_bars():

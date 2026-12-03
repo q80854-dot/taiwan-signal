@@ -2213,8 +2213,8 @@ html.force-mobile .v3-top{grid-template-columns:1fr}html.force-mobile .v3-sigs{g
 /* ===== skin-v4 (2026-10-28) 介面重設計 =====
    米灰畫布＋白卡；紫色只給互動與系統強調（連結、走勢線、均線）；每頁最多一張深色資料卡；漲跌仍只用紅綠。
    最後載入，覆蓋 skin-v3。設計稿見 Design artifact「台股系統 UI 重設計」。 */
-html[data-theme=light],html:not([data-theme=dark]){--bg:#f3f1ec;--desk:#f3f1ec;--acc:#6f55e0;--acc-soft:#efeaff;--amber:#c98a00;--chart-line:#6f55e0;--chart-area:rgba(111,85,224,.12)}
-html[data-theme=dark]{--acc:#b8a8ff;--acc-soft:#26213d;--amber:#e8c35a;--chart-line:#b8a8ff;--chart-area:rgba(184,168,255,.12)}
+html[data-theme=light],html:not([data-theme=dark]){--kl-bb:#2b7a9e;--bg:#f3f1ec;--desk:#f3f1ec;--acc:#6f55e0;--acc-soft:#efeaff;--amber:#c98a00;--chart-line:#6f55e0;--chart-area:rgba(111,85,224,.12)}
+html[data-theme=dark]{--kl-bb:#6cc3e6;--acc:#b8a8ff;--acc-soft:#26213d;--amber:#e8c35a;--chart-line:#b8a8ff;--chart-area:rgba(184,168,255,.12)}
 [hidden]{display:none!important}
 html[data-theme] .v4-hide{display:none!important}
 
@@ -2371,6 +2371,8 @@ html[data-theme=dark] .o-foot{background:var(--s1)}
 .r-ib{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;font:400 11px/16px var(--mono);color:var(--t3)}
 .r-ib b{font-weight:500;color:var(--ink)}.r-ib b.up{color:var(--o-up)}.r-ib b.down{color:var(--o-dn)}
 .r-ib i{display:inline-block;width:10px;height:2px;vertical-align:middle;margin-right:4px}
+.kl-subs{align-items:center;gap:6px}.kl-chip{display:inline-flex;align-items:center;gap:2px;padding:0 2px 0 8px;border:1px solid var(--line2);border-radius:6px;font-size:12px}
+.kl-note{font-size:11px;color:var(--t3)}.kl-chip b{font-weight:500;color:var(--ink);margin-right:2px}.kl-chip button{min-width:24px;padding:2px 4px}
 .r-kx{display:block;width:100%;height:450px;margin:8px 0;touch-action:pan-y;-webkit-user-select:none;user-select:none}
 .r-kx:focus{outline:none}.r-kx:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:4px}
 .r-kx text{font:400 10px var(--mono);fill:var(--t3)}
@@ -3692,6 +3694,8 @@ html[data-theme] .top-r>*{flex-shrink:0}
       </div>
       <div class="guide-sec" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-03（K 線可以同時看多個指標）</b></p>
+          <p>・副圖最多可以同時開 3 個，例如成交量＋MACD、或成交量＋MACD＋KD，由上往下排；每個副圖都能上移、下移或移除，「＋副圖」再加一個。<br>・主圖疊圖可以複選，例如均線和布林通道一起看；全部取消也可以。布林通道改用自己的顏色，不再和 5 日均線同色。<br>・十字線移到哪一天，主圖與每個副圖的數值都會一起顯示那一天的值。<br>・預設改為成交量＋MACD 兩個副圖（成交量移到副圖後，主圖底部不再重複畫量）；「設定」頁可以改預設的副圖與疊圖，設定會記住。</p>
           <p><b>2026-12-03（隱私與資安檢查）</b></p>
           <p>・績效頁對一般會員改以報酬率與比率呈現：資金曲線以 100 為起點、盈虧比只顯示比值、累計損益改為累計報酬%，不再顯示新台幣金額或依站主資金計算的張數。<br>・資料來源連線狀態、資料庫與外部服務錯誤訊息只有站主看得到。<br>・自選股的即時報價 15 秒內共用同一份，重新整理不會重複向證交所抓取；AI 財報整理每位會員每小時最多產生 6 份。選股規則與評分都不變。</p>
           <p><b>2026-12-03（服務條款、隱私說明、自行刪除帳號、通知範圍）</b></p>
@@ -6399,21 +6403,32 @@ function v5Calc(b){
 /* 2026-12-03 K 線個人設定：均線週期、預設疊圖／副圖、對數座標；存在這台瀏覽器，登入後同步到帳號（一段短字串） */
 const KL_MA_ALL=[5,10,20,60,120,240],KL_MA_COL={5:'var(--acc)',10:'#3d8fd1',20:'var(--amber)',60:'var(--t3)',120:'#2f8f83',240:'#b5651d'};
 const KL_SUBS=[['macd','MACD'],['kd','KD'],['rsi','RSI'],['dmi','DMI'],['wr','威廉'],['bias','乖離'],['cci','CCI'],['psy','PSY'],['atr','ATR'],['obv','OBV'],['vol','成交量']];
+/* 2026-12-03 使用者：「TradingView 一次可以套用 2 個以上…例如成交量加 MACD、布林通道搭配 MACD」
+   → 主圖疊圖可複選（均線／EMA／布林／SAR），副圖最多 3 個、可新增／移除／上下移動（操作參考 TradingView 的 pane buttons，外觀自己的）。
+   設定字串：均線|副圖(+分隔)|疊圖(+分隔)|對數；舊格式（單一副圖、單一疊圖、none）照樣讀得懂 */
+const KL_SUB_MAX=3,KL_OVS=[['ma','均線'],['ema','EMA'],['boll','布林'],['sar','SAR']];
 const KlPrefs={
-  DEF:{mas:[5,20,60],ov:'ma',sub:'macd',log:false},
-  parse(s){const D=KlPrefs.DEF;try{const [m,sub,ov,lg]=String(s||'').split('|');const mas=(m||'').split(',').map(Number).filter(n=>KL_MA_ALL.includes(n));
+  DEF:{mas:[5,20,60],ovs:['ma'],subs:['vol','macd'],log:false},
+  parse(s){const D=KlPrefs.DEF;try{if(!s)throw 0;const [m,sub,ov,lg]=String(s).split('|');const mas=(m||'').split(',').map(Number).filter(n=>KL_MA_ALL.includes(n));
     const um=[...new Set(mas)].sort((a,b)=>a-b);
-    return {mas:um.length?um:D.mas.slice(),sub:KL_SUBS.some(x=>x[0]===sub)?sub:D.sub,ov:['ma','ema','boll','sar','none'].includes(ov)?ov:D.ov,log:lg==='1'};}catch(e){return Object.assign({},D,{mas:D.mas.slice()});}},
-  str(p){return `${p.mas.join(',')}|${p.sub}|${p.ov}|${p.log?1:0}`;},
+    const list=(v,ok,dflt)=>{if(v==null||v==='')return dflt.slice();if(v==='none')return [];const a=[...new Set(String(v).split('+').filter(x=>ok.includes(x)))];return a.length?a:dflt.slice();};
+    return {mas:um.length?um:D.mas.slice(),subs:list(sub,KL_SUBS.map(x=>x[0]),D.subs).slice(0,KL_SUB_MAX),ovs:list(ov,KL_OVS.map(x=>x[0]),D.ovs),log:lg==='1'};}
+    catch(e){return {mas:D.mas.slice(),subs:D.subs.slice(),ovs:D.ovs.slice(),log:false};}},
+  str(p){return `${p.mas.join(',')}|${p.subs.join('+')||'none'}|${p.ovs.join('+')||'none'}|${p.log?1:0}`;},
   get(){let s=null;try{s=localStorage.getItem('dashKline');}catch(e){}return KlPrefs.parse(s);},
   set(p,fromServer){const s=KlPrefs.str(p);try{localStorage.setItem('dashKline',s);}catch(e){}
     if(!fromServer){try{if(MyPrefs._server&&MyPrefs._server.kline!==s)MyPrefs.set({kline:s});}catch(e){}}}
 };
-function v5KlInit(){const p=KlPrefs.get();_v5.ov=p.ov;_v5.sub=p.sub;_v5.log=p.log;_v5.mas=p.mas;_v5.zn=null;_v5.zend=0;_v5._calc=null;}
-function v5KlSave(){const p=KlPrefs.get();p.sub=_v5.sub;p.ov=_v5.ov;p.log=!!_v5.log;KlPrefs.set(p);}
+function v5KlInit(){const p=KlPrefs.get();_v5.ovs=p.ovs;_v5.subs=p.subs;_v5.log=p.log;_v5.mas=p.mas;_v5.zn=null;_v5.zend=0;_v5._calc=null;}
+function v5KlSave(){const p=KlPrefs.get();p.subs=(_v5.subs||[]).slice();p.ovs=(_v5.ovs||[]).slice();p.log=!!_v5.log;KlPrefs.set(p);}
+/* 疊圖切換（可複選）；副圖新增／移除／上下移動 */
+function v5OvToggle(k){const a=(_v5.ovs||[]).slice(),i=a.indexOf(k);if(i>=0)a.splice(i,1);else a.push(k);_v5.ovs=KL_OVS.map(x=>x[0]).filter(x=>a.includes(x));v5KlSave();v5Chart();}
+function v5SubAdd(k){const a=(_v5.subs||[]).slice();if(!k||a.includes(k))return;if(a.length>=KL_SUB_MAX){try{toast(`副圖最多 ${KL_SUB_MAX} 個，請先移除一個`)}catch(e){}return;}a.push(k);_v5.subs=a;v5KlSave();v5Chart();}
+function v5SubDel(j){const a=(_v5.subs||[]).slice();a.splice(j,1);_v5.subs=a;v5KlSave();v5Chart();}
+function v5SubMove(j,d){const a=(_v5.subs||[]).slice(),t=j+d;if(t<0||t>=a.length)return;[a[j],a[t]]=[a[t],a[j]];_v5.subs=a;v5KlSave();v5Chart();}
 function v5Chart(){
   const box=document.getElementById('v5-chart');if(!box)return;
-  const per=_v5.per,ov=_v5.ov,sub=_v5.sub,all=v5Bars(per);
+  const per=_v5.per,ovs=_v5.ovs||[],subs=(_v5.subs||[]).slice(0,KL_SUB_MAX),all=v5Bars(per);
   if(all.length<10){box.innerHTML=v5Empty('K 線資料不足','這檔股票的歷史日線不足，無法繪製。');return;}
   /* 2026-12-02（第三方審查：手機上 K 線座標文字縮到約 5px、右側「壓」標籤被切）：窄螢幕改用實際寬度當畫布寬度（1:1，不再縮小），
      K 棒改 40 根、右側標籤區 58px；電腦 66 根、右側 100px。
@@ -6430,11 +6445,13 @@ function v5Chart(){
   const off=all.length-N-_v5.zend,bars=all.slice(off,off+N),sl=a=>a.slice(off,off+N);
   const W=Math.max(300,Math.round(_cw)),PX=_nar?W-58:W-100,cx=i=>i*PX/N+PX/N/2,bw=Math.max(N>300?0.8:2,PX/N*0.6);
   const _mas=(_v5.mas&&_v5.mas.length?_v5.mas:KlPrefs.DEF.mas).slice().sort((a,b)=>a-b);
-  const ovSets={sar:[['SAR',sl(I.sar),'var(--t2)']],ma:_mas.map(n=>['MA'+n,sl(I.ma[n]),KL_MA_COL[n]]),ema:[['EMA12',sl(I.e12),'var(--acc)'],['EMA26',sl(I.e26),'var(--amber)']],boll:[['上軌',sl(I.bu),'var(--acc)'],['中軌',sl(I.m20),'var(--amber)'],['下軌',sl(I.bd),'var(--acc)']],none:[]};
-  const ovl=ovSets[ov]||[];
+  const ovSets={sar:[['SAR',sl(I.sar),'var(--t2)']],ma:_mas.map(n=>['MA'+n,sl(I.ma[n]),KL_MA_COL[n]]),ema:[['EMA12',sl(I.e12),'#7a4fa0'],['EMA26',sl(I.e26),'#2f8f83']],boll:[['BB上',sl(I.bu),'var(--kl-bb)'],['BB中',sl(I.m20),'var(--kl-bb)',1],['BB下',sl(I.bd),'var(--kl-bb)']]};
+  /* 多個疊圖同時畫：線型（均線、EMA、布林）與點狀（SAR）分開；圖例依序列出全部 */
+  const ovl=ovs.filter(k=>k!=='sar').flatMap(k=>ovSets[k]||[]),sarL=ovs.includes('sar')?ovSets.sar:[],legL=ovl.concat(sarL);
+  const volMain=!subs.includes('vol');   /* 下方已有成交量窗格時，主圖底部不再重複畫淡色量柱 */
   const sr=((_v5.d||{}).indicators||{}).support_resistance||{},sg=(_v5.d||{}).active_signal;
   const lv=per==='d'?[[sr.nearest_resistance,'壓','var(--chart-up)'],[sr.nearest_support,'撐','var(--ok)'],[sg&&sg.stop_loss,'損','var(--chart-down)']].filter(x=>x[0]!=null&&isFinite(x[0])):[];
-  const vals=[...bars.map(x=>x.h),...bars.map(x=>x.l),...ovl.flatMap(o=>o[1].filter(v=>v!=null))];
+  const vals=[...bars.map(x=>x.h),...bars.map(x=>x.l),...legL.flatMap(o=>o[1].filter(v=>v!=null))];
   const lo0=Math.min(...vals),hi0=Math.max(...vals),pad=(hi0-lo0)*.04||1,lo=Math.max(lo0-pad,lo0>0?lo0*0.5:lo0-pad),hi=hi0+pad;
   /* 對數座標：長區間（例如 5 年）漲幅大時，用比例看比較不失真；價格須為正 */
   const _lg=!!_v5.log&&lo>0,LL=_lg?Math.log(lo):0,LH=_lg?Math.log(hi):0;
@@ -6443,7 +6460,7 @@ function v5Chart(){
   const pd=(a,f)=>{let s='',pen=false;a.forEach((v,i)=>{if(v==null||!isFinite(v)){pen=false;return;}s+=(pen?'L':'M')+cx(i).toFixed(1)+','+f(v).toFixed(1);pen=true;});return s;};
   const vmax=Math.max(...bars.map(x=>x.v))||1;
   let svg=`<path d="M0 12H${PX} M0 92H${PX} M0 172H${PX} M0 252H${PX}" class="gl"/>`;
-  if(ov==='boll'){const u=sl(I.bu),dn=sl(I.bd),ix=u.map((v,i)=>v!=null&&dn[i]!=null?i:-1).filter(i=>i>=0);if(ix.length>1)svg+=`<path d="${ix.map((i,j)=>(j?'L':'M')+cx(i).toFixed(1)+','+y(u[i]).toFixed(1)).join(' ')} ${ix.slice().reverse().map(i=>'L'+cx(i).toFixed(1)+','+y(dn[i]).toFixed(1)).join(' ')} Z" style="fill:var(--acc-soft);opacity:.7"/>`;}
+  if(ovs.includes('boll')){const u=sl(I.bu),dn=sl(I.bd),ix=u.map((v,i)=>v!=null&&dn[i]!=null?i:-1).filter(i=>i>=0);if(ix.length>1)svg+=`<path d="${ix.map((i,j)=>(j?'L':'M')+cx(i).toFixed(1)+','+y(u[i]).toFixed(1)).join(' ')} ${ix.slice().reverse().map(i=>'L'+cx(i).toFixed(1)+','+y(dn[i]).toFixed(1)).join(' ')} Z" style="fill:var(--kl-bb);opacity:.08"/>`;}
   /* 最新價橫線：價格軸上標出最新收盤（顏色依與前一根比漲跌，TradingView 式）；和壓力／支撐／停損一起排，不互相重疊 */
   const _lc=all[all.length-1].c,_pc=all.length>1?all[all.length-2].c:null;
   const lv2=[...lv.map(([v,t,c])=>[v,t,c,v5F(v,v>=100?0:1),'5 4']),[_lc,'',_pc==null||_lc===_pc?'var(--t2)':_lc>_pc?'var(--chart-up)':'var(--chart-down)',v5F(_lc,_lc>=1000?0:_lc>=100?1:2),'2 3']];
@@ -6455,12 +6472,12 @@ function v5Chart(){
    tg.forEach(g=>{const lab=(g.t?g.t+' ':'')+g.tx;svg+=`<path d="M0 ${g.yy.toFixed(1)}H${PX}" style="stroke:${g.c};stroke-dasharray:${g.da}" class="nv"/><g data-ky="${g.ty.toFixed(1)}"><rect x="${W-58}" y="${(g.ty-8).toFixed(1)}" width="56" height="16" rx="4" style="fill:${g.c}"/><text x="${W-30}" y="${(g.ty+3.5).toFixed(1)}" text-anchor="middle"${tw(lab)>52?' textLength="52" lengthAdjust="spacingAndGlyphs"':''} class="kt" style="fill:#fff">${lab}</text></g>`;});
    svg+=[12,92,172,252].filter(v=>!tg.some(g=>Math.abs(g.ty-v)<14)).map(v=>`<text data-ky="${v}" x="${PX+6}" y="${v+4}" text-anchor="start">${v5F(yinv(v),hi>1000?0:hi>100?1:2)}</text>`).join('');}
   if(N>300){const P={u:['','',''],d:['','','']};bars.forEach((x,i)=>{const k=x.c>=x.o?'u':'d',X=cx(i),t=y(Math.max(x.o,x.c)),hb=Math.max(1,y(Math.min(x.o,x.c))-t),vh=x.v/vmax*44,L=(X-bw/2).toFixed(1),B=bw.toFixed(1);
-      P[k][0]+=`M${X.toFixed(1)} ${y(x.h).toFixed(1)}V${y(x.l).toFixed(1)}`;P[k][1]+=`M${L} ${t.toFixed(1)}h${B}v${hb.toFixed(1)}h-${B}Z`;P[k][2]+=`M${L} ${(314-vh).toFixed(1)}h${B}v${vh.toFixed(1)}h-${B}Z`;});
+      P[k][0]+=`M${X.toFixed(1)} ${y(x.h).toFixed(1)}V${y(x.l).toFixed(1)}`;P[k][1]+=`M${L} ${t.toFixed(1)}h${B}v${hb.toFixed(1)}h-${B}Z`;if(volMain)P[k][2]+=`M${L} ${(314-vh).toFixed(1)}h${B}v${vh.toFixed(1)}h-${B}Z`;});
     [['u','var(--chart-up)'],['d','var(--chart-down)']].forEach(([k,col])=>{svg+=`<path d="${P[k][2]}" style="fill:${col};opacity:.28"/><path d="${P[k][0]}" style="stroke:${col}" class="nv"/><path d="${P[k][1]}" style="fill:${col}"/>`;});}
   else svg+=bars.map((x,i)=>{const col=x.c>=x.o?'var(--chart-up)':'var(--chart-down)',t=y(Math.max(x.o,x.c)),b=y(Math.min(x.o,x.c)),vh=x.v/vmax*44;
-    return `<path d="M${cx(i).toFixed(1)} ${y(x.h).toFixed(1)}V${y(x.l).toFixed(1)}" style="stroke:${col}" class="nv"/><rect x="${(cx(i)-bw/2).toFixed(1)}" y="${t.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,b-t).toFixed(1)}" style="fill:${col}"/><rect x="${(cx(i)-bw/2).toFixed(1)}" y="${(314-vh).toFixed(1)}" width="${bw.toFixed(1)}" height="${vh.toFixed(1)}" style="fill:${col};opacity:.28"/>`;}).join('');
-  svg+=ov==='sar'?ovl.map(([n,a,c])=>`<path d="${a.map((v,i)=>v==null?'':`M${(cx(i)-1.6).toFixed(1)} ${y(v).toFixed(1)}a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0`).join('')}" style="fill:${c}"/>`).join('')
-    :ovl.map(([n,a,c],j)=>`<path d="${pd(a,y)}" style="fill:none;stroke:${c};stroke-width:1.5${ov==='boll'&&j===1?';stroke-dasharray:4 3':''}" class="nv"/>`).join('');
+    return `<path d="M${cx(i).toFixed(1)} ${y(x.h).toFixed(1)}V${y(x.l).toFixed(1)}" style="stroke:${col}" class="nv"/><rect x="${(cx(i)-bw/2).toFixed(1)}" y="${t.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,b-t).toFixed(1)}" style="fill:${col}"/>${volMain?`<rect x="${(cx(i)-bw/2).toFixed(1)}" y="${(314-vh).toFixed(1)}" width="${bw.toFixed(1)}" height="${vh.toFixed(1)}" style="fill:${col};opacity:.28"/>`:''}`;}).join('');
+  svg+=ovl.map(([n,a,c,dash])=>`<path d="${pd(a,y)}" style="fill:none;stroke:${c};stroke-width:1.5${dash?';stroke-dasharray:4 3':''}" class="nv"/>`).join('')
+    +sarL.map(([n,a,c])=>`<path d="${a.map((v,i)=>v==null?'':`M${(cx(i)-1.6).toFixed(1)} ${y(v).toFixed(1)}a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0`).join('')}" style="fill:${c}"/>`).join('');
   // ★ 2026-11-11 P2-D B06（事件定位）：日 K 標本檔訊號事件（全為真實紀錄，無資料即不畫）。
   //   ▲/▼＝訊號日（多/空；價格＝訊號日收盤，來源：系統訊號紀錄）；◆＝結案日（依結算規則）。
   //   放在 hit 層之上才能 hover 出 <title> 定義；只佔小點、不擋十字線操作。
@@ -6503,33 +6520,38 @@ function v5Chart(){
     cl.forEach(c=>{const t=c.t.size>1?'權息':[...c.t][0],w=wOf(c);
       dvSvg+=`<g><rect x="${(c.x-w/2).toFixed(1)}" y="255" width="${w}" height="13" rx="3" style="fill:var(--s2);stroke:var(--line2)"/><text x="${c.x.toFixed(1)}" y="264.5" text-anchor="middle" class="kd" style="fill:var(--t2)">${t}</text><title>${v5E(`除權息交易日${c.n>1?`（${c.n} 筆，畫面太擠合併顯示）`:''}：${c.tip.join('；')}（來源：FinMind 股利資料）`)}</title></g>`;});
   }}catch(e){dvSvg='';}
-  // 副圖（全部用畫面上那一段的 K 棒；刻度依可見範圍自動調整）。圖例 sleg＝[名稱, 逐根數值, 顏色, 格式]：十字線移到哪一根就顯示那一根的值
-  const s0=338,s1=430,sh=s1-s0,mid=(s0+s1)/2;let sb='',sname='',sleg=[];
-  const barsAt=(a,f)=>a.map((v,i)=>v==null?'':`<rect x="${(cx(i)-bw/2).toFixed(1)}" y="${Math.min(f(v),mid).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(.5,Math.abs(f(v)-mid)).toFixed(1)}" style="fill:${v>=0?'var(--chart-up)':'var(--chart-down)'};opacity:.75"/>`).join('');
+  // 副圖（最多 3 個，由上往下堆疊；全部用畫面上那一段的 K 棒；刻度依可見範圍自動調整）。圖例 sleg＝[名稱, 逐根數值, 顏色, 格式]：十字線移到哪一根就顯示那一根的值
+  const barsAt=(a,f,mid)=>a.map((v,i)=>v==null?'':`<rect x="${(cx(i)-bw/2).toFixed(1)}" y="${Math.min(f(v),mid).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(.5,Math.abs(f(v)-mid)).toFixed(1)}" style="fill:${v>=0?'var(--chart-up)':'var(--chart-down)'};opacity:.75"/>`).join('');
   const guide=(v,t)=>`<path d="M0 ${v.toFixed(1)}H${PX}" class="gd"/><text x="${PX+6}" y="${(v+3).toFixed(1)}" text-anchor="start">${t}</text>`;
   const last=a=>{for(let i=a.length-1;i>=0;i--)if(a[i]!=null)return a[i];return null;};
   const ln=(a,f,c)=>`<path d="${pd(a,f)}" style="fill:none;stroke:${c};stroke-width:1.3" class="nv"/>`;
   const nn=a=>a.filter(v=>v!=null&&isFinite(v));
   const F2=v=>v5F(v),F1=v=>v5F(v,1),F0=v=>v5F(v,0);
-  if(sub==='macd'){const a=sl(I.dif),b=sl(I.dea),o=sl(I.osc),mm=Math.max(...nn(a).map(Math.abs),...nn(o).map(Math.abs))||1,f=v=>mid-v/mm*(sh/2-4);sb=guide(mid,'0')+barsAt(o,f)+ln(a,f,'var(--ink)')+ln(b,f,'var(--amber)');sname='MACD (12,26,9)';sleg=[['DIF',a,'var(--ink)',F2],['DEA',b,'var(--amber)',F2],['OSC',o,'var(--chart-up)',F2]];}
-  else if(sub==='kd'){const a=sl(I.K),b=sl(I.D),f=v=>s1-v/100*sh;sb=guide(f(80),'80')+guide(f(20),'20')+ln(a,f,'var(--ink)')+ln(b,f,'var(--amber)');sname='KD (9,3,3)';sleg=[['K',a,'var(--ink)',F1],['D',b,'var(--amber)',F1]];}
-  else if(sub==='rsi'){const a=sl(I.r6),b=sl(I.r14),f=v=>s1-v/100*sh;sb=guide(f(70),'70')+guide(f(30),'30')+ln(a,f,'var(--ink)')+ln(b,f,'var(--acc)');sname='RSI';sleg=[['RSI6',a,'var(--ink)',F1],['RSI14',b,'var(--acc)',F1]];}
-  else if(sub==='dmi'){const p=sl(I.pdi),n=sl(I.ndi),a=sl(I.adx),mm=Math.max(40,...nn(p),...nn(n),...nn(a)),f=v=>s1-2-v/mm*(sh-6);sb=guide(f(20),'20')+guide(f(40),'40')+ln(p,f,'var(--chart-up)')+ln(n,f,'var(--chart-down)')+ln(a,f,'var(--ink)');sname='DMI (14)';sleg=[['+DI',p,'var(--chart-up)',F1],['−DI',n,'var(--chart-down)',F1],['ADX',a,'var(--ink)',F1]];}
-  else if(sub==='wr'){const a=sl(I.wr),f=v=>s0+2+(-v)/100*(sh-4);sb=guide(f(-20),'−20')+guide(f(-80),'−80')+ln(a,f,'var(--ink)');sname='威廉指標 %R (14)';sleg=[['%R',a,'var(--ink)',F1]];}
-  else if(sub==='bias'){const a=sl(I.bias),mm=Math.max(...nn(a).map(Math.abs))||1,f=v=>mid-v/mm*(sh/2-4);sb=guide(mid,'0%')+barsAt(a,f);sname='乖離率 (20)';sleg=[['BIAS20',a,'var(--chart-up)',v=>v5FP(v)]];}
-  else if(sub==='cci'){const a=sl(I.cci),mm=Math.max(150,...nn(a).map(Math.abs)),f=v=>mid-v/mm*(sh/2-4);sb=guide(f(100),'100')+guide(mid,'0')+guide(f(-100),'−100')+ln(a,f,'var(--ink)');sname='CCI (14)';sleg=[['CCI',a,'var(--ink)',F1]];}
-  else if(sub==='psy'){const a=sl(I.psy),f=v=>s1-2-v/100*(sh-4);sb=guide(f(75),'75')+guide(f(25),'25')+ln(a,f,'var(--ink)');sname='心理線 PSY (12)';sleg=[['PSY',a,'var(--ink)',F1]];}
-  else if(sub==='atr'){const a=sl(I.atr),v=nn(a),lo1=Math.min(...v),hi1=Math.max(...v),rg=(hi1-lo1)||1,f=x=>s1-4-(x-lo1)/rg*(sh-8);sb=v.length?ln(a,f,'var(--ink)'):'';sname='真實波幅 ATR (14)';sleg=[['ATR',a,'var(--ink)',F2],['佔收盤',a.map((x,i)=>x!=null&&bars[i].c?x/bars[i].c*100:null),'var(--t3)',x=>v5FP(x,2)]];}
-  else if(sub==='obv'){const a=sl(I.obv),v=nn(a),lo1=Math.min(...v),hi1=Math.max(...v),rg=(hi1-lo1)||1,f=x=>s1-4-(x-lo1)/rg*(sh-8);sb=v.length?ln(a,f,'var(--ink)'):'';sname='能量潮 OBV（張，從 K 線資料第一天起累計）';sleg=[['OBV',a,'var(--ink)',F0]];}
-  else{const vv=bars.map(x=>x.v),mv=sl(I.mv5),f=v=>s1-v/vmax*(sh-4);sb=bars.map((x,i)=>`<rect x="${(cx(i)-bw/2).toFixed(1)}" y="${f(x.v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(s1-f(x.v)).toFixed(1)}" style="fill:${x.c>=x.o?'var(--chart-up)':'var(--chart-down)'};opacity:.75"/>`).join('')+ln(mv,f,'var(--acc)');sname='成交量（張）';sleg=[['量',vv,'var(--chart-up)',F0],['MV5',mv,'var(--acc)',F0]];}
-  svg+=`<path d="M0 318H${PX}" style="stroke:var(--line2)" class="nv"/><text x="4" y="332" style="fill:var(--ink);font-weight:500">${sname}</text>`+sb;
+  const pane=(sub,s0,s1)=>{const sh=s1-s0,mid=(s0+s1)/2;let sb='',sname='',sleg=[];
+    if(sub==='macd'){const a=sl(I.dif),b=sl(I.dea),o=sl(I.osc),mm=Math.max(...nn(a).map(Math.abs),...nn(o).map(Math.abs))||1,f=v=>mid-v/mm*(sh/2-4);sb=guide(mid,'0')+barsAt(o,f,mid)+ln(a,f,'var(--ink)')+ln(b,f,'var(--amber)');sname='MACD (12,26,9)';sleg=[['DIF',a,'var(--ink)',F2],['DEA',b,'var(--amber)',F2],['OSC',o,'var(--chart-up)',F2]];}
+    else if(sub==='kd'){const a=sl(I.K),b=sl(I.D),f=v=>s1-v/100*sh;sb=guide(f(80),'80')+guide(f(20),'20')+ln(a,f,'var(--ink)')+ln(b,f,'var(--amber)');sname='KD (9,3,3)';sleg=[['K',a,'var(--ink)',F1],['D',b,'var(--amber)',F1]];}
+    else if(sub==='rsi'){const a=sl(I.r6),b=sl(I.r14),f=v=>s1-v/100*sh;sb=guide(f(70),'70')+guide(f(30),'30')+ln(a,f,'var(--ink)')+ln(b,f,'var(--acc)');sname='RSI';sleg=[['RSI6',a,'var(--ink)',F1],['RSI14',b,'var(--acc)',F1]];}
+    else if(sub==='dmi'){const p=sl(I.pdi),n=sl(I.ndi),a=sl(I.adx),mm=Math.max(40,...nn(p),...nn(n),...nn(a)),f=v=>s1-2-v/mm*(sh-6);sb=guide(f(20),'20')+guide(f(40),'40')+ln(p,f,'var(--chart-up)')+ln(n,f,'var(--chart-down)')+ln(a,f,'var(--ink)');sname='DMI (14)';sleg=[['+DI',p,'var(--chart-up)',F1],['−DI',n,'var(--chart-down)',F1],['ADX',a,'var(--ink)',F1]];}
+    else if(sub==='wr'){const a=sl(I.wr),f=v=>s0+2+(-v)/100*(sh-4);sb=guide(f(-20),'−20')+guide(f(-80),'−80')+ln(a,f,'var(--ink)');sname='威廉指標 %R (14)';sleg=[['%R',a,'var(--ink)',F1]];}
+    else if(sub==='bias'){const a=sl(I.bias),mm=Math.max(...nn(a).map(Math.abs))||1,f=v=>mid-v/mm*(sh/2-4);sb=guide(mid,'0%')+barsAt(a,f,mid);sname='乖離率 (20)';sleg=[['BIAS20',a,'var(--chart-up)',v=>v5FP(v)]];}
+    else if(sub==='cci'){const a=sl(I.cci),mm=Math.max(150,...nn(a).map(Math.abs)),f=v=>mid-v/mm*(sh/2-4);sb=guide(f(100),'100')+guide(mid,'0')+guide(f(-100),'−100')+ln(a,f,'var(--ink)');sname='CCI (14)';sleg=[['CCI',a,'var(--ink)',F1]];}
+    else if(sub==='psy'){const a=sl(I.psy),f=v=>s1-2-v/100*(sh-4);sb=guide(f(75),'75')+guide(f(25),'25')+ln(a,f,'var(--ink)');sname='心理線 PSY (12)';sleg=[['PSY',a,'var(--ink)',F1]];}
+    else if(sub==='atr'){const a=sl(I.atr),v=nn(a),lo1=Math.min(...v),hi1=Math.max(...v),rg=(hi1-lo1)||1,f=x=>s1-4-(x-lo1)/rg*(sh-8);sb=v.length?ln(a,f,'var(--ink)'):'';sname='真實波幅 ATR (14)';sleg=[['ATR',a,'var(--ink)',F2],['佔收盤',a.map((x,i)=>x!=null&&bars[i].c?x/bars[i].c*100:null),'var(--t3)',x=>v5FP(x,2)]];}
+    else if(sub==='obv'){const a=sl(I.obv),v=nn(a),lo1=Math.min(...v),hi1=Math.max(...v),rg=(hi1-lo1)||1,f=x=>s1-4-(x-lo1)/rg*(sh-8);sb=v.length?ln(a,f,'var(--ink)'):'';sname='能量潮 OBV（張，從 K 線資料第一天起累計）';sleg=[['OBV',a,'var(--ink)',F0]];}
+    else{const vv=bars.map(x=>x.v),mv=sl(I.mv5),f=v=>s1-v/vmax*(sh-4);sb=bars.map((x,i)=>`<rect x="${(cx(i)-bw/2).toFixed(1)}" y="${f(x.v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(s1-f(x.v)).toFixed(1)}" style="fill:${x.c>=x.o?'var(--chart-up)':'var(--chart-down)'};opacity:.75"/>`).join('')+ln(mv,f,'var(--acc)');sname='成交量（張）';sleg=[['量',vv,'var(--chart-up)',F0],['MV5',mv,'var(--acc)',F0]];}
+    return {sb,sname,sleg};};
+  /* 版面：主圖價格 12–252；主圖量柱 270–314（副圖有成交量時不畫，副圖往上提）；每個副圖＝標題列 20＋圖 92＋間隔 6 */
+  const D0=volMain?318:276,PH=92,ST=PH+26,panes=subs.map((k,j)=>{const yd=D0+j*ST,s0=yd+20,s1=s0+PH;return Object.assign({k,yd,s0,s1},pane(k,s0,s1));});
+  const yB=panes.length?panes[panes.length-1].s1:D0-6,yDate=yB+16,Ht=yB+20;
+  const paneLegAt=(P,i)=>`<tspan style="fill:var(--ink);font-weight:500">${v5E(P.sname)}</tspan>`+P.sleg.map(([n,a,c,fm])=>`<tspan dx="10" style="fill:var(--t3)">${v5E(n)} </tspan><tspan style="fill:${c};font-weight:500">${a[i]==null?'—':v5E(fm(a[i]))}</tspan>`).join('');
+  panes.forEach((P,j)=>{svg+=`<path d="M0 ${P.yd}H${PX}" style="stroke:var(--line2)" class="nv"/><text id="v5-sl${j}" x="4" y="${P.yd+14}">${paneLegAt(P,N-1)}</text>`+P.sb;});
   const dts=[0,.2,.4,.6,.8,1].map(f=>Math.round(f*(N-1)));
   const _yr=bars.length&&bars[0].d.slice(0,4)!==bars[bars.length-1].d.slice(0,4);   // 跨年就帶年份，避免 01/05 分不出是哪一年
-  svg+=dts.map((j,k)=>{const dd=bars[j].d;return `<text data-kx="${k?cx(j).toFixed(1):'14'}" x="${k?cx(j).toFixed(1):'2'}" y="446" text-anchor="${k?'middle':'start'}">${per==='m'||(_yr&&N>130)?dd.slice(2,7).replace('-','/'):dd.slice(5).replace('-','/')}</text>`;}).join('');
+  svg+=dts.map((j,k)=>{const dd=bars[j].d;return `<text data-kx="${k?cx(j).toFixed(1):'14'}" x="${k?cx(j).toFixed(1):'2'}" y="446" text-anchor="${k?'middle':'start'}">${per==='m'||(_yr&&N>130)?dd.slice(2,7).replace('-','/'):dd.slice(5).replace('-','/')}</text>`;}).join('').replace(/ y="446"/g,` y="${yDate}"`);
   // 圖例：預設顯示畫面最右一根；十字線移動時改顯示游標那一根（開高低收、漲跌、各指標同一天）
   const dlab=d=>per==='m'?d.slice(0,7).replace('-','/'):(N>130||_yr?d.replace(/-/g,'/'):d.slice(5).replace('-','/'));
-  const legAt=i=>ovl.map(([n,a,c])=>`<span><i style="background:${c}"></i>${n} <b>${v5F(a[i])}</b></span>`).join('');
-  const slegAt=i=>sleg.map(([n,a,c,fm])=>`<span><i style="background:${c}"></i>${n} <b>${a[i]==null?'—':fm(a[i])}</b></span>`).join('');
+  const legAt=i=>legL.map(([n,a,c])=>`<span><i style="background:${c}"></i>${n} <b>${v5F(a[i])}</b></span>`).join('');
+  const slegAt=i=>{panes.forEach((P,j)=>{const el=document.getElementById('v5-sl'+j);if(el)el.innerHTML=paneLegAt(P,i);});return '';};
   const ib=i=>{const x=bars[i],pv=off+i>0?all[off+i-1].c:null,ch=pv!=null?x.c-pv:null,cc=ch==null||ch===0?'':ch>0?'up':'down';
     return `<span>${dlab(x.d)}</span><span>開 <b>${v5F(x.o)}</b></span><span>高 <b class="up">${v5F(x.h)}</b></span><span>低 <b class="down">${v5F(x.l)}</b></span><span>收 <b>${v5F(x.c)}</b></span>${ch==null?'':`<span>漲跌 <b class="${cc}">${v5S(ch,2)}（${v5SP(ch/pv*100,2)}）</b></span>`}<span>量 <b>${v5F(x.v,0)}</b></span>`;};
   const unit={d:'個交易日',w:'週',m:'個月'}[per],pn={d:'日 K',w:'週 K',m:'月 K'}[per];
@@ -6539,37 +6561,41 @@ function v5Chart(){
   const RG={d:[[22,'1月'],[66,'3月'],[130,'半年'],[250,'1年'],[750,'3年'],[0,'全部']],w:[[26,'半年'],[52,'1年'],[156,'3年'],[0,'全部']],m:[[24,'2年'],[60,'5年'],[0,'全部']]}[per].filter(([n])=>!n||n<all.length);
   const rgCur=_v5.zn==null?defN:_v5.zn>=all.length?0:_v5.zn;
   const btn=(on,lab,fn,ti,dis)=>`<button type="button" class="${on?'on':''}" onclick="${fn}"${ti?` title="${ti}" aria-label="${ti}"`:''}${dis?' disabled':''}>${lab}</button>`;
-  const OVS=[['ma','均線'],['ema','EMA'],['boll','布林'],['sar','SAR'],['none','無']];
   const sel=(lab,aria,fn,items,cur)=>`<label class="r-sel"><span>${lab}</span><select onchange="${fn}" aria-label="${aria}">${items.map(([k,n])=>`<option value="${k}"${String(k)===String(cur)?' selected':''}>${n}</option>`).join('')}</select></label>`;
   const zoom=`<div class="r-tl">${btn(0,'－','v5Zoom(1.5)','拉遠（多看幾根）',N>=all.length)}${btn(0,'＋','v5Zoom(1/1.5)','拉近（少看幾根）',N<=10)}${btn(0,'‹','v5Pan(1)','往前（較舊）',off<=0)}${btn(0,'›','v5Pan(-1)','往後（較新）',!_v5.zend)}${btn(0,'»','v5Latest()','回到最新一根',!_v5.zend)}${btn(_lg,'對數','v5Log()','對數座標：用漲跌比例看長期走勢')}</div>`;
-  const subSel=sel('副圖','副圖指標',"v5Set('sub',this.value)",KL_SUBS,sub);
+  /* 疊圖：可複選的切換鈕；副圖：每個副圖一個標籤（上移／下移／移除），再加一個「＋ 副圖」選單（最多 3 個） */
+  const SUBN=Object.fromEntries(KL_SUBS);
+  const ovTg=`<div class="r-tl" role="group" aria-label="主圖疊加指標（可複選）">${KL_OVS.map(([k,n])=>`<button type="button" class="${ovs.includes(k)?'on':''}" aria-pressed="${ovs.includes(k)}" onclick="v5OvToggle('${k}')">${n}</button>`).join('')}</div>`;
+  const subChips=`<div class="r-tl kl-subs" role="group" aria-label="副圖（最多 ${KL_SUB_MAX} 個）">${subs.map((k,j)=>`<span class="kl-chip"><b>${SUBN[k]||k}</b>${btn(0,'↑',`v5SubMove(${j},-1)`,`${SUBN[k]} 副圖往上移`,j===0)}${btn(0,'↓',`v5SubMove(${j},1)`,`${SUBN[k]} 副圖往下移`,j===subs.length-1)}${btn(0,'×',`v5SubDel(${j})`,`移除 ${SUBN[k]} 副圖`)}</span>`).join('')}`
+    +(subs.length<KL_SUB_MAX?`<label class="r-sel"><span>＋副圖</span><select onchange="v5SubAdd(this.value)" aria-label="新增副圖指標"><option value="">選擇指標</option>${KL_SUBS.filter(([k])=>!subs.includes(k)).map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select></label>`:`<span class="kl-note">副圖最多 ${KL_SUB_MAX} 個</span>`)+`</div>`;
+  const subSel=subChips;
   /* 窄螢幕：區間、疊圖改下拉選單，控制列從 5 行壓到 3 行，不把 K 線推出第一個畫面 */
   const _rgItems=RG.some(([n])=>n===rgCur)?RG:[[rgCur,`${N} 根`],...RG];
   const ctl=_nar
     ?v5Tl('per',[['d','日'],['w','週'],['m','月']],per)+sel('區間','顯示區間','v5Rng(+this.value)',_rgItems,rgCur)
-      +zoom+sel('疊圖','主圖疊加指標',"v5Set('ov',this.value)",OVS,ov)+subSel
+      +zoom+ovTg+subSel
     :v5Tl('per',[['d','日'],['w','週'],['m','月']],per)
       +`<div class="r-tl">${RG.map(([n,t])=>btn(rgCur===n,t,`v5Rng(${n})`)).join('')}</div>`
-      +zoom+v5Tl('ov',OVS,ov)+subSel;
+      +zoom+ovTg+subSel;
   document.querySelectorAll('.v5-ctl').forEach(c=>c.innerHTML=ctl);
   const more=N<all.length,hint=more?(_nar?'左右滑動平移・兩指縮放・點一下看數值':'拖曳平移・雙擊回預設・Ctrl／⌘＋滾輪縮放・方向鍵也可以'):'';
   const top=`<span id="v5-ibx" style="display:contents">${ib(N-1)}</span><span style="flex:1"></span>${evn?'<span style="color:var(--t3)">▲▼ 訊號日 · ◆ 結案日（滑過看定義）</span>':''}${dvSvg?`<span style="color:var(--t3)">息／權＝除息／除權日（近 ${dvN} 次股利紀錄）</span>`:''}<span id="v5-ovl" style="display:contents">${legAt(N-1)}</span>`;
-  const bot=`<span style="color:var(--ink);font-weight:500">${sname}</span><span id="v5-sl" style="display:contents">${slegAt(N-1)}</span>${hint?`<span style="flex:1"></span><span style="color:var(--t3)">${hint}</span>`:''}`;
+  const bot=hint?`<span style="flex:1"></span><span style="color:var(--t3)">${hint}</span>`:'';
   const pf=v=>v5F(v,hi>1000?0:hi>100?1:2);
-  _v5._r={N,W,PX,cx,ib,legAt,slegAt,dlab,bars,yinv,pf,more,tot:all.length};
+  _v5._r={N,W,PX,cx,ib,legAt,slegAt,dlab,bars,yinv,pf,more,tot:all.length,Ht,panes:panes.map(P=>[P.s0,P.s1])};
   /* 2026-12-03（參考 TradingView 的操作）：圖已存在且寬度沒變時，只換圖形內容；操作層（滑鼠／觸控／鍵盤）保留，
      拖曳與兩指縮放途中不會因為重畫而中斷，也不必每次重掛監聽 */
   let sv=box.querySelector('svg.r-kx');
-  if(sv&&+sv.dataset.w===W){
+  if(sv&&+sv.dataset.w===W&&+sv.dataset.h===Ht){
     document.getElementById('v5-g').innerHTML=svg;document.getElementById('v5-ov').innerHTML=evSvg+dvSvg;
     document.getElementById('v5-top').innerHTML=top;document.getElementById('v5-bot').innerHTML=bot;
     sv.setAttribute('aria-label',`${(_v5.d.info||{}).name||''} K 線圖`);
   }else{
     box.innerHTML=`<div class="r-ib" id="v5-top">${top}</div>
-    <svg class="r-kx" data-w="${W}" viewBox="0 0 ${W} 450" preserveAspectRatio="none" role="img" tabindex="0" aria-label="${v5E((_v5.d.info||{}).name)} K 線圖" aria-describedby="v5-bot"><g id="v5-g">${svg}</g><rect x="0" y="0" width="${PX}" height="440" fill="transparent" id="v5-hit"/><g id="v5-ov">${evSvg}${dvSvg}</g>
+    <svg class="r-kx" data-w="${W}" data-h="${Ht}" viewBox="0 0 ${W} ${Ht}" style="height:${Ht}px" preserveAspectRatio="none" role="img" tabindex="0" aria-label="${v5E((_v5.d.info||{}).name)} K 線圖" aria-describedby="v5-bot"><g id="v5-g">${svg}</g><rect x="0" y="0" width="${PX}" height="${Ht-10}" fill="transparent" id="v5-hit"/><g id="v5-ov">${evSvg}${dvSvg}</g>
       <g id="v5-xh" style="pointer-events:none"><path id="v5-cross" d="" style="stroke:var(--t3);stroke-dasharray:3 3" class="nv"/><path id="v5-crossh" d="" style="stroke:var(--t3);stroke-dasharray:3 3" class="nv"/>
       <g id="v5-xp" visibility="hidden"><rect x="${W-58}" y="0" width="56" height="16" rx="3" style="fill:var(--ink)"/><text x="${W-30}" y="11.5" text-anchor="middle" class="kt" style="fill:var(--s1)"></text></g>
-      <g id="v5-xd" visibility="hidden"><rect x="0" y="436" width="70" height="14" rx="3" style="fill:var(--ink)"/><text x="0" y="446.5" text-anchor="middle" class="kd" style="fill:var(--s1)"></text></g></g></svg>
+      <g id="v5-xd" visibility="hidden"><rect x="0" y="${Ht-14}" width="70" height="14" rx="3" style="fill:var(--ink)"/><text x="0" y="${Ht-3.5}" text-anchor="middle" class="kd" style="fill:var(--s1)"></text></g></g></svg>
     <div class="r-ib" id="v5-bot">${bot}</div>`;
     sv=box.querySelector('svg.r-kx');v5KlBind(sv,box);
   }
@@ -6578,19 +6604,19 @@ function v5Chart(){
 }
 /* 十字線：直線＋橫線，價格軸浮出價格、時間軸浮出日期，圖例同步顯示那一根（TradingView 式）；只改幾個屬性，不重畫整張圖 */
 function v5XAt(sv,cxp,cyp){const R=_v5._r;if(!R)return;const r=sv.getBoundingClientRect();if(!r.width)return;
-  const px=(cxp-r.left)/r.width*R.W,py=(cyp-r.top)/r.height*450,i=Math.max(0,Math.min(R.N-1,Math.floor(px/(R.PX/R.N)))),x=R.cx(i);
-  const g=id=>document.getElementById(id);g('v5-cross').setAttribute('d',`M${x.toFixed(1)} 12V430`);
-  const inP=py>=12&&py<=252,inS=py>=338&&py<=430;g('v5-crossh').setAttribute('d',inP||inS?`M0 ${py.toFixed(1)}H${R.PX}`:'');
+  const px=(cxp-r.left)/r.width*R.W,py=(cyp-r.top)/r.height*R.Ht,i=Math.max(0,Math.min(R.N-1,Math.floor(px/(R.PX/R.N)))),x=R.cx(i);
+  const g=id=>document.getElementById(id);g('v5-cross').setAttribute('d',`M${x.toFixed(1)} 12V${R.Ht-20}`);
+  const inP=py>=12&&py<=252,inS=R.panes.some(([a,b])=>py>=a&&py<=b);g('v5-crossh').setAttribute('d',inP||inS?`M0 ${py.toFixed(1)}H${R.PX}`:'');
   const xp=g('v5-xp');if(inP){xp.setAttribute('visibility','visible');xp.firstChild.setAttribute('y',(py-8).toFixed(1));const t=xp.lastChild;t.setAttribute('y',(py+3.5).toFixed(1));t.textContent=R.pf(R.yinv(py));if(t.textContent.length*6.3>52)t.setAttribute('textLength','52');else t.removeAttribute('textLength');}else xp.setAttribute('visibility','hidden');
   /* 十字線的價格、日期標籤出現時，附近的最新價／壓力／支撐標籤和刻度先藏起來，絕不兩個價格疊在一起 */
   sv.querySelectorAll('#v5-g [data-ky]').forEach(el=>{el.style.visibility=inP&&Math.abs(+el.dataset.ky-py)<17?'hidden':'';});
   const dx0=Math.max(35,Math.min(R.PX-35,x));sv.querySelectorAll('#v5-g [data-kx]').forEach(el=>{el.style.visibility=Math.abs(+el.dataset.kx-dx0)<68?'hidden':'';});
   const xd=g('v5-xd'),dx=dx0;xd.setAttribute('visibility','visible');xd.firstChild.setAttribute('x',(dx-35).toFixed(1));const dt=xd.lastChild;dt.setAttribute('x',dx.toFixed(1));dt.textContent=R.dlab(R.bars[i].d);
-  if(R._hi!==i){R._hi=i;g('v5-ibx').innerHTML=R.ib(i);g('v5-ovl').innerHTML=R.legAt(i);g('v5-sl').innerHTML=R.slegAt(i);}}
+  if(R._hi!==i){R._hi=i;g('v5-ibx').innerHTML=R.ib(i);g('v5-ovl').innerHTML=R.legAt(i);R.slegAt(i);}}
 function v5XHide(){const R=_v5._r,g=id=>document.getElementById(id);if(!g('v5-cross'))return;
   document.querySelectorAll('#v5-g [data-ky],#v5-g [data-kx]').forEach(el=>{el.style.visibility='';});g('v5-cross').setAttribute('d','');g('v5-crossh').setAttribute('d','');
   g('v5-xp').setAttribute('visibility','hidden');g('v5-xd').setAttribute('visibility','hidden');
-  if(R&&R._hi!=null&&R._hi!==R.N-1){g('v5-ibx').innerHTML=R.ib(R.N-1);g('v5-ovl').innerHTML=R.legAt(R.N-1);g('v5-sl').innerHTML=R.slegAt(R.N-1);}if(R)R._hi=null;}
+  if(R&&R._hi!=null&&R._hi!==R.N-1){g('v5-ibx').innerHTML=R.ib(R.N-1);g('v5-ovl').innerHTML=R.legAt(R.N-1);R.slegAt(R.N-1);}if(R)R._hi=null;}
 /* 操作層只在建立圖表時掛一次；每次都從 _v5._r 讀目前畫面的根數與座標，不會用到舊的值 */
 function v5KlBind(sv,box){
   const hit=sv.querySelector('#v5-hit');let raf=0;const redraw=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;v5Chart();});};
@@ -8811,8 +8837,8 @@ function stRender(){
     ${row('漲跌配色','K 線、報價、漲跌家數、熱力圖、成交量柱一起換色。台股慣例是紅漲綠跌。',opt('漲跌配色',P.mp,[['tw','紅漲綠跌','台股慣例'],['intl','綠漲紅跌','海外慣例'],['acc','橘漲藍跌','色弱友善']],'UiPrefs.setMp'),sync)}
     ${prev}
     ${(()=>{const K=KlPrefs.get();return row('K 線均線','個股 K 線要畫哪幾條均線（可複選，至少一條）。120／240 日約等於半年線、年線。',`<div class="st-opts" role="group" aria-label="K 線均線">${KL_MA_ALL.map(n=>`<button type="button" class="st-opt${K.mas.includes(n)?' on':''}" aria-pressed="${K.mas.includes(n)}" onclick="stKlMa(${n})"><b>MA${n}</b></button>`).join('')}</div>`,sync)
-      +row('K 線預設副圖','打開個股時，K 線下方先顯示哪一種指標。看圖時隨時可以切換，切換後會記住。',`<div class="st-sort"><select aria-label="K 線預設副圖" onchange="stKl('sub',this.value)">${KL_SUBS.map(([v,l])=>`<option value="${v}"${K.sub===v?' selected':''}>${escH(l)}</option>`).join('')}</select></div>`,sync)
-      +row('K 線預設疊圖','主圖上預設疊加均線、EMA、布林通道、SAR，或不疊加。',opt('K 線預設疊圖',K.ov,[['ma','均線'],['ema','EMA'],['boll','布林'],['sar','SAR'],['none','無']],'stKlOv'),sync)
+      +row('K 線預設副圖',`打開個股時，K 線下方要顯示哪些指標（可複選，最多 ${KL_SUB_MAX} 個，依點選順序由上往下排）。看圖時也可以隨時新增、移除、上下移動，會記住。`,`<div class="st-opts" role="group" aria-label="K 線預設副圖">${KL_SUBS.map(([v,l])=>`<button type="button" class="st-opt${K.subs.includes(v)?' on':''}" aria-pressed="${K.subs.includes(v)}" onclick="stKlSub('${v}')"><b>${escH(l)}</b></button>`).join('')}</div>`,sync)
+      +row('K 線預設疊圖','主圖上預設疊加哪些指標（可複選，也可以都不選）：均線、EMA、布林通道、SAR。',`<div class="st-opts" role="group" aria-label="K 線預設疊圖">${KL_OVS.map(([v,l])=>`<button type="button" class="st-opt${K.ovs.includes(v)?' on':''}" aria-pressed="${K.ovs.includes(v)}" onclick="stKlOv('${v}')"><b>${escH(l)}</b></button>`).join('')}</div>`,sync)
       +row('K 線價格座標','一般座標看價差；對數座標看漲跌比例，拉長到 3 年、5 年時比較不失真。',opt('K 線價格座標',K.log?'log':'lin',[['lin','一般'],['log','對數']],'stKlLog'),sync);})()}
     ${row('行情更新閃動','報價更新時，該格底色短暫閃一下。覺得干擾可以關掉（系統設定「減少動態效果」時本來就不會閃）。',opt('行情更新閃動',P.qflash,[['on','開啟'],['off','關閉']],'UiPrefs.setQflash'),local)}
   </section>
@@ -8829,7 +8855,7 @@ function stRender(){
     <p class="st-note">永久刪除帳號，以及自選股、分組、到價提醒、個人設定、站內通知、問題回報、登入與同意紀錄，刪除後無法復原。詳見<a href="/privacy" target="_blank" rel="noopener">隱私說明</a>。</p>
     <div class="st-del"><input id="st-del-in" aria-label="輸入「刪除」兩個字確認" placeholder="輸入「刪除」兩個字確認" autocomplete="off"><button type="button" class="btn" onclick="stDelAcct()">永久刪除帳號</button></div>
     <p id="st-del-msg" class="st-note" role="status" aria-live="polite"></p></section>`:''}
-  <div class="st-foot"><button type="button" class="btn" onclick="UiPrefs.reset();KlPrefs.set(Object.assign({},KlPrefs.DEF,{mas:KlPrefs.DEF.mas.slice()}));stRender();try{toast('已恢復預設：紅漲綠跌、淺色、自動版型、舒適密度、行情閃動開啟、自選股報價／代號排序、K 線 MA5／20／60＋MACD')}catch(e){}">恢復全部預設</button>
+  <div class="st-foot"><button type="button" class="btn" onclick="UiPrefs.reset();KlPrefs.set(Object.assign({},KlPrefs.DEF,{mas:KlPrefs.DEF.mas.slice()}));stRender();try{toast('已恢復預設：紅漲綠跌、淺色、自動版型、舒適密度、行情閃動開啟、自選股報價／代號排序、K 線 MA5／20／60＋成交量、MACD 副圖')}catch(e){}">恢復全部預設</button>
     <span class="st-note">這些設定只改變你自己的畫面，不會影響任何訊號、評分、風控、推播或掃描結果。</span></div>
   </div>`;
 }
@@ -8842,7 +8868,8 @@ async function stDelAcct(){const i=document.getElementById('st-del-in'),m=docume
     try{clearPrivateState();}catch(e){}m.textContent='帳號與所有站內資料已刪除，即將回到首頁。';setTimeout(()=>{location.href='/';},1500);
   }catch(e){m.textContent='連線失敗，帳號尚未刪除，請稍後再試。';}}
 function stKl(k,v){const p=KlPrefs.get();p[k]=v;KlPrefs.set(p);stRender();}
-function stKlOv(v){stKl('ov',v);}
+function stKlOv(v){const p=KlPrefs.get(),i=p.ovs.indexOf(v);if(i>=0)p.ovs.splice(i,1);else p.ovs.push(v);p.ovs=KL_OVS.map(x=>x[0]).filter(x=>p.ovs.includes(x));KlPrefs.set(p);stRender();}
+function stKlSub(v){const p=KlPrefs.get(),i=p.subs.indexOf(v);if(i>=0)p.subs.splice(i,1);else{if(p.subs.length>=KL_SUB_MAX){try{toast(`副圖最多 ${KL_SUB_MAX} 個，請先取消一個`)}catch(e){}return;}p.subs.push(v);}KlPrefs.set(p);stRender();}
 function stKlLog(v){stKl('log',v==='log');}
 function stKlMa(n){const p=KlPrefs.get(),i=p.mas.indexOf(n);if(i>=0){if(p.mas.length<=1){try{toast('至少保留一條均線')}catch(e){}return;}p.mas.splice(i,1);}else p.mas.push(n);p.mas.sort((a,b)=>a-b);KlPrefs.set(p);stRender();}
 function stDir(v){UiPrefs.setWlSort(UiPrefs.get().wlSort,+v===-1?-1:1);}
