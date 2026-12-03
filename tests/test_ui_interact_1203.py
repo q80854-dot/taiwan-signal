@@ -102,3 +102,26 @@ def test_member_position_calculator_uses_own_capital():
     assert "function s8Cap()" in HTML and "function s8CapSet(v)" in HTML and "function s8RiskPct()" in HTML
     assert "Math.min(Math.floor(myCap*myPct/100/rps),Math.floor(myCap/px))" in HTML
     assert "輸入你的資金即可試算股數" in HTML
+
+
+def test_notification_counts_share_one_source():
+    """總覽通知卡、鈴鐺、通知中心用同一份清單與同一個已讀基準；到價提醒選單也列出已設定的提醒。"""
+    assert "/api/my/notifications?limit=5'" not in HTML
+    assert "if(!_eventsOk)await loadEvents();" in HTML
+    assert "_events=evDedupe(d.events||[]);_eventsOk=true;" in HTML
+    assert "則未讀通知`,'events']" in HTML
+    assert "已設定的提醒（${al.length}）" in HTML and "await this.refresh(true)" in HTML
+
+
+def test_performance_numbers_consistent_for_members():
+    assert "function x9Sgn(t)" in HTML and "win:t=>x9Sgn(t)>0,loss:t=>x9Sgn(t)<0" in HTML
+    assert "筆出場 · 勝 ${rw} 敗" not in HTML
+    assert "v5F((w.total||0)+(w.pending||0),0),`已結案 ${w.total||0} · 追蹤中 ${w.pending||0}`" in HTML
+    assert "不具統計代表性" in HTML and "ks+smp+eqC" in HTML
+    assert "e0=(((pf.equity_curve||[]).find(" in HTML
+    assert "'最新 8 筆'" not in HTML
+
+
+def test_member_help_text_hides_owner_only_pages():
+    assert '<span class="o-lk own-only" onclick="go(\'backtest\')">回測細節 →</span>' in HTML
+    assert '<span class="own-only" style="font-size:11px">參數版本' in HTML
