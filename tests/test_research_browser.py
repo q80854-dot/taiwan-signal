@@ -198,7 +198,7 @@ const { chromium } = require('playwright');
     _v3Hist = { ok: true, source: 'TWSE', series: s3, missing_months: [] }; _v3Rng = 1;
     v3DrawChart(); r.lab3 = document.getElementById('v3c-range-chg').textContent;
     // 第四組：最後一筆 11-30、API 回報 12 月整月缺：來源說明仍要列出 2026-12（Codex 第 7 輪）
-    _v3Hist = { ok: true, source: 'TWSE', series: series.filter(p => p.d <= '2026-11-30'), missing_months: ['2026-12'] }; _v3Rng = 1;
+    _v3Hist = { ok: true, source: 'TWSE', series: series.filter(p => p.d <= '2026-11-30'), missing_months: ['2026-12', '2026-09'] }; _v3Rng = 1;
     v3DrawChart(); r.src4 = document.getElementById('v3c-src').textContent;
     w.remove();
     return r;
@@ -223,4 +223,4 @@ def test_index_chart_axis_by_date_with_gaps(server):
     assert "4月缺資料" in o["gapLab"] and "2025-12、2026-04" in o["src"], o
     assert "2026/12/01 起（區間起點缺資料）" in o["lab2"], o
     assert "近 1 個月" in o["lab3"] and "缺資料" not in o["lab3"], o
-    assert "2026-12" in o["src4"], o
+    assert "2026-09、2026-12" in o["src4"], o   # 區間外的缺月也列出（第 8 輪）

@@ -1347,8 +1347,10 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
             out.append(s)
             continue
         price, prev, vol = q[0], q[1], q[2]
-        if not price and vol is None and (s.get("quote_date") or "") >= today and not _ref and s.get("change_pct") is not None:
-            # 快照這一筆缺價又缺量（MIS 的 None＝未知），底表已有今天的成交：不能據此判為「今日無成交」，保留底表（Codex 第 7 輪）
+        if (not price and vol is None and (s.get("quote_date") or "") >= today and not _ref
+                and not s.get("no_trade_date") and s.get("close")):
+            # 快照這一筆缺價又缺量（MIS 的 None＝未知），底表已有今天的有效成交價：不能據此判為「今日無成交」，保留底表
+            # （Codex 第 7 輪；第 8 輪：底表缺昨收時漲跌幅是 None，改以有效成交價判斷）
             out.append(s)
             continue
         if not price and (vol or 0) > 0:

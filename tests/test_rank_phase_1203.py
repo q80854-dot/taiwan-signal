@@ -377,3 +377,7 @@ def test_snapshot_missing_price_and_volume_keeps_traded_base(monkeypatch):
     monkeypatch.setattr(su, "time", types.SimpleNamespace(time=lambda: ts(13, 40)))
     r = su.build_live_universe()[0]
     assert r["close"] == 500.0 and r["volume_lots"] == 800 and not r.get("no_trade_today")
+    # 第 8 輪：MIS 底表缺昨收（漲跌幅 None）但有成交價，仍要保留底表
+    base[0]["change_pct"] = None
+    r = su.build_live_universe()[0]
+    assert r["close"] == 500.0 and r["volume_lots"] == 800 and not r.get("no_trade_today")
