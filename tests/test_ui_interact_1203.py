@@ -95,3 +95,10 @@ def test_watchlist_waits_for_identity_and_wording_neutral():
     for bad in ("建議股數<", "操作建議</div>", "可小量試探", "${safe(s.action)}"):
         assert bad not in HTML, bad
     assert "富果 Fugle 即時報價（備援 Yahoo）" not in HTML and "證交所 MIS 盤中即時成交（備援：富果 Fugle）" in HTML
+
+
+def test_member_position_calculator_uses_own_capital():
+    """會員看不到系統本金：部位計算改為自行輸入資金試算（只存本機），沒輸入顯示 —，不顯示 0 股。"""
+    assert "function s8Cap()" in HTML and "function s8CapSet(v)" in HTML and "function s8RiskPct()" in HTML
+    assert "Math.min(Math.floor(myCap*myPct/100/rps),Math.floor(myCap/px))" in HTML
+    assert "輸入你的資金即可試算股數" in HTML

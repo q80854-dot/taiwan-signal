@@ -5555,6 +5555,14 @@ function s8Pub(s){
   const parts=[t&&('<b>'+v5E(t)+'</b>'),tg].filter(Boolean);
   return parts.length?parts.join(' · ')+' · ':'';
 }
+/* 部位計算（會員自行輸入資金；只存在這台裝置，不送伺服器） */
+function s8Cap(){try{const v=+(localStorage.getItem('s8Cap')||'');return v>0&&v<1e12?v:null;}catch(e){return null;}}
+function s8CapSet(v){const n=+String(v||'').replace(/[,\s]/g,'');try{if(n>0&&n<1e12)localStorage.setItem('s8Cap',String(Math.round(n)));else localStorage.removeItem('s8Cap');}catch(e){}try{s8Draw();}catch(e){}}
+var _s8Risk={pct:null,st:0};
+function s8RiskPct(){
+  if(_s8Risk.st===0){_s8Risk.st=1;fetch('/api/public/summary',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{const v=j&&j.risk?+j.risk.per_trade_pct:NaN;_s8Risk.pct=v>0?v:null;_s8Risk.st=2;if(_s8Risk.pct!=null){try{s8Draw();}catch(e){}}}).catch(()=>{_s8Risk.st=0;});}
+  return _s8Risk.pct;
+}
 function s8Draw(){
   const bar=document.getElementById('s8-bar'),el=document.getElementById('s8-body');if(!el||!_x8.s)return;
   const {st,sg,pf}=_x8.s,act=(st&&st.active_signals)||[],t=x7Today();
@@ -5606,19 +5614,24 @@ function s8Draw(){
     const cm=(Array.isArray(s.conditions_met)?s.conditions_met:[]),cf=(Array.isArray(s.conditions_fail)?s.conditions_fail:[]);
     const conds=cm.length||cf.length?`<div><div class="o-lbl" style="margin-bottom:8px">觸發條件 · ${cm.length} / ${cm.length+cf.length} 通過</div><div class="s8-cg">${cm.map(c=>`<div class="s8-cond"><span class="m">✓</span><span><b>${v5E(c)}</b></span></div>`).join('')}${cf.map(c=>`<div class="s8-cond"><span class="m no">✕</span><span><b>${v5E(c)}</b></span></div>`).join('')}</div></div>`:'';
     const chase=s.chase_level==='high'?`<div class="s8-note"><span>◆</span><div><b>追高風險高</b>：離 20 日線 ${v5F(s.ext_atr,1)} ATR，建議分批或等回檔進場。</div></div>`:'';
-    main=`<section class="o-card o-c8"><div class="o-ch"><div style="display:flex;align-items:center;gap:12px">${v4oAv(s.name,0).replace('o-av','o-av s8-av44')}<div><h2 style="font-size:17px">${v5E(s.name)} <span class="o-mono" style="font-size:13px;color:var(--t3);font-weight:500">${v5E(code)} · ${v5E(s.sector||'')}</span></h2><span class="o-mt">${s8Pub(s)}觸發 ${v5E(toTaipeiStr(s.generated_at)||'')}${s.expire_days?' · 有效 '+s.expire_days+' 個交易日':''}</span></div></div><div class="o-row" style="gap:8px"><span class="o-tag solid-${buy?'up':'dn'}">${buy?'多方':'空方'} · 評分 ${v5E(s.score)}</span><span class="o-lk" onclick="goToInstrument('${jsA(v5E(code))}')">個股研究 →</span></div></div>
-      <div class="o-cb" style="display:flex;flex-direction:column;gap:16px">${tabs}<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="o-big">${v5F(s.current_price)}</span>${v4oTag(s.change_pct)}<span style="font-size:12px;color:var(--t3)">量比 ${v5F(s.vol_ratio,1)}x · RSI ${v5F(s.rsi_value,0)} · ADX ${v5F(s.adx_value,0)}${s.weekly_bias?' · 週線 '+v5E(s.weekly_bias):''}</span></div>
+    main=`<section class="o-card o-c8"><div class="o-ch"><div style="display:flex;align-items:center;gap:12px">${v4oAv(s.name,0).replace('o-av','o-av s8-av44')}<div><h2 style="font-size:17px">${v5E(s.name)} <span class="o-mono" style="font-size:13px;color:var(--t3);font-weight:500">${v5E(code)}${s.sector?' · '+v5E(s.sector):''}</span></h2><span class="o-mt">${s8Pub(s)}觸發 ${v5E(toTaipeiStr(s.generated_at)||'')}${s.expire_days?' · 有效 '+s.expire_days+' 個交易日':''}</span></div></div><div class="o-row" style="gap:8px"><span class="o-tag solid-${buy?'up':'dn'}">${buy?'多方':'空方'} · 評分 ${v5E(s.score)}</span><span class="o-lk" onclick="goToInstrument('${jsA(v5E(code))}')">個股研究 →</span></div></div>
+      <div class="o-cb" style="display:flex;flex-direction:column;gap:16px">${tabs}<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="o-big">${v5F(s.current_price)}</span>${v4oTag(s.change_pct)}<span style="font-size:12px;color:var(--t3)">${[s.vol_ratio!=null?'量比 '+v5F(s.vol_ratio,1)+'x':'',s.rsi_value!=null?'RSI '+v5F(s.rsi_value,0):'',s.adx_value!=null?'ADX '+v5F(s.adx_value,0):'',s.weekly_bias?'週線 '+v5E(s.weekly_bias):''].filter(Boolean).join(' · ')}</span></div>
       ${s8K(s,_x8.inst[code])}${conds}${chase}${s.reason_brief?`<div class="s8-note" style="background:var(--s2);color:var(--t2)"><span>i</span><div>${v5E(s.reason_brief)}</div></div>`:''}${s8ExpBlock(s,code)}</div></section>`;
     // ★ 2026-11-06 單位修正：/api/state 的 active 訊號有 suggested_shares（股數，優先用）；
     // /api/signals 的歷史訊號無，且其 suggested_lots 欄位實際存的是「股數」（非張數），故 fallback
     // 直接當股數，不可再 ×1000（原本 ×1000 會把歷史卡建議股數放大 1000 倍）。
-    const sh=s.suggested_shares||(s.suggested_lots||0),bal=s.risk_twd&&s.risk_pct?s.risk_twd/(s.risk_pct/100):null,px=+s.current_price,stp=+s.stop_loss,rps=Math.abs(px-stp),inv=px*sh;
+    /* 第一眼審查 #12：會員看不到系統本金與股數（隱私），原本整塊顯示 0。改成「輸入你的資金即可試算」：
+       股數＝⌊你的資金 × 單筆風險% ÷ 每股風險⌋（且投入金額不超過資金），單筆風險% 讀系統公開設定；資金只存在這台裝置。沒輸入就顯示 —，不寫 0。 */
+    const sysBal=s.risk_twd&&s.risk_pct?s.risk_twd/(s.risk_pct/100):null,mineCalc=!sysBal,px=+s.current_price,stp=+s.stop_loss,rps=Math.abs(px-stp);
+    const myCap=mineCalc?s8Cap():null,myPct=mineCalc?s8RiskPct():null;
+    const bal=mineCalc?myCap:sysBal;
+    const sh=mineCalc?(myCap&&myPct&&rps>0&&px>0?Math.min(Math.floor(myCap*myPct/100/rps),Math.floor(myCap/px)):null):(s.suggested_shares||(s.suggested_lots||0)),inv=sh!=null?px*sh:null;
     const g=tp=>tp?Math.abs(tp-px)*sh:null,rr=tp=>tp&&rps?Math.abs(tp-px)/rps:null;
     const fld=(k,v,c)=>`<div class="b7-fld"><span>${k}</span><b${c?` class="${c}"`:''}>${v}</b></div>`,out=(k,v,c,t)=>`<div class="s8-out"${t?` title="${t}"`:''}><span>${k}</span><b${c?` style="color:${c}"`:''}>${v}</b></div>`;
     calc=`<section class="o-card o-dark o-c4"><div class="o-ch"><div><h2>部位計算</h2><span class="o-mt">依系統風險設定計算</span></div></div><div class="o-cb" style="display:flex;flex-direction:column;gap:14px">
-      <div style="display:flex;flex-direction:column;gap:6px">${fld('帳戶資金',bal?v5F(bal,0):'—')}${fld('本筆風險（實算）',s.risk_pct!=null?v5F(s.risk_pct,1)+'% · '+v5F(s.risk_twd,0):'—')}${fld('進場價（收盤）',v5F(px))}${fld('停損價',v5F(stp),'')}</div>
-      <div style="padding:16px;border-radius:14px;background:#fff;color:#111113"><div class="o-lbl">規則試算股數</div><div style="display:flex;align-items:baseline;gap:6px"><span style="font:500 40px/44px var(--sans);letter-spacing:-.03em">${v5F(sh,0)}</span><span style="font-size:14px;color:#6b6c74">股${sh&&sh<1000?'（零股）':s.suggested_lots?'（'+v5F(s.suggested_lots,1)+' 張）':''}</span></div><div style="font-size:12px;color:#6b6c74;margin-top:2px">每股風險 ${v5F(rps)} × ${v5F(sh,0)} ＝ ${v5F(rps*sh,0)}</div></div>
-      <div>${out('投入金額',v5F(inv,0)+(bal?' · 占 '+v5FP(inv/bal*100,0):''))}${out('停損估損（進場→停損）',(rps*sh>0?'−':'')+v5F(rps*sh,0)+(bal?' · '+v5FP(rps*sh/bal*100,2):''),'var(--down)','按停損價估算：進場價−停損價×股數，未含手續費/稅與跳空；實際跳空時可能超過')}${s.tp1?out('目標 1　'+v5F(s.tp1),'+'+v5F(g(s.tp1),0)+' · 風報比 1 : '+v5F(rr(s.tp1),1),'#ff7a74'):''}${s.tp2?out('目標 2　'+v5F(s.tp2),'+'+v5F(g(s.tp2),0)+' · 風報比 1 : '+v5F(rr(s.tp2),1),'#ff7a74'):''}${s.roundtrip_cost?out('來回手續費＋稅',v5F(s.roundtrip_cost,0)):''}</div>
+      <div style="display:flex;flex-direction:column;gap:6px">${mineCalc?`<label class="b7-fld" style="align-items:center"><span>你的資金（元）</span><input id="s8-cap" inputmode="numeric" autocomplete="off" placeholder="輸入即可試算" value="${myCap?myCap:''}" onchange="s8CapSet(this.value)" onkeydown="if(event.key==='Enter')s8CapSet(this.value)" style="width:130px;text-align:right;background:transparent;border:1px solid rgba(255,255,255,.3);border-radius:8px;color:inherit;padding:4px 8px;font:inherit"></label>${fld('單筆風險上限',myPct!=null?v5F(myPct,1)+'% 資金':'—')}`:`${fld('帳戶資金',bal?v5F(bal,0):'—')}${fld('本筆風險（實算）',s.risk_pct!=null?v5F(s.risk_pct,1)+'% · '+v5F(s.risk_twd,0):'—')}`}${fld('進場價（收盤）',v5F(px))}${fld('停損價',v5F(stp),'')}</div>
+      <div style="padding:16px;border-radius:14px;background:#fff;color:#111113"><div class="o-lbl">規則試算股數</div><div style="display:flex;align-items:baseline;gap:6px"><span style="font:500 40px/44px var(--sans);letter-spacing:-.03em">${sh!=null?v5F(sh,0):'—'}</span><span style="font-size:14px;color:#6b6c74">${sh!=null?'股'+(sh&&sh<1000?'（零股）':(!mineCalc&&s.suggested_lots)?'（'+v5F(s.suggested_lots,1)+' 張）':''):''}</span></div><div style="font-size:12px;color:#6b6c74;margin-top:2px">${sh!=null?`每股風險 ${v5F(rps)} × ${v5F(sh,0)} ＝ ${v5F(rps*sh,0)}`:'輸入你的資金即可試算股數（每股風險 '+v5F(rps)+'）'}</div></div>
+      <div>${out('投入金額',sh!=null?v5F(inv,0)+(bal?' · 占 '+v5FP(inv/bal*100,0):''):'—')}${out('停損估損（進場→停損）',sh!=null?(rps*sh>0?'−':'')+v5F(rps*sh,0)+(bal?' · '+v5FP(rps*sh/bal*100,2):''):'—','var(--down)','按停損價估算：進場價−停損價×股數，未含手續費/稅與跳空；實際跳空時可能超過')}${s.tp1?out('目標 1　'+v5F(s.tp1),(sh!=null?'+'+v5F(g(s.tp1),0)+' · ':'')+'風報比 1 : '+v5F(rr(s.tp1),1),'#ff7a74'):''}${s.tp2?out('目標 2　'+v5F(s.tp2),(sh!=null?'+'+v5F(g(s.tp2),0)+' · ':'')+'風報比 1 : '+v5F(rr(s.tp2),1),'#ff7a74'):''}${s.roundtrip_cost?out('來回手續費＋稅',v5F(s.roundtrip_cost,0)):''}</div>
       <div class="o-lbl" style="color:#a1a1a8">訊號收盤後才產生，最早只能下一個交易日開盤成交，開盤跳空時實際風報比會不同。</div>
       <div style="display:flex;gap:8px;align-items:center"><button class="btn lg" style="flex:1;background:#fff;color:#111113;border-color:#fff" onclick="goToInstrument('${jsA(v5E(code))}')">看個股研究</button><span class="s8-star">${wlStar(s.ticker)}</span></div></div></section>`;}
   // 2026-10-28：「接近觸發」名單沒有資料來源，移除該卡
@@ -7545,7 +7558,7 @@ function renderWatchlistPage(){
     if(live){
       return `<div class="sig-card ${live.direction==='buy'?'':'sell'}">
         <div class="sig-head">
-          <div><span class="sig-name">${live.name}（${live.code}）</span><span class="sig-badge ${live.direction}">${live.direction==='buy'?'做多':'做空'}</span>${wlStar(w.ticker)}</div>
+          <div><span class="sig-name">${safe(live.name)}${live.code?'（'+safe(live.code)+'）':''}</span><span class="sig-badge ${live.direction}">${live.direction==='buy'?'做多':'做空'}</span>${wlStar(w.ticker)}</div>
           <div class="sig-score" style="color:${live.score>=85?'var(--up)':live.score>=75?'var(--warn)':'var(--t3)'}">${live.score||0}</div>
         </div>
         <div class="sig-grid">
