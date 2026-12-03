@@ -583,7 +583,13 @@ def _append_index_series(store, snap):
             pts[-1][1] = v["price"]
         else:
             pts.append([t, v["price"]])
-        cur["prev"][k] = v.get("prev_close")
+        _pc = v.get("prev_close")
+        # 2026-12-03 外行人首測 #18：曾出現加權指數「昨收 310.92」（櫃買指數的量級）。台股單日漲跌上限 10%，
+        # 昨收與現價差超過 11% 視為錯置，不記（前端改用官方日線昨收）。
+        if isinstance(_pc, (int, float)) and _pc > 0 and abs(v["price"] / _pc - 1) <= 0.11:
+            cur["prev"][k] = _pc
+        else:
+            cur["prev"].pop(k, None)
     if cur["series"]:
         store.set_meta("index_intraday", cur)
 

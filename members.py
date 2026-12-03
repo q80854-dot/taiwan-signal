@@ -1661,9 +1661,22 @@ def my_alerts_set():
     s = next((x for x in build_full_universe() if x.get("code") == code), None)
     if not s:
         return jsonify({"error": "查無此股票代號"}), 404
+    # 2026-12-03 外行人首測 #25：原本接受「漲到 999999／跌到 1」。以現價為基準擋掉明顯打錯的價位
+    # （離現價 3 倍以上），以及上漲提醒價低於下跌提醒價。
+    def _f(v):
+        try:
+            x = float(v)
+            return x if x > 0 else None
+        except (TypeError, ValueError):
+            return None
+    _t, _s, _px = _f(j.get("target")), _f(j.get("stop")), _f(s.get("close"))
+    if _t is not None and _s is not None and _t <= _s:
+        return jsonify({"error": "上漲提醒價要高於下跌提醒價"}), 400
+    if _px and ((_t is not None and _t > _px * 3) or (_s is not None and _s < _px / 3)):
+        return jsonify({"error": f"價格離目前股價（{_px:g}）太遠，請確認是否輸入錯誤"}), 400
     r = set_alert(request.member["sub"], code, s.get("name", ""), s.get("market", ""), j.get("target"), j.get("stop"))
     if r == "need_price":
-        return jsonify({"error": "請至少輸入目標價或停損價"}), 400
+        return jsonify({"error": "請至少填一個提醒價"}), 400
     if r == "full":
         return jsonify({"error": f"最多設定 {MAX_ALERTS} 檔提醒"}), 400
     return jsonify({"ok": True, "alerts": alerts_of(request.member["sub"])})

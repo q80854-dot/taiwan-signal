@@ -3042,7 +3042,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
       <span class="mkt-pill" id="mkt-pill"><i></i><span id="mkt-txt">—</span></span>
       <span id="tw-time" style="font-size:11.5px;color:var(--t3);font-variant-numeric:tabular-nums"></span>
       <button class="srch-btn" onclick="mSearch()" aria-label="搜尋股票"><svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/></svg></button>
-      <div class="acct" id="mnotif" hidden style="position:relative"><button class="bell" onclick="MyNotif.toggle(event)" title="我的到價提醒" aria-label="我的到價提醒" style="background:none;border:none;padding:0"><svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="M12 10v3l2 2"/><path d="M5 4 3 6"/><path d="m19 4 2 2"/></svg><span class="cnt" id="mnotif-cnt" hidden>0</span></button><div class="acct-menu" id="mnotif-menu" role="menu"></div></div>
+      <div class="acct" id="mnotif" hidden style="position:relative"><button class="bell" onclick="MyNotif.toggle(event)" title="到價提醒" aria-label="到價提醒" style="background:none;border:none;padding:0"><svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="M12 10v3l2 2"/><path d="M5 4 3 6"/><path d="m19 4 2 2"/></svg><span class="cnt" id="mnotif-cnt" hidden>0</span></button><div class="acct-menu" id="mnotif-menu" role="menu"></div></div>
       <button type="button" class="bell" onclick="go('events')" title="系統／訊號通知" aria-label="系統／訊號通知"><svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span class="cnt" id="bell-cnt">0</span></button>
       <div class="acct" id="acct" hidden><button class="acct-btn" id="acct-btn" onclick="acctToggle(event)" aria-haspopup="menu" aria-expanded="false" aria-label="帳號選單">我</button><div class="acct-menu" id="acct-menu" role="menu"></div></div>
       <button class="btn" id="login-btn" onclick="memberBtn()" hidden>Google 登入</button>
@@ -3056,9 +3056,9 @@ html[data-theme] .top-r>*{flex-shrink:0}
       <button class="amx" onclick="mwAlertClose()" aria-label="關閉">×</button>
       <h3 id="am-title">到價提醒</h3>
       <p class="am-cur" id="am-cur"></p>
-      <p class="hint">設定後，盤中到價會在右上角「我的提醒」🔔 通知你（同方向每天最多一次）。兩個都可只填一個。</p>
-      <div class="fld"><label>目標價（漲到這個價位提醒）</label><input id="am-target" type="number" inputmode="decimal" step="any" min="0" placeholder="例如 1050"></div>
-      <div class="fld"><label>停損價（跌到這個價位提醒）</label><input id="am-stop" type="number" inputmode="decimal" step="any" min="0" placeholder="例如 960"></div>
+      <p class="hint">設定後，盤中股價漲到或跌到你設的價位，右上角鬧鐘圖示「到價提醒」會通知你（同方向每天最多一次）。可以只填其中一個。</p>
+      <div class="fld"><label for="am-target">上漲提醒價（漲到此價提醒）</label><input id="am-target" type="number" inputmode="decimal" step="any" min="0" placeholder=""></div>
+      <div class="fld"><label for="am-stop">下跌提醒價（跌到此價提醒）</label><input id="am-stop" type="number" inputmode="decimal" step="any" min="0" placeholder=""></div>
       <div class="act">
         <button class="btn" id="am-del" onclick="mwAlertDelete()" style="display:none">移除提醒</button>
         <button class="btn" onclick="mwAlertClose()">取消</button>
@@ -3205,7 +3205,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
         <div class="o-tabs wlx-ftabs" id="wlx-ft"><button class="tab on" data-f="news" onclick="wlxFeedTab('news')">公告</button><button class="tab" data-f="sig" onclick="wlxFeedTab('sig')">訊號</button><button class="tab" data-f="alert" onclick="wlxFeedTab('alert')">提醒</button></div>
         <div id="wlx-p-news"></div>
         <div id="wlx-p-sig" hidden></div>
-        <div id="wlx-p-alert" hidden><div id="my-alerts-card"></div><div class="o-lbl" id="wlx-alert-hint" style="padding:8px 0">在清單任一檔按 🔔 就能設定目標價／停損價，盤中到價時站內通知。</div></div>
+        <div id="wlx-p-alert" hidden><div id="my-alerts-card"></div><div class="o-lbl" id="wlx-alert-hint" style="padding:8px 0">在清單任一檔按「到價提醒」就能設定上漲／下跌提醒價，盤中到價時站內通知。</div></div>
       </section></aside>
     </div>
     </div>
@@ -3233,7 +3233,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
       <div class="kpi"><div class="kpi-label">勝率</div><div class="kpi-val" id="p-wr">—%</div><div class="kpi-sub" id="p-wr-sub">—</div></div>
       <div class="kpi"><div class="kpi-label">總損益</div><div class="kpi-val" id="p-pnl">—</div><div class="kpi-sub">TWD</div></div>
       <div class="kpi"><div class="kpi-label">最大回撤</div><div class="kpi-val" id="p-dd">—%</div></div>
-      <div class="kpi"><div class="kpi-label">Sharpe</div><div class="kpi-val" id="p-sharpe">—</div></div>
+      <div class="kpi"><div class="kpi-label">夏普值</div><div class="kpi-val" id="p-sharpe">—</div></div>
     </div>
     <div class="sec-label" style="margin-top:24px"><div class="bar"></div><div class="tx">績效明細</div></div>
     <div class="grid2">
@@ -3304,7 +3304,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
   <div class="page" id="page-news">
     <div class="pad">
     <div class="note-box" style="border-left-color:var(--alert);margin-bottom:16px" id="news-source-note">資料來源：TWSE OpenAPI（上市公司重大訊息公告）· 載入中…</div>
-    <div class="panel card" style="margin-bottom:14px"><div class="panel-head"><div class="bar"></div><span class="panel-title">我的標的公告（我的自選股＋全站有效訊號，每 15 分鐘巡一次）</span></div><div class="panel-body" id="news-watch"><div class="empty">載入中…</div></div></div>
+    <div class="panel card" style="margin-bottom:14px"><div class="panel-head"><div class="bar"></div><span class="panel-title">我的標的公告（你的自選股＋目前有效的訊號，每 15 分鐘更新）</span></div><div class="panel-body" id="news-watch"><div class="empty">載入中…</div></div></div>
     <div class="panel card"><div class="panel-head"><div class="bar" style="background:var(--alert)"></div><span class="panel-title">重大訊息公告（風險關鍵字命中）</span></div>
       <div style="overflow-x:auto"><table class="tbl">
         <thead><tr><th>發言日期</th><th>股票</th><th>代號</th><th>公告主旨</th></tr></thead>
@@ -3673,7 +3673,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
           <p><b>3. 看懂一張訊號卡</b>左上是股票與評級（甲／乙／丙）；右上大數字是總分。中間依序是現價、進場區、停損、目標 1、目標 2。下方的「追高風險」與「基本面」是兩道額外提醒。</p>
           <p><b>4. 決定要不要追蹤</b>按星號加入「自選股」。訊號發出後系統會自動追蹤，到價停損或停利的結果會記在「持倉追蹤」；「持倉追蹤」看目前進行中的訊號。</p>
           <p><b>5. 想研究某一檔</b>按 <b>Ctrl+K</b>（手機點上方搜尋框）輸入代號或名稱，直接打開「個股研究」：K 線、指標、基本面、法人、歷史訊號都在同一頁。</p>
-          <p><b>6. 設定自己的到價提醒</b>想被盯著某個價位？在「個股研究」頁或「自選股」每一檔按 <b>🔔</b>，填目標價／停損價（可只填一個）。盤中到價時，右上角你專屬的「<b>我的提醒</b>」🔔 會通知你（同方向每天最多一次）。所有提醒都列在「自選股」頁上方，可隨時編輯或刪除。</p>
+          <p><b>6. 設定自己的到價提醒</b>想被盯著某個價位？在「個股研究」頁或「自選股」每一檔按「<b>到價提醒</b>」，填上漲提醒價／下跌提醒價（可只填一個）。盤中到價時，右上角的鬧鐘圖示「<b>到價提醒</b>」會通知你（同方向每天最多一次）。所有提醒都列在「自選股」頁上方，可隨時編輯或刪除。</p>
           <p><b>7. 看市場熱度</b>「排行榜」有漲跌幅、成交值、成交量，以及產業熱度與法人買賣超。</p>
           <p><b>8. 檢驗系統是否可信</b>「績效分析」看實際追蹤的勝率與資金曲線；「資料更新狀態」看每項資料的日期與來源<span class="own-only">；「回測」可以用歷史資料檢驗規則；「資料稽核」會比對我們的數字與官方數字是否一致</span>。</p>
           <p style="color:var(--t3);font-size:12.5px">小技巧：右上角可切換深色／淺色與手機版／電腦版；所有可點的項目都能用鍵盤 Tab 選取、按 Enter 開啟。</p>
@@ -4374,6 +4374,16 @@ const _rsInflight={};
 function rsJson(u){const p=_rsInflight[u]||(_rsInflight[u]=(()=>{const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),125000);   // 比後端 gunicorn 逾時（120 秒）稍長：不讓原本會成功的慢查詢失敗；卡住時之後的呼叫能重新送出
     return fetch(u,{cache:'no-store',signal:ac.signal}).then(r=>r.json()).finally(()=>{clearTimeout(tm);delete _rsInflight[u];});})());
   return p.then(j=>typeof structuredClone==='function'?structuredClone(j):JSON.parse(JSON.stringify(j)));}   // 每個呼叫端各拿一份，彼此修改不互相影響
+/* 2026-12-03 外行人首測 #19：全站一律用西元年。官方／FinMind 的民國年期別（115Q3、115年第2季、115年、1151202、115/12/02）在顯示時換成西元 */
+function rocP(v){
+  if(v===undefined||v===null)return v;let s=String(v).trim(),m;
+  if((m=s.match(/^(\d{3})Q([1-4])$/)))return `${+m[1]+1911} Q${m[2]}`;
+  if((m=s.match(/^(\d{3})\s*年\s*第\s*([1-4])\s*季$/)))return `${+m[1]+1911} Q${m[2]}`;
+  if((m=s.match(/^(\d{3})\s*年(度)?$/)))return `${+m[1]+1911} 年`;
+  if((m=s.match(/^(\d{3})\s*年\s*(上|下)半年$/)))return `${+m[1]+1911} ${m[2]}半年`;
+  if((m=s.match(/^(\d{3})(\d{2})(\d{2})$/)))return `${+m[1]+1911}/${m[2]}/${m[3]}`;
+  if((m=s.match(/^(\d{3})\/(\d{2})\/(\d{2})(.*)$/)))return `${+m[1]+1911}/${m[2]}/${m[3]}${m[4]}`;
+  return s;}
 function fmtMinguoYM(v){
   if(v===undefined||v===null||v==='')return '—';
   const s=String(v);
@@ -4743,7 +4753,7 @@ function _ownershipHtml(d){
   <div class="hero-row" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">
     ${cards.map((c,i)=>`<div class="kpi"${i===0?' style="border-left:none"':''}><div class="kpi-label">${safe(c[0])}</div><div class="kpi-val" style="font-size:20px">${safe(c[1])}</div><div class="kpi-sub">${safe(c[2])}</div></div>`).join('')}
   </div>
-  <div style="font-size:11px;color:var(--t3);margin-top:6px">外資持股：${FH&&FH.market==='OTC'?'櫃買中心外資及陸資持股統計':FH&&FH.source==='finmind'?'證交所外資持股統計（經 FinMind 取得）':'證交所 MI_QFIIS'}。董監持股：證交所／櫃買中心內部人持股申報，董事＋獨立董事＋監察人本人持股加總 ÷ 已發行股數（每月）。大戶／散戶：集保股權分散表（每週；大戶＝≥400 張級距合計）。僅供研究參考，不構成投資建議。</div>`;
+  <div style="font-size:11px;color:var(--t3);margin-top:6px">外資持股：${FH&&FH.market==='OTC'?'櫃買中心外資及陸資持股統計':FH&&FH.source==='finmind'?'證交所外資持股統計（經 FinMind 取得）':'證交所外資持股統計'}。董監持股：證交所／櫃買中心內部人持股申報，董事＋獨立董事＋監察人本人持股加總 ÷ 已發行股數（每月）。大戶／散戶：集保股權分散表（每週；大戶＝≥400 張級距合計）。僅供研究參考，不構成投資建議。</div>`;
 }
 function _analystHtml(d){
   // 法人目標價與評等（Yahoo 分析師共識）。無覆蓋就整塊不顯示（不留空殼、不編造）。
@@ -5243,7 +5253,7 @@ function fmStockHtml(p){
     if(s.latest_year)sm.push(['最近配發年度',`${fmE(s.latest_year)}　現金 ${fmN(s.latest_cash,2)} 元${s.latest_stock?`　股票 ${fmN(s.latest_stock,2)} 元`:''}`]);
     if(s.avg_cash_recent!=null)sm.push([`近 ${s.avg_years} 年平均現金股利`,`${fmN(s.avg_cash_recent,2)} 元`]);
     if(sm.length)h+=fmKv(sm);
-    h+=fmTbl(['所屬期間','現金股利','股票股利','除息日','除權日'],dv.records.slice().reverse().map(x=>[fmE(x.period),fmN(x.cash,2),fmN(x.stock,2),fmE(x.ex_cash||'—'),fmE(x.ex_stock||'—')]));
+    h+=fmTbl(['所屬期間','現金股利','股票股利','除息日','除權日'],dv.records.slice().reverse().map(x=>[fmE(rocP(x.period)),fmN(x.cash,2),fmN(x.stock,2),fmE(x.ex_cash||'—'),fmE(x.ex_stock||'—')]));
   }else h+=fmMiss('股利');
   const nw=p.news;
   h+=fmSec('近期新聞');
@@ -5357,7 +5367,7 @@ function renderInstrument(d){
       <div class="kpi"><div class="kpi-label">成交量</div><div class="kpi-val">${safe(info.volume_lots)}</div><div class="kpi-sub">張</div></div>
     </div>`;
     if(_me&&_me.user){   // 登入會員：直接在個股頁設到價提醒（不必先加進自選股）
-      html+=`<div style="margin-top:10px"><button class="btn" onclick="mwAlertOpen('${safe(info.code)}','${escA(info.name||'')}',${info.close!=null?info.close:"''"})">🔔 設定到價提醒</button></div>`;
+      html+=`<div style="margin-top:10px"><button class="btn" onclick="mwAlertOpen('${safe(info.code)}','${escA(info.name||'')}',${info.close!=null?info.close:"''"})">設定到價提醒</button></div>`;
     }
     if(info.official&&info.quote_source){
       html+=`<div style="font-size:11px;color:var(--t3);margin-top:6px">價格、漲跌與成交量為 <b>${safe(info.quote_date)} ${safe(info.quote_time||'')}</b>（${safe(info.quote_source)}${info.live?'，盤中即時':'，當日收盤定案'}）。官方日行情目前停在 ${safe(info.official.quote_date)}，官方更新後自動改用官方數字。</div>`;
@@ -6007,7 +6017,11 @@ function r7Draw(){
   const cur=R?R.date:(_x7.rd||today);
   bar.innerHTML=`<div class="o-tabs">${[['premarket','盤前報告'],['postmarket','盤後報告']].map(([k,n])=>`<button class="tab${k===_x7.rk?' on':''}" onclick="r7Kind('${k}')">${n}</button>`).join('')}</div>
     <div class="r7-dts">${dates.slice(0,6).reverse().map(d=>`<button class="r7-dt${d.date===cur?' on':''}" onclick="r7Date('${d.date}')">${+d.date.slice(8)}<small>週${x7Wk(d.date)}</small></button>`).join('')}</div><span style="flex:1"></span>${R?`<span class="o-mt">${v5E((R.generated_at||'').slice(11,16))} 產出 · ${R.narrative_source==='ai'?'AI 撰寫':'規則產生'}</span>`:''}<button class="btn own-only" onclick="rpRebuild()">立即重新產生</button>`;
-  if(!R){el.innerHTML=`<section class="o-card o-c12"><div class="o-cb">${v5Empty(st===503?'每日報告需要登入':'這一天沒有報告',st===503?'本機未啟用會員登入，報告 API 不開放；正式站登入後可看。':v5E((rep&&rep.msg)||'盤前約每日 08:35、盤後約 21:35 自動產生。'))}</div></section>`;return;}
+  if(!R){   // 外行人首測 #30：標題講清楚是哪一天哪一份，內文說何時產生，並給「看最近一份」的出路
+    const kn=_x7.rk==='premarket'?'盤前':'盤後',lt=dates.find(d=>d.date!==cur);
+    const ttl=st===503?'每日報告需要登入':`${String(cur).slice(5).replace('-','/')} ${cur<today?'沒有'+kn+'報告':'的'+kn+'報告還沒有產生'}`;
+    const body=st===503?'本機未啟用會員登入，報告 API 不開放；正式站登入後可看。':(kn==='盤前'?'盤前報告約在每日 08:35 自動產生。':'盤後報告約在每日 21:35 自動產生。')+(lt?'':'目前還沒有其他日期的報告。');
+    el.innerHTML=`<section class="o-card o-c12"><div class="o-cb">${v5Empty(ttl,body)}${st!==503&&lt?`<div style="text-align:center;margin-top:10px"><button class="btn" onclick="r7Date('${jsA(v5E(lt.date))}')">看最近一份（${v5E(lt.date.slice(5).replace('-','/'))}）</button></div>`:''}</div></section>`;return;}
   const F=R.facts||{},sec=id=>(F.sections||[]).find(s=>s.id===id)||{items:[]},isToday=R.date===today,post=R.kind==='postmarket';
   // 台股休市日：新報告帶 tw_trading_day；舊報告用官方加權日 K 的交易日判斷（盤後報告日期不在交易日內且早於最新交易日＝休市）
   const HD=((L.hist||{}).series||[]).map(p=>p.d),hLast=HD[HD.length-1]||'';
@@ -6103,7 +6117,7 @@ function c10N(v,u){const n=Number(v);if(v==null||!isFinite(n))return '—';u=u||
   if(u.startsWith('%'))return v5FP(n,2);
   return (Number.isInteger(n)?v5F(n,0):v5F(n,2))+(u?' '+u:'');}
 function c11Src(){const ec=(_x7.c||{}).ec||{},src=ec.sources||{};
-  return `美國總經數據：${src.fmp?'FMP 財經日曆（含市場預測值）':src.fred?'FRED 聯準會經濟資料庫（提供前值與公布值；<b>市場預測值需設定 FMP 金鑰</b>，目前未提供）':'尚未設定資料來源'} · 期權結算依期交所規則推算 · FOMC 依聯準會公布日程 · 除權息、營收：證交所／櫃買中心`;}
+  return `美國總經數據：${src.fmp?'FMP 財經日曆（含市場預測值）':src.fred?'FRED 聯準會經濟資料庫（提供前值與公布值，不含市場預測值）':'暫不提供'} · 期權結算依期交所規則推算 · FOMC 依聯準會公布日程 · 除權息、營收：證交所／櫃買中心`;}
 function c7Set(k,v){_x7[k]=v;c7Draw();}
 function c7Cd(){
   const box=document.getElementById('c7-cd');if(!box||!_x7.cdE)return;
@@ -6139,13 +6153,13 @@ function c7Draw(){
   // 本週焦點
   const nxSet=all.find(e=>e.cat==='fut'&&e.cc==='TX'&&e.date>=t),nxCb=all.find(e=>e.cat==='cb'&&(e.date>t||(e.date===t&&(e.time||'')>hm)));
   const fk=(l,v,s2)=>`<div><span class="o-lbl">${l}</span><b>${v}</b><small>${s2||''}</small></div>`;
-  const focus=`<section class="o-card c9-focus" aria-label="本週焦點">${fk('本週事件',inWk.length+' 項',`${mon.slice(5).replace('-','/')} – ${sun.slice(5).replace('-','/')}`)}${fk('除權息',inWk.filter(e=>e.cat==='ex').length+' 檔',inWk.some(e=>e.cat==='ex'&&e.mine)?'含持倉／自選':'持倉／自選無')}${fk('下次台指期結算',nxSet?`${+nxSet.date.slice(5,7)}/${+nxSet.date.slice(8)}（${x7Wk(nxSet.date)}）`:'—',nxSet?(()=>{const n=Math.round((new Date(nxSet.date+'T00:00:00Z')-new Date(t+'T00:00:00Z'))/864e5);return n===0?'今天 13:30':`${n} 天後`;})():'')}${fk('下次央行決議',nxCb?`${+nxCb.date.slice(5,7)}/${+nxCb.date.slice(8)} ${v5E(nxCb.time||'')}`:'—',nxCb?v5E(nxCb.t):'')}</section>`;
+  const focus=`<section class="o-card c9-focus" aria-label="本週焦點">${fk('本週事件',inWk.length+' 項',`${mon.slice(5).replace('-','/')} – ${sun.slice(5).replace('-','/')}`)}${fk('除權息',inWk.filter(e=>e.cat==='ex').length+' 檔',inWk.some(e=>e.cat==='ex'&&e.mine)?'本週含你的持倉／自選':'本週無你的持倉／自選')}${fk('下次台指期結算',nxSet?`${+nxSet.date.slice(5,7)}/${+nxSet.date.slice(8)}（${x7Wk(nxSet.date)}）`:'—',nxSet?(()=>{const n=Math.round((new Date(nxSet.date+'T00:00:00Z')-new Date(t+'T00:00:00Z'))/864e5);return n===0?'今天 13:30':`${n} 天後`;})():'')}${fk('下次央行決議',nxCb?`${+nxCb.date.slice(5,7)}/${+nxCb.date.slice(8)} ${v5E(nxCb.time||'')}`:'—',nxCb?v5E(nxCb.t):'')}</section>`;
   main=focus+main;
   // 側欄
   const nx=all.find(e=>e.imp===3&&e.cat!=='ex'&&(e.date>t||(e.date===t&&(e.time||'')>hm)));_x7.cdE=nx;
   const cd=`<section class="o-card c10-cd"><div class="o-cb">${nx?`<div class="c10-cdh"><span>下一個重要事件</span><span class="o-cc">${v5E(nx.cc)}</span></div><div class="c10-cdt">${v5E(nx.t)}</div>${c11Why(nx.t)?`<div class="c11-why">${v5E(c11Why(nx.t))}</div>`:''}<div class="c7-cd" id="c7-cd"></div><div class="c10-cdf"><span>${v5E(nx.date.slice(5).replace('-','/'))}（${x7Wk(nx.date)}）${v5E(nx.time||'全日')}</span>${nx.p!=null?`<span>前值 ${c10N(nx.p,(/^(.*?)（/.exec(nx.u||'')||[0,nx.u||''])[1])}</span>`:''}</div>`:`<div class="c10-cdh"><span>下一個重要事件</span></div><div class="c10-cdt">近期沒有重要事件</div>`}</div></section>`;
   const mine=all.filter(e=>e.mine&&e.date>=t).slice(0,5);
-  const mC=v5Card('','與我相關',`自選 ${_x7.c.wl.size} 檔 · 訊號 ${(((_x7.c.s||{}).active_signals)||[]).length} 檔`,mine.length?mine.map(e=>`<div class="c7-rel"><span class="c7-db">${+e.date.slice(8)}<small>週${x7Wk(e.date)}</small></span><span style="min-width:0"><span style="display:block;font:500 13px/18px var(--sans)">${v5E(e.t)}</span><span style="display:block;font-size:12px;color:var(--t3)">${v5E(e.note||'')}</span></span><span class="o-tag">${e.cat==='ex'?'除權息':'事件'}</span></div>`).join(''):'<div class="o-lbl" style="padding:8px 0">近期沒有與自選股或訊號相關的事件</div>');
+  const mC=v5Card('','與我相關',`今天起 · 自選 ${_x7.c.wl.size} 檔 · 訊號 ${(((_x7.c.s||{}).active_signals)||[]).length} 檔`,mine.length?mine.map(e=>`<div class="c7-rel"><span class="c7-db">${+e.date.slice(8)}<small>週${x7Wk(e.date)}</small></span><span style="min-width:0"><span style="display:block;font:500 13px/18px var(--sans)">${v5E(e.t)}</span><span style="display:block;font-size:12px;color:var(--t3)">${v5E(e.note||'')}</span></span><span class="o-tag">${e.cat==='ex'?'除權息':'事件'}</span></div>`).join(''):'<div class="o-lbl" style="padding:8px 0">近期沒有與自選股或訊號相關的事件</div>');
   // ★ 2026-11-11 LIVE12：分子＝已公布本期家數(received_for_period/n_expected)、分母＝全市場總數(universe_total/n_total)。
   // 原本寫成 n_total/n_expected 顛倒，會顯示「1988/1849 已公布」這種 >100% 的錯誤。
   // 2026-12-02：rv 原本未定義（ReferenceError，日曆頁在此中斷、右側欄後面的卡片都不顯示）；資料在 /api/calendar 的 revenue
@@ -6156,7 +6170,7 @@ function c7Draw(){
   const w=(_x7.c.cal||{}).watch||{},wn=(w.disposal||[]).length,an=(w.attention||[]).length;
   const wC=v5Card('','處置與注意股',`處置 ${wn} · 注意 ${an}`,(w.disposal||[]).slice(0,5).map(x=>`<div class="o-row2" style="align-items:center"><span style="flex:1;font-size:13px">${v5E(x.name)} <span class="o-mono" style="color:var(--t3)">${v5E(x.code)}</span><span style="display:block;font-size:11px;color:var(--t3)">處置 ${c9Per(x.period)}</span></span>${x.mine?'<span class="o-tag warn">持倉</span>':''}</div>`).join('')||'<div class="o-lbl">—</div>');
   // 本月月曆：有事件的日子以分類色點標示，點日期跳到該週
-  const mf=new Date(Date.UTC(+mon.slice(0,4),+mon.slice(5,7)-1,1)),my=mf.getUTCFullYear(),mm=mf.getUTCMonth(),nd=new Date(Date.UTC(my,mm+1,0)).getUTCDate(),lead=(mf.getUTCDay()+6)%7;
+  const _mref=(t>=mon&&t<=sun)?t:x7Add(mon,3),mf=new Date(Date.UTC(+_mref.slice(0,4),+_mref.slice(5,7)-1,1)),my=mf.getUTCFullYear(),mm=mf.getUTCMonth(),nd=new Date(Date.UTC(my,mm+1,0)).getUTCDate(),lead=(mf.getUTCDay()+6)%7;
   const tMon=x7Add(t,-((new Date(t+'T00:00:00Z').getUTCDay()+6)%7));
   const cells=[];for(let i=0;i<lead;i++)cells.push('<span></span>');
   for(let dd=1;dd<=nd;dd++){const ds=`${my}-${String(mm+1).padStart(2,'0')}-${String(dd).padStart(2,'0')}`,ev=all.filter(e=>e.date===ds),cats=[...new Set(ev.map(e=>e.cat))].slice(0,3),inW=ds>=mon&&ds<=sun,wk=Math.round((new Date(x7Add(ds,-((new Date(ds+'T00:00:00Z').getUTCDay()+6)%7))+'T00:00:00Z')-new Date(tMon+'T00:00:00Z'))/6048e5);
@@ -6221,7 +6235,7 @@ function m6Draw(){
   // /api/intraday/series：{series:{指數名:[[時間,點位],...]}, prev:{指數名:昨收}}，隔日重置
   const S=(ser&&ser.series)||{},sk2='TAIEX';   /* ★ 2026-12-03：只用加權指數；沒有就顯示空狀態（原本會拿第一個鍵＝櫃買，標成加權） */
   const pts=(S[sk2]||[]).map(p=>Array.isArray(p)?{t:p[0],v:p[1]}:p).filter(p=>p&&p.v!=null);
-  const pv0=((ser&&ser.prev)||{})[sk2],pv=(pv0&&typeof pv0==='object'?(pv0.c??pv0.price):pv0)??prev.c;
+  const pv0=((ser&&ser.prev)||{})[sk2],pv1=(pv0&&typeof pv0==='object'?(pv0.c??pv0.price):pv0),_pl=pts.length?pts[pts.length-1].v:null,pv=(pv1!=null&&+pv1>0&&(_pl==null||Math.abs(_pl/pv1-1)<=0.11))?pv1:(String(last.d||'').slice(0,10)===x7Today()?prev.c:last.c);   /* #18：昨收與現價差 >11% 視為錯置（台股單日上限 10%），改用官方日線昨收 */
   let intra;
   if(pts.length>=5){const vs=pts.map(p=>p.v),lo=Math.min(...vs,+pv||Infinity),hi=Math.max(...vs,+pv||-Infinity),rg=(hi-lo)||1,Wd=760,y=v=>(10+(1-(v-lo)/rg)*210).toFixed(1),x=i=>(i*Wd/(pts.length-1)).toFixed(1);
     const ln=pts.map((p,i)=>(i?'L':'M')+x(i)+','+y(p.v)).join(' '),py=pv?y(+pv):null,up=vs[vs.length-1]>=(+pv||vs[0]);
@@ -6316,7 +6330,7 @@ function e6Draw(){
     <div class="e9-fx">${fac.map(([n,v,m])=>`<div class="e9-f"><span class="e9-fn">${n}</span><div class="e9-fb"><div class="e9-tr"><i style="width:${v}%;background:${E9(v)}"></i><em style="left:50%"></em></div><small>${v5E(m)}</small></div><b style="color:${E9(v)}">${v}</b></div>`).join('')||'<div class="o-lbl">資料不足</div>'}</div>
     <div class="e9-r"><div class="e9-rh"><span>近 ${reg2.length} 個交易日</span><span>多頭 ${cnt('bull')} · 站上季線 ${cnt('up')} · 盤整 ${cnt('flat')} · 空頭 ${cnt('bear')}</span></div>${ribbon||'<div class="o-lbl">日 K 資料不足</div>'}
       <div class="e9-lg">${Object.values(RC).map(([cc,n])=>`<span><i style="background:${cc}"></i>${n}</span>`).join('')}</div>
-      <div class="e9-adv"><i style="background:${sys.stop_buy||sys.can_trade===false?'#d29a14':'#1c7a5e'}"></i><span>${advice}。${v5E(sys.foreign_signal||'')}</span></div></div></div></section>`;
+      <div class="e9-adv"><i style="background:${sys.stop_buy||sys.can_trade===false?'#d29a14':'#1c7a5e'}"></i><span>${advice}。${(()=>{const f=String(sys.foreign_signal||'').replace(/^[\u2705\u274c\u26a0\ufe0f\s]+/u,'').trim();return f?'外資動向（單一因子，不代表系統建議）：'+v5E(f):'';})()}</span></div></div></div></section>`;
   // 廣度
   const b=brd||{},tot=(b.advancers||0)+(b.decliners||0)+(b.unchanged||0);
   const brC=v5Card('o-c4','市場廣度',`上市＋上櫃 ${tot||'—'} 檔`,`<div style="display:flex;flex-direction:column;gap:16px">${x6BarHtml(b)}<div class="o-inset" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px"><div class="o-stat">漲停<b class="up">${b.limit_up??'—'}</b></div><div class="o-stat">跌停<b class="down">${b.limit_down??'—'}</b></div><div class="o-stat">上市 漲／跌<b><span class="up">${(b.tse||{}).advancers??'—'}</span> / <span class="down">${(b.tse||{}).decliners??'—'}</span></b></div><div class="o-stat">上櫃 漲／跌<b><span class="up">${(b.otc||{}).advancers??'—'}</span> / <span class="down">${(b.otc||{}).decliners??'—'}</span></b></div></div>
@@ -6351,7 +6365,7 @@ function e6Draw(){
   const rkC=v5Card('o-c4','類股排行',_xe.only?`平均漲跌幅 · ${v5E(_xe.lbl)}`:'今日平均漲跌幅',hs.map((h,i)=>`<div class="o-row2" style="align-items:center"><span class="o-mono" style="width:18px;font-size:12px;color:var(--t3)">${i+1}</span><span style="flex:1;min-width:0"><span style="display:block;font:500 13px/18px var(--sans)">${v5E(h.sector)}</span><span style="display:block;font-size:12px;color:var(--t3)">${x6Lead(h,dir)} · ${h.up} 漲 ${h.down} 跌</span></span><span class="o-tag ${v5C(h.avg)}" style="min-width:64px;justify-content:center">${x6Pct(h.avg)}</span></div>`).join(''),`<div class="o-tabs"><button class="tab${dir==='up'?' on':''}" onclick="_x6.erk='up';e6Draw()">強勢</button><button class="tab${dir==='dn'?' on':''}" onclick="_x6.erk='dn';e6Draw()">弱勢</button></div>`,' data-e="sec"');
   // 2026-10-28：缺指數權重算不出貢獻點數，改列成交值前 10 大權值股的今日漲跌（上市）
   const tv=((((rk||{}).markets||{}).TSE||{}).value||[]).slice(0,10),tvm=Math.max(0.01,...tv.map(r=>Math.abs(r.change_pct||0)));
-  const ctC=v5Card('o-c6','權值股表現',`成交值前 10 大（上市）· ${v5E(x6RkLbl(rk,'TSE'))}`,tv.length?tv.map(r=>{const w=(Math.abs(r.change_pct||0)/tvm*100).toFixed(0)+'%';return `<div class="x6-ctb" style="grid-template-columns:72px 1fr 1fr 64px;cursor:pointer" onclick="goToInstrument('${jsA(v5E(r.code))}')" title="成交值 ${v5F(r.value_yi,1)} 億"><span style="color:var(--t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${v5E(r.name)}</span><span class="l"><i style="width:${r.change_pct<0?w:'0%'};background:var(--o-cd)"></i></span><span><i style="width:${r.change_pct>0?w:'0%'};background:var(--o-cu)"></i></span><span class="o-mono ${v5C(r.change_pct)}" style="text-align:right">${x6Pct(r.change_pct)}</span></div>`;}).join('')+'<div class="o-lbl" style="margin-top:8px">成交值大的權值股對加權指數影響最大；正式的貢獻點數需要指數權重，尚無資料來源。</div>':v5Empty('暫無資料',''),'',' data-e="flow"');
+  const ctC=v5Card('o-c6','權值股表現',`成交值前 10 大（上市）· ${v5E(x6RkLbl(rk,'TSE'))}`,tv.length?tv.map(r=>{const w=(Math.abs(r.change_pct||0)/tvm*100).toFixed(0)+'%';return `<div class="x6-ctb" style="grid-template-columns:72px 1fr 1fr 64px;cursor:pointer" onclick="goToInstrument('${jsA(v5E(r.code))}')" title="成交值 ${v5F(r.value_yi,1)} 億"><span style="color:var(--t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${v5E(r.name)}</span><span class="l"><i style="width:${r.change_pct<0?w:'0%'};background:var(--o-cd)"></i></span><span><i style="width:${r.change_pct>0?w:'0%'};background:var(--o-cu)"></i></span><span class="o-mono ${v5C(r.change_pct)}" style="text-align:right">${x6Pct(r.change_pct)}</span></div>`;}).join('')+'<div class="o-lbl" style="margin-top:8px">成交值大的權值股對加權指數影響最大；這裡依成交值排序，不是各股對指數的實際貢獻點數。</div>':v5Empty('暫無資料',''),'',' data-e="flow"');
   const T=(tx&&tx.items)||{},fx=T['外資及陸資']||{};
   const txC=v5Card('o-c6','期貨與選擇權',`臺股期貨 · ${v5E(x6Md(tx&&tx.date))}`,tx&&tx.items?`<div style="display:flex;flex-direction:column;gap:16px"><div class="o-inset" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px"><div class="o-stat">外資淨部位（大台）<b class="${v5C(fx.tx_net_oi)}">${v5S(fx.tx_net_oi)}</b></div><div class="o-stat">外資等效大台<b class="${v5C(fx.equiv_net_oi)}">${v5S(fx.equiv_net_oi)}</b></div><div class="o-stat">P/C 未平倉比<b>${tx.pcr?v5FP(tx.pcr.oi_ratio,1):'—'}</b></div><div class="o-stat">P/C 5 日變化<b class="${v5C(tx.pcr_chg_5d)}">${tx.pcr_chg_5d!=null?v5S(tx.pcr_chg_5d,2)+' pt':'—'}</b></div></div>
     <div><div class="o-lbl" style="margin-bottom:8px">三大法人大台淨部位（口）</div>${[['外資','外資及陸資'],['投信','投信'],['自營商','自營商']].map(([n,k])=>{const v=(T[k]||{}).tx_net_oi||0,mx=Math.max(1,...Object.values(T).map(x=>Math.abs(x.tx_net_oi||0))),w2=(Math.abs(v)/mx*100).toFixed(0)+'%';return `<div class="x6-ctb"><span>${n}</span><span class="l"><i style="width:${v<0?w2:'0%'};background:var(--o-cd)"></i></span><span><i style="width:${v>0?w2:'0%'};background:var(--o-cu)"></i></span><span class="o-mono ${v5C(v)}" style="text-align:right">${v5S(v)}</span></div>`;}).join('')}</div>
@@ -6896,7 +6910,7 @@ function v5TabOv(){
   const sessTxt=(_lbSame&&_ohl.last_bar_final===1)?'收盤（K棒已定案）':(_lbSame&&_ohl.last_bar_final===0)?_prov:(info.live?_prov:'收盤');
   const summ=`<section class="o-card o-c12"><div class="o-ch"><div><h2>研究摘要</h2><span class="o-mt">依技術、籌碼、財報規則自動整理 · ${v5E((info.quote_date||'').slice(5).replace('-','/'))} ${sessTxt}</span></div><span class="o-tag r-dk">結論：${sc.lab}</span></div>
     <div class="o-cb r-3"><div style="display:flex;flex-direction:column;gap:8px"><div class="o-lbl">多方理由</div>${ul(bull,'▲','var(--o-up)')}</div><div style="display:flex;flex-direction:column;gap:8px"><div class="o-lbl">留意事項</div>${ul(risk,'◆','var(--warn)')}</div>
-    <div class="o-inset" style="display:flex;flex-direction:column;gap:10px;background:var(--acc-soft)"><div class="o-lbl" style="color:var(--acc)">規則摘要</div><div style="font:500 14px/22px var(--sans)">${act}</div><div class="o-row" style="gap:8px;flex-wrap:wrap">${_me&&_me.user?`<button class="btn primary sm" onclick="mwAlertOpen('${v5E(info.code)}','${escA(info.name||'')}',${info.close??"''"})">設價格提醒</button>`:''}<span>${wlStar(d.ticker)}</span></div></div></div></section>`;
+    <div class="o-inset" style="display:flex;flex-direction:column;gap:10px;background:var(--acc-soft)"><div class="o-lbl" style="color:var(--acc)">規則摘要</div><div style="font:500 14px/22px var(--sans)">${act}</div><div class="o-row" style="gap:8px;flex-wrap:wrap">${_me&&_me.user?`<button class="btn primary sm" onclick="mwAlertOpen('${v5E(info.code)}','${escA(info.name||'')}',${info.close??"''"})">到價提醒</button>`:''}<span>${wlStar(d.ticker)}</span></div></div></div></section>`;
   // 基本面體檢
   const fp=d.fundamental_profile||{},rev=d.monthly_revenue||{},pq=d.profitability_quality||{},C=v5Checks();
   const ring=(n,t)=>{const r=32,c=2*Math.PI*r,p=Math.max(0,Math.min(1,n/t));return `<svg viewBox="0 0 80 80" style="width:80px;height:80px;flex:none" aria-hidden="true"><circle cx="40" cy="40" r="${r}" style="fill:none;stroke:var(--s3);stroke-width:8"/><circle cx="40" cy="40" r="${r}" style="fill:none;stroke:var(--ink);stroke-width:8;stroke-linecap:round;stroke-dasharray:${(c*p).toFixed(1)} ${c.toFixed(1)};transform:rotate(-90deg);transform-origin:40px 40px"/><text x="40" y="45" text-anchor="middle" style="font:600 ${t===100?20:18}px var(--sans);fill:var(--ink)">${t===100?n:n+'/'+t}</text></svg>`;};
@@ -6907,7 +6921,7 @@ function v5TabOv(){
       const sq=pq.gross_margin_pct_single_q!=null||pq.operating_margin_pct_single_q!=null,
             gm=sq?pq.gross_margin_pct_single_q:pq.gross_margin_pct,om=sq?pq.operating_margin_pct_single_q:pq.operating_margin_pct??pq.operating_margin_pct_cum,
             q1=/Q1$/.test(String(pq.period||'')),   /* 第一季的年初累計就是單季 */
-            lb=pq.period?`${v5E(pq.period)} ${sq||q1?'單季':'年初累計'}`:(sq?'單季':'');
+            lb=pq.period?`${v5E(rocP(pq.period))} ${sq||q1?'單季':'年初累計'}`:(sq?'單季':'');
       /* 第三方 M3：金融業財報模板不同——證券（bd）、金控（fh）、銀行（basi）沒有毛利；金控與銀行的「營益率」欄位其實是稅前淨利率 */
       const it=pq.industry_type,noGm=['bd','fh','basi','ins'].includes(it),pre=['fh','basi'].includes(it);
       return `<div class="r-kv"><span>毛利率${noGm||!lb?'':`（${lb}）`}</span><b>${noGm?'<span style="color:var(--t3);font-weight:400">不適用（金融業無毛利）</span>':v5FP(gm,1)}</b></div><div class="r-kv"><span>${pre?'稅前淨利率':'營業利益率'}${lb?`（${lb}）`:''}</span><b>${v5FP(om,1)}</b></div>`;})()}</div>`,`<span class="o-lk" onclick="v5Set('tab','fin')">詳細 →</span>`);
@@ -7054,7 +7068,7 @@ function v5TabFin(){
     const dvK=r=>(r.ex_cash||r.ex_stock||'')||String((parseInt(r.period)||0)+1911);
     const dr=[...((fm.dividend||{}).records||[])].sort((a,b)=>dvK(b).localeCompare(dvK(a))).slice(0,12);
     return v5Card('o-c12','基金類商品的財務資訊','ETF／ETN',`<div class="o-lbl" style="line-height:1.7">ETF、ETN 不是一般公司，沒有月營收、季報、EPS、本益比與資產負債表，這些項目不適用，所以不顯示。了解這檔商品，可以看下方的配息紀錄，以及發行機構公開說明書裡的追蹤指數、成分股與管理費。</div>`)
-      +v5Card('o-c12','配息紀錄',dr.length?`近 ${dr.length} 次 · 元`:'',dr.length?`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>期別</th><th>現金</th><th>股票</th><th>除權息日</th></tr></thead><tbody>${dr.map(r=>`<tr><td>${v5E(r.period)}</td><td>${v5F(r.cash,2)}</td><td>${v5F(r.stock,2)}</td><td class="o-mono">${v5E(((+r.cash>0?r.ex_cash:r.ex_stock)||r.ex_cash||r.ex_stock||'—').replace(/-/g,'/'))}</td></tr>`).join('')}</tbody></table></div>`:v5Empty((fm.dividend&&fm.dividend.ok)?'這檔目前沒有配息紀錄':'配息資料暫時查不到',(fm.dividend&&fm.dividend.ok)?'部分 ETF（例如槓桿、反向、債券累積型）本來就不配息。':'稍後重新整理會再試。'));
+      +v5Card('o-c12','配息紀錄',dr.length?`近 ${dr.length} 次 · 元`:'',dr.length?`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>期別</th><th>現金</th><th>股票</th><th>除權息日</th></tr></thead><tbody>${dr.map(r=>`<tr><td>${v5E(rocP(r.period))}</td><td>${v5F(r.cash,2)}</td><td>${v5F(r.stock,2)}</td><td class="o-mono">${v5E(((+r.cash>0?r.ex_cash:r.ex_stock)||r.ex_cash||r.ex_stock||'—').replace(/-/g,'/'))}</td></tr>`).join('')}</tbody></table></div>`:v5Empty((fm.dividend&&fm.dividend.ok)?'這檔目前沒有配息紀錄':'配息資料暫時查不到',(fm.dividend&&fm.dividend.ok)?'部分 ETF（例如槓桿、反向、債券累積型）本來就不配息。':'稍後重新整理會再試。'));
   }
   const C=v5Checks(),inc=fm.income||{},bal=fm.balance||{},cf=fm.cashflow||{},rv=fm.revenue||{},q=(inc.quarters||[]).slice(-8),L=inc.latest||{},B=bal.latest||(bal.quarters||[]).slice(-1)[0]||{};
   const M=C?C.M:{},lv=k=>{const r=M[k]||[];return r.length?r[r.length-1]:{};};
@@ -7137,7 +7151,7 @@ function v5TabFin(){
   // 由近到遠：依除息／除權日（沒有日期時依期別民國年）排序後取最近 8 次
   const dvK=r=>(r.ex_cash||r.ex_stock||'')||String((parseInt(r.period)||0)+1911);
   const dr=[...((fm.dividend||{}).records||[])].sort((a,b)=>dvK(b).localeCompare(dvK(a))||((parseInt(b.period)||0)-(parseInt(a.period)||0))).slice(0,8);
-  const divC=v5Card('o-c4','股利政策',`近 ${dr.length} 次 · 元`,dr.length?`<table class="r-t"><thead><tr><th>期別</th><th>現金</th><th>股票</th><th>除權息日</th></tr></thead><tbody>${dr.map(r=>`<tr><td>${v5E(r.period)}</td><td>${v5F(r.cash,2)}</td><td>${v5F(r.stock,2)}</td><td class="o-mono">${v5E(((+r.cash>0?r.ex_cash:r.ex_stock)||r.ex_cash||r.ex_stock||'—').replace(/-/g,'/'))}</td></tr>`).join('')}</tbody></table>`:v5Empty('沒有股利紀錄',''));
+  const divC=v5Card('o-c4','股利政策',`近 ${dr.length} 次 · 元`,dr.length?`<table class="r-t"><thead><tr><th>期別</th><th>現金</th><th>股票</th><th>除權息日</th></tr></thead><tbody>${dr.map(r=>`<tr><td>${v5E(rocP(r.period))}</td><td>${v5F(r.cash,2)}</td><td>${v5F(r.stock,2)}</td><td class="o-mono">${v5E(((+r.cash>0?r.ex_cash:r.ex_stock)||r.ex_cash||r.ex_stock||'—').replace(/-/g,'/'))}</td></tr>`).join('')}</tbody></table>`:v5Empty('沒有股利紀錄',''));
   return kpiC+revC2+profC2+tblC2+radC+cfC+dupC+(effC?debtC:debtC.replace('o-card o-c6','o-card o-c12'))+effC+ckC+rivC+divC+`<div class="o-c12" id="v5-ai-host"></div>`;
 }
 function v5TabCo(){
@@ -7193,7 +7207,7 @@ function v5Render(el,d){
   el.innerHTML=`<div class="r-wrap">
     <header class="r-ph"><div><div class="r-eb">個股研究 · ${v5E((info.quote_date||'').slice(5).replace('-','/'))} ${info.from_master?'官方日行情':info.no_trade_today?'尚無成交':info.no_trade_date?'無成交':info.live?'盤中':'收盤'}${info.quote_source?' · '+v5E(info.quote_source):''}</div>${info.from_master?`<div class="o-lbl" style="margin-top:4px">${info.traded_on_quote_date?`這檔今天不在本站即時清單（冷門標的常見），價格是官方 ${v5E(info.quote_date||'')} 日行情的收盤價。`:(info.quote_date?`官方 ${v5E(info.quote_date)} 日行情顯示這檔當日沒有成交，所以沒有當日收盤價；K 線為過去有成交的日子。`:'目前取不到這檔的行情（只有公司基本資料），價格留空。')}</div>`:''}<h1>${v5E(info.name)} <span>${v5E(info.code)}</span></h1></div>
       <div class="r-recent">${rec.map(r=>`<span class="${r.c===info.code?'on':''}" onclick="goToInstrument('${jsA(v5E(r.c))}')">${v5E(r.n||r.c)}</span>`).join('')}</div><span style="flex:1"></span>
-      ${_me&&_me.user?`<button class="btn" onclick="mwAlertOpen('${v5E(info.code)}','${escA(info.name||'')}',${info.close??"''"})">價格提醒</button>`:''}<span class="r-star">${wlStar(d.ticker)}</span></header>
+      ${_me&&_me.user?`<button class="btn" onclick="mwAlertOpen('${v5E(info.code)}','${escA(info.name||'')}',${info.close??"''"})">到價提醒</button>`:''}<span class="r-star">${wlStar(d.ticker)}</span></header>
     <section class="o-card r-hd"><div class="r-hd1">
       <div style="display:flex;align-items:center;gap:14px;min-width:0">${v4oAv(info.name,0).replace('o-av','o-av r-av56')}<div style="min-width:0"><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="o-big" style="font-size:36px;line-height:42px">${v5F(info.close)}</span>${info.no_trade_today||info.no_trade_date||info.close==null?`<span class="o-tag" style="height:26px;font-size:13px">${info.no_trade_today?(info.close!=null?'今日尚無成交 · 參考價（昨收）':'今日尚無成交'):info.no_trade_date?`${v5E(String(info.no_trade_date).slice(5).replace('-','/'))} 無成交${info.close!=null?' · 參考價':''}`:info.from_master&&!info.traded_on_quote_date&&info.quote_date?'當日無成交':'行情暫缺'}</span>`:`<span class="o-tag ${v5C(info.change_pct)}" style="height:26px;font-size:13px">${v3Arr(info.change_pct)}${v5F(ch==null?null:Math.abs(ch),2)} · ${v5FP(info.change_pct==null?null:Math.abs(info.change_pct),2)}</span>`}</div><div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">${tags.join('')}</div></div></div>
       <div class="r-ohlc"><div class="o-stat">開盤<b class="${prev>0&&OP!=null?v5C(OP-prev):''}">${v5F(OP)}</b></div><div class="o-stat">最高<b class="${prev>0&&HI!=null?v5C(HI-prev):''}">${v5F(HI)}</b></div><div class="o-stat">最低<b class="${prev>0&&LO!=null?v5C(LO-prev):''}">${v5F(LO)}</b></div><div class="o-stat">昨收<b>${v5F(prev)}</b></div><div class="o-stat">成交量<b>${v5F(info.volume_lots,0)} 張</b></div><div class="o-stat">成交值<b>${(info.volume_lots&&info.close)?((info.close*info.volume_lots*1000)>=1e7?v5F(info.close*info.volume_lots*1000/1e8,1)+' 億':v5F(info.close*info.volume_lots*1000/1e4,0)+' 萬'):'—'}</b></div></div></div>
@@ -7586,6 +7600,25 @@ function renderWatchlistPage(){
 }
 // ═══ 2026-10-08 會員（Google 登入）與每人自己的自選股（三竹式報價表） ═══
 var _me={login_enabled:false,user:null},_meLoaded=false;
+/* 外行人首測 #29：未登入時不打會員專用 API（原本一進首頁就約 13 個 401 塞滿主控台）。
+   判斷與登入牆相同（login_enabled 且沒有 user；查不到身分 _err 時照常送出）。已登入過的會員（本機無 tsOut 標記且有 tsIdent）
+   不等身分確認、照原本速度送出；首次造訪或上次是未登入，先等 /api/me（多個請求共用同一個）再決定。 */
+(function(){
+  const F=window.fetch.bind(window),OPEN=/^\/(api\/me$|api\/public\/|auth\/|healthz|health$)/;
+  const out=()=>_me&&_me.login_enabled&&!_me.user&&!_me._err;
+  const r401=()=>new Response('{"error":"請先使用 Google 登入","login_required":true}',{status:401,headers:{'Content-Type':'application/json'}});
+  const hint=()=>{try{return localStorage.getItem('tsOut')==='1'||!localStorage.getItem('tsIdent');}catch(e){return false;}};
+  window.fetch=function(u,o){
+    try{
+      const url=new URL(typeof u==='string'?u:((u&&u.url)||String(u)),location.href);
+      if(url.origin===location.origin&&url.pathname.startsWith('/api/')&&!OPEN.test(url.pathname)){
+        if(_meLoaded){if(out())return Promise.resolve(r401());}
+        else if(hint())return loadMe().then(()=>out()?r401():F(u,o),()=>F(u,o));
+      }
+    }catch(e){}
+    return F(u,o);
+  };
+})();
 /* 2026-12-03 自選股隱私：登出或同一瀏覽器換了帳號時，清掉上一位的自選股、公告與通知（畫面與記憶體），
    並讓上一個身分尚未回來的請求作廢（_sessGen 不同就不寫回畫面）。 */
 var _sessGen=0,_meKey=null;
@@ -7628,6 +7661,7 @@ async function _loadMeImpl(force){
      所有記憶體狀態、畫面與上一個身分尚未回來的請求一併作廢，不靠逐一清理（避免漏網）。 */
   if(!_me._err){const k=_idHash(JSON.stringify([!!_me.login_enabled,_me.user||null]));
     try{if(localStorage.getItem('tsIdent')!==k)localStorage.setItem('tsIdent',k);}catch(e){}   /* 通知同一瀏覽器的其他分頁 */
+    try{if(_me.login_enabled&&!_me.user)localStorage.setItem('tsOut','1');else localStorage.removeItem('tsOut');}catch(e){}   /* 首測 #29：下次載入時先等身分再決定要不要打會員 API */
     if(_meKey!==null&&k!==_meKey){clearPrivateState();_meKey=k;location.reload();return _me;}_meKey=k;}
   else if(_meKey!==null)clearPrivateState();   /* 查不到身分：先把私人資料從畫面拿掉，等下次確認 */
   const b=document.getElementById('login-btn');
@@ -8101,7 +8135,7 @@ function loginWall(){
     </div></section>
   </main>
   <footer class="lp-foot"><div class="lp-wrap">
-    <nav aria-label="頁尾連結"><a href="#lp-brief">掃描摘要</a><a href="#lp-method">研究方法</a><a href="#lp-checks">8 項檢查</a><a href="#lp-rspec">風控規格</a><a href="#lp-faq">常見問題</a><a href="#lp-risk">資料來源與投資風險</a><a href="#lp-privacy">隱私與個資告知</a><a href="/privacy">隱私說明全文</a><a href="/terms">服務條款</a></nav>
+    <nav aria-label="頁尾連結"><a href="#lp-brief">掃描摘要</a><a href="#lp-method">研究流程</a><a href="#lp-checks">8 項檢查</a><a href="#lp-rspec">風控規格</a><a href="#lp-faq">常見問題</a><a href="#lp-risk">資料來源與投資風險</a><a href="/privacy">隱私說明</a><a href="/terms">服務條款</a></nav>
     <details class="lp-priv" id="lp-privacy" tabindex="-1"><summary>隱私與個資告知</summary>
       <dl>
         <div><dt>蒐集的資料</dt><dd>使用 Google 登入時，Google 提供的帳號識別碼、名稱與電子郵件；以及你在站內建立的自選股、到價提醒與個人設定。本站不會取得或保存你的 Google 密碼。</dd></div>
@@ -8465,7 +8499,7 @@ const MyNotif={_t:null,
     const m=document.getElementById('mnotif-menu');if(m)m.innerHTML=(d.notes&&d.notes.length)
       ?d.notes.map(x=>`<div class="mnotif-item${x.read?'':' unread'}" onclick="MyNotif.click('${escA(x.code||'')}')"><div style="font-weight:600;font-size:13px">${escH(x.title||'')}</div><div class="mut" style="font-size:12px">${escH(x.body||'')}</div><div class="mut" style="font-size:11px">${escH(_fbTime(x.at))}</div></div>`).join('')
       :'<div class="mnotif-empty">還沒有觸發的到價通知</div>';
-    const al=this._alerts;if(m&&Array.isArray(al))m.innerHTML+=`<div class="mnotif-set"><div class="mnotif-sh">已設定的提醒（${al.length}）</div>${al.length?al.slice(0,6).map(x=>`<div class="mnotif-item" onclick="MyNotif.click('${escA(x.code||'')}')"><div style="font-size:13px"><b>${escH(x.name||x.code||'')}</b> <span class="mut">${escH(x.code||'')}</span></div><div class="mut" style="font-size:12px">${[x.target!=null?'目標 '+_fmtN(x.target,2):'',x.stop!=null?'停損 '+_fmtN(x.stop,2):''].filter(Boolean).join('　')||'—'}</div></div>`).join('')+(al.length>6?`<div class="mnotif-sh" style="text-align:right">還有 ${al.length-6} 個</div>`:''):'<div class="mnotif-empty" style="padding:12px 14px">在自選股任一檔按 🔔 設定目標價或停損價</div>'}<button class="mnotif-mg" onclick="MyNotif.manage()">管理到價提醒</button></div>`;},
+    const al=this._alerts;if(m&&Array.isArray(al))m.innerHTML+=`<div class="mnotif-set"><div class="mnotif-sh">已設定的提醒（${al.length}）</div>${al.length?al.slice(0,6).map(x=>`<div class="mnotif-item" onclick="MyNotif.click('${escA(x.code||'')}')"><div style="font-size:13px"><b>${escH(x.name||x.code||'')}</b> <span class="mut">${escH(x.code||'')}</span></div><div class="mut" style="font-size:12px">${[x.target!=null?'漲到 '+_fmtN(x.target,2):'',x.stop!=null?'跌到 '+_fmtN(x.stop,2):''].filter(Boolean).join('　')||'—'}</div></div>`).join('')+(al.length>6?`<div class="mnotif-sh" style="text-align:right">還有 ${al.length-6} 個</div>`:''):'<div class="mnotif-empty" style="padding:12px 14px">在自選股任一檔按「到價提醒」設定提醒價</div>'}<button class="mnotif-mg" onclick="MyNotif.manage()">管理到價提醒</button></div>`;},
   manage(){const m=document.getElementById('mnotif-menu');if(m)m.classList.remove('on');go('watchlist');setTimeout(()=>{try{wlxFeedTab('alert');}catch(e){}},300);},
   async toggle(e){if(e)e.stopPropagation();const m=document.getElementById('mnotif-menu');if(!m)return;
     const open=!m.classList.contains('on');document.querySelectorAll('.acct-menu.on').forEach(x=>x.classList.remove('on'));
@@ -8484,7 +8518,9 @@ async function mwAlertOpen(code,name,price){
   setEl('am-title',`到價提醒：${name||code}（${code}）`);
   setEl('am-cur',price!=null&&price!==''?`目前股價 ${_fmtN(price,2)}`:'');
   const tI=document.getElementById('am-target'),sI=document.getElementById('am-stop');
-  tI.value='';sI.value='';el.dataset.code=code;el.hidden=false;
+  const _p=(price!=null&&price!==''&&+price>0)?+price:null,_r=v=>v>=100?Math.round(v):Math.round(v*10)/10;
+  tI.placeholder=_p?`例如 ${_r(_p*1.05)}`:'';sI.placeholder=_p?`例如 ${_r(_p*0.95)}`:'';   // 依目前股價 ±5% 示範，沒有股價就不放範例
+  tI.value='';sI.value='';el.dataset.code=code;el.dataset.price=_p||'';el.hidden=false;
   document.getElementById('am-del').style.display='none';
   try{const r=await fetch('/api/my/alerts',{cache:'no-store'});   // 帶出已設定過的值（如果有）
     if(r.ok){const cur=((await r.json()).alerts||[]).find(a=>a.code===code);
@@ -8497,7 +8533,12 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){const el=document.g
 async function mwAlertSave(){
   const el=document.getElementById('alert-modal'),code=el.dataset.code;
   const t=document.getElementById('am-target').value.trim(),s=document.getElementById('am-stop').value.trim();
-  if(!t&&!s){toast('請至少輸入目標價或停損價');return;}
+  if(!t&&!s){toast('請至少填一個提醒價');return;}
+  const tn=t?+t:null,sn=s?+s:null,px=+el.dataset.price||null;
+  if((tn!=null&&!(tn>0))||(sn!=null&&!(sn>0))){toast('提醒價要大於 0');return;}
+  if(tn!=null&&sn!=null&&tn<=sn){toast('上漲提醒價要高於下跌提醒價');return;}
+  if(px&&tn!=null&&tn<=px){toast(`上漲提醒價要高於目前股價（${_fmtN(px,2)}）`);return;}
+  if(px&&sn!=null&&sn>=px){toast(`下跌提醒價要低於目前股價（${_fmtN(px,2)}）`);return;}
   try{const r=await fetch('/api/my/alerts',{method:'PUT',headers:TS_H,body:JSON.stringify({code,target:t||null,stop:s||null})});
     const j=await r.json().catch(()=>({}));if(!r.ok){toast(j.error||'設定失敗');return;}
     toast('已設定到價提醒');mwAlertClose();try{renderMyAlerts();}catch(e){}}catch(e){toast('設定失敗，請稍後再試');}
@@ -8518,10 +8559,10 @@ async function renderMyAlerts(){
     const row=x=>{const f=x.fired||{};
       return `<div class="ma-row">
         <div class="ma-nm" onclick="goToInstrument('${jsA(escA(x.code))}')"><b>${escH(x.name||x.code)}</b> <span class="mut">${escH(x.code)}</span></div>
-        <div class="ma-px">${x.target!=null?`目標 ${_fmtN(x.target,2)}${f.target===today?' <span style="color:var(--up)">今日已到 ✅</span>':''}`:''}${x.target!=null&&x.stop!=null?'　':''}${x.stop!=null?`停損 ${_fmtN(x.stop,2)}${f.stop===today?' <span style="color:var(--down)">今日已破 ⚠️</span>':''}`:''}</div>
+        <div class="ma-px">${x.target!=null?`漲到 ${_fmtN(x.target,2)}${f.target===today?' <span style="color:var(--up)">今日已到 ✅</span>':''}`:''}${x.target!=null&&x.stop!=null?'　':''}${x.stop!=null?`跌到 ${_fmtN(x.stop,2)}${f.stop===today?' <span style="color:var(--down)">今日已破 ⚠️</span>':''}`:''}</div>
         <div class="ma-act"><button class="btn" onclick="mwAlertOpen('${escA(x.code)}','${escA(x.name||'')}')">編輯</button><button class="btn" onclick="myAlertDel('${jsA(escA(x.code))}')">刪除</button></div>
       </div>`;};
-    el.innerHTML=`<div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">我的到價提醒（${a.length}）</span></div><div class="panel-body" style="padding:4px 0">${a.map(row).join('')}</div></div>`;
+    el.innerHTML=`<div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">到價提醒（${a.length}）</span></div><div class="panel-body" style="padding:4px 0">${a.map(row).join('')}</div></div>`;
   }catch(e){el.innerHTML='';}
 }
 async function myAlertDel(code){
@@ -8639,7 +8680,7 @@ function mwDraw(keep){
       <div class="r"><div class="px" style="color:${mwCol(r.change_pct)}">${r.price!=null?_fmtN(r.price,2):'—'}</div>
         <div class="ch" style="color:${mwCol(r.change_pct)};background:${mwBg(r.change_pct)}">${r.change_pct!=null?mwArrow(r.change_pct)+' '+_fmtN(Math.abs(r.change||0),2)+'（'+_sg(r.change_pct,2)+'%）':'—'}</div>
         <div class="vo">${cardSub(r)}</div>
-        <button class="wl-bell" onclick="event.stopPropagation();mwAlertOpen('${esc2(r.code)}','${escA(r.name||'')}',${r.price!=null?r.price:"''"})" title="到價提醒">🔔 提醒</button></div>
+        <button class="wl-bell" onclick="event.stopPropagation();mwAlertOpen('${esc2(r.code)}','${escA(r.name||'')}',${r.price!=null?r.price:"''"})" title="到價提醒" aria-label="設定到價提醒">到價提醒</button></div>
       ${_mw.edit?`<button class="rm" onclick="event.stopPropagation();mwRemove('${esc2(r.code)}')">移除</button>`:''}${_wlx.row===r.code?wlxDetail(r):''}</div>`).join('');
   const live=d.items.some(r=>r.live);
   const tabs=d.groups.map(g=>`<button class="mw-tab${g.name===d.grp?' on':''}" data-g="${escA(g.name)}" onclick="mwGroup(this.dataset.g)">${esc2(g.name)}<small>${g.count}</small></button>`).join('');
@@ -8660,7 +8701,7 @@ function mwDraw(keep){
     ${toolbar}
     ${rows.length?`<div class="wl-tblw panel card"><div style="overflow-x:auto"><table class="tbl mw-tbl"><thead><tr>${th('code','代號')}${th('name','名稱')}${th('price','成交價','r')}${headCols}${tailTh}<th></th></tr></thead><tbody>${body}</tbody></table></div></div><div class="wl-cards">${cards}</div>`
       :'<div class="empty" style="margin-top:14px"><div class="empty-label">這個清單還是空的</div>在上面搜尋代號或名稱，點「加入」就會出現在這裡。</div>'}
-    <div class="wl-foot">${live?'報價為證交所官方即時快照（約 5 分鐘更新）':'報價為最近一個交易日收盤資料'}；每 60 秒自動更新${_mw.at?'，最後成功更新 '+_mw.at.toLocaleTimeString('zh-TW',{hour12:false,timeZone:'Asia/Taipei'}):''}。${_mw.view==='chips'?'「籌碼」欄為當日三大法人買賣超（張，證交所 T86）；':_mw.view==='basic'?'「基本」欄本益比／殖利率／淨值比為官方每日收盤後估值；':''}每個清單上限 100 檔，存在伺服器，換手機也看得到。在訊號卡按 ☆ 也會加進來。${d.groups.length>1?`　<a href="#" onclick="mwDelGroup();return false">${_mw.delArm?'再按一次確定刪除「'+esc2(d.grp)+'」':'刪除此清單'}</a>`:''}　<a href="#" onclick="logoutAll();return false">登出所有裝置</a></div>`;
+    <div class="wl-foot">${live?'報價為證交所官方即時快照（約 5 分鐘更新）':'報價為最近一個交易日收盤資料'}；每 60 秒自動更新${_mw.at?'，最後成功更新 '+_mw.at.toLocaleTimeString('zh-TW',{hour12:false,timeZone:'Asia/Taipei'}):''}。${_mw.view==='chips'?'「籌碼」欄為當日三大法人買賣超（張，證交所 T86）；':_mw.view==='basic'?'「基本」欄本益比／殖利率／淨值比為官方每日收盤後估值；':''}每個清單上限 100 檔，存在伺服器，換手機也看得到。在訊號卡按 ☆ 也會加進來。${d.groups.length>1?`　<a href="#" onclick="mwDelGroup();return false" style="white-space:nowrap">${_mw.delArm?'再按一次確定刪除「'+esc2(d.grp)+'」':'刪除此清單'}</a>`:''}</div>`;   /* #24：「登出所有裝置」只放在帳號選單，不和「刪除此清單」擠在自選股頁尾 */
   const ni=document.getElementById('mw-in');
   if(ni&&had){ni.focus();try{ni.setSelectionRange(ni.value.length,ni.value.length);}catch(e){}}
   if(_mw.newg){const g=document.getElementById('mw-gn');if(g&&!keep)g.focus();}
@@ -8993,7 +9034,7 @@ function stRender(){
   const el=document.getElementById('st-root');if(!el)return;const P=UiPrefs.get(),login=!!(typeof _me!=='undefined'&&_me&&_me.user);
   const opt=(name,cur,items,fn)=>`<div class="st-opts" role="radiogroup" aria-label="${escA(name)}">${items.map(([v,l,sub])=>`<button type="button" class="st-opt${cur===v?' on':''}" role="radio" aria-checked="${cur===v}" onclick="${fn}('${v}');stRender()"><b>${escH(l)}</b>${sub?`<small>${escH(sub)}</small>`:''}</button>`).join('')}</div>`;
   const row=(t,d,ctl,scope)=>`<div class="st-row"><div class="st-l"><div class="st-t">${escH(t)}</div><div class="st-d">${escH(d)}</div><div class="st-sc">${escH(scope)}</div></div><div class="st-c">${ctl}</div></div>`;
-  const sync=login?(MyPrefs.syncErr?'上次同步到帳號失敗，目前只存在這台瀏覽器':'登入後同步到你的帳號（換手機／電腦也一樣）'):'存在這台瀏覽器（登入後可同步到帳號）',local='只存在這台裝置';
+  const sync=login?(MyPrefs.syncErr?'上次同步到帳號失敗，目前只存在這台瀏覽器':'已同步到你的帳號'):'存在這台瀏覽器（登入後可同步到帳號）',local='只存在這台裝置';
   const prev=`<div class="st-prev" aria-label="配色預覽">
     <div class="st-pq"><span>台積電</span><b class="up">▲ +12.50（+1.15%）</b></div>
     <div class="st-pq"><span>鴻海</span><b class="down">▼ −2.00（−0.95%）</b></div>
@@ -9661,7 +9702,7 @@ async function fetchNewsWatch(){
     if(g!==_sessGen)return;
     if(!d.codes||!d.codes.length){el.innerHTML='<div class="empty">還沒有自選股。加入自選股後，這裡會顯示它們的最新公告。</div>';return;}
     const _nd=n=>{const a=String(n.date||''),t=String(n.time||'');   /* 官方原始格式 1151202／142320 → 115/12/02 14:23 */
-      const dd=/^\d{7}$/.test(a)?`${a.slice(0,3)}/${a.slice(3,5)}/${a.slice(5)}`:a,tt=/^\d{6}$/.test(t)?`${t.slice(0,2)}:${t.slice(2,4)}`:t;return (dd+' '+tt).trim();};
+      const dd=rocP(a),tt=/^\d{6}$/.test(t)?`${t.slice(0,2)}:${t.slice(2,4)}`:t;return (dd+' '+tt).trim();};
     el.innerHTML=d.news.length?d.news.map(n=>`<div class="kv"><span style="color:var(--t3);min-width:112px;flex:none">${escH(_nd(n))}</span><span style="text-align:left;flex:1;font-weight:500;${n.negative?'color:var(--alert)':''}">${n.negative?'⚠ ':''}${escH(n.name||'')}（${escH(n.code||'')}）${escH(n.subject||'')}</span></div>`).join(''):(d.source_ok===false?`<div class="empty">⚠️ 證交所重大訊息來源暫時無法讀取，無法確認追蹤的 ${d.codes.length} 檔今天是否有新公告；恢復後會自動更新。</div>`:`<div class="empty">追蹤的 ${d.codes.length} 檔標的今天都沒有新公告。</div>`);
   }catch(e){el.innerHTML='<div class="empty">載入失敗</div>';}
 }
@@ -10029,7 +10070,7 @@ function renderMaterialNewsPreview(){
 }
 function renderMaterialNewsPage(){
   const note=document.getElementById('news-source-note');
-  if(note)note.textContent='資料來源：TWSE OpenAPI t187ap04_L（上市公司重大訊息公告，僅涵蓋上市、非全歷史；上櫃無對應公開資料源）'+
+  if(note)note.textContent='資料來源：證交所公開資料（上市公司重大訊息，只列近期公告）。上櫃公司的公告（櫃買中心）會出現在自選股頁，只列你清單裡的股票。'+
     (_materialNewsOk===false?'　⚠ 本次抓取失敗，以下可能非最新':_materialNewsOk===true?'　✓ 本次抓取正常':'');
   const tbody=document.getElementById('news-tbody');if(!tbody)return;
   if(!_materialNews.length){
@@ -10086,7 +10127,7 @@ async function runBacktest(){
           <div class="kpi"><div class="kpi-label">總損益</div><div class="kpi-val" style="color:${d.total_pnl_twd>=0?'var(--up)':'var(--down)'}">${(d.total_pnl_twd||0).toLocaleString()}</div><div class="kpi-sub">TWD</div></div>
           <div class="kpi"><div class="kpi-label">報酬率</div><div class="kpi-val" style="color:${d.return_pct>=0?'var(--up)':'var(--down)'}">${d.return_pct}%</div></div>
           <div class="kpi" style="border-left:none"><div class="kpi-label">年化報酬</div><div class="kpi-val">${safe(d.annual_return,'—')}%</div></div>
-          <div class="kpi"><div class="kpi-label">Sharpe</div><div class="kpi-val">${d.sharpe||'—'}<span style="font-size:11px;color:var(--t3);margin-left:4px">${safe(d.grade,'')}</span></div></div>
+          <div class="kpi"><div class="kpi-label">夏普值</div><div class="kpi-val">${d.sharpe||'—'}<span style="font-size:11px;color:var(--t3);margin-left:4px">${safe(d.grade,'')}</span></div></div>
           <div class="kpi"><div class="kpi-label">最大回撤</div><div class="kpi-val">${d.max_drawdown}%<span style="font-size:11px;color:var(--t3);margin-left:4px">${safe(d.dd_grade,'')}</span></div></div>
           <div class="kpi"><div class="kpi-label">Calmar</div><div class="kpi-val">${safe(d.calmar,'—')}</div></div>
       </div>
@@ -10617,7 +10658,7 @@ function wlxDetail(r){
   const fd=(r.flag_details||[]);
   const fl=fd.length?`<div class="wlx-warn"><b>⚠️ 交易警示</b>${fd.map(f=>`<div class="wf ${f.level==='fail'?'fail':'warn'}"><div><span class="wlx-ft ${f.level==='fail'?'fail':'warn'}">${escH(f.label)}</span>${f.period?` <span class="mut">${escH(f.period)}</span>`:''}</div>${f.reason?`<div>原因：${escH(f.reason)}</div>`:''}${f.measures?`<div>措施：${escH(f.measures)}</div>`:''}${f.detail?`<details><summary>官方公告全文</summary><pre>${escH(f.detail)}</pre></details>`:''}</div>`).join('')}</div>`:'';
   return `<div class="wlx-d" onclick="event.stopPropagation()">${fl}${spark}<div><b style="font-size:13px">重大訊息</b>${nl}</div>
-    <div class="acts"><button class="btn sm" onclick="goToInstrument('${jsA(esc2(r.code))}')">個股研究 →</button><button class="btn sm" onclick="mwAlertOpen('${esc2(r.code)}','${escA(r.name||'')}',${r.price!=null?r.price:"''"})">🔔 到價提醒</button><button class="btn sm" onclick="mwRemove('${jsA(esc2(r.code))}')">從清單移除</button></div></div>`;}
+    <div class="acts"><button class="btn sm" onclick="goToInstrument('${jsA(esc2(r.code))}')">個股研究 →</button><button class="btn sm" onclick="mwAlertOpen('${esc2(r.code)}','${escA(r.name||'')}',${r.price!=null?r.price:"''"})">到價提醒</button><button class="btn sm" onclick="mwRemove('${jsA(esc2(r.code))}')">從清單移除</button></div></div>`;}
 function wlxFlagTags(r){const fd=r.flag_details||[];if(!fd.length)return '';
   return fd.map(f=>`<span class="wlx-ft ${f.level==='fail'?'fail':'warn'}" title="${escA((f.period?f.period+'　':'')+(f.reason||''))}">${escH(f.label)}</span>`).join('');}
 function wlxWarnBlock(){
@@ -10802,7 +10843,7 @@ async function v4oNotes(){
 function v4oCal(){
   const el=document.getElementById('v4o-cal'),mt=document.getElementById('v4o-cal-mt');if(!el)return;
   const d=_econ.data;if(!d)return;
-  if(d.status==='no_source'){el.innerHTML='<div class="o-lbl" style="padding:12px 0">財經日曆尚未設定資料來源</div>';return;}
+  if(d.status==='no_source'){el.innerHTML='<div class="o-lbl" style="padding:12px 0">美國總經數據暫不提供；台股除權息、營收公布與期權結算請見「財經日曆」頁</div>';if(mt)mt.textContent='';return;}
   const tw=new Date(Date.now()+8*3600e3),wd=(tw.getUTCDay()+6)%7,mon=new Date(Date.UTC(tw.getUTCFullYear(),tw.getUTCMonth(),tw.getUTCDate()-wd));
   const iso=x=>x.toISOString().slice(0,10),today=iso(tw);
   const days=[0,1,2,3,4].map(i=>{const x=new Date(mon.getTime()+i*864e5);return {iso:iso(x),n:x.getUTCDate(),wk:'週'+'一二三四五'[i]};});
@@ -11094,7 +11135,7 @@ async function pollFreshness(render){
     const sm=window.innerWidth<640,dd=v=>v?(sm?v.slice(5):v):null;
     if(tb)tb.innerHTML=d.items.map(i=>{const st=_FR_ST[i.status]||_FR_ST.unknown;return `<tr><td><b>${safe(i.name)}</b></td><td class="num">${safe(dd(i.date))}</td><td class="num" style="color:var(--t3)">${safe(dd(i.expected))}</td><td style="white-space:nowrap"><span class="o-tag ${st[2]}">${st[0]}</span></td><td class="fr-x" style="color:var(--t3);white-space:normal">${safe(i.source)}</td><td class="num fr-x" style="color:var(--t3)">${safe(i.publish)}</td></tr>`;}).join('');
     const n=document.getElementById('fr-note');
-    if(n)n.innerHTML=`檢查時間：${safe(d.now)}（台北）。「應有日期」＝今天若已過官方公布時間，否則為上一個交易日。<br>收盤後 14:00～22:00 系統每 3 分鐘自動檢查（有人開網頁時遇到落後也會立刻補抓），哪一項還沒更新就只重抓那一項；網頁每分鐘確認一次，有新資料會自動重新載入並提示。<br>「尚未更新」通常是官方還沒公布（各資料公布時間不同），不是資料算錯。`;
+    if(n)n.innerHTML=`檢查時間：${safe(d.now)}（台北）。「應有日期」＝今天若已過官方公布時間，否則為上一個交易日。<br>收盤後 14:00～22:00 系統每 3 分鐘自動檢查（有人開啟網頁時若發現資料落後，也會立刻補抓），哪一項還沒更新就只重抓那一項；網頁每分鐘確認一次，有新資料會自動重新載入並提示。<br>「尚未更新」通常是官方還沒公布（各資料公布時間不同），不是資料算錯。`;
     pollSourceHealth();
   }
 }
@@ -11194,7 +11235,7 @@ function econDraw(){
   const d=_econ.data;
   if(d.status==='no_source'){
     const owner=_me&&_me.user&&_me.user.owner;
-    el.innerHTML=`<div class="empty" style="padding:20px">財經日曆尚未設定資料來源${owner?'<br><span style="font-size:12px;color:var(--t3)">站主請到 Render 環境變數設定 FMP_API_KEY（必要）與 FRED_API_KEY（備援）</span>':''}</div>`;
+    el.innerHTML=`<div class="empty" style="padding:20px">${owner?'財經日曆尚未設定資料來源':'美國總經數據暫不提供'}${owner?'<br><span style="font-size:12px;color:var(--t3)">站主請到 Render 環境變數設定 FMP_API_KEY（必要）與 FRED_API_KEY（備援）</span>':''}</div>`;
     return;
   }
   let evs=d.events||[];

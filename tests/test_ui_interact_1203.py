@@ -171,3 +171,59 @@ def test_same_metric_same_value_on_screen():
     assert "const peNow=val.pe!=null?val.pe:pv.cur" in HTML and "${v5F(peNow,1)}" in HTML
     assert "v5F(val.pb??(fm.valuation.pbr||{}).cur,2)" in HTML
     assert "VIX 波動率（美股 ${" in HTML
+
+
+def test_index_prev_close_cross_wired_is_dropped(monkeypatch):
+    """加權指數的昨收若是櫃買量級（差 >11%），不記錄；正常值照記。"""
+    import realtime
+    meta = {}
+    class S:
+        def get_meta(self, k, d=None): return meta.get(k, d)
+        def set_meta(self, k, v): meta[k] = v
+    today = realtime.now_tpe().strftime("%Y-%m-%d")
+    snap = {"indices": {"TAIEX": {"price": 41500.0, "prev_close": 310.92, "time": "10:00:00", "date": today},
+                        "OTC": {"price": 312.0, "prev_close": 310.92, "time": "10:00:00", "date": today}}}
+    app_module._append_index_series(S(), snap)
+    assert "TAIEX" not in meta["index_intraday"]["prev"] and meta["index_intraday"]["prev"]["OTC"] == 310.92
+    assert "pv=(pv1!=null&&+pv1>0&&(_pl==null||Math.abs(_pl/pv1-1)<=0.11))" in HTML
+
+
+def test_roc_periods_shown_as_western_year():
+    assert "function rocP(v)" in HTML and "const dd=rocP(a)," in HTML
+    assert "${v5E(rocP(pq.period))}" in HTML and HTML.count("<td>${v5E(rocP(r.period))}</td>") == 2
+    import re, subprocess, json
+    fn = re.search(r"function rocP\(v\)\{[\s\S]*?return s;\}", HTML).group(0)
+    js = fn + ';console.log(JSON.stringify(["115Q3","115年第2季","1151202","115/12/02 17:49"].map(rocP)))'
+    try:
+        out = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=20).stdout
+    except FileNotFoundError:
+        return
+    assert json.loads(out) == ["2026 Q3", "2026 Q2", "2026/12/02", "2026/12/02 17:49"]
+
+
+def test_alert_dialog_plain_wording_and_checks():
+    """外行人首測 #25：用「上漲／下跌提醒價」而非目標價／停損價，範例依現價，送出前先擋明顯錯誤。"""
+    assert "上漲提醒價（漲到此價提醒）" in HTML and "下跌提醒價（跌到此價提醒）" in HTML
+    assert 'placeholder="例如 1050"' not in HTML and "_r(_p*1.05)" in HTML
+    assert "上漲提醒價要高於下跌提醒價" in HTML and "上漲提醒價要高於目前股價" in HTML
+    assert "請至少輸入目標價或停損價" not in HTML
+    # 同一功能只叫「到價提醒」；頂端入口是鬧鐘圖示，說明不再指向 🔔「我的提醒」
+    for old in ("設價格提醒", ">價格提醒<", "🔔 提醒", "「<b>我的提醒</b>」", "我的到價提醒（"):
+        assert old not in HTML, old
+    assert 'aria-label="到價提醒"' in HTML and "鬧鐘圖示「到價提醒」" in HTML
+
+
+def test_report_empty_state_names_day_and_offers_latest():
+    """外行人首測 #30：空白報告不再重複「這一天沒有報告」，要標明日期、產生時間，並可跳到最近一份。"""
+    assert "這一天沒有報告'" not in HTML
+    assert "報告還沒有產生" in HTML and "看最近一份（" in HTML and "r7Date('${jsA(v5E(lt.date))}')" in HTML
+    assert '<div class="kpi-label">Sharpe</div>' not in HTML
+
+
+def test_logged_out_page_skips_member_apis():
+    """外行人首測 #29：未登入時不打會員專用 API（原本約 13 個 401）；判斷與登入牆相同，查不到身分時照常送出。"""
+    assert "const out=()=>_me&&_me.login_enabled&&!_me.user&&!_me._err;" in HTML
+    assert "OPEN=/^\\/(api\\/me$|api\\/public\\/|auth\\/|healthz|health$)/" in HTML
+    assert "localStorage.setItem('tsOut','1')" in HTML
+    # 頁尾用語與導覽一致、隱私只留一個入口
+    assert '<a href="#lp-method">研究方法</a>' not in HTML and "隱私說明全文" not in HTML

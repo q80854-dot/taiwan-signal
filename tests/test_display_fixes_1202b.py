@@ -329,7 +329,7 @@ def test_overview_margin_labels_behaviour():
     a = SRC.index("${(()=>{/* 第三方 H1")
     b = SRC.index("})()}", a) + len("})()}")
     body = SRC[a + 2:b - 1]                      # 去掉外層 ${ }
-    helpers = "\n".join([_fn("v5F"), re.search(r"const v5S=[^\n]*", SRC).group(0),
+    helpers = "\n".join([_fn("v5F"), re.search(r"function rocP\(v\)\{[\s\S]*?return s;\}", SRC).group(0), re.search(r"const v5S=[^\n]*", SRC).group(0),
                          re.search(r"const v5SP=.*?;\n", SRC).group(0)])
     js = helpers + "\nconst v5E=x=>String(x);\nconst run=pq=>" + body + ";\nconsole.log(JSON.stringify([" + ",".join([
         "run({period:'2026Q3',gross_margin_pct:40,gross_margin_pct_single_q:45,operating_margin_pct:20,operating_margin_pct_single_q:22})",
