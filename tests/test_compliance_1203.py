@@ -153,8 +153,13 @@ def test_owner_cannot_self_delete(cl):
     assert r.status_code == 400 and members.get_member("boss")
 
 
-def test_self_delete_removes_everything(cl):
+def test_self_delete_removes_everything(cl, monkeypatch):
     import feedback
+    import stock_universe as su
+    # CI 沒有對外網路：股票母體改用固定清單，否則加入自選股會因「找不到代號」回 404
+    uni = [{"code": "2330", "name": "台積電", "market": "TSE", "close": 100.0, "change_pct": 1.0, "volume_lots": 5000, "sector": "x"}]
+    monkeypatch.setattr(su, "build_full_universe", lambda *a, **k: uni)
+    monkeypatch.setattr(su, "build_live_universe", lambda *a, **k: uni)
     s = "m-" + uuid.uuid4().hex[:8]
     email = s + "@example.com"
     _as(cl, s, email)
@@ -165,7 +170,7 @@ def test_self_delete_removes_everything(cl):
                      "VALUES (?, ?, ?, ?, '', 'bug', 'hi', '', '', 'new', '', '')", (uuid.uuid4().hex, members._now(), s, email))
         conn.execute("INSERT INTO login_events (id, at, sub, email, ok, reason, ip_hash, ua) VALUES (?, ?, '', ?, 0, 'x', '', '')",
                      (uuid.uuid4().hex[:16], members._now(), email))
-    assert cl.post("/api/my/watchlist", json={"code": "2330"}, headers=H).status_code in (200, 400)
+    assert cl.post("/api/my/watchlist", json={"code": "2330"}, headers=H).status_code == 200
     r = cl.post("/api/my/account/delete", json={"confirm": "刪除"}, headers=H)
     assert r.status_code == 200 and r.get_json()["ok"]
     assert members.get_member(s) is None
