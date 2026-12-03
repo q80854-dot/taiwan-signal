@@ -2533,31 +2533,33 @@ class TWScanEngine:
             from telegram_bot import push_signal, send_alert
             today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
             _flag = "premarket_sent_date" if slot == "0820" else f"addon_sent_date:{slot}"
-            _resume = False
             if store.get_meta(_flag, "") == today:
-                # 推播開始了、但這個時段沒有完成標記＝上一次在推播途中被部署或重啟打斷。補跑時摘要不重發，
-                # 逐檔訊號照常走投遞帳本（已送達的收件人不會重送、送出未確認的不自動重送），補上沒送出的
-                # （Codex 最終交叉檢查 2026-12-03）。時段已完成（例如站主手動重掃）則照舊整個跳過。
-                if store.get_meta(f"scan_slot_done:{today}:{slot}"):
-                    logger.warning(f"_push_premarket: 今天已推播過 {slot} 掃描，本次跳過")
-                    return
-                _resume = True
-                logger.warning(f"_push_premarket: {slot} 上次推播途中中斷，本次只補送逐檔訊號（摘要不重發）")
+                # 推播開始了、但這個時段沒有完成標記＝上一次在推播途中被部署或重啟打斷。不自動補送（訊號篩選、
+                # 08:20 定案與投遞帳本的狀態無法可靠還原，補送可能重複或漏判），只通知站主一次去網站核對
+                # （Codex 最終交叉檢查 2026-12-03）。時段已完成則照舊安靜跳過。
+                # 08:20 定案另有 08:55 備援路徑（不寫 0820 完成標記），不適用這個判斷
+                if slot != "0820" and not store.get_meta(f"scan_slot_done:{today}:{slot}"):
+                    _k = f"push_interrupted_alerted:{today}:{slot}"
+                    if not store.get_meta(_k):
+                        store.set_meta(_k, True)
+                        send_alert(f"⚠️ {self._SLOT_ZH.get(slot, slot)}的推播上次在途中被打斷（服務重新啟動），"
+                                   f"可能有部分訊號沒有送到 Telegram。系統不自動重送（避免重複通知），"
+                                   f"請到網站查看今天的訊號。", "warning", private=True)
+                logger.warning(f"_push_premarket: 今天已推播過 {slot} 掃描，本次跳過")
+                return
             store.set_meta(_flag, today)
             reminders = reminders or []
             names = "、".join(f"{x.get('name') or x.get('code')}" for x in signals[:8])
             _zh = self._SLOT_ZH.get(slot, slot)
             from config import SESSION_CONSENSUS as _SC
-            if not _resume and _SC.get("enabled") and slot == _SC.get("preview_push_slot") and stats.get("preview_text"):
+            if _SC.get("enabled") and slot == _SC.get("preview_push_slot") and stats.get("preview_text"):
                 send_alert(stats["preview_text"], "info")
-            if not _resume and stats.get("consensus_text"):
+            if stats.get("consensus_text"):
                 send_alert(stats["consensus_text"], "info")
-            if _resume:
-                reminders = []
             if reminders:
                 send_alert("📉 稍早已推訊號的更新（不撤回，供你進場前參考）\n" + "\n".join(
                     f"・{r.get('name') or r.get('ticker')}：{r['why']}" for r in reminders[:10]), "info")
-            if not _resume and (slot == "0820" or signals):
+            if slot == "0820" or signals:
                 send_alert(f"🌅 {_zh}補發掃描完成（掃 {stats.get('scanned')} 檔，耗時 {stats.get('duration_min')} 分）\n"
                            + (f"新訊號 {len(signals)} 檔：{names}" if signals else
                               ("今天沒有符合全部條件的正式訊號（寧可不發，也不硬湊）。" if slot == "0820"
