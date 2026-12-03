@@ -30,6 +30,21 @@ logger = logging.getLogger(__name__)
 _PROVENANCE_CACHE: Optional[Dict[str, str]] = None
 
 
+
+def tpe_date_of(iso) -> str:
+    """ISO 時間字串（資料庫存 UTC）→ 臺北日期 YYYY-MM-DD。日期一律以臺北時間計算；
+    沒有時區的字串視為 UTC；只有日期或無法解析時原樣取前 10 碼。"""
+    s = str(iso or "")
+    if len(s) <= 10:
+        return s[:10]
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+    except Exception:
+        return s[:10]
+
 def _champion_provenance() -> Dict[str, str]:
     """回傳 {'strategy_version':..., 'config_hash':...}；取不到時回空字典（絕不讓落盤失敗）。"""
     global _PROVENANCE_CACHE
@@ -745,7 +760,7 @@ class StateStore:
             pnl = float(t.get("pnl_twd") or 0)
             rets.append(pnl / bal if bal else 0)
             bal += pnl
-            curve.append({"date": str(t.get("closed_at"))[:10], "balance": round(bal, 0)})
+            curve.append({"date": tpe_date_of(t.get("closed_at")), "balance": round(bal, 0)})
             peak = max(peak, bal)
             if peak > 0:
                 max_dd = max(max_dd, (peak - bal) / peak * 100)
@@ -895,7 +910,7 @@ class StateStore:
                     INSERT INTO scan_history
                     (scan_date,scanned,signals_found,signals_sent,duration_min,errors,created_at,run_id,errors_detail)
                     VALUES (?,?,?,?,?,?,?,?,?)
-                """, (datetime.now().strftime("%Y-%m-%d"),stats.get("scanned",0),
+                """, (datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d"),stats.get("scanned",0),
                       stats.get("signals_found",0),stats.get("signals_sent",0),
                       stats.get("duration_min",0),stats.get("errors",0),
                       datetime.now(timezone.utc).isoformat(),stats.get("run_id"),

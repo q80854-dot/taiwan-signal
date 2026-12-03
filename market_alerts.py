@@ -44,8 +44,9 @@ MAX_AGE_DAYS = 2          # 資料日期距今超過 2 天（例如長假、來�
 META_PREFIX = "mkt_alert:"
 
 
-def _today_utc():
-    return datetime.now(timezone.utc).date()
+def _today_tpe():
+    """資料日期與「今天」一律用臺北時間比（UTC 在臺北 00:00–08:00 會差一天）。"""
+    return datetime.now(timezone(timedelta(hours=8))).date()
 
 
 def _fresh(asof) -> bool:
@@ -53,7 +54,7 @@ def _fresh(asof) -> bool:
         d = datetime.strptime(str(asof)[:10], "%Y-%m-%d").date()
     except (TypeError, ValueError):
         return False
-    return 0 <= (_today_utc() - d).days <= MAX_AGE_DAYS
+    return 0 <= (_today_tpe() - d).days <= MAX_AGE_DAYS
 
 
 def _board_index(board: Optional[Dict]) -> Dict[str, Dict]:

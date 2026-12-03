@@ -1185,7 +1185,7 @@ def job_shadow_resolve(reason: str = "排程"):
             else:
                 logger.error(f"⏰ 影子資料品質門檻（{reason}）未達標：{_slo['breaches']}")
                 from state_store import store as _st
-                _today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+                _today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
                 if _st.get_meta("shadow_slo_alert_date", "") != _today:
                     _st.set_meta("shadow_slo_alert_date", _today)
                     _st.add_event("risk", "影子追蹤資料品質未達標", f"未達標項目與筆數：{_slo['breaches']}")
@@ -1641,10 +1641,11 @@ def _db_today_signals():
         from state_store import store, normalize_legacy_inst_signal
         rows = store.get_recent_signals(limit=60, days_back=7)
         if not rows: return []
-        day = (rows[0].get("generated_at") or "")[:10]
+        from state_store import tpe_date_of as _tpd
+        day = _tpd(rows[0].get("generated_at"))          # 臺北日期
         out = []
         for r in rows:
-            if (r.get("generated_at") or "")[:10] != day: continue
+            if _tpd(r.get("generated_at")) != day: continue
             try: d = _j.loads(r.get("raw_json") or "{}")
             except Exception: d = {}
             d.update({k: r.get(k) for k in ("id","ticker","code","name","direction","score","grade","entry_price","stop_loss","tp1","tp2","tp3","sl_pct","status","result","generated_at") if r.get(k) is not None})
@@ -1675,6 +1676,11 @@ def _position_view(r):
     sl = r.get("stop_loss") or 0
     buy = r.get("direction") == "buy"
     gen = (r.get("generated_at") or "")[:10]
+    try:                                            # 臺北時間的「訊號日」，與結算同一規則（盤前訊號當天即可進場）
+        from scanner import TWScanEngine as _SE
+        gen = _SE._signal_ref_date(r) or gen
+    except Exception:
+        pass
     out = {"id": r.get("id"), "ticker": r.get("ticker"), "code": r.get("code"), "name": r.get("name"),
            "direction": r.get("direction"), "score": r.get("score"), "grade": r.get("grade"),
            "entry": entry, "stop": sl, "tp1": r.get("tp1"), "tp2": r.get("tp2"), "tp3": r.get("tp3"),

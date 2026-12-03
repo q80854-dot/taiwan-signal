@@ -180,10 +180,11 @@ class TWScanEngine:
             import json as _json
             recent = _st.get_recent_signals(limit=60, days_back=7)
             if recent:
-                latest_day = (recent[0].get("generated_at") or "")[:10]
+                from state_store import tpe_date_of as _tpd
+                latest_day = _tpd(recent[0].get("generated_at"))      # 臺北日期（UTC 會把 06:00 掃描算成前一天）
                 restored = []
                 for r in recent:
-                    if (r.get("generated_at") or "")[:10] != latest_day:
+                    if _tpd(r.get("generated_at")) != latest_day:
                         continue
                     try:
                         d = _json.loads(r.get("raw_json") or "{}")
@@ -745,7 +746,7 @@ class TWScanEngine:
                 already_reported_today = self._is_addon   # 補發掃描（含盤前）不重複發熔斷警示
                 try:
                     from state_store import store as _store
-                    _today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+                    _today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")   # 與寫入旗標同用臺北日期
                     already_reported_today = already_reported_today or _store.get_meta("daily_report_sent_date", "") == _today
                 except Exception as e:
                     logger.warning(f"風控熔斷通知：讀取今日是否已推播旗標失敗（{e}），保守起見照常推播")
@@ -1655,7 +1656,7 @@ class TWScanEngine:
         """
         from state_store import store
         import realtime
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
         if self._intraday_alerted.get("date") != today:
             self._intraday_alerted = {"date": today, "ids": set()}
         pending = store.get_pending_signals()
