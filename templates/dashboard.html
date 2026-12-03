@@ -3015,7 +3015,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
       <span class="mkt-pill" id="mkt-pill"><i></i><span id="mkt-txt">—</span></span>
       <span id="tw-time" style="font-size:11.5px;color:var(--t3);font-variant-numeric:tabular-nums"></span>
       <button class="srch-btn" onclick="mSearch()" aria-label="搜尋股票"><svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/></svg></button>
-      <div class="acct" id="mnotif" hidden style="position:relative"><button class="bell" onclick="MyNotif.toggle(event)" title="我的提醒" aria-label="我的提醒" style="background:none;border:none;padding:0"><svg viewBox="0 0 24 24" class="ic"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span class="cnt" id="mnotif-cnt" hidden>0</span></button><div class="acct-menu" id="mnotif-menu" role="menu"></div></div>
+      <div class="acct" id="mnotif" hidden style="position:relative"><button class="bell" onclick="MyNotif.toggle(event)" title="我的到價提醒" aria-label="我的到價提醒" style="background:none;border:none;padding:0"><svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="M12 10v3l2 2"/><path d="M5 4 3 6"/><path d="m19 4 2 2"/></svg><span class="cnt" id="mnotif-cnt" hidden>0</span></button><div class="acct-menu" id="mnotif-menu" role="menu"></div></div>
       <button type="button" class="bell" onclick="go('events')" title="系統／訊號通知" aria-label="系統／訊號通知"><svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span class="cnt" id="bell-cnt">0</span></button>
       <div class="acct" id="acct" hidden><button class="acct-btn" id="acct-btn" onclick="acctToggle(event)" aria-haspopup="menu" aria-expanded="false" aria-label="帳號選單">我</button><div class="acct-menu" id="acct-menu" role="menu"></div></div>
       <button class="btn" id="login-btn" onclick="memberBtn()" hidden>Google 登入</button>
@@ -3697,7 +3697,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
       <div class="guide-sec" id="guide-log">
         <div class="panel"><div class="panel-body">
           <p><b>2026-12-03（會員頁修正）</b></p>
-          <p>・修正新會員打開「自選股」時，「加入股票」的建議清單顯示不出來（頁面空白）的問題；現在會列出今日訊號與常見標的（台積電、鴻海、0050 等），點一下即可加入。<br>・「持倉追蹤」與「資料更新狀態」頁不再替一般會員發出站主專用的請求，畫面與內容不變。</p>
+          <p>・修正新會員打開「自選股」時，「加入股票」的建議清單顯示不出來（頁面空白）的問題；現在會列出今日訊號與常見標的（台積電、鴻海、0050 等），點一下即可加入。<br>・「持倉追蹤」與「資料更新狀態」頁不再替一般會員發出站主專用的請求，畫面與內容不變。<br>・右上角「我的到價提醒」改用鬧鐘圖示，和旁邊的「系統／訊號通知」鈴鐺分開，不會看起來像重複的按鈕。</p>
           <p><b>2026-12-03（選股用資料公布後就更新）</b></p>
           <p>・選股掃描用的融資融券、本益比改成每場掃描都重抓（原本一抓就用 12 小時，早上 08:20 定案時用到的是兩個交易日前的數字）。上市股優先用證交所網站當天公布的資料（融資融券約 21:30、本益比收盤後），比證交所開放資料平台早一個晚上。<br>・季報資料改成 3 小時更新一次；某一類（例如金控）暫時抓不到時，那一類沿用上次成功的資料，不再整段時間當成「資料源失敗」。<br>・月營收：已經拿到的新一期，不會再被來源還沒更新的舊一期蓋回；公司事後更正的營收數字也會寫進歷史紀錄。<br>・除權息預告：官方暫時回空清單時，保留上一份成功的預告表，避免之後抓取失敗時漏擋即將除權息的股票。<br>・選股門檻、權重與規則都沒有改變。</p>
           <p><b>2026-12-03（個股資料補齊）</b></p>
