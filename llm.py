@@ -140,7 +140,7 @@ def _gemini_once(model: str, system: str, user: str, max_tokens: int, timeout: i
         logger.warning(f"gemini 連線逾時/中斷，當暫時性重試：{str(e)[:120]}")
         return None, None, "timeout"
     if r.status_code != 200:
-        logger.warning(f"gemini HTTP {r.status_code}: {r.text[:200]}")
+        logger.warning(f"gemini HTTP {r.status_code}: {' '.join(r.text[:300].split())[:200]}")   # 一行（多行 JSON 會被日誌系統誤判成錯誤等級）
         # 模型被淘汰時 Google 會在訊息裡建議新模型（例如「use models/gemini-3.8-flash」）。
         m = _re.search(r"use models/([A-Za-z0-9.\-]+)", r.text or "")
         if r.status_code == 404 and m and m.group(1) != model:
@@ -205,7 +205,7 @@ def _groq(system: str, user: str, max_tokens: int, timeout: int) -> str | None:
         timeout=timeout,
     )
     if r.status_code != 200:
-        logger.warning(f"groq HTTP {r.status_code}: {r.text[:200]}")
+        logger.warning(f"groq HTTP {r.status_code}: {' '.join(r.text[:300].split())[:200]}")   # 一行（多行 JSON 會被日誌系統誤判成錯誤等級）
         return None
     data = r.json()
     ch = data.get("choices") or []

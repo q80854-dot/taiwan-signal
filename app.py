@@ -8,6 +8,12 @@ from datetime import datetime, timezone, timedelta
 # ★ 2026-11-12 可觀測性：yfinance 內部對 pandas 3.x 的 inplace 棄用警告，每次抓價噴約 12 行，
 # 全市場掃描時每秒數十行，把真正的錯誤（掃描崩潰、結算失敗）完全淹沒在日誌裡。
 # 只過濾「yfinance 模組發出、訊息為 inplace 棄用」這一類，我們自己程式碼的警告照常顯示。
+# ★ 2026-12-03：yfinance 匯入時會在過濾清單最前面插入 filterwarnings('default', DeprecationWarning, '^yfinance')，
+# 蓋掉先設的忽略規則（正式站日誌仍每檔噴 12 行）。所以先匯入 yfinance，再把忽略規則插到最前面。
+try:
+    import yfinance as _yf_for_warnings  # noqa: F401
+except Exception:
+    pass
 warnings.filterwarnings("ignore", message=r"The inplace keyword in DataFrame\.\w+ is deprecated",
                         module=r"yfinance")
 from flask import Flask, Response, jsonify, request, send_from_directory
@@ -338,6 +344,45 @@ def job_addon_watchdog(slot: str):
         job_addon_scan(slot, attempt=0, reason="看門狗補跑")
     except Exception as e:
         logger.error(f"job_addon_watchdog({slot}): {e}", exc_info=True)
+
+
+# 補發掃描時段：（時段、開始時、分、開機補跑截止時、分）。截止時間避開下一個正式場次（0600→08:20 定案前；1830→22:00 前）。
+_ADDON_SLOTS = (("0600", 6, 0, 8, 10), ("1830", 18, 30, 21, 50), ("2200", 22, 0, 23, 50))
+
+
+def _addon_catchup_slots(now, done_slots, scanning: bool):
+    """純函式（可測）：開機時該補跑的補發時段。條件：平日、時段開始 3 分鐘後到截止時間之間、今天還沒完成、
+    本程序沒有掃描在跑。"""
+    if now.weekday() >= 5 or scanning:
+        return []
+    hm = now.hour * 60 + now.minute
+    return [slot for slot, h, m, dh, dm in _ADDON_SLOTS
+            if h * 60 + m + 3 <= hm <= dh * 60 + dm and slot not in done_slots]
+
+
+def job_addon_boot_catchup():
+    """★ 2026-12-03：部署或重啟打斷補發掃描的補救。12/02 18:30 場次在舊實例掃到一半被部署關機
+    （cannot schedule new futures after interpreter shutdown），19:20 看門狗在舊實例補跑又被下一次部署打斷，
+    新實例因「今天已補跑過」不再補，該場次整個漏掉。改為新實例開機約 6 分鐘後（舊實例的執行權最多 3 分鐘過期）
+    檢查：時段內、今天未完成、沒有掃描在跑 → 補跑一次。跨實例由掃描本身的執行權與完成標記去重；
+    休市日不補。"""
+    from data_fetcher import get_market_session
+    if get_market_session().get("session") in ("holiday", "weekend"):
+        return
+    try:
+        from state_store import store
+        from scanner import scanner
+        now = datetime.now(TZ_TAIPEI)
+        today = now.strftime("%Y-%m-%d")
+        done = {slot for slot, *_ in _ADDON_SLOTS if store.get_meta(f"scan_slot_done:{today}:{slot}")}
+        for slot in _addon_catchup_slots(now, done, scanner.is_scanning):
+            logger.warning(f"job_addon_boot_catchup: 今日 {slot} 補發掃描未完成（可能被部署或重啟打斷），開機後補跑")
+            _alert_once(f"addon_boot_catchup:{today}:{slot}",
+                        f"🔁 {slot} 補發掃描今天沒有完成（服務重新啟動時被打斷），開機後自動嘗試補跑（若另一台正在跑則由它完成）", "warning")
+            job_addon_scan(slot, attempt=0, reason="開機補跑")
+            break       # 一次只補一個時段；其餘由各自的看門狗或下次開機處理
+    except Exception as e:
+        logger.error(f"job_addon_boot_catchup: {e}", exc_info=True)
 
 
 def job_consensus_fallback():
@@ -1297,6 +1342,8 @@ def setup_scheduler():
     scheduler.add_job(job_daily_health_report, CronTrigger(hour=8, minute=40, timezone=TZ_TAIPEI), id="daily_health_report", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
     # ★ 2026-11-29 資料源備援總檢查 A5：週末也健檢（原本週末停機或資料庫爆滿要到週一 09:17 才會知道）
     # ★ 2026-11-05：啟動後檢查是否為交易時段的非預定重啟（OOM），是則主動通知站主。
+    scheduler.add_job(job_addon_boot_catchup, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=360),
+                      id="addon_boot_catchup", replace_existing=True)
     scheduler.add_job(job_boot_restart_notice, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=30), id="boot_restart_notice", replace_existing=True)
     scheduler.add_job(job_econ_warm, "interval", minutes=30, id="econ_warm", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_econ_warm, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=90), id="econ_warm_boot", replace_existing=True)
