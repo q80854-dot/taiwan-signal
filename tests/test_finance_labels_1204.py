@@ -172,3 +172,9 @@ def test_kpi_value_hierarchy():
     """設計觀察員 #7：KPI 數字放大一級並不換行；卡片標題 16px。"""
     assert ".h8-v{font:600 clamp(22px,1.8vw,26px)/1.25 var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}" in HTML
     assert ".o-ch h2{margin:0;font:600 16px/22px var(--sans)}" in HTML
+
+
+def test_watchlist_row_alert_icon_is_svg_and_keyboard_usable():
+    """設計觀察員 #12：自選股列到價提醒鈕改線條鬧鐘圖示（與頂列一致），可用鍵盤觸發。"""
+    assert ')">🔔</span>' not in HTML
+    assert '<span class="mw-bell" role="button" tabindex="0" title="到價提醒" aria-label="到價提醒" onkeydown=' in HTML

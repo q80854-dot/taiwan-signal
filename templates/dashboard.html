@@ -1130,7 +1130,7 @@ html.force-mobile .wl-cards{display:block}html.force-mobile .wl-tblw{display:non
 .ma-act{display:flex;gap:6px}
 .ma-act .btn{padding:4px 10px;font-size:12px}
 .mw-bell{display:inline-block;padding:2px 6px;border-radius:7px}.mw-bell:hover{background:var(--s2)}
-/* 互動觀察員 #11：自選股列的 ×／🔔 觸控區至少 32×32 */
+/* 互動觀察員 #11：自選股列的 ×／到價提醒鈕 觸控區至少 32×32；2026-12-04 設計觀察員 #12：🔔 表情符號改與頂列一致的鬧鐘線條圖示 */
 .mw-x,.mw-bell{display:inline-flex!important;align-items:center;justify-content:center;min-width:32px;min-height:32px;box-sizing:border-box}
 /* 全球市場看板（首頁） */
 .wtabs{display:flex;gap:8px;margin:2px 0 10px;flex-wrap:wrap}
@@ -8705,7 +8705,7 @@ function mwDraw(keep){
       <td class="num"><b>${esc2(r.code)}</b></td><td>${esc2(r.name||'—')}<span class="mut"> ${r.market==='OTC'?'櫃':'市'}</span>${wlxBadge(r.code)}${wlxFlagTags(r)}</td>
       <td class="num r${pxFlash(r)}" style="color:${mwCol(r.change_pct)};font-weight:600">${r.price!=null?_fmtN(r.price,2):'—'}</td>
       ${bodyCols(r)}${tailTd(r)}
-      <td class="r" style="white-space:nowrap"><span class="mw-bell" title="到價提醒" onclick="event.stopPropagation();mwAlertOpen('${esc2(r.code)}','${escA(r.name||'')}',${r.price!=null?r.price:"''"})">🔔</span>　<span class="mw-x" title="從清單移除" onclick="event.stopPropagation();mwRemove('${esc2(r.code)}')">×</span></td></tr>${_wlx.row===r.code?`<tr class="wlx-det"><td colspan="${_ncol}">${wlxDetail(r)}</td></tr>`:''}`).join('');
+      <td class="r" style="white-space:nowrap"><span class="mw-bell" role="button" tabindex="0" title="到價提醒" aria-label="到價提醒" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" onclick="event.stopPropagation();mwAlertOpen('${esc2(r.code)}','${escA(r.name||'')}',${r.price!=null?r.price:"''"})"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="M12 10v3l2 2"/><path d="M5 4 3 6"/><path d="m19 4 2 2"/></svg></span>　<span class="mw-x" title="從清單移除" onclick="event.stopPropagation();mwRemove('${esc2(r.code)}')">×</span></td></tr>${_wlx.row===r.code?`<tr class="wlx-det"><td colspan="${_ncol}">${wlxDetail(r)}</td></tr>`:''}`).join('');
   // 手機卡片右下角的次要資訊，依樣式變動
   const cardSub=r=>_mw.view==='basic'
       ?`本益比 ${r.pe!=null?_fmtN(r.pe,2):'—'}　殖利率 ${r.yield_pct!=null?_fmtN(r.yield_pct,2)+'%':'—'}`
