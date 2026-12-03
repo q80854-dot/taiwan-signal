@@ -507,7 +507,11 @@ def _safe_url(u) -> str:
 
 
 def _lots(shares) -> int:
-    """股→張，半張往遠離 0 的方向進位（與 finmind._lots 相同，避免同一批資料因來源路徑不同而差一張；Codex #295 第 23 輪）。"""
+    return int(round((_f(shares) or 0) / 1000))
+
+
+def _inst_lots(shares) -> int:
+    """法人用的股→張：半張往遠離 0 進位，與 finmind._lots 相同（只用在三大法人，借券、當沖維持原本 _lots；Codex #295 第 23、25 輪）。"""
     import math
     x = (_f(shares) or 0) / 1000
     return int(math.copysign(math.floor(abs(x) + 0.5), x))
@@ -690,9 +694,12 @@ def sec_chips(code: str) -> Dict:
             # 該類沒有任何一列，或任一列缺買／賣欄位：這一天這一類留空，不把缺的那邊當 0
             ok = rows and all(_f(r.get("buy")) is not None and _f(r.get("sell")) is not None for r in rows)
             raw[k] = sum(_f(r.get("buy")) - _f(r.get("sell")) for r in rows) if ok else None
-            v[k] = _lots(raw[k]) if ok else None        # 先加總股數再換張，不逐列取整
-        # 合計也用原始股數加總後只換張一次（與 finmind.institutional 一致；Codex #295 第 22 輪）
-        tot = None if any(x is None for x in raw.values()) else _lots(raw["foreign"] + raw["trust"] + raw["dealer"])
+            v[k] = _inst_lots(raw[k]) if ok else None   # 先加總股數再換張，不逐列取整
+        # 合計用原始股數加總後只換張一次；自營商與 T86 同算法＝合計張數−外資張數−投信張數，
+        # 研究頁逐日混用 T86 與 FinMind 時期間合計才一致（Codex #295 第 22、25 輪）
+        tot = None if any(x is None for x in raw.values()) else _inst_lots(raw["foreign"] + raw["trust"] + raw["dealer"])
+        if tot is not None:
+            v["dealer"] = tot - v["foreign"] - v["trust"]
         days.append({"date": d, **v, "total": tot})
     out = _sec(res, days)
     if days:

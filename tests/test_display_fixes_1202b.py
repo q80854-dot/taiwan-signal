@@ -683,7 +683,8 @@ def test_lots_rounding_matches_finmind():
     """兩條法人路徑的「股→張」半張進位規則相同（Codex #295 第 23 輪）。"""
     import finmind_data as fd, finmind
     for v in (2500, -2500, 1500, -1500, 499, 500, -500, 1400, 0, 999.9):
-        assert fd._lots(v) == finmind._lots(v), v
+        assert fd._inst_lots(v) == finmind._lots(v), v
+    assert fd._lots(500) == 0                                         # 借券、當沖維持原本的進位
 
 
 def test_finmind_inst_falls_back_to_v1_cache_without_dealer(monkeypatch):
@@ -697,3 +698,14 @@ def test_finmind_inst_falls_back_to_v1_cache_without_dealer(monkeypatch):
     monkeypatch.setattr(finmind, "_db_put", lambda *a, **k: None)
     out = finmind.institutional("6488", days=20)
     assert out == [{"date": "2026-11-27", "foreign": 3, "trust": 1, "dealer": None, "total": 6}]
+
+
+def test_dealer_derived_like_t86(monkeypatch):
+    """自營商＝合計張數−外資張數−投信張數（與 T86 同算法；Codex #295 第 25 輪）。"""
+    import finmind_data as fd
+    rows = [{"date": "2026-11-27", "name": n, "buy": b, "sell": s} for n, b, s in
+            (("Foreign_Investor", 400, 0), ("Investment_Trust", 0, 0), ("Dealer_self", 600, 0), ("Dealer_Hedging", 0, 200),
+             ("Foreign_Dealer_Self", 0, 0))]
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})
+    d = fd.sec_chips("2330")["days"][0]
+    assert d["total"] == 1 and d["foreign"] == 0 and d["dealer"] == 1     # 800 股合計＝1 張；1−0−0＝1
