@@ -1929,6 +1929,15 @@ def _market_for_display(market):
         tw = ix.get("twii") or {}
         if tw.get("source") == "error":
             ix["twii"] = dict(tw, price=None, prev=None, chg=None, chg_pt=None)
+        # ★ 2026-12-03（第一眼觀察員 P1）：任何指數／報價出現 ≤0（來源暫時回空時的佔位）一律不顯示成 0.00
+        for _k, _v in list(ix.items()):
+            if isinstance(_v, dict):
+                _p = _v.get("price")
+                if isinstance(_p, (int, float)) and _p <= 0:
+                    ix[_k] = dict(_v, price=None, chg=None, chg_pt=None)
+                _pv = (ix[_k] or {}).get("prev")
+                if isinstance(_pv, (int, float)) and _pv <= 0:
+                    ix[_k] = dict(ix[_k], prev=None, chg=None, chg_pt=None)
         m["index"] = ix
         miss = []
         if tw.get("source") == "error" or tw.get("chg") is None:
@@ -3606,7 +3615,7 @@ def api_regime():
 def api_market():
     try:
         from data_fetcher import fetch_market_overview
-        return jsonify(fetch_market_overview())
+        return jsonify(_market_for_display(fetch_market_overview()))   # ★ 2026-12-03：與 /api/state 同一套顯示保護
     except Exception as e: return jsonify({"error": str(e)}), 500
 
 @app.route("/api/index/history")

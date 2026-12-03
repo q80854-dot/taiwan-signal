@@ -3946,13 +3946,15 @@ async function liveQuote(code){
   const box=document.getElementById('live-quote');if(!box){clearInterval(_lqTimer);return;}
   try{
     const r=await fetch('/api/quote/'+encodeURIComponent(code),{cache:'no-store'});const q=await r.json();
+    if(code!==_lqCode||!box.isConnected)return;      /* ★ 2026-12-03：已改看別檔，舊報價不寫入 */
     if(!q.ok){box.innerHTML=`<div style="font-size:12px;color:var(--warn);margin-bottom:8px">⚠ 即時報價目前抓不到（${safe(q.error||'來源無回應')}）。下方價格是官方收盤後資料，不是即時價。</div>`;return;}
     const cp=q.change_pct;
     box.innerHTML=`<div style="font-size:13px;margin-bottom:8px;padding:8px 10px;border:1px solid var(--line);border-radius:6px">📡 <b>${q.live?'盤中即時':'最新成交'}</b>　<span style="font-size:16px;font-weight:700">${safeN(q.price,2)}</span>　<span style="color:${clr(cp)}">${cp!==null&&cp!==undefined?(cp>0?'+':'')+cp+'%':''}</span>　<span style="color:var(--t3);font-size:11px">${safe(q.date)} ${safe(q.time)}｜來源：${safe(q.source)}${q.live?'｜盤中每 15 秒更新':''}</span></div>`;
-  }catch(e){box.innerHTML='<div style="font-size:12px;color:var(--warn);margin-bottom:8px">⚠ 即時報價載入失敗</div>';}
+  }catch(e){if(code===_lqCode)box.innerHTML='<div style="font-size:12px;color:var(--warn);margin-bottom:8px">⚠ 即時報價載入失敗</div>';}
 }
+let _lqCode=null;
 function startLiveQuote(code){
-  clearInterval(_lqTimer);liveQuote(code);
+  clearInterval(_lqTimer);_lqCode=code;liveQuote(code);
   _lqTimer=setInterval(()=>{if(!document.getElementById('live-quote')){clearInterval(_lqTimer);return;}if(_mktOpenNow())liveQuote(code);},15000);
 }
 function todayISO(){
@@ -4357,8 +4359,11 @@ function fmtMinguoYM(v){
 // 但分散在各模組的資料（行情、技術指標、基本面、重大訊息、目前訊號、歷史訊號）
 // 集中顯示在一頁。技術指標直接沿用 indicators.py 的 calc_all_indicators()，
 // 跟 scanner.py 產生即時訊號用的是同一套計算，避免這裡跟訊號卡數字對不上。
+let _instSeq=0;   /* ★ 2026-12-03（程式審查 P0）：查 A 後又查 B，A 較晚回來時不可覆蓋 B 的頁面 */
 async function fetchInstrument(){
-  const raw=(document.getElementById('inst-ticker').value||'').trim();
+  const my=++_instSeq;
+  /* ★ 2026-12-03（程式審查 P0）：全形數字（中文輸入法全形模式）先轉半形，判斷與送出都用轉好的值 */
+  const raw=(document.getElementById('inst-ticker').value||'').trim().replace(/[０-９Ａ-Ｚａ-ｚ．]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248));
   if(!raw){toast('請輸入股票代號或名稱');return;}
   try{if(/^\d{4,6}[A-Z]?$/i.test(raw.split('.')[0]))is9Remember(raw.split('.')[0].toUpperCase());}catch(e){}
   // ★ 修正：2026-09-29——使用者回報「個股研究的資料有錯誤」，這裡找到另一個
@@ -4374,10 +4379,11 @@ async function fetchInstrument(){
   let ticker=raw;
   const el=document.getElementById('inst-result');
   /* ★ 2026-12-02：輸入的是名稱（例：安泰銀、台積電）而不是代號時，先用搜尋換成代號，不再直接拿名稱去查而「查無資料」 */
-  const _codeLike=/^[0-9A-Za-z]{4,6}(\.TWO?)?$/i.test(raw.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)));
+  const _codeLike=/^[0-9A-Za-z]{4,6}(\.TWO?)?$/i.test(raw);
   if(!_codeLike){
     el.innerHTML='<div class="empty ld"><i class="spin"></i>正在找「'+esc2(raw)+'」…</div>';
     const d=await _gsFetch(raw);const it=(d&&d.items)||[];
+    if(my!==_instSeq)return;
     if(!d){el.innerHTML='<div class="empty">搜尋暫時沒有回應，請稍後再試，或直接輸入股票代號（例：2849）</div>';return;}
     if(!it.length){el.innerHTML='<div class="empty">找不到「'+esc2(raw)+'」。請輸入代號（例：2849）或名稱的一部分（例：安泰）</div>';return;}
     ticker=it[0].code;const inp=document.getElementById('inst-ticker');if(inp)inp.value=ticker;
@@ -4387,10 +4393,11 @@ async function fetchInstrument(){
   setTimeout(()=>{const h=document.getElementById('ld-hint');if(h)h.textContent='首次查詢這檔股票需要下載歷史 K 線，約 10–30 秒，之後會很快。';},5000);
   try{
     const d=await rsJson('/api/instruments/'+encodeURIComponent(ticker));
+    if(my!==_instSeq)return;            /* 使用者已改查別檔 */
     if(d.error){el.innerHTML=`<div class="empty">${esc2(d.error)}</div>`;return;}
     renderInstrument(d);
     mountStockAIReport(d.code);
-  }catch(e){el.innerHTML='<div class="empty">查詢失敗，請稍後再試</div>';}
+  }catch(e){if(my===_instSeq)el.innerHTML='<div class="empty">查詢失敗，請稍後再試</div>';}
 }
 // ★ 2026-10-16：個股 AI 財報／基本面整理
 function _rpNarrHtml(text){
@@ -4409,7 +4416,7 @@ function mountStockAIReport(code){
   const wrap=document.createElement('div');wrap.className='panel card';wrap.style.marginTop='14px';
   wrap.innerHTML=`<div class="panel-head"><div class="bar" style="background:#4d9eff"></div><span class="panel-title">AI 財報整理（基本面深度解讀）</span>
     <button class="btn" id="inst-ai-btn" style="margin-left:auto" onclick="loadStockReport('${code}',true)">產生 AI 財報整理</button></div>
-    <div class="panel-body" id="inst-ai-body"><div class="empty">尚未產生。點右上『產生 AI 財報整理』，由 AI 根據本頁的月營收、獲利、估值與公告做整合分析。</div></div>`;
+    <div class="panel-body" id="inst-ai-body" data-code="${v5E(String(code))}"><div class="empty">尚未產生。點右上『產生 AI 財報整理』，由 AI 根據本頁的月營收、獲利、估值與公告做整合分析。</div></div>`;
   (document.getElementById('v5-ai')||el).appendChild(wrap);
   loadStockReport(code,false);
 }
@@ -4417,10 +4424,12 @@ async function loadStockReport(code,build){
   const body=document.getElementById('inst-ai-body'),btn=document.getElementById('inst-ai-btn');
   if(!body)return;
   if(build){body.innerHTML='<div class="empty ld"><i class="spin"></i>AI 整理中，約 10–30 秒…</div>';if(btn)btn.disabled=true;}
-  let d;try{d=await fetch('/api/stock_report/'+code+(build?'?build=1':''),{cache:'no-store',headers:build?{'X-TS':'1'}:{}}).then(r=>r.json());}
-  catch(e){if(build)body.innerHTML='<div class="empty">產生失敗，請稍後再試</div>';if(btn)btn.disabled=false;return;}
+  let d;try{d=await fetch('/api/stock_report/'+encodeURIComponent(code)+(build?'?build=1':''),{cache:'no-store',headers:build?{'X-TS':'1'}:{}}).then(r=>r.json());}
+  catch(e){if(build&&body.isConnected&&body.dataset.code===String(code))body.innerHTML='<div class="empty">產生失敗，請稍後再試</div>';if(btn)btn.disabled=false;return;}
+  if(!body.isConnected||body.dataset.code!==String(code))return;   /* ★ 2026-12-03：已改看別檔，不把 A 的報告寫進 B 的頁面 */
   if(btn)btn.disabled=false;
-  if(!d||!d.ok||!d.report){if(build)body.innerHTML='<div class="empty">'+esc2((d&&d.msg)||'產生失敗')+'</div>';return;}
+  /* ★ 2026-12-03：後端上限／忙碌訊息在 error 欄位（原本只讀 msg，使用者只看到「產生失敗」） */
+  if(!d||!d.ok||!d.report){if(build)body.innerHTML='<div class="empty">'+esc2((d&&(d.error||d.msg))||'產生失敗')+'</div>';return;}
   const r=d.report,esc=x=>escH(x==null?'':x);  /* 2026-11-28 資安稽核：完整 HTML 實體轉義 */
   const badge=r.narrative_source==='ai'?`<span class="rp-badge rp-ai">AI 分析${r.model?'（'+esc(r.model)+'）':''}</span>`:'<span class="rp-badge rp-rule">規則式摘要</span>';
   const miss=(r.missing&&r.missing.length)?`<div class="note-box" style="margin:8px 0">本次無法取得（已標示、未編造）：${r.missing.map(esc).join('、')}</div>`:'';
@@ -8426,12 +8435,19 @@ async function myAlertDel(code){
 const MW_VIEWS={quote:'報價',trend:'走勢',basic:'基本',chips:'籌碼'};
 async function mwFetch(){
   const p=new URLSearchParams();if(_mw.grp)p.set('grp',_mw.grp);if(_mw.view!=='quote')p.set('view',_mw.view==='trend'?'cards':_mw.view);
-  const g=_sessGen,r=await fetch('/api/my/watchlist'+(p.toString()?'?'+p:''),{cache:'no-store'});
-  if(g!==_sessGen)return false;
-  if(r.status===401){_mw.data=null;return false;}
-  if(!r.ok)return false;
-  const j=await r.json();if(g!==_sessGen)return false;
-  _mw.data=j;_mw.grp=_mw.data.grp;
+  /* ★ 2026-12-03（程式審查 P0）：網路錯誤／JSON 解析失敗原本直接拋出 → 骨架畫面永遠轉圈；
+     切換分組時較舊的回應晚到會把分組改回去 → 只採用最新一次請求，較舊的回 null（呼叫端略過即可） */
+  const g=_sessGen,my=(_mw.seq=(_mw.seq||0)+1);
+  try{
+    const r=await fetch('/api/my/watchlist'+(p.toString()?'?'+p:''),{cache:'no-store'});
+    if(g!==_sessGen)return false;
+    if(my!==_mw.seq)return null;
+    if(r.status===401){_mw.data=null;return false;}
+    if(!r.ok)return false;
+    const j=await r.json();if(g!==_sessGen)return false;
+    if(my!==_mw.seq)return null;
+    _mw.data=j;_mw.grp=_mw.data.grp;
+  }catch(e){return false;}
   _mw.at=new Date();   // P2-B B09：最後成功更新時間（顯示於頁尾）
   return true;
 }
@@ -8442,7 +8458,9 @@ async function renderMyWatch(){
     return;
   }
   if(!_mw.data)el.innerHTML='<div class="skel-wrap" role="status" aria-label="載入中"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div>';
-  if(!await mwFetch()){el.innerHTML='<div class="empty">自選股載入失敗，請稍後再試</div>';return;}
+  const _ok=await mwFetch();
+  if(_ok===null)return;                 /* 有更新的請求在路上，由它負責畫面 */
+  if(!_ok){el.innerHTML='<div class="empty">自選股載入失敗，請稍後再試</div>';return;}
   if(!_mw.data.items.length)_mw.open=true;
   mwDraw();
   clearInterval(_mw.t);
@@ -10231,12 +10249,12 @@ function v3RenderHero(d){
   const fn=fg.net_buy_twd;const fy=(typeof fn==='number'&&isFinite(fn))?v3Sgn(fn/1e8,1)+' 億':'—';
   el.innerHTML=`<div class="v3h-top"><span>加權指數 · TAIEX</span><span>${safe(srcZh,'')}${mo.fetched_at?' · '+toTaipeiHM(mo.fetched_at):''}</span></div>
     <div class="v3h-px">${v3Fmt(px)}</div>
-    <div class="v3h-row"><span class="v3h-chg ${v3Cls(ch)}">${v3Arr(ch)}${v3Fmt(Math.abs(cp))} · ${v3Fmt(Math.abs(ch))}%</span><span>${safe(mo.sentiment_zh,'')}${mo.sentiment_score!=null?' · 情緒 '+mo.sentiment_score:''}</span></div>
+    <div class="v3h-row"><span class="v3h-chg ${v3Cls(ch)}">${v3Arr(ch)}${cp==null?'—':v3Fmt(Math.abs(cp))} · ${ch==null?'—':v3Fmt(Math.abs(ch))+'%'}</span><span>${safe(mo.sentiment_zh,'')}${mo.sentiment_score!=null?' · 情緒 '+mo.sentiment_score:''}</span></div>
     ${kHtml||v3Spark(sp)}
     <div class="v3h-split"><div>${useT?'上市上漲':'上漲家數'}<b>${adv??'—'}</b></div><div>${useT?'上市下跌':'下跌家數'}<b>${dec??'—'}</b></div><div>外資現貨${fg.date?'（'+String(fg.date).slice(4,6)+'/'+String(fg.date).slice(6,8)+'）':''}<b>${fy}</b></div></div>`;
   const pe=document.getElementById('v3c-px'),ce=document.getElementById('v3c-chg');
   if(pe)pe.textContent=v3Fmt(px);
-  if(ce){ce.className='v3-tag '+v3Cls(ch);ce.textContent=`${v3Arr(ch)}${v3Fmt(Math.abs(ch))}%`;}
+  if(ce){ce.className='v3-tag '+v3Cls(ch);ce.textContent=ch==null?'—':`${v3Arr(ch)}${v3Fmt(Math.abs(ch))}%`;   /* ★ 2026-12-03：null 不再經 Math.abs 變成 0.00 */}
 }
 async function v3RenderWatch(){
   const el=document.getElementById('v3-wl');if(!el)return;

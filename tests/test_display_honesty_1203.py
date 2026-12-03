@@ -35,3 +35,11 @@ def test_frontend_labels():
     assert "(_open?('報價 '+(toTaipeiHM(mo.fetched_at)||'最新')):(_ixd?_ixd+' 收盤':'收盤'))" in s
     assert "fn==null?'—':" in s and "以中性計" in s
     assert "(mo.foreign&&mo.foreign.net_buy_twd)||0" not in s
+
+
+def test_nonpositive_index_prices_hidden():
+    """2026-12-03 第一眼觀察員：加權指數曾顯示 0.00／0.00%；≤0 的報價一律不顯示。"""
+    out = appmod._market_for_display({"index": {"twii": {"price": 0, "prev": 41252.0, "chg": 0.0, "source": "mis"},
+                                                "otc": {"price": 310.9, "prev": 0, "chg": 0.0}}, "foreign": {}, "margin": {}})
+    assert out["index"]["twii"]["price"] is None and out["index"]["twii"]["chg"] is None
+    assert out["index"]["otc"]["price"] == 310.9 and out["index"]["otc"]["chg"] is None
