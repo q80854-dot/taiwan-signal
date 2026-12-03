@@ -184,3 +184,11 @@ def test_equity_curve_has_axis_ticks_and_dates():
     """設計觀察員 #11：資金曲線加上 Y 軸刻度（上中下）與起訖日期，文字放 HTML 疊層不被拉伸。"""
     assert "const yt=[hi,(hi+lo)/2,lo].map(v=>v5F(v,(hi-lo)<10?1:0))" in HTML
     assert 'vector-effect="non-scaling-stroke"/></svg>${ax}</div>${dx}' in HTML
+
+
+def test_radar_scatter_discloses_clamped_points_and_tick_not_clipped():
+    """設計觀察員 #11：成長×估值地圖超出範圍的公司數寫在說明、滑過標示；手機最右刻度靠右。"""
+    assert "cl:r.yoy>150||r.yoy<-50||r.pe>45" in HTML
+    assert "${d.cl?'（超出圖表範圍，畫在邊緣）':''}" in HTML
+    assert "' · 超出範圍：'+edg" in HTML
+    assert "text-anchor=\"${X(v)>=R0-1?'end':'middle'}\"" in HTML
