@@ -21,7 +21,7 @@ def test_index_names_unambiguous():
 
 def test_thresholds_disclosed_and_sentiment_renamed():
     assert "P/C ≥120% 標偏多避險、≤70% 標偏空；外資期貨 ±3 萬口內為中性" in HTML
-    assert "單日情緒分數（加權漲跌・美國 VIX・外資金額・融資增減）" in HTML
+    assert "['單日情緒分數'," in HTML and "'組成：加權漲跌・美國 VIX・外資金額・融資增減 · 0–100'" in HTML
 
 
 def test_sentiment_words_are_descriptive_not_advice():
@@ -76,7 +76,8 @@ def test_sector_average_and_inst_scope_labelled():
 def test_world_tiles_and_rows_show_data_date():
     """財經 #8：國際行情每格與每列標資料日期。"""
     assert "x.asof?x6Md(x.asof)+' · 延遲':null" in HTML
-    assert "${x.asof?` <small style=\"color:var(--t3);font-size:11px\">${v5E(x6Md(x.asof))}</small>`:''}" in HTML
+    assert "${x.asof&&x.asof!==wMode?` <small style=\"color:var(--t3);font-size:11px\">${v5E(x6Md(x.asof))}</small>`:''}" in HTML
+    assert "資料日 '+v5E(x6Md(wMode))+'（另標日期者為該市場最近交易日）" in HTML
 
 
 def test_tpex_index_carries_official_date(monkeypatch):
