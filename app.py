@@ -3699,6 +3699,45 @@ def _rk_row(s):
             "value_yi": round(c * v * 1000 / 1e8, 2), "is_etf": bool(s.get("is_etf"))}
 
 
+def _rk_sector_tables(uni):
+    """產業熱度＋類股表現（同一份對齊資料；平均漲跌與成交比重同源）。回傳 (heat, sectors, vol_unknown)。"""
+    by, by_all = {}, {}
+    for s in uni:
+        if s.get("is_etf"):
+            continue
+        by_all.setdefault(s.get("sector") or "其他", []).append(s)       # 成交比重：同一份對齊資料的全部列
+        if s.get("change_pct") is not None:
+            by.setdefault(s.get("sector") or "其他", []).append(s)       # 平均漲跌：只用有漲跌幅的列
+    # 成交比重：只用成交量已知的列；分母為 0 或未知時比重留空，不寫成 0%（Codex 排行榜審查）
+    _vk = lambda s: s.get("volume_lots") is not None and not s.get("volume_unknown") and s.get("close")
+    tot = sum(s["close"] * s["volume_lots"] for L in by_all.values() for s in L if _vk(s))
+    vol_unknown = sum(1 for L in by_all.values() for s in L if not _vk(s))
+    _share = lambda L: (round(sum(s["close"] * s["volume_lots"] for s in L if _vk(s)) / tot * 100, 1)
+                        if tot > 0 and any(_vk(s) for s in L) else None)
+    heat = []
+    for sec, L in by.items():
+        if len(L) < 5 or sec == "其他":
+            continue
+        liq = [s for s in L if (s.get("volume_lots") or 0) >= 500] or L
+        lead = max(liq, key=lambda s: s["change_pct"])
+        heat.append({"sector": sec, "n": len(L), "avg": round(sum(s["change_pct"] for s in L) / len(L), 2),
+                     "up": sum(1 for s in L if s["change_pct"] > 0), "down": sum(1 for s in L if s["change_pct"] < 0),
+                     "share": _share(by_all.get(sec, L)),
+                     "leader": {"code": lead["code"], "name": lead["name"], "chg": lead["change_pct"]}})
+    heat.sort(key=lambda x: -x["avg"])
+    # 類股表現（全部類股；與熱度同一份對齊資料，漲跌與成交比重同源）
+    # 以全部列分組：整個類股都缺漲跌幅時仍保留成交比重，平均漲跌留空（Codex 排行榜審查第 4 輪）
+    sectors = []
+    for sec, LA in by_all.items():
+        L = by.get(sec, [])
+        sectors.append({"sector": sec, "n": len(LA), "n_change": len(L),
+                        "avg_change_pct": round(sum(s["change_pct"] for s in L) / len(L), 2) if L else None,
+                        "up": sum(1 for s in L if s["change_pct"] > 0), "down": sum(1 for s in L if s["change_pct"] < 0),
+                        "share": _share(LA)})
+    sectors.sort(key=lambda x: -(x["share"] if x["share"] is not None else -1))
+    return heat, sectors, vol_unknown
+
+
 @app.route("/api/market/rankings")
 @_shared_cache(30)
 def api_market_rankings():
@@ -3731,40 +3770,7 @@ def api_market_rankings():
                 "excluded": sum(1 for s in uni0 if s.get("market") == mk) - len(L),   # 因日期或行情階段不同而未列入的檔數
                 "live_time": max((s.get("live_time") or "" for s in L), default="") or None if mk_phase.get(mk) == "intraday" else None,
             }
-        by, by_all = {}, {}
-        for s in uni:
-            if s.get("is_etf"):
-                continue
-            by_all.setdefault(s.get("sector") or "其他", []).append(s)       # 成交比重：同一份對齊資料的全部列
-            if s.get("change_pct") is not None:
-                by.setdefault(s.get("sector") or "其他", []).append(s)       # 平均漲跌：只用有漲跌幅的列
-        # 成交比重：只用成交量已知的列；分母為 0 或未知時比重留空，不寫成 0%（Codex 排行榜審查）
-        _vk = lambda s: s.get("volume_lots") is not None and not s.get("volume_unknown") and s.get("close")
-        tot = sum(s["close"] * s["volume_lots"] for L in by_all.values() for s in L if _vk(s))
-        vol_unknown = sum(1 for L in by_all.values() for s in L if not _vk(s))
-        _share = lambda L: (round(sum(s["close"] * s["volume_lots"] for s in L if _vk(s)) / tot * 100, 1)
-                            if tot > 0 and any(_vk(s) for s in L) else None)
-        heat = []
-        for sec, L in by.items():
-            if len(L) < 5 or sec == "其他":
-                continue
-            liq = [s for s in L if (s.get("volume_lots") or 0) >= 500] or L
-            lead = max(liq, key=lambda s: s["change_pct"])
-            heat.append({"sector": sec, "n": len(L), "avg": round(sum(s["change_pct"] for s in L) / len(L), 2),
-                         "up": sum(1 for s in L if s["change_pct"] > 0), "down": sum(1 for s in L if s["change_pct"] < 0),
-                         "share": _share(by_all.get(sec, L)),
-                         "leader": {"code": lead["code"], "name": lead["name"], "chg": lead["change_pct"]}})
-        heat.sort(key=lambda x: -x["avg"])
-        # 類股表現（全部類股；與熱度同一份對齊資料，漲跌與成交比重同源）
-        # 以全部列分組：整個類股都缺漲跌幅時仍保留成交比重，平均漲跌留空（Codex 排行榜審查第 4 輪）
-        sectors = []
-        for sec, LA in by_all.items():
-            L = by.get(sec, [])
-            sectors.append({"sector": sec, "n": len(LA), "n_change": len(L),
-                            "avg_change_pct": round(sum(s["change_pct"] for s in L) / len(L), 2) if L else None,
-                            "up": sum(1 for s in L if s["change_pct"] > 0), "down": sum(1 for s in L if s["change_pct"] < 0),
-                            "share": _share(LA)})
-        sectors.sort(key=lambda x: -(x["share"] if x["share"] is not None else -1))
+        heat, sectors, vol_unknown = _rk_sector_tables(uni)
         # 兩邊日期或階段不明、或不一致，都不算同一份資料
         # 行情階段不明（舊快取 13:33～14:00 寫入）時，即使兩邊同為「不明」也不算同一份（可能一邊盤中、一邊收盤；
         # Codex 最終交叉檢查 2026-12-03）
@@ -3772,9 +3778,19 @@ def api_market_rankings():
                 and mk_phase.get("TSE") in ("intraday", "close"))
         if not same:
             heat, sectors = [], []   # 產業熱度、類股表現跨上市櫃計算；兩市場日期或行情階段不同時不混算
+        # 2026-12-03：兩市場日期不同時，原本類股相關區塊整片空白；改為另外提供「各市場自己」的類股表（同一市場
+        # 內日期與階段一致），畫面標明「僅上市／僅上櫃」與各自日期，不跨日混算
+        by_mk = {}
+        for mk in ("TSE", "OTC"):
+            Lm = [x for x in uni if x.get("market") == mk]
+            if Lm and mk_phase.get(mk) in ("intraday", "close"):
+                h_m, s_m, vu_m = _rk_sector_tables(Lm)
+                by_mk[mk] = {"date": mk_date.get(mk), "phase": mk_phase.get(mk), "heat": h_m, "sectors": s_m,
+                             "share_vol_unknown": vu_m}
         return jsonify({"date": mk_date.get("TSE") if same else None, "phase": mk_phase.get("TSE") if same else None,
                         "dates": mk_date, "phases": mk_phase, "dates_mismatch": not same,
                         "markets": out, "heat": heat, "sectors": sectors, "share_vol_unknown": vol_unknown if same else None,
+                        "sectors_by_market": by_mk,
                         "data_sources": get_universe_data_meta()})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
