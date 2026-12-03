@@ -5752,7 +5752,11 @@ function x9Eq(pf,hist){
   const eD=eq.map(x=>x.date),bD=ix.map(p=>p.d);
   if(bD.length&&ts(bD[bD.length-1])>ts(eD[eD.length-1])){ev.push(ev[ev.length-1]);eD.push(bD[bD.length-1]);}   /* 最後一筆結案後沒有新的結案＝資金不變，水平延伸到指數最新一天 */
   const eL=ln(ev,eD),eX=xd(eD[eD.length-1]);
-  return `<svg viewBox="0 0 ${W} 220" preserveAspectRatio="none" style="display:block;width:100%;height:220px" role="img" aria-label="資金曲線與加權指數，起始資金等於 100，第一筆出場 ${v5E(d0)}"><path d="M0 10H${W} M0 110H${W} M0 210H${W}" stroke="var(--line)" vector-effect="non-scaling-stroke"/>${bv.length>1?`<path d="${ln(bv,bD)}" fill="none" stroke="var(--t3)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`:''}<path d="${eL} L${eX},210 L0,210 Z" fill="rgba(111,85,224,.12)"/><path d="${eL}" fill="none" stroke="var(--acc)" stroke-width="2.2" vector-effect="non-scaling-stroke"/></svg>
+  /* 2026-12-04 設計觀察員 #11：加上 Y 軸刻度（起點＝100 的指數，上中下三條格線）與起訖日期；SVG 會被拉伸，所以文字放在 HTML 疊層 */
+  const yt=[hi,(hi+lo)/2,lo].map(v=>v5F(v,(hi-lo)<10?1:0)),yp=['calc(4.5% - 9px)','calc(50% - 9px)','calc(95.5% - 9px)'];
+  const ax=yt.map((t,i)=>`<span style="position:absolute;right:2px;top:${yp[i]};font-size:11px;line-height:18px;color:var(--t3);background:var(--s1);padding:0 3px;font-variant-numeric:tabular-nums">${t}</span>`).join('');
+  const dx=`<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--t3);margin-top:4px;font-variant-numeric:tabular-nums"><span>${v5E(String(d0).slice(0,10))}</span><span>${v5E(String(eD[eD.length-1]).slice(0,10))}</span></div>`;
+  return `<div style="position:relative"><svg viewBox="0 0 ${W} 220" preserveAspectRatio="none" style="display:block;width:100%;height:220px" role="img" aria-label="資金曲線與加權指數，起始資金等於 100，第一筆出場 ${v5E(d0)}"><path d="M0 10H${W} M0 110H${W} M0 210H${W}" stroke="var(--line)" vector-effect="non-scaling-stroke"/>${bv.length>1?`<path d="${ln(bv,bD)}" fill="none" stroke="var(--t3)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`:''}<path d="${eL} L${eX},210 L0,210 Z" fill="rgba(111,85,224,.12)"/><path d="${eL}" fill="none" stroke="var(--acc)" stroke-width="2.2" vector-effect="non-scaling-stroke"/></svg>${ax}</div>${dx}
     <div style="display:flex;gap:14px;margin-top:8px;flex-wrap:wrap"><span class="o-leg"><i style="background:var(--acc)"></i>系統追蹤 ${v5SP(ev[ev.length-1]-100,1)}</span>${bv.length>1?`<span class="o-leg"><i style="background:var(--t3)"></i>加權指數 ${v5SP(bv[bv.length-1]-100,1)}</span>`:''}<span class="o-leg">起始資金 = 100 · 第一筆出場 ${v5E(eq[0].date)}</span></div>`;
 }
 async function p9Load(){

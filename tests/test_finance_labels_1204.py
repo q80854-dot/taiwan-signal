@@ -178,3 +178,9 @@ def test_watchlist_row_alert_icon_is_svg_and_keyboard_usable():
     """設計觀察員 #12：自選股列到價提醒鈕改線條鬧鐘圖示（與頂列一致），可用鍵盤觸發。"""
     assert ')">🔔</span>' not in HTML
     assert '<span class="mw-bell" role="button" tabindex="0" title="到價提醒" aria-label="到價提醒" onkeydown=' in HTML
+
+
+def test_equity_curve_has_axis_ticks_and_dates():
+    """設計觀察員 #11：資金曲線加上 Y 軸刻度（上中下）與起訖日期，文字放 HTML 疊層不被拉伸。"""
+    assert "const yt=[hi,(hi+lo)/2,lo].map(v=>v5F(v,(hi-lo)<10?1:0))" in HTML
+    assert 'vector-effect="non-scaling-stroke"/></svg>${ax}</div>${dx}' in HTML
