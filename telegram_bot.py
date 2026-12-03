@@ -818,11 +818,13 @@ def _email_alert(subject: str, body: str) -> bool:
         return False
 
 
-def send_alert(message: str, level: str = "info", web_event: bool = True):
+def send_alert(message: str, level: str = "info", web_event: bool = True, private: bool = False):
     """系統／故障通知。依使用者要求：優先 Telegram 傳，網頁通知中心第二（兩者各自獨立，
     Telegram 失敗也不影響網頁留存，反之亦然，確保站主一定看得到）。
     web_event=False：呼叫端已自行寫入專屬類別的通知（例如自選股重大訊息），不再另存一份系統通知
-    （2026-12-03 自選股隱私：系統通知副本會出現在所有會員的通知中心）。"""
+    （2026-12-03 自選股隱私：系統通知副本會出現在所有會員的通知中心）。
+    private=True：內容含站主自選股（公告、警示、月營收），只送站主本人（TELEGRAM_CHAT_ID），不送其他管理員；
+    是否改寄備援 Email 也只看站主本人有沒有收到。"""
     emoji = {"info": "ℹ️", "warning": "⚠️", "error": "🚨"}.get(level, "📢")
     # 1) 優先：Telegram（站主）
     # ★ 2026-11-14（稽核 BUG-3，使用者同意修正）：訊息常含例外字串（如 "'<' not supported"、
@@ -831,8 +833,11 @@ def send_alert(message: str, level: str = "info", web_event: bool = True):
     import html as _html
     tg_ok = False
     try:
-        subs = _load_subscribers()
-        for admin_id in subs.get("admin", []):
+        if private:
+            targets = [str(TELEGRAM_CHAT_ID)] if TELEGRAM_CHAT_ID else []
+        else:
+            targets = _load_subscribers().get("admin", [])
+        for admin_id in targets:
             if send_message(admin_id, f"{emoji} <b>系統通知</b>\n{_html.escape(str(message), quote=False)}"):
                 tg_ok = True
             elif send_message(admin_id, f"{emoji} 系統通知\n{message}", parse_mode=""):

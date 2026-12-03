@@ -2900,6 +2900,12 @@ def job_news_watch():
         elif not bad and store.get_meta("news_feed_alerted", False):
             _notify_owner("✅ 重大訊息來源已恢復正常（上市、上櫃皆可讀取）。", "info")
             store.set_meta("news_feed_alerted", False)
+        try:
+            # 共用的市場旗標先更新（在任何私人比對與投遞之前），更新時間不受站主清單內容影響
+            import market_extras as _mx
+            _mx.get_flags()
+        except Exception as _e:
+            logger.warning(f"job_news_watch flags: {type(_e).__name__}")
         codes = _watched_codes()
         fresh = [r for r in res["new"] if r["code"] in codes]
         fresh.sort(key=lambda r: {"high": 0, "medium": 1}.get(r["level"], 2))
@@ -2911,13 +2917,13 @@ def job_news_watch():
                 from telegram_bot import send_alert
                 send_alert(f"{tag} 自選股重大訊息｜{r['name']}（{r['code']}，{r['market']}）\n"
                            f"【{r['category']}】{r['subject'][:200]}\n{r['date']} {r['time'][:5]}",
-                           "warning" if r["level"] == "high" else "info", web_event=False)
+                           "warning" if r["level"] == "high" else "info", web_event=False, private=True)
             except Exception as e:
                 logger.warning(f"job_news_watch TG: {e}")
         if len(fresh) > 10:
-            logger.warning(f"job_news_watch: 自選股新公告 {len(fresh)} 則，只推前 10 則（其餘見自選股頁）")
+            logger.warning("job_news_watch: 自選股新公告超過 10 則，只推前 10 則（其餘見自選股頁）")
         if res["new"]:
-            logger.info(f"job_news_watch: 新公告 {len(res['new'])} 則，其中自選股／訊號 {len(fresh)} 則")
+            logger.info(f"job_news_watch: 新公告 {len(res['new'])} 則")   # 不記自選股命中數（可對照推回清單）
         if datetime.now(TZ_TAIPEI).strftime("%H:%M") < "00:16":
             material_news.prune()
         _watch_flag_alerts(codes)
@@ -2964,9 +2970,7 @@ def _watch_flag_alerts(codes):
                    + (f"\n原因：{f['reason']}" if f.get("reason") else "")
                    + (f"\n措施：{f['measures']}" if f.get("measures") else ""))
             store.add_event("risk", f"{nm}（{c}）列入{f['label']}", (f.get("reason") or "")[:120], c)
-            send_alert(msg, "warning", web_event=False)
-        if fresh:
-            logger.info(f"自選股警示：新增 {len(fresh)} 則")
+            send_alert(msg, "warning", web_event=False, private=True)
     except Exception as e:
         logger.warning(f"_watch_flag_alerts: {e}")
 
@@ -3020,7 +3024,7 @@ def job_revenue_watch():
             store.add_event("revenue", f"{r['name']}（{r['code']}）公布 {ym} 月營收", body, r["code"] + ".TW")
             try:
                 from telegram_bot import send_alert
-                send_alert(f"{r['name']}（{r['code']}）{body}", "info", web_event=False)
+                send_alert(f"{r['name']}（{r['code']}）{body}", "info", web_event=False, private=True)
             except Exception as e:
                 logger.warning(f"job_revenue_watch TG: {e}")
         store.set_meta("rev_seen", list(seen)[-400:])

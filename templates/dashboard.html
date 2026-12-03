@@ -7184,14 +7184,17 @@ function clearPrivateState(){
   _wl=[];setEl('wl-count-badge',0);
   try{clearInterval(_wlx.t);Object.assign(_wlx,{row:null,news:null,newsAt:0,code:null});}catch(e){}
   try{_events=[];updateEvBadge();}catch(e){}
-  ['events-body','news-watch','wlx-p-news','watchlist-container'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+  ['events-body','ev9-body','news-watch','wlx-p-news','watchlist-container','v4o-wl','v4o-nt'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
 }
 const TS_H={'X-TS':'1','Content-Type':'application/json'};
 async function loadMe(force){
   if(_meLoaded&&!force)return _me;
   try{_me=await(await fetch('/api/me',{cache:'no-store'})).json();}catch(e){_me={login_enabled:true,user:null,_err:true};}   // 查不到身分時一律當一般會員，不顯示站主功能
   _meLoaded=true;
-  if(!_me._err){const k=_me.user?JSON.stringify(_me.user):'';if(_meKey!==null&&k!==_meKey)clearPrivateState();_meKey=k;}
+  /* 身分鍵含登入模式：單人模式↔登入模式、登出、換帳號都算改變。改變時先清畫面，再整頁重新載入——
+     所有記憶體狀態、畫面與上一個身分尚未回來的請求一併作廢，不靠逐一清理（避免漏網）。 */
+  if(!_me._err){const k=JSON.stringify([!!_me.login_enabled,_me.user||null]);
+    if(_meKey!==null&&k!==_meKey){clearPrivateState();_meKey=k;location.reload();return _me;}_meKey=k;}
   const b=document.getElementById('login-btn');
   if(b){b.hidden=!_me.login_enabled;b.textContent=_me.user?('登出　'+String(_me.user.name||'').slice(0,8)):'Google 登入';}
   loginWall();applyRoleUI();renderAcct();try{sb9User();}catch(e){}
@@ -7921,7 +7924,7 @@ async function memberDelete(sub,label){
 async function logoutAll(){
   if(!confirm('要登出所有裝置嗎？包含這台，之後都需要重新登入。'))return;
   try{await fetch('/auth/logout_all',{method:'POST',headers:TS_H});}catch(e){}
-  clearPrivateState();await loadMe(true);toast('已登出所有裝置');
+  clearPrivateState();location.reload();
 }
 /* 2026-10-08：站主專用的頁面與按鈕（含需密碼的後台）預設隱藏，確認是站主後才顯示；一般會員完全看不到 */
 function applyRoleUI(){
@@ -7934,10 +7937,7 @@ function applyRoleUI(){
 async function memberBtn(){
   if(!_me.user){location.href='/auth/google';return;}
   try{await fetch('/auth/logout',{method:'POST',headers:TS_H});}catch(e){}
-  clearPrivateState();
-  await loadMe(true);renderLatestSignals(_signals||[]);renderSignals();
-  if(document.getElementById('page-watchlist').classList.contains('on'))renderMyWatch();
-  toast('已登出');loginWall();
+  clearPrivateState();location.reload();   /* 整頁重新載入：上一位的資料與進行中的請求全部作廢 */
 }
 async function loadMyStarList(){
   if(!_me.user){_wl=[];setEl('wl-count-badge',0);renderLatestSignals(_signals||[]);renderSignals();return;}
@@ -10750,11 +10750,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   let _idChkAt=0;
   document.addEventListener('visibilitychange',async()=>{
     if(document.hidden||Date.now()-_idChkAt<5000)return;_idChkAt=Date.now();
-    const k=_meKey;try{await loadMe(true);}catch(e){return;}
-    if(_meKey===k)return;
-    try{await loadWatchlist();}catch(e){}
-    try{if(window._curPage==='watchlist'){renderMyWatch();wlnLoad(true);}}catch(e){}
-    try{loadEvents();fetchNewsWatch();}catch(e){}
+    try{await loadMe(true);}catch(e){}   /* 身分若已改變，loadMe 會清畫面並整頁重新載入 */
   });
   fetchMaterialNews();setInterval(fetchMaterialNews,600000);
 });

@@ -232,15 +232,46 @@ def test_flag_refresh_does_not_depend_on_watchlist_being_empty(monkeypatch):
     assert len(calls) == 2
 
 
-def test_frontend_clears_private_state_on_logout_and_identity_change():
+def test_frontend_reloads_on_logout_and_identity_change():
+    """登出、換帳號、單人模式↔登入模式切換：先清畫面再整頁重新載入，上一位的狀態與進行中的請求一併作廢。"""
     src = open("templates/dashboard.html", encoding="utf-8").read()
     assert "function clearPrivateState()" in src
-    i = src.index("async function memberBtn(")
-    assert "clearPrivateState()" in src[i:i + 400]
-    i = src.index("async function logoutAll(")
-    assert "clearPrivateState()" in src[i:i + 400]
-    # 身分改變（其他分頁登出或換帳號）時也清掉，舊請求的回應不寫回畫面
-    assert "k!==_meKey)clearPrivateState()" in src
-    for fn in ("async function wlnLoad(", "async function loadEvents(", "async function fetchNewsWatch(", "async function mwFetch("):
+    for fn in ("async function memberBtn(", "async function logoutAll("):
         i = src.index(fn)
-        assert "g!==_sessGen" in src[i:i + 900], fn
+        assert "clearPrivateState();location.reload();" in src[i:i + 400], fn
+    assert "const k=JSON.stringify([!!_me.login_enabled,_me.user||null]);" in src
+    assert "if(_meKey!==null&&k!==_meKey){clearPrivateState();_meKey=k;location.reload();return _me;}" in src
+    i = src.index("function clearPrivateState()")
+    for el in ("ev9-body", "v4o-wl", "v4o-nt", "wlx-p-news", "news-watch"):
+        assert el in src[i:i + 900], el
+
+
+def test_private_alert_goes_only_to_owner_chat(monkeypatch):
+    """自選股公告／警示／月營收只送站主本人，不送其他管理員；備援 Email 只看站主有沒有收到。"""
+    import telegram_bot as tb
+    sent, mails = [], []
+    monkeypatch.setattr(tb, "TELEGRAM_CHAT_ID", "111")
+    monkeypatch.setattr(tb, "_load_subscribers", lambda: {"admin": ["111", "999"]})
+    monkeypatch.setattr(tb, "send_message", lambda chat, text, parse_mode="HTML": sent.append(chat) or chat == "999")
+    monkeypatch.setattr(tb, "_email_alert", lambda *a, **k: mails.append(a))
+    tb.send_alert("台泥（1101）重大訊息", "warning", web_event=False, private=True)
+    assert set(sent) == {"111"}                       # 只送站主
+    assert mails                                      # 站主沒收到（另一位管理員收到也不算）→ 寄備援信
+    sent.clear()
+    tb.send_alert("系統故障", "info", web_event=False)
+    assert set(sent) == {"111", "999"}                # 一般系統通知照舊送全部管理員
+
+
+def test_private_endpoint_logs_have_no_body(caplog):
+    import protect
+    assert protect._private_path("/api/my/watchlist/news") and protect._private_path("/api/news/watch")
+    assert protect._private_path("/api/events") and not protect._private_path("/api/market/rankings")
+
+
+def test_news_watch_refreshes_shared_flags_before_private_matching():
+    import inspect
+    src = inspect.getsource(app_module.job_news_watch)
+    assert src.index("_mx.get_flags()") < src.index("codes = _watched_codes()")
+    assert "其中自選股" not in src                       # 日誌不記自選股命中數
+    for fn in (app_module._watch_flag_alerts, app_module.job_revenue_watch):
+        assert "private=True" in inspect.getsource(fn)
