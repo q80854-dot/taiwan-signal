@@ -94,7 +94,14 @@ def _shared_cache(ttl: float):
                 rv = app.make_response(fn(*a, **kw))
                 if rv.status_code == 200 and not rv.direct_passthrough and "Set-Cookie" not in rv.headers:
                     if len(_RESP_CACHE) > 256:
-                        _RESP_CACHE.clear()
+                        # 2026-12-03 資安稽核：原本整張清空——匿名者帶 300 個不同查詢參數就能把站主
+                        # /api/learning（重算約 40 秒）等快取一起洗掉。改成先清過期、再清最舊的一半。
+                        _now = _t.time()
+                        for _k in [k for k, v in list(_RESP_CACHE.items()) if _now - v[0] > 600]:
+                            _RESP_CACHE.pop(_k, None)
+                        if len(_RESP_CACHE) > 256:
+                            for _k, _ in sorted(list(_RESP_CACHE.items()), key=lambda kv: kv[1][0])[:128]:
+                                _RESP_CACHE.pop(_k, None)
                     hdr = [(k, v) for k, v in rv.headers.items() if k.lower() not in ("content-length", "content-type", "set-cookie")]
                     _RESP_CACHE[key] = (_t.time(), rv.get_data(), rv.mimetype, hdr)
                 return rv
@@ -3954,6 +3961,7 @@ def api_public_summary():
         # ★ 2026-11-11 LIVE03：改用風控三上限的單一事實來源（單筆/單日新增/組合硬上限各自命名、不混用）。
         import risk_manager as _rm
         out["risk"] = _rm.risk_basis()
+        out["risk"].pop("account_balance_twd", None)   # 2026-12-03 隱私稽核：公開端點不得含站主本金
         try:
             from config import EVENT_EXDIV_BLOCK_DAYS as _exd
             out["risk"]["exdiv_block_days"] = int(_exd)      # 公開首頁風控規格表用（系統實際設定）
@@ -4121,22 +4129,38 @@ _RPT_BUILDS: dict = {}
 _RPT_LOCK = threading.Lock()
 
 
-def _report_build_quota(per_ip: int = 6, total: int = 60) -> bool:
+_RPT_BUILD_SEM = threading.BoundedSemaphore(2)   # 2026-12-03 資安稽核：同時最多 2 份在產生（每份可能跑 90 秒以上）
+
+
+def _report_build_quota(per_ip: int = 6, total: int = 60, per_member: int = 6) -> bool:
+    """每小時：每個來源 IP 6 份、每位會員 6 份（2026-12-03 資安稽核：多開 IP 就能用光全站額度 → 再加會員別上限）、
+    全站 60 份。站主不受個人上限限制（仍計入全站總量）。"""
     import time as _t
     try:
         import protect
         ip = protect._ip()
     except Exception:
         ip = request.remote_addr or "?"
+    owner = _viewer_is_owner()
+    sub = ""
+    try:
+        sub = (members.current_member() or {}).get("sub") or ""
+    except Exception:
+        pass
+    keys = [] if owner else ["ip:" + ip] + (["sub:" + sub] if sub else [])
     now = _t.time()
     with _RPT_LOCK:
         for k in list(_RPT_BUILDS):
             _RPT_BUILDS[k] = [x for x in _RPT_BUILDS[k] if now - x < 3600]
             if not _RPT_BUILDS[k]:
                 _RPT_BUILDS.pop(k)
-        if len(_RPT_BUILDS.get(ip, [])) >= per_ip or sum(len(v) for v in _RPT_BUILDS.values()) >= total:
+        if sum(len(v) for k, v in _RPT_BUILDS.items() if k.startswith("ip:") or k == "owner") >= total:
             return False
-        _RPT_BUILDS.setdefault(ip, []).append(now)
+        for k in keys:
+            if len(_RPT_BUILDS.get(k, [])) >= (per_member if k.startswith("sub:") else per_ip):
+                return False
+        for k in (keys or ["owner"]):
+            _RPT_BUILDS.setdefault(k, []).append(now)
         return True
 
 
@@ -4150,6 +4174,10 @@ def api_stock_report(code):
         import reports
         rep = reports.get_stock_report(code)
         if not rep and request.args.get("build") == "1":
+            # 2026-12-03 資安稽核：產生報告會耗用共用額度；要求網頁自己的 X-TS 標頭，
+            # 別的網站無法用連結或圖片讓已登入的人在不知情下觸發（跨站請求帶不了自訂標頭）
+            if request.headers.get("X-TS") != "1":
+                return jsonify({"ok": False, "error": "請從網頁上的按鈕產生"}), 403
             # ★ 2026-12-03 資安稽核：產生報告會呼叫外部模型（共用額度）。只接受股票清單裡真的有的代號，
             # 並限制每個來源每小時 6 份、全站每小時 60 份，避免被拿來大量消耗模型額度
             try:
@@ -4161,7 +4189,12 @@ def api_stock_report(code):
                 logger.warning(f"api_stock_report 代號檢查失敗（照常產生）：{_e}")
             if not _report_build_quota():
                 return jsonify({"ok": False, "error": "產生次數已達上限，請稍後再試"}), 429
-            rep = reports.build_stock_report(code)
+            if not _RPT_BUILD_SEM.acquire(blocking=False):
+                return jsonify({"ok": False, "error": "目前有其他報告正在產生，請稍候 1～2 分鐘再試"}), 429
+            try:
+                rep = reports.build_stock_report(code)
+            finally:
+                _RPT_BUILD_SEM.release()
         if not rep:
             return jsonify({"ok": False, "report": None, "msg": "尚未產生，點『產生 AI 財報整理』即可"})
         return jsonify({"ok": True, "report": rep})
@@ -4421,6 +4454,10 @@ def api_quote_status():
         from state_store import store
         snap = store.get_meta("intraday_snapshot") or {}
         _probe = request.args.get("probe")
+        if _probe and not _viewer_is_owner():
+            # 2026-12-03 資安稽核：probe 每次直接打證交所 MIS（不經節流），會員可輪換代號洗請求、
+            # 佔住全站執行緒或害伺服器 IP 被封鎖 → 只給站主診斷用
+            return jsonify({"error": "此功能僅限站主使用", "forbidden": True}), 403
         if _probe:
             return jsonify({"probe": realtime.probe(_probe.split(".")[0].upper(), request.args.get("market"))})
         _qs = (snap.get("quotes") or {})
