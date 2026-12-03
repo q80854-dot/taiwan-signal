@@ -25,6 +25,9 @@ _cache: Dict = {}
 _CACHE_TTL_SEC = 3600 * 12  # 月營收一個月才更新一次，12小時已經很保守
 
 _TTL_OVERRIDE = {"material_news_risk_map": 900, "material_news_fetch_ok": 900, "all_news_rows": 600, "all_news_rows_ok": 600}  # 重大訊息 10~15 分鐘更新
+# ★ 2026-12-03 使用者「资料发布之后都要去抓取并更新旧资料」：個股頁「顯示用」融資融券（每晚約 21:00–21:30 公布）
+# 改 30 分鐘就重抓，不再整晚顯示前一天的餘額。掃描評分用的 margin_short_map 不動（改抓取時效會改變策略輸入，需使用者核准）。
+_TTL_OVERRIDE["margin_short_map_disp"] = 1800
 
 def _cache_get(key):
     e = _cache.get(key)
