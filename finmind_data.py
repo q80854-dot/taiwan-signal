@@ -649,8 +649,6 @@ def _valid_raw_date(v) -> bool:
         return False
 
 
-
-
 def _tday(d) -> bool:
     """交易日判斷：每次直接讀底層日曆（與 main 相同），不跨請求快取——快取曾造成休市資料更新後仍用舊判定
     （Codex #295 第 9、19 輪）。底層假日表本身在記憶體中，逐日查詢成本很低。"""
