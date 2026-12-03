@@ -483,15 +483,64 @@ def _take_snapshot(save_live=True, save_bars=False):
         logger.warning(f"盤中快照：證交所 MIS 全部抓不到（{realtime.status().get('last_error')}）")
     _nn = realtime.now_tpe()
     if save_bars and snap["n_ok"] > 0 and _nn.hour * 60 + _nn.minute >= 13 * 60 + 33:   # 收盤定案後才存，盤中不存
-        today = _nn.strftime("%Y-%m-%d")
-        bars = {c: [q[7], q[8], q[9], q[0], q[2] or 0] for c, q in snap["quotes"].items()
-                if len(q) > 9 and q[4] == today and q[0] and q[7] and q[8] and q[9]}
-        if len(bars) >= 0.8 * snap["n_ok"]:
-            store.set_meta("day_bars_mis", {"date": today, "at": snap["at"], "n": len(bars), "bars": bars})
-            logger.info(f"當日定案 OHLCV 已存檔（MIS）：{today} {len(bars)} 檔")
-        else:
-            logger.warning(f"當日定案 OHLCV 檔數過少（{len(bars)}/{snap['n_ok']}），不存檔")
+        _save_day_bars_mis(store, snap, _nn.strftime("%Y-%m-%d"), {s.get("code") for s in _uni if s.get("code")})
     return snap
+
+
+def _mis_bar_row(o, h, l, c, v):
+    """一列 MIS 定案日 K [開, 高, 低, 收, 張數]；欄位缺漏或不合理回 None。
+    成交量缺（None）就整列不要，不補 0（2026-12-03 Codex 審查：補 0 會被 get_official_bar 當成今天真的零成交）。"""
+    from stock_universe import _valid_bar
+    if v is None or isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0 or v != v:
+        return None
+    if not _valid_bar(o, h, l, c):
+        return None
+    return [o, h, l, c, v]
+
+
+def _merge_day_bars(old, new_bars, today, at):
+    """同一交易日：舊存檔的每一列先驗證（不合理的丟掉），再用本輪合理的新列覆蓋；本輪沒抓到的股票保留舊列。
+    舊存檔不是今天的一律不併。new_bars 必須已經過 _mis_bar_row 驗證。"""
+    merged = {}
+    if isinstance(old, dict) and old.get("date") == today and isinstance(old.get("bars"), dict):
+        for c, b in old["bars"].items():
+            r = _mis_bar_row(*b) if isinstance(b, (list, tuple)) and len(b) == 5 else None
+            if r:
+                merged[c] = r
+    n_carried = sum(1 for c in merged if c not in new_bars)     # 本輪沒抓到、沿用同日舊存檔的檔數
+    merged.update(new_bars)
+    return {"date": today, "at": at, "n": len(merged), "bars": merged}, n_carried
+
+
+def _save_day_bars_mis(store, snap, today, req_codes):
+    """把 13:33 之後 MIS 的當日定案 OHLCV 存進 meta day_bars_mis（供 OpenAPI 還沒更新時當官方日 K）。
+    - 成交量缺、OHLC 不合理（低 ≤ 開／收 ≤ 高）的列不存；
+    - 本輪合理列數須同時達到 n_ok 與 n_req 的 80%（整數比較，不四捨五入）才寫，避免限流時的殘缺批次；
+    - 同一交易日與既有存檔逐列合併（後抓不到的股票不會消失），讀—併—寫在 store.update_meta_atomic 的同一筆交易與鎖內完成。"""
+    new_bars = {}
+    for c, q in (snap.get("quotes") or {}).items():
+        if req_codes and c not in req_codes:
+            continue
+        if not isinstance(q, (list, tuple)) or len(q) <= 9 or q[4] != today:
+            continue
+        r = _mis_bar_row(q[7], q[8], q[9], q[0], q[2])
+        if r:
+            new_bars[c] = r
+    n, n_ok, n_req = len(new_bars), snap.get("n_ok") or 0, snap.get("n_req") or 0
+    if not (n_ok and n_req and n * 5 >= n_ok * 4 and n * 5 >= n_req * 4):
+        logger.warning(f"當日定案 OHLCV 合理檔數過少（{n}／回應 {n_ok}／要求 {n_req}，須皆達八成），不存檔")
+        return None
+    info = {}
+
+    def _fn(old):
+        out, info["carried"] = _merge_day_bars(old, new_bars, today, snap.get("at"))
+        return out
+    saved = store.update_meta_atomic("day_bars_mis", _fn)
+    if saved is None:
+        logger.warning(f"當日定案 OHLCV 存檔失敗（MIS）：{today}")
+        return None
+    logger.info(f"當日定案 OHLCV 已存檔（MIS）：{today} 共 {saved['n']} 檔（本輪 {n}、沿用同日舊存檔 {info.get('carried', 0)}）")
+    return saved
 
 
 def job_intraday_snapshot():

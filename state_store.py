@@ -15,7 +15,7 @@ state_store.py — 資料庫管理 v2.0（SQLite / Postgres 雙後端）
 兩種模式下對外的方法簽章、回傳格式完全一致，app.py/scanner.py 等呼叫端
 不需要跟著修改。
 """
-import sqlite3, json, logging, os, re
+import sqlite3, json, logging, os, re, threading
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Optional, Any
@@ -130,6 +130,9 @@ if USE_PG:
     # psycopg2 本身可以接受，但保留正規化以避免未來換成需要 "postgresql://" 的工具時出錯。
     if DATABASE_URL.startswith("postgres://"):
         DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+
+
+_meta_update_lock = threading.Lock()   # update_meta_atomic 的程序內鎖
 
 
 class _CursorShim:
@@ -865,6 +868,37 @@ class StateStore:
         except Exception as e:
             logger.error(f"set_meta: {e}")
             return False
+
+    def update_meta_atomic(self, key: str, fn) -> Optional[Any]:
+        """在同一筆交易內「讀取 → fn(舊值) → 寫回」meta，期間鎖住這個 key，避免兩個排程工作同時讀到同一份舊值、
+        後寫者蓋掉先寫者（2026-12-03 Codex 審查：13:35 與 13:40 補抓的 job ID 不同，max_instances=1 擋不住）。
+        Postgres：交易層級 advisory lock（commit／rollback 自動釋放，跨實例也有效）；SQLite：BEGIN IMMEDIATE 寫鎖。
+        另加程序內鎖（同一程序的多執行緒先在這裡排隊）。
+        fn 收到舊值（不存在為 None），回傳要寫入的新值；回傳 None 表示不寫。
+        回傳實際寫入的值；未寫入或資料庫出錯回 None（出錯不寫，寧可保留舊資料）。"""
+        with _meta_update_lock:
+            try:
+                with self._conn() as conn:
+                    if USE_PG:
+                        conn.execute("SELECT pg_advisory_xact_lock(hashtext(?))", ("meta:" + key,))
+                    else:
+                        conn.execute("BEGIN IMMEDIATE")
+                    row = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+                    old = json.loads(row["value"]) if row else None
+                    new = fn(old)
+                    if new is None:
+                        return None
+                    if USE_PG:
+                        sql = ("INSERT INTO meta(key,value,updated_at) VALUES(?,?,?) "
+                               "ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=EXCLUDED.updated_at")
+                    else:
+                        sql = "INSERT OR REPLACE INTO meta(key,value,updated_at) VALUES(?,?,?)"
+                    conn.execute(sql, (key, json.dumps(new, ensure_ascii=False),
+                                       datetime.now(timezone.utc).isoformat()))
+                return new
+            except Exception as e:
+                logger.error(f"update_meta_atomic({key}): {e}")
+                return None
 
     # ── 連虧計數 ──
     def get_consec_loss(self, symbol: str) -> int:

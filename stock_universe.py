@@ -1460,9 +1460,11 @@ def get_official_bar(code: str) -> Optional[Dict]:
     try:
         mb = _mis_final_bars()
         b = (mb or {}).get("bars", {}).get(code)
-        if b and (not bar or mb["date"] > bar["date"]) and _valid_bar(b[0], b[1], b[2], b[3]):
+        # 成交量缺（None）的列不採用、不補 0（2026-12-03 Codex 審查：不可捏造零成交）
+        if b and (not bar or mb["date"] > bar["date"]) and _valid_bar(b[0], b[1], b[2], b[3]) \
+                and len(b) > 4 and b[4] is not None:
             bar = {"date": mb["date"], "open": b[0], "high": b[1], "low": b[2], "close": b[3],
-                   "volume": int(b[4] or 0), "source": "MIS"}
+                   "volume": int(b[4]), "source": "MIS"}
     except Exception as e:
         logger.warning(f"get_official_bar({code}) MIS: {e}")
     return bar
