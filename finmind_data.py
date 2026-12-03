@@ -1037,10 +1037,14 @@ def _dividend_summary(rows: List[Dict]) -> Dict:
       - avg_cash_recent：近 avg_years 個『有配現金股利』年度的每年平均現金股利。"""
     by_year: Dict[str, Dict[str, float]] = {}
     for r in rows:
-        m = re.match(r"(\d{4})", str(r.get("period", "")))
+        # ★ 2026-12-03（會計稽核 P1-6）：FinMind 的 year 是民國年（「114年」「114年第2季」「112」），
+        # 原本只認 4 位數西元 → 摘要永遠空白。3 位數視為民國年＋1911。
+        m = re.match(r"\s*(\d{3,4})", str(r.get("period", "")))
         if not m:
             continue
-        agg = by_year.setdefault(m.group(1), {"cash": 0.0, "stock": 0.0})
+        yv = int(m.group(1))
+        ykey = str(yv + 1911 if yv < 1000 else yv)
+        agg = by_year.setdefault(ykey, {"cash": 0.0, "stock": 0.0})
         agg["cash"] += r.get("cash") or 0
         agg["stock"] += r.get("stock") or 0
     if not by_year:
