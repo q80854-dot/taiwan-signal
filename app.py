@@ -1462,8 +1462,9 @@ def setup_scheduler():
     # ★ 新增：2026-09-24——早盤前K線快取更新+完整性檢查，見 job_premarket_cache_refresh()
     # 說明。排在 08:00，早於 08:45 的早盤摘要與 09:00 開盤，晚於前一天收盤資料在
     # yfinance 定案的時間。
-    scheduler.add_job(job_premarket_cache_refresh, CronTrigger(hour=8, minute=0, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="premarket_cache_refresh", replace_existing=True)
-    scheduler.add_job(job_premarket_scan,   CronTrigger(hour=8,  minute=20, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="premarket_scan",   replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(job_premarket_cache_refresh, CronTrigger(hour=8, minute=0, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="premarket_cache_refresh", replace_existing=True, misfire_grace_time=600)
+    scheduler.add_job(job_premarket_scan,   CronTrigger(hour=8,  minute=20, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="premarket_scan",   replace_existing=True, max_instances=1, coalesce=True,
+                      misfire_grace_time=120)   # ★ 2026-12-03（SRE）：預設 1 秒寬限，執行緒池稍塞就會整場漏跑；120 秒仍遠早於 08:55 備援
     # ★ 2026-11-29 一天 5 次正式掃描：06:00（美股收盤後）、18:30（三大法人公布後）、22:00（融資公布後）補發掃描，
     # 各自 50 分鐘後看門狗補跑一次。08:20 盤前與 16:30 盤後維持原排程。
     # ★ 2026-11-30：08:20 綜合定案沒完成時，08:55 用已存候選備援定案
@@ -1476,7 +1477,7 @@ def setup_scheduler():
         scheduler.add_job(job_addon_watchdog, CronTrigger(hour=_wh, minute=_wm, day_of_week="mon-fri", timezone=TZ_TAIPEI),
                           args=[_slot], id=f"addon_watchdog_{_slot}", replace_existing=True, max_instances=1, coalesce=True,
                           misfire_grace_time=1800)
-    scheduler.add_job(job_morning_brief,    CronTrigger(hour=8,  minute=45, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="morning_brief",    replace_existing=True)
+    scheduler.add_job(job_morning_brief,    CronTrigger(hour=8,  minute=45, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="morning_brief",    replace_existing=True, misfire_grace_time=300)
     # ★ 新增：2026-10-16——每日盤前報告 08:35（早於 08:45）、盤後報告 21:35（晚於 21:30），見 job_*_report()
     scheduler.add_job(job_premarket_report,  CronTrigger(hour=8,  minute=35, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="premarket_report",  replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
     scheduler.add_job(job_postmarket_report, CronTrigger(hour=21, minute=35, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="postmarket_report", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
@@ -3591,6 +3592,7 @@ def api_strategy_shadow():
 
 
 @app.route("/api/regime")
+@_shared_cache(60)     # ★ 2026-12-03（SRE）：原本每次約 1 秒重算；內容與看的人無關
 def api_regime():
     """市場狀態 baseline（趨勢／波動／流動性，可解釋規則）。研究/顯示用，不接線上決策。"""
     try:
