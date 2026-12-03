@@ -116,3 +116,10 @@ def test_events_endpoint_uses_own_codes_once(monkeypatch):
 
 def test_notification_center_member_wording():
     assert "watch:['自選股異動','warn']" in HTML and "市場公告與你的自選股動態" in HTML
+
+
+def test_performance_benchmark_uses_shared_date_axis():
+    i = HTML.index("function x9Eq(")
+    body = HTML[i:HTML.index("async function p9Load(", i)]
+    assert "xd=s=>((ts(s)-t0)/span*W)" in body and "ln(bv,bD)" in body and "ln(ev,eD)" in body
+    assert "i*W/Math.max(1,a.length-1)" not in body          # 不再依點數平均分布

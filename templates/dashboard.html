@@ -3697,7 +3697,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
       <div class="guide-sec" id="guide-log">
         <div class="panel"><div class="panel-body">
           <p><b>2026-12-03（個股資料補齊）</b></p>
-          <p>・「公司」頁新增董監事與經理人持股名單：姓名、職稱、持股張數、占已發行股數、設質比率，資料來自證交所／櫃買中心每月內部人申報；一人兼任多個職稱合併成一列。<br>・「公司」頁新增市值（已發行普通股數 × 目前股價，估算值）。<br>・「籌碼」頁：股權分散的「大戶」是 400 張以上，原本誤標成「千張以上」，已更正，並另外列出千張以上的比例；融資融券餘額走勢改為獨立一張卡片，不再因為有董監持股資料就被隱藏；當沖比例加上近 5 日逐日數字。<br>・「財務」頁的現金流量加上投資現金流與籌資現金流（近四季合計，任一季缺資料就顯示「—」）。<br>・事件時間軸加入法說會與股東會的公告（日期為公告日）。<br>・修正一般會員看不到董監持股張數的問題。<br>・通知中心新增「自選股異動」：你的自選股收盤大漲或大跌（股票 ±7%、ETF ±4% 以上，依官方收盤行情）會列在這裡，只有你自己看得到。<br>・資料更新更快：融資融券在官方晚間公布後 30 分鐘內更新；搜尋結果與冷門股的價格在收盤資料公布後 30 分鐘內換成當天收盤價；集保股權分散在每週公布後 1 小時內更新；月營收、季報、股利在公布期間每 1～6 小時更新。來源暫時連不上時沿用上一份資料，不會變成空白。</p>
+          <p>・「公司」頁新增董監事與經理人持股名單：姓名、職稱、持股張數、占已發行股數、設質比率，資料來自證交所／櫃買中心每月內部人申報；一人兼任多個職稱合併成一列。<br>・「公司」頁新增市值（已發行普通股數 × 目前股價，估算值）。<br>・「籌碼」頁：股權分散的「大戶」是 400 張以上，原本誤標成「千張以上」，已更正，並另外列出千張以上的比例；融資融券餘額走勢改為獨立一張卡片，不再因為有董監持股資料就被隱藏；當沖比例加上近 5 日逐日數字。<br>・「財務」頁的現金流量加上投資現金流與籌資現金流（近四季合計，任一季缺資料就顯示「—」）。<br>・事件時間軸加入法說會與股東會的公告（日期為公告日）。<br>・修正一般會員看不到董監持股張數的問題。<br>・通知中心新增「自選股異動」：你的自選股收盤大漲或大跌（股票 ±7%、ETF ±4% 以上，依官方收盤行情）會列在這裡，只有你自己看得到。<br>・資料更新更快：融資融券在官方晚間公布後 30 分鐘內更新；搜尋結果與冷門股的價格在收盤資料公布後 30 分鐘內換成當天收盤價；集保股權分散在每週公布後 1 小時內更新；月營收、季報、股利在公布期間每 1～6 小時更新。來源暫時連不上時沿用上一份資料，不會變成空白。<br>・績效頁的資金曲線與加權指數改用同一條日期軸對照（原本兩條線各自依點數平均分布，時間對不上）。</p>
           <p><b>2026-12-03（K 線可以同時看多個指標）</b></p>
           <p>・副圖最多可以同時開 3 個，例如成交量＋MACD、或成交量＋MACD＋KD，由上往下排；每個副圖都能上移、下移或移除，「＋副圖」再加一個。<br>・主圖疊圖可以複選，例如均線和布林通道一起看；全部取消也可以。布林通道改用自己的顏色，不再和 5 日均線同色。<br>・十字線移到哪一天，主圖與每個副圖的數值都會一起顯示那一天的值。<br>・預設改為成交量＋MACD 兩個副圖（成交量移到副圖後，主圖底部不再重複畫量）；「設定」頁可以改預設的副圖與疊圖，設定會記住。</p>
           <p><b>2026-12-03（隱私與資安檢查）</b></p>
@@ -5645,8 +5645,13 @@ function x9Eq(pf,hist){
   if(eq.length<2)return v5Empty('資金曲線累積中','已平倉訊號累積到兩筆以上後，這裡會畫出系統追蹤資金與加權指數的對照。');
   const H=(hist&&hist.series)||[],d0=eq[0].date,ix=H.filter(p=>p.d>=d0),b0=ix[0]&&ix[0].c,e0=eq[0].balance,W=760;
   const ev=eq.map(x=>x.balance/e0*100),bv=b0?ix.map(p=>p.c/b0*100):[],all=[...ev,...bv],lo=Math.min(...all),hi=Math.max(...all),rg=(hi-lo)||1;
-  const y=v=>(10+(1-(v-lo)/rg)*200).toFixed(1),ln=a=>a.map((v,i)=>(i?'L':'M')+(i*W/Math.max(1,a.length-1)).toFixed(1)+','+y(v)).join(' ');
-  return `<svg viewBox="0 0 ${W} 220" preserveAspectRatio="none" style="display:block;width:100%;height:220px" role="img" aria-label="資金曲線"><path d="M0 10H${W} M0 110H${W} M0 210H${W}" stroke="var(--line)" vector-effect="non-scaling-stroke"/>${bv.length>1?`<path d="${ln(bv)}" fill="none" stroke="var(--t3)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`:''}<path d="${ln(ev)} L${W},210 L0,210 Z" fill="rgba(111,85,224,.12)"/><path d="${ln(ev)}" fill="none" stroke="var(--acc)" stroke-width="2.2" vector-effect="non-scaling-stroke"/></svg>
+  /* 2026-12-03：兩條線改用「同一條日期軸」（原本各自依點數平均分布，資金曲線一筆一點、指數一天一點，時間對不上） */
+  const ts=s=>Date.parse(String(s).slice(0,10)+'T00:00:00Z'),t0=ts(d0),t1=Math.max(ts(eq[eq.length-1].date),ix.length?ts(ix[ix.length-1].d):0),span=Math.max(864e5,t1-t0),xd=s=>((ts(s)-t0)/span*W).toFixed(1);
+  const y=v=>(10+(1-(v-lo)/rg)*200).toFixed(1),ln=(a,ds)=>a.map((v,i)=>(i?'L':'M')+xd(ds[i])+','+y(v)).join(' ');
+  const eD=eq.map(x=>x.date),bD=ix.map(p=>p.d);
+  if(bD.length&&ts(bD[bD.length-1])>ts(eD[eD.length-1])){ev.push(ev[ev.length-1]);eD.push(bD[bD.length-1]);}   /* 最後一筆結案後沒有新的結案＝資金不變，水平延伸到指數最新一天 */
+  const eL=ln(ev,eD),eX=xd(eD[eD.length-1]);
+  return `<svg viewBox="0 0 ${W} 220" preserveAspectRatio="none" style="display:block;width:100%;height:220px" role="img" aria-label="資金曲線與加權指數，${v5E(d0)} 起，起點等於 100"><path d="M0 10H${W} M0 110H${W} M0 210H${W}" stroke="var(--line)" vector-effect="non-scaling-stroke"/>${bv.length>1?`<path d="${ln(bv,bD)}" fill="none" stroke="var(--t3)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`:''}<path d="${eL} L${eX},210 L0,210 Z" fill="rgba(111,85,224,.12)"/><path d="${eL}" fill="none" stroke="var(--acc)" stroke-width="2.2" vector-effect="non-scaling-stroke"/></svg>
     <div style="display:flex;gap:14px;margin-top:8px;flex-wrap:wrap"><span class="o-leg"><i style="background:var(--acc)"></i>系統追蹤 ${v5SP(ev[ev.length-1]-100,1)}</span>${bv.length>1?`<span class="o-leg"><i style="background:var(--t3)"></i>加權指數 ${v5SP(bv[bv.length-1]-100,1)}</span>`:''}<span class="o-leg">${v5E(eq[0].date)} 起 · 起點 = 100</span></div>`;
 }
 async function p9Load(){
