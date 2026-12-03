@@ -6245,9 +6245,9 @@ function m6Draw(){
   const twiiAsof=twiiLive?(_open?('報價 '+(_moHM||'最新')):(_twD?x6Md(_twD)+' 收盤':'收盤')):(last.d?x6Md(last.d)+' 收盤':null);
   const tpexAsof=((I.tpex||{}).price!=null)?(_open?('報價 '+(_moHM||'最新')):(_ixD(I.tpex)?x6Md(_ixD(I.tpex))+' 收盤':'收盤')):null;
   const strip=[['加權指數','TW',twiiV,twiiChg,x6Sp(H.slice(-24).map(p=>p.c)),2,twiiAsof],['櫃買指數','TW',(I.tpex||{}).price,(I.tpex||{}).chg,'',2,tpexAsof],
-    ['費城半導體','US',wf('indices','sox').price,wf('indices','sox').chg,x6Sp(wf('indices','sox').spark)],['S&P 500','US',wf('indices','sp500').price,wf('indices','sp500').chg,x6Sp(wf('indices','sp500').spark)],
-    ['日經 225','JP',wf('indices','n225').price,wf('indices','n225').chg,x6Sp(wf('indices','n225').spark)],['美元／台幣','FX',wf('fx','usdtwd').price,wf('fx','usdtwd').chg,x6Sp(wf('fx','usdtwd').spark),3],
-    ['VIX','US',wf('futures','vix').price,wf('futures','vix').chg,x6Sp(wf('futures','vix').spark)]];
+    /* 2026-12-04 財經觀察員 #8：國際行情每格標資料日期（Yahoo 延遲報價，美股盤中時為當日盤中值） */
+    ...[['費城半導體','US','indices','sox'],['S&P 500','US','indices','sp500'],['日經 225','JP','indices','n225'],['美元／台幣','FX','fx','usdtwd',3],['美國 VIX','US','futures','vix']]
+      .map(([n,t,g,k,dg])=>{const x=wf(g,k);return [n,t,x.price,x.chg,x6Sp(x.spark),dg||2,x.asof?x6Md(x.asof)+' · 延遲':null];})];
   const stripC=`<section class="o-card o-c12 x6-ix" aria-label="主要指數">${strip.map(x=>x6Mini(...x)).join('')}</section>`;
   // 今日分時
   // /api/intraday/series：{series:{指數名:[[時間,點位],...]}, prev:{指數名:昨收}}，隔日重置
@@ -6292,7 +6292,7 @@ function m6Draw(){
     <table class="r-t"><thead><tr><th>身份</th><th>大台多單</th><th>大台空單</th><th>大台淨部位</th><th>等效大台</th></tr></thead><tbody>${row('外資','外資及陸資')}${row('投信','投信')}${row('自營商','自營商')}</tbody></table>
     <div class="r-kv"><span>外資臺指選擇權淨未平倉（口）</span><b>買權 ${v5S((O['外資及陸資']||{}).call_net_oi)} ／ 賣權 ${v5S((O['外資及陸資']||{}).put_net_oi)}</b></div>${tx.foreign_note?`<div class="o-lbl">${v5E(tx.foreign_note)}</div>`:''}<div class="o-lbl">單位皆為口。等效大台＝大台＋小台÷4＋微台÷20；前十大交易人為期交所公布之臺股期貨（大台＋小台÷4）所有月份合計。</div></div>`:v5Empty('暫無期貨資料',''));
   // 國際市場
-  const wr=(g,k,n,dg=2)=>{const x=wf(g,k);return `<tr><td>${n}</td><td>${v5F(x.price,dg)}</td><td class="${v5C(x.chg)}">${x6Pct(x.chg)}</td></tr>`;};
+  const wr=(g,k,n,dg=2)=>{const x=wf(g,k);return `<tr><td>${n}${x.asof?` <small style="color:var(--t3);font-size:11px">${v5E(x6Md(x.asof))}</small>`:''}</td><td>${v5F(x.price,dg)}</td><td class="${v5C(x.chg)}">${x6Pct(x.chg)}</td></tr>`;};
   const grp=[['美洲',[['indices','dow','道瓊工業'],['indices','sp500','S&P 500'],['indices','nasdaq','那斯達克綜合'],['indices','sox','費城半導體']]],['亞洲',[['indices','n225','日經 225'],['indices','kospi','韓國 KOSPI'],['indices','hsi','香港恆生'],['indices','sse','上證綜合']]],['歐洲',[['indices','dax','德國 DAX'],['indices','ftse','英國 FTSE'],['indices','cac','法國 CAC'],['indices','sti','新加坡 STI']]],['匯率與商品',[['fx','usdtwd','美元／台幣',3],['fx','dxy','美元指數'],['commodities','gold','黃金'],['commodities','wti','WTI 原油']]]];
   const wC=v5Card('o-c12','國際市場',W.at?`更新 ${v5E(toTaipeiHM(new Date(W.at*1000).toISOString())||'')} · 延遲報價`:'',`<div class="x6-4">${grp.map(([n,rows])=>`<div><div class="o-lbl" style="margin-bottom:4px">${n}</div><table class="r-t"><tbody>${rows.map(r=>wr(...r)).join('')}</tbody></table></div>`).join('')}</div>`,`<span class="o-lk" onclick="go('overview')">交易時段 →</span>`);
   el.innerHTML=stripC+intraC+volC+topC+secC+instC+txC+wC;

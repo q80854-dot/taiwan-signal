@@ -71,3 +71,31 @@ def test_sector_average_and_inst_scope_labelled():
     assert "成分股等權平均漲跌幅" in HTML and "'今日等權平均漲跌幅'" in HTML
     assert "上市 · 近 ${dd.length||0} 個交易日 · 張（全部證券加總，含 ETF）" in HTML
     assert "上市 · 近 ${days.length} 日 · 張（全部證券加總，含 ETF）" in HTML
+
+
+def test_world_tiles_and_rows_show_data_date():
+    """財經 #8：國際行情每格與每列標資料日期。"""
+    assert "x.asof?x6Md(x.asof)+' · 延遲':null" in HTML
+    assert "${x.asof?` <small style=\"color:var(--t3);font-size:11px\">${v5E(x6Md(x.asof))}</small>`:''}" in HTML
+
+
+def test_tpex_index_carries_official_date(monkeypatch):
+    import data_fetcher as D
+
+    class R:
+        status_code = 200
+        text = "x"
+
+        def json(self):
+            return [{"Date": "20261202", "Close": "310.92"}, {"Date": "20261203", "Close": "324.92"}]
+
+    monkeypatch.setattr(D.requests, "get", lambda *a, **k: R())
+    r = D._fetch_tpex()
+    assert r["price"] == 324.92 and r["chg_pt"] == 14.0 and r["date"] == "2026-12-03"
+
+    class R7(R):
+        def json(self):
+            return [{"Date": "1151202", "Close": "310.92"}, {"Date": "1151203", "Close": "324.92"}]
+
+    monkeypatch.setattr(D.requests, "get", lambda *a, **k: R7())
+    assert D._fetch_tpex()["date"] == "2026-12-03"

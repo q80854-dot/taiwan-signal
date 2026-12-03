@@ -613,11 +613,15 @@ def _fetch_tpex() -> Optional[Dict]:
                 p  = float(str(last.get("Close", "0")).replace(",", ""))
                 pv = float(str(prev.get("Close", "0")).replace(",", ""))
                 if 50 < p < 5000 and pv > 0:
+                    # 2026-12-04：帶出官方資料日期（Date 為西元 8 碼；保險起見也認民國 7 碼），前端收盤後標「MM/DD 收盤」
+                    _d = "".join(ch for ch in str(last.get("Date") or "") if ch.isdigit())
+                    _d = (str(int(_d[:3]) + 1911) + _d[3:]) if len(_d) == 7 else _d
                     result = {
                         "price": round(p, 2), "prev": round(pv, 2),
                         "chg": round((p - pv) / pv * 100, 2),
                         "chg_pt": round(p - pv, 2),
                         "source": "tpex_openapi",
+                        **({"date": f"{_d[:4]}-{_d[4:6]}-{_d[6:8]}"} if len(_d) == 8 else {}),
                     }
                     logger.info(f"TPEX openapi: {result['price']}")
                     return result
