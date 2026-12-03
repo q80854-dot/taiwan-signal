@@ -540,10 +540,16 @@ def institutional(code: str, days: int = 30) -> Optional[list]:
     if not out:
         # live 抓不到（熔斷中或上游失敗）→ 回退資料庫最近一次正確法人資料
         cached = _db_get(dbkey)
-        if cached and cached.get("data"):
+        data = cached.get("data") if cached else None
+        if not data:
+            # v2 還沒寫過：沿用舊鍵（v1）的歷史，外資、投信、合計口徑相同；自營商口徑不同，留空不沿用（Codex #295 第 24 輪）
+            old = _db_get(f"finmind_inst_{code}")
+            if old and old.get("data"):
+                data = [dict(x, dealer=None) for x in old["data"] if isinstance(x, dict)]
+        if data:
             with _lock:
-                _put(ck, {"at": time.time(), "data": cached["data"], "fallback": True})
-            return cached["data"]
+                _put(ck, {"at": time.time(), "data": data, "fallback": True})
+            return data
         return None
     with _lock:
         _put(ck, {"at": time.time(), "data": out})

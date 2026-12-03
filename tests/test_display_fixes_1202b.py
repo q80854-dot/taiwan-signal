@@ -684,3 +684,16 @@ def test_lots_rounding_matches_finmind():
     import finmind_data as fd, finmind
     for v in (2500, -2500, 1500, -1500, 499, 500, -500, 1400, 0, 999.9):
         assert fd._lots(v) == finmind._lots(v), v
+
+
+def test_finmind_inst_falls_back_to_v1_cache_without_dealer(monkeypatch):
+    """v2 快取尚未寫入、FinMind 又取不到：沿用 v1 歷史，自營商留空（Codex #295 第 24 輪）。"""
+    import finmind
+    monkeypatch.setattr(finmind, "enabled", lambda: True)
+    monkeypatch.setattr(finmind, "_cache", {})
+    monkeypatch.setattr(finmind, "_fetch", lambda *a, **k: [])
+    store = {"finmind_inst_6488": {"at": 1, "data": [{"date": "2026-11-27", "foreign": 3, "trust": 1, "dealer": 2, "total": 6}]}}
+    monkeypatch.setattr(finmind, "_db_get", lambda k: store.get(k))
+    monkeypatch.setattr(finmind, "_db_put", lambda *a, **k: None)
+    out = finmind.institutional("6488", days=20)
+    assert out == [{"date": "2026-11-27", "foreign": 3, "trust": 1, "dealer": None, "total": 6}]
