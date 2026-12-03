@@ -1373,6 +1373,9 @@ html.force-mobile .nav{height:44px;font-size:15px!important}
     background:var(--side-bg,#0a1222);color:#8a98b0;font-size:11.5px;border-top:1px solid rgba(255,255,255,.06);font-variant-numeric:tabular-nums}
   .statusbar b{color:#dbe3f0;font-weight:500}
   .statusbar .sb-r{margin-left:auto;color:#5f6f8c}
+  /* 2026-12-04：來源說明加長後擠壓左側狀態（換行重疊）；左側固定不換行，來源說明過長時省略、滑過看全文 */
+  .statusbar>span{white-space:nowrap;flex:none}
+  .statusbar>.sb-r{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
   /* 2026-12-03 版面觀察員：狀態列對齊側欄右緣（圖示列 12＋72＝84px；釘選展開 12＋232＝244px），不再固定 236px */
   html.sb9-mini[data-theme]:not(.force-mobile) .statusbar{left:84px}
   .statusbar .sb-link{cursor:pointer}.statusbar .sb-link:hover b{text-decoration:underline}
@@ -6319,7 +6322,7 @@ function e6Draw(){
   const reg=[];for(let i=Math.max(60,c.length-30);i<c.length;i++){const m20=sma(20,i),m60=sma(60,i),x=c[i];reg.push(x>m20&&m20>m60?'#ffffff':x>m60?'#8a8a92':x<m60&&m20<m60?'#2a2a2e':'#4a4a52');}
   const advice=sys.stop_buy?'系統目前暫停新多單（大盤風控觸發）':sys.can_trade===false?'系統目前不建議新進場':'系統可正常產生新訊號';
   // 2026-10-28 v9：市場體質卡重做——台股配色（紅多綠空）的儀表、彩色因子列、近 30 日收盤線＋型態色帶
-  const _P=_pal(),E9=v=>v==null?'#6b6c74':v>=80?_P.u:v>=60?_P.um:v>=40?'#8a8a92':v>=20?_P.dm:_P.d;   /* 2026-12-02：跟隨個人設定的漲跌配色 */
+  const _P=_pal(),E9=v=>v==null?'#6b6c74':v>=80?_P.u:v>=60?_P.um:v>=40?'#8a8a92':v>=20?_P.dm:_P.d;const E9t=v=>v==null?'var(--t2)':v>=60?'var(--up)':v>=40?'var(--t2)':'var(--down)';   /* 文字用深色（設計觀察員 #4：淺色字在淺底對比不到 3:1）；淺色只用在色條 */   /* 2026-12-02：跟隨個人設定的漲跌配色 */
   const segs=[[0,20,_P.d],[20,40,_P.dm],[40,60,'#c9c9c4'],[60,80,_P.um],[80,100,_P.u]];
   const gauge=`<svg viewBox="0 0 240 132" class="e9-g" role="img" aria-label="市場體質 ${score??'—'} 分，${lab}">${segs.map(([x0,x1,cc])=>{const p=P(x0+1.2,96),q=P(x1-1.2,96);return `<path d="M${p[0].toFixed(1)} ${p[1].toFixed(1)} A96 96 0 0 1 ${q[0].toFixed(1)} ${q[1].toFixed(1)}" fill="none" stroke="${cc}" stroke-width="14" stroke-linecap="round" opacity="${score!=null&&score>=x0&&score<x1+(x1===100?1:0)?1:.35}"/>`;}).join('')}<path d="M120 120 L${nd[0].toFixed(1)} ${nd[1].toFixed(1)}" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="120" cy="120" r="6.5" fill="#fff"/><text x="22" y="131" style="font:400 10px var(--sans);fill:var(--t3)">空頭</text><text x="218" y="131" text-anchor="end" style="font:400 10px var(--sans);fill:var(--t3)">多頭</text></svg>`;
   const _P2=_pal(),RC={bull:[_P2.u,'多頭排列'],up:[_P2.um,'站上季線'],flat:['#c9c9c4','盤整'],bear:[_P2.d,'空頭排列']};
@@ -6330,9 +6333,9 @@ function e6Draw(){
   const nC=c.length,pxL=c[nC-1],m20L=sma(20,nC-1),m60L=sma(60,nC-1),c20=c.slice(-20),hi20=c20.length?Math.max(...c20):null,lo20=c20.length?Math.min(...c20):null;
   const d20=m20L?(pxL/m20L-1)*100:null,d60=m60L?(pxL/m60L-1)*100:null,p20=hi20!=null&&hi20>lo20?(pxL-lo20)/(hi20-lo20)*100:null;
   const kp=`<div class="e9-kp"><div><span>距 20 日線</span><b class="${v5C(d20)}">${d20==null?'—':v5SP(d20,2)}</b></div><div><span>距 60 日線</span><b class="${v5C(d60)}">${d60==null?'—':v5SP(d60,2)}</b></div><div><span>20 日區間位置</span><b>${p20==null?'—':v5FP(p20,0)}</b></div></div>`;
-  const bodyC=`<section class="o-card o-dark o-c12 e9" data-e="mood"><div class="o-ch"><div><h2>市場體質</h2><span class="o-mt">趨勢、漲跌家數、動能等 5 項綜合 · 0–100，越高越健康</span></div><span class="e9-pill" style="--c:${E9(score)}">${lab}</span></div><div class="o-cb e9-b">
+  const bodyC=`<section class="o-card o-dark o-c12 e9" data-e="mood"><div class="o-ch"><div><h2>市場體質</h2><span class="o-mt">趨勢、漲跌家數、動能等 5 項綜合 · 0–100，越高越健康</span></div><span class="e9-pill" style="--c:${E9t(score)}">${lab}</span></div><div class="o-cb e9-b">
     <div class="e9-l">${gauge}<div class="e9-sc"><b>${score??'—'}</b><span style="color:${E9(score)}">${lab}</span></div>${kp}<div class="e9-sys"><i style="background:${sys.stop_buy||sys.can_trade===false?'#d29a14':'#1c7a5e'}"></i>${v5E(sys.env_status||'—')}${sys.env_score!=null?' · 進場風控檢核 '+sys.env_score+'/100（系統是否允許新訊號，不是投資建議）':''}</div></div>
-    <div class="e9-fx">${fac.map(([n,v,m])=>`<div class="e9-f"><span class="e9-fn">${n}</span><div class="e9-fb"><div class="e9-tr"><i style="width:${v}%;background:${E9(v)}"></i><em style="left:50%"></em></div><small>${v5E(m)}</small></div><b style="color:${E9(v)}">${v}</b></div>`).join('')||'<div class="o-lbl">資料不足</div>'}</div>
+    <div class="e9-fx">${fac.map(([n,v,m])=>`<div class="e9-f"><span class="e9-fn">${n}</span><div class="e9-fb"><div class="e9-tr"><i style="width:${v}%;background:${E9(v)}"></i><em style="left:50%"></em></div><small>${v5E(m)}</small></div><b style="color:${E9t(v)}">${v}</b></div>`).join('')||'<div class="o-lbl">資料不足</div>'}</div>
     <div class="e9-r"><div class="e9-rh"><span>近 ${reg2.length} 個交易日</span><span>多頭 ${cnt('bull')} · 站上季線 ${cnt('up')} · 盤整 ${cnt('flat')} · 空頭 ${cnt('bear')}</span></div>${ribbon||'<div class="o-lbl">日 K 資料不足</div>'}
       <div class="e9-lg">${Object.values(RC).map(([cc,n])=>`<span><i style="background:${cc}"></i>${n}</span>`).join('')}</div>
       <div class="e9-adv"><i style="background:${sys.stop_buy||sys.can_trade===false?'#d29a14':'#1c7a5e'}"></i><span>${advice}。${(()=>{const f=String(sys.foreign_signal||'').replace(/^[\u2705\u274c\u26a0\ufe0f\s]+/u,'').trim();return f?'外資動向（單一因子，不代表系統建議）：'+v5E(f):'';})()}</span></div></div></div></section>`;
@@ -11371,7 +11374,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   <span id="sb-time">—</span>
   <span class="sb-link" onclick="go('freshness')">資料：<b id="sb-fresh">—</b></span>
   <span>最後掃描：<b id="sb-scan">—</b></span>
-  <span class="sb-r">台股資料來源：證交所・櫃買中心・期交所（部分經 FinMind）；國際行情、匯率、VIX 為 Yahoo Finance 延遲報價　僅供研究參考，不構成投資建議</span>
+  <span class="sb-r" title="台股資料來源：證交所・櫃買中心・期交所（部分經 FinMind）；國際行情、匯率、VIX 為 Yahoo Finance 延遲報價。僅供研究參考，不構成投資建議">台股資料來源：證交所・櫃買中心・期交所（部分經 FinMind）；國際行情、匯率、VIX 為 Yahoo Finance 延遲報價　僅供研究參考，不構成投資建議</span>
 </footer>
 <script>
 // 2026-10-28 v4：側欄徽章數量為 0（或空）時不顯示；各徽章由既有 JS 寫入數字，這裡只切換 class。

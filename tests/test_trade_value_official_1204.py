@@ -95,3 +95,13 @@ def test_background_tabs_do_not_poll():
     s = _html()
     assert "tick();if(!document.hidden&&_due())loadSum();" in s
     assert "if(!document.hidden&&_mktOpenNow())liveQuote(code);" in s
+
+
+def test_market_env_score_contrast_and_statusbar_fit():
+    """設計觀察員 #4：市場環境分數文字依高低用深色（達對比），狀態列左側不換行、來源說明過長時省略。"""
+    s = open("templates/dashboard.html", encoding="utf-8").read()
+    assert "const E9t=" in s
+    assert "--c:${E9t(score)}" in s
+    assert ".statusbar>span{white-space:nowrap;flex:none}" in s
+    assert ".statusbar>.sb-r{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}" in s
+    assert '<span class="sb-r" title="台股資料來源' in s
