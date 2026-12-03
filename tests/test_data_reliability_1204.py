@@ -220,3 +220,28 @@ def test_poll_skips_group_still_running(monkeypatch):
 def test_scanner_waits_for_inst_without_cap():
     src = open("scanner.py", encoding="utf-8").read()
     assert "fetch_institutional_flow(wait=-1)" in src
+
+
+def test_early_try_window():
+    hol = lambda d: False
+    it = {"key": "inst", "status": "ok", "date": "2026-12-03"}
+    assert freshness.early_due(it, _now(14, 59), hol) is False
+    assert freshness.early_due(it, _now(15, 0), hol) is True
+    assert freshness.early_due({**it, "date": "2026-12-04"}, _now(15, 5), hol) is False   # 今天已到
+    assert freshness.early_due({**it, "key": "margin"}, _now(15, 5), hol) is False         # 不在提早名單
+    assert freshness.early_due(it, _now(15, 5, "2026-12-05"), hol) is False                # 週六
+
+
+def test_poll_early_inst_uses_today(monkeypatch):
+    monkeypatch.setattr(freshness, "now_tpe", lambda: _now(15, 10))
+    monkeypatch.setattr(freshness, "_is_holiday", lambda d: False)
+    monkeypatch.setattr(freshness, "early_due", lambda it, now, holiday=None: it.get("key") == "inst" and it.get("date") < "2026-12-04")
+    monkeypatch.setattr(freshness, "status", lambda now=None: {"items": [
+        {"key": "inst", "status": "ok", "date": "2026-12-03", "expected": "2026-12-03"}]})
+    monkeypatch.setattr(freshness, "_last_try", {})
+    monkeypatch.setattr(freshness, "_inflight", {})
+    calls = []
+    import data_fetcher
+    monkeypatch.setattr(data_fetcher, "collect_inst_daily", lambda d, store: calls.append(d) or (0, "empty"))
+    freshness.job_poll()
+    assert calls == ["20261204"]

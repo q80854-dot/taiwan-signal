@@ -158,6 +158,20 @@ def status(now: Optional[datetime] = None, dates: Optional[Dict[str, Optional[st
 # ★ 2026-12-04（資料新鮮度稽核 B5）：原本 600 秒，但輪詢剛好每 5 分鐘一次、間隔常差幾毫秒不到 600 秒，
 # 實際變成每 10～15 分鐘才重試一次。改 270 秒：每次 5 分鐘輪詢都會重試落後的資料；網頁觸發的補抓仍至少隔 4.5 分鐘。
 _RETRY_COOLDOWN_SEC = 270
+
+# ★ 2026-12-04：「提早試抓」時間。上表的公布時間是保守值（過了才算落後、才告警）；官方常更早公布
+# （例：12/03 的 T86 在 16:17 已可取得，表列 16:30）。交易日到了這個時間、今天的資料還沒有，就照冷卻間隔先試抓，
+# 抓到就提早更新。只放「指定日期抓、沒公布就回空」的來源，未公布時不會誤存舊資料；也不影響落後告警。
+EARLY_TRY = {"inst": "15:00", "taifex": "14:50"}
+
+
+def early_due(item: Dict, now: datetime, holiday: Callable[[datetime], bool] = _is_holiday) -> bool:
+    hm = EARLY_TRY.get(item.get("key"))
+    if not hm or item.get("status") != "ok" or not is_trading_day(now, holiday):
+        return False
+    h, m = (int(x) for x in hm.split(":"))
+    today = now.strftime("%Y-%m-%d")
+    return (now.hour, now.minute) >= (h, m) and (item.get("date") or "") < today
 _last_try: Dict[str, float] = {}
 _POLL_WAIT_SEC = 240
 _inflight: Dict = {}                 # 各組最近一次送出的工作（Future）；未完成就不重送
@@ -195,8 +209,10 @@ def job_poll() -> Dict:
     st = {i["key"]: i for i in status(now)["items"]}
     did = []
 
+    early = {k for k, it in st.items() if early_due(it, now)}
+
     def late(k):
-        if st.get(k, {}).get("status") not in ("late", "unknown"):
+        if st.get(k, {}).get("status") not in ("late", "unknown") and k not in early:
             return False
         t = time.time()
         if t - _last_try.get(k, 0.0) < _RETRY_COOLDOWN_SEC:
@@ -234,7 +250,8 @@ def job_poll() -> Dict:
             if want["inst"]:
                 from data_fetcher import collect_inst_daily
                 from state_store import store
-                n, _st_inst = collect_inst_daily(st["inst"]["expected"].replace("-", ""), store)
+                _d_inst = now.strftime("%Y%m%d") if "inst" in early else st["inst"]["expected"].replace("-", "")
+                n, _st_inst = collect_inst_daily(_d_inst, store)
                 _did(f"inst({n})")
                 if n:
                     import data_fetcher as df
