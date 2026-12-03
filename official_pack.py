@@ -142,13 +142,18 @@ def income(code: str) -> Optional[Dict]:
         a, b = k("利息淨收益"), k("利息以外淨損益")
         rev, label = ((a + b), "淨收益") if a is not None and b is not None else (None, None)
     elif kind == "fh":
-        rev, label = k("利息以外淨收益"), "淨收益"
+        # ★ 2026-12-03：官方金控表欄名錯位一格，用 fundamentals.fh_income_fields 以帳務恆等式校正
+        from fundamentals import fh_income_fields
+        _fh = fh_income_fields(r)
+        rev, label = (_fh["revenue"], "淨收益") if _fh else (None, None)
     elif kind == "bd":
         rev = k("收益")
     else:
         rev = k("營業收入")
     gross = k("營業毛利（毛損）淨額", "營業毛利（毛損）")
     op = k("營業利益（損失）")
+    if kind == "ins":                 # ★ 2026-12-03：IFRS 17 後保險業營收／營業利益欄位不具傳統意義，比率不算
+        rev, gross, op = None, None, None
     net = k("本期淨利（淨損）", "本期稅後淨利（淨損）")
     eps = k("基本每股盈餘（元）")
     q = str(r.get("季別") or r.get("Season") or "").strip()
