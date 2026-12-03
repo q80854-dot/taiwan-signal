@@ -344,7 +344,7 @@ def test_income_rows_maps_tpex_keys(monkeypatch):
         def json(self):
             return [{"SecuritiesCompanyCode": "1240", "Year": "115", "Season": "3", "營業收入": "2217728.00"}]
     monkeypatch.setattr(f.requests, "get", lambda *a, **k: R())
-    rows = f._income_rows("https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap06_O_ci", keymap=True)
+    rows = f._income_rows("https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap06_O_ci")
     assert f._parse_common(rows[0]) == ("1240", "115Q3")
     assert f._income_url("ci", "O").endswith("mopsfin_t187ap06_O_ci") and f._income_url("ci", "L").endswith("t187ap06_L_ci")
 

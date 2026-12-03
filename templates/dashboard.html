@@ -9769,8 +9769,8 @@ function v3DrawChart(){
      區間起點有缺口時也留白，報酬基準落在缺口時改標實際起算日 */
   const _all=(_v3Hist&&_v3Hist.series)||pts,_iso=v3MonthsBack(pts[pts.length-1].d,_v3Rng),_T=d=>Date.parse(String(d).slice(0,10)+'T00:00:00Z');
   let _bi=-1;for(let k=_all.length-1;k>=0;k--){if(_all[k].d<=_iso){_bi=k;break;}}
-  const _lm=pts[pts.length-1].d.slice(0,7),_miss=((_v3Hist&&_v3Hist.missing_months)||[]).filter(m=>m>=_iso.slice(0,7)&&m<=_lm);
-  const _T0=(_bi>=0||(_miss.length&&_miss[0]<=pts[0].d.slice(0,7)))?Math.min(_T(_iso),_T(pts[0].d)):_T(pts[0].d),_T1=_T(pts[pts.length-1].d),_span=Math.max(1,_T1-_T0);
+  const _lm=pts[pts.length-1].d.slice(0,7),_miss=((_v3Hist&&_v3Hist.missing_months)||[]).filter(m=>m>=_iso.slice(0,7)&&m<=_lm).sort();
+  const _T0=(_bi>=0||_miss.some(m=>m<=pts[0].d.slice(0,7)))?Math.min(_T(_iso),_T(pts[0].d)):_T(pts[0].d),_T1=_T(pts[pts.length-1].d),_span=Math.max(1,_T1-_T0);
   const _fx=d=>Math.max(0,Math.min(1,(_T(d)-_T0)/_span));
   const _lo0=Math.min(...vals),_rg0=(Math.max(...vals)-_lo0)||1;
   const xy=pts.map(p=>[_fx(p.d)*W,P+(H-2*P)*(1-(p.c-_lo0)/_rg0)]);

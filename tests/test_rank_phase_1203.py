@@ -134,10 +134,11 @@ def test_mis_fallback_base_marked_intraday_and_overlaid(monkeypatch):
     monkeypatch.setattr(su, "build_full_universe", lambda *a, **k: rows)
     import time as _t
     q = {"2330": [1005.0, 990.0, 800, "13:30:00", "2026-12-03"]}
-    monkeypatch.setattr(su, "snap_is_final", lambda *a: True)
+    monkeypatch.setattr(su, "snap_is_final", lambda *a: False)
     monkeypatch.setattr(su, "_get_live_snapshot", lambda: {"at": rows[0]["base_at"] - 60, "secs": 5, "quotes": q})
-    old = su.build_live_universe()                            # 比底表還舊的快照：不倒退覆蓋
+    old = su.build_live_universe()                            # 比底表還舊的盤中快照：不倒退覆蓋
     assert old[0]["close"] == 1000.0 and old[0]["intraday_base"] is True
+    monkeypatch.setattr(su, "snap_is_final", lambda *a: True)
     monkeypatch.setattr(su, "_get_live_snapshot", lambda: {"at": _t.time() + 60, "secs": 5, "quotes": q})
     live = su.build_live_universe()
     assert live[0]["close"] == 1005.0 and live[0]["volume_lots"] == 800
@@ -310,3 +311,48 @@ def test_legacy_payload_written_after_cut_still_intraday():
     p2 = {"fetched_at": fa, "phase_marked": True, "stocks": [{"code": "2330", "quote_date": "2026-12-03"}]}
     su._mark_intraday_base(p2)
     assert "intraday_base" not in p2["stocks"][0]
+
+
+def test_final_snapshot_overrides_legacy_base_written_late(monkeypatch):
+    """舊快取 13:32 取樣、13:38 才寫入（base_at＝寫入時間）；13:35 開始的收盤快照仍要覆蓋（Codex 第 6 輪）。"""
+    import datetime as _dt
+    import types
+    import stock_universe as su
+    import realtime
+    tz = _dt.timezone(_dt.timedelta(hours=8))
+    ts = lambda h, m: _dt.datetime(2026, 12, 3, h, m, tzinfo=tz).timestamp()
+    p = {"fetched_at": ts(13, 38), "stocks": [{"code": "2330", "market": "TSE", "quote_date": "2026-12-03",
+                                               "close": 500.0, "change_pct": 1.0, "volume_lots": 100}]}
+    su._mark_intraday_base(p)
+    monkeypatch.setattr(su, "build_full_universe", lambda *a, **k: [dict(x) for x in p["stocks"]])
+    monkeypatch.setattr(su, "_get_live_snapshot", lambda: {"at": ts(13, 36), "secs": 60,
+                        "quotes": {"2330": [510.0, 500.0, 2000, "13:30:00", "2026-12-03"]}})
+    monkeypatch.setattr(realtime, "now_tpe", lambda: _dt.datetime(2026, 12, 3, 13, 40, tzinfo=tz))
+    monkeypatch.setattr(su, "time", types.SimpleNamespace(time=lambda: ts(13, 40)))
+    r = su.build_live_universe()[0]
+    assert r["close"] == 510.0 and su.quote_phase(r) == "close"
+
+
+def test_prior_rows_marked_before_reuse(monkeypatch):
+    """單一市場抓取失敗、沿用舊快取列時，先補標盤中與未知量（Codex 第 6 輪）。"""
+    import datetime as _dt
+    import stock_universe as su
+    tz = _dt.timezone(_dt.timedelta(hours=8))
+    prior = {"fetched_at": _dt.datetime(2026, 12, 3, 13, 38, tzinfo=tz).timestamp(),
+             "stocks": [{"code": "2330", "market": "TSE", "quote_date": "2026-12-03", "close": 500.0,
+                         "change_pct": 1.0, "volume_lots": 0}]}
+    out = su._mark_intraday_base(prior)
+    r = out["stocks"][0]
+    assert r["intraday_base"] is True and r["volume_unknown"] is True
+    import inspect
+    assert "prior = _mark_intraday_base(" in inspect.getsource(su._download_raw_universe)
+
+
+def test_legacy_zero_volume_with_trade_is_unknown():
+    import stock_universe as su
+    p = {"fetched_at": 0, "stocks": [{"code": "1", "change_pct": 1.0, "volume_lots": 0},
+                                     {"code": "2", "change_pct": None, "volume_lots": 0, "no_trade_today": True},
+                                     {"code": "3", "change_pct": 1.0, "volume_lots": 5}]}
+    su._mark_intraday_base(p)
+    a, b, c = p["stocks"]
+    assert a.get("volume_unknown") is True and "volume_unknown" not in b and "volume_unknown" not in c

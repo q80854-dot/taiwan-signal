@@ -177,7 +177,7 @@ const { chromium } = require('playwright');
       if (t.getUTCDay() % 6 && !(d > '2025-11-14' && d < '2026-01-01') && d.slice(0, 7) !== '2026-04') series.push({ d, c: c += 10 });
       t.setUTCDate(t.getUTCDate() + 1);
     }
-    _v3Hist = { ok: true, source: 'TWSE', series, missing_months: ['2025-12', '2026-04'] }; _v3Rng = 12;
+    _v3Hist = { ok: true, source: 'TWSE', series, missing_months: ['2026-04', '2025-12'] }; _v3Rng = 12;   // API 由新到舊（Codex 第 6 輪）
     v3DrawChart();
     const ln = document.querySelector('#v3-area path.ln').getAttribute('d');
     const segs = ln.split('M').filter(Boolean).map(sg => sg.trim().split(' L').map(q => q.split(',').map(Number)));

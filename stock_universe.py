@@ -903,7 +903,12 @@ def _mark_intraday_base(payload):
                 for r in payload.get("stocks") or []:
                     if r.get("quote_date") == day and not r.get("intraday_base") and not r.get("live"):
                         r["intraday_base"] = True
-                        r["base_at"] = float(fa)
+                        r["base_at"] = float(fa)      # 寫入時間（晚於取樣）；收盤快照不受此限，見 build_live_universe
+        # 舊版 MIS 備援把未知成交量存成 0：今天有成交價（有漲跌幅）卻 0 張不可能，標為成交量未知（Codex 第 6 輪）
+        for r in payload.get("stocks") or []:
+            if (r.get("volume_lots") == 0 and r.get("change_pct") is not None and not r.get("volume_unknown")
+                    and not (r.get("no_trade_today") or r.get("price_is_ref") or r.get("no_trade_date"))):
+                r["volume_unknown"] = True
         payload["_ib_marked"] = True
     except Exception as e:
         logger.warning(f"_mark_intraday_base: {e}")
@@ -986,7 +991,8 @@ def _download_raw_universe() -> Dict:
     # 標記該市場為 stale 並告警；絕不讓一整個市場從清單裡消失。
     tse_stale = otc_stale = False
     if not tse or not tpex:
-        prior = _raw_mem_cache or _read_raw_from_disk() or _load_raw_from_db()
+        # 沿用的舊列先補標行情階段與未知量，再併入新清單（新清單會帶 phase_marked，之後不再補標；Codex 第 6 輪）
+        prior = _mark_intraday_base(_raw_mem_cache or _read_raw_from_disk() or _load_raw_from_db())
         prior_stocks = (prior or {}).get("stocks") or []
         if not tse:
             kept = [s for s in prior_stocks if s.get("market") == "TSE"]
@@ -1331,7 +1337,8 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
         # 底表同日但只是參考價（MIS 備援盤前只有昨收）時，盤中有成交的快照仍要覆蓋（Codex #291 第 9 輪）
         _ref = s.get("no_trade_today") or s.get("price_is_ref")      # 底表價格只是參考價
         # 底表是今天盤中抓的 MIS 備援（intraday_base）時，較新的快照（含收盤後快照）照樣覆蓋
-        _older = bool(s.get("intraday_base") and snap.get("at") and _snap_start < (s.get("base_at") or 0))   # 快照比盤中底表還舊：不倒退
+        # 快照比盤中底表還舊：不倒退。收盤快照一定比任何盤中底表新，照樣覆蓋（舊快取的 base_at 是寫入時間，會晚於取樣；Codex 第 6 輪）
+        _older = bool(s.get("intraday_base") and snap.get("at") and not _final and _snap_start < (s.get("base_at") or 0))
         if not q or q[4] != today or _older or ((s.get("quote_date") or "") >= today and quote_phase(s) != "intraday"
                                                 and not (_ref and (q[0] or (q[2] or 0) > 0))):
             out.append(s)
