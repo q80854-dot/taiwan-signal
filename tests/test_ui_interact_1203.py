@@ -51,3 +51,17 @@ def test_menus_and_modals_close_with_escape():
 
 def test_kline_controls_wrap_on_phone():
     assert ".v5-ctl{min-width:0;max-width:100%}.v5-ctl .r-tl{flex-wrap:wrap;max-width:100%}" in HTML
+
+
+def test_calendar_sources_fetched_concurrently(monkeypatch):
+    """/api/calendar 冷快取：除權息與處置注意兩組來源同時抓，總時間不是兩者相加。"""
+    import time
+    import calendar_events
+    monkeypatch.setattr(calendar_events, "get_ex_dividend", lambda *a, **k: (time.sleep(0.6), {"items": []})[1])
+    monkeypatch.setattr(calendar_events, "get_listed_watch", lambda *a, **k: (time.sleep(0.6), {"disposal": [], "attention": []})[1])
+    app_module.app.config["TESTING"] = True
+    app_module._RATE.clear()
+    t0 = time.time()
+    r = app_module.app.test_client().get("/api/calendar")
+    assert r.status_code == 200 and "ex" in r.get_json()
+    assert time.time() - t0 < 1.1

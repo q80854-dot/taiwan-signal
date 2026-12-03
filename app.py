@@ -4748,8 +4748,13 @@ def api_calendar():
     try:
         from calendar_events import get_ex_dividend, get_listed_watch
         from state_store import store
-        ex = get_ex_dividend() or {}
-        wt = get_listed_watch() or {}
+        # ★ 2026-12-03 冷快取時兩組官方來源原本依序抓（各最多 15 秒），實測 22:32 超過 15 秒、前端逾時拿不到日曆；
+        # 兩組互不相依，改成同時抓：等待時間＝較慢的那組，而不是相加。快取與資料來源不變。
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as _px:
+            _fe, _fw = _px.submit(get_ex_dividend), _px.submit(get_listed_watch)
+            ex = _fe.result() or {}
+            wt = _fw.result() or {}
         mine = set()
         try:
             for p in store.get_open_signals():
