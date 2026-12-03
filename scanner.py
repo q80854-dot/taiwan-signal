@@ -1998,8 +1998,9 @@ class TWScanEngine:
         """放空券源判定（Q-P0-07）：回傳 ok／not_marginable／no_quota／unknown。
         只在「該市場的融券資料這次有成功取得」時才判定；沒取到回 unknown，不因缺資料誤擋。"""
         sources = {v.get("source") for v in (margin_short_map or {}).values()}
-        src = "tpex_openapi" if str(sig.get("ticker", "")).upper().endswith(".TWO") else "twse_openapi"
-        if src not in sources:
+        # 2026-12-03 DATA-1203-SCANFRESH：上市可能來自證交所網站版（twse_web，當天公布）或 OpenAPI
+        src = {"tpex_openapi"} if str(sig.get("ticker", "")).upper().endswith(".TWO") else {"twse_openapi", "twse_web"}
+        if not (src & sources):
             return "unknown"
         ms = margin_short_map.get(sig.get("code", ""))
         if ms is None:
@@ -2206,6 +2207,13 @@ class TWScanEngine:
                 material_news_fetch_ok, profitability_quality_fetch_ok,
             )
             news_risk_map = fetch_material_news_risk_map()
+            # 2026-12-03 DATA-1203-SCANFRESH (d)：先取本輪的上市獲利品質表（有快取就用快取），健康旗標才對應同一批結果
+            # （快取縮短後，旗標過期而表還沒重抓時，會把整場的「不在涵蓋範圍」誤標成「資料源失敗」）
+            try:
+                from fundamentals import fetch_profitability_quality_map as _pq_map_fn
+                _pq_map_fn()
+            except Exception as _pqe:
+                logger.warning(f"_filter_and_rank: 上市獲利品質表預取失敗（逐檔查詢時會再試）: {_pqe}")
             # ★ 新增：2026-09-28——item 2（fail-open 三態化，ChatGPT/Perplexity
             # 第二輪都列為最優先項目）：「沒查到」跟「查過確認乾淨」原本在
             # sig 上長得一模一樣，使用者只能靠「加減分沒動」猜。這裡比照

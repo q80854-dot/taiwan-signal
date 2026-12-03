@@ -75,10 +75,11 @@ def test_finmind_cache_key_alignment_unchanged(monkeypatch):
     assert seen["key"][2] == "2025-06-01"
 
 
-def test_display_margin_ttl_short_scan_map_unchanged():
+def test_display_and_scan_margin_ttl_short():
+    """顯示用 30 分鐘；掃描用 2026-12-03 DATA-1203-SCANFRESH（使用者核准）也改 30 分鐘。"""
     assert fundamentals._TTL_OVERRIDE["margin_short_map_disp"] == 1800
-    assert "margin_short_map" not in fundamentals._TTL_OVERRIDE                 # 掃描用不動
-    assert "margin_short_map_otc3" not in fundamentals._TTL_OVERRIDE
+    assert fundamentals._TTL_OVERRIDE["margin_short_map"] == 1800
+    assert fundamentals._TTL_OVERRIDE["margin_short_map_otc3"] == 1800
 
 
 def _e(code, mk, close, qd):

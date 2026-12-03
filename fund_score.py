@@ -7,6 +7,15 @@ from typing import Dict, List, Optional
 logger = logging.getLogger(__name__)
 
 
+def _rows_sig(rows: List[Dict]) -> str:
+    """一期月營收的內容指紋：代號、年增、月增（小數 2 位）。來源標記不算，免得同值換來源就重寫。"""
+    import hashlib
+    r2 = lambda v: None if v is None else round(float(v), 2)
+    body = "|".join(f"{r['ticker']}:{r2(r.get('yoy_pct'))}:{r2(r.get('mom_pct'))}"
+                    for r in sorted(rows, key=lambda r: r["ticker"]))
+    return hashlib.sha1(body.encode("utf-8")).hexdigest()
+
+
 def _persist_current_period(rev_map: Dict) -> None:
     """每個月第一次看到新一期全市場月營收時，順手存進資料庫，
     讓「連續幾個月成長／是否加速」的歷史自己越累積越完整，不必另外回填。"""
@@ -27,9 +36,15 @@ def _persist_current_period(rev_map: Dict) -> None:
                          "mom_pct": v.get("mom_pct"), "market": v.get("source", "")})
         for period, rows in by_period.items():
             key = f"rev_hist_n_{period}"
-            if len(rows) > int(store.get_meta(key, 0) or 0):
+            # ★ 2026-12-03 DATA-1203-SCANFRESH (f)（使用者核准）：原本只有「筆數變多」才寫入，公司事後更正的
+            # 年增／月增（筆數不變）永遠進不了歷史表，「連續成長／加速」用的是更正前的數字。改為筆數變多或內容
+            # 有變（年增、月增取到小數 2 位、依代號排序後的雜湊）都寫入；寫入是 upsert，重寫同值無副作用。
+            sig = _rows_sig(rows)
+            n_old = int(store.get_meta(key, 0) or 0)
+            if len(rows) > n_old or sig != store.get_meta(f"rev_hist_sig_{period}", None):
                 store.upsert_monthly_revenue_history(rows)
-                store.set_meta(key, len(rows))
+                store.set_meta(key, max(len(rows), n_old))
+                store.set_meta(f"rev_hist_sig_{period}", sig)
                 logger.info(f"月營收歷史：{period} 寫入 {len(rows)} 筆")
     except Exception as e:
         logger.warning(f"_persist_current_period: {e}")
