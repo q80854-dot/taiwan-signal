@@ -1334,6 +1334,8 @@ body{font-family:'IBM Plex Sans','Noto Sans TC','PingFang TC','Microsoft JhengHe
 #breadth-row>.kpi{padding:16px 20px!important;border-left:1px solid var(--line)!important}
 #breadth-row>.kpi:first-child{border-left:0!important}
 .content select,.content input[type=text],.content input:not([type]),.content input[type=number]{border-radius:6px!important;border:1px solid var(--line2)!important;background-color:var(--s1)!important;color:var(--t1)!important;min-height:34px}
+/* 2026-12-04 設計觀察員 #15：膠囊（k6-sel／r-sel）裡的下拉選單不再自己畫一圈框（外層膠囊已有外框） */
+.content .k6-sel select,.content .r-sel select{border:0!important;background-color:transparent!important;min-height:0;padding:0 2px}.content .k6-sel select{height:34px}
 /* 深色模式 */
 html[data-theme=dark]{--r:8px}
 html[data-theme=dark] .btn,html[data-theme=dark] .bell{background:var(--s1)!important;color:var(--t1)!important;border-color:var(--line2)!important}
