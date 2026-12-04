@@ -16,6 +16,8 @@ complete()，依環境變數自動挑一個「有金鑰」的供應商；全部�
 from __future__ import annotations
 import os
 import logging
+import re
+import threading
 from datetime import datetime, timezone, timedelta
 
 logger = logging.getLogger(__name__)
@@ -23,24 +25,124 @@ logger = logging.getLogger(__name__)
 
 # ── 用量統計（token）：各家 API 回傳的 usage 原本被丟掉，這裡累積起來供站主查看 ──
 # 存在 state_store meta（Postgres 持久化、不隨部署清空）；只記 token 數與呼叫次數，不存內容。
+# ★ 12/05 稽核 F-06（Codex 審查後）：
+#   - 原本用 get_meta，資料庫讀取失敗拿到 {} 後寫回只剩一筆 → 用量歷史被清掉、額度保護低估花費。
+#   - 現在每筆先依「發生時的台北日期＋供應商」彙總進暫存（不會因筆數上限丟帳，也不會被補記日改日期），
+#     再在鎖內讀-改-寫；讀不到、格式不對或寫入失敗都保留暫存，下次記帳或查額度時再補寫。
+#   - 暫存還沒寫進資料庫前，Claude 額度一律視為「無法確認」，不呼叫付費 Claude。
+_usage_lock = threading.Lock()      # 用量紀錄的讀-改-寫序列化，同時記帳不互相蓋掉
+_pending_usage: dict = {}           # {(台北日期, 供應商): {"calls", "in", "out"}}：尚未寫進資料庫的用量
+_pending_last: dict | None = None   # 尚未寫進資料庫的最後一筆明細（供站主頁「最近一次」顯示）
+
+
 def _record_usage(provider: str, model: str, pin, pout) -> None:
     try:
         from state_store import store
         pin, pout = int(pin or 0), int(pout or 0)
-        u = store.get_meta("llm_usage") or {}
-        day = (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y-%m-%d")   # 台北日期
-        bd = u.setdefault("by_day", {})
-        for bucket in (bd.setdefault(day, {}), u.setdefault("total", {})):
-            pv = bucket.setdefault(provider, {"calls": 0, "in": 0, "out": 0})
-            pv["calls"] += 1; pv["in"] += pin; pv["out"] += pout
-        u["last"] = {"at": datetime.now(timezone.utc).isoformat(), "provider": provider,
-                     "model": model, "in": pin, "out": pout}
-        if len(bd) > 120:                           # 只保留最近約 90 天的逐日明細
-            for k in sorted(bd)[:-90]:
-                bd.pop(k, None)
-        store.set_meta("llm_usage", u)
     except Exception as e:
         logger.warning(f"llm 用量記錄失敗（不影響產生）：{e}")
+        return
+    now = datetime.now(timezone.utc)
+    with _usage_lock:
+        _queue_usage(now, provider, model, pin, pout)
+        _flush_usage_locked(store)
+
+
+def _queue_usage(now: datetime, provider: str, model: str, pin: int, pout: int) -> None:
+    global _pending_last
+    day = (now + timedelta(hours=8)).strftime("%Y-%m-%d")       # 發生時的台北日期
+    pv = _pending_usage.setdefault((day, provider), {"calls": 0, "in": 0, "out": 0})
+    pv["calls"] += 1; pv["in"] += pin; pv["out"] += pout
+    _pending_last = {"at": now.isoformat(), "provider": provider, "model": model, "in": pin, "out": pout}
+
+
+_DAY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")   # 只收 ASCII 數字；用 fullmatch（不放行結尾換行）
+
+
+def _valid_bucket(b) -> bool:
+    """一個供應商桶：{"calls","in","out"} 三個都要有、都是非負整數（舊版寫入時三個一起初始化）。"""
+    if not isinstance(b, dict):
+        return False
+    for k in ("calls", "in", "out"):
+        v = b.get(k)
+        if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+            return False
+    return True
+
+
+def _valid_usage(u) -> bool:
+    """完整驗證用量紀錄格式（Codex 12/05）：外層、by_day／total、每個日期桶與供應商桶。
+    格式不對就當「無法確認」：不覆寫、不放行付費 Claude。"""
+    if not isinstance(u, dict):
+        return False
+    bd, tot = u.get("by_day"), u.get("total")
+    if not isinstance(bd, dict) or not isinstance(tot, dict):
+        return False
+    if not all(isinstance(p, str) and _valid_bucket(b) for p, b in tot.items()):
+        return False
+    for day, rec in bd.items():
+        if not isinstance(day, str) or not _DAY_RE.fullmatch(day) or not isinstance(rec, dict):
+            return False
+        if not all(isinstance(p, str) and _valid_bucket(b) for p, b in rec.items()):
+            return False
+    return True
+
+
+def has_pending_usage() -> bool:
+    return bool(_pending_usage)
+
+
+def _flush_usage_locked(store) -> bool:
+    """把暫存用量寫進資料庫（呼叫端須持有 _usage_lock）。成功或沒有暫存回 True；記帳出錯不往外丟例外。"""
+    global _pending_last
+    if not _pending_usage:
+        return True
+    try:
+        st, u = store.read_meta("llm_usage")
+    except Exception as e:
+        st, u = "error", None
+        logger.warning(f"llm 用量讀取例外：{e}")
+    if st == "missing":
+        u = {}
+    elif st != "ok" or not _valid_usage(u):
+        logger.warning(f"llm 用量紀錄{'讀不到' if st != 'ok' else '格式不符'}，暫存 {len(_pending_usage)} 組，下次再寫（不覆寫原紀錄）")
+        return False
+    try:
+        for (day, provider), pv in _pending_usage.items():
+            _apply_usage(u, day, provider, pv)
+        if _pending_last:
+            u["last"] = dict(_pending_last)
+        ok = bool(store.set_meta("llm_usage", u))
+    except Exception as e:                       # 記帳出錯不可讓已拿到的 AI 回覆作廢
+        logger.warning(f"llm 用量寫入例外：{e}")
+        ok = False
+    if ok:
+        _pending_usage.clear()
+        _pending_last = None
+    else:
+        logger.warning("llm 用量紀錄寫入失敗，已保留在暫存，下次再寫")
+    return ok
+
+
+def flush_pending_usage() -> bool:
+    """補寫暫存用量（查額度時也會呼叫）。回傳是否已沒有待寫入的用量。"""
+    try:
+        from state_store import store
+    except Exception:
+        return not _pending_usage
+    with _usage_lock:
+        return _flush_usage_locked(store)
+
+
+def _apply_usage(u: dict, day: str, provider: str, pv: dict) -> None:
+    bd = u.setdefault("by_day", {})
+    for bucket in (bd.setdefault(day, {}), u.setdefault("total", {})):
+        cur = bucket.setdefault(provider, {"calls": 0, "in": 0, "out": 0})
+        for k in ("calls", "in", "out"):
+            cur[k] = int(cur.get(k) or 0) + int(pv.get(k) or 0)
+    if len(bd) > 120:                           # 只保留最近約 90 天的逐日明細
+        for k in sorted(bd)[:-90]:
+            bd.pop(k, None)
 
 
 def usage() -> dict:
@@ -272,15 +374,25 @@ def anthropic_credit_active() -> bool:
     return start <= _taipei_today() < expires
 
 
-def anthropic_month_spend() -> float | None:
-    """額度期間內（台北日期 start ≤ 日期 < expires）Claude 估算花費（美元）。讀不到用量紀錄回 None。
-    （名稱沿用 month；實際以贈送額度期間計算。）"""
+def _usage_snapshot_locked(store) -> tuple[str, dict | None]:
+    """（須持有 _usage_lock）先補寫暫存，再讀一次。回 ("ok", 用量) 或 ("unknown", None)：讀不到、格式不符或仍有暫存。"""
+    if _pending_usage and not _flush_usage_locked(store):
+        logger.warning("AI 用量有尚未寫入的紀錄，額度無法確認")
+        return "unknown", None
     try:
-        from state_store import store
-        u = store.get_meta("llm_usage") or {}
+        st, u = store.read_meta("llm_usage")
     except Exception as e:
         logger.warning(f"讀取 AI 用量失敗：{e}")
-        return None
+        return "unknown", None
+    if st == "missing":
+        return "ok", {"by_day": {}, "total": {}}
+    if st != "ok" or not _valid_usage(u):
+        logger.warning(f"讀取 AI 用量{'失敗（資料庫）' if st != 'ok' else '格式不符'}，額度無法確認")
+        return "unknown", None
+    return "ok", u
+
+
+def _claude_spend_from(u: dict) -> float:
     start, expires = _anthropic_credit_window()
     tin = tout = 0
     for day, rec in (u.get("by_day") or {}).items():
@@ -290,30 +402,88 @@ def anthropic_month_spend() -> float | None:
     return round(tin / 1e6 * _ANTHROPIC_PRICE_PER_MTOK["in"] + tout / 1e6 * _ANTHROPIC_PRICE_PER_MTOK["out"], 4)
 
 
+def anthropic_month_spend() -> float | None:
+    """額度期間內（台北日期 start ≤ 日期 < expires）Claude 估算花費（美元）。
+    讀不到用量紀錄、格式不符、或還有沒寫進資料庫的用量 → 回 None（呼叫端視為無法確認、不呼叫）。
+    （名稱沿用 month；實際以贈送額度期間計算。）"""
+    try:
+        from state_store import store
+    except Exception as e:
+        logger.warning(f"讀取 AI 用量失敗：{e}")
+        return None
+    with _usage_lock:                           # ★ 12/05 F-06：與記帳同一把鎖，讀到的是一致的資料庫＋暫存快照
+        st, u = _usage_snapshot_locked(store)
+    return _claude_spend_from(u) if st == "ok" else None
+
+
+def usage_report() -> dict:
+    """站主頁用：同一把鎖內補寫＋讀一次，用量、Claude 花費、是否仍有暫存都出自同一份快照。
+    讀不到或格式不符時 usage／claude_usd 都回 None（未知），不另外重讀、不顯示成 0。"""
+    try:
+        from state_store import store
+    except Exception:
+        return {"usage": None, "claude_usd": None, "pending": has_pending_usage()}
+    with _usage_lock:
+        st, u = _usage_snapshot_locked(store)
+        pending = bool(_pending_usage)
+    if st != "ok":
+        return {"usage": None, "claude_usd": None, "pending": pending}
+    return {"usage": u, "claude_usd": _claude_spend_from(u), "pending": pending}
+
+
+_claude_budget_lock = threading.Lock()
+_claude_inflight = {"usd": 0.0}     # 已通過額度檢查、還沒結束的 Claude 請求預留金額（12 條執行緒同時呼叫也不超支）
+
+
+def _claude_call_estimate_usd(in_tokens_max: int, out_cap: int) -> float:
+    return in_tokens_max / 1e6 * _ANTHROPIC_PRICE_PER_MTOK["in"] + out_cap / 1e6 * _ANTHROPIC_PRICE_PER_MTOK["out"]
+
+
 def _anthropic(system: str, user: str, max_tokens: int, timeout: int) -> str | None:
     """2026-12-03：Gemini 出問題時的第一備援。
     - 贈送額度到期（台北日期 ≥ ANTHROPIC_CREDIT_EXPIRES）或還沒開始：不呼叫，避免動用自費額度。
     - 額度期間花費上限：超過（或讀不到用量紀錄、無法確認）就不呼叫。
-    - 逾時：SDK 預設 10 分鐘太長（會佔住網站執行緒），改為 max(timeout, 120) 秒、SDK 內建重試 2 次。
+    - 逾時：SDK 預設 10 分鐘太長（會佔住網站執行緒），改為 max(timeout, 120) 秒；12/05 起不重試（F-06）。
     - 輸出長度：Claude Opus 5.5 一律先思考，思考也算在 max_tokens 裡；只給 4000 容易被截斷而整份作廢，
       改為 16000（只按實際用量計費）。"""
     if not anthropic_credit_active():
         start, expires = _anthropic_credit_window()
         logger.warning(f"Claude 贈送額度期間外（{start}～{expires} 前），本次不呼叫")
         return None
-    spent = anthropic_month_spend()
-    budget = _anthropic_budget_usd()
-    if spent is None or spent + _ANTHROPIC_CALL_RESERVE_USD > budget:
-        logger.warning(f"Claude 本月額度保護：已用約 ${spent}／上限 ${budget}，本次不呼叫")
-        return None
     try:
         import anthropic
     except Exception:
         return None
-    client = anthropic.Anthropic(api_key=_key("anthropic"), timeout=float(max(timeout, 120)), max_retries=2)
+    out_cap = max(max_tokens, 16000)
+    # ★ 12/05 F-06：輸入 token 上界用 UTF-8 位元組數（token 數不會超過位元組數）＋訊息封裝餘裕，寧可高估
+    in_max = len(((system or "") + (user or "")).encode("utf-8")) + 200
+    reserve = max(_ANTHROPIC_CALL_RESERVE_USD, _claude_call_estimate_usd(in_max, out_cap))
+    budget = _anthropic_budget_usd()
+    with _claude_budget_lock:          # 額度檢查＋預留在同一把鎖內；其他在途請求的預留也算進去
+        spent = anthropic_month_spend()
+        if spent is None or spent + _claude_inflight["usd"] + reserve > budget:
+            logger.warning(f"Claude 本月額度保護：已用約 ${spent}（在途預留 ${round(_claude_inflight['usd'], 2)}）"
+                           f"／上限 ${budget}，本次不呼叫")
+            return None
+        _claude_inflight["usd"] += reserve
+    try:
+        return _anthropic_call(anthropic, system, user, out_cap, in_max, timeout)
+    finally:
+        with _claude_budget_lock:
+            _claude_inflight["usd"] = max(0.0, _claude_inflight["usd"] - reserve)
+
+
+def _anthropic_call(anthropic, system: str, user: str, out_cap: int, in_max: int, timeout: int) -> str | None:
+    # ★ 12/05 稽核 F-06：SDK 內建重試（原本 2 次）每次都可能計費卻沒記帳 → 關閉；失敗交給 complete() 換下一家。
+    client = anthropic.Anthropic(api_key=_key("anthropic"), timeout=float(max(timeout, 120)), max_retries=0)
     effort = (os.environ.get("REPORT_AI_EFFORT") or "medium").strip() or "medium"
-    resp = client.messages.create(model=_model("anthropic"), max_tokens=max(max_tokens, 16000), system=system,
-                                  messages=[{"role": "user", "content": user}], output_config={"effort": effort})
+    try:
+        resp = client.messages.create(model=_model("anthropic"), max_tokens=out_cap, system=system,
+                                      messages=[{"role": "user", "content": user}], output_config={"effort": effort})
+    except (anthropic.APITimeoutError, anthropic.APIConnectionError):
+        # 請求可能已送達並計費、卻拿不到 usage → 保守估算記帳（輸入取上界、輸出以上限計），額度保護寧可高估
+        _record_usage("anthropic", _model("anthropic") + "（逾時估算）", in_max, out_cap)
+        raise
     us = getattr(resp, "usage", None)
     # 有回應就記帳（被截斷、拒答也照樣計費），額度保護才準
     _record_usage("anthropic", getattr(resp, "model", None) or _model("anthropic"),

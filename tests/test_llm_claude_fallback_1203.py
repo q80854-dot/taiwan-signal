@@ -87,7 +87,7 @@ def test_anthropic_call_settings(env, fake):
     k = fake.calls[0]
     assert k["model"] == "claude-opus-5-5" and k["max_tokens"] >= 16000
     assert k["output_config"] == {"effort": "medium"} and k["system"] == "sys"
-    assert fake.init["timeout"] == 120.0 and fake.init["max_retries"] == 2
+    assert fake.init["timeout"] == 120.0 and fake.init["max_retries"] == 0   # 12/05 F-06：重試不記帳 → 關閉
     assert fake.usage and fake.usage[0][0] == "anthropic"
 
 
@@ -119,11 +119,14 @@ def test_month_spend_counts_only_credit_window_claude(env):
     meta = {"by_day": {"2026-12-01": {"anthropic": {"calls": 2, "in": 1_000_000, "out": 1_000_000},
                                       "gemini": {"calls": 9, "in": 9_000_000, "out": 9_000_000}},
                        "2026-11-29": {"anthropic": {"calls": 1, "in": 5_000_000, "out": 5_000_000}},
-                       "2026-12-11": {"anthropic": {"calls": 1, "in": 5_000_000, "out": 5_000_000}}}}
-    env.setattr(store, "get_meta", lambda k: meta if k == "llm_usage" else None)
+                       "2026-12-11": {"anthropic": {"calls": 1, "in": 5_000_000, "out": 5_000_000}}},
+            "total": {}}
+    env.setattr(store, "read_meta", lambda k: ("ok", meta) if k == "llm_usage" else ("missing", None))
     assert llm.anthropic_month_spend() == 24.0               # $4 + $20；不算期間外、不算 Gemini
-    env.setattr(store, "get_meta", lambda k: (_ for _ in ()).throw(RuntimeError("db down")))
-    assert llm.anthropic_month_spend() is None
+    env.setattr(store, "read_meta", lambda k: ("error", None))
+    assert llm.anthropic_month_spend() is None               # 12/05 F-06：讀取失敗＝無法確認，不當 0 元
+    env.setattr(store, "read_meta", lambda k: ("missing", None))
+    assert llm.anthropic_month_spend() == 0.0                # 真的還沒有紀錄＝0
 
 
 @pytest.mark.parametrize("today,active", [("2026-11-29", False), ("2026-11-30", True),

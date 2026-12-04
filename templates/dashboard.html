@@ -9393,7 +9393,9 @@ async function loadUsagePanel(){
   const provs=[...new Set([...Object.keys(tot),...Object.keys(tod)])];
   const pvName={gemini:'Gemini（免費）',groq:'Groq（免費）',anthropic:'Claude（付費）'};
   let ai='';
-  if(provs.length){
+  if(L.usage_unknown){
+    ai=`<div class="empty" style="padding:12px">AI 用量紀錄暫時讀不到（資料庫）${L.pending_unwritten?'，有尚未寫入的用量，恢復後會自動補記':''}。額度無法確認期間不呼叫付費的 Claude。</div>`;
+  }else if(provs.length){
     ai=`<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>AI 供應商</th><th class="r">今日呼叫</th><th class="r">今日 token（進/出）</th><th class="r">累計呼叫</th><th class="r">累計 token（進/出）</th></tr></thead><tbody>`
       +provs.map(p=>{const t=tot[p]||{},y=tod[p]||{};return `<tr><td><b>${esc2(pvName[p]||p)}</b>${L.provider===p?' <span class="pill">使用中</span>':''}</td>`
         +`<td class="num r">${nf(y.calls)}</td><td class="num r">${nf(y.in)} / ${nf(y.out)}</td>`
