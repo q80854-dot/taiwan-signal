@@ -288,6 +288,7 @@ def job_poll() -> Dict:
                 _e = company_info._cache.get("qfiis")
                 if _e:
                     _e["at"] = 0
+                    _e["retry_at"] = None
                 company_info.get_foreign_holding("2330")
                 _did("foreign_holding")
         except Exception as e:

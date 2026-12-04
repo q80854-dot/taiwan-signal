@@ -98,20 +98,32 @@ def _ttl_of(name, ent) -> int:
     return 3600 if have < expect else _TTL
 
 
+def _fresh(name, ent) -> bool:
+    if not ent:
+        return False
+    # ★ 12/05 Codex 稽核 #15：失敗或只取到部分時記下「下次重試時間」，在那之前一律用手上的資料。
+    # 原本靠回推 at 來達成退避，但集保的期限可能縮成 1 小時，回推後立刻又算過期，每個個股頁都重打 30 秒的請求。
+    if ent.get("retry_at") is not None:
+        return time.time() < ent["retry_at"]
+    return time.time() - ent["at"] < _ttl_of(name, ent)
+
+
 def _cached(name, builder):
     ent = _cache.get(name)
-    if ent and time.time() - ent["at"] < _ttl_of(name, ent):
+    if _fresh(name, ent):
         return ent["data"]
     with _lock(name):
         ent = _cache.get(name)
-        if ent and time.time() - ent["at"] < _ttl_of(name, ent):
+        if _fresh(name, ent):
             return ent["data"]
         retry_in = None
         _PARTIAL.pop(name, None)
         try:
             data = builder()
             if not data:
-                retry_in = 1800                      # 空結果：可能本來就沒資料，也可能來源暫時無回應 → 30 分鐘後再試
+                retry_in = 1800
+            elif name == "tdcc" and isinstance(data, dict) and data.get("stale") is True:
+                retry_in = 120                       # 12/05：用的是資料庫備份（來源失敗）→ 2 分鐘後再試，不當成功快取 12 小時                      # 空結果：可能本來就沒資料，也可能來源暫時無回應 → 30 分鐘後再試
             elif name in _PARTIAL:
                 # 只取到部分市場：只把「失敗那個市場」的舊資料留下來並標 stale（成功市場一律用新資料，
                 # 已消失的代號不會被舊表帶回來），10 分鐘後再重抓。舊資料保留它原本的日期欄位。
@@ -121,7 +133,7 @@ def _cached(name, builder):
                     for k, v in old.items():
                         if k not in data and isinstance(v, dict) and (v.get("market") in failed or "?" in failed):
                             data[k] = dict(v, stale=True)
-                _cache[name] = {"at": time.time() - _TTL + 600, "data": data,
+                _cache[name] = {"at": time.time() - _TTL + 600, "data": data, "retry_at": time.time() + 600,
                                 "fetched_at": (ent or {}).get("fetched_at")}
                 return data
         except Exception as e:
@@ -137,6 +149,7 @@ def _cached(name, builder):
         # 改為保留原本取得時間（fetched_at）並提早重試。
         at = time.time() if retry_in is None else time.time() - _TTL + retry_in
         _cache[name] = {"at": at, "data": data,
+                        "retry_at": None if retry_in is None else time.time() + retry_in,
                         "fetched_at": time.time() if retry_in is None else (ent or {}).get("fetched_at")}
         return data
 
@@ -466,7 +479,8 @@ def _build_dispersion_map() -> dict:
         if not code or pct is None:
             continue
         data_date = data_date or (str(row.get(kd, "")).strip() if kd else None)
-        a = agg.setdefault(code, {"big": 0.0, "small": 0.0, "k1000": 0.0, "holders": None})
+        a = agg.setdefault(code, {"big": 0.0, "small": 0.0, "k1000": 0.0, "holders": None, "_lv": set()})
+        a["_lv"].add(lvl)
         if lvl in _BIG_LEVELS:
             a["big"] += pct
             if lvl == "15":             # 1,000,001 股以上＝千張大戶（2026-12-03：前端原本把 ≥400 張誤標成千張）
@@ -476,20 +490,49 @@ def _build_dispersion_map() -> dict:
         if lvl == "17" and kh:          # 合計列帶總股東人數
             a["holders"] = _num(row.get(kh))
     for code, a in agg.items():
-        a["big"] = round(a["big"], 2)
-        a["small"] = round(a["small"], 2)
-        a["k1000"] = round(a["k1000"], 2)
+        lv = a.pop("_lv")
+        # 12/05（Codex 複審）：官方檔每檔都列滿 1–17 級（12/05 實測 4137 檔全部 17 級，人數 0 也列）。
+        # 大戶級（12–15）或散戶級（1–3）沒到齊＝回應不完整，該比例給 None，不用部分加總或初始值 0 冒充
+        a["big"] = round(a["big"], 2) if _BIG_LEVELS <= lv else None
+        a["k1000"] = round(a["k1000"], 2) if _BIG_LEVELS <= lv else None
+        a["small"] = round(a["small"], 2) if _SMALL_LEVELS <= lv else None
     if not agg:           # 欄位名稱認不得／空檔：當失敗處理（沿用舊資料、2 分鐘後再試），不覆蓋
         raise RuntimeError("TDCC 回應沒有可辨識的資料列")
     return {"date": data_date, "map": agg}
 
 
+def _build_dispersion_map_lg() -> dict:
+    """★ 12/05 Codex 稽核 #15：成功就把整週的表存進資料庫；失敗時記憶體若沒有上一份（例如剛重啟），
+    改用資料庫裡最近一次成功的週表（保留它原本的資料日期、標 stale），不讓大戶／散戶區塊整塊消失。"""
+    try:
+        d = _build_dispersion_map()
+    except Exception:
+        if (_cache.get("tdcc") or {}).get("data"):
+            raise                                    # 記憶體有上一份：交給 _cached 沿用並退避
+        try:
+            from state_store import store
+            lg = store.get_meta("tdcc_last_good") or {}
+        except Exception:
+            lg = {}
+        if isinstance(lg.get("map"), dict) and lg["map"]:
+            logger.warning(f"集保股權分散：來源失敗，改用資料庫上一份（資料日 {lg.get('date')}）")
+            return dict(lg, stale=True)
+        raise
+    try:
+        from state_store import store
+        store.set_meta("tdcc_last_good", d)        # 每次成功都覆寫（同一週後來抓到較完整的表也能更新備份；約 12 小時一次）
+    except Exception as e:
+        logger.warning(f"tdcc_last_good 寫入失敗：{e}")
+    return d
+
+
 def get_dispersion(code: str) -> Optional[dict]:
-    d = _cached("tdcc", _build_dispersion_map) or {}
+    d = _cached("tdcc", _build_dispersion_map_lg) or {}
     row = (d.get("map") or {}).get(str(code).strip())
     if not row:
         return None
-    return {"date": d.get("date"), "big_pct": row.get("big"), "k1000_pct": row.get("k1000"),
+    # 沿用舊快取時 _cached 把標記寫在 map 裡（map["stale"]）；資料庫備援寫在最上層
+    return {"date": d.get("date"), "stale": d.get("stale") is True or (d.get("map") or {}).get("stale") is True, "big_pct": row.get("big"), "k1000_pct": row.get("k1000"),
             "small_pct": row.get("small"), "holders": row.get("holders"),
             "levels": "大戶＝400 張以上（集保分級 12–15）；千張大戶＝1,000 張以上（分級 15）；散戶＝10 張以下（分級 1–3）"}
 

@@ -358,9 +358,18 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
         return None
     try:
         # ★ 2026-12-04（Codex 審查）：資料庫裡已有較新一天就不蓋回較舊的（例如重啟後記憶體空、排程先拿到 OpenAPI 舊資料）
-        _prev = ((store.get_meta("taifex_last") or {}).get("futures") or {}).get("date") or ""
+        _prev_all = store.get_meta("taifex_last") or {}
+        _prev = (_prev_all.get("futures") or {}).get("date") or ""
         if d >= _prev:
-            store.set_meta("taifex_last", {k: data.get(k) for k in ("futures", "options", "options_date", "pcr", "large")})
+            rec = {k: data.get(k) for k in ("futures", "options", "options_date", "pcr", "large")}
+            # ★ 12/05 Codex 稽核 #6：重啟後記憶體沒有舊值，這次若只拿到期貨、選擇權／P/C／大額交易人沒拿到，
+            # 原本會用空值蓋掉資料庫裡上一份成功的值（當天都補不回來）。缺的項目沿用資料庫舊值（讀回時本來就標「沿用前次」）。
+            for k in ("options", "pcr", "large"):
+                if not rec.get(k) and _prev_all.get(k):
+                    rec[k] = _prev_all[k]
+                    if k == "options":
+                        rec["options_date"] = _prev_all.get("options_date")
+            store.set_meta("taifex_last", rec)
     except Exception:
         pass
     hist = store.get_meta("taifex_hist") or {}
@@ -394,7 +403,12 @@ def summary(store=None) -> Dict:
         try:   # 重啟後記憶體快取是空的、來源又剛好暫時失敗：改用資料庫裡最後一次成功的值
             last = store.get_meta("taifex_last") or {}
             if (last.get("futures") or {}).get("items"):
-                data = dict(data, **{k: last[k] for k in last if last[k]}, stale=["futures"])
+                # ★ 12/05（Codex 審查）：這次有拿到的選擇權／P/C／大額交易人用新的；沒拿到才用資料庫的，
+                # 而且每一項沿用的都標「沿用前次」（資料庫沒存各項日期，可能比期貨舊）
+                _leg = [k for k in ("options", "pcr", "large") if not data.get(k) and last.get(k)]
+                data = dict(data, futures=last["futures"], **{k: last[k] for k in _leg},
+                            **({"options_date": last.get("options_date")} if "options" in _leg else {}),
+                            stale=list(dict.fromkeys(["futures"] + _leg + list(data.get("stale") or []))))
         except Exception:
             pass
     fut, pcr = data.get("futures") or {}, data.get("pcr") or []
