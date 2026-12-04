@@ -337,3 +337,26 @@ def test_taifex_force_and_empty_cache_still_fetch_sync(monkeypatch):
     assert T.get_taifex()["futures"]["date"] == "2026-12-04"          # 冷啟動沒有舊資料：照舊同步抓
     monkeypatch.setattr(T, "fetch_taifex", lambda: {"futures": {"date": "2026-12-05", "items": {"x": {}}}, "errors": []})
     assert T.get_taifex(force=True)["futures"]["date"] == "2026-12-05"
+
+
+def test_inst_web_request_waits_short_when_stale_copy_exists(monkeypatch):
+    """2026-12-04 Codex 全系統審查：有舊資料時網頁請求只等短時間；沒有舊資料仍用一般上限；掃描（wait=-1）一律等。"""
+    import data_fetcher as df
+    waits = []
+
+    class _L:
+        def acquire(self, timeout=-1):
+            waits.append(timeout)
+            return False
+
+    monkeypatch.setattr(df, "_inst_lock", _L())
+    monkeypatch.setattr(df, "_cache_get", lambda k, ttl: None)
+    monkeypatch.setitem(df._cache, "inst_20991230", {"data": {"2330": {"foreign_net": 1}}, "ts": 0})
+    try:
+        assert df.fetch_institutional_flow("20991230") == {"2330": {"foreign_net": 1}}
+        df._cache.pop("inst_20991230", None)
+        assert df.fetch_institutional_flow("20991230") == {}
+        df.fetch_institutional_flow("20991230", wait=-1)
+    finally:
+        df._cache.pop("inst_20991230", None)
+    assert waits == [df._INST_LOCK_WAIT_STALE, df._INST_LOCK_WAIT, -1]
