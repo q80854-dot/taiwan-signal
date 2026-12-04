@@ -1,0 +1,63 @@
+# Taiwan Signal｜給 AI 協作者的專案說明
+
+台股波段研究網站：Flask（`app.py`）＋單頁前端（`templates/dashboard.html`），部署在 Render
+（gunicorn 1 worker × 12 threads，APScheduler 跑在同一程序），資料庫 Postgres。
+回覆與文件一律用**繁體中文**；日期、時段一律用**台北時間**。
+
+## 絕對規則（違反就是事故）
+
+1. **資料不可造假。** 抓不到就顯示「—」，不補假值、不補中性值；舊資料必須照實標出資料日期，
+   不可當成今天的資料呈現。資料來源以官方（證交所、櫃買中心、期交所、公開資訊觀測站）或權威來源為準。
+2. **策略不可擅改。** `strategy_version._TRACKED` 內的常數、選股、評分、門檻、風控，任何改動都要
+   使用者核准，並寫 `docs/ai-governance/DECISION_LOG.md` 與 `CHANGE_CONTROL.md`。
+   目前 `config_hash` 應為 `f233cd85a876`；不要把新旗標加進 `_TRACKED`。
+   `tests/test_champion_freeze.py` 會擋未核准的變動。
+3. **會員與站主分流。** Telegram 只給站主；系統問題、告警、維運資訊只有站主看得到。
+   會員只看到市場公告與自己的自選股公告；每人自選股內容彼此不可見（站主也不看）。
+4. **不要求使用者貼上金鑰。** 金鑰由使用者自己在 Render 設定；程式只讀環境變數。
+5. **不 force-push、不改寫別人的歷史。** `main` 只透過 PR squash 合併。
+6. **部署時段。** 合併到 `main`＝部署。只在 09:00–16:00 或 21:50 前（台北）；21:50–09:00 不部署。
+   交易日建議 14:20–16:00（09:00–13:35 新舊實例重疊會讓 MIS 請求加倍；13:30–14:10 是收盤定案時段）。
+7. **不碰 `taiwan-signal-pg-upgrade-clone-*` 這個資料庫**（不查詢、不刪除）。
+
+## 常用指令
+
+```bash
+# 全套測試（約 3 分鐘；瀏覽器測試與一項需要外網的測試另外跑）
+python -m pytest -q -p no:warnings --ignore=tests/test_landing_browser.py \
+  --deselect tests/test_finmind_data.py::test_stock_pack_rejects_bad_code_and_survives_empty
+```
+
+CI：`.github/workflows/tests.yml`，每次 push／PR 跑 pytest，綠燈才可合併。
+
+## 架構地圖
+
+| 檔案 | 職責 |
+|---|---|
+| `app.py` | 路由、排程工作（`job_*`）、站主 API（`/api/admin/*`） |
+| `templates/dashboard.html` | 全部前端（會員頁、站主「系統工具」頁 `page-diag`） |
+| `scanner.py`、`signal_engine.py`、`risk_manager.py` | 掃描、訊號、風控（Champion，受凍結保護） |
+| `data_fetcher.py`、`realtime.py`、`taifex.py`、`fundamentals.py`、`finmind*.py`、`official_pack.py` | 資料抓取（K 線、MIS 即時報價、期交所、財報、FinMind 與官方補位） |
+| `freshness.py`、`health.py`、`data_quality.py` | 資料新鮮度、健檢、品質檢查 |
+| `members.py`、`admin_auth.py`、`protect.py` | 會員、站主登入（失敗鎖定）、存取保護 |
+| `state_store.py` | Postgres 存取（meta、訊號、快照） |
+| `llm.py` | LLM 呼叫，Gemini 失敗依序換下一家（Groq、Anthropic，需金鑰） |
+| `shadow.py`、`challenger.py`、`learning_model.py` | 影子／挑戰者策略，只記錄、不影響正式訊號 |
+| `telegram_bot.py`、`delivery.py` | 站主通知、推播投遞帳本 |
+
+## 外部來源注意事項
+
+- **MIS（即時報價）**：全域節流 1.7 秒、3 個 worker、每批 50 檔；連續 2 批失敗跳斷路，
+  盤中冷卻最多 5 分鐘。雲端開發環境的 IP 會被 MIS WAF 擋，**不能在沙箱做線上測試**，只能用單元測試。
+- 期交所、證交所資料有公布時間；提早試抓只用「指定日期、未公布回空」的端點，不誤存舊資料。
+
+## 治理文件
+
+`docs/ai-governance/`：`AI_WORKFLOW.md`（流程、風險標籤）、`CHANGE_CONTROL.md`（凍結與核准）、
+`DECISION_LOG.md`、`DATA_DICTIONARY.md`、`STRATEGY_ARCHITECTURE.md`、`SYSTEM_BASELINE.md`。
+`docs/ops/`：資料備援稽核、監控設定。
+
+## PR 格式
+
+依 `.github/pull_request_template.md`：風險標籤／目的與範圍／受影響檔案、API、資料表／
+測試與 CI／安全、效能影響／Rollback 步驟。每項修正說明依據（實測數據、log、官方文件）。
