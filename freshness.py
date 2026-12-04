@@ -10,7 +10,9 @@
 這裡只讀記憶體快取與資料庫，不打外部 API；真正的重抓只在 job_poll() 裡做。
 """
 import logging
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Dict, List, Optional
 
@@ -153,8 +155,52 @@ def status(now: Optional[datetime] = None, dates: Optional[Dict[str, Optional[st
 # ★ 2026-11-12：同一資料源兩次重抓至少相隔這麼久。原本設計「抓到就停」，但若來源**永遠抓不到**
 # （例：外資持股比率 MI_QFIIS 端點失效），只要有人開著網頁，/api/freshness 每分鐘就觸發一次補抓，
 # 外資持股一次最多打 8 個證交所請求——一小時數百次，恐使伺服器 IP 遭證交所限流、拖垮其他 TWSE 資料。
-_RETRY_COOLDOWN_SEC = 600
+# ★ 2026-12-04（資料新鮮度稽核 B5）：原本 600 秒，但輪詢剛好每 5 分鐘一次、間隔常差幾毫秒不到 600 秒，
+# 實際變成每 10～15 分鐘才重試一次。改 270 秒：每次 5 分鐘輪詢都會重試落後的資料；網頁觸發的補抓仍至少隔 4.5 分鐘。
+_RETRY_COOLDOWN_SEC = 270
+
+# ★ 2026-12-04：「提早試抓」時間。上表的公布時間是保守值（過了才算落後、才告警）；官方常更早公布
+# （例：12/03 的 T86 在 16:17 已可取得，表列 16:30）。交易日到了這個時間、今天的資料還沒有，就照冷卻間隔先試抓，
+# 抓到就提早更新。只放「指定日期抓、沒公布就回空」的來源，未公布時不會誤存舊資料；也不影響落後告警。
+EARLY_TRY = {"inst": "15:00", "taifex": "14:50"}
+
+
+def early_due(item: Dict, now: datetime, holiday: Callable[[datetime], bool] = _is_holiday) -> bool:
+    hm = EARLY_TRY.get(item.get("key"))
+    if not hm or item.get("status") != "ok" or not is_trading_day(now, holiday):
+        return False
+    h, m = (int(x) for x in hm.split(":"))
+    today = now.strftime("%Y-%m-%d")
+    return (now.hour, now.minute) >= (h, m) and (item.get("date") or "") < today
 _last_try: Dict[str, float] = {}
+_POLL_WAIT_SEC = 240
+_inflight: Dict = {}                 # 各組最近一次送出的工作（Future）；未完成就不重送
+_inflight_lock = threading.Lock()
+
+
+# 這些資料有自己的監測（盤中快照、掃描看門狗），不在這裡重複通知
+_OVERDUE_SKIP = {"intraday", "scan"}
+
+
+def overdue(now: Optional[datetime] = None, items: Optional[List[Dict]] = None, grace_min: int = 90) -> List[Dict]:
+    """應有日期的官方公布時間已過 grace_min 分鐘，仍沒拿到的資料（給站主告警用）。
+    回傳 [{key, name, expected, date, late_min}]；純函式，可測。"""
+    now = now or now_tpe()
+    items = items if items is not None else status(now)["items"]
+    out = []
+    for i in items:
+        if i.get("key") in _OVERDUE_SKIP or i.get("status") not in ("late", "unknown"):
+            continue
+        try:
+            h, m = (int(x) for x in str(i.get("publish") or "00:00").split(":"))
+            pub = datetime.strptime(str(i["expected"]), "%Y-%m-%d").replace(hour=h, minute=m, tzinfo=now.tzinfo)
+            late_min = int((now - pub).total_seconds() // 60)
+        except Exception:
+            continue
+        if late_min >= grace_min:
+            out.append({"key": i["key"], "name": i.get("name"), "expected": i.get("expected"),
+                        "date": i.get("date"), "late_min": late_min, "source": i.get("source")})
+    return out
 
 
 def job_poll() -> Dict:
@@ -163,8 +209,10 @@ def job_poll() -> Dict:
     st = {i["key"]: i for i in status(now)["items"]}
     did = []
 
+    early = {k for k, it in st.items() if early_due(it, now)}
+
     def late(k):
-        if st.get(k, {}).get("status") not in ("late", "unknown"):
+        if st.get(k, {}).get("status") not in ("late", "unknown") and k not in early:
             return False
         t = time.time()
         if t - _last_try.get(k, 0.0) < _RETRY_COOLDOWN_SEC:
@@ -172,56 +220,90 @@ def job_poll() -> Dict:
         _last_try[k] = t
         return True
 
-    try:
-        if late("taifex"):
-            import taifex
-            from state_store import store
-            taifex.update_hist(store, taifex.get_taifex(force=True))
-            did.append("taifex")
-    except Exception as e:
-        logger.warning(f"freshness taifex: {e}")
-    try:
-        if late("inst"):
-            from data_fetcher import collect_inst_daily
-            from state_store import store
-            n, _st_inst = collect_inst_daily(st["inst"]["expected"].replace("-", ""), store)
-            did.append(f"inst({n})")
-            if n:
+    # ★ 2026-12-04（資料新鮮度稽核 B6）：原本六種資料依序抓，期交所最壞要等數分鐘，後面證交所的資料全被卡住。
+    # 先在主執行緒決定哪些要補抓（_last_try 只在這裡改），再分三組同時跑：期交所／證交所（依序，避免同時打太多請求）／日行情。
+    # 上一輪逾時仍在背景跑的那組，這輪整組跳過（不重複打同一來源、不累積執行緒），也不更新它的重試時間
+    with _inflight_lock:
+        busy = {g for g, f in _inflight.items() if not f.done()}
+    gkeys = {"taifex": ("taifex",), "twse": ("inst", "foreign", "margin", "foreign_holding"), "quote": ("quote",)}
+    skip = {k for g in busy for k in gkeys[g]}
+    want = {k: (k not in skip) and late(k) for k in ("taifex", "inst", "foreign", "margin", "foreign_holding")}
+    want["quote"] = ("quote" not in skip) and (late("tse_quote") or late("otc_quote"))
+    did_lock = threading.Lock()
+
+    def _did(x):
+        with did_lock:
+            did.append(x)
+
+    def g_taifex():
+        try:
+            if want["taifex"]:
+                import taifex
+                from state_store import store
+                taifex.update_hist(store, taifex.get_taifex(force=True))
+                _did("taifex")
+        except Exception as e:
+            logger.warning(f"freshness taifex: {e}")
+
+    def g_twse():
+        try:
+            if want["inst"]:
+                from data_fetcher import collect_inst_daily
+                from state_store import store
+                _d_inst = now.strftime("%Y%m%d") if "inst" in early else st["inst"]["expected"].replace("-", "")
+                n, _st_inst = collect_inst_daily(_d_inst, store)
+                _did(f"inst({n})")
+                if n:
+                    import data_fetcher as df
+                    df._cache_clear("inst_today")
+        except Exception as e:
+            logger.warning(f"freshness inst: {e}")
+        try:
+            if want["foreign"]:
                 import data_fetcher as df
-                df._cache_clear("inst_today")
-    except Exception as e:
-        logger.warning(f"freshness inst: {e}")
-    try:
-        if late("tse_quote") or late("otc_quote"):
-            from stock_universe import refresh_if_date_stale
-            if refresh_if_date_stale():
-                did.append("universe")
-    except Exception as e:
-        logger.warning(f"freshness universe: {e}")
-    try:
-        if late("foreign"):
-            import data_fetcher as df
-            df._cache_clear("foreign_total"); df._cache_clear("market_overview")
-            df.fetch_foreign_total_flow()
-            did.append("foreign")
-    except Exception as e:
-        logger.warning(f"freshness foreign: {e}")
-    try:
-        if late("margin"):
-            import data_fetcher as df
-            df._cache_clear("margin_change"); df._cache_clear("margin_change_fail"); df._cache_clear("market_overview")
-            df.fetch_margin_change()
-            did.append("margin")
-    except Exception as e:
-        logger.warning(f"freshness margin: {e}")
-    try:
-        if late("foreign_holding"):
-            import company_info
-            company_info._cache.pop("qfiis", None)      # 清掉當日快取，強制重建外資持股比率 map
-            company_info.get_foreign_holding("2330")
-            did.append("foreign_holding")
-    except Exception as e:
-        logger.warning(f"freshness foreign_holding: {e}")
+                df._cache_clear("foreign_total"); df._cache_clear("market_overview")
+                df.fetch_foreign_total_flow()
+                _did("foreign")
+        except Exception as e:
+            logger.warning(f"freshness foreign: {e}")
+        try:
+            if want["margin"]:
+                import data_fetcher as df
+                df._cache_clear("margin_change"); df._cache_clear("margin_change_fail"); df._cache_clear("market_overview")
+                df.fetch_margin_change()
+                _did("margin")
+        except Exception as e:
+            logger.warning(f"freshness margin: {e}")
+        try:
+            if want["foreign_holding"]:
+                import company_info
+                company_info._cache.pop("qfiis", None)      # 清掉當日快取，強制重建外資持股比率 map
+                company_info.get_foreign_holding("2330")
+                _did("foreign_holding")
+        except Exception as e:
+            logger.warning(f"freshness foreign_holding: {e}")
+
+    def g_quote():
+        try:
+            if want["quote"]:
+                from stock_universe import refresh_if_date_stale
+                if refresh_if_date_stale():
+                    _did("universe")
+        except Exception as e:
+            logger.warning(f"freshness universe: {e}")
+
+    groups = [(n, g) for n, g, on in (("taifex", g_taifex, want["taifex"]),
+                                      ("twse", g_twse, any(want[k] for k in gkeys["twse"])),
+                                      ("quote", g_quote, want["quote"])) if on]
+    if groups:
+        ex = ThreadPoolExecutor(max_workers=len(groups), thread_name_prefix="fresh")
+        futs = []
+        with _inflight_lock:
+            for n, g in groups:
+                _inflight[n] = f = ex.submit(g)
+                futs.append(f)
+        wait(futs, timeout=_POLL_WAIT_SEC)     # 逾時就先回報，慢的那組在背景跑完（下一輪看 _inflight 整組跳過）
+        ex.shutdown(wait=False)
     if did:
         try:
             import protect
@@ -233,7 +315,12 @@ def job_poll() -> Dict:
         log_summary()
     except Exception as e:
         logger.warning(f"freshness summary: {e}")
-    return {"did": did}
+    try:
+        od = overdue()
+    except Exception as e:
+        logger.warning(f"freshness overdue: {e}")
+        od = []
+    return {"did": list(did), "overdue": od}
 
 
 _last_summary = {"v": None}

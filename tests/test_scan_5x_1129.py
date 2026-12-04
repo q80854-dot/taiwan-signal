@@ -38,7 +38,7 @@ def env(monkeypatch):
                         lambda: {"can_trade": True, "market_status": "normal", "sentiment_score": 30,
                                  "margin": {"date": "20990102"}, "foreign": {"date": "20990102"}})
     monkeypatch.setattr(data_fetcher, "_cache_clear_all", lambda: None)
-    monkeypatch.setattr(data_fetcher, "fetch_institutional_flow", lambda: {})
+    monkeypatch.setattr(data_fetcher, "fetch_institutional_flow", lambda *a, **k: {})
     for fn in ("capture_candidates", "flush_controls", "flush_rejects", "resolve_pending",
                "finish_run", "mark_delivered", "discard_run"):
         monkeypatch.setattr(shadow, fn, lambda *a, _fn=fn, **k: shadow_calls.append(_fn))

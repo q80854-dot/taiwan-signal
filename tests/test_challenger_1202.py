@@ -28,6 +28,8 @@ def _fixed_now(monkeypatch):
 @pytest.fixture()
 def clean():
     challenger.ensure_table()
+    import shadow
+    shadow.ensure_table()   # summary() 會讀 shadow_signals；單獨執行時表格尚未建立
     with store._conn() as conn:
         conn.execute("DELETE FROM challenger_signals")
     yield
