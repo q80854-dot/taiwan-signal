@@ -509,15 +509,29 @@ def train_and_eval(k: int = 5, l2: float = 1.0, persist: bool = True, target: st
     else:
         out["dated_note"] = ("dated 口徑不可用（" + str(evd.get("reason") or evd.get("error") or "原因不明")
                              + "），本次主數字退回按筆數 walk-forward（誠實標示，非已切換）。")
+    # ★ 2026-12-05 稽核 F-07：已有站主採用的 champion 時，手動「訓練」不得覆寫它的權重（META_KEY 是
+    # shadow 平行評分用的模型；原本按一次訓練就被預設設定蓋掉，champion 中繼資料卻還寫著舊設定）。
+    # 要換模型請走挑戰者評估＋晉升流程。champion 狀態讀不到時同樣不寫（fail-closed）。
     if persist:
         try:
             from state_store import store
-            store.set_meta(META_KEY, {"keys": cols, "mean": ev["mean"].tolist(), "std": ev["std"].tolist(),
-                                      "w": w.tolist(), "b": float(ev["b"]), "trained_at": out["trained_at"],
-                                      "n": n, "model_auc": out["model_auc"],
-                                      "baseline_auc": out["baseline_auc_rule_score"]})
-            out["persisted"] = True
-            _save_version_safe(out)      # Phase 2：追加版本歷史（失敗不影響訓練本身）
+            cst, cval = store.read_meta(CHAMPION_KEY)
+            if cst == "ok" and cval:
+                out["persisted"] = False
+                out["persist_skipped"] = "已有採用中的 champion，訓練結果只供參考、不覆寫；要更換請走挑戰者評估與晉升"
+            elif cst == "error":
+                out["persisted"] = False
+                out["persist_skipped"] = "讀不到 champion 狀態，為避免覆寫本次不寫入"
+            else:
+                ok = store.set_meta(META_KEY, {"keys": cols, "mean": ev["mean"].tolist(), "std": ev["std"].tolist(),
+                                               "w": w.tolist(), "b": float(ev["b"]), "trained_at": out["trained_at"],
+                                               "n": n, "model_auc": out["model_auc"],
+                                               "baseline_auc": out["baseline_auc_rule_score"]})
+                out["persisted"] = bool(ok)
+                if ok:
+                    _save_version_safe(out)      # Phase 2：追加版本歷史（失敗不影響訓練本身）
+                else:
+                    out["persist_error"] = "寫入失敗"
         except Exception as e:
             out["persisted"] = False; out["persist_error"] = str(e)
     return out
@@ -1043,6 +1057,12 @@ def promote_champion(config_id: str) -> dict:
         return {"ok": False, "reason": res.get("reason", "insufficient")}
     if not res["gates_ok"]:
         return {"ok": False, "reason": "資料未通過關卡，為避免過擬合拒絕晉升", "detail": res["recommendation"]["reason"]}
+    # ★ 2026-12-05 稽核 F-07：硬關卡——只能採用「本次評估推薦晉升」的設定。原本關卡通過後任何設定都能晉升，
+    # 包括封存段輸給規則基準或現任 champion 的設定。
+    rec_id = (res.get("recommendation") or {}).get("promote")
+    if rec_id != config_id:
+        return {"ok": False, "reason": "此設定不是本次評估推薦晉升的設定，拒絕晉升",
+                "detail": (res.get("recommendation") or {}).get("reason"), "recommended": rec_id}
     ds = build_dataset()
     if not ds.get("ok"):
         return {"ok": False, "reason": "insufficient"}
@@ -1057,10 +1077,16 @@ def promote_champion(config_id: str) -> dict:
     try:
         from state_store import store
         trained_at = time.strftime("%Y-%m-%d %H:%M:%S")
-        store.set_meta(META_KEY, {"keys": ev["cols"], "mean": ev["mean"].tolist(), "std": ev["std"].tolist(),
-                                  "w": ev["w"].tolist(), "b": float(ev["b"]), "trained_at": trained_at,
-                                  "n": ds["n"], "model_auc": holdout_auc,
-                                  "baseline_auc": res.get("baseline_holdout_auc")})
+        # ★ 2026-12-05 稽核 F-07：權重（META_KEY）與中繼資料（CHAMPION_KEY）要一起成功；原本沒看寫入結果，
+        # 一筆成功一筆失敗時模型與標示會不一致。先讀舊值，第二筆失敗就把第一筆還原。
+        pst, prev_model = store.read_meta(META_KEY)
+        if pst == "error":
+            return {"ok": False, "reason": "讀不到目前的模型，為避免無法還原拒絕晉升"}
+        if not store.set_meta(META_KEY, {"keys": ev["cols"], "mean": ev["mean"].tolist(), "std": ev["std"].tolist(),
+                                         "w": ev["w"].tolist(), "b": float(ev["b"]), "trained_at": trained_at,
+                                         "n": ds["n"], "model_auc": holdout_auc,
+                                         "baseline_auc": res.get("baseline_holdout_auc")}):
+            return {"ok": False, "reason": "寫入失敗（模型未變更）"}
         champ = {"config_id": config_id, "label": cfg["label"], "mode": cfg["mode"], "l2": cfg["l2"],
                  "holdout_auc": holdout_auc, "baseline_holdout_auc": res.get("baseline_holdout_auc"),
                  "dev_auc": entry.get("dev_auc"), "sealed_brier": (sealed_sel or {}).get("brier"),
@@ -1068,7 +1094,10 @@ def promote_champion(config_id: str) -> dict:
                  "metric_note": ("m03 封存段一次性評估（2026-11-12 切換）" if m03r.get("ok")
                                  else "legacy holdout 排名口徑（m03 不可用時退回）"),
                  "n": ds["n"], "n_holdout": res["n_holdout"], "promoted_at": trained_at}
-        store.set_meta(CHAMPION_KEY, champ)
+        if not store.set_meta(CHAMPION_KEY, champ):
+            restored = store.set_meta(META_KEY, prev_model)
+            logger.error(f"promote_champion: champion 中繼資料寫入失敗，模型權重{'已還原' if restored else '還原也失敗'}")
+            return {"ok": False, "reason": "寫入失敗（模型已還原）" if restored else "寫入失敗，且模型還原失敗，請檢查資料庫"}
         return {"ok": True, "champion": champ}
     except Exception as e:
         logger.error(f"promote_champion: {e}")
