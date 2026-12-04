@@ -2247,13 +2247,16 @@ def fetch_margin_change() -> Dict:
                 last_reason = "parse_failed"
         except Exception as e:      # 主機與備用主機都逾時、連線中斷或回非 JSON
             www_err = f"exception:{str(e)[:120]}"
-        if www_err and not parsed:
+        if not parsed and (www_err or last_reason == "parse_failed"):
             # ★ 2026-12-01 備援：證交所連不上 → FinMind 全市場融資金額（同為證交所公布值，單位元 → 換成仟元與 MI_MARGN 一致）
+            # ★ 12/05（Codex 抓資料稽核 #9，站主 12/05 核准依建議進行）：原本只有「連線失敗」才走 FinMind；
+            #   證交所回 stat=OK 卻解析不到表（格式變動）會直接回缺值。改為這種情況也試 FinMind；
+            #   「尚未公布／沒有資料」（stat 非 OK，例如長假）照舊不打 FinMind，不耗掃描共用額度。
             parsed = _margin_from_finmind(days)
             if parsed:
                 src = "finmind"
-                logger.warning(f"margin_change：證交所 MI_MARGN 取不到（{www_err}），改用 FinMind {parsed[2]} 資料")
-            else:
+                logger.warning(f"margin_change：證交所 MI_MARGN 取不到（{www_err or last_reason}），改用 FinMind {parsed[2]} 資料")
+            elif www_err:
                 return _cache_set("margin_change_fail", _margin_fail(www_err))
         if not parsed:
             logger.warning(f"margin_change: 最近 4 個平日都沒有可用資料（{last_reason}）")
@@ -2274,7 +2277,8 @@ def fetch_margin_change() -> Dict:
         _cache_clear("margin_change_fail")
         return _cache_set("margin_change", {
             "balance": today_bal, "chg_pct": chg_pct,
-            "signal": "warning" if chg_pct <= CB.get("margin_change_warning", -5.0) else "normal",
+            # 前日餘額缺漏或為 0 → 變動率 None：不做門檻比較（原本 None <= 門檻 會丟 TypeError，整筆變成抓取失敗）
+            "signal": "no_data" if chg_pct is None else ("warning" if chg_pct <= CB.get("margin_change_warning", -5.0) else "normal"),
             "source": src, "fetched_at": datetime.now().isoformat(timespec="seconds"),
             # ★ B7：資料日期。官方約 21:00 才公布當天融資，16:30 盤後掃描用的是前一交易日（設計如此）
             "date": date_str,

@@ -4,7 +4,8 @@
 且未連結現行設定版本。修正後須同時列出做多 65／做空 70，並指向設定頁（config_version）。
 """
 import os
-from config import THRESH, SHORT_SIGNAL_THRESH
+from config import (THRESH, SHORT_SIGNAL_THRESH, LONG_SIGNAL_THRESH, LONG_REQUIRE_WEEKLY_BULLISH,
+                    ENABLE_SHORT_SIGNALS, LONG_BLOCK_IN_BEARISH_REGIME, LONG_BLOCK_WHEN_REGIME_MISSING)
 
 
 def _dash():
@@ -18,9 +19,15 @@ def test_config_values_are_what_doc_states():
 
 
 def test_methodology_distinguishes_long_short_and_links_version():
+    """12/05 修正：會員看得到的方法論頁原本寫「做多 65 分、做空 ≥70 分」，但 11/12 起正式做多門檻是 75 分＋週線偏多、
+    放空不發正式訊號（65 是影子觀察下限）。改成依正式設定值核對文字，設定改了文字沒跟上就會失敗。"""
     s = _dash()
-    # 方法論段落須同時說明做多 65 / 做空 70，並指向設定頁 config_version
-    assert "做多</b>總分達 65 分" in s
-    assert "需 ≥70 分" in s
+    assert LONG_SIGNAL_THRESH["min_score"] == 75 and LONG_REQUIRE_WEEKLY_BULLISH and not ENABLE_SHORT_SIGNALS
+    assert f"<b>做多</b>總分須達 {LONG_SIGNAL_THRESH['min_score']} 分且週線偏多" in s
+    assert f"{THRESH['min_score']}～{LONG_SIGNAL_THRESH['min_score'] - 1} 分只記成觀察對照，不發訊號" in s
+    assert "<b>做空</b>目前不發正式訊號" in s
+    assert LONG_BLOCK_IN_BEARISH_REGIME and LONG_BLOCK_WHEN_REGIME_MISSING
+    assert "大盤中期趨勢偏空、或趨勢資料不全時，不發新的做多訊號" in s
+    assert "總分達 65 分" not in s and "大盤偏空時提高門檻" not in s
     assert "config_version" in s
     assert "歷史訊號依其產生當時的參數判讀" in s
