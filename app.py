@@ -718,6 +718,44 @@ def _final_bars_today(today: str) -> bool:
         return False
 
 
+def _backfill_final_bars(today: str) -> bool:
+    """2026-12-04 Codex 抓資料建議第 5 項：今天已存一部分定案日 K、而且收盤後的全市場快照已完整（日報漲跌家數用得到）時，
+    只對「還沒存到的代號」打 MIS，不再整批 2,000 多檔重抓（限流時整批重抓反而更容易再被擋）。
+    分母固定用第一次存檔時的要求檔數，不因補抓檔數少而變小。回傳 True＝已用補抓處理；False＝照舊整批快照。"""
+    import realtime, time as _t
+    from state_store import store
+    from stock_universe import build_full_universe
+    old = store.get_meta("day_bars_mis", None) or {}
+    if old.get("date") != today or not isinstance(old.get("bars"), dict) or not old.get("bars") or not old.get("n_req"):
+        return False
+    live = store.get_meta("intraday_snapshot", None) or {}
+    try:
+        _lt = datetime.fromtimestamp(float(live.get("at") or 0), tz=timezone.utc) + timedelta(hours=8)
+    except Exception:
+        return False
+    _q = realtime.snap_quality(live)
+    if _lt.strftime("%Y-%m-%d") != today or _lt.hour * 60 + _lt.minute < 13 * 60 + 33 or _q is None or _q < realtime.SNAP_FULL:
+        return False                    # 盤後快照還不完整：照舊整批抓（同時更新日報用的收盤快照）
+    have = old["bars"]
+    _uni = [s for s in build_full_universe() if s.get("code")]
+    if abs(len(_uni) - old["n_req"]) > 0.02 * old["n_req"]:
+        return False                    # 代號清單和第一次存檔時差太多（例如當時缺一個市場）：分母對不上，照舊整批抓
+    pairs = [(s["code"], s.get("market")) for s in _uni if s["code"] not in have]
+    if not pairs:
+        return True
+    quotes = realtime.fetch_mis(pairs)
+    add = {c: [q.get("open"), q.get("high"), q.get("low"), q.get("price"), q.get("volume_lots")]
+           for c, q in quotes.items()
+           if c not in have and q.get("date") == today and q.get("price") and q.get("open") and q.get("high")
+           and q.get("low") and q.get("volume_lots") is not None}
+    if add:
+        bars = {**have, **add}
+        store.set_meta("day_bars_mis", {"date": today, "at": _t.time(), "n": len(bars), "n_req": old["n_req"], "bars": bars})
+    logger.info(f"當日定案 OHLCV 補抓（只抓缺的）：{today} 缺 {len(pairs)} 檔、MIS 回 {len(quotes)} 檔、新增 {len(add)} 檔，"
+                f"合計 {len(have) + len(add)}/{old['n_req']}")
+    return True
+
+
 def job_final_bars():
     """收盤後補抓當日定案 OHLCV。2026-12-04 稽核 B7：原本只在 13:40、14:10 各試一次、失敗也不通知；
     改為 13:40～16:10 每 10 分鐘檢查，今天的定案資料已存就什麼都不做（不多打 MIS），
@@ -736,7 +774,8 @@ def job_final_bars():
     if _final_bars_today(today):
         return
     try:
-        _take_snapshot(save_live=True, save_bars=True)
+        if not _backfill_final_bars(today):
+            _take_snapshot(save_live=True, save_bars=True)
     except Exception as e:
         logger.error(f"job_final_bars: {e}", exc_info=True)
     if hm >= 16 * 60 and not _final_bars_today(today):

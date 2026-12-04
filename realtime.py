@@ -158,6 +158,9 @@ def parse_mis_row(r: Dict) -> Optional[Dict]:
     return q
 
 
+_MIS_EMPTY_MIN = 10        # 一批至少這麼多檔、回空陣列才當失敗
+
+
 def _mis_breaker_open() -> bool:
     u = _stats.get("mis_breaker_until")
     return bool(u) and time.time() < u
@@ -198,7 +201,16 @@ def _fetch_batch(part: List[str]) -> Dict[str, Dict]:
                 raise RuntimeError(f"HTTP 200 但內容不是 JSON（可能被限流）：{type(_je).__name__}") from None
             if not isinstance(_js, dict):
                 raise RuntimeError(f"HTTP 200 但格式異常：{type(_js).__name__}")
-            for row in _js.get("msgArray") or []:
+            _rows = _js.get("msgArray") or []
+            # ★ 2026-12-04（Codex 抓資料建議第 9 項）：一批 10 檔以上卻回空陣列，原本照樣記「成功」，健檢看不出來。
+            # 先「觀察」：健檢記失敗、寫警告、累計次數；不重試、不計入斷路（線上還沒看過這種情況，避免誤跳閘停掉 MIS）。
+            # 少於 10 檔的查詢（個股頁、指數，可能是代號本身無效）不算
+            if not _rows and len(part) >= _MIS_EMPTY_MIN:
+                _stats["mis_empty"] = _stats.get("mis_empty", 0) + 1
+                _mis_health(False, _t0, r.status_code, f"HTTP 200 但 msgArray 是空的（要求 {len(part)} 檔）"); _rec = True
+                logger.warning(f"realtime.fetch_mis：要求 {len(part)} 檔回空陣列（累計 {_stats['mis_empty']} 次，可能 session 失效或限流）")
+                return out
+            for row in _rows:
                 q = parse_mis_row(row)
                 if q:
                     out[q["code"]] = q

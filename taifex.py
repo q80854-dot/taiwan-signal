@@ -302,9 +302,11 @@ def apply_finmind(v: Dict) -> Dict:
     """期交所開放資料常比實際晚一個交易日更新。FinMind 的期貨三大法人若日期比較新，就用它的數字
     （同樣換算成大台等效口數），並標記 source=finmind，前端會顯示來源；比較舊或抓失敗就維持原樣。"""
     try:
+        cur = ((v.get("futures") or {}).get("date")) or ""
+        if cur and not _need_newer(cur):
+            return v          # ★ 2026-12-04（Codex #4）：官方已是應有的最新日，不必再用 FinMind 額度
         import finmind_data as finmind
         fm = finmind.futures_inst()
-        cur = ((v.get("futures") or {}).get("date")) or ""
         if fm.get("ok") and fm.get("items") and fm["date"] > cur:
             v["futures"] = {"date": fm["date"], "items": fm["items"], "source": "finmind"}
             v["stale"] = [k for k in v.get("stale", []) if k != "futures"]
@@ -324,6 +326,14 @@ def merge_keep_last(new: Dict, old: Optional[Dict]) -> Dict:
         if bad and old.get(k):
             new[k] = old[k]
             new["stale"].append(k)
+    # ★ 2026-12-04（Codex #4）：期貨三大法人日期不倒退——這次拿到的比手上的舊（例如 OpenAPI 還沒更新、
+    # 先前已由官網 CSV／FinMind 拿到較新一天），保留較新的那份，不標舊資料
+    of, nf = old.get("futures") or {}, new.get("futures") or {}
+    if of.get("items") and nf.get("items") and (nf.get("date") or "") < (of.get("date") or ""):
+        new["futures"] = of
+        for _k in ("futures_source",):
+            if old.get(_k):
+                new[_k] = old[_k]
     return new
 
 
@@ -335,7 +345,10 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
     if not d or not fut.get("items"):
         return None
     try:
-        store.set_meta("taifex_last", {k: data.get(k) for k in ("futures", "options", "pcr", "large")})
+        # ★ 2026-12-04（Codex 審查）：資料庫裡已有較新一天就不蓋回較舊的（例如重啟後記憶體空、排程先拿到 OpenAPI 舊資料）
+        _prev = ((store.get_meta("taifex_last") or {}).get("futures") or {}).get("date") or ""
+        if d >= _prev:
+            store.set_meta("taifex_last", {k: data.get(k) for k in ("futures", "options", "pcr", "large")})
     except Exception:
         pass
     hist = store.get_meta("taifex_hist") or {}
@@ -349,6 +362,21 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
 
 def summary(store=None) -> Dict:
     """給網頁用：最新一日數字＋ 5 日變化＋白話判讀（只描述，不下買賣建議）。"""
+    if store is not None and _cache["v"] is None:
+        # ★ 2026-12-04（Codex #4）：剛重啟、記憶體沒有資料時，網頁不再同步等期交所（逾時可達 20 秒以上）。
+        # 先放入資料庫裡最後一次成功的值（ts=0＝已過期），get_taifex() 會立刻回它並在背景只開一條更新
+        try:
+            last = store.get_meta("taifex_last") or {}
+            if (last.get("futures") or {}).get("items"):
+                with _lock:
+                    if _cache["v"] is None:
+                        # 資料庫沒存各欄位的日期：選擇權、P/C 比、大額交易人可能比期貨舊，一律先標「沿用前次」，背景更新完就清掉
+                        _stl = [k for k in ("options", "pcr", "large") if last.get(k)]
+                        if _need_newer(last["futures"].get("date")):
+                            _stl.insert(0, "futures")
+                        _cache["v"], _cache["ts"] = dict(last, errors=[], stale=_stl), 0.0
+        except Exception:
+            pass
     data = get_taifex()
     if not (data.get("futures") or {}).get("items") and store is not None:
         try:   # 重啟後記憶體快取是空的、來源又剛好暫時失敗：改用資料庫裡最後一次成功的值
