@@ -3437,6 +3437,8 @@ def _account_aggregates(views, balance):
     # ★ 2026-12-05 稽核 NEW-08：任一部位取不到現價 → 依現價計算的合計（市值、空單名目、未實現損益、目前風險）
     # 留空，不拿進場價代替；成本與檔數照算。price_missing＝取不到現價的檔數。
     missing = sum(1 for p in views if p.get("last") is None)
+    # ★ 2026-12-05 稽核 RISK-02：缺停損價 → 目前風險未知（原本多單會算成整個市值、空單算成 0），合計留空
+    no_stop = sum(1 for p in views if not p.get("stop"))
     for p in views:
         sh = p.get("shares") or 0
         entry = p.get("entry") or 0
@@ -3456,9 +3458,9 @@ def _account_aggregates(views, balance):
         "short_entry_notional": round(short_entry_notional, 0),
         "cash_available": round(balance - long_cost, 0) if balance else None,
         "unrealized_pnl": None if missing else round(unreal, 0),
-        "cur_risk": None if missing else round(cur_risk, 0),
+        "cur_risk": None if (missing or no_stop) else round(cur_risk, 0),
         "n_long": n_long, "n_short": n_short,
-        "price_missing": missing,
+        "price_missing": missing, "stop_missing": no_stop,
     }
 
 

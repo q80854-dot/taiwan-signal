@@ -147,6 +147,21 @@ def _orphan_alert(rs: Dict, background: bool = True) -> bool:
 # 不會再跑一次。入帳前寫下標記、推播步驟結束後清除；之後（開機或下一場掃描開始時）看到超過
 # PUSH_PENDING_STALE_SEC 仍未清除的標記，就通知站主。不自動補發：推播是否已部分送出無法確定，與投遞帳本
 # 「結果不明不自動重送」的原則一致。
+def _alert_unresolvable(sig: Dict) -> None:
+    """缺停損價（或代號、方向）的進行中訊號無法自動結算：每筆訊號只通知站主一次（30 天內）。"""
+    try:
+        from state_store import store
+        sid = sig.get("id") or f"{sig.get('ticker')}:{sig.get('generated_at')}"
+        miss = [n for k, n in (("ticker", "代號"), ("direction", "方向"), ("stop_loss", "停損價")) if not sig.get(k)]
+        logger.warning(f"_resolve_pending_signals: 訊號 {sid} 缺{'、'.join(miss)}，無法自動結算")
+        if store.claim_notice(f"alert:unresolvable:{sid}", 30 * 86400):
+            from telegram_bot import send_alert
+            send_alert(f"⚠️ 進行中訊號 {sig.get('name') or ''}（{sig.get('code') or sig.get('ticker') or sid}）缺{'、'.join(miss)}，"
+                       f"系統無法自動結算，風險面板也無法計算它的停損風險。請到網站確認並手動處理。", "warning")
+    except Exception as e:
+        logger.warning(f"_alert_unresolvable: {e}")
+
+
 PUSH_PENDING_KEY = "signal_push_pending"
 PUSH_PENDING_STALE_SEC = 600      # 入帳到推播通常幾秒內完成；未滿 10 分鐘可能是另一台正在推播，不判定
 
@@ -1577,6 +1592,7 @@ class TWScanEngine:
                 direction = sig.get("direction")
                 sl, tp1, tp2, tp3 = sig.get("stop_loss"), sig.get("tp1"), sig.get("tp2"), sig.get("tp3")
                 if not ticker or not direction or not sl:
+                    _alert_unresolvable(sig)      # ★ 2026-12-05 稽核 RISK-02：原本默默跳過，永遠不結算也沒人知道
                     continue
                 gen_date = self._signal_ref_date(sig)
                 try:

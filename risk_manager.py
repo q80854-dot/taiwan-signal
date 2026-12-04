@@ -453,6 +453,7 @@ def portfolio_risk(open_rows: List[Dict], balance: float = None) -> Dict:
     市場情境採 beta=1 的簡化假設（部位隨大盤等比變動，明確標示），非精確個股 beta。"""
     bal = balance or ACCOUNT_BALANCE_TWD
     rows = []
+    no_stop = []      # ★ 2026-12-05 稽核 RISK-02：缺停損價的部位風險未知，不當 0 算進「最壞同時停損」而不揭露
     for r in (open_rows or []):
         sh = int(r.get("suggested_shares") or r.get("suggested_lots") or r.get("shares") or 0)
         px = float(r.get("entry_price") or r.get("entry") or 0)
@@ -460,6 +461,8 @@ def portfolio_risk(open_rows: List[Dict], balance: float = None) -> Dict:
         if sh <= 0 or px <= 0:
             continue
         d = "sell" if r.get("direction") == "sell" else "buy"
+        if not stop:
+            no_stop.append(str(r.get("code") or r.get("ticker") or ""))
         rows.append({"code": r.get("code"), "name": r.get("name"), "direction": d,
                      "sector": r.get("sector") or "其他", "value": sh * px,
                      "risk": sh * abs(px - stop) if stop else 0.0})
@@ -508,7 +511,10 @@ def portfolio_risk(open_rows: List[Dict], balance: float = None) -> Dict:
         flags.append(f"⚠️ 持倉 {n} 檔，超過同時上限 {MAX_SIMULTANEOUS_POSITIONS}")
     if sectors and sectors[0]["pct"] >= 50:
         flags.append(f"⚠️ 產業集中：{sectors[0]['sector']} 佔 {sectors[0]['pct']}%")
+    if no_stop:
+        flags.append(f"⚠️ {len(no_stop)} 檔缺停損價（{'、'.join(no_stop[:10])}），最壞同時停損未含這些部位，實際風險未知")
     return {"ok": True, "n": n, "balance": round(bal, 0),
+            "stop_missing": no_stop, "worst_case_incomplete": bool(no_stop),
             "gross_exposure": round(gross, 0), "gross_pct": pct(gross),
             "long_pct": pct(long_v), "short_pct": pct(short_v), "net_pct": pct(long_v - short_v),
             "worst_case_loss": round(worst, 0), "worst_case_loss_pct": pct(worst),
