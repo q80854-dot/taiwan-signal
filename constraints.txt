@@ -3,7 +3,7 @@
 # 之後 Render 重新建置只會裝這些版本，不會因上游發布新版（pandas、numpy 等）而在沒有改程式的情況下壞掉。
 # 要升級：改這裡的版本 → 本機與 CI 完整測試通過 → 再合併部署。
 annotated-types==0.8.0
-anthropic==1.17.0
+anthropic==2.15.0
 anyio==4.16.0
 APScheduler==3.11.3
 beautifulsoup4==4.15.0
