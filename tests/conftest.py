@@ -112,7 +112,12 @@ def _reset_run_leases_and_slot_marks():
     try:
         from state_store import store
         with store._conn() as conn:
-            conn.execute("DELETE FROM meta WHERE key LIKE 'scan_slot_done:%' OR key = 'scheduler_tick'")
+            conn.execute("DELETE FROM meta WHERE key LIKE 'scan_slot_done:%' OR key = 'scheduler_tick' "
+                         "OR key LIKE 'learning_backup%'")   # 每月備份狀態（本月已完成、Gmail 已寄、嘗試次數）不跨測試
+            try:   # 2026-12-04：每月備份的執行鎖（10 分鐘）不跨測試
+                conn.execute("DELETE FROM notice_log WHERE k LIKE 'backup_run:%'")
+            except Exception:
+                pass
             try:
                 conn.execute("DELETE FROM run_lease")
             except Exception:

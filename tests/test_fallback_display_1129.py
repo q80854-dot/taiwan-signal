@@ -23,6 +23,7 @@ def test_api_state_flags_db_read_failure(monkeypatch):
     monkeypatch.setattr(store, "get_performance_summary", broken)
     import protect
     protect.clear_cache()
+    app_module._RESP_CACHE.clear()        # 2026-12-04：/api/state 同時請求共用 5 秒結果，測試要看重算後的值
     j = c.get("/api/state").get_json()
     assert j.get("db_ok") is False
 

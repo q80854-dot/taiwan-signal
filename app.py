@@ -92,7 +92,9 @@ def _shared_cache(ttl: float):
                 if rv is not None:
                     return rv
                 rv = app.make_response(fn(*a, **kw))
-                if rv.status_code == 200 and not rv.direct_passthrough and "Set-Cookie" not in rv.headers:
+                if (rv.status_code == 200 and not rv.direct_passthrough and "Set-Cookie" not in rv.headers
+                        and not (rv.is_json and isinstance(rv.get_json(silent=True), dict)
+                                 and rv.get_json(silent=True).get("ok") is False)):   # 2026-12-04：失敗結果不共用
                     if len(_RESP_CACHE) > 256:
                         # 2026-12-03 資安稽核：原本整張清空——匿名者帶 300 個不同查詢參數就能把站主
                         # /api/learning（重算約 40 秒）等快取一起洗掉。改成先清過期、再清最舊的一半。
@@ -864,37 +866,89 @@ def job_positions_warm():
         logger.warning(f"job_positions_warm watchlist: {e}")
 
 
+# 2026-12-04：12/1 的每月備份寄 Gmail 時在傳送途中被斷線（Server not connected）——未壓縮的 CSV 約 18～26MB，
+# 附件 base64 後超過 Gmail 單封約 25MB 上限；系統改送 Telegram 後就記為本月完成，沒有告知站主、也不再補寄 Gmail。
+# 改為：附件一律壓成 zip（CSV 數字為主、空欄多，約剩 1/8）；壓縮後仍超過上限就不寄並告警；
+# Gmail 與 Telegram 分開記錄，Gmail 失敗一定告警，開機補做只補 Gmail（Telegram 本月送過就不重送）；每月自動嘗試次數有上限。
+_BACKUP_GMAIL_MAX_BYTES = 17 * 1024 * 1024     # base64 含換行約 ×1.37 → 約 24.4MB，留在 Gmail 25MB 以內
+_BACKUP_MAX_TRIES = 3
+_backup_last_err = {"err": ""}
+
+
+def _backup_smtp_configured() -> bool:
+    return bool(os.environ.get("BACKUP_SMTP_USER", "").strip() and os.environ.get("BACKUP_SMTP_PASS", "").strip())
+
+
+def _zip_backup(text: str, inner_name: str) -> bytes:
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        z.writestr(inner_name, text.encode("utf-8"))
+    return buf.getvalue()
+
+
+def _smtp_err_text(e: Exception) -> str:
+    """錯誤摘要只記型別、SMTP 代碼與遮掉信箱的訊息（收件／寄件被拒的例外會夾帶信箱，不寫進日誌與告警）。"""
+    import re
+    import smtplib
+    if isinstance(e, (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused)):
+        return type(e).__name__ + (f" {getattr(e, 'smtp_code', '')}".rstrip())
+    if isinstance(e, smtplib.SMTPResponseException):
+        return f"{type(e).__name__} {e.smtp_code}"
+    return re.sub(r"\S+@\S+", "<信箱>", f"{type(e).__name__}: {str(e)[:120]}")
+
+
 def _send_backup_email(data: bytes, filename: str, subject: str, body: str) -> bool:
     """用 Gmail SMTP 寄出每月備份（含附件）。需環境變數 BACKUP_SMTP_USER／BACKUP_SMTP_PASS
-    （Gmail 應用程式密碼），收件者 BACKUP_EMAIL_TO（未設則寄給自己）。未設則回 False。"""
+    （Gmail 應用程式密碼），收件者 BACKUP_EMAIL_TO（未設則寄給自己）。未設則回 False。
+    以「伺服器收下郵件」（send_message 成功）為成功界線；之後關閉連線出錯不算失敗（避免誤判後重寄）。
+    失敗原因摘要放在 _backup_last_err["err"]（供告警使用）。"""
+    _backup_last_err["err"] = ""
     user = os.environ.get("BACKUP_SMTP_USER", "").strip()
     pwd = os.environ.get("BACKUP_SMTP_PASS", "").strip()
     to = os.environ.get("BACKUP_EMAIL_TO", "").strip() or user
     if not (user and pwd and to):
+        _backup_last_err["err"] = "未設定 Gmail 寄件帳號"
         return False
-    host = os.environ.get("BACKUP_SMTP_HOST", "smtp.gmail.com").strip()
-    port = int(os.environ.get("BACKUP_SMTP_PORT", "465") or "465")
+    host = os.environ.get("BACKUP_SMTP_HOST", "").strip() or "smtp.gmail.com"
     try:
+        port = int(os.environ.get("BACKUP_SMTP_PORT", "465") or "465")
         import smtplib
+        import ssl
         from email.message import EmailMessage
         msg = EmailMessage()
         msg["From"], msg["To"], msg["Subject"] = user, to, subject
         msg.set_content(body)
-        msg.add_attachment(data, maintype="text", subtype="csv", filename=filename)
-        with smtplib.SMTP_SSL(host, port, timeout=30) as s:
+        if filename.endswith(".zip"):
+            msg.add_attachment(data, maintype="application", subtype="zip", filename=filename)
+        else:
+            msg.add_attachment(data, maintype="text", subtype="csv", filename=filename)
+        # 明確驗證伺服器憑證（smtplib 未給 context 時不驗證）；大附件上傳單次操作最多等 120 秒
+        s = smtplib.SMTP_SSL(host, port, timeout=120, context=ssl.create_default_context())
+        try:
             s.login(user, pwd)
             s.send_message(msg)
+        finally:
+            try:
+                s.quit()
+            except Exception:
+                s.close()
         return True
     except Exception as e:
-        logger.warning(f"_send_backup_email: {e}")
+        _backup_last_err["err"] = _smtp_err_text(e)
+        logger.warning(f"_send_backup_email: {_backup_last_err['err']}")
         return False
 
 
-def job_learning_backup(send: bool = True):
+def job_learning_backup(send: bool = True, force: bool = False) -> str:
     """策略學習資料保全：每月把 shadow_signals 匯出備份（異地，Render DB 之外多一份），
     並在日誌印出「資料就緒度」（總筆數／已結算／日期範圍）供判斷能否開始訓練。
-    送出優先 Gmail（含附件），未設 SMTP 才退回 Telegram。send=False 只記錄就緒度、不送
-    （開機時用，避免每次部署都寄）。無資料或兩種管道都沒設則只記錄。"""
+    送出優先 Gmail（zip 附件）；Gmail 未設定或失敗才退回站主 Telegram。send=False 只記錄就緒度、不送
+    （開機時用，避免每次部署都寄）。force=True（站主按「立即備份」）不受本月已完成、嘗試次數與自動執行鎖限制，
+    也不計入嘗試次數。備份只送站主：Gmail 寄給 BACKUP_EMAIL_TO（未設則寄回寄件帳號本人），Telegram 只送 TELEGRAM_CHAT_ID。
+    回傳結果：gmail／telegram／failed／busy／skipped／state_error／none（無資料）／log_only／error。"""
+    lock_key = None
     try:
         import shadow
         ov = shadow.overview() or {}
@@ -904,36 +958,104 @@ def job_learning_backup(send: bool = True):
         logger.info(f"策略學習資料就緒度：總 {meta.get('total')} 筆、已結算 {closed}、"
                     f"日期 {meta.get('first_d')}～{meta.get('last_d')}、特徵約 {meta.get('feat_bytes')} bytes")
         if not send:
-            return
-        body, n = shadow.export_csv()
-        if not n:
-            return
-        ds = datetime.now(TZ_TAIPEI).strftime("%Y%m%d")
-        fname = f"shadow_signals_{ds}.csv"
-        caption = f"策略學習資料每月備份：{n} 筆（{meta.get('first_d')}～{meta.get('last_d')}）"
-        month = datetime.now(TZ_TAIPEI).strftime("%Y-%m")
-        if _send_backup_email(body.encode("utf-8"), fname, "台股系統｜策略學習資料每月備份", caption):
-            logger.info(f"策略學習資料備份已寄送 Gmail（{n} 筆）")
-            _backup_mark_done(month)
-            return
+            return "log_only"
+        from state_store import store
+        now = datetime.now(TZ_TAIPEI)
+        month = now.strftime("%Y-%m")
+        # 排程與開機補做、新舊實例同時觸發時只跑一次；站主手動另用短鎖（擋連點），不被自動鎖擋住
+        lock_key = f"backup_manual:{month}" if force else f"backup_run:{month}"
+        if not store.claim_notice(lock_key, 60 if force else 600):
+            lock_key = None
+            logger.info("策略學習資料備份：已有一次在執行，這次略過")
+            return "busy"
+        states = {k: store.read_meta(k) for k in ("learning_backup_gmail_month", "learning_backup_done_month",
+                                                  f"learning_backup_tries:{month}")}
+        if any(st == "error" for st, _ in states.values()) and not force:
+            logger.warning("策略學習資料備份：讀不到備份狀態（資料庫錯誤），這次不自動寄送以免重複")
+            return "state_error"
+        gmail_done = states["learning_backup_gmail_month"][1] == month
+        done = states["learning_backup_done_month"][1] == month
         try:
-            from config import TELEGRAM_CHAT_ID
-        except Exception:
-            TELEGRAM_CHAT_ID = None
-        if TELEGRAM_CHAT_ID:
-            import telegram_bot as tg
-            ok = tg.send_document(str(TELEGRAM_CHAT_ID), body.encode("utf-8"), fname, caption=caption)
-            logger.info(f"策略學習資料備份{'已送達' if ok else '傳送失敗'} Telegram（{n} 筆）")
-            if ok:
+            tries = int(states[f"learning_backup_tries:{month}"][1] or 0)
+        except (TypeError, ValueError):
+            tries = 0
+        smtp = _backup_smtp_configured()
+        try_gmail = smtp and (force or not gmail_done)
+        try_tg = not done or (force and not smtp)   # Telegram 只當退路；本月已送達（或 Gmail 已成功）就不重送
+        if not (try_gmail or try_tg):
+            return "skipped"
+        if not force:
+            if tries >= _BACKUP_MAX_TRIES:
+                logger.warning(f"策略學習資料備份：{month} 已自動嘗試 {tries} 次，不再自動重試（可到後台按「立即備份」）")
+                return "skipped"
+            if not store.set_meta(f"learning_backup_tries:{month}", str(tries + 1)):
+                logger.warning("策略學習資料備份：嘗試次數寫不進資料庫，這次不自動寄送（避免失去重試上限）")
+                return "state_error"
+        text, n = shadow.export_csv()
+        if not n:
+            return "none"
+        ds = now.strftime("%Y%m%d")
+        zname = f"shadow_signals_{ds}.zip"
+        data = _zip_backup(text, f"shadow_signals_{ds}.csv")
+        raw_mb = len(text.encode("utf-8")) / 1048576
+        del text
+        zip_mb = len(data) / 1048576
+        caption = (f"策略學習資料每月備份：{n} 筆（{meta.get('first_d')}～{meta.get('last_d')}），"
+                   f"zip 壓縮檔 {zip_mb:.1f} MB（解壓後 CSV {raw_mb:.1f} MB）")
+        gmail_err = ""
+        if try_gmail:
+            if len(data) > _BACKUP_GMAIL_MAX_BYTES:
+                gmail_err = f"壓縮後 {zip_mb:.1f} MB，超過 Gmail 附件上限"
+            elif _send_backup_email(data, zname, "台股系統｜策略學習資料每月備份", caption):
+                logger.info(f"策略學習資料備份已寄送 Gmail（{n} 筆，zip {zip_mb:.1f} MB）")
+                if not store.set_meta("learning_backup_gmail_month", month):
+                    logger.warning("策略學習資料備份：Gmail 已寄出，但寫不進「本月已寄」紀錄（之後開機可能重寄一次）")
                 _backup_mark_done(month)
-                return
-            _alert_once(f"backup_failed:{month}", f"策略學習資料每月備份送出失敗（Gmail 未設定或失敗、Telegram 傳送失敗），"
+                return "gmail"
+            else:
+                gmail_err = _backup_last_err.get("err") or "原因不明"
+            logger.warning(f"策略學習資料備份：Gmail 未寄出（{gmail_err}）")
+        tg_ok = None
+        if try_tg:
+            try:
+                from config import TELEGRAM_CHAT_ID
+            except Exception:
+                TELEGRAM_CHAT_ID = None
+            if TELEGRAM_CHAT_ID:
+                import telegram_bot as tg
+                tg_ok = tg.send_document(str(TELEGRAM_CHAT_ID), data, zname, caption=caption)
+                logger.info(f"策略學習資料備份{'已送達' if tg_ok else '傳送失敗'} Telegram（{n} 筆，zip {zip_mb:.1f} MB）")
+                if tg_ok:
+                    _backup_mark_done(month)
+            else:
+                tg_ok = False
+                logger.warning("策略學習資料備份：未設 Telegram，無法退回送出（資料仍在 DB＋可後台下載）")
+        has_offsite = bool(tg_ok) or done
+        if try_gmail:
+            tail = ("已改送站主 Telegram。" if tg_ok else
+                    "本月稍早已送達站主 Telegram。" if done else
+                    "Telegram 也沒有送達，本月尚無異地備份（資料仍在資料庫）。")
+            _alert_once(f"backup_gmail_failed:{month}",
+                        f"策略學習資料每月備份寄 Gmail 失敗（{gmail_err}）。{tail}"
+                        f"系統會在之後的開機時自動補寄 Gmail（每月最多自動 {_BACKUP_MAX_TRIES} 次）；"
+                        f"也可到後台按「立即備份」，或直接下載。", "warning" if has_offsite else "error",
+                        ttl_sec=12 * 3600)
+        elif tg_ok is False:
+            _alert_once(f"backup_failed:{month}", f"策略學習資料每月備份送出失敗（未設定 Gmail、Telegram 傳送失敗），"
                                                 f"本月尚無異地備份；資料仍在資料庫，可到後台手動下載。", "error", ttl_sec=6 * 3600)
-        else:
-            logger.warning("策略學習資料備份：未設 Gmail(BACKUP_SMTP_*) 也未設 Telegram，未送出（資料仍在 DB＋可後台下載）")
+        return "telegram" if tg_ok else "failed"
     except Exception as e:
         logger.warning(f"job_learning_backup: {e}")
         _job_failed("job_learning_backup", e)
+        return "error"
+    finally:
+        if lock_key:                                   # 跑完就釋放鎖（中途被砍掉的實例由 10 分鐘逾時釋放）
+            try:
+                from state_store import store as _st
+                with _st._conn() as conn:
+                    conn.execute("DELETE FROM notice_log WHERE k=?", (lock_key,))
+            except Exception:
+                pass
 
 
 def _backup_mark_done(month: str):
@@ -946,14 +1068,17 @@ def _backup_mark_done(month: str):
 
 def job_learning_backup_boot():
     """★ 2026-11-29 資料源備援總檢查 A10：開機時若本月 1 日 18:20 已過、但本月備份尚未成功（例如排程時剛好停機），
-    補做一次；其餘情況只記錄就緒度（不寄送，避免每次部署都寄）。"""
+    補做一次；其餘情況只記錄就緒度（不寄送，避免每次部署都寄）。
+    2026-12-04：有設 Gmail 時以「Gmail 已寄出」為準——Telegram 已送達但 Gmail 沒寄出的月份也會補寄 Gmail
+    （Telegram 不重送；每月嘗試次數由 job_learning_backup 控管）。"""
     try:
         from state_store import store
         now = datetime.now(TZ_TAIPEI)
         month = now.strftime("%Y-%m")
         due = now.day > 1 or (now.hour * 60 + now.minute) >= 18 * 60 + 20
-        if due and (store.get_meta("learning_backup_done_month", "") or "") != month:
-            logger.info(f"⏰ 每月備份補做：{month} 尚未成功備份")
+        key = "learning_backup_gmail_month" if _backup_smtp_configured() else "learning_backup_done_month"
+        if due and (store.get_meta(key, "") or "") != month:
+            logger.info(f"⏰ 每月備份補做：{month} 尚未成功{'寄出 Gmail' if key.endswith('gmail_month') else '備份'}")
             return job_learning_backup(send=True)
     except Exception as e:
         logger.warning(f"job_learning_backup_boot: {e}")
@@ -2131,6 +2256,7 @@ def _market_for_display(market):
         return market
 
 @app.route("/api/state")
+@_shared_cache(5)       # 2026-12-04：內容與看的人無關（會員欄位由 after_request 移除）；同時進來的請求只算一次（實測一次載入重算 4 次）
 def api_state():
     _t_req = _time.time()
     _pc = _time.perf_counter
@@ -2667,13 +2793,14 @@ def api_learning_backup_now():
         import shadow
         ov = shadow.overview() or {}
         meta = ov.get("meta") or {}
-        has_smtp = bool(os.environ.get("BACKUP_SMTP_USER") and os.environ.get("BACKUP_SMTP_PASS"))
-        job_learning_backup(send=True)
-        return jsonify({"ok": True, "total": meta.get("total"), "first_d": meta.get("first_d"),
-                        "last_d": meta.get("last_d"),
-                        "channel": "gmail" if has_smtp else "telegram_or_none",
-                        "note": "已觸發備份；Gmail 需先設 BACKUP_SMTP_USER／BACKUP_SMTP_PASS／BACKUP_EMAIL_TO，"
-                                "未設則改走 Telegram 或只記錄。實際結果見伺服器日誌。"})
+        res = job_learning_backup(send=True, force=True)
+        notes = {"gmail": "已寄到 Gmail。", "telegram": "Gmail 未寄出（或未設定），已改送站主 Telegram。",
+                 "failed": "Gmail 與 Telegram 都沒有送達，請看站主告警。", "busy": "剛剛已經在備份，請 1 分鐘後再試。",
+                 "none": "目前沒有資料可備份。", "skipped": "本月已備份完成。", "error": "備份過程出錯，請看站主告警。"}
+        return jsonify({"ok": res in ("gmail", "telegram", "skipped"), "result": res,
+                        "total": meta.get("total"), "first_d": meta.get("first_d"), "last_d": meta.get("last_d"),
+                        "channel": res if res in ("gmail", "telegram") else None,
+                        "note": notes.get(res, "備份結果不明，請看伺服器日誌。")})
     except Exception as e:
         logger.error(f"api_learning_backup_now: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
 
@@ -3897,6 +4024,7 @@ def api_market():
     except Exception as e: return jsonify({"error": str(e)}), 500
 
 @app.route("/api/index/history")
+@_shared_cache(120)     # 2026-12-04：每日收盤序列；同時進來的請求只算一次（實測兩個並行請求各 8 秒）
 def api_index_history():
     """★ 新增：2026-10-23——總覽頁「加權指數走勢」面積圖。只用 TWSE 官方加權指數
     每日收盤（MI_5MINS_HIST），不估算、不補值；抓不到就回 ok=false 讓前端顯示原因。"""
@@ -3923,6 +4051,7 @@ def api_index_history():
         return jsonify({"ok": False, "error": str(e), "series": []}), 500
 
 @app.route("/api/market/turnover")
+@_shared_cache(120)     # 2026-12-04：每日成交統計；同時進來的請求只算一次
 def api_market_turnover():
     """2026-10-28 市場總覽／市場環境（Design 定稿）：上市每日成交金額、股數、筆數（TWSE FMTQIK），近兩個月，舊到新。"""
     try:
