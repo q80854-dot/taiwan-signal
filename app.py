@@ -5958,7 +5958,11 @@ def api_force_scan():
 @app.route("/api/performance")
 def api_performance():
     from state_store import store
-    return jsonify(store.get_performance_summary())
+    out = store.get_performance_summary()
+    if out.get("load_failed"):
+        from flask import g as _g
+        _g._pc_key = None     # 讀取失敗的結果不進伺服器快取，下一次請求重新讀資料庫
+    return jsonify(out)
 
 # ★ 2026-11-29 機構級審查（後端穩健）：單檔回測／walk-forward 在請求執行緒內跑 CPU 重工，
 # 唯一 worker 下少量並發即可吃滿 CPU、撞 120s 逾時把整個 worker 殺掉。限制同時最多 2 個
@@ -6055,7 +6059,7 @@ def _run_full_backtest_bg(min_score, universe_mode="tw50"):
         result["universe_note"] = ("回測範圍：今天的完整即時掃描池（約" + str(len(tickers or [])) + "檔，跟scanner.py即時系統同一份股票池）。"
                                     "但仍套用「現在」的清單到過去日期，曾經下市/被剔除的股票不會出現，存活者偏差未完全消除。"
                                     if universe_mode == "full" else
-                                    "回測範圍：寫死的台灣50成分股（50檔），跟即時系統實際掃描的1000+檔股票池不是同一份，僅供快速驗證策略邏輯用，不代表即時系統的真實績效分佈。")
+                                    "回測範圍：台灣50成分股（優先用各日期當時的歷史成分股，載入失敗才退回靜態清單；實際檔數以結果為準），跟即時系統實際掃描的1000+檔股票池不是同一份，僅供快速驗證策略邏輯用，不代表即時系統的真實績效分佈。")
         store.set_meta("full_backtest_result", result)
         store.set_meta("full_backtest_progress", {"status": "done", "done": result.get("total", 0), "total": result.get("total", 0), "ticker": "", "universe_mode": universe_mode})
         logger.info(f"[BT] 批量回測完成（universe={universe_mode}），共 {result.get('total',0)} 檔有效結果")
@@ -6075,7 +6079,7 @@ def api_backtest_full_run():
     if universe_mode not in ("tw50", "full"):
         return jsonify({"error": "universe 參數必須是 tw50 或 full"}), 400
     threading.Thread(target=_run_full_backtest_bg, args=(min_score, universe_mode), daemon=True).start()
-    note = "TW50成分股（50檔），背景執行" if universe_mode == "tw50" else "完整即時掃描池（約1000+檔，跟scanner.py同一份股票池），背景執行，檔數較多會明顯較慢"
+    note = "TW50 成分股（實際檔數以完成結果為準），背景執行" if universe_mode == "tw50" else "完整即時掃描池（約1000+檔，跟scanner.py同一份股票池），背景執行，檔數較多會明顯較慢"
     return jsonify({"status": "started", "min_score": min_score, "universe": universe_mode,
                      "note": f"{note}，用 /api/backtest/full/result 查進度"})
 
@@ -6085,12 +6089,17 @@ def api_backtest_config():
     import config as C
     import risk_manager as _rm
     rb = _rm.risk_basis()
+    try:   # ★ 12/05 稽核 NEW-09：組合級回測與正式發訊實際用的是「未平倉風險上限」，不是 15% 組合硬上限
+        open_cap = round(_rm.open_risk_cap() * 100, 2)
+    except Exception:
+        open_cap = None
     # ★ 2026-11-11 LIVE03：單日新增與組合硬上限分開命名；portfolio_risk_pct 原誤用單日 6%，改回真正組合硬上限 15%。
     return jsonify({"initial_balance": C.ACCOUNT_BALANCE_TWD, "risk_per_trade_pct": round(C.MAX_RISK_PER_TRADE * 100, 2),
                     "daily_new_risk_pct": rb["daily_new_pct"], "portfolio_risk_pct": rb["portfolio_hard_cap_pct"],
                     "risk_basis": rb, "commission_rate_pct": round(C.COMMISSION_RATE * 100, 4),
                     "min_commission": C.MIN_COMMISSION, "tax_sell_pct": round(C.TAX_RATE_SELL * 100, 3),
-                    "slippage_pct": round(getattr(C, "SLIPPAGE_RATE", 0) * 100, 3), "default_min_score": 65.0})
+                    "slippage_pct": round(getattr(C, "SLIPPAGE_RATE", 0) * 100, 3), "default_min_score": 65.0,
+                    "open_risk_cap_pct": open_cap})
 
 
 @app.route("/api/backtest/full/result")
@@ -6143,7 +6152,7 @@ def api_backtest_portfolio_run():
     if universe_mode not in ("tw50", "full"):
         return jsonify({"error": "universe 參數必須是 tw50 或 full"}), 400
     threading.Thread(target=_run_portfolio_backtest_bg, args=(min_score, universe_mode), daemon=True).start()
-    note = "TW50（50檔）" if universe_mode == "tw50" else "完整即時掃描池（約1000+檔，明顯較慢）"
+    note = "TW50 成分股" if universe_mode == "tw50" else "完整即時掃描池（約1000+檔，明顯較慢）"
     return jsonify({"status": "started", "min_score": min_score, "universe": universe_mode,
                     "note": f"組合級回測（{note}），背景執行，用 /api/backtest/portfolio/result 查進度"})
 
