@@ -591,7 +591,11 @@ def check_signal(key):
         from data_fetcher import fetch_market_overview
         from risk_manager import get_system_status
         ss = get_system_status(fetch_market_overview())
-        out.append(_c("大盤環境", "ok" if ss.get("can_trade") else "fail", f"{ss.get('env_status') or ''}（環境分 {ss.get('env_score')}）"))
+        from members import _MEMBER_STATUS_TEXT   # 12/05 隱私審查：質檢對會員也看得到，用中性說法；分數缺值顯示 —
+        _st = ss.get("env_status") or ""
+        _sc = ss.get("env_score")
+        out.append(_c("大盤環境", "ok" if ss.get("can_trade") else "fail",
+                      f"{_MEMBER_STATUS_TEXT.get(_st, _st)}（環境分 {'—' if _sc is None else _sc}）"))
     except Exception as e:
         out.append(_c("大盤環境", "unknown", _err_detail("大盤環境", e)))
     # 11 追高等級

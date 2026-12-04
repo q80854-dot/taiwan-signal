@@ -192,7 +192,7 @@ def record(url, ok, ms, code=None, err=None):
         h = _hosts.get(host)
         if h is None:
             h = _hosts[host] = {"ring": deque(maxlen=_RING), "lat": deque(maxlen=_RING),
-                                "lim": deque(maxlen=_RING), "last_ok": None, "last_at": None,
+                                "lim": deque(maxlen=_RING), "inc_ts": deque(maxlen=_RING), "last_fail_at": None, "last_ok": None, "last_at": None,
                                 "last_ms": None, "last_code": None, "last_err": None}
         # 連線健康度：成功或『額度達上限』都算「連得上」（ring=1）；只有真正連不上才記 0。
         h["ring"].append(1 if (ok or limited) else 0)
@@ -209,6 +209,7 @@ def record(url, ok, ms, code=None, err=None):
             h["last_err"] = f"額度/頻率達上限（HTTP {code}），已改用快取降級，非連線中斷"
         else:
             h["last_err"] = (str(err)[:160] if err else (f"HTTP {code}" if code else "連線失敗"))
+            _new_incident(h, now)
 
 
 def mark_bad_content(url, err):
@@ -222,11 +223,31 @@ def mark_bad_content(url, err):
             return
         if h["ring"][-1] == 1 and not (h["lim"] and h["lim"][-1]):
             h["ring"][-1] = 0
+            _new_incident(h, time.time())   # 12/05：也算失敗（可能是新的一次事件）
         h["last_err"] = str(err)[:160]
         h["last_code"] = 200
 
 
-def _state(ring, last_ok, lim=None):
+_INCIDENT_GAP_SEC = 120
+_INCIDENT_WINDOW_SEC = 6 * 3600
+
+
+def _new_incident(h, now):
+    """★ 12/05 Codex 稽核 #11＋二次審查：失敗「事件」在記錄當下判定——同一輪連續失敗（例如期交所網站 CSV 一輪查兩個日期、
+    各逾時一次）算一次；與上次失敗相隔超過 2 分鐘，或中間有成功過，才算新的一次（高頻交錯成功／失敗也會被數到）。"""
+    lf = h.get("last_fail_at")
+    if lf is None or now - lf > _INCIDENT_GAP_SEC or (h.get("last_ok") and h["last_ok"] > lf):
+        h.setdefault("inc_ts", deque(maxlen=_RING)).append(now)
+    h["last_fail_at"] = now
+
+
+def _incidents(inc_ts, now=None) -> int:
+    """最近 6 小時內的失敗事件數（一天只連一次的備援，不會因為昨天、今天各失敗一次就通知）。"""
+    now = time.time() if now is None else now
+    return sum(1 for t in (inc_ts or ()) if now - t <= _INCIDENT_WINDOW_SEC)
+
+
+def _state(ring, last_ok, lim=None, incidents=None):
     n = len(ring)
     if n == 0:
         return "unknown"
@@ -238,8 +259,8 @@ def _state(ring, last_ok, lim=None):
     # 近幾次都是「額度達上限」（連得上、只是沒額度）→ 獨立標記為 limited，而非 down/warn
     if recent_lim and all(x == 1 for x in recent_lim):
         return "limited"
-    if last_ok is None and all(x == 0 for x in ring) and not any(lim):
-        return "down"                                   # 從頭到尾沒成功過（且非額度問題）
+    if last_ok is None and all(x == 0 for x in ring) and not any(lim) and (n >= 2 if incidents is None else incidents >= 2):
+        return "down"                                   # 從頭到尾沒成功過（且非額度問題）；只試過 1 次就失敗先標留意（12/05）
     if all(x == 0 for x in recent) and n >= 3:
         return "down"                                   # 連續（真正）失敗
     if last == 0 or rate < 0.9:
@@ -264,13 +285,16 @@ def snapshot():
     with _LOCK:
         for host, h in _hosts.items():
             ring = h["ring"]
-            st = _state(ring, h["last_ok"], h.get("lim"))
+            inc = _incidents(h.get("inc_ts"), now)
+            st = _state(ring, h["last_ok"], h.get("lim"), inc)
             out.append({
                 "host": host,
                 "name": friendly(host),
                 "state": st,
                 "attempts": len(ring),
                 "success_rate": _pct(ring),
+                "fails": len(ring) - sum(ring),
+                "fail_incidents": inc,
                 "p50_ms": _p50(h["lat"]),
                 "last_ms": h["last_ms"],
                 "last_code": h["last_code"],
@@ -302,6 +326,12 @@ def classify_down(snap=None) -> dict:
 def summary():
     """給 health.py 用的一句話總結。"""
     snap = snapshot()
+    # ★ 12/05 Codex 二次審查：通知統一套用「6 小時內 ≥2 次失敗事件」門檻——重啟後同一輪重試全失敗（只有 1 次事件）
+    # 先不發紅色異常，降為留意再由下面的門檻判斷；下一輪仍失敗就照常告警。面板（snapshot）照實顯示中斷。
+    for r in snap["sources"]:
+        if r["state"] == "down" and (r.get("fail_incidents") or 0) < 2:
+            r["state"] = "warn"
+    snap["counts"] = {k: sum(1 for r in snap["sources"] if r["state"] == k) for k in ("ok", "warn", "down", "limited", "unknown")}
     c = snap["counts"]
     total = sum(c.values())
     if total == 0:
@@ -332,8 +362,17 @@ def summary():
         lims = [r["name"] for r in lim_src][:4]
         return "warn", f"{len(lim_src)} 個來源額度／頻率達上限：{'、'.join(lims)}（連線正常，已改用快取降級；共監測 {total} 個來源）"
     if c["warn"]:
-        warns = [r["name"] for r in snap["sources"] if r["state"] == "warn"][:4]
-        return "warn", f"{c['warn']} 個來源成功率偏低：{'、'.join(warns)}（共監測 {total} 個來源）"
+        # ★ 2026-12-05 使用者回報（01:17 期交所「成功率偏低」）：部署重啟後統計從零開始，開機預抓時期交所網站 CSV（備援）
+        # 逾時 1 次，之後到隔天下午都不會再連它 → 1 次失敗就一直是「留意」並發通知，但資料本身已由 OpenAPI 取得、完全正常。
+        # 只發生過 1 次失敗（同一輪連續失敗算 1 次）的來源不列入留意（面板仍照實顯示）；連續或多次失敗照舊告警。
+        # 資料真的沒拿到時，另有「資料新鮮度」逾時告警把關（freshness.overdue），不靠這裡。
+        warn_rows = [r for r in snap["sources"] if r["state"] == "warn"]
+        real = [r for r in warn_rows if (r.get("fail_incidents") or 0) >= 2]
+        if real:
+            warns = [r["name"] for r in real][:4]
+            return "warn", f"{len(real)} 個來源成功率偏低：{'、'.join(warns)}（共監測 {total} 個來源）"
+        blips = "、".join(r["name"] for r in warn_rows[:4])
+        return "ok", f"{c['ok']}／{total} 個來源連線正常（{blips} 偶發 1 次連線失敗，持續觀察）"
     return "ok", f"{c['ok']}／{total} 個來源連線正常"
 
 

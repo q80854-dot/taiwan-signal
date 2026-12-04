@@ -1,7 +1,16 @@
 """來源連線健檢：可選 AI 報告來源（Gemini/Groq/Anthropic）連線異常不得升級為 fail 紅燈
 （2026-11-05）。關鍵資料來源仍須 fail。對齊『減少噪音、非關鍵功能優雅降級』原則。"""
+import pytest
 import source_health as sh
 
+
+
+@pytest.fixture(autouse=True)
+def _each_failure_is_own_incident(monkeypatch):
+    """12/05：通知門檻改為「6 小時內 ≥2 次失敗事件」，同一輪連續失敗算 1 次。這裡的測試是在模擬「跨多輪持續失敗」，
+    瞬間連續呼叫 record() 會被併成 1 次事件，所以讓每次失敗各算一次事件。"""
+    import source_health as _sh
+    monkeypatch.setattr(_sh, "_INCIDENT_GAP_SEC", -1)
 
 def _reset():
     with sh._LOCK:

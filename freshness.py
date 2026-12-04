@@ -27,7 +27,7 @@ DATASETS = [
     ("inst", "三大法人個股買賣超", "證交所 T86", "16:30"),
     ("taifex", "期交所三大法人期貨／選擇權", "期交所 OpenAPI（網站 CSV 備援）", "15:30"),
     ("margin", "融資餘額", "證交所 MI_MARGN", "21:30"),
-    ("foreign_holding", "外資持股比率", "證交所 MI_QFIIS", "18:00"),
+    ("foreign_holding", "外資持股比率", "證交所 MI_QFIIS", "21:15"),   # 12/05：11/23～12/04 實測 20:45～21:10 才抓到（原 18:00 每天 19:30 誤報落後）
     ("scan", "每日訊號掃描", "本系統（16:30 盤後掃描）", "17:30"),
 ]
 # 註（2026-10-15）：估值(BWIBBU)與月營收不納入此「每日」新鮮度面板——
@@ -120,7 +120,10 @@ def current_dates() -> Dict[str, Optional[str]]:
         import company_info
         ent = company_info._cache.get("qfiis")
         mp = (ent or {}).get("data") or {}
-        out["foreign_holding"] = _iso(next((v.get("date") for v in mp.values() if v.get("date")), None))
+        # ★ 12/05 Codex 稽核 #10：這一項的來源是證交所 MI_QFIIS（上市），只看上市資料的日期；
+        # 原本取合併表第一筆，上市抓失敗、上櫃有新資料時會被誤判為「已更新」。
+        out["foreign_holding"] = _iso(next((v.get("date") for v in mp.values()
+                                            if v.get("date") and v.get("market") == "TSE"), None))
     except Exception:
         out["foreign_holding"] = None
     try:
@@ -162,7 +165,10 @@ _RETRY_COOLDOWN_SEC = 270
 # ★ 2026-12-04：「提早試抓」時間。上表的公布時間是保守值（過了才算落後、才告警）；官方常更早公布
 # （例：12/03 的 T86 在 16:17 已可取得，表列 16:30）。交易日到了這個時間、今天的資料還沒有，就照冷卻間隔先試抓，
 # 抓到就提早更新。只放「指定日期抓、沒公布就回空」的來源，未公布時不會誤存舊資料；也不影響落後告警。
-EARLY_TRY = {"inst": "15:00", "taifex": "14:50"}
+EARLY_TRY = {"inst": "15:00", "taifex": "14:50",
+             # 12/05：外資持股公布時間改 21:15 後，18:00 起仍照冷卻間隔試抓（與原本相同的抓取頻率），早公布就早更新。
+             # 這個來源在當天未公布時回上一個交易日的資料（日期照實標示），不會把舊資料當成今天。
+             "foreign_holding": "18:00"}
 
 
 def early_due(item: Dict, now: datetime, holiday: Callable[[datetime], bool] = _is_holiday) -> bool:
@@ -277,7 +283,11 @@ def job_poll() -> Dict:
         try:
             if want["foreign_holding"]:
                 import company_info
-                company_info._cache.pop("qfiis", None)      # 清掉當日快取，強制重建外資持股比率 map
+                # ★ 12/05 Codex 稽核：原本直接刪掉快取，這次重抓若失敗就連上一份資料都沒有（頁面變空白）。
+                # 改為只讓快取過期：重抓失敗時 company_info._cached 會沿用上一份並標 stale。
+                _e = company_info._cache.get("qfiis")
+                if _e:
+                    _e["at"] = 0
                 company_info.get_foreign_holding("2330")
                 _did("foreign_holding")
         except Exception as e:
