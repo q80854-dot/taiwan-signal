@@ -1484,6 +1484,18 @@ def _card_metrics(code, market):
     return out
 
 
+def warm_watch_ohlcv(limit: int = 80) -> int:
+    """2026-12-04 速度：盤中先替會員自選股（全站去重、最多 limit 檔，依加入人數排序）讀一次日 K，讓自選股卡片
+    打開時命中快取（12/04 實測卡片 6.6 秒）。只在伺服器內部使用，不回傳、不記錄任何人的清單。回傳預熱檔數。"""
+    ensure_tables()
+    with _store()._conn() as conn:
+        rows = conn.execute("SELECT code, MAX(market) AS market, COUNT(DISTINCT sub) AS n FROM member_watch "
+                            "GROUP BY code ORDER BY n DESC, code LIMIT ?", (int(limit),)).fetchall()
+    items = [{"code": r["code"], "market": r["market"]} for r in rows if r["code"]]
+    _attach_card_metrics(items)
+    return len(items)
+
+
 def _attach_card_metrics(rows):
     from concurrent.futures import ThreadPoolExecutor
     def one(r):

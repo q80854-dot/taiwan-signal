@@ -114,3 +114,90 @@ def test_member_instrument_error_fields_are_generic():
 def test_frontend_does_not_read_error_fields():
     # 前端若日後要顯示某個 xxx_error，需改成讀中文欄位，不能依賴例外原文
     assert "_error" not in HTML
+
+
+# ── 12/04 速度：/api/positions 同時進來的請求只算一次、結果共用 15 秒 ──
+def test_positions_computed_once_for_concurrent_and_repeat_requests(monkeypatch):
+    import threading
+    import time as _t
+    import app as app_module
+    calls = []
+
+    def slow_payload():
+        calls.append(1)
+        _t.sleep(0.3)
+        return {"open": [], "closed": [], "account": {}, "account_balance": 1, "max_positions": 5}
+
+    monkeypatch.setattr(app_module, "_positions_payload", slow_payload)
+    app_module._POS_CACHE.update(at=0.0, data=None)
+    c = app_module.app.test_client()
+    out = []
+    ts = [threading.Thread(target=lambda: out.append(c.get("/api/positions").status_code)) for _ in range(4)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert out == [200] * 4 and len(calls) == 1
+    assert c.get("/api/positions").status_code == 200 and len(calls) == 1
+    import protect
+    protect.clear_cache()                                            # 外層 protect 回應快取另計
+    app_module._POS_CACHE["at"] -= app_module._POS_TTL + 1          # 過期後重算
+    c.get("/api/positions")
+    assert len(calls) == 2
+
+
+def test_positions_error_is_not_cached(monkeypatch):
+    import app as app_module
+
+    def boom():
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(app_module, "_positions_payload", boom)
+    app_module._POS_CACHE.update(at=0.0, data=None)
+    r = app_module.app.test_client().get("/api/positions")
+    assert r.status_code == 500 and app_module._POS_CACHE["data"] is None
+
+
+def test_positions_warm_only_in_market_hours(monkeypatch):
+    import app as app_module
+    import realtime
+    calls = []
+    monkeypatch.setattr(app_module, "_positions_payload", lambda: calls.append(1) or {"open": []})
+    app_module._POS_CACHE.update(at=0.0, data=None)
+    monkeypatch.setattr(realtime, "market_open", lambda dt=None: False)
+    app_module.job_positions_warm()
+    assert calls == [] and app_module._POS_CACHE["data"] is None
+    monkeypatch.setattr(realtime, "market_open", lambda dt=None: True)
+    app_module.job_positions_warm()
+    assert calls == [1] and app_module._POS_CACHE["data"] == {"open": []}
+
+    def boom():
+        raise RuntimeError("yahoo down")
+
+    monkeypatch.setattr(app_module, "_positions_payload", boom)
+    app_module.job_positions_warm()                     # 失敗只寫 log，不拋出
+
+
+def test_positions_warm_is_scheduled_quietly():
+    src = (ROOT / "app.py").read_text(encoding="utf-8")
+    assert 'id="positions_warm"' in src and 'minute="*/4"' in src
+    i = src.index("_MISSED_QUIET = {")
+    assert '"positions_warm"' in src[i:i + 400]
+
+
+def test_warm_watch_ohlcv_dedupes_and_caps(monkeypatch):
+    import members as m
+    m.ensure_tables()
+    with m._store()._conn() as conn:
+        for sub, code in (("a", "2330"), ("b", "2330"), ("a", "2317"), ("c", "6505")):
+            conn.execute("INSERT INTO member_watch (sub, grp, code, name, market, added_at) VALUES (?, ?, ?, ?, ?, ?)",
+                         (sub, "預設", code, code, "TWSE", "2026-12-04T00:00:00"))
+    seen = []
+    monkeypatch.setattr(m, "_card_metrics", lambda code, market: seen.append(code) or {})
+    try:
+        assert m.warm_watch_ohlcv(2) == 2
+        assert "2330" in seen                                        # 加入人數最多的優先
+        assert len(seen) == 2 and len(set(seen)) == 2
+    finally:
+        with m._store()._conn() as conn:
+            conn.execute("DELETE FROM member_watch WHERE sub IN ('a','b','c')")
