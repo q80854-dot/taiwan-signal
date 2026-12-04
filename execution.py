@@ -311,6 +311,15 @@ TP_NAME = {"tp1": "停利一", "tp2": "停利二", "tp3": "停利三"}
 TP_NEUTRAL = {"tp1": "目標 1 出場", "tp2": "目標 2 出場", "tp3": "目標 3 出場"}
 
 
+def stop_line_kind(line, entry, direction):
+    """尚未達任何目標時，原始停損線的名稱（第 3 輪獨立覆核 #1；使用者規則：線在成本不利側＝停損、等於成本＝保本）。
+    跌停一價鎖死等跳空使成交成本落在原停損的另一側時，原停損線其實在成本有利一側 → 中性「出場線」，不叫停損。
+    資料不足（無成本或方向）→ 維持「停損」（這條線本來就是停損線）。"""
+    if favorable(line, entry, _OPP.get(direction)) is True or favorable(line, entry, direction) is None:
+        return "停損"
+    return "出場線" if favorable(line, entry, direction) is True else "保本"
+
+
 def tp_leg_name(stage, price=None, entry=None, direction=None):
     """目標腿名稱：成交價確定在成本有利一側＝停利一／二／三；等於成本、不利一側（跳空進場）或資料不足＝目標 N 出場。
     （Codex 網站出場線 r3 #4：資料不足時不推定為停利。正式結算與持倉頁都會傳入成本與方向。）"""
@@ -354,7 +363,16 @@ def leg_labels(legs, entry=None, sl=None, tp1=None, direction=None) -> str:
                         else "保本出場（出場線已移至成本價）")
                 trig = entry
             else:
-                name, trig = "停損", sl
+                # 第 3 輪獨立覆核 #1：進場價跳空到原停損的另一側（例如跌停鎖死進場）後在停損價成交＝獲利，不得叫停損。
+                # 依實際成交價：嚴格虧損一側或資料不足＝停損；等於成本或有利一側＝中性「觸及出場線」。
+                ref = fill if fill is not None else sl
+                if favorable(ref, entry, _OPP.get(direction)) is True or favorable(ref, entry, direction) is None:
+                    name = "停損"
+                elif favorable(ref, entry, direction) is True:
+                    name = "觸及出場線（成交於成本有利一側）"
+                else:
+                    name = "觸及出場線（成交於成本價）"
+                trig = sl
             px, tp = _px(l.get("price")), _px(trig)
             if px and tp and px != tp:
                 name += f"（觸發 {tp}，實際成交 {px}）"

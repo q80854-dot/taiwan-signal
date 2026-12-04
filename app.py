@@ -1719,7 +1719,7 @@ def _position_view(r):
         #   （當棒才移的線次日起適用）；報價日在其後 → 目前的線；日期不明 → 不判即時穿越。
         # stop 欄位仍是原始停損（風險金額、進度尺沿用）；exit_line／exit_kind 是目前應掛的出場線。
         from scanner import TWScanEngine as _SE
-        from execution import StagedPosition, leg_labels, bar_ok, favorable, tp_leg_name
+        from execution import StagedPosition, leg_labels, bar_ok, favorable, tp_leg_name, stop_line_kind
         si = _SE._settlement_inputs(r, data, gen)
         bars, scale = si["bars"], (si.get("scale") or 1.0)
         out["entry_signal"] = entry                     # 訊號建議進場價
@@ -1783,7 +1783,7 @@ def _position_view(r):
                 elif pos.done["tp1"]:
                     kind = "保本"
                 else:
-                    kind = "停損"
+                    kind = stop_line_kind(line, entry, r.get("direction"))   # 第 3 輪覆核 #1：原停損在成本有利側 → 出場線
                 out["exit_line"], out["exit_kind"] = round(line, 2), kind
                 if prov_bar is not None:
                     eff = line                          # 盤中末棒：前一根收盤後的線已生效
@@ -1807,7 +1807,8 @@ def _position_view(r):
                         if crossed:
                             out["breach_pct"] = round(abs(probe - eff) / eff * 100, 2)
                             out["breach_line"] = round(eff, 2)   # 實際判斷用的線（可能不是下一日的 exit_line）
-                            out["breach_kind"] = ("停損" if eff == sl else "保本" if eff == entry
+                            out["breach_kind"] = (stop_line_kind(eff, entry, r.get("direction")) if eff == sl
+                                                  else "保本" if eff == entry
                                                   else ("移動停利" if favorable(eff, entry, r.get("direction")) else "出場線"))
                             if prov_bar is None and locked_on and locked_on == qd == last_fed:
                                 out["locked"] = True    # 報價當日（已收盤）一價鎖死、確定無法成交：出場順延到可成交的 K 棒

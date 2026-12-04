@@ -121,3 +121,47 @@ def test_r2_old_breakeven_text_with_gap_fill_is_neutral():
     assert "保本" not in ex.relabel_exit_text("X 停利一＋保本出場（出場線已移至成本價）（觸發 100，實際成交 95）", body)
     assert ex.relabel_exit_text("X 停利一＋觸及保本停損（停損已移至成本價）（成交 100）") == \
         "X 目標 1 出場＋保本出場（出場線已移至成本價）（成交 100）"
+
+
+# ── 2026-12-04 第 3 輪獨立覆核（5a54989）：跳空進場到原停損另一側後在停損價成交＝獲利，不得叫停損 ──
+
+def test_r3_long_limit_down_entry_then_stop_fill_is_not_stop_loss():
+    """做多：訊號收盤 105、停損 100；隔日跌停鎖死 94.5 進場（成本低於停損），之後在 100 成交＝獲利。"""
+    lab = ex.leg_labels([{"stage": "stop", "price": 100}], entry=94.5, sl=100, tp1=110, direction="buy")
+    assert "停損" not in lab and lab == "觸及出場線（成交於成本有利一側）（成交 100）"
+    # 成交剛好在成本價 → 中性，不叫停損
+    assert ex.leg_labels([{"stage": "stop", "price": 94.5}], entry=94.5, sl=100, direction="buy") ==         "觸及出場線（成交於成本價）（觸發 100，實際成交 94.5）"
+    assert ex.stop_line_kind(100, 94.5, "buy") == "出場線"
+    assert ex.stop_line_kind(95, 100, "buy") == "停損" and ex.stop_line_kind(100, 100, "buy") == "保本"
+    assert ex.stop_line_kind(95, None, "buy") == "停損"                       # 資料不足 → 維持停損
+
+
+def test_r3_short_mirror_and_normal_stop_unchanged():
+    legs = [{"stage": "stop", "price": 110}]
+    lab = ex.leg_labels(legs, entry=115.5, sl=110, tp1=100, direction="sell")
+    assert "停損" not in lab and lab.startswith("觸及出場線（成交於成本有利一側）")
+    assert ex.stop_line_kind(110, 115.5, "sell") == "出場線"
+    # 一般情況（停損在成本不利側、虧損成交）仍叫停損
+    assert ex.leg_labels([{"stage": "stop", "price": 95}], entry=100, sl=95, direction="buy") == "停損（成交 95）"
+    assert ex.leg_labels([{"stage": "stop", "price": 106}], entry=100, sl=105, direction="sell") == \
+        "停損（觸發 105，實際成交 106）"
+
+
+def test_r3_position_view_kind_for_stop_on_favorable_side(monkeypatch):
+    """持倉頁：原停損線在成本有利一側 → exit_kind／breach_kind 為「出場線」，不叫停損。"""
+    import app as app_module
+    rows = [("2026-10-01", 105, 105, 105, 105), ("2026-10-02", 94.5, 94.5, 94.5, 94.5),
+            ("2026-10-05", 101, 103, 100.5, 102)]
+    data = {"dates": [b[0] for b in rows], "opens": [b[1] for b in rows], "highs": [b[2] for b in rows],
+            "lows": [b[3] for b in rows], "closes": [b[4] for b in rows], "current_price": 102, "last_bar_final": 1}
+    monkeypatch.setattr(app_module, "_bars_since", lambda ticker, gen: (data, list(range(1, len(rows)))))
+    row = {"id": 1, "ticker": "X.TW", "code": "0001", "name": "測試", "direction": "buy", "entry_price": 105,
+           "current_price": 105, "stop_loss": 100, "tp1": 110, "tp2": 115, "tp3": 120, "suggested_shares": 3000,
+           "expire_days": 60, "generated_at": "2026-10-01T08:30:00+00:00", "result": "pending", "status": "active"}
+    out = app_module._position_view(row)
+    assert out.get("entry") == 94.5, out.get("entry")
+    assert out["exit_kind"] == "出場線" and out["exit_line"] == 100
+
+
+def test_r3_shadow_recent_table_neutral():
+    assert "tp1:'停利1'" not in SRC and "停損觸發（淨獲利）" in SRC
