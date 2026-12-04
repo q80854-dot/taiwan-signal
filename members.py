@@ -444,6 +444,10 @@ def check_member_alerts() -> int:
         price = q.get("price")
         if not price:
             continue
+        # 2026-12-04 Codex 審查：開盤前 MIS 可能仍回上一交易日的成交價（date＝前一日）。
+        # 只用「今天」的成交價判斷到價，否則會用上一交易日的舊價發今天的通知、並把當天額度用掉。
+        if q.get("date") != today:
+            continue
         try:
             fired = json.loads(r["fired"]) if r.get("fired") else {}
         except Exception:

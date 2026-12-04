@@ -25,3 +25,11 @@ def test_scanner_and_engine_do_not_assume_neutral():
     assert 'market.get("sentiment_score", 50)' not in app
     html = open("templates/dashboard.html", encoding="utf-8").read()
     assert "sentiment_score??50" not in html and "以中性計" not in html
+
+
+def test_nan_and_inf_inputs_count_as_missing():
+    """2026-12-04 Codex 審查：上游給 NaN／無限大時不可被當成數字算進情緒分數。"""
+    from data_fetcher import sentiment_from_inputs
+    r = sentiment_from_inputs({"chg": 0.5}, {"price": 15.0}, {"net_buy_twd": float("nan")}, {"chg_pct": float("inf")})
+    assert r["sentiment_score"] is None
+    assert len(r["sentiment_missing"]) == 2

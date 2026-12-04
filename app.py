@@ -4782,9 +4782,16 @@ def api_taifex():
     try:
         import taifex
         from state_store import store
-        return jsonify(taifex.summary(store))
+        out = taifex.summary(store)
+        # 2026-12-04 Codex 審查：原始抓取錯誤（含上游回應類型與開頭）只給站主；會員只知道「部分資料暫時抓不到」
+        if isinstance(out, dict) and out.get("errors") and not _viewer_is_owner():
+            out = dict(out)
+            out["errors"] = []
+            out["partial"] = True
+        return jsonify(out)
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        logger.warning(f"/api/taifex 失敗：{e}")
+        return jsonify({"error": "期交所資料暫時無法取得，稍後會自動重試"}), 500
 
 
 _MEMBER_FM_CODES_PER_HOUR = 15          # 每位會員每小時可觸發 FinMind 新查詢的「不同個股」數；同一檔重看不計

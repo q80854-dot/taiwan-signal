@@ -2324,7 +2324,11 @@ def fetch_market_overview() -> Dict:
 
 
 def _num_or_none(v):
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    # 2026-12-04 Codex 審查：NaN／無限大也算缺值（STRAT-1203-SENTIMENT：缺值不補中性，不能讓 NaN 混進分數）
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        f = float(v)
+        return f if f == f and f not in (float("inf"), float("-inf")) else None
+    return None
 
 
 def sentiment_from_inputs(twii: Dict, vix: Dict, foreign: Dict, margin: Dict) -> Dict:
