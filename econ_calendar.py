@@ -19,6 +19,7 @@
 整體記憶體快取 1 小時，另由排程預熱，首頁讀到的是快取。
 """
 import os
+import threading
 import time
 import logging
 from datetime import datetime, timedelta, timezone
@@ -81,6 +82,11 @@ def _et_release(date_str: str, hh: int, mm: int):
 _cache = {}
 _TTL = 3600
 _FAIL_TTL = 120
+# 2026-12-05：快取剛過期時先回上一份成功資料、背景更新（最多再沿用這麼久；超過就當場重抓）。
+# 原本過期後由下一位使用者的請求當場重抓 FMP＋FRED（3～5 秒）；美國數據公布時段快取只有 90 秒，
+# 晚上 21:25～23:45 幾乎每次開首頁都要等。
+_SWR_GRACE = 600
+_fetch_lock = threading.Lock()
 
 # FMP 已於 2024–2025 將 API 遷移到 /stable；新申請的金鑰打舊 /api/v3 會回 403「Legacy Endpoint」，
 # 故採官方現行端點。參數（from/to/apikey）與回傳欄位（date/country/event/previous/estimate/actual/impact）
@@ -353,20 +359,67 @@ def _fred_is_current(release_date: str, obs0_date: str, obs1_date: str) -> bool:
     return gap <= period * 1.6                         # 約 1.6 個週期內＝本期；更舊代表 FRED 尚未更新
 
 
+def _cache_age_ok():
+    """回傳 (快取內容, 是否仍在有效期內)；沒有快取回 (None, False)。"""
+    c = _cache.get("econ")
+    if not c:
+        return None, False
+    # 成功結果快取 1 小時；但在美國數據公布密集時段（_hot_window）縮短為 90 秒，讓公布當下
+    # 的錯值/初值能在 1–2 分鐘內被校正，而非被 1 小時快取鎖住（過去「過一段時間才恢復正確」之因）。
+    # 來源全部失敗（no_source）只快取 2 分鐘，避免一次逾時就整小時沒資料。
+    ok = c[1].get("status") == "ok"
+    ttl = (90 if _hot_window() else _TTL) if ok else _FAIL_TTL
+    return c, time.time() - c[0] < ttl
+
+
+def _refresh_in_background(days_back: int, days_ahead: int):
+    """背景重抓一次；已有一次在抓（含排程預熱）就不再開。"""
+    if not _fetch_lock.acquire(blocking=False):
+        return
+
+    def run():
+        try:
+            if not _cache_age_ok()[1]:               # 等到鎖之前別人已抓好就不再抓
+                _fetch_fresh(days_back, days_ahead)
+        except Exception as e:
+            logger.warning(f"econ_calendar 背景更新失敗：{e}")
+        finally:
+            _fetch_lock.release()
+
+    try:
+        threading.Thread(target=run, name="econ-refresh", daemon=True).start()
+    except Exception:
+        _fetch_lock.release()
+
+
 def fetch_economic_calendar(days_back: int = 1, days_ahead: int = 14, force: bool = False) -> dict:
     """彙整未來美國財經事件。回傳 {events, status, sources, window, at}。
     events 每筆：{dt(UTC iso), date, time, weekday, event, zh, importance(高/中/低),
     prev, estimate, actual, unit, source}。prev/actual 可由 FRED 官方資料庫免費補上（帶 unit 單位），
-    estimate（市場共識）無免費來源恆為 None。"""
+    estimate（市場共識）無免費來源恆為 None。
+    2026-12-05：同時進來的請求只抓一次；非公布時段成功資料剛過期（_SWR_GRACE 內）先回上一份、背景更新。"""
     if not force:
-        c = _cache.get("econ")
-        # 成功結果快取 1 小時；但在美國數據公布密集時段（_hot_window）縮短為 90 秒，讓公布當下
-        # 的錯值/初值能在 1–2 分鐘內被校正，而非被 1 小時快取鎖住（過去「過一段時間才恢復正確」之因）。
-        # 來源全部失敗（no_source）只快取 2 分鐘，避免一次逾時就整小時沒資料。
-        ok_ttl = 90 if _hot_window() else _TTL
-        if c and time.time() - c[0] < (ok_ttl if c[1].get("status") == "ok" else _FAIL_TTL):
+        c, fresh = _cache_age_ok()
+        if fresh:
             return c[1]
+        # 美國數據公布時段（_hot_window）不先回舊資料：公布值與初值校正正在變動，寧可當場抓（同時只抓一次）
+        if (c and c[1].get("status") == "ok" and (days_back, days_ahead) == (1, 14) and not _hot_window()
+                and time.time() - c[0] < _TTL + _SWR_GRACE):
+            _refresh_in_background(days_back, days_ahead)
+            return c[1]
+    got = _fetch_lock.acquire(timeout=45)            # 最多等 45 秒（與 data_fetcher._sf_hold 同）；逾時就自己抓，不回舊資料
+    try:
+        if not force:
+            c, fresh = _cache_age_ok()               # 等鎖期間別人已抓好 → 直接用
+            if fresh:
+                return c[1]
+        return _fetch_fresh(days_back, days_ahead)
+    finally:
+        if got:
+            _fetch_lock.release()
 
+
+def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
     now_utc = datetime.now(_UTC)
     frm = (now_utc - timedelta(days=days_back)).strftime("%Y-%m-%d")
     to = (now_utc + timedelta(days=days_ahead)).strftime("%Y-%m-%d")

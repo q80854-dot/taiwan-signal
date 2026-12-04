@@ -39,6 +39,12 @@ def _reset_twse_www_cooldown():
         pass
     # FinMind 的暫停／額度／快取也是模組層狀態（2026-12-01 起多個證交所來源失敗時會改問 FinMind）。
     # 不歸零的話，某個測試觸發的「暫停 5 分鐘」會讓後面測試有時打、有時不打 FinMind，結果隨執行順序變動。
+    try:                                          # 2026-12-05：加權指數已結束月份的逐月快取（12 小時）
+        import data_fetcher as _dfm
+        for _k in [k for k in list(_dfm._cache) if str(k).startswith("twse_idx_m_")]:
+            _dfm._cache.pop(_k, None)
+    except Exception:
+        pass
     try:
         import finmind_data
         finmind_data._blocked_until = 0.0

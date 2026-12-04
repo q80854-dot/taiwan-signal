@@ -866,6 +866,38 @@ def job_positions_warm():
         logger.warning(f"job_positions_warm watchlist: {e}")
 
 
+def job_watch_ohlcv_warm_offhours():
+    """2026-12-05 速度：收盤後與週末，日 K 快取 1 小時過期，之後第一位打開自選股卡片的會員要等 Yahoo
+    逐檔補資料（12/04 晚間實測 5～15 秒）。盤中由 positions_warm 處理；這裡在其他時段每 20 分鐘跑一次，
+    已存放超過 30 分鐘的先換新（快取 1 小時，換新永遠早於過期）。掃描進行中不跑（不和掃描搶 Yahoo）；
+    週末與休市日日 K 不會變，只補已過期的、不提前換新（減少 Yahoo 請求）。"""
+    now = datetime.now(TZ_TAIPEI)
+    try:
+        import realtime
+        if realtime.market_open():
+            return
+    except Exception:
+        pass
+    try:
+        from scanner import scanner
+        if scanner.is_scanning:
+            return
+    except Exception:
+        pass
+    m = now.hour * 60 + now.minute
+    if any(s <= m < s + 15 for s in (8 * 60 + 20, 16 * 60 + 30, 18 * 60 + 30)):   # 掃描剛開始、旗標還沒立起的備援
+        return
+    try:
+        from data_fetcher import get_market_session
+        closed_day = get_market_session().get("session") in ("holiday", "weekend")
+    except Exception:
+        closed_day = now.weekday() >= 5
+    try:
+        members.warm_watch_ohlcv(80, refresh_older_than=0 if closed_day else 1800)
+    except Exception as e:
+        logger.warning(f"job_watch_ohlcv_warm_offhours: {e}")
+
+
 # 2026-12-04：12/1 的每月備份寄 Gmail 時在傳送途中被斷線（Server not connected）——未壓縮的 CSV 約 18～26MB，
 # 附件 base64 後超過 Gmail 單封約 25MB 上限；系統改送 Telegram 後就記為本月完成，沒有告知站主、也不再補寄 Gmail。
 # 改為：附件一律壓成 zip（CSV 數字為主、空欄多，約剩 1/8）；壓縮後仍超過上限就不寄並告警；
@@ -1615,7 +1647,7 @@ def _on_job_error(event):
 
 
 # 每分鐘／每幾分鐘的暖快取工作漏一次下一輪就補上，不需要通知站主
-_MISSED_QUIET = {"intraday_check", "heartbeat", "market_overview_warm", "world_warm", "warm_instrument", "econ_warm", "positions_warm",
+_MISSED_QUIET = {"intraday_check", "heartbeat", "market_overview_warm", "world_warm", "warm_instrument", "econ_warm", "positions_warm", "watch_ohlcv_warm",
                  # 高頻、下一輪就會再跑，且另有資料落後／MIS 不足告警把關的工作：漏一輪不通知（避免主機忙時洗版）
                  "scheduler_tick", "intraday_snapshot", "final_bars", "freshness_poll", "freshness_poll_offhours",
                  "typhoon_watch", "news_watch", "revenue_watch"}
@@ -1830,6 +1862,7 @@ def setup_scheduler():
     scheduler.add_job(lambda: job_shadow_resolve("盤後獨立結算"), CronTrigger(hour=17, minute=25, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="shadow_resolve_daily", replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     scheduler.add_job(job_warm_instrument, "interval", minutes=20, id="warm_instrument", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_positions_warm, CronTrigger(hour="9-13", minute="*/4", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="positions_warm", replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(job_watch_ohlcv_warm_offhours, CronTrigger(hour="7-21", minute="5,25,45", timezone=TZ_TAIPEI), id="watch_ohlcv_warm", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_refresh_universe_if_stale, CronTrigger(hour="15-21", minute=35, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="refresh_universe_stale", replace_existing=True, max_instances=1, coalesce=True)
     # 2026-10-08：各資料是否已更新到應有日期，沒到就只重抓那一種（freshness.py）。
     # 原本只跑 14:00–22:00，過 22:00 就停到隔天早上——證交所 STOCK_DAY_ALL（上市日行情）與期交所三大法人

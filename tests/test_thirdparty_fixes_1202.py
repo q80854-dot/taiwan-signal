@@ -225,7 +225,7 @@ def test_search_enter_ignores_stale_rows():
 def test_index_history_month_gap_refilled_and_marked(monkeypatch):
     import data_fetcher as df
     monkeypatch.setattr(df.time, "sleep", lambda *_: None)
-    df._cache.pop("twse_index_ohlc_3", None)
+    [df._cache.pop(k, None) for k in list(df._cache) if str(k).startswith("twse_index_ohlc_3_")]
     now = df.datetime.now(df.timezone.utc) + df.timedelta(hours=8)
     yms = []
     y, m = now.year, now.month
@@ -239,10 +239,12 @@ def test_index_history_month_gap_refilled_and_marked(monkeypatch):
     monkeypatch.setattr(df, "_twse_index_month", lambda ym: full[ym])            # 補抓成功
     pts = df.twse_index_history(3)
     assert any(p[0].startswith(f"{missing[:4]}-{missing[4:]}") for p in pts) and df.INDEX_HISTORY_MISSING[3] == []
-    df._cache.pop("twse_index_ohlc_3", None)
+    [df._cache.pop(k, None) for k in list(df._cache) if str(k).startswith("twse_index_ohlc_3_")]
+    for k in [k for k in list(df._cache) if str(k).startswith("twse_idx_m_")]:    # 12/05 起已結束月份另有逐月快取
+        df._cache.pop(k, None)
     monkeypatch.setattr(df, "_twse_index_month", lambda ym: {})                  # 補抓失敗 → 註明，不長快取
     pts = df.twse_index_history(3)
     assert missing in df.INDEX_HISTORY_MISSING[3]
-    df._cache.pop("twse_index_ohlc_3", None)
+    [df._cache.pop(k, None) for k in list(df._cache) if str(k).startswith("twse_index_ohlc_3_")]
     s = _dash()
     assert "if(gap>20)_segs.push([i])" in s and "官方資料暫時查不到" in s and "區間內缺月圖上斷開不補值" in s   # 第 8 輪起：區間內有缺月才說圖上斷開

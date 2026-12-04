@@ -1484,14 +1484,39 @@ def _card_metrics(code, market):
     return out
 
 
-def warm_watch_ohlcv(limit: int = 80) -> int:
+def warm_watch_ohlcv(limit: int = 80, refresh_older_than: float = 0) -> int:
     """2026-12-04 速度：盤中先替會員自選股（全站去重、最多 limit 檔，依加入人數排序）讀一次日 K，讓自選股卡片
-    打開時命中快取（12/04 實測卡片 6.6 秒）。只在伺服器內部使用，不回傳、不記錄任何人的清單。回傳預熱檔數。"""
+    打開時命中快取（12/04 實測卡片 6.6 秒）。只在伺服器內部使用，不回傳、不記錄任何人的清單。回傳預熱檔數。
+    refresh_older_than>0（2026-12-05 收盤後預熱用）：記憶體快取已存放超過這麼多秒的先丟掉重抓，
+    讓快取在過期前就換新，會員不會碰到剛過期的那一段。"""
     ensure_tables()
     with _store()._conn() as conn:
         rows = conn.execute("SELECT code, MAX(market) AS market, COUNT(DISTINCT sub) AS n FROM member_watch "
                             "GROUP BY code ORDER BY n DESC, code LIMIT ?", (int(limit),)).fetchall()
     items = [{"code": r["code"], "market": r["market"]} for r in rows if r["code"]]
+    if refresh_older_than > 0:
+        # 先抓好新的再替換（不先刪）：抓的期間會員仍讀得到還在有效期內的舊快取；抓失敗就保留原本的
+        import data_fetcher as _df
+        from concurrent.futures import ThreadPoolExecutor
+        now = time.time()
+        old = []
+        for it in items:
+            t = it["code"] + (".TWO" if str(it.get("market") or "").upper() in ("OTC", "TPEX", "TWO") else ".TW")
+            e = _df._cache.get(f"ohlcv_{t}_daily")
+            if isinstance(e, dict) and now - (e.get("ts") or 0) > refresh_older_than:
+                old.append(t)
+
+        def renew(t):
+            try:
+                res = _df._fetch_ohlcv_incremental(t, "daily")
+                if res:
+                    _df._cache_set(f"ohlcv_{t}_daily", res)
+            except Exception as e:
+                logger.warning(f"warm_watch_ohlcv renew {t}: {e}")
+
+        if old:
+            with ThreadPoolExecutor(max_workers=4) as ex:
+                list(ex.map(renew, old))
     _attach_card_metrics(items)
     return len(items)
 

@@ -223,7 +223,7 @@ def _cache_clear_all():
     """在每次全市場掃描開始前呼叫，避免記憶體內快取跨多次掃描無限累積。"""
     n = len(_cache)
     # 首頁加權指數走勢（純顯示、逐月抓最多 24 個請求）不參與掃描，保留下來，免得每次掃描開始後首頁冷抓十幾秒
-    keep = {k: v for k, v in list(_cache.items()) if str(k).startswith("twse_index_ohlc_")}
+    keep = {k: v for k, v in list(_cache.items()) if str(k).startswith(("twse_index_ohlc_", "twse_idx_m_"))}
     _cache.clear()
     _cache.update(keep)
     # ★ 新增：2026-09-18——單獨清空 _cache 字典本身省下的記憶體有限（字典
@@ -382,7 +382,7 @@ def twse_index_history(months: int = 12) -> list:
     每日開高低收，回傳 [(YYYY-MM-DD, open, high, low, close), ...] 由舊到新；30 分鐘快取，失敗回 []（不快取空值）。
     2026-10-28：加入開高低，供總覽頁加權指數卡畫日 K。"""
     months = index_months_bucket(months)
-    ck = f"twse_index_ohlc_{months}"
+    ck = f"twse_index_ohlc_{months}_{_index_recent_yms(1)[0]}"     # 2026-12-05：鍵含本月，跨月後不沿用上個月的區間
     if c := _cache_get(ck, 1800):
         return c
     with _sf_hold(ck):      # 同一個月數同時只抓一次（逐月抓、最多 24 個請求）
@@ -391,8 +391,35 @@ def twse_index_history(months: int = 12) -> list:
         return _twse_index_history_build(months, ck)
 
 
+_INDEX_MONTH_TTL = 12 * 3600
+
+
+def _index_recent_yms(months: int) -> list:
+    """最近 months 個月的 YYYYMM（台北時間，新到舊；第一個是本月）。"""
+    now = datetime.now(timezone.utc) + timedelta(hours=8)
+    y, m = now.year, now.month
+    out = []
+    for _ in range(months):
+        out.append(f"{y:04d}{m:02d}")
+        m -= 1
+        if m == 0:
+            m = 12; y -= 1
+    return out
+
+
 def _twse_index_history_build(months: int, ck: str) -> list:
-    pts = _twse_index_daily_ohlc(months, pause=0.25)
+    # ★ 2026-12-05（速度）：原本每 30 分鐘快取過期後，第一位使用者要等逐月抓 14 個月（每月一次官方請求，
+    # 正式站實測 7～13 秒）。已結束的月份官方數字不會再變，逐月另存 12 小時；過去月份都有存時只重抓本月。
+    yms = _index_recent_yms(months)
+    past = {ym: _cache_get(f"twse_idx_m_{ym}", _INDEX_MONTH_TTL) for ym in yms[1:]}
+    if all(past.values()):
+        have = {}
+        for got in past.values():
+            have.update(got)
+        have.update(_twse_index_month(yms[0]))
+        pts = [(k, *have[k]) for k in sorted(have)]
+    else:
+        pts = _twse_index_daily_ohlc(months, pause=0.25)
     # ★ 2026-12-02（第三方複測：一年走勢少了整個 4 月，03/30 直接接 05/04）：逐月抓取某月失敗會被默默跳過。
     # 只在「顯示用」這條路徑補抓缺的月份（大盤多空判斷用的 _twse_index_daily_ohlc 不動，避免改變策略輸入）；
     # 補不到的月份記在 INDEX_HISTORY_MISSING，前端據此斷線並註明，且不做長快取。
@@ -411,6 +438,15 @@ def _twse_index_history_build(months: int, ck: str) -> list:
     INDEX_HISTORY_MISSING[months] = sorted(missing)
     if not pts:
         return []
+    by_month = {}
+    for d, o, h, l, c in pts:
+        by_month.setdefault(d[:7].replace("-", ""), {})[d] = (o, h, l, c)
+    _day = (datetime.now(timezone.utc) + timedelta(hours=8)).day
+    for i, ym in enumerate(yms[1:], start=1):  # 只存已結束且抓到的月份；本月與缺月不存
+        if i == 1 and _day < 2:                # 上個月剛結束（每月 1 日）：官方最後一天可能還沒進來，先不存
+            continue
+        if ym in by_month and ym not in missing and not past.get(ym):
+            _cache_set(f"twse_idx_m_{ym}", by_month[ym])
     if missing:
         _cache[ck] = {"data": pts, "ts": time.time() - 1800 + 120}     # 有缺月：只快取 2 分鐘，很快再補一次
         return pts
