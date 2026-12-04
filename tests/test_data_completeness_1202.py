@@ -153,10 +153,11 @@ def test_fm_get_non_json_200_is_failure_not_empty(monkeypatch):
     r = fm.research_call(fm.fm_get, "TaiwanStockNews", "9998", "2026-12-01", force=True)
     assert r["ok"] is False and r["rows"] == []
     assert ("TaiwanStockNews", "9998", "2026-12-01", None) not in fm._cache
-    # 選股掃描等非研究呼叫：維持改版前的行為（不改變策略輸入；Codex 第 2 輪）
+    # 選股掃描等非研究呼叫：12/05 站主核准（Codex 抓資料稽核 #7）後也當失敗——
+    # 與 HTTP 500、額度保護等其他失敗走同一條 fallback（有舊表回舊表並標 stale，沒有就 ok=False），不快取維護頁
     r2 = fm.fm_get("TaiwanStockNews", "9998", "2026-12-01", force=True)
-    assert r2["ok"] is True and r2["rows"] == []
-    fm._cache.pop(("TaiwanStockNews", "9998", "2026-12-01", None), None)
+    assert r2["ok"] is False and r2["rows"] == [] and "格式不符" in r2["error"]
+    assert ("TaiwanStockNews", "9998", "2026-12-01", None) not in fm._cache
 
 
 def test_research_reserve_checked_atomically(monkeypatch):

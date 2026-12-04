@@ -724,6 +724,9 @@ INDUSTRY_CODE_MAP = {
     "99": "未分類",
 }
 
+_SECTOR_FAILED: set = set()   # 12/05：最近一次 _fetch_sector_info 抓失敗的市場（"TSE"／"OTC"），供下載流程沿用上一份分類
+
+
 def _fetch_sector_info() -> Dict[str, str]:
     # ★ 修正：2026-08-30——這個函式原本非 200、或任何例外，一律安靜回傳 {}，
     #   完全沒有 log。這個函式的結果會被 build_universe() 拿去給每一檔股票標
@@ -731,12 +734,15 @@ def _fetch_sector_info() -> Dict[str, str]:
     #   scanner.py 的同產業去重邏輯下有嚴重的下游影響（見 scanner.py 的修正
     #   說明：所有股票落在同一個 sector，會讓當天訊號被去重到只剩 1 檔），
     #   所以這裡的失敗一定要留下 log，不能是黑盒子。
+    # ★ 12/05（Codex 抓資料稽核 #1，站主 12/05 核准依建議進行）：上市失敗原本直接 return，連獨立的上櫃分類都沒抓。
+    #   改為上市、上櫃各自抓、各自記失敗（_SECTOR_FAILED），由下載流程把失敗市場補回上一份官方分類。
+    _SECTOR_FAILED.clear()
+    result = {}
     try:
         r = requests.get(TWSE_INFO_URL, headers=HEADERS, timeout=15)
         if r.status_code != 200:
             logger.warning(f"_fetch_sector_info: HTTP {r.status_code} - {r.text[:200]}")
-            return {}
-        result = {}
+            raise RuntimeError(f"TWSE HTTP {r.status_code}")
         unmapped_codes = set()
         for i in r.json():
             code = str(i.get("公司代號","")).strip()
@@ -755,14 +761,19 @@ def _fetch_sector_info() -> Dict[str, str]:
             logger.warning(f"_fetch_sector_info: 有 {len(unmapped_codes)} 個產業代碼不在對照表裡（INDUSTRY_CODE_MAP 需要補上）: {sorted(unmapped_codes)}")
         if not result:
             logger.warning("_fetch_sector_info: HTTP 200 但沒有解析出任何一筆產業分類資料")
+            _SECTOR_FAILED.add("TSE")
+    except Exception as e:
+        logger.warning(f"_fetch_sector_info: {e}")
+        _SECTOR_FAILED.add("TSE")
+    if True:
         # 2026-10-06：補上櫃產業。原本上櫃一律「其他」（1300 多檔），讓產業排行失真。
         # 櫃買中心「上櫃公司基本資料」同樣有兩碼產業代碼；欄位名稱用關鍵字比對，
         # 抓不到就留下實際欄位名的 log，不讓它安靜失敗。
+        n0 = len(result)
         try:
             r2 = requests.get(TPEX_INFO_URL, headers=HEADERS, timeout=20)
             if r2.status_code == 200:
                 rows = r2.json()
-                n0 = len(result)
                 if rows:
                     keys = list(rows[0].keys())
                     kc = next((k for k in keys if "CompanyCode" in k or "公司代號" in k or k.lower().endswith("code") and "Industry" not in k), None)
@@ -787,10 +798,42 @@ def _fetch_sector_info() -> Dict[str, str]:
                 logger.warning(f"_fetch_sector_info(TPEx): HTTP {r2.status_code}")
         except Exception as e:
             logger.warning(f"_fetch_sector_info(TPEx): {e}")
+            _SECTOR_FAILED.add("OTC")                # 解析到一半出錯：已取得的照用，缺的由上一份補（Codex 12/05）
+        if len(result) == n0:
+            _SECTOR_FAILED.add("OTC")
         return result
-    except Exception as e:
-        logger.warning(f"_fetch_sector_info: {e}")
-        return {}
+
+
+def _fill_failed_sectors(sector_map: Dict[str, str], all_stocks, failed) -> list:
+    """12/05：產業分類抓失敗的市場，用上一份官方分類補回（記憶體→硬碟→資料庫），不把整個市場標成「其他」。
+    只補失敗市場、且這次沒拿到分類的代號；成功市場一律用新資料。回傳實際有補的市場。"""
+    if not failed:
+        return []
+    need = [st for st in all_stocks if st.get("market") in failed and st.get("code") not in sector_map]
+    used = set()
+    # 依序找記憶體→硬碟→資料庫，每一層只補前面還沒補到的代號（某一層可能只有另一個市場的分類）
+    for src in (lambda: _raw_mem_cache, _read_raw_from_disk, _load_raw_from_db):
+        if not need:
+            break
+        try:
+            p = src()
+            prev = p.get("sector_map") if isinstance(p, dict) else None
+        except Exception:
+            prev = None
+        if not isinstance(prev, dict) or not prev:
+            continue
+        rest = []
+        for st in need:
+            v = prev.get(st["code"])
+            if isinstance(v, str) and v:
+                sector_map[st["code"]] = v
+                used.add(st["market"])
+            else:
+                rest.append(st)
+        need = rest
+    if failed:
+        logger.warning(f"_fetch_sector_info: {sorted(failed)} 產業分類抓取失敗，沿用上一份官方分類的市場：{sorted(used) or '無（沒有舊資料）'}")
+    return sorted(used)
 
 # ★ 修正：2026-09-19——稽核發現這裡漏乘 1000：volume_lots 是「張」（1張=1000股，
 # 見上面 build_universe 組資料時 "volume_lots": round(vol/1000, 0)，vol 本身已經是
@@ -1091,6 +1134,7 @@ def _download_raw_universe() -> Dict:
                 "dates_mismatch": False}
 
     sector_map = _fetch_sector_info()
+    _sector_fallback = _fill_failed_sectors(sector_map, all_stocks, set(_SECTOR_FAILED))
     if not sector_map:
         logger.warning(
             f"_get_raw_universe: 產業分類資料抓取失敗，本次 {len(all_stocks)} 檔股票全部會被標成"
@@ -1123,7 +1167,7 @@ def _download_raw_universe() -> Dict:
             otc_quote_date = s["quote_date"]; break
     quote_trading_date = tse_quote_date or otc_quote_date
 
-    payload = {"stocks": all_stocks, "sector_map": sector_map,
+    payload = {"stocks": all_stocks, "sector_map": sector_map, "sector_fallback": _sector_fallback,
                "fetched_at": time.time(), "fetch_ok": True, "phase_marked": True,
                "quote_trading_date": quote_trading_date,
                "tse_quote_date": tse_quote_date,

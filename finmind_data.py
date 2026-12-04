@@ -474,11 +474,13 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
                 j = r.json()
             except Exception:
                 j = {}
-            if research and r.status_code == 200 and (not isinstance(j, dict) or (j.get("status", 200) == 200 and (
+            if r.status_code == 200 and (not isinstance(j, dict) or (j.get("status", 200) == 200 and (
                     not isinstance(j.get("data"), list) or any(not isinstance(x, dict) for x in j["data"])))):
                 # ★ 2026-12-02（Codex 交叉審查）：研究頁查詢遇到 HTTP 200 但不是 FinMind 的 JSON（維護頁、代理錯誤頁）
                 # 或缺 data 清單 → 當失敗、不快取、不換認證重試（原本被當成「成功、0 筆」→ 誤顯示「沒有資料」）。
-                # 選股掃描等非研究呼叫維持原行為，不改變策略輸入。
+                # ★ 12/05（Codex 抓資料稽核 #7，站主 12/05 核准依建議進行）：擴大到所有呼叫（含選股掃描）。
+                #   原本非研究呼叫會把維護頁存成「成功、0 筆」，並蓋掉同一鍵上一份成功的表。
+                #   合法 JSON 的空清單（data: []）照舊算成功、照舊快取；只有格式不符才走沿用舊快取／失敗。
                 return fallback("FinMind 回應格式不符（非 JSON 或缺 data）")
             st = j.get("status", r.status_code)
             msg = str(j.get("msg", ""))[:80]
