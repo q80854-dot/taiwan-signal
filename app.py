@@ -2057,8 +2057,12 @@ def _position_view(r):
     try:
         data, idx = _bars_since(r.get("ticker"), gen)
         closes, highs, lows = data.get("closes", []), data.get("highs", []), data.get("lows", [])
-        last = data.get("current_price") or (closes[-1] if closes else entry)
+        # ★ 2026-12-05 稽核 NEW-08：取不到價格時原本退回進場價，畫面顯示成「損益 0%、距停損正常」。
+        # 改為現價留空（前端顯示「—」）、不計算損益／R／距停損／觸停；有價格時附上該價格所屬的日 K 日期。
+        last = data.get("current_price") or (closes[-1] if closes else None)
         out["last"] = last
+        out["last_date"] = (data.get("dates") or [None])[-1] if last is not None else None
+        out["price_unavailable"] = last is None
         out["days_held"] = len(idx)
         if idx and entry:
             hh = max(highs[i] for i in idx); ll = min(lows[i] for i in idx)
@@ -2068,7 +2072,7 @@ def _position_view(r):
             out["mae_pct"] = round(-max(adv, 0) / entry * 100, 2)
             if risk:
                 out["mfe_r"] = round(fav / risk, 2); out["mae_r"] = round(-max(adv, 0) / risk, 2)
-        if entry and risk:
+        if entry and risk and last is not None:
             move = (last - entry) if buy else (entry - last)
             out["r_now"] = round(move / risk, 2)
             out["pnl_now_pct"] = round(move / entry * 100, 2)
@@ -3430,10 +3434,13 @@ def _account_aggregates(views, balance):
     long_mv = short_notional = long_cost = short_entry_notional = 0.0
     unreal = cur_risk = 0.0
     n_long = n_short = 0
+    # ★ 2026-12-05 稽核 NEW-08：任一部位取不到現價 → 依現價計算的合計（市值、空單名目、未實現損益、目前風險）
+    # 留空，不拿進場價代替；成本與檔數照算。price_missing＝取不到現價的檔數。
+    missing = sum(1 for p in views if p.get("last") is None)
     for p in views:
         sh = p.get("shares") or 0
         entry = p.get("entry") or 0
-        last = p.get("last") or entry or 0
+        last = p.get("last") if p.get("last") is not None else entry
         stop = p.get("stop") or 0
         buy = p.get("direction") == "buy"
         if buy:
@@ -3443,14 +3450,15 @@ def _account_aggregates(views, balance):
         unreal += ((last - entry) if buy else (entry - last)) * sh
         cur_risk += max(0.0, ((last - stop) if buy else (stop - last))) * sh
     return {
-        "long_market_value": round(long_mv, 0),
-        "short_notional": round(short_notional, 0),
+        "long_market_value": None if missing else round(long_mv, 0),
+        "short_notional": None if missing else round(short_notional, 0),
         "long_cost": round(long_cost, 0),
         "short_entry_notional": round(short_entry_notional, 0),
         "cash_available": round(balance - long_cost, 0) if balance else None,
-        "unrealized_pnl": round(unreal, 0),
-        "cur_risk": round(cur_risk, 0),
+        "unrealized_pnl": None if missing else round(unreal, 0),
+        "cur_risk": None if missing else round(cur_risk, 0),
         "n_long": n_long, "n_short": n_short,
+        "price_missing": missing,
     }
 
 
