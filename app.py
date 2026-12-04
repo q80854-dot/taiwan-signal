@@ -2487,6 +2487,9 @@ def owner_action(name: str):
     def deco(f):
         @_wraps(f)
         def inner(*a, **k):
+            # ★ 12/05 稽核 SEC-11：站主寫入動作也要求自訂標頭 X-TS（跨站表單／圖片無法帶），與會員寫入一致
+            if request.headers.get("X-TS") != "1":
+                return jsonify({"error": "缺少必要的請求標頭"}), 403
             _audit(name)
             return f(*a, **k)
         return members.owner_required(inner)
@@ -3227,7 +3230,7 @@ def api_admin_ops():
 def api_signal_check(key):
     try:
         import health
-        return jsonify(health.check_signal(key))
+        return jsonify(health.check_signal(key, owner=members.viewer_is_owner()))   # 12/05 稽核 NEW-01
     except Exception as e:
         logger.error(f"api_signal_check: {e}"); return jsonify({"error": str(e)}), 500
 
@@ -5055,7 +5058,16 @@ def _research_ctx(fn):
     def _w(*a, **k):
         import finmind_data as _f
         code = k.get("code") or k.get("ticker") or (a[0] if a else "")
-        return _f.research_call(fn, *a, cache_only=_member_fm_cache_only(code), **k)
+        co = _member_fm_cache_only(code)
+        if co:
+            # ★ 12/05 稽核 NEW-03：這位會員本小時額度已用完，這次是降級（只用快取／官方）的回應；
+            #   回應快取的鍵只分站主／會員，寫進去會讓還有額度的其他會員拿到降級版 → 這次不寫入共用快取
+            try:
+                from flask import g as _g
+                _g._pc_key = None
+            except Exception:
+                pass
+        return _f.research_call(fn, *a, cache_only=co, **k)
     return _w
 
 

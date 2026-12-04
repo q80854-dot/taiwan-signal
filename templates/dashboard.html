@@ -4758,7 +4758,7 @@ function revStatusHtml(st){
 }
 async function revRefresh(btn){
   btn.disabled=true;btn.textContent='更新中…';
-  try{const r=await fetch('/api/revenue/refresh',{method:'POST'});const j=await r.json();toast(j.ok?`已更新，${j.changed} 檔有新一期營收`:(j.error||'更新失敗'));if(j.ok)fetchInstrument();}catch(e){toast('更新失敗');}
+  try{const r=await fetch('/api/revenue/refresh',{method:'POST',headers:{'X-TS':'1'}});const j=await r.json();toast(j.ok?`已更新，${j.changed} 檔有新一期營收`:(j.error||'更新失敗'));if(j.ok)fetchInstrument();}catch(e){toast('更新失敗');}
   btn.disabled=false;btn.textContent='立即更新營收';
 }
 /* 2026-10-08 個股研究補強：區間績效、三大法人近 20 日、融資融券 */

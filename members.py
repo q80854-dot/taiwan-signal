@@ -707,6 +707,18 @@ def _forbid():
     return r
 
 
+def _login_off_guard(p):
+    """★ 12/05 稽核 SEC-03：登入牆關閉（未設定登入、或 REQUIRE_LOGIN=0）時，站主專屬讀取與所有寫入原本對任何人開放
+    （只有掛 owner_required 的路由會擋）。改為一律以 viewer_is_owner() 判斷：正式環境預設 fail-closed
+    （OWNER_FAIL_OPEN 未設＝非站主 → 403），本機單人模式預設視為站主、不受影響。"""
+    if p.startswith("/api/") and not p.startswith(_OPEN_PATHS):
+        _write = (request.method not in ("GET", "HEAD", "OPTIONS")
+                  and not (p.startswith("/api/my/") or p == "/api/me"))   # 會員自己的資料照原本規則
+        if (_write or p.startswith(_OWNER_ONLY_GET)) and not viewer_is_owner():
+            return _forbid()
+    return None
+
+
 def gate():
     """before_request：登入功能已啟用時，/api/* 需 Google 登入（或後台管理員已登入）才能存取。
     登入功能未設定時完全不鎖；環境變數 REQUIRE_LOGIN=0 可暫時關閉登入牆。"""
@@ -722,7 +734,7 @@ def gate():
                     r.status_code = 503
                     r.headers["Cache-Control"] = "no-store"
                     return r
-            return None
+            return _login_off_guard(request.path)
         p = request.path
         # CSRF 第二道防線：會改變資料的請求若帶有 Origin，必須與本站相同（SameSite=Lax 之外再擋一層）
         if request.method not in ("GET", "HEAD", "OPTIONS") and (p.startswith("/api/") or p.startswith("/auth/")):
@@ -730,7 +742,7 @@ def gate():
             if og and urllib.parse.urlparse(og).netloc != request.host:
                 return _forbid()
         if os.environ.get("REQUIRE_LOGIN", "1").strip() == "0":
-            return None
+            return _login_off_guard(p)
         if not p.startswith("/api/") or p.startswith(_OPEN_PATHS):
             return None
         m = current_member()
@@ -782,6 +794,10 @@ def viewer_is_owner() -> bool:
             # ★ 資安（2026-11-28）：正式環境登入設定意外遺失時 fail-closed（不把「沒設定」當成「所有人都是站主」）。
             if login_misconfigured_in_prod():
                 return False
+            # ★ 12/05 稽核 SEC-03（Codex 複審）：登入功能有設定、只是 REQUIRE_LOGIN=0 關掉登入牆時，
+            #   以 Google 登入的站主 cookie 仍算站主——登入牆與 owner_required 用同一個判定，不把真正的站主鎖在外面
+            if enabled() and is_owner(current_member()):
+                return True
             # ★ 2026-12-02 Codex 審查 [27]：正式環境（Render）預設改為 fail-closed——刻意關登入（REQUIRE_LOGIN=0）時
             # 不再把所有訪客當站主；要單人模式必須明確設 OWNER_FAIL_OPEN=1。本機研究環境維持原本預設（視為站主）。
             default = "0" if _in_production() else "1"
@@ -801,6 +817,7 @@ def viewer_is_owner() -> bool:
 _PRIVATE_KEYS = {"suggested_lots", "suggested_shares", "risk_twd", "pnl_twd", "total_risk_twd", "loss_twd",
                  "lots", "shares", "account_balance",
                  "position_value", "roundtrip_cost",
+                 "breakeven_pct",   # 12/05 Codex：由部位金額與取整的手續費算出，理論上可縮小股數範圍；會員頁未使用
                  "long_market_value", "long_cost", "cash_available", "unrealized_pnl",
                  "cur_risk", "short_notional", "short_entry_notional",
                  # 2026-12-03 上線前隱私稽核（會員實測拿得到、可直接或反推本金）：
@@ -980,6 +997,25 @@ def scrub_private(resp):
             resp.headers["Content-Length"] = str(len(resp.get_data()))
     except Exception as e:
         logger.warning(f"scrub_private: {e}")
+        # ★ 12/05 稽核 NEW-02：過濾失敗時原本直接回傳未過濾的站主資料（之後還會以會員身分寫進快取）。
+        #   改為 fail-closed：私有／內部路徑、且無法確認是站主 → 回 500、不快取（快取只寫 200）。
+        try:
+            p = request.path
+            sensitive = p.startswith(_PRIVATE_PATHS) or p.startswith(_INTERNAL_PATHS)
+        except Exception:
+            sensitive = True
+        if sensitive and resp.status_code in (200, 400):
+            try:
+                owner = viewer_is_owner()
+            except Exception:
+                owner = False
+            if not owner:
+                # 原地改寫（不另建回應），保留其他 after_request 已加上的安全標頭（Codex 12/05）
+                resp.set_data(json.dumps({"error": "暫時無法提供這項資料，請稍後再試"}, ensure_ascii=False))
+                resp.status_code = 500
+                resp.mimetype = "application/json"
+                resp.headers["Content-Length"] = str(len(resp.get_data()))
+                resp.headers["Cache-Control"] = "no-store"
     return resp
 
 
