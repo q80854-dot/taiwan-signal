@@ -281,7 +281,9 @@ def card_data(c: Dict, ctx: Dict) -> None:
     sh = source_health.snapshot()
     srcs = sh.get("sources") or []
     cnt = sh.get("counts") or {}
-    down = [s.get("name") or s.get("host") for s in srcs if s.get("state") == "down"]
+    kd = source_health.classify_down(sh) if srcs else {"crit": [], "off": [], "opt": [], "bak": []}
+    down = [r.get("name") or r.get("host") for r in kd["crit"]]
+    minor = [r.get("name") or r.get("host") for r in kd["opt"] + kd["off"] + kd["bak"]]
     if srcs:
         _fact(c, "外部來源", f"正常 {cnt.get('ok', 0)}、注意 {cnt.get('warn', 0) + cnt.get('limited', 0)}、"
                              f"中斷 {cnt.get('down', 0)}、未知 {cnt.get('unknown', 0)}")
@@ -289,6 +291,8 @@ def card_data(c: Dict, ctx: Dict) -> None:
         _fact(c, "外部來源", "重啟後尚無連線紀錄")
     if down:
         _fact(c, "中斷的來源", "、".join(str(x) for x in down[:4]))
+    if minor:
+        _fact(c, "中斷但不影響資料", "、".join(str(x) for x in minor[:4]))
     gp = official_pack.stats(86400)
     _fact(c, "個股研究資料缺漏",
           f"{gp['missing_rate']}%（最近 {gp['packs']} 次查詢中 {gp['packs_with_missing']} 次，最多記 300 次）"
@@ -304,6 +308,10 @@ def card_data(c: Dict, ctx: Dict) -> None:
     elif late or unknown or cnt.get("warn") or cnt.get("limited") or (gp.get("missing_rate") or 0) > GAP_RATE_WARN_PCT:
         c["state"] = "warn"
         c["note"] = "有資料落後、日期未載入或來源不穩；資料落後超過公布時間 90 分鐘會自動通知站主"
+    elif minor:
+        c["state"] = "warn"
+        c["note"] = ("有非關鍵來源中斷（AI 報告會自動改用其他供應商或規則式；盤中報價只在交易時段使用；"
+                     "備用主機在主站正常時不影響資料），訊號與資料不受影響")
     else:
         c["state"] = "ok"
 
