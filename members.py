@@ -849,6 +849,11 @@ def _strip_internal(o):
             if k in _RUN_ID_KEYS:
                 out[k] = _rid_tag(v)
                 continue
+            # 2026-12-04 會員視角審查：個股頁等回應的「xxx_error」欄位是 Python 例外原文（含上游主機、逾時細節），
+            # 前端沒有用到；會員端換成一句通用說明（保留欄位，只換文字）。布林／數字型的同名欄位不動。
+            if isinstance(k, str) and k.endswith("_error") and isinstance(v, str):
+                out[k] = _GENERIC_ERR
+                continue
             if k == "errors" and isinstance(v, list) and v and all(isinstance(x, str) for x in v):
                 out[k] = [_GENERIC_ERR]
                 continue

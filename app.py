@@ -4302,7 +4302,7 @@ def api_quote(code):
                 mk = s.get("market"); break
         q = realtime.get_quote(c, mk)
         if not q:
-            _b = {"ok": False, "code": c, "error": "即時報價暫時抓不到（證交所 MIS 與備援都失敗）"}
+            _b = {"ok": False, "code": c, "error": "即時報價暫時抓不到"}
             if _viewer_is_owner():
                 _b["status"] = realtime.status()      # 來源健康與斷路器狀態只給站主
             return jsonify(_b), 200

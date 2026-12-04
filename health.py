@@ -8,6 +8,12 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
+
+
+def _err_detail(name, e):
+    """2026-12-04 審查：質檢項目抓資料出錯時，例外原文只寫 log；會員畫面只顯示固定中文（系統問題只有站主看得到）。"""
+    logger.warning(f"signal check {name}: {e}")
+    return "暫時無法檢查（資料來源沒有回應），稍後再試"
 TPE = timezone(timedelta(hours=8))
 
 
@@ -507,7 +513,7 @@ def check_signal(key):
         else:
             out.append(_c("價格與官方一致", "unknown", "無法取得比對資料（無法判定）"))
     except Exception as e:
-        out.append(_c("價格與官方一致", "unknown", str(e)))
+        out.append(_c("價格與官方一致", "unknown", _err_detail("價格與官方一致", e)))
 
     # 2 訊號新鮮度與狀態
     from state_store import tpe_date_of
@@ -558,7 +564,7 @@ def check_signal(key):
             out.append(_c("借券賣出餘額", "warn" if _hot else "info",
                           f"借券賣出 {_sh['sbl_short_lots']} 張（{_sh['chg_days']} 日 {_sh['sbl_short_chg_lots']:+} 張），空單餘額約為成交量 {_sh['short_vs_volume_days']} 天"))
     except Exception as e:
-        out.append(_c("交易限制／借券", "unknown", str(e)))
+        out.append(_c("交易限制／借券", "unknown", _err_detail("交易限制／借券", e)))
     # 8 重大訊息
     try:
         from fundamentals import fetch_material_news_risk_map
@@ -568,7 +574,7 @@ def check_signal(key):
         else:
             out.append(_c("重大訊息", "ok" if tk.endswith(".TW") else "info", "無命中風險關鍵字" if tk.endswith(".TW") else "上櫃股未涵蓋重大訊息"))
     except Exception as e:
-        out.append(_c("重大訊息", "unknown", str(e)))
+        out.append(_c("重大訊息", "unknown", _err_detail("重大訊息", e)))
     # 9 基本面
     try:
         from fund_score import build_fundamental_profile
@@ -579,7 +585,7 @@ def check_signal(key):
         else:
             out.append(_c("基本面", "ok" if fs >= 50 else ("warn" if fs >= 35 else "fail"), f"{fs} 分（{p.get('grade')}）；" + "、".join((p.get("tags") or [])[:3])))
     except Exception as e:
-        out.append(_c("基本面", "unknown", str(e)))
+        out.append(_c("基本面", "unknown", _err_detail("基本面", e)))
     # 10 大盤環境
     try:
         from data_fetcher import fetch_market_overview
@@ -587,7 +593,7 @@ def check_signal(key):
         ss = get_system_status(fetch_market_overview())
         out.append(_c("大盤環境", "ok" if ss.get("can_trade") else "fail", f"{ss.get('env_status') or ''}（環境分 {ss.get('env_score')}）"))
     except Exception as e:
-        out.append(_c("大盤環境", "unknown", str(e)))
+        out.append(_c("大盤環境", "unknown", _err_detail("大盤環境", e)))
     # 11 追高等級
     cl = s.get("chase_level")
     if cl:

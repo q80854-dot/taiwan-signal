@@ -119,6 +119,14 @@ def parse_options(rows: List[Dict]) -> Dict:
     return out
 
 
+def options_date(rows: List[Dict]) -> Optional[str]:
+    """臺指選擇權三大法人那批資料自己的日期（2026-12-04 審查：期貨可能已由網站 CSV 更新到今天，
+    選擇權 OpenAPI 仍是前一交易日；卡片不能把前一天的選擇權數字放在今天的期貨日期下）。"""
+    ds = {_iso(r.get("Date")) for r in rows or [] if r.get("ContractCode") == "臺指選擇權"}
+    ds.discard(None)
+    return max(ds) if ds else None
+
+
 def parse_pcr(rows: List[Dict]) -> List[Dict]:
     out = []
     for r in rows or []:
@@ -235,6 +243,8 @@ def fetch_taifex() -> Dict:
                 out["futures_source"] = "期交所 OpenAPI（CSV 格式）"
             else:
                 out[key] = fn(raw)
+                if key == "options":
+                    out["options_date"] = options_date(raw)
         except Exception as e:
             out["errors"].append(f"{key}: {e}")
             (logger.info if isinstance(e, NoData) else logger.warning)(f"taifex {key}: {e}")
@@ -326,6 +336,8 @@ def merge_keep_last(new: Dict, old: Optional[Dict]) -> Dict:
         if bad and old.get(k):
             new[k] = old[k]
             new["stale"].append(k)
+            if k == "options":
+                new["options_date"] = old.get("options_date")   # 沿用舊選擇權時，日期也跟著沿用
     # ★ 2026-12-04（Codex #4）：期貨三大法人日期不倒退——這次拿到的比手上的舊（例如 OpenAPI 還沒更新、
     # 先前已由官網 CSV／FinMind 拿到較新一天），保留較新的那份，不標舊資料
     of, nf = old.get("futures") or {}, new.get("futures") or {}
@@ -348,7 +360,7 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
         # ★ 2026-12-04（Codex 審查）：資料庫裡已有較新一天就不蓋回較舊的（例如重啟後記憶體空、排程先拿到 OpenAPI 舊資料）
         _prev = ((store.get_meta("taifex_last") or {}).get("futures") or {}).get("date") or ""
         if d >= _prev:
-            store.set_meta("taifex_last", {k: data.get(k) for k in ("futures", "options", "pcr", "large")})
+            store.set_meta("taifex_last", {k: data.get(k) for k in ("futures", "options", "options_date", "pcr", "large")})
     except Exception:
         pass
     hist = store.get_meta("taifex_hist") or {}
@@ -387,7 +399,8 @@ def summary(store=None) -> Dict:
             pass
     fut, pcr = data.get("futures") or {}, data.get("pcr") or []
     out = {"date": fut.get("date"), "source": fut.get("source") or "taifex", "errors": data.get("errors", []), "stale": data.get("stale", []), "items": fut.get("items", {}),
-           "options": data.get("options"), "large": data.get("large"), "pcr": pcr[-1] if pcr else None}
+           "options": data.get("options"), "options_date": data.get("options_date"),
+           "large": data.get("large"), "pcr": pcr[-1] if pcr else None}
     if len(pcr) >= 6:
         out["pcr_chg_5d"] = round(pcr[-1]["oi_ratio"] - pcr[-6]["oi_ratio"], 2)
     f = (fut.get("items") or {}).get("外資及陸資")

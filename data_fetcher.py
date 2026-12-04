@@ -1785,6 +1785,10 @@ def fetch_institutional_flow(date_str=None, wait: Optional[float] = None) -> Dic
     # 單一航班：同時多檔只有一個人真的去抓。2026-12-04 稽核 B9：等鎖最多 45 秒（原本無上限，來源卡住時
     # 掃描與網頁請求會一路排隊）；等不到就先用手上最後一份（日期仍由 inst_used_date 照實標示），沒有就回空。
     lim = _INST_LOCK_WAIT if wait is None else wait
+    # 2026-12-04 Codex 全系統審查：網頁請求手上已有前一份（過期）資料時，最多只等 8 秒就先用它（日期照實標示），
+    # 不讓證交所變慢（實測 18:30 一次 34.8 秒）時每個網頁請求都排隊等到 45 秒、占住 HTTP 執行緒。掃描（wait=-1）不受影響。
+    if wait is None and _cache.get(cache_k):
+        lim = min(lim, _INST_LOCK_WAIT_STALE)
     if not _inst_lock.acquire(timeout=lim):
         e = _cache.get(cache_k)
         logger.warning(f"inst_flow: 等待法人資料抓取逾 {lim}s，先用{'既有快取' if e else '空值'}")
@@ -1796,6 +1800,7 @@ def fetch_institutional_flow(date_str=None, wait: Optional[float] = None) -> Dic
 
 
 _INST_LOCK_WAIT = 45
+_INST_LOCK_WAIT_STALE = 8
 
 
 def _inst_fetch_locked(date_str, cache_k) -> Dict:
