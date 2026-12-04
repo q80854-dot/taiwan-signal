@@ -9738,7 +9738,7 @@ function adRender(d,o){
   setHtml('lr-edge',`<div style="font-size:13.5px;line-height:1.8">${escH(d.edge.text||'')}</div>`);
   setHtml('lr-groups',Object.entries(d.groups).map(([k,g])=>g.n?`<tr><td><b style="color:var(--t1)">${k}</b></td><td>${g.n}${g.n_invalid?`<small style="color:var(--t3)">（其中 ${g.n_invalid} 筆無有效 R，不計入）</small>`:''}</td><td>${f(g.win_rate,'%')}</td><td>${f(g.net_positive_rate,'%')}</td><td>${f(g.avg_r)}${g.t_vs0!==null&&g.t_vs0!==undefined?`<small style="color:var(--t3)"> (t=${g.t_vs0})</small>`:''}</td><td>${f(g.profit_factor)}</td><td>${f(g.payoff)}</td><td>${f(g.sharpe)}</td><td>${g.max_consec_loss!=null?g.max_consec_loss:'—'}</td><td>${f(g.mfe)}</td><td>${f(g.mae)}</td><td>${f(g.avg_bars_held)}</td><td style="color:${(g.total_r||0)>=0?'var(--up)':'var(--down)'}">${f(g.total_r)}</td></tr>`:`<tr><td><b style="color:var(--t1)">${k}</b></td><td colspan="12" style="color:var(--t3)">尚無已結算樣本</td></tr>`).join(''));
   renderMonteCarlo(d);
-  (function(){const EX={sl:'停損',tp1:'停利一',tp2:'停利二',tp3:'停利三',expired:'逾期平倉'};
+  (function(){const EX={sl:'停損',tp1:'達目標 1',tp2:'達目標 2',tp3:'達目標 3',expired:'逾期平倉'};
     const g=(d.groups||{})['候選（全部，含沒發出的）']; const ex=g&&g.exits;
     if(ex&&Object.keys(ex).length){const tot=Object.values(ex).reduce((a,b)=>a+b,0)||1;
       const parts=Object.keys(EX).filter(k=>ex[k]).map(k=>`${EX[k]} ${ex[k]}（${Math.round(ex[k]/tot*100)}%）`);
@@ -9795,7 +9795,8 @@ const rr=(v,d=2)=>v===null||v===undefined?'—':(v>=0?'+':'')+Number(v).toFixed(
 function posCard(p,closed){
   const buy=p.direction==='buy',c=buy?'var(--up)':'var(--down)';
   const rn=p.r_now,rc=rn>0?'var(--up)':rn<0?'var(--down)':'var(--t1)';
-  const res={sl:'停損出場',tp1:'停利一',tp2:'停利二',tp3:'停利三',expired:'逾期平倉'}[p.result];
+  /* 2026-12-04 獨立終審 B2：結案代碼只說到過哪個目標，不代表該腿或整筆在成本有利一側 → 中性「達目標 N」、不用綠色（同交易歷史頁 x8Res） */
+  const res={sl:'停損出場',tp1:'達目標 1',tp2:'達目標 2',tp3:'達目標 3',expired:'逾期平倉'}[p.result];
   let ruler='';
   if(p.progress!==undefined&&p.progress!==null){
     ruler=`<div class="ruler" style="--sc:${c}"><div class="trk"></div><div class="fill" style="width:${p.progress*100}%"></div>
@@ -9806,7 +9807,7 @@ function posCard(p,closed){
       <div class="now" style="left:${p.progress*100}%"></div></div>`;
   }
   const big=closed?`<div class="pos-r" style="color:${(p.pnl_pct||0)>=0?'var(--up)':'var(--down)'}">${rr(p.pnl_pct,1)}%</div>`:`<div class="pos-r" style="color:${rc}">${rr(rn,2)}<span style="font-size:15px">R</span></div>`;
-  return `<div class="pos"><div class="pos-h"><div><span class="sig-name" style="cursor:pointer" onclick="goToInstrument('${jsA(p.ticker)}')">${escH(p.name||'')}${p.code?'（'+escH(p.code)+'）':''}</span><span class="sig-badge ${p.direction}" style="margin-left:9px;color:#fff;background:${c}">${buy?'做多':'做空'}</span>${closed&&res?`<span class="chip ${p.result==='sl'?'':'fine'}" style="margin-left:9px;margin-bottom:0">${res}</span>`:''}</div>${big}</div>
+  return `<div class="pos"><div class="pos-h"><div><span class="sig-name" style="cursor:pointer" onclick="goToInstrument('${jsA(p.ticker)}')">${escH(p.name||'')}${p.code?'（'+escH(p.code)+'）':''}</span><span class="sig-badge ${p.direction}" style="margin-left:9px;color:#fff;background:${c}">${buy?'做多':'做空'}</span>${closed&&res?`<span class="chip" style="margin-left:9px;margin-bottom:0">${res}</span>`:''}</div>${big}</div>
     ${closed?'':ruler}
     <div class="pos-stats"><div>持有<b>${safe(p.days_held,0)} 個交易日</b></div><div>現價<b>${safeN(p.last,2)}</b></div>
       ${closed||p.exited?'':`<div>離${escH(exitNm(p))}線<b>${p.cushion_pct!==undefined&&p.cushion_pct!==null?safeN(p.cushion_pct,1)+'%':'—'}</b></div>`}

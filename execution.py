@@ -360,20 +360,33 @@ def leg_labels(legs, entry=None, sl=None, tp1=None, direction=None) -> str:
     return "＋".join(out)
 
 
+# 2026-12-04 獨立終審 B1：新版結算的事件內文帶這個標記＝標題裡的「停利 N」已依各批成交價對照成本判定；
+# 沒有標記的舊紀錄（含 12-02～本版上線前寫入的）一律把「停利 N」顯示成中性「目標 N 出場」。
+LABEL_MARK = "出場名稱已依各批成交價對照成本判定"
+
+
+def _neutral_all(t):
+    """舊紀錄沒有各批成交價與成本：目標腿一律中性名稱（不影響「觸及移動停利」等出場線名稱）。"""
+    return t.replace("停利一", "目標 1 出場").replace("停利二", "目標 2 出場").replace("停利三", "目標 3 出場")
+
+
 def relabel_exit_text(text, body=None):
     """事件紀錄的舊文字（2026-12-02 以前寫成「停利一＋停損」）顯示時改成正確名稱；資料庫原文不改（稽核）。
     狀態機裡停損段一定是最後一段，所以「停利一＋停損」的停損段觸發的必定是移到成本價的停損線；
     舊事件沒有各段成交價，只說觸發的是哪條線，不推斷成交價。
     只寫「停損」但內文損益合計為正（例如一價鎖死後隔日才成交）→ 補「費後淨獲利」，不讓標題與數字矛盾。"""
-    if not isinstance(text, str) or "停損" not in text:
+    if not isinstance(text, str):
         return text
+    verified = LABEL_MARK in str(body or "")
+    if "停損" not in text:
+        return text if verified else _neutral_all(text)
     # 2026-12-02～12-04 寫入的名稱仍含「停損」字樣（使用者 12/04：賺錢的出場線應叫停利／保本）
     # 改名後仍走下方的損益補註（原本這兩個長名稱就會走到補註；Codex 網站出場線 r1 非阻擋）。
     # ★ Codex 網站出場線 r2 #5：舊紀錄沒有成本價，無法確認目標 1 線在成本哪一側（跳空進場時可能在不利一側），
     # 所以目標 2 之後的出場一律寫中性的「觸及出場線（已移至目標 1）」，不推斷為移動停利。
     # r3 #4：這些舊格式標題也沒有各腿成交價與成本，前面的目標腿同樣無法確認在成本有利一側 → 一併改中性「目標 N 出場」。
     def _neutral_tp(t):
-        return t.replace("停利一＋", "目標 1 出場＋").replace("停利二＋", "目標 2 出場＋")
+        return t if verified else _neutral_all(t)
     renamed = (text.replace("觸及移動停損（停損已移至目標 1）", "觸及出場線（已移至目標 1）")
                    .replace("觸及保本停損（停損已移至成本價）", "保本出場（出場線已移至成本價）"))
     if renamed != text:

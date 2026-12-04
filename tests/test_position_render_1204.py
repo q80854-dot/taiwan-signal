@@ -51,6 +51,8 @@ ok(stt({exit_line:106,exit_kind:'出場線',breached:true})[0]==='⚠ 已觸及�
 // r3：當棒才上移的線次日生效；穿越的是開盤時生效的保本線 → 標籤用 breach_kind，不用新線種類
 ok(stt({exit_line:106,exit_kind:'移動停利',breached:true,breach_kind:'保本',breach_line:100})[0]==='⚠ 已觸及保本線待確認','breach kind used');
 ok(brkNm({exit_line:106,exit_kind:'移動停利'})==='移動停利'&&brkNm({})==='停損'&&brkNm(null)==='停損','brkNm fallback');
+// 獨立終審 B2：結案卡結果標籤中性，不叫停利一
+t=txt(posCard({...base,result:'tp1'},true));ok(t.includes('達目標 1')&&!t.includes('停利一'),'closed tp1 neutral');
 console.log(JSON.stringify(R));
 """
 
@@ -61,4 +63,4 @@ def test_position_card_and_status_render():
     out = subprocess.run(["node", "-e", snippet() + CASES], capture_output=True, text=True, timeout=60, encoding="utf-8")
     res = json.loads(out.stdout)
     bad = [n for okk, n in res if not okk]
-    assert len(res) == 14 and not bad, bad
+    assert len(res) == 15 and not bad, bad

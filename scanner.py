@@ -1565,7 +1565,7 @@ class TWScanEngine:
                     _legs_zh += "（資料停更：以最後可得收盤價結算，非到期日價格）"
                 try:
                     store.add_event("result", f"{sig.get('name','')}（{sig.get('code','')}）{_legs_zh}",
-                                    f"均價 {close_price:.2f}｜分批損益合計 {pnl:+,.0f} 元（{pnl_pct:+.1f}%）", ticker)
+                                    f"均價 {close_price:.2f}｜分批損益合計 {pnl:+,.0f} 元（{pnl_pct:+.1f}%）｜{_ex.LABEL_MARK}", ticker)
                 except Exception:
                     pass
                 try:
