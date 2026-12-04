@@ -1333,6 +1333,9 @@ def insights(p: Dict) -> List[Dict]:
 
     def add(level, text):
         out.append({"level": level, "text": text})
+    # ★ 2026-12-03 STRAT-1203-FINGROWTH 顯示：金融保險業營收含投資損益、負債以存款／保單為主、現金流含存放款進出，
+    # 一般公司的好壞門檻不適用——改成中性描述（info），不列為多方理由或警示。
+    _fin = any(k in str(((p.get("indicators") or {}).get("industry")) or "") for k in ("金融", "保險"))
     c = p.get("chips") or {}
     if c.get("ok"):
         s5, st = c.get("sum5") or {}, c.get("streak") or {}     # 官方補位天數不足時為 None（不湊近 5 日）
@@ -1370,9 +1373,10 @@ def insights(p: Dict) -> List[Dict]:
     if r.get("ok") and r.get("latest"):
         lt = r["latest"]
         if lt.get("yoy") is not None:
-            add("good" if lt["yoy"] > 0 else "warn",
+            add("info" if _fin else "good" if lt["yoy"] > 0 else "warn",
                 f"{lt['ym']} 營收年增 {lt['yoy']:+.1f}%" + (f"、月增 {lt['mom']:+.1f}%" if lt.get("mom") is not None else "")
-                + (f"；今年累計年增 {r['ytd_yoy']:+.1f}%" if r.get("ytd_yoy") is not None else "") + "。")
+                + (f"；今年累計年增 {r['ytd_yoy']:+.1f}%" if r.get("ytd_yoy") is not None else "")
+                + ("（金融保險業營收含投資損益，月份間波動大，僅供參考）" if _fin else "") + "。")
     i = p.get("income") or {}
     if i.get("ok") and i.get("latest"):
         lt = i["latest"]
@@ -1388,11 +1392,14 @@ def insights(p: Dict) -> List[Dict]:
     b = p.get("balance") or {}
     if b.get("ok") and b["latest"].get("debt_ratio") is not None:
         lt = b["latest"]
-        add("warn" if lt["debt_ratio"] >= 60 else "info",
-            f"負債比 {lt['debt_ratio']}%" + (f"、流動比 {lt['current_ratio']}%" if lt.get("current_ratio") else "")
-            + ("（短期償債能力偏弱）" if lt.get("current_ratio") and lt["current_ratio"] < 100 else "") + "。")
+        if _fin:
+            add("info", f"負債比 {lt['debt_ratio']}%（金融保險業以存款、保單負債營運，負債比天生偏高，不適用一般公司門檻）。")
+        else:
+            add("warn" if lt["debt_ratio"] >= 60 else "info",
+                f"負債比 {lt['debt_ratio']}%" + (f"、流動比 {lt['current_ratio']}%" if lt.get("current_ratio") else "")
+                + ("（短期償債能力偏弱）" if lt.get("current_ratio") and lt["current_ratio"] < 100 else "") + "。")
     cf = p.get("cashflow") or {}
-    if cf.get("ok") and cf["latest"].get("ocf") is not None:
+    if cf.get("ok") and cf["latest"].get("ocf") is not None and not _fin:   # 金融業營業現金流含存放款進出，正負不代表本業
         add("good" if cf["latest"]["ocf"] > 0 else "warn",
             "最近一季營業現金流為" + ("正" if cf["latest"]["ocf"] > 0 else "負") + "，" +
             ("本業有實際現金流入。" if cf["latest"]["ocf"] > 0 else "本業現金流出，需留意資金壓力。"))

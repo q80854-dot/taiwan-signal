@@ -229,8 +229,12 @@ LONG_REQUIRE_WEEKLY_BULLISH = True   # 做多的硬性條件：週線須偏多�
 # 依據：7 年重播（docs/research/STOP_RATE_OPTIONS_1202.md）空頭時做多兩段樣本皆顯著為負
 #（2020–23 −0.19R [−0.34,−0.02]；2024–26 −0.73R [−1.00,−0.44]）。被擋的訊號照樣走完全部關卡，
 # 以 gate_bearish_long 記成影子假想單（＝若取消此條件真的會發的訊號），可持續驗證。既有持倉照常結算。
-# 大盤趨勢資料取不到（regime 不可用）時不擋（與加入此條件前相同；健檢會另行告警資料來源異常）。
+# 大盤趨勢資料取不到（regime 不可用）時：2026-12-03 起由下方 LONG_BLOCK_WHEN_REGIME_MISSING 另行擋下（使用者核准）。
 LONG_BLOCK_IN_BEARISH_REGIME = True
+# ★ 2026-12-03 使用者核准（STRAT-1203-REGIMEGAP）：大盤中期趨勢資料抓不到（available=False）時，不確定是不是空頭，
+# 新的做多一律先擋（fail-closed，與放空 Layer 1 相同）。與上兩類相同：走完其餘關卡後以 gate_regime_missing_long
+# 記成影子假想單，可驗證。既有持倉照常結算。不列入 config_hash 追蹤常數（雜湊維持 f233cd85a876，見 DECISION_LOG）。
+LONG_BLOCK_WHEN_REGIME_MISSING = True
 SHORT_SIGNAL_THRESH = {
     "min_score": 70,        # 比做多的65高，做空仍要求較強的訊號共振才進場
     "min_adx": 22,           # 比做多的20高，要求較明確的趨勢強度（須先過ADX方向確認）

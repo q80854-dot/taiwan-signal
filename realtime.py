@@ -52,6 +52,11 @@ _MIS_COOLDOWN_SEC = 300      # 跳閘後暫停 MIS 的秒數（第一次）
 # ② 斷路冷卻漸進加長（5→10→20→30 分鐘），封鎖期間不再一直敲門；成功一次即全部重置。
 _MIS_MIN_INTERVAL = 1.7
 _MIS_COOLDOWN_MAX = 1800
+# ★ 2026-12-04：12/04 開盤 MIS 限流，漸進冷卻一路拉到 30 分鐘，09:00～10:16 盤中快照全部 0 檔。
+# 對照 12/03（當時每次都是第 1 次跳閘、只停 5 分鐘）：限流時約每 10 分鐘仍有一輪完整快照（成功／失敗交替，
+# 像是固定時間窗的請求配額）。盤中（平日 09:00～13:35）冷卻改為封頂 5 分鐘＝只跳過一輪；盤外照舊漸進。
+_MIS_COOLDOWN_MAX_SESSION = 300
+_SESSION_REBUILD_MIN_AGE = 300  # 失敗後重建 session 的最短間隔（秒）
 _mis_gate = threading.Lock()
 _mis_last_req = 0.0
 
@@ -158,6 +163,9 @@ def parse_mis_row(r: Dict) -> Optional[Dict]:
     return q
 
 
+_MIS_EMPTY_MIN = 10        # 一批至少這麼多檔、回空陣列才當失敗
+
+
 def _mis_breaker_open() -> bool:
     u = _stats.get("mis_breaker_until")
     return bool(u) and time.time() < u
@@ -185,6 +193,9 @@ def _fetch_batch(part: List[str]) -> Dict[str, Dict]:
             if _mis_breaker_open():
                 return out                           # 等節流時別的執行緒已跳閘：不再敲門
             _mis_throttle()
+            if _mis_breaker_open():                  # ★ 2026-12-04（Codex）：排隊等節流的期間別的執行緒剛跳閘 → 不送出
+                _stats["mis_skipped"] += 1
+                return out
             r = _get_session().get(MIS_URL, params={"ex_ch": "|".join(part), "json": "1", "delay": "0",
                                                     "_": int(time.time() * 1000)}, timeout=(4, 10))
             if r.status_code != 200:
@@ -198,7 +209,16 @@ def _fetch_batch(part: List[str]) -> Dict[str, Dict]:
                 raise RuntimeError(f"HTTP 200 但內容不是 JSON（可能被限流）：{type(_je).__name__}") from None
             if not isinstance(_js, dict):
                 raise RuntimeError(f"HTTP 200 但格式異常：{type(_js).__name__}")
-            for row in _js.get("msgArray") or []:
+            _rows = _js.get("msgArray") or []
+            # ★ 2026-12-04（Codex 抓資料建議第 9 項）：一批 10 檔以上卻回空陣列，原本照樣記「成功」，健檢看不出來。
+            # 先「觀察」：健檢記失敗、寫警告、累計次數；不重試、不計入斷路（線上還沒看過這種情況，避免誤跳閘停掉 MIS）。
+            # 少於 10 檔的查詢（個股頁、指數，可能是代號本身無效）不算
+            if not _rows and len(part) >= _MIS_EMPTY_MIN:
+                _stats["mis_empty"] = _stats.get("mis_empty", 0) + 1
+                _mis_health(False, _t0, r.status_code, f"HTTP 200 但 msgArray 是空的（要求 {len(part)} 檔）"); _rec = True
+                logger.warning(f"realtime.fetch_mis：要求 {len(part)} 檔回空陣列（累計 {_stats['mis_empty']} 次，可能 session 失效或限流）")
+                return out
+            for row in _rows:
                 q = parse_mis_row(row)
                 if q:
                     out[q["code"]] = q
@@ -218,12 +238,17 @@ def _fetch_batch(part: List[str]) -> Dict[str, Dict]:
             _stats["mis_fail"] += 1
             _stats["last_error"] = f"MIS: {e}"
             logger.warning(f"realtime.fetch_mis 批次失敗（第 {attempt} 次）: {e}")
-            _session = None                          # 下次重建 session（可能是 cookie 失效）
+            # 下次重建 session（可能是 cookie 失效）。★ 2026-12-04（Codex）：限流時每次失敗都重建會多打一次 MIS 首頁、
+            # 不經節流；改為同一個 session 用了 5 分鐘以上才重建
+            if time.time() - _session_at > _SESSION_REBUILD_MIN_AGE:
+                _session = None
             time.sleep(0.5)
     _stats["mis_consec_fail"] += 1                   # 本批兩次都失敗
     if _stats["mis_consec_fail"] >= _MIS_TRIP_AFTER and not _mis_breaker_open():
         trips = _stats.get("mis_trips", 0)
-        cool = min(_MIS_COOLDOWN_SEC * (2 ** trips), _MIS_COOLDOWN_MAX)   # 5→10→20→30 分鐘
+        _n = now_tpe(); _hm = _n.hour * 60 + _n.minute
+        _cap = _MIS_COOLDOWN_MAX_SESSION if (_n.weekday() < 5 and 9 * 60 <= _hm <= 13 * 60 + 35) else _MIS_COOLDOWN_MAX
+        cool = min(_MIS_COOLDOWN_SEC * (2 ** trips), _cap)   # 盤外 5→10→20→30 分鐘；盤中封頂 5 分鐘
         _stats["mis_trips"] = trips + 1
         _stats["mis_last_trip_at"] = time.time()
         _stats["mis_breaker_until"] = time.time() + cool
@@ -347,6 +372,9 @@ def fetch_indices() -> Dict[str, Dict]:
         q = None
         for attempt in range(0 if _mis_breaker_open() else 2):   # 斷路中直接走下方官方日線備援
             try:
+                _mis_throttle()                      # ★ 2026-12-04（Codex）：指數也走全域節流，不在快照批次之間插隊
+                if _mis_breaker_open():
+                    break
                 r = _get_session().get(MIS_URL, params={"ex_ch": ex, "json": "1", "delay": "0",
                                                         "_": int(time.time() * 1000)}, timeout=(8, 10))
                 rows = (r.json().get("msgArray") or []) if r.status_code == 200 else []

@@ -45,6 +45,7 @@ def _yf_is_down_err(e) -> bool:
 
 
 _YF_STATS = {"ok": 0, "down": 0}     # 本程序累計：Yahoo 實際連線成功／連線類失敗次數（盤前報告用）
+_OHLCV_MODE = {"full": 0, "incr": 0, "redo": 0, "skip": 0}   # ★ 2026-12-04：K 線抓取走整段／增量／漂移重抓／重抓失敗不寫 的次數（觀測用）
 
 
 def _yf_health(ok, t0, err=None):
@@ -1355,7 +1356,10 @@ def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
     need_full = last_date is None
     if not need_full:
         try:
-            gap_days = ((datetime.now(timezone.utc) + timedelta(hours=8)) - datetime.strptime(last_date_only, "%Y-%m-%d")).days
+            # ★ 2026-12-04（Codex 抓資料審查 #3）：原本「帶時區 − 不帶時區」相減必丟 TypeError，被 except 接住後
+            # 每次都 need_full＝整段重抓，增量更新從來沒生效（多打 Yahoo、多寫資料庫）。改成台北日期相減
+            _today_tpe = (datetime.now(timezone.utc) + timedelta(hours=8)).date()
+            gap_days = (_today_tpe - datetime.strptime(last_date_only, "%Y-%m-%d").date()).days
             if gap_days > _OHLCV_MAX_GAP_DAYS.get(tf_key, 30):
                 need_full = True
         except Exception:
@@ -1370,8 +1374,10 @@ def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
     else:
         try:
             if need_full:
+                _OHLCV_MODE["full"] += 1
                 h = _yf_history(ticker, period=tf["period"], interval=tf["interval"], auto_adjust=True)
             else:
+                _OHLCV_MODE["incr"] += 1
                 # start 用「快取最後一天」當天（含）重抓，蓋掉可能因為盤中提早
                 # 抓取而不是定案收盤價/收盤K棒的那部分，其餘全部沿用快取，
                 # 不用重抓整段歷史。
@@ -1380,6 +1386,11 @@ def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
                 # ★ 新增：還原價漂移防護——auto_adjust=True 的歷史價會在除權息日整段被重新調整，
                 # 增量更新只覆蓋最後一天，舊快取就會與新資料差一個固定比例（K線出現假跳空，
                 # 影響均線／ATR／停損）。以重疊的那一根為準：若新抓與快取同日收盤差>0.3%，整段重抓。
+                # ★ 2026-12-04（Codex #3）：增量真的生效後，漂移防護要保守：
+                #   ① 重疊那根對不上（還原價漂移）→ 整段重抓；整段重抓失敗就「這次不寫」，不把新還原基準的尾段
+                #     接在舊基準的歷史後面（混合序列會造成假跳空、ATR／停損偏差）。快取維持一致的舊序列。
+                #   ② 新資料裡找不到重疊那根（無法驗證）或檢查本身出錯 → 照舊整段重抓（等同修正前的行為）。
+                _need_redo = False
                 try:
                     if h is not None and not h.empty:
                         ov = store.get_cached_ohlcv_bars(ticker, tf_key, limit=2)
@@ -1387,13 +1398,23 @@ def _fetch_ohlcv_incremental(ticker: str, tf_key: str) -> Optional[Dict]:
                             nb = {b["date"]: b for b in _yf_rows_to_bars(h, tf_key)}
                             cb = ov[0]
                             k = cb.get("bar_date")
-                            if k in nb and cb["close"] > 0 and abs(nb[k]["close"] / cb["close"] - 1) > 0.003:
+                            if k not in nb:
+                                _need_redo = True
+                            elif cb["close"] > 0 and abs(nb[k]["close"] / cb["close"] - 1) > 0.003:
                                 logger.warning(f"{ticker}/{tf_key} 還原價漂移 {cb['close']}→{nb[k]['close']}，整段重抓")
-                                _h2 = _yf_history(ticker, period=tf["period"], interval=tf["interval"], auto_adjust=True)
-                                if _h2 is not None and not _h2.empty:
-                                    h = _h2
+                                _need_redo = True
                 except Exception as _e:
-                    logger.warning(f"{ticker} 漂移檢查失敗: {_e}")
+                    logger.warning(f"{ticker} 漂移檢查失敗，改整段重抓: {_e}")
+                    _need_redo = True
+                if _need_redo:
+                    _OHLCV_MODE["redo"] += 1
+                    _h2 = _yf_history(ticker, period=tf["period"], interval=tf["interval"], auto_adjust=True)
+                    if _h2 is not None and not _h2.empty:
+                        h = _h2
+                    else:
+                        logger.warning(f"{ticker}/{tf_key} 需整段重抓但沒拿到資料：本次不寫入，沿用快取")
+                        _OHLCV_MODE["skip"] += 1
+                        h = None
             if h is not None and not h.empty:
                 new_bars = _yf_rows_to_bars(h, tf_key)
                 if new_bars:
@@ -1748,39 +1769,64 @@ def _inst_ttl(cache_k: str) -> int:
 _inst_used: Dict[str, str] = {}
 
 
-def fetch_institutional_flow(date_str=None) -> Dict:
+def inst_used_date(date_str=None) -> Optional[str]:
+    """fetch_institutional_flow(date_str) 這份快取實際用的是哪一天（YYYY-MM-DD）；沒抓過或沒資料回 None。
+    當天 T86 未公布時 today 會回退到前一個交易日，畫面要依這個日期標示，不能一律寫「今日」。"""
+    d = str(_inst_used.get(f"inst_{date_str or 'today'}") or "")
+    return f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) == 8 and d.isdigit() else None
+
+
+def fetch_institutional_flow(date_str=None, wait: Optional[float] = None) -> Dict:
+    """wait：等別人正在抓的最長秒數（網頁請求用預設 45 秒）；掃描傳 wait=-1 表示一定等到抓完
+    （掃描整輪只讀一次法人資料，不能因為剛好有網頁請求在抓就拿到空值或舊資料）。"""
     cache_k = f"inst_{date_str or 'today'}"
     if c := _cache_get(cache_k, _inst_ttl(cache_k)): return c
     if time.time() < _inst_fail_until.get(cache_k, 0): return {}      # 剛失敗過，短時間內不再重打（避免每檔股票各等一次逾時）
-    with _inst_lock:                                                   # 單一航班：同時多檔只有一個人真的去抓
-        if c := _cache_get(cache_k, _inst_ttl(cache_k)): return c
-        if time.time() < _inst_fail_until.get(cache_k, 0): return {}
-        t0 = time.time()
-        if date_str is None:
-            # 今天還沒公布就往前找最近 4 個平日（回測指定日期時不回退）
-            days = []; d = datetime.now(timezone.utc) + timedelta(hours=8)   # 台北日期
-            while len(days) < 4:
-                if d.weekday() < 5: days.append(d.strftime("%Y%m%d"))
-                d -= timedelta(days=1)
-        else:
-            days = [date_str]
-        result, used, st, src = {}, None, "empty", None
-        for ds in days:
-            result, st, src = _inst_day(ds)
-            if st == "ok" and result:
-                used = ds; break
-            if st == "error":
-                break
-        _inst_meta.update({"secs": round(time.time() - t0, 1), "at": time.time(), "date": used, "n": len(result),
-                           "ok": bool(result), "source": src if result else None,
-                           "err": None if result else (_inst_meta.get("err") or "查無資料")})
-        if result:
-            _inst_used[cache_k] = used
-            logger.info(f"三大法人：{len(result)} 檔（{used}，{_inst_meta['secs']}s）")
-            return _cache_set(cache_k, result)
-        _inst_fail_until[cache_k] = time.time() + 180
-        logger.error(f"inst_flow: 取不到三大法人資料（{_inst_meta['err']}），3 分鐘內不重試")
-        return {}
+    # 單一航班：同時多檔只有一個人真的去抓。2026-12-04 稽核 B9：等鎖最多 45 秒（原本無上限，來源卡住時
+    # 掃描與網頁請求會一路排隊）；等不到就先用手上最後一份（日期仍由 inst_used_date 照實標示），沒有就回空。
+    lim = _INST_LOCK_WAIT if wait is None else wait
+    if not _inst_lock.acquire(timeout=lim):
+        e = _cache.get(cache_k)
+        logger.warning(f"inst_flow: 等待法人資料抓取逾 {lim}s，先用{'既有快取' if e else '空值'}")
+        return e["data"] if e else {}
+    try:
+        return _inst_fetch_locked(date_str, cache_k)
+    finally:
+        _inst_lock.release()
+
+
+_INST_LOCK_WAIT = 45
+
+
+def _inst_fetch_locked(date_str, cache_k) -> Dict:
+    if c := _cache_get(cache_k, _inst_ttl(cache_k)): return c
+    if time.time() < _inst_fail_until.get(cache_k, 0): return {}
+    t0 = time.time()
+    if date_str is None:
+        # 今天還沒公布就往前找最近 4 個平日（回測指定日期時不回退）
+        days = []; d = datetime.now(timezone.utc) + timedelta(hours=8)   # 台北日期
+        while len(days) < 4:
+            if d.weekday() < 5: days.append(d.strftime("%Y%m%d"))
+            d -= timedelta(days=1)
+    else:
+        days = [date_str]
+    result, used, st, src = {}, None, "empty", None
+    for ds in days:
+        result, st, src = _inst_day(ds)
+        if st == "ok" and result:
+            used = ds; break
+        if st == "error":
+            break
+    _inst_meta.update({"secs": round(time.time() - t0, 1), "at": time.time(), "date": used, "n": len(result),
+                       "ok": bool(result), "source": src if result else None,
+                       "err": None if result else (_inst_meta.get("err") or "查無資料")})
+    if result:
+        _inst_used[cache_k] = used
+        logger.info(f"三大法人：{len(result)} 檔（{used}，{_inst_meta['secs']}s）")
+        return _cache_set(cache_k, result)
+    _inst_fail_until[cache_k] = time.time() + 180
+    logger.error(f"inst_flow: 取不到三大法人資料（{_inst_meta['err']}），3 分鐘內不重試")
+    return {}
 
 def collect_inst_daily(date_str: str, store):
     """抓某一天的三大法人並存進資料庫。date_str=YYYYMMDD。
@@ -2277,6 +2323,49 @@ def fetch_market_overview() -> Dict:
         return _fetch_market_overview_uncached()
 
 
+def _num_or_none(v):
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def sentiment_from_inputs(twii: Dict, vix: Dict, foreign: Dict, margin: Dict) -> Dict:
+    """市場情緒分數（0–100）。★ 2026-12-03 使用者核准（STRAT-1203-SENTIMENT）：缺值不再當成中性（原本加權指數漲跌缺值
+    當 0%、VIX 當 20、外資當 0、融資變化當 0），改為：
+      sentiment_score   四項都有才算；任一項缺 → None（顯示「—（資料不全）」，不編一個分數）
+      sentiment_missing 缺了哪幾項
+      sentiment_floor   缺的那幾項一律以「最不利」的分數計（加權 −15、VIX −15、外資 −15、融資 −12）的保守下限，
+                        只給掃描的「弱勢市場降載」使用（資料不全時寧可少發），不對外顯示成情緒分數。"""
+    tchg = None if (twii or {}).get("source") == "error" else _num_or_none((twii or {}).get("chg"))
+    vixp = _num_or_none((vix or {}).get("price"))
+    if vixp is not None and vixp <= 0:
+        vixp = None
+    fn = _num_or_none((foreign or {}).get("net_buy_twd"))
+    mg = _num_or_none((margin or {}).get("chg_pct"))
+    parts, missing, worst = [], [], 0
+    if tchg is None:
+        missing.append("加權指數漲跌"); worst += -15
+    else:
+        parts.append(15 if tchg > 1.5 else 8 if tchg > 0.5 else 3 if tchg > 0 else -15 if tchg < -1.5 else -8 if tchg < -0.5 else -3)
+    if vixp is None:
+        missing.append("VIX"); worst += -15
+    else:
+        parts.append(10 if vixp < 15 else 5 if vixp < 20 else -15 if vixp > 30 else -8 if vixp > 25 else 0)
+    if fn is None:
+        missing.append("外資買賣超"); worst += -15
+    else:
+        parts.append(15 if fn > 50e8 else 8 if fn > 10e8 else -15 if fn < -50e8 else -8 if fn < -10e8 else 0)
+    if mg is None:
+        missing.append("融資餘額變化"); worst += -12
+    else:
+        parts.append(-12 if mg <= CB.get("margin_change_warning", -5.0) else -5 if mg <= -3 else 3 if mg >= 3 else 0)
+    floor = max(0, min(100, 50 + sum(parts) + worst))
+    if missing:
+        return {"sentiment_score": None, "sentiment_zh": "資料不全", "sentiment_missing": missing,
+                "sentiment_floor": floor}
+    score = max(0, min(100, 50 + sum(parts)))
+    zh = "極度樂觀" if score >= 80 else "樂觀" if score >= 60 else "中性" if score >= 40 else "悲觀" if score >= 20 else "極度悲觀"  # 2026-12-04 財經觀察員 #10：描述氣氛，不用看多／看空等建議字眼
+    return {"sentiment_score": score, "sentiment_zh": zh, "sentiment_missing": [], "sentiment_floor": score}
+
+
 def _fetch_market_overview_uncached() -> Dict:
     overview = {"fetched_at": datetime.now(timezone.utc).isoformat()}
     overview["index"]         = fetch_market_index()
@@ -2299,19 +2388,9 @@ def _fetch_market_overview_uncached() -> Dict:
     # 沒接線」的融資餘額增減熔斷指標，正式接進大盤情緒分數，跟大盤漲跌/VIX/
     # 外資同一層級參與評分，而不是只停在 config 裡的一個死數字。
     overview["margin"]        = fetch_margin_change()
-    score = 50
-    twii_chg = overview["index"].get("twii",{}).get("chg",0)
-    score += 15 if twii_chg>1.5 else 8 if twii_chg>0.5 else 3 if twii_chg>0 else -15 if twii_chg<-1.5 else -8 if twii_chg<-0.5 else -3
-    vix_p = overview["index"].get("vix",{}).get("price",20)
-    score += 10 if vix_p<15 else 5 if vix_p<20 else -15 if vix_p>30 else -8 if vix_p>25 else 0
-    fn = overview.get("foreign",{}).get("net_buy_twd",0)
-    score += 15 if fn>50e8 else 8 if fn>10e8 else -15 if fn<-50e8 else -8 if fn<-10e8 else 0
-    margin_chg = overview.get("margin",{}).get("chg_pct")
-    margin_chg = 0 if margin_chg is None else margin_chg          # ★ B7：缺值不計分（與原本填 0 的效果相同）
-    score += -12 if margin_chg <= CB.get("margin_change_warning", -5.0) else -5 if margin_chg <= -3 else 3 if margin_chg >= 3 else 0
-    score = max(0, min(100, score))
-    overview["sentiment_score"] = score
-    overview["sentiment_zh"]    = "極度樂觀" if score>=80 else "樂觀" if score>=60 else "中性" if score>=40 else "悲觀" if score>=20 else "極度悲觀"  # 2026-12-04 財經觀察員 #10：描述氣氛，不用看多／看空等建議字眼
+    overview.update(sentiment_from_inputs(
+        (overview.get("index") or {}).get("twii") or {}, (overview.get("index") or {}).get("vix") or {},
+        overview.get("foreign") or {}, overview.get("margin") or {}))
     # ★ 修正：2026-09-26（稽核 finding #2）——can_trade 原本只在 market_status=="stop"
     # 才關閉，但 market_status 現在可能是 "data_error"（大盤指數資料完全抓不到，
     # 見上面 fetch_market_index() 的說明），這種情況一樣要 fail-closed 關閉
@@ -2610,6 +2689,7 @@ def premarket_cache_refresh(sample_validate: int = 20) -> Dict:
 
     success, failed = 0, []
     _yf0 = dict(_YF_STATS)              # ★ 2026-11-29 A1：區分「真的從 Yahoo 更新」與「只讀到快取」
+    _md0 = dict(_OHLCV_MODE)
     _CONCURRENCY = 4  # 沿用 scanner.py 的保守並行數，避免早盤前就把 Render 512MB 方案的記憶體/外部API額度用光
     for i in range(0, total, 50):
         batch = tickers[i:i+50]
@@ -2666,7 +2746,10 @@ def premarket_cache_refresh(sample_validate: int = 20) -> Dict:
         "yahoo_ok": _YF_STATS["ok"] - _yf0["ok"],
         "yahoo_down": _YF_STATS["down"] - _yf0["down"],
         "yahoo_circuit_open": yahoo_circuit_open(),
+        "fetch_mode": {k: _OHLCV_MODE[k] - _md0[k] for k in _OHLCV_MODE},
     }
+    logger.info(
+        f"premarket_cache_refresh: K 線抓取方式 {stats['fetch_mode']}（full=整段、incr=增量、redo=漂移重抓、skip=重抓失敗不寫）")
     logger.info(
         f"premarket_cache_refresh: 完成，成功 {success}/{total}（失敗 {len(failed)}），"
         f"抽樣驗證 {validated_ticker_count} 檔，一致 {validated_ok} 檔，不一致 {len(mismatches)} 檔"

@@ -472,8 +472,12 @@ class TWScanEngine:
         import consensus
         from config import SESSION_CONSENSUS as C
         slot_rows = self._session_slot_rows(target, exclude_slot=self._slot)
-        slot_rows[self._slot] = self._current_slot_rows()
-        done = [x for x in self._session_scans(target) if x != self._slot] + [self._slot]
+        done = [x for x in self._session_scans(target) if x != self._slot]
+        # ★ 2026-12-03（使用者核准 STRAT-1203-FALLBACK）：08:55 備援沒有真的 08:20 掃描，候選是 06:00（或更早）已存的名單；
+        # 原本仍把它當成一次「08:20 掃描」加進去，等於同一次掃描算兩次（k 與一致性被灌高）。備援只用真的有跑完的掃描。
+        if not getattr(self, "_fallback_src", None):
+            slot_rows[self._slot] = self._current_slot_rows()
+            done.append(self._slot)
         done.sort(key=lambda x: self._SLOT_ORDER.index(x) if x in self._SLOT_ORDER else 99)
         cand = [s.get("ticker") for s in final_qualified][:60]
         rets = self._returns_for(cand, C.get("corr_lookback", 60)) if with_corr else {}
@@ -791,7 +795,7 @@ class TWScanEngine:
         _inst = {}
         try:
             from data_fetcher import fetch_institutional_flow, inst_status
-            _inst = fetch_institutional_flow() or {}
+            _inst = fetch_institutional_flow(wait=-1) or {}
             logger.info(f"三大法人預載：{len(_inst)} 檔 {inst_status()}")
         except Exception as _e:
             logger.warning(f"三大法人預載失敗: {_e}")
@@ -1021,10 +1025,15 @@ class TWScanEngine:
         # 外資連續賣超，系統卻在兩天內連推 6 檔做多，且全部同方向、同時進場，等於把
         # 同一個「大盤再下殺」風險重複押了 6 次。情緒 < 40 時單次最多 2 檔，< 50 最多 3
         # 檔，把部位曝險隨大盤環境往下收，而不是只靠訊號分數（分數貼頂、沒有鑑別力）。
+        # ★ 2026-12-03 使用者核准（STRAT-1203-SENTIMENT）：情緒分數缺資料時不再當 50 分（中性），
+        # 改用「缺的項目以最不利計」的保守下限；連下限都沒有就當最弱（單次最多 2 檔）。
+        _sv = market_overview.get("sentiment_score")
+        if _sv is None:
+            _sv = market_overview.get("sentiment_floor")
         try:
-            _sent = float(market_overview.get("sentiment_score", 50) or 50)
+            _sent = float(_sv) if _sv is not None else 0.0
         except Exception:
-            _sent = 50
+            _sent = 0.0
         _regime_cap = 2 if _sent < 40 else 3 if _sent < 50 else signal_cap
         if _regime_cap < signal_cap:
             logger.info(f"run_daily_scan: 市場情緒 {_sent:.0f}（偏弱），單次訊號上限由 {signal_cap} 降為 {_regime_cap}")
@@ -1308,7 +1317,11 @@ class TWScanEngine:
             self._sel = {x.get("ticker"): {"raw": x.get("score"), "status": None, "sig": x} for x in qualified}
             self._sel_live = set(self._sel)
             self._cons_pending = None
-            picked = self._consensus_pool(qualified, target, pending)
+            self._fallback_src = src                  # 讓綜合定案只用真的有跑完的掃描（不把備援當一次 08:20 掃描）
+            try:
+                picked = self._consensus_pool(qualified, target, pending)
+            finally:
+                self._fallback_src = None
             sess = self._session_state(store, target)
             base = int(cands.get("base_cap") or 0)
             from config import MAX_SIMULTANEOUS_POSITIONS
@@ -1487,6 +1500,27 @@ class TWScanEngine:
                 shares = sig.get("suggested_shares") or sig.get("suggested_lots") or 1  # 明確股數優先；suggested_lots 為歷史遺留欄位（實存股數）
                 if not bars or not entry:
                     continue
+                # ★ 2026-12-03（使用者核准 STRAT-1203-UNFILLED）：進場當日買不到（鎖漲停）或開盤已越過目標 1／
+                # 已穿過停損＝計畫失效，記為「未成交」、不計績效。規則與回測 backtester._bt_fill_valid 相同。
+                if sim_entry:
+                    _fb = next((b for b in bars if b.get("open")), None)
+                    from backtester import _bt_fill_valid
+                    import execution as _ex0
+                    if _fb is not None and tp1 and sl and not _bt_fill_valid(direction, sim_entry, sl, tp1, _fb, _sig_close):
+                        if _ex0.entry_blocked_by_limit(direction, _fb, _sig_close):
+                            _why = "進場當日一價鎖" + ("漲停，買不到" if direction == "buy" else "跌停，空不到")
+                        elif (direction == "buy" and sim_entry >= tp1) or (direction != "buy" and sim_entry <= tp1):
+                            _why = f"開盤價 {sim_entry:.2f} 已越過目標 1（{tp1:.2f}），計畫失效"
+                        else:
+                            _why = f"開盤價 {sim_entry:.2f} 已穿過停損（{sl:.2f}），計畫失效"
+                        if store.mark_signal_unfilled(sig["id"], _why, sim_entry, _fb.get("bar_date")):
+                            logger.info(f"_resolve_pending_signals: {ticker} 未成交：{_why}")
+                            try:
+                                store.add_event("result", f"{sig.get('name','')}（{sig.get('code','')}）未成交",
+                                                f"{_why}；不計入績效", ticker)
+                            except Exception:
+                                pass
+                        continue
                 # ★ 2026-11-12：到期天數以「這筆訊號產生時記錄的」為準（raw_json.expire_days）；沒有紀錄的
                 # 舊訊號適用當時的 15 天。規則改為 60 天後，已經發出去的訊號不會被悄悄延長。
                 expire_days = self._signal_expire_days(sig)
@@ -1980,6 +2014,22 @@ class TWScanEngine:
                     logger.warning(f"VIX 告警送出失敗：{_e}")
         elif status == "caution":
             logger.warning(f"大盤偏弱 {twii_chg:.1f}%，提高門檻")
+        # ★ 2026-12-03（STRAT-1203-REGIMEGAP）：大盤中期趨勢資料不全時新的做多會被擋（signal_engine）；
+        # 告訴站主（Telegram 只給站主，3 小時最多一次），以免誤以為策略沒找到機會。
+        try:
+            from config import LONG_BLOCK_WHEN_REGIME_MISSING as _blk
+        except Exception:
+            _blk = False
+        if _blk and status not in ("stop", "data_error") and not (market_overview.get("regime") or {}).get("available"):
+            logger.warning("大盤中期趨勢資料不全，本次不發新的做多（fail-closed）")
+            try:
+                from state_store import store as _st
+                if _st.claim_notice("alert:regime_missing", 3 * 3600):
+                    from telegram_bot import send_alert
+                    send_alert("大盤中期趨勢資料（加權指數 20／60 日均線）這次取不到，依使用者 12/03 核准的規則，"
+                               "本次不發新的做多訊號；既有部位照常追蹤。資料恢復後下次掃描自動恢復。", level="warning")
+            except Exception as _e:
+                logger.warning(f"大盤趨勢缺資料告警送出失敗：{_e}")
         # ★ 新增：2026-09-16——B1財報密集期保護（見 config.py is_earnings_season()
         # 註解）。跟大盤 caution 的門檻提升「取較大值、不相加」——過去
         # THRESH["min_score"] += 5 曾經造成永久疊加的重大bug（見上方模組層級
@@ -2059,7 +2109,7 @@ class TWScanEngine:
             kept = []
             data_missing_count = 0
             for sig in signals:
-                chk = check_fundamental_hard_filter(sig.get("code", ""), revenue_map)
+                chk = check_fundamental_hard_filter(sig.get("code", ""), revenue_map, sector=sig.get("sector"))
                 if chk["blocked"]:
                     fundamentally_blocked.append(f"{sig.get('ticker')}（{chk['reason']}）")
                 else:
@@ -2068,7 +2118,8 @@ class TWScanEngine:
                     # 跟『根本沒查到』」列為高優先風險。這裡把 data_missing 明確標在訊號
                     # 上（推播文字＋一個獨立欄位），讓使用者自己判斷要不要對這種訊號
                     # 更保守，而不是讓它看起來跟「已通過月營收檢查」的訊號一模一樣。
-                    sig["revenue_check"] = "data_missing" if chk.get("data_missing") else "passed"
+                    sig["revenue_check"] = ("not_applicable" if chk.get("not_applicable")
+                                            else "data_missing" if chk.get("data_missing") else "passed")
                     if chk.get("data_missing"):
                         data_missing_count += 1
                         sig["reason_full"] = sig.get("reason_full", "") + \
@@ -2380,7 +2431,7 @@ class TWScanEngine:
             _persist_current_period(_frm())
             before = len(signals)
             for sig in signals:
-                prof = build_fundamental_profile(sig.get("code", ""))
+                prof = build_fundamental_profile(sig.get("code", ""), sector=sig.get("sector"))
                 adj = fund_adjustment(prof, sig["direction"])
                 sig["fund_score"] = prof.get("score")
                 sig["fund_grade"] = prof.get("grade")

@@ -144,10 +144,14 @@ app.json = _SafeJSONProvider(app)
 try:
     from apscheduler.schedulers.background import BackgroundScheduler
     from apscheduler.triggers.cron import CronTrigger
-    from apscheduler.events import EVENT_JOB_ERROR
+    from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_MISSED
     import pytz
     TZ_TAIPEI  = pytz.timezone("Asia/Taipei")
-    scheduler  = BackgroundScheduler(timezone=TZ_TAIPEI)
+    # ★ 2026-12-04（資料新鮮度稽核 B4）：APScheduler 預設 misfire_grace_time 只有 1 秒——執行緒池稍忙，
+    # 輪詢／收盤日線／盤中快照等沒個別設定的工作就整場跳過、且不留痕跡。統一給 120 秒寬限並合併積壓；
+    # 個別工作有自己設定的（例如 08:20 掃描、盤後報告）仍以個別設定為準。
+    scheduler  = BackgroundScheduler(timezone=TZ_TAIPEI,
+                                     job_defaults={"misfire_grace_time": 120, "coalesce": True, "max_instances": 1})
     SCHEDULER_OK = True
 except ImportError:
     logger.warning("APScheduler 未安裝，排程功能停用")
@@ -632,6 +636,10 @@ def _take_snapshot(save_live=True, save_bars=False):
     if snap["n_ok"] == 0:
         logger.warning(f"盤中快照：證交所 MIS 全部抓不到（{realtime.status().get('last_error')}）")
     _nn = realtime.now_tpe()
+    try:
+        _mis_low_check(snap, _nn)
+    except Exception as _e:
+        logger.warning(f"_mis_low_check: {_e}")
     if save_bars and snap["n_ok"] > 0 and _nn.hour * 60 + _nn.minute >= 13 * 60 + 33:   # 收盤定案後才存，盤中不存
         today = _nn.strftime("%Y-%m-%d")
         # 2026-12-03 資料來源稽核：成交量缺值的不存（原本缺值記成 0 張，收盤掃描會把它當成「當天沒量」）
@@ -646,11 +654,34 @@ def _take_snapshot(save_live=True, save_bars=False):
                     bars = {**_old["bars"], **bars}
             except Exception as _e:
                 logger.warning(f"day_bars_mis 讀取舊資料失敗（照常存這一輪）：{_e}")
-            store.set_meta("day_bars_mis", {"date": today, "at": snap["at"], "n": len(bars), "bars": bars})
+            store.set_meta("day_bars_mis", {"date": today, "at": snap["at"], "n": len(bars), "n_req": snap.get("n_req"), "bars": bars})
             logger.info(f"當日定案 OHLCV 已存檔（MIS）：{today} {len(bars)} 檔")
         else:
             logger.warning(f"當日定案 OHLCV 檔數過少（{len(bars)}/{snap['n_ok']}），不存檔")
     return snap
+
+
+_MIS_LOW = {"streak": 0}
+
+
+def _mis_low_check(snap, now):
+    """2026-12-04 稽核 B10：盤中（09:05～13:30）連續兩輪（約 10 分鐘）股票涵蓋率低於五成或全部抓不到，
+    立即通知站主（原本只靠每小時健檢才會發現）。恢復後歸零；30 分鐘內同一狀況只通知一次。"""
+    hm = now.hour * 60 + now.minute
+    if hm < 9 * 60 + 5 or hm > 13 * 60 + 30:
+        _MIS_LOW["streak"] = 0          # 時段外歸零，前一天收盤前的不足不會延續到隔天
+        return
+    cv = snap.get("coverage")
+    low = snap.get("n_ok", 0) == 0 or (cv is not None and cv < 0.5)
+    _MIS_LOW["streak"] = _MIS_LOW["streak"] + 1 if low else 0
+    if _MIS_LOW["streak"] >= 2:
+        _alert_once("mis_snapshot_low",
+                    f"盤中即時報價連續 {_MIS_LOW['streak']} 輪不足（取得 {snap.get('n_ok', 0)}/{snap.get('n_req', 0)} 檔，"
+                    f"股票今日涵蓋率 {cv if cv is not None else '—'}）。\n"
+                    "影響：會員看到的盤中報價標示為「部分資料」，盤中檢查與到價提醒可能延遲。\n"
+                    "系統處置：每 5 分鐘自動重抓，MIS 斷路器會自動降速重試。\n"
+                    "建議：看 Render log「盤中快照」字樣與證交所 MIS 是否限流。",
+                    "warning", ttl_sec=1800)
 
 
 def job_intraday_snapshot():
@@ -675,19 +706,85 @@ def job_intraday_snapshot():
         logger.warning(f"job_intraday_snapshot: 會員到價提醒檢查失敗 {e}")
 
 
+def _final_bars_today(today: str) -> bool:
+    """今天的定案日 K 已存且夠完整（≥ 要求檔數九成；正常日約 97～99%）。只存到一部分（MIS 限流時常見，
+    例：12/01 13:40 只拿到 791/2335 檔、14:10 才補到 2286 檔）仍算未完成，繼續重抓合併。"""
+    try:
+        from state_store import store
+        m = store.get_meta("day_bars_mis", None) or {}
+        req = m.get("n_req") or 0
+        return m.get("date") == today and req > 0 and (m.get("n") or 0) >= 0.9 * req
+    except Exception:
+        return False
+
+
+def _backfill_final_bars(today: str) -> bool:
+    """2026-12-04 Codex 抓資料建議第 5 項：今天已存一部分定案日 K、而且收盤後的全市場快照已完整（日報漲跌家數用得到）時，
+    只對「還沒存到的代號」打 MIS，不再整批 2,000 多檔重抓（限流時整批重抓反而更容易再被擋）。
+    分母固定用第一次存檔時的要求檔數，不因補抓檔數少而變小。回傳 True＝已用補抓處理；False＝照舊整批快照。"""
+    import realtime, time as _t
+    from state_store import store
+    from stock_universe import build_full_universe
+    old = store.get_meta("day_bars_mis", None) or {}
+    if old.get("date") != today or not isinstance(old.get("bars"), dict) or not old.get("bars") or not old.get("n_req"):
+        return False
+    live = store.get_meta("intraday_snapshot", None) or {}
+    try:
+        _lt = datetime.fromtimestamp(float(live.get("at") or 0), tz=timezone.utc) + timedelta(hours=8)
+    except Exception:
+        return False
+    _q = realtime.snap_quality(live)
+    if _lt.strftime("%Y-%m-%d") != today or _lt.hour * 60 + _lt.minute < 13 * 60 + 33 or _q is None or _q < realtime.SNAP_FULL:
+        return False                    # 盤後快照還不完整：照舊整批抓（同時更新日報用的收盤快照）
+    have = old["bars"]
+    _uni = [s for s in build_full_universe() if s.get("code")]
+    if abs(len(_uni) - old["n_req"]) > 0.02 * old["n_req"]:
+        return False                    # 代號清單和第一次存檔時差太多（例如當時缺一個市場）：分母對不上，照舊整批抓
+    pairs = [(s["code"], s.get("market")) for s in _uni if s["code"] not in have]
+    if not pairs:
+        return True
+    quotes = realtime.fetch_mis(pairs)
+    add = {c: [q.get("open"), q.get("high"), q.get("low"), q.get("price"), q.get("volume_lots")]
+           for c, q in quotes.items()
+           if c not in have and q.get("date") == today and q.get("price") and q.get("open") and q.get("high")
+           and q.get("low") and q.get("volume_lots") is not None}
+    if add:
+        bars = {**have, **add}
+        store.set_meta("day_bars_mis", {"date": today, "at": _t.time(), "n": len(bars), "n_req": old["n_req"], "bars": bars})
+    logger.info(f"當日定案 OHLCV 補抓（只抓缺的）：{today} 缺 {len(pairs)} 檔、MIS 回 {len(quotes)} 檔、新增 {len(add)} 檔，"
+                f"合計 {len(have) + len(add)}/{old['n_req']}")
+    return True
+
+
 def job_final_bars():
-    """收盤後補抓當日定案 OHLCV（13:40、14:10 各一次，防 13:35 那輪失敗）。"""
+    """收盤後補抓當日定案 OHLCV。2026-12-04 稽核 B7：原本只在 13:40、14:10 各試一次、失敗也不通知；
+    改為 13:40～16:10 每 10 分鐘檢查，今天的定案資料已存就什麼都不做（不多打 MIS），
+    沒存才補抓；16:00 之後仍沒有就通知站主（16:30 掃描前還有時間人工處理）。"""
     import realtime
     n = realtime.now_tpe()
     if n.weekday() > 4:
         return
+    hm = n.hour * 60 + n.minute
+    if hm < 13 * 60 + 40 or hm > 16 * 60 + 10:
+        return
     from data_fetcher import get_market_session
     if get_market_session().get("session") == "holiday":
         return
+    today = n.strftime("%Y-%m-%d")
+    if _final_bars_today(today):
+        return
     try:
-        _take_snapshot(save_live=True, save_bars=True)
+        if not _backfill_final_bars(today):
+            _take_snapshot(save_live=True, save_bars=True)
     except Exception as e:
         logger.error(f"job_final_bars: {e}", exc_info=True)
+    if hm >= 16 * 60 and not _final_bars_today(today):
+        _alert_once(f"final_bars_missing:{today}",
+                    f"今日（{today}）收盤定案日 K 到 {n.strftime('%H:%M')} 仍未存齊（證交所 MIS 盤後快照取得不足九成）。\n"
+                    "影響：16:30 收盤掃描會改用其他來源或缺少今日價量。\n"
+                    "系統處置：13:40 起每 10 分鐘自動重抓，16:10 前仍會再試。\n"
+                    "建議：看 Render log 的「當日定案 OHLCV」字樣；必要時於後台手動觸發快照。",
+                    "warning", ttl_sec=6 * 3600)
 
 
 def job_finmind_warm():
@@ -976,9 +1073,35 @@ def job_freshness_poll():
         try: refresh_typhoon_state()
         except Exception: pass
         import freshness
-        freshness.job_poll()
+        res = freshness.job_poll() or {}
+        _alert_overdue(res.get("overdue") or [])
     except Exception as e:
         logger.warning(f"job_freshness_poll: {e}")
+
+
+_overdue_prev = set()
+
+
+def _alert_overdue(items):
+    """★ 2026-12-04（資料新鮮度稽核 B1）：官方公布時間過了 90 分鐘仍沒抓到的資料，主動通知站主（原本只寫 log）。
+    每種資料每個應有日期最多通知一次（6 小時內），新的落後項目會另外通知；會員端不顯示。
+    連續兩輪輪詢都落後才通知（剛重啟時記憶體快取還空著，第一輪會誤判成沒有資料）。"""
+    global _overdue_prev
+    cur = {f"{it.get('key')}:{it.get('expected')}" for it in (items or [])}
+    prev, _overdue_prev = _overdue_prev, cur
+    for it in items or []:
+        if f"{it.get('key')}:{it.get('expected')}" not in prev:
+            continue
+        try:
+            h = it.get("late_min", 0) // 60
+            _alert_once(f"late:{it.get('key')}:{it.get('expected')}",
+                        f"資料落後：{it.get('name')}\n"
+                        f"應有 {it.get('expected')}，目前 {it.get('date') or '無'}（已超過官方公布時間 {h} 小時 {it.get('late_min', 0) % 60} 分）\n"
+                        f"來源：{it.get('source')}\n"
+                        f"系統處置：每 5 分鐘自動重抓（含備援來源）；畫面照實標示資料日期，不以舊資料充當當日。",
+                        "warning", ttl_sec=6 * 3600)
+        except Exception as e:
+            logger.warning(f"_alert_overdue: {e}")
 
 
 def job_privacy_purge():
@@ -1349,6 +1472,30 @@ def _on_job_error(event):
         logger.warning(f"_on_job_error: {e}")
 
 
+# 每分鐘／每幾分鐘的暖快取工作漏一次下一輪就補上，不需要通知站主
+_MISSED_QUIET = {"intraday_check", "heartbeat", "market_overview_warm", "world_warm", "warm_instrument", "econ_warm",
+                 # 高頻、下一輪就會再跑，且另有資料落後／MIS 不足告警把關的工作：漏一輪不通知（避免主機忙時洗版）
+                 "scheduler_tick", "intraday_snapshot", "final_bars", "freshness_poll", "freshness_poll_offhours",
+                 "typhoon_watch", "news_watch", "revenue_watch"}
+
+
+def _on_job_missed(event):
+    """★ 2026-12-04（資料新鮮度稽核 B4）：排程工作超過寬限時間仍沒能開始（執行緒池塞住、主機暫停）時通知站主。
+    原本只監聽「執行失敗」，整場沒跑到只會在 log 留一行 "was missed by"。同一工作 1 小時最多一則。"""
+    try:
+        jid = getattr(event, "job_id", "?")
+        logger.warning(f"排程工作「{jid}」錯過預定時間（{getattr(event, 'scheduled_run_time', '?')}）")
+        if jid in _MISSED_QUIET:
+            return
+        _alert_once(f"jobmissed:{jid}",
+                    f"排程工作「{jid}」錯過預定時間、這一輪沒有執行\n"
+                    f"預定：{getattr(event, 'scheduled_run_time', '?')}\n"
+                    f"可能原因：主機忙碌或剛重啟。資料類工作下一輪輪詢會補抓；若是掃描或報告請到系統檢查頁確認。",
+                    "warning", ttl_sec=3600)
+    except Exception as e:
+        logger.warning(f"_on_job_missed: {e}")
+
+
 def _restart_notice_due(now, planned_ts, now_ts) -> bool:
     """純函式（可測）：此次啟動是否該通知站主「交易時段非預定重啟」。
     條件：平日、落在盤前掃描（08:15–08:50）或盤後掃描（16:15–16:45）時段、且非剛剛的預定重啟
@@ -1497,8 +1644,7 @@ def setup_scheduler():
     # check_intraday_price_alerts() 開頭的說明。
     scheduler.add_job(job_intraday_check,   CronTrigger(hour="9-13", minute="*", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_check", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_intraday_snapshot, CronTrigger(hour="9-13", minute="*/5", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_snapshot", replace_existing=True, max_instances=1, coalesce=True)
-    scheduler.add_job(job_final_bars, CronTrigger(hour=13, minute=40, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="final_bars_1340", replace_existing=True, max_instances=1, coalesce=True)
-    scheduler.add_job(job_final_bars, CronTrigger(hour=14, minute=10, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="final_bars_1410", replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(job_final_bars, CronTrigger(hour="13-16", minute="*/10", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="final_bars", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_market_extras, CronTrigger(hour="8,17,21", minute=45, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="market_extras", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_finmind_warm, CronTrigger(hour="8,14,15,16,17,18,20,22", minute=50, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="finmind_warm", replace_existing=True, max_instances=1, coalesce=True)
     # 2026-11-13：研究用官方資料每日快照（盤後 18:40，避開 16:10～17:30 掃描時段）
@@ -1584,6 +1730,7 @@ def setup_scheduler():
     # （_on_job_error 內建去重，30 分鐘同類只一則）。補上「只有自己 try/except 的工作才會通知」的缺口。
     try:
         scheduler.add_listener(_on_job_error, EVENT_JOB_ERROR)
+        scheduler.add_listener(_on_job_missed, EVENT_JOB_MISSED)
     except Exception as e:
         logger.warning(f"排程錯誤告警 listener 註冊失敗：{e}")
     scheduler.start()
@@ -2023,8 +2170,8 @@ def api_state():
             "market_session": session,
             "win_rate":       perf,
             "system_status":  sys_stat,
-            "sentiment_score":market.get("sentiment_score", 50),
-            "sentiment_zh":   market.get("sentiment_zh", "中性"),
+            "sentiment_score":market.get("sentiment_score"),            # 缺資料為 None（前端顯示「—」），不補 50
+            "sentiment_zh":   market.get("sentiment_zh") or "—",
             "scan_history":   hist,
             "scan_audit":     audit,
             "material_news_count": news_count,
@@ -3085,7 +3232,7 @@ def api_positions():
     from state_store import store
     rows = store.get_recent_signals(limit=60, days_back=30)
     open_rows = store.get_open_signals()      # ★ 2026-12-03：未平倉不設日期窗（持有期 60 天）
-    closed = [r for r in rows if r.get("result") not in ("pending", None)]
+    closed = [r for r in rows if r.get("result") not in ("pending", None, "unfilled")]   # 未成交不算出場紀錄
     from config import ACCOUNT_BALANCE_TWD, MAX_SIMULTANEOUS_POSITIONS
     # account_balance 只給站主（members._PRIVATE_KEYS 會對一般會員移除）；前端用它算資金使用率，
     # 不再從 risk_twd ÷ risk_pct 反推（四捨五入後會出現 499,371 這種錯誤本金）
@@ -3138,7 +3285,7 @@ def api_autopsy():
     agg = {}
     for c in cases:
         for t in c["tags"]: agg[t["tag"]] = agg.get(t["tag"], 0) + 1
-    closed = [r for r in rows if r.get("result") not in ("pending", None)]
+    closed = [r for r in rows if r.get("result") not in ("pending", None, "unfilled")]   # 未成交不算出場紀錄
     _lp = [float(r["pnl_pct"]) for r in sl if isinstance(r.get("pnl_pct"), (int, float)) and r["pnl_pct"] < 0]
     return jsonify({"cases": cases, "tag_counts": agg, "stop_count": len(sl), "closed_count": len(closed),
                     "avg_loss_pct": (sum(_lp) / len(_lp)) if _lp else None, "avg_loss_n": len(_lp),

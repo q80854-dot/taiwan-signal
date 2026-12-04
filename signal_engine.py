@@ -11,7 +11,7 @@ from config import (
     COMMISSION_RATE, TAX_RATE_SELL, SHARES_PER_LOT, MIN_COMMISSION,
     MAX_RISK_PER_TRADE, ENABLE_SHORT_SIGNALS, SHORT_EXECUTABLE,
     SHORT_SIGNAL_THRESH, SHORT_MAX_SENTIMENT, SHORT_REQUIRE_WEEKLY_BEARISH,
-    LONG_SIGNAL_THRESH, LONG_REQUIRE_WEEKLY_BULLISH, LONG_BLOCK_IN_BEARISH_REGIME,
+    LONG_SIGNAL_THRESH, LONG_REQUIRE_WEEKLY_BULLISH, LONG_BLOCK_IN_BEARISH_REGIME, LONG_BLOCK_WHEN_REGIME_MISSING,
     EVENT_MATERIAL_NEWS_PENALTY, EVENT_EXDIV_BLOCK_DAYS,
 )
 
@@ -488,6 +488,10 @@ def generate_signal_tw(ticker, stock_info, tf_data, market_overview, inst_data=N
         if (direction=="buy" and _long_block is None and LONG_BLOCK_IN_BEARISH_REGIME
                 and (market_overview.get("regime") or {}).get("trend") == "bearish"):
             _long_block = "gate_bearish_long"
+        # ★ 2026-12-03 使用者核准（STRAT-1203-REGIMEGAP）：大盤趨勢資料不全時先擋新的做多（fail-closed）。
+        if (direction=="buy" and _long_block is None and LONG_BLOCK_WHEN_REGIME_MISSING
+                and not (market_overview.get("regime") or {}).get("available")):
+            _long_block = "gate_regime_missing_long"
         if direction=="sell":
             # --- Layer 1: Market Regime Gate -------------------------------
             regime = market_overview.get("regime", {})
@@ -512,7 +516,8 @@ def generate_signal_tw(ticker, stock_info, tf_data, market_overview, inst_data=N
             # 避免對著當天的軋空行情放空；這是 Layer1 內的次要保護，不是
             # 主要開關（主要開關已經是上面的 regime，不會被單日數字反過來
             # 打開放空，只會在 regime 已經允許時，被單日異常反彈暫時攔一次）。
-            if market_overview.get("sentiment_score", 50) >= SHORT_MAX_SENTIMENT:
+            _ss = market_overview.get("sentiment_score")          # ★ 2026-12-03：缺值不當中性，放空保守不放行
+            if _ss is None or _ss >= SHORT_MAX_SENTIMENT:
                 logger.info(f"[{ticker}] 放空 Layer1 Market Shock 檢查未過：大盤單日情緒分數過高，"
                             f"疑似當日軋空行情，暫緩本次放空訊號")
                 _rej("gate_shock"); return None

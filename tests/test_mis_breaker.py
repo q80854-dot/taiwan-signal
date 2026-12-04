@@ -122,6 +122,8 @@ def test_global_throttle_spaces_requests_across_threads(monkeypatch):
 def test_breaker_cooldown_grows_and_resets(monkeypatch):
     _reset()
     rt._stats["mis_trips"] = 0
+    from datetime import datetime as _dt
+    monkeypatch.setattr(rt, "now_tpe", lambda: rt.TZ.localize(_dt(2026, 12, 4, 20, 0)))   # 盤外
     monkeypatch.setattr(rt, "_get_session", lambda: _Sess(fail=True))
     monkeypatch.setattr(rt.time, "sleep", lambda s: None)
     cools = []
@@ -162,3 +164,59 @@ def test_mis_200_non_json_counts_as_failure(monkeypatch):
     assert rt._fetch_batch(["tse_2330.tw"]) == {}
     assert rec and not any(rec)                       # 兩次嘗試都記失敗
     assert rt._mis_breaker_open()                    # 與連線失敗一樣會跳閘
+
+
+def test_breaker_cooldown_capped_at_5min_during_session(monkeypatch):
+    """2026-12-04：盤中漸進冷卻拉到 30 分鐘，09:00～10:16 快照全部 0 檔；盤中改為封頂 5 分鐘（只跳過一輪）。"""
+    from datetime import datetime as _dt
+    _reset()
+    rt._stats["mis_trips"] = 0
+    monkeypatch.setattr(rt, "now_tpe", lambda: rt.TZ.localize(_dt(2026, 12, 4, 9, 40)))
+    monkeypatch.setattr(rt, "_get_session", lambda: _Sess(fail=True))
+    monkeypatch.setattr(rt.time, "sleep", lambda s: None)
+    cools = []
+    for _ in range(4):
+        rt._stats["mis_breaker_until"] = None
+        rt._stats["mis_consec_fail"] = rt._MIS_TRIP_AFTER - 1
+        t0 = rt.time.time()
+        rt._fetch_batch(["tse_2330.tw"])
+        cools.append(round((rt._stats["mis_breaker_until"] - t0) / 60))
+    assert cools == [5, 5, 5, 5]
+
+
+def test_no_send_when_breaker_tripped_while_waiting_for_throttle(monkeypatch):
+    """2026-12-04（Codex）：排隊等節流時別的執行緒剛跳閘，等完不可再送出。"""
+    _reset()
+    calls = []
+    monkeypatch.setattr(rt, "_get_session", lambda: _Sess(False, calls))
+    monkeypatch.setattr(rt, "_mis_throttle", lambda: rt._stats.update({"mis_breaker_until": rt.time.time() + 300}))
+    assert rt._fetch_batch(["tse_2330.tw"]) == {} and calls == []
+
+
+def test_young_session_not_rebuilt_on_failure(monkeypatch):
+    """2026-12-04（Codex）：限流時每次失敗都重建 session 會多打 MIS 首頁；同一個 session 未滿 5 分鐘不重建。"""
+    _reset()
+    s = _Sess(fail=True)
+    monkeypatch.setattr(rt, "_mis_throttle", lambda: None)
+    monkeypatch.setattr(rt.time, "sleep", lambda x: None)
+    monkeypatch.setattr(rt, "_session", s)
+    monkeypatch.setattr(rt, "_session_at", rt.time.time())
+    rt._fetch_batch(["tse_2330.tw"])
+    assert rt._session is s
+    monkeypatch.setattr(rt, "_session_at", rt.time.time() - 400)
+    rt._stats.update({"mis_consec_fail": 0, "mis_breaker_until": None})
+    rebuilt = []
+    monkeypatch.setattr(rt, "_get_session", lambda: rt._session or rebuilt.append(1) or s)
+    rt._fetch_batch(["tse_2330.tw"])
+    assert rebuilt                                       # 用超過 5 分鐘的 session 失敗後會重建
+
+def test_fetch_indices_goes_through_throttle(monkeypatch):
+    _reset()
+    n = []
+    monkeypatch.setattr(rt, "_mis_throttle", lambda: n.append(1))
+    monkeypatch.setattr(rt, "_get_session", lambda: _Sess(fail=False))
+    try:
+        rt.fetch_indices()
+    except Exception:
+        pass
+    assert len(n) >= 2                                   # 加權、櫃買各至少一次
