@@ -295,6 +295,26 @@ class StagedPosition:
         return tp_hits[-1] if tp_hits else ("sl" if any(l["stage"] == "stop" for l in self.legs) else "expired")
 
 
+def favorable(price, entry, direction):
+    """價位是否嚴格位於成本的有利一側（多單高於成本、空單低於成本）。資料不足 → None（不判斷）。
+    ★ 2026-12-04（Codex 網站出場線 r2 #5）：「停利」只用在成交／出場線價位確實賺錢的一側；等於成本或在不利一側都不叫停利。"""
+    try:
+        if direction not in ("buy", "sell") or price is None or entry is None:
+            return None
+        return (float(price) > float(entry)) if direction == "buy" else (float(price) < float(entry))
+    except (TypeError, ValueError):
+        return None
+
+
+TP_NAME = {"tp1": "停利一", "tp2": "停利二", "tp3": "停利三"}
+TP_NEUTRAL = {"tp1": "目標 1 出場", "tp2": "目標 2 出場", "tp3": "目標 3 出場"}
+
+
+def tp_leg_name(stage, price=None, entry=None, direction=None):
+    """目標腿名稱：成交價在成本有利一側（或無法判斷）＝停利一／二／三；等於成本或在不利一側（跳空進場）＝目標 N 出場。"""
+    return TP_NEUTRAL[stage] if favorable(price, entry, direction) is False else TP_NAME[stage]
+
+
 def leg_labels(legs, entry=None, sl=None, tp1=None, direction=None) -> str:
     """★ 2026-12-02（使用者：「報酬賺 1.2% 卻寫停損，應該是停利吧？停利停損要搞清楚」）：
     分批出場各段的中文名稱。依 StagedPosition 狀態機：達目標 1 後剩餘部位的停損移到成本價（保本），
@@ -315,16 +335,12 @@ def leg_labels(legs, entry=None, sl=None, tp1=None, direction=None) -> str:
         st = l.get("stage")
         if st in ("tp1", "tp2", "tp3"):
             hit.add(st)
-            out.append({"tp1": "停利一", "tp2": "停利二", "tp3": "停利三"}[st])
+            out.append(tp_leg_name(st, l.get("price"), entry, direction))   # r2 #5：跳空使目標腿在成本不利側 → 不叫停利
         elif st == "stop":
             if "tp2" in hit:
-                unfav = False
-                try:
-                    if direction in ("buy", "sell") and entry is not None and tp1 is not None:
-                        unfav = (float(tp1) <= float(entry)) if direction == "buy" else (float(tp1) >= float(entry))
-                except (TypeError, ValueError):
-                    unfav = False
-                name = "觸及出場線（已移至目標 1）" if unfav else "觸及移動停利（出場線已移至目標 1）"
+                # 目標 1 價嚴格在成本有利一側才叫移動停利；等於成本、不利一側或資料不足 → 中性的「出場線」
+                name = ("觸及移動停利（出場線已移至目標 1）" if favorable(tp1, entry, direction)
+                        else "觸及出場線（已移至目標 1）")
                 trig = tp1
             elif "tp1" in hit:
                 name, trig = "保本出場（出場線已移至成本價）", entry
@@ -352,12 +368,14 @@ def relabel_exit_text(text, body=None):
         return text
     # 2026-12-02～12-04 寫入的名稱仍含「停損」字樣（使用者 12/04：賺錢的出場線應叫停利／保本）
     # 改名後仍走下方的損益補註（原本這兩個長名稱就會走到補註；Codex 網站出場線 r1 非阻擋）。
-    renamed = (text.replace("觸及移動停損（停損已移至目標 1）", "觸及移動停利（出場線已移至目標 1）")
+    # ★ Codex 網站出場線 r2 #5：舊紀錄沒有成本價，無法確認目標 1 線在成本哪一側（跳空進場時可能在不利一側），
+    # 所以目標 2 之後的出場一律寫中性的「觸及出場線（已移至目標 1）」，不推斷為移動停利。
+    renamed = (text.replace("觸及移動停損（停損已移至目標 1）", "觸及出場線（已移至目標 1）")
                    .replace("觸及保本停損（停損已移至成本價）", "保本出場（出場線已移至成本價）"))
     if renamed != text:
         text = renamed
     elif "停利一＋停利二＋停損" in text:
-        return text.replace("停利一＋停利二＋停損", "停利一＋停利二＋觸及移動停利（出場線已移至目標 1）")
+        return text.replace("停利一＋停利二＋停損", "停利一＋停利二＋觸及出場線（已移至目標 1）")
     if "停利一＋停損" in text:
         return text.replace("停利一＋停損", "停利一＋保本出場（出場線已移至成本價）")
     import re

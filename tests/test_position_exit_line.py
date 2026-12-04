@@ -153,7 +153,8 @@ def test_leg_labels_unfavourable_tp1_line():
 def test_exit_leg_names_use_take_profit_wording():
     legs = lambda *st: [{"stage": x} for x in st]
     assert ex.leg_labels(legs("tp1", "stop")) == "停利一＋保本出場（出場線已移至成本價）"
-    assert ex.leg_labels(legs("tp1", "tp2", "stop")) == "停利一＋停利二＋觸及移動停利（出場線已移至目標 1）"
+    assert ex.leg_labels(legs("tp1", "tp2", "stop"), entry=100, tp1=106, direction="buy") == "停利一＋停利二＋觸及移動停利（出場線已移至目標 1）"
+    assert ex.leg_labels(legs("tp1", "tp2", "stop")) == "停利一＋停利二＋觸及出場線（已移至目標 1）"   # 無成本資料 → 中性
     assert ex.leg_labels(legs("stop")) == "停損"
 
 
@@ -168,7 +169,7 @@ def test_relabel_records_written_dec02_to_dec04():
     assert (ex.relabel_exit_text("X 停利一＋觸及保本停損（停損已移至成本價）（觸發 100，實際成交 95）")
             == "X 停利一＋保本出場（出場線已移至成本價）（觸發 100，實際成交 95）")
     assert (ex.relabel_exit_text("X 停利一＋停利二＋觸及移動停損（停損已移至目標 1）（成交 106）")
-            == "X 停利一＋停利二＋觸及移動停利（出場線已移至目標 1）（成交 106）")
+            == "X 停利一＋停利二＋觸及出場線（已移至目標 1）（成交 106）")      # r2 #5：舊紀錄無成本價 → 中性名稱
 
 
 def test_relabel_keeps_net_profit_note_for_renamed_titles():
@@ -197,6 +198,71 @@ def test_dashboard_has_no_stop_loss_wording_for_profit_lines():
 
 def test_dashboard_exit_name_fallback_and_states():
     s = _dash()
-    assert "const exitNm=p=>p&&p.exit_line!=null?(p.exit_kind||'出場'):'停損';" in s   # 缺種類不叫停損
+    assert "const exitNm=p=>p&&p.exit_line!=null?String(p.exit_kind||'出場').replace(/線$/,''):'停損';" in s   # 缺種類不叫停損、不出現「出場線線」
     assert "p.exited?" in s and "已出場待結算" in s
-    assert "${closed?'':`" in s                                                      # 結案卡不顯示目前出場線
+    assert "${closed||p.exited?'':`<div>離" in s                                        # 結案卡與已出場待結算都不顯示目前出場線
+    assert "<td>${p.exited?'已出場待結算':(p.exit_line??p.stop)!=null?" in s            # 風控表（r2 #4）
+    assert "<td>${p.exited?'已出場待結算':x9Px(p.exit_line??p.stop)" in s               # 總覽風險表（r2 #4）
+    assert s.count("else if(p.line_next_day)") == 2                                    # 兩個提醒入口都先處理次日生效（r2 #3）
+    assert "p.breached&&p.locked?['⚠ 一價鎖死，出場順延','alert']" in s
+
+
+# ── Codex r2 反例 ───────────────────────────────────────────
+def test_r2_1_last_is_in_settlement_units(monkeypatch):
+    # 記錄收盤 100、訊號日還原收盤 90；K 棒 90/94.5/89.1/93.6 → 換算 100/105/99/104：未達目標 1，現價 104
+    _patch(monkeypatch, [("2026-10-02", 90, 94.5, 89.1, 93.6)], sig_close=90.0)
+    out = app_module._position_view(_row())
+    assert out["last"] == 104 and out["last_quote"] == 93.6
+    assert out["exit_kind"] == "停損" and out["cushion_pct"] == round((104 - 95) / 104 * 100, 2)
+    assert out["pnl_now_pct"] == 4.0 and out["r_now"] == 0.8
+
+
+def test_r2_2a_replay_runs_when_risk_is_zero(monkeypatch):
+    _patch(monkeypatch, [("2026-10-02", 95, 100, 94, 99)])       # 實際進場 95＝原始停損 → risk 0，仍須重放
+    out = app_module._position_view(_row())
+    assert out.get("exited") is True and "error" not in out
+
+
+def test_r2_2b_missing_quote_still_returns_daily_state(monkeypatch):
+    _patch(monkeypatch, [("2026-10-02", 100, 101, 94, 99), ("2026-10-03", None, None, None, None)])
+    out = app_module._position_view(_row())
+    assert "error" not in out and out.get("exited") is True and out["last"] is None
+
+
+def test_r2_2c_missing_quote_open_position_omits_distance(monkeypatch):
+    _patch(monkeypatch, [("2026-10-02", 100, 104, 99, 103), ("2026-10-03", None, None, None, None)])
+    out = app_module._position_view(_row())
+    assert "error" not in out and out["exit_kind"] == "停損" and out["exit_line"] == 95
+    assert "cushion_pct" not in out and "breached" not in out
+
+
+def test_r2_3_locked_bar_beyond_line_is_locked_not_plain_breach(monkeypatch):
+    # 10-02 達目標 1（保本 100）；10-03 一價鎖死跌停 94.5（前收 105 × 0.9）→ 確定無法成交、出場順延
+    _patch(monkeypatch, [("2026-10-02", 100, 107, 99, 105), ("2026-10-03", 94.5, 94.5, 94.5, 94.5)])
+    out = app_module._position_view(_row())
+    assert not out.get("exited") and out["exit_kind"] == "保本"
+    assert out["breached"] is True and out["locked"] is True
+
+
+def test_r2_3_line_moved_on_quote_day_uses_line_at_open(monkeypatch):
+    _patch(monkeypatch, [("2026-10-02", 100, 107, 99, 99.5)])
+    out = app_module._position_view(_row())
+    assert out["line_next_day"] is True and out["breached"] is False and out["exit_line"] == 100
+
+
+def test_r2_3_no_bar_after_signal_no_live_breach(monkeypatch):
+    _patch(monkeypatch, [], current=94)                          # 訊號日當天、尚無可重放的 K 棒：不判即時穿越
+    out = app_module._position_view(_row())
+    assert out["exit_kind"] == "停損" and "breached" not in out
+
+
+def test_r2_5_gap_entry_tp1_leg_is_not_take_profit(monkeypatch):
+    legs = [{"stage": "tp1", "price": 106}, {"stage": "tp2", "price": 108}, {"stage": "stop", "price": 106}]
+    assert ex.leg_labels(legs, entry=107, sl=95, tp1=106, direction="buy").startswith("目標 1 出場＋停利二＋觸及出場線")
+    assert ex.leg_labels(legs, entry=100, sl=95, tp1=106, direction="buy").startswith("停利一＋停利二＋觸及移動停利")
+    assert ex.tp_leg_name("tp1", 100, 100, "buy") == "目標 1 出場"                  # 等於成本不是停利
+    _patch(monkeypatch, [("2026-10-02", 107, 107.5, 106.5, 107)])                 # 跳空 107 進場，只碰目標 1（106）
+    out = app_module._position_view(_row())
+    assert out["exit_kind"] == "保本" and "停利出場" not in out["stop_suggest_why"]
+    assert "不是停利" in out["stop_suggest_why"]
+

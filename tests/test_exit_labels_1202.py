@@ -10,7 +10,10 @@ def _legs(*stages):
 def test_leg_labels_after_targets_are_not_stop_loss():
     assert ex.leg_labels(_legs("stop")) == "停損"
     assert ex.leg_labels(_legs("tp1", "stop")) == "停利一＋保本出場（出場線已移至成本價）"
-    assert ex.leg_labels(_legs("tp1", "tp2", "stop")) == "停利一＋停利二＋觸及移動停利（出場線已移至目標 1）"
+    # 12-04（Codex 網站出場線 r2 #5）：沒給成本與方向無法確認目標 1 線在成本哪一側 → 中性名稱
+    assert ex.leg_labels(_legs("tp1", "tp2", "stop")) == "停利一＋停利二＋觸及出場線（已移至目標 1）"
+    assert (ex.leg_labels(_legs("tp1", "tp2", "stop"), entry=100, tp1=106, direction="buy")
+            == "停利一＋停利二＋觸及移動停利（出場線已移至目標 1）")
     assert ex.leg_labels(_legs("tp1", "tp2", "tp3")) == "停利一＋停利二＋停利三"
     assert ex.leg_labels(_legs("tp1", "expired")) == "停利一＋逾期"
 
@@ -22,7 +25,7 @@ def test_trigger_and_fill_written_separately():
     legs = [{"stage": "tp1", "price": 106}, {"stage": "stop", "price": 100}]
     assert ex.leg_labels(legs, entry=100, sl=95, tp1=106).endswith("（成交 100）")
     legs = [{"stage": "tp1", "price": 106}, {"stage": "tp2", "price": 112}, {"stage": "stop", "price": 99}]
-    assert ex.leg_labels(legs, entry=100, sl=95, tp1=106).endswith("觸及移動停利（出場線已移至目標 1）（觸發 106，實際成交 99）")
+    assert ex.leg_labels(legs, entry=100, sl=95, tp1=106, direction="buy").endswith("觸及移動停利（出場線已移至目標 1）（觸發 106，實際成交 99）")
 
 
 def test_state_machine_tp1_then_breakeven_stop_is_profit_and_labelled_correctly():
@@ -36,7 +39,7 @@ def test_state_machine_tp1_then_breakeven_stop_is_profit_and_labelled_correctly(
 
 def test_old_event_text_relabelled_for_display():
     assert ex.relabel_exit_text("台積電（2330）停利一＋停損") == "台積電（2330）停利一＋保本出場（出場線已移至成本價）"
-    assert ex.relabel_exit_text("X 停利一＋停利二＋停損") == "X 停利一＋停利二＋觸及移動停利（出場線已移至目標 1）"
+    assert ex.relabel_exit_text("X 停利一＋停利二＋停損") == "X 停利一＋停利二＋觸及出場線（已移至目標 1）"   # 舊紀錄無成本價 → 中性
     assert ex.relabel_exit_text("X 停損", "均價 95｜分批損益合計 -9,000 元（-3.0%）") == "X 停損"          # 原始停損、虧損維持
     assert ex.relabel_exit_text("X 停損", "均價 94｜分批損益合計 +9,000 元（+3.6%）") == "X 停損（費後淨獲利）"  # 一價鎖死後獲利
     assert ex.relabel_exit_text(None) is None
