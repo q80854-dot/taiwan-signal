@@ -125,7 +125,8 @@ def test_llm_usage_tracking(monkeypatch):
     class _FS:
         def __init__(self): self.m = {}
         def get_meta(self, k, d=None): return self.m.get(k, d)
-        def set_meta(self, k, v): self.m[k] = v
+        def read_meta(self, k): return ("ok", self.m[k]) if k in self.m else ("missing", None)
+        def set_meta(self, k, v): self.m[k] = v; return True
     monkeypatch.setattr(state_store, "store", _FS())
     llm._record_usage("gemini", "gemini-x", 100, 40)
     llm._record_usage("gemini", "gemini-x", 50, 10)
