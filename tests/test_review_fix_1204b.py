@@ -96,3 +96,21 @@ def test_option_cards_show_date_and_dash_for_missing():
     assert "o.put_net_oi||0" not in HTML
     assert "o.put_net_oi!=null?_sg(o.put_net_oi):'—'" in HTML
     assert "d.options_date&&d.options_date!==d.date" in HTML
+
+
+# ── 會員視角審查：個股頁 xxx_error 欄位不給會員例外原文 ──
+def test_member_instrument_error_fields_are_generic():
+    import members
+    raw = {"info_error": "HTTPSConnectionPool(host='openapi.twse.com.tw', port=443): Read timed out.",
+           "fundamentals": {"peers_error": "KeyError: 'sector'"}, "db_error": True, "close": 100.0,
+           "market_status": "data_error"}
+    out = members._strip_internal(raw)
+    assert out["info_error"] == members._GENERIC_ERR
+    assert out["fundamentals"]["peers_error"] == members._GENERIC_ERR
+    assert out["db_error"] is True and out["close"] == 100.0 and out["market_status"] == "data_error"
+    assert "openapi.twse.com.tw" not in str(out) and "KeyError" not in str(out)
+
+
+def test_frontend_does_not_read_error_fields():
+    # 前端若日後要顯示某個 xxx_error，需改成讀中文欄位，不能依賴例外原文
+    assert "_error" not in HTML
