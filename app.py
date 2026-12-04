@@ -1748,18 +1748,28 @@ def _position_view(r):
             if risk:
                 out["r_now"] = round(move / risk, 2)
         tp1 = r.get("tp1") or 0
-        if r.get("result") == "pending" and entry:
+        # r3 #2：盤中未收盤的末棒（last_bar_final 不是 1；舊棒無紀錄也算未確認）不餵進結算狀態機——
+        # 正式結算要以收盤判定到期與鎖死；這根只當「即時報價」，以目前生效的線判斷是否已觸及（待盤後確認）。
+        prov_bar = None
+        if bars and data.get("last_bar_final") not in (1, True) and bars[-1].get("bar_date") == qd:
+            prov_bar, bars = bars[-1], bars[:-1]
+        # r3 #3：沿用正式結算的入口檢查（缺代號、方向、原始停損 → 結算直接跳過，持倉頁也不重放）
+        if (r.get("result") == "pending" and entry and sl and r.get("ticker")
+                and r.get("direction") in ("buy", "sell")):
             shares = r.get("suggested_shares") or r.get("suggested_lots") or 1
             pos = StagedPosition(entry, sl, tp1 or None, r.get("tp2") or None, r.get("tp3") or None,
                                  r.get("direction"), shares, gen, lambda *a, **k: 0,
                                  expire_days=_SE._signal_expire_days(r), prev_close=si["prev_close"])
             line_open, last_fed = {}, None              # 每根已重放 K 棒「開盤時生效」的出場線
+            locked_on = None                            # r3 #1：鎖死只綁定在實際完成判定的那根有效 K 棒
             for x in bars:
                 if pos.remaining <= 0:
                     break
                 line_open[x["bar_date"]] = pos.current_sl
                 last_fed = x["bar_date"]
                 pos.on_bar(x)
+                if bar_ok(x):
+                    locked_on = x["bar_date"] if getattr(pos, "last_bar_locked", False) else None
             if pos.remaining <= 0:
                 # 日線已依規則出清（停損／保本／移動停利／停利三／到期），只是結算尚未寫回：不再有「目前出場線」
                 out["exited"] = True
@@ -1775,23 +1785,32 @@ def _position_view(r):
                 else:
                     kind = "停損"
                 out["exit_line"], out["exit_kind"] = round(line, 2), kind
-                if last_fed and qd == last_fed:
-                    eff = line_open[last_fed]           # 報價就是最後一根已重放 K 棒：用該棒開盤時的線
-                elif last_fed and qd and qd > last_fed:
-                    eff = line                          # 報價日在最後一根之後：目前的線已生效
+                if prov_bar is not None:
+                    eff = line                          # 盤中末棒：前一根收盤後的線已生效
+                    out["provisional"] = True
+                elif last_fed and qd == last_fed:
+                    eff = line_open[last_fed]           # 報價就是最後一根已重放（已收盤）K 棒：用該棒開盤時的線
                 else:
                     eff = None                          # 還沒有可重放的 K 棒或報價日不明：不判即時穿越
                 if eff is not None and eff != line:
                     out["line_next_day"] = True         # 出場線在報價當日才移動，自下一個交易日起適用
                 if lastu:
                     out["cushion_pct"] = round(((lastu - line) if buy else (line - lastu)) / lastu * 100, 2)
-                    if eff is not None:
-                        crossed = (lastu <= eff) if buy else (lastu >= eff)
-                        out["breached"] = bool(crossed) # ★ LIVE01：報價已到／穿越當時生效的線 → 待盤後結算確認
+                if eff is not None and (lastu or prov_bar is not None):
+                    # 盤中末棒看當日已出現的最不利價（多單最低、空單最高）；已收盤的報價看收盤
+                    probe = lastu
+                    if prov_bar is not None and bar_ok(prov_bar):
+                        probe = prov_bar["low"] if buy else prov_bar["high"]
+                    if probe:
+                        crossed = (probe <= eff) if buy else (probe >= eff)
+                        out["breached"] = bool(crossed) # ★ LIVE01：已到／穿越當時生效的線 → 待盤後結算確認
                         if crossed:
-                            out["breach_pct"] = round(abs(lastu - eff) / eff * 100, 2)
-                            if getattr(pos, "last_bar_locked", False) and qd == last_fed:
-                                out["locked"] = True    # 報價當日一價鎖死、確定無法成交：出場順延到可成交的 K 棒
+                            out["breach_pct"] = round(abs(probe - eff) / eff * 100, 2)
+                            out["breach_line"] = round(eff, 2)   # 實際判斷用的線（可能不是下一日的 exit_line）
+                            out["breach_kind"] = ("停損" if eff == sl else "保本" if eff == entry
+                                                  else ("移動停利" if favorable(eff, entry, r.get("direction")) else "出場線"))
+                            if prov_bar is None and locked_on and locked_on == qd == last_fed:
+                                out["locked"] = True    # 報價當日（已收盤）一價鎖死、確定無法成交：出場順延到可成交的 K 棒
                 tp_legs = {l["stage"]: l for l in pos.legs if l["stage"] in ("tp1", "tp2")}
                 def _leg_txt(st):
                     l_ = tp_legs.get(st, {})
@@ -1804,7 +1823,7 @@ def _position_view(r):
                     out["stop_suggest_why"] = f"已達目標 1：{_leg_txt('tp1')}，剩餘部位出場線移至成本價（保本）"
                 elif kind == "移動停利":
                     out["stop_suggest"], out["stop_suggest_label"] = round(line, 2), "啟動移動停利"
-                    out["stop_suggest_why"] = f"已達目標 2：{_leg_txt('tp2')}，剩餘部位出場線移至目標 1（移動停利，鎖定獲利）"
+                    out["stop_suggest_why"] = f"已達目標 2：{_leg_txt('tp2')}，剩餘部位出場線移至目標 1（移動停利）"
                 elif kind == "出場線":
                     out["stop_suggest"], out["stop_suggest_label"] = round(line, 2), "出場線移至目標 1"
                     out["stop_suggest_why"] = (f"已達目標 2：{_leg_txt('tp2')}，剩餘部位出場線移至目標 1；"

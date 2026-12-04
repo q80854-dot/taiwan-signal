@@ -24,7 +24,7 @@ def _line(prefix):
 def snippet():
     pc = re.search(r"^function posCard\(p,closed\)\{.*?^\}", SRC, re.S | re.M)
     assert pc
-    return "\n".join([_line("const jsA="), _line("const exitNm="), _line("const escH="), _line("const safe="),
+    return "\n".join([_line("const jsA="), _line("const exitNm="), _line("const brkNm="), _line("const escH="), _line("const safe="),
                       _line("const safeN="), _line("const rr=(v,d=2)=>"), _line("  const stt=p=>"), pc.group(0)])
 
 
@@ -48,6 +48,9 @@ ok(stt({exit_line:100,exit_kind:'保本',cushion_pct:-0.5,line_next_day:true,bre
 ok(stt({exit_line:100,exit_kind:'保本',breached:true,locked:true})[0].includes('一價鎖死'),'locked status');
 ok(stt({exited:true})[0].includes('已出場待結算'),'exited status');
 ok(stt({exit_line:106,exit_kind:'出場線',breached:true})[0]==='⚠ 已觸及出場線待確認','breached 出場線');
+// r3：當棒才上移的線次日生效；穿越的是開盤時生效的保本線 → 標籤用 breach_kind，不用新線種類
+ok(stt({exit_line:106,exit_kind:'移動停利',breached:true,breach_kind:'保本',breach_line:100})[0]==='⚠ 已觸及保本線待確認','breach kind used');
+ok(brkNm({exit_line:106,exit_kind:'移動停利'})==='移動停利'&&brkNm({})==='停損'&&brkNm(null)==='停損','brkNm fallback');
 console.log(JSON.stringify(R));
 """
 
@@ -58,4 +61,4 @@ def test_position_card_and_status_render():
     out = subprocess.run(["node", "-e", snippet() + CASES], capture_output=True, text=True, timeout=60, encoding="utf-8")
     res = json.loads(out.stdout)
     bad = [n for okk, n in res if not okk]
-    assert len(res) == 12 and not bad, bad
+    assert len(res) == 14 and not bad, bad

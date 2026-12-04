@@ -311,8 +311,9 @@ TP_NEUTRAL = {"tp1": "目標 1 出場", "tp2": "目標 2 出場", "tp3": "目標
 
 
 def tp_leg_name(stage, price=None, entry=None, direction=None):
-    """目標腿名稱：成交價在成本有利一側（或無法判斷）＝停利一／二／三；等於成本或在不利一側（跳空進場）＝目標 N 出場。"""
-    return TP_NEUTRAL[stage] if favorable(price, entry, direction) is False else TP_NAME[stage]
+    """目標腿名稱：成交價確定在成本有利一側＝停利一／二／三；等於成本、不利一側（跳空進場）或資料不足＝目標 N 出場。
+    （Codex 網站出場線 r3 #4：資料不足時不推定為停利。正式結算與持倉頁都會傳入成本與方向。）"""
+    return TP_NAME[stage] if favorable(price, entry, direction) is True else TP_NEUTRAL[stage]
 
 
 def leg_labels(legs, entry=None, sl=None, tp1=None, direction=None) -> str:
@@ -370,14 +371,17 @@ def relabel_exit_text(text, body=None):
     # 改名後仍走下方的損益補註（原本這兩個長名稱就會走到補註；Codex 網站出場線 r1 非阻擋）。
     # ★ Codex 網站出場線 r2 #5：舊紀錄沒有成本價，無法確認目標 1 線在成本哪一側（跳空進場時可能在不利一側），
     # 所以目標 2 之後的出場一律寫中性的「觸及出場線（已移至目標 1）」，不推斷為移動停利。
+    # r3 #4：這些舊格式標題也沒有各腿成交價與成本，前面的目標腿同樣無法確認在成本有利一側 → 一併改中性「目標 N 出場」。
+    def _neutral_tp(t):
+        return t.replace("停利一＋", "目標 1 出場＋").replace("停利二＋", "目標 2 出場＋")
     renamed = (text.replace("觸及移動停損（停損已移至目標 1）", "觸及出場線（已移至目標 1）")
                    .replace("觸及保本停損（停損已移至成本價）", "保本出場（出場線已移至成本價）"))
     if renamed != text:
-        text = renamed
+        text = _neutral_tp(renamed)
     elif "停利一＋停利二＋停損" in text:
-        return text.replace("停利一＋停利二＋停損", "停利一＋停利二＋觸及出場線（已移至目標 1）")
+        return _neutral_tp(text.replace("停利一＋停利二＋停損", "停利一＋停利二＋觸及出場線（已移至目標 1）"))
     if "停利一＋停損" in text:
-        return text.replace("停利一＋停損", "停利一＋保本出場（出場線已移至成本價）")
+        return _neutral_tp(text.replace("停利一＋停損", "停利一＋保本出場（出場線已移至成本價）"))
     import re
     b = str(body or "")
     m = re.search(r"合計\s*([+-]?[\d,]+(?:\.\d+)?)\s*元", b)      # 先看金額（百分比四捨五入後可能是 +0.0%）
