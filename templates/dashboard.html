@@ -870,6 +870,7 @@ html[data-theme=dark] .mw-add input{background:var(--s2)}
 .ops-card dt{color:var(--t2)}.ops-card dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .ops-card .ops-note{font-size:11.5px;color:var(--t2);margin-top:8px;line-height:1.6}
 .ops-sum{font-size:12.5px;color:var(--t2);margin-bottom:10px}
+.ops-grid.ops-old{opacity:.55}
 @media(max-width:760px){.mem-2col{grid-template-columns:1fr}}
 .mem-hours{display:flex;align-items:flex-end;gap:3px;height:110px;padding:4px 0}
 .mem-hours .mh-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
@@ -10039,16 +10040,27 @@ async function fetchDiag(){
 // 站主系統工具：狀態readout＋一鍵維運動作
 // 2026-12-04 站主維運中心第一階段：只讀，資料來自 /api/admin/ops（不打外部來源）
 const _OPS_ST={ok:'正常',warn:'注意',fail:'異常',part:'部分接上',na:'尚未接上',unk:'讀不到'};
-let _opsBusy=false;
+let _opsBusy=false,_opsAgain=false,_opsAt=0,_opsStale='',_opsTick=null;
+function _opsAgeText(){
+  const sum=document.getElementById('ops-sum');if(!sum||!_opsAt)return;
+  const sec=Math.max(0,Math.round((Date.now()-_opsAt)/1000));
+  const age=sec<60?`${sec} 秒前`:`${Math.floor(sec/60)} 分鐘前`;
+  sum.dataset.age=`資料時間 ${new Date(_opsAt).toLocaleTimeString('zh-TW',{hour12:false,timeZone:'Asia/Taipei'})}（${age}）`;
+  sum.textContent=(_opsStale?_opsStale+'　':'')+sum.dataset.age+'　'+(sum.dataset.counts||'');
+}
 async function fetchOps(){
   const sum=document.getElementById('ops-sum'),grid=document.getElementById('ops-grid');if(!sum||!grid)return;
-  if(_opsBusy)return;_opsBusy=true;   // 上一次還沒回來就不重複送（伺服器端另有 20 秒共用結果）
+  if(_opsBusy){_opsAgain=true;return;}   // 上一次還沒回來：等它回來後再補一次（不並行送出）
+  _opsBusy=true;
   try{
     const r=await fetch('/api/admin/ops',{cache:'no-store'});
-    if(r.status===401||r.status===403){sum.textContent='登入已逾時，請重新登入。';grid.innerHTML='';return;}
-    if(!r.ok){sum.textContent='維運中心暫時讀不到，稍後再試。';return;}
+    if(r.status===401||r.status===403){sum.textContent='登入已逾時，請重新登入。';grid.innerHTML='';_opsAt=0;return;}
+    if(!r.ok)throw new Error('http '+r.status);
     const d=await r.json(),c=d.counts||{};
-    sum.textContent=`${d.at||'—'} 更新：正常 ${c.ok||0}、注意 ${c.warn||0}、異常 ${c.fail||0}、部分接上 ${c.part||0}、尚未接上 ${c.na||0}`+(c.unk?`、讀不到 ${c.unk}`:'');
+    _opsAt=(d.computed_at?d.computed_at*1000:Date.now());
+    _opsStale=d.stale?'（新的結果還在計算，先顯示上一份）':'';
+    grid.classList.toggle('ops-old',!!d.stale);
+    sum.dataset.counts=`正常 ${c.ok||0}、注意 ${c.warn||0}、異常 ${c.fail||0}、部分接上 ${c.part||0}、尚未接上 ${c.na||0}`+(c.unk?`、讀不到 ${c.unk}`:'');
     grid.innerHTML=(d.cards||[]).map(k=>{
       const st=String(k.state||'unk').replace(/[^a-z]/g,'');
       const facts=(k.facts||[]).map(f=>`<dt>${escH(f[0])}</dt><dd>${escH(f[1])}</dd>`).join('');
@@ -10056,8 +10068,13 @@ async function fetchOps(){
         +`<div class="ops-scope">${escH(k.scope||'')}</div><dl>${facts}</dl>`
         +(k.note?`<div class="ops-note">${escH(k.note)}</div>`:'')+`</section>`;
     }).join('');
-  }catch(e){sum.textContent='維運中心載入失敗，稍後再試。';}
-  finally{_opsBusy=false;}
+    _opsAgeText();
+    if(!_opsTick)_opsTick=setInterval(()=>{if(!document.getElementById('ops-sum')){clearInterval(_opsTick);_opsTick=null;return;}_opsAgeText();},15000);
+  }catch(e){
+    if(grid.children.length&&_opsAt){_opsStale='重新整理失敗，下方是舊資料：';grid.classList.add('ops-old');_opsAgeText();}
+    else sum.textContent='維運中心暫時讀不到，稍後再試。';
+  }
+  finally{_opsBusy=false;if(_opsAgain){_opsAgain=false;fetchOps();}}
 }
 async function fetchAdminTools(){
   const el=document.getElementById('tools-status');if(!el)return;
@@ -10090,9 +10107,9 @@ async function opsBackupVerify(btn){
     if(r.status===401){if(el)el.textContent='登入已逾時，請重新登入。';return;}
     const d=await r.json();
     fetchOps();
+    if(d.recorded===false)toast('這次驗證結果沒有存進資料庫，維運中心看不到這次結果');
     if(!d.ok){if(el)el.innerHTML='<span style="color:var(--down)">備份還原驗證失敗：'+escH(d.error||'')+'</span>';return;}
     const ok=d.match;
-    if(d.recorded===false)toast('驗證已完成，但結果沒有存進資料庫（維運中心看不到這次結果）');
     if(el)el.innerHTML='<b>備份還原驗證</b>：'+(ok?'<span style="color:var(--up)">✓ 可還原、筆數一致</span>':'<span style="color:var(--down)">⚠️ 筆數不一致，請檢查</span>')
       +`　資料庫 ${d.rows_db} 筆／CSV ${d.rows_csv} 筆／還原 ${d.rows_restored} 筆・${d.columns} 欄・${(d.size_bytes/1024).toFixed(0)} KB`;
   }catch(e){if(el)el.textContent='備份還原驗證失敗，請稍後再試。';}

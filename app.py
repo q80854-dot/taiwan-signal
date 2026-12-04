@@ -2252,7 +2252,8 @@ def _heartbeat_snapshot() -> dict:
     tick_min = None
     try:
         import jobrun
-        tick_min = jobrun.tick_age_min()
+        _tk = _rm(jobrun.TICK_KEY) or {}       # 與 jobrun.tick_age_min() 同算法，但讀取失敗會記進 read_errors
+        tick_min = round((datetime.now(timezone.utc) - datetime.fromisoformat(_tk["at"])).total_seconds() / 60, 1)
     except Exception:
         pass
     if tick_min is not None:
@@ -2287,6 +2288,7 @@ def public_heartbeat():
     /healthz 只代表程序活著；程序活著但排程器停了、或 08:20 正式定案沒完成時，/healthz 仍是 200，站內告警也可能發不出去。
     這裡回 200＝正常；503＝需要處理（problems 列出原因代碼）。只回狀態，不含任何訊號內容、持倉或個資。"""
     body = _heartbeat_snapshot()
+    body.pop("read_errors", None)               # 站外監測的回應內容維持修改前的欄位
     problems = body["problems"]
     # 2026-12-03 隱私稽核（使用者：系統有什麼問題只有站主看得到）：站外監測只需要 HTTP 狀態碼（200／503）；
     # 細節（原因代碼、排程器分鐘數）只給站主，或帶 HEARTBEAT_TOKEN 的監測服務（?key=）。
@@ -2867,8 +2869,8 @@ def _ops_context() -> dict:
 def api_admin_ops():
     """2026-12-04 站主維運中心：8 張卡片集中顯示服務、排程、資料庫、資安、模型、資料品質、測試、部署狀態。
     只讀記憶體與資料庫，整段在「不對外連線」模式下執行；20 秒內重複刷新共用同一份結果，同時刷新只算一次。"""
-    import ops_center
     try:
+        import ops_center
         return jsonify(ops_center.snapshot(_ops_context))
     except Exception as e:
         logger.warning(f"api_admin_ops: {e}")

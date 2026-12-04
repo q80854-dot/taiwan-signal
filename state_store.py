@@ -941,6 +941,7 @@ class StateStore:
                 return ("missing", None)
             return ("ok", json.loads(row["value"]))
         except Exception as e:
+            self._read_failed()          # 2026-12-04：與 get_meta 一致，讓 /api/state 的資料庫健康判斷看得到這次失敗
             logger.warning(f"read_meta({key}): {e}")
             return ("error", None)
 

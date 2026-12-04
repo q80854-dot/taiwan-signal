@@ -85,8 +85,22 @@ def _shadow_stats(ctx: Dict) -> Dict:
     if "_shadow" not in ctx:
         import shadow
         since = (datetime.now(TZ_TPE) - timedelta(days=MODEL_WINDOW_DAYS)).strftime("%Y-%m-%d")
-        ctx["_shadow"] = shadow.ops_stats(since)
+        try:
+            ctx["_shadow"] = shadow.ops_stats(since)
+        except Exception as e:
+            ctx["_shadow"] = e                      # 失敗也記下，另一張卡片不再重查
+    if isinstance(ctx["_shadow"], Exception):
+        raise ctx["_shadow"]
     return ctx["_shadow"]
+
+
+def _backup_result(last: Dict) -> Optional[str]:
+    """相容舊格式（{ok, match}，2026-12-04 第一版）。"""
+    if last.get("result"):
+        return last["result"]
+    if "ok" in last:
+        return "error" if not last.get("ok") else ("ok" if last.get("match") else "mismatch")
+    return None
 
 
 def backup_record(res: Dict, at: float) -> Dict:
@@ -114,12 +128,21 @@ def card_site(c: Dict, ctx: Dict) -> None:
     _fact(c, "排程器心跳", f"{hb['scheduler_tick_min_ago']} 分鐘前"
           if hb and hb.get("scheduler_tick_min_ago") is not None else None)
     _fact(c, "AI 報告供應商", _llm_chain())
+    cal = None
+    try:
+        import data_fetcher
+        cal = data_fetcher.holiday_calendar_source()
+    except Exception:
+        pass
+    _fact(c, "交易日曆", {"official": "證交所官方休市表", "static": "內建假日清單（官方休市表未載入）"}.get(cal))
     if hb is None or rerr:
         c["state"] = "unk"
         c["note"] = "心跳資料讀不到（資料庫），無法判斷排程與定案狀態"
     elif probs:
         c["state"] = "fail"
         c["note"] = "；".join(_HB_PROBLEM_ZH.get(p, p) for p in probs)
+        if cal == "static" and "finalize_missing" in probs:
+            c["note"] += "（目前用內建假日清單判斷交易日；若今天是臨時休市，這項可能誤報）"
     elif p95 is not None and p95 > STATE_P95_WARN_MS:
         c["state"] = "warn"
         c["note"] = f"首頁資料最近 p95 超過 {STATE_P95_WARN_MS // 1000} 秒"
@@ -146,7 +169,7 @@ def card_research(c: Dict, ctx: Dict) -> None:
         else:
             _fact(c, "今天關鍵排程", f"完成 {done}／{applicable}" if applicable else "休市，不需執行")
         if bad or soft:
-            _fact(c, "需要注意", "、".join(f"{j.get('label')}（{_JOB_STATE_ZH.get(j.get('state'), j.get('state'))}）"
+            _fact(c, "需要注意", "；".join(f"{j.get('label')}：{_JOB_STATE_ZH.get(j.get('state'), j.get('state'))}"
                                        for j in (bad + soft)[:4]))
         if bad:
             c["state"] = "fail"
@@ -154,6 +177,9 @@ def card_research(c: Dict, ctx: Dict) -> None:
         elif soft:
             c["state"] = "warn"
             c["note"] = "有排程在截止前嘗試失敗或被擋下，截止前可能還會重試"
+        elif st.get("trading_day") is None:
+            c["state"] = "warn"
+            c["note"] = "今天是否為交易日判斷不明，排程完成數僅供參考"
         else:
             c["state"] = "ok"
     try:
@@ -174,7 +200,7 @@ def card_db(c: Dict, ctx: Dict) -> None:
     _fact(c, "目前連線數", d.get("connections"))
     st, last = store.read_meta(BACKUP_VERIFY_KEY)
     last = last if st == "ok" and isinstance(last, dict) else {}
-    res = last.get("result")
+    res = _backup_result(last)
     if st == "error":
         _fact(c, "最近還原驗證", None)
     elif not last.get("at"):
@@ -189,6 +215,9 @@ def card_db(c: Dict, ctx: Dict) -> None:
     elif res == "error":
         c["state"] = "warn"
         c["note"] = "最近一次備份還原驗證出錯，請看 log 後重跑"
+    elif st == "error":
+        c["state"] = "warn"
+        c["note"] = "備份還原驗證紀錄讀不到"
     elif d["ping_ms"] > DB_PING_WARN_MS:
         c["state"] = "warn"
         c["note"] = f"資料庫往返超過 {DB_PING_WARN_MS} ms"
@@ -269,15 +298,17 @@ def card_data(c: Dict, ctx: Dict) -> None:
     _fact(c, "個股研究資料缺漏",
           f"{gp['missing_rate']}%（最近 {gp['packs']} 次查詢中 {gp['packs_with_missing']} 次，最多記 300 次）"
           if gp.get("missing_rate") is not None else "24 小時內尚無查詢")
-    if items and len(unknown) * 2 >= len(items):
-        c["state"] = "unk"
-        c["note"] = "多數資料日期尚未載入（通常是剛重啟），稍後再看"
-    elif down:
+    # 優先順序：已知中斷 > 證據不足 > 落後／不穩／部分未知 > 正常
+    if down:
         c["state"] = "fail"
         c["note"] = "有外部來源中斷；備援來源是否已接手，見「系統診斷」的來源列表"
-    elif late or cnt.get("warn") or cnt.get("limited") or (gp.get("missing_rate") or 0) > GAP_RATE_WARN_PCT:
+    elif (items and len(unknown) * 2 >= len(items)) or not srcs:
+        c["state"] = "unk"
+        c["note"] = ("多數資料日期尚未載入" if items and len(unknown) * 2 >= len(items) else "還沒有外部來源連線紀錄") + \
+            "（通常是剛重啟），稍後再看"
+    elif late or unknown or cnt.get("warn") or cnt.get("limited") or (gp.get("missing_rate") or 0) > GAP_RATE_WARN_PCT:
         c["state"] = "warn"
-        c["note"] = "有資料落後或來源不穩；資料落後超過公布時間 90 分鐘會自動通知站主"
+        c["note"] = "有資料落後、日期未載入或來源不穩；資料落後超過公布時間 90 分鐘會自動通知站主"
     else:
         c["state"] = "ok"
 
@@ -335,25 +366,51 @@ def build(ctx: Dict) -> Dict:
 
 
 _snap_lock = threading.Lock()
-_snap: Dict = {"t": 0.0, "v": None}
+_snap: Dict = {"t": 0.0, "v": None, "gen": 0, "err_t": 0.0}
+LOCK_WAIT_SEC = 8.0          # 等別人算的上限；超過就先回上一份（標明舊），不讓請求一直佔住網站執行緒
+ERROR_BACKOFF_SEC = 5.0      # 剛算失敗的 5 秒內不重算（避免等待者依序重試、各自卡一次）
+
+
+def _with_age(v: Dict, stale: bool = False) -> Dict:
+    return {**v, "age_s": max(0, round(time.time() - v.get("computed_at", time.time()))), "stale": stale}
 
 
 def snapshot(ctx_fn: Callable[[], Dict], ttl: float = CACHE_TTL_SEC) -> Dict:
-    """20 秒內共用同一份結果；同時多個請求只有一個真的去查（其他人等鎖後直接拿結果）。
-    整段在不對外連線模式下執行。"""
+    """20 秒內共用同一份結果；同時多個請求只有一個真的去查。整段在不對外連線模式下執行。
+    - 有效期從「開始取樣」起算（用 monotonic，不受系統時間回撥影響）；回傳 computed_at 與 age_s，畫面照實顯示資料時間。
+    - 計算中有人 clear_cache()（例如剛完成備份驗證），這次結果不寫回快取，下一次會重算。
+    - 等別人算超過 LOCK_WAIT_SEC：有上一份就先回上一份並標 stale；沒有就拋 TimeoutError（路由回 503）。"""
     v = _snap["v"]
-    if v is not None and time.time() - _snap["t"] < ttl:
-        return v
-    with _snap_lock:
+    if v is not None and time.monotonic() - _snap["t"] < ttl:
+        return _with_age(v)
+    if not _snap_lock.acquire(timeout=LOCK_WAIT_SEC):
+        if v is not None:
+            return _with_age(v, stale=True)
+        raise TimeoutError("維運中心正在計算中")
+    try:
         v = _snap["v"]
-        if v is not None and time.time() - _snap["t"] < ttl:
-            return v
+        if v is not None and time.monotonic() - _snap["t"] < ttl:
+            return _with_age(v)
+        if _snap["err_t"] and time.monotonic() - _snap["err_t"] < ERROR_BACKOFF_SEC:
+            raise RuntimeError("維運中心剛計算失敗，稍後再試")
+        gen, t0, wall = _snap["gen"], time.monotonic(), time.time()
         from data_fetcher import no_network
-        with no_network():
-            v = build(ctx_fn())
-        _snap["v"], _snap["t"] = v, time.time()
-        return v
+        try:
+            with no_network():
+                v = build(ctx_fn())
+        except Exception:
+            _snap["err_t"] = time.monotonic()
+            raise
+        v["computed_at"] = wall
+        v["at"] = datetime.fromtimestamp(wall, tz=TZ_TPE).strftime("%Y-%m-%d %H:%M:%S")
+        _snap["err_t"] = 0.0
+        if _snap["gen"] == gen:
+            _snap["v"], _snap["t"] = v, t0
+        return _with_age(v)
+    finally:
+        _snap_lock.release()
 
 
 def clear_cache() -> None:
-    _snap["v"], _snap["t"] = None, 0.0
+    _snap["gen"] += 1
+    _snap["v"], _snap["t"], _snap["err_t"] = None, 0.0, 0.0

@@ -247,7 +247,148 @@ def test_frontend_panel_escapes_and_loads_on_diag():
     html = open(os.path.join(ROOT, "templates", "dashboard.html"), encoding="utf-8").read()
     assert "if(id==='diag'){fetchOps();" in html
     i = html.index("async function fetchOps(){")
-    body = html[i:i + 2000]
-    assert "fetch('/api/admin/ops'" in body and "if(_opsBusy)return;" in body
+    body = html[i:i + 3000]
+    assert "fetch('/api/admin/ops'" in body and "if(_opsBusy){_opsAgain=true;return;}" in body
     assert "escH(f[0])" in body and "escH(f[1])" in body and "escH(k.note)" in body and "escH(k.title" in body
     assert "fetch('/api/admin/backup/verify',{method:'POST',cache:'no-store',headers:TS_H})" in html
+
+
+# ── 第二輪審查（Codex 12/04）──
+def test_holiday_fetch_cold_cache_no_network(monkeypatch):
+    import requests
+    import data_fetcher as df
+    monkeypatch.setattr(df, "_cache_get", lambda *a, **k: None)
+    monkeypatch.setattr(df, "_holiday_fail_until", 0)
+    monkeypatch.setattr(requests, "get", lambda *a, **k: pytest.fail("不該對外連線"))
+    with df.no_network():
+        assert df._fetch_official_holiday_set() is None
+        assert df.holiday_calendar_source() == "static"
+    assert df._holiday_fail_until == 0 and df.network_allowed()
+
+
+def test_no_network_flag_is_per_thread():
+    import data_fetcher as df
+    seen = []
+    with df.no_network():
+        t = threading.Thread(target=lambda: seen.append(df.network_allowed()))
+        t.start(); t.join()
+        assert not df.network_allowed()
+    assert seen == [True] and df.network_allowed()
+
+
+def test_public_heartbeat_http_shape_unchanged(monkeypatch):
+    app_module.app.config["TESTING"] = True
+    c = app_module.app.test_client()
+    monkeypatch.setattr(app_module, "_viewer_is_owner", lambda: False)
+    r = c.get("/api/public/heartbeat")
+    assert r.status_code in (200, 503) and set(r.get_json()) == {"ok"}
+    monkeypatch.setenv("HEARTBEAT_TOKEN", "tok123")
+    r = c.get("/api/public/heartbeat?key=tok123")
+    j = r.get_json()
+    assert "problems" in j and "read_errors" not in j
+    assert r.status_code == (503 if j["problems"] else 200)
+
+
+def test_heartbeat_tick_read_error_recorded(monkeypatch):
+    import jobrun
+    from state_store import store
+    real = store.read_meta
+    monkeypatch.setattr(store, "read_meta", lambda key: ("error", None) if key == jobrun.TICK_KEY else real(key))
+    with app_module.app.test_request_context("/"):
+        hb = app_module._heartbeat_snapshot()
+    assert "scheduler_tick" in hb["read_errors"]
+
+
+def test_clear_during_compute_is_not_overwritten(monkeypatch):
+    """A 正在算（讀到舊備份結果）時 B 完成驗證並清快取：A 的舊結果不能寫回快取。"""
+    started, release = threading.Event(), threading.Event()
+
+    def slow_build(ctx):
+        started.set(); release.wait(2)
+        return {"cards": [], "counts": {}, "v": "old"}
+    monkeypatch.setattr(ops_center, "build", slow_build)
+    t = threading.Thread(target=ops_center.snapshot, args=(dict,))
+    t.start(); started.wait(2)
+    ops_center.clear_cache()
+    release.set(); t.join()
+    assert ops_center._snap["v"] is None
+    monkeypatch.setattr(ops_center, "build", lambda ctx: {"cards": [], "counts": {}, "v": "new"})
+    assert ops_center.snapshot(dict)["v"] == "new"
+
+
+def test_ttl_expiry_and_age(monkeypatch):
+    n = []
+    monkeypatch.setattr(ops_center, "build", lambda ctx: n.append(1) or {"cards": [], "counts": {}})
+    a = ops_center.snapshot(dict, ttl=0.2)
+    ops_center.snapshot(dict, ttl=0.2)
+    assert len(n) == 1 and a["age_s"] == 0 and a["stale"] is False and a["computed_at"]
+    time.sleep(0.25)
+    ops_center.snapshot(dict, ttl=0.2)
+    assert len(n) == 2
+
+
+def test_build_error_releases_lock_and_backs_off(monkeypatch):
+    n = []
+
+    def bad(ctx):
+        n.append(1)
+        raise RuntimeError("pg stuck")
+    monkeypatch.setattr(ops_center, "build", bad)
+    with pytest.raises(RuntimeError):
+        ops_center.snapshot(dict)
+    with pytest.raises(RuntimeError):
+        ops_center.snapshot(dict)                   # 5 秒內不重算
+    assert len(n) == 1 and not ops_center._snap_lock.locked()
+
+
+def test_waiter_gets_previous_result_marked_stale(monkeypatch):
+    monkeypatch.setattr(ops_center, "LOCK_WAIT_SEC", 0.1)
+    monkeypatch.setattr(ops_center, "build", lambda ctx: {"cards": [], "counts": {}})
+    ops_center.snapshot(dict, ttl=0.01)
+    time.sleep(0.02)
+    ops_center._snap_lock.acquire()
+    try:
+        r = ops_center.snapshot(dict, ttl=0.01)
+    finally:
+        ops_center._snap_lock.release()
+    assert r["stale"] is True
+
+
+def _data_card(monkeypatch, items, srcs, counts):
+    import freshness
+    import source_health
+    import official_pack
+    monkeypatch.setattr(freshness, "status", lambda: {"items": items})
+    monkeypatch.setattr(source_health, "snapshot", lambda: {"sources": srcs, "counts": counts})
+    monkeypatch.setattr(official_pack, "stats", lambda w: {"missing_rate": None})
+    c = ops_center._card("data", "資料品質", "")
+    ops_center.card_data(c, {})
+    return c
+
+
+def test_data_card_priority(monkeypatch):
+    unk = [{"name": n, "status": "unknown"} for n in "ABCD"]
+    down = [{"name": "證交所", "state": "down"}]
+    assert _data_card(monkeypatch, unk, down, {"down": 1})["state"] == "fail"            # 已知中斷優先
+    okk = [{"name": "A", "status": "ok"}, {"name": "B", "status": "ok"}, {"name": "C", "status": "unknown"}]
+    assert _data_card(monkeypatch, okk, [], {})["state"] == "unk"                         # 沒有來源紀錄不算正常
+    assert _data_card(monkeypatch, okk, [{"name": "x", "state": "ok"}], {"ok": 1})["state"] == "warn"   # 部分未知
+    allok = [{"name": "A", "status": "ok"}]
+    assert _data_card(monkeypatch, allok, [{"name": "x", "state": "ok"}], {"ok": 1})["state"] == "ok"
+
+
+def test_old_backup_record_format_still_alarms():
+    from state_store import store
+    store.set_meta(ops_center.BACKUP_VERIFY_KEY, {"at": time.time(), "ok": True, "match": False, "rows_db": 5, "rows_restored": 4})
+    c = ops_center._card("db", "資料庫", "")
+    ops_center.card_db(c, {})
+    assert c["state"] == "fail"
+
+
+def test_research_unknown_trading_day_not_ok(monkeypatch):
+    import jobrun
+    monkeypatch.setattr(ops_center, "_shadow_stats", lambda ctx: {"pending_n": 0, "pending_oldest": None})
+    monkeypatch.setattr(jobrun, "status", lambda ensure=True: {"db_ok": True, "trading_day": None, "jobs": []})
+    c = ops_center._card("research", "量化研究", "")
+    ops_center.card_research(c, {})
+    assert c["state"] == "warn"

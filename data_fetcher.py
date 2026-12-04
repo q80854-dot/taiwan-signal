@@ -2481,6 +2481,11 @@ def network_allowed() -> bool:
     return not getattr(_NET_TLS, "off", False)
 
 
+def holiday_calendar_source() -> str:
+    """休市判斷目前用的是哪份日曆：official＝證交所官方休市表（快取中）；static＝退回 config 靜態清單。只讀。"""
+    return "official" if _cache_get("official_holidays", _HOLIDAY_API_CACHE_TTL_SEC) else "static"
+
+
 def _fetch_official_holiday_set() -> Optional[set]:
     """向 TWSE 官方 OpenAPI 查詢當年度休市日期，回傳 {'2026-01-01', ...} 格式的
     集合；查不到（含網路失敗、非預期回應格式）回傳 None，呼叫端會退回靜態清單。"""
