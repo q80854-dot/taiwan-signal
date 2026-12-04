@@ -5391,7 +5391,7 @@ def _long_history(t):
 def _rsubmit(fn, *a):
     """把工作丟到執行緒池時，讓工作本身也在研究情境下執行（contextvars 不會自動帶進執行緒池）。"""
     import finmind_data as _f
-    return _INST_POOL.submit(_f.research_call, fn, *a)
+    return _f.research_submit(_INST_POOL, fn, *a)      # 12/05 NEW-14：連「只用快取」一起帶進池內
 
 
 def _peers_block(code, sec):
