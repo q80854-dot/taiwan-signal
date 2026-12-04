@@ -128,7 +128,7 @@ def card_site(c: Dict, ctx: Dict) -> None:
     _fact(c, "排程器心跳", f"{hb['scheduler_tick_min_ago']} 分鐘前"
           if hb and hb.get("scheduler_tick_min_ago") is not None else None)
     _fact(c, "AI 報告供應商", _llm_chain())
-    cal = ctx.get("calendar_source")
+    cal = (hb or {}).get("calendar_source")       # 心跳判斷交易日時實際用的日曆
     _fact(c, "交易日曆", {"official": "證交所官方休市表", "static": "內建假日清單（官方休市表未載入）"}.get(cal))
     if hb is None or rerr:
         c["state"] = "unk"
@@ -361,6 +361,7 @@ def build(ctx: Dict) -> Dict:
 
 
 _snap_lock = threading.Lock()
+_pub_lock = threading.Lock()   # 只保護「比對世代＋寫入快取／錯誤時間」與 clear_cache()，持有時間極短
 # 目前快取：(取樣開始的 monotonic 時間, 結果)。整個 tuple 一次換掉，讀的人一次讀到一致的一對，不會拿 A 的結果配 B 的時間。
 _cur: tuple = (0.0, None)
 _gen = 0                     # 每次 clear_cache() 加一；計算開始與結束時世代不同 → 結果與錯誤都不寫回
@@ -385,12 +386,15 @@ def snapshot(ctx_fn: Callable[[], Dict], ttl: float = CACHE_TTL_SEC) -> Dict:
     - 計算中有人 clear_cache()（例如剛完成備份驗證）：這次的結果與錯誤都不寫回，下一次會重算。
     - 等別人算超過 LOCK_WAIT_SEC：有上一份就先回上一份並標 stale；沒有就拋 TimeoutError（路由回 503）。"""
     global _cur, _err_t
-    cur = _cur
+    with _pub_lock:
+        cur, g0 = _cur, _gen
     v = _fresh(cur, ttl)
     if v is not None:
         return _with_age(v)
     if not _snap_lock.acquire(timeout=LOCK_WAIT_SEC):
-        if cur[1] is not None:
+        with _pub_lock:
+            still_valid = (_gen == g0)
+        if cur[1] is not None and still_valid:
             return _with_age(cur[1], stale=True)
         raise TimeoutError("維運中心正在計算中")
     try:
@@ -406,14 +410,16 @@ def snapshot(ctx_fn: Callable[[], Dict], ttl: float = CACHE_TTL_SEC) -> Dict:
             with no_network(), statement_timeout(STATEMENT_TIMEOUT_MS):
                 v = build(ctx_fn())
         except Exception:
-            if _gen == gen:
-                _err_t = time.monotonic()
+            with _pub_lock:
+                if _gen == gen:
+                    _err_t = time.monotonic()
             raise
         v["computed_at"] = wall
         v["at"] = datetime.fromtimestamp(wall, tz=TZ_TPE).strftime("%Y-%m-%d %H:%M:%S")
-        if _gen == gen:
-            _err_t = 0.0
-            _cur = (t0, v)
+        with _pub_lock:
+            if _gen == gen:
+                _err_t = 0.0
+                _cur = (t0, v)
         return _with_age(v)
     finally:
         _snap_lock.release()
@@ -421,5 +427,6 @@ def snapshot(ctx_fn: Callable[[], Dict], ttl: float = CACHE_TTL_SEC) -> Dict:
 
 def clear_cache() -> None:
     global _cur, _gen, _err_t
-    _gen += 1
-    _cur, _err_t = (0.0, None), 0.0
+    with _pub_lock:
+        _gen += 1
+        _cur, _err_t = (0.0, None), 0.0

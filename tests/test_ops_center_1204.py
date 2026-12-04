@@ -285,7 +285,7 @@ def test_public_heartbeat_http_shape_unchanged(monkeypatch):
     monkeypatch.setenv("HEARTBEAT_TOKEN", "tok123")
     r = c.get("/api/public/heartbeat?key=tok123")
     j = r.get_json()
-    assert "problems" in j and "read_errors" not in j
+    assert "problems" in j and "read_errors" not in j and "calendar_source" not in j
     assert r.status_code == (503 if j["problems"] else 200)
 
 
@@ -454,9 +454,9 @@ def test_holiday_source_requires_current_year(monkeypatch):
     assert df.holiday_calendar_source(2027) == "official"
 
 
-def test_site_card_uses_calendar_source_sampled_before_heartbeat():
+def test_site_card_uses_calendar_source_from_heartbeat():
     c = ops_center._card("site", "正式網站", "")
-    ops_center.card_site(c, {"heartbeat": {"problems": [], "read_errors": []}, "calendar_source": "static", "state_n": 0, "state_slow": 0})
+    ops_center.card_site(c, {"heartbeat": {"problems": [], "read_errors": [], "calendar_source": "static"}, "state_n": 0, "state_slow": 0})
     assert ["交易日曆", "內建假日清單（官方休市表未載入）"] in c["facts"]
 
 
@@ -492,3 +492,75 @@ def test_heartbeat_survives_non_dict_health_meta(monkeypatch):
     with app_module.app.test_request_context("/"):
         hb = app_module._heartbeat_snapshot()
     assert "problems" in hb
+
+
+# ── 第四輪審查（Codex 12/04）──
+def test_ops_read_failure_does_not_flag_site_db():
+    import state_store
+    from state_store import store
+    before = store.last_read_error_at
+    with state_store.statement_timeout(3000):
+        store._read_failed()
+    assert store.last_read_error_at == before
+    store._read_failed()
+    assert store.last_read_error_at > before
+
+
+def test_lock_timeout_does_not_return_invalidated_snapshot(monkeypatch):
+    monkeypatch.setattr(ops_center, "LOCK_WAIT_SEC", 0.3)
+    monkeypatch.setattr(ops_center, "build", lambda ctx: {"cards": [], "counts": {}, "v": "A"})
+    ops_center.snapshot(dict, ttl=0.01)
+    time.sleep(0.02)
+    ops_center._snap_lock.acquire()
+    try:
+        out = []
+        t = threading.Thread(target=lambda: out.append(_try(lambda: ops_center.snapshot(dict, ttl=0.01))))
+        t.start(); time.sleep(0.1)
+        ops_center.clear_cache()                 # 等待中，備份驗證清了快取
+        t.join()
+    finally:
+        ops_center._snap_lock.release()
+    assert isinstance(out[0], TimeoutError)
+
+
+def _try(fn):
+    try:
+        return fn()
+    except Exception as e:
+        return e
+
+
+def test_backup_verify_catches_missing_csv_row(monkeypatch):
+    import shadow
+    shadow.ensure_table()
+    shadow._insert([{"bar_date": "2026-12-01", "ticker": "8871.TW", "code": "8871", "name": "T", "kind": "candidate",
+                     "direction": "buy", "score": 80, "entry": 100, "stop": 95, "tp1": 110, "tp2": 115, "tp3": 125,
+                     "size_cat": "中型股", "sector": "半導體業", "created_at": "2026-12-01T00:00:00",
+                     "features": {}, "model_prob": None}])
+    real = shadow.export_csv
+    from state_store import store
+
+    def drop_last(*a, **k):
+        with store._conn() as conn:     # 第一次計數後、匯出前有新訊號寫入，且匯出內容少了一列
+            conn.execute("INSERT INTO shadow_signals (bar_date,ticker,code,name,kind,direction,score,entry,stop,status,features,created_at)"
+                         " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                         ("2026-12-04", "9997.TW", "9997", "測試", "candidate", "buy", 70, 100.0, 95.0, "pending", "{}", "2026-12-04"))
+        body, n = real(*a, **k)
+        return "\n".join(body.rstrip("\r\n").splitlines()[:-1]) + "\n", n
+    monkeypatch.setattr(shadow, "export_csv", drop_last)
+    out = shadow.verify_backup()
+    assert out["ok"] and out["match"] is False
+
+
+def test_frontend_retries_after_stale_response():
+    html = open(os.path.join(os.path.dirname(__file__), "..", "templates", "dashboard.html"), encoding="utf-8").read()
+    assert "if(d.stale&&_opsRetry<3)" in html
+
+
+def test_heartbeat_reports_calendar_used(monkeypatch):
+    import data_fetcher as df
+    seq = iter(["official", "static"])           # 判斷前官方、判斷後到期 → 標內建清單
+    monkeypatch.setattr(df, "holiday_calendar_source", lambda *a: next(seq, "static"))
+    with app_module.app.test_request_context("/"):
+        hb = app_module._heartbeat_snapshot()
+    assert hb["calendar_source"] == "static"

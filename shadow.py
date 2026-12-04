@@ -2301,7 +2301,7 @@ def verify_backup() -> dict:
             restored = mem.execute("SELECT COUNT(*) FROM bak").fetchone()[0]
         finally:
             mem.close()
-        match = (rows_csv == restored) and (min(rows_db, rows_db_after) <= rows_csv <= max(rows_db, rows_db_after))
+        match = (rows_csv == restored == n) and (min(rows_db, rows_db_after) <= n <= max(rows_db, rows_db_after))
         return {"ok": True, "match": match, "rows_db": rows_db, "rows_db_after": rows_db_after, "rows_csv": rows_csv,
                 "rows_restored": restored, "columns": len(header),
                 "size_bytes": len(body.encode("utf-8")),

@@ -10041,7 +10041,7 @@ async function fetchDiag(){
 // 2026-12-04 站主維運中心第一階段：只讀，資料來自 /api/admin/ops（不打外部來源）
 const _OPS_ST={ok:'正常',warn:'注意',fail:'異常',part:'部分接上',na:'尚未接上',unk:'讀不到'};
 // 資料年齡＝伺服器給的 age_s＋這頁收到後經過的時間（不看使用者電腦時鐘，避免時鐘不準把舊資料算成「0 秒前」）
-let _opsBusy=false,_opsAgain=false,_opsAt=null,_opsStale='',_opsTick=null,_opsFailed=false;
+let _opsBusy=false,_opsAgain=false,_opsAt=null,_opsStale='',_opsTick=null,_opsFailed=false,_opsRetry=0;
 const _OPS_OLD_SEC=300;
 function _opsAgeText(){
   const sum=document.getElementById('ops-sum'),grid=document.getElementById('ops-grid');if(!sum||!_opsAt)return;
@@ -10063,7 +10063,9 @@ async function fetchOps(){
     const d=await r.json(),c=d.counts||{};
     _opsAt={age:Number(d.age_s)||0,recv:performance.now(),at:String(d.at||'').slice(11)||'—'};
     _opsFailed=false;
-    _opsStale=d.stale?'（新的結果還在計算，先顯示上一份）':'';
+    if(d.stale&&_opsRetry<3){_opsRetry++;_opsStale='（新的結果還在計算，先顯示上一份；10 秒後自動再試）';setTimeout(()=>{if(document.getElementById('ops-grid'))fetchOps();},10000);}
+    else if(d.stale){_opsStale='（新的結果一直沒算完，下方是上一份；請稍後按重新整理）';}
+    else{_opsRetry=0;_opsStale='';}
     sum.dataset.counts=`正常 ${c.ok||0}、注意 ${c.warn||0}、異常 ${c.fail||0}、部分接上 ${c.part||0}、尚未接上 ${c.na||0}`+(c.unk?`、讀不到 ${c.unk}`:'');
     grid.innerHTML=(d.cards||[]).map(k=>{
       const st=String(k.state||'unk').replace(/[^a-z]/g,'');

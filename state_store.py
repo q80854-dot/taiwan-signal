@@ -293,6 +293,8 @@ class StateStore:
 
     def _read_failed(self):
         import time as _t
+        if getattr(_STMT_TLS, "ms", None):
+            return      # 2026-12-04：維運中心（有查詢上限）讀不到只顯示在它自己的卡片，不讓並行的首頁誤判資料庫故障
         self.last_read_error_at = _t.time()
 
     @contextmanager
@@ -311,8 +313,9 @@ class StateStore:
                 yield _CursorShim(cur, True)
                 raw_conn.commit()
             except BaseException as e:
-                if isinstance(e, (psycopg2.OperationalError, psycopg2.InterfaceError)):
-                    broken = True
+                if isinstance(e, (psycopg2.OperationalError, psycopg2.InterfaceError)) and \
+                        not isinstance(e, psycopg2.extensions.QueryCanceledError):
+                    broken = True       # 查詢逾時被取消：下面 rollback 成功就能放回池，失敗才丟
                 try:
                     raw_conn.rollback()
                 except Exception:

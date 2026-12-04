@@ -2266,9 +2266,14 @@ def _heartbeat_snapshot() -> dict:
         problems.append("health_fail")              # 站內健檢異常（Telegram 也壞掉時，這是第二條通知管道）
     trading = None
     final = None
+    cal_src = None
     try:
         import freshness
+        import data_fetcher as _df
+        _c0 = _df.holiday_calendar_source()
         trading = freshness.is_trading_day(now)
+        # 交易日判斷前後都是官方表，才算這次用的是官方表（中間到期或剛補回都保守標內建清單）
+        cal_src = "official" if _c0 == "official" and _df.holiday_calendar_source() == "official" else "static"
     except Exception:
         pass
     if trading:
@@ -2280,7 +2285,7 @@ def _heartbeat_snapshot() -> dict:
             "health_verdict": hw.get("verdict"),
             "finalize_done_today": (bool(final) if trading else None),
             "finalize_mode": (final or {}).get("mode") if isinstance(final, dict) else None,
-            "read_errors": read_errors}
+            "read_errors": read_errors, "calendar_source": cal_src}
 
 
 @app.route("/api/public/heartbeat")
@@ -2290,6 +2295,7 @@ def public_heartbeat():
     這裡回 200＝正常；503＝需要處理（problems 列出原因代碼）。只回狀態，不含任何訊號內容、持倉或個資。"""
     body = _heartbeat_snapshot()
     body.pop("read_errors", None)               # 站外監測的回應內容維持修改前的欄位
+    body.pop("calendar_source", None)
     problems = body["problems"]
     # 2026-12-03 隱私稽核（使用者：系統有什麼問題只有站主看得到）：站外監測只需要 HTTP 狀態碼（200／503）；
     # 細節（原因代碼、排程器分鐘數）只給站主，或帶 HEARTBEAT_TOKEN 的監測服務（?key=）。
@@ -2858,12 +2864,7 @@ def _ops_context() -> dict:
     if tot:
         ctx["state_p95_ms"] = tot[min(len(tot) - 1, int(0.95 * len(tot)))]
     try:
-        import data_fetcher as _df
-        ctx["calendar_source"] = _df.holiday_calendar_source()   # 先取樣，再算心跳（之後才被填入官方表時，寧可多提醒一次）
-    except Exception:
-        ctx["calendar_source"] = None
-    try:
-        ctx["heartbeat"] = _heartbeat_snapshot()
+        ctx["heartbeat"] = _heartbeat_snapshot()      # 內含 calendar_source：心跳判斷交易日時實際用的日曆
     except Exception as e:
         logger.warning(f"_ops_context heartbeat: {e}")       # 留 None → 卡片標「讀不到」
     return ctx
