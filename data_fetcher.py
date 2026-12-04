@@ -165,13 +165,15 @@ def _cache_set(key, data):
             if len(_cache) > _CACHE_MAX_ENTRIES:
                 # 2026-10-05：掃描時每檔股票塞 3 筆 K 線快取，會把『三大法人、大盤、營收』等小而貴的全市場資料
                 # 擠出去（造成法人資料每隔約 130 檔就被迫重抓一次）。先只淘汰 K 線快取，其他資料盡量保留。
+                # ★ 2026-12-04 SWE #22：先取快照再排序（原本「k in _cache 再讀 _cache[k]」兩步之間別的執行緒可能剛好刪掉 → KeyError）
                 extra = len(_cache) - _CACHE_MAX_ENTRIES
-                ks = sorted((k for k in list(_cache.keys()) if str(k).startswith("ohlcv_")), key=lambda k: _cache[k]["ts"] if k in _cache else 0)[:extra]
+                _ts = lambda kv: (kv[1] or {}).get("ts", 0) if isinstance(kv[1], dict) else 0
+                ks = [k for k, _ in sorted((kv for kv in list(_cache.items()) if str(kv[0]).startswith("ohlcv_")), key=_ts)[:extra]]
                 for k in ks:
                     _cache.pop(k, None)
                 extra = len(_cache) - _CACHE_MAX_ENTRIES
                 if extra > 0:
-                    for k in sorted(list(_cache.keys()), key=lambda k: _cache[k]["ts"] if k in _cache else 0)[:extra]:
+                    for k, _ in sorted(list(_cache.items()), key=_ts)[:extra]:
                         _cache.pop(k, None)
     return data
 
@@ -361,11 +363,24 @@ def _twse_index_daily_closes(months: int = 5) -> list:
     return [c for _, c in _twse_index_daily_points(months)]
 
 
+_INDEX_MONTH_BUCKETS = (1, 2, 3, 6, 12, 14, 24)
+
+
+def index_months_bucket(months) -> int:
+    """★ 2026-12-03（資安稽核）：月數只允許固定幾種（取不小於要求的最小一檔），
+    避免有人逐一要 1～24 個月、每種各打一次官方逐月查詢（最多約 300 次請求）。"""
+    try:
+        m = max(1, min(int(months), 24))
+    except (TypeError, ValueError):
+        m = 12
+    return next(b for b in _INDEX_MONTH_BUCKETS if b >= m)
+
+
 def twse_index_history(months: int = 12) -> list:
     """★ 新增：2026-10-23——總覽頁「加權指數走勢」圖用。官方 TWSE MI_5MINS_HIST
     每日開高低收，回傳 [(YYYY-MM-DD, open, high, low, close), ...] 由舊到新；30 分鐘快取，失敗回 []（不快取空值）。
     2026-10-28：加入開高低，供總覽頁加權指數卡畫日 K。"""
-    months = max(1, min(int(months), 24))
+    months = index_months_bucket(months)
     ck = f"twse_index_ohlc_{months}"
     if c := _cache_get(ck, 1800):
         return c
@@ -598,11 +613,15 @@ def _fetch_tpex() -> Optional[Dict]:
                 p  = float(str(last.get("Close", "0")).replace(",", ""))
                 pv = float(str(prev.get("Close", "0")).replace(",", ""))
                 if 50 < p < 5000 and pv > 0:
+                    # 2026-12-04：帶出官方資料日期（Date 為西元 8 碼；保險起見也認民國 7 碼），前端收盤後標「MM/DD 收盤」
+                    _d = "".join(ch for ch in str(last.get("Date") or "") if ch.isdigit())
+                    _d = (str(int(_d[:3]) + 1911) + _d[3:]) if len(_d) == 7 else _d
                     result = {
                         "price": round(p, 2), "prev": round(pv, 2),
                         "chg": round((p - pv) / pv * 100, 2),
                         "chg_pt": round(p - pv, 2),
                         "source": "tpex_openapi",
+                        **({"date": f"{_d[:4]}-{_d[4:6]}-{_d[6:8]}"} if len(_d) == 8 else {}),
                     }
                     logger.info(f"TPEX openapi: {result['price']}")
                     return result
@@ -1065,7 +1084,7 @@ _WORLD_GROUPS = {
         ("sp_fut",     "標普500期貨",     "ES=F",       (1000, 30000)),
         ("vix",        "VIX 波動率指數",  "^VIX",       (3, 200)),
         ("nikkei_fut", "日經225期貨",     "NIY=F",      (5000, 100000)),
-        ("hsi_fut",    "恒生指數",        "^HSI",       (5000, 80000)),
+        ("hsi_fut",    "恒生指數（現貨）", "^HSI",       (5000, 80000)),
     ],
     "indices": [
         ("nasdaq", "那斯達克綜合",   "^IXIC",      (2000, 100000)),
@@ -2292,7 +2311,7 @@ def _fetch_market_overview_uncached() -> Dict:
     score += -12 if margin_chg <= CB.get("margin_change_warning", -5.0) else -5 if margin_chg <= -3 else 3 if margin_chg >= 3 else 0
     score = max(0, min(100, score))
     overview["sentiment_score"] = score
-    overview["sentiment_zh"]    = "強烈看多" if score>=80 else "偏多" if score>=60 else "中性" if score>=40 else "偏空" if score>=20 else "強烈看空"
+    overview["sentiment_zh"]    = "極度樂觀" if score>=80 else "樂觀" if score>=60 else "中性" if score>=40 else "悲觀" if score>=20 else "極度悲觀"  # 2026-12-04 財經觀察員 #10：描述氣氛，不用看多／看空等建議字眼
     # ★ 修正：2026-09-26（稽核 finding #2）——can_trade 原本只在 market_status=="stop"
     # 才關閉，但 market_status 現在可能是 "data_error"（大盤指數資料完全抓不到，
     # 見上面 fetch_market_index() 的說明），這種情況一樣要 fail-closed 關閉

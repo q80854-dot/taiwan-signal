@@ -48,3 +48,12 @@ def test_insights_dividend_none_when_no_cash():
         "consecutive_cash": 0, "avg_cash_recent": None, "avg_years": 0, "years_window": 3}}}
     texts = [i["text"] for i in fm.insights(pack)]
     assert any("未配發現金股利" in t for t in texts)
+
+
+def test_summary_accepts_roc_years():
+    """2026-12-03 會計稽核：FinMind year 是民國年（114年第2季），摘要不能因此空白；季配要合併成全年。"""
+    rows = [{"period": "113年第4季", "cash": 4.5}, {"period": "114年第1季", "cash": 5.0},
+            {"period": "114年第2季", "cash": 5.0}, {"period": "112", "cash": 13.0}]
+    s = fm._dividend_summary(rows)
+    assert s["latest_year"] == "2025" and s["latest_cash"] == 10.0
+    assert s["consecutive_cash"] == 3

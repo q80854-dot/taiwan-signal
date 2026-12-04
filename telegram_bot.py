@@ -391,8 +391,8 @@ def _mood(score):
     if not isinstance(score, (int, float)) or isinstance(score, bool):
         return "⚪", "—", "—"
     emoji_s = "🟢" if score >= 70 else "🟡" if score >= 50 else "🟠" if score >= 30 else "🔴"
-    mood = ("強烈看多" if score >= 80 else "偏多" if score >= 60 else
-            "中性" if score >= 40 else "偏空" if score >= 20 else "強烈看空")
+    mood = ("極度樂觀" if score >= 80 else "樂觀" if score >= 60 else
+            "中性" if score >= 40 else "悲觀" if score >= 20 else "極度悲觀")
     return emoji_s, mood, f"{score:g}/100"
 
 

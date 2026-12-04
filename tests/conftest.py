@@ -4,6 +4,10 @@ sys.path.insert(0, ROOT)
 # 測試一律用暫存的 SQLite，不碰正式資料庫
 os.environ.pop("DATABASE_URL", None)
 os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "test.db")
+# 2026-12-04：state_store 讀的是 config.SYSTEM["db_path"]（不看 DB_PATH 環境變數），原本測試會寫進本機
+# instance/twstock.db，事件越積越多，造成只在本機失敗的測試（例如會員通知超過 60 筆被擠掉）。這裡一併指到暫存檔。
+import config as _cfg  # noqa: E402
+_cfg.SYSTEM["db_path"] = os.environ["DB_PATH"]
 
 
 import pytest

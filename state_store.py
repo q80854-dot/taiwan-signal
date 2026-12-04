@@ -30,6 +30,21 @@ logger = logging.getLogger(__name__)
 _PROVENANCE_CACHE: Optional[Dict[str, str]] = None
 
 
+
+def tpe_date_of(iso) -> str:
+    """ISO 時間字串（資料庫存 UTC）→ 臺北日期 YYYY-MM-DD。日期一律以臺北時間計算；
+    沒有時區的字串視為 UTC；只有日期或無法解析時原樣取前 10 碼。"""
+    s = str(iso or "")
+    if len(s) <= 10:
+        return s[:10]
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+    except Exception:
+        return s[:10]
+
 def _champion_provenance() -> Dict[str, str]:
     """回傳 {'strategy_version':..., 'config_hash':...}；取不到時回空字典（絕不讓落盤失敗）。"""
     global _PROVENANCE_CACHE
@@ -595,22 +610,41 @@ class StateStore:
                     "SELECT * FROM signals WHERE generated_at>=? ORDER BY generated_at DESC LIMIT ?",
                     (cutoff,limit)
                 ).fetchall()
-            out = [with_share_units(normalize_legacy_inst_signal(dict(r))) for r in rows]
-            # ★ 2026-11-12 scan_run_id 血緣：落盤走 raw_json（save_signal 全量序列化），讀取時輕量
-            # 提取這一個鍵供前端批次綁定；舊訊號 raw_json 無此鍵＝None（誠實的「無紀錄」，不補）。
-            for r in out:
-                try:
-                    _rj = json.loads(r.get("raw_json") or "{}") or {}
-                except Exception:
-                    _rj = {}
-                r["scan_run_id"] = _rj.get("scan_run_id")
-                # ★ 2026-12-02 U2 [11]：發布方式（08:20 定案／08:55 備援／盤後）與進場日，前端訊號卡標示用；舊資料無此鍵＝None
-                r["scan_slot"] = _rj.get("scan_slot")
-                r["target_session"] = _rj.get("target_session")
-            return out
+            return self._decorate_signal_rows(rows)
         except Exception as e:
             self._read_failed()
             logger.error(f"get_recent_signals: {e}"); return []
+
+    def get_open_signals(self, limit: int = 200) -> List[Dict]:
+        """★ 2026-12-03（策略稽核 P0-1）：未平倉訊號（status='active' AND result='pending'），不設日期窗。
+        持有期 60 天（signal_expire_days），原本持倉頁從「近 30 天」撈，超過 30 天的持倉會從頁面消失，
+        但風控閘門（read_pending_signals）仍計入 → 會員看到 0 檔持倉卻被告知持倉已滿。"""
+        try:
+            with self._conn() as conn:
+                rows = conn.execute(
+                    "SELECT * FROM signals WHERE status='active' AND result='pending' "
+                    "ORDER BY generated_at DESC LIMIT ?",
+                    (limit,)
+                ).fetchall()
+            return self._decorate_signal_rows(rows)
+        except Exception as e:
+            self._read_failed()
+            logger.error(f"get_open_signals: {e}"); return []
+
+    def _decorate_signal_rows(self, rows) -> List[Dict]:
+        out = [with_share_units(normalize_legacy_inst_signal(dict(r))) for r in rows]
+        # ★ 2026-11-12 scan_run_id 血緣：落盤走 raw_json（save_signal 全量序列化），讀取時輕量
+        # 提取這一個鍵供前端批次綁定；舊訊號 raw_json 無此鍵＝None（誠實的「無紀錄」，不補）。
+        for r in out:
+            try:
+                _rj = json.loads(r.get("raw_json") or "{}") or {}
+            except Exception:
+                _rj = {}
+            r["scan_run_id"] = _rj.get("scan_run_id")
+            # ★ 2026-12-02 U2 [11]：發布方式（08:20 定案／08:55 備援／盤後）與進場日，前端訊號卡標示用；舊資料無此鍵＝None
+            r["scan_slot"] = _rj.get("scan_slot")
+            r["target_session"] = _rj.get("target_session")
+        return out
 
     # ★ 新增：2026-09-29——使用者回報兩個相關 bug：(1) 績效分析頁「總交易 6」
     # 跟下面列出的約19筆對不起來、(2) 交易歷史頁顯示「尚無記錄」但績效頁明明
@@ -726,7 +760,7 @@ class StateStore:
             pnl = float(t.get("pnl_twd") or 0)
             rets.append(pnl / bal if bal else 0)
             bal += pnl
-            curve.append({"date": str(t.get("closed_at"))[:10], "balance": round(bal, 0)})
+            curve.append({"date": tpe_date_of(t.get("closed_at")), "balance": round(bal, 0)})
             peak = max(peak, bal)
             if peak > 0:
                 max_dd = max(max_dd, (peak - bal) / peak * 100)
@@ -876,7 +910,7 @@ class StateStore:
                     INSERT INTO scan_history
                     (scan_date,scanned,signals_found,signals_sent,duration_min,errors,created_at,run_id,errors_detail)
                     VALUES (?,?,?,?,?,?,?,?,?)
-                """, (datetime.now().strftime("%Y-%m-%d"),stats.get("scanned",0),
+                """, (datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d"),stats.get("scanned",0),
                       stats.get("signals_found",0),stats.get("signals_sent",0),
                       stats.get("duration_min",0),stats.get("errors",0),
                       datetime.now(timezone.utc).isoformat(),stats.get("run_id"),

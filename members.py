@@ -798,10 +798,60 @@ _PRIVATE_KEYS = {"suggested_lots", "suggested_shares", "risk_twd", "pnl_twd", "t
                  "account_balance_twd", "raw_json", "total_pnl", "total_pnl_twd", "avg_win", "avg_loss",
                  "daily_loss",
                  # 系統內部狀態只給站主（使用者 12/03：系統有什麼問題只有站主看得到）
-                 "errors_detail", "data_issues", "db_ok", "last_err", "last_error"}
+                 "errors_detail", "data_issues", "db_ok", "last_err", "last_error",
+                 # 2026-12-03 隱私稽核：站主用 Telegram /fill 回報的實際成交價（站主個人交易紀錄）
+                 "actual_entry_price"}
 _PRIVATE_PATHS = ("/api/state", "/api/signals", "/api/positions", "/api/autopsy", "/api/performance",
                   "/api/instruments/", "/api/events", "/api/signal_check/",
                   "/api/quote_status", "/api/market_extras", "/api/freshness")
+# 2026-12-03 隱私稽核（使用者：系統有什麼問題只有站主看得到）：以下路徑對非站主再拿掉系統內部狀態——
+# 資料源額度、即時報價斷路器計數、掃描比對樣本；「errors」若是原始錯誤字串清單，改成一句通用說明
+# （前端只用來判斷要不要顯示「部分資料暫時抓不到」）。欄位名稱都是內部專用，不會誤刪行情資料。
+_INTERNAL_KEYS = {"budget_left", "mis_breaker_until", "mis_consec_fail", "mis_fail", "mis_trips",
+                  "mis_throttled", "fugle_ok", "fugle_fail", "recon_samples", "stale_samples",
+                  "mismatch_samples", "official_bars", "errors_detail"}
+_INTERNAL_PATHS = ("/api/quote/", "/api/quote_status", "/api/finmind/stock/", "/api/finmind/market",
+                   "/api/calendar", "/api/market_extras", "/api/intraday/", "/api/instruments/", "/api/state",
+                   "/api/signals")
+_GENERIC_ERR = "部分資料來源暫時抓取失敗，稍後會自動重試"
+# 2026-12-03 隱私觀察員 P1-6：掃描批次代號（run_id）是內部除錯資訊。會員端只拿到同值同碼的代稱
+# （前端仍可比對「漏斗與訊號卡是不是同一批」），看不到真正的批次代號。
+_RUN_ID_KEYS = {"run_id", "scan_run_id"}
+# /api/state 的 scan_audit：會員端只留漏斗用的公開統計（掃描時間、檢查／通過檔數、耗時），抽查與校正細節只給站主
+_AUDIT_PUBLIC = {"run_id", "slot", "date", "universe", "examined", "skipped", "passed", "skip_rate", "duration_sec"}
+
+
+def _rid_tag(v):
+    if not isinstance(v, str) or not v:
+        return v
+    import hashlib
+    return "b" + hashlib.sha256(("ts-run:" + v).encode("utf-8")).hexdigest()[:10]
+
+
+def _strip_internal(o):
+    if isinstance(o, dict):
+        out = {}
+        for k, v in o.items():
+            if k in _INTERNAL_KEYS:
+                continue
+            if k in _RUN_ID_KEYS:
+                out[k] = _rid_tag(v)
+                continue
+            if k == "errors" and isinstance(v, list) and v and all(isinstance(x, str) for x in v):
+                out[k] = [_GENERIC_ERR]
+                continue
+            if k == "scan_audit" and isinstance(v, dict):
+                out[k] = {kk: (_rid_tag(vv) if kk in _RUN_ID_KEYS else vv) for kk, vv in v.items() if kk in _AUDIT_PUBLIC}
+                continue
+            if k == "scan_history" and isinstance(v, list):
+                out[k] = [_strip_internal({kk: vv for kk, vv in r.items() if kk != "errors"}) if isinstance(r, dict) else r
+                          for r in v]
+                continue
+            out[k] = _strip_internal(v)
+        return out
+    if isinstance(o, list):
+        return [_strip_internal(v) for v in o]
+    return o
 # 2026-12-03：個股頁的「董監持股」是證交所／櫃買公開申報的股數（含內部人名單），跟站主本金無關；
 # 原本因欄位名也叫 shares 被一併移除，會員看到「董監持股（張）—」。這些區塊整塊不過濾。
 _PUBLIC_SUBTREES = {"board_holding"}
@@ -856,10 +906,16 @@ def _strip(o):
 def scrub_private(resp):
     """after_request：非站主的回應移除本金相關欄位。須在 protect.install 之後註冊（先於快取寫入執行）。"""
     try:
-        if (request.path.startswith(_PRIVATE_PATHS) and resp.status_code == 200
+        p = request.path
+        priv, internal = p.startswith(_PRIVATE_PATHS), p.startswith(_INTERNAL_PATHS)
+        if ((priv or internal) and resp.status_code in (200, 400)
                 and (resp.content_type or "").startswith("application/json") and not viewer_is_owner()):
             data = json.loads(resp.get_data(as_text=True))
-            resp.set_data(json.dumps(_strip(data), ensure_ascii=False))
+            if priv and resp.status_code == 200:
+                data = _strip(data)
+            if internal:
+                data = _strip_internal(data)
+            resp.set_data(json.dumps(data, ensure_ascii=False))
             resp.headers["Content-Length"] = str(len(resp.get_data()))
     except Exception as e:
         logger.warning(f"scrub_private: {e}")
@@ -1187,9 +1243,15 @@ def delete_member_data(sub: str):
     ensure_tables()
     _ensure_feedback_table()
     email = ((get_member(sub) or {}).get("email") or "").strip()
+    # ★ 2026-12-03（資安稽核）：被停權的會員若被刪除，原本連停權紀錄一起刪掉 → 再用 Google 登入就是全新帳號。
+    # 停權中的帳號保留 member_status 這一列（只有 sub 與停權旗標，沒有 email／姓名等個資），並讓舊登入失效。
+    keep_ban = effective_disabled(status_of(sub))
     try:
         with _store()._conn() as conn:
             for tbl in MEMBER_TABLES:
+                if keep_ban and tbl == "member_status":
+                    conn.execute("UPDATE member_status SET sess_ver=sess_ver+1, login_count=0 WHERE sub=?", (sub,))
+                    continue
                 conn.execute(f"DELETE FROM {tbl} WHERE sub=?", (sub,))
             conn.execute("DELETE FROM feedback WHERE sub=?", (sub,))
             if email:
@@ -1335,10 +1397,14 @@ def build_rows(items, view="quote"):
         if price is not None and not (price > 0):
             price, chg = None, None
         prev = (price / (1 + chg / 100)) if price and chg is not None else None
+        # 2026-12-03 外行人首測 #17：漲跌「金額」原本用四捨五入後的漲跌幅倒推（台積電顯示 ▲5.08，實際是 5.00），
+        # 會出現台股不存在的跳動單位。官方行情有漲跌金額就直接用；沒有才倒推。
+        _oc = u.get("change")
         row = {
             "code": c, "name": u.get("name") or it.get("name"), "market": u.get("market") or it.get("market"),
             "sector": u.get("sector"), "price": price,
-            "change": round(price - prev, 2) if prev else None, "change_pct": chg,
+            "change": (None if price is None else round(float(_oc), 2) if isinstance(_oc, (int, float)) and not isinstance(_oc, bool)
+                       else round(price - prev, 2) if prev else None), "change_pct": chg,
             "volume_lots": u.get("volume_lots"), "live": bool(u.get("live")), "quote_date": u.get("quote_date"),
             "signal": ({"direction": sg.get("direction"), "score": sg.get("score")} if sg else None),
             "flags": _flags_for(c, u.get("market"), fx, BLACKLIST_CODES),
@@ -1523,8 +1589,11 @@ def my_watch_add():
 @bp.route("/api/my/watchlist", methods=["DELETE"])
 @login_required
 def my_watch_remove():
-    code = str(request.args.get("code", "")).strip().upper()
-    grp = _clean_group(request.args.get("grp")) or DEFAULT_GROUP
+    # 2026-12-03 隱私稽核：代號與清單名稱改放 body（放網址會進存取紀錄，站主看得到）；仍相容舊的網址參數
+    j = request.get_json(silent=True)
+    j = j if isinstance(j, dict) else {}
+    code = str(j.get("code") or request.args.get("code", "")).strip().upper()
+    grp = _clean_group(j.get("grp") or request.args.get("grp")) or DEFAULT_GROUP
     if not _CODE_RE.match(code):
         return jsonify({"error": "代號格式不正確"}), 400
     remove_item(request.member["sub"], grp, code)
@@ -1548,7 +1617,9 @@ def my_group_add():
 @bp.route("/api/my/groups", methods=["DELETE"])
 @login_required
 def my_group_remove():
-    r = remove_group(request.member["sub"], _clean_group(request.args.get("name")))
+    j = request.get_json(silent=True)                           # 清單名稱放 body，不進存取紀錄
+    j = j if isinstance(j, dict) else {}
+    r = remove_group(request.member["sub"], _clean_group(j.get("name") or request.args.get("name")))
     if r == "last":
         return jsonify({"error": "至少要保留一個清單"}), 400
     return jsonify({"ok": True})
@@ -1590,9 +1661,22 @@ def my_alerts_set():
     s = next((x for x in build_full_universe() if x.get("code") == code), None)
     if not s:
         return jsonify({"error": "查無此股票代號"}), 404
+    # 2026-12-03 外行人首測 #25：原本接受「漲到 999999／跌到 1」。以現價為基準擋掉明顯打錯的價位
+    # （離現價 3 倍以上），以及上漲提醒價低於下跌提醒價。
+    def _f(v):
+        try:
+            x = float(v)
+            return x if x > 0 else None
+        except (TypeError, ValueError):
+            return None
+    _t, _s, _px = _f(j.get("target")), _f(j.get("stop")), _f(s.get("close"))
+    if _t is not None and _s is not None and _t <= _s:
+        return jsonify({"error": "上漲提醒價要高於下跌提醒價"}), 400
+    if _px and ((_t is not None and _t > _px * 3) or (_s is not None and _s < _px / 3)):
+        return jsonify({"error": f"價格離目前股價（{_px:g}）太遠，請確認是否輸入錯誤"}), 400
     r = set_alert(request.member["sub"], code, s.get("name", ""), s.get("market", ""), j.get("target"), j.get("stop"))
     if r == "need_price":
-        return jsonify({"error": "請至少輸入目標價或停損價"}), 400
+        return jsonify({"error": "請至少填一個提醒價"}), 400
     if r == "full":
         return jsonify({"error": f"最多設定 {MAX_ALERTS} 檔提醒"}), 400
     return jsonify({"ok": True, "alerts": alerts_of(request.member["sub"])})
@@ -1601,7 +1685,9 @@ def my_alerts_set():
 @bp.route("/api/my/alerts", methods=["DELETE"])
 @login_required
 def my_alerts_remove():
-    code = str(request.args.get("code", "")).strip().upper()
+    j = request.get_json(silent=True)                           # 代號放 body，不進存取紀錄
+    j = j if isinstance(j, dict) else {}
+    code = str(j.get("code") or request.args.get("code", "")).strip().upper()
     if not _CODE_RE.match(code):
         return jsonify({"error": "代號格式不正確"}), 400
     remove_alert(request.member["sub"], code)

@@ -116,3 +116,21 @@ def test_alerts_api_crud(cl):
     assert cl.put("/api/my/alerts", json={"code": "2330"}, headers=H).status_code == 400   # 無價
     assert cl.delete("/api/my/alerts?code=2330", headers=H).status_code == 200
     assert cl.get("/api/my/alerts").get_json()["alerts"] == []
+
+
+def test_alerts_api_rejects_obvious_typos(cl, monkeypatch):
+    """外行人首測 #25：上漲提醒價需高於下跌提醒價；離現價 3 倍以上視為打錯。"""
+    import stock_universe as su
+    uni = [{"code": "2330", "name": "台積電", "market": "TSE", "close": 1000.0}]
+    monkeypatch.setattr(su, "build_full_universe", lambda force_refresh=False: uni)
+    _login(cl, "g-al-7")
+    bad = [{"code": "2330", "target": "900", "stop": "950"},
+           {"code": "2330", "target": "999999"},
+           {"code": "2330", "stop": "1"}]
+    for b in bad:
+        r = cl.put("/api/my/alerts", json=b, headers=H)
+        assert r.status_code == 400 and r.get_json()["error"]
+    r = cl.put("/api/my/alerts", json={"code": "2330", "target": "1050", "stop": "950"}, headers=H)
+    assert r.status_code == 200
+    r = cl.put("/api/my/alerts", json={"code": "2330"}, headers=H)
+    assert r.status_code == 400 and r.get_json()["error"] == "請至少填一個提醒價"

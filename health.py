@@ -510,7 +510,8 @@ def check_signal(key):
         out.append(_c("價格與官方一致", "unknown", str(e)))
 
     # 2 訊號新鮮度與狀態
-    gen = (s.get("generated_at") or "")[:10]
+    from state_store import tpe_date_of
+    gen = tpe_date_of(s.get("generated_at"))        # 臺北日期
     status_txt = f"{s.get('status')}／{s.get('result')}"
     out.append(_c("訊號狀態", "ok" if (s.get("result") == "pending" and s.get("status") == "active") else "fail",
                   f"{gen} 產生；{status_txt}" + ("" if s.get("result") == "pending" else "（已結案，不可再進場）")))

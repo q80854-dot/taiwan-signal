@@ -330,12 +330,16 @@ def build_quality(code: str) -> Dict:
     try:
         dv = fm.sec_dividend(code)
         recs = dv.get("records") or []
-        if dv.get("ok") and recs:
-            yrs = sorted({r["period"] for r in recs if (r.get("cash") or 0) + (r.get("stock") or 0) > 0})
-            last = recs[-1]
-            add("股利", "近年配息", f"{len(yrs)}/{len({r['period'] for r in recs})} 年有配息；最近現金股利 {last['cash']:.2f} 元",
-                "good" if recs and len(yrs) == len({r['period'] for r in recs}) and len(yrs) >= 3 else "warn" if yrs else "bad",
-                "近幾年是否年年配息")
+        sm = dv.get("summary") or {}
+        if dv.get("ok") and recs and sm.get("years_window"):
+            # ★ 2026-12-03（會計稽核 P1-7）：原本把每一筆（季配＝一季一筆）當一年，台積電顯示「8/8 年」、
+            # 「最近現金股利 7.00 元」其實是 8 季與單季金額。改用依年度合併後的摘要（最近年度全年合計）。
+            n_paid = sm.get("consecutive_cash") or 0
+            n_all = sm["years_window"]
+            add("股利", "近年配息", f"連續 {n_paid} 年配發現金股利（資料涵蓋 {n_all} 個年度）；"
+                f"{sm.get('latest_year')} 年度已發布現金股利合計 {sm.get('latest_cash', 0):.2f} 元",
+                "good" if n_paid >= 3 and n_paid == n_all else "warn" if n_paid else "bad",
+                "近幾年是否年年配息（季配、半年配已依所屬年度合併）")
     except Exception:
         pass
     # ★ LIVE11：分數只算 good/warn/bad（unknown/na 不計分、不算失敗）；另揭露有效分母與覆蓋信心。

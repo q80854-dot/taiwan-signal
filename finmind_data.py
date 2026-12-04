@@ -289,6 +289,8 @@ def reserve_call(mode: str = None) -> bool:
     原本 finmind.py 自己打 FinMind、沒算進這裡的每小時額度，90% 保護線會被繞過。
     額度還有 → 記一次並回 True；已到保護線或暫停中 → 回 False（呼叫端改走快取／回空）。"""
     _load_block_once()
+    if _CACHE_ONLY.get():
+        return False                          # 該會員本小時查詢較多：只用快取（資安稽核 #1）
     if time.time() < _blocked_until or budget_left() <= 0:
         return False
     with _lock:
@@ -417,6 +419,8 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
             return {"rows": c["rows"], "ok": True, "stale": True, "fetched_at": c["ts"], "error": err}
         return {"rows": [], "ok": False, "stale": False, "fetched_at": None, "error": err}
 
+    if _CACHE_ONLY.get():
+        return fallback("本小時你查詢的個股較多，這部分先用快取／官方資料（約一小時後恢復）")
     if time.time() < _blocked_until:
         return fallback("FinMind 暫停請求中（額度或維護）")
     if not data_id and level_denied(dataset):
@@ -573,14 +577,19 @@ RESEARCH_RESERVE = 150
 # 研究查詢：額度剩不到 RESEARCH_RESERVE 不送出（扣額與檢查在同一把鎖內）、回應格式不對直接失敗不換認證重試。
 # 不在研究情境的呼叫（選股掃描的法人備援等）行為與改版前完全相同（Codex 2026-12-02 第 2 輪）。
 _RESEARCH = contextvars.ContextVar("fm_research", default=False)
+# 2026-12-03（資安稽核 #1）：單一會員本小時查過太多不同個股時，該請求只用快取／官方資料，不再向 FinMind 送新請求，
+# 避免一位會員把全站共用的研究額度用完（站主不受限）。
+_CACHE_ONLY = contextvars.ContextVar("fm_cache_only", default=False)
 
 
-def research_call(fn, *a, **k):
-    """在研究情境下執行 fn（同一執行緒）。"""
+def research_call(fn, *a, cache_only: bool = False, **k):
+    """在研究情境下執行 fn（同一執行緒）。cache_only=True：本次只用快取／官方資料，不送新的 FinMind 請求。"""
     tok = _RESEARCH.set(True)
+    tok2 = _CACHE_ONLY.set(bool(cache_only) or _CACHE_ONLY.get())     # 巢狀呼叫沿用外層的限制
     try:
         return fn(*a, **k)
     finally:
+        _CACHE_ONLY.reset(tok2)
         _RESEARCH.reset(tok)
 
 
@@ -588,6 +597,8 @@ def research_budget_ok() -> bool:
     """個股研究頁額外的 FinMind 查詢（逐日新聞、頁首官方日行情、顯示用日 K、自動重試）只在本小時額度
     還剩 RESEARCH_RESERVE 以上時才做，把額度留給選股掃描的法人備援等（Codex 2026-12-02 最終審查）。"""
     try:
+        if _CACHE_ONLY.get():
+            return False
         return budget_left() >= RESEARCH_RESERVE
     except Exception:
         return False
@@ -1026,10 +1037,14 @@ def _dividend_summary(rows: List[Dict]) -> Dict:
       - avg_cash_recent：近 avg_years 個『有配現金股利』年度的每年平均現金股利。"""
     by_year: Dict[str, Dict[str, float]] = {}
     for r in rows:
-        m = re.match(r"(\d{4})", str(r.get("period", "")))
+        # ★ 2026-12-03（會計稽核 P1-6）：FinMind 的 year 是民國年（「114年」「114年第2季」「112」），
+        # 原本只認 4 位數西元 → 摘要永遠空白。3 位數視為民國年＋1911。
+        m = re.match(r"\s*(\d{3,4})", str(r.get("period", "")))
         if not m:
             continue
-        agg = by_year.setdefault(m.group(1), {"cash": 0.0, "stock": 0.0})
+        yv = int(m.group(1))
+        ykey = str(yv + 1911 if yv < 1000 else yv)
+        agg = by_year.setdefault(ykey, {"cash": 0.0, "stock": 0.0})
         agg["cash"] += r.get("cash") or 0
         agg["stock"] += r.get("stock") or 0
     if not by_year:
@@ -1092,6 +1107,18 @@ def recent_news(code: str, limit: int = 12, lookback: int = NEWS_LOOKBACK_DAYS) 
     return research_call(_recent_news_impl, code, limit, lookback)
 
 
+# ★ 2026-12-03 第一眼審查 #4：個股「新聞」混入 CMoney 股市爆料同學會等論壇貼文（例：「音量🔊趕快來幫台股應援一下」）。
+# 只擋論壇／社群討論，不擋 CMoney 等網站的正式文章。
+_FORUM_TITLE_MARKS = ("股市爆料同學會", "爆料同學會")
+_FORUM_LINK_MARKS = ("/forum/", "cmoney.tw/forum", "ptt.cc/bbs", "dcard.tw/f/", "/club/", "/discussion/")
+
+
+def _is_forum_post(title, source=None, link=None) -> bool:
+    t = str(title or "")
+    l = str(link or "").lower()
+    return any(m in t for m in _FORUM_TITLE_MARKS) or any(m in l for m in _FORUM_LINK_MARKS)
+
+
 def _recent_news_impl(code: str, limit: int = 12, lookback: int = NEWS_LOOKBACK_DAYS) -> Dict:
     """個股近期新聞。★ 2026-12-02 根因修正：FinMind TaiwanStockNews 一次只回「start_date 那一天」的新聞，
     原本 start=7 天前 → 實際只拿到「7 天前那一天」：熱門股看起來有新聞但其實是一週前的舊聞，
@@ -1117,6 +1144,8 @@ def _recent_news_impl(code: str, limit: int = 12, lookback: int = NEWS_LOOKBACK_
         for r in sorted(res["rows"], key=lambda x: str(x.get("date", "")), reverse=True):
             t = str(r.get("title") or "").strip()
             if not t or t in seen or str(r.get("date", ""))[:10] != qd:     # 只收查詢那一天的新聞
+                continue
+            if _is_forum_post(t, r.get("source"), r.get("link")):          # 論壇貼文不是新聞（第一眼審查 #4）
                 continue
             seen.add(t)
             items.append({"date": _utc_to_tpe(str(r.get("date", ""))), "title": t[:120],
@@ -1172,7 +1201,7 @@ def sec_indicators(code: str) -> Dict:
       自由現金流               ＝ 營業活動現金流 − 購置不動產廠房及設備（現金流量表為年度累計，已相減還原單季）
       流動比率                 ＝ 流動資產 ÷ 流動負債
       股東權益比率             ＝ 權益總額 ÷ 資產總額
-      淨資產收益率 ROE（單季） ＝ 歸屬母公司淨利 ÷ 歸屬母公司權益（期末）；缺母公司科目時改用稅後淨利 ÷ 權益總額
+      股東權益報酬率 ROE（單季） ＝ 歸屬母公司淨利 ÷ 歸屬母公司權益（期末）；缺母公司科目時改用稅後淨利 ÷ 權益總額
       總資產收益率 ROA（單季） ＝ 稅後淨利 ÷ 資產總額（期末）
       毛利率／營業利益率／淨利率 ＝ 毛利／營業利益／稅後淨利 ÷ 營業收入
     科目缺漏的季度該指標留空，不推估。同比＝與去年同季相比。"""
@@ -1267,10 +1296,10 @@ def sec_indicators(code: str) -> Dict:
         win = ds_all[i - 3:i + 1] if i >= 3 else []
         if len(win) == 4 and all(inc[x].get("EPS") is not None for x in win) and win[0] >= _shift_q(d, -3):
             vals.setdefault(d, {})["eps_ttm"] = sum(inc[x]["EPS"] for x in win)
-    spec = [("eps", "每股收益", "元"), ("eps_ttm", "近四季EPS", "元"), ("revenue", "營業收入", "億"),
+    spec = [("eps", "每股盈餘", "元"), ("eps_ttm", "近四季EPS", "元"), ("revenue", "營業收入", "億"),
             ("net_income", "稅後淨利", "億"), ("op_income", "營業利益", "億"),
             ("gross", "毛利率", "%"), ("op", "營業利益率", "%"), ("net", "淨利率", "%"), ("opex_ratio", "營業費用率", "%"),
-            ("roe", "淨資產收益率", "%"), ("roa", "總資產收益率", "%"),
+            ("roe", "股東權益報酬率", "%"), ("roa", "資產報酬率", "%"),
             ("ocf", "營業現金流", "億"), ("fcf", "自由現金流", "億"), ("ocf_ni", "現金流量比", "%"),
             ("current_ratio", "流動比率", "%"), ("equity_ratio", "股東權益比率", "%"), ("debt_ratio", "負債比率", "%")]
     metrics = []
@@ -1399,6 +1428,33 @@ def insights(p: Dict) -> List[Dict]:
 _ETF_NA = ("valuation", "revenue", "income", "balance", "cashflow")
 
 
+def _official_revenue_overlay(code: str, out: Dict) -> None:
+    """★ 2026-12-04 會計觀察員 #3：最新一個月的年增／累計年增以證交所／櫃買官方月營收為準。
+    FinMind 用「去年原公告數」自己算年增；金融保險業（IFRS 17）去年數字會重編，兩者可差很多甚至正負相反
+    （例：2881 115/10 官方累計 +21.5%、自算 −10.6%）。只讀已在記憶體的官方快取（不額外連線、不拖慢頁面），
+    月份一致才覆蓋；更早月份維持依原公告數計算。"""
+    sec = out.get("revenue") or {}
+    lt = sec.get("latest") if isinstance(sec, dict) else None
+    if not sec.get("ok") or not isinstance(lt, dict) or sec.get("fallback") == "official":
+        return
+    try:
+        import fundamentals
+        r = ((fundamentals._cache.get("monthly_revenue") or {}).get("data") or {}).get(code)
+    except Exception:
+        return
+    if not r:
+        return
+    p = str(r.get("period") or "").strip()
+    if not (p.isdigit() and len(p) in (4, 5)) or f"{int(p[:-2]) + 1911}-{int(p[-2:]):02d}" != lt.get("ym"):
+        return
+    rd = lambda v: round(v, 1) if v is not None else None
+    if r.get("yoy_pct") is not None:
+        lt["yoy"] = rd(r["yoy_pct"])
+    if r.get("cum_yoy_pct") is not None:
+        sec["ytd_yoy"] = rd(r["cum_yoy_pct"])
+    sec["latest_official"] = True
+
+
 def stock_pack(code: str) -> Dict:
     code = _clean_code(code)
     if not code:
@@ -1433,6 +1489,7 @@ def stock_pack(code: str) -> Dict:
         except Exception as e:
             logger.warning("official_pack fill %s: %s", code, e)
     out["filled_official"] = filled
+    _official_revenue_overlay(code, out)
     out["insights"] = insights(out)
     dates = [out[k].get("date") for k in ("chips", "margin", "valuation") if isinstance(out.get(k), dict) and out[k].get("date")]
     out["latest_date"] = max(dates) if dates else None

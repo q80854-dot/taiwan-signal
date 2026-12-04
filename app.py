@@ -583,7 +583,13 @@ def _append_index_series(store, snap):
             pts[-1][1] = v["price"]
         else:
             pts.append([t, v["price"]])
-        cur["prev"][k] = v.get("prev_close")
+        _pc = v.get("prev_close")
+        # 2026-12-03 外行人首測 #18：曾出現加權指數「昨收 310.92」（櫃買指數的量級）。台股單日漲跌上限 10%，
+        # 昨收與現價差超過 11% 視為錯置，不記（前端改用官方日線昨收）。
+        if isinstance(_pc, (int, float)) and _pc > 0 and abs(v["price"] / _pc - 1) <= 0.11:
+            cur["prev"][k] = _pc
+        else:
+            cur["prev"].pop(k, None)
     if cur["series"]:
         store.set_meta("index_intraday", cur)
 
@@ -1185,7 +1191,7 @@ def job_shadow_resolve(reason: str = "排程"):
             else:
                 logger.error(f"⏰ 影子資料品質門檻（{reason}）未達標：{_slo['breaches']}")
                 from state_store import store as _st
-                _today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+                _today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
                 if _st.get_meta("shadow_slo_alert_date", "") != _today:
                     _st.set_meta("shadow_slo_alert_date", _today)
                     _st.add_event("risk", "影子追蹤資料品質未達標", f"未達標項目與筆數：{_slo['breaches']}")
@@ -1462,8 +1468,9 @@ def setup_scheduler():
     # ★ 新增：2026-09-24——早盤前K線快取更新+完整性檢查，見 job_premarket_cache_refresh()
     # 說明。排在 08:00，早於 08:45 的早盤摘要與 09:00 開盤，晚於前一天收盤資料在
     # yfinance 定案的時間。
-    scheduler.add_job(job_premarket_cache_refresh, CronTrigger(hour=8, minute=0, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="premarket_cache_refresh", replace_existing=True)
-    scheduler.add_job(job_premarket_scan,   CronTrigger(hour=8,  minute=20, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="premarket_scan",   replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(job_premarket_cache_refresh, CronTrigger(hour=8, minute=0, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="premarket_cache_refresh", replace_existing=True, misfire_grace_time=600)
+    scheduler.add_job(job_premarket_scan,   CronTrigger(hour=8,  minute=20, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="premarket_scan",   replace_existing=True, max_instances=1, coalesce=True,
+                      misfire_grace_time=120)   # ★ 2026-12-03（SRE）：預設 1 秒寬限，執行緒池稍塞就會整場漏跑；120 秒仍遠早於 08:55 備援
     # ★ 2026-11-29 一天 5 次正式掃描：06:00（美股收盤後）、18:30（三大法人公布後）、22:00（融資公布後）補發掃描，
     # 各自 50 分鐘後看門狗補跑一次。08:20 盤前與 16:30 盤後維持原排程。
     # ★ 2026-11-30：08:20 綜合定案沒完成時，08:55 用已存候選備援定案
@@ -1476,7 +1483,7 @@ def setup_scheduler():
         scheduler.add_job(job_addon_watchdog, CronTrigger(hour=_wh, minute=_wm, day_of_week="mon-fri", timezone=TZ_TAIPEI),
                           args=[_slot], id=f"addon_watchdog_{_slot}", replace_existing=True, max_instances=1, coalesce=True,
                           misfire_grace_time=1800)
-    scheduler.add_job(job_morning_brief,    CronTrigger(hour=8,  minute=45, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="morning_brief",    replace_existing=True)
+    scheduler.add_job(job_morning_brief,    CronTrigger(hour=8,  minute=45, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="morning_brief",    replace_existing=True, misfire_grace_time=300)
     # ★ 新增：2026-10-16——每日盤前報告 08:35（早於 08:45）、盤後報告 21:35（晚於 21:30），見 job_*_report()
     scheduler.add_job(job_premarket_report,  CronTrigger(hour=8,  minute=35, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="premarket_report",  replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
     scheduler.add_job(job_postmarket_report, CronTrigger(hour=21, minute=35, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="postmarket_report", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
@@ -1640,10 +1647,11 @@ def _db_today_signals():
         from state_store import store, normalize_legacy_inst_signal
         rows = store.get_recent_signals(limit=60, days_back=7)
         if not rows: return []
-        day = (rows[0].get("generated_at") or "")[:10]
+        from state_store import tpe_date_of as _tpd
+        day = _tpd(rows[0].get("generated_at"))          # 臺北日期
         out = []
         for r in rows:
-            if (r.get("generated_at") or "")[:10] != day: continue
+            if _tpd(r.get("generated_at")) != day: continue
             try: d = _j.loads(r.get("raw_json") or "{}")
             except Exception: d = {}
             d.update({k: r.get(k) for k in ("id","ticker","code","name","direction","score","grade","entry_price","stop_loss","tp1","tp2","tp3","sl_pct","status","result","generated_at") if r.get(k) is not None})
@@ -1674,6 +1682,11 @@ def _position_view(r):
     sl = r.get("stop_loss") or 0
     buy = r.get("direction") == "buy"
     gen = (r.get("generated_at") or "")[:10]
+    try:                                            # 臺北時間的「訊號日」，與結算同一規則（盤前訊號當天即可進場）
+        from scanner import TWScanEngine as _SE
+        gen = _SE._signal_ref_date(r) or gen
+    except Exception:
+        pass
     out = {"id": r.get("id"), "ticker": r.get("ticker"), "code": r.get("code"), "name": r.get("name"),
            "direction": r.get("direction"), "score": r.get("score"), "grade": r.get("grade"),
            "entry": entry, "stop": sl, "tp1": r.get("tp1"), "tp2": r.get("tp2"), "tp3": r.get("tp3"),
@@ -1913,6 +1926,45 @@ def _today_final_status(store) -> dict:
         return {"state": "unknown"}
 
 
+
+def _market_for_display(market):
+    """2026-12-03（資管稽核 P0）：給畫面用的大盤資料副本，不改內部物件（內部的 source=error 仍供
+    「資料錯誤 → 停止產生新訊號」的保護判斷使用）。
+    ① 加權指數所有來源都失敗時，內部用 0 佔位；畫面改為 None，顯示「—」而不是「0.00／+0.00%」。
+    ② 情緒分數的輸入缺值時（計算時以中性處理），列出缺了哪幾項，畫面註明，不讓分數看起來是完整資料算的。
+       （分數本身的算法屬選股流程的一部分，未經核准不改。）"""
+    try:
+        if not isinstance(market, dict):
+            return market
+        m = dict(market)
+        ix = dict(m.get("index") or {})
+        tw = ix.get("twii") or {}
+        if tw.get("source") == "error":
+            ix["twii"] = dict(tw, price=None, prev=None, chg=None, chg_pt=None)
+        # ★ 2026-12-03（第一眼觀察員 P1）：任何指數／報價出現 ≤0（來源暫時回空時的佔位）一律不顯示成 0.00
+        for _k, _v in list(ix.items()):
+            if isinstance(_v, dict):
+                _p = _v.get("price")
+                if isinstance(_p, (int, float)) and _p <= 0:
+                    ix[_k] = dict(_v, price=None, chg=None, chg_pt=None)
+                _pv = (ix[_k] or {}).get("prev")
+                if isinstance(_pv, (int, float)) and _pv <= 0:
+                    ix[_k] = dict(ix[_k], prev=None, chg=None, chg_pt=None)
+        m["index"] = ix
+        miss = []
+        if tw.get("source") == "error" or tw.get("chg") is None:
+            miss.append("加權指數漲跌")
+        if (ix.get("vix") or {}).get("price") is None:
+            miss.append("VIX")
+        if (m.get("foreign") or {}).get("net_buy_twd") is None:
+            miss.append("外資買賣超")
+        if (m.get("margin") or {}).get("chg_pct") is None:
+            miss.append("融資餘額變化")
+        m["sentiment_missing"] = miss
+        return m
+    except Exception:
+        return market
+
 @app.route("/api/state")
 def api_state():
     _t_req = _time.time()
@@ -1967,7 +2019,7 @@ def api_state():
             "signal_count":   scan_st["signal_count"],
             "last_scan_time": scan_st["last_scan_at"],
             "active_signals": active,
-            "market_overview":market,
+            "market_overview":_market_for_display(market),
             "market_session": session,
             "win_rate":       perf,
             "system_status":  sys_stat,
@@ -2224,6 +2276,12 @@ def public_heartbeat():
             "health_verdict": hw.get("verdict"),
             "finalize_done_today": (bool(final) if trading else None),
             "finalize_mode": (final or {}).get("mode") if isinstance(final, dict) else None}
+    # 2026-12-03 隱私稽核（使用者：系統有什麼問題只有站主看得到）：站外監測只需要 HTTP 狀態碼（200／503）；
+    # 細節（原因代碼、排程器分鐘數）只給站主，或帶 HEARTBEAT_TOKEN 的監測服務（?key=）。
+    _tok = os.environ.get("HEARTBEAT_TOKEN", "")
+    import hmac as _hm
+    if not (_viewer_is_owner() or (_tok and _hm.compare_digest(str(request.args.get("key", "")), _tok))):
+        body = {"ok": not problems}
     return jsonify(body), (503 if problems else 200)
 
 
@@ -2957,7 +3015,7 @@ def _account_aggregates(views, balance):
 def api_positions():
     from state_store import store
     rows = store.get_recent_signals(limit=60, days_back=30)
-    open_rows = [r for r in rows if r.get("result") == "pending" and r.get("status") == "active"]
+    open_rows = store.get_open_signals()      # ★ 2026-12-03：未平倉不設日期窗（持有期 60 天）
     closed = [r for r in rows if r.get("result") not in ("pending", None)]
     from config import ACCOUNT_BALANCE_TWD, MAX_SIMULTANEOUS_POSITIONS
     # account_balance 只給站主（members._PRIVATE_KEYS 會對一般會員移除）；前端用它算資金使用率，
@@ -2981,8 +3039,7 @@ def api_risk_portfolio():
     try:
         from state_store import store
         import risk_manager
-        rows = store.get_recent_signals(limit=60, days_back=30)
-        open_rows = [r for r in rows if r.get("result") == "pending" and r.get("status") == "active"]
+        open_rows = store.get_open_signals()      # ★ 2026-12-03：未平倉不設日期窗
         return jsonify(risk_manager.portfolio_risk(open_rows))
     except Exception as e:
         logger.error(f"api_risk_portfolio: {e}", exc_info=True)
@@ -3494,7 +3551,8 @@ def api_explain_signal():
     elif signals:
         sig = signals[0]
     if not sig:
-        return jsonify({"ok": False, "reason": "not_found"}), 404
+        # 2026-12-03 外行人首測 #10：查無說明是正常的「空結果」，回 200（原本 404 會在瀏覽器主控台留下紅色錯誤）
+        return jsonify({"ok": False, "reason": "not_found"})
     return jsonify(_explain.explain_signal_text(sig))
 
 
@@ -3503,7 +3561,11 @@ def api_summary_today():
     """AI 當日摘要（#5）：把今日掃描結果＋大盤環境翻成白話摘要。市場資料缺則標暫無。"""
     from state_store import store
     import explain as _explain
-    signals = store.get_recent_signals(limit=60)
+    # 2026-12-03 外行人首測 #11：原本取近 30 天最新 60 筆，標題卻寫「今日產生 N 個訊號」→ 只算今天（臺北日期）產生的
+    from state_store import tpe_date_of
+    _today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+    signals = [s for s in store.get_recent_signals(limit=60, days_back=2)
+               if tpe_date_of(s.get("generated_at")) == _today]
     try:
         from data_fetcher import fetch_market_overview
         mo = fetch_market_overview()
@@ -3513,7 +3575,7 @@ def api_summary_today():
     scanned = None
     try:
         hist = store.get_scan_history(1)
-        if hist:
+        if hist and str(hist[0].get("scan_date") or "")[:10] == _today:     # 不是今天的掃描就不寫成「今日掃描」
             scanned = hist[0].get("scanned")
     except Exception:
         pass
@@ -3562,6 +3624,7 @@ def api_strategy_shadow():
 
 
 @app.route("/api/regime")
+@_shared_cache(60)     # ★ 2026-12-03（SRE）：原本每次約 1 秒重算；內容與看的人無關
 def api_regime():
     """市場狀態 baseline（趨勢／波動／流動性，可解釋規則）。研究/顯示用，不接線上決策。"""
     try:
@@ -3575,7 +3638,7 @@ def api_regime():
 def api_market():
     try:
         from data_fetcher import fetch_market_overview
-        return jsonify(fetch_market_overview())
+        return jsonify(_market_for_display(fetch_market_overview()))   # ★ 2026-12-03：與 /api/state 同一套顯示保護
     except Exception as e: return jsonify({"error": str(e)}), 500
 
 @app.route("/api/index/history")
@@ -3586,6 +3649,8 @@ def api_index_history():
         months = int(request.args.get("months", 12) or 12)
     except (TypeError, ValueError):
         months = 12
+    from data_fetcher import index_months_bucket
+    months = index_months_bucket(months)       # ★ 2026-12-03：只允許固定幾種月數
     try:
         from data_fetcher import twse_index_history, twse_market_value
         pts = twse_index_history(months)
@@ -3597,7 +3662,7 @@ def api_index_history():
         _mm = _df._index_missing_months(pts, max(1, min(months, 24))) if pts else []   # 由同一份序列算，不會配錯
         return jsonify({"ok": bool(pts), "months": max(1, min(months, 24)),
                         "missing_months": [f"{m[:4]}-{m[4:]}" for m in _mm],     # 官方暫時查不到的月份（前端斷線並註明）
-                        "source": "臺灣證券交易所 MI_5MINS_HIST（加權指數每日開高低收）、FMTQIK（成交金額）",
+                        "source": "臺灣證券交易所（加權指數每日開高低收、市場成交金額）",
                         "series": [{"d": d, "o": o, "h": h, "l": l, "c": c, "v": val.get(d)} for d, o, h, l, c in pts]})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e), "series": []}), 500
@@ -3692,11 +3757,63 @@ def api_market_sectors():
     except Exception as e: return jsonify({"error": str(e)}), 500
 
 
+def _rk_value(s):
+    """成交值（元）：有證交所／櫃買官方成交金額就用官方；盤中即時快照沒有成交金額，才用 收盤價 × 成交股數 估算。
+    ★ 2026-12-04 財經觀察員 A2：原本一律估算，與官方差到 4～7%（例：致茂 12/02 官方 96.5 億、估算 89.6 億）。"""
+    tv = s.get("trade_value")
+    if tv:
+        return float(tv), False
+    c, v = s.get("close") or 0, s.get("volume_lots") or 0
+    return c * v * 1000, True
+
+
 def _rk_row(s):
     c, v = s.get("close") or 0, s.get("volume_lots") or 0
+    val, est = _rk_value(s)
     return {"code": s.get("code"), "name": s.get("name"), "sector": s.get("sector") or "", "market": s.get("market"),
             "close": c, "change_pct": s.get("change_pct"), "volume_lots": int(v),
-            "value_yi": round(c * v * 1000 / 1e8, 2), "is_etf": bool(s.get("is_etf"))}
+            "value_yi": round(val / 1e8, 2), "value_est": est, "is_etf": bool(s.get("is_etf"))}
+
+
+def _rk_sector_tables(uni):
+    """產業熱度＋類股表現（同一份對齊資料；平均漲跌與成交比重同源）。回傳 (heat, sectors, vol_unknown)。"""
+    by, by_all = {}, {}
+    for s in uni:
+        if s.get("is_etf"):
+            continue
+        by_all.setdefault(s.get("sector") or "其他", []).append(s)       # 成交比重：同一份對齊資料的全部列
+        if s.get("change_pct") is not None:
+            by.setdefault(s.get("sector") or "其他", []).append(s)       # 平均漲跌：只用有漲跌幅的列
+    # 成交比重：只用成交量已知的列；分母為 0 或未知時比重留空，不寫成 0%（Codex 排行榜審查）
+    _vk = lambda s: s.get("volume_lots") is not None and not s.get("volume_unknown") and s.get("close")
+    tot = sum(_rk_value(s)[0] for L in by_all.values() for s in L if _vk(s))
+    vol_unknown = sum(1 for L in by_all.values() for s in L if not _vk(s))
+    _share = lambda L: (round(sum(_rk_value(s)[0] for s in L if _vk(s)) / tot * 100, 1)
+                        if tot > 0 and any(_vk(s) for s in L) else None)
+    heat = []
+    for sec, L in by.items():
+        if len(L) < 5 or sec == "其他":
+            continue
+        liq = [s for s in L if (s.get("volume_lots") or 0) >= 500] or L
+        lead = max(liq, key=lambda s: s["change_pct"])
+        lag = min(liq, key=lambda s: s["change_pct"])     # 領跌（弱勢排行用；不能拿最大漲幅那檔當領跌）
+        heat.append({"sector": sec, "n": len(L), "avg": round(sum(s["change_pct"] for s in L) / len(L), 2),
+                     "up": sum(1 for s in L if s["change_pct"] > 0), "down": sum(1 for s in L if s["change_pct"] < 0),
+                     "share": _share(by_all.get(sec, L)),
+                     "leader": {"code": lead["code"], "name": lead["name"], "chg": lead["change_pct"]},
+                     "laggard": {"code": lag["code"], "name": lag["name"], "chg": lag["change_pct"]}})
+    heat.sort(key=lambda x: -x["avg"])
+    # 類股表現（全部類股；與熱度同一份對齊資料，漲跌與成交比重同源）
+    # 以全部列分組：整個類股都缺漲跌幅時仍保留成交比重，平均漲跌留空（Codex 排行榜審查第 4 輪）
+    sectors = []
+    for sec, LA in by_all.items():
+        L = by.get(sec, [])
+        sectors.append({"sector": sec, "n": len(LA), "n_change": len(L),
+                        "avg_change_pct": round(sum(s["change_pct"] for s in L) / len(L), 2) if L else None,
+                        "up": sum(1 for s in L if s["change_pct"] > 0), "down": sum(1 for s in L if s["change_pct"] < 0),
+                        "share": _share(LA)})
+    sectors.sort(key=lambda x: -(x["share"] if x["share"] is not None else -1))
+    return heat, sectors, vol_unknown
 
 
 @app.route("/api/market/rankings")
@@ -3720,7 +3837,7 @@ def api_market_rankings():
         for mk in ("TSE", "OTC"):
             L = [s for s in uni if s.get("market") == mk]
             liquid = [s for s in L if (s.get("volume_lots") or 0) >= 500 and s.get("change_pct") is not None and not s.get("is_etf")]
-            val = lambda s: (s.get("close") or 0) * (s.get("volume_lots") or 0)
+            val = lambda s: _rk_value(s)[0]
             out[mk] = {
                 "gain": [_rk_row(s) for s in sorted(liquid, key=lambda s: -s["change_pct"])[:20]],
                 "loss": [_rk_row(s) for s in sorted(liquid, key=lambda s: s["change_pct"])[:20]],
@@ -3731,40 +3848,7 @@ def api_market_rankings():
                 "excluded": sum(1 for s in uni0 if s.get("market") == mk) - len(L),   # 因日期或行情階段不同而未列入的檔數
                 "live_time": max((s.get("live_time") or "" for s in L), default="") or None if mk_phase.get(mk) == "intraday" else None,
             }
-        by, by_all = {}, {}
-        for s in uni:
-            if s.get("is_etf"):
-                continue
-            by_all.setdefault(s.get("sector") or "其他", []).append(s)       # 成交比重：同一份對齊資料的全部列
-            if s.get("change_pct") is not None:
-                by.setdefault(s.get("sector") or "其他", []).append(s)       # 平均漲跌：只用有漲跌幅的列
-        # 成交比重：只用成交量已知的列；分母為 0 或未知時比重留空，不寫成 0%（Codex 排行榜審查）
-        _vk = lambda s: s.get("volume_lots") is not None and not s.get("volume_unknown") and s.get("close")
-        tot = sum(s["close"] * s["volume_lots"] for L in by_all.values() for s in L if _vk(s))
-        vol_unknown = sum(1 for L in by_all.values() for s in L if not _vk(s))
-        _share = lambda L: (round(sum(s["close"] * s["volume_lots"] for s in L if _vk(s)) / tot * 100, 1)
-                            if tot > 0 and any(_vk(s) for s in L) else None)
-        heat = []
-        for sec, L in by.items():
-            if len(L) < 5 or sec == "其他":
-                continue
-            liq = [s for s in L if (s.get("volume_lots") or 0) >= 500] or L
-            lead = max(liq, key=lambda s: s["change_pct"])
-            heat.append({"sector": sec, "n": len(L), "avg": round(sum(s["change_pct"] for s in L) / len(L), 2),
-                         "up": sum(1 for s in L if s["change_pct"] > 0), "down": sum(1 for s in L if s["change_pct"] < 0),
-                         "share": _share(by_all.get(sec, L)),
-                         "leader": {"code": lead["code"], "name": lead["name"], "chg": lead["change_pct"]}})
-        heat.sort(key=lambda x: -x["avg"])
-        # 類股表現（全部類股；與熱度同一份對齊資料，漲跌與成交比重同源）
-        # 以全部列分組：整個類股都缺漲跌幅時仍保留成交比重，平均漲跌留空（Codex 排行榜審查第 4 輪）
-        sectors = []
-        for sec, LA in by_all.items():
-            L = by.get(sec, [])
-            sectors.append({"sector": sec, "n": len(LA), "n_change": len(L),
-                            "avg_change_pct": round(sum(s["change_pct"] for s in L) / len(L), 2) if L else None,
-                            "up": sum(1 for s in L if s["change_pct"] > 0), "down": sum(1 for s in L if s["change_pct"] < 0),
-                            "share": _share(LA)})
-        sectors.sort(key=lambda x: -(x["share"] if x["share"] is not None else -1))
+        heat, sectors, vol_unknown = _rk_sector_tables(uni)
         # 兩邊日期或階段不明、或不一致，都不算同一份資料
         # 行情階段不明（舊快取 13:33～14:00 寫入）時，即使兩邊同為「不明」也不算同一份（可能一邊盤中、一邊收盤；
         # Codex 最終交叉檢查 2026-12-03）
@@ -3772,9 +3856,19 @@ def api_market_rankings():
                 and mk_phase.get("TSE") in ("intraday", "close"))
         if not same:
             heat, sectors = [], []   # 產業熱度、類股表現跨上市櫃計算；兩市場日期或行情階段不同時不混算
+        # 2026-12-03：兩市場日期不同時，原本類股相關區塊整片空白；改為另外提供「各市場自己」的類股表（同一市場
+        # 內日期與階段一致），畫面標明「僅上市／僅上櫃」與各自日期，不跨日混算
+        by_mk = {}
+        for mk in ("TSE", "OTC"):
+            Lm = [x for x in uni if x.get("market") == mk]
+            if Lm and mk_phase.get(mk) in ("intraday", "close"):
+                h_m, s_m, vu_m = _rk_sector_tables(Lm)
+                by_mk[mk] = {"date": mk_date.get(mk), "phase": mk_phase.get(mk), "heat": h_m, "sectors": s_m,
+                             "share_vol_unknown": vu_m}
         return jsonify({"date": mk_date.get("TSE") if same else None, "phase": mk_phase.get("TSE") if same else None,
                         "dates": mk_date, "phases": mk_phase, "dates_mismatch": not same,
                         "markets": out, "heat": heat, "sectors": sectors, "share_vol_unknown": vol_unknown if same else None,
+                        "sectors_by_market": by_mk,
                         "data_sources": get_universe_data_meta()})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -3798,7 +3892,12 @@ def api_market_inst_rank():
                          "close": u.get("close"), "change_pct": u.get("change_pct"),
                          "foreign": v.get("foreign_net", 0), "trust": v.get("trust_net", 0), "total": v.get("total_net", 0)})
         top = lambda k, rev: sorted(rows, key=lambda r: r[k], reverse=rev)[:20]
-        return jsonify({"date": meta.get("date"), "n": len(rows),
+        # 2026-12-04 財經觀察員 #13：收盤價／漲跌取自即時母體，日期可能晚於 T86（13:30～約 16:00 之間是不同天），
+        # 另外回傳股價日期，前端與法人日期不同時分開標示。
+        from collections import Counter
+        _pd = Counter((px.get(r["code"]) or {}).get("quote_date") for r in rows if (px.get(r["code"]) or {}).get("quote_date"))
+        px_date = _pd.most_common(1)[0][0] if _pd else None
+        return jsonify({"date": meta.get("date"), "px_date": px_date, "n": len(rows),
                         "foreign_buy": top("foreign", True), "foreign_sell": top("foreign", False),
                         "trust_buy": top("trust", True), "trust_sell": top("trust", False)})
     except Exception as e:
@@ -3824,7 +3923,7 @@ def api_market_inst_flow():
             return jsonify(_c["v"])
         try:
             from state_store import store
-            days = store.get_market_inst_flow(limit=60)   # 新到舊
+            days = _inst_flow_mark_partial(store.get_market_inst_flow(limit=60))   # 新到舊
             # 2026-12-03（第三方複測 M1）：累積不足 n 個交易日、或中間缺一天時，「n 日合計」留空，
             # 不把 2 天的加總標成 5 日；沒有資料時單日也留空，不寫成 0 張（與研究頁同一規則）
             def _sum(key, n):
@@ -3987,8 +4086,10 @@ def api_quote(code):
                 mk = s.get("market"); break
         q = realtime.get_quote(c, mk)
         if not q:
-            return jsonify({"ok": False, "code": c, "error": "即時報價暫時抓不到（證交所 MIS 與備援都失敗）",
-                            "status": realtime.status()}), 200
+            _b = {"ok": False, "code": c, "error": "即時報價暫時抓不到（證交所 MIS 與備援都失敗）"}
+            if _viewer_is_owner():
+                _b["status"] = realtime.status()      # 來源健康與斷路器狀態只給站主
+            return jsonify(_b), 200
         q["ok"] = True
         q["market_open"] = realtime.market_open()
         return jsonify(q)
@@ -4144,8 +4245,12 @@ def api_public_research_snapshots():
     try:
         import research_archive
         lim = max(1, min(int(request.args.get("limit", 500)), 2000))
+        rows = research_archive.index(lim)
+        if not _viewer_is_owner():
+            # 2026-12-03 隱私稽核：抓取失敗列與原始錯誤字串屬系統狀態，只給站主；公開清單只列可下載的成功快照
+            rows = [{k: v for k, v in r.items() if k != "error"} for r in rows if (r.get("status") or "ok") == "ok"]
         return jsonify({"ok": True, "license": "政府資料開放授權條款；來源：臺灣證券交易所、證券櫃檯買賣中心、臺灣集中保管結算所",
-                        "snapshots": research_archive.index(lim)})
+                        "snapshots": rows})
     except Exception as e:
         logger.error(f"api_public_research_snapshots: {e}")
         return jsonify({"ok": False}), 500
@@ -4271,9 +4376,10 @@ _RPT_LOCK = threading.Lock()
 _RPT_BUILD_SEM = threading.BoundedSemaphore(2)   # 2026-12-03 資安稽核：同時最多 2 份在產生（每份可能跑 90 秒以上）
 
 
-def _report_build_quota(per_ip: int = 6, total: int = 60, per_member: int = 6) -> bool:
+def _report_build_quota(per_ip: int = 6, total: int = 60, per_member: int = 6, per_member_day: int = 15) -> bool:
     """每小時：每個來源 IP 6 份、每位會員 6 份（2026-12-03 資安稽核：多開 IP 就能用光全站額度 → 再加會員別上限）、
-    全站 60 份。站主只受 IP 與全站上限（與原本相同），不受會員別上限。"""
+    全站 60 份；另每位會員每天 15 份（2026-12-03 資安稽核：避免單人整天持續消耗付費模型額度）。
+    站主只受 IP 上限，不受全站與會員別上限（會員用量不會把站主擋在外面）。"""
     import time as _t
     try:
         import protect
@@ -4286,17 +4392,19 @@ def _report_build_quota(per_ip: int = 6, total: int = 60, per_member: int = 6) -
         sub = (members.current_member() or {}).get("sub") or ""
     except Exception:
         pass
-    keys = ["ip:" + ip] + (["sub:" + sub] if (sub and not owner) else [])
+    keys = ["ip:" + ip] + (["sub:" + sub, "day:" + sub] if (sub and not owner) else [])
+    lim = lambda k: per_member if k.startswith("sub:") else per_member_day if k.startswith("day:") else per_ip
     now = _t.time()
     with _RPT_LOCK:
         for k in list(_RPT_BUILDS):
-            _RPT_BUILDS[k] = [x for x in _RPT_BUILDS[k] if now - x < 3600]
+            win = 86400 if k.startswith("day:") else 3600
+            _RPT_BUILDS[k] = [x for x in _RPT_BUILDS[k] if now - x < win]
             if not _RPT_BUILDS[k]:
                 _RPT_BUILDS.pop(k)
-        if sum(len(v) for k, v in _RPT_BUILDS.items() if k.startswith("ip:")) >= total:
+        if not owner and sum(len(v) for k, v in _RPT_BUILDS.items() if k.startswith("ip:")) >= total:
             return False
         for k in keys:
-            if len(_RPT_BUILDS.get(k, [])) >= (per_member if k.startswith("sub:") else per_ip):
+            if len(_RPT_BUILDS.get(k, [])) >= lim(k):
                 return False
         for k in keys:
             _RPT_BUILDS.setdefault(k, []).append(now)
@@ -4463,6 +4571,40 @@ def api_taifex():
         return jsonify({"error": str(e)}), 500
 
 
+_MEMBER_FM_CODES_PER_HOUR = 15          # 每位會員每小時可觸發 FinMind 新查詢的「不同個股」數；同一檔重看不計
+_member_fm_seen = {}                     # sub -> {code: 首次查詢時間}
+_member_fm_lock = _th.Lock()
+
+
+def _member_fm_cache_only(code) -> bool:
+    """2026-12-03（資安稽核 #1）：一般會員本小時已查過 N 檔不同個股、這次又是新的一檔 → 本次只用快取／官方資料。
+    站主、單人模式不受限。只影響 FinMind 補充資料，官方資料照常顯示。"""
+    try:
+        if members.viewer_is_owner():
+            return False
+        sub = (members.current_member() or {}).get("sub")
+        if not sub:
+            return False
+        import time as _t
+        now, c = _t.time(), str(code or "").upper()[:12]
+        with _member_fm_lock:
+            seen = {k: v for k, v in (_member_fm_seen.get(sub) or {}).items() if now - v < 3600}
+            if c in seen:
+                _member_fm_seen[sub] = seen
+                return False
+            if len(seen) >= _MEMBER_FM_CODES_PER_HOUR:
+                _member_fm_seen[sub] = seen
+                return True
+            seen[c] = now
+            _member_fm_seen[sub] = seen
+            if len(_member_fm_seen) > 5000:          # 防止長期累積
+                for k in [k for k, v in _member_fm_seen.items() if not v][:1000]:
+                    _member_fm_seen.pop(k, None)
+            return False
+    except Exception:
+        return False
+
+
 def _research_ctx(fn):
     """個股研究頁的請求在「研究情境」下執行：FinMind 查詢遵守研究保留額度，被拒時不動選股掃描共用的狀態。"""
     import functools
@@ -4470,7 +4612,8 @@ def _research_ctx(fn):
     @functools.wraps(fn)
     def _w(*a, **k):
         import finmind_data as _f
-        return _f.research_call(fn, *a, **k)
+        code = k.get("code") or k.get("ticker") or (a[0] if a else "")
+        return _f.research_call(fn, *a, cache_only=_member_fm_cache_only(code), **k)
     return _w
 
 
@@ -4602,6 +4745,8 @@ def api_quote_status():
             return jsonify({"probe": realtime.probe(_probe.split(".")[0].upper(), request.args.get("market"))})
         _qs = (snap.get("quotes") or {})
         import data_fetcher as _df
+        if not _viewer_is_owner():                  # 2026-12-03 隱私稽核：來源健康、斷路器計數只給站主
+            return jsonify({"market_open": realtime.market_open(), "snapshot_at": snap.get("at")})
         return jsonify({"source": realtime.status(), "market_open": realtime.market_open(),
                         "official_bars": _df._obar_stats,
                         "snapshot_priced": sum(1 for v in _qs.values() if v and v[0]),
@@ -4630,13 +4775,17 @@ def api_calendar():
     try:
         from calendar_events import get_ex_dividend, get_listed_watch
         from state_store import store
-        ex = get_ex_dividend() or {}
-        wt = get_listed_watch() or {}
+        # ★ 2026-12-03 冷快取時兩組官方來源原本依序抓（各最多 15 秒），實測 22:32 超過 15 秒、前端逾時拿不到日曆；
+        # 兩組互不相依，改成同時抓：等待時間＝較慢的那組，而不是相加。快取與資料來源不變。
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as _px:
+            _fe, _fw = _px.submit(get_ex_dividend), _px.submit(get_listed_watch)
+            ex = _fe.result() or {}
+            wt = _fw.result() or {}
         mine = set()
         try:
-            for p in store.get_recent_signals(limit=60, days_back=30):
-                if p.get("result") == "pending" and p.get("status") == "active":
-                    mine.add(str(p.get("ticker", "")).split(".")[0])
+            for p in store.get_open_signals():
+                mine.add(str(p.get("ticker", "")).split(".")[0])
         except Exception:
             pass
         for x in ex.get("items", []):
@@ -4759,7 +4908,7 @@ def _peers_block(code, sec):
     # 今天尚無成交（close 只是昨收參考價）或成交量其實未知的列：不排成交值、不顯示為現價（Codex 第 5 輪）
     _trd = lambda x: not (x.get("no_trade_today") or x.get("price_is_ref") or x.get("no_trade_date"))
     ranked = sorted([x for x in cur if x.get("volume_lots") is not None and not x.get("volume_unknown") and _trd(x)],
-                    key=lambda x: -((x.get("close") or 0) * x["volume_lots"]))
+                    key=lambda x: -_rk_value(x)[0])
     top = ranked[:8] if ranked else (cur or same)[:8]
     n_ranked = min(8, len(ranked))
     if code not in [x.get("code") for x in top]:
@@ -4791,13 +4940,34 @@ def _peers_block(code, sec):
                               # 行情時間不同的列不顯示價格（避免把別的時點價格放進同一欄）
                               "close": x.get("close") if (_pk and (x.get("quote_date"), quote_phase(x)) == _pk and _trd(x)) else None,
                               "change_pct": x.get("change_pct") if (_pk and (x.get("quote_date"), quote_phase(x)) == _pk) else None,
-                              "value_yi": (round((x.get("close") or 0) * x["volume_lots"] * 1000 / 1e8, 2)
+                              "value_yi": (round(_rk_value(x)[0] / 1e8, 2)
                                            if x.get("volume_lots") is not None and not x.get("volume_unknown") and _trd(x) and (_pk and (x.get("quote_date"), quote_phase(x)) == _pk) else None),
                               "pe": (vm.get(x.get("code")) or {}).get("pe"),
                               "yield_pct": (vm.get(x.get("code")) or {}).get("yield_pct"),
                               "pb": (vm.get(x.get("code")) or {}).get("pb"), "self": x.get("code") == code,
                               "other_time": not _pk or (x.get("quote_date"), quote_phase(x)) != _pk}
                              for x in top]}
+
+
+def _inst_flow_mark_partial(days):
+    """2026-12-03（會員頁查證）：某交易日只存到部分個股時（例如官方全市場檔尚未寫入、只有零星個股先寫進來），
+    把那幾檔加總當成「全市場」會與官方金額口徑嚴重矛盾（實例：外資 −656 張 vs 官方外資買超 +343.8 億）。
+    規則：以近 10 個交易日個股數的中位數為基準，當日個股數 < 90% 者標記 partial，四個數值改為 None
+    （畫面顯示「—」、n 日合計自動不計），保留 n 供說明。不推估、不補值。"""
+    try:
+        ns = sorted(int(d.get("n") or 0) for d in days[:11] if int(d.get("n") or 0) > 0)
+        if len(ns) < 3:
+            return days
+        med = ns[len(ns) // 2]
+        out = []
+        for d in days:
+            n = int(d.get("n") or 0)
+            if n < 0.9 * med:
+                d = dict(d, foreign=None, trust=None, dealer=None, total=None, partial=True, n_expected=med)
+            out.append(d)
+        return out
+    except Exception:
+        return days
 
 
 def _inst_window_sum(seq, n, k):
@@ -5052,6 +5222,11 @@ def api_instrument(ticker: str):
             from state_store import store as _st
             ov = _st.get_official_volumes(code)
             n_ov = 0
+            # ★ 2026-12-04 SWE 觀察員 #7：fetch_ohlcv／長歷史回傳的是快取裡的同一份 dict；直接寫入會改到掃描共用的快取，
+            # 讓掃描的量能輸入取決於「有沒有人剛好看過這檔」。先複製一份再改，只影響這次回應。
+            for _k in ("ohlcv", "ohlcv_long"):
+                if isinstance(out.get(_k), dict):
+                    out[_k] = dict(out[_k])
             for _o in (out.get("ohlcv"), out.get("ohlcv_long")):
                 if not _o or not _o.get("dates"):
                     continue
@@ -5352,14 +5527,29 @@ _SINGLE_BT_SEM = _bt_threading.BoundedSemaphore(2)
 _SINGLE_BT_BUSY = {"error": "目前已有回測在執行，請稍候 10～30 秒再試"}
 
 
+def _bt_ticker(ticker: str) -> str:
+    """回測用代號：沒帶後綴時查全市場清單判斷上市（.TW）或上櫃（.TWO）。
+    ★ 2026-12-04 SWE 觀察員 #8：原本一律補 .TW，上櫃股（例 6488）送去抓 6488.TW 沒資料、回測失敗。"""
+    t = (ticker or "").strip().upper()
+    if "." in t:
+        return t
+    try:
+        from stock_universe import get_stock_info_any
+        if get_stock_info_any(t + ".TW", include_inactive=True) is None and \
+                get_stock_info_any(t + ".TWO", include_inactive=True) is not None:
+            return t + ".TWO"
+    except Exception:
+        pass
+    return t + ".TW"
+
+
 @app.route("/api/backtest/<ticker>")
 def api_backtest(ticker: str):
     if not _SINGLE_BT_SEM.acquire(blocking=False):
         return jsonify(_SINGLE_BT_BUSY), 503
     try:
         from backtester import backtest_symbol_tw
-        t = ticker.upper()
-        if ".TW" not in t: t += ".TW"
+        t = _bt_ticker(ticker)
         return jsonify(backtest_symbol_tw(t))
     except Exception:
         logger.exception(f"api_backtest {ticker}")
@@ -5373,8 +5563,7 @@ def api_walkforward(ticker: str):
         return jsonify(_SINGLE_BT_BUSY), 503
     try:
         from backtester import walk_forward_backtest_tw
-        t = ticker.upper()
-        if ".TW" not in t: t += ".TW"
+        t = _bt_ticker(ticker)
         return jsonify(walk_forward_backtest_tw(t))
     except Exception:
         logger.exception(f"api_walkforward {ticker}")

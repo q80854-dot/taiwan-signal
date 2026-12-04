@@ -136,7 +136,7 @@ def parse_large(rows: List[Dict]) -> Optional[Dict]:
             if None in (b5, s5, b10, s10) or not oi:
                 return None
             return {"top5_net": b5 - s5, "top10_net": b10 - s10, "market_oi": oi,
-                    "top10_net_pct": round((b10 - s10) / oi * 100, 1)}
+                    "top10_net_pct": round((b10 - s10) / oi * 100, 1), "date": _iso(r.get("Date"))}
     return None
 
 

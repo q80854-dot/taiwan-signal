@@ -1,0 +1,227 @@
+"""2026-12-04 財經觀察員 #6 #10 #13 #18 #20：標籤、單位與日期照實寫（只改顯示文字，不動分數與門檻）。"""
+import os
+import re
+
+HTML = open("templates/dashboard.html", encoding="utf-8").read()
+
+
+def test_futures_units_and_basis_labelled():
+    assert "外資等效大台淨部位（口）" in HTML
+    assert "前十大交易人淨部位（口）" in HTML
+    assert "<th>大台多單</th><th>大台空單</th><th>大台淨部位</th><th>等效大台</th>" in HTML
+    assert "外資臺指選擇權淨未平倉（口）" in HTML
+    assert "等效大台＝大台＋小台÷4＋微台÷20" in HTML
+    assert "臺股期貨（大台＋小台÷4）所有月份合計" in HTML
+
+
+def test_index_names_unambiguous():
+    assert "['indices','nasdaq','那斯達克綜合']" in HTML
+    df = open("data_fetcher.py", encoding="utf-8").read()
+    assert '"恒生指數（現貨）", "^HSI"' in df
+
+
+def test_thresholds_disclosed_and_sentiment_renamed():
+    assert "P/C ≥120% 標偏多避險、≤70% 標偏空；外資期貨 ±3 萬口內為中性" in HTML
+    assert "['單日情緒分數'," in HTML and "'組成：加權漲跌・美國 VIX・外資金額・融資增減 · 0–100'" in HTML
+
+
+def test_sentiment_words_are_descriptive_not_advice():
+    for p in ("data_fetcher.py", "telegram_bot.py", "explain.py"):
+        s = open(p, encoding="utf-8").read()
+        assert "強烈看多" not in s and "強烈看空" not in s, p
+        assert "極度樂觀" in s and "極度悲觀" in s, p
+
+
+def test_sentiment_thresholds_unchanged():
+    s = open("data_fetcher.py", encoding="utf-8").read()
+    line = next(l for l in s.splitlines() if 'overview["sentiment_zh"]' in l)
+    assert re.findall(r"score>=(\d+)", line) == ["80", "60", "40", "20"]
+
+
+def test_inst_rank_returns_price_date(monkeypatch):
+    import app as A
+    import data_fetcher, stock_universe
+    monkeypatch.setattr(data_fetcher, "fetch_institutional_flow",
+                        lambda: {"2330": {"name": "台積電", "foreign_net": 100, "trust_net": 5, "total_net": 120}})
+    monkeypatch.setattr(data_fetcher, "inst_status", lambda: {"date": "20261203"})
+    monkeypatch.setattr(stock_universe, "build_live_universe",
+                        lambda: [{"code": "2330", "name": "台積電", "close": 1000, "change_pct": 1.0, "quote_date": "2026-12-04"}])
+    with A.app.test_request_context("/api/market/inst-rank"):
+        r = A.api_market_inst_rank()
+    d = r.get_json()
+    assert d["date"] == "20261203" and d["px_date"] == "2026-12-04"
+    assert "function irPxNote(d)" in HTML and "${irPxNote(ir)}" in HTML and "${esc2(irPxNote(d))}" in HTML
+
+
+def test_radar_discloses_exclusions_and_mixed_periods():
+    assert "名單不含金融保險股與單月營收未滿 1 億的公司" in HTML
+    assert "function f7Period(A)" in HTML and "月營收 ${f7Period(A)}" in HTML
+
+
+def test_overview_index_tiles_label_close_after_hours_and_prefer_newer_official():
+    """市場總覽指數列：收盤後不再標「報價 {抓取時間}」；即時報價日期比官方日線舊時改用官方日線收盤。"""
+    i = HTML.index("function m6Draw(){")
+    body = HTML[i:i + 4000]
+    assert "const twiiLive=(I.twii||{}).price!=null&&!(last.d&&_twD&&_twD<last.d);" in body
+    assert "(_open?('報價 '+(_moHM||'最新')):(_twD?x6Md(_twD)+' 收盤':'收盤'))" in body
+    assert "['加權指數','TW',twiiV,twiiChg," in body
+
+
+def test_sector_average_and_inst_scope_labelled():
+    """財經 #19 類股漲跌為等權平均；#7 法人張數為全部上市證券加總（含 ETF）。"""
+    assert "成分股等權平均漲跌幅" in HTML and "'今日等權平均漲跌幅'" in HTML
+    assert "上市 · 近 ${dd.length||0} 個交易日 · 張（全部證券加總，含 ETF）" in HTML
+    assert "上市 · 近 ${days.length} 日 · 張（全部證券加總，含 ETF）" in HTML
+
+
+def test_world_tiles_and_rows_show_data_date():
+    """財經 #8：國際行情每格與每列標資料日期。"""
+    assert "x.asof?x6Md(x.asof)+' · 延遲':null" in HTML
+    assert "${x.asof&&x.asof!==wMode?` <small style=\"color:var(--t3);font-size:11px\">${v5E(x6Md(x.asof))}</small>`:''}" in HTML
+    assert "資料日 '+v5E(x6Md(wMode))+'（另標日期者為該市場最近交易日）" in HTML
+
+
+def test_tpex_index_carries_official_date(monkeypatch):
+    import data_fetcher as D
+
+    class R:
+        status_code = 200
+        text = "x"
+
+        def json(self):
+            return [{"Date": "20261202", "Close": "310.92"}, {"Date": "20261203", "Close": "324.92"}]
+
+    monkeypatch.setattr(D.requests, "get", lambda *a, **k: R())
+    r = D._fetch_tpex()
+    assert r["price"] == 324.92 and r["chg_pt"] == 14.0 and r["date"] == "2026-12-03"
+
+    class R7(R):
+        def json(self):
+            return [{"Date": "1151202", "Close": "310.92"}, {"Date": "1151203", "Close": "324.92"}]
+
+    monkeypatch.setattr(D.requests, "get", lambda *a, **k: R7())
+    assert D._fetch_tpex()["date"] == "2026-12-03"
+
+
+def test_report_live_sections_carry_their_own_dates():
+    """財經 #15：每日報告內即時區塊（技術面、資金與籌碼、類股輪動）各標自己的資料日期；外資來源照實。"""
+    assert "20 日均線${H.length?' · '+v5E(x6Md(H[H.length-1].d))+' 收盤':''}`" in HTML
+    assert "add('資金與籌碼',`三大法人${" in HTML and "外資大台淨部位" in HTML
+    assert "${x6RkLbl(L.rk,'ALL')?' · '+v5E(x6RkLbl(L.rk,'ALL')):''}`" in HTML
+    rp = open("reports.py", encoding="utf-8").read()
+    assert '"source": fo.get("source") or "twse"' in rp
+
+
+def test_margin_change_shows_its_date():
+    """財經 #17：上市融資金額日增減標出資料日期（兩處）。"""
+    assert HTML.count("上市融資金額日增減${(mo.margin||{}).date?'（'+v5E(x6Md(mo.margin.date))+'）':''}") == 2
+
+
+def test_tablet_overview_no_orphan_cards_and_logout_label_not_cut():
+    """設計觀察員 #28／#1：平板總覽落單卡片改滿版；登出鈕名字放獨立 span，平板只顯示「登出」。"""
+    assert "@media(min-width:761px) and (max-width:1100px){#v4o>.o-c4:not(:has(+ .o-c4)):not(.o-c4 + .o-c4)" in HTML
+    assert "html:not(.force-mobile) #login-btn .lb-nm{display:none}" in HTML
+    assert "nm.className='lb-nm';nm.textContent='　'+String(_me.user.name||'').slice(0,8)" in HTML
+
+
+def test_source_notes_truthful_about_finmind_and_yahoo():
+    """財經觀察員 #16：市場脈動與資金卡照實標示 FinMind 轉載與 Yahoo VIX，不再只寫官方。"""
+    assert "function x6SrcNote(mk)" in HTML
+    assert "mt.textContent=x6SrcNote(mk)" in HTML
+    assert "'資料來源：證交所、櫃買中心、期交所（每格標註資料日期）'" not in HTML
+    assert "情緒分數含美國 VIX（Yahoo Finance 延遲報價，非官方）" in HTML
+    assert "經 FinMind 轉載）':''}`" in HTML
+
+
+def test_breadcrumbs_match_sidebar_groups_and_rail_fade():
+    """設計觀察員 #30／#25：麵包屑分組與左側選單一致；選單下方有被遮住項目時底部淡出。"""
+    for k, g in (("report", "報告"), ("news", "報告"), ("freshness", "報告"), ("radar", "市場"),
+                 ("learning", "站主工具"), ("backtest", "站主工具"), ("members", "站主工具")):
+        assert f'"{k}": ["{g}"' in HTML, k
+    assert '"fbadmin":["站主工具"' in HTML
+    assert ".side-scroll.more-below{" in HTML
+    assert "el.classList.toggle('more-below'" in HTML
+
+
+def test_accent_stripe_follows_card_corners():
+    """設計觀察員 #16：重點卡頂部色條改 inset 陰影，不再是內縮 22px 的脫離直條。"""
+    assert ".o-dark{background:var(--s1);color:var(--ink);box-shadow:inset 0 3px 0 var(--acc),var(--card-sh)" in HTML
+    assert ".o-dark::before{content:'';position:absolute;left:22px" not in HTML
+
+
+def test_calendar_event_category_edge_follows_corners():
+    """設計觀察員 #17：行事曆事件卡類別色改 inset 陰影，不再用 3px 左框配圓角。"""
+    import re
+    assert not re.search(r"c7-ev[^{]*\{[^}]*border-left:3px", HTML)
+    assert "html[data-theme] .c7-board .c7-ev{box-shadow:inset 3px 0 0 var(--cc,var(--line2))" in HTML
+    assert "html[data-theme] .c7-list .c7-ev.hi{box-shadow:inset 3px 0 0 var(--cc,var(--line2)),inset 0 0 0 1.5px var(--ink)}" in HTML
+
+
+def test_pill_selects_have_no_inner_border():
+    """設計觀察員 #15：膠囊裡的下拉選單不再被全域 .content select 規則加上第二圈框。"""
+    assert ".content .k6-sel select,.content .r-sel select{border:0!important;background-color:transparent!important" in HTML
+    assert ".content .k6-sel select{height:34px}" in HTML
+
+
+def test_desktop_top_bar_does_not_repeat_page_title():
+    """設計觀察員 #10：桌機（≥1024）有頁首大標時，頂列頁名與空的左區塊隱藏；手機與無頁首的頁不受影響。"""
+    assert ("@media(min-width:1024px){html[data-theme]:not(.force-mobile) body:has(#phd:not([hidden])) #page-title{display:none!important}"
+            "html[data-theme]:not(.force-mobile) body:has(#phd:not([hidden])) .top-l{display:none}}") in HTML
+
+
+def test_kpi_value_hierarchy():
+    """設計觀察員 #7：KPI 數字放大一級並不換行；卡片標題 16px。"""
+    assert ".h8-v{font:600 clamp(22px,1.8vw,26px)/1.25 var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}" in HTML
+    assert ".o-ch h2{margin:0;font:600 16px/22px var(--sans)}" in HTML
+
+
+def test_watchlist_row_alert_icon_is_svg_and_keyboard_usable():
+    """設計觀察員 #12：自選股列到價提醒鈕改線條鬧鐘圖示（與頂列一致），可用鍵盤觸發。"""
+    assert ')">🔔</span>' not in HTML
+    assert '<span class="mw-bell" role="button" tabindex="0" title="到價提醒" aria-label="到價提醒" onkeydown=' in HTML
+
+
+def test_equity_curve_has_axis_ticks_and_dates():
+    """設計觀察員 #11：資金曲線加上 Y 軸刻度（上中下）與起訖日期，文字放 HTML 疊層不被拉伸。"""
+    assert "const yt=[hi,(hi+lo)/2,lo].map(v=>v5F(v,(hi-lo)<10?1:0))" in HTML
+    assert 'vector-effect="non-scaling-stroke"/></svg>${ax}</div>${dx}' in HTML
+
+
+def test_radar_scatter_discloses_clamped_points_and_tick_not_clipped():
+    """設計觀察員 #11：成長×估值地圖超出範圍的公司數寫在說明、滑過標示；手機最右刻度靠右。"""
+    assert "cl:r.yoy>150||r.yoy<-50||r.pe>45" in HTML
+    assert "${d.cl?'（超出圖表範圍，畫在邊緣）':''}" in HTML
+    assert "' · 超出範圍：'+edg" in HTML
+    assert "text-anchor=\"${X(v)>=R0-1?'end':'middle'}\"" in HTML
+
+
+def test_signal_mini_chart_tags_are_html_and_spaced():
+    """設計觀察員 #11：訊號卡 K 線的價位標籤放 HTML 疊層（不被拉伸），相鄰標籤至少錯開 16px。"""
+    assert "if(tg[i].yy-tg[i-1].yy<16)tg[i].yy=tg[i-1].yy+16" in HTML
+    assert 'aria-label="${v5E(s.name)} 近 ${N} 日 K 線與進出場價位">${svg}</svg>${tags}</div>' in HTML
+    assert 'text-anchor="end" style="font:500 11px var(--mono);fill:${c}">${t} · ${v5F(v)}</text>' not in HTML
+
+
+def test_watchlist_warn_uses_text_glyph():
+    """設計觀察員 #12：自選股警示框不用彩色表情符號，改文字樣式 ⚠（U+FE0E）。"""
+    assert "<b>⚠︎ 警示中（${it.length} 檔）</b>" in HTML
+
+
+def test_firstlook_p2_wording_1204():
+    # 外行人首測 P2 #21／#25／#30：會員頁不出現裸資料集代號、到價提醒不用彩色表情、夏普值用詞一致
+    assert "x9Kpi('Sharpe'" not in HTML and "x9Kpi('夏普值'" in HTML
+    assert "今日已到 ✅" not in HTML and "今日已破 ⚠️" not in HTML
+    assert "提醒價離目前股價" in HTML
+    assert "TWSE T86、BFI82U、MI_MARGN" not in HTML
+    assert "證交所 T86（僅上市）" not in HTML
+    src = open(os.path.join(os.path.dirname(__file__), "..", "app.py"), encoding="utf-8").read()
+    assert "MI_5MINS_HIST（加權指數每日開高低收）" not in src
+
+
+def test_firstlook_p2_28_no_recent_chips_beside_title():
+    # 首測 #28：個股標題旁的「最近查詢」膠囊像相關標籤，與上方最近查詢列重複 → 移除
+    assert '<div class="r-recent">' not in HTML
+
+
+def test_firstlook_p2_26_short_mobile_title():
+    assert "window.innerWidth<=640&&({method:'方法論與風險'})[id]" in HTML

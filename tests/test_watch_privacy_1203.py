@@ -249,7 +249,7 @@ def test_frontend_reloads_on_logout_and_identity_change():
     assert "const k=_idHash(JSON.stringify([!!_me.login_enabled,_me.user||null]));" in src
     assert "addEventListener('storage',e=>{if(e.key==='tsIdent'" in src           # 其他分頁換身分時立刻清空重載
     assert "addEventListener('pageshow',e=>{if(e.persisted&&_meKey!==null){clearPrivateState();location.reload();}});" in src
-    assert "if(!r.ok)throw 0;" in src and "typeof j.login_enabled!=='boolean'" in src     # 錯誤回應不當成身分
+    assert "if(!r.ok)throw 0;" in src and "typeof x.login_enabled!=='boolean'" in src     # 錯誤回應不當成身分
     assert "Date.now()-_idChkAt" not in src                                       # 回到前景每次都確認身分
     assert "if(_meKey!==null&&k!==_meKey){clearPrivateState();_meKey=k;location.reload();return _me;}" in src
     i = src.index("function clearPrivateState()")

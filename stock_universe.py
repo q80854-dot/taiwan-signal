@@ -493,6 +493,7 @@ def _twse_list_from_report() -> List[Dict]:
         ci_vol = col("成交股數"); ci_open = col("開盤價"); ci_high = col("最高價")
         ci_low = col("最低價"); ci_close = col("收盤價")
         ci_sign = col("漲跌(+/-)", "漲跌("); ci_diff = col("漲跌價差", "價差")
+        ci_val = col("成交金額")
         if ci_code is None or ci_name is None or ci_close is None:
             logger.warning("_twse_list_from_report: 欄位結構不符，放棄（保留既有快取）")
             return []
@@ -530,6 +531,7 @@ def _twse_list_from_report() -> List[Dict]:
                 "code": code, "ticker": f"{code}.TW", "name": name, "market": "TSE",
                 "close": close, "open": _pf(cell(row, ci_open)), "high": _pf(cell(row, ci_high)),
                 "low": _pf(cell(row, ci_low)), "volume_lots": round(vol / 1000, 0),
+                "trade_value": _pf(cell(row, ci_val)),
                 "change": chg, "change_pct": chg_pct, "sector": "", "is_etf": _is_etf_code(code),
                 "size_cat": "", "scan_priority": 9, "quote_date": iso,
             })
@@ -552,6 +554,8 @@ def _parse_stock_day_all_csv(text: str) -> List[Dict]:
         logger.warning(f"_twse_list_from_report: CSV 表頭不符，放棄（{hdr[:11]}）")
         return []
     ix = {n: hdr.index(n) for n in need}
+    if "成交金額" in hdr:
+        ix["成交金額"] = hdr.index("成交金額")
     stocks = []
     for row in rows[1:]:
         if len(row) < len(hdr):
@@ -572,6 +576,7 @@ def _parse_stock_day_all_csv(text: str) -> List[Dict]:
             "code": code, "ticker": f"{code}.TW", "name": name, "market": "TSE",
             "close": close, "open": _pf(row[ix["開盤價"]]), "high": _pf(row[ix["最高價"]]),
             "low": _pf(row[ix["最低價"]]), "volume_lots": round(vol / 1000, 0),
+            "trade_value": _pf(row[ix["成交金額"]]) if "成交金額" in ix else None,
             "change": chg, "change_pct": chg_pct, "sector": "", "is_etf": _is_etf_code(code),
             "size_cat": "", "scan_priority": 9, "quote_date": _parse_roc_date(row[ix["日期"]]),
         })
@@ -605,6 +610,7 @@ def _twse_list_openapi() -> List[Dict]:
                 "market": "TSE", "close": close,
                 "open": _pf(item.get("OpeningPrice")), "high": _pf(item.get("HighestPrice")), "low": _pf(item.get("LowestPrice")),
                 "volume_lots": round(vol/1000, 0),
+                "trade_value": _pf(item.get("TradeValue")),
                 "change": chg, "change_pct": chg_pct,
                 "sector": "", "is_etf": _is_etf_code(code),
                 "size_cat": "", "scan_priority": 9,
@@ -671,6 +677,7 @@ def _fetch_tpex_list() -> List[Dict]:
                 "market": "OTC", "close": close,
                 "open": _pf(item.get("Open")), "high": _pf(item.get("High")), "low": _pf(item.get("Low")),
                 "volume_lots": round(vol/1000, 0),
+                "trade_value": _pf(item.get("TransactionAmount")),
                 "change": chg, "change_pct": chg_pct,
                 "sector": "", "is_etf": _is_etf_code(code),
                 "size_cat": "", "scan_priority": 9,
@@ -1434,6 +1441,7 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
             s2.pop("no_trade_date", None)
             s2.pop("price_is_ref", None)
             s2.pop("volume_unknown", None)
+            s2.pop("trade_value", None)         # 官方成交金額是底表那天的，換成即時快照後不再適用
             s2.update({"close": None, "change": None, "change_pct": None, "volume_lots": vol,
                        "quote_date": today, "live": True, "live_time": q[3], "live_final": _final})
             out.append(s2)
@@ -1445,6 +1453,7 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
         s2.pop("no_trade_date", None)           # 換成今天的快照後，舊日的「無成交」標記不再適用
         s2.pop("price_is_ref", None)
         s2.pop("volume_unknown", None)
+        s2.pop("trade_value", None)             # 同上：即時快照沒有成交金額，改回估算並標示
         s2["quote_date"] = today
         s2["live"] = True
         s2["live_time"] = q[3]

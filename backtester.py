@@ -350,8 +350,8 @@ def _tw50_targets(start=None, end=None):
     成分股歷史載入失敗時退回舊清單、不標記 pit（結果會誠實標 PIT_UNAVAILABLE）。"""
     try:
         import tw50_history as _h
-        _end = end or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        _start = start or (datetime.now(timezone.utc) - timedelta(days=420)).strftime("%Y-%m-%d")
+        _end = end or datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+        _start = start or (datetime.now(timezone(timedelta(hours=8))) - timedelta(days=420)).strftime("%Y-%m-%d")
         out = _PitTargets(_h.tickers(_h.members_between(_start, _end)))
         if not out:
             raise ValueError("empty universe")

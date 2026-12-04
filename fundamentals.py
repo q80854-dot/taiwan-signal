@@ -1190,8 +1190,11 @@ def _fetch_twse_income_statement_ins(market: str = "L") -> Dict[str, Dict]:
                 "period": period, "industry_type": "ins",
                 "revenue": revenue, "gross_profit": gross, "operating_income": op_income,
                 "net_income": net_income,
-                "gross_margin_pct": round(gross / revenue * 100, 2) if (gross is not None and revenue) else None,
-                "operating_margin_pct": round(op_income / revenue * 100, 2) if (op_income is not None and revenue) else None,
+                # ★ 2026-12-03（會計稽核 P0-2）：IFRS 17 後保險業「營業收入／營業成本」欄位已不是傳統營收與成本
+                # （2851 中再保算出毛利率 −267%、營益率 440%），比率不適用 → 不計算、不進評分
+                "gross_margin_pct": None,
+                "operating_margin_pct": None,
+                "margins_na": "IFRS 17 保險合約格式，毛利率／營益率不適用",
                 "source": "twse_openapi_ins",
             }
         logger.info(f"獲利品質（上市保險業）：{len(result)} 檔")
@@ -1231,6 +1234,36 @@ def _fetch_twse_income_statement_bd(market: str = "L") -> Dict[str, Dict]:
         return {}
 
 
+def fh_income_fields(row):
+    """★ 2026-12-03（會計稽核 P0-1）：金控 t187ap06_*_fh 欄位名稱錯位一格的校正。
+    官方資料從「其他收益及費損淨額」起到「繼續營業單位稅前損益」，每個欄位裝的是「下一個」科目的值
+    （欄名少了「所得稅費用」一欄）。以 2881 富邦金 115Q3 驗證：243,118,326 − 9,581,887 − 24,481,711
+    − 58,444,290 ＝ 150,610,438（放在「營業費用」欄，實為稅前損益）；150,610,438 − 22,765,519
+    ＝ 127,844,919＝本期淨利（「繼續營業單位稅前損益」欄實為所得稅）。
+    以帳務恆等式判斷是哪一種排法，兩種都對不上就回 None（不猜）。
+    回傳 dict(revenue, pretax, net, layout) 或 None；單位同原始資料（千元）。"""
+    g = lambda k: _f(row.get(k))
+    ni, oth, nonint, netrev = g("利息淨收益"), g("其他收益及費損淨額"), g("利息以外淨收益"), g("淨收益")
+    c_bad, c_ins, c_opex = g("呆帳費用、承諾及保證責任準備提存"), g("保險負債準備淨變動"), g("營業費用")
+    c_pretax, c_cont = g("繼續營業單位稅前損益"), g("繼續營業單位本期淨利（淨損）")
+    net = g("本期稅後淨利（淨損）")
+    if net is None:
+        net = c_cont
+    close = lambda a, b: a is not None and b is not None and abs(a - b) <= max(1.0, abs(b) * 0.002)
+    # 錯位排法：利息以外淨收益欄＝淨收益（利息淨收益＋其他）；營業費用欄＝稅前；稅前欄＝所得稅
+    z = lambda v: 0.0 if v is None else v     # 空白＝該公司沒有此科目（如國票金無保險準備）
+    if None not in (ni, oth, nonint, netrev, c_opex, c_pretax, c_cont) \
+            and close(ni + oth, nonint) and close(nonint - netrev - z(c_bad) - z(c_ins), c_opex) \
+            and close(c_opex - c_pretax, c_cont):
+        return {"revenue": nonint, "pretax": c_opex, "net": net, "layout": "shifted"}
+    # 正常排法：淨收益＝利息淨收益＋利息以外淨收益；稅前 − 費用科目一致
+    if None not in (ni, nonint, netrev, c_pretax) and close(ni + nonint, netrev) \
+            and (c_cont is None or c_pretax >= c_cont or c_pretax < 0):
+        if c_opex is None or close(netrev - z(c_bad) - z(c_ins) - c_opex, c_pretax):
+            return {"revenue": netrev, "pretax": c_pretax, "net": net, "layout": "normal"}
+    return None
+
+
 def _fetch_twse_income_statement_fh(market: str = "L") -> Dict[str, Dict]:
     """上市「金控業」，沒有毛利概念，operating_margin_pct 這裡用「稅前損益率」
     （繼續營業單位稅前損益/利息以外淨收益）替代——金控業損益表沒有單獨的
@@ -1256,9 +1289,12 @@ def _fetch_twse_income_statement_fh(market: str = "L") -> Dict[str, Dict]:
             code, period = _parse_common(row)
             if not code:
                 continue
-            revenue = _f(row.get("利息以外淨收益"))
-            pretax = _f(row.get("繼續營業單位稅前損益"))
-            net_income = _f(row.get("本期稅後淨利（淨損）"))
+            _fh = fh_income_fields(row)           # ★ 2026-12-03：校正官方欄位錯位；對不上就不算比率
+            revenue = _fh["revenue"] if _fh else None
+            pretax = _fh["pretax"] if _fh else None
+            net_income = _fh["net"] if _fh else _f(row.get("本期稅後淨利（淨損）"))
+            if pretax is not None and revenue and abs(pretax / revenue) > 1.0:
+                pretax = None                     # 稅前率超過 ±100% 視為資料異常，不顯示
             result[code] = {
                 "period": period, "industry_type": "fh",
                 "revenue": revenue, "gross_profit": None, "operating_income": pretax,

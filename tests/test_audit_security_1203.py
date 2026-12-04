@@ -100,6 +100,25 @@ def test_report_build_quota(monkeypatch):
     app_module._RPT_BUILDS.clear()
 
 
+def test_report_quota_member_daily_and_owner_exempt_from_global(monkeypatch):
+    """2026-12-03：會員每天 15 份上限；全站上限不擋站主（會員用量不會把站主擋在外面）。"""
+    app_module._RPT_BUILDS.clear()
+    monkeypatch.setattr(app_module.members, "current_member", lambda: {"sub": "m-day"})
+    monkeypatch.setattr(app_module, "_viewer_is_owner", lambda: False)
+    with app_module.app.test_request_context("/", environ_base={"REMOTE_ADDR": "8.8.8.8"}):
+        ok = [app_module._report_build_quota(per_ip=99, total=999, per_member=99, per_member_day=4) for _ in range(6)]
+    assert ok == [True] * 4 + [False] * 2
+    app_module._RPT_BUILDS.clear()
+    app_module._RPT_BUILDS["ip:1.1.1.1"] = [__import__("time").time()] * 60          # 全站已滿
+    monkeypatch.setattr(app_module, "_viewer_is_owner", lambda: True)
+    with app_module.app.test_request_context("/", environ_base={"REMOTE_ADDR": "7.7.7.7"}):
+        assert app_module._report_build_quota() is True
+    monkeypatch.setattr(app_module, "_viewer_is_owner", lambda: False)
+    with app_module.app.test_request_context("/", environ_base={"REMOTE_ADDR": "6.6.6.6"}):
+        assert app_module._report_build_quota() is False
+    app_module._RPT_BUILDS.clear()
+
+
 # ── 前端：行內 onclick 與外部連結 ──
 def test_frontend_onclick_codes_and_links_are_sanitized():
     html = open(os.path.join(ROOT, "templates", "dashboard.html"), encoding="utf-8").read()
