@@ -295,12 +295,15 @@ class StagedPosition:
         return tp_hits[-1] if tp_hits else ("sl" if any(l["stage"] == "stop" for l in self.legs) else "expired")
 
 
-def leg_labels(legs, entry=None, sl=None, tp1=None) -> str:
+def leg_labels(legs, entry=None, sl=None, tp1=None, direction=None) -> str:
     """★ 2026-12-02（使用者：「報酬賺 1.2% 卻寫停損，應該是停利吧？停利停損要搞清楚」）：
     分批出場各段的中文名稱。依 StagedPosition 狀態機：達目標 1 後剩餘部位的停損移到成本價（保本），
     達目標 2 後移到目標 1（鎖利）。停損段一定是最後一段（一次出清剩餘股數）。
     名稱說的是「觸發的是哪一條停損線」；實際成交價可能因跳空或一價鎖死而不同，所以給了價位就把
-    「觸發價」與「成交價」分開寫，不把觸發價當成交價（Codex PR #289 第 3 輪）。"""
+    「觸發價」與「成交價」分開寫，不把觸發價當成交價（Codex PR #289 第 3 輪）。
+    ★ 2026-12-04（使用者：「該停損就是停損，停利就是停利」；Codex 網站出場線 r1 #3）：目標 2 之後的出場線是
+    目標 1 價，通常在成本的有利一側＝移動停利；但開盤跳空越過目標 1 才進場時，目標 1 可能在成本的不利一側，
+    此時不能叫停利，改寫「觸及出場線（已移至目標 1）」。判斷需要 direction 與 entry、tp1。"""
     def _px(v):
         try:
             return f"{float(v):g}"
@@ -315,7 +318,14 @@ def leg_labels(legs, entry=None, sl=None, tp1=None) -> str:
             out.append({"tp1": "停利一", "tp2": "停利二", "tp3": "停利三"}[st])
         elif st == "stop":
             if "tp2" in hit:
-                name, trig = "觸及移動停利（出場線已移至目標 1）", tp1
+                unfav = False
+                try:
+                    if direction in ("buy", "sell") and entry is not None and tp1 is not None:
+                        unfav = (float(tp1) <= float(entry)) if direction == "buy" else (float(tp1) >= float(entry))
+                except (TypeError, ValueError):
+                    unfav = False
+                name = "觸及出場線（已移至目標 1）" if unfav else "觸及移動停利（出場線已移至目標 1）"
+                trig = tp1
             elif "tp1" in hit:
                 name, trig = "保本出場（出場線已移至成本價）", entry
             else:
@@ -341,10 +351,12 @@ def relabel_exit_text(text, body=None):
     if not isinstance(text, str) or "停損" not in text:
         return text
     # 2026-12-02～12-04 寫入的名稱仍含「停損」字樣（使用者 12/04：賺錢的出場線應叫停利／保本）
-    if "觸及移動停損（停損已移至目標 1）" in text or "觸及保本停損（停損已移至成本價）" in text:
-        return (text.replace("觸及移動停損（停損已移至目標 1）", "觸及移動停利（出場線已移至目標 1）")
-                    .replace("觸及保本停損（停損已移至成本價）", "保本出場（出場線已移至成本價）"))
-    if "停利一＋停利二＋停損" in text:
+    # 改名後仍走下方的損益補註（原本這兩個長名稱就會走到補註；Codex 網站出場線 r1 非阻擋）。
+    renamed = (text.replace("觸及移動停損（停損已移至目標 1）", "觸及移動停利（出場線已移至目標 1）")
+                   .replace("觸及保本停損（停損已移至成本價）", "保本出場（出場線已移至成本價）"))
+    if renamed != text:
+        text = renamed
+    elif "停利一＋停利二＋停損" in text:
         return text.replace("停利一＋停利二＋停損", "停利一＋停利二＋觸及移動停利（出場線已移至目標 1）")
     if "停利一＋停損" in text:
         return text.replace("停利一＋停損", "停利一＋保本出場（出場線已移至成本價）")

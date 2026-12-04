@@ -1408,6 +1408,49 @@ class TWScanEngine:
         except Exception:
             return ga[:10]
 
+    @staticmethod
+    def _settlement_inputs(sig: Dict, data: Dict, gen_date: str) -> Dict:
+        """正式結算用的 K 棒與進場價（_resolve_pending_signals 與持倉頁共用）。
+        回傳 bars（訊號日之後、已換回訊號當時價格單位）、prev_close（判定鎖死的前收，同單位）、
+        entry（訊號日後第一根開盤；沒有則退回 entry_price／current_price）、scale（還原比例，未縮放為 1.0）。"""
+        _scale = 1.0
+        dates = data.get("dates", []); highs = data.get("highs", []); lows = data.get("lows", [])
+        opens = data.get("opens") or []; closes = data.get("closes") or []
+        # 2026-10-07：訊號收盤後才產生，最早只能隔天開盤進場，進場價用「訊號日後第一根開盤」。
+        # 2026-10-09：結算改為忠實模擬推播的操作計畫（TP1/TP2/TP3 各出 1/3、TP1 後停損移至成本），
+        # 不再「碰到第一個目標就全部出場」，讓績效代表使用者實際照做的策略（見 backtester.simulate_staged_exit）。
+        bars = []; _sig_close = None
+        for i, d in enumerate(dates):
+            if not d or d <= gen_date:
+                if d and i < len(closes) and closes[i]:
+                    _sig_close = closes[i]      # 訊號日（含）以前最後一根收盤：判定漲跌停鎖死的基準
+                continue
+            bars.append({"bar_date": d, "open": opens[i] if i < len(opens) else None,
+                         "high": highs[i], "low": lows[i],
+                         "close": closes[i] if i < len(closes) else lows[i]})
+        # ★ 2026-11-14（稽核 BUG-1，使用者同意修正）：fetch_ohlcv 是 Yahoo 還原價（auto_adjust），
+        # 持有期內一遇除權息，訊號日之後、除息日之前的 K 棒會整段被往下調，但存的停損／停利是
+        # 當時的未還原價——直接比會冒出假停損、漏掉停利、損益也錯。比照 shadow._rescale：以
+        # 「訊號日 K 現值 ÷ 當時記錄的收盤」為比例，把 K 棒換回訊號當時的價格單位（與 shadow 同口徑）。
+        _ref_close = sig.get("current_price") or sig.get("entry_price")
+        if _sig_close and _ref_close:
+            _s = _sig_close / _ref_close
+            # ★ 2026-11-29 F2（使用者核准）：原本限 ±40%，分割／大額配股／減資（Yahoo 記為 Stock Splits，
+            # 例：6669 2026-09-02 ×2.98）會被靜默略過、以錯的價格單位結算。比例 s 正好是這段期間的累積
+            # 調整係數，不論原因為何縮放皆正確；只排除明顯垃圾資料（s 不在 0.1～10）。大比例留警告以便稽核。
+            if abs(_s - 1) >= 0.4:
+                logger.warning(f"_settlement_inputs: {sig.get('ticker')} 大幅還原比例 {_s:.4f}（疑分割／配股／減資）"
+                               + ("，已縮放" if 0.1 < _s < 10 else "，超出合理範圍視為資料異常、不縮放"))
+            if 0.003 < abs(_s - 1) and 0.1 < _s < 10:
+                bars = [dict(b, **{k: (b[k] / _s if b.get(k) else b.get(k)) for k in ("open", "high", "low", "close")})
+                        for b in bars]
+                _sig_close = _ref_close
+                _scale = _s
+                logger.info(f"_settlement_inputs: {sig.get('ticker')} 還原價比例 {_s:.4f}（除權息），K 棒已換回訊號當時價格單位")
+        sim_entry = next((b["open"] for b in bars if b.get("open")), None)
+        entry  = sim_entry or sig.get("entry_price") or sig.get("current_price") or 0
+        return {"bars": bars, "prev_close": _sig_close, "entry": entry, "scale": _scale}
+
     def _resolve_pending_signals(self):
         """
         ★ 新增：2026-09-03——稽核程式碼時發現 state_store.update_signal_result()／
@@ -1450,40 +1493,10 @@ class TWScanEngine:
                     continue
                 if not data:
                     continue
-                dates = data.get("dates", []); highs = data.get("highs", []); lows = data.get("lows", [])
-                opens = data.get("opens") or []; closes = data.get("closes") or []
-                # 2026-10-07：訊號收盤後才產生，最早只能隔天開盤進場，進場價用「訊號日後第一根開盤」。
-                # 2026-10-09：結算改為忠實模擬推播的操作計畫（TP1/TP2/TP3 各出 1/3、TP1 後停損移至成本），
-                # 不再「碰到第一個目標就全部出場」，讓績效代表使用者實際照做的策略（見 backtester.simulate_staged_exit）。
-                bars = []; _sig_close = None
-                for i, d in enumerate(dates):
-                    if not d or d <= gen_date:
-                        if d and i < len(closes) and closes[i]:
-                            _sig_close = closes[i]      # 訊號日（含）以前最後一根收盤：判定漲跌停鎖死的基準
-                        continue
-                    bars.append({"bar_date": d, "open": opens[i] if i < len(opens) else None,
-                                 "high": highs[i], "low": lows[i],
-                                 "close": closes[i] if i < len(closes) else lows[i]})
-                # ★ 2026-11-14（稽核 BUG-1，使用者同意修正）：fetch_ohlcv 是 Yahoo 還原價（auto_adjust），
-                # 持有期內一遇除權息，訊號日之後、除息日之前的 K 棒會整段被往下調，但存的停損／停利是
-                # 當時的未還原價——直接比會冒出假停損、漏掉停利、損益也錯。比照 shadow._rescale：以
-                # 「訊號日 K 現值 ÷ 當時記錄的收盤」為比例，把 K 棒換回訊號當時的價格單位（與 shadow 同口徑）。
-                _ref_close = sig.get("current_price") or sig.get("entry_price")
-                if _sig_close and _ref_close:
-                    _s = _sig_close / _ref_close
-                    # ★ 2026-11-29 F2（使用者核准）：原本限 ±40%，分割／大額配股／減資（Yahoo 記為 Stock Splits，
-                    # 例：6669 2026-09-02 ×2.98）會被靜默略過、以錯的價格單位結算。比例 s 正好是這段期間的累積
-                    # 調整係數，不論原因為何縮放皆正確；只排除明顯垃圾資料（s 不在 0.1～10）。大比例留警告以便稽核。
-                    if abs(_s - 1) >= 0.4:
-                        logger.warning(f"_resolve_pending_signals: {ticker} 大幅還原比例 {_s:.4f}（疑分割／配股／減資）"
-                                       + ("，已縮放" if 0.1 < _s < 10 else "，超出合理範圍視為資料異常、不縮放"))
-                    if 0.003 < abs(_s - 1) and 0.1 < _s < 10:
-                        bars = [dict(b, **{k: (b[k] / _s if b.get(k) else b.get(k)) for k in ("open", "high", "low", "close")})
-                                for b in bars]
-                        _sig_close = _ref_close
-                        logger.info(f"_resolve_pending_signals: {ticker} 還原價比例 {_s:.4f}（除權息），K 棒已換回訊號當時價格單位")
-                sim_entry = next((b["open"] for b in bars if b.get("open")), None)
-                entry  = sim_entry or sig.get("entry_price") or sig.get("current_price") or 0
+                # ★ 2026-12-04：K 棒準備（訊號日之後、還原價換回訊號當時價格單位、進場價＝訊號日後第一根開盤）
+                # 抽成 _settlement_inputs，持倉頁（app._position_view）共用同一份，出場線不會與結算不一致。
+                _si = self._settlement_inputs(sig, data, gen_date)
+                bars, _sig_close, entry = _si["bars"], _si["prev_close"], _si["entry"]
                 shares = sig.get("suggested_shares") or sig.get("suggested_lots") or 1  # 明確股數優先；suggested_lots 為歷史遺留欄位（實存股數）
                 if not bars or not entry:
                     continue
@@ -1543,7 +1556,7 @@ class TWScanEngine:
                     record_signal_loss(pnl)
                 resolved += 1
                 # 目標之後的停損段＝保本／移動停損，不寫成「停損」；觸發價與成交價分開寫（使用者 12/02、Codex 第 3 輪）
-                _legs_zh = _ex.leg_labels(sim["legs"], entry=entry, sl=sl, tp1=sig.get("tp1"))
+                _legs_zh = _ex.leg_labels(sim["legs"], entry=entry, sl=sl, tp1=sig.get("tp1"), direction=direction)
                 if result == "sl" and pnl > 0:
                     _legs_zh += "（費後淨獲利）"            # 例如一價鎖死、隔日以高於進場價成交
                 if stale_price == "locked":

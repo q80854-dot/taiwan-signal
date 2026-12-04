@@ -3699,7 +3699,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
           <tr><td>評級 甲／乙／丙</td><td>依總分分級：85 分以上為「甲」，75–84 為「乙」，其餘為「丙」（規則強度較弱，待觀察）。評級是規則強度，不是獲利保證。</td></tr>
           <tr><td>進場區</td><td>建議的進場價格範圍。價格已明顯脫離進場區時，不建議追價。</td></tr>
           <tr><td>停損</td><td>預先設定的認賠價位，以 ATR（近期平均波動）的倍數計算；大型股倍數較小、小型股較大。觸價即視為這筆訊號結束。</td></tr>
-          <tr><td>目標 1／目標 2</td><td>第一、第二停利目標，依「風險報酬比」從進場價往上推算。目標 1 達成先出 1/3，剩餘部位出場線移到成本價（保本）；目標 2 達成再出 1/3，剩餘部位移動停利至目標 1。出場線在成本以下才叫停損。</td></tr>
+          <tr><td>目標 1／目標 2</td><td>第一、第二停利目標，依「風險報酬比」從進場價往有利方向推算（多單往上、空單往下）。目標 1 達成先出 1/3，剩餘部位出場線移到成本價（保本）；目標 2 達成再出 1/3，剩餘部位移動停利至目標 1。出場線在成本的不利一側（多單在成本以下、空單在成本以上）才叫停損。</td></tr>
           <tr><td>R</td><td>風險單位：進場價到停損價的距離。+1R 代表賺到一倍的風險金額，−1R 代表虧掉一倍。績效統一用 R 衡量，方便跨股票比較。</td></tr>
           <tr><td>ATR</td><td>平均真實波幅，衡量這檔股票一天通常波動多少，用來設定停損與判斷是否追高。</td></tr>
           <tr><td>ADX</td><td>趨勢強度（不分漲跌）。數字越高代表趨勢越明確；偏低代表盤整。</td></tr>
@@ -3739,7 +3739,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
           <p><b>2026-12-04（出場線用語與結算規則一致）</b></p>
-          <p><b>高於成本的出場線不再叫「停損」</b><br>・持倉的出場線依正式結算規則顯示：沒碰到目標前是「停損」；達目標 1（第一批 1/3 停利）後移到成本價，叫「保本」；達目標 2（第二批 1/3 停利）後移到目標 1，叫「移動停利」。<br>・原本另用「已達 +1R／+2R」提示「可上移停損」，與實際結算規則不一致，已改為依目標 1／目標 2 判斷。<br>・「距停損」「已觸停損」改為距離／觸及目前的出場線；已結案的出場名稱改為「保本出場」「觸及移動停利」，12/02 起的舊紀錄顯示時一併改名（資料庫原文保留）。風險金額仍以原始停損計算（偏保守）。</p>
+          <p><b>高於成本的出場線不再叫「停損」</b><br>・持倉的出場線依正式結算規則顯示：沒碰到目標前是「停損」；達目標 1（第一批 1/3 停利）後移到成本價，叫「保本」；達目標 2（第二批 1/3 停利）後移到目標 1，叫「移動停利」（跳空進場使目標 1 落在成本不利一側時，只稱「出場線」）。多空皆同，空單方向相反。<br>・持倉狀態改由與正式結算相同的 K 棒、進場價（訊號日後第一根開盤）與逐棒規則算出；日線已依規則出清但結算尚未寫回的部位，標「已出場待結算」。<br>・原本另用「已達 +1R／+2R」提示「可上移停損」，與實際結算規則不一致，已改為依目標 1／目標 2 判斷。<br>・「距停損」「已觸停損」改為距離／觸及目前的出場線；已結案的出場名稱改為「保本出場」「觸及移動停利」，12/02 起的舊紀錄顯示時一併改名（資料庫原文保留）。風險金額仍以原始停損計算（偏保守）。</p>
           <p><b>2026-12-03（會員頁修正）</b></p>
           <p>・修正新會員打開「自選股」時，「加入股票」的建議清單顯示不出來（頁面空白）的問題；現在會列出今日訊號與常見標的（台積電、鴻海、0050 等），點一下即可加入。<br>・「持倉追蹤」與「資料更新狀態」頁不再替一般會員發出站主專用的請求，畫面與內容不變。<br>・右上角「我的到價提醒」改用鬧鐘圖示，和旁邊的「系統／訊號通知」鈴鐺分開，不會看起來像重複的按鈕。</p>
           <p><b>2026-12-03（選股用資料公布後就更新）</b></p>
@@ -3944,6 +3944,7 @@ const jsA=v=>String(v==null?'':v).replace(/[^0-9A-Za-z._\-]/g,'');
 const safeU=u=>/^https?:\/\//i.test(String(u||'').trim())?String(u).trim():'#';
 let _state=null,_signals=[],_eqChart=null;
 // 2026-10-08 安全性：safe() 會被插進 innerHTML，外部資料（公告標題、股名、來源說明）一律做 HTML 跳脫，避免 XSS
+const exitNm=p=>p&&p.exit_line!=null?(p.exit_kind||'出場'):'停損';  /* 2026-12-04 出場線名稱：停損／保本／移動停利 */
 const escH=v=>String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const _unescH=v=>String(v).replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&');
 const safe=(v,fb='—')=>(v===null||v===undefined||v===''||v!==v)?fb:(typeof v==='string'?escH(v):v);
@@ -4075,7 +4076,7 @@ refreshMktStatus();setInterval(()=>{if(!document.hidden)refreshMktStatus();},600
 
 // Nav
 /* 2026-12-04 設計觀察員 #30：麵包屑分組與左側選單一致（報告、市場、站主工具） */
-const PAGE_META={"settings":["關於","調整畫面顯示方式：配色、版型、密度、自選股預設；只影響你的畫面，不影響訊號與推播"],"feedback":["關於","回報錯誤、資料問題或功能建議，處理進度會顯示在這裡"],"fbadmin":["站主工具","會員回報的問題與處理狀態（站主）"],"signals": ["交易", "每日盤後掃描產生的多空訊號，附進場、停損、停利與追高風險"], "positions": ["交易", "追蹤中的訊號部位：R 倍數、離停損距離、持有天數與出場線（停損／保本／移動停利）建議"], "watchlist": ["交易", "你的自選股清單與報價，訊號與風險狀態一併標示"], "events": ["交易", "訊號、風險事件與系統通知"], "marketoverview": ["市場", "大盤指數、市場廣度、期交所籌碼、漲跌家數與產業排行"], "rank": ["市場", "漲跌幅、成交金額、三大法人買賣超排行與產業熱度"], "market": ["市場", "大盤環境評分、各類股建議與掃描股票池概況"], "instrument": ["市場", "個股 K 線、技術指標、籌碼、基本面與同產業比較"], "report": ["報告", "每日盤後重點整理"], "news": ["報告", "上市公司重大訊息公告，命中風險關鍵字者特別標示"], "freshness": ["報告", "每一項資料目前的日期、應有日期與來源"], "risk": ["風控與績效", "持倉風險、產業集中度與總風險金額"], "autopsy": ["風控與績效", "逐筆檢討停損出場的原因，找出可改善的條件"], "history": ["風控與績效", "所有已發出訊號的完整紀錄與結果"], "perf": ["風控與績效", "勝率、損益、最大回撤與資金曲線"], "radar": ["市場", "用月營收與估值找出基本面轉強的公司"], "calendar": ["市場", "總經數據、除權息、月營收與處置注意股，台北時間"], "learning": ["站主工具", "策略參數學習與影子追蹤（站主）"], "audit": ["站主工具", "資料來源稽核與品質檢查（站主）"], "backtest": ["站主工具", "單檔與全市場歷史回測（站主）"], "health": ["站主工具", "系統健康狀態與設定（站主）"], "diag": ["站主工具", "系統診斷資訊（站主）"], "members": ["站主工具", "會員數、登入紀錄與帳號管理（站主）"], "guide": ["關於", "系統功能與操作說明"], "method": ["關於", "訊號方法論、資料來源與風險聲明"]};
+const PAGE_META={"settings":["關於","調整畫面顯示方式：配色、版型、密度、自選股預設；只影響你的畫面，不影響訊號與推播"],"feedback":["關於","回報錯誤、資料問題或功能建議，處理進度會顯示在這裡"],"fbadmin":["站主工具","會員回報的問題與處理狀態（站主）"],"signals": ["交易", "每日盤後掃描產生的多空訊號，附進場、停損、停利與追高風險"], "positions": ["交易", "追蹤中的訊號部位：R 倍數、離出場線距離、持有天數與出場線（停損／保本／移動停利）建議"], "watchlist": ["交易", "你的自選股清單與報價，訊號與風險狀態一併標示"], "events": ["交易", "訊號、風險事件與系統通知"], "marketoverview": ["市場", "大盤指數、市場廣度、期交所籌碼、漲跌家數與產業排行"], "rank": ["市場", "漲跌幅、成交金額、三大法人買賣超排行與產業熱度"], "market": ["市場", "大盤環境評分、各類股建議與掃描股票池概況"], "instrument": ["市場", "個股 K 線、技術指標、籌碼、基本面與同產業比較"], "report": ["報告", "每日盤後重點整理"], "news": ["報告", "上市公司重大訊息公告，命中風險關鍵字者特別標示"], "freshness": ["報告", "每一項資料目前的日期、應有日期與來源"], "risk": ["風控與績效", "持倉風險、產業集中度與總風險金額"], "autopsy": ["風控與績效", "逐筆檢討停損出場的原因，找出可改善的條件"], "history": ["風控與績效", "所有已發出訊號的完整紀錄與結果"], "perf": ["風控與績效", "勝率、損益、最大回撤與資金曲線"], "radar": ["市場", "用月營收與估值找出基本面轉強的公司"], "calendar": ["市場", "總經數據、除權息、月營收與處置注意股，台北時間"], "learning": ["站主工具", "策略參數學習與影子追蹤（站主）"], "audit": ["站主工具", "資料來源稽核與品質檢查（站主）"], "backtest": ["站主工具", "單檔與全市場歷史回測（站主）"], "health": ["站主工具", "系統健康狀態與設定（站主）"], "diag": ["站主工具", "系統診斷資訊（站主）"], "members": ["站主工具", "會員數、登入紀錄與帳號管理（站主）"], "guide": ["關於", "系統功能與操作說明"], "method": ["關於", "訊號方法論、資料來源與風險聲明"]};
 const TITLES={settings:'個人設定',feedback:'問題回報',fbadmin:'回報管理',freshness:'資料更新狀態',learning:'策略學習',health:'系統檢查與設定',audit:'資料稽核',radar:'基本面雷達',calendar:'財經日曆',positions:'持倉追蹤',autopsy:'停損解剖',events:'通知中心',overview:'總覽',signals:'今日訊號',watchlist:'自選股',history:'交易歷史',perf:'績效分析',market:'市場環境',news:'重大訊息公告',instrument:'個股研究',marketoverview:'市場總覽',rank:'排行榜',method:'方法論與風險聲明',guide:'使用說明',risk:'風險管理',report:'每日報告',backtest:'績效回測',diag:'系統診斷',members:'會員統計'};
 let _marketOverviewLoaded=false;
 async function fetchCalendar(){
@@ -5711,11 +5712,11 @@ function h8Draw(){
     return;
   }
   const f=_x8.hf||'all',rows=op.filter(p=>f==='win'?(p.r_now||0)>0:f==='loss'?(p.r_now||0)<0:true);
-  // ★ 2026-11-11 LIVE01：現價已到/穿越停損＝「已觸停待確認」（盤後才正式結算），與「近停損」分開。
-  const stt=p=>p.breached?['⚠ 已觸及'+(p.exit_kind||'停損')+'線待確認','alert']:(p.cushion_pct!=null&&p.cushion_pct<3?['✕ 近'+(p.exit_kind||'停損')+'線','alert']:p.stop_suggest?[p.stop_suggest_label||'出場線可上移','warn']:(p.r_now||0)>=1?['獲利 ≥ 1R','up']:['持有中','']);
+  // ★ 2026-11-11 LIVE01：現價已到/穿越出場線＝「已觸及…線待確認」（盤後才正式結算），與「近…線」分開；12-04 起出場線依結算規則（停損/保本/移動停利）。
+  const stt=p=>p.exited?['⚠ 已出場待結算','alert']:p.breached?['⚠ 已觸及'+exitNm(p)+'線待確認','alert']:(p.cushion_pct!=null&&p.cushion_pct<3?['✕ 近'+exitNm(p)+'線','alert']:p.stop_suggest?[p.stop_suggest_label||'出場線可上移','warn']:(p.r_now||0)>=1?['獲利 ≥ 1R','up']:['持有中','']);
   const tbl=v5Card('o-c8','持倉明細','進度條：停損 ← 進場 │ 現價 ● → 目標 1',`<div style="overflow-x:auto"><table class="r-t h8-t"><thead><tr><th>股票</th><th>股數</th><th>進場</th><th>現價</th><th>損益</th><th>停損 → 目標</th><th>持有</th><th>狀態</th></tr></thead><tbody>${rows.map((p,i)=>{const pl=((p.last||p.entry)-p.entry)*dir(p)*sh(p),[s,c]=stt(p);return `<tr onclick="goToInstrument('${jsA(v5E(p.code))}')" style="cursor:pointer"><td><span style="display:inline-flex;align-items:center;gap:8px">${v4oAv(p.name,i)}<span style="font-weight:500;color:var(--ink)">${v5E(p.name)}<small style="display:block;font:400 11px var(--mono);color:var(--t3)">${v5E(p.code)} · ${p.direction==='buy'?'多':'空'}</small></span></span></td><td>${v5F(x8Sh(p),0)}</td><td>${x9Px(p.entry)}</td><td>${v5F(p.last)}</td><td><span class="${v5C(pl)}" style="display:block;font-weight:500">${v5S(pl)}</span><span class="${v5C(p.pnl_now_pct)}" style="font-size:11px">${v5SP(p.pnl_now_pct,2)} · ${v5S(p.r_now,2)}R</span></td><td style="min-width:150px"><div class="h8-prg"><b style="left:${((p.entry_mark||0)*100).toFixed(0)}%"></b><i style="left:${((p.progress||0)*100).toFixed(0)}%"></i></div><div style="display:flex;justify-content:space-between;margin-top:6px;font:400 10px/12px var(--mono)"><span class="down">${x9Px(p.stop)}</span><span class="up">${x9Px(p.tp1)}</span></div></td><td>${p.days_held??'—'} 天</td><td><span class="o-tag ${c}">${s}</span></td></tr>`;}).join('')}</tbody></table></div>`,
     `<div class="o-tabs">${[['all','全部 '+op.length],['win','獲利 '+op.filter(p=>(p.r_now||0)>0).length],['loss','虧損 '+op.filter(p=>(p.r_now||0)<0).length]].map(([k,n])=>`<button class="tab${k===f?' on':''}" onclick="_x8.hf='${k}';h8Draw()">${n}</button>`).join('')}</div>`);
-  const rp=bal?curRisk/bal*100:null,al=[];op.forEach(p=>{if(p.breached)al.push(['⚠','#ff7a74',`${p.name||''} 現價 ${v5F(p.last)} 已觸/穿越${(p.exit_kind||'停損')}線 ${x9Px(p.exit_line??p.stop)}（穿越 ${v5FP(p.breach_pct,1)}），待盤後結算確認`]);else if(p.cushion_pct!=null&&p.cushion_pct<3)al.push(['✕','#ff7a74',`${p.name||''} 距${(p.exit_kind||'停損')}線 ${x9Px(p.exit_line??p.stop)} 僅 ${v5FP(p.cushion_pct,1)}`]);if(p.stop_suggest)al.push(['◆','#e8c35a',`${escH(p.name)}：${escH(p.stop_suggest_why)}（${v5F(p.stop_suggest)}）`]);});
+  const rp=bal?curRisk/bal*100:null,al=[];op.forEach(p=>{if(p.exited)al.push(['⚠','#ff7a74',`${p.name||''} ${p.exit_note||'依日線規則已出場，待盤後結算寫回'}`]);else if(p.breached)al.push(['⚠','#ff7a74',`${p.name||''} 現價 ${v5F(p.last)} 已觸/穿越${exitNm(p)}線 ${x9Px(p.exit_line??p.stop)}（穿越 ${v5FP(p.breach_pct,1)}），待盤後結算確認`]);else if(p.cushion_pct!=null&&p.cushion_pct<3)al.push(['✕','#ff7a74',`${p.name||''} 距${exitNm(p)}線 ${x9Px(p.exit_line??p.stop)} 僅 ${v5FP(p.cushion_pct,1)}`]);if(p.stop_suggest)al.push(['◆','#e8c35a',`${escH(p.name)}：${escH(p.stop_suggest_why)}（${v5F(p.stop_suggest)}）`]);});
   const rkC=v5Card('o-c4 o-dark','風險監控','以停損價計算的潛在虧損',`<div style="display:flex;flex-direction:column;gap:16px"><div><div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font:500 30px/34px var(--sans);letter-spacing:-.03em">${rp!=null?v5FP(rp,2):'—'}</span><span style="font-size:12px;color:#a1a1a8">組合風險 · 上限 ${v5FP(cap*100,0)}</span></div><div class="o-bar" style="height:8px;margin-top:10px;background:#2a2a2e"><i style="flex:${Math.min(rp||0,cap*100)};background:${(rp||0)>=cap*100?'#ff7a74':'#fff'}"></i><i style="flex:${Math.max(0,cap*100-(rp||0))}"></i></div><div style="font-size:12px;color:#a1a1a8;margin-top:8px">若全部從現價觸及停損，估計虧損 <b style="color:#fff">${v5F(curRisk,0)} 元</b><br><span style="font-size:11px">基準：現價→停損價×股數，未含手續費/稅；跳空或流動性不足時實際損失可能超過，非實損上限</span><br><span class="own-only" style="font-size:11px">參數版本 ${rk.config_version?'champion-'+v5E(rk.config_version):'未取得'}${rk.effective_at?'（凍結日 '+v5E(rk.effective_at)+'）':''} · run_id 逐筆見訊號紀錄（2026-11-12 起記錄）</span></div></div>
     <div><div class="o-lbl" style="margin-bottom:8px">各部位風險占比</div>${op.map(p=>{const r=Math.max(0,((p.last||p.entry)-p.stop)*dir(p))*sh(p),w=curRisk?r/curRisk*100:0;return `<div class="h8-rk"><span>${v5E(p.name)}</span><div class="o-bar" style="height:6px;background:#2a2a2e"><i style="flex:${w};background:#fff"></i><i style="flex:${100-w}"></i></div><span class="o-mono">${v5FP(w,0)}</span></div>`;}).join('')}</div>
     <div><div class="o-lbl" style="margin-bottom:8px">提醒</div>${al.length?al.slice(0,4).map(([i,c,t2])=>`<div class="h8-al"><span style="color:${c}">${i}</span><span>${v5E(t2)}</span></div>`).join(''):'<div class="h8-al"><span>✓</span><span>目前沒有需要處理的部位</span></div>'}</div></div>`);
@@ -5830,7 +5831,7 @@ async function rk9Load(){
   const gauge=v5Card('o-c4 o-dark','組合風險','以目前價格到停損的距離計算',`<div style="display:flex;flex-direction:column;gap:14px"><div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font:500 32px/36px var(--sans);letter-spacing:-.03em">${rp!=null?v5FP(rp,2):'—'}</span><span style="font-size:12px;color:#a1a1a8">上限 ${v5FP(cap,0)}</span></div><div class="o-bar" style="height:8px;background:#2a2a2e"><i style="flex:${Math.min(rp||0,cap)};background:${(rp||0)>=cap?'#ff7a74':'#fff'}"></i><i style="flex:${Math.max(0,cap-(rp||0))}"></i></div>
     <div class="b7-fld"><span>帳戶資金</span><b>${bal?v5F(bal,0):'—'}</b></div><div class="b7-fld"><span>單筆風險上限</span><b>${rk.per_trade_pct!=null?rk.per_trade_pct+'%':'—'}</b></div><div class="b7-fld"><span>組合風險上限</span><b>${v5FP(cap,0)}</b></div><div class="b7-fld"><span>目前風險金額</span><b>${v5F(cur,0)}</b></div></div>`);
   const secC=v5Card('o-c8','產業集中度','依停損風險金額',sec.length?sec.map(([k,v])=>{const pc=tot?v.r/tot*100:0;return `<div class="x9-hb x9-sec"><span>${v5E(k)}</span><div class="o-bar" style="height:8px;background:var(--s2)"><i style="flex:${pc};background:${pc>50?'#c33f3c':'var(--acc)'}"></i><i style="flex:${100-pc}"></i></div><b>${v5FP(pc,0)}</b><span>${v.n} 檔 · ${v5F(v.r,0)}</span></div>`;}).join('')+(top&&tot&&top[1].r/tot>.5?`<div class="o-foot" style="margin-top:12px"><span class="o-tag alert">集中</span><span>${v5E(top[0])} 占總風險超過一半，同產業同時下跌時損失會疊加。</span></div>`:''):v5Empty('目前沒有持倉','有持倉後依產業計算風險占比。'));
-  const posC=v5Card('o-c12','各持倉風險','距出場線（停損／保本／移動停利）越近越需要留意',op.length?x9Lab(`<div style="overflow-x:auto"><table class="r-t x9-t"><thead><tr><th>股票</th><th>現價</th><th>出場線</th><th>距出場線</th><th>目前 R</th><th>風險金額</th><th>占總風險</th></tr></thead><tbody>${risk.sort((a,b)=>(a.p.cushion_pct??99)-(b.p.cushion_pct??99)).map((x,i)=>{const p=x.p,cu=p.cushion_pct;return `<tr onclick="goToInstrument('${jsA(v5E(p.code))}')"><td><span class="x9-stk">${v4oAv(p.name,i)}<span><b>${v5E(p.name)}</b><small>${v5E(p.code)} · ${v5E(p.sector||'—')}</small></span></span></td><td>${v5F(p.last)}</td><td>${x9Px(p.exit_line??p.stop)}${p.exit_kind&&p.exit_kind!=='停損'?'（'+escH(p.exit_kind)+'）':''}</td><td>${cu!=null?`<span class="o-tag ${cu<3?'alert':cu<6?'warn':''}">${v5FP(cu,1)}</span>`:'—'}</td><td class="${v5C(p.r_now)}">${p.r_now==null?'—':v5S(p.r_now,2)+'R'}</td><td>${v5F(x.r,0)}</td><td>${tot?v5FP(x.r/tot*100,0):'—'}</td></tr>`;}).join('')}</tbody></table></div>`):v5Empty('目前沒有持倉','訊號成立並追蹤後，這裡列出每檔的停損距離與風險金額。'));
+  const posC=v5Card('o-c12','各持倉風險','距出場線（停損／保本／移動停利）越近越需要留意',op.length?x9Lab(`<div style="overflow-x:auto"><table class="r-t x9-t"><thead><tr><th>股票</th><th>現價</th><th>出場線</th><th>距出場線</th><th>目前 R</th><th>風險金額</th><th>占總風險</th></tr></thead><tbody>${risk.sort((a,b)=>(a.p.cushion_pct??99)-(b.p.cushion_pct??99)).map((x,i)=>{const p=x.p,cu=p.cushion_pct;return `<tr onclick="goToInstrument('${jsA(v5E(p.code))}')"><td><span class="x9-stk">${v4oAv(p.name,i)}<span><b>${v5E(p.name)}</b><small>${v5E(p.code)} · ${v5E(p.sector||'—')}</small></span></span></td><td>${v5F(p.last)}</td><td>${x9Px(p.exit_line??p.stop)}${p.exit_kind&&p.exit_kind!=='停損'?'（'+escH(p.exit_kind)+'）':''}</td><td>${cu!=null?`<span class="o-tag ${cu<3?'alert':cu<6?'warn':''}">${v5FP(cu,1)}</span>`:'—'}</td><td class="${v5C(p.r_now)}">${p.r_now==null?'—':v5S(p.r_now,2)+'R'}</td><td>${v5F(x.r,0)}</td><td>${tot?v5FP(x.r/tot*100,0):'—'}</td></tr>`;}).join('')}</tbody></table></div>`):v5Empty('目前沒有持倉','訊號成立並追蹤後，這裡列出每檔與目前出場線的距離與風險金額。'));
   const rule=v5Card('o-c12','風控規則','系統實際採用（詳見方法論）',`<div class="x9-rules">${[['單筆預算',(rk.per_trade_pct??2)+'% 資金','進場到停損的距離 × 張數'],['組合硬上限',(rk.portfolio_hard_cap_pct??15)+'% 資金','最壞同時停損總和超過即暫停新單'],['同時持倉','最多 '+(rk.max_positions??5)+' 檔','同產業另有上限'],['停損 → 保本 → 移動停利','ATR 為基礎','達目標 1 移至保本、達目標 2 移動停利至目標 1'],['追高防護','漲停附近不發','高於 20MA 超過 3 倍 ATR 不發']].map(r=>`<div class="o-inset"><div class="o-lbl">${r[0]}</div><b>${r[1]}</b><span>${r[2]}</span></div>`).join('')}</div>`);
   el.innerHTML=ks+secC+gauge+posC+rule;
 }
@@ -9798,7 +9799,7 @@ function posCard(p,closed){
   if(p.progress!==undefined&&p.progress!==null){
     ruler=`<div class="ruler" style="--sc:${c}"><div class="trk"></div><div class="fill" style="width:${p.progress*100}%"></div>
       <div class="ent" style="left:${(p.entry_mark||0)*100}%"></div>
-      <div class="pin start" style="left:0">停損 ${safeN(p.stop,2)}</div>
+      <div class="pin start" style="left:0">原始停損 ${safeN(p.stop,2)}</div>
       <div class="pin lo" style="left:${(p.entry_mark||0)*100}%">進場 ${safeN(p.entry,2)}</div>
       <div class="pin end" style="left:100%">目標 1 ${safeN(p.tp1,2)}</div>
       <div class="now" style="left:${p.progress*100}%"></div></div>`;
@@ -9807,10 +9808,10 @@ function posCard(p,closed){
   return `<div class="pos"><div class="pos-h"><div><span class="sig-name" style="cursor:pointer" onclick="goToInstrument('${jsA(p.ticker)}')">${escH(p.name||'')}${p.code?'（'+escH(p.code)+'）':''}</span><span class="sig-badge ${p.direction}" style="margin-left:9px;color:#fff;background:${c}">${buy?'做多':'做空'}</span>${closed&&res?`<span class="chip ${p.result==='sl'?'':'fine'}" style="margin-left:9px;margin-bottom:0">${res}</span>`:''}</div>${big}</div>
     ${closed?'':ruler}
     <div class="pos-stats"><div>持有<b>${safe(p.days_held,0)} 個交易日</b></div><div>現價<b>${safeN(p.last,2)}</b></div>
-      <div>離${escH((p.exit_kind||'停損'))}線<b>${p.cushion_pct!==undefined&&p.cushion_pct!==null?safeN(p.cushion_pct,1)+'%':'—'}</b></div>
+      ${closed?'':`<div>離${escH(exitNm(p))}線<b>${p.cushion_pct!==undefined&&p.cushion_pct!==null?safeN(p.cushion_pct,1)+'%':'—'}</b></div>`}
       <div>最大浮盈${p.mfe_r!=null?`<b style="color:var(--up)">${rr(p.mfe_r)}R</b>`:'<b class="na">—</b>'}</div>
       <div>最大浮虧${p.mae_r!=null?`<b style="color:var(--down)">${rr(p.mae_r)}R</b>`:'<b class="na">—</b>'}</div></div>
-    ${p.stop_suggest?`<div class="sugg"><b>${escH(p.stop_suggest_label||'出場線上移')}：${safeN(p.stop_suggest,2)}</b>　${escH(p.stop_suggest_why)}</div>`:''}</div>`;
+    ${!closed&&p.exited?`<div class="sugg"><b>${escH(p.exit_note||'依日線規則已出場，待盤後結算寫回')}</b></div>`:''}${!closed&&p.line_next_day?`<div class="sugg">出場線在最後一個交易日才移動，自下一個交易日起適用</div>`:''}${!closed&&p.stop_suggest?`<div class="sugg"><b>${escH(p.stop_suggest_label||'出場線移動')}：${safeN(p.stop_suggest,2)}</b>　${escH(p.stop_suggest_why)}</div>`:''}</div>`;
 }
 async function fetchPositions(){
   try{
@@ -10797,7 +10798,7 @@ async function v9Pulse(){
 /* 2026-12-04 財經觀察員 #16：來源照實寫——官方抓不到改用 FinMind 轉載時標出是哪幾項；情緒分數含 Yahoo 美國 VIX（非官方延遲報價） */
 function x6SrcNote(mk){const fm=[];if(mk&&mk.foreign&&mk.foreign.source==='finmind')fm.push('三大法人金額');if(mk&&mk.margin&&mk.margin.source==='finmind')fm.push('融資');
   return '資料來源：證交所、櫃買中心、期交所'+(fm.length?'（'+fm.join('、')+'本次經 FinMind 轉載官方數字）':'')+'；情緒分數含美國 VIX（Yahoo Finance 延遲報價，非官方）。每格標註資料日期';}
-// ★ 2026-11-11 P1-C：總覽「今日狀態」卡——需處理（重用持倉頁同一套定義：breached 已觸停待確認
+// ★ 2026-11-11 P1-C：總覽「今日狀態」卡——需處理（重用持倉頁同一套定義：breached 已觸及出場線待確認
 //   ／cushion_pct<3 近停損／stop_suggest 出場線可上移至保本／移動停利）＋未讀通知＋資料可信狀態（/api/freshness 快取）。
 //   各資料源載入後各自呼叫、閒置渲染；缺資料顯示「未取得」，不以 ✓ 假裝沒事、不造數字。
 function v4oAttn(){
@@ -10805,8 +10806,9 @@ function v4oAttn(){
   const op=window._v4oOpen;let need=[];
   if(op==='err')need.push(['warn','持倉資料未取得——無法確認是否有需處理部位','positions']);
   else if(Array.isArray(op))op.forEach(p=>{
-    if(p.breached)need.push(['alert',`${p.name||''} 已觸/穿越${(p.exit_kind||'停損')}線 ${v3Fmt(p.exit_line??p.stop)}（穿越 ${v3Fmt(p.breach_pct,1)}%），待盤後結算確認`,'positions']);
-    else if(p.cushion_pct!=null&&p.cushion_pct<3)need.push(['alert',`${p.name} 距${(p.exit_kind||'停損')}線僅 ${v3Fmt(p.cushion_pct,1)}%`,'positions']);
+    if(p.exited)need.push(['alert',`${p.name||''} ${escH(p.exit_note||'依日線規則已出場，待盤後結算寫回')}`,'positions']);
+    else if(p.breached)need.push(['alert',`${p.name||''} 已觸/穿越${exitNm(p)}線 ${v3Fmt(p.exit_line??p.stop)}（穿越 ${v3Fmt(p.breach_pct,1)}%），待盤後結算確認`,'positions']);
+    else if(p.cushion_pct!=null&&p.cushion_pct<3)need.push(['alert',`${p.name} 距${exitNm(p)}線僅 ${v3Fmt(p.cushion_pct,1)}%`,'positions']);
     else if(p.stop_suggest)need.push(['warn',`${p.name} ${escH(p.stop_suggest_label||'出場線可上移')}（${escH(p.stop_suggest_why||'')}）`,'positions']);
   });
   if(window._v4oUnread)need.push(['brand',`${window._v4oUnread} 則未讀通知`,'events']);
