@@ -3,7 +3,7 @@
 # 下列 == 為本專案測試通過、正式環境實際使用的版本（2026-12-03 起全部固定，不再用範圍）。
 # 2026-12-03：所有套件（含間接相依，如 pandas、numpy）的確切版本見 constraints.txt；Python 版本見 .python-version。
 -c constraints.txt
-gunicorn==26.2.0
+gunicorn==27.0.1
 flask==3.1.3
 requests==2.34.2
 pytz==2026.5
