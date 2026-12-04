@@ -5,6 +5,7 @@
 - 三大法人 T86：連線失敗 → FinMind 同日全市場資料（只取上市、同日期、股換算成張、外資或投信缺列整檔不放）；
   失敗後 20 分鐘內不再打 www.twse.com.tw；T86 明確回「無資料」時不改問 FinMind。
 """
+import pytest
 import requests
 
 import data_fetcher as df
@@ -22,6 +23,14 @@ class _Resp:
 
 
 # ───────── 處置／注意名單 ─────────
+
+@pytest.fixture(autouse=True)
+def _each_failure_is_own_incident(monkeypatch):
+    """12/05：通知門檻改為「6 小時內 ≥2 次失敗事件」，同一輪連續失敗算 1 次。這裡的測試是在模擬「跨多輪持續失敗」，
+    瞬間連續呼叫 record() 會被併成 1 次事件，所以讓每次失敗各算一次事件。"""
+    import source_health as _sh
+    monkeypatch.setattr(_sh, "_INCIDENT_GAP_SEC", -1)
+
 def _watch_env(monkeypatch, www_ok, openapi, prev):
     saved = {}
     calls = []

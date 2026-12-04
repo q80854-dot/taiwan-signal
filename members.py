@@ -840,7 +840,28 @@ def _rid_tag(v):
     return "b" + hashlib.sha256(("ts-run:" + v).encode("utf-8")).hexdigest()[:10]
 
 
-def _strip_internal(o):
+# 12/05 隱私審查：大盤環境文字對會員改成中性說法——「風控狀態讀取失敗」是資料庫問題（系統內部），
+# 只給站主；資料暫缺仍照實告知（不讓分數看起來是完整資料算的），但不用「異常／熔斷判斷不完整」等內部用語。
+_MEMBER_STATUS_TEXT = {
+    "大盤資料異常": "大盤資料暫缺",
+    "VIX 資料缺漏（熔斷判斷不完整）": "部分市場資料暫缺",
+    "🔴 風控狀態讀取失敗，暫停判斷": "⚠️ 暫不判斷",
+    "⚠️ 大盤資料異常，暫不判斷": "⚠️ 大盤資料暫缺，暫不判斷",
+    "⚠️ 謹慎（VIX 資料缺漏，熔斷判斷不完整）": "⚠️ 謹慎（部分市場資料暫缺）",
+}
+
+
+def _member_system_status(ss: dict) -> dict:
+    out = dict(ss)
+    if isinstance(out.get("env_status"), str):
+        out["env_status"] = _MEMBER_STATUS_TEXT.get(out["env_status"], out["env_status"])
+    ca = out.get("category_advice")
+    if isinstance(ca, dict):
+        out["category_advice"] = {c: (_MEMBER_STATUS_TEXT.get(a, a) if isinstance(a, str) else a) for c, a in ca.items()}
+    return out
+
+
+def _strip_internal(o, errs: bool = True):
     if isinstance(o, dict):
         out = {}
         for k, v in o.items():
@@ -854,8 +875,31 @@ def _strip_internal(o):
             if isinstance(k, str) and k.endswith("_error") and isinstance(v, str):
                 out[k] = _GENERIC_ERR
                 continue
+            # 12/05 隱私審查：個股頁巢狀的 error 欄位（flags／revenue_status／fundamental_profile）也是例外原文
+            if k == "error" and isinstance(v, str) and errs:     # 400 的使用者訊息（如代號格式不正確）照原文
+                out[k] = _GENERIC_ERR
+                continue
             if k == "errors" and isinstance(v, list) and v and all(isinstance(x, str) for x in v):
                 out[k] = [_GENERIC_ERR]
+                continue
+            # 12/05 隱私審查（使用者：系統有什麼問題只有站主看得到）：今日定案狀態對會員只講結果——
+            # 未完成＝今日沒有正式訊號（none）；讀不到＝不給；備援定案的方式不給。
+            if k == "today_final" and isinstance(v, dict):
+                st = v.get("state")
+                if st == "unknown":
+                    continue
+                tf = {kk: vv for kk, vv in v.items() if kk != "mode"}
+                if st == "missing":
+                    tf["state"] = "none"
+                out[k] = tf
+                continue
+            if k == "system_status" and isinstance(v, dict):
+                out[k] = _member_system_status(_strip_internal(v))
+                continue
+            # 12/05 Codex 二次審查：訊號的發布時段 fallback_*（08:20 沒完成、改由 08:55 備援）是系統內部狀態，
+            # 會員端統一成「盤前正式定案」（final），不透露走了備援。
+            if k == "scan_slot" and isinstance(v, str) and v.startswith("fallback"):
+                out[k] = "final"
                 continue
             if k == "scan_audit" and isinstance(v, dict):
                 out[k] = {kk: (_rid_tag(vv) if kk in _RUN_ID_KEYS else vv) for kk, vv in v.items() if kk in _AUDIT_PUBLIC}
@@ -864,10 +908,10 @@ def _strip_internal(o):
                 out[k] = [_strip_internal({kk: vv for kk, vv in r.items() if kk != "errors"}) if isinstance(r, dict) else r
                           for r in v]
                 continue
-            out[k] = _strip_internal(v)
+            out[k] = _strip_internal(v, errs)
         return out
     if isinstance(o, list):
-        return [_strip_internal(v) for v in o]
+        return [_strip_internal(v, errs) for v in o]
     return o
 # 2026-12-03：個股頁的「董監持股」是證交所／櫃買公開申報的股數（含內部人名單），跟站主本金無關；
 # 原本因欄位名也叫 shares 被一併移除，會員看到「董監持股（張）—」。這些區塊整塊不過濾。
@@ -931,7 +975,7 @@ def scrub_private(resp):
             if priv and resp.status_code == 200:
                 data = _strip(data)
             if internal:
-                data = _strip_internal(data)
+                data = _strip_internal(data, errs=resp.status_code == 200)
             resp.set_data(json.dumps(data, ensure_ascii=False))
             resp.headers["Content-Length"] = str(len(resp.get_data()))
     except Exception as e:

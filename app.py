@@ -2064,7 +2064,9 @@ def _position_view(r):
                 elif mfe_r >= 1: sug, why = entry, "已曾達 +1R，建議停損上移至成本價（保本）"
             if sug: out["stop_suggest"] = round(sug, 2); out["stop_suggest_why"] = why
     except Exception as e:
-        out["error"] = str(e)[:80]
+        # 12/05 隱私審查：例外原文只進紀錄，回應給通用說明（/api/positions 會員也看得到）
+        logger.warning(f"_position_view {r.get('code')}: {e}")
+        out["error"] = "部位即時計算暫時失敗"
     return out
 
 def _ann_days(since) -> int:
@@ -2236,13 +2238,25 @@ def _today_final_status(store) -> dict:
             trading = None
         if trading is False:
             return {"date": today, "state": "closed"}
-        fin = store.get_meta(f"consensus_done:{today}") or store.get_meta(f"scan_slot_done:{today}:0820")
+        # ★ 12/05 Codex 審查：資料庫讀取失敗時 get_meta 回預設值，原本會被判成「沒有完成」（會員看到「今日沒有正式訊號」）。
+        # 改用 read_meta 分辨「確定沒有」與「讀不到」：任一標記讀到就算定案；兩個都確定不存在才算沒完成，其餘回 unknown。
+        read_err = False
+        fin = None
+        for key in (f"consensus_done:{today}", f"scan_slot_done:{today}:0820"):
+            st_k, v = store.read_meta(key)
+            if st_k == "error":
+                read_err = True
+            elif isinstance(v, dict):
+                fin = v
+                break
         if isinstance(fin, dict):
             sent = fin.get("sent")
             n = len(sent) if isinstance(sent, list) else (int(sent) if isinstance(sent, (int, float)) else None)
             return {"date": today, "state": "done", "sent": n, "mode": fin.get("mode"), "at": fin.get("at")}
         hm = now.hour * 60 + now.minute
         st = "pending" if hm < 8 * 60 + 20 else ("running" if hm < 9 * 60 else "missing")
+        if read_err and st == "missing":
+            return {"date": today, "state": "unknown"}
         return {"date": today, "state": st}
     except Exception as e:
         logger.warning(f"_today_final_status: {e}")
@@ -3968,6 +3982,10 @@ def api_explain_signal():
     if not sig:
         # 2026-12-03 外行人首測 #10：查無說明是正常的「空結果」，回 200（原本 404 會在瀏覽器主控台留下紅色錯誤）
         return jsonify({"ok": False, "reason": "not_found"})
+    if not _viewer_is_owner():
+        # 12/05 Codex 審查 P1：說明文字會把股數、風險金額（可反推本金）串成句子，scrub_private 只拿掉欄位、
+        # 拿不掉句子裡的數字 → 非站主先移除私有欄位再產生說明（只剩風報比、停損／目標百分比等公開資訊）
+        sig = {k: v for k, v in sig.items() if k not in members._PRIVATE_KEYS}
     return jsonify(_explain.explain_signal_text(sig))
 
 

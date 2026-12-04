@@ -4,6 +4,7 @@
 - 每天 08:40 發系統日報（正常也發）。
 - 證交所備用主機 wwwc 測試失敗立即通知、恢復通知一次；健檢顯示其狀態。
 """
+import pytest
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -20,6 +21,14 @@ class _Mem:
     def set_meta(self, k, v): self.box[k] = v; return True
     def claim_notice(self, k, ttl): return True
 
+
+
+@pytest.fixture(autouse=True)
+def _each_failure_is_own_incident(monkeypatch):
+    """12/05：通知門檻改為「6 小時內 ≥2 次失敗事件」，同一輪連續失敗算 1 次。這裡的測試是在模擬「跨多輪持續失敗」，
+    瞬間連續呼叫 record() 會被併成 1 次事件，所以讓每次失敗各算一次事件。"""
+    import source_health as _sh
+    monkeypatch.setattr(_sh, "_INCIDENT_GAP_SEC", -1)
 
 def _h(items, verdict="warn"):
     return {"verdict": verdict, "counts": {"fail": sum(i["status"] == "fail" for i in items)},

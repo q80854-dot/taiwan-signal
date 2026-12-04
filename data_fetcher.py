@@ -223,7 +223,10 @@ def _cache_clear_all():
     """在每次全市場掃描開始前呼叫，避免記憶體內快取跨多次掃描無限累積。"""
     n = len(_cache)
     # 首頁加權指數走勢（純顯示、逐月抓最多 24 個請求）不參與掃描，保留下來，免得每次掃描開始後首頁冷抓十幾秒
-    keep = {k: v for k, v in list(_cache.items()) if str(k).startswith(("twse_index_ohlc_", "twse_idx_m_"))}
+    # ★ 2026-12-05：外資買賣超金額（一天公布一次、讀取時會核對日期與 1 小時期限）也保留——原本每次掃描開始都被清掉，
+    # 掃描期間「資料更新狀態」顯示「無」、補抓前若剛好檢查會被當成落後（實測 06:00／08:20／18:30／22:00 都出現）。
+    keep = {k: v for k, v in list(_cache.items())
+            if str(k).startswith(("twse_index_ohlc_", "twse_idx_m_")) or k == "foreign_total"}
     _cache.clear()
     _cache.update(keep)
     # ★ 新增：2026-09-18——單獨清空 _cache 字典本身省下的記憶體有限（字典
