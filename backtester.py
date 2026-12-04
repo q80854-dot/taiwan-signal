@@ -35,10 +35,12 @@ def calc_performance_metrics(equity_curve, trades=None):
         dd=(peak-v)/peak
         if dd>max_dd: max_dd=dd
     returns=[(equity_curve[i]-equity_curve[i-1])/equity_curve[i-1] for i in range(1,len(equity_curve))]
+    sharpe_ok=False
     if len(returns)>1:
         rf=0.05/252; excess=[r-rf for r in returns]; mean_e=sum(excess)/len(excess)
         std_e=math.sqrt(sum((r-mean_e)**2 for r in excess)/max(len(excess)-1,1))
-        sharpe=round(mean_e/std_e*math.sqrt(252),3) if std_e>1e-10 and math.isfinite(mean_e/std_e) else 0
+        sharpe_ok=std_e>1e-10 and math.isfinite(mean_e/std_e)
+        sharpe=round(mean_e/std_e*math.sqrt(252),3) if sharpe_ok else 0
     else: sharpe=0
     total_ret=(equity_curve[-1]-equity_curve[0])/equity_curve[0]
     n_days=max(len(equity_curve),1)
@@ -53,7 +55,11 @@ def calc_performance_metrics(equity_curve, trades=None):
     avg_win =sum(t.get("pnl_twd",t.get("pnl",0)) for t in wins) /max(len(wins),1)
     avg_loss=sum(abs(t.get("pnl_twd",t.get("pnl",0))) for t in losses)/max(len(losses),1)
     wr=len(wins)/max(len(wins)+len(losses),1)
-    return {"valid":True,"sharpe":sharpe,"sharpe_grade":"優" if sharpe>=2 else "良" if sharpe>=1.5 else "普" if sharpe>=1 else "差",
+    # ★ 12/05 稽核 F-09①：無法定義的指標原本回 0，畫面上和「真的是 0」分不出來 → 另列名單，前端顯示「—」（數值與計算不變）
+    #   只標「比率類」指標；勝率各結果的分母不同，由前端用該結果自己的勝／負筆數判斷。
+    undefined=[k for k,bad in (("sharpe",not sharpe_ok),
+                                ("calmar",not(max_dd>0 and math.isfinite(annual_ret/max_dd)))) if bad]
+    return {"valid":True,"undefined":undefined,"sharpe":sharpe,"sharpe_grade":"優" if sharpe>=2 else "良" if sharpe>=1.5 else "普" if sharpe>=1 else "差",
             "max_drawdown":round(max_dd*100,2),"dd_grade":"優" if max_dd<0.05 else "良" if max_dd<0.10 else "普" if max_dd<0.20 else "危險",
             "calmar":calmar,"annual_return":round(annual_ret*100,2),"total_return":round(total_ret*100,2),
             "win_rate":round(wr*100,1),"actual_rr":round(avg_win/avg_loss,2) if avg_loss>0 else 0,
@@ -789,12 +795,20 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
             "by_direction":by_direction,
             "equity_curve":equity,"trades":trades[-30:],"min_score_used":min_score,
             "grade":metrics.get("sharpe_grade","—"),"dd_grade":metrics.get("dd_grade","—"),
+            "metrics_valid":bool(metrics.get("valid")),"undefined_metrics":_undefined_metrics(metrics),
             "use_macro_overlay":use_macro_overlay,"use_fundamentals_filter":use_fundamentals_filter,
             "use_short_gates":use_short_gates,
             "entry_model":"訊號日收盤定錨計畫價位、隔日開盤成交","expire_days":EXPIRE_DAYS,
             "exit_model":"single（停損／TP2／TP1 擇一全出；非正式的分批出場，分批版見 backtest_symbol_tw_partial）",
             "universe_pit":_pit_label(pit_universe),
             "completed_at":datetime.now(timezone.utc).isoformat()}
+
+def _undefined_metrics(metrics: Dict) -> List[str]:
+    """F-09①：哪些績效指標無法定義（前端顯示「—」）。權益曾歸零或資料不足時，比率類指標全部無法定義。"""
+    if not metrics.get("valid"):
+        return ["sharpe", "max_drawdown", "calmar", "annual_return"]
+    return list(metrics.get("undefined") or [])
+
 
 def walk_forward_backtest_tw(ticker, train_bars=150, test_bars=30, min_score=None) -> Dict:
     """★ 修正：同 backtest_symbol_tw，改用 signal_engine 的實盤邏輯，不再是 scoring_engine 的獨立評分。"""
@@ -1478,6 +1492,7 @@ def backtest_symbol_tw_partial(ticker, initial_balance=None, min_score=None,
             "pct_trades_full3_exit":round(len(full3_exits)/max(len(trades),1)*100,1),
             "equity_curve":equity,"trades":trades[-30:],"min_score_used":min_score,
             "grade":metrics.get("sharpe_grade","—"),"dd_grade":metrics.get("dd_grade","—"),
+            "metrics_valid":bool(metrics.get("valid")),"undefined_metrics":_undefined_metrics(metrics),
             "method":"partial_exit_thirds_breakeven_trail",
             "entry_model":"訊號日收盤定錨計畫價位、隔日開盤成交","expire_days":EXPIRE_DAYS,
             "exit_model":"staged","sim_version":execution.STAGED_SIM_VERSION,"universe_pit":_pit_label(pit_universe),
