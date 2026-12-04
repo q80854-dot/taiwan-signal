@@ -284,6 +284,21 @@ def snapshot():
             "counts": {k: sum(1 for r in out if r["state"] == k) for k in ("ok", "warn", "down", "limited", "unknown")}}
 
 
+def classify_down(snap=None) -> dict:
+    """中斷（down）的來源分成四類，健檢（summary）與維運中心共用同一套規則（2026-12-04：維運中心原本把
+    可選的 AI 報告來源中斷也標成紅色異常，和健檢只標留意不一致）。
+    crit：關鍵來源（會影響資料）；off：只在盤中用、現在非交易時段（例如證交所 MIS）；
+    opt：可選 AI 報告來源（報告自動退回規則式）；bak：證交所備用主機（主站正常時不影響資料）。"""
+    snap = snap or snapshot()
+    down_src = [r for r in snap["sources"] if r.get("state") == "down"]
+    crit = [r for r in down_src if r.get("host") not in _OPTIONAL_HOSTS and r.get("host") not in _BACKUP_HOSTS]
+    off = [] if _in_trading_window() else [r for r in crit if r.get("host") in _SESSION_ONLY_HOSTS]
+    crit = [r for r in crit if r not in off]
+    return {"crit": crit, "off": off,
+            "opt": [r for r in down_src if r.get("host") in _OPTIONAL_HOSTS],
+            "bak": [r for r in down_src if r.get("host") in _BACKUP_HOSTS]}
+
+
 def summary():
     """給 health.py 用的一句話總結。"""
     snap = snapshot()
@@ -292,14 +307,10 @@ def summary():
     if total == 0:
         return "info", "本次啟動後尚未對外抓取任何來源"
     if c["down"]:
-        down_src = [r for r in snap["sources"] if r["state"] == "down"]
-        crit = [r for r in down_src if r["host"] not in _OPTIONAL_HOSTS and r["host"] not in _BACKUP_HOSTS]
-        off = [] if _in_trading_window() else [r for r in crit if r["host"] in _SESSION_ONLY_HOSTS]
-        crit = [r for r in crit if r not in off]
+        k = classify_down(snap)
+        crit, off, opt, bak = k["crit"], k["off"], k["opt"], k["bak"]
         off_note = (f"；{'、'.join(r['name'] for r in off)}連線異常，但目前非交易時段（盤中報價與到價檢查此時不運作，"
                     f"不影響訊號與風控；開盤時段仍異常會改發異常告警）" if off else "")
-        opt = [r for r in down_src if r["host"] in _OPTIONAL_HOSTS]
-        bak = [r for r in down_src if r["host"] in _BACKUP_HOSTS]
         if off and not crit and not bak and not opt:
             return "warn", (f"{off_note.lstrip('；')}（共監測 {total} 個來源）")
         if bak and not crit:

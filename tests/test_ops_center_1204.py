@@ -564,3 +564,32 @@ def test_heartbeat_reports_calendar_used(monkeypatch):
     with app_module.app.test_request_context("/"):
         hb = app_module._heartbeat_snapshot()
     assert hb["calendar_source"] == "static"
+
+
+# ── 12/04 晚間（站主截圖）：可選 AI 報告來源中斷時，資料品質卡不該標紅色異常 ──
+def test_data_card_optional_source_down_is_warn_not_fail(monkeypatch):
+    import source_health
+    allok = [{"name": "A", "status": "ok"}]
+    gem = {"host": "generativelanguage.googleapis.com", "name": "Google Gemini（AI 報告，可選）", "state": "down"}
+    ok = {"host": "openapi.twse.com.tw", "name": "證交所", "state": "ok"}
+    c = _data_card(monkeypatch, allok, [gem, ok], {"ok": 1, "down": 1})
+    assert c["state"] == "warn"
+    assert ["中斷但不影響資料", "Google Gemini（AI 報告，可選）"] in c["facts"]
+    assert not any(f[0] == "中斷的來源" for f in c["facts"])
+    # 關鍵來源中斷仍標異常
+    twse = {"host": "openapi.twse.com.tw", "name": "證交所", "state": "down"}
+    c = _data_card(monkeypatch, allok, [gem, twse], {"down": 2})
+    assert c["state"] == "fail" and ["中斷的來源", "證交所"] in c["facts"]
+    # 盤中專用來源在非交易時段中斷：留意
+    monkeypatch.setattr(source_health, "_in_trading_window", lambda now=None: False)
+    mis = {"host": "mis.twse.com.tw", "name": "證交所即時報價", "state": "down"}
+    assert _data_card(monkeypatch, allok, [mis], {"down": 1})["state"] == "warn"
+    monkeypatch.setattr(source_health, "_in_trading_window", lambda now=None: True)
+    assert _data_card(monkeypatch, allok, [mis], {"down": 1})["state"] == "fail"
+
+
+def test_health_and_ops_share_down_classification():
+    import inspect
+    import source_health
+    assert "classify_down(" in inspect.getsource(source_health.summary)
+    assert "classify_down(" in inspect.getsource(ops_center.card_data)
