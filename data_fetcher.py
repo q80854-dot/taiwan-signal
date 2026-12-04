@@ -2277,6 +2277,49 @@ def fetch_market_overview() -> Dict:
         return _fetch_market_overview_uncached()
 
 
+def _num_or_none(v):
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def sentiment_from_inputs(twii: Dict, vix: Dict, foreign: Dict, margin: Dict) -> Dict:
+    """市場情緒分數（0–100）。★ 2026-12-03 使用者核准（STRAT-1203-SENTIMENT）：缺值不再當成中性（原本加權指數漲跌缺值
+    當 0%、VIX 當 20、外資當 0、融資變化當 0），改為：
+      sentiment_score   四項都有才算；任一項缺 → None（顯示「—（資料不全）」，不編一個分數）
+      sentiment_missing 缺了哪幾項
+      sentiment_floor   缺的那幾項一律以「最不利」的分數計（加權 −15、VIX −15、外資 −15、融資 −12）的保守下限，
+                        只給掃描的「弱勢市場降載」使用（資料不全時寧可少發），不對外顯示成情緒分數。"""
+    tchg = None if (twii or {}).get("source") == "error" else _num_or_none((twii or {}).get("chg"))
+    vixp = _num_or_none((vix or {}).get("price"))
+    if vixp is not None and vixp <= 0:
+        vixp = None
+    fn = _num_or_none((foreign or {}).get("net_buy_twd"))
+    mg = _num_or_none((margin or {}).get("chg_pct"))
+    parts, missing, worst = [], [], 0
+    if tchg is None:
+        missing.append("加權指數漲跌"); worst += -15
+    else:
+        parts.append(15 if tchg > 1.5 else 8 if tchg > 0.5 else 3 if tchg > 0 else -15 if tchg < -1.5 else -8 if tchg < -0.5 else -3)
+    if vixp is None:
+        missing.append("VIX"); worst += -15
+    else:
+        parts.append(10 if vixp < 15 else 5 if vixp < 20 else -15 if vixp > 30 else -8 if vixp > 25 else 0)
+    if fn is None:
+        missing.append("外資買賣超"); worst += -15
+    else:
+        parts.append(15 if fn > 50e8 else 8 if fn > 10e8 else -15 if fn < -50e8 else -8 if fn < -10e8 else 0)
+    if mg is None:
+        missing.append("融資餘額變化"); worst += -12
+    else:
+        parts.append(-12 if mg <= CB.get("margin_change_warning", -5.0) else -5 if mg <= -3 else 3 if mg >= 3 else 0)
+    floor = max(0, min(100, 50 + sum(parts) + worst))
+    if missing:
+        return {"sentiment_score": None, "sentiment_zh": "資料不全", "sentiment_missing": missing,
+                "sentiment_floor": floor}
+    score = max(0, min(100, 50 + sum(parts)))
+    zh = "極度樂觀" if score >= 80 else "樂觀" if score >= 60 else "中性" if score >= 40 else "悲觀" if score >= 20 else "極度悲觀"  # 2026-12-04 財經觀察員 #10：描述氣氛，不用看多／看空等建議字眼
+    return {"sentiment_score": score, "sentiment_zh": zh, "sentiment_missing": [], "sentiment_floor": score}
+
+
 def _fetch_market_overview_uncached() -> Dict:
     overview = {"fetched_at": datetime.now(timezone.utc).isoformat()}
     overview["index"]         = fetch_market_index()
@@ -2299,19 +2342,9 @@ def _fetch_market_overview_uncached() -> Dict:
     # 沒接線」的融資餘額增減熔斷指標，正式接進大盤情緒分數，跟大盤漲跌/VIX/
     # 外資同一層級參與評分，而不是只停在 config 裡的一個死數字。
     overview["margin"]        = fetch_margin_change()
-    score = 50
-    twii_chg = overview["index"].get("twii",{}).get("chg",0)
-    score += 15 if twii_chg>1.5 else 8 if twii_chg>0.5 else 3 if twii_chg>0 else -15 if twii_chg<-1.5 else -8 if twii_chg<-0.5 else -3
-    vix_p = overview["index"].get("vix",{}).get("price",20)
-    score += 10 if vix_p<15 else 5 if vix_p<20 else -15 if vix_p>30 else -8 if vix_p>25 else 0
-    fn = overview.get("foreign",{}).get("net_buy_twd",0)
-    score += 15 if fn>50e8 else 8 if fn>10e8 else -15 if fn<-50e8 else -8 if fn<-10e8 else 0
-    margin_chg = overview.get("margin",{}).get("chg_pct")
-    margin_chg = 0 if margin_chg is None else margin_chg          # ★ B7：缺值不計分（與原本填 0 的效果相同）
-    score += -12 if margin_chg <= CB.get("margin_change_warning", -5.0) else -5 if margin_chg <= -3 else 3 if margin_chg >= 3 else 0
-    score = max(0, min(100, score))
-    overview["sentiment_score"] = score
-    overview["sentiment_zh"]    = "極度樂觀" if score>=80 else "樂觀" if score>=60 else "中性" if score>=40 else "悲觀" if score>=20 else "極度悲觀"  # 2026-12-04 財經觀察員 #10：描述氣氛，不用看多／看空等建議字眼
+    overview.update(sentiment_from_inputs(
+        (overview.get("index") or {}).get("twii") or {}, (overview.get("index") or {}).get("vix") or {},
+        overview.get("foreign") or {}, overview.get("margin") or {}))
     # ★ 修正：2026-09-26（稽核 finding #2）——can_trade 原本只在 market_status=="stop"
     # 才關閉，但 market_status 現在可能是 "data_error"（大盤指數資料完全抓不到，
     # 見上面 fetch_market_index() 的說明），這種情況一樣要 fail-closed 關閉

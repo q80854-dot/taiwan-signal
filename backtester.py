@@ -624,7 +624,8 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
         from stock_universe import get_stock_info
         info=get_stock_info(ticker); size_cat=info.get("size_cat","中型股") if info else "中型股"
     except Exception:
-        size_cat="中型股"
+        info=None; size_cat="中型股"
+    fund_sector=(info or {}).get("sector")   # STRAT-1203-FINGROWTH：金融保險業不套月營收門檻
     n=len(closes); LOOKBACK=130; trades=[]; equity=[balance]; open_trade=None
     twii_chg_map=_fetch_twii_change_map() if use_macro_overlay else {}
     margin_chg_map=_fetch_margin_chg_map() if use_macro_overlay else {}
@@ -687,7 +688,7 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
             direction=mtf.get("direction","none")
             fund_blocked=False
             if direction!="none" and use_fundamentals_filter and day_date:
-                fund_chk=check_fundamental_hard_filter_asof(fund_code, day_date)
+                fund_chk=check_fundamental_hard_filter_asof(fund_code, day_date, sector=fund_sector)
                 fund_blocked=fund_chk.get("blocked", False)
             # ★ 新增：2026-09-28——item 3：放空這條路徑套用跟實盤 generate_signal_tw()
             # 一致的 Layer1(大盤regime)/Layer2(週線硬性偏空+ADX方向確認) 硬性閘門，
@@ -809,7 +810,8 @@ def walk_forward_backtest_tw(ticker, train_bars=150, test_bars=30, min_score=Non
         from stock_universe import get_stock_info
         info=get_stock_info(ticker); size_cat=info.get("size_cat","中型股") if info else "中型股"
     except Exception:
-        size_cat="中型股"
+        info=None; size_cat="中型股"
+    fund_sector=(info or {}).get("sector")   # STRAT-1203-FINGROWTH：金融保險業不套月營收門檻
     EXPIRE_DAYS=_bt_expire_days()
     try:
         weekly_raw=fetch_ohlcv(ticker,"weekly")
@@ -1359,7 +1361,8 @@ def backtest_symbol_tw_partial(ticker, initial_balance=None, min_score=None,
         from stock_universe import get_stock_info
         info=get_stock_info(ticker); size_cat=info.get("size_cat","中型股") if info else "中型股"
     except Exception:
-        size_cat="中型股"
+        info=None; size_cat="中型股"
+    fund_sector=(info or {}).get("sector")   # STRAT-1203-FINGROWTH：金融保險業不套月營收門檻
     n=len(closes); LOOKBACK=130; trades=[]; equity=[balance]; open_trade=None
     twii_chg_map=_fetch_twii_change_map() if use_macro_overlay else {}
     margin_chg_map=_fetch_margin_chg_map() if use_macro_overlay else {}
@@ -1408,7 +1411,7 @@ def backtest_symbol_tw_partial(ticker, initial_balance=None, min_score=None,
             direction=mtf.get("direction","none")
             fund_blocked=False
             if direction!="none" and use_fundamentals_filter and day_date:
-                fund_chk=check_fundamental_hard_filter_asof(fund_code, day_date)
+                fund_chk=check_fundamental_hard_filter_asof(fund_code, day_date, sector=fund_sector)
                 fund_blocked=fund_chk.get("blocked", False)
             if direction!="none" and not fund_blocked:
                 score=mtf.get("score",0)

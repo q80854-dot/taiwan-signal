@@ -516,6 +516,7 @@ class StateStore:
         self._migrate_add_column("quarterly_margin_snapshot", "cum_revenue", "REAL")
         self._migrate_add_column("quarterly_margin_snapshot", "cum_gross_profit", "REAL")
         self._migrate_add_column("quarterly_margin_snapshot", "cum_operating_income", "REAL")
+        self._migrate_add_column("quarterly_margin_snapshot", "cum_net_income", "REAL")   # STRAT-1203-FINGROWTH
         logger.info(f"資料庫初始化：{'Postgres（持久化）' if USE_PG else DB_PATH}")
 
     def _migrate_add_column(self, table: str, column: str, coltype: str):
@@ -600,6 +601,35 @@ class StateStore:
             return True
         except Exception as e:
             logger.error(f"update_signal_result: {e}")
+            return False
+
+    def mark_signal_unfilled(self, sig_id, reason: str, fill_open=None, bar_date=None) -> bool:
+        """★ 2026-12-03（使用者核准 STRAT-1203-UNFILLED）：進場當日買不到或計畫已失效（鎖漲停、開盤已越過目標 1、
+        開盤已穿過停損）＝未成交。status='unresolved'、result='unfilled'，離開所有績效統計（統計只看 status='closed'），
+        與回測 _bt_fill_valid、影子 unfilled_limit 同一規則。只處理仍未結案的訊號；回傳是否真的寫入。"""
+        try:
+            with self._conn() as conn:
+                cur = conn.execute(
+                    "UPDATE signals SET status='unresolved', result='unfilled', pnl_twd=0, pnl_pct=0, closed_at=? "
+                    "WHERE id=? AND status='active' AND result='pending'",
+                    (datetime.now(timezone.utc).isoformat(), sig_id))
+                if not getattr(cur, "rowcount", 0):
+                    return False
+                row = conn.execute("SELECT raw_json FROM signals WHERE id=?", (sig_id,)).fetchone()
+                try:
+                    raw = json.loads((row["raw_json"] if row else None) or "{}")
+                except Exception:
+                    raw = None
+                if isinstance(raw, dict):
+                    raw["unfilled_reason"] = str(reason)[:120]
+                    if fill_open is not None:
+                        raw["unfilled_open"] = round(float(fill_open), 4)
+                    if bar_date:
+                        raw["unfilled_date"] = str(bar_date)[:10]
+                    conn.execute("UPDATE signals SET raw_json=? WHERE id=?", (json.dumps(raw, ensure_ascii=False), sig_id))
+            return True
+        except Exception as e:
+            logger.error(f"mark_signal_unfilled: {e}")
             return False
 
     def get_recent_signals(self, limit: int = 20, days_back: int = 30) -> List[Dict]:
@@ -1486,7 +1516,8 @@ class StateStore:
     def save_quarterly_margin(self, code: str, period: str,
                                gross_margin_pct: Optional[float], operating_margin_pct: Optional[float],
                                cum_revenue: Optional[float] = None, cum_gross_profit: Optional[float] = None,
-                               cum_operating_income: Optional[float] = None) -> bool:
+                               cum_operating_income: Optional[float] = None,
+                               cum_net_income: Optional[float] = None) -> bool:
         """cum_revenue/cum_gross_profit/cum_operating_income 是「累計原始數字」
         （不是比率），用來讓下一季呼叫時反推單季數字（見上方 _init_db() 遷移
         的說明）。舊呼叫端不傳這三個參數時是 None，等於只存比率，沒辦法反推
@@ -1497,21 +1528,30 @@ class StateStore:
             if USE_PG:
                 sql = ("INSERT INTO quarterly_margin_snapshot"
                        "(code,period,gross_margin_pct,operating_margin_pct,"
-                       "cum_revenue,cum_gross_profit,cum_operating_income,updated_at) "
-                       "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT (code,period) DO UPDATE SET "
+                       "cum_revenue,cum_gross_profit,cum_operating_income,cum_net_income,updated_at) "
+                       "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT (code,period) DO UPDATE SET "
                        "gross_margin_pct=EXCLUDED.gross_margin_pct,"
                        "operating_margin_pct=EXCLUDED.operating_margin_pct,"
                        "cum_revenue=EXCLUDED.cum_revenue,"
                        "cum_gross_profit=EXCLUDED.cum_gross_profit,"
                        "cum_operating_income=EXCLUDED.cum_operating_income,"
+                       "cum_net_income=COALESCE(EXCLUDED.cum_net_income,quarterly_margin_snapshot.cum_net_income),"
                        "updated_at=EXCLUDED.updated_at")
             else:
-                sql = ("INSERT OR REPLACE INTO quarterly_margin_snapshot"
+                sql = ("INSERT INTO quarterly_margin_snapshot"
                        "(code,period,gross_margin_pct,operating_margin_pct,"
-                       "cum_revenue,cum_gross_profit,cum_operating_income,updated_at) VALUES(?,?,?,?,?,?,?,?)")
+                       "cum_revenue,cum_gross_profit,cum_operating_income,cum_net_income,updated_at) "
+                       "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT (code,period) DO UPDATE SET "
+                       "gross_margin_pct=excluded.gross_margin_pct,"
+                       "operating_margin_pct=excluded.operating_margin_pct,"
+                       "cum_revenue=excluded.cum_revenue,"
+                       "cum_gross_profit=excluded.cum_gross_profit,"
+                       "cum_operating_income=excluded.cum_operating_income,"
+                       "cum_net_income=COALESCE(excluded.cum_net_income,quarterly_margin_snapshot.cum_net_income),"
+                       "updated_at=excluded.updated_at")
             with self._conn() as conn:
                 conn.execute(sql, (code, period, gross_margin_pct, operating_margin_pct,
-                                    cum_revenue, cum_gross_profit, cum_operating_income, now))
+                                    cum_revenue, cum_gross_profit, cum_operating_income, cum_net_income, now))
             return True
         except Exception as e:
             logger.warning(f"save_quarterly_margin {code}/{period}: {e}")

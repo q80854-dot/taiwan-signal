@@ -143,3 +143,20 @@ def test_consensus_math_reference_values():
     st = consensus.ticker_stats([80, 82, 81], [1, 2, 3])
     assert st["sd"] == 1.0 and st["slope"] == 0.5 and abs(st["lcb"] - (81 - 1.886 * 1 / math.sqrt(3))) < 0.001
 
+
+
+def test_fallback_counts_only_real_scans(cons, monkeypatch):
+    """STRAT-1203-FALLBACK（使用者 12/03 核准）：備援沒有真的 08:20 掃描，不能把 06:00 名單再算成一次 08:20。"""
+    for i in range(4):
+        _run(cons, i)
+    seen = {}
+    real = consensus.decide
+
+    def _spy(slot_rows, slots_done, *a, **k):
+        seen["done"], seen["rows"] = list(slots_done), set(slot_rows)
+        return real(slot_rows, slots_done, *a, **k)
+    monkeypatch.setattr(consensus, "decide", _spy)
+    r = cons["eng"].run_consensus_fallback()
+    assert r["ok"] and "0820" not in seen["done"] and "0820" not in seen["rows"]
+    assert len(seen["done"]) == 4 and seen["done"][-1] == "0600"
+    assert getattr(cons["eng"], "_fallback_src", None) is None
