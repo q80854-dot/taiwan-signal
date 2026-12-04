@@ -233,6 +233,21 @@ def _close_quiet(c):
         pass
 
 
+_STMT_TLS = __import__("threading").local()
+
+
+@contextmanager
+def statement_timeout(ms: int):
+    """2026-12-04：在這個執行緒內，每次交易的 SQL 最多跑 ms 毫秒（Postgres 的 SET LOCAL，交易結束自動還原）。
+    只給維運中心這類「讀不到就顯示讀不到」的唯讀查詢用；一般寫入與批次不受影響。SQLite 不支援，無作用。"""
+    prev = getattr(_STMT_TLS, "ms", None)
+    _STMT_TLS.ms = int(ms)
+    try:
+        yield
+    finally:
+        _STMT_TLS.ms = prev
+
+
 def _checkout():
     """從閒置池拿一條可用連線；沒有就新開。連不上資料庫時照舊拋出 OperationalError。"""
     global _pool_pid
@@ -291,6 +306,8 @@ class StateStore:
             broken = False
             cur = raw_conn.cursor()
             try:
+                if getattr(_STMT_TLS, "ms", None):
+                    cur.execute(f"SET LOCAL statement_timeout = {int(_STMT_TLS.ms)}")
                 yield _CursorShim(cur, True)
                 raw_conn.commit()
             except BaseException as e:
@@ -937,12 +954,16 @@ class StateStore:
         try:
             with self._conn() as conn:
                 row = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
-            if row is None:
-                return ("missing", None)
-            return ("ok", json.loads(row["value"]))
         except Exception as e:
-            self._read_failed()          # 2026-12-04：與 get_meta 一致，讓 /api/state 的資料庫健康判斷看得到這次失敗
+            self._read_failed()          # 2026-12-04：資料庫讀取失敗才記；讓 /api/state 的資料庫健康判斷看得到
             logger.warning(f"read_meta({key}): {e}")
+            return ("error", None)
+        if row is None:
+            return ("missing", None)
+        try:
+            return ("ok", json.loads(row["value"]))
+        except Exception as e:           # 單一值內容壞掉：這個 key 讀不到，但不代表資料庫故障
+            logger.warning(f"read_meta({key}) 解析失敗: {e}")
             return ("error", None)
 
     def prune_meta_prefix(self, prefix: str, older_than_days: int) -> int:

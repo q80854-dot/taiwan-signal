@@ -128,12 +128,7 @@ def card_site(c: Dict, ctx: Dict) -> None:
     _fact(c, "排程器心跳", f"{hb['scheduler_tick_min_ago']} 分鐘前"
           if hb and hb.get("scheduler_tick_min_ago") is not None else None)
     _fact(c, "AI 報告供應商", _llm_chain())
-    cal = None
-    try:
-        import data_fetcher
-        cal = data_fetcher.holiday_calendar_source()
-    except Exception:
-        pass
+    cal = ctx.get("calendar_source")
     _fact(c, "交易日曆", {"official": "證交所官方休市表", "static": "內建假日清單（官方休市表未載入）"}.get(cal))
     if hb is None or rerr:
         c["state"] = "unk"
@@ -237,7 +232,7 @@ def card_security(c: Dict, ctx: Dict) -> None:
         if fs.get("global_locked"):
             _fact(c, "全域鎖定", "是（失敗次數過多，暫停所有密碼登入）")
     else:
-        _fact(c, "站主密碼登入", "未啟用（只靠 Google 站主帳號）")
+        _fact(c, "站主密碼登入", "未啟用（後台只靠站主身分判斷）")
     n_fail = None
     try:
         n_fail = members.login_fail_count(24)
@@ -366,51 +361,65 @@ def build(ctx: Dict) -> Dict:
 
 
 _snap_lock = threading.Lock()
-_snap: Dict = {"t": 0.0, "v": None, "gen": 0, "err_t": 0.0}
+# 目前快取：(取樣開始的 monotonic 時間, 結果)。整個 tuple 一次換掉，讀的人一次讀到一致的一對，不會拿 A 的結果配 B 的時間。
+_cur: tuple = (0.0, None)
+_gen = 0                     # 每次 clear_cache() 加一；計算開始與結束時世代不同 → 結果與錯誤都不寫回
+_err_t = 0.0
 LOCK_WAIT_SEC = 8.0          # 等別人算的上限；超過就先回上一份（標明舊），不讓請求一直佔住網站執行緒
 ERROR_BACKOFF_SEC = 5.0      # 剛算失敗的 5 秒內不重算（避免等待者依序重試、各自卡一次）
+STATEMENT_TIMEOUT_MS = 3000  # 維運中心每條 SQL 上限：被鎖住的查詢 3 秒就放棄，該卡片顯示讀不到
 
 
 def _with_age(v: Dict, stale: bool = False) -> Dict:
     return {**v, "age_s": max(0, round(time.time() - v.get("computed_at", time.time()))), "stale": stale}
 
 
+def _fresh(cur: tuple, ttl: float) -> Optional[Dict]:
+    t, v = cur
+    return v if v is not None and time.monotonic() - t < ttl else None
+
+
 def snapshot(ctx_fn: Callable[[], Dict], ttl: float = CACHE_TTL_SEC) -> Dict:
-    """20 秒內共用同一份結果；同時多個請求只有一個真的去查。整段在不對外連線模式下執行。
-    - 有效期從「開始取樣」起算（用 monotonic，不受系統時間回撥影響）；回傳 computed_at 與 age_s，畫面照實顯示資料時間。
-    - 計算中有人 clear_cache()（例如剛完成備份驗證），這次結果不寫回快取，下一次會重算。
+    """20 秒內共用同一份結果；同時多個請求只有一個真的去查。整段在不對外連線、每條 SQL 3 秒上限的模式下執行。
+    - 有效期從「開始取樣」起算（monotonic）；回傳 computed_at 與 age_s，畫面照實顯示資料時間。
+    - 計算中有人 clear_cache()（例如剛完成備份驗證）：這次的結果與錯誤都不寫回，下一次會重算。
     - 等別人算超過 LOCK_WAIT_SEC：有上一份就先回上一份並標 stale；沒有就拋 TimeoutError（路由回 503）。"""
-    v = _snap["v"]
-    if v is not None and time.monotonic() - _snap["t"] < ttl:
+    global _cur, _err_t
+    cur = _cur
+    v = _fresh(cur, ttl)
+    if v is not None:
         return _with_age(v)
     if not _snap_lock.acquire(timeout=LOCK_WAIT_SEC):
-        if v is not None:
-            return _with_age(v, stale=True)
+        if cur[1] is not None:
+            return _with_age(cur[1], stale=True)
         raise TimeoutError("維運中心正在計算中")
     try:
-        v = _snap["v"]
-        if v is not None and time.monotonic() - _snap["t"] < ttl:
+        v = _fresh(_cur, ttl)
+        if v is not None:
             return _with_age(v)
-        if _snap["err_t"] and time.monotonic() - _snap["err_t"] < ERROR_BACKOFF_SEC:
+        if _err_t and time.monotonic() - _err_t < ERROR_BACKOFF_SEC:
             raise RuntimeError("維運中心剛計算失敗，稍後再試")
-        gen, t0, wall = _snap["gen"], time.monotonic(), time.time()
+        gen, t0, wall = _gen, time.monotonic(), time.time()
         from data_fetcher import no_network
+        from state_store import statement_timeout
         try:
-            with no_network():
+            with no_network(), statement_timeout(STATEMENT_TIMEOUT_MS):
                 v = build(ctx_fn())
         except Exception:
-            _snap["err_t"] = time.monotonic()
+            if _gen == gen:
+                _err_t = time.monotonic()
             raise
         v["computed_at"] = wall
         v["at"] = datetime.fromtimestamp(wall, tz=TZ_TPE).strftime("%Y-%m-%d %H:%M:%S")
-        _snap["err_t"] = 0.0
-        if _snap["gen"] == gen:
-            _snap["v"], _snap["t"] = v, t0
+        if _gen == gen:
+            _err_t = 0.0
+            _cur = (t0, v)
         return _with_age(v)
     finally:
         _snap_lock.release()
 
 
 def clear_cache() -> None:
-    _snap["gen"] += 1
-    _snap["v"], _snap["t"], _snap["err_t"] = None, 0.0, 0.0
+    global _cur, _gen, _err_t
+    _gen += 1
+    _cur, _err_t = (0.0, None), 0.0

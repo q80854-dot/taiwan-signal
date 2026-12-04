@@ -10040,12 +10040,16 @@ async function fetchDiag(){
 // 站主系統工具：狀態readout＋一鍵維運動作
 // 2026-12-04 站主維運中心第一階段：只讀，資料來自 /api/admin/ops（不打外部來源）
 const _OPS_ST={ok:'正常',warn:'注意',fail:'異常',part:'部分接上',na:'尚未接上',unk:'讀不到'};
-let _opsBusy=false,_opsAgain=false,_opsAt=0,_opsStale='',_opsTick=null;
+// 資料年齡＝伺服器給的 age_s＋這頁收到後經過的時間（不看使用者電腦時鐘，避免時鐘不準把舊資料算成「0 秒前」）
+let _opsBusy=false,_opsAgain=false,_opsAt=null,_opsStale='',_opsTick=null,_opsFailed=false;
+const _OPS_OLD_SEC=300;
 function _opsAgeText(){
-  const sum=document.getElementById('ops-sum');if(!sum||!_opsAt)return;
-  const sec=Math.max(0,Math.round((Date.now()-_opsAt)/1000));
+  const sum=document.getElementById('ops-sum'),grid=document.getElementById('ops-grid');if(!sum||!_opsAt)return;
+  const sec=Math.max(0,Math.round(_opsAt.age+(performance.now()-_opsAt.recv)/1000));
   const age=sec<60?`${sec} 秒前`:`${Math.floor(sec/60)} 分鐘前`;
-  sum.dataset.age=`資料時間 ${new Date(_opsAt).toLocaleTimeString('zh-TW',{hour12:false,timeZone:'Asia/Taipei'})}（${age}）`;
+  const old=sec>=_OPS_OLD_SEC&&!_opsStale&&!_opsFailed;
+  if(grid)grid.classList.toggle('ops-old',_opsFailed||!!_opsStale||sec>=_OPS_OLD_SEC);
+  sum.dataset.age=`資料時間 ${_opsAt.at}（${age}${old?'，請按重新整理':''}）`;
   sum.textContent=(_opsStale?_opsStale+'　':'')+sum.dataset.age+'　'+(sum.dataset.counts||'');
 }
 async function fetchOps(){
@@ -10054,12 +10058,12 @@ async function fetchOps(){
   _opsBusy=true;
   try{
     const r=await fetch('/api/admin/ops',{cache:'no-store'});
-    if(r.status===401||r.status===403){sum.textContent='登入已逾時，請重新登入。';grid.innerHTML='';_opsAt=0;return;}
+    if(r.status===401||r.status===403){sum.textContent='登入已逾時，請重新登入。';grid.innerHTML='';_opsAt=null;return;}
     if(!r.ok)throw new Error('http '+r.status);
     const d=await r.json(),c=d.counts||{};
-    _opsAt=(d.computed_at?d.computed_at*1000:Date.now());
+    _opsAt={age:Number(d.age_s)||0,recv:performance.now(),at:String(d.at||'').slice(11)||'—'};
+    _opsFailed=false;
     _opsStale=d.stale?'（新的結果還在計算，先顯示上一份）':'';
-    grid.classList.toggle('ops-old',!!d.stale);
     sum.dataset.counts=`正常 ${c.ok||0}、注意 ${c.warn||0}、異常 ${c.fail||0}、部分接上 ${c.part||0}、尚未接上 ${c.na||0}`+(c.unk?`、讀不到 ${c.unk}`:'');
     grid.innerHTML=(d.cards||[]).map(k=>{
       const st=String(k.state||'unk').replace(/[^a-z]/g,'');
@@ -10071,7 +10075,7 @@ async function fetchOps(){
     _opsAgeText();
     if(!_opsTick)_opsTick=setInterval(()=>{if(!document.getElementById('ops-sum')){clearInterval(_opsTick);_opsTick=null;return;}_opsAgeText();},15000);
   }catch(e){
-    if(grid.children.length&&_opsAt){_opsStale='重新整理失敗，下方是舊資料：';grid.classList.add('ops-old');_opsAgeText();}
+    if(grid.children.length&&_opsAt){_opsFailed=true;_opsStale='重新整理失敗，下方是舊資料：';_opsAgeText();}
     else sum.textContent='維運中心暫時讀不到，稍後再試。';
   }
   finally{_opsBusy=false;if(_opsAgain){_opsAgain=false;fetchOps();}}

@@ -2279,9 +2279,12 @@ def verify_backup() -> dict:
     ensure_table()
     from state_store import store
     try:
-        with store._conn() as conn:
-            rows_db = (conn.execute("SELECT COUNT(*) AS n FROM shadow_signals").fetchone() or {"n": 0})["n"]
+        def _count():
+            with store._conn() as conn:
+                return (conn.execute("SELECT COUNT(*) AS n FROM shadow_signals").fetchone() or {"n": 0})["n"]
+        rows_db = _count()
         body, n = export_csv()
+        rows_db_after = _count()          # 2026-12-04：驗證期間掃描剛好寫入新訊號 → 匯出筆數落在前後之間就算一致
         rdr = csv.reader(io.StringIO(body.lstrip("﻿")))
         header = next(rdr, None) or []
         data = [r for r in rdr]
@@ -2298,8 +2301,8 @@ def verify_backup() -> dict:
             restored = mem.execute("SELECT COUNT(*) FROM bak").fetchone()[0]
         finally:
             mem.close()
-        match = (rows_db == rows_csv == restored)
-        return {"ok": True, "match": match, "rows_db": rows_db, "rows_csv": rows_csv,
+        match = (rows_csv == restored) and (min(rows_db, rows_db_after) <= rows_csv <= max(rows_db, rows_db_after))
+        return {"ok": True, "match": match, "rows_db": rows_db, "rows_db_after": rows_db_after, "rows_csv": rows_csv,
                 "rows_restored": restored, "columns": len(header),
                 "size_bytes": len(body.encode("utf-8")),
                 "checked_at": datetime.now(timezone.utc).isoformat(),

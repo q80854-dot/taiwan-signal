@@ -311,7 +311,7 @@ def test_clear_during_compute_is_not_overwritten(monkeypatch):
     t.start(); started.wait(2)
     ops_center.clear_cache()
     release.set(); t.join()
-    assert ops_center._snap["v"] is None
+    assert ops_center._cur[1] is None
     monkeypatch.setattr(ops_center, "build", lambda ctx: {"cards": [], "counts": {}, "v": "new"})
     assert ops_center.snapshot(dict)["v"] == "new"
 
@@ -392,3 +392,103 @@ def test_research_unknown_trading_day_not_ok(monkeypatch):
     c = ops_center._card("research", "量化研究", "")
     ops_center.card_research(c, {})
     assert c["state"] == "warn"
+
+
+# ── 第三輪審查（Codex 12/04）──
+def test_old_generation_error_does_not_block_new_refresh(monkeypatch):
+    """A 計算中被 clear_cache()，A 之後失敗：不該讓新世代的刷新進入 5 秒退避。"""
+    started, release = threading.Event(), threading.Event()
+
+    def slow_bad(ctx):
+        started.set(); release.wait(2)
+        raise RuntimeError("old gen fails")
+    monkeypatch.setattr(ops_center, "build", slow_bad)
+    errs = []
+    t = threading.Thread(target=lambda: errs.append(pytest.raises(RuntimeError, ops_center.snapshot, dict)))
+    t.start(); started.wait(2)
+    ops_center.clear_cache()
+    release.set(); t.join()
+    monkeypatch.setattr(ops_center, "build", lambda ctx: {"cards": [], "counts": {}, "v": "new"})
+    assert ops_center.snapshot(dict)["v"] == "new"
+
+
+def test_cache_entry_is_one_consistent_pair():
+    """結果與時間存成同一個 tuple，一次讀到一致的一對。"""
+    ops_center.clear_cache()
+    assert isinstance(ops_center._cur, tuple) and ops_center._cur == (0.0, None)
+
+
+def test_snapshot_runs_with_statement_timeout(monkeypatch):
+    import state_store
+    seen = []
+    monkeypatch.setattr(ops_center, "build", lambda ctx: seen.append(getattr(state_store._STMT_TLS, "ms", None)) or {"cards": [], "counts": {}})
+    ops_center.snapshot(dict)
+    assert seen == [ops_center.STATEMENT_TIMEOUT_MS] and getattr(state_store._STMT_TLS, "ms", None) is None
+
+
+def test_statement_timeout_is_per_thread_and_restored():
+    import state_store
+    seen = []
+    with state_store.statement_timeout(1234):
+        t = threading.Thread(target=lambda: seen.append(getattr(state_store._STMT_TLS, "ms", None)))
+        t.start(); t.join()
+        assert state_store._STMT_TLS.ms == 1234
+        from state_store import store
+        assert store.read_meta("nope_key_1204")[0] == "missing"     # SQLite 下無作用、照常可讀
+    assert seen == [None] and getattr(state_store._STMT_TLS, "ms", None) is None
+
+
+def test_corrupt_meta_value_is_not_a_db_failure():
+    from state_store import store
+    with store._conn() as conn:
+        conn.execute("INSERT INTO meta(key,value) VALUES(?,?)", ("ops_bad_json_1204", "{not json"))
+    before = store.last_read_error_at
+    assert store.read_meta("ops_bad_json_1204") == ("error", None)
+    assert store.last_read_error_at == before
+
+
+def test_holiday_source_requires_current_year(monkeypatch):
+    import data_fetcher as df
+    monkeypatch.setattr(df, "_cache_get", lambda *a, **k: {"2027-01-01", "2027-02-10"})
+    assert df.holiday_calendar_source(2026) == "static"
+    assert df.holiday_calendar_source(2027) == "official"
+
+
+def test_site_card_uses_calendar_source_sampled_before_heartbeat():
+    c = ops_center._card("site", "正式網站", "")
+    ops_center.card_site(c, {"heartbeat": {"problems": [], "read_errors": []}, "calendar_source": "static", "state_n": 0, "state_slow": 0})
+    assert ["交易日曆", "內建假日清單（官方休市表未載入）"] in c["facts"]
+
+
+def test_backup_verify_tolerates_insert_during_export(monkeypatch):
+    import shadow
+    from state_store import store
+    shadow.ensure_table()
+    real = shadow.export_csv
+
+    def export_then_insert(*a, **k):
+        out = real(*a, **k)
+        with store._conn() as conn:
+            conn.execute("INSERT INTO shadow_signals (bar_date,ticker,code,name,kind,direction,score,entry,stop,status,features,created_at)"
+                         " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                         ("2026-12-04", "9998.TW", "9998", "測試", "candidate", "buy", 70, 100.0, 95.0, "pending", "{}", "2026-12-04"))
+        return out
+    monkeypatch.setattr(shadow, "export_csv", export_then_insert)
+    out = shadow.verify_backup()
+    assert out["ok"] and out["match"] is True and out["rows_db_after"] == out["rows_db"] + 1
+
+
+def test_frontend_age_uses_server_age_not_client_clock():
+    html = open(os.path.join(os.path.dirname(__file__), "..", "templates", "dashboard.html"), encoding="utf-8").read()
+    i = html.index("function _opsAgeText(")
+    body = html[i:i + 1200]
+    assert "performance.now()" in body and "Date.now()" not in body and "_OPS_OLD_SEC" in body
+
+
+def test_heartbeat_survives_non_dict_health_meta(monkeypatch):
+    from state_store import store
+    real = store.read_meta
+    monkeypatch.setattr(store, "read_meta", lambda key: ("ok", ["x"]) if key == app_module._HEALTH_WATCH_KEY else real(key))
+    with app_module.app.test_request_context("/"):
+        hb = app_module._heartbeat_snapshot()
+    assert "problems" in hb

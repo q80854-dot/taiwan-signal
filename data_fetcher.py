@@ -2481,9 +2481,11 @@ def network_allowed() -> bool:
     return not getattr(_NET_TLS, "off", False)
 
 
-def holiday_calendar_source() -> str:
-    """休市判斷目前用的是哪份日曆：official＝證交所官方休市表（快取中）；static＝退回 config 靜態清單。只讀。"""
-    return "official" if _cache_get("official_holidays", _HOLIDAY_API_CACHE_TTL_SEC) else "static"
+def holiday_calendar_source(year: Optional[int] = None) -> str:
+    """休市判斷目前用的是哪份日曆：official＝快取中的證交所官方休市表含當年（台北）日期；static＝退回 config 靜態清單。只讀。"""
+    c = _cache_get("official_holidays", _HOLIDAY_API_CACHE_TTL_SEC)
+    y = str(year or datetime.now(timezone(timedelta(hours=8))).year)
+    return "official" if c and any(str(d).startswith(y + "-") for d in c) else "static"
 
 
 def _fetch_official_holiday_set() -> Optional[set]:

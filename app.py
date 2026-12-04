@@ -2243,7 +2243,8 @@ def _heartbeat_snapshot() -> dict:
             read_errors.append(key.split(":")[0])
         return v if st == "ok" else None
 
-    hw = _rm(_HEALTH_WATCH_KEY) or {}
+    hw = _rm(_HEALTH_WATCH_KEY)
+    hw = hw if isinstance(hw, dict) else {}       # 格式不對（例如被寫成陣列）當沒有健檢紀錄，不讓端點回 500
     age_min = None
     try:
         age_min = round((datetime.now(timezone.utc) - datetime.fromisoformat(hw.get("checked_at"))).total_seconds() / 60)
@@ -2856,6 +2857,11 @@ def _ops_context() -> dict:
     tot = sorted(r["total_ms"] for r in list(_STATE_TIMING["recent"]))
     if tot:
         ctx["state_p95_ms"] = tot[min(len(tot) - 1, int(0.95 * len(tot)))]
+    try:
+        import data_fetcher as _df
+        ctx["calendar_source"] = _df.holiday_calendar_source()   # 先取樣，再算心跳（之後才被填入官方表時，寧可多提醒一次）
+    except Exception:
+        ctx["calendar_source"] = None
     try:
         ctx["heartbeat"] = _heartbeat_snapshot()
     except Exception as e:
