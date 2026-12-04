@@ -856,7 +856,9 @@ html[data-theme=dark] .mw-add input{background:var(--s2)}
 .mem-tbl td,.mem-tbl th{white-space:nowrap}
 .mem-2col{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
 /* 2026-12-04 站主維運中心：8 張卡片，狀態用左側色條＋文字（不只靠顏色） */
-.ops-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.ops-grid{display:grid;grid-template-columns:1fr;gap:12px}
+@media (min-width:640px){.ops-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (min-width:1600px){.ops-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}   /* 8 張卡：1／2／4 欄剛好排滿，不留半排空白 */
 .ops-card{border:1px solid var(--line);border-left:4px solid var(--line2);border-radius:10px;padding:12px 14px;background:var(--s1);min-width:0}
 .ops-card[data-st="ok"]{border-left-color:var(--ok)}
 .ops-card[data-st="warn"]{border-left-color:var(--warn)}
