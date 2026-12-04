@@ -9742,7 +9742,7 @@ function adRender(d,o){
     const g=(d.groups||{})['候選（全部，含沒發出的）']; const ex=g&&g.exits;
     if(ex&&Object.keys(ex).length){const tot=Object.values(ex).reduce((a,b)=>a+b,0)||1;
       const parts=Object.keys(EX).filter(k=>ex[k]).map(k=>`${EX[k]} ${ex[k]}（${Math.round(ex[k]/tot*100)}%）`);
-      setHtml('lr-exits','候選出場原因分布：'+parts.join('、')+'。停利多半只到「停利一」代表後段目標偏遠、可檢討；停損占比過高則代表進場或停損設定需調整。（這裡的「停損」指觸及停損價的出場事件，不論費後盈虧；是否賺錢看平均 R 與淨 R 為正比例。）');
+      setHtml('lr-exits','候選出場原因分布：'+parts.join('、')+'。多半只到「達目標 1」代表後段目標偏遠、可檢討；停損占比過高則代表進場或停損設定需調整。（這裡的「停損」指觸及停損價的出場事件，不論費後盈虧；是否賺錢看平均 R 與淨 R 為正比例。）');
     }else setHtml('lr-exits','');})();
   const TN={loose:'var(--warn)',good:'var(--t1)',wait:'var(--t3)'};
   setHtml('lr-rules',(d.rules||[]).length?d.rules.map(r=>`<tr><td><b style="color:var(--t1)">${safe(r.label)}</b></td><td>${r.direction==='buy'?'多':'空'}</td><td>${r.n}</td><td>${f(r.win_rate,'%')}</td><td>${f(r.avg_r)}</td><td style="white-space:normal;min-width:220px;color:${TN[r.tone]||'var(--t3)'}">${safe(r.verdict)}</td></tr>`).join(''):'<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--t3)">被擋下的假想單還沒有結算結果（通常需要數個交易日）</td></tr>');
@@ -9796,7 +9796,8 @@ function posCard(p,closed){
   const buy=p.direction==='buy',c=buy?'var(--up)':'var(--down)';
   const rn=p.r_now,rc=rn>0?'var(--up)':rn<0?'var(--down)':'var(--t1)';
   /* 2026-12-04 獨立終審 B2：結案代碼只說到過哪個目標，不代表該腿或整筆在成本有利一側 → 中性「達目標 N」、不用綠色（同交易歷史頁 x8Res） */
-  const res={sl:'停損出場',tp1:'達目標 1',tp2:'達目標 2',tp3:'達目標 3',expired:'逾期平倉'}[p.result];
+  /* 第二次獨立覆核 #2：停損結果但整筆費後淨獲利（一價鎖死後才成交等）→ 照實寫，與交易歷史頁 x8ResL 同口徑 */
+  const res=p.result==='sl'&&p.pnl_pct!=null&&+p.pnl_pct>0?'停損觸發出場（費後淨獲利）':{sl:'停損出場',tp1:'達目標 1',tp2:'達目標 2',tp3:'達目標 3',expired:'逾期平倉'}[p.result];
   let ruler='';
   if(p.progress!==undefined&&p.progress!==null){
     ruler=`<div class="ruler" style="--sc:${c}"><div class="trk"></div><div class="fill" style="width:${p.progress*100}%"></div>

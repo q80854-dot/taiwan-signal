@@ -61,10 +61,63 @@ def test_b1_settlement_event_body_carries_mark(monkeypatch):
 
 
 def test_b2_closed_card_result_label_is_neutral():
-    m = re.search(r"^  const res=\{[^}]*\}\[p\.result\];", SRC, re.M)
+    m = re.search(r"^  const res=.*\[p\.result\];", SRC, re.M)
     assert m, "posCard 結果標籤"
     assert "停利" not in m.group(0) and "達目標 1" in m.group(0)
     card = re.search(r"^function posCard\(p,closed\)\{.*?^\}", SRC, re.S | re.M).group(0)
     assert "'fine'" not in card          # 結果標籤不再依代碼用綠色
     learn = re.search(r"const EX=\{[^}]*\}", SRC).group(0)
     assert "停利" not in learn
+
+
+# ── 2026-12-04 第二次獨立覆核（108f189）2 項阻擋 ──
+
+def _pnl(e, x, d, sh, days_held=0):
+    return (x - e) * sh if d == "buy" else (e - x) * sh
+
+
+def test_r2_trailing_leg_gap_fill_at_loss_not_called_take_profit():
+    """#1：達目標 2 後出場線移到目標 1，隔日跳空開在成本下方成交 → 那一批是虧損，不得叫「移動停利」。"""
+    bars = [{"bar_date": "2026-10-01", "open": 100, "high": 100.5, "low": 99.8, "close": 100},
+            {"bar_date": "2026-10-02", "open": 100, "high": 103.5, "low": 99.5, "close": 103},
+            {"bar_date": "2026-10-05", "open": 98, "high": 98.5, "low": 97, "close": 98}]
+    sim = ex.simulate_staged_exit(bars, 100, 95, 101, 103, 110, "buy", 3000, "2026-09-30", _pnl)
+    assert [l["stage"] for l in sim["legs"]] == ["tp1", "tp2", "stop"] and sim["legs"][-1]["price"] == 98
+    lab = ex.leg_labels(sim["legs"], entry=100, sl=95, tp1=101, direction="buy")
+    assert "移動停利" not in lab and "觸及出場線（已移至目標 1）（觸發 101，實際成交 98）" in lab
+    # 做空鏡像：成本 100、目標 99／97，隔日開 102
+    legs = [{"stage": "tp1", "price": 99}, {"stage": "tp2", "price": 97}, {"stage": "stop", "price": 102}]
+    lab = ex.leg_labels(legs, entry=100, sl=105, tp1=99, direction="sell")
+    assert "移動停利" not in lab and lab.endswith("觸及出場線（已移至目標 1）（觸發 99，實際成交 102）")
+    # 成交仍在有利一側 → 照舊叫移動停利
+    legs = [{"stage": "tp1", "price": 99}, {"stage": "tp2", "price": 97}, {"stage": "stop", "price": 99.5}]
+    assert "觸及移動停利" in ex.leg_labels(legs, entry=100, sl=105, tp1=99, direction="sell")
+
+
+def test_r2_breakeven_leg_gap_fill_at_loss_not_called_breakeven():
+    """#5（同類）：保本線跳空、成交在成本不利一側 → 不叫「保本」；剛好成本價成交 → 保本。"""
+    legs = [{"stage": "tp1", "price": 106}, {"stage": "stop", "price": 95}]
+    assert ex.leg_labels(legs, entry=100, sl=95, tp1=106, direction="buy") == \
+        "停利一＋觸及出場線（已移至成本價）（觸發 100，實際成交 95）"
+    legs = [{"stage": "tp1", "price": 94}, {"stage": "stop", "price": 103}]
+    assert ex.leg_labels(legs, entry=100, sl=105, tp1=94, direction="sell") == \
+        "停利一＋觸及出場線（已移至成本價）（觸發 100，實際成交 103）"
+    legs = [{"stage": "tp1", "price": 106}, {"stage": "stop", "price": 100}]
+    assert ex.leg_labels(legs, entry=100, sl=95, tp1=106, direction="buy") == "停利一＋保本出場（出場線已移至成本價）（成交 100）"
+
+
+def test_r2_closed_card_sl_with_net_profit_not_plain_stop():
+    """#2：結案卡結果是 sl 但整筆費後淨獲利 → 不能只寫「停損出場」，與交易歷史頁 x8ResL 同口徑。"""
+    m = re.search(r"^  const res=.*\[p\.result\];", SRC, re.M).group(0)
+    assert "p.result==='sl'&&p.pnl_pct!=null&&+p.pnl_pct>0?'停損觸發出場（費後淨獲利）'" in m
+    assert "停利多半只到" not in SRC
+
+
+def test_r2_old_breakeven_text_with_gap_fill_is_neutral():
+    """#5（同類，舊紀錄）：保本線觸發價＝成本；觸發≠成交一定是更差價位成交（虧損）→ 不叫保本。帶標記的新紀錄同樣處理。"""
+    assert ex.relabel_exit_text("X 停利一＋觸及保本停損（停損已移至成本價）（觸發 100，實際成交 95）") == \
+        "X 目標 1 出場＋觸及出場線（已移至成本價）（觸發 100，實際成交 95）"
+    body = f"均價 101｜分批損益合計 +1,000 元（+0.3%）｜{ex.LABEL_MARK}"
+    assert "保本" not in ex.relabel_exit_text("X 停利一＋保本出場（出場線已移至成本價）（觸發 100，實際成交 95）", body)
+    assert ex.relabel_exit_text("X 停利一＋觸及保本停損（停損已移至成本價）（成交 100）") == \
+        "X 目標 1 出場＋保本出場（出場線已移至成本價）（成交 100）"

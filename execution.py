@@ -306,6 +306,7 @@ def favorable(price, entry, direction):
         return None
 
 
+_OPP = {"buy": "sell", "sell": "buy"}
 TP_NAME = {"tp1": "停利一", "tp2": "停利二", "tp3": "停利三"}
 TP_NEUTRAL = {"tp1": "目標 1 出場", "tp2": "目標 2 出場", "tp3": "目標 3 出場"}
 
@@ -338,13 +339,20 @@ def leg_labels(legs, entry=None, sl=None, tp1=None, direction=None) -> str:
             hit.add(st)
             out.append(tp_leg_name(st, l.get("price"), entry, direction))   # r2 #5：跳空使目標腿在成本不利側 → 不叫停利
         elif st == "stop":
+            # ★ 2026-12-04 第二次獨立覆核 #1、#5：出場線名稱要同時看「這一批的實際成交價」。
+            # 跳空時以開盤價成交，可能落在成本不利一側（虧損），此時不得叫移動停利或保本 → 中性的「觸及出場線」。
+            fill = l.get("price")
+            fill_side = favorable(fill, entry, direction)                    # True＝賺；False＝等於成本或虧；None＝資料不足
+            fill_loss = favorable(fill, entry, _OPP.get(direction))          # True＝嚴格虧損一側
             if "tp2" in hit:
-                # 目標 1 價嚴格在成本有利一側才叫移動停利；等於成本、不利一側或資料不足 → 中性的「出場線」
-                name = ("觸及移動停利（出場線已移至目標 1）" if favorable(tp1, entry, direction)
-                        else "觸及出場線（已移至目標 1）")
+                # 目標 1 價與成交價都嚴格在成本有利一側才叫移動停利；任一不成立或資料不足 → 中性
+                ok = favorable(tp1, entry, direction) is True and (fill is None or fill_side is True)
+                name = "觸及移動停利（出場線已移至目標 1）" if ok else "觸及出場線（已移至目標 1）"
                 trig = tp1
             elif "tp1" in hit:
-                name, trig = "保本出場（出場線已移至成本價）", entry
+                name = ("觸及出場線（已移至成本價）" if fill_loss is True
+                        else "保本出場（出場線已移至成本價）")
+                trig = entry
             else:
                 name, trig = "停損", sl
             px, tp = _px(l.get("price")), _px(trig)
@@ -378,6 +386,8 @@ def relabel_exit_text(text, body=None):
     if not isinstance(text, str):
         return text
     verified = LABEL_MARK in str(body or "")
+    # 第二次獨立覆核 #5：任何版本寫成「保本出場…（觸發 X，實際成交 Y）」的都是跳空虧損成交 → 不叫保本
+    text = text.replace("保本出場（出場線已移至成本價）（觸發", "觸及出場線（已移至成本價）（觸發")
     if "停損" not in text:
         return text if verified else _neutral_all(text)
     # 2026-12-02～12-04 寫入的名稱仍含「停損」字樣（使用者 12/04：賺錢的出場線應叫停利／保本）
@@ -387,7 +397,10 @@ def relabel_exit_text(text, body=None):
     # r3 #4：這些舊格式標題也沒有各腿成交價與成本，前面的目標腿同樣無法確認在成本有利一側 → 一併改中性「目標 N 出場」。
     def _neutral_tp(t):
         return t if verified else _neutral_all(t)
+    # 第二次獨立覆核 #5（同類）：保本線的觸發價就是成本價；停損類出場只會在觸發價或更差的價位成交，
+    # 所以「觸發 X，實際成交 Y」（X≠Y）一定是在成本不利一側成交＝虧損 → 不叫保本，改中性「觸及出場線」。
     renamed = (text.replace("觸及移動停損（停損已移至目標 1）", "觸及出場線（已移至目標 1）")
+                   .replace("觸及保本停損（停損已移至成本價）（觸發", "觸及出場線（已移至成本價）（觸發")
                    .replace("觸及保本停損（停損已移至成本價）", "保本出場（出場線已移至成本價）"))
     if renamed != text:
         text = _neutral_tp(renamed)

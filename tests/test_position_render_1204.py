@@ -53,6 +53,9 @@ ok(stt({exit_line:106,exit_kind:'移動停利',breached:true,breach_kind:'保本
 ok(brkNm({exit_line:106,exit_kind:'移動停利'})==='移動停利'&&brkNm({})==='停損'&&brkNm(null)==='停損','brkNm fallback');
 // 獨立終審 B2：結案卡結果標籤中性，不叫停利一
 t=txt(posCard({...base,result:'tp1'},true));ok(t.includes('達目標 1')&&!t.includes('停利一'),'closed tp1 neutral');
+// 第二次獨立覆核 #2：sl 但整筆費後淨獲利 → 不只寫「停損出場」；虧損的 sl 照舊
+t=txt(posCard({...base,result:'sl',pnl_pct:3.6},true));ok(t.includes('停損觸發出場（費後淨獲利）'),'closed sl net profit');
+t=txt(posCard({...base,result:'sl',pnl_pct:-5.2},true));ok(t.includes('停損出場')&&!t.includes('淨獲利'),'closed sl loss');
 console.log(JSON.stringify(R));
 """
 
@@ -63,4 +66,4 @@ def test_position_card_and_status_render():
     out = subprocess.run(["node", "-e", snippet() + CASES], capture_output=True, text=True, timeout=60, encoding="utf-8")
     res = json.loads(out.stdout)
     bad = [n for okk, n in res if not okk]
-    assert len(res) == 15 and not bad, bad
+    assert len(res) == 17 and not bad, bad

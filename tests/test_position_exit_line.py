@@ -100,7 +100,8 @@ def test_line_moved_on_last_bar_applies_next_day(monkeypatch):
 def test_gap_through_breakeven_next_bar_is_exited(monkeypatch):
     _patch(monkeypatch, [("2026-10-02", 100, 107, 99, 104), ("2026-10-03", 98, 105, 97, 104)])
     out = app_module._position_view(_row())
-    assert out.get("exited") is True and "保本出場" in out["exit_note"] and "98" in out["exit_note"]
+    # 第二次獨立覆核 #5：保本線跳空、成交 98 在成本 100 下方＝虧損 → 不叫保本
+    assert out.get("exited") is True and "觸及出場線（已移至成本價）" in out["exit_note"] and "保本" not in out["exit_note"]         and "98" in out["exit_note"]
 
 
 def test_expiry_cuts_off_later_bars(monkeypatch):
@@ -171,7 +172,7 @@ def test_closed_signal_has_no_current_exit_line(monkeypatch):
 # ── 舊紀錄改名 ─────────────────────────────────────────────
 def test_relabel_records_written_dec02_to_dec04():
     assert (ex.relabel_exit_text("X 停利一＋觸及保本停損（停損已移至成本價）（觸發 100，實際成交 95）")
-            == "X 目標 1 出場＋保本出場（出場線已移至成本價）（觸發 100，實際成交 95）")   # r3 #4：舊紀錄無成本 → 目標腿中性
+            == "X 目標 1 出場＋觸及出場線（已移至成本價）（觸發 100，實際成交 95）")   # r3 #4：目標腿中性；第二次獨立覆核 #5：保本線跳空成交＝虧損，不叫保本
     assert (ex.relabel_exit_text("X 停利一＋停利二＋觸及移動停損（停損已移至目標 1）（成交 106）")
             == "X 目標 1 出場＋目標 2 出場＋觸及出場線（已移至目標 1）（成交 106）")      # r2 #5、r3 #4：舊紀錄無成本價 → 中性名稱
 

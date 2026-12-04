@@ -24,11 +24,14 @@ def test_leg_labels_after_targets_are_not_stop_loss():
 def test_trigger_and_fill_written_separately():
     """跳空時觸發價≠成交價：不可把觸發價當成交價（Codex 第 3 輪重現：保本線 100、隔日開 95）。"""
     legs = [{"stage": "tp1", "price": 106}, {"stage": "stop", "price": 95}]
-    assert ex.leg_labels(legs, entry=100, sl=95, tp1=106, direction="buy") == "停利一＋保本出場（出場線已移至成本價）（觸發 100，實際成交 95）"
+    assert ex.leg_labels(legs, entry=100, sl=95, tp1=106, direction="buy") == "停利一＋觸及出場線（已移至成本價）（觸發 100，實際成交 95）"   # 第二次獨立覆核 #5：成交在成本下方＝虧損，不叫保本
     legs = [{"stage": "tp1", "price": 106}, {"stage": "stop", "price": 100}]
     assert ex.leg_labels(legs, entry=100, sl=95, tp1=106, direction="buy").endswith("（成交 100）")
+    # 第二次獨立覆核 #1：移動停利線跳空、成交 99 在成本 100 的不利一側（虧損）→ 不得叫移動停利
     legs = [{"stage": "tp1", "price": 106}, {"stage": "tp2", "price": 112}, {"stage": "stop", "price": 99}]
-    assert ex.leg_labels(legs, entry=100, sl=95, tp1=106, direction="buy").endswith("觸及移動停利（出場線已移至目標 1）（觸發 106，實際成交 99）")
+    assert ex.leg_labels(legs, entry=100, sl=95, tp1=106, direction="buy").endswith("觸及出場線（已移至目標 1）（觸發 106，實際成交 99）")
+    legs = [{"stage": "tp1", "price": 106}, {"stage": "tp2", "price": 112}, {"stage": "stop", "price": 104}]
+    assert ex.leg_labels(legs, entry=100, sl=95, tp1=106, direction="buy").endswith("觸及移動停利（出場線已移至目標 1）（觸發 106，實際成交 104）")
 
 
 def test_state_machine_tp1_then_breakeven_stop_is_profit_and_labelled_correctly():
