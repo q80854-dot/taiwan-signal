@@ -483,8 +483,9 @@ def run_health():
 
 
 # ───────────── 下單前質檢 ─────────────
-def check_signal(key):
-    """key: 代號或 ticker。以最近的有效訊號為對象，逐項驗證能否依此下單。"""
+def check_signal(key, owner: bool = True):
+    """key: 代號或 ticker。以最近的有效訊號為對象，逐項驗證能否依此下單。
+    owner=False（一般會員）：流動性只顯示公開成交量，不算依站主建議部位得出的成交占比（12/05 稽核 NEW-01）。"""
     from state_store import store
     from stock_universe import get_stock_info_any
     code = key.split(".")[0]
@@ -542,7 +543,12 @@ def check_signal(key):
     # 6 流動性
     shares = s.get("suggested_shares") or s.get("suggested_lots")  # 資料庫的 suggested_lots 欄位實際存股數
     lots, vol = (shares / 1000.0 if shares else None), info.get("volume_lots")
-    if lots and vol:
+    if not owner:
+        # ★ 12/05 稽核 NEW-01：「占當日成交 X%（Y 張）」X×Y 可乘回建議張數，再配進場、停損與公開的風險%可反推站主本金；
+        #   ok／warn 判級與它影響的整體結論也同樣透露部位大小。會員版只給公開成交量、不判級、不計入結論。
+        if vol:
+            out.append(_c("流動性", "info", f"當日成交 {vol} 張（依部位大小計算的成交占比只在站主版顯示）"))
+    elif lots and vol:
         pct = lots / vol * 100
         out.append(_c("流動性", "ok" if pct <= 1 else "warn", f"建議約 {round(lots, 2)} 張，占當日成交 {round(pct, 2)}%（{vol} 張）"))
     # 7 處置/注意
