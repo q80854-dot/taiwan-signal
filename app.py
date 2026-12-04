@@ -847,6 +847,23 @@ def job_warm_instrument():
     logger.info("個股頁預熱：" + "，".join(done))
 
 
+def job_positions_warm():
+    """2026-12-04 速度：盤中每 4 分鐘先算一次部位頁、再讀一次會員自選股的日 K（讓這些日 K 快取保持在 5 分鐘有效期內），
+    會員打開部位頁、自選股卡片時不必等 Yahoo 補當天 K 線（12/04 實測 6.6～7.3 秒）。只在盤中跑；失敗只寫 log，下一輪再試。"""
+    import realtime
+    if not realtime.market_open():
+        return
+    try:
+        data = _positions_payload()
+        _POS_CACHE.update(at=_time.time(), data=data)
+    except Exception as e:
+        logger.warning(f"job_positions_warm: {e}")
+    try:                                              # 會員自選股卡片用的日 K（全站去重，最多 80 檔）
+        members.warm_watch_ohlcv(80)
+    except Exception as e:
+        logger.warning(f"job_positions_warm watchlist: {e}")
+
+
 def _send_backup_email(data: bytes, filename: str, subject: str, body: str) -> bool:
     """用 Gmail SMTP 寄出每月備份（含附件）。需環境變數 BACKUP_SMTP_USER／BACKUP_SMTP_PASS
     （Gmail 應用程式密碼），收件者 BACKUP_EMAIL_TO（未設則寄給自己）。未設則回 False。"""
@@ -1473,7 +1490,7 @@ def _on_job_error(event):
 
 
 # 每分鐘／每幾分鐘的暖快取工作漏一次下一輪就補上，不需要通知站主
-_MISSED_QUIET = {"intraday_check", "heartbeat", "market_overview_warm", "world_warm", "warm_instrument", "econ_warm",
+_MISSED_QUIET = {"intraday_check", "heartbeat", "market_overview_warm", "world_warm", "warm_instrument", "econ_warm", "positions_warm",
                  # 高頻、下一輪就會再跑，且另有資料落後／MIS 不足告警把關的工作：漏一輪不通知（避免主機忙時洗版）
                  "scheduler_tick", "intraday_snapshot", "final_bars", "freshness_poll", "freshness_poll_offhours",
                  "typhoon_watch", "news_watch", "revenue_watch"}
@@ -1687,6 +1704,7 @@ def setup_scheduler():
     scheduler.add_job(job_scan_boot_catchup, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=240), id="scan_boot_catchup", replace_existing=True)
     scheduler.add_job(lambda: job_shadow_resolve("盤後獨立結算"), CronTrigger(hour=17, minute=25, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="shadow_resolve_daily", replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     scheduler.add_job(job_warm_instrument, "interval", minutes=20, id="warm_instrument", replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(job_positions_warm, CronTrigger(hour="9-13", minute="*/4", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="positions_warm", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_refresh_universe_if_stale, CronTrigger(hour="15-21", minute=35, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="refresh_universe_stale", replace_existing=True, max_instances=1, coalesce=True)
     # 2026-10-08：各資料是否已更新到應有日期，沒到就只重抓那一種（freshness.py）。
     # 原本只跑 14:00–22:00，過 22:00 就停到隔天早上——證交所 STOCK_DAY_ALL（上市日行情）與期交所三大法人
@@ -3227,8 +3245,29 @@ def _account_aggregates(views, balance):
     }
 
 
+# 2026-12-04 速度：前端有 8 處會讀 /api/positions（角標、總覽、部位頁…），一開頁常同時打好幾次；
+# 實測 12/04 11:40 兩個同時的請求各花 6.9／7.3 秒（每筆部位各查一次日 K，盤中快取 5 分鐘到期就要重抓）。
+# protect 的回應快取（20 秒、站主與會員分開）只在第一個請求算完後才生效，同時進來的請求仍各算一次。
+# 改成同時進來的請求只算一次、結果共用 15 秒（站主與會員共用同一份計算；站主本金欄位仍由 members.scrub_private
+# 逐次移除）。價格來源本身就是 5 分鐘快取的日 K，多十幾秒不改變資料新鮮度等級。
+_POS_TTL = 15.0
+_POS_CACHE = {"at": 0.0, "data": None}
+_POS_LOCK = threading.Lock()
+
+
 @app.route("/api/positions")
 def api_positions():
+    if _POS_CACHE["data"] is not None and _time.time() - _POS_CACHE["at"] < _POS_TTL:
+        return jsonify(_POS_CACHE["data"])
+    with _POS_LOCK:                                   # 同時進來的請求排隊等第一個算完，直接共用結果
+        if _POS_CACHE["data"] is not None and _time.time() - _POS_CACHE["at"] < _POS_TTL:
+            return jsonify(_POS_CACHE["data"])
+        data = _positions_payload()
+        _POS_CACHE.update(at=_time.time(), data=data)
+    return jsonify(data)
+
+
+def _positions_payload():
     from state_store import store
     rows = store.get_recent_signals(limit=60, days_back=30)
     open_rows = store.get_open_signals()      # ★ 2026-12-03：未平倉不設日期窗（持有期 60 天）
@@ -3242,10 +3281,10 @@ def api_positions():
     with _cf.ThreadPoolExecutor(max_workers=6, thread_name_prefix="posview") as _ex:
         _views = list(_ex.map(_position_view, _all))
     open_views = _views[:len(open_rows)]
-    return jsonify({"open": open_views,
-                    "closed": _views[len(open_rows):],
-                    "account": _account_aggregates(open_views, ACCOUNT_BALANCE_TWD),
-                    "account_balance": ACCOUNT_BALANCE_TWD, "max_positions": MAX_SIMULTANEOUS_POSITIONS})
+    return {"open": open_views,
+            "closed": _views[len(open_rows):],
+            "account": _account_aggregates(open_views, ACCOUNT_BALANCE_TWD),
+            "account_balance": ACCOUNT_BALANCE_TWD, "max_positions": MAX_SIMULTANEOUS_POSITIONS}
 
 @app.route("/api/risk/portfolio")
 @members.owner_required

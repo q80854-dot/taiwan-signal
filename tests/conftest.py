@@ -95,6 +95,9 @@ def _hermetic_network_and_caches(monkeypatch):
                             raising=False)
     except Exception:
         pass
+    _app = sys.modules.get("app")          # 2026-12-04：/api/positions 結果共用 15 秒，每個測試從空快取開始
+    if _app is not None and hasattr(_app, "_POS_CACHE"):
+        _app._POS_CACHE.update(at=0.0, data=None)
     yield
     try:
         if company_info is not None:
