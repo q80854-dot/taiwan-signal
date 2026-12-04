@@ -52,6 +52,10 @@ _MIS_COOLDOWN_SEC = 300      # 跳閘後暫停 MIS 的秒數（第一次）
 # ② 斷路冷卻漸進加長（5→10→20→30 分鐘），封鎖期間不再一直敲門；成功一次即全部重置。
 _MIS_MIN_INTERVAL = 1.7
 _MIS_COOLDOWN_MAX = 1800
+# ★ 2026-12-04：12/04 開盤 MIS 限流，漸進冷卻一路拉到 30 分鐘，09:00～10:16 盤中快照全部 0 檔。
+# 對照 12/03（當時每次都是第 1 次跳閘、只停 5 分鐘）：限流時約每 10 分鐘仍有一輪完整快照（成功／失敗交替，
+# 像是固定時間窗的請求配額）。盤中（平日 09:00～13:35）冷卻改為封頂 5 分鐘＝只跳過一輪；盤外照舊漸進。
+_MIS_COOLDOWN_MAX_SESSION = 300
 _mis_gate = threading.Lock()
 _mis_last_req = 0.0
 
@@ -235,7 +239,9 @@ def _fetch_batch(part: List[str]) -> Dict[str, Dict]:
     _stats["mis_consec_fail"] += 1                   # 本批兩次都失敗
     if _stats["mis_consec_fail"] >= _MIS_TRIP_AFTER and not _mis_breaker_open():
         trips = _stats.get("mis_trips", 0)
-        cool = min(_MIS_COOLDOWN_SEC * (2 ** trips), _MIS_COOLDOWN_MAX)   # 5→10→20→30 分鐘
+        _n = now_tpe(); _hm = _n.hour * 60 + _n.minute
+        _cap = _MIS_COOLDOWN_MAX_SESSION if (_n.weekday() < 5 and 9 * 60 <= _hm <= 13 * 60 + 35) else _MIS_COOLDOWN_MAX
+        cool = min(_MIS_COOLDOWN_SEC * (2 ** trips), _cap)   # 盤外 5→10→20→30 分鐘；盤中封頂 5 分鐘
         _stats["mis_trips"] = trips + 1
         _stats["mis_last_trip_at"] = time.time()
         _stats["mis_breaker_until"] = time.time() + cool

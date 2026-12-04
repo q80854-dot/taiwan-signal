@@ -122,6 +122,8 @@ def test_global_throttle_spaces_requests_across_threads(monkeypatch):
 def test_breaker_cooldown_grows_and_resets(monkeypatch):
     _reset()
     rt._stats["mis_trips"] = 0
+    from datetime import datetime as _dt
+    monkeypatch.setattr(rt, "now_tpe", lambda: rt.TZ.localize(_dt(2026, 12, 4, 20, 0)))   # 盤外
     monkeypatch.setattr(rt, "_get_session", lambda: _Sess(fail=True))
     monkeypatch.setattr(rt.time, "sleep", lambda s: None)
     cools = []
@@ -162,3 +164,21 @@ def test_mis_200_non_json_counts_as_failure(monkeypatch):
     assert rt._fetch_batch(["tse_2330.tw"]) == {}
     assert rec and not any(rec)                       # 兩次嘗試都記失敗
     assert rt._mis_breaker_open()                    # 與連線失敗一樣會跳閘
+
+
+def test_breaker_cooldown_capped_at_5min_during_session(monkeypatch):
+    """2026-12-04：盤中漸進冷卻拉到 30 分鐘，09:00～10:16 快照全部 0 檔；盤中改為封頂 5 分鐘（只跳過一輪）。"""
+    from datetime import datetime as _dt
+    _reset()
+    rt._stats["mis_trips"] = 0
+    monkeypatch.setattr(rt, "now_tpe", lambda: rt.TZ.localize(_dt(2026, 12, 4, 9, 40)))
+    monkeypatch.setattr(rt, "_get_session", lambda: _Sess(fail=True))
+    monkeypatch.setattr(rt.time, "sleep", lambda s: None)
+    cools = []
+    for _ in range(4):
+        rt._stats["mis_breaker_until"] = None
+        rt._stats["mis_consec_fail"] = rt._MIS_TRIP_AFTER - 1
+        t0 = rt.time.time()
+        rt._fetch_batch(["tse_2330.tw"])
+        cools.append(round((rt._stats["mis_breaker_until"] - t0) / 60))
+    assert cools == [5, 5, 5, 5]
