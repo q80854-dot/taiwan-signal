@@ -2810,9 +2810,46 @@ def api_admin_backup_verify():
     """站主：備份還原驗證——匯出備份 CSV→解析→載入臨時 SQLite，確認筆數一致、可還原。唯讀。"""
     try:
         import shadow
-        return jsonify(shadow.verify_backup())
+        res = shadow.verify_backup()
+        try:   # 2026-12-04 維運中心：記下最近一次驗證結果（資料庫卡片顯示）；記不下來不影響回應
+            from state_store import store
+            import ops_center
+            store.set_meta(ops_center.BACKUP_VERIFY_KEY, {"at": _time.time(), "ok": bool(res.get("ok")),
+                                                          "match": bool(res.get("ok") and res.get("match")),
+                                                          "rows_db": res.get("rows_db"), "rows_restored": res.get("rows_restored")})
+        except Exception as e:
+            logger.warning(f"backup verify record: {e}")
+        return jsonify(res)
     except Exception as e:
         logger.error(f"api_admin_backup_verify: {e}", exc_info=True); return jsonify({"error": "還原驗證失敗"}), 500
+
+
+@app.route("/api/admin/ops")
+@members.owner_required
+@admin_auth.admin_required
+def api_admin_ops():
+    """2026-12-04 站主維運中心第一階段：8 張卡片集中顯示服務、排程、資料庫、資安、模型、資料品質、測試、部署狀態。
+    只讀記憶體與資料庫，不打外部來源、不觸發補抓或告警。"""
+    import os as _os
+    import ops_center
+    ctx = {"commit": (_os.environ.get("RENDER_GIT_COMMIT") or "")[:12] or None, "config_version": None,
+           "proc_start": _PROC_START, "uptime_s": _time.time() - _PROC_START,
+           "state_n": _STATE_TIMING["n"], "state_slow": _STATE_TIMING["slow"], "state_p95_ms": None, "heartbeat": {}}
+    try:
+        import strategy_version as _sv
+        ctx["config_version"] = _sv.config_hash()[:12]
+    except Exception:
+        pass
+    tot = sorted(r["total_ms"] for r in list(_STATE_TIMING["recent"]))
+    if tot:
+        ctx["state_p95_ms"] = tot[min(len(tot) - 1, int(0.95 * len(tot)))]
+    try:
+        hb = public_heartbeat()                       # 站主身分 → 回完整原因代碼
+        resp = hb[0] if isinstance(hb, tuple) else hb
+        ctx["heartbeat"] = resp.get_json() or {}
+    except Exception as e:
+        logger.warning(f"api_admin_ops heartbeat: {e}")
+    return jsonify(ops_center.build(ctx))
 
 
 @app.route("/api/signal_check/<key>")
