@@ -138,6 +138,31 @@ def get_ex_dividend(days=21):
     return _cached(f"ex{days}", 3600, _do)
 
 
+_WATCH_LAST_GOOD_MAX_DAYS = 3     # 處置／注意名單每天變動，沿用上限 3 天
+
+
+def _watch_save(key, rows):
+    """上市處置／注意名單抓取成功時存一份到資料庫（重啟後、來源暫時失敗時沿用，並標日期）。"""
+    try:
+        from state_store import store
+        store.set_meta(f"listed_watch_last_good:{key}", {"as_of": _tw_taipei_today().isoformat(), "items": rows})
+    except Exception as e:
+        logger.warning(f"listed_watch save {key}: {e}")
+
+
+def _watch_fallback(res, key):
+    """抓取失敗：沿用資料庫裡最近一次成功的上市名單（3 天內），名稱後標取得日期；沒有就維持空白並保留錯誤訊息。"""
+    try:
+        from state_store import store
+        v = store.get_meta(f"listed_watch_last_good:{key}", None) or {}
+        as_of = dt.date.fromisoformat(str(v.get("as_of")))
+        if (_tw_taipei_today() - as_of).days <= _WATCH_LAST_GOOD_MAX_DAYS and isinstance(v.get("items"), list):
+            res[key].extend(dict(x, stale_as_of=as_of.isoformat()) for x in v["items"])
+            res.setdefault("stale", []).append(f"{key}:{as_of.isoformat()}")
+    except Exception:
+        pass
+
+
 def get_listed_watch():
     """處置股、注意股（上市＋上櫃）。保留官方欄位，前端自行顯示。"""
     def _do():
@@ -151,15 +176,26 @@ def get_listed_watch():
                     # ★ 修正：2026-10-09——原本非 OK 直接 continue、不留紀錄，前端會把「抓取失敗」
                     # 誤顯示成「目前無處置/注意股」。改成記進 errors 讓狀態可見（fail-surface）。
                     res["errors"].append(f"{key}: 來源回應非 OK（stat={str(j.get('stat'))[:60]}）")
+                    _watch_fallback(res, key)
                     continue
                 f = j.get("fields", [])
+                rows = []
                 for row in j.get("data", []):
                     d = dict(zip(f, row))
-                    res[key].append({"code": str(d.get("證券代號", "")).strip(), "name": str(d.get("證券名稱", "")).strip(),
-                                     "period": str(d.get("處置起迄時間") or d.get("公布日期") or d.get("日期") or "").strip(),
-                                     "reason": str(d.get("處置條件") or d.get("注意交易資訊") or "").strip()[:80]})
+                    rows.append({"code": str(d.get("證券代號", "")).strip(), "name": str(d.get("證券名稱", "")).strip(),
+                                 "period": str(d.get("處置起迄時間") or d.get("公布日期") or d.get("日期") or "").strip(),
+                                 "reason": str(d.get("處置條件") or d.get("注意交易資訊") or "").strip()[:80]})
+                # 12/05（Codex 複審）：先驗證再顯示——data 要是 list、欄位要有證券代號、每列代號是數字；不合格當成抓取失敗走備援
+                if not (isinstance(j.get("data"), list) and "證券代號" in f
+                        and all(re.fullmatch(r"\d{4,6}[A-Z]?", x["code"]) for x in rows)):
+                    res["errors"].append(f"{key}: 來源格式不符")
+                    _watch_fallback(res, key)
+                    continue
+                res[key].extend(rows)
+                _watch_save(key, rows)
             except Exception as e:
                 res["errors"].append(f"{key}: {e}")
+                _watch_fallback(res, key)
         try:   # 上櫃：TPEx OpenAPI（由 market_extras 取得，15 分鐘快取）
             import market_extras
             f = market_extras.get_flags()

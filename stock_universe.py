@@ -843,13 +843,32 @@ def _alert_market_fetch_fail(market: str, kept: int):
         logger.warning(f"_alert_market_fetch_fail: {e}")
 
 
+def _write_raw_to_disk(p):
+    """★ 12/05 Codex 稽核 #3：先寫暫存檔再整檔替換（原本直接開目標檔截斷，寫到一半中止會留下半份 JSON，
+    之後每次讀取都拋錯、也不會退回資料庫）。"""
+    import tempfile
+    fd, tmp = tempfile.mkstemp(prefix=".raw_universe.", suffix=".tmp", dir=os.path.dirname(RAW_CACHE_PATH) or ".")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(p, f, ensure_ascii=False)
+        os.replace(tmp, RAW_CACHE_PATH)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def _read_raw_from_disk():
     """安全讀取硬碟上的原始清單快取（讀不到回 None）；供單一市場抓失敗時沿用前次清單。"""
     try:
         if os.path.exists(RAW_CACHE_PATH):
             with open(RAW_CACHE_PATH, "r", encoding="utf-8") as f:
                 p = json.load(f)
-            if isinstance(p, dict) and p.get("stocks"):
+            # 12/05：結構也要對（stocks 是 list、每筆是 dict），格式不對當成沒有舊檔
+            if (isinstance(p, dict) and isinstance(p.get("stocks"), list) and p["stocks"] and isinstance(p.get("sector_map"), dict)
+                    and all(isinstance(x, dict) and {"code", "close", "volume_lots", "is_etf"} <= x.keys() for x in p["stocks"])):
                 return p
     except Exception as e:
         logger.warning(f"_read_raw_from_disk: {e}")
@@ -981,8 +1000,7 @@ def _get_raw_universe_inner(force_refresh=False) -> Dict:
         _p = _load_raw_from_db()
         if _p and time.time() - _p.get("fetched_at", 0) < CACHE_TTL and not _date_stale(_p) and not _market_coverage_bad(_p):
             try:
-                with open(RAW_CACHE_PATH, "w", encoding="utf-8") as f:
-                    json.dump(_p, f, ensure_ascii=False)
+                _write_raw_to_disk(_p)
             except Exception:
                 pass
             _raw_mem_cache, _raw_mem_cache_at = _p, time.time()
@@ -993,14 +1011,15 @@ def _get_raw_universe_inner(force_refresh=False) -> Dict:
         if _raw_mem_cache is not None and time.time() - _raw_mem_cache_at < CACHE_TTL:
             _c = _raw_mem_cache
         else:
-            with open(RAW_CACHE_PATH, "r", encoding="utf-8") as f:
-                _c = json.load(f)
-        if not _date_stale(_c) and not _market_coverage_bad(_c):
+            _c = _read_raw_from_disk()             # 12/05：檔案壞掉讀不到 → 直接重新下載（不拋錯）
+        if _c is None:
+            pass
+        elif not _date_stale(_c) and not _market_coverage_bad(_c):
             if _c is not _raw_mem_cache:
                 logger.info("使用快取原始品種清單")
                 _raw_mem_cache, _raw_mem_cache_at = _c, time.time()
             return _c
-        if _market_coverage_bad(_c):
+        elif _market_coverage_bad(_c):
             logger.warning("快取缺一整個市場（上市或上櫃），強制重新下載")
         else:
             logger.info("官方日行情的資料日期已過期，重新下載")
@@ -1061,10 +1080,10 @@ def _download_raw_universe() -> Dict:
         if _raw_mem_cache is not None:
             logger.warning("_get_raw_universe: 本次刷新失敗，沿用記憶體裡的舊快取")
             return _raw_mem_cache
-        if os.path.exists(RAW_CACHE_PATH):
+        _old = _read_raw_from_disk()            # 12/05：硬碟檔壞掉時不拋錯（行為同「沒有舊檔」）
+        if _old:
             logger.warning("_get_raw_universe: 本次刷新失敗，改讀硬碟舊快取（可能已過期）")
-            with open(RAW_CACHE_PATH, "r", encoding="utf-8") as f:
-                _raw_mem_cache = json.load(f)
+            _raw_mem_cache = _old
             _raw_mem_cache_at = time.time()
             return _raw_mem_cache
         return {"stocks": [], "sector_map": {}, "fetched_at": time.time(), "fetch_ok": False,
@@ -1111,8 +1130,7 @@ def _download_raw_universe() -> Dict:
                "otc_quote_date": otc_quote_date,
                "tse_stale": tse_stale, "otc_stale": otc_stale,
                "dates_mismatch": bool(tse_quote_date and otc_quote_date and tse_quote_date != otc_quote_date)}
-    with open(RAW_CACHE_PATH, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False)
+    _write_raw_to_disk(payload)
     _save_raw_to_db(payload)
     _raw_mem_cache, _raw_mem_cache_at = payload, time.time()
     logger.info(f"原始品種清單: {len(all_stocks)} 檔（上市+上櫃，未過濾）")

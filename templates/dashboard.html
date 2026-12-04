@@ -4113,7 +4113,7 @@ async function fetchCalendar(){
     document.getElementById('cal-ex').innerHTML=ex.length?ex.slice(0,80).map(x=>`<tr><td>${esc(x.date.slice(5))}</td><td>${esc(x.code)} ${esc(x.name)}${mineTag(x.mine)}</td><td>${esc(x.type)||'—'}</td><td>${esc(x.cash)||'—'}</td></tr>`).join(''):`<tr><td colspan="4" style="text-align:center;padding:16px;color:var(--t3)">${(d.ex&&d.ex.error)?'資料源本次抓取失敗':'未來 3 週無除權息'}</td></tr>`;
     document.getElementById('cal-ex-note').textContent=((d.ex&&d.ex.source)||'')+((d.ex&&d.ex.errors&&d.ex.errors.length)?'　⚠ 部分資料源暫時抓取失敗，稍後會自動重試':'');
     const w=d.watch||{},rows=[...(w.disposal||[]).map(x=>['處置',x]),...(w.attention||[]).map(x=>['注意',x])];
-    document.getElementById('cal-watch').innerHTML=rows.length?rows.slice(0,120).map(([k,x])=>`<tr><td>${k}</td><td>${esc(x.code)} ${esc(x.name)}${mineTag(x.mine)}</td><td style="font-size:11px">${esc(x.period)} ${esc(x.reason)}</td></tr>`).join(''):'<tr><td colspan="3" style="text-align:center;padding:16px;color:var(--t3)">目前無資料</td></tr>';
+    document.getElementById('cal-watch').innerHTML=rows.length?rows.slice(0,120).map(([k,x])=>`<tr><td>${k}</td><td>${esc(x.code)} ${esc(x.name)}${mineTag(x.mine)}</td><td style="font-size:11px">${esc(x.period)} ${esc(x.reason)}${x.stale_as_of?` <span style="color:var(--t3)">（沿用 ${esc(String(x.stale_as_of).slice(5).replace('-','/'))} 名單）</span>`:''}</td></tr>`).join(''):'<tr><td colspan="3" style="text-align:center;padding:16px;color:var(--t3)">目前無資料</td></tr>';
     document.getElementById('cal-watch-note').textContent=w.source||'';
   }catch(e){document.getElementById('cal-ex').innerHTML='<tr><td colspan="4" style="text-align:center;padding:16px;color:var(--t3)">載入失敗</td></tr>';}
 }
@@ -4196,7 +4196,7 @@ async function addInstEvents(code){
     const c=String(code||'').split('.')[0];if(!c)return;
     const d=await (await fetch('/api/calendar')).json(),ev=[];
     (d.ex&&d.ex.items||[]).filter(x=>x.code===c).forEach(x=>ev.push(`除${esc2(x.type)||'權息'}日 ${x.date}${x.cash&&x.cash!=='0'?'（現金股利 '+esc2(x.cash)+'）':''}`));
-    ['disposal','attention'].forEach(k=>(d.watch&&d.watch[k]||[]).filter(x=>x.code===c).forEach(x=>ev.push((k==='disposal'?'處置股：':'注意股：')+esc2(x.period)+' '+esc2(x.reason))));
+    ['disposal','attention'].forEach(k=>(d.watch&&d.watch[k]||[]).filter(x=>x.code===c).forEach(x=>ev.push((k==='disposal'?'處置股：':'注意股：')+esc2(x.period)+' '+esc2(x.reason)+(x.stale_as_of?'（沿用 '+esc2(String(x.stale_as_of).slice(5).replace('-','/'))+' 名單）':''))));
     if(!ev.length)return;
     const el=document.getElementById('inst-result');if(!el)return;
     const b=document.createElement('div');b.className='note-box';b.style.cssText='margin-bottom:12px;border-left-color:var(--warn)';
@@ -4796,7 +4796,7 @@ function _ownershipHtml(d){
   const cards=[];
   if(FH&&FH.ratio!=null)cards.push(['外資及陸資持股比率',FH.ratio+'%',(FH.date?String(FH.date).replace(/^(\d{4})(\d{2})(\d{2})$/,'$2/$3')+' ':'')+(FH.ceiling!=null?'投資上限 '+FH.ceiling+'%':'')+(FH.stale?'（沿用前次資料）':'')]);
   if(BD&&BD.ratio!=null)cards.push(['董監事持股比率',BD.ratio+'%',BD.pledge_pct!=null?'設質 '+BD.pledge_pct+'%':'內部人']);
-  if(DP&&DP.big_pct!=null)cards.push(['集保大戶持股（≥400 張）',DP.big_pct+'%',DP.date?DP.date+' 集保':'']);
+  if(DP&&DP.big_pct!=null)cards.push(['集保大戶持股（≥400 張）',DP.big_pct+'%',(DP.date?DP.date+' 集保':'')+(DP.stale?'（沿用前次資料）':'')]);
   if(DP&&DP.small_pct!=null)cards.push(['散戶持股（≤10 張）',DP.small_pct+'%',DP.holders?_fmtN(DP.holders,0)+' 股東人數':'']);
   if(!cards.length)return '';
   const cols=cards.length;
@@ -6237,7 +6237,11 @@ function c7Draw(){
   const pct=_uni?Math.min(100,_rcv/_uni*100):0;
   const rC=v5Card('',`${v5E(fmtMinguoYM(rv.expected_period||rv.have_period))} 營收公布進度`,rv.deadline?`截止 ${v5E(String(rv.deadline).slice(5).replace('-','/'))}`:'每月 10 日前',_uni?`<div style="display:flex;align-items:baseline;gap:8px"><span class="o-big" style="font-size:26px">${v5F(_rcv,0)}</span><span style="font-size:13px;color:var(--t3)">/ ${v5F(_uni,0)} 家已公布</span></div><div class="o-bar" style="height:8px;margin-top:12px;background:var(--s3)"><i style="flex:${pct};background:var(--ink)"></i><i style="flex:${100-pct}"></i></div><div style="font-size:12px;color:var(--t3);margin-top:10px">${rv.in_window?'公布期間內，系統每 10 分鐘補抓一次。':rv.is_latest?'本期已全數到齊。':'下一期將於月初開始公布。'}</div>`:'<div class="o-lbl">營收狀態暫無資料</div>');
   const w=(_x7.c.cal||{}).watch||{},wn=(w.disposal||[]).length,an=(w.attention||[]).length;
-  const wC=v5Card('','處置與注意股',`處置 ${wn} · 注意 ${an}`,(w.disposal||[]).slice(0,5).map(x=>`<div class="o-row2" style="align-items:center"><span style="flex:1;font-size:13px">${v5E(x.name)} <span class="o-mono" style="color:var(--t3)">${v5E(x.code)}</span><span style="display:block;font-size:11px;color:var(--t3)">處置 ${c9Per(x.period)}</span></span>${x.mine?'<span class="o-tag warn">持倉</span>':''}</div>`).join('')||'<div class="o-lbl">—</div>');
+  /* 12/05：處置、注意各自判斷——上市名單讀不到又沒有前次名單時，那一項顯示 —（不顯示成 0）；沿用前次名單要標日期 */
+  const wSk=k=>((w.stale||[]).map(String).find(x=>x.startsWith(k+':'))||'').split(':')[1]||'',wEk=k=>!wSk(k)&&(w.errors||[]).some(e=>String(e).startsWith(k+':'));
+  const wSt=[...new Set(['disposal','attention'].map(wSk).filter(Boolean))].map(x=>x.slice(5).replace('-','/')).join('、'),wErr=wEk('disposal')&&wEk('attention')&&!wn&&!an;
+  const wOtc=(w.errors||[]).some(e=>String(e).startsWith('上櫃'));   /* 上櫃名單讀不到：件數只含上市，要講清楚 */
+  const wC=v5Card('','處置與注意股',wErr?'名單暫時讀不到':`處置 ${wEk('disposal')?'—':wn} · 注意 ${wEk('attention')?'—':an}`+(wSt?`（上市沿用 ${v5E(wSt)} 名單）`:'')+(wOtc?'（上櫃暫時讀不到）':''),(w.disposal||[]).slice(0,5).map(x=>`<div class="o-row2" style="align-items:center"><span style="flex:1;font-size:13px">${v5E(x.name)} <span class="o-mono" style="color:var(--t3)">${v5E(x.code)}</span><span style="display:block;font-size:11px;color:var(--t3)">處置 ${c9Per(x.period)}</span></span>${x.mine?'<span class="o-tag warn">持倉</span>':''}</div>`).join('')||'<div class="o-lbl">—</div>');
   // 本月月曆：有事件的日子以分類色點標示，點日期跳到該週
   const _mref=(t>=mon&&t<=sun)?t:x7Add(mon,3),mf=new Date(Date.UTC(+_mref.slice(0,4),+_mref.slice(5,7)-1,1)),my=mf.getUTCFullYear(),mm=mf.getUTCMonth(),nd=new Date(Date.UTC(my,mm+1,0)).getUTCDate(),lead=(mf.getUTCDay()+6)%7;
   const tMon=x7Add(t,-((new Date(t+'T00:00:00Z').getUTCDay()+6)%7));
@@ -7131,10 +7135,10 @@ function v5TabChip(){
       <div style="display:flex;gap:12px"><span class="o-leg"><i style="height:8px;width:8px;background:var(--acc)"></i>融資</span><span class="o-leg"><i style="height:8px;width:8px;background:var(--s3)"></i>融券（獨立比例）</span></div></div>`);})():'';
   const mg=(fm&&fm.margin&&fm.margin.latest)||{},m0=d.margin||{},dp=d.dispersion||{};
   const mgOff=fm&&fm.margin&&fm.margin.fallback==='official';
-  const mgC=v5Card('o-c4','信用交易與股權分散',`${mgOff?(mg.date?'融資券 官方 '+v5E(mg.date.slice(5).replace('-','/')):'融資券 官方最新一期（未附日期）'):v5E((mg.date||'').slice(5).replace('-','/'))}${dp.date?' · 集保 '+v5E(String(dp.date).slice(4,6)+'/'+String(dp.date).slice(6,8)):''}`,`<div style="display:flex;flex-direction:column;gap:14px"><div class="o-inset" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+  const mgC=v5Card('o-c4','信用交易與股權分散',`${mgOff?(mg.date?'融資券 官方 '+v5E(mg.date.slice(5).replace('-','/')):'融資券 官方最新一期（未附日期）'):v5E((mg.date||'').slice(5).replace('-','/'))}${dp.date?' · 集保 '+v5E(String(dp.date).slice(4,6)+'/'+String(dp.date).slice(6,8))+(dp.stale?'（沿用前次）':''):''}`,`<div style="display:flex;flex-direction:column;gap:14px"><div class="o-inset" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
     <div class="o-stat">融資餘額<b>${v5F(mg.margin??m0.margin_balance,0)}</b></div><div class="o-stat">融資增減<b class="${v5C(mg.margin_chg)}">${v5S(mg.margin_chg)}</b></div><div class="o-stat">使用率<b>${v5FP(fm&&fm.margin?fm.margin.margin_use_pct:null,1)}</b></div>
     <div class="o-stat">融券餘額<b>${v5F(mg.short??m0.short_balance,0)}</b></div><div class="o-stat">券資比<b>${mg.margin?v5FP((mg.short||0)/mg.margin*100,2):'—'}</b></div><div class="o-stat">股東人數<b>${dp.holders?v5F(dp.holders/1e4,1)+' 萬':'—'}</b></div></div>
-    ${dp.big_pct!=null?`<div><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--t3);margin-bottom:8px"><span>持股分級</span><span>400 張以上 ${v5FP(dp.big_pct,1)}${dp.k1000_pct!=null?'（其中千張以上 '+v5FP(dp.k1000_pct,1)+'）':''}</span></div><div class="o-bar" style="height:12px"><i style="flex:${dp.big_pct};background:var(--ink)"></i><i style="flex:${Math.max(0,100-dp.big_pct-(dp.small_pct||0))};background:var(--t3)"></i><i style="flex:${dp.small_pct||0};background:var(--s3)"></i></div><div style="display:flex;justify-content:space-between;margin-top:8px;font-size:11px;color:var(--t3)"><span>≥400 張</span><span>10–400 張</span><span>散戶 ${v5FP(dp.small_pct,1)}</span></div></div>`:''}</div>`);
+    ${dp.big_pct!=null&&dp.small_pct!=null?`<div><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--t3);margin-bottom:8px"><span>持股分級</span><span>400 張以上 ${v5FP(dp.big_pct,1)}${dp.k1000_pct!=null?'（其中千張以上 '+v5FP(dp.k1000_pct,1)+'）':''}</span></div><div class="o-bar" style="height:12px"><i style="flex:${dp.big_pct};background:var(--ink)"></i><i style="flex:${Math.max(0,100-dp.big_pct-(dp.small_pct||0))};background:var(--t3)"></i><i style="flex:${dp.small_pct||0};background:var(--s3)"></i></div><div style="display:flex;justify-content:space-between;margin-top:8px;font-size:11px;color:var(--t3)"><span>≥400 張</span><span>10–400 張</span><span>散戶 ${v5FP(dp.small_pct,1)}</span></div></div>`:''}</div>`);
   const ld=asc(fm&&fm.lending&&fm.lending.days),dt=asc(fm&&fm.daytrade&&fm.daytrade.days),sh=(d.flags||{}).short||{};
   const lmx=Math.max(1,...ld.map(x=>x.lots||0));
   const sblC=v5Card('o-c4','借券與當沖',[ld.length?`借券近 ${ld.length} 個交易日`:'',dt.length?`當沖近 ${dt.length} 個交易日`:''].filter(Boolean).join(' · ')||'沒有資料',`<div style="display:flex;flex-direction:column;gap:14px">${ld.length?`<div style="display:flex;gap:6px;height:70px;align-items:flex-end">${ld.map(x=>`<i style="flex:1;display:block;height:${Math.max(4,(x.lots||0)/lmx*100).toFixed(0)}%;border-radius:2px;background:var(--acc)" title="${v5E(x.date)} ${v5F(x.lots,0)} 張"></i>`).join('')}</div><div style="font-size:11px;color:var(--t3);margin-top:-8px">借券成交量（張）</div>`:''}
