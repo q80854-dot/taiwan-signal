@@ -100,10 +100,12 @@ def test_member_performance_has_no_twd(cl, monkeypatch):
 
 def test_member_signal_check_hides_lots(cl, monkeypatch):
     import health
-    monkeypatch.setattr(health, "check_signal", lambda k: {"checks": [{"name": "流動性", "msg": "建議約 2.0 張，占當日成交 0.1%（2000 張）"}]})
+    seen = []
+    monkeypatch.setattr(health, "check_signal", lambda k, owner=True: seen.append(owner) or {"checks": [{"name": "流動性", "msg": "建議約 2.0 張，占當日成交 0.1%（2000 張）"}]})
     _member(cl)
     s = cl.get("/api/signal_check/2330").get_data(as_text=True)
-    assert "建議約" not in s and "占當日成交" in s
+    assert "建議約" not in s                 # 輸出過濾仍是第二道防線
+    assert seen == [False]                   # 12/05 NEW-01：會員版由 health 直接產生不含成交占比的版本
 
 
 def test_public_summary_has_no_capital(cl):
