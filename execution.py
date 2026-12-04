@@ -315,9 +315,9 @@ def leg_labels(legs, entry=None, sl=None, tp1=None) -> str:
             out.append({"tp1": "停利一", "tp2": "停利二", "tp3": "停利三"}[st])
         elif st == "stop":
             if "tp2" in hit:
-                name, trig = "觸及移動停損（停損已移至目標 1）", tp1
+                name, trig = "觸及移動停利（出場線已移至目標 1）", tp1
             elif "tp1" in hit:
-                name, trig = "觸及保本停損（停損已移至成本價）", entry
+                name, trig = "保本出場（出場線已移至成本價）", entry
             else:
                 name, trig = "停損", sl
             px, tp = _px(l.get("price")), _px(trig)
@@ -340,10 +340,14 @@ def relabel_exit_text(text, body=None):
     只寫「停損」但內文損益合計為正（例如一價鎖死後隔日才成交）→ 補「費後淨獲利」，不讓標題與數字矛盾。"""
     if not isinstance(text, str) or "停損" not in text:
         return text
+    # 2026-12-02～12-04 寫入的名稱仍含「停損」字樣（使用者 12/04：賺錢的出場線應叫停利／保本）
+    if "觸及移動停損（停損已移至目標 1）" in text or "觸及保本停損（停損已移至成本價）" in text:
+        return (text.replace("觸及移動停損（停損已移至目標 1）", "觸及移動停利（出場線已移至目標 1）")
+                    .replace("觸及保本停損（停損已移至成本價）", "保本出場（出場線已移至成本價）"))
     if "停利一＋停利二＋停損" in text:
-        return text.replace("停利一＋停利二＋停損", "停利一＋停利二＋觸及移動停損（停損已移至目標 1）")
+        return text.replace("停利一＋停利二＋停損", "停利一＋停利二＋觸及移動停利（出場線已移至目標 1）")
     if "停利一＋停損" in text:
-        return text.replace("停利一＋停損", "停利一＋觸及保本停損（停損已移至成本價）")
+        return text.replace("停利一＋停損", "停利一＋保本出場（出場線已移至成本價）")
     import re
     b = str(body or "")
     m = re.search(r"合計\s*([+-]?[\d,]+(?:\.\d+)?)\s*元", b)      # 先看金額（百分比四捨五入後可能是 +0.0%）

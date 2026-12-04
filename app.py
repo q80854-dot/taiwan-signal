@@ -1677,7 +1677,7 @@ def _bars_since(ticker, gen_date):
     return data, idx
 
 def _position_view(r):
-    """單筆訊號的生命週期：R倍數、離停損緩衝、持有天數、MAE/MFE、移動停損建議。"""
+    """單筆訊號的生命週期：R倍數、離出場線緩衝、持有天數、MAE/MFE、目前出場線（停損／保本／移動停利）。"""
     entry = r.get("entry_price") or r.get("current_price") or 0
     sl = r.get("stop_loss") or 0
     buy = r.get("direction") == "buy"
@@ -1717,29 +1717,40 @@ def _position_view(r):
             move = (last - entry) if buy else (entry - last)
             out["r_now"] = round(move / risk, 2)
             out["pnl_now_pct"] = round(move / entry * 100, 2)
-            out["cushion_pct"] = round(((last - sl) if buy else (sl - last)) / last * 100, 2) if last else None
-            # ★ 2026-11-11 LIVE01：現價已到/穿越停損 → 標記 breached（已觸停、待盤後結算確認），
-            # 不可與「近停損」混為一談、也不可用「距停損≈0%」暗示安全。breach_pct＝穿越幅度。
-            if last and sl:
-                breached = (last <= sl) if buy else (last >= sl)
+            # ★ 2026-12-04 出場線與正式結算同一套規則（execution.StagedPosition／backtester.simulate_staged_exit）：
+            # 碰到目標 1 → 出第一批 1/3，剩餘部位出場線移到成本價（保本）；碰到目標 2 → 出第二批 1/3，
+            # 剩餘出場線移到目標 1（移動停利，鎖定獲利）。出場線在成本以下才叫「停損」（使用者 12/04）。
+            # 舊版另用 +1R／+2R 給「停損上移」建議：與結算規則不一致，且把高於成本的出場線叫停損，已移除。
+            # stop 欄位仍是原始停損（風險金額沿用，偏保守）；exit_line／exit_kind 是目前應掛的出場線。
+            tp1, tp2 = r.get("tp1") or 0, r.get("tp2") or 0
+            line, kind = sl, "停損"
+            if idx and r.get("result") == "pending":
+                if tp1 and tp2 and ((hh >= tp2) if buy else (ll <= tp2)):
+                    line, kind = tp1, "移動停利"
+                elif tp1 and ((hh >= tp1) if buy else (ll <= tp1)):
+                    line, kind = entry, "保本"
+            out["exit_line"], out["exit_kind"] = round(line, 2), kind
+            out["cushion_pct"] = round(((last - line) if buy else (line - last)) / last * 100, 2) if last else None
+            # ★ 2026-11-11 LIVE01：現價已到/穿越出場線 → 標記 breached（已觸及、待盤後結算確認），
+            # 不可與「近出場線」混為一談、也不可用「距出場線≈0%」暗示安全。breach_pct＝穿越幅度。
+            if last and line:
+                breached = (last <= line) if buy else (last >= line)
                 out["breached"] = bool(breached)
                 if breached:
-                    out["breach_pct"] = round(abs(last - sl) / sl * 100, 2)
+                    out["breach_pct"] = round(abs(last - line) / line * 100, 2)
+            if kind == "保本":
+                out["stop_suggest"], out["stop_suggest_label"] = round(line, 2), "出場線移至保本"
+                out["stop_suggest_why"] = "已達目標 1：第一批 1/3 停利出場，剩餘部位出場線上移至成本價（保本）"
+            elif kind == "移動停利":
+                out["stop_suggest"], out["stop_suggest_label"] = round(line, 2), "啟動移動停利"
+                out["stop_suggest_why"] = "已達目標 2：第二批 1/3 停利出場，剩餘部位移動停利至目標 1（鎖定獲利）"
             # 進度條：停損(0) → 進場 → TP1
-            tp1 = r.get("tp1") or 0
             if tp1:
                 span = (tp1 - sl) if buy else (sl - tp1)
                 cur = (last - sl) if buy else (sl - last)
                 out["progress"] = round(max(0, min(1, cur / span)), 3) if span else 0
                 ent = (entry - sl) if buy else (sl - entry)
                 out["entry_mark"] = round(max(0, min(1, ent / span)), 3) if span else 0
-            # 動態停損建議：已達 +1R 抬到成本；已達 +2R 鎖 +1R
-            sug, why = None, ""
-            mfe_r = out.get("mfe_r", 0) or 0
-            if r.get("result") == "pending":
-                if mfe_r >= 2: sug, why = (entry + risk if buy else entry - risk), "已曾達 +2R，建議停損上移鎖定 +1R"
-                elif mfe_r >= 1: sug, why = entry, "已曾達 +1R，建議停損上移至成本價（保本）"
-            if sug: out["stop_suggest"] = round(sug, 2); out["stop_suggest_why"] = why
     except Exception as e:
         out["error"] = str(e)[:80]
     return out
@@ -5971,7 +5982,7 @@ def api_backtest_partial_exit_run():
     min_score = request.args.get("min_score", default=65.0, type=float)
     threading.Thread(target=_run_partial_exit_bt_bg, args=(min_score,), daemon=True).start()
     return jsonify({"status": "started", "min_score": min_score,
-                     "note": "TW50成分股，用真正的「各1/3分批出場＋保本移動停損」模擬（非單一出場價簡化模型），"
+                     "note": "TW50成分股，用真正的「各1/3分批出場＋目標 1 後移至保本、目標 2 後移動停利至目標 1」模擬（非單一出場價簡化模型），"
                              "背景執行，用 /api/backtest/partial_exit/result 查進度"})
 
 @app.route("/api/backtest/partial_exit/result")
