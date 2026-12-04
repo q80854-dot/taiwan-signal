@@ -220,3 +220,20 @@ def test_fetch_indices_goes_through_throttle(monkeypatch):
     except Exception:
         pass
     assert len(n) >= 2                                   # 加權、櫃買各至少一次
+
+
+def test_preopen_trip_does_not_block_session_beyond_5min(monkeypatch):
+    """2026-12-04 審查：08:58 盤外跳閘（漸進冷卻 20 分鐘）時，進入盤中後最多只停到「最後一次跳閘後 5 分鐘」。"""
+    from datetime import datetime as _dt
+    _reset()
+    now = rt.time.time()
+    rt._stats["mis_last_trip_at"] = now - 360            # 6 分鐘前（08:58）跳閘
+    rt._stats["mis_breaker_until"] = now + 14 * 60       # 盤外漸進冷卻還剩 14 分鐘
+    monkeypatch.setattr(rt, "now_tpe", lambda: rt.TZ.localize(_dt(2026, 12, 7, 9, 4)))
+    assert rt._mis_breaker_open() is False               # 盤中：已超過 5 分鐘 → 放行
+    monkeypatch.setattr(rt, "now_tpe", lambda: rt.TZ.localize(_dt(2026, 12, 6, 9, 4)))   # 週日
+    assert rt._mis_breaker_open() is True                # 盤外照舊
+    rt._stats["mis_last_trip_at"] = now - 120            # 2 分鐘前才跳閘：盤中也要等滿 5 分鐘
+    monkeypatch.setattr(rt, "now_tpe", lambda: rt.TZ.localize(_dt(2026, 12, 7, 9, 4)))
+    assert rt._mis_breaker_open() is True
+    _reset()

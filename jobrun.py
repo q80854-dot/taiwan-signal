@@ -89,8 +89,10 @@ def finish(job: str, result: str, reason: Optional[str] = None, detail: Optional
         logger.warning(f"jobrun.finish({job}): {e}")
 
 
-def rows(occ_date: str) -> Dict[str, Dict]:
-    ensure_table()
+def rows(occ_date: str, ensure: bool = True) -> Dict[str, Dict]:
+    """ensure=False：只讀（不建表；表不存在時拋例外），給維運中心等讀取端用。"""
+    if ensure:
+        ensure_table()
     from state_store import store
     with store._conn() as conn:
         rs = conn.execute("SELECT * FROM job_runs WHERE occ_date=?", (occ_date,)).fetchall()
@@ -105,13 +107,13 @@ def _is_trading(d: datetime) -> Optional[bool]:
         return None
 
 
-def status(now: Optional[datetime] = None) -> Dict:
+def status(now: Optional[datetime] = None, ensure: bool = True) -> Dict:
     """今天每個關鍵排程的狀態：done／zero／running／late／missing／pending（還沒到時間）／not_applicable。"""
     now = now or _now()
     d = now.strftime("%Y-%m-%d")
     trading = _is_trading(now)
     try:
-        got = rows(d)
+        got = rows(d, ensure=ensure)
         db_ok = True
     except Exception as e:
         logger.warning(f"jobrun.status: {e}")

@@ -7,6 +7,11 @@
 import time
 
 import pytest
+from datetime import datetime, timedelta, timezone
+
+
+def _today():
+    return datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
 
 import members
 import app as app_module
@@ -65,7 +70,7 @@ def test_check_fires_once_per_direction_per_day(monkeypatch):
     _fresh(sub)
     members.set_alert(sub, "2330", "台積電", "TSE", "1050", "960")
     import realtime
-    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"code": "2330", "price": 1100.0}})   # 突破目標價
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"code": "2330", "price": 1100.0, "date": _today()}})   # 突破目標價
     assert members.check_member_alerts() == 1
     assert members.unread_count(sub) == 1
     assert members.check_member_alerts() == 0          # 同方向同一天不重複
@@ -79,7 +84,7 @@ def test_check_stop_direction(monkeypatch):
     _fresh(sub)
     members.set_alert(sub, "2330", "台積電", "TSE", None, "960")
     import realtime
-    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"code": "2330", "price": 900.0}})
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"code": "2330", "price": 900.0, "date": _today()}})
     assert members.check_member_alerts() == 1
     assert members.notes_of(sub)[0]["kind"] == "price_down"
 
@@ -90,7 +95,7 @@ def test_no_fire_when_price_between(monkeypatch):
     _fresh(sub)
     members.set_alert(sub, "2330", "台積電", "TSE", "1050", "960")
     import realtime
-    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"code": "2330", "price": 1000.0}})
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"code": "2330", "price": 1000.0, "date": _today()}})
     assert members.check_member_alerts() == 0 and members.unread_count(sub) == 0
 
 
@@ -134,3 +139,19 @@ def test_alerts_api_rejects_obvious_typos(cl, monkeypatch):
     assert r.status_code == 200
     r = cl.put("/api/my/alerts", json={"code": "2330"}, headers=H)
     assert r.status_code == 400 and r.get_json()["error"] == "請至少填一個提醒價"
+
+
+def test_stale_quote_from_previous_day_does_not_fire(monkeypatch):
+    """2026-12-04 Codex 審查：開盤前 MIS 可能仍回上一交易日的成交價；不可用舊價發今天的通知、也不可用掉當天額度。"""
+    sub = "g-al-stale"
+    _wipe_all_alerts()
+    _fresh(sub)
+    members.set_alert(sub, "2330", "台積電", "TSE", "1050", "960")
+    import realtime
+    old = (datetime.now(timezone(timedelta(hours=8))) - timedelta(days=3)).strftime("%Y-%m-%d")
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"code": "2330", "price": 1100.0, "date": old}})
+    assert members.check_member_alerts() == 0 and members.unread_count(sub) == 0
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"code": "2330", "price": 1100.0}})   # 沒有日期也不判斷
+    assert members.check_member_alerts() == 0
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"code": "2330", "price": 1100.0, "date": _today()}})
+    assert members.check_member_alerts() == 1           # 今天真的到價才通知（額度沒被舊價用掉）

@@ -2376,16 +2376,22 @@ _HEARTBEAT_FINAL_DUE = (9, 0)        # 08:20 定案、08:55 備援；09:00 仍�
 _HEARTBEAT_TICK_STALE_MIN = 5        # 每分鐘的排程器心跳超過 5 分鐘沒更新＝排程器停了
 
 
-@app.route("/api/public/heartbeat")
-def public_heartbeat():
-    """★ 2026-12-02 Codex 審查 [05][06]：給站外監測（UptimeRobot 等）用的「今天該做的事有沒有做完」。
-    /healthz 只代表程序活著；程序活著但排程器停了、或 08:20 正式定案沒完成時，/healthz 仍是 200，站內告警也可能發不出去。
-    這裡回 200＝正常；503＝需要處理（problems 列出原因代碼）。只回狀態，不含任何訊號內容、持倉或個資。"""
+def _heartbeat_snapshot() -> dict:
+    """心跳判斷（站外監測 /api/public/heartbeat 與站主維運中心共用）。回傳完整內容（含原因代碼）；
+    授權、脫敏與 HTTP 狀態碼由各呼叫端處理。read_errors＝資料庫讀取失敗的項目（此時判斷依據不完整）。"""
     from state_store import store
-    problems = []
+    problems, read_errors = [], []
     now = datetime.now(TZ_TAIPEI)
     today = now.strftime("%Y-%m-%d")
-    hw = store.get_meta(_HEALTH_WATCH_KEY) or {}
+
+    def _rm(key):
+        st, v = store.read_meta(key)
+        if st == "error":
+            read_errors.append(key.split(":")[0])
+        return v if st == "ok" else None
+
+    hw = _rm(_HEALTH_WATCH_KEY)
+    hw = hw if isinstance(hw, dict) else {}       # 格式不對（例如被寫成陣列）當沒有健檢紀錄，不讓端點回 500
     age_min = None
     try:
         age_min = round((datetime.now(timezone.utc) - datetime.fromisoformat(hw.get("checked_at"))).total_seconds() / 60)
@@ -2394,7 +2400,8 @@ def public_heartbeat():
     tick_min = None
     try:
         import jobrun
-        tick_min = jobrun.tick_age_min()
+        _tk = _rm(jobrun.TICK_KEY) or {}       # 與 jobrun.tick_age_min() 同算法，但讀取失敗會記進 read_errors
+        tick_min = round((datetime.now(timezone.utc) - datetime.fromisoformat(_tk["at"])).total_seconds() / 60, 1)
     except Exception:
         pass
     if tick_min is not None:
@@ -2406,23 +2413,37 @@ def public_heartbeat():
         problems.append("health_fail")              # 站內健檢異常（Telegram 也壞掉時，這是第二條通知管道）
     trading = None
     final = None
+    cal_src = None
     try:
         import freshness
+        import data_fetcher as _df
+        _c0 = _df.holiday_calendar_source()
         trading = freshness.is_trading_day(now)
+        # 交易日判斷前後都是官方表，才算這次用的是官方表（中間到期或剛補回都保守標內建清單）
+        cal_src = "official" if _c0 == "official" and _df.holiday_calendar_source() == "official" else "static"
     except Exception:
         pass
     if trading:
-        try:
-            final = store.get_meta(f"consensus_done:{today}") or store.get_meta(f"scan_slot_done:{today}:0820")
-        except Exception:
-            final = None
+        final = _rm(f"consensus_done:{today}") or _rm(f"scan_slot_done:{today}:0820")
         if (now.hour, now.minute) >= _HEARTBEAT_FINAL_DUE and not final:
             problems.append("finalize_missing")     # 今天 08:20 正式定案（含 08:55 備援）沒完成
-    body = {"ok": not problems, "problems": problems, "at": now.isoformat(timespec="seconds"),
+    return {"ok": not problems, "problems": problems, "at": now.isoformat(timespec="seconds"),
             "trading_day": trading, "scheduler_checked_min_ago": age_min, "scheduler_tick_min_ago": tick_min,
             "health_verdict": hw.get("verdict"),
             "finalize_done_today": (bool(final) if trading else None),
-            "finalize_mode": (final or {}).get("mode") if isinstance(final, dict) else None}
+            "finalize_mode": (final or {}).get("mode") if isinstance(final, dict) else None,
+            "read_errors": read_errors, "calendar_source": cal_src}
+
+
+@app.route("/api/public/heartbeat")
+def public_heartbeat():
+    """★ 2026-12-02 Codex 審查 [05][06]：給站外監測（UptimeRobot 等）用的「今天該做的事有沒有做完」。
+    /healthz 只代表程序活著；程序活著但排程器停了、或 08:20 正式定案沒完成時，/healthz 仍是 200，站內告警也可能發不出去。
+    這裡回 200＝正常；503＝需要處理（problems 列出原因代碼）。只回狀態，不含任何訊號內容、持倉或個資。"""
+    body = _heartbeat_snapshot()
+    body.pop("read_errors", None)               # 站外監測的回應內容維持修改前的欄位
+    body.pop("calendar_source", None)
+    problems = body["problems"]
     # 2026-12-03 隱私稽核（使用者：系統有什麼問題只有站主看得到）：站外監測只需要 HTTP 狀態碼（200／503）；
     # 細節（原因代碼、排程器分鐘數）只給站主，或帶 HEARTBEAT_TOKEN 的監測服務（?key=）。
     _tok = os.environ.get("HEARTBEAT_TOKEN", "")
@@ -2950,16 +2971,64 @@ def api_admin_notify_prefs():
     return jsonify(store.get_meta("notify_prefs") or default)
 
 
-@app.route("/api/admin/backup/verify")
+@app.route("/api/admin/backup/verify", methods=["POST"])
 @members.owner_required
 @admin_auth.admin_required
 def api_admin_backup_verify():
-    """站主：備份還原驗證——匯出備份 CSV→解析→載入臨時 SQLite，確認筆數一致、可還原。唯讀。"""
+    """站主：備份還原驗證——匯出備份 CSV→解析→載入臨時 SQLite，確認筆數一致、可還原。不動正式資料。
+    2026-12-04 維運中心：改為 POST＋X-TS（只能由網站按鈕觸發；重新整理網址、預抓不會重跑），並記下這次結果
+    （資料庫卡片顯示）；結果有沒有存下來照實回 recorded。"""
+    if request.headers.get("X-TS") != "1":
+        return jsonify({"error": "需要由網站按鈕觸發"}), 403
     try:
         import shadow
-        return jsonify(shadow.verify_backup())
+        import ops_center
+        from state_store import store
+        res = shadow.verify_backup()
+        rec = ops_center.backup_record(res, _time.time())
+        try:
+            res["recorded"] = bool(store.set_meta(ops_center.BACKUP_VERIFY_KEY, rec))
+        except Exception as e:
+            logger.warning(f"backup verify record: {e}")
+            res["recorded"] = False
+        ops_center.clear_cache()               # 維運中心下次刷新就看到這次結果
+        return jsonify(res)
     except Exception as e:
         logger.error(f"api_admin_backup_verify: {e}", exc_info=True); return jsonify({"error": "還原驗證失敗"}), 500
+
+
+def _ops_context() -> dict:
+    """維運中心需要的 app 內部狀態（程序啟動時間、首頁資料耗時、心跳、版本）。只讀。"""
+    ctx = {"commit": (os.environ.get("RENDER_GIT_COMMIT") or "")[:12] or None, "config_version": None,
+           "proc_start": _PROC_START, "uptime_s": _time.time() - _PROC_START,
+           "state_n": _STATE_TIMING["n"], "state_slow": _STATE_TIMING["slow"], "state_p95_ms": None, "heartbeat": None}
+    try:
+        import strategy_version as _sv
+        ctx["config_version"] = _sv.config_hash()[:12]
+    except Exception:
+        pass
+    tot = sorted(r["total_ms"] for r in list(_STATE_TIMING["recent"]))
+    if tot:
+        ctx["state_p95_ms"] = tot[min(len(tot) - 1, int(0.95 * len(tot)))]
+    try:
+        ctx["heartbeat"] = _heartbeat_snapshot()      # 內含 calendar_source：心跳判斷交易日時實際用的日曆
+    except Exception as e:
+        logger.warning(f"_ops_context heartbeat: {e}")       # 留 None → 卡片標「讀不到」
+    return ctx
+
+
+@app.route("/api/admin/ops")
+@members.owner_required
+@admin_auth.admin_required
+def api_admin_ops():
+    """2026-12-04 站主維運中心：8 張卡片集中顯示服務、排程、資料庫、資安、模型、資料品質、測試、部署狀態。
+    只讀記憶體與資料庫，整段在「不對外連線」模式下執行；20 秒內重複刷新共用同一份結果，同時刷新只算一次。"""
+    try:
+        import ops_center
+        return jsonify(ops_center.snapshot(_ops_context))
+    except Exception as e:
+        logger.warning(f"api_admin_ops: {e}")
+        return jsonify({"error": "維運中心暫時讀不到"}), 503
 
 
 @app.route("/api/signal_check/<key>")
@@ -4713,9 +4782,16 @@ def api_taifex():
     try:
         import taifex
         from state_store import store
-        return jsonify(taifex.summary(store))
+        out = taifex.summary(store)
+        # 2026-12-04 Codex 審查：原始抓取錯誤（含上游回應類型與開頭）只給站主；會員只知道「部分資料暫時抓不到」
+        if isinstance(out, dict) and out.get("errors") and not _viewer_is_owner():
+            out = dict(out)
+            out["errors"] = []
+            out["partial"] = True
+        return jsonify(out)
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        logger.warning(f"/api/taifex 失敗：{e}")
+        return jsonify({"error": "期交所資料暫時無法取得，稍後會自動重試"}), 500
 
 
 _MEMBER_FM_CODES_PER_HOUR = 15          # 每位會員每小時可觸發 FinMind 新查詢的「不同個股」數；同一檔重看不計

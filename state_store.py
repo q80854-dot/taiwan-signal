@@ -233,6 +233,21 @@ def _close_quiet(c):
         pass
 
 
+_STMT_TLS = __import__("threading").local()
+
+
+@contextmanager
+def statement_timeout(ms: int):
+    """2026-12-04：在這個執行緒內，每次交易的 SQL 最多跑 ms 毫秒（Postgres 的 SET LOCAL，交易結束自動還原）。
+    只給維運中心這類「讀不到就顯示讀不到」的唯讀查詢用；一般寫入與批次不受影響。SQLite 不支援，無作用。"""
+    prev = getattr(_STMT_TLS, "ms", None)
+    _STMT_TLS.ms = int(ms)
+    try:
+        yield
+    finally:
+        _STMT_TLS.ms = prev
+
+
 def _checkout():
     """從閒置池拿一條可用連線；沒有就新開。連不上資料庫時照舊拋出 OperationalError。"""
     global _pool_pid
@@ -278,6 +293,8 @@ class StateStore:
 
     def _read_failed(self):
         import time as _t
+        if getattr(_STMT_TLS, "ms", None):
+            return      # 2026-12-04：維運中心（有查詢上限）讀不到只顯示在它自己的卡片，不讓並行的首頁誤判資料庫故障
         self.last_read_error_at = _t.time()
 
     @contextmanager
@@ -291,11 +308,14 @@ class StateStore:
             broken = False
             cur = raw_conn.cursor()
             try:
+                if getattr(_STMT_TLS, "ms", None):
+                    cur.execute(f"SET LOCAL statement_timeout = {int(_STMT_TLS.ms)}")
                 yield _CursorShim(cur, True)
                 raw_conn.commit()
             except BaseException as e:
-                if isinstance(e, (psycopg2.OperationalError, psycopg2.InterfaceError)):
-                    broken = True
+                if isinstance(e, (psycopg2.OperationalError, psycopg2.InterfaceError)) and \
+                        not isinstance(e, psycopg2.extensions.QueryCanceledError):
+                    broken = True       # 查詢逾時被取消：下面 rollback 成功就能放回池，失敗才丟
                 try:
                     raw_conn.rollback()
                 except Exception:
@@ -967,11 +987,16 @@ class StateStore:
         try:
             with self._conn() as conn:
                 row = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
-            if row is None:
-                return ("missing", None)
-            return ("ok", json.loads(row["value"]))
         except Exception as e:
+            self._read_failed()          # 2026-12-04：資料庫讀取失敗才記；讓 /api/state 的資料庫健康判斷看得到
             logger.warning(f"read_meta({key}): {e}")
+            return ("error", None)
+        if row is None:
+            return ("missing", None)
+        try:
+            return ("ok", json.loads(row["value"]))
+        except Exception as e:           # 單一值內容壞掉：這個 key 讀不到，但不代表資料庫故障
+            logger.warning(f"read_meta({key}) 解析失敗: {e}")
             return ("error", None)
 
     def prune_meta_prefix(self, prefix: str, older_than_days: int) -> int:
@@ -1018,6 +1043,30 @@ class StateStore:
         except Exception as e:
             logger.warning(f"db_size_bytes: {e}")
             return None
+
+    def ops_db_stats(self) -> Dict:
+        """2026-12-04 維運中心：資料庫往返時間、容量、目前連線數。只讀；連不上時拋例外（呼叫端標「讀不到」）。
+        容量／連線數取不到時為 None（不猜）。"""
+        import time as _t
+        t0 = _t.perf_counter()
+        size = conns = None
+        with self._conn() as conn:
+            conn.execute("SELECT 1").fetchone()
+            ping = round((_t.perf_counter() - t0) * 1000)
+            if USE_PG:
+                try:
+                    size = int(conn.execute("SELECT pg_database_size(current_database()) AS b").fetchone()["b"])
+                    conns = int(conn.execute("SELECT COUNT(*) AS n FROM pg_stat_activity "
+                                             "WHERE datname = current_database()").fetchone()["n"])
+                except Exception as e:
+                    logger.warning(f"ops_db_stats: {e}")
+        if not USE_PG:
+            try:
+                import os as _os
+                size = _os.path.getsize(DB_PATH)
+            except Exception:
+                size = None
+        return {"backend": "postgres" if USE_PG else "sqlite", "ping_ms": ping, "size_bytes": size, "connections": conns}
 
     def set_meta(self, key: str, value: Any) -> bool:
         """寫入 meta。★ F-07（2026-11-04）：改為回傳是否成功，讓關鍵資料（如每日虧損）

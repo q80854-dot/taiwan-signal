@@ -444,6 +444,10 @@ def check_member_alerts() -> int:
         price = q.get("price")
         if not price:
             continue
+        # 2026-12-04 Codex 審查：開盤前 MIS 可能仍回上一交易日的成交價（date＝前一日）。
+        # 只用「今天」的成交價判斷到價，否則會用上一交易日的舊價發今天的通知、並把當天額度用掉。
+        if q.get("date") != today:
+            continue
         try:
             fired = json.loads(r["fired"]) if r.get("fired") else {}
         except Exception:
@@ -577,7 +581,15 @@ def auth_rate_ok(limit: int = 30, window: int = 600) -> bool:
     return True
 
 
-def record_login(sub: str, email: str, ok: bool, reason: str = ""):
+def login_fail_count(hours: int = 24) -> int:
+    """2026-12-04 維運中心（只讀，不建表）：最近 N 小時會員登入失敗次數（只回數字，不回帳號或 IP）。錯誤直接拋出。"""
+    cut = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    with _store()._conn() as conn:
+        r = conn.execute("SELECT COUNT(*) AS n FROM login_events WHERE ok = 0 AND at >= ?", (cut,)).fetchone()
+    return int(dict(r).get("n") or 0) if r else 0
+
+
+def record_login(sub: str,email: str, ok: bool, reason: str = ""):
     try:
         ensure_tables()
         with _store()._conn() as conn:

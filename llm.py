@@ -102,6 +102,11 @@ def _candidates() -> list:
     return out
 
 
+def configured_providers() -> list:
+    """2026-12-04 維運中心：目前有金鑰、會依序嘗試的供應商名稱（只回名稱，不回金鑰）。"""
+    return list(_candidates())
+
+
 def complete(system: str, user: str, max_tokens: int = 4000, timeout: int = 60) -> str | None:
     """用可用的供應商產生文字，第一家失敗就依序改試下一家。全部失敗／無金鑰回 None（呼叫端退回規則式）。"""
     fns = {"gemini": _gemini, "groq": _groq, "anthropic": _anthropic}

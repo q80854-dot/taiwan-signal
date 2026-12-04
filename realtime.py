@@ -166,9 +166,26 @@ def parse_mis_row(r: Dict) -> Optional[Dict]:
 _MIS_EMPTY_MIN = 10        # 一批至少這麼多檔、回空陣列才當失敗
 
 
+def _in_mis_session(n=None) -> bool:
+    """平日 09:00～13:35（台北）。"""
+    n = n or now_tpe()
+    hm = n.hour * 60 + n.minute
+    return n.weekday() < 5 and 9 * 60 <= hm <= 13 * 60 + 35
+
+
 def _mis_breaker_open() -> bool:
     u = _stats.get("mis_breaker_until")
-    return bool(u) and time.time() < u
+    if not u:
+        return False
+    t = time.time()
+    if t >= u:
+        return False
+    # 2026-12-04 審查：開盤前（例如 08:58）跳閘時用的是盤外的漸進冷卻（最長 30 分鐘），進入盤中後仍會一路停到 09:2x。
+    # 盤中一律最多只停「最後一次跳閘後 5 分鐘」，與盤中跳閘的封頂一致。
+    lt = _stats.get("mis_last_trip_at")
+    if lt and t >= lt + _MIS_COOLDOWN_MAX_SESSION and _in_mis_session():
+        return False
+    return True
 
 
 def _mis_health(ok, t0, code=None, err=None):
@@ -246,8 +263,7 @@ def _fetch_batch(part: List[str]) -> Dict[str, Dict]:
     _stats["mis_consec_fail"] += 1                   # 本批兩次都失敗
     if _stats["mis_consec_fail"] >= _MIS_TRIP_AFTER and not _mis_breaker_open():
         trips = _stats.get("mis_trips", 0)
-        _n = now_tpe(); _hm = _n.hour * 60 + _n.minute
-        _cap = _MIS_COOLDOWN_MAX_SESSION if (_n.weekday() < 5 and 9 * 60 <= _hm <= 13 * 60 + 35) else _MIS_COOLDOWN_MAX
+        _cap = _MIS_COOLDOWN_MAX_SESSION if _in_mis_session() else _MIS_COOLDOWN_MAX
         cool = min(_MIS_COOLDOWN_SEC * (2 ** trips), _cap)   # 盤外 5→10→20→30 分鐘；盤中封頂 5 分鐘
         _stats["mis_trips"] = trips + 1
         _stats["mis_last_trip_at"] = time.time()

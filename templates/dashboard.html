@@ -855,6 +855,24 @@ html[data-theme=dark] .mw-add input{background:var(--s2)}
 .mem-k.warn b{color:var(--up)}
 .mem-tbl td,.mem-tbl th{white-space:nowrap}
 .mem-2col{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+/* 2026-12-04 站主維運中心：8 張卡片，狀態用左側色條＋文字（不只靠顏色） */
+.ops-grid{display:grid;grid-template-columns:1fr;gap:12px}
+@media (min-width:640px){.ops-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (min-width:1600px){.ops-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}   /* 8 張卡：1／2／4 欄剛好排滿，不留半排空白 */
+.ops-card{border:1px solid var(--line);border-left:4px solid var(--line2);border-radius:10px;padding:12px 14px;background:var(--s1);min-width:0}
+.ops-card[data-st="ok"]{border-left-color:var(--ok)}
+.ops-card[data-st="warn"]{border-left-color:var(--warn)}
+.ops-card[data-st="fail"]{border-left-color:var(--alert)}
+.ops-card h4{margin:0;font-size:14px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.ops-card .ops-scope{font-size:11.5px;color:var(--t3);margin:2px 0 8px}
+.ops-st{font-size:11.5px;font-weight:600;white-space:nowrap}
+.ops-st[data-st="ok"]{color:var(--ok)}.ops-st[data-st="warn"]{color:var(--warn)}.ops-st[data-st="fail"]{color:var(--alert)}
+.ops-st[data-st="part"],.ops-st[data-st="na"],.ops-st[data-st="unk"]{color:var(--t3)}
+.ops-card dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:12.5px}
+.ops-card dt{color:var(--t2)}.ops-card dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ops-card .ops-note{font-size:11.5px;color:var(--t2);margin-top:8px;line-height:1.6}
+.ops-sum{font-size:12.5px;color:var(--t2);margin-bottom:10px}
+.ops-grid.ops-old{opacity:.55}
 @media(max-width:760px){.mem-2col{grid-template-columns:1fr}}
 .mem-hours{display:flex;align-items:flex-end;gap:3px;height:110px;padding:4px 0}
 .mem-hours .mh-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
@@ -3878,6 +3896,9 @@ html[data-theme] .top-r>*{flex-shrink:0}
 
   <div class="page" id="page-diag">
     <div class="pad">
+    <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">維運中心</span>
+      <button class="btn" style="margin-left:auto" onclick="fetchOps()">重新整理</button></div>
+      <div class="panel-body"><div id="ops-sum" class="ops-sum" aria-live="polite">載入中…</div><div id="ops-grid" class="ops-grid"></div></div></div>
     <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">系統工具（站主維運）</span></div>
       <div class="panel-body">
         <div id="tools-status" class="mut" style="font-size:13px;line-height:1.9">載入中…</div>
@@ -4369,7 +4390,7 @@ function go(id){
   if(id==='events')fetchEvents();
   if(id==='marketoverview'&&!_marketOverviewLoaded){_marketOverviewLoaded=true;fetchLiveStrip();fetchTaifexStrip();fetchMarketBreadth();fetchSectorPerf();fetchCalendar();loadRegime();}
   if(id==='marketoverview'&&!window._moTimer){window._moTimer=setInterval(()=>{if(document.hidden||window._curPage!=='marketoverview')return;fetchTaifexStrip();fetchMarketBreadth();fetchSectorPerf();},300000);}
-  if(id==='diag'){fetchDiag();fetchAdminTools();loadNotifyPrefs();}
+  if(id==='diag'){fetchOps();fetchDiag();fetchAdminTools();loadNotifyPrefs();}
   if(id==='freshness')pollFreshness(true);
   if(id==='feedback')fbLoadMine();
   if(id==='fbadmin')fbLoadAdmin();
@@ -10034,6 +10055,50 @@ async function fetchDiag(){
   }catch(e){document.getElementById('diag-body').innerHTML='<div class="empty">診斷失敗</div>';}
 }
 // 站主系統工具：狀態readout＋一鍵維運動作
+// 2026-12-04 站主維運中心第一階段：只讀，資料來自 /api/admin/ops（不打外部來源）
+const _OPS_ST={ok:'正常',warn:'注意',fail:'異常',part:'部分接上',na:'尚未接上',unk:'讀不到'};
+// 資料年齡＝伺服器給的 age_s＋這頁收到後經過的時間（不看使用者電腦時鐘，避免時鐘不準把舊資料算成「0 秒前」）
+let _opsBusy=false,_opsAgain=false,_opsAt=null,_opsStale='',_opsTick=null,_opsFailed=false,_opsRetry=0;
+const _OPS_OLD_SEC=300;
+function _opsAgeText(){
+  const sum=document.getElementById('ops-sum'),grid=document.getElementById('ops-grid');if(!sum||!_opsAt)return;
+  const sec=Math.max(0,Math.round(_opsAt.age+(performance.now()-_opsAt.recv)/1000));
+  const age=sec<60?`${sec} 秒前`:`${Math.floor(sec/60)} 分鐘前`;
+  const old=sec>=_OPS_OLD_SEC&&!_opsStale&&!_opsFailed;
+  if(grid)grid.classList.toggle('ops-old',_opsFailed||!!_opsStale||sec>=_OPS_OLD_SEC);
+  sum.dataset.age=`資料時間 ${_opsAt.at}（${age}${old?'，請按重新整理':''}）`;
+  sum.textContent=(_opsStale?_opsStale+'　':'')+sum.dataset.age+'　'+(sum.dataset.counts||'');
+}
+async function fetchOps(){
+  const sum=document.getElementById('ops-sum'),grid=document.getElementById('ops-grid');if(!sum||!grid)return;
+  if(_opsBusy){_opsAgain=true;return;}   // 上一次還沒回來：等它回來後再補一次（不並行送出）
+  _opsBusy=true;
+  try{
+    const r=await fetch('/api/admin/ops',{cache:'no-store'});
+    if(r.status===401||r.status===403){sum.textContent='登入已逾時，請重新登入。';grid.innerHTML='';_opsAt=null;return;}
+    if(!r.ok)throw new Error('http '+r.status);
+    const d=await r.json(),c=d.counts||{};
+    _opsAt={age:Number(d.age_s)||0,recv:performance.now(),at:String(d.at||'').slice(11)||'—'};
+    _opsFailed=false;
+    if(d.stale&&_opsRetry<3){_opsRetry++;_opsStale='（新的結果還在計算，先顯示上一份；10 秒後自動再試）';setTimeout(()=>{if(document.getElementById('ops-grid'))fetchOps();},10000);}
+    else if(d.stale){_opsStale='（新的結果一直沒算完，下方是上一份；請稍後按重新整理）';}
+    else{_opsRetry=0;_opsStale='';}
+    sum.dataset.counts=`正常 ${c.ok||0}、注意 ${c.warn||0}、異常 ${c.fail||0}、部分接上 ${c.part||0}、尚未接上 ${c.na||0}`+(c.unk?`、讀不到 ${c.unk}`:'');
+    grid.innerHTML=(d.cards||[]).map(k=>{
+      const st=String(k.state||'unk').replace(/[^a-z]/g,'');
+      const facts=(k.facts||[]).map(f=>`<dt>${escH(f[0])}</dt><dd>${escH(f[1])}</dd>`).join('');
+      return `<section class="ops-card" data-st="${st}"><h4><span>${escH(k.title||'')}</span><span class="ops-st" data-st="${st}">${_OPS_ST[st]||'讀不到'}</span></h4>`
+        +`<div class="ops-scope">${escH(k.scope||'')}</div><dl>${facts}</dl>`
+        +(k.note?`<div class="ops-note">${escH(k.note)}</div>`:'')+`</section>`;
+    }).join('');
+    _opsAgeText();
+    if(!_opsTick)_opsTick=setInterval(()=>{if(!document.getElementById('ops-sum')){clearInterval(_opsTick);_opsTick=null;return;}_opsAgeText();},15000);
+  }catch(e){
+    if(grid.children.length&&_opsAt){_opsFailed=true;_opsStale='重新整理失敗，下方是舊資料：';_opsAgeText();}
+    else sum.textContent='維運中心暫時讀不到，稍後再試。';
+  }
+  finally{_opsBusy=false;if(_opsAgain){_opsAgain=false;fetchOps();}}
+}
 async function fetchAdminTools(){
   const el=document.getElementById('tools-status');if(!el)return;
   try{
@@ -10061,9 +10126,11 @@ async function adminTool(action,btn){
 async function opsBackupVerify(btn){
   const el=document.getElementById('ops-out');if(btn){btn.disabled=true;var _t=btn.textContent;btn.textContent='驗證中…';}
   try{
-    const r=await fetch('/api/admin/backup/verify',{cache:'no-store'});
+    const r=await fetch('/api/admin/backup/verify',{method:'POST',cache:'no-store',headers:TS_H});
     if(r.status===401){if(el)el.textContent='登入已逾時，請重新登入。';return;}
     const d=await r.json();
+    fetchOps();
+    if(d.recorded===false)toast('這次驗證結果沒有存進資料庫，維運中心看不到這次結果');
     if(!d.ok){if(el)el.innerHTML='<span style="color:var(--down)">備份還原驗證失敗：'+escH(d.error||'')+'</span>';return;}
     const ok=d.match;
     if(el)el.innerHTML='<b>備份還原驗證</b>：'+(ok?'<span style="color:var(--up)">✓ 可還原、筆數一致</span>':'<span style="color:var(--down)">⚠️ 筆數不一致，請檢查</span>')

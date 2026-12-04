@@ -1,0 +1,21 @@
+name: security
+# 2026-12-04 維運中心第二階段：套件漏洞掃描（pip-audit，比對 PyPI／OSV 已公開漏洞）。
+# 與 tests 分開成獨立檢查：新公開的漏洞會讓這一項轉紅、提醒站主升級套件，但不會和功能測試混在一起。
+# 每週一另外跑一次，即使沒有新 PR 也能發現新公開的漏洞。
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 1 * * 1"     # 每週一 09:17（台北）
+permissions:
+  contents: read
+jobs:
+  pip-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version-file: '.python-version'
+      - run: pip install pip-audit==2.10.1
+      - run: pip-audit -r requirements.txt --progress-spinner off

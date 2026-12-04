@@ -2254,6 +2254,23 @@ def export_csv(kind=None, status=None):
     return out.getvalue(), len(rows)
 
 
+def ops_stats(since: str) -> dict:
+    """2026-12-04 維運中心（只讀，不建表、不回填）：待結算佇列、近 N 天「訊號日」已結算筆數與兩種 R 的平均（各自樣本數）。
+    since＝訊號日（bar_date）起日 YYYY-MM-DD。表不存在等錯誤直接拋出，呼叫端標「讀不到」。"""
+    from state_store import store
+    with store._conn() as conn:
+        p = dict(conn.execute("SELECT COUNT(*) AS n, MIN(bar_date) AS d FROM shadow_signals WHERE status='pending'").fetchone() or {})
+        c = dict(conn.execute(
+            "SELECT COUNT(*) AS n, COUNT(r_multiple) AS rn, AVG(r_multiple) AS rr, COUNT(champion_r) AS cn, AVG(champion_r) AS cr "
+            "FROM shadow_signals WHERE kind='candidate' AND status='closed' AND bar_date >= ?", (since,)).fetchone() or {})
+
+    def f(v):
+        return float(v) if v is not None else None
+    return {"pending_n": int(p.get("n") or 0), "pending_oldest": p.get("d"),
+            "closed_n": int(c.get("n") or 0), "research_n": int(c.get("rn") or 0), "research_avg_r": f(c.get("rr")),
+            "champion_n": int(c.get("cn") or 0), "champion_avg_r": f(c.get("cr"))}
+
+
 def verify_backup() -> dict:
     """★ 2026-11-04（Phase 1 維運：備份還原測試）——把備份匯出的 CSV 重新解析、載入一個臨時
     記憶體 SQLite，確認：筆數與資料庫一致、欄位完整、每一列都能無錯誤還原。這證明「備份檔真的
@@ -2263,9 +2280,12 @@ def verify_backup() -> dict:
     ensure_table()
     from state_store import store
     try:
-        with store._conn() as conn:
-            rows_db = (conn.execute("SELECT COUNT(*) AS n FROM shadow_signals").fetchone() or {"n": 0})["n"]
+        def _count():
+            with store._conn() as conn:
+                return (conn.execute("SELECT COUNT(*) AS n FROM shadow_signals").fetchone() or {"n": 0})["n"]
+        rows_db = _count()
         body, n = export_csv()
+        rows_db_after = _count()          # 2026-12-04：驗證期間掃描剛好寫入新訊號 → 匯出筆數落在前後之間就算一致
         rdr = csv.reader(io.StringIO(body.lstrip("﻿")))
         header = next(rdr, None) or []
         data = [r for r in rdr]
@@ -2282,8 +2302,8 @@ def verify_backup() -> dict:
             restored = mem.execute("SELECT COUNT(*) FROM bak").fetchone()[0]
         finally:
             mem.close()
-        match = (rows_db == rows_csv == restored)
-        return {"ok": True, "match": match, "rows_db": rows_db, "rows_csv": rows_csv,
+        match = (rows_csv == restored == n) and (min(rows_db, rows_db_after) <= n <= max(rows_db, rows_db_after))
+        return {"ok": True, "match": match, "rows_db": rows_db, "rows_db_after": rows_db_after, "rows_csv": rows_csv,
                 "rows_restored": restored, "columns": len(header),
                 "size_bytes": len(body.encode("utf-8")),
                 "checked_at": datetime.now(timezone.utc).isoformat(),
