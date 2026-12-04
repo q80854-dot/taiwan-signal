@@ -104,7 +104,9 @@ def test_boot_catchup_only_in_post_close_window(monkeypatch):
     assert len(started) == 1 and alerts
 
     _DT._now = datetime(2026, 11, 12, 16, 41, tzinfo=app.TZ_TAIPEI)     # 今日已完成 → 不補跑
-    _, started, _ = _patch(monkeypatch, _FakeScanner("2026-11-12T08:48:40+00:00"))
+    # 2026-12-05 NEW-06：「完成」改看 16:30 場次完成標記（掃描最後一步才寫），不看 last_scan_at
+    _, started, _ = _patch(monkeypatch, _FakeScanner("2026-11-12T08:48:40+00:00"),
+                           meta=_Meta({"scan_slot_done:2026-11-12:1630": {"run_id": "r"}}))
     app.job_scan_boot_catchup()
     assert not started
 

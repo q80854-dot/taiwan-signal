@@ -1389,6 +1389,17 @@ def _last_scan_tpe_date() -> str:
         return ""
 
 
+def _close_scan_done(today: str) -> bool:
+    """★ 2026-12-05 稽核 NEW-06：今日 16:30 盤後掃描是否「整個跑完」。原本看 last_scan_at 的日期，但它在
+    入帳、推播、結算之前就寫入，掃描在那之後被中斷仍會被當成完成，看門狗與開機補跑都不會補。改看掃描最後一步
+    才寫的場次完成標記 scan_slot_done:{today}:1630（各補發場次的看門狗本來就看這個）。"""
+    try:
+        from state_store import store
+        return bool(store.get_meta(f"scan_slot_done:{today}:1630"))
+    except Exception:
+        return _last_scan_tpe_date() == today
+
+
 _SCAN_AUTORETRY_MAX = 2      # 每日自動補跑上限：防止「掃描→崩潰→重啟→補跑→崩潰」無限迴圈
 
 
@@ -1417,6 +1428,14 @@ def _try_autoretry_scan(today: str, reason: str) -> bool:
         return False
 
 
+def job_unpushed_boot_check():
+    try:
+        from scanner import check_unpushed_signals
+        check_unpushed_signals("開機對帳")
+    except Exception as e:
+        logger.error(f"job_unpushed_boot_check: {e}", exc_info=True)
+
+
 def job_scan_boot_catchup():
     """★ 2026-11-12：啟動時補跑被砍掉的盤後掃描。條件：交易日、台北 16:35～21:00、
     今日盤後掃描尚未完成、目前沒有掃描在跑。典型情境＝部署／重啟剛好砍掉進行中的掃描。"""
@@ -1431,7 +1450,7 @@ def job_scan_boot_catchup():
         if get_market_session().get("session") == "holiday":
             return
         today = now.strftime("%Y-%m-%d")
-        if _last_scan_tpe_date() == today:
+        if _close_scan_done(today):
             return
         if _try_autoretry_scan(today, "啟動補跑（疑似部署／重啟砍掉掃描）"):
             try:
@@ -1541,18 +1560,18 @@ def job_scan_watchdog():
         from scanner import scanner
         from telegram_bot import send_alert
         today = datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d")
-        last  = _last_scan_tpe_date()
+        done  = _close_scan_done(today)
         # ★ 2026-11-12：掃描仍在進行中＝慢、不是沒跑，原本會誤報「沒有執行」，改為只記錄不告警
-        if last != today and scanner.is_scanning:
+        if not done and scanner.is_scanning:
             logger.info("job_scan_watchdog: 今日掃描仍在進行中（尚未跑完），不告警")
             return
-        if last != today:
+        if not done:
             # ★ 2026-11-12：原本只發警示、要人手動補跑（2026-11-11 掃描被部署砍掉即因此整天遺失）。
             # 改為自動補跑一次（每日上限 _SCAN_AUTORETRY_MAX），警示內容同步說明是否已補跑。
             retried = _try_autoretry_scan(today, "17:00 看門狗偵測未完成")
             msg = (
                 f"🚨 排程異常：預定 16:30 的每日掃描今天（{today}）沒有跑完\n"
-                f"最後一次完成的掃描：{scanner.last_scan_at or '從未執行過'}\n"
+                f"上次盤後掃描產生結果的時間：{scanner.last_scan_at or '從未執行過'}（之後的入帳、推播、結算步驟不一定跑完）\n"
                 + ("✅ 已自動補跑今日掃描（背景執行，完成後照常推播）" if retried else
                    "⚠️ 今日自動補跑已達上限仍未完成，請檢查 Render 服務狀態或至網站手動觸發「立即掃描」")
             )
@@ -1869,6 +1888,8 @@ def setup_scheduler():
     scheduler.add_job(job_report_boot_catchup, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=120), id="report_boot_catchup", replace_existing=True)
     # ★ 2026-11-12：結算與掃描解耦＋被砍掉的掃描自動補跑（見 job_shadow_resolve／job_scan_boot_catchup）
     scheduler.add_job(lambda: job_shadow_resolve("啟動補結算"), "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=210), id="shadow_resolve_boot", replace_existing=True)
+    # ★ 2026-12-05 稽核 SYS-10：正式訊號已入帳、推播前被中斷 → 開機約 11 分鐘後對帳並通知站主（見 scanner.check_unpushed_signals）
+    scheduler.add_job(job_unpushed_boot_check, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=660), id="unpushed_boot_check", replace_existing=True)
     scheduler.add_job(job_scan_boot_catchup, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=240), id="scan_boot_catchup", replace_existing=True)
     scheduler.add_job(lambda: job_shadow_resolve("盤後獨立結算"), CronTrigger(hour=17, minute=25, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="shadow_resolve_daily", replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     scheduler.add_job(job_warm_instrument, "interval", minutes=20, id="warm_instrument", replace_existing=True, max_instances=1, coalesce=True)
