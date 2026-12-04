@@ -94,6 +94,54 @@ def resource_snapshot() -> Dict:
     return {"threads": threading.active_count(), "orphans_alive": n, "orphans_peak": _ORPHAN_PEAK["n"], "rss_mb": rss}
 
 
+def _orphan_alert_threshold() -> int:
+    import os
+    try:
+        return max(1, int(os.environ.get("ORPHAN_ALERT_THRESHOLD") or 8))
+    except Exception:
+        return 8
+
+
+_ORPHAN_ALERT_COOLDOWN_SEC = 6 * 3600
+_ORPHAN_ALERT_LAST = {"ts": 0.0}
+
+
+def _orphan_alert(rs: Dict, background: bool = True) -> bool:
+    """★ 12/05 稽核 F-04：逾時後仍在背景跑的工作只有計數、沒人看到。本次掃描峰值達門檻就告警站主。
+    - 只告警，不限流、不改掃描。
+    - 只送站主本人（private=True），網頁通知中心的系統類別會員看不到。
+    - 6 小時冷卻，避免數字一變就再送；在背景執行緒送出，不拖延掃描完成。回傳是否已排入告警。"""
+    try:
+        peak, alive, thr = int(rs.get("orphans_peak") or 0), int(rs.get("orphans_alive") or 0), _orphan_alert_threshold()
+        if peak < thr:
+            return False
+        now = time.time()
+        with _ORPHANS_LOCK:
+            if now - _ORPHAN_ALERT_LAST["ts"] < _ORPHAN_ALERT_COOLDOWN_SEC:
+                return False
+            _ORPHAN_ALERT_LAST["ts"] = now
+        rss = rs.get("rss_mb")
+        msg = (f"⚠️ 掃描逾時的背景工作偏多：本次峰值 {peak} 條、掃描結束時仍有 {alive} 條在跑（門檻 {thr}）\n"
+               f"影響：會多占執行緒與記憶體（目前執行緒 {rs.get('threads')}、記憶體 {rss if rss is not None else '—'} MB），"
+               f"網站可能變慢；掃描結果不受影響（逾時的個股已略過或晚到補收）。\n"
+               f"建議：看日誌哪些來源逾時；若連續出現，再評估是否加在途上限（需另行核准）。6 小時內不再重複通知。")
+
+        def _send():
+            try:
+                from telegram_bot import send_alert
+                send_alert(msg, "warning", private=True)
+            except Exception as e:
+                logger.warning(f"逾時背景工作告警送出失敗：{e}")
+        if background:
+            threading.Thread(target=_send, name="orphan-alert", daemon=True).start()
+        else:
+            _send()
+        return True
+    except Exception as e:
+        logger.warning(f"逾時背景工作告警失敗（不影響掃描）：{e}")
+        return False
+
+
 LEASE_TTL_SEC = 180
 LEASE_RENEW_SEC = 60
 
@@ -1243,6 +1291,7 @@ class TWScanEngine:
             _rs = resource_snapshot()
             stats["resources"] = _rs
             logger.info("掃描資源觀測 " + " ".join(f"{k}={v}" for k, v in _rs.items()))
+            _orphan_alert(_rs)
             with _ORPHANS_LOCK:
                 _ORPHAN_PEAK["n"] = len(_ORPHANS)        # 峰值以「每次掃描」為單位重新起算
         except Exception:

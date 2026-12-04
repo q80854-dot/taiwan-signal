@@ -99,10 +99,17 @@ def test_local_single_user_unchanged(monkeypatch):
 
 
 def test_prod_deliberate_login_off_unchanged(monkeypatch):
-    # 正式環境但操作者「刻意」以 REQUIRE_LOGIN=0 關閉登入 → 不視為意外，維持原行為（不強制擋下）
+    # 正式環境但操作者「刻意」以 REQUIRE_LOGIN=0 關閉登入 → 不視為意外，不整站 503
     _clear_login(monkeypatch)
     monkeypatch.setenv("RENDER", "true")
     monkeypatch.setenv("REQUIRE_LOGIN", "0")
     assert members.login_misconfigured_in_prod() is False
+    with app_module.app.test_request_context("/api/market", method="GET"):
+        assert members.gate() is None                       # 一般讀取照常
+    # ★ 12/05 稽核 SEC-03：站主專屬讀取不再對所有人開放——正式環境預設不是站主（OWNER_FAIL_OPEN 未設）→ 403；
+    #   要單人模式須明確設 OWNER_FAIL_OPEN=1（與 viewer_is_owner／owner_required 的既有規則一致）
+    with app_module.app.test_request_context("/api/learning/models", method="GET"):
+        assert members.gate().status_code == 403
+    monkeypatch.setenv("OWNER_FAIL_OPEN", "1")
     with app_module.app.test_request_context("/api/learning/models", method="GET"):
         assert members.gate() is None

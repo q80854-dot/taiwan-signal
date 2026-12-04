@@ -28,6 +28,9 @@ logger = logging.getLogger(__name__)
 # 歷史訊號都能回溯到當時生效的策略/風控常數雜湊（config_hash）。純 metadata，
 # 不參與任何決策、不改任何策略值；config_hash 在同一進程內穩定，故快取一次即可。
 _PROVENANCE_CACHE: Optional[Dict[str, str]] = None
+# ★ 12/05 稽核 F-01：會改變訊號、但不在 config_hash（strategy_version._TRACKED）裡的行為旗標，另外記到每筆訊號。
+#   新增這類旗標時要一併加到這裡（tests/test_audit_ops0_1205.py 會比對 config 實際值）。
+_BEHAVIOR_FLAGS = ("LONG_BLOCK_WHEN_REGIME_MISSING", "OTC_FUNDAMENTALS_IN_SCAN", "LEGACY_SIGNAL_EXPIRE_DAYS")
 
 
 
@@ -55,6 +58,15 @@ def _champion_provenance() -> Dict[str, str]:
                 "strategy_version": _sv.strategy_version(),
                 "config_hash": _sv.config_hash(),
             }
+            # ★ 12/05 稽核 F-01：同一個 config_hash 下，未納入雜湊的行為旗標改值、或部署不同程式版本時，
+            #   原本查不出訊號是哪一版產生的。只「另外記錄」部署 commit 與行為旗標；不動 _TRACKED、雜湊不變。
+            #   只記不含個人資料的旗標（不記本金等私人設定）。
+            import config as _cfg
+            commit = (os.environ.get("RENDER_GIT_COMMIT") or "")[:12]
+            if commit:
+                _PROVENANCE_CACHE["code_commit"] = commit
+            _PROVENANCE_CACHE["behavior_flags"] = {
+                n: getattr(_cfg, n) for n in _BEHAVIOR_FLAGS if hasattr(_cfg, n)}
         except Exception as e:
             logger.warning(f"_champion_provenance 取得失敗（略過，不影響落盤）：{e}")
             _PROVENANCE_CACHE = {}

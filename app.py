@@ -1161,6 +1161,15 @@ def job_market_overview_warm():
         logger.warning(f"job_market_overview_warm: {e}")
 
 
+def job_llm_usage_flush():
+    try:
+        import llm
+        if llm.has_pending_usage() and llm.flush_pending_usage():
+            logger.info("AI 用量暫存已補寫進資料庫")
+    except Exception as e:
+        logger.warning(f"AI 用量補寫失敗（下次再試）：{e}")
+
+
 def job_world_warm():
     """預熱首頁全球市場看板（指數期貨／全球指數／商品／外匯／債券），讓訪客開首頁直接命中快取。"""
     try:
@@ -1828,6 +1837,8 @@ def setup_scheduler():
     scheduler.add_job(job_market_extras, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=45), id="market_extras_boot", replace_existing=True)
     # 全球市場看板：全球/美股在台灣晚上到清晨才交易，所以不分平日假日、全天每 10 分鐘預熱一次；開機後 75 秒先暖一次。
     scheduler.add_job(job_world_warm, "interval", minutes=10, id="world_warm", replace_existing=True, max_instances=1, coalesce=True)
+    # ★ 12/05 稽核 F-06：AI 用量暫存（資料庫暫時讀寫失敗時留在記憶體）每 5 分鐘補寫；沒有暫存時不碰資料庫
+    scheduler.add_job(job_llm_usage_flush, "interval", minutes=5, id="llm_usage_flush", replace_existing=True, max_instances=1, coalesce=True)
     # ★ 2026-11-06（載入加速）：大盤總覽每 4 分鐘背景預熱（快取 TTL 300s），避免 /api/state 冷抓卡頓。
     scheduler.add_job(job_market_overview_warm, "interval", minutes=4, id="market_overview_warm", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_market_overview_warm, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=50), id="market_overview_warm_boot", replace_existing=True)
@@ -2487,6 +2498,9 @@ def owner_action(name: str):
     def deco(f):
         @_wraps(f)
         def inner(*a, **k):
+            # ★ 12/05 稽核 SEC-11：站主寫入動作也要求自訂標頭 X-TS（跨站表單／圖片無法帶），與會員寫入一致
+            if request.headers.get("X-TS") != "1":
+                return jsonify({"error": "缺少必要的請求標頭"}), 403
             _audit(name)
             return f(*a, **k)
         return members.owner_required(inner)
@@ -3227,7 +3241,7 @@ def api_admin_ops():
 def api_signal_check(key):
     try:
         import health
-        return jsonify(health.check_signal(key))
+        return jsonify(health.check_signal(key, owner=members.viewer_is_owner()))   # 12/05 稽核 NEW-01
     except Exception as e:
         logger.error(f"api_signal_check: {e}"); return jsonify({"error": str(e)}), 500
 
@@ -5055,7 +5069,16 @@ def _research_ctx(fn):
     def _w(*a, **k):
         import finmind_data as _f
         code = k.get("code") or k.get("ticker") or (a[0] if a else "")
-        return _f.research_call(fn, *a, cache_only=_member_fm_cache_only(code), **k)
+        co = _member_fm_cache_only(code)
+        if co:
+            # ★ 12/05 稽核 NEW-03：這位會員本小時額度已用完，這次是降級（只用快取／官方）的回應；
+            #   回應快取的鍵只分站主／會員，寫進去會讓還有額度的其他會員拿到降級版 → 這次不寫入共用快取
+            try:
+                from flask import g as _g
+                _g._pc_key = None
+            except Exception:
+                pass
+        return _f.research_call(fn, *a, cache_only=co, **k)
     return _w
 
 
@@ -5105,12 +5128,16 @@ def api_usage():
     out = {}
     try:
         import llm
-        u = llm.usage()
+        rep = llm.usage_report()                      # ★ 12/05 F-06：補寫＋讀取＋花費出自同一份快照
+        u, claude_usd = rep["usage"], rep["claude_usd"]
         today = (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y-%m-%d")
-        out["llm"] = {"provider": llm.provider_name(), "available": llm.available(),
+        known = isinstance(u, dict)                   # 讀不到時顯示「暫時讀不到」，不顯示成 0
+        u = u if known else {}
+        out["llm"] = {"provider": llm.provider_name(), "available": llm.available(), "usage_unknown": not known,
                       "total": u.get("total", {}), "today": (u.get("by_day", {}) or {}).get(today, {}),
                       "by_day": u.get("by_day", {}), "last": u.get("last"),
-                      "claude_month_usd": llm.anthropic_month_spend(), "claude_budget_usd": llm._anthropic_budget_usd()}
+                      "claude_month_usd": claude_usd, "claude_budget_usd": llm._anthropic_budget_usd(),
+                      "pending_unwritten": rep["pending"]}
     except Exception as e:
         out["llm_error"] = str(e)
     try:

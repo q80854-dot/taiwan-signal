@@ -4764,7 +4764,7 @@ function revStatusHtml(st){
 }
 async function revRefresh(btn){
   btn.disabled=true;btn.textContent='更新中…';
-  try{const r=await fetch('/api/revenue/refresh',{method:'POST'});const j=await r.json();toast(j.ok?`已更新，${j.changed} 檔有新一期營收`:(j.error||'更新失敗'));if(j.ok)fetchInstrument();}catch(e){toast('更新失敗');}
+  try{const r=await fetch('/api/revenue/refresh',{method:'POST',headers:{'X-TS':'1'}});const j=await r.json();toast(j.ok?`已更新，${j.changed} 檔有新一期營收`:(j.error||'更新失敗'));if(j.ok)fetchInstrument();}catch(e){toast('更新失敗');}
   btn.disabled=false;btn.textContent='立即更新營收';
 }
 /* 2026-10-08 個股研究補強：區間績效、三大法人近 20 日、融資融券 */
@@ -9406,7 +9406,9 @@ async function loadUsagePanel(){
   const provs=[...new Set([...Object.keys(tot),...Object.keys(tod)])];
   const pvName={gemini:'Gemini（免費）',groq:'Groq（免費）',anthropic:'Claude（付費）'};
   let ai='';
-  if(provs.length){
+  if(L.usage_unknown){
+    ai=`<div class="empty" style="padding:12px">AI 用量紀錄暫時讀不到（資料庫）${L.pending_unwritten?'，有尚未寫入的用量，恢復後會自動補記':''}。額度無法確認期間不呼叫付費的 Claude。</div>`;
+  }else if(provs.length){
     ai=`<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>AI 供應商</th><th class="r">今日呼叫</th><th class="r">今日 token（進/出）</th><th class="r">累計呼叫</th><th class="r">累計 token（進/出）</th></tr></thead><tbody>`
       +provs.map(p=>{const t=tot[p]||{},y=tod[p]||{};return `<tr><td><b>${esc2(pvName[p]||p)}</b>${L.provider===p?' <span class="pill">使用中</span>':''}</td>`
         +`<td class="num r">${nf(y.calls)}</td><td class="num r">${nf(y.in)} / ${nf(y.out)}</td>`
