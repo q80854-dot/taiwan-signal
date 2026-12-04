@@ -115,3 +115,15 @@ def test_frontend_panel_escapes_and_loads_on_diag():
     body = html[i:i + 2000]
     assert "fetch('/api/admin/ops'" in body
     assert "escH(f[0])" in body and "escH(f[1])" in body and "escH(k.note)" in body and "escH(k.title" in body
+
+
+def test_llm_chain_shows_fallback_without_keys(monkeypatch):
+    for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "GROQ_API_KEY", "LLM_PROVIDER"):
+        monkeypatch.delenv(k, raising=False)
+    assert ops_center._llm_chain() == "未設定（使用規則式摘要）"
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
+    assert ops_center._llm_chain() == "Gemini（失敗時改用規則式摘要）"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "y")
+    assert ops_center._llm_chain() == "Gemini → Claude → 規則式摘要"
+    import llm
+    assert "x" not in str(llm.configured_providers()) and "y" not in str(llm.configured_providers())

@@ -57,6 +57,22 @@ def _hours(sec: Optional[float]) -> Optional[str]:
     return f"{h:.1f} 小時" if h < 48 else f"{h / 24:.1f} 天"
 
 
+_LLM_ZH = {"gemini": "Gemini", "anthropic": "Claude", "groq": "Groq"}
+
+
+def _llm_chain() -> str:
+    """依序嘗試的 AI 供應商；全部失敗或沒設定時，報告自動改用規則式摘要（reports.py）。"""
+    try:
+        import llm
+        ps = llm.configured_providers()
+    except Exception:
+        return "—"
+    if not ps:
+        return "未設定（使用規則式摘要）"
+    chain = " → ".join(_LLM_ZH.get(p, p) for p in ps)
+    return chain + ("（失敗時改用規則式摘要）" if len(ps) == 1 else " → 規則式摘要")
+
+
 # ───────── 1. 正式網站 ─────────
 def card_site(ctx: Dict) -> Dict:
     c = _card("site", "正式網站", "服務健康度")
@@ -67,6 +83,7 @@ def card_site(ctx: Dict) -> Dict:
     _fact(c, "首頁資料回應（最近 p95）", f"{p95} ms" if p95 is not None else None)
     _fact(c, "首頁資料慢請求", f"{ctx.get('state_slow', 0)}／{ctx.get('state_n', 0)} 次")
     _fact(c, "排程器心跳", f"{hb['scheduler_tick_min_ago']} 分鐘前" if hb.get("scheduler_tick_min_ago") is not None else None)
+    _fact(c, "AI 報告供應商", _llm_chain())
     if probs:
         c["state"] = "fail"
         c["note"] = "；".join(_HB_PROBLEM_ZH.get(p, p) for p in probs)
@@ -168,7 +185,7 @@ def card_security(ctx: Dict) -> Dict:
     except Exception as e:
         logger.warning(f"ops_center security login_events: {e}")
     _fact(c, "會員登入失敗（24 小時）", f"{n_fail} 次" if n_fail is not None else None)
-    _fact(c, "套件漏洞掃描", "尚未接上")
+    _fact(c, "套件漏洞掃描", "CI 每次 PR、每週一自動跑")
     if fs["locked"] or (n_fail is not None and n_fail >= LOGIN_FAIL_WARN_24H):
         c["state"] = "warn"
         c["note"] = "有來源被鎖定或登入失敗偏多；詳細原因見「會員」頁的登入紀錄"
@@ -177,7 +194,7 @@ def card_security(ctx: Dict) -> Dict:
         c["note"] = "會員登入紀錄讀不到"
     else:
         c["state"] = "ok"
-        c["note"] = "套件漏洞掃描排在第二階段（CI 加 pip-audit）"
+        c["note"] = "漏洞掃描結果目前在 GitHub 的 security 檢查；要在這裡顯示，需要唯讀 GitHub token（第二階段）"
     return c
 
 
