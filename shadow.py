@@ -2253,6 +2253,23 @@ def export_csv(kind=None, status=None):
     return out.getvalue(), len(rows)
 
 
+def ops_stats(since: str) -> dict:
+    """2026-12-04 維運中心（只讀，不建表、不回填）：待結算佇列、近 N 天「訊號日」已結算筆數與兩種 R 的平均（各自樣本數）。
+    since＝訊號日（bar_date）起日 YYYY-MM-DD。表不存在等錯誤直接拋出，呼叫端標「讀不到」。"""
+    from state_store import store
+    with store._conn() as conn:
+        p = dict(conn.execute("SELECT COUNT(*) AS n, MIN(bar_date) AS d FROM shadow_signals WHERE status='pending'").fetchone() or {})
+        c = dict(conn.execute(
+            "SELECT COUNT(*) AS n, COUNT(r_multiple) AS rn, AVG(r_multiple) AS rr, COUNT(champion_r) AS cn, AVG(champion_r) AS cr "
+            "FROM shadow_signals WHERE kind='candidate' AND status='closed' AND bar_date >= ?", (since,)).fetchone() or {})
+
+    def f(v):
+        return float(v) if v is not None else None
+    return {"pending_n": int(p.get("n") or 0), "pending_oldest": p.get("d"),
+            "closed_n": int(c.get("n") or 0), "research_n": int(c.get("rn") or 0), "research_avg_r": f(c.get("rr")),
+            "champion_n": int(c.get("cn") or 0), "champion_avg_r": f(c.get("cr"))}
+
+
 def verify_backup() -> dict:
     """★ 2026-11-04（Phase 1 維運：備份還原測試）——把備份匯出的 CSV 重新解析、載入一個臨時
     記憶體 SQLite，確認：筆數與資料庫一致、欄位完整、每一列都能無錯誤還原。這證明「備份檔真的

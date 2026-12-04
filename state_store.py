@@ -989,6 +989,30 @@ class StateStore:
             logger.warning(f"db_size_bytes: {e}")
             return None
 
+    def ops_db_stats(self) -> Dict:
+        """2026-12-04 維運中心：資料庫往返時間、容量、目前連線數。只讀；連不上時拋例外（呼叫端標「讀不到」）。
+        容量／連線數取不到時為 None（不猜）。"""
+        import time as _t
+        t0 = _t.perf_counter()
+        size = conns = None
+        with self._conn() as conn:
+            conn.execute("SELECT 1").fetchone()
+            ping = round((_t.perf_counter() - t0) * 1000)
+            if USE_PG:
+                try:
+                    size = int(conn.execute("SELECT pg_database_size(current_database()) AS b").fetchone()["b"])
+                    conns = int(conn.execute("SELECT COUNT(*) AS n FROM pg_stat_activity "
+                                             "WHERE datname = current_database()").fetchone()["n"])
+                except Exception as e:
+                    logger.warning(f"ops_db_stats: {e}")
+        if not USE_PG:
+            try:
+                import os as _os
+                size = _os.path.getsize(DB_PATH)
+            except Exception:
+                size = None
+        return {"backend": "postgres" if USE_PG else "sqlite", "ping_ms": ping, "size_bytes": size, "connections": conns}
+
     def set_meta(self, key: str, value: Any) -> bool:
         """寫入 meta。★ F-07（2026-11-04）：改為回傳是否成功，讓關鍵資料（如每日虧損）
         的呼叫端能得知寫入失敗、不把失敗當成功；既有忽略回傳值的呼叫端行為不變。"""

@@ -10039,8 +10039,10 @@ async function fetchDiag(){
 // 站主系統工具：狀態readout＋一鍵維運動作
 // 2026-12-04 站主維運中心第一階段：只讀，資料來自 /api/admin/ops（不打外部來源）
 const _OPS_ST={ok:'正常',warn:'注意',fail:'異常',part:'部分接上',na:'尚未接上',unk:'讀不到'};
+let _opsBusy=false;
 async function fetchOps(){
   const sum=document.getElementById('ops-sum'),grid=document.getElementById('ops-grid');if(!sum||!grid)return;
+  if(_opsBusy)return;_opsBusy=true;   // 上一次還沒回來就不重複送（伺服器端另有 20 秒共用結果）
   try{
     const r=await fetch('/api/admin/ops',{cache:'no-store'});
     if(r.status===401||r.status===403){sum.textContent='登入已逾時，請重新登入。';grid.innerHTML='';return;}
@@ -10055,6 +10057,7 @@ async function fetchOps(){
         +(k.note?`<div class="ops-note">${escH(k.note)}</div>`:'')+`</section>`;
     }).join('');
   }catch(e){sum.textContent='維運中心載入失敗，稍後再試。';}
+  finally{_opsBusy=false;}
 }
 async function fetchAdminTools(){
   const el=document.getElementById('tools-status');if(!el)return;
@@ -10083,12 +10086,13 @@ async function adminTool(action,btn){
 async function opsBackupVerify(btn){
   const el=document.getElementById('ops-out');if(btn){btn.disabled=true;var _t=btn.textContent;btn.textContent='驗證中…';}
   try{
-    const r=await fetch('/api/admin/backup/verify',{cache:'no-store'});
+    const r=await fetch('/api/admin/backup/verify',{method:'POST',cache:'no-store',headers:TS_H});
     if(r.status===401){if(el)el.textContent='登入已逾時，請重新登入。';return;}
     const d=await r.json();
+    fetchOps();
     if(!d.ok){if(el)el.innerHTML='<span style="color:var(--down)">備份還原驗證失敗：'+escH(d.error||'')+'</span>';return;}
     const ok=d.match;
-    fetchOps();
+    if(d.recorded===false)toast('驗證已完成，但結果沒有存進資料庫（維運中心看不到這次結果）');
     if(el)el.innerHTML='<b>備份還原驗證</b>：'+(ok?'<span style="color:var(--up)">✓ 可還原、筆數一致</span>':'<span style="color:var(--down)">⚠️ 筆數不一致，請檢查</span>')
       +`　資料庫 ${d.rows_db} 筆／CSV ${d.rows_csv} 筆／還原 ${d.rows_restored} 筆・${d.columns} 欄・${(d.size_bytes/1024).toFixed(0)} KB`;
   }catch(e){if(el)el.textContent='備份還原驗證失敗，請稍後再試。';}

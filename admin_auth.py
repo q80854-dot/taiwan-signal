@@ -98,7 +98,8 @@ def fail_summary():
     with _lock:
         recent = sum(1 for t in _gfails if now - t < WINDOW)
         locked = sum(1 for times in _fails.values() if sum(1 for t in times if now - t < WINDOW) >= PER_IP_MAX)
-    return {"recent": recent, "locked": locked, "window_min": WINDOW // 60}
+    return {"enabled": bool(REQUIRED and configured()), "recent": recent, "locked": locked,
+            "global_locked": recent >= GLOBAL_MAX, "window_min": WINDOW // 60}
 
 
 def _record_fail(ip):

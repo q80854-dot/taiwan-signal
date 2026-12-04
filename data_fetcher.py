@@ -2461,6 +2461,26 @@ def refresh_typhoon_state(now=None) -> Optional[str]:
     # probed is None（抓不到）→ 維持未判定，稍後再探
     return _typhoon_state["reason"]
 
+_NET_TLS = threading.local()
+
+
+class no_network:
+    """2026-12-04 維運中心：在這個區塊內（同一執行緒）只讀快取、不對外連線。
+    目前涵蓋休市表（快取未命中時退回 config 靜態假日清單，且不記成抓取失敗）。用法：with no_network(): ..."""
+    def __enter__(self):
+        self._prev = getattr(_NET_TLS, "off", False)
+        _NET_TLS.off = True
+        return self
+
+    def __exit__(self, *exc):
+        _NET_TLS.off = self._prev
+        return False
+
+
+def network_allowed() -> bool:
+    return not getattr(_NET_TLS, "off", False)
+
+
 def _fetch_official_holiday_set() -> Optional[set]:
     """向 TWSE 官方 OpenAPI 查詢當年度休市日期，回傳 {'2026-01-01', ...} 格式的
     集合；查不到（含網路失敗、非預期回應格式）回傳 None，呼叫端會退回靜態清單。"""
@@ -2469,6 +2489,8 @@ def _fetch_official_holiday_set() -> Optional[set]:
         return c
     if time.time() < _holiday_fail_until:
         return None                      # 近期已失敗 → 直接退回靜態清單，不重打、不洗 log
+    if not network_allowed():
+        return None                      # 只讀快取模式（維運中心）：退回靜態清單，不連線、不記失敗
     try:
         r = requests.get("https://openapi.twse.com.tw/v1/holidaySchedule/holidaySchedule",
                           headers=HEADERS, timeout=10)
