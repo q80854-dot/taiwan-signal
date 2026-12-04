@@ -226,7 +226,7 @@ def test_job_learning_backup_sends_export(monkeypatch):
     monkeypatch.setattr(telegram_bot, "send_document",
                         lambda chat, data, fn, caption="": sent.update(chat=chat, fn=fn, n=len(data)) or True)
     app_module.job_learning_backup()
-    assert sent.get("chat") == "123456" and sent.get("fn", "").startswith("shadow_signals_") and sent["fn"].endswith(".csv")
+    assert sent.get("chat") == "123456" and sent.get("fn", "").startswith("shadow_signals_") and sent["fn"].endswith(".zip")   # 2026-12-04 起附件壓成 zip
     assert sent.get("n", 0) > 0
 
 

@@ -201,3 +201,37 @@ def test_warm_watch_ohlcv_dedupes_and_caps(monkeypatch):
     finally:
         with m._store()._conn() as conn:
             conn.execute("DELETE FROM member_watch WHERE sub IN ('a','b','c')")
+
+
+def test_index_history_concurrent_requests_fetch_once(monkeypatch):
+    """2026-12-04 正式站紀錄：一次載入有兩個並行 /api/index/history?months=14，各花 8 秒。改成同時進來只算一次。"""
+    import threading
+    import time as _t
+    import app as app_module
+    import data_fetcher
+    calls = []
+
+    def slow_hist(months):
+        calls.append(months)
+        _t.sleep(0.3)
+        return [("20261203", 1.0, 2.0, 0.5, 1.5)]
+
+    monkeypatch.setattr(data_fetcher, "twse_index_history", slow_hist)
+    monkeypatch.setattr(data_fetcher, "twse_market_value", lambda n: {})
+    c = app_module.app.test_client()
+    out = []
+    ts = [threading.Thread(target=lambda: out.append(c.get("/api/index/history?months=14").status_code)) for _ in range(3)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert out == [200] * 3 and len(calls) == 1
+
+
+def test_state_and_turnover_use_shared_single_flight_cache():
+    src = (ROOT / "app.py").read_text(encoding="utf-8")
+    for route, fn in (("/api/state", "api_state"), ("/api/market/turnover", "api_market_turnover"),
+                      ("/api/index/history", "api_index_history")):
+        m = re.search(r'@app\.route\("' + re.escape(route) + r'"\)\n@_shared_cache\((\d+)\)[^\n]*\ndef ' + fn, src)
+        assert m, route
+    assert int(re.search(r'@app\.route\("/api/state"\)\n@_shared_cache\((\d+)\)', src).group(1)) <= 5   # 掃描狀態不能舊太久

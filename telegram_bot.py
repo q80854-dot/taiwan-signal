@@ -892,18 +892,20 @@ def _email_alert(subject: str, body: str) -> bool:
     try:
         import smtplib
         from email.message import EmailMessage
-        host = os.environ.get("BACKUP_SMTP_HOST", "smtp.gmail.com").strip()
+        host = os.environ.get("BACKUP_SMTP_HOST", "").strip() or "smtp.gmail.com"
         port = int(os.environ.get("BACKUP_SMTP_PORT", "465") or "465")
         msg = EmailMessage()
         msg["From"], msg["To"], msg["Subject"] = user, to, subject
         msg.set_content(body)
-        with smtplib.SMTP_SSL(host, port, timeout=20) as s_:
+        import ssl
+        with smtplib.SMTP_SSL(host, port, timeout=20, context=ssl.create_default_context()) as s_:   # 驗證伺服器憑證
             s_.login(user, pwd)
             s_.send_message(msg)
         return True
     except Exception as e:
-        logger.warning(f"_email_alert: {e}")
-        return False
+        import re as _re
+        logger.warning(f"_email_alert: {type(e).__name__}: "
+                       + _re.sub(r"\S+@\S+", "<信箱>", str(e)[:120]))   # 2026-12-04：收件被拒的錯誤會夾帶信箱，不寫進日誌
 
 
 def send_alert(message: str, level: str = "info", web_event: bool = True, private: bool = False):
