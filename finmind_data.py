@@ -595,6 +595,13 @@ def research_call(fn, *a, cache_only: bool = False, **k):
         _RESEARCH.reset(tok)
 
 
+def research_submit(pool, fn, *a, **k):
+    """★ 2026-12-05 稽核 NEW-14：把研究工作丟進執行緒池。contextvars 不會自動帶進池裡的執行緒，原本池內只重設
+    「研究情境」、沒帶「只用快取」→ 本小時額度用完的會員，背景工作仍會送新的 FinMind 請求。這裡在送出當下
+    讀取呼叫端的 cache_only，明確傳給池內的 research_call。"""
+    return pool.submit(research_call, fn, *a, cache_only=_CACHE_ONLY.get(), **k)
+
+
 def research_budget_ok() -> bool:
     """個股研究頁額外的 FinMind 查詢（逐日新聞、頁首官方日行情、顯示用日 K、自動重試）只在本小時額度
     還剩 RESEARCH_RESERVE 以上時才做，把額度留給選股掃描的法人備援等（Codex 2026-12-02 最終審查）。"""
@@ -1472,7 +1479,7 @@ def stock_pack(code: str) -> Dict:
     # （白花額度）再顯示「暫時取不到」，外行人會以為壞掉。改成標為「不適用」、不查詢、前端整段不顯示。
     fund_like = code.startswith("00") or (len(code) == 6 and code.startswith("02"))
     na = set(_ETF_NA) if fund_like else set()
-    futs = {name: _POOL.submit(research_call, fn, code) for name, fn in SECTIONS.items() if name not in na}
+    futs = {name: research_submit(_POOL, fn, code) for name, fn in SECTIONS.items() if name not in na}
     out = {"code": code, "source": "FinMind", "at": time.time(), "is_fund": fund_like}
     for name in na:
         out[name] = {"ok": False, "na": True, "error": None}

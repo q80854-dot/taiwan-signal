@@ -664,7 +664,7 @@ class StateStore:
             logger.error(f"mark_signal_unfilled: {e}")
             return False
 
-    def get_recent_signals(self, limit: int = 20, days_back: int = 30) -> List[Dict]:
+    def get_recent_signals(self, limit: int = 20, days_back: int = 30, strict: bool = False) -> List[Dict]:
         try:
             cutoff = (datetime.now(timezone.utc)-timedelta(days=days_back)).isoformat()
             with self._conn() as conn:
@@ -675,9 +675,12 @@ class StateStore:
             return self._decorate_signal_rows(rows)
         except Exception as e:
             self._read_failed()
-            logger.error(f"get_recent_signals: {e}"); return []
+            logger.error(f"get_recent_signals: {e}")
+            if strict:          # 12/05：持倉頁要分辨「沒有紀錄」與「讀不到」
+                raise
+            return []
 
-    def get_open_signals(self, limit: int = 200) -> List[Dict]:
+    def get_open_signals(self, limit: int = 200, strict: bool = False) -> List[Dict]:
         """★ 2026-12-03（策略稽核 P0-1）：未平倉訊號（status='active' AND result='pending'），不設日期窗。
         持有期 60 天（signal_expire_days），原本持倉頁從「近 30 天」撈，超過 30 天的持倉會從頁面消失，
         但風控閘門（read_pending_signals）仍計入 → 會員看到 0 檔持倉卻被告知持倉已滿。"""
@@ -691,7 +694,10 @@ class StateStore:
             return self._decorate_signal_rows(rows)
         except Exception as e:
             self._read_failed()
-            logger.error(f"get_open_signals: {e}"); return []
+            logger.error(f"get_open_signals: {e}")
+            if strict:          # 12/05：呼叫端要分辨「沒有持倉」與「讀不到」（例如組合風險面板）
+                raise
+            return []
 
     def _decorate_signal_rows(self, rows) -> List[Dict]:
         out = [with_share_units(normalize_legacy_inst_signal(dict(r))) for r in rows]
@@ -1011,6 +1017,38 @@ class StateStore:
             logger.warning(f"read_meta({key}) 解析失敗: {e}")
             return ("error", None)
 
+    def list_meta_prefix(self, prefix: str):
+        """列出 key 以 prefix 開頭的 meta。回傳 ("ok", {key: value}) 或 ("error", {})（讀取失敗，呼叫端不可當成沒有資料）。
+        LIKE 的 _ 是萬用字元，所以取回後再用 startswith 過濾一次。單筆內容壞掉就略過該筆。"""
+        if not prefix:
+            return ("error", {})
+        try:
+            with self._conn() as conn:
+                rows = conn.execute("SELECT key, value FROM meta WHERE key LIKE ?", (prefix + "%",)).fetchall()
+        except Exception as e:
+            self._read_failed()
+            logger.warning(f"list_meta_prefix({prefix}): {e}")
+            return ("error", {})
+        out = {}
+        for r in rows:
+            k = r["key"]
+            if not str(k).startswith(prefix):
+                continue
+            try:
+                out[k] = json.loads(r["value"])
+            except Exception as e:
+                logger.warning(f"list_meta_prefix({k}) 解析失敗: {e}")
+        return ("ok", out)
+
+    def delete_meta(self, key: str) -> bool:
+        try:
+            with self._conn() as conn:
+                conn.execute("DELETE FROM meta WHERE key=?", (key,))
+            return True
+        except Exception as e:
+            logger.warning(f"delete_meta({key}): {e}")
+            return False
+
     def prune_meta_prefix(self, prefix: str, older_than_days: int) -> int:
         """刪除 key 以 prefix 開頭、且 updated_at 早於 N 天前的 meta 列，回傳刪除筆數。
         2026-11-14 記憶體／磁碟稽核：finmind_data 的持久快取鍵（fm:<雜湊>）含查詢起日，短 TTL 的鍵
@@ -1096,6 +1134,18 @@ class StateStore:
             return True
         except Exception as e:
             logger.error(f"set_meta: {e}")
+            return False
+
+    def update_meta_existing(self, key: str, value: Any) -> bool:
+        """只更新已存在的 meta（不存在就不寫）：回傳是否真的更新到一列。
+        用在「另一台可能剛刪掉」的鍵，避免 set_meta 的 upsert 把已刪除的資料插回去（Codex 12/05 第6輪）。"""
+        try:
+            with self._conn() as conn:
+                cur = conn.execute("UPDATE meta SET value=?, updated_at=? WHERE key=?",
+                                   (json.dumps(value, ensure_ascii=False), datetime.now(timezone.utc).isoformat(), key))
+                return (cur.rowcount or 0) > 0
+        except Exception as e:
+            logger.error(f"update_meta_existing: {e}")
             return False
 
     # ── 連虧計數 ──

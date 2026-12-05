@@ -155,7 +155,97 @@ def test_positions_error_is_not_cached(monkeypatch):
     monkeypatch.setattr(app_module, "_positions_payload", boom)
     app_module._POS_CACHE.update(at=0.0, data=None)
     r = app_module.app.test_client().get("/api/positions")
-    assert r.status_code == 500 and app_module._POS_CACHE["data"] is None
+    assert r.status_code == 503 and app_module._POS_CACHE["data"] is None   # 12/05：讀不到回 503（不再是 500）
+
+
+def test_positions_db_read_failure_is_503_not_empty(monkeypatch):
+    """Codex 12/05：資料庫讀不到時原本回空清單（200）並快取 → 會員看到「目前沒有進行中的訊號」。"""
+    import app as app_module
+    import state_store
+
+    def _down(self, *a, **k):
+        raise RuntimeError("db down")
+    monkeypatch.setattr(state_store.StateStore, "_conn", _down)
+    app_module._POS_CACHE.update(at=0.0, data=None)
+    r = app_module.app.test_client().get("/api/positions")
+    assert r.status_code == 503 and app_module._POS_CACHE["data"] is None
+    assert "open" not in (r.get_json() or {})
+
+
+def test_positions_open_query_failure_alone_is_503(monkeypatch):
+    """只有未平倉查詢失敗（最近訊號正常）也要回 503，且 protect 改寫後仍保留 positions_unreadable 代碼。"""
+    import app as app_module
+    from state_store import store
+
+    def _open(*a, strict=False, **k):
+        if strict:
+            raise RuntimeError("db down")
+        return []
+    monkeypatch.setattr(store, "get_recent_signals", lambda *a, **k: [])
+    monkeypatch.setattr(store, "get_open_signals", _open)
+    app_module._POS_CACHE.update(at=0.0, data=None)
+    r = app_module.app.test_client().get("/api/positions")
+    assert r.status_code == 503 and app_module._POS_CACHE["data"] is None
+    assert r.get_json() == {"error": "伺服器暫時無法處理，請稍後再試", "code": "positions_unreadable"}
+
+
+def test_positions_recent_query_failure_alone_is_503(monkeypatch):
+    """Claude 審查 12/05：只有最近訊號查詢失敗（未平倉正常）也要回 503。"""
+    import app as app_module
+    from state_store import store
+
+    def _recent(*a, strict=False, **k):
+        if strict:
+            raise RuntimeError("db down")
+        return []
+    monkeypatch.setattr(store, "get_recent_signals", _recent)
+    monkeypatch.setattr(store, "get_open_signals", lambda *a, **k: [])
+    app_module._POS_CACHE.update(at=0.0, data=None)
+    r = app_module.app.test_client().get("/api/positions")
+    assert r.status_code == 503 and app_module._POS_CACHE["data"] is None
+
+
+def test_recent_signals_strict_raises(monkeypatch, tmp_path):
+    import state_store as ss
+    st = ss.StateStore.__new__(ss.StateStore)
+
+    def _down(*a, **k):
+        raise RuntimeError("db down")
+    monkeypatch.setattr(ss.StateStore, "_conn", _down)
+    monkeypatch.setattr(ss.StateStore, "_read_failed", lambda self: None, raising=False)
+    assert st.get_recent_signals() == []
+    import pytest
+    with pytest.raises(RuntimeError):
+        st.get_recent_signals(strict=True)
+
+
+def test_protect_drops_unknown_5xx_codes():
+    import json
+    import protect
+    from flask import Flask, jsonify
+    a = Flask("t")
+
+    @a.route("/api/x")
+    def _x():
+        return jsonify({"error": "boom detail", "code": "secret_trace"}), 500
+    a.after_request(protect.after)
+    r = a.test_client().get("/api/x")
+    assert json.loads(r.get_data()) == {"error": "伺服器暫時無法處理，請稍後再試"}
+
+
+def test_positions_frontend_treats_non_ok_as_failure():
+    import os
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html"),
+               encoding="utf-8").read()
+    fp = src[src.index("async function fetchPositions"):src.index("async function renderPortfolioRisk")]
+    assert "if(!r.ok)throw" in fp
+    v4 = src[src.index("async function v4oPositions"):]
+    assert "if(!r.ok)throw" in v4[:400]
+    fr = src[src.index("async function fetchRisk"):]
+    assert "if(!r.ok)throw" in fr[:500]
+    assert "L.pos?'目前沒有追蹤中的部位':'持倉資料暫時讀不到'" in src
+    assert ("fetch('/api/positions').then(r=>{if(!r.ok)throw new Error(r.status);return r.json();})"
+            ".then(d=>setEl('pos-count-badge'") in src
 
 
 def test_positions_warm_only_in_market_hours(monkeypatch):
@@ -235,3 +325,46 @@ def test_state_and_turnover_use_shared_single_flight_cache():
         m = re.search(r'@app\.route\("' + re.escape(route) + r'"\)\n@_shared_cache\((\d+)\)[^\n]*\ndef ' + fn, src)
         assert m, route
     assert int(re.search(r'@app\.route\("/api/state"\)\n@_shared_cache\((\d+)\)', src).group(1)) <= 5   # 掃描狀態不能舊太久
+
+
+def test_worst_case_all_unknown_shows_unknown_not_zero():
+    """Codex 12/05：全部部位缺停損（已知部分為 0）時顯示「未知」，不顯示「0%＋未知」。"""
+    import os
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html"),
+               encoding="utf-8").read()
+    assert "(d.worst_case_incomplete&&!d.worst_case_loss)?'未知'" in src
+
+
+def test_risk_page_503_after_success_clears_old_tables():
+    """Codex 12/05 第 3 輪：先成功載入（有持倉或零持倉），再遇 503 時，兩張表不可留著上次的內容。
+    實際用 Node 執行 fetchRisk（不是只比對字串）。"""
+    import json
+    import os
+    import re
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        if os.environ.get("CI"):
+            raise AssertionError("CI 需要 node")
+        import pytest
+        pytest.skip("沒有 node")
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html"),
+               encoding="utf-8").read()
+    esc = re.search(r"const escH=.*?;\n", src).group(0)
+    fr = src[src.index("async function fetchRisk"):src.index("// ★ 2026-10-16：每日詳細市場報告")]
+    js = esc + fr + """
+    const els={};const document={getElementById:id=>(els[id]=els[id]||{innerHTML:''})};
+    let resp;globalThis.fetch=async()=>resp;
+    (async()=>{const out=[];
+      for(const open of [[{code:'2330',name:'台積電',sector:'半導體',risk_twd:1000,r_now:0.5,last:1,stop:0.9}],[]]){
+        resp={ok:true,json:async()=>({open})};await fetchRisk();
+        const before=[els['risk-sec'].innerHTML,els['risk-pos'].innerHTML];
+        resp={ok:false,status:503,json:async()=>({error:'x'})};await fetchRisk();
+        out.push({before,kpi:els['risk-kpi'].innerHTML,sec:els['risk-sec'].innerHTML,pos:els['risk-pos'].innerHTML});}
+      console.log(JSON.stringify(out));})();"""
+    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    assert "台積電" in out[0]["before"][1] and "目前沒有持倉" in out[1]["before"][1]
+    for o in out:
+        assert "載入失敗" in o["kpi"]
+        assert "持倉資料暫時讀不到" in o["sec"] and "持倉資料暫時讀不到" in o["pos"]
+        assert "台積電" not in o["pos"] and "目前沒有持倉" not in o["sec"] + o["pos"]

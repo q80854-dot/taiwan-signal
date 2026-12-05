@@ -190,8 +190,10 @@ def test_persist_and_score_features(monkeypatch):
     saved = {}
     import state_store
     monkeypatch.setattr(lm, "_rows", lambda direction="buy": _synth_rows(seed=1))
-    monkeypatch.setattr(state_store.store, "set_meta", lambda k, v: saved.__setitem__(k, v))
+    # set_meta 依正式契約回傳是否成功；read_meta 回 (狀態, 值)（2026-12-05 F-07：寫入前會先看有沒有 champion）
+    monkeypatch.setattr(state_store.store, "set_meta", lambda k, v: saved.__setitem__(k, v) or True)
     monkeypatch.setattr(state_store.store, "get_meta", lambda k: saved.get(k))
+    monkeypatch.setattr(state_store.store, "read_meta", lambda k: ("ok", saved[k]) if k in saved else ("missing", None))
     out = lm.train_and_eval(persist=True)
     assert out.get("persisted") is True and lm.META_KEY in saved
     # 用存下的模型評分：高 f1 應給高勝率、低 f1 應給低勝率
