@@ -68,6 +68,31 @@ def test_missing_apscheduler_keeps_site_bootable(monkeypatch):
     missing = [n for n in _names_app_imports_from_jobs() if not hasattr(mod, n)]
     assert not missing, missing
     assert mod.TZ_TAIPEI is not None
+    from datetime import datetime, timedelta
+    assert mod.TZ_TAIPEI.utcoffset(datetime(2026, 12, 5)) == timedelta(hours=8)
+
+
+def test_missing_apscheduler_full_app_import_in_subprocess(tmp_path):
+    """Codex 12/05：真的 import app（不只 scheduled_jobs）——缺 APScheduler／pytz 時網站照常建立、路由齊全。"""
+    import subprocess
+    import sys
+    code = (
+        "import sys, os\n"
+        "for m in ('apscheduler','apscheduler.schedulers.background','apscheduler.triggers.cron','apscheduler.events','pytz'):\n"
+        "    sys.modules[m] = None\n"
+        "sys.path.insert(0, %r)\n"
+        "import config; config.SYSTEM['db_path'] = %r\n"
+        "import app\n"
+        "print('OK', app.SCHEDULER_OK, len(list(app.app.url_map.iter_rules())))\n"
+        "sys.stdout.flush(); os._exit(0)\n" % (ROOT, str(tmp_path / "t.db")))
+    env = {k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "TELEGRAM_BOT_TOKEN", "PUBLIC_URL")}
+    env["DB_PATH"] = str(tmp_path / "t.db")
+    r = subprocess.run([sys.executable, "-c", code], cwd=str(tmp_path), env=env, capture_output=True, text=True,
+                       timeout=180)
+    line = [x for x in r.stdout.splitlines() if x.startswith("OK ")]
+    assert line, r.stderr[-2000:]
+    _, ok, n = line[0].split()
+    assert ok == "False" and int(n) == len(list(app.app.url_map.iter_rules()))
 
 
 def test_overdue_prev_not_reexported():
@@ -75,25 +100,37 @@ def test_overdue_prev_not_reexported():
     assert "_overdue_prev" not in _names_app_imports_from_jobs()
 
 
-def test_setup_scheduler_skips_when_already_running(monkeypatch):
-    """直接執行 python app.py 時 health.py 會再 import app 一次；排程器已在跑就不重複註冊。"""
+def _run_setup(monkeypatch, running):
     import sys
     calls = []
 
-    class _Running:
-        running = True
-
+    class _Sched:
         def add_job(self, *a, **k):
             calls.append(k.get("id"))
 
         def __getattr__(self, n):
             return lambda *a, **k: calls.append(n)
-
+    s = _Sched()
+    s.running = running
     monkeypatch.delitem(sys.modules, "pytest", raising=False)
     monkeypatch.delenv("DISABLE_SCHEDULER", raising=False)
-    monkeypatch.setattr(app, "scheduler", _Running())
+    monkeypatch.setattr(app, "SCHEDULER_OK", True)           # 一定走到「已在執行」判斷，不靠停用分支空過
+    monkeypatch.setattr(app, "scheduler", s)
     try:
         app.setup_scheduler()
     finally:
         import pytest as _p  # noqa: F401  （放回 sys.modules，monkeypatch 也會還原）
-    assert calls == []
+    return calls
+
+
+def test_setup_scheduler_first_load_registers_all_jobs(monkeypatch):
+    """首次載入（排程器尚未啟動）必須照常註冊全部排程並啟動，不可被重入判斷誤擋。"""
+    calls = _run_setup(monkeypatch, running=False)
+    ids = [c for c in calls if c not in ("start", "add_listener")]
+    assert len([c for c in ids if c]) >= 60 and "start" in calls
+    assert "privacy_purge" in ids and "premarket_scan" in ids
+
+
+def test_setup_scheduler_skips_when_already_running(monkeypatch):
+    """直接執行 python app.py 時 health.py 會再 import app 一次；排程器已在跑就不重複註冊。"""
+    assert _run_setup(monkeypatch, running=True) == []
