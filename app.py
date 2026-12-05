@@ -37,12 +37,25 @@ except Exception as _e:
 import re as _re
 class _RedactFilter(logging.Filter):
     _pat = _re.compile(r"\d{8,}:[A-Za-z0-9_-]{30,}")
+    # 12/06 系統檢查：FRED／FMP 等以網址參數帶金鑰，requests 連線錯誤會把整段網址（含金鑰）寫進日誌
+    _qpat = _re.compile(r"((?:api_?key|access_?token|token|key)=)[^&\s'\"]+", _re.IGNORECASE)
+    def _clean(self, s):
+        return self._qpat.sub(r"\1<redacted>", self._pat.sub("<bot-token>", s))
+
     def filter(self, record):
         try:
             msg = record.getMessage()
-            if self._pat.search(msg):
-                record.msg = self._pat.sub("<bot-token>", msg)
+            if self._pat.search(msg) or self._qpat.search(msg):
+                record.msg = self._clean(msg)
                 record.args = ()
+            # 12/06 Codex 審查：logger.exception／exc_info=True 附上的 traceback 也會印出例外訊息裡的網址金鑰。
+            # 先把例外格式化成文字並遮蔽，放進 exc_text（Formatter 看到已有 exc_text 就直接沿用、不再重新格式化）。
+            if record.exc_info and not record.exc_text:
+                record.exc_text = logging.Formatter().formatException(record.exc_info)
+            if record.exc_text:
+                record.exc_text = self._clean(record.exc_text)
+            if record.stack_info:
+                record.stack_info = self._clean(record.stack_info)
         except Exception:
             pass
         return True
@@ -186,6 +199,7 @@ from scheduled_jobs import (  # noqa: F401
     job_scan_boot_catchup, job_shadow_resolve, job_scan_watchdog, job_pre_scan_restart, _HEALTH_WATCH_KEY,
     _HEALTH_ALERT_THROTTLE_SEC, _HEALTH_WARN_RENOTIFY_SEC, _notify_owner, _alert_once, _on_job_error, _MISSED_QUIET,
     _on_job_missed, _restart_notice_due, job_boot_restart_notice, job_health_watch, _scheduler_tick,
+    _past_deadline, _sync_report_latest, _watchdog_busy_recheck, _REPORT_DEADLINE_MIN, _WATCHDOG_RECHECK_MAX,
 )
 
 
@@ -314,7 +328,8 @@ def setup_scheduler():
     scheduler.add_job(job_typhoon_watch, CronTrigger(hour="9-21", minute="*/15", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="typhoon_watch", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_typhoon_watch, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=60), id="typhoon_watch_boot", replace_existing=True)
     scheduler.add_job(job_freshness_poll, CronTrigger(hour="14-23", minute="*/5", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="freshness_poll", replace_existing=True, max_instances=1, coalesce=True)
-    scheduler.add_job(job_freshness_poll, CronTrigger(hour="0-13", minute="*/20", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="freshness_poll_offhours", replace_existing=True, max_instances=1, coalesce=True)
+    # 12/06 系統檢查：週五深夜才公布的資料（融資、外資持股、日行情常拖到 23:55 後）原本整個週末都不會再抓，改含週六上午
+    scheduler.add_job(job_freshness_poll, CronTrigger(hour="0-13", minute="*/20", day_of_week="mon-sat", timezone=TZ_TAIPEI), id="freshness_poll_offhours", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(lambda: __import__("freshness").log_summary(force=True), "date",
                       run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=150), id="freshness_boot_log", replace_existing=True)
     scheduler.add_job(job_revenue_watch, CronTrigger(day="1-15", hour="8-23", minute="*/10", timezone=TZ_TAIPEI), id="revenue_watch", replace_existing=True, misfire_grace_time=600, coalesce=True, max_instances=1)
@@ -452,7 +467,8 @@ def _position_view(r):
         pass
     out = {"id": r.get("id"), "ticker": r.get("ticker"), "code": r.get("code"), "name": r.get("name"),
            "direction": r.get("direction"), "score": r.get("score"), "grade": r.get("grade"),
-           "entry": entry, "stop": sl, "tp1": r.get("tp1"), "tp2": r.get("tp2"), "tp3": r.get("tp3"),
+           # 12/06 前端檢查：缺進場價或停損價時回 None（畫面顯示「—」），不回 0（原本顯示成「停損 0.00」）
+           "entry": entry or None, "stop": sl or None, "tp1": r.get("tp1"), "tp2": r.get("tp2"), "tp3": r.get("tp3"),
            "generated_at": r.get("generated_at"), "result": r.get("result"), "status": r.get("status"),
            "pnl_pct": r.get("pnl_pct"), "pnl_twd": r.get("pnl_twd"),
            "sector": r.get("sector"), "risk_twd": r.get("risk_twd"), "risk_pct": r.get("risk_pct"),
@@ -1093,6 +1109,19 @@ def favicon_ico():
     return (svg, 200, {"Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=604800"})
 
 
+# 2026-12-06 系統檢查：iOS「加入主畫面」與 Safari 會固定要 /apple-touch-icon(-precomposed).png，原本 404。
+# 與 /favicon.ico 同一個圖案（深藍底、紅色走勢線），180×180 PNG，內嵌避免另外放靜態檔。
+_APPLE_ICON_B64 = (
+    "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")
+
+
+@app.route("/apple-touch-icon.png")
+@app.route("/apple-touch-icon-precomposed.png")
+def apple_touch_icon():
+    import base64 as _b64
+    return (_b64.b64decode(_APPLE_ICON_B64), 200, {"Content-Type": "image/png", "Cache-Control": "public, max-age=604800"})
+
+
 @app.errorhandler(Exception)
 def _unhandled(e):
     from werkzeug.exceptions import HTTPException
@@ -1262,9 +1291,14 @@ def api_events():
         _own = _member_own_codes()
         evs = sorted(evs + _member_watch_news_events(codes=_own) + _member_watch_move_events(_own),
                      key=lambda e: e.get("ts") or "", reverse=True)[:lim]
+    from protect import mask_internal
     for e in evs:                                   # 舊紀錄「停利一＋停損」顯示為「停利一＋保本出場」（資料庫原文不改）
         if e.get("kind") == "result":
             e["title"] = relabel_exit_text(e.get("title"), e.get("body"))
+        # 12/06：站主的系統警報原文可能夾帶內部錯誤細節；只遮該片段（含其後整段原始錯誤），不讓整則被換成固定訊息
+        # （資料庫原文不改）。其餘類別與會員看到的內容維持原本的整段攔截（protect 回應淨化）。
+        if owner and e.get("kind") == "system":
+            e["title"], e["body"] = mask_internal(e.get("title")), mask_internal(e.get("body"))
     return jsonify({"events": evs})
 
 
@@ -1728,6 +1762,24 @@ def job_news_watch():
         _job_failed("job_news_watch", e)
 
 
+def _seen_load(raw) -> dict:
+    """已通知鍵 → 首次通知時間（秒）。舊格式是排序過的清單，轉成時間 0（視為最舊）。"""
+    if isinstance(raw, dict):
+        return {str(k): float(v or 0) for k, v in raw.items()}
+    return {str(k): 0.0 for k in (raw or [])}
+
+
+def _seen_trim(seen: dict, keep_keys, limit: int) -> dict:
+    """12/06 系統檢查：原本依字串排序（或任意順序）截斷，仍在名單上的事件可能被丟掉，之後每輪都被當成新事件重推。
+    改為「本輪仍有效的鍵一律保留＋其餘依首次通知時間保留最新的」。"""
+    out = {k: seen[k] for k in keep_keys if k in seen}
+    for k, v in sorted(seen.items(), key=lambda kv: kv[1], reverse=True):
+        if len(out) >= limit:
+            break
+        out.setdefault(k, v)
+    return out
+
+
 def _watch_flag_alerts(codes, fx=None):
     """★ 2026-11-30：自選股（與有效訊號）新被列入處置／注意／變更交易／暫停交易／停資停券時，推 Telegram 並說明原因。
     以「代號＋警示類別＋期間」為一個事件，同一事件只推一次；第一次啟用只建檔不推（避免把既有名單一次推出）。
@@ -1742,8 +1794,9 @@ def _watch_flag_alerts(codes, fx=None):
             fx = market_extras.get_flags() or {}
         if not codes or not fx.get("date"):
             return
-        seen = set(store.get_meta("watch_flags_seen", []) or [])
+        seen = _seen_load(store.get_meta("watch_flags_seen", []))
         first = not store.get_meta("watch_flags_seeded")
+        now_ts, active = _time.time(), set()
         names = {}
         for k in ("twse_disposal", "otc_disposal", "twse_attention", "otc_attention"):
             for c, v in (fx.get(k) or {}).items():
@@ -1752,10 +1805,11 @@ def _watch_flag_alerts(codes, fx=None):
         for c in sorted(codes):
             for f in _mb.flag_details(c, fx, BLACKLIST_CODES):
                 key = f"{c}|{f['key']}|{f.get('period', '')}"
+                active.add(key)
                 if key not in seen:
-                    seen.add(key)
+                    seen[key] = now_ts
                     fresh.append((c, f))
-        store.set_meta("watch_flags_seen", sorted(seen)[-800:])
+        store.set_meta("watch_flags_seen", _seen_trim(seen, active, 800))
         if first:
             store.set_meta("watch_flags_seeded", {"at": datetime.now(TZ_TAIPEI).isoformat(), "n": len(fresh)})
             return
@@ -1806,14 +1860,15 @@ def job_revenue_watch():
             return
         logger.info(f"job_revenue_watch: {len(changed)} 檔營收有新一期")
         codes = _watched_codes()
-        seen = set(store.get_meta("rev_seen", []) or [])
+        seen = _seen_load(store.get_meta("rev_seen", []))
+        now_ts = _time.time()
         for r in changed:
             if r["code"] not in codes:
                 continue
             key = f"{r['code']}|{r['period']}"
             if key in seen:
                 continue
-            seen.add(key)
+            seen[key] = now_ts
             p = str(r["period"]); ym = f"{int(p[:-2]) + 1911}/{p[-2:]}"
             yoy = r.get("yoy_pct")
             amt = f"{r['revenue'] / 100000:.1f} 億" if r.get("revenue") else "—"
@@ -1824,7 +1879,14 @@ def job_revenue_watch():
                 send_alert(f"{r['name']}（{r['code']}）{body}", "info", web_event=False, private=True)
             except Exception as e:
                 logger.warning(f"job_revenue_watch TG: {e}")
-        store.set_meta("rev_seen", list(seen)[-400:])
+        # 12/06 Codex 審查：截斷時保留「追蹤中公司、目前最新一期」的鍵，避免來源暫時少回某檔、下一輪又被當成新公布
+        try:
+            rmap = fetch_monthly_revenue_map() or {}
+            active = {f"{c}|{v.get('period')}" for c, v in rmap.items() if c in codes and isinstance(v, dict)}
+        except Exception:
+            active = set()
+        active |= {f"{r['code']}|{r['period']}" for r in changed if r["code"] in codes}
+        store.set_meta("rev_seen", _seen_trim(seen, active, 400))
     except Exception as e:
         logger.error(f"job_revenue_watch: {e}", exc_info=True)
         _job_failed("job_revenue_watch", e)
@@ -2755,6 +2817,9 @@ def api_report_rebuild(kind):
     try:
         import reports
         rep = reports.build_report(kind)
+        if rep is not None and rep.get("saved") is False:
+            # 5xx 內容會被 protect 換成通用訊息，只留白名單代碼；前端依 code 顯示「存檔失敗」
+            return jsonify({"ok": False, "code": "report_save_failed", "error": "報告已產生但存檔失敗，請稍後再試"}), 503
         return jsonify({"ok": True, "report": rep})
     except Exception as e:
         logger.error(f"api_report_rebuild({kind}): {e}", exc_info=True)
@@ -2889,7 +2954,11 @@ def api_intraday_series():
     try:
         import realtime
         from state_store import store
-        cur = store.get_meta("index_intraday") or {}
+        # 12/06 系統檢查：資料庫讀取失敗要回 503，不能當成「今天還沒有走勢」回空序列
+        st, cur = store.read_meta("index_intraday")
+        if st == "error":
+            return jsonify({"ok": False, "error": "盤中走勢暫時讀不到，請稍後再試"}), 503
+        cur = cur if isinstance(cur, dict) else {}
         today = realtime.now_tpe().strftime("%Y-%m-%d")
         if cur.get("date") != today:
             return jsonify({"ok": True, "date": today, "series": {}, "prev": {}})
@@ -2924,6 +2993,8 @@ def api_source_health():
             # 2026-12-03 自選股隱私：Telegram 只用來投遞（含只送站主本人的自選股公告／警示），
             # 它的請求次數與最後請求時間會隨站主自選股命中而變動，一般會員看不到這一列。
             src = [r for r in snap.get("sources", []) if r.get("host") not in _PRIVATE_DELIVERY_HOSTS]
+            # 12/06：會員只看錯誤類別（原始錯誤字串留給站主診斷）
+            src = [({**r, "last_err": source_health.brief_error(r["last_err"])} if r.get("last_err") else r) for r in src]
             snap = {**snap, "sources": src,
                     "counts": {k: sum(1 for r in src if r.get("state") == k)
                                for k in ("ok", "warn", "down", "limited", "unknown")}}
@@ -4293,8 +4364,10 @@ def set_webhook():
     auth = request.headers.get("X-Admin-Token", "")
     if not _secret or not _hmac.compare_digest(auth, _secret):
         return jsonify({"error": "unauthorized"}), 401
-    data = request.get_json(silent=True) or {}
-    url = (data.get("url") or "").strip()
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    url = data.get("url")
+    url = url.strip() if isinstance(url, str) else ""
     if not url:
         return jsonify({"error": "url 必填"}), 400
     if not _webhook_url_ok(url):

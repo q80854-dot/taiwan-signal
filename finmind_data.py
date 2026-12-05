@@ -1618,13 +1618,18 @@ def market_pack() -> Dict:
         for d, rs in sorted(_by_date(res["rows"]).items()):
             m = {r.get("name"): r for r in rs}
             mp, sp, mm = m.get("MarginPurchase"), m.get("ShortSale"), m.get("MarginPurchaseMoney")
-            if not (mp and sp):
+            # 12/06 系統檢查：融資、融券、融資金額各自取值；上游欄位缺值時顯示「—」，不補 0（原本會顯示餘額 0 張、
+            # 增減＝負的昨日全部餘額）。只缺其中一類不丟掉整天；三項當日餘額都沒有才略過這天。
+            tb, yb = (_f(mp.get("TodayBalance")), _f(mp.get("YesBalance"))) if mp else (None, None)
+            ts, ys = (_f(sp.get("TodayBalance")), _f(sp.get("YesBalance"))) if sp else (None, None)
+            mmv = _f(mm.get("TodayBalance")) if mm else None
+            if tb is None and ts is None and mmv is None:
                 continue
-            tb, yb = _f(mp.get("TodayBalance")), _f(mp.get("YesBalance"))
-            ts, ys = _f(sp.get("TodayBalance")), _f(sp.get("YesBalance"))
-            days.append({"date": d, "margin_lots": int(tb or 0), "margin_chg": int((tb or 0) - (yb or 0)),
-                         "short_lots": int(ts or 0), "short_chg": int((ts or 0) - (ys or 0)),
-                         "margin_money_100m": round((_f(mm.get("TodayBalance")) or 0) / 1e8, 1) if mm else None})
+            days.append({"date": d, "margin_lots": int(tb) if tb is not None else None,
+                         "margin_chg": int(tb - yb) if tb is not None and yb is not None else None,
+                         "short_lots": int(ts) if ts is not None else None,
+                         "short_chg": int(ts - ys) if ts is not None and ys is not None else None,
+                         "margin_money_100m": round(mmv / 1e8, 1) if mmv is not None else None})
         out["margin"] = _sec(res, days, {"days": days[-8:], "date": days[-1]["date"] if days else None})
     except Exception as e:
         out["margin"] = {"ok": False, "error": type(e).__name__}

@@ -117,6 +117,8 @@
  "GET /api/watchlist/cards": "owner",
  "GET /api/watchlist/news": "owner",
  "GET /api/world": "member",
+ "GET /apple-touch-icon-precomposed.png": "public",
+ "GET /apple-touch-icon.png": "public",
  "GET /assets/<name>": "public",
  "GET /auth/google": "public",
  "GET /auth/google/callback": "public",

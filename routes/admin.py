@@ -124,7 +124,8 @@ def api_admin_tools_run():
     """站主一鍵維運動作。都是對既有功能的包裝，不改資料、可重複執行。"""
     if request.headers.get("X-TS") != "1":
         return jsonify({"error": "請求來源不正確"}), 403
-    action = str((request.get_json(silent=True) or {}).get("action") or "")
+    _body = request.get_json(silent=True)
+    action = str((_body if isinstance(_body, dict) else {}).get("action") or "")
     import data_fetcher as _df
     try:
         if action == "clear_cache":
@@ -250,7 +251,9 @@ def api_admin_notify_prefs():
     if request.method == "POST":
         if request.headers.get("X-TS") != "1":
             return jsonify({"error": "請求來源不正確"}), 403
-        data = request.get_json(silent=True) or {}
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "格式錯誤：需為 JSON 物件"}), 400
         mg = data.get("min_grade"); d = data.get("direction")
         prefs = {"min_grade": mg if mg in ("A", "B", "C") else "C",
                  "direction": d if d in ("all", "buy", "sell") else "all",

@@ -248,6 +248,9 @@ def _ai_narrative(kind: str, facts: dict) -> str | None:
         f"{_facts_as_text(facts)}\n\n"
         + (f"注意：今天台股休市，上面的台股數字是最近交易日（{facts.get('tw_data_date')}）的收盤，"
            "撰寫時必須明寫「台股休市」並標註該日期，不可寫成今天的台股表現。\n\n" if facts.get("tw_closed") else "") +
+        (f"注意：今天台股有交易，但官方加權指數日線尚未更新，上面的「加權指數」數字是 {facts.get('tw_data_date')} 的收盤，"
+         "提到加權指數時必須標註該日期、說明今日收盤尚未公布，不可寫成今天的收盤表現；其他項目依各自標示的日期。\n\n"
+         if facts.get("tw_data_lag") else "") +
         "請寫出一份『有觀點、有脈絡、讀起來像專業投顧晨報／收盤報告』的詳細分析，"
         "而不是把數字再唸一次。用以下結構，每段都要把數字之間的關聯、因果與對台股的意涵講清楚：\n\n"
         "【今日重點摘要】3-5 句，先講今天最關鍵的 2-3 件事與整體基調（偏多／偏空／中性）。\n"
@@ -353,7 +356,8 @@ def _rule_narrative(kind: str, facts: dict) -> str:
         out.append(s)
     seg2 = []
     if twii and twii.get("raw") is not None:
-        seg2.append(f"加權指數 {twii['value']}（{twii['chg']}），{_trend_word(twii.get('raw_chg'))}")
+        _lag = f"（{_dd} 收盤，今日官方日線尚未更新）" if facts.get("tw_data_lag") and not facts.get("tw_closed") else ""
+        seg2.append(f"加權指數{_lag} {twii['value']}（{twii['chg']}），{_trend_word(twii.get('raw_chg'))}")
     if foreign and foreign.get("raw") is not None:
         seg2.append(f"外資{('買超' if foreign['raw']>=0 else '賣超')} {abs(foreign['raw']):,.0f} 億")
     if sent and sent.get("raw") is not None:
@@ -423,7 +427,10 @@ def build_report(kind: str, store=None) -> dict:
         raise
     try:
         import jobrun
-        jobrun.finish(f"{kind}_report", "ok", detail=str((rep or {}).get("narrative_source") or ""))
+        if (rep or {}).get("saved") is False:          # 12/06：存檔失敗不能記成成功（Codex 審查）
+            jobrun.finish(f"{kind}_report", "failed", reason="save_failed")
+        else:
+            jobrun.finish(f"{kind}_report", "ok", detail=str((rep or {}).get("narrative_source") or ""))
     except Exception:
         pass
     return rep
@@ -438,7 +445,7 @@ def _build_report_impl(kind: str, store=None) -> dict:
     facts = _collect_facts(kind)
     # ★ 2026-10-28：台股休市日（週末、國定假日、颱風假）照常產生報告（國際市場仍有行情），但台股數字
     # 其實是「最近一個交易日」的收盤——標註清楚，避免把前一交易日的漲跌寫成「今日台股」。
-    tw_trading, tw_last = True, None
+    tw_trading, tw_last, data_lag = True, None, False
     try:
         from freshness import is_trading_day
         tw_trading = bool(is_trading_day(now.replace(tzinfo=None)))
@@ -450,10 +457,25 @@ def _build_report_impl(kind: str, store=None) -> dict:
         tw_last = pts[-1][0] if pts else None
     except Exception:
         pass
-    if tw_last and kind == "postmarket" and tw_last < date_str and now.hour >= 15:
-        tw_trading = False          # 收盤後仍無官方當日收盤 → 視為休市（含颱風等臨時休市）
+    if tw_trading and tw_last and kind == "postmarket" and tw_last < date_str and now.hour >= 15:
+        # 收盤後仍無官方當日收盤 → 視為休市（含颱風等臨時休市）。
+        # 12/06 系統檢查：但官方即時行情若已確認「今天有成交」，就只是日線還沒更新（資料延遲），
+        # 不能把正常交易日標成休市；報告仍以 tw_data_date 標出台股數字其實是哪一天的。
+        opened = False
+        try:
+            import data_fetcher as _df
+            reason = _df.refresh_typhoon_state(now)
+            opened = bool(_df._typhoon_state.get("resolved")) and not reason
+        except Exception:
+            pass
+        if opened:
+            data_lag = True
+            logger.warning(f"[報告] 加權指數日線停在 {tw_last}，但即時行情確認今日有交易：標為資料延遲、不標休市")
+        else:
+            tw_trading = False
     facts["tw_closed"] = (not tw_trading) and kind == "postmarket"
     facts["tw_data_date"] = tw_last
+    facts["tw_data_lag"] = data_lag            # 今天有交易，但官方加權日線還停在 tw_data_date（12/06 Codex 審查）
     narrative = _ai_narrative(kind, facts)
     narrative_source = "ai"
     if not narrative:
@@ -471,11 +493,29 @@ def _build_report_impl(kind: str, store=None) -> dict:
         "tw_trading_day": tw_trading,
         "tw_data_date": tw_last,
     }
+    # 12/06 系統檢查：存檔失敗不能當成功。先寫當日鍵，成功才更新 latest（避免「按日期查得到、預設查詢卻是舊的」
+    # 以外的反向矛盾：latest 是新的、當日鍵卻沒有）；結果放在 report["saved"]，重建 API 據此回報。
+    saved = False
     try:
-        store.set_meta(_meta_key(kind, date_str), json.dumps(report, ensure_ascii=False))
-        store.set_meta(f"report_{kind}_latest", json.dumps(report, ensure_ascii=False))
+        body = json.dumps(report, ensure_ascii=False)
+        saved = store.set_meta(_meta_key(kind, date_str), body) is not False
+        if saved:
+            # latest 寫失敗時再試一次（短暫斷線）；仍失敗就記為存檔失敗，避免「當日鍵是新的、預設查詢卻是舊的」
+            # 而開機補發又因當日鍵已在而跳過（12/06 Codex 審查）
+            for _try in range(2):
+                try:
+                    saved = store.set_meta(f"report_{kind}_latest", body) is not False
+                except Exception as e:
+                    logger.warning(f"build_report latest 寫入失敗（第 {_try + 1} 次）: {e}")
+                    saved = False
+                if saved:
+                    break
     except Exception as e:
         logger.error(f"build_report 存檔失敗: {e}")
+        saved = False
+    if not saved:
+        logger.error(f"[報告] {kind} {date_str} 報告存檔失敗（資料庫寫入未成功）")
+    report["saved"] = saved
     logger.info(f"[報告] 已產生 {kind} 報告（{narrative_source}），缺漏 {len(report['missing'])} 項")
     return report
 

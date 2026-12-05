@@ -225,10 +225,13 @@ def _report_ai_retry(kind: str, date_str, attempt: int) -> None:
         cur = reports.get_report(kind, date=date_str) if date_str else None
         if not cur or cur.get("narrative_source") != "rule":
             return                                    # 已經是 AI 版（或日期已換），不重做
-        if datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d") != date_str:
+        if datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d") != date_str or _past_deadline(kind, date_str):
             return
         rep = reports.build_report(kind)
         logger.info(f"[報告] {kind} AI 重試第 {attempt} 次：{(rep or {}).get('narrative_source')}")
+        if _past_deadline(kind, date_str):               # AI 撰寫跨過截止：存檔但不推播、不再排重試
+            logger.warning(f"[報告] {kind} AI 重試完成時已過推播期限，只存檔、不推播")
+            return
         if (rep or {}).get("narrative_source") == "ai":
             _push_report_tg(kind, rep)
         _schedule_report_ai_retry(kind, rep, attempt)
@@ -275,6 +278,34 @@ def job_postmarket_report():
         logger.error(f"job_postmarket_report: {e}", exc_info=True)
         _job_failed("job_postmarket_report", e)
 
+_REPORT_DEADLINE_MIN = {"premarket": 13 * 60 + 30, "postmarket": 24 * 60}
+
+
+def _past_deadline(kind: str, date_str=None) -> bool:
+    """盤前報告過了 13:30 收盤再推，內容已是當天收盤數字、卻寫成「對今天開盤的影響」，時間語意錯誤。
+    截止時間以報告日期計算完整的台北時間（盤後＝報告日隔天 00:00），跨午夜也會判定為過期。"""
+    now = datetime.now(TZ_TAIPEI)
+    try:
+        base = datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=now.tzinfo) if date_str else \
+            now.replace(hour=0, minute=0, second=0, microsecond=0)
+    except (TypeError, ValueError):
+        base = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return now >= base + timedelta(minutes=_REPORT_DEADLINE_MIN.get(kind, 24 * 60))
+
+
+def _sync_report_latest(store, kind: str, day: str, raw) -> None:
+    """當日鍵已存、latest 卻還是舊日期（上次寫 latest 失敗）時，開機補上；不重跑 AI（12/06 Codex 第 2 輪）。"""
+    try:
+        import json as _j
+        cur = store.get_meta(f"report_{kind}_latest", "")
+        cur_d = (_j.loads(cur) if isinstance(cur, str) and cur else (cur or {})).get("date")
+        if cur_d != day:
+            ok = store.set_meta(f"report_{kind}_latest", raw if isinstance(raw, str) else _j.dumps(raw, ensure_ascii=False))
+            logger.warning(f"⏰ 報告補發：{kind} latest 停在 {cur_d}，以 {day} 當日報告補上（{'成功' if ok is not False else '失敗'}）")
+    except Exception as e:
+        logger.warning(f"_sync_report_latest({kind}): {e}")
+
+
 def job_report_boot_catchup():
     """部署／重啟後的補發：若今天某份報告的排程時間已過、但 DB 裡還沒有今天這份
     報告，就補產生一次（以日期為 key，重啟多次也只會產生一次，不會重複花 AI 成本）。
@@ -288,15 +319,25 @@ def job_report_boot_catchup():
         now = datetime.now(TZ_TAIPEI)
         today = now.strftime("%Y-%m-%d")
         mins = now.hour * 60 + now.minute
+        # 12/06 系統檢查：補發要有期限。盤前報告過了 13:30 收盤再補，內容已是當天收盤數字、卻寫成「對今天開盤的影響」，
+        # 時間語意錯誤；過期只記錄、不補。盤後報告當天內都可補。
         plan = [("premarket", 8 * 60 + 35), ("postmarket", 21 * 60 + 35)]
         for kind, sched in plan:
             if mins < sched:
                 continue
+            if _past_deadline(kind, today):
+                if not store.get_meta(f"report_{kind}_{today}", ""):
+                    logger.warning(f"⏰ 報告補發：{kind}（{today}）已過補發期限，不再補產生")
+                continue
             raw = store.get_meta(f"report_{kind}_{today}", "")
             if raw:
+                _sync_report_latest(store, kind, today, raw)
                 continue
             logger.info(f"⏰ 報告補發：{kind}（{today} 排程時間已過但尚無報告）")
             rep = reports.build_report(kind)
+            if _past_deadline(kind, today):               # 產生過程跨過截止（AI 撰寫可能要幾分鐘）：存檔但不推播
+                logger.warning(f"⏰ 報告補發：{kind}（{today}）產生完成時已過補發期限，只存檔、不推播")
+                continue
             _push_report_tg(kind, rep)
             _schedule_report_ai_retry(kind, rep, 0)
     except Exception as e:
@@ -321,6 +362,8 @@ def job_prune_finmind_persist():
         from state_store import store
         n = store.prune_meta_prefix("fm:", 40)
         logger.info(f"job_prune_finmind_persist: 清除 {n} 筆過期的 FinMind 持久快取")
+        n2 = store.prune_notice_log(40)
+        logger.info(f"job_prune_finmind_persist: 清除 {n2} 筆 40 天以前的通知去重紀錄（notice_log）")
     except Exception as e:
         logger.warning(f"job_prune_finmind_persist: {e}")
 
@@ -536,9 +579,21 @@ def job_consensus_fallback():
         return
     try:
         from scanner import scanner
+        busy = scanner.is_scanning
         r = scanner.run_consensus_fallback()
+        busy = busy or scanner.is_scanning        # 呼叫期間才被另一場掃描搶到鎖，也算被占用（12/06 Codex 審查）
         if r:
             logger.warning(f"job_consensus_fallback: {r}")
+        elif busy and (getattr(__import__("config"), "SESSION_CONSENSUS", {}) or {}).get("enabled"):
+            # 12/06 系統檢查：備援遇到其他掃描占用時會直接交給「正在跑的掃描」，但若那是 06:00 等其他場次，
+            # 今天就沒有人做 08:20 定案。這裡不改定案邏輯（凍結檔），只在定案仍未完成時告警，讓站主決定是否手動處理。
+            from state_store import store
+            target = scanner.target_session()
+            if not store.get_meta(f"consensus_done:{target}"):
+                _alert_once(f"consensus_fallback_busy:{target}",
+                            f"⚠️ 08:55 定案備援：有其他掃描正在進行，備援未執行，{target} 的 08:20 綜合定案目前仍未完成；"
+                            f"若進行中的不是 08:20 盤前掃描，今天可能沒有正式訊號，請到維運中心確認", "warning",
+                            ttl_sec=12 * 3600)
     except Exception as e:
         logger.error(f"job_consensus_fallback: {e}", exc_info=True)
 
@@ -994,16 +1049,18 @@ def job_learning_backup(send: bool = True, force: bool = False) -> str:
         try_tg = not done or (force and not smtp)   # Telegram 只當退路；本月已送達（或 Gmail 已成功）就不重送
         if not (try_gmail or try_tg):
             return "skipped"
-        if not force:
-            if tries >= _BACKUP_MAX_TRIES:
-                logger.warning(f"策略學習資料備份：{month} 已自動嘗試 {tries} 次，不再自動重試（可到後台按「立即備份」）")
-                return "skipped"
-            if not store.set_meta(f"learning_backup_tries:{month}", str(tries + 1)):
-                logger.warning("策略學習資料備份：嘗試次數寫不進資料庫，這次不自動寄送（避免失去重試上限）")
-                return "state_error"
+        if not force and tries >= _BACKUP_MAX_TRIES:
+            logger.warning(f"策略學習資料備份：{month} 已自動嘗試 {tries} 次，不再自動重試（可到後台按「立即備份」）")
+            return "skipped"
+        # 12/06 系統檢查：先確認有資料再扣自動重試額度（資料集還是空的時候不該耗掉當月的嘗試次數）；
+        # 額度已用完時在上面就返回，不先匯出整份資料
         text, n = shadow.export_csv()
         if not n:
             return "none"
+        if not force:
+            if not store.set_meta(f"learning_backup_tries:{month}", str(tries + 1)):
+                logger.warning("策略學習資料備份：嘗試次數寫不進資料庫，這次不自動寄送（避免失去重試上限）")
+                return "state_error"
         ds = now.strftime("%Y%m%d")
         zname = f"shadow_signals_{ds}.zip"
         data = _zip_backup(text, f"shadow_signals_{ds}.csv")
@@ -1447,6 +1504,11 @@ def job_scan_boot_catchup():
         today = now.strftime("%Y-%m-%d")
         if _close_scan_done(today):
             return
+        from scanner import scanner
+        if scanner.is_scanning:
+            # 有其他掃描在跑：接上看門狗的重查（重啟前排的重查已隨舊進程消失）
+            _watchdog_busy_recheck(today)
+            return
         if _try_autoretry_scan(today, "啟動補跑（疑似部署／重啟砍掉掃描）"):
             try:
                 from telegram_bot import send_alert
@@ -1531,7 +1593,39 @@ def job_shadow_resolve(reason: str = "排程"):
         logger.error(f"job_shadow_resolve: {e}", exc_info=True)
 
 
-def job_scan_watchdog():
+_WATCHDOG_RECHECK_MAX = 3      # 17:00 看門狗遇到「有掃描在跑」時，每 20 分鐘重查一次，最多 3 次
+
+
+def _watchdog_busy_recheck(today: str, recheck: int = 0) -> None:
+    """盤後場次未完成、但有其他掃描在跑：20 分鐘後再查一次，最多 _WATCHDOG_RECHECK_MAX 次，用完就告警。
+    重查次數存資料庫（當日有效），部署／重啟後不歸零；開機補跑遇忙也走這裡（12/06 Codex 審查：
+    原本重查只存在舊進程的排程器裡，重啟就消失）。資料庫讀不到時退回呼叫端給的次數。"""
+    n = recheck
+    try:
+        from state_store import store
+        st = store.get_meta("scan_watchdog_recheck", {}) or {}
+        if isinstance(st, dict) and st.get("date") == today:
+            n = max(n, int(st.get("n", 0) or 0))
+    except Exception:
+        pass
+    if n < _WATCHDOG_RECHECK_MAX:
+        try:
+            from state_store import store
+            store.set_meta("scan_watchdog_recheck", {"date": today, "n": n + 1})
+        except Exception:
+            pass
+        logger.info(f"job_scan_watchdog: 今日掃描仍在進行中（尚未跑完），20 分鐘後重查（第 {n + 1} 次）")
+        scheduler.add_job(job_scan_watchdog, "date", args=[n + 1],
+                          run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(minutes=20),
+                          id="scan_watchdog_recheck", replace_existing=True)
+    else:
+        logger.warning("job_scan_watchdog: 重查 3 次仍有掃描在跑、盤後場次未完成")
+        _alert_once(f"scan_watchdog_busy:{today}",
+                    f"⚠️ 盤後 16:30 掃描今天（{today}）到目前仍未完成，且一直有其他掃描在跑，系統未自動補跑；請到維運中心確認", "warning",
+                    ttl_sec=12 * 3600)
+
+
+def job_scan_watchdog(recheck: int = 0):
     # ★ 新增：2026-09-16——稽核時發現過一次長達 5.5 天（2026-09-03 17:00 UTC～
     # 2026-09-09 03:34 UTC）完全無 log 的服務停擺，期間 3 個交易日完全沒有掃描
     # /推播，而且是使用者自己發現的，系統本身完全沒有機制會主動通知——這正是
@@ -1558,7 +1652,9 @@ def job_scan_watchdog():
         done  = _close_scan_done(today)
         # ★ 2026-11-12：掃描仍在進行中＝慢、不是沒跑，原本會誤報「沒有執行」，改為只記錄不告警
         if not done and scanner.is_scanning:
-            logger.info("job_scan_watchdog: 今日掃描仍在進行中（尚未跑完），不告警")
+            # 12/06 系統檢查：在跑的可能是站主手動掃描而非 16:30 場次；手動掃描若之後失敗，原本當天沒有人再補。
+            # 改為 20 分鐘後再看一次 1630 完成標記（最多 3 次），仍未完成就照常補跑／告警。
+            _watchdog_busy_recheck(today, recheck)
             return
         if not done:
             # ★ 2026-11-12：原本只發警示、要人手動補跑（2026-11-11 掃描被部署砍掉即因此整天遺失）。
@@ -1602,6 +1698,13 @@ def job_pre_scan_restart():
     # OOM 前的安全餘裕。若 16:15 當下剛好有掃描正在進行中（例如使用者從
     # 網站手動觸發「立即掃描」），則跳過本次重啟，避免腰斬正在跑的掃描。
     logger.info("⏰ 掃描前記憶體重置檢查")
+    try:
+        from data_fetcher import get_market_session
+        if get_market_session().get("session") in ("holiday", "weekend"):
+            logger.info("job_pre_scan_restart: 今天休市、16:30 不會掃描，不主動重啟")
+            return
+    except Exception as e:
+        logger.warning(f"job_pre_scan_restart: 休市判斷失敗（{e}），照常執行")
     try:
         from scanner import scanner
         if scanner.is_scanning:
