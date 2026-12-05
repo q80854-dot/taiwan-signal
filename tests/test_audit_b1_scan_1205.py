@@ -249,6 +249,38 @@ def test_boot_check_rechecks_after_lease_or_send_failure(monkeypatch):
     results.append({"read_ok": True, "found": 1, "waiting": 0, "held": 0, "retry": 1})
     app.job_unpushed_boot_check(1)
     assert jobs[-1][0] == [2] and 600 < jobs[-1][1] < 700
+    results.append({"read_ok": True, "found": 1, "waiting": 0, "held": 0, "retry": 1})
+    app.job_unpushed_boot_check(3)                                   # 第 4 次 11 分鐘重查仍會排
+    assert jobs[-1][0] == [4] and 600 < jobs[-1][1] < 700
+    # Codex 12/05 第 5 輪：同一輪同時有租約被占用與通知失敗 → 先照 11 分鐘，不被拖到 31 分鐘
+    results.append({"read_ok": True, "found": 2, "waiting": 0, "held": 1, "retry": 1})
+    app.job_unpushed_boot_check(1)
+    assert jobs[-1][0] == [2] and 600 < jobs[-1][1] < 700
+    # 11 分鐘重查用完、仍有租約被占用：再等一次租約；第 6 次後不再排
+    results.append({"read_ok": True, "found": 2, "waiting": 0, "held": 1, "retry": 1})
+    app.job_unpushed_boot_check(4)
+    assert jobs[-1][0] == [5] and jobs[-1][1] > scanner_mod.UNPUSHED_NOTICE_LEASE_SEC
+    n = len(jobs)
+    results.append({"read_ok": True, "found": 1, "waiting": 0, "held": 1, "retry": 0})
+    app.job_unpushed_boot_check(6)
+    assert len(jobs) == n
+
+
+def test_partial_narrowed_marker_survives_failed_immediate_notice(monkeypatch, tmp_path):
+    """Codex 12/05 第 5 輪：25 檔只有第 25 檔沒送達、即時通知又送不出去 → 之後的對帳要列第 25 檔
+    （原因寫部分沒送達），不可退回整批前 20 檔已送達的股票。"""
+    st, calls = _real(monkeypatch, tmp_path)
+    import telegram_bot
+    sigs = [_sig(f"{1000 + i}") for i in range(25)]
+    scanner_mod._push_pending_mark("p-1", "1630", sigs)
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda *a, **k: False)
+    scanner_mod._notify_unpushed_now("p-1", "1630", sigs[-1:], "partial")
+    assert _pending(st) == {"p-1"}
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda msg, lvl="info", **k: calls.append((msg, lvl, k)) or True)
+    assert scanner_mod.check_unpushed_signals("t", now=_later()) is True
+    assert len(calls) == 1 and _pending(st) == set()
+    msg = calls[0][0]
+    assert "1 筆" in msg and "股1024" in msg and "股1000" not in msg and "沒送達任何對象" in msg
 
 
 def test_reconcile_reports_held_and_retry(monkeypatch, tmp_path):

@@ -202,11 +202,29 @@ _PUSH_STATUS_ZH = {
 }
 
 
+def _push_pending_narrow(run_id: str, signals: List[Dict], status: str) -> None:
+    """推播回報後已知原因（以及 partial 時是哪幾檔沒送達）：寫回待推播標記，入帳時間不變。
+    即時通知若送不出去，之後的對帳才會列對名單與原因，不會退回整批（Codex 12/05 第5輪）。"""
+    try:
+        from state_store import store
+        key = PUSH_PENDING_PREFIX + str(run_id)
+        cur = store.get_meta(key)
+        if not isinstance(cur, dict) or not cur:
+            return
+        cur = dict(cur, reason=status,
+                   tickers=[s.get("ticker") for s in signals][:50],
+                   names=[f"{s.get('name') or ''}（{s.get('code') or s.get('ticker') or ''}）" for s in signals][:20])
+        store.set_meta(key, cur)
+    except Exception as e:
+        logger.warning(f"更新待推播標記失敗（對帳仍會列出整批）: {e}")
+
+
 def _notify_unpushed_now(run_id: str, slot: str, signals: List[Dict], status: str) -> None:
     """推播回報不是 sent／dup 時當場私訊站主（不等下一次對帳，08:55 備援的下一次對帳要到盤後）。
     與對帳共用同一個去重鍵，同一批只通知一次；通知送不出去就撤銷登記、保留標記，交給對帳再試。"""
     if not signals:
         return
+    _push_pending_narrow(run_id, signals, status)
     claimed, key = False, f"alert:unpushed:{run_id}"
     try:
         from state_store import store
@@ -274,10 +292,14 @@ def scan_unpushed(where: str, now: Optional[datetime] = None) -> Dict:
                 continue
             try:
                 from telegram_bot import send_alert
+                reason = cur.get("reason")
                 ok = send_alert(f"🚨 {cur.get('slot')} 場次有 {n} 筆正式訊號未確認推播完成"
-                                f"（服務可能在入帳或推播途中被中斷）：{names}\n"
-                                f"這些訊號可能已寫入資料庫（部分或全部），請到網站「今日訊號」確認；"
-                                f"Telegram 沒有自動補發（無法確定是否已部分送出，避免重複）。", "error", private=True)
+                                + (f"（{_PUSH_STATUS_ZH.get(reason, reason)}）：{names}\n"
+                                   f"這些訊號已寫入資料庫，請到網站「今日訊號」確認；Telegram 沒有自動補發（避免重複）。"
+                                   if reason else
+                                   f"（服務可能在入帳或推播途中被中斷）：{names}\n"
+                                   f"這些訊號可能已寫入資料庫（部分或全部），請到網站「今日訊號」確認；"
+                                   f"Telegram 沒有自動補發（無法確定是否已部分送出，避免重複）。"), "error", private=True)
                 if ok is False:          # 三個管道都沒收下（None＝舊介面／測試替身，視為已送）
                     raise RuntimeError("所有通知管道都送不出去")
             except Exception as e:
