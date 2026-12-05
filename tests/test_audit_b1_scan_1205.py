@@ -216,54 +216,52 @@ def test_list_meta_prefix_treats_underscore_literally(monkeypatch, tmp_path):
     assert st.delete_meta("signal_push_pending:x") and st.list_meta_prefix("signal_push_pending:")[1] == {}
 
 
-def test_boot_check_rechecks_while_batch_is_fresh_or_db_unreadable(monkeypatch):
-    """審查 P2-2：開機對帳時批次還不滿 10 分鐘，或資料庫讀不到 → 11 分鐘後再查（最多 3 次）。
-    用同一次讀取的結果決定，不另外再讀一次（避免兩次讀取之間剛好跨過門檻而漏排）。"""
-    jobs, results = [], []
-    monkeypatch.setattr(app.scheduler, "add_job", lambda fn, *a, **k: jobs.append(k.get("args")))
-    monkeypatch.setattr(scanner_mod, "scan_unpushed", lambda where, now=None: results.pop(0))
-    results.append({"read_ok": True, "found": 0, "waiting": 1})
+def _boot_chain(monkeypatch, results):
+    """模擬開機對帳整條重查鏈：每次排程的下一次都真的接著跑，回傳 [(第幾次, 延遲秒數)]。"""
+    from datetime import datetime as _dt
+    pending, runs = [], []
+    monkeypatch.setattr(app.scheduler, "add_job",
+                        lambda fn, *a, **k: pending.append((k.get("args"), (k["run_date"] - _dt.now(k["run_date"].tzinfo)).total_seconds())))
+    seq = iter(results)
+    monkeypatch.setattr(scanner_mod, "scan_unpushed", lambda where, now=None: next(seq))
     app.job_unpushed_boot_check()
-    assert jobs == [[1]]
-    results.append({"read_ok": False, "found": 0, "waiting": 0})
-    app.job_unpushed_boot_check(1)
-    assert jobs == [[1], [2]]
-    results.append({"read_ok": True, "found": 0, "waiting": 1})
-    app.job_unpushed_boot_check(4)                          # 已重查 4 次：不再排，交給下一場掃描的對帳
-    results.append({"read_ok": True, "found": 1, "waiting": 0, "held": 0, "retry": 0})
-    app.job_unpushed_boot_check()                           # 都處理完：不排
-    assert jobs == [[1], [2]]
+    runs.append((0, 0))
+    while pending:
+        args, delay = pending.pop()
+        runs.append((args[0], delay))
+        app.job_unpushed_boot_check(*args)
+    return runs
+
+
+def _r(**k):
+    return dict({"read_ok": True, "found": 0, "waiting": 0, "held": 0, "retry": 0}, **k)
+
+
+def test_boot_check_rechecks_while_batch_is_fresh_or_db_unreadable(monkeypatch):
+    """審查 P2-2：開機對帳時批次還不滿 10 分鐘，或資料庫讀不到 → 11 分鐘後再查（最多 4 次）。
+    用同一次讀取的結果決定，不另外再讀一次（避免兩次讀取之間剛好跨過門檻而漏排）。"""
+    runs = _boot_chain(monkeypatch, [_r(waiting=1), _r(read_ok=False), _r(found=1)])
+    assert [a for a, _ in runs] == [0, 1, 2] and all(600 < d < 700 for _, d in runs[1:])
+    runs = _boot_chain(monkeypatch, [_r(waiting=1)] * 10)                 # 一直未滿：首次＋4 次 11 分鐘
+    assert len(runs) == 5 and all(600 < d < 700 for _, d in runs[1:])
+    assert _boot_chain(monkeypatch, [_r(found=1)]) == [(0, 0)]              # 都處理完：不排
 
 
 def test_boot_check_rechecks_after_lease_or_send_failure(monkeypatch):
-    """Codex 12/05 第 4 輪：開機對帳遇到另一台持有通知租約（舊實例可能已被砍掉）時，要在租約到期後再查；
-    通知送不出去時 11 分鐘後再查。不能等到下一場掃描（跨週末可能延到下個交易日）。"""
-    from datetime import datetime as _dt
-    jobs, results = [], []
-    monkeypatch.setattr(app.scheduler, "add_job",
-                        lambda fn, *a, **k: jobs.append((k.get("args"), (k["run_date"] - _dt.now(k["run_date"].tzinfo)).total_seconds())))
-    monkeypatch.setattr(scanner_mod, "scan_unpushed", lambda where, now=None: results.pop(0))
-    results.append({"read_ok": True, "found": 1, "waiting": 0, "held": 1, "retry": 0})
-    app.job_unpushed_boot_check()
-    assert jobs[-1][0] == [1] and jobs[-1][1] > scanner_mod.UNPUSHED_NOTICE_LEASE_SEC
-    results.append({"read_ok": True, "found": 1, "waiting": 0, "held": 0, "retry": 1})
-    app.job_unpushed_boot_check(1)
-    assert jobs[-1][0] == [2] and 600 < jobs[-1][1] < 700
-    results.append({"read_ok": True, "found": 1, "waiting": 0, "held": 0, "retry": 1})
-    app.job_unpushed_boot_check(3)                                   # 第 4 次 11 分鐘重查仍會排
-    assert jobs[-1][0] == [4] and 600 < jobs[-1][1] < 700
-    # Codex 12/05 第 5 輪：同一輪同時有租約被占用與通知失敗 → 先照 11 分鐘，不被拖到 31 分鐘
-    results.append({"read_ok": True, "found": 2, "waiting": 0, "held": 1, "retry": 1})
-    app.job_unpushed_boot_check(1)
-    assert jobs[-1][0] == [2] and 600 < jobs[-1][1] < 700
-    # 11 分鐘重查用完、仍有租約被占用：再等一次租約；第 6 次後不再排
-    results.append({"read_ok": True, "found": 2, "waiting": 0, "held": 1, "retry": 1})
-    app.job_unpushed_boot_check(4)
-    assert jobs[-1][0] == [5] and jobs[-1][1] > scanner_mod.UNPUSHED_NOTICE_LEASE_SEC
-    n = len(jobs)
-    results.append({"read_ok": True, "found": 1, "waiting": 0, "held": 1, "retry": 0})
-    app.job_unpushed_boot_check(6)
-    assert len(jobs) == n
+    """Codex 12/05 第 4～6 輪：租約被占用 → 等租約到期再查；通知失敗 → 11 分鐘；兩者同時 → 先 11 分鐘。
+    11 分鐘重查與租約等待分開計數（11 分鐘最多 4 次），從開機首次起算總共最多 6 次。"""
+    L = scanner_mod.UNPUSHED_NOTICE_LEASE_SEC
+    runs = _boot_chain(monkeypatch, [_r(held=1), _r(found=1)])
+    assert len(runs) == 2 and runs[1][1] > L
+    # 先等一次租約，之後一直通知失敗：仍有完整 4 次 11 分鐘重查（不被租約等待吃掉）
+    runs = _boot_chain(monkeypatch, [_r(held=1)] + [_r(retry=1)] * 10)
+    assert [round(d / 60) for _, d in runs[1:]] == [round((L + 60) / 60), 11, 11, 11, 11]
+    # 同時有租約占用與通知失敗：先 4 次 11 分鐘，用完後仍被占用才等租約；總共最多 6 次
+    runs = _boot_chain(monkeypatch, [_r(held=1, retry=1)] * 10)
+    assert len(runs) == 6
+    assert all(600 < d < 700 for _, d in runs[1:5]) and runs[5][1] > L
+    # 一直只有租約被占用：總共 6 次後停止
+    assert len(_boot_chain(monkeypatch, [_r(held=1)] * 10)) == 6
 
 
 def test_partial_narrowed_marker_survives_failed_immediate_notice(monkeypatch, tmp_path):
@@ -535,3 +533,22 @@ def test_immediate_notice_failure_leaves_marker_for_reconcile(monkeypatch, tmp_p
     monkeypatch.setattr(telegram_bot, "send_alert", lambda msg, lvl="info", **k: calls.append((msg, lvl, k)) or True)
     assert scanner_mod.check_unpushed_signals("t", now=_later()) is True
     assert len(calls) == 1 and _pending(st) == set()
+
+
+def test_narrow_does_not_recreate_deleted_marker(monkeypatch, tmp_path):
+    """Codex 12/05 第 6 輪：寫回名單只更新還在的標記；另一台剛對帳完刪掉的標記不可被插回去。"""
+    st, calls = _real(monkeypatch, tmp_path)
+    sigs = [_sig("2330"), _sig("2317")]
+    scanner_mod._push_pending_mark("n-1", "1630", sigs)
+    stale = st.get_meta(scanner_mod.PUSH_PENDING_PREFIX + "n-1")
+    scanner_mod._push_pending_clear("n-1")                     # 讀到之後、寫回之前，另一台已通知成功並刪除
+    real_get = st.get_meta
+    monkeypatch.setattr(st, "get_meta", lambda k, d=None: stale if k.endswith("n-1") else real_get(k, d))
+    scanner_mod._push_pending_narrow("n-1", sigs[1:], "partial")
+    monkeypatch.setattr(st, "get_meta", real_get)
+    assert _pending(st) == set()
+    scanner_mod._push_pending_mark("n-2", "1630", sigs)
+    at = st.get_meta(scanner_mod.PUSH_PENDING_PREFIX + "n-2")["at"]
+    scanner_mod._push_pending_narrow("n-2", sigs[1:], "partial")
+    cur = st.get_meta(scanner_mod.PUSH_PENDING_PREFIX + "n-2")
+    assert cur["tickers"] == ["2317.TW"] and cur["reason"] == "partial" and cur["at"] == at
