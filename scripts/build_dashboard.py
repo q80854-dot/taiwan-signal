@@ -10,55 +10,117 @@
 
 用法：
   python scripts/build_dashboard.py          # 重新產生 dashboard.html
-  python scripts/build_dashboard.py --check  # 只檢查是否一致（不寫檔），不一致回傳 1
+  python scripts/build_dashboard.py --check  # 只檢查是否一致（不寫檔），不一致或產物不存在回傳 1
 """
 import os
 import re
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PARTS_DIR = os.path.join(ROOT, "templates", "dashboard")
 OUT = os.path.join(ROOT, "templates", "dashboard.html")
-_PART = re.compile(r"^[0-9]{2}-[a-z0-9-]+\.(html|js)$")
+_PART = re.compile(r"^([0-9]{2})-[a-z0-9-]+\.(html|js)$")
+_USAGE = "用法：python scripts/build_dashboard.py [--check]"
+
+
+class PartsError(Exception):
+    """分段目錄不符合規則（建置與測試共用同一套檢查）。"""
 
 
 def part_names():
-    return sorted(n for n in os.listdir(PARTS_DIR) if _PART.match(n))
+    """檢查分段目錄並回傳依序串接的檔名。目錄裡每個項目都必須是符合命名規則的一般檔案，
+    不會有「放了檔案卻沒被串接」的情況；序號不可重複；必須有 00 頁首、20 版面、至少一段 .js、90 結尾。"""
+    names = sorted(os.listdir(PARTS_DIR))
+    bad = [n for n in names if not _PART.match(n)]
+    if bad:
+        raise PartsError(f"分段目錄有不符合命名規則（兩位數字-小寫英數.html／.js）的項目：{', '.join(bad)}")
+    notfile = [n for n in names if not os.path.isfile(os.path.join(PARTS_DIR, n))
+               or os.path.islink(os.path.join(PARTS_DIR, n))]
+    if notfile:
+        raise PartsError(f"分段必須是一般檔案（不可是資料夾或連結）：{', '.join(notfile)}")
+    nums = [n[:2] for n in names]
+    dup = sorted({x for x in nums if nums.count(x) > 1})
+    if dup:
+        raise PartsError(f"分段序號重複：{', '.join(dup)}（串接順序會不明確）")
+    js = [n for n in names if n.endswith(".js")]
+    if not names or not names[0].startswith("00-") or not names[-1].startswith("90-") \
+            or not any(n.startswith("20-") for n in names) or not js:
+        raise PartsError("分段缺少必要段落：需有 00 頁首、20 版面、至少一段 .js 主程式、90 結尾")
+    if any(n[:1] not in "34" for n in js):
+        raise PartsError("主程式 .js 分段的序號必須是 30～49")
+    return names
+
+
+def _read_part(n: str) -> str:
+    with open(os.path.join(PARTS_DIR, n), encoding="utf-8", newline="") as f:
+        t = f.read()
+    if not t.strip():
+        raise PartsError(f"{n} 是空的")
+    if t.startswith("\ufeff"):
+        raise PartsError(f"{n} 開頭有 BOM（UTF-8 帶簽章）：請存成不帶 BOM 的 UTF-8，否則會被串進頁面中間")
+    if "\r" in t:
+        raise PartsError(f"{n} 含 CR（Windows 換行）：請存成 LF 換行")
+    if not t.endswith("\n"):
+        raise PartsError(f"{n} 結尾缺換行：串接後會和下一段黏在同一行")
+    return t
 
 
 def build() -> str:
-    out = []
-    for n in part_names():
-        with open(os.path.join(PARTS_DIR, n), encoding="utf-8", newline="") as f:
-            t = f.read()
-        if t.startswith("\ufeff"):
-            raise SystemExit(f"{n} 開頭有 BOM（UTF-8 帶簽章）：請存成不帶 BOM 的 UTF-8，否則會被串進頁面中間")
-        if "\r" in t:
-            raise SystemExit(f"{n} 含 CR（Windows 換行）：請存成 LF 換行")
-        if t and not t.endswith("\n"):
-            raise SystemExit(f"{n} 結尾缺換行：串接後會和下一段黏在同一行")
-        out.append(t)
-    return "".join(out)
+    return "".join(_read_part(n) for n in part_names())
 
 
-def current() -> str:
-    with open(OUT, encoding="utf-8", newline="") as f:
-        return f.read()
+def main_script() -> str:
+    """主程式 <script> 的完整內容（所有 .js 分段依序串接），供整段語法檢查。"""
+    return "".join(_read_part(n) for n in part_names() if n.endswith(".js"))
+
+
+def current():
+    """目前的產物；不存在時回傳 None。"""
+    try:
+        with open(OUT, encoding="utf-8", newline="") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def _write_atomic(html: str) -> None:
+    """同目錄唯一暫存檔寫完再換名：避免讀到寫一半的檔案，兩個建置同時執行也不會互相覆寫暫存檔。"""
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(OUT), prefix=".dashboard.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(html)
+        os.replace(tmp, OUT)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def main(argv) -> int:
-    html = build()
+    unknown = [a for a in argv if a != "--check"]
+    if unknown:
+        print(f"不認得的參數：{' '.join(unknown)}\n{_USAGE}")
+        return 2
+    try:
+        html = build()
+    except PartsError as e:
+        print(f"分段檔有問題：{e}")
+        return 1
     if "--check" in argv:
-        if html != current():
+        cur = current()
+        if cur is None:
+            print("templates/dashboard.html 不存在：請執行 python scripts/build_dashboard.py 產生")
+            return 1
+        if html != cur:
             print("templates/dashboard.html 與 templates/dashboard/ 分段檔不一致：請改分段檔後執行 "
                   "python scripts/build_dashboard.py")
             return 1
         print("一致")
         return 0
-    tmp = OUT + ".tmp"                      # 先寫暫存檔再換名，避免讀到寫一半的檔案
-    with open(tmp, "w", encoding="utf-8", newline="") as f:
-        f.write(html)
-    os.replace(tmp, OUT)
+    _write_atomic(html)
     print(f"已產生 templates/dashboard.html（{len(part_names())} 段，{html.count(chr(10))} 行）")
     return 0
 

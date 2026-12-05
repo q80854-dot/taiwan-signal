@@ -19,27 +19,55 @@ def test_dashboard_html_matches_parts():
 
 
 def test_parts_cover_expected_sections():
-    names = bd.part_names()
+    names = bd.part_names()                  # 與建置共用同一套檢查（命名、一般檔案、序號不重複、必要段落）
     assert names[0].startswith("00-") and names[-1].startswith("90-")
-    assert len(names) == len(os.listdir(bd.PARTS_DIR)), "分段目錄裡有不符合命名規則、不會被串接的檔案"
-    js = [n for n in names if n.endswith(".js")]
-    assert js and all(n[:1] in "34" for n in js)
+    assert len(names) == len(os.listdir(bd.PARTS_DIR))
     body = [n for n in names if n.startswith("20-")]
-    assert body and open(os.path.join(bd.PARTS_DIR, body[0]), encoding="utf-8").read().rstrip().endswith("<script>")
+    assert open(os.path.join(bd.PARTS_DIR, body[0]), encoding="utf-8").read().rstrip().endswith("<script>")
     tail = open(os.path.join(bd.PARTS_DIR, names[-1]), encoding="utf-8").read()
     assert tail.startswith("</script>")
+    # 主程式 = 20 版面結尾的 <script> 到 90 結尾的 </script> 之間，恰好是全部 .js 分段
+    html = bd.build()
+    a = html.index("".join(open(os.path.join(bd.PARTS_DIR, n), encoding="utf-8").read() for n in names
+                           if n.endswith(".js")))
+    assert html[:a].rstrip().endswith("<script>")
 
 
-@pytest.mark.skipif(not shutil.which("node"), reason="沒有 node")
+def _node():
+    node = shutil.which("node")
+    if not node:
+        if os.getenv("CI"):
+            pytest.fail("CI 環境必須有 node 才能做首頁主程式語法檢查")
+        pytest.skip("沒有 node")
+    return node
+
+
 def test_each_js_part_parses_alone(tmp_path):
     """每段 .js 都能單獨通過語法檢查＝切點落在最上層敘述之間（之後新增分段也要守這條）。"""
+    node = _node()
     for n in bd.part_names():
         if not n.endswith(".js"):
             continue
         p = tmp_path / n
         shutil.copy(os.path.join(bd.PARTS_DIR, n), p)
-        r = subprocess.run(["node", "--check", str(p)], capture_output=True, text=True, timeout=60)
+        r = subprocess.run([node, "--check", str(p)], capture_output=True, text=True, timeout=60)
         assert r.returncode == 0, f"{n}: {r.stderr[:500]}"
+
+
+def test_full_main_script_parses(tmp_path):
+    """各段單獨可解析不代表串起來可解析（例如兩段宣告同名 const）；整段主程式也要過 node --check。"""
+    node = _node()
+    p = tmp_path / "main.js"
+    p.write_text(bd.main_script(), encoding="utf-8")
+    r = subprocess.run([node, "--check", str(p)], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[:800]
+
+
+def test_main_script_cannot_close_early():
+    """主程式字串裡出現 </script 或 <!-- 會讓瀏覽器提早結束 <script>（node 檢查不出來）。"""
+    import re
+    js = bd.main_script()
+    assert not re.search(r"</script", js, re.I) and "<!--" not in js
 
 
 def test_check_mode_reports_drift(tmp_path, monkeypatch):
@@ -50,11 +78,61 @@ def test_check_mode_reports_drift(tmp_path, monkeypatch):
     assert bd.main([]) == 0 and bd.main(["--check"]) == 0
 
 
-def test_bom_and_crlf_rejected(tmp_path, monkeypatch):
-    for i, bad in enumerate(("\ufeff<p>x</p>\n", "<p>x</p>\r\n")):
-        d = tmp_path / f"d{i}"
-        d.mkdir()
-        (d / "00-a.html").write_text(bad, encoding="utf-8", newline="")
-        monkeypatch.setattr(bd, "PARTS_DIR", str(d))
-        with pytest.raises(SystemExit):
+def _parts(tmp_path, monkeypatch, files):
+    d = tmp_path / "parts"
+    d.mkdir()
+    for n, t in files.items():
+        (d / n).write_text(t, encoding="utf-8", newline="")
+    monkeypatch.setattr(bd, "PARTS_DIR", str(d))
+    return d
+
+
+_OK = {"00-head.html": "<html>\n", "20-body.html": "<script>\n", "30-a.js": "var a=1;\n", "90-tail.html": "</script>\n"}
+
+
+def test_bom_crlf_empty_rejected(tmp_path, monkeypatch):
+    for i, bad in enumerate(("\ufeff<p>x</p>\n", "<p>x</p>\r\n", "", "<p>x</p>")):
+        (tmp_path / str(i)).mkdir()
+        _parts(tmp_path / str(i), monkeypatch, {**_OK, "10-x.html": bad})
+        with pytest.raises(bd.PartsError):
             bd.build()
+
+
+def test_parts_validator_rejects_bad_layout(tmp_path, monkeypatch):
+    cases = [
+        {**_OK, "README.md": "x\n"},                         # 不會被串接的檔案
+        {**_OK, "30-b.js": "var b=1;\n"},                    # 序號重複
+        {k: v for k, v in _OK.items() if k != "20-body.html"},  # 缺版面
+        {k: v for k, v in _OK.items() if k != "30-a.js"},     # 缺主程式
+        {**_OK, "50-late.js": "var c;\n"},                   # 主程式序號超出 30～49
+    ]
+    for i, files in enumerate(cases):
+        (tmp_path / str(i)).mkdir()
+        _parts(tmp_path / str(i), monkeypatch, files)
+        with pytest.raises(bd.PartsError):
+            bd.part_names()
+    (tmp_path / "ok").mkdir()
+    d = _parts(tmp_path / "ok", monkeypatch, _OK)
+    (d / "15-dir.html").mkdir()                              # 資料夾不可冒充分段
+    with pytest.raises(bd.PartsError):
+        bd.part_names()
+
+
+def test_cli_unknown_args_and_missing_output(tmp_path, monkeypatch, capsys):
+    assert bd.main(["--chek"]) == 2
+    monkeypatch.setattr(bd, "OUT", str(tmp_path / "none.html"))
+    assert bd.main(["--check"]) == 1 and "不存在" in capsys.readouterr().out
+
+
+def test_write_uses_unique_temp_and_cleans_up(tmp_path, monkeypatch):
+    out = tmp_path / "dashboard.html"
+    monkeypatch.setattr(bd, "OUT", str(out))
+    assert bd.main([]) == 0 and out.read_text(encoding="utf-8") == bd.build()
+    assert [p.name for p in tmp_path.iterdir()] == ["dashboard.html"]     # 沒有殘留暫存檔
+
+    def _fail(*a, **k):
+        raise OSError("disk full")
+    monkeypatch.setattr(bd.os, "replace", _fail)
+    with pytest.raises(OSError):
+        bd.main([])
+    assert [p.name for p in tmp_path.iterdir()] == ["dashboard.html"]
