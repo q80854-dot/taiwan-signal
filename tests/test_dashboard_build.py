@@ -20,12 +20,12 @@ def test_dashboard_html_matches_parts():
 
 def test_parts_cover_expected_sections():
     names = bd.part_names()                  # 與建置共用同一套檢查（命名、一般檔案、序號不重複、必要段落）
-    assert names[0].startswith("00-") and names[-1].startswith("90-")
+    assert names[0].startswith("00-") and any(n.startswith("90-") for n in names)
     assert len(names) == len(os.listdir(bd.PARTS_DIR))
     body = [n for n in names if n.startswith("20-")]
     assert open(os.path.join(bd.PARTS_DIR, body[0]), encoding="utf-8").read().rstrip().endswith("<script>")
-    tail = open(os.path.join(bd.PARTS_DIR, names[-1]), encoding="utf-8").read()
-    assert tail.startswith("</script>")
+    tail = open(os.path.join(bd.PARTS_DIR, [n for n in names if n.startswith("90-")][0]), encoding="utf-8").read()
+    assert tail.startswith("</script>")             # 90 關閉主程式；之後可再接 91～99
     # 主程式 = 20 版面結尾的 <script> 到 90 結尾的 </script> 之間，恰好是全部 .js 分段
     html = bd.build()
     a = html.index("".join(open(os.path.join(bd.PARTS_DIR, n), encoding="utf-8").read() for n in names
@@ -148,7 +148,11 @@ def test_parts_validator_rejects_bad_layout(tmp_path, monkeypatch):
             bd.part_names()
     # 結構：主程式前一段要以 <script> 結尾、後一段要以 </script> 開頭；<script> 不可落在沒關閉的註解裡
     for j, files in enumerate(({**_OK, "20-body.html": "<div>\n"}, {**_OK, "90-tail.html": "<p></p>\n</script>\n"},
-                               {**_OK, "20-body.html": "<!-- <script>\n", "90-tail.html": "</script> -->\n"})):
+                               {**_OK, "20-body.html": "<!-- <script>\n", "90-tail.html": "</script> -->\n"},
+                               {**_OK, "20-body.html": "<template><script>\n", "90-tail.html": "</script></template>\n"},
+                               {**_OK, "20-body.html": "<noscript>\n<script>\n", "90-tail.html": "</script></noscript>\n"},
+                               {**_OK, "00-head.html": "<html><script>var x;</script>\n", "20-body.html": "<!--\n<script>\n",
+                                "90-tail.html": "</script>-->\n"})):          # 前面已有別的 <script>，主程式那個在註解裡
         (tmp_path / f"s{j}").mkdir()
         _parts(tmp_path / f"s{j}", monkeypatch, files)
         bd.part_names()

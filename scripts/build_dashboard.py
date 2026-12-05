@@ -83,10 +83,42 @@ def build() -> str:
     if not texts[names[first - 1]].rstrip().endswith("<script>") or not names[last + 1].startswith("90-") \
             or not texts[names[last + 1]].startswith("</script>"):
         raise PartsError("主程式前一段必須以 <script> 結尾、後一段必須是 90 結尾段並以 </script> 開頭")
-    pre = "".join(texts[n] for n in names[:first])
-    if pre.rfind("<!--") > pre.rfind("-->"):
-        raise PartsError("主程式的 <script> 落在沒關閉的 HTML 註解裡（瀏覽器不會執行主程式）")
+    _check_script_position("".join(texts[n] for n in names[:first]))
     return "".join(texts[n] for n in names)
+
+
+# 這些元素裡的 <script> 瀏覽器不會執行（或根本不會當成標籤解析）
+_INERT = {"template", "noscript", "textarea", "title", "xmp", "noembed", "noframes", "iframe", "object",
+          "svg", "math", "select", "style", "plaintext"}
+
+
+def _check_script_position(pre: str) -> None:
+    """用 HTML 解析器確認主程式的 <script> 真的是一個標籤（不在註解裡），且不在 <template>、<noscript>
+    等不會執行腳本的元素裡（Codex 12/05 第5、6輪）。pre＝主程式之前的全部分段，以 <script> 結尾。"""
+    from html.parser import HTMLParser
+
+    class _P(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=False)
+            self.open, self.last = {}, None
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "script":
+                self.last = (self.getpos(), sum(self.open.values()))
+            elif tag in _INERT:
+                self.open[tag] = self.open.get(tag, 0) + 1
+
+        def handle_endtag(self, tag):
+            if self.open.get(tag):
+                self.open[tag] -= 1
+    p = _P()
+    p.feed(pre)
+    line = pre.count("\n")                         # pre 以「<script>\n」結尾：主程式標籤在倒數那一行
+    col = pre.rstrip("\n").rsplit("\n", 1)[-1].rindex("<script>")
+    if not p.last or p.last[0] != (line, col):
+        raise PartsError("主程式的 <script> 沒有被解析成標籤（可能落在沒關閉的 HTML 註解裡），瀏覽器不會執行主程式")
+    if p.last[1]:
+        raise PartsError("主程式的 <script> 落在 <template>／<noscript> 等不會執行腳本的元素裡")
 
 
 def main_script() -> str:
