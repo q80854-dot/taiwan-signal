@@ -152,7 +152,8 @@ async function fetchCalendar(){
 async function fetchRisk(){
   const esc=x=>escH(x==null?'':x),f0=n=>Math.round(n||0).toLocaleString();  /* 2026-11-28 資安稽核：完整 HTML 實體轉義 */
   try{
-    const d=await (await fetch('/api/positions')).json(),ps=d.open||[];
+    const r=await fetch('/api/positions');if(!r.ok)throw new Error(r.status);   /* 12/05：讀不到不可顯示成 0 檔 */
+    const d=await r.json(),ps=d.open||[];
     const tot=ps.reduce((a,p)=>a+(+p.risk_twd||0),0),by={};
     ps.forEach(p=>{const k=p.sector||'未分類';(by[k]=by[k]||{n:0,r:0});by[k].n++;by[k].r+=(+p.risk_twd||0);});
     const rows=Object.entries(by).sort((a,b)=>b[1].r-a[1].r),top=rows[0];

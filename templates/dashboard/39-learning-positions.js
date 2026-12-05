@@ -394,7 +394,8 @@ async function fetchPositions(){
     setEl('pos-count-badge',(d.open||[]).length);
     document.getElementById('pos-open').innerHTML=(d.open||[]).length?d.open.map(p=>posCard(p,false)).join(''):'<div class="empty"><div class="empty-label">持倉</div>目前沒有進行中的訊號</div>';
     document.getElementById('pos-closed').innerHTML=(d.closed||[]).length?d.closed.map(p=>posCard(p,true)).join(''):'<div class="empty">還沒有結案的訊號</div>';
-  }catch(e){document.getElementById('pos-open').innerHTML='<div class="empty">載入失敗，請稍後重新整理</div>';}
+  }catch(e){document.getElementById('pos-open').innerHTML='<div class="empty">載入失敗，請稍後重新整理</div>';
+    document.getElementById('pos-closed').innerHTML='';setEl('pos-count-badge','—');}   /* 12/05：不留舊數字或 0 */
   renderPortfolioRisk();
 }
 // 組合風險儀表板（站主；第三方 brief §4#3）：最壞同時停損、曝險、集中度、方向、情境壓力測試
@@ -494,7 +495,7 @@ function markEventsRead(){
   updateEvBadge();fetchEvents();
 }
 loadEvents();setInterval(()=>{if(!document.hidden)loadEvents();},60000);
-fetch('/api/positions').then(r=>{if(!r.ok)throw new Error(r.status);return r.json();}).then(d=>setEl('pos-count-badge',(d.open||[]).length)).catch(()=>{});
+fetch('/api/positions').then(r=>{if(!r.ok)throw new Error(r.status);return r.json();}).then(d=>setEl('pos-count-badge',(d.open||[]).length)).catch(()=>setEl('pos-count-badge','—'));
 /* ★ 2026-12-02 符合人性的操作（Codex 規劃 B1／B3）：
    ① 背景每 30 秒更新時，使用者正在打字、選取文字、剛捲動（2.5 秒內）或開著選單時，不重畫畫面（重畫會讓位置跳走、輸入被打斷），
       等使用者停下來再套用最新資料；最多延後 60 秒。② 重畫前後保留捲動位置。
