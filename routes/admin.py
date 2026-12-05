@@ -1,0 +1,322 @@
+"""站主管理端點（/api/admin/*）——2026-12-05 第 3 階段自 app.py 搬出（行為不變）。
+
+· 函式本體逐字搬移；原本直接使用的 app.py 全域名稱一律改成 `_core.名稱`，在「呼叫當下」才向 app 模組查找，
+  所以測試或程式對 app 模組 monkeypatch／重新綁定的值（例如 `app._viewer_is_owner`、`app.datetime`）照樣生效。
+· 路由仍以 `@_core.app.route(...)` 註冊在同一個 Flask app 上，端點名稱（函式名）、方法與裝飾器順序都與拆分前相同；
+  路由表由 tests/test_routes_split_1205.py 逐筆比對拆分前的快照。
+· 本模組由 app.py 在檔案後段匯入（匯入即註冊），此時 app 模組上方的全域都已定義。不要從其他地方先行匯入本模組（app 尚未載入時會直接拒絕）。
+"""
+import sys as _sys
+if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半就回頭讀本模組而失敗，所以直接拒絕（Codex 12/05）
+    raise ImportError("routes.* 只能由 app.py 載入：請先 import app")
+import app as _core  # noqa: E402  由 app.py 後段匯入；app 已在 sys.modules（見 app.py 的 setdefault）
+from flask import jsonify, request
+
+__all__ = ['api_admin_deliveries', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend']
+
+@_core.app.route("/api/admin/deliveries")
+def api_admin_deliveries():
+    """★ 2026-12-02 Codex 實作規劃 D1：推播投遞帳本（站主專屬讀取）。?status=unknown 可只看結果不確定的。"""
+    try:
+        import delivery
+        st = request.args.get("status")
+        st = st if st in delivery.STATUSES else None
+        lim = max(1, min(int(request.args.get("limit", 100) or 100), 500))
+        return jsonify({"counts": delivery.counts_by_status(), "rows": delivery.recent(lim, st)})
+    except Exception as e:
+        _core.logger.warning(f"api_admin_deliveries: {e}")
+        return jsonify({"error": "投遞紀錄暫時讀不到"}), 503
+
+
+@_core.app.route("/api/admin/jobs")
+def api_admin_jobs():
+    """★ 2026-12-02 Codex 實作規劃 M2：今天關鍵排程的應執行／完成狀態（站主專屬讀取）。"""
+    try:
+        import jobrun
+        st = jobrun.status()
+        st["scheduler_tick_min_ago"] = jobrun.tick_age_min()
+        return jsonify(st)
+    except Exception as e:
+        _core.logger.warning(f"api_admin_jobs: {e}")
+        return jsonify({"error": "排程紀錄暫時讀不到"}), 503
+
+
+@_core.app.route("/api/admin/perf")
+def api_admin_perf():
+    """★ 2026-12-02 Codex 實作規劃 P1：站主看 /api/state 分段耗時（最近 50 筆）與掃描資源觀測。/api/admin/ 為站主專屬讀取路徑。"""
+    try:
+        from scanner import resource_snapshot
+        res = resource_snapshot()
+    except Exception:
+        res = None
+    rec = list(_core._STATE_TIMING["recent"])
+    tot = sorted(r["total_ms"] for r in rec)
+    p95 = tot[min(len(tot) - 1, int(0.95 * len(tot)))] if tot else None
+    return jsonify({"state_requests": _core._STATE_TIMING["n"], "state_slow": _core._STATE_TIMING["slow"], "state_p95_ms_recent": p95,
+                    "state_recent": rec[-20:], "uptime_s": int(_core._time.time() - _core._PROC_START), "resources": res})
+
+
+@_core.app.route("/api/admin/status")
+def api_admin_status():
+    return _core.admin_auth.status()
+
+
+@_core.app.route("/api/admin/login", methods=["POST"])
+def api_admin_login():
+    return _core.admin_auth.login()
+
+
+@_core.app.route("/api/admin/ping", methods=["POST"])
+def api_admin_ping():
+    return _core.admin_auth.ping()
+
+
+@_core.app.route("/api/admin/logout", methods=["POST"])
+def api_admin_logout():
+    return _core.admin_auth.logout()
+
+
+@_core.app.route("/api/admin/shadow")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_shadow():
+    try:
+        import shadow
+        return jsonify(shadow.overview())
+    except Exception as e:
+        _core.logger.error(f"api_admin_shadow: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/admin/tools", methods=["GET"])
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_tools():
+    """站主系統工具狀態：記憶體、記憶體快取筆數、最後掃描、市場時段、排程下次執行時間。
+    讓站主一眼看到系統現況，搭配 POST 動作可自行處理故障（重抓、清快取、重掃、重判休市）。"""
+    import data_fetcher as _df
+    out = {"market": None, "cache_entries": None, "last_scan": None, "scanning": None, "memory_mb": None, "jobs": []}
+    try: out["market"] = _df.get_market_session()
+    except Exception: pass
+    try: out["cache_entries"] = len(_df._cache)
+    except Exception: pass
+    try:
+        from scanner import scanner
+        out["last_scan"] = scanner.last_scan_at
+        out["scanning"] = bool(scanner.is_scanning)
+    except Exception: pass
+    try:
+        import resource
+        out["memory_mb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)  # Linux: KB→MB
+    except Exception: pass
+    try:
+        if _core.scheduler:
+            for j in _core.scheduler.get_jobs():
+                nr = getattr(j, "next_run_time", None)
+                out["jobs"].append({"id": j.id, "next": nr.strftime("%Y-%m-%d %H:%M") if nr else None})
+    except Exception: pass
+    return jsonify(out)
+
+
+@_core.app.route("/api/admin/tools", methods=["POST"])
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_tools_run():
+    """站主一鍵維運動作。都是對既有功能的包裝，不改資料、可重複執行。"""
+    if request.headers.get("X-TS") != "1":
+        return jsonify({"error": "請求來源不正確"}), 403
+    action = str((request.get_json(silent=True) or {}).get("action") or "")
+    import data_fetcher as _df
+    try:
+        if action == "clear_cache":
+            n = len(_df._cache)
+            _df._cache_clear_all()
+            return jsonify({"ok": True, "msg": f"已清除記憶體快取 {n} 筆（下次查詢會重抓最新）"})
+        if action == "refresh_universe":
+            from stock_universe import refresh_universe_daily
+            _core.threading.Thread(target=refresh_universe_daily, daemon=True).start()
+            return jsonify({"ok": True, "msg": "已在背景重抓上市＋上櫃品種清單"})
+        if action == "warm_finmind":
+            _core.threading.Thread(target=_core.job_finmind_warm, daemon=True).start()
+            return jsonify({"ok": True, "msg": "已在背景預熱 FinMind 大盤／期貨資料"})
+        if action == "recheck_holiday":
+            _df.refresh_typhoon_state()
+            return jsonify({"ok": True, "msg": "已重新判定今日市場狀態：" + (_df.get_market_session().get("session_zh") or "")})
+        if action == "resolve_shadow":
+            # ★ 2026-11-12：只用資料庫既有日K快取重跑影子／策略結算，不對外連線、不改訊號決策，
+            # 盤中亦可安全執行。用於「卡住的追蹤紀錄」在不等盤後全市場掃描的情況下立即離開佇列。
+            import shadow as _sh
+            _r = _sh.resolve_pending()
+            _msg = (f"影子追蹤結算完成：檢查 {_r.get('rows', 0)} 筆、"
+                    f"新結案 {_r.get('closed', 0)} 筆、"
+                    f"逾期無K棒 {_r.get('unresolved', 0)} 筆、"
+                    f"訊號日後無新K棒 {_r.get('no_new_bars', 0)} 筆、"
+                    f"風險退化 {_r.get('bad_risk', 0)} 筆")
+            try:
+                from strategies import store as _ss
+                _r2 = _ss.resolve_pending()
+                _msg += f"；策略假想訊號新結案 {_r2.get('closed', 0)} 筆"
+            except Exception as _e:
+                _core.logger.warning(f"resolve_shadow strategies: {_e}")
+            return jsonify({"ok": True, "msg": _msg})
+        if action == "scan":
+            from scanner import scanner
+            if scanner.is_scanning:
+                return jsonify({"ok": False, "msg": "目前已有掃描在進行中"})
+            _core.threading.Thread(target=lambda: _core.job_daily_scan(force=True), daemon=True).start()
+            return jsonify({"ok": True, "msg": "已開始全市場掃描（背景執行，完成後會更新訊號）"})
+        return jsonify({"error": "未知的動作"}), 400
+    except Exception as e:
+        _core.logger.error(f"api_admin_tools_run {action}: {e}", exc_info=True)
+        return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/admin/challenger")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_challenger():
+    try:
+        import challenger
+        return jsonify({"upload_enabled": challenger.upload_enabled(), "strategies": challenger.summary()})
+    except Exception as e:
+        _core.logger.error(f"api_admin_challenger: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/admin/challenger/export.csv")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_challenger_export():
+    try:
+        import challenger
+        from flask import Response
+        st = (request.args.get("strategy") or "").strip().lower() or None
+        body, n = challenger.export_csv(st)
+        fn = f"challenger_{st or 'all'}_{_core.datetime.now().strftime('%Y%m%d')}.csv"
+        return Response(body, mimetype="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{fn}"', "X-Rows": str(n)})
+    except Exception as e:
+        _core.logger.error(f"api_admin_challenger_export: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/admin/shadow/export.csv")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_export():
+    try:
+        import shadow
+        from flask import Response
+        kind = request.args.get("kind") or None
+        status = request.args.get("status") or None
+        if kind == "selection":       # ★ 2026-11-29：最後一層挑選紀錄
+            body, n = shadow.export_selection_csv()
+            fn = f"shadow_selection_{_core.datetime.now().strftime('%Y%m%d')}.csv"
+            return Response(body, mimetype="text/csv; charset=utf-8",
+                            headers={"Content-Disposition": f'attachment; filename="{fn}"', "X-Rows": str(n)})
+        if kind not in (None, "candidate", "rejected", "control", "matched") or status not in (None, "pending", "closed"):
+            return jsonify({"error": "參數錯誤"}), 400
+        body, n = shadow.export_csv(kind, status)
+        fn = f"shadow_{kind or 'all'}_{status or 'all'}_{_core.datetime.now().strftime('%Y%m%d')}.csv"
+        return Response(body, mimetype="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{fn}"', "X-Rows": str(n)})
+    except Exception as e:
+        _core.logger.error(f"api_admin_export: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/admin/health_watch")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_health_watch():
+    """站主：健檢主動告警的最近狀態；?run=1 可立即跑一次健檢（異常時會依節流規則發 Telegram，供測試）。"""
+    try:
+        from state_store import store
+        if request.args.get("run") == "1":
+            if request.headers.get("X-TS") != "1":     # 2026-12-03 資安稽核：會發告警的動作要求自訂標頭
+                return jsonify({"error": "需要由網站按鈕觸發"}), 403
+            return jsonify({"ran": True, "result": _core.job_health_watch(),
+                            "state": store.get_meta(_core._HEALTH_WATCH_KEY)})
+        return jsonify({"ran": False, "state": store.get_meta(_core._HEALTH_WATCH_KEY),
+                        "note": "每交易日 09:17／13:17／17:17（台北）自動健檢；異常會主動 Telegram 通知站主。"})
+    except Exception as e:
+        _core.logger.error(f"api_admin_health_watch: {e}", exc_info=True); return jsonify({"error": "無法讀取健檢狀態"}), 500
+
+
+@_core.app.route("/api/admin/notify_prefs", methods=["GET", "POST"])
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_notify_prefs():
+    """站主：通知偏好細化（只影響逐檔訊號推播，不影響每日總結報告）。
+    GET 回目前設定；POST（需 X-TS）更新 {min_grade:A/B/C, direction:all/buy/sell, watchlist_only:bool}。"""
+    from state_store import store
+    default = {"min_grade": "C", "direction": "all", "watchlist_only": False}
+    if request.method == "POST":
+        if request.headers.get("X-TS") != "1":
+            return jsonify({"error": "請求來源不正確"}), 403
+        data = request.get_json(silent=True) or {}
+        mg = data.get("min_grade"); d = data.get("direction")
+        prefs = {"min_grade": mg if mg in ("A", "B", "C") else "C",
+                 "direction": d if d in ("all", "buy", "sell") else "all",
+                 "watchlist_only": bool(data.get("watchlist_only"))}
+        store.set_meta("notify_prefs", prefs)
+        _core._audit("notify_prefs_update")
+        return jsonify({"ok": True, "prefs": prefs})
+    return jsonify(store.get_meta("notify_prefs") or default)
+
+
+@_core.app.route("/api/admin/backup/verify", methods=["POST"])
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_backup_verify():
+    """站主：備份還原驗證——匯出備份 CSV→解析→載入臨時 SQLite，確認筆數一致、可還原。不動正式資料。
+    2026-12-04 維運中心：改為 POST＋X-TS（只能由網站按鈕觸發；重新整理網址、預抓不會重跑），並記下這次結果
+    （資料庫卡片顯示）；結果有沒有存下來照實回 recorded。"""
+    if request.headers.get("X-TS") != "1":
+        return jsonify({"error": "需要由網站按鈕觸發"}), 403
+    try:
+        import shadow
+        import ops_center
+        from state_store import store
+        res = shadow.verify_backup()
+        rec = ops_center.backup_record(res, _core._time.time())
+        try:
+            res["recorded"] = bool(store.set_meta(ops_center.BACKUP_VERIFY_KEY, rec))
+        except Exception as e:
+            _core.logger.warning(f"backup verify record: {e}")
+            res["recorded"] = False
+        ops_center.clear_cache()               # 維運中心下次刷新就看到這次結果
+        return jsonify(res)
+    except Exception as e:
+        _core.logger.error(f"api_admin_backup_verify: {e}", exc_info=True); return jsonify({"error": "還原驗證失敗"}), 500
+
+
+@_core.app.route("/api/admin/ops")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_ops():
+    """2026-12-04 站主維運中心：8 張卡片集中顯示服務、排程、資料庫、資安、模型、資料品質、測試、部署狀態。
+    只讀記憶體與資料庫，整段在「不對外連線」模式下執行；20 秒內重複刷新共用同一份結果，同時刷新只算一次。"""
+    try:
+        import ops_center
+        return jsonify(ops_center.snapshot(_core._ops_context))
+    except Exception as e:
+        _core.logger.warning(f"api_admin_ops: {e}")
+        return jsonify({"error": "維運中心暫時讀不到"}), 503
+
+
+@_core.app.route("/api/admin/data_gaps")
+@_core.members.owner_required
+def api_admin_data_gaps():
+    """站主：個股研究資料缺漏自動偵測統計（近 1 小時／24 小時）：主來源失敗、官方補上、仍缺。"""
+    import official_pack
+    return jsonify({"h1": official_pack.stats(3600), "h24": official_pack.stats(86400)})
+
+
+@_core.app.route("/api/admin/deliveries/<int:row_id>/resend", methods=["POST"])
+@_core.owner_action("delivery_resend")
+def api_admin_delivery_resend(row_id):
+    """站主確認「結果不確定／被拒」的那一筆後手動補發（不會自動重送）。"""
+    try:
+        import delivery
+        r = delivery.resend(row_id)
+        return jsonify(r), (200 if r.get("ok") else 409)
+    except Exception as e:
+        _core.logger.warning(f"api_admin_delivery_resend: {e}")
+        return jsonify({"error": "補發失敗"}), 503

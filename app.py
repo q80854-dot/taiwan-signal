@@ -685,7 +685,6 @@ def _today_final_status(store) -> dict:
         return {"state": "unknown"}
 
 
-
 def _market_for_display(market):
     """2026-12-03（資管稽核 P0）：給畫面用的大盤資料副本，不改內部物件（內部的 source=error 仍供
     「資料錯誤 → 停止產生新訊號」的保護判斷使用）。
@@ -798,48 +797,6 @@ def api_state():
         return resp
     except Exception as e:
         logger.error(f"api_state: {e}"); return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/admin/deliveries")
-def api_admin_deliveries():
-    """★ 2026-12-02 Codex 實作規劃 D1：推播投遞帳本（站主專屬讀取）。?status=unknown 可只看結果不確定的。"""
-    try:
-        import delivery
-        st = request.args.get("status")
-        st = st if st in delivery.STATUSES else None
-        lim = max(1, min(int(request.args.get("limit", 100) or 100), 500))
-        return jsonify({"counts": delivery.counts_by_status(), "rows": delivery.recent(lim, st)})
-    except Exception as e:
-        logger.warning(f"api_admin_deliveries: {e}")
-        return jsonify({"error": "投遞紀錄暫時讀不到"}), 503
-
-
-@app.route("/api/admin/jobs")
-def api_admin_jobs():
-    """★ 2026-12-02 Codex 實作規劃 M2：今天關鍵排程的應執行／完成狀態（站主專屬讀取）。"""
-    try:
-        import jobrun
-        st = jobrun.status()
-        st["scheduler_tick_min_ago"] = jobrun.tick_age_min()
-        return jsonify(st)
-    except Exception as e:
-        logger.warning(f"api_admin_jobs: {e}")
-        return jsonify({"error": "排程紀錄暫時讀不到"}), 503
-
-
-@app.route("/api/admin/perf")
-def api_admin_perf():
-    """★ 2026-12-02 Codex 實作規劃 P1：站主看 /api/state 分段耗時（最近 50 筆）與掃描資源觀測。/api/admin/ 為站主專屬讀取路徑。"""
-    try:
-        from scanner import resource_snapshot
-        res = resource_snapshot()
-    except Exception:
-        res = None
-    rec = list(_STATE_TIMING["recent"])
-    tot = sorted(r["total_ms"] for r in rec)
-    p95 = tot[min(len(tot) - 1, int(0.95 * len(tot)))] if tot else None
-    return jsonify({"state_requests": _STATE_TIMING["n"], "state_slow": _STATE_TIMING["slow"], "state_p95_ms_recent": p95,
-                    "state_recent": rec[-20:], "uptime_s": int(_time.time() - _PROC_START), "resources": res})
 
 
 # ── 管理後台（策略學習）：需密碼登入，見 admin_auth.py ──
@@ -1132,334 +1089,6 @@ def _unhandled(e):
     return "伺服器發生錯誤", 500
 
 
-@app.route("/api/admin/status")
-def api_admin_status():
-    return admin_auth.status()
-
-
-@app.route("/api/admin/login", methods=["POST"])
-def api_admin_login():
-    return admin_auth.login()
-
-
-@app.route("/api/admin/ping", methods=["POST"])
-def api_admin_ping():
-    return admin_auth.ping()
-
-
-@app.route("/api/admin/logout", methods=["POST"])
-def api_admin_logout():
-    return admin_auth.logout()
-
-
-@app.route("/api/learning")
-@members.owner_required
-@admin_auth.admin_required
-@_shared_cache(60)     # 站主專用、內容與看的人無關；完整重算約 40 秒，1 分鐘內共用同一份（按重新整理最多晚 1 分鐘）
-def api_learning():
-    try:
-        import learning
-        return jsonify(learning.build_report())
-    except Exception as e:
-        logger.error(f"api_learning: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/learning/factor_ic")
-@members.owner_required
-@admin_auth.admin_required
-def api_learning_factor_ic():
-    """站主：因子增量驗證（Rank IC/ICIR）——量化哪些因子真有預測力、哪些只是重複計分。
-    純研究、不改評分；多空分開、附樣本數與 BH-FDR 顯著性。"""
-    try:
-        import learning
-        return jsonify(learning.factor_ic_report())
-    except Exception as e:
-        logger.error(f"api_learning_factor_ic: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/learning/ablation")
-@members.owner_required
-@admin_auth.admin_required
-def api_learning_ablation():
-    """站主：因子 ablation——逐一拿掉單一因子重訓，看樣本外淨期望 R 有沒有變差，判斷因子
-    值不值得接入正式策略。純研究、walk-forward、多空分開；資料不足時誠實回報 insufficient。"""
-    try:
-        import learning_model
-        direction = (request.args.get("direction") or "buy").strip().lower()
-        if direction not in ("buy", "sell"):
-            direction = "buy"
-        return jsonify(learning_model.factor_ablation(direction=direction))
-    except Exception as e:
-        logger.error(f"api_learning_ablation: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/learning/experiments")
-@members.owner_required
-@admin_auth.admin_required
-def api_learning_experiments():
-    """站主：預先登錄的 Challenger 影子實驗（E01 行情濾網、E02 避免追高）。只評估、不改正式訊號、
-    不寫設定、不自動升級；探索期與樣本外分開回報，樣本外不足時誠實回 insufficient。"""
-    try:
-        import experiments
-        return jsonify(experiments.report())
-    except Exception as e:
-        logger.error(f"api_learning_experiments: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/learning/backfill_champion_r", methods=["POST"])
-@members.owner_required
-@admin_auth.admin_required
-def api_learning_backfill_champion_r():
-    """站主：一次性回填 champion_r（Shadow 雙軌上線前就結案的候選）。只用真實訊號價位＋真實歷史
-    K 棒重算，缺資料留 NULL、不猜；不改其他欄位；冪等可重跑。純研究、不碰 Champion。"""
-    try:
-        import shadow
-        return jsonify(shadow.backfill_champion_r())
-    except Exception as e:
-        logger.error(f"api_learning_backfill_champion_r: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/learning/score_calibration")
-@members.owner_required
-@admin_auth.admin_required
-def api_learning_score_calibration():
-    """站主：分數↔淨R 校準——規則分數提高有沒有換到更好的淨 R（Spearman＋分桶，多空分開）。
-    純研究、不改評分；排除退化(bad_risk)列、誠實揭露樣本數。"""
-    try:
-        import learning
-        return jsonify(learning.score_calibration())
-    except Exception as e:
-        logger.error(f"api_learning_score_calibration: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/learning/train")
-@members.owner_required
-@admin_auth.admin_required
-def api_learning_train():
-    """站主：用已累積 shadow 資料訓練暖啟動勝率模型並回報評估（交叉驗證 AUC vs 規則基準、
-    十分位勝率/平均 R、重要特徵）。只訓練＋評估＋存模型係數，不改即時訊號。"""
-    if request.headers.get("X-TS") != "1":      # 2026-12-03 資安稽核：會寫入資料的動作要求自訂標頭（擋跨站觸發）
-        return jsonify({"error": "需要由網站按鈕觸發"}), 403
-    try:
-        import learning_model
-        out = learning_model.train_and_eval()
-        if out.get("ok"):
-            logger.info(f"勝率模型訓練：n={out['n']} AUC={out.get('model_auc')} "
-                        f"基準(規則分數)={out.get('baseline_auc_rule_score')} 提升={out.get('auc_lift')}")
-        else:
-            logger.info(f"勝率模型訓練略過：{out.get('reason')}（n={out.get('n')}）")
-        return jsonify(out)
-    except Exception as e:
-        logger.error(f"api_learning_train: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/learning/backup")
-@members.owner_required
-@admin_auth.admin_required
-def api_learning_backup_now():
-    """站主：立即執行一次策略學習資料備份並寄送（Gmail 優先，未設 SMTP 退回 Telegram）。
-    用於「現在先備份」；每月 1 號仍會自動執行。回報就緒度與送出管道。"""
-    if request.headers.get("X-TS") != "1":      # 2026-12-03 資安稽核：會寄出資料的動作要求自訂標頭（擋跨站觸發）
-        return jsonify({"error": "需要由網站按鈕觸發"}), 403
-    try:
-        import shadow
-        ov = shadow.overview() or {}
-        meta = ov.get("meta") or {}
-        res = job_learning_backup(send=True, force=True)
-        notes = {"gmail": "已寄到 Gmail。", "telegram": "Gmail 未寄出（或未設定），已改送站主 Telegram。",
-                 "failed": "Gmail 與 Telegram 都沒有送達，請看站主告警。", "busy": "剛剛已經在備份，請 1 分鐘後再試。",
-                 "none": "目前沒有資料可備份。", "skipped": "本月已備份完成。", "error": "備份過程出錯，請看站主告警。"}
-        return jsonify({"ok": res in ("gmail", "telegram", "skipped"), "result": res,
-                        "total": meta.get("total"), "first_d": meta.get("first_d"), "last_d": meta.get("last_d"),
-                        "channel": res if res in ("gmail", "telegram") else None,
-                        "note": notes.get(res, "備份結果不明，請看伺服器日誌。")})
-    except Exception as e:
-        logger.error(f"api_learning_backup_now: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/learning/compete")
-@members.owner_required
-@admin_auth.admin_required
-def api_learning_compete():
-    """站主：多模型競賽——同一批 shadow 資料、同一套時序 walk-forward，比較多種特徵組合／
-    正則強度，產出排行榜。只評估比較，不改 champion、不自動晉升（維持暫停自動進化）。"""
-    if request.headers.get("X-TS") != "1":      # 2026-12-03 資安稽核：會寫入競賽紀錄，要求自訂標頭
-        return jsonify({"error": "需要由網站按鈕觸發"}), 403
-    try:
-        import learning_model
-        out = learning_model.run_competition()
-        return jsonify(out)
-    except Exception as e:
-        logger.error(f"api_learning_compete: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/learning/models")
-@members.owner_required
-@admin_auth.admin_required
-def api_learning_models():
-    """站主：模型版本管理——列出歷次訓練的版本摘要與排行榜（依 out-of-fold AUC）。"""
-    try:
-        import learning_model
-        return jsonify(learning_model.list_model_versions())
-    except Exception as e:
-        logger.error(f"api_learning_models: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/learning/explain")
-@members.owner_required
-@admin_auth.admin_required
-def api_learning_explain():
-    """站主：AI 決策解釋——用現行 champion 模型解釋最近一筆 shadow 訊號的各特徵貢獻。"""
-    try:
-        import learning_model
-        return jsonify(learning_model.explain_latest())
-    except Exception as e:
-        logger.error(f"api_learning_explain: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/learning/challengers")
-@members.owner_required
-@admin_auth.admin_required
-def api_learning_challengers():
-    """站主：半自動挑戰者評估（方案 B）——Purged+Embargo walk-forward＋獨立 holdout，排名並給
-    「是否建議晉升」。只評估，不自動晉升、不影響即時訊號。"""
-    try:
-        import learning_model
-        return jsonify(learning_model.run_challengers())
-    except Exception as e:
-        logger.error(f"api_learning_challengers: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/learning/promote", methods=["POST"])
-@members.owner_required
-@admin_auth.admin_required
-def api_learning_promote():
-    """站主手動採用某挑戰者為新 champion（方案 B）。需通過資料關卡才會寫入；champion 僅供 shadow
-    平行記錄與解釋，不影響即時訊號。CSRF：需 X-TS 標頭。"""
-    if request.headers.get("X-TS") != "1":
-        return jsonify({"error": "請求來源不正確"}), 403
-    try:
-        import learning_model
-        data = request.get_json(silent=True) or {}
-        cid = (data.get("config_id") or "").strip()
-        if not cid:
-            return jsonify({"error": "config_id 必填"}), 400
-        out = learning_model.promote_champion(cid)
-        return jsonify(out), (200 if out.get("ok") else 400)
-    except Exception as e:
-        logger.error(f"api_learning_promote: {e}", exc_info=True); return jsonify({"error": "採用失敗"}), 500
-
-
-@app.route("/api/admin/shadow")
-@members.owner_required
-@admin_auth.admin_required
-def api_admin_shadow():
-    try:
-        import shadow
-        return jsonify(shadow.overview())
-    except Exception as e:
-        logger.error(f"api_admin_shadow: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/diagnostics/inst_raw")
-@members.owner_required
-@admin_auth.admin_required
-def api_diagnostics_inst_raw():
-    """站主專用：檢視最新一日 inst_daily 原始存檔（法人張數加總＋前 N 檔），
-    用來人工核對張數口徑是否正確。預設前 20 檔，可用 ?top=N 調整（上限 100）。"""
-    try:
-        from state_store import store
-        top = request.args.get("top", type=int) or 20
-        top = max(1, min(int(top), 100))
-        return jsonify(store.get_inst_raw_debug(top))
-    except Exception as e:
-        logger.error(f"api_diagnostics_inst_raw: {e}", exc_info=True)
-        return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/admin/tools", methods=["GET"])
-@members.owner_required
-@admin_auth.admin_required
-def api_admin_tools():
-    """站主系統工具狀態：記憶體、記憶體快取筆數、最後掃描、市場時段、排程下次執行時間。
-    讓站主一眼看到系統現況，搭配 POST 動作可自行處理故障（重抓、清快取、重掃、重判休市）。"""
-    import data_fetcher as _df
-    out = {"market": None, "cache_entries": None, "last_scan": None, "scanning": None, "memory_mb": None, "jobs": []}
-    try: out["market"] = _df.get_market_session()
-    except Exception: pass
-    try: out["cache_entries"] = len(_df._cache)
-    except Exception: pass
-    try:
-        from scanner import scanner
-        out["last_scan"] = scanner.last_scan_at
-        out["scanning"] = bool(scanner.is_scanning)
-    except Exception: pass
-    try:
-        import resource
-        out["memory_mb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)  # Linux: KB→MB
-    except Exception: pass
-    try:
-        if scheduler:
-            for j in scheduler.get_jobs():
-                nr = getattr(j, "next_run_time", None)
-                out["jobs"].append({"id": j.id, "next": nr.strftime("%Y-%m-%d %H:%M") if nr else None})
-    except Exception: pass
-    return jsonify(out)
-
-
-@app.route("/api/admin/tools", methods=["POST"])
-@members.owner_required
-@admin_auth.admin_required
-def api_admin_tools_run():
-    """站主一鍵維運動作。都是對既有功能的包裝，不改資料、可重複執行。"""
-    if request.headers.get("X-TS") != "1":
-        return jsonify({"error": "請求來源不正確"}), 403
-    action = str((request.get_json(silent=True) or {}).get("action") or "")
-    import data_fetcher as _df
-    try:
-        if action == "clear_cache":
-            n = len(_df._cache)
-            _df._cache_clear_all()
-            return jsonify({"ok": True, "msg": f"已清除記憶體快取 {n} 筆（下次查詢會重抓最新）"})
-        if action == "refresh_universe":
-            from stock_universe import refresh_universe_daily
-            threading.Thread(target=refresh_universe_daily, daemon=True).start()
-            return jsonify({"ok": True, "msg": "已在背景重抓上市＋上櫃品種清單"})
-        if action == "warm_finmind":
-            threading.Thread(target=job_finmind_warm, daemon=True).start()
-            return jsonify({"ok": True, "msg": "已在背景預熱 FinMind 大盤／期貨資料"})
-        if action == "recheck_holiday":
-            _df.refresh_typhoon_state()
-            return jsonify({"ok": True, "msg": "已重新判定今日市場狀態：" + (_df.get_market_session().get("session_zh") or "")})
-        if action == "resolve_shadow":
-            # ★ 2026-11-12：只用資料庫既有日K快取重跑影子／策略結算，不對外連線、不改訊號決策，
-            # 盤中亦可安全執行。用於「卡住的追蹤紀錄」在不等盤後全市場掃描的情況下立即離開佇列。
-            import shadow as _sh
-            _r = _sh.resolve_pending()
-            _msg = (f"影子追蹤結算完成：檢查 {_r.get('rows', 0)} 筆、"
-                    f"新結案 {_r.get('closed', 0)} 筆、"
-                    f"逾期無K棒 {_r.get('unresolved', 0)} 筆、"
-                    f"訊號日後無新K棒 {_r.get('no_new_bars', 0)} 筆、"
-                    f"風險退化 {_r.get('bad_risk', 0)} 筆")
-            try:
-                from strategies import store as _ss
-                _r2 = _ss.resolve_pending()
-                _msg += f"；策略假想訊號新結案 {_r2.get('closed', 0)} 筆"
-            except Exception as _e:
-                logger.warning(f"resolve_shadow strategies: {_e}")
-            return jsonify({"ok": True, "msg": _msg})
-        if action == "scan":
-            from scanner import scanner
-            if scanner.is_scanning:
-                return jsonify({"ok": False, "msg": "目前已有掃描在進行中"})
-            threading.Thread(target=lambda: job_daily_scan(force=True), daemon=True).start()
-            return jsonify({"ok": True, "msg": "已開始全市場掃描（背景執行，完成後會更新訊號）"})
-        return jsonify({"error": "未知的動作"}), 400
-    except Exception as e:
-        logger.error(f"api_admin_tools_run {action}: {e}", exc_info=True)
-        return jsonify({"error": str(e)}), 500
-
-
 # ★ 2026-12-02 挑戰者策略（新量化）影子並行：docs/design/CHALLENGER_INTERFACE_1202.md
 @app.route("/api/public/challenger/upload", methods=["POST"])
 def api_challenger_upload():
@@ -1488,57 +1117,6 @@ def api_challenger_upload():
         return jsonify({"error": "處理失敗"}), 500
 
 
-@app.route("/api/admin/challenger")
-@members.owner_required
-@admin_auth.admin_required
-def api_admin_challenger():
-    try:
-        import challenger
-        return jsonify({"upload_enabled": challenger.upload_enabled(), "strategies": challenger.summary()})
-    except Exception as e:
-        logger.error(f"api_admin_challenger: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/admin/challenger/export.csv")
-@members.owner_required
-@admin_auth.admin_required
-def api_admin_challenger_export():
-    try:
-        import challenger
-        from flask import Response
-        st = (request.args.get("strategy") or "").strip().lower() or None
-        body, n = challenger.export_csv(st)
-        fn = f"challenger_{st or 'all'}_{datetime.now().strftime('%Y%m%d')}.csv"
-        return Response(body, mimetype="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": f'attachment; filename="{fn}"', "X-Rows": str(n)})
-    except Exception as e:
-        logger.error(f"api_admin_challenger_export: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/admin/shadow/export.csv")
-@members.owner_required
-@admin_auth.admin_required
-def api_admin_export():
-    try:
-        import shadow
-        from flask import Response
-        kind = request.args.get("kind") or None
-        status = request.args.get("status") or None
-        if kind == "selection":       # ★ 2026-11-29：最後一層挑選紀錄
-            body, n = shadow.export_selection_csv()
-            fn = f"shadow_selection_{datetime.now().strftime('%Y%m%d')}.csv"
-            return Response(body, mimetype="text/csv; charset=utf-8",
-                            headers={"Content-Disposition": f'attachment; filename="{fn}"', "X-Rows": str(n)})
-        if kind not in (None, "candidate", "rejected", "control", "matched") or status not in (None, "pending", "closed"):
-            return jsonify({"error": "參數錯誤"}), 400
-        body, n = shadow.export_csv(kind, status)
-        fn = f"shadow_{kind or 'all'}_{status or 'all'}_{datetime.now().strftime('%Y%m%d')}.csv"
-        return Response(body, mimetype="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": f'attachment; filename="{fn}"', "X-Rows": str(n)})
-    except Exception as e:
-        logger.error(f"api_admin_export: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
-
-
 @app.route("/api/health")
 def api_health():
     try:
@@ -1546,72 +1124,6 @@ def api_health():
         return jsonify(health.run_health())
     except Exception as e:
         logger.error(f"api_health: {e}"); return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/admin/health_watch")
-@members.owner_required
-@admin_auth.admin_required
-def api_admin_health_watch():
-    """站主：健檢主動告警的最近狀態；?run=1 可立即跑一次健檢（異常時會依節流規則發 Telegram，供測試）。"""
-    try:
-        from state_store import store
-        if request.args.get("run") == "1":
-            if request.headers.get("X-TS") != "1":     # 2026-12-03 資安稽核：會發告警的動作要求自訂標頭
-                return jsonify({"error": "需要由網站按鈕觸發"}), 403
-            return jsonify({"ran": True, "result": job_health_watch(),
-                            "state": store.get_meta(_HEALTH_WATCH_KEY)})
-        return jsonify({"ran": False, "state": store.get_meta(_HEALTH_WATCH_KEY),
-                        "note": "每交易日 09:17／13:17／17:17（台北）自動健檢；異常會主動 Telegram 通知站主。"})
-    except Exception as e:
-        logger.error(f"api_admin_health_watch: {e}", exc_info=True); return jsonify({"error": "無法讀取健檢狀態"}), 500
-
-
-@app.route("/api/admin/notify_prefs", methods=["GET", "POST"])
-@members.owner_required
-@admin_auth.admin_required
-def api_admin_notify_prefs():
-    """站主：通知偏好細化（只影響逐檔訊號推播，不影響每日總結報告）。
-    GET 回目前設定；POST（需 X-TS）更新 {min_grade:A/B/C, direction:all/buy/sell, watchlist_only:bool}。"""
-    from state_store import store
-    default = {"min_grade": "C", "direction": "all", "watchlist_only": False}
-    if request.method == "POST":
-        if request.headers.get("X-TS") != "1":
-            return jsonify({"error": "請求來源不正確"}), 403
-        data = request.get_json(silent=True) or {}
-        mg = data.get("min_grade"); d = data.get("direction")
-        prefs = {"min_grade": mg if mg in ("A", "B", "C") else "C",
-                 "direction": d if d in ("all", "buy", "sell") else "all",
-                 "watchlist_only": bool(data.get("watchlist_only"))}
-        store.set_meta("notify_prefs", prefs)
-        _audit("notify_prefs_update")
-        return jsonify({"ok": True, "prefs": prefs})
-    return jsonify(store.get_meta("notify_prefs") or default)
-
-
-@app.route("/api/admin/backup/verify", methods=["POST"])
-@members.owner_required
-@admin_auth.admin_required
-def api_admin_backup_verify():
-    """站主：備份還原驗證——匯出備份 CSV→解析→載入臨時 SQLite，確認筆數一致、可還原。不動正式資料。
-    2026-12-04 維運中心：改為 POST＋X-TS（只能由網站按鈕觸發；重新整理網址、預抓不會重跑），並記下這次結果
-    （資料庫卡片顯示）；結果有沒有存下來照實回 recorded。"""
-    if request.headers.get("X-TS") != "1":
-        return jsonify({"error": "需要由網站按鈕觸發"}), 403
-    try:
-        import shadow
-        import ops_center
-        from state_store import store
-        res = shadow.verify_backup()
-        rec = ops_center.backup_record(res, _time.time())
-        try:
-            res["recorded"] = bool(store.set_meta(ops_center.BACKUP_VERIFY_KEY, rec))
-        except Exception as e:
-            logger.warning(f"backup verify record: {e}")
-            res["recorded"] = False
-        ops_center.clear_cache()               # 維運中心下次刷新就看到這次結果
-        return jsonify(res)
-    except Exception as e:
-        logger.error(f"api_admin_backup_verify: {e}", exc_info=True); return jsonify({"error": "還原驗證失敗"}), 500
 
 
 def _ops_context() -> dict:
@@ -1632,20 +1144,6 @@ def _ops_context() -> dict:
     except Exception as e:
         logger.warning(f"_ops_context heartbeat: {e}")       # 留 None → 卡片標「讀不到」
     return ctx
-
-
-@app.route("/api/admin/ops")
-@members.owner_required
-@admin_auth.admin_required
-def api_admin_ops():
-    """2026-12-04 站主維運中心：8 張卡片集中顯示服務、排程、資料庫、資安、模型、資料品質、測試、部署狀態。
-    只讀記憶體與資料庫，整段在「不對外連線」模式下執行；20 秒內重複刷新共用同一份結果，同時刷新只算一次。"""
-    try:
-        import ops_center
-        return jsonify(ops_center.snapshot(_ops_context))
-    except Exception as e:
-        logger.warning(f"api_admin_ops: {e}")
-        return jsonify({"error": "維運中心暫時讀不到"}), 503
 
 
 @app.route("/api/signal_check/<key>")
@@ -3411,30 +2909,6 @@ def api_source_health():
         return jsonify({"error": str(e)}), 500
 
 
-@app.route("/api/diagnostics/finmind")
-@members.owner_required
-def api_diag_finmind():
-    """站主診斷：FinMind 財報三張表的實際欄位與最新一期原始列（供核對欄位、重新啟用財務比率）。
-    路徑在 /api/diagnostics/ 之下，已由 members.gate 限站主存取。"""
-    try:
-        import finmind
-        return jsonify(finmind.schema_probe(request.args.get("code", "2382")))
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/diagnostics/finmind-inst")
-@members.owner_required
-def api_diag_finmind_inst():
-    """站主診斷：FinMind 個股法人資料的實際機構名稱(name)與最新一期原始列，
-    用來核對『外資／投信／自營商』名稱是否如預期（供放心採用上櫃個股法人）。"""
-    try:
-        import finmind
-        return jsonify(finmind.institutional_probe(request.args.get("code", "2330")))
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-
 @app.route("/api/taifex")
 def api_taifex():
     """期交所籌碼：外資／投信／自營商期貨未平倉（大台等效）、臺指選擇權、Put/Call 比、大額交易人。"""
@@ -3519,14 +2993,6 @@ def api_finmind_stock(code: str):
     except Exception as e:
         logger.warning(f"api_finmind_stock {code}: {e}")
         return jsonify({"error": "資料暫時無法取得"}), 500
-
-
-@app.route("/api/admin/data_gaps")
-@members.owner_required
-def api_admin_data_gaps():
-    """站主：個股研究資料缺漏自動偵測統計（近 1 小時／24 小時）：主來源失敗、官方補上、仍缺。"""
-    import official_pack
-    return jsonify({"h1": official_pack.stats(3600), "h24": official_pack.stats(86400)})
 
 
 @app.route("/api/finmind/market")
@@ -4378,18 +3844,6 @@ def api_instrument(ticker: str):
     logger.info(f"instrument timing {t}: {out['timing']}")
     return jsonify(out)
 
-@app.route("/api/admin/deliveries/<int:row_id>/resend", methods=["POST"])
-@owner_action("delivery_resend")
-def api_admin_delivery_resend(row_id):
-    """站主確認「結果不確定／被拒」的那一筆後手動補發（不會自動重送）。"""
-    try:
-        import delivery
-        r = delivery.resend(row_id)
-        return jsonify(r), (200 if r.get("ok") else 409)
-    except Exception as e:
-        logger.warning(f"api_admin_delivery_resend: {e}")
-        return jsonify({"error": "補發失敗"}), 503
-
 
 @app.route("/api/scan/force", methods=["POST"])
 @owner_action("force_scan")
@@ -4441,34 +3895,6 @@ def _bt_ticker(ticker: str) -> str:
         pass
     return t + ".TW"
 
-
-@app.route("/api/backtest/<ticker>")
-def api_backtest(ticker: str):
-    if not _SINGLE_BT_SEM.acquire(blocking=False):
-        return jsonify(_SINGLE_BT_BUSY), 503
-    try:
-        from backtester import backtest_symbol_tw
-        t = _bt_ticker(ticker)
-        return jsonify(backtest_symbol_tw(t))
-    except Exception:
-        logger.exception(f"api_backtest {ticker}")
-        return jsonify({"error": "回測失敗，請稍後再試"}), 500
-    finally:
-        _SINGLE_BT_SEM.release()
-
-@app.route("/api/backtest/<ticker>/walkforward")
-def api_walkforward(ticker: str):
-    if not _SINGLE_BT_SEM.acquire(blocking=False):
-        return jsonify(_SINGLE_BT_BUSY), 503
-    try:
-        from backtester import walk_forward_backtest_tw
-        t = _bt_ticker(ticker)
-        return jsonify(walk_forward_backtest_tw(t))
-    except Exception:
-        logger.exception(f"api_walkforward {ticker}")
-        return jsonify({"error": "樣本外測試失敗，請稍後再試"}), 500
-    finally:
-        _SINGLE_BT_SEM.release()
 
 # ★ 新增：2026-09-19——使用者要求對整套策略（含做多/做空兩個方向）做「非常
 # 詳細的檢測並測驗」，不能只靠邏輯推演回答「可不可行」，需要真的拿歷史資料跑
@@ -4522,47 +3948,6 @@ def _run_full_backtest_bg(min_score, universe_mode="tw50"):
     finally:
         _full_backtest_running.clear()
 
-@app.route("/api/backtest/full/run", methods=["POST"])
-@owner_action("backtest_full_run")
-def api_backtest_full_run():
-    if _full_backtest_running.is_set():
-        return jsonify({"status": "already_running"})
-    min_score = request.args.get("min_score", default=65.0, type=float)
-    universe_mode = request.args.get("universe", default="tw50", type=str)
-    if universe_mode not in ("tw50", "full"):
-        return jsonify({"error": "universe 參數必須是 tw50 或 full"}), 400
-    threading.Thread(target=_run_full_backtest_bg, args=(min_score, universe_mode), daemon=True).start()
-    note = "TW50 成分股（實際檔數以完成結果為準），背景執行" if universe_mode == "tw50" else "完整即時掃描池（約1000+檔，跟scanner.py同一份股票池），背景執行，檔數較多會明顯較慢"
-    return jsonify({"status": "started", "min_score": min_score, "universe": universe_mode,
-                     "note": f"{note}，用 /api/backtest/full/result 查進度"})
-
-@app.route("/api/backtest/config")
-def api_backtest_config():
-    """2026-10-28 績效回測頁（Design 定稿）左側「回測設定」：顯示回測實際使用的參數（站主，路徑前綴已限站主）。"""
-    import config as C
-    import risk_manager as _rm
-    rb = _rm.risk_basis()
-    try:   # ★ 12/05 稽核 NEW-09：組合級回測與正式發訊實際用的是「未平倉風險上限」，不是 15% 組合硬上限
-        open_cap = round(_rm.open_risk_cap() * 100, 2)
-    except Exception:
-        open_cap = None
-    # ★ 2026-11-11 LIVE03：單日新增與組合硬上限分開命名；portfolio_risk_pct 原誤用單日 6%，改回真正組合硬上限 15%。
-    return jsonify({"initial_balance": C.ACCOUNT_BALANCE_TWD, "risk_per_trade_pct": round(C.MAX_RISK_PER_TRADE * 100, 2),
-                    "daily_new_risk_pct": rb["daily_new_pct"], "portfolio_risk_pct": rb["portfolio_hard_cap_pct"],
-                    "risk_basis": rb, "commission_rate_pct": round(C.COMMISSION_RATE * 100, 4),
-                    "min_commission": C.MIN_COMMISSION, "tax_sell_pct": round(C.TAX_RATE_SELL * 100, 3),
-                    "slippage_pct": round(getattr(C, "SLIPPAGE_RATE", 0) * 100, 3), "default_min_score": 65.0,
-                    "open_risk_cap_pct": open_cap})
-
-
-@app.route("/api/backtest/full/result")
-def api_backtest_full_result():
-    from state_store import store
-    return jsonify({
-        "progress": store.get_meta("full_backtest_progress", {"status": "never_run"}),
-        "result": store.get_meta("full_backtest_result", None),
-    })
-
 
 # ★ 新增：2026-11-04——組合級回測（單一共享帳戶、同時持倉上限、組合風險硬上限、逐日）。
 # 沿用 full_backtest 的背景執行緒＋state_store meta 輪詢模式（跑完整股票池×逐日，必定超過
@@ -4595,27 +3980,6 @@ def _run_portfolio_backtest_bg(min_score, universe_mode="tw50"):
     finally:
         _portfolio_backtest_running.clear()
 
-@app.route("/api/backtest/portfolio/run", methods=["POST"])
-@owner_action("backtest_portfolio_run")
-def api_backtest_portfolio_run():
-    if _portfolio_backtest_running.is_set():
-        return jsonify({"status": "already_running"})
-    min_score = request.args.get("min_score", default=65.0, type=float)
-    universe_mode = request.args.get("universe", default="tw50", type=str)
-    if universe_mode not in ("tw50", "full"):
-        return jsonify({"error": "universe 參數必須是 tw50 或 full"}), 400
-    threading.Thread(target=_run_portfolio_backtest_bg, args=(min_score, universe_mode), daemon=True).start()
-    note = "TW50 成分股" if universe_mode == "tw50" else "完整即時掃描池（約1000+檔，明顯較慢）"
-    return jsonify({"status": "started", "min_score": min_score, "universe": universe_mode,
-                    "note": f"組合級回測（{note}），背景執行，用 /api/backtest/portfolio/result 查進度"})
-
-@app.route("/api/backtest/portfolio/result")
-def api_backtest_portfolio_result():
-    from state_store import store
-    return jsonify({
-        "progress": store.get_meta("portfolio_backtest_progress", {"status": "never_run"}),
-        "result": store.get_meta("portfolio_backtest_result", None),
-    })
 
 # ★ 新增：2026-09-24——使用者要求「用這次新增的東西（K線快取／總經加權／基本面
 # 硬性過濾）做詳細回測，跟過去策略比較勝率有沒有提升」。沿用上面 full_backtest
@@ -4654,27 +4018,6 @@ def _research_bt_offline():
                     "note": "研究用全量回測已改為離線執行（research/），避免佔用網站記憶體；已存結果仍可讀取"}), 410
 
 
-@app.route("/api/backtest/compare/run", methods=["POST"])
-@owner_action("backtest_compare_run")
-def api_backtest_compare_run():
-    off = _research_bt_offline()
-    if off:
-        return off
-    if _compare_backtest_running.is_set():
-        return jsonify({"status": "already_running"})
-    min_score = request.args.get("min_score", default=65.0, type=float)
-    threading.Thread(target=_run_compare_backtest_bg, args=(min_score,), daemon=True).start()
-    return jsonify({"status": "started", "min_score": min_score,
-                     "note": "TW50成分股，新舊策略各跑一輪（約為 full/run 兩倍時間），用 /api/backtest/compare/result 查進度"})
-
-@app.route("/api/backtest/compare/result")
-def api_backtest_compare_result():
-    from state_store import store
-    return jsonify({
-        "progress": store.get_meta("compare_backtest_progress", {"status": "never_run"}),
-        "result": store.get_meta("compare_backtest_result", None),
-    })
-
 # ★ 新增：2026-09-28——item 3（walk-forward/OOS 驗證放空分層閘門，ChatGPT/
 # Perplexity 都建議先驗證新閘門有沒有效，再動 alpha_score）。沿用 compare_backtest
 # 同一套背景執行緒＋state_store meta 輪詢模式（同樣要跑兩輪TW50回測，一定會
@@ -4703,26 +4046,6 @@ def _run_short_gate_validation_bg(min_score):
     finally:
         _short_gate_validation_running.clear()
 
-@app.route("/api/backtest/short_gate_validation/run", methods=["POST"])
-@owner_action("backtest_short_gate_validation_run")
-def api_backtest_short_gate_validation_run():
-    off = _research_bt_offline()
-    if off:
-        return off
-    if _short_gate_validation_running.is_set():
-        return jsonify({"status": "already_running"})
-    min_score = request.args.get("min_score", default=65.0, type=float)
-    threading.Thread(target=_run_short_gate_validation_bg, args=(min_score,), daemon=True).start()
-    return jsonify({"status": "started", "min_score": min_score,
-                     "note": "TW50成分股，新舊放空邏輯各跑一輪，用 /api/backtest/short_gate_validation/result 查進度"})
-
-@app.route("/api/backtest/short_gate_validation/result")
-def api_backtest_short_gate_validation_result():
-    from state_store import store
-    return jsonify({
-        "progress": store.get_meta("short_gate_validation_progress", {"status": "never_run"}),
-        "result": store.get_meta("short_gate_validation_result", None),
-    })
 
 # ★ 新增：2026-09-29——item：涵蓋真實空頭期間。上面 short_gate_validation 的
 # 樣本被 production fetch_ohlcv() 綁死在近1年（幾乎全程bullish regime），
@@ -4757,28 +4080,6 @@ def _run_short_gate_validation_bear_bg(min_score, period_start, period_end):
     finally:
         _short_gate_validation_bear_running.clear()
 
-@app.route("/api/backtest/short_gate_validation_bear/run", methods=["POST"])
-@owner_action("backtest_short_gate_validation_bear_run")
-def api_backtest_short_gate_validation_bear_run():
-    off = _research_bt_offline()
-    if off:
-        return off
-    if _short_gate_validation_bear_running.is_set():
-        return jsonify({"status": "already_running"})
-    min_score = request.args.get("min_score", default=65.0, type=float)
-    period_start = request.args.get("period_start", default="2022-01-01", type=str)
-    period_end = request.args.get("period_end", default="2022-12-31", type=str)
-    threading.Thread(target=_run_short_gate_validation_bear_bg, args=(min_score, period_start, period_end), daemon=True).start()
-    return jsonify({"status": "started", "min_score": min_score, "period_start": period_start, "period_end": period_end,
-                     "note": "TW50成分股，用長期歷史截到指定期間，新舊放空邏輯各跑一輪，用 /api/backtest/short_gate_validation_bear/result 查進度"})
-
-@app.route("/api/backtest/short_gate_validation_bear/result")
-def api_backtest_short_gate_validation_bear_result():
-    from state_store import store
-    return jsonify({
-        "progress": store.get_meta("short_gate_validation_bear_progress", {"status": "never_run"}),
-        "result": store.get_meta("short_gate_validation_bear_result", None),
-    })
 
 # ★ 新增：2026-09-24——使用者看到第一版比較回測（只有TWII一項）差異很小之後，
 # 明確要求「用真實資料回測，不要假數據，能補的都補上」。融資餘額、個股月營收
@@ -4864,27 +4165,6 @@ def _run_partial_exit_bt_bg(min_score):
     finally:
         _partial_exit_bt_running.clear()
 
-@app.route("/api/backtest/partial_exit/run", methods=["POST"])
-@owner_action("backtest_partial_exit_run")
-def api_backtest_partial_exit_run():
-    off = _research_bt_offline()
-    if off:
-        return off
-    if _partial_exit_bt_running.is_set():
-        return jsonify({"status": "already_running"})
-    min_score = request.args.get("min_score", default=65.0, type=float)
-    threading.Thread(target=_run_partial_exit_bt_bg, args=(min_score,), daemon=True).start()
-    return jsonify({"status": "started", "min_score": min_score,
-                     "note": "TW50成分股，用真正的「各1/3分批出場＋保本移動停損」模擬（非單一出場價簡化模型），"
-                             "背景執行，用 /api/backtest/partial_exit/result 查進度"})
-
-@app.route("/api/backtest/partial_exit/result")
-def api_backtest_partial_exit_result():
-    from state_store import store
-    return jsonify({
-        "progress": store.get_meta("partial_exit_bt_progress", {"status": "never_run"}),
-        "result": store.get_meta("partial_exit_bt_result", None),
-    })
 
 # ★ 新增：2026-09-26——稽核報告中長期項目「因子/評分消融分析」。同樣比照
 # 背景執行緒＋輪詢模式（baseline + 7個因子＝8輪全市場回測，時間約為單次
@@ -4910,28 +4190,6 @@ def _run_ablation_bt_bg(min_score):
     finally:
         _ablation_bt_running.clear()
 
-@app.route("/api/backtest/ablation/run", methods=["POST"])
-@owner_action("backtest_ablation_run")
-def api_backtest_ablation_run():
-    off = _research_bt_offline()
-    if off:
-        return off
-    if _ablation_bt_running.is_set():
-        return jsonify({"status": "already_running"})
-    min_score = request.args.get("min_score", default=65.0, type=float)
-    threading.Thread(target=_run_ablation_bt_bg, args=(min_score,), daemon=True).start()
-    return jsonify({"status": "started", "min_score": min_score,
-                     "note": "逐一關閉EMA/半年線/RSI/MACD/量增/ADX/週線confirm 共7個評分因子各跑一次全市場回測，"
-                             "量化每個因子對勝率的邊際貢獻，約為單次full_backtest的8倍時間，"
-                             "背景執行，用 /api/backtest/ablation/result 查進度"})
-
-@app.route("/api/backtest/ablation/result")
-def api_backtest_ablation_result():
-    from state_store import store
-    return jsonify({
-        "progress": store.get_meta("ablation_bt_progress", {"status": "never_run"}),
-        "result": store.get_meta("ablation_bt_result", None),
-    })
 
 # ── Telegram Webhook ──
 _TG_WEBHOOK_PATH = "/webhook/telegram"
@@ -5046,197 +4304,27 @@ def test_telegram():
 def health():
     return jsonify({"status": "ok", "version": SYSTEM["version"], "timestamp": datetime.now(timezone.utc).isoformat()})
 
-@app.route("/api/diagnostics/universe_thresholds")
-def diagnostics_universe_thresholds():
-    """★ 新增：2026-09-26——唯讀診斷端點，回答「均量門檻調到多少張，全市場掃描
-    會多納入幾檔股票」，供使用者在真正調整 config.py THRESH['min_avg_volume']
-    （目前500張）之前先看到實際影響範圍，不用用猜的。見 stock_universe.py
-    get_volume_threshold_distribution() 的說明。"""
-    try:
-        from stock_universe import get_volume_threshold_distribution
-        return jsonify(get_volume_threshold_distribution())
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
 
-
-@app.route("/api/diagnostics/fundamentals_extra")
-def diagnostics_fundamentals_extra():
-    """★ 新增：2026-09-27——使用者要求補上「估值面(本益比/股價淨值比/殖利率) +
-    獲利品質」與「融券餘額 + 當沖比例（籌碼面風險）」。這兩塊的資料擷取層
-    （fundamentals.fetch_valuation_map() / fetch_margin_short_map() /
-    fetch_market_daytrading_overlay()，見該檔案說明與檔尾 TODO）已經打通，
-    但還沒接進 signal_engine.py 的評分邏輯（設計方向留待使用者確認）。這個
-    唯讀診斷端點讓人可以直接看到目前抓得到什麼資料、涵蓋幾檔股票，不用等
-    評分邏輯接上才能檢視。query string 可傳 ?code=2330 只看單一檔。"""
-    try:
-        from fundamentals import fetch_valuation_map, fetch_margin_short_map, fetch_market_daytrading_overlay
-        code = (request.args.get("code") or "").strip()
-        valuation = fetch_valuation_map()
-        margin_short = fetch_margin_short_map()
-        overlay = fetch_market_daytrading_overlay()
-        if code:
-            return jsonify({
-                "code": code,
-                "valuation": valuation.get(code),
-                "margin_short": margin_short.get(code),
-                "market_daytrading_overlay": overlay,
-            })
-        return jsonify({
-            "valuation_coverage": len(valuation),
-            "margin_short_coverage": len(margin_short),
-            "market_daytrading_overlay": overlay,
-            "sample_codes": list(valuation.keys())[:5],
-        })
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/diagnostics/quality_and_news")
-def diagnostics_quality_and_news():
-    """★ 新增：2026-09-28——使用者要求補上「獲利品質(毛利率/營業利益率趨勢)」
-    跟「重大訊息公告(紅旗關鍵字)」，已接進 scanner.py 的評分邏輯（加減分，
-    非硬性排除，理由見該檔案對應段落）。這個唯讀診斷端點讓人可以直接看到
-    目前抓得到什麼資料、涵蓋幾檔股票，不用等下一次掃描才能檢視。query
-    string 可傳 ?code=2330 只看單一檔。"""
-    try:
-        from fundamentals import fetch_profitability_quality_map, get_profitability_quality, fetch_material_news_risk_map
-        code = (request.args.get("code") or "").strip()
-        news = fetch_material_news_risk_map()
-        if code:
-            # 只有帶 ?code= 查單一檔時才呼叫 get_profitability_quality()
-            # 做資料庫讀寫算趨勢——不帶 code 的整體檢視絕對不能對全市場
-            # 900+ 檔都做一次，那是這次上線後修掉的效能問題（見
-            # fundamentals.py fetch_profitability_quality_map() 的說明）。
-            return jsonify({
-                "code": code,
-                "profitability_quality": get_profitability_quality(code),
-                "material_news_risk": news.get(code),
-            })
-        quality = fetch_profitability_quality_map()  # 只抓資料+快取，不碰DB
-        return jsonify({
-            "profitability_quality_coverage": len(quality),
-            "material_news_risk_hits": len(news),
-            "sample_quality_codes": list(quality.keys())[:5],
-            "sample_news_codes": list(news.keys())[:5],
-            "note": "profitability_quality_coverage 是當期資料覆蓋率，不含季度趨勢；"
-                    "trend 只在帶 ?code= 查單一檔時才會計算並寫入資料庫。",
-        })
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/diagnostics/pending_signals")
-def diagnostics_pending_signals():
-    """★ 新增：2026-09-27——原本是臨時診斷端點，用來查清楚使用者回報的「已有14個
-    持倉，暫停新增（上限5）」是不是逾期平倉邏輯失效。查證結果：不是——14筆訊號
-    生成當時全部只有3天，遠低於 signal_expire_days=15，本來就還不該被強制平倉；
-    真正原因是 run_daily_scan() 裡「單次掃描最多新增幾筆」原本只受
-    TELEGRAM_CONFIG["max_signals_per_day"] 限制，跟 MAX_SIMULTANEOUS_POSITIONS
-    完全脫鉤，已在 scanner.py 修正（見該檔案 run_daily_scan() 的說明）。這個端點
-    留下來當常駐診斷用，方便之後隨時查目前未平倉訊號清單跟各自的天數，不用再
-    另外寫一次。"""
-    try:
-        from state_store import store
-        from datetime import datetime, timezone
-        pending = store.get_pending_signals()
-        now = datetime.now(timezone.utc)
-        out = []
-        for sig in pending:
-            gen_at = sig.get("generated_at", "")
-            age_days = None
-            try:
-                gen_dt = datetime.fromisoformat(gen_at.replace("Z", "+00:00"))
-                if gen_dt.tzinfo is None:
-                    gen_dt = gen_dt.replace(tzinfo=timezone.utc)
-                age_days = (now - gen_dt).days
-            except Exception:
-                pass
-            out.append({
-                "id": sig.get("id"), "ticker": sig.get("ticker"), "code": sig.get("code"),
-                "direction": sig.get("direction"), "status": sig.get("status"), "result": sig.get("result"),
-                "stop_loss": sig.get("stop_loss"), "generated_at": gen_at, "age_days": age_days,
-            })
-        return jsonify({"count": len(out), "signals": out})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/diagnostics")
-def diagnostics():
-    def chk(m):
-        try: __import__(m); return "✅ 已安裝"
-        except: return "❌ 未安裝"
-    # ★ 修正：2026-08-30——使用者反覆問「FUGLE_API_KEY 到底有沒有生效」，之前完全沒有
-    #   任何一個地方可以直接查證，只能翻 log、看有沒有出現 fugle 來源的資料，很不透明。
-    #   這裡直接檢查金鑰是否存在，並且實際打一次富果 API 驗證金鑰真的能用（不是只檢查
-    #   環境變數有沒有設定——設定了但打錯字、額度用完、金鑰失效這些情況，只檢查「有沒有
-    #   設定」是看不出來的）。金鑰本身不外洩，只回傳有效/無效的判斷結果。
-    fugle_key_set = bool(os.getenv("FUGLE_API_KEY", ""))
-    fugle_status = "⚠️ 未設定 FUGLE_API_KEY"
-    if fugle_key_set:
-        try:
-            # ★ 修正：2026-08-30——改用專門的 fugle_key_diagnostic()，用「2330」這個沒有
-            #   爭議的真實股票代碼單獨測金鑰本身有沒有效，不再跟 TAIEX/TPEx 這兩個指數
-            #   代碼是否被富果接受混在一起判斷，避免誤導。同時把實際 HTTP 狀態碼顯示出來。
-            from realtime import fugle_key_diagnostic
-            _test = fugle_key_diagnostic()
-            fugle_status = ("✅ " if _test["ok"] else "❌ ") + _test["detail"]
-        except Exception as e:
-            fugle_status = f"❌ 金鑰已設定，但檢測過程發生錯誤：{e}"
-    # ★ 修正：2026-09-03——使用者反映「訊號網站看得到、Telegram 卻收不到」，但
-    #   之前 /api/diagnostics 完全沒有揭露 Telegram 端的設定狀態（TELEGRAM_CHAT_ID
-    #   有沒有設定、訂閱名單裡有幾個人、admin 名單裡有沒有真的包含機主自己）。
-    #   這裡補上這些資訊（不外洩實際 chat_id 數值，只回傳布林值/數量），
-    #   讓機主自己就能查證設定是否正確，不用再靠翻 log 用猜的。
-    telegram_status = {
-        "telegram_chat_id_set":      bool(TELEGRAM_CHAT_ID),
-        "telegram_free_channel_set": bool(TELEGRAM_FREE_CHANNEL),
-        "telegram_paid_channel_set": bool(TELEGRAM_PAID_CHANNEL),
-    }
-    try:
-        from telegram_bot import get_subscriber_counts
-        telegram_status["subscribers"] = get_subscriber_counts()
-    except Exception as e:
-        telegram_status["subscribers"] = f"❌ 讀取失敗：{e}"
-    # ★ 新增：2026-09-24——讓K線持久化快取「有沒有真的在運作」可以直接從
-    # 網站查證，不用翻資料庫。見 state_store.get_ohlcv_cache_stats()。
-    try:
-        from state_store import store
-        ohlcv_cache_status = store.get_ohlcv_cache_stats()
-    except Exception as e:
-        ohlcv_cache_status = {"error": str(e)}
-    # ★ 新增：2026-09-24——同理，讓融資餘額/月營收歷史回填「到底有沒有真的
-    # 回填到資料」也能直接從網站查證。
-    try:
-        from state_store import store
-        margin_dates = store.get_margin_chg_dates_covered()
-        revenue_periods = store.get_monthly_revenue_periods_covered()
-        macro_backfill_status = {
-            "margin_days_covered": len(margin_dates),
-            "margin_date_range": [margin_dates[0], margin_dates[-1]] if margin_dates else [],
-            "revenue_months_covered": len(revenue_periods),
-            "revenue_period_range": [revenue_periods[0], revenue_periods[-1]] if revenue_periods else [],
-        }
-    except Exception as e:
-        macro_backfill_status = {"error": str(e)}
-    return jsonify({
-        "python":           sys.version[:20],
-        "yfinance":         chk("yfinance"),
-        "apscheduler":      chk("apscheduler"),
-        "requests":         chk("requests"),
-        "flask":            chk("flask"),
-        "telegram_token":   bool(TELEGRAM_BOT_TOKEN),
-        **telegram_status,
-        "fugle_api_key":    fugle_status,
-        "ohlcv_cache":      ohlcv_cache_status,
-        "macro_backfill":   macro_backfill_status,
-        "template_dir":     TEMPLATE_DIR,
-        "template_exists":  os.path.exists(os.path.join(TEMPLATE_DIR, "dashboard.html")),
-        "scheduler_running":SCHEDULER_OK and scheduler.running if SCHEDULER_OK else False,
-        "scheduled_jobs":  [j.id for j in scheduler.get_jobs()] if SCHEDULER_OK and scheduler.running else [],
-    })
+# ── 路由分檔（2026-12-05 第 3 階段，行為不變）──────────────────────────────
+# 站主管理、學習、回測、診斷端點搬到 routes/ 底下；匯入即以 @_core.app.route 註冊到同一個 Flask app。
+# 以 `python app.py` 直接執行時本模組名稱是 __main__，先登記成 "app"，路由模組的 `import app` 才會拿到同一個模組。
+sys.modules.setdefault("app", sys.modules[__name__])
+import routes.admin as _routes_admin  # noqa: E402  （用私有別名，避免遮蔽根目錄的 learning 等同名模組）
+import routes.learning as _routes_learning  # noqa: E402
+import routes.backtest as _routes_backtest  # noqa: E402
+import routes.diagnostics as _routes_diagnostics  # noqa: E402
+import importlib as _importlib
+for _rm in (_routes_admin, _routes_learning, _routes_backtest, _routes_diagnostics):   # 同名重新匯出，`app.api_xxx` 照舊可用
+    if not all(_rn in app.view_functions for _rn in _rm.__all__):
+        # importlib.reload(app) 會建立新的 Flask app，但已快取的路由模組不會重跑裝飾器 → 重新載入讓路由掛到新 app 上（Codex 12/05）
+        _importlib.reload(_rm)
+    for _rn in _rm.__all__:
+        globals()[_rn] = getattr(_rm, _rn)
+del _rm, _rn
 
 # ── 啟動 ──
+
+
 def create_app():
     os.makedirs("instance", exist_ok=True)
     try:   # ★ 2026-12-02 P2：本版首頁資產先寫進資料庫，部署交接時另一台也拿得到
@@ -5325,7 +4413,6 @@ def _kick_backfill(code, ticker, n_have):
             finally:
                 _ov_bf_lock.release()
     _th.Thread(target=_run, daemon=True).start()
-
 
 
 def _warm_caches():
