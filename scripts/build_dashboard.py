@@ -49,6 +49,10 @@ def part_names():
         raise PartsError("分段缺少必要段落：需有 00 頁首、20 版面、至少一段 .js 主程式、90 結尾")
     if any(n[:1] not in "34" for n in js):
         raise PartsError("主程式 .js 分段的序號必須是 30～49")
+    # .html 分段只能在主程式之前（00～29）或之後（90～99）；放在 30～89 會被串進 <script> 裡，卻不受 JS 語法檢查
+    mid = [n for n in names if n.endswith(".html") and 30 <= int(n[:2]) <= 89]
+    if mid:
+        raise PartsError(f".html 分段序號必須是 00～29 或 90～99：{', '.join(mid)}")
     return names
 
 

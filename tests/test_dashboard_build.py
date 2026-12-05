@@ -105,6 +105,8 @@ def test_parts_validator_rejects_bad_layout(tmp_path, monkeypatch):
         {k: v for k, v in _OK.items() if k != "20-body.html"},  # 缺版面
         {k: v for k, v in _OK.items() if k != "30-a.js"},     # 缺主程式
         {**_OK, "50-late.js": "var c;\n"},                   # 主程式序號超出 30～49
+        {**_OK, "50-extra.html": "const = ;\n"},             # .html 落在 <script> 內、躲過 JS 檢查
+        {**_OK, "35-x.html": "<p>\n"},
     ]
     for i, files in enumerate(cases):
         (tmp_path / str(i)).mkdir()
@@ -127,6 +129,11 @@ def test_cli_unknown_args_and_missing_output(tmp_path, monkeypatch, capsys):
 def test_write_uses_unique_temp_and_cleans_up(tmp_path, monkeypatch):
     out = tmp_path / "dashboard.html"
     monkeypatch.setattr(bd, "OUT", str(out))
+    made = []
+    _real = bd.tempfile.mkstemp
+    monkeypatch.setattr(bd.tempfile, "mkstemp", lambda **k: made.append(k) or _real(**k))
+    assert bd.main([]) == 0 and bd.main([]) == 0
+    assert len(made) == 2 and all(m["dir"] == str(tmp_path) for m in made)   # 每次都取唯一暫存檔、同目錄
     assert bd.main([]) == 0 and out.read_text(encoding="utf-8") == bd.build()
     assert [p.name for p in tmp_path.iterdir()] == ["dashboard.html"]     # 沒有殘留暫存檔
 
