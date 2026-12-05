@@ -162,6 +162,7 @@ def test_report_rule_version_schedules_ai_retry(monkeypatch):
     monkeypatch.setattr(app_module.scheduler, "add_job", lambda fn, trig, **k: jobs.append((fn, k)))
     monkeypatch.setattr(llm, "available", lambda: True)
     monkeypatch.setattr(reports, "build_report", lambda kind: {"date": "2026-12-04", "narrative_source": "rule"})
+    monkeypatch.setattr(__import__("scheduled_jobs"), "_tw_market_closed_today", lambda now=None: False)  # 12/05：固定為交易日
     app_module.job_premarket_report()
     assert len(jobs) == 1 and jobs[0][1]["args"] == ("premarket", "2026-12-04", 1)
     jobs.clear()
@@ -240,5 +241,6 @@ def test_job_pushes_report(monkeypatch):
     sent = _tg(monkeypatch)
     monkeypatch.setattr(llm, "available", lambda: False)
     monkeypatch.setattr(reports, "build_report", lambda kind: {"date": "2026-12-04", "narrative_source": "ai", "narrative": "內容"})
+    monkeypatch.setattr(__import__("scheduled_jobs"), "_tw_market_closed_today", lambda now=None: False)  # 12/05：固定為交易日
     app_module.job_postmarket_report()
     assert len(sent) == 1 and "盤後市場報告" in sent[0][1]

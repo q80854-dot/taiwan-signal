@@ -144,7 +144,21 @@ def _report_ai_retry(kind: str, date_str, attempt: int) -> None:
         logger.warning(f"_report_ai_retry({kind}): {e}")
 
 
+def _tw_market_closed_today(now=None) -> bool:
+    """★ 12/05 站主：台股休市日（週末、國定假日）不發盤前／盤後總整理（緊急通知走另一套機制，不受影響）。
+    以官方休市表判斷；判斷本身出錯時回 False（照常發送），寧可多發一份也不在交易日漏發。"""
+    try:
+        import freshness
+        return not freshness.is_trading_day(now or datetime.now(TZ_TAIPEI))
+    except Exception as e:
+        logger.warning(f"交易日判斷失敗，報告照常發送：{e}")
+        return False
+
+
 def job_premarket_report():
+    if _tw_market_closed_today():
+        logger.info("⏰ 盤前市場報告：今天台股休市，跳過")
+        return
     logger.info("⏰ 盤前市場報告")
     try:
         import reports
@@ -156,6 +170,9 @@ def job_premarket_report():
         _job_failed("job_premarket_report", e)
 
 def job_postmarket_report():
+    if _tw_market_closed_today():
+        logger.info("⏰ 盤後市場報告：今天台股休市，跳過")
+        return
     logger.info("⏰ 盤後市場報告")
     try:
         import reports
@@ -168,7 +185,11 @@ def job_postmarket_report():
 
 def job_report_boot_catchup():
     """部署／重啟後的補發：若今天某份報告的排程時間已過、但 DB 裡還沒有今天這份
-    報告，就補產生一次（以日期為 key，重啟多次也只會產生一次，不會重複花 AI 成本）。"""
+    報告，就補產生一次（以日期為 key，重啟多次也只會產生一次，不會重複花 AI 成本）。
+    ★ 12/05：原本沒看交易日，休市日每次部署／重啟都會補發盤前、盤後總整理；休市日一律不補。"""
+    if _tw_market_closed_today():
+        logger.info("⏰ 報告補發：今天台股休市，不補發")
+        return
     try:
         import reports, json as _j
         from state_store import store
