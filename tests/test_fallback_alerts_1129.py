@@ -1,4 +1,5 @@
 """2026-11-29 資料源備援總檢查 A 類（只補監測、告警、顯示，不動訊號）回歸測試。"""
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import types
 from datetime import datetime
 
@@ -125,8 +126,9 @@ def test_health_revenue_empty_is_fail(monkeypatch):
 
 def test_swallowed_job_error_alerts(monkeypatch):
     import app as app_module
+    import scheduled_jobs
     got = []
-    monkeypatch.setattr(app_module, "_alert_once", lambda k, m, lvl="error", ttl_sec=1800: got.append((k, m)))
+    monkeypatch.setattr(scheduled_jobs, "_alert_once", lambda k, m, lvl="error", ttl_sec=1800: got.append((k, m)))
     import reports
     monkeypatch.setattr(reports, "build_report", lambda kind: (_ for _ in ()).throw(ValueError("boom")))
     app_module.job_premarket_report()
@@ -135,7 +137,7 @@ def test_swallowed_job_error_alerts(monkeypatch):
 
 def test_weekend_health_job_registered():
     # 2026-12-01 起健檢改為每小時、全天候（含假日），取代原本平日＋假日兩個排程
-    src = open(__import__("app").__file__, encoding="utf-8").read()
+    src = app_source()
     assert 'CronTrigger(minute=17, timezone=TZ_TAIPEI), id="health_watch"' in src
     assert 'id="health_watch_weekend"' not in src
 
@@ -143,9 +145,10 @@ def test_weekend_health_job_registered():
 # ── A10：每月備份錯過時開機補做；已成功的月份不重複 ──
 def test_backup_boot_catchup(monkeypatch):
     import app as app_module
+    import scheduled_jobs
     from state_store import store
     calls = []
-    monkeypatch.setattr(app_module, "job_learning_backup", lambda send=True: calls.append(send))
+    monkeypatch.setattr(scheduled_jobs, "job_learning_backup", lambda send=True: calls.append(send))
     month = datetime.now(app_module.TZ_TAIPEI).strftime("%Y-%m")
     store.set_meta("learning_backup_done_month", "1999-01")
     app_module.job_learning_backup_boot()

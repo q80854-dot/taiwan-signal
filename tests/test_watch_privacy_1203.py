@@ -7,6 +7,7 @@ import pytest
 
 import members
 import app as app_module
+import scheduled_jobs
 
 H = {"X-TS": "1"}
 
@@ -291,7 +292,7 @@ def test_news_watch_refreshes_shared_flags_before_private_matching():
 
 def test_private_job_failure_alert_has_no_exception_text(monkeypatch):
     got = []
-    monkeypatch.setattr(app_module, "_alert_once", lambda key, msg, *a, **k: got.append(msg))
+    monkeypatch.setattr(scheduled_jobs, "_alert_once", lambda key, msg, *a, **k: got.append(msg))
     app_module._job_failed("job_news_watch", ValueError("台泥（1101）董事會決議"))
     app_module._job_failed("job_other", ValueError("boom detail"))
     assert "1101" not in got[0] and "台泥" not in got[0] and "ValueError" in got[0]

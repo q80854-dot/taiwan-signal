@@ -243,6 +243,7 @@ def test_addon_jobs_scheduled():
     """測試環境不啟動排程器，改檢查排程設定原始碼：三個補發時段與各自看門狗都有註冊，既有排程不變。"""
     import inspect
     import app
+    import scheduled_jobs
     src = inspect.getsource(app.setup_scheduler)
     assert '("0600", 6, 0, 6, 50), ("1830", 18, 30, 19, 20), ("2200", 22, 0, 22, 50)' in src
     assert 'id=f"addon_scan_{_slot}"' in src and 'id=f"addon_watchdog_{_slot}"' in src
@@ -252,6 +253,7 @@ def test_addon_jobs_scheduled():
 
 def test_addon_job_retries_when_busy(monkeypatch):
     import app
+    import scheduled_jobs
     import data_fetcher
     from scanner import scanner
     monkeypatch.setattr(data_fetcher, "get_market_session", lambda: {"session": "after_market"})
@@ -262,7 +264,7 @@ def test_addon_job_retries_when_busy(monkeypatch):
     assert added and added[0]["args"][:2] == ["1830", 1] and added[0]["id"] == "addon_retry_1830"
     added.clear()
     sent = []
-    monkeypatch.setattr(app, "_alert_once", lambda key, msg, *a, **k: sent.append(key))
+    monkeypatch.setattr(scheduled_jobs, "_alert_once", lambda key, msg, *a, **k: sent.append(key))
     app.job_addon_scan("1830", attempt=3)
     assert added == [] and sent == ["addon_busy:1830"]
 

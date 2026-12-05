@@ -1,4 +1,5 @@
 """2026-12-04 資料新鮮度稽核：落後告警、重試間隔、排程漏跑告警、自選股法人資料日期。"""
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import time
 from datetime import datetime, timezone
 
@@ -40,9 +41,10 @@ def test_retry_cooldown_lets_every_5min_poll_retry():
 
 def test_alert_overdue_needs_two_consecutive_polls(monkeypatch):
     import app as A
+    import scheduled_jobs
     sent = []
-    monkeypatch.setattr(A, "_alert_once", lambda key, msg, level="error", ttl_sec=0: sent.append(key) or True)
-    monkeypatch.setattr(A, "_overdue_prev", set())
+    monkeypatch.setattr(scheduled_jobs, "_alert_once", lambda key, msg, level="error", ttl_sec=0: sent.append(key) or True)
+    monkeypatch.setattr(scheduled_jobs, "_overdue_prev", set())
     it = [{"key": "margin", "name": "融資餘額", "expected": "2026-12-04", "date": None, "late_min": 100, "source": "x"}]
     A._alert_overdue(it)
     assert sent == []                       # 第一輪（可能是剛重啟、快取空的）不通知
@@ -55,8 +57,9 @@ def test_alert_overdue_needs_two_consecutive_polls(monkeypatch):
 
 def test_missed_job_alerts_except_quiet(monkeypatch):
     import app as A
+    import scheduled_jobs
     sent = []
-    monkeypatch.setattr(A, "_alert_once", lambda key, msg, level="error", ttl_sec=0: sent.append((key, level)) or True)
+    monkeypatch.setattr(scheduled_jobs, "_alert_once", lambda key, msg, level="error", ttl_sec=0: sent.append((key, level)) or True)
 
     class Ev:
         def __init__(self, jid):
@@ -68,7 +71,7 @@ def test_missed_job_alerts_except_quiet(monkeypatch):
 
 
 def test_scheduler_defaults_have_grace():
-    src = open("app.py", encoding="utf-8").read()
+    src = app_source()
     assert '"misfire_grace_time": 120' in src and "EVENT_JOB_MISSED" in src
     assert "scheduler.add_listener(_on_job_missed, EVENT_JOB_MISSED)" in src
 
@@ -116,12 +119,13 @@ class _Clock:
 
 def _final_setup(monkeypatch, h, m, saved):
     import app as A, realtime, data_fetcher
+    import scheduled_jobs
     calls, sent = [], []
     monkeypatch.setattr(realtime, "now_tpe", lambda: _Clock(h, m))
     monkeypatch.setattr(data_fetcher, "get_market_session", lambda: {"session": "post"})
-    monkeypatch.setattr(A, "_final_bars_today", lambda d: saved)
-    monkeypatch.setattr(A, "_take_snapshot", lambda **k: calls.append(k))
-    monkeypatch.setattr(A, "_alert_once", lambda key, msg, level="error", ttl_sec=0: sent.append(key) or True)
+    monkeypatch.setattr(scheduled_jobs, "_final_bars_today", lambda d: saved)
+    monkeypatch.setattr(scheduled_jobs, "_take_snapshot", lambda **k: calls.append(k))
+    monkeypatch.setattr(scheduled_jobs, "_alert_once", lambda key, msg, level="error", ttl_sec=0: sent.append(key) or True)
     return A, calls, sent
 
 
@@ -145,8 +149,9 @@ def test_final_bars_retries_and_alerts_after_1600(monkeypatch):
 
 def test_mis_low_needs_two_runs_and_resets(monkeypatch):
     import app as A
+    import scheduled_jobs
     sent = []
-    monkeypatch.setattr(A, "_alert_once", lambda key, msg, level="error", ttl_sec=0: sent.append(key) or True)
+    monkeypatch.setattr(scheduled_jobs, "_alert_once", lambda key, msg, level="error", ttl_sec=0: sent.append(key) or True)
     monkeypatch.setitem(A._MIS_LOW, "streak", 0)
     bad, good, t = {"n_ok": 300, "n_req": 2000, "coverage": 0.15}, {"n_ok": 1900, "n_req": 2000, "coverage": 0.97}, _Clock(10, 0)
     A._mis_low_check(bad, t); assert sent == []
@@ -172,6 +177,7 @@ def test_inst_lock_wait_is_bounded(monkeypatch):
 
 def test_final_bars_partial_save_is_not_done(monkeypatch):
     import app as A
+    import scheduled_jobs
     from state_store import store
     meta = {}
     monkeypatch.setattr(store, "get_meta", lambda k, d=None: meta.get(k, d))
@@ -187,8 +193,9 @@ def test_final_bars_partial_save_is_not_done(monkeypatch):
 
 def test_mis_low_streak_resets_outside_window(monkeypatch):
     import app as A
+    import scheduled_jobs
     sent = []
-    monkeypatch.setattr(A, "_alert_once", lambda key, msg, level="error", ttl_sec=0: sent.append(key) or True)
+    monkeypatch.setattr(scheduled_jobs, "_alert_once", lambda key, msg, level="error", ttl_sec=0: sent.append(key) or True)
     monkeypatch.setitem(A._MIS_LOW, "streak", 1)                 # 前一天 13:30 最後一輪不足
     A._mis_low_check({"n_ok": 0, "n_req": 2335, "coverage": 0.0}, _Clock(18, 0))
     A._mis_low_check({"n_ok": 0, "n_req": 2335, "coverage": 0.0}, _Clock(9, 10))
@@ -197,6 +204,7 @@ def test_mis_low_streak_resets_outside_window(monkeypatch):
 
 def test_high_frequency_jobs_do_not_alert_on_miss():
     import app as A
+    import scheduled_jobs
     for jid in ("scheduler_tick", "intraday_snapshot", "final_bars", "freshness_poll", "news_watch"):
         assert jid in A._MISSED_QUIET
 

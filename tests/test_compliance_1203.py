@@ -198,8 +198,12 @@ def test_purge_expired_removes_old_rows():
 
 
 def test_purge_scheduled_daily():
-    src = open(app_module.__file__, encoding="utf-8").read()
-    assert 'id="privacy_purge"' in src and "purge_expired(force=True)" in src
+    import inspect
+    import app as _app
+    import scheduled_jobs
+    reg = inspect.getsource(_app.setup_scheduler)
+    assert "scheduler.add_job(job_privacy_purge," in reg and 'id="privacy_purge"' in reg
+    assert "purge_expired(force=True)" in inspect.getsource(scheduled_jobs.job_privacy_purge)
 
 
 # ───────── 2026-12-03 使用者追加：Telegram 只給站主；會員通知不含系統／訊號／進出場 ─────────

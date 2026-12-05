@@ -5,6 +5,7 @@
 - 規則追蹤顯示全部結果與期間（由真實 equity 日期推得），附「不代表實際成交」揭露。
 - 登入 CTA 防重送（lwGo）、bfcache 返回復原；OAuth 入口 /auth/google 不變。
 """
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import os
 
 
@@ -83,7 +84,7 @@ def test_no_template_tells():
 
 def test_public_summary_same_scan_run():
     import os as _os
-    src = open(_os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "app.py"), encoding="utf-8").read()
+    src = app_source()
     i = src.index("def api_public_summary")
     blk = src[i:i + 2200]
     assert 'x.get("run_id") == rid' in blk and '"run_id_matched"' in blk
@@ -115,7 +116,7 @@ def test_inferred_batch_never_final_and_sample_scopes():
     import app as app_module
     assert app_module._scan_batch_kind({"date": "2026-12-03 08:37"})["final"] is False   # 推定的 08:20 場次不當成正式定案
     assert app_module._scan_batch_kind({"slot": "9999", "date": "2026-12-03 08:37"}) is None   # 不認得的場次不推定
-    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.py"), encoding="utf-8").read()
+    src = app_source()
     i = src.index("def api_public_summary")
     blk = src[i:i + 4000]
     assert "get_performance_summary" not in blk and 'out["perf"]' not in blk   # 未登入頁移除績效：公開摘要不回傳

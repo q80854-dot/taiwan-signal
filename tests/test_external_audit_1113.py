@@ -6,6 +6,7 @@ P0-3 回測的規模分類與均量取訊號日當時，不用現值。
 P1   停損／停利對齊合法升降單位。
 P0-4 /healthz 回報部署中的 commit 與策略版本，供核對線上版本。
 """
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import math
 
 import backtester as bt
@@ -183,7 +184,7 @@ def test_slo_report_flags_missing_lineage_overdue_and_statusless_rows():
 
 
 def test_slo_alert_is_wired_into_the_resolve_job():
-    src = open("app.py", encoding="utf-8").read()
+    src = app_source()
     blk = src[src.index("shadow.slo_report()"):src.index("job_shadow_resolve slo_report")]
     assert "logger.error" in blk and "shadow_slo_alert_date" in blk and "send_alert" in blk
 

@@ -9,6 +9,7 @@ from datetime import datetime, timezone, timedelta
 import pytest
 
 import app as app_module
+import scheduled_jobs
 
 _TPE = timezone(timedelta(hours=8))
 
@@ -26,7 +27,7 @@ class _FakeStore:
 @pytest.fixture()
 def cap_notify(monkeypatch):
     sent = []
-    monkeypatch.setattr(app_module, "_notify_owner", lambda msg, level="info": sent.append((level, msg)))
+    monkeypatch.setattr(scheduled_jobs, "_notify_owner", lambda msg, level="info": sent.append((level, msg)))
     return sent
 
 

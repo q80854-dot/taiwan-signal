@@ -1,4 +1,5 @@
 """2026-12-04 財經觀察員 #6 #10 #13 #18 #20：標籤、單位與日期照實寫（只改顯示文字，不動分數與門檻）。"""
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import os
 import re
 
@@ -217,7 +218,7 @@ def test_firstlook_p2_wording_1204():
     assert "提醒價離目前股價" in HTML
     assert "TWSE T86、BFI82U、MI_MARGN" not in HTML
     assert "證交所 T86（僅上市）" not in HTML
-    src = open(os.path.join(os.path.dirname(__file__), "..", "app.py"), encoding="utf-8").read()
+    src = app_source()
     assert "MI_5MINS_HIST（加權指數每日開高低收）" not in src
 
 

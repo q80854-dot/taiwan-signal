@@ -3,6 +3,7 @@
 原本表滿時「整張清空」：只要湊滿上限個來源，所有人的限流計數（含正在被限流的攻擊者）都被歸零。
 改為只清已過期的鍵；清完仍滿就拒絕新來源，既有來源的限流不受影響。
 """
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import time
 from collections import deque
 
@@ -56,7 +57,7 @@ def test_admin_fail_table_is_bounded_and_keeps_no_empty_entries(monkeypatch):
 
 def test_shadow_export_has_owner_guard_in_depth():
     """匯出端點除了集中登入牆與後台驗證，再加站主專屬裝飾器（縱深防禦，與其他站主端點一致）。"""
-    src = open("app.py", encoding="utf-8").read()
+    src = app_source()
     i = src.index('@app.route("/api/admin/shadow/export.csv")')
     head = src[i:i + 160]
     assert "@members.owner_required" in head and "@admin_auth.admin_required" in head

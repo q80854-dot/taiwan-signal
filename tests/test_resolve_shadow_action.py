@@ -4,6 +4,7 @@
 因此「逾期卡住」的修正要等到下次掃描才生效。新增輕量動作：只用資料庫既有
 日K快取重跑結算（不對外連線、不改訊號決策），盤中亦可安全執行。
 """
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import os
 
 
@@ -13,7 +14,7 @@ def _src(name):
 
 
 def test_action_wired_and_reports_real_keys():
-    s = _src("app.py")
+    s = app_source()
     assert 'if action == "resolve_shadow":' in s
     assert "_sh.resolve_pending()" in s
     # 回報的計數必須是 resolve_pending 真的會回傳的鍵（不得報不存在的欄位）

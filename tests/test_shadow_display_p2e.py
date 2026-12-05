@@ -8,6 +8,7 @@
 
 前端：策略學習頁「影子策略」分組含不可比較說明、假設與結論狀態、不授權切換正式策略。
 """
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import os
 
 import strategies.store as sstore
@@ -87,8 +88,7 @@ def test_frontend_shadow_group_present():
 
 
 def test_backend_api_registered():
-    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.py")
-    a = open(p, encoding="utf-8").read()
+    a = app_source()
     assert '@app.route("/api/strategy/shadow")' in a
     assert "owner_required" in a[a.index('/api/strategy/shadow'):a.index('/api/strategy/shadow') + 300]
     assert "不授權切換正式策略" in a and "compare_caveat" in a

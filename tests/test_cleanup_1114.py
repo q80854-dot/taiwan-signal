@@ -1,4 +1,5 @@
 """2026-11-14 第一批清理（使用者同意；不改變任何正式訊號）的回歸測試。"""
+import scheduled_jobs
 import time
 import uuid
 from datetime import datetime
@@ -73,7 +74,7 @@ def test_offhours_skip(monkeypatch, when, skipped_second):
         @classmethod
         def now(cls, tz=None):
             return app_module.TZ_TAIPEI.localize(when) if hasattr(app_module.TZ_TAIPEI, "localize") else when.replace(tzinfo=tz)
-    monkeypatch.setattr(app_module, "datetime", _DT)
+    monkeypatch.setattr(scheduled_jobs, "datetime", _DT)     # _offhours_skip 在 scheduled_jobs（2026-12-05 拆分）
     app_module._OFFHOURS_LAST.clear()
     assert app_module._offhours_skip("k", 1800) is False          # 第一次一定跑
     assert app_module._offhours_skip("k", 1800) is skipped_second

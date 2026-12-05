@@ -1,8 +1,10 @@
 """2026-12-05 全系統稽核第 1 批：NEW-06（掃描中斷被當成完成）、SYS-10（入帳後、推播前被中斷就永遠不推）。"""
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import re
 from datetime import datetime, timedelta, timezone
 
 import app
+import scheduled_jobs
 import scanner as scanner_mod
 
 
@@ -89,14 +91,14 @@ def test_close_scan_done_falls_back_when_db_unreadable(monkeypatch):
     """資料庫暫時讀不到 ≠ 沒跑完：退回 last_scan_at 判斷，不誤報、不白白消耗補跑額度。"""
     import state_store
     monkeypatch.setattr(state_store, "store", _Store(read_error=True))
-    monkeypatch.setattr(app, "_last_scan_tpe_date", lambda: _today())
+    monkeypatch.setattr(scheduled_jobs, "_last_scan_tpe_date", lambda: _today())
     assert app._close_scan_done(_today()) is True
-    monkeypatch.setattr(app, "_last_scan_tpe_date", lambda: "2000-01-01")
+    monkeypatch.setattr(scheduled_jobs, "_last_scan_tpe_date", lambda: "2000-01-01")
     assert app._close_scan_done(_today()) is False
 
 
 def test_close_scan_done_reads_marker_only():
-    src = open(app.__file__, encoding="utf-8").read()
+    src = app_source()
     body = src[src.index("def job_scan_watchdog"):src.index("def job_pre_scan_restart")]
     assert "_close_scan_done(today)" in body and "_last_scan_tpe_date()" not in body
     boot = src[src.index("def job_scan_boot_catchup"):src.index("def job_scan_boot_catchup") + 1500]
@@ -254,7 +256,7 @@ def test_mark_before_persist_and_clear_after_push_in_both_paths():
 
 
 def test_boot_check_registered():
-    src = open(app.__file__, encoding="utf-8").read()
+    src = app_source()
     assert 'id="unpushed_boot_check"' in src and "def job_unpushed_boot_check" in src
 
 

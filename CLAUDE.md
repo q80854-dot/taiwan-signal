@@ -35,7 +35,8 @@ CI：`.github/workflows/tests.yml`，每次 push／PR 跑 pytest，綠燈才可�
 
 | 檔案 | 職責 |
 |---|---|
-| `app.py` | 路由、排程工作（`job_*`）、站主 API（`/api/admin/*`） |
+| `app.py` | 路由、站主 API（`/api/admin/*`）、排程接線 `setup_scheduler()`（哪個工作幾點跑） |
+| `scheduled_jobs.py` | 排程工作本體（`job_*`）、排程器物件、站主告警小工具（`_notify_owner`／`_alert_once`／`_job_failed`）。app.py 以同名重新匯出；本模組不可 import app。測試要替換工作裡呼叫的函式時 monkeypatch `scheduled_jobs`；測試讀程式原始碼用 `tests/_appsrc.py` 的 `app_source()` |
 | `templates/dashboard.html` | 全部前端（會員頁、站主「系統工具」頁 `page-diag`） |
 | `scanner.py`、`signal_engine.py`、`risk_manager.py` | 掃描、訊號、風控（Champion，受凍結保護） |
 | `data_fetcher.py`、`realtime.py`、`taifex.py`、`fundamentals.py`、`finmind*.py`、`official_pack.py` | 資料抓取（K 線、MIS 即時報價、期交所、財報、FinMind 與官方補位） |
