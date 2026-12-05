@@ -148,7 +148,7 @@ app.json = _SafeJSONProvider(app)
 from scheduled_jobs import (  # noqa: F401
     BackgroundScheduler, CronTrigger, EVENT_JOB_ERROR, EVENT_JOB_MISSED, pytz, TZ_TAIPEI, scheduler, SCHEDULER_OK,
     job_morning_brief, _REPORT_AI_RETRY_MIN, _REPORT_LABEL, _push_report_tg, _schedule_report_ai_retry,
-    _report_ai_retry, job_premarket_report, job_postmarket_report, job_report_boot_catchup, job_prune_ohlcv_hourly,
+    _report_ai_retry, _tw_market_closed_today, job_premarket_report, job_postmarket_report, job_report_boot_catchup, job_prune_ohlcv_hourly,
     job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, job_premarket_scan,
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
     job_consensus_fallback, job_intraday_check, _append_index_series, _take_snapshot, _MIS_LOW, _mis_low_check,
@@ -1983,9 +1983,9 @@ def api_strategy_shadow():
             champ["effective_at"] = (_rb() or {}).get("effective_at")
         except Exception:
             champ["effective_at"] = None
-        import time as _t
+        # 12/05 拆分後審查：主機是 UTC，原本 time.strftime 會顯示成早 8 小時；一律用臺北時間
         return jsonify({"ok": True, "champion": champ, "shadow": ov,
-                        "as_of": _t.strftime("%Y-%m-%d %H:%M:%S"),
+                        "as_of": datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d %H:%M:%S"),
                         "compare_caveat": "正式 Champion 與影子策略『不可直接比較』：Champion 是實際發出並線上運行的"
                         "策略；影子策略僅離線記錄假想單、未接線上。表中 avg_champion_r 是把各策略選股用 Champion "
                         "同一套出場規則結算的『共同量尺』淨 R，不是各策略自有出場的績效，也不等於 Champion 本身的"

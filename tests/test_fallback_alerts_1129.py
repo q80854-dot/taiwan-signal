@@ -131,6 +131,7 @@ def test_swallowed_job_error_alerts(monkeypatch):
     monkeypatch.setattr(scheduled_jobs, "_alert_once", lambda k, m, lvl="error", ttl_sec=1800: got.append((k, m)))
     import reports
     monkeypatch.setattr(reports, "build_report", lambda kind: (_ for _ in ()).throw(ValueError("boom")))
+    monkeypatch.setattr(__import__("scheduled_jobs"), "_tw_market_closed_today", lambda now=None: False)  # 12/05：固定為交易日
     app_module.job_premarket_report()
     assert got and got[0][0] == "joberr:job_premarket_report:ValueError"
 
