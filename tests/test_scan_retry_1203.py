@@ -185,3 +185,20 @@ def test_interrupt_notice_send_failure_keeps_marker(monkeypatch):
         assert store.claim_notice(f"push_interrupted:{_today()}:{_SLOT}", 60)   # 已撤銷，可再登記
     finally:
         _clear(store)
+
+
+
+def test_rerun_after_interrupt_already_notified_is_skipped(monkeypatch):
+    """Claude 審查 12/05：中斷今天已通知過、這次重跑又沒推 → 回 skipped（呼叫端列名私訊），不可回 dup 清標記。"""
+    from state_store import store
+    _clear(store)
+    eng, pushed, alerts = _push_env(monkeypatch)
+    store.set_meta(f"addon_sent_date:{_SLOT}", _today())
+    try:
+        assert eng._push_premarket([{"ticker": "ZZ01.TW", "name": "a"}],
+                                   {"scanned": 1, "duration_min": 1}, slot=_SLOT) == "dup"     # 第一次：私訊中斷
+        assert eng._push_premarket([{"ticker": "ZZ02.TW", "name": "b"}],
+                                   {"scanned": 1, "duration_min": 1}, slot=_SLOT) == "skipped"
+        assert len(alerts) == 1 and pushed == []
+    finally:
+        _clear(store)

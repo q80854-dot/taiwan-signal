@@ -189,6 +189,36 @@ def test_positions_open_query_failure_alone_is_503(monkeypatch):
     assert r.get_json() == {"error": "伺服器暫時無法處理，請稍後再試", "code": "positions_unreadable"}
 
 
+def test_positions_recent_query_failure_alone_is_503(monkeypatch):
+    """Claude 審查 12/05：只有最近訊號查詢失敗（未平倉正常）也要回 503。"""
+    import app as app_module
+    from state_store import store
+
+    def _recent(*a, strict=False, **k):
+        if strict:
+            raise RuntimeError("db down")
+        return []
+    monkeypatch.setattr(store, "get_recent_signals", _recent)
+    monkeypatch.setattr(store, "get_open_signals", lambda *a, **k: [])
+    app_module._POS_CACHE.update(at=0.0, data=None)
+    r = app_module.app.test_client().get("/api/positions")
+    assert r.status_code == 503 and app_module._POS_CACHE["data"] is None
+
+
+def test_recent_signals_strict_raises(monkeypatch, tmp_path):
+    import state_store as ss
+    st = ss.StateStore.__new__(ss.StateStore)
+
+    def _down(*a, **k):
+        raise RuntimeError("db down")
+    monkeypatch.setattr(ss.StateStore, "_conn", _down)
+    monkeypatch.setattr(ss.StateStore, "_read_failed", lambda self: None, raising=False)
+    assert st.get_recent_signals() == []
+    import pytest
+    with pytest.raises(RuntimeError):
+        st.get_recent_signals(strict=True)
+
+
 def test_protect_drops_unknown_5xx_codes():
     import json
     import protect
@@ -214,6 +244,8 @@ def test_positions_frontend_treats_non_ok_as_failure():
     fr = src[src.index("async function fetchRisk"):]
     assert "if(!r.ok)throw" in fr[:500]
     assert "L.pos?'目前沒有追蹤中的部位':'持倉資料暫時讀不到'" in src
+    assert ("fetch('/api/positions').then(r=>{if(!r.ok)throw new Error(r.status);return r.json();})"
+            ".then(d=>setEl('pos-count-badge'") in src
 
 
 def test_positions_warm_only_in_market_hours(monkeypatch):
