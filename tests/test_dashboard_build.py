@@ -158,6 +158,11 @@ def test_parts_validator_rejects_bad_layout(tmp_path, monkeypatch):
         bd.part_names()
         with pytest.raises(bd.PartsError):
             bd.build()
+    # <script> 之後多留空白行（含縮排）仍是合法分段（Codex 12/05 第7輪）
+    for k, body in enumerate(("<div>\n<script>\n\n", "<div>\n  <script>\n   \n")):
+        (tmp_path / f"w{k}").mkdir()
+        _parts(tmp_path / f"w{k}", monkeypatch, {**_OK, "20-body.html": body})
+        assert _main_script_parsed(bd.build()).strip() == bd.main_script().strip()
     # 90 關閉主程式後可以接 91～99 的 .html 結尾段
     (tmp_path / "tail").mkdir()
     _parts(tmp_path / "tail", monkeypatch, {**_OK, "91-extra.html": "<p>x</p>\n"})

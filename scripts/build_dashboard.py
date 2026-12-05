@@ -113,8 +113,9 @@ def _check_script_position(pre: str) -> None:
                 self.open[tag] -= 1
     p = _P()
     p.feed(pre)
-    line = pre.count("\n")                         # pre 以「<script>\n」結尾：主程式標籤在倒數那一行
-    col = pre.rstrip("\n").rsplit("\n", 1)[-1].rindex("<script>")
+    head = pre.rstrip()                             # 主程式標籤之後可能還有空白行（已確認去掉空白後以 <script> 結尾）
+    line = head.count("\n") + 1                    # 解析器的行號從 1 起算、欄位從 0 起算
+    col = len(head) - (head.rfind("\n") + 1) - len("<script>")
     if not p.last or p.last[0] != (line, col):
         raise PartsError("主程式的 <script> 沒有被解析成標籤（可能落在沒關閉的 HTML 註解裡），瀏覽器不會執行主程式")
     if p.last[1]:
