@@ -162,11 +162,14 @@ function v5Chart(){
   try{if(per==='d'){
     const hist=(_v5.d&&_v5.d.signal_history)||[];
     const di={};bars.forEach((x,i)=>{di[x.d]=i;});
+    /* 12/06 前端檢查：訊號根據的收盤日（盤前訊號＝前一日）若是週末或假日，取該日以前最後一根日 K（例如週一盤前訊號→上週五），
+       原本直接找日曆前一天（週日）找不到 K 棒，週一的訊號就不畫 */
+    const x8RefBar=s=>{const d=x8RefDate(s);if(!d)return null;if(di[d]!=null)return di[d];let k=null;for(let i=0;i<bars.length&&bars[i].d<=d;i++)k=i;return k;};
     const RES={tp1:'達目標 1',tp2:'達目標 2',tp3:'達目標 3',sl:'停損',expired:'到期出場',unfilled:'未成交'};
     const evs=[];
     hist.forEach(h=>{
-      const d0=x8RefDate(h.generated_at);
-      if(di[d0]!=null)evs.push({i:di[d0],kind:'sig',h});
+      const i0=x8RefBar(h.generated_at);
+      if(i0!=null)evs.push({i:i0,kind:'sig',h});
       const d1=String(h.exit_date||'').slice(0,10);
       if(di[d1]!=null&&h.result&&h.result!=='pending')evs.push({i:di[d1],kind:'exit',h});
     });
@@ -175,7 +178,7 @@ function v5Chart(){
       const b=bars[e.i],x=cx(e.i),buy=e.h.direction==='buy';
       if(e.kind==='sig'){
         const yy=buy?Math.min(306,y(b.l)+10):Math.max(18,y(b.h)-10);
-        const tip=v5E(`${buy?'做多':'做空'}訊號 ${x8RefDate(e.h.generated_at)} · 評分 ${e.h.score??'—'} · 價格 ${v5F(e.h.current_price)}＝訊號日收盤（來源：系統訊號紀錄）`);
+        const tip=v5E(`${buy?'做多':'做空'}訊號 ${b.d} · 評分 ${e.h.score??'—'} · 價格 ${v5F(e.h.current_price)}＝訊號日收盤（來源：系統訊號紀錄）`);
         return `<path d="M${(x-4.5).toFixed(1)} ${(buy?yy+7:yy-7).toFixed(1)}H${(x+4.5).toFixed(1)}L${x.toFixed(1)} ${yy.toFixed(1)}Z" style="fill:${buy?'var(--chart-up)':'var(--chart-down)'}"><title>${tip}</title></path>`;
       }
       const yy=Math.max(18,y(b.h)-10);

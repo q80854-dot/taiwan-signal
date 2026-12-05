@@ -122,10 +122,13 @@ def snapshot(now=None, fetch=None) -> dict:
         with store._conn() as conn:
             conn.execute(f"INSERT INTO research_snapshots ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
                          tuple(rec.get(c) for c in cols))
-    try:
-        store.set_meta("research_snapshot_date", day)
-    except Exception:
-        pass
+    # 12/06 系統檢查：所有來源都失敗（多為網路或資料庫整體出問題）就不寫「今天已完成」，讓重啟後的補做
+    # （18:40 之後）再抓一次；只有個別來源失敗（例如某個官方頁長期回 HTML 擋爬）仍算完成，避免每次重啟都重抓。
+    if out["errors"] < len(SOURCES):
+        try:
+            store.set_meta("research_snapshot_date", day)
+        except Exception:
+            pass
     return out
 
 

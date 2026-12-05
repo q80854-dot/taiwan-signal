@@ -105,6 +105,28 @@ def resolve_signal_recipients() -> List[Dict]:
 
 
 # ───────── 單次傳輸（不重試、不去重；分類結果）─────────
+def _never_connected(e) -> bool:
+    """依底層例外型別判斷「連線根本沒建立」（DNS 解析失敗、連線被拒），不靠錯誤字串（12/06 Codex 審查）。
+    requests 的 ConnectionError 包著 urllib3 的 MaxRetryError，其 reason 才是真正的原因。"""
+    try:
+        from urllib3.exceptions import MaxRetryError, NewConnectionError    # NameResolutionError 是其子類別
+    except Exception:
+        return False
+    seen, stack = set(), [e]
+    while stack:
+        x = stack.pop()
+        if x is None or id(x) in seen:
+            continue
+        seen.add(id(x))
+        if isinstance(x, (NewConnectionError, ConnectionRefusedError)):
+            return True
+        if isinstance(x, MaxRetryError):
+            stack.append(x.reason)
+        stack.extend(a for a in getattr(x, "args", ()) if isinstance(a, BaseException))
+        stack.append(getattr(x, "__cause__", None))
+    return False
+
+
 def send_once(chat_id: str, text: str, parse_mode: str = "HTML") -> Dict:
     import requests
     import telegram_bot as tb
@@ -119,7 +141,13 @@ def send_once(chat_id: str, text: str, parse_mode: str = "HTML") -> Dict:
         return {"result": "retryable", "error": "connect_timeout"}          # 連線沒建立＝確定沒送出
     except requests.exceptions.SSLError as e:
         return {"result": "retryable", "error": f"ssl:{type(e).__name__}"}
-    except (requests.exceptions.ReadTimeout, requests.exceptions.ConnectionError) as e:
+    except requests.exceptions.ConnectionError as e:
+        # 12/06 系統檢查：DNS 解析失敗、連線被拒＝連線根本沒建立，確定沒送出，可安全重試；
+        # 其餘連線錯誤（中途斷線等）可能已送出，維持 unknown 不自動重送。
+        if not isinstance(e, requests.exceptions.ReadTimeout) and _never_connected(e):
+            return {"result": "retryable", "error": "connect_failed"}
+        return {"result": "unknown", "error": type(e).__name__}             # 可能已送出
+    except requests.exceptions.ReadTimeout as e:
         return {"result": "unknown", "error": type(e).__name__}             # 可能已送出
     except Exception as e:
         return {"result": "unknown", "error": type(e).__name__}
@@ -222,8 +250,11 @@ def deliver(occurrence_key: str, message_kind: str, subject_key: str, text: str,
                 break
             res = sender(rc["recipient_key"], body_for(text, rc, text_for), parse_mode)
             _finish(key, tok, res)
-            if res["result"] == "retryable" and res.get("retry_after"):
-                time.sleep(res["retry_after"])
+            # 只對「確定沒送出」的情況立即重試；SSL 錯誤可能發生在請求已送出之後（讀回應時 TLS 中斷），不立即重送
+            if res["result"] == "retryable" and _ < MAX_429_RETRIES and (
+                    res.get("retry_after") or res.get("error") in ("connect_timeout", "connect_failed")):
+                # 429 依對方指定秒數；連線沒建立（確定沒送出）則退避 1、2、4 秒後再試（12/06 系統檢查：原本只重試 429）
+                time.sleep(res.get("retry_after") or (2 ** _))
                 continue
             break
         results[rc["recipient_key"]] = status_of(key)

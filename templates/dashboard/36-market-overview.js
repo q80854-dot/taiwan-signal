@@ -23,8 +23,9 @@ function renderMoSourceNote(ds){
   el.innerHTML=`${tdateHtml}${mismatchHtml}<details class="src-note"><summary>資料來源與更新說明</summary>行情／產業分類來源：${safe(qs.quote_source)}；${safe(qs.sector_source)}${fetchedTxt?'　清單更新時間：'+fetchedTxt+'（每日收盤後刷新一次，非即時盤中）':''}　本頁統計涵蓋全部上市＋上櫃股票，不受每日訊號掃描的200張成交量門檻限制${qs.sector_data_ok===false?'　<span style="color:var(--warn)">⚠ 本次產業分類資料抓取失敗，「產業」欄位暫時一律顯示「其他」</span>':''}</details>`;
 }
 var _liveStripT=null;
-const _fmtN=(n,d=0)=>Number(n).toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d});
-const _sg=(n,d=0)=>(n>0?'+':'')+_fmtN(n,d);
+// 12/06 系統檢查：缺值（null／undefined／非數字）顯示「—」，不再被 Number(null) 變成 0
+const _fmtN=(n,d=0)=>(n==null||n===''||!isFinite(Number(n)))?'—':Number(n).toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d});
+const _sg=(n,d=0)=>(n==null||n===''||!isFinite(Number(n)))?'—':(n>0?'+':'')+_fmtN(n,d);
 const _col=n=>n>0?'var(--up)':n<0?'var(--down)':'var(--t3)';
 function _mins(t){const m=/^(\d{1,2}):(\d{2})/.exec(t||'');return m?(+m[1])*60+(+m[2]):null;}
 /* 當日走勢：x 軸固定 09:00–13:30，隨盤中逐步畫滿；虛線＝昨收 */
@@ -72,7 +73,7 @@ async function fetchLiveStrip(){
   try{
     const [d,sr]=await Promise.all([
       fetch('/api/intraday/overview',{cache:'no-store'}).then(r=>r.json()),
-      fetch('/api/intraday/series',{cache:'no-store'}).then(r=>r.json()).catch(()=>({}))]);
+      fetch('/api/intraday/series',{cache:'no-store'}).then(r=>r.ok?r.json():{_err:true}).catch(()=>({_err:true}))]);
     if(!d.ok||!d.indices||!Object.keys(d.indices).length){el.hidden=true;const w0=document.getElementById('ov-live-wrap');if(w0)w0.hidden=true;return;}
     const ser=(sr&&sr.series)||{};
     const st=d.market_open?(d.fresh?['live','盤中即時']:['late','資料延遲']):(d.final?['closed','今日收盤・最終']:['closed','休市']);
@@ -80,10 +81,10 @@ async function fetchLiveStrip(){
       const up=x.change>=0,c=up?'var(--up)':'var(--down)';
       const pts=ser[k]||[];
       const chart=sparkSvg(pts,x.prev_close,up)||'';
-      const note=pts.length<2?`<span class="spark-note">${d.market_open?'走勢圖開始累積中':'當日走勢圖從下個盤中起累積'}</span>`:'';
+      const note=pts.length<2?`<span class="spark-note">${sr&&sr._err?'走勢圖暫時讀不到':d.market_open?'走勢圖開始累積中':'當日走勢圖從下個盤中起累積'}</span>`:'';
       return `<div class="tile"><div class="tn">${safe(x.name)}</div>
         <div class="tv num">${_fmtN(x.price,2)}</div>
-        <div class="tc num" style="color:${c}">${up?'▲':'▼'} ${_fmtN(Math.abs(x.change),2)}　${_sg(x.change_pct,2)}%</div>
+        <div class="tc num" style="color:${x.change==null?'var(--t3)':c}">${x.change==null?'—':`${up?'▲':'▼'} ${_fmtN(Math.abs(x.change),2)}`}　${_sg(x.change_pct,2)}%</div>
         <div class="tsp">${chart}${note}</div>
         <div class="tm num">${x.date&&x.date!==todayISO()?x.date+' ':''}${x.time||''}</div></div>`;}).join('');
     const b=d.breadth||{};let br='';

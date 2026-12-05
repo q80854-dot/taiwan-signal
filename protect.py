@@ -207,6 +207,25 @@ _SENSITIVE = re.compile(
     re.IGNORECASE)
 _SAFE_ERR = "系統暫時無法取得資料，請稍後再試"
 
+# 2026-12-06 系統檢查：站主通知中心的系統警報常夾帶原始錯誤（例如資料庫斷線訊息），整段被上面的攔截換成
+# 固定訊息後，站主就看不到是哪個工作出事。mask_internal 只截掉原始錯誤那一段，前面的說明照常保留。
+
+
+def mask_internal(text):
+    """保留第一個內部細節片段之前的說明（例如「盤後報告產生失敗：」），其後整段原始錯誤換成「〔內部細節已隱藏〕」。
+    原始錯誤常在敏感字樣之後才帶出內網 IP、連接埠、資料庫帳號（12/06 Codex 審查），所以不逐段遮、整段截掉。
+    回傳的字串保證不再命中 _SENSITIVE。非字串原樣回傳。"""
+    if not isinstance(text, str):
+        return text
+    m = _SENSITIVE.search(text)
+    if not m:
+        return text
+    head = text[:m.start()]
+    # 敏感字樣前面緊貼的例外類別名（如「psycopg2.」「OperationalError: 」）一起去掉
+    head = re.sub(r"(?:[A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception)|psycopg2[A-Za-z0-9_.]*)[:\s]*$", "", head)
+    out = (head.rstrip() + " 〔內部細節已隱藏〕").strip()
+    return out if not _SENSITIVE.search(out) else "〔內部細節已隱藏〕"
+
 
 def _redact(o):
     """遞迴把夾帶內部細節的字串值換成固定訊息，其餘原樣保留。"""
@@ -245,7 +264,7 @@ def _scrub_internal(resp):
 
 _KEEP_5XX_BODY = ("/api/public/heartbeat",)
 # 5xx 只保留這些固定的狀態代碼（不含例外內容），讓前端分辨「讀不到」與其他錯誤（2026-12-05 Codex 審查）
-_SAFE_5XX_CODES = frozenset({"positions_unreadable"})
+_SAFE_5XX_CODES = frozenset({"positions_unreadable", "report_save_failed"})
 # 個人資料端點（自選股、本人公告、通知中心）：日誌只記路徑與狀態碼，不記回應內容（2026-12-03 自選股隱私）
 _PRIVATE_PREFIXES = ("/api/my/", "/api/news/watch", "/api/watchlist", "/api/events", "/api/admin/members")
 

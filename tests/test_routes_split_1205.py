@@ -13,6 +13,16 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics")
+# 拆分之後才新增的路由（明確列出，其餘必須與拆分前快照完全相同）
+ADDED_AFTER_SPLIT = [
+    ["/apple-touch-icon-precomposed.png", ["GET", "HEAD", "OPTIONS"], "apple_touch_icon"],   # 12/06 iOS 主畫面圖示
+    ["/apple-touch-icon.png", ["GET", "HEAD", "OPTIONS"], "apple_touch_icon"],
+]
+
+
+def _want_routes():
+    with open(os.path.join(ROOT, "tests", "fixtures", "route_table_pre_split3.json"), encoding="utf-8") as f:
+        return sorted(json.load(f) + ADDED_AFTER_SPLIT)
 
 
 def test_route_table_identical_to_pre_split_snapshot(tmp_path):
@@ -31,9 +41,7 @@ def test_route_table_identical_to_pre_split_snapshot(tmp_path):
     line = [x for x in r.stdout.splitlines() if x.startswith("OK ")]
     assert line, r.stderr[-2000:]
     got = json.loads(line[0][3:])
-    with open(os.path.join(ROOT, "tests", "fixtures", "route_table_pre_split3.json"), encoding="utf-8") as f:
-        want = json.load(f)
-    assert got == want
+    assert got == _want_routes()
 
 
 def test_moved_views_are_route_module_functions():
@@ -110,7 +118,7 @@ def test_importing_route_module_first_is_refused_cleanly(tmp_path):
                "print('OK', first, len(list(app.app.url_map.iter_rules())))")
     first, n = out.split()
     assert first == "refused"
-    assert int(n) == len(json.load(open(os.path.join(ROOT, "tests", "fixtures", "route_table_pre_split3.json"))))
+    assert int(n) == len(_want_routes())
 
 
 def test_reload_app_keeps_moved_routes(tmp_path):
@@ -121,7 +129,7 @@ def test_reload_app_keeps_moved_routes(tmp_path):
                "'diagnostics' in app.app.view_functions, len(list(app.app.url_map.iter_rules())))")
     new_app, has_admin, has_diag, n = out.split()
     assert new_app == "True" and has_admin == "True" and has_diag == "True"
-    assert int(n) == len(json.load(open(os.path.join(ROOT, "tests", "fixtures", "route_table_pre_split3.json"))))
+    assert int(n) == len(_want_routes())
 
 
 def test_shadow_as_of_and_export_names_use_taipei_time():

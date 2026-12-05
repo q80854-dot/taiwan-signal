@@ -163,10 +163,13 @@ function b7Draw(){
 
 // ---------- 每日報告 ----------
 async function r7Load(){
+  const seq=_x7.r7seq=(_x7.r7seq||0)+1;   // 快速切換盤前／盤後時，只採用最後一次請求的結果
   const q=`/api/report/${_x7.rk}?with_dates=1${_x7.rd?'&date='+_x7.rd:''}`;
   let rep=null,st=0;try{const r=await fetch(q,{cache:'no-store'});st=r.status;rep=await r.json();}catch(e){}
+  if(seq!==_x7.r7seq)return;
   _x7.rep={st,rep};
   const [s,inf,rk,tx,ec,hist,pos,cal,brd,to]=await Promise.all([x6Get('/api/state',30e3),x6Get('/api/market/inst-flow'),x6Get('/api/market/rankings'),x6Get('/api/taifex'),x6Get('/api/econ-calendar',600e3),x6Get('/api/index/history?months=14',600e3),x6Get('/api/positions',60e3),x6Get('/api/calendar',600e3),x6Get('/api/market/breadth',120e3),x6Get('/api/market/turnover',600e3)]);
+  if(seq!==_x7.r7seq)return;
   if(!_x7.c)_x7.c={ec,cal,s,wl:new Set()};
   _x7.rl={s,inf,rk,tx,ec,hist,pos,cal,brd,to};r7Draw();
 }
@@ -193,7 +196,7 @@ function r7Draw(){
   const {st,rep}=_x7.rep||{},R=rep&&rep.report,dates=(rep&&rep.dates)||[],L=_x7.rl||{},today=x7Today();
   const cur=R?R.date:(_x7.rd||today);
   bar.innerHTML=`<div class="o-tabs">${[['premarket','盤前報告'],['postmarket','盤後報告']].map(([k,n])=>`<button class="tab${k===_x7.rk?' on':''}" onclick="r7Kind('${k}')">${n}</button>`).join('')}</div>
-    <div class="r7-dts">${dates.slice(0,6).reverse().map(d=>`<button class="r7-dt${d.date===cur?' on':''}" onclick="r7Date('${d.date}')">${+d.date.slice(8)}<small>週${x7Wk(d.date)}</small></button>`).join('')}</div><span style="flex:1"></span>${R?`<span class="o-mt">${v5E((R.generated_at||'').slice(11,16))} 產出 · ${R.narrative_source==='ai'?'AI 撰寫':'規則產生'}</span>`:''}<button class="btn own-only" onclick="rpRebuild()">立即重新產生</button>`;
+    <div class="r7-dts">${dates.slice(0,6).reverse().map(d=>`<button class="r7-dt${d.date===cur?' on':''}" onclick="r7Date('${d.date}')">${+d.date.slice(8)}<small>週${x7Wk(d.date)}</small></button>`).join('')}</div><span style="flex:1"></span>${R?`<span class="o-mt">${v5E((R.generated_at||'').slice(11,16))} 產出 · ${R.narrative_source==='ai'?'AI 撰寫':'規則產生'}</span>`:''}<button class="btn own-only" onclick="rpRebuild('${_x7.rk==='premarket'?'premarket':'postmarket'}')">立即重新產生</button>`;
   if(!R){   // 外行人首測 #30：標題講清楚是哪一天哪一份，內文說何時產生，並給「看最近一份」的出路
     const kn=_x7.rk==='premarket'?'盤前':'盤後',lt=dates.find(d=>d.date!==cur);
     const ttl=st===503?'每日報告需要登入':`${String(cur).slice(5).replace('-','/')} ${cur<today?'沒有'+kn+'報告':'的'+kn+'報告還沒有產生'}`;
@@ -427,6 +430,7 @@ function m6Draw(){
   if(pts.length>=5){const vs=pts.map(p=>p.v),lo=Math.min(...vs,+pv||Infinity),hi=Math.max(...vs,+pv||-Infinity),rg=(hi-lo)||1,Wd=760,y=v=>(10+(1-(v-lo)/rg)*210).toFixed(1),x=i=>(i*Wd/(pts.length-1)).toFixed(1);
     const ln=pts.map((p,i)=>(i?'L':'M')+x(i)+','+y(p.v)).join(' '),py=pv?y(+pv):null,up=vs[vs.length-1]>=(+pv||vs[0]);
     intra=`<svg viewBox="0 0 ${Wd} 240" preserveAspectRatio="none" style="display:block;width:100%;height:260px" role="img" aria-label="加權指數今日分時走勢"><path d="M0 10H${Wd} M0 80H${Wd} M0 150H${Wd} M0 220H${Wd}" stroke="var(--line)" vector-effect="non-scaling-stroke"/>${py?`<path d="M0 ${py}H${Wd}" stroke="var(--t3)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/><path d="${ln} L${Wd},${py} L0,${py} Z" fill="${up?'rgba(229,72,77,.08)':'rgba(24,169,87,.08)'}"/>`:''}<path d="${ln}" fill="none" stroke="var(--o-${up?'cu':'cd'})" stroke-width="1.8" vector-effect="non-scaling-stroke"/></svg>`;}
+  else if(!ser)intra=`<div class="o-empty" style="min-height:240px"><b>今日分時暫時讀不到</b><p>分時資料讀取失敗（不是沒有成交），稍後重新整理會再試一次。</p></div>`;   /* 12/06：讀取失敗不說成「尚未累積」 */
   else intra=`<div class="o-empty" style="min-height:240px"><b>今日分時尚未累積</b><p>盤中每 5 分鐘記錄一次加權指數，開盤後這裡會畫出當日走勢；收盤後保留當日資料。</p></div>`;
   const amp=prev.c&&last.h?((last.h-last.l)/prev.c*100):null;
   const intraC=v5Card('o-c8','加權指數 · 今日分時',`${mk==='OTC'?'上市大盤（不隨上方市場切換） · ':''}09:00 – 13:30${pv?' · 虛線為昨收 '+v5F(+pv):''}`,`${intra}<div class="o-inset" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:12px" class="x6-6"><div class="o-stat">開盤<b>${v5F(last.o)}</b></div><div class="o-stat">最高<b class="up">${v5F(last.h)}</b></div><div class="o-stat">最低<b class="down">${v5F(last.l)}</b></div><div class="o-stat">收盤<b class="${v5C(last.c-prev.c)}">${v5F(last.c)}</b></div><div class="o-stat">振幅<b>${amp!=null?v5FP(amp,2):'—'}</b></div><div class="o-stat">漲跌點<b class="${v5C(last.c-prev.c)}">${prev.c?v5S(last.c-prev.c,2):'—'}</b></div></div><div class="o-lbl" style="margin-top:8px">開高低收為 ${v5E(x6Md(last.d))} 證交所日線</div>`);

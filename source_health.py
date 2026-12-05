@@ -9,6 +9,7 @@
 只存在記憶體（每個主機保留最近 N 次），是即時營運面板，不寫資料庫。
 """
 import logging
+import re
 import threading
 import time
 from collections import deque
@@ -119,6 +120,20 @@ def _ago(sec):
     return f"{sec // 60} 分鐘前" if sec >= 60 else f"{sec} 秒前"
 
 
+_SECRET_Q = re.compile(r"((?:api_?key|access_?token|token|key)=)[^&\s'\"]+", re.IGNORECASE)
+_BOT_TOK = re.compile(r"/bot\d+:[A-Za-z0-9_-]+")
+_URL_IN_ERR = re.compile(r"(url: )\S+|(https?://[^/\s'\"]+)[^\s'\"]*")
+
+
+def scrub_error(err) -> str:
+    """2026-12-06 系統檢查：requests 的連線錯誤字串帶完整網址——FRED／FMP 金鑰在查詢字串、
+    Telegram 金鑰在路徑、MIS／富果網址含股票代號。記錄前把網址路徑與查詢字串去掉，只留主機。"""
+    s = str(err or "")
+    s = _BOT_TOK.sub("/bot<略>", _SECRET_Q.sub(r"\1<略>", s))
+    s = _URL_IN_ERR.sub(lambda m: (m.group(1) + "<略>") if m.group(1) else m.group(2), s)
+    return re.sub(r"\?[^\s'\"]+", "?<略>", s)                  # 其餘殘留的查詢字串（例如不帶 https:// 的網址）
+
+
 def brief_error(err) -> str:
     """通知用的簡短錯誤原因（2026-12-03）：原始例外字串含主機與連線細節，會被站上的內部細節外洩攔截擋下，
     也不好讀；通知只寫原因類別，原始字串留在站主診斷頁。"""
@@ -208,7 +223,7 @@ def record(url, ok, ms, code=None, err=None):
         elif limited:
             h["last_err"] = f"額度/頻率達上限（HTTP {code}），已改用快取降級，非連線中斷"
         else:
-            h["last_err"] = (str(err)[:160] if err else (f"HTTP {code}" if code else "連線失敗"))
+            h["last_err"] = (scrub_error(err)[:160] if err else (f"HTTP {code}" if code else "連線失敗"))
             _new_incident(h, now)
 
 

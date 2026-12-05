@@ -1221,6 +1221,19 @@ class StateStore:
 
     _notice_ready = False
 
+    def prune_notice_log(self, max_age_days: int = 40) -> int:
+        """2026-12-06 系統檢查：notice_log 只在同一個 key 再被認領時才刪舊列，帶日期或內容雜湊的 key 永遠不會再出現，
+        表會無限成長。最長的去重期間是 30 天（alert:unresolvable），這裡清掉 40 天以前的列。回傳刪除筆數。"""
+        import time as _t
+        try:
+            with self._conn() as conn:
+                conn.execute("CREATE TABLE IF NOT EXISTS notice_log (k TEXT PRIMARY KEY, ts BIGINT)")
+                cur = conn.execute("DELETE FROM notice_log WHERE ts<?", (int(_t.time()) - max_age_days * 86400,))
+                return int(cur.rowcount or 0)
+        except Exception as e:
+            logger.warning(f"prune_notice_log: {e}")
+            return 0
+
     def claim_notice(self, key: str, ttl_sec: int = 600) -> bool:
         """跨實例去重：ttl_sec 秒內同一個 key 只有第一個呼叫者回傳 True（可以發送）。
         部署時 Render 會讓新舊實例短暫並存，排程各觸發一次，靠共用資料庫擋掉重複推播。

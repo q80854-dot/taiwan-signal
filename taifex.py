@@ -69,9 +69,11 @@ def _get(path: str, tries: int = 3):
                 return r.json()
             except ValueError:
                 text = _decode(r.content)
-                if text.count("\n") <= 1 and "," in text[:200]:
+                # 依非空白列數判斷（12/06 Codex 審查：標題＋一筆資料且結尾沒有換行時，原本只數到一個換行而誤判為無資料）
+                nlines = sum(1 for ln in text.splitlines() if ln.strip())
+                if nlines <= 1 and "," in text[:200]:
                     raise NoData(f"尚無資料（只有 CSV 標題列：{text[:30]!r}…，多為假日或尚未公布）")
-                if "," in text[:200] and text.count("\n") >= 2 and not text.lstrip().startswith("<"):
+                if "," in text[:200] and nlines >= 2 and not text.lstrip().startswith("<"):
                     # ★ 2026-12-02：期交所 OpenAPI 同一網址有時回 JSON、有時回中文標題 CSV（正式站 12/02 整天收到 CSV，
                     # 期貨三大法人因此每次解析失敗）。改為兩種格式都接受，交給各自的解析器。
                     return CsvText(text)
@@ -146,6 +148,65 @@ def parse_large(rows: List[Dict]) -> Optional[Dict]:
             return {"top5_net": b5 - s5, "top10_net": b10 - s10, "market_oi": oi,
                     "top10_net_pct": round((b10 - s10) / oi * 100, 1), "date": _iso(r.get("Date"))}
     return None
+
+
+# ★ 2026-12-06 系統檢查：OpenAPI 回 CSV 時，標題列是官方 swagger 的中文欄位說明（期貨那份已實測如此）。
+# 選擇權、Put/Call 比、大額交易人原本一遇到 CSV 就整筆略過（正式站日誌：大額交易人因此缺資料），
+# 改為依 swagger 說明把中文標題對回 JSON 欄位名，再交給同一個 JSON 解析器。對不上就明確報錯、不以空值冒充。
+_CSV_FIELDS = {
+    "options": {"日期": "Date", "商品名稱": "ContractCode", "買賣權別": "CallPut", "身份別": "Item",
+                "買方未平倉口數": "OpenInterest(Long)", "賣方未平倉口數": "OpenInterest(Short)",
+                "未平倉口數買賣淨額": "OpenInterest(Net)"},
+    "pcr": {"日期": "Date", "賣權成交量": "PutVolume", "買權成交量": "CallVolume",
+            "買賣權成交量比率%": "PutCallVolumeRatio%", "賣權未平倉量": "PutOI", "買權未平倉量": "CallOI",
+            "買賣權未平倉量比率%": "PutCallOIRatio%"},
+    "large": {"日期": "Date", "契約": "Contract", "商品名稱(契約名稱)": "ContractName",
+              "到期月份(週別)": "SettlementMonth", "交易人類別": "TypeOfTraders",
+              "前五大交易人買方": "Top5Buy", "前五大交易人賣方": "Top5Sell", "前十大交易人買方": "Top10Buy",
+              "前十大交易人賣方": "Top10Sell", "全市場未沖銷部位數": "OIOfMarket"},
+}
+_CSV_NEED = {"options": ("Date", "ContractCode", "CallPut", "Item", "OpenInterest(Net)"),
+             "pcr": ("Date", "PutCallOIRatio%"),
+             "large": ("Date", "Contract", "SettlementMonth", "TypeOfTraders", "Top5Buy", "Top5Sell",
+                       "Top10Buy", "Top10Sell", "OIOfMarket")}
+
+
+def _hnorm(h: str) -> str:
+    return h.strip().replace("（", "(").replace("）", ")").replace(" ", "")
+
+
+def csv_rows(text: str, key: str) -> List[Dict]:
+    """OpenAPI 的中文標題 CSV → 與 JSON 同欄位名的 dict 列（日期去掉分隔符成 YYYYMMDD；買權/賣權對成 CALL/PUT）。"""
+    import csv, io
+    rows = list(csv.reader(io.StringIO(text.lstrip("\ufeff"))))
+    if not rows:
+        raise NoData("CSV 沒有內容")
+    fmap = {_hnorm(k): v for k, v in _CSV_FIELDS[key].items()}
+    keys = [fmap.get(_hnorm(h)) for h in rows[0]]
+    miss = [k for k in _CSV_NEED[key] if k not in keys]
+    if miss:
+        raise RuntimeError(f"CSV 欄位無法辨識（{key} 缺 {miss}；標題：{[h.strip() for h in rows[0]][:10]}）")
+    out, bad = [], 0
+    for r in rows[1:]:
+        if not any(c.strip() for c in r):
+            continue
+        d = {k: c.strip() for k, c in zip(keys, r) if k}
+        d["Date"] = d.get("Date", "").replace("/", "").replace("-", "")
+        # 日期不是 8 位數字、或必要欄位空白的列不採用（不讓錯列被當成有效資料）
+        if not (len(d["Date"]) == 8 and d["Date"].isdigit()) or any(not d.get(k) for k in _CSV_NEED[key]):
+            bad += 1
+            continue
+        if key == "options":
+            cp = d.get("CallPut", "")
+            d["CallPut"] = "CALL" if "買" in cp else "PUT" if "賣" in cp else cp
+            if "外資" in d.get("Item", ""):
+                d["Item"] = "外資及陸資"
+        out.append(d)
+    if bad and not out:
+        raise RuntimeError(f"CSV {key} 共 {bad} 列，日期或必要欄位都不完整，本次略過")
+    if bad:
+        logger.info(f"taifex csv {key}: 略過 {bad} 列日期或必要欄位不完整的資料")
+    return out
 
 
 WEB = "https://www.taifex.com.tw/cht/3/futContractsDateDown"
@@ -237,10 +298,19 @@ def fetch_taifex() -> Dict:
         try:
             raw = _get(path)
             if isinstance(raw, CsvText):
-                if key != "futures":
-                    raise RuntimeError(f"OpenAPI 回 CSV 格式（{key} 尚未支援 CSV 解析，本次略過、不以舊值冒充）")
-                out[key] = parse_futures_csv(raw)
-                out["futures_source"] = "期交所 OpenAPI（CSV 格式）"
+                if key == "futures":
+                    out[key] = parse_futures_csv(raw)
+                    out["futures_source"] = "期交所 OpenAPI（CSV 格式）"
+                    continue
+                rows = csv_rows(raw, key)
+                got = fn(rows)
+                if not got:
+                    sample = rows[0] if rows else {}
+                    raise RuntimeError(f"OpenAPI 回 CSV 格式，{key} 內容對不上預期（{len(rows)} 列，首列：{str(sample)[:160]}），本次略過、不以舊值冒充")
+                out[key] = got
+                if key == "options":
+                    out["options_date"] = options_date(rows)
+                out[f"{key}_source"] = "期交所 OpenAPI（CSV 格式）"
             else:
                 out[key] = fn(raw)
                 if key == "options":

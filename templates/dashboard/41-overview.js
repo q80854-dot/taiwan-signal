@@ -1,9 +1,10 @@
 // ===== v3 總覽頁（2026-10-23）：加權指數走勢圖（TWSE 官方每日收盤）＋焦點卡＋自選股＋快速前往＋最新訊號卡 =====
 let _v3Hist=null,_v3HistT=0,_v3Rng=12,_v3Brd=null,_v3BrdT=0,_v3State=null;
-const v3Fmt=(v,d=2)=>{const n=Number(v);return isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';};
-const v3Sgn=(v,d=2)=>{const n=Number(v);if(!isFinite(n))return '—';return (n>0?'+':n<0?'−':'')+v3Fmt(Math.abs(n),d);};
-const v3Cls=v=>{const n=Number(v);return !isFinite(n)||n===0?'':(n>0?'up':'down');};
-const v3Arr=v=>{const n=Number(v);return !isFinite(n)||n===0?'':(n>0?'▲ ':'▼ ');};
+/* 12/06 前端檢查：null／空字串原本經 Number() 變成 0，缺資料會顯示成「0.00」「持平」；一律顯示「—」 */
+const v3Fmt=(v,d=2)=>{if(v==null||v==='')return '—';const n=Number(v);return isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';};
+const v3Sgn=(v,d=2)=>{if(v==null||v==='')return '—';const n=Number(v);if(!isFinite(n))return '—';return (n>0?'+':n<0?'−':'')+v3Fmt(Math.abs(n),d);};
+const v3Cls=v=>{if(v==null||v==='')return '';const n=Number(v);return !isFinite(n)||n===0?'':(n>0?'up':'down');};
+const v3Arr=v=>{if(v==null||v==='')return '';const n=Number(v);return !isFinite(n)||n===0?'':(n>0?'▲ ':'▼ ');};
 async function v3LoadHist(){
   if(_v3Hist&&Date.now()-_v3HistT<(((_v3Hist.missing_months||[]).length)?120e3:10*60e3))return _v3Hist;   /* 有缺月時 2 分鐘後再問一次 */
   try{const j=await(await fetch('/api/index/history?months=14',{cache:'no-store'})).json();
@@ -138,7 +139,7 @@ async function v3RenderWatch(){
     if(r.status===401||r.status===403){el.innerHTML=`<div class="empty"><div class="empty-label">自選股</div>登入後即可建立自己的自選股清單<div style="margin-top:10px"><button class="btn sm" onclick="memberBtn()">Google 登入</button></div></div>`;return;}
     const j=await r.json();const it=(j.items||[]).slice(0,5);
     if(!it.length){el.innerHTML=`<div class="empty"><div class="empty-label">自選股</div>還沒有自選股，到個股頁按 ☆ 加入</div>`;return;}
-    el.innerHTML=it.map(s=>`<div class="v3-wrow" onclick="go('watchlist')"><span class="v3-av">${safe((s.name||'').slice(0,1),'?')}</span><span class="nm">${safe(s.name)}<small>${safe(s.code)}${s.quote_date?' · '+safe(String(s.quote_date).slice(5).replace('-','/')):''}</small></span><span class="px">${v3Fmt(s.price)}<small class="${v3Cls(s.change_pct)}">${v3Arr(s.change_pct)}${v3Fmt(Math.abs(s.change_pct))}%</small></span></div>`).join('');
+    el.innerHTML=it.map(s=>`<div class="v3-wrow" onclick="go('watchlist')"><span class="v3-av">${safe((s.name||'').slice(0,1),'?')}</span><span class="nm">${safe(s.name)}<small>${safe(s.code)}${s.quote_date?' · '+safe(String(s.quote_date).slice(5).replace('-','/')):''}</small></span><span class="px">${v3Fmt(s.price)}<small class="${v3Cls(s.change_pct)}">${s.change_pct==null||s.change_pct===''?'—':`${v3Arr(s.change_pct)}${v3Fmt(Math.abs(s.change_pct))}%`}</small></span></div>`).join('');
   }catch(e){el.innerHTML='<div class="empty">自選股載入失敗</div>';}
 }
 function v3RenderChips(d){
@@ -168,7 +169,7 @@ function v4oLine(vals,W,H,pad,lo,hi){
   return a.map((v,i)=>(i?'L':'M')+(i*W/(a.length-1)).toFixed(1)+','+(pad+(H-2*pad)*(1-(v-mn)/rg)).toFixed(1)).join(' ');
 }
 function v4oAv(name,i){/* 顏色依名稱固定（同一檔在各列表同色），不依列序輪替 */let h=0;for(const ch of String(name||'?'))h=(h*31+ch.codePointAt(0))>>>0;return `<span class="o-av ${'pbcag'[h%5]}">${v4oE((name||'?').slice(0,1))}</span>`;}
-function v4oPct(v){const n=Number(v);return isFinite(n)?`${v3Arr(n)}${v3Fmt(Math.abs(n))}%`:'—';}
+function v4oPct(v){if(v==null||v==='')return '—';const n=Number(v);return isFinite(n)?`${v3Arr(n)}${v3Fmt(Math.abs(n))}%`:'—';}
 function v4oTag(v){return `<span class="o-tag ${v3Cls(v)}">${v4oPct(v)}</span>`;}
 
 function v4oIndex(){
@@ -230,10 +231,12 @@ function v4oSessions(){
   const S=[['台股',[[9,13.5]],[1,2,3,4,5]],['日股',[[8,10.5],[11.5,14.5]],[1,2,3,4,5]],['歐股',[[euDst?15:16,euDst?23.5:24.5]],[1,2,3,4,5]],['美股',[[usDst?21.5:22.5,usDst?28:29]],[1,2,3,4,5]]];
   const fmtM=m=>m>=60?Math.floor(m/60)+' 小時 '+Math.round(m%60)+' 分':Math.round(m)+' 分';
   const rows=S.map(([n,segs,days])=>{
-    const open=segs.some(([a,b])=>{if(h>=a&&h<b&&days.includes(wd))return true;const h2=h+24,wd2=(wd+6)%7;return h2>=a&&h2<b&&days.includes(wd2);});
+    /* 12/06：台股國定假日、颱風假（_mktClosed）不顯示「交易中」／「後開盤」 */
+    const twOff=n==='台股'&&window._mktClosed===true;
+    const open=!twOff&&segs.some(([a,b])=>{if(h>=a&&h<b&&days.includes(wd))return true;const h2=h+24,wd2=(wd+6)%7;return h2>=a&&h2<b&&days.includes(wd2);});
     let st='已收盤',sc='#a1a1a8';
     if(open){st='● 交易中';sc='#4ee08a';}
-    else{const nx=segs.map(([a])=>a%24).map(a=>((a-h+24)%24)*60).filter(m=>m>0);const m=Math.min(...nx);if(m<=180&&days.includes(segs[0][0]>=24?(wd+6)%7:wd)){st=fmtM(m)+'後開盤';sc='#fff';}}
+    else{const nx=segs.map(([a])=>a%24).map(a=>((a-h+24)%24)*60).filter(m=>m>0);const m=Math.min(...nx);if(!twOff&&m<=180&&days.includes(segs[0][0]>=24?(wd+6)%7:wd)){st=fmtM(m)+'後開盤';sc='#fff';}}
     const bars=segs.flatMap(([a,b])=>b<=24?[[a,b]]:[[a,24],[0,b-24]]).map(([a,b])=>`<b class="${open?'live':''}" style="left:${(a/24*100).toFixed(2)}%;width:${((b-a)/24*100).toFixed(2)}%"></b>`).join('');
     return `<span class="nm"><span>${n}</span><span style="color:${sc}">${st}</span></span><div class="tr">${bars}<i class="now" style="left:${(h/24*100).toFixed(2)}%"></i></div>`;
   }).join('');

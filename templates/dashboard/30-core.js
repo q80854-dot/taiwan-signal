@@ -30,7 +30,7 @@ function taipeiParts(iso){
   // Intl.DateTimeFormat 用 formatToParts 逐欄位取值，避免依賴 toLocaleString
   // 組出來的完整字串格式（不同瀏覽器/locale 標點符號、AM/PM 位置不保證一致，
   // 直接切字串容易切錯）。
-  const fmt=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
+  const fmt=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
   const parts={};
   fmt.formatToParts(d).forEach(p=>{parts[p.type]=p.value;});
   return parts;
@@ -178,16 +178,23 @@ function rpTab(kind){
   fetchDailyReport(kind);
   if(kind==='postmarket')fetchReport();
 }
-async function rpRebuild(){
-  const kind=window._rpKind;
+/* 12/06 Codex 審查：新版報告頁的按鈕要重建「目前這一區」的場次（傳入 kind），並依回應告知成功或失敗 */
+async function rpRebuild(kind){
+  kind=kind||window._rpKind;
   const d=document.getElementById('rp-detail');if(d)d.innerHTML='<div class="empty">重新產生中，請稍候…</div>';
-  try{await fetch('/api/report/'+kind+'/rebuild',{method:'POST',headers:TS_H});}catch(e){}
-  fetchDailyReport(kind);if(kind==='postmarket')fetchReport();
+  let ok=false,code='';
+  try{const r=await fetch('/api/report/'+kind+'/rebuild',{method:'POST',headers:TS_H});ok=r.ok;if(!ok){try{code=((await r.json())||{}).code||'';}catch(e){}}}catch(e){}
+  const kn=kind==='premarket'?'盤前':'盤後';
+  if(typeof toast==='function')toast(ok?`${kn}報告已重新產生`:code==='report_save_failed'?`${kn}報告已產生但存檔失敗，畫面仍是舊版，請稍後再試`:`${kn}報告重新產生失敗，請稍後再試`);
+  if((window._rpKind||'postmarket')===kind){fetchDailyReport(kind);if(kind==='postmarket')fetchReport();}   /* 等待期間已切到另一場次就不覆蓋 */
+  if(typeof r7Load==='function'&&typeof _x7!=='undefined'&&_x7.rk===kind){if(ok)_x7.rd=null;try{r7Load();}catch(e){}}   /* 重建產生的是今天的報告：回到最新一份 */
 }
 async function fetchDailyReport(kind){
   const esc=x=>escH(x==null?'':x);  /* 2026-11-28 資安稽核：完整 HTML 實體轉義 */
   const box=document.getElementById('rp-detail');if(!box)return;
-  let d;try{d=await fetch('/api/report/'+kind,{cache:'no-store'}).then(r=>r.json());}catch(e){box.innerHTML='<div class="empty">報告載入失敗</div>';return;}
+  const seq=window._rpSeq=(window._rpSeq||0)+1;   /* 快速切換盤前／盤後時，只採用最後一次請求的結果 */
+  let d;try{d=await fetch('/api/report/'+kind,{cache:'no-store'}).then(r=>r.json());}catch(e){if(seq===window._rpSeq)box.innerHTML='<div class="empty">報告載入失敗</div>';return;}
+  if(seq!==window._rpSeq)return;
   if(!d||!d.ok||!d.report){box.innerHTML='<div class="empty">'+esc((d&&d.msg)||'報告尚未產生')+'</div>';return;}
   const r=d.report,f=r.facts||{},kindZh=kind==='premarket'?'盤前':'盤後';
   // 數據卡：每個 section 一塊，紅漲綠跌（台股慣例）
