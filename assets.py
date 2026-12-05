@@ -1,6 +1,7 @@
 """首頁拆檔與長期快取（2026-12-02，Codex 實作規劃 P2：docs/research/codex/codex_20261202_impl_plan_v1_answer.md 第 3 章）。
 
-templates/dashboard.html 仍是唯一原始檔（開發與既有測試照舊讀它）。程式啟動時：
+templates/dashboard.html 是由 templates/dashboard/ 分段原始檔串接產生的產物（scripts/build_dashboard.py；
+開發與既有測試照舊讀它）。程式啟動時：
   · 把 <head> 裡第 2 個起的 <style> 區塊依原順序合併成一個 CSS 檔；把 body 裡最大的主程式 <script> 抽成一個 JS 檔；
   · 檔名帶內容雜湊（dash.<sha256 前 12 碼>.css／.js），內容不變網址就不變，可用 `immutable` 長期快取；
   · 首頁殼（HTML）只剩版面與兩個引用，仍用 no-cache＋ETag 每次驗證。

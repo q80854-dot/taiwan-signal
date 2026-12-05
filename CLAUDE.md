@@ -1,6 +1,6 @@
 # Taiwan Signal｜給 AI 協作者的專案說明
 
-台股波段研究網站：Flask（`app.py`）＋單頁前端（`templates/dashboard.html`），部署在 Render
+台股波段研究網站：Flask（`app.py`）＋單頁前端（原始檔 `templates/dashboard/`，產物 `templates/dashboard.html`），部署在 Render
 （gunicorn 1 worker × 12 threads，APScheduler 跑在同一程序），資料庫 Postgres。
 回覆與文件一律用**繁體中文**；日期、時段一律用**台北時間**。
 
@@ -31,13 +31,24 @@ python -m pytest -q -p no:warnings --ignore=tests/test_landing_browser.py \
 
 CI：`.github/workflows/tests.yml`，每次 push／PR 跑 pytest，綠燈才可合併。
 
+```bash
+# 改首頁：只改 templates/dashboard/ 底下的分段檔，改完重新產生 dashboard.html（兩者都要提交）
+python scripts/build_dashboard.py           # --check 只檢查是否一致
+```
+直接改 `templates/dashboard.html` 會讓 `tests/test_dashboard_build.py` 失敗。新增 `.js` 分段時，
+切點要落在最上層敘述之間（每段都要能單獨通過 `node --check`）。分段檔一律 UTF-8（不帶 BOM）、LF 換行。
+- 合併衝突：只解分段檔的衝突，`dashboard.html` 不要手動解，解完分段後重新產生。
+- 拆檔前開的分支（只改了 `dashboard.html`）：把它的 diff 移植到對應的分段檔再重新產生，不可直接覆蓋產物。
+- 審查意見或舊紀錄寫的 `dashboard.html:行號`，要先對應到分段檔再改；測試失敗時要改的是分段檔。
+
 ## 架構地圖
 
 | 檔案 | 職責 |
 |---|---|
 | `app.py` | 路由、站主 API（`/api/admin/*`）、排程接線 `setup_scheduler()`（哪個工作幾點跑） |
 | `scheduled_jobs.py` | 排程工作本體（`job_*`）、排程器物件、站主告警小工具（`_notify_owner`／`_alert_once`／`_job_failed`）。app.py 以同名重新匯出；本模組不可 import app。測試要替換工作裡呼叫的函式時 monkeypatch `scheduled_jobs`；測試讀程式原始碼用 `tests/_appsrc.py` 的 `app_source()` |
-| `templates/dashboard.html` | 全部前端（會員頁、站主「系統工具」頁 `page-diag`） |
+| `templates/dashboard/*` | 全部前端的**原始檔**，依段落分檔（`00` 頁首、`1x` 樣式、`20` 版面、`3x`～`4x` 主程式、`90` 結尾） |
+| `templates/dashboard.html` | 由上列分段檔串接產生的**產物**（會員頁、站主「系統工具」頁 `page-diag`）；正式環境與測試讀它 |
 | `scanner.py`、`signal_engine.py`、`risk_manager.py` | 掃描、訊號、風控（Champion，受凍結保護） |
 | `data_fetcher.py`、`realtime.py`、`taifex.py`、`fundamentals.py`、`finmind*.py`、`official_pack.py` | 資料抓取（K 線、MIS 即時報價、期交所、財報、FinMind 與官方補位） |
 | `freshness.py`、`health.py`、`data_quality.py` | 資料新鮮度、健檢、品質檢查 |

@@ -1,0 +1,22 @@
+</script>
+<div id="ad-gate" style="display:none;position:fixed;inset:0;z-index:9999;background:var(--paper,#fff);overflow:auto;padding:16px">
+  <div class="panel card" style="max-width:420px;margin:12vh auto 0">
+    <div class="panel-head"><span id="ad-gate-title">管理後台・需要登入</span></div>
+    <div class="panel-body" id="ad-gate-body"></div>
+    <div style="padding:0 16px 14px"><button class="btn" type="button" onclick="adGateCancel()">返回總覽</button></div>
+  </div>
+</div>
+<footer class="statusbar" id="statusbar" aria-label="系統狀態列">
+  <span><i class="sb-dot" id="sb-dot"></i><b id="sb-mkt">—</b></span>
+  <span id="sb-time">—</span>
+  <span class="sb-link" onclick="go('freshness')">資料：<b id="sb-fresh">—</b></span>
+  <span>最後掃描：<b id="sb-scan">—</b></span>
+  <span class="sb-r" title="台股資料來源：證交所・櫃買中心・期交所（部分經 FinMind）；國際行情、匯率、VIX 為 Yahoo Finance 延遲報價。僅供研究參考，不構成投資建議">台股資料來源：證交所・櫃買中心・期交所（部分經 FinMind）；國際行情、匯率、VIX 為 Yahoo Finance 延遲報價　僅供研究參考，不構成投資建議</span>
+</footer>
+<script>
+// 2026-10-28 v4：側欄徽章數量為 0（或空）時不顯示；各徽章由既有 JS 寫入數字，這裡只切換 class。
+(function(){function z(){document.querySelectorAll('.nbadge').forEach(function(b){var t=b.textContent.trim();b.classList.toggle('v4-zero',t===''||t==='0');});}
+document.addEventListener('DOMContentLoaded',z);setInterval(z,1500);})();
+</script>
+</body>
+</html>
