@@ -1395,9 +1395,12 @@ def _close_scan_done(today: str) -> bool:
     才寫的場次完成標記 scan_slot_done:{today}:1630（各補發場次的看門狗本來就看這個）。"""
     try:
         from state_store import store
-        return bool(store.get_meta(f"scan_slot_done:{today}:1630"))
+        st, v = store.read_meta(f"scan_slot_done:{today}:1630")
+        if st != "error":
+            return bool(v)
     except Exception:
-        return _last_scan_tpe_date() == today
+        pass
+    return _last_scan_tpe_date() == today      # 資料庫暫時讀不到：退回舊判斷，避免誤報並白白消耗補跑額度
 
 
 _SCAN_AUTORETRY_MAX = 2      # 每日自動補跑上限：防止「掃描→崩潰→重啟→補跑→崩潰」無限迴圈
@@ -1428,10 +1431,16 @@ def _try_autoretry_scan(today: str, reason: str) -> bool:
         return False
 
 
-def job_unpushed_boot_check():
+def job_unpushed_boot_check(attempt: int = 0):
+    """開機對帳。還有未滿 10 分鐘、暫不判定的批次（例如舊實例在交接期間剛寫入），或資料庫暫時讀不到時，
+    11 分鐘後再查，最多 3 次。"""
     try:
-        from scanner import check_unpushed_signals
-        check_unpushed_signals("開機對帳")
+        from scanner import scan_unpushed
+        r = scan_unpushed("開機對帳")
+        if attempt < 3 and (r["waiting"] or not r["read_ok"]):     # 有未滿 10 分鐘的批次，或這次讀不到資料庫
+            from datetime import timedelta as _td
+            scheduler.add_job(job_unpushed_boot_check, "date", run_date=datetime.now(TZ_TAIPEI) + _td(seconds=660),
+                              args=[attempt + 1], id="unpushed_boot_check", replace_existing=True)
     except Exception as e:
         logger.error(f"job_unpushed_boot_check: {e}", exc_info=True)
 
@@ -2072,10 +2081,11 @@ def _position_view(r):
             out["mae_pct"] = round(-max(adv, 0) / entry * 100, 2)
             if risk:
                 out["mfe_r"] = round(fav / risk, 2); out["mae_r"] = round(-max(adv, 0) / risk, 2)
+        if entry and last is not None:          # 12/05 RISK-02：缺停損價時損益百分比照算（R 才需要停損）
+            out["pnl_now_pct"] = round(((last - entry) if buy else (entry - last)) / entry * 100, 2)
         if entry and risk and last is not None:
             move = (last - entry) if buy else (entry - last)
             out["r_now"] = round(move / risk, 2)
-            out["pnl_now_pct"] = round(move / entry * 100, 2)
             out["cushion_pct"] = round(((last - sl) if buy else (sl - last)) / last * 100, 2) if last else None
             # ★ 2026-11-11 LIVE01：現價已到/穿越停損 → 標記 breached（已觸停、待盤後結算確認），
             # 不可與「近停損」混為一談、也不可用「距停損≈0%」暗示安全。breach_pct＝穿越幅度。
@@ -3513,7 +3523,10 @@ def api_risk_portfolio():
     try:
         from state_store import store
         import risk_manager
-        open_rows = store.get_open_signals()      # ★ 2026-12-03：未平倉不設日期窗
+        try:
+            open_rows = store.get_open_signals(strict=True)      # ★ 2026-12-03：未平倉不設日期窗
+        except Exception:
+            return jsonify({"error": "持倉資料暫時讀不到", "code": "positions_unreadable"}), 503   # 12/05：不可當成沒有持倉
         return jsonify(risk_manager.portfolio_risk(open_rows))
     except Exception as e:
         logger.error(f"api_risk_portfolio: {e}", exc_info=True)

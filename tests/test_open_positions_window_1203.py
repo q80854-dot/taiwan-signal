@@ -26,4 +26,4 @@ def test_open_signals_have_no_date_window(tmp_path, monkeypatch):
 def test_positions_and_risk_use_open_query():
     for fn in ("def api_positions", "def api_risk_portfolio"):
         i = SRC.index(fn)
-        assert "store.get_open_signals()" in SRC[i:i + 1500], fn
+        assert "store.get_open_signals(" in SRC[i:i + 1500], fn          # 12/05：組合風險改用 strict=True

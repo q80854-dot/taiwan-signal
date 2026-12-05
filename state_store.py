@@ -677,7 +677,7 @@ class StateStore:
             self._read_failed()
             logger.error(f"get_recent_signals: {e}"); return []
 
-    def get_open_signals(self, limit: int = 200) -> List[Dict]:
+    def get_open_signals(self, limit: int = 200, strict: bool = False) -> List[Dict]:
         """★ 2026-12-03（策略稽核 P0-1）：未平倉訊號（status='active' AND result='pending'），不設日期窗。
         持有期 60 天（signal_expire_days），原本持倉頁從「近 30 天」撈，超過 30 天的持倉會從頁面消失，
         但風控閘門（read_pending_signals）仍計入 → 會員看到 0 檔持倉卻被告知持倉已滿。"""
@@ -691,7 +691,10 @@ class StateStore:
             return self._decorate_signal_rows(rows)
         except Exception as e:
             self._read_failed()
-            logger.error(f"get_open_signals: {e}"); return []
+            logger.error(f"get_open_signals: {e}")
+            if strict:          # 12/05：呼叫端要分辨「沒有持倉」與「讀不到」（例如組合風險面板）
+                raise
+            return []
 
     def _decorate_signal_rows(self, rows) -> List[Dict]:
         out = [with_share_units(normalize_legacy_inst_signal(dict(r))) for r in rows]
@@ -1010,6 +1013,38 @@ class StateStore:
         except Exception as e:           # 單一值內容壞掉：這個 key 讀不到，但不代表資料庫故障
             logger.warning(f"read_meta({key}) 解析失敗: {e}")
             return ("error", None)
+
+    def list_meta_prefix(self, prefix: str):
+        """列出 key 以 prefix 開頭的 meta。回傳 ("ok", {key: value}) 或 ("error", {})（讀取失敗，呼叫端不可當成沒有資料）。
+        LIKE 的 _ 是萬用字元，所以取回後再用 startswith 過濾一次。單筆內容壞掉就略過該筆。"""
+        if not prefix:
+            return ("error", {})
+        try:
+            with self._conn() as conn:
+                rows = conn.execute("SELECT key, value FROM meta WHERE key LIKE ?", (prefix + "%",)).fetchall()
+        except Exception as e:
+            self._read_failed()
+            logger.warning(f"list_meta_prefix({prefix}): {e}")
+            return ("error", {})
+        out = {}
+        for r in rows:
+            k = r["key"]
+            if not str(k).startswith(prefix):
+                continue
+            try:
+                out[k] = json.loads(r["value"])
+            except Exception as e:
+                logger.warning(f"list_meta_prefix({k}) 解析失敗: {e}")
+        return ("ok", out)
+
+    def delete_meta(self, key: str) -> bool:
+        try:
+            with self._conn() as conn:
+                conn.execute("DELETE FROM meta WHERE key=?", (key,))
+            return True
+        except Exception as e:
+            logger.warning(f"delete_meta({key}): {e}")
+            return False
 
     def prune_meta_prefix(self, prefix: str, older_than_days: int) -> int:
         """刪除 key 以 prefix 開頭、且 updated_at 早於 N 天前的 meta 列，回傳刪除筆數。

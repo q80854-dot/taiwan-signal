@@ -57,6 +57,21 @@ def test_frontend_does_not_fall_back_to_entry_price():
     src, h8 = _h8()
     assert not re.search(r"p\.last\|\|p\.entry", src)          # 整份前端都不再用進場價代替現價
     assert "pm=op.some(p=>p.last==null)" in h8
-    assert "p.last==null?['現價暫缺','warn']" in h8
+    assert "p.last==null?[!p.stop?'現價暫缺・缺停損價':'現價暫缺',!p.stop?'alert':'warn']" in h8
     assert "cost&&un!=null?" in h8                              # 未實現損益未知時不顯示 0.00%
     assert "last=p.last==null?NaN:Number(p.last)" in src        # 總覽持倉卡：Number(null)=0 會算成 −100%
+
+
+def test_progress_dots_hidden_without_price():
+    """審查 P3-3：沒有現價時 progress/entry_mark 不存在，不可用 ||0 畫在停損端（看起來像已到停損）。"""
+    src = open(app_module.app.root_path + "/templates/dashboard.html", encoding="utf-8").read()
+    h8 = src[src.index("function h8Draw()"):src.index("function h8Trades(")]
+    assert "(p.progress||0)" not in h8 and "(p.entry_mark||0)" not in h8
+    assert "p.progress==null?''" in h8 and "p.entry_mark==null?''" in h8
+    ruler = src[src.index("if(p.progress!==undefined&&p.progress!==null){"):]
+    assert ruler.index("(p.entry_mark||0)") < 600                    # 另一處進度尺本來就有「有 progress 才畫」的保護
+
+
+def test_allocation_discloses_cost_estimate_when_price_missing():
+    src = open(app_module.app.root_path + "/templates/dashboard.html", encoding="utf-8").read()
+    assert "pm?'依市值（缺現價的部位以進場價估算占比）'" in src

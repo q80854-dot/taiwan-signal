@@ -41,3 +41,11 @@ def test_all_research_pools_use_helper():
         assert "submit(research_call" not in src.replace("pool.submit(research_call, fn, *a, cache_only", "")
         assert "submit(_f.research_call" not in src
     assert "research_submit(_POOL, fn, code)" in open(fm.__file__, encoding="utf-8").read()
+
+
+def test_app_rsubmit_carries_cache_only_into_pool():
+    """實際經過 app._rsubmit 與 app 的執行緒池（不是只比對原始碼）。"""
+    got = fm.research_call(lambda: app_module._rsubmit(_flags).result(timeout=10), cache_only=True)
+    assert got == (True, True)
+    got = fm.research_call(lambda: app_module._rsubmit(_flags).result(timeout=10), cache_only=False)
+    assert got == (True, False)

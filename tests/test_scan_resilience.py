@@ -14,6 +14,7 @@ import scanner as scanner_mod
 class _Meta:
     def __init__(self, init=None): self.box = dict(init or {})
     def get_meta(self, k, default=None): return self.box.get(k, default)
+    def read_meta(self, k): return ("ok", self.box[k]) if k in self.box else ("missing", None)
     def set_meta(self, k, v): self.box[k] = v; return True
 
 
