@@ -64,9 +64,14 @@ _RESP_LOCKS: dict = {}
 _RESP_GUARD = threading.Lock()
 
 
+def _args_key() -> tuple:
+    """查詢參數的快取鍵：依名稱排序，同名的多個值保留原始順序（2026-12-06 V2 W04）。"""
+    return tuple((k, tuple(request.args.getlist(k))) for k in sorted(request.args.keys()))
+
+
 def _shared_cache(ttl: float):
     def deco(fn):
-        name = fn.__name__
+        name = (fn.__module__, fn.__qualname__)      # 不同模組的同名函式不共用（2026-12-06 V2 W04）
 
         def _hit(key, now):
             hit = _RESP_CACHE.get(key)
@@ -77,36 +82,54 @@ def _shared_cache(ttl: float):
         @_functools.wraps(fn)
         def wrapper(*a, **kw):
             import time as _t
-            # 鍵包含查詢參數（不同市場／排序各自一份）；路徑參數也一併納入
-            key = name + "|" + repr(sorted(kw.items())) + "|" + "&".join(
-                f"{k}={v}" for k, v in sorted(request.args.items(multi=True)))
+            # 鍵包含查詢參數（不同市場／排序各自一份）；路徑參數也一併納入。
+            # 2026-12-06 V2 W04（TS-001）：原本把參數串成 "k=v&k=v" 字串，值裡含 & 或 = 時
+            # 不同請求會得到同一個鍵（?a=1&b=2 與 ?a=1%26b%3D2）。改成結構化 tuple，名稱與值各自是一個元素。
+            # 只排序參數名稱；同名多值保留原始順序（端點多用 .get() 取第一個值，?a=2&a=1 與 ?a=1&a=2 結果不同）。
+            key = (name, repr(a), tuple((k, repr(v)) for k, v in sorted(kw.items())), _args_key())
             rv = _hit(key, _t.time())
             if rv is not None:
                 return rv
+            # 2026-12-06 V2 W04（TS-002）：原本鎖表超過 512 就整表 clear()，正在計算中的鎖會被清掉，
+            # 同 key 的下一個請求拿到新鎖而重複計算。改成引用計數：有人在用才留著，最後一個用完就移除，
+            # 鎖表大小永遠等於「目前在途的不同 key 數」，不需要上限也不會清掉別人正在用的鎖。
             with _RESP_GUARD:
-                lk = _RESP_LOCKS.setdefault(key, threading.Lock())
-                if len(_RESP_LOCKS) > 512:              # 隨意帶參數的請求不讓鎖表無限長大
-                    _RESP_LOCKS.clear(); _RESP_LOCKS[key] = lk
-            with lk:
-                rv = _hit(key, _t.time())
-                if rv is not None:
-                    return rv
-                rv = app.make_response(fn(*a, **kw))
-                if (rv.status_code == 200 and not rv.direct_passthrough and "Set-Cookie" not in rv.headers
-                        and not (rv.is_json and isinstance(rv.get_json(silent=True), dict)
-                                 and rv.get_json(silent=True).get("ok") is False)):   # 2026-12-04：失敗結果不共用
-                    if len(_RESP_CACHE) > 256:
-                        # 2026-12-03 資安稽核：原本整張清空——匿名者帶 300 個不同查詢參數就能把站主
-                        # /api/learning（重算約 40 秒）等快取一起洗掉。改成先清過期、再清最舊的一半。
-                        _now = _t.time()
-                        for _k in [k for k, v in list(_RESP_CACHE.items()) if _now - v[0] > 600]:
-                            _RESP_CACHE.pop(_k, None)
-                        if len(_RESP_CACHE) > 256:
-                            for _k, _ in sorted(list(_RESP_CACHE.items()), key=lambda kv: kv[1][0])[:128]:
-                                _RESP_CACHE.pop(_k, None)
-                    hdr = [(k, v) for k, v in rv.headers.items() if k.lower() not in ("content-length", "content-type", "set-cookie")]
-                    _RESP_CACHE[key] = (_t.time(), rv.get_data(), rv.mimetype, hdr)
+                ent = _RESP_LOCKS.get(key)
+                if ent is None:
+                    ent = _RESP_LOCKS[key] = [threading.Lock(), 0]
+                ent[1] += 1
+            try:
+                with ent[0]:
+                    return _compute(key, a, kw)
+            finally:
+                with _RESP_GUARD:
+                    ent[1] -= 1
+                    if ent[1] <= 0 and _RESP_LOCKS.get(key) is ent:
+                        _RESP_LOCKS.pop(key, None)
+
+        wrapper._shared_cache_ttl = ttl      # 2026-12-06 V2 W01／W04：路由政策表用來辨識哪些端點有共用快取
+
+        def _compute(key, a, kw):
+            import time as _t
+            rv = _hit(key, _t.time())
+            if rv is not None:
                 return rv
+            rv = app.make_response(fn(*a, **kw))
+            if (rv.status_code == 200 and not rv.direct_passthrough and "Set-Cookie" not in rv.headers
+                    and not (rv.is_json and isinstance(rv.get_json(silent=True), dict)
+                             and rv.get_json(silent=True).get("ok") is False)):   # 2026-12-04：失敗結果不共用
+                if len(_RESP_CACHE) > 256:
+                    # 2026-12-03 資安稽核：原本整張清空——匿名者帶 300 個不同查詢參數就能把站主
+                    # /api/learning（重算約 40 秒）等快取一起洗掉。改成先清過期、再清最舊的一半。
+                    _now = _t.time()
+                    for _k in [k for k, v in list(_RESP_CACHE.items()) if _now - v[0] > 600]:
+                        _RESP_CACHE.pop(_k, None)
+                    if len(_RESP_CACHE) > 256:
+                        for _k, _ in sorted(list(_RESP_CACHE.items()), key=lambda kv: kv[1][0])[:128]:
+                            _RESP_CACHE.pop(_k, None)
+                hdr = [(k, v) for k, v in rv.headers.items() if k.lower() not in ("content-length", "content-type", "set-cookie")]
+                _RESP_CACHE[key] = (_t.time(), rv.get_data(), rv.mimetype, hdr)
+            return rv
         return wrapper
     return deco
 
@@ -147,7 +170,7 @@ app.json = _SafeJSONProvider(app)
 # （_overdue_prev 不匯出：它在 scheduled_jobs 內以 global 重新綁定，這裡的副本會過期。）
 from scheduled_jobs import (  # noqa: F401
     BackgroundScheduler, CronTrigger, EVENT_JOB_ERROR, EVENT_JOB_MISSED, pytz, TZ_TAIPEI, scheduler, SCHEDULER_OK,
-    job_morning_brief, _REPORT_AI_RETRY_MIN, _REPORT_LABEL, _push_report_tg, _schedule_report_ai_retry,
+    job_morning_brief, _REPORT_AI_RETRY_MIN, _REPORT_LABEL, _REPORT_PART_LIMIT, _tg_len, _clusters, _split_report, _push_report_tg, _schedule_report_ai_retry,
     _report_ai_retry, _tw_market_closed_today, job_premarket_report, job_postmarket_report, job_report_boot_catchup, job_prune_ohlcv_hourly,
     job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, job_premarket_scan,
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
