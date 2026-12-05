@@ -4313,7 +4313,11 @@ import routes.admin as _routes_admin  # noqa: E402  （用私有別名，避免�
 import routes.learning as _routes_learning  # noqa: E402
 import routes.backtest as _routes_backtest  # noqa: E402
 import routes.diagnostics as _routes_diagnostics  # noqa: E402
+import importlib as _importlib
 for _rm in (_routes_admin, _routes_learning, _routes_backtest, _routes_diagnostics):   # 同名重新匯出，`app.api_xxx` 照舊可用
+    if not all(_rn in app.view_functions for _rn in _rm.__all__):
+        # importlib.reload(app) 會建立新的 Flask app，但已快取的路由模組不會重跑裝飾器 → 重新載入讓路由掛到新 app 上（Codex 12/05）
+        _importlib.reload(_rm)
     for _rn in _rm.__all__:
         globals()[_rn] = getattr(_rm, _rn)
 del _rm, _rn

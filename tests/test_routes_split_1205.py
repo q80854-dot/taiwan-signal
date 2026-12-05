@@ -62,7 +62,11 @@ def test_route_modules_hold_no_copies_of_app_globals():
             if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
                 continue
             if isinstance(node, ast.Import):
-                assert [(a.name, a.asname) for a in node.names] == [("app", "_core")], (name, ast.unparse(node))
+                assert [(a.name, a.asname) for a in node.names] in ([("app", "_core")], [("sys", "_sys")]), \
+                    (name, ast.unparse(node))
+                continue
+            if isinstance(node, ast.If) and "_sys.modules" in ast.unparse(node.test):   # 載入順序防護
+                assert all(isinstance(b, ast.Raise) for b in node.body), name
                 continue
             if isinstance(node, ast.ImportFrom):
                 assert node.module == "flask", (name, ast.unparse(node))
@@ -82,3 +86,39 @@ def test_monkeypatch_on_app_reaches_moved_route(monkeypatch):
         rv = ra.api_admin_perf()
     body = (rv[0] if isinstance(rv, tuple) else rv).get_json()
     assert body["state_requests"] == 98765 and body["state_p95_ms_recent"] == 4321, body
+
+
+def _run(tmp_path, body):
+    code = ("import sys, os\n"
+            "sys.path.insert(0, %r)\n"
+            "import config; config.SYSTEM['db_path'] = %r\n" % (ROOT, str(tmp_path / "t.db"))) + body + \
+           "\nsys.stdout.flush(); os._exit(0)\n"
+    env = {k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "TELEGRAM_BOT_TOKEN", "PUBLIC_URL")}
+    env.update(DB_PATH=str(tmp_path / "t.db"), DISABLE_SCHEDULER="1")
+    r = subprocess.run([sys.executable, "-c", code], cwd=str(tmp_path), env=env, capture_output=True, text=True,
+                       timeout=180)
+    out = [x for x in r.stdout.splitlines() if x.startswith("OK ")]
+    assert out, r.stderr[-2000:]
+    return out[0][3:]
+
+
+def test_importing_route_module_first_is_refused_cleanly(tmp_path):
+    """Codex 12/05：先匯入路由模組要明確拒絕，且不能留下半套狀態；之後正常 import app 仍有全部路由。"""
+    out = _run(tmp_path,
+               "try:\n    import routes.admin\n    first = 'imported'\nexcept ImportError:\n    first = 'refused'\n"
+               "import app\n"
+               "print('OK', first, len(list(app.app.url_map.iter_rules())))")
+    first, n = out.split()
+    assert first == "refused"
+    assert int(n) == len(json.load(open(os.path.join(ROOT, "tests", "fixtures", "route_table_pre_split3.json"))))
+
+
+def test_reload_app_keeps_moved_routes(tmp_path):
+    """Codex 12/05：importlib.reload(app) 建立新 Flask app 時，搬出去的路由也要掛上去（與拆分前相同）。"""
+    out = _run(tmp_path,
+               "import importlib, app\nold = app.app\nimportlib.reload(app)\n"
+               "print('OK', app.app is not old, 'api_admin_jobs' in app.app.view_functions, "
+               "'diagnostics' in app.app.view_functions, len(list(app.app.url_map.iter_rules())))")
+    new_app, has_admin, has_diag, n = out.split()
+    assert new_app == "True" and has_admin == "True" and has_diag == "True"
+    assert int(n) == len(json.load(open(os.path.join(ROOT, "tests", "fixtures", "route_table_pre_split3.json"))))
