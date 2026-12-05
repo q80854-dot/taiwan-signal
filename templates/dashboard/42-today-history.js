@@ -74,7 +74,7 @@ function v4oSignal(d){
 // 持倉追蹤：系統追蹤中的訊號部位（/api/positions open）
 async function v4oPositions(){
   const el=document.getElementById('v4o-pos'),mt=document.getElementById('v4o-pos-mt');if(!el)return;
-  let op=[];try{const j=await(await fetch('/api/positions',{cache:'no-store'})).json();op=j.open||[];}
+  let op=[];try{const r=await fetch('/api/positions',{cache:'no-store'});if(!r.ok)throw new Error(r.status);const j=await r.json();op=j.open||[];}
   catch(e){el.innerHTML='<div class="o-lbl">持倉載入失敗</div>';window._v4oOpen='err';try{v4oAttn();}catch(e2){}return;}
   window._v4oOpen=op;try{v4oAttn();}catch(e){}
   if(mt)mt.textContent=`${op.length} 檔追蹤中`;
