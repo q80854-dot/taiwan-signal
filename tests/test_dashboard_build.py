@@ -63,6 +63,13 @@ def test_full_main_script_parses(tmp_path):
     assert r.returncode == 0, r.stderr[:800]
 
 
+def test_main_script_cannot_close_early():
+    """主程式字串裡出現 </script 或 <!-- 會讓瀏覽器提早結束 <script>（node 檢查不出來）。"""
+    import re
+    js = bd.main_script()
+    assert not re.search(r"</script", js, re.I) and "<!--" not in js
+
+
 def test_check_mode_reports_drift(tmp_path, monkeypatch):
     out = tmp_path / "dashboard.html"
     out.write_text(bd.build() + "x", encoding="utf-8")
