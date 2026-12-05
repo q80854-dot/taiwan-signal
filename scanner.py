@@ -166,6 +166,9 @@ def _alert_unresolvable(sig: Dict) -> None:
 # （原本單一鍵／單一字典要「讀出、合併、整包寫回」，兩台交錯時後寫者會蓋掉先寫者）。
 PUSH_PENDING_PREFIX = "signal_push_pending:"
 PUSH_PENDING_STALE_SEC = 600      # 入帳到推播通常幾秒內完成；未滿 10 分鐘可能是另一台正在推播，不判定
+# 「未推播通知」的登記是租約，不是長期去重：通知成功就刪標記（不會再被對帳通知），所以只需擋住
+# 「同一時間兩台一起通知」。程序在登記後、送出前被砍掉，租約到期後對帳可以接手，不會永遠無人通知（Codex 12/05 第3輪）
+UNPUSHED_NOTICE_LEASE_SEC = 1800
 
 
 def _push_pending_mark(run_id: str, slot: str, signals: List[Dict]) -> None:
@@ -204,12 +207,13 @@ def _notify_unpushed_now(run_id: str, slot: str, signals: List[Dict], status: st
     與對帳共用同一個去重鍵，同一批只通知一次；通知送不出去就撤銷登記、保留標記，交給對帳再試。"""
     if not signals:
         return
+    claimed, key = False, f"alert:unpushed:{run_id}"
     try:
         from state_store import store
         from telegram_bot import send_alert
-        key = f"alert:unpushed:{run_id}"
-        if not store.claim_notice(key, 7 * 86400):
+        if not store.claim_notice(key, UNPUSHED_NOTICE_LEASE_SEC):
             return
+        claimed = True
         names = "、".join(f"{s.get('name') or ''}（{s.get('code') or s.get('ticker') or ''}）" for s in signals[:20])
         ok = send_alert(f"🚨 {slot} 場次有 {len(signals)} 筆正式訊號未確認推播完成"
                         f"（{_PUSH_STATUS_ZH.get(status, status)}）：{names}\n"
@@ -221,6 +225,11 @@ def _notify_unpushed_now(run_id: str, slot: str, signals: List[Dict], status: st
             return
         _push_pending_clear(run_id)
     except Exception as e:
+        if claimed:         # 已登記卻沒送出：撤銷登記，讓對帳不必等租約到期
+            try:
+                store.release_notice(key)
+            except Exception:
+                pass
         logger.warning(f"未推播訊號即時通知失敗（標記保留，交給對帳）: {e}")
 
 
@@ -257,11 +266,9 @@ def scan_unpushed(where: str, now: Optional[datetime] = None) -> Dict:
             names = "、".join(cur.get("names") or []) or "、".join(str(t) for t in (cur.get("tickers") or []))
             n = len(cur.get("tickers") or [])
             logger.error(f"scan_unpushed({where}): {cur.get('slot')} 場次 {n} 筆訊號未確認推播完成 run_id={rid}")
-            if not store.claim_notice(f"alert:unpushed:{rid}", 7 * 86400):
-                # 另一台正在通知（部署交接時兩台同時對帳）：不刪標記，讓通知成功的那台刪；
-                # 對方若送不出去會撤銷登記，下一輪再通知。超過一天仍在就清掉，避免殘留
-                if _batch_age(cur, now) > 86400:
-                    store.delete_meta(key)
+            if not store.claim_notice(f"alert:unpushed:{rid}", UNPUSHED_NOTICE_LEASE_SEC):
+                # 另一台正在通知（租約未到期）：不刪標記，讓通知成功的那台刪；對方送不出去會撤銷登記，
+                # 對方中途被砍掉則租約到期後由下一輪對帳接手。不因「放太久」就刪，否則可能一次都沒通知到站主
                 continue
             try:
                 from telegram_bot import send_alert
@@ -2836,8 +2843,11 @@ class TWScanEngine:
                         return "skipped"
                 logger.warning(f"_push_premarket: 今天已推播過 {slot} 掃描，本次跳過")
                 # 0820：今天已推過摘要，這批沒推（例如 08:55 備援）→ skipped；
-                # 其他時段：已完成＝重跑無遺漏，未完成＝上面剛私訊站主 → dup
-                return "skipped" if slot == "0820" else "dup"
+                # 已完成的時段卻又寫入了新訊號（例如前置檢查讀不到完成標記而重跑）：這批沒推 → skipped，
+                # 由呼叫端列名私訊站主（Codex 12/05 第3輪）；未完成＝上面剛私訊站主 → dup
+                if slot == "0820" or (_slot_done and signals):
+                    return "skipped"
+                return "dup"
             store.set_meta(_flag, today)
             reminders = reminders or []
             names = "、".join(f"{x.get('name') or x.get('code')}" for x in signals[:8])
@@ -3006,14 +3016,18 @@ class TWScanEngine:
                 logger.error(f"_push_signals: 站主漏收告警也送不出去: {e}")
 
         if push_failures:
+            _fail_ok = False
             try:
-                send_alert(
+                _fail_ok = send_alert(
                     f"⚠️ 今日有 {len(push_failures)} 檔訊號推播失敗：{'、'.join(push_failures)}\n"
                     f"請至網站確認這幾檔的進出場資訊",
                     "warning", private=True,   # 2026-12-03 隱私：是否「全部目標都失敗」會隨站主自選股變動
-                )
+                ) is not False             # None＝舊介面／測試替身，視為已送
             except Exception as e:
                 logger.error(f"_push_signals: 推播失敗警示本身也送不出去: {e}")
+            if not _fail_ok:
+                # 有訊號沒送達、失敗告警也沒人收到：回 partial，呼叫端保留對帳標記並再試列名私訊（Codex 12/05 第3輪）
+                return "partial"
 
     @staticmethod
     def _alert_unknown(labels, send_alert):
