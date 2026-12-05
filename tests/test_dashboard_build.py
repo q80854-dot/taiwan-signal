@@ -1,14 +1,15 @@
 """2026-12-05 首頁拆檔：templates/dashboard.html 必須等於 templates/dashboard/ 分段檔依序串接的結果。"""
 import os
 import shutil
+import importlib.util
 import subprocess
-import sys
 
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "scripts"))
-import build_dashboard as bd  # noqa: E402
+_spec = importlib.util.spec_from_file_location("build_dashboard", os.path.join(ROOT, "scripts", "build_dashboard.py"))
+bd = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(bd)
 
 
 def test_dashboard_html_matches_parts():
@@ -47,3 +48,13 @@ def test_check_mode_reports_drift(tmp_path, monkeypatch):
     monkeypatch.setattr(bd, "OUT", str(out))
     assert bd.main(["--check"]) == 1
     assert bd.main([]) == 0 and bd.main(["--check"]) == 0
+
+
+def test_bom_and_crlf_rejected(tmp_path, monkeypatch):
+    for i, bad in enumerate(("\ufeff<p>x</p>\n", "<p>x</p>\r\n")):
+        d = tmp_path / f"d{i}"
+        d.mkdir()
+        (d / "00-a.html").write_text(bad, encoding="utf-8", newline="")
+        monkeypatch.setattr(bd, "PARTS_DIR", str(d))
+        with pytest.raises(SystemExit):
+            bd.build()

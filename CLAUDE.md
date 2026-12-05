@@ -36,7 +36,10 @@ CI：`.github/workflows/tests.yml`，每次 push／PR 跑 pytest，綠燈才可�
 python scripts/build_dashboard.py           # --check 只檢查是否一致
 ```
 直接改 `templates/dashboard.html` 會讓 `tests/test_dashboard_build.py` 失敗。新增 `.js` 分段時，
-切點要落在最上層敘述之間（每段都要能單獨通過 `node --check`）。
+切點要落在最上層敘述之間（每段都要能單獨通過 `node --check`）。分段檔一律 UTF-8（不帶 BOM）、LF 換行。
+- 合併衝突：只解分段檔的衝突，`dashboard.html` 不要手動解，解完分段後重新產生。
+- 拆檔前開的分支（只改了 `dashboard.html`）：把它的 diff 移植到對應的分段檔再重新產生，不可直接覆蓋產物。
+- 審查意見或舊紀錄寫的 `dashboard.html:行號`，要先對應到分段檔再改；測試失敗時要改的是分段檔。
 
 ## 架構地圖
 

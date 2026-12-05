@@ -378,5 +378,3 @@ function chaseHtml(s){
   if(s.sl_atr!==undefined&&s.sl_atr!==null)bits.push('停損 '+safeN(s.sl_atr,1)+' ATR');
   return `<div class="chase ${lv}"><span class="k">追高風險</span><span class="m"><u></u><u></u><u></u></span><span class="tx ${lv}">${zh}</span><span style="color:var(--t3)">${bits.join('　')}</span></div>`;
 }
-// ===== v3 總覽頁（2026-10-23）：加權指數走勢圖（TWSE 官方每日收盤）＋焦點卡＋自選股＋快速前往＋最新訊號卡 =====
-let _v3Hist=null,_v3HistT=0,_v3Rng=12,_v3Brd=null,_v3BrdT=0,_v3State=null;

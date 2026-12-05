@@ -1,3 +1,5 @@
+// ===== v3 總覽頁（2026-10-23）：加權指數走勢圖（TWSE 官方每日收盤）＋焦點卡＋自選股＋快速前往＋最新訊號卡 =====
+let _v3Hist=null,_v3HistT=0,_v3Rng=12,_v3Brd=null,_v3BrdT=0,_v3State=null;
 const v3Fmt=(v,d=2)=>{const n=Number(v);return isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';};
 const v3Sgn=(v,d=2)=>{const n=Number(v);if(!isFinite(n))return '—';return (n>0?'+':n<0?'−':'')+v3Fmt(Math.abs(n),d);};
 const v3Cls=v=>{const n=Number(v);return !isFinite(n)||n===0?'':(n>0?'up':'down');};

@@ -19,7 +19,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PARTS_DIR = os.path.join(ROOT, "templates", "dashboard")
 OUT = os.path.join(ROOT, "templates", "dashboard.html")
-_PART = re.compile(r"^\d{2}-[a-z0-9-]+\.(html|js)$")
+_PART = re.compile(r"^[0-9]{2}-[a-z0-9-]+\.(html|js)$")
 
 
 def part_names():
@@ -31,6 +31,10 @@ def build() -> str:
     for n in part_names():
         with open(os.path.join(PARTS_DIR, n), encoding="utf-8", newline="") as f:
             t = f.read()
+        if t.startswith("\ufeff"):
+            raise SystemExit(f"{n} 開頭有 BOM（UTF-8 帶簽章）：請存成不帶 BOM 的 UTF-8，否則會被串進頁面中間")
+        if "\r" in t:
+            raise SystemExit(f"{n} 含 CR（Windows 換行）：請存成 LF 換行")
         if t and not t.endswith("\n"):
             raise SystemExit(f"{n} 結尾缺換行：串接後會和下一段黏在同一行")
         out.append(t)
@@ -51,8 +55,10 @@ def main(argv) -> int:
             return 1
         print("一致")
         return 0
-    with open(OUT, "w", encoding="utf-8", newline="") as f:
+    tmp = OUT + ".tmp"                      # 先寫暫存檔再換名，避免讀到寫一半的檔案
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
         f.write(html)
+    os.replace(tmp, OUT)
     print(f"已產生 templates/dashboard.html（{len(part_names())} 段，{html.count(chr(10))} 行）")
     return 0
 
