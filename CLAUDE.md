@@ -1,6 +1,6 @@
 # Taiwan Signal｜給 AI 協作者的專案說明
 
-台股波段研究網站：Flask（`app.py`）＋單頁前端（`templates/dashboard.html`），部署在 Render
+台股波段研究網站：Flask（`app.py`）＋單頁前端（原始檔 `templates/dashboard/`，產物 `templates/dashboard.html`），部署在 Render
 （gunicorn 1 worker × 12 threads，APScheduler 跑在同一程序），資料庫 Postgres。
 回覆與文件一律用**繁體中文**；日期、時段一律用**台北時間**。
 
@@ -31,12 +31,20 @@ python -m pytest -q -p no:warnings --ignore=tests/test_landing_browser.py \
 
 CI：`.github/workflows/tests.yml`，每次 push／PR 跑 pytest，綠燈才可合併。
 
+```bash
+# 改首頁：只改 templates/dashboard/ 底下的分段檔，改完重新產生 dashboard.html（兩者都要提交）
+python scripts/build_dashboard.py           # --check 只檢查是否一致
+```
+直接改 `templates/dashboard.html` 會讓 `tests/test_dashboard_build.py` 失敗。新增 `.js` 分段時，
+切點要落在最上層敘述之間（每段都要能單獨通過 `node --check`）。
+
 ## 架構地圖
 
 | 檔案 | 職責 |
 |---|---|
 | `app.py` | 路由、排程工作（`job_*`）、站主 API（`/api/admin/*`） |
-| `templates/dashboard.html` | 全部前端（會員頁、站主「系統工具」頁 `page-diag`） |
+| `templates/dashboard/*` | 全部前端的**原始檔**，依段落分檔（`00` 頁首、`1x` 樣式、`20` 版面、`3x`～`4x` 主程式、`90` 結尾） |
+| `templates/dashboard.html` | 由上列分段檔串接產生的**產物**（會員頁、站主「系統工具」頁 `page-diag`）；正式環境與測試讀它 |
 | `scanner.py`、`signal_engine.py`、`risk_manager.py` | 掃描、訊號、風控（Champion，受凍結保護） |
 | `data_fetcher.py`、`realtime.py`、`taifex.py`、`fundamentals.py`、`finmind*.py`、`official_pack.py` | 資料抓取（K 線、MIS 即時報價、期交所、財報、FinMind 與官方補位） |
 | `freshness.py`、`health.py`、`data_quality.py` | 資料新鮮度、健檢、品質檢查 |

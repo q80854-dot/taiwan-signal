@@ -1,0 +1,210 @@
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  /* 設計語言參考：凱基證券官網（深藏青主色＋大盤指數ticker bar＋紅漲藍跌）、
+     Morgan Stanley 官網（純白底＋黑體大標＋細色塊分類標籤＋極簡留白）。
+     色彩語意採台股慣例：紅＝漲／藍＝跌（不是西方的綠漲紅跌），另外用獨立的
+     綠色(--ok)專門表示「系統/狀態正常」，跟價格漲跌完全脫鉤，避免語意衝突；
+     琥珀(--warn)表示注意、酒紅(--alert)表示風險/錯誤，四種語意色彼此不重疊。*/
+  --bg:#ffffff;--bg-soft:#f7f7f6;--s1:#ffffff;--s2:#f7f7f6;--s3:#efefec;
+  --line:#e6e6e3;--line2:#d7d7d3;
+  --ink:#0a0a0c;--t1:#0a0a0c;--t2:#494c54;--t3:#8b8d94;
+  --navy:#0d1b33;--navy2:#16305c;
+  --accent:#0a4fb0;--accent-soft:#eaf1fb;
+  --up:#c23b22;--up-soft:#fbeae6;--up-line:#ecc3ba;
+  --down:#2f6690;--down-soft:#eaf1f6;--down-line:#c3d6e2;
+  --ok:#1c7a5e;--ok-soft:#e9f5f0;
+  --warn:#9c7a1f;--warn-soft:#f7f1e0;
+  --alert:#8a1f3d;--alert-soft:#f7e9ee;
+  --r:2px;
+}
+html,body{height:100%;overflow:hidden;background:var(--bg)}
+body{font-family:-apple-system,BlinkMacSystemFont,'Helvetica Neue','PingFang TC','Microsoft JhengHei',Arial,sans-serif;font-size:13px;color:var(--t2);line-height:1.55;font-feature-settings:"tnum" 1;font-variant-numeric:tabular-nums}
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-thumb{background:var(--line2);border-radius:0}
+.shell{display:flex;height:100vh;position:relative}
+/* Sidebar */
+.side{width:216px;min-width:216px;background:var(--s1);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow-y:auto;flex-shrink:0}
+.hamburger{display:none;width:30px;height:30px;border:1px solid var(--line2);background:var(--s1);color:var(--t2);align-items:center;justify-content:center;cursor:pointer;font-size:13px;flex-shrink:0}
+.side-backdrop{display:none}
+@media(max-width:640px){
+  .hamburger{display:flex}
+  .top-l{display:flex;align-items:center;gap:10px;min-width:0}
+  .top-l span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .top{gap:8px}
+  .top-r{gap:6px}
+  #tw-time{display:none}
+  .btn{padding:6px 10px;font-size:10px}
+  .side{position:fixed;top:0;bottom:0;left:0;z-index:101;transform:translateX(-100%);transition:transform .2s ease;box-shadow:2px 0 24px rgba(10,10,12,.16)}
+  .side.open{transform:translateX(0)}
+  .side-backdrop.open{display:block;position:fixed;inset:0;background:rgba(10,10,12,.4);z-index:100}
+  .sig-grid{grid-template-columns:repeat(2,1fr)!important}
+  .ticker{overflow-x:auto}
+  .ticker-item{min-width:128px}
+  .hero-row{grid-template-columns:1fr!important}
+}
+/* ★ 新增：2026-09-29——手動「電腦版／手機版」切換按鈕（見 JS toggleViewMode()）。
+   上面 @media(max-width:640px) 只依實際螢幕寬度自動切換，這裡另外用
+   html.force-mobile / html.force-desktop 兩個 class 做手動覆寫，讓使用者可以
+   在手機瀏覽器上強制看電腦排版（例如想看訊號卡的完整 4 欄，用橫向捲動也沒
+   關係），或在電腦上預覽手機排版。用 class selector 天生比單純 @media 裡的
+   同名 selector 更高 specificity，原本有標 !important 的規則這裡也照樣標，
+   確保兩種手動模式都能蓋過自動判斷的結果。*/
+html.force-mobile .hamburger{display:flex!important}
+html.force-mobile .top-l{display:flex!important;align-items:center;gap:10px;min-width:0}
+html.force-mobile .top-l span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html.force-mobile .top{gap:8px!important}
+html.force-mobile .top-r{gap:6px!important}
+html.force-mobile #tw-time{display:none!important}
+html.force-mobile .btn{padding:6px 10px!important;font-size:10px!important}
+html.force-mobile .side{position:fixed!important;top:0;bottom:0;left:0;z-index:101;transform:translateX(-100%);transition:transform .2s ease;box-shadow:2px 0 24px rgba(10,10,12,.16)}
+html.force-mobile .side.open{transform:translateX(0)!important}
+html.force-mobile .side-backdrop.open{display:block!important;position:fixed;inset:0;background:rgba(10,10,12,.4);z-index:100}
+html.force-mobile .sig-grid{grid-template-columns:repeat(2,1fr)!important}
+html.force-mobile .ticker{overflow-x:auto!important}
+html.force-mobile .ticker-item{min-width:128px!important}
+html.force-mobile .hero-row{grid-template-columns:1fr!important}
+html.force-mobile .kpi-strip{grid-template-columns:repeat(2,1fr)!important}
+/* 電腦版強制：把 .side 拉回正常文件流（非 fixed 抽屜），並把桌面版的欄數／
+   間距數值原樣覆寫回去。手機螢幕實際寬度不夠時允許橫向捲動（body/shell 原本
+   overflow:hidden，這裡改成 auto），不強行把內容擠壞。*/
+html.force-desktop{overflow:auto!important}
+html.force-desktop body{overflow:auto!important}
+html.force-desktop .shell{min-width:1180px;height:auto!important;min-height:100vh}
+html.force-desktop .hamburger{display:none!important}
+html.force-desktop .top-l{min-width:0}
+html.force-desktop .top{gap:0}
+html.force-desktop .top-r{gap:12px!important}
+html.force-desktop #tw-time{display:inline!important}
+html.force-desktop .btn{padding:7px 16px!important;font-size:11px!important}
+html.force-desktop .side{position:static!important;transform:none!important;box-shadow:none!important;transition:none}
+html.force-desktop .side-backdrop{display:none!important}
+html.force-desktop .sig-grid{grid-template-columns:repeat(4,1fr)!important}
+html.force-desktop .ticker{overflow-x:visible!important}
+html.force-desktop .ticker-item{min-width:150px!important}
+html.force-desktop .hero-row{grid-template-columns:1.3fr 2fr!important}
+html.force-desktop .kpi-strip{grid-template-columns:repeat(4,1fr)!important}
+#view-toggle-btn{white-space:nowrap}
+/* ★ 2026-10-16：手動版型切換的「回到自動」浮動鈕。只有在使用者強制套用了手機版/電腦版時才出現，
+   position:fixed 永遠停在視窗右下角、z-index 極高，就算在手機上誤切成電腦版（整頁變寬、需橫向捲動、
+   原切換鈕被擠出畫面）也點得到，一鍵還原成「照螢幕自動判斷」。 */
+#view-auto-btn{position:fixed;right:14px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:9999;
+  display:none;align-items:center;gap:6px;padding:11px 16px;border-radius:999px;cursor:pointer;
+  font-size:13px;font-weight:600;line-height:1;border:1px solid var(--line);
+  background:var(--ink);color:#fff;box-shadow:0 6px 24px rgba(10,10,12,.28)}
+html.force-mobile #view-auto-btn,html.force-desktop #view-auto-btn{display:inline-flex!important}
+.logo{padding:22px 20px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.logo-mark{width:26px;height:26px;background:var(--navy);flex-shrink:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:800}
+.logo-nm{font-size:14px;font-weight:800;color:var(--t1);letter-spacing:.2px;line-height:1.25}
+.logo-vr{font-size:9.5px;color:var(--t3);letter-spacing:.8px;margin-top:3px;text-transform:uppercase}
+.nav-g{padding:20px 20px 7px;font-size:9.5px;color:var(--t3);letter-spacing:1.4px;text-transform:uppercase;font-weight:700}
+.nav{display:flex;align-items:center;gap:6px;padding:8px 20px;cursor:pointer;font-size:12.5px;color:var(--t2);letter-spacing:.2px;user-select:none;transition:color .12s;position:relative;white-space:nowrap;border-left:2px solid transparent}
+.nav:hover{color:var(--t1)}
+.nav.on{color:var(--t1);font-weight:700;border-left-color:var(--up)}
+.nbadge{margin-left:auto;color:var(--t3);font-size:10.5px;font-weight:700}
+.nav.on .nbadge{color:var(--up)}
+.sfoot{padding:16px 20px;margin-top:auto;border-top:1px solid var(--line);flex-shrink:0}
+.dot-live{width:5px;height:5px;border-radius:50%;background:var(--ok);display:inline-block;flex-shrink:0}
+.sfr{display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--t3);margin-bottom:4px}
+/* Main */
+.body{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.top{height:54px;background:var(--s1);border-bottom:1px solid var(--line);padding:0 26px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0}
+.top-l{font-size:16px;font-weight:800;color:var(--t1);letter-spacing:.1px}
+.top-r{display:flex;align-items:center;gap:12px}
+.btn{padding:7px 16px;border-radius:0;border:1px solid var(--line2);background:var(--s1);color:var(--t2);font-size:11px;font-weight:600;letter-spacing:.3px;cursor:pointer;transition:all .12s}
+.btn:hover{border-color:var(--t1);color:var(--t1)}
+.btn.primary{background:var(--navy);border-color:var(--navy);color:#fff}
+.btn.primary:hover{background:var(--navy2);border-color:var(--navy2)}
+.btn.arrow::after{content:'→';margin-left:7px;display:inline-block;transition:transform .12s}
+.btn.arrow:hover::after{transform:translateX(2px)}
+.content{flex:1;overflow-y:auto;padding:0 0 28px}
+.page{display:none}.page.on{display:block}
+.pad{padding:24px 26px 0}
+/* Ticker bar（凱基風格：滿版深藏青，大盤指數大字報） */
+.ticker{display:flex;background:var(--navy);color:#fff;overflow-x:hidden;--up:#ff6b52;--down:#69b3e0}
+.ticker-item{padding:14px 22px;min-width:150px;border-right:1px solid rgba(255,255,255,.08);flex:1}
+.ticker-name{font-size:10px;color:rgba(255,255,255,.55);text-transform:uppercase;letter-spacing:.8px}
+.ticker-val{font-size:19px;font-weight:800;margin-top:4px;letter-spacing:.2px}
+.ticker-chg{font-size:11px;margin-top:3px;font-weight:600}
+.up{color:var(--up)}.dn{color:var(--down)}
+/* Section label：細色塊＋粗體大寫，取代整條邊框的card header */
+.sec-label{display:flex;align-items:center;gap:9px;margin:26px 0 12px}
+.sec-label .bar{width:3px;height:14px;background:var(--accent)}
+.sec-label .tx{font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:var(--t1)}
+.sec-label .lnk{margin-left:auto;font-size:10.5px;color:var(--t3);cursor:pointer;letter-spacing:.2px;font-weight:600}
+.sec-label .lnk:hover{color:var(--accent)}
+/* Hero stat row */
+.hero-row{display:grid;grid-template-columns:1.3fr 2fr;gap:1px;background:var(--line);border:1px solid var(--line);margin-bottom:2px}
+.hero{background:var(--s1);padding:22px 24px;border-left:3px solid var(--accent)}
+.hero-label{font-size:10px;color:var(--t3);text-transform:uppercase;letter-spacing:1px;font-weight:700}
+.hero-val{font-size:44px;font-weight:800;color:var(--t1);line-height:1;margin-top:10px}
+.hero-sub{font-size:11.5px;color:var(--t3);margin-top:8px}
+.kpi-strip{display:grid;grid-template-columns:repeat(4,1fr)}
+.kpi{background:var(--s1);padding:22px 20px;border-left:1px solid var(--line)}
+.kpi:first-child{border-left:none}
+.kpi-label{font-size:10px;color:var(--t3);margin-bottom:8px;text-transform:uppercase;letter-spacing:.8px;font-weight:700}
+.kpi-val{font-size:24px;font-weight:800;color:var(--t1);line-height:1}
+.kpi-sub{font-size:10.5px;color:var(--t3);margin-top:6px}
+@media(max-width:900px){.hero-row{grid-template-columns:1fr}.kpi-strip{grid-template-columns:repeat(2,1fr)}}
+/* Grid */
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line)}
+@media(max-width:900px){.grid2{grid-template-columns:1fr}}
+/* Panel（取代原本的 card，無外框陰影，靠灰底分格） */
+.panel{background:var(--s1)}
+.panel-head{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.panel-head .bar{width:3px;height:12px;background:var(--accent);flex-shrink:0}
+.panel-title{font-size:10.5px;font-weight:800;color:var(--t1);text-transform:uppercase;letter-spacing:1px}
+.panel-link{margin-left:auto;font-size:10.5px;color:var(--t3);cursor:pointer;letter-spacing:.2px;font-weight:600}
+.panel-link:hover{color:var(--accent)}
+.panel-body{padding:18px 20px}
+.card{border:1px solid var(--line)}
+.mif-col{flex:1 1 0;min-width:0;display:flex;align-items:flex-end;justify-content:center;height:100%}
+.mif-bar{width:68%;max-width:16px;border-radius:2px 2px 0 0}
+/* Signal */
+.sig-card{background:var(--s1);border:1px solid var(--line);border-left:3px solid var(--up);padding:16px 18px;margin-bottom:1px}
+.sig-card.sell{border-left-color:var(--down)}
+.sig-head{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px}
+.sig-name{font-weight:800;font-size:13.5px;color:var(--t1)}
+.sig-sub{font-size:10.5px;color:var(--t3);margin-top:3px}
+.sig-badge{display:inline-block;padding:3px 8px;font-size:9.5px;font-weight:700;letter-spacing:.6px;margin-left:9px;color:#fff;text-transform:uppercase}
+.sig-badge.buy{background:var(--up)}
+.sig-badge.sell{background:var(--down)}
+.sig-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;font-size:11px;margin-bottom:12px}
+.sig-item label{display:block;color:var(--t3);margin-bottom:3px;font-size:9.5px;letter-spacing:.5px;text-transform:uppercase}
+.sig-item span{font-weight:700;color:var(--t1);font-size:12.5px}
+.sig-footer{font-size:10.5px;color:var(--t3);display:flex;gap:16px;flex-wrap:wrap}
+.sig-score{font-size:26px;font-weight:800}
+.sig-grade{font-size:9.5px;letter-spacing:.6px;text-align:right;margin-top:3px;font-weight:700;text-transform:uppercase}
+/* Table */
+.tbl{width:100%;border-collapse:collapse;font-size:11.5px}
+.tbl th{padding:10px 14px;text-align:left;color:var(--t3);border-bottom:1px solid var(--line2);font-weight:800;text-transform:uppercase;letter-spacing:.5px;font-size:9.5px;white-space:nowrap}
+.tbl td{padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
+.tbl tr:last-child td{border-bottom:none}
+.tbl tr:hover td{background:var(--s2)}
+/* Tag */
+.tag{display:inline-block;padding:2px 7px;font-size:9.5px;font-weight:700;letter-spacing:.4px;color:#fff}
+.tag.green{background:var(--up)}
+.tag.red{background:var(--down)}
+.tag.blue{background:var(--t3)}
+/* Empty */
+.empty{text-align:center;padding:50px 20px;color:var(--t3);font-size:12px}
+.empty-label{font-size:9.5px;letter-spacing:1.2px;text-transform:uppercase;color:var(--t3);margin-bottom:8px;font-weight:700}
+/* Toast */
+.toast{position:fixed;bottom:24px;right:24px;background:var(--navy);color:#fff;padding:11px 18px;font-size:11.5px;letter-spacing:.2px;z-index:999;animation:slidein .25s ease}
+@keyframes slidein{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+/* Freshness badge */
+.fresh-badge{display:flex;align-items:center;gap:7px;font-size:10.5px;color:var(--t3);padding:5px 11px;border:1px solid var(--line);background:var(--s2)}
+.fresh-dot{width:5px;height:5px;border-radius:50%;background:var(--t3);flex-shrink:0}
+.fresh-dot.ok{background:var(--ok)}
+.fresh-dot.warn{background:var(--warn)}
+.fresh-dot.stale{background:var(--alert)}
+@media(max-width:640px){.fresh-badge{display:none}}
+.idx-src{font-size:11px;color:var(--warn);margin-top:3px;letter-spacing:.2px}
+.idx-src.err{color:var(--alert)}
+/* Shared key/value row */
+.kv{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);font-size:12px}
+.kv:last-child{border-bottom:none}
+.kv span:first-child{color:var(--t3)}
+.kv span:last-child{color:var(--t1);font-weight:700}
+.note-box{font-size:11px;color:var(--t2);background:var(--s2);border-left:2px solid var(--accent);padding:10px 12px}
+</style>

@@ -1,0 +1,382 @@
+// ★ 新增：2026-09-29——使用者回報系統診斷頁「好幾個欄位顯示成[object Object]」。
+// 根因：/api/diagnostics 有幾個欄位本身就是巢狀物件（例如 ohlcv_cache、
+// macro_backfill、telegram subscribers 統計），前端原本直接把值塞進樣板字串
+// `${v}`，JS 對一般物件做字串轉換預設就是 "[object Object]"（陣列則會印成
+// 逗號分隔，不算太糟但也不好讀）。這裡依值的型別分開處理：物件攤平成多行
+// 「鍵: 值」、陣列用逗號接起來、其餘（字串/布林/數字）照原樣顯示。
+function diagValueHtml(v){
+  if(v===null||v===undefined) return '—';
+  if(Array.isArray(v)) return v.length?safe(v.join('、')):'（無）';
+  if(typeof v==='object'){
+    const entries=Object.entries(v);
+    if(!entries.length) return '（無）';
+    return `<div style="text-align:left">${entries.map(([kk,vv])=>
+      `<div style="font-size:11px;color:var(--t3)">${safe(kk)}：${safe(Array.isArray(vv)?vv.join('、'):vv)}</div>`
+    ).join('')}</div>`;
+  }
+  return safe(v);
+}
+async function fetchDiag(){
+  if(!await adGuard(fetchDiag))return;
+  try{
+    const r0=await fetch('/api/diagnostics');if(r0.status===401){adLock('登入已逾時，請重新登入。');return;}
+    const d=await r0.json();
+    document.getElementById('diag-body').innerHTML=Object.entries(d).map(([k,v])=>{
+      const isPlain=(v===null||v===undefined||typeof v!=='object');
+      const s=String(v);
+      const color=isPlain&&s.includes('✅')?'var(--ok)':isPlain&&s.includes('❌')?'var(--alert)':'var(--t1)';
+      return `<div class="kv"><span>${k}</span><span style="color:${color}">${diagValueHtml(v)}</span></div>`;
+    }).join('');
+  }catch(e){document.getElementById('diag-body').innerHTML='<div class="empty">診斷失敗</div>';}
+}
+// 站主系統工具：狀態readout＋一鍵維運動作
+// 2026-12-04 站主維運中心第一階段：只讀，資料來自 /api/admin/ops（不打外部來源）
+const _OPS_ST={ok:'正常',warn:'注意',fail:'異常',part:'部分接上',na:'尚未接上',unk:'讀不到'};
+// 資料年齡＝伺服器給的 age_s＋這頁收到後經過的時間（不看使用者電腦時鐘，避免時鐘不準把舊資料算成「0 秒前」）
+let _opsBusy=false,_opsAgain=false,_opsAt=null,_opsStale='',_opsTick=null,_opsFailed=false,_opsRetry=0;
+const _OPS_OLD_SEC=300;
+function _opsAgeText(){
+  const sum=document.getElementById('ops-sum'),grid=document.getElementById('ops-grid');if(!sum||!_opsAt)return;
+  const sec=Math.max(0,Math.round(_opsAt.age+(performance.now()-_opsAt.recv)/1000));
+  const age=sec<60?`${sec} 秒前`:`${Math.floor(sec/60)} 分鐘前`;
+  const old=sec>=_OPS_OLD_SEC&&!_opsStale&&!_opsFailed;
+  if(grid)grid.classList.toggle('ops-old',_opsFailed||!!_opsStale||sec>=_OPS_OLD_SEC);
+  sum.dataset.age=`資料時間 ${_opsAt.at}（${age}${old?'，請按重新整理':''}）`;
+  sum.textContent=(_opsStale?_opsStale+'　':'')+sum.dataset.age+'　'+(sum.dataset.counts||'');
+}
+async function fetchOps(){
+  const sum=document.getElementById('ops-sum'),grid=document.getElementById('ops-grid');if(!sum||!grid)return;
+  if(_opsBusy){_opsAgain=true;return;}   // 上一次還沒回來：等它回來後再補一次（不並行送出）
+  _opsBusy=true;
+  try{
+    const r=await fetch('/api/admin/ops',{cache:'no-store'});
+    if(r.status===401||r.status===403){sum.textContent='登入已逾時，請重新登入。';grid.innerHTML='';_opsAt=null;return;}
+    if(!r.ok)throw new Error('http '+r.status);
+    const d=await r.json(),c=d.counts||{};
+    _opsAt={age:Number(d.age_s)||0,recv:performance.now(),at:String(d.at||'').slice(11)||'—'};
+    _opsFailed=false;
+    if(d.stale&&_opsRetry<3){_opsRetry++;_opsStale='（新的結果還在計算，先顯示上一份；10 秒後自動再試）';setTimeout(()=>{if(document.getElementById('ops-grid'))fetchOps();},10000);}
+    else if(d.stale){_opsStale='（新的結果一直沒算完，下方是上一份；請稍後按重新整理）';}
+    else{_opsRetry=0;_opsStale='';}
+    sum.dataset.counts=`正常 ${c.ok||0}、注意 ${c.warn||0}、異常 ${c.fail||0}、部分接上 ${c.part||0}、尚未接上 ${c.na||0}`+(c.unk?`、讀不到 ${c.unk}`:'');
+    grid.innerHTML=(d.cards||[]).map(k=>{
+      const st=String(k.state||'unk').replace(/[^a-z]/g,'');
+      const facts=(k.facts||[]).map(f=>`<dt>${escH(f[0])}</dt><dd>${escH(f[1])}</dd>`).join('');
+      return `<section class="ops-card" data-st="${st}"><h4><span>${escH(k.title||'')}</span><span class="ops-st" data-st="${st}">${_OPS_ST[st]||'讀不到'}</span></h4>`
+        +`<div class="ops-scope">${escH(k.scope||'')}</div><dl>${facts}</dl>`
+        +(k.note?`<div class="ops-note">${escH(k.note)}</div>`:'')+`</section>`;
+    }).join('');
+    _opsAgeText();
+    if(!_opsTick)_opsTick=setInterval(()=>{if(!document.getElementById('ops-sum')){clearInterval(_opsTick);_opsTick=null;return;}_opsAgeText();},15000);
+  }catch(e){
+    if(grid.children.length&&_opsAt){_opsFailed=true;_opsStale='重新整理失敗，下方是舊資料：';_opsAgeText();}
+    else sum.textContent='維運中心暫時讀不到，稍後再試。';
+  }
+  finally{_opsBusy=false;if(_opsAgain){_opsAgain=false;fetchOps();}}
+}
+async function fetchAdminTools(){
+  const el=document.getElementById('tools-status');if(!el)return;
+  try{
+    const r=await fetch('/api/admin/tools',{cache:'no-store'});
+    if(r.status===401){el.textContent='登入已逾時，請重新登入。';return;}
+    const d=await r.json();
+    const m=d.market||{},jobs=(d.jobs||[]).slice().sort((a,b)=>String(a.next||'').localeCompare(String(b.next||''))).slice(0,6);
+    el.innerHTML=
+      `市場狀態：<b>${escH(m.session_zh||'—')}</b>　｜　記憶體：<b>${d.memory_mb!=null?d.memory_mb+' MB':'—'}</b>　｜　記憶體快取：<b>${d.cache_entries!=null?d.cache_entries+' 筆':'—'}</b><br>`
+      +`最後掃描：<b>${d.last_scan?escH(toTaipeiStr(d.last_scan)||d.last_scan):'尚無'}</b>${d.scanning?'　<span style="color:var(--warn)">（掃描進行中）</span>':''}<br>`
+      +`接下來的排程：${jobs.length?jobs.map(j=>`${escH(j.id)}＠${escH(j.next||'—')}`).join('、'):'—'}`;
+  }catch(e){el.textContent='狀態載入失敗，稍後再試。';}
+}
+async function adminTool(action,btn){
+  if(btn){btn.disabled=true;var _t=btn.textContent;btn.textContent='執行中…';}
+  try{
+    const r=await fetch('/api/admin/tools',{method:'POST',headers:TS_H,body:JSON.stringify({action})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok){toast(j.error||'執行失敗');}
+    else{toast(j.msg||(j.ok?'完成':'已略過'));fetchAdminTools();}
+  }catch(e){toast('執行失敗，請稍後再試');}
+  finally{if(btn){btn.disabled=false;btn.textContent=_t;}}
+}
+// Phase 1 維運：備份還原驗證 / 測試健檢告警
+async function opsBackupVerify(btn){
+  const el=document.getElementById('ops-out');if(btn){btn.disabled=true;var _t=btn.textContent;btn.textContent='驗證中…';}
+  try{
+    const r=await fetch('/api/admin/backup/verify',{method:'POST',cache:'no-store',headers:TS_H});
+    if(r.status===401){if(el)el.textContent='登入已逾時，請重新登入。';return;}
+    const d=await r.json();
+    fetchOps();
+    if(d.recorded===false)toast('這次驗證結果沒有存進資料庫，維運中心看不到這次結果');
+    if(!d.ok){if(el)el.innerHTML='<span style="color:var(--down)">備份還原驗證失敗：'+escH(d.error||'')+'</span>';return;}
+    const ok=d.match;
+    if(el)el.innerHTML='<b>備份還原驗證</b>：'+(ok?'<span style="color:var(--up)">✓ 可還原、筆數一致</span>':'<span style="color:var(--down)">⚠️ 筆數不一致，請檢查</span>')
+      +`　資料庫 ${d.rows_db} 筆／CSV ${d.rows_csv} 筆／還原 ${d.rows_restored} 筆・${d.columns} 欄・${(d.size_bytes/1024).toFixed(0)} KB`;
+  }catch(e){if(el)el.textContent='備份還原驗證失敗，請稍後再試。';}
+  finally{if(btn){btn.disabled=false;btn.textContent=_t;}}
+}
+async function loadNotifyPrefs(){
+  try{
+    const r=await fetch('/api/admin/notify_prefs',{cache:'no-store'});
+    if(!r.ok)return;const d=await r.json();
+    const g=document.getElementById('np-grade'),dr=document.getElementById('np-dir'),wl=document.getElementById('np-wl');
+    if(g)g.value=d.min_grade||'C';if(dr)dr.value=d.direction||'all';if(wl)wl.checked=!!d.watchlist_only;
+  }catch(e){}
+}
+async function saveNotifyPrefs(btn){
+  const g=document.getElementById('np-grade'),dr=document.getElementById('np-dir'),wl=document.getElementById('np-wl'),msg=document.getElementById('np-msg');
+  if(btn){btn.disabled=true;var _t=btn.textContent;btn.textContent='儲存中…';}
+  try{
+    const r=await fetch('/api/admin/notify_prefs',{method:'POST',headers:TS_H,body:JSON.stringify({min_grade:g.value,direction:dr.value,watchlist_only:wl.checked})});
+    const d=await r.json().catch(()=>({}));
+    if(msg)msg.textContent=r.ok&&d.ok?'✓ 已儲存':('儲存失敗：'+esc2(d.error||''));
+    if(msg)msg.style.color=r.ok&&d.ok?'var(--up)':'var(--down)';
+  }catch(e){if(msg){msg.textContent='儲存失敗，請稍後再試';msg.style.color='var(--down)';}}
+  finally{if(btn){btn.disabled=false;btn.textContent=_t;}}
+}
+async function opsHealthWatch(btn){
+  const el=document.getElementById('ops-out');if(btn){btn.disabled=true;var _t=btn.textContent;btn.textContent='健檢中…';}
+  try{
+    const r=await fetch('/api/admin/health_watch?run=1',{cache:'no-store',headers:{'X-TS':'1'}});
+    if(r.status===401){if(el)el.textContent='登入已逾時，請重新登入。';return;}
+    const d=await r.json(),res=(d&&d.result)||{};
+    const v=res.verdict||'—',c={ok:'var(--up)',warn:'var(--warn)',fail:'var(--down)'}[v]||'var(--t2)';
+    if(el)el.innerHTML='<b>健檢告警</b>：結果 <span style="color:'+c+'">'+escH(v)+'</span>　異常項 '+(res.fails!=null?res.fails:'—')
+      +(res.alerted?'　<span style="color:var(--down)">已發出 Telegram 告警</span>':'　未達告警條件（正常或節流中）')
+      +'<div class="mut" style="font-size:11px;margin-top:4px">平時每交易日 09:17／13:17／17:17 自動健檢，異常才通知。</div>';
+  }catch(e){if(el)el.textContent='健檢執行失敗，請稍後再試。';}
+  finally{if(btn){btn.disabled=false;btn.textContent=_t;}}
+}
+// ★ 新增：2026-09-29——重大訊息公告（真實 TWSE OpenAPI 資料，見 fundamentals.py
+// fetch_material_news_risk_map()）。後端有 6 小時記憶體快取，前端不需要跟
+// fetchState() 一樣每 30 秒重抓，改成頁面載入時抓一次＋每 10 分鐘刷新一次即可。
+let _materialNews=[],_materialNewsOk=null;
+async function fetchMaterialNews(){
+  try{
+    const d=await(await fetch('/api/material_news',{cache:'no-store'})).json();
+    if(d.error)throw new Error(d.error);
+    _materialNews=d.items||[];_materialNewsOk=d.ok;
+    setEl('news-count-badge',_materialNews.length);
+    renderMaterialNewsPreview();
+    if(document.getElementById('page-news').classList.contains('on'))renderMaterialNewsPage();
+  }catch(e){
+    setEl('news-count-badge','—');
+    const el=document.getElementById('news-preview');
+    if(el)el.innerHTML='<div class="empty">重大訊息公告載入失敗</div>';
+  }
+}
+function renderMaterialNewsPreview(){
+  const el=document.getElementById('news-preview');if(!el)return;
+  if(!_materialNews.length){
+    el.innerHTML=`<div class="empty"><div class="empty-label">重大訊息</div>${_materialNewsOk===false?'資料源本次抓取失敗（非「已確認無異常」）':'目前無命中風險關鍵字的公告'}</div>`;return;
+  }
+  el.innerHTML=_materialNews.slice(0,5).map(n=>`
+    <div style="padding:13px 20px;border-bottom:1px solid var(--line);display:flex;gap:14px;align-items:flex-start">
+      <span style="font-size:10px;color:var(--t3);white-space:nowrap;padding-top:2px">${safe(n.date)}</span>
+      <div style="min-width:0"><span style="font-weight:800;color:var(--t1);font-size:12px">${safe(n.name)}${n.code?'（'+safe(n.code)+'）':''}</span>
+        <div style="font-size:11.5px;color:var(--t2);margin-top:2px">${safe(n.subject)}</div></div>
+    </div>`).join('');
+}
+function renderMaterialNewsPage(){
+  const note=document.getElementById('news-source-note');
+  if(note)note.textContent='資料來源：證交所公開資料（上市公司重大訊息，只列近期公告）。上櫃公司的公告（櫃買中心）會出現在自選股頁，只列你清單裡的股票。'+
+    (_materialNewsOk===false?'　⚠ 本次抓取失敗，以下可能非最新':_materialNewsOk===true?'　✓ 本次抓取正常':'');
+  const tbody=document.getElementById('news-tbody');if(!tbody)return;
+  if(!_materialNews.length){
+    tbody.innerHTML=`<tr><td colspan="4" style="text-align:center;padding:30px;color:var(--t3)">${_materialNewsOk===false?'資料源本次抓取失敗':'目前無命中風險關鍵字的公告'}</td></tr>`;return;
+  }
+  tbody.innerHTML=_materialNews.map(n=>`
+    <tr><td>${safe(n.date)}</td><td><b>${safe(n.name)}</b></td><td style="color:var(--t3)">${safe(n.code)}</td>
+      <td style="white-space:normal;color:var(--alert)">${safe(n.subject)}</td></tr>`).join('');
+}
+
+// ★ 新增：2026-09-29——掃描股票池概況（真實資料，見 stock_universe.py
+// build_universe()），現有 /api/universe 端點原本只在後端存在、前端從未用過。
+async function fetchUniverse(){
+  const el=document.getElementById('universe-body');if(!el)return;
+  try{
+    const d=await(await fetch('/api/universe',{cache:'no-store'})).json();
+    if(d.error)throw new Error(d.error);
+    // ★ 修正：2026-09-29——後端 get_sector_count()（stock_universe.py）目前對
+    // 「產業分類資料源抓不到對應」的股票會回傳空字串當 key（不是統一併進
+    // 「其他」），前端如果直接照 key 印會出現一列完全空白的產業名稱，看起來
+    // 像渲染壞掉。這裡把空字串 key 顯示成「未分類」，資料本身不動、只是給
+    // 空字串一個看得懂的標籤。
+    const sectors=Object.entries(d.sectors||{}).sort((a,b)=>b[1]-a[1]);
+    el.innerHTML=`<div class="kv"><span>掃描池總數</span><span>${d.count||0} 檔</span></div>`+
+      sectors.map(([sec,cnt])=>`<div class="kv"><span>${sec||'未分類'}</span><span>${cnt} 檔</span></div>`).join('');
+  }catch(e){el.innerHTML='<div class="empty">股票池資料載入失敗</div>';}
+}
+
+let _btTicker=null;
+async function runBacktest(){
+  const raw=document.getElementById('bt-ticker').value.trim();
+  if(!raw){toast('請輸入股票代號');return;}
+  const ticker=encodeURIComponent(raw.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)));   /* 不自己補 .TW：伺服器會判斷上市／上櫃（SWE #8） */
+  _btTicker=ticker;
+  document.getElementById('bt-result').innerHTML='<div class="empty">回測中（約10秒）…</div>';
+  try{
+    const d=await(await fetch('/api/backtest/'+ticker)).json();
+    if(d.error){document.getElementById('bt-result').innerHTML=`<div class="empty">${esc2(d.error)}</div>`;return;}
+    const bd=d.by_direction||{};
+    const dirRow=(label,s)=>s&&s.n_trades?`<div class="kv"><span>${label}（${s.n_trades} 筆）</span><span>勝率 ${s.win_rate}%　損益 ${(s.total_pnl_twd||0).toLocaleString()} TWD</span></div>`:'';
+    const trades=(d.trades||[]);
+    const tradesRows=trades.length?trades.map(t=>`
+      <tr><td><span class="tag ${t.direction==='buy'?'green':'red'}">${t.direction==='buy'?'多':'空'}</span></td>
+        <td>${safeN(t.entry,2)}</td><td>${safeN(t.close,2)}</td>
+        <td>${t.result==='tp1'?'<span class="tag green">目標 1</span>':t.result==='tp2'?'<span class="tag green">目標 2</span>':t.result==='sl'?'<span class="tag red">SL</span>':`<span class="tag blue">${safe(t.result)}</span>`}</td>
+        <td>${safe(t.shares)}</td><td>${safe(t.hold_days,'—')}</td>
+        <td style="color:${clr(t.pnl_twd)}">${(t.pnl_twd||0)>=0?'+':''}${(t.pnl_twd||0).toLocaleString()}</td></tr>`).join('')
+      :'<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--t3)">尚無交易記錄</td></tr>';
+    document.getElementById('bt-result').innerHTML=`
+      <div class="sec-label" style="margin-top:0"><div class="bar"></div><div class="tx">${ticker} 回測結果</div></div>
+      <div class="hero-row" style="grid-template-columns:repeat(4,1fr)">
+          <div class="kpi" style="border-left:none"><div class="kpi-label">總交易</div><div class="kpi-val">${d.n_trades}</div></div>
+          <div class="kpi"><div class="kpi-label">勝率</div><div class="kpi-val">${d.win_rate}%</div><div class="kpi-sub">${d.n_wins}勝/${d.n_losses}負</div></div>
+          <div class="kpi"><div class="kpi-label">總損益</div><div class="kpi-val" style="color:${d.total_pnl_twd>=0?'var(--up)':'var(--down)'}">${(d.total_pnl_twd||0).toLocaleString()}</div><div class="kpi-sub">TWD</div></div>
+          <div class="kpi"><div class="kpi-label">報酬率</div><div class="kpi-val" style="color:${d.return_pct>=0?'var(--up)':'var(--down)'}">${d.return_pct}%</div></div>
+          <div class="kpi" style="border-left:none"><div class="kpi-label">年化報酬</div><div class="kpi-val">${safe(d.annual_return,'—')}%</div></div>
+          <div class="kpi"><div class="kpi-label">夏普值</div><div class="kpi-val">${d.sharpe||'—'}<span style="font-size:11px;color:var(--t3);margin-left:4px">${safe(d.grade,'')}</span></div></div>
+          <div class="kpi"><div class="kpi-label">最大回撤</div><div class="kpi-val">${d.max_drawdown}%<span style="font-size:11px;color:var(--t3);margin-left:4px">${safe(d.dd_grade,'')}</span></div></div>
+          <div class="kpi"><div class="kpi-label">Calmar</div><div class="kpi-val">${safe(d.calmar,'—')}</div></div>
+      </div>
+      <div class="grid2" style="margin-top:2px">
+        <div class="panel"><div class="panel-head"><div class="bar"></div><span class="panel-title">分方向表現</span></div>
+          <div class="panel-body">${dirRow('做多',bd.buy)||'<div class="kv"><span>做多</span><span style="color:var(--t3)">無交易</span></div>'}${dirRow('做空',bd.sell)||'<div class="kv"><span>做空</span><span style="color:var(--t3)">無交易</span></div>'}
+            <div class="kv"><span>平均持有</span><span>${d.avg_hold_days} 天</span></div>
+            <div class="kv"><span>最大連續虧損</span><span>${safe(d.max_consec_loss,'—')} 筆</span></div>
+          </div>
+        </div>
+        <div class="panel"><div class="panel-head"><div class="bar"></div><span class="panel-title">樣本外測試（Walk-Forward）</span></div>
+          <div class="panel-body" id="wf-body">
+            <button class="btn" onclick="runWalkForward()">執行樣本外測試</button>
+            <div style="font-size:10.5px;color:var(--t3);margin-top:8px">用「訓練期找參數、測試期驗證」的方式重跑，避免用同一段資料既調參又評分（look-ahead 偏誤）。</div>
+          </div>
+        </div>
+      </div>
+      <div class="note-box" style="margin-top:2px">此回測已計入台股手續費、交易稅與部位規模；<b>但目前不含大盤基準比較、不追蹤每筆進出場日期</b>（下面交易明細只有進出場價與結果，沒有日期），這兩項是既有規劃書提到、但這個系統目前還沒做的部分。歷史回測不代表未來績效。</div>
+      <div class="sec-label"><div class="bar"></div><div class="tx">交易明細（最近 ${trades.length} 筆）</div></div>
+      <div class="panel card"><div style="overflow-x:auto"><table class="tbl">
+        <thead><tr><th>方向</th><th>進場價</th><th>出場價</th><th>結果</th><th>股數</th><th>持有天數</th><th>損益(TWD)</th></tr></thead>
+        <tbody>${tradesRows}</tbody>
+      </table></div></div>`;
+  }catch(e){document.getElementById('bt-result').innerHTML=`<div class="empty">${esc2(e.message)}</div>`;}
+}
+async function runWalkForward(){
+  if(!_btTicker)return;
+  const el=document.getElementById('wf-body');if(!el)return;
+  el.innerHTML='<div class="empty">樣本外測試中…</div>';
+  try{
+    const d=await(await fetch('/api/backtest/'+_btTicker+'/walkforward')).json();
+    if(d.error){el.innerHTML=`<div class="empty">${esc2(d.error)}</div>`;return;}
+    const windows=(d.window_results||[]).map(w=>`<div class="kv"><span>第 ${w.window} 期（訓練後測試）</span><span>${w.n_trades} 筆　勝率 ${w.win_rate}%　${(w.total_pnl||0)>=0?'+':''}${(w.total_pnl||0).toLocaleString()} TWD</span></div>`).join('');
+    el.innerHTML=`
+      <div class="kv"><span>整體樣本外勝率</span><span>${d.overall_win_rate}%（${d.total_trades} 筆）</span></div>
+      <div class="kv"><span>穩定度</span><span>${d.stability}%（${d.n_windows} 期中勝率 ≥50% 的比例）</span></div>
+      ${windows}
+      <div style="font-size:10.5px;color:var(--t3);margin-top:8px">訓練期 ${d.train_bars} 根K棒、測試期 ${d.test_bars} 根K棒，逐期往前滾動。</div>`;
+  }catch(e){el.innerHTML=`<div class="empty">${esc2(e.message)}</div>`;}
+}
+
+// Render
+function renderAll(d){
+  renderIndex(d.market_overview?.index||{});renderKPIs(d);
+  renderMast(d);try{renderV3Overview(d);}catch(e){console.warn(e)}renderLatestSignals(d.active_signals||[]);renderSignals();renderMarketSummary(d.market_overview||{});
+  renderSidebar(d);document.getElementById('version').textContent='v'+(d.version||'1.0.0');
+  updateFreshBadge(d.market_overview?.fetched_at,d);
+  const sh=(d.scan_history||[])[0];if(sh)setEl('scan-dur-side','上次掃描 '+(sh.scan_date||'')+'　耗時 '+(sh.duration_min!=null?Number(sh.duration_min).toFixed(1)+' 分':'—'));
+}
+
+// ★ 修正：2026-09-26（稽核發現）——原本這裡用同一個「是不是 fugle 或
+// twse_official」的條件套用在全部 7 個指標上，判斷是否顯示「備援來源」。
+// 但 VIX/DXY/S&P500/黃金/比特幣本來就只可能來自國際資料源（yfinance/
+// coingecko），從來沒有機會、也不應該去用 fugle/twse_official，結果這幾個
+// 指標無論抓取正常與否都被永久標成「備援來源」，等於這個警示標籤對這 5 個
+// 指標完全沒有鑑別度、只會誤導使用者以為它們一直在用降級來源。改成每個
+// 指標各自定義「正常（非備援）來源」清單，只有真的落到清單以外的來源
+// （例如 twii 從 fugle/twse_official 降到 yfinance_*，或 tpex 從
+// tpex_official_cffi 降到 yfinance_^TWOII_approx）才標「備援來源」。
+const IDX_PRIMARY_SOURCES={
+  twii:['fugle','twse_official'],
+  tpex:['tpex_official_cffi','tpex_openapi'],
+  vix:['yfinance'],
+  sp500:['yfinance'],
+  dxy:['yfinance'],
+  gold:['yfinance_GC=F'],
+  btc:['coingecko','yfinance'],
+};
+function renderIndex(idx){
+  [['twii','twii-val','twii-chg'],['tpex','tpex-val','tpex-chg'],['vix','vix-val','vix-chg'],['sp500','sp500-val','sp500-chg'],['dxy','dxy-val','dxy-chg'],['gold','gold-val','gold-chg'],['btc','btc-val','btc-chg']].forEach(([key,valId,chgId])=>{
+    const d=idx[key]||{};const p=d.price;
+    setEl(valId,p?parseFloat(p).toLocaleString('zh-TW',{maximumFractionDigits:2}):'—');
+    if(chgId){const el=document.getElementById(chgId);if(el&&!p){el.textContent='—';el.style.color='var(--t3)';}else if(el&&d.chg!==undefined&&d.chg!==null){el.textContent=chgStr(d.chg);el.style.color=clr(d.chg);}}
+    // ★ 新增：2026-09-19——每個指數實際上有多個資料來源（富果/TWSE官方/yfinance
+    // 各期間 fallback，見 data_fetcher.py），來源字串本身早就存在後端回傳的
+    // json裡（d.source），但前端從來沒有顯示過，使用者完全看不出眼前這個數字
+    // 是主要來源正常抓到、還是已經 fallback 到備援來源、甚至是抓取失敗的預設值
+    // （source==="error"）。這裡在數值下方補一行小字標示，抓取失敗時額外標紅。
+    const chipEl=document.getElementById(valId)?.closest('.ticker-item');
+    if(chipEl){
+      let srcEl=chipEl.querySelector('.idx-src');
+      const isErr=d.source==='error'||!p;
+      const primaries=IDX_PRIMARY_SOURCES[key]||[];
+      if(isErr||( d.source && !primaries.includes(d.source))){
+        if(!srcEl){srcEl=document.createElement('div');srcEl.className='idx-src';chipEl.appendChild(srcEl);}
+        srcEl.className='idx-src'+(isErr?' err':'');
+        srcEl.textContent=isErr?'來源異常':'備援來源';
+      }else if(srcEl){srcEl.remove();}
+    }
+  });
+  // 外資資料抓不到時不再顯示「買超0億」（看起來像真的是 0）
+  const fnRaw=_state?.market_overview?.foreign?.net_buy_twd;const fnOk=typeof fnRaw==='number'&&isFinite(fnRaw);const fn=fnOk?fnRaw:0;
+  setEl('foreign-val',fnOk?(fn>=0?'買超':'賣超')+Math.abs(fn/1e8).toFixed(fn!==0&&Math.abs(fn)<1e9?1:0)+'億':'—');
+  setColor('foreign-val',!fnOk?'var(--t3)':fn>=0?'var(--up)':'var(--down)');
+  const fd=String(_state?.market_overview?.foreign?.date||'');
+  setEl('foreign-date',fd.length===8?fd.slice(4,6)+'/'+fd.slice(6)+' 外資及陸資':'資料日期未知');
+}
+
+function renderKPIs(d){
+  const sys=d.system_status||{};const wr=d.win_rate||{};
+  // 大盤資料異常時後端回 env_score=null：顯示「—」，不再拿情緒分數或 50 頂替
+  const envNA0=('env_score' in sys)&&sys.env_score==null;const env=envNA0?null:(sys.env_score??d.sentiment_score??null);const envNA=envNA0||env==null;
+  setEl('env-score',envNA?'—':safeN(env,0));setEl('env-status',safe(sys.env_status||'—'));
+  setColor('env-score',envNA?'var(--t3)':env>=70?'var(--up)':env>=40?'var(--warn)':'var(--alert)');
+  {const eb=document.getElementById('env-bar');if(eb){eb.style.width=envNA?'0%':Math.max(0,Math.min(100,Number(env)||0))+'%';eb.style.background=envNA?'var(--t3)':env>=70?'var(--up)':env>=40?'var(--warn)':'var(--alert)';}}
+  setEl('sentiment-score',safeN(d.sentiment_score,0));setEl('sentiment-zh',safe(d.sentiment_zh));
+  setEl('signal-count',safe(d.signal_count,0));setEl('sig-count-badge',safe(d.signal_count,0));
+  // ★ 修正：2026-09-29——使用者回報「已經0勝4負，勝率卻顯示—%」。根因：
+  // `wrPct?...: '—%'` 用真假值判斷要不要顯示百分比，但 JS 裡 0 是 falsy，
+  // 0.0% 的合法勝率（真的有已平倉交易、只是全輸）跟「根本還沒有任何已平倉
+  // 交易、算不出勝率」这兩種情況被這個判斷式混為一談，全部顯示「—%」。
+  // 改成看 wr.closed（已平倉筆數）有沒有資料來決定，不是看勝率數值本身
+  // 是不是 0。
+  const wrPct=wr.win_rate??0; const hasClosedTrades=(wr.closed||0)>0;
+  setEl('win-rate',hasClosedTrades?safeN(wrPct,1)+'%':'—%');
+  setColor('win-rate',hasClosedTrades?clr(wrPct-50):'var(--t1)');
+  setEl('wr-sub',wr.wins!==undefined?`${wr.wins}勝/${wr.losses}負`:'尚無記錄');
+  setEl('scan-count',safe(d.scan_count,0));
+  const scanHM=toTaipeiHM(d.last_scan_time);
+  setEl('last-scan-top',scanHM?'最後：'+scanHM+'（'+ageLabel(ageMinutes(d.last_scan_time))+'）':'尚未掃描');
+}
+
+// ★ 新增：2026-09-29——scanner.py 早就有幫每筆訊號標「獲利品質(quality_check)」
+// 跟「重大訊息(news_check)」三態（checked/not_covered/unavailable，見
+// scanner.py 加減分邏輯段落的說明），但前端從未渲染出來，使用者只能靠加減分
+// 有沒有動猜，看不出這檔到底「查過確認乾淨」還是「本來就沒查」。這裡統一用
+// 一個 helper 把三態轉成清楚的中文徽章。
+function qnBadge(v,label){
+  const map={checked:['已查·正常','var(--ok)'],not_covered:['未涵蓋','var(--t3)'],unavailable:['資料異常','var(--warn)']};
+  const [tx,c]=map[v]||['—','var(--t3)'];
+  return `<span style="color:${c}">${label} ${tx}</span>`;
+}
+
+const GRADE_ZH={A:'甲',B:'乙',C:'丙'};
+function sealHtml(s){const g=s.grade||'C';return `<div class="seal ${s.direction==='buy'?'':'sell'} g${g}" title="評分 ${s.score||0}"><b>${s.score||0}</b><i>${GRADE_ZH[g]||g}</i></div>`;}
+function chaseHtml(s){
+  if(!s.chase_level)return '';
+  const lv=s.chase_level,zh={low:'低',mid:'中',high:'高'}[lv];
+  const bits=[];
+  if(s.ext_atr!==undefined&&s.ext_atr!==null)bits.push('離20日線 '+safeN(s.ext_atr,1)+' ATR');
+  if(s.sl_atr!==undefined&&s.sl_atr!==null)bits.push('停損 '+safeN(s.sl_atr,1)+' ATR');
+  return `<div class="chase ${lv}"><span class="k">追高風險</span><span class="m"><u></u><u></u><u></u></span><span class="tx ${lv}">${zh}</span><span style="color:var(--t3)">${bits.join('　')}</span></div>`;
+}
+// ===== v3 總覽頁（2026-10-23）：加權指數走勢圖（TWSE 官方每日收盤）＋焦點卡＋自選股＋快速前往＋最新訊號卡 =====
+let _v3Hist=null,_v3HistT=0,_v3Rng=12,_v3Brd=null,_v3BrdT=0,_v3State=null;

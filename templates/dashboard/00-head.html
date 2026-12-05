@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}</style>
+<title>台股波段｜盤前研究</title>
+<meta name="description" content="台股盤前波段研究：每個交易日開盤前定案，公開掃描摘要、研究方法與風控規格（僅供研究參考，不構成投資建議）。">
+<meta property="og:title" content="台股波段｜盤前研究"><meta property="og:description" content="查看上市櫃股票的掃描摘要、研究方法與風控規格（僅供研究參考，不構成投資建議）">
+<meta property="og:type" content="website"><meta name="theme-color" content="#f1f1ef">
+<link rel="manifest" href="/manifest.webmanifest">
+<script>(function(){try{var t=localStorage.getItem('dashTheme');if(!localStorage.getItem('dashThemeV3')){t='light';localStorage.setItem('dashTheme','light');localStorage.setItem('dashThemeV3','1');}if(t==='system'){t=(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';}/* 2026-12-02 設定：跟隨系統 */if(t!=='dark'&&t!=='light')t='light';/* 2026-10-23：設計系統 v3 改為淺色預設，未設定過一律淺色 */document.documentElement.setAttribute('data-theme',t);if(t==='dark'){var m=document.querySelector('meta[name=theme-color]');if(m)m.content='#0a0b0d'}
+/* 2026-11-11 P2-A B01：資訊密度偏好（compact/舒適），只存本機、不影響任何模型參數 */
+try{if(localStorage.getItem('dashDensity')==='compact')document.documentElement.classList.add('density-compact');}catch(e2){}
+/* 2026-12-02 個人設定（Codex 建議第一批）：漲跌配色與行情閃動，第一次繪製前套用，避免先紅後綠閃一下。只影響顯示。 */
+try{var mp=localStorage.getItem('dashMarketPalette');document.documentElement.setAttribute('data-mp',(mp==='intl'||mp==='acc')?mp:'tw');
+  if(localStorage.getItem('dashQuoteFlash')==='off')document.documentElement.setAttribute('data-qflash','off');}catch(e3){document.documentElement.setAttribute('data-mp','tw');}
+}catch(e){document.documentElement.setAttribute('data-theme','light');document.documentElement.setAttribute('data-mp','tw')}})();</script>
+<script>/* ★ 2026-12-02 裝置自動適應（Codex 規劃 A1／A2，docs/research/codex/codex_20261202_device_human_v1_answer.md）：
+   第一次繪製前就決定版面，之後轉向、分割視窗、縮放、折疊機開合時即時重算。
+   · 手動選過「手機版／電腦版」者一律照手動（原本要等主程式載入才套用，會閃一下）；
+   · 自動模式：寬度 ≤640px 由 CSS 處理；另外「觸控為主、橫放、可用高度 <500px」（手機橫放）也用手機版（原本會跳成電腦版）；
+   · 平板（觸控、寬度 >640px）維持寬版排版，但觸控目標放大（見 #ux-layfix 的 pointer:coarse 規則）；
+   · 系統／瀏覽器只用於「裝置與顯示資訊」與回報，版面判斷看實際可用空間與輸入方式，不看型號。 */
+(function(){var d=document.documentElement,n=navigator,ua=n.userAgent||'',vm=null;
+try{vm=localStorage.getItem('dashViewMode');}catch(e){}
+if(vm==='mobile')d.classList.add('force-mobile');else if(vm==='desktop')d.classList.add('force-desktop');
+var touch=(n.maxTouchPoints||0)>1||(function(){try{return matchMedia('(pointer:coarse)').matches;}catch(e){return false;}})(),plat=((n.userAgentData&&n.userAgentData.platform)||n.platform||'');
+var os=/iPhone|iPod/.test(ua)?'ios':(/iPad/.test(ua)||((/Mac/.test(plat)||/Macintosh/.test(ua))&&touch))?'ipados':/Android/.test(ua)?'android':(/Win/.test(plat)||/Windows/.test(ua))?'windows':(/Mac/.test(plat)||/Macintosh/.test(ua))?'mac':/CrOS/.test(ua)?'chromeos':/Linux/.test(plat)?'linux':'other';
+var br=/SamsungBrowser/.test(ua)?'samsung':/Edg\//.test(ua)?'edge':/CriOS|Chrome\//.test(ua)?'chrome':/FxiOS|Firefox\//.test(ua)?'firefox':/Safari\//.test(ua)?'safari':'other';
+d.classList.add('os-'+os);
+var mm=function(q){try{return matchMedia(q).matches;}catch(e){return false;}};
+var dev=window.__dev={os:os,br:br,manual:(vm==='mobile'||vm==='desktop')?vm:''};/* 安全區（瀏海／動態島／Home 指示條）：只有手機（短邊 <600px 的觸控裝置）才讓畫面延伸到螢幕邊緣（viewport-fit=cover），手機版的頂欄、底欄、側欄、搜尋面板都已預留 env(safe-area-inset-*)；平板與電腦維持瀏覽器預設，避免被系統列擋住。 */try{var sm=Math.min(screen.width||9999,screen.height||9999);if(touch&&sm<600){var vp=document.querySelector('meta[name=viewport]');if(vp&&vp.content.indexOf('viewport-fit')<0)vp.setAttribute('content',vp.content+',viewport-fit=cover');d.classList.add('vp-cover');dev.cover=1;}}catch(e){}
+function geo(){
+  var w=window.innerWidth,h=window.innerHeight,coarse=mm('(pointer:coarse)')||(!mm('(hover:hover)')&&touch);
+  var land=w>h,shortLand=coarse&&land&&h<500&&w<=1100;
+  if(!dev.manual){
+    if(shortLand&&!d.classList.contains('force-mobile')){d.classList.add('force-mobile');d.setAttribute('data-auto-mobile','1');}
+    else if(!shortLand&&d.getAttribute('data-auto-mobile')){d.classList.remove('force-mobile');d.removeAttribute('data-auto-mobile');}
+  }
+  var mode=d.classList.contains('force-mobile')?'mobile':d.classList.contains('force-desktop')?'desktop':(w<=640?'mobile':(coarse&&w<=1100?'tablet':'desktop'));
+  d.setAttribute('data-layout',mode);
+  d.classList.toggle('touch-ui',!!coarse);
+  dev.w=w;dev.h=h;dev.dpr=window.devicePixelRatio||1;dev.coarse=!!coarse;dev.land=land;dev.layout=mode;
+  dev.display=mm('(display-mode: fullscreen)')?'fullscreen':(mm('(display-mode: standalone)')||n.standalone===true)?'app':mm('(display-mode: minimal-ui)')?'minimal-ui':'browser';
+}
+geo();window.__devGeo=geo;
+var q=0;function sched(){if(q)return;q=requestAnimationFrame(function(){q=0;geo();try{if(window.updateViewToggleBtn)updateViewToggleBtn();}catch(e){}});}
+window.addEventListener('resize',sched);window.addEventListener('orientationchange',sched);
+try{if(screen.orientation)screen.orientation.addEventListener('change',sched);}catch(e){}
+try{if(window.visualViewport)visualViewport.addEventListener('resize',sched);}catch(e){}
+['(pointer:coarse)','(display-mode: standalone)','(display-mode: fullscreen)'].forEach(function(qs){try{var m=matchMedia(qs);(m.addEventListener?m.addEventListener('change',sched):m.addListener(sched));}catch(e){}});
+})();</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b1f3a'/%3E%3Cpath d='M6 22l6-8 5 5 9-12' stroke='%23e5484d' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js" integrity="sha512-ZwR1/gSZM3ai6vCdI+LVF1zSq/5HznD3ZSTk7kajkaj4D292NLuduDCO1c/NT8Id+jE58KYLKT7hXnbtryGmMg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
