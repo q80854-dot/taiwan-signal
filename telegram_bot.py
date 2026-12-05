@@ -914,7 +914,9 @@ def send_alert(message: str, level: str = "info", web_event: bool = True, privat
     web_event=False：呼叫端已自行寫入專屬類別的通知（例如自選股重大訊息），不再另存一份系統通知
     （2026-12-03 自選股隱私：系統通知副本會出現在所有會員的通知中心）。
     private=True：內容含站主自選股（公告、警示、月營收），只送站主本人（TELEGRAM_CHAT_ID），不送其他管理員；
-    是否改寄備援 Email 也只看站主本人有沒有收到。"""
+    是否改寄備援 Email 也只看站主本人有沒有收到。
+    回傳是否至少有一個管道收下（Telegram、備援 Email、網頁通知中心）；呼叫端多半忽略，對帳等「送不出去要重試」的
+    地方據此判斷（2026-12-05 Codex 審查：原本三個管道都失敗也正常返回，呼叫端無從得知）。"""
     emoji = {"info": "ℹ️", "warning": "⚠️", "error": "🚨"}.get(level, "📢")
     # 1) 優先：Telegram（站主）
     # ★ 2026-11-14（稽核 BUG-3，使用者同意修正）：訊息常含例外字串（如 "'<' not supported"、
@@ -936,17 +938,21 @@ def send_alert(message: str, level: str = "info", web_event: bool = True, privat
         logger.warning(f"send_alert Telegram 失敗（仍會寫入網頁通知中心）：{e}")
     # 1b) ★ 2026-11-29 資料源備援總檢查 A4：Telegram 送不出去時（token 失效、API 掛掉、沒有站主 chat），
     # 警告／錯誤等級改寄 Email（沿用每月備份已設定的 BACKUP_SMTP_*）。只在 Telegram 失敗時才寄，避免重複。
+    mail_ok = False
     if not tg_ok and level in ("warning", "error"):
-        _email_alert(f"{emoji} 台股系統{'警報' if level == 'error' else '通知'}（Telegram 無法送達）", str(message))
+        mail_ok = bool(_email_alert(f"{emoji} 台股系統{'警報' if level == 'error' else '通知'}（Telegram 無法送達）",
+                                    str(message)))
     # 2) 其次：網頁通知中心（即使 Telegram 沒設定／失敗，站主在網頁也看得到故障紀錄）
     if not web_event:
-        return
+        return tg_ok or mail_ok
+    web_ok = False
     try:
         from state_store import store
         title = {"error": "🚨 系統警報", "warning": "⚠️ 系統通知"}.get(level, "ℹ️ 系統通知")
-        store.add_event("system", title, message)
+        web_ok = bool(store.add_event("system", title, message))
     except Exception as e:
         logger.warning(f"send_alert 寫入網頁通知中心失敗：{e}")
+    return tg_ok or mail_ok or web_ok
 
 # ══════════════════════════════════════════════
 # Bot 指令
