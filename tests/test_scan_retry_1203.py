@@ -118,8 +118,10 @@ def test_push_status_sent_dup_and_interrupted(monkeypatch):
                                    {"scanned": 1, "duration_min": 1}, slot=_SLOT) == "dup"
         assert len([a for a in alerts if a[1] is True]) == 1
         store.set_meta(f"scan_slot_done:{_today()}:{_SLOT}", {"at": "x"})
+        # 時段已完成卻又寫入新訊號（前置檢查讀不到完成標記而重跑）：這批沒推 → skipped，由呼叫端列名私訊（Codex 12/05 第3輪）
         assert eng._push_premarket([{"ticker": "ZZ03.TW", "name": "測試3"}],
-                                   {"scanned": 1, "duration_min": 1}, slot=_SLOT) == "dup"
+                                   {"scanned": 1, "duration_min": 1}, slot=_SLOT) == "skipped"
+        assert eng._push_premarket([], {"scanned": 1, "duration_min": 1}, slot=_SLOT) == "dup"
         assert pushed == ["ZZ01.TW"]
     finally:
         _clear(store)
