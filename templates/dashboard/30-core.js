@@ -164,7 +164,9 @@ async function fetchRisk(){
     ].map(k=>`<div class="kpi"><div class="kpi-label">${k[0]}</div><div class="kpi-val">${k[1]}</div><div class="kpi-sub">${k[2]}</div></div>`).join('');
     document.getElementById('risk-sec').innerHTML=rows.length?rows.map(([k,v])=>{const pc=tot?v.r/tot*100:0;return `<tr><td>${esc(k)}</td><td>${v.n}</td><td>${f0(v.r)}</td><td>${pc.toFixed(0)}%</td><td><div style="height:8px;background:var(--s3);border-radius:4px"><div style="height:100%;width:${pc}%;background:${pc>50?'var(--alert)':'var(--accent)'};border-radius:4px"></div></div></td></tr>`}).join(''):'<tr><td colspan="5" style="text-align:center;padding:20px;color:var(--t3)">目前沒有持倉</td></tr>';
     document.getElementById('risk-pos').innerHTML=ps.length?ps.map(p=>{const r=p.r_now;return `<tr><td>${esc(p.code)} ${esc(p.name)}</td><td>${esc(p.sector)||'—'}</td><td>${p.last!=null?(+p.last).toFixed(2):'—'}</td><td>${p.stop!=null?(+p.stop).toFixed(2):'—'}</td><td>${p.cushion_pct!=null?p.cushion_pct.toFixed(1)+'%':'—'}</td><td style="color:${r>=0?'var(--up)':'var(--down)'};font-weight:700">${r==null?'—':(r>=0?'+':'')+r.toFixed(2)+'R'}</td><td>${f0(p.risk_twd)}</td></tr>`}).join(''):'<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--t3)">目前沒有持倉</td></tr>';
-  }catch(e){document.getElementById('risk-kpi').innerHTML='<div class="empty">載入失敗</div>';}
+  }catch(e){document.getElementById('risk-kpi').innerHTML='<div class="empty">載入失敗</div>';   /* 12/05：不留上次的表格 */
+    const fl=n=>`<tr><td colspan="${n}" style="text-align:center;padding:20px;color:var(--t3)">持倉資料暫時讀不到</td></tr>`;
+    document.getElementById('risk-sec').innerHTML=fl(5);document.getElementById('risk-pos').innerHTML=fl(7);}
 }
 // ★ 2026-10-16：每日詳細市場報告（盤前／盤後，含美股／原油／匯率／利率＋AI 分析）
 window._rpKind=window._rpKind||'postmarket';
