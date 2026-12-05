@@ -1,0 +1,8 @@
+# 既有測試子案例執行紀錄（W00 證據）
+# sha=a0bb1c6d21cb80e46577fd359337e254e062ad97 python=Python 3.13.18 at=2026-12-05T14:55:33Z
+# 指令：env -u DATABASE_URL -u TELEGRAM_BOT_TOKEN -u TELEGRAM_CHAT_ID python -m pytest -q -p no:warnings tests/test_attack_sim.py::test_cross_site_write_blocked tests/test_run_lease_1202.py tests/test_risk_gate_fail_closed.py tests/test_audit_b1_scan_1205.py tests/test_audit_b1_risk_1205.py tests/test_app_split_jobs_1205.py tests/test_routes_split_1205.py
+# 注意：pytest 會匯入 app（執行會員模組程式碼，與 CI 相同）；本機 Python 與正式（3.14.10）不同
+........................................................................ [ 97%]
+..                                                                       [100%]
+74 passed in 6.53s
+pytest_exit=0

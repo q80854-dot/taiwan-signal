@@ -1,0 +1,17 @@
+# 隔離模組 _isolate.py sha256=9da4b93c84b7（v1.3）；兩支腳本結束碼皆為 0；受測程式內容等於 a0bb1c6
+# 反向檢查：在 repo 根目錄放一個未追蹤的 json.py → ISOLATION_FAIL，結束碼 2（防匯入遮蔽有效）
+# repro_w04_w10.py
+RUN sha=f297e4063a21e65c754ddd1e8f7301841b0fd264 code_equals=a0bb1c6 script_sha256=23359f3a288b python=3.13.18 flask=3.1.3 werkzeug=3.1.9 at=2026-12-05T15:02:04+00:00
+RUN isolation=ok（-I 乾淨環境、dotenv 替身、SQLite 在暫存目錄、Telegram 設定為空、socket 連線與 DNS 已攔截）
+OUT TS-001_inner_collision REPRODUCED | handler 執行 1 次；第二個請求（a='1&b=2'）拿到 {'args': {'a': ['1'], 'b': ['2']}}
+OUT TS-001_outer_collision REPRODUCED | k1='m|/api/x?a=1&b=2' k2='m|/api/x?a=1&b=2'
+OUT TS-002_lock_clear_double_exec REPRODUCED | 第一次進入=True 原鎖已被清出鎖表=True 第二次進入時第一次仍在執行=True 第一次逾時=False 執行次數=2（預期 1） 例外=[]
+OUT TS-004_entity_split REPRODUCED | 段數=3；第 2 段結尾='甲甲&a'；第 3 段開頭='mp;乙'
+OUT TS-003_claim_not_released REPRODUCED | 第一次：claim 取得=[('report_tg:post:2099-01-02:rule', True)] 送出 1 則且全失敗；第二次（通道已恢復）：claim 回傳=[('report_tg:post:2099-01-02:rule', False)] 送出 0 則；對照新鍵送出成功=True
+SUMMARY 5/5 重現 
+# repro_w08.py
+RUN sha=f297e4063a21e65c754ddd1e8f7301841b0fd264 code_equals=a0bb1c6 script_sha256=71de8408dba0 python=3.13.18 flask=3.1.3 werkzeug=3.1.9 at=2026-12-05T15:02:05+00:00
+RUN isolation=ok（-I 乾淨環境、dotenv 替身、SQLite 在暫存目錄、Telegram 設定為空、socket 連線與 DNS 已攔截）
+OUT TS-007_partial_fields_available REPRODUCED | 只有 source 欄位 → {'level': 'normal', 'twii_chg': 0.0, 'vix': 20.0, 'data_available': True}（輔助檢查函式層級；正式發訊路徑另見矩陣說明）
+OUT V17_missing_risk_twd_as_zero REPRODUCED | 一筆部位缺 risk_twd → total_risk_twd=0（缺值被當 0，不是拒絕）
+SUMMARY 2/2 重現 
