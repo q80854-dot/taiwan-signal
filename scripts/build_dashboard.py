@@ -44,7 +44,7 @@ def part_names():
     if dup:
         raise PartsError(f"分段序號重複：{', '.join(dup)}（串接順序會不明確）")
     js = [n for n in names if n.endswith(".js")]
-    if not names or not names[0].startswith("00-") or not names[-1].startswith("90-") \
+    if not names or not names[0].startswith("00-") or not any(n.startswith("90-") for n in names) \
             or not any(n.startswith("20-") for n in names) or not js:
         raise PartsError("分段缺少必要段落：需有 00 頁首、20 版面、至少一段 .js 主程式、90 結尾")
     if any(n[:1] not in "34" for n in js):
@@ -80,8 +80,12 @@ def build() -> str:
     last = max(i for i, n in enumerate(names) if n.endswith(".js"))
     if any(not n.endswith(".js") for n in names[first:last + 1]):
         raise PartsError("主程式 .js 分段之間不可夾 .html 分段")
-    if not texts[names[first - 1]].rstrip().endswith("<script>") or not texts[names[last + 1]].startswith("</script>"):
-        raise PartsError("主程式前一段必須以 <script> 結尾、後一段必須以 </script> 開頭")
+    if not texts[names[first - 1]].rstrip().endswith("<script>") or not names[last + 1].startswith("90-") \
+            or not texts[names[last + 1]].startswith("</script>"):
+        raise PartsError("主程式前一段必須以 <script> 結尾、後一段必須是 90 結尾段並以 </script> 開頭")
+    pre = "".join(texts[n] for n in names[:first])
+    if pre.rfind("<!--") > pre.rfind("-->"):
+        raise PartsError("主程式的 <script> 落在沒關閉的 HTML 註解裡（瀏覽器不會執行主程式）")
     return "".join(texts[n] for n in names)
 
 

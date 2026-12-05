@@ -31,10 +31,37 @@ def test_parts_cover_expected_sections():
     a = html.index("".join(open(os.path.join(bd.PARTS_DIR, n), encoding="utf-8").read() for n in names
                            if n.endswith(".js")))
     assert html[:a].rstrip().endswith("<script>")
-    # 瀏覽器實際拿到的主程式（20 版面結尾的 <script> 到下一個 </script>）逐字等於全部 .js 分段（Codex 12/05 第4輪）
-    pre = "".join(open(os.path.join(bd.PARTS_DIR, n), encoding="utf-8").read() for n in names if n[:2] <= "20")
-    assert pre.rstrip().endswith("<script>") and html.startswith(pre)
-    assert html[len(pre):html.index("</script>", len(pre))] == bd.main_script()
+    # 瀏覽器實際拿到的主程式：用 HTML 解析器取出最大的 <script> 內文（註解裡的不算），
+    # 逐字等於「20 版面結尾 <script> 之後的換行＋全部 .js 分段」（Codex 12/05 第4、5輪）
+    tail20 = open(os.path.join(bd.PARTS_DIR, body[0]), encoding="utf-8").read()
+    lead = tail20[tail20.rindex("<script>") + len("<script>"):]
+    assert _main_script_parsed(html) == lead + bd.main_script()
+
+
+def _main_script_parsed(html):
+    from html.parser import HTMLParser
+
+    class P(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=False)
+            self.cur, self.scripts = None, []
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "script":
+                self.cur = []
+
+        def handle_endtag(self, tag):
+            if tag == "script" and self.cur is not None:
+                self.scripts.append("".join(self.cur))
+                self.cur = None
+
+        def handle_data(self, data):
+            if self.cur is not None:
+                self.cur.append(data)
+    p = P()
+    p.feed(html)
+    p.close()
+    return max(p.scripts, key=len) if p.scripts else ""
 
 
 def _node():
@@ -119,13 +146,19 @@ def test_parts_validator_rejects_bad_layout(tmp_path, monkeypatch):
         _parts(tmp_path / str(i), monkeypatch, files)
         with pytest.raises(bd.PartsError):
             bd.part_names()
-    # 結構：主程式前一段要以 <script> 結尾、後一段要以 </script> 開頭
-    for j, files in enumerate(({**_OK, "20-body.html": "<div>\n"}, {**_OK, "90-tail.html": "<p></p>\n</script>\n"})):
+    # 結構：主程式前一段要以 <script> 結尾、後一段要以 </script> 開頭；<script> 不可落在沒關閉的註解裡
+    for j, files in enumerate(({**_OK, "20-body.html": "<div>\n"}, {**_OK, "90-tail.html": "<p></p>\n</script>\n"},
+                               {**_OK, "20-body.html": "<!-- <script>\n", "90-tail.html": "</script> -->\n"})):
         (tmp_path / f"s{j}").mkdir()
         _parts(tmp_path / f"s{j}", monkeypatch, files)
         bd.part_names()
         with pytest.raises(bd.PartsError):
             bd.build()
+    # 90 關閉主程式後可以接 91～99 的 .html 結尾段
+    (tmp_path / "tail").mkdir()
+    _parts(tmp_path / "tail", monkeypatch, {**_OK, "91-extra.html": "<p>x</p>\n"})
+    assert bd.build().endswith("</script>\n<p>x</p>\n")
+    assert _main_script_parsed(bd.build()) == "\n" + bd.main_script()
     (tmp_path / "ok").mkdir()
     d = _parts(tmp_path / "ok", monkeypatch, _OK)
     (d / "15-dir.html").mkdir()                              # 資料夾不可冒充分段
