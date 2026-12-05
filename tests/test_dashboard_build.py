@@ -31,6 +31,10 @@ def test_parts_cover_expected_sections():
     a = html.index("".join(open(os.path.join(bd.PARTS_DIR, n), encoding="utf-8").read() for n in names
                            if n.endswith(".js")))
     assert html[:a].rstrip().endswith("<script>")
+    # 瀏覽器實際拿到的主程式（20 版面結尾的 <script> 到下一個 </script>）逐字等於全部 .js 分段（Codex 12/05 第4輪）
+    pre = "".join(open(os.path.join(bd.PARTS_DIR, n), encoding="utf-8").read() for n in names if n[:2] <= "20")
+    assert pre.rstrip().endswith("<script>") and html.startswith(pre)
+    assert html[len(pre):html.index("</script>", len(pre))] == bd.main_script()
 
 
 def _node():
@@ -107,12 +111,21 @@ def test_parts_validator_rejects_bad_layout(tmp_path, monkeypatch):
         {**_OK, "50-late.js": "var c;\n"},                   # 主程式序號超出 30～49
         {**_OK, "50-extra.html": "const = ;\n"},             # .html 落在 <script> 內、躲過 JS 檢查
         {**_OK, "35-x.html": "<p>\n"},
+        {**_OK, "21-x.html": "const = ;\n"},                # 20 版面已開啟 <script>，21～29 也在主程式裡
+        {**_OK, "50-extra.html\n": "const = ;\n"},          # 檔名結尾換行不可繞過命名規則（Codex 12/05 第4輪）
     ]
     for i, files in enumerate(cases):
         (tmp_path / str(i)).mkdir()
         _parts(tmp_path / str(i), monkeypatch, files)
         with pytest.raises(bd.PartsError):
             bd.part_names()
+    # 結構：主程式前一段要以 <script> 結尾、後一段要以 </script> 開頭
+    for j, files in enumerate(({**_OK, "20-body.html": "<div>\n"}, {**_OK, "90-tail.html": "<p></p>\n</script>\n"})):
+        (tmp_path / f"s{j}").mkdir()
+        _parts(tmp_path / f"s{j}", monkeypatch, files)
+        bd.part_names()
+        with pytest.raises(bd.PartsError):
+            bd.build()
     (tmp_path / "ok").mkdir()
     d = _parts(tmp_path / "ok", monkeypatch, _OK)
     (d / "15-dir.html").mkdir()                              # 資料夾不可冒充分段

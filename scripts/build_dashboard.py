@@ -20,7 +20,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PARTS_DIR = os.path.join(ROOT, "templates", "dashboard")
 OUT = os.path.join(ROOT, "templates", "dashboard.html")
-_PART = re.compile(r"^([0-9]{2})-[a-z0-9-]+\.(html|js)$")
+_PART = re.compile(r"([0-9]{2})-[a-z0-9-]+\.(html|js)")    # 一律 fullmatch（$ 會放過結尾換行）
 _USAGE = "用法：python scripts/build_dashboard.py [--check]"
 
 
@@ -32,7 +32,7 @@ def part_names():
     """檢查分段目錄並回傳依序串接的檔名。目錄裡每個項目都必須是符合命名規則的一般檔案，
     不會有「放了檔案卻沒被串接」的情況；序號不可重複；必須有 00 頁首、20 版面、至少一段 .js、90 結尾。"""
     names = sorted(os.listdir(PARTS_DIR))
-    bad = [n for n in names if not _PART.match(n)]
+    bad = [repr(n) for n in names if not _PART.fullmatch(n)]
     if bad:
         raise PartsError(f"分段目錄有不符合命名規則（兩位數字-小寫英數.html／.js）的項目：{', '.join(bad)}")
     notfile = [n for n in names if not os.path.isfile(os.path.join(PARTS_DIR, n))
@@ -49,10 +49,11 @@ def part_names():
         raise PartsError("分段缺少必要段落：需有 00 頁首、20 版面、至少一段 .js 主程式、90 結尾")
     if any(n[:1] not in "34" for n in js):
         raise PartsError("主程式 .js 分段的序號必須是 30～49")
-    # .html 分段只能在主程式之前（00～29）或之後（90～99）；放在 30～89 會被串進 <script> 裡，卻不受 JS 語法檢查
-    mid = [n for n in names if n.endswith(".html") and 30 <= int(n[:2]) <= 89]
+    # .html 分段只能在主程式之前（00～20，20 版面結尾開啟 <script>）或之後（90～99）；
+    # 放在 21～89 會被串進 <script> 裡，卻不受 JS 語法檢查
+    mid = [n for n in names if n.endswith(".html") and 21 <= int(n[:2]) <= 89]
     if mid:
-        raise PartsError(f".html 分段序號必須是 00～29 或 90～99：{', '.join(mid)}")
+        raise PartsError(f".html 分段序號必須是 00～20 或 90～99：{', '.join(mid)}")
     return names
 
 
@@ -71,7 +72,17 @@ def _read_part(n: str) -> str:
 
 
 def build() -> str:
-    return "".join(_read_part(n) for n in part_names())
+    """串接全部分段，並確認實際的主程式 <script> 正好是全部 .js 分段：
+    最後一段 .html 前段以 <script> 結尾、.js 之後第一段以 </script> 開頭，中間沒有夾其他東西。"""
+    names = part_names()
+    texts = {n: _read_part(n) for n in names}
+    first = next(i for i, n in enumerate(names) if n.endswith(".js"))
+    last = max(i for i, n in enumerate(names) if n.endswith(".js"))
+    if any(not n.endswith(".js") for n in names[first:last + 1]):
+        raise PartsError("主程式 .js 分段之間不可夾 .html 分段")
+    if not texts[names[first - 1]].rstrip().endswith("<script>") or not texts[names[last + 1]].startswith("</script>"):
+        raise PartsError("主程式前一段必須以 <script> 結尾、後一段必須以 </script> 開頭")
+    return "".join(texts[n] for n in names)
 
 
 def main_script() -> str:
