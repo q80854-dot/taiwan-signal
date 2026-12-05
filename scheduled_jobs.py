@@ -15,7 +15,6 @@ import threading
 import time as _time
 from datetime import datetime, timezone, timedelta
 
-from config import TELEGRAM_CHAT_ID
 
 logger = logging.getLogger("app")
 
@@ -34,6 +33,12 @@ try:
 except ImportError:
     logger.warning("APScheduler 未安裝，排程功能停用")
     SCHEDULER_OK = False
+    # app.py 會以同名匯入下列名稱；缺套件時給佔位值，網站照樣啟動（setup_scheduler 看 SCHEDULER_OK 提早返回），
+    # 與拆分前「只停用排程、不影響網站」的降級行為相同。
+    BackgroundScheduler = CronTrigger = scheduler = None
+    EVENT_JOB_ERROR = EVENT_JOB_MISSED = None
+    pytz = None
+    TZ_TAIPEI = timezone(timedelta(hours=8))
 
 # ── 排程任務 ──
 def job_morning_brief():

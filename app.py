@@ -144,6 +144,7 @@ class _SafeJSONProvider(_DJP):
 app.json = _SafeJSONProvider(app)
 
 # ── 排程工作本體在 scheduled_jobs.py（2026-12-05 拆分）；這裡重新匯出同名，供路由、站主端點與既有測試使用 ──
+# （_overdue_prev 不匯出：它在 scheduled_jobs 內以 global 重新綁定，這裡的副本會過期。）
 from scheduled_jobs import (  # noqa: F401
     BackgroundScheduler, CronTrigger, EVENT_JOB_ERROR, EVENT_JOB_MISSED, pytz, TZ_TAIPEI, scheduler, SCHEDULER_OK,
     job_morning_brief, _REPORT_AI_RETRY_MIN, _REPORT_LABEL, _push_report_tg, _schedule_report_ai_retry,
@@ -156,7 +157,7 @@ from scheduled_jobs import (  # noqa: F401
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, job_econ_warm, job_market_overview_warm,
     job_llm_usage_flush, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot,
-    job_refresh_universe_if_stale, job_typhoon_watch, job_freshness_poll, _overdue_prev, _alert_overdue,
+    job_refresh_universe_if_stale, job_typhoon_watch, job_freshness_poll, _alert_overdue,
     job_privacy_purge, job_daily_health_report, job_twse_alt_probe, job_collect_inst, job_refresh_universe,
     _last_scan_tpe_date, _close_scan_done, _SCAN_AUTORETRY_MAX, _try_autoretry_scan, job_unpushed_boot_check,
     job_scan_boot_catchup, job_shadow_resolve, job_scan_watchdog, job_pre_scan_restart, _HEALTH_WATCH_KEY,
@@ -184,6 +185,11 @@ def job_positions_warm():
 
 def setup_scheduler():
     if not SCHEDULER_OK: return
+    # 2026-12-05 拆分後排程器物件在 scheduled_jobs，同一程序內只有一個。直接執行 `python app.py` 時，
+    # health.py 的 `import app` 會讓本檔以 app 模組名再跑一次 create_app()；已在執行就不重複註冊／啟動。
+    if getattr(scheduler, "running", False):
+        logger.info("排程器已在執行，略過重複設定")
+        return
     # ★ 2026-11-11：測試環境不啟動背景排程器。app 於 import 時即 create_app()，排程器的 boot/
     # interval 暖機工作（market_overview_warm、market_extras、finmind_warm 等）會在數十秒後觸發，
     # 與測試並行時會呼叫到測試 monkeypatch 的函式（如 fetch_valuation_map），污染斷言計數，
