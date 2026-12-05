@@ -522,6 +522,18 @@ def test_skipped_push_notifies_owner_immediately_once(monkeypatch, tmp_path):
     assert len(calls) == 1
 
 
+def test_all_persist_failed_clears_marker_without_false_alarm(monkeypatch, tmp_path):
+    """Codex 12/05 第 8 輪：標記寫入後整批入帳失敗、08:20 已推過摘要（skipped）→ 入帳後的名單是空的，
+    不可留下原始標記讓對帳把沒入帳的標的誤報成推播中斷。"""
+    st, calls = _real(monkeypatch, tmp_path)
+    sigs = [_sig("2330"), _sig("2317")]
+    scanner_mod._push_pending_mark("fb-2", "fallback_0600", sigs)
+    scanner_mod._notify_unpushed_now("fb-2", "08:55 備援（0600）", [], "skipped")
+    assert _pending(st) == set() and calls == []
+    scanner_mod.check_unpushed_signals("t", now=_later())
+    assert calls == []
+
+
 def test_immediate_notice_failure_leaves_marker_for_reconcile(monkeypatch, tmp_path):
     st, calls = _real(monkeypatch, tmp_path)
     import telegram_bot
