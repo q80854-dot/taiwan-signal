@@ -1389,6 +1389,20 @@ def _last_scan_tpe_date() -> str:
         return ""
 
 
+def _close_scan_done(today: str) -> bool:
+    """★ 2026-12-05 稽核 NEW-06：今日 16:30 盤後掃描是否「整個跑完」。原本看 last_scan_at 的日期，但它在
+    入帳、推播、結算之前就寫入，掃描在那之後被中斷仍會被當成完成，看門狗與開機補跑都不會補。改看掃描最後一步
+    才寫的場次完成標記 scan_slot_done:{today}:1630（各補發場次的看門狗本來就看這個）。"""
+    try:
+        from state_store import store
+        st, v = store.read_meta(f"scan_slot_done:{today}:1630")
+        if st != "error":
+            return bool(v)
+    except Exception:
+        pass
+    return _last_scan_tpe_date() == today      # 資料庫暫時讀不到：退回舊判斷，避免誤報並白白消耗補跑額度
+
+
 _SCAN_AUTORETRY_MAX = 2      # 每日自動補跑上限：防止「掃描→崩潰→重啟→補跑→崩潰」無限迴圈
 
 
@@ -1417,6 +1431,20 @@ def _try_autoretry_scan(today: str, reason: str) -> bool:
         return False
 
 
+def job_unpushed_boot_check(attempt: int = 0):
+    """開機對帳。還有未滿 10 分鐘、暫不判定的批次（例如舊實例在交接期間剛寫入），或資料庫暫時讀不到時，
+    11 分鐘後再查，最多 3 次。"""
+    try:
+        from scanner import scan_unpushed
+        r = scan_unpushed("開機對帳")
+        if attempt < 3 and (r["waiting"] or not r["read_ok"]):     # 有未滿 10 分鐘的批次，或這次讀不到資料庫
+            from datetime import timedelta as _td
+            scheduler.add_job(job_unpushed_boot_check, "date", run_date=datetime.now(TZ_TAIPEI) + _td(seconds=660),
+                              args=[attempt + 1], id="unpushed_boot_check", replace_existing=True)
+    except Exception as e:
+        logger.error(f"job_unpushed_boot_check: {e}", exc_info=True)
+
+
 def job_scan_boot_catchup():
     """★ 2026-11-12：啟動時補跑被砍掉的盤後掃描。條件：交易日、台北 16:35～21:00、
     今日盤後掃描尚未完成、目前沒有掃描在跑。典型情境＝部署／重啟剛好砍掉進行中的掃描。"""
@@ -1431,7 +1459,7 @@ def job_scan_boot_catchup():
         if get_market_session().get("session") == "holiday":
             return
         today = now.strftime("%Y-%m-%d")
-        if _last_scan_tpe_date() == today:
+        if _close_scan_done(today):
             return
         if _try_autoretry_scan(today, "啟動補跑（疑似部署／重啟砍掉掃描）"):
             try:
@@ -1541,18 +1569,18 @@ def job_scan_watchdog():
         from scanner import scanner
         from telegram_bot import send_alert
         today = datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d")
-        last  = _last_scan_tpe_date()
+        done  = _close_scan_done(today)
         # ★ 2026-11-12：掃描仍在進行中＝慢、不是沒跑，原本會誤報「沒有執行」，改為只記錄不告警
-        if last != today and scanner.is_scanning:
+        if not done and scanner.is_scanning:
             logger.info("job_scan_watchdog: 今日掃描仍在進行中（尚未跑完），不告警")
             return
-        if last != today:
+        if not done:
             # ★ 2026-11-12：原本只發警示、要人手動補跑（2026-11-11 掃描被部署砍掉即因此整天遺失）。
             # 改為自動補跑一次（每日上限 _SCAN_AUTORETRY_MAX），警示內容同步說明是否已補跑。
             retried = _try_autoretry_scan(today, "17:00 看門狗偵測未完成")
             msg = (
                 f"🚨 排程異常：預定 16:30 的每日掃描今天（{today}）沒有跑完\n"
-                f"最後一次完成的掃描：{scanner.last_scan_at or '從未執行過'}\n"
+                f"上次盤後掃描產生結果的時間：{scanner.last_scan_at or '從未執行過'}（之後的入帳、推播、結算步驟不一定跑完）\n"
                 + ("✅ 已自動補跑今日掃描（背景執行，完成後照常推播）" if retried else
                    "⚠️ 今日自動補跑已達上限仍未完成，請檢查 Render 服務狀態或至網站手動觸發「立即掃描」")
             )
@@ -1869,6 +1897,8 @@ def setup_scheduler():
     scheduler.add_job(job_report_boot_catchup, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=120), id="report_boot_catchup", replace_existing=True)
     # ★ 2026-11-12：結算與掃描解耦＋被砍掉的掃描自動補跑（見 job_shadow_resolve／job_scan_boot_catchup）
     scheduler.add_job(lambda: job_shadow_resolve("啟動補結算"), "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=210), id="shadow_resolve_boot", replace_existing=True)
+    # ★ 2026-12-05 稽核 SYS-10：正式訊號已入帳、推播前被中斷 → 開機約 11 分鐘後對帳並通知站主（見 scanner.check_unpushed_signals）
+    scheduler.add_job(job_unpushed_boot_check, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=660), id="unpushed_boot_check", replace_existing=True)
     scheduler.add_job(job_scan_boot_catchup, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=240), id="scan_boot_catchup", replace_existing=True)
     scheduler.add_job(lambda: job_shadow_resolve("盤後獨立結算"), CronTrigger(hour=17, minute=25, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="shadow_resolve_daily", replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     scheduler.add_job(job_warm_instrument, "interval", minutes=20, id="warm_instrument", replace_existing=True, max_instances=1, coalesce=True)
@@ -2036,8 +2066,12 @@ def _position_view(r):
     try:
         data, idx = _bars_since(r.get("ticker"), gen)
         closes, highs, lows = data.get("closes", []), data.get("highs", []), data.get("lows", [])
-        last = data.get("current_price") or (closes[-1] if closes else entry)
+        # ★ 2026-12-05 稽核 NEW-08：取不到價格時原本退回進場價，畫面顯示成「損益 0%、距停損正常」。
+        # 改為現價留空（前端顯示「—」）、不計算損益／R／距停損／觸停；有價格時附上該價格所屬的日 K 日期。
+        last = data.get("current_price") or (closes[-1] if closes else None)
         out["last"] = last
+        out["last_date"] = (data.get("dates") or [None])[-1] if last is not None else None
+        out["price_unavailable"] = last is None
         out["days_held"] = len(idx)
         if idx and entry:
             hh = max(highs[i] for i in idx); ll = min(lows[i] for i in idx)
@@ -2047,10 +2081,11 @@ def _position_view(r):
             out["mae_pct"] = round(-max(adv, 0) / entry * 100, 2)
             if risk:
                 out["mfe_r"] = round(fav / risk, 2); out["mae_r"] = round(-max(adv, 0) / risk, 2)
-        if entry and risk:
+        if entry and last is not None:          # 12/05 RISK-02：缺停損價時損益百分比照算（R 才需要停損）
+            out["pnl_now_pct"] = round(((last - entry) if buy else (entry - last)) / entry * 100, 2)
+        if entry and risk and last is not None:
             move = (last - entry) if buy else (entry - last)
             out["r_now"] = round(move / risk, 2)
-            out["pnl_now_pct"] = round(move / entry * 100, 2)
             out["cushion_pct"] = round(((last - sl) if buy else (sl - last)) / last * 100, 2) if last else None
             # ★ 2026-11-11 LIVE01：現價已到/穿越停損 → 標記 breached（已觸停、待盤後結算確認），
             # 不可與「近停損」混為一談、也不可用「距停損≈0%」暗示安全。breach_pct＝穿越幅度。
@@ -3409,10 +3444,15 @@ def _account_aggregates(views, balance):
     long_mv = short_notional = long_cost = short_entry_notional = 0.0
     unreal = cur_risk = 0.0
     n_long = n_short = 0
+    # ★ 2026-12-05 稽核 NEW-08：任一部位取不到現價 → 依現價計算的合計（市值、空單名目、未實現損益、目前風險）
+    # 留空，不拿進場價代替；成本與檔數照算。price_missing＝取不到現價的檔數。
+    missing = sum(1 for p in views if p.get("last") is None)
+    # ★ 2026-12-05 稽核 RISK-02：缺停損價 → 目前風險未知（原本多單會算成整個市值、空單算成 0），合計留空
+    no_stop = sum(1 for p in views if not p.get("stop"))
     for p in views:
         sh = p.get("shares") or 0
         entry = p.get("entry") or 0
-        last = p.get("last") or entry or 0
+        last = p.get("last") if p.get("last") is not None else entry
         stop = p.get("stop") or 0
         buy = p.get("direction") == "buy"
         if buy:
@@ -3422,14 +3462,15 @@ def _account_aggregates(views, balance):
         unreal += ((last - entry) if buy else (entry - last)) * sh
         cur_risk += max(0.0, ((last - stop) if buy else (stop - last))) * sh
     return {
-        "long_market_value": round(long_mv, 0),
-        "short_notional": round(short_notional, 0),
+        "long_market_value": None if missing else round(long_mv, 0),
+        "short_notional": None if missing else round(short_notional, 0),
         "long_cost": round(long_cost, 0),
         "short_entry_notional": round(short_entry_notional, 0),
         "cash_available": round(balance - long_cost, 0) if balance else None,
-        "unrealized_pnl": round(unreal, 0),
-        "cur_risk": round(cur_risk, 0),
+        "unrealized_pnl": None if missing else round(unreal, 0),
+        "cur_risk": None if (missing or no_stop) else round(cur_risk, 0),
         "n_long": n_long, "n_short": n_short,
+        "price_missing": missing, "stop_missing": no_stop,
     }
 
 
@@ -3482,7 +3523,10 @@ def api_risk_portfolio():
     try:
         from state_store import store
         import risk_manager
-        open_rows = store.get_open_signals()      # ★ 2026-12-03：未平倉不設日期窗
+        try:
+            open_rows = store.get_open_signals(strict=True)      # ★ 2026-12-03：未平倉不設日期窗
+        except Exception:
+            return jsonify({"error": "持倉資料暫時讀不到", "code": "positions_unreadable"}), 503   # 12/05：不可當成沒有持倉
         return jsonify(risk_manager.portfolio_risk(open_rows))
     except Exception as e:
         logger.error(f"api_risk_portfolio: {e}", exc_info=True)
@@ -5360,7 +5404,7 @@ def _long_history(t):
 def _rsubmit(fn, *a):
     """把工作丟到執行緒池時，讓工作本身也在研究情境下執行（contextvars 不會自動帶進執行緒池）。"""
     import finmind_data as _f
-    return _INST_POOL.submit(_f.research_call, fn, *a)
+    return _f.research_submit(_INST_POOL, fn, *a)      # 12/05 NEW-14：連「只用快取」一起帶進池內
 
 
 def _peers_block(code, sec):

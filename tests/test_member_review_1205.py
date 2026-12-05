@@ -36,7 +36,7 @@ def test_positions_and_risk_pages_do_not_multiply_hidden_shares():
     s = _src()
     h8 = _fn(s, "h8Draw")
     assert "hid=op.some(p=>sh(p)==null)" in h8 and "sum=f=>hid?null:op.reduce(f,0)" in h8
-    assert "const pl=sh(p)==null?null:" in h8
+    assert "const pl=sh(p)==null||p.last==null?null:" in h8      # 12/05 NEW-08：取不到現價也是 —
     assert "curRisk!=null?v5F(curRisk,0)+' 元':'—'" in h8
     rk = s[s.index("async function rk9Load("):s.index("// ---------- 停損解剖")]
     assert "hidR=risk.some(x=>x.r==null)" in rk and "hidR?'依持倉檔數':'依停損風險金額'" in rk
@@ -137,7 +137,7 @@ def test_owner_view_unchanged_and_allocation_card_hidden_for_members():
     s = _src()
     h8 = _fn(s, "h8Draw")
     assert "sh=p=>{const v=x8Sh(p);return v==null&&own?0:v;}" in h8           # 站主照舊當 0
-    assert "v:hid?1:(p.last||p.entry)*sh(p),amt:hid?null:" in h8 and "hid?'依持倉檔數':'依市值'" in h8
+    assert "v:hid?1:(p.last??p.entry)*sh(p),amt:hid||p.last==null?null:" in h8 and "hid?'依持倉檔數':pm?'依市值（缺現價的部位以進場價估算占比）':'依市值'" in h8
     rk = s[s.index("async function rk9Load("):s.index("// ---------- 停損解剖")]
     assert "sh=p=>{const v=x8Sh(p);return v==null&&own?0:v;}" in rk
     assert "if(d)window._v4oTF=d.today_final||null;" in s
