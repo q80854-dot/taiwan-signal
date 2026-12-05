@@ -214,7 +214,9 @@ def _push_pending_narrow(run_id: str, signals: List[Dict], status: str) -> None:
         cur = dict(cur, reason=status,
                    tickers=[s.get("ticker") for s in signals][:50],
                    names=[f"{s.get('name') or ''}（{s.get('code') or s.get('ticker') or ''}）" for s in signals][:20])
-        store.set_meta(key, cur)
+        # 只更新還在的標記：另一台若剛對帳完並刪除，不可把它插回去（否則會重複通知）
+        if not store.update_meta_existing(key, cur):
+            logger.warning(f"待推播標記沒有更新（已被刪除或寫入失敗；若仍在，對帳會列出整批）run_id={run_id}")
     except Exception as e:
         logger.warning(f"更新待推播標記失敗（對帳仍會列出整批）: {e}")
 

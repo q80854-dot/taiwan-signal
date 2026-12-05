@@ -1136,6 +1136,18 @@ class StateStore:
             logger.error(f"set_meta: {e}")
             return False
 
+    def update_meta_existing(self, key: str, value: Any) -> bool:
+        """只更新已存在的 meta（不存在就不寫）：回傳是否真的更新到一列。
+        用在「另一台可能剛刪掉」的鍵，避免 set_meta 的 upsert 把已刪除的資料插回去（Codex 12/05 第6輪）。"""
+        try:
+            with self._conn() as conn:
+                cur = conn.execute("UPDATE meta SET value=?, updated_at=? WHERE key=?",
+                                   (json.dumps(value, ensure_ascii=False), datetime.now(timezone.utc).isoformat(), key))
+                return (cur.rowcount or 0) > 0
+        except Exception as e:
+            logger.error(f"update_meta_existing: {e}")
+            return False
+
     # ── 連虧計數 ──
     def get_consec_loss(self, symbol: str) -> int:
         return self.get_meta(f"consec_loss_{symbol}", 0)
