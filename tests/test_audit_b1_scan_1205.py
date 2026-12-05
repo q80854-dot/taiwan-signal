@@ -265,3 +265,48 @@ def test_fallback_run_id_is_unique_and_alert_wording():
     fb = src[src.index("def run_consensus_fallback"):src.index("def _persist_final_signals")]
     assert "_uuid.uuid4().hex[:6]" in fb and "import uuid as _uuid" in fb
     assert "未確認推播完成" in src
+
+
+def test_clear_only_after_confirmed_push_in_both_paths():
+    """Codex 12/05：08:20 定案失敗後 08:55 備援的推播被「今天已推過」略過時，原本仍清除標記 → 訊號入帳卻沒人知道。
+    兩條路徑都改成推播回報 sent／dup 才清除；skipped／error 保留給 10 分鐘後的對帳私訊站主。"""
+    src = open(scanner_mod.__file__, encoding="utf-8").read()
+    main = src[src.index("def _run_daily_scan_impl"):src.index("def run_consensus_fallback")]
+    assert re.search(r'if _pst in \("sent", "dup"\):\s*\n\s*_push_pending_clear\(run_id\)', main)
+    fb = src[src.index("def run_consensus_fallback"):src.index("def _persist_final_signals")]
+    assert re.search(r'if self\._push_premarket\(final, stats, slot=self\._slot\) in \("sent", "dup"\):\s*\n'
+                     r'\s*_push_pending_clear\(run_id\)', fb)
+
+
+def test_fallback_skipped_push_keeps_marker_and_alerts_owner(monkeypatch, tmp_path):
+    """情境重現：08:20 已推摘要（premarket_sent_date＝今天）→ 08:55 備援入帳、推播被略過 → 標記保留 → 對帳私訊站主。"""
+    st, calls = _real(monkeypatch, tmp_path)
+    import telegram_bot
+    monkeypatch.setattr(telegram_bot, "push_signal", lambda s, **k: {"any_ok": True})
+    eng = scanner_mod.TWScanEngine()
+    today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+    st.set_meta("premarket_sent_date", today)
+    scanner_mod._push_pending_mark("fb-1", "fallback_0600", [_sig("2330")])
+    status = eng._push_premarket([_sig("2330")], {"scanned": 1, "duration_min": 0}, slot="0820")
+    assert status == "skipped"
+    if status in ("sent", "dup"):                             # 呼叫端的實際判斷
+        scanner_mod._push_pending_clear("fb-1")
+    assert _pending(st) == {"fb-1"}
+    assert scanner_mod.check_unpushed_signals("t", now=_later()) is True
+    assert len(calls) == 1 and calls[0][2].get("private") is True and "股2330（2330）" in calls[0][0]
+
+
+def test_reconcile_alert_failure_keeps_marker_for_retry(monkeypatch, tmp_path):
+    """Codex 12/05 P2：對帳通知送不出去時不可刪標記，也要撤銷去重登記，下一輪再試。"""
+    st, calls = _real(monkeypatch, tmp_path)
+    import telegram_bot
+    scanner_mod._push_pending_mark("run-A", "0820", [_sig("2330")])
+
+    def _boom(*a, **k):
+        raise RuntimeError("telegram down")
+    monkeypatch.setattr(telegram_bot, "send_alert", _boom)
+    scanner_mod.check_unpushed_signals("t", now=_later())
+    assert _pending(st) == {"run-A"}
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda msg, lvl="info", **k: calls.append((msg, lvl, k)))
+    assert scanner_mod.check_unpushed_signals("t", now=_later()) is True
+    assert len(calls) == 1 and _pending(st) == set()
