@@ -50,7 +50,7 @@ BAN_DENIES = 40
 BAN_WINDOW = 300
 BAN_SECS = 900
 _denies, _banned = {}, {}
-_cache: "OrderedDict[str, tuple]" = OrderedDict()
+_cache: "OrderedDict[tuple, tuple]" = OrderedDict()
 _cache_lock = threading.Lock()
 _sem = threading.BoundedSemaphore(HEAVY_CONCURRENCY)
 STATS = {"cache_hit": 0, "cache_miss": 0, "limited": 0, "busy": 0, "bad_param": 0, "banned": 0}
@@ -140,14 +140,17 @@ def first_guard():
     return None
 
 
-def _cache_key() -> str:
+def _cache_key() -> tuple:
     # 站主與一般會員看到的內容不同（會員版移除本金相關欄位），快取必須分開存
     try:
         import members
         role = "o" if members.viewer_is_owner() else "m"
     except Exception:
         role = "m"
-    return role + "|" + request.path + "?" + "&".join(f"{k}={v}" for k, v in sorted(request.args.items(multi=True)))
+    # 2026-12-06 V2 W04（TS-001）：原本串成 "k=v&k=v" 字串，值含 & 或 = 時不同請求會撞成同一個鍵。
+    # 改成結構化 tuple（角色、路徑、依名稱排序的參數），名稱與值各自是一個元素；
+    # 同名多值保留原始順序（端點多用 .get() 取第一個值，?limit=10&limit=20 與反序結果不同）。
+    return (role, request.path, tuple((k, tuple(request.args.getlist(k))) for k in sorted(request.args.keys())))
 
 
 def after_auth_guard():

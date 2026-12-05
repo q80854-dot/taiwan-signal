@@ -80,7 +80,7 @@ def test_scrub_private_fails_closed_for_members(cl, monkeypatch):
     assert r.headers.get("Cache-Control") == "no-store"
     assert r.headers.get("X-Content-Type-Options") == "nosniff"   # 原地改寫，保留全站安全標頭
     import protect
-    assert not any("/api/performance" in k for k in protect._cache)
+    assert not any(k[1] == "/api/performance" for k in protect._cache)
 
 
 def test_member_state_has_no_breakeven_pct():
@@ -131,7 +131,7 @@ def test_degraded_member_research_response_not_shared_cached(cl, monkeypatch):
     r = cl.get("/api/finmind/stock/2330")
     assert r.status_code == 200
     import protect
-    assert not any("/api/finmind/stock/2330" in k for k in protect._cache)   # 降級版不寫進共用快取
+    assert not any(k[1] == "/api/finmind/stock/2330" for k in protect._cache)   # 降級版不寫進共用快取
     monkeypatch.setattr(app_module, "_member_fm_cache_only", lambda code: False)
     cl.get("/api/finmind/stock/2330")
-    assert any("/api/finmind/stock/2330" in k for k in protect._cache)       # 正常回應照常快取
+    assert any(k[1] == "/api/finmind/stock/2330" for k in protect._cache)       # 正常回應照常快取

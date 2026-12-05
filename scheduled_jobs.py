@@ -71,10 +71,111 @@ _REPORT_AI_RETRY_MIN = {"premarket": (8, 16), "postmarket": (20, 40)}
 _REPORT_LABEL = {"premarket": "盤前", "postmarket": "盤後"}
 
 
+_REPORT_PART_LIMIT = 3500      # Telegram 單則上限 4096（以 UTF-16 單位計），留餘裕
+
+
+def _tg_len(s: str) -> int:
+    """Telegram 計算訊息長度用 UTF-16 單位：emoji 等 BMP 以外的字元算 2。"""
+    return len(s.encode("utf-16-le")) // 2
+
+
+def _clusters(text: str) -> list:
+    """把文字切成「不該拆開」的最小單位：ZWJ 連接的 emoji、膚色修飾、異體選擇符、組合記號
+    （Unicode 類別 Mn／Mc／Me，如 e＋重音、天城文的母音符號）、國旗的成對區域指示符都和前一個字黏在一起。
+    不是完整的 Unicode 延伸字素切分（例如韓文字母組合、prepend 類字元不處理），涵蓋範圍以此處列舉為準；
+    CRLF（`\\r\\n`） 由 `_split_report` 在段落層處理（2026-12-06 W10a 第 2、3 輪審查）。"""
+    import unicodedata as _ud
+    out = []
+    for ch in text:
+        o = ord(ch)
+        glue = bool(out) and ch not in "\r\n" and out[-1][-1] not in "\r\n" and (   # 換行前後一律可切
+            ch == "\u200d" or out[-1].endswith("\u200d")
+            or 0xFE00 <= o <= 0xFE0F or 0xE0100 <= o <= 0xE01EF or 0x1F3FB <= o <= 0x1F3FF
+            or 0xE0020 <= o <= 0xE007F or _ud.category(ch) in ("Mn", "Mc", "Me")
+            or (0x1F1E6 <= o <= 0x1F1FF and len(out[-1]) == 1 and 0x1F1E6 <= ord(out[-1]) <= 0x1F1FF))
+        if glue:
+            out[-1] += ch
+        else:
+            out.append(ch)
+    return out
+
+
+def _split_report(head: str, raw: str, tail: str, limit: int = _REPORT_PART_LIMIT, cont: str = "") -> list:
+    """把報告切成多則 Telegram HTML 訊息：先切原文、再逐段 escape。
+
+    2026-12-06 V2 W10a（TS-004；站主核准 OWNER-1206-W1／OD-1205-02a）：原本先把整份 escape 成 HTML
+    再依長度硬切，`&amp;` 這類字元參照可能被切成兩半（前一則結尾 `&a`、下一則開頭 `mp;`），
+    Telegram 會拒收該則。改成以原文逐字累加「escape 後的長度」，切點永遠落在完整字元參照之間。
+
+    規則：
+    - 第 1 則以標頭開頭；第 2 則起以「（{cont}續 N）」開頭。這讓每則內容一定不同——
+      `telegram_bot.send_message` 會略過 10 分鐘內內容完全相同的訊息，重複段落會被吞掉。
+      cont 由呼叫端帶入報告種類、版本與日期：規則版與 AI 版相隔不到 10 分鐘送出時，
+      兩份報告的續段即使文字相同也不會被當成重複（第 2 輪審查）。cont 須已是 HTML 安全的文字。
+    - 段落整段放得進下一則就整段移過去；連下一則也放不下（超長段落）時，先填滿目前這則再接著切，
+      不會出現只有標頭或只有續號加空行的一則（只有原文連續空白超過一則容量時才可能）。
+    - 不在一個看得到的字中間切（見 `_clusters`），CRLF（`\\r\\n`） 也不拆開。例外：escape 後超過 limit 一半的單一字素
+      （例如一個字母後面接上千個組合記號，正常報告不會出現）改成逐碼點切，每個碼點各自 escape（第 3 輪審查）。
+    - 最後一段預留結尾的空間：不會出現只有標頭、只有續號或只有結尾的一則（第 3 輪審查）。
+    保證（標頭＋換行、續號與結尾都不超過 limit 一半，否則丟 ValueError；回傳前逐則再驗一次長度，
+    超過就丟 ValueError——呼叫端在登記發送權之前切段，所以不會佔住發送權）：
+    - 每則 `_tg_len` ≤ limit；
+    - 字元參照完整；
+    - 去掉第 1 則的標頭＋兩個換行、第 2 則起的續號一行、最後一則的結尾後，
+      各則 unescape 接起來與「去掉結尾空白的原文」逐字相同（中間的空白、空行都保留）。
+    """
+    import html as _h
+
+    def label(n):
+        return f"（{cont}續 {n}）\n"
+    first = head + "\n\n"
+    if max(_tg_len(first), _tg_len(label(9999))) + _tg_len(tail) > limit // 2:
+        raise ValueError("報告標頭、續號或結尾過長")
+    parts = []
+    cur, cur_n, has_text = first, _tg_len(first), False
+
+    def flush():
+        nonlocal cur, cur_n, has_text
+        parts.append(cur)
+        cur = label(len(parts) + 1)
+        cur_n, has_text = _tg_len(cur), False
+
+    paras = raw.rstrip().split("\n")           # 結尾空白去掉：否則最後的換行可能單獨擠成一則「（續 N）」
+    cap, tail_n = limit // 2, _tg_len(tail)
+    for k, para in enumerate(paras):
+        last_para = k == len(paras) - 1
+        crlf = not last_para and para.endswith("\r")
+        units = []
+        for c in _clusters(para[:-1] if crlf else para):
+            e = _h.escape(c, quote=False)
+            # 單一字素 escape 後超過 limit 一半：退回逐碼點（否則可能連空白的一則都放不下）
+            units.extend([e] if _tg_len(e) <= cap else [_h.escape(x, quote=False) for x in c])
+        if not last_para:
+            units.append("\r\n" if crlf else "\n")
+        lens = [_tg_len(u) for u in units]
+        need = sum(lens) + (tail_n if last_para else 0)
+        # 整段（最後一段連同結尾）放得進下一則就整段移過去（段落不拆開）；目前這則還沒有實際文字
+        # （只有空行）時不移，免得留下一則只有續號加空行的訊息
+        if has_text and cur_n + need > limit and _tg_len(label(len(parts) + 2)) + need <= limit:
+            flush()
+        for j, (u, n) in enumerate(zip(units, lens)):
+            reserve = tail_n if last_para and j == len(units) - 1 else 0   # 最後一個單位連同結尾一起放
+            if cur_n + n + reserve > limit:
+                flush()
+            cur += u; cur_n += n
+            has_text = has_text or not u.isspace()
+    if cur_n + tail_n > limit:
+        flush()
+    parts.append(cur + tail)
+    if any(_tg_len(p) > limit for p in parts):           # 例如續號到五位數以上：寧可不送，也不送出會被拒收的訊息
+        raise ValueError("報告切段後仍有一則超過上限")
+    return parts
+
+
 def _push_report_tg(kind: str, rep) -> bool:
     """把盤前／盤後報告推給站主 Telegram。同一天同一版本（AI／規則）只推一次（跨實例去重）。"""
     try:
-        if not rep or not rep.get("narrative"):
+        if not rep or not str(rep.get("narrative") or "").strip():     # 全空白也不送（2026-12-06 W10a）
             return False
         import html as _h
         import telegram_bot
@@ -83,25 +184,16 @@ def _push_report_tg(kind: str, rep) -> bool:
         if not chat or not getattr(telegram_bot, "TELEGRAM_BOT_TOKEN", ""):
             return False
         src = rep.get("narrative_source")
-        if not store.claim_notice(f"report_tg:{kind}:{rep.get('date')}:{src}", 2 * 86400):
-            return False
         label = _REPORT_LABEL.get(kind, kind)
         tag = "AI 整理" if src == "ai" else "規則版摘要（AI 暫時無法使用，稍後若有 AI 版會再推一次）"
         head = f"📰 <b>{label}市場報告 {_h.escape(str(rep.get('date') or ''))}</b>\n<i>{_h.escape(tag)}</i>"
-        body = _h.escape(str(rep["narrative"]), quote=False)
         tail = "\n\n完整數據：taiwan-signal.onrender.com 每日報告頁"
-        # Telegram 單則上限 4096 字；依段落切成多則
-        parts, cur = [], head + "\n\n"
-        for para in body.split("\n"):
-            while len(para) > 3500:
-                parts.append(cur); cur = ""
-                parts.append(para[:3500]); para = para[3500:]
-            if len(cur) + len(para) + 1 > 3500:
-                parts.append(cur); cur = ""
-            cur += para + "\n"
-        parts.append(cur + tail)
+        cont = f"{label}{'AI' if src == 'ai' else '規則'}版 {_h.escape(str(rep.get('date') or ''))}｜"
+        parts = _split_report(head, str(rep["narrative"]), tail, cont=cont)   # 先切好再登記：切段失敗不會佔住發送權
+        if not store.claim_notice(f"report_tg:{kind}:{rep.get('date')}:{src}", 2 * 86400):
+            return False
         ok = True
-        for i, t in enumerate([p for p in parts if p.strip()]):
+        for i, t in enumerate(parts):
             ok = telegram_bot.send_message(chat, t) and ok
         logger.info(f"[報告] {kind} {rep.get('date')}（{src}）已推播站主 Telegram：{'成功' if ok else '部分失敗'}")
         return ok
