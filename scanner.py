@@ -245,8 +245,9 @@ def _batch_age(b: Dict, now: datetime) -> float:
 
 def scan_unpushed(where: str, now: Optional[datetime] = None) -> Dict:
     """對帳一次：超過 PUSH_PENDING_STALE_SEC 的待推播批次各通知站主一次並刪除；未滿時間的保留。
-    回傳 {"read_ok", "found", "waiting"}，讓開機對帳用同一次讀取的結果決定要不要稍後再查。"""
-    res = {"read_ok": False, "found": 0, "waiting": 0}
+    回傳 {"read_ok", "found", "waiting", "held", "retry"}，讓開機對帳用同一次讀取的結果決定要不要稍後再查：
+    held＝另一台持有通知租約（它若中途被砍掉，要等租約到期才能接手）；retry＝通知送不出去、標記保留。"""
+    res = {"read_ok": False, "found": 0, "waiting": 0, "held": 0, "retry": 0}
     try:
         from state_store import store
         st, rows = store.list_meta_prefix(PUSH_PENDING_PREFIX)
@@ -269,6 +270,7 @@ def scan_unpushed(where: str, now: Optional[datetime] = None) -> Dict:
             if not store.claim_notice(f"alert:unpushed:{rid}", UNPUSHED_NOTICE_LEASE_SEC):
                 # 另一台正在通知（租約未到期）：不刪標記，讓通知成功的那台刪；對方送不出去會撤銷登記，
                 # 對方中途被砍掉則租約到期後由下一輪對帳接手。不因「放太久」就刪，否則可能一次都沒通知到站主
+                res["held"] += 1
                 continue
             try:
                 from telegram_bot import send_alert
@@ -282,6 +284,7 @@ def scan_unpushed(where: str, now: Optional[datetime] = None) -> Dict:
                 # 通知沒送出：撤銷去重登記、保留標記，下一輪對帳再試（不能讓這批訊號就此無人知道）
                 logger.warning(f"未推播訊號通知失敗，保留標記下輪再試: {e}")
                 store.release_notice(f"alert:unpushed:{rid}")
+                res["retry"] += 1
                 continue
             store.delete_meta(key)
         return res
@@ -1417,6 +1420,7 @@ class TWScanEngine:
 
         # 5. 推播
         logger.info("Step 5/5: 推播訊號...")
+        self._last_deliveries = {}
         if self._is_addon:
             _push_st = self._push_premarket(final_signals, stats, reminders=_reminders, slot=self._slot)
         else:
@@ -1425,7 +1429,7 @@ class TWScanEngine:
         if _push_st in ("sent", "dup"):
             _push_pending_clear(run_id)
         else:
-            _notify_unpushed_now(run_id, self._slot, final_signals, _push_st)
+            _notify_unpushed_now(run_id, self._slot, self._unpushed_targets(final_signals, _push_st), _push_st)
 
         try:
             import shadow
@@ -1560,11 +1564,12 @@ class TWScanEngine:
             self._consensus_finish(target, final, mode=f"fallback_{src}")
             stats = {"scanned": len(qualified), "duration_min": 0, "run_id": run_id,
                      "consensus_text": (self._cons_text or "") + f"\n⚠️ 08:20 掃描未完成，本次以 {src} 已存候選備援定案（行情同前一交易日收盤）"}
+            self._last_deliveries = {}
             _push_st = self._push_premarket(final, stats, slot=self._slot)
             if _push_st in ("sent", "dup"):
                 _push_pending_clear(run_id)
             else:
-                _notify_unpushed_now(run_id, f"08:55 備援（{src}）", final, _push_st)
+                _notify_unpushed_now(run_id, f"08:55 備援（{src}）", self._unpushed_targets(final, _push_st), _push_st)
             self._jobrun_final("ok" if final else "zero", f"fallback_{src}", f"final={len(final)} push={_push_st}")
             return {"ok": True, "source": src, "sent": len(final), "push": _push_st}
         except Exception as e:
@@ -2865,7 +2870,7 @@ class TWScanEngine:
                            + (f"新訊號 {len(signals)} 檔：{names}" if signals else
                               ("今天沒有符合全部條件的正式訊號（寧可不發，也不硬湊）。" if slot == "0820"
                                else "這次沒有新的符合條件訊號；08:20 會綜合各次掃描定案。")), "info")
-            deliveries = {}
+            deliveries = self._last_deliveries = {}     # 呼叫端據此只列沒送達的那幾檔（Codex 12/05 第4輪）
             owner_misses = []       # ★ 2026-11-09 Phase C：站主本人沒收到（即使頻道收到）
             unknowns = []           # ★ 2026-12-02 D2：送出後沒拿到確認（不自動重送，請站主確認）
             occ = self._occurrence(slot)
@@ -2974,7 +2979,7 @@ class TWScanEngine:
         push_failures = []
         owner_misses = []       # ★ 2026-11-09 Phase C：站主本人沒收到（即使頻道收到）
         unknowns = []           # ★ 2026-12-02 D2
-        deliveries = {}
+        deliveries = self._last_deliveries = {}         # 呼叫端據此只列沒送達的那幾檔（Codex 12/05 第4輪）
         occ = self._occurrence(getattr(self, "_slot", "1630") or "1630")
         for sig in self._apply_notify_prefs(signals):
             label = sig.get("name") or sig.get("code") or sig.get("ticker") or "?"
@@ -3028,6 +3033,16 @@ class TWScanEngine:
             if not _fail_ok:
                 # 有訊號沒送達、失敗告警也沒人收到：回 partial，呼叫端保留對帳標記並再試列名私訊（Codex 12/05 第3輪）
                 return "partial"
+
+    def _unpushed_targets(self, signals: List[Dict], status: str) -> List[Dict]:
+        """要列名通知站主的訊號：partial 只列沒送達任何對象的那幾檔（已送達的不列，也不被前 20 筆截掉）；
+        其他狀態（略過、出錯）整批都沒確認推完，整批列出。"""
+        if status == "partial":
+            d = getattr(self, "_last_deliveries", None) or {}
+            miss = [s for s in signals if d.get(s.get("ticker")) is False]
+            if miss:
+                return miss
+        return signals
 
     @staticmethod
     def _alert_unknown(labels, send_alert):

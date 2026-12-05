@@ -166,7 +166,7 @@ def test_fresh_batch_kept_and_reported_as_waiting(monkeypatch, tmp_path):
     st, calls = _real(monkeypatch, tmp_path)
     scanner_mod._push_pending_mark("run-A", "0820", [_sig("2330")])
     r = scanner_mod.scan_unpushed("t")
-    assert r == {"read_ok": True, "found": 0, "waiting": 1}
+    assert r == {"read_ok": True, "found": 0, "waiting": 1, "held": 0, "retry": 0}
     assert not calls and _pending(st) == {"run-A"}
 
 
@@ -178,7 +178,7 @@ def test_stale_reported_fresh_kept(monkeypatch, tmp_path):
         "tickers": ["2330.TW"], "names": ["股2330（2330）"]})
     scanner_mod._push_pending_mark("new", "1630", [_sig("2317")])
     r = scanner_mod.scan_unpushed("t")
-    assert r == {"read_ok": True, "found": 1, "waiting": 1}
+    assert r == {"read_ok": True, "found": 1, "waiting": 1, "held": 0, "retry": 0}
     assert len(calls) == 1 and "2330" in calls[0][0] and _pending(st) == {"new"}
 
 
@@ -205,7 +205,7 @@ def test_scan_reports_read_failure(monkeypatch):
         def list_meta_prefix(self, p):
             return ("error", {})
     monkeypatch.setattr(state_store, "store", _Down())
-    assert scanner_mod.scan_unpushed("t") == {"read_ok": False, "found": 0, "waiting": 0}
+    assert scanner_mod.scan_unpushed("t") == {"read_ok": False, "found": 0, "waiting": 0, "held": 0, "retry": 0}
 
 
 def test_list_meta_prefix_treats_underscore_literally(monkeypatch, tmp_path):
@@ -229,10 +229,50 @@ def test_boot_check_rechecks_while_batch_is_fresh_or_db_unreadable(monkeypatch):
     app.job_unpushed_boot_check(1)
     assert jobs == [[1], [2]]
     results.append({"read_ok": True, "found": 0, "waiting": 1})
-    app.job_unpushed_boot_check(3)                          # 已重查 3 次：不再排
-    results.append({"read_ok": True, "found": 1, "waiting": 0})
+    app.job_unpushed_boot_check(4)                          # 已重查 4 次：不再排，交給下一場掃描的對帳
+    results.append({"read_ok": True, "found": 1, "waiting": 0, "held": 0, "retry": 0})
     app.job_unpushed_boot_check()                           # 都處理完：不排
     assert jobs == [[1], [2]]
+
+
+def test_boot_check_rechecks_after_lease_or_send_failure(monkeypatch):
+    """Codex 12/05 第 4 輪：開機對帳遇到另一台持有通知租約（舊實例可能已被砍掉）時，要在租約到期後再查；
+    通知送不出去時 11 分鐘後再查。不能等到下一場掃描（跨週末可能延到下個交易日）。"""
+    from datetime import datetime as _dt
+    jobs, results = [], []
+    monkeypatch.setattr(app.scheduler, "add_job",
+                        lambda fn, *a, **k: jobs.append((k.get("args"), (k["run_date"] - _dt.now(k["run_date"].tzinfo)).total_seconds())))
+    monkeypatch.setattr(scanner_mod, "scan_unpushed", lambda where, now=None: results.pop(0))
+    results.append({"read_ok": True, "found": 1, "waiting": 0, "held": 1, "retry": 0})
+    app.job_unpushed_boot_check()
+    assert jobs[-1][0] == [1] and jobs[-1][1] > scanner_mod.UNPUSHED_NOTICE_LEASE_SEC
+    results.append({"read_ok": True, "found": 1, "waiting": 0, "held": 0, "retry": 1})
+    app.job_unpushed_boot_check(1)
+    assert jobs[-1][0] == [2] and 600 < jobs[-1][1] < 700
+
+
+def test_reconcile_reports_held_and_retry(monkeypatch, tmp_path):
+    st, calls = _real(monkeypatch, tmp_path)
+    import telegram_bot
+    scanner_mod._push_pending_mark("run-H", "0820", [_sig("2330")])
+    assert st.claim_notice("alert:unpushed:run-H", scanner_mod.UNPUSHED_NOTICE_LEASE_SEC)
+    r = scanner_mod.scan_unpushed("t", now=_later())
+    assert r["held"] == 1 and r["retry"] == 0
+    st.release_notice("alert:unpushed:run-H")
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda *a, **k: False)
+    r = scanner_mod.scan_unpushed("t", now=_later())
+    assert r["held"] == 0 and r["retry"] == 1 and _pending(st) == {"run-H"}
+
+
+def test_partial_lists_only_undelivered_signals(monkeypatch):
+    """Codex 12/05 第 4 輪：部分送達時，列名通知只列沒送達任何對象的那幾檔（已送達的不列）。"""
+    sigs = [{"ticker": f"Z{i:02d}.TW", "name": f"測{i}"} for i in range(25)]
+    eng, alerts = _close_env(monkeypatch, lambda s: {"any_ok": s["ticker"] != "Z24.TW"}, False)
+    assert eng._push_signals(sigs, {}, {"scanned": 25}) == "partial"
+    assert [s["ticker"] for s in eng._unpushed_targets(sigs, "partial")] == ["Z24.TW"]
+    assert eng._unpushed_targets(sigs, "skipped") == sigs                     # 略過／出錯：整批
+    eng._last_deliveries = {}
+    assert eng._unpushed_targets(sigs, "partial") == sigs                     # 讀不到逐檔結果：整批
 
 
 def test_mark_before_persist_and_clear_after_push_in_both_paths():
@@ -273,11 +313,11 @@ def test_clear_only_after_confirmed_push_in_both_paths():
     src = open(scanner_mod.__file__, encoding="utf-8").read()
     main = src[src.index("def _run_daily_scan_impl"):src.index("def run_consensus_fallback")]
     assert re.search(r'if _push_st in \("sent", "dup"\):\s*\n\s*_push_pending_clear\(run_id\)\s*\n\s*else:\s*\n'
-                     r'\s*_notify_unpushed_now\(run_id, self\._slot, final_signals, _push_st\)', main)
+                     r'\s*_notify_unpushed_now\(run_id, self\._slot, self\._unpushed_targets\(final_signals, _push_st\), _push_st\)', main)
     fb = src[src.index("def run_consensus_fallback"):src.index("def _persist_final_signals")]
-    assert re.search(r'_push_st = self\._push_premarket\(final, stats, slot=self\._slot\)\s*\n'
+    assert re.search(r'self\._last_deliveries = \{\}\s*\n\s*_push_st = self\._push_premarket\(final, stats, slot=self\._slot\)\s*\n'
                      r'\s*if _push_st in \("sent", "dup"\):\s*\n\s*_push_pending_clear\(run_id\)\s*\n\s*else:\s*\n'
-                     r'\s*_notify_unpushed_now\(run_id, f"08:55 備援（\{src\}）", final, _push_st\)', fb)
+                     r'\s*_notify_unpushed_now\(run_id, f"08:55 備援（\{src\}）", self\._unpushed_targets\(final, _push_st\), _push_st\)', fb)
     # 每條路徑只有這一處清除（不會有別的分支提前刪標記）
     assert main.count("_push_pending_clear(") == 1 and fb.count("_push_pending_clear(") == 1
 
@@ -431,6 +471,9 @@ def test_main_path_keeps_marker_when_telegram_module_unloadable():
     main = src[src.index("def _run_daily_scan_impl"):src.index("def run_consensus_fallback")]
     assert '_push_st = self._push_signals(final_signals, market_overview, stats) or "sent"' in main
     assert 'return "partial"' in ps[:ps.index("def _alert_unknown")]
+    assert "_notify_unpushed_now(run_id, self._slot, self._unpushed_targets(final_signals, _push_st), _push_st)" in main
+    fb = src[src.index("def run_consensus_fallback"):]
+    assert 'self._unpushed_targets(final, _push_st), _push_st)' in fb[:6000]
 
 
 

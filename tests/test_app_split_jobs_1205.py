@@ -83,8 +83,9 @@ def test_missing_apscheduler_full_app_import_in_subprocess(tmp_path):
         "sys.path.insert(0, %r)\n"
         "import config; config.SYSTEM['db_path'] = %r\n"
         "import app\n"
+        "import json\n"
         "rules = sorted((r.rule, ','.join(sorted(r.methods)), r.endpoint) for r in app.app.url_map.iter_rules())\n"
-        "print('OK', app.SCHEDULER_OK, len(rules), abs(hash(repr(rules))))\n"
+        "print('OK', app.SCHEDULER_OK, len(rules), json.dumps(rules, separators=(',', ':')))\n"
         "sys.stdout.flush(); os._exit(0)\n" % (ROOT, str(tmp_path / "t.db")))
     env = {k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "TELEGRAM_BOT_TOKEN", "PUBLIC_URL")}
     env["DB_PATH"] = str(tmp_path / "t.db")
@@ -92,19 +93,22 @@ def test_missing_apscheduler_full_app_import_in_subprocess(tmp_path):
                        timeout=180)
     line = [x for x in r.stdout.splitlines() if x.startswith("OK ")]
     assert line, r.stderr[-2000:]
-    _, ok, n, h = line[0].split()
-    rules = sorted((r.rule, ",".join(sorted(r.methods)), r.endpoint) for r in app.app.url_map.iter_rules())
-    assert ok == "False" and int(n) == len(rules)
-    env2 = dict(env, PYTHONHASHSEED="0", DISABLE_SCHEDULER="1")   # 正常匯入時不啟動排程（不跑任何開機工作）
-    r = subprocess.run([sys.executable, "-c", code], cwd=str(tmp_path), env=env2, capture_output=True, text=True,
-                       timeout=180)
-    h0 = [x for x in r.stdout.splitlines() if x.startswith("OK ")][0].split()[3]
+    import json
+    _, ok, n, rules_missing = line[0].split(" ", 3)
+    assert ok == "False", "缺套件組必須真的停用排程支援"
+    env2 = dict(env, DISABLE_SCHEDULER="1")                  # 正常匯入時不啟動排程（不跑任何開機工作）
     code2 = code.replace("for m in ('apscheduler','apscheduler.schedulers.background','apscheduler.triggers.cron',"
                          "'apscheduler.events','pytz'):\n    sys.modules[m] = None\n", "")
+    assert code2 != code
     r = subprocess.run([sys.executable, "-c", code2], cwd=str(tmp_path), env=env2, capture_output=True, text=True,
                        timeout=180)
-    h1 = [x for x in r.stdout.splitlines() if x.startswith("OK ")][0].split()[3]
-    assert h0 == h1, "缺套件時的路由表（規則、方法、端點）必須與正常時完全相同"
+    line2 = [x for x in r.stdout.splitlines() if x.startswith("OK ")]
+    assert line2, r.stderr[-2000:]
+    _, ok2, n2, rules_normal = line2[0].split(" ", 3)
+    assert ok2 == "True", "正常組必須真的啟用排程支援（否則兩組都停用也會相同）"
+    # 直接逐筆比對排序後的路由（規則、方法、端點），不靠雜湊或數量（Codex 12/05 第4輪）
+    assert json.loads(rules_missing) == json.loads(rules_normal), "缺套件時的路由表必須與正常時完全相同"
+    assert int(n) == int(n2) == len(app.app.url_map._rules)
 
 
 def test_overdue_prev_not_reexported():
@@ -135,12 +139,33 @@ def _run_setup(monkeypatch, running):
     return calls
 
 
+# 拆分前（adf8e67 的父提交）實際註冊的 64 個排程 id；新增或移除排程時要同步更新這份清單
+_BASELINE_JOB_IDS = set("""
+    addon_boot_catchup addon_scan_0600 addon_scan_1830 addon_scan_2200 addon_watchdog_0600
+    addon_watchdog_1830 addon_watchdog_2200 boot_restart_notice collect_inst consensus_fallback
+    daily_health_report daily_scan econ_warm econ_warm_boot final_bars finmind_warm
+    finmind_warm_boot freshness_boot_log freshness_poll freshness_poll_offhours health_watch
+    heartbeat intraday_check intraday_snapshot learning_backup learning_backup_boot llm_usage_flush
+    market_extras market_extras_boot market_overview_warm market_overview_warm_boot morning_brief
+    news_watch news_watch_boot positions_warm postmarket_report pre_scan_restart
+    premarket_cache_refresh premarket_report premarket_scan privacy_purge prune_finmind_persist
+    prune_ohlcv_hourly refresh_universe refresh_universe_stale report_boot_catchup rescale_open_once
+    research_snapshot research_snapshot_boot revenue_watch scan_boot_catchup scan_watchdog
+    scheduler_tick shadow_resolve_boot shadow_resolve_daily twse_alt_probe typhoon_watch
+    typhoon_watch_boot unpushed_boot_check warm_instrument warm_instrument_boot watch_ohlcv_warm
+    world_warm world_warm_boot
+""".split())
+
+
 def test_setup_scheduler_first_load_registers_all_jobs(monkeypatch):
-    """首次載入（排程器尚未啟動）必須照常註冊全部排程並啟動，不可被重入判斷誤擋。"""
+    """首次載入（排程器尚未啟動）必須照常註冊全部排程並啟動，不可被重入判斷誤擋。
+    逐一比對 id 集合（Codex 12/05 第4輪：只比數量時，換掉一個 id 仍會通過）。"""
     calls = _run_setup(monkeypatch, running=False)
     ids = sorted(c for c in calls if c not in ("start", "add_listener") and c)
     assert "start" in calls
-    assert len(ids) == 64 and len(set(ids)) == 64, "排程數量與拆分前基準（64 個）不同"
+    assert len(_BASELINE_JOB_IDS) == 64
+    assert len(ids) == len(set(ids)), "排程 id 重複"
+    assert set(ids) == _BASELINE_JOB_IDS, (sorted(set(ids) - _BASELINE_JOB_IDS), sorted(_BASELINE_JOB_IDS - set(ids)))
 
 
 def test_setup_scheduler_skips_when_already_running(monkeypatch):
