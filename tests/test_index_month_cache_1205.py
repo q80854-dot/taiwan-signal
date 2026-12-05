@@ -1,4 +1,5 @@
 """2026-12-05：加權指數走勢已結束月份逐月快取，快取過期後只重抓本月（原本逐月抓 14 個月，正式站 7～13 秒）。"""
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import data_fetcher as df
 
 
@@ -76,6 +77,7 @@ def test_offhours_watch_warm_skips_market_hours_and_is_scheduled(monkeypatch):
     import pathlib
     from datetime import datetime
     import app as app_module
+    import scheduled_jobs
     import members
     import realtime
     calls = []
@@ -88,7 +90,7 @@ def test_offhours_watch_warm_skips_market_hours_and_is_scheduled(monkeypatch):
         def now(cls, tz=None):
             return cls.cur
 
-    monkeypatch.setattr(app_module, "datetime", FakeDT)
+    monkeypatch.setattr(scheduled_jobs, "datetime", FakeDT)
     monkeypatch.setattr(realtime, "market_open", lambda dt=None: True)               # 盤中：交給 positions_warm
     FakeDT.cur = datetime(2026, 12, 7, 10, 5, tzinfo=app_module.TZ_TAIPEI)
     app_module.job_watch_ohlcv_warm_offhours()
@@ -114,7 +116,7 @@ def test_offhours_watch_warm_skips_market_hours_and_is_scheduled(monkeypatch):
     FakeDT.cur = datetime(2026, 12, 7, 17, 5, tzinfo=app_module.TZ_TAIPEI)           # 掃描進行中：不跑
     app_module.job_watch_ohlcv_warm_offhours()
     assert len(calls) == n
-    src = pathlib.Path(app_module.__file__).read_text(encoding="utf-8")
+    src = app_source()
     assert 'id="watch_ohlcv_warm"' in src and 'minute="5,25,45"' in src
     i = src.index("_MISSED_QUIET = {")
     assert '"watch_ohlcv_warm"' in src[i:i + 400]

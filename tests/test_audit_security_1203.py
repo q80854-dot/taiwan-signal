@@ -1,6 +1,7 @@
 """2026-12-03 五大面向稽核（資安）回歸測試：
 Telegram /fill 只有站主／管理員能寫；webhook 只能指回本站；會寫資料或發告警的 GET 要求 X-TS；
 AI 財報整理只接受真實代號且有產生上限；前端行內 onclick 與外部連結有防護；首頁錯誤不外洩例外字串。"""
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import inspect
 import os
 import re
@@ -130,7 +131,7 @@ def test_frontend_onclick_codes_and_links_are_sanitized():
 
 
 def test_index_error_page_does_not_leak_exception():
-    src = inspect.getsource(app_module)
+    src = app_source()
     i = src.index('logger.error(f"Dashboard error: {e}")')
     assert "{e}" not in src[i + 40:i + 600]
 

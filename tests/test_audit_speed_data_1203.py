@@ -2,6 +2,7 @@
 速度：同一份資料同時只抓一次（single-flight）、公開 API 短暫共用結果；資料來源：200 非 JSON 記失敗、
 備援價日期不明不採用、缺值不當 0、定案日 K 不被後一輪不完整資料蓋掉、上櫃月營收單邊失敗補 MOPS。
 都不影響選股評分與門檻。"""
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import threading
 import time
 
@@ -105,7 +106,7 @@ def test_shared_cache_reuses_success_and_skips_errors(monkeypatch):
 def test_public_endpoints_use_shared_cache_but_member_ones_do_not():
     import inspect
     import app as A
-    src = inspect.getsource(A)
+    src = app_source()
     for fn in ("api_market_breadth", "api_market_rankings", "api_public_summary", "api_material_news", "api_learning"):
         i = src.index(f"def {fn}(")
         assert "@_shared_cache(" in src[i - 200:i], fn

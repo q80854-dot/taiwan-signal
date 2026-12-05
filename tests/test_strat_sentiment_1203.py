@@ -1,4 +1,5 @@
 """STRAT-1203-SENTIMENT（使用者 12/03 核准）：市場情緒分數缺值不再當成中性。"""
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import data_fetcher as df
 
 
@@ -21,7 +22,7 @@ def test_scanner_and_engine_do_not_assume_neutral():
     assert 'market_overview.get("sentiment_score", 50) or 50' not in src and 'get("sentiment_floor")' in src
     se = open("signal_engine.py", encoding="utf-8").read()
     assert 'get("sentiment_score", 50)' not in se and "_ss is None or _ss >= SHORT_MAX_SENTIMENT" in se
-    app = open("app.py", encoding="utf-8").read()
+    app = app_source()
     assert 'market.get("sentiment_score", 50)' not in app
     html = open("templates/dashboard.html", encoding="utf-8").read()
     assert "sentiment_score??50" not in html and "以中性計" not in html

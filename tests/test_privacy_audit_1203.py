@@ -3,6 +3,7 @@
   當日虧損上限、「建議約 N 張」文字一律移除；資金曲線改為以 100 起算的指數，盈虧比改給比率。
 - 系統內部狀態（資料來源錯誤、FinMind 額度、資料庫狀態）只給站主。
 - 會員不能用 probe 直接打證交所 MIS；自選股報價 15 秒內共用；AI 財報產生要 X-TS、每位會員有上限。"""
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import json
 import time
 import uuid
@@ -171,6 +172,6 @@ def test_member_admin_delete_button_not_inline_js():
 
 
 def test_shared_cache_flood_keeps_recent_entries():
-    src = open("app.py", encoding="utf-8").read()
+    src = app_source()
     i = src.index("def _shared_cache(")
     assert "_RESP_CACHE.clear()" not in src[i:i + 3000]

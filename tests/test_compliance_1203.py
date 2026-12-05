@@ -2,6 +2,7 @@
 - Telegram 公開版不含依站主資金算的倉位、張數、風險金額，也不含「各出 1/3」等操作指示；缺值顯示「—」，不補 0/1/50。
 - 盤前／盤後報告不再寫「操作建議」「操作計畫」「積極建立部位」。
 - /terms、/privacy、/sitemap.xml 可讀；本人可自行刪除帳號（同一交易刪完，含回饋與只記 email 的登入紀錄）。"""
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import time
 import uuid
 
@@ -198,7 +199,7 @@ def test_purge_expired_removes_old_rows():
 
 
 def test_purge_scheduled_daily():
-    src = open(app_module.__file__, encoding="utf-8").read()
+    src = app_source()
     assert 'id="privacy_purge"' in src and "purge_expired(force=True)" in src
 
 
