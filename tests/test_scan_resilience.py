@@ -5,9 +5,11 @@
 17:00 watchdog 只發警示、不補跑；影子結算綁在掃描最後一步，於是「已結算 8156」三十多小時不動、
 逾期卡單修正（#201）也一直沒被執行。
 """
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 from datetime import datetime
 
 import app
+import scheduled_jobs
 import scanner as scanner_mod
 
 
@@ -92,7 +94,7 @@ def test_boot_catchup_only_in_post_close_window(monkeypatch):
         _now = None
         @classmethod
         def now(cls, tz=None): return cls._now
-    monkeypatch.setattr(app, "datetime", _DT)
+    monkeypatch.setattr(scheduled_jobs, "datetime", _DT)
 
     _DT._now = datetime(2026, 11, 12, 12, 30, tzinfo=app.TZ_TAIPEI)     # 盤中 → 不補跑
     _, started, _ = _patch(monkeypatch, _FakeScanner("2026-11-10T08:48:40+00:00"))
@@ -125,6 +127,6 @@ def test_shadow_resolve_decoupled_from_scan(monkeypatch):
 
 
 def test_jobs_registered_in_scheduler():
-    src = open(app.__file__, encoding="utf-8").read()
+    src = app_source()
     assert 'id="shadow_resolve_boot"' in src and 'id="scan_boot_catchup"' in src
     assert 'id="shadow_resolve_daily"' in src

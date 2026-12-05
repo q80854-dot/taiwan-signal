@@ -1,7 +1,8 @@
 """2026-12-03（策略稽核 P0-1）：持有期 60 天，持倉頁／組合風險不能只看近 30 天的訊號。"""
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import pathlib
 
-SRC = (pathlib.Path(__file__).resolve().parent.parent / "app.py").read_text(encoding="utf-8")
+SRC = app_source()
 
 
 def test_open_signals_have_no_date_window(tmp_path, monkeypatch):

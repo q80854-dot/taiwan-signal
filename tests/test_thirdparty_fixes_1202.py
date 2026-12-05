@@ -1,5 +1,6 @@
 """2026-12-02 獨立第三方審查（真人視角實測）發現的問題，與 Codex 根因分析（docs/research/codex/
 codex_20261202_thirdparty_rootcause_answer.md）後的修正。原則：只修顯示與資料對齊，不改掃描與評分計算。"""
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import os
 
 
@@ -211,7 +212,7 @@ def test_frontend_final_review_fixes():
 
 
 def test_instrument_header_does_not_mutate_shared_index():
-    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.py"), encoding="utf-8").read()
+    src = app_source()
     assert "info = dict(info) if info else None" in src
     assert '"volume_lots": _q.get("volume_lots"),' in src and "_mis_applied" in src
 

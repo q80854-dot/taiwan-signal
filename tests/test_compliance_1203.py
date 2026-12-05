@@ -197,9 +197,39 @@ def test_purge_expired_removes_old_rows():
     assert _count("SELECT COUNT(*) AS n FROM login_events WHERE id=?", (lid,)) == 0
 
 
-def test_purge_scheduled_daily():
-    src = open(app_module.__file__, encoding="utf-8").read()
-    assert 'id="privacy_purge"' in src and "purge_expired(force=True)" in src
+def test_purge_scheduled_daily(monkeypatch):
+    """Codex 12/05：不只看原始碼字串——實際註冊的排程要每天 03:23 跑 job_privacy_purge，且執行時真的呼叫 purge_expired(force=True)。"""
+    import sys
+    import app as _app
+    import scheduled_jobs
+    jobs = {}
+
+    class _Rec:
+        running = False
+
+        def add_job(self, func, trigger=None, **kw):
+            jobs[kw.get("id")] = (func, trigger)
+
+        def __getattr__(self, n):
+            return lambda *a, **k: None
+    monkeypatch.delitem(sys.modules, "pytest", raising=False)
+    monkeypatch.delenv("DISABLE_SCHEDULER", raising=False)
+    monkeypatch.setattr(_app, "SCHEDULER_OK", True)
+    monkeypatch.setattr(_app, "scheduler", _Rec())
+    try:
+        _app.setup_scheduler()
+    finally:
+        import pytest as _p  # noqa: F401
+    func, trig = jobs["privacy_purge"]
+    assert func is scheduled_jobs.job_privacy_purge
+    f = {x.name: str(x) for x in trig.fields}
+    assert (f["hour"], f["minute"], f["day_of_week"], f["day"], f["month"]) == ("3", "23", "*", "*", "*")
+    from datetime import datetime
+    assert trig.timezone.utcoffset(datetime(2026, 12, 5)).total_seconds() == 8 * 3600   # 台北時間
+    calls = []
+    monkeypatch.setattr(members, "purge_expired", lambda **k: calls.append(k) or True)
+    func()
+    assert calls == [{"force": True}]
 
 
 # ───────── 2026-12-03 使用者追加：Telegram 只給站主；會員通知不含系統／訊號／進出場 ─────────

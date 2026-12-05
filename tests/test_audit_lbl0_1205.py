@@ -4,6 +4,7 @@
 - F-10①：資料新鮮度頁的檢查頻率與實際排程一致，不把「尚未更新」一律歸因官方
 - NEW-09：組合級回測的風險上限標成實際使用的未平倉風險上限；夏普評等、台北時間、占帳戶比例
 - UI-07：績效頁讀取失敗顯示「讀取失敗」，不顯示 0"""
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import re
 import time
 import uuid
@@ -63,7 +64,7 @@ def test_backtest_card_labels():
 
 
 def test_freshness_copy_matches_schedule():
-    src = open("app.py", encoding="utf-8").read()
+    src = app_source()
     assert re.search(r'job_freshness_poll, CronTrigger\(hour="14-23", minute="\*/5", day_of_week="mon-fri"', src)
     assert re.search(r'job_freshness_poll, CronTrigger\(hour="0-13", minute="\*/20", day_of_week="mon-fri"', src)
     assert "每 3 分鐘自動檢查" not in SRC
@@ -99,7 +100,7 @@ def test_performance_db_error_carries_neutral_flag(monkeypatch):
 
 
 def test_backtest_texts_do_not_hardcode_fifty():
-    src = open("app.py", encoding="utf-8").read()
+    src = app_source()
     assert "（50檔）" not in src
 
 

@@ -3,6 +3,7 @@
 事件：12/1 18:20 寄 Gmail 時傳送途中斷線（Server not connected，未壓縮 CSV 附件超過 Gmail 單封上限），
 改送 Telegram 後就記為本月完成，沒有告知站主，之後開機也不再補寄 Gmail。
 """
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import io
 import smtplib
 import zipfile
@@ -11,6 +12,7 @@ from datetime import datetime
 import pytest
 
 import app as app_module
+import scheduled_jobs
 from state_store import store
 
 MONTH = datetime.now(app_module.TZ_TAIPEI).strftime("%Y-%m")
@@ -43,10 +45,10 @@ def _run_with(monkeypatch, gmail_ok, tg_ok=True, **kw):
             app_module._backup_last_err["err"] = "SMTPServerDisconnected: Server not connected"
         return gmail_ok
 
-    monkeypatch.setattr(app_module, "_send_backup_email", fake_mail)
+    monkeypatch.setattr(scheduled_jobs, "_send_backup_email", fake_mail)
     monkeypatch.setattr(telegram_bot, "send_document",
                         lambda chat, data, fn, caption="": calls["tg"].append((chat, fn, data)) or tg_ok)
-    monkeypatch.setattr(app_module, "_alert_once", lambda key, msg, level="error", ttl_sec=0: calls["alerts"].append((key, msg, level)))
+    monkeypatch.setattr(scheduled_jobs, "_alert_once", lambda key, msg, level="error", ttl_sec=0: calls["alerts"].append((key, msg, level)))
     app_module.job_learning_backup(send=True, **kw)
     return calls
 
@@ -85,7 +87,7 @@ def test_boot_retries_gmail_only_when_telegram_already_delivered(monkeypatch):
         pytest.skip("本月 1 日 18:20 前不補做")
     calls = {"gmail": 0, "tg": 0}
     import telegram_bot
-    monkeypatch.setattr(app_module, "_send_backup_email", lambda *a, **k: calls.__setitem__("gmail", calls["gmail"] + 1) or True)
+    monkeypatch.setattr(scheduled_jobs, "_send_backup_email", lambda *a, **k: calls.__setitem__("gmail", calls["gmail"] + 1) or True)
     monkeypatch.setattr(telegram_bot, "send_document", lambda *a, **k: calls.__setitem__("tg", calls["tg"] + 1) or True)
     app_module.job_learning_backup_boot()
     assert calls == {"gmail": 1, "tg": 0}
@@ -108,7 +110,7 @@ def test_failed_month_does_not_resend_telegram_and_stops_after_max_tries(monkeyp
 
 
 def test_oversized_zip_is_not_sent_to_gmail(monkeypatch):
-    monkeypatch.setattr(app_module, "_BACKUP_GMAIL_MAX_BYTES", 10)
+    monkeypatch.setattr(scheduled_jobs, "_BACKUP_GMAIL_MAX_BYTES", 10)
     c = _run_with(monkeypatch, gmail_ok=True)
     assert c["gmail"] == [] and len(c["tg"]) == 1
     assert c["alerts"] and "超過 Gmail 附件上限" in c["alerts"][0][1]
@@ -123,7 +125,7 @@ def test_overlapping_run_is_skipped_and_lock_released_after(monkeypatch):
             calls["inner"] = app_module.job_learning_backup(send=True)
         return True
 
-    monkeypatch.setattr(app_module, "_send_backup_email", mail)
+    monkeypatch.setattr(scheduled_jobs, "_send_backup_email", mail)
     assert app_module.job_learning_backup(send=True) == "gmail"
     assert calls == {"gmail": 1, "inner": "busy"}
     store.set_meta("learning_backup_gmail_month", "1999-01")       # 跑完已釋放鎖：之後再觸發可以執行
@@ -136,7 +138,7 @@ def test_manual_backup_not_blocked_by_auto_lock_and_not_counted(monkeypatch):
     store.claim_notice(f"backup_run:{MONTH}", 600)                 # 自動執行鎖還在
     sent = {"gmail": 0, "tg": 0}
     import telegram_bot
-    monkeypatch.setattr(app_module, "_send_backup_email", lambda *a, **k: sent.__setitem__("gmail", sent["gmail"] + 1) or True)
+    monkeypatch.setattr(scheduled_jobs, "_send_backup_email", lambda *a, **k: sent.__setitem__("gmail", sent["gmail"] + 1) or True)
     monkeypatch.setattr(telegram_bot, "send_document", lambda *a, **k: sent.__setitem__("tg", sent["tg"] + 1) or True)
     assert app_module.job_learning_backup(send=True, force=True) == "gmail"
     assert sent == {"gmail": 1, "tg": 0}
@@ -146,7 +148,7 @@ def test_manual_backup_not_blocked_by_auto_lock_and_not_counted(monkeypatch):
 
 def test_state_read_error_does_not_send(monkeypatch):
     calls = {"gmail": 0}
-    monkeypatch.setattr(app_module, "_send_backup_email", lambda *a, **k: calls.__setitem__("gmail", calls["gmail"] + 1) or True)
+    monkeypatch.setattr(scheduled_jobs, "_send_backup_email", lambda *a, **k: calls.__setitem__("gmail", calls["gmail"] + 1) or True)
     monkeypatch.setattr(store, "read_meta", lambda k: ("error", None))
     assert app_module.job_learning_backup(send=True) == "state_error" and calls["gmail"] == 0
 
@@ -220,7 +222,7 @@ def test_smtp_verifies_certificate_and_hides_addresses_in_errors(monkeypatch):
 def test_manual_backup_endpoint_forces(monkeypatch):
     import ast
     import pathlib
-    src = pathlib.Path(app_module.__file__).read_text(encoding="utf-8")
+    src = app_source()
     fn = next(n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef) and n.name == "api_learning_backup_now")
     seg = ast.get_source_segment(src, fn)
     assert "job_learning_backup(send=True, force=True)" in seg and '"result": res' in seg   # 回報實際結果

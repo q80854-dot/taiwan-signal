@@ -1,5 +1,6 @@
 """2026-12-04 Codex 抓資料建議 4～6 項：期交所冷啟動不卡網頁、期貨日期不倒退、官方已最新不打 FinMind；
 收盤日 K 只補缺的檔且分母固定；MIS 大批回空陣列記健檢失敗。不影響選股與評分。"""
+import scheduled_jobs
 import time
 from datetime import datetime, timezone
 
@@ -110,10 +111,10 @@ def test_backfill_falls_back_to_full_when_close_snapshot_incomplete(monkeypatch)
 def test_job_final_bars_uses_backfill_first(monkeypatch):
     from tests.test_data_reliability_1204 import _final_setup
     A, calls, sent = _final_setup(monkeypatch, 14, 0, False)
-    monkeypatch.setattr(A, "_backfill_final_bars", lambda d: True)
+    monkeypatch.setattr(scheduled_jobs, "_backfill_final_bars", lambda d: True)
     A.job_final_bars()
     assert calls == []
-    monkeypatch.setattr(A, "_backfill_final_bars", lambda d: False)
+    monkeypatch.setattr(scheduled_jobs, "_backfill_final_bars", lambda d: False)
     A.job_final_bars()
     assert len(calls) == 1
 

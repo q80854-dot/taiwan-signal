@@ -4,6 +4,7 @@
 2) 會員頁（排行榜熱力圖、法人排行、基本面雷達、質檢視窗）的載入錯誤只顯示中文；瀏覽器英文錯誤改固定中文。
 3) 個股頁即時報價抓不到時，不重複括號、不提內部來源名稱。
 """
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import pathlib
 import re
 
@@ -58,7 +59,7 @@ def test_umsg_keeps_chinese_and_replaces_english():
 
 
 def test_live_quote_message_has_no_internal_source():
-    src = (ROOT / "app.py").read_text(encoding="utf-8")
+    src = app_source()
     assert "證交所 MIS 與備援都失敗" not in src
     assert "⚠ 即時報價目前抓不到（${safe(q.error" not in HTML
 
@@ -269,7 +270,7 @@ def test_positions_warm_only_in_market_hours(monkeypatch):
 
 
 def test_positions_warm_is_scheduled_quietly():
-    src = (ROOT / "app.py").read_text(encoding="utf-8")
+    src = app_source()
     assert 'id="positions_warm"' in src and 'minute="*/4"' in src
     i = src.index("_MISSED_QUIET = {")
     assert '"positions_warm"' in src[i:i + 400]
@@ -319,7 +320,7 @@ def test_index_history_concurrent_requests_fetch_once(monkeypatch):
 
 
 def test_state_and_turnover_use_shared_single_flight_cache():
-    src = (ROOT / "app.py").read_text(encoding="utf-8")
+    src = app_source()
     for route, fn in (("/api/state", "api_state"), ("/api/market/turnover", "api_market_turnover"),
                       ("/api/index/history", "api_index_history")):
         m = re.search(r'@app\.route\("' + re.escape(route) + r'"\)\n@_shared_cache\((\d+)\)[^\n]*\ndef ' + fn, src)

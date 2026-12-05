@@ -1,0 +1,3 @@
+# 首頁分段原始檔與產物固定 LF 換行（scripts/build_dashboard.py 會拒絕 CR）
+templates/dashboard/** text eol=lf
+templates/dashboard.html text eol=lf

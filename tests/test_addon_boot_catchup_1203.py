@@ -1,7 +1,9 @@
 """2026-12-03：部署或重啟打斷補發掃描時，新實例開機後補跑（12/02 18:30 場次被連續部署打斷而整個漏掉）。"""
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 from datetime import datetime
 
 import app as A
+import scheduled_jobs
 
 
 def _t(s):
@@ -27,18 +29,18 @@ def test_boot_catchup_runs_missing_slot_once(monkeypatch):
     from state_store import store
     ran, alerts = [], []
     monkeypatch.setattr(data_fetcher, "get_market_session", lambda: {"session": "post"})
-    monkeypatch.setattr(A, "datetime", type("D", (), {"now": staticmethod(lambda tz=None: _t("2026-12-02T19:26"))}))
+    monkeypatch.setattr(scheduled_jobs, "datetime", type("D", (), {"now": staticmethod(lambda tz=None: _t("2026-12-02T19:26"))}))
     monkeypatch.setattr(store, "get_meta", lambda k, d=None: None)
     monkeypatch.setattr(type(sc.scanner), "is_scanning", property(lambda self: False))
-    monkeypatch.setattr(A, "job_addon_scan", lambda slot, attempt=0, reason="": ran.append((slot, reason)))
-    monkeypatch.setattr(A, "_alert_once", lambda k, m, *a, **kw: alerts.append(m))
+    monkeypatch.setattr(scheduled_jobs, "job_addon_scan", lambda slot, attempt=0, reason="": ran.append((slot, reason)))
+    monkeypatch.setattr(scheduled_jobs, "_alert_once", lambda k, m, *a, **kw: alerts.append(m))
     A.job_addon_boot_catchup()
     assert ran == [("1830", "開機補跑")] and len(alerts) == 1
 
 
 def test_boot_catchup_scheduled_after_old_lease_expires():
     import scanner
-    src = open("app.py", encoding="utf-8").read()
+    src = app_source()
     i = src.index("scheduler.add_job(job_addon_boot_catchup")
     assert "timedelta(seconds=360)" in src[i:i + 200]
     assert 360 > scanner.LEASE_TTL_SEC + 120                          # 舊實例執行權過期後才補跑

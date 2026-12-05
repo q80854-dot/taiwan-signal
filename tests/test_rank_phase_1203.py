@@ -1,5 +1,6 @@
 """2026-12-03（Codex #285 第 3 輪）：排行榜同一天也要同一個行情階段（盤中快照／收盤）才合併；
 類股表現改用排行榜同一份對齊資料。只改顯示，不動掃描與評分。"""
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import os
 import subprocess
 import json
@@ -158,7 +159,7 @@ def test_sector_performance_unknown_date_market_not_mixed(monkeypatch):
 def test_peers_use_aligned_quote_key():
     import inspect
     import app as A
-    src = inspect.getsource(A)
+    src = app_source()
     assert "_pk = dominant_quote_key(same)" in src and '"excluded": len(same) - len(cur)' in src
 
 

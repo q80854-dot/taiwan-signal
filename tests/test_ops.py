@@ -2,6 +2,7 @@
 import time
 
 import app
+import scheduled_jobs
 import health
 import shadow
 import state_store
@@ -17,7 +18,7 @@ class _Mem:
 def test_health_watch_alert_throttle_and_recover(monkeypatch):
     monkeypatch.setattr(state_store, "store", _Mem())
     alerts = []
-    monkeypatch.setattr(app, "_notify_owner", lambda m, l="info": alerts.append((l, m)))
+    monkeypatch.setattr(scheduled_jobs, "_notify_owner", lambda m, l="info": alerts.append((l, m)))
     monkeypatch.setattr(health, "run_health", lambda: {
         "verdict": "fail", "counts": {"fail": 2},
         "sections": [{"title": "基礎", "items": [{"name": "資料庫", "status": "fail", "detail": "連不上"}]}]})

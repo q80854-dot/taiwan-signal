@@ -4,11 +4,13 @@
 - 每天 08:40 發系統日報（正常也發）。
 - 證交所備用主機 wwwc 測試失敗立即通知、恢復通知一次；健檢顯示其狀態。
 """
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import pytest
 import time
 from datetime import datetime, timedelta, timezone
 
 import app
+import scheduled_jobs
 import health
 import state_store
 import twse_http
@@ -39,7 +41,7 @@ def test_new_warn_items_notified_once_then_renotified_after_12h(monkeypatch):
     mem = _Mem()
     monkeypatch.setattr(state_store, "store", mem)
     alerts = []
-    monkeypatch.setattr(app, "_notify_owner", lambda m, l="info": alerts.append((l, m)))
+    monkeypatch.setattr(scheduled_jobs, "_notify_owner", lambda m, l="info": alerts.append((l, m)))
     items = [{"name": "三大法人資料", "status": "unknown", "detail": "取得失敗"},
              {"name": "月營收新鮮度", "status": "ok", "detail": "ok"}]
     monkeypatch.setattr(health, "run_health", lambda: _h(items))
@@ -64,7 +66,7 @@ def test_daily_report_sent_even_when_all_ok(monkeypatch):
     mem = _Mem()
     monkeypatch.setattr(state_store, "store", mem)
     alerts = []
-    monkeypatch.setattr(app, "_notify_owner", lambda m, l="info": alerts.append((l, m)))
+    monkeypatch.setattr(scheduled_jobs, "_notify_owner", lambda m, l="info": alerts.append((l, m)))
     monkeypatch.setattr(health, "run_health", lambda: _h([{"name": "資料庫", "status": "ok", "detail": "ok"}], "ok"))
     mem.box["twse_alt_probe"] = {"ok": True, "at": time.time(), "items": [{"ms": 120}, {"ms": 140}]}
     r = app.job_daily_health_report()
@@ -77,7 +79,7 @@ def test_daily_report_lists_problems(monkeypatch):
     mem = _Mem()
     monkeypatch.setattr(state_store, "store", mem)
     alerts = []
-    monkeypatch.setattr(app, "_notify_owner", lambda m, l="info": alerts.append((l, m)))
+    monkeypatch.setattr(scheduled_jobs, "_notify_owner", lambda m, l="info": alerts.append((l, m)))
     monkeypatch.setattr(health, "run_health", lambda: _h(
         [{"name": "對外資料來源連線", "status": "fail", "detail": "證交所 TWSE 連線異常"},
          {"name": "三大法人資料", "status": "unknown", "detail": "取得失敗"}], "fail"))
@@ -91,7 +93,7 @@ def test_probe_failure_alerts_and_recovery_notifies(monkeypatch):
     mem = _Mem()
     monkeypatch.setattr(state_store, "store", mem)
     alerts = []
-    monkeypatch.setattr(app, "_notify_owner", lambda m, l="info": alerts.append((l, m)))
+    monkeypatch.setattr(scheduled_jobs, "_notify_owner", lambda m, l="info": alerts.append((l, m)))
     bad = {"ok": False, "at": time.time(), "items": [{"name": "處置股票（原路徑）", "ok": False, "err": "ConnectionError x"}]}
     monkeypatch.setattr(twse_http, "probe", lambda: bad)
     app.job_twse_alt_probe()
@@ -116,7 +118,7 @@ def test_health_item_for_twse_alt(monkeypatch):
 
 
 def test_schedules_registered():
-    src = open(app.__file__, encoding="utf-8").read()
+    src = app_source()
     assert 'id="daily_health_report"' in src and "CronTrigger(hour=8, minute=40, timezone=TZ_TAIPEI)" in src
     assert 'id="twse_alt_probe"' in src
 

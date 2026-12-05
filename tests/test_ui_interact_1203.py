@@ -1,4 +1,5 @@
 """2026-12-03 互動觀察員報告修正（純顯示；不動策略）。"""
+from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import os
 
 import app as app_module
@@ -149,7 +150,7 @@ def test_daily_summary_counts_only_today(monkeypatch):
 
 def test_explain_signal_missing_is_not_http_error():
     app_module.app.config["TESTING"] = True
-    src = open(os.path.join(ROOT, "app.py"), encoding="utf-8").read()
+    src = app_source()
     assert 'return jsonify({"ok": False, "reason": "not_found"}), 404' not in src
 
 
