@@ -3491,15 +3491,21 @@ def api_positions():
     with _POS_LOCK:                                   # 同時進來的請求排隊等第一個算完，直接共用結果
         if _POS_CACHE["data"] is not None and _time.time() - _POS_CACHE["at"] < _POS_TTL:
             return jsonify(_POS_CACHE["data"])
-        data = _positions_payload()
+        try:
+            data = _positions_payload()
+        except Exception as e:
+            # ★ 12/05 Codex 審查：資料庫讀不到時原本回空清單（200）且快取 30 秒 → 會員看到「目前沒有進行中的訊號」。
+            # 改回 503、不快取，前端顯示「載入失敗」
+            logger.error(f"api_positions: 持倉資料讀取失敗: {e}")
+            return jsonify({"error": "持倉資料暫時讀不到", "code": "positions_unreadable"}), 503
         _POS_CACHE.update(at=_time.time(), data=data)
     return jsonify(data)
 
 
 def _positions_payload():
     from state_store import store
-    rows = store.get_recent_signals(limit=60, days_back=30)
-    open_rows = store.get_open_signals()      # ★ 2026-12-03：未平倉不設日期窗（持有期 60 天）
+    rows = store.get_recent_signals(limit=60, days_back=30, strict=True)
+    open_rows = store.get_open_signals(strict=True)      # ★ 2026-12-03：未平倉不設日期窗（持有期 60 天）
     closed = [r for r in rows if r.get("result") not in ("pending", None, "unfilled")]   # 未成交不算出場紀錄
     from config import ACCOUNT_BALANCE_TWD, MAX_SIMULTANEOUS_POSITIONS
     # account_balance 只給站主（members._PRIVATE_KEYS 會對一般會員移除）；前端用它算資金使用率，

@@ -233,7 +233,10 @@ def scan_unpushed(where: str, now: Optional[datetime] = None) -> Dict:
                                f"這些訊號可能已寫入資料庫（部分或全部），請到網站「今日訊號」確認；"
                                f"Telegram 沒有自動補發（無法確定是否已部分送出，避免重複）。", "error", private=True)
                 except Exception as e:
-                    logger.warning(f"未推播訊號通知失敗: {e}")
+                    # 通知沒送出：撤銷去重登記、保留標記，下一輪對帳再試（不能讓這批訊號就此無人知道）
+                    logger.warning(f"未推播訊號通知失敗，保留標記下輪再試: {e}")
+                    store.release_notice(f"alert:unpushed:{rid}")
+                    continue
             store.delete_meta(key)
         return res
     except Exception as e:
@@ -1369,10 +1372,13 @@ class TWScanEngine:
         # 5. 推播
         logger.info("Step 5/5: 推播訊號...")
         if self._is_addon:
-            self._push_premarket(final_signals, stats, reminders=_reminders, slot=self._slot)
+            _pst = self._push_premarket(final_signals, stats, reminders=_reminders, slot=self._slot)
         else:
             self._push_signals(final_signals, market_overview, stats)
-        _push_pending_clear(run_id)
+            _pst = "sent"
+        # 只有確定走完推播才清除對帳標記；被略過或中途出錯就保留，10 分鐘後對帳私訊站主（Codex 12/05）
+        if _pst in ("sent", "dup"):
+            _push_pending_clear(run_id)
 
         try:
             import shadow
@@ -1507,8 +1513,8 @@ class TWScanEngine:
             self._consensus_finish(target, final, mode=f"fallback_{src}")
             stats = {"scanned": len(qualified), "duration_min": 0, "run_id": run_id,
                      "consensus_text": (self._cons_text or "") + f"\n⚠️ 08:20 掃描未完成，本次以 {src} 已存候選備援定案（行情同前一交易日收盤）"}
-            self._push_premarket(final, stats, slot=self._slot)
-            _push_pending_clear(run_id)
+            if self._push_premarket(final, stats, slot=self._slot) in ("sent", "dup"):
+                _push_pending_clear(run_id)
             self._jobrun_final("ok" if final else "zero", f"fallback_{src}", f"sent={len(final)}")
             return {"ok": True, "source": src, "sent": len(final)}
         except Exception as e:
@@ -2752,9 +2758,13 @@ class TWScanEngine:
         return f"{self.target_session()}:{logical}"
 
     def _push_premarket(self, signals: List[Dict], stats: Dict, reminders: Optional[List[Dict]] = None,
-                        slot: str = "0820"):
+                        slot: str = "0820") -> str:
         """補發掃描（盤前 08:20 及 18:30／22:00／06:00）的推播：逐檔新訊號＋簡短摘要；同一天同一時段只推一次
-        （跨重啟也記得）。08:20 照舊每天都推摘要；其他時段只有新訊號或分數下修提醒時才推。"""
+        （跨重啟也記得）。08:20 照舊每天都推摘要；其他時段只有新訊號或分數下修提醒時才推。
+        回傳推播結果，呼叫端據此決定要不要清除待推播對帳標記：
+        "sent"＝推播流程走完；"dup"＝0820 以外的時段今天已推過（已完成＝重跑無遺漏；未完成＝已私訊站主）；
+        "skipped"＝08:20 今天已推過摘要（例如 08:20 定案失敗後 08:55 備援），這批訊號沒有推，留給對帳通知站主；
+        "error"＝推播途中出錯，可能只送出一部分。"""
         try:
             from state_store import store
             from telegram_bot import push_signal, send_alert
@@ -2765,14 +2775,16 @@ class TWScanEngine:
                 # 08:20 定案與投遞帳本的狀態無法可靠還原，補送可能重複或漏判），只通知站主一次去網站核對
                 # （Codex 最終交叉檢查 2026-12-03）。時段已完成則照舊安靜跳過。
                 # 08:20 定案另有 08:55 備援路徑（不寫 0820 完成標記），不適用這個判斷
-                if slot != "0820" and not store.get_meta(f"scan_slot_done:{today}:{slot}"):
+                _slot_done = slot != "0820" and bool(store.get_meta(f"scan_slot_done:{today}:{slot}"))
+                if slot != "0820" and not _slot_done:
                     # 跨實例原子去重（同一場每天最多一則；資料庫出錯時放行，寧可偶爾重複也不漏提醒）
                     if store.claim_notice(f"push_interrupted:{today}:{slot}", 20 * 3600):
                         send_alert(f"⚠️ {self._SLOT_ZH.get(slot, slot)}：服務在推播開始後、這個場次完成前重新啟動，"
                                    f"推播可能沒有完整送出。系統不自動重送（避免重複通知），"
                                    f"請到網站查看今天的訊號。", "warning", private=True)
                 logger.warning(f"_push_premarket: 今天已推播過 {slot} 掃描，本次跳過")
-                return
+                # 0820 以外：時段已完成＝重跑（無遺漏）；未完成＝上面已私訊站主（不再由對帳重複通知）
+                return "skipped" if slot == "0820" else "dup"
             store.set_meta(_flag, today)
             reminders = reminders or []
             names = "、".join(f"{x.get('name') or x.get('code')}" for x in signals[:8])
@@ -2824,8 +2836,10 @@ class TWScanEngine:
                         "warning", private=True)   # 2026-12-03 隱私：漏收名單隨站主自選股變動，只給站主本人
                 except Exception as e:
                     logger.error(f"_push_premarket: 站主漏收告警也送不出去: {e}")
+            return "sent"
         except Exception as e:
             logger.error(f"_push_premarket: {e}", exc_info=True)
+            return "error"
 
     def _push_signals(self, signals: List[Dict], market_overview: Dict, stats: Dict):
         # ★ 修正：2026-09-16——這是這次「訊號沒有及時傳到 TG」問題稽核出的最關鍵 bug：
