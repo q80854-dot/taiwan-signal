@@ -272,10 +272,14 @@ def test_clear_only_after_confirmed_push_in_both_paths():
     兩條路徑都改成推播回報 sent／dup 才清除；skipped／error 保留給 10 分鐘後的對帳私訊站主。"""
     src = open(scanner_mod.__file__, encoding="utf-8").read()
     main = src[src.index("def _run_daily_scan_impl"):src.index("def run_consensus_fallback")]
-    assert re.search(r'if _pst in \("sent", "dup"\):\s*\n\s*_push_pending_clear\(run_id\)', main)
+    assert re.search(r'if _push_st in \("sent", "dup"\):\s*\n\s*_push_pending_clear\(run_id\)\s*\n\s*else:\s*\n'
+                     r'\s*_notify_unpushed_now\(run_id, self\._slot, final_signals, _push_st\)', main)
     fb = src[src.index("def run_consensus_fallback"):src.index("def _persist_final_signals")]
-    assert re.search(r'if self\._push_premarket\(final, stats, slot=self\._slot\) in \("sent", "dup"\):\s*\n'
-                     r'\s*_push_pending_clear\(run_id\)', fb)
+    assert re.search(r'_push_st = self\._push_premarket\(final, stats, slot=self\._slot\)\s*\n'
+                     r'\s*if _push_st in \("sent", "dup"\):\s*\n\s*_push_pending_clear\(run_id\)\s*\n\s*else:\s*\n'
+                     r'\s*_notify_unpushed_now\(run_id, f"08:55 備援（\{src\}）", final, _push_st\)', fb)
+    # 每條路徑只有這一處清除（不會有別的分支提前刪標記）
+    assert main.count("_push_pending_clear(") == 1 and fb.count("_push_pending_clear(") == 1
 
 
 def test_fallback_skipped_push_keeps_marker_and_alerts_owner(monkeypatch, tmp_path):
@@ -308,5 +312,87 @@ def test_reconcile_alert_failure_keeps_marker_for_retry(monkeypatch, tmp_path):
     scanner_mod.check_unpushed_signals("t", now=_later())
     assert _pending(st) == {"run-A"}
     monkeypatch.setattr(telegram_bot, "send_alert", lambda msg, lvl="info", **k: calls.append((msg, lvl, k)))
+    assert scanner_mod.check_unpushed_signals("t", now=_later()) is True
+    assert len(calls) == 1 and _pending(st) == set()
+
+
+def test_reconcile_all_channels_failed_keeps_marker(monkeypatch, tmp_path):
+    """Codex 12/05 第 2 輪：send_alert 三個管道都失敗時是正常返回 False（不拋例外），也要保留標記重試。"""
+    st, calls = _real(monkeypatch, tmp_path)
+    import telegram_bot
+    scanner_mod._push_pending_mark("run-A", "0820", [_sig("2330")])
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda *a, **k: False)
+    scanner_mod.check_unpushed_signals("t", now=_later())
+    assert _pending(st) == {"run-A"}
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda msg, lvl="info", **k: calls.append((msg, lvl, k)) or True)
+    assert scanner_mod.check_unpushed_signals("t", now=_later()) is True
+    assert len(calls) == 1 and _pending(st) == set()
+
+
+def test_send_alert_reports_delivery(monkeypatch, tmp_path):
+    """send_alert 回傳是否至少一個管道收下：Telegram、備援 Email、網頁通知中心全失敗才回 False。"""
+    import telegram_bot as tb
+    import state_store as ss
+    monkeypatch.setattr(tb, "TELEGRAM_CHAT_ID", "1")
+    monkeypatch.setattr(tb, "send_message", lambda *a, **k: False)
+    monkeypatch.setattr(tb, "_email_alert", lambda *a, **k: False)
+    monkeypatch.setattr(ss.store, "add_event", lambda *a, **k: False)
+    assert tb.send_alert("x", "error", private=True) is False
+    monkeypatch.setattr(ss.store, "add_event", lambda *a, **k: True)
+    assert tb.send_alert("x", "error", private=True) is True
+    monkeypatch.setattr(tb, "send_message", lambda *a, **k: True)
+    assert tb.send_alert("x", "info", web_event=False, private=True) is True
+
+
+def test_reconcile_non_claimer_keeps_marker(monkeypatch, tmp_path):
+    """Codex 12/05 第 2 輪：兩台同時對帳，拿不到通知登記的一台不可刪標記（對方可能送不出去而撤銷）。"""
+    st, calls = _real(monkeypatch, tmp_path)
+    scanner_mod._push_pending_mark("run-A", "0820", [_sig("2330")])
+    assert st.claim_notice("alert:unpushed:run-A", 3600)        # 另一台正在通知
+    scanner_mod.check_unpushed_signals("t", now=_later())
+    assert _pending(st) == {"run-A"} and calls == []
+    st.release_notice("alert:unpushed:run-A")                   # 對方送不出去、撤銷
+    scanner_mod.check_unpushed_signals("t", now=_later())
+    assert len(calls) == 1 and _pending(st) == set()
+    # 超過一天仍被占用：清掉殘留標記
+    scanner_mod._push_pending_mark("run-B", "0820", [_sig("2317")])
+    assert st.claim_notice("alert:unpushed:run-B", 7 * 86400)
+    scanner_mod.check_unpushed_signals("t", now=_later(86400 + 5))
+    assert _pending(st) == set() and len(calls) == 1
+
+
+def test_main_path_keeps_marker_when_telegram_module_unloadable():
+    src = open(scanner_mod.__file__, encoding="utf-8").read()
+    ps = src[src.index("    def _push_signals"):]
+    assert 'return "error"' in ps[:2000]
+    main = src[src.index("def _run_daily_scan_impl"):src.index("def run_consensus_fallback")]
+    assert '_push_st = self._push_signals(final_signals, market_overview, stats) or "sent"' in main
+
+
+
+def test_skipped_push_notifies_owner_immediately_once(monkeypatch, tmp_path):
+    """Claude 審查 12/05：08:55 備援被略過時，下一次對帳要到盤後；改成當場私訊站主並列出訊號，標記清除，對帳不再重複。"""
+    st, calls = _real(monkeypatch, tmp_path)
+    sigs = [_sig("2330"), _sig("2317")]
+    scanner_mod._push_pending_mark("fb-1", "fallback_0600", sigs)
+    scanner_mod._notify_unpushed_now("fb-1", "08:55 備援（0600）", sigs, "skipped")
+    assert len(calls) == 1 and calls[0][2].get("private") is True and calls[0][1] == "error"
+    assert "股2330（2330）" in calls[0][0] and "08:55 備援" in calls[0][0] and "已推播過" in calls[0][0]
+    assert _pending(st) == set()
+    scanner_mod._push_pending_mark("fb-1", "fallback_0600", sigs)          # 同一批再出現也不重複通知
+    scanner_mod._notify_unpushed_now("fb-1", "08:55 備援（0600）", sigs, "skipped")
+    scanner_mod.check_unpushed_signals("t", now=_later())
+    assert len(calls) == 1
+
+
+def test_immediate_notice_failure_leaves_marker_for_reconcile(monkeypatch, tmp_path):
+    st, calls = _real(monkeypatch, tmp_path)
+    import telegram_bot
+    sigs = [_sig("2330")]
+    scanner_mod._push_pending_mark("r-1", "1830", sigs)
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda *a, **k: False)
+    scanner_mod._notify_unpushed_now("r-1", "1830", sigs, "partial")
+    assert _pending(st) == {"r-1"}
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda msg, lvl="info", **k: calls.append((msg, lvl, k)) or True)
     assert scanner_mod.check_unpushed_signals("t", now=_later()) is True
     assert len(calls) == 1 and _pending(st) == set()
