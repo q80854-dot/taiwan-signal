@@ -155,7 +155,31 @@ def test_positions_error_is_not_cached(monkeypatch):
     monkeypatch.setattr(app_module, "_positions_payload", boom)
     app_module._POS_CACHE.update(at=0.0, data=None)
     r = app_module.app.test_client().get("/api/positions")
-    assert r.status_code == 500 and app_module._POS_CACHE["data"] is None
+    assert r.status_code == 503 and app_module._POS_CACHE["data"] is None   # 12/05：讀不到回 503（不再是 500）
+
+
+def test_positions_db_read_failure_is_503_not_empty(monkeypatch):
+    """Codex 12/05：資料庫讀不到時原本回空清單（200）並快取 → 會員看到「目前沒有進行中的訊號」。"""
+    import app as app_module
+    import state_store
+
+    def _down(self, *a, **k):
+        raise RuntimeError("db down")
+    monkeypatch.setattr(state_store.StateStore, "_conn", _down)
+    app_module._POS_CACHE.update(at=0.0, data=None)
+    r = app_module.app.test_client().get("/api/positions")
+    assert r.status_code == 503 and app_module._POS_CACHE["data"] is None
+    assert "open" not in (r.get_json() or {})
+
+
+def test_positions_frontend_treats_non_ok_as_failure():
+    import os
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html"),
+               encoding="utf-8").read()
+    fp = src[src.index("async function fetchPositions"):src.index("async function renderPortfolioRisk")]
+    assert "if(!r.ok)throw" in fp
+    v4 = src[src.index("async function v4oPositions"):]
+    assert "if(!r.ok)throw" in v4[:400]
 
 
 def test_positions_warm_only_in_market_hours(monkeypatch):
@@ -235,3 +259,11 @@ def test_state_and_turnover_use_shared_single_flight_cache():
         m = re.search(r'@app\.route\("' + re.escape(route) + r'"\)\n@_shared_cache\((\d+)\)[^\n]*\ndef ' + fn, src)
         assert m, route
     assert int(re.search(r'@app\.route\("/api/state"\)\n@_shared_cache\((\d+)\)', src).group(1)) <= 5   # 掃描狀態不能舊太久
+
+
+def test_worst_case_all_unknown_shows_unknown_not_zero():
+    """Codex 12/05：全部部位缺停損（已知部分為 0）時顯示「未知」，不顯示「0%＋未知」。"""
+    import os
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html"),
+               encoding="utf-8").read()
+    assert "(d.worst_case_incomplete&&!d.worst_case_loss)?'未知'" in src

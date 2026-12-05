@@ -664,7 +664,7 @@ class StateStore:
             logger.error(f"mark_signal_unfilled: {e}")
             return False
 
-    def get_recent_signals(self, limit: int = 20, days_back: int = 30) -> List[Dict]:
+    def get_recent_signals(self, limit: int = 20, days_back: int = 30, strict: bool = False) -> List[Dict]:
         try:
             cutoff = (datetime.now(timezone.utc)-timedelta(days=days_back)).isoformat()
             with self._conn() as conn:
@@ -675,7 +675,10 @@ class StateStore:
             return self._decorate_signal_rows(rows)
         except Exception as e:
             self._read_failed()
-            logger.error(f"get_recent_signals: {e}"); return []
+            logger.error(f"get_recent_signals: {e}")
+            if strict:          # 12/05：持倉頁要分辨「沒有紀錄」與「讀不到」
+                raise
+            return []
 
     def get_open_signals(self, limit: int = 200, strict: bool = False) -> List[Dict]:
         """★ 2026-12-03（策略稽核 P0-1）：未平倉訊號（status='active' AND result='pending'），不設日期窗。
