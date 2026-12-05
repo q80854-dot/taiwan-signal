@@ -6,8 +6,17 @@ config_hash 寫進 raw_json。這樣任何一筆歷史訊號日後都能回答�
 """
 import json
 
+import pytest
+
+import state_store as _ss_mod
 import strategy_version as sv
 from state_store import store
+
+
+@pytest.fixture(autouse=True)
+def _fresh_provenance_cache(monkeypatch):
+    """血緣欄位是程序級快取；先前測試若在暫改策略設定期間落盤，快取會停在別的雜湊。每個測試從空快取開始。"""
+    monkeypatch.setattr(_ss_mod, "_PROVENANCE_CACHE", None)
 
 
 def _minimal_sig(sig_id: str) -> dict:
@@ -43,3 +52,19 @@ def test_provenance_does_not_clobber_signal_fields():
     assert raw["ticker"] == "2330.TW"
     assert raw["score"] == 7.5
     assert raw["direction"] == "buy"
+
+
+def test_provenance_failure_is_not_cached_forever(monkeypatch):
+    """12/05 拆分後審查：取不到血緣時本次回空字典，但不能把空字典快取到程序結束；下次落盤要再試。"""
+    calls = {"n": 0}
+
+    def boom():
+        calls["n"] += 1
+        raise RuntimeError("暫時失敗")
+    monkeypatch.setattr(sv, "strategy_version", boom)
+    assert _ss_mod._champion_provenance() == {}
+    assert _ss_mod._PROVENANCE_CACHE is None
+    monkeypatch.undo()
+    monkeypatch.setattr(_ss_mod, "_PROVENANCE_CACHE", None)
+    prov = _ss_mod._champion_provenance()
+    assert prov["config_hash"] == sv.config_hash() and calls["n"] == 1

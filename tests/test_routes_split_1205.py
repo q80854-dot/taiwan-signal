@@ -122,3 +122,16 @@ def test_reload_app_keeps_moved_routes(tmp_path):
     new_app, has_admin, has_diag, n = out.split()
     assert new_app == "True" and has_admin == "True" and has_diag == "True"
     assert int(n) == len(json.load(open(os.path.join(ROOT, "tests", "fixtures", "route_table_pre_split3.json"))))
+
+
+def test_shadow_as_of_and_export_names_use_taipei_time():
+    """12/05 拆分後審查：主機是 UTC；影子策略 as_of 與匯出檔名日期一律用臺北時間（原本早 8 小時／凌晨差一天）。"""
+    import re
+    src = open(os.path.join(ROOT, "routes", "admin.py"), encoding="utf-8").read()
+    assert "datetime.now()" not in src
+    assert len(re.findall(r"_core\.datetime\.now\(_core\.TZ_TAIPEI\)\.strftime\('%Y%m%d'\)", src)) == 3
+    app_src = open(os.path.join(ROOT, "app.py"), encoding="utf-8").read()
+    i = app_src.index("def api_strategy_shadow")
+    body = app_src[i:app_src.index("\ndef ", i + 10)]
+    assert '"as_of": datetime.now(TZ_TAIPEI).strftime(' in body and "strftime(\"%Y-%m-%d %H:%M:%S\")" in body
+    assert "_t.strftime" not in body

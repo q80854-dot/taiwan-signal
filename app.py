@@ -1983,9 +1983,9 @@ def api_strategy_shadow():
             champ["effective_at"] = (_rb() or {}).get("effective_at")
         except Exception:
             champ["effective_at"] = None
-        import time as _t
+        # 12/05 拆分後審查：主機是 UTC，原本 time.strftime 會顯示成早 8 小時；一律用臺北時間
         return jsonify({"ok": True, "champion": champ, "shadow": ov,
-                        "as_of": _t.strftime("%Y-%m-%d %H:%M:%S"),
+                        "as_of": datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d %H:%M:%S"),
                         "compare_caveat": "正式 Champion 與影子策略『不可直接比較』：Champion 是實際發出並線上運行的"
                         "策略；影子策略僅離線記錄假想單、未接線上。表中 avg_champion_r 是把各策略選股用 Champion "
                         "同一套出場規則結算的『共同量尺』淨 R，不是各策略自有出場的績效，也不等於 Champion 本身的"

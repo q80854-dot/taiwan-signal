@@ -190,7 +190,7 @@ def api_admin_challenger_export():
         from flask import Response
         st = (request.args.get("strategy") or "").strip().lower() or None
         body, n = challenger.export_csv(st)
-        fn = f"challenger_{st or 'all'}_{_core.datetime.now().strftime('%Y%m%d')}.csv"
+        fn = f"challenger_{st or 'all'}_{_core.datetime.now(_core.TZ_TAIPEI).strftime('%Y%m%d')}.csv"
         return Response(body, mimetype="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{fn}"', "X-Rows": str(n)})
     except Exception as e:
@@ -208,13 +208,13 @@ def api_admin_export():
         status = request.args.get("status") or None
         if kind == "selection":       # ★ 2026-11-29：最後一層挑選紀錄
             body, n = shadow.export_selection_csv()
-            fn = f"shadow_selection_{_core.datetime.now().strftime('%Y%m%d')}.csv"
+            fn = f"shadow_selection_{_core.datetime.now(_core.TZ_TAIPEI).strftime('%Y%m%d')}.csv"
             return Response(body, mimetype="text/csv; charset=utf-8",
                             headers={"Content-Disposition": f'attachment; filename="{fn}"', "X-Rows": str(n)})
         if kind not in (None, "candidate", "rejected", "control", "matched") or status not in (None, "pending", "closed"):
             return jsonify({"error": "參數錯誤"}), 400
         body, n = shadow.export_csv(kind, status)
-        fn = f"shadow_{kind or 'all'}_{status or 'all'}_{_core.datetime.now().strftime('%Y%m%d')}.csv"
+        fn = f"shadow_{kind or 'all'}_{status or 'all'}_{_core.datetime.now(_core.TZ_TAIPEI).strftime('%Y%m%d')}.csv"
         return Response(body, mimetype="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{fn}"', "X-Rows": str(n)})
     except Exception as e:

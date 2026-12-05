@@ -54,7 +54,7 @@ def _champion_provenance() -> Dict[str, str]:
     if _PROVENANCE_CACHE is None:
         try:
             import strategy_version as _sv
-            _PROVENANCE_CACHE = {
+            prov = {
                 "strategy_version": _sv.strategy_version(),
                 "config_hash": _sv.config_hash(),
             }
@@ -64,12 +64,14 @@ def _champion_provenance() -> Dict[str, str]:
             import config as _cfg
             commit = (os.environ.get("RENDER_GIT_COMMIT") or "")[:12]
             if commit:
-                _PROVENANCE_CACHE["code_commit"] = commit
-            _PROVENANCE_CACHE["behavior_flags"] = {
+                prov["code_commit"] = commit
+            prov["behavior_flags"] = {
                 n: getattr(_cfg, n) for n in _BEHAVIOR_FLAGS if hasattr(_cfg, n)}
+            _PROVENANCE_CACHE = prov
         except Exception as e:
-            logger.warning(f"_champion_provenance 取得失敗（略過，不影響落盤）：{e}")
-            _PROVENANCE_CACHE = {}
+            # ★ 12/05 拆分後審查：失敗時不再把空字典快取到程序結束（否則之後每筆訊號都缺血緣欄位）；下次落盤再試。
+            logger.warning(f"_champion_provenance 取得失敗（略過，不影響落盤；下次再試）：{e}")
+            return {}
     return _PROVENANCE_CACHE
 
 # ★ 修正：2026-10-18——交易紀錄顯示「外資買超 +52,829,071張」：數字是「股」卻標成「張」。
