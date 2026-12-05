@@ -83,7 +83,8 @@ def test_missing_apscheduler_full_app_import_in_subprocess(tmp_path):
         "sys.path.insert(0, %r)\n"
         "import config; config.SYSTEM['db_path'] = %r\n"
         "import app\n"
-        "print('OK', app.SCHEDULER_OK, len(list(app.app.url_map.iter_rules())))\n"
+        "rules = sorted((r.rule, ','.join(sorted(r.methods)), r.endpoint) for r in app.app.url_map.iter_rules())\n"
+        "print('OK', app.SCHEDULER_OK, len(rules), abs(hash(repr(rules))))\n"
         "sys.stdout.flush(); os._exit(0)\n" % (ROOT, str(tmp_path / "t.db")))
     env = {k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "TELEGRAM_BOT_TOKEN", "PUBLIC_URL")}
     env["DB_PATH"] = str(tmp_path / "t.db")
@@ -91,8 +92,19 @@ def test_missing_apscheduler_full_app_import_in_subprocess(tmp_path):
                        timeout=180)
     line = [x for x in r.stdout.splitlines() if x.startswith("OK ")]
     assert line, r.stderr[-2000:]
-    _, ok, n = line[0].split()
-    assert ok == "False" and int(n) == len(list(app.app.url_map.iter_rules()))
+    _, ok, n, h = line[0].split()
+    rules = sorted((r.rule, ",".join(sorted(r.methods)), r.endpoint) for r in app.app.url_map.iter_rules())
+    assert ok == "False" and int(n) == len(rules)
+    env2 = dict(env, PYTHONHASHSEED="0", DISABLE_SCHEDULER="1")   # 正常匯入時不啟動排程（不跑任何開機工作）
+    r = subprocess.run([sys.executable, "-c", code], cwd=str(tmp_path), env=env2, capture_output=True, text=True,
+                       timeout=180)
+    h0 = [x for x in r.stdout.splitlines() if x.startswith("OK ")][0].split()[3]
+    code2 = code.replace("for m in ('apscheduler','apscheduler.schedulers.background','apscheduler.triggers.cron',"
+                         "'apscheduler.events','pytz'):\n    sys.modules[m] = None\n", "")
+    r = subprocess.run([sys.executable, "-c", code2], cwd=str(tmp_path), env=env2, capture_output=True, text=True,
+                       timeout=180)
+    h1 = [x for x in r.stdout.splitlines() if x.startswith("OK ")][0].split()[3]
+    assert h0 == h1, "缺套件時的路由表（規則、方法、端點）必須與正常時完全相同"
 
 
 def test_overdue_prev_not_reexported():
@@ -126,9 +138,9 @@ def _run_setup(monkeypatch, running):
 def test_setup_scheduler_first_load_registers_all_jobs(monkeypatch):
     """首次載入（排程器尚未啟動）必須照常註冊全部排程並啟動，不可被重入判斷誤擋。"""
     calls = _run_setup(monkeypatch, running=False)
-    ids = [c for c in calls if c not in ("start", "add_listener")]
-    assert len([c for c in ids if c]) >= 60 and "start" in calls
-    assert "privacy_purge" in ids and "premarket_scan" in ids
+    ids = sorted(c for c in calls if c not in ("start", "add_listener") and c)
+    assert "start" in calls
+    assert len(ids) == 64 and len(set(ids)) == 64, "排程數量與拆分前基準（64 個）不同"
 
 
 def test_setup_scheduler_skips_when_already_running(monkeypatch):
