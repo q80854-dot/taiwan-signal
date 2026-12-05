@@ -1,0 +1,209 @@
+"""學習／模型端點（/api/learning/*）——2026-12-05 第 3 階段自 app.py 搬出（行為不變）。
+
+· 函式本體逐字搬移；原本直接使用的 app.py 全域名稱一律改成 `_core.名稱`，在「呼叫當下」才向 app 模組查找，
+  所以測試或程式對 app 模組 monkeypatch／重新綁定的值（例如 `app._viewer_is_owner`、`app.datetime`）照樣生效。
+· 路由仍以 `@_core.app.route(...)` 註冊在同一個 Flask app 上，端點名稱（函式名）、方法與裝飾器順序都與拆分前相同；
+  路由表由 tests/test_routes_split_1205.py 逐筆比對拆分前的快照。
+· 本模組由 app.py 在檔案後段匯入（匯入即註冊），此時 app 模組上方的全域都已定義。不要從其他地方先行匯入本模組。
+"""
+import app as _core  # noqa: E402  由 app.py 後段匯入；app 已在 sys.modules（見 app.py 的 setdefault）
+from flask import jsonify, request
+
+__all__ = ['api_learning', 'api_learning_factor_ic', 'api_learning_ablation', 'api_learning_experiments', 'api_learning_backfill_champion_r', 'api_learning_score_calibration', 'api_learning_train', 'api_learning_backup_now', 'api_learning_compete', 'api_learning_models', 'api_learning_explain', 'api_learning_challengers', 'api_learning_promote']
+
+@_core.app.route("/api/learning")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+@_core._shared_cache(60)     # 站主專用、內容與看的人無關；完整重算約 40 秒，1 分鐘內共用同一份（按重新整理最多晚 1 分鐘）
+def api_learning():
+    try:
+        import learning
+        return jsonify(learning.build_report())
+    except Exception as e:
+        _core.logger.error(f"api_learning: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/learning/factor_ic")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_learning_factor_ic():
+    """站主：因子增量驗證（Rank IC/ICIR）——量化哪些因子真有預測力、哪些只是重複計分。
+    純研究、不改評分；多空分開、附樣本數與 BH-FDR 顯著性。"""
+    try:
+        import learning
+        return jsonify(learning.factor_ic_report())
+    except Exception as e:
+        _core.logger.error(f"api_learning_factor_ic: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/learning/ablation")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_learning_ablation():
+    """站主：因子 ablation——逐一拿掉單一因子重訓，看樣本外淨期望 R 有沒有變差，判斷因子
+    值不值得接入正式策略。純研究、walk-forward、多空分開；資料不足時誠實回報 insufficient。"""
+    try:
+        import learning_model
+        direction = (request.args.get("direction") or "buy").strip().lower()
+        if direction not in ("buy", "sell"):
+            direction = "buy"
+        return jsonify(learning_model.factor_ablation(direction=direction))
+    except Exception as e:
+        _core.logger.error(f"api_learning_ablation: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/learning/experiments")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_learning_experiments():
+    """站主：預先登錄的 Challenger 影子實驗（E01 行情濾網、E02 避免追高）。只評估、不改正式訊號、
+    不寫設定、不自動升級；探索期與樣本外分開回報，樣本外不足時誠實回 insufficient。"""
+    try:
+        import experiments
+        return jsonify(experiments.report())
+    except Exception as e:
+        _core.logger.error(f"api_learning_experiments: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/learning/backfill_champion_r", methods=["POST"])
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_learning_backfill_champion_r():
+    """站主：一次性回填 champion_r（Shadow 雙軌上線前就結案的候選）。只用真實訊號價位＋真實歷史
+    K 棒重算，缺資料留 NULL、不猜；不改其他欄位；冪等可重跑。純研究、不碰 Champion。"""
+    try:
+        import shadow
+        return jsonify(shadow.backfill_champion_r())
+    except Exception as e:
+        _core.logger.error(f"api_learning_backfill_champion_r: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/learning/score_calibration")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_learning_score_calibration():
+    """站主：分數↔淨R 校準——規則分數提高有沒有換到更好的淨 R（Spearman＋分桶，多空分開）。
+    純研究、不改評分；排除退化(bad_risk)列、誠實揭露樣本數。"""
+    try:
+        import learning
+        return jsonify(learning.score_calibration())
+    except Exception as e:
+        _core.logger.error(f"api_learning_score_calibration: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/learning/train")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_learning_train():
+    """站主：用已累積 shadow 資料訓練暖啟動勝率模型並回報評估（交叉驗證 AUC vs 規則基準、
+    十分位勝率/平均 R、重要特徵）。只訓練＋評估＋存模型係數，不改即時訊號。"""
+    if request.headers.get("X-TS") != "1":      # 2026-12-03 資安稽核：會寫入資料的動作要求自訂標頭（擋跨站觸發）
+        return jsonify({"error": "需要由網站按鈕觸發"}), 403
+    try:
+        import learning_model
+        out = learning_model.train_and_eval()
+        if out.get("ok"):
+            _core.logger.info(f"勝率模型訓練：n={out['n']} AUC={out.get('model_auc')} "
+                        f"基準(規則分數)={out.get('baseline_auc_rule_score')} 提升={out.get('auc_lift')}")
+        else:
+            _core.logger.info(f"勝率模型訓練略過：{out.get('reason')}（n={out.get('n')}）")
+        return jsonify(out)
+    except Exception as e:
+        _core.logger.error(f"api_learning_train: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/learning/backup")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_learning_backup_now():
+    """站主：立即執行一次策略學習資料備份並寄送（Gmail 優先，未設 SMTP 退回 Telegram）。
+    用於「現在先備份」；每月 1 號仍會自動執行。回報就緒度與送出管道。"""
+    if request.headers.get("X-TS") != "1":      # 2026-12-03 資安稽核：會寄出資料的動作要求自訂標頭（擋跨站觸發）
+        return jsonify({"error": "需要由網站按鈕觸發"}), 403
+    try:
+        import shadow
+        ov = shadow.overview() or {}
+        meta = ov.get("meta") or {}
+        res = _core.job_learning_backup(send=True, force=True)
+        notes = {"gmail": "已寄到 Gmail。", "telegram": "Gmail 未寄出（或未設定），已改送站主 Telegram。",
+                 "failed": "Gmail 與 Telegram 都沒有送達，請看站主告警。", "busy": "剛剛已經在備份，請 1 分鐘後再試。",
+                 "none": "目前沒有資料可備份。", "skipped": "本月已備份完成。", "error": "備份過程出錯，請看站主告警。"}
+        return jsonify({"ok": res in ("gmail", "telegram", "skipped"), "result": res,
+                        "total": meta.get("total"), "first_d": meta.get("first_d"), "last_d": meta.get("last_d"),
+                        "channel": res if res in ("gmail", "telegram") else None,
+                        "note": notes.get(res, "備份結果不明，請看伺服器日誌。")})
+    except Exception as e:
+        _core.logger.error(f"api_learning_backup_now: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/learning/compete")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_learning_compete():
+    """站主：多模型競賽——同一批 shadow 資料、同一套時序 walk-forward，比較多種特徵組合／
+    正則強度，產出排行榜。只評估比較，不改 champion、不自動晉升（維持暫停自動進化）。"""
+    if request.headers.get("X-TS") != "1":      # 2026-12-03 資安稽核：會寫入競賽紀錄，要求自訂標頭
+        return jsonify({"error": "需要由網站按鈕觸發"}), 403
+    try:
+        import learning_model
+        out = learning_model.run_competition()
+        return jsonify(out)
+    except Exception as e:
+        _core.logger.error(f"api_learning_compete: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/learning/models")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_learning_models():
+    """站主：模型版本管理——列出歷次訓練的版本摘要與排行榜（依 out-of-fold AUC）。"""
+    try:
+        import learning_model
+        return jsonify(learning_model.list_model_versions())
+    except Exception as e:
+        _core.logger.error(f"api_learning_models: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/learning/explain")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_learning_explain():
+    """站主：AI 決策解釋——用現行 champion 模型解釋最近一筆 shadow 訊號的各特徵貢獻。"""
+    try:
+        import learning_model
+        return jsonify(learning_model.explain_latest())
+    except Exception as e:
+        _core.logger.error(f"api_learning_explain: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/learning/challengers")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_learning_challengers():
+    """站主：半自動挑戰者評估（方案 B）——Purged+Embargo walk-forward＋獨立 holdout，排名並給
+    「是否建議晉升」。只評估，不自動晉升、不影響即時訊號。"""
+    try:
+        import learning_model
+        return jsonify(learning_model.run_challengers())
+    except Exception as e:
+        _core.logger.error(f"api_learning_challengers: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/learning/promote", methods=["POST"])
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_learning_promote():
+    """站主手動採用某挑戰者為新 champion（方案 B）。需通過資料關卡才會寫入；champion 僅供 shadow
+    平行記錄與解釋，不影響即時訊號。CSRF：需 X-TS 標頭。"""
+    if request.headers.get("X-TS") != "1":
+        return jsonify({"error": "請求來源不正確"}), 403
+    try:
+        import learning_model
+        data = request.get_json(silent=True) or {}
+        cid = (data.get("config_id") or "").strip()
+        if not cid:
+            return jsonify({"error": "config_id 必填"}), 400
+        out = learning_model.promote_champion(cid)
+        return jsonify(out), (200 if out.get("ok") else 400)
+    except Exception as e:
+        _core.logger.error(f"api_learning_promote: {e}", exc_info=True); return jsonify({"error": "採用失敗"}), 500

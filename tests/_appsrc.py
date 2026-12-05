@@ -8,6 +8,9 @@ import os
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FILES = ("app.py", "scheduled_jobs.py")
+# 2026-12-05 第 3 階段：路由搬到 routes/。搬移時唯一的改寫是在 app 全域名稱前加上 `_core.`，
+# 讀取時拿掉這個前綴，字串比對就與拆分前的 app.py 原文一致（例如 `@app.route(...)`、`@_shared_cache(`）。
+_ROUTE_FILES = ("routes/admin.py", "routes/learning.py", "routes/backtest.py", "routes/diagnostics.py")
 
 
 def app_source() -> str:
@@ -15,4 +18,7 @@ def app_source() -> str:
     for n in _FILES:
         with open(os.path.join(_ROOT, n), encoding="utf-8") as f:
             out.append(f.read())
+    for n in _ROUTE_FILES:
+        with open(os.path.join(_ROOT, n), encoding="utf-8") as f:
+            out.append(f.read().replace("_core.", ""))
     return "\n".join(out)

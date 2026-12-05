@@ -1,0 +1,84 @@
+"""第 3 階段路由拆分（2026-12-05）：行為不變的保證。
+
+1. 路由表（規則、方法、端點名稱）與拆分前的快照逐筆相同。
+2. 搬出去的端點，Flask 實際呼叫的就是 routes/ 模組裡的函式，且 app 模組同名重新匯出。
+3. routes/ 模組不得自己持有 app.py 全域的副本：對 app 模組 monkeypatch 必須影響搬出去的端點。
+（權限保護沿用原裝飾器與 before_request，另由 tests/test_attack_sim.py 以設定好登入的環境逐一驗證所有路由。）
+"""
+import ast
+import json
+import os
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics")
+
+
+def test_route_table_identical_to_pre_split_snapshot(tmp_path):
+    code = (
+        "import sys, os, json\n"
+        "sys.path.insert(0, %r)\n"
+        "import config; config.SYSTEM['db_path'] = %r\n"
+        "import app\n"
+        "rules = sorted([r.rule, sorted(r.methods), r.endpoint] for r in app.app.url_map.iter_rules())\n"
+        "print('OK ' + json.dumps(rules, separators=(',', ':')))\n"
+        "sys.stdout.flush(); os._exit(0)\n" % (ROOT, str(tmp_path / "t.db")))
+    env = {k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "TELEGRAM_BOT_TOKEN", "PUBLIC_URL")}
+    env.update(DB_PATH=str(tmp_path / "t.db"), DISABLE_SCHEDULER="1")
+    r = subprocess.run([sys.executable, "-c", code], cwd=str(tmp_path), env=env, capture_output=True, text=True,
+                       timeout=180)
+    line = [x for x in r.stdout.splitlines() if x.startswith("OK ")]
+    assert line, r.stderr[-2000:]
+    got = json.loads(line[0][3:])
+    with open(os.path.join(ROOT, "tests", "fixtures", "route_table_pre_split3.json"), encoding="utf-8") as f:
+        want = json.load(f)
+    assert got == want
+
+
+def test_moved_views_are_route_module_functions():
+    import app
+    import importlib
+    for name in ROUTE_MODULES:
+        mod = importlib.import_module(f"routes.{name}")
+        assert mod.__all__, name
+        for fn_name in mod.__all__:
+            fn = getattr(mod, fn_name)
+            assert getattr(app, fn_name) is fn, fn_name
+            # 端點名稱＝函式名；Flask 註冊的 view 是（可能經裝飾器包過的）同一個函式
+            view = app.app.view_functions[fn_name]
+            inner = view
+            while hasattr(inner, "__wrapped__"):
+                inner = inner.__wrapped__
+            assert inner.__code__ is fn.__code__ or getattr(fn, "__wrapped__", None) is not None or view is fn, fn_name
+
+
+def test_route_modules_hold_no_copies_of_app_globals():
+    """模組層級只允許：docstring、import app as _core、from flask import …、__all__、函式定義。"""
+    for name in ROUTE_MODULES:
+        path = os.path.join(ROOT, "routes", f"{name}.py")
+        tree = ast.parse(open(path, encoding="utf-8").read())
+        for node in tree.body:
+            if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+                continue
+            if isinstance(node, ast.Import):
+                assert [(a.name, a.asname) for a in node.names] == [("app", "_core")], (name, ast.unparse(node))
+                continue
+            if isinstance(node, ast.ImportFrom):
+                assert node.module == "flask", (name, ast.unparse(node))
+                continue
+            if isinstance(node, ast.Assign) and [t.id for t in node.targets if isinstance(t, ast.Name)] == ["__all__"]:
+                continue
+            assert isinstance(node, ast.FunctionDef), (name, ast.unparse(node)[:80])
+
+
+def test_monkeypatch_on_app_reaches_moved_route(monkeypatch):
+    """搬出去的端點在呼叫當下才向 app 查名字：替換 app 上的全域要生效（拆分前的測試都靠這個）。"""
+    import app
+    import routes.admin as ra
+    marker = {"n": 98765, "slow": 0, "recent": [{"total_ms": 4321, "parts": {}}]}
+    monkeypatch.setattr(app, "_STATE_TIMING", marker)
+    with app.app.test_request_context("/api/admin/perf"):
+        rv = ra.api_admin_perf()
+    body = (rv[0] if isinstance(rv, tuple) else rv).get_json()
+    assert body["state_requests"] == 98765 and body["state_p95_ms_recent"] == 4321, body
