@@ -149,3 +149,56 @@ def test_push_error_returns_error(monkeypatch):
                                    {"scanned": 1, "duration_min": 1}, slot=_SLOT) == "error"
     finally:
         _clear(store)
+
+
+def test_push_partial_when_a_signal_reaches_nobody(monkeypatch):
+    """Codex 12/05 第 2 輪：逐檔推播全部目標都沒收下（any_ok=False 或例外）時回 partial，不可清標記。"""
+    import telegram_bot as tb
+    from state_store import store
+    _clear(store)
+    eng, pushed, alerts = _push_env(monkeypatch)
+    monkeypatch.setattr(tb, "push_signal", lambda s, **k: {"any_ok": s["ticker"] != "ZZ02.TW"})
+    try:
+        assert eng._push_premarket([{"ticker": "ZZ01.TW", "name": "a"}, {"ticker": "ZZ02.TW", "name": "b"}],
+                                   {"scanned": 2, "duration_min": 1}, slot=_SLOT) == "partial"
+    finally:
+        _clear(store)
+    monkeypatch.setattr(tb, "push_signal", lambda s, **k: (_ for _ in ()).throw(RuntimeError("tg down")))
+    try:
+        assert eng._push_premarket([{"ticker": "ZZ01.TW", "name": "a"}],
+                                   {"scanned": 1, "duration_min": 1}, slot=_SLOT) == "partial"
+    finally:
+        _clear(store)
+
+
+def test_interrupt_notice_send_failure_keeps_marker(monkeypatch):
+    """中斷專屬私訊三個管道都送不出去（send_alert 回 False）：撤銷登記、回 skipped 讓對帳再通知。"""
+    import telegram_bot as tb
+    from state_store import store
+    _clear(store)
+    eng, pushed, alerts = _push_env(monkeypatch)
+    monkeypatch.setattr(tb, "send_alert", lambda msg, *a, **k: False)
+    store.set_meta(f"addon_sent_date:{_SLOT}", _today())
+    try:
+        assert eng._push_premarket([{"ticker": "ZZ01.TW", "name": "a"}],
+                                   {"scanned": 1, "duration_min": 1}, slot=_SLOT) == "skipped"
+        assert store.claim_notice(f"push_interrupted:{_today()}:{_SLOT}", 60)   # 已撤銷，可再登記
+    finally:
+        _clear(store)
+
+
+
+def test_rerun_after_interrupt_already_notified_is_skipped(monkeypatch):
+    """Claude 審查 12/05：中斷今天已通知過、這次重跑又沒推 → 回 skipped（呼叫端列名私訊），不可回 dup 清標記。"""
+    from state_store import store
+    _clear(store)
+    eng, pushed, alerts = _push_env(monkeypatch)
+    store.set_meta(f"addon_sent_date:{_SLOT}", _today())
+    try:
+        assert eng._push_premarket([{"ticker": "ZZ01.TW", "name": "a"}],
+                                   {"scanned": 1, "duration_min": 1}, slot=_SLOT) == "dup"     # 第一次：私訊中斷
+        assert eng._push_premarket([{"ticker": "ZZ02.TW", "name": "b"}],
+                                   {"scanned": 1, "duration_min": 1}, slot=_SLOT) == "skipped"
+        assert len(alerts) == 1 and pushed == []
+    finally:
+        _clear(store)
