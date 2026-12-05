@@ -225,18 +225,25 @@ def scan_unpushed(where: str, now: Optional[datetime] = None) -> Dict:
             names = "、".join(cur.get("names") or []) or "、".join(str(t) for t in (cur.get("tickers") or []))
             n = len(cur.get("tickers") or [])
             logger.error(f"scan_unpushed({where}): {cur.get('slot')} 場次 {n} 筆訊號未確認推播完成 run_id={rid}")
-            if store.claim_notice(f"alert:unpushed:{rid}", 7 * 86400):
-                try:
-                    from telegram_bot import send_alert
-                    send_alert(f"🚨 {cur.get('slot')} 場次有 {n} 筆正式訊號未確認推播完成"
-                               f"（服務可能在入帳或推播途中被中斷）：{names}\n"
-                               f"這些訊號可能已寫入資料庫（部分或全部），請到網站「今日訊號」確認；"
-                               f"Telegram 沒有自動補發（無法確定是否已部分送出，避免重複）。", "error", private=True)
-                except Exception as e:
-                    # 通知沒送出：撤銷去重登記、保留標記，下一輪對帳再試（不能讓這批訊號就此無人知道）
-                    logger.warning(f"未推播訊號通知失敗，保留標記下輪再試: {e}")
-                    store.release_notice(f"alert:unpushed:{rid}")
-                    continue
+            if not store.claim_notice(f"alert:unpushed:{rid}", 7 * 86400):
+                # 另一台正在通知（部署交接時兩台同時對帳）：不刪標記，讓通知成功的那台刪；
+                # 對方若送不出去會撤銷登記，下一輪再通知。超過一天仍在就清掉，避免殘留
+                if _batch_age(cur, now) > 86400:
+                    store.delete_meta(key)
+                continue
+            try:
+                from telegram_bot import send_alert
+                ok = send_alert(f"🚨 {cur.get('slot')} 場次有 {n} 筆正式訊號未確認推播完成"
+                                f"（服務可能在入帳或推播途中被中斷）：{names}\n"
+                                f"這些訊號可能已寫入資料庫（部分或全部），請到網站「今日訊號」確認；"
+                                f"Telegram 沒有自動補發（無法確定是否已部分送出，避免重複）。", "error", private=True)
+                if ok is False:          # 三個管道都沒收下（None＝舊介面／測試替身，視為已送）
+                    raise RuntimeError("所有通知管道都送不出去")
+            except Exception as e:
+                # 通知沒送出：撤銷去重登記、保留標記，下一輪對帳再試（不能讓這批訊號就此無人知道）
+                logger.warning(f"未推播訊號通知失敗，保留標記下輪再試: {e}")
+                store.release_notice(f"alert:unpushed:{rid}")
+                continue
             store.delete_meta(key)
         return res
     except Exception as e:
@@ -1374,8 +1381,7 @@ class TWScanEngine:
         if self._is_addon:
             _pst = self._push_premarket(final_signals, stats, reminders=_reminders, slot=self._slot)
         else:
-            self._push_signals(final_signals, market_overview, stats)
-            _pst = "sent"
+            _pst = self._push_signals(final_signals, market_overview, stats) or "sent"   # 個別失敗另有私訊
         # 只有確定走完推播才清除對帳標記；被略過或中途出錯就保留，10 分鐘後對帳私訊站主（Codex 12/05）
         if _pst in ("sent", "dup"):
             _push_pending_clear(run_id)
@@ -1513,10 +1519,11 @@ class TWScanEngine:
             self._consensus_finish(target, final, mode=f"fallback_{src}")
             stats = {"scanned": len(qualified), "duration_min": 0, "run_id": run_id,
                      "consensus_text": (self._cons_text or "") + f"\n⚠️ 08:20 掃描未完成，本次以 {src} 已存候選備援定案（行情同前一交易日收盤）"}
-            if self._push_premarket(final, stats, slot=self._slot) in ("sent", "dup"):
+            _pst = self._push_premarket(final, stats, slot=self._slot)
+            if _pst in ("sent", "dup"):
                 _push_pending_clear(run_id)
-            self._jobrun_final("ok" if final else "zero", f"fallback_{src}", f"sent={len(final)}")
-            return {"ok": True, "source": src, "sent": len(final)}
+            self._jobrun_final("ok" if final else "zero", f"fallback_{src}", f"final={len(final)} push={_pst}")
+            return {"ok": True, "source": src, "sent": len(final), "push": _pst}
         except Exception as e:
             logger.error(f"run_consensus_fallback: {e}", exc_info=True)
             self._jobrun_final("failed", type(e).__name__)
@@ -2764,6 +2771,7 @@ class TWScanEngine:
         回傳推播結果，呼叫端據此決定要不要清除待推播對帳標記：
         "sent"＝推播流程走完；"dup"＝0820 以外的時段今天已推過（已完成＝重跑無遺漏；未完成＝已私訊站主）；
         "skipped"＝08:20 今天已推過摘要（例如 08:20 定案失敗後 08:55 備援），這批訊號沒有推，留給對帳通知站主；
+        "partial"＝流程走完但有訊號沒送達任何目標（例外或 any_ok=False），保留標記讓對帳私訊站主；
         "error"＝推播途中出錯，可能只送出一部分。"""
         try:
             from state_store import store
@@ -2778,10 +2786,15 @@ class TWScanEngine:
                 _slot_done = slot != "0820" and bool(store.get_meta(f"scan_slot_done:{today}:{slot}"))
                 if slot != "0820" and not _slot_done:
                     # 跨實例原子去重（同一場每天最多一則；資料庫出錯時放行，寧可偶爾重複也不漏提醒）
-                    if store.claim_notice(f"push_interrupted:{today}:{slot}", 20 * 3600):
-                        send_alert(f"⚠️ {self._SLOT_ZH.get(slot, slot)}：服務在推播開始後、這個場次完成前重新啟動，"
-                                   f"推播可能沒有完整送出。系統不自動重送（避免重複通知），"
-                                   f"請到網站查看今天的訊號。", "warning", private=True)
+                    _nk = f"push_interrupted:{today}:{slot}"
+                    if store.claim_notice(_nk, 20 * 3600):
+                        _ok = send_alert(f"⚠️ {self._SLOT_ZH.get(slot, slot)}：服務在推播開始後、這個場次完成前重新啟動，"
+                                         f"推播可能沒有完整送出。系統不自動重送（避免重複通知），"
+                                         f"請到網站查看今天的訊號。", "warning", private=True)
+                        if _ok is False:     # 專屬私訊送不出去：撤銷登記、保留這批標記，交給對帳再通知
+                            store.release_notice(_nk)
+                            logger.warning(f"_push_premarket: 今天已推播過 {slot} 掃描、中斷通知送不出去，保留待推播標記")
+                            return "skipped"
                 logger.warning(f"_push_premarket: 今天已推播過 {slot} 掃描，本次跳過")
                 # 0820 以外：時段已完成＝重跑（無遺漏）；未完成＝上面已私訊站主（不再由對帳重複通知）
                 return "skipped" if slot == "0820" else "dup"
@@ -2836,6 +2849,10 @@ class TWScanEngine:
                         "warning", private=True)   # 2026-12-03 隱私：漏收名單隨站主自選股變動，只給站主本人
                 except Exception as e:
                     logger.error(f"_push_premarket: 站主漏收告警也送不出去: {e}")
+            if any(v is False for v in deliveries.values()):
+                logger.error(f"_push_premarket: {sum(1 for v in deliveries.values() if v is False)} 檔訊號沒送達任何目標，"
+                             f"保留待推播標記")
+                return "partial"
             return "sent"
         except Exception as e:
             logger.error(f"_push_premarket: {e}", exc_info=True)
@@ -2855,7 +2872,7 @@ class TWScanEngine:
             from telegram_bot import push_signal, send_daily_report, send_alert
         except Exception as e:
             logger.error(f"_push_signals: 無法載入 telegram_bot，本次全部訊號未推播: {e}", exc_info=True)
-            return
+            return "error"          # 呼叫端據此保留待推播對帳標記（Codex 12/05）
 
         # ★ 修正：2026-09-29——使用者回報 Telegram「一直亂跳訊息」，實際是同一份
         # 「盤後集結報告」跟風控熔斷警示在同一天被完整重複推播了兩次（15:39跟

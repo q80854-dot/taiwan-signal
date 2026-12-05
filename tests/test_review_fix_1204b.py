@@ -172,6 +172,37 @@ def test_positions_db_read_failure_is_503_not_empty(monkeypatch):
     assert "open" not in (r.get_json() or {})
 
 
+def test_positions_open_query_failure_alone_is_503(monkeypatch):
+    """只有未平倉查詢失敗（最近訊號正常）也要回 503，且 protect 改寫後仍保留 positions_unreadable 代碼。"""
+    import app as app_module
+    from state_store import store
+
+    def _open(*a, strict=False, **k):
+        if strict:
+            raise RuntimeError("db down")
+        return []
+    monkeypatch.setattr(store, "get_recent_signals", lambda *a, **k: [])
+    monkeypatch.setattr(store, "get_open_signals", _open)
+    app_module._POS_CACHE.update(at=0.0, data=None)
+    r = app_module.app.test_client().get("/api/positions")
+    assert r.status_code == 503 and app_module._POS_CACHE["data"] is None
+    assert r.get_json() == {"error": "伺服器暫時無法處理，請稍後再試", "code": "positions_unreadable"}
+
+
+def test_protect_drops_unknown_5xx_codes():
+    import json
+    import protect
+    from flask import Flask, jsonify
+    a = Flask("t")
+
+    @a.route("/api/x")
+    def _x():
+        return jsonify({"error": "boom detail", "code": "secret_trace"}), 500
+    a.after_request(protect.after)
+    r = a.test_client().get("/api/x")
+    assert json.loads(r.get_data()) == {"error": "伺服器暫時無法處理，請稍後再試"}
+
+
 def test_positions_frontend_treats_non_ok_as_failure():
     import os
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html"),
@@ -180,6 +211,9 @@ def test_positions_frontend_treats_non_ok_as_failure():
     assert "if(!r.ok)throw" in fp
     v4 = src[src.index("async function v4oPositions"):]
     assert "if(!r.ok)throw" in v4[:400]
+    fr = src[src.index("async function fetchRisk"):]
+    assert "if(!r.ok)throw" in fr[:500]
+    assert "L.pos?'目前沒有追蹤中的部位':'持倉資料暫時讀不到'" in src
 
 
 def test_positions_warm_only_in_market_hours(monkeypatch):
