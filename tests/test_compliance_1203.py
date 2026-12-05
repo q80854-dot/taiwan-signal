@@ -224,6 +224,8 @@ def test_purge_scheduled_daily(monkeypatch):
     assert func is scheduled_jobs.job_privacy_purge
     f = {x.name: str(x) for x in trig.fields}
     assert (f["hour"], f["minute"], f["day_of_week"], f["day"], f["month"]) == ("3", "23", "*", "*", "*")
+    from datetime import datetime
+    assert trig.timezone.utcoffset(datetime(2026, 12, 5)).total_seconds() == 8 * 3600   # 台北時間
     calls = []
     monkeypatch.setattr(members, "purge_expired", lambda **k: calls.append(k) or True)
     func()
