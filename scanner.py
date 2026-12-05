@@ -223,8 +223,11 @@ def _push_pending_narrow(run_id: str, signals: List[Dict], status: str) -> None:
 
 def _notify_unpushed_now(run_id: str, slot: str, signals: List[Dict], status: str) -> None:
     """推播回報不是 sent／dup 時當場私訊站主（不等下一次對帳，08:55 備援的下一次對帳要到盤後）。
-    與對帳共用同一個去重鍵，同一批只通知一次；通知送不出去就撤銷登記、保留標記，交給對帳再試。"""
+    與對帳共用同一個去重鍵，同一批只通知一次；通知送不出去就撤銷登記、保留標記，交給對帳再試。
+    名單是空的＝這批沒有任何訊號入帳成功（入帳失敗另有告警），沒有「已入帳未推播」的訊號，清除標記，
+    免得對帳把沒入帳的標的誤報成推播中斷（Codex 12/05 第 8 輪）。"""
     if not signals:
+        _push_pending_clear(run_id)
         return
     _push_pending_narrow(run_id, signals, status)
     claimed, key = False, f"alert:unpushed:{run_id}"
