@@ -1296,21 +1296,24 @@ def _try_autoretry_scan(today: str, reason: str) -> bool:
         return False
 
 
-def job_unpushed_boot_check(attempt: int = 0):
-    """開機對帳。還有未滿 10 分鐘、暫不判定的批次（例如舊實例在交接期間剛寫入）、資料庫暫時讀不到、
-    或通知送不出去時，11 分鐘後再查（最多 4 次）；另一台持有通知租約（它可能已在交接時被砍掉）時，
-    等租約到期後再查（開機後最多到第 6 次）。之後交給下一場掃描開始時的對帳（Codex 12/05 第4、5輪）。"""
+def job_unpushed_boot_check(attempt: int = 0, soon_used: int = 0):
+    """開機對帳。attempt＝開機後第幾次（首次為 0），soon_used＝已用掉幾次 11 分鐘重查。
+    還有未滿 10 分鐘、暫不判定的批次（例如舊實例在交接期間剛寫入）、資料庫暫時讀不到、或通知送不出去時，
+    11 分鐘後再查（最多 4 次）；只剩另一台持有通知租約（它可能已在交接時被砍掉）時，等租約到期後再查。
+    兩者同時出現時先照 11 分鐘。從開機首次起算總共最多 6 次，之後交給下一場掃描開始時的對帳（Codex 12/05 第4～6輪）。"""
     try:
         from scanner import scan_unpushed, UNPUSHED_NOTICE_LEASE_SEC
         r = scan_unpushed("開機對帳")
-        # 尚未滿 10 分鐘／讀不到／通知失敗：11 分鐘後再查（最多 4 次）。只剩租約被占用：等租約到期再查；
-        # 兩者同時出現時先照 11 分鐘重查，11 分鐘重查次數用完後仍有租約被占用就再等一次租約（Codex 12/05 第5輪）
-        soon = attempt < 4 and (r["waiting"] or not r["read_ok"] or r.get("retry"))
-        if soon or (r.get("held") and attempt < 6):
-            from datetime import timedelta as _td
-            delay = 660 if soon else UNPUSHED_NOTICE_LEASE_SEC + 60
-            scheduler.add_job(job_unpushed_boot_check, "date", run_date=datetime.now(TZ_TAIPEI) + _td(seconds=delay),
-                              args=[attempt + 1], id="unpushed_boot_check", replace_existing=True)
+        if attempt >= 5:                                   # 已是第 6 次
+            return
+        soon = soon_used < 4 and (r["waiting"] or not r["read_ok"] or r.get("retry"))
+        if not soon and not r.get("held"):
+            return
+        from datetime import timedelta as _td
+        delay = 660 if soon else UNPUSHED_NOTICE_LEASE_SEC + 60
+        scheduler.add_job(job_unpushed_boot_check, "date", run_date=datetime.now(TZ_TAIPEI) + _td(seconds=delay),
+                          args=[attempt + 1, soon_used + (1 if soon else 0)], id="unpushed_boot_check",
+                          replace_existing=True)
     except Exception as e:
         logger.error(f"job_unpushed_boot_check: {e}", exc_info=True)
 
