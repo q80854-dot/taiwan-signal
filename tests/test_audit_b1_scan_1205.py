@@ -354,11 +354,74 @@ def test_reconcile_non_claimer_keeps_marker(monkeypatch, tmp_path):
     st.release_notice("alert:unpushed:run-A")                   # 對方送不出去、撤銷
     scanner_mod.check_unpushed_signals("t", now=_later())
     assert len(calls) == 1 and _pending(st) == set()
-    # 超過一天仍被占用：清掉殘留標記
+
+
+def test_claimer_dies_reconcile_takes_over_after_lease(monkeypatch, tmp_path):
+    """Codex 12/05 第 3 輪：登記通知後、送出前程序被砍掉（登記留著）。不可因批次放太久就刪標記；
+    租約到期後對帳要接手通知站主。"""
+    import time as _time
+    st, calls = _real(monkeypatch, tmp_path)
     scanner_mod._push_pending_mark("run-B", "0820", [_sig("2317")])
-    assert st.claim_notice("alert:unpushed:run-B", 7 * 86400)
-    scanner_mod.check_unpushed_signals("t", now=_later(86400 + 5))
-    assert _pending(st) == set() and len(calls) == 1
+    assert st.claim_notice("alert:unpushed:run-B", scanner_mod.UNPUSHED_NOTICE_LEASE_SEC)   # 登記後死掉
+    scanner_mod.check_unpushed_signals("t", now=_later(3 * 86400))
+    assert _pending(st) == {"run-B"} and calls == []                                       # 租約內：不通知、不刪
+    real = _time.time
+    monkeypatch.setattr(_time, "time", lambda: real() + 3600 + 5)          # 最多 1 小時後必須能接手
+    assert scanner_mod.check_unpushed_signals("t", now=_later(3 * 86400)) is True
+    assert len(calls) == 1 and "股2317" in calls[0][0] and _pending(st) == set()
+
+
+def test_immediate_notice_exception_releases_claim(monkeypatch, tmp_path):
+    """Codex 12/05 第 3 輪：即時通知拋例外時要撤銷登記，對帳下一輪就能通知（不必等租約到期）。"""
+    st, calls = _real(monkeypatch, tmp_path)
+    import telegram_bot
+    sigs = [_sig("2330")]
+    scanner_mod._push_pending_mark("r-2", "1830", sigs)
+
+    def _boom(*a, **k):
+        raise RuntimeError("telegram down")
+    monkeypatch.setattr(telegram_bot, "send_alert", _boom)
+    scanner_mod._notify_unpushed_now("r-2", "1830", sigs, "error")
+    assert _pending(st) == {"r-2"}
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda msg, lvl="info", **k: calls.append((msg, lvl, k)) or True)
+    assert scanner_mod.check_unpushed_signals("t", now=_later()) is True
+    assert len(calls) == 1 and _pending(st) == set()
+
+
+def _close_env(monkeypatch, push_res, alert_res):
+    import scanner as sc
+    import telegram_bot as tb
+    import state_store as ss
+    alerts = []
+    monkeypatch.setattr(tb, "push_signal", lambda s, **k: push_res(s))
+    monkeypatch.setattr(tb, "send_daily_report", lambda *a, **k: None)
+    monkeypatch.setattr(tb, "send_alert", lambda msg, *a, **k: alerts.append(msg) or alert_res)
+    monkeypatch.setattr(ss.store, "get_meta", lambda k, d=None: d)
+    monkeypatch.setattr(ss.store, "set_meta", lambda *a, **k: True)
+    monkeypatch.setattr(sc.time, "sleep", lambda s: None)
+    eng = sc.TWScanEngine()
+    monkeypatch.setattr(eng, "_apply_notify_prefs", lambda s: s)
+    monkeypatch.setattr(eng, "_session_note_delivered", lambda d: None)
+    import shadow
+    monkeypatch.setattr(shadow, "mark_delivered", lambda d: None)
+    return eng, alerts
+
+
+def test_close_push_failure_with_undelivered_alert_is_partial(monkeypatch):
+    """Codex 12/05 第 3 輪：16:30 逐檔推播沒送達、失敗告警也沒有任何管道收下 → 回 partial（保留標記），
+    不可被呼叫端當成 sent 清掉。告警有送達才算已通知。"""
+    sigs = [{"ticker": "ZZ01.TW", "name": "測試"}]
+
+    def _raise(s):
+        raise RuntimeError("tg down")
+    for push in (lambda s: {"any_ok": False}, _raise):
+        eng, alerts = _close_env(monkeypatch, push, False)
+        assert eng._push_signals(sigs, {}, {"scanned": 1}) == "partial"
+        assert any("推播失敗" in a for a in alerts)
+        eng, alerts = _close_env(monkeypatch, push, True)
+        assert eng._push_signals(sigs, {}, {"scanned": 1}) is None
+    eng, alerts = _close_env(monkeypatch, lambda s: {"any_ok": True}, False)
+    assert eng._push_signals(sigs, {}, {"scanned": 1}) is None
 
 
 def test_main_path_keeps_marker_when_telegram_module_unloadable():
@@ -367,6 +430,7 @@ def test_main_path_keeps_marker_when_telegram_module_unloadable():
     assert 'return "error"' in ps[:2000]
     main = src[src.index("def _run_daily_scan_impl"):src.index("def run_consensus_fallback")]
     assert '_push_st = self._push_signals(final_signals, market_overview, stats) or "sent"' in main
+    assert 'return "partial"' in ps[:ps.index("def _alert_unknown")]
 
 
 
