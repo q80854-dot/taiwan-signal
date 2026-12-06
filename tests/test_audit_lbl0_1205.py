@@ -21,12 +21,18 @@ def _b7_src():
     return SRC[i:SRC.index("\n}\n", i)]
 
 
+# 2026-12-06 F-09②：年化改依實際日期跨度，測試改為帶日期（樣本期間 ≥ 20 個交易日）
+_D3 = ["2026-09-01", "2026-09-21", "2026-10-12"]
+_D4 = ["2026-09-01", "2026-09-21", "2026-10-12", "2026-11-02"]
+_D5 = _D4 + ["2026-11-23"]
+
+
 def test_undefined_metrics_listed_without_changing_values():
-    flat = backtester.calc_performance_metrics([100.0, 100.0, 100.0], [])
-    assert flat["sharpe"] == 0 and flat["calmar"] == 0              # 數值與原本相同（不改計算）
+    flat = backtester.calc_performance_metrics([100.0, 100.0, 100.0], [], dates=_D3)
+    assert flat["sharpe"] == 0 and flat["calmar"] == 0
     assert set(flat["undefined"]) == {"sharpe", "calmar"}
     ok = backtester.calc_performance_metrics([100.0, 103.0, 99.0, 106.0],
-                                             [{"pnl_twd": 30}, {"pnl_twd": -40}, {"pnl_twd": 70}])
+                                             [{"pnl_twd": 30}, {"pnl_twd": -40}, {"pnl_twd": 70}], dates=_D4)
     assert ok["undefined"] == [] and ok["sharpe"] != 0
     assert backtester._undefined_metrics({"valid": False}) == ["sharpe", "max_drawdown", "calmar", "annual_return"]
     assert backtester._undefined_metrics(ok) == []
@@ -83,9 +89,9 @@ def test_performance_page_shows_load_failure():
 
 def test_sharpe_flag_matches_original_branches():
     """標記只在原公式走「無法計算 → 0」那條分支時出現。"""
-    one = backtester.calc_performance_metrics([100.0, 101.0], [])            # 只有一個報酬點
-    flat = backtester.calc_performance_metrics([100.0, 100.0, 100.0], [])    # 標準差 0
-    real = backtester.calc_performance_metrics([100.0, 102.0, 101.0, 105.0, 104.0], [])
+    one = backtester.calc_performance_metrics([100.0, 101.0], [], dates=["2026-09-01", "2026-11-02"])   # 只有一個報酬點
+    flat = backtester.calc_performance_metrics([100.0, 100.0, 100.0], [], dates=_D3)    # 標準差 0
+    real = backtester.calc_performance_metrics([100.0, 102.0, 101.0, 105.0, 104.0], [], dates=_D5)
     assert "sharpe" in one["undefined"] and one["sharpe"] == 0
     assert "sharpe" in flat["undefined"] and flat["sharpe"] == 0
     assert "sharpe" not in real["undefined"] and real["sharpe"] != 0

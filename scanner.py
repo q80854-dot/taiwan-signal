@@ -1850,14 +1850,15 @@ class TWScanEngine:
                         continue
                     stale_price = "locked" if _est_locked else "stale"
                 result, close_price, pnl, pnl_pct = sim["result"], sim["exit_price"], sim["pnl"], sim["pnl_pct"]
+                _closed_at = datetime.now(timezone.utc).isoformat()   # F-03：signals 表與每日虧損紀錄共用同一個結案時間
                 if not store.update_signal_result(sig["id"], result, close_price, pnl, pnl_pct, exit_date=sim.get("exit_date"),
-                                                  exit_estimated=stale_price):
+                                                  exit_estimated=stale_price, closed_at=_closed_at):
                     # 另一個實例已先結案（或寫入失敗）：不重複記虧損、不發事件與通知（Codex 第 5 輪）
                     logger.info(f"_resolve_pending_signals: {ticker} 已由其他實例結案或寫入失敗，略過通知")
                     continue
                 if pnl < 0:
                     from risk_manager import record_signal_loss
-                    record_signal_loss(pnl)
+                    record_signal_loss(pnl, closed_at=_closed_at)
                 resolved += 1
                 # 目標之後的停損段＝保本／移動停損，不寫成「停損」；觸發價與成交價分開寫（使用者 12/02、Codex 第 3 輪）
                 _legs_zh = _ex.leg_labels(sim["legs"], entry=entry, sl=sl, tp1=sig.get("tp1"))

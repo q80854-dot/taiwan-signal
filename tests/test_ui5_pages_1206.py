@@ -259,7 +259,7 @@ def test_full_backtest_leaderboard_carries_undefined_metrics(monkeypatch):
     lb = {r["ticker"]: r for r in out["leaderboard"]}
     assert lb["B"]["undefined_metrics"][:2] == ["sharpe", "max_drawdown"] and lb["A"]["undefined_metrics"] == []
     assert lb["B"]["n_wins"] == 0 and lb["B"]["n_losses"] == 0
-    assert out["n_sharpe_undefined"] == 1 and out["avg_sharpe"] == 0.6       # 平均值計算不變，只另外註明
+    assert out["avg_sharpe"] == 1.2 and out["avg_sharpe_basis"] == "defined_only"   # F-09②（#339）：平均夏普只計可定義的股票
 
 
 def test_portfolio_result_has_undefined_metrics_field():
@@ -353,6 +353,7 @@ const { chromium } = require('playwright');
     _x7.rep = { st: 200, rep: { ok: false, report: null, dates: [] } }; r7Draw(); o.r7none = document.getElementById('r7-body').textContent;
     _x7.rep = { st: 503, rep: { ok: false, load_failed: true, error: '報告暫時讀不到' } }; r7Draw(); o.r7db = document.getElementById('r7-body').textContent;
     _x7.rep = { st: 503, rep: { error: 'x' } }; r7Draw(); o.r7login = document.getElementById('r7-body').textContent;
+    _x7.rep = { st: 503, rep: { error: '伺服器暫時無法處理，請稍後再試', code: 'report_unreadable' } }; r7Draw(); o.r7prot = document.getElementById('r7-body').textContent;
     _x7.rep = { st: 200, rep: { ok: false, report: null, dates: [], dates_load_failed: true } }; r7Draw(); o.r7dfail = document.getElementById('r7-body').textContent;
     // 回測：無法定義的指標顯示「—」
     _x7.cfg = {}; _x7.bt = {}; _x7.btT = '2330';
@@ -411,13 +412,14 @@ def test_pages_behaviour_in_browser(server):
     assert "報告讀取失敗" in o["r7"] and "還沒有產生" not in o["r7"]
     assert "報告讀取失敗" not in o["r7none"]                                       # 真的沒有報告時維持原本說法
     assert "報告讀取失敗" in o["r7db"]                                             # 資料庫讀不到（503＋load_failed）
+    assert "報告讀取失敗" in o["r7prot"]                                           # 正式環境經保護層改寫後只剩 code
     assert "報告讀取失敗" not in o["r7login"] and "本機" not in o["r7login"]        # 不對會員透露部署細節
     assert "其他日期的清單這次讀不到" in o["r7dfail"]
     assert o["f7vmT"] == 0                                                         # 估值缺漏的結果不在瀏覽器快取
     assert "估值資料暫時讀不到" in o["f7vm"] and "低估值本益比 ≤ 15、營收成長— 檔" in o["f7vm"], o["f7vm"][:300]
     assert o["portStats"][1].endswith("—") and o["portStats"][2].endswith("—") and o["portStats"][3].endswith("—"), o["portStats"]
     assert o["lbRow"][2] == "—" and o["lbRow"][4] == "—" and o["lbRow"][5] == "—" and o["lbRow"][6] == "—", o["lbRow"]
-    assert "其中 1 檔無法計算、以 0 計入" in o["fullTxt"]
+    assert "以 0 計入平均" in o["fullTxt"]                                  # 舊版結果（沒有 metrics_basis）註明舊口徑
     assert o["lbOld"][2] == "—" and o["lbOld"][4] == "—" and o["lbOld"][5] == "—", o["lbOld"]   # 舊存檔沒有 undefined_metrics
     assert "— / 50.0%" in o["portAll"]
     assert o["lbNew0"][4] == "—" and o["lbNew0"][5] == "—", o["lbNew0"]                      # 零交易：回撤也顯示「—」
@@ -426,3 +428,15 @@ def test_pages_behaviour_in_browser(server):
     assert "52 週最高" in o["wk"] and "不計算" not in o["wk"]
     assert "日線歷史不滿 52 週" in o["wkShort"] and "2026-05 官方資料暫缺" in o["wkMiss"]
     assert "3,456.8 億" in o["margin"] and "+0.42%" in o["margin"] and o["marginNone"].count("—") == 2
+
+
+def test_report_unreadable_code_survives_protect_5xx_rewrite():
+    """UI5 審查 12/06 #1：正式環境的保護層會改寫 5xx 內容；report_unreadable 代碼要留下，前端才能顯示「報告讀取失敗」。"""
+    import protect
+    from flask import jsonify
+    with A.app.test_request_context("/api/report/postmarket"):
+        resp = jsonify({"ok": False, "load_failed": True, "code": "report_unreadable", "error": "報告暫時讀不到"})
+        resp.status_code = 503
+        out = protect.after(resp)
+        body = out.get_json()
+    assert out.status_code == 503 and body.get("code") == "report_unreadable" and "報告暫時讀不到" not in json.dumps(body, ensure_ascii=False)

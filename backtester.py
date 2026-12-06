@@ -12,8 +12,73 @@ from config import ACCOUNT_BALANCE_TWD, SIGNAL_THRESHOLDS as THRESH, COMMISSION_
 logger = logging.getLogger(__name__)
 
 
-# 2026-11-14：自 scoring_engine.py 原封搬入（該檔其餘為無人呼叫的舊評分法，已刪除）。
-def calc_performance_metrics(equity_curve, trades=None):
+# ★ 2026-12-06 F-09②（站主核准）：績效口徑。
+#   - 年化依「實際日期跨度」：年數＝(最後日期−起始日期)的日曆天數÷365.25；年化報酬＝(1+總報酬)^(1/年數)−1。
+#     不再用 K 棒根數÷252（K 棒缺日、停牌時根數會少於實際交易日，年化被灌水）。
+#   - 夏普值：逐期（相鄰兩點）超額報酬的平均÷標準差×√(每年期數)，每年期數＝報酬期數÷年數（實際期間的觀測密度）；
+#     每期無風險報酬＝(1+年利率)^(1/每年期數)−1，年利率取 config.PERF_RISK_FREE_ANNUAL（預設臺灣銀行一年期定存固定利率，
+#     來源與查核日期見 config）。設為 0 時標示「未扣除無風險利率」。
+#   - 樣本期間以交易日曆（freshness.is_trading_day）計算的交易日數少於 PERF_MIN_TRADING_DAYS（20）時，
+#     年化報酬、夏普值、卡瑪比不計算（列入 undefined，前端顯示「—」並註明原因）；沒有日期時同樣不年化。
+def _perf_basis():
+    """績效口徑說明（前端顯示用）：無風險利率值、來源、查核日期、年化方式。"""
+    try:
+        from config import PERF_RISK_FREE_ANNUAL as rf, PERF_RISK_FREE_SOURCE as src, PERF_RISK_FREE_CHECKED as chk, \
+            PERF_MIN_TRADING_DAYS as mtd
+    except Exception:
+        rf, src, chk, mtd = 0.0, None, None, 20
+    rf = float(rf or 0)
+    return {"risk_free_annual": rf, "risk_free_annual_pct": round(rf * 100, 3), "risk_free_source": src if rf > 0 else None,
+            "risk_free_checked": chk if rf > 0 else None, "risk_free_applied": rf > 0,
+            "min_trading_days": int(mtd),
+            "annualization": "依實際日期跨度：年數＝日曆天數÷365.25；夏普值每年期數＝報酬期數÷年數，每段報酬扣除該段實際天數的無風險報酬",
+            "risk_free_note": (f"夏普值已扣除年無風險利率 {rf*100:.3g}%（{src}" + (f"，查核日 {chk}" if chk else "") + "）")
+                              if rf > 0 else "夏普值未扣除無風險利率"}
+
+
+def _trading_days_between(d0, d1):
+    """d0（不含）到 d1（含）之間的交易日數（交易日曆）。"""
+    import freshness
+    from data_fetcher import _is_tw_market_holiday
+
+    def _hol(x):          # 休市查詢失敗時拋出（不像 freshness 預設那樣當成開市），由呼叫端標「交易日曆無法取得」
+        return bool(_is_tw_market_holiday(x))
+    n = 0; d = d0
+    while d < d1:
+        d = d + timedelta(days=1)
+        if freshness.is_trading_day(d, holiday=_hol):
+            n += 1
+    return n
+
+
+def _with_base_day(trade_dates):
+    """績效計算用的日期序列：基準點＝第一個可交易日的「前一個市場交易日」（交易日曆），之後接各可交易日。
+    Codex 12/06 第 3 輪 #5：基準點不可直接用前一根 K 棒的日期——中間若有停牌／行情空窗，會把不可交易的日子算進樣本。
+    交易日曆查詢失敗時回 None（績效函式會標「缺少有效的起訖日期」，不年化）。"""
+    import freshness
+    from data_fetcher import _is_tw_market_holiday
+    d0 = _parse_day(trade_dates[0]) if trade_dates else None
+    if d0 is None:
+        return None
+    try:
+        p = d0
+        for _ in range(30):
+            p = p - timedelta(days=1)
+            if freshness.is_trading_day(p, holiday=lambda x: bool(_is_tw_market_holiday(x))):
+                return [p.strftime("%Y-%m-%d")] + list(trade_dates)
+    except Exception as e:
+        logger.warning(f"_with_base_day：交易日曆查詢失敗：{e}")
+    return None
+
+
+def _parse_day(s):
+    try:
+        return datetime.strptime(str(s)[:10], "%Y-%m-%d")
+    except (TypeError, ValueError):
+        return None
+
+
+def calc_performance_metrics(equity_curve, trades=None, dates=None):
     # ★ 修正：2026-09-19——稽核發現這個函式在「資金歸零/穿倉」（equity 跌到 <=0）
     # 的極端情境下會直接 crash，不是回傳一個難看的數字而已：
     #  1) peak 若曾經是 <=0，(peak-v)/peak 會除以0或除以負數，drawdown 失真。
@@ -26,26 +91,81 @@ def calc_performance_metrics(equity_curve, trades=None):
     #     一檔股票在回測期間出現穿倉情境，就會讓整批回測job當掉、卡在
     #     "running" 或被外層try/except吞成 "error"，使用者拿不到任何結果。
     #     這裡全面補上防禦：equity<=0 一律視為無效資料，不讓後面的算式繼續跑。
-    if not equity_curve or len(equity_curve)<2: return {"valid":False}
+    # ★ 2026-12-06 F-09②：dates 為與 equity_curve 等長的日期（YYYY-MM-DD），用來以實際期間年化（見上方口徑說明）。
+    basis = _perf_basis()
+    if not equity_curve or len(equity_curve)<2: return {"valid":False,"basis":basis}
     if any(v<=0 for v in equity_curve):
-        return {"valid":False,"reason":"equity_curve 出現歸零或負值（穿倉），無法計算績效指標"}
+        return {"valid":False,"basis":basis,"reason":"equity_curve 出現歸零或負值（穿倉），無法計算績效指標"}
     peak=equity_curve[0]; max_dd=0.0
     for v in equity_curve:
         if v>peak: peak=v
         dd=(peak-v)/peak
         if dd>max_dd: max_dd=dd
     returns=[(equity_curve[i]-equity_curve[i-1])/equity_curve[i-1] for i in range(1,len(equity_curve))]
-    sharpe_ok=False
-    if len(returns)>1:
-        rf=0.05/252; excess=[r-rf for r in returns]; mean_e=sum(excess)/len(excess)
-        std_e=math.sqrt(sum((r-mean_e)**2 for r in excess)/max(len(excess)-1,1))
-        sharpe_ok=std_e>1e-10 and math.isfinite(mean_e/std_e)
-        sharpe=round(mean_e/std_e*math.sqrt(252),3) if sharpe_ok else 0
-    else: sharpe=0
     total_ret=(equity_curve[-1]-equity_curve[0])/equity_curve[0]
-    n_days=max(len(equity_curve),1)
-    annual_ret=round((1+total_ret)**(252/n_days)-1,4) if n_days>0 and (1+total_ret)>0 else (-1.0 if (1+total_ret)<=0 else 0)
-    calmar=round(annual_ret/max_dd,3) if max_dd>0 and math.isfinite(annual_ret/max_dd) else 0
+    reasons={}
+    # 實際期間：起訖日期與交易日數
+    d0=d1=None; n_td=None; cal_days=None; days_all=None
+    if dates is not None and len(dates)==len(equity_curve):
+        days_all=[_parse_day(x) for x in dates]
+        d0=days_all[0]; d1=days_all[-1]
+    if d0 is None or d1 is None or d1<=d0:
+        period_why="缺少有效的起訖日期，無法以實際期間年化"
+    elif any(x is None for x in days_all) or any(days_all[i]<=days_all[i-1] for i in range(1,len(days_all))):
+        # Codex 12/06 第 1 輪 #7：中間日期缺漏或未依序排列＝報酬期間無法確認，不年化（不只看首尾）
+        period_why="日期序列有缺漏或未依時間排列，無法確認每段報酬的期間"
+    else:
+        cal_days=(d1-d0).days
+        try:
+            n_td=_trading_days_between(d0,d1)
+        except Exception as e:                       # 交易日曆讀不到：不年化（不改用 K 棒數硬算）
+            logger.warning(f"calc_performance_metrics：交易日曆計算失敗：{e}")
+            n_td=None
+        if n_td is None:
+            period_why="交易日曆無法取得，無法確認樣本期間"
+        elif n_td<basis["min_trading_days"]:
+            period_why=f"樣本期間只有 {n_td} 個交易日（少於 {basis['min_trading_days']} 個），年化數字沒有意義"
+        else:
+            period_why=None
+    years=cal_days/365.25 if (period_why is None and cal_days) else None
+    sharpe_ok=False; sharpe=0; ppy=None
+    if years and len(returns)>1:
+        ppy=len(returns)/years
+        # 每段報酬扣除「該段實際日曆天數」對應的無風險報酬（Codex 12/06 第 1 輪 #7：期間不等長時不扣同一個數）
+        _rf_a=basis["risk_free_annual"]          # 用原始設定值計算，顯示時才四捨五入（Codex 12/06 第 3 輪 #6）
+        excess=[returns[i-1]-((1+_rf_a)**((days_all[i]-days_all[i-1]).days/365.25)-1) for i in range(1,len(days_all))]
+        mean_e=sum(excess)/len(excess)
+        # 分母用策略報酬本身的標準差（無風險報酬只影響分子）：權益完全沒有波動時仍判定「無法定義」，
+        # 不會因為各段天數不同使扣除後的數列出現假波動
+        mean_r=sum(returns)/len(returns)
+        std_e=math.sqrt(sum((r-mean_r)**2 for r in returns)/max(len(returns)-1,1))
+        sharpe_ok=std_e>1e-10 and math.isfinite(mean_e/std_e)
+        sharpe=round(mean_e/std_e*math.sqrt(ppy),3) if sharpe_ok else 0
+        if not sharpe_ok:
+            reasons["sharpe"]="報酬沒有波動（標準差為 0），夏普值無法定義"
+    elif period_why:
+        reasons["sharpe"]=period_why
+    else:
+        reasons["sharpe"]="報酬期數不足，夏普值無法定義"
+    annual_ok=False; annual_ret=0
+    if years:
+        if (1+total_ret)>0:
+            try:
+                annual_ret=(1+total_ret)**(1/years)-1
+                annual_ok=math.isfinite(annual_ret)
+            except OverflowError:
+                annual_ok=False
+            if not annual_ok:
+                annual_ret=0; reasons["annual_return"]="年化結果超出可表示範圍"
+        else:
+            annual_ret=-1.0; annual_ok=True
+    else:
+        reasons["annual_return"]=period_why or "缺少有效的起訖日期"
+    annual_ret=round(annual_ret,4)
+    calmar_ok=annual_ok and max_dd>0 and math.isfinite(annual_ret/max_dd)
+    calmar=round(annual_ret/max_dd,3) if calmar_ok else 0
+    if not calmar_ok:
+        reasons["calmar"]=reasons.get("annual_return") or "期間內沒有回撤，卡瑪比無法定義"
     wins=[t for t in (trades or []) if t.get("pnl_twd",t.get("pnl",0))>0]
     losses=[t for t in (trades or []) if t.get("pnl_twd",t.get("pnl",0))<0]
     max_consec=0; cur=0
@@ -55,11 +175,14 @@ def calc_performance_metrics(equity_curve, trades=None):
     avg_win =sum(t.get("pnl_twd",t.get("pnl",0)) for t in wins) /max(len(wins),1)
     avg_loss=sum(abs(t.get("pnl_twd",t.get("pnl",0))) for t in losses)/max(len(losses),1)
     wr=len(wins)/max(len(wins)+len(losses),1)
-    # ★ 12/05 稽核 F-09①：無法定義的指標原本回 0，畫面上和「真的是 0」分不出來 → 另列名單，前端顯示「—」（數值與計算不變）
+    # ★ 12/05 稽核 F-09①：無法定義的指標原本回 0，畫面上和「真的是 0」分不出來 → 另列名單，前端顯示「—」
     #   只標「比率類」指標；勝率各結果的分母不同，由前端用該結果自己的勝／負筆數判斷。
-    undefined=[k for k,bad in (("sharpe",not sharpe_ok),
-                                ("calmar",not(max_dd>0 and math.isfinite(annual_ret/max_dd)))) if bad]
-    return {"valid":True,"undefined":undefined,"sharpe":sharpe,"sharpe_grade":"優" if sharpe>=2 else "良" if sharpe>=1.5 else "普" if sharpe>=1 else "差",
+    undefined=[k for k,bad in (("sharpe",not sharpe_ok),("calmar",not calmar_ok),("annual_return",not annual_ok)) if bad]
+    basis=dict(basis, period_start=d0.strftime("%Y-%m-%d") if d0 else None, period_end=d1.strftime("%Y-%m-%d") if d1 else None,
+               trading_days=n_td, calendar_days=cal_days, n_periods=len(returns),
+               periods_per_year=round(ppy,1) if ppy else None, undefined_reasons=reasons)
+    return {"valid":True,"undefined":undefined,"basis":basis,"sharpe":sharpe,
+            "sharpe_grade":("優" if sharpe>=2 else "良" if sharpe>=1.5 else "普" if sharpe>=1 else "差") if sharpe_ok else "—",
             "max_drawdown":round(max_dd*100,2),"dd_grade":"優" if max_dd<0.05 else "良" if max_dd<0.10 else "普" if max_dd<0.20 else "危險",
             "calmar":calmar,"annual_return":round(annual_ret*100,2),"total_return":round(total_ret*100,2),
             "win_rate":round(wr*100,1),"actual_rr":round(avg_win/avg_loss,2) if avg_loss>0 else 0,
@@ -760,7 +883,9 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
         trades.append({"ticker":ticker,"direction":d,"entry":open_trade["fill_price"],"close":cp,
                         "result":"forced_close","pnl_twd":pnl,"shares":shares,"pnl_pct":round(pnl/balance*100,2),
                         "score":open_trade["score"],"bar_in":open_trade["bar"],"bar_out":n-1,"hold_days":n-1-open_trade["bar"]})
-    metrics=calc_performance_metrics(equity,trades)
+    # ★ F-09②：權益曲線第一點＝第一個可交易 K 棒（第 LOOKBACK 根）之前的起始資金，之後每根一點；
+    # 基準日＝第 LOOKBACK 根日期的前一個市場交易日（見 _with_base_day）
+    metrics=calc_performance_metrics(equity,trades,dates=_with_base_day(dates[LOOKBACK:n]) if len(dates or [])>=n>LOOKBACK else None)
     # ★ 2026-11-12：到期出場（expired）依淨損益歸類勝負——原本只認 tp1/tp2 為勝、sl 為負，
     # 加入到期窗後若不歸類，到期單會從勝率分母消失。forced_close（資料結束強平）維持不計入。
     def _is_win(t): return t["result"] in ("tp1","tp2") or (t["result"]=="expired" and t["pnl_twd"]>0)
@@ -795,13 +920,29 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
             "by_direction":by_direction,
             "equity_curve":equity,"trades":trades[-30:],"min_score_used":min_score,
             "grade":metrics.get("sharpe_grade","—"),"dd_grade":metrics.get("dd_grade","—"),
-            "metrics_valid":bool(metrics.get("valid")),"undefined_metrics":_undefined_metrics(metrics),
+            "metrics_valid":bool(metrics.get("valid")),"undefined_metrics":_undefined_metrics(metrics),"metrics_basis":metrics.get("basis"),
             "use_macro_overlay":use_macro_overlay,"use_fundamentals_filter":use_fundamentals_filter,
             "use_short_gates":use_short_gates,
             "entry_model":"訊號日收盤定錨計畫價位、隔日開盤成交","expire_days":EXPIRE_DAYS,
             "exit_model":"single（停損／TP2／TP1 擇一全出；非正式的分批出場，分批版見 backtest_symbol_tw_partial）",
             "universe_pit":_pit_label(pit_universe),
             "completed_at":datetime.now(timezone.utc).isoformat()}
+
+def _undefined_metrics_of(result: Dict) -> List[str]:
+    """回測結果（backtest_symbol_tw 等的輸出）中無法定義的指標；舊結果沒有這個欄位時回空清單。"""
+    return list(result.get("undefined_metrics") or [])
+
+
+def _sharpe_reason_of(result: Dict):
+    """排行榜用：夏普值無法定義的原因（Codex 12/06 第 1 輪 #8：「—」要能看出是樣本不足還是其他原因）。"""
+    if _sharpe_defined(result):
+        return None
+    return ((result.get("metrics_basis") or {}).get("undefined_reasons") or {}).get("sharpe") or "夏普值無法定義"
+
+
+def _sharpe_defined(result: Dict) -> bool:
+    return "sharpe" not in _undefined_metrics_of(result)
+
 
 def _undefined_metrics(metrics: Dict) -> List[str]:
     """F-09①：哪些績效指標無法定義（前端顯示「—」）。權益曾歸零或資料不足時，比率類指標全部無法定義。"""
@@ -930,7 +1071,8 @@ def run_full_backtest_tw(tickers=None, min_score=65.0, progress_cb=None, use_mac
                 except Exception: pass
             time.sleep(1.0)
         except Exception as e: logger.error(f"[BT] {ticker} 失敗: {e}")
-    results.sort(key=lambda x:x.get("sharpe",0),reverse=True)
+    # F-09②：夏普值無法定義（例如樣本期間不足）的排最後，不以 0 參與排序與平均
+    results.sort(key=lambda x:(_sharpe_defined(x),x.get("sharpe",0)),reverse=True)
     # ★ 新增：2026-09-19——使用者要求詳細檢測「做空是否可行」，不能只看不分方向
     # 混在一起的勝率。這裡把所有檔位的 by_direction（見 backtest_symbol_tw 修正）
     # 加總成一份跨50檔的buy/sell總體統計，直接回答「多空兩個方向，統計上表現
@@ -953,19 +1095,19 @@ def run_full_backtest_tw(tickers=None, min_score=65.0, progress_cb=None, use_mac
     n_wins_total=sum(r.get("n_wins",0) for r in results)
     n_decided_total=n_wins_total+sum(r.get("n_losses",0) for r in results)   # 12/06 UI5：有勝負的筆數（期末強平不計），0 時畫面顯示「—」
     overall_win_rate=round(n_wins_total/max(n_decided_total,1)*100,1)
-    avg_sharpe=round(sum(r.get("sharpe",0) for r in results)/max(len(results),1),2)
+    _sd=[r.get("sharpe",0) for r in results if _sharpe_defined(r)]
+    avg_sharpe=round(sum(_sd)/len(_sd),2) if _sd else None
     avg_return_pct=round(sum(r.get("return_pct",0) for r in results)/max(len(results),1),2)
     return {"total":len(results),"completed_at":datetime.now(timezone.utc).isoformat(),
             "use_macro_overlay":use_macro_overlay,"use_fundamentals_filter":use_fundamentals_filter,
             "overall_win_rate":overall_win_rate,"n_trades_total":n_trades_total,"n_decided_total":n_decided_total,
             "avg_sharpe":avg_sharpe,"avg_return_pct":avg_return_pct,
-            "n_sharpe_undefined":sum(1 for r in results if "sharpe" in (r.get("undefined_metrics") or [])),   # 12/06 UI5：平均夏普內以 0 計入的檔數（計算不變，畫面註明）
+            "avg_sharpe_basis":"defined_only","metrics_basis":_perf_basis(),   # F-09②：本筆結果的績效口徑（舊結果沒有這兩欄）
             "by_direction_aggregate":agg,
-            "leaderboard":[{"ticker":r["ticker"],"win_rate":r["win_rate"],"sharpe":r["sharpe"],
+            "leaderboard":[{"ticker":r["ticker"],"win_rate":r["win_rate"],"sharpe":r["sharpe"],"undefined_metrics":_undefined_metrics_of(r),"sharpe_undefined_reason":_sharpe_reason_of(r),
                             "max_drawdown":r["max_drawdown"],"total_pnl_twd":r["total_pnl_twd"],
                             "return_pct":r["return_pct"],"grade":r["grade"],"n_trades":r["n_trades"],
                             "n_wins":r.get("n_wins"),"n_losses":r.get("n_losses"),
-                            "undefined_metrics":r.get("undefined_metrics",[]),   # 12/06 UI5：無法定義的指標，畫面顯示「—」
                             "by_direction":r.get("by_direction",{})} for r in results],"details":results}
 
 
@@ -973,7 +1115,7 @@ def run_full_backtest_tw(tickers=None, min_score=65.0, progress_cb=None, use_mac
 # run_full_backtest_tw 是「每檔各自用一個獨立帳戶」跑完再加總，看不到真實帳戶在
 # 「同時持倉上限＋共享資金＋組合風險上限」下的樣子。這支改成「單一共享帳戶、跨檔逐日
 # 模擬」：每個交易日先處理出場，再從所有尚未持有的個股找當日候選訊號、依分數排序，在
-# 「同時持倉數≤上限、進場成本≤剩餘資金、全部最壞同時停損≤組合硬上限」三個限制下開倉，
+# 「同時持倉數≤上限、進場成本≤剩餘資金、全部未平倉停損風險≤未平倉風險上限」三個限制下開倉，
 # 逐日 mark-to-market 出一條真實的帳戶權益曲線。只用當日(含)以前的資料，無未來函數。
 def portfolio_backtest_tw(tickers=None, min_score=None, max_positions=None,
                           max_portfolio_risk=None, progress_cb=None) -> Dict:
@@ -1156,7 +1298,15 @@ def portfolio_backtest_tw(tickers=None, min_score=None, max_positions=None,
         _book(t, [leg] if leg else [], dd["dates"][-1],
               res_override=None if any(l["stage"] != "eow" for l in open_pos[t]["pos"].legs) else "eow")
     # 4) 指標
-    metrics = calc_performance_metrics(equity, trades)
+    # F-09②：以實際日期年化；只算組合「可交易」的期間（Codex 12/06 第 2 輪 #5：暖身期不算進樣本交易日數）。
+    # 第一個可交易日＝任一檔累積滿 LOOKBACK 根的那天；基準點＝它的前一個市場交易日（尚無部位、權益＝初始資金）。
+    _first_trade_day = min((v["d"]["dates"][LOOKBACK] for v in data.values() if len(v["d"]["dates"]) > LOOKBACK), default=None)
+    _s = next((i for i, dday in enumerate(axis) if _first_trade_day is not None and dday >= _first_trade_day), None)
+    if _s is None:
+        metrics = calc_performance_metrics([], trades, dates=[])
+    else:
+        _base_eq = equity[_s - 1] if _s > 0 else round(float(ACCOUNT_BALANCE_TWD), 0)
+        metrics = calc_performance_metrics([_base_eq] + equity[_s:], trades, dates=_with_base_day(axis[_s:]))
     wins = len([x for x in trades if x["pnl_twd"] > 0]); losses = len([x for x in trades if x["pnl_twd"] <= 0])
     def _dir(dd):
         ts = [x for x in trades if x["direction"] == dd]
@@ -1172,7 +1322,8 @@ def portfolio_backtest_tw(tickers=None, min_score=None, max_positions=None,
             "total_pnl_twd": round(sum(x["pnl_twd"] for x in trades), 0),
             "sharpe": metrics.get("sharpe", 0), "max_drawdown": metrics.get("max_drawdown", 0),
             "calmar": metrics.get("calmar", 0), "annual_return": metrics.get("annual_return", 0),
-            "metrics_valid": bool(metrics.get("valid")), "undefined_metrics": _undefined_metrics(metrics),   # 12/06 UI5：畫面顯示「—」
+            "metrics_valid": bool(metrics.get("valid")), "undefined_metrics": _undefined_metrics(metrics),
+            "metrics_basis": metrics.get("basis"),
             "max_concurrent": max(concur) if concur else 0,
             "avg_concurrent": round(sum(concur) / max(len(concur), 1), 2),
             "max_positions": max_pos, "max_portfolio_risk_pct": round(port_risk * 100, 1),
@@ -1196,7 +1347,7 @@ def portfolio_backtest_tw(tickers=None, min_score=None, max_positions=None,
                 "已模擬：一價鎖死的漲跌停（進場不成交、出場順延）與停牌（當日無 K 棒即不交易）。"
                 "未模擬：盤中曾打開的漲跌停排隊、成交量上限、放空券源與整股限制。",
                 "放空借券費以固定年率估算，未反映個股實際費率與券源有無。"],
-            "note": "單一共享帳戶、跨檔逐日模擬，受同時持倉上限／買力／組合風險硬上限約束；"
+            "note": "單一共享帳戶、跨檔逐日模擬，受同時持倉上限／買力／未平倉風險上限（與正式發訊相同）約束；"
                     "出場為 TP1/TP2/TP3 各 1/3 的分批出場（與正式推播同一狀態機）；"
                     "成本含手續費、證交稅、滑價、放空借券費（calc_tw_pnl）。訊號只用前一交易日(含)以前資料。",
             "completed_at": datetime.now(timezone.utc).isoformat()}
@@ -1219,7 +1370,7 @@ def run_comparison_backtest_tw(tickers=None, min_score=65.0, progress_cb=None) -
                                    use_macro_overlay=False,use_fundamentals_filter=False)
     overlay =run_full_backtest_tw(targets,min_score=min_score,progress_cb=_cb_overlay,
                                    use_macro_overlay=True, use_fundamentals_filter=True)
-    def _delta(a,b): return round(b-a,2)
+    def _delta(a,b): return round(b-a,2) if a is not None and b is not None else None   # F-09②：平均夏普可能無法定義
     comparison={
         "win_rate_before":baseline.get("overall_win_rate",0),
         "win_rate_after":overlay.get("overall_win_rate",0),
@@ -1297,7 +1448,7 @@ def run_factor_ablation_tw(tickers=None, min_score=65.0, progress_cb=None) -> Di
         r=run_full_backtest_tw(targets,min_score=min_score,progress_cb=_cb(i+1,f"關閉「{factor}」"),
                                 disabled_factors={factor})
         factor_results[factor]=r
-    def _delta(a,b): return round(b-a,2)
+    def _delta(a,b): return round(b-a,2) if a is not None and b is not None else None   # F-09②：平均夏普可能無法定義
     factor_zh={"ema":"EMA排列","trend200":"半年線突破","rsi":"RSI區間","macd":"MACD動能",
                "volume":"成交量確認","adx":"ADX趨勢強度加成","weekly":"週線逆勢懲罰"}
     ablation_table=[]
@@ -1479,7 +1630,9 @@ def backtest_symbol_tw_partial(ticker, initial_balance=None, min_score=None,
         leg=open_trade["pos"].force_close(_bar(n-1),stage="forced_close")
         if leg: balance+=leg["pnl"]
         _record(n-1)
-    metrics=calc_performance_metrics(equity,trades)
+    # ★ F-09②：權益曲線第一點＝第一個可交易 K 棒（第 LOOKBACK 根）之前的起始資金，之後每根一點；
+    # 基準日＝第 LOOKBACK 根日期的前一個市場交易日（見 _with_base_day）
+    metrics=calc_performance_metrics(equity,trades,dates=_with_base_day(dates[LOOKBACK:n]) if len(dates or [])>=n>LOOKBACK else None)
     wins=[t for t in trades if t["pnl_twd"]>0]
     losses=[t for t in trades if t["pnl_twd"]<=0]
     init_bal=initial_balance or ACCOUNT_BALANCE_TWD
@@ -1497,7 +1650,7 @@ def backtest_symbol_tw_partial(ticker, initial_balance=None, min_score=None,
             "pct_trades_full3_exit":round(len(full3_exits)/max(len(trades),1)*100,1),
             "equity_curve":equity,"trades":trades[-30:],"min_score_used":min_score,
             "grade":metrics.get("sharpe_grade","—"),"dd_grade":metrics.get("dd_grade","—"),
-            "metrics_valid":bool(metrics.get("valid")),"undefined_metrics":_undefined_metrics(metrics),
+            "metrics_valid":bool(metrics.get("valid")),"undefined_metrics":_undefined_metrics(metrics),"metrics_basis":metrics.get("basis"),
             "method":"partial_exit_thirds_breakeven_trail",
             "entry_model":"訊號日收盤定錨計畫價位、隔日開盤成交","expire_days":EXPIRE_DAYS,
             "exit_model":"staged","sim_version":execution.STAGED_SIM_VERSION,"universe_pit":_pit_label(pit_universe),
@@ -1515,29 +1668,30 @@ def run_full_backtest_tw_partial(tickers=None, min_score=65.0, progress_cb=None)
                 except Exception: pass
             time.sleep(1.0)
         except Exception as e: logger.error(f"[BT-PARTIAL] {ticker} 失敗: {e}")
-    results.sort(key=lambda x:x.get("sharpe",0),reverse=True)
+    # F-09②：夏普值無法定義（例如樣本期間不足）的排最後，不以 0 參與排序與平均
+    results.sort(key=lambda x:(_sharpe_defined(x),x.get("sharpe",0)),reverse=True)
     n_trades_total=sum(r.get("n_trades",0) for r in results)
     n_wins_total=sum(r.get("n_wins",0) for r in results)
     overall_win_rate=round(n_wins_total/max(n_trades_total,1)*100,1)
-    avg_sharpe=round(sum(r.get("sharpe",0) for r in results)/max(len(results),1),2)
+    _sd=[r.get("sharpe",0) for r in results if _sharpe_defined(r)]
+    avg_sharpe=round(sum(_sd)/len(_sd),2) if _sd else None
     avg_return_pct=round(sum(r.get("return_pct",0) for r in results)/max(len(results),1),2)
     pct_full3=round(sum(r.get("n_trades_full3_exit",0) for r in results)/max(n_trades_total,1)*100,1)
     return {"total":len(results),"completed_at":datetime.now(timezone.utc).isoformat(),
             "method":"partial_exit_thirds_breakeven_trail",
             "overall_win_rate":overall_win_rate,"n_trades_total":n_trades_total,
             "avg_sharpe":avg_sharpe,"avg_return_pct":avg_return_pct,
-            "n_sharpe_undefined":sum(1 for r in results if "sharpe" in (r.get("undefined_metrics") or [])),   # 12/06 UI5：平均夏普內以 0 計入的檔數（計算不變，畫面註明）
+            "avg_sharpe_basis":"defined_only","metrics_basis":_perf_basis(),   # F-09②：本筆結果的績效口徑（舊結果沒有這兩欄）
             "pct_trades_full3_exit":pct_full3,
             "note":("每筆交易依訊號公告的「各1/3分批出場」計畫實際模擬：第一段碰TP1出清＋停損移保本，"
                     "第二段碰TP2出清＋停損移至TP1，第三段碰TP3出清或被移動後的停損打到。win_rate 定義"
                     "為「整筆交易（三段加總）淨損益是否為正」，不是「有沒有碰到任一個TP」。可與"
                     "run_full_backtest_tw()（單一出場價模型）的結果對照，量化過去「各1/3分批出場」"
                     "文案跟實際回報數字之間的落差。"),
-            "leaderboard":[{"ticker":r["ticker"],"win_rate":r["win_rate"],"sharpe":r["sharpe"],
+            "leaderboard":[{"ticker":r["ticker"],"win_rate":r["win_rate"],"sharpe":r["sharpe"],"undefined_metrics":_undefined_metrics_of(r),"sharpe_undefined_reason":_sharpe_reason_of(r),
                             "max_drawdown":r["max_drawdown"],"total_pnl_twd":r["total_pnl_twd"],
                             "return_pct":r["return_pct"],"grade":r["grade"],"n_trades":r["n_trades"],
                             "n_wins":r.get("n_wins"),"n_losses":r.get("n_losses"),
-                            "undefined_metrics":r.get("undefined_metrics",[]),   # 12/06 UI5：無法定義的指標，畫面顯示「—」
                             "pct_trades_full3_exit":r.get("pct_trades_full3_exit",0)} for r in results],
             "details":results}
 
@@ -1565,7 +1719,7 @@ def run_short_gate_validation_tw(tickers=None, min_score=65.0, progress_cb=None)
     g_sell=gated.get("by_direction_aggregate",{}).get("sell",{})
     b_buy=baseline.get("by_direction_aggregate",{}).get("buy",{})
     g_buy=gated.get("by_direction_aggregate",{}).get("buy",{})
-    def _delta(a,b): return round(b-a,2)
+    def _delta(a,b): return round(b-a,2) if a is not None and b is not None else None   # F-09②：平均夏普可能無法定義
     comparison={
         "sell_n_trades_before":b_sell.get("n_trades",0),
         "sell_n_trades_after":g_sell.get("n_trades",0),

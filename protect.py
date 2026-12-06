@@ -264,7 +264,7 @@ def _scrub_internal(resp):
 
 _KEEP_5XX_BODY = ("/api/public/heartbeat",)
 # 5xx 只保留這些固定的狀態代碼（不含例外內容），讓前端分辨「讀不到」與其他錯誤（2026-12-05 Codex 審查）
-_SAFE_5XX_CODES = frozenset({"positions_unreadable", "report_save_failed"})
+_SAFE_5XX_CODES = frozenset({"positions_unreadable", "report_save_failed", "report_unreadable"})   # report_unreadable：UI5 審查 12/06，前端據此顯示「報告讀取失敗」
 # 個人資料端點（自選股、本人公告、通知中心）：日誌只記路徑與狀態碼，不記回應內容（2026-12-03 自選股隱私）
 _PRIVATE_PREFIXES = ("/api/my/", "/api/news/watch", "/api/watchlist", "/api/events", "/api/admin/members")
 
