@@ -7652,17 +7652,34 @@ function v5TabFin(){
   let rivC='',rivNo='';
   const etAll=(M.eps_ttm||[]).filter(r=>/^\d{4}-\d{2}/.test(String(r.date||''))).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
   const etPos=etAll.filter(r=>(v5Num(r.value)||0)>0);
-  /* 選用哪一份日線：與下方繪圖同一規則——從第一筆可用 EPS 的法定公告月份起，每月最後一個交易日有有效收盤的月份至少 4 個；
-     長日線不足時改用一年日線（Codex 第 9～12 輪） */
-  const _qA=k=>{const x=/^(\d{4})-(\d{2})$/.exec(k);if(!x)return null;const y=+x[1],m=+x[2];return m===3?`${y}-05-15`:m===6?`${y}-08-14`:m===9?`${y}-11-14`:m===12?`${y+1}-03-31`:null;},
-    _fK=etPos.map(r=>v5Qk(r.date)).find(k=>_qA(k)),_from=_fK?_qA(_fK).slice(0,7):'9999-99',
-    _mEnd=x=>{if(!(x&&Array.isArray(x.closes)&&Array.isArray(x.dates)))return 0;const ld={},px={};x.dates.forEach((dd,i)=>{const t=String(dd||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(t))return;const ym=t.slice(0,7);if(ym<_from)return;if(!ld[ym]||t>ld[ym]){ld[ym]=t;const c=v5Num(x.closes[i]);px[ym]=c!=null&&c>0;}});return Object.values(px).filter(Boolean).length;},
-    _mL=_mEnd(_v5.d.ohlcv_long),_mS=_mEnd(_v5.d.ohlcv),lg=_mL>=4?_v5.d.ohlcv_long:_v5.d.ohlcv;
-  const _rivPx=(_mL>=4?_mL:_mS)>=4;
+  /* 公告日前視防護（Codex A）：月底 t 只用「t 之前已過法定公告期限」的近四季 EPS——
+     Q1 5/15、Q2 8/14、Q3 11/14、Q4（年報）次年 3/31，期限當天以後的月底才採用；期限前沿用上一季可得的 TTM。
+     該季的 TTM 不存在、≤ 0 或缺值 → 那個月倍數帶斷開（不沿用舊的正 EPS） */
+  const qAvail=k=>{const x=/^(\d{4})-(\d{2})$/.exec(k);if(!x)return null;const y=+x[1],m=+x[2];return m===3?`${y}-05-15`:m===6?`${y}-08-14`:m===9?`${y}-11-14`:m===12?`${y+1}-03-31`:null;};
+  const etBy={};etAll.forEach(r=>{etBy[v5Qk(r.date)]=r;});
+  const firstK=etPos.map(r=>v5Qk(r.date)).find(k=>qAvail(k)),from=firstK?qAvail(firstK).slice(0,7):'9999-99';
+  const ymN=ym=>(+ym.slice(0,4))*12+(+ym.slice(5,7))-1,ymS=n=>`${Math.floor(n/12)}-${String(n%12+1).padStart(2,'0')}`;
+  /* 一份日線算出實際要畫的月份點：每月「最後一個交易日」的收盤（那天缺值就留空，不拿月內較早的價格代替；Codex 第 5 輪），
+     與該月底可用的近四季 EPS。長期日線與一年日線都用這同一個函式算，再挑能畫的那份（Codex 第 9～13 輪） */
+  const _rv=x=>{if(!(x&&Array.isArray(x.dates)&&Array.isArray(x.closes)))return null;
+    const ld={},mo={};let lastYm=null,firstYm=null;
+    x.dates.forEach((dd,i)=>{const ds=String(dd||'').slice(0,10),ym=ds.slice(0,7);if(!/^\d{4}-\d{2}-\d{2}$/.test(ds)||ym<from)return;if(!lastYm||ym>lastYm)lastYm=ym;if(!firstYm||ym<firstYm)firstYm=ym;
+      if(!ld[ym]||ds>ld[ym]){ld[ym]=ds;const c=v5Num(x.closes[i]);mo[ym]=c!=null&&c>0?c:null;}});
+    const usableQ=ym=>{if(!ld[ym])return null;const me=ld[ym];   /* 整個月沒有日線：無法確定基準日，該月倍數帶留空；以該月實際最後交易日判斷，公告期限當天不採用（可能盤後才公告） */
+      let n=ymN(ym);n-=n%3===2?0:(n%3+1);   // 不晚於本月的最近季末月
+      for(let j=0;j<6;j++,n-=3){const k=ymS(n),a=qAvail(k);if(a&&a<me)return k;}return null;};
+    const epsAt=ym=>{const k=usableQ(ym),r=k?etBy[k]:null,v=r?v5Num(r.value):null;return v!=null&&v>0?v:null;};
+    const ks=[];if(lastYm)for(let n=ymN(firstYm);n<=ymN(lastYm);n++)ks.push(ymS(n));   // 從這份日線第一個有資料的月份起（不在左側留整段空白）；中間缺月仍保留位置
+    const pts=ks.map(k2=>({k:k2,p:mo[k2]==null?null:mo[k2],e:epsAt(k2)}));
+    return {ld,pts,nE:pts.filter(q=>q.e!=null).length,nP:pts.filter(q=>q.p!=null).length};};
+  const _ok=r=>!!r&&r.pts.length>3&&r.nE>3&&r.nP>1;   // 能畫的條件：EPS 月份至少 4 個、收盤月份至少 2 個
+  const rL=etPos.length>=4?_rv(_v5.d.ohlcv_long):null,rS=etPos.length>=4?_rv(_v5.d.ohlcv):null;
+  /* 兩份都能畫：取收盤月份較多的（同數取長期日線）；只有一份能畫就用那份；都不能畫時用 EPS 月份較多的那份來說明原因 */
+  const R=_ok(rL)&&_ok(rS)?(rS.nP>rL.nP?rS:rL):_ok(rL)?rL:_ok(rS)?rS:([rL,rS].filter(r=>r&&r.pts.length).sort((a,b)=>b.nE-a.nE||b.nP-a.nP)[0]||null);
   /* 2026-12-06 Codex 設計審查：空態要講清楚是哪一個條件不足（歷史 TTM EPS、日線、本益比區間、可畫的月份），不統稱「EPS 資料不足」 */
   if(etPos.length<4)rivNo='eps:'+etPos.length+':'+etAll.length;
-  else if(!_rivPx)rivNo='price';
-  if(etPos.length>=4&&_rivPx){   /* 與上方 'price' 判斷同一個條件，不被後面的分支改寫原因（Codex 第 7 輪 #13） */
+  else if(!R)rivNo='price';
+  if(etPos.length>=4&&R){   /* 與上方 'price' 判斷同一個條件，不被後面的分支改寫原因（Codex 第 7 輪 #13） */
     const pv=(fm.valuation||{}).per||{},pMin=v5Num(pv.min),pMax=v5Num(pv.max),hasPv=pMin!=null&&pMax!=null&&pMin>0&&pMax>=pMin;
     let mults,mDg=0;
     if(hasPv){if(pMax-pMin<1e-9){mDg=pMin<10?(pMin<1?2:1):0;mults=[+pMin.toFixed(mDg)];}
@@ -7670,24 +7687,10 @@ function v5TabFin(){
         const hi=Math.ceil(pMax*f)/f;mults=[...new Set([0,1,2,3,4].map(i=>+(lo+(hi-lo)*i/4).toFixed(mDg)))];}
       mults=mults.filter(m=>Number.isFinite(m)&&m>0);}   // 每個倍數都須為有限正數（0 倍線不畫）
     else mults=null;   /* 近一年本益比區間缺值：不畫倍數帶（不用預設 10～30 倍代替；Codex 第 5 輪） */
-    /* 公告日前視防護（Codex A）：月底 t 只用「t 之前已過法定公告期限」的近四季 EPS——
-       Q1 5/15、Q2 8/14、Q3 11/14、Q4（年報）次年 3/31，期限當天以後的月底才採用；期限前沿用上一季可得的 TTM。
-       該季的 TTM 不存在、≤ 0 或缺值 → 那個月倍數帶斷開（不沿用舊的正 EPS） */
-    const qAvail=k=>{const x=/^(\d{4})-(\d{2})$/.exec(k);if(!x)return null;const y=+x[1],m=+x[2];return m===3?`${y}-05-15`:m===6?`${y}-08-14`:m===9?`${y}-11-14`:m===12?`${y+1}-03-31`:null;};
-    const etBy={};etAll.forEach(r=>{etBy[v5Qk(r.date)]=r;});
-    const usableQ=ym=>{if(!ld[ym])return null;const me=ld[ym];   /* 整個月沒有日線：無法確定基準日，該月倍數帶留空 */   /* 以該月實際最後交易日判斷；公告期限當天不採用（可能盤後才公告） */let n=(+ym.slice(0,4))*12+(+ym.slice(5,7))-1;n-=n%3===2?0:(n%3+1);   // 不晚於本月的最近季末月
-      for(let j=0;j<6;j++,n-=3){const k=`${Math.floor(n/12)}-${String(n%12+1).padStart(2,'0')}`,a=qAvail(k);if(a&&a<me)return k;}return null;};
-    const firstK=etPos.map(r=>v5Qk(r.date)).find(k=>qAvail(k)),from=firstK?qAvail(firstK).slice(0,7):'9999-99',mo={};let lastYm=null;
-    const ld={};lg.dates.forEach((dd,i)=>{const ds=String(dd||'').slice(0,10),ym=ds.slice(0,7);if(!/^\d{4}-\d{2}-\d{2}$/.test(ds)||ym<from)return;if(!lastYm||ym>lastYm)lastYm=ym;
-      if(!ld[ym]||ds>ld[ym]){ld[ym]=ds;const c=v5Num(lg.closes[i]);mo[ym]=c!=null&&c>0?c:null;}});   // 每月「最後一個交易日」的收盤；那天收盤缺值就留空，不拿月內較早的價格代替（Codex 第 5 輪）
-    const ymN=ym=>(+ym.slice(0,4))*12+(+ym.slice(5,7))-1,ymS=n=>`${Math.floor(n/12)}-${String(n%12+1).padStart(2,'0')}`;
-    const ks=[];if(lastYm)for(let n=ymN(from);n<=ymN(lastYm);n++)ks.push(ymS(n));
-    const epsAt=ym=>{const k=usableQ(ym),r=k?etBy[k]:null,v=r?v5Num(r.value):null;return v!=null&&v>0?v:null;};
-    const pts=ks.map(k2=>({k:k2,p:mo[k2]==null?null:mo[k2],e:epsAt(k2)}));
-    const nE=pts.filter(x=>x.e!=null).length,nP=pts.filter(x=>x.p!=null).length;
+    const {ld,pts,nE,nP}=R;
     if(!mults||!mults.length)rivNo='pe';
-    else if(!(pts.length>3&&nE>3&&nP>1))rivNo='pts:'+pts.length+':'+nE+':'+nP;
-    if(mults&&mults.length&&pts.length>3&&nE>3&&nP>1){
+    else if(!_ok(R))rivNo='pts:'+pts.length+':'+nE+':'+nP;
+    if(mults&&mults.length&&_ok(R)){
       const mLo=mults[0],mHi=mults[mults.length-1],vv=[];pts.forEach(x=>{if(x.p!=null)vv.push(x.p);if(x.e!=null)vv.push(x.e*mLo,x.e*mHi);});
       const ymax=Math.max(...vv)*1.04,ymin=Math.max(0,Math.min(...vv)*0.94),VW=1000,PH=260,ry=v=>8+(1-(v-ymin)/((ymax-ymin)||1))*(PH-16),rx=i=>pts.length>1?i*VW/(pts.length-1):VW/2;
       const runs=[];let cur=null;pts.forEach((x,i)=>{if(x.e==null){cur=null;return;}if(!cur)runs.push(cur=[]);cur.push(i);});   // EPS 有效的連續區段
@@ -7711,8 +7714,8 @@ function v5TabFin(){
       const note=`<div class="o-lbl">每月的近四季 EPS 只採用當月底前已過法定公告期限的財報（Q1 5/15、Q2 8/14、Q3 11/14、年報次年 3/31），EPS ≤ 0 或缺季的月份倍數帶斷開。倍數區間以近一年本益比為準回畫歷史，屬參考。月收盤取每月最後一個交易日的還原價（含除權息調整，較早月份會略低於當時實際股價）${!lastP||lastP!==L?'；最新月份沒有收盤價':''}。</div>`;
       rivC=v5Card('o-c8','本益比河流圖',`近 ${pts.length} 個月 · 近四季 EPS × 倍數`,`<div style="display:flex;flex-direction:column;gap:10px"><div style="display:flex;align-items:flex-start"><div style="flex:1;min-width:0"><svg viewBox="0 0 ${VW} ${PH}" preserveAspectRatio="none" style="display:block;width:100%;height:${PH}px" role="img" aria-label="本益比河流圖：近四季 EPS 乘以 ${v5E(mults.join('、'))} 倍與月收盤">${mults.length>1?mults.slice(0,-1).map((m,i)=>`<path d="${band(m,mults[i+1])}" style="fill:${rc[Math.min(3,Math.round(i*3/Math.max(1,mults.length-2)))]}"/>`).join(''):''}${mults.map(m=>`<path d="${ln(m)}" style="fill:none;stroke:var(--line2)" class="nv"/>`).join('')}<path d="${pPath}" style="fill:none;stroke:var(--ink);stroke-width:2;stroke-linecap:round" class="nv"/></svg>${yRow}</div><svg width="46" height="${PH}" viewBox="0 0 46 ${PH}" style="flex:none;display:block;overflow:visible" aria-hidden="true">${labs}</svg></div>${info}${note}</div>`,`<span style="display:flex;gap:12px;flex-wrap:wrap"><span class="o-leg"><i style="background:var(--ink)"></i>月收盤</span><span class="o-leg">帶狀 ${v5E(mults.map(mFmt).join(' / '))}${hasPv?'（依近一年本益比區間）':'（沒有近一年本益比區間，改用固定倍數作參考，與個股歷史分布無關）'}</span></span>`);}}
   if(!rivC){const rn=String(rivNo).split(':');rivC=v5Card('o-c8','本益比河流圖','近四季 EPS × 倍數',rn[0]==='pe'?v5Empty('本益比區間資料不足','缺近一年本益比的高低點，無法決定倍數帶；不以預設倍數代替。')
-    :rn[0]==='price'?v5Empty('日線資料不足',`從第一筆可用 EPS 起，每月最後一個交易日有收盤的月份：長期日線 ${_mL} 個、一年日線 ${_mS} 個（需至少 4 個），無法畫出倍數帶。`)
-    :rn[0]==='pts'?v5Empty('可畫的月份不足',`可用 ${v5E(rn[1])} 個月，其中有已公告近四季 EPS 的月份 ${v5E(rn[2])} 個、有月底收盤的月份 ${v5E(rn[3])} 個（需 EPS 月份至少 4 個、收盤月份至少 2 個）。EPS 只採用當月底前已過法定公告期限的財報。`)
+    :rn[0]==='price'?v5Empty('日線資料不足','從第一筆可用 EPS 的公告月份起，長期日線與一年日線都沒有交易日資料，無法畫出倍數帶。')
+    :rn[0]==='pts'?v5Empty('可畫的月份不足',`可用 ${v5E(rn[1])} 個月，其中有已公告近四季 EPS 的月份 ${v5E(rn[2])} 個、有月底收盤的月份 ${v5E(rn[3])} 個（需 EPS 月份至少 4 個、收盤月份至少 2 個；已比較長期日線與一年日線，取較完整的一份）。EPS 只採用當月底前已過法定公告期限的財報。`)
     :v5Empty('歷史近四季 EPS 不足',`歷史「近四季合計 EPS」共 ${v5E(rn[2]||0)} 筆、其中為正的 ${v5E(rn[1]||0)} 筆；需至少 4 筆為正才能畫（這是逐季滾動的歷史值，和指標卡上最新一期的近四季 EPS 不同）。`));}
   // 由近到遠：依除息／除權日（沒有日期時依期別民國年）排序後取最近 8 次
   const dvK=r=>(r.ex_cash||r.ex_stock||'')||String((parseInt(r.period)||0)+1911);
