@@ -81,6 +81,7 @@
 | 2026-12-06 | P2SEC-SEC10 | CI 新增 bandit、gitleaks（只產報告、不擋合併，版本固定）。 | 不需核准（12/05 稽核 P2；DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | P2SEC-SEC0304 | 非站主 /api GET 白名單；共用快取改為逐條路由明確標記（秒數不變）。 | 不需核准（12/05 稽核 P2；DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | OWNER-1206-OD120508 | 後台密碼登入改為伺服器端可撤銷的工作階段（meta admin_sess:*、admin_session_epoch）；上線時現有後台 cookie 失效一次。 | 站主 12/06（OD-1205-08；DECISION_LOG） | revert 該 commit（站主再重新登入一次；meta 殘留列無害，可刪 `admin_sess:%` 與 `admin_session_epoch`） |
+| 2026-12-06 | OWNER-1206-F03 | 凍結檔變更（risk_manager.py；scanner.py 只改結案處：產生一次結案時間，同時交給 update_signal_result 與 record_signal_loss）：每日虧損熔斷改取 max(meta 紀錄, signals 表台北午夜起已結案虧損)，兩者都讀不到即停發新訊號並通知站主一次；熔斷延續到下一個交易日盤前場次（週末、休市日順延）。門檻數值、權重、config_hash 不變；無資料表結構變更（meta 值多一個 history 欄位）。 | 站主 2026-12-06 10:45『第三項全部同意』（Claude 盤點報告第三類）（DECISION_LOG） | revert 該 commit（meta 多出的 history 欄位舊版會忽略） |
 | 2026-12-06 | OWNER-1206-W08B | 凍結檔變更：大盤漲跌幅或 VIX 缺失時不產生新多單（`macro_data`）；既有部位缺 `risk_twd` 時資金／風險檢查拒算、本次不發新訊號並通知站主。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | OWNER-1206-W09A | 凍結檔變更：結算略過明確標為未定案的最後一根 K 棒。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | OWNER-1206-SCAN4 | 凍結檔變更：時段完成標記改用掃描開始時的台北日期。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |

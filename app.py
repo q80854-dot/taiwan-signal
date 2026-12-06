@@ -1279,8 +1279,12 @@ def api_settings():
         {"title": "資金與風控", "items": [
             g("帳戶本金（試算用）", ACCOUNT_BALANCE_TWD, "TWD；建議張數依此計算，請至環境變數 ACCOUNT_BALANCE_TWD 改成你的實際本金"),
             g("單筆預算（每筆上限）", f"{MAX_RISK_PER_TRADE*100:.1f}%", "每筆停損時最多虧本金的比例（歷史訊號顯示的是該筆產生當時的實算風險%，非一律等於此上限）"),
-            g("單日新增上限", f"{MAX_DAILY_RISK*100:.1f}%", "當日所有『新』單的風險總和上限（與組合硬上限語意不同）"),
-            g("組合硬上限", f"{MAX_PORTFOLIO_RISK*100:.0f}%", "所有進行中部位『最壞同時停損』總和的硬上限，超過即暫停新單、不動既有部位"),
+            # ★ 2026-12-06 OD-D05（站主確認正式口徑）：6% 未平倉風險上限＝實際硬閘；15%＝組合風險警示（不擋單）
+            g("未平倉風險上限（實際硬閘）", f"{_rb.get('open_risk_cap_pct', MAX_DAILY_RISK*100):.1f}%",
+              "發訊號前：既有未平倉部位的停損風險＋新訊號風險合計不得超過；超過時縮小建議股數或不發"),
+            g("單日虧損熔斷", f"{MAX_DAILY_RISK*100:.1f}%", "單日（台北時間午夜起算）已實現虧損達此比例即暫停新訊號，"
+              "延續到下一個交易日的盤前場次（遇週末、休市日順延）；虧損紀錄讀不到時同樣暫停"),
+            g("組合風險警示門檻", f"{MAX_PORTFOLIO_RISK*100:.0f}%", "所有進行中部位『最壞同時停損』總和超過時在組合風險面板警示，不擋新訊號（正式發訊以未平倉風險上限控管）"),
             g("同時持倉上限", MAX_SIMULTANEOUS_POSITIONS, "達上限即暫停發新訊號"),
             g("單日最多訊號", CIRCUIT_BREAKER.get("max_daily_signals"), "避免一天塞太多單"),
             g("訊號有效天數", CIRCUIT_BREAKER.get("signal_expire_days"), "日曆天；超過仍有未出場部位即以收盤結案。2026-11-12 由 15 天延長為 60 天（停損與分批停利不變）；在此之前發出的訊號維持 15 天")]},
@@ -1291,7 +1295,7 @@ def api_settings():
             g("≥35", "−3", ""), g("≥20", "−7", ""), g("<20", "−12", "基本面明顯轉弱的標的降低排序")]},
     ], "risk_basis": _rb,
        "note": f"參數為唯讀（config_version {_rb.get('config_version') or '—'}，凍結日 {_rb.get('effective_at') or '—'}）。"
-               "風控三上限（單筆預算／單日新增／組合硬上限）語意不同、各頁一律引用同一來源、不各自硬編。"
+               "風控各上限（單筆預算／未平倉風險上限／單日虧損熔斷／組合風險警示門檻）語意不同、各頁一律引用同一來源、不各自硬編。"
                "要調整請先和我討論依據（需有足夠的結案樣本），再改程式碼部署。"})
 
 
@@ -2698,7 +2702,7 @@ def api_public_summary():
     except Exception as e:
         out["index"] = []; logger.warning(f"public summary index: {e}")
     try:
-        # ★ 2026-11-11 LIVE03：改用風控三上限的單一事實來源（單筆/單日新增/組合硬上限各自命名、不混用）。
+        # ★ 2026-11-11 LIVE03：改用風控上限的單一事實來源（單筆／未平倉風險上限／組合風險警示門檻各自命名、不混用）。
         import risk_manager as _rm
         out["risk"] = _rm.risk_basis()
         out["risk"].pop("account_balance_twd", None)   # 2026-12-03 隱私稽核：公開端點不得含站主本金
@@ -4085,7 +4089,7 @@ def _run_full_backtest_bg(min_score, universe_mode="tw50"):
         _full_backtest_running.clear()
 
 
-# ★ 新增：2026-11-04——組合級回測（單一共享帳戶、同時持倉上限、組合風險硬上限、逐日）。
+# ★ 新增：2026-11-04——組合級回測（單一共享帳戶、同時持倉上限、未平倉風險上限、逐日）。
 # 沿用 full_backtest 的背景執行緒＋state_store meta 輪詢模式（跑完整股票池×逐日，必定超過
 # gunicorn 逾時，不能同步做）。
 _portfolio_backtest_running = threading.Event()
