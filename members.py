@@ -190,7 +190,7 @@ def upsert_member(sub: str, email: str, name: str):
 def get_member(sub: str):
     ensure_tables()
     with _store()._conn() as conn:
-        r = conn.execute("SELECT sub, email, name FROM members WHERE sub=?", (sub,)).fetchone()
+        r = conn.execute("SELECT sub, email, name, created_at FROM members WHERE sub=?", (sub,)).fetchone()
     return dict(r) if r else None
 
 
@@ -507,7 +507,21 @@ def current_member():
         return None
     if effective_disabled(st) or int(p.get("v", 0)) != int(st.get("sess_ver") or 0):
         return None
-    return m
+    # ★ 2026-12-06（站主／會員隱私審查，Codex HIGH）：帳號刪除後（會員資料整批刪掉，符合隱私說明），同一個 Google 帳號
+    # 再登入會重建會員列、版本從 0 開始，刪除前留下的舊 cookie 會重新有效。cookie 記簽發時間 iat，
+    # 早於這個帳號建立時間的 cookie 一律作廢。（沒有 iat 的舊 cookie 照舊驗版本，最長 30 天自然過期）
+    iat = p.get("iat")
+    if iat is not None:
+        try:
+            ca = datetime.fromisoformat(str(m.get("created_at") or "").replace("Z", "+00:00")).timestamp()
+        except Exception:
+            ca = None
+        try:
+            if ca is not None and int(iat) < int(ca) - 1:
+                return None
+        except (TypeError, ValueError):
+            return None
+    return {k: v for k, v in m.items() if k != "created_at"}
 
 
 _MCACHE: dict = {}      # sub -> (到期時間, 會員, 狀態)；單一 worker，所以停權／登出全部裝置時直接清掉即可立刻生效
@@ -841,7 +855,10 @@ _PRIVATE_KEYS = {"suggested_lots", "suggested_shares", "risk_twd", "pnl_twd", "t
                  # 系統內部狀態只給站主（使用者 12/03：系統有什麼問題只有站主看得到）
                  "errors_detail", "data_issues", "db_ok", "last_err", "last_error",
                  # 2026-12-03 隱私稽核：站主用 Telegram /fill 回報的實際成交價（站主個人交易紀錄）
-                 "actual_entry_price"}
+                 "actual_entry_price",
+                 # 2026-12-06 站主／會員隱私審查（Codex）：滑價統計是用站主回報的實際成交價算的
+                 # （筆數＋平均／最大／最小），樣本少時可回推站主成交價 → 整塊只給站主
+                 "slippage_stats"}
 _PRIVATE_PATHS = ("/api/state", "/api/signals", "/api/positions", "/api/autopsy", "/api/performance",
                   "/api/instruments/", "/api/events", "/api/signal_check/",
                   "/api/quote_status", "/api/market_extras", "/api/freshness")
@@ -1117,7 +1134,7 @@ def auth_callback():
         logger.warning(f"auth_callback: {e}")
         return redirect("/?login=failed")
     resp = redirect("/?login=ok")
-    _set_cookie(resp, COOKIE, sign({"sub": sub, "exp": int(time.time()) + SESSION_TTL, "v": int(status_of(sub).get("sess_ver") or 0)}), SESSION_TTL)
+    _set_cookie(resp, COOKIE, sign({"sub": sub, "exp": int(time.time()) + SESSION_TTL, "iat": int(time.time()), "v": int(status_of(sub).get("sess_ver") or 0)}), SESSION_TTL)
     resp.delete_cookie(OAUTH_COOKIE, path="/")
     return resp
 

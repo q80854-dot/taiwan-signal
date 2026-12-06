@@ -510,12 +510,14 @@ function v5Inst(){
           if(c!=null&&isFinite(+c)&&at>=0&&Math.sign(+c)===sg&&at+Math.abs(+c)>n)n=Math.max(n,capped(at+Math.abs(+c)));});}
       return n*sg;},
     st=days.length?{foreign:stk('foreign'),trust:stk('trust'),dealer:stk('dealer')}:{};   // 連續天數不需滿 5 筆（5 筆門檻只用於 5 日合計）
-  /* 2026-12-06（驗算）：明細只帶最近 10 天時，前端湊不滿 20 天；改用後端已檢查「20 個連續交易日」的合計（同一個最新日期、四欄都有值才採用） */
+  /* 2026-12-06（驗算）：明細只帶最近 10 天時，前端湊不滿 20 天；改用後端已檢查「20 個連續交易日」的合計（同一個最新日期、四欄都有值才採用）。
+     官方補位（fallback='official'）的合計沒有檢查交易日連續，不採用（Codex＋Claude 審查 12/06） */
   const _lt=days.length?days[days.length-1].date:null,_fc=fm.chips||{},_b20=_fc.sum20,
-    _bk=_b20&&typeof _b20==='object'&&_lt&&String(_fc.date||'').slice(0,10)===String(_lt).slice(0,10)&&['foreign','trust','dealer','total'].every(k=>v5Num(_b20[k])!=null)?{foreign:v5Num(_b20.foreign),trust:v5Num(_b20.trust),dealer:v5Num(_b20.dealer),total:v5Num(_b20.total),n:20}:null;
+    _bk=_fc.fallback!=='official'&&_b20&&typeof _b20==='object'&&_lt&&String(_fc.date||'').slice(0,10)===String(_lt).slice(0,10)&&['foreign','trust','dealer','total'].every(k=>v5Num(_b20[k])!=null)?{foreign:v5Num(_b20.foreign),trust:v5Num(_b20.trust),dealer:v5Num(_b20.dealer),total:v5Num(_b20.total),n:20}:null;
   const _s20=sum(20);
   /* sum20L＝只用本頁明細算的舊口徑，給「系統評分」用（評分方法需站主核准才能改，這裡不動）；sum20 給卡片顯示 */
-  return {days,sum5:sum(5)||{},sum20:_s20||_bk||{},sum20L:_s20||{},streak:st,latest:_lt};
+  const _full=o=>!!o&&['foreign','trust','dealer','total'].every(k=>o[k]!=null);   /* 卡片：四欄完整的本地合計 → 已驗證的後端合計 → 本地部分合計 */
+  return {days,sum5:sum(5)||{},sum20:_full(_s20)?_s20:(_bk||_s20||{}),sum20L:_s20||{},streak:st,latest:_lt};
 }
 // 系統評分（本頁規則計算，非訊號掃描分數）：技術 40% · 籌碼 30% · 基本面 30%
 function v5Score(){
@@ -842,7 +844,7 @@ function v5TabFin(){
   _vl=fm.valuation||{},
   kp=[_OY?['EPS（今年累計，官方）',_OY.eps!=null?v5F(_OY.eps,2)+' 元':'—',null,_OY.date?`${String(_OY.date).slice(0,4)} 年前 ${inc.quarters_in_ytd||'?'} 季`:'']:['EPS（近四季相加）',v5Num(inc.eps_ttm)!=null?v5F(inc.eps_ttm,2)+' 元':'—',null,qP(L.date||inc.date)?'至 '+qP(L.date||inc.date):''],
     ['毛利率',_OL.gm==null?(_finNoGm?'不適用':'—'):v5FP(_OL.gm,1),_OY?null:lv('gross').yoy_pp,_OY?'今年累計':qP(_OL.date)],['營業利益率',_OL.om==null?(_finNoGm?'不適用':'—'):v5FP(_OL.om,1),_OY?null:lv('op').yoy_pp,_OY?'今年累計':qP(_OL.date)],['淨利率',_OL.nm==null?'—':v5FP(_OL.nm,1),_OY?null:lv('net').yoy_pp,_OY?'今年累計':qP(_OL.date)],
-    ['單季 ROE（歸屬母公司）',lv('roe').value==null?'—':v5FP(lv('roe').value,2),lv('roe').yoy_pp,lv('roe').period||qP(lv('roe').date)],['負債比',v5FP(B.debt_ratio,1),null,qP(B.date)],['流動比',v5FP(B.current_ratio,0),null,qP(B.date)],
+    ['單季 ROE',lv('roe').value==null?'—':v5FP(lv('roe').value,2),lv('roe').yoy_pp,lv('roe').period||qP(lv('roe').date)],['負債比',v5FP(B.debt_ratio,1),null,qP(B.date)],['流動比',v5FP(B.current_ratio,0),null,qP(B.date)],
     [`殖利率${_vl.fallback==='official'?'（官方）':''}`,v5Yld(_vl.yield),null,_vl.date?String(_vl.date).slice(0,10):'']];
   const kpiC=v5Card('o-c12','財務指標',`${_OY?'今年累計（官方最新財報）'+v5Stale(inc):'各項標示自己的期別'}${bal.stale?' · 資產負債表'+v5Stale(bal).replace(' · ',''):''}`,`<div class="r-8">${kp.map(([n,v,c,per])=>`<div class="o-inset"><div class="o-stat">${n}${per?`<small style="display:block;font:400 10.5px/14px var(--mono);color:var(--t3)">${v5E(per)}</small>`:''}<b>${v}</b>${v5Num(c)!=null?`<span class="${v5C(c)}" style="font-size:11px">年增 ${v5S(c,1)} pt</span>`:''}</div></div>`).join('')}</div>`,`<span class="o-tag">${(fm.filled_official||[]).length?'資料來源：官方（證交所／櫃買）＋FinMind':'資料來源 FinMind'}</span>`);
   const ms=(rv.months||[]).slice(-12),rmx=Math.max(1,...ms.map(m=>v5Num(m.revenue)||0)),last=ms[ms.length-1]||{};
@@ -1063,7 +1065,7 @@ function v5Render(el,d){
   const tags=[`<span class="o-tag">${(d.ticker||'').includes('.TWO')?'上櫃':'上市'} · ${v5E((_v5IsFund()&&(!info.sector||info.sector==='其他'))?'ETF／ETN':(info.sector||'未分類'))}</span>`];   /* 首測 #28：0050 原顯示「其他」 */
   if(sg)tags.push(`<span class="o-tag solid-${sg.direction==='buy'?'up':'dn'}">${sg.direction==='buy'?'多':'空'}方訊號 · ${v5E(sg.score)}</span>`);
   if(info.is_disposal_or_attention)tags.push('<span class="o-tag alert">處置／注意股</span>');
-  /* 2026-12-06：不再截斷到 16 字（會把停資停券的結束日與原因切掉）；過長才截並以 title 顯示全文 */fl.slice(0,2).forEach(f=>{const t=String(f.text||'');tags.push(`<span class="o-tag ${f.level==='fail'?'alert':'warn'}" title="${v5E(t)}">${v5E(t.length>34?t.slice(0,33)+'…':t)}</span>`);});
+  /* 2026-12-06：不再截斷到 16 字（會把停資停券的結束日與原因切掉）；過長才截並以 title 顯示全文 */fl.slice(0,2).forEach(f=>{const t=String(f.text||'');tags.push(`<span class="o-tag o-tag-wrap ${f.level==='fail'?'alert':'warn'}" title="${v5E(t)}">${v5E(t.length>34?t.slice(0,33)+'…':t)}</span>`);});
   /* Codex #295：頁首的外資連買／連賣與總覽、合計用同一份合併明細（v5Inst）；FinMind 載入後由 v5StfTag 更新 */
   tags.push(`<span id="v5-stf">${v5StfTag()}</span>`);
   tags.push(`<span class="o-tag r-dk" id="v5-hd-score"${sc.tot!=null?'':' hidden'}>系統評分 ${sc.tot!=null?sc.tot:''}</span>`);   /* 節點固定保留，晚到的資料可更新／清除 */

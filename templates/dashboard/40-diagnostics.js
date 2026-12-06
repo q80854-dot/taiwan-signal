@@ -349,7 +349,7 @@ function renderKPIs(d){
   // 改成看 wr.closed（已平倉筆數）有沒有資料來決定，不是看勝率數值本身
   // 是不是 0。
   const wrPct=wr.win_rate; const hasClosedTrades=(wr.closed||0)>0&&wrPct!=null&&isFinite(+wrPct);   /* 2026-12-06：有結案但勝率缺值時顯示「—」，不當 0% */
-  setEl('win-rate',hasClosedTrades?safeN(wrPct,1)+'%':'—%');
+  setEl('win-rate',hasClosedTrades?safeN(wrPct,1)+'%':(wr.closed||0)>0?'—':'—%');
   setColor('win-rate',hasClosedTrades?clr(wrPct-50):'var(--t1)');
   setEl('wr-sub',wr.wins!==undefined?`${wr.wins}勝/${wr.losses}負`:'尚無記錄');
   setEl('scan-count',safe(d.scan_count,0));

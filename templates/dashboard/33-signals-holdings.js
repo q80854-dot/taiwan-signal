@@ -187,7 +187,7 @@ function h8Draw(){
   const acc=ps.account||{},pm=op.some(p=>p.last==null);   /* 12/05 NEW-08：取不到現價不拿進場價代替 */
   const mvLong=acc.long_market_value!=null?acc.long_market_value:pm?null:sumW(isL,(a,p)=>a+(+p.last)*sh(p));
   const shortNotional=acc.short_notional!=null?acc.short_notional:pm?null:sumW(p=>!isL(p),(a,p)=>a+(+p.last)*sh(p));
-  const longCost=acc.long_cost!=null?acc.long_cost:sumW(isL,(a,p)=>a+(p.entry||0)*sh(p));
+  const longCost=acc.long_cost!=null?acc.long_cost:op.some(p=>isL(p)&&p.entry==null)?null:sumW(isL,(a,p)=>a+(+p.entry)*sh(p));   /* 12/06：進場價缺值不當 0（會高估可用現金） */
   const un=acc.unrealized_pnl!=null?acc.unrealized_pnl:pm||op.some(p=>p.entry==null)?null:sum((a,p)=>a+((+p.last)-p.entry)*dir(p)*sh(p));
   const curRisk=acc.cur_risk!=null?acc.cur_risk:pm||op.some(p=>!p.stop)?null:sum((a,p)=>a+Math.max(0,((+p.last)-p.stop)*dir(p))*sh(p));
   const cost=longCost;  // 資金佔用以多單成本計（空單名目不佔現金）

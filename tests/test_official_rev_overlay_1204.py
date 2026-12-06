@@ -41,7 +41,8 @@ def test_quarter_table_flags_tiny_base():
 def test_radar_missing_axis_is_dash_not_zero():
     s = _html()
     assert "k.length?Math.round(k.filter(c=>c.ok).length/k.length*100):0;" not in s
-    assert s.count("${x[1]==null?'—':x[1]}") == 2
+    assert s.count("${x[1]==null?'—':x[1]}") == 1   # 研究頁財務體質雷達
+    assert "${x[1]==null?(_na(i)?'不適用':'—'):x[1]}" in s   # 12/06：篩選頁雷達，金融股安全／現金流標「不適用」，其餘缺值仍是「—」
     assert "個面向沒有資料" in s     # 12/06：基本面篩選雷達缺面向不畫 0、不給綜合分（文案改寫）
 
 

@@ -241,4 +241,6 @@ def status() -> Dict:
             row = conn.execute("SELECT MIN(date) AS d FROM material_news").fetchone()
         return {"last_poll": last, "archive_since": (dict(row) if row else {}).get("d")}
     except Exception as e:
-        return {"error": str(e)[:120]}
+        # 2026-12-06 隱私審查（Codex）：例外原文可能含主機名或資料庫訊息，會員路徑會原樣收到 → 固定文字，詳情只記日誌
+        logging.getLogger(__name__).warning(f"material_news.status: {e}")
+        return {"error": "公告巡檢狀態暫時無法讀取"}
