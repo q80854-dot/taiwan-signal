@@ -69,7 +69,7 @@ def owner(monkeypatch):
     app_module._RATE.clear()
     c = app_module.app.test_client()
     sub = "u-" + uuid.uuid4().hex[:8]
-    members.upsert_member(sub, "q80855@gmail.com", "u")
+    members.upsert_member(sub, "owner-default@example.test", "u")
     c.set_cookie(members.COOKIE, members.sign({"sub": sub, "exp": int(time.time()) + 3600}))
     return c
 
