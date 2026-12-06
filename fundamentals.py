@@ -895,14 +895,29 @@ def fetch_valuation_map_status():
     return e["data"], list(e.get("failed") or [])
 
 
+def valuation_value_ok(field, x, yield_cap=None) -> bool:
+    """估值欄位是否為有效值（取數層與雷達共用同一套判斷，UI5 第 4 輪審查）：
+    非數字、NaN、無限大都不算；本益比、淨值比要 > 0（0 或負＝無資料）；殖利率要 >= 0（0＝未配息）。
+    yield_cap：給了就把超過上限的殖利率（待核對的異常值）也當成不能用。"""
+    if isinstance(x, bool):
+        return False
+    try:
+        x = float(x) if x not in (None, "", "-") else None
+    except Exception:
+        return False
+    if x is None or not math.isfinite(x):
+        return False
+    if field == "yield_pct":
+        return x >= 0 and (yield_cap is None or x <= yield_cap)
+    return x > 0
+
+
 def _valuation_has_values(rows) -> bool:
-    """這批估值裡至少一檔有有效的本益比、淨值比（>0）或殖利率（含 0＝未配息）。"""
-    for v in (rows or {}).values():
-        v = v or {}
-        if any(isinstance(v.get(f), (int, float)) and v.get(f) > 0 for f in ("pe", "pb")) or \
-                isinstance(v.get("yield_pct"), (int, float)):
-            return True
-    return False
+    """這批估值可以用：至少一檔有有效的本益比（判斷見 valuation_value_ok）。
+    只有淨值比、或本益比整欄空，都算這批抓壞了——掃描計分會把本益比空當成近四季虧損，
+    不能讓整個市場因為一次抓壞而被當成虧損（UI5 第 4 輪 Claude 複審）。
+    殖利率整欄空不在這裡判失敗（避免單一欄位格式變動就讓整個市場停用估值），由雷達逐欄位標示缺漏。"""
+    return any(valuation_value_ok("pe", (v or {}).get("pe")) for v in (rows or {}).values())
 
 
 def _valuation_entry() -> Dict:
@@ -914,12 +929,12 @@ def _valuation_entry() -> Dict:
     # 快取 1 小時。單一市場失敗時，那個市場沿用上次的值（本益比一天內變動小），2 分鐘後重試，不再把缺一邊的表快取 12 小時。
     old = (e or {}).get("data") or {}
     tw = _fetch_twse_valuation_web()
-    if not _valuation_has_values(tw):      # 網站版整批沒有任何有效估值（例如只有代號與日期）也改用 OpenAPI（UI5 第 3 輪審查）
+    if not _valuation_has_values(tw):      # 網站版本益比整欄沒有有效值（例如只有代號與日期）也改用 OpenAPI（UI5 第 3、4 輪審查）
         tw = _fetch_twse_valuation()
     tp = _fetch_tpex_valuation()
     merged, failed = {}, []
     for rows, srcs, name in ((tw, ("twse_web", "twse_openapi"), "上市"), (tp, ("tpex_openapi",), "上櫃")):
-        if _valuation_has_values(rows):     # 整批全空＝這個市場失敗：沿用上次的值、2 分鐘後重試，不快取 1 小時
+        if _valuation_has_values(rows):     # 本益比整欄空＝這個市場失敗：沿用上次的值、2 分鐘後重試，不快取 1 小時
             merged.update(rows)
         else:
             failed.append(name)

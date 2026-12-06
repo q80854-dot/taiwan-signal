@@ -1567,8 +1567,9 @@ def api_fundamentals_radar():
     if kind not in _RADAR_KINDS:
         return jsonify({"error": "kind 參數不正確", "valid_kinds": sorted(_RADAR_KINDS)}), 400
     try:
-        from fundamentals import fetch_monthly_revenue_map, fetch_valuation_map
-        rev = fetch_monthly_revenue_map(); val = fetch_valuation_map()      # 各自有快取，這裡只拿到同一份物件
+        from fundamentals import fetch_monthly_revenue_map, fetch_valuation_map_status
+        rev = fetch_monthly_revenue_map()
+        val, vfail = fetch_valuation_map_status()     # 估值表與「這份表抓取時失敗的市場」出自同一個快取項目（UI5 第 4 輪審查）
     except Exception as e:
         logger.error(f"api_fundamentals_radar: {e}")
         return jsonify({"error": "基本面資料暫時無法取得", "load_failed": True, "rows": []}), 503
@@ -1587,7 +1588,9 @@ def api_fundamentals_radar():
             return jsonify(out)
         out, code = _radar_compute(kind, rev, val)
         if code == 200:
-            if not out.get("valuation_missing"):     # 估值（任一市場）整批讀不到的結果不快取，下一個請求就重抓
+            # 這次抓取失敗、沿用較早估值的市場：照常顯示，但標出來，結果也不快取（底層 2 分鐘後重試）
+            out["valuation_stale_markets"] = [mk for mk, nm in (("TSE", "上市"), ("OTC", "上櫃")) if nm in (vfail or [])]
+            if not out.get("valuation_missing") and not out["valuation_stale_markets"]:     # 估值缺漏或沿用舊值的結果不快取，下一個請求就重抓
                 _RADAR_CACHE[kind] = (_t.time(), out, rev, val)
             else:
                 protect.skip_shared_cache()     # 保護層的共用快取（300 秒）也不留這份（UI5 合併審查 12/06）
@@ -1620,6 +1623,7 @@ def _radar_compute(kind, rev, val):
             except Exception: y = None
             try: pb = float(pb) if pb not in (None, "", "-") and float(pb) > 0 else None   # 12/06 UI5：股價淨值比（官方 BWIBBU／櫃買，0 或空＝無資料）
             except Exception: pb = None
+            pe, y, pb = (None if (x is not None and not _math.isfinite(x)) else x for x in (pe, y, pb))   # NaN／無限大當成沒資料，也不寫進 JSON（UI5 第 4 輪）
             # ★ LIVE13：殖利率異常（>15%）隔離——不得當作高殖利率條件（顯示仍保留原值並標示待核對）
             y_anom = (y is not None and y > YIELD_ANOMALY_PCT)
             y_ok = (y if (y is not None and not y_anom) else None)
@@ -1645,8 +1649,13 @@ def _radar_compute(kind, rev, val):
                  "valuation_dates": _valuation_dates(val), "valuation_missing_markets": _valuation_missing_markets(val)}
         # 上市或上櫃其中一個市場整批沒有估值（例如冷啟動時證交所抓不到）也算缺漏：估值條件顯示「—」，
         # 不把只剩一個市場的名單當成完整結果（UI5 合併審查 12/06，Claude 複審）
-        if kind == "value":    # 低估值榜要同一檔同時有本益比和殖利率才能判斷（UI5 第 3 輪審查）
-            _resp["valuation_missing_markets"] = _valuation_missing_markets(val, need=("pe", "yield_pct"))
+        if kind == "value":    # 低估值榜要同一檔同時有本益比和殖利率才能判斷（UI5 第 3 輪審查）；殖利率超過異常上限的不算（第 4 輪）
+            _resp["valuation_missing_markets"] = _valuation_missing_markets(val, need=("pe", "yield_pct"), yield_cap=YIELD_ANOMALY_PCT)
+        elif kind == "all":    # 新版雷達各條件要的欄位不同：逐欄位列出整批沒有有效值的市場，前端依條件判斷（UI5 第 4 輪審查）
+            _resp["valuation_missing_fields"] = {f: _valuation_missing_markets(val, need=(f,), yield_cap=YIELD_ANOMALY_PCT)
+                                                 for f in ("pe", "yield_pct", "pb")}
+            _resp["valuation_missing_markets"] = sorted(set(_resp["valuation_missing_fields"]["pe"])
+                                                        | set(_resp["valuation_missing_fields"]["yield_pct"]))
         _resp["valuation_missing"] = bool(_resp["valuation_missing_markets"])
         if not rows:   # 12/06 fetch5：空結果標示原因（月營收讀不到時上層已回 503，這裡只剩估值缺漏或真的沒有符合）
             _resp["empty"] = True
@@ -1655,17 +1664,14 @@ def _radar_compute(kind, rev, val):
     except Exception as e:
         logger.error(f"api_fundamentals_radar: {e}"); return {"error": "基本面資料暫時無法取得", "load_failed": True}, 500
 
-def _valuation_missing_markets(val, need=None):
+def _valuation_missing_markets(val, need=None, yield_cap=None):
     """估值表裡整批沒有資料的市場（TSE／OTC）。本益比、殖利率、淨值比都沒有有效值的列不算有資料（UI5 第 2 輪審查 12/06）。
-    need：這個榜必須「同一列」同時具備的欄位（低估值榜要本益比和殖利率），沒給就是任一欄有效即可（UI5 第 3 輪審查）。"""
+    need：這個榜必須「同一列」同時具備的欄位（低估值榜要本益比和殖利率），沒給就是任一欄有效即可（UI5 第 3 輪審查）。
+    有效值判斷與取數層共用 fundamentals.valuation_value_ok（UI5 第 4 輪審查）。"""
+    from fundamentals import valuation_value_ok
+
     def _ok(v, f):
-        x = (v or {}).get(f)
-        try:
-            x = float(x) if x not in (None, "", "-") else None
-        except Exception:
-            return False
-        # 本益比、淨值比 0 或空＝無資料（與列資料的判斷一致）；殖利率 0＝未配息，是有效值
-        return x is not None and (x >= 0 if f == "yield_pct" else x > 0)
+        return valuation_value_ok(f, (v or {}).get(f), yield_cap=yield_cap)
     have = {(v or {}).get("source") for v in (val or {}).values()
             if (all(_ok(v, f) for f in need) if need else any(_ok(v, f) for f in ("pe", "yield_pct", "pb")))}
     return [mk for mk, srcs in (("TSE", ("twse_web", "twse_openapi")), ("OTC", ("tpex_openapi",)))

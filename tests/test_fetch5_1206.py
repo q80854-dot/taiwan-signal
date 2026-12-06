@@ -781,6 +781,7 @@ def test_radar_bad_kind_400_and_empty_marked(monkeypatch):
     import fundamentals as fd
     monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: {})
     monkeypatch.setattr(fd, "fetch_valuation_map", lambda: {})
+    monkeypatch.setattr(fd, "fetch_valuation_map_status", lambda: ({}, []))
     monkeypatch.setattr(store, "get_recent_signals", lambda limit=60, days_back=7: [])
     c = app_module.app.test_client()
     assert c.get("/api/fundamentals_radar?kind=bogus").status_code == 400

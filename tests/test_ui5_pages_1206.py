@@ -135,6 +135,7 @@ def test_radar_returns_pb_and_valuation_dates(monkeypatch):
            "6488": {"pe": 15.0, "pb": "0", "yield_pct": 3.0, "source": "tpex_openapi", "date": None}}
     monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: rev)
     monkeypatch.setattr(fd, "fetch_valuation_map", lambda: val)
+    monkeypatch.setattr(fd, "fetch_valuation_map_status", lambda: (val, []))
     monkeypatch.setattr(store, "get_recent_signals", lambda **k: [])
     with A.app.test_request_context("/api/fundamentals_radar?kind=all"):
         d = A.api_fundamentals_radar().get_json()
@@ -150,8 +151,8 @@ def test_radar_kind_validation_cache_and_failures(monkeypatch):
     _reset_ui5_caches()
     rev = {"2330": {"name": "台積電", "sector_name": "半導體業", "period": "2026-11", "yoy_pct": 30.0, "cum_yoy_pct": 25.0,
                     "mom_pct": 2.0, "revenue": 3000000, "revenue_ly": 2300000}}
-    val = {"9999": {"pe": 10.0, "source": "twse_web", "date": "2026-12-04"},
-           "9998": {"pe": 12.0, "source": "tpex_openapi", "date": "2026-12-04"}}
+    val = {"9999": {"pe": 10.0, "yield_pct": 3.0, "source": "twse_web", "date": "2026-12-04"},
+           "9998": {"pe": 12.0, "yield_pct": 2.0, "source": "tpex_openapi", "date": "2026-12-04"}}
     n = {"sig": 0}
 
     def sigs(**k):
@@ -159,6 +160,7 @@ def test_radar_kind_validation_cache_and_failures(monkeypatch):
         return []
     monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: rev)
     monkeypatch.setattr(fd, "fetch_valuation_map", lambda: val)
+    monkeypatch.setattr(fd, "fetch_valuation_map_status", lambda: (val, []))
     monkeypatch.setattr(store, "get_recent_signals", sigs)
 
     def call(q):
@@ -176,6 +178,7 @@ def test_radar_kind_validation_cache_and_failures(monkeypatch):
     assert n["sig"] == 2
     empty = {}
     monkeypatch.setattr(fd, "fetch_valuation_map", lambda: empty)              # 估值整批讀不到：照實標示、不快取
+    monkeypatch.setattr(fd, "fetch_valuation_map_status", lambda: (empty, []))
     d, c = call("/api/fundamentals_radar?kind=all"); call("/api/fundamentals_radar?kind=all")
     assert c == 200 and d["valuation_missing"] is True and n["sig"] == 4
     monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: {})
@@ -357,6 +360,9 @@ const { chromium } = require('playwright');
     _x6.kmine = true; _x6.k6.wl = ['2330']; k6Draw(); o.dmMineOut = document.getElementById('k6-body').textContent;
     _x6.k6.wl = ['2454']; k6Draw(); o.dmMineIn = document.getElementById('k6-body').textContent; _x6.kmine = false; _x6.k6.wl = [];
     _x6.kmk = 'OTC'; k6Draw(); o.dmOtc = document.getElementById('k6-body').textContent; _x6.kmk = 'ALL';
+    _x6.k6.ir.dealer_sell = [{ code: '1101', name: '台泥', sector: '水泥工業', dealer: -500, foreign: 0, trust: 0, total: -500, close: 40, change_pct: 1 }];
+    k6Draw(); o.dmPartial = document.getElementById('k6-body').textContent;                         // 第 4 輪：有名單但部分缺明細
+    _x6.ksec = '水泥工業'; k6Draw(); o.dmPartialOut = document.getElementById('k6-body').textContent; _x6.ksec = '';
     _x6.k6.ir = _ir0; _x6.k = 'db';
     // 舊版雷達：快速切換頁籤時，較晚回來的舊請求不得改寫說明與表格
     if (document.getElementById('radar-tbody') && document.getElementById('radar-desc')) {
@@ -371,6 +377,7 @@ const { chromium } = require('playwright');
     }
     // 排行榜：法人資料讀取失敗且沒有舊資料 → 不說成「沒有符合條件」
     _x6.fl['/api/market/inst-rank'] = { at: Date.now(), cachedAt: null }; _x6.k6.ir = null; k6Draw(); o.k6fail = document.getElementById('k6-body').innerHTML;
+    { const _k0 = _x6.k, _m0 = _x6.kmk; _x6.k = 'ds'; _x6.kmk = 'OTC'; k6Draw(); o.k6failOtc = document.getElementById('k6-body').textContent; _x6.k = _k0; _x6.kmk = _m0; }   // 第 4 輪：上櫃限制先於讀取失敗
     delete _x6.fl['/api/market/inst-rank'];
     // 基本面雷達：讀取失敗
     _x7.f = []; _x7.fErr = true; _x7.fvd = null; f7Draw(); o.f7 = document.getElementById('f7-body').innerHTML; o.f7pr = document.getElementById('f7-pr').textContent + document.getElementById('f7-rules').textContent;
@@ -380,6 +387,12 @@ const { chromium } = require('playwright');
     await f7Load(); o.f7vmT = _x6.t['/api/fundamentals_radar?kind=all'];
     _x7.f = [{ code: '2330', name: '台積電', sector: '半導體業', period: '2026-11', revenue_yi: 3000, yoy: 30, mom: 2, cum_yoy: 25, pe: 20, pb: 5.2, yield: 1.8, score: 80 }]; _x7.fErr = false;
     _x7.fvm = true; _x7.fp = 'value'; f7Draw(); o.f7vm = document.getElementById('f7-pr').textContent + document.getElementById('f7-body').textContent; _x7.fvm = false; _x7.fp = 'all';
+    // 第 4 輪：逐欄位缺漏——上市只有淨值比（沒有殖利率），高殖利率顯示「—」、低估值照常計數
+    _x7.f = [{ code: '2330', name: '台積電', sector: '半導體業', period: '2026-11', revenue_yi: 3000, yoy: 30, mom: 2, cum_yoy: 25, pe: 12, pb: 2, yield: null, score: 80 }];
+    _x7.fvm = true; _x7.fvmk = ['TSE']; _x7.fvf = { pe: [], yield_pct: ['TSE'], pb: [] }; _x7.fvs = ['OTC'];
+    _x7.fp = 'yield'; f7Draw(); o.f7fy = document.getElementById('f7-pr').textContent + '|' + document.getElementById('f7-rules').textContent + '|' + document.getElementById('f7-body').textContent;
+    _x7.fp = 'value'; f7Draw(); o.f7fv = document.getElementById('f7-rules').textContent + '|' + document.getElementById('f7-body').textContent;
+    _x7.fvm = false; _x7.fvmk = []; _x7.fvf = null; _x7.fvs = []; _x7.fp = 'all';
     // 每日報告：讀取失敗
     _x7.rep = { st: 0, rep: null }; _x7.rl = {}; r7Draw(); o.r7 = document.getElementById('r7-body').textContent;
     _x7.rep = { st: 200, rep: { ok: false, report: null, dates: [] } }; r7Draw(); o.r7none = document.getElementById('r7-body').textContent;
@@ -455,6 +468,8 @@ def test_pages_behaviour_in_browser(server):
     assert "自營商排行暫時沒有資料" not in o["dmOtherSec"] and "沒有符合條件" in o["dmOtherSec"]   # 缺的股票不在這個產業
     assert "自營商排行暫時沒有資料" in o["dmSameSec"]
     assert "自營商排行暫時沒有資料" not in o["dmMineOut"] and "自營商排行暫時沒有資料" in o["dmMineIn"]
+    assert "台泥" in o["dmPartial"] and "名單可能不完整" in o["dmPartial"], o["dmPartial"][:300]
+    assert "台泥" in o["dmPartialOut"] and "名單可能不完整" not in o["dmPartialOut"]               # 缺明細的股票不在篩選範圍內
     assert "只有上市資料" in o["dmOtc"] and "自營商排行暫時沒有資料" not in o["dmOtc"]      # 上櫃說明優先
     assert o.get("raceRan") and "單月年增 ≥ 20%" in o["raceDesc"] and "上市估值暫時讀不到" not in o["raceDesc"], o.get("raceDesc")
     assert "環球晶" not in o["raceBody"]                                                 # 舊請求不蓋掉目前頁籤的表格
@@ -467,8 +482,14 @@ def test_pages_behaviour_in_browser(server):
     assert "報告讀取失敗" in o["r7prot"]                                           # 正式環境經保護層改寫後只剩 code
     assert "報告讀取失敗" not in o["r7login"] and "本機" not in o["r7login"]        # 不對會員透露部署細節
     assert "其他日期的清單這次讀不到" in o["r7dfail"]
+    assert "只有上市資料" in o["k6failOtc"] and "排行資料讀取失敗" not in o["k6failOtc"] and "部分資料這次讀取失敗" in o["k6failOtc"], o["k6failOtc"]
     assert o["f7vmT"] == 0                                                         # 估值缺漏的結果不在瀏覽器快取
     assert "估值資料暫時讀不到" in o["f7vm"] and "低估值本益比 ≤ 15、營收成長— 檔" in o["f7vm"], o["f7vm"][:300]
+    fy_pr, fy_rules, fy_body = o["f7fy"].split("|", 2)
+    assert "高殖利率殖利率 ≥ 4%、營收成長— 檔" in fy_pr and "低估值本益比 ≤ 15、營收成長1 檔" in fy_pr, fy_pr      # 逐欄位判斷
+    assert "符合 — 檔" in fy_rules and "上市估值暫時讀不到，名單只含上櫃公司" in fy_rules, fy_rules
+    assert "上櫃估值這次沒更新，沿用較早的資料" in fy_rules and "估值資料暫時讀不到" in fy_body and "不代表沒有符合條件" in fy_body
+    assert "符合 1 檔" in o["f7fv"] and "估值暫時讀不到" not in o["f7fv"], o["f7fv"][:300]                          # 低估值只要本益比，上市有
     assert o["portStats"][1].endswith("—") and o["portStats"][2].endswith("—") and o["portStats"][3].endswith("—"), o["portStats"]
     assert o["lbRow"][2] == "—" and o["lbRow"][4] == "—" and o["lbRow"][5] == "—" and o["lbRow"][6] == "—", o["lbRow"]
     assert "以 0 計入平均" in o["fullTxt"]                                  # 舊版結果（沒有 metrics_basis）註明舊口徑
@@ -521,6 +542,7 @@ def test_radar_one_market_valuation_missing_marked_and_not_cached(monkeypatch):
     only_otc = {"6488": {"pe": 10.0, "yield_pct": 3.0, "source": "tpex_openapi", "date": "2026-12-04"}}   # 證交所整批抓不到
     monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: rev)
     monkeypatch.setattr(fd, "fetch_valuation_map", lambda: only_otc)
+    monkeypatch.setattr(fd, "fetch_valuation_map_status", lambda: (only_otc, []))
     from state_store import store as _st
     monkeypatch.setattr(_st, "get_recent_signals", lambda limit=60, days_back=7: [])
     c = A.app.test_client()
@@ -600,6 +622,7 @@ def test_radar_value_rows_all_blank_count_as_missing_and_empty_reason(monkeypatc
            "6488": {"pe": 30.0, "yield_pct": 1.0, "pb": 2.0, "source": "tpex_openapi", "date": "2026-12-04"}}
     monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: rev)
     monkeypatch.setattr(fd, "fetch_valuation_map", lambda: val)
+    monkeypatch.setattr(fd, "fetch_valuation_map_status", lambda: (val, []))
     from state_store import store as _st
     monkeypatch.setattr(_st, "get_recent_signals", lambda limit=60, days_back=7: [])
     c = A.app.test_client()
@@ -668,6 +691,7 @@ def test_radar_value_pb_only_market_reports_no_valuation_data(monkeypatch):
            "6488": {"pe": 30.0, "yield_pct": 1.0, "pb": 2.0, "source": "tpex_openapi", "date": "2026-12-04"}}
     monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: rev)
     monkeypatch.setattr(fd, "fetch_valuation_map", lambda: val)
+    monkeypatch.setattr(fd, "fetch_valuation_map_status", lambda: (val, []))
     from state_store import store as _st
     monkeypatch.setattr(_st, "get_recent_signals", lambda limit=60, days_back=7: [])
     j = A.app.test_client().get("/api/fundamentals_radar?kind=value").get_json()
@@ -676,11 +700,153 @@ def test_radar_value_pb_only_market_reports_no_valuation_data(monkeypatch):
 
 def test_valuation_fetch_all_blank_web_falls_back_and_marks_failed(monkeypatch):
     import fundamentals as fd
-    fd._cache.pop("valuation_map", None)
+    monkeypatch.delitem(fd._cache, "valuation_map", raising=False)          # 測試結束（含失敗）自動還原
     monkeypatch.setattr(fd, "_fetch_twse_valuation_web", lambda: {"1101": {"pe": None, "yield_pct": None, "pb": None, "source": "twse_web"}})
     called = []
     monkeypatch.setattr(fd, "_fetch_twse_valuation", lambda: called.append(1) or {})
     monkeypatch.setattr(fd, "_fetch_tpex_valuation", lambda: {"6488": {"pe": 30.0, "yield_pct": 1.0, "pb": 2.0, "source": "tpex_openapi"}})
     data, failed = fd.fetch_valuation_map_status()
     assert called == [1] and failed == ["上市"] and "1101" not in data                     # 全空批次改走 OpenAPI，仍空就算失敗（短 TTL 重試）
-    fd._cache.pop("valuation_map", None)
+
+
+# ---- UI5 第 4 輪（Codex＋Claude 複審）----
+
+def test_valuation_value_ok_shared_rule():
+    import fundamentals as fd
+    ok = fd.valuation_value_ok
+    assert ok("pe", 12.0) and ok("pe", "12.3") and ok("pb", 0.5) and ok("yield_pct", 0) and ok("yield_pct", 0.0)
+    assert not ok("pe", 0) and not ok("pe", -3) and not ok("pb", 0) and not ok("yield_pct", -1)
+    assert not ok("pe", float("nan")) and not ok("yield_pct", float("inf")) and not ok("pe", None) and not ok("pe", "-")
+    assert not ok("pe", True) and not ok("pe", "abc")
+    assert ok("yield_pct", 15.0, yield_cap=15) and not ok("yield_pct", 16.0, yield_cap=15)
+    blank = {"1": {"pe": None, "pb": None, "yield_pct": -1.0}, "2": {"pe": float("nan"), "yield_pct": None}}
+    assert not fd._valuation_has_values(blank)
+    assert not fd._valuation_has_values({"1": {"pe": None, "yield_pct": None, "pb": 6.1}})      # 只有淨值比
+    assert not fd._valuation_has_values({"1": {"pe": 0, "yield_pct": 3.0, "pb": 6.1}})          # 本益比整欄無效
+    assert fd._valuation_has_values({"1": {"pe": 12.0, "yield_pct": None}})                       # 殖利率整欄空由雷達逐欄位標示
+
+
+def test_valuation_web_pb_only_uses_openapi(monkeypatch):
+    import fundamentals as fd
+    monkeypatch.delitem(fd._cache, "valuation_map", raising=False)
+    monkeypatch.setattr(fd, "_fetch_twse_valuation_web", lambda: {"2330": {"pe": None, "yield_pct": None, "pb": 6.1, "source": "twse_web"}})
+    monkeypatch.setattr(fd, "_fetch_twse_valuation", lambda: {"2330": {"pe": 20.0, "yield_pct": 1.8, "pb": 6.0, "source": "twse_openapi"}})
+    monkeypatch.setattr(fd, "_fetch_tpex_valuation", lambda: {"6488": {"pe": 30.0, "yield_pct": 1.0, "pb": 2.0, "source": "tpex_openapi"}})
+    data, failed = fd.fetch_valuation_map_status()
+    assert failed == [] and data["2330"]["pe"] == 20.0 and data["2330"]["source"] == "twse_openapi"   # 不把上市整批當成虧損
+
+
+def test_valuation_failed_market_keeps_old_then_adopts_new(monkeypatch):
+    import fundamentals as fd
+    import time as _t
+    monkeypatch.delitem(fd._cache, "valuation_map", raising=False)
+    tw = {"v": {"2330": {"pe": 20.0, "yield_pct": 1.8, "pb": 6.0, "source": "twse_web"}}}
+    monkeypatch.setattr(fd, "_fetch_twse_valuation_web", lambda: tw["v"])
+    monkeypatch.setattr(fd, "_fetch_twse_valuation", lambda: {})
+    monkeypatch.setattr(fd, "_fetch_tpex_valuation", lambda: {"6488": {"pe": 30.0, "yield_pct": 1.0, "pb": 2.0, "source": "tpex_openapi"}})
+    data, failed = fd.fetch_valuation_map_status()
+    assert failed == [] and data["2330"]["pe"] == 20.0
+    fd._cache["valuation_map"]["ts"] = 0                                        # 讓快取過期
+    tw["v"] = {"2330": {"pe": None, "yield_pct": None, "pb": None, "source": "twse_web"}}
+    data, failed = fd.fetch_valuation_map_status()
+    ent = fd._cache["valuation_map"]
+    ttl = fd._TTL_OVERRIDE.get("valuation_map", fd._CACHE_TTL_SEC)
+    assert failed == ["上市"] and data["2330"]["pe"] == 20.0                     # 失敗：沿用上次的值
+    assert _t.time() - ent["ts"] > ttl - fd._PARTIAL_RETRY_SEC - 5             # 短 TTL：約 2 分鐘後就重試
+    ent["ts"] = 0
+    tw["v"] = {"2330": {"pe": 21.0, "yield_pct": 1.7, "pb": 6.2, "source": "twse_web"}}
+    data, failed = fd.fetch_valuation_map_status()
+    assert failed == [] and data["2330"]["pe"] == 21.0                          # 恢復後採用新資料
+
+
+def _radar_get(monkeypatch, rev, val, failed=(), kind="all", n=None):
+    import fundamentals as fd
+    from state_store import store as _st
+    monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: rev)
+    monkeypatch.setattr(fd, "fetch_valuation_map", lambda: val)
+    monkeypatch.setattr(fd, "fetch_valuation_map_status", lambda: (val, list(failed)))
+
+    def sigs(**k):
+        if n is not None:
+            n["sig"] += 1
+        return []
+    monkeypatch.setattr(_st, "get_recent_signals", sigs)
+    return A.app.test_client().get(f"/api/fundamentals_radar?kind={kind}")
+
+
+_REV1 = {"1101": {"name": "台泥", "sector_name": "水泥工業", "period": "2026-11", "yoy_pct": 30, "cum_yoy_pct": 20,
+                  "mom_pct": 2, "revenue": 500000, "revenue_ly": 300000}}
+
+
+def test_radar_all_reports_missing_fields_per_market(monkeypatch):
+    _reset_ui5_caches()
+    val = {"1101": {"pe": None, "yield_pct": None, "pb": 2.0, "source": "twse_web", "date": "2026-12-04"},
+           "6488": {"pe": 30.0, "yield_pct": 1.0, "pb": 2.0, "source": "tpex_openapi", "date": "2026-12-04"}}
+    n = {"sig": 0}
+    j = _radar_get(monkeypatch, _REV1, val, n=n).get_json()
+    assert j["valuation_missing_fields"] == {"pe": ["TSE"], "yield_pct": ["TSE"], "pb": []}
+    assert j["valuation_missing"] is True and j["valuation_missing_markets"] == ["TSE"]
+    _radar_get(monkeypatch, _REV1, val, n=n)
+    assert n["sig"] == 2 and "all" not in A._RADAR_CACHE                      # 缺欄位的結果不快取
+    val["1101"].update(pe=12.0)                                                # 上市有本益比、沒有殖利率
+    _reset_ui5_caches()
+    j = _radar_get(monkeypatch, _REV1, val).get_json()
+    assert j["valuation_missing_fields"]["pe"] == [] and j["valuation_missing_fields"]["yield_pct"] == ["TSE"]
+
+
+def test_radar_value_split_rows_and_anomaly_yield_count_as_missing(monkeypatch):
+    _reset_ui5_caches()
+    otc = {"6488": {"pe": 30.0, "yield_pct": 1.0, "pb": 2.0, "source": "tpex_openapi", "date": "2026-12-04"}}
+    split = dict(otc, **{"1": {"pe": 12.0, "yield_pct": None, "source": "twse_web"}, "2": {"pe": None, "yield_pct": 5.0, "source": "twse_web"}})
+    j = _radar_get(monkeypatch, _REV1, split, kind="value").get_json()
+    assert j["valuation_missing_markets"] == ["TSE"] and j["empty_reason"] == "no_valuation_data"   # 不同列的欄位不能湊在一起
+    _reset_ui5_caches()
+    anom = dict(otc, **{"1101": {"pe": 12.0, "yield_pct": 16.0, "pb": 1.0, "source": "twse_web", "date": "2026-12-04"}})
+    j = _radar_get(monkeypatch, _REV1, anom, kind="value").get_json()
+    assert j["valuation_missing_markets"] == ["TSE"] and j["empty_reason"] == "no_valuation_data"   # 唯一一筆殖利率是異常值
+
+
+def test_radar_nan_values_not_in_json(monkeypatch):
+    _reset_ui5_caches()
+    val = {"1101": {"pe": float("nan"), "yield_pct": float("inf"), "pb": 1.0, "source": "twse_web", "date": "2026-12-04"},
+           "6488": {"pe": 30.0, "yield_pct": 1.0, "pb": 2.0, "source": "tpex_openapi", "date": "2026-12-04"}}
+    r = _radar_get(monkeypatch, _REV1, val)
+    body = r.get_data(as_text=True)
+    assert r.status_code == 200 and "NaN" not in body and "Infinity" not in body
+    row = [x for x in r.get_json()["rows"] if x["code"] == "1101"][0]
+    assert row["pe"] is None and row["yield"] is None
+
+
+def test_radar_stale_market_marked_and_not_cached(monkeypatch):
+    _reset_ui5_caches()
+    val = {"1101": {"pe": 12.0, "yield_pct": 5.0, "pb": 1.0, "source": "twse_web", "date": "2026-12-03"},
+           "6488": {"pe": 30.0, "yield_pct": 1.0, "pb": 2.0, "source": "tpex_openapi", "date": "2026-12-04"}}
+    n = {"sig": 0}
+    r1 = _radar_get(monkeypatch, _REV1, val, failed=["上市"], n=n)
+    r2 = _radar_get(monkeypatch, _REV1, val, failed=["上市"], n=n)
+    j = r1.get_json()
+    assert r1.status_code == 200 and r2.status_code == 200 and j["valuation_stale_markets"] == ["TSE"]
+    assert j["valuation_missing"] is False and n["sig"] == 2 and r2.headers.get("X-Cache") != "HIT"   # 沿用舊值的結果不快取
+    _reset_ui5_caches()
+    _radar_get(monkeypatch, _REV1, val, n=n); r4 = _radar_get(monkeypatch, _REV1, val, n=n)
+    assert n["sig"] == 3 and r4.get_json()["valuation_stale_markets"] == []                    # 完整資料照常命中快取
+
+
+def test_inst_rank_meta_cases_recompute_or_hit(monkeypatch):
+    import data_fetcher, stock_universe
+    n = {"u": 0}
+
+    def uni():
+        n["u"] += 1
+        return [{"code": "2330", "name": "台積電", "close": 1000, "change_pct": 1.0, "quote_date": "2026-12-04"}]
+    data = {"2330": {"name": "台積電", "foreign_net": 1, "trust_net": 1, "total_net": 3, "dealer_net": 1}}
+    monkeypatch.setattr(stock_universe, "build_live_universe", uni)
+    c = A.app.test_client()
+    for meta, expect_hit in (({"date": None, "stale": False, "source": "twse_t86"}, False),
+                             ({"date": "2026-12-04", "stale": False, "source": None}, False),
+                             ({"date": "2026-12-04", "stale": False, "source": "twse_t86"}, True)):
+        _reset_ui5_caches(); n["u"] = 0
+        monkeypatch.setattr(data_fetcher, "fetch_institutional_flow_info", lambda m=meta: (data, m))
+        r1, r2 = c.get("/api/market/inst-rank"), c.get("/api/market/inst-rank")
+        assert r1.status_code == 200 and r2.status_code == 200, meta
+        assert n["u"] == (1 if expect_hit else 2), (meta, n)                    # 日期或來源不明：第二次重新計算
