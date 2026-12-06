@@ -1057,12 +1057,36 @@ def public_heartbeat():
     body.pop("calendar_source", None)
     problems = body["problems"]
     # 2026-12-03 隱私稽核（使用者：系統有什麼問題只有站主看得到）：站外監測只需要 HTTP 狀態碼（200／503）；
-    # 細節（原因代碼、排程器分鐘數）只給站主，或帶 HEARTBEAT_TOKEN 的監測服務（?key=）。
-    _tok = os.environ.get("HEARTBEAT_TOKEN", "")
-    import hmac as _hm
-    if not (_viewer_is_owner() or (_tok and _hm.compare_digest(str(request.args.get("key", "")), _tok))):
+    # 細節（原因代碼、排程器分鐘數）只給站主，或帶 HEARTBEAT_TOKEN 的監測服務。
+    # ★ 2026-12-06 OD-1205-11（站主核准）：金鑰放在網址（?key=）會進存取紀錄。新增標頭 X-Heartbeat-Token（或
+    #   Authorization: Bearer）；既有 ?key= 繼續相容，站外監測不用立刻改。站主維運中心顯示最近一次用的是哪一種。
+    if not (_viewer_is_owner() or _heartbeat_token_ok()):
         body = {"ok": not problems}
     return jsonify(body), (503 if problems else 200)
+
+
+_HB_AUTH_LAST = {"via": None, "at": None}      # 最近一次帶正確金鑰的站外監測用哪種方式（header／query）；只在記憶體
+
+
+def _heartbeat_token_ok() -> bool:
+    """心跳金鑰檢查：標頭（新，建議）或網址參數 ?key=（舊，相容）。未設 HEARTBEAT_TOKEN＝一律不通過。"""
+    import hmac as _hm
+    tok = os.environ.get("HEARTBEAT_TOKEN", "")
+    if not tok:
+        return False
+    hdr = request.headers.get("X-Heartbeat-Token")
+    if hdr is None:
+        auth = request.headers.get("Authorization", "")
+        if auth[:7].lower() == "bearer ":
+            hdr = auth[7:].strip()
+    via = None
+    if hdr is not None and _hm.compare_digest(str(hdr).encode(), tok.encode()):
+        via = "header"
+    elif "key" in request.args and _hm.compare_digest(str(request.args.get("key", "")).encode(), tok.encode()):
+        via = "query"
+    if via:
+        _HB_AUTH_LAST.update(via=via, at=_time.time())
+    return via is not None
 
 
 @app.route("/manifest.webmanifest")
@@ -1195,6 +1219,8 @@ def _ops_context() -> dict:
         ctx["heartbeat"] = _heartbeat_snapshot()      # 內含 calendar_source：心跳判斷交易日時實際用的日曆
     except Exception as e:
         logger.warning(f"_ops_context heartbeat: {e}")       # 留 None → 卡片標「讀不到」
+    # OD-1205-11：站外監測帶金鑰的方式（只回方式與時間，不回金鑰）
+    ctx["hb_auth"] = {"token_set": bool(os.environ.get("HEARTBEAT_TOKEN")), **_HB_AUTH_LAST}
     return ctx
 
 

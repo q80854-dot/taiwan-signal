@@ -8,8 +8,13 @@
 - 防暴力破解：同一來源 15 分鐘內錯 5 次、或全站 15 分鐘內錯 30 次就暫時鎖住；每次錯誤另延遲 0.6 秒。
 - 密碼比對使用固定時間比較，避免從回應時間猜密碼。
 注意：限流記在各 worker 記憶體內（重啟會清空），所以請使用夠長的密碼，不要只靠限流。
+★ 2026-12-06 OD-1205-08（TS-005，站主核准）：登入改成「伺服器端可撤銷」的工作階段：
+- cookie 內容 v2.<session id（128-bit 隨機）>.<閒置到期>.<絕對到期>.<簽章>；伺服器資料庫記一列 admin_sess:<id 雜湊>（不存原始 id）。
+- 登出＝刪除該列，舊 cookie 立刻失效（即使被複製到別處也一樣）；站主工具「登出所有後台登入」＝更換撤銷世代，全部失效。
+- 改密碼仍會讓全部失效（簽章金鑰由密碼＋撤銷世代＋選用的 ADMIN_SESSION_SECRET 衍生）。絕對期限 12 小時（閒置 5 分鐘照舊）。
+- 資料庫讀不到撤銷狀態時一律當成未登入（fail-closed）。上線時舊格式 cookie 全部失效，站主需重新登入一次。
 """
-import os, time, hmac, hashlib, threading
+import os, time, hmac, hashlib, threading, secrets
 from functools import wraps
 from flask import request, jsonify
 
@@ -35,27 +40,153 @@ def configured():
     return len(_pw()) >= 8
 
 
-def _key():
-    return hashlib.sha256(("taiwan-signal-admin-v1|" + _pw()).encode()).digest()
+ABS_TTL = 12 * 3600       # 絕對期限：同一次登入最多 12 小時（期間有動作也一樣），之後要重新輸入密碼
+_EPOCH_KEY = "admin_session_epoch"
+_SESS_PREFIX = "admin_sess:"
+_CACHE_SECS = 5           # 撤銷狀態在本程序快取幾秒（部署重疊時另一個實例最多晚 5 秒看到撤銷；本程序的登出立即生效）
+_epoch_cache = {"v": None, "until": 0.0}
+_sess_ok = {}             # 雜湊後的 session id -> 快取到期時間（只快取「存在」）
 
 
-def _sign(exp):
-    return hmac.new(_key(), str(exp).encode(), hashlib.sha256).hexdigest()
+def _store():
+    from state_store import store
+    return store
+
+
+def _epoch(create=True):
+    """撤銷世代（資料庫 meta）。讀不到回 None（呼叫端 fail-closed）；尚未建立時建立一個隨機值。"""
+    now = time.time()
+    if _epoch_cache["v"] and _epoch_cache["until"] > now:
+        return _epoch_cache["v"]
+    st, v = _store().read_meta(_EPOCH_KEY)
+    if st == "error":
+        return None
+    if st == "missing" or not isinstance(v, str) or not v:
+        if not create:
+            return None
+        v = secrets.token_hex(16)
+        if not _store().set_meta(_EPOCH_KEY, v):
+            return None
+        st2, v2 = _store().read_meta(_EPOCH_KEY)      # 兩個實例同時建立時，以資料庫最後的值為準
+        if st2 != "ok" or not isinstance(v2, str) or not v2:
+            return None
+        v = v2
+    _epoch_cache.update(v=v, until=now + _CACHE_SECS)
+    return v
+
+
+def _key(epoch):
+    extra = os.environ.get("ADMIN_SESSION_SECRET", "")
+    return hashlib.sha256(("taiwan-signal-admin-v2|" + _pw() + "|" + extra + "|" + epoch).encode()).digest()
+
+
+def _sign(epoch, sid, exp, abs_exp):
+    return hmac.new(_key(epoch), f"v2|{sid}|{exp}|{abs_exp}".encode(), hashlib.sha256).hexdigest()
+
+
+def _sid_key(sid):
+    return _SESS_PREFIX + hashlib.sha256(sid.encode()).hexdigest()[:32]
+
+
+def _parse(tok):
+    """回傳 (sid, exp, abs_exp, sig)；格式不對回 None。"""
+    try:
+        v, sid, exp, abs_exp, sig = str(tok).split(".")
+        if v != "v2" or not sid or len(sid) > 64:
+            return None
+        return sid, int(exp), int(abs_exp), sig
+    except Exception:
+        return None
+
+
+def _make(epoch, sid, abs_exp):
+    exp = min(int(time.time()) + TTL, abs_exp)
+    return f"v2.{sid}.{exp}.{abs_exp}.{_sign(epoch, sid, exp, abs_exp)}"
 
 
 def issue():
-    exp = int(time.time()) + TTL
-    return f"{exp}.{_sign(exp)}"
+    """建立一個新的後台工作階段（資料庫記一列）並回傳 cookie 值；資料庫寫不進去回 None（不發 cookie）。"""
+    if not configured():
+        return None
+    ep = _epoch()
+    if not ep:
+        return None
+    sid = secrets.token_urlsafe(16)
+    abs_exp = int(time.time()) + ABS_TTL
+    if not _store().set_meta(_sid_key(sid), {"abs": abs_exp, "at": int(time.time())}):
+        return None
+    return _make(ep, sid, abs_exp)
+
+
+def _session_exists(sid):
+    k = _sid_key(sid)
+    now = time.time()
+    if _sess_ok.get(k, 0) > now:
+        return True
+    st, v = _store().read_meta(k)
+    if st != "ok":
+        return False                  # 不存在（已登出／撤銷）或讀取失敗：一律當成未登入
+    if len(_sess_ok) > 200:
+        for kk in [kk for kk, until in _sess_ok.items() if until <= now]:
+            _sess_ok.pop(kk, None)
+    _sess_ok[k] = now + _CACHE_SECS
+    return True
 
 
 def valid(tok):
-    if not configured() or not tok or "." not in tok:
+    if not configured() or not tok:
+        return False
+    p = _parse(tok)
+    if not p:
+        return False
+    sid, exp, abs_exp, sig = p
+    now = time.time()
+    if exp <= now or abs_exp <= now or exp > abs_exp:
         return False
     try:
-        exp, sig = tok.split(".", 1)
-        return int(exp) > time.time() and hmac.compare_digest(sig, _sign(exp))
+        ep = _epoch(create=False)
+        if not ep or not hmac.compare_digest(sig, _sign(ep, sid, exp, abs_exp)):
+            return False
+        return _session_exists(sid)
     except Exception:
         return False
+
+
+def refresh(tok):
+    """順延閒置期限（同一個 session id、絕對期限不變）。無效回 None。"""
+    if not valid(tok):
+        return None
+    sid, _exp, abs_exp, _sig = _parse(tok)
+    ep = _epoch(create=False)
+    return _make(ep, sid, abs_exp) if ep else None
+
+
+def revoke(tok):
+    """登出：刪除這個工作階段的伺服器端紀錄（簽章正確才刪，避免任意刪別人的列）。回傳是否成功。"""
+    p = _parse(tok or "")
+    if not p or not configured():
+        return False
+    sid, exp, abs_exp, sig = p
+    ep = _epoch(create=False)
+    if not ep or not hmac.compare_digest(sig, _sign(ep, sid, exp, abs_exp)):
+        return False
+    k = _sid_key(sid)
+    _sess_ok.pop(k, None)
+    return bool(_store().delete_meta(k))
+
+
+def revoke_all():
+    """站主工具：更換撤銷世代，所有後台登入（含目前這一個）立即失效。回傳是否成功。"""
+    v = secrets.token_hex(16)
+    ok = bool(_store().set_meta(_EPOCH_KEY, v))
+    _epoch_cache.update(v=None, until=0.0)
+    _sess_ok.clear()
+    if ok:
+        try:
+            _store().prune_meta_prefix(_SESS_PREFIX, 7)
+        except Exception:
+            pass
+    return ok
 
 
 def authed():
@@ -142,14 +273,21 @@ def login():
         return jsonify({"error": "密碼不正確"}), 401
     with _lock:
         _fails.pop(ip, None)
+    tok = issue()
+    if not tok:
+        return jsonify({"error": "後台登入暫時無法使用（資料庫無法寫入），請稍後再試"}), 503
+    try:
+        _store().prune_meta_prefix(_SESS_PREFIX, 7)        # 清掉一週前的舊工作階段紀錄（12 小時絕對期限早已過）
+    except Exception:
+        pass
     resp = jsonify({"ok": True})
-    _set(resp)
+    _set(resp, tok)
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
 
-def _set(resp):
-    resp.set_cookie(COOKIE, issue(), httponly=True, secure=_secure(), samesite="Strict", path="/")
+def _set(resp, tok):
+    resp.set_cookie(COOKIE, tok, httponly=True, secure=_secure(), samesite="Strict", path="/")
 
 
 def _deny():
@@ -171,8 +309,11 @@ def after(resp):
     try:
         if request.path.startswith(PROTECTED_PREFIXES) or request.path.startswith("/api/admin/"):
             resp.headers["Cache-Control"] = "no-store"
-            if REQUIRED and authed() and request.path != "/api/admin/logout":
-                _set(resp)
+            if REQUIRED and request.path not in ("/api/admin/logout", "/api/admin/login") \
+                    and COOKIE not in _cookies_set(resp):
+                nt = refresh(request.cookies.get(COOKIE, ""))
+                if nt:
+                    _set(resp, nt)
     except Exception:
         pass
     return resp
@@ -185,8 +326,21 @@ def ping():
     return jsonify({"ok": True, "ttl": TTL})
 
 
+def _cookies_set(resp):
+    """這個回應已經設定（或刪除）的 cookie 名稱（例如撤銷全部時已刪除後台 cookie，after 不能再順延發回去）。"""
+    out = set()
+    for h in resp.headers.getlist("Set-Cookie"):
+        out.add(h.split("=", 1)[0].strip())
+    return out
+
+
 def logout():
     resp = jsonify({"ok": True})
+    try:
+        if REQUIRED:
+            revoke(request.cookies.get(COOKIE, ""))     # 伺服器端刪除：舊 cookie 即使被複製也不能再用
+    except Exception:
+        pass
     resp.delete_cookie(COOKIE, path="/")
     return resp
 

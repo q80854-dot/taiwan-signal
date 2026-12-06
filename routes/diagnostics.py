@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402  由 app.py 後段匯入；app 已在 sys.modules（見 app.py 的 setdefault）
 from flask import jsonify, request
 
-__all__ = ['api_diagnostics_inst_raw', 'api_diag_finmind', 'api_diag_finmind_inst', 'diagnostics_universe_thresholds', 'diagnostics_fundamentals_extra', 'diagnostics_quality_and_news', 'diagnostics_pending_signals', 'diagnostics']
+__all__ = ['api_diagnostics_inst_raw', 'api_diag_finmind', 'api_diag_finmind_inst', 'diagnostics_universe_thresholds', 'diagnostics_fundamentals_extra', 'diagnostics_quality_and_news', 'diagnostics_pending_signals', 'diagnostics', 'diagnostics_proxy_headers']
 
 @_core.app.route("/api/diagnostics/inst_raw")
 @_core.members.owner_required
@@ -242,4 +242,45 @@ def diagnostics():
         "template_exists":  _core.os.path.exists(_core.os.path.join(_core.TEMPLATE_DIR, "dashboard.html")),
         "scheduler_running":_core.SCHEDULER_OK and _core.scheduler.running if _core.SCHEDULER_OK else False,
         "scheduled_jobs":  [j.id for j in _core.scheduler.get_jobs()] if _core.SCHEDULER_OK and _core.scheduler.running else [],
+    })
+
+
+@_core.app.route("/api/diagnostics/proxy_headers")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def diagnostics_proxy_headers():
+    """★ 12/05 稽核 SEC-02（2026-12-06）：站主專用、唯讀。顯示「這一次請求」到達應用程式時實際帶的代理相關標頭，
+    用來確認 Render（與前面若有的 Cloudflare）怎麼附加 X-Forwarded-For 等標頭，之後才能統一 client_ip() 的判斷。
+    本次只顯示、不改任何來源 IP 判斷。只回代理相關標頭的值；其餘標頭只列名稱。
+    Cookie、Authorization 與名稱含 token／key／secret／password／session／auth 的標頭一律只回「已遮蔽」，絕不回值。"""
+    proxy_names = ("X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host", "X-Forwarded-Port", "X-Real-IP",
+                   "Forwarded", "Via", "CF-Connecting-IP", "CF-IPCountry", "CF-Ray", "CF-Visitor", "True-Client-IP",
+                   "X-Request-Start", "Rndr-Id", "X-Render-Origin-Server", "X-Client-IP", "X-Cluster-Client-IP")
+    secretish = ("cookie", "authorization", "token", "key", "secret", "password", "session", "auth")
+
+    def _masked(name):
+        n = name.lower()
+        return any(s in n for s in secretish)
+    got = {}
+    for name in proxy_names:
+        v = request.headers.get(name)
+        if v is not None:
+            got[name] = "（已遮蔽）" if _masked(name) else v[:300]
+    xff = request.headers.get("X-Forwarded-For", "")
+    segs = [x.strip() for x in xff.split(",")] if xff else []
+    others = sorted({k for k, _ in request.headers.items()} - set(proxy_names), key=str.lower)
+    try:
+        picks = {"protect._ip（全域限流、封鎖）": _core.protect._ip(),
+                 "admin_auth._ip（後台密碼失敗鎖定）": _core.admin_auth._ip(),
+                 "app._client_ip": _core._client_ip()}
+    except Exception as e:
+        picks = {"error": type(e).__name__}
+    return jsonify({
+        "note": "唯讀診斷：只反映這一次請求。請用不同網路（手機行動網路、家用網路）各開一次比對；本端點不改任何判斷。",
+        "remote_addr": request.remote_addr,
+        "proxy_headers": got,
+        "xff_segments": segs[:20],
+        "xff_count": len(segs),
+        "current_choice": picks,
+        "other_header_names": [(k + "（值已遮蔽）") if _masked(k) else k for k in others][:60],
     })

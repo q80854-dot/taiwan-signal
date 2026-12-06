@@ -19,3 +19,43 @@ jobs:
           python-version-file: '.python-version'
       - run: pip install pip-audit==2.10.1
       - run: pip-audit -r requirements.txt --progress-spinner off
+
+  # ★ 12/05 稽核 SEC-10（2026-12-06）：程式碼靜態資安掃描（bandit）與祕密外洩掃描（gitleaks）。
+  # 先「只產報告、不擋合併」：工具本身以結束碼 0 結束，job 另設 continue-on-error；結果寫在該次執行的摘要（Summary）與日誌。
+  # 版本固定（bandit 套件版本、gitleaks 執行檔版本＋SHA-256 校驗）；只用 push／pull_request／排程觸發，不用 pull_request_target。
+  bandit:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version-file: '.python-version'
+      - run: pip install bandit==1.9.4
+      - name: bandit（只產報告）
+        run: |
+          bandit -r . -x ./tests,./docs,./research,./scripts -ll -f txt -o bandit-report.txt --exit-zero
+          { echo '## bandit（中、高風險；只產報告，不擋合併）'; echo '```'; tail -n 200 bandit-report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat bandit-report.txt
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      GITLEAKS_VERSION: "8.28.0"
+      GITLEAKS_SHA256: "a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0          # 掃完整歷史（已刪除但仍留在歷史裡的金鑰也要找到）
+      - name: 下載 gitleaks（固定版本＋校驗）
+        run: |
+          curl -sSfL -o gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tgz" | sha256sum -c -
+          tar xzf gitleaks.tgz gitleaks
+      - name: gitleaks（只產報告；--redact 不在日誌印出祕密本身）
+        run: |
+          ./gitleaks git . --redact --no-banner --exit-code 0 --report-format json --report-path gitleaks-report.json
+          n=$(python3 -c "import json;print(len(json.load(open('gitleaks-report.json'))))")
+          { echo "## gitleaks（只產報告，不擋合併）"; echo "疑似祕密：${n} 筆（內容已遮蔽；請到日誌看檔案與 commit）"; } >> "$GITHUB_STEP_SUMMARY"
+          python3 -c "import json;[print(f\"{x.get('RuleID')}  {x.get('File')}:{x.get('StartLine')}  commit {str(x.get('Commit'))[:12]}\") for x in json.load(open('gitleaks-report.json'))]"

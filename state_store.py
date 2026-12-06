@@ -206,8 +206,22 @@ def _env_int(name, default, lo, hi):
 
 PG_POOL_MAX = _env_int("PG_POOL_MAX", 5, 0, 40)    # 最多保留幾條閒置連線；0＝關閉連線池（回到每次新開）
 # 預設 5：正式資料庫方案 1GB，12/02～12/03 記憶體已用 60～92%，先保守，觀察後再調整。
+# ★ 12/05 稽核 F-02：PG_POOL_MAX 只限「閒置」連線，同時開啟的連線數原本沒有上限（尖峰時每個執行緒各開一條）。
+#   PG_MAX_OPEN＝本程序同時開啟（使用中＋閒置）的連線總數上限；滿了就等別的請求還回來，最多等 PG_OPEN_WAIT_S 秒，
+#   等不到就拋 OperationalError（與資料庫連不上相同，呼叫端既有的「讀不到」處理照常運作），不會無限排隊。
+#   預設 30：gunicorn 12 執行緒＋排程與掃描的工作執行緒；部署重疊時兩個實例共 60 條，低於 Render 1GB 方案的 100 條上限。0＝不設上限。
+PG_MAX_OPEN = _env_int("PG_MAX_OPEN", 30, 0, 200)
+PG_OPEN_WAIT_S = _env_int("PG_OPEN_WAIT_S", 15, 1, 120)
+# ★ 12/05 稽核 F-02：只對「本服務開的連線」設定（連線參數 options，不改資料庫全域設定、不設全域 statement_timeout）。
+#   lock_timeout：等鎖超過 5 秒就放棄（拋錯＝與讀寫失敗相同處理），避免一筆卡住的交易拖住後面所有請求；
+#   idle_in_transaction_session_timeout：交易開著卻 60 秒沒有動作（程式卡住或忘了結束）就由資料庫切斷，放掉它持有的鎖。
+#   0＝不設。啟動時的建表／加欄位（_init_db）維持原本「等到拿到鎖為止」的行為（見 _no_lock_timeout）。
+PG_LOCK_TIMEOUT_MS = _env_int("PG_LOCK_TIMEOUT_MS", 5000, 0, 600000)
+PG_IDLE_TX_TIMEOUT_MS = _env_int("PG_IDLE_TX_TIMEOUT_MS", 60000, 0, 3600000)
 _pool_lock = __import__("threading").Lock()
+_pool_cv = __import__("threading").Condition(_pool_lock)
 _idle = []                                          # [(連線, 放回時間)]，後進先出
+_open_n = 0                                         # 本程序目前開著的連線數（使用中＋閒置；F-02 上限用）
 _pool_pid = os.getpid()
 _inherited = []                                     # fork 後從父程序繼承的連線：留著不用也不關
 
@@ -215,10 +229,12 @@ _inherited = []                                     # fork 後從父程序繼承
 def _after_fork_in_child():
     # 子程序：換一把新鎖（父程序 fork 當下若有執行緒拿著鎖，子程序會永遠等不到），
     # 繼承來的連線移到 _inherited 保留參照——若被回收，psycopg2 會送出結束訊息，切斷父程序那一條。
-    global _pool_lock, _pool_pid
+    global _pool_lock, _pool_cv, _pool_pid, _open_n
     _pool_lock = __import__("threading").Lock()
+    _pool_cv = __import__("threading").Condition(_pool_lock)
     _inherited.extend(c for c, _ in _idle)
     _idle.clear()
+    _open_n = 0                                     # 繼承來的連線不算子程序的額度
     _pool_pid = os.getpid()
 
 
@@ -226,8 +242,71 @@ if hasattr(os, "register_at_fork"):
     os.register_at_fork(after_in_child=_after_fork_in_child)
 
 
+def _session_options(base: str = "") -> str:
+    """F-02：本服務連線的 Postgres 參數（libpq options）。保留連線字串裡原有的 options。"""
+    opts = [base.strip()] if (base or "").strip() else []
+    if PG_LOCK_TIMEOUT_MS:
+        opts.append(f"-c lock_timeout={int(PG_LOCK_TIMEOUT_MS)}")
+    if PG_IDLE_TX_TIMEOUT_MS:
+        opts.append(f"-c idle_in_transaction_session_timeout={int(PG_IDLE_TX_TIMEOUT_MS)}")
+    return " ".join(opts)
+
+
 def _new_pg_conn():
-    return psycopg2.connect(DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor, **_PG_CONNECT_KW)
+    kw = dict(_PG_CONNECT_KW)
+    try:
+        base = psycopg2.extensions.parse_dsn(DATABASE_URL).get("options", "")
+    except Exception:
+        base = ""
+    opts = _session_options(base)
+    if opts:
+        kw["options"] = opts
+    return psycopg2.connect(DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor, **kw)
+
+
+def _open_new():
+    """在總數上限內新開一條連線；上限已滿就等別人還回或關掉，逾時拋 OperationalError。"""
+    global _open_n
+    import time as _t
+    with _pool_cv:
+        if PG_MAX_OPEN:
+            deadline = _t.monotonic() + PG_OPEN_WAIT_S
+            while _open_n >= PG_MAX_OPEN and not _idle:
+                left = deadline - _t.monotonic()
+                if left <= 0:
+                    raise psycopg2.OperationalError(
+                        f"資料庫連線數已達上限 {PG_MAX_OPEN}，等候 {PG_OPEN_WAIT_S} 秒仍無空位")
+                _pool_cv.wait(left)
+            if _idle:
+                return None                         # 等待期間有人放回閒置連線：回頭去拿那一條
+        _open_n += 1
+    try:
+        return _new_pg_conn()
+    except BaseException:
+        with _pool_cv:
+            _open_n = max(0, _open_n - 1)
+            _pool_cv.notify()
+        raise
+
+
+def _discard(c):
+    """關掉一條本程序開的連線並釋出額度（每條連線只能經過這裡一次）。"""
+    global _open_n
+    _close_quiet(c)
+    with _pool_cv:
+        _open_n = max(0, _open_n - 1)
+        _pool_cv.notify()
+
+
+@contextmanager
+def _no_lock_timeout():
+    """啟動時的建表與加欄位：維持原本「等到拿到鎖為止」（部署重疊時舊實例可能正在寫入；逾時會讓新實例啟動失敗）。"""
+    prev = getattr(_STMT_TLS, "no_lock_timeout", False)
+    _STMT_TLS.no_lock_timeout = True
+    try:
+        yield
+    finally:
+        _STMT_TLS.no_lock_timeout = prev
 
 
 def _conn_alive(c) -> bool:
@@ -263,25 +342,28 @@ def statement_timeout(ms: int):
 
 
 def _checkout():
-    """從閒置池拿一條可用連線；沒有就新開。連不上資料庫時照舊拋出 OperationalError。"""
-    global _pool_pid
-    import time as _t
+    """從閒置池拿一條可用連線；沒有就新開（受 PG_MAX_OPEN 總數上限）。連不上資料庫時照舊拋出 OperationalError。"""
+    global _pool_pid, _open_n
     while True:
         with _pool_lock:
             if _pool_pid != os.getpid():            # 保險：沒經過 register_at_fork 的 fork
                 _inherited.extend(x for x, _ in _idle)
                 _idle.clear()
+                _open_n = 0
                 _pool_pid = os.getpid()
-            if not _idle:
-                break
-            c, at = _idle.pop()
+            c = _idle.pop()[0] if _idle else None
+        if c is None:
+            c = _open_new()
+            if c is None:
+                continue                            # 等待期間有閒置連線被放回，回頭取用
+            return c
         if c.closed:
+            _discard(c)
             continue
         if not _conn_alive(c):
-            _close_quiet(c)
+            _discard(c)
             continue
         return c
-    return _new_pg_conn()
 
 
 def _checkin(c, broken: bool):
@@ -289,11 +371,12 @@ def _checkin(c, broken: bool):
     ok = (not broken and not c.closed and
           c.info.transaction_status == psycopg2.extensions.TRANSACTION_STATUS_IDLE)
     if ok:
-        with _pool_lock:
+        with _pool_cv:
             if _pool_pid == os.getpid() and len(_idle) < PG_POOL_MAX:
                 _idle.append((c, _t.time()))
+                _pool_cv.notify()
                 return
-    _close_quiet(c)
+    _discard(c)
 
 
 class StateStore:
@@ -324,6 +407,8 @@ class StateStore:
             try:
                 if getattr(_STMT_TLS, "ms", None):
                     cur.execute(f"SET LOCAL statement_timeout = {int(_STMT_TLS.ms)}")
+                if getattr(_STMT_TLS, "no_lock_timeout", False) and PG_LOCK_TIMEOUT_MS:
+                    cur.execute("SET LOCAL lock_timeout = 0")       # F-02：只有啟動建表／加欄位用（見 _no_lock_timeout）
                 yield _CursorShim(cur, True)
                 raw_conn.commit()
             except BaseException as e:
@@ -351,6 +436,10 @@ class StateStore:
                 raw_conn.close()
 
     def _init_db(self):
+        with _no_lock_timeout():                    # F-02：啟動建表／加欄位維持原本的等鎖行為
+            self._init_db_inner()
+
+    def _init_db_inner(self):
         if USE_PG:
             ddl = """
                 CREATE TABLE IF NOT EXISTS ohlcv_bars (

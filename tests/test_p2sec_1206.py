@@ -1,0 +1,428 @@
+"""2026-12-06 p2sec 工作線（12/05 稽核 P2，不需核准；OD 項站主 12/06 已同意）：
+SEC-03② 會員 GET 白名單、SEC-04 明確標記才快取＋兩會員交叉、SEC-02 站主唯讀代理標頭診斷、SEC-08 AI 輸出淨化、
+SEC-12 隱私說明、SEC-10 CI 資安掃描、OD-1205-11 heartbeat 標頭、OD-1205-08 後台工作階段撤銷。
+只用合成身分，不讀出、不輸出任何真實會員或站主資料。
+"""
+import json
+import os
+import re
+import time
+import uuid
+
+import pytest
+
+import app as A
+import members
+import protect
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+POLICY = os.path.join(ROOT, "tests", "data", "route_policy_1206.json")
+H = {"X-TS": "1", "Origin": "http://localhost"}
+
+
+@pytest.fixture()
+def cl(monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "cid.apps.googleusercontent.com")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "secret-for-test")
+    monkeypatch.setenv("OWNER_EMAILS", "boss@example.com")
+    monkeypatch.setenv("REQUIRE_LOGIN", "1")
+    monkeypatch.setitem(members._ready, "ok", False)
+    monkeypatch.setitem(A.app.config, "TESTING", True)
+    A._RATE.clear()
+    monkeypatch.setattr(protect, "RATE_LIMIT", 10 ** 6)
+    monkeypatch.setattr(protect, "HEAVY_LIMIT", 10 ** 6)
+    monkeypatch.setattr(protect, "BAN_DENIES", 10 ** 6)
+    protect.clear_cache()
+    yield A.app.test_client()
+    protect.clear_cache()
+
+
+def _as(c, sub, email):
+    members.upsert_member(sub, email, "測試者")
+    c.set_cookie(members.COOKIE, members.sign({"sub": sub, "exp": int(time.time()) + 3600}))
+
+
+def _owner(c):
+    _as(c, "boss-p2sec", "boss@example.com")
+
+
+def _member(c, tag):
+    _as(c, "m-p2sec-" + tag, "m-p2sec-" + tag + "@example.com")
+
+
+def _get_rules():
+    return {r.rule for r in A.app.url_map.iter_rules() if "GET" in (r.methods or ())}
+
+
+# ═══════════════ SEC-03② 會員 GET 白名單 ═══════════════
+def test_member_get_allowlist_matches_reviewed_policy_table():
+    with open(POLICY, encoding="utf-8") as f:
+        pol = json.load(f)
+    want = {k.split(" ", 1)[1] for k, v in pol.items()
+            if k.startswith("GET /api/") and v in ("member", "public")}
+    assert set(protect.MEMBER_GET_RULES) == want, (
+        sorted(set(protect.MEMBER_GET_RULES) ^ want), "白名單必須與人工審過的政策表一致")
+    assert protect.MEMBER_GET_RULES <= _get_rules(), "白名單裡有不存在的路由（打錯字會讓功能被擋）"
+
+
+def test_unlisted_get_is_owner_only_even_if_member_layer_lets_it_through(monkeypatch):
+    """模擬會員模組的黑名單漏列：只要不在白名單，非站主一律 403；站主照常放行。"""
+    monkeypatch.setattr(members, "viewer_is_owner", lambda: False)
+    for path in ("/api/admin/jobs", "/api/settings", "/api/diagnostics", "/api/backtest/config"):
+        with A.app.test_request_context(path, method="GET"):
+            A.app.url_map.bind("localhost")
+            from flask import request
+            request.url_rule = A.app.url_map.bind("localhost").match(path, return_rule=True)[0]
+            r = protect.member_get_guard()
+            assert r is not None and r.status_code == 403, path
+        with A.app.test_request_context(path, method="HEAD"):
+            from flask import request
+            request.url_rule = A.app.url_map.bind("localhost").match(path, method="HEAD", return_rule=True)[0]
+            assert protect.member_get_guard().status_code == 403, path
+    monkeypatch.setattr(members, "viewer_is_owner", lambda: True)
+    with A.app.test_request_context("/api/admin/jobs"):
+        from flask import request
+        request.url_rule = A.app.url_map.bind("localhost").match("/api/admin/jobs", return_rule=True)[0]
+        assert protect.member_get_guard() is None
+
+
+def test_allowlist_guard_fail_closed_and_passes_whitelist(monkeypatch):
+    def boom():
+        raise RuntimeError("x")
+    monkeypatch.setattr(members, "viewer_is_owner", boom)
+    from flask import request
+    with A.app.test_request_context("/api/admin/jobs"):
+        request.url_rule = A.app.url_map.bind("localhost").match("/api/admin/jobs", return_rule=True)[0]
+        assert protect.member_get_guard().status_code == 403          # 判斷失敗＝當成非站主
+    with A.app.test_request_context("/api/quote/2330"):
+        request.url_rule = A.app.url_map.bind("localhost").match("/api/quote/2330", return_rule=True)[0]
+        assert protect.member_get_guard() is None                     # 白名單（帶參數的規則）放行
+    with A.app.test_request_context("/api/admin/jobs", method="POST"):
+        assert protect.member_get_guard() is None                     # 只管 GET／HEAD（寫入另有站主檢查）
+    with A.app.test_request_context("/api/no-such-route"):
+        assert protect.member_get_guard() is None                     # 不存在的網址交給 404
+
+
+def test_member_gets_403_and_owner_passes_end_to_end(cl):
+    _member(cl, "a")
+    assert cl.get("/api/admin/jobs").status_code == 403
+    assert cl.get("/api/diagnostics/proxy_headers").status_code == 403
+    cl.delete_cookie(members.COOKIE)
+    assert cl.get("/api/admin/jobs").status_code == 401                 # 未登入照舊先 401（登入牆在前）
+
+
+def test_prod_login_wall_off_visitors_blocked_by_allowlist(cl, monkeypatch):
+    """正式環境 REQUIRE_LOGIN=0（登入牆被誤關、且沒設 OWNER_FAIL_OPEN）時，訪客不是站主；
+    原本只靠會員模組的黑名單，白名單層讓站主 GET 一律 403，白名單內的會員路由照常可用。"""
+    monkeypatch.setenv("REQUIRE_LOGIN", "0")
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.delenv("OWNER_FAIL_OPEN", raising=False)
+    cl.delete_cookie(members.COOKIE)
+    pol = json.load(open(POLICY, encoding="utf-8"))
+    owner_gets = sorted(k.split(" ", 1)[1] for k, v in pol.items()
+                        if k.startswith("GET /api/") and v == "owner" and "<" not in k)
+    assert len(owner_gets) > 40
+    got = {p: cl.get(p).status_code for p in owner_gets}
+    leaked = {p: c for p, c in got.items() if c not in (401, 403)}
+    assert not leaked, f"登入牆關閉時，訪客拿得到站主 GET：{leaked}"
+    blocked = [p for p in ("/api/public/pulse", "/api/quote_status") if cl.get(p).status_code == 403]
+    assert not blocked, blocked
+
+
+# ═══════════════ SEC-04 明確標記才快取 ═══════════════
+_PERSONAL = ("/api/my/", "/api/me", "/api/news/watch", "/api/events", "/api/watchlist", "/api/admin/")
+
+
+def test_cache_table_only_lists_real_get_routes_and_no_personal_ones():
+    rules = _get_rules()
+    bad = [k for k in protect._CACHE_TTL if k not in rules]
+    assert not bad, f"快取表有不存在的路由：{bad}"
+    leak = [k for k, v in protect._CACHE_TTL.items() if v and k.startswith(_PERSONAL)]
+    assert not leak, f"個人或站主管理端點不得共用快取：{leak}"
+
+
+def test_cache_requires_explicit_rule_not_prefix():
+    assert protect._ttl("/api/market") == 20
+    assert protect._ttl("/api/market/inst-rank") == 20                 # 原本靠前綴，現在逐條列出（秒數不變）
+    assert protect._ttl("/api/market/some-new-route") is None          # 新增子路由預設不快取
+    assert protect._ttl("/api/quote/2330") == 10 and protect._ttl("/api/quote/2330/x") is None
+    assert protect._ttl("/x", "/api/quote/<code>") == 10               # 請求中以路由規則為準
+    assert protect._ttl("/api/news/watch") is None and protect._ttl("/api/events") is None
+
+
+def test_two_members_cross_check_on_shared_and_personal_endpoints(cl, monkeypatch):
+    """兩個合成會員交錯請求：共用快取只出現在明確標記的全站共通端點；個人端點對 B 永遠不是快取命中。"""
+    import stock_universe as su
+    uni = [{"code": "2330", "name": "台積電", "market": "TSE", "close": 100.0, "change_pct": 1.0,
+            "volume_lots": 5000, "sector": "x"}]
+    monkeypatch.setattr(su, "build_full_universe", lambda *a, **k: uni)
+    monkeypatch.setattr(su, "build_live_universe", lambda *a, **k: uni)
+    tag = uuid.uuid4().hex[:6]
+    hits = {}
+    for path in ("/api/my/watchlist", "/api/my/notifications", "/api/events", "/api/my/prefs", "/api/me",
+                 "/api/public/pulse"):
+        _member(cl, tag + "a"); ra = cl.get(path)
+        _member(cl, tag + "b"); rb = cl.get(path)
+        hits[path] = rb.headers.get("X-Cache")
+        if path != "/api/public/pulse":
+            assert rb.headers.get("X-Cache") != "HIT", f"{path}：會員 B 拿到會員 A 的快取"
+            if ra.status_code == 200 and rb.status_code == 200 and path == "/api/me":
+                assert ra.get_json() != rb.get_json()
+    keys = [k for k in protect._cache if k[1].startswith(_PERSONAL)]
+    assert not keys, f"個人端點被寫入共用快取：{keys}"
+
+
+# ═══════════════ SEC-02 站主唯讀代理標頭診斷 ═══════════════
+def test_proxy_header_diag_owner_only_and_masks_secrets(cl):
+    hdr = {"X-Forwarded-For": "203.0.113.9, 10.0.0.1", "X-Forwarded-Proto": "https", "CF-Connecting-IP": "198.51.100.7",
+           "Authorization": "Bearer very-secret", "X-Heartbeat-Token": "hb-secret", "X-Api-Key": "k-secret"}
+    cl.delete_cookie(members.COOKIE)
+    assert cl.get("/api/diagnostics/proxy_headers", headers=hdr).status_code == 401
+    _member(cl, "diag")
+    assert cl.get("/api/diagnostics/proxy_headers", headers=hdr).status_code == 403
+    _owner(cl)
+    r = cl.get("/api/diagnostics/proxy_headers", headers=hdr)
+    assert r.status_code == 200
+    j = r.get_json()
+    raw = r.get_data(as_text=True)
+    for secret in ("very-secret", "hb-secret", "k-secret", members.COOKIE + "="):
+        assert secret not in raw, secret
+    assert j["proxy_headers"]["X-Forwarded-For"] == "203.0.113.9, 10.0.0.1"
+    assert j["xff_segments"] == ["203.0.113.9", "10.0.0.1"] and j["xff_count"] == 2
+    assert j["current_choice"]["app._client_ip"] == "198.51.100.7"     # 只顯示現行判斷，不改它
+    names = " ".join(j["other_header_names"])
+    assert "Authorization（值已遮蔽）" in names and "Cookie（值已遮蔽）" in names
+    assert r.headers.get("Cache-Control") == "no-store"
+
+
+# ═══════════════ SEC-08 AI 輸出淨化 ═══════════════
+def test_sanitize_ai_text_removes_urls_limits_and_labels():
+    import reports as R
+    t = ("【重點】詳見 https://evil.example.com/a?b=1、[點這裡](http://x.io/p)、www.foo.com/z、bit.ly/abc、"
+         "javascript:alert(1)。台積電 2330.TW 上漲 1.5%，E.SUN 持平。")
+    o = R.sanitize_ai_text(t)
+    assert o.startswith(R.AI_LABEL + "\n")
+    for bad in ("http", "evil", "x.io", "www.", "bit.ly", "javascript:"):
+        assert bad not in o, bad
+    assert "點這裡" in o and "2330.TW" in o and "1.5%" in o and "E.SUN" in o   # 一般文字、代號、數字不受影響
+    assert R.sanitize_ai_text(o) == o                                           # 可重複套用
+    long = R.sanitize_ai_text("段落\n" * 5000)
+    assert len(long) <= len(R.AI_LABEL) + 1 + R.AI_MAX_CHARS + 30 and long.endswith("已截斷）")
+    assert R.sanitize_ai_text(None) is None and R.sanitize_ai_text("  \n ") is None
+
+
+def test_ai_report_output_sanitized_but_prompt_unchanged(monkeypatch):
+    import llm
+    import reports as R
+    seen = {}
+
+    def fake_complete(system, user, max_tokens=4000, timeout=60):
+        seen["system"], seen["user"] = system, user
+        return "【今日重點摘要】偏多，參考 https://phish.example.com/login"
+    monkeypatch.setattr(llm, "available", lambda: True)
+    monkeypatch.setattr(llm, "complete", fake_complete)
+    out = R._ai_narrative("postmarket", {"sections": [], "missing": []})
+    assert seen["system"] == R._SYSTEM                                         # 提示詞照舊
+    assert out.startswith(R.AI_LABEL) and "phish" not in out and "【今日重點摘要】偏多" in out
+    out2 = R._stock_ai_narrative({"fields": {}, "news": [], "missing": [], "name": "x"})
+    assert seen["system"] == R._STOCK_SYSTEM and out2.startswith(R.AI_LABEL) and "phish" not in out2
+
+
+def test_stored_ai_report_sanitized_on_read_rule_untouched():
+    import reports as R
+
+    class S:
+        def __init__(self, d):
+            self.d = d
+
+        def get_meta(self, k, default=None):
+            return self.d.get(k, default)
+    ai = {"narrative": "看 https://x.example.com", "narrative_source": "ai"}
+    rule = {"narrative": "（本段為規則式摘要）https://twse.com.tw", "narrative_source": "rule"}
+    s = S({"report_postmarket_latest": json.dumps(ai), "stock_report_2330_" + time.strftime("%Y-%m-%d", time.gmtime(time.time() + 8 * 3600)): json.dumps(rule)})
+    got = R.get_report("postmarket", store=s)
+    assert got["narrative"].startswith(R.AI_LABEL) and "https" not in got["narrative"]
+    got2 = R.get_stock_report("2330", store=s)
+    assert got2["narrative"] == rule["narrative"]                              # 規則式摘要不動
+
+
+def test_history_headline_skips_ai_label():
+    import reports as R
+    first = next((ln for ln in (R.AI_LABEL + "\n【今日重點摘要】偏多").split("\n") if not ln.startswith("（")), "")
+    assert first.startswith("【今日重點摘要】")                              # list_report_dates 以「（」開頭的行當附註略過
+
+
+# ═══════════════ SEC-12 隱私說明 ═══════════════
+def test_privacy_notice_lists_what_site_cannot_delete(cl):
+    html = cl.get("/privacy").get_data(as_text=True) if cl.get("/privacy").status_code == 200 else \
+        open(os.path.join(ROOT, "templates", "legal.html"), encoding="utf-8").read()
+    for s in ("站主 Telegram", "Render", "系統日誌", "備份", "不在本站可刪除的範圍"):
+        assert s in html, s
+
+
+# ═══════════════ SEC-10 CI 資安掃描 ═══════════════
+def test_ci_security_scans_pinned_and_non_blocking():
+    wf = os.path.join(ROOT, ".github", "workflows")
+    texts = {n: open(os.path.join(wf, n), encoding="utf-8").read() for n in os.listdir(wf) if n.endswith(".yml")}
+    for n, t in texts.items():
+        code = "\n".join(ln.split("#", 1)[0] for ln in t.splitlines())     # 註解不算
+        assert "pull_request_target" not in code, n
+        for u in re.findall(r"uses:\s*([^\s#]+)", t):
+            assert re.search(r"@[0-9a-f]{40}$", u), f"{n}：{u} 沒有釘到完整 commit SHA"
+    sec = texts["security.yml"]
+    assert re.search(r"pip install bandit==\d+\.\d+\.\d+", sec)
+    assert re.search(r'GITLEAKS_VERSION: "\d+\.\d+\.\d+"', sec) and re.search(r'GITLEAKS_SHA256: "[0-9a-f]{64}"', sec)
+    assert "sha256sum -c" in sec and "--redact" in sec
+    assert sec.count("continue-on-error: true") >= 2 and "--exit-zero" in sec and "--exit-code 0" in sec
+
+
+# ═══════════════ OD-1205-11 heartbeat 標頭 ═══════════════
+@pytest.fixture()
+def hb(monkeypatch):
+    monkeypatch.setenv("HEARTBEAT_TOKEN", "hb-p2sec")
+    monkeypatch.setattr(A, "_heartbeat_snapshot", lambda: {"ok": True, "problems": [], "at": "x",
+                                                          "scheduler_tick_min_ago": 1, "read_errors": []})
+    monkeypatch.setattr(A, "_viewer_is_owner", lambda: False)
+    A._HB_AUTH_LAST.update(via=None, at=None)
+    A.app.config["TESTING"] = True
+    return A.app.test_client()
+
+
+def test_heartbeat_accepts_header_bearer_and_legacy_query(hb):
+    full = {"ok", "problems", "at"}
+    r = hb.get("/api/public/heartbeat", headers={"X-Heartbeat-Token": "hb-p2sec"})
+    assert r.status_code == 200 and full <= set(r.get_json()) and A._HB_AUTH_LAST["via"] == "header"
+    r = hb.get("/api/public/heartbeat", headers={"Authorization": "Bearer hb-p2sec"})
+    assert full <= set(r.get_json())
+    r = hb.get("/api/public/heartbeat?key=hb-p2sec")                       # 既有站外監測不受影響
+    assert full <= set(r.get_json()) and A._HB_AUTH_LAST["via"] == "query"
+    for bad in ({"X-Heartbeat-Token": "nope"}, {"Authorization": "Bearer nope"}, {}):
+        assert hb.get("/api/public/heartbeat", headers=bad).get_json() == {"ok": True}
+    assert hb.get("/api/public/heartbeat?key=").get_json() == {"ok": True}
+
+
+def test_heartbeat_no_token_configured_never_matches(hb, monkeypatch):
+    monkeypatch.setenv("HEARTBEAT_TOKEN", "")
+    assert hb.get("/api/public/heartbeat", headers={"X-Heartbeat-Token": ""}).get_json() == {"ok": True}
+    assert hb.get("/api/public/heartbeat?key=").get_json() == {"ok": True}
+
+
+def test_ops_card_recommends_header():
+    import ops_center as oc
+    assert "未設定" in oc._hb_auth_text({"token_set": False})
+    assert "建議" in oc._hb_auth_text({"token_set": True, "via": "query", "at": time.time()})
+    assert "標頭" in oc._hb_auth_text({"token_set": True, "via": "header", "at": time.time()})
+    assert "X-Heartbeat-Token" in oc._hb_auth_text({"token_set": True, "via": None, "at": None})
+    c = {"facts": []}
+    oc.card_site(c, {"heartbeat": None, "hb_auth": {"token_set": True, "via": "query", "at": time.time()}})
+    assert any(f[0] == "站外監測金鑰" and "X-Heartbeat-Token" in f[1] for f in c["facts"])
+
+
+# ═══════════════ OD-1205-08 後台工作階段撤銷 ═══════════════
+@pytest.fixture()
+def adm(monkeypatch):
+    import admin_auth as AA
+    monkeypatch.setattr(AA, "REQUIRED", True)
+    monkeypatch.setenv("ADMIN_PASSWORD", "p2sec-strong-password")
+    monkeypatch.delenv("ADMIN_SESSION_SECRET", raising=False)
+    AA._epoch_cache.update(v=None, until=0.0)
+    AA._sess_ok.clear()
+    AA._fails.clear(); AA._gfails.clear()
+    A.app.config["TESTING"] = True
+    yield AA
+    AA._epoch_cache.update(v=None, until=0.0)
+    AA._sess_ok.clear()
+
+
+def _admin_login(c, pw="p2sec-strong-password"):
+    r = c.post("/api/admin/login", json={"password": pw})
+    return r
+
+
+def _cookie(c, name):
+    ck = c.get_cookie(name)
+    return ck.value if ck else None
+
+
+def test_admin_logout_revokes_server_side(adm):
+    c = A.app.test_client()
+    assert _admin_login(c).status_code == 200
+    tok = _cookie(c, adm.COOKIE)
+    assert tok.startswith("v2.") and len(tok.split(".")[1]) >= 22      # 128-bit 隨機 session id
+    assert adm.valid(tok)
+    assert c.post("/api/admin/ping").status_code == 200
+    c.post("/api/admin/logout")
+    adm._sess_ok.clear()
+    assert not adm.valid(tok), "登出後，被複製走的舊 cookie 也必須失效"
+    c2 = A.app.test_client()
+    c2.set_cookie(adm.COOKIE, tok)
+    assert c2.post("/api/admin/ping").status_code == 401
+
+
+def test_admin_revoke_all_and_password_change(adm, monkeypatch):
+    t1, t2 = adm.issue(), adm.issue()
+    assert adm.valid(t1) and adm.valid(t2)
+    assert adm.revoke_all()
+    assert not adm.valid(t1) and not adm.valid(t2)
+    t3 = adm.issue()
+    assert adm.valid(t3)
+    monkeypatch.setenv("ADMIN_PASSWORD", "another-strong-password")
+    assert not adm.valid(t3), "改密碼後舊登入全部失效"
+
+
+def test_admin_old_format_and_tampering_rejected(adm):
+    exp = int(time.time()) + 300
+    import hashlib
+    import hmac
+    old_key = hashlib.sha256(("taiwan-signal-admin-v1|" + os.environ["ADMIN_PASSWORD"]).encode()).digest()
+    v1 = f"{exp}.{hmac.new(old_key, str(exp).encode(), hashlib.sha256).hexdigest()}"
+    assert not adm.valid(v1), "上線前的舊格式 cookie 一律失效（站主重新登入一次）"
+    t = adm.issue()
+    v, sid, e, a, sig = t.split(".")
+    assert not adm.valid(f"v2.{sid}.{int(e) + 999}.{a}.{sig}")            # 竄改到期時間
+    assert not adm.valid(f"v2.{sid}.{e}.{int(a) + 999}.{sig}")            # 竄改絕對期限
+    assert not adm.valid(f"v2.other.{e}.{a}.{sig}")
+
+
+def test_admin_absolute_and_idle_expiry(adm, monkeypatch):
+    t = adm.issue()
+    now = time.time()
+    monkeypatch.setattr(adm.time, "time", lambda: now + adm.TTL + 1)
+    assert not adm.valid(t)                                               # 閒置 5 分鐘
+    monkeypatch.setattr(adm.time, "time", lambda: now)
+    r = adm.refresh(t)
+    assert r and r.split(".")[1] == t.split(".")[1] and r.split(".")[3] == t.split(".")[3]   # 同一 session、絕對期限不變
+    monkeypatch.setattr(adm.time, "time", lambda: now + adm.ABS_TTL + 1)
+    assert not adm.valid(t) and adm.refresh(t) is None                    # 超過 12 小時
+
+
+def test_admin_fail_closed_when_db_unreadable(adm, monkeypatch):
+    t = adm.issue()
+    from state_store import store
+    adm._sess_ok.clear(); adm._epoch_cache.update(v=None, until=0.0)
+    monkeypatch.setattr(store, "read_meta", lambda k: ("error", None))
+    assert not adm.valid(t)
+    monkeypatch.setattr(store, "set_meta", lambda k, v: False)
+    c = A.app.test_client()
+    assert _admin_login(c).status_code == 503 and _cookie(c, adm.COOKIE) is None
+
+
+def test_admin_not_required_unchanged(monkeypatch):
+    import admin_auth as AA
+    monkeypatch.setattr(AA, "REQUIRED", False)
+    with A.app.test_request_context("/api/settings"):
+        assert AA.authed() is True
+
+
+def test_admin_tool_revoke_all_end_to_end(adm, cl):
+    _owner(cl)
+    assert _admin_login(cl).status_code == 200
+    tok = _cookie(cl, adm.COOKIE)
+    r = cl.post("/api/admin/tools", json={"action": "revoke_admin_sessions"}, headers={"Origin": "http://localhost"})
+    assert r.status_code == 403                                            # 缺 X-TS
+    r = cl.post("/api/admin/tools", json={"action": "revoke_admin_sessions"}, headers=H)
+    assert r.status_code == 200 and r.get_json()["ok"]
+    assert _cookie(cl, adm.COOKIE) is None                                 # 回應刪掉 cookie，after 不再順延發回
+    assert not adm.valid(tok)
+    _member(cl, "rv")
+    assert cl.post("/api/admin/tools", json={"action": "revoke_admin_sessions"}, headers=H).status_code == 403

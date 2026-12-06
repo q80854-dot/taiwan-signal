@@ -159,6 +159,16 @@ def api_admin_tools_run():
             except Exception as _e:
                 _core.logger.warning(f"resolve_shadow strategies: {_e}")
             return jsonify({"ok": True, "msg": _msg})
+        if action == "revoke_admin_sessions":
+            # ★ 2026-12-06 OD-1205-08（TS-005）：手動撤銷所有後台登入（含目前這一個；cookie 外洩或換裝置時用）
+            if not _core.admin_auth.revoke_all():
+                return jsonify({"ok": False, "error": "撤銷失敗（資料庫無法寫入），請稍後再試"}), 503
+            _core._audit("revoke_admin_sessions")
+            _r = jsonify({"ok": True, "msg": "已登出所有後台登入（含這個瀏覽器）；下次進後台頁面需要重新輸入密碼"
+                                             if _core.admin_auth.REQUIRED else
+                                             "已更換後台登入世代（目前未啟用後台密碼，ADMIN_AUTH_REQUIRED 不是 1）"})
+            _r.delete_cookie(_core.admin_auth.COOKIE, path="/")
+            return _r
         if action == "scan":
             from scanner import scanner
             if scanner.is_scanning:

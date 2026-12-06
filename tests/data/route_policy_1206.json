@@ -41,6 +41,7 @@
  "GET /api/diagnostics/fundamentals_extra": "owner",
  "GET /api/diagnostics/inst_raw": "owner",
  "GET /api/diagnostics/pending_signals": "owner",
+ "GET /api/diagnostics/proxy_headers": "owner",
  "GET /api/diagnostics/quality_and_news": "owner",
  "GET /api/diagnostics/universe_thresholds": "owner",
  "GET /api/econ-calendar": "member",

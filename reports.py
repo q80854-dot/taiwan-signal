@@ -28,6 +28,62 @@ TZ8 = timezone(timedelta(hours=8))
 
 
 
+# ★ 12/05 稽核 SEC-08（2026-12-06）：AI 產生的文字在存檔、顯示、推播前一律經 sanitize_ai_text：
+#   1. 移除網址（含 Markdown 連結、www.、常見網域）：AI 可能被資料裡的文字誘導而塞進釣魚連結（Telegram 會自動變成可點的連結）；
+#   2. 限制長度（AI_MAX_CHARS）：避免異常長的回應撐爆頁面與推播；
+#   3. 第一行標「AI 生成」：與規則式摘要的「（本段為規則式摘要…）」同樣以「（」開頭，前端與歷史清單會當成附註，不當成摘要句。
+#   只處理輸出；不改提示詞與分析內容。可重複套用（結果不變），所以讀取舊存檔時也會套一次。
+import re as _re_ai
+
+AI_MAX_CHARS = 6000
+AI_LABEL = "（AI 生成：本段由 AI 依本頁列出的已驗證資料撰寫，可能有誤，數字請以原始資料為準）"
+_AI_TRUNC_NOTE = "（AI 內容過長，以下已截斷）"
+_URL_GONE = "（網址已移除）"
+_MD_LINK_RE = _re_ai.compile(r"!?\[([^\]\n]{0,200})\]\(\s*[^)\s]+[^)]*\)")
+_SCHEME_RE = _re_ai.compile(r"(?i)\b(?:https?|ftp|file|javascript|vbscript|data|tg|mailto):(?://)?[^\s<>\"'「」『』（）()，。、；！？]*")
+_WWW_RE = _re_ai.compile(r"(?i)\bwww\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+[^\s<>\"'「」『』（）()，。、；！？]*")
+_DOMAIN_RE = _re_ai.compile(
+    r"(?i)(?<![A-Za-z0-9@.])(?:[A-Za-z0-9-]*[A-Za-z][A-Za-z0-9-]*\.)+"
+    r"(?:com|net|org|io|co|me|ly|cc|info|xyz|top|app|dev|link|site|online|gg|to|biz|club|shop|live)(?:\.[a-z]{2})?\b"
+    r"(?:/[^\s<>\"'「」『』（）()，。、；！？]*)?")
+
+
+def sanitize_ai_text(text):
+    """AI 文字輸出前的淨化（見上方說明）。None／空白回 None（呼叫端照舊退回規則式摘要）。"""
+    if text is None:
+        return None
+    t = str(text).replace("\r\n", "\n").replace("\r", "\n")
+    if t.startswith(AI_LABEL):
+        t = t[len(AI_LABEL):]
+    t = _MD_LINK_RE.sub(lambda m: m.group(1), t)
+    for rx in (_SCHEME_RE, _WWW_RE, _DOMAIN_RE):
+        t = rx.sub(_URL_GONE, t)
+    t = t.strip()
+    if not t:
+        return None
+    if len(t) > AI_MAX_CHARS:
+        cut = t[:AI_MAX_CHARS]
+        nl = cut.rfind("\n")
+        if nl >= AI_MAX_CHARS * 0.8:
+            cut = cut[:nl]
+        tail = cut.rstrip()
+        if tail.endswith(_AI_TRUNC_NOTE):
+            t = tail
+        else:
+            t = tail + "\n" + _AI_TRUNC_NOTE
+    return AI_LABEL + "\n" + t
+
+
+def _sanitize_stored(rep):
+    """讀取既有存檔時套用同一套淨化（只處理 AI 產生的敘述；規則式摘要不動）。"""
+    try:
+        if isinstance(rep, dict) and rep.get("narrative_source") == "ai" and rep.get("narrative"):
+            rep["narrative"] = sanitize_ai_text(rep["narrative"]) or "—"
+    except Exception as e:
+        logger.warning(f"_sanitize_stored: {e}")
+    return rep
+
+
 def _pct_plain(v) -> str:
     """★ 2026-11-29 資料源備援總檢查 A11：水準值（毛利率、殖利率等）用，不加正負號；缺值顯示「—」，不印出「None%」。"""
     return "—" if v is None else f"{v}%"
@@ -265,7 +321,7 @@ def _ai_narrative(kind: str, facts: dict) -> str | None:
         "資金面變化、國際事件的後續），但不得捏造任何未提供的具體事件或數據。\n\n"
         "語氣專業、邏輯清楚、段落之間要有連貫性。務必全程只根據上面提供的內容，不要自己補數字。"
     )
-    return llm.complete(_SYSTEM, user_msg, max_tokens=4000)
+    return sanitize_ai_text(llm.complete(_SYSTEM, user_msg, max_tokens=4000))
 
 
 # ────────────────────────────────────────────────
@@ -529,7 +585,7 @@ def get_report(kind: str, store=None, date: str | None = None) -> dict | None:
         raw = store.get_meta(_meta_key(kind, date) if date else f"report_{kind}_latest", "")
         if not raw:
             return None
-        return json.loads(raw)
+        return _sanitize_stored(json.loads(raw))
     except Exception as e:
         logger.warning(f"get_report({kind}): {e}")
         return None
@@ -672,7 +728,7 @@ def _stock_ai_narrative(f: dict) -> str | None:
         "【綜合評估與觀察重點】歸納基本面強弱與 3-5 個後續值得追蹤的重點（不得捏造）。\n"
         "語氣專業、邏輯連貫，全程只根據提供的內容。"
     )
-    return llm.complete(_STOCK_SYSTEM, user_msg, max_tokens=4000)
+    return sanitize_ai_text(llm.complete(_STOCK_SYSTEM, user_msg, max_tokens=4000))
 
 
 def build_stock_report(code: str, store=None) -> dict:
@@ -740,6 +796,6 @@ def get_stock_report(code: str, store=None) -> dict | None:
     date_str = datetime.now(TZ8).strftime("%Y-%m-%d")
     try:
         raw = store.get_meta(f"stock_report_{code}_{date_str}", "")
-        return json.loads(raw) if raw else None
+        return _sanitize_stored(json.loads(raw)) if raw else None
     except Exception:
         return None
