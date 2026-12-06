@@ -385,17 +385,21 @@ function fundBlock(f){
 }
 let _radarLoaded=false;
 const RADAR_DESC={growth:'單月年增 ≥ 20%，且累計年增 ≥ 10%：營收不是只有這個月好看。',accel:'單月年增 ≥ 15%，且比累計年增高 8 個百分點以上、月增為正：成長正在加速。',value:'營收年增為正、本益比 15 倍以下、殖利率 4% 以上：便宜又還在成長。'};
+let _radarSeq=0;   /* UI5 第 3 輪：快速切換頁籤時只讓最新一次請求更新說明與表格 */
 async function fetchRadar(kind,btn){
-  _radarLoaded=true;
+  _radarLoaded=true;const seq=++_radarSeq;
   if(btn){document.querySelectorAll('#radar-tabs button').forEach(b=>b.classList.remove('on'));btn.classList.add('on');}
   setEl('radar-desc',RADAR_DESC[kind]||'');
   const tb=document.getElementById('radar-tbody');tb.innerHTML='<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">載入中…</td></tr>';
   try{
     const d=await(await fetch('/api/fundamentals_radar?kind='+kind,{cache:'no-store'})).json();
+    if(seq!==_radarSeq)return;
     if(d.error)throw new Error(d.error);
+    if(kind==='value'&&d.valuation_missing&&d.rows.length){const m=d.valuation_missing_markets||[];setEl('radar-desc',(RADAR_DESC[kind]||'')+(m.length===1?`（${m[0]==='TSE'?'上市':'上櫃'}估值暫時讀不到，名單只含${m[0]==='TSE'?'上櫃':'上市'}公司）`:''));}
+    {const st=d.valuation_stale_markets||[];if(st.length)setEl('radar-desc',((document.getElementById('radar-desc')||{}).textContent||'')+'（'+st.map(m=>m==='TSE'?'上市':'上櫃').join('、')+'估值這次沒更新，沿用較早的資料）');}   /* UI5 第 5 輪：舊版雷達也標出沿用舊值 */
     const pc=v=>v===null||v===undefined?'—':`<span style="color:${clr(v)}">${v>0?'+':''}${Number(v).toFixed(1)}%</span>`;
-    tb.innerHTML=d.rows.length?d.rows.map(r=>`<tr style="cursor:pointer" onclick="goToInstrument('${jsA(r.code)}')"><td>${r.code}${r.has_signal?'<i class="dot-sig" title="近 7 天也有技術訊號"></i>':''}</td><td><b style="color:var(--t1)">${safe(r.name)}</b></td><td>${safe(r.sector)}</td><td>${r.revenue_yi}</td><td>${pc(r.yoy)}</td><td>${pc(r.mom)}</td><td>${pc(r.cum_yoy)}</td><td>${safe(r.pe)}</td><td>${r.yield===null||r.yield===undefined?'—':r.yield_anomaly?`<span style="color:var(--warn)" title="殖利率 >15%，多為資料問題，待核對；不列為高殖利率">${r.yield}% ⚠`:(+r.yield===0?'0%（未配息）':r.yield+'%')}</td><td>${r.score!==null?`<b>${r.score}</b>`:'—'}</td></tr>`).join(''):'<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">目前沒有符合條件的公司</td></tr>';
-  }catch(e){tb.innerHTML='<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">載入失敗：'+esc2(_uMsg(e))+'</td></tr>';}
+    tb.innerHTML=d.rows.length?d.rows.map(r=>`<tr style="cursor:pointer" onclick="goToInstrument('${jsA(r.code)}')"><td>${r.code}${r.has_signal?'<i class="dot-sig" title="近 7 天也有技術訊號"></i>':''}</td><td><b style="color:var(--t1)">${safe(r.name)}</b></td><td>${safe(r.sector)}</td><td>${r.revenue_yi}</td><td>${pc(r.yoy)}</td><td>${pc(r.mom)}</td><td>${pc(r.cum_yoy)}</td><td>${safe(r.pe)}</td><td>${r.yield===null||r.yield===undefined?'—':r.yield_anomaly?`<span style="color:var(--warn)" title="殖利率 >15%，多為資料問題，待核對；不列為高殖利率">${r.yield}% ⚠`:(+r.yield===0?'0%（未配息）':r.yield+'%')}</td><td>${r.score!==null?`<b>${r.score}</b>`:'—'}</td></tr>`).join(''):`<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">${d.empty_reason==='no_valuation_data'?'估值資料（本益比、殖利率）暫時讀不到，稍後重新整理再試；這不代表沒有符合條件的公司。':'目前沒有符合條件的公司'}</td></tr>`;
+  }catch(e){if(seq!==_radarSeq)return;tb.innerHTML='<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">載入失敗：'+esc2(_uMsg(e))+'</td></tr>';}
 }
 let _auditTimer=null;
 async function fetchAudit(refresh){

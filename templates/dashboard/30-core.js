@@ -204,9 +204,9 @@ async function fetchDailyReport(kind){
   const esc=x=>escH(x==null?'':x);  /* 2026-11-28 資安稽核：完整 HTML 實體轉義 */
   const box=document.getElementById('rp-detail');if(!box)return;
   const seq=window._rpSeq=(window._rpSeq||0)+1;   /* 快速切換盤前／盤後時，只採用最後一次請求的結果 */
-  let d;try{d=await fetch('/api/report/'+kind,{cache:'no-store'}).then(r=>r.json());}catch(e){if(seq===window._rpSeq)box.innerHTML='<div class="empty">報告載入失敗</div>';return;}
+  let d;try{d=await fetch('/api/report/'+kind,{cache:'no-store'}).then(r=>r.json().catch(()=>null).then(j=>(j&&typeof j==='object')?((!r.ok&&!j.error)?Object.assign({},j,{error:'http_'+r.status}):j):{error:'bad_response_'+r.status}));}catch(e){if(seq===window._rpSeq)box.innerHTML='<div class="empty">報告載入失敗</div>';return;}
   if(seq!==window._rpSeq)return;
-  if(!d||!d.ok||!d.report){box.innerHTML='<div class="empty">'+esc((d&&d.msg)||'報告尚未產生')+'</div>';return;}
+  if(!d||!d.ok||!d.report){box.innerHTML='<div class="empty">'+esc((d&&d.msg)||(d&&d.error?'報告讀取失敗，請稍後再試':'報告尚未產生'))+'</div>';return;}   /* UI5 審查 12/06：503 不說成「尚未產生」 */
   const r=d.report,f=r.facts||{},kindZh=kind==='premarket'?'盤前':'盤後';
   // 數據卡：每個 section 一塊，紅漲綠跌（台股慣例）
   const col=c=>c==null?'var(--t3)':(c>=0?'var(--up)':'var(--down)');

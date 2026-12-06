@@ -1093,19 +1093,21 @@ def run_full_backtest_tw(tickers=None, min_score=65.0, progress_cb=None, use_mac
         agg[d]["avg_pnl_twd"]=round(agg[d]["total_pnl_twd"]/max(agg[d]["n_trades"],1),0)
     n_trades_total=sum(r.get("n_trades",0) for r in results)
     n_wins_total=sum(r.get("n_wins",0) for r in results)
-    overall_win_rate=round(n_wins_total/max(n_wins_total+sum(r.get("n_losses",0) for r in results),1)*100,1)
+    n_decided_total=n_wins_total+sum(r.get("n_losses",0) for r in results)   # 12/06 UI5：有勝負的筆數（期末強平不計），0 時畫面顯示「—」
+    overall_win_rate=round(n_wins_total/max(n_decided_total,1)*100,1)
     _sd=[r.get("sharpe",0) for r in results if _sharpe_defined(r)]
     avg_sharpe=round(sum(_sd)/len(_sd),2) if _sd else None
     avg_return_pct=round(sum(r.get("return_pct",0) for r in results)/max(len(results),1),2)
     return {"total":len(results),"completed_at":datetime.now(timezone.utc).isoformat(),
             "use_macro_overlay":use_macro_overlay,"use_fundamentals_filter":use_fundamentals_filter,
-            "overall_win_rate":overall_win_rate,"n_trades_total":n_trades_total,
+            "overall_win_rate":overall_win_rate,"n_trades_total":n_trades_total,"n_decided_total":n_decided_total,
             "avg_sharpe":avg_sharpe,"avg_return_pct":avg_return_pct,
             "avg_sharpe_basis":"defined_only","metrics_basis":_perf_basis(),   # F-09②：本筆結果的績效口徑（舊結果沒有這兩欄）
             "by_direction_aggregate":agg,
             "leaderboard":[{"ticker":r["ticker"],"win_rate":r["win_rate"],"sharpe":r["sharpe"],"undefined_metrics":_undefined_metrics_of(r),"sharpe_undefined_reason":_sharpe_reason_of(r),
                             "max_drawdown":r["max_drawdown"],"total_pnl_twd":r["total_pnl_twd"],
                             "return_pct":r["return_pct"],"grade":r["grade"],"n_trades":r["n_trades"],
+                            "n_wins":r.get("n_wins"),"n_losses":r.get("n_losses"),
                             "by_direction":r.get("by_direction",{})} for r in results],"details":results}
 
 
@@ -1689,6 +1691,7 @@ def run_full_backtest_tw_partial(tickers=None, min_score=65.0, progress_cb=None)
             "leaderboard":[{"ticker":r["ticker"],"win_rate":r["win_rate"],"sharpe":r["sharpe"],"undefined_metrics":_undefined_metrics_of(r),"sharpe_undefined_reason":_sharpe_reason_of(r),
                             "max_drawdown":r["max_drawdown"],"total_pnl_twd":r["total_pnl_twd"],
                             "return_pct":r["return_pct"],"grade":r["grade"],"n_trades":r["n_trades"],
+                            "n_wins":r.get("n_wins"),"n_losses":r.get("n_losses"),
                             "pct_trades_full3_exit":r.get("pct_trades_full3_exit",0)} for r in results],
             "details":results}
 
