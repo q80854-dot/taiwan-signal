@@ -264,7 +264,10 @@ def test_reference_table_from_other_day_is_rejected():
 
 def test_sign_parsing_is_strict():
     assert ic._sign("<p style= color:green>-</p>") == -1 and ic._sign("<p>+</p>") == 1
-    assert ic._sign("<p> </p>") == 0 and ic._sign("<p>X</p>") == "X" and ic._sign("&minus;") is None or True
+    assert ic._sign("<p> </p>") == 0
+    assert ic._sign("<p>X</p>") == "X" and ic._sign("x") == "X"
+    assert ic._sign("&minus;") == -1 and ic._sign("－") == -1          # HTML 實體與全形減號都算下跌
+    assert ic._sign(None) == 0 and ic._sign("++") is None and ic._sign("+-") is None
     assert ic._sign("?") is None
     assert ic._apply_sign(5.0, "X") == (None, "X")
     assert ic._apply_sign(5.0, 0) == (None, None)                 # 價差不是 0 卻沒有方向 → 方向不明
@@ -297,7 +300,7 @@ def test_exright_rows_parse():
          "data": [["115年12月04日", "3701", "大眾控", "66.80", "66.60", "0.199892", "息"],
                   ["115年12月03日", "1437", "勤益控", "30.05", "29.42", "0.62", "息"]]}
     out = ic._exright_rows(d, D)
-    assert out == {"3701": {"kind": "息", "prev_close": 66.8, "ref": 66.6}}
+    assert out == {"3701": {"kind": "息", "prev_close": 66.8, "ref": 66.6, "ex_div_ref": None, "open_ref": None}}
 
 
 def test_reports_do_not_go_through_twse_http(monkeypatch):
@@ -338,3 +341,73 @@ def test_refresh_does_not_replace_newer_with_older(monkeypatch):
     monkeypatch.setattr(ic, "_fetch_aux", lambda d: AUX)
     out = ic._refresh()
     assert out["date"] == "2026-12-05" and out["stale"] is True
+
+
+def test_signed_index_rejects_raw_sign_conflict():
+    assert ic._signed_index(-5.0, 1, None) is None                # 原值 -5 卻標「+」→ 不可變成 +5
+    assert ic._signed_index(-5.0, -1, -0.2) == -5.0
+    assert ic._signed_index(5.0, -1, -0.2) == -5.0                # 報表以符號欄＋絕對值表示
+    assert ic._signed_index(5.0, 1, 0.0) == 5.0                   # 百分比四捨五入成 0 不算矛盾
+
+
+def test_event_base_cash_plus_stock_dividend():
+    # 前收 100、現金 2 元、配股率 10%：除權息參考價 = 98/1.1、減除股利參考價 = 98
+    ev = {"kind": "權息", "prev_close": 100.0, "ref": 98 / 1.1, "ex_div_ref": 98.0}
+    p0, why = ic._event_base(ev)
+    assert p0 == pytest.approx(100 / 1.1) and why.startswith("除權息：")
+    assert ic._event_base({"kind": "息", "prev_close": 50.0, "ref": 49.0})[0] == 50.0
+    assert ic._event_base({"kind": "權", "prev_close": 50.0, "ref": 45.4545, "ex_div_ref": 50.0})[0] == pytest.approx(45.4545)
+    assert ic._event_base({"kind": "權", "prev_close": None, "ref": 45.0})[0] == 45.0
+    assert ic._event_base({"kind": "權息", "prev_close": 100.0, "ref": 89.09, "ex_div_ref": None}) == (None, None)
+    assert ic._event_base({"kind": "?", "prev_close": 100.0, "ref": 99.0}) == (None, None)
+
+
+def test_cash_plus_stock_event_counts_cash_drop_in_points():
+    # 只有一檔：前收 100、現金 2、配股 10%，今收 = 除權息參考價（平盤）→ 指數應下跌（現金部分），配股部分不影響
+    ref = 98 / 1.1
+    day = [_day("2330", round(ref, 2), 0.0)]
+    aux = {"refs": {}, "events": {"2330": {"kind": "權息", "prev_close": 100.0, "ref": ref, "ex_div_ref": 98.0}}, "changed": set()}
+    base = 100 / 1.1
+    exp = 1000 * (round(ref, 2) / base - 1)
+    d = ic.compute(day, {"close": 1000 + exp, "change": exp, "date": D}, {"2330": _prof(110)}, USED, None, aux)
+    r = d["top_weight"][0]
+    assert d["check"]["status"] == "pass" and r["points"] == pytest.approx(exp, abs=0.01)
+    assert any(n.startswith("除權息：") for n in r["notes"])
+
+
+def test_constituent_missing_from_day_counts_as_gap():
+    day = [_day("2330", 110, 10)]
+    prof = {"2330": _prof(100), "2317": _prof(100)}
+    aux = {"refs": {"2330": 100.0, "2317": 100.0}, "events": {}, "changed": set()}
+    d = ic.compute(day, _exact_index(day, prof), prof, USED, None, aux)
+    assert d["check"]["status"] == "fail"                         # 2317 整列沒出現，市值 50% 缺漏
+    assert any("2317" == e["code"] for e in d.get("excluded_list") or d.get("nonmember_list") or []) or d["check"]["missing_mcap_pct"] > 40
+
+
+def test_constituent_missing_without_shares_is_unknown_gap():
+    day = [_day("2330", 110, 10), _day("2317", 95, -5)]
+    prof = {"2330": _prof(100), "2317": _prof(100), "1101": _prof(None), "1102": _prof(None), "1103": _prof(None), "1104": _prof(None)}
+    aux = {"refs": {"2330": 100.0, "2317": 100.0, "1101": 10.0, "1102": 10.0, "1103": 10.0, "1104": 10.0}, "events": {}, "changed": set()}
+    d = ic.compute(day, _exact_index(day, {k: prof[k] for k in ("2330", "2317")}), prof, USED, None, aux)
+    assert d["check"]["missing_unknown"] == 4 and d["check"]["status"] == "fail" and not d["points_ok"]
+
+
+def test_twt84u_table_rejected_when_it_disagrees_with_close_minus_change():
+    day = [_day(str(1000 + i), 110, 10) for i in range(30)]
+    prof = {x["code"]: _prof(100) for x in day}
+    aux = {"refs": {x["code"]: 95.0 for x in day}, "events": {}, "changed": set()}       # 讀錯一天的表
+    d = ic.compute(day, _exact_index(day, prof), prof, USED, None, aux)
+    assert d["check"]["status"] == "warn" and d["warn_reason"] == "gaps"   # 不採用這張表，改用 收盤−漲跌；對帳一致但標資料不全
+    assert d["check"]["resid"] == pytest.approx(0, abs=1e-6) and d["points_ok"]
+    assert aux.get("refs_rejected") is True
+
+
+def test_fail_withholds_sum_and_residual_too():
+    day = [_day("2330", 110, 10), _day("2317", 95, -5)]
+    prof = {"2330": _prof(100), "2317": _prof(100)}
+    d = ic.compute(day, {"close": 1500, "change": 500, "date": D}, prof, USED, None, AUX)
+    c = d["check"]
+    assert c["status"] == "fail" and not d["points_ok"]
+    assert c["sum_points"] is None and c["resid"] is None and c["resid_pct"] is None
+    assert d["summary"]["up_n"] is None and d["summary"]["up_points"] is None
+    assert c["problems"] and c["official_points"] == 500

@@ -68,16 +68,18 @@ SRC_LABEL = {
 PASS_PTS, PASS_PCT = 3.0, 1.0      # |差距| ≤ max(3 點, 漲跌點數 1%) → 對帳通過
 WARN_PCT = 3.0                     # ≤ max(3 點, 3%) → 差距偏大（點數照常顯示並標示）；更大 → 不公布點數
 MISSING_MAX_PCT = 0.5              # 成分股中資料缺漏而排除的市值比重上限（%）；超過就不公布點數
+MISSING_UNKNOWN_MAX = 3            # 無法估計市值的缺漏成分股（缺股數）超過幾檔就不公布點數
 LIMIT_PCT = 10.5                   # 台股一般漲跌幅限制 10%；超過標示注意（新上市前 5 日無漲跌幅限制）
 TOP_N = 30
 _TTL_OK = 900                      # 資料已是應有的最新交易日：15 分鐘
 _TTL_BEHIND = 300                  # 官方還沒更新到應有的交易日：5 分鐘再試
 _TTL_FAIL = 120
-_WAIT_FIRST = 20                   # 冷啟動時這個請求最多等幾秒，其餘交給背景執行緒
+_WAIT_FIRST = 0                    # 冷啟動不讓請求等：立刻回「計算中」，背景計算，前端 10 秒後重試
 
 _cache = {"at": 0.0, "data": None, "ttl": 0}
 _lock = threading.Lock()
 _worker = {"t": None}
+_kick_lock = threading.Lock()
 _aux_cache: Dict[str, dict] = {}   # 依交易日快取 ③④⑤（一天只變一次；TWT84U 很大，不重複下載）
 
 
@@ -210,6 +212,8 @@ def _signed_index(pts, sg, pct):
         if pts == 0:
             return 0.0
         return None
+    if pts < 0 and sg == 1:                            # 原值帶負號卻標上漲 → 矛盾
+        return None
     v = sg * abs(pts)
     if pct is not None and pct != 0 and (pct > 0) != (v > 0):
         return None
@@ -292,6 +296,8 @@ def _exright_rows(d: dict, date: str) -> Optional[Dict[str, dict]]:
     if any(n not in fields for n in need):
         return {} if not d.get("data") else None
     ix = {n: fields.index(n) for n in need}
+    i_div = fields.index("減除股利參考價") if "減除股利參考價" in fields else None
+    i_open = fields.index("開盤競價基準") if "開盤競價基準" in fields else None
     out = {}
     for r in d.get("data") or []:
         if _roc_to_iso(r[ix["資料日期"]]) != date:
@@ -300,8 +306,28 @@ def _exright_rows(d: dict, date: str) -> Optional[Dict[str, dict]]:
         kind = str(r[ix["權/息"]]).strip()
         if kind not in ("息", "權", "權息"):
             kind = "?"
-        out[code] = {"kind": kind, "prev_close": _num(r[ix["除權息前收盤價"]]), "ref": _num(r[ix["除權息參考價"]])}
+        out[code] = {"kind": kind, "prev_close": _num(r[ix["除權息前收盤價"]]), "ref": _num(r[ix["除權息參考價"]]),
+                     "ex_div_ref": _num(r[i_div]) if i_div is not None and i_div < len(r) else None,
+                     "open_ref": _num(r[i_open]) if i_open is not None and i_open < len(r) else None}
     return out
+
+
+def _event_base(ev: dict) -> Tuple[Optional[float], Optional[str]]:
+    """除權息日的前一日基準價（每股，以除權後股數計）。
+    價格指數：現金股利不調整基值（下跌要算進指數）；無償配股市值不變。
+      除權息參考價 = (前收 − 現金股利) ÷ (1 + 配股率)，減除股利參考價 = 前收 − 現金股利
+      → 1 + 配股率 = 減除股利參考價 ÷ 除權息參考價 → 基準價 = 前收 ÷ (1 + 配股率) = 前收 × 除權息參考價 ÷ 減除股利參考價
+    只除息時（配股率 0）＝前收；只除權時（現金 0）＝除權息參考價。欄位不足回 (None, 原因)。"""
+    pc, ref, dref = ev.get("prev_close"), ev.get("ref"), ev.get("ex_div_ref")
+    kind = ev.get("kind")
+    if kind == "息" and pc:
+        return pc, "除息：以除息前收盤價為基準（價格指數除息不調整基值）"
+    if kind in ("權", "權息") and pc and ref and dref and dref > 0:
+        return pc * ref / dref, ("除權：以除權息參考價為基準" if kind == "權" else
+                                 "除權息：現金股利部分照算入指數漲跌、配股部分依配股率調整基準")
+    if kind == "權" and ref:
+        return ref, "除權：以除權息參考價為基準"
+    return None, None
 
 
 # ───────────────────────── 抓取 ─────────────────────────
@@ -475,6 +501,20 @@ def compute(day: List[Dict], idx: Dict, prof: Dict[str, dict], used: Dict, prof_
         if ref_bad > max(5, len(rc) // 100):
             logger.warning(f"index_contrib: TWT84U 收盤價與日行情不一致 {ref_bad} 檔，不採用這張表")
             refs = None
+    if refs:                                           # 兩種讀法都要過：有漲跌價差的股票，參考價應＝收盤−漲跌價差
+        agree = dis = 0
+        for x in day:
+            c, cl, ch = x.get("code"), x.get("close"), x.get("change")
+            if c in refs and cl is not None and ch not in (None, 0) and x.get("date") == date and x.get("flag") != "X":
+                if abs((cl - ch) - refs[c]) <= 0.0051:
+                    agree += 1
+                else:
+                    dis += 1
+        if agree + dis >= 20 and dis > (agree + dis) * 0.03:
+            logger.warning(f"index_contrib: TWT84U 參考價與日行情推得的參考價不一致 {dis}/{agree + dis} 檔，不採用這張表")
+            refs = None
+    if aux.get("refs") and refs is None:
+        aux["refs_rejected"] = True
     I1, chg = float(idx["close"]), float(idx["change"])
     I0 = I1 - chg
     if not date or not (I1 > 0 and I0 > 0):
@@ -518,14 +558,12 @@ def compute(day: List[Dict], idx: Dict, prof: Dict[str, dict], used: Dict, prof_
         # 前一日基準價 P0
         p0, basis = None, None
         if not reason:
-            if ev and ev["kind"] == "息" and ev.get("prev_close"):
-                p0, basis = ev["prev_close"], "除息：以除息前收盤價為基準（價格指數除息不調整基值）"
-            elif ev and ev["kind"] in ("權", "權息") and ev.get("ref"):
-                p0, basis = ev["ref"], "除權：以除權息參考價為基準"
-                if ev["kind"] == "權息":
-                    notes.append("同日除權又除息：現金股利部分未分開計算，點數為近似值")
-            elif ev and ev["kind"] == "?":
-                notes.append("除權息類別無法辨識，以開盤競價基準計算")
+            if ev:
+                p0, basis = _event_base(ev)
+                if p0 is None:
+                    notes.append("除權息資料不足（類別或欄位缺漏），以開盤競價基準計算")
+                elif ev["kind"] in ("權", "權息"):
+                    notes.append("除權日的已發行股數可能尚未反映配股，權重為近似值")
             if p0 is None and ref is not None:
                 p0 = ref
             if p0 is None and flag != "X" and close is not None and change is not None:
@@ -536,7 +574,7 @@ def compute(day: List[Dict], idx: Dict, prof: Dict[str, dict], used: Dict, prof_
                           "查無前一日基準價（開盤競價基準／漲跌價差都缺）")
         if not reason:
             if close is None or close <= 0:
-                trade_ref = ref if ref is not None else (ev.get("ref") if ev else None)
+                trade_ref = ref if ref is not None else (ev.get("open_ref") if ev else None)
                 if trade_ref is None:
                     reason = "當日無成交，且查無開盤競價基準"
                 else:
@@ -547,8 +585,9 @@ def compute(day: List[Dict], idx: Dict, prof: Dict[str, dict], used: Dict, prof_
             elif ref is not None and change is not None and not ev and abs((close - change) - ref) > 0.0051:
                 notes.append(f"漲跌價差推得的參考價 {close - change:g} 與開盤競價基準 {ref:g} 不同，以開盤競價基準計算")
         if reason:
+            px = ref or (close if close and close > 0 else None) or p0
             excluded.append({"code": code, "name": name, "reason": reason,
-                             "_mcap": (sh * (ref or close or 0)) if isinstance(sh, (int, float)) and sh > 0 else 0})
+                             "_mcap": (sh * px) if isinstance(sh, (int, float)) and sh > 0 and px else None})
             continue
         if basis:
             notes.append(basis)
@@ -559,7 +598,22 @@ def compute(day: List[Dict], idx: Dict, prof: Dict[str, dict], used: Dict, prof_
             notes.append("已發行股數沿用上一次取得的資料（來源暫時取不到）")
         rows.append({"code": code, "name": name, "close": close, "p0": p0, "pct": pct, "mcap0": p0 * sh, "shares": sh,
                      "sector": _sector_name(p.get("industry")), "notes": notes,
-                     "warn": any(not n.startswith(("除息：", "除權：", "當日無成交")) for n in notes)})
+                     "warn": any(not n.startswith(("除息：", "除權：", "除權息：", "當日無成交")) for n in notes)})
+    if refs:                                           # 以開盤競價基準表當名冊：成分股整列沒出現在日行情 → 列入缺漏
+        for code, rv in refs.items():
+            if code in pick:
+                continue
+            p = prof.get(code) or {}
+            if not p or p.get("market") not in (None, "TSE") or str(p.get("industry") or "").strip() == "91":
+                continue
+            if changed is not None and code in changed:
+                continue
+            ef = _eligible_from(p.get("listed"))
+            if ef and date < ef:
+                continue
+            sh = p.get("issued_shares")
+            excluded.append({"code": code, "name": p.get("name") or code, "reason": "日行情沒有這檔（可能停止買賣或資料缺漏）",
+                             "_mcap": sh * rv if isinstance(sh, (int, float)) and sh > 0 else None})
     total = sum(r["mcap0"] for r in rows)
     if total <= 0 or not rows:
         return {"ok": False, "error": "沒有可計算的個股", "date": date}
@@ -574,6 +628,7 @@ def compute(day: List[Dict], idx: Dict, prof: Dict[str, dict], used: Dict, prof_
     rel = abs(resid) / abs(chg) * 100 if abs(chg) >= 1 else None
     miss_mcap = sum(e.get("_mcap") or 0 for e in excluded)
     miss_pct = miss_mcap / (total + miss_mcap) * 100 if total + miss_mcap > 0 else 0.0
+    miss_unknown = sum(1 for e in excluded if e.get("_mcap") is None)      # 缺股數或價格、無法估市值的缺漏
     problems = []
     if abs(resid) <= tol:
         status = "pass"
@@ -585,6 +640,11 @@ def compute(day: List[Dict], idx: Dict, prof: Dict[str, dict], used: Dict, prof_
     if miss_pct > MISSING_MAX_PCT:
         status = "fail"
         problems.append(f"成分股中資料缺漏而排除的市值約 {miss_pct:.2f}%，超過 {MISSING_MAX_PCT:g}%")
+    if miss_unknown > MISSING_UNKNOWN_MAX:
+        status = "fail"
+        problems.append(f"有 {miss_unknown} 檔成分股缺股數或價格、無法估計缺漏市值，超過 {MISSING_UNKNOWN_MAX} 檔")
+    elif miss_unknown and status == "pass":
+        status = "warn"
     gaps = []
     if refs is None:
         gaps.append("開盤競價基準表（TWT84U）暫時取不到或與日行情對不上：不比價（X）股票無法辨識，點數可能偏差")
@@ -628,20 +688,22 @@ def compute(day: List[Dict], idx: Dict, prof: Dict[str, dict], used: Dict, prof_
                 {"name": SRC_LABEL["rule"], "note": "成分股選股原則、無成交與除權息處理"}]
     return {
         "ok": True, "date": date, "points_ok": show_pts,
+        "warn_reason": ("gaps" if status == "warn" and abs(resid) <= tol else "resid" if status == "warn" else None),
         "index": {"name": "加權指數", "close": I1, "change": chg, "prev": round(I0, 2),
                   "change_pct": idx.get("change_pct") if idx.get("change_pct") is not None else round(chg / I0 * 100, 2)},
         "check": {
-            "status": status, "sum_points": round(s, 2), "official_points": chg, "resid": round(resid, 2),
-            "resid_pct": round(rel, 2) if rel is not None else None, "tolerance": round(tol, 2),
+            "status": status, "sum_points": P(s), "official_points": chg, "resid": P(resid),
+            "resid_pct": round(rel, 2) if rel is not None and show_pts else None, "tolerance": round(tol, 2),
             "tolerance_warn": round(tol_warn, 2), "weight_sum": round(wsum, 6),
-            "included": len(rows), "excluded": len(excluded), "nonmember": len(nonmember),
+            "included": len(rows), "excluded": len(excluded), "nonmember": len(nonmember), "missing_unknown": miss_unknown,
             "warned": sum(1 for r in rows if r["warn"]), "missing_mcap_pct": round(miss_pct, 3),
             "notrade": sum(1 for r in rows if any(n.startswith("當日無成交") for n in r["notes"])),
-            "events": sum(1 for r in rows if any(n.startswith(("除息：", "除權：")) for n in r["notes"])),
+            "events": sum(1 for r in rows if any(n.startswith(("除息：", "除權：", "除權息：")) for n in r["notes"])),
             "date_mismatch": sum(1 for e in excluded if e["reason"].startswith("行情日期")),
             "problems": problems, "gaps": gaps,
             "rules": [
-                f"成分股：所有上市普通股，排除變更交易方法（全額交割）與上市未滿一個日曆月的新股（依證交所編製要點）",
+                "成分股：所有上市普通股，排除變更交易方法（全額交割）與上市未滿一個日曆月的新股（依證交所編製要點）；"
+                "上櫃轉上市等當日即納入的例外、停止買賣保留市值等情形本站無法逐一辨識，由整體對帳把關",
                 f"逐筆：行情日期須與指數日期（{date}）相同、有已發行股數、有前一日基準價；不符者排除並列出原因",
                 "基準價：除息日用除息前收盤價（價格指數除息不調整），除權日用除權息參考價，其他用開盤競價基準；無成交以開盤競價基準計",
                 f"逐筆：漲跌幅超過 ±{LIMIT_PCT:g}% 或股數沿用舊資料者標示「注意」",
@@ -650,8 +712,9 @@ def compute(day: List[Dict], idx: Dict, prof: Dict[str, dict], used: Dict, prof_
             ],
         },
         "summary": {"up_points": P(up), "down_points": P(dn),
-                    "up_n": sum(1 for r in rows if r["points"] > 0), "down_n": sum(1 for r in rows if r["points"] < 0),
-                    "flat_n": sum(1 for r in rows if r["points"] == 0),
+                    "up_n": sum(1 for r in rows if r["points"] > 0) if show_pts else None,
+                    "down_n": sum(1 for r in rows if r["points"] < 0) if show_pts else None,
+                    "flat_n": sum(1 for r in rows if r["points"] == 0) if show_pts else None,
                     "top_weight_sum": round(sum(r["weight"] for r in top), 2),
                     "top_points_sum": P(sum(r["points"] for r in top))},
         "top_weight": [pub(r, i + 1) for i, r in enumerate(top)],
@@ -685,7 +748,10 @@ def _refresh() -> Dict:
         if day and idx:
             prof, prof_at = _profiles()
             if prof:
-                data = compute(day, idx, prof, used, prof_at, _fetch_aux(idx["date"]))
+                aux = _fetch_aux(idx["date"])
+                data = compute(day, idx, prof, used, prof_at, aux)
+                if aux.get("refs_rejected"):           # 這張表對不上：下次重新下載，不沿用快取
+                    _aux_cache.pop(idx["date"], None)
             else:
                 data = {"ok": False, "error": "上市公司基本資料（已發行股數）暫時取不到"}
         else:
@@ -693,15 +759,17 @@ def _refresh() -> Dict:
     except Exception as ex:
         logger.warning(f"index_contrib: 計算失敗：{type(ex).__name__} {ex}")
         data = {"ok": False, "error": "計算失敗"}
-    old = c["data"] if c["data"] and c["data"].get("ok") else None
-    if old is None:
-        try:
-            from state_store import store
-            saved = store.get_meta("index_contrib_last")
-            if isinstance(saved, dict) and saved.get("ok") and saved.get("points_ok") is not False and isinstance(saved.get("date"), str):
-                old = saved
-        except Exception:
-            pass
+    def publishable(x):
+        return isinstance(x, dict) and x.get("ok") and x.get("points_ok") is True and isinstance(x.get("date"), str)
+    old = c["data"] if publishable(c["data"]) else None
+    saved = None
+    try:
+        from state_store import store
+        saved = store.get_meta("index_contrib_last")
+    except Exception:
+        pass
+    if publishable(saved) and (old is None or saved["date"] > old.get("date", "")):
+        old = {k: v for k, v in saved.items() if k not in ("stale", "stale_reason", "latest_failed", "refreshing")}
     good = data.get("ok") and data.get("points_ok")
     if data.get("ok") and old and old.get("date", "") > data["date"]:
         good = False                                   # 不讓較舊的交易日蓋掉較新的
@@ -711,7 +779,8 @@ def _refresh() -> Dict:
         c.update(at=time.time(), data=data, ttl=_TTL_BEHIND if data["behind"] else _TTL_OK)
         try:
             from state_store import store
-            store.set_meta_if_newer("index_contrib_last", data, float(data["computed_at"]))
+            if not publishable(saved) or saved["date"] <= data["date"]:     # 交易日優先；同日才比計算時間
+                store.set_meta_if_newer("index_contrib_last", data, float(data["computed_at"]))
         except Exception:
             pass
         return data
@@ -722,7 +791,7 @@ def _refresh() -> Dict:
             out["latest_failed"] = {"date": data["date"], "check": data["check"]}
         c.update(at=time.time(), data=out, ttl=_TTL_FAIL)
         return out
-    if data.get("ok"):                                 # 從來沒有成功過：照實回傳（點數已是 None，前端只顯示權重）
+    if data.get("ok"):                                 # 從來沒有通過過：照實回傳（點數已是 None，前端只顯示權重；不會被當成「上次通過」）
         data["computed_at"] = int(time.time())
         c.update(at=time.time(), data=data, ttl=_TTL_FAIL)
         return data
@@ -740,12 +809,13 @@ def _bg():
 
 
 def _kick() -> threading.Thread:
-    t = _worker["t"]
-    if t is None or not t.is_alive():
-        t = threading.Thread(target=_bg, name="index_contrib_refresh", daemon=True)
-        _worker["t"] = t
-        t.start()
-    return t
+    with _kick_lock:                                   # 檢查與啟動在同一把短鎖內，不會同時開兩條
+        t = _worker["t"]
+        if t is None or not t.is_alive():
+            t = threading.Thread(target=_bg, name="index_contrib_refresh", daemon=True)
+            _worker["t"] = t
+            t.start()
+        return t
 
 
 def get(force: bool = False) -> Dict:
