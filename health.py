@@ -330,7 +330,11 @@ def _check_prod_config():
             warns.append("REQUIRE_LOGIN=0：登入牆已關閉" + ("，且 OWNER_FAIL_OPEN=1＝所有訪客都是站主"
                                                        if _os.environ.get("OWNER_FAIL_OPEN", "0").strip() == "1" else ""))
         if not _m.owner_emails():   # 2026-12-06 NEW-10：站主名單只讀環境變數（獨立檢查，不影響上面的登入牆警告）
-            fails.append("沒有設定 OWNER_EMAILS（目前沒有任何帳號具站主權限）")
+            fails.append("沒有設定 OWNER_EMAILS（登入帳號都不會被認成站主"
+                         + ("；但上面 OWNER_FAIL_OPEN=1 仍讓所有訪客都是站主" if (
+                             _os.environ.get("REQUIRE_LOGIN", "1").strip() == "0"
+                             and _os.environ.get("OWNER_FAIL_OPEN", "0").strip() == "1") else "")
+                         + "）")
     except Exception as e:
         warns.append(f"登入設定無法檢查（{e}）")
     if not (_os.environ.get("SESSION_SECRET") or "").strip():
