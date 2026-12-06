@@ -246,6 +246,30 @@ def test_stored_ai_report_sanitized_on_read_rule_untouched():
     assert got2["narrative"] == rule["narrative"]                              # 規則式摘要不動
 
 
+def test_sanitize_pathological_input_is_fast():
+    """Codex 12/06 HIGH：異常輸入（超長網域樣式、未閉合的連結）不能讓淨化卡住唯一的 worker。"""
+    import reports as R
+    bad = [("a-" * 20000) + ".", ("a." * 20000) + "x", "[" + "a" * 50000 + "](" + "b" * 50000,
+           ("a" * 63 + ".") * 3000 + "comx", "http://" + "a" * 100000, ("x." * 5000 + "com") * 5]
+    for t in bad:
+        t0 = time.monotonic()
+        R.sanitize_ai_text(t)
+        assert time.monotonic() - t0 < 1.0, t[:40]
+
+
+def test_history_list_headline_sanitized():
+    """Codex 12/06 LOW：歷史清單的摘要（list_report_dates）也從淨化後的內容取，舊存檔裡的網址不外露。"""
+    import reports as R
+
+    class S:
+        def get_meta(self, k, default=None):
+            if k == R._meta_key("postmarket", time.strftime("%Y-%m-%d", time.gmtime(time.time() + 8 * 3600))):
+                return json.dumps({"narrative": "【重點】點 evil.example.com/x 看", "narrative_source": "ai"})
+            return default
+    rows = R.list_report_dates("postmarket", days=1, store=S())
+    assert rows and "evil" not in rows[0]["headline"] and rows[0]["headline"].startswith("點")
+
+
 def test_history_headline_skips_ai_label():
     import reports as R
     first = next((ln for ln in (R.AI_LABEL + "\n【今日重點摘要】偏多").split("\n") if not ln.startswith("（")), "")
@@ -274,6 +298,7 @@ def test_ci_security_scans_pinned_and_non_blocking():
     assert re.search(r'GITLEAKS_VERSION: "\d+\.\d+\.\d+"', sec) and re.search(r'GITLEAKS_SHA256: "[0-9a-f]{64}"', sec)
     assert "sha256sum -c" in sec and "--redact" in sec
     assert sec.count("continue-on-error: true") >= 2 and "--exit-zero" in sec and "--exit-code 0" in sec
+    assert "-f json" in sec and "-f txt" not in sec and "cat bandit-report" not in sec   # 日誌只列規則／檔名／行號，不印原始碼片段
 
 
 # ═══════════════ OD-1205-11 heartbeat 標頭 ═══════════════
@@ -293,7 +318,7 @@ def test_heartbeat_accepts_header_bearer_and_legacy_query(hb):
     r = hb.get("/api/public/heartbeat", headers={"X-Heartbeat-Token": "hb-p2sec"})
     assert r.status_code == 200 and full <= set(r.get_json()) and A._HB_AUTH_LAST["via"] == "header"
     r = hb.get("/api/public/heartbeat", headers={"Authorization": "Bearer hb-p2sec"})
-    assert full <= set(r.get_json())
+    assert full <= set(r.get_json()) and A._HB_AUTH_LAST["via"] == "bearer"   # 不誤標成 X-Heartbeat-Token
     r = hb.get("/api/public/heartbeat?key=hb-p2sec")                       # 既有站外監測不受影響
     assert full <= set(r.get_json()) and A._HB_AUTH_LAST["via"] == "query"
     for bad in ({"X-Heartbeat-Token": "nope"}, {"Authorization": "Bearer nope"}, {}):
@@ -312,6 +337,7 @@ def test_ops_card_recommends_header():
     assert "未設定" in oc._hb_auth_text({"token_set": False})
     assert "建議" in oc._hb_auth_text({"token_set": True, "via": "query", "at": time.time()})
     assert "標頭" in oc._hb_auth_text({"token_set": True, "via": "header", "at": time.time()})
+    assert "Bearer" in oc._hb_auth_text({"token_set": True, "via": "bearer", "at": time.time()})
     assert "X-Heartbeat-Token" in oc._hb_auth_text({"token_set": True, "via": None, "at": None})
     c = {"facts": []}
     oc.card_site(c, {"heartbeat": None, "hb_auth": {"token_set": True, "via": "query", "at": time.time()}})
@@ -325,13 +351,9 @@ def adm(monkeypatch):
     monkeypatch.setattr(AA, "REQUIRED", True)
     monkeypatch.setenv("ADMIN_PASSWORD", "p2sec-strong-password")
     monkeypatch.delenv("ADMIN_SESSION_SECRET", raising=False)
-    AA._epoch_cache.update(v=None, until=0.0)
-    AA._sess_ok.clear()
     AA._fails.clear(); AA._gfails.clear()
     A.app.config["TESTING"] = True
     yield AA
-    AA._epoch_cache.update(v=None, until=0.0)
-    AA._sess_ok.clear()
 
 
 def _admin_login(c, pw="p2sec-strong-password"):
@@ -351,8 +373,7 @@ def test_admin_logout_revokes_server_side(adm):
     assert tok.startswith("v2.") and len(tok.split(".")[1]) >= 22      # 128-bit 隨機 session id
     assert adm.valid(tok)
     assert c.post("/api/admin/ping").status_code == 200
-    c.post("/api/admin/logout")
-    adm._sess_ok.clear()
+    assert c.post("/api/admin/logout").status_code == 200
     assert not adm.valid(tok), "登出後，被複製走的舊 cookie 也必須失效"
     c2 = A.app.test_client()
     c2.set_cookie(adm.COOKIE, tok)
@@ -399,10 +420,10 @@ def test_admin_absolute_and_idle_expiry(adm, monkeypatch):
 def test_admin_fail_closed_when_db_unreadable(adm, monkeypatch):
     t = adm.issue()
     from state_store import store
-    adm._sess_ok.clear(); adm._epoch_cache.update(v=None, until=0.0)
     monkeypatch.setattr(store, "read_meta", lambda k: ("error", None))
     assert not adm.valid(t)
     monkeypatch.setattr(store, "set_meta", lambda k, v: False)
+    monkeypatch.setattr(store, "set_meta_if_absent", lambda k, v: False)
     c = A.app.test_client()
     assert _admin_login(c).status_code == 503 and _cookie(c, adm.COOKIE) is None
 
@@ -426,3 +447,58 @@ def test_admin_tool_revoke_all_end_to_end(adm, cl):
     assert not adm.valid(tok)
     _member(cl, "rv")
     assert cl.post("/api/admin/tools", json={"action": "revoke_admin_sessions"}, headers=H).status_code == 403
+
+
+def test_admin_logout_db_failure_keeps_cookie_and_reports(adm, monkeypatch):
+    """Codex 12/06：資料庫刪不掉工作階段時，登出不能回報成功、也不刪瀏覽器 cookie（可以再按一次）。"""
+    from state_store import store
+    c = A.app.test_client()
+    assert _admin_login(c).status_code == 200
+    tok = _cookie(c, adm.COOKIE)
+    monkeypatch.setattr(store, "delete_meta", lambda k: False)
+    r = c.post("/api/admin/logout")
+    assert r.status_code == 503 and not (r.get_json() or {}).get("ok")     # 不回報成功（5xx 內文由 protect 統一改寫）
+    assert _cookie(c, adm.COOKIE) == tok and adm.valid(tok)
+    monkeypatch.undo()
+    monkeypatch.setattr(adm, "REQUIRED", True)
+    monkeypatch.setenv("ADMIN_PASSWORD", "p2sec-strong-password")
+    assert c.post("/api/admin/logout").status_code == 200 and not adm.valid(tok)
+
+
+def test_admin_refresh_racing_revoke_all_stays_revoked(adm, monkeypatch):
+    """Codex 12/06：續期與「撤銷全部」並行，續期用新世代重簽的 cookie 也不能復活（工作階段紀錄綁定舊世代）。"""
+    t = adm.issue()
+    sid, e, a = t.split(".")[1], t.split(".")[2], t.split(".")[3]
+    assert adm.revoke_all()
+    st, new_ep = adm._store().read_meta(adm._EPOCH_KEY)
+    forged = adm._make(new_ep, sid, int(a))              # 模擬並行續期讀到新世代後重簽
+    assert not adm.valid(forged) and not adm.valid(t) and adm.refresh(forged) is None
+
+
+def test_admin_epoch_first_creation_is_shared(adm, monkeypatch):
+    """Codex 12/06：兩個實例同時第一次建立撤銷世代，都讀回同一個值（不存在才寫入）。"""
+    from state_store import store
+    store.delete_meta(adm._EPOCH_KEY)
+    assert store.set_meta_if_absent(adm._EPOCH_KEY, "first") is True
+    assert store.set_meta_if_absent(adm._EPOCH_KEY, "second") is True
+    assert store.read_meta(adm._EPOCH_KEY) == ("ok", "first")
+    assert adm._epoch() == "first"
+    store.delete_meta(adm._EPOCH_KEY)
+    e1 = adm._epoch()
+    assert e1 and adm._epoch() == e1
+
+
+def test_admin_check_memoized_per_request(adm, monkeypatch):
+    """同一個請求內 guard／裝飾器／after 只查一次資料庫；不同請求各自重查（不跨請求快取撤銷狀態）。"""
+    from state_store import store
+    t = adm.issue()
+    calls = []
+    real = store.read_meta
+    monkeypatch.setattr(store, "read_meta", lambda k: (calls.append(k), real(k))[1])
+    with A.app.test_request_context("/api/settings"):
+        assert adm.valid(t) and adm.valid(t) and adm.refresh(t)
+    n = len(calls)
+    assert n == 2
+    with A.app.test_request_context("/api/settings"):
+        assert adm.valid(t)
+    assert len(calls) == 2 * n

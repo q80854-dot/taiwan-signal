@@ -122,6 +122,8 @@ def _hb_auth_text(a) -> Optional[str]:
     when = _tpe(a.get("at"))
     if a.get("via") == "header":
         return f"最近一次用標頭 X-Heartbeat-Token（{when}）"
+    if a.get("via") == "bearer":
+        return f"最近一次用標頭 Authorization: Bearer（{when}）"
     if a.get("via") == "query":
         return (f"最近一次用網址參數 ?key=（{when}）：仍可用，但金鑰會留在存取紀錄，"
                 "建議把站外監測改成帶標頭 X-Heartbeat-Token")

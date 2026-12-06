@@ -32,11 +32,12 @@ jobs:
         with:
           python-version-file: '.python-version'
       - run: pip install bandit==1.9.4
-      - name: bandit（只產報告）
+      - name: bandit（只產報告；只列規則、嚴重度、檔名與行號，不把原始碼片段印進日誌）
         run: |
-          bandit -r . -x ./tests,./docs,./research,./scripts -ll -f txt -o bandit-report.txt --exit-zero
-          { echo '## bandit（中、高風險；只產報告，不擋合併）'; echo '```'; tail -n 200 bandit-report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cat bandit-report.txt
+          bandit -r . -x ./tests,./docs,./research,./scripts -ll -f json -o bandit-report.json --exit-zero
+          python3 -c "import json;r=json.load(open('bandit-report.json'))['results'];print(f'中、高風險：{len(r)} 筆');[print(f\"{x['test_id']}  {x['issue_severity']}/{x['issue_confidence']}  {x['filename']}:{x['line_number']}  {x['test_name']}\") for x in r]" > bandit-summary.txt
+          { echo '## bandit（中、高風險；只產報告，不擋合併）'; echo '```'; head -n 200 bandit-summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat bandit-summary.txt
 
   gitleaks:
     runs-on: ubuntu-latest

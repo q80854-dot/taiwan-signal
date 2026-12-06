@@ -39,13 +39,15 @@ AI_MAX_CHARS = 6000
 AI_LABEL = "（AI 生成：本段由 AI 依本頁列出的已驗證資料撰寫，可能有誤，數字請以原始資料為準）"
 _AI_TRUNC_NOTE = "（AI 內容過長，以下已截斷）"
 _URL_GONE = "（網址已移除）"
-_MD_LINK_RE = _re_ai.compile(r"!?\[([^\]\n]{0,200})\]\(\s*[^)\s]+[^)]*\)")
-_SCHEME_RE = _re_ai.compile(r"(?i)\b(?:https?|ftp|file|javascript|vbscript|data|tg|mailto):(?://)?[^\s<>\"'「」『』（）()，。、；！？]*")
-_WWW_RE = _re_ai.compile(r"(?i)\bwww\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+[^\s<>\"'「」『』（）()，。、；！？]*")
+_URL_TAIL = r"[^\s<>\"'「」『』（）()，。、；！？]{0,500}"
+# 正規式都寫成「沒有歧義的切法」並限制長度，最壞情況也是線性時間（Codex 12/06：避免異常輸入卡住唯一的 worker）
+_MD_LINK_RE = _re_ai.compile(r"!?\[([^\]\n]{0,200})\]\(([^)\n]{1,2000})\)")
+_SCHEME_RE = _re_ai.compile(r"(?i)\b(?:https?|ftp|file|javascript|vbscript|data|tg|mailto):" + _URL_TAIL)
+_WWW_RE = _re_ai.compile(r"(?i)\bwww\." + _URL_TAIL)
 _DOMAIN_RE = _re_ai.compile(
-    r"(?i)(?<![A-Za-z0-9@.])(?:[A-Za-z0-9-]*[A-Za-z][A-Za-z0-9-]*\.)+"
-    r"(?:com|net|org|io|co|me|ly|cc|info|xyz|top|app|dev|link|site|online|gg|to|biz|club|shop|live)(?:\.[a-z]{2})?\b"
-    r"(?:/[^\s<>\"'「」『』（）()，。、；！？]*)?")
+    r"(?i)(?<![A-Za-z0-9@.-])(?:[A-Za-z0-9-]{1,63}\.){1,8}"
+    r"(?:com|net|org|io|co|me|ly|cc|info|xyz|top|app|dev|link|site|online|gg|to|biz|club|shop|live)(?:\.[a-z]{2})?"
+    r"(?![A-Za-z0-9-])(?:/" + _URL_TAIL + ")?")
 
 
 def sanitize_ai_text(text):
@@ -55,6 +57,7 @@ def sanitize_ai_text(text):
     t = str(text).replace("\r\n", "\n").replace("\r", "\n")
     if t.startswith(AI_LABEL):
         t = t[len(AI_LABEL):]
+    t = t[:AI_MAX_CHARS * 2]                # 先粗截再跑正規式（異常長的回應不會拖慢淨化）
     t = _MD_LINK_RE.sub(lambda m: m.group(1), t)
     for rx in (_SCHEME_RE, _WWW_RE, _DOMAIN_RE):
         t = rx.sub(_URL_GONE, t)
@@ -604,7 +607,7 @@ def list_report_dates(kind: str, days: int = 14, store=None) -> list:
             raw = store.get_meta(_meta_key(kind, d), "")
             if not raw:
                 continue
-            rep = json.loads(raw)
+            rep = _sanitize_stored(json.loads(raw))       # SEC-08：歷史清單的摘要也不帶舊存檔裡的網址
             tw = next((s for s in (rep.get("facts") or {}).get("sections", []) if s.get("id") == "taiwan"), {})
             ix = next((it for it in tw.get("items", []) if "加權" in str(it.get("label", ""))), {})
             import re as _re

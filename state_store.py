@@ -264,13 +264,13 @@ def _new_pg_conn():
     return psycopg2.connect(DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor, **kw)
 
 
-def _open_new():
-    """在總數上限內新開一條連線；上限已滿就等別人還回或關掉，逾時拋 OperationalError。"""
+def _open_new(deadline: float):
+    """在總數上限內新開一條連線；上限已滿就等別人還回或關掉，到 deadline（單調時鐘）仍沒有空位就拋 OperationalError。
+    跨實例租約與推播去重（_critical）不受上限限制：等不到連線時它們會「放行」，上限反而可能造成重複執行（Codex 12/06）。"""
     global _open_n
     import time as _t
     with _pool_cv:
-        if PG_MAX_OPEN:
-            deadline = _t.monotonic() + PG_OPEN_WAIT_S
+        if PG_MAX_OPEN and not getattr(_STMT_TLS, "critical", False):
             while _open_n >= PG_MAX_OPEN and not _idle:
                 left = deadline - _t.monotonic()
                 if left <= 0:
@@ -296,6 +296,18 @@ def _discard(c):
     with _pool_cv:
         _open_n = max(0, _open_n - 1)
         _pool_cv.notify()
+
+
+@contextmanager
+def _critical():
+    """跨實例租約、推播去重：維持改版前的行為（不受連線總數上限、不受 lock_timeout），
+    避免新的逾時讓這些「出錯就放行」的路徑更常放行。"""
+    prev = getattr(_STMT_TLS, "critical", False)
+    _STMT_TLS.critical = True
+    try:
+        yield
+    finally:
+        _STMT_TLS.critical = prev
 
 
 @contextmanager
@@ -344,6 +356,8 @@ def statement_timeout(ms: int):
 def _checkout():
     """從閒置池拿一條可用連線；沒有就新開（受 PG_MAX_OPEN 總數上限）。連不上資料庫時照舊拋出 OperationalError。"""
     global _pool_pid, _open_n
+    import time as _t
+    deadline = _t.monotonic() + PG_OPEN_WAIT_S             # 整次取用共用一個截止時間（被喚醒後沒搶到也不重算）
     while True:
         with _pool_lock:
             if _pool_pid != os.getpid():            # 保險：沒經過 register_at_fork 的 fork
@@ -353,7 +367,7 @@ def _checkout():
                 _pool_pid = os.getpid()
             c = _idle.pop()[0] if _idle else None
         if c is None:
-            c = _open_new()
+            c = _open_new(deadline)
             if c is None:
                 continue                            # 等待期間有閒置連線被放回，回頭取用
             return c
@@ -403,12 +417,14 @@ class StateStore:
             # ★ 2026-12-03：改從連線池取用（見 _checkout），用完 commit/rollback 後放回；連線壞了就丟掉不放回。
             raw_conn = _checkout()
             broken = False
-            cur = raw_conn.cursor()
+            cur = None
             try:
+                cur = raw_conn.cursor()         # F-02：建立 cursor 失敗也要經過下面的清理，連線額度才不會漏掉
                 if getattr(_STMT_TLS, "ms", None):
                     cur.execute(f"SET LOCAL statement_timeout = {int(_STMT_TLS.ms)}")
-                if getattr(_STMT_TLS, "no_lock_timeout", False) and PG_LOCK_TIMEOUT_MS:
-                    cur.execute("SET LOCAL lock_timeout = 0")       # F-02：只有啟動建表／加欄位用（見 _no_lock_timeout）
+                if PG_LOCK_TIMEOUT_MS and (getattr(_STMT_TLS, "no_lock_timeout", False)
+                                           or getattr(_STMT_TLS, "critical", False)):
+                    cur.execute("SET LOCAL lock_timeout = 0")       # F-02：啟動建表、租約與推播去重維持原本的等鎖行為
                 yield _CursorShim(cur, True)
                 raw_conn.commit()
             except BaseException as e:
@@ -421,10 +437,13 @@ class StateStore:
                     broken = True
                 raise
             finally:
-                try:
-                    cur.close()
-                except Exception:
+                if cur is None:
                     broken = True
+                else:
+                    try:
+                        cur.close()
+                    except Exception:
+                        broken = True
                 _checkin(raw_conn, broken)
         else:
             raw_conn = sqlite3.connect(DB_PATH, check_same_thread=False)
@@ -1227,6 +1246,20 @@ class StateStore:
             logger.error(f"set_meta: {e}")
             return False
 
+    def set_meta_if_absent(self, key: str, value: Any) -> bool:
+        """只在 key 不存在時寫入（兩個實例同時初始化時以先寫入者為準）。回傳是否執行成功（不代表是本次寫入的）。"""
+        try:
+            if USE_PG:
+                sql = "INSERT INTO meta(key,value,updated_at) VALUES(?,?,?) ON CONFLICT (key) DO NOTHING"
+            else:
+                sql = "INSERT OR IGNORE INTO meta(key,value,updated_at) VALUES(?,?,?)"
+            with self._conn() as conn:
+                conn.execute(sql, (key, json.dumps(value, ensure_ascii=False), datetime.now(timezone.utc).isoformat()))
+            return True
+        except Exception as e:
+            logger.error(f"set_meta_if_absent: {e}")
+            return False
+
     def update_meta_existing(self, key: str, value: Any) -> bool:
         """只更新已存在的 meta（不存在就不寫）：回傳是否真的更新到一列。
         用在「另一台可能剛刪掉」的鍵，避免 set_meta 的 upsert 把已刪除的資料插回去（Codex 12/05 第6輪）。"""
@@ -1324,6 +1357,10 @@ class StateStore:
             return 0
 
     def claim_notice(self, key: str, ttl_sec: int = 600) -> bool:
+        with _critical():                    # F-02：維持原本行為（見 _critical）
+            return self._claim_notice_impl(key, ttl_sec)
+
+    def _claim_notice_impl(self, key: str, ttl_sec: int = 600) -> bool:
         """跨實例去重：ttl_sec 秒內同一個 key 只有第一個呼叫者回傳 True（可以發送）。
         部署時 Render 會讓新舊實例短暫並存，排程各觸發一次，靠共用資料庫擋掉重複推播。
         資料庫出錯時採「放行」（寧可偶爾重複，也不能漏發）。"""
@@ -1359,6 +1396,10 @@ class StateStore:
             self._lease_ready = True
 
     def acquire_lease(self, key: str, holder: str, ttl_sec: int = 180) -> bool:
+        with _critical():                    # F-02：維持原本行為（見 _critical）
+            return self._acquire_lease_impl(key, holder, ttl_sec)
+
+    def _acquire_lease_impl(self, key: str, holder: str, ttl_sec: int = 180) -> bool:
         """沒有人持有（或前一個持有者已逾期）時取得租約，回傳 True。資料庫出錯時放行（寧可偶爾重複，不能漏跑）。"""
         import time as _t
         try:
@@ -1376,6 +1417,10 @@ class StateStore:
             return True
 
     def renew_lease(self, key: str, holder: str, ttl_sec: int = 180) -> bool:
+        with _critical():                    # F-02：維持原本行為（見 _critical）
+            return self._renew_lease_impl(key, holder, ttl_sec)
+
+    def _renew_lease_impl(self, key: str, holder: str, ttl_sec: int = 180) -> bool:
         """續約；回傳是否仍是持有者。資料庫出錯時回 True（無法確認就不中斷進行中的工作）。"""
         import time as _t
         try:
@@ -1389,6 +1434,10 @@ class StateStore:
             return True
 
     def release_lease(self, key: str, holder: str) -> None:
+        with _critical():                    # F-02：維持原本行為（見 _critical）
+            self._release_lease_impl(key, holder)
+
+    def _release_lease_impl(self, key: str, holder: str) -> None:
         try:
             self._ensure_lease()
             with self._conn() as conn:
@@ -1406,6 +1455,10 @@ class StateStore:
             return None
 
     def release_notice(self, key: str) -> None:
+        with _critical():                    # F-02：維持原本行為（見 _critical）
+            self._release_notice_impl(key)
+
+    def _release_notice_impl(self, key: str) -> None:
         """撤銷 claim_notice 的登記（發送失敗時呼叫），讓之後的重送不會被誤判為「已送過」。"""
         try:
             with self._conn() as conn:

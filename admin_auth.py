@@ -43,9 +43,8 @@ def configured():
 ABS_TTL = 12 * 3600       # 絕對期限：同一次登入最多 12 小時（期間有動作也一樣），之後要重新輸入密碼
 _EPOCH_KEY = "admin_session_epoch"
 _SESS_PREFIX = "admin_sess:"
-_CACHE_SECS = 5           # 撤銷狀態在本程序快取幾秒（部署重疊時另一個實例最多晚 5 秒看到撤銷；本程序的登出立即生效）
-_epoch_cache = {"v": None, "until": 0.0}
-_sess_ok = {}             # 雜湊後的 session id -> 快取到期時間（只快取「存在」）
+# 撤銷狀態每次都查共用資料庫（不在記憶體快取），部署重疊時另一個實例的登出／撤銷也立即生效；
+# 同一個請求內重複檢查（guard、裝飾器、after 順延）只查一次（記在 flask.g）。後台請求量很小，多兩筆查詢無妨。
 
 
 def _store():
@@ -54,25 +53,17 @@ def _store():
 
 
 def _epoch(create=True):
-    """撤銷世代（資料庫 meta）。讀不到回 None（呼叫端 fail-closed）；尚未建立時建立一個隨機值。"""
-    now = time.time()
-    if _epoch_cache["v"] and _epoch_cache["until"] > now:
-        return _epoch_cache["v"]
+    """撤銷世代（資料庫 meta）。讀不到回 None（呼叫端 fail-closed）。尚未建立時以「不存在才寫入」建立，
+    兩個實例同時初始化也會讀回同一個值（Codex 12/06）。"""
     st, v = _store().read_meta(_EPOCH_KEY)
-    if st == "error":
+    if st == "ok" and isinstance(v, str) and v:
+        return v
+    if st == "error" or not create:
         return None
-    if st == "missing" or not isinstance(v, str) or not v:
-        if not create:
-            return None
-        v = secrets.token_hex(16)
-        if not _store().set_meta(_EPOCH_KEY, v):
-            return None
-        st2, v2 = _store().read_meta(_EPOCH_KEY)      # 兩個實例同時建立時，以資料庫最後的值為準
-        if st2 != "ok" or not isinstance(v2, str) or not v2:
-            return None
-        v = v2
-    _epoch_cache.update(v=v, until=now + _CACHE_SECS)
-    return v
+    if not _store().set_meta_if_absent(_EPOCH_KEY, secrets.token_hex(16)):
+        return None
+    st2, v2 = _store().read_meta(_EPOCH_KEY)
+    return v2 if st2 == "ok" and isinstance(v2, str) and v2 else None
 
 
 def _key(epoch):
@@ -105,7 +96,7 @@ def _make(epoch, sid, abs_exp):
 
 
 def issue():
-    """建立一個新的後台工作階段（資料庫記一列）並回傳 cookie 值；資料庫寫不進去回 None（不發 cookie）。"""
+    """建立一個新的後台工作階段（資料庫記一列，綁定建立當下的撤銷世代）並回傳 cookie 值；資料庫寫不進去回 None。"""
     if not configured():
         return None
     ep = _epoch()
@@ -113,74 +104,80 @@ def issue():
         return None
     sid = secrets.token_urlsafe(16)
     abs_exp = int(time.time()) + ABS_TTL
-    if not _store().set_meta(_sid_key(sid), {"abs": abs_exp, "at": int(time.time())}):
+    if not _store().set_meta(_sid_key(sid), {"abs": abs_exp, "at": int(time.time()), "epoch": ep}):
         return None
     return _make(ep, sid, abs_exp)
 
 
-def _session_exists(sid):
-    k = _sid_key(sid)
-    now = time.time()
-    if _sess_ok.get(k, 0) > now:
-        return True
-    st, v = _store().read_meta(k)
-    if st != "ok":
-        return False                  # 不存在（已登出／撤銷）或讀取失敗：一律當成未登入
-    if len(_sess_ok) > 200:
-        for kk in [kk for kk, until in _sess_ok.items() if until <= now]:
-            _sess_ok.pop(kk, None)
-    _sess_ok[k] = now + _CACHE_SECS
-    return True
-
-
-def valid(tok):
+def _check(tok):
+    """驗證並回傳 (sid, abs_exp, epoch)；無效回 None。世代只讀一次，簽章與工作階段紀錄都對同一個世代比對：
+    「撤銷全部」換了世代之後，舊工作階段的紀錄世代對不上，即使並行的續期用新世代重簽也無效。"""
     if not configured() or not tok:
-        return False
+        return None
     p = _parse(tok)
     if not p:
-        return False
+        return None
     sid, exp, abs_exp, sig = p
     now = time.time()
     if exp <= now or abs_exp <= now or exp > abs_exp:
-        return False
+        return None
     try:
         ep = _epoch(create=False)
         if not ep or not hmac.compare_digest(sig, _sign(ep, sid, exp, abs_exp)):
-            return False
-        return _session_exists(sid)
+            return None
+        st, row = _store().read_meta(_sid_key(sid))
+        if st != "ok" or not isinstance(row, dict) or row.get("epoch") != ep:
+            return None                   # 已登出／撤銷、屬於舊世代，或讀取失敗：一律當成未登入
+        return sid, abs_exp, ep
     except Exception:
-        return False
+        return None
+
+
+def _check_cached(tok):
+    try:
+        from flask import g, has_request_context
+        if has_request_context():
+            memo = g.setdefault("_admin_chk", {})
+            if tok not in memo:
+                memo[tok] = _check(tok)
+            return memo[tok]
+    except Exception:
+        pass
+    return _check(tok)
+
+
+def valid(tok):
+    return _check_cached(tok) is not None
 
 
 def refresh(tok):
-    """順延閒置期限（同一個 session id、絕對期限不變）。無效回 None。"""
-    if not valid(tok):
+    """順延閒置期限（同一個 session id、絕對期限與世代不變）。無效回 None。"""
+    r = _check_cached(tok)
+    if not r:
         return None
-    sid, _exp, abs_exp, _sig = _parse(tok)
-    ep = _epoch(create=False)
-    return _make(ep, sid, abs_exp) if ep else None
+    sid, abs_exp, ep = r
+    return _make(ep, sid, abs_exp)
 
 
 def revoke(tok):
-    """登出：刪除這個工作階段的伺服器端紀錄（簽章正確才刪，避免任意刪別人的列）。回傳是否成功。"""
+    """登出：刪除這個工作階段的伺服器端紀錄。回傳 "done"（已撤銷）、"none"（本來就不是有效的工作階段）、
+    "unknown"（資料庫寫不進去，撤銷狀態未知）。簽章不對的 cookie 不能拿來刪別人的列。"""
     p = _parse(tok or "")
     if not p or not configured():
-        return False
+        return "none"
     sid, exp, abs_exp, sig = p
     ep = _epoch(create=False)
-    if not ep or not hmac.compare_digest(sig, _sign(ep, sid, exp, abs_exp)):
-        return False
-    k = _sid_key(sid)
-    _sess_ok.pop(k, None)
-    return bool(_store().delete_meta(k))
+    if ep is None:
+        st, _v = _store().read_meta(_EPOCH_KEY)
+        return "none" if st == "missing" else "unknown"
+    if not hmac.compare_digest(sig, _sign(ep, sid, exp, abs_exp)):
+        return "none"
+    return "done" if _store().delete_meta(_sid_key(sid)) else "unknown"
 
 
 def revoke_all():
     """站主工具：更換撤銷世代，所有後台登入（含目前這一個）立即失效。回傳是否成功。"""
-    v = secrets.token_hex(16)
-    ok = bool(_store().set_meta(_EPOCH_KEY, v))
-    _epoch_cache.update(v=None, until=0.0)
-    _sess_ok.clear()
+    ok = bool(_store().set_meta(_EPOCH_KEY, secrets.token_hex(16)))
     if ok:
         try:
             _store().prune_meta_prefix(_SESS_PREFIX, 7)
@@ -335,12 +332,18 @@ def _cookies_set(resp):
 
 
 def logout():
+    if REQUIRED:
+        try:
+            r = revoke(request.cookies.get(COOKIE, ""))     # 伺服器端刪除：舊 cookie 即使被複製也不能再用
+        except Exception:
+            r = "unknown"
+        if r == "unknown":
+            # 撤銷狀態未知（資料庫寫不進去）：不刪瀏覽器 cookie，讓使用者可以再按一次登出（Codex 12/06）
+            resp = jsonify({"ok": False, "error": "登出未完成（資料庫暫時無法寫入），請稍後再按一次登出"})
+            resp.status_code = 503
+            resp.headers["Cache-Control"] = "no-store"
+            return resp
     resp = jsonify({"ok": True})
-    try:
-        if REQUIRED:
-            revoke(request.cookies.get(COOKIE, ""))     # 伺服器端刪除：舊 cookie 即使被複製也不能再用
-    except Exception:
-        pass
     resp.delete_cookie(COOKIE, path="/")
     return resp
 

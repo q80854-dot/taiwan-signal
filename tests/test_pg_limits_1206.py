@@ -197,6 +197,81 @@ def test_init_db_disables_lock_timeout_only_for_startup(fake):
     assert not any("lock_timeout" in q for q in after)
 
 
+# ── Codex 12/06 第 1 輪 ──
+def test_cursor_creation_failure_releases_slot(fake, monkeypatch):
+    """建立 cursor 就失敗：連線當成壞掉丟掉、額度釋出（不會越用越少直到全站等不到連線）。"""
+    store, made = fake
+
+    def bad_cursor(self, *a, **k):
+        raise psycopg2.InterfaceError("connection already closed")
+    monkeypatch.setattr(_Conn, "cursor", bad_cursor)
+    for _ in range(4):
+        with pytest.raises(psycopg2.InterfaceError):
+            with store._conn():
+                pass
+    assert ss._open_n == 0 and len(ss._idle) == 0 and len(made) == 4 and all(c.closed for c in made)
+
+
+def test_wait_deadline_is_per_checkout_not_reset(fake, monkeypatch):
+    """等候期間被喚醒但沒拿到（別人搶走）時，不重新起算等候時間：總等候不超過 PG_OPEN_WAIT_S 太多。"""
+    store, made = fake
+    stop = threading.Event()
+
+    def poker():
+        while not stop.is_set():
+            with ss._pool_cv:
+                ss._pool_cv.notify_all()            # 一直假喚醒
+            time.sleep(0.05)
+    with store._conn():
+        with store._conn():
+            p = threading.Thread(target=poker); p.start()
+            t0 = time.monotonic()
+            with pytest.raises(psycopg2.OperationalError):
+                with store._conn():
+                    pass
+            waited = time.monotonic() - t0
+            stop.set(); p.join(2)
+    assert 0.9 <= waited < 2.5, waited
+
+
+def test_critical_paths_bypass_cap_and_lock_timeout(fake):
+    """租約與推播去重（出錯就放行的路徑）不受總數上限與 lock_timeout 影響，維持改版前行為。"""
+    store, made = fake
+    with store._conn():
+        with store._conn():
+            assert ss._open_n == 2
+            with ss._critical():
+                with store._conn() as c:
+                    c.execute("SELECT 1")
+            assert len(made) == 3                   # 滿了仍可開（不等、不拋錯）
+    assert "SET LOCAL lock_timeout = 0" in made[2].sql
+    assert not any("lock_timeout" in q for q in made[0].sql + made[1].sql)
+    assert ss._open_n == 3
+
+
+def test_lease_and_notice_run_as_critical(monkeypatch):
+    """acquire/renew/release_lease、claim/release_notice 都包在 _critical 裡。"""
+    seen = []
+    for name in ("acquire_lease", "renew_lease", "release_lease", "claim_notice", "release_notice"):
+        def impl(self, *a, _n=name, **k):
+            seen.append((_n, getattr(ss._STMT_TLS, "critical", False)))
+            return True
+        monkeypatch.setattr(ss.StateStore, "_" + name + "_impl", impl)
+        getattr(ss.StateStore.__new__(ss.StateStore), name)("k", "v") if name != "release_notice" else \
+            getattr(ss.StateStore.__new__(ss.StateStore), name)("k")
+    assert [n for n, _ in seen] == ["acquire_lease", "renew_lease", "release_lease", "claim_notice", "release_notice"]
+    assert all(flag for _, flag in seen)
+    assert not getattr(ss._STMT_TLS, "critical", False)
+
+
+def test_set_meta_if_absent_sqlite(tmp_path, monkeypatch):
+    monkeypatch.setattr(ss, "USE_PG", False)
+    monkeypatch.setattr(ss, "DB_PATH", str(tmp_path / "m.db"))
+    st = ss.StateStore()
+    assert st.set_meta_if_absent("k1", "a") and st.set_meta_if_absent("k1", "b")
+    assert st.read_meta("k1") == ("ok", "a")
+
+
 # ── 真 Postgres ──
 PG_URL = os.environ.get("TS_TEST_PG_URL", "")
 

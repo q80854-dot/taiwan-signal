@@ -1074,14 +1074,14 @@ def _heartbeat_token_ok() -> bool:
     tok = os.environ.get("HEARTBEAT_TOKEN", "")
     if not tok:
         return False
-    hdr = request.headers.get("X-Heartbeat-Token")
+    hdr, kind = request.headers.get("X-Heartbeat-Token"), "header"
     if hdr is None:
         auth = request.headers.get("Authorization", "")
         if auth[:7].lower() == "bearer ":
-            hdr = auth[7:].strip()
+            hdr, kind = auth[7:].strip(), "bearer"
     via = None
     if hdr is not None and _hm.compare_digest(str(hdr).encode(), tok.encode()):
-        via = "header"
+        via = kind
     elif "key" in request.args and _hm.compare_digest(str(request.args.get("key", "")).encode(), tok.encode()):
         via = "query"
     if via:
