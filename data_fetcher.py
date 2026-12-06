@@ -2732,8 +2732,16 @@ def _load_typhoon_past():
                 logger.warning(f"_load_typhoon_past: typhoon_closure 日期格式異常，不併入歷史：{last.get('date')!r}")
         # 12/06 Codex 第 5、6 輪：歷史清單沒有、但記憶體或 typhoon_closure 有的休市日，載入後補寫回歷史清單
         # （避免下一次休市覆寫 typhoon_closure 後漏記）。補寫失敗不影響載入結果（ok 仍為 True），60 秒後再試。
-        pending = (_typhoon_past["dates"] | ds) - set(v1)
-        _typhoon_past["dates"] |= ds
+        # 12/06 Codex 第 9 輪：官方行情確認有成交、推翻過休市判定的日子（本程序記下的，加上 typhoon_closure
+        # 標記 mis_override 的那一天）一律不算休市；資料庫歷史裡還有的話一併寫回移除。
+        rm = set(_typhoon_past.get("removed") or ())
+        if (isinstance(last, dict) and last.get("source") == "mis_override" and not last.get("reason")
+                and _typhoon_date_ok(last.get("date"))):
+            rm.add(last["date"])
+        ds -= rm
+        merged = (_typhoon_past["dates"] | ds) - rm
+        pending = (merged - set(v1)) | (set(v1) & rm)
+        _typhoon_past["dates"] = merged
         _typhoon_past["loaded"] = True
         _typhoon_past["ok"] = True
         _typhoon_past.pop("retry", None)
@@ -2781,6 +2789,7 @@ def _typhoon_writeback(force: bool = False):
 
 def _remember_typhoon_closure(date_str):
     _load_typhoon_past()
+    (_typhoon_past.get("removed") or set()).discard(date_str)
     _typhoon_past["dates"].add(date_str)
     if not _typhoon_past.get("loaded"):
         # 12/06 Codex 審查（fetch5 第 4 輪 #4）：歷史還沒成功載入時不寫回，避免只有今天的集合把資料庫裡的歷史蓋掉。
@@ -2967,10 +2976,12 @@ def refresh_typhoon_state(now=None) -> Optional[str]:
     if probed is True:
         _was = _typhoon_state.get("reason")
         _typhoon_state.update({"resolved": True, "reason": None})      # 確定今天有開盤，整天不用再探
-        _load_typhoon_past()
-        _had = date_str in _typhoon_past["dates"]
+        # 12/06 Codex 第 8、9 輪：記下「確認有成交」的日子。歷史這次讀不到、寫回失敗或跨日重新載入時，
+        # 都會把它從歷史扣掉並寫回，不會又被當成休市日。
+        _typhoon_past.setdefault("removed", set()).add(date_str)
         _typhoon_past["dates"].discard(date_str)                       # 暫定判定若曾進入記憶體集合，一併清掉
-        if _had and _typhoon_past.get("loaded"):                       # 12/06 Codex 第 8 輪：已寫進歷史清單的也移除
+        _load_typhoon_past()
+        if _typhoon_past.get("loaded"):
             _typhoon_past["pending_wb"] = True
             _typhoon_writeback(force=True)
         if _was:                                                       # 盤前停班公告判定被行情推翻

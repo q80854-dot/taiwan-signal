@@ -992,3 +992,72 @@ def test_mis_override_removes_today_from_persisted_history(monkeypatch):
     finally:
         df._typhoon_past.clear(); df._typhoon_past.update(saved_p)
         df._typhoon_state.clear(); df._typhoon_state.update(saved_s)
+
+
+def _mis_override_env(monkeypatch, today, mem, read_state):
+    import realtime
+    monkeypatch.setattr(store, "read_meta",
+                        lambda k: ("error", None) if read_state["fail"] else (("ok", mem.get(k)) if k in mem else ("missing", None)))
+    monkeypatch.setattr(store, "get_meta", lambda k, d=None: mem.get(k, d))
+    def _set(k, v):
+        if read_state.get("write_fail") and k == "typhoon_closure_dates":
+            return False
+        mem[k] = v
+        return True
+    monkeypatch.setattr(store, "set_meta", _set)
+    monkeypatch.setattr(df, "_fetch_official_holiday_set", lambda: set())
+    monkeypatch.setattr(df, "_closure_notify", lambda *a, **k: None)
+    monkeypatch.setattr(realtime, "fetch_mis", lambda *a, **k: {"2330": {"code": "2330", "date": today, "price": 1.0}})
+
+
+def test_mis_override_survives_history_read_failure(monkeypatch):
+    """Codex 第 9 輪 #1：行情推翻當下歷史讀不到，之後讀到時仍把今天從歷史扣掉並寫回。"""
+    from datetime import datetime as _dt
+    saved_p, saved_s = dict(df._typhoon_past), dict(df._typhoon_state)
+    now = _dt(2026, 12, 7, 11, 30); today = "2026-12-07"
+    mem = {"typhoon_closure_dates": ["2026-07-25", today],
+           "typhoon_closure": {"date": today, "reason": "typhoon", "source": "dgpa"}}
+    st = {"fail": True}
+    _mis_override_env(monkeypatch, today, mem, st)
+    try:
+        df._typhoon_past.clear(); df._typhoon_past.update({"loaded": False, "dates": set()})
+        df._typhoon_state.update({"date": None, "reason": None, "resolved": False, "last_probe": 0.0})
+        assert df.refresh_typhoon_state(now) is None
+        assert df._typhoon_past["loaded"] is False
+        st["fail"] = False; df._typhoon_past.pop("retry", None)
+        df._load_typhoon_past()
+        assert today not in df._typhoon_past["dates"] and today not in mem["typhoon_closure_dates"]
+    finally:
+        df._typhoon_past.clear(); df._typhoon_past.update(saved_p)
+        df._typhoon_state.clear(); df._typhoon_state.update(saved_s)
+
+
+def test_mis_override_survives_writeback_failure_across_day_change(monkeypatch):
+    """Codex 第 9 輪 #2：移除寫回失敗後換日重新載入，不會把已確認有成交的日子加回來。"""
+    from datetime import datetime as _dt
+    saved_p, saved_s = dict(df._typhoon_past), dict(df._typhoon_state)
+    now = _dt(2026, 12, 7, 11, 30); today = "2026-12-07"
+    mem = {"typhoon_closure_dates": ["2026-07-25", today],
+           "typhoon_closure": {"date": today, "reason": "typhoon", "source": "dgpa"}}
+    st = {"fail": False, "write_fail": True}
+    _mis_override_env(monkeypatch, today, mem, st)
+    try:
+        df._typhoon_past.clear(); df._typhoon_past.update({"loaded": False, "dates": set()})
+        df._typhoon_state.update({"date": None, "reason": None, "resolved": False, "last_probe": 0.0})
+        assert df.refresh_typhoon_state(now) is None
+        assert today in mem["typhoon_closure_dates"] and df._typhoon_past.get("pending_wb")
+        df._reset_typhoon_state()                                   # 換日
+        st["write_fail"] = False
+        df._load_typhoon_past()
+        assert today not in df._typhoon_past["dates"]                # 記憶體立刻扣掉；資料庫等 60 秒重試
+        df._typhoon_past["wb_retry"] = 0
+        df._load_typhoon_past()
+        assert mem["typhoon_closure_dates"] == ["2026-07-25"]
+        # 程序重啟（記憶體清空）：typhoon_closure 的 mis_override 標記仍讓今天不算休市
+        mem["typhoon_closure_dates"] = ["2026-07-25", today]
+        df._typhoon_past.clear(); df._typhoon_past.update({"loaded": False, "dates": set()})
+        df._load_typhoon_past()
+        assert today not in df._typhoon_past["dates"] and mem["typhoon_closure_dates"] == ["2026-07-25"]
+    finally:
+        df._typhoon_past.clear(); df._typhoon_past.update(saved_p)
+        df._typhoon_state.clear(); df._typhoon_state.update(saved_s)
