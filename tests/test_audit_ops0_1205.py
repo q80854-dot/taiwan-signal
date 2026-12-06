@@ -321,7 +321,7 @@ def test_usage_api_uses_single_snapshot(monkeypatch):
     _login(c, "member-" + uuid.uuid4().hex[:6] + "@example.com")
     assert c.get("/api/usage").status_code in (401, 403)
     c = app_module.app.test_client()
-    _login(c, "q80855@gmail.com")
+    _login(c, "owner-default@example.test")
     r = c.get("/api/usage")
     assert r.status_code == 200
     body = r.get_json()["llm"]

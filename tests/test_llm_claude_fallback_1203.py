@@ -201,6 +201,10 @@ def _tg(monkeypatch):
     monkeypatch.setattr(telegram_bot, "send_message", lambda chat, text, *a, **k: sent.append((chat, text)) or True)
     claimed = set()
     monkeypatch.setattr(store, "claim_notice", lambda k, ttl=600: (k not in claimed) and not claimed.add(k))
+    # 12/06 W10b 二審 #1：推播入口自己也查推播期限；這裡的報告日期是固定的過去日期，視為仍在期限內
+    import scheduled_jobs
+    monkeypatch.setattr(scheduled_jobs, "_past_deadline", lambda kind, d=None: False)
+    monkeypatch.setattr(scheduled_jobs, "_report_seconds_left", lambda kind, d=None: 3600.0)
     return sent
 
 

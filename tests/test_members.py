@@ -197,7 +197,7 @@ def test_member_roles(cl):
     assert cl.get("/api/state").status_code != 403
     assert cl.post("/api/my/watchlist", json={"code": "2330"}, headers=H).status_code == 200
     sub = "own-" + uuid.uuid4().hex[:6]               # 站主
-    members.upsert_member(sub, "q80855@gmail.com", "站主")
+    members.upsert_member(sub, "owner-default@example.test", "站主")
     cl.set_cookie(members.COOKIE, members.sign({"sub": sub, "exp": int(time.time()) + 3600}))
     assert cl.get("/api/me").get_json()["user"]["owner"] is True
     assert cl.get("/api/settings").status_code != 403
@@ -217,7 +217,7 @@ def test_public_pulse_and_headers(cl):
 def _owner_login(c):
     import uuid
     sub = "own-" + uuid.uuid4().hex[:6]
-    members.upsert_member(sub, "q80855@gmail.com", "站主")
+    members.upsert_member(sub, "owner-default@example.test", "站主")
     c.set_cookie(members.COOKIE, members.sign({"sub": sub, "exp": int(time.time()) + 3600}))
     return sub
 

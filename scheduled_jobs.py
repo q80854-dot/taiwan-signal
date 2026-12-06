@@ -13,6 +13,7 @@ import signal
 import logging
 import threading
 import time as _time
+from typing import Optional
 from datetime import datetime, timezone, timedelta
 
 
@@ -172,34 +173,572 @@ def _split_report(head: str, raw: str, tail: str, limit: int = _REPORT_PART_LIMI
     return parts
 
 
-def _push_report_tg(kind: str, rep) -> bool:
-    """把盤前／盤後報告推給站主 Telegram。同一天同一版本（AI／規則）只推一次（跨實例去重）。"""
+_REPORT_GATE_TTL = 2 * 86400
+
+
+def _report_gate_key(kind: str, date_str, src) -> str:
+    """報告發送權的業務鍵，與舊版 claim_notice 相同（承接上線當天舊版已登記的列）。"""
+    return f"report_tg:{kind}:{date_str}:{src}"
+
+
+def _report_version(parts: list) -> str:
+    """報告版本＝整份切段結果的 sha256 前 12 碼（W10b 設計 3.2）。"""
+    import hashlib
+    return hashlib.sha256("\x00".join(parts).encode("utf-8")).hexdigest()[:12]
+
+
+_REPORT_DB_RETRIES = 3          # 資料庫錯誤時最多再試 3 次（退避 1、2、4 秒），截止時間一到就不再試
+_REPORT_DB_ATTEMPT_SEC = 20.0   # 第 5 輪複審 #1：報告閘門每次資料庫嘗試，呼叫端最多等幾秒（且不超過推播期限）
+
+
+def _report_db_call(kind: str, date_str, attempt, on_late=None) -> str:
+    """第 5 輪複審 #1：在背景執行緒跑一次 attempt()，呼叫端最多等 min(距推播期限, _REPORT_DB_ATTEMPT_SEC) 秒——
+    涵蓋卡在取得連線、執行查詢或等提交回應。執行緒內另設 statement_timeout（只影響這個執行緒的交易）。
+    逾時：已過期限回 "expired_unclear"，否則回 "hung"（兩者都是「結果不明」：交易之後仍可能提交）。
+    被放棄的嘗試之後才完成（交易延遲提交）時，在那個背景執行緒呼叫 on_late(結果)；attempt 拋出的例外照樣拋給呼叫端。"""
+    left = _report_seconds_left(kind, date_str)
+    wait = max(0.01, min(left, _REPORT_DB_ATTEMPT_SEC))
+    box, lock = {}, threading.Lock()
+
+    def run():
+        try:
+            from state_store import statement_timeout
+            with statement_timeout(max(1, int(wait * 1000))):
+                v, exc = attempt(), None
+        except BaseException as e:      # noqa: B036 —— 交給呼叫端重新拋出（含模擬程序中止的測試例外）
+            v, exc = None, e
+        with lock:
+            box["v"], box["exc"] = v, exc
+            late = box.get("abandoned", False)
+        if not late:
+            return
+        if exc is not None:
+            logger.warning(f"[報告] {kind} {date_str} 已放棄等待的資料庫嘗試之後以例外結束：{exc}")
+        elif on_late is not None:
+            try:
+                on_late(v)
+            except Exception as e:
+                logger.warning(f"[報告] {kind} {date_str} 延遲完成的資料庫嘗試善後失敗：{e}")
+    th = threading.Thread(target=run, name=f"report-db:{kind}:{date_str}", daemon=True)
+    th.start()
+    th.join(wait)
+    with lock:
+        hung = "v" not in box
+        if hung:
+            box["abandoned"] = True
+    if hung:
+        logger.error(f"[報告] {kind} {date_str} 資料庫超過 {wait:g} 秒沒有回應，結果不明，放棄等待（不推播）")
+        return "expired_unclear" if _past_deadline(kind, date_str) else "hung"
+    if box["exc"] is not None:
+        raise box["exc"]
+    return box["v"]
+
+
+def _report_db_retry(kind: str, date_str, attempt, on_late=None) -> str:
+    """attempt() 回 "ok"／"taken"／"error"。"error" 時在推播期限前退避重試，最多 _REPORT_DB_RETRIES 次（12/06 複審 #1）。
+    第 2 輪複審 #1：第一次嘗試前、每次退避醒來後都重查期限；已過期回 "expired"（不再嘗試取得發送權）。
+    第 3 輪複審 #2：之前已有嘗試回過 "error"（Postgres 可能其實已提交）才因期限停下時，回 "expired_unclear"，
+    呼叫端要查回自己的閘門並告警（_report_unclear_expired）。
+    第 5 輪複審 #1：每次嘗試都經 _report_db_call（呼叫端等待有上限）；卡住回 "hung" 或 "expired_unclear"，不再重試
+    （結果不明，交易之後仍可能提交）；延遲提交由 on_late 善後。"""
+    if _past_deadline(kind, date_str):
+        return "expired"
+    st = _report_db_call(kind, date_str, attempt, on_late)
+    for i in range(_REPORT_DB_RETRIES):
+        if st != "error":
+            break
+        logger.warning(f"[報告] {kind} {date_str} 資料庫錯誤，{2 ** i} 秒後重試（第 {i + 1} 次）")
+        _time.sleep(2 ** i)
+        if _past_deadline(kind, date_str):
+            return "expired_unclear"
+        st = _report_db_call(kind, date_str, attempt, on_late)
+    return st
+
+
+def _report_late_commit(kind: str, date_str, src, key: str, holder: str, result) -> None:
+    """第 5 輪複審 #1：呼叫端已放棄等待的取得發送權之後才完成（交易延遲提交）。報告這次已決定不推播、也已告警；
+    提交成功（自己持有閘門）就把自己的閘門條件式標成 expired，之後同一份報告取不到發送權、重試排程也不補送。
+    只記錄，不再告警（避免洗版）。在背景執行緒執行。"""
+    if result != "ok":
+        logger.warning(f"[報告] {kind} {date_str}（{src}）延遲完成的取得發送權結果為 {result}，不需善後")
+        return
+    from state_store import store
+    ok = store.gate_set(key, "expired", holder=holder)
+    logger.warning(f"[報告] {kind} {date_str}（{src}）取得發送權的交易延遲提交；報告不推播，閘門"
+                   + ("已標成 expired" if ok else "標成 expired 失敗（仍不推播）"))
+
+
+def _report_unclear_expired(kind: str, date_str, src, key: str, holder: Optional[str], hung: bool = False) -> None:
+    """第 3 輪複審 #2：資料庫錯誤（結果不明，可能已提交）後重試時跨過推播期限。報告不推播（已存檔）；
+    查回閘門：是自己的且尚未傳輸 → 條件式（比對 holder）標成 expired；別人持有 → 由對方負責，只記錄；
+    沒有登記或資料庫仍不可用 → 照樣通知站主（_alert_once 去重失敗時仍會發送，不依賴資料庫）。
+    holder=None 表示還沒走到取得發送權（例如快照寫入失敗），直接通知。
+    第 5 輪複審 #1：hung=True 表示資料庫嘗試卡住（尚未到期限）——同樣結果不明，為避免重複不推播並告警。"""
+    from state_store import store
+    label = _REPORT_LABEL.get(kind, kind)
+    note = ""
+    if holder is not None:
+        # 第 4 輪複審 #2：資料庫可能卡住（查詢掛住、不是立即報錯）——查回與標記都有時間上限，逾時視同資料庫不可用
+        st, g = _bounded(lambda: store.gate_info(key), ("error", None), what="查回報告閘門")
+        if st == "ok" and g and g.get("holder") != holder:
+            logger.warning(f"[報告] {kind} {date_str}（{src}）資料庫錯誤後跨過期限；發送權由其他實例持有，交由對方處理")
+            return
+        if st == "ok" and g and g.get("transmit") in ("not_started", "started"):
+            ok = _bounded(lambda: store.gate_set(key, "expired", holder=holder), False, what="閘門標成過期")
+            note = "（發送權已登記，已標成過期）" if ok else "（發送權已登記，但標成過期失敗）"
+        elif st == "error":
+            note = "（資料庫仍無法使用，無法確認登記狀態）"
+    why = (f"資料庫超過 {_REPORT_DB_ATTEMPT_SEC:g} 秒沒有回應，取得發送權的結果不明（為避免重複推送）" if hung
+           else "資料庫結果不明（重試中）且已超過推播期限")
+    logger.error(f"[報告] {kind} {date_str}（{src}）{why}，不推播（報告已存檔）{note}")
+    _alert_owner_bounded(f"report_unclear_expired:{key}",
+                         f"{label}報告（{date_str}）已存檔，但沒有推播 Telegram：{why}{note}。"
+                         f"完整內容請看網站每日報告頁。", "warning", ttl_sec=_REPORT_GATE_TTL)
+
+
+def _report_expired_after_claim(kind: str, date_str, src, key: str, holder: Optional[str] = None) -> None:
+    """取得發送權後、呼叫 Telegram 前發現已過推播期限：不送（存檔照常），閘門標成 expired，記錄原因並通知站主。
+    第 3 輪複審 #3：只改自己持有的閘門（比對 holder）並檢查結果；閘門已不是自己的就只記錄、不告警。"""
+    from state_store import store
+    label = _REPORT_LABEL.get(kind, kind)
+    # 第 5 輪複審 #1：首發路徑上的閘門操作也有等待上限（資料庫卡住時仍往下走到站主告警）
+    if not _bounded(lambda: store.gate_set(key, "expired", holder=holder), False, timeout=_REPORT_DB_ATTEMPT_SEC,
+                    what="閘門標成過期"):
+        st, g = _bounded(lambda: store.gate_info(key), ("error", None), timeout=_REPORT_DB_ATTEMPT_SEC, what="查回報告閘門")
+        if st == "ok" and g and holder is not None and g.get("holder") != holder:
+            logger.warning(f"[報告] {kind} {date_str}（{src}）已過推播期限；閘門已不是本次持有，不改、不告警")
+            return
+        logger.warning(f"[報告] {kind} {date_str}（{src}）閘門標成 expired 失敗（{st}），仍不推播")
+    logger.warning(f"[報告] {kind} {date_str}（{src}）取得發送權時已過推播期限，不推播（報告已存檔）")
+    _alert_owner_bounded(f"report_expired:{key}", f"{label}報告（{date_str}）準備推播時已過推播期限，這次沒有推播 Telegram；"
+                         f"完整內容請看網站每日報告頁。", "warning", ttl_sec=_REPORT_GATE_TTL)
+
+
+def _report_gate_error_alert(kind: str, date_str, src) -> None:
+    """重試後仍無法登記發送權：降級為不推播（fail-closed，避免重複），通知站主。"""
+    label = _REPORT_LABEL.get(kind, kind)
+    logger.error(f"[報告] {kind} {date_str}（{src}）重試後仍無法登記發送權（資料庫錯誤），這份報告不推播")
+    _alert_owner_bounded(f"report_gate_err:{kind}:{date_str}",
+                         f"{label}報告（{date_str}）因資料庫錯誤（已重試 {_REPORT_DB_RETRIES} 次）無法登記發送權，這次沒有推播 Telegram"
+                         f"（避免重複推送）。報告內容仍可在網站每日報告頁查看。", "warning", ttl_sec=3600)
+
+
+def _push_report_tg(kind: str, rep, budget_until=None) -> bool:
+    """把盤前／盤後報告推給站主 Telegram。同一天同一版本（AI／規則）只推一次（跨實例去重）。
+
+    2026-12-06 W10b 第 1 步（站主核准 OD-1206-01 (a)，設計 v0.4 §3.6）：發送權改用嚴格閘門
+    （store.claim_gate）——資料庫錯誤時不送並告警；撤銷只撤自己的、且只在還沒開始傳輸時撤。
+    W10b 第 2 步：REPORT_DELIVERY_LEDGER=1 時改走逐段投遞帳本（_report_ledger_start），
+    確定沒送出的段落由 job_report_delivery_retry 補送；可能已送出的（unknown）不自動重送。
+    budget_until（time.time() 秒數）只對帳本路徑有效：重試排程從存檔補建時沿用整輪的時間預算（第 2 輪複審 #3）。"""
     try:
         if not rep or not str(rep.get("narrative") or "").strip():     # 全空白也不送（2026-12-06 W10a）
             return False
         import html as _h
+        import uuid
         import telegram_bot
         from state_store import store
         chat = str(getattr(telegram_bot, "TELEGRAM_CHAT_ID", "") or "")
-        if not chat or not getattr(telegram_bot, "TELEGRAM_BOT_TOKEN", ""):
+        if not chat.strip() or not getattr(telegram_bot, "TELEGRAM_BOT_TOKEN", ""):
             return False
         src = rep.get("narrative_source")
+        date_str = rep.get("date")
         label = _REPORT_LABEL.get(kind, kind)
         tag = "AI 整理" if src == "ai" else "規則版摘要（AI 暫時無法使用，稍後若有 AI 版會再推一次）"
-        head = f"📰 <b>{label}市場報告 {_h.escape(str(rep.get('date') or ''))}</b>\n<i>{_h.escape(tag)}</i>"
+        head = f"📰 <b>{label}市場報告 {_h.escape(str(date_str or ''))}</b>\n<i>{_h.escape(tag)}</i>"
         tail = "\n\n完整數據：taiwan-signal.onrender.com 每日報告頁"
-        cont = f"{label}{'AI' if src == 'ai' else '規則'}版 {_h.escape(str(rep.get('date') or ''))}｜"
+        cont = f"{label}{'AI' if src == 'ai' else '規則'}版 {_h.escape(str(date_str or ''))}｜"
         parts = _split_report(head, str(rep["narrative"]), tail, cont=cont)   # 先切好再登記：切段失敗不會佔住發送權
-        if not store.claim_notice(f"report_tg:{kind}:{rep.get('date')}:{src}", 2 * 86400):
+        version = _report_version(parts)
+        if _report_ledger_on():
+            import delivery
+            return _report_ledger_start(budget_until=budget_until, snap={
+                "kind": kind, "date": date_str, "src": src, "version": version, "raw": str(rep["narrative"]),
+                "head": head, "tail": tail, "cont": cont, "parts": parts,
+                # 收件人一定明確給站主本人：deliver 沒拿到收件人會改用訊號收件人名單（頻道、訂閱者），報告會被外送
+                "recipients": [{"recipient_key": delivery.normalize_chat(chat), "roles": ["owner"]}]})
+        key = _report_gate_key(kind, date_str, src)
+        holder = uuid.uuid4().hex
+        # 12/06 複審 #1：取得發送權與「已開始傳輸」同一個交易寫入；資料庫短暫錯誤時在截止前有上限地退避重試
+        # 第 5 輪複審 #1：每次嘗試的等待有上限；卡住（結果不明）就不推播、告警，延遲提交由 _report_late_commit 善後
+        st = _report_db_retry(kind, date_str, lambda: store.claim_gate(key, _REPORT_GATE_TTL, holder, "legacy", version,
+                                                                         transmit="started"),
+                              on_late=lambda v: _report_late_commit(kind, date_str, src, key, holder, v))
+        if st == "expired":
+            logger.warning(f"[報告] {kind} {date_str}（{src}）已過推播期限，不推播（報告已存檔）")
             return False
-        ok = True
+        if st in ("expired_unclear", "hung"):
+            _report_unclear_expired(kind, date_str, src, key, holder, hung=(st == "hung"))
+            return False
+        if st == "error":
+            _report_gate_error_alert(kind, date_str, src)
+            return False
+        if st != "ok":
+            return False
+        failed, sent, cut = 0, 0, None
+        # 第 4 輪複審 #1：傳給傳輸層的期限是由報告日期＋場次直接算出的固定 epoch（盤前＝報告日 13:30、
+        # 盤後＝隔天 00:00），不再用「剩餘秒數＋稍後才讀的 time.time()」換算（兩次讀鐘之間暫停會讓期限往後移）
+        deadline = _report_deadline_ts(kind, date_str)
         for i, t in enumerate(parts):
-            ok = telegram_bot.send_message(chat, t) and ok
-        logger.info(f"[報告] {kind} {rep.get('date')}（{src}）已推播站主 Telegram：{'成功' if ok else '部分失敗'}")
+            # 第 3 輪複審 #1：每一段送出前查期限，並把期限交給傳輸層（去重查詢後、每次 HTTP 嘗試前、退避醒來後都查）
+            if _past_deadline(kind, date_str):
+                cut = i
+                break
+            info = {}
+            if telegram_bot.send_message(chat, t, deadline_ts=deadline, outcome=info):
+                sent += 1
+                continue
+            # 第 4 輪複審 #3：傳輸層因期限停下（含 429 等待會跨過期限而提前回 False）＝截止截斷，不是一般失敗
+            if info.get("deadline_cut") and not info.get("http_attempts"):
+                cut = i                                   # 這段一次 HTTP 都沒打：不算失敗
+                break
+            failed += 1
+            if info.get("deadline_cut") or _past_deadline(kind, date_str):   # 這段因期限中止（或失敗時已過期）：後面的都不送
+                cut = i
+                break
+        if cut == 0 and sent == 0 and failed == 0:     # 一段都還沒嘗試就過期（DB 等待可能跨過期限）
+            _report_expired_after_claim(kind, date_str, src, key, holder)
+            return False
+        _bounded(lambda: store.gate_set(key, "done", holder=holder), False, timeout=_REPORT_DB_ATTEMPT_SEC,
+                 what="閘門標成已完成")
+        if cut is not None:
+            left_n = len(parts) - sent
+            logger.warning(f"[報告] {kind} {date_str}（{src}）推播途中超過推播期限：確認送達 {sent}/{len(parts)} 則，其餘停送或未確認送達")
+            # 第 4 輪複審 #3：其餘段落含「已打出 HTTP 但逾時／失敗」的，Telegram 可能其實已收到，只能說未確認送達
+            _alert_once(f"report_tg_cut:{key}",
+                        f"{label}報告（{date_str}）推播途中超過推播期限：確認送達 {sent}/{len(parts)} 則，其餘 {left_n} 則未確認送達"
+                        f"（期限到就停送，不會自動補送）；完整內容請看網站每日報告頁。", "warning", ttl_sec=_REPORT_GATE_TTL)
+            return False
+        ok = failed == 0
+        logger.info(f"[報告] {kind} {date_str}（{src}）已推播站主 Telegram：{'成功' if ok else f'{failed}/{len(parts)} 則失敗'}")
+        if not ok:
+            _alert_once(f"report_tg_fail:{key}",
+                        f"{label}報告（{date_str}）推播 Telegram 有 {failed}/{len(parts)} 則失敗。舊路徑不會自動重送"
+                        f"（無法確定對方是否已收到）；請到網站每日報告頁查看完整內容。", "warning", ttl_sec=_REPORT_GATE_TTL)
         return ok
     except Exception as e:
         logger.warning(f"_push_report_tg({kind}): {e}")
         return False
+
+
+# ───────── 站主報告逐段投遞帳本（W10b 第 2 步；設計 v0.4 §3；REPORT_DELIVERY_LEDGER=1 才啟用）─────────
+_REPORT_SCHED_MIN = {"premarket": 8 * 60 + 35, "postmarket": 21 * 60 + 35}
+
+
+def _report_ledger_on() -> bool:
+    """新路徑開關。所有實例都換成嚴格閘門版（第 1 步）之後才可設 REPORT_DELIVERY_LEDGER=1（設計 3.6）。"""
+    return os.environ.get("REPORT_DELIVERY_LEDGER", "").strip() == "1"
+
+
+def _build_report_for_push(kind: str):
+    """排程、開機補發、AI 重試：產生「之後要推播」的報告。帳本路徑啟用時在 reports.push_intent() 內產生（每版另存副本）。"""
+    import reports
+    ctx = getattr(reports, "push_intent", None)
+    if ctx is None or not _report_ledger_on():
+        return reports.build_report(kind)
+    with ctx():
+        return reports.build_report(kind)
+
+
+def _report_snap_key(kind: str, date_str, src, version) -> str:
+    return f"{date_str}:{kind}:{src}:v{version}"
+
+
+def _report_seg_no(subject_key: str) -> int:
+    try:
+        return int(str(subject_key).rsplit(":p", 1)[1].split("of", 1)[0])
+    except (IndexError, ValueError):
+        return 0
+
+
+def _report_ledger_items(snap: dict) -> list:
+    parts, ver = snap["parts"], snap["version"]
+    n = len(parts)
+    return [{"occurrence_key": f"{snap['date']}:{snap['kind']}", "message_kind": f"report_{snap['kind']}",
+             "subject_key": f"{snap['src']}:v{ver}:p{i}of{n}", "recipient": rc, "body": body,
+             "ref": _report_snap_key(snap["kind"], snap["date"], snap["src"], ver)}
+            for rc in snap["recipients"] for i, body in enumerate(parts, 1)]
+
+
+def _report_ledger_plan(snap: dict, gate_key: str) -> int:
+    """補建用（閘門已在、段落不在）：依快照把全部段落寫成 pending，並在同一個交易內把閘門標成 started。失敗丟例外。"""
+    import delivery
+    from state_store import store
+    ver = snap["version"]
+    items = _report_ledger_items(snap)
+
+    def mark(conn):
+        if not store.gate_set(gate_key, "started", version=ver, conn=conn):
+            raise RuntimeError("報告閘門已不是這個版本")
+    return delivery.plan_batch(items, extra=mark)
+
+
+def _report_ledger_start(snap: dict, budget_until=None) -> bool:
+    """帳本路徑首發：①寫不可變投遞快照 ②取得嚴格閘門（path=ledger，記下版本）③批次登記全部段落並把閘門標成 started
+    ④依序逐段送出。①～③任一步失敗整份不送（fail-closed）並告警。
+    12/06 複審 #1：②③是同一個交易（claim_gate 的 transmit="started"＋extra 寫入段落），資料庫錯誤時整個回滾、
+    在截止前有上限地退避重試；①的快照寫入同樣重試。
+    與設計的差異：快照在取得閘門「之前」寫（設計是與批次登記同一交易）。快照以版本為鍵、不可變，提早寫只會多留一份
+    沒用到的快照，卻讓「取得閘門後、批次登記前中止」也能從快照補建。"""
+    import json
+    import uuid
+    import delivery
+    from state_store import store
+    kind, date_str, src, ver = snap["kind"], snap["date"], snap["src"], snap["version"]
+    label = _REPORT_LABEL.get(kind, kind)
+    key = _report_gate_key(kind, date_str, src)
+    sk = _report_snap_key(kind, date_str, src, ver)
+    box = {}
+
+    def write_snapshot():
+        try:
+            delivery.save_snapshot(sk, json.dumps(snap, ensure_ascii=False))
+            stored = delivery.get_snapshot(sk)      # 已有同版本快照就用原本那份（收件人以首次為準）
+            box["snap"] = json.loads(stored) if stored else None
+            return "ok" if box["snap"] else "error"
+        except Exception as e:
+            logger.error(f"[報告] {kind} {date_str}（{src}）投遞快照寫入失敗：{e}")
+            return "error"
+    st = _report_db_retry(kind, date_str, write_snapshot)
+    if st == "expired":
+        logger.warning(f"[報告] {kind} {date_str}（{src}）已過推播期限，不推播（報告已存檔）")
+        return False
+    if st in ("expired_unclear", "hung"):           # 還沒取得發送權：直接通知站主（第 3 輪複審 #2、第 5 輪 #1）
+        _report_unclear_expired(kind, date_str, src, key, None, hung=(st == "hung"))
+        return False
+    if st != "ok":
+        _alert_once(f"report_ledger_fail:{key}", f"{label}報告（{date_str}）無法寫入投遞快照（資料庫錯誤），這次沒有推播 Telegram。"
+                    f"報告內容仍可在網站每日報告頁查看。", "warning", ttl_sec=3600)
+        return False
+    snap = box["snap"]
+    items = _report_ledger_items(snap)
+    holder = uuid.uuid4().hex
+
+    def claim():
+        try:
+            delivery.ensure_table()                 # DDL 不放進取得發送權的交易，但同樣在重試包裝內（第 2 輪複審 #5）
+        except Exception as e:
+            logger.warning(f"[報告] 投遞帳本表檢查失敗：{e}")
+            return "error"
+        # 同一個 holder 重試時（Postgres 提交結果不明），claim_gate 會冪等重取並補寫段落（第 2 輪複審 #2）
+        return store.claim_gate(key, _REPORT_GATE_TTL, holder, "ledger", ver, transmit="started",
+                                extra=lambda conn: delivery.insert_items(conn, items))
+    st = _report_db_retry(kind, date_str, claim, on_late=lambda v: _report_late_commit(kind, date_str, src, key, holder, v))
+    if st == "expired":
+        logger.warning(f"[報告] {kind} {date_str}（{src}）已過推播期限，不推播（報告已存檔）")
+        return False
+    if st in ("expired_unclear", "hung"):           # 第 3 輪複審 #2：可能已提交的自己的閘門標 expired，並告警
+        _report_unclear_expired(kind, date_str, src, key, holder, hung=(st == "hung"))
+        return False
+    if st == "error":                               # 整個交易回滾：沒有閘門、也沒有段落，一則都沒送
+        _report_gate_error_alert(kind, date_str, src)
+        return False
+    if st != "ok":
+        return False
+    if budget_until is None:
+        budget_until = _time.time() + _REPORT_RUN_BUDGET_SEC
+    return _report_ledger_process(kind, date_str, src, ver, budget_until=budget_until)["complete"]
+
+
+def _report_gap(kind: str, date_str, row: dict, n: int, status: str) -> None:
+    """某一段 unknown／rejected：不自動重送，寫一筆站主可見事件（後面的段落照送，事件註明可能缺漏）。"""
+    label = _REPORT_LABEL.get(kind, kind)
+    no = _report_seg_no(row["subject_key"])
+    why = "被 Telegram 拒收" if status == "rejected" else "結果不確定（可能已送出）"
+    err = f"（{row.get('error')}）" if row.get("error") else ""
+    _alert_once(f"report_seg:{row['occurrence_key']}:{row['subject_key']}:{status}",
+                f"{label}報告（{date_str}）第 {no}/{n} 段{why}{err}，不會自動重送；後面的段落照送，第 {no} 段可能缺漏。"
+                f"確定沒收到再到站主頁「站主報告未完成段落」按補送。", "warning", ttl_sec=_REPORT_GATE_TTL)
+
+
+_REPORT_RUN_BUDGET_SEC = 300    # 帳本投遞單輪時間預算（首發或重試排程一輪），用完的段落留到下一輪（第 2 輪複審 #3）
+
+
+def _report_ledger_process(kind: str, date_str, src, version, sender=None, budget_until=None) -> dict:
+    """依段落順序處理閘門綁定版本的 pending／retryable（設計 3.4）：
+    · 一律用帳本存的原始本文與收件人重送，不重算報告；
+    · 遇到第一段送不出去（retryable、正在送）就停下，後面的留在 pending，避免站主先收到後半段；
+    · unknown／rejected 不自動重送，後面的照送並寫事件；同一段有 accepted 的手動補送列就算完成，
+      有 sending／unknown／rejected 的補送列也不自動送（手動補送與自動重試共用同一段的發送權）。
+    每段都到最終狀態後把閘門標成 done。回傳摘要（complete＝每段都 accepted）。
+    第 2 輪複審 #1／#3：每段送出前查推播期限與本輪時間預算（budget_until，time.time() 秒數）；
+    deliver 內 429／連線退避的等待也不得超過兩者，超過就停下、留到下一輪（過期的由重試排程記成事件）。"""
+    import delivery
+    from state_store import store
+    occ, mk = f"{date_str}:{kind}", f"report_{kind}"
+    prefix = f"{src}:v{version}:p"
+    rows = delivery.rows_for(occ, mk)
+    segs = sorted((r for r in rows if not r.get("resend_of") and str(r["subject_key"]).startswith(prefix)),
+                  key=lambda r: (_report_seg_no(r["subject_key"]), r["recipient_key"]))
+    resends = {}
+    for r in rows:
+        if r.get("resend_of"):
+            resends.setdefault(r["resend_of"], []).append(r["status"])
+    out = {"total": len(segs), "accepted": 0, "sent": 0, "gaps": [], "stopped_at": None, "complete": False}
+    if not segs:
+        return out
+    n = max(_report_seg_no(r["subject_key"]) for r in segs)
+    base = sender or delivery.send_once_report
+    wire = []
+
+    def counted(*a):                                         # 只有真的傳輸才算「本次送出」（搶不到發送權時不會呼叫）
+        wire.append(1)
+        return base(*a)
+    deadline = _report_deadline_ts(kind, date_str)
+    for r in segs:
+        no, rs = _report_seg_no(r["subject_key"]), resends.get(r["id"], [])
+        if r["status"] == "accepted" or "accepted" in rs:
+            out["accepted"] += 1
+            continue
+        if r["status"] == "sending" or "sending" in rs:
+            out["stopped_at"] = no                           # 另一方正在送這一段：下次再看
+            break
+        bad = r["status"] if r["status"] in ("unknown", "rejected") else next((s for s in rs if s in ("unknown", "rejected")), None)
+        if bad:
+            _report_gap(kind, date_str, r, n, bad)
+            out["gaps"].append(no)
+            continue
+        left = _report_seconds_left(kind, date_str)
+        if left <= 0 or (budget_until is not None and _time.time() >= budget_until):
+            out["stopped_at"], out["reason"] = no, ("expired" if left <= 0 else "budget")
+            break
+        # 第 4 輪複審 #1：期限用報告日期＋場次算出的固定 epoch，不用「剩餘秒數＋稍後讀的時鐘」換算
+        until = deadline if budget_until is None else min(budget_until, deadline)
+        roles = [x for x in str(r.get("roles") or "").split(",") if x]
+        try:
+            before = len(wire)
+            # deliver 內部以條件式 UPDATE（pending／retryable → sending）搶這一段；搶不到（例如手動補送已拿走）就不傳輸
+            res = delivery.deliver(occ, mk, r["subject_key"], r["body"], [{"recipient_key": r["recipient_key"], "roles": roles}],
+                                   ref=r.get("ref"), sender=counted, deadline_ts=until)
+            st = res["by_recipient"].get(r["recipient_key"])
+        except Exception as e:                               # 送出前（_claim）或送出後（_finish）資料庫失敗：這段與後面的留待重試
+            logger.warning(f"[報告] {kind} {date_str} 第 {no} 段投遞中斷（資料庫）：{e}")
+            out["stopped_at"] = no
+            break
+        if st == "accepted":
+            out["accepted"] += 1
+            out["sent"] += 1 if len(wire) > before else 0
+            continue
+        if st in ("unknown", "rejected"):
+            _report_gap(kind, date_str, dict(r, status=st, error=None), n, st)
+            out["gaps"].append(no)
+            continue
+        out["stopped_at"] = no                               # retryable／pending：依序停下
+        break
+    out["complete"] = out["stopped_at"] is None and out["accepted"] == out["total"]
+    if out["stopped_at"] is None:
+        store.gate_set(_report_gate_key(kind, date_str, src), "done", version=version)
+    logger.info(f"[報告] {kind} {date_str}（{src}）逐段投遞：{out['accepted']}/{out['total']} 段已送達，本次送出 {out['sent']} 段"
+                + (f"，第 {out['gaps']} 段不確定或被拒" if out["gaps"] else "")
+                + (f"，停在第 {out['stopped_at']} 段待重試" if out["stopped_at"] else ""))
+    return out
+
+
+def _report_window(kind: str, date_str) -> str:
+    """early（今天還沒到排程時間）／open（可推播）／expired（已過推播期限，沿用 _past_deadline：盤前 13:30、盤後當日 24:00）。"""
+    if _past_deadline(kind, date_str):
+        return "expired"
+    now = datetime.now(TZ_TAIPEI)
+    if now.strftime("%Y-%m-%d") != date_str or now.hour * 60 + now.minute < _REPORT_SCHED_MIN.get(kind, 0):
+        return "early"
+    return "open"
+
+
+def _report_retry_one(kind: str, date_str, src, can_send: bool = True, budget_until=None) -> str:
+    """重試排程對一份報告（日期＋種類＋版本來源）做的事。回傳簡短結果（日誌與測試用）。"""
+    import json
+    import delivery
+    import reports
+    from state_store import store
+    win = _report_window(kind, date_str)
+    if win == "early":
+        return "early"
+    label = _REPORT_LABEL.get(kind, kind)
+    key = _report_gate_key(kind, date_str, src)
+    st, g = store.gate_info(key)
+    if st == "error":
+        return "db_error"
+    if st == "missing":
+        if win != "open" or not can_send:
+            return "none"
+        raw = delivery.get_snapshot(reports.saved_copy_key(kind, date_str, src))
+        if not raw:
+            return "none"
+        # 報告已存檔、還沒取得發送權就中止：從不可變副本補建（內容取自存檔，不重算報告）
+        logger.warning(f"[報告] {kind} {date_str}（{src}）已存檔但沒有投遞紀錄，從存檔副本補建後送出")
+        if budget_until is not None and _time.time() >= budget_until:
+            return "budget"
+        return "rebuilt" if _push_report_tg(kind, json.loads(raw), budget_until=budget_until) else "rebuilt_incomplete"
+    if g.get("path") != "ledger":
+        return "legacy"                     # 舊路徑（含舊版 claim_notice）：一律視為已嘗試送出，不自動補送
+    if g.get("transmit") in ("done", "expired"):
+        return g["transmit"]
+    ver = g.get("version")
+    occ, mk = f"{date_str}:{kind}", f"report_{kind}"
+    rows = delivery.rows_for(occ, mk)
+    prefix = f"{src}:v{ver}:p"
+    mine = [r for r in rows if not r.get("resend_of") and str(r["subject_key"]).startswith(prefix)]
+    orphans = sorted({str(r["subject_key"]).split(":p")[0] for r in rows if not r.get("resend_of")
+                      and str(r["subject_key"]).startswith(f"{src}:v") and not str(r["subject_key"]).startswith(prefix)})
+    if orphans:                              # 只送閘門綁定的版本；其他版本留下的列不送（不新舊混送）
+        _alert_once(f"report_orphan:{occ}:{src}", f"{label}報告（{date_str}）帳本裡有不屬於目前版本的段落（{'、'.join(orphans)}），"
+                    f"不會自動送出；必要時到站主頁確認後補送。", "warning", ttl_sec=_REPORT_GATE_TTL)
+    if win == "expired":
+        done_ids = {r["resend_of"] for r in rows if r.get("resend_of") and r["status"] == "accepted"}
+        left = [r for r in mine if r["status"] != "accepted" and r["id"] not in done_ids]
+        if left or not mine:
+            _alert_once(f"report_expired:{key}", f"{label}報告（{date_str}）已過推播期限，仍有"
+                        f"{f' {len(left)} 段' if mine else '整份'}沒有確認送達，不再自動補送；完整內容請看網站每日報告頁。",
+                        "warning", ttl_sec=_REPORT_GATE_TTL)
+        store.gate_set(key, "expired" if (left or not mine) else "done", version=ver)
+        return "expired"
+    if not can_send:
+        return "closed"
+    if not mine:                             # 取得閘門後、批次登記前中止：從不可變快照補建
+        raw = delivery.get_snapshot(_report_snap_key(kind, date_str, src, ver))
+        if not raw:
+            _alert_once(f"report_ledger_fail:{key}", f"{label}報告（{date_str}）找不到投遞快照，無法補建，這份報告沒有送出。",
+                        "warning", ttl_sec=_REPORT_GATE_TTL)
+            return "no_snapshot"
+        try:
+            _report_ledger_plan(json.loads(raw), key)
+        except Exception as e:
+            logger.warning(f"[報告] {kind} {date_str}（{src}）補建投遞清單失敗：{e}")
+            return "plan_failed"
+    if budget_until is not None and _time.time() >= budget_until:
+        return "budget"                     # 本輪時間用完：留到下一輪
+    res = _report_ledger_process(kind, date_str, src, ver, budget_until=budget_until)
+    return "complete" if res["complete"] else ("final" if res["stopped_at"] is None else "partial")
+
+
+def job_report_delivery_retry():
+    """W10b 投遞重試排程（每 10 分鐘，設計 v0.4 §3.4）。REPORT_DELIVERY_LEDGER 沒開時什麼都不做。
+    每次：① 單獨跑 delivery.sweep_stale(category="report")（報告列 sending 超過 10 分鐘轉 unknown）② 今天的報告：補建帳本、依序補送
+    pending／retryable ③ 今天與昨天過期仍未送完的，記成站主可見事件（盤後報告的期限是當日 24:00，隔天 00:00 那一輪才看得到）。
+    休市日不送。"""
+    if not _report_ledger_on():
+        return {"skipped": "off"}
+    try:
+        import delivery
+        delivery.sweep_stale(category="report")       # 12/06 複審 #5：只掃報告列，不動正式訊號
+        budget_until = _time.time() + _REPORT_RUN_BUDGET_SEC     # 第 2 輪複審 #3：整輪最多 5 分鐘，避免跨到下一輪
+        now = datetime.now(TZ_TAIPEI)
+        today = now.strftime("%Y-%m-%d")
+        can_send = not _tw_market_closed_today()
+        out = {}
+        for day in ((now - timedelta(days=1)).strftime("%Y-%m-%d"), today):
+            for kind in ("premarket", "postmarket"):
+                for src in ("rule", "ai"):
+                    out[f"{day}:{kind}:{src}"] = _report_retry_one(kind, day, src, can_send=can_send and day == today,
+                                                                   budget_until=budget_until)
+        busy = {k: v for k, v in out.items() if v not in ("early", "none", "done", "legacy", "expired", "closed")}
+        if busy:
+            logger.info(f"[報告] 投遞重試：{busy}")
+        return out
+    except Exception as e:
+        logger.error(f"job_report_delivery_retry: {e}", exc_info=True)
+        _job_failed("job_report_delivery_retry", e)
+        return {"error": type(e).__name__}
 
 
 def _schedule_report_ai_retry(kind: str, rep, attempt: int) -> None:
@@ -227,7 +766,7 @@ def _report_ai_retry(kind: str, date_str, attempt: int) -> None:
             return                                    # 已經是 AI 版（或日期已換），不重做
         if datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d") != date_str or _past_deadline(kind, date_str):
             return
-        rep = reports.build_report(kind)
+        rep = _build_report_for_push(kind)
         logger.info(f"[報告] {kind} AI 重試第 {attempt} 次：{(rep or {}).get('narrative_source')}")
         if _past_deadline(kind, date_str):               # AI 撰寫跨過截止：存檔但不推播、不再排重試
             logger.warning(f"[報告] {kind} AI 重試完成時已過推播期限，只存檔、不推播")
@@ -261,8 +800,7 @@ def job_premarket_report():
         return
     logger.info("⏰ 盤前市場報告")
     try:
-        import reports
-        rep = reports.build_report("premarket")
+        rep = _build_report_for_push("premarket")
         _push_report_tg("premarket", rep)
         _schedule_report_ai_retry("premarket", rep, 0)
     except Exception as e:
@@ -275,8 +813,7 @@ def job_postmarket_report():
         return
     logger.info("⏰ 盤後市場報告")
     try:
-        import reports
-        rep = reports.build_report("postmarket")
+        rep = _build_report_for_push("postmarket")
         _push_report_tg("postmarket", rep)
         _schedule_report_ai_retry("postmarket", rep, 0)
     except Exception as e:
@@ -289,13 +826,30 @@ _REPORT_DEADLINE_MIN = {"premarket": 13 * 60 + 30, "postmarket": 24 * 60}
 def _past_deadline(kind: str, date_str=None) -> bool:
     """盤前報告過了 13:30 收盤再推，內容已是當天收盤數字、卻寫成「對今天開盤的影響」，時間語意錯誤。
     截止時間以報告日期計算完整的台北時間（盤後＝報告日隔天 00:00），跨午夜也會判定為過期。"""
-    now = datetime.now(TZ_TAIPEI)
+    return _report_seconds_left(kind, date_str) <= 0
+
+
+def _report_deadline_at(kind: str, date_str, now) -> datetime:
+    """推播期限（台北時間的絕對時刻）：由報告日期＋場次直接算出——盤前＝報告日 13:30、盤後＝報告日隔天 00:00。
+    日期缺漏或格式錯誤時以 now 所在的台北日期為準。"""
     try:
         base = datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=now.tzinfo) if date_str else \
             now.replace(hour=0, minute=0, second=0, microsecond=0)
     except (TypeError, ValueError):
         base = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    return now >= base + timedelta(minutes=_REPORT_DEADLINE_MIN.get(kind, 24 * 60))
+    return base + timedelta(minutes=_REPORT_DEADLINE_MIN.get(kind, 24 * 60))
+
+
+def _report_deadline_ts(kind: str, date_str=None) -> float:
+    """W10b 第 4 輪複審 #1：推播期限的固定 epoch 秒數，交給傳輸層（telegram_bot／delivery 以 time.time() 比對）。
+    不再用「剩餘秒數＋之後才讀的 time.time()」換算：兩次讀鐘之間若暫停，換算出的期限會往後移。"""
+    return _report_deadline_at(kind, date_str, datetime.now(TZ_TAIPEI)).timestamp()
+
+
+def _report_seconds_left(kind: str, date_str=None) -> float:
+    """距離推播期限還有幾秒（已過期為 0 或負數）。與 _past_deadline 同一套計算（W10b 第 2 輪複審 #3：投遞時間預算用）。"""
+    now = datetime.now(TZ_TAIPEI)
+    return (_report_deadline_at(kind, date_str, now) - now).total_seconds()
 
 
 def _sync_report_latest(store, kind: str, day: str, raw) -> None:
@@ -319,7 +873,6 @@ def job_report_boot_catchup():
         logger.info("⏰ 報告補發：今天台股休市，不補發")
         return
     try:
-        import reports, json as _j
         from state_store import store
         now = datetime.now(TZ_TAIPEI)
         today = now.strftime("%Y-%m-%d")
@@ -339,7 +892,7 @@ def job_report_boot_catchup():
                 _sync_report_latest(store, kind, today, raw)
                 continue
             logger.info(f"⏰ 報告補發：{kind}（{today} 排程時間已過但尚無報告）")
-            rep = reports.build_report(kind)
+            rep = _build_report_for_push(kind)
             if _past_deadline(kind, today):               # 產生過程跨過截止（AI 撰寫可能要幾分鐘）：存檔但不推播
                 logger.warning(f"⏰ 報告補發：{kind}（{today}）產生完成時已過補發期限，只存檔、不推播")
                 continue
@@ -1739,19 +2292,23 @@ _HEALTH_ALERT_THROTTLE_SEC = 6 * 3600
 _HEALTH_WARN_RENOTIFY_SEC = 12 * 3600
 
 
-def _notify_owner(message: str, level: str = "info"):
-    """送系統通知給站主（Telegram 優先，另寫入網頁通知中心）。失敗不拋出。"""
+def _notify_owner(message: str, level: str = "info") -> bool:
+    """送系統通知給站主（Telegram 優先，另寫入網頁通知中心）。失敗不拋出。
+    W10b 第 4 輪複審 #4：回傳 send_alert() 的結果（是否至少有一個管道收下），不再丟棄；既有呼叫端都忽略回傳值。"""
     try:
         import telegram_bot
-        telegram_bot.send_alert(message, level)
+        return bool(telegram_bot.send_alert(message, level))
     except Exception as e:
         logger.warning(f"_notify_owner: {e}")
+        return False
 
 
 def _alert_once(key: str, message: str, level: str = "error", ttl_sec: int = 1800) -> bool:
     """★ 2026-11-05：去重告警。ttl_sec 秒內同一 key 只發一次 Telegram（跨實例共用 DB 去重），
     避免反覆失敗的狀況把站主的 Telegram 洗版。send_alert 本身無節流，所以凡是「可能短時間
-    內重複觸發」的自動告警都該走這裡。去重判斷失敗時寧可發送（不漏告警）。回傳是否實際發送。"""
+    內重複觸發」的自動告警都該走這裡。去重判斷失敗時寧可發送（不漏告警）。回傳是否實際發送。
+    注意：True 只表示「去重通過、已呼叫通知」，不代表送達（既有呼叫端與測試依此語意，維持不變）；
+    需要真實送達結果、且資料庫可能卡住的路徑改用 _alert_owner_bounded（W10b 第 4 輪複審 #4）。"""
     try:
         from state_store import store
         if not store.claim_notice("alert:" + key, ttl_sec):
@@ -1761,6 +2318,85 @@ def _alert_once(key: str, message: str, level: str = "error", ttl_sec: int = 180
         logger.warning(f"_alert_once 去重失敗（仍照常發送）：{e}")
     _notify_owner(message, level)
     return True
+
+
+_OWNER_ALERT_DB_SEC = 3.0       # W10b 第 4 輪複審 #2：站主告警前每個資料庫步驟最多等幾秒（只用在資料庫可能卡住的告警路徑）
+_OWNER_ALERT_MAIL_SEC = 30.0    # Email 備援（SMTP 本身逾時 20 秒，另含去重／計數的資料庫步驟）
+
+
+def _bounded(fn, default, timeout: Optional[float] = None, what: str = ""):
+    """W10b 第 4 輪複審 #2：在背景執行緒跑 fn，最多等 timeout 秒（預設 _OWNER_ALERT_DB_SEC）；逾時或例外回 default，不拋出。
+    執行緒內另設 Postgres statement_timeout（state_store.statement_timeout 是執行緒區域設定，只影響這個執行緒的交易），
+    伺服器端卡住的查詢也會被取消。逾時後執行緒留在背景（daemon），不再等它；只給「資料庫卡住也要通知站主」的路徑用。"""
+    timeout = _OWNER_ALERT_DB_SEC if timeout is None else timeout
+    box = {}
+
+    def run():
+        try:
+            from state_store import statement_timeout
+            with statement_timeout(max(1, int(timeout * 1000))):
+                box["v"] = fn()
+        except Exception as e:
+            box["e"] = e
+    th = threading.Thread(target=run, name=f"bounded:{what}", daemon=True)
+    th.start()
+    th.join(timeout)
+    if th.is_alive():
+        logger.warning(f"[站主告警] {what}超過 {timeout:g} 秒未完成（資料庫可能卡住），略過這一步")
+        return default
+    if "e" in box:
+        logger.warning(f"[站主告警] {what}失敗（略過這一步）：{box['e']}")
+        return default
+    return box.get("v", default)
+
+
+def _alert_owner_bounded(key: str, message: str, level: str = "warning", ttl_sec: int = 1800) -> bool:
+    """W10b 第 4 輪複審 #2／#4：資料庫可能卡住時仍要送到站主的告警（報告提交結果不明＋跨過推播期限）。
+    去重鍵與 _alert_once 相同（alert:<key>），但送到 Telegram 之前的每個資料庫步驟都有時間上限：
+    ① 告警去重逾時／失敗 → 照常發送；② 不查訂閱名單，直接送設定的 TELEGRAM_CHAT_ID（站主本人）；
+    ③ 訊息去重（與 send_message 同一個鍵）逾時／失敗 → 略過去重直接送；④ Telegram 送不到（警告／錯誤）→ Email 備援；
+    ⑤ 最後寫網頁通知中心（同樣有上限）。回傳是否真的送到站主（Telegram 或 Email），不是「已呼叫通知函式」。
+    第 5 輪複審 #2：訊息去重鍵已存在＝有人登記過，不等於已送達：不再送 Telegram，但照樣走 Email 備援（寧可多一封 Email）。"""
+    import hashlib
+    import html as _h
+    import telegram_bot
+    from state_store import store
+    if _bounded(lambda: store.claim_notice("alert:" + key, ttl_sec), None, what="告警去重") is False:
+        logger.info(f"_alert_owner_bounded: {key} 於 {ttl_sec}s 內已通知過，略過重複")
+        return False
+    emoji = {"info": "ℹ️", "warning": "⚠️", "error": "🚨"}.get(level, "📢")
+    chat = str(getattr(telegram_bot, "TELEGRAM_CHAT_ID", "") or "").strip()
+    tg_ok = False
+    if chat and getattr(telegram_bot, "TELEGRAM_BOT_TOKEN", ""):
+        for text, pm in ((f"{emoji} <b>系統通知</b>\n{_h.escape(str(message), quote=False)}", "HTML"),
+                         (f"{emoji} 系統通知\n{message}", "")):
+            dk = "tg:" + chat + ":" + hashlib.sha1(text.encode("utf-8")).hexdigest()
+            dup = _bounded(lambda dk=dk: store.claim_notice(dk, 600), None, what="訊息去重")
+            if dup is False:
+                # 第 5 輪複審 #2：鍵已存在只代表有人登記過（可能仍在傳送、也可能失敗），不算送達；
+                # 不再送 Telegram（避免同內容重複），改由下面的 Email 備援判斷（Email 另有 30 分鐘同內容去重）
+                logger.info(f"_alert_owner_bounded: {key} 相同內容 10 分鐘內已有登記，不重送 Telegram、不視為已送達")
+                break
+            try:
+                ok = bool(telegram_bot._send_with_retry(chat, text, pm, 3))
+            except Exception as e:
+                logger.warning(f"_alert_owner_bounded Telegram 失敗：{e}")
+                ok = False
+            if ok:
+                tg_ok = True
+                break
+            if dup is True:                        # 這次登記的去重鍵：送失敗就釋放（同樣有上限）
+                _bounded(lambda dk=dk: store.release_notice(dk), None, what="釋放訊息去重")
+    mail_ok = False
+    if not tg_ok and level in ("warning", "error"):
+        subject = f"{emoji} 台股系統{'警報' if level == 'error' else '通知'}（Telegram 無法送達）"
+        mail_ok = bool(_bounded(lambda: telegram_bot._email_alert(subject, str(message)), False,
+                                timeout=_OWNER_ALERT_MAIL_SEC, what="Email 備援"))
+    title = {"error": "🚨 系統警報", "warning": "⚠️ 系統通知"}.get(level, "ℹ️ 系統通知")
+    _bounded(lambda: store.add_event("system", title, message), None, what="網頁通知中心")
+    if not (tg_ok or mail_ok):
+        logger.error(f"_alert_owner_bounded: {key} 沒有送到站主（Telegram 與 Email 都失敗）")
+    return tg_ok or mail_ok
 
 
 def _on_job_error(event):
@@ -1785,7 +2421,8 @@ def _on_job_error(event):
 _MISSED_QUIET = {"intraday_check", "heartbeat", "market_overview_warm", "world_warm", "warm_instrument", "econ_warm", "positions_warm", "watch_ohlcv_warm",
                  # 高頻、下一輪就會再跑，且另有資料落後／MIS 不足告警把關的工作：漏一輪不通知（避免主機忙時洗版）
                  "scheduler_tick", "intraday_snapshot", "final_bars", "freshness_poll", "freshness_poll_offhours",
-                 "typhoon_watch", "news_watch", "revenue_watch"}
+                 "typhoon_watch", "news_watch", "revenue_watch",
+                 "report_delivery_retry"}       # 每 10 分鐘，漏一輪下一輪就補；過期另有站主事件
 
 
 def _on_job_missed(event):
