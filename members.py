@@ -84,7 +84,24 @@ def _unb64(s: str) -> bytes:
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
 
+def _gen(m) -> str:
+    """帳號「世代」：建立帳號時產生的隨機值 gen（刪帳後同一個 Google 帳號重新註冊會拿到新值，與時鐘無關）。
+    舊帳號尚未補上 gen（下次登入時由 upsert 補）之前，退回用建立時間字串的雜湊。"""
+    m = m or {}
+    if m.get("gen"):
+        return hashlib.sha256(("g:" + str(m["gen"])).encode()).hexdigest()[:16]
+    return hashlib.sha256(str(m.get("created_at") or "").encode()).hexdigest()[:16]
+
+
 def sign(payload: dict) -> str:
+    # ★ 2026-12-06：登入 cookie（有 sub）一律綁定簽發當下的帳號世代 g，刪帳重建後舊 cookie 對不上就作廢。
+    if payload.get("sub") and "g" not in payload:
+        try:
+            m = get_member(payload["sub"])
+        except Exception:
+            m = None
+        if m:
+            payload = dict(payload, g=_gen(m))
     body = _b64(json.dumps(payload, separators=(",", ":")).encode())
     return body + "." + hmac.new(_key(), body.encode(), hashlib.sha256).hexdigest()
 
@@ -123,7 +140,7 @@ def ensure_tables():
         return
     ddl = """
         CREATE TABLE IF NOT EXISTS members (
-            sub TEXT PRIMARY KEY, email TEXT, name TEXT, created_at TEXT, last_login TEXT
+            sub TEXT PRIMARY KEY, email TEXT, name TEXT, created_at TEXT, last_login TEXT, gen TEXT
         );
         CREATE TABLE IF NOT EXISTS member_groups (
             sub TEXT, grp TEXT, sort_no INTEGER, PRIMARY KEY (sub, grp)
@@ -166,7 +183,64 @@ def ensure_tables():
             conn.execute("ALTER TABLE member_status ADD COLUMN disabled_until TEXT")
     except Exception:
         pass
+    # Codex 第 10 輪：status_of() 一定會查 disabled_until；補欄位沒成功就不標記就緒，下次再整組重試（否則登入會一直失敗）
+    try:
+        with _store()._conn() as conn:
+            conn.execute("SELECT disabled_until FROM member_status WHERE 1=0").fetchall()
+    except Exception as e:
+        logger.error(f"member_status.disabled_until 欄位遷移未完成，下次會員請求再試: {type(e).__name__}")
+        return
+    # 2026-12-06：帳號世代（建立帳號時產生的隨機值，登入 cookie 綁定它；刪帳重建就換新值）。
+    # 和上面 disabled_until 一樣只在建表時補一次欄位（獨立交易）；請求路徑不跑 DDL（Codex 第 8 輪）。
+    alter_err = None
+    try:
+        with _store()._conn() as conn:
+            conn.execute("ALTER TABLE members ADD COLUMN gen TEXT")
+    except Exception as e:
+        alter_err = type(e).__name__          # 欄位已存在也會到這裡，下面以探測結果為準
+    r = _gen_probe()
+    if r == "ok":
+        _GENCOL.update(ok=True, store=id(_store()))
+    else:   # Codex 第 9 輪 LOW：遷移沒完成一定留下錯誤紀錄（含 ALTER 的例外類型）
+        logger.error(f"members.gen 欄位遷移未完成（探測：{r}，ALTER：{alter_err}）；"
+                     + ("暫時改用舊版查詢（之後每次查詢都會重新探測，欄位補好就自動切回；本程序重新啟動時再嘗試補欄位）"
+                        if r == "missing" else "下次會員請求再試"))
+        if r == "error":
+            return                             # 資料庫暫時連不上：不標記就緒，下次再整組重試
     _ready["ok"] = True
+
+
+# 2026-12-06（Codex 第 5～8 輪）：gen 欄位是否可用。
+# - 只探測（SELECT），請求路徑不跑 DDL；補欄位只在 ensure_tables 建表時做一次。
+# - 只有「這一次」探測確認缺欄（資料庫明確回報沒有 gen 欄位）才走舊版查詢／寫入；
+#   連線短暫中斷等其他錯誤照常走 gen 版（資料庫真的壞了，那次查詢本來就會失敗），不會把有效登入判成無效。
+# - 欄位確認存在後就記住（綁定目前的資料庫物件；換資料庫時重新判斷）。
+_GENCOL = {"ok": False, "store": None}
+
+
+def _gen_probe() -> str:
+    """"ok"＝欄位存在；"missing"＝資料庫明確回報沒有 gen 欄位；"error"＝其他（暫時性）錯誤。"""
+    try:
+        with _store()._conn() as conn:
+            conn.execute("SELECT gen FROM members WHERE 1=0").fetchall()
+        return "ok"
+    except Exception as e:
+        msg = str(e).lower()
+        if "gen" in msg and ("no such column" in msg or "does not exist" in msg):
+            return "missing"
+        logger.warning(f"members.gen 欄位探測暫時失敗: {type(e).__name__}")
+        return "error"
+
+
+def _gen_col() -> bool:
+    """True＝使用 gen 欄位；只有這一次探測確認缺欄才回 False（不沿用舊的判定）。"""
+    sid = id(_store())
+    if _GENCOL["ok"] and _GENCOL["store"] == sid:
+        return True
+    r = _gen_probe()
+    if r == "ok":
+        _GENCOL.update(ok=True, store=sid)
+    return r != "missing"
 
 
 def _now() -> str:
@@ -175,22 +249,38 @@ def _now() -> str:
 
 def upsert_member(sub: str, email: str, name: str):
     ensure_tables()
-    with _store()._conn() as conn:
-        conn.execute(
-            "INSERT INTO members (sub, email, name, created_at, last_login) VALUES (?, ?, ?, ?, ?) "
-            "ON CONFLICT (sub) DO UPDATE SET email=EXCLUDED.email, name=EXCLUDED.name, last_login=EXCLUDED.last_login",
-            (sub, email, name, _now(), _now()))
+
+    def _rest(conn):   # 會員列、預設群組、狀態列在同一筆交易（Codex 第 4 輪：不留下不完整帳號）
         conn.execute("INSERT INTO member_groups (sub, grp, sort_no) VALUES (?, ?, 0) ON CONFLICT (sub, grp) DO NOTHING",
                      (sub, DEFAULT_GROUP))
         conn.execute("INSERT INTO member_status (sub, disabled, sess_ver, login_count) VALUES (?, 0, 0, 1) "
                      "ON CONFLICT (sub) DO UPDATE SET login_count=member_status.login_count+1", (sub,))
+    if _gen_col():
+        with _store()._conn() as conn:
+            conn.execute(
+                "INSERT INTO members (sub, email, name, created_at, last_login, gen) VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT (sub) DO UPDATE SET email=EXCLUDED.email, name=EXCLUDED.name, last_login=EXCLUDED.last_login, "
+                "gen=COALESCE(members.gen, EXCLUDED.gen)",
+                (sub, email, name, _now(), _now(), secrets.token_hex(16)))
+            _rest(conn)
+    else:
+        # gen 欄位確認不在（遷移失敗）：照舊寫入，世代退回用建立時間（Codex 第 3 輪：遷移失敗不能讓登入整個壞掉）
+        with _store()._conn() as conn:
+            conn.execute(
+                "INSERT INTO members (sub, email, name, created_at, last_login) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT (sub) DO UPDATE SET email=EXCLUDED.email, name=EXCLUDED.name, last_login=EXCLUDED.last_login",
+                (sub, email, name, _now(), _now()))
+            _rest(conn)
     invalidate_member(sub)
 
 
 def get_member(sub: str):
     ensure_tables()
+    # gen 欄位確認不在（遷移失敗）時才退回舊查詢，世代改用建立時間（Codex 第 3／5 輪）
+    q = "SELECT sub, email, name, created_at, gen FROM members WHERE sub=?" if _gen_col() else \
+        "SELECT sub, email, name, created_at FROM members WHERE sub=?"
     with _store()._conn() as conn:
-        r = conn.execute("SELECT sub, email, name, created_at FROM members WHERE sub=?", (sub,)).fetchone()
+        r = conn.execute(q, (sub,)).fetchone()
     return dict(r) if r else None
 
 
@@ -507,45 +597,50 @@ def current_member():
         return None
     if effective_disabled(st) or int(p.get("v", 0)) != int(st.get("sess_ver") or 0):
         return None
-    # ★ 2026-12-06（站主／會員隱私審查，Codex HIGH）：帳號刪除後（會員資料整批刪掉，符合隱私說明），同一個 Google 帳號
-    # 再登入會重建會員列、版本從 0 開始，刪除前留下的舊 cookie 會重新有效。cookie 記簽發時間 iat，
-    # 早於這個帳號建立時間的 cookie 一律作廢。（沒有 iat 的舊 cookie 照舊驗版本，最長 30 天自然過期）
-    iat = p.get("iat")
-    if iat is not None:
-        try:
-            ca = datetime.fromisoformat(str(m.get("created_at") or "").replace("Z", "+00:00")).timestamp()
-        except Exception:
-            ca = None
-        try:
-            if ca is not None and int(iat) < int(ca) - 1:
-                return None
-        except (TypeError, ValueError):
-            return None
-    return {k: v for k, v in m.items() if k != "created_at"}
+    # ★ 2026-12-06（站主／會員隱私審查，Codex HIGH×2）：帳號刪除後（會員資料整批刪掉，符合隱私說明），同一個 Google 帳號
+    # 再登入會重建會員列、版本從 0 開始，刪除前留下的舊 cookie 會重新有效。cookie 必須帶簽發當下的帳號世代 g，
+    # 且要和現在這個帳號的世代完全相同（字串比對，不受時區、秒數精度影響）；沒有 g 的舊格式 cookie 一律作廢、請重新登入。
+    if not hmac.compare_digest(str(p.get("g") or ""), _gen(m)):
+        return None
+    return {k: v for k, v in m.items() if k not in ("created_at", "gen")}
 
 
 _MCACHE: dict = {}      # sub -> (到期時間, 會員, 狀態)；單一 worker，所以停權／登出全部裝置時直接清掉即可立刻生效
 
 
+_MEPOCH = [0]          # 每次撤銷（刪帳、停權、登出全部裝置）就加一
+_MLOCK = __import__("threading").Lock()
+
+
 def _member_cached(sub: str):
-    """每個請求都要驗身分，原本每次連兩次資料庫；湧入時會被拖慢，改成記憶體短暫快取（15 秒）。"""
+    """每個請求都要驗身分，原本每次連兩次資料庫；湧入時會被拖慢，改成記憶體短暫快取（15 秒）。
+    ★ 2026-12-06（Codex HIGH）：讀資料庫期間若有人撤銷（invalidate_member），這次讀到的可能是撤銷前的舊資料，
+    不寫回快取（避免舊帳號在快取裡多活 15 秒）。"""
     now = time.time()
     ent = _MCACHE.get(sub)
     if ent and ent[0] > now:
         return ent[1], ent[2]
-    m = get_member(sub)
-    st = status_of(sub) if m else {}
-    if len(_MCACHE) > 3000:
-        _MCACHE.clear()
-    _MCACHE[sub] = (now + 15, m, st)
-    return m, st
+    for _ in range(3):
+        e0 = _MEPOCH[0]
+        m = get_member(sub)
+        st = status_of(sub) if m else {}
+        with _MLOCK:
+            if _MEPOCH[0] == e0:
+                if len(_MCACHE) > 3000:
+                    _MCACHE.clear()
+                _MCACHE[sub] = (now + 15, m, st)
+                return m, st
+        # 讀取途中有人撤銷 → 這次讀到的可能是撤銷前的資料，重讀（Codex 第 3 輪：不能拿舊資料放行這個請求）
+    return None, {}          # 一直被撤銷打斷：寧可當成未登入
 
 
 def invalidate_member(sub: str = ""):
-    if sub:
-        _MCACHE.pop(sub, None)
-    else:
-        _MCACHE.clear()
+    with _MLOCK:
+        _MEPOCH[0] += 1
+        if sub:
+            _MCACHE.pop(sub, None)
+        else:
+            _MCACHE.clear()
 
 
 # ───────── 登入稽核與頻率限制 ─────────
@@ -858,7 +953,10 @@ _PRIVATE_KEYS = {"suggested_lots", "suggested_shares", "risk_twd", "pnl_twd", "t
                  "actual_entry_price",
                  # 2026-12-06 站主／會員隱私審查（Codex）：滑價統計是用站主回報的實際成交價算的
                  # （筆數＋平均／最大／最小），樣本少時可回推站主成交價 → 整塊只給站主
-                 "slippage_stats"}
+                 "slippage_stats",
+                 # 2026-12-06 黑箱隱私探測（Claude）：訊號原文（/api/state 今日訊號、個股頁目前訊號）夾帶站主專用的
+                 # 策略治理資訊（/api/strategy/version 對會員是 403）與「因資金／流動性不足下修張數」旗標（透露站主剩餘資金）
+                 "strategy_version", "config_hash", "behavior_flags", "code_commit", "cash_capped", "liquidity_capped"}
 _PRIVATE_PATHS = ("/api/state", "/api/signals", "/api/positions", "/api/autopsy", "/api/performance",
                   "/api/instruments/", "/api/events", "/api/signal_check/",
                   "/api/quote_status", "/api/market_extras", "/api/freshness")
@@ -1124,17 +1222,41 @@ def auth_callback():
             record_login("", "", False, "bad_id_token")
             return redirect("/?login=failed")
         sub = str(claims["sub"])
-        if status_of(sub).get("disabled"):
+        _st0 = status_of(sub)
+        # Codex 第 4 輪 HIGH：暫時停權期間也不能登入（否則停權中簽發的 cookie 在解除後就直接有效）
+        if _st0.get("disabled") or _suspended(_st0):
             record_login(sub, claims.get("email", ""), False, "disabled")
             return redirect("/?login=banned")
         upsert_member(sub, claims.get("email", ""), (claims.get("name") or "")[:40])
-        record_login(sub, claims.get("email", ""), True, "ok")
-        record_consent(sub)
     except Exception as e:
         logger.warning(f"auth_callback: {e}")
         return redirect("/?login=failed")
+    # ★ 2026-12-06（Codex MEDIUM）：登入 cookie 一定要綁定帳號世代；讀不到會員列（資料庫暫時錯誤等）就走登入失敗，
+    # 不發一張下一個請求必定被拒絕的 cookie 卻顯示「登入成功」。
+    try:
+        m = get_member(sub)
+        # Codex 第 5 輪 HIGH：停權檢查與 cookie 版本取自「同一次」狀態讀取。若停權發生在這次讀取之後，
+        # 停權會遞增 sess_ver，這張 cookie 的版本就作廢，解除停權後也不會復活。
+        st = status_of(sub)
+        if st.get("disabled") or _suspended(st):
+            record_login(sub, claims.get("email", ""), False, "disabled")
+            return redirect("/?login=banned")
+        tok = sign({"sub": sub, "exp": int(time.time()) + SESSION_TTL, "iat": int(time.time()),
+                    "v": int(st.get("sess_ver") or 0), "g": _gen(m)}) if m else None
+    except Exception as e:
+        logger.warning(f"auth_callback sign: {type(e).__name__}")
+        tok = None
+    try:
+        if not tok:   # 稽核紀錄要和使用者看到的結果一致（Codex 第 3 輪）
+            record_login(sub, claims.get("email", ""), False, "sign_failed")
+            return redirect("/?login=failed")
+        record_login(sub, claims.get("email", ""), True, "ok")
+        record_consent(sub)
+    except Exception as e:
+        logger.warning(f"auth_callback record: {type(e).__name__}")
+        return redirect("/?login=failed")
     resp = redirect("/?login=ok")
-    _set_cookie(resp, COOKIE, sign({"sub": sub, "exp": int(time.time()) + SESSION_TTL, "iat": int(time.time()), "v": int(status_of(sub).get("sess_ver") or 0)}), SESSION_TTL)
+    _set_cookie(resp, COOKIE, tok, SESSION_TTL)
     resp.delete_cookie(OAUTH_COOKIE, path="/")
     return resp
 
@@ -1275,8 +1397,10 @@ def admin_member_status():
         return jsonify({"error": "不能停權站主帳號"}), 400
     # 恢復（disabled=0）時一併清掉暫時停權的到期時間，避免「解除了永久停權卻還卡在暫時停權」。
     with _store()._conn() as conn:
-        conn.execute("INSERT INTO member_status (sub, disabled, sess_ver, login_count, disabled_until) VALUES (?, ?, 0, 0, NULL) "
-                     "ON CONFLICT (sub) DO UPDATE SET disabled=EXCLUDED.disabled" + ("" if dis else ", disabled_until=NULL"), (sub, dis))
+        conn.execute("INSERT INTO member_status (sub, disabled, sess_ver, login_count, disabled_until) VALUES (?, ?, ?, 0, NULL) "
+                     "ON CONFLICT (sub) DO UPDATE SET disabled=EXCLUDED.disabled"
+                     # 2026-12-06（Codex）：停權時一併作廢既有登入，解除停權後須重新登入，舊 cookie 不會自動恢復
+                     + (", sess_ver=member_status.sess_ver+1" if dis else ", disabled_until=NULL"), (sub, dis, dis))
     invalidate_member(sub)
     return jsonify({"ok": True, "disabled": bool(dis)})
 
@@ -1304,8 +1428,9 @@ def admin_member_suspend():
         return jsonify({"error": "不能停權站主帳號"}), 400
     until = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat()
     with _store()._conn() as conn:
-        conn.execute("INSERT INTO member_status (sub, disabled, sess_ver, login_count, disabled_until) VALUES (?, 0, 0, 0, ?) "
-                     "ON CONFLICT (sub) DO UPDATE SET disabled_until=EXCLUDED.disabled_until", (sub, until))
+        conn.execute("INSERT INTO member_status (sub, disabled, sess_ver, login_count, disabled_until) VALUES (?, 0, 1, 0, ?) "
+                     "ON CONFLICT (sub) DO UPDATE SET disabled_until=EXCLUDED.disabled_until, "
+                     "sess_ver=member_status.sess_ver+1", (sub, until))   # 暫時停權也作廢既有登入（同上）
     invalidate_member(sub)
     return jsonify({"ok": True, "suspended_until": until, "days": days})
 

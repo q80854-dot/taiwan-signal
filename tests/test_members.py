@@ -275,12 +275,17 @@ def test_member_suspend_logout_delete(cl):
     # 恢復：清掉暫時停權
     _owner_login(cl)
     assert cl.post("/api/admin/members/status", json={"sub": sub, "disabled": False}, headers=H).status_code == 200
+    # 2026-12-06：停權會作廢停權前的登入，解除後舊 cookie（v=0）不會自動恢復，要重新登入
     cl.set_cookie(members.COOKIE, members.sign({"sub": sub, "exp": int(time.time()) + 3600, "v": 0}))
+    assert cl.get("/api/me").get_json()["user"] is None
+    ver = int(members.status_of(sub).get("sess_ver") or 0)
+    assert ver >= 1
+    cl.set_cookie(members.COOKIE, members.sign({"sub": sub, "exp": int(time.time()) + 3600, "v": ver}))   # 重新登入
     assert cl.get("/api/me").get_json()["user"] is not None
     # 強制登出（不封鎖）：sess_ver +1 → 舊 cookie 失效、帳號仍在
     _owner_login(cl)
     assert cl.post("/api/admin/members/logout", json={"sub": sub}, headers=H).status_code == 200
-    cl.set_cookie(members.COOKIE, members.sign({"sub": sub, "exp": int(time.time()) + 3600, "v": 0}))
+    cl.set_cookie(members.COOKIE, members.sign({"sub": sub, "exp": int(time.time()) + 3600, "v": ver}))
     assert cl.get("/api/me").get_json()["user"] is None
     assert members.get_member(sub) is not None
     # 永久刪除：會員與資料消失
