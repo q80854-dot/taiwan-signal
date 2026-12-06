@@ -257,12 +257,12 @@ def inst_env(monkeypatch):
         conn.execute("DELETE FROM inst_daily")
     for k in [k for k in list(df._cache) if str(k).startswith("inst_")]:
         df._cache.pop(k, None)
-    df._inst_fail_until.clear(); df._inst_stale.clear(); df._inst_src.clear(); df._inst_used.clear(); df._inst_stale_miss.clear()
+    df._inst_fail_until.clear(); df._inst_stale.clear(); df._inst_src.clear(); df._inst_used.clear(); df._inst_stale_miss.clear(); df._inst_fail_day.clear(); df._inst_same_miss.clear()
     monkeypatch.setattr(df, "_inst_day", lambda ds: ({}, "error", None))
     yield
     for k in [k for k in list(df._cache) if str(k).startswith("inst_")]:
         df._cache.pop(k, None)
-    df._inst_fail_until.clear(); df._inst_stale.clear(); df._inst_src.clear(); df._inst_used.clear(); df._inst_stale_miss.clear()
+    df._inst_fail_until.clear(); df._inst_stale.clear(); df._inst_src.clear(); df._inst_used.clear(); df._inst_stale_miss.clear(); df._inst_fail_day.clear(); df._inst_same_miss.clear()
 
 
 def _inst_rows(n=3):
@@ -287,6 +287,42 @@ def test_t86_both_fail_same_day_db_is_web_only(inst_env):
     assert df.fetch_institutional_flow(wait=-1) == {}               # 快取裡有網頁那份，掃描仍不拿
     w2, wi2 = df.fetch_institutional_flow_info()                   # 掃描失敗的冷卻期間，網頁照樣拿到同日那份
     assert w2 is w and wi2 == wi
+
+
+def test_t86_web_gets_same_day_db_after_scan_failed_first(inst_env):
+    """Codex 第 4 輪 #2：掃描先遇到兩來源故障（開始冷卻），網頁在冷卻期間仍拿得到資料庫同日資料（不標 stale）。"""
+    days = df._inst_today_days()
+    store.upsert_inst_daily(f"{days[0][:4]}-{days[0][4:6]}-{days[0][6:]}", _inst_rows())
+    assert df.fetch_institutional_flow(wait=-1) == {}
+    assert df._inst_fail_until.get("inst_today", 0) > 0
+    w, wi = df.fetch_institutional_flow_info()
+    assert set(w) == {"A0", "A1", "A2"} and wi == {"date": days[0], "stale": False, "source": "db"}
+    assert df.fetch_institutional_flow(wait=-1) == {}               # 掃描仍不拿
+
+
+def test_inst_cache_pair_mismatch_is_a_miss(inst_env, monkeypatch):
+    """Codex 第 4 輪 #1：讀到的資料對不上前後兩次的快取項目時當成沒命中，不用全域來源標記補標。"""
+    df._cache_set("inst_today", {"A": {}}, {"info": {"date": "20261012", "stale": False, "source": "twse_t86"}})
+    monkeypatch.setattr(df, "_cache_get", lambda k, ttl=None: {"B": {}})
+    df._inst_src["inst_today"] = "twse_t86"
+    assert df._inst_cache_pair("inst_today") is None
+
+
+def test_remember_typhoon_does_not_overwrite_history_when_not_loaded(monkeypatch):
+    """Codex 第 4 輪 #4：颱風休市歷史讀取失敗時，不把只有今天的集合寫回資料庫。"""
+    saved = dict(df._typhoon_past)
+    writes = []
+    monkeypatch.setattr(df, "_load_typhoon_past", lambda: None)
+    monkeypatch.setattr(store, "set_meta", lambda k, v: writes.append(k))
+    try:
+        df._typhoon_past.update({"loaded": False, "dates": set()})
+        df._remember_typhoon_closure("2026-12-07")
+        assert writes == [] and "2026-12-07" in df._typhoon_past["dates"]
+        df._typhoon_past.update({"loaded": True})
+        df._remember_typhoon_closure("2026-12-08")
+        assert writes == ["typhoon_closure_dates"]
+    finally:
+        df._typhoon_past.clear(); df._typhoon_past.update(saved)
 
 
 def test_t86_scan_refresh_success_replaces_web_db_copy(inst_env, monkeypatch):

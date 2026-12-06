@@ -1830,7 +1830,8 @@ def _inst_info_of(e, cache_k: str) -> Dict:
 
 def _inst_cache_pair(cache_k: str):
     """讀出快取：(資料, 資訊)；過期或沒有回 None。資訊取自「資料本身所在」的那個快取項目（以物件身分比對），
-    讀資料前後各取一次項目，任一次對得上就用它的資訊；都對不上（極少見的連續覆寫）才退回模組狀態。"""
+    讀資料前後各取一次項目，任一次對得上就用它的資訊；都對不上（極少見的連續覆寫）當成沒命中，由呼叫端重查。
+    （12/06 Codex 第 4 輪 #1：原本退回模組狀態的來源標記，並行覆寫時資料庫來源的資料可能被標成官方來源、讓掃描拿到）"""
     e0 = _cache.get(cache_k)
     data = _cache_get(cache_k, _inst_ttl(cache_k))
     if not data:
@@ -1838,7 +1839,7 @@ def _inst_cache_pair(cache_k: str):
     for e in (e0, _cache.get(cache_k)):
         if isinstance(e, dict) and e.get("data") is data:
             return data, _inst_info_of(e, cache_k)
-    return data, {"date": _inst_used.get(cache_k), "stale": False, "source": _inst_src.get(cache_k)}
+    return None
 
 
 def _inst_stale_pair(cache_k: str):
@@ -1887,7 +1888,7 @@ def fetch_institutional_flow_info(date_str=None, wait: Optional[float] = None):
     cache_k = f"inst_{date_str or 'today'}"
     # 12/06（Codex 抓資料稽核 #8）：兩個來源都失敗時，網頁可暫用資料庫較早一天的資料（標原資料日期與 stale）；
     # 掃描（wait=-1）與指定日期查詢不退回較早的日子，也不用資料庫同日資料，維持原本的日期與資料品質條件（獨立複審 12/06 M1）
-    allow_stale = date_str is None and wait != -1
+    allow_stale = not date_str and wait != -1            # 與 cache_k 同一個判斷（"" 也是 inst_today；Codex 第 4 輪 #3）
     if (hit := _inst_cache_pair(cache_k)) and hit[0] and (allow_stale or hit[1].get("source") != "db"):
         return hit                                                     # 掃描與指定日期不用網頁的資料庫同日備援（見 _inst_fetch_locked）
     if time.time() < _inst_fail_until.get(cache_k, 0):                 # 剛失敗過，短時間內不再重打（避免每檔股票各等一次逾時）
@@ -1898,7 +1899,7 @@ def fetch_institutional_flow_info(date_str=None, wait: Optional[float] = None):
         # 冷卻可能是掃描（不查較早一天）觸發的：網頁仍可查資料庫較早一天（不打來源；拿不到鎖就先回空）
         if _inst_lock.acquire(blocking=False):
             try:
-                p = _inst_web_stale(cache_k, _inst_today_days()[0])
+                p = _inst_web_same_day(cache_k) or _inst_web_stale(cache_k, _inst_today_days()[0])
             finally:
                 _inst_lock.release()
             if p is not None:
@@ -1913,6 +1914,8 @@ def fetch_institutional_flow_info(date_str=None, wait: Optional[float] = None):
         lim = min(lim, _INST_LOCK_WAIT_STALE)
     if not _inst_lock.acquire(timeout=lim):
         e = _cache.get(cache_k)
+        if e and not allow_stale and _inst_info_of(e, cache_k).get("source") == "db":
+            e = None                                   # 掃描與指定日期不拿網頁的資料庫備援（Codex 第 4 輪 #3）
         if not e and allow_stale:
             st_ = _inst_stale_pair(cache_k)
             if st_ is not None:
@@ -1979,17 +1982,40 @@ def _inst_db_latest_before(date_str: str):
     return None, {}
 
 
+_inst_fail_day: Dict[str, Optional[str]] = {}     # cache_k -> 最近一次冷卻是因為哪個目標日兩來源都失敗
+_inst_same_miss: Dict[str, float] = {}             # cache_k -> 這個時間前不再查資料庫同日資料（剛查過沒有）
+
+
+def _inst_web_same_day(cache_k: str):
+    """只給網頁（須持有 _inst_lock）：冷卻期間讀資料庫裡「失敗的那個目標日」已存的資料，放進快取（來源標 db，
+    只快取 3 分鐘；掃描與指定日期查詢不會拿這份）。沒有回 None。"""
+    day = _inst_fail_day.get(cache_k)
+    if not day or time.time() < _inst_same_miss.get(cache_k, 0):
+        return None
+    db = _inst_from_db(day)
+    if not db:
+        _inst_same_miss[cache_k] = time.time() + 60
+        return None
+    _inst_used[cache_k] = day
+    _inst_src[cache_k] = "db"
+    _inst_stale.pop(cache_k, None); _inst_stale_miss.pop(cache_k, None)
+    info = {"date": day, "stale": False, "source": "db"}
+    logger.warning(f"三大法人：冷卻期間網頁改用資料庫已存的同日資料 {day}（{len(db)} 檔）")
+    return _cache_set(cache_k, db, {"info": info}), dict(info)
+
+
 def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
     """回傳 (資料, {date, stale, source})。"""
     if (hit := _inst_cache_pair(cache_k)) and hit[0] and (allow_stale or hit[1].get("source") != "db"):
         return hit
     if time.time() < _inst_fail_until.get(cache_k, 0):
         if allow_stale:
-            return _inst_web_stale(cache_k, _inst_today_days()[0]) or ({}, dict(_INST_NONE))
+            return (_inst_web_same_day(cache_k) or _inst_web_stale(cache_k, _inst_today_days()[0])
+                    or ({}, dict(_INST_NONE)))
         return {}, dict(_INST_NONE)
     t0 = time.time()
     # 今天還沒公布就往前找最近 4 個平日（回測指定日期時不回退）
-    days = _inst_today_days() if date_str is None else [date_str]
+    days = _inst_today_days() if not date_str else [date_str]
     result, used, st, src = {}, None, "empty", None
     err_day = None
     for ds in days:
@@ -2019,6 +2045,8 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
         info = {"date": used, "stale": False, "source": src}
         return _cache_set(cache_k, result, {"info": info}), dict(info)
     _inst_fail_until[cache_k] = time.time() + 180
+    # 冷卻期間網頁仍可用資料庫同日資料：記下這次失敗的是不是目標日本身（掃描先失敗時網頁也查得到；Codex 第 4 輪 #2）
+    _inst_fail_day[cache_k] = err_day if (err_day and err_day == days[0]) else None
     if allow_stale and err_day:
         # 網頁：同日也沒有 → 退回資料庫較早一天，照實標原資料日期與 stale；不寫進共用快取（掃描不會拿到）
         p = _inst_web_stale(cache_k, days[0])
@@ -2708,6 +2736,11 @@ def _load_typhoon_past():
 def _remember_typhoon_closure(date_str):
     _load_typhoon_past()
     _typhoon_past["dates"].add(date_str)
+    if not _typhoon_past.get("loaded"):
+        # 12/06 Codex 審查（fetch5 第 4 輪 #4）：歷史還沒成功載入時不寫回，避免只有今天的集合把資料庫裡的歷史蓋掉。
+        # 今天的日期已另存在 typhoon_closure，之後載入成功時會一併併回歷史。
+        logger.warning(f"颱風休市歷史尚未載入，{date_str} 先只記在記憶體與 typhoon_closure，不覆寫歷史清單")
+        return
     try:
         from state_store import store
         store.set_meta("typhoon_closure_dates", sorted(_typhoon_past["dates"])[-_TYPHOON_PAST_KEEP:])
