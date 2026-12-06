@@ -458,6 +458,7 @@ def test_admin_logout_db_failure_keeps_cookie_and_reports(adm, monkeypatch):
     monkeypatch.setattr(store, "delete_meta", lambda k: False)
     r = c.post("/api/admin/logout")
     assert r.status_code == 503 and not (r.get_json() or {}).get("ok")     # 不回報成功（5xx 內文由 protect 統一改寫）
+    assert r.get_json().get("code") == "admin_logout_failed"                 # 固定代碼穿過 5xx 改寫，前端可辨識
     assert _cookie(c, adm.COOKIE) == tok and adm.valid(tok)
     monkeypatch.undo()
     monkeypatch.setattr(adm, "REQUIRED", True)
@@ -470,8 +471,7 @@ def test_admin_refresh_racing_revoke_all_stays_revoked(adm, monkeypatch):
     t = adm.issue()
     sid, e, a = t.split(".")[1], t.split(".")[2], t.split(".")[3]
     assert adm.revoke_all()
-    st, new_ep = adm._store().read_meta(adm._EPOCH_KEY)
-    forged = adm._make(new_ep, sid, int(a))              # 模擬並行續期讀到新世代後重簽
+    forged = adm._make(sid, int(a))                      # 模擬並行續期在撤銷之後重簽
     assert not adm.valid(forged) and not adm.valid(t) and adm.refresh(forged) is None
 
 
@@ -502,3 +502,48 @@ def test_admin_check_memoized_per_request(adm, monkeypatch):
     with A.app.test_request_context("/api/settings"):
         assert adm.valid(t)
     assert len(calls) == 2 * n
+
+
+def test_admin_bad_signature_never_queries_db(adm, monkeypatch):
+    """Codex 12/06 第 2 輪：偽造／過期的 cookie 先在本機驗簽章就擋下，不查資料庫（資料庫卡住時也不會占住執行緒）。"""
+    from state_store import store
+    t = adm.issue()
+    v, sid, e, a, sig = t.split(".")
+    calls = []
+    monkeypatch.setattr(store, "read_meta", lambda k: calls.append(k) or ("error", None))
+    for bad in (f"v2.{sid}.{e}.{a}.{'0' * 64}", f"v2.x.{e}.{a}.{sig}", f"v2.{sid}.1.{a}.{sig}", "garbage", ""):
+        assert not adm.valid(bad)
+        assert adm.revoke(bad) == "none"
+    assert calls == []
+    with A.app.test_request_context("/api/settings", headers={"Cookie": f"{adm.COOKIE}=v2.{sid}.{e}.{a}.{'0' * 64}"}):
+        assert adm.guard().status_code == 401
+    assert calls == []
+
+
+def test_admin_frontend_logout_checks_server_result():
+    """Codex 12/06 第 2 輪：前端登出要看伺服器結果；失敗不當成已登出，下次進後台要重新輸入密碼。"""
+    js = open(os.path.join(ROOT, "templates", "dashboard", "38-misc-fundamentals.js"), encoding="utf-8").read()
+    assert "async function adDoLogout(keep)" in js and "return r.ok;" in js
+    assert "adLogoutQuiet(){adAuthed=false;adLogoutP=adDoLogout(true);}" in js
+    assert "if(!done&&!(await adDoLogout(false))){adAfter=cb;adGate('login'" in js
+    assert "if(!(await adDoLogout(false))){adAuthed=true;alert(" in js
+    built = open(os.path.join(ROOT, "templates", "dashboard.html"), encoding="utf-8").read()
+    assert "async function adDoLogout(keep)" in built
+
+
+def test_proxy_diag_is_private_path_for_logs():
+    import protect
+    assert protect._private_path("/api/diagnostics/proxy_headers")
+
+
+def test_sanitize_chinese_adjacent_and_cctld():
+    """Codex 12/06 第 2 輪：中文緊貼的網址、.tw 等國碼網域也要移除；股票代號寫法保留。"""
+    import reports as R
+    cases = {"詳見https://example.tw/a": "https", "看www.foo.tw": "www", "請上evil.tw/login": "evil",
+             "去 example.com.tw 看": "example", "t.me/abc": "t.me", "前往hxxp與tg:resolve": "tg:",
+             "EVIL.TW/x": "EVIL"}
+    for t, bad in cases.items():
+        o = R.sanitize_ai_text(t)
+        assert bad not in o and R._URL_GONE in o, (t, o)
+    keep = "台積電 2330.TW 上漲 1.5%，00878.tw 配息，TSM.US 走弱，E.SUN、No.1、e.g.、U.S. 不受影響"
+    assert R.sanitize_ai_text(keep).split("\n", 1)[1] == keep

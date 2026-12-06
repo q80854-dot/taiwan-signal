@@ -224,6 +224,7 @@ _idle = []                                          # [(連線, 放回時間)]�
 _open_n = 0                                         # 本程序目前開著的連線數（使用中＋閒置；F-02 上限用）
 _pool_pid = os.getpid()
 _inherited = []                                     # fork 後從父程序繼承的連線：留著不用也不關
+_conn_pid = {}                                      # id(連線) → 開這條連線的程序 PID（psycopg2 連線物件不能加屬性）
 
 
 def _after_fork_in_child():
@@ -281,7 +282,10 @@ def _open_new(deadline: float):
                 return None                         # 等待期間有人放回閒置連線：回頭去拿那一條
         _open_n += 1
     try:
-        return _new_pg_conn()
+        c = _new_pg_conn()
+        with _pool_cv:
+            _conn_pid[id(c)] = os.getpid()          # 記住是哪個程序開的（fork 後在子程序歸還時辨識）
+        return c
     except BaseException:
         with _pool_cv:
             _open_n = max(0, _open_n - 1)
@@ -294,6 +298,7 @@ def _discard(c):
     global _open_n
     _close_quiet(c)
     with _pool_cv:
+        _conn_pid.pop(id(c), None)
         _open_n = max(0, _open_n - 1)
         _pool_cv.notify()
 
@@ -384,12 +389,15 @@ def _checkin(c, broken: bool):
     import time as _t
     ok = (not broken and not c.closed and
           c.info.transaction_status == psycopg2.extensions.TRANSACTION_STATUS_IDLE)
-    if ok:
-        with _pool_cv:
-            if _pool_pid == os.getpid() and len(_idle) < PG_POOL_MAX:
-                _idle.append((c, _t.time()))
-                _pool_cv.notify()
-                return
+    with _pool_cv:
+        if _conn_pid.get(id(c), os.getpid()) != os.getpid():
+            _conn_pid.pop(id(c), None)
+            _inherited.append(c)                    # fork 前借出、在子程序歸還：不放進子程序的池、不關（會切斷父程序那條）、不算額度
+            return
+        if ok and len(_idle) < PG_POOL_MAX and not (PG_MAX_OPEN and _open_n > PG_MAX_OPEN):
+            _idle.append((c, _t.time()))            # 關鍵路徑超開的連線（_open_n 超過上限）歸還時關掉，池回到上限內（Codex 12/06）
+            _pool_cv.notify()
+            return
     _discard(c)
 
 
@@ -416,6 +424,7 @@ class StateStore:
             # 10 秒遠大於 Render 內網正常連線時間（<1 秒）；不設 statement_timeout，避免砍掉合法的批次寫入。
             # ★ 2026-12-03：改從連線池取用（見 _checkout），用完 commit/rollback 後放回；連線壞了就丟掉不放回。
             raw_conn = _checkout()
+            _pid0 = os.getpid()
             broken = False
             cur = None
             try:
@@ -426,13 +435,15 @@ class StateStore:
                                            or getattr(_STMT_TLS, "critical", False)):
                     cur.execute("SET LOCAL lock_timeout = 0")       # F-02：啟動建表、租約與推播去重維持原本的等鎖行為
                 yield _CursorShim(cur, True)
-                raw_conn.commit()
+                if os.getpid() == _pid0:            # fork 後的子程序不對父程序的連線送 commit／rollback
+                    raw_conn.commit()
             except BaseException as e:
                 if isinstance(e, (psycopg2.OperationalError, psycopg2.InterfaceError)) and \
                         not isinstance(e, psycopg2.extensions.QueryCanceledError):
                     broken = True       # 查詢逾時被取消：下面 rollback 成功就能放回池，失敗才丟
                 try:
-                    raw_conn.rollback()
+                    if os.getpid() == _pid0:
+                        raw_conn.rollback()
                 except Exception:
                     broken = True
                 raise

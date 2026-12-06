@@ -11,7 +11,8 @@
 ★ 2026-12-06 OD-1205-08（TS-005，站主核准）：登入改成「伺服器端可撤銷」的工作階段：
 - cookie 內容 v2.<session id（128-bit 隨機）>.<閒置到期>.<絕對到期>.<簽章>；伺服器資料庫記一列 admin_sess:<id 雜湊>（不存原始 id）。
 - 登出＝刪除該列，舊 cookie 立刻失效（即使被複製到別處也一樣）；站主工具「登出所有後台登入」＝更換撤銷世代，全部失效。
-- 改密碼仍會讓全部失效（簽章金鑰由密碼＋撤銷世代＋選用的 ADMIN_SESSION_SECRET 衍生）。絕對期限 12 小時（閒置 5 分鐘照舊）。
+- 改密碼仍會讓全部失效（簽章金鑰由密碼＋選用的 ADMIN_SESSION_SECRET 衍生）；撤銷世代記在每一列工作階段紀錄裡比對。絕對期限 12 小時（閒置 5 分鐘照舊）。
+- 先在本機驗簽章（不查資料庫），簽章對了才查撤銷狀態：偽造或過期的 cookie 不會造成資料庫查詢（Codex 12/06）。
 - 資料庫讀不到撤銷狀態時一律當成未登入（fail-closed）。上線時舊格式 cookie 全部失效，站主需重新登入一次。
 """
 import os, time, hmac, hashlib, threading, secrets
@@ -66,13 +67,13 @@ def _epoch(create=True):
     return v2 if st2 == "ok" and isinstance(v2, str) and v2 else None
 
 
-def _key(epoch):
+def _key():
     extra = os.environ.get("ADMIN_SESSION_SECRET", "")
-    return hashlib.sha256(("taiwan-signal-admin-v2|" + _pw() + "|" + extra + "|" + epoch).encode()).digest()
+    return hashlib.sha256(("taiwan-signal-admin-v2|" + _pw() + "|" + extra).encode()).digest()
 
 
-def _sign(epoch, sid, exp, abs_exp):
-    return hmac.new(_key(epoch), f"v2|{sid}|{exp}|{abs_exp}".encode(), hashlib.sha256).hexdigest()
+def _sign(sid, exp, abs_exp):
+    return hmac.new(_key(), f"v2|{sid}|{exp}|{abs_exp}".encode(), hashlib.sha256).hexdigest()
 
 
 def _sid_key(sid):
@@ -90,9 +91,9 @@ def _parse(tok):
         return None
 
 
-def _make(epoch, sid, abs_exp):
+def _make(sid, abs_exp):
     exp = min(int(time.time()) + TTL, abs_exp)
-    return f"v2.{sid}.{exp}.{abs_exp}.{_sign(epoch, sid, exp, abs_exp)}"
+    return f"v2.{sid}.{exp}.{abs_exp}.{_sign(sid, exp, abs_exp)}"
 
 
 def issue():
@@ -106,12 +107,13 @@ def issue():
     abs_exp = int(time.time()) + ABS_TTL
     if not _store().set_meta(_sid_key(sid), {"abs": abs_exp, "at": int(time.time()), "epoch": ep}):
         return None
-    return _make(ep, sid, abs_exp)
+    return _make(sid, abs_exp)
 
 
 def _check(tok):
-    """驗證並回傳 (sid, abs_exp, epoch)；無效回 None。世代只讀一次，簽章與工作階段紀錄都對同一個世代比對：
-    「撤銷全部」換了世代之後，舊工作階段的紀錄世代對不上，即使並行的續期用新世代重簽也無效。"""
+    """驗證並回傳 (sid, abs_exp)；無效回 None。先在本機驗格式、期限與簽章（不碰資料庫），
+    再查撤銷世代與工作階段紀錄：紀錄不在（已登出）或紀錄的世代不是目前世代（已「撤銷全部」）一律無效，
+    並行的續期也無法讓舊世代的工作階段復活。"""
     if not configured() or not tok:
         return None
     p = _parse(tok)
@@ -122,13 +124,15 @@ def _check(tok):
     if exp <= now or abs_exp <= now or exp > abs_exp:
         return None
     try:
+        if not hmac.compare_digest(sig, _sign(sid, exp, abs_exp)):
+            return None
         ep = _epoch(create=False)
-        if not ep or not hmac.compare_digest(sig, _sign(ep, sid, exp, abs_exp)):
+        if not ep:
             return None
         st, row = _store().read_meta(_sid_key(sid))
         if st != "ok" or not isinstance(row, dict) or row.get("epoch") != ep:
             return None                   # 已登出／撤銷、屬於舊世代，或讀取失敗：一律當成未登入
-        return sid, abs_exp, ep
+        return sid, abs_exp
     except Exception:
         return None
 
@@ -155,8 +159,8 @@ def refresh(tok):
     r = _check_cached(tok)
     if not r:
         return None
-    sid, abs_exp, ep = r
-    return _make(ep, sid, abs_exp)
+    sid, abs_exp = r
+    return _make(sid, abs_exp)
 
 
 def revoke(tok):
@@ -166,11 +170,7 @@ def revoke(tok):
     if not p or not configured():
         return "none"
     sid, exp, abs_exp, sig = p
-    ep = _epoch(create=False)
-    if ep is None:
-        st, _v = _store().read_meta(_EPOCH_KEY)
-        return "none" if st == "missing" else "unknown"
-    if not hmac.compare_digest(sig, _sign(ep, sid, exp, abs_exp)):
+    if not hmac.compare_digest(sig, _sign(sid, exp, abs_exp)):
         return "none"
     return "done" if _store().delete_meta(_sid_key(sid)) else "unknown"
 
@@ -339,7 +339,8 @@ def logout():
             r = "unknown"
         if r == "unknown":
             # 撤銷狀態未知（資料庫寫不進去）：不刪瀏覽器 cookie，讓使用者可以再按一次登出（Codex 12/06）
-            resp = jsonify({"ok": False, "error": "登出未完成（資料庫暫時無法寫入），請稍後再按一次登出"})
+            resp = jsonify({"ok": False, "code": "admin_logout_failed",
+                            "error": "登出未完成（資料庫暫時無法寫入），請稍後再按一次登出"})
             resp.status_code = 503
             resp.headers["Cache-Control"] = "no-store"
             return resp

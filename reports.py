@@ -42,12 +42,25 @@ _URL_GONE = "（網址已移除）"
 _URL_TAIL = r"[^\s<>\"'「」『』（）()，。、；！？]{0,500}"
 # 正規式都寫成「沒有歧義的切法」並限制長度，最壞情況也是線性時間（Codex 12/06：避免異常輸入卡住唯一的 worker）
 _MD_LINK_RE = _re_ai.compile(r"!?\[([^\]\n]{0,200})\]\(([^)\n]{1,2000})\)")
-_SCHEME_RE = _re_ai.compile(r"(?i)\b(?:https?|ftp|file|javascript|vbscript|data|tg|mailto):" + _URL_TAIL)
-_WWW_RE = _re_ai.compile(r"(?i)\bwww\." + _URL_TAIL)
+# 前面不用 \b：中文字在 Python 也算「字元」，「詳見https://…」之間沒有字界（Codex 12/06 第 2 輪）
+_SCHEME_RE = _re_ai.compile(r"(?i)(?<![A-Za-z0-9])(?:https?|ftp|file|javascript|vbscript|data|tg|mailto):" + _URL_TAIL)
+_WWW_RE = _re_ai.compile(r"(?i)(?<![A-Za-z0-9.-])www\." + _URL_TAIL)
+_GTLDS = ("com|net|org|edu|gov|info|biz|xyz|top|app|dev|link|site|online|club|shop|live|news|blog|cloud|tech|"
+          "store|page|pro|mobi|asia|icu|vip|work|click|space|website|fun|ltd|art")
 _DOMAIN_RE = _re_ai.compile(
-    r"(?i)(?<![A-Za-z0-9@.-])(?:[A-Za-z0-9-]{1,63}\.){1,8}"
-    r"(?:com|net|org|io|co|me|ly|cc|info|xyz|top|app|dev|link|site|online|gg|to|biz|club|shop|live)(?:\.[a-z]{2})?"
-    r"(?![A-Za-z0-9-])(?:/" + _URL_TAIL + ")?")
+    r"(?i)(?<![A-Za-z0-9@.-])(?P<host>(?:[A-Za-z0-9-]{1,63}\.){1,8})"
+    r"(?P<tld>" + _GTLDS + r"|[a-z]{2})(?:\.[a-z]{2})?"
+    r"(?![A-Za-z0-9-])(?P<path>/" + _URL_TAIL + ")?")
+_TICKER_HOST_RE = _re_ai.compile(r"(?:\d{4,6}[A-Z]?|[A-Z]{1,5})\.")
+
+
+def _domain_sub(m):
+    """裸網域（含 .tw 等國碼網域）一律移除；只保留像股票代號的寫法：2330.TW、00878.tw、TSM.US（單段、大寫國碼、沒有路徑）。"""
+    host, tld = m.group("host"), m.group("tld")
+    if not m.group("path") and host.count(".") == 1 and len(tld) == 2 and _TICKER_HOST_RE.fullmatch(host) \
+            and (host[0].isdigit() or tld.isupper()):
+        return m.group(0)
+    return _URL_GONE
 
 
 def sanitize_ai_text(text):
@@ -59,8 +72,9 @@ def sanitize_ai_text(text):
         t = t[len(AI_LABEL):]
     t = t[:AI_MAX_CHARS * 2]                # 先粗截再跑正規式（異常長的回應不會拖慢淨化）
     t = _MD_LINK_RE.sub(lambda m: m.group(1), t)
-    for rx in (_SCHEME_RE, _WWW_RE, _DOMAIN_RE):
+    for rx in (_SCHEME_RE, _WWW_RE):
         t = rx.sub(_URL_GONE, t)
+    t = _DOMAIN_RE.sub(_domain_sub, t)
     t = t.strip()
     if not t:
         return None

@@ -244,9 +244,27 @@ def test_critical_paths_bypass_cap_and_lock_timeout(fake):
                 with store._conn() as c:
                     c.execute("SELECT 1")
             assert len(made) == 3                   # 滿了仍可開（不等、不拋錯）
+            assert made[2].closed and ss._open_n == 2   # 超開的那條歸還時關掉，池回到上限內（Codex 12/06 第 2 輪）
     assert "SET LOCAL lock_timeout = 0" in made[2].sql
     assert not any("lock_timeout" in q for q in made[0].sql + made[1].sql)
-    assert ss._open_n == 3
+    assert ss._open_n == 2 and len(ss._idle) == 2
+
+
+def test_connection_borrowed_across_fork_not_pooled_in_child(fake, monkeypatch):
+    """Codex 12/06 第 2 輪：fork 前借出、在子程序歸還的連線：不 commit／rollback、不放進子程序的池、不關（不切斷父程序那條）。"""
+    store, made = fake
+    real_pid = os.getpid()
+    sent = []
+    with store._conn() as c:
+        made[0].commit = lambda: sent.append("commit")
+        made[0].rollback = lambda: sent.append("rollback")
+        monkeypatch.setattr(ss.os, "getpid", lambda: real_pid + 100000)   # 模擬：在子程序離開 with
+    monkeypatch.setattr(ss.os, "getpid", lambda: real_pid)
+    try:
+        assert sent == [] and not made[0].closed
+        assert made[0] in ss._inherited and not ss._idle
+    finally:
+        ss._inherited.clear()
 
 
 def test_lease_and_notice_run_as_critical(monkeypatch):

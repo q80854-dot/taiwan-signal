@@ -9513,7 +9513,7 @@ async function adLogin(ev){
   try{
     const r=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pw})});
     const d=await r.json();
-    if(r.ok){document.getElementById('ad-pw').value='';adAuthed=true;adLast=Date.now();document.getElementById('ad-gate').style.display='none';const f=adAfter||fetchLearning;adAfter=null;f();return;}
+    if(r.ok){document.getElementById('ad-pw').value='';adLogoutP=null;adAuthed=true;adLast=Date.now();document.getElementById('ad-gate').style.display='none';const f=adAfter||fetchLearning;adAfter=null;f();return;}
     er.textContent=d.error||'登入失敗';
   }catch(e){er.textContent='連線失敗：'+e.message;}
   btn.disabled=false;btn.textContent='登入';
@@ -9523,7 +9523,11 @@ function adGateCancel(){adAfter=null;document.getElementById('ad-gate').style.di
 // 後台頁面共用的登入檢查：未登入就跳出密碼視窗，登入成功後再執行 cb
 async function adGuard(cb){
   try{
-    if(adLogoutP){await adLogoutP;adLogoutP=null;}
+    if(adLogoutP){
+      const done=await adLogoutP;adLogoutP=null;
+      // 12/06：上次登出沒完成（伺服器寫不進資料庫）→ 再試一次；仍失敗就要求重新輸入密碼，不沿用舊登入
+      if(!done&&!(await adDoLogout(false))){adAfter=cb;adGate('login','上次登出未完成（伺服器暫時無法寫入），請重新輸入密碼。');return false;}
+    }
     const st=await(await fetch('/api/admin/status',{cache:'no-store'})).json();
     if(st.required===false){adAuthed=false;return true;}
     if(!st.configured){adAfter=null;adGate('unconfigured');return false;}
@@ -9533,7 +9537,7 @@ async function adGuard(cb){
 }
 function adLock(msg){
   if(!adAuthed&&document.getElementById('ad-gate').style.display==='block')return;
-  adAuthed=false;try{fetch('/api/admin/logout',{method:'POST',keepalive:true});}catch(e){}
+  adAuthed=false;adLogoutP=adDoLogout(true);
   const pg=window._curPage;
   adAfter=pg==='health'?()=>fetchHealth():pg==='audit'?()=>fetchAudit():pg==='diag'?()=>fetchDiag():()=>fetchLearning();
   ['ad-main'].forEach(i=>{const e=document.getElementById(i);if(e)e.style.display='none';});
@@ -9551,9 +9555,11 @@ setInterval(async()=>{
   }
 },5000);
 var adLogoutP=null;
-function adLogoutQuiet(){adAuthed=false;try{adLogoutP=fetch('/api/admin/logout',{method:'POST',keepalive:true}).catch(()=>{});}catch(e){}}
+// 12/06 OD-1205-08：登出改成伺服器端撤銷；伺服器回非 2xx（例如資料庫寫不進去）就當作「沒登出」，不假裝成功
+async function adDoLogout(keep){try{const r=await fetch('/api/admin/logout',{method:'POST',keepalive:!!keep,cache:'no-store'});return r.ok;}catch(e){return false;}}
+function adLogoutQuiet(){adAuthed=false;adLogoutP=adDoLogout(true);}
 addEventListener('pagehide',()=>{if(adAuthed){try{navigator.sendBeacon('/api/admin/logout');}catch(e){}}});
-async function adLogout(){adAuthed=false;try{await fetch('/api/admin/logout',{method:'POST'});}catch(e){}fetchLearning();}
+async function adLogout(){adAuthed=false;if(!(await adDoLogout(false))){adAuthed=true;alert('登出未完成（伺服器暫時無法寫入），目前仍是登入狀態，請稍後再按一次「登出」。');return;}fetchLearning();}
 // ── 勝率模型實驗室（Phase 2，2026-11-04）：訓練/評估、多模型競賽、版本排行、決策解釋 ──
 function lmFmt(v,u){return v===null||v===undefined?'—':v+(u||'');}
 async function lmCall(url){

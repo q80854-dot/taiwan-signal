@@ -325,9 +325,10 @@ def _scrub_internal(resp):
 
 _KEEP_5XX_BODY = ("/api/public/heartbeat",)
 # 5xx 只保留這些固定的狀態代碼（不含例外內容），讓前端分辨「讀不到」與其他錯誤（2026-12-05 Codex 審查）
-_SAFE_5XX_CODES = frozenset({"positions_unreadable", "report_save_failed"})
+_SAFE_5XX_CODES = frozenset({"positions_unreadable", "report_save_failed", "admin_logout_failed"})
 # 個人資料端點（自選股、本人公告、通知中心）：日誌只記路徑與狀態碼，不記回應內容（2026-12-03 自選股隱私）
-_PRIVATE_PREFIXES = ("/api/my/", "/api/news/watch", "/api/watchlist", "/api/events", "/api/admin/members")
+_PRIVATE_PREFIXES = ("/api/my/", "/api/news/watch", "/api/watchlist", "/api/events", "/api/admin/members",
+                     "/api/diagnostics/proxy_headers")   # 12/06 SEC-02：代理標頭診斷含來源 IP，日誌不記內容
 
 
 def _private_path(p: str) -> bool:
