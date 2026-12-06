@@ -2480,7 +2480,7 @@ def _inst_rank_compute(flow):
             "trust_buy": top("trust", True), "trust_sell": top("trust", False),
             "dealer_buy": top("dealer", True), "dealer_sell": top("dealer", False),
             "total_buy": top("total", True), "total_sell": top("total", False),
-            "source": src + "（僅上市，單位：張）", "source_kind": f_src or "twse_t86", "_meta_ok": meta_ok}
+            "source": src + "（僅上市，單位：張）", "source_kind": f_src if f_src in ("finmind", "twse_t86") else None, "_meta_ok": meta_ok}
 
 
 import threading as _th

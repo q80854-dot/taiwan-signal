@@ -278,6 +278,8 @@ def test_frontend_wiring_strings():
     assert "serOld=!!(ser&&ser.date&&ser.date!==x7Today())" in HTML
     assert "rep&&rep.dates_load_failed?'日期清單這次讀不到'" in HTML
     assert "if(ifs&&!(ifs.dates||[]).length)_x6.t['/api/market/inst-flow-sectors?days=5']=0;" in HTML                       # 沿用的舊分時不畫成今日
+    assert "then(j=>(!r.ok&&j&&!j.error)?Object.assign({},j,{error:'http_'+r.status}):j)" in HTML   # 代理回空的 5xx 不說成「尚未產生」
+    assert "onclick=\"b7Run('${jsA(String(r.ticker).split('.')[0])}')" in HTML
     assert "ser&&!serOld&&ser.prev" in HTML and "pv&&pts.length>=5?' · 虛線為昨收" in HTML
 
 
@@ -337,6 +339,8 @@ const { chromium } = require('playwright');
     _x6.k6 = { rk: { markets: {} }, ir: { date: '20261204', px_date: '2026-12-04', dealer_buy: [{ code: '2330', name: '台積電', sector: '半導體業', close: 1000, change_pct: 1, foreign: 100, trust: 5, dealer: 15, total: 120 }] }, is: {}, wl: [] };
     _x6.k = 'db'; _x6.kmk = 'ALL'; k6Draw(); o.k6 = document.getElementById('k6-body').textContent + document.getElementById('k6-src').textContent;
     _x6.k6.ir.source_kind = 'finmind'; k6Draw(); o.k6fm = document.getElementById('k6-src').textContent;
+    _x6.k6.ir.source_kind = 'twse_t86'; k6Draw(); o.k6tw = document.getElementById('k6-src').textContent;
+    _x6.k6.ir.source_kind = null; k6Draw(); o.k6unk = document.getElementById('k6-src').textContent;
     // 排行榜：法人資料讀取失敗且沒有舊資料 → 不說成「沒有符合條件」
     _x6.fl['/api/market/inst-rank'] = { at: Date.now(), cachedAt: null }; _x6.k6.ir = null; k6Draw(); o.k6fail = document.getElementById('k6-body').innerHTML;
     delete _x6.fl['/api/market/inst-rank'];
@@ -360,7 +364,9 @@ const { chromium } = require('playwright');
     _x7.full = { result: { total: 1, n_trades_total: 1, n_decided_total: 0, overall_win_rate: 0, avg_return_pct: 0, avg_sharpe: 0, n_sharpe_undefined: 1, by_direction_aggregate: {}, completed_at: '2026-12-06T00:00:00Z',
       leaderboard: [{ ticker: '9999.TW', n_trades: 0, n_wins: 0, n_losses: 0, win_rate: 0, return_pct: 0, sharpe: 0, max_drawdown: 0, grade: '差', undefined_metrics: ['sharpe', 'max_drawdown'] },
                     { ticker: '8888.TW', n_trades: 0, win_rate: 0, return_pct: 0, sharpe: 0, max_drawdown: 0, grade: '差' },
-                    { ticker: '7777.TW', n_trades: 0, n_wins: 0, n_losses: 0, win_rate: 0, return_pct: 0, sharpe: 0, max_drawdown: -0.0, grade: '差', undefined_metrics: ['sharpe'] }] } };
+                    { ticker: '7777.TW', n_trades: 0, n_wins: 0, n_losses: 0, win_rate: 0, return_pct: 0, sharpe: 0, max_drawdown: -0.0, grade: '差', undefined_metrics: ['sharpe'] },
+                    { ticker: '6666.TW', n_trades: 3, win_rate: 0, return_pct: 0, sharpe: 0.5, max_drawdown: -1, grade: '差' },
+                    { ticker: '5555.TW', n_trades: 2, win_rate: 50, return_pct: 1, sharpe: 0.5, max_drawdown: -1, grade: '中' }] } };
     _x7.port = { result: { n_tickers: 1, n_days: 2, n_trades: 0, n_wins: 0, n_losses: 0, max_positions: 5, return_pct: 0, max_drawdown: 0, sharpe: 0, win_rate: 0, max_concurrent: 0, avg_concurrent: 0, max_portfolio_risk_pct: 15, by_direction: { buy: { n_trades: 0, n_wins: 0, n_losses: 0, win_rate: 0 }, sell: { n_trades: 2, n_wins: 1, n_losses: 1, win_rate: 50 } }, metrics_valid: false, undefined_metrics: ['sharpe', 'max_drawdown', 'calmar', 'annual_return'], completed_at: '2026-12-06T00:00:00Z' } };
     b7Draw(); const bb = document.getElementById('b7-body');
     const port = [...bb.querySelectorAll('section')].find(s => (s.querySelector('h2') || {}).textContent === '組合級回測（單一共享帳戶）');
@@ -372,6 +378,12 @@ const { chromium } = require('playwright');
     o.lbNew0 = [...[...full.querySelectorAll('tbody tr')].find(t => t.textContent.includes('7777')).querySelectorAll('td')].map(x => x.textContent);
     o.fullStats = [...full.querySelectorAll('.o-stat')].slice(0, 4).map(x => x.textContent);
     o.fullTxt = full.textContent;
+    o.lbOldZero = [...[...full.querySelectorAll('tbody tr')].find(t => t.textContent.includes('6666')).querySelectorAll('td')].map(x => x.textContent);
+    o.lbOldHalf = [...[...full.querySelectorAll('tbody tr')].find(t => t.textContent.includes('5555')).querySelectorAll('td')].map(x => x.textContent);
+    _x7.full.result = Object.assign({}, _x7.full.result, { n_decided_total: undefined, n_trades_total: 5, overall_win_rate: 0, avg_sharpe: null, avg_sharpe_basis: 'defined_only' });
+    _x7.full.result.leaderboard = _x7.full.result.leaderboard.filter(x => x.n_wins == null);
+    b7Draw(); const full2 = [...document.getElementById('b7-body').querySelectorAll('section')].find(s => (s.querySelector('h2') || {}).textContent === 'TW50 全市場回測');
+    o.fullStats2 = [...full2.querySelectorAll('.o-stat')].slice(0, 4).map(x => x.textContent);
     // 均線：區間內缺月 → null；52 週高低：歷史不足 → 不計算
     const ser = []; let d = new Date('2025-11-03T00:00:00Z'), c = 100; while (d <= new Date('2026-12-04T00:00:00Z')) { if (d.getUTCDay() % 6) ser.push({ d: d.toISOString().slice(0, 10), o: c, h: c + 1, l: c - 1, c: c += 0.1 }); d.setUTCDate(d.getUTCDate() + 1); }
     o.ma5 = e6Ma({ series: ser, missing_months: [] }, 5); o.ma240 = e6Ma({ series: ser, missing_months: [] }, 240);
@@ -402,6 +414,7 @@ def test_pages_behaviour_in_browser(server):
     assert "甲業" in o["ifs"] and "丙業" in o["ifs"] and "乙業" not in o["ifs"]       # 0 不列入淨買／淨賣
     assert "中間缺 1 天" in o["ifsMeta"] and "缺" not in o["ifsMetaOk"] and "近 2 個交易日" in o["ifsMetaOk"]
     assert "FinMind" in o["k6fm"]
+    assert "證交所" in o["k6tw"] and "證交所" not in o["k6unk"] and "來源 —" in o["k6unk"]           # 來源不明不標成證交所
     assert o["okfCached"] is False and o["okfKeep"] == {"v": 1} and "甲：沿用" in o["okfKeepNote"]
     assert "12/04 法人資料尚未入庫" in o["ifsLate"] and "12/02 為 FinMind 轉載備援" in o["ifsLate"]
     assert "自營商（張）" in o["k6"] and "+15" in o["k6"] and "自營商＝三大法人合計−外資−投信" in o["k6"] and "12/04" in o["k6"]
@@ -422,10 +435,13 @@ def test_pages_behaviour_in_browser(server):
     assert "以 0 計入平均" in o["fullTxt"]                                  # 舊版結果（沒有 metrics_basis）註明舊口徑
     assert o["lbOld"][2] == "—" and o["lbOld"][4] == "—" and o["lbOld"][5] == "—", o["lbOld"]   # 舊存檔沒有 undefined_metrics
     assert "— / 50.0%" in o["portAll"]
+    assert o["lbOldZero"][2] == "—" and o["lbOldHalf"][2] == "50.0%", (o["lbOldZero"], o["lbOldHalf"])   # 舊存檔勝率 0 無法分辨 → 「—」
+    assert o["fullStats2"][0].endswith("—") and o["fullStats2"][2].endswith("—"), o["fullStats2"]       # 舊結果整體勝率 0、平均夏普 null → 「—」
     assert o["lbNew0"][4] == "—" and o["lbNew0"][5] == "—", o["lbNew0"]                      # 零交易：回撤也顯示「—」
     assert o["fullStats"][0].endswith("—") and o["fullStats"][3].endswith("— / —"), o["fullStats"]                                                         # 做多沒有交易 → 勝率「—」
     assert o["ma5"] and o["ma240"] and o["ma240miss"] is None and o["ma5miss"] is not None
     assert "52 週最高" in o["wk"] and "不計算" not in o["wk"]
+    assert "2025/12/" in o["wk"], o["wk"]                                          # 跨年的高低點日期加上年份
     assert "日線歷史不滿 52 週" in o["wkShort"] and "2026-05 官方資料暫缺" in o["wkMiss"]
     assert "3,456.8 億" in o["margin"] and "+0.42%" in o["margin"] and o["marginNone"].count("—") == 2
 
@@ -440,3 +456,14 @@ def test_report_unreadable_code_survives_protect_5xx_rewrite():
         out = protect.after(resp)
         body = out.get_json()
     assert out.status_code == 503 and body.get("code") == "report_unreadable" and "報告暫時讀不到" not in json.dumps(body, ensure_ascii=False)
+
+
+def test_inst_rank_unknown_source_not_labelled_t86(monkeypatch):
+    """UI5 合併審查（Codex 12/06）：來源不明時 source_kind 為 None，不預設成證交所 T86。"""
+    import data_fetcher, stock_universe
+    flow = {"2330": {"name": "台積電", "foreign_net": 1, "trust_net": 1, "total_net": 3, "dealer_net": 1}}
+    monkeypatch.setattr(data_fetcher, "_inst_by_obj", {})
+    monkeypatch.setattr(data_fetcher, "inst_status", lambda: {})
+    monkeypatch.setattr(stock_universe, "build_live_universe", lambda: [{"code": "2330", "close": 1000}])
+    out = A._inst_rank_compute(flow)
+    assert out["source_kind"] is None and "T86" not in out["source"] and out["source"].startswith("—")
