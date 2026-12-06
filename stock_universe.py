@@ -866,7 +866,9 @@ def _save_raw_to_db(payload):
     把清單同步存進資料庫，重啟時直接載入。"""
     try:
         from state_store import store
-        store.set_meta("universe_raw", payload)
+        if store.set_meta("universe_raw", payload) is False:
+            # 12/06 p2sec：連線池滿或等鎖逾時會回 False；本機快取照常更新，資料庫那份等下一次下載再寫
+            logger.warning("_save_raw_to_db: 全市場清單沒有寫進資料庫（資料庫忙碌或逾時），下次下載時再寫")
     except Exception as e:
         logger.warning(f"_save_raw_to_db: {e}")
 

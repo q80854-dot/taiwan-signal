@@ -113,6 +113,23 @@ def backup_record(res: Dict, at: float) -> Dict:
             "rows_restored": res.get("rows_restored")}
 
 
+def _hb_auth_text(a) -> Optional[str]:
+    """2026-12-06 OD-1205-11：站外監測（/api/public/heartbeat）帶金鑰的方式。建議改用標頭；網址參數仍相容。"""
+    if not isinstance(a, dict):
+        return None
+    if not a.get("token_set"):
+        return "未設定 HEARTBEAT_TOKEN（站外監測只看得到 200／503）"
+    when = _tpe(a.get("at"))
+    if a.get("via") == "header":
+        return f"最近一次用標頭 X-Heartbeat-Token（{when}）"
+    if a.get("via") == "bearer":
+        return f"最近一次用標頭 Authorization: Bearer（{when}）"
+    if a.get("via") == "query":
+        return (f"最近一次用網址參數 ?key=（{when}）：仍可用，但金鑰會留在存取紀錄，"
+                "建議把站外監測改成帶標頭 X-Heartbeat-Token")
+    return "本次部署後尚未收到帶金鑰的站外監測；建議用標頭 X-Heartbeat-Token（網址參數 ?key= 仍相容）"
+
+
 # ───────── 1. 正式網站 ─────────
 def card_site(c: Dict, ctx: Dict) -> None:
     hb = ctx.get("heartbeat")
@@ -128,6 +145,7 @@ def card_site(c: Dict, ctx: Dict) -> None:
     _fact(c, "排程器心跳", f"{hb['scheduler_tick_min_ago']} 分鐘前"
           if hb and hb.get("scheduler_tick_min_ago") is not None else None)
     _fact(c, "AI 報告供應商", _llm_chain())
+    _fact(c, "站外監測金鑰", _hb_auth_text(ctx.get("hb_auth")))
     cal = (hb or {}).get("calendar_source")       # 心跳判斷交易日時實際用的日曆
     _fact(c, "交易日曆", {"official": "證交所官方休市表", "static": "內建假日清單（官方休市表未載入）"}.get(cal))
     if hb is None or rerr:

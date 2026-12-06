@@ -781,11 +781,12 @@ def test_radar_bad_kind_400_and_empty_marked(monkeypatch):
     import fundamentals as fd
     monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: {})
     monkeypatch.setattr(fd, "fetch_valuation_map", lambda: {})
+    monkeypatch.setattr(fd, "fetch_valuation_map_status", lambda: ({}, []))
     monkeypatch.setattr(store, "get_recent_signals", lambda limit=60, days_back=7: [])
     c = app_module.app.test_client()
     assert c.get("/api/fundamentals_radar?kind=bogus").status_code == 400
-    j = c.get("/api/fundamentals_radar?kind=growth").get_json()
-    assert j["count"] == 0 and j["empty"] is True and j["empty_reason"] == "no_revenue_data"
+    r = c.get("/api/fundamentals_radar?kind=growth")       # 12/06 併入 UI5：月營收讀不到回 503（不回空榜）；
+    assert r.status_code == 503 and r.get_json().get("error") and "rows" not in r.get_json()   # 經保護層改寫成通用錯誤，前端依 HTTP 狀態顯示讀取失敗
     rev = {"1101": {"name": "x", "sector_name": "水泥", "period": "11411", "yoy_pct": 30, "cum_yoy_pct": 20,
                     "mom_pct": 2, "revenue": 500000, "revenue_ly": 300000}}
     monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: rev)

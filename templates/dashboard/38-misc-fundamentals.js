@@ -385,17 +385,21 @@ function fundBlock(f){
 }
 let _radarLoaded=false;
 const RADAR_DESC={growth:'單月年增 ≥ 20%，且累計年增 ≥ 10%：營收不是只有這個月好看。',accel:'單月年增 ≥ 15%，且比累計年增高 8 個百分點以上、月增為正：成長正在加速。',value:'營收年增為正、本益比 15 倍以下、殖利率 4% 以上：便宜又還在成長。'};
+let _radarSeq=0;   /* UI5 第 3 輪：快速切換頁籤時只讓最新一次請求更新說明與表格 */
 async function fetchRadar(kind,btn){
-  _radarLoaded=true;
+  _radarLoaded=true;const seq=++_radarSeq;
   if(btn){document.querySelectorAll('#radar-tabs button').forEach(b=>b.classList.remove('on'));btn.classList.add('on');}
   setEl('radar-desc',RADAR_DESC[kind]||'');
   const tb=document.getElementById('radar-tbody');tb.innerHTML='<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">載入中…</td></tr>';
   try{
     const d=await(await fetch('/api/fundamentals_radar?kind='+kind,{cache:'no-store'})).json();
+    if(seq!==_radarSeq)return;
     if(d.error)throw new Error(d.error);
+    if(kind==='value'&&d.valuation_missing&&d.rows.length){const m=d.valuation_missing_markets||[];setEl('radar-desc',(RADAR_DESC[kind]||'')+(m.length===1?`（${m[0]==='TSE'?'上市':'上櫃'}估值暫時讀不到，名單只含${m[0]==='TSE'?'上櫃':'上市'}公司）`:''));}
+    {const _ms=(kind==='value'&&d.valuation_missing)?(d.valuation_missing_markets||[]):[];   /* 空榜時也排除（p2sec Codex R1 LOW） */const st=(d.valuation_stale_markets||[]).filter(m=>!_ms.includes(m));if(st.length)setEl('radar-desc',((document.getElementById('radar-desc')||{}).textContent||'')+'（'+st.map(m=>m==='TSE'?'上市':'上櫃').join('、')+'估值這次沒更新，沿用較早的資料）');}   /* UI5 第 5 輪：舊版雷達也標出沿用舊值 */
     const pc=v=>v===null||v===undefined?'—':`<span style="color:${clr(v)}">${v>0?'+':''}${Number(v).toFixed(1)}%</span>`;
-    tb.innerHTML=d.rows.length?d.rows.map(r=>`<tr style="cursor:pointer" onclick="goToInstrument('${jsA(r.code)}')"><td>${r.code}${r.has_signal?'<i class="dot-sig" title="近 7 天也有技術訊號"></i>':''}</td><td><b style="color:var(--t1)">${safe(r.name)}</b></td><td>${safe(r.sector)}</td><td>${r.revenue_yi}</td><td>${pc(r.yoy)}</td><td>${pc(r.mom)}</td><td>${pc(r.cum_yoy)}</td><td>${safe(r.pe)}</td><td>${r.yield===null||r.yield===undefined?'—':r.yield_anomaly?`<span style="color:var(--warn)" title="殖利率 >15%，多為資料問題，待核對；不列為高殖利率">${r.yield}% ⚠`:(+r.yield===0?'0%（未配息）':r.yield+'%')}</td><td>${r.score!==null?`<b>${r.score}</b>`:'—'}</td></tr>`).join(''):'<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">目前沒有符合條件的公司</td></tr>';
-  }catch(e){tb.innerHTML='<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">載入失敗：'+esc2(_uMsg(e))+'</td></tr>';}
+    tb.innerHTML=d.rows.length?d.rows.map(r=>`<tr style="cursor:pointer" onclick="goToInstrument('${jsA(r.code)}')"><td>${r.code}${r.has_signal?'<i class="dot-sig" title="近 7 天也有技術訊號"></i>':''}</td><td><b style="color:var(--t1)">${safe(r.name)}</b></td><td>${safe(r.sector)}</td><td>${r.revenue_yi}</td><td>${pc(r.yoy)}</td><td>${pc(r.mom)}</td><td>${pc(r.cum_yoy)}</td><td>${safe(r.pe)}</td><td>${r.yield===null||r.yield===undefined?'—':r.yield_anomaly?`<span style="color:var(--warn)" title="殖利率 >15%，多為資料問題，待核對；不列為高殖利率">${r.yield}% ⚠`:(+r.yield===0?'0%（未配息）':r.yield+'%')}</td><td>${r.score!==null?`<b>${r.score}</b>`:'—'}</td></tr>`).join(''):`<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">${d.empty_reason==='no_valuation_data'?'估值資料（本益比、殖利率）暫時讀不到，稍後重新整理再試；這不代表沒有符合條件的公司。':'目前沒有符合條件的公司'}</td></tr>`;
+  }catch(e){if(seq!==_radarSeq)return;tb.innerHTML='<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">載入失敗：'+esc2(_uMsg(e))+'</td></tr>';}
 }
 let _auditTimer=null;
 async function fetchAudit(refresh){
@@ -547,7 +551,7 @@ async function adLogin(ev){
   try{
     const r=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pw})});
     const d=await r.json();
-    if(r.ok){document.getElementById('ad-pw').value='';adAuthed=true;adLast=Date.now();document.getElementById('ad-gate').style.display='none';const f=adAfter||fetchLearning;adAfter=null;f();return;}
+    if(r.ok){document.getElementById('ad-pw').value='';adLogoutP=null;adLogoutBad=false;adAuthed=true;adLast=Date.now();document.getElementById('ad-gate').style.display='none';const f=adAfter||fetchLearning;adAfter=null;f();return;}
     er.textContent=d.error||'登入失敗';
   }catch(e){er.textContent='連線失敗：'+e.message;}
   btn.disabled=false;btn.textContent='登入';
@@ -557,7 +561,8 @@ function adGateCancel(){adAfter=null;document.getElementById('ad-gate').style.di
 // 後台頁面共用的登入檢查：未登入就跳出密碼視窗，登入成功後再執行 cb
 async function adGuard(cb){
   try{
-    if(adLogoutP){await adLogoutP;adLogoutP=null;}
+    // 12/06：上次登出沒完成（伺服器寫不進資料庫）→ 再試一次；仍失敗就要求重新輸入密碼，不沿用舊登入（並行呼叫共用同一次結果）
+    if(!(await adSettleLogout())){adAfter=cb;adGate('login','上次登出未完成（伺服器暫時無法寫入），請重新輸入密碼。');return false;}
     const st=await(await fetch('/api/admin/status',{cache:'no-store'})).json();
     if(st.required===false){adAuthed=false;return true;}
     if(!st.configured){adAfter=null;adGate('unconfigured');return false;}
@@ -567,7 +572,7 @@ async function adGuard(cb){
 }
 function adLock(msg){
   if(!adAuthed&&document.getElementById('ad-gate').style.display==='block')return;
-  adAuthed=false;try{fetch('/api/admin/logout',{method:'POST',keepalive:true});}catch(e){}
+  adAuthed=false;adLogoutP=adDoLogout(true);
   const pg=window._curPage;
   adAfter=pg==='health'?()=>fetchHealth():pg==='audit'?()=>fetchAudit():pg==='diag'?()=>fetchDiag():()=>fetchLearning();
   ['ad-main'].forEach(i=>{const e=document.getElementById(i);if(e)e.style.display='none';});
@@ -585,6 +590,16 @@ setInterval(async()=>{
   }
 },5000);
 var adLogoutP=null;
-function adLogoutQuiet(){adAuthed=false;try{adLogoutP=fetch('/api/admin/logout',{method:'POST',keepalive:true}).catch(()=>{});}catch(e){}}
+// 12/06 OD-1205-08：登出改成伺服器端撤銷；伺服器回非 2xx（例如資料庫寫不進去）就當作「沒登出」，不假裝成功
+async function adDoLogout(keep){try{const r=await fetch('/api/admin/logout',{method:'POST',keepalive:!!keep,cache:'no-store'});return r.ok;}catch(e){return false;}}
+function adLogoutQuiet(){adAuthed=false;adLogoutP=adDoLogout(true);}
+// 登出失敗的狀態保留到「重試成功」或「重新輸入密碼登入」為止；所有 adGuard 共用同一個登出／重試 Promise
+var adLogoutBad=false,adRetryP=null;
+async function adSettleLogout(){
+  if(adLogoutP){const p=adLogoutP,ok=await p;if(adLogoutP===p)adLogoutP=null;if(!ok)adLogoutBad=true;}
+  if(!adLogoutBad)return true;
+  if(!adRetryP)adRetryP=adDoLogout(false).finally(()=>{adRetryP=null;});
+  const ok=await adRetryP;if(ok)adLogoutBad=false;return ok;
+}
 addEventListener('pagehide',()=>{if(adAuthed){try{navigator.sendBeacon('/api/admin/logout');}catch(e){}}});
-async function adLogout(){adAuthed=false;try{await fetch('/api/admin/logout',{method:'POST'});}catch(e){}fetchLearning();}
+async function adLogout(){adAuthed=false;if(!(await adDoLogout(false))){adAuthed=true;alert('登出未完成（伺服器暫時無法寫入），目前仍是登入狀態，請稍後再按一次「登出」。');return;}fetchLearning();}

@@ -442,6 +442,11 @@ def test_crash_after_save_before_gate_and_ai_overwrite_retry_sends_rule_original
     """驗收 4-3＋6c：規則版已存檔、還沒取得發送權就中止，之後 AI 版覆寫了當日存檔——
     重試仍從不可變副本送出規則版原本的段落（不讀會被覆寫的 report_{kind}_{date}）。"""
     import reports
+    # 固定在推播時窗內：原本依實際時鐘，台北 13:30（盤前推播期限）之後或排程時間之前跑就會失敗（12/06 發現）
+    monkeypatch.setattr(sj, "_report_window", lambda kind, d: "open")
+    monkeypatch.setattr(sj, "_past_deadline", lambda kind, d=None: False)
+    monkeypatch.setattr(sj, "_report_seconds_left", lambda kind, d=None: 3600.0)
+    monkeypatch.setattr(sj, "_report_deadline_ts", lambda kind, d=None: __import__("time").time() + 3600)
     _fake_build(monkeypatch, {"rule": "規則版原文：加權指數持平"})
     rep = sj._build_report_for_push("premarket")                 # 存檔後「中止」：沒有推播
     day = rep["date"]

@@ -138,6 +138,8 @@ html[data-theme=dark] .o-foot{background:var(--s1)}
 .o-c5{grid-column:span 5}.o-c6{grid-column:span 6}.o-c7{grid-column:span 7}
 @media(max-width:1100px){.r-g .o-c4{grid-column:span 6}.r-g .o-c5,.r-g .o-c6,.r-g .o-c7,.r-g .o-c8{grid-column:span 12}}
 @media(max-width:760px){.r-g .o-c4{grid-column:span 12}}
+/* 12/06 UI5：平板（761–1100px）上單獨一張或三張中最後一張的 o-c4 改滿版，不留半排空白（市場總覽成交統計、基本面雷達側欄、排行榜側卡） */
+@media(min-width:761px) and (max-width:1100px){.r-g>.o-c4:not(:has(+ .o-c4)):not(.o-c4 + .o-c4),.r-g>.o-c4+.o-c4+.o-c4:not(:has(+ .o-c4)){grid-column:span 12}}
 .r-ph{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;min-height:56px;padding:0 4px}
 .r-eb{font:500 11px/16px var(--mono);letter-spacing:.08em;color:var(--t3)}
 .r-ph h1{margin:2px 0 0;font:600 22px/28px var(--sans);letter-spacing:-.02em;color:var(--ink)}
@@ -256,6 +258,7 @@ html[data-theme=dark] .o-foot{background:var(--s1)}
 .x6-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}
 .x6-body3{display:grid;grid-template-columns:minmax(240px,1fr) minmax(280px,1.3fr) minmax(240px,1fr);gap:32px;align-items:center}
 .x6-fx{display:grid;grid-template-columns:48px 1fr 32px;align-items:center;gap:12px;font-size:12px}
+.x6-fail{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;padding:10px 14px;border-radius:12px;border:1px solid var(--line2);border-left:4px solid var(--amber);background:var(--s1);font-size:13px;line-height:1.55;color:var(--t2)}.x6-fail b{color:var(--ink);font-weight:600}.x6-fail span{min-width:0;overflow-wrap:anywhere}
 .x6-sent{display:flex;flex-direction:column;gap:6px;padding:11px 0;border-bottom:1px solid var(--line)}.x6-sent:last-child{border-bottom:0}
 .x6-tm{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-rows:78px;gap:6px}
 .x6-t{border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;justify-content:space-between;font-size:12px;overflow:hidden;min-width:0}
@@ -265,7 +268,7 @@ html[data-theme=dark] .o-foot{background:var(--s1)}
 .x6-ctb{display:grid;grid-template-columns:56px 1fr 1fr 72px;align-items:center;gap:6px;font-size:12px;height:28px}
 .x6-ctb .l{display:flex;justify-content:flex-end}.x6-ctb i{display:block;height:12px;border-radius:3px}
 .x6 .o-cc{display:inline-grid;place-items:center;min-width:22px;height:16px;padding:0 4px;border-radius:5px;font:600 9px/1 var(--mono);vertical-align:1px}
-.k6-rt{display:flex;flex-wrap:wrap;gap:6px}
+.k6-rt{display:flex;flex-wrap:wrap;gap:6px}.k6-br{flex-basis:100%;height:0}
 .k6-rt button{height:36px;padding:0 14px;border:0;border-radius:999px;background:var(--s1);box-shadow:var(--card-sh);font:500 13px/1 var(--sans);color:var(--t2);cursor:pointer}
 .k6-rt button.on{background:var(--ink);color:var(--s1);box-shadow:none}
 .k6-fl{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
@@ -294,6 +297,7 @@ html[data-theme=dark] .o-foot{background:var(--s1)}
   html[data-theme]:not(.force-desktop) .x6-tm>.x6-t:nth-child(n+10){display:none}
   html[data-theme]:not(.force-desktop) .k6-rt{flex-wrap:nowrap;overflow-x:auto;margin:0 -12px;padding:0 12px 4px;scrollbar-width:none}
   html[data-theme]:not(.force-desktop) .k6-rt button{flex:none}
+  html[data-theme]:not(.force-desktop) .k6-br{display:none}
   html[data-theme]:not(.force-desktop) .k6-t th:nth-child(n+5),html[data-theme]:not(.force-desktop) .k6-t td:nth-child(n+5){display:none}
   html[data-theme]:not(.force-desktop) .k6-t th:nth-child(3),html[data-theme]:not(.force-desktop) .k6-t td:nth-child(3){display:none}
   html[data-theme]:not(.force-desktop) .k6-t th.k,html[data-theme]:not(.force-desktop) .k6-t td.k{display:table-cell}

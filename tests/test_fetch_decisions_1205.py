@@ -57,6 +57,8 @@ def test_failed_market_keeps_previous_official_sector(monkeypatch):
 
 def test_download_marks_sector_fallback(monkeypatch, tmp_path):
     monkeypatch.setattr(su, "RAW_CACHE_PATH", str(tmp_path / "raw.json"))
+    monkeypatch.setattr(su, "_read_raw_from_disk", lambda: None)      # 不受別的測試留在硬碟／資料庫的已存清單影響（12/06 執行順序造成的失敗）
+    monkeypatch.setattr(su, "_load_raw_from_db", lambda: None)
     prev = {"stocks": [], "sector_map": {"2330": "半導體業"}}
     monkeypatch.setattr(su, "_raw_mem_cache", prev, raising=False)
     monkeypatch.setattr(su, "_raw_mem_cache_at", 0, raising=False)

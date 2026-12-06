@@ -13,6 +13,7 @@ def _radar(monkeypatch, rev, val):
     from state_store import store
     monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: rev)
     monkeypatch.setattr(fd, "fetch_valuation_map", lambda: val)
+    monkeypatch.setattr(fd, "fetch_valuation_map_status", lambda: (val, []))
     monkeypatch.setattr(store, "get_recent_signals", lambda limit=60, days_back=7: [])
     c = app.app.test_client()
     return c.get("/api/fundamentals_radar?kind=all").get_json()
