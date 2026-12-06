@@ -219,6 +219,8 @@ def test_cstate_after_push_transitions():
     assert eng._cstate_after_push(tgt, "final", "sent", ["A"], {"m": 5}) == "done"
     assert store.get_meta(f"consensus_done:{tgt}")["mode"] == "final"
     assert store.get_meta(f"consensus_state:{tgt}")["state"] == "done"
+    for k in (f"consensus_done:{tgt}", f"consensus_state:{tgt}"):
+        store.delete_meta(k)
 
 
 def _prep_fallback(monkeypatch, state):
@@ -999,3 +1001,211 @@ def test_final_window_end_includes_seconds(monkeypatch):
     t = datetime(2026, 12, 7, 9, 30, 30, tzinfo=sj.TZ_TAIPEI)
     monkeypatch.undo()
     assert A._final_rechecking({"consensus_recheck:2026-12-07": {"n": 1}}.get, "2026-12-07", t) is False
+
+
+# ───────── 獨立複審 R4：推播結果已是終局時，定案照樣完成 ─────────
+def _ledger_env(monkeypatch, results):
+    """真實投遞帳本＋假的 Telegram 傳送。results：訊號名稱 → 依序回傳的結果（用完沿用最後一個）。回傳每檔實際送出次數。"""
+    import delivery
+    import config
+    monkeypatch.setitem(config.SESSION_CONSENSUS, "enabled", True)
+    monkeypatch.setattr(delivery, "resolve_signal_recipients",
+                        lambda: [{"recipient_key": "owner-r4", "roles": ["owner"]}])
+    sends = {}
+
+    def fake_send(chat, text, parse_mode="HTML"):
+        name = next(n for n in results if n in text)
+        i = sends.get(name, 0)
+        sends[name] = i + 1
+        seq = results[name]
+        return dict(seq[min(i, len(seq) - 1)])
+    monkeypatch.setattr(delivery, "send_once", fake_send)
+    monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
+    eng = TWScanEngine()
+    monkeypatch.setattr(eng, "_apply_notify_prefs", lambda s: s)
+    tgt = eng.target_session()
+    occ = eng._occurrence("0820")
+    delivery.ensure_table()
+    with store._conn() as conn:
+        conn.execute("DELETE FROM notification_deliveries WHERE occurrence_key=? AND subject_key LIKE '99%'", (occ,))
+    for k in (f"consensus_done:{tgt}", f"consensus_state:{tgt}", "premarket_sent_date"):
+        store.delete_meta(k)
+    with store._conn() as conn:
+        conn.execute("DELETE FROM notice_log WHERE k LIKE ?", (f"push_notice:{tgt}:%",))
+    return eng, tgt, occ, sends
+
+
+def _r4sig(tid, code, name, tgt):
+    s = _sig(tid, f"{code}.TW", tgt)
+    s.update(code=code, name=name)
+    return s
+
+
+def _r4_cleanup(occ, *ids):
+    _del_signals(*ids)
+    with store._conn() as conn:
+        conn.execute("DELETE FROM notification_deliveries WHERE occurrence_key=? AND subject_key LIKE '99%'", (occ,))
+
+
+def test_r4_owner_only_unknown_is_terminal_done_and_alerts_once(monkeypatch, alerts):
+    """(a) 只送站主、那一則回 unknown（帳本不會重送）→ 推播回 terminal、定案直接 done（push=partial），不進入複查；
+    續做重跑也不再重送、終局告警與 ❔ 告警各只發一次。"""
+    eng, tgt, occ, sends = _ledger_env(monkeypatch, {"甲測": [{"result": "unknown", "error": "read_timeout"}]})
+    a = _r4sig("r4a-1", "9911", "甲測", tgt)
+    st = eng._push_premarket([a], {}, slot="0820")
+    assert st == "terminal" and eng._last_terminal == ["甲測（9911）"]
+    eng._last_unsaved = []
+    assert eng._cstate_after_push(tgt, "final", st, ["9911.TW"]) == "done"
+    done = store.get_meta(f"consensus_done:{tgt}")
+    assert done["push"] == "partial" and store.get_meta(f"consensus_state:{tgt}")["state"] == "done"
+    import app as A
+    assert A._slot_done_finalized({"sent": 1, "final_state": "done"})               # 首頁／心跳：已定案
+    assert not sj._final_recheck_needed({"ok": True, "final_state": "done"})
+    assert eng.run_consensus_fallback() is None                                      # 08:55：已完成，不續做、不複查
+    eng._push_terminal_notice(st, "0820")
+    eng._push_terminal_notice(st, "0820")
+    assert eng._push_premarket([a], {}, slot="0820", resume=True) == "terminal"      # 再跑一次（例如續做）
+    eng._push_terminal_notice("terminal", "0820")
+    assert sends == {"甲測": 1}                                                       # 帳本 unknown 不重送
+    assert sum("沒有送達任何收件人" in m for m in alerts) == 1
+    assert sum(m.startswith("❔") for m in alerts) == 1
+    _r4_cleanup(occ, "r4a-1")
+
+
+def test_r4_main_path_0820_unknown_marks_done(monkeypatch):
+    """(a) 08:20 主流程端到端：唯一收件人回 unknown → 場次完成標記 final_state=done、consensus_done push=partial。"""
+    from tests.test_consensus_1130 import SCORES, _run, _fake_returns   # noqa: F401
+    import tests.test_consensus_1130 as tc
+    import tests.test_scan_5x_1129 as t5
+    pytest.importorskip("consensus")
+    # 借用 test_consensus_1130 的 cons 情境（手動組裝 fixture）
+    gen_env = t5.env.__wrapped__(monkeypatch)
+    env = next(gen_env)
+    gen_cons = tc.cons.__wrapped__(env, monkeypatch)
+    cons = next(gen_cons)
+    try:
+        import telegram_bot as tb
+        monkeypatch.setattr(tb, "push_signal", lambda s, **k: cons["pushed"].append(s["ticker"]) or
+                            {"any_ok": False, "unknown": 1, "pending": 0, "owner_configured": True, "owner_ok": False})
+        today = datetime.now(sj.TZ_TAIPEI).strftime("%Y-%m-%d")
+        for _sl in ("1630", "1830", "2200", "0600", "0820"):                     # 其他測試留下的場次完成標記
+            store.delete_meta(f"scan_slot_done:{today}:{_sl}")
+        store.delete_meta("premarket_sent_date")
+        for k in (f"consensus_done:{t5._TARGET}", f"consensus_state:{t5._TARGET}"):
+            store.delete_meta(k)
+        with store._conn() as conn:
+            conn.execute("DELETE FROM notice_log WHERE k LIKE ?", (f"push_notice:{t5._TARGET}:%",))
+        for i in range(5):
+            _run(cons, i)
+        assert cons["pushed"]                                                     # 08:20 有定案訊號
+        sd = store.get_meta(f"scan_slot_done:{today}:0820")
+        assert sd["final_state"] == "done"
+        assert store.get_meta(f"consensus_done:{t5._TARGET}")["push"] == "partial"
+        assert sum("沒有送達任何收件人" in m for m in cons["alerts"]) == 1
+        assert cons["eng"].run_consensus_fallback() is None                      # 不進入複查
+        store.delete_meta(f"scan_slot_done:{today}:0820")
+    finally:
+        for g in (gen_cons, gen_env):
+            try:
+                next(g)
+            except StopIteration:
+                pass
+
+
+def test_r4_empty_recipients_is_terminal_done(monkeypatch, alerts):
+    """(b) 依通知偏好沒有任何收件人（只送站主＋只推自選股的非自選股）→ deliver([]) any_ok=False → 終局 → done。"""
+    import delivery
+    eng, tgt, occ, sends = _ledger_env(monkeypatch, {"乙測": [{"result": "accepted"}]})
+    monkeypatch.setattr(delivery, "resolve_signal_recipients", lambda: [])
+    st = eng._push_premarket([_r4sig("r4b-1", "9912", "乙測", tgt)], {}, slot="0820")
+    assert st == "terminal" and sends == {}
+    eng._last_unsaved = []
+    assert eng._cstate_after_push(tgt, "final", st, ["9912.TW"]) == "done"
+    _r4_cleanup(occ, "r4b-1")
+
+
+def _r4_resume_state(tgt, sigs):
+    for s in sigs:
+        assert store.save_signal(s)
+    store.set_meta(f"consensus_state:{tgt}", {"state": "pending_push", "mode": "final", "run_id": "run-r4",
+                                              "signals": sigs, "unsaved": [], "at": "x"})
+
+
+def test_r4_pending_recipient_stays_pending_then_resume_done(monkeypatch, alerts):
+    """(c) 帳本仍有待送（retryable）→ pending_push；08:55 續做續送成功 → done（push=sent）。"""
+    eng, tgt, occ, sends = _ledger_env(monkeypatch, {"丙測": [{"result": "retryable", "error": "http_500_unsent"},
+                                                             {"result": "accepted", "message_id": "1"}]})
+    c = _r4sig("r4c-1", "9913", "丙測", tgt)
+    _del_signals("r4c-1")
+    st = eng._push_premarket([c], {}, slot="0820")
+    assert st == "partial"
+    eng._last_unsaved = []
+    assert eng._cstate_after_push(tgt, "final", st, ["9913.TW"]) == "pending_push"
+    assert sj._final_recheck_needed({"ok": True, "final_state": "pending_push"})
+    _r4_resume_state(tgt, [c])
+    r = eng.run_consensus_fallback()
+    assert r["final_state"] == "done" and r["push"] == "sent"
+    assert store.get_meta(f"consensus_done:{tgt}")["push"] == "sent" and sends == {"丙測": 2}
+    _r4_cleanup(occ, "r4c-1")
+
+
+def test_r4_mixed_terminal_and_retryable_resumes_without_resending_terminal(monkeypatch, alerts):
+    """(d) 終局＋可續送混合 → pending_push；續做只續送可續送的那檔，終局那檔不重送 → done（push=partial）；
+    續做的告警同一進場日只發一次。"""
+    eng, tgt, occ, sends = _ledger_env(monkeypatch, {
+        "丁測": [{"result": "unknown", "error": "read_timeout"}],
+        "戊測": [{"result": "retryable", "error": "http_500_unsent"}, {"result": "accepted", "message_id": "2"}]})
+    d1, d2 = _r4sig("r4d-1", "9914", "丁測", tgt), _r4sig("r4d-2", "9915", "戊測", tgt)
+    _del_signals("r4d-1", "r4d-2")
+    st = eng._push_premarket([d1, d2], {}, slot="0820")
+    assert st == "partial"
+    eng._last_unsaved = []
+    assert eng._cstate_after_push(tgt, "final", st, []) == "pending_push"
+    _r4_resume_state(tgt, [d1, d2])
+    r = eng.run_consensus_fallback()
+    assert r["final_state"] == "done" and r["push"] == "terminal"
+    assert store.get_meta(f"consensus_done:{tgt}")["push"] == "partial"
+    assert sends == {"丁測": 1, "戊測": 2}                                           # 終局那檔不重送
+    assert sum("沒有送達任何收件人" in m and "丁測" in m for m in alerts) == 1
+    assert sum(m.startswith("🔁") for m in alerts) == 1
+    assert sum(m.startswith("❔") for m in alerts) == 1                              # 08:20 與續做合計一次
+    _r4_cleanup(occ, "r4d-1", "r4d-2")
+
+
+def test_r4_resume_alerts_deduped_across_repeated_resumes(monkeypatch, alerts):
+    """續做每 5 分鐘一次、帳本可續送的一直沒送出：🔁、未推播通知同一進場日不重複發。"""
+    eng, tgt, occ, sends = _ledger_env(monkeypatch, {"己測": [{"result": "retryable", "error": "http_500_unsent"}]})
+    f = _r4sig("r4f-1", "9916", "己測", tgt)
+    _del_signals("r4f-1")
+    _r4_resume_state(tgt, [f])
+    for _ in range(3):
+        r = eng.run_consensus_fallback()
+        assert r["final_state"] == "pending_push"
+    assert sum(m.startswith("🔁") for m in alerts) == 1
+    assert sum(m.startswith("🚨") for m in alerts) <= 1
+    _r4_cleanup(occ, "r4f-1")
+    with store._conn() as conn:
+        conn.execute("DELETE FROM notice_log WHERE k LIKE ?", ("alert:unpushed:run-r4%",))
+
+
+def test_r4_final_already_decided_retries_transient_read_error(monkeypatch):
+    """LOW：讀定案狀態遇暫時性錯誤 → 間隔重讀，恢復就照常定案；一直失敗才跳過。"""
+    import config
+    monkeypatch.setitem(config.SESSION_CONSENSUS, "enabled", True)
+    monkeypatch.setattr(scanner_mod, "FINAL_STATE_READ_RETRY_DELAYS", (0, 0))
+    eng = TWScanEngine()
+    tgt = "2099-01-15"
+    monkeypatch.setattr(eng, "target_session", lambda now=None: tgt)
+    real = store.read_meta
+    calls = {"n": 0}
+
+    def flaky(k):
+        if k.startswith("consensus_done:"):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return ("error", None)
+        return real(k)
+    monkeypatch.setattr(store, "read_meta", flaky)
+    assert eng._final_already_decided("0820") is False and calls["n"] == 2
+    monkeypatch.setattr(store, "read_meta", lambda k: ("error", None) if k.startswith("consensus_") else real(k))
+    assert eng._final_already_decided("0820") is True

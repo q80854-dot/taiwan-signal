@@ -162,7 +162,9 @@ def test_push_partial_when_a_signal_reaches_nobody(monkeypatch):
     monkeypatch.setattr(tb, "push_signal", lambda s, **k: {"any_ok": s["ticker"] != "ZZ02.TW"})
     try:
         assert eng._push_premarket([{"ticker": "ZZ01.TW", "name": "a"}, {"ticker": "ZZ02.TW", "name": "b"}],
-                                   {"scanned": 2, "duration_min": 1}, slot=_SLOT) == "partial"
+                                   {"scanned": 2, "duration_min": 1}, slot=_SLOT) == "terminal"
+        # 2026-12-06 獨立複審 R4：any_ok=False 且帳本沒有待送＝終局（不會再重送）→ terminal（呼叫端清標記並私訊站主一次）；
+        # 推播拋例外仍屬可續送 → partial（下方）
     finally:
         _clear(store)
     monkeypatch.setattr(tb, "push_signal", lambda s, **k: (_ for _ in ()).throw(RuntimeError("tg down")))

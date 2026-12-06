@@ -342,19 +342,19 @@ def test_clear_only_after_confirmed_push_in_both_paths():
     兩條路徑都改成推播回報 sent／dup 才清除；skipped／error 保留給 10 分鐘後的對帳私訊站主。"""
     src = open(scanner_mod.__file__, encoding="utf-8").read()
     main = src[src.index("def _run_daily_scan_impl"):src.index("def run_consensus_fallback")]
-    assert re.search(r'if _push_st in \("sent", "dup"\):\s*\n\s*_push_pending_clear\(run_id\)\s*\n\s*else:\s*\n'
+    assert re.search(r'if _push_st in \("sent", "dup"(?:, "terminal")?\):\s*\n\s*_push_pending_clear\(run_id\)\s*\n(?:[^\n]*_push_terminal_notice[^\n]*\n)?\s*else:\s*\n'
                      r'\s*_notify_unpushed_now\(run_id, self\._slot, self\._unpushed_targets\(final_signals, _push_st\), _push_st[,)]', main)
     fb = src[src.index("def run_consensus_fallback"):src.index("def _persist_final_signals")]
     assert re.search(r'self\._last_deliveries = \{\}\s*\n\s*_push_st = self\._push_premarket\(final, stats, slot=self\._slot\)\s*\n'
                      r'(?:\s*if self\._lease_lost\(\):\s*\n[^\n]*\n[^\n]*\n)?'      # 2026-12-06 F-05：推播途中失去執行權先離開
-                     r'\s*if _push_st in \("sent", "dup"\):\s*\n\s*_push_pending_clear\(run_id\)\s*\n\s*else:\s*\n'
+                     r'\s*if _push_st in \("sent", "dup"(?:, "terminal")?\):\s*\n\s*_push_pending_clear\(run_id\)\s*\n(?:[^\n]*_push_terminal_notice[^\n]*\n)?\s*else:\s*\n'
                      r'\s*_notify_unpushed_now\(run_id, f"08:55 備援（\{src\}）", self\._unpushed_targets\(final, _push_st\), _push_st[,)]', fb)
     # 每條路徑只有這一處清除（不會有別的分支提前刪標記）；2026-12-06 NEW-04 的定案續做是第三條路徑，同樣只在 sent／dup 時清除
     fb_only = src[src.index("def run_consensus_fallback"):src.index("def _consensus_resume")]
     rs = src[src.index("def _consensus_resume"):src.index("def _persist_final_signals")]
     assert main.count("_push_pending_clear(") == 1 and fb_only.count("_push_pending_clear(") == 1
     assert rs.count("_push_pending_clear(") == 2 and re.search(   # 另一處：清除被續做批次接手的原批次標記（12/06 R3#4）
-        r'if push_st in \("sent", "dup"\):\s*\n\s*_push_pending_clear\(run_id\)\s*\n\s*else:\s*\n\s*_notify_unpushed_now\(', rs)
+        r'if push_st in \("sent", "dup"(?:, "terminal")?\):\s*\n\s*_push_pending_clear\(run_id\)\s*\n(?:[^\n]*_push_terminal_notice[^\n]*\n)?\s*else:\s*\n\s*_notify_unpushed_now\(', rs)
 
 
 def test_fallback_skipped_push_keeps_marker_and_alerts_owner(monkeypatch, tmp_path):
@@ -494,7 +494,8 @@ def test_close_push_failure_with_undelivered_alert_is_partial(monkeypatch):
         assert eng._push_signals(sigs, {}, {"scanned": 1}) == "partial"
         assert any("推播失敗" in a for a in alerts)
         eng, alerts = _close_env(monkeypatch, push, True)
-        assert eng._push_signals(sigs, {}, {"scanned": 1}) is None
+        # 2026-12-06 獨立複審 R4：推播拋例外屬「可續送」→ partial（保留標記）；any_ok=False（帳本終局）告警送達即算走完
+        assert eng._push_signals(sigs, {}, {"scanned": 1}) == ("partial" if push is _raise else None)
     eng, alerts = _close_env(monkeypatch, lambda s: {"any_ok": True}, False)
     assert eng._push_signals(sigs, {}, {"scanned": 1}) is None
 

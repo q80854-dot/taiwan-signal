@@ -77,6 +77,7 @@
 
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
+| 2026-12-06 | OWNER-1206-F05-R4 | 凍結檔變更（獨立複審修正）：推播結果新增 terminal（未送達且帳本為終局）→ 定案照樣完成（consensus_done push=partial）並私訊站主一次；可續送才停在待推播；08:20 系列告警同一進場日去重、續做對帳批次號固定；08:20 前讀定案狀態重讀 3 次。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | OWNER-1206-F05-R3 | 凍結檔變更（第 3 輪審查補強）：遷移未完成時查重不引用新欄位；續做照帳本原收件人續送（telegram_bot.push_signal 加 recipients、delivery.planned_recipients）；入帳失敗告警只送站主；續做清除原批次標記；時窗截止含秒。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | OWNER-1206-F05-R2 | 凍結檔變更（第 2 輪審查補強）：租約逾期不等續約返回即停止副作用；備援候選讀取錯誤與定案計算失敗改為可複查；續做依投遞帳本續送已排入的訊號（delivery.planned_subjects）；複查次數每串計、以時窗為上限；備援告警只送站主。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | OWNER-1206-F05-R1 | 凍結檔變更（審查補強）：失去執行權後每一步入帳／推播／完成標記前停止；帳本待送收件人算部分推播；定案結果寫不進去 fail-closed；08:20 已有定案狀態時不重跑定案；telegram_bot.push_signal 回傳加 pending。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
