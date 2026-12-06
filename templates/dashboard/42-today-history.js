@@ -173,7 +173,7 @@ function renderSigFreshness(){
 //   不前端猜值；run_id 後端未記錄→誠實列缺口（scan_run_id 綁定為既宣告的資料契約缺口）。
 async function tsCtx(){
   if(window._tsCtx)return window._tsCtx;
-  try{const s=await(await fetch('/api/public/summary',{cache:'no-store'})).json();
+  try{const s=await pubJSON('/api/public/summary',10000);
     window._tsCtx={cfg:(s.risk||{}).config_version||null,eff:(s.risk||{}).effective_at||null};}
   catch(e){window._tsCtx={cfg:null,eff:null};}
   return window._tsCtx;

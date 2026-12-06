@@ -160,3 +160,16 @@ def test_fallback_counts_only_real_scans(cons, monkeypatch):
     assert r["ok"] and "0820" not in seen["done"] and "0820" not in seen["rows"]
     assert len(seen["done"]) == 4 and seen["done"][-1] == "0600"
     assert getattr(cons["eng"], "_fallback_src", None) is None
+
+
+def test_fallback_drops_longs_when_macro_data_missing(cons, monkeypatch):
+    """12/06 W08：備援名單來自較早場次，08:55 重驗時大盤／VIX 缺失 → 排除做多候選並通知站主。"""
+    import data_fetcher
+    for i in range(4):
+        _run(cons, i)
+    _orig = data_fetcher.fetch_market_overview
+    monkeypatch.setattr(data_fetcher, "fetch_market_overview",
+                        lambda: dict(_orig(), index={"twii": {"chg": 0.3, "source": "t"}, "vix": {}}))
+    r = cons["eng"].run_consensus_fallback()
+    assert all(s.get("direction") != "buy" for rep in cons["pushed"] for s in (rep if isinstance(rep, list) else []))
+    assert any("排除" in m and "做多" in m for m in cons["alerts"])

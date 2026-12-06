@@ -254,7 +254,8 @@ def _fetch_twii() -> Optional[Dict]:
     # ★ 修正：2026-08-31——symbolId 原本猜 "TAIEX" 被富果 API 回 404，
     # 改用富果自家網站確認過的正確代碼 IX0001（發行量加權股價指數）。
     fg = _fetch_fugle_index("IX0001")
-    if fg and TWII_MIN < fg["price"] < TWII_MAX:
+    # 2026-12-06 W08：富果沒有昨收時漲跌幅只是佔位的 0%，改試下面的官方／Yahoo 來源
+    if fg and TWII_MIN < fg["price"] < TWII_MAX and fg.get("prev_known") is not False:
         logger.info(f"TWII 富果: {fg['price']:.0f}（{fg['chg']:+.2f}%）")
         fg["source"] = "fugle"
         return fg
@@ -2513,7 +2514,8 @@ def _load_typhoon_past():
         from state_store import store
         ds = set(store.get_meta("typhoon_closure_dates") or [])
         last = store.get_meta("typhoon_closure")
-        if last and last.get("reason") == "typhoon" and last.get("date"):
+        # 盤前依停班公告的暫定判定（source=dgpa）不算確認過的休市日，不放進歷史集合
+        if last and last.get("reason") == "typhoon" and last.get("date") and last.get("source") != "dgpa":
             ds.add(last["date"])
         _typhoon_past["dates"] = ds
     except Exception as e:
@@ -2549,6 +2551,102 @@ def _market_probe_today(now) -> Optional[bool]:
         logger.warning(f"_market_probe_today: {e}")
         return None
 
+# ★ 2026-12-06 #3（站主核准「通通去處理」）：臨時停市在 11:00 行情探測前完全沒有判定，06:00 掃描、08:20 定案、
+# 08:35 盤前報告都會照交易日執行。改為盤前先看人事行政總處「天然災害停止上班及上課情形」：臺北市「全日」停止上班
+# 時證交所停止交易，先判為臨時休市；11:00 起的官方行情探測照常核對，行情顯示今天有成交就推翻並通知站主。
+# 只認臺北市全日停班（今天停止上班；或頁面仍是前一天、寫明天停止上班）；上午／下午半日停班不自動判定，通知站主自行確認。
+_DGPA_URL = "https://www.dgpa.gov.tw/typh/daily/nds.html"
+_DGPA_REPROBE_SEC = 10 * 60
+_dgpa_state = {"last": 0.0, "date": None, "half_noted": None}
+
+
+def _dgpa_parse_taipei(html: str, now) -> Dict[str, Any]:
+    """解析停班停課頁。回傳 {"closed": True/False/None, "half": bool, "page_date": "YYYY-MM-DD"|None}。
+    closed=None＝頁面看不懂或日期對不上（不下判斷）。"""
+    import re as _re
+    from datetime import date as _date
+    out = {"closed": None, "half": False, "page_date": None}
+    m = _re.search(r"Header_YMD[^>]*>\s*(\d{2,3})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日", html or "")
+    if not m:
+        return out
+    try:
+        pd = _date(int(m.group(1)) + 1911, int(m.group(2)), int(m.group(3)))
+    except ValueError:
+        return out
+    out["page_date"] = pd.isoformat()
+    today = now.date()
+    if pd not in (today, today - timedelta(days=1)):
+        return out                                         # 頁面日期太舊或在未來：不判斷
+    i = (html or "").find("Table_Body")
+    if i < 0:
+        return out
+    rows = _re.findall(r"<tr[^>]*>(.*?)</tr>", html[i:], flags=_re.S | _re.I)
+    texts = [_re.sub(r"\s+", "", _re.sub(r"<[^>]+>", " ", r)) for r in rows]
+    if not texts:
+        return out
+    tp = [t for t in texts if t.startswith(("臺北市", "台北市"))]
+    if not tp:
+        out["closed"] = False                              # 頁面正常、臺北市沒有停班訊息（含「無停班停課訊息」）
+        return out
+    t = tp[0]
+    word = "今天" if pd == today else "明天"                # 頁面還停在前一天時，看「明天」那一句
+    out["half"] = bool(_re.search(word + r"(上午|中午|下午|晚上|晚間|夜間)[^。；]*?停止上班", t))
+    if "停止上班" not in t or word not in t:
+        out["closed"] = False                              # 臺北市有列但沒有這一天的停班（例如照常上班、只寫明天）
+        return out
+    # 2026-12-06 Codex 審查：只認明確的全市全日停班；提到行政區、照常、部分，或句型看不懂時不下判斷
+    # （避免「文山區今天停止上班，其餘照常」被當成全市停班），交給 11:00 官方行情核對。
+    if any(k in t for k in ("區", "照常", "部分", "里")):
+        out["ambiguous"] = True
+        return out
+    if _re.search(word + r"(全日|全天)?停止上班", t) and not out["half"]:
+        out["closed"] = True
+    elif not out["half"]:
+        out["ambiguous"] = True
+    else:
+        out["closed"] = False
+    return out
+
+
+def _dgpa_check(now) -> Optional[bool]:
+    """盤前查一次臺北市是否全日停班（節流 10 分鐘；只讀快取模式不連線）。True＝停班、False＝沒有、None＝無法判斷。"""
+    date_str = now.strftime("%Y-%m-%d")
+    if _dgpa_state["date"] == date_str and _time_mod.time() - _dgpa_state["last"] < _DGPA_REPROBE_SEC:
+        return _dgpa_state.get("res")                      # 節流中（含另一個呼叫正在查）：回上次的結果
+    if not network_allowed():
+        return None
+    if _dgpa_state["date"] != date_str:
+        _dgpa_state["res"] = None
+    _dgpa_state.update({"date": date_str, "last": _time_mod.time()})
+    try:
+        r = requests.get(_DGPA_URL, headers=HEADERS, timeout=10)
+        if r.status_code != 200:
+            logger.warning(f"_dgpa_check: HTTP {r.status_code}")
+            return None
+        res = _dgpa_parse_taipei(r.content.decode("utf-8", "replace"), now)
+    except Exception as e:
+        logger.warning(f"_dgpa_check: {type(e).__name__}")
+        return None
+    _dgpa_state["res"] = res.get("closed")
+    if res.get("ambiguous") and _dgpa_state.get("amb_noted") != date_str:
+        _dgpa_state["amb_noted"] = date_str
+        _closure_notify(f"⚠️ 人事行政總處：臺北市今天的停班公告不是單純的全市全日停班（{res.get('page_date')} 頁面），"
+                        "系統不自動判定休市，11:00 起以官方行情核對。請自行確認證交所是否停止交易。")
+    if res.get("half") and not res.get("closed") and not res.get("ambiguous") and _dgpa_state.get("half_noted") != date_str:
+        _dgpa_state["half_noted"] = date_str
+        _closure_notify(f"⚠️ 人事行政總處：臺北市今天有半日停止上班的公告（{res.get('page_date')} 頁面）。"
+                        "系統不自動判定休市，請自行確認證交所是否停止交易；必要時手動調整。")
+    return res.get("closed")
+
+
+def _closure_notify(text: str) -> None:
+    try:
+        from telegram_bot import send_alert
+        send_alert(text, "warning")
+    except Exception as e:
+        logger.warning(f"臨時休市通知推播失敗: {e}")
+
+
 def refresh_typhoon_state(now=None) -> Optional[str]:
     """背景更新「颱風／天災臨時休市」判定（由排程 job_typhoon_watch、job_freshness_poll、
     job_daily_scan 呼叫；不在網頁請求路徑裡做網路探測）。回傳當日休市原因（'typhoon' 或 None）。"""
@@ -2561,7 +2659,8 @@ def refresh_typhoon_state(now=None) -> Optional[str]:
             from state_store import store
             m = store.get_meta("typhoon_closure")
             if m and m.get("date") == date_str and m.get("reason"):
-                _typhoon_state.update({"reason": m["reason"], "resolved": True})
+                # 盤前停班公告的判定（source=dgpa）還要等 11:00 行情核對，重啟後不當成已定案
+                _typhoon_state.update({"reason": m["reason"], "resolved": m.get("source") != "dgpa"})
         except Exception:
             pass
     if now.weekday() >= 5:                             # 週末另由 get_market_session 判定
@@ -2571,13 +2670,51 @@ def refresh_typhoon_state(now=None) -> Optional[str]:
     if _is_national_holiday(now):                      # 國定假日由另一條路徑處理，這裡不碰
         return None
     if now.hour * 60 + now.minute < _TYPHOON_PROBE_AFTER_MIN:
-        return None                                    # 11:00 前不判（避免早盤誤判）
+        # 11:00 前不探測行情（避免早盤誤判）；改看人事行政總處停班公告（#3）
+        _dg = _dgpa_check(now)
+        if _typhoon_state["reason"] == "typhoon" and _dg is False:
+            # 盤前依公告暫定休市後，公告頁改成臺北市沒有停班（更正）：撤銷暫定判定
+            _typhoon_state.update({"reason": None, "resolved": False})
+            try:
+                from state_store import store
+                store.set_meta("typhoon_closure", {"date": date_str, "reason": None, "source": "dgpa_revoked",
+                                                   "at": now.isoformat()})
+            except Exception:
+                pass
+            logger.warning(f"🌀 人事行政總處公告已更正（臺北市今天 {date_str} 沒有全日停班），撤銷暫定的臨時休市判定")
+            _closure_notify(f"🌀 人事行政總處公告已更正：臺北市今天（{date_str}）沒有全日停班，已撤銷暫定的臨時休市判定。"
+                            "之前被跳過的掃描／報告不會自動補，請視需要手動執行。")
+        if _typhoon_state["reason"] is None and _dg is True:
+            _typhoon_state.update({"reason": "typhoon", "resolved": False})
+            try:
+                from state_store import store
+                store.set_meta("typhoon_closure", {"date": date_str, "reason": "typhoon", "source": "dgpa",
+                                                   "at": now.isoformat()})
+            except Exception:
+                pass
+            logger.warning(f"🌀 人事行政總處公告臺北市今天（{date_str}）全日停止上班 → 先判定臨時休市："
+                           f"今日盤前排程掃描、定案與盤前報告自動跳過；11:00 起以官方行情核對。")
+            _closure_notify(f"🌀 人事行政總處公告臺北市今天（{date_str}）全日停止上班，系統先判定台股臨時休市："
+                            "今日盤前掃描、08:20 定案與盤前報告會跳過。11:00 起以官方行情核對，若實際有開盤會自動恢復並通知。")
+        return _typhoon_state["reason"]
     if _time_mod.time() - _typhoon_state["last_probe"] < _TYPHOON_REPROBE_SEC:
         return _typhoon_state["reason"]                # 節流
     _typhoon_state["last_probe"] = _time_mod.time()
     probed = _market_probe_today(now)
     if probed is True:
+        _was = _typhoon_state.get("reason")
         _typhoon_state.update({"resolved": True, "reason": None})      # 確定今天有開盤，整天不用再探
+        _typhoon_past["dates"].discard(date_str)                       # 暫定判定若曾進入記憶體集合，一併清掉
+        if _was:                                                       # 盤前停班公告判定被行情推翻
+            try:
+                from state_store import store
+                store.set_meta("typhoon_closure", {"date": date_str, "reason": None, "source": "mis_override",
+                                                   "at": now.isoformat()})
+            except Exception:
+                pass
+            logger.warning(f"🌀 {date_str} 官方行情顯示今天有成交，撤銷盤前的臨時休市判定")
+            _closure_notify(f"🌀 {date_str} 官方行情顯示今天實際有開盤，已撤銷盤前依停班公告做的臨時休市判定。"
+                            "今天上午被跳過的掃描／定案／盤前報告不會自動補，請視需要手動執行。")
     elif probed is False:
         _typhoon_state.update({"resolved": True, "reason": "typhoon"})
         try:

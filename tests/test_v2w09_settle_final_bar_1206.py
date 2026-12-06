@@ -1,4 +1,8 @@
-"""2026-12-06 V2 Wave 1 W09 第一步（站主核准 OWNER-1206-W1／OD-1205-04：先做反例測試，不改正式碼）。
+"""2026-12-06 第二步（站主核准 OD-1205-04 (a)，12/06「通通去處理」）：只略過 last_bar_final == 0 的最後一根；
+None 維持現行。KNOWN_DEFECT 斷言已翻轉。
+
+原說明（第一步）：
+2026-12-06 V2 Wave 1 W09 第一步（站主核准 OWNER-1206-W1／OD-1205-04：先做反例測試，不改正式碼）。
 
 V14／N01：正式結算 `scanner.TWScanEngine._resolve_pending_signals` 組結算 K 棒時不看 `last_bar_final`。
 盤中手動掃描時，最後一根是暫定價（last_bar_final=0），低點碰到停損就會被提前結案。
@@ -55,9 +59,13 @@ def test_control_final_bar_hitting_stop_settles(monkeypatch):
     assert len(calls) == 1 and calls[0][0][1] == "sl"          # 對照：已定案的 K 棒碰停損 → 結案（正確）
 
 
-def test_unfinalized_last_bar_still_settles_known_defect(monkeypatch):
+def test_unfinalized_last_bar_does_not_settle(monkeypatch):
     calls = _run(monkeypatch, last_final=0)
-    assert len(calls) == 1 and calls[0][0][1] == "sl"          # KNOWN_DEFECT V14：暫定價也結案
+    assert calls == []                                          # 修正 V14：暫定價觸停損不結案，等定案
+
+
+def test_false_finality_also_skipped(monkeypatch):
+    assert _run(monkeypatch, last_final=False) == []
 
 
 def test_unknown_finality_settles(monkeypatch):

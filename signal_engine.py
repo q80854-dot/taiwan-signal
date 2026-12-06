@@ -568,10 +568,25 @@ def generate_signal_tw(ticker, stock_info, tf_data, market_overview, inst_data=N
         # 同一類問題）。這裡直接把大盤層級的總經檢查（跟持倉數量/帳戶餘額無關、
         # 每檔訊號都適用的那幾項）接進評分，讓總經風險真正反映在訊號分數上，
         # 而不是只停在 risk_manager.py 裡一段從未執行過的程式碼。
+        # ★ 2026-12-06 W08：大盤／VIX 熔斷檢查獨立出來先做。原本和外資、融資評分包在同一個 try，
+        # 任何一項丟例外都會跳過整段（含 stop_buy 與資料缺失的硬擋）而照常發訊號；檢查本身失敗時多單一律不發。
         try:
-            from risk_manager import check_market_circuit_breaker, check_foreign_flow, check_margin_change
-            macro_adj = 0; macro_notes = []
+            from risk_manager import check_market_circuit_breaker
             mc = check_market_circuit_breaker(market_overview)
+        except Exception as e:
+            logger.warning(f"[{ticker}] 大盤熔斷檢查失敗：{e}")
+            mc = {"data_available": False, "message": f"大盤熔斷檢查失敗：{e}"}
+        if direction == "buy" and mc.get("action") == "stop_buy":
+            logger.info(f"[{ticker}] 大盤熔斷 extreme（{mc.get('message')}），暫停產生多單訊號")
+            _rej("macro_stop"); return None
+        # ★ 2026-12-06 W08（站主核准 OD-1205-03 (b)，TS-007）：大盤漲跌幅或 VIX 缺失／無效＝無法判斷熔斷，
+        # 比照整份缺失，不產生新多單（放空不受影響）。
+        if direction == "buy" and mc.get("data_available") is False:
+            logger.info(f"[{ticker}] 大盤／VIX 資料不完整（{mc.get('message') or '熔斷判斷不可靠'}），暫停產生多單訊號")
+            _rej("macro_data"); return None
+        try:
+            from risk_manager import check_foreign_flow, check_margin_change
+            macro_adj = 0; macro_notes = []
             fc = check_foreign_flow(market_overview)
             # ★ 修正：2026-09-29——使用者回報「市場環境頁」同一頁一邊寫「外資賣超
             # 632億，暫停多單」，一邊又寫「可交易：是」「產業✅適合交易」，互相
@@ -589,9 +604,6 @@ def generate_signal_tw(ticker, stock_info, tf_data, market_overview, inst_data=N
             # 大舉賣超對放空來說反而是順勢，沒有理由一併擋）。
             # get_system_status() 那邊的矛盾另外在該函式做對應修正（不能只看
             # 總分門檻，score>=70 但背後可能是靠其他項目加分蓋過 stop_buy）。
-            if direction == "buy" and mc.get("action") == "stop_buy":
-                logger.info(f"[{ticker}] 大盤熔斷 extreme（{mc.get('message')}），暫停產生多單訊號")
-                _rej("macro_stop"); return None
             if direction == "buy" and fc.get("action") == "stop_buy":
                 logger.info(f"[{ticker}] 外資賣超熔斷 extreme（{fc.get('message')}），暫停產生多單訊號")
                 _rej("macro_stop"); return None

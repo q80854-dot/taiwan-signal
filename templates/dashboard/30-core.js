@@ -124,13 +124,24 @@ function updateClock(){
 }
 setInterval(updateClock,1000);updateClock();
 // 向伺服器取得權威的交易時段（含國定假日），供上方時鐘藥丸判斷是否休市
+// 2026-12-06：公開 API 共用請求。同一網址同時只發一筆，完成後 ttl 毫秒內直接沿用同一份回應；失敗不沿用。
+//   未登入首頁原本 pulse、summary 各送兩次（時鐘列與登入牆、背後的訊號頁各自發）。回應物件是共用的，呼叫端不可改動它。
+const _pubReq={};
+function pubJSON(url,ttl){
+  const c=_pubReq[url];
+  if(c&&(c.pending||Date.now()-c.t<(ttl||0)))return c.p;
+  const e={pending:true,t:0};
+  e.p=fetch(url,{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+    .then(j=>{e.pending=false;e.t=Date.now();return j;},err=>{if(_pubReq[url]===e)delete _pubReq[url];throw err;});
+  _pubReq[url]=e;return e.p;
+}
 function refreshMktStatus(){
-  fetch('/api/public/pulse').then(r=>r.json()).then(j=>{
+  pubJSON('/api/public/pulse',5000).then(j=>{
     window._mktClosed=(j&&(j.session==='holiday'||j.session==='weekend'))||false;
     updateClock();
   }).catch(()=>{});
 }
-refreshMktStatus();setInterval(()=>{if(!document.hidden)refreshMktStatus();},60000);
+refreshMktStatus();setInterval(()=>{if(!document.hidden&&!document.getElementById('login-wall'))refreshMktStatus();},60000);   // 登入牆蓋住時鐘列時不輪詢
 
 // Nav
 /* 2026-12-04 設計觀察員 #30：麵包屑分組與左側選單一致（報告、市場、站主工具） */

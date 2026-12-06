@@ -3756,6 +3756,8 @@ html[data-theme] .top-r>*{flex-shrink:0}
       </div>
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-06（站主核准批次）</b></p>
+          <p>・大盤資料不全時不發新多單：加權指數漲跌幅或 VIX 任一項讀不到、或不是有效數字時，本次不產生新的做多訊號（放空沿用原規則），已知的那一項仍照原門檻判斷；檢查本身出錯也一樣不放行。Fugle 在前一日收盤未知時回傳的 0% 漲跌不採用，改用下一個來源。08:55 綜合定案備援在定案前也重跑同一道檢查，不通過就排除做多候選並通知站主。<br>・既有部位缺少停損風險金額時，資金與風險上限改為不計算：本次不發新訊號，並通知站主列出缺值的代號。<br>・結算停損停利時，若最後一根 K 棒明確標示尚未收盤定案，先不拿來判斷，等定案後的下一次掃描再算。<br>・22:00 掃描跨過午夜才跑完時，完成紀錄記在開始掃描的那一天，不會被誤記成隔天。<br>・颱風停市提早判斷：早上先查行政院人事行政總處停班停課公告，只有臺北市「全市停止上班」才判定停市；06:00、08:20 掃描與盤前報告開跑前都先查一次。公告只列部分區里、或寫「照常」等無法判定時，只通知站主；11:00 前公告改回不停班，撤銷先前的判定並通知；11:00 起若證交所盤中資料顯示有成交，以此為準並通知站主。<br>・未登入首頁：載入時大盤與摘要各只讀一次，不再每幾秒重讀大盤；摘要每 5 分鐘更新；下次排程倒數改為「X 天 X 小時後／X 小時 X 分後／X 分鐘後」。<br>（門檻、權重與評分公式不變；以上做多與結算規則的變更經站主 12/06 核准。）</p>
           <p><b>2026-12-06（全系統檢查與修正）</b></p>
           <p>・服務重啟後的報告補發與 AI 重寫，改依報告日期的台北時間判斷期限：盤前報告到 13:30、盤後報告到隔天 00:00。已過期限就不再產生；產生途中跨過期限則照常存檔、但不推播，避免把收盤後的數字寫成「對今天開盤的影響」。<br>・報告存檔失敗時記為失敗，「重建」按鈕會顯示失敗，不再顯示成功。服務重啟時，若該場次仍在補發期限內、當天已有存檔，而「最新報告」還停在舊日期，會直接用當天的存檔補上（不重跑 AI）。<br>・15:00 起產生的盤後報告：當天有交易、但官方加權指數日線還停在較早日期時，規則版在加權指數那一項標出實際收盤日期，AI 版則被要求依各項資料自己的日期撰寫，不再把同段其他當天的數字一起說成前一天。<br>・盤後掃描未完成、但有掃描正在跑時，看門狗的重查次數改記在資料庫，服務重啟後從已記的次數接續。「掃描占用、08:20 定案備援沒有執行」的告警只在綜合定案功能開啟時才發。<br>・Telegram 投遞：確定連線沒建立（連線逾時、網址解析失敗、連線被拒）時，短暫等候後重試；被限流時依 Telegram 指定的秒數等候。結果不明（可能已送出）的情況不在這裡自動重送，避免重複。<br>・期交所選擇權、Put/Call 比、大額交易人資料：略過日期格式錯誤或必要欄位缺漏的列並記錄筆數，其餘照常解析，不再整批放棄。FinMind 的融資張數、融券張數、融資金額分開讀取，任一項有當日數字就保留該日。研究資料只要有一個來源成功，當天就算完成。月營收公布通知清理紀錄時，優先保留追蹤中公司最新一期的紀錄，降低同一期重複通知的機會。策略學習資料的自動備份先確認有資料，才計入當月的自動重試次數。<br>・錯誤追蹤內容也會遮蔽 Bot token 與網址中的金鑰參數。站主看到的系統事件含內部錯誤時，保留前面的中文說明、隱藏其後的錯誤細節。<br>・iPhone「加入主畫面」的圖示原本找不到，已補上。<br>・網頁：總覽、市場等處部分漲跌欄位缺資料時改顯示「—」；持倉缺進場價時不計算該筆未實現損益與合計；資料更新狀態第一次讀取失敗時直接提示（已有上次結果時沿用）；總覽走勢圖、市場頁今日分時讀不到時直接寫出來；週末的經濟行事曆改顯示下週並標「下週」；資料更新狀態頁說明改為週六上午也會補查、週日不排程；各頁頁首的時間改標「開啟於 HH:MM（台北）」，不再寫成資料更新時間；研究日 K 圖的訊號標在參考日當天、沒有那根 K 棒時標在之前最後一根；切換盤前／盤後時，較慢回來的舊報告不會蓋掉新的。<br>（以上都不改選股規則、評分與門檻。）</p>
           <p><b>2026-12-06（快取與報告分段）</b></p>
@@ -4110,13 +4112,24 @@ function updateClock(){
 }
 setInterval(updateClock,1000);updateClock();
 // 向伺服器取得權威的交易時段（含國定假日），供上方時鐘藥丸判斷是否休市
+// 2026-12-06：公開 API 共用請求。同一網址同時只發一筆，完成後 ttl 毫秒內直接沿用同一份回應；失敗不沿用。
+//   未登入首頁原本 pulse、summary 各送兩次（時鐘列與登入牆、背後的訊號頁各自發）。回應物件是共用的，呼叫端不可改動它。
+const _pubReq={};
+function pubJSON(url,ttl){
+  const c=_pubReq[url];
+  if(c&&(c.pending||Date.now()-c.t<(ttl||0)))return c.p;
+  const e={pending:true,t:0};
+  e.p=fetch(url,{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+    .then(j=>{e.pending=false;e.t=Date.now();return j;},err=>{if(_pubReq[url]===e)delete _pubReq[url];throw err;});
+  _pubReq[url]=e;return e.p;
+}
 function refreshMktStatus(){
-  fetch('/api/public/pulse').then(r=>r.json()).then(j=>{
+  pubJSON('/api/public/pulse',5000).then(j=>{
     window._mktClosed=(j&&(j.session==='holiday'||j.session==='weekend'))||false;
     updateClock();
   }).catch(()=>{});
 }
-refreshMktStatus();setInterval(()=>{if(!document.hidden)refreshMktStatus();},60000);
+refreshMktStatus();setInterval(()=>{if(!document.hidden&&!document.getElementById('login-wall'))refreshMktStatus();},60000);   // 登入牆蓋住時鐘列時不輪詢
 
 // Nav
 /* 2026-12-04 設計觀察員 #30：麵包屑分組與左側選單一致（報告、市場、站主工具） */
@@ -8323,7 +8336,7 @@ function loginWall(){
       ch.textContent=`${chg>0?'▲':chg<0?'▼':''} ${fmt(Math.abs(chg))}${pct!=null&&isFinite(pct)?`（${pct>0?'+':pct<0?'−':''}${fmt(Math.abs(pct))}%）`:''}`;}else ch.textContent='';}
     setT('lp-ix-k',`加權指數　${md(d)} ${label}`);
   };
-  const pPulse=fetch('/api/public/pulse',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{
+  const pPulse=pubJSON('/api/public/pulse',10000).then(d=>{
     if(!d||!d.ok||d.name!=='TAIEX'||num(d.price)==null)return;
     const off=d.price_type==='official_close',tm=(!off&&/^\d{2}:\d{2}/.test(String(d.as_of||'')))?String(d.as_of).slice(0,5):'';
     ixShow(d.price,num(d.chg),num(d.pct),d.date,off?'收盤':`最近可用快照${tm?' '+tm:''}`,off);
@@ -8420,10 +8433,11 @@ function loginWall(){
     if(!w.isConnected)return Promise.resolve();
     if(_inflight)return _inflight;                 // 同時間只有一筆，避免較晚到的舊回應蓋掉新資料
     _lastLoad=Date.now();
-    _inflight=fetch('/api/public/summary',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+    _inflight=pubJSON('/api/public/summary',10000)
       .then(s=>{
         if(!w.isConnected)return;                  // 頁面已移除：不再更新、也不再排下一次
         if(!s||typeof s!=='object')throw new Error('bad');
+        s=Object.assign({},s);                     // 回應與其他區塊共用：只改自己的淺拷貝
         // 後端單一區塊讀取失敗（HTTP 200）：已有畫面時沿用上一次讀到的該區塊，並在卡片上標示
         let stale=false;
         if(s.final&&s.final.error){s.final=_goodFinal;s._finalStale=_goodFinal!=null;s._finalErr=_goodFinal==null;}   // 定案摘要讀取失敗≠沒有定案：沿用上一次並標示
@@ -8486,7 +8500,9 @@ function loginWall(){
     const d=Math.max(0,Math.floor((nextAt-Date.now())/1000)),t=new Date(nextAt+8*3600e3);
     const when=`${t.getUTCMonth()+1}/${t.getUTCDate()} ${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}`;
     if(d<=0){el.textContent='已到排程時間，等待掃描結果';return;}
-    el.textContent=`下次排程 ${when} ${nextName}｜${d>=86400?Math.floor(d/86400)+' 天 ':''}${pad(Math.floor(d%86400/3600))}:${pad(Math.floor(d%3600/60))}:${pad(d%60)}`;
+    // 2026-12-06：原本「｜23:00:14」看起來像時刻；改寫成「（23 小時 0 分後）」
+    const left=d>=86400?`${Math.floor(d/86400)} 天 ${Math.floor(d%86400/3600)} 小時後`:d>=3600?`${Math.floor(d/3600)} 小時 ${Math.floor(d%3600/60)} 分後`:d>=60?`${Math.floor(d/60)} 分鐘後`:'不到 1 分鐘';
+    el.textContent=`下次排程 ${when} ${nextName}（${left}）`;
   }
   // 唯一的更新調度：排程時間已到→每分鐘重新取得一次；平常→每 5 分鐘一次（都重畫整張掃描卡）
   const _due=()=>{const g=Date.now()-_lastLoad;return nextAt&&Date.now()>=nextAt?g>60000:g>300000;};
@@ -11150,7 +11166,7 @@ function renderSigFreshness(){
 //   不前端猜值；run_id 後端未記錄→誠實列缺口（scan_run_id 綁定為既宣告的資料契約缺口）。
 async function tsCtx(){
   if(window._tsCtx)return window._tsCtx;
-  try{const s=await(await fetch('/api/public/summary',{cache:'no-store'})).json();
+  try{const s=await pubJSON('/api/public/summary',10000);
     window._tsCtx={cfg:(s.risk||{}).config_version||null,eff:(s.risk||{}).effective_at||null};}
   catch(e){window._tsCtx={cfg:null,eff:null};}
   return window._tsCtx;
