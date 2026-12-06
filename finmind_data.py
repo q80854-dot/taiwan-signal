@@ -18,6 +18,7 @@ import base64
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import threading
@@ -525,7 +526,7 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
 def _f(x) -> Optional[float]:
     try:
         v = float(x)
-        return v if v == v else None
+        return v if math.isfinite(v) else None   # NaN／Infinity 當缺值（Codex 第 7 輪 #8）
     except Exception:
         return None
 
@@ -1018,8 +1019,8 @@ def sec_balance(code: str) -> Dict:
 
 def _is_qend(d) -> bool:
     """是否為確切季末日期（03-31／06-30／09-30／12-31）。財報分組只收這四天，避免 03-30、06-15 之類的異常日期被當成一季（Codex 第 6 輪 M1）。"""
-    d = str(d or "")[:10]
-    return len(d) == 10 and d[4] == "-" and d[:4].isdigit() and d[5:] in ("03-31", "06-30", "09-30", "12-31")
+    s = str(d or "").strip()
+    return _valid_raw_date(s) and s[:4] != "0000" and s[5:10] in ("03-31", "06-30", "09-30", "12-31")   # 整串日期先驗證（Codex 第 7 輪 #7）
 
 
 def _prev_q_same_year(prev_date: str, date: str) -> bool:
@@ -1430,7 +1431,9 @@ def insights(p: Dict) -> List[Dict]:
                 and all(x.get("margin_chg") is not None for x in m["days"][-5:]) \
                 and _chips_window_complete([str(x.get("date") or "") for x in m["days"][-5:]]):   # 任一天缺值或日期不連續就不算「近 5 日」
             tot = sum(x["margin_chg"] for x in m["days"][-5:])
-            if tot > 0 and (((p.get("chips") or {}).get("sum5") or {}).get("total") or 0) < 0:
+            _ch = p.get("chips") or {}
+            _same = [str(x.get("date") or "") for x in (_ch.get("days") or [])[-5:]] == [str(x.get("date") or "") for x in m["days"][-5:]]
+            if tot > 0 and _same and ((_ch.get("sum5") or {}).get("total") or 0) < 0:   # 法人與融資必須是同一組 5 個交易日才說「同期」（Codex 第 7 輪 #6）
                 add("warn", f"融資近 5 日增加 {tot:,} 張、但法人同期賣超：籌碼由散戶承接，較不穩。")
         if m.get("margin_use_pct") and m["margin_use_pct"] >= 60:
             _when = (f"（官方最新一期，{m.get('date')}）" if m.get("date") else "（官方最新一期，官方未附日期）") \

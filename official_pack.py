@@ -10,6 +10,7 @@ finmind_data.stock_pack() 某個區塊抓不到（FinMind 額度用完、暫停�
 - 只供個股研究頁顯示；不寫入任何掃描、評分、影子追蹤用的資料表。
 """
 import logging
+import math
 import threading
 import time
 from typing import Dict, List, Optional, Tuple
@@ -29,7 +30,8 @@ def _num(v) -> Optional[float]:
         s = str(v).replace(",", "").strip()
         if s in ("", "--", "-", "----", "None"):
             return None
-        return float(s)
+        f = float(s)
+        return f if math.isfinite(f) else None   # NaN／Infinity 一律當缺值（Codex 第 7 輪 #8）
     except Exception:
         return None
 
@@ -56,31 +58,64 @@ def _get_list(url: str, tries: int = 2, timeout=(5, 25), allow_empty: bool = Fal
     raise RuntimeError(f"{url.rsplit('/', 1)[-1]}: {last}")
 
 
-def _cached_meta(key: str, ttl: int, builder) -> Tuple[Dict, Dict]:
-    """回傳（資料, 標示）。標示與資料在同一次讀取中決定（不另外查全域狀態，避免並行請求拿到別人的過期標示）：
-    正常 stale=False；這次重抓失敗、沿用舊資料時 stale=True＋舊資料原本的取得時間（不改成今天）。"""
-    now = time.time()
-    c = _cache.get(key)
-    if c and now - c["at"] < c.get("ttl", ttl):
-        return c["data"], {"stale": False}
+class _FinMap(dict):
+    """官方財報對照表。partial=True：這次有分區抓取失敗（含冷啟動沒有舊資料可沿用的情況），快取只給短效期。"""
+    partial = False
+
+
+class _Failed(Exception):
+    """builder 明確表示「這次整批抓取失敗」（與「成功但官方沒有資料」的空結果區分）。"""
+
+
+_key_locks: Dict[str, threading.Lock] = {}
+
+
+def _key_lock(key: str) -> threading.Lock:
     with _lock:
-        now = time.time()                    # 等鎖期間可能已過了一段時間，進鎖後重取
-        c = _cache.get(key)
-        if c and now - c["at"] < c.get("ttl", ttl):
+        return _key_locks.setdefault(key, threading.Lock())
+
+
+def _cached_meta(key: str, ttl: int, builder, empty_ok: bool = False) -> Tuple[Dict, Dict]:
+    """回傳（資料, 標示）。標示與資料在同一次讀取中決定（不另外查全域狀態，避免並行請求拿到別人的過期標示）：
+    正常 stale=False；這次重抓失敗、沿用舊資料時 stale=True＋舊資料原本的取得時間（不改成今天）。
+    - 每個快取鍵各自一把鎖：某個鍵重抓變慢，不會卡住其他鍵（Codex 第 7 輪 #2）。
+    - 重抓失敗後記下 retry_at：等待中的請求與之後 _PARTIAL_TTL 內的請求直接沿用，不再逐一重跑整批（Codex 第 7 輪 #2）。
+    - empty_ok=True：builder 成功回空結果也寫入快取（官方確實沒有資料，要清掉舊資料；Codex 第 7 輪 #1）。"""
+    def hit(c, now):
+        if not c:
+            return None
+        if c.get("data") is not None and now - c["at"] < c.get("ttl", ttl):
             return c["data"], {"stale": False}
+        if now < c.get("retry_at", 0):
+            if c.get("data") is None:
+                return {}, {"stale": False}
+            return c["data"], {"stale": True, "fetched_at": int(c["at"])}
+        return None
+
+    r = hit(_cache.get(key), time.time())
+    if r:
+        return r
+    with _key_lock(key):
+        c = _cache.get(key)
+        r = hit(c, time.time())              # 等鎖期間別的請求可能已更新或已記下失敗
+        if r:
+            return r
         try:
             data = builder()
         except Exception as e:
             logger.warning(f"official_pack {key}: {e}")
             data = None
-        if data:
+        if data or (empty_ok and data is not None):
             ent = {"at": time.time(), "data": data}   # 取得完成的時間
-            if isinstance(data, dict) and any(isinstance(v, dict) and v.get("_stale_at") for v in data.values()):
-                ent["ttl"] = min(ttl, _PARTIAL_TTL)   # 有分區沿用舊資料：縮短有效期，較快重試（Codex 第 6 輪 M4）
+            if getattr(data, "partial", False) or (isinstance(data, dict) and any(isinstance(v, dict) and v.get("_stale_at") for v in data.values())):
+                ent["ttl"] = min(ttl, _PARTIAL_TTL)   # 有分區失敗或沿用舊資料：縮短有效期，較快重試（Codex 第 6 輪 M4、第 7 輪 #3）
             _cache[key] = ent
             return data, {"stale": False}
-        if c:
+        retry = time.time() + _PARTIAL_TTL
+        if c and c.get("data") is not None:
+            _cache[key] = dict(c, retry_at=retry)     # 舊資料與原取得時間不變，只記下次可重試的時間
             return c["data"], {"stale": True, "fetched_at": int(c["at"])}
+        _cache[key] = {"at": 0, "data": None, "retry_at": retry}
         return {}, {"stale": False}
 
 
@@ -114,16 +149,20 @@ def _fin_rows(kind: str, table: str, market: str) -> Optional[List[Dict]]:
     else:
         url = f"https://www.tpex.org.tw/openapi/v1/mopsfin_{table}_O_{kind}"
     try:
-        return _get_list(url, allow_empty=True)    # 空清單＝官方這個分區沒有資料（清掉該分區舊列），不是失敗
+        rows = _get_list(url, allow_empty=True)    # 空清單＝官方這個分區沒有資料（清掉該分區舊列），不是失敗
     except Exception as e:
         logger.warning(f"official_pack {table} {market} {kind}: {e}")
         return None
+    if not all(isinstance(r, dict) and _code(r) for r in rows):   # 有任何畸形列（非物件、沒有公司代號）就整個分區當失敗（Codex 第 7 輪 #4）
+        logger.warning(f"official_pack {table} {market} {kind}: 回應格式異常")
+        return None
+    return rows
 
 
 def _fin_map(key: str, table: str) -> Dict[str, Dict]:
     """逐市場、逐產業別分區抓取。某分區這次抓不到時，沿用上一份快取裡同分區的個股資料，
     並在該列記下原本的取得時間（_stale_at），回傳時標示過期——不讓部分成功把其他分區的舊資料整包抹掉（Codex 第 5 輪）。"""
-    out: Dict[str, Dict] = {}
+    out: Dict[str, Dict] = _FinMap()
     failed = set()
     for mk in ("L", "O"):
         for kind in _KINDS:
@@ -136,8 +175,9 @@ def _fin_map(key: str, table: str) -> Dict[str, Dict]:
                 if c:
                     out[c] = dict(r, _kind=kind, _market=mk)
     if len(failed) == 2 * len(_KINDS):
-        return {}                          # 全部分區都失敗：回空，讓快取層沿用整份舊資料並標過期（不刷新取得時間）
+        raise _Failed("全部分區失敗")        # 快取層沿用整份舊資料並標過期（不刷新取得時間）
     if failed:
+        out.partial = True
         old = _cache.get(key)
         if old:
             for c, r in (old.get("data") or {}).items():
@@ -164,7 +204,7 @@ def income(code: str) -> Optional[Dict]:
     """官方綜合損益表：今年度截至最新一季的「累計」數字（官方 OpenAPI 只提供最新一期，不是單季）。
     一般業：營業收入、營業毛利（毛損）淨額、營業利益（損失）；金融業：利息淨收益＋利息以外淨損益＝淨收益。
     稅後淨利＝本期淨利（淨損）；EPS＝基本每股盈餘（元）。金額千元 → 元。"""
-    _m, st = _cached_meta("income", _FIN_TTL, _income_map)
+    _m, st = _cached_meta("income", _FIN_TTL, _income_map, empty_ok=True)
     r = _m.get(code)
     if not r:
         return None
@@ -213,7 +253,7 @@ def income(code: str) -> Optional[Dict]:
 def balance(code: str) -> Optional[Dict]:
     """官方資產負債表（最新季末）：資產總計、負債總計、權益總計、流動資產／負債。千元 → 元。
     速動比需要存貨，官方簡表沒有 → 留空，不猜。"""
-    _m, st = _cached_meta("balance", _FIN_TTL, _balance_map)
+    _m, st = _cached_meta("balance", _FIN_TTL, _balance_map, empty_ok=True)
     r = _m.get(code)
     if not r:
         return None

@@ -158,6 +158,10 @@ def test_cached_meta_marks_stale_with_the_data_it_returns(monkeypatch):
     at = int(op._cache["k"]["at"])
     d2, m2 = op._cached_meta("k", 100, lambda: (_ for _ in ()).throw(RuntimeError("down")))
     assert d2 == {"a": 1} and m2 == {"stale": True, "fetched_at": at}
+    # Codex 第 7 輪 #2：失敗後 _PARTIAL_TTL 內不重抓，直接沿用（仍標過期、原取得時間不變）
+    d2b, m2b = op._cached_meta("k", 100, lambda: {"a": 9})
+    assert d2b == {"a": 1} and m2b == {"stale": True, "fetched_at": at}
+    op._cache["k"]["retry_at"] = 0                    # 重試時間到
     d3, m3 = op._cached_meta("k", 100, lambda: {"a": 2})   # 恢復 → 新資料、不過期
     assert d3 == {"a": 2} and m3 == {"stale": False}
     assert op._cached_meta("none", 100, lambda: None) == ({}, {"stale": False})
