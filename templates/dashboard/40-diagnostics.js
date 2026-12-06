@@ -348,7 +348,7 @@ function renderKPIs(d){
   // 交易、算不出勝率」这兩種情況被這個判斷式混為一談，全部顯示「—%」。
   // 改成看 wr.closed（已平倉筆數）有沒有資料來決定，不是看勝率數值本身
   // 是不是 0。
-  const wrPct=wr.win_rate??0; const hasClosedTrades=(wr.closed||0)>0;
+  const wrPct=wr.win_rate; const hasClosedTrades=(wr.closed||0)>0&&wrPct!=null&&isFinite(+wrPct);   /* 2026-12-06：有結案但勝率缺值時顯示「—」，不當 0% */
   setEl('win-rate',hasClosedTrades?safeN(wrPct,1)+'%':'—%');
   setColor('win-rate',hasClosedTrades?clr(wrPct-50):'var(--t1)');
   setEl('wr-sub',wr.wins!==undefined?`${wr.wins}勝/${wr.losses}負`:'尚無記錄');
