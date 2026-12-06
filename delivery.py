@@ -51,8 +51,6 @@ def ensure_table():
             UNIQUE (occurrence_key, message_kind, subject_key, recipient_key))""")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_nd_occ ON notification_deliveries(occurrence_key)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_nd_status ON notification_deliveries(status)")
-        # W10b：站主報告的不可變投遞快照（同一個鍵只寫第一次）
-        conn.execute("CREATE TABLE IF NOT EXISTS report_snapshots (k TEXT PRIMARY KEY, body TEXT, created_at TEXT)")
     for col in ("body TEXT", "resend_of INTEGER"):          # 舊表補欄位（各自一個交易，失敗不影響其他）
         try:
             with store._conn() as conn:
@@ -175,6 +173,16 @@ def send_once(chat_id: str, text: str, parse_mode: str = "HTML") -> Dict:
     return {"result": "rejected", "error": f"http_{r.status_code}:{desc}"}
 
 
+def send_once_report(chat_id: str, text: str, parse_mode: str = "HTML") -> Dict:
+    """站主報告專用的傳輸分類（12/06 複審 #7）：SSL 錯誤可能發生在請求已送出之後（讀回應時 TLS 中斷），
+    無法判斷是否送達，對報告一律歸為 unknown（不自動重送、只告警）。確定沒送出的（連線逾時、連線根本沒建立、429）
+    仍是 retryable。正式訊號沿用 send_once，分類不變。"""
+    res = send_once(chat_id, text, parse_mode)
+    if res.get("result") == "retryable" and str(res.get("error") or "").startswith("ssl:"):
+        return {"result": "unknown", "error": res.get("error")}
+    return res
+
+
 # ───────── 帳本操作 ─────────
 def _row(conn, key):
     return conn.execute("SELECT * FROM notification_deliveries WHERE occurrence_key=? AND message_kind=? "
@@ -225,14 +233,17 @@ def plan_batch(items: List[Dict], extra=None) -> int:
     不會留下半份清單。已存在的列不動。回傳新建筆數。"""
     ensure_table()
     from state_store import store
-    n = 0
     with store._conn() as conn:
-        for it in items:
-            n += _insert_pending(conn, it["occurrence_key"], it["message_kind"], it["subject_key"], it["recipient"],
-                                 it["body"], it.get("ref"), None)
+        n = insert_items(conn, items)
         if extra is not None:
             extra(conn)
     return n
+
+
+def insert_items(conn, items: List[Dict]) -> int:
+    """在呼叫端的交易內寫入 pending 列（plan_batch、報告閘門的同一交易用）。呼叫前須已 ensure_table。"""
+    return sum(_insert_pending(conn, it["occurrence_key"], it["message_kind"], it["subject_key"], it["recipient"],
+                               it["body"], it.get("ref"), None) for it in items)
 
 
 def rows_for(occurrence_key: str, message_kind: str) -> List[Dict]:
@@ -245,9 +256,24 @@ def rows_for(occurrence_key: str, message_kind: str) -> List[Dict]:
             (occurrence_key, message_kind)).fetchall()]
 
 
+_snap_ready = False
+
+
+def ensure_report_snapshots():
+    """W10b 站主報告的不可變投遞快照表。12/06 複審 #4：不放進共用的 ensure_table（正式訊號也走那裡），
+    只在 REPORT_DELIVERY_LEDGER=1 時由啟動流程（app.setup_scheduler）與報告帳本路徑呼叫。"""
+    global _snap_ready
+    if _snap_ready:
+        return
+    from state_store import store
+    with store._conn() as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS report_snapshots (k TEXT PRIMARY KEY, body TEXT, created_at TEXT)")
+    _snap_ready = True
+
+
 def save_snapshot(k: str, body: str) -> bool:
     """不可變的投遞快照（W10b 設計 3.2）：同一個鍵只寫第一次，之後不覆寫。回傳是否新寫入；資料庫錯誤丟出例外。"""
-    ensure_table()
+    ensure_report_snapshots()
     from state_store import store
     with store._conn() as conn:
         cur = conn.execute("INSERT INTO report_snapshots (k, body, created_at) VALUES (?,?,?) ON CONFLICT (k) DO NOTHING",
@@ -256,7 +282,7 @@ def save_snapshot(k: str, body: str) -> bool:
 
 
 def get_snapshot(k: str) -> Optional[str]:
-    ensure_table()
+    ensure_report_snapshots()
     from state_store import store
     with store._conn() as conn:
         r = conn.execute("SELECT body FROM report_snapshots WHERE k=?", (k,)).fetchone()
@@ -290,10 +316,12 @@ def deliver(occurrence_key: str, message_kind: str, subject_key: str, text: str,
     """對每位收件人最多送一次。已 accepted／rejected／unknown／sending 的不再送。
     回傳 {recipient_key: 最終狀態, ...} 與彙總（含站主本人是否 accepted）。資料庫失敗時不送（fail-closed），
     由呼叫端決定是否改走舊路徑。"""
-    sender = sender or send_once
+    report = is_report_kind(message_kind)
+    sender = sender or (send_once_report if report else send_once)
     recipients = resolve_signal_recipients() if recipients is None else recipients
     plan(occurrence_key, message_kind, subject_key, text, recipients, ref, resend_of, text_for)
-    sweep_stale()
+    # 12/06 複審 #5：報告路徑只掃報告列，不動正式訊號的列（訊號路徑維持原本的全表掃描）
+    sweep_stale(category="report") if report else sweep_stale()
     results = {}
     for rc in recipients:
         key = (occurrence_key, message_kind, subject_key, rc["recipient_key"])
@@ -334,18 +362,19 @@ def summarize(results: Dict[str, str], recipients: List[Dict]) -> Dict:
             "owner_ok": bool(owner) and all(results.get(k) == "accepted" for k in owner)}
 
 
-def sweep_stale(now_ts: Optional[float] = None) -> int:
-    """sending 超過 SENDING_STALE_SEC 沒寫回 → unknown（禁止自動接手重送）。"""
+_CATEGORY_WHERE = {"report": "substr(message_kind,1,7)='report_'", "signal": "substr(message_kind,1,7)<>'report_'"}
+
+
+def sweep_stale(now_ts: Optional[float] = None, category: Optional[str] = None) -> int:
+    """sending 超過 SENDING_STALE_SEC 沒寫回 → unknown（禁止自動接手重送）。category 同 recent（"report"＝只掃站主報告列）。"""
     ensure_table()
     from state_store import store
     cutoff = datetime.fromtimestamp((now_ts or time.time()) - SENDING_STALE_SEC, timezone.utc).isoformat(timespec="seconds")
+    extra = f" AND {_CATEGORY_WHERE[category]}" if category in _CATEGORY_WHERE else ""
     with store._conn() as conn:
         cur = conn.execute("UPDATE notification_deliveries SET status='unknown', error='stale_sending', updated_at=? "
-                           "WHERE status='sending' AND updated_at < ?", (_now(), cutoff))
+                           "WHERE status='sending' AND updated_at < ?" + extra, (_now(), cutoff))
         return cur.rowcount or 0
-
-
-_CATEGORY_WHERE = {"report": "substr(message_kind,1,7)='report_'", "signal": "substr(message_kind,1,7)<>'report_'"}
 
 
 def recent(limit: int = 100, status: Optional[str] = None, category: Optional[str] = None) -> List[Dict]:
@@ -414,8 +443,11 @@ def resend(row_id: int, sender=None) -> Dict:
 def _resend_report_segment(r: Dict, n: int, sender=None) -> Dict:
     """站主報告某一段的手動補送（W10b 設計 v0.4 §3.4）：傳輸前以「原段落列」條件更新取得發送權
     （pending／retryable／unknown／rejected → sending，帶本次 token），與自動重試競逐同一個發送權，取得了才建補送列並傳輸。
-    傳輸寫回後把原列還原成原本的狀態（對帳用）；自動重試看到 accepted／unknown／rejected／sending 的補送列就不再送這一段。
-    程序死在傳輸後、寫回前：原列與補送列都停在 sending，由 sweep_stale 轉成 unknown，之後都不自動重送。"""
+    程序死在傳輸後、寫回前：原列與補送列都停在 sending，由 sweep_stale 轉成 unknown，之後都不自動重送。
+    12/06 複審 #6：寫回時原列「不再還原成可被自動重試搶到的狀態」，除非補送確定沒送出（retryable）——
+    補送 accepted／unknown／rejected 時原列改成同一個結果（error 註明 superseded_by_resend），
+    就算重試排程手上是補送前讀到的舊資料，條件式搶占（pending／retryable → sending）也搶不到，同一段不會送兩次。
+    （代價：報告統計裡這一段會算到兩列。）"""
     from state_store import store
     tok = uuid.uuid4().hex
     with store._conn() as conn:
@@ -427,10 +459,15 @@ def _resend_report_segment(r: Dict, n: int, sender=None) -> Dict:
     out = deliver(r["occurrence_key"], r["message_kind"], f"{r['subject_key']}#resend{n}", r["body"],
                   [{"recipient_key": r["recipient_key"], "roles": roles}], ref=r.get("ref"), sender=sender,
                   resend_of=r["id"])
+    got = next(iter(out["by_recipient"].values()), None)
     with store._conn() as conn:
-        conn.execute("UPDATE notification_deliveries SET status=?, updated_at=? WHERE id=? AND attempt_token=? "
-                     "AND status='sending'", (r["status"], _now(), r["id"], tok))
-    return {"ok": True, "status": next(iter(out["by_recipient"].values()), None)}
+        if got in ("accepted", "unknown", "rejected"):
+            conn.execute("UPDATE notification_deliveries SET status=?, error=?, updated_at=? WHERE id=? AND attempt_token=? "
+                         "AND status='sending'", (got, f"superseded_by_resend:{r['status']}", _now(), r["id"], tok))
+        else:                                    # 補送確定沒送出（或還沒寫回）：原列還原，之後仍可補
+            conn.execute("UPDATE notification_deliveries SET status=?, updated_at=? WHERE id=? AND attempt_token=? "
+                         "AND status='sending'", (r["status"], _now(), r["id"], tok))
+    return {"ok": True, "status": got}
 
 
 def report_incomplete(limit: int = 100) -> List[Dict]:

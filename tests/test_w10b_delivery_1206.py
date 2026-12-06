@@ -14,9 +14,11 @@ from state_store import store
 
 
 @pytest.fixture(autouse=True)
-def clean():
+def clean(monkeypatch):
     delivery.ensure_table()
+    delivery.ensure_report_snapshots()
     store._ensure_gate()
+    monkeypatch.setattr(sj._time, "sleep", lambda s: None)    # 資料庫錯誤的退避重試不真的等
     with store._conn() as conn:
         conn.execute("DELETE FROM notification_deliveries")
         conn.execute("DELETE FROM notice_gate")
@@ -118,11 +120,93 @@ def test_release_only_own_and_only_before_transmit():
     assert store.claim_gate(key2, 60, "x", "legacy", "v2") == "ok"         # 撤銷後別人可以再取得
 
 
-def test_gate_set_failure_before_transmit_releases_and_sends_nothing(monkeypatch, tg):
-    monkeypatch.setattr(store, "gate_set", lambda *a, **k: False)
-    assert sj._push_report_tg("premarket", _rep("2099-02-08")) is False
+# ── 12/06 複審 #1：取得發送權＋標記 started 同一交易；資料庫短暫錯誤時有上限地退避重試 ──
+def test_claim_and_started_are_one_transaction():
+    key = "report_tg:premarket:2099-02-08:rule"
+
+    def boom(conn):
+        raise RuntimeError("db down mid-transaction")
+    assert store.claim_gate(key, 60, "h", "legacy", "v", transmit="started", extra=boom) == "error"
+    assert store.gate_info(key) == ("missing", None)               # 整個回滾：沒有半套登記
+    assert store.claim_gate(key, 60, "h", "legacy", "v", transmit="started") == "ok"
+    assert store.gate_info(key)[1]["transmit"] == "started"
+
+
+def test_transient_db_error_is_retried_then_sent(monkeypatch, tg):
+    real, seq, sleeps = store.claim_gate, ["error", "error"], []
+    monkeypatch.setattr(store, "claim_gate", lambda *a, **k: seq.pop(0) if seq else real(*a, **k))
+    monkeypatch.setattr(sj._time, "sleep", lambda s: sleeps.append(s))
+    monkeypatch.setattr(sj, "_past_deadline", lambda kind, d=None: False)
+    assert sj._push_report_tg("premarket", _rep("2099-02-10")) is True
+    assert sleeps == [1, 2] and len(tg["sent"]) == 1 and tg["alerts"] == []
+    assert store.gate_info(sj._report_gate_key("premarket", "2099-02-10", "rule"))[1]["transmit"] == "done"
+
+
+def test_persistent_db_error_retries_bounded_then_degrades_with_alert(monkeypatch, tg):
+    calls, sleeps = [], []
+    monkeypatch.setattr(store, "claim_gate", lambda *a, **k: calls.append(1) or "error")
+    monkeypatch.setattr(sj._time, "sleep", lambda s: sleeps.append(s))
+    monkeypatch.setattr(sj, "_past_deadline", lambda kind, d=None: False)
+    assert sj._push_report_tg("premarket", _rep("2099-02-11")) is False
+    assert len(calls) == 1 + sj._REPORT_DB_RETRIES and sleeps == [1, 2, 4]
+    assert tg["sent"] == [] and tg["alerts"] == ["report_gate_err:premarket:2099-02-11"]
+
+
+def test_no_retry_after_deadline(monkeypatch, tg):
+    calls = []
+    monkeypatch.setattr(store, "claim_gate", lambda *a, **k: calls.append(1) or "error")
+    monkeypatch.setattr(sj, "_past_deadline", lambda kind, d=None: True)
+    assert sj._push_report_tg("premarket", _rep("2099-02-12")) is False and len(calls) == 1
+
+
+# ── 12/06 複審 #2：部署交接期 ──
+def test_handover_new_gate_never_fails_open(monkeypatch, tg):
+    """資料庫錯誤時：舊版 claim_notice 放行（舊程式碼行為，新版無法阻止），新版一律不送——
+    所以交接期不會出現「新舊兩邊都因資料庫錯誤放行」；資料庫正常時兩邊互斥（見 test_gate_takes_over_old_claim_notice_rows、
+    test_old_instance_is_blocked_by_new_gate）。"""
+    class Boom:
+        def __enter__(self):
+            raise RuntimeError("db down")
+
+        def __exit__(self, *a):
+            return False
+    with monkeypatch.context() as m:
+        m.setattr(store, "_conn", lambda: Boom())
+        assert store.claim_notice("report_tg:premarket:2099-02-13:rule", 60) is True      # 舊版：放行
+        assert sj._push_report_tg("premarket", _rep("2099-02-13")) is False               # 新版：不送
+        m.setenv("REPORT_DELIVERY_LEDGER", "1")
+        assert sj._push_report_tg("premarket", _rep("2099-02-13")) is False
     assert tg["sent"] == []
-    assert store.gate_info(sj._report_gate_key("premarket", "2099-02-08", "rule")) == ("missing", None)
+
+
+# ── 12/06 複審 #3：notice_gate 在啟動時建好，使用時不跑 DDL ──
+def test_gate_table_created_at_startup_and_not_at_use(monkeypatch):
+    import state_store
+    fresh = state_store.StateStore()
+    assert fresh._gate_ready is True
+    with fresh._conn() as conn:
+        assert conn.execute("SELECT name FROM sqlite_master WHERE name='notice_gate'").fetchone()
+    seen = []
+    real = fresh._conn
+
+    class Spy:
+        def __init__(self, inner):
+            self.inner = inner
+
+        def execute(self, sql, params=()):
+            seen.append(sql)
+            return self.inner.execute(sql, params)
+    from contextlib import contextmanager
+
+    @contextmanager
+    def spy_conn():
+        with real() as c:
+            yield Spy(c)
+    monkeypatch.setattr(fresh, "_conn", spy_conn)
+    assert fresh.claim_gate("report_tg:premarket:2099-02-14:rule", 60, "h", "legacy", "v", transmit="started") == "ok"
+    fresh.gate_info("report_tg:premarket:2099-02-14:rule")
+    fresh.gate_set("report_tg:premarket:2099-02-14:rule", "done")
+    assert seen and not any("CREATE" in q.upper() for q in seen)
 
 
 # ───────── 第 1 步：報告段落的手動補送與未完成清單 ─────────
@@ -146,7 +230,10 @@ def test_manual_resend_of_pending_report_segment():
     calls = []
     r = delivery.resend(rid, sender=lambda chat, t, pm: calls.append(t) or {"result": "accepted"})
     assert r == {"ok": True, "status": "accepted"} and calls == ["第二段"]
-    assert _status(rid) == "pending"                    # 原列還原（對帳用），補送列 accepted
+    assert _status(rid) == "accepted"                   # 12/06 複審 #6：原列改成補送結果，自動重試搶不到
+    with store._conn() as conn:
+        assert dict(conn.execute("SELECT error FROM notification_deliveries WHERE id=?", (rid,)).fetchone())["error"] \
+            == "superseded_by_resend:pending"
     assert delivery.report_incomplete() == []           # 有 accepted 的補送列＝這段已完成
 
 
@@ -223,6 +310,9 @@ import time  # noqa: E402
 
 D = "2099-03-02"
 LONG = "\n".join(["第一段文字" * 500, "第二段文字" * 500, "第三段文字" * 500])   # 切成 3 則
+
+
+RETRY4 = [{"result": "retryable", "error": "connect_failed"}] * 4      # deliver 同一次呼叫內最多試 4 次
 
 
 class Crash(BaseException):
@@ -302,7 +392,7 @@ def test_segment2_unknown_not_auto_resent_and_segment3_still_sent(wire):
 
 def test_segment1_accepted_segment2_retryable_retry_sends_rest_in_order(wire):
     """驗收 3：重試只送第 2 段起，第 1 段不重複，順序正確。"""
-    wire["script"] = [{"result": "accepted"}, {"result": "retryable", "error": "ssl:SSLError"}]
+    wire["script"] = [{"result": "accepted"}] + RETRY4
     sj._push_report_tg("premarket", _rep(D, text=LONG))
     assert _sts() == ["accepted", "retryable", "pending"]
     wire["sent"].clear()
@@ -311,16 +401,18 @@ def test_segment1_accepted_segment2_retryable_retry_sends_rest_in_order(wire):
 
 
 def test_crash_after_gate_before_batch_retry_rebuilds_from_snapshot(wire, monkeypatch):
-    """驗收 4-1：取得閘門後、批次登記前中止——重試從不可變快照補建並送出。"""
-    real = sj._report_ledger_plan
+    """驗收 4-1：12/06 複審 #1 之後取得閘門與登記段落已是同一交易，這個中止點只會留下「整個沒發生」；
+    這裡仍模擬閘門在、段落不在（例如舊資料）的狀態，確認重試從不可變快照補建並送出。"""
+    real = store.claim_gate
 
-    def die(*a, **k):
+    def gate_only_then_die(key, ttl, holder, path, version=None, transmit="not_started", extra=None):
+        real(key, ttl, holder, path, version)
         raise Crash()
-    monkeypatch.setattr(sj, "_report_ledger_plan", die)
+    monkeypatch.setattr(store, "claim_gate", gate_only_then_die)
     with pytest.raises(Crash):
         sj._push_report_tg("premarket", _rep(D, text=LONG))
     assert _segs() == [] and wire["sent"] == []
-    monkeypatch.setattr(sj, "_report_ledger_plan", real)
+    monkeypatch.setattr(store, "claim_gate", real)
     assert sj._report_retry_one("premarket", D, "rule") == "complete"
     assert _sts() == ["accepted"] * 3 and len(wire["acc"]) == 3
 
@@ -402,22 +494,20 @@ def test_gate_db_error_neither_path_sends(wire, monkeypatch):
     assert wire["sent"] == [] and wire["legacy"] == [] and _segs() == []
 
 
-def test_batch_failure_sends_nothing_alerts_and_releases_gate(wire, monkeypatch):
-    """驗收 6-1：整批登記失敗——一則都不送、發告警，閘門由持有者撤銷。"""
-    def boom(items, extra=None):
+def test_batch_failure_sends_nothing_alerts_and_leaves_no_gate(wire, monkeypatch):
+    """驗收 6-1：整批登記失敗（寫到一半）——一則都不送、發告警；閘門與段落同一交易回滾，不留半份清單。"""
+    real = delivery.insert_items
+
+    def half(conn, items):
+        real(conn, items[:1])
         raise RuntimeError("db down")
-    monkeypatch.setattr(delivery, "plan_batch", boom)
+    monkeypatch.setattr(delivery, "insert_items", half)
     assert sj._push_report_tg("premarket", _rep(D, text=LONG)) is False
     assert wire["sent"] == [] and _segs() == []
-    assert f"report_ledger_fail:{sj._report_gate_key('premarket', D, 'rule')}" in wire["alerts"]
+    assert "report_gate_err:premarket:" + D in wire["alerts"]
     assert store.gate_info(sj._report_gate_key("premarket", D, "rule")) == ("missing", None)
-
-
-def test_batch_is_atomic_when_gate_update_fails(wire, monkeypatch):
-    """批次登記與閘門更新同一交易：閘門更新失敗時一列都不留（不會留下半份清單）。"""
-    monkeypatch.setattr(store, "gate_set", lambda *a, **k: False)
-    assert sj._push_report_tg("premarket", _rep(D, text=LONG)) is False
-    assert _segs() == [] and wire["sent"] == []
+    monkeypatch.setattr(delivery, "insert_items", real)               # 資料庫恢復：下一次照常送
+    assert sj._push_report_tg("premarket", _rep(D, text=LONG)) is True and len(wire["acc"]) == 3
 
 
 def test_claim_failure_midway_keeps_earlier_and_retries_rest(wire, monkeypatch):
@@ -457,7 +547,7 @@ def test_finish_failure_after_send_becomes_unknown_never_resent(wire, monkeypatc
 
 def test_manual_resend_then_auto_retry_skips_that_segment(wire):
     """驗收 6a：手動補送第 2 段成功後，自動重試不再送第 2 段。"""
-    wire["script"] = [{"result": "accepted"}, {"result": "retryable", "error": "ssl:SSLError"}]
+    wire["script"] = [{"result": "accepted"}] + RETRY4
     sj._push_report_tg("premarket", _rep(D, text=LONG))
     rid = delivery.rows_for(f"{D}:premarket", "report_premarket")[1]["id"]
     assert delivery.resend(rid)["status"] == "accepted"
@@ -468,7 +558,7 @@ def test_manual_resend_then_auto_retry_skips_that_segment(wire):
 
 def test_manual_resend_and_auto_retry_race_sends_once(wire):
     """驗收 6b：手動補送正在傳第 2 段時重試排程進來——停在第 2 段，Telegram 只收到一次。"""
-    wire["script"] = [{"result": "accepted"}, {"result": "retryable", "error": "ssl:SSLError"}]
+    wire["script"] = [{"result": "accepted"}] + RETRY4
     sj._push_report_tg("premarket", _rep(D, text=LONG))
     rid = delivery.rows_for(f"{D}:premarket", "report_premarket")[1]["id"]
     inner = []
@@ -518,7 +608,7 @@ def test_owner_page_signal_counts_exclude_reports(wire):
 
 def test_expired_is_event_not_send(wire, monkeypatch):
     """過了推播期限（沿用 _past_deadline）仍未送完：不再送，記成站主可見事件。"""
-    wire["default"] = {"result": "retryable", "error": "ssl:SSLError"}
+    wire["default"] = {"result": "retryable", "error": "connect_failed"}
     sj._push_report_tg("premarket", _rep(D, text=LONG))
     wire["default"] = {"result": "accepted"}
     monkeypatch.setattr(sj, "_report_window", lambda kind, d: "expired")
@@ -552,7 +642,7 @@ def test_window_uses_main_deadlines(monkeypatch):
 
 
 def test_orphan_version_rows_are_not_sent(wire):
-    wire["default"] = {"result": "retryable", "error": "ssl:SSLError"}
+    wire["default"] = {"result": "retryable", "error": "connect_failed"}
     sj._push_report_tg("premarket", _rep(D, text=LONG))
     delivery.plan(f"{D}:premarket", "report_premarket", "rule:vdeadbeef0000:p1of1", "舊版本", OWNER)
     wire["default"] = {"result": "accepted"}
@@ -594,3 +684,75 @@ def test_build_for_push_writes_copy_only_when_ledger_on(monkeypatch):
     import reports
     day = sj._build_report_for_push("postmarket")["date"]
     assert delivery.get_snapshot(reports.saved_copy_key("postmarket", day, "rule")) is None
+
+
+# ── 12/06 複審 #4：report_snapshots 不在共用 ensure_table 裡 ──
+def test_ensure_table_does_not_create_report_snapshots(monkeypatch):
+    with store._conn() as conn:
+        conn.execute("DROP TABLE IF EXISTS report_snapshots")
+    monkeypatch.setattr(delivery, "_ready", False)
+    monkeypatch.setattr(delivery, "_snap_ready", False)
+    delivery.ensure_table()
+    delivery.deliver("o", "signal", "2330.TW:buy", "x", OWNER, sender=lambda *a: {"result": "accepted"})
+    with store._conn() as conn:
+        assert not conn.execute("SELECT name FROM sqlite_master WHERE name='report_snapshots'").fetchone()
+    delivery.ensure_report_snapshots()
+    with store._conn() as conn:
+        assert conn.execute("SELECT name FROM sqlite_master WHERE name='report_snapshots'").fetchone()
+
+
+# ── 12/06 複審 #5：報告路徑的 sweep_stale 只掃報告列 ──
+def _stale(kind, subject):
+    delivery.plan("2099-03-20:x", kind, subject, "t", OWNER)
+    with store._conn() as conn:
+        conn.execute("UPDATE notification_deliveries SET status='sending', updated_at='2000-01-01T00:00:00+00:00' "
+                     "WHERE subject_key=?", (subject,))
+
+
+def test_report_sweep_does_not_touch_signal_rows(wire):
+    _stale("signal", "2330.TW:buy")
+    _stale("report_premarket", "rule:vx:p1of1")
+    sj.job_report_delivery_retry()
+    assert delivery.counts_by_status(category="signal") == {"sending": 1}
+    assert delivery.counts_by_status(category="report") == {"unknown": 1}
+    delivery.deliver("2099-03-20:y", "report_premarket", "rule:vy:p1of1", "t", OWNER)   # 報告的 deliver 也只掃報告
+    assert delivery.counts_by_status(category="signal") == {"sending": 1}
+    delivery.deliver("o", "signal", "2317.TW:buy", "t", OWNER, sender=lambda *a: {"result": "accepted"})
+    assert delivery.counts_by_status(category="signal") == {"unknown": 1, "accepted": 1}    # 訊號路徑維持全表掃描
+
+
+# ── 12/06 複審 #6：手動補送與自動重試（拿著補送前的舊資料）不會把同一段送兩次 ──
+def test_stale_read_retry_does_not_resend_segment_taken_by_manual_resend(wire):
+    wire["script"] = list(RETRY4)
+    sj._push_report_tg("premarket", _rep(D, text=LONG))           # 第 1 段 retryable，2、3 段 pending
+    p2 = delivery.rows_for(f"{D}:premarket", "report_premarket")[1]["id"]
+
+    def seg1_then_manual():                                       # 重試送第 1 段時，站主手動補送了第 2 段
+        assert delivery.resend(p2)["status"] == "accepted"
+        return {"result": "accepted"}
+    wire["script"] = [seg1_then_manual]
+    wire["sent"].clear()
+    assert sj._report_retry_one("premarket", D, "rule") == "complete"
+    texts = [t for _, t in wire["sent"]]
+    assert texts.count(_bodies()[1]) == 1 and texts == _bodies()       # 每段剛好一次
+
+
+# ── 12/06 複審 #7：報告的 SSL 錯誤歸為結果不明，不自動重送、只告警 ──
+def test_report_ssl_error_is_unknown_not_retried(monkeypatch, tg):
+    import requests
+    monkeypatch.setenv("REPORT_DELIVERY_LEDGER", "1")
+    monkeypatch.setattr(sj, "_report_window", lambda kind, d: "open")
+    calls = []
+
+    def ssl_post(*a, **k):                      # 不替換 send_once：走真正的分類
+        calls.append(1)
+        raise requests.exceptions.SSLError("tls reset after write")
+    monkeypatch.setattr(requests, "post", ssl_post)
+    assert delivery.send_once("1", "t")["result"] == "retryable"                     # 正式訊號的分類不變
+    assert delivery.send_once_report("1", "t") == {"result": "unknown", "error": "ssl:SSLError"}
+    calls.clear()
+    assert sj._push_report_tg("premarket", _rep(D, text=LONG)) is False
+    assert _sts() == ["unknown"] * 3 and len(calls) == 3                            # 每段只試一次，不在同一次呼叫內重試
+    assert sum(a.endswith(":unknown") for a in tg["alerts"]) == 3
+    assert sj._report_retry_one("premarket", D, "rule") == "done"                   # 每段都到最終狀態
+    assert len(calls) == 3 and _sts() == ["unknown"] * 3                            # 之後也不自動重送

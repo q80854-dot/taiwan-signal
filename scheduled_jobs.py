@@ -186,6 +186,30 @@ def _report_version(parts: list) -> str:
     return hashlib.sha256("\x00".join(parts).encode("utf-8")).hexdigest()[:12]
 
 
+_REPORT_DB_RETRIES = 3          # 資料庫錯誤時最多再試 3 次（退避 1、2、4 秒），截止時間一到就不再試
+
+
+def _report_db_retry(kind: str, date_str, attempt) -> str:
+    """attempt() 回 "ok"／"taken"／"error"。"error" 時在推播期限前退避重試，最多 _REPORT_DB_RETRIES 次（12/06 複審 #1）。"""
+    st = attempt()
+    for i in range(_REPORT_DB_RETRIES):
+        if st != "error" or _past_deadline(kind, date_str):
+            break
+        logger.warning(f"[報告] {kind} {date_str} 資料庫錯誤，{2 ** i} 秒後重試（第 {i + 1} 次）")
+        _time.sleep(2 ** i)
+        st = attempt()
+    return st
+
+
+def _report_gate_error_alert(kind: str, date_str, src) -> None:
+    """重試後仍無法登記發送權：降級為不推播（fail-closed，避免重複），通知站主。"""
+    label = _REPORT_LABEL.get(kind, kind)
+    logger.error(f"[報告] {kind} {date_str}（{src}）重試後仍無法登記發送權（資料庫錯誤），這份報告不推播")
+    _alert_once(f"report_gate_err:{kind}:{date_str}",
+                f"{label}報告（{date_str}）因資料庫錯誤（已重試 {_REPORT_DB_RETRIES} 次）無法登記發送權，這次沒有推播 Telegram"
+                f"（避免重複推送）。報告內容仍可在網站每日報告頁查看。", "warning", ttl_sec=3600)
+
+
 def _push_report_tg(kind: str, rep) -> bool:
     """把盤前／盤後報告推給站主 Telegram。同一天同一版本（AI／規則）只推一次（跨實例去重）。
 
@@ -221,19 +245,13 @@ def _push_report_tg(kind: str, rep) -> bool:
                 "recipients": [{"recipient_key": delivery.normalize_chat(chat), "roles": ["owner"]}]})
         key = _report_gate_key(kind, date_str, src)
         holder = uuid.uuid4().hex
-        st = store.claim_gate(key, _REPORT_GATE_TTL, holder, "legacy", version)
+        # 12/06 複審 #1：取得發送權與「已開始傳輸」同一個交易寫入；資料庫短暫錯誤時在截止前有上限地退避重試
+        st = _report_db_retry(kind, date_str, lambda: store.claim_gate(key, _REPORT_GATE_TTL, holder, "legacy", version,
+                                                                         transmit="started"))
         if st == "error":
-            logger.error(f"[報告] {kind} {date_str}（{src}）無法登記發送權（資料庫錯誤），這份報告不推播")
-            _alert_once(f"report_gate_err:{kind}:{date_str}",
-                        f"{label}報告（{date_str}）因資料庫錯誤無法登記發送權，這次沒有推播 Telegram（避免重複推送）。"
-                        f"報告內容仍可在網站每日報告頁查看。", "warning", ttl_sec=3600)
+            _report_gate_error_alert(kind, date_str, src)
             return False
         if st != "ok":
-            return False
-        if not store.gate_set(key, "started", holder=holder):       # 記不下「已開始傳輸」就不送
-            store.release_gate(key, holder)
-            _alert_once(f"report_gate_err:{kind}:{date_str}",
-                        f"{label}報告（{date_str}）因資料庫錯誤無法記錄傳輸狀態，這次沒有推播 Telegram。", "warning", ttl_sec=3600)
             return False
         failed = 0
         for t in parts:
@@ -282,16 +300,21 @@ def _report_seg_no(subject_key: str) -> int:
         return 0
 
 
-def _report_ledger_plan(snap: dict, gate_key: str) -> int:
-    """依快照把全部段落寫成 pending，並在同一個交易內把閘門標成 started（批次登記，設計 3.2 第 1 點）。失敗丟例外。"""
-    import delivery
-    from state_store import store
+def _report_ledger_items(snap: dict) -> list:
     parts, ver = snap["parts"], snap["version"]
     n = len(parts)
-    items = [{"occurrence_key": f"{snap['date']}:{snap['kind']}", "message_kind": f"report_{snap['kind']}",
-              "subject_key": f"{snap['src']}:v{ver}:p{i}of{n}", "recipient": rc, "body": body,
-              "ref": _report_snap_key(snap["kind"], snap["date"], snap["src"], ver)}
-             for rc in snap["recipients"] for i, body in enumerate(parts, 1)]
+    return [{"occurrence_key": f"{snap['date']}:{snap['kind']}", "message_kind": f"report_{snap['kind']}",
+             "subject_key": f"{snap['src']}:v{ver}:p{i}of{n}", "recipient": rc, "body": body,
+             "ref": _report_snap_key(snap["kind"], snap["date"], snap["src"], ver)}
+            for rc in snap["recipients"] for i, body in enumerate(parts, 1)]
+
+
+def _report_ledger_plan(snap: dict, gate_key: str) -> int:
+    """補建用（閘門已在、段落不在）：依快照把全部段落寫成 pending，並在同一個交易內把閘門標成 started。失敗丟例外。"""
+    import delivery
+    from state_store import store
+    ver = snap["version"]
+    items = _report_ledger_items(snap)
 
     def mark(conn):
         if not store.gate_set(gate_key, "started", version=ver, conn=conn):
@@ -301,7 +324,9 @@ def _report_ledger_plan(snap: dict, gate_key: str) -> int:
 
 def _report_ledger_start(snap: dict) -> bool:
     """帳本路徑首發：①寫不可變投遞快照 ②取得嚴格閘門（path=ledger，記下版本）③批次登記全部段落並把閘門標成 started
-    ④依序逐段送出。①～③任一步失敗整份不送（fail-closed）並告警；③失敗時閘門由持有者撤銷。
+    ④依序逐段送出。①～③任一步失敗整份不送（fail-closed）並告警。
+    12/06 複審 #1：②③是同一個交易（claim_gate 的 transmit="started"＋extra 寫入段落），資料庫錯誤時整個回滾、
+    在截止前有上限地退避重試；①的快照寫入同樣重試。
     與設計的差異：快照在取得閘門「之前」寫（設計是與批次登記同一交易）。快照以版本為鍵、不可變，提早寫只會多留一份
     沒用到的快照，卻讓「取得閘門後、批次登記前中止」也能從快照補建。"""
     import json
@@ -312,34 +337,32 @@ def _report_ledger_start(snap: dict) -> bool:
     label = _REPORT_LABEL.get(kind, kind)
     key = _report_gate_key(kind, date_str, src)
     sk = _report_snap_key(kind, date_str, src, ver)
-    try:
-        delivery.save_snapshot(sk, json.dumps(snap, ensure_ascii=False))
-        stored = delivery.get_snapshot(sk)          # 已有同版本快照就用原本那份（收件人以首次為準）
-        snap = json.loads(stored) if stored else None
-    except Exception as e:
-        logger.error(f"[報告] {kind} {date_str}（{src}）投遞快照寫入失敗：{e}")
-        snap = None
-    if not snap:
+    box = {}
+
+    def write_snapshot():
+        try:
+            delivery.save_snapshot(sk, json.dumps(snap, ensure_ascii=False))
+            stored = delivery.get_snapshot(sk)      # 已有同版本快照就用原本那份（收件人以首次為準）
+            box["snap"] = json.loads(stored) if stored else None
+            return "ok" if box["snap"] else "error"
+        except Exception as e:
+            logger.error(f"[報告] {kind} {date_str}（{src}）投遞快照寫入失敗：{e}")
+            return "error"
+    if _report_db_retry(kind, date_str, write_snapshot) != "ok":
         _alert_once(f"report_ledger_fail:{key}", f"{label}報告（{date_str}）無法寫入投遞快照（資料庫錯誤），這次沒有推播 Telegram。"
                     f"報告內容仍可在網站每日報告頁查看。", "warning", ttl_sec=3600)
         return False
+    snap = box["snap"]
+    items = _report_ledger_items(snap)
     holder = uuid.uuid4().hex
-    st = store.claim_gate(key, _REPORT_GATE_TTL, holder, "ledger", ver)
-    if st == "error":
-        logger.error(f"[報告] {kind} {date_str}（{src}）無法登記發送權（資料庫錯誤），這份報告不推播")
-        _alert_once(f"report_gate_err:{kind}:{date_str}",
-                    f"{label}報告（{date_str}）因資料庫錯誤無法登記發送權，這次沒有推播 Telegram（避免重複推送）。"
-                    f"報告內容仍可在網站每日報告頁查看。", "warning", ttl_sec=3600)
+    delivery.ensure_table()                         # DDL 不放進取得發送權的交易
+    st = _report_db_retry(kind, date_str, lambda: store.claim_gate(
+        key, _REPORT_GATE_TTL, holder, "ledger", ver, transmit="started",
+        extra=lambda conn: delivery.insert_items(conn, items)))
+    if st == "error":                               # 整個交易回滾：沒有閘門、也沒有段落，一則都沒送
+        _report_gate_error_alert(kind, date_str, src)
         return False
     if st != "ok":
-        return False
-    try:
-        _report_ledger_plan(snap, key)
-    except Exception as e:
-        logger.error(f"[報告] {kind} {date_str}（{src}）批次登記失敗，整份不送：{e}")
-        released = store.release_gate(key, holder)
-        _alert_once(f"report_ledger_fail:{key}", f"{label}報告（{date_str}）登記投遞清單失敗（資料庫錯誤），一則都沒有送出"
-                    f"{'，稍後重新產生時會再送' if released else '；發送權未能撤銷，請到站主頁確認'}。", "warning", ttl_sec=3600)
         return False
     return _report_ledger_process(kind, date_str, src, ver)["complete"]
 
@@ -377,6 +400,12 @@ def _report_ledger_process(kind: str, date_str, src, version, sender=None) -> di
     if not segs:
         return out
     n = max(_report_seg_no(r["subject_key"]) for r in segs)
+    base = sender or delivery.send_once_report
+    wire = []
+
+    def counted(*a):                                         # 只有真的傳輸才算「本次送出」（搶不到發送權時不會呼叫）
+        wire.append(1)
+        return base(*a)
     for r in segs:
         no, rs = _report_seg_no(r["subject_key"]), resends.get(r["id"], [])
         if r["status"] == "accepted" or "accepted" in rs:
@@ -392,8 +421,10 @@ def _report_ledger_process(kind: str, date_str, src, version, sender=None) -> di
             continue
         roles = [x for x in str(r.get("roles") or "").split(",") if x]
         try:
+            before = len(wire)
+            # deliver 內部以條件式 UPDATE（pending／retryable → sending）搶這一段；搶不到（例如手動補送已拿走）就不傳輸
             res = delivery.deliver(occ, mk, r["subject_key"], r["body"], [{"recipient_key": r["recipient_key"], "roles": roles}],
-                                   ref=r.get("ref"), sender=sender)
+                                   ref=r.get("ref"), sender=counted)
             st = res["by_recipient"].get(r["recipient_key"])
         except Exception as e:                               # 送出前（_claim）或送出後（_finish）資料庫失敗：這段與後面的留待重試
             logger.warning(f"[報告] {kind} {date_str} 第 {no} 段投遞中斷（資料庫）：{e}")
@@ -401,7 +432,7 @@ def _report_ledger_process(kind: str, date_str, src, version, sender=None) -> di
             break
         if st == "accepted":
             out["accepted"] += 1
-            out["sent"] += 1
+            out["sent"] += 1 if len(wire) > before else 0
             continue
         if st in ("unknown", "rejected"):
             _report_gap(kind, date_str, dict(r, status=st, error=None), n, st)
@@ -493,14 +524,14 @@ def _report_retry_one(kind: str, date_str, src, can_send: bool = True) -> str:
 
 def job_report_delivery_retry():
     """W10b 投遞重試排程（每 10 分鐘，設計 v0.4 §3.4）。REPORT_DELIVERY_LEDGER 沒開時什麼都不做。
-    每次：① 單獨跑 delivery.sweep_stale()（sending 超過 10 分鐘轉 unknown）② 今天的報告：補建帳本、依序補送
+    每次：① 單獨跑 delivery.sweep_stale(category="report")（報告列 sending 超過 10 分鐘轉 unknown）② 今天的報告：補建帳本、依序補送
     pending／retryable ③ 今天與昨天過期仍未送完的，記成站主可見事件（盤後報告的期限是當日 24:00，隔天 00:00 那一輪才看得到）。
     休市日不送。"""
     if not _report_ledger_on():
         return {"skipped": "off"}
     try:
         import delivery
-        delivery.sweep_stale()
+        delivery.sweep_stale(category="report")       # 12/06 複審 #5：只掃報告列，不動正式訊號
         now = datetime.now(TZ_TAIPEI)
         today = now.strftime("%Y-%m-%d")
         can_send = not _tw_market_closed_today()
