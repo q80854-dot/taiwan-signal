@@ -233,10 +233,10 @@ async function runBacktest(){
           <div class="kpi"><div class="kpi-label">勝率</div><div class="kpi-val">${d.win_rate}%</div><div class="kpi-sub">${d.n_wins}勝/${d.n_losses}負</div></div>
           <div class="kpi"><div class="kpi-label">總損益</div><div class="kpi-val" style="color:${d.total_pnl_twd>=0?'var(--up)':'var(--down)'}">${(d.total_pnl_twd||0).toLocaleString()}</div><div class="kpi-sub">TWD</div></div>
           <div class="kpi"><div class="kpi-label">報酬率</div><div class="kpi-val" style="color:${d.return_pct>=0?'var(--up)':'var(--down)'}">${d.return_pct}%</div></div>
-          <div class="kpi" style="border-left:none"><div class="kpi-label">年化報酬</div><div class="kpi-val">${safe(d.annual_return,'—')}%</div></div>
-          <div class="kpi"><div class="kpi-label">夏普值</div><div class="kpi-val">${d.sharpe||'—'}<span style="font-size:11px;color:var(--t3);margin-left:4px">${safe(d.grade,'')}</span></div></div>
+          <div class="kpi" style="border-left:none"><div class="kpi-label">年化報酬</div><div class="kpi-val">${(d.undefined_metrics||[]).includes('annual_return')?'—':safe(d.annual_return,'—')+'%'}</div></div>
+          <div class="kpi"><div class="kpi-label">夏普值</div><div class="kpi-val">${(d.undefined_metrics||[]).includes('sharpe')?'—':safe(d.sharpe,'—')}<span style="font-size:11px;color:var(--t3);margin-left:4px">${safe(d.grade,'')}</span></div></div>
           <div class="kpi"><div class="kpi-label">最大回撤</div><div class="kpi-val">${d.max_drawdown}%<span style="font-size:11px;color:var(--t3);margin-left:4px">${safe(d.dd_grade,'')}</span></div></div>
-          <div class="kpi"><div class="kpi-label">Calmar</div><div class="kpi-val">${safe(d.calmar,'—')}</div></div>
+          <div class="kpi"><div class="kpi-label">Calmar</div><div class="kpi-val">${(d.undefined_metrics||[]).includes('calmar')?'—':safe(d.calmar,'—')}</div></div>
       </div>
       <div class="grid2" style="margin-top:2px">
         <div class="panel"><div class="panel-head"><div class="bar"></div><span class="panel-title">分方向表現</span></div>
@@ -252,7 +252,7 @@ async function runBacktest(){
           </div>
         </div>
       </div>
-      <div class="note-box" style="margin-top:2px">此回測已計入台股手續費、交易稅與部位規模；<b>但目前不含大盤基準比較、不追蹤每筆進出場日期</b>（下面交易明細只有進出場價與結果，沒有日期），這兩項是既有規劃書提到、但這個系統目前還沒做的部分。歷史回測不代表未來績效。</div>
+      <div class="note-box" style="margin-top:2px">此回測已計入台股手續費、交易稅與部位規模；<b>但目前不含大盤基準比較、不追蹤每筆進出場日期</b>（下面交易明細只有進出場價與結果，沒有日期），這兩項是既有規劃書提到、但這個系統目前還沒做的部分。歷史回測不代表未來績效。<br>${esc2(typeof b7Basis==='function'?b7Basis(d.metrics_basis):'')}</div>
       <div class="sec-label"><div class="bar"></div><div class="tx">交易明細（最近 ${trades.length} 筆）</div></div>
       <div class="panel card"><div style="overflow-x:auto"><table class="tbl">
         <thead><tr><th>方向</th><th>進場價</th><th>出場價</th><th>結果</th><th>股數</th><th>持有天數</th><th>損益(TWD)</th></tr></thead>
