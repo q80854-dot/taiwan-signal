@@ -130,7 +130,7 @@ def test_config_hash_unchanged_and_rf_not_tracked():
 def test_backtests_pass_dates_to_metrics():
     src = open("backtester.py", encoding="utf-8").read()
     assert src.count("dates=dates[LOOKBACK-1:n] if len(dates or [])>=n else None") == 2    # 單檔、分批版
-    assert "calc_performance_metrics(equity, trades, dates=axis)" in src                      # 組合級
+    assert "calc_performance_metrics(equity[_b:], trades, dates=axis[_b:])" in src            # 組合級（不含暖身期）
     assert src.count('"metrics_basis":metrics.get("basis")') == 2 and '"metrics_basis": metrics.get("basis")' in src
 
 
@@ -251,3 +251,43 @@ def test_leaderboard_carries_sharpe_undefined_reason():
     import os
     js = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard", "34-radar-market.js"), encoding="utf-8").read()
     assert "sharpe_undefined_reason" in js and "夏普值「—」" in js
+
+
+# ── Codex 12/06 第 2 輪審查後補強 ──
+def test_holiday_lookup_failure_marks_calendar_unavailable(monkeypatch):
+    """#4：休市查詢拋出例外時，回測不可把它當成開市而照常年化。"""
+    import backtester as bt, data_fetcher, datetime as _d
+
+    def _boom(d):
+        raise RuntimeError("holiday lookup broken")
+    import freshness
+    monkeypatch.setattr(freshness, "is_trading_day", lambda d, holiday=None: d.weekday() < 5 and not holiday(d))
+    monkeypatch.setattr(data_fetcher, "_is_tw_market_holiday", _boom)
+    days = [(_d.date(2026, 12, 1) + _d.timedelta(days=i)).isoformat() for i in range(32)]
+    eq = [100 + (i % 3) for i in range(32)]
+    m = bt.calc_performance_metrics(eq, dates=days)
+    assert {"sharpe", "annual_return"} <= set(m["undefined"])
+    assert m["basis"]["undefined_reasons"]["sharpe"] == "交易日曆無法取得，無法確認樣本期間"
+
+
+def test_portfolio_metrics_exclude_warmup_period(monkeypatch):
+    """#5：組合回測的樣本期間從第一個可交易日（累積滿 LOOKBACK 根）的前一天起算，暖身期不算交易日數。"""
+    import tests.test_portfolio_backtest as tp
+    import stock_universe, data_fetcher, signal_engine
+    import backtester as bt
+    monkeypatch.setattr(bt, "_tw50_targets", lambda *a, **k: ["A.TW"])
+    monkeypatch.setattr(stock_universe, "get_stock_info", lambda t: {"size_cat": "中型股", "volume_lots": 999999})
+    monkeypatch.setattr(data_fetcher, "fetch_ohlcv", lambda t, tf="daily": tp._ohlcv())
+    monkeypatch.setattr(signal_engine, "check_multi_timeframe_tw", lambda tf, **k: {"direction": "none", "score": 0})
+    out = bt.portfolio_backtest_tw(min_score=65, max_positions=1)
+    b = out["metrics_basis"]
+    assert b["period_start"] == tp._dates(160)[129]                  # 第一個可交易日（index 130）的前一天
+    assert b["period_end"] == tp._dates(160)[-1]
+    assert b["trading_days"] < 31                                      # 不含 130 天暖身期
+
+
+def test_full_result_carries_basis_for_card():
+    """#6：TW50 結果帶本筆口徑；舊結果（沒有 metrics_basis）前端顯示舊口徑說明。"""
+    src = open("backtester.py", encoding="utf-8").read()
+    assert src.count('"avg_sharpe_basis":"defined_only","metrics_basis":_perf_basis()') == 2
+    assert "fr.avg_sharpe_basis==='defined_only'" in SRC and "夏普值無法計算的股票以 0 計入平均" in SRC

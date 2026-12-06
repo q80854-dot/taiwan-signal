@@ -351,3 +351,76 @@ def test_update_signal_result_accepts_shared_closed_at(real_store):
     assert real_store.update_signal_result("u1", "sl", 95, -500, -1.0, closed_at=ts) is True
     st, by = real_store.closed_losses_by_tpe_day("2026-12-04")
     assert st == "ok" and by == {"2026-12-04": 500.0}
+
+
+# ── Codex 12/06 第 2 輪審查後補強 ──
+def _real_freshness(monkeypatch):
+    import freshness
+    monkeypatch.setattr(freshness, "is_trading_day",
+                        lambda d, holiday=None: d.weekday() < 5 and not (holiday or (lambda x: False))(d))
+
+
+def test_typhoon_history_read_failure_fails_closed(real_store, monkeypatch):
+    """#1：颱風休市歷史讀不到（重啟後首次讀取失敗）時，熔斷範圍無法確定 → 停發，而不是把休市日當開市縮短範圍。"""
+    import data_fetcher, telegram_bot
+    _real_freshness(monkeypatch)
+    monkeypatch.setattr(data_fetcher, "_typhoon_past", {"loaded": False, "dates": set()})
+    orig = real_store.read_meta
+    monkeypatch.setattr(real_store, "read_meta",
+                        lambda k: ("error", None) if k.startswith("typhoon_closure") else orig(k))
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda *a, **k: True)
+    _closed(real_store, "t1", "2026-12-04 16:35", -(CAP + 1))
+    out = rm.check_daily_loss_limit(_tpe("2026-12-08 06:00"))
+    assert out["unavailable"] is True and out["sources"] == {"calendar": "error"}
+    # 讀取恢復後（60 秒重試間隔過後）照常計算
+    monkeypatch.setattr(real_store, "read_meta", orig)
+    data_fetcher._typhoon_past.pop("retry", None)
+    out = rm.check_daily_loss_limit(_tpe("2026-12-08 06:00"))
+    assert out.get("unavailable") is not True
+
+
+def test_typhoon_history_loaded_marks_closure(real_store, monkeypatch):
+    """#1：颱風休市歷史讀得到時，週一休市 → 週二盤前仍看得到週五的虧損。"""
+    import data_fetcher
+    _real_freshness(monkeypatch)
+    monkeypatch.setattr(data_fetcher, "_typhoon_past", {"loaded": False, "dates": set()})
+    real_store.set_meta("typhoon_closure_dates", ["2026-12-07"])
+    _closed(real_store, "t2", "2026-12-04 16:35", -(CAP + 1))
+    out = rm.check_daily_loss_limit(_tpe("2026-12-08 06:00"))
+    assert out["exceeded"] is True and out["blocking_day"] == "2026-12-04"
+
+
+def test_missing_holiday_list_year_fails_closed(real_store, monkeypatch):
+    """#1：官方休市表查不到且沒有該年度靜態清單 → 無法確定 → 停發。"""
+    import data_fetcher, telegram_bot
+    _real_freshness(monkeypatch)
+    monkeypatch.setattr(data_fetcher, "_fetch_official_holiday_set", lambda: None)
+    monkeypatch.setattr(data_fetcher, "TW_MARKET_HOLIDAYS", {})
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda *a, **k: True)
+    out = rm.check_daily_loss_limit(_tpe("2026-12-08 06:00"))
+    assert out["unavailable"] is True
+
+
+@pytest.mark.parametrize("bad", [{"date": "2026-12-03"}, {"date": "2026-12-03", "loss_twd": 1.0, "history": [1]},
+                                 {"date": "2026-12-03", "loss_twd": None}])
+def test_corrupt_meta_is_not_zero_loss(real_store, monkeypatch, bad):
+    """#2：已存在但損壞的紀錄（null、缺金額、history 型別錯）不可當成零虧損；signals 也讀不到時停發。"""
+    import telegram_bot
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda *a, **k: True)
+    real_store.set_meta("risk_daily_loss", bad)
+    monkeypatch.setattr(real_store, "closed_losses_by_tpe_day", lambda since: ("error", {}))
+    out = rm.check_daily_loss_limit(_tpe("2026-12-03 18:30"))
+    assert out["unavailable"] is True and out["today_loss"] is None
+
+
+def test_alert_retry_releases_db_claim(real_store, monkeypatch):
+    """#3：第一次所有管道都送不出去時，資料庫的去重預約也要釋放，同一天下次檢查可以再送。"""
+    import telegram_bot
+    results = [False, True]
+    calls = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda msg, level="info", **k: calls.append(1) or results[len(calls) - 1])
+    monkeypatch.setattr(real_store, "read_meta", lambda k: ("error", None))
+    monkeypatch.setattr(real_store, "closed_losses_by_tpe_day", lambda since: ("error", {}))
+    for _ in range(3):
+        rm.check_daily_loss_limit(_tpe("2026-12-03 18:30"))
+    assert len(calls) == 2                       # 用真實 claim_notice：失敗後釋放，第二次送出，之後去重

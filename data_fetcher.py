@@ -2507,19 +2507,40 @@ _typhoon_past = {"loaded": False, "dates": set()}
 _TYPHOON_PAST_KEEP = 60
 
 def _load_typhoon_past():
+    # ★ 2026-12-06 F-03（Codex 審查）：原本先標記 loaded、再用 get_meta（讀取失敗＝預設值）載入，資料庫一時讀不到
+    # 就整個程序都當成「沒有颱風休市歷史」。改為：讀取成功才標記 loaded／ok；失敗時記錄 ok=False、60 秒後再試。
+    # 既有呼叫端行為不變（讀不到時仍當成沒有颱風休市日）；需要確定答案的 market_closed_strict() 會據此拋出例外。
     if _typhoon_past["loaded"]:
         return
-    _typhoon_past["loaded"] = True
     try:
         from state_store import store
-        ds = set(store.get_meta("typhoon_closure_dates") or [])
-        last = store.get_meta("typhoon_closure")
+        _r = _typhoon_past.get("retry")
+        if _r and _r[0] is store and time.time() < _r[1]:
+            return                                     # 同一個資料庫連線物件剛失敗過：60 秒內不重打
+        rm_ = getattr(store, "read_meta", None)
+        if rm_ is not None:
+            st1, v1 = rm_("typhoon_closure_dates")
+            st2, last = rm_("typhoon_closure")
+            if "error" in (st1, st2):
+                raise RuntimeError("typhoon_closure 讀取失敗")
+        else:
+            v1, last = store.get_meta("typhoon_closure_dates"), store.get_meta("typhoon_closure")
+        ds = set(v1 or [])
         # 盤前依停班公告的暫定判定（source=dgpa）不算確認過的休市日，不放進歷史集合
-        if last and last.get("reason") == "typhoon" and last.get("date") and last.get("source") != "dgpa":
+        if isinstance(last, dict) and last.get("reason") == "typhoon" and last.get("date") and last.get("source") != "dgpa":
             ds.add(last["date"])
-        _typhoon_past["dates"] = ds
+        _typhoon_past["dates"] |= ds
+        _typhoon_past["loaded"] = True
+        _typhoon_past["ok"] = True
+        _typhoon_past.pop("retry", None)
     except Exception as e:
-        logger.debug(f"_load_typhoon_past: {e}")
+        _typhoon_past["ok"] = False
+        try:
+            from state_store import store as _st
+            _typhoon_past["retry"] = (_st, time.time() + 60)
+        except Exception:
+            pass
+        logger.warning(f"_load_typhoon_past: 颱風休市歷史讀取失敗（60 秒後再試）：{e}")
 
 def _remember_typhoon_closure(date_str):
     _load_typhoon_past()
@@ -2831,6 +2852,19 @@ def _closure_reason(now) -> Optional[str]:
 def _is_tw_market_holiday(now) -> bool:
     """今日是否休市（國定假日 or 颱風／天災臨時休市）。既有呼叫端行為不變。"""
     return _closure_reason(now) is not None
+
+
+def market_closed_strict(now) -> bool:
+    """★ 2026-12-06 F-03：與 _is_tw_market_holiday 相同的判斷，但「無法確定」時拋出例外，而不是當成開市。
+    無法確定＝官方休市表查不到且 config 沒有該年度清單、或颱風休市歷史讀取失敗。
+    給每日虧損熔斷的日期範圍使用（讀不到就停發新訊號），其他呼叫端維持原本「讀不到當成開市」的行為。"""
+    if now.weekday() < 5:
+        if _fetch_official_holiday_set() is None and TW_MARKET_HOLIDAYS.get(now.year) is None:
+            raise RuntimeError(f"{now.year} 年休市日清單無法取得（官方查詢失敗且無靜態清單）")
+        _load_typhoon_past()
+        if not _typhoon_past.get("loaded"):
+            raise RuntimeError("颱風休市歷史讀取失敗")
+    return bool(_is_tw_market_holiday(now))
 
 def _is_trading_session() -> bool:
     now = datetime.now(timezone(timedelta(hours=8)))

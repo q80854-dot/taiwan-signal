@@ -39,10 +39,14 @@ def _perf_basis():
 def _trading_days_between(d0, d1):
     """d0（不含）到 d1（含）之間的交易日數（交易日曆）。"""
     import freshness
+    from data_fetcher import _is_tw_market_holiday
+
+    def _hol(x):          # 休市查詢失敗時拋出（不像 freshness 預設那樣當成開市），由呼叫端標「交易日曆無法取得」
+        return bool(_is_tw_market_holiday(x))
     n = 0; d = d0
     while d < d1:
         d = d + timedelta(days=1)
-        if freshness.is_trading_day(d):
+        if freshness.is_trading_day(d, holiday=_hol):
             n += 1
     return n
 
@@ -1076,6 +1080,7 @@ def run_full_backtest_tw(tickers=None, min_score=65.0, progress_cb=None, use_mac
             "use_macro_overlay":use_macro_overlay,"use_fundamentals_filter":use_fundamentals_filter,
             "overall_win_rate":overall_win_rate,"n_trades_total":n_trades_total,
             "avg_sharpe":avg_sharpe,"avg_return_pct":avg_return_pct,
+            "avg_sharpe_basis":"defined_only","metrics_basis":_perf_basis(),   # F-09②：本筆結果的績效口徑（舊結果沒有這兩欄）
             "by_direction_aggregate":agg,
             "leaderboard":[{"ticker":r["ticker"],"win_rate":r["win_rate"],"sharpe":r["sharpe"],"undefined_metrics":_undefined_metrics_of(r),"sharpe_undefined_reason":_sharpe_reason_of(r),
                             "max_drawdown":r["max_drawdown"],"total_pnl_twd":r["total_pnl_twd"],
@@ -1270,7 +1275,15 @@ def portfolio_backtest_tw(tickers=None, min_score=None, max_positions=None,
         _book(t, [leg] if leg else [], dd["dates"][-1],
               res_override=None if any(l["stage"] != "eow" for l in open_pos[t]["pos"].legs) else "eow")
     # 4) 指標
-    metrics = calc_performance_metrics(equity, trades, dates=axis)   # F-09②：以實際日期年化
+    # F-09②：以實際日期年化；只算組合「可交易」的期間（Codex 12/06 第 2 輪 #5：暖身期不算進樣本交易日數）。
+    # 第一個可交易日＝任一檔累積滿 LOOKBACK 根的那天；以前一天（尚無部位、權益＝初始資金）作為基準點。
+    _first_trade_day = min((v["d"]["dates"][LOOKBACK] for v in data.values() if len(v["d"]["dates"]) > LOOKBACK), default=None)
+    _s = next((i for i, dday in enumerate(axis) if _first_trade_day is not None and dday >= _first_trade_day), None)
+    if _s is None:
+        metrics = calc_performance_metrics([], trades, dates=[])
+    else:
+        _b = max(_s - 1, 0)
+        metrics = calc_performance_metrics(equity[_b:], trades, dates=axis[_b:])
     wins = len([x for x in trades if x["pnl_twd"] > 0]); losses = len([x for x in trades if x["pnl_twd"] <= 0])
     def _dir(dd):
         ts = [x for x in trades if x["direction"] == dd]
@@ -1644,6 +1657,7 @@ def run_full_backtest_tw_partial(tickers=None, min_score=65.0, progress_cb=None)
             "method":"partial_exit_thirds_breakeven_trail",
             "overall_win_rate":overall_win_rate,"n_trades_total":n_trades_total,
             "avg_sharpe":avg_sharpe,"avg_return_pct":avg_return_pct,
+            "avg_sharpe_basis":"defined_only","metrics_basis":_perf_basis(),   # F-09②：本筆結果的績效口徑（舊結果沒有這兩欄）
             "pct_trades_full3_exit":pct_full3,
             "note":("每筆交易依訊號公告的「各1/3分批出場」計畫實際模擬：第一段碰TP1出清＋停損移保本，"
                     "第二段碰TP2出清＋停損移至TP1，第三段碰TP3出清或被移動後的停損打到。win_rate 定義"

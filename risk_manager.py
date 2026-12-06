@@ -225,22 +225,33 @@ def _load_daily() -> Dict:
         logger.error("_load_daily：資料庫讀取失敗，當日虧損狀態未知，將 fail-closed 擋新單")
         return {**dict(_daily_loss), "unavailable": True}
     if status == "ok" and d is not None:
+        # （值為 JSON null＝沒有內容，與 key 不存在同樣視為「尚無紀錄」；本系統沒有任何地方寫入 null）
         # ★ F-03（Codex 12/06 第 1 輪 #4）：內容格式不對（不是物件、缺日期、金額不是數字）＝這個來源不可信，
         # 標 unavailable（只影響 meta 這一份；check_daily_loss_limit 仍會獨立查 signals 表），不可讓例外中斷整個檢查。
         try:
+            # 只有 key 不存在（missing）才代表「沒有紀錄」；已存在的紀錄必須有有效日期與虧損金額
+            # （Codex 12/06 第 2 輪 #2：null、缺 loss_twd、history 型別錯誤都不可當成零虧損）
             if not isinstance(d, dict):
                 raise ValueError("不是物件")
             day = str(d.get("date") or "")
             datetime.strptime(day, "%Y-%m-%d")
-            loss = float(d.get("loss_twd") or 0)
+            if "loss_twd" not in d or isinstance(d.get("loss_twd"), bool):
+                raise ValueError("缺 loss_twd")
+            loss = float(d["loss_twd"])
             cnt = int(d.get("signal_count") or 0)
             if not math.isfinite(loss) or loss < 0:
                 raise ValueError(f"loss_twd={loss}")
-            hist = d.get("history") if isinstance(d.get("history"), dict) else {}
+            hist = d.get("history", {})
+            if hist is None:
+                hist = {}
+            if not isinstance(hist, dict):
+                raise ValueError("history 不是物件")
             clean = {}
             for k, v in hist.items():
                 datetime.strptime(str(k), "%Y-%m-%d")
-                fv = float(v or 0)
+                if v is None or isinstance(v, bool):
+                    raise ValueError(f"history[{k}]={v}")
+                fv = float(v)
                 if not math.isfinite(fv) or fv < 0:
                     raise ValueError(f"history[{k}]={v}")
                 clean[str(k)] = fv
@@ -336,8 +347,8 @@ def _tpe_naive(now=None) -> datetime:
 def _strict_holiday(d: datetime) -> bool:
     # 與 freshness._is_holiday 相同的休市判斷，但讀取失敗時「拋出例外」而不是當成開市
     # （Codex 12/06 第 1 輪 #1：日曆讀不到時當成開市，會把延續範圍縮短而誤放行）
-    from data_fetcher import _is_tw_market_holiday
-    return bool(_is_tw_market_holiday(d))
+    from data_fetcher import market_closed_strict
+    return market_closed_strict(d)
 
 
 def _is_trading(d: datetime) -> bool:
@@ -420,11 +431,15 @@ def _notify_unavailable_once(day: str, detail: str):
         if _unavail_notice["day"] == day:
             return False
         _unavail_notice["day"] = day
+    key = f"alert:risk_daily_loss_unavailable:{day}"
+    claimed = False
     try:
         from state_store import store
         claim = getattr(store, "claim_notice", None)
-        if claim is not None and not claim(f"alert:risk_daily_loss_unavailable:{day}", 86400):
-            return False
+        if claim is not None:
+            if not claim(key, 86400):
+                return False
+            claimed = True
     except Exception:
         pass
     ok = False
@@ -436,10 +451,18 @@ def _notify_unavailable_once(day: str, detail: str):
     except Exception as e:
         logger.warning(f"每日虧損熔斷讀取失敗通知送出失敗：{e}")
     if not ok:
-        # 所有管道都沒送出：放掉本機的「今天已通知」，下次檢查再試（Codex 12/06 第 1 輪 #6）
+        # 所有管道都沒送出：放掉本機的「今天已通知」與資料庫的去重預約，下次檢查再試（Codex 12/06 第 1、2 輪 #6／#3）
         with _unavail_lock:
             if _unavail_notice["day"] == day:
                 _unavail_notice["day"] = None
+        if claimed:
+            try:
+                from state_store import store
+                rel = getattr(store, "release_notice", None)
+                if rel is not None:
+                    rel(key)
+            except Exception as e:
+                logger.warning(f"釋放每日虧損熔斷通知去重紀錄失敗：{e}")
     return ok
 
 
