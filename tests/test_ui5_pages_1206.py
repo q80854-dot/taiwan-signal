@@ -278,7 +278,7 @@ def test_frontend_wiring_strings():
     assert "serOld=!!(ser&&ser.date&&ser.date!==x7Today())" in HTML
     assert "rep&&rep.dates_load_failed?'日期清單這次讀不到'" in HTML
     assert "if(ifs&&!(ifs.dates||[]).length)_x6.t['/api/market/inst-flow-sectors?days=5']=0;" in HTML                       # 沿用的舊分時不畫成今日
-    assert "then(j=>(!r.ok&&j&&!j.error)?Object.assign({},j,{error:'http_'+r.status}):j)" in HTML   # 代理回空的 5xx 不說成「尚未產生」
+    assert "then(j=>(j&&typeof j==='object')?((!r.ok&&!j.error)?Object.assign({},j,{error:'http_'+r.status}):j):{error:'bad_response_'+r.status})" in HTML   # 代理回空的 5xx 不說成「尚未產生」
     assert "onclick=\"b7Run('${jsA(String(r.ticker).split('.')[0])}')" in HTML
     assert "ser&&!serOld&&ser.prev" in HTML and "pv&&pts.length>=5?' · 虛線為昨收" in HTML
 
@@ -366,7 +366,9 @@ const { chromium } = require('playwright');
                     { ticker: '8888.TW', n_trades: 0, win_rate: 0, return_pct: 0, sharpe: 0, max_drawdown: 0, grade: '差' },
                     { ticker: '7777.TW', n_trades: 0, n_wins: 0, n_losses: 0, win_rate: 0, return_pct: 0, sharpe: 0, max_drawdown: -0.0, grade: '差', undefined_metrics: ['sharpe'] },
                     { ticker: '6666.TW', n_trades: 3, win_rate: 0, return_pct: 0, sharpe: 0.5, max_drawdown: -1, grade: '差' },
-                    { ticker: '5555.TW', n_trades: 2, win_rate: 50, return_pct: 1, sharpe: 0.5, max_drawdown: -1, grade: '中' }] } };
+                    { ticker: '5555.TW', n_trades: 2, win_rate: 50, return_pct: 1, sharpe: 0.5, max_drawdown: -1, grade: '中' },
+                    { ticker: '4444.TW', n_trades: 3, win_rate: 0, return_pct: -2, sharpe: -0.5, max_drawdown: -2, grade: '差' }],
+      details: [{ ticker: '4444.TW', n_trades: 3, n_wins: 0, n_losses: 3 }] } };
     _x7.port = { result: { n_tickers: 1, n_days: 2, n_trades: 0, n_wins: 0, n_losses: 0, max_positions: 5, return_pct: 0, max_drawdown: 0, sharpe: 0, win_rate: 0, max_concurrent: 0, avg_concurrent: 0, max_portfolio_risk_pct: 15, by_direction: { buy: { n_trades: 0, n_wins: 0, n_losses: 0, win_rate: 0 }, sell: { n_trades: 2, n_wins: 1, n_losses: 1, win_rate: 50 } }, metrics_valid: false, undefined_metrics: ['sharpe', 'max_drawdown', 'calmar', 'annual_return'], completed_at: '2026-12-06T00:00:00Z' } };
     b7Draw(); const bb = document.getElementById('b7-body');
     const port = [...bb.querySelectorAll('section')].find(s => (s.querySelector('h2') || {}).textContent === '組合級回測（單一共享帳戶）');
@@ -379,6 +381,7 @@ const { chromium } = require('playwright');
     o.fullStats = [...full.querySelectorAll('.o-stat')].slice(0, 4).map(x => x.textContent);
     o.fullTxt = full.textContent;
     o.lbOldZero = [...[...full.querySelectorAll('tbody tr')].find(t => t.textContent.includes('6666')).querySelectorAll('td')].map(x => x.textContent);
+    o.lbOldDet = [...[...full.querySelectorAll('tbody tr')].find(t => t.textContent.includes('4444')).querySelectorAll('td')].map(x => x.textContent);
     o.lbOldHalf = [...[...full.querySelectorAll('tbody tr')].find(t => t.textContent.includes('5555')).querySelectorAll('td')].map(x => x.textContent);
     _x7.full.result = Object.assign({}, _x7.full.result, { n_decided_total: undefined, n_trades_total: 5, overall_win_rate: 0, avg_sharpe: null, avg_sharpe_basis: 'defined_only' });
     _x7.full.result.leaderboard = _x7.full.result.leaderboard.filter(x => x.n_wins == null);
@@ -435,6 +438,7 @@ def test_pages_behaviour_in_browser(server):
     assert "以 0 計入平均" in o["fullTxt"]                                  # 舊版結果（沒有 metrics_basis）註明舊口徑
     assert o["lbOld"][2] == "—" and o["lbOld"][4] == "—" and o["lbOld"][5] == "—", o["lbOld"]   # 舊存檔沒有 undefined_metrics
     assert "— / 50.0%" in o["portAll"]
+    assert o["lbOldDet"][2] == "0.0%", o["lbOldDet"]                                  # details 有勝負筆數：真的 0% 照實顯示
     assert o["lbOldZero"][2] == "—" and o["lbOldHalf"][2] == "50.0%", (o["lbOldZero"], o["lbOldHalf"])   # 舊存檔勝率 0 無法分辨 → 「—」
     assert o["fullStats2"][0].endswith("—") and o["fullStats2"][2].endswith("—"), o["fullStats2"]       # 舊結果整體勝率 0、平均夏普 null → 「—」
     assert o["lbNew0"][4] == "—" and o["lbNew0"][5] == "—", o["lbNew0"]                      # 零交易：回撤也顯示「—」
@@ -467,3 +471,7 @@ def test_inst_rank_unknown_source_not_labelled_t86(monkeypatch):
     monkeypatch.setattr(stock_universe, "build_live_universe", lambda: [{"code": "2330", "close": 1000}])
     out = A._inst_rank_compute(flow)
     assert out["source_kind"] is None and "T86" not in out["source"] and out["source"].startswith("—")
+    # 最近一次抓取狀態是另一份 T86 資料：仍不得冠到這一份上
+    monkeypatch.setattr(data_fetcher, "inst_status", lambda: {"date": "20261204", "source": "twse_t86"})
+    out = A._inst_rank_compute(flow)
+    assert out["source_kind"] is None and out["date"] is None and out["_meta_ok"] is False

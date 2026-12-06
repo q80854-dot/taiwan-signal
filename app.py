@@ -2443,14 +2443,12 @@ def api_market_inst_rank():
 
 
 def _inst_rank_compute(flow):
-    from data_fetcher import inst_status
     import data_fetcher as _dfm
     from stock_universe import build_live_universe
     f_date, f_src = (_dfm.inst_flow_meta(flow) if hasattr(_dfm, "inst_flow_meta") else (None, None))
     meta_ok = f_date is not None
-    if not meta_ok:         # 對不上這一份（快取剛換新、或測試替換抓取函式）才退回最近一次抓取狀態，且結果不快取
-        meta = inst_status() or {}
-        f_date, f_src = meta.get("date"), meta.get("source")
+    # 對不上這一份（快取剛換新、或測試替換抓取函式）：日期與來源都標「—」、結果不快取。
+    # 不用 inst_status()：那是最近一次抓取的狀態，可能是另一份資料（UI5 合併審查第 2 輪 12/06）。
     px = {s.get("code"): s for s in build_live_universe()}
     rows = []
     for code, v in flow.items():
