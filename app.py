@@ -1645,6 +1645,8 @@ def _radar_compute(kind, rev, val):
                  "valuation_dates": _valuation_dates(val), "valuation_missing_markets": _valuation_missing_markets(val)}
         # 上市或上櫃其中一個市場整批沒有估值（例如冷啟動時證交所抓不到）也算缺漏：估值條件顯示「—」，
         # 不把只剩一個市場的名單當成完整結果（UI5 合併審查 12/06，Claude 複審）
+        if kind == "value":    # 低估值榜要同一檔同時有本益比和殖利率才能判斷（UI5 第 3 輪審查）
+            _resp["valuation_missing_markets"] = _valuation_missing_markets(val, need=("pe", "yield_pct"))
         _resp["valuation_missing"] = bool(_resp["valuation_missing_markets"])
         if not rows:   # 12/06 fetch5：空結果標示原因（月營收讀不到時上層已回 503，這裡只剩估值缺漏或真的沒有符合）
             _resp["empty"] = True
@@ -1653,10 +1655,19 @@ def _radar_compute(kind, rev, val):
     except Exception as e:
         logger.error(f"api_fundamentals_radar: {e}"); return {"error": "基本面資料暫時無法取得", "load_failed": True}, 500
 
-def _valuation_missing_markets(val):
-    """估值表裡整批沒有資料的市場（TSE／OTC）。本益比、殖利率、淨值比全空的列不算有資料（UI5 第 2 輪審查 12/06）。"""
+def _valuation_missing_markets(val, need=None):
+    """估值表裡整批沒有資料的市場（TSE／OTC）。本益比、殖利率、淨值比都沒有有效值的列不算有資料（UI5 第 2 輪審查 12/06）。
+    need：這個榜必須「同一列」同時具備的欄位（低估值榜要本益比和殖利率），沒給就是任一欄有效即可（UI5 第 3 輪審查）。"""
+    def _ok(v, f):
+        x = (v or {}).get(f)
+        try:
+            x = float(x) if x not in (None, "", "-") else None
+        except Exception:
+            return False
+        # 本益比、淨值比 0 或空＝無資料（與列資料的判斷一致）；殖利率 0＝未配息，是有效值
+        return x is not None and (x >= 0 if f == "yield_pct" else x > 0)
     have = {(v or {}).get("source") for v in (val or {}).values()
-            if any((v or {}).get(f) is not None for f in ("pe", "yield_pct", "pb"))}
+            if (all(_ok(v, f) for f in need) if need else any(_ok(v, f) for f in ("pe", "yield_pct", "pb")))}
     return [mk for mk, srcs in (("TSE", ("twse_web", "twse_openapi")), ("OTC", ("tpex_openapi",)))
             if not have.intersection(srcs)]
 
@@ -2518,8 +2529,10 @@ def _inst_rank_compute(flow, info=None):
             "total_buy": top("total", True), "total_sell": top("total", False),
             "source": src + "（僅上市，單位：張）", "source_kind": f_src,
             "stale": bool(info.get("stale")),
-            # 這份資料有任何一檔沒有自營商明細（全部或部分缺），自營商空榜改說明缺漏（UI5 第 2 輪審查 12/06）
+            # 這份資料有任何一檔沒有自營商明細（全部或部分缺），自營商空榜改說明缺漏（UI5 第 2 輪審查 12/06）；
+            # 缺的是哪幾檔（代號→產業），前端套用產業／自選股篩選後據此判斷缺的股票在不在範圍內（第 3 輪）
             "dealer_missing": any(r["dealer"] is None for r in rows),
+            "dealer_missing_codes": {r["code"]: r["sector"] for r in rows if r["dealer"] is None},
             "_meta_ok": meta_ok}
 
 

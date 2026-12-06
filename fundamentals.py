@@ -895,6 +895,16 @@ def fetch_valuation_map_status():
     return e["data"], list(e.get("failed") or [])
 
 
+def _valuation_has_values(rows) -> bool:
+    """這批估值裡至少一檔有有效的本益比、淨值比（>0）或殖利率（含 0＝未配息）。"""
+    for v in (rows or {}).values():
+        v = v or {}
+        if any(isinstance(v.get(f), (int, float)) and v.get(f) > 0 for f in ("pe", "pb")) or \
+                isinstance(v.get("yield_pct"), (int, float)):
+            return True
+    return False
+
+
 def _valuation_entry() -> Dict:
     ttl = _TTL_OVERRIDE.get("valuation_map", _CACHE_TTL_SEC)
     e = _cache.get("valuation_map")
@@ -903,11 +913,13 @@ def _valuation_entry() -> Dict:
     # ★ 2026-12-03 DATA-1203-SCANFRESH (b)（使用者核准）：上市先用網站版當天資料，沒有才用 OpenAPI；
     # 快取 1 小時。單一市場失敗時，那個市場沿用上次的值（本益比一天內變動小），2 分鐘後重試，不再把缺一邊的表快取 12 小時。
     old = (e or {}).get("data") or {}
-    tw = _fetch_twse_valuation_web() or _fetch_twse_valuation()
+    tw = _fetch_twse_valuation_web()
+    if not _valuation_has_values(tw):      # 網站版整批沒有任何有效估值（例如只有代號與日期）也改用 OpenAPI（UI5 第 3 輪審查）
+        tw = _fetch_twse_valuation()
     tp = _fetch_tpex_valuation()
     merged, failed = {}, []
     for rows, srcs, name in ((tw, ("twse_web", "twse_openapi"), "上市"), (tp, ("tpex_openapi",), "上櫃")):
-        if rows:
+        if _valuation_has_values(rows):     # 整批全空＝這個市場失敗：沿用上次的值、2 分鐘後重試，不快取 1 小時
             merged.update(rows)
         else:
             failed.append(name)

@@ -348,6 +348,27 @@ const { chromium } = require('playwright');
     _x6.k6.ir.source_kind = 'twse_t86'; k6Draw(); o.k6tw = document.getElementById('k6-src').textContent;
     _x6.k6.ir.source_kind = null; k6Draw(); o.k6unk = document.getElementById('k6-src').textContent;
     _x6.k6.ir.source_kind = 'db'; _x6.k6.ir.stale = true; k6Draw(); o.k6db = document.getElementById('k6-src').textContent; _x6.k6.ir.stale = false;
+    // UI5 第 3 輪：自營商空榜——缺明細的股票在篩選範圍內才說「缺漏」；選上櫃時先說「只有上市資料」
+    const _ir0 = _x6.k6.ir;
+    _x6.k6.ir = { date: '20261204', source_kind: 'twse_t86', dealer_buy: [], dealer_sell: [], dealer_missing: true, dealer_missing_codes: { '2454': '半導體業' } };
+    _x6.k = 'ds'; _x6.kmk = 'ALL'; _x6.ksec = ''; _x6.kmine = false; k6Draw(); o.dmAll = document.getElementById('k6-body').textContent;
+    _x6.ksec = '水泥工業'; k6Draw(); o.dmOtherSec = document.getElementById('k6-body').textContent;
+    _x6.ksec = '半導體業'; k6Draw(); o.dmSameSec = document.getElementById('k6-body').textContent; _x6.ksec = '';
+    _x6.kmine = true; _x6.k6.wl = ['2330']; k6Draw(); o.dmMineOut = document.getElementById('k6-body').textContent;
+    _x6.k6.wl = ['2454']; k6Draw(); o.dmMineIn = document.getElementById('k6-body').textContent; _x6.kmine = false; _x6.k6.wl = [];
+    _x6.kmk = 'OTC'; k6Draw(); o.dmOtc = document.getElementById('k6-body').textContent; _x6.kmk = 'ALL';
+    _x6.k6.ir = _ir0; _x6.k = 'db';
+    // 舊版雷達：快速切換頁籤時，較晚回來的舊請求不得改寫說明與表格
+    if (document.getElementById('radar-tbody') && document.getElementById('radar-desc')) {
+      const of2 = window.fetch; const pend = {};
+      window.fetch = (u, opt) => { const m = String(u).match(/kind=(\w+)/); if (m && String(u).includes('fundamentals_radar')) return new Promise(res => { pend[m[1]] = res; }); return of2(u, opt); };
+      const pv = fetchRadar('value'); const pg = fetchRadar('growth');
+      const mk = (body) => ({ json: async () => body });
+      pend.growth(mk({ kind: 'growth', rows: [], empty: true, empty_reason: 'no_match' })); await pg;
+      pend.value(mk({ kind: 'value', rows: [{ code: '6488', name: '環球晶', sector: '半導體業', revenue_yi: 10, yoy: 5, mom: 1, cum_yoy: 3, pe: 10, yield: 5, score: 70 }], valuation_missing: true, valuation_missing_markets: ['TSE'] })); await pv;
+      o.raceDesc = document.getElementById('radar-desc').textContent; o.raceBody = document.getElementById('radar-tbody').textContent;
+      window.fetch = of2; o.raceRan = true;
+    }
     // 排行榜：法人資料讀取失敗且沒有舊資料 → 不說成「沒有符合條件」
     _x6.fl['/api/market/inst-rank'] = { at: Date.now(), cachedAt: null }; _x6.k6.ir = null; k6Draw(); o.k6fail = document.getElementById('k6-body').innerHTML;
     delete _x6.fl['/api/market/inst-rank'];
@@ -430,6 +451,13 @@ def test_pages_behaviour_in_browser(server):
     assert "12/04 法人資料尚未入庫" in o["ifsLate"] and "12/02 為 FinMind 轉載備援" in o["ifsLate"]
     assert "自營商（張）" in o["k6"] and "+15" in o["k6"] and "自營商＝三大法人合計−外資−投信" in o["k6"] and "12/04" in o["k6"]
     assert "排行資料讀取失敗" in o["k6fail"] and "<b>沒有符合條件的股票</b>" not in o["k6fail"]
+    assert "自營商排行暫時沒有資料" in o["dmAll"]                                       # 全市場：缺明細
+    assert "自營商排行暫時沒有資料" not in o["dmOtherSec"] and "沒有符合條件" in o["dmOtherSec"]   # 缺的股票不在這個產業
+    assert "自營商排行暫時沒有資料" in o["dmSameSec"]
+    assert "自營商排行暫時沒有資料" not in o["dmMineOut"] and "自營商排行暫時沒有資料" in o["dmMineIn"]
+    assert "只有上市資料" in o["dmOtc"] and "自營商排行暫時沒有資料" not in o["dmOtc"]      # 上櫃說明優先
+    assert o.get("raceRan") and "單月年增 ≥ 20%" in o["raceDesc"] and "上市估值暫時讀不到" not in o["raceDesc"], o.get("raceDesc")
+    assert "環球晶" not in o["raceBody"]                                                 # 舊請求不蓋掉目前頁籤的表格
     assert "基本面資料讀取失敗" in o["f7"] and "<b>沒有符合條件的股票</b>" not in o["f7"]
     assert "0 檔" not in o["f7pr"] and "— 檔" in o["f7pr"]                         # 讀取失敗不顯示「0 檔」
     assert "淨值比" in o["f7ok"] and "5.20" in o["f7ok"] and "上市 12/04・上櫃 —" in o["f7ok"]
@@ -578,7 +606,7 @@ def test_radar_value_rows_all_blank_count_as_missing_and_empty_reason(monkeypatc
     j = c.get("/api/fundamentals_radar?kind=value").get_json()
     assert j["valuation_missing_markets"] == ["TSE"] and j["valuation_missing"] is True
     assert j["empty"] is True and j["empty_reason"] == "no_valuation_data"   # 只剩一個市場有估值：不說成「沒有符合」
-    val["1101"]["pe"] = 40.0                                                   # 上市有估值、真的沒有符合
+    val["1101"].update(pe=40.0, yield_pct=1.0)                                 # 上市有估值、真的沒有符合
     _reset_ui5_caches()
     j = c.get("/api/fundamentals_radar?kind=value&_=2").get_json()
     assert j["valuation_missing"] is False and j["empty_reason"] == "no_match"
@@ -587,9 +615,72 @@ def test_radar_value_rows_all_blank_count_as_missing_and_empty_reason(monkeypatc
 def test_round2_frontend_wiring():
     js = open(os.path.join(ROOT, "templates", "dashboard", "34-radar-market.js"), encoding="utf-8").read()
     i_otc = js.index("instOnly&&_x6.kmk==='OTC'?v5Empty(")
-    i_dm = js.index("kd.dealer_missing?v5Empty(")
+    i_dm = js.index("kd.dealer_missing&&x6DealerGapInView(kd)?v5Empty(")
     assert i_otc < i_dm                                                        # 上櫃說明優先於自營商缺漏說明
     assert "部分或全部股票沒有自營商明細" in js and "_x7.fvmk=" in js
     m = open(os.path.join(ROOT, "templates", "dashboard", "38-misc-fundamentals.js"), encoding="utf-8").read()
     assert "d.empty_reason==='no_valuation_data'" in m
     assert "部分或全部股票沒有自營商明細" in HTML and "d.empty_reason==='no_valuation_data'" in HTML
+
+
+# ── UI5 第 3 輪審查（12/06 Codex）──
+def test_inst_fm_foreign_dealer_only_counts_as_dealer(monkeypatch):
+    import data_fetcher, finmind_data, stock_universe
+    monkeypatch.setattr(stock_universe, "_get_raw_universe", lambda: {"stocks": [{"code": "2330", "name": "台積電", "market": "TSE"}]})
+    rows = [{"stock_id": "2330", "date": "2026-12-04", "name": "Foreign_Investor", "buy": 1000, "sell": 0},
+            {"stock_id": "2330", "date": "2026-12-04", "name": "Investment_Trust", "buy": 2000, "sell": 0},
+            {"stock_id": "2330", "date": "2026-12-04", "name": "Foreign_Dealer_Self", "buy": 4000, "sell": 0}]
+    monkeypatch.setattr(finmind_data, "fm_get", lambda *a, **k: {"ok": True, "rows": rows})
+    res, st = data_fetcher._inst_fm("20261204")
+    assert st == "ok" and res["2330"]["dealer_net"] == 4 and res["2330"]["total_net"] == 7
+    rows[2] = {"stock_id": "2330", "date": "2026-12-04", "name": "Dealer_self", "buy": 500, "sell": 500}   # 有明細、淨額 0
+    res, _ = data_fetcher._inst_fm("20261204")
+    assert res["2330"]["dealer_net"] == 0
+
+
+def test_inst_rank_dealer_missing_codes_with_sector(monkeypatch):
+    import stock_universe
+    flow = {"2330": {"name": "台積電", "foreign_net": 1, "trust_net": 1, "total_net": 3, "dealer_net": 1},
+            "1101": {"name": "台泥", "foreign_net": 1, "trust_net": 1, "total_net": 2}}
+    monkeypatch.setattr(stock_universe, "build_live_universe", lambda: [
+        {"code": "2330", "close": 1000, "sector": "半導體業"}, {"code": "1101", "close": 40, "sector": "水泥工業"}])
+    out = A._inst_rank_compute(flow, {"date": "20261204", "source": "twse_t86"})
+    assert out["dealer_missing"] is True and out["dealer_missing_codes"] == {"1101": "水泥工業"}
+
+
+def test_valuation_missing_markets_validity_and_need():
+    val = {"1": {"pb": 0.0, "pe": None, "yield_pct": None, "source": "twse_openapi"},     # PB=0 不算有效
+           "2": {"pe": 30.0, "yield_pct": 1.0, "pb": 2.0, "source": "tpex_openapi"}}
+    assert A._valuation_missing_markets(val) == ["TSE"]
+    val["1"] = {"pb": 2.0, "pe": None, "yield_pct": None, "source": "twse_web"}          # 只有 PB
+    assert A._valuation_missing_markets(val) == []
+    assert A._valuation_missing_markets(val, need=("pe", "yield_pct")) == ["TSE"]          # 低估值榜要同一檔有 PE 和殖利率
+    val["1"] = {"pb": None, "pe": 12.0, "yield_pct": 0.0, "source": "twse_web"}          # 殖利率 0＝未配息，有效
+    assert A._valuation_missing_markets(val, need=("pe", "yield_pct")) == []
+
+
+def test_radar_value_pb_only_market_reports_no_valuation_data(monkeypatch):
+    import fundamentals as fd
+    _reset_ui5_caches()
+    rev = {"1101": {"name": "x", "sector_name": "水泥", "period": "11411", "yoy_pct": 30, "cum_yoy_pct": 20,
+                    "mom_pct": 2, "revenue": 500000, "revenue_ly": 300000}}
+    val = {"1101": {"pe": None, "yield_pct": None, "pb": 2.0, "source": "twse_web", "date": "2026-12-04"},
+           "6488": {"pe": 30.0, "yield_pct": 1.0, "pb": 2.0, "source": "tpex_openapi", "date": "2026-12-04"}}
+    monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: rev)
+    monkeypatch.setattr(fd, "fetch_valuation_map", lambda: val)
+    from state_store import store as _st
+    monkeypatch.setattr(_st, "get_recent_signals", lambda limit=60, days_back=7: [])
+    j = A.app.test_client().get("/api/fundamentals_radar?kind=value").get_json()
+    assert j["valuation_missing_markets"] == ["TSE"] and j["empty_reason"] == "no_valuation_data"
+
+
+def test_valuation_fetch_all_blank_web_falls_back_and_marks_failed(monkeypatch):
+    import fundamentals as fd
+    fd._cache.pop("valuation_map", None)
+    monkeypatch.setattr(fd, "_fetch_twse_valuation_web", lambda: {"1101": {"pe": None, "yield_pct": None, "pb": None, "source": "twse_web"}})
+    called = []
+    monkeypatch.setattr(fd, "_fetch_twse_valuation", lambda: called.append(1) or {})
+    monkeypatch.setattr(fd, "_fetch_tpex_valuation", lambda: {"6488": {"pe": 30.0, "yield_pct": 1.0, "pb": 2.0, "source": "tpex_openapi"}})
+    data, failed = fd.fetch_valuation_map_status()
+    assert called == [1] and failed == ["上市"] and "1101" not in data                     # 全空批次改走 OpenAPI，仍空就算失敗（短 TTL 重試）
+    fd._cache.pop("valuation_map", None)
