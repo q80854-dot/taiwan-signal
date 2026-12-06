@@ -2884,3 +2884,62 @@ def test_r15_delayed_next_day_jobs_use_original_session_and_never_decide(monkeyp
         assert all(j[1]["args"][0] == "2026-12-07" for j in jobs)
         if rv[0] == "ok":
             assert flushed == ["2026-12-07", "2026-12-07"]
+
+
+def test_r16_session_error_does_not_reuse_stale_fallback_target(monkeypatch):
+    """第 16 輪 MEDIUM：市場時段查詢失敗（沒呼叫定案入口）時，不可沿用同一執行緒上一輪記下的場次；
+    上一輪場次已有完成標記也不能讓本場次的時窗內複查被略過。"""
+    import data_fetcher
+    from scanner import scanner as eng
+    tgt, jobs, al = _job_env(monkeypatch, {"ok": True})
+    eng._tl_target.last_fallback = "2026-12-04"                 # 同執行緒上一輪留下的場次
+    store.set_meta("consensus_done:2026-12-04", {"at": "x"})
+    def _boom(*a, **k):
+        raise RuntimeError("market session down")
+    monkeypatch.setattr(data_fetcher, "get_market_session", _boom)
+    try:
+        sj.job_consensus_fallback()
+    finally:
+        store.delete_meta("consensus_done:2026-12-04")
+        eng._tl_target.last_fallback = None
+    assert len(jobs) == 1 and jobs[0][1]["id"] == "consensus_fallback_recheck"
+    assert store.get_meta(f"consensus_recheck:{tgt}")["n"] == 1
+
+
+def test_r16_legacy_boot_catchup_flushes_pending_without_done_mark(monkeypatch):
+    """第 16 輪 MEDIUM：legacy（綜合定案關閉）沒有完成標記；重啟後開機補做仍要重送待通知、送不出去交給專用補送。"""
+    import config, data_fetcher
+    from scanner import scanner as eng
+    monkeypatch.setitem(config.SESSION_CONSENSUS, "enabled", False)
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda *a, **k: {"session": "open"})
+    monkeypatch.setattr(eng, "target_session", lambda now=None: "2026-12-07")
+    monkeypatch.setattr(store, "get_meta", lambda k, d=None: d)
+    monkeypatch.setattr(store, "read_meta", lambda k: ("missing", None))
+    seen, jobs = [], []
+    monkeypatch.setattr(eng, "_flush_pending_notices", lambda s: seen.append(s) or True)
+    monkeypatch.setattr(sj, "_final_catchup_action", lambda *a: None)
+    monkeypatch.setattr(sj.scheduler, "add_job", lambda *a, **k: jobs.append((a[0], k.get("args"))))
+    monkeypatch.setattr(sj.scheduler, "get_job", lambda j: None)
+    monkeypatch.setattr(sj, "_alert_once", lambda *a, **k: True)
+    _r11_clock(monkeypatch, 9, 40, 0)
+    sj.job_final_boot_catchup()
+    assert seen == ["2026-12-07"] and jobs == [(sj.job_notice_retry, ["2026-12-07", 1])]
+    # 啟用時完成標記不存在：開機補做不送（由定案流程負責）
+    monkeypatch.setitem(config.SESSION_CONSENSUS, "enabled", True)
+    seen.clear(); jobs.clear()
+    sj.job_final_boot_catchup()
+    assert seen == [] and jobs == []
+
+
+def test_r16_legacy_exhausted_alert_does_not_claim_consensus_done(monkeypatch):
+    """第 16 輪 LOW：legacy 補送用完次數時，告警不能說「08:20 定案已完成」。"""
+    import config
+    from scanner import scanner as eng
+    monkeypatch.setitem(config.SESSION_CONSENSUS, "enabled", False)
+    monkeypatch.setattr(store, "read_meta", lambda k: ("missing", None))
+    monkeypatch.setattr(eng, "_flush_pending_notices", lambda t: True)
+    monkeypatch.setattr(sj.scheduler, "add_job", lambda *a, **k: None)
+    msgs = []
+    monkeypatch.setattr(sj, "_alert_once", lambda key, msg, *a, **k: msgs.append(msg) or True)
+    sj.job_notice_retry("2026-12-07", sj._NOTICE_POST_RETRIES)
+    assert len(msgs) == 1 and "定案已完成" not in msgs[0] and "綜合定案未啟用" in msgs[0]

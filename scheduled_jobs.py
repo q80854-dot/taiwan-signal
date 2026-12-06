@@ -1219,6 +1219,8 @@ def job_notice_retry(target: str, attempt: int = 1):
     _msg = (f"⚠️ {target} 的 08:20 定案「訊號未送達」通知補送 {attempt} 次，最後一次讀不到定案完成狀態（資料庫故障），"
             "無法確認是否已送達；請到網站「站主 → 投遞紀錄」確認各檔送達狀態") if read_err else \
            (f"⚠️ {target} 的 08:20 定案已完成，但有幾則「訊號未送達」通知重送 {attempt} 次仍送不出去；"
+            "請到網站「站主 → 投遞紀錄」確認各檔送達狀態") if _consensus_enabled() else \
+           (f"⚠️ {target} 有幾則「訊號未送達」通知重送 {attempt} 次仍送不出去（綜合定案未啟用）；"
             "請到網站「站主 → 投遞紀錄」確認各檔送達狀態")
     _alert_once(f"consensus_notice_pending:{target}", _msg, "warning", ttl_sec=12 * 3600, private=True,
                 release_on_fail=True)
@@ -1330,7 +1332,9 @@ def job_consensus_fallback(recheck: int = 0):
             return
         from state_store import store
         # 用備援這一輪實際固定的進場日：跑到一半跨過中午時 target_session() 已換成下一個交易日（第 15 輪 MEDIUM）
-        target = (scanner.last_fallback_target() if hasattr(scanner, "last_fallback_target") else None) or scanner.target_session()
+        # 只有這一輪真的呼叫了定案入口才用它記下的場次；市場時段查詢失敗（沒呼叫）時同一執行緒可能留著上一輪的場次（第 16 輪 MEDIUM）
+        target = ((scanner.last_fallback_target() if _sess is not None and hasattr(scanner, "last_fallback_target") else None)
+                  or scanner.target_session())
         if r.get("reason") != "notice_pending" and store.get_meta(f"consensus_done:{target}"):
             return
         if r.get("reason") == "notice_pending":
@@ -1406,7 +1410,7 @@ def job_final_boot_catchup():
                     _rs, _dv = store.read_meta(f"consensus_done:{_s}")
                     if _rs == "error":
                         _schedule_notice_retry(_s, 1)
-                    elif _dv and scanner._flush_pending_notices(_s):
+                    elif (_dv or not _consensus_enabled()) and scanner._flush_pending_notices(_s):   # legacy 沒有完成標記（第 16 輪 MEDIUM）
                         _schedule_notice_retry(_s, 1)
                 except Exception as e:
                     logger.warning(f"job_final_boot_catchup: {_s} 重送待通知失敗: {e}")
