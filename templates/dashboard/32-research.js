@@ -101,7 +101,7 @@ function klAgg(o,tf){
   }
   return r;
 }
-function klSma(a,k){const out=[];for(let i=0;i<a.length;i++){if(i<k-1){out.push(null);continue;}let s=0,ok=true;for(let j=i-k+1;j<=i;j++){if(a[j]==null||!isFinite(a[j])){ok=false;break;}s+=+a[j];}out.push(ok?s/k:null);}return out;}   /* 視窗內有缺值就留空 */
+function klSma(a,k){const out=[];let s=0,bad=0;const ok=v=>v!=null&&isFinite(v);for(let i=0;i<a.length;i++){if(ok(a[i]))s+=+a[i];else bad++;if(i>=k){if(ok(a[i-k]))s-=+a[i-k];else bad--;}out.push(i<k-1||bad?null:s/k);}return out;}   /* 與原本相同的滑動加總順序；視窗內有缺值就留空（Codex 第 9、10 輪） */
 function klEma(a,k){const out=[],m=2/(k+1);let e=null;for(let i=0;i<a.length;i++){e=e==null?a[i]:(a[i]-e)*m+e;out.push(e);}return out;}
 function klRsi(c,p=14){
   const out=c.map(()=>null);if(c.length<p+2)return out;
@@ -243,7 +243,7 @@ function klDraw(){
     c.fillRect(x-bw/2,y1,bw,Math.max(1,y2-y1));
     const vh=(o.volumes[i]||0)/(vmax||1)*volH;c.globalAlpha=.55;c.fillRect(x-bw/2,vBase-vh,bw,vh);c.globalAlpha=1;
   }
-  const line=(arr,col,fy,w)=>{c.strokeStyle=col;c.lineWidth=w||1.3;c.beginPath();let on=false;for(let i=st;i<K.n;i++){if(arr[i]==null)continue;const x=X(i),y=fy(arr[i]);on?c.lineTo(x,y):c.moveTo(x,y);on=true;}c.stroke();};
+  const line=(arr,col,fy,w)=>{c.strokeStyle=col;c.lineWidth=w||1.3;c.beginPath();let on=false;for(let i=st;i<K.n;i++){if(arr[i]==null){on=false;continue;}const x=X(i),y=fy(arr[i]);on?c.lineTo(x,y):c.moveTo(x,y);on=true;}c.stroke();};
   K.ma.forEach((m,i)=>line(m,cols[i],Y));
   if(K.bbOn&&K.bb){line(K.bb.up,'rgba(130,130,180,.95)',Y,1);line(K.bb.mid,'rgba(150,150,150,.7)',Y,1);line(K.bb.lo,'rgba(130,130,180,.95)',Y,1);c.fillStyle=TX;c.textAlign='left';c.fillText('BB(20,2)',padL+2,top+8);}
   line(K.vma[1],'#2f6fb5',v=>vBase-v/(vmax||1)*volH,1);

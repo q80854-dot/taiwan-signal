@@ -932,7 +932,7 @@ function v5TabFin(){
      ・版面：線圖（SVG，無文字）、右側倍數標籤欄（固定 46px 寬、1:1 不縮放）、下方年份列（HTML）分開，任何寬度、轉向都不會
        切字或侵入繪圖區；倍數標籤彼此間隔 12px，被推離自己的線超過 6px 時畫引線。 */
   let rivC='',rivNo='';
-  const etAll=(M.eps_ttm||[]).filter(r=>/^\d{4}-\d{2}/.test(String(r.date||''))).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0),_okS=x=>!!(x&&Array.isArray(x.closes)&&Array.isArray(x.dates)&&x.dates.some((dd,i)=>/^\d{4}-\d{2}-\d{2}/.test(String(dd||''))&&(v5Num(x.closes[i])||0)>0)),lg=_okS(_v5.d.ohlcv_long)?_v5.d.ohlcv_long:_v5.d.ohlcv;   /* 長日線不可用時改用一年日線（Codex 第 9 輪） */
+  const etAll=(M.eps_ttm||[]).filter(r=>/^\d{4}-\d{2}/.test(String(r.date||''))).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0),_okS=x=>{if(!(x&&Array.isArray(x.closes)&&Array.isArray(x.dates)))return false;const ms=new Set();x.dates.forEach((dd,i)=>{const t=String(dd||'');if(/^\d{4}-\d{2}-\d{2}/.test(t)&&(v5Num(x.closes[i])||0)>0)ms.add(t.slice(0,7));});return ms.size>=4;},   /* 至少 4 個月有有效收盤才算可用（Codex 第 10 輪） */lg=_okS(_v5.d.ohlcv_long)?_v5.d.ohlcv_long:_v5.d.ohlcv;   /* 長日線不可用時改用一年日線（Codex 第 9 輪） */
   const etPos=etAll.filter(r=>(v5Num(r.value)||0)>0);
   /* 日線可用：日期與收盤一一對應，且至少一筆日期合法、收盤為有限正數（Codex 第 8 輪 #8：只有日期、收盤全空時算「缺日線」） */
   const _rivPx=_okS(lg);
