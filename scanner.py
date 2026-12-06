@@ -682,10 +682,12 @@ class TWScanEngine:
             self._slot_day = None
             self._lease = None
             try:
-                if _pinned:
-                    self._pin_target(_prev_pin)
-                if lease:
-                    lease.release()
+                try:
+                    if _pinned:
+                        self._pin_target(_prev_pin)
+                finally:
+                    if lease:
+                        lease.release()        # 還原固定日期出錯也照樣釋放執行權（第 10 輪 LOW）
             finally:
                 self._scan_lock.release()      # 清理出錯也一定釋放掃描鎖（第 9 輪 HIGH-2）
 
@@ -1193,6 +1195,7 @@ class TWScanEngine:
                         logger.warning(f"待通知紀錄寫入失敗: {e}")
                         unsaved.append(lb)
             new, keys = [], []
+            _t0 = time.time()        # 傳送期限從這一批第一筆認領之前起算：最早那筆認領到期前一定停手（第 10 輪 M1）
             for lb in batch:
                 # 先認領再查是否已送出：兩台同時進來時，後認領的一定看得到先送的那一台寫下的完成標記（第 8 輪 M3 競態）
                 k = f"push_notice_tx:{sess}:{slot or ''}:{kind}:{lb}"
@@ -1219,7 +1222,7 @@ class TWScanEngine:
             if not new:
                 continue
             ok = False
-            _dl = time.time() + self.NOTICE_SEND_BUDGET_SEC
+            _dl = _t0 + self.NOTICE_SEND_BUDGET_SEC
 
             def _g(_dl=_dl):         # 仍持有執行權、且還在傳送期限內（第 9 輪 M6：認領到期前一定停手，不與接手者重疊）
                 return self._lease_guard() and time.time() < _dl

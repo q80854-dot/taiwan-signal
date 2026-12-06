@@ -925,8 +925,8 @@ def _email_alert(subject: str, body: str, guard=None) -> bool:
         n = int(store.get_meta(f"alert_mail_count:{day}", "0") or 0)
         if n >= _MAIL_DAILY_CAP:
             logger.warning("_email_alert: 今日告警信已達上限，不再寄出")
+            store.release_notice(_mail_key)
             return False
-        store.set_meta(f"alert_mail_count:{day}", str(n + 1))
     except Exception as e:
         logger.warning(f"_email_alert 去重／計數失敗（仍嘗試寄出）: {e}")
 
@@ -957,6 +957,13 @@ def _email_alert(subject: str, body: str, guard=None) -> bool:
                 return False
             submitted = True
             s_.send_message(msg)
+        try:                         # 真的寄出才計入每日上限（第 10 輪 M4：登入中失權沒寄出，不可佔掉接手者的額度）
+            from state_store import store as _s2
+            from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+            _day = _dt.now(_tz(_td(hours=8))).strftime("%Y-%m-%d")
+            _s2.set_meta(f"alert_mail_count:{_day}", str(int(_s2.get_meta(f"alert_mail_count:{_day}", "0") or 0) + 1))
+        except Exception as e:
+            logger.warning(f"_email_alert 計數失敗: {e}")
         return True
     except Exception as e:
         if not submitted:

@@ -1227,7 +1227,9 @@ def job_consensus_fallback(recheck: int = 0):
         n = recheck
         now = datetime.now(TZ_TAIPEI)
         nxt = now + timedelta(minutes=_FINAL_RECHECK_MIN)
-        if n < _FINAL_RECHECK_MAX and nxt <= _final_window_end_dt(now):
+        # 只剩通知沒送出（定案已完成）：最後一次複查可排在時窗截止之後，交給上面「時窗後重送一次待通知」處理，
+        # 讓 09:25 前後被認領又中斷的通知在認領到期後仍有人補送（P0 租約 Codex 第 10 輪 M3）
+        if n < _FINAL_RECHECK_MAX and (nxt <= _final_window_end_dt(now) or r.get("reason") == "notice_pending"):
             store.set_meta(f"consensus_recheck:{target}", {"n": n + 1, "reason": r.get("reason") or r.get("final_state"),
                                                           "at": now.isoformat(timespec="seconds")})
             logger.warning(f"job_consensus_fallback: {target} 定案未完成（{r.get('reason') or r.get('final_state')}），"

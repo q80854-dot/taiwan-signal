@@ -2243,3 +2243,91 @@ def test_r9_push_signal_forwards_owner_unknown(monkeypatch):
         "any_ok": False, "owner_ok": False, "owner_configured": True, "owner_unknown": True,
         "unknown": 1, "rejected": 0, "accepted": 0, "pending": 0})
     assert telegram_bot.push_signal(_sig("r9-ou"), occurrence="x:final")["owner_unknown"] is True
+
+
+# ───────── P0 租約 Codex 第 10 輪 ─────────
+def test_r10_send_deadline_counts_from_first_claim(monkeypatch):
+    """認領很慢時，傳送期限仍從第一筆認領之前起算，不會在第一筆認領到期後還在送（M1）。"""
+    import telegram_bot
+    eng = TWScanEngine()
+    lbs = ["卯（1515）", "辰（1616）"]
+    _clear_notice(eng, "0820", "terminal", lbs)
+    clock = {"t": 2_000_000.0}
+    monkeypatch.setattr(scanner_mod.time, "time", lambda: clock["t"])
+    o_claim = store.claim_notice
+
+    def slow_claim(k, ttl=600):
+        if k.startswith("push_notice_tx:"):
+            clock["t"] += 100                   # 每筆認領耗時 100 秒
+        return o_claim(k, ttl)
+    monkeypatch.setattr(store, "claim_notice", slow_claim)
+    seen = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, guard=None, **k: seen.append(guard()) or False)
+    eng._notify_items("terminal", "0820", lbs)
+    assert seen == [False]                      # 已過第一筆認領後 150 秒：不送
+    _clear_notice(eng, "0820", "terminal", lbs)
+
+
+def test_r10_notice_pending_last_recheck_after_window(monkeypatch):
+    """只剩通知沒送出：09:25:01 才結束的複查，下一次排在 09:30 之後也要排（交給時窗後補送；M3）。"""
+    import data_fetcher
+    from scanner import scanner as eng
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda *a, **k: {"session": "pre"})
+    monkeypatch.setattr(eng, "run_consensus_fallback", lambda: {"ok": False, "reason": "notice_pending"})
+    monkeypatch.setattr(eng, "target_session", lambda now=None: "2026-12-07")
+    monkeypatch.setattr(store, "set_meta", lambda k, v: True)
+    jobs, alerted = [], []
+    monkeypatch.setattr(sj.scheduler, "add_job", lambda *a, **k: jobs.append(k.get("run_date")))
+    monkeypatch.setattr(sj, "_alert_once", lambda key, *a, **k: alerted.append(key) or True)
+
+    class _D(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 7, 9, 25, 1, tzinfo=tz)
+    monkeypatch.setattr(sj, "datetime", _D)
+    sj.job_consensus_fallback(recheck=5)
+    assert len(jobs) == 1 and alerted == []
+    monkeypatch.setattr(eng, "run_consensus_fallback", lambda: {"ok": False, "reason": "busy"})
+    jobs.clear()
+    sj.job_consensus_fallback(recheck=5)
+    assert jobs == []                           # 定案本身沒完成：不排到時窗之後
+
+
+def test_r10_mail_quota_not_spent_when_not_sent(monkeypatch):
+    """登入中失去執行權沒寄出：不扣每日額度，接手者還寄得出去（M4）。"""
+    import smtplib
+    import telegram_bot
+    monkeypatch.setenv("BACKUP_SMTP_USER", "u")
+    monkeypatch.setenv("BACKUP_SMTP_PASS", "p")
+    meta = {}
+    day = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+    meta[f"alert_mail_count:{day}"] = "19"
+    monkeypatch.setattr(store, "claim_notice", lambda k, ttl=600: True)
+    monkeypatch.setattr(store, "release_notice", lambda k: None)
+    monkeypatch.setattr(store, "get_meta", lambda k, d=None: meta.get(k, d))
+    monkeypatch.setattr(store, "set_meta", lambda k, v: meta.__setitem__(k, v) or True)
+    state = {"held": True, "lose": True}
+    sent = []
+
+    class _S:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def login(self, u, p):
+            if state["lose"]:
+                state["held"] = False
+
+        def send_message(self, m):
+            sent.append(m)
+    monkeypatch.setattr(smtplib, "SMTP_SSL", _S)
+    assert telegram_bot._email_alert("s", "b-r10", guard=lambda: state["held"]) is False
+    assert meta[f"alert_mail_count:{day}"] == "19" and sent == []
+    state.update(held=True, lose=False)
+    assert telegram_bot._email_alert("s", "b-r10", guard=lambda: state["held"]) is True
+    assert len(sent) == 1 and meta[f"alert_mail_count:{day}"] == "20"
