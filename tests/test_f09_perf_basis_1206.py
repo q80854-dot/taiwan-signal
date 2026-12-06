@@ -154,8 +154,10 @@ def test_full_backtest_average_excludes_undefined_sharpe(monkeypatch):
 def test_frontend_shows_basis_and_dash():
     assert "依 K 棒數換算（每年 252 根）" not in SRC
     assert "function b7Basis(b)" in SRC and "b7Basis(d.metrics_basis)" in SRC and "b7Basis(pr.metrics_basis)" in SRC
-    assert "(r.undefined_metrics||[]).includes('sharpe')?`<span title=" in SRC
-    assert "(pr.undefined_metrics||[]).includes('sharpe')?'—'" in SRC
+    # 12/06 與 UI5 合併：無法定義的指標統一由 b7Ud() 讀 undefined_metrics 判斷（排行與組合級都一樣顯示「—」）
+    assert "const b7Ud=r=>{const u=new Set((r&&Array.isArray(r.undefined_metrics))?r.undefined_metrics:[]);" in SRC
+    assert "u.has('sharpe')?`<span title=" in SRC
+    assert "b7Ud(pr).has('sharpe')?'—'" in SRC
     assert "逐筆・未年化・未扣無風險利率" in SRC
     assert "w.sharpe==null?'樣本不足（少於 10 筆）':'逐筆、未年化、未扣無風險利率'" in SRC   # 原本誤標「年化」
 
