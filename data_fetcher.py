@@ -159,8 +159,9 @@ def _cache_get(key, ttl):
     e = _cache.get(key)
     return e["data"] if e and time.time()-e["ts"]<ttl else None
 
-def _cache_set(key, data):
-    _cache[key] = {"data": data, "ts": time.time()}
+def _cache_set(key, data, extra: Optional[Dict] = None):
+    # extra：和資料一起放進同一個快取項目的附帶資訊（一次指定，讀的人不會拿到資料與附帶資訊不同步的狀態）
+    _cache[key] = {"data": data, "ts": time.time(), **(extra or {})}
     if len(_cache) > _CACHE_MAX_ENTRIES:
         with _cache_lock:
             if len(_cache) > _CACHE_MAX_ENTRIES:
@@ -1803,6 +1804,8 @@ def _inst_day(date_str: str):
 def _inst_ttl(cache_k: str) -> int:
     """當日 T86 還沒公布、先拿前一個交易日頂替時，只快取 15 分鐘（原本一律 6 小時，
     下午 3 點抓到昨天的資料會一直用到晚上 9 點，排行與個股頁都停在前一天）。"""
+    if _inst_src.get(cache_k) == "db":
+        return 180
     if cache_k != "inst_today":
         return 6 * 3600
     today = (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y%m%d")
@@ -1810,16 +1813,7 @@ def _inst_ttl(cache_k: str) -> int:
 
 
 _inst_used: Dict[str, str] = {}
-_inst_by_obj: Dict[str, tuple] = {}     # 12/06 UI5：cache_k → (快取物件本身, 資料日 YYYYMMDD, 來源)；存物件不存 id，避免 id 重複使用時對錯，讓呼叫端拿到「這一份」資料自己的日期與來源
-
-
-def inst_flow_meta(flow, cache_k: str = "inst_today"):
-    """12/06 UI5：fetch_institutional_flow() 回傳的那一份資料的 (資料日 YYYYMMDD, 來源 twse_t86／finmind)。
-    只在物件就是快取裡那一份時回傳；對不上（例如剛好被別的請求換成新一份）回 (None, None)，呼叫端不得猜。"""
-    m = _inst_by_obj.get(cache_k)
-    if m and flow is not None and m[0] is flow:
-        return m[1], m[2]
-    return None, None
+_inst_src: Dict[str, str] = {}          # cache_k -> 這份快取的來源（twse_t86／finmind／db）
 
 
 def inst_used_date(date_str=None) -> Optional[str]:
@@ -1829,12 +1823,95 @@ def inst_used_date(date_str=None) -> Optional[str]:
     return f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) == 8 and d.isdigit() else None
 
 
-def fetch_institutional_flow(date_str=None, wait: Optional[float] = None) -> Dict:
-    """wait：等別人正在抓的最長秒數（網頁請求用預設 45 秒）；掃描傳 wait=-1 表示一定等到抓完
-    （掃描整輪只讀一次法人資料，不能因為剛好有網頁請求在抓就拿到空值或舊資料）。"""
+def _inst_info_of(e, cache_k: str) -> Dict:
+    """快取項目自己帶的日期／來源（寫入時一起放進去）；舊格式項目才退回模組狀態。"""
+    inf = e.get("info") if isinstance(e, dict) else None
+    if isinstance(inf, dict):
+        return dict(inf)
+    return {"date": _inst_used.get(cache_k), "stale": False, "source": _inst_src.get(cache_k)}
+
+
+def _inst_cache_pair(cache_k: str):
+    """讀出快取：(資料, 資訊)；過期或沒有回 None。資訊取自「資料本身所在」的那個快取項目（以物件身分比對），
+    讀資料前後各取一次項目，任一次對得上就用它的資訊；都對不上（極少見的連續覆寫）當成沒命中，由呼叫端重查。
+    （12/06 Codex 第 4 輪 #1：原本退回模組狀態的來源標記，並行覆寫時資料庫來源的資料可能被標成官方來源、讓掃描拿到）"""
+    e0 = _cache.get(cache_k)
+    data = _cache_get(cache_k, _inst_ttl(cache_k))
+    if not data:
+        return None
+    for e in (e0, _cache.get(cache_k)):
+        if isinstance(e, dict) and e.get("data") is data:
+            return data, _inst_info_of(e, cache_k)
+    return None
+
+
+def _inst_stale_pair(cache_k: str):
+    """網頁用的較早一天資料：(資料, 資訊)；沒有或超過 6 小時回 None。資料與日期存在同一個 tuple，一次讀出。"""
+    e = _inst_stale.get(cache_k)
+    if e and time.time() - e[0] < _INST_STALE_MAX_AGE:
+        return e[1], {"date": str(e[2]), "stale": True, "source": "db"}
+    return None
+
+
+_INST_NONE = {"date": None, "stale": False, "source": None}
+_inst_stale_miss: Dict[str, float] = {}      # cache_k -> 這個時間前不再查資料庫找較早一天（剛查過沒有）
+
+
+def _inst_today_days() -> List[str]:
+    """date_str=None 時要找的日子：台北今天起往前最近 4 個平日（YYYYMMDD，新到舊）。"""
+    days = []; d = datetime.now(timezone.utc) + timedelta(hours=8)
+    while len(days) < 4:
+        if d.weekday() < 5: days.append(d.strftime("%Y%m%d"))
+        d -= timedelta(days=1)
+    return days
+
+
+def _inst_web_stale(cache_k: str, ref_day: str):
+    """網頁專用：資料庫裡早於 ref_day（本次目標交易日）最近一天的資料，存進網頁專用的 stale 快取（不進共用快取）。
+    呼叫端必須持有 _inst_lock（會更新 inst_used_date 用的日期）。沒有回 None；剛查過沒有的 60 秒內不再查。"""
+    if (p := _inst_stale_pair(cache_k)) is not None:
+        return p
+    if time.time() < _inst_stale_miss.get(cache_k, 0):
+        return None
+    sd, sdata = _inst_db_latest_before(ref_day)
+    if not sdata:
+        _inst_stale_miss[cache_k] = time.time() + 60
+        return None
+    _inst_stale[cache_k] = (time.time(), sdata, sd)
+    # 只用 fetch_institutional_flow()＋inst_used_date() 的網頁呼叫端（個股、自選股列）也要標到這份資料的日期
+    _inst_used[cache_k] = sd
+    _inst_meta.update({"date": sd, "n": len(sdata), "stale": True, "source": "db"})
+    logger.warning(f"inst_flow: 取不到三大法人（{_inst_meta.get('err')}），網頁暫用資料庫 {sd} 的資料（標 stale）")
+    return sdata, {"date": sd, "stale": True, "source": "db"}
+
+
+def fetch_institutional_flow_info(date_str=None, wait: Optional[float] = None):
+    """同 fetch_institutional_flow，但一併回傳這份資料自己的 {date（YYYYMMDD）, stale, source}。
+    日期與資料出自同一個快取項目（12/06 Codex 審查：事後再查全域狀態，並行刷新時日期會和資料對不上）。"""
     cache_k = f"inst_{date_str or 'today'}"
-    if c := _cache_get(cache_k, _inst_ttl(cache_k)): return c
-    if time.time() < _inst_fail_until.get(cache_k, 0): return {}      # 剛失敗過，短時間內不再重打（避免每檔股票各等一次逾時）
+    # 12/06（Codex 抓資料稽核 #8）：兩個來源都失敗時，網頁可暫用資料庫較早一天的資料（標原資料日期與 stale）；
+    # 掃描（wait=-1）與指定日期查詢不退回較早的日子，也不用資料庫同日資料，維持原本的日期與資料品質條件（獨立複審 12/06 M1）
+    allow_stale = not date_str and wait != -1            # 與 cache_k 同一個判斷（"" 也是 inst_today；Codex 第 4 輪 #3）
+    if (hit := _inst_cache_pair(cache_k)) and hit[0] and (allow_stale or hit[1].get("source") != "db"):
+        return hit                                                     # 掃描與指定日期不用網頁的資料庫同日備援（見 _inst_fetch_locked）
+    if time.time() < _inst_fail_until.get(cache_k, 0):                 # 剛失敗過，短時間內不再重打（避免每檔股票各等一次逾時）
+        if not allow_stale:
+            return {}, dict(_INST_NONE)
+        # 冷卻可能是掃描（不查資料庫）觸發的：網頁先查同日資料庫資料，再用較早一天（不打來源）。
+        # 同日優先於手上已有的較早一天（Codex 第 5 輪 #2）；拿不到鎖時才先用手上的較早一天，沒有就回空。
+        if _inst_lock.acquire(blocking=False):
+            try:
+                if (hit := _inst_cache_pair(cache_k)) and hit[0]:
+                    return hit                         # 剛有別的請求寫入（Codex 第 5 輪：取得鎖後重查）
+                p = (_inst_web_same_day(cache_k) or _inst_stale_pair(cache_k)
+                     or _inst_web_stale(cache_k, _inst_today_days()[0]))
+            finally:
+                _inst_lock.release()
+            if p is not None:
+                return p
+        elif (p := _inst_stale_pair(cache_k)) is not None:
+            return p
+        return {}, dict(_INST_NONE)
     # 單一航班：同時多檔只有一個人真的去抓。2026-12-04 稽核 B9：等鎖最多 45 秒（原本無上限，來源卡住時
     # 掃描與網頁請求會一路排隊）；等不到就先用手上最後一份（日期仍由 inst_used_date 照實標示），沒有就回空。
     lim = _INST_LOCK_WAIT if wait is None else wait
@@ -1844,49 +1921,148 @@ def fetch_institutional_flow(date_str=None, wait: Optional[float] = None) -> Dic
         lim = min(lim, _INST_LOCK_WAIT_STALE)
     if not _inst_lock.acquire(timeout=lim):
         e = _cache.get(cache_k)
+        if e and not allow_stale and _inst_info_of(e, cache_k).get("source") == "db":
+            e = None                                   # 掃描與指定日期不拿網頁的資料庫備援（Codex 第 4 輪 #3）
+        if not e and allow_stale:
+            st_ = _inst_stale_pair(cache_k)
+            if st_ is not None:
+                return st_
         logger.warning(f"inst_flow: 等待法人資料抓取逾 {lim}s，先用{'既有快取' if e else '空值'}")
-        return e["data"] if e else {}
+        return (e["data"], _inst_info_of(e, cache_k)) if e else ({}, dict(_INST_NONE))
     try:
-        return _inst_fetch_locked(date_str, cache_k)
+        return _inst_fetch_locked(date_str, cache_k, allow_stale)
     finally:
         _inst_lock.release()
+
+
+def fetch_institutional_flow(date_str=None, wait: Optional[float] = None) -> Dict:
+    """wait：等別人正在抓的最長秒數（網頁請求用預設 45 秒）；掃描傳 wait=-1 表示一定等到抓完
+    （掃描整輪只讀一次法人資料，不能因為剛好有網頁請求在抓就拿到空值或舊資料）。
+    要同時知道資料日期／是否 stale，用 fetch_institutional_flow_info()。"""
+    return fetch_institutional_flow_info(date_str, wait)[0]
 
 
 _INST_LOCK_WAIT = 45
 _INST_LOCK_WAIT_STALE = 8
 
 
-def _inst_fetch_locked(date_str, cache_k) -> Dict:
-    if c := _cache_get(cache_k, _inst_ttl(cache_k)): return c
-    if time.time() < _inst_fail_until.get(cache_k, 0): return {}
+_inst_stale: Dict[str, tuple] = {}      # cache_k -> (存入時間, 資料, 原資料日 YYYYMMDD)；只給網頁，不進共用快取
+_INST_STALE_MAX_AGE = 6 * 3600
+
+
+def _inst_sig(fn: int, tn: int) -> str:
+    return "strong_buy" if fn > 500 and tn > 0 else "buy" if fn > 100 else "strong_sell" if fn < -500 else "sell" if fn < -100 else "neutral"
+
+
+def _inst_from_db(date_str: str) -> Dict:
+    """資料庫裡某一天（YYYYMMDD）已存的三大法人（每日排程 collect_inst_daily 寫入的同一份官方資料）。讀不到回 {}。"""
+    try:
+        from state_store import store
+        iso = f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:]}"
+        rows = store.get_inst_day(iso) or {}
+    except Exception as e:
+        logger.warning(f"三大法人 {date_str}：讀資料庫失敗 {type(e).__name__}")
+        return {}
+    out = {}
+    for c, v in rows.items():
+        try:
+            fn, tn, tt = int(v.get("foreign_net")), int(v.get("trust_net")), int(v.get("total_net"))
+        except (TypeError, ValueError):
+            continue                                  # 缺值的列不放（不補 0）
+        out[c] = {"name": v.get("name") or "", "foreign_net": fn, "trust_net": tn, "total_net": tt, "signal": _inst_sig(fn, tn)}
+    return out
+
+
+def _inst_db_latest_before(date_str: str):
+    """資料庫裡早於 date_str（YYYYMMDD）的最近一個有資料的交易日 (YYYYMMDD, 資料)；沒有回 (None, {})。"""
+    try:
+        from state_store import store
+        iso = f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:]}"
+        for d in store.get_inst_dates(limit=10) or []:
+            if str(d) < iso:
+                ds = str(d).replace("-", "")
+                data = _inst_from_db(ds)
+                if data:
+                    return ds, data
+    except Exception as e:
+        logger.warning(f"三大法人：讀資料庫較早日期失敗 {type(e).__name__}")
+    return None, {}
+
+
+_inst_fail_day: Dict[str, Optional[str]] = {}     # cache_k -> 最近一次冷卻是因為哪個目標日兩來源都失敗
+_inst_same_miss: Dict[str, float] = {}             # cache_k -> 這個時間前不再查資料庫同日資料（剛查過沒有）
+
+
+def _inst_web_same_day(cache_k: str):
+    """只給網頁（須持有 _inst_lock）：冷卻期間讀資料庫裡「失敗的那個目標日」已存的資料，放進快取（來源標 db，
+    只快取 3 分鐘；掃描與指定日期查詢不會拿這份）。沒有回 None。"""
+    day = _inst_fail_day.get(cache_k)
+    if not day or time.time() < _inst_same_miss.get(cache_k, 0):
+        return None
+    if cache_k == "inst_today" and day != _inst_today_days()[0]:
+        return None                                # 冷卻跨過換日：前一個目標日不是今天的同日資料（Codex 第 5 輪）
+    db = _inst_from_db(day)
+    if not db:
+        _inst_same_miss[cache_k] = time.time() + 60
+        return None
+    _inst_used[cache_k] = day
+    _inst_src[cache_k] = "db"
+    _inst_stale.pop(cache_k, None); _inst_stale_miss.pop(cache_k, None)
+    info = {"date": day, "stale": False, "source": "db"}
+    logger.warning(f"三大法人：冷卻期間網頁改用資料庫已存的同日資料 {day}（{len(db)} 檔）")
+    return _cache_set(cache_k, db, {"info": info}), dict(info)
+
+
+def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
+    """回傳 (資料, {date, stale, source})。"""
+    if (hit := _inst_cache_pair(cache_k)) and hit[0] and (allow_stale or hit[1].get("source") != "db"):
+        return hit
+    if time.time() < _inst_fail_until.get(cache_k, 0):
+        if allow_stale:
+            return (_inst_web_same_day(cache_k) or _inst_web_stale(cache_k, _inst_today_days()[0])
+                    or ({}, dict(_INST_NONE)))
+        return {}, dict(_INST_NONE)
     t0 = time.time()
-    if date_str is None:
-        # 今天還沒公布就往前找最近 4 個平日（回測指定日期時不回退）
-        days = []; d = datetime.now(timezone.utc) + timedelta(hours=8)   # 台北日期
-        while len(days) < 4:
-            if d.weekday() < 5: days.append(d.strftime("%Y%m%d"))
-            d -= timedelta(days=1)
-    else:
-        days = [date_str]
+    # 今天還沒公布就往前找最近 4 個平日（回測指定日期時不回退）
+    days = _inst_today_days() if not date_str else [date_str]
     result, used, st, src = {}, None, "empty", None
+    err_day = None
     for ds in days:
         result, st, src = _inst_day(ds)
         if st == "ok" and result:
             used = ds; break
         if st == "error":
+            err_day = ds
             break
+    if not result and err_day and allow_stale and err_day == days[0]:
+        # 12/06（Codex 抓資料稽核 #8）：證交所與 FinMind 都失敗 → 先讀資料庫「同一天」已存的資料（同一份官方資料）。
+        # 只限本次的目標日；目標日回「查無」而往前找時遇到的失敗日不算同日（Codex 第 3 輪）。
+        # 獨立複審 12/06 M1：只給網頁用（allow_stale）。掃描（wait=-1）與指定日期查詢維持原本行為（兩來源都失敗＝空），
+        # 也不讀網頁放進快取的資料庫來源資料（上面的快取判斷），選股輸入不因這項修改而改變。
+        db = _inst_from_db(err_day)
+        if db:
+            result, used, src = db, err_day, "db"
+            logger.warning(f"三大法人：兩個來源都取不到 {err_day}，改用資料庫已存的同日資料 {len(db)} 檔")
     _inst_meta.update({"secs": round(time.time() - t0, 1), "at": time.time(), "date": used, "n": len(result),
-                       "ok": bool(result), "source": src if result else None,
+                       "ok": bool(result), "source": src if result else None, "stale": False,
                        "err": None if result else (_inst_meta.get("err") or "查無資料")})
     if result:
         _inst_used[cache_k] = used
-        out = _cache_set(cache_k, result)
-        _inst_by_obj[cache_k] = (out, used, src)
+        _inst_stale.pop(cache_k, None); _inst_stale_miss.pop(cache_k, None)
         logger.info(f"三大法人：{len(result)} 檔（{used}，{_inst_meta['secs']}s）")
-        return out
+        _inst_src[cache_k] = src                               # 資料庫來的只快取 3 分鐘，之後再試來源（見 _inst_ttl）
+        info = {"date": used, "stale": False, "source": src}
+        return _cache_set(cache_k, result, {"info": info}), dict(info)
     _inst_fail_until[cache_k] = time.time() + 180
+    # 冷卻期間網頁仍可用資料庫同日資料：記下這次失敗的是不是目標日本身（掃描先失敗時網頁也查得到；Codex 第 4 輪 #2）
+    _inst_fail_day[cache_k] = err_day if (err_day and err_day == days[0]) else None
+    if allow_stale and err_day:
+        # 網頁：同日也沒有 → 退回資料庫較早一天，照實標原資料日期與 stale；不寫進共用快取（掃描不會拿到）
+        p = _inst_web_stale(cache_k, days[0])
+        if p is not None:
+            return p
     logger.error(f"inst_flow: 取不到三大法人資料（{_inst_meta['err']}），3 分鐘內不重試")
-    return {}
+    return {}, dict(_INST_NONE)
 
 def collect_inst_daily(date_str: str, store):
     """抓某一天的三大法人並存進資料庫。date_str=YYYYMMDD。
@@ -2526,6 +2702,7 @@ def _load_typhoon_past():
     # 就整個程序都當成「沒有颱風休市歷史」。改為：讀取成功才標記 loaded／ok；失敗時記錄 ok=False、60 秒後再試。
     # 既有呼叫端行為不變（讀不到時仍當成沒有颱風休市日）；需要確定答案的 market_closed_strict() 會據此拋出例外。
     if _typhoon_past["loaded"]:
+        _typhoon_writeback()
         return
     try:
         from state_store import store
@@ -2552,11 +2729,28 @@ def _load_typhoon_past():
         ds = set(v1)
         # 盤前依停班公告的暫定判定（source=dgpa）不算確認過的休市日，不放進歷史集合
         if isinstance(last, dict) and last.get("reason") == "typhoon" and last.get("date") and last.get("source") != "dgpa":
-            ds.add(last["date"])
-        _typhoon_past["dates"] |= ds
+            if _typhoon_date_ok(last["date"]):
+                ds.add(last["date"])
+            else:   # 12/06 Codex 第 7 輪：格式不對的日期不併入歷史，避免寫回後讓下次載入整份被拒
+                logger.warning(f"_load_typhoon_past: typhoon_closure 日期格式異常，不併入歷史：{last.get('date')!r}")
+        # 12/06 Codex 第 5、6 輪：歷史清單沒有、但記憶體或 typhoon_closure 有的休市日，載入後補寫回歷史清單
+        # （避免下一次休市覆寫 typhoon_closure 後漏記）。補寫失敗不影響載入結果（ok 仍為 True），60 秒後再試。
+        # 12/06 Codex 第 9 輪：官方行情確認有成交、推翻過休市判定的日子（本程序記下的，加上 typhoon_closure
+        # 標記 mis_override 的那一天）一律不算休市；資料庫歷史裡還有的話一併寫回移除。
+        rm = set(_typhoon_past.get("removed") or ())
+        if (isinstance(last, dict) and last.get("source") == "mis_override" and not last.get("reason")
+                and _typhoon_date_ok(last.get("date"))):
+            rm.add(last["date"])
+        ds -= rm
+        merged = (_typhoon_past["dates"] | ds) - rm
+        pending = (merged - set(v1)) | (set(v1) & rm)
+        _typhoon_past["dates"] = merged
         _typhoon_past["loaded"] = True
         _typhoon_past["ok"] = True
         _typhoon_past.pop("retry", None)
+        if pending:
+            _typhoon_past["pending_wb"] = True
+            _typhoon_writeback()
     except Exception as e:
         _typhoon_past["ok"] = False
         try:
@@ -2566,18 +2760,54 @@ def _load_typhoon_past():
             pass
         logger.warning(f"_load_typhoon_past: 颱風休市歷史讀取失敗（60 秒後再試）：{e}")
 
-def _remember_typhoon_closure(date_str):
-    _load_typhoon_past()
-    _typhoon_past["dates"].add(date_str)
+def _typhoon_date_ok(x) -> bool:
+    if not isinstance(x, str) or len(x) != 10:
+        return False
+    try:
+        datetime.strptime(x, "%Y-%m-%d")
+        return True
+    except ValueError:
+        return False
+
+
+def _typhoon_writeback(force: bool = False):
+    """把記憶體裡的颱風休市歷史寫回 typhoon_closure_dates（只在歷史已成功載入、且有待補寫時）。
+    失敗（例外或 set_meta 回 False）不影響判定，60 秒後再試。"""
+    if not _typhoon_past.get("loaded") or not _typhoon_past.get("pending_wb"):
+        return
+    if not force and time.time() < _typhoon_past.get("wb_retry", 0):
+        return
     try:
         from state_store import store
-        store.set_meta("typhoon_closure_dates", sorted(_typhoon_past["dates"])[-_TYPHOON_PAST_KEEP:])
+        ok = store.set_meta("typhoon_closure_dates",
+                            sorted(d for d in _typhoon_past["dates"] if _typhoon_date_ok(d))[-_TYPHOON_PAST_KEEP:])
     except Exception as e:
-        logger.warning(f"記錄颱風休市日失敗（不影響判定）: {e}")
+        logger.warning(f"記錄颱風休市歷史失敗（不影響判定，60 秒後再試）: {e}")
+        ok = False
+    if ok is False:
+        _typhoon_past["wb_retry"] = time.time() + 60
+    else:
+        _typhoon_past.pop("pending_wb", None); _typhoon_past.pop("wb_retry", None)
+
+
+def _remember_typhoon_closure(date_str):
+    _load_typhoon_past()
+    (_typhoon_past.get("removed") or set()).discard(date_str)
+    _typhoon_past["dates"].add(date_str)
+    if not _typhoon_past.get("loaded"):
+        # 12/06 Codex 審查（fetch5 第 4 輪 #4）：歷史還沒成功載入時不寫回，避免只有今天的集合把資料庫裡的歷史蓋掉。
+        # 今天的日期已另存在 typhoon_closure，之後載入成功時會一併併回歷史。
+        logger.warning(f"颱風休市歷史尚未載入，{date_str} 先只記在記憶體與 typhoon_closure，不覆寫歷史清單")
+        return
+    _typhoon_past["pending_wb"] = True
+    _typhoon_writeback(force=True)
 
 def _reset_typhoon_state():
     _typhoon_state.update({"date": None, "reason": None, "resolved": False, "last_probe": 0.0})
-    _typhoon_past.update({"loaded": False, "dates": set()})    # 換日時從資料庫重新載入過去的休市日
+    # 換日時從資料庫重新載入過去的休市日。12/06 Codex 第 7 輪：還沒成功寫回資料庫的日子（歷史未載入或待補寫）
+    # 留在記憶體，載入後會併回並補寫，不因換日遺失。
+    keep = set(_typhoon_past["dates"]) if (_typhoon_past.get("pending_wb") or not _typhoon_past.get("loaded")) else set()
+    _typhoon_past.update({"loaded": False, "dates": keep})
 
 def _market_probe_today(now) -> Optional[bool]:
     """問官方即時行情：今天市場有沒有實際成交？以台積電 2330 的 MIS 成交日期為準。
@@ -2749,7 +2979,14 @@ def refresh_typhoon_state(now=None) -> Optional[str]:
     if probed is True:
         _was = _typhoon_state.get("reason")
         _typhoon_state.update({"resolved": True, "reason": None})      # 確定今天有開盤，整天不用再探
+        # 12/06 Codex 第 8、9 輪：記下「確認有成交」的日子。歷史這次讀不到、寫回失敗或跨日重新載入時，
+        # 都會把它從歷史扣掉並寫回，不會又被當成休市日。
+        _typhoon_past.setdefault("removed", set()).add(date_str)
         _typhoon_past["dates"].discard(date_str)                       # 暫定判定若曾進入記憶體集合，一併清掉
+        _load_typhoon_past()
+        if _typhoon_past.get("loaded"):
+            _typhoon_past["pending_wb"] = True
+            _typhoon_writeback(force=True)
         if _was:                                                       # 盤前停班公告判定被行情推翻
             try:
                 from state_store import store
@@ -2857,6 +3094,24 @@ def _is_national_holiday(now) -> bool:
                             f"目前只用「是否週末」判斷開盤，平日遇到國定假日會誤判成開盤，需要手動補上該年度清單")
         return False
     return date_str in holidays
+
+def holiday_calendar_status(now=None) -> Dict:
+    """DATA-12（12/06）：明年的休市日曆是否已載入。靜態表（config.TW_MARKET_HOLIDAYS）是官方 API 失敗時的唯一備援，
+    沒有明年的表，跨年後官方 API 一失敗，平日國定假日就會被當成開盤日。每年 11 月起才檢查明年（check=True）。
+    official：證交所官方休市表目前是否查得到明年的日期（官方通常年底才公布隔年）。"""
+    now = now or datetime.now(timezone(timedelta(hours=8)))
+    nxt = now.year + 1
+    check = now.month >= 11
+    official_ok = None
+    if check:                                   # 11 月前不檢查，也不連線
+        try:
+            off = _fetch_official_holiday_set()
+            official_ok = None if not off else any(str(d).startswith(f"{nxt}-") for d in off)
+        except Exception:
+            official_ok = None
+    return {"year": nxt, "check": check, "static": bool(TW_MARKET_HOLIDAYS.get(nxt)),
+            "official": official_ok}
+
 
 def _closure_reason(now) -> Optional[str]:
     """今日休市原因：'national'（預先公布的國定假日）、'typhoon'（颱風／天災臨時休市）、

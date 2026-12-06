@@ -1180,6 +1180,22 @@ class StateStore:
             logger.error(f"set_meta: {e}")
             return False
 
+    def set_meta_if_newer(self, key: str, value: Any, stamp: float) -> bool:
+        """12/06：條件式寫入 meta——只有 stamp（epoch 秒）比資料庫裡那筆新才寫，比較與寫入在同一個 SQL 完成
+        （多實例並行時不讓較舊的快照覆蓋較新的）。updated_at 存成固定寬度的 UTC 時間字串，可直接比大小。
+        回傳是否真的寫入；資料庫錯誤回 False。"""
+        ts = datetime.fromtimestamp(float(stamp), timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f+00:00")
+        sql = ("INSERT INTO meta(key,value,updated_at) VALUES(?,?,?) "
+               "ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=EXCLUDED.updated_at "
+               "WHERE meta.updated_at IS NULL OR EXCLUDED.updated_at > meta.updated_at")
+        try:
+            with self._conn() as conn:
+                cur = conn.execute(sql, (key, json.dumps(value, ensure_ascii=False), ts))
+                return (cur.rowcount or 0) > 0
+        except Exception as e:
+            logger.warning(f"set_meta_if_newer({key}): {e}")
+            return False
+
     def update_meta_existing(self, key: str, value: Any) -> bool:
         """只更新已存在的 meta（不存在就不寫）：回傳是否真的更新到一列。
         用在「另一台可能剛刪掉」的鍵，避免 set_meta 的 upsert 把已刪除的資料插回去（Codex 12/05 第6輪）。"""
@@ -1721,6 +1737,20 @@ class StateStore:
         except Exception as e:
             logger.warning(f"get_inst_dates: {e}")
             return []
+
+    def get_inst_day(self, trade_date: str) -> Optional[Dict[str, Dict]]:
+        """某一交易日（YYYY-MM-DD）已存的全市場三大法人（張）。讀取失敗回 None（與「該日沒有資料」回 {} 分開）。"""
+        try:
+            with self._conn() as conn:
+                rows = conn.execute(
+                    "SELECT code,name,foreign_net,trust_net,total_net FROM inst_daily WHERE trade_date=?",
+                    (trade_date,)
+                ).fetchall()
+            return {r["code"]: {"name": r["name"], "foreign_net": r["foreign_net"], "trust_net": r["trust_net"],
+                                "total_net": r["total_net"]} for r in rows}
+        except Exception as e:
+            logger.warning(f"get_inst_day {trade_date}: {e}")
+            return None
 
     def get_inst_since(self, min_date: str, code: Optional[str] = None) -> List[Dict]:
         """code 有給時只讀那一檔（2026-11-14 記憶體稽核：個股頁原本每次讀全市場 20 天約 2.6 萬列、約 13MB 再於 Python 篩選）。"""
