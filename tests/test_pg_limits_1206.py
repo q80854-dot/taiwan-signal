@@ -367,18 +367,34 @@ def test_module_ddl_waits_for_lock_but_dml_does_not(fake):
         c.execute("INSERT INTO t VALUES (?)", (1,))
     assert not any("lock_timeout" in q for q in made[0].sql)          # 一般讀寫：仍受 5 秒 lock_timeout
     n = len(made[0].sql)
-    with store._conn() as c:
-        c.execute("  alter TABLE x ADD COLUMN IF NOT EXISTS y TEXT")
-        c.execute("CREATE INDEX IF NOT EXISTS i ON x(y)")
+    with store._conn() as c:                                           # 同一筆交易：先建表、再刪舊資料（prune_notice_log 的寫法）
+        c.execute("CREATE TABLE IF NOT EXISTS x (y TEXT)")
+        c.execute("DELETE FROM x WHERE y < ?", ("a",))
+        c.execute("  alter TABLE x ADD COLUMN IF NOT EXISTS z TEXT")
     new = [q for c in made for q in c.sql][n:]
-    assert new.count("SET LOCAL lock_timeout = 0") == 1                 # 同一筆交易只設一次
-    assert new.index("SET LOCAL lock_timeout = 0") < next(i for i, q in enumerate(new) if "alter TABLE" in q)
+    i_c = next(i for i, q in enumerate(new) if "CREATE TABLE IF NOT EXISTS x" in q)
+    i_d = next(i for i, q in enumerate(new) if q.startswith("DELETE FROM x"))
+    i_a = next(i for i, q in enumerate(new) if "alter TABLE x" in q)
+    assert new[i_c - 1] == "SET LOCAL lock_timeout = 0"                # 建表前：不設等鎖上限
+    assert new[i_c + 1] == "SET LOCAL lock_timeout = 5000"             # 建表後立刻恢復
+    assert "SET LOCAL lock_timeout = 0" not in new[i_c + 1:i_d]        # 刪除時仍受 5 秒上限
+    assert new[i_a - 1] == "SET LOCAL lock_timeout = 0" and new[i_a + 1] == "SET LOCAL lock_timeout = 5000"
     n = len([q for c in made for q in c.sql])
     with store._conn() as c:
         c.executescript("CREATE TABLE IF NOT EXISTS z (a TEXT)")
     new = [q for c in made for q in c.sql][n:]
-    assert new.count("SET LOCAL lock_timeout = 0") == 1
-    assert new.index("SET LOCAL lock_timeout = 0") < next(i for i, q in enumerate(new) if "CREATE TABLE IF NOT EXISTS z" in q)
+    k = next(i for i, q in enumerate(new) if "CREATE TABLE IF NOT EXISTS z" in q)
+    assert new[k - 1] == "SET LOCAL lock_timeout = 0" and new[k + 1] == "SET LOCAL lock_timeout = 5000"
+
+
+def test_module_ddl_inside_critical_keeps_no_timeout(fake):
+    store, made = fake
+    with ss._critical():
+        with store._conn() as c:
+            c.execute("CREATE TABLE IF NOT EXISTS w (a TEXT)")
+            c.execute("INSERT INTO w VALUES (?)", ("x",))
+    sqls = [q for c in made for q in c.sql]
+    assert "SET LOCAL lock_timeout = 5000" not in sqls                 # 租約／推播去重：整筆維持不設上限
 
 
 def test_module_ddl_unchanged_when_lock_timeout_off(fake, monkeypatch):

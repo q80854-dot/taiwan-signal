@@ -175,21 +175,34 @@ class _CursorShim:
         if self._pid != os.getpid():
             raise psycopg2.InterfaceError("連線屬於父程序（fork 前借出），子程序不可使用")
 
-    def _ddl_wait_for_lock(self, sql: str, force: bool = False):
+    def _is_ddl(self, sql: str, force: bool = False) -> bool:
         """12/06 P2 審查 L1：各模組第一次使用時才建表／加欄位／建索引（CREATE、ALTER、DROP），
-        維持改版前「等到拿到鎖為止」，不受 5 秒 lock_timeout 限制（逾時會讓建表失敗、該功能整段報錯）。
-        SET LOCAL 只影響這一筆交易。"""
-        if getattr(self, "_ddl_unlocked", False) or not PG_LOCK_TIMEOUT_MS:
-            return
-        if force or sql.lstrip().upper().startswith(("CREATE", "ALTER", "DROP")):
-            self._raw.execute("SET LOCAL lock_timeout = 0")
-            self._ddl_unlocked = True
+        維持改版前「等到拿到鎖為止」，不受 5 秒 lock_timeout 限制（逾時會讓建表失敗、該功能整段報錯）。"""
+        return bool(PG_LOCK_TIMEOUT_MS) and (force or sql.lstrip().upper().startswith(("CREATE", "ALTER", "DROP")))
+
+    def _run_ddl(self, sql: str, params=None):
+        """只有這一句 DDL 不設等鎖上限；執行完立刻恢復（同一筆交易之後的一般讀寫仍受 lock_timeout，Codex 12/06）。
+        租約、推播去重、啟動建表（_critical／_no_lock_timeout）本來就整筆不設上限，不恢復。"""
+        self._raw.execute("SET LOCAL lock_timeout = 0")
+        try:
+            if params is None:
+                self._raw.execute(sql)
+            else:
+                self._raw.execute(sql, params)
+        finally:
+            if not (getattr(_STMT_TLS, "no_lock_timeout", False) or getattr(_STMT_TLS, "critical", False)):
+                try:
+                    self._raw.execute(f"SET LOCAL lock_timeout = {int(PG_LOCK_TIMEOUT_MS)}")
+                except Exception:
+                    pass        # DDL 失敗後交易已中止，這句也會失敗；交易會整筆 rollback，不影響下一筆
 
     def execute(self, sql: str, params: tuple = ()):
         if self._pg:
             self._same_process()
-            self._ddl_wait_for_lock(sql)
-            self._raw.execute(sql.replace("?", "%s"), params)
+            if self._is_ddl(sql):
+                self._run_ddl(sql.replace("?", "%s"), params)
+            else:
+                self._raw.execute(sql.replace("?", "%s"), params)
             return self._raw
         return self._raw.execute(sql, params)
 
@@ -197,8 +210,10 @@ class _CursorShim:
         # psycopg2 cursor.execute 可以一次送出多個以 ; 分隔的 DDL 陳述句，不需要 executescript
         if self._pg:
             self._same_process()
-            self._ddl_wait_for_lock(sql, force=True)       # executescript 只用於建表／建索引
-            self._raw.execute(sql)
+            if self._is_ddl(sql, force=True):              # executescript 只用於建表／建索引
+                self._run_ddl(sql)
+            else:
+                self._raw.execute(sql)
         else:
             self._raw.executescript(sql)
 
