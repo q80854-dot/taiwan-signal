@@ -4,6 +4,7 @@ risk_manager.py — 台股波段版 v1.0
 修正：check_vix → check_market_circuit_breaker（大盤跌幅）
 新增：check_foreign_flow、台股張數風控
 """
+import math
 import logging
 import threading
 import pytz
@@ -84,20 +85,45 @@ TZ_TAIPEI = pytz.timezone("Asia/Taipei")
 # get_system_status() 與訊號推播都能看見「這次判斷是建立在缺資料之上」，
 # 而不是被無聲吞掉。level 也新增 "unknown"，跟既有的 extreme/high/warning/
 # normal/positive 分開，避免呼叫端誤把「不知道」當「normal」處理。
+def _finite(v):
+    """可用的數值才回傳 float；None、空字串、非數字字串、NaN、無限大一律回 None（2026-12-06 W08）。"""
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return f if math.isfinite(f) else None
+
+
 def check_market_circuit_breaker(market_overview: Dict) -> Dict:
-    idx=market_overview.get("index",{}); twii=idx.get("twii",{}); vix_d=idx.get("vix",{})
-    twii_available = bool(twii) and twii.get("source") != "error"
-    vix_available   = bool(vix_d) and vix_d.get("source") != "error"
+    _d = lambda v: v if isinstance(v, dict) else {}      # 形狀不對（None、字串）當作缺失，不讓 .get() 丟例外
+    idx=_d(_d(market_overview).get("index")); twii=_d(idx.get("twii")); vix_d=_d(idx.get("vix"))
+    # ★ 2026-12-06 W08（站主核准 OD-1205-03 (b)，TS-007）：原本只看物件存在且 source 不是 error 就判「資料可用」，
+    # 缺 chg／price（或為 None、NaN、非數字）時代入 0%／20 照常判 normal。改為：關鍵欄位不是有效數值＝該項資料缺失，
+    # 比照整份缺失標 data_available=False（signal_engine 依此擋新多單）；熔斷門檻只用真的取得的數值判斷。
+    _chg = _finite(twii.get("chg")); _vix = _finite(vix_d.get("price"))
+    if twii.get("prev_known") is False:                  # 來源沒有昨收：chg=0 是佔位值，不是平盤
+        _chg = None
+    if _vix is not None and _vix <= 0:
+        _vix = None
+    twii_available = bool(twii) and twii.get("source") != "error" and _chg is not None
+    vix_available   = bool(vix_d) and vix_d.get("source") != "error" and _vix is not None
     if not twii_available:
-        logger.warning("check_market_circuit_breaker: market_overview 缺少 twii 資料，twii_chg 會當作 0% 處理，並標記 data_available=False")
+        logger.warning("check_market_circuit_breaker: 大盤漲跌幅缺失或無效，不以 0% 判斷熔斷，標記 data_available=False")
     if not vix_available:
-        logger.warning("check_market_circuit_breaker: market_overview 缺少 vix 資料，vix 會當作 20 處理，並標記 data_available=False")
+        logger.warning("check_market_circuit_breaker: VIX 缺失或無效，不以 20 判斷熔斷，標記 data_available=False")
     data_available = twii_available and vix_available
-    twii_chg=float(twii.get("chg",0) or 0); vix=float(vix_d.get("price",20) or 20)
-    if twii_chg<=CB["twii_drop_stop"] or vix>=CB["vix_extreme"]:
+    twii_chg = _chg if twii_available else 0.0      # 顯示用欄位維持數值型別；判斷只用下面的 _tw_hit／_vx_hit
+    vix = _vix if vix_available else 20.0
+    _tw_stop = twii_available and twii_chg <= CB["twii_drop_stop"]
+    _vx_ext = vix_available and vix >= CB["vix_extreme"]
+    _tw_caut = twii_available and twii_chg <= CB["twii_drop_caution"]
+    _vx_high = vix_available and vix >= CB["vix_high"]
+    if _tw_stop or _vx_ext:
         return {"triggered":True,"level":"extreme","twii_chg":twii_chg,"vix":vix,"data_available":data_available,
                 "message":f"🚨 大盤重挫 {twii_chg:.1f}% / VIX {vix:.0f}，暫停所有多單","action":"stop_buy"}
-    if twii_chg<=CB["twii_drop_caution"] or vix>=CB["vix_high"]:
+    if _tw_caut or _vx_high:
         return {"triggered":True,"level":"high","twii_chg":twii_chg,"vix":vix,"data_available":data_available,
                 "message":f"⚠️ 大盤偏弱 {twii_chg:.1f}%，謹慎操作","action":"reduce_confidence"}
     if not data_available:
@@ -284,8 +310,17 @@ def plan_rescale(open_rows: List[Dict], balance: float = None, max_positions: in
 # （config.MAX_PORTFOLIO_RISK，預設 15%）：所有進行中部位的「最壞同時停損」總和超過此比例時，
 # 回 exceeded=True，由 run_all_checks 當 blocker 擋掉新訊號（只擋新單、不動既有部位）。
 def check_margin_usage(active_signals: List[Dict]) -> Dict:
-    total_risk_pct=sum(s.get("risk_pct",0) for s in active_signals)
-    total_risk_twd=sum(s.get("risk_twd",0) for s in active_signals)
+    # ★ 2026-12-06 W08（站主核准 OD-1205-03 (b)，V17）：缺 risk_twd 原本當 0 加總，總風險被低估。
+    # 改為：有任何部位缺值就不給合計（total_risk_twd=None、incomplete=True）並發出警示；這個檢查仍未接入發訊流程。
+    _missing = [s.get("ticker") or s.get("code") or "?" for s in active_signals if _finite(s.get("risk_twd")) is None]
+    if _missing:
+        logger.warning(f"check_margin_usage: {len(_missing)} 筆部位缺停損風險金額（risk_twd），不計算組合風險合計：{_missing[:10]}")
+        return {"total_risk_pct": None, "total_risk_twd": None, "portfolio_pct": None,
+                "hard_limit_pct": round(MAX_PORTFOLIO_RISK*100, 1), "warning": True, "exceeded": None,
+                "incomplete": True, "missing_risk_twd": len(_missing),
+                "message": f"⚠️ {len(_missing)} 筆部位缺停損風險金額，組合總風險無法計算"}
+    total_risk_pct=sum(_finite(s.get("risk_pct")) or 0 for s in active_signals)
+    total_risk_twd=sum(_finite(s.get("risk_twd")) for s in active_signals)
     total_value=sum(s.get("position_value",0) for s in active_signals)
     portfolio_pct=round(total_value/ACCOUNT_BALANCE_TWD*100,1) if ACCOUNT_BALANCE_TWD else 0
     hard=MAX_PORTFOLIO_RISK*100

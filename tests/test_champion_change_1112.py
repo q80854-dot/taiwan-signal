@@ -38,6 +38,8 @@ def _run(monkeypatch, direction, score, weekly, **mo_extra):
                         lambda p, sl, **k: {"shares": 2000, "lots": 2.0, "risk_twd": 1000, "risk_pct": 0.2,
                                             "position_value": 2000 * p, "roundtrip_cost": 100, "breakeven_pct": 0.1})
     mo = {"can_trade": True, "market_status": "normal", "sentiment_score": 30,
+          # 12/06 W08：大盤漲跌幅、VIX 缺失時不發多單；這裡測其他關卡，給有效值
+          "index": {"twii": {"chg": 0.3, "source": "test"}, "vix": {"price": 15.0, "source": "test"}},
           "regime": {"available": True, "trend": "bearish" if direction == "sell" else "bullish"}}
     mo.update(mo_extra)
     sig = se.generate_signal_tw("9999.TW", _STOCK, {"daily": _daily("down" if direction == "sell" else "up")}, mo)

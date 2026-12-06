@@ -36,7 +36,9 @@ def env(monkeypatch):
     monkeypatch.setattr(stock_universe, "get_scan_batches", lambda batch_size=50: [universe])
     monkeypatch.setattr(data_fetcher, "fetch_market_overview",
                         lambda: {"can_trade": True, "market_status": "normal", "sentiment_score": 30,
-                                 "margin": {"date": "20990102"}, "foreign": {"date": "20990102"}})
+                                 "margin": {"date": "20990102"}, "foreign": {"date": "20990102"},
+                                 # 12/06 W08：大盤漲跌幅、VIX 缺失時不發多單（08:55 備援也會重驗），測試給有效值
+                                 "index": {"twii": {"chg": 0.3, "source": "test"}, "vix": {"price": 15.0, "source": "test"}}})
     monkeypatch.setattr(data_fetcher, "_cache_clear_all", lambda: None)
     monkeypatch.setattr(data_fetcher, "fetch_institutional_flow", lambda *a, **k: {})
     for fn in ("capture_candidates", "flush_controls", "flush_rejects", "resolve_pending",

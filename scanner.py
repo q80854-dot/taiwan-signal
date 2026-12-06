@@ -503,6 +503,7 @@ class TWScanEngine:
                 logger.warning(f"run_daily_scan: 取得執行權後讀取完成標記失敗（{e}），照常執行")
             self._lease = lease
             self._mode, self._slot = mode, slot_r
+            self._slot_day = today      # 2026-12-06 #4：完成標記寫回進場時的日期（22:00 場次跨午夜才跑完也記在原場次）
             check_unpushed_signals(f"{slot_r} 掃描開始")   # SYS-10：上一批入帳後未推播完成 → 通知站主
             job = None
             try:
@@ -526,6 +527,7 @@ class TWScanEngine:
         finally:
             self._mode = "close"
             self._slot = "1630"
+            self._slot_day = None
             self._lease = None
             if lease:
                 lease.release()
@@ -878,6 +880,13 @@ class TWScanEngine:
             from signal_engine import fit_to_cash
             from config import ACCOUNT_BALANCE_TWD
             from risk_manager import open_risk_cap
+            # ★ 2026-12-06 W08（站主核准 OD-1205-03 (b)，V17）：既有部位缺停損風險金額（risk_twd）時，原本當 0，
+            # 新單可用的風險額度被高估。改為拒絕計算：丟出例外走下方 fail-closed（本次新訊號不發，呼叫端通知站主）。
+            from risk_manager import _finite as _fin
+            _miss = [p.get("ticker") or p.get("code") or "?" for p in (active_positions or []) if _fin(p.get("risk_twd")) is None]
+            if _miss:
+                raise ValueError(f"既有部位缺停損風險金額（risk_twd）：{', '.join(map(str, _miss[:10]))}"
+                                 f"{' 等' if len(_miss) > 10 else ''}，無法計算剩餘風險額度")
             _cash = ACCOUNT_BALANCE_TWD - sum((p.get("entry_price") or 0) * (p.get("suggested_shares") or p.get("suggested_lots") or 0)
                                               for p in (active_positions or []))
             # 全部未平倉＋新單的停損風險合計上限：扣掉既有部位的停損風險後才是新單可用的額度
@@ -1495,7 +1504,8 @@ class TWScanEngine:
         )
         self._session_scan_done(_target, run_id)
         try:   # ★ 2026-11-29：每個排程時段的完成標記（各時段看門狗用）
-            store.set_meta(f"scan_slot_done:{datetime.now(timezone(timedelta(hours=8))).strftime('%Y-%m-%d')}:{self._slot}",
+            _day = getattr(self, "_slot_day", None) or datetime.now(timezone(timedelta(hours=8))).strftime('%Y-%m-%d')
+            store.set_meta(f"scan_slot_done:{_day}:{self._slot}",
                            {"at": datetime.now(timezone.utc).isoformat(), "run_id": run_id,
                             "target": _target, "sent": len(final_signals)})
         except Exception as e:
@@ -1554,6 +1564,19 @@ class TWScanEngine:
                 return {"ok": False, "reason": "risk_gate"}
             held = {p.get("ticker") for p in pending}
             qualified = [x for x in (cands.get("signals") or []) if x.get("ticker") not in held]
+            # ★ 2026-12-06 W08：備援名單可能來自較早的場次，用現在的大盤／VIX 重驗多單硬閘門；無法確認就不發多單
+            if any(x.get("direction") == "buy" for x in qualified):
+                try:
+                    from data_fetcher import fetch_market_overview
+                    from risk_manager import check_market_circuit_breaker
+                    _mc = check_market_circuit_breaker(self._call_with_timeout(self._MARKET_OVERVIEW_TIMEOUT_SEC, fetch_market_overview))
+                except Exception as e:
+                    _mc = {"data_available": False, "message": f"大盤資料取得失敗：{e}"}
+                if _mc.get("action") == "stop_buy" or _mc.get("data_available") is not True:
+                    _nb = sum(1 for x in qualified if x.get("direction") == "buy")
+                    qualified = [x for x in qualified if x.get("direction") != "buy"]
+                    send_alert(f"⚠️ 08:55 備援定案：大盤／VIX {'觸發熔斷' if _mc.get('action') == 'stop_buy' else '資料不完整'}，"
+                               f"排除 {_nb} 檔做多候選（{_mc.get('message') or ''}）", "warning")
             self._exp_bar_date = cands.get("bar_date")
             self._sel = {x.get("ticker"): {"raw": x.get("score"), "status": None, "sig": x} for x in qualified}
             self._sel_live = set(self._sel)
@@ -1570,6 +1593,12 @@ class TWScanEngine:
                                                               MAX_SIMULTANEOUS_POSITIONS - len(pending)))
             final, err = self._cash_risk_fit(picked[:cap], pending)
             final = [] if err else final
+            if err:   # 2026-12-06：備援路徑原本只記 log，比照正式路徑通知站主
+                try:
+                    from telegram_bot import send_alert
+                    send_alert("🛑 08:55 備援定案：資金／風險上限檢查失敗，本次不發新訊號\n原因：" + err, "warning")
+                except Exception as e:
+                    logger.warning(f"備援資金檢查失敗通知推播失敗: {e}")
             import uuid as _uuid
             run_id = f"fb{src}-{datetime.now(timezone(timedelta(hours=8))).strftime('%Y%m%d-%H%M%S')}-{_uuid.uuid4().hex[:6]}"
             for x in final:
@@ -1726,6 +1755,11 @@ class TWScanEngine:
                     bars.append({"bar_date": d, "open": opens[i] if i < len(opens) else None,
                                  "high": highs[i], "low": lows[i],
                                  "close": closes[i] if i < len(closes) else lows[i]})
+                # ★ 2026-12-06 W09（站主核准 OD-1205-04 (a)，V14／N01）：最後一根明確標為未定案（盤中暫定價，
+                # last_bar_final == 0）時不拿來結算，避免盤中手動掃描以暫定低點／高點提前結案；None（未知）維持現行。
+                # 前面已定案的 K 棒照常判斷，只是最後這一根等收盤定案後的下一次掃描再算。
+                if bars and dates and data.get("last_bar_final") == 0 and bars[-1]["bar_date"] == dates[-1]:
+                    bars = bars[:-1]
                 # ★ 2026-11-14（稽核 BUG-1，使用者同意修正）：fetch_ohlcv 是 Yahoo 還原價（auto_adjust），
                 # 持有期內一遇除權息，訊號日之後、除息日之前的 K 棒會整段被往下調，但存的停損／停利是
                 # 當時的未還原價——直接比會冒出假停損、漏掉停利、損益也錯。比照 shadow._rescale：以

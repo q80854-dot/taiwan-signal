@@ -503,7 +503,7 @@ def test_main_path_keeps_marker_when_telegram_module_unloadable():
     assert 'return "partial"' in ps[:ps.index("def _alert_unknown")]
     assert "_notify_unpushed_now(run_id, self._slot, self._unpushed_targets(final_signals, _push_st), _push_st)" in main
     fb = src[src.index("def run_consensus_fallback"):]
-    assert 'self._unpushed_targets(final, _push_st), _push_st)' in fb[:6000]
+    assert 'self._unpushed_targets(final, _push_st), _push_st)' in fb[:9000]   # 12/06 備援加了 W08 大盤重驗，函式變長
 
 
 

@@ -338,9 +338,9 @@ def setup_scheduler():
     # 這兩個官方端點常比別人晚公布（甚至拖到深夜／長假前後），落在這個空窗就要等隔天或靠有人開頁面才補。
     # 改為平日「全天候持續追」：公布／收盤時段（14:00–23:59）每 5 分鐘；其餘時段（含盤中與清晨）每 20 分鐘。
     # job_poll 只有在某項真的落後時才會打官方 API，沒落後時只讀快取／資料庫，成本極低，所以放寬排程很安全。
-    # 颱風／天災臨時休市：平日 09:00–21:00 每 15 分鐘自動偵測一次（內部節流＋判定後整天沿用），
+    # 颱風／天災臨時休市：平日 05:00–21:45 每 15 分鐘自動偵測一次（11:00 前看人事行政總處停班公告，之後看官方行情；內部節流＋判定後整天沿用），
     # 另開機後 60 秒先探一次，讓剛啟動的 worker 也盡快知道今天是否休市。
-    scheduler.add_job(job_typhoon_watch, CronTrigger(hour="9-21", minute="*/15", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="typhoon_watch", replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(job_typhoon_watch, CronTrigger(hour="5-21", minute="*/15", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="typhoon_watch", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_typhoon_watch, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=60), id="typhoon_watch_boot", replace_existing=True)
     scheduler.add_job(job_freshness_poll, CronTrigger(hour="14-23", minute="*/5", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="freshness_poll", replace_existing=True, max_instances=1, coalesce=True)
     # 12/06 系統檢查：週五深夜才公布的資料（融資、外資持股、日行情常拖到 23:55 後）原本整個週末都不會再抓，改含週六上午

@@ -77,6 +77,10 @@
 
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
+| 2026-12-06 | OWNER-1206-W08B | 凍結檔變更：大盤漲跌幅或 VIX 缺失時不產生新多單（`macro_data`）；既有部位缺 `risk_twd` 時資金／風險檢查拒算、本次不發新訊號並通知站主。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
+| 2026-12-06 | OWNER-1206-W09A | 凍結檔變更：結算略過明確標為未定案的最後一根 K 棒。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
+| 2026-12-06 | OWNER-1206-SCAN4 | 凍結檔變更：時段完成標記改用掃描開始時的台北日期。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
+| 2026-12-06 | OWNER-1206-CLOSURE3 | 早盤先查人事行政總處停班停課公告判斷颱風停市；11:00 起以 MIS 成交覆蓋。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
 | 2026-12-05 | DATA-1205-SECTOR | 產業分類上市／上櫃分開抓，失敗市場沿用上一份官方分類（記憶體→硬碟→資料庫），日行情快取新增 `sector_fallback`。不改門檻與權重，config_hash 不變。 | 使用者 12/05（DECISION_LOG） | revert 該 commit |
 | 2026-12-05 | DATA-1205-FMSCHEMA | FinMind 格式不符（非 JSON、缺 data 清單）對所有呼叫都當失敗、不寫快取；合法空清單照舊。 | 使用者 12/05（DECISION_LOG） | revert 該 commit |
 | 2026-12-05 | DATA-1205-MARGIN | 大盤融資：證交所解析不到時也試 FinMind 備援；都沒有維持缺值。 | 使用者 12/05（DECISION_LOG） | revert 該 commit |
