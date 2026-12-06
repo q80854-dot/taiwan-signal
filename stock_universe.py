@@ -1073,7 +1073,8 @@ def _get_raw_universe_inner(force_refresh=False) -> Dict:
 _RAW_DL_LOCK = threading.Lock()
 
 _KEEP_COMPLETE_RATIO = 0.9    # 已存那份至少九成是已定案的官方行情列，才拿來比較
-_FILL_FIELDS = ("close", "open", "high", "low", "change", "change_pct")
+_FILL_FIELDS = ("close", "open", "high", "low")
+_FILL_PAIR = ("change", "change_pct")      # 漲跌與漲跌幅成對補：只在這次兩欄都缺時才一起補（獨立複審 12/06：避免「漲跌 0、漲跌幅 2%」）
 
 
 def _is_final_row(s: Dict) -> bool:
@@ -1087,6 +1088,10 @@ def _fill_same_day(fresh_row: Dict, prior_row: Dict):
     for f in _FILL_FIELDS:
         if out.get(f) is None and prior_row.get(f) is not None:
             out[f] = prior_row[f]; n += 1
+    if all(out.get(f) is None for f in _FILL_PAIR) and all(prior_row.get(f) is not None for f in _FILL_PAIR):
+        for f in _FILL_PAIR:
+            out[f] = prior_row[f]
+        n += 1
     if out.get("volume_unknown") and not prior_row.get("volume_unknown") and prior_row.get("volume_lots") is not None:
         out["volume_lots"] = prior_row["volume_lots"]; out.pop("volume_unknown", None); n += 1
     return out, bool(n)
@@ -1255,14 +1260,9 @@ def _download_raw_universe() -> Dict:
     # 各自標示，並在兩邊日期不同時明確示警，而不是假裝這是同一天的市場
     # 總覽。quote_trading_date 保留（優先 TWSE、退而求其次 TPEX）供舊欄位
     # 相容使用，但新增的兩個欄位才是正確判斷「這筆資料到底是哪一天」的依據。
-    tse_quote_date = None
-    for s in tse:
-        if s.get("quote_date"):
-            tse_quote_date = s["quote_date"]; break
-    otc_quote_date = None
-    for s in tpex:
-        if s.get("quote_date"):
-            otc_quote_date = s["quote_date"]; break
+    # 12/06 獨立複審 L1：合併後同一市場可能混有沿用的已存列，改取「最多檔所在的行情日」，不取第一列的日期
+    tse_quote_date = dominant_quote_date(tse)
+    otc_quote_date = dominant_quote_date(tpex)
     quote_trading_date = tse_quote_date or otc_quote_date
 
     payload = {"stocks": all_stocks, "sector_map": sector_map, "sector_fallback": _sector_fallback,

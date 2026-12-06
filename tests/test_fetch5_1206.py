@@ -68,14 +68,23 @@ def test_keep_newer_market_per_code_newer_row_wins():
 
 
 def test_keep_newer_market_same_day_fills_missing_fields_keeps_explicit_zero():
-    prior = [dict(r, volume_lots=500, change_pct=1.5) for r in _rows("TSE", "2026-10-16", 2)]
+    prior = [dict(r, volume_lots=500, change=0.15, change_pct=1.5) for r in _rows("TSE", "2026-10-16", 2)]
     fresh = [dict(r, volume_lots=0, volume_unknown=True, change_pct=None) for r in _rows("TSE", "2026-10-16", 1)] + \
             [dict(_rows("TSE", "2026-10-16", 2)[1], volume_lots=0, change_pct=0.0)]
     out, why = su._keep_newer_market(fresh, prior, "TSE")
     a, b = out[0], out[1]
     assert why == "filled_same_day"
     assert a["volume_lots"] == 500 and "volume_unknown" not in a and a["change_pct"] == 1.5
+    assert a["change"] == 0.15                                           # 漲跌與漲跌幅成對補
     assert b["volume_lots"] == 0 and b["change_pct"] == 0.0              # 這次明確給的 0 保留
+
+
+def test_fill_same_day_does_not_mix_change_and_pct():
+    """獨立複審 12/06：這次漲跌給了 0、漲跌幅缺 → 不拿已存的漲跌幅來補（避免「漲跌 0、漲跌幅 2%」）。"""
+    prior = dict(_rows("TSE", "2026-10-16", 1)[0], change=0.2, change_pct=2.0)
+    fresh = dict(_rows("TSE", "2026-10-16", 1)[0], change=0.0, change_pct=None)
+    out, filled = su._fill_same_day(fresh, prior)
+    assert out["change"] == 0.0 and out["change_pct"] is None and filled is False
 
 
 def test_best_prior_by_market_prefers_newer_store():
@@ -261,13 +270,34 @@ def _inst_rows(n=3):
             for i in range(n)}
 
 
-def test_t86_both_fail_uses_same_day_db(inst_env):
-    store.upsert_inst_daily("2026-10-12", _inst_rows())
-    d = df.fetch_institutional_flow("20261012", wait=-1)       # 掃描／指定日期也可用同日資料
-    assert set(d) == {"A0", "A1", "A2"} and d["A1"]["foreign_net"] == 200
-    assert d["A1"]["signal"] == "buy"
-    assert df._inst_src["inst_20261012"] == "db" and df.inst_used_date("20261012") == "2026-10-12"
-    assert df._inst_ttl("inst_20261012") == 180               # 資料庫來的只快取 3 分鐘
+def test_t86_both_fail_same_day_db_is_web_only(inst_env):
+    """獨立複審 12/06 M1：兩來源都失敗時，資料庫同日資料只給網頁；掃描與指定日期查詢維持原行為（空值），
+    網頁放進快取的資料庫來源資料，掃描也不會讀到。"""
+    days = df._inst_today_days()
+    iso0 = f"{days[0][:4]}-{days[0][4:6]}-{days[0][6:]}"
+    store.upsert_inst_daily(iso0, _inst_rows())
+    assert df.fetch_institutional_flow(days[0], wait=-1) == {}     # 指定日期：不用資料庫備援
+    df._inst_fail_until.clear()
+    assert df.fetch_institutional_flow(wait=-1) == {}               # 掃描：不用資料庫備援
+    df._inst_fail_until.clear()
+    w, wi = df.fetch_institutional_flow_info()                     # 網頁：同日資料庫資料，不標 stale
+    assert set(w) == {"A0", "A1", "A2"} and w["A1"]["foreign_net"] == 200 and w["A1"]["signal"] == "buy"
+    assert wi == {"date": days[0], "stale": False, "source": "db"}
+    assert df._inst_src["inst_today"] == "db" and df._inst_ttl("inst_today") == 180   # 只快取 3 分鐘
+    assert df.fetch_institutional_flow(wait=-1) == {}               # 快取裡有網頁那份，掃描仍不拿
+    w2, wi2 = df.fetch_institutional_flow_info()                   # 掃描失敗的冷卻期間，網頁照樣拿到同日那份
+    assert w2 is w and wi2 == wi
+
+
+def test_t86_scan_refresh_success_replaces_web_db_copy(inst_env, monkeypatch):
+    days = df._inst_today_days()
+    store.upsert_inst_daily(f"{days[0][:4]}-{days[0][4:6]}-{days[0][6:]}", _inst_rows())
+    df.fetch_institutional_flow_info()
+    monkeypatch.setattr(df, "_inst_day", lambda ds: ({"Z": {"name": "Z", "foreign_net": 1, "trust_net": 0,
+                                                            "total_net": 1, "signal": "neutral"}}, "ok", "twse_t86"))
+    assert set(df.fetch_institutional_flow(wait=-1)) == {"Z"}      # 掃描重抓來源成功
+    _, wi = df.fetch_institutional_flow_info()
+    assert wi["source"] == "twse_t86"
 
 
 def test_t86_db_rows_with_missing_values_are_skipped(inst_env, monkeypatch):

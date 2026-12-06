@@ -1886,10 +1886,10 @@ def fetch_institutional_flow_info(date_str=None, wait: Optional[float] = None):
     日期與資料出自同一個快取項目（12/06 Codex 審查：事後再查全域狀態，並行刷新時日期會和資料對不上）。"""
     cache_k = f"inst_{date_str or 'today'}"
     # 12/06（Codex 抓資料稽核 #8）：兩個來源都失敗時，網頁可暫用資料庫較早一天的資料（標原資料日期與 stale）；
-    # 掃描（wait=-1）與指定日期查詢不退回較早的日子，維持原本的日期與資料品質條件（同日資料庫資料兩者都可用）
+    # 掃描（wait=-1）與指定日期查詢不退回較早的日子，也不用資料庫同日資料，維持原本的日期與資料品質條件（獨立複審 12/06 M1）
     allow_stale = date_str is None and wait != -1
-    if (hit := _inst_cache_pair(cache_k)) and hit[0]:
-        return hit
+    if (hit := _inst_cache_pair(cache_k)) and hit[0] and (allow_stale or hit[1].get("source") != "db"):
+        return hit                                                     # 掃描與指定日期不用網頁的資料庫同日備援（見 _inst_fetch_locked）
     if time.time() < _inst_fail_until.get(cache_k, 0):                 # 剛失敗過，短時間內不再重打（避免每檔股票各等一次逾時）
         if not allow_stale:
             return {}, dict(_INST_NONE)
@@ -1981,7 +1981,7 @@ def _inst_db_latest_before(date_str: str):
 
 def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
     """回傳 (資料, {date, stale, source})。"""
-    if (hit := _inst_cache_pair(cache_k)) and hit[0]:
+    if (hit := _inst_cache_pair(cache_k)) and hit[0] and (allow_stale or hit[1].get("source") != "db"):
         return hit
     if time.time() < _inst_fail_until.get(cache_k, 0):
         if allow_stale:
@@ -1999,9 +1999,11 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
         if st == "error":
             err_day = ds
             break
-    if not result and err_day and (date_str is not None or err_day == days[0]):
+    if not result and err_day and allow_stale and err_day == days[0]:
         # 12/06（Codex 抓資料稽核 #8）：證交所與 FinMind 都失敗 → 先讀資料庫「同一天」已存的資料（同一份官方資料）。
-        # 只限本次的目標日（指定日期，或今天這個目標交易日）；目標日回「查無」而往前找時遇到的失敗日不算同日（Codex 第 3 輪）
+        # 只限本次的目標日；目標日回「查無」而往前找時遇到的失敗日不算同日（Codex 第 3 輪）。
+        # 獨立複審 12/06 M1：只給網頁用（allow_stale）。掃描（wait=-1）與指定日期查詢維持原本行為（兩來源都失敗＝空），
+        # 也不讀網頁放進快取的資料庫來源資料（上面的快取判斷），選股輸入不因這項修改而改變。
         db = _inst_from_db(err_day)
         if db:
             result, used, src = db, err_day, "db"
