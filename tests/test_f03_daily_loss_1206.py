@@ -424,3 +424,51 @@ def test_alert_retry_releases_db_claim(real_store, monkeypatch):
     for _ in range(3):
         rm.check_daily_loss_limit(_tpe("2026-12-03 18:30"))
     assert len(calls) == 2                       # 用真實 claim_notice：失敗後釋放，第二次送出，之後去重
+
+
+# ── Codex 12/06 第 3 輪審查後補強 ──
+def test_strict_calendar_requires_year_coverage(monkeypatch):
+    """#1：官方休市表回的是別的年度、靜態清單也沒有該年度 → 嚴格模式回報無法確定（不當成開市）。"""
+    import data_fetcher
+    monkeypatch.setattr(data_fetcher, "_fetch_official_holiday_set", lambda: {"2027-01-01", "2027-02-08"})
+    monkeypatch.setattr(data_fetcher, "TW_MARKET_HOLIDAYS", {2027: ["2027-01-01"]})
+    monkeypatch.setattr(data_fetcher, "_typhoon_past", {"loaded": True, "ok": True, "dates": set()})
+    with pytest.raises(RuntimeError):
+        data_fetcher.market_closed_strict(datetime(2028, 1, 3))
+    assert data_fetcher.market_closed_strict(datetime(2027, 1, 4)) is False       # 有涵蓋的年度照常判斷
+    assert data_fetcher._is_tw_market_holiday(datetime(2028, 1, 3)) is False      # 既有呼叫端行為不變
+
+
+@pytest.mark.parametrize("bad", ["2026-12-04", ["2026-12-04", 5], ["12/04/2026"], {"d": 1}])
+def test_malformed_typhoon_history_not_loaded(real_store, monkeypatch, bad):
+    """#2：颱風休市歷史格式異常＝讀取失敗（不標記已載入），嚴格模式回報無法確定。"""
+    import data_fetcher
+    monkeypatch.setattr(data_fetcher, "_typhoon_past", {"loaded": False, "dates": set()})
+    real_store.set_meta("typhoon_closure_dates", bad)
+    data_fetcher._load_typhoon_past()
+    assert data_fetcher._typhoon_past["loaded"] is False and data_fetcher._typhoon_past["dates"] == set()
+    with pytest.raises(RuntimeError):
+        data_fetcher.market_closed_strict(datetime(2026, 12, 7))
+
+
+def test_concurrent_notify_does_not_swallow_retry(real_store, monkeypatch):
+    """#3：A 發送中（之後失敗）時 B 進來只會略過，不會寫回「已通知」；A 失敗釋放後下一次檢查會重送。"""
+    import threading, telegram_bot
+    gate, entered = threading.Event(), threading.Event()
+    calls = []
+
+    def _send(msg, level="info", **k):
+        calls.append(1)
+        if len(calls) == 1:
+            entered.set(); gate.wait(5)
+            return False
+        return True
+    monkeypatch.setattr(telegram_bot, "send_alert", _send)
+    a = threading.Thread(target=rm._notify_unavailable_once, args=("2026-12-03", "x"))
+    a.start(); entered.wait(5)
+    assert rm._notify_unavailable_once("2026-12-03", "x") is False         # B：A 發送中，略過
+    gate.set(); a.join(5)
+    assert rm._unavail_notice["day"] is None                              # A 失敗：本機未記錄
+    assert rm._notify_unavailable_once("2026-12-03", "x") is True         # 下一次重送成功
+    assert rm._notify_unavailable_once("2026-12-03", "x") is False        # 之後去重
+    assert len(calls) == 2

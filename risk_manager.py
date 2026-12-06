@@ -425,37 +425,40 @@ _unavail_lock = threading.Lock()
 
 
 def _notify_unavailable_once(day: str, detail: str):
-    """兩個來源都讀不到時通知站主一次（同一台北日期、同一實例只發一次；跨實例再以 claim_notice 去重，
-    資料庫壞掉時 claim_notice 會放行，仍受本機每日一次限制）。只送站主（send_alert 的 admin 名單），不含任何金額。"""
-    with _unavail_lock:
+    """兩個來源都讀不到（或交易日曆無法確定）時通知站主一次：同一台北日期只發一次。
+    - 本機：整段「預約→發送→成功才記錄／失敗就釋放」由 _unavail_lock 以非阻塞方式串行化；另一個執行緒正在發送時
+      直接略過（下一次檢查再看），不會出現「A 失敗釋放到一半、B 寫回已通知」而吃掉重送（Codex 12/06 第 3 輪 #3）。
+    - 跨實例：claim_notice 去重；資料庫壞掉時 claim_notice 會放行，仍受本機每日一次限制。
+    - 只送站主本人（private=True）、不寫網頁系統通知（web_event=False），內容不含任何金額。"""
+    if not _unavail_lock.acquire(blocking=False):
+        return False
+    try:
         if _unavail_notice["day"] == day:
             return False
-        _unavail_notice["day"] = day
-    key = f"alert:risk_daily_loss_unavailable:{day}"
-    claimed = False
-    try:
-        from state_store import store
-        claim = getattr(store, "claim_notice", None)
-        if claim is not None:
-            if not claim(key, 86400):
-                return False
-            claimed = True
-    except Exception:
-        pass
-    ok = False
-    try:
-        from telegram_bot import send_alert
-        # 只送站主本人（private=True），不寫入網頁系統通知（web_event=False）：系統告警不給會員看（AGENT_RULES 8）
-        ok = bool(send_alert("🛑 每日虧損熔斷：風控狀態讀不到，為安全起見已暫停新增訊號，"
-                             f"直到恢復。（{detail}）", "error", web_event=False, private=True))
-    except Exception as e:
-        logger.warning(f"每日虧損熔斷讀取失敗通知送出失敗：{e}")
-    if not ok:
-        # 所有管道都沒送出：放掉本機的「今天已通知」與資料庫的去重預約，下次檢查再試（Codex 12/06 第 1、2 輪 #6／#3）
-        with _unavail_lock:
-            if _unavail_notice["day"] == day:
-                _unavail_notice["day"] = None
-        if claimed:
+        key = f"alert:risk_daily_loss_unavailable:{day}"
+        claimed = False
+        try:
+            from state_store import store
+            claim = getattr(store, "claim_notice", None)
+            if claim is not None:
+                if not claim(key, 86400):
+                    _unavail_notice["day"] = day          # 其他實例已通知過
+                    return False
+                claimed = True
+        except Exception:
+            pass
+        ok = False
+        try:
+            from telegram_bot import send_alert
+            # 只送站主本人（private=True），不寫入網頁系統通知（web_event=False）：系統告警不給會員看（AGENT_RULES 8）
+            ok = bool(send_alert("🛑 每日虧損熔斷：風控狀態讀不到，為安全起見已暫停新增訊號，"
+                                 f"直到恢復。（{detail}）", "error", web_event=False, private=True))
+        except Exception as e:
+            logger.warning(f"每日虧損熔斷讀取失敗通知送出失敗：{e}")
+        if ok:
+            _unavail_notice["day"] = day
+        elif claimed:
+            # 所有管道都沒送出：釋放資料庫的去重預約（本機也未記錄），下次檢查再試（Codex 12/06 第 1、2 輪）
             try:
                 from state_store import store
                 rel = getattr(store, "release_notice", None)
@@ -463,7 +466,9 @@ def _notify_unavailable_once(day: str, detail: str):
                     rel(key)
             except Exception as e:
                 logger.warning(f"釋放每日虧損熔斷通知去重紀錄失敗：{e}")
-    return ok
+        return ok
+    finally:
+        _unavail_lock.release()
 
 
 def check_daily_loss_limit(now=None) -> Dict:

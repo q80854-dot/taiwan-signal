@@ -28,7 +28,7 @@ def _perf_basis():
     except Exception:
         rf, src, chk, mtd = 0.0, None, None, 20
     rf = float(rf or 0)
-    return {"risk_free_annual_pct": round(rf * 100, 3), "risk_free_source": src if rf > 0 else None,
+    return {"risk_free_annual": rf, "risk_free_annual_pct": round(rf * 100, 3), "risk_free_source": src if rf > 0 else None,
             "risk_free_checked": chk if rf > 0 else None, "risk_free_applied": rf > 0,
             "min_trading_days": int(mtd),
             "annualization": "依實際日期跨度：年數＝日曆天數÷365.25；夏普值每年期數＝報酬期數÷年數，每段報酬扣除該段實際天數的無風險報酬",
@@ -49,6 +49,26 @@ def _trading_days_between(d0, d1):
         if freshness.is_trading_day(d, holiday=_hol):
             n += 1
     return n
+
+
+def _with_base_day(trade_dates):
+    """績效計算用的日期序列：基準點＝第一個可交易日的「前一個市場交易日」（交易日曆），之後接各可交易日。
+    Codex 12/06 第 3 輪 #5：基準點不可直接用前一根 K 棒的日期——中間若有停牌／行情空窗，會把不可交易的日子算進樣本。
+    交易日曆查詢失敗時回 None（績效函式會標「缺少有效的起訖日期」，不年化）。"""
+    import freshness
+    from data_fetcher import _is_tw_market_holiday
+    d0 = _parse_day(trade_dates[0]) if trade_dates else None
+    if d0 is None:
+        return None
+    try:
+        p = d0
+        for _ in range(30):
+            p = p - timedelta(days=1)
+            if freshness.is_trading_day(p, holiday=lambda x: bool(_is_tw_market_holiday(x))):
+                return [p.strftime("%Y-%m-%d")] + list(trade_dates)
+    except Exception as e:
+        logger.warning(f"_with_base_day：交易日曆查詢失敗：{e}")
+    return None
 
 
 def _parse_day(s):
@@ -112,7 +132,7 @@ def calc_performance_metrics(equity_curve, trades=None, dates=None):
     if years and len(returns)>1:
         ppy=len(returns)/years
         # 每段報酬扣除「該段實際日曆天數」對應的無風險報酬（Codex 12/06 第 1 輪 #7：期間不等長時不扣同一個數）
-        _rf_a=basis["risk_free_annual_pct"]/100
+        _rf_a=basis["risk_free_annual"]          # 用原始設定值計算，顯示時才四捨五入（Codex 12/06 第 3 輪 #6）
         excess=[returns[i-1]-((1+_rf_a)**((days_all[i]-days_all[i-1]).days/365.25)-1) for i in range(1,len(days_all))]
         mean_e=sum(excess)/len(excess)
         # 分母用策略報酬本身的標準差（無風險報酬只影響分子）：權益完全沒有波動時仍判定「無法定義」，
@@ -863,8 +883,9 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
         trades.append({"ticker":ticker,"direction":d,"entry":open_trade["fill_price"],"close":cp,
                         "result":"forced_close","pnl_twd":pnl,"shares":shares,"pnl_pct":round(pnl/balance*100,2),
                         "score":open_trade["score"],"bar_in":open_trade["bar"],"bar_out":n-1,"hold_days":n-1-open_trade["bar"]})
-    # ★ F-09②：權益曲線第一點＝第 LOOKBACK-1 根收盤時的起始資金，之後每根一點 → 對應 dates[LOOKBACK-1:n]
-    metrics=calc_performance_metrics(equity,trades,dates=dates[LOOKBACK-1:n] if len(dates or [])>=n else None)
+    # ★ F-09②：權益曲線第一點＝第一個可交易 K 棒（第 LOOKBACK 根）之前的起始資金，之後每根一點；
+    # 基準日＝第 LOOKBACK 根日期的前一個市場交易日（見 _with_base_day）
+    metrics=calc_performance_metrics(equity,trades,dates=_with_base_day(dates[LOOKBACK:n]) if len(dates or [])>=n>LOOKBACK else None)
     # ★ 2026-11-12：到期出場（expired）依淨損益歸類勝負——原本只認 tp1/tp2 為勝、sl 為負，
     # 加入到期窗後若不歸類，到期單會從勝率分母消失。forced_close（資料結束強平）維持不計入。
     def _is_win(t): return t["result"] in ("tp1","tp2") or (t["result"]=="expired" and t["pnl_twd"]>0)
@@ -1276,14 +1297,14 @@ def portfolio_backtest_tw(tickers=None, min_score=None, max_positions=None,
               res_override=None if any(l["stage"] != "eow" for l in open_pos[t]["pos"].legs) else "eow")
     # 4) 指標
     # F-09②：以實際日期年化；只算組合「可交易」的期間（Codex 12/06 第 2 輪 #5：暖身期不算進樣本交易日數）。
-    # 第一個可交易日＝任一檔累積滿 LOOKBACK 根的那天；以前一天（尚無部位、權益＝初始資金）作為基準點。
+    # 第一個可交易日＝任一檔累積滿 LOOKBACK 根的那天；基準點＝它的前一個市場交易日（尚無部位、權益＝初始資金）。
     _first_trade_day = min((v["d"]["dates"][LOOKBACK] for v in data.values() if len(v["d"]["dates"]) > LOOKBACK), default=None)
     _s = next((i for i, dday in enumerate(axis) if _first_trade_day is not None and dday >= _first_trade_day), None)
     if _s is None:
         metrics = calc_performance_metrics([], trades, dates=[])
     else:
-        _b = max(_s - 1, 0)
-        metrics = calc_performance_metrics(equity[_b:], trades, dates=axis[_b:])
+        _base_eq = equity[_s - 1] if _s > 0 else round(float(ACCOUNT_BALANCE_TWD), 0)
+        metrics = calc_performance_metrics([_base_eq] + equity[_s:], trades, dates=_with_base_day(axis[_s:]))
     wins = len([x for x in trades if x["pnl_twd"] > 0]); losses = len([x for x in trades if x["pnl_twd"] <= 0])
     def _dir(dd):
         ts = [x for x in trades if x["direction"] == dd]
@@ -1607,8 +1628,9 @@ def backtest_symbol_tw_partial(ticker, initial_balance=None, min_score=None,
         leg=open_trade["pos"].force_close(_bar(n-1),stage="forced_close")
         if leg: balance+=leg["pnl"]
         _record(n-1)
-    # ★ F-09②：權益曲線第一點＝第 LOOKBACK-1 根收盤時的起始資金，之後每根一點 → 對應 dates[LOOKBACK-1:n]
-    metrics=calc_performance_metrics(equity,trades,dates=dates[LOOKBACK-1:n] if len(dates or [])>=n else None)
+    # ★ F-09②：權益曲線第一點＝第一個可交易 K 棒（第 LOOKBACK 根）之前的起始資金，之後每根一點；
+    # 基準日＝第 LOOKBACK 根日期的前一個市場交易日（見 _with_base_day）
+    metrics=calc_performance_metrics(equity,trades,dates=_with_base_day(dates[LOOKBACK:n]) if len(dates or [])>=n>LOOKBACK else None)
     wins=[t for t in trades if t["pnl_twd"]>0]
     losses=[t for t in trades if t["pnl_twd"]<=0]
     init_bal=initial_balance or ACCOUNT_BALANCE_TWD

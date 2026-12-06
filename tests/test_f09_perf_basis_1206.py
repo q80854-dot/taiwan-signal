@@ -129,8 +129,8 @@ def test_config_hash_unchanged_and_rf_not_tracked():
 
 def test_backtests_pass_dates_to_metrics():
     src = open("backtester.py", encoding="utf-8").read()
-    assert src.count("dates=dates[LOOKBACK-1:n] if len(dates or [])>=n else None") == 2    # 單檔、分批版
-    assert "calc_performance_metrics(equity[_b:], trades, dates=axis[_b:])" in src            # 組合級（不含暖身期）
+    assert src.count("dates=_with_base_day(dates[LOOKBACK:n]) if len(dates or [])>=n>LOOKBACK else None") == 2    # 單檔、分批版
+    assert "calc_performance_metrics([_base_eq] + equity[_s:], trades, dates=_with_base_day(axis[_s:]))" in src   # 組合級（不含暖身期）
     assert src.count('"metrics_basis":metrics.get("basis")') == 2 and '"metrics_basis": metrics.get("basis")' in src
 
 
@@ -281,7 +281,7 @@ def test_portfolio_metrics_exclude_warmup_period(monkeypatch):
     monkeypatch.setattr(signal_engine, "check_multi_timeframe_tw", lambda tf, **k: {"direction": "none", "score": 0})
     out = bt.portfolio_backtest_tw(min_score=65, max_positions=1)
     b = out["metrics_basis"]
-    assert b["period_start"] == tp._dates(160)[129]                  # 第一個可交易日（index 130）的前一天
+    assert b["period_start"] == "2026-05-08"                         # 第一個可交易日 05/11（index 130、週一）的前一個交易日
     assert b["period_end"] == tp._dates(160)[-1]
     assert b["trading_days"] < 31                                      # 不含 130 天暖身期
 
@@ -291,3 +291,21 @@ def test_full_result_carries_basis_for_card():
     src = open("backtester.py", encoding="utf-8").read()
     assert src.count('"avg_sharpe_basis":"defined_only","metrics_basis":_perf_basis()') == 2
     assert "fr.avg_sharpe_basis==='defined_only'" in SRC and "夏普值無法計算的股票以 0 計入平均" in SRC
+
+
+# ── Codex 12/06 第 3 輪審查後補強 ──
+def test_base_day_is_previous_trading_day_not_previous_bar():
+    """#5：第一個可交易 K 棒前若有行情空窗，基準日用前一個市場交易日，不用前一根 K 棒的日期。"""
+    import backtester as bt
+    out = bt._with_base_day(["2026-11-16", "2026-11-17"])
+    assert out == ["2026-11-13", "2026-11-16", "2026-11-17"]               # 11/16 週一 → 前一交易日 11/13（週五）
+
+
+def test_risk_free_uses_raw_setting_not_rounded(monkeypatch):
+    """#6：無風險利率以原始設定值計算（顯示才四捨五入）。"""
+    import backtester as bt, config
+    monkeypatch.setattr(config, "PERF_RISK_FREE_ANNUAL", 0.000004)
+    b = bt._perf_basis()
+    assert b["risk_free_annual"] == 0.000004 and b["risk_free_applied"] is True
+    src = open("backtester.py", encoding="utf-8").read()
+    assert '_rf_a=basis["risk_free_annual"]' in src

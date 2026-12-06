@@ -2525,7 +2525,16 @@ def _load_typhoon_past():
                 raise RuntimeError("typhoon_closure 讀取失敗")
         else:
             v1, last = store.get_meta("typhoon_closure_dates"), store.get_meta("typhoon_closure")
-        ds = set(v1 or [])
+        # 格式驗證（Codex 12/06 第 3 輪 #2）：歷史必須是日期字串陣列、最後一筆必須是物件，否則視為讀取失敗
+        if v1 is None:
+            v1 = []
+        if not isinstance(v1, list) or not all(isinstance(x, str) and len(x) == 10 for x in v1):
+            raise ValueError("typhoon_closure_dates 格式異常")
+        for x in v1:
+            datetime.strptime(x, "%Y-%m-%d")
+        if last is not None and not isinstance(last, dict):
+            raise ValueError("typhoon_closure 格式異常")
+        ds = set(v1)
         # 盤前依停班公告的暫定判定（source=dgpa）不算確認過的休市日，不放進歷史集合
         if isinstance(last, dict) and last.get("reason") == "typhoon" and last.get("date") and last.get("source") != "dgpa":
             ds.add(last["date"])
@@ -2859,8 +2868,11 @@ def market_closed_strict(now) -> bool:
     無法確定＝官方休市表查不到且 config 沒有該年度清單、或颱風休市歷史讀取失敗。
     給每日虧損熔斷的日期範圍使用（讀不到就停發新訊號），其他呼叫端維持原本「讀不到當成開市」的行為。"""
     if now.weekday() < 5:
-        if _fetch_official_holiday_set() is None and TW_MARKET_HOLIDAYS.get(now.year) is None:
-            raise RuntimeError(f"{now.year} 年休市日清單無法取得（官方查詢失敗且無靜態清單）")
+        _off = _fetch_official_holiday_set()
+        _yr = f"{now.year}-"
+        # 必須有涵蓋「該年度」的清單（官方 API 只回單一年度，可能是別的年度；Codex 12/06 第 3 輪 #1）
+        if TW_MARKET_HOLIDAYS.get(now.year) is None and not (_off and any(str(x).startswith(_yr) for x in _off)):
+            raise RuntimeError(f"{now.year} 年休市日清單無法取得（官方與靜態清單都沒有涵蓋該年度）")
         _load_typhoon_past()
         if not _typhoon_past.get("loaded"):
             raise RuntimeError("颱風休市歷史讀取失敗")
