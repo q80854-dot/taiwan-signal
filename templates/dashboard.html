@@ -2636,10 +2636,15 @@ html[data-theme=dark] .o-foot{background:var(--s1)}
 .b7-ks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 /* 2026-12-06 版面檢查：回測圖的數字與「回撤」改成 HTML 標籤，不再隨 SVG 拉伸被壓扁或被曲線穿過 */
 .b7-ch{position:relative}
-.b7-l{position:absolute;font:400 10px/12px var(--mono);color:var(--t3);background:var(--s1);padding:0 3px;border-radius:3px;pointer-events:none;white-space:nowrap}
+.b7-l{position:absolute;font:400 10px/12px var(--mono);color:var(--t3);background:var(--s1);background:color-mix(in srgb,var(--s1) 72%,transparent);padding:0 3px;border-radius:3px;pointer-events:none;white-space:nowrap}
 .b7-l.dd{font:500 10px/12px var(--sans)}
-/* 2026-12-06 版面檢查：表格放不下時左右邊緣出現陰影，提示可以左右滑動（捲到底陰影消失） */
-.x-sc{overflow-x:auto;background:linear-gradient(90deg,var(--s1) 30%,transparent) left center/32px 100% no-repeat local,linear-gradient(270deg,var(--s1) 30%,transparent) right center/32px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--t1) 22%,transparent),transparent) left center/12px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--t1) 22%,transparent),transparent) right center/12px 100% no-repeat scroll}
+/* 2026-12-06 版面檢查：表格放不下時，還能捲動的那一側邊緣內容淡出，提示可以左右滑動（捲到底就不再淡出） */
+.x-sc{overflow-x:auto;--xf:32px}.panel-body.x-sc,#page-freshness .panel>.x-sc{--xf:54px}
+/* 遮罩畫在內容上方，不會被表頭或列底色蓋住；xl／xr 由 x9ScSync() 依實際剩餘捲動距離切換 */
+.x-sc.xl{-webkit-mask-image:linear-gradient(90deg,rgba(0,0,0,.12),#000 var(--xf));mask-image:linear-gradient(90deg,rgba(0,0,0,.12),#000 var(--xf))}
+.x-sc.xr{-webkit-mask-image:linear-gradient(270deg,rgba(0,0,0,.12),#000 var(--xf));mask-image:linear-gradient(270deg,rgba(0,0,0,.12),#000 var(--xf))}
+.x-sc.xl.xr{-webkit-mask-image:linear-gradient(90deg,rgba(0,0,0,.12),#000 var(--xf),#000 calc(100% - var(--xf)),rgba(0,0,0,.12));mask-image:linear-gradient(90deg,rgba(0,0,0,.12),#000 var(--xf),#000 calc(100% - var(--xf)),rgba(0,0,0,.12))}
+html[data-theme] #page-freshness .panel>.x-sc{padding:4px 22px 18px}
 .r-tw .r-t td:first-child{white-space:normal;min-width:6em}
 #guide-terms .tbl td+td{white-space:normal;min-width:12em}
 #page-method .tbl td{white-space:normal}#page-method .tbl td:first-child{min-width:7em}
@@ -4333,6 +4338,13 @@ function esc2(x){return escH(x==null?'':x);}
 /* 2026-12-04 審查：會員頁的載入錯誤只顯示中文訊息；瀏覽器自己丟的英文錯誤（Failed to fetch、Unexpected token…）改固定中文 */
 function _uMsg(e){const m=String((e&&e.message)||'');return /[\u4e00-\u9fff]/.test(m)?m:'連線不穩，稍後會自動重試';}  /* 2026-11-28 資安稽核：由剝除 <>& 改為完整 HTML 實體轉義（含引號），文字情境視覺不變、屬性情境防引號跳脫 */
 var _gsT=null,_gsSel=-1,_gsItems=[],_gsState='';   /* _gsState：''查詢中／ok／none 找不到／emerging 興櫃／err 搜尋失敗 */
+/* 2026-12-06 版面檢查：.x-sc 表格容器依實際剩餘捲動距離加 xl／xr，CSS 在還能捲的那一側淡出內容。
+   捲動、視窗大小、內容重繪、頁面切換、展開收合都會重算；同一畫格只算一次。 */
+function x9ScSync(){document.querySelectorAll('.x-sc').forEach(e=>{const m=e.scrollWidth-e.clientWidth,l=e.scrollLeft;e.classList.toggle('xl',m>1&&l>1);e.classList.toggle('xr',m>1&&l<m-1);});}
+var _x9ScQ=0;function x9ScQ(){if(_x9ScQ)return;_x9ScQ=requestAnimationFrame(()=>{_x9ScQ=0;x9ScSync();});}
+try{document.addEventListener('scroll',e=>{const t=e.target;if(t&&t.classList&&t.classList.contains('x-sc'))x9ScQ();},{capture:true,passive:true});
+  window.addEventListener('resize',x9ScQ,{passive:true});document.addEventListener('toggle',x9ScQ,true);
+  new MutationObserver(ms=>{for(const m of ms){const t=m.target;if(m.type==='attributes'&&t.classList&&(t.classList.contains('xl')||t.classList.contains('xr')||t.classList.contains('x-sc')))continue;x9ScQ();return;}}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class','style','hidden','data-theme']});}catch(e){}
 // ★ 2026-11-11 P2-E B08（搜尋導覽）：全域搜尋除股票（代號/名稱）外，加「功能頁」分組——
 //   輸入功能名（或別名）可直接跳頁；站主專屬頁依 is-owner 過濾（非站主不顯示，避免誤導）。
 //   既有側欄入口保留可見；Ctrl+K 快捷鍵不變、不與瀏覽器衝突（preventDefault）。
@@ -6169,13 +6181,13 @@ function b7Draw(){
   let res;
   if(_x7.btLoading&&!ok)res=v5Empty('回測中…','首次回測需要下載日線，約數秒到數十秒。');
   else if(!ok)res=v5Empty(d.error?'無法回測':'尚未執行',v5E(d.error||'輸入股票代號後執行。'));
-  else{const eq=(d.equity_curve||[]).map(Number).filter(isFinite),W=760;let pk=-Infinity;const dd=eq.map(v=>{pk=Math.max(pk,v);return (v-pk)/pk*100;}),ddm=Math.min(-0.01,...dd);
+  else{const eq=(d.equity_curve||[]).map(Number).filter(isFinite),W=760;let pk=-Infinity;const dd=eq.map(v=>{pk=Math.max(pk,v);return pk>0?(v-pk)/pk*100:0;}),ddm=Math.min(-0.01,...dd);
     const lo=Math.min(...eq),hi=Math.max(...eq),rg=(hi-lo)||1,y=v=>(10+(1-(v-lo)/rg)*200).toFixed(1),x=i=>(i*W/Math.max(1,eq.length-1)).toFixed(1),ln=eq.map((v,i)=>(i?'L':'M')+x(i)+','+y(v)).join(' ');
     const ddp='M0 236 '+dd.map((v,i)=>'L'+x(i)+','+(236+v/ddm*44).toFixed(1)).join(' ')+` L${W} 236 Z`;
     const k=(n,v,cl)=>`<div class="o-inset"><div class="o-stat">${n}<b class="${cl||''}" style="font-size:18px;line-height:22px">${v}</b></div></div>`;
     const ud=new Set(d.undefined_metrics||[]),na=m=>ud.has(m);   /* F-09①：無法定義的指標顯示「—」，不顯示 0 */
     res=`<div style="display:flex;flex-direction:column;gap:14px"><div class="b7-ks">${k('總報酬',v5SP(d.return_pct,2),v5C(d.return_pct))}${k('年化報酬',na('annual_return')?'—':v5SP(d.annual_return,2),na('annual_return')?'':v5C(d.annual_return))}${k('最大回撤',na('max_drawdown')?'—':'−'+v5FP(Math.abs(d.max_drawdown),1),na('max_drawdown')?'':'down')}${k('夏普值',na('sharpe')?'—':v5F(d.sharpe,2))}${k('勝率',((d.n_wins||0)+(d.n_losses||0))?v5FP(d.win_rate,1):'—')}${k('盈虧比',aw!=null&&al?v5F(Math.abs(aw/al),2):'—')}${k('平均持有',v5F(d.avg_hold_days,1)+' 天')}${k('每筆期望值（近 30 筆）',avg(tr)!=null?v5SP(avg(tr),2):'—',v5C(avg(tr)))}</div>
-      <div class="b7-ch"><svg viewBox="0 0 ${W} 290" preserveAspectRatio="none" style="display:block;width:100%;height:290px" role="img" aria-label="權益曲線與回撤"><defs><linearGradient id="b7g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7b5cf0" stop-opacity=".22"/><stop offset="1" stop-color="#7b5cf0" stop-opacity="0"/></linearGradient></defs><path d="M0 10H${W} M0 110H${W} M0 210H${W}" stroke="var(--line)" vector-effect="non-scaling-stroke"/>${eq.length>1?`<path d="${ln} L${W},210 L0,210 Z" fill="url(#b7g)"/><path d="${ln}" fill="none" stroke="var(--acc)" stroke-width="2.2" vector-effect="non-scaling-stroke"/>`:''}<path d="M0 236H${W}" stroke="var(--line2)" vector-effect="non-scaling-stroke"/><path d="${ddp}" fill="rgba(24,169,87,.18)" stroke="var(--chart-down)" vector-effect="non-scaling-stroke"/></svg>${eq.length>1?`<span class="b7-l" style="top:8px;right:4px">${v5F(hi,0)}</span><span class="b7-l" style="top:192px;right:4px">${v5F(lo,0)}</span>`:''}<span class="b7-l dd" style="top:218px;left:4px">回撤</span></div>
+      <div class="b7-ch"><svg viewBox="0 0 ${W} 290" preserveAspectRatio="none" style="display:block;width:100%;height:290px" role="img" aria-label="權益曲線與回撤"><defs><linearGradient id="b7g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7b5cf0" stop-opacity=".22"/><stop offset="1" stop-color="#7b5cf0" stop-opacity="0"/></linearGradient></defs><path d="M0 10H${W} M0 110H${W} M0 210H${W}" stroke="var(--line)" vector-effect="non-scaling-stroke"/>${eq.length>1?`<path d="${ln} L${W},210 L0,210 Z" fill="url(#b7g)"/><path d="${ln}" fill="none" stroke="var(--acc)" stroke-width="2.2" vector-effect="non-scaling-stroke"/>`:''}<path d="M0 236H${W}" stroke="var(--line2)" vector-effect="non-scaling-stroke"/><path d="${ddp}" fill="rgba(24,169,87,.18)" stroke="var(--chart-down)" vector-effect="non-scaling-stroke"/></svg>${eq.length>1?(hi>lo?`<span class="b7-l" style="top:4px;right:4px">${v5F(hi,0)}</span>`:'')+`<span class="b7-l" style="top:204px;right:4px">${v5F(lo,0)}</span><span class="b7-l dd" style="top:218px;left:4px">回撤</span>`:''}</div>
       <div class="o-lbl">夏普評等 ${na('sharpe')?'—':v5E(d.grade)}・回撤評等 ${na('max_drawdown')?'—':v5E(d.dd_grade)}・最長連虧 ${v5E(d.max_consec_loss)} 筆・${v5E(b7Tpe(d.completed_at))} 完成（台北）</div>
       <div style="font-size:11px;line-height:1.6;color:var(--t3)">${d.metrics_valid===false?'權益曾歸零或資料不足，比率類指標無法計算，以「—」表示。':''}${v5E(b7Basis(d.metrics_basis))}「盈虧比」與「每筆期望值」以最近最多 30 筆交易計算，交易報酬是占帳戶資金的比例，不是個股漲跌幅。</div></div>`;}
   const resC=v5Card('o-c8','回測結果',ok?`${v5E(d.ticker)} · 近 ${v5E(d.n_bars)} 根日線 · ${d.n_trades} 筆交易 · 含交易成本`:'',res,'<span class="o-leg"><i style="background:var(--acc)"></i>策略權益</span>');
@@ -7767,7 +7779,7 @@ function v5TabCo(){
   const pp=Array.isArray(bh.people)?bh.people:[];
   const ppRow=x=>`<tr><td>${v5E(x.name)}</td><td style="color:var(--t2)">${v5E(x.title)}</td><td class="o-mono">${x.shares!=null?v5F(x.shares/1000,0):'—'}</td><td class="o-mono">${x.pct!=null?(x.pct<0.01&&x.pct>0?'&lt;0.01%':v5FP(x.pct,2)):'—'}</td><td class="o-mono${x.pledge_pct>0?' warn':''}">${x.pledge_pct!=null?v5FP(x.pledge_pct,1):'—'}</td></tr>`;
   const ppHead='<thead><tr><th>姓名</th><th>職稱</th><th>持股（張）</th><th>占已發行</th><th>設質比率</th></tr></thead>';
-  const insC=pp.length?v5Card('o-c12','董監事與經理人持股',`內部人申報${bh.period?' · '+v5E(bh.period.replace('-','/')):''} · ${pp.length} 位`,`<div class="x-sc"><table class="r-t r-ins">${ppHead}<tbody>${pp.slice(0,12).map(ppRow).join('')}</tbody></table></div>${pp.length>12?`<details class="r-more"><summary>顯示其餘 ${pp.length-12} 位</summary><div style="overflow-x:auto"><table class="r-t r-ins">${ppHead}<tbody>${pp.slice(12).map(ppRow).join('')}</tbody></table></div></details>`:''}<div class="o-lbl" style="margin-top:8px">來源：證交所／櫃買中心內部人持股異動申報（目前持股、設質股數）。法人董事列的是法人本身持股；占已發行＝持股 ÷ 已發行普通股數。只列本人持股，不含配偶、未成年子女與利用他人名義持有。</div>`):'';
+  const insC=pp.length?v5Card('o-c12','董監事與經理人持股',`內部人申報${bh.period?' · '+v5E(bh.period.replace('-','/')):''} · ${pp.length} 位`,`<div class="x-sc"><table class="r-t r-ins">${ppHead}<tbody>${pp.slice(0,12).map(ppRow).join('')}</tbody></table></div>${pp.length>12?`<details class="r-more"><summary>顯示其餘 ${pp.length-12} 位</summary><div class="x-sc"><table class="r-t r-ins">${ppHead}<tbody>${pp.slice(12).map(ppRow).join('')}</tbody></table></div></details>`:''}<div class="o-lbl" style="margin-top:8px">來源：證交所／櫃買中心內部人持股異動申報（目前持股、設質股數）。法人董事列的是法人本身持股；占已發行＝持股 ÷ 已發行普通股數。只列本人持股，不含配偶、未成年子女與利用他人名義持有。</div>`):'';
   return coC+posC+insC+peC;
 }
 function v5Recent(code,name){

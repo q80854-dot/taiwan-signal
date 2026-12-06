@@ -376,10 +376,15 @@ html[data-theme=dark] .o-foot{background:var(--s1)}
 .b7-ks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 /* 2026-12-06 版面檢查：回測圖的數字與「回撤」改成 HTML 標籤，不再隨 SVG 拉伸被壓扁或被曲線穿過 */
 .b7-ch{position:relative}
-.b7-l{position:absolute;font:400 10px/12px var(--mono);color:var(--t3);background:var(--s1);padding:0 3px;border-radius:3px;pointer-events:none;white-space:nowrap}
+.b7-l{position:absolute;font:400 10px/12px var(--mono);color:var(--t3);background:var(--s1);background:color-mix(in srgb,var(--s1) 72%,transparent);padding:0 3px;border-radius:3px;pointer-events:none;white-space:nowrap}
 .b7-l.dd{font:500 10px/12px var(--sans)}
-/* 2026-12-06 版面檢查：表格放不下時左右邊緣出現陰影，提示可以左右滑動（捲到底陰影消失） */
-.x-sc{overflow-x:auto;background:linear-gradient(90deg,var(--s1) 30%,transparent) left center/32px 100% no-repeat local,linear-gradient(270deg,var(--s1) 30%,transparent) right center/32px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--t1) 22%,transparent),transparent) left center/12px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--t1) 22%,transparent),transparent) right center/12px 100% no-repeat scroll}
+/* 2026-12-06 版面檢查：表格放不下時，還能捲動的那一側邊緣內容淡出，提示可以左右滑動（捲到底就不再淡出） */
+.x-sc{overflow-x:auto;--xf:32px}.panel-body.x-sc,#page-freshness .panel>.x-sc{--xf:54px}
+/* 遮罩畫在內容上方，不會被表頭或列底色蓋住；xl／xr 由 x9ScSync() 依實際剩餘捲動距離切換 */
+.x-sc.xl{-webkit-mask-image:linear-gradient(90deg,rgba(0,0,0,.12),#000 var(--xf));mask-image:linear-gradient(90deg,rgba(0,0,0,.12),#000 var(--xf))}
+.x-sc.xr{-webkit-mask-image:linear-gradient(270deg,rgba(0,0,0,.12),#000 var(--xf));mask-image:linear-gradient(270deg,rgba(0,0,0,.12),#000 var(--xf))}
+.x-sc.xl.xr{-webkit-mask-image:linear-gradient(90deg,rgba(0,0,0,.12),#000 var(--xf),#000 calc(100% - var(--xf)),rgba(0,0,0,.12));mask-image:linear-gradient(90deg,rgba(0,0,0,.12),#000 var(--xf),#000 calc(100% - var(--xf)),rgba(0,0,0,.12))}
+html[data-theme] #page-freshness .panel>.x-sc{padding:4px 22px 18px}
 .r-tw .r-t td:first-child{white-space:normal;min-width:6em}
 #guide-terms .tbl td+td{white-space:normal;min-width:12em}
 #page-method .tbl td{white-space:normal}#page-method .tbl td:first-child{min-width:7em}
