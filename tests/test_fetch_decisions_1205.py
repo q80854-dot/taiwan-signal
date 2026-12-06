@@ -45,6 +45,8 @@ def test_sector_tse_failure_still_fetches_otc(monkeypatch):
 def test_failed_market_keeps_previous_official_sector(monkeypatch):
     prev = {"stocks": [], "sector_map": {"2330": "半導體業", "6488": "舊分類", "9999": "電子零組件業"}}
     monkeypatch.setattr(su, "_raw_mem_cache", prev, raising=False)
+    monkeypatch.setattr(su, "_read_raw_from_disk", lambda: None)     # 不讀本機硬碟／資料庫的真實快取
+    monkeypatch.setattr(su, "_load_raw_from_db", lambda: None)
     stocks = [{"code": "2330", "market": "TSE"}, {"code": "6488", "market": "OTC"}, {"code": "1101", "market": "TSE"}]
     m = {"6488": "半導體業"}                                # 上櫃成功（新資料），上市失敗
     used = su._fill_failed_sectors(m, stocks, {"TSE"})

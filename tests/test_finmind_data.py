@@ -335,3 +335,11 @@ def test_fm_get_cache_key_stable_across_days(monkeypatch):
     assert r1["ok"] and r2["ok"]
     assert len(calls) == n0, "同月的季報查詢應命中快取、不重打 FinMind"
     assert calls[0] == "2026-10-01"      # 送給 API 的 start 也已對齊月初
+
+
+def test_net_income_does_not_mix_continuing_ops_when_discontinued_exists():
+    import finmind_data as fd
+    assert fd._net_income({"IncomeAfterTaxes": 10.0, "IncomeFromContinuingOperations": 12.0}) == 10.0
+    assert fd._net_income({"IncomeFromContinuingOperations": 12.0}) == 12.0
+    assert fd._net_income({"IncomeFromContinuingOperations": 12.0, "IncomeFromDiscontinuedOperations": -2.0}) is None
+    assert fd._net_income({}) is None

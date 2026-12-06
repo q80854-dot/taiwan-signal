@@ -53,6 +53,9 @@ def _get_list(url: str, tries: int = 2, timeout=(5, 25)):
     raise RuntimeError(f"{url.rsplit('/', 1)[-1]}: {last}")
 
 
+_stale: Dict[str, float] = {}      # key → 這次重抓失敗、沿用的舊資料原本的取得時間
+
+
 def _cached(key: str, ttl: int, builder):
     now = time.time()
     c = _cache.get(key)
@@ -69,9 +72,17 @@ def _cached(key: str, ttl: int, builder):
             data = None
         if data:
             _cache[key] = {"at": now, "data": data}
+            _stale.pop(key, None)
         elif c:
-            return c["data"]                 # 這次抓不到就沿用上一份官方資料（附原日期，不改成今天）
+            _stale[key] = c["at"]            # 這次抓不到就沿用上一份官方資料（附原日期，不改成今天），並標示過期
+            return c["data"]
         return data or {}
+
+
+def _st(key: str) -> Dict:
+    """沿用舊資料時的標示：stale=True＋舊資料取得時間；正常為 stale=False。"""
+    at = _stale.get(key)
+    return {"stale": True, "fetched_at": int(at)} if at else {"stale": False}
 
 
 def _code(row: Dict) -> str:
@@ -170,7 +181,7 @@ def income(code: str) -> Optional[Dict]:
     return {"ok": True, "fallback": "official", "cumulative": True, "quarters_in_ytd": int(q) if q.isdigit() else None,
             "date": end, "ytd": ytd, "quarters": [], "latest": None, "eps_ttm": None,
             "revenue_label": label, "source": ("證交所" if r["_market"] == "L" else "櫃買中心") + " OpenAPI 綜合損益表（今年累計）",
-            "stale": False, "error": None}
+            **_st("income"), "error": None}
 
 
 def balance(code: str) -> Optional[Dict]:
@@ -191,7 +202,7 @@ def balance(code: str) -> Optional[Dict]:
            "current_ratio": round(ca / cl * 100, 1) if ca is not None and cl else None, "quick_ratio": None,
            "bvps": _num(r.get("每股參考淨值"))}
     return {"ok": True, "fallback": "official", "date": end, "latest": row, "quarters": [row],
-            "source": ("證交所" if r["_market"] == "L" else "櫃買中心") + " OpenAPI 資產負債表", "stale": False, "error": None}
+            "source": ("證交所" if r["_market"] == "L" else "櫃買中心") + " OpenAPI 資產負債表", **_st("balance"), "error": None}
 
 
 # ───────── 月營收（最新一月）─────────
@@ -289,7 +300,7 @@ def chips(code: str, market: Optional[str] = None) -> Optional[Dict]:
             "sum5": {k: sum(x[k] for x in days[-5:]) for k in ks} if len(days) >= 5 else None,
             "sum20": {k: sum(x[k] for x in days[-20:]) for k in ks} if len(days) >= 20 else None,
             "streak": {k: streak(k) for k in ("foreign", "trust", "dealer")} if len(days) >= 5 else None,
-            "n_days": len(days), "stale": False, "error": None}
+            "n_days": len(days), **_st("tpex_inst"), "error": None}
 
 
 # ───────── 股利（董事會決議）─────────
@@ -325,7 +336,7 @@ def dividend(code: str) -> Optional[Dict]:
     if not recs:
         return None
     return {"ok": True, "fallback": "official", "records": recs[-8:], "summary": None,
-            "source": "證交所 OpenAPI 股利分派（今年董事會決議；不含過去年度）", "recent_only": True, "stale": False, "error": None}
+            "source": "證交所 OpenAPI 股利分派（今年董事會決議；不含過去年度）", "recent_only": True, **_st("dividend"), "error": None}
 
 
 # ───────── 估值、融資融券、外資持股（★ 2026-12-02 #67：FinMind 額度不足時的官方補位）─────────

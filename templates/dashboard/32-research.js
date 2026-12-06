@@ -209,7 +209,7 @@ function klStats(){
   const warns=[];
   if(info.quote_date&&lastD<info.quote_date)warns.push(`⚠ K 線最後一根是 ${lastD}，比官方行情日 ${info.quote_date} 舊，Yahoo 尚未更新`);
   if(info.quote_date&&lastD===info.quote_date&&info.close&&Math.abs(last/info.close-1)>0.005)warns.push(`官方收盤 ${info.close}、K 線還原收盤 ${last.toFixed(2)}：差異來自除權息還原，屬正常`);
-  if(info._bar)warns.push(`上方行情卡已採用 K 線最新收盤（${lastD}，Yahoo），官方行情仍停在 ${info._official.date}`);
+  if(info._kline_newer)warns.push(`K 線已有 ${lastD} 收盤（Yahoo 還原價），上方官方行情仍停在 ${info.quote_date}，官方更新後會自動顯示`);
   if(ql.bad_ohlc)warns.push(`⚠ 有 ${ql.bad_ohlc} 根 K 棒開高低收不合邏輯`);
   setHtml('kl-foot',`資料：${ql.source||'Yahoo 還原價'}；共 ${n} 根日K（${s.dates[0]} ～ ${lastD}），成交量單位為張；${(()=>{const f=s.vol_official||[];const k=f.reduce((a,b)=>a+b,0);return k?`其中 ${k} 日為證交所/櫃買官方成交量（逐日累積中），其餘為 Yahoo 估計值（約為官方的 85～104%）`:'目前為 Yahoo 估計值（約為官方的 85～104%，官方逐日量累積中）';})()}。指標由系統依同一公式計算<span class="own-only">；抽樣與官方逐日對照見「資料稽核」</span>。${warns.length?'<div style="margin-top:4px;color:var(--warn)">'+warns.join('<br>')+'</div>':''}`);
 }
@@ -391,7 +391,7 @@ function _shortAnalysisHtml(d){
   const parts=[];
   if(M&&M.short_balance!=null)parts.push(`融券餘額 ${_fmtN(M.short_balance,0)} 張`+(M.short_balance_chg!=null?`（較前日 ${_sg(M.short_balance_chg)}）`:''));
   if(SH&&SH.sbl_short_lots!=null)parts.push(`借券賣出 ${_fmtN(SH.sbl_short_lots,0)} 張`+(SH.sbl_short_chg_lots!=null?`（${SH.chg_days} 日 ${_sg(SH.sbl_short_chg_lots)}）`:''));
-  const ratio=(M&&M.margin_balance)?(M.short_balance/M.margin_balance*100):null;
+  const ratio=(M&&M.margin_balance>0&&M.short_balance!=null)?(M.short_balance/M.margin_balance*100):null;
   const sVd=SH&&SH.short_vs_volume_days;
   let read,tone;
   if(sVd!=null&&sVd>=3){read=`空單餘額約為當日成交量的 ${sVd} 倍，水位偏高：看空力道強，但一旦回補／軋空可能快速助漲，雙面刃。`;tone='warn';}
@@ -483,7 +483,7 @@ function instExtraHtml(d){
     <div class="hero-row" style="grid-template-columns:repeat(4,minmax(0,1fr))">
       <div class="kpi" style="border-left:none"><div class="kpi-label">融資餘額</div><div class="kpi-val" style="font-size:17px">${M.margin_balance==null?'—':_fmtN(M.margin_balance,0)}</div><div class="kpi-sub">張${M.margin_quota?`，使用率 ${(M.margin_balance/M.margin_quota*100).toFixed(1)}%`:''}</div></div>
       <div class="kpi"><div class="kpi-label">融券餘額</div><div class="kpi-val" style="font-size:17px">${M.short_balance==null?'—':_fmtN(M.short_balance,0)}</div><div class="kpi-sub">較前日 ${M.short_balance_chg==null?'—':_sg(M.short_balance_chg)} 張</div></div>
-      <div class="kpi"><div class="kpi-label">券資比</div><div class="kpi-val" style="font-size:17px">${M.margin_balance?(M.short_balance/M.margin_balance*100).toFixed(1)+'%':'—'}</div></div>
+      <div class="kpi"><div class="kpi-label">券資比</div><div class="kpi-val" style="font-size:17px">${(M.margin_balance>0&&M.short_balance!=null)?(M.short_balance/M.margin_balance*100).toFixed(1)+'%':'—'}</div></div>
       <div class="kpi"><div class="kpi-label">資券互抵</div><div class="kpi-val" style="font-size:17px">${M.offsetting==null?'—':_fmtN(M.offsetting,0)}</div><div class="kpi-sub">張</div></div>
     </div><div style="font-size:11px;color:var(--t3);margin-top:6px">來源：${M.source==='tpex_openapi'?'櫃買中心 OpenAPI':'證交所融資融券餘額（MI_MARGN）'}（每日收盤後更新）</div>`;
   }
@@ -652,6 +652,7 @@ function finChartDraw(m){
 const fmE=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmN=(v,d=0)=>(v===null||v===undefined||v!==v)?'—':Number(v).toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d});
 const fmS=(v,d=0)=>(v===null||v===undefined||v!==v)?'—':`<span style="color:${clr(v)}">${v>0?'+':''}${fmN(v,d)}</span>`;
+const fmSP=(v,d=0)=>(v===null||v===undefined||v!==v)?'—':fmS(v,d)+'%';
 const fmYi=v=>(v===null||v===undefined)?'—':fmN(v/1e8,1);
 const fmSec=t=>`<div class="sec-label"><div class="bar"></div><div class="tx">${t}</div></div>`;
 const fmMiss=t=>`<div class="panel card"><div class="panel-body"><div class="empty">${t}：這項資料暫時取不到，稍後重新整理會再試</div></div></div>`;
@@ -840,10 +841,10 @@ function fmStockHtml(p){
   h+=(v&&v.ok&&(v.per||v.pbr))?fmKv([fmPos(v.per,'本益比 PER'),fmPos(v.pbr,'股價淨值比 PBR'),v.yield!=null?['殖利率',v.yield+'%']:null,['資料日期',fmE(v.date)]])+fmOff(v):fmMiss('估值');}
   const r=p.revenue;
   if(!_na('revenue')){h+=fmSec('月營收（億元）');
-  h+=(r&&r.ok)?fmTbl(['月份','營收','年增','月增'],r.months.slice().reverse().map(x=>[fmE(x.ym),fmYi(x.revenue),fmS(x.yoy,1)+'%',fmS(x.mom,1)+'%']))+`<div style="font-size:11px;color:var(--t3);margin:6px 0 0">今年累計年增 ${fmS(r.ytd_yoy,1)}%　近 3 個月平均年增 ${fmS(r.yoy_3m_avg,1)}%</div>`:fmMiss('月營收');}
+  h+=(r&&r.ok)?fmTbl(['月份','營收','年增','月增'],r.months.slice().reverse().map(x=>[fmE(x.ym),fmYi(x.revenue),fmSP(x.yoy,1),fmSP(x.mom,1)]))+`<div style="font-size:11px;color:var(--t3);margin:6px 0 0">今年累計年增 ${fmS(r.ytd_yoy,1)}%　近 3 個月平均年增 ${fmS(r.yoy_3m_avg,1)}%</div>`:fmMiss('月營收');}
   const q=p.income;
   if(!_na('income')){h+=fmSec('每季獲利（億元）');
-  h+=(q&&q.ok)?fmTbl(['季末',(q.revenue_label||'營收'),'毛利率','營益率','淨利率','EPS',(q.revenue_label||'營收')+'年增','EPS 年增'],q.quarters.slice().reverse().map(x=>[fmE(x.date.slice(0,7)),fmYi(x.revenue),x.gm==null?'—':x.gm+'%',x.om==null?'—':x.om+'%',x.nm==null?'—':x.nm+'%',x.eps==null?'—':fmN(x.eps,2),fmS(x.rev_yoy,1)+'%',fmS(x.eps_yoy,1)+'%']))+(q.eps_ttm!=null?`<div style="font-size:11px;color:var(--t3);margin:6px 0 0">近四季 EPS 合計 ${fmN(q.eps_ttm,2)}（四個單季直接相加；期間若有增資或配股，會與官方用全年加權股數算的累計 EPS 有些微差異）</div>`:'')+(q.revenue_label?`<div style="font-size:11px;color:var(--t3);margin:4px 0 0">銀行業沒有一般「營收」，這裡用淨收益（利息淨收益＋利息以外淨收益）；毛利率、營益率不適用銀行業，以「—」表示。</div>`:''):fmMiss('財報');}
+  h+=(q&&q.ok)?fmTbl(['季末',(q.revenue_label||'營收'),'毛利率','營益率','淨利率','EPS',(q.revenue_label||'營收')+'年增','EPS 年增'],q.quarters.slice().reverse().map(x=>[fmE(x.date.slice(0,7)),fmYi(x.revenue),x.gm==null?'—':x.gm+'%',x.om==null?'—':x.om+'%',x.nm==null?'—':x.nm+'%',x.eps==null?'—':fmN(x.eps,2),fmSP(x.rev_yoy,1),fmSP(x.eps_yoy,1)]))+(q.eps_ttm!=null?`<div style="font-size:11px;color:var(--t3);margin:6px 0 0">近四季 EPS 合計 ${fmN(q.eps_ttm,2)}（四個單季直接相加；期間若有增資或配股，會與官方用全年加權股數算的累計 EPS 有些微差異）</div>`:'')+(q.revenue_label?`<div style="font-size:11px;color:var(--t3);margin:4px 0 0">銀行業沒有一般「營收」，這裡用淨收益（利息淨收益＋利息以外淨收益）；毛利率、營益率不適用銀行業，以「—」表示。</div>`:''):fmMiss('財報');}
   const b=p.balance,cf=p.cashflow,fr=[];
   if(b&&b.ok){const l=b.latest;fr.push(['資產負債表日期',fmE(b.date)],['負債比',l.debt_ratio==null?'—':l.debt_ratio+'%'],['流動比',l.current_ratio==null?'—':l.current_ratio+'%'],['速動比',l.quick_ratio==null?'—':l.quick_ratio+'%'],['現金及約當現金（億）',fmYi(l.cash)],['股東權益（億）',fmYi(l.equity)]);}
   if(cf&&cf.ok){const l=cf.latest;fr.push(['營業現金流（億，單季）',fmS(l.ocf/1e8,1)],['投資現金流（億）',l.icf==null?'—':fmS(l.icf/1e8,1)],['籌資現金流（億）',l.fin==null?'—':fmS(l.fin/1e8,1)]);}
@@ -931,11 +932,8 @@ function renderInstrument(d){
   // 以較新的那一根為準顯示價格／漲跌／成交量，並在卡片上註明來源與官方日期。
   if(info&&d.ohlcv&&d.ohlcv.closes&&d.ohlcv.closes.length>1){
     const o=d.ohlcv,n=o.closes.length,ld=o.dates[n-1];
-    if(info.quote_date&&ld>info.quote_date&&!info._bar){
-      info._official={close:info.close,date:info.quote_date,chg:info.change_pct,vol:info.volume_lots};
-      info.close=o.closes[n-1];info.change_pct=+((o.closes[n-1]/o.closes[n-2]-1)*100).toFixed(2);info.volume_lots=o.volumes[n-1];
-      info._bar=ld;
-    }
+    // 2026-12-06：K 線是還原價，除權息日的漲跌與官方公告不同，不再拿來改寫官方行情；只提示官方尚未更新。
+    if(info.quote_date&&ld>info.quote_date)info._kline_newer=ld;
   }
 
   // ★ 新增：2026-09-29——使用者要求查詢範圍要涵蓋全部上市櫃股票（不能只限
@@ -948,7 +946,7 @@ function renderInstrument(d){
   // 當下如果還沒收盤，看到的會是上一個交易日的資料。這裡把「這份成交量／
   // 價格資料實際上是哪一個交易日」明顯標示出來（跟「我們何時抓取」分開顯示），
   // 讓使用者自己判斷看到的數字是不是「今天」的，不要再誤以為是算錯了。
-  const tdate=(info&&info._bar)||qs.quote_trading_date;
+  const tdate=qs.quote_trading_date;
   html+=`<div style="font-size:10.5px;color:var(--t3);margin-bottom:10px">
     ${tdate?`<div style="font-size:12px;color:var(--t1);font-weight:600;margin-bottom:4px">📅 以下成交量／價格為 <span style="color:var(--down)">${tdate}</span> 收盤後資料${tdate!==todayISO()?'（非今日，TWSE/TPEX 官方尚未公布更新的收盤資料，屬正常現象，不是張數算錯）':'（今日收盤後最新資料）'}</div>`:'<div style="color:var(--warn)">⚠ 無法判斷這份資料實際交易日期，請自行核對是否為最新收盤資料</div>'}
     行情／產業分類來源：${safe(qs.quote_source)}；${safe(qs.sector_source)}${fetchedTxt?'　清單更新時間：'+fetchedTxt+'（每日收盤後刷新一次，非即時盤中）':''}
@@ -977,8 +975,8 @@ function renderInstrument(d){
     if(info.official&&info.quote_source){
       html+=`<div style="font-size:11px;color:var(--t3);margin-top:6px">價格、漲跌與成交量為 <b>${safe(info.quote_date)} ${safe(info.quote_time||'')}</b>（${safe(info.quote_source)}${info.live?'，盤中即時':'，當日收盤定案'}）。官方日行情目前停在 ${safe(info.official.quote_date)}，官方更新後自動改用官方數字。</div>`;
     }
-    else if(info._bar){
-      html+=`<div style="font-size:11px;color:var(--t3);margin-top:6px">價格、漲跌與成交量為 <b>${info._bar}</b> 收盤（Yahoo 日線；成交量約為官方的 85～99%）。官方行情目前仍停在 ${info._official.date}（收 ${info._official.close}），官方更新後會自動改用官方數字。</div>`;
+    else if(info._kline_newer){
+      html+=`<div style="font-size:11px;color:var(--t3);margin-top:6px">價格、漲跌與成交量為官方 <b>${safe(info.quote_date)}</b> 收盤；K 線已有 ${safe(info._kline_newer)} 的資料，官方行情更新後會自動顯示最新數字。</div>`;
     }
     if(info.is_disposal_or_attention){
       html+=`<div style="font-size:11px;color:var(--alert);margin-top:6px">⚠ 這檔目前被 TWSE 列為處置或注意股票，波動可能極端，請留意</div>`;

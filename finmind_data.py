@@ -920,7 +920,7 @@ def sec_income(code: str) -> Dict:
     for d in dates:
         x = q[d]
         rev, kind = _revenue(x)
-        ni = _pick(x, "IncomeAfterTaxes", "IncomeAfterTax", "IncomeFromContinuingOperations")
+        ni = _net_income(x)
         if rev is None and x.get("EPS") is None and ni is None:
             continue                       # 這一季真的沒有可用數字才略過（不再因為缺 Revenue 就整季丟掉）
         bank = bank or kind == "bank_net" or (x.get("NetInterestIncome") is not None and x.get("GrossProfit") is None)
@@ -1006,8 +1006,9 @@ def sec_balance(code: str) -> Dict:
             continue
         rows.append({"date": d, "assets": ta, "liabilities": tl, "equity": eq, "cash": cash,
                      "debt_ratio": round(tl / ta * 100, 1) if tl is not None else None,
-                     "current_ratio": round(ca / cl * 100, 1) if ca and cl else None,
-                     "quick_ratio": round((ca - (inv or 0)) / cl * 100, 1) if ca and cl else None})
+                     "current_ratio": round(ca / cl * 100, 1) if ca is not None and cl and cl > 0 else None,
+                     # 速動比＝(流動資產−存貨)÷流動負債；缺存貨科目就不算（不把缺值當 0）
+                     "quick_ratio": round((ca - inv) / cl * 100, 1) if ca is not None and inv is not None and cl and cl > 0 else None})
     out = _sec(res, rows)
     if rows:
         out.update({"date": rows[-1]["date"], "latest": rows[-1], "quarters": rows[-5:]})
@@ -1231,6 +1232,16 @@ def _shift_q(d: str, n: int) -> str:
     return f"{t // 12:04d}-{t % 12 + 1:02d}-00"
 
 
+def _net_income(x: Dict) -> Optional[float]:
+    """本期淨利（稅後，含停業單位）。只有「繼續營業單位損益」時，只在沒有停業單位科目的情況下才可等同本期淨利。"""
+    v = _pick(x, "IncomeAfterTaxes", "IncomeAfterTax")
+    if v is not None:
+        return v
+    if any("Discontinued" in str(k) for k in x):
+        return None
+    return x.get("IncomeFromContinuingOperations")
+
+
 def _yoy_pct(cur, prev) -> Optional[float]:
     """同比增長率（相對變化 %）。去年同期為 0 或負數時沒有意義，回傳 None，不硬算。"""
     if cur is None or prev is None or prev <= 0:
@@ -1291,7 +1302,7 @@ def sec_indicators(code: str) -> Dict:
         v: Dict[str, float] = {}
         rev_raw = _revenue(i_)[0]
         rev = rev_raw if rev_raw is not None and rev_raw > 0 else None     # 比率分母需為正（原值另存，不因 ≤0 消失）
-        net = _pick(i_, "IncomeAfterTaxes", "IncomeAfterTax", "IncomeFromContinuingOperations")   # 金融保險業用 IncomeAfterTax
+        net = _net_income(i_)                         # 金融保險業用 IncomeAfterTax
         if i_.get("EPS") is not None:
             v["eps"] = i_["EPS"]
         if rev:
@@ -1311,8 +1322,13 @@ def sec_indicators(code: str) -> Dict:
             v["roe"] = net / eq * 100
         if net is not None and ta:
             v["roa"] = net / ta * 100
-        if b_.get("CurrentAssets") and b_.get("CurrentLiabilities"):
+        if b_.get("CurrentAssets") is not None and (b_.get("CurrentLiabilities") or 0) > 0:
             v["current_ratio"] = b_["CurrentAssets"] / b_["CurrentLiabilities"] * 100
+        # 杜邦（同一合併口徑）：合併淨利÷權益總額 ＝ 淨利率 × 資產週轉 × 權益乘數（期末資產、期末權益）
+        if net is not None and rev and ta and eq and eq > 0:
+            v["asset_turn"] = rev / ta
+            v["em"] = ta / eq
+            v["roe_cons"] = net / eq * 100
         if eq is not None and ta:
             v["equity_ratio"] = eq / ta * 100
         if d in fcf:
@@ -1344,7 +1360,8 @@ def sec_indicators(code: str) -> Dict:
             ("gross", "毛利率", "%"), ("op", "營業利益率", "%"), ("net", "淨利率", "%"), ("opex_ratio", "營業費用率", "%"),
             ("roe", "股東權益報酬率", "%"), ("roa", "資產報酬率", "%"),
             ("ocf", "營業現金流", "億"), ("fcf", "自由現金流", "億"), ("ocf_ni", "現金流量比", "%"),
-            ("current_ratio", "流動比率", "%"), ("equity_ratio", "股東權益比率", "%"), ("debt_ratio", "負債比率", "%")]
+            ("current_ratio", "流動比率", "%"), ("equity_ratio", "股東權益比率", "%"), ("debt_ratio", "負債比率", "%"),
+            ("roe_cons", "ROE（合併淨利÷權益總額）", "%"), ("asset_turn", "資產週轉率（單季）", "次"), ("em", "權益乘數", "倍")]
     metrics = []
     for key, label, unit in spec:
         rows = []
@@ -1354,7 +1371,7 @@ def sec_indicators(code: str) -> Dict:
             ly = f"{int(d[:4]) - 1}{d[4:]}"
             cur, prev = vals[d][key], vals.get(ly, {}).get(key)
             val = cur / 1e8 if unit == "億" else cur
-            rows.append({"period": _qlabel(d), "date": d, "value": round(val, 2),
+            rows.append({"period": _qlabel(d), "date": d, "value": round(val, 4 if unit in ("次", "倍") else 2),
                          "yoy": _yoy_pct(cur, prev),
                          "yoy_pp": round(cur - prev, 2) if prev is not None and unit == "%" else None})
         if rows:
