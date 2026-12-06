@@ -7650,9 +7650,15 @@ function v5TabFin(){
      ・版面：線圖（SVG，無文字）、右側倍數標籤欄（固定 46px 寬、1:1 不縮放）、下方年份列（HTML）分開，任何寬度、轉向都不會
        切字或侵入繪圖區；倍數標籤彼此間隔 12px，被推離自己的線超過 6px 時畫引線。 */
   let rivC='',rivNo='';
-  const etAll=(M.eps_ttm||[]).filter(r=>/^\d{4}-\d{2}/.test(String(r.date||''))).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0),_mEnd=x=>{if(!(x&&Array.isArray(x.closes)&&Array.isArray(x.dates)))return 0;const ld={},px={};x.dates.forEach((dd,i)=>{const t=String(dd||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(t))return;const ym=t.slice(0,7);if(!ld[ym]||t>ld[ym]){ld[ym]=t;const c=v5Num(x.closes[i]);px[ym]=c!=null&&c>0;}});return Object.values(px).filter(Boolean).length;},_okS=x=>_mEnd(x)>=4,   /* 與下方月底取價同一規則：每月最後一個交易日有有效收盤的月份至少 4 個才採用；長日線不足時改用一年日線（Codex 第 10、11 輪） */lg=_okS(_v5.d.ohlcv_long)?_v5.d.ohlcv_long:_v5.d.ohlcv;   /* 長日線不可用時改用一年日線（Codex 第 9 輪） */
+  const etAll=(M.eps_ttm||[]).filter(r=>/^\d{4}-\d{2}/.test(String(r.date||''))).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
   const etPos=etAll.filter(r=>(v5Num(r.value)||0)>0);
-  const _rivPx=_okS(lg);
+  /* 選用哪一份日線：與下方繪圖同一規則——從第一筆可用 EPS 的法定公告月份起，每月最後一個交易日有有效收盤的月份至少 4 個；
+     長日線不足時改用一年日線（Codex 第 9～12 輪） */
+  const _qA=k=>{const x=/^(\d{4})-(\d{2})$/.exec(k);if(!x)return null;const y=+x[1],m=+x[2];return m===3?`${y}-05-15`:m===6?`${y}-08-14`:m===9?`${y}-11-14`:m===12?`${y+1}-03-31`:null;},
+    _fK=etPos.map(r=>v5Qk(r.date)).find(k=>_qA(k)),_from=_fK?_qA(_fK).slice(0,7):'9999-99',
+    _mEnd=x=>{if(!(x&&Array.isArray(x.closes)&&Array.isArray(x.dates)))return 0;const ld={},px={};x.dates.forEach((dd,i)=>{const t=String(dd||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(t))return;const ym=t.slice(0,7);if(ym<_from)return;if(!ld[ym]||t>ld[ym]){ld[ym]=t;const c=v5Num(x.closes[i]);px[ym]=c!=null&&c>0;}});return Object.values(px).filter(Boolean).length;},
+    _mL=_mEnd(_v5.d.ohlcv_long),_mS=_mEnd(_v5.d.ohlcv),lg=_mL>=4?_v5.d.ohlcv_long:_v5.d.ohlcv;
+  const _rivPx=(_mL>=4?_mL:_mS)>=4;
   /* 2026-12-06 Codex 設計審查：空態要講清楚是哪一個條件不足（歷史 TTM EPS、日線、本益比區間、可畫的月份），不統稱「EPS 資料不足」 */
   if(etPos.length<4)rivNo='eps:'+etPos.length+':'+etAll.length;
   else if(!_rivPx)rivNo='price';
@@ -7705,7 +7711,7 @@ function v5TabFin(){
       const note=`<div class="o-lbl">每月的近四季 EPS 只採用當月底前已過法定公告期限的財報（Q1 5/15、Q2 8/14、Q3 11/14、年報次年 3/31），EPS ≤ 0 或缺季的月份倍數帶斷開。倍數區間以近一年本益比為準回畫歷史，屬參考。月收盤取每月最後一個交易日的還原價（含除權息調整，較早月份會略低於當時實際股價）${!lastP||lastP!==L?'；最新月份沒有收盤價':''}。</div>`;
       rivC=v5Card('o-c8','本益比河流圖',`近 ${pts.length} 個月 · 近四季 EPS × 倍數`,`<div style="display:flex;flex-direction:column;gap:10px"><div style="display:flex;align-items:flex-start"><div style="flex:1;min-width:0"><svg viewBox="0 0 ${VW} ${PH}" preserveAspectRatio="none" style="display:block;width:100%;height:${PH}px" role="img" aria-label="本益比河流圖：近四季 EPS 乘以 ${v5E(mults.join('、'))} 倍與月收盤">${mults.length>1?mults.slice(0,-1).map((m,i)=>`<path d="${band(m,mults[i+1])}" style="fill:${rc[Math.min(3,Math.round(i*3/Math.max(1,mults.length-2)))]}"/>`).join(''):''}${mults.map(m=>`<path d="${ln(m)}" style="fill:none;stroke:var(--line2)" class="nv"/>`).join('')}<path d="${pPath}" style="fill:none;stroke:var(--ink);stroke-width:2;stroke-linecap:round" class="nv"/></svg>${yRow}</div><svg width="46" height="${PH}" viewBox="0 0 46 ${PH}" style="flex:none;display:block;overflow:visible" aria-hidden="true">${labs}</svg></div>${info}${note}</div>`,`<span style="display:flex;gap:12px;flex-wrap:wrap"><span class="o-leg"><i style="background:var(--ink)"></i>月收盤</span><span class="o-leg">帶狀 ${v5E(mults.map(mFmt).join(' / '))}${hasPv?'（依近一年本益比區間）':'（沒有近一年本益比區間，改用固定倍數作參考，與個股歷史分布無關）'}</span></span>`);}}
   if(!rivC){const rn=String(rivNo).split(':');rivC=v5Card('o-c8','本益比河流圖','近四季 EPS × 倍數',rn[0]==='pe'?v5Empty('本益比區間資料不足','缺近一年本益比的高低點，無法決定倍數帶；不以預設倍數代替。')
-    :rn[0]==='price'?v5Empty('日線資料不足',`每月最後一個交易日有收盤的月份只有 ${_mEnd(lg)} 個（需至少 4 個），無法畫出倍數帶。`)
+    :rn[0]==='price'?v5Empty('日線資料不足',`從第一筆可用 EPS 起，每月最後一個交易日有收盤的月份：長期日線 ${_mL} 個、一年日線 ${_mS} 個（需至少 4 個），無法畫出倍數帶。`)
     :rn[0]==='pts'?v5Empty('可畫的月份不足',`可用 ${v5E(rn[1])} 個月，其中有已公告近四季 EPS 的月份 ${v5E(rn[2])} 個、有月底收盤的月份 ${v5E(rn[3])} 個（需 EPS 月份至少 4 個、收盤月份至少 2 個）。EPS 只採用當月底前已過法定公告期限的財報。`)
     :v5Empty('歷史近四季 EPS 不足',`歷史「近四季合計 EPS」共 ${v5E(rn[2]||0)} 筆、其中為正的 ${v5E(rn[1]||0)} 筆；需至少 4 筆為正才能畫（這是逐季滾動的歷史值，和指標卡上最新一期的近四季 EPS 不同）。`));}
   // 由近到遠：依除息／除權日（沒有日期時依期別民國年）排序後取最近 8 次
