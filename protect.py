@@ -37,7 +37,7 @@ _CACHE_TTL = {
     "/api/fundamentals_radar": None,
     "/api/analysis/foreign-flow": 120, "/api/quote/<code>": 10,
     "/api/finmind/market": 120, "/api/finmind/stock/<code>": 300,
-    "/api/market/breadth": 20, "/api/market/inst-flow": 20, "/api/market/inst-flow-sectors": 20,
+    "/api/market/breadth": 20, "/api/market/index-contrib": 60, "/api/market/inst-flow": 20, "/api/market/inst-flow-sectors": 20,
     "/api/market/inst-rank": 20, "/api/market/inst-streak": 20, "/api/market/rankings": 20,
     "/api/market/sectors": 20, "/api/market/turnover": 20,
     # 2026-12-03 自選股隱私：依登入者個人清單產生的端點一律不快取（快取鍵只分站主／會員兩種身分，會串給別的會員）
@@ -136,7 +136,7 @@ MEMBER_GET_RULES = frozenset({
     "/api/autopsy", "/api/calendar", "/api/econ-calendar", "/api/events", "/api/explain/signal",
     "/api/finmind/market", "/api/finmind/stock/<code>", "/api/freshness", "/api/fundamentals/<code>",
     "/api/fundamentals_radar", "/api/index/history", "/api/instruments/<ticker>", "/api/intraday/overview",
-    "/api/intraday/series", "/api/market", "/api/market/breadth", "/api/market/inst-flow",
+    "/api/intraday/series", "/api/market", "/api/market/breadth", "/api/market/index-contrib", "/api/market/inst-flow",
     "/api/market/inst-flow-sectors", "/api/market/inst-rank", "/api/market/inst-streak", "/api/market/rankings",
     "/api/market/sectors", "/api/market/turnover", "/api/market_extras", "/api/material_news", "/api/me",
     "/api/my/alerts", "/api/my/feedback", "/api/my/notifications", "/api/my/prefs", "/api/my/watchlist",

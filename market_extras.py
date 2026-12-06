@@ -386,7 +386,18 @@ def stock_flags(code: str, volume_lots: Optional[float] = None, store=None) -> D
         out["flags"].append({"key": "no_limit", "level": "warn", "text": "新上市首五日無漲跌幅限制"})
     if code in f.get("daytrade_suspended", []):
         out["flags"].append({"key": "daytrade_suspended", "level": "info", "text": "暫停先賣後買當日沖銷"})
-    out["daytrade_ok"] = code in f.get("daytrade_ok", [])
+    # 12/06 稽核：TWTB4U 只涵蓋上市股票。上櫃股票、或名單沒抓到時，不能說「不可現股當沖」→ None（前端顯示「—」）
+    dt_list = f.get("daytrade_ok") or []
+    if code in dt_list:
+        out["daytrade_ok"] = True
+    else:
+        mkt = None
+        try:
+            import company_info
+            mkt = (company_info.get_profile(code) or {}).get("market")
+        except Exception:
+            pass
+        out["daytrade_ok"] = False if (dt_list and mkt == "TSE") else None
     if code in f.get("sbl_avail", {}):
         out["sbl_avail_lots"] = round(f["sbl_avail"][code] / 1000, 1)
     try:

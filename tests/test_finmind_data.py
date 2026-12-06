@@ -125,7 +125,36 @@ def test_revenue_yoy_mom(monkeypatch):
     r = fm.sec_revenue("2330")
     lt = r["latest"]
     assert lt["ym"] == "2026-09" and lt["yoy"] == 20.0 and lt["mom"] == round((120 / 99 - 1) * 100, 1)
-    assert r["ytd_yoy"] == round(((99 + 120) / (90 + 100) - 1) * 100, 1)
+    assert r["ytd_yoy"] is None                    # 12/06 稽核：1～7 月缺資料，不能只拿 8、9 月冒充「累計」
+
+
+def test_revenue_ytd_requires_all_months_and_3m_avg_consecutive(monkeypatch):
+    rows = [{"revenue_year": y, "revenue_month": m, "revenue": 100 + (10 if y == 2026 else 0)} for y in (2025, 2026) for m in range(1, 10)]
+    _fake(monkeypatch, {"TaiwanStockMonthRevenue": rows})
+    r = fm.sec_revenue("2330")
+    assert r["ytd_yoy"] == 10.0 and r["yoy_3m_avg"] == 10.0
+    rows = [x for x in rows if not (x["revenue_year"] == 2026 and x["revenue_month"] == 2)]
+    _fake(monkeypatch, {"TaiwanStockMonthRevenue": rows})
+    r = fm.sec_revenue("2330")
+    assert r["ytd_yoy"] is None                    # 缺 2 月 → 不算（原本會算出 −33% 之類的假衰退）
+    rows = [x for x in rows if not (x["revenue_year"] == 2026 and x["revenue_month"] == 8)]
+    _fake(monkeypatch, {"TaiwanStockMonthRevenue": rows})
+    assert fm.sec_revenue("2330")["yoy_3m_avg"] is None     # 近三月不連續
+
+
+def test_cashflow_needs_adjacent_quarter(monkeypatch):
+    def r(d, t, v): return {"date": d, "type": t, "value": v}
+    rows = [r("2026-03-31", "CashFlowsFromOperatingActivities", 100), r("2026-09-30", "CashFlowsFromOperatingActivities", 350)]
+    _fake(monkeypatch, {"TaiwanStockCashFlowsStatement": rows})
+    c = fm.sec_cashflow("2330")
+    assert [q["date"] for q in c["quarters"]] == ["2026-03-31"]     # 缺 Q2：Q3 不可用 Q3−Q1 冒充單季
+
+
+def test_daytrade_ratio_uses_raw_shares(monkeypatch):
+    _fake(monkeypatch, {"TaiwanStockDayTrading": [{"date": "2026-10-08", "Volume": 1000}],
+                        "TaiwanStockPrice": [{"date": "2026-10-08", "open": 10, "max": 10, "min": 10, "close": 10, "Trading_Volume": 1999}]})
+    d = fm.sec_daytrade("2330")
+    assert d["days"][-1]["ratio"] == 50.0
 
 
 def test_valuation_percentile(monkeypatch):
@@ -306,3 +335,43 @@ def test_fm_get_cache_key_stable_across_days(monkeypatch):
     assert r1["ok"] and r2["ok"]
     assert len(calls) == n0, "同月的季報查詢應命中快取、不重打 FinMind"
     assert calls[0] == "2026-10-01"      # 送給 API 的 start 也已對齊月初
+
+
+def test_net_income_does_not_mix_continuing_ops_when_discontinued_exists():
+    import finmind_data as fd
+    assert fd._net_income({"IncomeAfterTaxes": 10.0, "IncomeFromContinuingOperations": 12.0}) == 10.0
+    assert fd._net_income({"IncomeFromContinuingOperations": 12.0}) == 12.0
+    assert fd._net_income({"IncomeFromContinuingOperations": 12.0, "IncomeFromDiscontinuedOperations": -2.0}) is None
+    assert fd._net_income({}) is None
+    assert fd._net_income({"IncomeFromContinuingOperations": 12.0, "incomefromdiscontinuedoperations": -2.0}) is None
+
+
+def test_dupont_parts_are_independent():
+    """杜邦三項各自只看自己的欄位：淨利缺時資產週轉、權益乘數仍保留。"""
+    import finmind_data as fd
+    src = open(fd.__file__, encoding="utf-8").read()
+    assert "v[\"asset_turn\"] = rev_raw / ta" in src
+    assert 'if ta and ta > 0 and eq and eq > 0:\n            v["em"] = ta / eq' in src
+    assert 'if net is not None and eq and eq > 0:\n            v["roe_cons"] = net / eq * 100' in src
+
+
+def test_cashflow_keeps_quarter_when_only_operating_missing(monkeypatch):
+    """Codex 第 5 輪：Q1 只缺營業現金流，投資現金流仍可反累計出 Q2 單季（−160 − (−100) = −60）。"""
+    def r(d, t, v): return {"date": d, "type": t, "value": v}
+    I = "CashProvidedByInvestingActivities"
+    _fake(monkeypatch, {"TaiwanStockCashFlowsStatement": [r("2026-03-31", I, -100), r("2026-06-30", I, -160),
+                                                         r("2026-06-30", "CashFlowsFromOperatingActivities", 500)]})
+    c = fm.sec_cashflow("9999")
+    got = {x["date"]: (x["ocf"], x["icf"]) for x in c["quarters"]}
+    assert got == {"2026-03-31": (None, -100), "2026-06-30": (None, -60)}    # Q2 營業：Q1 缺 → 不能當 0 相減
+
+
+def test_margin_keeps_day_with_one_balance(monkeypatch):
+    rows = [{"date": "2026-12-03", "MarginPurchaseTodayBalance": 900, "ShortSaleTodayBalance": 10,
+             "MarginPurchaseYesterdayBalance": 880, "ShortSaleYesterdayBalance": 9, "MarginPurchaseLimit": 10000},
+            {"date": "2026-12-04", "MarginPurchaseTodayBalance": 1000, "ShortSaleTodayBalance": None,
+             "MarginPurchaseYesterdayBalance": 900, "ShortSaleYesterdayBalance": 10, "MarginPurchaseLimit": 10000}]
+    _fake(monkeypatch, {"TaiwanStockMarginPurchaseShortSale": rows})
+    m = fm.sec_margin("9999")
+    assert m["date"] == "2026-12-04" and m["latest"]["margin"] == 1000 and m["latest"]["short"] is None
+    assert m["latest"]["ratio"] is None and m["latest"]["short_chg"] is None and m["margin_use_pct"] == 10.0

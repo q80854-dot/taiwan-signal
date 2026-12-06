@@ -116,6 +116,8 @@
         <div class="o-cb"><div class="v3-area" id="v3-area"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div><div class="v3-src mut" id="v3c-src"></div></div>
       </section>
       <section class="o-card o-c4" id="v4o-ix" aria-label="加權指數"><div class="o-ch"><div><h2>加權指數</h2><span class="o-mt">TAIEX</span></div></div><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></section>
+      <!-- 2026-12-06 站主：權值股監控（個股對加權指數的貢獻點數；證交所官方資料計算、逐筆檢核並與官方指數漲跌點數對帳） -->
+      <section class="o-card o-c12" id="ic-card" aria-label="權值股貢獻點數"><div class="o-ch"><div><h2>權值股貢獻點數</h2><span class="o-mt" id="ic-mt">每檔上市股票讓加權指數漲跌了幾點</span></div><span class="o-lk" onclick="icLoad(true)" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();icLoad(true);}">重新整理</span></div><div class="o-cb ic-wrap" id="ic-b"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></section>
       <section class="o-card o-c12" aria-label="自選股">
         <div class="o-ch"><div><h2>自選股</h2><span class="o-mt" id="v4o-wl-mt"></span></div>
           <div class="o-row"><div class="o-tabs on-card" id="v4o-wlv"><button class="tab on" data-v="card" onclick="v4oWlView('card')">卡片</button><button class="tab" data-v="list" onclick="v4oWlView('list')">列表</button></div><span class="o-lk" onclick="go('watchlist')">管理 →</span></div></div>
@@ -752,6 +754,8 @@
       </div>
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-06（總覽：權值股監控；個股研究圖表與資料正確性）</b></p>
+          <p>・總覽頁新增「權值股監控」：依證交所官方資料（每日收盤行情、加權指數、開盤競價基準、除權除息計算結果與預告表、變更交易方法名單、上市公司已發行股數）計算每檔成分股對加權指數的貢獻點數，成分股依《發行量加權股價指數編製要點》篩選；逐筆檢核後與證交所公布的指數漲跌點數對帳，差距超過門檻或資料缺漏過多時不公布點數，只顯示權重與漲跌幅。<br>・個股研究：圖表上的數值與日期直接顯示且不重疊、不超出圖框；缺值一律顯示「—」，不再畫成 0；每季獲利顯示 8 季、現金流近四季需四季齊全、本益比河流圖對齊財報法定公告期限且虧損期間斷開；手機、平板、電腦與深色模式逐卡檢查。<br>・財報計算：現金流單季反推只用同年度相鄰季、累計營收需月份齊全、當沖比例改用原始股數、速動比缺存貨不再當 0、杜邦分析改用同一合併口徑；官方備援資料沿用舊值時標示過期。<br>（策略、評分與選股規則不變。）</p>
           <p><b>2026-12-06（市場頁面加強）</b></p>
           <p>・排行榜：法人排行加上自營商、三大法人合計的買超與賣超，資料都來自證交所同一份日報（證交所暫時取不到時改用 FinMind 轉載，並另外標示）；來源無法確認時標示「—」。<br>・基本面雷達：加上股價淨值比與估值資料日期；讀取失敗時明確標示，不再說成「沒有符合條件的股票」。<br>・市場總覽：加權指數 52 週高低與距離（跨年的日期加上年份），以及上市融資餘額。<br>・市場環境：加權指數均線位置（區間內缺資料的月份顯示「—」），以及法人資金流向的產業分布。<br>・讀取失敗標示：資料暫時讀不到時，頁首標出沿用哪一次的資料；每日報告讀不到時說「讀取失敗」，不說成「尚未產生」。<br>・回測：無法計算的勝率、夏普值與最大回撤顯示「—」，不顯示成 0。<br>（只改顯示與資料標示；選股門檻、權重與評分公式不變。）</p>
           <p><b>2026-12-06（資料抓取補強）</b></p>

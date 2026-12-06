@@ -65,3 +65,17 @@ def test_short_summary():
     assert s["date"] == "2026-10-07" and s["margin_short_lots"] == 7.0 and s["sbl_short_lots"] == 700.0
     assert s["chg_days"] == 5 and s["sbl_short_chg_lots"] == 500.0   # 第 7 天 vs 第 2 天
     assert s["short_vs_volume_days"] == 0.71 and mx.short_summary(h, "9999") is None
+
+
+def test_daytrade_flag_is_tristate(monkeypatch):
+    """12/06 稽核：TWTB4U 只有上市股票；上櫃股或名單沒抓到時不能顯示「不可現股當沖」。"""
+    import market_extras as me
+    import company_info
+    base = {"errors": [], "halt": {}, "altered": [], "margin_stop": {}, "no_limit": [], "daytrade_suspended": [], "sbl_avail": {}}
+    monkeypatch.setattr(company_info, "get_profile", lambda c: {"market": "TSE" if c in ("2330", "1101") else "OTC"})
+    monkeypatch.setattr(me, "get_flags", lambda: dict(base, daytrade_ok=["2330"]))
+    assert me.stock_flags("2330")["daytrade_ok"] is True
+    assert me.stock_flags("1101")["daytrade_ok"] is False
+    assert me.stock_flags("6488")["daytrade_ok"] is None          # 上櫃：名單不涵蓋
+    monkeypatch.setattr(me, "get_flags", lambda: dict(base, daytrade_ok=[]))
+    assert me.stock_flags("1101")["daytrade_ok"] is None          # 名單沒抓到
