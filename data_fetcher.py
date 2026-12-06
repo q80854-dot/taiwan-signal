@@ -1894,16 +1894,20 @@ def fetch_institutional_flow_info(date_str=None, wait: Optional[float] = None):
     if time.time() < _inst_fail_until.get(cache_k, 0):                 # 剛失敗過，短時間內不再重打（避免每檔股票各等一次逾時）
         if not allow_stale:
             return {}, dict(_INST_NONE)
-        if (p := _inst_stale_pair(cache_k)) is not None:
-            return p
-        # 冷卻可能是掃描（不查較早一天）觸發的：網頁仍可查資料庫較早一天（不打來源；拿不到鎖就先回空）
+        # 冷卻可能是掃描（不查資料庫）觸發的：網頁先查同日資料庫資料，再用較早一天（不打來源）。
+        # 同日優先於手上已有的較早一天（Codex 第 5 輪 #2）；拿不到鎖時才先用手上的較早一天，沒有就回空。
         if _inst_lock.acquire(blocking=False):
             try:
-                p = _inst_web_same_day(cache_k) or _inst_web_stale(cache_k, _inst_today_days()[0])
+                if (hit := _inst_cache_pair(cache_k)) and hit[0]:
+                    return hit                         # 剛有別的請求寫入（Codex 第 5 輪：取得鎖後重查）
+                p = (_inst_web_same_day(cache_k) or _inst_stale_pair(cache_k)
+                     or _inst_web_stale(cache_k, _inst_today_days()[0]))
             finally:
                 _inst_lock.release()
             if p is not None:
                 return p
+        elif (p := _inst_stale_pair(cache_k)) is not None:
+            return p
         return {}, dict(_INST_NONE)
     # 單一航班：同時多檔只有一個人真的去抓。2026-12-04 稽核 B9：等鎖最多 45 秒（原本無上限，來源卡住時
     # 掃描與網頁請求會一路排隊）；等不到就先用手上最後一份（日期仍由 inst_used_date 照實標示），沒有就回空。
@@ -1992,6 +1996,8 @@ def _inst_web_same_day(cache_k: str):
     day = _inst_fail_day.get(cache_k)
     if not day or time.time() < _inst_same_miss.get(cache_k, 0):
         return None
+    if cache_k == "inst_today" and day != _inst_today_days()[0]:
+        return None                                # 冷卻跨過換日：前一個目標日不是今天的同日資料（Codex 第 5 輪）
     db = _inst_from_db(day)
     if not db:
         _inst_same_miss[cache_k] = time.time() + 60
@@ -2720,10 +2726,18 @@ def _load_typhoon_past():
         # 盤前依停班公告的暫定判定（source=dgpa）不算確認過的休市日，不放進歷史集合
         if isinstance(last, dict) and last.get("reason") == "typhoon" and last.get("date") and last.get("source") != "dgpa":
             ds.add(last["date"])
+        pending = _typhoon_past["dates"] - set(v1)      # 歷史未載入期間只記在記憶體的休市日（見 _remember_typhoon_closure）
         _typhoon_past["dates"] |= ds
         _typhoon_past["loaded"] = True
         _typhoon_past["ok"] = True
         _typhoon_past.pop("retry", None)
+        if pending:
+            # 12/06 Codex 第 5 輪：載入成功後把只記在記憶體的日子併回歷史清單，避免下一次休市覆寫 typhoon_closure 後漏記
+            try:
+                store.set_meta("typhoon_closure_dates", sorted(_typhoon_past["dates"])[-_TYPHOON_PAST_KEEP:])
+            except Exception as e:
+                logger.warning(f"颱風休市歷史補寫失敗（下次載入再試）: {e}")
+                _typhoon_past["loaded"] = False
     except Exception as e:
         _typhoon_past["ok"] = False
         try:

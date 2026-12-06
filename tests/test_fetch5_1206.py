@@ -300,6 +300,43 @@ def test_t86_web_gets_same_day_db_after_scan_failed_first(inst_env):
     assert df.fetch_institutional_flow(wait=-1) == {}               # 掃描仍不拿
 
 
+def test_t86_same_day_preferred_over_earlier_stale_during_cooldown(inst_env):
+    """Codex 第 5 輪 #2：冷卻期間網頁先拿到較早一天，之後同日資料入庫（查無節流過了）→ 改用同日資料。"""
+    days = df._inst_today_days()
+    store.upsert_inst_daily("2026-10-02", _inst_rows())
+    assert df.fetch_institutional_flow(wait=-1) == {}               # 掃描失敗，開始冷卻
+    _, wi = df.fetch_institutional_flow_info()
+    assert wi["stale"] is True and wi["date"] == "20261002"
+    store.upsert_inst_daily(f"{days[0][:4]}-{days[0][4:6]}-{days[0][6:]}", _inst_rows(2))
+    df._inst_same_miss.clear()                                      # 60 秒查無節流已過
+    w, wi2 = df.fetch_institutional_flow_info()
+    assert set(w) == {"A0", "A1"} and wi2 == {"date": days[0], "stale": False, "source": "db"}
+
+
+def test_t86_cooldown_across_midnight_does_not_use_previous_target(inst_env, monkeypatch):
+    """Codex 第 5 輪：冷卻跨過換日時，前一個目標日的資料庫資料不能當成今天的同日資料。"""
+    store.upsert_inst_daily("2026-10-12", _inst_rows())
+    df._inst_fail_until["inst_today"] = df.time.time() + 180
+    df._inst_fail_day["inst_today"] = "20261012"
+    monkeypatch.setattr(df, "_inst_today_days", lambda: ["20261013", "20261012"])
+    assert df._inst_web_same_day("inst_today") is None
+
+
+def test_typhoon_pending_dates_written_back_after_load(monkeypatch):
+    """Codex 第 5 輪：歷史未載入期間記在記憶體的休市日，之後載入成功時併回歷史清單。"""
+    saved = dict(df._typhoon_past)
+    writes = {}
+    monkeypatch.setattr(store, "read_meta", lambda k: ("ok", ["2026-07-25"]) if k == "typhoon_closure_dates" else ("missing", None))
+    monkeypatch.setattr(store, "set_meta", lambda k, v: writes.__setitem__(k, v))
+    try:
+        df._typhoon_past.clear(); df._typhoon_past.update({"loaded": False, "dates": {"2026-12-07"}})
+        df._load_typhoon_past()
+        assert df._typhoon_past["loaded"] is True
+        assert writes.get("typhoon_closure_dates") == ["2026-07-25", "2026-12-07"]
+    finally:
+        df._typhoon_past.clear(); df._typhoon_past.update(saved)
+
+
 def test_inst_cache_pair_mismatch_is_a_miss(inst_env, monkeypatch):
     """Codex 第 4 輪 #1：讀到的資料對不上前後兩次的快取項目時當成沒命中，不用全域來源標記補標。"""
     df._cache_set("inst_today", {"A": {}}, {"info": {"date": "20261012", "stale": False, "source": "twse_t86"}})
