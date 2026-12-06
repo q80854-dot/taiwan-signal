@@ -1157,7 +1157,7 @@ _FINAL_RECHECK_MIN = 5
 _FINAL_RECHECK_MAX = 6
 _FINAL_WINDOW_END = (9, 30)
 _NOTICE_POST_RETRIES = 3      # 定案已完成、只剩通知時的「只重送通知」次數（每次間隔＝傳送認領到期＋30 秒；第 11／12 輪 MEDIUM）
-_DONE_READ_RETRY_SEC = 60     # 時窗後讀不到完成標記：隔 60 秒重讀，次數同上（第 12 輪 MEDIUM）
+_DONE_READ_RETRY_SEC = 60     # 時窗後讀不到完成標記：隔 60 秒重讀，直到複查序號達 _FINAL_RECHECK_MAX＋_NOTICE_POST_RETRIES（第 12 輪 MEDIUM）
 _FINAL_RECHECK_REASONS = ("busy", "lease_error", "lease_lost", "resume_read_error", "state_read_error", "state_write_error",
                           "cands_read_error", "consensus_calc_error", "session_error", "notice_pending")
 
@@ -1166,30 +1166,51 @@ def _schedule_notice_retry(target: str, attempt: int) -> None:
     """排一次「只重送待通知」（不碰定案）：等傳送認領到期（NOTICE_TX_SEC＋30 秒）後執行。
     同一程序同一場次只留一個排程（replace_existing）；跨實例由傳送認領＋完成標記去重。"""
     from scanner import scanner
+    jid = f"notice_retry:{target}"
+    if attempt == 1:
+        try:
+            if scheduler.get_job(jid) is not None:   # 本程序已有進行中的補送鏈：保留原進度，不從第 1 次重來（第 13 輪 LOW）
+                return
+        except Exception:
+            pass
     nx = datetime.now(TZ_TAIPEI) + timedelta(seconds=int(getattr(scanner, "NOTICE_TX_SEC", 240)) + 30)
     logger.warning(f"job_notice_retry: {target} 仍有待通知，{nx:%H:%M:%S} 再重送（第 {attempt} 次）")
-    scheduler.add_job(job_notice_retry, "date", args=[target, attempt], run_date=nx,
-                      id=f"notice_retry:{target}", replace_existing=True)
+    # misfire_grace_time=None：程序忙或暫停而延後也照樣執行，不因逾時被略過而讓補送鏈中斷（第 13 輪 MEDIUM②）
+    scheduler.add_job(job_notice_retry, "date", args=[target, attempt], run_date=nx, id=jid,
+                      replace_existing=True, misfire_grace_time=None, coalesce=True)
 
 
 def job_notice_retry(target: str, attempt: int = 1):
     """★ 2026-12-06 P0 租約第 12 輪：定案已完成、只剩「訊號未送達」通知沒送出時的專用補送。
     只呼叫 _flush_pending_notices（不取掃描鎖、不定案、不入帳），最多 _NOTICE_POST_RETRIES 次，用完才告警站主。
     時窗內複查次數用完、時窗後複查、開機補做遇到仍有待通知（例如另一台正持有傳送認領）都交給這裡。"""
+    read_err = False
     try:
-        from scanner import scanner
-        pend = scanner._flush_pending_notices(target)
-    except Exception as e:
-        logger.warning(f"job_notice_retry: {target} 重送待通知失敗: {e}")
-        pend = True
+        from state_store import store
+        rs, dv = store.read_meta(f"consensus_done:{target}")
+    except Exception:
+        rs, dv = "error", None
+    if rs != "error" and not dv:
+        return                   # 定案尚未完成：通知由定案流程（08:55 備援／複查）負責，這裡不送（第 13 輪）
+    if rs == "error":
+        read_err, pend = True, True          # 讀不到完成標記：當成仍待處理，用掉一次、稍後重讀
+    else:
+        try:
+            from scanner import scanner
+            pend = scanner._flush_pending_notices(target)
+        except Exception as e:
+            logger.warning(f"job_notice_retry: {target} 重送待通知失敗: {e}")
+            pend = True
     if not pend:
         return
     if attempt < _NOTICE_POST_RETRIES:
         _schedule_notice_retry(target, attempt + 1)
         return
-    _alert_once(f"consensus_notice_pending:{target}",
-                f"⚠️ {target} 的 08:20 定案已完成，但有幾則「訊號未送達」通知重送 {attempt} 次仍送不出去；"
-                "請到網站「站主 → 投遞紀錄」確認各檔送達狀態", "warning", ttl_sec=12 * 3600, private=True,
+    _msg = (f"⚠️ {target} 的 08:20 定案「訊號未送達」通知補送 {attempt} 次都讀不到定案完成狀態（資料庫故障），"
+            "無法確認是否已送達；請到網站「站主 → 投遞紀錄」確認各檔送達狀態") if read_err else \
+           (f"⚠️ {target} 的 08:20 定案已完成，但有幾則「訊號未送達」通知重送 {attempt} 次仍送不出去；"
+            "請到網站「站主 → 投遞紀錄」確認各檔送達狀態")
+    _alert_once(f"consensus_notice_pending:{target}", _msg, "warning", ttl_sec=12 * 3600, private=True,
                 release_on_fail=True)
 
 
@@ -1223,18 +1244,20 @@ def job_consensus_fallback(recheck: int = 0):
         from scanner import scanner
         if recheck > 0 and datetime.now(TZ_TAIPEI) > _final_window_end_dt(datetime.now(TZ_TAIPEI)):
             # 另一台可能在時窗內已完成定案：先重讀完成標記，已完成就結束複查、不發錯誤告警（Codex 第 5 輪 LOW）
+            _tg = None                               # 先初始化：讀取拋例外時保留已算出的場次（第 13 輪 LOW）
             try:
                 from state_store import store as _st
                 _tg = scanner.target_session()       # 只算一次：檢查完成標記與重送待通知用同一個場次日期（第 7 輪 M8）
                 _rs, _dv = _st.read_meta(f"consensus_done:{_tg}")
             except Exception:
-                _tg, _rs, _dv = None, "error", None
+                _rs, _dv = "error", None
             if _rs == "error" and recheck < _FINAL_RECHECK_MAX + _NOTICE_POST_RETRIES:
                 # 讀不到完成標記（資料庫短暫故障）：不放棄、也不定案，隔一下再重讀（第 12 輪 MEDIUM）
                 logger.warning(f"job_consensus_fallback: 時窗後讀不到定案完成標記，{_DONE_READ_RETRY_SEC} 秒後重讀（第 {recheck + 1} 次）")
                 scheduler.add_job(job_consensus_fallback, "date", args=[recheck + 1],
                                   run_date=datetime.now(TZ_TAIPEI) + timedelta(seconds=_DONE_READ_RETRY_SEC),
-                                  id="consensus_fallback_recheck", replace_existing=True)
+                                  id="consensus_fallback_recheck", replace_existing=True,
+                                  misfire_grace_time=None, coalesce=True)   # 延後也照樣執行（第 13 輪 MEDIUM②；時窗後分支不定案）
                 return
             if _rs != "error" and _dv:
                 # 定案已完成：時窗過後只送通知、不再碰定案（P0 租約 Codex 第 6 輪 MEDIUM）；仍有待通知交給專用補送（第 12 輪）
@@ -1324,16 +1347,23 @@ def job_final_boot_catchup():
         cst = store.get_meta(f"consensus_state:{target}")
         act = _final_catchup_action(now, bool(store.get_meta(f"scan_slot_done:{today}:0820")),
                                     isinstance(cst, dict) and bool(cst.get("state")), done)
-        if done and now.weekday() < 5:
-            # 定案已完成但重啟前留下待通知：開機時重送一次（第 6 輪 MEDIUM：原本開機補做因 consensus_done 直接跳過）。
-            # 用上面檢查 consensus_done 的同一個場次日期；還送不出去就告警站主（第 7 輪 Codex M8：原本失敗後沒有後續）
-            # 仍送不出去（例如舊實例剛認領後退出、認領未到期）：交給專用補送，認領到期後再送、用完才告警（第 12 輪 MEDIUM）
-            try:
-                if scanner._flush_pending_notices(target):
-                    _schedule_notice_retry(target, 1)
-            except Exception as e:
-                logger.warning(f"job_final_boot_catchup: 重送待通知失敗: {e}")
-                _schedule_notice_retry(target, 1)
+        if now.weekday() < 5:
+            # 定案已完成但重啟前留下待通知：開機時重送（第 6 輪 MEDIUM）。仍送不出去交給專用補送（第 12 輪）。
+            # 第 13 輪 MEDIUM①：中午後 target_session 已換成下一個交易日，今天早上的場次也要檢查；
+            # 完成標記用 read_meta 區分「沒有」與「讀不到」，讀不到交給專用補送（它會自己重讀、有次數上限）
+            for _s in dict.fromkeys([target, today]):
+                try:
+                    _rs, _dv = store.read_meta(f"consensus_done:{_s}")
+                    if _rs == "error":
+                        _schedule_notice_retry(_s, 1)
+                    elif _dv and scanner._flush_pending_notices(_s):
+                        _schedule_notice_retry(_s, 1)
+                except Exception as e:
+                    logger.warning(f"job_final_boot_catchup: {_s} 重送待通知失敗: {e}")
+                    try:
+                        _schedule_notice_retry(_s, 1)
+                    except Exception:
+                        pass
         if act == "scan":
             if scanner.is_scanning:
                 logger.info("job_final_boot_catchup: 有掃描在跑，不補 08:20（08:55 備援會處理）")

@@ -2235,8 +2235,8 @@ def test_r10_notice_pending_last_recheck_after_window(monkeypatch):
     monkeypatch.setattr(eng, "run_consensus_fallback", lambda: {"ok": False, "reason": "notice_pending"})
     monkeypatch.setattr(eng, "target_session", lambda now=None: "2026-12-07")
     monkeypatch.setattr(store, "set_meta", lambda k, v: True)
-    jobs, alerted = [], []
-    monkeypatch.setattr(sj.scheduler, "add_job", lambda *a, **k: jobs.append(k.get("run_date")))
+    jobs, alerted, fns = [], [], []
+    monkeypatch.setattr(sj.scheduler, "add_job", lambda *a, **k: jobs.append(k.get("run_date")) or fns.append(a[0]))
     monkeypatch.setattr(sj, "_alert_once", lambda key, *a, **k: alerted.append(key) or True)
 
     class _D(datetime):
@@ -2245,7 +2245,7 @@ def test_r10_notice_pending_last_recheck_after_window(monkeypatch):
             return datetime(2026, 12, 7, 9, 25, 1, tzinfo=tz)
     monkeypatch.setattr(sj, "datetime", _D)
     sj.job_consensus_fallback(recheck=5)
-    assert len(jobs) == 1 and alerted == []
+    assert len(jobs) == 1 and alerted == [] and fns == [sj.job_consensus_fallback]   # 排的是複查（不是專用補送）
     monkeypatch.setattr(eng, "run_consensus_fallback", lambda: {"ok": False, "reason": "busy"})
     jobs.clear()
     sj.job_consensus_fallback(recheck=5)
@@ -2487,6 +2487,7 @@ def test_r12_boot_flush_still_pending_hands_to_notice_retry(monkeypatch):
     monkeypatch.setattr(data_fetcher, "get_market_session", lambda *a, **k: {"session": "pre"})
     monkeypatch.setattr(eng, "target_session", lambda: "2026-12-07")
     monkeypatch.setattr(store, "get_meta", lambda k, d=None: True if k.startswith("consensus_done:") else d)
+    monkeypatch.setattr(store, "read_meta", lambda k: ("ok", {"at": "x"}) if k == "consensus_done:2026-12-07" else ("missing", None))
     seen, alerted, jobs = [], [], []
     monkeypatch.setattr(eng, "_flush_pending_notices", lambda s: seen.append(s) or True)
     monkeypatch.setattr(sj, "_alert_once", lambda key, *a, **k: alerted.append(key) or True)
@@ -2504,6 +2505,7 @@ def test_r12_notice_retry_chain_bounded_and_never_decides(monkeypatch):
     中途送完就安靜結束；從不呼叫定案入口（第 12 輪）。"""
     from scanner import scanner as eng
     ran = []
+    monkeypatch.setattr(store, "read_meta", lambda k: ("ok", {"at": "x"}))
     monkeypatch.setattr(eng, "run_consensus_fallback", lambda: ran.append(1))
     monkeypatch.setattr(eng, "_run_consensus_fallback_outer", lambda *a, **k: ran.append(2), raising=False)
     flushed = []
@@ -2600,3 +2602,117 @@ def test_r12_in_window_full_timeline_reaches_notice_retry(monkeypatch):
     assert decided_after_window == []
     assert alerted == ["consensus_notice_pending:2026-12-07"]
     assert steps == sj._FINAL_RECHECK_MAX + sj._NOTICE_POST_RETRIES
+
+
+def test_r13_boot_after_noon_checks_this_mornings_session(monkeypatch):
+    """中午後重啟：target_session 已是下一個交易日，今天早上（已定案）的待通知仍要補送（第 13 輪 MEDIUM①）。"""
+    import data_fetcher
+    from scanner import scanner as eng
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda *a, **k: {"session": "open"})
+    monkeypatch.setattr(eng, "target_session", lambda now=None: "2026-12-08")
+    monkeypatch.setattr(store, "get_meta", lambda k, d=None: d)
+    monkeypatch.setattr(store, "read_meta", lambda k: ("ok", {"at": "x"}) if k == "consensus_done:2026-12-07" else ("missing", None))
+    seen, jobs, alerted = [], [], []
+    monkeypatch.setattr(eng, "_flush_pending_notices", lambda s: seen.append(s) or True)
+    monkeypatch.setattr(sj, "_final_catchup_action", lambda *a: None)
+    monkeypatch.setattr(sj.scheduler, "add_job", lambda *a, **k: jobs.append((a[0], k.get("args"))))
+    monkeypatch.setattr(sj, "_alert_once", lambda key, *a, **k: alerted.append(key) or True)
+    _r11_clock(monkeypatch, 12, 3, 0)
+    sj.job_final_boot_catchup()
+    assert seen == ["2026-12-07"] and alerted == []
+    assert jobs == [(sj.job_notice_retry, ["2026-12-07", 1])]
+
+
+def test_r13_boot_done_read_error_hands_to_notice_retry(monkeypatch):
+    """開機讀完成標記失敗：不當成「沒有定案」而放掉，交給專用補送（它自己重讀、有次數上限）（第 13 輪 MEDIUM①）。"""
+    import data_fetcher
+    from scanner import scanner as eng
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda *a, **k: {"session": "open"})
+    monkeypatch.setattr(eng, "target_session", lambda now=None: "2026-12-07")
+    monkeypatch.setattr(store, "get_meta", lambda k, d=None: d)
+    monkeypatch.setattr(store, "read_meta", lambda k: ("error", None))
+    flushed, jobs = [], []
+    monkeypatch.setattr(eng, "_flush_pending_notices", lambda s: flushed.append(s) or True)
+    monkeypatch.setattr(sj, "_final_catchup_action", lambda *a: None)
+    monkeypatch.setattr(sj.scheduler, "add_job", lambda *a, **k: jobs.append((a[0], k.get("args"))))
+    _r11_clock(monkeypatch, 9, 34, 0)
+    sj.job_final_boot_catchup()
+    assert flushed == [] and jobs == [(sj.job_notice_retry, ["2026-12-07", 1])]
+
+
+def test_r13_notice_retry_reads_done_itself(monkeypatch):
+    """專用補送自己確認定案完成：沒有完成標記就不送也不排；一直讀不到時用完次數告警「無法確認」（第 13 輪）。"""
+    from scanner import scanner as eng
+    flushed, jobs, alerted = [], [], []
+    monkeypatch.setattr(eng, "_flush_pending_notices", lambda t: flushed.append(t) or True)
+    monkeypatch.setattr(sj.scheduler, "add_job", lambda *a, **k: jobs.append(k.get("args")))
+    monkeypatch.setattr(sj, "_alert_once", lambda key, msg, *a, **k: alerted.append((key, msg, k.get("release_on_fail"))) or True)
+    monkeypatch.setattr(store, "read_meta", lambda k: ("missing", None))
+    sj.job_notice_retry("2026-12-07", 1)
+    assert flushed == [] and jobs == [] and alerted == []
+    monkeypatch.setattr(store, "read_meta", lambda k: ("error", None))
+    sj.job_notice_retry("2026-12-07", 1)
+    assert flushed == [] and jobs == [["2026-12-07", 2]] and alerted == []
+    jobs.clear()
+    sj.job_notice_retry("2026-12-07", sj._NOTICE_POST_RETRIES)
+    assert jobs == [] and len(alerted) == 1 and alerted[0][0] == "consensus_notice_pending:2026-12-07"
+    assert "無法確認" in alerted[0][1] and alerted[0][2] is True     # 告警送不出去要釋放去重，下次還能再告警
+
+
+def test_r13_retry_jobs_never_misfire_and_keep_progress(monkeypatch):
+    """補送與重讀排程不會因延後超過寬限而被略過（misfire_grace_time=None）；本程序已有補送鏈時，
+    再排第 1 次不覆蓋原進度（第 13 輪 MEDIUM②／LOW）。"""
+    import data_fetcher
+    from scanner import scanner as eng
+    kw = []
+    monkeypatch.setattr(sj.scheduler, "add_job", lambda *a, **k: kw.append(k))
+    existing = {"v": None}
+    monkeypatch.setattr(sj.scheduler, "get_job", lambda jid: existing["v"])
+    _r11_clock(monkeypatch, 9, 35, 0)
+    sj._schedule_notice_retry("2026-12-07", 1)
+    assert len(kw) == 1 and kw[0]["misfire_grace_time"] is None and kw[0]["id"] == "notice_retry:2026-12-07"
+    assert kw[0]["replace_existing"] is True
+    existing["v"] = object()
+    sj._schedule_notice_retry("2026-12-07", 1)
+    assert len(kw) == 1                          # 已有進行中的鏈：不從第 1 次重來
+    sj._schedule_notice_retry("2026-12-07", 2)
+    assert len(kw) == 2 and kw[1]["args"] == ["2026-12-07", 2]
+    kw.clear()
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda *a, **k: {"session": "open"})
+    monkeypatch.setattr(eng, "target_session", lambda now=None: "2026-12-07")
+    monkeypatch.setattr(store, "read_meta", lambda k: ("error", None))
+    sj.job_consensus_fallback(recheck=sj._FINAL_RECHECK_MAX + 1)
+    assert len(kw) == 1 and kw[0]["misfire_grace_time"] is None
+    assert kw[0]["id"] == "consensus_fallback_recheck" and kw[0]["replace_existing"] is True
+
+
+def test_r13_post_window_read_exception_keeps_session_in_alert_key(monkeypatch):
+    """時窗後讀取直接拋例外：重讀用完後告警鍵仍帶場次（不會變 unknown 而與另一台各發一則）（第 13 輪 LOW）。"""
+    import data_fetcher
+    from scanner import scanner as eng
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda *a, **k: {"session": "open"})
+    monkeypatch.setattr(eng, "target_session", lambda now=None: "2026-12-07")
+
+    def _boom(k):
+        raise RuntimeError("db")
+    monkeypatch.setattr(store, "read_meta", _boom)
+    alerted = []
+    monkeypatch.setattr(sj.scheduler, "add_job", lambda *a, **k: None)
+    monkeypatch.setattr(sj, "_alert_once", lambda key, *a, **k: alerted.append(key) or True)
+    _r11_clock(monkeypatch, 9, 40, 0)
+    sj.job_consensus_fallback(recheck=sj._FINAL_RECHECK_MAX + sj._NOTICE_POST_RETRIES)
+    assert alerted == ["consensus_fallback_busy:2026-12-07"]
+
+
+def test_r13_post_window_target_session_error_still_alerts(monkeypatch):
+    """時窗後連場次都算不出來：重讀用完後仍告警（鍵為 unknown），不因變數未定義而整個工作靜默失敗。"""
+    import data_fetcher
+    from scanner import scanner as eng
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda *a, **k: {"session": "open"})
+    monkeypatch.setattr(eng, "target_session", lambda now=None: (_ for _ in ()).throw(RuntimeError("cal")))
+    alerted = []
+    monkeypatch.setattr(sj.scheduler, "add_job", lambda *a, **k: None)
+    monkeypatch.setattr(sj, "_alert_once", lambda key, *a, **k: alerted.append(key) or True)
+    _r11_clock(monkeypatch, 9, 40, 0)
+    sj.job_consensus_fallback(recheck=sj._FINAL_RECHECK_MAX + sj._NOTICE_POST_RETRIES)
+    assert alerted == ["consensus_fallback_busy:unknown"]
