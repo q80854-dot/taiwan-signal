@@ -753,6 +753,23 @@ def _fz(v) -> Optional[float]:
     return None if x == 0 else x
 
 
+def _val_date(v) -> Optional[str]:
+    """官方 OpenAPI 的資料日（民國 1151204 或西元 20261204）→ 2026-12-04；欄位沒有或格式不對回 None（不猜）。
+    12/06 UI5：只給畫面標示估值資料日用，不參與任何計算。"""
+    t = str(v or "").strip().replace("/", "").replace("-", "")
+    if not t.isdigit():
+        return None
+    if len(t) == 7:
+        t = str(int(t[:3]) + 1911) + t[3:]
+    if len(t) != 8:
+        return None
+    try:
+        _dt.strptime(t, "%Y%m%d")
+    except ValueError:
+        return None
+    return f"{t[:4]}-{t[4:6]}-{t[6:]}"
+
+
 def _twse_web_days(n: int = 2) -> List[str]:
     """要向證交所網站查的日期：今天，再往前 n-1 個平日（YYYYMMDD，台北時間）。"""
     d = _taipei_now()
@@ -804,7 +821,8 @@ def _fetch_twse_valuation_web() -> Dict[str, Dict]:
             continue
         code = str(row[0]).strip()
         if code:
-            result[code] = {"pe": _fz(row[5]), "yield_pct": _fz(row[3]), "pb": _fz(row[6]), "source": "twse_web"}
+            result[code] = {"pe": _fz(row[5]), "yield_pct": _fz(row[3]), "pb": _fz(row[6]), "source": "twse_web",
+                            "date": f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}"}   # 12/06 UI5：資料日（畫面標示用，不影響評分）
     logger.info(f"估值面（上市，網站版 {ymd}）：{len(result)} 檔")
     return result
 
@@ -827,6 +845,7 @@ def _fetch_twse_valuation() -> Dict[str, Dict]:
                 "yield_pct": _f(row.get("DividendYield")),
                 "pb": _f(row.get("PBratio")),
                 "source": "twse_openapi",
+                "date": _val_date(row.get("Date")),
             }
         logger.info(f"估值面（上市）：{len(result)} 檔")
         return result
@@ -853,6 +872,7 @@ def _fetch_tpex_valuation() -> Dict[str, Dict]:
                 "yield_pct": _f(row.get("YieldRatio")),
                 "pb": _f(row.get("PriceBookRatio")),
                 "source": "tpex_openapi",
+                "date": _val_date(row.get("Date")),
             }
         logger.info(f"估值面（上櫃）：{len(result)} 檔")
         return result

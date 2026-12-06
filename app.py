@@ -1517,6 +1517,7 @@ from config import YIELD_ANOMALY_PCT
 
 
 @app.route("/api/fundamentals_radar")
+@_shared_cache(120)    # 12/06 UI5：全市場月營收×估值逐檔計算（kind=all 約 1,800 檔）；內容與看的人無關，同時進來只算一次
 def api_fundamentals_radar():
     """營收動能榜：不看 K 線，直接用月營收＋估值在全市場找基本面轉強的公司。"""
     try:
@@ -1539,11 +1540,13 @@ def api_fundamentals_radar():
             if kind in ("growth", "accel", "all") and ((base is not None and base < 80000) or yoy > 300):
                 continue
             v = val.get(code) or {}
-            pe, y = v.get("pe"), v.get("yield_pct")
+            pe, y, pb = v.get("pe"), v.get("yield_pct"), v.get("pb")
             try: pe = float(pe) if pe not in (None, "", "-") else None
             except Exception: pe = None
             try: y = float(y) if y not in (None, "", "-") else None
             except Exception: y = None
+            try: pb = float(pb) if pb not in (None, "", "-") and float(pb) > 0 else None   # 12/06 UI5：股價淨值比（官方 BWIBBU／櫃買，0 或空＝無資料）
+            except Exception: pb = None
             # ★ LIVE13：殖利率異常（>15%）隔離——不得當作高殖利率條件（顯示仍保留原值並標示待核對）
             y_anom = (y is not None and y > YIELD_ANOMALY_PCT)
             y_ok = (y if (y is not None and not y_anom) else None)
@@ -1557,7 +1560,7 @@ def api_fundamentals_radar():
             lite = round((g["got"] + (vv["got"] if vv else 0)) / (g["max"] + (vv["max"] if vv else 0)) * 100) if g else None
             rows.append({"code": code, "name": r.get("name"), "sector": r.get("sector_name"), "period": r.get("period"),
                          "revenue_yi": round(amt / 100000, 1), "yoy": yoy, "mom": mom, "cum_yoy": cum,
-                         "pe": pe, "yield": y, "yield_anomaly": y_anom, "score": lite, "has_signal": code in sig_codes})
+                         "pe": pe, "pb": pb, "yield": y, "yield_anomaly": y_anom, "score": lite, "has_signal": code in sig_codes})
         # ★ LIVE13：value 排序改用已隔離異常的 yield（異常值不得把自己排到高殖利率榜首）
         def _sort_key(x):
             yv = x.get("yield")
@@ -1565,9 +1568,21 @@ def api_fundamentals_radar():
             return ((x.get("score") or 0), (x.get("yoy") if kind != "value" else yv) or 0)
         rows.sort(key=_sort_key, reverse=True)
         return jsonify({"kind": kind, "count": len(rows), "rows": rows[:(3000 if kind == "all" else 60)],   # ★ 2026-12-02：all 原上限 400，前端各條件只能在前 400 檔裡篩，「符合 N 檔」失真
-                        "yield_anomaly_pct": YIELD_ANOMALY_PCT})
+                        "yield_anomaly_pct": YIELD_ANOMALY_PCT,
+                        "valuation_dates": _valuation_dates(val)})
     except Exception as e:
         logger.error(f"api_fundamentals_radar: {e}"); return jsonify({"error": str(e)}), 500
+
+def _valuation_dates(val):
+    """12/06 UI5：本益比／殖利率／淨值比各市場的資料日（取多數檔所在日期）；來源沒附日期就回 None，畫面顯示「—」。"""
+    from collections import Counter
+    out = {}
+    for mk, srcs in (("TSE", ("twse_web", "twse_openapi")), ("OTC", ("tpex_openapi",))):
+        c = Counter((v or {}).get("date") for v in (val or {}).values()
+                    if (v or {}).get("source") in srcs and (v or {}).get("date"))
+        out[mk] = c.most_common(1)[0][0] if c else None
+    return out
+
 
 @app.route("/api/news/watch")
 def api_news_watch():
@@ -2333,6 +2348,7 @@ def api_market_rankings():
 
 
 @app.route("/api/market/inst-rank")
+@_shared_cache(60)     # 12/06 UI5：原本每次請求都重建全市場母體並排序；內容與看的人無關
 def api_market_inst_rank():
     """三大法人買賣超排行（T86，僅上市）。資料量大，與主排行分開載入。"""
     try:
@@ -2349,7 +2365,10 @@ def api_market_inst_rank():
             rows.append({"code": code, "name": v.get("name") or u.get("name"), "sector": u.get("sector") or "",
                          "close": u.get("close"), "change_pct": u.get("change_pct"),
                          "foreign": v.get("foreign_net", 0), "trust": v.get("trust_net", 0), "total": v.get("total_net", 0)})
-        top = lambda k, rev: sorted(rows, key=lambda r: r[k], reverse=rev)[:20]
+            # 12/06 UI5：自營商＝三大法人合計−外資−投信（與 /api/market/inst-flow 同一定義；T86 原始欄位以股為單位，各自四捨五入成張，可能差 1 張）
+            r = rows[-1]
+            r["dealer"] = (r["total"] - r["foreign"] - r["trust"]) if None not in (r["total"], r["foreign"], r["trust"]) else None
+        top = lambda k, rev: sorted([r for r in rows if r.get(k) is not None], key=lambda r: r[k], reverse=rev)[:20]
         # 2026-12-04 財經觀察員 #13：收盤價／漲跌取自即時母體，日期可能晚於 T86（13:30～約 16:00 之間是不同天），
         # 另外回傳股價日期，前端與法人日期不同時分開標示。
         from collections import Counter
@@ -2357,7 +2376,10 @@ def api_market_inst_rank():
         px_date = _pd.most_common(1)[0][0] if _pd else None
         return jsonify({"date": meta.get("date"), "px_date": px_date, "n": len(rows),
                         "foreign_buy": top("foreign", True), "foreign_sell": top("foreign", False),
-                        "trust_buy": top("trust", True), "trust_sell": top("trust", False)})
+                        "trust_buy": top("trust", True), "trust_sell": top("trust", False),
+                        "dealer_buy": top("dealer", True), "dealer_sell": top("dealer", False),
+                        "total_buy": top("total", True), "total_sell": top("total", False),
+                        "source": "證交所 T86 三大法人買賣超日報（僅上市，單位：張）"})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 

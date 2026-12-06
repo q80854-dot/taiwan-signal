@@ -958,10 +958,13 @@ def run_full_backtest_tw(tickers=None, min_score=65.0, progress_cb=None, use_mac
             "use_macro_overlay":use_macro_overlay,"use_fundamentals_filter":use_fundamentals_filter,
             "overall_win_rate":overall_win_rate,"n_trades_total":n_trades_total,
             "avg_sharpe":avg_sharpe,"avg_return_pct":avg_return_pct,
+            "n_sharpe_undefined":sum(1 for r in results if "sharpe" in (r.get("undefined_metrics") or [])),   # 12/06 UI5：平均夏普內以 0 計入的檔數（計算不變，畫面註明）
             "by_direction_aggregate":agg,
             "leaderboard":[{"ticker":r["ticker"],"win_rate":r["win_rate"],"sharpe":r["sharpe"],
                             "max_drawdown":r["max_drawdown"],"total_pnl_twd":r["total_pnl_twd"],
                             "return_pct":r["return_pct"],"grade":r["grade"],"n_trades":r["n_trades"],
+                            "n_wins":r.get("n_wins"),"n_losses":r.get("n_losses"),
+                            "undefined_metrics":r.get("undefined_metrics",[]),   # 12/06 UI5：無法定義的指標，畫面顯示「—」
                             "by_direction":r.get("by_direction",{})} for r in results],"details":results}
 
 
@@ -1168,6 +1171,7 @@ def portfolio_backtest_tw(tickers=None, min_score=None, max_positions=None,
             "total_pnl_twd": round(sum(x["pnl_twd"] for x in trades), 0),
             "sharpe": metrics.get("sharpe", 0), "max_drawdown": metrics.get("max_drawdown", 0),
             "calmar": metrics.get("calmar", 0), "annual_return": metrics.get("annual_return", 0),
+            "metrics_valid": bool(metrics.get("valid")), "undefined_metrics": _undefined_metrics(metrics),   # 12/06 UI5：畫面顯示「—」
             "max_concurrent": max(concur) if concur else 0,
             "avg_concurrent": round(sum(concur) / max(len(concur), 1), 2),
             "max_positions": max_pos, "max_portfolio_risk_pct": round(port_risk * 100, 1),
@@ -1521,6 +1525,7 @@ def run_full_backtest_tw_partial(tickers=None, min_score=65.0, progress_cb=None)
             "method":"partial_exit_thirds_breakeven_trail",
             "overall_win_rate":overall_win_rate,"n_trades_total":n_trades_total,
             "avg_sharpe":avg_sharpe,"avg_return_pct":avg_return_pct,
+            "n_sharpe_undefined":sum(1 for r in results if "sharpe" in (r.get("undefined_metrics") or [])),   # 12/06 UI5：平均夏普內以 0 計入的檔數（計算不變，畫面註明）
             "pct_trades_full3_exit":pct_full3,
             "note":("每筆交易依訊號公告的「各1/3分批出場」計畫實際模擬：第一段碰TP1出清＋停損移保本，"
                     "第二段碰TP2出清＋停損移至TP1，第三段碰TP3出清或被移動後的停損打到。win_rate 定義"
@@ -1530,6 +1535,8 @@ def run_full_backtest_tw_partial(tickers=None, min_score=65.0, progress_cb=None)
             "leaderboard":[{"ticker":r["ticker"],"win_rate":r["win_rate"],"sharpe":r["sharpe"],
                             "max_drawdown":r["max_drawdown"],"total_pnl_twd":r["total_pnl_twd"],
                             "return_pct":r["return_pct"],"grade":r["grade"],"n_trades":r["n_trades"],
+                            "n_wins":r.get("n_wins"),"n_losses":r.get("n_losses"),
+                            "undefined_metrics":r.get("undefined_metrics",[]),   # 12/06 UI5：無法定義的指標，畫面顯示「—」
                             "pct_trades_full3_exit":r.get("pct_trades_full3_exit",0)} for r in results],
             "details":results}
 
