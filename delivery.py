@@ -349,6 +349,15 @@ def _claim(key) -> Optional[str]:
         return tok if (cur.rowcount or 0) > 0 else None
 
 
+def _unclaim(key, tok):
+    """搶到發送權但還沒傳輸就放棄（例如已過期限）：sending → retryable（確定沒送出），attempts 不計這次。"""
+    from state_store import store
+    with store._conn() as conn:
+        conn.execute("UPDATE notification_deliveries SET status='retryable', attempts=attempts-1, error=?, updated_at=? "
+                     "WHERE occurrence_key=? AND message_kind=? AND subject_key=? AND recipient_key=? "
+                     "AND attempt_token=? AND status='sending'", ("deadline_before_send", _now()) + tuple(key) + (tok,))
+
+
 def _finish(key, tok, res: Dict):
     from state_store import store
     with store._conn() as conn:
@@ -375,8 +384,15 @@ def deliver(occurrence_key: str, message_kind: str, subject_key: str, text: str,
     for rc in recipients:
         key = (occurrence_key, message_kind, subject_key, rc["recipient_key"])
         for _ in range(MAX_429_RETRIES + 1):
+            # 12/06 三審 #1：給了期限時，每次搶發送權前（含 429／連線退避醒來後）與搶到後、真正傳輸前都查一次；
+            # 搶到後才發現過期就把這段還原成 retryable（確定沒送出），留給下一輪／過期事件處理。正式訊號不帶期限，行為不變。
+            if deadline_ts is not None and time.time() >= deadline_ts:
+                break
             tok = _claim(key)
             if not tok:
+                break
+            if deadline_ts is not None and time.time() >= deadline_ts:
+                _unclaim(key, tok)
                 break
             res = sender(rc["recipient_key"], body_for(text, rc, text_for), parse_mode)
             _finish(key, tok, res)

@@ -39,7 +39,8 @@ def api_admin_deliveries():
         out["report_incomplete"] = delivery.report_incomplete()
     except Exception as e:
         _core.logger.warning(f"api_admin_deliveries report_incomplete: {e}")
-        out["report_incomplete"], out["report_incomplete_error"] = [], "報告未完成段落暫時讀不到"
+        # 欄位名不含 _error：前端只讀中文訊息欄位（tests/test_review_fix_1204b.py 的約定）
+        out["report_incomplete"], out["report_incomplete_unavailable"] = [], "報告未完成段落暫時讀不到"
     return jsonify(out)
 
 

@@ -13,6 +13,7 @@ import signal
 import logging
 import threading
 import time as _time
+from typing import Optional
 from datetime import datetime, timezone, timedelta
 
 
@@ -191,7 +192,9 @@ _REPORT_DB_RETRIES = 3          # 資料庫錯誤時最多再試 3 次（退避 
 
 def _report_db_retry(kind: str, date_str, attempt) -> str:
     """attempt() 回 "ok"／"taken"／"error"。"error" 時在推播期限前退避重試，最多 _REPORT_DB_RETRIES 次（12/06 複審 #1）。
-    第 2 輪複審 #1：第一次嘗試前、每次退避醒來後都重查期限；已過期回 "expired"（不再嘗試取得發送權）。"""
+    第 2 輪複審 #1：第一次嘗試前、每次退避醒來後都重查期限；已過期回 "expired"（不再嘗試取得發送權）。
+    第 3 輪複審 #2：之前已有嘗試回過 "error"（Postgres 可能其實已提交）才因期限停下時，回 "expired_unclear"，
+    呼叫端要查回自己的閘門並告警（_report_unclear_expired）。"""
     if _past_deadline(kind, date_str):
         return "expired"
     st = attempt()
@@ -201,16 +204,46 @@ def _report_db_retry(kind: str, date_str, attempt) -> str:
         logger.warning(f"[報告] {kind} {date_str} 資料庫錯誤，{2 ** i} 秒後重試（第 {i + 1} 次）")
         _time.sleep(2 ** i)
         if _past_deadline(kind, date_str):
-            return "expired"
+            return "expired_unclear"
         st = attempt()
     return st
 
 
-def _report_expired_after_claim(kind: str, date_str, src, key: str) -> None:
-    """取得發送權後、呼叫 Telegram 前發現已過推播期限：不送（存檔照常），閘門標成 expired，記錄原因並通知站主。"""
+def _report_unclear_expired(kind: str, date_str, src, key: str, holder: Optional[str]) -> None:
+    """第 3 輪複審 #2：資料庫錯誤（結果不明，可能已提交）後重試時跨過推播期限。報告不推播（已存檔）；
+    查回閘門：是自己的且尚未傳輸 → 條件式（比對 holder）標成 expired；別人持有 → 由對方負責，只記錄；
+    沒有登記或資料庫仍不可用 → 照樣通知站主（_alert_once 去重失敗時仍會發送，不依賴資料庫）。
+    holder=None 表示還沒走到取得發送權（例如快照寫入失敗），直接通知。"""
     from state_store import store
     label = _REPORT_LABEL.get(kind, kind)
-    store.gate_set(key, "expired")
+    note = ""
+    if holder is not None:
+        st, g = store.gate_info(key)
+        if st == "ok" and g and g.get("holder") != holder:
+            logger.warning(f"[報告] {kind} {date_str}（{src}）資料庫錯誤後跨過期限；發送權由其他實例持有，交由對方處理")
+            return
+        if st == "ok" and g and g.get("transmit") in ("not_started", "started"):
+            ok = store.gate_set(key, "expired", holder=holder)
+            note = "（發送權已登記，已標成過期）" if ok else "（發送權已登記，但標成過期失敗）"
+        elif st == "error":
+            note = "（資料庫仍無法使用，無法確認登記狀態）"
+    logger.error(f"[報告] {kind} {date_str}（{src}）資料庫結果不明且已超過推播期限，不推播（報告已存檔）{note}")
+    _alert_once(f"report_unclear_expired:{key}",
+                f"{label}報告（{date_str}）已存檔，但沒有推播 Telegram：資料庫結果不明（重試中）且已超過推播期限{note}。"
+                f"完整內容請看網站每日報告頁。", "warning", ttl_sec=_REPORT_GATE_TTL)
+
+
+def _report_expired_after_claim(kind: str, date_str, src, key: str, holder: Optional[str] = None) -> None:
+    """取得發送權後、呼叫 Telegram 前發現已過推播期限：不送（存檔照常），閘門標成 expired，記錄原因並通知站主。
+    第 3 輪複審 #3：只改自己持有的閘門（比對 holder）並檢查結果；閘門已不是自己的就只記錄、不告警。"""
+    from state_store import store
+    label = _REPORT_LABEL.get(kind, kind)
+    if not store.gate_set(key, "expired", holder=holder):
+        st, g = store.gate_info(key)
+        if st == "ok" and g and holder is not None and g.get("holder") != holder:
+            logger.warning(f"[報告] {kind} {date_str}（{src}）已過推播期限；閘門已不是本次持有，不改、不告警")
+            return
+        logger.warning(f"[報告] {kind} {date_str}（{src}）閘門標成 expired 失敗（{st}），仍不推播")
     logger.warning(f"[報告] {kind} {date_str}（{src}）取得發送權時已過推播期限，不推播（報告已存檔）")
     _alert_once(f"report_expired:{key}", f"{label}報告（{date_str}）準備推播時已過推播期限，這次沒有推播 Telegram；"
                 f"完整內容請看網站每日報告頁。", "warning", ttl_sec=_REPORT_GATE_TTL)
@@ -267,19 +300,39 @@ def _push_report_tg(kind: str, rep, budget_until=None) -> bool:
         if st == "expired":
             logger.warning(f"[報告] {kind} {date_str}（{src}）已過推播期限，不推播（報告已存檔）")
             return False
+        if st == "expired_unclear":
+            _report_unclear_expired(kind, date_str, src, key, holder)
+            return False
         if st == "error":
             _report_gate_error_alert(kind, date_str, src)
             return False
         if st != "ok":
             return False
-        if _past_deadline(kind, date_str):            # 第 2 輪複審 #1：實際發送入口再查一次（DB 等待可能跨過期限）
-            _report_expired_after_claim(kind, date_str, src, key)
-            return False
-        failed = 0
-        for t in parts:
-            if not telegram_bot.send_message(chat, t):
+        failed, sent, cut = 0, 0, None
+        for i, t in enumerate(parts):
+            # 第 3 輪複審 #1：每一段送出前查期限，並把期限交給傳輸層（去重查詢後、每次 HTTP 嘗試前、退避醒來後都查）
+            left = _report_seconds_left(kind, date_str)
+            if left <= 0:
+                cut = i
+                break
+            if telegram_bot.send_message(chat, t, deadline_ts=_time.time() + left):
+                sent += 1
+            else:
                 failed += 1
+                if _past_deadline(kind, date_str):        # 這段因期限中止（或失敗時已過期）：後面的都不送
+                    cut = i
+                    break
+        if cut == 0 and sent == 0 and failed == 0:     # 一段都還沒嘗試就過期（DB 等待可能跨過期限）
+            _report_expired_after_claim(kind, date_str, src, key, holder)
+            return False
         store.gate_set(key, "done", holder=holder)
+        if cut is not None:
+            left_n = len(parts) - sent
+            logger.warning(f"[報告] {kind} {date_str}（{src}）推播途中超過推播期限：已送 {sent}/{len(parts)} 則，其餘不送")
+            _alert_once(f"report_tg_cut:{key}",
+                        f"{label}報告（{date_str}）推播途中超過推播期限：已送 {sent}/{len(parts)} 則，其餘 {left_n} 則沒有送出"
+                        f"（不會自動補送）；完整內容請看網站每日報告頁。", "warning", ttl_sec=_REPORT_GATE_TTL)
+            return False
         ok = failed == 0
         logger.info(f"[報告] {kind} {date_str}（{src}）已推播站主 Telegram：{'成功' if ok else f'{failed}/{len(parts)} 則失敗'}")
         if not ok:
@@ -374,6 +427,9 @@ def _report_ledger_start(snap: dict, budget_until=None) -> bool:
     if st == "expired":
         logger.warning(f"[報告] {kind} {date_str}（{src}）已過推播期限，不推播（報告已存檔）")
         return False
+    if st == "expired_unclear":                     # 還沒取得發送權：直接通知站主（第 3 輪複審 #2）
+        _report_unclear_expired(kind, date_str, src, key, None)
+        return False
     if st != "ok":
         _alert_once(f"report_ledger_fail:{key}", f"{label}報告（{date_str}）無法寫入投遞快照（資料庫錯誤），這次沒有推播 Telegram。"
                     f"報告內容仍可在網站每日報告頁查看。", "warning", ttl_sec=3600)
@@ -394,6 +450,9 @@ def _report_ledger_start(snap: dict, budget_until=None) -> bool:
     st = _report_db_retry(kind, date_str, claim)
     if st == "expired":
         logger.warning(f"[報告] {kind} {date_str}（{src}）已過推播期限，不推播（報告已存檔）")
+        return False
+    if st == "expired_unclear":                     # 第 3 輪複審 #2：可能已提交的自己的閘門標 expired，並告警
+        _report_unclear_expired(kind, date_str, src, key, holder)
         return False
     if st == "error":                               # 整個交易回滾：沒有閘門、也沒有段落，一則都沒送
         _report_gate_error_alert(kind, date_str, src)

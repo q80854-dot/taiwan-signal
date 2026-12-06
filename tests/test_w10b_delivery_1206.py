@@ -1018,7 +1018,7 @@ def test_admin_deliveries_ok_when_table_lacks_resend_of(monkeypatch):
         monkeypatch.setattr(delivery, "report_incomplete", lambda *a, **k: 1 / 0)    # 報告區塊整個失敗也只降級
         with app_module.app.test_request_context("/api/admin/deliveries"):
             j = app_module.api_admin_deliveries().get_json()
-        assert j["counts"] == {"unknown": 1} and j["report_incomplete"] == [] and j["report_incomplete_error"]
+        assert j["counts"] == {"unknown": 1} and j["report_incomplete"] == [] and j["report_incomplete_unavailable"]
     finally:
         with store._conn() as conn:
             conn.execute("DROP TABLE notification_deliveries")
@@ -1059,3 +1059,190 @@ def test_ssl_other_failure_is_unknown_for_reports_with_type_kept(monkeypatch):
     monkeypatch.setattr(requests, "post", post)
     assert delivery.send_once("1", "t") == {"result": "retryable", "error": "ssl:SSLEOFError"}       # 正式訊號分類不變
     assert delivery.send_once_report("1", "t") == {"result": "unknown", "error": "ssl:SSLEOFError"}
+
+
+# ═════════ 第 3 輪複審（12/06 三審）═════════
+class _FakeTime:
+    """只替換單一模組的 time（不動全域 time 模組）：sleep 讓假時鐘前進。"""
+    def __init__(self, t=0.0):
+        self.t, self.slept = t, []
+
+    def time(self):
+        return self.t
+
+    def sleep(self, s):
+        self.slept.append(s)
+        self.t += s
+
+
+# ── #1 旗標關閉：每一段、每次實際 HTTP 嘗試前都守期限 ──
+def test_legacy_deadline_checked_before_every_segment(monkeypatch, tg):
+    import telegram_bot
+    t = _clock(monkeypatch, 1.5)
+    deadlines = []
+
+    def slow_send(chat, text, *a, **k):                 # 每段花 1 秒
+        deadlines.append(k.get("deadline_ts"))
+        tg["sent"].append((chat, text))
+        t[0] += 1
+        return True
+    monkeypatch.setattr(telegram_bot, "send_message", slow_send)
+    key = sj._report_gate_key("premarket", "2099-05-01", "rule")
+    assert sj._push_report_tg("premarket", _rep("2099-05-01", text=LONG)) is False
+    assert len(tg["sent"]) == 2 and all(d is not None for d in deadlines)      # 第 3 段時已過期：不送
+    assert tg["alerts"] == [f"report_tg_cut:{key}"]
+    assert store.gate_info(key)[1]["transmit"] == "done"
+
+
+def test_send_message_deadline_after_dedupe_and_each_attempt(monkeypatch):
+    import requests
+    import telegram_bot
+    monkeypatch.setattr(telegram_bot, "TELEGRAM_BOT_TOKEN", "tok", raising=False)
+    ft = _FakeTime(100.0)
+    monkeypatch.setattr(telegram_bot, "time", ft)
+    posts = []
+
+    class R:
+        def __init__(self, code, body=None):
+            self.status_code, self._b, self.text = code, body or {}, ""
+
+        def json(self):
+            return self._b
+    seq = []
+    monkeypatch.setattr(requests, "post", lambda *a, **k: posts.append(ft.t) or seq.pop(0))
+    # ① 去重查詢之後就已過期：一次 HTTP 都不打，並撤回去重登記（之後可再送）
+    assert telegram_bot.send_message("c1", "w10b-dl-1", deadline_ts=99.0) is False and posts == []
+    assert store.claim_notice("tg:c1:" + __import__("hashlib").sha1("w10b-dl-1".encode()).hexdigest(), 600) is True
+    # ② 5xx 退避 1 秒後醒來已過期：不再打第二次
+    seq[:] = [R(502)]
+    assert telegram_bot.send_message("c1", "w10b-dl-2", deadline_ts=100.5) is False
+    assert posts == [100.0] and ft.slept == []                 # 等 1 秒會超過期限：不等
+    posts.clear()
+    seq[:] = [R(502), R(200)]
+    assert telegram_bot.send_message("c1", "w10b-dl-3", deadline_ts=102.0) is True     # 期限內照常重試
+    assert posts == [100.0, 101.0]
+    # ③ 429 要等 30 秒但期限只剩 5 秒：不等、不再打
+    posts.clear()
+    seq[:] = [R(429, {"parameters": {"retry_after": 30}})]
+    assert telegram_bot.send_message("c1", "w10b-dl-4", deadline_ts=ft.t + 5) is False and len(posts) == 1
+
+
+def test_send_message_without_deadline_is_unchanged(monkeypatch):
+    """正式訊號等呼叫不帶 deadline_ts：傳輸層呼叫方式與重試完全照舊。"""
+    import telegram_bot
+    monkeypatch.setattr(telegram_bot, "TELEGRAM_BOT_TOKEN", "tok", raising=False)
+    got = []
+    monkeypatch.setattr(telegram_bot, "_send_with_retry", lambda chat, text, pm, mr: got.append((chat, text, pm, mr)) or True)
+    assert telegram_bot.send_message("c2", "w10b-nodl") is True and got == [("c2", "w10b-nodl", "HTML", 3)]
+
+
+def test_ledger_deliver_rechecks_deadline_after_claim(monkeypatch):
+    ft = _FakeTime(0.0)
+    monkeypatch.setattr(delivery, "time", ft)
+    real_claim, calls = delivery._claim, []
+
+    def slow_claim(key):                                  # 搶發送權（資料庫）花了 2 秒
+        ft.t += 2
+        return real_claim(key)
+    monkeypatch.setattr(delivery, "_claim", slow_claim)
+    out = delivery.deliver("2099-05-02:premarket", "report_premarket", "rule:vx:p1of1", "t", OWNER,
+                           sender=lambda *a: calls.append(ft.t) or {"result": "accepted"}, deadline_ts=1.0)
+    assert calls == [] and out["by_recipient"]["123456789"] == "retryable"
+    r = delivery.rows_for("2099-05-02:premarket", "report_premarket")[0]
+    assert r["error"] == "deadline_before_send" and r["attempts"] == 0
+
+
+def test_ledger_deliver_rechecks_deadline_after_backoff(monkeypatch):
+    ft = _FakeTime(0.0)
+    monkeypatch.setattr(delivery, "time", ft)
+    ft.sleep = lambda s: ft.slept.append(s) or setattr(ft, "t", ft.t + 2)      # 退避醒來時已過期
+    calls = []
+    out = delivery.deliver("2099-05-03:premarket", "report_premarket", "rule:vx:p1of1", "t", OWNER,
+                           sender=lambda *a: calls.append(ft.t) or {"result": "retryable", "retry_after": 1, "error": "429"},
+                           deadline_ts=1.5)
+    assert calls == [0.0] and ft.slept == [1] and out["by_recipient"]["123456789"] == "retryable"
+
+
+# ── #2 提交結果不明＋跨期限：查回自己的閘門、標 expired、告警 ──
+def _commit_then_error(monkeypatch, t, advance=0):
+    real, calls = store.claim_gate, []
+
+    def f(*a, **k):
+        calls.append(1)
+        st = real(*a, **k)
+        return "error" if len(calls) == 1 else st
+    monkeypatch.setattr(store, "claim_gate", f)
+    return calls
+
+
+def test_commit_unclear_then_deadline_marks_own_gate_expired_and_alerts(monkeypatch, tg):
+    t = _clock(monkeypatch, 0.5)
+    calls = _commit_then_error(monkeypatch, t)
+    key = sj._report_gate_key("premarket", "2099-05-04", "rule")
+    assert sj._push_report_tg("premarket", _rep("2099-05-04")) is False
+    assert calls == [1] and tg["sent"] == []
+    assert store.gate_info(key)[1]["transmit"] == "expired"
+    assert tg["alerts"] == [f"report_unclear_expired:{key}"]
+
+
+def test_commit_unclear_then_deadline_ledger(wire, monkeypatch):
+    _clock(monkeypatch, 0.5)
+    _commit_then_error(monkeypatch, None)
+    key = sj._report_gate_key("premarket", D, "rule")
+    assert sj._push_report_tg("premarket", _rep(D, text=LONG)) is False
+    assert wire["sent"] == [] and store.gate_info(key)[1]["transmit"] == "expired"
+    assert f"report_unclear_expired:{key}" in wire["alerts"]
+    assert sj._report_retry_one("premarket", D, "rule") == "expired" and wire["sent"] == []    # 重試排程也不送
+
+
+def test_error_then_deadline_db_still_down_still_alerts(monkeypatch, tg):
+    _clock(monkeypatch, 0.5)
+    monkeypatch.setattr(store, "claim_gate", lambda *a, **k: "error")
+    monkeypatch.setattr(store, "gate_info", lambda key: ("error", None))
+    assert sj._push_report_tg("premarket", _rep("2099-05-05")) is False and tg["sent"] == []
+    assert tg["alerts"] == [f"report_unclear_expired:{sj._report_gate_key('premarket', '2099-05-05', 'rule')}"]
+
+
+def test_error_then_deadline_other_holder_no_alert(monkeypatch, tg):
+    _clock(monkeypatch, 0.5)
+    key = sj._report_gate_key("premarket", "2099-05-06", "rule")
+    assert store.claim_gate(key, 60, "someone-else", "legacy", "v", transmit="started") == "ok"
+    monkeypatch.setattr(store, "claim_gate", lambda *a, **k: "error")
+    assert sj._push_report_tg("premarket", _rep("2099-05-06")) is False
+    assert tg["alerts"] == [] and store.gate_info(key)[1]["transmit"] == "started"     # 不動別人的閘門
+
+
+# ── #3 _report_expired_after_claim 只改自己的閘門 ──
+def test_expired_after_claim_only_touches_own_gate(tg):
+    key = "report_tg:premarket:2099-05-07:rule"
+    assert store.claim_gate(key, 60, "other", "legacy", "v", transmit="started") == "ok"
+    sj._report_expired_after_claim("premarket", "2099-05-07", "rule", key, "me")
+    assert store.gate_info(key)[1]["transmit"] == "started" and tg["alerts"] == []
+    sj._report_expired_after_claim("premarket", "2099-05-07", "rule", key, "other")
+    assert store.gate_info(key)[1]["transmit"] == "expired" and tg["alerts"] == [f"report_expired:{key}"]
+
+
+# ── #4 管理頁顯示報告區塊的讀取失敗 ──
+def test_dashboard_shows_report_read_errors():
+    import os
+    import re
+    import shutil
+    import subprocess
+    import json as _json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    src = open(os.path.join(root, "templates", "dashboard", "38-misc-fundamentals.js"), encoding="utf-8").read()
+    built = open(os.path.join(root, "templates", "dashboard.html"), encoding="utf-8").read()
+    fn = src[src.index("function dlReportIncomplete"):src.index("async function resendDelivery")]
+    assert fn in built                                                   # 已重建 dashboard.html
+    assert "dlReportIncomplete(d.report_incomplete||[],(d.reports||{}).counts||{},d)" in src
+    node = shutil.which("node")
+    if not node:
+        assert "報告投遞紀錄讀取失敗" in fn and "報告未完成段落讀取失敗" in fn
+        return
+    core = open(os.path.join(root, "templates", "dashboard", "30-core.js"), encoding="utf-8").read()
+    js = (re.search(r"const escH=.*?;\n", core).group(0) + re.search(r"const DL_ZH=.*?;\n", src).group(0) + fn +
+          "console.log(JSON.stringify([dlReportIncomplete([], {}, {reports:{counts:{},rows:[],error:'報告投遞紀錄暫時讀不到'},"
+          "report_incomplete:[],report_incomplete_unavailable:'報告未完成段落暫時讀不到'}), dlReportIncomplete([], {}, {})]));")
+    out = _json.loads(subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    assert "報告投遞紀錄讀取失敗：報告投遞紀錄暫時讀不到" in out[0] and "報告未完成段落讀取失敗：報告未完成段落暫時讀不到" in out[0]
+    assert out[1] == ""
