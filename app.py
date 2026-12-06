@@ -1655,6 +1655,8 @@ def _radar_compute(kind, rev, val):
             except Exception: pb = None
             pe, y, pb = (None if (x is not None and not _math.isfinite(x)) else x for x in (pe, y, pb))   # NaN／無限大當成沒資料，也不寫進 JSON（UI5 第 4 輪）
             from fundamentals import valuation_value_ok as _vok
+            # 本益比 0 或負數也當成沒資料（淨值比上面已處理）：表格、側欄、前端篩選看到的是同一個值（UI5 複審 LOW-3；雷達分數照舊用原始估值）
+            pe = pe if _vok("pe", pe) else None
             if not _vok("yield_pct", y):    # 負的殖利率也算沒資料：顯示、篩選、雷達分數用同一個值（UI5 第 5 輪審查；超過異常上限的照舊顯示並標待核對）
                 y = None
             # ★ LIVE13：殖利率異常（>15%）隔離——不得當作高殖利率條件（顯示仍保留原值並標示待核對）
@@ -2647,6 +2649,7 @@ def api_market_inst_flow_sectors():
             dates = store.get_inst_dates(limit=days)      # 新到舊
             if not dates:
                 # 12/06 UI5：資料庫讀取失敗時 get_inst_dates 也回空，分不出來，所以不快取、文字不說死
+                protect.skip_shared_cache()     # 共用快取也不留：資料庫恢復後下一個請求就讀得到（p2sec 合併審查 MEDIUM）
                 return jsonify({"days": days, "dates": [], "latest_date": None, "unit": "張", "sectors": [],
                                 "note": "尚未累積足夠的三大法人（T86）資料，或資料暫時讀不到"})
             min_date = min(dates)
@@ -3052,7 +3055,9 @@ def api_report(kind):
         dates_failed = False
         if request.args.get("with_dates") == "1":
             try:
-                dates = reports.list_report_dates(kind)
+                _dst = {}
+                dates = reports.list_report_dates(kind, status=_dst)
+                dates_failed = bool(_dst.get("failed"))     # 有幾天讀不到：清單照列讀得到的，另標讀取不完整（p2sec 合併審查 MEDIUM）
             except Exception:
                 dates, dates_failed = [], True
         else:

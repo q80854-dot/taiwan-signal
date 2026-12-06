@@ -32,7 +32,9 @@ _CACHE_TTL = {
     "/api/intraday/overview": 20, "/api/intraday/series": 20, "/api/freshness": 20, "/api/taifex": 60,
     "/api/market_extras": 60, "/api/calendar": 300,
     "/api/screener": 30, "/api/instruments/<ticker>": 60, "/api/performance": 60, "/api/positions": 20,
-    "/api/material_news": 120, "/api/fundamentals/<code>": 300, "/api/fundamentals_radar": 300,
+    "/api/material_news": 120, "/api/fundamentals/<code>": 300,
+    # 雷達只用端點自己的 120 秒快取（會比對底層估值是否換新）；共用快取不留（UI5 第 6 輪，複審 LOW-5）
+    "/api/fundamentals_radar": None,
     "/api/analysis/foreign-flow": 120, "/api/quote/<code>": 10,
     "/api/finmind/market": 120, "/api/finmind/stock/<code>": 300,
     "/api/market/breadth": 20, "/api/market/inst-flow": 20, "/api/market/inst-flow-sectors": 20,

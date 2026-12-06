@@ -651,17 +651,27 @@ def get_report(kind: str, store=None, date: str | None = None) -> dict | None:
         return None
 
 
-def list_report_dates(kind: str, days: int = 14, store=None) -> list:
-    """近 days 天內有存檔的報告日期（新到舊），附加權漲跌與第一句摘要，供每日報告頁的日期列與歷史清單。"""
+def list_report_dates(kind: str, days: int = 14, store=None, status: dict = None) -> list:
+    """近 days 天內有存檔的報告日期（新到舊），附加權漲跌與第一句摘要，供每日報告頁的日期列與歷史清單。
+    status：呼叫端傳入的 dict；有任何一天讀取失敗（資料庫錯誤、存檔內容壞掉）時設 status["failed"]=True。
+    get_meta 讀取失敗也回預設值，分不出「沒有存檔」和「讀不到」，所以有 read_meta 時改用它（p2sec 合併審查 MEDIUM）。"""
     if store is None:
         from state_store import store as _store
         store = _store
+    st = status if status is not None else {}
+    _rm = getattr(store, "read_meta", None)
     out = []
     today = datetime.now(TZ8).date()
     for i in range(days):
         d = (today - timedelta(days=i)).strftime("%Y-%m-%d")
         try:
-            raw = store.get_meta(_meta_key(kind, d), "")
+            if callable(_rm):
+                rs, raw = _rm(_meta_key(kind, d))
+                if rs == "error":
+                    st["failed"] = True
+                    continue
+            else:
+                raw = store.get_meta(_meta_key(kind, d), "")
             if not raw:
                 continue
             rep = _sanitize_stored(json.loads(raw))       # SEC-08：歷史清單的摘要也不帶舊存檔裡的網址
@@ -673,6 +683,7 @@ def list_report_dates(kind: str, days: int = 14, store=None) -> list:
             out.append({"date": d, "generated_at": rep.get("generated_at"), "twii_chg": ix.get("raw_chg"),
                         "headline": first[:40]})
         except Exception as e:
+            st["failed"] = True
             logger.warning(f"list_report_dates {d}: {e}")
     return out
 

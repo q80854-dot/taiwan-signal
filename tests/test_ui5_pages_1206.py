@@ -285,7 +285,7 @@ def test_frontend_wiring_strings():
         assert k in HTML, k
     assert "['db','自營商買超']" in HTML and "['as','三大法人賣超']" in HTML
     assert "serOld=!!(ser&&ser.date&&ser.date!==x7Today())" in HTML
-    assert "rep&&rep.dates_load_failed?'日期清單這次讀不到'" in HTML
+    assert "rep&&rep.dates_load_failed?(dates.length?`近 ${dates.length} 份（部分日期這次讀不到）`:'日期清單這次讀不到')" in HTML   # 部分讀不到時照列讀到的（p2sec 合併審查）
     assert "if(ifs&&!(ifs.dates||[]).length)_x6.t['/api/market/inst-flow-sectors?days=5']=0;" in HTML                       # 沿用的舊分時不畫成今日
     assert "then(j=>(j&&typeof j==='object')?((!r.ok&&!j.error)?Object.assign({},j,{error:'http_'+r.status}):j):{error:'bad_response_'+r.status})" in HTML   # 代理回空的 5xx 不說成「尚未產生」
     assert "onclick=\"b7Run('${jsA(String(r.ticker).split('.')[0])}')" in HTML
@@ -709,7 +709,7 @@ def test_radar_value_pb_only_market_reports_no_valuation_data(monkeypatch):
 
 def test_valuation_fetch_all_blank_web_falls_back_and_marks_failed(monkeypatch):
     import fundamentals as fd
-    monkeypatch.delitem(fd._cache, "valuation_map", raising=False)          # 測試結束（含失敗）自動還原
+    monkeypatch.setattr(fd, "_cache", {k: v for k, v in fd._cache.items() if k != "valuation_map"})   # 換一份新的快取：測試寫進去的假估值不會留給後面的測試（複審 LOW-1）
     monkeypatch.setattr(fd, "_fetch_twse_valuation_web", lambda: {"1101": {"pe": None, "yield_pct": None, "pb": None, "source": "twse_web"}})
     called = []
     monkeypatch.setattr(fd, "_fetch_twse_valuation", lambda: called.append(1) or {})
@@ -737,7 +737,7 @@ def test_valuation_value_ok_shared_rule():
 
 def test_valuation_web_pb_only_uses_openapi(monkeypatch):
     import fundamentals as fd
-    monkeypatch.delitem(fd._cache, "valuation_map", raising=False)
+    monkeypatch.setattr(fd, "_cache", {k: v for k, v in fd._cache.items() if k != "valuation_map"})
     monkeypatch.setattr(fd, "_fetch_twse_valuation_web", lambda: {"2330": {"pe": None, "yield_pct": None, "pb": 6.1, "source": "twse_web"}})
     monkeypatch.setattr(fd, "_fetch_twse_valuation", lambda: {"2330": {"pe": 20.0, "yield_pct": 1.8, "pb": 6.0, "source": "twse_openapi"}})
     monkeypatch.setattr(fd, "_fetch_tpex_valuation", lambda: {"6488": {"pe": 30.0, "yield_pct": 1.0, "pb": 2.0, "source": "tpex_openapi"}})
@@ -748,7 +748,7 @@ def test_valuation_web_pb_only_uses_openapi(monkeypatch):
 def test_valuation_failed_market_keeps_old_then_adopts_new(monkeypatch):
     import fundamentals as fd
     import time as _t
-    monkeypatch.delitem(fd._cache, "valuation_map", raising=False)
+    monkeypatch.setattr(fd, "_cache", {k: v for k, v in fd._cache.items() if k != "valuation_map"})
     tw = {"v": {"2330": {"pe": 20.0, "yield_pct": 1.8, "pb": 6.0, "source": "twse_web"}}}
     monkeypatch.setattr(fd, "_fetch_twse_valuation_web", lambda: tw["v"])
     monkeypatch.setattr(fd, "_fetch_twse_valuation", lambda: {})
@@ -914,7 +914,7 @@ def test_r5_health_warns_when_valuation_market_failed(monkeypatch):
     """第 5、6 輪：估值某市場抓壞（沿用舊值或缺漏）時健檢給 warn；兩個市場都抓不到、表是空的也要列出市場。"""
     import fundamentals as fd
     import health
-    monkeypatch.delitem(fd._cache, "valuation_map", raising=False)
+    monkeypatch.setattr(fd, "_cache", {k: v for k, v in fd._cache.items() if k != "valuation_map"})
     monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: {str(i): {"period": "2026-10"} for i in range(1600)})
     monkeypatch.setattr(fd, "material_news_fetch_ok", lambda: True)
     monkeypatch.setattr(fd, "fetch_material_news_risk_map", lambda: {})
@@ -927,7 +927,7 @@ def test_r5_health_warns_when_valuation_market_failed(monkeypatch):
         return [i for i in health.check_fundamentals() if i["name"] == "本益比／淨值比／殖利率"][0]
     it = item()
     assert it["status"] == "warn" and "上市" in it["detail"] and "沿用較早的資料或缺漏" in it["detail"]
-    monkeypatch.delitem(fd._cache, "valuation_map", raising=False)
+    monkeypatch.setattr(fd, "_cache", {k: v for k, v in fd._cache.items() if k != "valuation_map"})
     monkeypatch.setattr(fd, "_fetch_tpex_valuation", lambda: {})
     it = item()                                                                  # 冷啟動兩個市場都抓不到：表是空的
     assert it["status"] == "warn" and "上市" in it["detail"] and "上櫃" in it["detail"], it
