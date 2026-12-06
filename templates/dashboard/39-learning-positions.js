@@ -356,7 +356,7 @@ function renderMast(d){
     const yi=Math.abs(fn/1e8);
     line+=`外資現貨${fn>=0?'買超':'賣超'} <em>${yi>=1?yi.toFixed(0):yi.toFixed(1)}</em> 億。`;
   }
-  line+=sigs.length?`最新一批有 <em>${sigs.length}</em> 檔訊號${buys?`，其中 ${buys} 檔做多`:''}${hot?`，<em>${hot}</em> 檔屬追高位置`:''}。`:'目前沒有新訊號。';
+  if(document.documentElement.classList.contains('is-owner'))line+=sigs.length?`最新一批有 <em>${sigs.length}</em> 檔訊號${buys?`，其中 ${buys} 檔做多`:''}${hot?`，<em>${hot}</em> 檔屬追高位置`:''}。`:'目前沒有新訊號。';
   const sub=sc<40&&sigs.length?'大盤偏弱時系統會自動限縮訊號數量，寧可少做。':'訊號每個交易日 08:20 開盤前定案；此處綜合大盤情緒、環境分與外資籌碼。';
   const cls=sc<40?'sell':'';
   el.innerHTML=`<div class="dt"><b>${now.getMonth()+1}月${now.getDate()}日</b><span>民國${roc}年 週${wk}</span></div>

@@ -283,7 +283,8 @@ function p9Draw(){
   const wb=Object.entries(w.winrate_by_weekly_bias||{});
   const wbC=wb.length?v5Card('o-c12','依週線方向','訊號發出時的週線偏向',`<div class="x9-wb">${wb.map(([k,v])=>{const o=typeof v==='object'?v:{win_rate:v};return `<div class="o-inset"><div class="o-lbl">${v5E(({up:'週線偏多',down:'週線偏空',flat:'週線盤整'})[k]||k)}</div><b style="display:block;font:500 20px/26px var(--sans)">${o.win_rate!=null?v5FP(o.win_rate,1):'—'}</b><span class="o-lbl">${o.total!=null?o.total+' 筆':''}</span></div>`;}).join('')}</div>`):'';
   const rec=v5Card('o-c12','近期交易',tr.length?`最新 ${Math.min(8,tr.length)} 筆`:'',tr.length?x9Tbl(tr.slice(0,8),true):v5Empty('尚無交易紀錄','訊號結案後會出現在這裡。'),`<span class="o-lk" onclick="go('history')">完整交易歷史 →</span>`);
-  el.innerHTML=ks+smp+eqC+st+resC+dirC+wbC+rec;
+  /* 2026-12-06 隱私方案 B：會員只看已結案彙總（勝率、報酬、資金曲線）；逐筆交易與由逐筆算出的卡片只給站主 */
+  el.innerHTML=document.documentElement.classList.contains('is-owner')?ks+smp+eqC+st+resC+dirC+wbC+rec:ks+smp+eqC+st+wbC;
 }
 // 手機版表格→卡片：依表頭替每格加 data-l 標籤；含股票名稱的格子佔滿整列
 const X9_CARD='table.x9-t,table.h8-t,table.s8-t,table.f7-t,table.m6-sec';

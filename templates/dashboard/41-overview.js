@@ -147,7 +147,8 @@ function v3RenderChips(d){
   const I={bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',bag:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5h6v2"/>',bars:'<path d="M4 20V10M10 20V4M16 20v-7"/>',flow:'<path d="M4 17l5-5 4 3 7-8"/>',news:'<path d="M3 10v4h4l6 4V6L7 10z"/>',radar:'<circle cx="12" cy="12" r="8"/><path d="M12 12l5-5"/>',fresh:'<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>',star:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.5 2.9 1-6.1L3.2 9.5l6.1-.9z"/>'};
   const c=(id,ic,tx,n,on)=>`<button class="v3-chip${on?' on':''}" onclick="go('${id}')"><span class="ci"><svg viewBox="0 0 24 24">${I[ic]}</svg></span>${tx}${n!=null?' <b>'+n+'</b>':''}</button>`;
   const sc=d.signal_count??(d.active_signals||[]).length;
-  el.innerHTML=[c('signals','bolt','今日訊號',sc,sc>0),c('positions','bag','持倉追蹤'),c('watchlist','star','自選股'),c('rank','bars','漲跌排行'),c('marketoverview','flow','法人籌碼'),c('news','news','重大訊息',d.material_news_count),c('radar','radar','基本面雷達'),c('freshness','fresh','資料更新狀態')].join('');
+  const own=document.documentElement.classList.contains('is-owner');   /* 2026-12-06 隱私方案 B：今日訊號、持倉只給站主 */
+  el.innerHTML=[own&&c('signals','bolt','今日訊號',sc,sc>0),own&&c('positions','bag','持倉追蹤'),c('watchlist','star','自選股'),c('rank','bars','漲跌排行'),c('marketoverview','flow','法人籌碼'),c('news','news','重大訊息',d.material_news_count),c('radar','radar','基本面雷達'),c('freshness','fresh','資料更新狀態')].filter(Boolean).join('');
 }
 async function renderV3Overview(d){
   _v3State=d;v3RenderHero(d);v3RenderChips(d);

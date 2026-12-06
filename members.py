@@ -1010,16 +1010,49 @@ def _strip(o):
     return o
 
 
+# ★ 2026-12-06 隱私方案 B（站主核准）：會員只看「已結案績效彙總」（勝率、報酬率、權益曲線指數等）。
+# 今日／進行中訊號（哪一檔、方向、進出場價、停損停利）、逐筆交易明細、持倉，只給站主。
+# 訊號相關路由（/api/signals、/api/positions…）已從會員白名單移除；這裡處理「同一個回應裡混有訊號」的共用端點。
+_PLANB_PATHS = ("/api/state", "/api/performance", "/api/instruments/", "/api/screener", "/api/fundamentals_radar")
+_PLANB_DROP = {"active_signal", "active_signal_error", "signal_history", "signal_history_error",
+               "tracked_signal", "has_signal", "recent_trades", "today_final"}
+_PLANB_BLOCKS = {"active_signal", "signal_history"}
+
+
+def _planb_member_view(o):
+    """遞迴拿掉訊號身分欄位；/api/state 的今日訊號清單改成空清單（前端照「今天沒有訊號給你看」處理）。"""
+    if isinstance(o, dict):
+        out = {}
+        for k, v in o.items():
+            if k in _PLANB_DROP:
+                continue
+            if k == "active_signals":
+                out[k] = []
+                continue
+            if k == "failed_blocks" and isinstance(v, list):
+                out[k] = [b for b in v if not ((isinstance(b, dict) and b.get("block") in _PLANB_BLOCKS)
+                                               or (isinstance(b, str) and b in _PLANB_BLOCKS))]
+                continue
+            out[k] = _planb_member_view(v)
+        return out
+    if isinstance(o, list):
+        return [_planb_member_view(v) for v in o]
+    return o
+
+
 def scrub_private(resp):
     """after_request：非站主的回應移除本金相關欄位。須在 protect.install 之後註冊（先於快取寫入執行）。"""
     try:
         p = request.path
         priv, internal = p.startswith(_PRIVATE_PATHS), p.startswith(_INTERNAL_PATHS)
-        if ((priv or internal) and resp.status_code in (200, 400)
+        planb = p.startswith(_PLANB_PATHS)
+        if ((priv or internal or planb) and resp.status_code in (200, 400)
                 and (resp.content_type or "").startswith("application/json") and not viewer_is_owner()):
             data = json.loads(resp.get_data(as_text=True))
             if priv and resp.status_code == 200:
                 data = _strip(data)
+            if planb:
+                data = _planb_member_view(data)
             if internal:
                 data = _strip_internal(data, errs=resp.status_code == 200)
             resp.set_data(json.dumps(data, ensure_ascii=False))
@@ -1030,7 +1063,7 @@ def scrub_private(resp):
         #   改為 fail-closed：私有／內部路徑、且無法確認是站主 → 回 500、不快取（快取只寫 200）。
         try:
             p = request.path
-            sensitive = p.startswith(_PRIVATE_PATHS) or p.startswith(_INTERNAL_PATHS)
+            sensitive = p.startswith(_PRIVATE_PATHS) or p.startswith(_INTERNAL_PATHS) or p.startswith(_PLANB_PATHS)
         except Exception:
             sensitive = True
         if sensitive and resp.status_code in (200, 400):
@@ -1494,7 +1527,8 @@ def build_rows(items, view="quote"):
         fx = {}
     sigs = {}
     try:
-        for p in _store().get_recent_signals(limit=80, days_back=30):
+        # ★ 2026-12-06 隱私方案 B：哪幾檔有進行中的訊號只給站主看；會員的自選股不標訊號
+        for p in (_store().get_recent_signals(limit=80, days_back=30) if viewer_is_owner() else []):
             if p.get("result") == "pending" and p.get("status") == "active":
                 sigs[str(p.get("ticker", "")).split(".")[0]] = p
     except Exception:
