@@ -53,6 +53,10 @@ def test_inst_rank_dealer_and_total_lists_cached(monkeypatch):
         n_compute["n"] += 1
         return real(f)
     monkeypatch.setattr(A, "_inst_rank_compute", counting)
+    with A.app.test_request_context("/api/market/inst-rank"):                               # 日期對不上這一份（未驗證）→ 不快取
+        A.api_market_inst_rank()
+    assert n_compute["n"] == 1 and A._INST_RANK_CACHE["v"] is None
+    monkeypatch.setattr(data_fetcher, "_inst_by_obj", {"inst_today": (data, "20261204", "twse_t86")})
     with A.app.test_request_context("/api/market/inst-rank"):
         d = A.api_market_inst_rank().get_json()
     assert [r["code"] for r in d["dealer_buy"]] == ["2330"]                                 # 買超榜只列淨買（>0）
@@ -61,9 +65,10 @@ def test_inst_rank_dealer_and_total_lists_cached(monkeypatch):
     assert [r["code"] for r in d["total_buy"]] == ["2330"] and [r["code"] for r in d["total_sell"]] == ["2317"]
     assert all(r["code"] not in ("0050", "1101") for k in ("foreign_buy", "foreign_sell", "total_buy", "total_sell") for r in d[k])
     assert "T86" in d["source"] and d["date"] == "20261204"
+    assert "_meta_ok" not in d
     with A.app.test_request_context("/api/market/inst-rank?x=1&y=2"):                       # 查詢參數不影響快取
         A.api_market_inst_rank()
-    assert n_compute["n"] == 1
+    assert n_compute["n"] == 2
 
 
 def test_inst_rank_fails_loud_and_labels_finmind(monkeypatch):
@@ -125,7 +130,7 @@ def test_radar_kind_validation_cache_and_failures(monkeypatch):
     _reset_ui5_caches()
     rev = {"2330": {"name": "台積電", "sector_name": "半導體業", "period": "2026-11", "yoy_pct": 30.0, "cum_yoy_pct": 25.0,
                     "mom_pct": 2.0, "revenue": 3000000, "revenue_ly": 2300000}}
-    val = {}
+    val = {"9999": {"pe": 10.0, "source": "twse_web", "date": "2026-12-04"}}
     n = {"sig": 0}
 
     def sigs(**k):
@@ -141,13 +146,17 @@ def test_radar_kind_validation_cache_and_failures(monkeypatch):
         return (rv[0].get_json(), rv[1]) if isinstance(rv, tuple) else (rv.get_json(), rv.status_code)
     assert call("/api/fundamentals_radar?kind=bogus")[1] == 400
     d, c = call("/api/fundamentals_radar?kind=all")
-    assert c == 200 and d["valuation_missing"] is True and d["rows"][0]["pe"] is None
+    assert c == 200 and d["valuation_missing"] is False and d["rows"][0]["pe"] is None
     call("/api/fundamentals_radar?kind=all&_=123")                               # 查詢參數不同、同一份資料 → 吃快取
     assert n["sig"] == 1
     rev2 = dict(rev)
     monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: rev2)          # 月營收換新一份 → 重算
     call("/api/fundamentals_radar?kind=all")
     assert n["sig"] == 2
+    empty = {}
+    monkeypatch.setattr(fd, "fetch_valuation_map", lambda: empty)              # 估值整批讀不到：照實標示、不快取
+    d, c = call("/api/fundamentals_radar?kind=all"); call("/api/fundamentals_radar?kind=all")
+    assert c == 200 and d["valuation_missing"] is True and n["sig"] == 4
     monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: {})
     d, c = call("/api/fundamentals_radar?kind=all")
     assert c == 503 and d["load_failed"] is True and d["rows"] == []           # 讀不到不回空榜冒充「沒有符合」
@@ -157,6 +166,36 @@ def test_radar_kind_validation_cache_and_failures(monkeypatch):
     monkeypatch.setattr(fd, "fetch_monthly_revenue_map", boom)
     d, c = call("/api/fundamentals_radar?kind=all")
     assert c == 503 and "secret-internal-detail" not in json.dumps(d, ensure_ascii=False)
+
+
+def test_inst_flow_sectors_failures_not_cached(monkeypatch):
+    from state_store import store
+    import stock_universe
+    A._INST_SECTOR_CACHE.update(t=0, v=None, key=None)
+    monkeypatch.setattr(store, "get_inst_dates", lambda limit=5: [])
+    with A.app.test_request_context("/api/market/inst-flow-sectors?days=5"):
+        d = A.api_market_inst_flow_sectors().get_json()
+    assert d["sectors"] == [] and "暫時讀不到" in d["note"] and A._INST_SECTOR_CACHE["v"] is None
+    monkeypatch.setattr(store, "get_inst_dates", lambda limit=5: ["2026-12-04", "2026-12-03"])
+    monkeypatch.setattr(store, "get_inst_since", lambda d: [])
+    with A.app.test_request_context("/api/market/inst-flow-sectors?days=5"):
+        rv = A.api_market_inst_flow_sectors()
+    assert rv[1] == 503 and rv[0].get_json()["load_failed"] is True and A._INST_SECTOR_CACHE["v"] is None
+    rows = [{"trade_date": "2026-12-04", "code": c, "foreign_net": 10, "trust_net": 0, "total_net": 10} for c in ("1", "2", "3")]
+    monkeypatch.setattr(store, "get_inst_since", lambda d: rows)
+    monkeypatch.setattr(stock_universe, "build_full_universe", lambda: [{"code": c, "sector": "甲業"} for c in ("1", "2", "3")])
+    monkeypatch.setattr(store, "get_meta", lambda k, default=None: {"source": "finmind"} if k.endswith("2026-12-03") else {"source": "twse_t86"})
+    with A.app.test_request_context("/api/market/inst-flow-sectors?days=5"):
+        d = A.api_market_inst_flow_sectors().get_json()
+    assert d["sources"] == {"2026-12-04": "twse_t86", "2026-12-03": "finmind"} and d["sectors"][0]["foreign"] == 30
+    A._INST_SECTOR_CACHE.update(t=0, v=None, key=None)
+
+    def boom():
+        raise RuntimeError("/secret/path")
+    monkeypatch.setattr(stock_universe, "build_full_universe", boom)
+    with A.app.test_request_context("/api/market/inst-flow-sectors?days=5"):
+        rv = A.api_market_inst_flow_sectors()
+    assert rv[1] == 500 and "/secret/path" not in json.dumps(rv[0].get_json(), ensure_ascii=False)
 
 
 def test_report_db_error_is_503_not_empty(monkeypatch):
@@ -172,6 +211,16 @@ def test_report_db_error_is_503_not_empty(monkeypatch):
         rv = view("postmarket")
     body, code = (rv[0].get_json(), rv[1]) if isinstance(rv, tuple) else (rv.get_json(), rv.status_code)
     assert code == 503 and body["load_failed"] is True and body.get("report") is None
+    monkeypatch.setattr(store, "read_meta", lambda k: ("ok", '{"date": "2026-12-04"}'))      # 剛才沒讀到、其實有存檔
+    with A.app.test_request_context("/api/report/postmarket"):
+        rv = view("postmarket")
+    assert rv[1] == 503 and rv[0].get_json()["load_failed"] is True
+    monkeypatch.setattr(store, "read_meta", lambda k: ("missing", None))                    # 真的沒有 → 照舊回「沒有報告」
+    monkeypatch.setattr(reports, "list_report_dates", lambda kind: (_ for _ in ()).throw(RuntimeError("x")))
+    with A.app.test_request_context("/api/report/postmarket?with_dates=1"):
+        rv = view("postmarket")
+    body = rv.get_json()
+    assert rv.status_code == 200 and body["report"] is None and body["dates_load_failed"] is True
 
 
 def test_valuation_web_rows_carry_date(monkeypatch):
@@ -209,7 +258,8 @@ def test_frontend_wiring_strings():
               "x6FailNote([['月營收與估值','/api/fundamentals_radar?kind=all']])"):
         assert k in HTML, k
     assert "['db','自營商買超']" in HTML and "['as','三大法人賣超']" in HTML
-    assert "(ser&&(!ser.date||ser.date===x7Today())&&ser.series)" in HTML                 # 沿用的舊分時不畫成今日
+    assert "serOld=!!(ser&&ser.date&&ser.date!==x7Today())" in HTML                       # 沿用的舊分時不畫成今日
+    assert "ser&&!serOld&&ser.prev" in HTML and "pv&&pts.length>=5?' · 虛線為昨收" in HTML
 
 
 # ---------- 瀏覽器行為 ----------
@@ -256,11 +306,13 @@ const { chromium } = require('playwright');
     mode = 'ok'; await x6Get('/t/a', 0); o.noteAfter = x6FailNote([['甲', '/t/a']]);
     // HTTP 200 但 ok:false（來源沒資料）也要標出來
     window.fetch = (u, opt) => String(u).startsWith('/t/') ? Promise.resolve(new Response(JSON.stringify({ ok: false, series: [] }), { headers: { 'Content-Type': 'application/json' } })) : of(u, opt);
-    await x6Get('/t/okf', 0); o.okFalse = x6FailNote([['丁', '/t/okf']]);
+    await x6Get('/t/okf', 0); o.okFalse = x6FailNote([['丁', '/t/okf']]); o.okfCached = !!_x6.c['/t/okf'];
+    o.okfKeep = await x6Get('/t/a', 0); o.okfKeepNote = x6FailNote([['甲', '/t/a']]);   // 已有成功資料：ok:false 不蓋掉、標「沿用」
     window.fetch = of;
     // 法人板塊：淨買只列正值、淨賣只列負值；和官方交易日比對缺日
     o.ifs = e6IfsHtml({ dates: ['2026-12-04', '2026-12-02'], sectors: [{ sector: '甲業', foreign: 50, trust: 0, dealer: 0, total: 50 }, { sector: '乙業', foreign: 0, trust: 0, dealer: 0, total: 0 }, { sector: '丙業', foreign: -20, trust: 0, dealer: 0, total: -20 }] });
     o.ifsMeta = e6IfsMeta({ dates: ['2026-12-04', '2026-12-02'] }, { series: [{ d: '2026-12-02' }, { d: '2026-12-03' }, { d: '2026-12-04' }] });
+    o.ifsLate = e6IfsMeta({ dates: ['2026-12-03', '2026-12-02'], sources: { '2026-12-02': 'finmind' } }, { series: [{ d: '2026-12-02' }, { d: '2026-12-03' }, { d: '2026-12-04' }] });
     o.ifsMetaOk = e6IfsMeta({ dates: ['2026-12-04', '2026-12-03'] }, { series: [{ d: '2026-12-03' }, { d: '2026-12-04' }] });
     // 排行榜：自營商買超
     _x6.k6 = { rk: { markets: {} }, ir: { date: '20261204', px_date: '2026-12-04', dealer_buy: [{ code: '2330', name: '台積電', sector: '半導體業', close: 1000, change_pct: 1, foreign: 100, trust: 5, dealer: 15, total: 120 }] }, is: {}, wl: [] };
@@ -273,16 +325,19 @@ const { chromium } = require('playwright');
     _x7.f = []; _x7.fErr = true; _x7.fvd = null; f7Draw(); o.f7 = document.getElementById('f7-body').innerHTML; o.f7pr = document.getElementById('f7-pr').textContent + document.getElementById('f7-rules').textContent;
     _x7.f = [{ code: '2330', name: '台積電', sector: '半導體業', period: '2026-11', revenue_yi: 3000, yoy: 30, mom: 2, cum_yoy: 25, pe: 20, pb: 5.2, yield: 1.8, score: 80 }]; _x7.fErr = false; _x7.fvd = { TSE: '2026-12-04', OTC: null }; _x7.sel = '2330'; _x7.fm['2330'] = {};
     f7Draw(); o.f7ok = document.getElementById('f7-body').textContent + document.getElementById('f7-rules').textContent;
+    _x7.fvm = true; _x7.fp = 'value'; f7Draw(); o.f7vm = document.getElementById('f7-pr').textContent + document.getElementById('f7-body').textContent; _x7.fvm = false; _x7.fp = 'all';
     // 每日報告：讀取失敗
     _x7.rep = { st: 0, rep: null }; _x7.rl = {}; r7Draw(); o.r7 = document.getElementById('r7-body').textContent;
     _x7.rep = { st: 200, rep: { ok: false, report: null, dates: [] } }; r7Draw(); o.r7none = document.getElementById('r7-body').textContent;
     _x7.rep = { st: 503, rep: { ok: false, load_failed: true, error: '報告暫時讀不到' } }; r7Draw(); o.r7db = document.getElementById('r7-body').textContent;
     _x7.rep = { st: 503, rep: { error: 'x' } }; r7Draw(); o.r7login = document.getElementById('r7-body').textContent;
+    _x7.rep = { st: 200, rep: { ok: false, report: null, dates: [], dates_load_failed: true } }; r7Draw(); o.r7dfail = document.getElementById('r7-body').textContent;
     // 回測：無法定義的指標顯示「—」
     _x7.cfg = {}; _x7.bt = {}; _x7.btT = '2330';
     _x7.full = { result: { total: 1, n_trades_total: 0, overall_win_rate: 0, avg_return_pct: 0, avg_sharpe: 0, n_sharpe_undefined: 1, by_direction_aggregate: {}, completed_at: '2026-12-06T00:00:00Z',
       leaderboard: [{ ticker: '9999.TW', n_trades: 0, n_wins: 0, n_losses: 0, win_rate: 0, return_pct: 0, sharpe: 0, max_drawdown: 0, grade: '差', undefined_metrics: ['sharpe', 'max_drawdown'] },
-                    { ticker: '8888.TW', n_trades: 0, win_rate: 0, return_pct: 0, sharpe: 0, max_drawdown: 0, grade: '差' }] } };
+                    { ticker: '8888.TW', n_trades: 0, win_rate: 0, return_pct: 0, sharpe: 0, max_drawdown: 0, grade: '差' },
+                    { ticker: '7777.TW', n_trades: 0, n_wins: 0, n_losses: 0, win_rate: 0, return_pct: 0, sharpe: 0, max_drawdown: -0.0, grade: '差', undefined_metrics: ['sharpe'] }] } };
     _x7.port = { result: { n_tickers: 1, n_days: 2, n_trades: 0, n_wins: 0, n_losses: 0, max_positions: 5, return_pct: 0, max_drawdown: 0, sharpe: 0, win_rate: 0, max_concurrent: 0, avg_concurrent: 0, max_portfolio_risk_pct: 15, by_direction: { buy: { n_trades: 0, n_wins: 0, n_losses: 0, win_rate: 0 }, sell: { n_trades: 2, n_wins: 1, n_losses: 1, win_rate: 50 } }, metrics_valid: false, undefined_metrics: ['sharpe', 'max_drawdown', 'calmar', 'annual_return'], completed_at: '2026-12-06T00:00:00Z' } };
     b7Draw(); const bb = document.getElementById('b7-body');
     const port = [...bb.querySelectorAll('section')].find(s => (s.querySelector('h2') || {}).textContent === '組合級回測（單一共享帳戶）');
@@ -291,6 +346,8 @@ const { chromium } = require('playwright');
     o.lbRow = [...full.querySelectorAll('tbody tr')][0] ? [...[...full.querySelectorAll('tbody tr')].find(t => t.textContent.includes('9999')).querySelectorAll('td')].map(x => x.textContent) : [];
     o.lbOld = [...[...full.querySelectorAll('tbody tr')].find(t => t.textContent.includes('8888')).querySelectorAll('td')].map(x => x.textContent);
     o.portAll = port.textContent;
+    o.lbNew0 = [...[...full.querySelectorAll('tbody tr')].find(t => t.textContent.includes('7777')).querySelectorAll('td')].map(x => x.textContent);
+    o.fullStats = [...full.querySelectorAll('.o-stat')].slice(0, 4).map(x => x.textContent);
     o.fullTxt = full.textContent;
     // 均線：區間內缺月 → null；52 週高低：歷史不足 → 不計算
     const ser = []; let d = new Date('2025-11-03T00:00:00Z'), c = 100; while (d <= new Date('2026-12-04T00:00:00Z')) { if (d.getUTCDay() % 6) ser.push({ d: d.toISOString().slice(0, 10), o: c, h: c + 1, l: c - 1, c: c += 0.1 }); d.setUTCDate(d.getUTCDate() + 1); }
@@ -322,6 +379,8 @@ def test_pages_behaviour_in_browser(server):
     assert "甲業" in o["ifs"] and "丙業" in o["ifs"] and "乙業" not in o["ifs"]       # 0 不列入淨買／淨賣
     assert "中間缺 1 天" in o["ifsMeta"] and "缺" not in o["ifsMetaOk"] and "近 2 個交易日" in o["ifsMetaOk"]
     assert "FinMind" in o["k6fm"]
+    assert o["okfCached"] is False and o["okfKeep"] == {"v": 1} and "甲：沿用" in o["okfKeepNote"]
+    assert "12/04 法人資料尚未入庫" in o["ifsLate"] and "12/02 為 FinMind 轉載備援" in o["ifsLate"]
     assert "自營商（張）" in o["k6"] and "+15" in o["k6"] and "自營商＝三大法人合計−外資−投信" in o["k6"] and "12/04" in o["k6"]
     assert "排行資料讀取失敗" in o["k6fail"] and "<b>沒有符合條件的股票</b>" not in o["k6fail"]
     assert "基本面資料讀取失敗" in o["f7"] and "<b>沒有符合條件的股票</b>" not in o["f7"]
@@ -331,11 +390,15 @@ def test_pages_behaviour_in_browser(server):
     assert "報告讀取失敗" not in o["r7none"]                                       # 真的沒有報告時維持原本說法
     assert "報告讀取失敗" in o["r7db"]                                             # 資料庫讀不到（503＋load_failed）
     assert "報告讀取失敗" not in o["r7login"] and "本機" not in o["r7login"]        # 不對會員透露部署細節
+    assert "其他日期的清單這次讀不到" in o["r7dfail"]
+    assert "估值資料暫時讀不到" in o["f7vm"] and "低估值本益比 ≤ 15、營收成長— 檔" in o["f7vm"], o["f7vm"][:300]
     assert o["portStats"][1].endswith("—") and o["portStats"][2].endswith("—") and o["portStats"][3].endswith("—"), o["portStats"]
     assert o["lbRow"][2] == "—" and o["lbRow"][4] == "—" and o["lbRow"][5] == "—" and o["lbRow"][6] == "—", o["lbRow"]
     assert "其中 1 檔無法計算、以 0 計入" in o["fullTxt"]
     assert o["lbOld"][2] == "—" and o["lbOld"][4] == "—" and o["lbOld"][5] == "—", o["lbOld"]   # 舊存檔沒有 undefined_metrics
-    assert "— / 50.0%" in o["portAll"]                                                         # 做多沒有交易 → 勝率「—」
+    assert "— / 50.0%" in o["portAll"]
+    assert o["lbNew0"][4] == "—" and o["lbNew0"][5] == "—", o["lbNew0"]                      # 零交易：回撤也顯示「—」
+    assert o["fullStats"][0].endswith("—") and o["fullStats"][3].endswith("— / —"), o["fullStats"]                                                         # 做多沒有交易 → 勝率「—」
     assert o["ma5"] and o["ma240"] and o["ma240miss"] is None and o["ma5miss"] is not None
     assert "52 週最高" in o["wk"] and "不計算" not in o["wk"]
     assert "日線歷史不滿 52 週" in o["wkShort"] and "2026-05 官方資料暫缺" in o["wkMiss"]

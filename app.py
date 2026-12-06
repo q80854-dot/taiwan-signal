@@ -1551,7 +1551,8 @@ def api_fundamentals_radar():
             return jsonify(out)
         out, code = _radar_compute(kind, rev, val)
         if code == 200:
-            _RADAR_CACHE[kind] = (_t.time(), out, rev, val)
+            if val:     # 估值整批讀不到的結果不快取，下一個請求就重抓
+                _RADAR_CACHE[kind] = (_t.time(), out, rev, val)
             return jsonify(out)
         return jsonify(out), code
 
@@ -2411,7 +2412,8 @@ def api_market_inst_rank():
         except Exception as e:
             logger.warning(f"api_market_inst_rank: {e}")
             return jsonify({"error": "法人排行暫時無法取得", "load_failed": True}), 503
-        c.update(v=resp, t=_t.time(), k=flow)      # 留著這一份的參照（以物件本身比對，不用 id）
+        if resp.pop("_meta_ok", False):            # 日期／來源對得上這一份資料才快取；對不上（換資料的瞬間）只回這一次
+            c.update(v=resp, t=_t.time(), k=flow)  # 留著這一份的參照（以物件本身比對，不用 id）
         return jsonify(resp)
 
 
@@ -2420,7 +2422,8 @@ def _inst_rank_compute(flow):
     import data_fetcher as _dfm
     from stock_universe import build_live_universe
     f_date, f_src = (_dfm.inst_flow_meta(flow) if hasattr(_dfm, "inst_flow_meta") else (None, None))
-    if f_date is None:      # 對不上這一份（例如測試替換抓取函式）才退回最近一次抓取狀態
+    meta_ok = f_date is not None
+    if not meta_ok:         # 對不上這一份（快取剛換新、或測試替換抓取函式）才退回最近一次抓取狀態，且結果不快取
         meta = inst_status() or {}
         f_date, f_src = meta.get("date"), meta.get("source")
     px = {s.get("code"): s for s in build_live_universe()}
@@ -2452,7 +2455,7 @@ def _inst_rank_compute(flow):
             "trust_buy": top("trust", True), "trust_sell": top("trust", False),
             "dealer_buy": top("dealer", True), "dealer_sell": top("dealer", False),
             "total_buy": top("total", True), "total_sell": top("total", False),
-            "source": src + "（僅上市，單位：張）", "source_kind": f_src or "twse_t86"}
+            "source": src + "（僅上市，單位：張）", "source_kind": f_src or "twse_t86", "_meta_ok": meta_ok}
 
 
 import threading as _th
@@ -2526,12 +2529,19 @@ def api_market_inst_flow_sectors():
             from stock_universe import build_full_universe
             dates = store.get_inst_dates(limit=days)      # 新到舊
             if not dates:
-                resp = {"days": days, "dates": [], "latest_date": None, "unit": "張", "sectors": [],
-                        "note": "尚未累積足夠的三大法人（T86）資料"}
-                _c.update(t=_t.time(), v=resp, key=days)
-                return jsonify(resp)
+                # 12/06 UI5：資料庫讀取失敗時 get_inst_dates 也回空，分不出來，所以不快取、文字不說死
+                return jsonify({"days": days, "dates": [], "latest_date": None, "unit": "張", "sectors": [],
+                                "note": "尚未累積足夠的三大法人（T86）資料，或資料暫時讀不到"})
             min_date = min(dates)
             rows = store.get_inst_since(min_date)
+            if not rows:        # 有日期卻讀不到明細＝讀取失敗，不回空榜
+                return jsonify({"error": "法人板塊資料暫時讀不到", "load_failed": True}), 503
+            srcs = {}
+            for d in dates:     # 各日入庫來源（證交所 T86／FinMind 備援）；沒記錄的不猜
+                try:
+                    srcs[d] = (store.get_meta(f"inst_source:{d}", None) or {}).get("source")
+                except Exception:
+                    srcs[d] = None
             sect = {s["code"]: (s.get("sector") or "其他") for s in build_full_universe()}
             agg = {}
             for r in rows:
@@ -2550,12 +2560,13 @@ def api_market_inst_flow_sectors():
                                 "n": len(v["codes"])})
             sectors.sort(key=lambda x: x["foreign"], reverse=True)   # 以外資淨額排序（主力資金流向）
             resp = {"days": days, "dates": dates, "latest_date": dates[0], "unit": "張",
-                    "n_sectors": len(sectors), "sectors": sectors,
+                    "n_sectors": len(sectors), "sectors": sectors, "sources": srcs,
                     "source": "證交所 T86 全市場（上市）三大法人買賣超，依產業板塊加總（單位：張）。產業別取自官方上市分類。"}
             _c.update(t=_t.time(), v=resp, key=days)
             return jsonify(resp)
         except Exception as e:
-            return jsonify({"error": str(e)}), 500
+            logger.warning(f"api_market_inst_flow_sectors: {e}")
+            return jsonify({"error": "法人板塊資料暫時無法取得", "load_failed": True}), 500
 
 
 @app.route("/api/market/inst-streak")
@@ -2882,25 +2893,27 @@ def api_report(kind):
         if not rep:
             # 12/06 UI5（UI-11）：get_report 讀取失敗也回 None；資料庫讀不到時回 503，不說成「這一天沒有報告」
             from state_store import store as _st
-            _rs, _ = _st.read_meta(reports._meta_key(kind, d) if d else f"report_{kind}_latest")
-            if _rs == "error":
+            _rs, _rv = _st.read_meta(reports._meta_key(kind, d) if d else f"report_{kind}_latest")
+            if _rs == "error" or (_rs == "ok" and _rv):    # 讀取失敗，或剛才沒讀到但其實有存檔（暫時性失敗）
                 return jsonify({"ok": False, "load_failed": True, "error": "報告暫時讀不到"}), 503
+        dates_failed = False
         if request.args.get("with_dates") == "1":
             try:
                 dates = reports.list_report_dates(kind)
             except Exception:
-                dates = []
+                dates, dates_failed = [], True
         else:
             dates = None
         if not rep:
             if dates is not None:
-                return jsonify({"ok": False, "report": None, "dates": dates,
+                return jsonify({"ok": False, "report": None, "dates": dates, "dates_load_failed": dates_failed,
                                 "msg": "這一天沒有報告（盤前約每日 08:35、盤後約 21:35 自動產生）"})
             return jsonify({"ok": False, "report": None,
                             "msg": "報告尚未產生（盤前約每日 08:35、盤後約 21:35 自動產生）"})
         out = {"ok": True, "report": rep}
         if dates is not None:
             out["dates"] = dates
+            out["dates_load_failed"] = dates_failed
         return jsonify(out)
     except Exception as e:
         logger.error(f"api_report({kind}): {e}", exc_info=True)
