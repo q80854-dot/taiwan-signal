@@ -368,45 +368,89 @@ _SRC_SNAP_MAX_AGE = 12 * 3600      # 與整份 econ_last_good 相同：超過 12
 _SRC_LABEL = {"fmp": "FMP", "fred": "FRED"}
 
 
+_SNAP_META = "econ_src_good:"           # 每個來源一個資料庫鍵（econ_src_good:fmp／econ_src_good:fred），互不覆蓋
+_SNAP_DROP = ("_src", "_fred_set", "_fmp_vals", "stale", "stale_from", "stale_fields")
+
+
 def _load_source_snapshots() -> dict:
     snaps = _cache.get("src_good")
     if snaps is None:
         snaps = {}
         try:                                    # 重啟後記憶體清空 → 讀資料庫存的各來源快照
             from state_store import store
-            g = store.get_meta("econ_src_good")
-            if isinstance(g, dict):
-                snaps = {k: v for k, v in g.items() if isinstance(v, dict) and isinstance(v.get("events"), list)}
+            for k in _SRC_LABEL:
+                g = store.get_meta(_SNAP_META + k)
+                if isinstance(g, dict) and isinstance(g.get("events"), list):
+                    snaps[k] = g
         except Exception:
             pass
         _cache["src_good"] = snaps
     return snaps
 
 
+def _snap_at(sn) -> float:
+    try:
+        return float((sn or {}).get("at") or 0)
+    except (TypeError, ValueError, AttributeError):
+        return 0.0
+
+
 def _save_source_snapshots(now_snaps: dict):
+    """各來源分開存；寫入前再讀一次資料庫，只有本機這份比較新才寫（多實例時不讓較舊的覆蓋較新的）。"""
     snaps = dict(_load_source_snapshots())
     t = time.time()
     for k, evs in now_snaps.items():
-        snaps[k] = {"at": t, "events": evs}
+        rec = {"at": t, "events": evs}
+        snaps[k] = rec
+        try:
+            from state_store import store
+            cur = store.get_meta(_SNAP_META + k)
+            if _snap_at(cur) >= t:
+                snaps[k] = cur                  # 別的實例剛存了更新的一份：用它，不覆蓋
+                continue
+            store.set_meta(_SNAP_META + k, rec)
+        except Exception:
+            pass
     _cache["src_good"] = snaps
-    try:
-        from state_store import store
-        store.set_meta("econ_src_good", snaps)
-    except Exception:
-        pass
 
 
-def _merge_source_snapshots(events: list, seen: set, failed: set, frm: str, to: str) -> dict:
-    """把失敗來源的上一份成功快照併回本輪結果（就地修改 events／seen）。回傳 {來源: 快照時間}（有實際補回才列）。"""
+def _clean_ev(e: dict) -> dict:
+    return {k: v for k, v in e.items() if k not in _SNAP_DROP}
+
+
+def _build_source_snapshots(events: list, sources: dict) -> dict:
+    """本輪各成功來源自己的那一份：FMP＝它列的事件與它給的原始數值；
+    FRED＝它列的事件，以及 FMP 事件裡由 FRED 官方資料庫填入的欄位（其餘數值留空）。"""
+    out = {}
+    for k in ("fmp", "fred"):
+        if not sources.get(k):
+            continue
+        lst = []
+        for e in events:
+            if e.get("_src") == k:
+                c = _clean_ev(e)
+                if k == "fmp" and isinstance(e.get("_fmp_vals"), dict):
+                    c.update(e["_fmp_vals"])                 # FMP 自己給的值（本輪可能已被 FRED 官方值覆蓋）
+                    c["source"], c["unit"] = "FMP", ""
+                lst.append(c)
+            elif k == "fred" and e.get("_fred_set"):
+                c = _clean_ev(e)
+                for f in ("prev", "estimate", "actual"):
+                    if f not in e["_fred_set"]:
+                        c[f] = None
+                lst.append(c)
+        out[k] = lst
+    return out
+
+
+def _merge_source_snapshots(events: list, failed: set, frm: str, to: str) -> dict:
+    """把失敗來源的上一份成功快照併回本輪結果（就地修改 events）。回傳 {來源: 快照時間}（有實際補回才列）。"""
     out = {}
     snaps = _load_source_snapshots()
     by_key = {(e.get("date"), str(e.get("zh") or "").lower()): e for e in events}
     for src in sorted(failed):
         sn = snaps.get(src) or {}
-        try:
-            at = float(sn.get("at") or 0)
-        except (TypeError, ValueError):
-            at = 0
+        at = _snap_at(sn)
         if not at or time.time() - at > _SRC_SNAP_MAX_AGE:
             continue
         tag = {"source": _SRC_LABEL.get(src, src), "at": at}
@@ -433,7 +477,6 @@ def _merge_source_snapshots(events: list, seen: set, failed: set, frm: str, to: 
                 e2 = dict(ev, stale=True, stale_from=tag)
                 events.append(e2)
                 by_key[key] = e2
-                seen.add(key)
                 used = True
         if used:
             out[src] = at
@@ -441,18 +484,9 @@ def _merge_source_snapshots(events: list, seen: set, failed: set, frm: str, to: 
     return out
 
 
-def _unstale(e: dict, fields) -> None:
-    """本輪 FRED 官方值覆蓋了沿用快照補回的欄位：那些欄位不再標「沿用」。"""
-    sf = e.get("stale_fields")
-    if not sf:
-        return
-    left = [f for f in sf if f not in fields]
-    if left:
-        e["stale_fields"] = left
-    else:
-        e.pop("stale_fields", None)
-        if not e.get("stale"):
-            e.pop("stale_from", None)
+def _fred_mark(e: dict, fields) -> None:
+    """記下這次由 FRED 官方資料庫填入的欄位（存 FRED 快照用）。"""
+    e.setdefault("_fred_set", set()).update(fields)
 
 
 def _cache_age_ok():
@@ -563,6 +597,7 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
                     "unit": "",
                     "source": "FMP",
                 })
+                events[-1]["_fmp_vals"] = {f: events[-1][f] for f in ("prev", "estimate", "actual")}
             except Exception as e:
                 logger.warning(f"econ_calendar 解析 FMP 筆失敗：{e}")
                 continue
@@ -598,21 +633,6 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
                 "prev": None, "estimate": None, "actual": None, "unit": "",
                 "source": "FRED",
             })
-
-    # 2a) 12/06（Codex 抓資料稽核 #13）：依來源保留最近一次成功的快照。本輪某個來源失敗、另一個成功時，
-    #     不讓較少的結果蓋掉較完整的上一份：同一事件只補回仍在本次時間窗內、且這次缺的舊欄位，
-    #     這次完全沒有的事件整筆補回；補回的都標上快照來源與時間（stale_from），不當成這次抓到的。
-    _failed = {k for k, bad in (("fmp", bool(_fmp_key()) and fmp_rows is None),
-                                ("fred", bool(_fred_key()) and fred_rows is None)) if bad}
-    _snap_now = {k: [{kk: vv for kk, vv in e.items() if kk != "_src"} for e in events if e.get("_src") == k]
-                 for k in ("fmp", "fred") if sources[k]}
-    for e in events:
-        e.pop("_src", None)
-    stale_sources = {}
-    if _failed and (sources["fmp"] or sources["fred"]):
-        stale_sources = _merge_source_snapshots(events, seen, _failed, frm, to)
-    if _snap_now:
-        _save_source_snapshots(_snap_now)
 
     # 2b) FOMC 利率決議：Fed 官方行事曆寫死，只在決議日（會議第 2 天）出現，不天天寫。
     #     僅在已有實際資料來源時加入（避免 no_source / 來源失效時冒出孤單的 FOMC）。
@@ -688,22 +708,40 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
                     # 否則它其實是上一期（FRED 通常晚於官方發布才更新），只能當前值、公佈值留空（不以舊值冒充）。
                     if _fred_is_current(e["date"], o0d, o1d):
                         e["actual"] = obs[0][1]; e["prev"] = o1v; e["unit"] = unit; e["source"] = "FRED"
-                        _unstale(e, ("actual", "prev"))
+                        _fred_mark(e, ("actual", "prev"))
                     else:
                         e["prev"] = obs[0][1]; e["unit"] = unit; e["source"] = "FRED（本期待更新）"
-                        _unstale(e, ("prev",))
+                        _fred_mark(e, ("prev",))
                 elif _fred_is_current(e["date"], o0d, o1d):
                     # ★ 2026-11-06：FMP 有值、且 FRED 官方已納入本期 → 以官方覆蓋（校正 FMP 可能的初值/錯值）。
                     # 若 FRED 尚未納入本期（_fred_is_current=False）→ 保留 FMP 當下值，待短 TTL 重抓再校正，
                     # 避免把 FRED 的「前值」誤當本期公佈值。
                     e["actual"] = obs[0][1]; e["prev"] = o1v; e["unit"] = unit; e["source"] = "FRED（官方校正）"
-                    _unstale(e, ("actual", "prev"))
+                    _fred_mark(e, ("actual", "prev"))
             elif series_id not in future_taken:           # 最近一筆未來事件：前值＝最後公佈
                 e["prev"] = obs[0][1]
                 e["unit"] = unit
                 e["source"] = "FRED"
-                _unstale(e, ("prev",))
+                _fred_mark(e, ("prev",))
                 future_taken.add(series_id)
+
+    # 4) 12/06（Codex 抓資料稽核 #13）：依來源保留最近一次成功的快照。本輪某個來源失敗、另一個成功時，
+    #    不讓較少的結果蓋掉較完整的上一份：同一事件只補回仍在本次時間窗內、且這次缺的欄位，
+    #    這次完全沒有的事件整筆補回；補回的都標上快照來源與時間（stale_from），不當成這次抓到的。
+    #    快照在所有步驟（含 FRED 補值、補公佈時刻）之後才取：FMP 存它自己給的值，FRED 存它發布的事件與它填的值。
+    _failed = {k for k, bad in (("fmp", bool(_fmp_key()) and fmp_rows is None),
+                                ("fred", bool(_fred_key()) and fred_rows is None)) if bad}
+    _snap_now = _build_source_snapshots(events, sources)
+    for e in events:
+        for _k in ("_src", "_fred_set", "_fmp_vals"):
+            e.pop(_k, None)
+    stale_sources = {}
+    if _failed and (sources["fmp"] or sources["fred"]):
+        stale_sources = _merge_source_snapshots(events, _failed, frm, to)
+        if stale_sources:
+            events.sort(key=lambda e: (e["date"], e["time"] or "99:99"))
+    if _snap_now:
+        _save_source_snapshots(_snap_now)
 
     status = "ok" if (sources["fmp"] or sources["fred"]) else "no_source"
     out = {"events": events, "status": status, "sources": sources,

@@ -73,6 +73,7 @@ def test_fresh_prices_falls_back_to_fugle_and_fails_closed(monkeypatch):
     _reset()
     rt._stats["mis_breaker_until"] = rt.time.time() + 300
     today = rt.now_tpe().strftime("%Y-%m-%d")
+    monkeypatch.setattr(rt, "_known_closed_day", lambda n=None: False)   # 12/06：休市日不打富果；測試不受執行日影響
     monkeypatch.setattr(rt, "fetch_fugle",
                         lambda c: {"price": 100.0, "date": today} if c == "2330" else None)
     out = rt.fresh_prices([("2330", "TSE"), ("2317", "TSE")])

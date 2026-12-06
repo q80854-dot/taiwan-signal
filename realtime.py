@@ -525,6 +525,18 @@ def _trading_day_open(n: Optional[datetime] = None) -> bool:
         return False
 
 
+def _known_closed_day(n: Optional[datetime] = None) -> bool:
+    """確定今天不開盤（週末或休市日表上的日子）。休市判斷查不到時回 False（不擋原本的富果備援）。"""
+    n = n or now_tpe()
+    if n.weekday() > 4:
+        return True
+    try:
+        from data_fetcher import _is_tw_market_holiday
+        return bool(_is_tw_market_holiday(n))
+    except Exception:
+        return False
+
+
 def fresh_prices(pairs: Iterable[tuple]) -> Dict:
     """風控用現價：只收「資料日期是今天」的即時成交價（MIS，抓不到再用 Fugle）。
     不退回 Yahoo／日線——現價不新鮮就不判斷，寧可漏報也不用舊價誤報。
@@ -535,11 +547,13 @@ def fresh_prices(pairs: Iterable[tuple]) -> Dict:
     # 12/06（Codex 抓資料稽核 #4）：MIS 回的是昨天的成交價（日期不是今天）時，原本不問富果、直接判 stale，
     # 到價檢查拿不到價。交易日開盤後（09:00 起）也改問富果；休市日、開盤前 MIS 本來就只有前一日資料，不打富果
     _stale_fb = _trading_day_open(_now)
+    # 確定休市的日子（週末、休市日）任何情況都不打富果：當天不會有成交，富果只會回前一日的價（12/06 Codex 審查）
+    _closed = _known_closed_day(_now)
     got = fetch_mis(pairs)
     prices, reasons = {}, {}
     for code, mk in pairs:
         q = got.get(code)
-        if not q or not q.get("price") or (_stale_fb and q.get("date") != today):
+        if not _closed and (not q or not q.get("price") or (_stale_fb and q.get("date") != today)):
             fq = fetch_fugle(code)
             # 2026-12-03 資料來源稽核：風控現價只收「確定是今天」的備援價；日期不明不採用（原本日期空白會被當成今天）
             if fq and fq.get("date") == today and fq.get("price"):

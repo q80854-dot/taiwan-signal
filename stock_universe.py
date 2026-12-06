@@ -1135,8 +1135,9 @@ def _download_raw_universe() -> Dict:
     # 12/06（Codex 抓資料稽核 #2）：上市 API 落後、網站也失敗時，仍會回非空的舊表；上櫃也可能回舊表。
     # 存檔前逐市場和上一份已存的官方行情比：已存的日期較新，或同一天但這次少了一成以上的檔數，
     # 就沿用已存那份（保留原本的行情日期），不讓較舊或殘缺的行情把較新的版本覆蓋掉。
+    # 只要有一邊抓到就比（另一邊抓失敗時照下面原本的方式沿用前次清單；Codex 審查 12/06）
     _prior_raw = None
-    if tse and tpex:
+    if tse or tpex:
         _prior_raw = _raw_mem_cache or _read_raw_from_disk() or _load_raw_from_db()
         if _prior_raw:
             _prior_raw = _mark_intraday_base(_prior_raw)

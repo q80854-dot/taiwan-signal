@@ -194,7 +194,7 @@ from scheduled_jobs import (  # noqa: F401
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, job_econ_warm, job_market_overview_warm,
     job_llm_usage_flush, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot,
     job_refresh_universe_if_stale, job_typhoon_watch, job_freshness_poll, _alert_overdue,
-    job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_collect_inst, job_refresh_universe,
+    job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_collect_inst, job_refresh_universe,
     _last_scan_tpe_date, _close_scan_done, _SCAN_AUTORETRY_MAX, _try_autoretry_scan, job_unpushed_boot_check,
     job_scan_boot_catchup, job_shadow_resolve, job_scan_watchdog, job_pre_scan_restart, _HEALTH_WATCH_KEY,
     _HEALTH_ALERT_THROTTLE_SEC, _HEALTH_WARN_RENOTIFY_SEC, _notify_owner, _alert_once, _on_job_error, _MISSED_QUIET,
@@ -1590,7 +1590,8 @@ def api_fundamentals_radar():
                  "yield_anomaly_pct": YIELD_ANOMALY_PCT}
         if not rows:   # 12/06：空結果明確標示原因（資料暫缺 vs. 真的沒有符合條件的公司）
             _resp["empty"] = True
-            _resp["empty_reason"] = "no_revenue_data" if not rev else "no_match"
+            _resp["empty_reason"] = ("no_revenue_data" if not rev
+                                     else "no_valuation_data" if (kind == "value" and not val) else "no_match")
         return jsonify(_resp)
     except Exception as e:
         logger.error(f"api_fundamentals_radar: {e}"); return jsonify({"error": str(e)}), 500
@@ -2539,21 +2540,27 @@ def _inst_streak_compute():
             rec = {"code": code, "name": u.get("name") or next(iter(dd.values())).get("name"),
                    "sector": u.get("sector") or "", "close": u.get("close"), "change_pct": u.get("change_pct")}
             for key, tag in (("foreign_net", "f"), ("trust_net", "t")):
-                seq = [(dd.get(d) or {}).get(key, 0) or 0 for d in chain]      # 新到舊；當天有資料但沒有這檔＝沒有法人買賣
-                sign = 1 if seq[0] > 0 else -1 if seq[0] < 0 else 0
-                n = 0; cum = 0
+                # 新到舊。該檔當天沒有列（或欄位缺值）＝不知道，不當 0：連買遇到就停，標未確認（12/06 Codex 審查）
+                seq = [(dd.get(d) or {}).get(key) for d in chain]
+                v0 = seq[0]
+                sign = 1 if (v0 or 0) > 0 else -1 if (v0 or 0) < 0 else 0
+                n = 0; cum = 0; hit_unknown = False
                 if sign:
                     for v in seq:
+                        if v is None:
+                            hit_unknown = True
+                            break
                         if (v > 0) == (sign > 0) and v != 0:
                             n += 1; cum += v
                         else:
                             break
                 rec[tag + "_streak"] = n * sign
                 rec[tag + "_cum"] = cum
-                # 連買一路延續到缺口前：缺的那天不知道，標未確認（實際天數可能更長）
-                rec[tag + "_unconfirmed"] = bool(sign and gap and n == len(chain))
-                rec[tag + "_5d"] = sum(seq[:5]) if len(chain) >= 5 else None   # 不足 5 個連續交易日不湊合計
-                rec[tag + "_today"] = seq[0]
+                # 連買一路延續到缺口（資料庫缺的交易日，或該檔缺列的那天）：實際天數可能更長，標未確認
+                rec[tag + "_unconfirmed"] = bool(sign and (hit_unknown or (gap and n == len(chain))))
+                _f5 = seq[:5]                                                   # 不足 5 個連續交易日或有缺值時不湊合計
+                rec[tag + "_5d"] = sum(_f5) if len(chain) >= 5 and all(v is not None for v in _f5) else None
+                rec[tag + "_today"] = v0
             out.append(rec)
         def top(tag, sign):
             c = [r for r in out if r[tag + "_streak"] * sign >= 2]
@@ -3343,10 +3350,18 @@ def api_screener():
         for k in ("min_price","max_price","min_chg_pct","max_chg_pct","min_volume_lots"):
             v = request.args.get(k)
             if v not in (None, ""):
-                try: filters[k] = float(v)
+                try:
+                    filters[k] = float(v)
+                    if not _math.isfinite(filters[k]):
+                        raise ValueError
                 except ValueError:
                     return jsonify({"error": f"{k} 需為數字"}), 400
-        limit = int(request.args.get("limit", 100))
+        try:
+            limit = int(request.args.get("limit", 100))
+            if limit < 1:
+                raise ValueError
+        except ValueError:
+            return jsonify({"error": "limit 需為正整數"}), 400
         results = screen_universe(filters)
         # 標記目前有沒有對應的有效訊號，讓篩選結果可以直接跳去個股研究頁看訊號原因
         signal_tickers = {s.get("ticker") for s in scanner.get_status().get("signals", [])}
@@ -3780,6 +3795,13 @@ def api_instrument(ticker: str):
         _tk("profitability_quality")
         try:
             out["valuation"] = fetch_valuation_map().get(code)
+            if out["valuation"] is None:
+                # 估值抓取函式遇來源失敗不丟例外（該市場沿用舊值，沒有舊值就缺）：依市場標示「抓取失敗」，
+                # 與「來源正常但查無這檔」分開（12/06 Codex 審查）
+                from fundamentals import valuation_status
+                _mk = "上櫃" if str(t).upper().endswith(".TWO") else "上市"
+                if _mk in (valuation_status().get("failed") or []):
+                    out["valuation_error"] = f"估值來源（{_mk}）本次抓取失敗"
         except Exception as _e:
             out["valuation"] = None; out["valuation_error"] = f"{type(_e).__name__}: {_e}"
         try:
@@ -4038,7 +4060,31 @@ _INSTR_NEUTRAL_ERR = "暫時無法取得，請稍後再試"
 def _instrument_errors(out: dict, owner: bool) -> None:
     """把 /api/instruments 各區塊的讀取失敗整理成明確欄位（就地修改）：
     - 每個失敗區塊都有 <區塊>_error；站主看得到原始錯誤（截短），會員只看中性提示，不含內部細節。
+    - 巢狀的錯誤（flags.errors／flags.short_error、各區塊的 .error）一併整理成頂層 <區塊>_error；
+      會員拿到的是複本（這些 dict／list 可能是模組快取裡的同一個物件，不能就地改）。
     - failed_blocks：[{block, label[, detail（只給站主）]}]，前端據此標「讀取失敗」，不把缺的值當 0。"""
+    fl = out.get("flags")
+    if isinstance(fl, dict):
+        _fe = [str(x) for x in (fl.get("errors") or [])]
+        if fl.get("short_error"):
+            _fe.append(f"short: {fl.get('short_error')}")
+        if fl.get("error"):
+            _fe.append(str(fl.get("error")))
+        if _fe:
+            out.setdefault("flags_error", "; ".join(_fe))
+            if not owner:
+                fl = dict(fl, errors=[], partial=True)
+                if "short_error" in fl:
+                    fl["short_error"] = _INSTR_NEUTRAL_ERR
+                if fl.get("error"):
+                    fl["error"] = _INSTR_NEUTRAL_ERR
+                out["flags"] = fl
+    for blk in ("revenue_status", "fundamental_profile", "announcements"):
+        v = out.get(blk)
+        if isinstance(v, dict) and v.get("error"):
+            out.setdefault(blk + "_error", str(v.get("error")))
+            if not owner:
+                out[blk] = dict(v, error=_INSTR_NEUTRAL_ERR)
     errs = []
     for k in list(out.keys()):
         if not k.endswith("_error"):
@@ -4050,16 +4096,6 @@ def _instrument_errors(out: dict, owner: bool) -> None:
         if owner:
             e["detail"] = raw
         errs.append(e)
-    for blk in ("flags", "revenue_status", "fundamental_profile", "announcements"):
-        v = out.get(blk)
-        if isinstance(v, dict) and v.get("error") and (blk + "_error") not in out:
-            raw = str(v.get("error"))[:300]
-            if not owner:                       # 複製後再改：這些 dict 可能是模組快取裡的同一個物件
-                out[blk] = dict(v, error=_INSTR_NEUTRAL_ERR)
-            e = {"block": blk, "label": _INSTR_BLOCK_LABEL.get(blk, blk)}
-            if owner:
-                e["detail"] = raw
-            errs.append(e)
     out["failed_blocks"] = errs
 
 

@@ -1819,16 +1819,29 @@ def inst_used_date(date_str=None) -> Optional[str]:
     return f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) == 8 and d.isdigit() else None
 
 
+_inst_info_reg: List[tuple] = []          # 「今天」這份的最近幾個資料物件：[(資料物件, {date, stale, source})]
+_INST_INFO_KEEP = 4
+
+
+def _inst_register(cache_k: str, data, date, stale: bool, source):
+    """資料物件產生的當下就把日期／stale／來源和它綁在一起（12/06 Codex 審查：並行刷新時，
+    事後再查 _inst_used／_inst_stale 可能已被別的請求改掉，日期會和資料對不上）。
+    只記「今天」（inst_today，網頁排行用）；回測的指定日期不記，避免越積越多。"""
+    if not data or cache_k != "inst_today":
+        return
+    _inst_info_reg.append((data, {"date": str(date) if date else None, "stale": bool(stale), "source": source}))
+    del _inst_info_reg[:-_INST_INFO_KEEP]
+
+
 def inst_flow_info(data, date_str=None) -> Dict:
-    """fetch_institutional_flow() 剛回傳的這份資料是哪一天（YYYYMMDD，與 inst_status()["date"] 同格式）、
-    是不是暫用資料庫較早一天的舊資料（網頁標示用）。"""
-    cache_k = f"inst_{date_str or 'today'}"
-    st = _inst_stale.get(cache_k)
-    if st and data is st[1]:
-        return {"date": str(st[2]), "stale": True, "source": "db"}
-    if not data:
-        return {"date": None, "stale": False, "source": None}
-    return {"date": _inst_used.get(cache_k), "stale": False, "source": _inst_src.get(cache_k)}
+    """fetch_institutional_flow() 剛回傳的「今天」這份資料是哪一天（YYYYMMDD，與 inst_status()["date"] 同格式）、
+    是不是暫用資料庫較早一天的舊資料（網頁標示用）。以資料物件本身查（產生時已綁定），不受之後的刷新影響；
+    不認得的物件回 date=None，由呼叫端另查，不猜。"""
+    if data and date_str is None:
+        for obj, info in reversed(list(_inst_info_reg)):
+            if obj is data:
+                return dict(info)
+    return {"date": None, "stale": False, "source": None}
 
 
 def fetch_institutional_flow(date_str=None, wait: Optional[float] = None) -> Dict:
@@ -1952,6 +1965,7 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False) -> Dict:
         _inst_stale.pop(cache_k, None)
         logger.info(f"三大法人：{len(result)} 檔（{used}，{_inst_meta['secs']}s）")
         _inst_src[cache_k] = src                               # 資料庫來的只快取 3 分鐘，之後再試來源（見 _inst_ttl）
+        _inst_register(cache_k, result, used, False, src)
         return _cache_set(cache_k, result)
     _inst_fail_until[cache_k] = time.time() + 180
     if allow_stale and err_day:
@@ -1959,6 +1973,7 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False) -> Dict:
         sd, sdata = _inst_db_latest_before(err_day)
         if sdata:
             _inst_stale[cache_k] = (time.time(), sdata, sd)
+            _inst_register(cache_k, sdata, sd, True, "db")
             _inst_meta.update({"date": sd, "n": len(sdata), "stale": True, "source": "db"})
             logger.warning(f"inst_flow: 取不到三大法人（{_inst_meta['err']}），網頁暫用資料庫 {sd} 的資料（標 stale）")
             return sdata

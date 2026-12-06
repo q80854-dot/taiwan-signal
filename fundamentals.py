@@ -861,6 +861,14 @@ def _fetch_tpex_valuation() -> Dict[str, Dict]:
         return {}
 
 
+_VAL_STATUS: Dict = {"failed": [], "at": None}   # 最近一次實際抓估值時失敗的市場（上市／上櫃），顯示層標示用
+
+
+def valuation_status() -> Dict:
+    """最近一次抓估值的結果：failed＝這次抓取失敗的市場（沿用舊值或沒有值）。只讀，不觸發抓取。"""
+    return {"failed": list(_VAL_STATUS.get("failed") or []), "at": _VAL_STATUS.get("at")}
+
+
 def fetch_valuation_map() -> Dict[str, Dict]:
     """回傳 {代號: {pe, yield_pct, pb, source}}，涵蓋上市+上櫃。任一來源失敗
     只影響該來源涵蓋的個股（優雅降級，跟 fetch_monthly_revenue_map() 同一個
@@ -880,6 +888,7 @@ def fetch_valuation_map() -> Dict[str, Dict]:
         else:
             failed.append(name)
             merged.update({k: v for k, v in old.items() if v.get("source") in srcs})
+    _VAL_STATUS.update({"failed": list(failed), "at": time.time()})
     if not merged:
         return {}
     out = _cache_set("valuation_map", merged)

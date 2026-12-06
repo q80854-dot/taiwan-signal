@@ -63,6 +63,22 @@ def test_keep_newer_market_uses_fresh_when_newer_or_prior_intraday():
     assert why is None and len(out) == 3
 
 
+def test_download_raw_universe_one_side_empty_still_protected(monkeypatch):
+    prior = {"stocks": _rows("TSE", "2026-10-16", 10) + _rows("OTC", "2026-10-16", 10),
+             "sector_map": {}, "fetched_at": time.time() - 86400 * 30, "phase_marked": True}
+    monkeypatch.setattr(su, "_raw_mem_cache", prior, raising=False)
+    monkeypatch.setattr(su, "_raw_mem_cache_at", time.time(), raising=False)
+    monkeypatch.setattr(su, "_fetch_twse_list", lambda: _rows("TSE", "2026-10-15", 10))
+    monkeypatch.setattr(su, "_fetch_tpex_list", lambda: [])                                # 上櫃抓失敗
+    monkeypatch.setattr(su, "_fetch_sector_info", lambda: {})
+    monkeypatch.setattr(su, "_save_raw_to_db", lambda payload: None)
+    monkeypatch.setattr(su, "_write_raw_to_disk", lambda payload: None)
+    monkeypatch.setattr(su, "_alert_market_fetch_fail", lambda m, n: None)
+    raw = su._get_raw_universe(force_refresh=True)
+    assert raw["tse_quote_date"] == "2026-10-16" and raw["tse_kept_prior"] == "newer_date"
+    assert raw["otc_quote_date"] == "2026-10-16" and raw["otc_stale"] is True
+
+
 def test_download_raw_universe_keeps_newer_stored_market(monkeypatch):
     prior = {"stocks": _rows("TSE", "2026-10-16", 10) + _rows("OTC", "2026-10-16", 10),
              "sector_map": {}, "fetched_at": time.time() - 86400 * 30, "phase_marked": True}
@@ -91,6 +107,7 @@ def test_trading_day_open_respects_holiday_and_open_time(monkeypatch):
 def test_fresh_prices_stale_mis_falls_back_to_fugle(monkeypatch):
     today = rt.now_tpe().strftime("%Y-%m-%d")
     monkeypatch.setattr(rt, "_trading_day_open", lambda n=None: True)
+    monkeypatch.setattr(rt, "_known_closed_day", lambda n=None: False)
     monkeypatch.setattr(rt, "fetch_mis", lambda pairs: {"2330": {"price": 990.0, "date": "2000-01-03"},
                                                         "2317": {"price": 200.0, "date": "2000-01-03"}})
     calls = []
@@ -107,11 +124,22 @@ def test_fresh_prices_stale_mis_falls_back_to_fugle(monkeypatch):
 
 def test_fresh_prices_no_fugle_on_holiday(monkeypatch):
     monkeypatch.setattr(rt, "_trading_day_open", lambda n=None: False)
+    monkeypatch.setattr(rt, "_known_closed_day", lambda n=None: True)
     monkeypatch.setattr(rt, "fetch_mis", lambda pairs: {"2330": {"price": 990.0, "date": "2000-01-03"}})
     calls = []
     monkeypatch.setattr(rt, "fetch_fugle", lambda c: calls.append(c))
-    out = rt.fresh_prices([("2330", "TSE")])
-    assert calls == [] and out["reasons"] == {"2330": "stale"}
+    out = rt.fresh_prices([("2330", "TSE"), ("2317", "TSE")])            # 2317：MIS 完全沒回也不打富果
+    assert calls == [] and out["reasons"] == {"2330": "stale", "2317": "source_missing"}
+
+
+def test_known_closed_day(monkeypatch):
+    monkeypatch.setattr(df, "_is_tw_market_holiday", lambda n: False)
+    assert rt._known_closed_day(datetime(2026, 12, 6, 10, 0, tzinfo=_TPE)) is True       # 週日
+    assert rt._known_closed_day(datetime(2026, 12, 7, 10, 0, tzinfo=_TPE)) is False
+    def _boom(n):
+        raise RuntimeError("x")
+    monkeypatch.setattr(df, "_is_tw_market_holiday", _boom)
+    assert rt._known_closed_day(datetime(2026, 12, 7, 10, 0, tzinfo=_TPE)) is False      # 查不到：不擋備援
 
 
 # ── 5. MIS 空 msgArray：不算成功 ──
@@ -174,8 +202,7 @@ def test_t86_both_fail_uses_same_day_db(inst_env):
     d = df.fetch_institutional_flow("20261012", wait=-1)       # 掃描／指定日期也可用同日資料
     assert set(d) == {"A0", "A1", "A2"} and d["A1"]["foreign_net"] == 200
     assert d["A1"]["signal"] == "buy"
-    info = df.inst_flow_info(d, "20261012")
-    assert info == {"date": "20261012", "stale": False, "source": "db"}
+    assert df._inst_src["inst_20261012"] == "db" and df.inst_used_date("20261012") == "2026-10-12"
     assert df._inst_ttl("inst_20261012") == 180               # 資料庫來的只快取 3 分鐘
 
 
@@ -198,6 +225,18 @@ def test_t86_web_falls_back_to_earlier_db_day_marked_stale(inst_env):
     assert df.fetch_institutional_flow(wait=-1) == {}
     df._inst_fail_until.clear()
     assert df.fetch_institutional_flow(wait=-1) == {}
+
+
+def test_inst_flow_info_bound_to_object_not_latest_state(inst_env):
+    """並行：A 拿到較早一天的 stale 資料後，B 成功刷新；A 再查 info 仍是原本的日期與 stale。"""
+    store.upsert_inst_daily("2026-10-02", _inst_rows())
+    a = df.fetch_institutional_flow()
+    fresh = {"Z": {"name": "Z", "foreign_net": 1, "trust_net": 0, "total_net": 1, "signal": "neutral"}}
+    df._inst_register("inst_today", fresh, "20261005", False, "twse_t86")
+    df._inst_stale.clear(); df._inst_used["inst_today"] = "20261005"
+    assert df.inst_flow_info(a) == {"date": "20261002", "stale": True, "source": "db"}
+    assert df.inst_flow_info(fresh)["date"] == "20261005"
+    assert df.inst_flow_info({"x": 1})["date"] is None                 # 不認得的物件不猜
 
 
 def test_t86_dated_query_never_uses_earlier_day(inst_env):
@@ -225,13 +264,15 @@ class _Resp:
 @pytest.fixture()
 def econ_env(monkeypatch):
     ec._cache.clear()
-    store.set_meta("econ_src_good", {})
+    for k in ("fmp", "fred"):
+        store.set_meta("econ_src_good:" + k, {})
     monkeypatch.setenv("FMP_API_KEY", "k")
     monkeypatch.setenv("FRED_API_KEY", "f")
     monkeypatch.setattr(ec, "_fmp_plan_skip_until", 0, raising=False)
     yield
     ec._cache.clear()
-    store.set_meta("econ_src_good", {})
+    for k in ("fmp", "fred"):
+        store.set_meta("econ_src_good:" + k, {})
 
 
 def _econ_route(fmp_ok, d):
@@ -287,6 +328,51 @@ def test_econ_snapshot_too_old_not_used(econ_env, monkeypatch):
     assert not any("ADP" in e["zh"] for e in out["events"])
 
 
+def test_econ_fred_filled_actual_survives_fred_failure(econ_env, monkeypatch):
+    """FRED 官方資料庫填入的公布值存進 FRED 快照；下一輪 FRED 失敗、FMP 仍沒有公布值時補回並標來源。"""
+    now = datetime.now(ec._TPE)
+    yday = (now - timedelta(days=1)).strftime("%Y-%m-%d")
+    o0 = (now - timedelta(days=31)).strftime("%Y-%m-%d"); o1 = (now - timedelta(days=62)).strftime("%Y-%m-%d")
+    fmp_rows = [{"date": f"{yday} 12:30:00", "country": "US", "event": "CPI (YoY)", "previous": "3.0",
+                 "estimate": "3.1", "actual": None, "impact": "High"}]
+
+    def route(fred_ok):
+        def fake_get(url, **k):
+            if url == ec.FMP_URL:
+                return _Resp(fmp_rows)
+            if not fred_ok:
+                return _Resp({}, 500)
+            p = k.get("params") or {}
+            if "releases/dates" in url:
+                return _Resp({"release_dates": [{"date": yday, "release_id": 10, "release_name": "Consumer Price Index"}]})
+            if "series/release" in url:
+                return _Resp({"releases": [{"id": 10}]} if p.get("series_id") == "CPIAUCSL" else {"releases": []})
+            if "series/observations" in url:
+                if p.get("series_id") == "CPIAUCSL":
+                    return _Resp({"observations": [{"date": o0, "value": "3.3"}, {"date": o1, "value": "3.0"}]})
+                return _Resp({"observations": []})
+            return _Resp({}, 404)
+        return fake_get
+    monkeypatch.setattr(ec.requests, "get", route(True))
+    first = ec.fetch_economic_calendar(force=True)
+    c1 = next(e for e in first["events"] if "CPI" in e["zh"])
+    assert c1["actual"] == 3.3
+    monkeypatch.setattr(ec.requests, "get", route(False))
+    out = ec.fetch_economic_calendar(force=True)
+    c2 = next(e for e in out["events"] if "CPI" in e["zh"])
+    assert c2["actual"] == 3.3 and c2["stale_fields"] == ["actual"] and c2["stale_from"]["source"] == "FRED"
+    assert c2["estimate"] == 3.1 and "fred" in out["stale_sources"]
+
+
+def test_econ_snapshot_save_does_not_overwrite_newer(econ_env):
+    newer = {"at": time.time() + 100, "events": [{"date": "2099-01-01", "zh": "x"}]}
+    store.set_meta("econ_src_good:fmp", newer)
+    ec._save_source_snapshots({"fmp": [{"date": "2099-01-02", "zh": "y"}], "fred": []})
+    assert store.get_meta("econ_src_good:fmp")["events"][0]["zh"] == "x"      # 較新的不被覆蓋
+    assert ec._cache["src_good"]["fmp"]["events"][0]["zh"] == "x"
+    assert store.get_meta("econ_src_good:fred")["events"] == []               # 各來源分開存
+
+
 def test_econ_fred_failure_returns_none(monkeypatch):
     monkeypatch.setenv("FRED_API_KEY", "f")
     monkeypatch.setattr(ec.requests, "get", lambda url, **k: _Resp({}, 500))
@@ -320,6 +406,35 @@ def test_instrument_errors_member_neutral_and_no_cache_mutation():
     assert out["vol_official_days"] is None                            # 失敗不是 0
 
 
+def test_instrument_flags_errors_redacted_for_member():
+    shared_errors = ["twse_disposal: ConnectionError host=openapi.twse.com.tw"]
+    fl = {"flags": [], "errors": shared_errors, "short_error": "OperationalError: db locked"}
+    out = {"flags": fl}
+    app_module._instrument_errors(out, False)
+    assert out["flags"]["errors"] == [] and out["flags"]["partial"] is True
+    assert out["flags"]["short_error"] == app_module._INSTR_NEUTRAL_ERR
+    assert out["flags_error"] == app_module._INSTR_NEUTRAL_ERR
+    assert "openapi.twse.com.tw" not in str(out) and "locked" not in str(out)
+    assert fl["errors"] is shared_errors and shared_errors                    # 快取物件不被改
+    assert {"block": "flags", "label": "交易旗標"} in out["failed_blocks"]
+    own = {"flags": {"flags": [], "errors": list(shared_errors)}, "announcements": {"error": "boom"}}
+    app_module._instrument_errors(own, True)
+    assert "openapi.twse.com.tw" in own["flags_error"] and own["announcements_error"] == "boom"
+
+
+def test_instrument_valuation_source_failure_marked(monkeypatch):
+    import fundamentals as fd
+    monkeypatch.setattr(fd, "_fetch_twse_valuation_web", lambda: None)
+    monkeypatch.setattr(fd, "_fetch_twse_valuation", lambda: None)
+    monkeypatch.setattr(fd, "_fetch_tpex_valuation", lambda: {"6488": {"pe": 10, "source": "tpex_openapi"}})
+    fd._cache.pop("valuation_map", None)
+    assert "2330" not in fd.fetch_valuation_map()
+    assert fd.valuation_status()["failed"] == ["上市"]
+    fd._cache.pop("valuation_map", None)
+    src = open(os.path.join(_ROOT, "app.py"), encoding="utf-8").read()
+    assert 'out["valuation_error"] = f"估值來源（{_mk}）本次抓取失敗"' in src
+
+
 def test_instrument_failure_paths_not_zero_in_source():
     src = open(os.path.join(_ROOT, "app.py"), encoding="utf-8").read()
     assert 'out["vol_official_days"] = None' in src and 'out["vol_official_days"] = 0' not in src
@@ -334,6 +449,8 @@ def test_screener_unknown_sector_400(monkeypatch):
     assert r.status_code == 400 and r.get_json()["error"] == "未知的產業類別"
     r = c.get("/api/screener?min_price=abc")
     assert r.status_code == 400
+    for bad in ("min_price=NaN", "max_chg_pct=inf", "limit=abc", "limit=0"):
+        assert c.get("/api/screener?" + bad).status_code == 400, bad
 
 
 def test_screener_empty_result_marked(monkeypatch):
@@ -362,6 +479,11 @@ def test_radar_bad_kind_400_and_empty_marked(monkeypatch):
     assert c.get("/api/fundamentals_radar?kind=bogus").status_code == 400
     j = c.get("/api/fundamentals_radar?kind=growth").get_json()
     assert j["count"] == 0 and j["empty"] is True and j["empty_reason"] == "no_revenue_data"
+    rev = {"1101": {"name": "x", "sector_name": "水泥", "period": "11411", "yoy_pct": 30, "cum_yoy_pct": 20,
+                    "mom_pct": 2, "revenue": 500000, "revenue_ly": 300000}}
+    monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: rev)
+    j = c.get("/api/fundamentals_radar?kind=value").get_json()
+    assert j["count"] == 0 and j["empty_reason"] == "no_valuation_data"
 
 
 # ── 8. 法人連買：依交易日曆逐日 ──
@@ -392,6 +514,20 @@ def test_streak_stops_at_missing_trading_day_and_marks_unconfirmed(streak_client
     a = next(r for r in j["foreign_buy"] if r["code"] == "AAA")
     assert a["f_streak"] == 2 and a["f_unconfirmed"] is True             # 不跨過缺的那天
     assert a["f_5d"] is None                                               # 不足 5 個連續交易日不湊合計
+
+
+def test_streak_stock_missing_row_is_unknown_not_zero(streak_client):
+    for d in ("2026-09-30", "2026-10-01", "2026-10-02", "2026-10-05", "2026-10-06"):
+        if d == "2026-10-02":
+            _day(d, BBB=(10, 0))                                          # AAA 這天缺列（其他股票有資料）
+        else:
+            _day(d, AAA=(100, 0), BBB=(10, 0))
+    j = streak_client.get("/api/market/inst-streak").get_json()
+    assert j["missing_day"] is None and j["days"] == 5
+    a = next(r for r in j["foreign_buy"] if r["code"] == "AAA")
+    assert a["f_streak"] == 2 and a["f_unconfirmed"] is True and a["f_5d"] is None
+    b = next(r for r in j["foreign_buy"] if r["code"] == "BBB")
+    assert b["f_streak"] == 5 and b["f_unconfirmed"] is False and b["f_5d"] == 50
 
 
 def test_streak_across_weekend_is_continuous(streak_client):
@@ -432,6 +568,8 @@ def test_holiday_calendar_alert_once_per_week(monkeypatch):
     assert sj._check_holiday_calendar(now) is False                       # 一週內不重複
     assert len(sent) == 1 and str(yr + 1) in sent[0][0] and sent[0][1] == "warning"
     assert sj._check_holiday_calendar(datetime(yr, 10, 20, tzinfo=_TPE)) is False   # 11 月前不通知
+    monkeypatch.setattr(store, "claim_notice", lambda key, ttl_sec=600: True)          # 資料庫去重失敗（放行）
+    assert sj._check_holiday_calendar(now) is False and len(sent) == 1               # 本實例仍守住每週一次
 
 
 def test_holiday_calendar_no_alert_when_static_loaded(monkeypatch):
