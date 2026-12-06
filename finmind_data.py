@@ -779,19 +779,20 @@ def sec_margin(code: str) -> Dict:
     days = []
     for r in sorted(res["rows"], key=lambda x: x.get("date", "")):
         mb, sb = _f(r.get("MarginPurchaseTodayBalance")), _f(r.get("ShortSaleTodayBalance"))
-        if mb is None or sb is None:
-            continue
+        if mb is None and sb is None:
+            continue                       # 兩種餘額都缺才略過；只缺一種時保留另一種（Codex 第 5 輪），缺的顯示「—」
         mp, sp = _f(r.get("MarginPurchaseYesterdayBalance")), _f(r.get("ShortSaleYesterdayBalance"))
-        days.append({"date": str(r["date"])[:10], "margin": int(mb), "short": int(sb),
-                     "margin_chg": int(mb - mp) if mp is not None else None,
-                     "short_chg": int(sb - sp) if sp is not None else None,
-                     "ratio": round(sb / mb * 100, 1) if mb else None,
+        days.append({"date": str(r["date"])[:10], "margin": int(mb) if mb is not None else None,
+                     "short": int(sb) if sb is not None else None,
+                     "margin_chg": int(mb - mp) if mb is not None and mp is not None else None,
+                     "short_chg": int(sb - sp) if sb is not None and sp is not None else None,
+                     "ratio": round(sb / mb * 100, 1) if mb and sb is not None else None,
                      "margin_limit": int(_f(r.get("MarginPurchaseLimit")) or 0) or None})
     out = _sec(res, days)
     if days:
         last = days[-1]
         out.update({"date": last["date"], "days": days[-8:], "latest": last})
-        if last["margin_limit"]:
+        if last["margin_limit"] and last["margin"] is not None:
             out["margin_use_pct"] = round(last["margin"] / last["margin_limit"] * 100, 1)
     return out
 
@@ -912,7 +913,7 @@ def sec_income(code: str) -> Dict:
     q = {}
     for r in res["rows"]:
         v = _f(r.get("value"))
-        if v is not None:
+        if v is not None and _is_qend(r.get("date")):
             q.setdefault(str(r["date"])[:10], {})[r.get("type")] = v
     rows = []
     dates = sorted(q)
@@ -989,7 +990,7 @@ def sec_balance(code: str) -> Dict:
     q = {}
     for r in res["rows"]:
         v = _f(r.get("value"))
-        if v is not None:
+        if v is not None and _is_qend(r.get("date")):
             q.setdefault(str(r["date"])[:10], {})[r.get("type")] = v
     rows = []
     for d in sorted(q):
@@ -1015,6 +1016,12 @@ def sec_balance(code: str) -> Dict:
     return out
 
 
+def _is_qend(d) -> bool:
+    """是否為確切季末日期（03-31／06-30／09-30／12-31）。財報分組只收這四天，避免 03-30、06-15 之類的異常日期被當成一季（Codex 第 6 輪 M1）。"""
+    d = str(d or "")[:10]
+    return len(d) == 10 and d[4] == "-" and d[:4].isdigit() and d[5:] in ("03-31", "06-30", "09-30", "12-31")
+
+
 def _prev_q_same_year(prev_date: str, date: str) -> bool:
     """prev_date 是否為 date 同年度「緊鄰的前一季」季末（03→06→09→12）。"""
     try:
@@ -1030,18 +1037,19 @@ def sec_cashflow(code: str) -> Dict:
     q = {}
     for r in res["rows"]:
         v = _f(r.get("value"))
-        if v is not None:
+        if v is not None and _is_qend(r.get("date")):
             q.setdefault(str(r["date"])[:10], {})[r.get("type")] = v
     cum = []
     for d in sorted(q):
         x = q[d]
         ocf = _pick(x, "CashFlowsFromOperatingActivities", "NetCashInflowFromOperatingActivities", contains="OperatingActivities")
-        if ocf is None:
-            continue
-        cum.append({"date": d, "ocf": ocf,
-                    "icf": _pick(x, "CashProvidedByInvestingActivities", contains="InvestingActivities"),
-                    "fin": _pick(x, "CashFlowsProvidedFromFinancingActivities", "CashFlowsFromFinancingActivities", contains="FinancingActivities"),
-                    "capex": _pick(x, "PropertyAndPlantAndEquipment", "AcquisitionOfPropertyPlantAndEquipment", contains="AcquisitionOfPropertyPlantAndEquipment")})
+        row = {"date": d, "ocf": ocf,
+               "icf": _pick(x, "CashProvidedByInvestingActivities", contains="InvestingActivities"),
+               "fin": _pick(x, "CashFlowsProvidedFromFinancingActivities", "CashFlowsFromFinancingActivities", contains="FinancingActivities"),
+               "capex": _pick(x, "PropertyAndPlantAndEquipment", "AcquisitionOfPropertyPlantAndEquipment", contains="AcquisitionOfPropertyPlantAndEquipment")}
+        if not _is_qend(d) or all(row[k] is None for k in ("ocf", "icf", "fin", "capex")):
+            continue                       # 只收季末；四個科目全缺才略過（單一科目缺值不連帶丟掉其他科目，Codex 第 5 輪）
+        cum.append(row)
     rows = []
     for i, c in enumerate(cum):
         prev = cum[i - 1] if i and _prev_q_same_year(cum[i - 1]["date"], c["date"]) else None
@@ -1267,7 +1275,7 @@ def sec_indicators(code: str) -> Dict:
         q: Dict[str, Dict[str, float]] = {}
         for r in res["rows"]:
             v = _f(r.get("value"))
-            if v is not None:
+            if v is not None and _is_qend(r.get("date")):
                 q.setdefault(str(r["date"])[:10], {})[r.get("type")] = v
         return q
     inc, bs, cf = pivot(inc_r), pivot(bs_r), pivot(cf_r)
@@ -1326,8 +1334,8 @@ def sec_indicators(code: str) -> Dict:
             v["current_ratio"] = b_["CurrentAssets"] / b_["CurrentLiabilities"] * 100
         # 杜邦（同一合併口徑）：合併淨利÷權益總額 ＝ 淨利率 × 資產週轉 × 權益乘數（期末資產、期末權益）
         # 三項各自只看自己需要的欄位（某項缺值不連帶讓其他項消失）；前端逐季核對三項都有才顯示拆解
-        if rev and ta and ta > 0:
-            v["asset_turn"] = rev / ta
+        if rev_raw is not None and rev_raw >= 0 and ta and ta > 0:
+            v["asset_turn"] = rev_raw / ta          # 營收 0 時週轉率就是 0（不是缺值）
         if ta and ta > 0 and eq and eq > 0:
             v["em"] = ta / eq
         if net is not None and eq and eq > 0:
@@ -1418,8 +1426,10 @@ def insights(p: Dict) -> List[Dict]:
         if la.get("ratio") is not None and la["ratio"] >= 15:
             _w = ("（官方最新一期，" + (m.get("date") or "官方未附日期") + "）") if m.get("fallback") == "official" else ""
             add("warn", f"券資比 {la['ratio']}%{_w}，空方部位偏高，若股價轉強有軋空可能，反之表示市場看空意願強。")
-        if la.get("margin_chg") is not None and m["days"] and len(m["days"]) >= 5:
-            tot = sum(x["margin_chg"] or 0 for x in m["days"][-5:])
+        if la.get("margin_chg") is not None and m["days"] and len(m["days"]) >= 5 \
+                and all(x.get("margin_chg") is not None for x in m["days"][-5:]) \
+                and _chips_window_complete([str(x.get("date") or "") for x in m["days"][-5:]]):   # 任一天缺值或日期不連續就不算「近 5 日」
+            tot = sum(x["margin_chg"] for x in m["days"][-5:])
             if tot > 0 and (((p.get("chips") or {}).get("sum5") or {}).get("total") or 0) < 0:
                 add("warn", f"融資近 5 日增加 {tot:,} 張、但法人同期賣超：籌碼由散戶承接，較不穩。")
         if m.get("margin_use_pct") and m["margin_use_pct"] >= 60:

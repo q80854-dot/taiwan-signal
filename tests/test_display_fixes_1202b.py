@@ -1,16 +1,26 @@
 """第三方複測（2026-12-02）顯示層修正：—%、-0、無成交頁首、配色、K 線標籤、漲跌停日期。只影響畫面。"""
-import os, re, subprocess, json
+import os, re, json
+import subprocess as _subprocess
 
 SRC = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html"),
            encoding="utf-8").read()
+
+
+_V5NUM = re.search(r"const v5Num=[^\n]*", SRC).group(0)
+
+
+class subprocess:                                     # 2026-12-06：被抽出執行的函式改用共用 v5Num，node 片段前自動補上定義
+    @staticmethod
+    def run(args, *a, **k):
+        if list(args[:2]) == ["node", "-e"] and "const v5Num=" not in args[2]:
+            args = [args[0], args[1], _V5NUM + "\n" + args[2]]
+        return _subprocess.run(args, *a, **k)
 
 
 def _fn(name):
     m = re.search(r"const " + name + r"=\(.*?\};", SRC, re.S)
     assert m, name
     out = m.group(0)
-    if name == "v5F" and "v5Num(" in out:          # v5F 改用共用的 v5Num 判斷空值（2026-12-06）
-        out = re.search(r"const v5Num=[^\n]*", SRC).group(0) + "\n" + out
     return out
 
 

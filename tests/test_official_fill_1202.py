@@ -184,3 +184,27 @@ def test_chips_tpex_stale_marker(monkeypatch):
     monkeypatch.setattr(op, "_tpex_inst_map", lambda: (_ for _ in ()).throw(RuntimeError("down")))
     out = op.chips("6488", "OTC")
     assert out["stale"] is True and out["fetched_at"] == 1000 and out["days"] == [day]
+
+
+def test_tpex_lots_round_half_away_from_zero():
+    import official_pack as op
+    assert [op._lots_half_up(x) for x in (500, -500, 1499, 1500, -1500, 0)] == [1, -1, 1, 2, -2, 0]
+
+
+def test_fin_map_keeps_old_partition_on_partial_failure(monkeypatch):
+    """Codex 第 5 輪：櫃買某分區這次抓不到，不可讓上市成功的新資料整包抹掉櫃買舊資料；沿用的列要標過期。"""
+    import official_pack as op
+    old = {"6488": {"公司代號": "6488", "_kind": "ci", "_market": "O"}, "2330": {"公司代號": "2330", "_kind": "ci", "_market": "L"}}
+    monkeypatch.setattr(op, "_cache", {"income": {"at": 1234.0, "data": old}})
+
+    def rows(kind, table, market):
+        if market == "O" and kind == "ci":
+            return None                                   # 這個分區失敗
+        if market == "L" and kind == "ci":
+            return [{"公司代號": "2330", "營業收入": "1"}]
+        return []
+    monkeypatch.setattr(op, "_fin_rows", rows)
+    m = op._income_map()
+    assert m["2330"]["營業收入"] == "1" and "_stale_at" not in m["2330"]
+    assert m["6488"]["_stale_at"] == 1234.0
+    assert op._row_st(m["6488"], {"stale": False}) == {"stale": True, "fetched_at": 1234}

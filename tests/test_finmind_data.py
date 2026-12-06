@@ -350,6 +350,28 @@ def test_dupont_parts_are_independent():
     """杜邦三項各自只看自己的欄位：淨利缺時資產週轉、權益乘數仍保留。"""
     import finmind_data as fd
     src = open(fd.__file__, encoding="utf-8").read()
-    assert 'if rev and ta and ta > 0:\n            v["asset_turn"] = rev / ta' in src
+    assert "v[\"asset_turn\"] = rev_raw / ta" in src
     assert 'if ta and ta > 0 and eq and eq > 0:\n            v["em"] = ta / eq' in src
     assert 'if net is not None and eq and eq > 0:\n            v["roe_cons"] = net / eq * 100' in src
+
+
+def test_cashflow_keeps_quarter_when_only_operating_missing(monkeypatch):
+    """Codex 第 5 輪：Q1 只缺營業現金流，投資現金流仍可反累計出 Q2 單季（−160 − (−100) = −60）。"""
+    def r(d, t, v): return {"date": d, "type": t, "value": v}
+    I = "CashProvidedByInvestingActivities"
+    _fake(monkeypatch, {"TaiwanStockCashFlowsStatement": [r("2026-03-31", I, -100), r("2026-06-30", I, -160),
+                                                         r("2026-06-30", "CashFlowsFromOperatingActivities", 500)]})
+    c = fm.sec_cashflow("9999")
+    got = {x["date"]: (x["ocf"], x["icf"]) for x in c["quarters"]}
+    assert got == {"2026-03-31": (None, -100), "2026-06-30": (None, -60)}    # Q2 營業：Q1 缺 → 不能當 0 相減
+
+
+def test_margin_keeps_day_with_one_balance(monkeypatch):
+    rows = [{"date": "2026-12-03", "MarginPurchaseTodayBalance": 900, "ShortSaleTodayBalance": 10,
+             "MarginPurchaseYesterdayBalance": 880, "ShortSaleYesterdayBalance": 9, "MarginPurchaseLimit": 10000},
+            {"date": "2026-12-04", "MarginPurchaseTodayBalance": 1000, "ShortSaleTodayBalance": None,
+             "MarginPurchaseYesterdayBalance": 900, "ShortSaleYesterdayBalance": 10, "MarginPurchaseLimit": 10000}]
+    _fake(monkeypatch, {"TaiwanStockMarginPurchaseShortSale": rows})
+    m = fm.sec_margin("9999")
+    assert m["date"] == "2026-12-04" and m["latest"]["margin"] == 1000 and m["latest"]["short"] is None
+    assert m["latest"]["ratio"] is None and m["latest"]["short_chg"] is None and m["margin_use_pct"] == 10.0

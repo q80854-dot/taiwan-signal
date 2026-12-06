@@ -34,7 +34,8 @@ def _num(v) -> Optional[float]:
         return None
 
 
-def _get_list(url: str, tries: int = 2, timeout=(5, 25)):
+def _get_list(url: str, tries: int = 2, timeout=(5, 25), allow_empty: bool = False):
+    """allow_empty=True：官方回 200 且是空清單（該分區本來就沒有公司／尚未公布）時回 []，不當成錯誤。"""
     last = None
     for i in range(tries):
         try:
@@ -43,6 +44,8 @@ def _get_list(url: str, tries: int = 2, timeout=(5, 25)):
                 j = r.json()
                 if isinstance(j, list) and j and isinstance(j[0], dict):
                     return j
+                if allow_empty and isinstance(j, list) and not j:
+                    return []
                 last = "格式不符"
             else:
                 last = f"HTTP {r.status_code}"
@@ -58,11 +61,12 @@ def _cached_meta(key: str, ttl: int, builder) -> Tuple[Dict, Dict]:
     正常 stale=False；這次重抓失敗、沿用舊資料時 stale=True＋舊資料原本的取得時間（不改成今天）。"""
     now = time.time()
     c = _cache.get(key)
-    if c and now - c["at"] < ttl:
+    if c and now - c["at"] < c.get("ttl", ttl):
         return c["data"], {"stale": False}
     with _lock:
+        now = time.time()                    # 等鎖期間可能已過了一段時間，進鎖後重取
         c = _cache.get(key)
-        if c and now - c["at"] < ttl:
+        if c and now - c["at"] < c.get("ttl", ttl):
             return c["data"], {"stale": False}
         try:
             data = builder()
@@ -70,11 +74,17 @@ def _cached_meta(key: str, ttl: int, builder) -> Tuple[Dict, Dict]:
             logger.warning(f"official_pack {key}: {e}")
             data = None
         if data:
-            _cache[key] = {"at": now, "data": data}
+            ent = {"at": time.time(), "data": data}   # 取得完成的時間
+            if isinstance(data, dict) and any(isinstance(v, dict) and v.get("_stale_at") for v in data.values()):
+                ent["ttl"] = min(ttl, _PARTIAL_TTL)   # 有分區沿用舊資料：縮短有效期，較快重試（Codex 第 6 輪 M4）
+            _cache[key] = ent
             return data, {"stale": False}
         if c:
             return c["data"], {"stale": True, "fetched_at": int(c["at"])}
         return {}, {"stale": False}
+
+
+_PARTIAL_TTL = 600
 
 
 def _cached(key: str, ttl: int, builder):
@@ -97,38 +107,57 @@ def _qend(year_roc, season) -> Optional[str]:
 _KINDS = ("ci", "basi", "fh", "ins", "bd", "mim")
 
 
-def _fin_rows(kind: str, table: str, market: str) -> List[Dict]:
+def _fin_rows(kind: str, table: str, market: str) -> Optional[List[Dict]]:
+    """回傳該分區的列；抓取失敗回 None（與「官方本來就沒有資料」的空清單區分）。"""
     if market == "L":
         url = f"https://openapi.twse.com.tw/v1/opendata/{table}_L_{kind}"
     else:
         url = f"https://www.tpex.org.tw/openapi/v1/mopsfin_{table}_O_{kind}"
     try:
-        return _get_list(url)
+        return _get_list(url, allow_empty=True)    # 空清單＝官方這個分區沒有資料（清掉該分區舊列），不是失敗
     except Exception as e:
         logger.warning(f"official_pack {table} {market} {kind}: {e}")
-        return []
+        return None
+
+
+def _fin_map(key: str, table: str) -> Dict[str, Dict]:
+    """逐市場、逐產業別分區抓取。某分區這次抓不到時，沿用上一份快取裡同分區的個股資料，
+    並在該列記下原本的取得時間（_stale_at），回傳時標示過期——不讓部分成功把其他分區的舊資料整包抹掉（Codex 第 5 輪）。"""
+    out: Dict[str, Dict] = {}
+    failed = set()
+    for mk in ("L", "O"):
+        for kind in _KINDS:
+            rows = _fin_rows(kind, table, mk)
+            if rows is None:
+                failed.add((mk, kind))
+                continue
+            for r in rows:
+                c = _code(r)
+                if c:
+                    out[c] = dict(r, _kind=kind, _market=mk)
+    if len(failed) == 2 * len(_KINDS):
+        return {}                          # 全部分區都失敗：回空，讓快取層沿用整份舊資料並標過期（不刷新取得時間）
+    if failed:
+        old = _cache.get(key)
+        if old:
+            for c, r in (old.get("data") or {}).items():
+                if c not in out and (r.get("_market"), r.get("_kind")) in failed:
+                    out[c] = dict(r, _stale_at=r.get("_stale_at") or old["at"])
+    return out
 
 
 def _income_map() -> Dict[str, Dict]:
-    out = {}
-    for mk in ("L", "O"):
-        for kind in _KINDS:
-            for r in _fin_rows(kind, "t187ap06", mk):
-                c = _code(r)
-                if c:
-                    out[c] = dict(r, _kind=kind, _market=mk)
-    return out
+    return _fin_map("income", "t187ap06")
 
 
 def _balance_map() -> Dict[str, Dict]:
-    out = {}
-    for mk in ("L", "O"):
-        for kind in _KINDS:
-            for r in _fin_rows(kind, "t187ap07", mk):
-                c = _code(r)
-                if c:
-                    out[c] = dict(r, _kind=kind, _market=mk)
-    return out
+    return _fin_map("balance", "t187ap07")
+
+
+def _row_st(r: Dict, st: Dict) -> Dict:
+    """個股列若是沿用上一份的分區資料，標示過期與原取得時間；否則用整份快取的標示。"""
+    at = r.get("_stale_at")
+    return {"stale": True, "fetched_at": int(at)} if at else st
 
 
 def income(code: str) -> Optional[Dict]:
@@ -178,7 +207,7 @@ def income(code: str) -> Optional[Dict]:
     return {"ok": True, "fallback": "official", "cumulative": True, "quarters_in_ytd": int(q) if q.isdigit() else None,
             "date": end, "ytd": ytd, "quarters": [], "latest": None, "eps_ttm": None,
             "revenue_label": label, "source": ("證交所" if r["_market"] == "L" else "櫃買中心") + " OpenAPI 綜合損益表（今年累計）",
-            **st, "error": None}
+            **_row_st(r, st), "error": None}
 
 
 def balance(code: str) -> Optional[Dict]:
@@ -200,7 +229,7 @@ def balance(code: str) -> Optional[Dict]:
            "current_ratio": round(ca / cl * 100, 1) if ca is not None and cl else None, "quick_ratio": None,
            "bvps": _num(r.get("每股參考淨值"))}
     return {"ok": True, "fallback": "official", "date": end, "latest": row, "quarters": [row],
-            "source": ("證交所" if r["_market"] == "L" else "櫃買中心") + " OpenAPI 資產負債表", **st, "error": None}
+            "source": ("證交所" if r["_market"] == "L" else "櫃買中心") + " OpenAPI 資產負債表", **_row_st(r, st), "error": None}
 
 
 # ───────── 月營收（最新一月）─────────
@@ -231,6 +260,13 @@ def revenue(code: str) -> Optional[Dict]:
 _TPEX_3I = "https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading"
 
 
+def _lots_half_up(shares: float) -> int:
+    """股→張：半張往遠離 0 進位（與上市 T86 存檔、FinMind 法人同一規則；Python round 是銀行家捨入，+500 股會變 0 張）。"""
+    import math
+    x = shares / 1000
+    return int(math.copysign(math.floor(abs(x) + 0.5), x))
+
+
 def _tpex_inst_map() -> Dict[str, Dict]:
     out = {}
     for r in _get_list(_TPEX_3I):
@@ -248,9 +284,9 @@ def _tpex_inst_map() -> Dict[str, Dict]:
             continue
         # 外資口徑與上市 T86 存檔一致：外陸資（不含外資自營商）；外資自營商另列，不併入（Codex 最終審查）
         out[c] = {"date": f"{int(d[:3]) + 1911}-{d[3:5]}-{d[5:]}",
-                  "foreign": int(round(f1 / 1000)), "trust": int(round(tr / 1000)),
-                  "dealer": int(round(dl / 1000)), "total": int(round(tot / 1000)),
-                  "foreign_dealer": int(round(f2 / 1000)) if f2 is not None else None}
+                  "foreign": _lots_half_up(f1), "trust": _lots_half_up(tr),
+                  "dealer": _lots_half_up(dl), "total": _lots_half_up(tot),
+                  "foreign_dealer": _lots_half_up(f2) if f2 is not None else None}
     return out
 
 

@@ -35,7 +35,7 @@ def _html():
 
 def test_quarter_table_flags_tiny_base():
     h = _html()                     # 12/06：超過 +400% 照實顯示數值，旁加小字「基期低」（不再只寫「基期過低」）
-    assert "基期低" in h and "(+v>400?v5LowB:'')" in h
+    assert "增幅逾 400%" in h and "(+v>400?v5LowB:'')" in h    # 12/06 Codex：高成長不一定是低基期，改寫事實
 
 
 def test_radar_missing_axis_is_dash_not_zero():

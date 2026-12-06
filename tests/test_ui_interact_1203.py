@@ -170,7 +170,7 @@ def test_watchlist_change_uses_official_amount(monkeypatch):
 def test_same_metric_same_value_on_screen():
     """同一畫面同一指標同一個值：個股頁本益比／淨值比以官方值為準；市場環境的 VIX 標出是哪一天的美股收盤。"""
     assert "const peNow=val.pe!=null?val.pe:pv.cur" in HTML and "${v5F(peNow,1)}" in HTML
-    assert "v5F(val.pb??(fm.valuation.pbr||{}).cur,2)" in HTML
+    assert "v5U(val.pb??(fm.valuation.pbr||{}).cur,2,'倍')" in HTML
     assert "VIX 波動率（美股 ${" in HTML
 
 
