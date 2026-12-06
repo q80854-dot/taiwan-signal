@@ -79,7 +79,7 @@ def check_data():
 
 
 def check_fundamentals():
-    from fundamentals import fetch_monthly_revenue_map, fetch_valuation_map, material_news_fetch_ok, fetch_material_news_risk_map
+    from fundamentals import fetch_monthly_revenue_map, fetch_valuation_map_status, material_news_fetch_ok, fetch_material_news_risk_map
     out = []
     rv = fetch_monthly_revenue_map()
     per = {}
@@ -92,8 +92,13 @@ def check_fundamentals():
         out.append(_c("月營收", "fail", "0 檔：上市與上櫃月營收來源全部取得失敗，基本面硬過濾（年增率 ≤ −30% 擋單）目前對所有訊號失效"))
     else:
         out.append(_c("月營收", "ok" if len(rv) > 1500 else "warn", f"{len(rv)} 檔；主要期別 {top[0]}（{top[1]} 檔）"))
-    val = fetch_valuation_map()
-    out.append(_c("本益比／淨值比／殖利率", "ok" if len(val) > 1500 else "warn", f"{len(val)} 檔"))
+    # UI5 第 5、6 輪審查：來源持續抓壞時沿用舊值，掃描端看不到，健檢要提醒站主。
+    # 估值表與失敗市場一次取得（同一個快取項目），空表時也照列失敗的市場。
+    val, vfail = fetch_valuation_map_status()
+    if vfail:
+        out.append(_c("本益比／淨值比／殖利率", "warn", f"{len(val)} 檔；{'、'.join(vfail)}這次抓不到有效本益比，沿用較早的資料或缺漏，約 2 分鐘後重試"))
+    else:
+        out.append(_c("本益比／淨值比／殖利率", "ok" if len(val) > 1500 else "warn", f"{len(val)} 檔"))
     # ★ 2026-11-11 LIVE14 補漏：重大訊息來源取得失敗＝檢查無法完成（外部來源暫時無法連線），
     # 屬 unknown（升 warn、不觸發 fail 的 Telegram 紅色告警），不是系統異常 fail。先前此處用 "fail"
     # 被 LIVE14 的 warn→unknown 批次替換漏掉，導致來源短暫失敗就發「系統健檢異常」告警。

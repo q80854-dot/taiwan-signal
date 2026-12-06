@@ -149,3 +149,16 @@ def _no_finmind_usage_refresh(monkeypatch):
     except Exception:
         pass
     yield
+
+
+@pytest.fixture(autouse=True)
+def _clear_typhoon_removed_dates():
+    """12/06 fetch5：「官方行情確認有成交」的日子刻意換日不清（_typhoon_past["removed"]），
+    測試之間要清掉，避免前一個測試的日期影響下一個。"""
+    m = sys.modules.get("data_fetcher")
+    if m is not None and hasattr(m, "_typhoon_past"):
+        m._typhoon_past.pop("removed", None)
+    yield
+    m = sys.modules.get("data_fetcher")
+    if m is not None and hasattr(m, "_typhoon_past"):
+        m._typhoon_past.pop("removed", None)

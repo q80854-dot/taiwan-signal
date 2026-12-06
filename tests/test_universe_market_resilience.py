@@ -3,7 +3,17 @@
 標記 stale，不讓一整個市場消失。"""
 import time
 
+import pytest
+
 import stock_universe as su
+
+
+@pytest.fixture(autouse=True)
+def _no_shared_prior(monkeypatch):
+    """12/06：硬碟／資料庫裡別的測試留下的已存清單不拿來比較（fetch5 會沿用較新的已存行情），
+    本檔只用各測試自己放進記憶體的前次清單。"""
+    monkeypatch.setattr(su, "_read_raw_from_disk", lambda: None)
+    monkeypatch.setattr(su, "_load_raw_from_db", lambda: None)
 
 
 def _otc_row():

@@ -91,6 +91,7 @@ def test_material_news_fetch_fail_is_unknown_not_fail(monkeypatch):
     import fundamentals
     monkeypatch.setattr(fundamentals, "fetch_monthly_revenue_map", lambda: {str(i): {"period": "2026-10"} for i in range(1600)})
     monkeypatch.setattr(fundamentals, "fetch_valuation_map", lambda: {str(i): {} for i in range(1600)})
+    monkeypatch.setattr(fundamentals, "fetch_valuation_map_status", lambda: ({str(i): {} for i in range(1600)}, []))
     monkeypatch.setattr(fundamentals, "material_news_fetch_ok", lambda: False)   # 來源取得失敗
     monkeypatch.setattr(fundamentals, "fetch_material_news_risk_map", lambda: {})
     items = health.check_fundamentals()

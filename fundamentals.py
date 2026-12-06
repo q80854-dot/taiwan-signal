@@ -753,6 +753,23 @@ def _fz(v) -> Optional[float]:
     return None if x == 0 else x
 
 
+def _val_date(v) -> Optional[str]:
+    """官方 OpenAPI 的資料日（民國 1151204 或西元 20261204）→ 2026-12-04；欄位沒有或格式不對回 None（不猜）。
+    12/06 UI5：只給畫面標示估值資料日用，不參與任何計算。"""
+    t = str(v or "").strip().replace("/", "").replace("-", "")
+    if not t.isdigit():
+        return None
+    if len(t) == 7:
+        t = str(int(t[:3]) + 1911) + t[3:]
+    if len(t) != 8:
+        return None
+    try:
+        _dt.strptime(t, "%Y%m%d")
+    except ValueError:
+        return None
+    return f"{t[:4]}-{t[4:6]}-{t[6:]}"
+
+
 def _twse_web_days(n: int = 2) -> List[str]:
     """要向證交所網站查的日期：今天，再往前 n-1 個平日（YYYYMMDD，台北時間）。"""
     d = _taipei_now()
@@ -804,7 +821,8 @@ def _fetch_twse_valuation_web() -> Dict[str, Dict]:
             continue
         code = str(row[0]).strip()
         if code:
-            result[code] = {"pe": _fz(row[5]), "yield_pct": _fz(row[3]), "pb": _fz(row[6]), "source": "twse_web"}
+            result[code] = {"pe": _fz(row[5]), "yield_pct": _fz(row[3]), "pb": _fz(row[6]), "source": "twse_web",
+                            "date": f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}"}   # 12/06 UI5：資料日（畫面標示用，不影響評分）
     logger.info(f"估值面（上市，網站版 {ymd}）：{len(result)} 檔")
     return result
 
@@ -827,6 +845,7 @@ def _fetch_twse_valuation() -> Dict[str, Dict]:
                 "yield_pct": _f(row.get("DividendYield")),
                 "pb": _f(row.get("PBratio")),
                 "source": "twse_openapi",
+                "date": _val_date(row.get("Date")),
             }
         logger.info(f"估值面（上市）：{len(result)} 檔")
         return result
@@ -853,6 +872,7 @@ def _fetch_tpex_valuation() -> Dict[str, Dict]:
                 "yield_pct": _f(row.get("YieldRatio")),
                 "pb": _f(row.get("PriceBookRatio")),
                 "source": "tpex_openapi",
+                "date": _val_date(row.get("Date")),
             }
         logger.info(f"估值面（上櫃）：{len(result)} 檔")
         return result
@@ -866,27 +886,68 @@ def fetch_valuation_map() -> Dict[str, Dict]:
     只影響該來源涵蓋的個股（優雅降級，跟 fetch_monthly_revenue_map() 同一個
     設計原則），快取沿用本檔案模組層級的 _cache（12小時，估值資料一天更新
     一次已經足夠即時）。"""
-    if c := _cache_get("valuation_map"):
-        return c
+    return _valuation_entry()["data"]
+
+
+def fetch_valuation_map_status():
+    """12/06：(估值表, 這份表抓取時失敗的市場清單)。兩者出自同一個快取項目，並行刷新時不會錯配。"""
+    e = _valuation_entry()
+    return e["data"], list(e.get("failed") or [])
+
+
+def valuation_value_ok(field, x, yield_cap=None) -> bool:
+    """估值欄位是否為有效值（取數層與雷達共用同一套判斷，UI5 第 4 輪審查）：
+    非數字、NaN、無限大都不算；本益比、淨值比要 > 0（0 或負＝無資料）；殖利率要 >= 0（0＝未配息）。
+    yield_cap：給了就把超過上限的殖利率（待核對的異常值）也當成不能用。"""
+    if isinstance(x, bool):
+        return False
+    try:
+        x = float(x) if x not in (None, "", "-") else None
+    except Exception:
+        return False
+    if x is None or not math.isfinite(x):
+        return False
+    if field == "yield_pct":
+        return x >= 0 and (yield_cap is None or x <= yield_cap)
+    return x > 0
+
+
+def _valuation_has_values(rows) -> bool:
+    """這批估值可以用：至少一檔有有效的本益比（判斷見 valuation_value_ok）。
+    只有淨值比、或本益比整欄空，都算這批抓壞了——掃描計分會把本益比空當成近四季虧損，
+    不能讓整個市場因為一次抓壞而被當成虧損（UI5 第 4 輪 Claude 複審）。
+    殖利率整欄空不在這裡判失敗（避免單一欄位格式變動就讓整個市場停用估值），由雷達逐欄位標示缺漏。"""
+    return any(valuation_value_ok("pe", (v or {}).get("pe")) for v in (rows or {}).values())
+
+
+def _valuation_entry() -> Dict:
+    ttl = _TTL_OVERRIDE.get("valuation_map", _CACHE_TTL_SEC)
+    e = _cache.get("valuation_map")
+    if e and time.time() - e["ts"] < ttl and e.get("data"):
+        return e
     # ★ 2026-12-03 DATA-1203-SCANFRESH (b)（使用者核准）：上市先用網站版當天資料，沒有才用 OpenAPI；
     # 快取 1 小時。單一市場失敗時，那個市場沿用上次的值（本益比一天內變動小），2 分鐘後重試，不再把缺一邊的表快取 12 小時。
-    old = (_cache.get("valuation_map") or {}).get("data") or {}
-    tw = _fetch_twse_valuation_web() or _fetch_twse_valuation()
+    old = (e or {}).get("data") or {}
+    tw = _fetch_twse_valuation_web()
+    if not _valuation_has_values(tw):      # 網站版本益比整欄沒有有效值（例如只有代號與日期）也改用 OpenAPI（UI5 第 3、4 輪審查）
+        tw = _fetch_twse_valuation()
     tp = _fetch_tpex_valuation()
     merged, failed = {}, []
     for rows, srcs, name in ((tw, ("twse_web", "twse_openapi"), "上市"), (tp, ("tpex_openapi",), "上櫃")):
-        if rows:
+        if _valuation_has_values(rows):     # 本益比整欄空＝這個市場失敗：沿用上次的值、2 分鐘後重試，不快取 1 小時
             merged.update(rows)
         else:
             failed.append(name)
             merged.update({k: v for k, v in old.items() if v.get("source") in srcs})
     if not merged:
-        return {}
-    out = _cache_set("valuation_map", merged)
+        return {"data": {}, "failed": failed}
+    ts = time.time()
     if failed:
-        _cache["valuation_map"]["ts"] = time.time() - _TTL_OVERRIDE["valuation_map"] + _PARTIAL_RETRY_SEC
+        ts = ts - _TTL_OVERRIDE["valuation_map"] + _PARTIAL_RETRY_SEC
         logger.warning(f"估值：{'、'.join(failed)} 本次抓取失敗，沿用上次的值（2 分鐘後重試）")
-    return out
+    ent = {"data": merged, "ts": ts, "failed": failed}     # 資料與失敗市場一次寫入同一個項目
+    _cache["valuation_map"] = ent
+    return ent
 
 
 # ════════════════════════════════════════════════
