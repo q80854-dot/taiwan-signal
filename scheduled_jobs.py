@@ -1156,6 +1156,7 @@ def job_addon_boot_catchup():
 _FINAL_RECHECK_MIN = 5
 _FINAL_RECHECK_MAX = 6
 _FINAL_WINDOW_END = (9, 30)
+_NOTICE_POST_RETRIES = 2      # 時窗後只重送通知的額外次數（每次間隔＝傳送認領到期＋30 秒；第 11 輪 MEDIUM）
 _FINAL_RECHECK_REASONS = ("busy", "lease_error", "lease_lost", "resume_read_error", "state_read_error", "state_write_error",
                           "cands_read_error", "consensus_calc_error", "session_error", "notice_pending")
 
@@ -1200,10 +1201,18 @@ def job_consensus_fallback(recheck: int = 0):
                 # 定案已完成：時窗過後仍重送一次待通知（只送通知，不再碰定案；P0 租約 Codex 第 6 輪 MEDIUM）
                 try:
                     if scanner._flush_pending_notices(_tg):
-                        _alert_once(f"consensus_notice_pending:{_tg}",
-                                    "⚠️ 08:20 定案已完成，但有幾則「訊號未送達」通知一直送不出去；"
-                                    "請到網站「站主 → 投遞紀錄」確認各檔送達狀態", "warning",
-                                    ttl_sec=12 * 3600, private=True, release_on_fail=True)
+                        if recheck < _FINAL_RECHECK_MAX + _NOTICE_POST_RETRIES:
+                            # 還有待通知（多半是另一台正持有傳送認領、或傳送期限擋下）：等認領到期後只重送通知，
+                            # 最多再 _NOTICE_POST_RETRIES 次；不碰定案（P0 租約 Codex 第 11 輪 MEDIUM：最後一次複查後無人接手）
+                            _nx = datetime.now(TZ_TAIPEI) + timedelta(seconds=int(getattr(scanner, "NOTICE_TX_SEC", 240)) + 30)
+                            logger.warning(f"job_consensus_fallback: {_tg} 仍有待通知，{_nx:%H:%M:%S} 再重送一次（第 {recheck + 1} 次）")
+                            scheduler.add_job(job_consensus_fallback, "date", args=[recheck + 1], run_date=_nx,
+                                              id="consensus_fallback_recheck", replace_existing=True)
+                        else:
+                            _alert_once(f"consensus_notice_pending:{_tg}",
+                                        "⚠️ 08:20 定案已完成，但有幾則「訊號未送達」通知一直送不出去；"
+                                        "請到網站「站主 → 投遞紀錄」確認各檔送達狀態", "warning",
+                                        ttl_sec=12 * 3600, private=True, release_on_fail=True)
                 except Exception as e:
                     logger.warning(f"job_consensus_fallback: 時窗後重送待通知失敗: {e}")
                 return
@@ -1228,8 +1237,10 @@ def job_consensus_fallback(recheck: int = 0):
         now = datetime.now(TZ_TAIPEI)
         nxt = now + timedelta(minutes=_FINAL_RECHECK_MIN)
         # 只剩通知沒送出（定案已完成）：最後一次複查可排在時窗截止之後，交給上面「時窗後重送一次待通知」處理，
-        # 讓 09:25 前後被認領又中斷的通知在認領到期後仍有人補送（P0 租約 Codex 第 10 輪 M3）
-        if n < _FINAL_RECHECK_MAX and (nxt <= _final_window_end_dt(now) or r.get("reason") == "notice_pending"):
+        # 讓 09:25 前後被認領又中斷的通知在認領到期後仍有人補送（P0 租約 Codex 第 10 輪 M3）；
+        # 次數用完時只剩通知的情況再多給 _NOTICE_POST_RETRIES 次（第 11 輪 MEDIUM），之後由時窗後分支處理
+        _np = r.get("reason") == "notice_pending"
+        if (n < _FINAL_RECHECK_MAX and (nxt <= _final_window_end_dt(now) or _np)) or (_np and n < _FINAL_RECHECK_MAX + _NOTICE_POST_RETRIES):
             store.set_meta(f"consensus_recheck:{target}", {"n": n + 1, "reason": r.get("reason") or r.get("final_state"),
                                                           "at": now.isoformat(timespec="seconds")})
             logger.warning(f"job_consensus_fallback: {target} 定案未完成（{r.get('reason') or r.get('final_state')}），"

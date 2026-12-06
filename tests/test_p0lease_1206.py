@@ -1464,7 +1464,8 @@ def test_r6_fallback_round_done_then_new_notice_pending_keeps_rechecking(monkeyp
 def test_r6_notice_pending_exhausted_reports_notice_only(monkeypatch):
     tgt, jobs, al = _job_env(monkeypatch, {"ok": False, "reason": "notice_pending"})
     store.set_meta(f"consensus_done:{tgt}", {"at": "x"})
-    sj.job_consensus_fallback(recheck=sj._FINAL_RECHECK_MAX)
+    # 第 11 輪：只剩通知時次數用完後還有 _NOTICE_POST_RETRIES 次補送，全部用完才告警
+    sj.job_consensus_fallback(recheck=sj._FINAL_RECHECK_MAX + sj._NOTICE_POST_RETRIES)
     assert not jobs and len(al) == 1 and "定案已完成" in al[0][1] and "仍未完成" not in al[0][1]
     store.delete_meta(f"consensus_done:{tgt}")
 
@@ -1476,7 +1477,7 @@ def test_r6_late_recheck_after_done_still_flushes_notices(monkeypatch):
     store.set_meta(f"consensus_done:{tgt}", {"at": "x"})
     called = []
     monkeypatch.setattr(scanner, "_flush_pending_notices", lambda sess: called.append(sess) or True)
-    sj.job_consensus_fallback(recheck=2)
+    sj.job_consensus_fallback(recheck=sj._FINAL_RECHECK_MAX + sj._NOTICE_POST_RETRIES)   # 補送次數用完（第 11 輪）
     assert called == [tgt] and len(al) == 1 and "定案已完成" in al[0][1]
     store.delete_meta(f"consensus_done:{tgt}")
 
@@ -2331,3 +2332,216 @@ def test_r10_mail_quota_not_spent_when_not_sent(monkeypatch):
     state.update(held=True, lose=False)
     assert telegram_bot._email_alert("s", "b-r10", guard=lambda: state["held"]) is True
     assert len(sent) == 1 and meta[f"alert_mail_count:{day}"] == "20"
+
+
+def _r11_clock(monkeypatch, h, m, s=0):
+    class _D(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 7, h, m, s, tzinfo=tz)
+    monkeypatch.setattr(sj, "datetime", _D)
+
+
+def test_r11_post_window_pending_notice_retries_after_claim_ttl(monkeypatch):
+    """時窗後仍有待通知（另一台持有認領或期限擋下）：等認領到期後只重送通知，最多 _NOTICE_POST_RETRIES 次，用完才告警（第 11 輪 MEDIUM）。"""
+    import data_fetcher
+    from scanner import scanner as eng
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda *a, **k: {"session": "open"})
+    monkeypatch.setattr(eng, "target_session", lambda now=None: "2026-12-07")
+    monkeypatch.setattr(store, "read_meta", lambda k: ("ok", {"at": "x"}))
+    pend = {"v": True}
+    flushed = []
+    monkeypatch.setattr(eng, "_flush_pending_notices", lambda t: flushed.append(t) or pend["v"])
+    ran = []
+    monkeypatch.setattr(eng, "run_consensus_fallback", lambda: ran.append(1) or {})
+    jobs, alerted = [], []
+    monkeypatch.setattr(sj.scheduler, "add_job", lambda *a, **k: jobs.append((k.get("args"), k.get("run_date"))))
+    monkeypatch.setattr(sj, "_alert_once", lambda key, *a, **k: alerted.append(key) or True)
+    _r11_clock(monkeypatch, 9, 30, 1)
+    sj.job_consensus_fallback(recheck=sj._FINAL_RECHECK_MAX)
+    assert alerted == [] and len(jobs) == 1 and ran == []          # 不碰定案、不告警，排一次補送
+    args, when = jobs[0]
+    assert args == [sj._FINAL_RECHECK_MAX + 1]
+    assert (when - datetime(2026, 12, 7, 9, 30, 1, tzinfo=sj.TZ_TAIPEI)).total_seconds() == eng.NOTICE_TX_SEC + 30
+    jobs.clear()
+    sj.job_consensus_fallback(recheck=sj._FINAL_RECHECK_MAX + sj._NOTICE_POST_RETRIES)
+    assert jobs == [] and alerted == ["consensus_notice_pending:2026-12-07"]   # 次數用完：告警、不再排
+    alerted.clear()
+    pend["v"] = False
+    sj.job_consensus_fallback(recheck=sj._FINAL_RECHECK_MAX + 1)
+    assert jobs == [] and alerted == []                            # 已送完：安靜結束
+
+
+def test_r11_in_window_last_recheck_notice_pending_still_scheduled(monkeypatch):
+    """時窗內次數已用完但只剩通知：仍排補送（不直接告警）；超過額外次數才告警。定案未完成的原因不受影響。"""
+    import data_fetcher
+    from scanner import scanner as eng
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda *a, **k: {"session": "pre"})
+    monkeypatch.setattr(eng, "run_consensus_fallback", lambda: {"ok": False, "reason": "notice_pending"})
+    monkeypatch.setattr(eng, "target_session", lambda now=None: "2026-12-07")
+    monkeypatch.setattr(store, "set_meta", lambda k, v: True)
+    monkeypatch.setattr(store, "get_meta", lambda k, d=None: None)
+    jobs, alerted = [], []
+    monkeypatch.setattr(sj.scheduler, "add_job", lambda *a, **k: jobs.append(k.get("args")))
+    monkeypatch.setattr(sj, "_alert_once", lambda key, *a, **k: alerted.append(key) or True)
+    _r11_clock(monkeypatch, 9, 25, 0)
+    sj.job_consensus_fallback(recheck=sj._FINAL_RECHECK_MAX)
+    assert jobs == [[sj._FINAL_RECHECK_MAX + 1]] and alerted == []
+    jobs.clear()
+    sj.job_consensus_fallback(recheck=sj._FINAL_RECHECK_MAX + sj._NOTICE_POST_RETRIES)
+    assert jobs == [] and alerted == ["consensus_notice_pending:2026-12-07"]
+    alerted.clear()
+    monkeypatch.setattr(eng, "run_consensus_fallback", lambda: {"ok": False, "reason": "busy"})
+    sj.job_consensus_fallback(recheck=sj._FINAL_RECHECK_MAX)
+    assert jobs == [] and alerted == ["consensus_fallback_busy:2026-12-07"]   # 定案沒完成：次數用完照舊告警
+
+
+def test_r11_smtp_quit_failure_after_accept_counts_as_sent(monkeypatch):
+    """伺服器已接受信件、QUIT 才出錯：算寄出（回 True、計入額度、不釋放去重），避免重送已收到的信（第 11 輪 LOW）。"""
+    import smtplib
+    import telegram_bot
+    monkeypatch.setenv("BACKUP_SMTP_USER", "u")
+    monkeypatch.setenv("BACKUP_SMTP_PASS", "p")
+    meta = {}
+    day = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+    meta[f"alert_mail_count:{day}"] = "3"
+    released = []
+    monkeypatch.setattr(store, "claim_notice", lambda k, ttl=600: True)
+    monkeypatch.setattr(store, "release_notice", lambda k: released.append(k))
+    monkeypatch.setattr(store, "get_meta", lambda k, d=None: meta.get(k, d))
+    monkeypatch.setattr(store, "set_meta", lambda k, v: meta.__setitem__(k, v) or True)
+    fail = {"send": False}
+
+    class _S:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            raise smtplib.SMTPResponseException(500, b"quit failed")
+
+        def login(self, u, p):
+            pass
+
+        def send_message(self, m):
+            if fail["send"]:
+                raise smtplib.SMTPDataError(554, b"rejected")
+    monkeypatch.setattr(smtplib, "SMTP_SSL", _S)
+    assert telegram_bot._email_alert("s", "b-r11") is True
+    assert meta[f"alert_mail_count:{day}"] == "4" and released == []
+    fail["send"] = True                        # 提交本身失敗：不算寄出、不計額度
+    assert not telegram_bot._email_alert("s", "b-r11b")
+    assert meta[f"alert_mail_count:{day}"] == "4"
+
+
+def test_r11_pin_restore_failure_still_releases_lease_and_lock(monkeypatch):
+    """還原固定進場日出錯：照樣釋放分散式執行權，最後也釋放掃描鎖（第 10 輪 LOW，第 11 輪補測）。"""
+    eng = TWScanEngine()
+    _scan_env(monkeypatch, eng, lambda: {"ok": 1})
+    released = []
+
+    class _L:
+        def __init__(self, key):
+            self.acquire_error = False
+            self.lost = False
+
+        def acquire(self):
+            return True
+
+        def release(self):
+            released.append(1)
+    monkeypatch.setattr(scanner_mod, "_RunLease", _L)
+    monkeypatch.setattr(eng, "target_session", lambda now=None: "2026-12-07")
+    orig = eng._pin_target
+    calls = []
+
+    def _pin(v):
+        calls.append(v)
+        if len(calls) == 2:                     # 第二次＝finally 裡的還原
+            raise RuntimeError("restore")
+        return orig(v)
+    monkeypatch.setattr(eng, "_pin_target", _pin)
+    with pytest.raises(RuntimeError):
+        eng.run_daily_scan(mode="premarket", manual=True)
+    assert released == [1]
+    assert eng._scan_lock.acquire(blocking=False)
+    eng._scan_lock.release()
+
+
+def test_r11_mail_cap_releases_key_and_never_sends(monkeypatch):
+    """達每日上限：釋放 mail: 去重鍵、不寄；釋放本身出錯也不可落到「仍嘗試寄出」（第 11 輪 Claude 複審）。"""
+    import smtplib
+    import telegram_bot
+    monkeypatch.setenv("BACKUP_SMTP_USER", "u")
+    monkeypatch.setenv("BACKUP_SMTP_PASS", "p")
+    day = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+    meta = {f"alert_mail_count:{day}": str(telegram_bot._MAIL_DAILY_CAP)}
+    released, sent = [], []
+    rel = {"boom": False}
+
+    def _release(k):
+        if rel["boom"]:
+            raise RuntimeError("db")
+        released.append(k)
+    monkeypatch.setattr(store, "claim_notice", lambda k, ttl=600: True)
+    monkeypatch.setattr(store, "release_notice", _release)
+    monkeypatch.setattr(store, "get_meta", lambda k, d=None: meta.get(k, d))
+    monkeypatch.setattr(store, "set_meta", lambda k, v: meta.__setitem__(k, v) or True)
+
+    class _S:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def login(self, u, p):
+            pass
+
+        def send_message(self, m):
+            sent.append(m)
+    monkeypatch.setattr(smtplib, "SMTP_SSL", _S)
+    assert telegram_bot._email_alert("s", "b-cap") is False
+    assert len(released) == 1 and released[0].startswith("mail:") and sent == []
+    rel["boom"] = True
+    assert telegram_bot._email_alert("s", "b-cap2") is False
+    assert sent == [] and meta[f"alert_mail_count:{day}"] == str(telegram_bot._MAIL_DAILY_CAP)
+
+
+def test_r11_mail_count_failure_does_not_change_result(monkeypatch):
+    """寄出後計數寫入失敗：仍回 True（信已寄出），不可誤判為失敗而重送（第 11 輪補測）。"""
+    import smtplib
+    import telegram_bot
+    monkeypatch.setenv("BACKUP_SMTP_USER", "u")
+    monkeypatch.setenv("BACKUP_SMTP_PASS", "p")
+    monkeypatch.setattr(store, "claim_notice", lambda k, ttl=600: True)
+    monkeypatch.setattr(store, "release_notice", lambda k: None)
+    monkeypatch.setattr(store, "get_meta", lambda k, d=None: d)
+
+    def _boom(k, v):
+        raise RuntimeError("db")
+    monkeypatch.setattr(store, "set_meta", _boom)
+    sent = []
+
+    class _S:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def login(self, u, p):
+            pass
+
+        def send_message(self, m):
+            sent.append(m)
+    monkeypatch.setattr(smtplib, "SMTP_SSL", _S)
+    assert telegram_bot._email_alert("s", "b-cnt") is True and len(sent) == 1

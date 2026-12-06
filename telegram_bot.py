@@ -925,7 +925,10 @@ def _email_alert(subject: str, body: str, guard=None) -> bool:
         n = int(store.get_meta(f"alert_mail_count:{day}", "0") or 0)
         if n >= _MAIL_DAILY_CAP:
             logger.warning("_email_alert: 今日告警信已達上限，不再寄出")
-            store.release_notice(_mail_key)
+            try:
+                store.release_notice(_mail_key)
+            except Exception:
+                pass             # 釋放失敗也不可落到外層「仍嘗試寄出」（第 11 輪 Claude 複審 LOW）
             return False
     except Exception as e:
         logger.warning(f"_email_alert 去重／計數失敗（仍嘗試寄出）: {e}")
@@ -940,7 +943,7 @@ def _email_alert(subject: str, body: str, guard=None) -> bool:
     if not _guard_ok(guard):     # 去重、計數等資料庫步驟可能耗時：實際寄出前再查一次執行權（P0 租約 Codex 第 8 輪 HIGH-1）
         _unclaim()
         return False
-    submitted = False
+    submitted = sent = False
     try:
         import smtplib
         from email.message import EmailMessage
@@ -957,20 +960,23 @@ def _email_alert(subject: str, body: str, guard=None) -> bool:
                 return False
             submitted = True
             s_.send_message(msg)
-        try:                         # 真的寄出才計入每日上限（第 10 輪 M4：登入中失權沒寄出，不可佔掉接手者的額度）
-            from state_store import store as _s2
-            from datetime import datetime as _dt, timezone as _tz, timedelta as _td
-            _day = _dt.now(_tz(_td(hours=8))).strftime("%Y-%m-%d")
-            _s2.set_meta(f"alert_mail_count:{_day}", str(int(_s2.get_meta(f"alert_mail_count:{_day}", "0") or 0) + 1))
-        except Exception as e:
-            logger.warning(f"_email_alert 計數失敗: {e}")
-        return True
+            sent = True              # 伺服器已接受：之後 QUIT 出錯也算寄出（第 11 輪 LOW）
     except Exception as e:
         if not submitted:
             _unclaim()
         import re as _re
         logger.warning(f"_email_alert: {type(e).__name__}: "
                        + _re.sub(r"\S+@\S+", "<信箱>", str(e)[:120]))   # 2026-12-04：收件被拒的錯誤會夾帶信箱，不寫進日誌
+        if not sent:
+            return False
+    try:                             # 真的寄出才計入每日上限（第 10 輪 M4：登入中失權沒寄出，不可佔掉接手者的額度）
+        from state_store import store as _s2
+        from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+        _day = _dt.now(_tz(_td(hours=8))).strftime("%Y-%m-%d")
+        _s2.set_meta(f"alert_mail_count:{_day}", str(int(_s2.get_meta(f"alert_mail_count:{_day}", "0") or 0) + 1))
+    except Exception as e:
+        logger.warning(f"_email_alert 計數失敗: {e}")
+    return True
 
 
 def _guard_ok(guard) -> bool:
