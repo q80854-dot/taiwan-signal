@@ -2726,7 +2726,10 @@ def _load_typhoon_past():
         ds = set(v1)
         # 盤前依停班公告的暫定判定（source=dgpa）不算確認過的休市日，不放進歷史集合
         if isinstance(last, dict) and last.get("reason") == "typhoon" and last.get("date") and last.get("source") != "dgpa":
-            ds.add(last["date"])
+            if _typhoon_date_ok(last["date"]):
+                ds.add(last["date"])
+            else:   # 12/06 Codex 第 7 輪：格式不對的日期不併入歷史，避免寫回後讓下次載入整份被拒
+                logger.warning(f"_load_typhoon_past: typhoon_closure 日期格式異常，不併入歷史：{last.get('date')!r}")
         # 12/06 Codex 第 5、6 輪：歷史清單沒有、但記憶體或 typhoon_closure 有的休市日，載入後補寫回歷史清單
         # （避免下一次休市覆寫 typhoon_closure 後漏記）。補寫失敗不影響載入結果（ok 仍為 True），60 秒後再試。
         pending = (_typhoon_past["dates"] | ds) - set(v1)
@@ -2746,6 +2749,16 @@ def _load_typhoon_past():
             pass
         logger.warning(f"_load_typhoon_past: 颱風休市歷史讀取失敗（60 秒後再試）：{e}")
 
+def _typhoon_date_ok(x) -> bool:
+    if not isinstance(x, str) or len(x) != 10:
+        return False
+    try:
+        datetime.strptime(x, "%Y-%m-%d")
+        return True
+    except ValueError:
+        return False
+
+
 def _typhoon_writeback(force: bool = False):
     """把記憶體裡的颱風休市歷史寫回 typhoon_closure_dates（只在歷史已成功載入、且有待補寫時）。
     失敗（例外或 set_meta 回 False）不影響判定，60 秒後再試。"""
@@ -2755,7 +2768,8 @@ def _typhoon_writeback(force: bool = False):
         return
     try:
         from state_store import store
-        ok = store.set_meta("typhoon_closure_dates", sorted(_typhoon_past["dates"])[-_TYPHOON_PAST_KEEP:])
+        ok = store.set_meta("typhoon_closure_dates",
+                            sorted(d for d in _typhoon_past["dates"] if _typhoon_date_ok(d))[-_TYPHOON_PAST_KEEP:])
     except Exception as e:
         logger.warning(f"記錄颱風休市歷史失敗（不影響判定，60 秒後再試）: {e}")
         ok = False
@@ -2778,7 +2792,10 @@ def _remember_typhoon_closure(date_str):
 
 def _reset_typhoon_state():
     _typhoon_state.update({"date": None, "reason": None, "resolved": False, "last_probe": 0.0})
-    _typhoon_past.update({"loaded": False, "dates": set()})    # 換日時從資料庫重新載入過去的休市日
+    # 換日時從資料庫重新載入過去的休市日。12/06 Codex 第 7 輪：還沒成功寫回資料庫的日子（歷史未載入或待補寫）
+    # 留在記憶體，載入後會併回並補寫，不因換日遺失。
+    keep = set(_typhoon_past["dates"]) if (_typhoon_past.get("pending_wb") or not _typhoon_past.get("loaded")) else set()
+    _typhoon_past.update({"loaded": False, "dates": keep})
 
 def _market_probe_today(now) -> Optional[bool]:
     """問官方即時行情：今天市場有沒有實際成交？以台積電 2330 的 MIS 成交日期為準。
@@ -2950,7 +2967,12 @@ def refresh_typhoon_state(now=None) -> Optional[str]:
     if probed is True:
         _was = _typhoon_state.get("reason")
         _typhoon_state.update({"resolved": True, "reason": None})      # 確定今天有開盤，整天不用再探
+        _load_typhoon_past()
+        _had = date_str in _typhoon_past["dates"]
         _typhoon_past["dates"].discard(date_str)                       # 暫定判定若曾進入記憶體集合，一併清掉
+        if _had and _typhoon_past.get("loaded"):                       # 12/06 Codex 第 8 輪：已寫進歷史清單的也移除
+            _typhoon_past["pending_wb"] = True
+            _typhoon_writeback(force=True)
         if _was:                                                       # 盤前停班公告判定被行情推翻
             try:
                 from state_store import store

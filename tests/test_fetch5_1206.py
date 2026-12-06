@@ -928,3 +928,67 @@ def test_zero_yield_labelled_not_dash():
     assert "0%（未配息）" in _seg("32-research.js")
     built = open(os.path.join(_ROOT, "templates", "dashboard.html"), encoding="utf-8").read()
     assert "const v5Yld=" in built and "v5ErrNote()" in built
+
+
+def test_typhoon_reset_keeps_unwritten_dates(monkeypatch):
+    """Codex 第 7 輪 #1：換日時，還沒寫回資料庫的休市日留在記憶體，資料庫恢復後補寫，不被當成交易日。"""
+    saved = dict(df._typhoon_past)
+    writes = {}
+    try:
+        df._typhoon_past.clear(); df._typhoon_past.update({"loaded": True, "ok": True, "dates": {"2026-12-07"},
+                                                           "pending_wb": True})
+        df._reset_typhoon_state()
+        assert df._typhoon_past["loaded"] is False and "2026-12-07" in df._typhoon_past["dates"]
+        monkeypatch.setattr(store, "read_meta", lambda k: ("ok", ["2026-07-25"]) if k == "typhoon_closure_dates"
+                            else ("missing", None))
+        monkeypatch.setattr(store, "set_meta", lambda k, v: writes.__setitem__(k, v) or True)
+        df._load_typhoon_past()
+        assert writes.get("typhoon_closure_dates") == ["2026-07-25", "2026-12-07"]
+        assert "2026-12-07" in df._typhoon_past["dates"]
+        # 已寫回（沒有待補寫）時，換日照常清空、改從資料庫重新載入
+        df._reset_typhoon_state()
+        assert df._typhoon_past["dates"] == set()
+    finally:
+        df._typhoon_past.clear(); df._typhoon_past.update(saved)
+
+
+def test_typhoon_bad_closure_date_not_merged_into_history(monkeypatch):
+    """Codex 第 7 輪 #2：typhoon_closure 的日期格式不對時不併入歷史、不寫回，下次載入不會整份被拒。"""
+    saved = dict(df._typhoon_past)
+    writes = []
+    monkeypatch.setattr(store, "read_meta", lambda k: ("ok", ["2026-07-25"]) if k == "typhoon_closure_dates"
+                        else ("ok", {"date": "bad-date", "reason": "typhoon"}))
+    monkeypatch.setattr(store, "set_meta", lambda k, v: writes.append(list(v)) or True)
+    try:
+        df._typhoon_past.clear(); df._typhoon_past.update({"loaded": False, "dates": {"also-bad"}})
+        df._load_typhoon_past()
+        assert df._typhoon_past["loaded"] is True and "bad-date" not in df._typhoon_past["dates"]
+        assert all("bad" not in d for w in writes for d in w)
+    finally:
+        df._typhoon_past.clear(); df._typhoon_past.update(saved)
+
+
+def test_mis_override_removes_today_from_persisted_history(monkeypatch):
+    """Codex 第 8 輪 #2：官方行情確認今天有成交時，歷史清單裡的今天也移除並寫回，不被當成休市日。"""
+    from datetime import datetime as _dt
+    import realtime
+    saved_p, saved_s = dict(df._typhoon_past), dict(df._typhoon_state)
+    now = _dt(2026, 12, 7, 11, 30)          # 週一
+    today = now.strftime("%Y-%m-%d")
+    mem = {"typhoon_closure_dates": ["2026-07-25", today],
+           "typhoon_closure": {"date": today, "reason": "typhoon", "source": "dgpa"}}
+    monkeypatch.setattr(store, "read_meta", lambda k: ("ok", mem.get(k)) if k in mem else ("missing", None))
+    monkeypatch.setattr(store, "get_meta", lambda k, d=None: mem.get(k, d))
+    monkeypatch.setattr(store, "set_meta", lambda k, v: mem.__setitem__(k, v) or True)
+    monkeypatch.setattr(df, "_fetch_official_holiday_set", lambda: set())
+    monkeypatch.setattr(df, "_closure_notify", lambda *a, **k: None)
+    monkeypatch.setattr(realtime, "fetch_mis", lambda *a, **k: {"2330": {"code": "2330", "date": today, "price": 1.0}})
+    try:
+        df._typhoon_past.clear(); df._typhoon_past.update({"loaded": False, "dates": set()})
+        df._typhoon_state.update({"date": None, "reason": None, "resolved": False, "last_probe": 0.0})
+        assert df.refresh_typhoon_state(now) is None
+        assert today not in mem["typhoon_closure_dates"] and "2026-07-25" in mem["typhoon_closure_dates"]
+        assert mem["typhoon_closure"]["source"] == "mis_override"
+    finally:
+        df._typhoon_past.clear(); df._typhoon_past.update(saved_p)
+        df._typhoon_state.clear(); df._typhoon_state.update(saved_s)
