@@ -1073,48 +1073,86 @@ def _get_raw_universe_inner(force_refresh=False) -> Dict:
 _RAW_DL_LOCK = threading.Lock()
 
 _KEEP_COMPLETE_RATIO = 0.9    # 已存那份至少九成是已定案的官方行情列，才拿來比較
+_FILL_FIELDS = ("close", "open", "high", "low", "change", "change_pct")
+
+
+def _is_final_row(s: Dict) -> bool:
+    return not (s.get("intraday_base") or s.get("phase_unknown") or s.get("live"))
+
+
+def _fill_same_day(fresh_row: Dict, prior_row: Dict):
+    """同一行情日、同為已定案的兩列：以這次的為主（明確給的值，含 0，一律保留），這次缺的欄位用已存的補。
+    成交量：這次標成未知（volume_unknown）而已存的是已知量時，用已存的量。回傳 (列, 是否有補)。"""
+    out, n = dict(fresh_row), 0
+    for f in _FILL_FIELDS:
+        if out.get(f) is None and prior_row.get(f) is not None:
+            out[f] = prior_row[f]; n += 1
+    if out.get("volume_unknown") and not prior_row.get("volume_unknown") and prior_row.get("volume_lots") is not None:
+        out["volume_lots"] = prior_row["volume_lots"]; out.pop("volume_unknown", None); n += 1
+    return out, bool(n)
 
 
 def _keep_newer_market(fresh: List[Dict], prior_stocks: List[Dict], market: str):
-    """12/06（Codex 抓資料稽核 #2）：某市場這次抓到的行情，和上一份已存的同市場官方行情比較。
+    """12/06（Codex 抓資料稽核 #2）：某市場這次抓到的行情，和上一份已存的同市場官方行情逐檔比較。
     只拿已存那份裡「已定案」的列（不含盤中底表、階段不明、即時覆蓋的列）比較與沿用：
-    ① 已存的行情日期較新 → 用已存的定案列（保留原行情日期）；已存那份沒有定案列的代號才用這次抓到的。
-    ② 同一個行情日 → 以這次抓到的為主，這次缺的代號、或這次缺收盤價的代號，用已存的同日定案列補回。
-    兩邊有任一邊判斷不出行情日期時不比較（不猜），照用這次的。
-    回傳 (要用的列, 原因 newer_date／filled_same_day 或 None)。"""
+    - 每一檔取行情日期較新的那一列（已存的較新就沿用，保留原行情日期）；
+    - 同一個行情日、兩邊都是已定案列：以這次的為主，這次缺的欄位（或缺的代號）用已存的同日列補回。
+    已存那份大半是盤中／階段不明的列時不比較；這次的列判斷不出行情日期時那一檔照用這次的（不猜）。
+    回傳 (要用的列, 原因或 None)：newer_date＝整個市場已存的代表日較新；newer_rows＝個別代號已存的較新；
+    filled_same_day＝同日補缺欄位／缺代號。"""
     if not fresh:
         return fresh, None
     prior_m = [s for s in (prior_stocks or []) if isinstance(s, dict) and s.get("market") == market]
     if not prior_m:
         return fresh, None
-    final = [s for s in prior_m if not (s.get("intraday_base") or s.get("phase_unknown") or s.get("live"))]
+    final = [s for s in prior_m if _is_final_row(s)]
     if len(final) < _KEEP_COMPLETE_RATIO * len(prior_m):
         return fresh, None                      # 已存那份大半是盤中／階段不明的列：不拿來擋新資料
     pd, fd = dominant_quote_date(final), dominant_quote_date(fresh)
     if not pd or not fd:
         return fresh, None
+    pm = {s.get("code"): s for s in final if s.get("quote_date")}
+    out, n_old, n_fill = [], 0, 0
+    seen = set()
+    for s in fresh:
+        c = s.get("code"); seen.add(c)
+        p0 = pm.get(c)
+        q = s.get("quote_date")
+        if p0 is None or not q:
+            out.append(s)
+        elif p0["quote_date"] > q:
+            out.append(dict(p0)); n_old += 1                 # 這一檔已存的較新
+        elif p0["quote_date"] == q and _is_final_row(s):
+            r, filled = _fill_same_day(s, p0)
+            out.append(r); n_fill += int(filled)
+        else:
+            out.append(s)
+    # 這次沒有的代號：已存那列的日期不早於這次的代表日才補回（較舊的不補，避免把已下市或停牌很久的舊列帶回）
+    add = [dict(p) for c, p in pm.items() if c not in seen and p.get("quote_date") >= fd]
+    if not (n_old or n_fill or add):
+        return fresh, None
     _lbl = "上市" if market == "TSE" else "上櫃"
-    if pd > fd:
-        fc = {s.get("code") for s in final}
-        out = [dict(s) for s in final] + [dict(s) for s in fresh if s.get("code") not in fc]
-        logger.warning(f"{_lbl}日行情：本次抓到 {fd}（{len(fresh)} 檔），已存的官方行情 {pd} 較新，"
-                       f"沿用已存定案列 {len(final)} 檔（保留原行情日期）")
-        return out, "newer_date"
-    if pd == fd:
-        same = {s.get("code"): s for s in final if s.get("quote_date") == pd}
-        out, n_fix = [], 0
-        for s in fresh:
-            p0 = same.get(s.get("code"))
-            if s.get("close") is None and s.get("quote_date") == pd and p0 is not None and p0.get("close") is not None:
-                out.append(dict(p0)); n_fix += 1        # 這次這檔缺收盤價：用已存的同日官方列
-            else:
-                out.append(s)
-        have = {s.get("code") for s in fresh}
-        add = [dict(s) for c, s in same.items() if c not in have]
-        if add or n_fix:
-            logger.warning(f"{_lbl}日行情 {fd}：本次缺 {len(add)} 檔、{n_fix} 檔缺收盤價，用已存的同日官方行情補回")
-            return out + add, "filled_same_day"
-    return fresh, None
+    reason = "newer_date" if pd > fd else ("newer_rows" if n_old else "filled_same_day")
+    logger.warning(f"{_lbl}日行情：本次抓到 {fd}（{len(fresh)} 檔），已存官方行情 {pd}；"
+                   f"{n_old} 檔沿用較新的已存列、{n_fill} 檔補缺欄位、補回 {len(add)} 檔（保留原行情日期）")
+    return out + add, reason
+
+
+def _best_prior_by_market(cands: List[Dict]) -> Optional[Dict]:
+    """記憶體／硬碟／資料庫三份已存清單，逐市場挑已定案行情代表日最新的那一份（多實例時別台可能已存了較新的）。"""
+    best = {}
+    for c in cands:
+        rows = c.get("stocks") or []
+        for mk in ("TSE", "OTC"):
+            m_rows = [r for r in rows if isinstance(r, dict) and r.get("market") == mk]
+            if not m_rows:
+                continue
+            d = dominant_quote_date([r for r in m_rows if _is_final_row(r)]) or ""
+            if mk not in best or d > best[mk][0]:
+                best[mk] = (d, m_rows)
+    if not best:
+        return None
+    return {"stocks": [r for mk in ("TSE", "OTC") if mk in best for r in best[mk][1]], "_ib_marked": True}
 
 
 def _download_raw_universe_once() -> Dict:
@@ -1150,9 +1188,10 @@ def _download_raw_universe() -> Dict:
     # 只要有一邊抓到就比（另一邊抓失敗時照下面原本的方式沿用前次清單；Codex 審查 12/06）
     _prior_raw = None
     if tse or tpex:
-        _prior_raw = _raw_mem_cache or _read_raw_from_disk() or _load_raw_from_db()
+        # 記憶體、硬碟、資料庫都看：多實例時這台記憶體裡的可能比別台剛存進資料庫的舊（Codex 第 3 輪）
+        _cands = [_mark_intraday_base(c) for c in (_raw_mem_cache, _read_raw_from_disk(), _load_raw_from_db()) if c]
+        _prior_raw = _best_prior_by_market(_cands)
         if _prior_raw:
-            _prior_raw = _mark_intraday_base(_prior_raw)
             _pst = _prior_raw.get("stocks") or []
             tse, tse_kept = _keep_newer_market(tse, _pst, "TSE")
             tpex, otc_kept = _keep_newer_market(tpex, _pst, "OTC")
@@ -1232,7 +1271,7 @@ def _download_raw_universe() -> Dict:
                "tse_quote_date": tse_quote_date,
                "otc_quote_date": otc_quote_date,
                "tse_stale": tse_stale, "otc_stale": otc_stale,
-               # 沿用已存官方行情的原因（newer_date＝已存較新／filled_same_day＝同日補缺列）；None＝用本次抓到的
+               # 沿用已存官方行情的原因（newer_date＝已存代表日較新／newer_rows＝個別代號已存較新／filled_same_day＝同日補缺）；None＝用本次抓到的
                "tse_kept_prior": tse_kept, "otc_kept_prior": otc_kept,
                "dates_mismatch": bool(tse_quote_date and otc_quote_date and tse_quote_date != otc_quote_date)}
     _write_raw_to_disk(payload)

@@ -1373,7 +1373,8 @@ def _check_holiday_calendar(now=None) -> bool:
         logger.warning(f"_check_holiday_calendar 去重失敗（仍照常發送）：{type(e).__name__}")
     try:
         import telegram_bot
-        ok = bool(telegram_bot.send_alert(msg, "warning"))
+        # 只送站主本人（private），不寫全站可見的系統通知；送達以站主的 Telegram 或備援 Email 為準（Codex 第 3 輪）
+        ok = bool(telegram_bot.send_alert(msg, "warning", web_event=False, private=True))
     except Exception as e:
         logger.warning(f"_check_holiday_calendar 發送失敗：{type(e).__name__}")
         ok = False

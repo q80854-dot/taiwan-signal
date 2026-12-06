@@ -2556,8 +2556,8 @@ def _inst_streak_compute():
                             break
                 rec[tag + "_streak"] = n * sign
                 rec[tag + "_cum"] = cum
-                # 連買一路延續到缺口（資料庫缺的交易日，或該檔缺列的那天）：實際天數可能更長，標未確認
-                rec[tag + "_unconfirmed"] = bool(sign and (hit_unknown or (gap and n == len(chain))))
+                # 連買一路延續到缺口（資料庫缺的交易日、該檔缺列的那天，或可用資料的最舊一天）：實際天數可能更長，標未確認
+                rec[tag + "_unconfirmed"] = bool(sign and (hit_unknown or n == len(chain)))
                 _f5 = seq[:5]                                                   # 不足 5 個連續交易日或有缺值時不湊合計
                 rec[tag + "_5d"] = sum(_f5) if len(chain) >= 5 and all(v is not None for v in _f5) else None
                 rec[tag + "_today"] = v0
@@ -3377,7 +3377,9 @@ def api_screener():
         _meta = get_universe_data_meta()
         if not results:   # 12/06：空結果明確標示原因（產業分類資料暫缺時不說成「沒有這類股票」）
             extra["empty"] = True
-            extra["empty_reason"] = ("sector_data_unavailable" if (_sec and not _meta.get("sector_data_ok"))
+            extra["empty_reason"] = ("no_universe_data" if (_meta.get("fetch_ok") is False and not
+                                                         (_meta.get("tse_quote_date") or _meta.get("otc_quote_date")))
+                                     else "sector_data_unavailable" if (_sec and not _meta.get("sector_data_ok"))
                                      else "no_match")
         return jsonify({"count": len(results), "total_matched": len(results), "items": results[:limit],
                          "data_sources": _meta, **extra})
@@ -3806,7 +3808,11 @@ def api_instrument(ticker: str):
         except Exception as _e:
             out["valuation"] = None; out["valuation_error"] = f"{type(_e).__name__}: {_e}"
         try:
-            out["monthly_revenue"] = fetch_monthly_revenue_map().get(code)
+            _rm = fetch_monthly_revenue_map()
+            out["monthly_revenue"] = _rm.get(code)
+            if not _rm:
+                # 月營收抓取函式在上市、上櫃與公開資訊觀測站都取不到時回空表（不丟例外）：標讀取失敗，不當成「沒有營收」
+                out["monthly_revenue_error"] = "月營收來源本次抓取失敗（上市、上櫃與公開資訊觀測站都取不到）"
         except Exception as _e:
             out["monthly_revenue"] = None; out["monthly_revenue_error"] = f"{type(_e).__name__}: {_e}"
         try:

@@ -58,6 +58,54 @@ def test_keep_newer_market_same_day_fills_missing_codes():
     assert why4 is None
 
 
+def test_keep_newer_market_per_code_newer_row_wins():
+    prior = [dict(r, quote_date="2026-12-04") for r in _rows("TSE", "2026-12-04", 2)] + \
+            [dict(_rows("TSE", "x", 3)[2], quote_date="2026-12-02")]
+    fresh = _rows("TSE", "2026-12-03", 3)
+    out, why = su._keep_newer_market(fresh, prior, "TSE")
+    by = {r["code"]: r["quote_date"] for r in out}
+    assert why == "newer_date" and by == {"1000": "2026-12-04", "1001": "2026-12-04", "1002": "2026-12-03"}
+
+
+def test_keep_newer_market_same_day_fills_missing_fields_keeps_explicit_zero():
+    prior = [dict(r, volume_lots=500, change_pct=1.5) for r in _rows("TSE", "2026-10-16", 2)]
+    fresh = [dict(r, volume_lots=0, volume_unknown=True, change_pct=None) for r in _rows("TSE", "2026-10-16", 1)] + \
+            [dict(_rows("TSE", "2026-10-16", 2)[1], volume_lots=0, change_pct=0.0)]
+    out, why = su._keep_newer_market(fresh, prior, "TSE")
+    a, b = out[0], out[1]
+    assert why == "filled_same_day"
+    assert a["volume_lots"] == 500 and "volume_unknown" not in a and a["change_pct"] == 1.5
+    assert b["volume_lots"] == 0 and b["change_pct"] == 0.0              # 這次明確給的 0 保留
+
+
+def test_best_prior_by_market_prefers_newer_store():
+    mem = {"stocks": _rows("TSE", "2026-12-03", 3) + _rows("OTC", "2026-12-04", 3)}
+    db = {"stocks": _rows("TSE", "2026-12-04", 3) + _rows("OTC", "2026-12-03", 3)}
+    best = su._best_prior_by_market([mem, db])
+    d = {r["market"]: r["quote_date"] for r in best["stocks"]}
+    assert d == {"TSE": "2026-12-04", "OTC": "2026-12-04"}
+
+
+def test_download_uses_newer_db_copy_over_stale_memory(monkeypatch):
+    mem = {"stocks": _rows("TSE", "2026-12-03", 10) + _rows("OTC", "2026-12-03", 10), "sector_map": {},
+           "fetched_at": time.time() - 86400 * 3, "phase_marked": True}
+    db = {"stocks": _rows("TSE", "2026-12-04", 10) + _rows("OTC", "2026-12-04", 10), "sector_map": {},
+          "fetched_at": time.time() - 86400 * 2, "phase_marked": True}
+    monkeypatch.setattr(su, "_raw_mem_cache", mem, raising=False)
+    monkeypatch.setattr(su, "_raw_mem_cache_at", time.time(), raising=False)
+    monkeypatch.setattr(su, "_read_raw_from_disk", lambda: None)
+    monkeypatch.setattr(su, "_load_raw_from_db", lambda: db)
+    monkeypatch.setattr(su, "_fetch_twse_list", lambda: _rows("TSE", "2026-12-03", 10))
+    monkeypatch.setattr(su, "_fetch_tpex_list", lambda: _rows("OTC", "2026-12-03", 10))
+    monkeypatch.setattr(su, "_fetch_sector_info", lambda: {})
+    saved = []
+    monkeypatch.setattr(su, "_save_raw_to_db", lambda payload: saved.append(payload))
+    monkeypatch.setattr(su, "_write_raw_to_disk", lambda payload: None)
+    raw = su._get_raw_universe(force_refresh=True)
+    assert raw["tse_quote_date"] == "2026-12-04" and raw["otc_quote_date"] == "2026-12-04"
+    assert saved and {r["quote_date"] for r in saved[0]["stocks"]} == {"2026-12-04"}
+
+
 def test_keep_newer_market_never_returns_prior_intraday_rows():
     prior = _rows("TSE", "2026-10-16", 9) + [dict(_rows("TSE", "2026-10-17", 10)[9], intraday_base=True)]
     fresh = _rows("TSE", "2026-10-15", 10)
@@ -200,12 +248,12 @@ def inst_env(monkeypatch):
         conn.execute("DELETE FROM inst_daily")
     for k in [k for k in list(df._cache) if str(k).startswith("inst_")]:
         df._cache.pop(k, None)
-    df._inst_fail_until.clear(); df._inst_stale.clear(); df._inst_src.clear(); df._inst_used.clear()
+    df._inst_fail_until.clear(); df._inst_stale.clear(); df._inst_src.clear(); df._inst_used.clear(); df._inst_stale_miss.clear()
     monkeypatch.setattr(df, "_inst_day", lambda ds: ({}, "error", None))
     yield
     for k in [k for k in list(df._cache) if str(k).startswith("inst_")]:
         df._cache.pop(k, None)
-    df._inst_fail_until.clear(); df._inst_stale.clear(); df._inst_src.clear(); df._inst_used.clear()
+    df._inst_fail_until.clear(); df._inst_stale.clear(); df._inst_src.clear(); df._inst_used.clear(); df._inst_stale_miss.clear()
 
 
 def _inst_rows(n=3):
@@ -256,6 +304,26 @@ def test_inst_info_travels_with_cache_entry(inst_env, monkeypatch):
     assert ib["stale"] is False and ib["source"] == "twse_t86" and ib["date"] != "20261002"
     c, ic = df.fetch_institutional_flow_info()                 # 快取命中：資訊出自同一個快取項目
     assert c is b and ic == ib
+
+
+def test_t86_scan_does_not_take_earlier_day_as_same_day(inst_env, monkeypatch):
+    """今天（目標日）查無、往前一天兩來源都失敗：那一天的資料庫資料不算同日，掃描拿空值；網頁拿到並標 stale。"""
+    days = df._inst_today_days()
+    monkeypatch.setattr(df, "_inst_day", lambda ds: ({}, "empty", None) if ds == days[0] else ({}, "error", None))
+    iso1 = f"{days[1][:4]}-{days[1][4:6]}-{days[1][6:]}"
+    store.upsert_inst_daily(iso1, _inst_rows())
+    d, info = df.fetch_institutional_flow_info(wait=-1)
+    assert d == {} and "inst_today" not in df._cache
+    w, wi = df.fetch_institutional_flow_info()
+    assert set(w) == {"A0", "A1", "A2"} and wi == {"date": days[1], "stale": True, "source": "db"}
+
+
+def test_t86_web_gets_db_stale_during_scan_cooldown(inst_env):
+    store.upsert_inst_daily("2026-10-02", _inst_rows())
+    assert df.fetch_institutional_flow(wait=-1) == {}              # 掃描先遇到故障，開始 3 分鐘冷卻
+    w, wi = df.fetch_institutional_flow_info()                     # 網頁在冷卻期間仍查得到資料庫較早一天
+    assert set(w) == {"A0", "A1", "A2"} and wi["stale"] is True and wi["date"] == "20261002"
+    assert df.fetch_institutional_flow(wait=-1) == {}
 
 
 def test_t86_dated_query_never_uses_earlier_day(inst_env):
@@ -327,9 +395,8 @@ def test_econ_partial_failure_merges_last_good_snapshot(econ_env, monkeypatch):
     cpi = next(e for e in out["events"] if "CPI" in e["zh"])
     assert cpi["prev"] == 3.0 and cpi["estimate"] == 3.1             # 同一事件只補這次缺的欄位
     assert set(cpi["stale_fields"]) == {"prev", "estimate"} and cpi["stale_from"]["source"] == "FMP"
-    adp = next(e for e in out["events"] if "ADP" in e["zh"])
-    assert adp["stale"] is True and adp["stale_from"]["source"] == "FMP"
-    assert "_src" not in cpi and "_src" not in adp
+    assert not any("ADP" in e["zh"] for e in out["events"])           # 本輪沒有的事件不整筆加回
+    assert "_src" not in cpi and "_fmp_vals" not in cpi and "_fred_set" not in cpi
     c, fresh = ec._cache_age_ok()
     assert fresh                                                       # 有沿用：仍可用，但 TTL 縮短
     ec._cache["econ"] = (time.time() - 601, c[1])
@@ -341,6 +408,8 @@ def test_econ_snapshot_too_old_not_used(econ_env, monkeypatch):
     monkeypatch.setattr(ec.requests, "get", _econ_route(True, d))
     ec.fetch_economic_calendar(force=True)
     ec._cache["src_good"]["fmp"]["at"] = time.time() - 13 * 3600
+    old = store.get_meta("econ_src_good:fmp"); old["at"] = time.time() - 13 * 3600
+    store.set_meta("econ_src_good:fmp", old)                                   # 資料庫那份也超過 12 小時
     monkeypatch.setattr(ec.requests, "get", _econ_route(False, d))
     out = ec.fetch_economic_calendar(force=True)
     assert "stale_sources" not in out
@@ -416,9 +485,44 @@ def test_econ_fred_obs_failure_keeps_previous_fred_snapshot(econ_env, monkeypatc
     assert store.get_meta("econ_src_good:fred")["at"] == at0
 
 
+def test_econ_fred_obs_failure_with_empty_schedule_still_fills(econ_env, monkeypatch):
+    """FRED 發布排程成功回空、觀測值查詢失敗：FMP 的同一事件仍用 FRED 快照補公布值。"""
+    now = datetime.now(ec._TPE)
+    yday = (now - timedelta(days=1)).strftime("%Y-%m-%d")
+    zh = ec._match("CPI (YoY)")[0]
+    store.set_meta("econ_src_good:fred", {"at": time.time() - 60, "events": [
+        {"date": yday, "zh": zh, "prev": None, "estimate": None, "actual": 3.3, "unit": "%"}]})
+    ec._cache.pop("src_good", None)
+    fmp_rows = [{"date": f"{yday} 12:30:00", "country": "US", "event": "CPI (YoY)", "previous": "3.0",
+                 "estimate": "3.1", "actual": None, "impact": "High"}]
+
+    def fake_get(url, **k):
+        if url == ec.FMP_URL:
+            return _Resp(fmp_rows)
+        if "releases/dates" in url:
+            return _Resp({"release_dates": []})
+        if "series/release" in url:
+            return _Resp({"releases": []})
+        if "series/observations" in url:
+            return _Resp({}, 503)
+        return _Resp({}, 404)
+    monkeypatch.setattr(ec.requests, "get", fake_get)
+    out = ec.fetch_economic_calendar(force=True)
+    cpi = next(e for e in out["events"] if e["zh"] == zh)
+    assert cpi["actual"] == 3.3 and cpi["stale_fields"] == ["actual"] and cpi["stale_from"]["source"] == "FRED"
+
+
+def test_econ_merge_prefers_newer_db_snapshot(econ_env):
+    ec._cache["src_good"] = {"fmp": {"at": time.time() - 3600, "events": [{"date": "2026-12-10", "zh": "x", "prev": 1.0}]}}
+    store.set_meta("econ_src_good:fmp", {"at": time.time() - 60, "events": [{"date": "2026-12-10", "zh": "x", "prev": 2.0}]})
+    evs = [{"date": "2026-12-10", "zh": "x", "prev": None, "estimate": None, "actual": None}]
+    got = ec._merge_source_snapshots(evs, {"fmp"}, "2026-12-01", "2026-12-31")
+    assert evs[0]["prev"] == 2.0 and "fmp" in got
+
+
 def test_econ_snapshot_save_does_not_overwrite_newer(econ_env):
     newer = {"at": time.time() + 100, "events": [{"date": "2099-01-01", "zh": "x"}]}
-    store.set_meta("econ_src_good:fmp", newer)
+    assert store.set_meta_if_newer("econ_src_good:fmp", newer, newer["at"])     # 別的實例剛存了更新的一份
     ec._save_source_snapshots({"fmp": [{"date": "2099-01-02", "zh": "y"}], "fred": []})
     assert store.get_meta("econ_src_good:fmp")["events"][0]["zh"] == "x"      # 較新的不被覆蓋
     assert ec._cache["src_good"]["fmp"]["events"][0]["zh"] == "x"
@@ -490,6 +594,11 @@ def test_instrument_valuation_source_failure_marked(monkeypatch):
     assert '除權息來源（{_mk}）本次抓取失敗' in src
 
 
+def test_instrument_revenue_all_sources_failed_marked_in_source():
+    src = open(os.path.join(_ROOT, "app.py"), encoding="utf-8").read()
+    assert 'out["monthly_revenue_error"] = "月營收來源本次抓取失敗' in src
+
+
 def test_instrument_failure_paths_not_zero_in_source():
     src = open(os.path.join(_ROOT, "app.py"), encoding="utf-8").read()
     assert 'out["vol_official_days"] = None' in src and 'out["vol_official_days"] = 0' not in src
@@ -517,6 +626,9 @@ def test_screener_empty_result_marked(monkeypatch):
     monkeypatch.setattr(su, "get_universe_data_meta", lambda: {"sector_data_ok": False})
     j = c.get("/api/screener?sector=" + "水泥工業").get_json()
     assert j["empty_reason"] == "sector_data_unavailable"
+    monkeypatch.setattr(su, "get_universe_data_meta", lambda: {"fetch_ok": False, "tse_quote_date": None, "otc_quote_date": None})
+    j = c.get("/api/screener?q=2330").get_json()
+    assert j["empty_reason"] == "no_universe_data"
 
 
 def test_valid_sector_accepts_live_universe_names(monkeypatch):
@@ -582,16 +694,25 @@ def test_streak_stock_missing_row_is_unknown_not_zero(streak_client):
     a = next(r for r in j["foreign_buy"] if r["code"] == "AAA")
     assert a["f_streak"] == 2 and a["f_unconfirmed"] is True and a["f_5d"] is None
     b = next(r for r in j["foreign_buy"] if r["code"] == "BBB")
-    assert b["f_streak"] == 5 and b["f_unconfirmed"] is False and b["f_5d"] == 50
+    assert b["f_streak"] == 5 and b["f_unconfirmed"] is True and b["f_5d"] == 50   # 走到最舊一天：下限
 
 
 def test_streak_across_weekend_is_continuous(streak_client):
+    _day("2026-09-30", AAA=(-100, 0))                                      # 更早一天賣超：連買確定從 10-01 開始
     for d in ("2026-10-01", "2026-10-02", "2026-10-05"):                 # 中間是週末，連續
         _day(d, AAA=(100, 0))
     j = streak_client.get("/api/market/inst-streak").get_json()
-    assert j["missing_day"] is None and j["days"] == 3
+    assert j["missing_day"] is None and j["days"] == 4
     a = next(r for r in j["foreign_buy"] if r["code"] == "AAA")
     assert a["f_streak"] == 3 and a["f_unconfirmed"] is False
+
+
+def test_streak_reaching_oldest_available_day_is_unconfirmed(streak_client):
+    for d in ("2026-12-01", "2026-12-02"):
+        _day(d, AAA=(100, 0))
+    j = streak_client.get("/api/market/inst-streak").get_json()
+    a = next(r for r in j["foreign_buy"] if r["code"] == "AAA")
+    assert a["f_streak"] == 2 and a["f_unconfirmed"] is True           # 再往前沒有資料：天數是下限
 
 
 def test_streak_change_does_not_touch_scanner():
@@ -615,7 +736,11 @@ def test_holiday_calendar_status(monkeypatch):
 def _patch_send(monkeypatch, ok=True):
     import telegram_bot
     sent = []
-    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, level="info", **k: (sent.append((m, level)), ok)[1])
+    def _sa(m, level="info", **k):
+        assert k.get("private") is True and k.get("web_event") is False      # 只給站主、不寫全站系統通知
+        sent.append((m, level))
+        return ok
+    monkeypatch.setattr(telegram_bot, "send_alert", _sa)
     return sent
 
 
