@@ -168,17 +168,52 @@ class _CursorShim:
     def __init__(self, raw, is_pg: bool):
         self._raw = raw          # sqlite3.Connection 或 psycopg2 cursor
         self._pg = is_pg
+        self._pid = os.getpid()
+
+    def _same_process(self):
+        # 12/06 F-02（Codex）：fork 前借出的連線不在子程序送 SQL（會和父程序搶同一條連線）
+        if self._pid != os.getpid():
+            raise psycopg2.InterfaceError("連線屬於父程序（fork 前借出），子程序不可使用")
+
+    def _is_ddl(self, sql: str, force: bool = False) -> bool:
+        """12/06 P2 審查 L1：各模組第一次使用時才建表／加欄位／建索引（CREATE、ALTER、DROP），
+        維持改版前「等到拿到鎖為止」，不受 5 秒 lock_timeout 限制（逾時會讓建表失敗、該功能整段報錯）。"""
+        return bool(PG_LOCK_TIMEOUT_MS) and (force or sql.lstrip().upper().startswith(("CREATE", "ALTER", "DROP")))
+
+    def _run_ddl(self, sql: str, params=None):
+        """只有這一句 DDL 不設等鎖上限；執行完立刻恢復（同一筆交易之後的一般讀寫仍受 lock_timeout，Codex 12/06）。
+        租約、推播去重、啟動建表（_critical／_no_lock_timeout）本來就整筆不設上限，不恢復。"""
+        self._raw.execute("SET LOCAL lock_timeout = 0")
+        try:
+            if params is None:
+                self._raw.execute(sql)
+            else:
+                self._raw.execute(sql, params)
+        finally:
+            if not (getattr(_STMT_TLS, "no_lock_timeout", False) or getattr(_STMT_TLS, "critical", False)):
+                try:
+                    self._raw.execute(f"SET LOCAL lock_timeout = {int(PG_LOCK_TIMEOUT_MS)}")
+                except Exception:
+                    pass        # DDL 失敗後交易已中止，這句也會失敗；交易會整筆 rollback，不影響下一筆
 
     def execute(self, sql: str, params: tuple = ()):
         if self._pg:
-            self._raw.execute(sql.replace("?", "%s"), params)
+            self._same_process()
+            if self._is_ddl(sql):
+                self._run_ddl(sql.replace("?", "%s"), params)
+            else:
+                self._raw.execute(sql.replace("?", "%s"), params)
             return self._raw
         return self._raw.execute(sql, params)
 
     def executescript(self, sql: str):
         # psycopg2 cursor.execute 可以一次送出多個以 ; 分隔的 DDL 陳述句，不需要 executescript
         if self._pg:
-            self._raw.execute(sql)
+            self._same_process()
+            if self._is_ddl(sql, force=True):              # executescript 只用於建表／建索引
+                self._run_ddl(sql)
+            else:
+                self._raw.execute(sql)
         else:
             self._raw.executescript(sql)
 
@@ -206,19 +241,36 @@ def _env_int(name, default, lo, hi):
 
 PG_POOL_MAX = _env_int("PG_POOL_MAX", 5, 0, 40)    # 最多保留幾條閒置連線；0＝關閉連線池（回到每次新開）
 # 預設 5：正式資料庫方案 1GB，12/02～12/03 記憶體已用 60～92%，先保守，觀察後再調整。
+# ★ 12/05 稽核 F-02：PG_POOL_MAX 只限「閒置」連線，同時開啟的連線數原本沒有上限（尖峰時每個執行緒各開一條）。
+#   PG_MAX_OPEN＝本程序同時開啟（使用中＋閒置）的連線總數上限；滿了就等別的請求還回來，最多等 PG_OPEN_WAIT_S 秒，
+#   等不到就拋 OperationalError（與資料庫連不上相同，呼叫端既有的「讀不到」處理照常運作），不會無限排隊。
+#   預設 30：gunicorn 12 執行緒＋排程與掃描的工作執行緒；部署重疊時兩個實例共 60 條，低於 Render 1GB 方案的 100 條上限。0＝不設上限。
+PG_MAX_OPEN = _env_int("PG_MAX_OPEN", 30, 0, 200)
+PG_OPEN_WAIT_S = _env_int("PG_OPEN_WAIT_S", 15, 1, 120)
+# ★ 12/05 稽核 F-02：只對「本服務開的連線」設定（連線參數 options，不改資料庫全域設定、不設全域 statement_timeout）。
+#   lock_timeout：等鎖超過 5 秒就放棄（拋錯＝與讀寫失敗相同處理），避免一筆卡住的交易拖住後面所有請求；
+#   idle_in_transaction_session_timeout：交易開著卻 60 秒沒有動作（程式卡住或忘了結束）就由資料庫切斷，放掉它持有的鎖。
+#   0＝不設。啟動時的建表／加欄位（_init_db）維持原本「等到拿到鎖為止」的行為（見 _no_lock_timeout）。
+PG_LOCK_TIMEOUT_MS = _env_int("PG_LOCK_TIMEOUT_MS", 5000, 0, 600000)
+PG_IDLE_TX_TIMEOUT_MS = _env_int("PG_IDLE_TX_TIMEOUT_MS", 60000, 0, 3600000)
 _pool_lock = __import__("threading").Lock()
+_pool_cv = __import__("threading").Condition(_pool_lock)
 _idle = []                                          # [(連線, 放回時間)]，後進先出
+_open_n = 0                                         # 本程序目前開著的連線數（使用中＋閒置；F-02 上限用）
 _pool_pid = os.getpid()
 _inherited = []                                     # fork 後從父程序繼承的連線：留著不用也不關
+_conn_pid = {}                                      # id(連線) → 開這條連線的程序 PID（psycopg2 連線物件不能加屬性）
 
 
 def _after_fork_in_child():
     # 子程序：換一把新鎖（父程序 fork 當下若有執行緒拿著鎖，子程序會永遠等不到），
     # 繼承來的連線移到 _inherited 保留參照——若被回收，psycopg2 會送出結束訊息，切斷父程序那一條。
-    global _pool_lock, _pool_pid
+    global _pool_lock, _pool_cv, _pool_pid, _open_n
     _pool_lock = __import__("threading").Lock()
+    _pool_cv = __import__("threading").Condition(_pool_lock)
     _inherited.extend(c for c, _ in _idle)
     _idle.clear()
+    _open_n = 0                                     # 繼承來的連線不算子程序的額度
     _pool_pid = os.getpid()
 
 
@@ -226,8 +278,87 @@ if hasattr(os, "register_at_fork"):
     os.register_at_fork(after_in_child=_after_fork_in_child)
 
 
+def _session_options(base: str = "") -> str:
+    """F-02：本服務連線的 Postgres 參數（libpq options）。保留連線字串裡原有的 options。"""
+    opts = [base.strip()] if (base or "").strip() else []
+    if PG_LOCK_TIMEOUT_MS:
+        opts.append(f"-c lock_timeout={int(PG_LOCK_TIMEOUT_MS)}")
+    if PG_IDLE_TX_TIMEOUT_MS:
+        opts.append(f"-c idle_in_transaction_session_timeout={int(PG_IDLE_TX_TIMEOUT_MS)}")
+    return " ".join(opts)
+
+
 def _new_pg_conn():
-    return psycopg2.connect(DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor, **_PG_CONNECT_KW)
+    kw = dict(_PG_CONNECT_KW)
+    try:
+        base = psycopg2.extensions.parse_dsn(DATABASE_URL).get("options", "")
+    except Exception:
+        base = ""
+    opts = _session_options(base)
+    if opts:
+        kw["options"] = opts
+    return psycopg2.connect(DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor, **kw)
+
+
+def _open_new(deadline: float):
+    """在總數上限內新開一條連線；上限已滿就等別人還回或關掉，到 deadline（單調時鐘）仍沒有空位就拋 OperationalError。
+    跨實例租約與推播去重（_critical）不受上限限制：等不到連線時它們會「放行」，上限反而可能造成重複執行（Codex 12/06）。"""
+    global _open_n
+    import time as _t
+    with _pool_cv:
+        if PG_MAX_OPEN and not getattr(_STMT_TLS, "critical", False):
+            while _open_n >= PG_MAX_OPEN and not _idle:
+                left = deadline - _t.monotonic()
+                if left <= 0:
+                    raise psycopg2.OperationalError(
+                        f"資料庫連線數已達上限 {PG_MAX_OPEN}，等候 {PG_OPEN_WAIT_S} 秒仍無空位")
+                _pool_cv.wait(left)
+            if _idle:
+                return None                         # 等待期間有人放回閒置連線：回頭去拿那一條
+        _open_n += 1
+    try:
+        c = _new_pg_conn()
+        with _pool_cv:
+            _conn_pid[id(c)] = os.getpid()          # 記住是哪個程序開的（fork 後在子程序歸還時辨識）
+        return c
+    except BaseException:
+        with _pool_cv:
+            _open_n = max(0, _open_n - 1)
+            _pool_cv.notify()
+        raise
+
+
+def _discard(c):
+    """關掉一條本程序開的連線並釋出額度（每條連線只能經過這裡一次）。"""
+    global _open_n
+    _close_quiet(c)
+    with _pool_cv:
+        _conn_pid.pop(id(c), None)
+        _open_n = max(0, _open_n - 1)
+        _pool_cv.notify()
+
+
+@contextmanager
+def _critical():
+    """跨實例租約、推播去重：維持改版前的行為（不受連線總數上限、不受 lock_timeout），
+    避免新的逾時讓這些「出錯就放行」的路徑更常放行。"""
+    prev = getattr(_STMT_TLS, "critical", False)
+    _STMT_TLS.critical = True
+    try:
+        yield
+    finally:
+        _STMT_TLS.critical = prev
+
+
+@contextmanager
+def _no_lock_timeout():
+    """啟動時的建表與加欄位：維持原本「等到拿到鎖為止」（部署重疊時舊實例可能正在寫入；逾時會讓新實例啟動失敗）。"""
+    prev = getattr(_STMT_TLS, "no_lock_timeout", False)
+    _STMT_TLS.no_lock_timeout = True
+    try:
+        yield
+    finally:
+        _STMT_TLS.no_lock_timeout = prev
 
 
 def _conn_alive(c) -> bool:
@@ -263,37 +394,46 @@ def statement_timeout(ms: int):
 
 
 def _checkout():
-    """從閒置池拿一條可用連線；沒有就新開。連不上資料庫時照舊拋出 OperationalError。"""
-    global _pool_pid
+    """從閒置池拿一條可用連線；沒有就新開（受 PG_MAX_OPEN 總數上限）。連不上資料庫時照舊拋出 OperationalError。"""
+    global _pool_pid, _open_n
     import time as _t
+    deadline = _t.monotonic() + PG_OPEN_WAIT_S             # 整次取用共用一個截止時間（被喚醒後沒搶到也不重算）
     while True:
         with _pool_lock:
             if _pool_pid != os.getpid():            # 保險：沒經過 register_at_fork 的 fork
                 _inherited.extend(x for x, _ in _idle)
                 _idle.clear()
+                _open_n = 0
                 _pool_pid = os.getpid()
-            if not _idle:
-                break
-            c, at = _idle.pop()
+            c = _idle.pop()[0] if _idle else None
+        if c is None:
+            c = _open_new(deadline)
+            if c is None:
+                continue                            # 等待期間有閒置連線被放回，回頭取用
+            return c
         if c.closed:
+            _discard(c)
             continue
         if not _conn_alive(c):
-            _close_quiet(c)
+            _discard(c)
             continue
         return c
-    return _new_pg_conn()
 
 
 def _checkin(c, broken: bool):
     import time as _t
     ok = (not broken and not c.closed and
           c.info.transaction_status == psycopg2.extensions.TRANSACTION_STATUS_IDLE)
-    if ok:
-        with _pool_lock:
-            if _pool_pid == os.getpid() and len(_idle) < PG_POOL_MAX:
-                _idle.append((c, _t.time()))
-                return
-    _close_quiet(c)
+    with _pool_cv:
+        if _conn_pid.get(id(c), os.getpid()) != os.getpid():
+            _conn_pid.pop(id(c), None)
+            _inherited.append(c)                    # fork 前借出、在子程序歸還：不放進子程序的池、不關（會切斷父程序那條）、不算額度
+            return
+        if ok and len(_idle) < PG_POOL_MAX and not (PG_MAX_OPEN and _open_n > PG_MAX_OPEN):
+            _idle.append((c, _t.time()))            # 關鍵路徑超開的連線（_open_n 超過上限）歸還時關掉，池回到上限內（Codex 12/06）
+            _pool_cv.notify()
+            return
+    _discard(c)
 
 
 class StateStore:
@@ -319,27 +459,37 @@ class StateStore:
             # 10 秒遠大於 Render 內網正常連線時間（<1 秒）；不設 statement_timeout，避免砍掉合法的批次寫入。
             # ★ 2026-12-03：改從連線池取用（見 _checkout），用完 commit/rollback 後放回；連線壞了就丟掉不放回。
             raw_conn = _checkout()
+            _pid0 = os.getpid()
             broken = False
-            cur = raw_conn.cursor()
+            cur = None
             try:
+                cur = raw_conn.cursor()         # F-02：建立 cursor 失敗也要經過下面的清理，連線額度才不會漏掉
                 if getattr(_STMT_TLS, "ms", None):
                     cur.execute(f"SET LOCAL statement_timeout = {int(_STMT_TLS.ms)}")
+                if PG_LOCK_TIMEOUT_MS and (getattr(_STMT_TLS, "no_lock_timeout", False)
+                                           or getattr(_STMT_TLS, "critical", False)):
+                    cur.execute("SET LOCAL lock_timeout = 0")       # F-02：啟動建表、租約與推播去重維持原本的等鎖行為
                 yield _CursorShim(cur, True)
-                raw_conn.commit()
+                if os.getpid() == _pid0:            # fork 後的子程序不對父程序的連線送 commit／rollback
+                    raw_conn.commit()
             except BaseException as e:
                 if isinstance(e, (psycopg2.OperationalError, psycopg2.InterfaceError)) and \
                         not isinstance(e, psycopg2.extensions.QueryCanceledError):
                     broken = True       # 查詢逾時被取消：下面 rollback 成功就能放回池，失敗才丟
                 try:
-                    raw_conn.rollback()
+                    if os.getpid() == _pid0:
+                        raw_conn.rollback()
                 except Exception:
                     broken = True
                 raise
             finally:
-                try:
-                    cur.close()
-                except Exception:
+                if cur is None:
                     broken = True
+                else:
+                    try:
+                        cur.close()
+                    except Exception:
+                        broken = True
                 _checkin(raw_conn, broken)
         else:
             raw_conn = sqlite3.connect(DB_PATH, check_same_thread=False)
@@ -351,6 +501,10 @@ class StateStore:
                 raw_conn.close()
 
     def _init_db(self):
+        with _no_lock_timeout():                    # F-02：啟動建表／加欄位維持原本的等鎖行為
+            self._init_db_inner()
+
+    def _init_db_inner(self):
         if USE_PG:
             ddl = """
                 CREATE TABLE IF NOT EXISTS ohlcv_bars (
@@ -1180,6 +1334,20 @@ class StateStore:
             logger.error(f"set_meta: {e}")
             return False
 
+    def set_meta_if_absent(self, key: str, value: Any) -> bool:
+        """只在 key 不存在時寫入（兩個實例同時初始化時以先寫入者為準）。回傳是否執行成功（不代表是本次寫入的）。"""
+        try:
+            if USE_PG:
+                sql = "INSERT INTO meta(key,value,updated_at) VALUES(?,?,?) ON CONFLICT (key) DO NOTHING"
+            else:
+                sql = "INSERT OR IGNORE INTO meta(key,value,updated_at) VALUES(?,?,?)"
+            with self._conn() as conn:
+                conn.execute(sql, (key, json.dumps(value, ensure_ascii=False), datetime.now(timezone.utc).isoformat()))
+            return True
+        except Exception as e:
+            logger.error(f"set_meta_if_absent: {e}")
+            return False
+
     def set_meta_if_newer(self, key: str, value: Any, stamp: float) -> bool:
         """12/06：條件式寫入 meta——只有 stamp（epoch 秒）比資料庫裡那筆新才寫，比較與寫入在同一個 SQL 完成
         （多實例並行時不讓較舊的快照覆蓋較新的）。updated_at 存成固定寬度的 UTC 時間字串，可直接比大小。
@@ -1300,6 +1468,10 @@ class StateStore:
             return 0
 
     def claim_notice(self, key: str, ttl_sec: int = 600) -> bool:
+        with _critical():                    # F-02：維持原本行為（見 _critical）
+            return self._claim_notice_impl(key, ttl_sec)
+
+    def _claim_notice_impl(self, key: str, ttl_sec: int = 600) -> bool:
         """跨實例去重：ttl_sec 秒內同一個 key 只有第一個呼叫者回傳 True（可以發送）。
         部署時 Render 會讓新舊實例短暫並存，排程各觸發一次，靠共用資料庫擋掉重複推播。
         資料庫出錯時採「放行」（寧可偶爾重複，也不能漏發）。"""
@@ -1335,6 +1507,10 @@ class StateStore:
             self._lease_ready = True
 
     def acquire_lease(self, key: str, holder: str, ttl_sec: int = 180) -> bool:
+        with _critical():                    # F-02：維持原本行為（見 _critical）
+            return self._acquire_lease_impl(key, holder, ttl_sec)
+
+    def _acquire_lease_impl(self, key: str, holder: str, ttl_sec: int = 180) -> bool:
         """沒有人持有（或前一個持有者已逾期）時取得租約，回傳 True。資料庫出錯時放行（寧可偶爾重複，不能漏跑）。"""
         import time as _t
         try:
@@ -1352,6 +1528,10 @@ class StateStore:
             return True
 
     def renew_lease(self, key: str, holder: str, ttl_sec: int = 180) -> bool:
+        with _critical():                    # F-02：維持原本行為（見 _critical）
+            return self._renew_lease_impl(key, holder, ttl_sec)
+
+    def _renew_lease_impl(self, key: str, holder: str, ttl_sec: int = 180) -> bool:
         """續約；回傳是否仍是持有者。資料庫出錯時回 True（無法確認就不中斷進行中的工作）。"""
         import time as _t
         try:
@@ -1365,6 +1545,10 @@ class StateStore:
             return True
 
     def release_lease(self, key: str, holder: str) -> None:
+        with _critical():                    # F-02：維持原本行為（見 _critical）
+            self._release_lease_impl(key, holder)
+
+    def _release_lease_impl(self, key: str, holder: str) -> None:
         try:
             self._ensure_lease()
             with self._conn() as conn:
@@ -1382,6 +1566,10 @@ class StateStore:
             return None
 
     def release_notice(self, key: str) -> None:
+        with _critical():                    # F-02：維持原本行為（見 _critical）
+            self._release_notice_impl(key)
+
+    def _release_notice_impl(self, key: str) -> None:
         """撤銷 claim_notice 的登記（發送失敗時呼叫），讓之後的重送不會被誤判為「已送過」。"""
         try:
             with self._conn() as conn:

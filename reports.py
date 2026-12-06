@@ -30,6 +30,93 @@ TZ8 = timezone(timedelta(hours=8))
 
 
 
+# ★ 12/05 稽核 SEC-08（2026-12-06）：AI 產生的文字在存檔、顯示、推播前一律經 sanitize_ai_text：
+#   1. 移除網址（含 Markdown 連結、www.、常見網域）：AI 可能被資料裡的文字誘導而塞進釣魚連結（Telegram 會自動變成可點的連結）；
+#   2. 限制長度（AI_MAX_CHARS）：避免異常長的回應撐爆頁面與推播；
+#   3. 第一行標「AI 生成」：與規則式摘要的「（本段為規則式摘要…）」同樣以「（」開頭，前端與歷史清單會當成附註，不當成摘要句。
+#   只處理輸出；不改提示詞與分析內容。可重複套用（結果不變），所以讀取舊存檔時也會套一次。
+import re as _re_ai
+
+AI_MAX_CHARS = 6000
+AI_LABEL = "（AI 生成：本段由 AI 依本頁列出的已驗證資料撰寫，可能有誤，數字請以原始資料為準）"
+_AI_TRUNC_NOTE = "（AI 內容過長，以下已截斷）"
+_URL_GONE = "（網址已移除）"
+_URL_TAIL = r"[^\s<>\"'「」『』（）()，。、；！？]{0,500}"
+# 正規式都寫成「沒有歧義的切法」並限制長度，最壞情況也是線性時間（Codex 12/06：避免異常輸入卡住唯一的 worker）
+_MD_LINK_RE = _re_ai.compile(r"!?\[([^\]\n]{0,200})\]\(([^)\n]{1,2000})\)")
+# 前面不用 \b：中文字在 Python 也算「字元」，「詳見https://…」之間沒有字界（Codex 12/06 第 2 輪）
+_SCHEME_RE = _re_ai.compile(r"(?i)(?<![A-Za-z0-9])(?:https?|ftp|file|javascript|vbscript|data|tg|mailto):" + _URL_TAIL)
+_WWW_RE = _re_ai.compile(r"(?i)(?<![A-Za-z0-9.-])www\." + _URL_TAIL)
+_GTLDS = frozenset((
+    "com|net|org|edu|gov|info|biz|xyz|top|app|dev|link|site|online|club|shop|live|news|blog|cloud|tech|"
+    "store|page|pro|mobi|asia|icu|vip|work|click|space|website|fun|ltd|art|finance|money|bank|capital|fund|"
+    "invest|trade|market|exchange|crypto|io|co|me|ly|cc|gg|to|ai|tv|fm").split("|"))
+# 候選裸網域：一段段「標籤.」再接頂級網域，之後可接埠號、路徑、查詢字串或片段；每段標籤必以「.」結尾，沒有歧義
+_DOMAIN_RE = _re_ai.compile(
+    r"(?<![A-Za-z0-9@.-])(?P<host>(?:[A-Za-z0-9-]{1,63}\.){1,8})(?P<tld>[A-Za-z]{2,24})"
+    r"(?![A-Za-z0-9-])(?P<path>[/?#:]" + _URL_TAIL + ")?")
+_TW_TICKER_RE = _re_ai.compile(r"\d{4,6}[A-Za-z]?\.")
+
+
+def _domain_sub(m):
+    """判斷候選是不是網址（Codex 12/06 第 3 輪）：
+    - 後面接埠號／路徑／查詢字串／片段 → 一律移除。
+    - 兩個字母的國碼網域（.tw、.me…）與常見頂級網域（不分大小寫）→ 移除；例外是台股代號寫法 2330.TW、6488.TWO
+      與「數字＋兩個字母單位」（1.5bn、3.2KB）。
+    - 其他較長的頂級網域：全小寫（像網址，例如 example.finance）才移除；大寫縮寫如 E.SUN、Q3.EPS 保留。"""
+    host, tld, path = m.group("host"), m.group("tld"), m.group("path")
+    if path:
+        return _URL_GONE
+    tl = tld.lower()
+    if tl in ("tw", "two") and host.count(".") == 1 and _TW_TICKER_RE.fullmatch(host):
+        return m.group(0)
+    if len(tld) == 2 and host.count(".") == 1 and host[:-1].isdigit():
+        return m.group(0)                   # 數字＋單位（1.5bn、3.2KB），不是網址
+    if len(tld) == 2 or tl in _GTLDS:
+        return _URL_GONE
+    if tld.islower() and any(ch.islower() for ch in host):
+        return _URL_GONE
+    return m.group(0)
+
+
+def sanitize_ai_text(text):
+    """AI 文字輸出前的淨化（見上方說明）。None／空白回 None（呼叫端照舊退回規則式摘要）。"""
+    if text is None:
+        return None
+    t = str(text).replace("\r\n", "\n").replace("\r", "\n")
+    if t.startswith(AI_LABEL):
+        t = t[len(AI_LABEL):]
+    t = t[:AI_MAX_CHARS * 2]                # 先粗截再跑正規式（異常長的回應不會拖慢淨化）
+    t = _MD_LINK_RE.sub(lambda m: m.group(1), t)
+    for rx in (_SCHEME_RE, _WWW_RE):
+        t = rx.sub(_URL_GONE, t)
+    t = _DOMAIN_RE.sub(_domain_sub, t)
+    t = t.strip()
+    if not t:
+        return None
+    if len(t) > AI_MAX_CHARS:
+        cut = t[:AI_MAX_CHARS]
+        nl = cut.rfind("\n")
+        if nl >= AI_MAX_CHARS * 0.8:
+            cut = cut[:nl]
+        tail = cut.rstrip()
+        if tail.endswith(_AI_TRUNC_NOTE):
+            t = tail
+        else:
+            t = tail + "\n" + _AI_TRUNC_NOTE
+    return AI_LABEL + "\n" + t
+
+
+def _sanitize_stored(rep):
+    """讀取既有存檔時套用同一套淨化（只處理 AI 產生的敘述；規則式摘要不動）。"""
+    try:
+        if isinstance(rep, dict) and rep.get("narrative_source") == "ai" and rep.get("narrative"):
+            rep["narrative"] = sanitize_ai_text(rep["narrative"]) or "—"
+    except Exception as e:
+        logger.warning(f"_sanitize_stored: {e}")
+    return rep
+
+
 def _pct_plain(v) -> str:
     """★ 2026-11-29 資料源備援總檢查 A11：水準值（毛利率、殖利率等）用，不加正負號；缺值顯示「—」，不印出「None%」。"""
     return "—" if v is None else f"{v}%"
@@ -267,7 +354,7 @@ def _ai_narrative(kind: str, facts: dict) -> str | None:
         "資金面變化、國際事件的後續），但不得捏造任何未提供的具體事件或數據。\n\n"
         "語氣專業、邏輯清楚、段落之間要有連貫性。務必全程只根據上面提供的內容，不要自己補數字。"
     )
-    return llm.complete(_SYSTEM, user_msg, max_tokens=4000)
+    return sanitize_ai_text(llm.complete(_SYSTEM, user_msg, max_tokens=4000))
 
 
 # ────────────────────────────────────────────────
@@ -558,26 +645,39 @@ def get_report(kind: str, store=None, date: str | None = None) -> dict | None:
         raw = store.get_meta(_meta_key(kind, date) if date else f"report_{kind}_latest", "")
         if not raw:
             return None
-        return json.loads(raw)
+        return _sanitize_stored(json.loads(raw))
     except Exception as e:
         logger.warning(f"get_report({kind}): {e}")
         return None
 
 
-def list_report_dates(kind: str, days: int = 14, store=None) -> list:
-    """近 days 天內有存檔的報告日期（新到舊），附加權漲跌與第一句摘要，供每日報告頁的日期列與歷史清單。"""
+def list_report_dates(kind: str, days: int = 14, store=None, status: dict = None) -> list:
+    """近 days 天內有存檔的報告日期（新到舊），附加權漲跌與第一句摘要，供每日報告頁的日期列與歷史清單。
+    status：呼叫端傳入的 dict；有任何一天讀取失敗（資料庫錯誤、存檔內容壞掉）時設 status["failed"]=True。
+    get_meta 讀取失敗也回預設值，分不出「沒有存檔」和「讀不到」，所以有 read_meta 時改用它（p2sec 合併審查 MEDIUM）。"""
     if store is None:
         from state_store import store as _store
         store = _store
+    st = status if status is not None else {}
+    _rm = getattr(store, "read_meta", None)
     out = []
     today = datetime.now(TZ8).date()
     for i in range(days):
         d = (today - timedelta(days=i)).strftime("%Y-%m-%d")
         try:
-            raw = store.get_meta(_meta_key(kind, d), "")
+            if callable(_rm):
+                rs, raw = _rm(_meta_key(kind, d))
+                if rs == "error" or (rs == "ok" and not raw):     # 有這一列但內容是空的：存檔壞掉，算讀不到（p2sec Codex R1）
+                    st["failed"] = True
+                    continue
+            else:
+                raw = store.get_meta(_meta_key(kind, d), "")
             if not raw:
                 continue
             rep = json.loads(raw)
+            if not isinstance(rep, dict) or not rep:          # 空物件或格式不對：不列成一份空白報告，標讀取不完整
+                raise ValueError("報告存檔格式不對")
+            rep = _sanitize_stored(rep)       # SEC-08：歷史清單的摘要也不帶舊存檔裡的網址
             tw = next((s for s in (rep.get("facts") or {}).get("sections", []) if s.get("id") == "taiwan"), {})
             ix = next((it for it in tw.get("items", []) if "加權" in str(it.get("label", ""))), {})
             import re as _re
@@ -586,6 +686,7 @@ def list_report_dates(kind: str, days: int = 14, store=None) -> list:
             out.append({"date": d, "generated_at": rep.get("generated_at"), "twii_chg": ix.get("raw_chg"),
                         "headline": first[:40]})
         except Exception as e:
+            st["failed"] = True
             logger.warning(f"list_report_dates {d}: {e}")
     return out
 
@@ -701,7 +802,7 @@ def _stock_ai_narrative(f: dict) -> str | None:
         "【綜合評估與觀察重點】歸納基本面強弱與 3-5 個後續值得追蹤的重點（不得捏造）。\n"
         "語氣專業、邏輯連貫，全程只根據提供的內容。"
     )
-    return llm.complete(_STOCK_SYSTEM, user_msg, max_tokens=4000)
+    return sanitize_ai_text(llm.complete(_STOCK_SYSTEM, user_msg, max_tokens=4000))
 
 
 def build_stock_report(code: str, store=None) -> dict:
@@ -769,6 +870,6 @@ def get_stock_report(code: str, store=None) -> dict | None:
     date_str = datetime.now(TZ8).strftime("%Y-%m-%d")
     try:
         raw = store.get_meta(f"stock_report_{code}_{date_str}", "")
-        return json.loads(raw) if raw else None
+        return _sanitize_stored(json.loads(raw)) if raw else None
     except Exception:
         return None

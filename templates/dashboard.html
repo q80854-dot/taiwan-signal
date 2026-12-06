@@ -3954,10 +3954,11 @@ html[data-theme] .top-r>*{flex-shrink:0}
           <button class="btn" onclick="adminTool('clear_cache',this)">清除記憶體快取</button>
           <button class="btn" onclick="opsBackupVerify(this)">備份還原驗證</button>
           <button class="btn" onclick="opsHealthWatch(this)">測試健檢告警</button>
+          <button class="btn" onclick="if(confirm('登出所有裝置上的後台登入（含這個瀏覽器）？之後進後台頁面要重新輸入密碼。'))adminTool('revoke_admin_sessions',this)">登出所有後台登入</button>
           <button class="btn" onclick="fetchAdminTools()">重新整理狀態</button>
         </div>
         <div id="ops-out" style="font-size:12.5px;margin-top:10px"></div>
-        <p class="mut" style="font-size:12px;margin-top:10px">這些都是對既有功能的安全包裝，可重複執行、不會刪資料；遇到資料過期或卡住時可自行處理。「立即結算影子追蹤」只用資料庫既有日K快取重跑結算（不對外連線、盤中可執行），用於讓逾期卡住的追蹤紀錄立刻離開佇列，不必等盤後掃描。「備份還原驗證」會把備份匯出並試著還原、確認筆數一致；「測試健檢告警」立即跑一次健檢，異常時依節流規則發 Telegram（平時每交易日 09:17／13:17／17:17 自動執行）。</p>
+        <p class="mut" style="font-size:12px;margin-top:10px">這些都是對既有功能的安全包裝，可重複執行、不會刪資料；遇到資料過期或卡住時可自行處理。「立即結算影子追蹤」只用資料庫既有日K快取重跑結算（不對外連線、盤中可執行），用於讓逾期卡住的追蹤紀錄立刻離開佇列，不必等盤後掃描。「登出所有後台登入」會讓所有裝置上的後台密碼登入立即失效（懷疑登入被盜用或換裝置時使用）。「備份還原驗證」會把備份匯出並試著還原、確認筆數一致；「測試健檢告警」立即跑一次健檢，異常時依節流規則發 Telegram（平時每交易日 09:17／13:17／17:17 自動執行）。</p>
       </div></div>
     <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">通知偏好（Telegram 逐檔訊號）</span></div>
       <div class="panel-body" id="notify-prefs-body">
@@ -5978,7 +5979,7 @@ function f7Miss(k){if(!F7_VAL.has(k))return[];const mf=_x7.fvf;if(!mf)return _x7
 const f7NA=(k,A)=>(_x7.fErr&&!(A||[]).length)||f7Miss(k).length>0;
 const f7MkName=m=>m==='TSE'?'上市':'上櫃';
 function f7MissTxt(k){const m=f7Miss(k);if(!m.length)return'';return'（'+(m.length===1?f7MkName(m[0])+'估值暫時讀不到，名單只含'+(m[0]==='TSE'?'上櫃':'上市')+'公司':'估值暫時讀不到')+'）';}
-function f7StaleTxt(){const m=_x7.fvs||[];return m.length?'（'+m.map(f7MkName).join('、')+'估值這次沒更新，沿用較早的資料）':'';}
+function f7StaleTxt(k){const ms=f7Miss(k);const m=(_x7.fvs||[]).filter(x=>!ms.includes(x));   /* 已標成讀不到的市場不再說沿用（UI5 複審 LOW-4） */return m.length?'（'+m.map(f7MkName).join('、')+'估值這次沒更新，沿用較早的資料）':'';}
 async function f7Load(){
   const j=await x6Get('/api/fundamentals_radar?kind=all',600e3);if(j&&(j.valuation_missing||(j.valuation_stale_markets||[]).length))_x6.t['/api/fundamentals_radar?kind=all']=0;   /* 估值缺漏的結果不在瀏覽器留 10 分鐘，下次切回就重抓 */_x7.f=(j&&j.rows)||[];_x7.fc=(j&&j.count)||null;_x7.fvd=(j&&j.valuation_dates)||null;_x7.fvm=!!(j&&j.valuation_missing);_x7.fvmk=(j&&j.valuation_missing_markets)||[];_x7.fvf=(j&&j.valuation_missing_fields)||null;_x7.fvs=(j&&j.valuation_stale_markets)||[];_x7.fErr=!j||!!j.error;
   if(!_x7.sel&&_x7.f.length)_x7.sel=_x7.f[0].code;
@@ -5999,7 +6000,7 @@ function f7Draw(){
   const pr=document.getElementById('f7-pr'),ru=document.getElementById('f7-rules'),el=document.getElementById('f7-body');if(!el)return;
   const A=_x7.f||[],P=F7_P.find(p=>p[0]===_x7.fp),L=A.filter(P[3]).sort((a,b)=>(b.score||0)-(a.score||0)||b.yoy-a.yoy);
   pr.innerHTML=F7_P.map(p=>`<button class="${p[0]===_x7.fp?'on':''}" onclick="f7Set('${p[0]}')"><b>${p[1]}</b><small>${p[2]}</small><span class="n">${f7NA(p[0],A)?'—':A.filter(p[3]).length} 檔</span></button>`).join('');
-  ru.innerHTML=`<span style="font-size:12px;color:var(--t3);margin-right:4px">目前條件</span>${P[4].map(r=>`<span class="f7-rule">${r}</span>`).join('')}<span style="font-size:12px;color:var(--t3);margin-left:8px">符合 ${f7NA(_x7.fp,A)?'—':L.length} 檔${_x7.fc&&_x7.fc>_x7.f.length?'（資料只取前 '+_x7.f.length+' 檔，可能不完整）':''} · 點選下方列表的股票看雷達 · 月營收 ${f7Period(A)} · 本益比／殖利率／淨值比 ${f7ValD(_x7.fvd)}${f7MissTxt(_x7.fp)}${f7StaleTxt()}</span><div style="flex-basis:100%;font-size:12px;color:var(--t3);margin-top:6px">名單不含金融保險股與單月營收未滿 1 億的公司；去年同月營收未滿 0.8 億或年增逾 300% 多為一次性認列，也不列入。</div>`;
+  ru.innerHTML=`<span style="font-size:12px;color:var(--t3);margin-right:4px">目前條件</span>${P[4].map(r=>`<span class="f7-rule">${r}</span>`).join('')}<span style="font-size:12px;color:var(--t3);margin-left:8px">符合 ${f7NA(_x7.fp,A)?'—':L.length} 檔${_x7.fc&&_x7.fc>_x7.f.length?'（資料只取前 '+_x7.f.length+' 檔，可能不完整）':''} · 點選下方列表的股票看雷達 · 月營收 ${f7Period(A)} · 本益比／殖利率／淨值比 ${f7ValD(_x7.fvd)}${f7MissTxt(_x7.fp)}${f7StaleTxt(_x7.fp)}</span><div style="flex-basis:100%;font-size:12px;color:var(--t3);margin-top:6px">名單不含金融保險股與單月營收未滿 1 億的公司；去年同月營收未滿 0.8 億或年增逾 300% 多為一次性認列，也不列入。</div>`;
   // 成長 × 估值地圖
   // 2026-10-29：手機改用直式比例、不拉伸（文字與圓不再變形），標籤做簡易防重疊
   const mob=window.innerWidth<640,W=mob?360:760,H=mob?420:380,L0=mob?34:50,R0=W-(mob?10:20),T0=20,B0=H-(mob?28:30);
@@ -6184,7 +6185,7 @@ function r7Draw(){
   if(!R){   // 外行人首測 #30：標題講清楚是哪一天哪一份，內文說何時產生，並給「看最近一份」的出路
     const kn=_x7.rk==='premarket'?'盤前':'盤後',lt=dates.find(d=>d.date!==cur);
     const ttl=st===503?'每日報告暫時無法開啟':`${String(cur).slice(5).replace('-','/')} ${cur<today?'沒有'+kn+'報告':'的'+kn+'報告還沒有產生'}`;
-    const body=st===503?'可能需要登入會員，或服務暫時忙碌；請確認登入狀態後稍後再試。':(kn==='盤前'?'盤前報告約在每日 08:35 自動產生。':'盤後報告約在每日 21:35 自動產生。')+(lt?'':(rep&&rep.dates_load_failed?'其他日期的清單這次讀不到，稍後再試。':'目前還沒有其他日期的報告。'));
+    const body=st===503?'可能需要登入會員，或服務暫時忙碌；請確認登入狀態後稍後再試。':(kn==='盤前'?'盤前報告約在每日 08:35 自動產生。':'盤後報告約在每日 21:35 自動產生。')+(lt?(rep&&rep.dates_load_failed?'其他日期的報告有幾天這次讀不到，稍後再試。':''):(rep&&rep.dates_load_failed?'其他日期的清單這次讀不到，稍後再試。':'目前還沒有其他日期的報告。'));
     el.innerHTML=`<section class="o-card o-c12"><div class="o-cb">${v5Empty(ttl,body)}${st!==503&&lt?`<div style="text-align:center;margin-top:10px"><button class="btn" onclick="r7Date('${jsA(v5E(lt.date))}')">看最近一份（${v5E(lt.date.slice(5).replace('-','/'))}）</button></div>`:''}</div></section>`;return;}
   const F=R.facts||{},sec=id=>(F.sections||[]).find(s=>s.id===id)||{items:[]},isToday=R.date===today,post=R.kind==='postmarket';
   // 台股休市日：新報告帶 tw_trading_day；舊報告用官方加權日 K 的交易日判斷（盤後報告日期不在交易日內且早於最新交易日＝休市）
@@ -6241,7 +6242,7 @@ function r7Draw(){
     ${(tw.items||[]).filter(i=>/外資|情緒|上漲/.test(i.label)).map(i=>`<div class="o-row2" style="align-items:center"><span style="flex:1;color:#a1a1a8;font-size:13px">${v5E(i.label)}</span><b style="font-weight:500">${v5E(i.value)}</b></div>`).join('')}
     ${isToday?`<div class="o-row2" style="align-items:center"><span style="flex:1;color:#a1a1a8;font-size:13px">新訊號</span><b style="font-weight:500">${sg.length} 檔${sg[0]?' · '+v5E(sg[0].name):''}</b></div>`:''}</div></section>`;
   const toc=`<section class="o-card"><div class="o-ch"><h2>目錄</h2></div><nav class="o-cb r7-toc" aria-label="報告目錄">${S.map(s=>`<a onclick="document.getElementById('${s.id}').scrollIntoView({behavior:'smooth',block:'start'})"><span>${s.no}</span>${s.t}</a>`).join('')}</nav></section>`;
-  const past=`<section class="o-card"><div class="o-ch"><div><h2>歷史報告</h2><span class="o-mt">${rep&&rep.dates_load_failed?'日期清單這次讀不到':`近 ${dates.length} 份`}</span></div></div><div class="o-cb" style="padding-top:6px">${dates.length?dates.slice(0,8).map(d=>`<div class="o-row2" style="align-items:center;cursor:pointer" onclick="r7Date('${d.date}')"><span class="o-mono" style="width:44px;font-size:12px;color:var(--t3)">${d.date.slice(5).replace('-','/')}</span><span style="flex:1;min-width:0;font:500 13px/18px var(--sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${v5E(d.headline||'—')}</span>${d.twii_chg!=null?`<span class="o-tag ${v5C(d.twii_chg)}">${x6Pct(d.twii_chg)}</span>`:''}</div>`).join(''):'<div class="o-lbl">—</div>'}</div></section>`;
+  const past=`<section class="o-card"><div class="o-ch"><div><h2>歷史報告</h2><span class="o-mt">${rep&&rep.dates_load_failed?(dates.length?`近 ${dates.length} 份（部分日期這次讀不到）`:'日期清單這次讀不到'):`近 ${dates.length} 份`}</span></div></div><div class="o-cb" style="padding-top:6px">${dates.length?dates.slice(0,8).map(d=>`<div class="o-row2" style="align-items:center;cursor:pointer" onclick="r7Date('${d.date}')"><span class="o-mono" style="width:44px;font-size:12px;color:var(--t3)">${d.date.slice(5).replace('-','/')}</span><span style="flex:1;min-width:0;font:500 13px/18px var(--sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${v5E(d.headline||'—')}</span>${d.twii_chg!=null?`<span class="o-tag ${v5C(d.twii_chg)}">${x6Pct(d.twii_chg)}</span>`:''}</div>`).join(''):'<div class="o-lbl">—</div>'}</div></section>`;
   el.innerHTML=(isToday?x6FailNote(R7_SRC):'')+doc+`<aside class="o-c4 r7-aside">${hl+toc+past}</aside>`;
 }
 
@@ -9472,7 +9473,7 @@ async function fetchRadar(kind,btn){
     if(seq!==_radarSeq)return;
     if(d.error)throw new Error(d.error);
     if(kind==='value'&&d.valuation_missing&&d.rows.length){const m=d.valuation_missing_markets||[];setEl('radar-desc',(RADAR_DESC[kind]||'')+(m.length===1?`（${m[0]==='TSE'?'上市':'上櫃'}估值暫時讀不到，名單只含${m[0]==='TSE'?'上櫃':'上市'}公司）`:''));}
-    {const st=d.valuation_stale_markets||[];if(st.length)setEl('radar-desc',((document.getElementById('radar-desc')||{}).textContent||'')+'（'+st.map(m=>m==='TSE'?'上市':'上櫃').join('、')+'估值這次沒更新，沿用較早的資料）');}   /* UI5 第 5 輪：舊版雷達也標出沿用舊值 */
+    {const _ms=(kind==='value'&&d.valuation_missing)?(d.valuation_missing_markets||[]):[];   /* 空榜時也排除（p2sec Codex R1 LOW） */const st=(d.valuation_stale_markets||[]).filter(m=>!_ms.includes(m));if(st.length)setEl('radar-desc',((document.getElementById('radar-desc')||{}).textContent||'')+'（'+st.map(m=>m==='TSE'?'上市':'上櫃').join('、')+'估值這次沒更新，沿用較早的資料）');}   /* UI5 第 5 輪：舊版雷達也標出沿用舊值 */
     const pc=v=>v===null||v===undefined?'—':`<span style="color:${clr(v)}">${v>0?'+':''}${Number(v).toFixed(1)}%</span>`;
     tb.innerHTML=d.rows.length?d.rows.map(r=>`<tr style="cursor:pointer" onclick="goToInstrument('${jsA(r.code)}')"><td>${r.code}${r.has_signal?'<i class="dot-sig" title="近 7 天也有技術訊號"></i>':''}</td><td><b style="color:var(--t1)">${safe(r.name)}</b></td><td>${safe(r.sector)}</td><td>${r.revenue_yi}</td><td>${pc(r.yoy)}</td><td>${pc(r.mom)}</td><td>${pc(r.cum_yoy)}</td><td>${safe(r.pe)}</td><td>${r.yield===null||r.yield===undefined?'—':r.yield_anomaly?`<span style="color:var(--warn)" title="殖利率 >15%，多為資料問題，待核對；不列為高殖利率">${r.yield}% ⚠`:(+r.yield===0?'0%（未配息）':r.yield+'%')}</td><td>${r.score!==null?`<b>${r.score}</b>`:'—'}</td></tr>`).join(''):`<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">${d.empty_reason==='no_valuation_data'?'估值資料（本益比、殖利率）暫時讀不到，稍後重新整理再試；這不代表沒有符合條件的公司。':'目前沒有符合條件的公司'}</td></tr>`;
   }catch(e){if(seq!==_radarSeq)return;tb.innerHTML='<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--t3)">載入失敗：'+esc2(_uMsg(e))+'</td></tr>';}
@@ -9627,7 +9628,7 @@ async function adLogin(ev){
   try{
     const r=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pw})});
     const d=await r.json();
-    if(r.ok){document.getElementById('ad-pw').value='';adAuthed=true;adLast=Date.now();document.getElementById('ad-gate').style.display='none';const f=adAfter||fetchLearning;adAfter=null;f();return;}
+    if(r.ok){document.getElementById('ad-pw').value='';adLogoutP=null;adLogoutBad=false;adAuthed=true;adLast=Date.now();document.getElementById('ad-gate').style.display='none';const f=adAfter||fetchLearning;adAfter=null;f();return;}
     er.textContent=d.error||'登入失敗';
   }catch(e){er.textContent='連線失敗：'+e.message;}
   btn.disabled=false;btn.textContent='登入';
@@ -9637,7 +9638,8 @@ function adGateCancel(){adAfter=null;document.getElementById('ad-gate').style.di
 // 後台頁面共用的登入檢查：未登入就跳出密碼視窗，登入成功後再執行 cb
 async function adGuard(cb){
   try{
-    if(adLogoutP){await adLogoutP;adLogoutP=null;}
+    // 12/06：上次登出沒完成（伺服器寫不進資料庫）→ 再試一次；仍失敗就要求重新輸入密碼，不沿用舊登入（並行呼叫共用同一次結果）
+    if(!(await adSettleLogout())){adAfter=cb;adGate('login','上次登出未完成（伺服器暫時無法寫入），請重新輸入密碼。');return false;}
     const st=await(await fetch('/api/admin/status',{cache:'no-store'})).json();
     if(st.required===false){adAuthed=false;return true;}
     if(!st.configured){adAfter=null;adGate('unconfigured');return false;}
@@ -9647,7 +9649,7 @@ async function adGuard(cb){
 }
 function adLock(msg){
   if(!adAuthed&&document.getElementById('ad-gate').style.display==='block')return;
-  adAuthed=false;try{fetch('/api/admin/logout',{method:'POST',keepalive:true});}catch(e){}
+  adAuthed=false;adLogoutP=adDoLogout(true);
   const pg=window._curPage;
   adAfter=pg==='health'?()=>fetchHealth():pg==='audit'?()=>fetchAudit():pg==='diag'?()=>fetchDiag():()=>fetchLearning();
   ['ad-main'].forEach(i=>{const e=document.getElementById(i);if(e)e.style.display='none';});
@@ -9665,9 +9667,19 @@ setInterval(async()=>{
   }
 },5000);
 var adLogoutP=null;
-function adLogoutQuiet(){adAuthed=false;try{adLogoutP=fetch('/api/admin/logout',{method:'POST',keepalive:true}).catch(()=>{});}catch(e){}}
+// 12/06 OD-1205-08：登出改成伺服器端撤銷；伺服器回非 2xx（例如資料庫寫不進去）就當作「沒登出」，不假裝成功
+async function adDoLogout(keep){try{const r=await fetch('/api/admin/logout',{method:'POST',keepalive:!!keep,cache:'no-store'});return r.ok;}catch(e){return false;}}
+function adLogoutQuiet(){adAuthed=false;adLogoutP=adDoLogout(true);}
+// 登出失敗的狀態保留到「重試成功」或「重新輸入密碼登入」為止；所有 adGuard 共用同一個登出／重試 Promise
+var adLogoutBad=false,adRetryP=null;
+async function adSettleLogout(){
+  if(adLogoutP){const p=adLogoutP,ok=await p;if(adLogoutP===p)adLogoutP=null;if(!ok)adLogoutBad=true;}
+  if(!adLogoutBad)return true;
+  if(!adRetryP)adRetryP=adDoLogout(false).finally(()=>{adRetryP=null;});
+  const ok=await adRetryP;if(ok)adLogoutBad=false;return ok;
+}
 addEventListener('pagehide',()=>{if(adAuthed){try{navigator.sendBeacon('/api/admin/logout');}catch(e){}}});
-async function adLogout(){adAuthed=false;try{await fetch('/api/admin/logout',{method:'POST'});}catch(e){}fetchLearning();}
+async function adLogout(){adAuthed=false;if(!(await adDoLogout(false))){adAuthed=true;alert('登出未完成（伺服器暫時無法寫入），目前仍是登入狀態，請稍後再按一次「登出」。');return;}fetchLearning();}
 // ── 勝率模型實驗室（Phase 2，2026-11-04）：訓練/評估、多模型競賽、版本排行、決策解釋 ──
 function lmFmt(v,u){return v===null||v===undefined?'—':v+(u||'');}
 async function lmCall(url){

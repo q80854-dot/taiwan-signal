@@ -118,6 +118,7 @@ def test_health_revenue_empty_is_fail(monkeypatch):
     import health, fundamentals
     monkeypatch.setattr(fundamentals, "fetch_monthly_revenue_map", lambda *a, **k: {})
     monkeypatch.setattr(fundamentals, "fetch_valuation_map", lambda *a, **k: {})
+    monkeypatch.setattr(fundamentals, "fetch_valuation_map_status", lambda *a, **k: ({}, []))   # 健檢改讀這個（UI5 第 6 輪）；不替換會嘗試連外
     monkeypatch.setattr(fundamentals, "material_news_fetch_ok", lambda: True)
     monkeypatch.setattr(fundamentals, "fetch_material_news_risk_map", lambda: {})
     items = {i["name"]: i for i in health.check_fundamentals()}

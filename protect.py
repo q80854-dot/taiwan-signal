@@ -22,18 +22,40 @@ _TICKER_RE = re.compile(r"^[0-9A-Za-z]{1,8}(\.(TW|TWO))?$", re.IGNORECASE)
 _TICKER_PATHS = ("/api/instruments/", "/api/quote/", "/api/fundamentals/")
 
 # 全站共通資料（不隨使用者而異）才能快取；/api/my、/api/me、/api/admin 等絕不在此列
+# ★ 12/05 稽核 SEC-04（2026-12-06）：改成「明確標記才快取」——鍵是 Flask 路由規則字串，必須完全相同才快取。
+#   原本以網址前綴比對（例如 "/api/market" 會連帶快取 /api/market/ 底下所有子路由），之後新增的子路由會在沒人注意下被共用快取。
+#   下表等於改版前實際會被快取的路由與秒數（逐條列出，行為不變）；新增路由預設不快取，要快取必須加進來。
+#   值為 None＝明確標記「不得快取」（依登入者個人資料產生的端點）。tests/test_p2sec_1206.py 檢查每個鍵都是實際存在的 GET 路由。
 _CACHE_TTL = {
     "/api/public/pulse": 5,
     "/api/signals": 15, "/api/market": 20, "/api/universe": 60, "/api/quote_status": 15,
-    "/api/intraday": 20, "/api/freshness": 20, "/api/taifex": 60, "/api/market_extras": 60, "/api/calendar": 300,
-    "/api/screener": 30, "/api/instruments/": 60, "/api/performance": 60, "/api/positions": 20,
-    "/api/news": 120, "/api/material_news": 120, "/api/fundamentals": 300,
-    "/api/analysis": 120, "/api/fundamentals_radar": 300, "/api/quote/": 10,
-    "/api/finmind/market": 120, "/api/finmind/stock/": 300,
+    "/api/intraday/overview": 20, "/api/intraday/series": 20, "/api/freshness": 20, "/api/taifex": 60,
+    "/api/market_extras": 60, "/api/calendar": 300,
+    "/api/screener": 30, "/api/instruments/<ticker>": 60, "/api/performance": 60, "/api/positions": 20,
+    "/api/material_news": 120, "/api/fundamentals/<code>": 300,
+    # 雷達只用端點自己的 120 秒快取（會比對底層估值是否換新）；共用快取不留（UI5 第 6 輪，複審 LOW-5）
+    "/api/fundamentals_radar": None,
+    "/api/analysis/foreign-flow": 120, "/api/quote/<code>": 10,
+    "/api/finmind/market": 120, "/api/finmind/stock/<code>": 300,
+    "/api/market/breadth": 20, "/api/market/inst-flow": 20, "/api/market/inst-flow-sectors": 20,
+    "/api/market/inst-rank": 20, "/api/market/inst-streak": 20, "/api/market/rankings": 20,
+    "/api/market/sectors": 20, "/api/market/turnover": 20,
     # 2026-12-03 自選股隱私：依登入者個人清單產生的端點一律不快取（快取鍵只分站主／會員兩種身分，會串給別的會員）
     "/api/news/watch": None,
     "/api/events": None,       # 站主與會員的通知不共用快取空間（站主回應大小不影響會員的快取命中；2026-12-03）
 }
+
+
+def _rule_regex(rule: str):
+    """路由規則 → 比對實際網址的正規式（<int:x> 只收數字，其餘參數收一段不含 / 的字）。"""
+    out, pos = "", 0
+    for m in re.finditer(r"<(?:([a-z]+):)?[^>]+>", rule):
+        out += re.escape(rule[pos:m.start()]) + (r"\d+" if m.group(1) == "int" else r"[^/]+")
+        pos = m.end()
+    return re.compile("^" + out + re.escape(rule[pos:]) + "$")
+
+
+_CACHE_RX = [(_rule_regex(k), v) for k, v in _CACHE_TTL.items() if "<" in k]
 _HEAVY = ("/api/screener", "/api/instruments/", "/api/fundamentals", "/api/news", "/api/material_news",
           "/api/market/inst-streak", "/api/market/inst-rank", "/api/analysis", "/api/finmind/stock/")
 # /api/stock_report/ 刻意不列入：產生 AI 財報可能要數分鐘，會佔住全站共用的重運算名額；它另有每 IP／全站產生上限（app._report_build_quota）
@@ -92,13 +114,54 @@ def _is_heavy(p: str) -> bool:
     return p.startswith(_HEAVY)
 
 
-def _ttl(p: str):
-    best = None
-    for k, v in _CACHE_TTL.items():
-        if p == k or p.startswith(k if k.endswith("/") else k + "/") or p == k.rstrip("/"):
-            if best is None or len(k) > best[0]:
-                best = (len(k), v)
-    return best[1] if best else None
+def _ttl(p: str, rule: str = None):
+    """快取秒數；只有 _CACHE_TTL 明確列出的路由才快取（SEC-04）。rule＝Flask 路由規則（請求中以它為準），
+    沒給時以網址比對（規則字串本身或代入參數後的網址都可以）。"""
+    if rule is not None:
+        return _CACHE_TTL.get(rule)
+    if p in _CACHE_TTL:
+        return _CACHE_TTL[p]
+    for rx, v in _CACHE_RX:
+        if rx.match(p):
+            return v
+    return None
+
+
+# ★ 12/05 稽核 SEC-03②（2026-12-06）：/api 的 GET 改成「白名單」——非站主（會員、或登入牆關閉時的訪客）只能用下表列出的路由，
+#   其餘 GET 一律 403（站主專屬）。原本靠會員模組的黑名單，新增站主 GET 忘了列就會對會員開放；改成預設拒絕。
+#   表內容＝tests/data/route_policy_1206.json 中分類為 member／public 的 GET 路由（人工審過）；
+#   tests/test_p2sec_1206.py 逐條比對兩者，新增路由沒分類、或分類與本表不一致，測試會失敗。
+#   這一層排在登入牆（members.gate）之後：未登入的人照舊先拿到 401。
+MEMBER_GET_RULES = frozenset({
+    "/api/autopsy", "/api/calendar", "/api/econ-calendar", "/api/events", "/api/explain/signal",
+    "/api/finmind/market", "/api/finmind/stock/<code>", "/api/freshness", "/api/fundamentals/<code>",
+    "/api/fundamentals_radar", "/api/index/history", "/api/instruments/<ticker>", "/api/intraday/overview",
+    "/api/intraday/series", "/api/market", "/api/market/breadth", "/api/market/inst-flow",
+    "/api/market/inst-flow-sectors", "/api/market/inst-rank", "/api/market/inst-streak", "/api/market/rankings",
+    "/api/market/sectors", "/api/market/turnover", "/api/market_extras", "/api/material_news", "/api/me",
+    "/api/my/alerts", "/api/my/feedback", "/api/my/notifications", "/api/my/prefs", "/api/my/watchlist",
+    "/api/my/watchlist/news", "/api/news/watch", "/api/performance", "/api/positions", "/api/public/heartbeat",
+    "/api/public/pulse", "/api/public/research-snapshots", "/api/public/research-snapshots/<int:snap_id>",
+    "/api/public/summary", "/api/quote/<code>", "/api/quote_status", "/api/regime", "/api/report/<kind>",
+    "/api/screener", "/api/signal_check/<key>", "/api/signals", "/api/state", "/api/stock_report/<code>",
+    "/api/summary/today", "/api/taifex", "/api/universe", "/api/world",
+})
+
+
+def member_get_guard():
+    """SEC-03②：非站主的 /api GET 只放行白名單路由。判斷站主身分失敗＝當成非站主（fail-closed）。"""
+    if request.method not in ("GET", "HEAD") or not request.path.startswith("/api/"):
+        return None
+    rule = request.url_rule.rule if request.url_rule is not None else None
+    if rule is None or rule in MEMBER_GET_RULES:
+        return None                     # 不存在的網址交給 Flask 回 404
+    try:
+        import members
+        if members.viewer_is_owner():
+            return None
+    except Exception:
+        pass
+    return _reject(403, "此功能僅限站主使用")
 
 
 def _reject(status: int, msg: str, retry: int = 0):
@@ -166,7 +229,7 @@ def after_auth_guard():
     if request.method != "GET":
         return None
     p = request.path
-    ttl = _ttl(p)
+    ttl = _ttl(p, request.url_rule.rule) if request.url_rule is not None else None
     if ttl:
         key = _cache_key()
         now = time.time()
@@ -272,9 +335,11 @@ def _scrub_internal(resp):
 
 _KEEP_5XX_BODY = ("/api/public/heartbeat",)
 # 5xx 只保留這些固定的狀態代碼（不含例外內容），讓前端分辨「讀不到」與其他錯誤（2026-12-05 Codex 審查）
-_SAFE_5XX_CODES = frozenset({"positions_unreadable", "report_save_failed", "report_unreadable"})   # report_unreadable：UI5 審查 12/06，前端據此顯示「報告讀取失敗」
+_SAFE_5XX_CODES = frozenset({"positions_unreadable", "report_save_failed", "admin_logout_failed",
+                              "report_unreadable"})   # report_unreadable：UI5 審查 12/06，前端據此顯示「報告讀取失敗」
 # 個人資料端點（自選股、本人公告、通知中心）：日誌只記路徑與狀態碼，不記回應內容（2026-12-03 自選股隱私）
-_PRIVATE_PREFIXES = ("/api/my/", "/api/news/watch", "/api/watchlist", "/api/events", "/api/admin/members")
+_PRIVATE_PREFIXES = ("/api/my/", "/api/news/watch", "/api/watchlist", "/api/events", "/api/admin/members",
+                     "/api/diagnostics/proxy_headers")   # 12/06 SEC-02：代理標頭診斷含來源 IP，日誌不記內容
 
 
 def _private_path(p: str) -> bool:
@@ -335,6 +400,7 @@ def clear_cache():
 def install(app):
     """在 members.gate 註冊『之後』呼叫：first_guard 插到最前面，快取與名額檢查接在登入檢查之後。"""
     app.before_request_funcs.setdefault(None, []).insert(0, first_guard)
+    app.before_request(member_get_guard)       # SEC-03②：登入牆之後、快取之前（快取不能比白名單先回應）
     app.before_request(after_auth_guard)
     app.after_request(after)
     app.teardown_request(teardown)

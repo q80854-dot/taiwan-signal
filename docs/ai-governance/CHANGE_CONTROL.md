@@ -77,6 +77,12 @@
 
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
+| 2026-12-06 | P2SEC-MERGE-R2 | 合併修正的複審：空白或格式不對的報告存檔列算讀不到；舊版雷達空榜時缺漏與沿用註記不重疊；報告不存在時也標出部分日期讀不到。 | 不需核准（顯示） | revert 本 PR merge commit |
+| 2026-12-06 | P2SEC-MERGE-R1 | 合併後審查修正：法人板塊空結果不進共用快取；歷史報告逐日分辨缺檔與讀取失敗；雷達負本益比改沒資料、雷達不進共用快取；缺漏與沿用註記不重疊；全市場清單寫入資料庫失敗留日誌。 | 不需核准（顯示與快取） | revert 本 PR merge commit |
+| 2026-12-06 | P2SEC-F02 | 資料庫連線總數上限 PG_MAX_OPEN=30、本服務連線 lock_timeout 5 秒、idle_in_transaction_session_timeout 60 秒；啟動建表維持原等鎖行為。查詢與資料不變，config_hash 不變。 | 不需核准（12/05 稽核 P2；DECISION_LOG） | Render 環境變數 `PG_MAX_OPEN=0`、`PG_LOCK_TIMEOUT_MS=0`、`PG_IDLE_TX_TIMEOUT_MS=0` 即回到原行為；或 revert 該 commit |
+| 2026-12-06 | P2SEC-SEC10 | CI 新增 bandit、gitleaks（只產報告、不擋合併，版本固定）。 | 不需核准（12/05 稽核 P2；DECISION_LOG） | revert 該 commit |
+| 2026-12-06 | P2SEC-SEC0304 | 非站主 /api GET 白名單；共用快取改為逐條路由明確標記（秒數不變）。 | 不需核准（12/05 稽核 P2；DECISION_LOG） | revert 該 commit |
+| 2026-12-06 | OWNER-1206-OD120508 | 後台密碼登入改為伺服器端可撤銷的工作階段（meta admin_sess:*、admin_session_epoch）；上線時現有後台 cookie 失效一次。 | 站主 12/06（OD-1205-08；DECISION_LOG） | revert 該 commit（站主再重新登入一次；meta 殘留列無害，可刪 `admin_sess:%` 與 `admin_session_epoch`） |
 | 2026-12-06 | UI5-1206-R4 | 估值取數：整批沒有任何有效本益比時算抓取失敗（上市改用 OpenAPI，仍沒有就沿用上次的值、2 分鐘後重試）。掃描輸入只在這種異常情況下不同（避免整個市場被當成虧損計分）；不改門檻與權重，config_hash 不變。 | 不需核准（資料取得修正） | revert 本 PR merge commit |
 | 2026-12-06 | UI5-1206-R5 | 基本面雷達與健檢顯示：冷啟動抓不到估值的市場標成缺漏、不標「沿用舊值」；負殖利率在雷達不顯示也不計入雷達分數；舊版雷達標出沿用舊值；健檢在估值某市場抓壞時給 warn。只影響網頁與健檢，掃描輸入不變，config_hash 不變。 | 不需核准（顯示修正） | revert 本 PR merge commit |
 | 2026-12-06 | UI5-1206-R6 | 基本面雷達只用本端點自己的 120 秒快取（會比對底層資料是否換新），不再進保護層 300 秒共用快取；健檢一次取得估值與失敗市場，空表時也列出失敗市場；雷達側欄本益比 0／負數顯示「—」、估值分不給分，殖利率異常值標待核對。只影響網頁與健檢，掃描輸入不變，config_hash 不變。 | 不需核准（顯示修正） | revert 本 PR merge commit |

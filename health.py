@@ -344,6 +344,13 @@ def _check_prod_config():
         warns.append(f"登入設定無法檢查（{e}）")
     if not (_os.environ.get("SESSION_SECRET") or "").strip():
         warns.append("沒有 SESSION_SECRET（登入憑證改用 Google 用戶端密鑰衍生；建議另設獨立密鑰）")
+    # ★ 2026-12-06 OD-D07（站主核准）：後台第二層密碼已啟用卻沒設密碼＝後台鎖住（fail-closed，不會因此放行），只提醒、不拒啟動
+    try:
+        import admin_auth as _aa
+        if _aa.REQUIRED and not _aa.configured():
+            warns.append("ADMIN_AUTH_REQUIRED=1 但 ADMIN_PASSWORD 未設或少於 8 碼：後台頁面已鎖住，請設定密碼")
+    except Exception as e:
+        warns.append(f"後台密碼設定無法檢查（{e}）")
     if fails:
         return _c(name, "fail", "；".join(fails + warns))
     if warns:

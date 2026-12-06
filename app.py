@@ -1073,12 +1073,36 @@ def public_heartbeat():
     body.pop("calendar_source", None)
     problems = body["problems"]
     # 2026-12-03 隱私稽核（使用者：系統有什麼問題只有站主看得到）：站外監測只需要 HTTP 狀態碼（200／503）；
-    # 細節（原因代碼、排程器分鐘數）只給站主，或帶 HEARTBEAT_TOKEN 的監測服務（?key=）。
-    _tok = os.environ.get("HEARTBEAT_TOKEN", "")
-    import hmac as _hm
-    if not (_viewer_is_owner() or (_tok and _hm.compare_digest(str(request.args.get("key", "")), _tok))):
+    # 細節（原因代碼、排程器分鐘數）只給站主，或帶 HEARTBEAT_TOKEN 的監測服務。
+    # ★ 2026-12-06 OD-1205-11（站主核准）：金鑰放在網址（?key=）會進存取紀錄。新增標頭 X-Heartbeat-Token（或
+    #   Authorization: Bearer）；既有 ?key= 繼續相容，站外監測不用立刻改。站主維運中心顯示最近一次用的是哪一種。
+    if not (_viewer_is_owner() or _heartbeat_token_ok()):
         body = {"ok": not problems}
     return jsonify(body), (503 if problems else 200)
+
+
+_HB_AUTH_LAST = {"via": None, "at": None}      # 最近一次帶正確金鑰的站外監測用哪種方式（header／query）；只在記憶體
+
+
+def _heartbeat_token_ok() -> bool:
+    """心跳金鑰檢查：標頭（新，建議）或網址參數 ?key=（舊，相容）。未設 HEARTBEAT_TOKEN＝一律不通過。"""
+    import hmac as _hm
+    tok = os.environ.get("HEARTBEAT_TOKEN", "")
+    if not tok:
+        return False
+    hdr, kind = request.headers.get("X-Heartbeat-Token"), "header"
+    if hdr is None:
+        auth = request.headers.get("Authorization", "")
+        if auth[:7].lower() == "bearer ":
+            hdr, kind = auth[7:].strip(), "bearer"
+    via = None
+    if hdr is not None and _hm.compare_digest(str(hdr).encode(), tok.encode()):
+        via = kind
+    elif "key" in request.args and _hm.compare_digest(str(request.args.get("key", "")).encode(), tok.encode()):
+        via = "query"
+    if via:
+        _HB_AUTH_LAST.update(via=via, at=_time.time())
+    return via is not None
 
 
 @app.route("/manifest.webmanifest")
@@ -1211,6 +1235,8 @@ def _ops_context() -> dict:
         ctx["heartbeat"] = _heartbeat_snapshot()      # 內含 calendar_source：心跳判斷交易日時實際用的日曆
     except Exception as e:
         logger.warning(f"_ops_context heartbeat: {e}")       # 留 None → 卡片標「讀不到」
+    # OD-1205-11：站外監測帶金鑰的方式（只回方式與時間，不回金鑰）
+    ctx["hb_auth"] = {"token_set": bool(os.environ.get("HEARTBEAT_TOKEN")), **_HB_AUTH_LAST}
     return ctx
 
 
@@ -1629,6 +1655,8 @@ def _radar_compute(kind, rev, val):
             except Exception: pb = None
             pe, y, pb = (None if (x is not None and not _math.isfinite(x)) else x for x in (pe, y, pb))   # NaN／無限大當成沒資料，也不寫進 JSON（UI5 第 4 輪）
             from fundamentals import valuation_value_ok as _vok
+            # 本益比 0 或負數也當成沒資料（淨值比上面已處理）：表格、側欄、前端篩選看到的是同一個值（UI5 複審 LOW-3；雷達分數照舊用原始估值）
+            pe = pe if _vok("pe", pe) else None
             if not _vok("yield_pct", y):    # 負的殖利率也算沒資料：顯示、篩選、雷達分數用同一個值（UI5 第 5 輪審查；超過異常上限的照舊顯示並標待核對）
                 y = None
             # ★ LIVE13：殖利率異常（>15%）隔離——不得當作高殖利率條件（顯示仍保留原值並標示待核對）
@@ -2621,6 +2649,7 @@ def api_market_inst_flow_sectors():
             dates = store.get_inst_dates(limit=days)      # 新到舊
             if not dates:
                 # 12/06 UI5：資料庫讀取失敗時 get_inst_dates 也回空，分不出來，所以不快取、文字不說死
+                protect.skip_shared_cache()     # 共用快取也不留：資料庫恢復後下一個請求就讀得到（p2sec 合併審查 MEDIUM）
                 return jsonify({"days": days, "dates": [], "latest_date": None, "unit": "張", "sectors": [],
                                 "note": "尚未累積足夠的三大法人（T86）資料，或資料暫時讀不到"})
             min_date = min(dates)
@@ -3026,7 +3055,9 @@ def api_report(kind):
         dates_failed = False
         if request.args.get("with_dates") == "1":
             try:
-                dates = reports.list_report_dates(kind)
+                _dst = {}
+                dates = reports.list_report_dates(kind, status=_dst)
+                dates_failed = bool(_dst.get("failed"))     # 有幾天讀不到：清單照列讀得到的，另標讀取不完整（p2sec 合併審查 MEDIUM）
             except Exception:
                 dates, dates_failed = [], True
         else:

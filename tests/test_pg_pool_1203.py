@@ -80,6 +80,7 @@ def fake_pg(monkeypatch):
         return c
     monkeypatch.setattr(ss, "_new_pg_conn", _direct)
     monkeypatch.setattr(ss, "PG_POOL_MAX", 10)
+    monkeypatch.setattr(ss, "_open_n", 0)          # 12/06 F-02：總連線數上限的計數，每個測試從 0 開始
     ss._idle.clear()
     yield ss.StateStore.__new__(ss.StateStore), made     # 不跑 _init_db（不碰真資料庫）
     ss._idle.clear()
