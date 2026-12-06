@@ -2176,3 +2176,70 @@ def test_r9_claim_longer_than_send_and_shorter_than_recheck():
     import scheduled_jobs as _sj
     assert TWScanEngine.NOTICE_TX_SEC > TWScanEngine.NOTICE_SEND_BUDGET_SEC + 20 + 30
     assert TWScanEngine.NOTICE_TX_SEC + 2 < _sj._FINAL_RECHECK_MIN * 60
+
+
+# ───────── 獨立 Claude 複審（c080bb9）指出的測試缺口 ─────────
+def test_r9_pending_written_before_claim(monkeypatch):
+    """先記待通知、再認領：認領後被砍時，待通知已在資料庫（Claude 複審 M7 變異）。"""
+    import telegram_bot
+    eng = TWScanEngine()
+    lb = ["寅（1414）"]
+    _clear_notice(eng, "0820", "terminal", lb)
+    order = []
+    o_ins, o_claim = store.insert_meta_if_absent, store.claim_notice
+    monkeypatch.setattr(store, "insert_meta_if_absent", lambda k, v: order.append("pending") or o_ins(k, v))
+    monkeypatch.setattr(store, "claim_notice",
+                        lambda k, ttl=600: (order.append("claim") if k.startswith("push_notice_tx:") else None) or o_claim(k, ttl))
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: True)
+    eng._notify_items("terminal", "0820", lb)
+    assert order[:2] == ["pending", "claim"]
+    _clear_notice(eng, "0820", "terminal", lb)
+
+
+def test_r9_send_alert_guard_reaches_http_retry(monkeypatch):
+    """send_alert → send_message（沒有期限）→ 每次 HTTP 重試前都查執行權（Claude 複審 M27 變異：原本只測到內層函式）。"""
+    import telegram_bot
+
+    class _R:
+        status_code = 429
+
+        def json(self):
+            return {"parameters": {"retry_after": 1}}
+    posts = []
+    state = {"held": True}
+
+    def post(*a, **k):
+        posts.append(1)
+        state["held"] = False           # 第一次送出後失去執行權
+        return _R()
+    monkeypatch.setattr(telegram_bot.requests, "post", post)
+    monkeypatch.setattr(telegram_bot.time, "sleep", lambda s: None)
+    monkeypatch.setattr(telegram_bot, "TELEGRAM_CHAT_ID", "1")
+    monkeypatch.setattr(telegram_bot, "TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setattr(store, "claim_notice", lambda k, ttl=600: True)
+    monkeypatch.setattr(store, "release_notice", lambda k: None)
+    monkeypatch.setattr(store, "add_event", lambda *a, **k: True)
+    telegram_bot.send_alert("x", "info", private=True, guard=lambda: state["held"])
+    assert posts == [1]
+
+
+def test_r9_notice_lost_reset_each_round(monkeypatch, alerts):
+    """上一輪通知遺失的旗標，下一輪定案推播開始時要重設，不能讓之後的定案永遠停在待推播（Claude 複審 M10b 變異）。"""
+    import telegram_bot
+    eng = TWScanEngine()
+    eng._notice_lost = True
+    monkeypatch.setattr(telegram_bot, "push_signal", lambda sig, **k: {"any_ok": True, "owner_ok": True})
+    monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
+    store.delete_meta("premarket_sent_date")
+    eng._push_premarket([_sig("r9-nl")], {}, slot="0820", resume=True)
+    assert eng._notice_lost is False
+
+
+def test_r9_push_signal_forwards_owner_unknown(monkeypatch):
+    """push_signal 要把帳本的站主狀態不明往上傳（Claude 複審 M12b 變異）。"""
+    import delivery
+    import telegram_bot
+    monkeypatch.setattr(delivery, "deliver", lambda *a, **k: {
+        "any_ok": False, "owner_ok": False, "owner_configured": True, "owner_unknown": True,
+        "unknown": 1, "rejected": 0, "accepted": 0, "pending": 0})
+    assert telegram_bot.push_signal(_sig("r9-ou"), occurrence="x:final")["owner_unknown"] is True
