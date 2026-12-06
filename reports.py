@@ -16,6 +16,8 @@ from __future__ import annotations
 import os
 import json
 import logging
+import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
 
 logger = logging.getLogger(__name__)
@@ -407,6 +409,27 @@ def _meta_key(kind: str, date_str: str) -> str:
     return f"report_{kind}_{date_str}"
 
 
+_PUSH_INTENT = threading.local()
+
+
+@contextmanager
+def push_intent():
+    """W10b（設計 v0.4 §3.2 第 2 點的限制）：排程、開機補發、AI 重試這些「產生後要推播」的 build_report 放在這裡面執行。
+    期間每個版本（規則版／AI 版）另存一份不可變副本（saved_copy_key，同一個鍵只寫第一次），
+    「報告已存檔、發送權與投遞快照都還沒寫」時中止的那一版，重試排程仍能從副本補送，不會因為同日下一版覆寫存檔而遺失。
+    站主手動重建（/api/report/<kind>/rebuild）不在這裡面，不會被自動推播。"""
+    prev = getattr(_PUSH_INTENT, "on", False)
+    _PUSH_INTENT.on = True
+    try:
+        yield
+    finally:
+        _PUSH_INTENT.on = prev
+
+
+def saved_copy_key(kind: str, date_str: str, src) -> str:
+    return f"saved:{date_str}:{kind}:{src}"
+
+
 def build_report(kind: str, store=None) -> dict:
     """產生一份報告並存入 DB。kind in {premarket, postmarket}。回傳報告 dict。
     ★ 2026-12-02 Codex 實作規劃 M2：排程、開機補發、手動重建都經過這裡，統一記錄應執行／完成（jobrun）。"""
@@ -498,6 +521,12 @@ def _build_report_impl(kind: str, store=None) -> dict:
     saved = False
     try:
         body = json.dumps(report, ensure_ascii=False)
+        if getattr(_PUSH_INTENT, "on", False):           # W10b：要推播的版本先存不可變副本（失敗不影響存檔）
+            try:
+                import delivery
+                delivery.save_snapshot(saved_copy_key(kind, date_str, narrative_source), body)
+            except Exception as e:
+                logger.warning(f"[報告] {kind} {date_str} 版本副本寫入失敗（仍照常存檔）: {e}")
         saved = store.set_meta(_meta_key(kind, date_str), body) is not False
         if saved:
             # latest 寫失敗時再試一次（短暫斷線）；仍失敗就記為存檔失敗，避免「當日鍵是新的、預設查詢卻是舊的」

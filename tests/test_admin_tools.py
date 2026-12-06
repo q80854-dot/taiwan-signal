@@ -38,22 +38,22 @@ def test_tools_owner_only(cl):
 
 
 def test_tools_status_shape(cl):
-    _login(cl, "q80855@gmail.com")                    # 站主
+    _login(cl, "owner-default@example.test")                    # 站主
     d = cl.get("/api/admin/tools").get_json()
     assert "market" in d and "cache_entries" in d and "jobs" in d and isinstance(d["jobs"], list)
 
 
 def test_tools_clear_cache(cl):
-    _login(cl, "q80855@gmail.com")
+    _login(cl, "owner-default@example.test")
     r = cl.post("/api/admin/tools", json={"action": "clear_cache"}, headers=H)
     assert r.status_code == 200 and r.get_json().get("ok") is True
 
 
 def test_tools_unknown_action(cl):
-    _login(cl, "q80855@gmail.com")
+    _login(cl, "owner-default@example.test")
     assert cl.post("/api/admin/tools", json={"action": "nope"}, headers=H).status_code == 400
 
 
 def test_tools_needs_header(cl):
-    _login(cl, "q80855@gmail.com")
+    _login(cl, "owner-default@example.test")
     assert cl.post("/api/admin/tools", json={"action": "clear_cache"}).status_code == 403
