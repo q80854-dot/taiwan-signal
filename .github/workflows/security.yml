@@ -56,7 +56,8 @@ jobs:
           tar xzf gitleaks.tgz gitleaks
       - name: gitleaks（只產報告；--redact 不在日誌印出祕密本身）
         run: |
-          ./gitleaks git . --redact --no-banner --exit-code 0 --report-format json --report-path gitleaks-report.json
+          ./gitleaks git . --redact --no-banner --exit-code 0 --report-format json --report-path gitleaks-report.json \
+            --log-opts="--full-history --all --diff-filter=tuxdb --diff-merges=first-parent"
           n=$(python3 -c "import json;print(len(json.load(open('gitleaks-report.json'))))")
           { echo "## gitleaks（只產報告，不擋合併）"; echo "疑似祕密：${n} 筆（內容已遮蔽；請到日誌看檔案與 commit）"; } >> "$GITHUB_STEP_SUMMARY"
           python3 -c "import json;[print(f\"{x.get('RuleID')}  {x.get('File')}:{x.get('StartLine')}  commit {str(x.get('Commit'))[:12]}\") for x in json.load(open('gitleaks-report.json'))]"

@@ -535,7 +535,7 @@ async function adLogin(ev){
   try{
     const r=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pw})});
     const d=await r.json();
-    if(r.ok){document.getElementById('ad-pw').value='';adLogoutP=null;adAuthed=true;adLast=Date.now();document.getElementById('ad-gate').style.display='none';const f=adAfter||fetchLearning;adAfter=null;f();return;}
+    if(r.ok){document.getElementById('ad-pw').value='';adLogoutP=null;adLogoutBad=false;adAuthed=true;adLast=Date.now();document.getElementById('ad-gate').style.display='none';const f=adAfter||fetchLearning;adAfter=null;f();return;}
     er.textContent=d.error||'登入失敗';
   }catch(e){er.textContent='連線失敗：'+e.message;}
   btn.disabled=false;btn.textContent='登入';
@@ -545,11 +545,8 @@ function adGateCancel(){adAfter=null;document.getElementById('ad-gate').style.di
 // 後台頁面共用的登入檢查：未登入就跳出密碼視窗，登入成功後再執行 cb
 async function adGuard(cb){
   try{
-    if(adLogoutP){
-      const done=await adLogoutP;adLogoutP=null;
-      // 12/06：上次登出沒完成（伺服器寫不進資料庫）→ 再試一次；仍失敗就要求重新輸入密碼，不沿用舊登入
-      if(!done&&!(await adDoLogout(false))){adAfter=cb;adGate('login','上次登出未完成（伺服器暫時無法寫入），請重新輸入密碼。');return false;}
-    }
+    // 12/06：上次登出沒完成（伺服器寫不進資料庫）→ 再試一次；仍失敗就要求重新輸入密碼，不沿用舊登入（並行呼叫共用同一次結果）
+    if(!(await adSettleLogout())){adAfter=cb;adGate('login','上次登出未完成（伺服器暫時無法寫入），請重新輸入密碼。');return false;}
     const st=await(await fetch('/api/admin/status',{cache:'no-store'})).json();
     if(st.required===false){adAuthed=false;return true;}
     if(!st.configured){adAfter=null;adGate('unconfigured');return false;}
@@ -580,5 +577,13 @@ var adLogoutP=null;
 // 12/06 OD-1205-08：登出改成伺服器端撤銷；伺服器回非 2xx（例如資料庫寫不進去）就當作「沒登出」，不假裝成功
 async function adDoLogout(keep){try{const r=await fetch('/api/admin/logout',{method:'POST',keepalive:!!keep,cache:'no-store'});return r.ok;}catch(e){return false;}}
 function adLogoutQuiet(){adAuthed=false;adLogoutP=adDoLogout(true);}
+// 登出失敗的狀態保留到「重試成功」或「重新輸入密碼登入」為止；所有 adGuard 共用同一個登出／重試 Promise
+var adLogoutBad=false,adRetryP=null;
+async function adSettleLogout(){
+  if(adLogoutP){const p=adLogoutP,ok=await p;if(adLogoutP===p)adLogoutP=null;if(!ok)adLogoutBad=true;}
+  if(!adLogoutBad)return true;
+  if(!adRetryP)adRetryP=adDoLogout(false).finally(()=>{adRetryP=null;});
+  const ok=await adRetryP;if(ok)adLogoutBad=false;return ok;
+}
 addEventListener('pagehide',()=>{if(adAuthed){try{navigator.sendBeacon('/api/admin/logout');}catch(e){}}});
 async function adLogout(){adAuthed=false;if(!(await adDoLogout(false))){adAuthed=true;alert('登出未完成（伺服器暫時無法寫入），目前仍是登入狀態，請稍後再按一次「登出」。');return;}fetchLearning();}

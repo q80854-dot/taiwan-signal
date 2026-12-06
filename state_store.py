@@ -168,9 +168,16 @@ class _CursorShim:
     def __init__(self, raw, is_pg: bool):
         self._raw = raw          # sqlite3.Connection 或 psycopg2 cursor
         self._pg = is_pg
+        self._pid = os.getpid()
+
+    def _same_process(self):
+        # 12/06 F-02（Codex）：fork 前借出的連線不在子程序送 SQL（會和父程序搶同一條連線）
+        if self._pid != os.getpid():
+            raise psycopg2.InterfaceError("連線屬於父程序（fork 前借出），子程序不可使用")
 
     def execute(self, sql: str, params: tuple = ()):
         if self._pg:
+            self._same_process()
             self._raw.execute(sql.replace("?", "%s"), params)
             return self._raw
         return self._raw.execute(sql, params)
@@ -178,6 +185,7 @@ class _CursorShim:
     def executescript(self, sql: str):
         # psycopg2 cursor.execute 可以一次送出多個以 ; 分隔的 DDL 陳述句，不需要 executescript
         if self._pg:
+            self._same_process()
             self._raw.execute(sql)
         else:
             self._raw.executescript(sql)

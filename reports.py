@@ -45,22 +45,36 @@ _MD_LINK_RE = _re_ai.compile(r"!?\[([^\]\n]{0,200})\]\(([^)\n]{1,2000})\)")
 # 前面不用 \b：中文字在 Python 也算「字元」，「詳見https://…」之間沒有字界（Codex 12/06 第 2 輪）
 _SCHEME_RE = _re_ai.compile(r"(?i)(?<![A-Za-z0-9])(?:https?|ftp|file|javascript|vbscript|data|tg|mailto):" + _URL_TAIL)
 _WWW_RE = _re_ai.compile(r"(?i)(?<![A-Za-z0-9.-])www\." + _URL_TAIL)
-_GTLDS = ("com|net|org|edu|gov|info|biz|xyz|top|app|dev|link|site|online|club|shop|live|news|blog|cloud|tech|"
-          "store|page|pro|mobi|asia|icu|vip|work|click|space|website|fun|ltd|art")
+_GTLDS = frozenset((
+    "com|net|org|edu|gov|info|biz|xyz|top|app|dev|link|site|online|club|shop|live|news|blog|cloud|tech|"
+    "store|page|pro|mobi|asia|icu|vip|work|click|space|website|fun|ltd|art|finance|money|bank|capital|fund|"
+    "invest|trade|market|exchange|crypto|io|co|me|ly|cc|gg|to|ai|tv|fm").split("|"))
+# 候選裸網域：一段段「標籤.」再接頂級網域，之後可接埠號、路徑、查詢字串或片段；每段標籤必以「.」結尾，沒有歧義
 _DOMAIN_RE = _re_ai.compile(
-    r"(?i)(?<![A-Za-z0-9@.-])(?P<host>(?:[A-Za-z0-9-]{1,63}\.){1,8})"
-    r"(?P<tld>" + _GTLDS + r"|[a-z]{2})(?:\.[a-z]{2})?"
-    r"(?![A-Za-z0-9-])(?P<path>/" + _URL_TAIL + ")?")
-_TICKER_HOST_RE = _re_ai.compile(r"(?:\d{4,6}[A-Z]?|[A-Z]{1,5})\.")
+    r"(?<![A-Za-z0-9@.-])(?P<host>(?:[A-Za-z0-9-]{1,63}\.){1,8})(?P<tld>[A-Za-z]{2,24})"
+    r"(?![A-Za-z0-9-])(?P<path>[/?#:]" + _URL_TAIL + ")?")
+_TW_TICKER_RE = _re_ai.compile(r"\d{4,6}[A-Za-z]?\.")
 
 
 def _domain_sub(m):
-    """裸網域（含 .tw 等國碼網域）一律移除；只保留像股票代號的寫法：2330.TW、00878.tw、TSM.US（單段、大寫國碼、沒有路徑）。"""
-    host, tld = m.group("host"), m.group("tld")
-    if not m.group("path") and host.count(".") == 1 and len(tld) == 2 and _TICKER_HOST_RE.fullmatch(host) \
-            and (host[0].isdigit() or tld.isupper()):
+    """判斷候選是不是網址（Codex 12/06 第 3 輪）：
+    - 後面接埠號／路徑／查詢字串／片段 → 一律移除。
+    - 兩個字母的國碼網域（.tw、.me…）與常見頂級網域（不分大小寫）→ 移除；例外是台股代號寫法 2330.TW、6488.TWO
+      與「數字＋兩個字母單位」（1.5bn、3.2KB）。
+    - 其他較長的頂級網域：全小寫（像網址，例如 example.finance）才移除；大寫縮寫如 E.SUN、Q3.EPS 保留。"""
+    host, tld, path = m.group("host"), m.group("tld"), m.group("path")
+    if path:
+        return _URL_GONE
+    tl = tld.lower()
+    if tl in ("tw", "two") and host.count(".") == 1 and _TW_TICKER_RE.fullmatch(host):
         return m.group(0)
-    return _URL_GONE
+    if len(tld) == 2 and host.count(".") == 1 and host[:-1].isdigit():
+        return m.group(0)                   # 數字＋單位（1.5bn、3.2KB），不是網址
+    if len(tld) == 2 or tl in _GTLDS:
+        return _URL_GONE
+    if tld.islower() and any(ch.islower() for ch in host):
+        return _URL_GONE
+    return m.group(0)
 
 
 def sanitize_ai_text(text):

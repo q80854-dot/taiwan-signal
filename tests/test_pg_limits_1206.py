@@ -267,6 +267,25 @@ def test_connection_borrowed_across_fork_not_pooled_in_child(fake, monkeypatch):
         ss._inherited.clear()
 
 
+def test_cursor_refuses_sql_in_forked_child(fake, monkeypatch):
+    """Codex 12/06 第 3 輪：在 with 區塊內 fork，子程序不能用父程序的 cursor 送 SQL。"""
+    store, made = fake
+    real_pid = os.getpid()
+    with pytest.raises(psycopg2.InterfaceError):
+        with store._conn() as c:
+            c.execute("SELECT 1")
+            monkeypatch.setattr(ss.os, "getpid", lambda: real_pid + 100000)
+            try:
+                c.execute("SELECT 2")
+            finally:
+                pass
+    monkeypatch.setattr(ss.os, "getpid", lambda: real_pid)
+    try:
+        assert "SELECT 2" not in made[0].sql and "SELECT 1" in made[0].sql
+    finally:
+        ss._inherited.clear()
+
+
 def test_lease_and_notice_run_as_critical(monkeypatch):
     """acquire/renew/release_lease、claim/release_notice 都包在 _critical 裡。"""
     seen = []

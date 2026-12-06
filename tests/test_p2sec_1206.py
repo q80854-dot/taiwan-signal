@@ -298,6 +298,7 @@ def test_ci_security_scans_pinned_and_non_blocking():
     assert re.search(r'GITLEAKS_VERSION: "\d+\.\d+\.\d+"', sec) and re.search(r'GITLEAKS_SHA256: "[0-9a-f]{64}"', sec)
     assert "sha256sum -c" in sec and "--redact" in sec
     assert sec.count("continue-on-error: true") >= 2 and "--exit-zero" in sec and "--exit-code 0" in sec
+    assert "--diff-merges=first-parent" in sec                                # 只在合併提交引入的祕密也掃得到
     assert "-f json" in sec and "-f txt" not in sec and "cat bandit-report" not in sec   # 日誌只列規則／檔名／行號，不印原始碼片段
 
 
@@ -525,7 +526,8 @@ def test_admin_frontend_logout_checks_server_result():
     js = open(os.path.join(ROOT, "templates", "dashboard", "38-misc-fundamentals.js"), encoding="utf-8").read()
     assert "async function adDoLogout(keep)" in js and "return r.ok;" in js
     assert "adLogoutQuiet(){adAuthed=false;adLogoutP=adDoLogout(true);}" in js
-    assert "if(!done&&!(await adDoLogout(false))){adAfter=cb;adGate('login'" in js
+    assert "if(!(await adSettleLogout())){adAfter=cb;adGate('login'" in js
+    assert "if(!adRetryP)adRetryP=adDoLogout(false)" in js and "adLogoutP=null;adLogoutBad=false;adAuthed=true;" in js
     assert "if(!(await adDoLogout(false))){adAuthed=true;alert(" in js
     built = open(os.path.join(ROOT, "templates", "dashboard.html"), encoding="utf-8").read()
     assert "async function adDoLogout(keep)" in built
@@ -541,9 +543,27 @@ def test_sanitize_chinese_adjacent_and_cctld():
     import reports as R
     cases = {"詳見https://example.tw/a": "https", "看www.foo.tw": "www", "請上evil.tw/login": "evil",
              "去 example.com.tw 看": "example", "t.me/abc": "t.me", "前往hxxp與tg:resolve": "tg:",
-             "EVIL.TW/x": "EVIL"}
+             "EVIL.TW/x": "EVIL", "EVIL.TW": "EVIL", "EVIL.TW?login=1": "EVIL", "example.finance": "example",
+             "evil.com:8080": "evil", "TSM.US": "TSM"}
     for t, bad in cases.items():
         o = R.sanitize_ai_text(t)
         assert bad not in o and R._URL_GONE in o, (t, o)
-    keep = "台積電 2330.TW 上漲 1.5%，00878.tw 配息，TSM.US 走弱，E.SUN、No.1、e.g.、U.S. 不受影響"
+    keep = "台積電 2330.TW 上漲 1.5%，6488.TWO 持平，00878.tw 配息，營收 1.5bn、3.2KB，E.SUN、Q3.EPS、No.1、e.g.、U.S.、Ph.D. 不受影響"
     assert R.sanitize_ai_text(keep).split("\n", 1)[1] == keep
+
+
+def test_admin_relogin_revokes_previous_session(adm, monkeypatch):
+    """Codex 12/06 第 3 輪：登出沒成功、之後重新登入：瀏覽器帶來的舊工作階段先撤銷；撤銷不了就不發新的。"""
+    from state_store import store
+    c = A.app.test_client()
+    assert _admin_login(c).status_code == 200
+    old = _cookie(c, adm.COOKIE)
+    real_del = store.delete_meta
+    monkeypatch.setattr(store, "delete_meta", lambda k: False)
+    assert c.post("/api/admin/logout").status_code == 503 and adm.valid(old)
+    r = _admin_login(c)
+    assert r.status_code == 503 and _cookie(c, adm.COOKIE) == old             # 撤銷不了：不發新的
+    monkeypatch.setattr(store, "delete_meta", real_del)
+    assert _admin_login(c).status_code == 200
+    new = _cookie(c, adm.COOKIE)
+    assert new != old and adm.valid(new) and not adm.valid(old)               # 舊的副本失效

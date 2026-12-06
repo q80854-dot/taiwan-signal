@@ -270,6 +270,10 @@ def login():
         return jsonify({"error": "密碼不正確"}), 401
     with _lock:
         _fails.pop(ip, None)
+    # Codex 12/06 第 3 輪：瀏覽器還帶著上一次的登入（例如上次登出沒成功）→ 先撤銷舊的，撤銷不了就不發新的，
+    # 避免舊 cookie 的副本在重新登入後仍然有效。
+    if revoke(request.cookies.get(COOKIE, "")) == "unknown":
+        return jsonify({"error": "後台登入暫時無法使用（資料庫無法寫入），請稍後再試"}), 503
     tok = issue()
     if not tok:
         return jsonify({"error": "後台登入暫時無法使用（資料庫無法寫入），請稍後再試"}), 503
