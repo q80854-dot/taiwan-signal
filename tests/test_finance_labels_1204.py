@@ -45,9 +45,10 @@ def test_sentiment_thresholds_unchanged():
 def test_inst_rank_returns_price_date(monkeypatch):
     import app as A
     import data_fetcher, stock_universe
-    monkeypatch.setattr(data_fetcher, "fetch_institutional_flow",
-                        lambda: {"2330": {"name": "台積電", "foreign_net": 100, "trust_net": 5, "total_net": 120}})
-    monkeypatch.setattr(data_fetcher, "inst_status", lambda: {"date": "20261203"})
+    flow = {"2330": {"name": "台積電", "foreign_net": 100, "trust_net": 5, "total_net": 120}}
+    monkeypatch.setattr(data_fetcher, "fetch_institutional_flow", lambda: flow)
+    # 12/06 UI5：日期只認「這一份資料」登記的 meta（與正式環境 fetch_institutional_flow 相同），不再退回 inst_status()
+    monkeypatch.setattr(data_fetcher, "_inst_by_obj", {"inst_today": (flow, "20261203", "twse_t86")})
     monkeypatch.setattr(stock_universe, "build_live_universe",
                         lambda: [{"code": "2330", "name": "台積電", "close": 1000, "change_pct": 1.0, "quote_date": "2026-12-04"}])
     with A.app.test_request_context("/api/market/inst-rank"):
