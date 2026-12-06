@@ -156,7 +156,8 @@ def test_no_retry_after_deadline(monkeypatch, tg):
     calls = []
     monkeypatch.setattr(store, "claim_gate", lambda *a, **k: calls.append(1) or "error")
     monkeypatch.setattr(sj, "_past_deadline", lambda kind, d=None: True)
-    assert sj._push_report_tg("premarket", _rep("2099-02-12")) is False and len(calls) == 1
+    # 第 2 輪複審 #1：第一次嘗試前就查期限，已過期連發送權都不取
+    assert sj._push_report_tg("premarket", _rep("2099-02-12")) is False and len(calls) == 0
 
 
 # ── 12/06 複審 #2：部署交接期 ──
@@ -244,26 +245,26 @@ def test_manual_resend_loses_to_inflight_auto_send():
     assert delivery.resend(rid, sender=lambda *a: calls.append(1) or {"result": "accepted"}) == \
         {"ok": False, "error": "status_sending"}
     rid2 = _seg_row("retryable", subject="rule:vabc:p3of3")
-    real = delivery.deliver
 
-    def racing_deliver(*a, **k):                         # 補送期間另一方（自動重試）試圖搶同一段
+    def racing_sender(*a):                               # 補送傳輸期間另一方（自動重試）試圖搶同一段
         assert delivery._claim(("2099-02-09:premarket", "report_premarket", "rule:vabc:p3of3", "123456789")) is None
-        return real(*a, **k)
-    import unittest.mock as um
-    with um.patch.object(delivery, "deliver", racing_deliver):
-        assert delivery.resend(rid2, sender=lambda *a: calls.append(1) or {"result": "accepted"})["ok"]
+        calls.append(1)
+        return {"result": "accepted"}
+    assert delivery.resend(rid2, sender=racing_sender)["ok"]
     assert calls == [1]
 
 
 def test_manual_resend_crash_after_transmit_leaves_unknown(monkeypatch):
     """6b 後半：傳輸後、寫回前中止——原列與補送列都停在 sending，sweep_stale 轉 unknown，之後都不自動重送。"""
     rid = _seg_row("retryable")
+    sent = []
 
-    def crash_finish(key, tok, res):
-        raise RuntimeError("killed")
-    monkeypatch.setattr(delivery, "_finish", crash_finish)
-    with pytest.raises(RuntimeError):
-        delivery.resend(rid, sender=lambda *a: {"result": "accepted"})
+    def transmit_then_killed(*a):                        # 已傳出，寫回前程序被砍
+        sent.append(1)
+        raise Crash()
+    with pytest.raises(Crash):
+        delivery.resend(rid, sender=transmit_then_killed)
+    assert sent == [1]
     import time
     delivery.sweep_stale(now_ts=time.time() + delivery.SENDING_STALE_SEC + 60)
     with store._conn() as conn:
@@ -661,7 +662,7 @@ def test_retry_job_is_noop_when_flag_off(monkeypatch):
 def test_retry_job_sweeps_first_and_only_sends_today(wire, monkeypatch):
     order = []
     monkeypatch.setattr(delivery, "sweep_stale", lambda *a, **k: order.append("sweep") or 0)
-    monkeypatch.setattr(sj, "_report_retry_one", lambda kind, day, src, can_send=True: order.append((day, kind, src, can_send)) or "x")
+    monkeypatch.setattr(sj, "_report_retry_one", lambda kind, day, src, can_send=True, **k: order.append((day, kind, src, can_send)) or "x")
     out = sj.job_report_delivery_retry()
     assert order[0] == "sweep" and len(out) == 8
     today = sj.datetime.now(sj.TZ_TAIPEI).strftime("%Y-%m-%d")
@@ -756,3 +757,305 @@ def test_report_ssl_error_is_unknown_not_retried(monkeypatch, tg):
     assert sum(a.endswith(":unknown") for a in tg["alerts"]) == 3
     assert sj._report_retry_one("premarket", D, "rule") == "done"                   # 每段都到最終狀態
     assert len(calls) == 3 and _sts() == ["unknown"] * 3                            # 之後也不自動重送
+
+
+# ═════════ 第 2 輪複審（12/06 二審）═════════
+def _clock(monkeypatch, left0):
+    """假時鐘：距推播期限剩 left0 秒；_time.sleep 會讓時間前進（資料庫退避的等待也算進去）。"""
+    t = [0.0]
+    monkeypatch.setattr(sj, "_report_seconds_left", lambda kind, d=None: left0 - t[0])
+    monkeypatch.setattr(sj._time, "sleep", lambda s: t.__setitem__(0, t[0] + s))
+    return t
+
+
+# ── #1 截止時間：重試前、退避後、實際發送入口都查期限 ──
+def test_half_second_left_and_first_db_error_sends_nothing(monkeypatch, tg):
+    _clock(monkeypatch, 0.5)
+    real, calls = store.claim_gate, []
+    monkeypatch.setattr(store, "claim_gate", lambda *a, **k: calls.append(1) or ("error" if len(calls) == 1 else real(*a, **k)))
+    assert sj._push_report_tg("premarket", _rep("2099-04-01")) is False
+    assert calls == [1] and tg["sent"] == []                       # 退避 1 秒後已過期：不再取發送權、不送
+    assert store.gate_info(sj._report_gate_key("premarket", "2099-04-01", "rule")) == ("missing", None)
+
+
+def test_half_second_left_and_first_db_error_ledger_sends_nothing(wire, monkeypatch):
+    _clock(monkeypatch, 0.5)
+    real, calls = store.claim_gate, []
+    monkeypatch.setattr(store, "claim_gate", lambda *a, **k: calls.append(1) or ("error" if len(calls) == 1 else real(*a, **k)))
+    assert sj._push_report_tg("premarket", _rep(D, text=LONG)) is False
+    assert calls == [1] and wire["sent"] == [] and wire["legacy"] == []
+
+
+def test_expired_between_claim_and_telegram_is_not_sent(monkeypatch, tg):
+    """取得閘門花的時間（資料庫慢）跨過期限：發送入口再查一次，不送、閘門標 expired、站主可見事件。"""
+    t = _clock(monkeypatch, 0.5)
+    real = store.claim_gate
+
+    def slow_claim(*a, **k):
+        t[0] += 1                                                 # 這次資料庫操作花了 1 秒
+        return real(*a, **k)
+    monkeypatch.setattr(store, "claim_gate", slow_claim)
+    key = sj._report_gate_key("premarket", "2099-04-02", "rule")
+    assert sj._push_report_tg("premarket", _rep("2099-04-02")) is False and tg["sent"] == []
+    assert store.gate_info(key)[1]["transmit"] == "expired" and tg["alerts"] == [f"report_expired:{key}"]
+
+
+def test_expired_between_claim_and_first_segment_ledger_not_sent(wire, monkeypatch):
+    t = _clock(monkeypatch, 0.5)
+    real = store.claim_gate
+
+    def slow_claim(*a, **k):
+        t[0] += 1
+        return real(*a, **k)
+    monkeypatch.setattr(store, "claim_gate", slow_claim)
+    assert sj._push_report_tg("premarket", _rep(D, text=LONG)) is False
+    assert wire["sent"] == [] and _sts() == ["pending"] * 3       # 段落已登記但一段都沒送；過期由重試排程記成事件
+
+
+# ── #2 Postgres 提交結果不明：同一個 holder 重試時冪等重取 ──
+def test_commit_succeeded_but_raised_retry_reclaims_and_sends_once(monkeypatch, tg):
+    real, calls = store.claim_gate, []
+
+    def commit_then_raise(*a, **k):                               # 第一次：交易已提交，但用戶端收到例外（claim_gate 回 error）
+        calls.append(1)
+        st = real(*a, **k)
+        return "error" if len(calls) == 1 else st
+    monkeypatch.setattr(store, "claim_gate", commit_then_raise)
+    monkeypatch.setattr(sj, "_past_deadline", lambda kind, d=None: False)
+    assert sj._push_report_tg("premarket", _rep("2099-04-03")) is True
+    assert len(calls) == 2 and len(tg["sent"]) == 1 and tg["alerts"] == []
+    assert store.gate_info(sj._report_gate_key("premarket", "2099-04-03", "rule"))[1]["transmit"] == "done"
+
+
+def test_commit_succeeded_but_raised_ledger_sends_each_segment_once(wire, monkeypatch):
+    real, calls = store.claim_gate, []
+
+    def commit_then_raise(*a, **k):
+        calls.append(1)
+        st = real(*a, **k)
+        return "error" if len(calls) == 1 else st
+    monkeypatch.setattr(store, "claim_gate", commit_then_raise)
+    assert sj._push_report_tg("premarket", _rep(D, text=LONG)) is True
+    assert len(calls) == 2 and _sts() == ["accepted"] * 3 and wire["acc"] == _bodies() and len(wire["sent"]) == 3
+
+
+def test_idempotent_reclaim_rules_and_rewrites_missing_segments():
+    key = "report_tg:premarket:2099-04-04:rule"
+    assert store.claim_gate(key, 60, "me", "ledger", "v1", transmit="started") == "ok"       # 段落沒寫進去（模擬）
+    items = [{"occurrence_key": "2099-04-04:premarket", "message_kind": "report_premarket", "subject_key": "rule:vv1:p1of1",
+              "recipient": {"recipient_key": "123456789", "roles": ["owner"]}, "body": "b"}]
+    ins = lambda conn: delivery.insert_items(conn, items)          # noqa: E731
+    assert store.claim_gate(key, 60, "other", "ledger", "v1", transmit="started", extra=ins) == "taken"
+    assert delivery.rows_for("2099-04-04:premarket", "report_premarket") == []
+    assert store.claim_gate(key, 60, "me", "ledger", "v1", transmit="started", extra=ins) == "ok"   # 自己的：補寫段落
+    assert [r["status"] for r in delivery.rows_for("2099-04-04:premarket", "report_premarket")] == ["pending"]
+    assert store.claim_gate(key, 60, "me", "ledger", "v1", transmit="started", extra=ins) == "ok"   # 再一次也不重複
+    assert len(delivery.rows_for("2099-04-04:premarket", "report_premarket")) == 1
+    assert store.claim_gate(key, 60, "me", "ledger", "v2", transmit="started") == "taken"           # 版本不同不算
+    store.gate_set(key, "done", holder="me")
+    assert store.claim_gate(key, 60, "me", "ledger", "v1", transmit="started") == "taken"           # 已 done 不重取
+    k2 = "report_tg:premarket:2099-04-04:ai"
+    assert store.claim_notice(k2, 60) is True                                                        # 舊版登記（沒有 gate 列）
+    assert store.claim_gate(k2, 60, "me", "legacy", "v1", transmit="started") == "taken"
+
+
+# ── #3 帳本重試整輪時間預算；429 的等待計入預算 ──
+def test_budget_exhausted_leaves_rest_for_next_round(wire, monkeypatch):
+    wire["script"] = list(RETRY4)
+    sj._push_report_tg("premarket", _rep(D, text=LONG))             # 第 1 段 retryable，2、3 段 pending
+    wire["sent"].clear()
+    assert sj._report_retry_one("premarket", D, "rule", budget_until=time.time() - 1) == "budget"
+    assert wire["sent"] == []
+    real_time, off = time.time, [0.0]
+    monkeypatch.setattr(sj._time, "time", lambda: real_time() + off[0])
+
+    def seg1_slow():
+        off[0] += 400                                               # 第 1 段花掉整輪預算
+        return {"result": "accepted"}
+    wire["script"] = [seg1_slow]
+    res = sj._report_ledger_process("premarket", D, "rule", store.gate_info(sj._report_gate_key("premarket", D, "rule"))[1]["version"],
+                                    budget_until=real_time() + sj._REPORT_RUN_BUDGET_SEC)
+    assert res["reason"] == "budget" and res["stopped_at"] == 2 and len(wire["sent"]) == 1
+    assert _sts() == ["accepted", "pending", "pending"]
+    monkeypatch.setattr(sj._time, "time", real_time)
+    assert sj._report_retry_one("premarket", D, "rule") == "complete"      # 下一輪送完
+    assert [t for _, t in wire["sent"]] == _bodies()
+
+
+def test_429_wait_counts_against_budget(wire, monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(delivery.time, "sleep", lambda s: sleeps.append(s))
+    wire["script"] = [{"result": "retryable", "retry_after": 30, "error": "429"}]
+    sj._push_report_tg("premarket", _rep(D, text=LONG))             # 首發：預算 300 秒，等 30 秒可以
+    assert sleeps == [30] and _sts() == ["accepted"] * 3
+    with store._conn() as conn:
+        conn.execute("DELETE FROM notification_deliveries")
+        conn.execute("DELETE FROM notice_gate")
+        conn.execute("DELETE FROM notice_log WHERE k LIKE 'report_tg:%'")
+    wire["script"] = list(RETRY4)
+    sj._push_report_tg("premarket", _rep(D, text=LONG))
+    wire["sent"].clear()
+    sleeps.clear()
+    wire["script"] = [{"result": "retryable", "retry_after": 30, "error": "429"}]
+    ver = store.gate_info(sj._report_gate_key("premarket", D, "rule"))[1]["version"]
+    res = sj._report_ledger_process("premarket", D, "rule", ver, budget_until=time.time() + 10)
+    assert sleeps == [] and len(wire["sent"]) == 1 and res["stopped_at"] == 1     # 等 30 秒會超過預算：不等，留到下一輪
+    assert _sts() == ["retryable", "pending", "pending"]
+
+
+def test_deliver_without_deadline_keeps_signal_behaviour(monkeypatch):
+    sleeps, seq = [], [{"result": "retryable", "retry_after": 30, "error": "429"}, {"result": "accepted"}]
+    monkeypatch.setattr(delivery.time, "sleep", lambda s: sleeps.append(s))
+    out = delivery.deliver("o", "signal", "2330.TW:buy", "x", OWNER, sender=lambda *a: seq.pop(0))
+    assert sleeps == [30] and out["by_recipient"]["123456789"] == "accepted"
+
+
+# ── #4 補送：已有 accepted 補送子列就拒絕；子列結果＋原列更新同一交易 ──
+def _child(parent_id, status, n=1):
+    with store._conn() as conn:
+        p = dict(conn.execute("SELECT * FROM notification_deliveries WHERE id=?", (parent_id,)).fetchone())
+    delivery.plan(p["occurrence_key"], p["message_kind"], f"{p['subject_key']}#resend{n}", "第二段", OWNER, resend_of=parent_id)
+    with store._conn() as conn:
+        conn.execute("UPDATE notification_deliveries SET status=? WHERE resend_of=?", (status, parent_id))
+
+
+def test_resend_refused_when_accepted_child_exists_old_data():
+    """修正前留下的舊資料：原列仍是 unknown，但已有 accepted 的補送子列 → 不再補送。"""
+    rid = _seg_row("unknown")
+    _child(rid, "accepted")
+    calls = []
+    assert delivery.resend(rid, sender=lambda *a: calls.append(1) or {"result": "accepted"}) == \
+        {"ok": False, "error": "already_resent_accepted"}
+    assert calls == [] and _status(rid) == "unknown"
+
+
+def test_resend_allowed_when_only_failed_children_exist():
+    rid = _seg_row("unknown")
+    _child(rid, "rejected")
+    calls = []
+    assert delivery.resend(rid, sender=lambda *a: calls.append(1) or {"result": "accepted"}) == {"ok": True, "status": "accepted"}
+    assert calls == [1] and _status(rid) == "accepted"
+    assert delivery.resend(rid, sender=lambda *a: calls.append(1) or {"result": "accepted"})["ok"] is False
+    assert calls == [1]
+
+
+def _failing_conn(monkeypatch, needle):
+    """store._conn 的替身：SQL 含 needle 時丟例外（交易回滾）。"""
+    from contextlib import contextmanager
+    real = store._conn
+
+    class Spy:
+        def __init__(self, inner):
+            self.inner = inner
+
+        def execute(self, sql, params=()):
+            if needle in sql:
+                raise RuntimeError("db down mid-transaction")
+            return self.inner.execute(sql, params)
+
+    @contextmanager
+    def spy_conn():
+        with real() as c:
+            yield Spy(c)
+    monkeypatch.setattr(store, "_conn", spy_conn)
+
+
+def test_resend_writeback_is_one_transaction(monkeypatch):
+    """寫回時原列更新失敗：子列的結果也一起回滾，兩列都留在 sending（之後 sweep 成 unknown，不自動重送）。"""
+    rid = _seg_row("retryable")
+    with monkeypatch.context() as m:
+        _failing_conn(m, "WHERE id=? AND attempt_token=?")
+        with pytest.raises(RuntimeError):
+            delivery.resend(rid, sender=lambda *a: {"result": "accepted"})
+    with store._conn() as conn:
+        assert sorted(dict(r)["status"] for r in conn.execute("SELECT status FROM notification_deliveries")) == ["sending", "sending"]
+
+
+def test_resend_claim_and_child_insert_are_one_transaction(monkeypatch):
+    rid = _seg_row("unknown")
+    calls = []
+    with monkeypatch.context() as m:
+        _failing_conn(m, "INSERT INTO notification_deliveries")
+        with pytest.raises(RuntimeError):
+            delivery.resend(rid, sender=lambda *a: calls.append(1) or {"result": "accepted"})
+    assert calls == [] and _status(rid) == "unknown"                  # 原列沒有卡在 sending
+    with store._conn() as conn:
+        assert dict(conn.execute("SELECT COUNT(*) AS n FROM notification_deliveries").fetchone())["n"] == 1
+
+
+# ── #5 舊表缺 resend_of：補欄位失敗不標記完成；管理查詢降級不 503 ──
+def test_ensure_table_column_failure_keeps_not_ready(monkeypatch):
+    monkeypatch.setattr(delivery, "_ready", False)
+    with monkeypatch.context() as m:
+        _failing_conn(m, "PRAGMA table_info")
+        delivery.ensure_table()
+        assert delivery._ready is False
+    delivery.ensure_table()
+    assert delivery._ready is True
+
+
+def test_admin_deliveries_ok_when_table_lacks_resend_of(monkeypatch):
+    import app as app_module
+    delivery.plan("o", "signal", "2330.TW:buy", "x", OWNER)
+    with store._conn() as conn:
+        conn.execute("ALTER TABLE notification_deliveries RENAME TO nd_w10b_bak")
+        conn.execute("""CREATE TABLE notification_deliveries (id INTEGER PRIMARY KEY AUTOINCREMENT,
+            occurrence_key TEXT NOT NULL, message_kind TEXT NOT NULL, subject_key TEXT NOT NULL,
+            recipient_key TEXT NOT NULL, roles TEXT, status TEXT NOT NULL, attempt_token TEXT,
+            attempts INTEGER DEFAULT 0, message_id TEXT, error TEXT, text_hash TEXT, ref TEXT, body TEXT,
+            created_at TEXT, updated_at TEXT)""")
+        conn.execute("INSERT INTO notification_deliveries (occurrence_key, message_kind, subject_key, recipient_key, status) "
+                     "VALUES ('o','signal','2330.TW:buy','123456789','unknown'), "
+                     "('2099-04-09:premarket','report_premarket','rule:vx:p1of1','123456789','unknown')")
+    try:
+        monkeypatch.setattr(delivery, "_ready", True)                 # 模擬補欄位失敗後程序以為表已就緒的舊版本行為
+        with app_module.app.test_request_context("/api/admin/deliveries"):
+            resp = app_module.api_admin_deliveries()
+        assert not isinstance(resp, tuple)                            # 沒有 503
+        j = resp.get_json()
+        assert j["counts"] == {"unknown": 1} and [r["message_kind"] for r in j["rows"]] == ["signal"]
+        assert [r["subject_key"] for r in j["report_incomplete"]] == ["rule:vx:p1of1"]
+        monkeypatch.setattr(delivery, "report_incomplete", lambda *a, **k: 1 / 0)    # 報告區塊整個失敗也只降級
+        with app_module.app.test_request_context("/api/admin/deliveries"):
+            j = app_module.api_admin_deliveries().get_json()
+        assert j["counts"] == {"unknown": 1} and j["report_incomplete"] == [] and j["report_incomplete_error"]
+    finally:
+        with store._conn() as conn:
+            conn.execute("DROP TABLE notification_deliveries")
+            conn.execute("ALTER TABLE nd_w10b_bak RENAME TO notification_deliveries")
+
+
+# ── #6 SSL：憑證驗證失敗（握手階段）＝確定沒送出 → retryable；其他 SSL 中斷 → 報告 unknown ──
+def _ssl_exc(inner):
+    import requests
+    from urllib3.exceptions import MaxRetryError, SSLError as U3SSLError
+    u = U3SSLError(inner)
+    u.__cause__ = inner
+    m = MaxRetryError(None, "https://api.telegram.org/x", u)
+    return requests.exceptions.SSLError(m)
+
+
+def test_ssl_cert_verify_failure_is_retryable_for_reports(monkeypatch):
+    import ssl
+    import requests
+    import telegram_bot
+    monkeypatch.setattr(telegram_bot, "TELEGRAM_BOT_TOKEN", "tok", raising=False)
+
+    def post(*a, **k):
+        raise _ssl_exc(ssl.SSLCertVerificationError(1, "certificate verify failed"))
+    monkeypatch.setattr(requests, "post", post)
+    assert delivery.send_once("1", "t") == {"result": "retryable", "error": "ssl_cert:SSLCertVerificationError"}
+    assert delivery.send_once_report("1", "t") == {"result": "retryable", "error": "ssl_cert:SSLCertVerificationError"}
+
+
+def test_ssl_other_failure_is_unknown_for_reports_with_type_kept(monkeypatch):
+    import ssl
+    import requests
+    import telegram_bot
+    monkeypatch.setattr(telegram_bot, "TELEGRAM_BOT_TOKEN", "tok", raising=False)
+
+    def post(*a, **k):
+        raise _ssl_exc(ssl.SSLEOFError(8, "EOF occurred in violation of protocol"))
+    monkeypatch.setattr(requests, "post", post)
+    assert delivery.send_once("1", "t") == {"result": "retryable", "error": "ssl:SSLEOFError"}       # 正式訊號分類不變
+    assert delivery.send_once_report("1", "t") == {"result": "unknown", "error": "ssl:SSLEOFError"}

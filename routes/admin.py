@@ -23,14 +23,24 @@ def api_admin_deliveries():
         st = st if st in delivery.STATUSES else None
         lim = max(1, min(int(request.args.get("limit", 100) or 100), 500))
         # W10b：訊號區塊只看訊號（設計 3.7 (a)）；站主報告另列統計與未完成的段落，站主確認後可逐段補送
-        return jsonify({"counts": delivery.counts_by_status(category="signal"),
-                        "rows": delivery.recent(lim, st, category="signal"),
-                        "reports": {"counts": delivery.counts_by_status(category="report"),
-                                    "rows": delivery.recent(lim, st, category="report")},
-                        "report_incomplete": delivery.report_incomplete()})
+        out = {"counts": delivery.counts_by_status(category="signal"),
+               "rows": delivery.recent(lim, st, category="signal")}
     except Exception as e:
         _core.logger.warning(f"api_admin_deliveries: {e}")
         return jsonify({"error": "投遞紀錄暫時讀不到"}), 503
+    # 12/06 二審 #5：報告區塊各自降級（例如舊表缺 resend_of），不讓正式訊號的管理查詢跟著 503
+    try:
+        out["reports"] = {"counts": delivery.counts_by_status(category="report"),
+                          "rows": delivery.recent(lim, st, category="report")}
+    except Exception as e:
+        _core.logger.warning(f"api_admin_deliveries reports: {e}")
+        out["reports"] = {"counts": {}, "rows": [], "error": "報告投遞紀錄暫時讀不到"}
+    try:
+        out["report_incomplete"] = delivery.report_incomplete()
+    except Exception as e:
+        _core.logger.warning(f"api_admin_deliveries report_incomplete: {e}")
+        out["report_incomplete"], out["report_incomplete_error"] = [], "報告未完成段落暫時讀不到"
+    return jsonify(out)
 
 
 @_core.app.route("/api/admin/jobs")

@@ -1345,6 +1345,9 @@ class StateStore:
     # 部署交接期（12/06 複審 #2）：新版在資料庫錯誤時一律不送，所以「新版放行＋舊版放行」不會發生；
     # 仍可能雙發的只剩舊版自己的放行——舊版實例的 claim_notice 遇到資料庫錯誤時回 True 照送，這時新版若已取得
     # （或之後取得）閘門也會送。這是舊程式碼的行為，新版無法阻止；第 1 步上線完成（所有實例都換新版）後就不再存在。
+    # ★ 部署程序（12/06 二審 #7）：第 1 步與第 2 步的部署（含任何新舊實例並存的滾動部署）都必須避開
+    #   07:30–09:30（盤前報告）與 14:30–17:30（盤後報告）兩個報告時段（台北時間），讓上述交接期不會遇到報告推播；
+    #   部署前確認當天該時段報告的閘門已是 done（或該時段尚未開始），部署後再看一次站主頁「報告未完成段落」。
     _gate_ready = False
 
     def _ensure_gate(self):
@@ -1360,7 +1363,8 @@ class StateStore:
         """回傳 "ok"（取得）／"taken"（別人已登記，含舊版 claim_notice）／"error"（資料庫錯誤：不放行）。
         12/06 複審 #1：transmit 可直接給 "started"，extra(conn) 在同一個交易內執行（例如寫入全部投遞段落）——
         取得發送權、標記已開始傳輸與登記段落是同一個交易，不會停在「已取得、還沒標記」的中間狀態；
-        extra 失敗時整個交易回滾（等同沒取得），回 "error"。"""
+        extra 失敗時整個交易回滾（等同沒取得），回 "error"。
+        12/06 二審 #2：notice_log 已有列、但 notice_gate 的持有者就是這次的 holder（同一次推播的重試）→ 冪等重取，回 "ok"。"""
         import time as _t
         try:
             self._ensure_gate()
@@ -1372,7 +1376,19 @@ class StateStore:
                 else:
                     cur = conn.execute("INSERT OR IGNORE INTO notice_log(k,ts) VALUES(?,?)", (key, now))
                 if (cur.rowcount or 0) <= 0:
-                    return "taken"
+                    # 12/06 二審 #2：Postgres 提交成功但用戶端收到例外（提交結果不明）時，呼叫端會用同一個 holder 重試；
+                    # 閘門已是自己的（且尚未 done／expired）就冪等重取：補寫 extra（段落 ON CONFLICT 不重複）並把 transmit 推進，回 "ok"。
+                    g = conn.execute("SELECT holder, path, version, transmit FROM notice_gate WHERE k=?", (key,)).fetchone()
+                    g = dict(g) if g else None
+                    if not (g and g.get("holder") == holder and g.get("path") == path and g.get("version") == version
+                            and g.get("transmit") in ("not_started", "started")):
+                        return "taken"
+                    if transmit == "started" and g.get("transmit") == "not_started":
+                        conn.execute("UPDATE notice_gate SET transmit=?, updated_at=? WHERE k=? AND holder=?",
+                                     (transmit, now, key, holder))
+                    if extra is not None:
+                        extra(conn)
+                    return "ok"
                 conn.execute("DELETE FROM notice_gate WHERE k=?", (key,))      # 過期的舊閘門列
                 conn.execute("INSERT INTO notice_gate(k,holder,path,version,transmit,ts,updated_at) VALUES(?,?,?,?,?,?,?)",
                              (key, holder, path, version, transmit, now, now))
