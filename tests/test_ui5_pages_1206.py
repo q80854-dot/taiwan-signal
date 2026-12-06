@@ -68,7 +68,8 @@ def test_inst_rank_dealer_and_total_lists_cached(monkeypatch):
     assert d["dealer_buy"][0]["dealer"] == 15 and d["dealer_sell"][0]["dealer"] == -25
     # 沒有自營商欄位的那一檔：不用「合計−外資−投信」推算（四捨五入後可能差 1 張），不列入自營商排行
     assert all(r["code"] != "2454" for k in ("dealer_buy", "dealer_sell") for r in d[k])
-    assert [r["dealer"] for r in d["total_buy"] if r["code"] == "2454"] == [None] and d["dealer_missing"] is False
+    # 有一檔沒有自營商明細（部分缺漏）也要標出，自營商空榜才不會說成「沒有符合條件」（UI5 第 2 輪審查）
+    assert [r["dealer"] for r in d["total_buy"] if r["code"] == "2454"] == [None] and d["dealer_missing"] is True
     assert [r["code"] for r in d["total_buy"]] == ["2330", "2454"] and [r["code"] for r in d["total_sell"]] == ["2317"]
     assert all(r["code"] not in ("0050", "1101") for k in ("foreign_buy", "foreign_sell", "total_buy", "total_sell") for r in d[k])
     assert "T86" in d["source"] and d["date"] == "20261204"
@@ -112,7 +113,7 @@ def test_t86_dealer_net_from_raw_shares():
     assert data_fetcher._lots(3500 - 1499 - 1499) == data_fetcher._lots(502)
     src = open(os.path.join(ROOT, "data_fetcher.py"), encoding="utf-8").read()
     assert 'dn = _lots(pi(row[18]) - pi(row[4]) - pi(row[10]))' in src
-    assert 'dn = _lots(sum(v.values()) - v["Foreign_Investor"] - v["Investment_Trust"])' in src
+    assert 'dn = (_lots(sum(v.values()) - v["Foreign_Investor"] - v["Investment_Trust"])' in src
 
 
 def test_val_date_parsing():
@@ -526,3 +527,69 @@ def test_inst_rank_cache_keyed_by_meta_and_unknown_date_hides_source(monkeypatch
     d = get()
     assert d["source_kind"] == "db" and d["stale"] is True and d["date"] == "20261203"
     assert d["dealer_missing"] is True and d["dealer_buy"] == [] and d["dealer_sell"] == []    # 資料庫備援沒有自營商欄位
+
+
+# ── UI5 第 2 輪審查（12/06 Codex）──
+def test_inst_fm_without_dealer_rows_gives_none_not_zero(monkeypatch):
+    import data_fetcher, finmind_data, stock_universe
+    monkeypatch.setattr(stock_universe, "_get_raw_universe", lambda: {"stocks": [
+        {"code": "2330", "name": "台積電", "market": "TSE"}, {"code": "2317", "name": "鴻海", "market": "TSE"}]})
+    rows = [{"stock_id": "2330", "date": "2026-12-04", "name": "Foreign_Investor", "buy": 5000, "sell": 1000},
+            {"stock_id": "2330", "date": "2026-12-04", "name": "Investment_Trust", "buy": 2000, "sell": 0},
+            {"stock_id": "2317", "date": "2026-12-04", "name": "Foreign_Investor", "buy": 3000, "sell": 0},
+            {"stock_id": "2317", "date": "2026-12-04", "name": "Investment_Trust", "buy": 0, "sell": 1000},
+            {"stock_id": "2317", "date": "2026-12-04", "name": "Dealer_self", "buy": 2000, "sell": 0},
+            {"stock_id": "2317", "date": "2026-12-04", "name": "Dealer_Hedging", "buy": 0, "sell": 1000}]
+    monkeypatch.setattr(finmind_data, "fm_get", lambda *a, **k: {"ok": True, "rows": rows})
+    res, st = data_fetcher._inst_fm("20261204")
+    assert st == "ok"
+    assert res["2330"]["dealer_net"] is None and res["2330"]["total_net"] == 6     # 沒有自營商類別：None，不是 0
+    assert res["2317"]["dealer_net"] == 1                                           # 有自營商類別：照算
+
+
+def test_inst_rank_unknown_meta_not_in_shared_cache(monkeypatch):
+    import data_fetcher, stock_universe
+    _reset_ui5_caches()
+    data = {"2330": {"name": "台積電", "foreign_net": 1, "trust_net": 1, "total_net": 3, "dealer_net": 1}}
+    monkeypatch.setattr(data_fetcher, "fetch_institutional_flow_info",
+                        lambda: (data, {"date": None, "stale": False, "source": "twse_t86"}))
+    monkeypatch.setattr(stock_universe, "build_live_universe", lambda: [
+        {"code": "2330", "name": "台積電", "close": 1000, "change_pct": 1.0, "quote_date": "2026-12-04"}])
+    c = A.app.test_client()
+    r1 = c.get("/api/market/inst-rank")
+    r2 = c.get("/api/market/inst-rank")
+    assert r1.status_code == 200 and r1.get_json()["date"] is None
+    assert r2.headers.get("X-Cache") != "HIT"                                 # 日期不明的結果：保護層共用快取也不留
+
+
+def test_radar_value_rows_all_blank_count_as_missing_and_empty_reason(monkeypatch):
+    import fundamentals as fd
+    _reset_ui5_caches()
+    rev = {"1101": {"name": "x", "sector_name": "水泥", "period": "11411", "yoy_pct": 30, "cum_yoy_pct": 20,
+                    "mom_pct": 2, "revenue": 500000, "revenue_ly": 300000}}
+    # 上市的列都在，但本益比、殖利率、淨值比全是空值：算整批缺漏
+    val = {"1101": {"pe": None, "yield_pct": None, "pb": None, "source": "twse_web", "date": "2026-12-04"},
+           "6488": {"pe": 30.0, "yield_pct": 1.0, "pb": 2.0, "source": "tpex_openapi", "date": "2026-12-04"}}
+    monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: rev)
+    monkeypatch.setattr(fd, "fetch_valuation_map", lambda: val)
+    from state_store import store as _st
+    monkeypatch.setattr(_st, "get_recent_signals", lambda limit=60, days_back=7: [])
+    c = A.app.test_client()
+    j = c.get("/api/fundamentals_radar?kind=value").get_json()
+    assert j["valuation_missing_markets"] == ["TSE"] and j["valuation_missing"] is True
+    assert j["empty"] is True and j["empty_reason"] == "no_valuation_data"   # 只剩一個市場有估值：不說成「沒有符合」
+    val["1101"]["pe"] = 40.0                                                   # 上市有估值、真的沒有符合
+    _reset_ui5_caches()
+    j = c.get("/api/fundamentals_radar?kind=value&_=2").get_json()
+    assert j["valuation_missing"] is False and j["empty_reason"] == "no_match"
+
+
+def test_round2_frontend_wiring():
+    js = open(os.path.join(ROOT, "templates", "dashboard", "34-radar-market.js"), encoding="utf-8").read()
+    i_otc = js.index("instOnly&&_x6.kmk==='OTC'?v5Empty(")
+    i_dm = js.index("kd.dealer_missing?v5Empty(")
+    assert i_otc < i_dm                                                        # 上櫃說明優先於自營商缺漏說明
+    assert "部分或全部股票沒有自營商明細" in js and "_x7.fvmk=" in js
+    m = open(os.path.join(ROOT, "templates", "dashboard", "38-misc-fundamentals.js"), encoding="utf-8").read()
+    assert "d.empty_reason==='no_valuation_data'" in m
+    assert "部分或全部股票沒有自營商明細" in HTML and "d.empty_reason==='no_valuation_data'" in HTML

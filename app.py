@@ -1648,14 +1648,15 @@ def _radar_compute(kind, rev, val):
         _resp["valuation_missing"] = bool(_resp["valuation_missing_markets"])
         if not rows:   # 12/06 fetch5：空結果標示原因（月營收讀不到時上層已回 503，這裡只剩估值缺漏或真的沒有符合）
             _resp["empty"] = True
-            _resp["empty_reason"] = "no_valuation_data" if (kind == "value" and not val) else "no_match"
+            _resp["empty_reason"] = "no_valuation_data" if (kind == "value" and _resp["valuation_missing"]) else "no_match"
         return _resp, 200
     except Exception as e:
         logger.error(f"api_fundamentals_radar: {e}"); return {"error": "基本面資料暫時無法取得", "load_failed": True}, 500
 
 def _valuation_missing_markets(val):
-    """估值表裡整批沒有資料的市場（TSE／OTC）。"""
-    have = {(v or {}).get("source") for v in (val or {}).values()}
+    """估值表裡整批沒有資料的市場（TSE／OTC）。本益比、殖利率、淨值比全空的列不算有資料（UI5 第 2 輪審查 12/06）。"""
+    have = {(v or {}).get("source") for v in (val or {}).values()
+            if any((v or {}).get(f) is not None for f in ("pe", "yield_pct", "pb"))}
     return [mk for mk, srcs in (("TSE", ("twse_web", "twse_openapi")), ("OTC", ("tpex_openapi",)))
             if not have.intersection(srcs)]
 
@@ -2469,6 +2470,8 @@ def api_market_inst_rank():
             return jsonify({"error": "法人排行暫時無法取得", "load_failed": True}), 503
         if resp.pop("_meta_ok", False):            # 這一份資料帶著日期與來源才快取；缺日期（不應發生）只回這一次
             c.update(v=resp, t=_t.time(), k=flow, m=mk)  # 留著這一份的參照（以物件本身比對，不用 id）與標示
+        else:
+            protect.skip_shared_cache()            # 保護層的共用快取也不留（UI5 第 2 輪審查 12/06）
         return jsonify(resp)
 
 
@@ -2515,7 +2518,8 @@ def _inst_rank_compute(flow, info=None):
             "total_buy": top("total", True), "total_sell": top("total", False),
             "source": src + "（僅上市，單位：張）", "source_kind": f_src,
             "stale": bool(info.get("stale")),
-            "dealer_missing": bool(rows) and all(r["dealer"] is None for r in rows),   # 這份資料沒有自營商明細
+            # 這份資料有任何一檔沒有自營商明細（全部或部分缺），自營商空榜改說明缺漏（UI5 第 2 輪審查 12/06）
+            "dealer_missing": any(r["dealer"] is None for r in rows),
             "_meta_ok": meta_ok}
 
 

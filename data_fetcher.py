@@ -1778,7 +1778,9 @@ def _inst_fm(date_str: str):
             if "Foreign_Investor" not in v or "Investment_Trust" not in v:
                 continue
             fn, tn, tt = _lots(v["Foreign_Investor"]), _lots(v["Investment_Trust"]), _lots(sum(v.values()))
-            dn = _lots(sum(v.values()) - v["Foreign_Investor"] - v["Investment_Trust"])   # 12/06 UI5：同上，股數相減後換算
+            # 12/06 UI5：同上，股數相減後換算；這一檔完全沒有自營商類別時是 None（不是 0），畫面顯示「—」（UI5 第 2 輪審查）
+            dn = (_lots(sum(v.values()) - v["Foreign_Investor"] - v["Investment_Trust"])
+                  if any(str(k).startswith("Dealer") for k in v) else None)
             result[c] = {"name": tse[c], "foreign_net": fn, "trust_net": tn, "total_net": tt, "dealer_net": dn,
                          "signal": "strong_buy" if fn > 500 and tn > 0 else "buy" if fn > 100 else "strong_sell" if fn < -500 else "sell" if fn < -100 else "neutral"}
         return (result, "ok") if result else ({}, "empty")
