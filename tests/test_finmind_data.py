@@ -125,7 +125,36 @@ def test_revenue_yoy_mom(monkeypatch):
     r = fm.sec_revenue("2330")
     lt = r["latest"]
     assert lt["ym"] == "2026-09" and lt["yoy"] == 20.0 and lt["mom"] == round((120 / 99 - 1) * 100, 1)
-    assert r["ytd_yoy"] == round(((99 + 120) / (90 + 100) - 1) * 100, 1)
+    assert r["ytd_yoy"] is None                    # 12/06 稽核：1～7 月缺資料，不能只拿 8、9 月冒充「累計」
+
+
+def test_revenue_ytd_requires_all_months_and_3m_avg_consecutive(monkeypatch):
+    rows = [{"revenue_year": y, "revenue_month": m, "revenue": 100 + (10 if y == 2026 else 0)} for y in (2025, 2026) for m in range(1, 10)]
+    _fake(monkeypatch, {"TaiwanStockMonthRevenue": rows})
+    r = fm.sec_revenue("2330")
+    assert r["ytd_yoy"] == 10.0 and r["yoy_3m_avg"] == 10.0
+    rows = [x for x in rows if not (x["revenue_year"] == 2026 and x["revenue_month"] == 2)]
+    _fake(monkeypatch, {"TaiwanStockMonthRevenue": rows})
+    r = fm.sec_revenue("2330")
+    assert r["ytd_yoy"] is None                    # 缺 2 月 → 不算（原本會算出 −33% 之類的假衰退）
+    rows = [x for x in rows if not (x["revenue_year"] == 2026 and x["revenue_month"] == 8)]
+    _fake(monkeypatch, {"TaiwanStockMonthRevenue": rows})
+    assert fm.sec_revenue("2330")["yoy_3m_avg"] is None     # 近三月不連續
+
+
+def test_cashflow_needs_adjacent_quarter(monkeypatch):
+    def r(d, t, v): return {"date": d, "type": t, "value": v}
+    rows = [r("2026-03-31", "CashFlowsFromOperatingActivities", 100), r("2026-09-30", "CashFlowsFromOperatingActivities", 350)]
+    _fake(monkeypatch, {"TaiwanStockCashFlowsStatement": rows})
+    c = fm.sec_cashflow("2330")
+    assert [q["date"] for q in c["quarters"]] == ["2026-03-31"]     # 缺 Q2：Q3 不可用 Q3−Q1 冒充單季
+
+
+def test_daytrade_ratio_uses_raw_shares(monkeypatch):
+    _fake(monkeypatch, {"TaiwanStockDayTrading": [{"date": "2026-10-08", "Volume": 1000}],
+                        "TaiwanStockPrice": [{"date": "2026-10-08", "open": 10, "max": 10, "min": 10, "close": 10, "Trading_Volume": 1999}]})
+    d = fm.sec_daytrade("2330")
+    assert d["days"][-1]["ratio"] == 50.0
 
 
 def test_valuation_percentile(monkeypatch):
