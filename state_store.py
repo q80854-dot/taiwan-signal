@@ -1312,6 +1312,19 @@ class StateStore:
             logger.warning(f"set_meta_if_newer({key}): {e}")
             return False
 
+    def insert_meta_if_absent(self, key: str, value: Any):
+        """只在鍵不存在時寫入 meta（同一個 SQL 判斷，多台並行時不覆蓋已存在的列）。
+        回傳 True＝這次寫入、False＝已存在（沒有覆蓋）、None＝資料庫錯誤（P0 租約 Codex 第 9 輪 M3）。"""
+        try:
+            sql = ("INSERT INTO meta(key,value,updated_at) VALUES(?,?,?) ON CONFLICT (key) DO NOTHING" if USE_PG
+                   else "INSERT OR IGNORE INTO meta(key,value,updated_at) VALUES(?,?,?)")
+            with self._conn() as conn:
+                cur = conn.execute(sql, (key, json.dumps(value, ensure_ascii=False), datetime.now(timezone.utc).isoformat()))
+                return (cur.rowcount or 0) > 0
+        except Exception as e:
+            logger.error(f"insert_meta_if_absent: {e}")
+            return None
+
     def update_meta_existing(self, key: str, value: Any) -> bool:
         """只更新已存在的 meta（不存在就不寫）：回傳是否真的更新到一列。
         用在「另一台可能剛刪掉」的鍵，避免 set_meta 的 upsert 把已刪除的資料插回去（Codex 12/05 第6輪）。"""

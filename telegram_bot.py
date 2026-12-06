@@ -911,6 +911,9 @@ def _email_alert(subject: str, body: str, guard=None) -> bool:
     to = os.environ.get("BACKUP_EMAIL_TO", "").strip() or user
     if not (user and pwd and to):
         return False
+    if not _guard_ok(guard):     # 失去執行權：連去重、計數都不碰，接手者照常能寄（P0 租約 Codex 第 9 輪 HIGH-1）
+        return False
+    _mail_key = None
     try:
         import hashlib
         from datetime import datetime, timezone, timedelta
@@ -918,6 +921,7 @@ def _email_alert(subject: str, body: str, guard=None) -> bool:
         day = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
         if not store.claim_notice("mail:" + hashlib.sha1(body.encode("utf-8")).hexdigest(), 1800):
             return False
+        _mail_key = "mail:" + hashlib.sha1(body.encode("utf-8")).hexdigest()
         n = int(store.get_meta(f"alert_mail_count:{day}", "0") or 0)
         if n >= _MAIL_DAILY_CAP:
             logger.warning("_email_alert: 今日告警信已達上限，不再寄出")
@@ -925,8 +929,18 @@ def _email_alert(subject: str, body: str, guard=None) -> bool:
         store.set_meta(f"alert_mail_count:{day}", str(n + 1))
     except Exception as e:
         logger.warning(f"_email_alert 去重／計數失敗（仍嘗試寄出）: {e}")
+
+    def _unclaim():              # 確定沒寄出：釋放同內容去重，下一次（或接手者）還能寄（第 9 輪 LOW）
+        if _mail_key:
+            try:
+                from state_store import store as _s
+                _s.release_notice(_mail_key)
+            except Exception:
+                pass
     if not _guard_ok(guard):     # 去重、計數等資料庫步驟可能耗時：實際寄出前再查一次執行權（P0 租約 Codex 第 8 輪 HIGH-1）
+        _unclaim()
         return False
+    submitted = False
     try:
         import smtplib
         from email.message import EmailMessage
@@ -938,9 +952,15 @@ def _email_alert(subject: str, body: str, guard=None) -> bool:
         import ssl
         with smtplib.SMTP_SSL(host, port, timeout=20, context=ssl.create_default_context()) as s_:   # 驗證伺服器憑證
             s_.login(user, pwd)
+            if not _guard_ok(guard):     # 登入（最多 20 秒）期間失去執行權：不提交（第 9 輪 HIGH-1）
+                _unclaim()
+                return False
+            submitted = True
             s_.send_message(msg)
         return True
     except Exception as e:
+        if not submitted:
+            _unclaim()
         import re as _re
         logger.warning(f"_email_alert: {type(e).__name__}: "
                        + _re.sub(r"\S+@\S+", "<信箱>", str(e)[:120]))   # 2026-12-04：收件被拒的錯誤會夾帶信箱，不寫進日誌

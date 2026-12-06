@@ -1717,9 +1717,9 @@ def test_r7_notice_lost_keeps_final_pending(monkeypatch):
     eng = TWScanEngine()
     lb = ["戊（5555）"]
     _clear_notice(eng, "0820", "terminal", lb)
-    orig = store.set_meta
-    monkeypatch.setattr(store, "set_meta",
-                        lambda k, v: False if k.startswith(eng.PENDING_NOTICE_PREFIX) else orig(k, v))
+    orig_ins = store.insert_meta_if_absent
+    monkeypatch.setattr(store, "insert_meta_if_absent",          # 待通知寫不進去（第 9 輪起用不存在才建立）
+                        lambda k, v: None if k.startswith(eng.PENDING_NOTICE_PREFIX) else orig_ins(k, v))
     monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: False)
     eng._notice_lost = False
     eng._last_terminal = lb
@@ -1938,7 +1938,8 @@ def test_r8_done_mark_write_fails_no_resend(monkeypatch):
     tx = f"push_notice_tx:{sess}:0820:unknown:{lb[0]}"
     with store._conn() as conn:                                     # 認領到期
         conn.execute("UPDATE notice_log SET ts=ts-? WHERE k=?", (eng.NOTICE_TX_SEC + 5, tx))
-    assert eng._flush_pending_notices(sess) is True and len(out) == 1          # 還寫不進去：不重送、仍待補寫
+    assert eng._flush_pending_notices(sess) is False and len(out) == 1         # 還寫不進去：不重送；已送出不算待通知（第 9 輪）
+    assert _pending(eng) == lb                                                    # 列留著，之後補寫標記
     assert eng._notify_items("unknown", "0820", lb) is True and len(out) == 1  # 續做重算同一檔：也不覆蓋、不重送
     fail["on"] = False
     assert eng._flush_pending_notices(sess) is False and len(out) == 1 and _pending(eng) == []
@@ -1975,9 +1976,9 @@ def test_r8_unsaved_and_claimed_by_other_is_lost(monkeypatch):
     _clear_notice(eng, "0820", "terminal", lb)
     sess = eng.target_session()
     assert store.claim_notice(f"push_notice_tx:{sess}:0820:terminal:{lb[0]}", eng.NOTICE_TX_SEC)   # 別台正在送
-    orig = store.set_meta
-    monkeypatch.setattr(store, "set_meta",
-                        lambda k, v: False if k.startswith(eng.PENDING_NOTICE_PREFIX) else orig(k, v))
+    orig_ins = store.insert_meta_if_absent
+    monkeypatch.setattr(store, "insert_meta_if_absent",          # 待通知寫不進去（第 9 輪起用不存在才建立）
+                        lambda k, v: None if k.startswith(eng.PENDING_NOTICE_PREFIX) else orig_ins(k, v))
     monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: True)
     eng._notice_lost = False
     assert eng._notify_items("terminal", "0820", lb) is False and eng._notice_lost is True
@@ -2022,3 +2023,156 @@ def test_r8_unconfirmed_row_finalized_while_claim_still_held(monkeypatch):
     assert eng._flush_pending_notices(sess) is False and out == [] and _pending(eng) == []
     assert store.get_meta(eng._done_key(sess, "unknown", "0820", lb[0]))
     _clear_notice(eng, "0820", "unknown", lb)
+
+
+# ───────── P0 租約 Codex 第 9 輪 ─────────
+def _scan_env(monkeypatch, eng, impl):
+    class _L:
+        def __init__(self, key):
+            self.acquire_error = False
+            self.lost = False
+
+        def acquire(self):
+            return True
+
+        def release(self):
+            pass
+    monkeypatch.setattr(scanner_mod, "_RunLease", _L)
+    monkeypatch.setattr(scanner_mod, "check_unpushed_signals", lambda *a, **k: None)
+    monkeypatch.setattr(store, "get_meta", lambda k, d=None: d)
+    monkeypatch.setattr(eng, "_final_already_decided", lambda s: False)
+    monkeypatch.setattr(eng, "_run_daily_scan_impl", impl)
+
+
+def test_r9_scan_lock_released_when_target_calc_fails(monkeypatch):
+    """算進場日出錯：掃描鎖一定釋放，下一次掃描不會一直被當成忙碌（HIGH-2）。"""
+    eng = TWScanEngine()
+    _scan_env(monkeypatch, eng, lambda: {"ok": 1})
+    monkeypatch.setattr(eng, "target_session", lambda now=None: (_ for _ in ()).throw(RuntimeError("cal")))
+    with pytest.raises(RuntimeError):
+        eng.run_daily_scan(mode="premarket", manual=True)
+    monkeypatch.setattr(eng, "target_session", lambda now=None: "2026-12-07")
+    assert eng.run_daily_scan(mode="premarket", manual=True) == {"ok": 1}
+    assert eng.last_skip_reason != "busy"
+
+
+def test_r9_run_daily_scan_pins_target_for_whole_run(monkeypatch):
+    """正式掃描入口固定進場日：掃描中途 target_session 換日，帳本鍵不變；結束後還原（HIGH-2）。"""
+    eng = TWScanEngine()
+    days = iter(["2026-12-07"] + ["2026-12-08"] * 20)
+    monkeypatch.setattr(eng, "target_session", lambda now=None: next(days))
+    seen = []
+    _scan_env(monkeypatch, eng, lambda: seen.append((eng._cur_target(), eng._occurrence("0820"))) or {"ok": 1})
+    eng.run_daily_scan(mode="premarket", manual=True)
+    assert seen == [("2026-12-07", "2026-12-07:final")]
+    assert eng._cur_target() == "2026-12-08"
+
+
+def test_r9_smtp_guard_lost_during_login_not_sent(monkeypatch):
+    """SMTP 登入期間失去執行權：不提交郵件，並釋放同內容去重讓接手者能寄（HIGH-1）。"""
+    import smtplib
+    import telegram_bot
+    monkeypatch.setenv("BACKUP_SMTP_USER", "u")
+    monkeypatch.setenv("BACKUP_SMTP_PASS", "p")
+    released, claimed = [], []
+    monkeypatch.setattr(store, "claim_notice", lambda k, ttl=600: claimed.append(k) or True)
+    monkeypatch.setattr(store, "release_notice", lambda k: released.append(k))
+    monkeypatch.setattr(store, "get_meta", lambda k, d=None: "0")
+    monkeypatch.setattr(store, "set_meta", lambda k, v: True)
+    state = {"held": True}
+    sent = []
+
+    class _S:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def login(self, u, p):
+            state["held"] = False           # 登入時失去執行權
+
+        def send_message(self, m):
+            sent.append(m)
+    monkeypatch.setattr(smtplib, "SMTP_SSL", _S)
+    assert telegram_bot._email_alert("s", "b-r9", guard=lambda: state["held"]) is False
+    assert sent == [] and released == [k for k in claimed if k.startswith("mail:")] and released
+
+
+def test_r9_daily_report_failure_alert_carries_guard(monkeypatch):
+    """收盤總結報告推播失敗的告警也帶執行權檢查（HIGH-1）。"""
+    import telegram_bot
+    eng = TWScanEngine()
+    seen = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: seen.append((m, k.get("guard"))) or True)
+    monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
+    monkeypatch.setattr(telegram_bot, "push_signal", lambda *a, **k: {"any_ok": True, "owner_ok": True})
+    monkeypatch.setattr(telegram_bot, "send_daily_report", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("rpt")))
+    monkeypatch.setattr(store, "get_meta", lambda k, d=None: d)
+    eng._push_signals([_sig("c9-a")], {}, {"scanned": 1})
+    rpt = [g for m, g in seen if "每日總結報告推播失敗" in m]
+    assert rpt and all(g == eng._lease_guard for g in rpt)
+
+
+def test_r9_pending_prewrite_does_not_overwrite_sent_row(monkeypatch):
+    """預寫待通知不覆蓋別台剛改記的「已送出」列：查的時候還沒有、寫之前別台已改記（M3 競態）。"""
+    import telegram_bot
+    eng = TWScanEngine()
+    lb = ["子（1212）"]
+    _clear_notice(eng, "0820", "unknown", lb)
+    sess = eng.target_session()
+    orig_sent = eng._notice_sent
+    calls = {"n": 0}
+
+    def stale(store_, s, k, sl, l):
+        calls["n"] += 1
+        if calls["n"] == 1:                 # 預寫前那次查詢：還沒有任何紀錄；接著別台送完、改記已送出
+            store.set_meta(eng._pending_key(sess, "unknown", "0820", lb[0]),
+                           {"kind": "unknown", "slot": "0820", "label": lb[0], "sent_unconfirmed": True})
+            return False
+        return orig_sent(store_, s, k, sl, l)
+    monkeypatch.setattr(eng, "_notice_sent", stale)
+    out = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: out.append(m) or True)
+    eng._notify_items("unknown", "0820", lb)
+    assert out == []
+    _clear_notice(eng, "0820", "unknown", lb)
+
+
+def test_r9_insert_meta_if_absent():
+    k = "r9-ins-test"
+    store.delete_meta(k)
+    assert store.insert_meta_if_absent(k, {"a": 1}) is True
+    assert store.insert_meta_if_absent(k, {"a": 2}) is False and store.get_meta(k) == {"a": 1}
+    store.delete_meta(k)
+
+
+def test_r9_notice_send_stops_at_budget(monkeypatch):
+    """一則通知的傳送超過期限就停手（認領到期前一定停，不與接手者重疊；M6）。"""
+    import telegram_bot
+    eng = TWScanEngine()
+    lb = ["丑（1313）"]
+    _clear_notice(eng, "0820", "terminal", lb)
+    clock = {"t": 1_000_000.0}
+    monkeypatch.setattr(scanner_mod.time, "time", lambda: clock["t"])
+    seen = []
+
+    def fake(m, *a, guard=None, **k):
+        seen.append(guard())
+        clock["t"] += eng.NOTICE_SEND_BUDGET_SEC + 1
+        seen.append(guard())
+        return False
+    monkeypatch.setattr(telegram_bot, "send_alert", fake)
+    eng._notify_items("terminal", "0820", lb)
+    assert seen == [True, False]
+    _clear_notice(eng, "0820", "terminal", lb)
+
+
+def test_r9_claim_longer_than_send_and_shorter_than_recheck():
+    """認領時間＞傳送期限＋最後一次 HTTP（15 秒）或寄信（20 秒）；且（含整秒誤差）短於 5 分鐘複查間隔（M6）。"""
+    import scheduled_jobs as _sj
+    assert TWScanEngine.NOTICE_TX_SEC > TWScanEngine.NOTICE_SEND_BUDGET_SEC + 20 + 30
+    assert TWScanEngine.NOTICE_TX_SEC + 2 < _sj._FINAL_RECHECK_MIN * 60
