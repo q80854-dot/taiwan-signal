@@ -226,7 +226,8 @@ _RESUME_NOTE = "08:55 定案備援會依投遞帳本補送還沒送出的（已�
 _RESUME_NOTE_RECHECK = "定案時窗內的複查會依投遞帳本補送還沒送出的（已送達或狀態不明的不會重送）。"
 
 
-def _notify_unpushed_now(run_id: str, slot: str, signals: List[Dict], status: str, resume_note: Optional[str] = None) -> None:
+def _notify_unpushed_now(run_id: str, slot: str, signals: List[Dict], status: str, resume_note: Optional[str] = None,
+                         guard=None) -> None:
     """推播回報不是 sent／dup 時當場私訊站主（不等下一次對帳，08:55 備援的下一次對帳要到盤後）。
     與對帳共用同一個去重鍵，同一批只通知一次；通知送不出去就撤銷登記、保留標記，交給對帳再試。
     名單是空的＝這批沒有任何訊號入帳成功（入帳失敗另有告警），沒有「已入帳未推播」的訊號，清除標記，
@@ -247,7 +248,7 @@ def _notify_unpushed_now(run_id: str, slot: str, signals: List[Dict], status: st
                         f"（{_PUSH_STATUS_ZH.get(status, status)}）：{names}\n"
                         f"這些訊號已寫入資料庫，請到網站「今日訊號」確認；"
                         + (resume_note or "Telegram 沒有自動補發（避免重複）。"),
-                        "error", private=True)
+                        "error", private=True, guard=guard)      # 正式掃描途中失去執行權就不送（第 7 輪 Codex HIGH-3）
         if ok is False:
             store.release_notice(key)
             logger.warning(f"未推播訊號即時通知送不出去，保留標記交給對帳（run_id={run_id}）")
@@ -1053,12 +1054,12 @@ class TWScanEngine:
         except Exception:
             pass
 
-    def _push_terminal_notice(self, push_st: str, slot: str):
+    def _push_terminal_notice(self, push_st: str, slot: str, sess: Optional[str] = None):
         """推播回 terminal：列出沒送達任何人、帳本也不會再重送的訊號，私訊站主。逐檔去重（同一進場日、場次每檔一次），
         後來才變成終局的另一檔仍會通知；送不出去時記成待通知，08:55 備援／複查時重送（Codex 第 5 輪 MEDIUM）。"""
         if push_st != "terminal":
             return
-        self._notify_items("terminal", slot, list(getattr(self, "_last_terminal", None) or []))
+        self._notify_items("terminal", slot, list(getattr(self, "_last_terminal", None) or []), sess=sess)
 
     PENDING_NOTICE_PREFIX = "push_notice_pending:"
 
@@ -1084,35 +1085,31 @@ class TWScanEngine:
     def _pending_key(self, sess: str, kind: str, slot: str, label: str) -> str:
         return f"{self.PENDING_NOTICE_PREFIX}{sess}:{kind}|{slot or ''}|{label}"
 
-    def _notify_items(self, kind: str, slot: str, labels: List[str], persist: bool = True) -> bool:
+    NOTICE_TX_SEC = 900      # 傳送中的短期認領：認領者傳送途中被砍，15 分鐘後別人可接手（P0 租約第 7 輪）
+
+    def _done_key(self, sess: str, kind: str, slot: str, label: str) -> str:
+        return f"push_notice_done:{sess}:{kind}|{slot or ''}|{label}"
+
+    def _notify_items(self, kind: str, slot: str, labels: List[str], persist: bool = True, sess: Optional[str] = None) -> bool:
         """逐檔去重的私訊站主（同一進場日、場次、通知種類，每一檔只通知一次）。
-        persist=True：送之前先逐檔記成待通知（每檔一列，不做整包讀改寫），確認送出後才刪；送不出去就釋放去重鍵、
-        留著待通知給 _flush_pending_notices 重送（P0 租約 Codex 第 6 輪 MEDIUM：雙實例互刪、後寫覆蓋、先刪後失敗）。
-        超過 NOTICE_BATCH 檔分批送，每批只登記實際列在訊息裡的檔（第 6 輪 MEDIUM：第 21 檔起被永久略過）。
-        回傳 True＝沒有要送、或全部已確認送出／已由別人送出；False＝有檔沒送出（已記成待通知或無法記錄）。"""
-        labels = [x for x in dict.fromkeys(labels or []) if x]
+        順序：先逐檔記成待通知（persist=True）→ 已送過（完成標記）就略過 → 用 15 分鐘的短期認領決定誰送 →
+        送出成功寫完成標記、刪待通知；送不出去釋放認領、留著待通知給 _flush_pending_notices 重送。
+        P0 租約第 7 輪：原本用 20 小時的去重鍵當「傳送中」，送到一半被砍會讓待通知卡到隔天；改成短期認領＋完成標記。
+        超過 NOTICE_BATCH 檔分批送，每批只登記實際列在訊息裡的檔（第 6 輪）。
+        sess：待通知所屬的進場日；重送時沿用待通知列上的日期，不在跨中午後改用下一個交易日（第 7 輪 Claude LOW-5）。
+        回傳 True＝沒有要送、或全部已確認送出／已由別人處理；False＝有檔沒送出。
+        待通知寫不進去、送也送不出去時設 self._notice_lost（呼叫端據此不把定案記成完成，第 7 輪 Codex MEDIUM）。"""
+        labels = [x for x in dict.fromkeys(labels or []) if isinstance(x, str) and x]
         if not labels:
             return True
-        sess = self.target_session()
+        sess = sess or self.target_session()
         from state_store import store
         all_ok = True
         for i in range(0, len(labels), self.NOTICE_BATCH):
             batch = labels[i:i + self.NOTICE_BATCH]
-            new, keys = [], []
-            for lb in batch:
-                k = f"push_notice:{sess}:{slot or ''}:{kind}:{lb}"
-                try:
-                    got = store.claim_notice(k, 20 * 3600)
-                except Exception:
-                    got, k = True, None          # 資料庫故障時放行（寧可多一則）
-                if got:                          # 沒搶到＝已送出或另一個實例正在送：由登記者負責，這裡不動它的待通知
-                    new.append(lb)
-                    keys.append(k)
-            if not new:
-                continue
             unsaved = []
-            if persist:                          # 搶到的才記成待通知（送之前先記，送成功才刪）
-                for lb in new:
+            if persist:                          # 送之前先記待通知（送成功才刪）：認領者被砍時別人仍看得到
+                for lb in batch:
                     try:
                         if store.set_meta(self._pending_key(sess, kind, slot, lb),
                                           {"kind": kind, "slot": slot or "", "label": lb}) is False:
@@ -1120,20 +1117,46 @@ class TWScanEngine:
                     except Exception as e:
                         logger.warning(f"待通知紀錄寫入失敗: {e}")
                         unsaved.append(lb)
+            new, keys = [], []
+            for lb in batch:
+                try:
+                    if store.get_meta(self._done_key(sess, kind, slot, lb)):
+                        self._pending_drop(sess, kind, slot, [lb])     # 已送過：清掉殘留的待通知（刪除失敗不會再誤報）
+                        continue
+                except Exception:
+                    pass                          # 讀不到完成標記：交給短期認領決定
+                k = f"push_notice_tx:{sess}:{slot or ''}:{kind}:{lb}"
+                try:
+                    got = store.claim_notice(k, self.NOTICE_TX_SEC)
+                except Exception:
+                    got, k = True, None          # 資料庫故障時放行（寧可多一則）
+                if got:                          # 沒搶到＝另一個實例正在送：待通知留著，對方送成功會刪
+                    new.append(lb)
+                    keys.append(k)
+            if not new:
+                continue
             ok = False
             try:
                 from telegram_bot import send_alert
-                ok = send_alert(self._notice_text(kind, slot, new), "warning", private=True) is not False
+                ok = send_alert(self._notice_text(kind, slot, new), "warning", private=True,
+                                guard=self._lease_guard) is not False     # 失去執行權就不送，留待通知給接手者（第 7 輪 H3）
             except Exception as e:
                 logger.warning(f"{kind} 通知送不出去: {e}")
             if ok:
+                for lb in new:
+                    try:
+                        store.set_meta(self._done_key(sess, kind, slot, lb), True)
+                    except Exception as e:
+                        logger.warning(f"通知完成標記寫入失敗: {e}")
                 self._pending_drop(sess, kind, slot, new)
                 continue
             all_ok = False
             for k in keys:
                 self._notice_release(k)
-            if unsaved:      # 送不出去、也記不進待通知：只能留在日誌（資料庫與 Telegram 同時故障）
-                logger.error(f"{kind} 通知送不出去，待通知也寫不進資料庫：{'、'.join(unsaved)}")
+            lost = [lb for lb in new if lb in unsaved] if persist else []
+            if lost:         # 送不出去、也記不進待通知：只能靠呼叫端保留續做狀態重建（資料庫與 Telegram 同時故障）
+                self._notice_lost = True
+                logger.error(f"{kind} 通知送不出去，待通知也寫不進資料庫：{'、'.join(lost)}")
         return all_ok
 
     def _pending_drop(self, sess: str, kind: str, slot: str, labels: List[str]):
@@ -1147,32 +1170,31 @@ class TWScanEngine:
 
     def _flush_pending_notices(self, sess: str) -> bool:
         """重送之前送不出去的終局通知。回傳 True＝仍有待通知、或讀不到待通知（呼叫端據此繼續複查；
-        資料庫讀取失敗不可當成沒事，P0 租約 Codex 第 6 輪 MEDIUM）。"""
+        資料庫讀取失敗不可當成沒事，P0 租約 Codex 第 6 輪 MEDIUM）。任何例外都當成「仍有待通知」（第 7 輪 Claude LOW-6）。"""
         try:
             from state_store import store
             st, rows = store.list_meta_prefix(self.PENDING_NOTICE_PREFIX + sess + ":")
-        except Exception:
-            return True
-        if st == "error":
-            return True
-        groups = {}
-        for v in (rows or {}).values():
-            if isinstance(v, dict) and v.get("kind") and v.get("label"):
-                groups.setdefault((v["kind"], v.get("slot") or ""), []).append(v["label"])
-        if not groups:
-            return False
-        left = False
-        for (kind, slot), labels in groups.items():
-            if not self._notify_items(kind, slot, labels, persist=False):
-                left = True
-        # 別人持有去重鍵的那幾檔不會在這裡刪：再讀一次，仍有剩就繼續複查（對方送成功會自己刪）
-        try:
+            if st == "error":
+                return True
+            groups = {}
+            for v in (rows or {}).values():
+                if isinstance(v, dict) and isinstance(v.get("kind"), str) and isinstance(v.get("label"), str) \
+                        and v["kind"] and v["label"]:
+                    groups.setdefault((v["kind"], str(v.get("slot") or "")), []).append(v["label"])
+            if not groups:
+                return bool(rows)        # 有列但格式不對：當成仍有待通知（交給告警，不靜默）
+            left = False
+            for (kind, slot), labels in groups.items():
+                if not self._notify_items(kind, slot, labels, persist=False, sess=sess):
+                    left = True
+            # 別人正在送的那幾檔不會在這裡刪：再讀一次，仍有剩就繼續複查（對方送成功會自己刪；被砍則 15 分鐘後可接手）
             st2, rows2 = store.list_meta_prefix(self.PENDING_NOTICE_PREFIX + sess + ":")
             if st2 == "error" or rows2:
                 left = True
-        except Exception:
-            left = True
-        return left
+            return left
+        except Exception as e:
+            logger.warning(f"待通知重送失敗: {e}")
+            return True
 
     def _cstate_after_push(self, target: str, mode: str, push_st: str, sent_tickers: List, summary=None) -> str:
         """推播後更新定案狀態：入帳全部成功＋推播走完 → done（寫 consensus_done）；否則保留待續做狀態。"""
@@ -1183,6 +1205,10 @@ class TWScanEngine:
         # terminal＝沒送達的那幾檔在帳本已是終局（unknown／rejected／沒有收件人），續做也補不回來 → 定案照樣完成，
         # 另由 _push_terminal_notice 私訊站主一次（獨立複審 R4：原本會停在 pending_push 一直複查到 09:30）
         # 站主以外有人拒收、站主本人那一份終局沒收到、或有收件人狀態不明，都記 partial（第 6 輪 MEDIUM：不能記成全數送達）
+        if getattr(self, "_notice_lost", False):
+            # 終局／未送達通知送不出去、待通知也寫不進資料庫：不記完成，留 pending_push 讓複查重跑時再通知（第 7 輪 Codex M7）
+            self._cstate_set(target, "pending_push", push=push_st, summary=summary)
+            return "pending_push"
         _partial = push_st == "terminal" or any(getattr(self, a, None) for a in ("_last_rejected", "_last_owner_miss", "_last_unknowns"))
         if push_st in ("sent", "dup", "terminal") and self._consensus_mark_done(
                 target, mode, sent_tickers, summary, push="partial" if _partial else "sent"):
@@ -1864,6 +1890,7 @@ class TWScanEngine:
 
         # 5. 推播
         logger.info("Step 5/5: 推播訊號...")
+        self._notice_lost = False          # 每一輪重新計算「通知送不出也存不了」（第 7 輪 M7）
         self._last_deliveries = {}
         if self._is_addon:
             _push_st = self._push_premarket(final_signals, stats, reminders=_reminders, slot=self._slot)
@@ -1875,10 +1902,10 @@ class TWScanEngine:
         # 只有確定走完推播才清除對帳標記；被略過、沒送達或中途出錯就當場私訊站主（送不出去留給對帳）（Codex 12/05）
         if _push_st in ("sent", "dup", "terminal"):
             _push_pending_clear(run_id)
-            self._push_terminal_notice(_push_st, self._slot)
+            self._push_terminal_notice(_push_st, self._slot, sess=_target)
         else:
             _notify_unpushed_now(run_id, self._slot, self._unpushed_targets(final_signals, _push_st), _push_st,
-                                 resume_note=_RESUME_NOTE if _final_state else None)
+                                 resume_note=_RESUME_NOTE if _final_state else None, guard=self._lease_guard)
         if self._lease_lost():
             raise LeaseLostError("推播途中失去執行權")      # 不寫定案完成／時段完成標記（Codex R1#2）
         _final_st = None
@@ -2123,6 +2150,7 @@ class TWScanEngine:
             self._consensus_finish(target, final, mode=f"fallback_{src}")
             stats = {"scanned": len(qualified), "duration_min": 0, "run_id": run_id,
                      "consensus_text": (self._cons_text or "") + f"\n⚠️ 08:20 掃描未完成，本次以 {src} 已存候選備援定案（行情同前一交易日收盤）"}
+            self._notice_lost = False          # 每一輪重新計算「通知送不出也存不了」（第 7 輪 M7）
             self._last_deliveries = {}
             _push_st = self._push_premarket(final, stats, slot=self._slot)
             if self._lease_lost():
@@ -2130,10 +2158,10 @@ class TWScanEngine:
                 return {"ok": False, "reason": "lease_lost", "final_state": "pending_push"}
             if _push_st in ("sent", "dup", "terminal"):
                 _push_pending_clear(run_id)
-                self._push_terminal_notice(_push_st, self._slot)
+                self._push_terminal_notice(_push_st, self._slot, sess=target)
             else:
                 _notify_unpushed_now(run_id, f"08:55 備援（{src}）", self._unpushed_targets(final, _push_st), _push_st,
-                                     resume_note=_RESUME_NOTE_RECHECK)
+                                     resume_note=_RESUME_NOTE_RECHECK, guard=self._lease_guard)
             _fs = self._cstate_after_push(target, f"fallback_{src}", _push_st, [x.get("ticker") for x in final],
                                           getattr(self, "_cons_summary", None))
             self._jobrun_final(("ok" if final else "zero") if _fs == "done" else "failed", f"fallback_{src}",
@@ -2189,6 +2217,7 @@ class TWScanEngine:
                 self._session_save(store, target, sess)
             _new = {x.get("ticker") for x in saved_new}
             self.signals_today = [x for x in (self.signals_today or []) if x.get("ticker") not in _new] + saved_new
+        self._notice_lost = False          # 每一輪重新計算「通知送不出也存不了」（第 7 輪 M7）
         self._last_deliveries = {}
         # 續做用自己的對帳批次號（與原批次不同，Codex R2#8）；同一進場日多次續做共用同一個（不帶時分秒），
         # 未推播通知不會每 5 分鐘換新鍵重發（獨立複審 R4）
@@ -2206,10 +2235,10 @@ class TWScanEngine:
             return {"ok": False, "reason": "lease_lost", "final_state": state0}
         if push_st in ("sent", "dup", "terminal"):
             _push_pending_clear(run_id)
-            self._push_terminal_notice(push_st, slot)
+            self._push_terminal_notice(push_st, slot, sess=target)
         else:
             _notify_unpushed_now(run_id, "08:20 定案續做", self._unpushed_targets(saved, push_st), push_st,
-                                 resume_note=_RESUME_NOTE_RECHECK)
+                                 resume_note=_RESUME_NOTE_RECHECK, guard=self._lease_guard)
         fs = self._cstate_after_push(target, mode, push_st, [x.get("ticker") for x in saved], st.get("summary"))
         _nk = self._notice_once(f"resume_{'done' if fs == 'done' else 'pending'}", slot)   # 同一進場日每種結果只通知一次
         try:
@@ -2217,13 +2246,15 @@ class TWScanEngine:
                                   + (f"、仍有 {len(self._last_unsaved)} 檔入帳失敗" if self._last_unsaved else "")
                                   + f"；依投遞帳本補送 {len(saved)} 檔（已送達的不重送）→ "
                                   + (("定案完成" + (f"；其中 {len(getattr(self, '_last_terminal', None) or [])} 檔沒有確認送達任何收件人，"
-                                                    "帳本不會自動重送，請到投遞紀錄確認" if push_st == "terminal" else
-                                                    "".join(f"；其中 {len(getattr(self, a, None) or [])} 檔{t}" for a, t in (
+                                                    "帳本不會自動重送，請到投遞紀錄確認" if push_st == "terminal" else "")
+                                                 # 終局之外的拒收／狀態不明／站主未收到也一併列出（第 7 輪 Codex M9）
+                                                 + ("".join(f"；其中 {len(getattr(self, a, None) or [])} 檔{t}" for a, t in (
                                                         ("_last_unknowns", "部分收件人狀態不明"),
                                                         ("_last_rejected", "有站主以外的收件人被拒收"),
                                                         ("_last_owner_miss", "你本人（站主）沒收到"))
                                                         if getattr(self, a, None))))
-                                     if fs == "done" else "尚未完成，稍後複查"), "info", private=True) is False:
+                                     if fs == "done" else "尚未完成，稍後複查"), "info", private=True,
+                                  guard=self._lease_guard) is False:
                 self._notice_release(_nk)
         except Exception as e:
             self._notice_release(_nk)
@@ -3573,6 +3604,7 @@ class TWScanEngine:
             deliveries = self._last_deliveries = {}     # 呼叫端據此只列沒送達的那幾檔（Codex 12/05 第4輪）
             owner_misses = []       # ★ 2026-11-09 Phase C：站主本人沒收到（即使頻道收到）
             unknowns = self._last_unknowns = []    # ★ 2026-12-02 D2：送出後沒拿到確認（不自動重送，請站主確認）
+            self._notice_lost = False
             rejected = self._last_rejected = []    # 站主以外的收件人被拒收（Codex 第 5 輪 MEDIUM）
             self._last_owner_miss = owner_misses   # 站主那一份已終局沒收到：定案記 partial（第 6 輪 MEDIUM）
             self._last_terminal = []
@@ -3619,7 +3651,7 @@ class TWScanEngine:
                         unknowns.append(label)
                     # 站主那一份還能續送（帳本 pending／retryable、或帳本寫入失敗待重試）時不算漏收，等終局再告警
                     if res.get("owner_configured") and not res.get("owner_ok") and not res.get("owner_pending") \
-                            and not res.get("ledger_error"):
+                            and not res.get("owner_unknown") and not res.get("ledger_error"):
                         owner_misses.append(label)
                         logger.error("_push_premarket: 站主本人有一檔未收到（明細見站主私訊與投遞紀錄）")
                 except Exception as e:
@@ -3739,6 +3771,7 @@ class TWScanEngine:
         push_failures = []
         owner_misses = []       # ★ 2026-11-09 Phase C：站主本人沒收到（即使頻道收到）
         unknowns = self._last_unknowns = []     # ★ 2026-12-02 D2
+        self._notice_lost = False
         rejected = self._last_rejected = []     # 站主以外的收件人被拒收（Codex 第 5 輪 MEDIUM）
         self._last_owner_miss = owner_misses
         deliveries = self._last_deliveries = {}         # 呼叫端據此只列沒送達的那幾檔（Codex 12/05 第4輪）

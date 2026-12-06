@@ -1336,7 +1336,7 @@ def test_r5_deliver_guard_stops_before_next_recipient_and_unclaims(monkeypatch):
     assert dict(row)["error"] == "guard_before_send" and dict(row)["attempts"] == 0
     # 429 退避醒來後才失效：不再重送
     sent.clear()
-    seq = iter([True, True, False])
+    seq = iter([True, True, True, False])      # 認領前、標記傳輸前、標記傳輸後（第 7 輪）各查一次；退避醒來後失效
     monkeypatch.setattr(delivery.time, "sleep", lambda s: None)
     delivery.deliver("r5test:g3", "signal", "2330:buy", "t", recipients=rc[:1],
                      sender=lambda c, t, p: sent.append(c) or {"result": "retryable", "retry_after": 1, "error": "429"},
@@ -1357,6 +1357,8 @@ def _clear_notice(eng, slot, kind, labels):
     sess = eng.target_session()
     for lb in labels:
         store.release_notice(f"push_notice:{sess}:{slot}:{kind}:{lb}")
+        store.release_notice(f"push_notice_tx:{sess}:{slot}:{kind}:{lb}")      # 第 7 輪：傳送中短期認領
+        store.delete_meta(eng._done_key(sess, kind, slot, lb))                 # 第 7 輪：完成標記
     for k in store.list_meta_prefix(eng.PENDING_NOTICE_PREFIX + sess + ":")[1]:
         store.delete_meta(k)
 
@@ -1414,8 +1416,8 @@ def test_r6_flush_does_not_drop_notice_another_instance_is_sending(monkeypatch):
     _clear_notice(eng, "0820", "unknown", lb)
     sess = eng.target_session()
     store.set_meta(eng._pending_key(sess, "unknown", "0820", lb[0]), {"kind": "unknown", "slot": "0820", "label": lb[0]})
-    k = f"push_notice:{sess}:0820:unknown:{lb[0]}"
-    assert store.claim_notice(k, 3600)                              # 實例 A 正在送（持有去重鍵）
+    k = f"push_notice_tx:{sess}:0820:unknown:{lb[0]}"
+    assert store.claim_notice(k, eng.NOTICE_TX_SEC)                 # 實例 A 正在送（持有短期傳送認領，第 7 輪）
     out = []
     monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **kw: out.append(m) or True)
     assert eng._flush_pending_notices(sess) is True                 # 實例 B：不送、也不刪
@@ -1518,7 +1520,10 @@ def test_r6_send_alert_guard_checked_before_each_transmission(monkeypatch):
     import telegram_bot
     sent = []
     monkeypatch.setattr(telegram_bot, "TELEGRAM_CHAT_ID", "111")
-    monkeypatch.setattr(telegram_bot, "send_message", lambda cid, text, parse_mode="HTML": sent.append(parse_mode) or False)
+    # 第 7 輪：send_alert 把 guard 傳進 send_message，每次 HTTP 嘗試前再查一次
+    monkeypatch.setattr(telegram_bot, "send_message",
+                        lambda cid, text, parse_mode="HTML", guard=None:
+                        False if (guard is not None and not guard()) else (sent.append(parse_mode) or False))
     monkeypatch.setattr(telegram_bot, "_email_alert", lambda *a, **k: sent.append("mail") or True)
     assert telegram_bot.send_alert("x", "warning", private=True, guard=lambda: False) is False
     assert sent == []                                               # 失去執行權：一則都不送（含備援信）
@@ -1526,7 +1531,7 @@ def test_r6_send_alert_guard_checked_before_each_transmission(monkeypatch):
 
     def g():
         st["n"] += 1
-        return st["n"] <= 2                                         # 第一次 HTML 送出前還在，降級純文字前已失去
+        return st["n"] <= 3           # 進入、送該收件人前、send_message 內各查一次後送出 HTML；降級純文字前已失去
     telegram_bot.send_alert("x", "warning", private=True, guard=g)
     assert sent == ["HTML"]                                         # 不再降級重送
 
@@ -1600,3 +1605,218 @@ def test_r5_resume_message_does_not_say_complete_when_undelivered():
     import inspect
     src = inspect.getsource(TWScanEngine._consensus_resume)
     assert '"定案完成"' in src and "沒有確認送達任何收件人" in src and '("完成" if fs == "done"' not in src
+
+
+# ───────── 第 7 輪（Codex r7＋Claude 代理 r6 複審）─────────
+
+def test_r7_guard_rechecked_after_mark_tx(monkeypatch):
+    """標記傳輸中之後、真正呼叫傳輸之前失去執行權：還原成 retryable，不送（Codex r7 HIGH-2／Claude L3）。"""
+    import delivery
+    _ledger_clean()
+    n = {"v": 0}
+
+    def g():
+        n["v"] += 1
+        return n["v"] <= 2           # 認領前、標記傳輸前還在；標記傳輸後才失去
+    sent = []
+    delivery.deliver("r5test:t7a", "signal", "2330:buy", "t", recipients=_R6RC,
+                     sender=lambda c, t, pm: sent.append(c) or {"result": "accepted"}, guard=g)
+    key = ("r5test:t7a", "signal", "2330:buy", "1")
+    assert sent == [] and delivery.status_of(key) == "retryable"
+    with store._conn() as conn:
+        row = dict(conn.execute("SELECT attempts FROM notification_deliveries WHERE occurrence_key='r5test:t7a'").fetchone())
+    assert row["attempts"] == 0                                     # 沒送出的這次不計
+    _ledger_clean()
+
+
+def test_r7_mark_tx_and_unclaim_require_own_token_after_sweep():
+    """A 認領 → 逾時被回收 → B 認領：A 的舊 token 不能標記傳輸、也不能把 B 的列還原（Claude 代理 r6 M2）。
+    剛認領的列不會被回收。"""
+    import delivery
+    _ledger_clean()
+    with store._conn() as conn:
+        delivery._insert_pending(conn, "r5test:t7b", "signal", "2330:buy", _R6RC[0], "t", None, None)
+    key = ("r5test:t7b", "signal", "2330:buy", "1")
+    ta = delivery._claim(key)
+    assert ta
+    delivery.sweep_stale(now_ts=time.time())
+    assert delivery.status_of(key) == "sending"                     # 剛認領：不回收
+    delivery.sweep_stale(now_ts=time.time() + delivery.SENDING_STALE_SEC + 5)
+    assert delivery.status_of(key) == "retryable"                   # 停在已認領、尚未傳輸：回收
+    tb = delivery._claim(key)
+    assert tb and tb != ta
+    assert not delivery._mark_tx(key, ta)                           # 舊 token 不能標記傳輸
+    delivery._unclaim(key, ta)
+    assert delivery.status_of(key) == "sending"                     # 也不能把 B 的列還原
+    assert delivery._mark_tx(key, tb)
+    _ledger_clean()
+
+
+def test_r7_summarize_owner_unknown_is_not_owner_miss(monkeypatch, alerts):
+    """站主那一份狀態不明：不可說成「你本人未收到」，改由狀態不明通知處理（Codex r7 M9）。"""
+    import delivery, telegram_bot
+    s = delivery.summarize({"1": "unknown"}, [{"recipient_key": "1", "roles": ["owner"]}])
+    assert s["owner_unknown"] is True and s["owner_ok"] is False and s["owner_pending"] is False
+    eng = TWScanEngine()
+    _clear_notice(eng, "0820", "owner_miss", ["測試（2330）"])
+    _clear_notice(eng, "0820", "unknown", ["測試（2330）"])
+    monkeypatch.setattr(telegram_bot, "push_signal", lambda sig, **k: {
+        "any_ok": False, "owner_ok": False, "owner_configured": True, "owner_unknown": True,
+        "unknown": 1, "pending": 0, "ledger": True})
+    monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
+    eng._push_premarket([_sig("s-u7")], {}, slot="0820", resume=True)
+    assert eng._last_owner_miss == [] and not any("你本人（站主）未收到" in m for m in alerts)
+    assert any("沒有收到 Telegram 確認" in m for m in alerts)
+    _clear_notice(eng, "0820", "owner_miss", ["測試（2330）"])
+    _clear_notice(eng, "0820", "unknown", ["測試（2330）"])
+
+
+def test_r7_done_marker_skips_and_clears_leftover_pending(monkeypatch):
+    import telegram_bot
+    eng = TWScanEngine()
+    lb = ["丙（3333）"]
+    _clear_notice(eng, "0820", "unknown", lb)
+    sess = eng.target_session()
+    store.set_meta(eng._done_key(sess, "unknown", "0820", lb[0]), True)        # 之前已送過（刪待通知時失敗留下殘列）
+    store.set_meta(eng._pending_key(sess, "unknown", "0820", lb[0]), {"kind": "unknown", "slot": "0820", "label": lb[0]})
+    out = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: out.append(m) or True)
+    assert eng._flush_pending_notices(sess) is False
+    assert out == [] and _pending(eng) == []                                     # 不重送、殘列清掉（Claude L8）
+    _clear_notice(eng, "0820", "unknown", lb)
+
+
+def test_r7_failed_send_releases_short_claim_and_crash_recovers_in_15_min(monkeypatch):
+    """送不出去：釋放短期認領、留待通知，下一次就能重送（原本 20 小時去重鍵卡到隔天，Codex r7 M6／Claude M1）。
+    送到一半被砍（認領沒釋放）：15 分鐘後別的實例可接手。"""
+    import telegram_bot
+    eng = TWScanEngine()
+    lb = ["丁（4444）"]
+    _clear_notice(eng, "0820", "terminal", lb)
+    sess = eng.target_session()
+    tx = f"push_notice_tx:{sess}:0820:terminal:{lb[0]}"
+    out = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: False)
+    assert eng._notify_items("terminal", "0820", lb) is False
+    assert _pending(eng) == lb
+    assert store.claim_notice(tx, eng.NOTICE_TX_SEC)                # 已釋放：拿得到
+    # 模擬持有者送到一半被砍：認領留著 → 這時別人不送
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: out.append(m) or True)
+    assert eng._flush_pending_notices(sess) is True and out == []
+    with store._conn() as conn:                                     # 過了 15 分鐘
+        conn.execute("UPDATE notice_log SET ts=ts-? WHERE k=?", (eng.NOTICE_TX_SEC + 5, tx))
+    assert eng._flush_pending_notices(sess) is False and len(out) == 1 and _pending(eng) == []
+    assert store.get_meta(eng._done_key(sess, "terminal", "0820", lb[0]))
+    assert eng._notify_items("terminal", "0820", lb) is True and len(out) == 1     # 已完成：不再送
+    _clear_notice(eng, "0820", "terminal", lb)
+
+
+def test_r7_notice_lost_keeps_final_pending(monkeypatch):
+    """待通知寫不進資料庫、通知也送不出去：定案不記完成，留 pending_push 讓複查再通知（Codex r7 M7）。"""
+    import telegram_bot
+    eng = TWScanEngine()
+    lb = ["戊（5555）"]
+    _clear_notice(eng, "0820", "terminal", lb)
+    orig = store.set_meta
+    monkeypatch.setattr(store, "set_meta",
+                        lambda k, v: False if k.startswith(eng.PENDING_NOTICE_PREFIX) else orig(k, v))
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: False)
+    eng._notice_lost = False
+    eng._last_terminal = lb
+    eng._push_terminal_notice("terminal", "0820", sess=eng.target_session())
+    assert eng._notice_lost is True
+    eng._last_unsaved = []
+    called = []
+    monkeypatch.setattr(eng, "_consensus_mark_done", lambda *a, **k: called.append(1) or True)
+    monkeypatch.setattr(eng, "_cstate_set", lambda *a, **k: None)
+    assert eng._cstate_after_push("2026-12-07", "final", "terminal", ["2330.TW"]) == "pending_push" and called == []
+    eng._notice_lost = False
+    assert eng._cstate_after_push("2026-12-07", "final", "terminal", ["2330.TW"]) == "done"
+    _clear_notice(eng, "0820", "terminal", lb)
+
+
+def test_r7_notify_items_does_not_send_after_lease_lost(monkeypatch):
+    """終局／未送達通知也帶執行權檢查：失去執行權就不送，待通知留給接手者（Codex r7 HIGH-3）。"""
+    import telegram_bot
+    eng = TWScanEngine()
+    lb = ["己（6666）"]
+    _clear_notice(eng, "0820", "unknown", lb)
+    out = []
+
+    def fake(m, *a, guard=None, **k):
+        if guard is not None and not guard():
+            return False
+        out.append(m)
+        return True
+    monkeypatch.setattr(telegram_bot, "send_alert", fake)
+    monkeypatch.setattr(eng, "_lease_lost", lambda: True)
+    assert eng._notify_items("unknown", "0820", lb) is False
+    assert out == [] and _pending(eng) == lb
+    monkeypatch.setattr(eng, "_lease_lost", lambda: False)
+    assert eng._notify_items("unknown", "0820", lb, persist=False) is True and len(out) == 1 and _pending(eng) == []
+    _clear_notice(eng, "0820", "unknown", lb)
+
+
+def test_r7_notify_unpushed_now_passes_guard(monkeypatch):
+    import telegram_bot
+    got = {}
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: got.update(k) or False)
+    monkeypatch.setattr(store, "claim_notice", lambda k, t: True)
+    monkeypatch.setattr(store, "release_notice", lambda k: None)
+    g = lambda: True
+    scanner_mod._notify_unpushed_now("r7-run", "0820", [{"ticker": "2330.TW", "code": "2330"}], "partial", guard=g)
+    assert got.get("guard") is g
+
+
+def test_r7_flush_skips_malformed_rows_and_survives_errors(monkeypatch):
+    """待通知列格式不對：不丟例外、當成仍有待通知（交給告警）；任何例外都回 True（Claude L6）。"""
+    eng = TWScanEngine()
+    monkeypatch.setattr(store, "list_meta_prefix", lambda p: ("ok", {"x": {"kind": 3, "label": None}, "y": "壞掉"}))
+    assert eng._flush_pending_notices("2026-12-07") is True
+    monkeypatch.setattr(store, "list_meta_prefix", lambda p: (_ for _ in ()).throw(RuntimeError("db")))
+    assert eng._flush_pending_notices("2026-12-07") is True
+
+
+def test_r7_boot_flush_alerts_when_still_pending(monkeypatch):
+    """開機補送仍送不出去：告警站主（Codex r7 M8：原本失敗後沒有後續），且用檢查完成標記的同一個場次日期。"""
+    import data_fetcher
+    from scanner import scanner as eng
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda *a, **k: {"session": "pre"})
+    monkeypatch.setattr(eng, "target_session", lambda: "2026-12-07")
+    monkeypatch.setattr(store, "get_meta", lambda k, d=None: True if k.startswith("consensus_done:") else d)
+    seen, alerted = [], []
+    monkeypatch.setattr(eng, "_flush_pending_notices", lambda s: seen.append(s) or True)
+    monkeypatch.setattr(sj, "_alert_once", lambda key, *a, **k: alerted.append(key) or True)
+    monkeypatch.setattr(sj, "_final_catchup_action", lambda *a: None)
+
+    class _D(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 7, 9, 0, tzinfo=tz)
+    monkeypatch.setattr(sj, "datetime", _D)
+    sj.job_final_boot_catchup()
+    assert seen == ["2026-12-07"] and alerted == ["consensus_notice_pending:2026-12-07"]
+
+
+def test_r7_send_with_retry_checks_guard_after_429_wakeup(monkeypatch):
+    """429 退避醒來後、下一次 HTTP 嘗試前查執行權：已失去就不再送（Codex r7 HIGH-3）。"""
+    import telegram_bot
+
+    class R:
+        status_code = 429
+        text = ""
+
+        def json(self):
+            return {"parameters": {"retry_after": 1}}
+    posts = []
+    monkeypatch.setattr(telegram_bot.requests, "post", lambda *a, **k: posts.append(1) or R())
+    monkeypatch.setattr(telegram_bot.time, "sleep", lambda s: None)
+    st = {"ok": True}
+
+    def g():
+        v = st["ok"]
+        st["ok"] = False          # 第一次嘗試後失去執行權
+        return v
+    out = {}
+    assert telegram_bot._send_with_retry("1", "x", "HTML", 3, outcome=out, guard=g) is False
+    assert posts == [1] and out.get("guard_cut") is True

@@ -451,6 +451,13 @@ def deliver(occurrence_key: str, message_kind: str, subject_key: str, text: str,
                 except Exception:
                     pass
                 break
+            _why = _blocked()   # 標記傳輸中的資料庫呼叫可能卡住，期間執行權或期限失效：傳輸前再查一次（P0 租約 Codex 第 7 輪 HIGH）
+            if _why:
+                try:
+                    _unclaim(key, tok, _why)     # 還沒呼叫傳輸：確定沒送出，還原成可重送
+                except Exception:
+                    pass
+                break
             res = sender(rc["recipient_key"], body_for(text, rc, text_for), parse_mode)
             _finish(key, tok, res)
             # 只對「確定沒送出」的情況立即重試；SSL 錯誤可能發生在請求已送出之後（讀回應時 TLS 中斷），不立即重送
@@ -489,7 +496,9 @@ def summarize(results: Dict[str, str], recipients: List[Dict]) -> Dict:
             "any_ok": bool(acc), "owner_configured": bool(owner),
             "owner_ok": bool(owner) and all(results.get(k) == "accepted" for k in owner),
             # 站主那一份仍可續送（還沒到終局）：先不發「站主未收到」告警（P0 租約 Codex 第 6 輪 MEDIUM）
-            "owner_pending": any(results.get(k) in ("pending", "retryable", "sending") for k in owner)}
+            "owner_pending": any(results.get(k) in ("pending", "retryable", "sending") for k in owner),
+            # 站主那一份送出後狀態不明（可能已收到）：不可說成「站主未收到」，由 unknown 通知處理（第 7 輪 Codex M9）
+            "owner_unknown": any(results.get(k) == "unknown" for k in owner)}
 
 
 _CATEGORY_WHERE = {"report": "substr(message_kind,1,7)='report_'", "signal": "substr(message_kind,1,7)<>'report_'"}

@@ -1192,14 +1192,15 @@ def job_consensus_fallback(recheck: int = 0):
             # 另一台可能在時窗內已完成定案：先重讀完成標記，已完成就結束複查、不發錯誤告警（Codex 第 5 輪 LOW）
             try:
                 from state_store import store as _st
-                _rs, _dv = _st.read_meta(f"consensus_done:{scanner.target_session()}")
+                _tg = scanner.target_session()       # 只算一次：檢查完成標記與重送待通知用同一個場次日期（第 7 輪 M8）
+                _rs, _dv = _st.read_meta(f"consensus_done:{_tg}")
             except Exception:
                 _rs, _dv = "error", None
             if _rs != "error" and _dv:
                 # 定案已完成：時窗過後仍重送一次待通知（只送通知，不再碰定案；P0 租約 Codex 第 6 輪 MEDIUM）
                 try:
-                    if scanner._flush_pending_notices(scanner.target_session()):
-                        _alert_once(f"consensus_notice_pending:{scanner.target_session()}",
+                    if scanner._flush_pending_notices(_tg):
+                        _alert_once(f"consensus_notice_pending:{_tg}",
                                     "⚠️ 08:20 定案已完成，但有幾則「訊號未送達」通知一直送不出去；"
                                     "請到網站「站主 → 投遞紀錄」確認各檔送達狀態", "warning",
                                     ttl_sec=12 * 3600, private=True)
@@ -1286,9 +1287,14 @@ def job_final_boot_catchup():
         act = _final_catchup_action(now, bool(store.get_meta(f"scan_slot_done:{today}:0820")),
                                     isinstance(cst, dict) and bool(cst.get("state")), done)
         if done and now.weekday() < 5:
-            # 定案已完成但重啟前留下待通知：開機時重送一次（第 6 輪 MEDIUM：原本開機補做因 consensus_done 直接跳過）
+            # 定案已完成但重啟前留下待通知：開機時重送一次（第 6 輪 MEDIUM：原本開機補做因 consensus_done 直接跳過）。
+            # 用上面檢查 consensus_done 的同一個場次日期；還送不出去就告警站主（第 7 輪 Codex M8：原本失敗後沒有後續）
             try:
-                scanner._flush_pending_notices(target)
+                if scanner._flush_pending_notices(target):
+                    _alert_once(f"consensus_notice_pending:{target}",
+                                "⚠️ 08:20 定案已完成，但有幾則「訊號未送達」通知在服務重啟後仍送不出去；"
+                                "請到網站「站主 → 投遞紀錄」確認各檔送達狀態", "warning",
+                                ttl_sec=12 * 3600, private=True)
             except Exception as e:
                 logger.warning(f"job_final_boot_catchup: 重送待通知失敗: {e}")
         if act == "scan":

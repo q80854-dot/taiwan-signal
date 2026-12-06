@@ -166,7 +166,7 @@ def send_document(chat_id: str, data: bytes, filename: str, caption: str = "") -
 
 
 def send_message(chat_id: str, text: str, parse_mode: str = "HTML", _max_retries: int = 3,
-                 deadline_ts: Optional[float] = None, outcome: Optional[dict] = None) -> bool:
+                 deadline_ts: Optional[float] = None, outcome: Optional[dict] = None, guard=None) -> bool:
     # ★ 修正：2026-09-03——原本非 200 的回應完全沒有記錄任何內容，只回傳
     # False，導致「訊號有沒有真的送到 Telegram」這件事在 log 裡完全看不到、
     # 只能用猜的。現在失敗時會把 Telegram API 實際回傳的狀態碼跟錯誤內容
@@ -209,8 +209,9 @@ def send_message(chat_id: str, text: str, parse_mode: str = "HTML", _max_retries
     # 每次退避醒來後都查；已過期就不送、回 False。正式訊號等其他呼叫不帶 deadline_ts，行為完全不變。
     # 第 4 輪複審 #3：outcome（dict，可選）回填 http_attempts（實際 HTTP 次數）與 deadline_cut（因期限停下），
     # 讓呼叫端分辨「期限截斷」與一般失敗。
-    if deadline_ts is not None:
-        ok = _send_with_retry(chat_id, text, parse_mode, _max_retries, deadline_ts=deadline_ts, outcome=outcome)
+    # P0 租約 Codex 第 7 輪：guard（呼叫端的執行權檢查）在去重登記之後、每次 HTTP 嘗試前（含退避醒來後）都查
+    if deadline_ts is not None or guard is not None:
+        ok = _send_with_retry(chat_id, text, parse_mode, _max_retries, deadline_ts=deadline_ts, outcome=outcome, guard=guard)
     else:
         ok = _send_with_retry(chat_id, text, parse_mode, _max_retries)
     if not ok and _claim_key:
@@ -227,7 +228,7 @@ def _past(deadline_ts: Optional[float], wait: float = 0.0) -> bool:
 
 
 def _send_with_retry(chat_id: str, text: str, parse_mode: str, _max_retries: int,
-                     deadline_ts: Optional[float] = None, outcome: Optional[dict] = None) -> bool:
+                     deadline_ts: Optional[float] = None, outcome: Optional[dict] = None, guard=None) -> bool:
     out = outcome if outcome is not None else {}
     out.setdefault("http_attempts", 0)
     out["deadline_cut"] = False
@@ -242,6 +243,10 @@ def _send_with_retry(chat_id: str, text: str, parse_mode: str, _max_retries: int
         attempt += 1
         if _cut():                                 # 每次實際 HTTP 嘗試前（含退避醒來後）查期限
             logger.warning(f"send_message：已過呼叫端給的期限，不再送出（第{attempt}次嘗試前）chat_id={chat_id}")
+            return False
+        if guard is not None and not _guard_ok(guard):
+            out["guard_cut"] = True
+            logger.warning(f"send_message：呼叫端已失去執行權，不再送出（第{attempt}次嘗試前）chat_id={chat_id}")
             return False
         try:
             out["http_attempts"] += 1
@@ -789,6 +794,7 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
             return {"any_ok": r["any_ok"], "owner_ok": r["owner_ok"], "owner_configured": r["owner_configured"],
                     "unknown": r["unknown"], "rejected": r["rejected"], "accepted": r["accepted"],
                     "rejected_non_owner": r.get("rejected_non_owner", 0), "owner_pending": bool(r.get("owner_pending")),
+                    "owner_unknown": bool(r.get("owner_unknown")),
                     "pending": r.get("pending", 0), "ledger": True}   # 仍待送（可重試／他台送出中）的收件人數（2026-12-06 Codex R1#4）
         except Exception as e:
             logger.error(f"push_signal：投遞帳本失敗，本則不送（避免無紀錄的重複推播）: {e}", exc_info=True)
@@ -957,7 +963,10 @@ def send_alert(message: str, level: str = "info", web_event: bool = True, privat
     回傳是否至少有一個管道收下（Telegram、備援 Email、網頁通知中心）；呼叫端多半忽略，對帳等「送不出去要重試」的
     地方據此判斷（2026-12-05 Codex 審查：原本三個管道都失敗也正常返回，呼叫端無從得知）。
     guard：呼叫端的「仍可傳送」檢查（正式掃描＝本實例仍持有執行權）。每次傳輸前都查，不成立就整則不送、回傳 False
-    （P0 租約 Codex 第 6 輪 HIGH：失去執行權後下一則摘要仍會送）。"""
+    （P0 租約 Codex 第 6 輪 HIGH：失去執行權後下一則摘要仍會送）。傳到一半才失去執行權時，回傳值只代表「已有收件人收下」，
+    不代表整則送完；呼叫端不可據 False 重送（可能已有人收到），也不可據 True 認定全部送達（第 7 輪 Claude 複審 LOW-4）。
+    每次 HTTP 嘗試（含 429／逾時退避醒來後）前也查 guard（第 7 輪 Codex HIGH）。"""
+    _gkw = {"guard": guard} if guard is not None else {}     # 沒有執行權檢查時照舊呼叫（與舊版 send_message 呼叫方式相容）
     if not _guard_ok(guard):
         return False
     emoji = {"info": "ℹ️", "warning": "⚠️", "error": "🚨"}.get(level, "📢")
@@ -975,9 +984,9 @@ def send_alert(message: str, level: str = "info", web_event: bool = True, privat
         for admin_id in targets:
             if not _guard_ok(guard):
                 return tg_ok
-            if send_message(admin_id, f"{emoji} <b>系統通知</b>\n{_html.escape(str(message), quote=False)}"):
+            if send_message(admin_id, f"{emoji} <b>系統通知</b>\n{_html.escape(str(message), quote=False)}", **_gkw):
                 tg_ok = True
-            elif _guard_ok(guard) and send_message(admin_id, f"{emoji} 系統通知\n{message}", parse_mode=""):
+            elif _guard_ok(guard) and send_message(admin_id, f"{emoji} 系統通知\n{message}", parse_mode="", **_gkw):
                 tg_ok = True
     except Exception as e:
         logger.warning(f"send_alert Telegram 失敗（仍會寫入網頁通知中心）：{e}")
