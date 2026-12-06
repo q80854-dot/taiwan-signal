@@ -71,6 +71,7 @@
  "GET /api/learning/train": "owner",
  "GET /api/market": "member",
  "GET /api/market/breadth": "member",
+ "GET /api/market/index-contrib": "member",
  "GET /api/market/inst-flow": "member",
  "GET /api/market/inst-flow-sectors": "member",
  "GET /api/market/inst-rank": "member",

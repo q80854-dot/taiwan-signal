@@ -153,7 +153,8 @@ async function renderV3Overview(d){
   _v3State=d;v3RenderHero(d);v3RenderChips(d);
   try{v4oIndex();v4oSignal(d);v4oWorld();}catch(e){}
   if(_v4o.loaded&&(_v4o.wlDirty||_v4o.wlErr))v4oWatch();   /* 12/05：清單變動或上次失敗 → 回總覽重抓 */
-  if(!_v4o.loaded){_v4o.loaded=1;v4oWatch();v4oPositions();v4oNotes();try{v9Pulse();setInterval(()=>{if(window._curPage==='overview'&&!document.hidden)v9Pulse();},120e3);}catch(e){}}
+  if(!_v4o.loaded){_v4o.loaded=1;v4oWatch();v4oPositions();v4oNotes();try{v9Pulse();setInterval(()=>{if(window._curPage==='overview'&&!document.hidden)v9Pulse();},120e3);}catch(e){}
+    try{icLoad();setInterval(()=>{if(window._curPage==='overview'&&!document.hidden)icLoad();},300e3);}catch(e){}}
   await Promise.all([v3LoadHist(),v3LoadBreadth()]);
   v3RenderHero(_v3State);v3DrawChart();
   try{v4oIndex();v4oWorld();}catch(e){}

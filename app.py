@@ -2352,6 +2352,20 @@ def api_market_breadth():
     except Exception as e: return jsonify({"error": str(e)}), 500
 
 
+@app.route("/api/market/index-contrib")
+@_shared_cache(60)
+def api_market_index_contrib():
+    """權值股監控：上市個股對加權指數的貢獻點數（2026-12-06 站主要求）。
+    全部用證交所官方資料計算，逐筆檢核並與官方指數漲跌點數對帳；見 index_contrib.py 的說明。"""
+    try:
+        import index_contrib
+        d = index_contrib.get()
+        return jsonify(d), (200 if d.get("ok") else 503)
+    except Exception as e:
+        logger.warning(f"api_market_index_contrib: {e}")
+        return jsonify({"ok": False, "error": "暫時無法計算"}), 503
+
+
 _pool_cache = {"ts": 0, "v": None}
 
 
