@@ -337,6 +337,39 @@ def test_typhoon_pending_dates_written_back_after_load(monkeypatch):
         df._typhoon_past.clear(); df._typhoon_past.update(saved)
 
 
+def test_typhoon_writeback_failure_keeps_loaded_and_retries(monkeypatch):
+    """Codex 第 6 輪：補寫失敗（回 False 或例外）不影響載入狀態（ok 仍為 True），60 秒後再試；
+    typhoon_closure 裡有、歷史清單沒有的日子也會補寫。"""
+    saved = dict(df._typhoon_past)
+    calls = []
+    res = {"v": False}
+    def fake_set(k, v):
+        calls.append(list(v))
+        if res["v"] == "raise":
+            raise OSError("db down")
+        return res["v"]
+    monkeypatch.setattr(store, "read_meta", lambda k: ("ok", ["2026-07-25"]) if k == "typhoon_closure_dates"
+                        else ("ok", {"date": "2026-09-01", "reason": "typhoon"}))
+    monkeypatch.setattr(store, "set_meta", fake_set)
+    try:
+        df._typhoon_past.clear(); df._typhoon_past.update({"loaded": False, "dates": set()})
+        df._load_typhoon_past()
+        assert df._typhoon_past["loaded"] is True and df._typhoon_past["ok"] is True
+        assert calls == [["2026-07-25", "2026-09-01"]] and df._typhoon_past.get("pending_wb")
+        df._load_typhoon_past()                                       # 60 秒內不重寫
+        assert len(calls) == 1
+        df._typhoon_past["wb_retry"] = 0; res["v"] = "raise"
+        df._load_typhoon_past()                                       # 例外：仍 loaded／ok
+        assert len(calls) == 2 and df._typhoon_past["ok"] is True and df._typhoon_past["loaded"] is True
+        df._typhoon_past["wb_retry"] = 0; res["v"] = True
+        df._load_typhoon_past()
+        assert len(calls) == 3 and not df._typhoon_past.get("pending_wb")
+        df._load_typhoon_past()
+        assert len(calls) == 3                                        # 寫成功後不再寫
+    finally:
+        df._typhoon_past.clear(); df._typhoon_past.update(saved)
+
+
 def test_inst_cache_pair_mismatch_is_a_miss(inst_env, monkeypatch):
     """Codex 第 4 輪 #1：讀到的資料對不上前後兩次的快取項目時當成沒命中，不用全域來源標記補標。"""
     df._cache_set("inst_today", {"A": {}}, {"info": {"date": "20261012", "stale": False, "source": "twse_t86"}})

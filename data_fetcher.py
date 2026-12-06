@@ -2699,6 +2699,7 @@ def _load_typhoon_past():
     # 就整個程序都當成「沒有颱風休市歷史」。改為：讀取成功才標記 loaded／ok；失敗時記錄 ok=False、60 秒後再試。
     # 既有呼叫端行為不變（讀不到時仍當成沒有颱風休市日）；需要確定答案的 market_closed_strict() 會據此拋出例外。
     if _typhoon_past["loaded"]:
+        _typhoon_writeback()
         return
     try:
         from state_store import store
@@ -2726,18 +2727,16 @@ def _load_typhoon_past():
         # 盤前依停班公告的暫定判定（source=dgpa）不算確認過的休市日，不放進歷史集合
         if isinstance(last, dict) and last.get("reason") == "typhoon" and last.get("date") and last.get("source") != "dgpa":
             ds.add(last["date"])
-        pending = _typhoon_past["dates"] - set(v1)      # 歷史未載入期間只記在記憶體的休市日（見 _remember_typhoon_closure）
+        # 12/06 Codex 第 5、6 輪：歷史清單沒有、但記憶體或 typhoon_closure 有的休市日，載入後補寫回歷史清單
+        # （避免下一次休市覆寫 typhoon_closure 後漏記）。補寫失敗不影響載入結果（ok 仍為 True），60 秒後再試。
+        pending = (_typhoon_past["dates"] | ds) - set(v1)
         _typhoon_past["dates"] |= ds
         _typhoon_past["loaded"] = True
         _typhoon_past["ok"] = True
         _typhoon_past.pop("retry", None)
         if pending:
-            # 12/06 Codex 第 5 輪：載入成功後把只記在記憶體的日子併回歷史清單，避免下一次休市覆寫 typhoon_closure 後漏記
-            try:
-                store.set_meta("typhoon_closure_dates", sorted(_typhoon_past["dates"])[-_TYPHOON_PAST_KEEP:])
-            except Exception as e:
-                logger.warning(f"颱風休市歷史補寫失敗（下次載入再試）: {e}")
-                _typhoon_past["loaded"] = False
+            _typhoon_past["pending_wb"] = True
+            _typhoon_writeback()
     except Exception as e:
         _typhoon_past["ok"] = False
         try:
@@ -2747,6 +2746,25 @@ def _load_typhoon_past():
             pass
         logger.warning(f"_load_typhoon_past: 颱風休市歷史讀取失敗（60 秒後再試）：{e}")
 
+def _typhoon_writeback(force: bool = False):
+    """把記憶體裡的颱風休市歷史寫回 typhoon_closure_dates（只在歷史已成功載入、且有待補寫時）。
+    失敗（例外或 set_meta 回 False）不影響判定，60 秒後再試。"""
+    if not _typhoon_past.get("loaded") or not _typhoon_past.get("pending_wb"):
+        return
+    if not force and time.time() < _typhoon_past.get("wb_retry", 0):
+        return
+    try:
+        from state_store import store
+        ok = store.set_meta("typhoon_closure_dates", sorted(_typhoon_past["dates"])[-_TYPHOON_PAST_KEEP:])
+    except Exception as e:
+        logger.warning(f"記錄颱風休市歷史失敗（不影響判定，60 秒後再試）: {e}")
+        ok = False
+    if ok is False:
+        _typhoon_past["wb_retry"] = time.time() + 60
+    else:
+        _typhoon_past.pop("pending_wb", None); _typhoon_past.pop("wb_retry", None)
+
+
 def _remember_typhoon_closure(date_str):
     _load_typhoon_past()
     _typhoon_past["dates"].add(date_str)
@@ -2755,11 +2773,8 @@ def _remember_typhoon_closure(date_str):
         # 今天的日期已另存在 typhoon_closure，之後載入成功時會一併併回歷史。
         logger.warning(f"颱風休市歷史尚未載入，{date_str} 先只記在記憶體與 typhoon_closure，不覆寫歷史清單")
         return
-    try:
-        from state_store import store
-        store.set_meta("typhoon_closure_dates", sorted(_typhoon_past["dates"])[-_TYPHOON_PAST_KEEP:])
-    except Exception as e:
-        logger.warning(f"記錄颱風休市日失敗（不影響判定）: {e}")
+    _typhoon_past["pending_wb"] = True
+    _typhoon_writeback(force=True)
 
 def _reset_typhoon_state():
     _typhoon_state.update({"date": None, "reason": None, "resolved": False, "last_probe": 0.0})
