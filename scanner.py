@@ -1090,7 +1090,12 @@ class TWScanEngine:
 
     PENDING_NOTICE_PREFIX = "push_notice_pending:"
 
-    def _notice_text(self, kind: str, slot: str, labels: List[str]) -> str:
+    def _notice_text(self, kind: str, slot: str, labels: List[str], sess: Optional[str] = None) -> str:
+        """sess：這則通知所屬的進場日。補送可能延到隔天才送出，帶上日期避免站主當成當天的投遞失敗（P0 租約第 15 輪）。"""
+        t = self._notice_text_body(kind, slot, labels)
+        return f"{t}\n（{sess} 進場的場次）" if sess else t      # 放結尾：開頭的符號（⚠️／❔）維持一眼可辨
+
+    def _notice_text_body(self, kind: str, slot: str, labels: List[str]) -> str:
         zh = self._SLOT_ZH.get(slot, slot)
         L = "、".join(labels[:20])
         if kind == "terminal":
@@ -1228,7 +1233,7 @@ class TWScanEngine:
                 return self._lease_guard() and time.time() < _dl
             try:
                 from telegram_bot import send_alert
-                ok = send_alert(self._notice_text(kind, slot, new), "warning", private=True,
+                ok = send_alert(self._notice_text(kind, slot, new, sess=sess), "warning", private=True,
                                 guard=_g) is not False     # 失去執行權就不送，留待通知給接手者（第 7 輪 H3）
             except Exception as e:
                 logger.warning(f"{kind} 通知送不出去: {e}")
@@ -2064,11 +2069,20 @@ class TWScanEngine:
     def run_consensus_fallback(self) -> Optional[Dict]:
         """08:55 備援／複查入口。定案（或續做）在這一輪走完之後再看一次待通知：這一輪才產生、又送不出去的終局通知
         也要讓排程繼續複查（P0 租約 Codex 第 6 輪 MEDIUM：原本同一輪回 final_state=done，排程就不再複查）。"""
-        _prev_pin = self._pin_target(self.target_session())      # 備援／複查這一輪固定進場日（第 8 輪 HIGH-2；未取鎖，出錯直接拋出）
+        _tgt = self.target_session()
+        _prev_pin = self._pin_target(_tgt)      # 備援／複查這一輪固定進場日（第 8 輪 HIGH-2；未取鎖，出錯直接拋出）
+        # 記下這一輪實際固定的進場日（執行緒區域）：排程端在同一執行緒交接補送時用同一個，
+        # 不再自己呼叫 target_session()——跑到一半跨過中午時會換成下一個交易日（第 15 輪 MEDIUM）
+        self._tl_target.last_fallback = _tgt
         try:
             return self._run_consensus_fallback_outer()
         finally:
             self._pin_target(_prev_pin)
+
+    def last_fallback_target(self) -> Optional[str]:
+        """這個執行緒上一次 run_consensus_fallback 固定的進場日（沒有就回 None）。"""
+        tl = getattr(self, "_tl_target", None)
+        return getattr(tl, "last_fallback", None) if tl is not None else None
 
     def _run_consensus_fallback_outer(self) -> Optional[Dict]:
         r = self._run_consensus_fallback_inner()

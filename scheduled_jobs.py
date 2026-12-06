@@ -1181,6 +1181,15 @@ def _schedule_notice_retry(target: str, attempt: int) -> None:
                       replace_existing=True, misfire_grace_time=None, coalesce=True)
 
 
+def _consensus_enabled() -> bool:
+    """綜合定案是否啟用。關閉（legacy）時不會寫「定案完成」標記，補送不能以它為前提，否則待通知會被靜默丟掉（第 15 輪代理 MEDIUM）。"""
+    try:
+        from config import SESSION_CONSENSUS as C
+        return bool(C.get("enabled"))
+    except Exception:
+        return True
+
+
 def job_notice_retry(target: str, attempt: int = 1):
     """★ 2026-12-06 P0 租約第 12 輪：定案已完成、只剩「訊號未送達」通知沒送出時的專用補送。
     只呼叫 _flush_pending_notices（不取掃描鎖、不定案、不入帳），最多 _NOTICE_POST_RETRIES 次，用完才告警站主。
@@ -1191,9 +1200,9 @@ def job_notice_retry(target: str, attempt: int = 1):
         rs, dv = store.read_meta(f"consensus_done:{target}")
     except Exception:
         rs, dv = "error", None
-    if rs != "error" and not dv:
+    if rs != "error" and not dv and _consensus_enabled():
         return                   # 定案尚未完成：通知由定案流程（08:55 備援／複查）負責，這裡不送（第 13 輪）
-    if rs == "error":
+    if rs == "error" and _consensus_enabled():
         read_err, pend = True, True          # 讀不到完成標記：當成仍待處理，用掉一次、稍後重讀
     else:
         try:
@@ -1237,7 +1246,7 @@ def job_consensus_done_reread(target: str, left: int = _DONE_READ_RETRIES):
             return
         _alert_once(f"consensus_fallback_busy:{target}",
                     f"⚠️ 08:55 定案備援：{target} 的 08:20 綜合定案在 {_FINAL_WINDOW_END[0]:02d}:{_FINAL_WINDOW_END[1]:02d} 之後"
-                    "一直讀不到定案完成狀態（資料庫故障），無法確認；今天可能沒有（或只有部分）正式訊號，請到維運中心確認",
+                    "一直讀不到定案完成狀態（資料庫故障），無法確認；該場次可能沒有（或只有部分）正式訊號，請到維運中心確認",
                     "warning", ttl_sec=12 * 3600, private=True)
         return
     if dv:
@@ -1251,7 +1260,7 @@ def job_consensus_done_reread(target: str, left: int = _DONE_READ_RETRIES):
         return
     _alert_once(f"consensus_fallback_busy:{target}",
                 f"⚠️ 08:55 定案備援：{target} 的複查延遲到 {_FINAL_WINDOW_END[0]:02d}:{_FINAL_WINDOW_END[1]:02d} 之後，"
-                "不再開始定案；今天可能沒有（或只有部分）正式訊號，請到維運中心確認", "warning",
+                "不再開始定案；該場次可能沒有（或只有部分）正式訊號，請到維運中心確認", "warning",
                 ttl_sec=12 * 3600, private=True)
 
 
@@ -1320,7 +1329,8 @@ def job_consensus_fallback(recheck: int = 0):
         if not _final_recheck_needed(r):
             return
         from state_store import store
-        target = scanner.target_session()
+        # 用備援這一輪實際固定的進場日：跑到一半跨過中午時 target_session() 已換成下一個交易日（第 15 輪 MEDIUM）
+        target = (scanner.last_fallback_target() if hasattr(scanner, "last_fallback_target") else None) or scanner.target_session()
         if r.get("reason") != "notice_pending" and store.get_meta(f"consensus_done:{target}"):
             return
         if r.get("reason") == "notice_pending":
@@ -1338,8 +1348,9 @@ def job_consensus_fallback(recheck: int = 0):
                                                           "at": now.isoformat(timespec="seconds")})
             logger.warning(f"job_consensus_fallback: {target} 定案未完成（{r.get('reason') or r.get('final_state')}），"
                            f"記待複查，{_FINAL_RECHECK_MIN} 分鐘後再查（第 {n + 1} 次）")
+            # 明確寫 120 秒：這個複查會呼叫定案入口，絕不能延後到隔天才執行（第 15 輪代理 LOW-1）
             scheduler.add_job(job_consensus_fallback, "date", args=[n + 1], run_date=nxt,
-                              id="consensus_fallback_recheck", replace_existing=True)
+                              id="consensus_fallback_recheck", replace_existing=True, misfire_grace_time=120)
             return
         why = {"busy": "一直有其他掃描在進行", "lease_error": "資料庫故障、取不到執行權",
                "lease_lost": "執行權中途失去", "resume_read_error": "讀不到資料庫確認入帳狀態",

@@ -2267,11 +2267,11 @@ def test_r10_mail_quota_not_spent_when_not_sent(monkeypatch):
     assert len(sent) == 1 and meta[f"alert_mail_count:{day}"] == "20"
 
 
-def _r11_clock(monkeypatch, h, m, s=0):
+def _r11_clock(monkeypatch, h, m, s=0, day=7):
     class _D(datetime):
         @classmethod
         def now(cls, tz=None):
-            return datetime(2026, 12, 7, h, m, s, tzinfo=tz)
+            return datetime(2026, 12, day, h, m, s, tzinfo=tz)
     monkeypatch.setattr(sj, "datetime", _D)
 
 
@@ -2640,7 +2640,7 @@ def test_r14_full_timeline_notice_only_is_bounded_and_never_redecides(monkeypatc
         fn(*args)
         steps += 1
         assert steps <= sj._NOTICE_POST_RETRIES
-    assert len(calls) == 1 and steps == sj._NOTICE_POST_RETRIES
+    assert len(calls) == 1 and steps == sj._NOTICE_POST_RETRIES == 6        # 補送 6 次（約 27 分鐘；第 14 輪）
     assert alerted == ["consensus_notice_pending:2026-12-07"]
 
 
@@ -2669,7 +2669,7 @@ def test_r14_done_reread_delayed_to_next_morning_never_decides(monkeypatch):
     assert (k["run_date"] - datetime(2026, 12, 7, 9, 31, 0, tzinfo=sj.TZ_TAIPEI)).total_seconds() == sj._DONE_READ_RETRY_SEC
     # 程序暫停到隔天 07:00 才執行：target_session 已是 12-08、且在 12-08 的時窗內
     tgt_now["v"] = "2026-12-08"
-    _r11_clock(monkeypatch, 7, 0, 0)
+    _r11_clock(monkeypatch, 7, 0, 0, day=8)
     keys.clear()
     rd["v"] = ("missing", None)
     jobs.clear()
@@ -2759,3 +2759,128 @@ def test_r14_post_window_target_known_read_exception_rereads(monkeypatch):
     _r11_clock(monkeypatch, 9, 40, 0)
     sj.job_consensus_fallback(recheck=3)
     assert alerted == [] and jobs == [(sj.job_consensus_done_reread, ["2026-12-07", sj._DONE_READ_RETRIES - 1])]
+
+
+def test_r15_done_reread_next_day_alert_text_names_session(monkeypatch):
+    """隔天才執行的專用重讀：告警說「該場次」，不說「今天」（第 15 輪 LOW）；讀到已定案則送原場次的通知。"""
+    from scanner import scanner as eng
+    msgs, flushed = [], []
+    monkeypatch.setattr(sj, "_alert_once", lambda key, msg, *a, **k: msgs.append((key, msg)) or True)
+    monkeypatch.setattr(eng, "_flush_pending_notices", lambda t: flushed.append(t) or False)
+    monkeypatch.setattr(sj.scheduler, "add_job", lambda *a, **k: None)
+    _r11_clock(monkeypatch, 7, 0, 0, day=8)
+    for rv in (("missing", None), ("error", None)):
+        monkeypatch.setattr(store, "read_meta", lambda k, rv=rv: rv)
+        sj.job_consensus_done_reread("2026-12-07", 0)
+    assert len(msgs) == 2 and all(k == "consensus_fallback_busy:2026-12-07" for k, _ in msgs)
+    assert all("2026-12-07" in m and "該場次" in m and "今天" not in m for _, m in msgs)
+    monkeypatch.setattr(store, "read_meta", lambda k: ("ok", {"at": "x"}))
+    sj.job_consensus_done_reread("2026-12-07", 0)
+    assert flushed == ["2026-12-07"]
+
+
+def test_r15_notice_text_carries_session_date(monkeypatch):
+    """補送的逐檔通知帶原場次日期（可能延到隔天才送出）（第 15 輪 MEDIUM）。"""
+    eng = TWScanEngine()
+    t = eng._notice_text("terminal", "0820", ["甲（1）"], sess="2026-12-07")
+    assert t.startswith("⚠️") and t.endswith("（2026-12-07 進場的場次）") and "沒有確認送達任何收件人" in t
+    assert "進場的場次" not in eng._notice_text("terminal", "0820", ["甲（1）"])
+    sent = []
+    import telegram_bot
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda msg, *a, **k: sent.append(msg) or True)
+    monkeypatch.setattr(store, "claim_notice", lambda k, ttl=600: True)
+    monkeypatch.setattr(store, "release_notice", lambda k: None)
+    monkeypatch.setattr(store, "insert_meta_if_absent", lambda k, v: True)
+    monkeypatch.setattr(store, "read_meta", lambda k: ("missing", None))
+    monkeypatch.setattr(store, "set_meta", lambda k, v: True)
+    monkeypatch.setattr(store, "delete_meta", lambda k: True)
+    monkeypatch.setattr(eng, "_lease_guard", lambda: True)
+    eng._notify_items("terminal", "0820", ["甲（1）"], sess="2026-12-07")
+    assert sent and sent[0].endswith("（2026-12-07 進場的場次）")
+
+
+def test_r15_fallback_handoff_uses_pinned_session_across_noon(monkeypatch):
+    """08:55 備援跑到一半跨過中午：target_session() 已換成下一個交易日，交接補送仍用這一輪固定的進場日（第 15 輪 MEDIUM）。"""
+    import data_fetcher
+    eng = TWScanEngine()
+    days = iter(["2026-12-07"] + ["2026-12-08"] * 20)
+    monkeypatch.setattr(eng, "target_session", lambda now=None: next(days))
+    monkeypatch.setattr(eng, "_run_consensus_fallback_outer", lambda: {"ok": False, "reason": "notice_pending"})
+    eng.run_consensus_fallback()
+    assert eng.last_fallback_target() == "2026-12-07"
+    import scanner as scanner_pkg
+    monkeypatch.setattr(scanner_pkg, "scanner", eng)
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda *a, **k: {"session": "pre"})
+    days2 = iter(["2026-12-07"] + ["2026-12-08"] * 20)
+    monkeypatch.setattr(eng, "target_session", lambda now=None: next(days2))
+    monkeypatch.setattr(store, "get_meta", lambda k, d=None: None)
+    jobs = []
+    monkeypatch.setattr(sj.scheduler, "get_job", lambda jid: None)
+    monkeypatch.setattr(sj.scheduler, "add_job", lambda *a, **k: jobs.append((a[0], k.get("args"))))
+    _r11_clock(monkeypatch, 12, 1, 0)             # 09:25 進入、定案中途暫停到 12:01 才回傳
+    sj.job_consensus_fallback(recheck=0)
+    assert jobs == [(sj.job_notice_retry, ["2026-12-07", 1])]
+
+
+def test_r15_legacy_mode_notice_retry_still_flushes_and_alerts(monkeypatch):
+    """第 15 輪代理 MEDIUM：綜合定案關閉（legacy）時不會有「定案完成」標記；補送仍要重送、用完次數要告警，不能靜默丟掉。"""
+    import config
+    from scanner import scanner as eng
+    monkeypatch.setitem(config.SESSION_CONSENSUS, "enabled", False)
+    monkeypatch.setattr(store, "read_meta", lambda k: ("missing", None))
+    flushed, jobs, alerted = [], [], []
+    monkeypatch.setattr(eng, "_flush_pending_notices", lambda t: flushed.append(t) or True)
+    monkeypatch.setattr(sj.scheduler, "add_job", lambda *a, **k: jobs.append((a[0], k)))
+    monkeypatch.setattr(sj.scheduler, "get_job", lambda j: None)
+    monkeypatch.setattr(sj, "_alert_once", lambda key, msg, *a, **k: alerted.append((key, msg)) or True)
+    sj.job_notice_retry("2026-12-07", 1)
+    assert flushed == ["2026-12-07"] and len(jobs) == 1 and jobs[0][1]["args"] == ["2026-12-07", 2]
+    jobs.clear()
+    sj.job_notice_retry("2026-12-07", sj._NOTICE_POST_RETRIES)
+    assert jobs == [] and [a[0] for a in alerted] == ["consensus_notice_pending:2026-12-07"]
+    assert "讀不到定案完成狀態" not in alerted[0][1]
+    # 讀取失敗也不卡在「讀不到完成標記」：legacy 照樣重送
+    flushed.clear(); alerted.clear()
+    monkeypatch.setattr(store, "read_meta", lambda k: ("error", None))
+    sj.job_notice_retry("2026-12-07", 1)
+    assert flushed == ["2026-12-07"]
+    # 啟用時完成標記不存在仍不送（由定案流程負責）
+    monkeypatch.setitem(config.SESSION_CONSENSUS, "enabled", True)
+    monkeypatch.setattr(store, "read_meta", lambda k: ("missing", None))
+    flushed.clear(); jobs.clear()
+    sj.job_notice_retry("2026-12-07", 1)
+    assert flushed == [] and jobs == []
+
+
+def test_r15_in_window_recheck_has_explicit_120s_grace(monkeypatch):
+    """第 15 輪代理 LOW-1：會呼叫定案入口的時窗內複查要明確寫 120 秒寬限，延後到隔天就略過、不替新交易日定案。"""
+    tgt, jobs, al = _job_env(monkeypatch, {"ok": False, "reason": "busy"})
+    sj.job_consensus_fallback(recheck=1)
+    assert len(jobs) == 1 and jobs[0][0][0] is sj.job_consensus_fallback
+    assert jobs[0][1]["misfire_grace_time"] == 120 and not al
+
+
+def test_r15_delayed_next_day_jobs_use_original_session_and_never_decide(monkeypatch):
+    """第 15 輪代理 LOW-2（M9／M14／M15）：補送與重讀延後到隔天時窗內才執行，讀到完成標記 ok 或 error，
+    都只用原場次送通知，絕不呼叫定案入口。"""
+    import data_fetcher
+    from scanner import scanner as eng
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda *a, **k: {"session": "pre"})
+    monkeypatch.setattr(eng, "target_session", lambda now=None: "2026-12-08")
+    _r11_clock(monkeypatch, 9, 0, 0, day=8)
+    ran, flushed, jobs = [], [], []
+    monkeypatch.setattr(eng, "run_consensus_fallback", lambda: ran.append(1) or {})
+    monkeypatch.setattr(eng, "_flush_pending_notices", lambda t: flushed.append(t) or True)
+    monkeypatch.setattr(sj.scheduler, "add_job", lambda *a, **k: jobs.append((a[0], k)))
+    monkeypatch.setattr(sj.scheduler, "get_job", lambda j: None)
+    monkeypatch.setattr(sj, "_alert_once", lambda *a, **k: True)
+    for rv in [("ok", {"at": "x"}), ("error", None)]:
+        monkeypatch.setattr(store, "read_meta", lambda k, rv=rv: rv)
+        flushed.clear(); jobs.clear()
+        sj.job_consensus_done_reread("2026-12-07", 2)
+        sj.job_notice_retry("2026-12-07", 1)
+        assert ran == []
+        assert all(t == "2026-12-07" for t in flushed)
+        assert all(j[1]["args"][0] == "2026-12-07" for j in jobs)
+        if rv[0] == "ok":
+            assert flushed == ["2026-12-07", "2026-12-07"]
