@@ -343,13 +343,17 @@ def test_clear_only_after_confirmed_push_in_both_paths():
     src = open(scanner_mod.__file__, encoding="utf-8").read()
     main = src[src.index("def _run_daily_scan_impl"):src.index("def run_consensus_fallback")]
     assert re.search(r'if _push_st in \("sent", "dup"\):\s*\n\s*_push_pending_clear\(run_id\)\s*\n\s*else:\s*\n'
-                     r'\s*_notify_unpushed_now\(run_id, self\._slot, self\._unpushed_targets\(final_signals, _push_st\), _push_st\)', main)
+                     r'\s*_notify_unpushed_now\(run_id, self\._slot, self\._unpushed_targets\(final_signals, _push_st\), _push_st[,)]', main)
     fb = src[src.index("def run_consensus_fallback"):src.index("def _persist_final_signals")]
     assert re.search(r'self\._last_deliveries = \{\}\s*\n\s*_push_st = self\._push_premarket\(final, stats, slot=self\._slot\)\s*\n'
                      r'\s*if _push_st in \("sent", "dup"\):\s*\n\s*_push_pending_clear\(run_id\)\s*\n\s*else:\s*\n'
-                     r'\s*_notify_unpushed_now\(run_id, f"08:55 備援（\{src\}）", self\._unpushed_targets\(final, _push_st\), _push_st\)', fb)
-    # 每條路徑只有這一處清除（不會有別的分支提前刪標記）
-    assert main.count("_push_pending_clear(") == 1 and fb.count("_push_pending_clear(") == 1
+                     r'\s*_notify_unpushed_now\(run_id, f"08:55 備援（\{src\}）", self\._unpushed_targets\(final, _push_st\), _push_st[,)]', fb)
+    # 每條路徑只有這一處清除（不會有別的分支提前刪標記）；2026-12-06 NEW-04 的定案續做是第三條路徑，同樣只在 sent／dup 時清除
+    fb_only = src[src.index("def run_consensus_fallback"):src.index("def _consensus_resume")]
+    rs = src[src.index("def _consensus_resume"):src.index("def _persist_final_signals")]
+    assert main.count("_push_pending_clear(") == 1 and fb_only.count("_push_pending_clear(") == 1
+    assert rs.count("_push_pending_clear(") == 1 and re.search(
+        r'if push_st in \("sent", "dup"\):\s*\n\s*_push_pending_clear\(run_id\)\s*\n\s*else:\s*\n\s*_notify_unpushed_now\(', rs)
 
 
 def test_fallback_skipped_push_keeps_marker_and_alerts_owner(monkeypatch, tmp_path):
@@ -501,9 +505,10 @@ def test_main_path_keeps_marker_when_telegram_module_unloadable():
     main = src[src.index("def _run_daily_scan_impl"):src.index("def run_consensus_fallback")]
     assert '_push_st = self._push_signals(final_signals, market_overview, stats) or "sent"' in main
     assert 'return "partial"' in ps[:ps.index("def _alert_unknown")]
-    assert "_notify_unpushed_now(run_id, self._slot, self._unpushed_targets(final_signals, _push_st), _push_st)" in main
-    fb = src[src.index("def run_consensus_fallback"):]
-    assert 'self._unpushed_targets(final, _push_st), _push_st)' in fb[:9000]   # 12/06 備援加了 W08 大盤重驗，函式變長
+    # 2026-12-06 NEW-04：08:20 定案／備援的即時通知多帶 resume_note（說明複查會依投遞帳本補送）
+    assert "_notify_unpushed_now(run_id, self._slot, self._unpushed_targets(final_signals, _push_st), _push_st," in main
+    fb = src[src.index("def run_consensus_fallback"):src.index("def _consensus_resume")]
+    assert 'self._unpushed_targets(final, _push_st), _push_st,' in fb   # 12/06 備援加了 W08 大盤重驗，函式變長
 
 
 

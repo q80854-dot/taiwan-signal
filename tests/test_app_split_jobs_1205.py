@@ -154,7 +154,7 @@ _BASELINE_JOB_IDS = set("""
     scheduler_tick shadow_resolve_boot shadow_resolve_daily twse_alt_probe typhoon_watch
     typhoon_watch_boot unpushed_boot_check warm_instrument warm_instrument_boot watch_ohlcv_warm
     world_warm world_warm_boot
-""".split())
+""".split()) | {"final_boot_catchup", "orphan_backtests"}   # 2026-12-06 NEW-05 開機補掃 08:20、SYS-02 孤兒回測
 
 
 def test_setup_scheduler_first_load_registers_all_jobs(monkeypatch):
@@ -163,7 +163,7 @@ def test_setup_scheduler_first_load_registers_all_jobs(monkeypatch):
     calls = _run_setup(monkeypatch, running=False)
     ids = sorted(c for c in calls if c not in ("start", "add_listener") and c)
     assert "start" in calls
-    assert len(_BASELINE_JOB_IDS) == 64
+    assert len(_BASELINE_JOB_IDS) == 66
     assert len(ids) == len(set(ids)), "排程 id 重複"
     assert set(ids) == _BASELINE_JOB_IDS, (sorted(set(ids) - _BASELINE_JOB_IDS), sorted(_BASELINE_JOB_IDS - set(ids)))
 

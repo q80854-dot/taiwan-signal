@@ -214,8 +214,10 @@ def test_consensus_fallback_busy_alerts_when_not_done(monkeypatch):
     import config
     monkeypatch.setitem(config.SESSION_CONSENSUS, "enabled", True)
     monkeypatch.setattr(type(scanner), "is_scanning", property(lambda self: True), raising=False)
-    monkeypatch.setattr(scanner, "run_consensus_fallback", lambda: None)
+    # 2026-12-06 NEW-05：備援遇占用改回 reason=busy（記待複查）；複查次數用完仍未完成才告警
+    monkeypatch.setattr(scanner, "run_consensus_fallback", lambda: {"ok": False, "reason": "busy"})
     monkeypatch.setattr(store, "get_meta", lambda k, d=None: None)
+    monkeypatch.setattr(sj, "_FINAL_RECHECK_MAX", 0)
     alerts = []
     monkeypatch.setattr(sj, "_alert_once", lambda *a, **k: alerts.append(a) or True)
     sj.job_consensus_fallback()
@@ -463,10 +465,11 @@ def test_consensus_fallback_busy_after_call_alerts(monkeypatch):
     state = {"busy": False}
     monkeypatch.setattr(type(scanner), "is_scanning", property(lambda self: state["busy"]), raising=False)
 
-    def fb():
+    def fb():      # 2026-12-06 NEW-04：定案狀態停在待投遞（推播未走完）也算未完成，複查用完後告警
         state["busy"] = True
-        return None
+        return {"ok": True, "final_state": "pending_push"}
     monkeypatch.setattr(scanner, "run_consensus_fallback", fb)
+    monkeypatch.setattr(sj, "_FINAL_RECHECK_MAX", 0)
     monkeypatch.setattr(store, "get_meta", lambda k, d=None: None)
     alerts = []
     monkeypatch.setattr(sj, "_alert_once", lambda *a, **k: alerts.append(a) or True)
