@@ -2012,9 +2012,12 @@ class TWScanEngine:
             self.signals_today = [x for x in (self.signals_today or []) if x.get("ticker") not in _new] + saved_new
         self._last_deliveries = {}
         # 續做用自己的對帳批次號：上一輪同批次的告警去重登記不可壓掉這次的未推播通知（Codex R2#8）
+        orig_run_id = run_id
         run_id = f"{run_id}-r{datetime.now(timezone(timedelta(hours=8))).strftime('%H%M%S')}"
         if saved:
             _push_pending_mark(run_id, slot, saved)
+        _push_pending_clear(orig_run_id)     # 原批次的待推播標記由本次（續做批次）接手，避免補送成功後仍誤報（Codex R3#4）
+        if saved:
             push_st = self._push_premarket(saved, {}, slot=slot, resume=True)
         else:
             push_st = "sent"
@@ -2347,7 +2350,8 @@ class TWScanEngine:
             try:
                 from telegram_bot import send_alert
                 send_alert(f"🛑 {len(_unsaved)} 筆新訊號未能寫入資料庫，已暫停推播（避免風控漏算持倉）：{_names}\n"
-                           f"請檢查資料庫狀態（磁碟、連線）；恢復後下次掃描會重新評估。", "error")
+                           f"請檢查資料庫狀態（磁碟、連線）；恢復後下次掃描會重新評估。", "error",
+                           private=True)            # 系統告警只給站主（Codex R3#3）
             except Exception as e:
                 logger.warning(f"寫入失敗告警推播失敗: {e}")
         return final_signals
@@ -3369,23 +3373,29 @@ class TWScanEngine:
             unknowns = []           # ★ 2026-12-02 D2：送出後沒拿到確認（不自動重送，請站主確認）
             occ = self._occurrence(slot)
             pending_left = self._last_pending = []      # 帳本仍待送（retryable／pending）的收件人：不算推完（Codex R1#4）
-            _to_push = self._apply_notify_prefs(signals)
+            _to_push = [(x, None) for x in self._apply_notify_prefs(signals)]
             if resume:
-                # 續做：08:20 已排入投遞帳本的訊號照帳本續送，不因之後改了通知偏好而被略過、卻被當成已推完（Codex R2#4）
-                _in = {x.get("ticker") for x in _to_push}
-                _rest = [x for x in signals if x.get("ticker") not in _in]
-                if _rest:
-                    import delivery
-                    _planned = delivery.planned_subjects(occ, "signal")
-                    _to_push = _to_push + [x for x in _rest
-                                           if f"{x.get('ticker') or x.get('code')}:{x.get('direction') or ''}" in _planned]
-            for sig in _to_push:
+                # 續做：08:20 已排入投遞帳本的訊號，照帳本裡原本排定的收件人續送（含「只推自選股」等偏好之後才改的情況）：
+                # 不因偏好變動而略過、也不因此少算待送的收件人卻被當成已推完（Codex R2#4／R3#2）。
+                # 帳本裡沒有的（08:20 時就被偏好過濾、或還沒排入）依目前偏好。讀帳本失敗 → 例外 → 回 error（不算完成）。
+                import delivery
+                _planned = delivery.planned_subjects(occ, "signal")
+                _pref = {x.get("ticker"): x for x, _ in _to_push}
+                _to_push = []
+                for x in signals:
+                    _sub = f"{x.get('ticker') or x.get('code')}:{x.get('direction') or ''}"
+                    if _sub in _planned:
+                        _to_push.append((x, delivery.planned_recipients(occ, "signal", _sub)))
+                    elif x.get("ticker") in _pref:
+                        _to_push.append((_pref[x.get("ticker")], None))
+            for sig, _rcpt in _to_push:
                 label = sig.get("name") or sig.get("code") or sig.get("ticker") or "?"
                 if self._lease_lost():
                     logger.error("_push_premarket: 推播途中失去執行權，其餘不送（接手者依投遞帳本續送）")
                     return "error"
                 try:
-                    res = push_signal(sig, occurrence=occ, public_only=bool(sig.get("_public_only"))) or {}
+                    res = push_signal(sig, occurrence=occ, public_only=bool(sig.get("_public_only")),
+                                      **({"recipients": _rcpt} if _rcpt is not None else {})) or {}
                     deliveries[sig.get("ticker")] = bool(res.get("any_ok"))
                     if res.get("pending"):
                         pending_left.append(sig.get("ticker"))

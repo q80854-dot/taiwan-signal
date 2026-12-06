@@ -607,6 +607,11 @@ _FINAL_RECHECK_REASONS = ("busy", "lease_error", "lease_lost", "resume_read_erro
                           "cands_read_error", "consensus_calc_error", "session_error")
 
 
+def _final_window_end_dt(now):
+    """定案時窗截止（當天 09:30:00 台北時間，含秒）。排程、開機補做與工作實際開始都用同一個時間判斷（Codex R3#5）。"""
+    return now.replace(hour=_FINAL_WINDOW_END[0], minute=_FINAL_WINDOW_END[1], second=0, microsecond=0)
+
+
 def _final_recheck_needed(r) -> bool:
     """備援結果是否該在時窗內複查：原掃描仍在跑、取不到執行權、或定案狀態還沒走完（入帳失敗／推播未完成）。"""
     if not isinstance(r, dict):
@@ -630,6 +635,13 @@ def job_consensus_fallback(recheck: int = 0):
         return
     try:
         from scanner import scanner
+        if recheck > 0 and datetime.now(TZ_TAIPEI) > _final_window_end_dt(datetime.now(TZ_TAIPEI)):
+            # 排程延遲到時窗截止後才執行的複查：不再開始定案（避免開盤後才入帳推播），通知站主
+            _alert_once(f"consensus_fallback_busy:{scanner.target_session()}",
+                        f"⚠️ 08:55 定案備援：複查延遲到 {_FINAL_WINDOW_END[0]:02d}:{_FINAL_WINDOW_END[1]:02d} 之後，"
+                        f"不再開始定案；今天可能沒有（或只有部分）正式訊號，請到維運中心確認", "warning",
+                        ttl_sec=12 * 3600, private=True)
+            return
         r = scanner.run_consensus_fallback() if _sess is not None else {"ok": False, "reason": "session_error"}
         if r:
             logger.warning(f"job_consensus_fallback（第 {recheck} 次複查）: {r}")
@@ -644,7 +656,7 @@ def job_consensus_fallback(recheck: int = 0):
         n = recheck
         now = datetime.now(TZ_TAIPEI)
         nxt = now + timedelta(minutes=_FINAL_RECHECK_MIN)
-        if n < _FINAL_RECHECK_MAX and (nxt.hour, nxt.minute) <= _FINAL_WINDOW_END:
+        if n < _FINAL_RECHECK_MAX and nxt <= _final_window_end_dt(now):
             store.set_meta(f"consensus_recheck:{target}", {"n": n + 1, "reason": r.get("reason") or r.get("final_state"),
                                                           "at": now.isoformat(timespec="seconds")})
             logger.warning(f"job_consensus_fallback: {target} 定案未完成（{r.get('reason') or r.get('final_state')}），"
@@ -673,10 +685,9 @@ def _final_catchup_action(now, slot_done: bool, state_exists: bool, done: bool):
     if done or now.weekday() >= 5:
         return None
     hm = now.hour * 60 + now.minute
-    end = _FINAL_WINDOW_END[0] * 60 + _FINAL_WINDOW_END[1]
     if 8 * 60 + 23 <= hm <= 8 * 60 + 45 and not slot_done and not state_exists:
         return "scan"
-    if 8 * 60 + 55 <= hm <= end:          # 含 08:55 整分（排程備援可能剛好在這一分被打斷；Codex R2#6），與排程備援由執行權去重
+    if 8 * 60 + 55 <= hm and now <= _final_window_end_dt(now):          # 含 08:55 整分（排程備援可能剛好在這一分被打斷；Codex R2#6），與排程備援由執行權去重
         return "fallback"
     return None
 

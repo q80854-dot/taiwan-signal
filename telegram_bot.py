@@ -731,7 +731,8 @@ def _generate_tomorrow_plan(signals: List[Dict], market_overview: Dict) -> Dict:
 # ══════════════════════════════════════════════
 # 推播個別訊號
 # ══════════════════════════════════════════════
-def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool = False) -> Dict:
+def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool = False,
+                recipients: Optional[List[Dict]] = None) -> Dict:
     """推播單檔訊號。★ 2026-11-06：回傳送達對帳結果（供 scanner 寫入 shadow.delivered、
     並在『全部目標都沒送出』時也能被當成推播失敗警示）。any_ok=True 代表至少一個 Telegram
     目標（免費/付費頻道或站主）回 200。
@@ -749,8 +750,8 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
             import delivery
             subject = f"{sig.get('ticker') or sig.get('code')}:{sig.get('direction') or ''}"
             ref = str(sig.get("id") or sig.get("scan_run_id") or "") or None
-            rcpt = None
-            if public_only:
+            rcpt = recipients      # 2026-12-06 NEW-04 定案續做：只送帳本裡原本排定的收件人（不因之後的偏好變動增減）
+            if rcpt is None and public_only:
                 # 只略過「站主本人」的 chat；同一 chat 若另有頻道／訂閱者身分仍以公開身分照送。
                 rcpt = [rc for rc in delivery.resolve_signal_recipients()
                         if "owner" not in (rc.get("roles") or []) or set(rc.get("roles") or []) - {"owner", "admin"}]

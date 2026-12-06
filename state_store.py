@@ -611,11 +611,12 @@ class StateStore:
             self._ensure_signal_session_key()
         return bool(self._sig_ts_col and self._sig_ts_uq)
 
-    @staticmethod
-    def _legacy_session_dup(conn, sig: Dict, ts: str) -> bool:
-        """近 5 天內、target_session 為 NULL（舊版程式寫入）但 raw_json 記載同一進場日的同檔同方向訊號（不同 id）。"""
+    def _legacy_session_dup(self, conn, sig: Dict, ts: str) -> bool:
+        """近 5 天內、target_session 為 NULL（舊版程式寫入，或本機遷移未完成時寫入）但 raw_json 記載同一進場日的
+        同檔同方向訊號（不同 id）。欄位還沒加上時不能引用 target_session（Codex R3#1：否則所有入帳都失敗）。"""
         since = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
-        row = conn.execute("SELECT id FROM signals WHERE ticker=? AND direction=? AND target_session IS NULL "
+        null_cond = "AND target_session IS NULL " if self._sig_ts_col else ""
+        row = conn.execute("SELECT id FROM signals WHERE ticker=? AND direction=? " + null_cond +
                            "AND generated_at>=? AND id<>? AND raw_json LIKE ?",
                            (sig.get("ticker"), sig.get("direction"), since, sig.get("id"),
                             f'%"target_session": "{ts}"%')).fetchone()
@@ -624,12 +625,14 @@ class StateStore:
     def signal_session_taken(self, sig: Dict) -> Optional[bool]:
         """同一個進場日、同一檔、同方向是否已有「別的 id」的訊號入帳（另一台已寫入）。讀不到回 None。"""
         ts = _valid_session(sig.get("target_session"))
-        if not ts or not self._sig_ts_col:
+        if not ts:
             return False
         try:
             with self._conn() as conn:
-                row = conn.execute("SELECT id FROM signals WHERE ticker=? AND direction=? AND target_session=? AND id<>?",
-                                   (sig.get("ticker"), sig.get("direction"), ts, sig.get("id"))).fetchone()
+                row = None
+                if self._sig_ts_col:
+                    row = conn.execute("SELECT id FROM signals WHERE ticker=? AND direction=? AND target_session=? AND id<>?",
+                                       (sig.get("ticker"), sig.get("direction"), ts, sig.get("id"))).fetchone()
                 return bool(row) or self._legacy_session_dup(conn, sig, ts)
         except Exception as e:
             logger.warning(f"signal_session_taken: {e}")

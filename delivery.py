@@ -341,6 +341,17 @@ def planned_subjects(occurrence_key: str, message_kind: str = "signal") -> set:
     return {dict(r)["subject_key"] for r in rows}
 
 
+def planned_recipients(occurrence_key: str, message_kind: str, subject_key: str) -> List[Dict]:
+    """這個場次這個主題原本排定的收件人（含角色）。續做時照原收件人續送；讀取失敗時拋出。"""
+    ensure_table()
+    from state_store import store
+    with store._conn() as conn:
+        rows = conn.execute("SELECT recipient_key, roles FROM notification_deliveries WHERE occurrence_key=? "
+                            "AND message_kind=? AND subject_key=?", (occurrence_key, message_kind, subject_key)).fetchall()
+    return [{"recipient_key": dict(r)["recipient_key"], "roles": [x for x in (dict(r)["roles"] or "").split(",") if x]}
+            for r in rows]
+
+
 def counts_by_status(occurrence_key: Optional[str] = None) -> Dict[str, int]:
     ensure_table()
     from state_store import store

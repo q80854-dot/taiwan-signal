@@ -342,7 +342,7 @@ def _job_env(monkeypatch, result):
     from scanner import scanner
     monkeypatch.setattr(data_fetcher, "get_market_session", lambda *a, **k: {"session": "pre"})
     monkeypatch.setattr(scanner, "run_consensus_fallback", lambda: result)
-    monkeypatch.setattr(sj, "_FINAL_WINDOW_END", (24, 0))
+    monkeypatch.setattr(sj, "_final_window_end_dt", lambda now: now + timedelta(days=1))   # 不受時窗限制
     tgt = scanner.target_session()
     store.delete_meta(f"consensus_done:{tgt}")
     store.delete_meta(f"consensus_recheck:{tgt}")
@@ -368,7 +368,7 @@ def test_job_fallback_recheck_count_is_per_chain_bounded_by_window(monkeypatch):
     sj.job_consensus_fallback()
     assert jobs[0][1]["args"] == [1]
     assert store.get_meta(f"consensus_recheck:{tgt}")["n"] == 1          # 記錄供首頁／心跳判斷「處理中」
-    monkeypatch.setattr(sj, "_FINAL_WINDOW_END", (0, 0))                # 時窗外：不再排，通知站主
+    monkeypatch.setattr(sj, "_final_window_end_dt", lambda now: now - timedelta(seconds=1))                # 時窗外：不再排，通知站主
     sj.job_consensus_fallback(recheck=1)
     assert len(jobs) == 1 and al
 
@@ -384,7 +384,7 @@ def test_job_fallback_no_recheck_when_done_or_blocked(monkeypatch):
 
 def test_job_fallback_stops_at_window_end(monkeypatch):
     tgt, jobs, al = _job_env(monkeypatch, {"ok": False, "reason": "busy"})
-    monkeypatch.setattr(sj, "_FINAL_WINDOW_END", (0, 0))
+    monkeypatch.setattr(sj, "_final_window_end_dt", lambda now: now - timedelta(seconds=1))
     sj.job_consensus_fallback()
     assert not jobs and al
 
@@ -824,13 +824,16 @@ def test_resume_keeps_ledger_planned_signal_despite_pref_change(monkeypatch, ale
     pushed = []
     monkeypatch.setattr(eng, "_apply_notify_prefs", lambda sigs: [s for s in sigs if s["ticker"] != "2317.TW"])
     monkeypatch.setattr(delivery, "planned_subjects", lambda occ, kind="signal": {"2317.TW:buy"})
-    monkeypatch.setattr(telegram_bot, "push_signal", lambda sig, occurrence=None, public_only=False:
-                        pushed.append(sig["ticker"]) or {"any_ok": True})
+    rc_owner = [{"recipient_key": "owner", "roles": ["owner"]}]
+    monkeypatch.setattr(delivery, "planned_recipients", lambda occ, kind, sub: rc_owner)
+    monkeypatch.setattr(telegram_bot, "push_signal", lambda sig, occurrence=None, public_only=False, recipients=None:
+                        pushed.append((sig["ticker"], recipients)) or {"any_ok": True})
     monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
     sigs = [_sig("pf-a"), _sig("pf-b", "2317.TW"), _sig("pf-c", "2454.TW")]
-    monkeypatch.setattr(delivery, "planned_subjects", lambda occ, kind="signal": {"2317.TW:buy"})
     assert eng._push_premarket(sigs, {}, slot="0820", resume=True) == "sent"
-    assert pushed == ["2330.TW", "2454.TW", "2317.TW"]
+    # 帳本已排入的照原收件人續送（R3#2）；其餘依目前偏好、照原順序
+    assert pushed == [("2330.TW", None), ("2317.TW", rc_owner), ("2454.TW", None)]
+    pushed[:] = [p[0] for p in pushed]
     pushed.clear()
     store.delete_meta("premarket_sent_date")
     assert eng._push_premarket(sigs, {}, slot="0820") == "sent" and "2317.TW" not in pushed   # 一般模式照偏好
@@ -857,10 +860,12 @@ def test_resume_uses_fresh_reconcile_batch_id(monkeypatch, alerts):
     assert store.save_signal(a)
     eng, tgt, pushes = _prep_fallback(monkeypatch, {"state": "pending_push", "mode": "final", "run_id": "run-rb",
                                                      "signals": [a], "unsaved": []})
-    marks = []
+    marks, clears = [], []
     monkeypatch.setattr(scanner_mod, "_push_pending_mark", lambda rid, slot, sigs: marks.append(rid))
+    monkeypatch.setattr(scanner_mod, "_push_pending_clear", lambda rid: clears.append(rid))
     eng.run_consensus_fallback()
     assert marks and marks[0].startswith("run-rb-r") and marks[0] != "run-rb"
+    assert "run-rb" in clears and marks[0] in clears                   # R3#4：原批次標記由續做批次接手後清除
     _del_signals("rb-a")
     store.delete_meta(f"consensus_state:{tgt}")
 
@@ -921,3 +926,76 @@ def test_acquire_error_alert_not_throttled_when_undelivered(monkeypatch, alerts)
     ok["v"] = True
     assert _RunLease("t:acq").acquire() is False and len(sent) == 1
     assert _RunLease("t:acq").acquire() is False and len(sent) == 1
+
+
+# ───────── Codex 第 3 輪審查修正 ─────────
+def test_legacy_dup_query_works_before_column_exists(monkeypatch):
+    """R3#1：欄位遷移失敗（signals 還沒有 target_session）時，查重查詢不可引用該欄位，否則所有入帳都失敗。"""
+    import sqlite3
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE signals (id TEXT PRIMARY KEY, ticker TEXT, direction TEXT, generated_at TEXT, raw_json TEXT)")
+    conn.execute("INSERT INTO signals VALUES (?,?,?,?,?)", ("o1", "2330.TW", "buy", "2099-01-01T00:00:00+00:00",
+                                                          '{"target_session": "2099-01-13"}'))
+    monkeypatch.setattr(store, "_sig_ts_col", False)
+    assert store._legacy_session_dup(conn, _sig("n1", "2330.TW", "2099-01-13"), "2099-01-13") is True
+    assert store._legacy_session_dup(conn, _sig("n1", "2330.TW", "2099-01-14"), "2099-01-14") is False
+    monkeypatch.setattr(store, "_sig_ts_col", True)
+    with pytest.raises(Exception):
+        store._legacy_session_dup(conn, _sig("n1", "2330.TW", "2099-01-13"), "2099-01-13")   # 證明舊寫法會失敗
+
+
+def test_push_signal_passes_planned_recipients_to_ledger(monkeypatch):
+    import delivery
+    import telegram_bot
+    seen = []
+    monkeypatch.setattr(delivery, "deliver", lambda *a, **k: seen.append(k.get("recipients")) or
+                        {"any_ok": True, "owner_ok": True, "owner_configured": True, "unknown": 0, "rejected": 0,
+                         "accepted": 1, "pending": 0})
+    rc = [{"recipient_key": "owner", "roles": ["owner"]}]
+    telegram_bot.push_signal(_sig("pr-a"), occurrence="x:final", public_only=True, recipients=rc)
+    assert seen == [rc]                                                 # 原收件人優先於目前的「只推自選股」
+
+
+def test_planned_recipients_reads_roles():
+    import delivery
+    delivery.ensure_table()
+    occ = "2099-01-13:final"
+    with store._conn() as conn:
+        conn.execute("DELETE FROM notification_deliveries WHERE occurrence_key=?", (occ,))
+    delivery.plan(occ, "signal", "2330.TW:buy", "x", [{"recipient_key": "c1", "roles": ["owner", "admin"]}])
+    assert delivery.planned_recipients(occ, "signal", "2330.TW:buy") == [{"recipient_key": "c1", "roles": ["owner", "admin"]}]
+    with store._conn() as conn:
+        conn.execute("DELETE FROM notification_deliveries WHERE occurrence_key=?", (occ,))
+
+
+def test_unsaved_signal_alert_is_owner_private(monkeypatch):
+    """R3#3：入帳失敗告警（含續做路徑）只送站主。"""
+    import telegram_bot
+    calls = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: calls.append((m, k)) or True)
+    monkeypatch.setattr(store, "save_signal", lambda s: False)
+    monkeypatch.setattr(store, "signal_session_taken", lambda s: False)
+    eng = TWScanEngine()
+    assert eng._persist_final_signals([_sig("us-a")]) == []
+    assert calls and all(k.get("private") is True for _, k in calls)
+
+
+def test_final_window_end_includes_seconds(monkeypatch):
+    """R3#5：09:30:30 已過時窗：不開機補做、不排複查、延遲執行的複查不開始定案。"""
+    f = sj._final_catchup_action
+    assert f(_t("2026-12-07T09:30"), True, True, False) == "fallback"
+    assert f(datetime(2026, 12, 7, 9, 30, 30, tzinfo=sj.TZ_TAIPEI), True, True, False) is None
+    import data_fetcher
+    from scanner import scanner
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda *a, **k: {"session": "pre"})
+    ran, al = [], []
+    monkeypatch.setattr(scanner, "run_consensus_fallback", lambda: ran.append(1) or {"ok": False, "reason": "busy"})
+    monkeypatch.setattr(sj, "_alert_once", lambda *a, **k: al.append(a) or True)
+    monkeypatch.setattr(sj, "_final_window_end_dt", lambda now: now - timedelta(seconds=1))
+    sj.job_consensus_fallback(recheck=2)
+    assert ran == [] and al
+    import app as A
+    t = datetime(2026, 12, 7, 9, 30, 30, tzinfo=sj.TZ_TAIPEI)
+    monkeypatch.undo()
+    assert A._final_rechecking({"consensus_recheck:2026-12-07": {"n": 1}}.get, "2026-12-07", t) is False

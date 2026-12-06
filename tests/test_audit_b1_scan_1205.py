@@ -353,7 +353,7 @@ def test_clear_only_after_confirmed_push_in_both_paths():
     fb_only = src[src.index("def run_consensus_fallback"):src.index("def _consensus_resume")]
     rs = src[src.index("def _consensus_resume"):src.index("def _persist_final_signals")]
     assert main.count("_push_pending_clear(") == 1 and fb_only.count("_push_pending_clear(") == 1
-    assert rs.count("_push_pending_clear(") == 1 and re.search(
+    assert rs.count("_push_pending_clear(") == 2 and re.search(   # 另一處：清除被續做批次接手的原批次標記（12/06 R3#4）
         r'if push_st in \("sent", "dup"\):\s*\n\s*_push_pending_clear\(run_id\)\s*\n\s*else:\s*\n\s*_notify_unpushed_now\(', rs)
 
 
