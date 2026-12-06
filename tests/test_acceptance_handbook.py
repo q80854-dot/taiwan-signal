@@ -133,7 +133,10 @@ def test_rate_limit_blocks_excess(monkeypatch):
 def _patch_store(monkeypatch, read=("ok", None), write_ok=True, box=None):
     class _S:
         def read_meta(self, k):
-            return read if box is None or k not in box else ("ok", box[k])
+            if box is not None and k in box:
+                return ("ok", box[k])
+            # 2026-12-06 F-03：替身只模擬每日虧損紀錄；其他 key（如颱風休市歷史）視為不存在，避免把虧損紀錄當成日曆資料
+            return read if k == "risk_daily_loss" else ("missing", None)
         def get_meta(self, k, default=None):
             return (box or {}).get(k, default)
         def set_meta(self, k, v):

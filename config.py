@@ -21,10 +21,33 @@ ACCOUNT_BALANCE_TWD        = float(os.getenv("ACCOUNT_BALANCE_TWD", "500000"))
 MAX_RISK_PER_TRADE         = 0.02
 MAX_DAILY_RISK             = 0.06
 MAX_SIMULTANEOUS_POSITIONS = 5
-# ★ 2026-11-04（F-09）：組合層級「最壞同時停損」硬上限。所有進行中部位若同時觸停損的總損失
-# 超過帳戶這個比例，視為組合風險過高、暫停新增訊號（只擋新單，不動既有部位）。警告門檻維持
-# 10%（見 risk_manager.check_margin_usage），硬上限設在其上留緩衝；可用環境變數覆寫。
+# ★ 2026-11-04（F-09）：組合層級「最壞同時停損」門檻。所有進行中部位若同時觸停損的總損失超過帳戶這個比例，
+# 在組合風險面板警示。★ 2026-12-06 OD-D05（站主確認正式口徑）：此 15% 只是組合風險警示、不擋新訊號；
+# 正式發訊的實際硬閘是 6% 未平倉風險上限（risk_manager.open_risk_cap）。數值不變；可用環境變數覆寫。
 MAX_PORTFOLIO_RISK         = float(os.getenv("MAX_PORTFOLIO_RISK", "0.15"))
+
+# ★ 2026-12-06 F-09②（站主核准）：回測績效（夏普值）扣除的年無風險利率。只影響回測頁的績效指標，不影響選股、
+# 風控與任何正式訊號（不列入 strategy_version._TRACKED）。原本寫死 5%（來源不明），改為預設
+# 「臺灣銀行一年期定期存款固定利率」：
+#   來源：臺灣銀行 新臺幣存(放)款牌告利率 https://rate.bot.com.tw/twd
+#         定期存款「一年～未滿二年」、一般（未達五百萬元）、固定利率 1.700%；網頁「實施日期」2024/08/01。
+#   查核日期：2026-12-06（網頁掛牌日期 2026/12/06）。利率調整時改這裡或設環境變數 PERF_RISK_FREE_ANNUAL（小數，例 0.017），
+#   並一併更新 PERF_RISK_FREE_SOURCE／PERF_RISK_FREE_CHECKED。設為 0 時頁面標示「未扣除無風險利率」。
+_RF_ENV = os.getenv("PERF_RISK_FREE_ANNUAL")
+try:
+    _RF_VAL = float(_RF_ENV) if _RF_ENV not in (None, "") else None
+    if _RF_VAL is not None and not (0.0 <= _RF_VAL < 0.5):      # 超出合理範圍（例如誤填 1.7 當 1.7%）不採用
+        _RF_VAL = None
+except ValueError:
+    _RF_VAL = None
+if _RF_VAL is None:
+    _RF_ENV = None                                             # 環境變數無效：回到預設值與預設來源
+PERF_RISK_FREE_ANNUAL      = _RF_VAL if _RF_VAL is not None else 0.017
+PERF_RISK_FREE_SOURCE      = ("環境變數 PERF_RISK_FREE_ANNUAL 自訂值" if _RF_ENV not in (None, "") else
+                              "臺灣銀行一年期定期存款固定利率（一年～未滿二年、一般，實施日 2024/08/01）")
+PERF_RISK_FREE_CHECKED     = None if _RF_ENV not in (None, "") else "2026-12-06"
+# 樣本期間少於這個交易日數時，年化報酬、夏普值、卡瑪比不計算（顯示「—」）
+PERF_MIN_TRADING_DAYS      = 20
 
 # ★ 2026-11-04（事件濾網）：重大訊息風險與近日除權息自動影響訊號。
 # - 命中重大訊息風險關鍵字（財報預警、訴訟、裁罰等）→ 分數扣 EVENT_MATERIAL_NEWS_PENALTY；
