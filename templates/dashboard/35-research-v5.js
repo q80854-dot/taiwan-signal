@@ -823,7 +823,7 @@ function v5TabFin(){
     const dvK=r=>(r.ex_cash||r.ex_stock||'')||String((parseInt(r.period)||0)+1911);
     const dr=[...((fm.dividend||{}).records||[])].sort((a,b)=>dvK(b).localeCompare(dvK(a))).slice(0,12);
     return v5Card('o-c12','基金類商品的財務資訊','ETF／ETN',`<div class="o-lbl" style="line-height:1.7">ETF、ETN 不是一般公司，沒有月營收、季報、EPS、本益比與資產負債表，這些項目不適用，所以不顯示。了解這檔商品，可以看下方的配息紀錄，以及發行機構公開說明書裡的追蹤指數、成分股與管理費。</div>`)
-      +v5Card('o-c12','配息紀錄',dr.length?`近 ${dr.length} 次 · 元`:'',dr.length?`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>期別</th><th>現金</th><th>股票</th><th>除權息日</th></tr></thead><tbody>${dr.map(r=>`<tr><td>${v5E(rocP(r.period))}</td><td>${v5F(r.cash,2)}</td><td>${v5F(r.stock,2)}</td><td class="o-mono">${v5E(((+r.cash>0?r.ex_cash:r.ex_stock)||r.ex_cash||r.ex_stock||'—').replace(/-/g,'/'))}</td></tr>`).join('')}</tbody></table></div>`:v5Empty((fm.dividend&&fm.dividend.ok)?'這檔目前沒有配息紀錄':'配息資料暫時查不到',(fm.dividend&&fm.dividend.ok)?'部分 ETF（例如槓桿、反向、債券累積型）本來就不配息。':'稍後重新整理會再試。'));
+      +v5Card('o-c12','配息紀錄',dr.length?`近 ${dr.length} 次 · 元${v5Stale(fm.dividend)}`:'',dr.length?`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>期別</th><th>現金</th><th>股票</th><th>除權息日</th></tr></thead><tbody>${dr.map(r=>`<tr><td>${v5E(rocP(r.period))}</td><td>${v5F(r.cash,2)}</td><td>${v5F(r.stock,2)}</td><td class="o-mono">${v5E(((+r.cash>0?r.ex_cash:r.ex_stock)||r.ex_cash||r.ex_stock||'—').replace(/-/g,'/'))}</td></tr>`).join('')}</tbody></table></div>`:v5Empty((fm.dividend&&fm.dividend.ok)?'這檔目前沒有配息紀錄':'配息資料暫時查不到',(fm.dividend&&fm.dividend.ok)?'部分 ETF（例如槓桿、反向、債券累積型）本來就不配息。':'稍後重新整理會再試。'));
   }
   const C=v5Checks(),inc=fm.income||{},bal=fm.balance||{},cf=fm.cashflow||{},rv=fm.revenue||{},q=(inc.quarters||[]).slice(-8),L=inc.latest||{},B=bal.latest||(bal.quarters||[]).slice(-1)[0]||{};
   const M=C?C.M:{},lv=k=>{const r=M[k]||[];return r.length?r[r.length-1]:{};};
@@ -836,7 +836,7 @@ function v5TabFin(){
     ['毛利率',_OL.gm==null?(_finNoGm?'不適用':'—'):v5FP(_OL.gm,1),_OY?null:lv('gross').yoy_pp,_OY?'今年累計':qP(_OL.date)],['營業利益率',_OL.om==null?(_finNoGm?'不適用':'—'):v5FP(_OL.om,1),_OY?null:lv('op').yoy_pp,_OY?'今年累計':qP(_OL.date)],['淨利率',_OL.nm==null?'—':v5FP(_OL.nm,1),_OY?null:lv('net').yoy_pp,_OY?'今年累計':qP(_OL.date)],
     ['單季 ROE',lv('roe').value==null?'—':v5FP(lv('roe').value,2),lv('roe').yoy_pp,lv('roe').period||qP(lv('roe').date)],['負債比',v5FP(B.debt_ratio,1),null,qP(B.date)],['流動比',v5FP(B.current_ratio,0),null,qP(B.date)],
     [`殖利率${_vl.fallback==='official'?'（官方）':''}`,v5Yld(_vl.yield),null,_vl.date?String(_vl.date).slice(0,10):'']];
-  const kpiC=v5Card('o-c12','財務指標',`${_OY?'今年累計（官方最新財報）'+v5Stale(inc):'各項標示自己的期別'}${!_OY&&bal.fallback==='official'?v5Stale(bal):''}`,`<div class="r-8">${kp.map(([n,v,c,per])=>`<div class="o-inset"><div class="o-stat">${n}${per?`<small style="display:block;font:400 10.5px/14px var(--mono);color:var(--t3)">${v5E(per)}</small>`:''}<b>${v}</b>${v5Num(c)!=null?`<span class="${v5C(c)}" style="font-size:11px">年增 ${v5S(c,1)} pt</span>`:''}</div></div>`).join('')}</div>`,`<span class="o-tag">${(fm.filled_official||[]).length?'資料來源：官方（證交所／櫃買）＋FinMind':'資料來源 FinMind'}</span>`);
+  const kpiC=v5Card('o-c12','財務指標',`${_OY?'今年累計（官方最新財報）'+v5Stale(inc):'各項標示自己的期別'}${bal.stale?' · 資產負債表'+v5Stale(bal).replace(' · ',''):''}`,`<div class="r-8">${kp.map(([n,v,c,per])=>`<div class="o-inset"><div class="o-stat">${n}${per?`<small style="display:block;font:400 10.5px/14px var(--mono);color:var(--t3)">${v5E(per)}</small>`:''}<b>${v}</b>${v5Num(c)!=null?`<span class="${v5C(c)}" style="font-size:11px">年增 ${v5S(c,1)} pt</span>`:''}</div></div>`).join('')}</div>`,`<span class="o-tag">${(fm.filled_official||[]).length?'資料來源：官方（證交所／櫃買）＋FinMind':'資料來源 FinMind'}</span>`);
   const ms=(rv.months||[]).slice(-12),rmx=Math.max(1,...ms.map(m=>v5Num(m.revenue)||0)),last=ms[ms.length-1]||{};
   const mLab=m=>{const k=+String(m.ym||'').slice(5,7);return k>=1&&k<=12?k+'月':'—';};
   const rY=rmx/1e8,rK=130/rY,rT=v5Ticks(0,rY,3),rF=v5TkF(rT),rPx=v=>148-v*rK;   /* 柱高與刻度同一比例尺：每億 rK px，繪圖區上方留 18px 給柱頂數值 */
@@ -932,10 +932,10 @@ function v5TabFin(){
      ・版面：線圖（SVG，無文字）、右側倍數標籤欄（固定 46px 寬、1:1 不縮放）、下方年份列（HTML）分開，任何寬度、轉向都不會
        切字或侵入繪圖區；倍數標籤彼此間隔 12px，被推離自己的線超過 6px 時畫引線。 */
   let rivC='',rivNo='';
-  const etAll=(M.eps_ttm||[]).filter(r=>/^\d{4}-\d{2}/.test(String(r.date||''))).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0),lg=_v5.d.ohlcv_long||_v5.d.ohlcv;
+  const etAll=(M.eps_ttm||[]).filter(r=>/^\d{4}-\d{2}/.test(String(r.date||''))).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0),_okS=x=>!!(x&&Array.isArray(x.closes)&&Array.isArray(x.dates)&&x.dates.some((dd,i)=>/^\d{4}-\d{2}-\d{2}/.test(String(dd||''))&&(v5Num(x.closes[i])||0)>0)),lg=_okS(_v5.d.ohlcv_long)?_v5.d.ohlcv_long:_v5.d.ohlcv;   /* 長日線不可用時改用一年日線（Codex 第 9 輪） */
   const etPos=etAll.filter(r=>(v5Num(r.value)||0)>0);
   /* 日線可用：日期與收盤一一對應，且至少一筆日期合法、收盤為有限正數（Codex 第 8 輪 #8：只有日期、收盤全空時算「缺日線」） */
-  const _rivPx=!!(lg&&Array.isArray(lg.closes)&&Array.isArray(lg.dates)&&lg.dates.some((dd,i)=>/^\d{4}-\d{2}-\d{2}/.test(String(dd||''))&&(v5Num(lg.closes[i])||0)>0));
+  const _rivPx=_okS(lg);
   /* 2026-12-06 Codex 設計審查：空態要講清楚是哪一個條件不足（歷史 TTM EPS、日線、本益比區間、可畫的月份），不統稱「EPS 資料不足」 */
   if(etPos.length<4)rivNo='eps:'+etPos.length+':'+etAll.length;
   else if(!_rivPx)rivNo='price';

@@ -96,12 +96,12 @@ function klAgg(o,tf){
   const r={dates:[],opens:[],highs:[],lows:[],closes:[],volumes:[]};let cur=null;
   for(let i=0;i<o.dates.length;i++){
     const k=key(o.dates[i]);
-    if(!cur||cur.k!==k){cur={k};r.dates.push(o.dates[i]);r.opens.push(o.opens[i]);r.highs.push(o.highs[i]);r.lows.push(o.lows[i]);r.closes.push(o.closes[i]);r.volumes.push(o.volumes[i]||0);}
-    else{const j=r.dates.length-1;r.dates[j]=o.dates[i];r.highs[j]=Math.max(r.highs[j],o.highs[i]);r.lows[j]=Math.min(r.lows[j],o.lows[i]);r.closes[j]=o.closes[i];r.volumes[j]+=o.volumes[i]||0;}
+    if(!cur||cur.k!==k){cur={k};r.dates.push(o.dates[i]);r.opens.push(o.opens[i]);r.highs.push(o.highs[i]);r.lows.push(o.lows[i]);r.closes.push(o.closes[i]);r.volumes.push(o.volumes[i]==null?null:o.volumes[i]);}
+    else{const j=r.dates.length-1;r.dates[j]=o.dates[i];r.highs[j]=Math.max(r.highs[j],o.highs[i]);r.lows[j]=Math.min(r.lows[j],o.lows[i]);r.closes[j]=o.closes[i];r.volumes[j]=r.volumes[j]==null||o.volumes[i]==null?null:r.volumes[j]+o.volumes[i];}   /* 期間內任一天缺量，該期量留空（不當 0 加總；Codex 第 9 輪） */
   }
   return r;
 }
-function klSma(a,k){const out=[];let s=0;for(let i=0;i<a.length;i++){s+=a[i]||0;if(i>=k)s-=a[i-k]||0;out.push(i<k-1?null:s/k);}return out;}
+function klSma(a,k){const out=[];for(let i=0;i<a.length;i++){if(i<k-1){out.push(null);continue;}let s=0,ok=true;for(let j=i-k+1;j<=i;j++){if(a[j]==null||!isFinite(a[j])){ok=false;break;}s+=+a[j];}out.push(ok?s/k:null);}return out;}   /* 視窗內有缺值就留空 */
 function klEma(a,k){const out=[],m=2/(k+1);let e=null;for(let i=0;i<a.length;i++){e=e==null?a[i]:(a[i]-e)*m+e;out.push(e);}return out;}
 function klRsi(c,p=14){
   const out=c.map(()=>null);if(c.length<p+2)return out;
@@ -290,7 +290,7 @@ function klDraw(){
   const h=K.hover>=0?K.hover:K.n-1,pc=h>0?o.closes[h-1]:o.opens[h],chv=o.closes[h]-pc,ch=pc?(chv/pc)*100:0;
   if(K.hover>=0){const x=X(h);c.strokeStyle='rgba(60,50,30,.45)';c.setLineDash([3,3]);c.beginPath();c.moveTo(x,top);c.lineTo(x,H-axis);c.stroke();c.setLineDash([]);}
   const f=v=>v==null?'—':(v>=100?v.toFixed(1):v.toFixed(2)),sg=chv>=0?'+':'';
-  const amp=pc?((o.highs[h]-o.lows[h])/pc*100).toFixed(2):'—',vv=o.volumes[h]||0,vm=K.vma[1][h-1]||K.vma[1][h];
+  const amp=pc?((o.highs[h]-o.lows[h])/pc*100).toFixed(2):'—',vv=o.volumes[h]==null?null:+o.volumes[h],vm=K.vma[1][h-1]||K.vma[1][h];
   let indTxt='';
   if(K.ind==='macd')indTxt=`　DIF ${f(K.macd.dif[h])}　DEA ${f(K.macd.dea[h])}　OSC ${f(K.macd.hist[h])}`;
   else if(K.ind==='rsi')indTxt=`　RSI ${f(K.rsi[h])}`;
@@ -299,7 +299,7 @@ function klDraw(){
   else if(K.ind==='bias')indTxt=`　BIAS ${f(K.bias[h])}%`;
   else if(K.ind==='dmi')indTxt=`　+DI ${f(K.adx.pdi[h])}　−DI ${f(K.adx.ndi[h])}　ADX ${f(K.adx.adx[h])}`;
   if(K.bbOn&&K.bb)indTxt+=`　BB上 ${f(K.bb.up[h])}　中 ${f(K.bb.mid[h])}　下 ${f(K.bb.lo[h])}`;
-  document.getElementById('kl-info').innerHTML=`<b>${(o.dates[h]||'').slice(0,10)}</b>（${KL_TFN[K.tf]}K）　開 ${f(o.opens[h])}　高 ${f(o.highs[h])}　低 ${f(o.lows[h])}　收 <b>${f(o.closes[h])}</b>　<span style="color:${chv>=0?UP:DN}">${sg}${chv.toFixed(2)}（${sg}${ch.toFixed(2)}%）</span>　振幅 ${amp}%　量 ${Math.round(vv).toLocaleString()}張${vm?`（均量20 的 ${(vv/vm).toFixed(2)} 倍）`:''}<br>${K.ma.map((m,i)=>`<span style="color:${cols[i]}">MA${KL_MA[K.tf][i]} ${f(m[h])}</span>`).join('　')}${indTxt}`;
+  document.getElementById('kl-info').innerHTML=`<b>${(o.dates[h]||'').slice(0,10)}</b>（${KL_TFN[K.tf]}K）　開 ${f(o.opens[h])}　高 ${f(o.highs[h])}　低 ${f(o.lows[h])}　收 <b>${f(o.closes[h])}</b>　<span style="color:${chv>=0?UP:DN}">${sg}${chv.toFixed(2)}（${sg}${ch.toFixed(2)}%）</span>　振幅 ${amp}%　量 ${vv==null?'—':Math.round(vv).toLocaleString()+'張'}${vv!=null&&vm?`（均量20 的 ${(vv/vm).toFixed(2)} 倍）`:''}<br>${K.ma.map((m,i)=>`<span style="color:${cols[i]}">MA${KL_MA[K.tf][i]} ${f(m[h])}</span>`).join('　')}${indTxt}`;
 }
 window.addEventListener('resize',()=>{if(document.getElementById('kl-cv'))klDraw();});
 
@@ -418,7 +418,7 @@ function instExtraHtml(d){
     const y=String((d.info&&d.info.quote_date)||dts[dts.length-1]||'').slice(0,4);let ytd=null;
     for(let i=0;i<dts.length;i++){if(String(dts[i]).slice(0,4)===y){ytd=i>0?(last/c[i-1]-1)*100:null;break;}}
     const w=c.slice(-240),hi=Math.max(...w),lo=Math.min(...w);
-    const v=(L.volumes||[]).slice(-20).filter(x=>x>0),av=v.length?v.reduce((a,b)=>a+b,0)/v.length:null;
+    const v=(L.volumes||[]).slice(-20),av=v.length===20&&v.every(x=>x!=null&&isFinite(x)&&x>=0)?v.reduce((a,b)=>a+(+b),0)/20:null;   /* 20 日都有量才算（真零量計入、缺量就留空；Codex 第 9 輪） */
     h+=`<div class="sec-label"><div class="bar"></div><div class="tx">區間績效與價格位置</div></div>
     <div class="hero-row inst-perf" style="grid-template-columns:repeat(4,minmax(0,1fr))">
       <div class="kpi" style="border-left:none"><div class="kpi-label">近 1 週／1 月</div><div class="kpi-val" style="font-size:17px">${fmtPct(ret(5))}　${fmtPct(ret(20))}</div></div>

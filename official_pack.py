@@ -132,8 +132,10 @@ def _code(row: Dict) -> str:
 
 def _qend(year_roc, season) -> Optional[str]:
     try:
-        y, q = int(str(year_roc).strip()) + 1911, int(str(season).strip())
-        return f"{y}-{['03-31', '06-30', '09-30', '12-31'][q - 1]}"
+        ys, q = str(year_roc).strip(), int(str(season).strip())
+        if not (ys.isdigit() and 1 <= len(ys) <= 3 and 1 <= q <= 4):   # 民國年 1～3 位數、季別 1～4（Codex 第 9 輪：無效年度不可產生怪日期）
+            return None
+        return f"{int(ys) + 1911}-{['03-31', '06-30', '09-30', '12-31'][q - 1]}"
     except Exception:
         return None
 
