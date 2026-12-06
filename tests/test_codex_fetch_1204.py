@@ -142,7 +142,7 @@ def test_mis_empty_big_batch_recorded_as_failure_without_tripping(monkeypatch):
     assert not rt._mis_breaker_open() and rt._stats["mis_consec_fail"] == 0
     rec.clear()
     rt._fetch_batch(["tse_9999.tw"])                    # 單檔查詢（可能代號無效）照舊不算失敗
-    assert rec == [True]
+    assert rec == []                                    # 12/06：也不算成功（不記健檢、不重置斷路器，見 test_fetch5_1206）
 
 
 def test_update_hist_does_not_regress_db_futures_date():

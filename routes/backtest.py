@@ -65,11 +65,11 @@ def api_backtest_config():
     import config as C
     import risk_manager as _rm
     rb = _rm.risk_basis()
-    try:   # ★ 12/05 稽核 NEW-09：組合級回測與正式發訊實際用的是「未平倉風險上限」，不是 15% 組合硬上限
+    try:   # ★ 12/05 稽核 NEW-09：組合級回測與正式發訊實際用的是「未平倉風險上限」，不是 15% 組合風險警示門檻
         open_cap = round(_rm.open_risk_cap() * 100, 2)
     except Exception:
         open_cap = None
-    # ★ 2026-11-11 LIVE03：單日新增與組合硬上限分開命名；portfolio_risk_pct 原誤用單日 6%，改回真正組合硬上限 15%。
+    # ★ 2026-11-11 LIVE03：單日新增與組合上限分開命名；portfolio_risk_pct＝15% 組合風險警示門檻（OD-D05：只警示、不擋單）。
     return jsonify({"initial_balance": C.ACCOUNT_BALANCE_TWD, "risk_per_trade_pct": round(C.MAX_RISK_PER_TRADE * 100, 2),
                     "daily_new_risk_pct": rb["daily_new_pct"], "portfolio_risk_pct": rb["portfolio_hard_cap_pct"],
                     "risk_basis": rb, "commission_rate_pct": round(C.COMMISSION_RATE * 100, 4),

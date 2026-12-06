@@ -77,6 +77,7 @@
 
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
+| 2026-12-06 | OWNER-1206-F05-R5 | 凍結檔變更（Codex 第 5 輪修正）：非憑證類 TLS 錯誤記 unknown 不重送（舊 retryable 列清理時轉 unknown）；投遞層每次傳送前檢查執行權，失效時還原未送出的發送權；終局／結果不明／站主漏收／付費頻道拒收通知逐檔去重，送不出去記待通知由 08:55 備援重送；續做通知分開寫定案與送達結果；時窗後的複查先重讀完成標記。選股、門檻、權重不變，config_hash `f233cd85a876` 不變。 | 站主 12/06 核准 F-05／NEW-04／NEW-05 的審查修正 | revert 本 PR merge commit |
 | 2026-12-06 | OWNER-1206-F05-R4 | 凍結檔變更（獨立複審修正）：推播結果新增 terminal（未送達且帳本為終局）→ 定案照樣完成（consensus_done push=partial）並私訊站主一次；可續送才停在待推播；08:20 系列告警同一進場日去重、續做對帳批次號固定；08:20 前讀定案狀態重讀 3 次。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | OWNER-1206-F05-R3 | 凍結檔變更（第 3 輪審查補強）：遷移未完成時查重不引用新欄位；續做照帳本原收件人續送（telegram_bot.push_signal 加 recipients、delivery.planned_recipients）；入帳失敗告警只送站主；續做清除原批次標記；時窗截止含秒。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | OWNER-1206-F05-R2 | 凍結檔變更（第 2 輪審查補強）：租約逾期不等續約返回即停止副作用；備援候選讀取錯誤與定案計算失敗改為可複查；續做依投遞帳本續送已排入的訊號（delivery.planned_subjects）；複查次數每串計、以時窗為上限；備援告警只送站主。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
@@ -84,6 +85,13 @@
 | 2026-12-06 | AUDIT-1206-SYS02／LEASELONG | 孤兒背景回測開機後標失敗；另一台持有執行權時看門狗改重查、不扣補跑次數；執行權持有超過 90 分鐘通知站主一次。 | 不需核准（12/05 稽核 P2，DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | OWNER-1206-NEW04／NEW05 | 凍結檔變更：08:20 定案持久狀態（decided／persist_failed／pending_push／done），consensus_done 只在入帳與推播都走完後寫；08:55 備援依狀態續做（不重複入帳、推播走投遞帳本不重送）；備援遇原掃描在跑記待複查，時窗內（至 09:30）每 5 分鐘、最多 6 次複查；開機補掃加入 08:20。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit（`consensus_state:*`、`consensus_recheck:*` meta 可留著，無害） |
 | 2026-12-06 | OWNER-1206-F05 | 凍結檔變更：執行權取得失敗重試 3 次後拒絕（fail-closed）、續約失敗超過 TTL 視為失去執行權並中止該場；signals 新增 `target_session` 欄位與部分唯一索引 `uq_signals_ticker_dir_session`。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit；欄位與索引可保留（舊程式不寫該欄，NULL 不受索引限制）；若要移除：`DROP INDEX IF EXISTS uq_signals_ticker_dir_session; ALTER TABLE signals DROP COLUMN target_session;` |
+| 2026-12-06 | FETCH5-1206-01 | 全市場日行情：已存官方定案行情日期較新時沿用（保留原日期）；同日缺列／缺收盤價用已存同日官方列補回，不讓較舊／殘缺行情覆蓋。不改門檻與權重，config_hash 不變。 | 不需核准（12/05 稽核 P2，站主 12/06『通通趕快去處理』）（DECISION_LOG） | revert 該 commit |
+| 2026-12-06 | FETCH5-1206-02 | 風控現價：交易日 09:00 後 MIS 非當日價也問富果（只收當日）；週末與休市日一律不打富果。 | 不需核准（12/05 稽核 P2，站主 12/06『通通趕快去處理』）（DECISION_LOG） | revert 該 commit |
+| 2026-12-06 | FETCH5-1206-03 | T86 兩來源都失敗時網頁用資料庫同日資料，較早一天也只給網頁並標 stale；掃描維持原行為（獨立複審 M1）。不改門檻與權重，config_hash 不變。 | 不需核准（12/05 稽核 P2，站主 12/06『通通趕快去處理』）（DECISION_LOG） | revert 該 commit |
+| 2026-12-06 | FETCH5-1206-05 | MIS 空 msgArray 不算成功，不歸零失敗計數與斷路器。 | 不需核准（12/05 稽核 P2，站主 12/06『通通趕快去處理』）（DECISION_LOG） | revert 該 commit |
+| 2026-12-06 | FETCH5-1206-09 | 每日系統日報前檢查明年休市日曆，11 月起未載入則每週最多通知站主一次。 | 不需核准（12/05 稽核 P2，站主 12/06『通通趕快去處理』）（DECISION_LOG） | revert 該 commit |
+| 2026-12-06 | FETCH5-1206-11 | 颱風休市歷史未載入時不覆寫歷史清單（F-03 後續）。不改門檻與權重，config_hash 不變。 | 不需核准（DECISION_LOG） | revert 該 commit |
+| 2026-12-06 | OWNER-1206-F03 | 凍結檔變更（risk_manager.py；scanner.py 只改結案處：產生一次結案時間，同時交給 update_signal_result 與 record_signal_loss）：每日虧損熔斷改取 max(meta 紀錄, signals 表台北午夜起已結案虧損)，兩者都讀不到即停發新訊號並通知站主一次；熔斷延續到下一個交易日盤前場次（週末、休市日順延）。門檻數值、權重、config_hash 不變；無資料表結構變更（meta 值多一個 history 欄位）。 | 站主 2026-12-06 10:45『第三項全部同意』（Claude 盤點報告第三類）（DECISION_LOG） | revert 該 commit（meta 多出的 history 欄位舊版會忽略） |
 | 2026-12-06 | OWNER-1206-W08B | 凍結檔變更：大盤漲跌幅或 VIX 缺失時不產生新多單（`macro_data`）；既有部位缺 `risk_twd` 時資金／風險檢查拒算、本次不發新訊號並通知站主。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | OWNER-1206-W09A | 凍結檔變更：結算略過明確標為未定案的最後一根 K 棒。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | OWNER-1206-SCAN4 | 凍結檔變更：時段完成標記改用掃描開始時的台北日期。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
