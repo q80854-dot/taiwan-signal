@@ -31,7 +31,7 @@ def _perf_basis():
     return {"risk_free_annual_pct": round(rf * 100, 3), "risk_free_source": src if rf > 0 else None,
             "risk_free_checked": chk if rf > 0 else None, "risk_free_applied": rf > 0,
             "min_trading_days": int(mtd),
-            "annualization": "依實際日期跨度：年數＝日曆天數÷365.25；夏普值每年期數＝報酬期數÷年數",
+            "annualization": "依實際日期跨度：年數＝日曆天數÷365.25；夏普值每年期數＝報酬期數÷年數，每段報酬扣除該段實際天數的無風險報酬",
             "risk_free_note": (f"夏普值已扣除年無風險利率 {rf*100:.3g}%（{src}" + (f"，查核日 {chk}" if chk else "") + "）")
                               if rf > 0 else "夏普值未扣除無風險利率"}
 
@@ -81,11 +81,15 @@ def calc_performance_metrics(equity_curve, trades=None, dates=None):
     total_ret=(equity_curve[-1]-equity_curve[0])/equity_curve[0]
     reasons={}
     # 實際期間：起訖日期與交易日數
-    d0=d1=None; n_td=None; cal_days=None
+    d0=d1=None; n_td=None; cal_days=None; days_all=None
     if dates is not None and len(dates)==len(equity_curve):
-        d0=_parse_day(dates[0]); d1=_parse_day(dates[-1])
+        days_all=[_parse_day(x) for x in dates]
+        d0=days_all[0]; d1=days_all[-1]
     if d0 is None or d1 is None or d1<=d0:
         period_why="缺少有效的起訖日期，無法以實際期間年化"
+    elif any(x is None for x in days_all) or any(days_all[i]<=days_all[i-1] for i in range(1,len(days_all))):
+        # Codex 12/06 第 1 輪 #7：中間日期缺漏或未依序排列＝報酬期間無法確認，不年化（不只看首尾）
+        period_why="日期序列有缺漏或未依時間排列，無法確認每段報酬的期間"
     else:
         cal_days=(d1-d0).days
         try:
@@ -103,9 +107,14 @@ def calc_performance_metrics(equity_curve, trades=None, dates=None):
     sharpe_ok=False; sharpe=0; ppy=None
     if years and len(returns)>1:
         ppy=len(returns)/years
-        rf_p=(1+basis["risk_free_annual_pct"]/100)**(1/ppy)-1
-        excess=[r-rf_p for r in returns]; mean_e=sum(excess)/len(excess)
-        std_e=math.sqrt(sum((r-mean_e)**2 for r in excess)/max(len(excess)-1,1))
+        # 每段報酬扣除「該段實際日曆天數」對應的無風險報酬（Codex 12/06 第 1 輪 #7：期間不等長時不扣同一個數）
+        _rf_a=basis["risk_free_annual_pct"]/100
+        excess=[returns[i-1]-((1+_rf_a)**((days_all[i]-days_all[i-1]).days/365.25)-1) for i in range(1,len(days_all))]
+        mean_e=sum(excess)/len(excess)
+        # 分母用策略報酬本身的標準差（無風險報酬只影響分子）：權益完全沒有波動時仍判定「無法定義」，
+        # 不會因為各段天數不同使扣除後的數列出現假波動
+        mean_r=sum(returns)/len(returns)
+        std_e=math.sqrt(sum((r-mean_r)**2 for r in returns)/max(len(returns)-1,1))
         sharpe_ok=std_e>1e-10 and math.isfinite(mean_e/std_e)
         sharpe=round(mean_e/std_e*math.sqrt(ppy),3) if sharpe_ok else 0
         if not sharpe_ok:
@@ -899,6 +908,13 @@ def _undefined_metrics_of(result: Dict) -> List[str]:
     return list(result.get("undefined_metrics") or [])
 
 
+def _sharpe_reason_of(result: Dict):
+    """排行榜用：夏普值無法定義的原因（Codex 12/06 第 1 輪 #8：「—」要能看出是樣本不足還是其他原因）。"""
+    if _sharpe_defined(result):
+        return None
+    return ((result.get("metrics_basis") or {}).get("undefined_reasons") or {}).get("sharpe") or "夏普值無法定義"
+
+
 def _sharpe_defined(result: Dict) -> bool:
     return "sharpe" not in _undefined_metrics_of(result)
 
@@ -1061,7 +1077,7 @@ def run_full_backtest_tw(tickers=None, min_score=65.0, progress_cb=None, use_mac
             "overall_win_rate":overall_win_rate,"n_trades_total":n_trades_total,
             "avg_sharpe":avg_sharpe,"avg_return_pct":avg_return_pct,
             "by_direction_aggregate":agg,
-            "leaderboard":[{"ticker":r["ticker"],"win_rate":r["win_rate"],"sharpe":r["sharpe"],"undefined_metrics":_undefined_metrics_of(r),
+            "leaderboard":[{"ticker":r["ticker"],"win_rate":r["win_rate"],"sharpe":r["sharpe"],"undefined_metrics":_undefined_metrics_of(r),"sharpe_undefined_reason":_sharpe_reason_of(r),
                             "max_drawdown":r["max_drawdown"],"total_pnl_twd":r["total_pnl_twd"],
                             "return_pct":r["return_pct"],"grade":r["grade"],"n_trades":r["n_trades"],
                             "by_direction":r.get("by_direction",{})} for r in results],"details":results}
@@ -1634,7 +1650,7 @@ def run_full_backtest_tw_partial(tickers=None, min_score=65.0, progress_cb=None)
                     "為「整筆交易（三段加總）淨損益是否為正」，不是「有沒有碰到任一個TP」。可與"
                     "run_full_backtest_tw()（單一出場價模型）的結果對照，量化過去「各1/3分批出場」"
                     "文案跟實際回報數字之間的落差。"),
-            "leaderboard":[{"ticker":r["ticker"],"win_rate":r["win_rate"],"sharpe":r["sharpe"],"undefined_metrics":_undefined_metrics_of(r),
+            "leaderboard":[{"ticker":r["ticker"],"win_rate":r["win_rate"],"sharpe":r["sharpe"],"undefined_metrics":_undefined_metrics_of(r),"sharpe_undefined_reason":_sharpe_reason_of(r),
                             "max_drawdown":r["max_drawdown"],"total_pnl_twd":r["total_pnl_twd"],
                             "return_pct":r["return_pct"],"grade":r["grade"],"n_trades":r["n_trades"],
                             "pct_trades_full3_exit":r.get("pct_trades_full3_exit",0)} for r in results],

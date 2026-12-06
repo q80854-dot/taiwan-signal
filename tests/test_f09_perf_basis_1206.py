@@ -154,7 +154,7 @@ def test_full_backtest_average_excludes_undefined_sharpe(monkeypatch):
 def test_frontend_shows_basis_and_dash():
     assert "依 K 棒數換算（每年 252 根）" not in SRC
     assert "function b7Basis(b)" in SRC and "b7Basis(d.metrics_basis)" in SRC and "b7Basis(pr.metrics_basis)" in SRC
-    assert "(r.undefined_metrics||[]).includes('sharpe')?'—'" in SRC
+    assert "(r.undefined_metrics||[]).includes('sharpe')?`<span title=" in SRC
     assert "(pr.undefined_metrics||[]).includes('sharpe')?'—'" in SRC
     assert "逐筆・未年化・未扣無風險利率" in SRC
     assert "w.sharpe==null?'樣本不足（少於 10 筆）':'逐筆、未年化、未扣無風險利率'" in SRC   # 原本誤標「年化」
@@ -212,3 +212,42 @@ def test_gate_behavior_unchanged_by_wording():
     from scanner import TWScanEngine
     assert "check_margin_usage" not in inspect.getsource(TWScanEngine._risk_gate)
     assert "open_risk_cap" in inspect.getsource(TWScanEngine._cash_risk_fit)
+
+
+# ── Codex 12/06 第 1 輪審查後補強 ──
+def test_missing_middle_date_not_annualized():
+    """#7：中間日期缺漏（或未依序）時不年化，不只看首尾日期。"""
+    import backtester as bt
+    m = bt.calc_performance_metrics([100, 104, 110], dates=["2025-01-02", None, "2026-01-02"])
+    assert "sharpe" in m["undefined"] and "annual_return" in m["undefined"]
+    assert "缺漏" in m["basis"]["undefined_reasons"]["sharpe"]
+    m2 = bt.calc_performance_metrics([100, 104, 110], dates=["2025-01-02", "2026-01-02", "2025-06-02"])
+    assert "sharpe" in m2["undefined"]
+
+
+def test_risk_free_scaled_by_actual_period_length(monkeypatch):
+    """#7：每段報酬扣除該段實際天數的無風險報酬；期間長度不同時夏普值不同。"""
+    import backtester as bt, config
+    monkeypatch.setattr(config, "PERF_RISK_FREE_ANNUAL", 0.05)
+    import datetime as _d
+    days = [(_d.date(2025, 1, 1) + _d.timedelta(days=i)).isoformat() for i in range(120)]
+    eq = [100 * (1.001 ** i) * (1 + (0.002 if i % 2 else -0.002)) for i in range(120)]
+    m_even = bt.calc_performance_metrics(eq, dates=days)
+    days2 = list(days); days2[1:60] = [(_d.date(2025, 1, 1) + _d.timedelta(days=i * 2)).isoformat() for i in range(1, 60)]
+    days2[60:] = [(_d.date(2025, 1, 1) + _d.timedelta(days=118 + i)).isoformat() for i in range(1, 61)]
+    assert all(days2[i] > days2[i - 1] for i in range(1, len(days2)))
+    m_uneven = bt.calc_performance_metrics(eq, dates=days2)
+    assert "sharpe" not in m_even["undefined"] and "sharpe" not in m_uneven["undefined"]
+    assert m_even["sharpe"] != m_uneven["sharpe"]
+
+
+def test_leaderboard_carries_sharpe_undefined_reason():
+    """#8：排行榜列帶有夏普值「—」的原因，前端顯示註記。"""
+    import backtester as bt
+    r = {"undefined_metrics": ["sharpe"], "metrics_basis": {"undefined_reasons": {"sharpe": "樣本期間只有 5 個交易日"}}}
+    assert bt._sharpe_reason_of(r) == "樣本期間只有 5 個交易日"
+    assert bt._sharpe_reason_of({"undefined_metrics": []}) is None
+    assert bt._sharpe_reason_of({"undefined_metrics": ["sharpe"]}) == "夏普值無法定義"
+    import os
+    js = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard", "34-radar-market.js"), encoding="utf-8").read()
+    assert "sharpe_undefined_reason" in js and "夏普值「—」" in js

@@ -77,7 +77,7 @@
 
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
-| 2026-12-06 | OWNER-1206-F03 | 凍結檔變更（risk_manager.py）：每日虧損熔斷改取 max(meta 紀錄, signals 表台北午夜起已結案虧損)，兩者都讀不到即停發新訊號並通知站主一次；熔斷延續到下一個交易日盤前場次（週末、休市日順延）。門檻數值、權重、config_hash 不變；無資料表結構變更（meta 值多一個 history 欄位）。 | 站主 2026-12-06 10:45『第三項全部同意』（Claude 盤點報告第三類）（DECISION_LOG） | revert 該 commit（meta 多出的 history 欄位舊版會忽略） |
+| 2026-12-06 | OWNER-1206-F03 | 凍結檔變更（risk_manager.py；scanner.py 只改結案處：產生一次結案時間，同時交給 update_signal_result 與 record_signal_loss）：每日虧損熔斷改取 max(meta 紀錄, signals 表台北午夜起已結案虧損)，兩者都讀不到即停發新訊號並通知站主一次；熔斷延續到下一個交易日盤前場次（週末、休市日順延）。門檻數值、權重、config_hash 不變；無資料表結構變更（meta 值多一個 history 欄位）。 | 站主 2026-12-06 10:45『第三項全部同意』（Claude 盤點報告第三類）（DECISION_LOG） | revert 該 commit（meta 多出的 history 欄位舊版會忽略） |
 | 2026-12-06 | OWNER-1206-W08B | 凍結檔變更：大盤漲跌幅或 VIX 缺失時不產生新多單（`macro_data`）；既有部位缺 `risk_twd` 時資金／風險檢查拒算、本次不發新訊號並通知站主。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | OWNER-1206-W09A | 凍結檔變更：結算略過明確標為未定案的最後一根 K 棒。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | OWNER-1206-SCAN4 | 凍結檔變更：時段完成標記改用掃描開始時的台北日期。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |

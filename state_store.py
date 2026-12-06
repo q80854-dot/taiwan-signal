@@ -605,15 +605,17 @@ class StateStore:
 
     def update_signal_result(self, sig_id: str, result: str,
                               close_price: float, pnl_twd: float, pnl_pct: float = 0, exit_date: Optional[str] = None,
-                              exit_estimated=False) -> bool:
+                              exit_estimated=False, closed_at: Optional[str] = None) -> bool:
         """結案寫入。★ 2026-12-02（Codex 第 5 輪）：只允許「尚未結案 → closed」，回傳是否真的取得結案權；
-        兩個掃描實例同時結算同一筆時，只有一個會成功，另一個不可再記虧損、發事件或覆寫損益與出場日。"""
+        兩個掃描實例同時結算同一筆時，只有一個會成功，另一個不可再記虧損、發事件或覆寫損益與出場日。
+        closed_at（UTC ISO）：★ 2026-12-06 F-03——呼叫端先產生結案時間，同一個值也交給 record_signal_loss，
+        讓 signals 表與每日虧損紀錄把同一筆虧損歸到同一個台北日期；沒給就用現在時間（行為與舊版相同）。"""
         try:
             with self._conn() as conn:
                 cur = conn.execute("""
                     UPDATE signals SET result=?,close_price=?,pnl_twd=?,pnl_pct=?,
                     status='closed',closed_at=? WHERE id=? AND (status IS NULL OR status<>'closed')
-                """, (result,close_price,pnl_twd,pnl_pct,datetime.now(timezone.utc).isoformat(),sig_id))
+                """, (result,close_price,pnl_twd,pnl_pct,closed_at or datetime.now(timezone.utc).isoformat(),sig_id))
                 if not getattr(cur, "rowcount", 0):
                     return False
                 if exit_date:

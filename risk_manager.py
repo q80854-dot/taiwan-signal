@@ -224,11 +224,31 @@ def _load_daily() -> Dict:
     if status == "error":
         logger.error("_load_daily：資料庫讀取失敗，當日虧損狀態未知，將 fail-closed 擋新單")
         return {**dict(_daily_loss), "unavailable": True}
-    if status == "ok" and isinstance(d, dict) and d.get("date"):
-        hist = d.get("history") if isinstance(d.get("history"), dict) else {}
-        return {"date": d.get("date", ""), "loss_twd": float(d.get("loss_twd") or 0),
-                "signal_count": int(d.get("signal_count") or 0), "history": dict(hist)}
-    # status == "missing"（或 ok 但無當日資料）：合法的「今天尚無虧損紀錄」
+    if status == "ok" and d is not None:
+        # ★ F-03（Codex 12/06 第 1 輪 #4）：內容格式不對（不是物件、缺日期、金額不是數字）＝這個來源不可信，
+        # 標 unavailable（只影響 meta 這一份；check_daily_loss_limit 仍會獨立查 signals 表），不可讓例外中斷整個檢查。
+        try:
+            if not isinstance(d, dict):
+                raise ValueError("不是物件")
+            day = str(d.get("date") or "")
+            datetime.strptime(day, "%Y-%m-%d")
+            loss = float(d.get("loss_twd") or 0)
+            cnt = int(d.get("signal_count") or 0)
+            if not math.isfinite(loss) or loss < 0:
+                raise ValueError(f"loss_twd={loss}")
+            hist = d.get("history") if isinstance(d.get("history"), dict) else {}
+            clean = {}
+            for k, v in hist.items():
+                datetime.strptime(str(k), "%Y-%m-%d")
+                fv = float(v or 0)
+                if not math.isfinite(fv) or fv < 0:
+                    raise ValueError(f"history[{k}]={v}")
+                clean[str(k)] = fv
+        except (TypeError, ValueError) as e:
+            logger.error(f"_load_daily：每日虧損紀錄格式異常（{e}），此來源視為讀取失敗")
+            return {**dict(_daily_loss), "unavailable": True}
+        return {"date": day, "loss_twd": loss, "signal_count": cnt, "history": clean}
+    # status == "missing"：合法的「今天尚無虧損紀錄」
     return dict(_daily_loss)
 
 def _save_daily(d: Dict):
@@ -248,8 +268,19 @@ def _save_daily(d: Dict):
 # 本服務為單一 worker，用行程內鎖把整段 read-modify-write 串行化即可保證不遺失。
 _daily_lock = threading.Lock()
 
-def record_signal_loss(loss_twd: float):
-    today=datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d")
+def record_signal_loss(loss_twd: float, closed_at=None):
+    # ★ F-03（Codex 12/06 第 1 輪 #5）：closed_at＝寫入 signals 表的同一個結案時間（UTC ISO），讓 meta 與 signals
+    # 兩個來源把同一筆虧損歸到同一個台北日期（跨午夜時不會一筆記成兩天）；沒給就用現在時間（舊呼叫端）。
+    today=None
+    if closed_at:
+        try:
+            from state_store import tpe_date_of
+            today=tpe_date_of(closed_at)
+            datetime.strptime(today, "%Y-%m-%d")
+        except Exception:
+            today=None
+    if not today:
+        today=datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d")
     with _daily_lock:
         cur=_load_daily()
         if cur.get("unavailable"):
@@ -257,6 +288,14 @@ def record_signal_loss(loss_twd: float):
             # ★ F-03：這筆虧損不會因此遺失——結案時已寫入 signals 表（status='closed'、pnl_twd<0），
             # check_daily_loss_limit 會以「meta 與 signals 表已結案虧損加總」兩者較大者判斷。
             logger.error("record_signal_loss：風控狀態讀取失敗，略過 meta 累計（熔斷改以 signals 表已結案虧損判斷）")
+            return
+        if cur.get("date") and today < cur["date"]:
+            # 結案時間早於 meta 目前的日期（跨午夜延遲寫入）：記進該日的歷史，不動當日累計
+            hist = dict(cur.get("history") or {})
+            if loss_twd<0:
+                hist[today] = float(hist.get(today) or 0) + abs(loss_twd)
+            cur["history"] = {k: hist[k] for k in sorted(hist)[-_HISTORY_KEEP_DAYS:]}
+            _save_daily(cur)
             return
         if cur.get("date")!=today:
             hist = dict(cur.get("history") or {})
@@ -294,9 +333,16 @@ def _tpe_naive(now=None) -> datetime:
     return now
 
 
+def _strict_holiday(d: datetime) -> bool:
+    # 與 freshness._is_holiday 相同的休市判斷，但讀取失敗時「拋出例外」而不是當成開市
+    # （Codex 12/06 第 1 輪 #1：日曆讀不到時當成開市，會把延續範圍縮短而誤放行）
+    from data_fetcher import _is_tw_market_holiday
+    return bool(_is_tw_market_holiday(d))
+
+
 def _is_trading(d: datetime) -> bool:
     import freshness
-    return freshness.is_trading_day(d)
+    return freshness.is_trading_day(d, holiday=_strict_holiday)
 
 
 def risk_target_session(now=None) -> str:
@@ -381,13 +427,20 @@ def _notify_unavailable_once(day: str, detail: str):
             return False
     except Exception:
         pass
+    ok = False
     try:
         from telegram_bot import send_alert
-        send_alert("🛑 每日虧損熔斷：每日虧損紀錄與已結案訊號都讀不到（資料庫），為安全起見已暫停新增訊號，"
-                   f"直到資料庫恢復。（{detail}）", "error")
+        # 只送站主本人（private=True），不寫入網頁系統通知（web_event=False）：系統告警不給會員看（AGENT_RULES 8）
+        ok = bool(send_alert("🛑 每日虧損熔斷：風控狀態讀不到，為安全起見已暫停新增訊號，"
+                             f"直到恢復。（{detail}）", "error", web_event=False, private=True))
     except Exception as e:
         logger.warning(f"每日虧損熔斷讀取失敗通知送出失敗：{e}")
-    return True
+    if not ok:
+        # 所有管道都沒送出：放掉本機的「今天已通知」，下次檢查再試（Codex 12/06 第 1 輪 #6）
+        with _unavail_lock:
+            if _unavail_notice["day"] == day:
+                _unavail_notice["day"] = None
+    return ok
 
 
 def check_daily_loss_limit(now=None) -> Dict:
@@ -404,9 +457,14 @@ def check_daily_loss_limit(now=None) -> Dict:
     try:
         days = breaker_window_days(n)
         target = risk_target_session(n)
-    except Exception as e:                      # 交易日曆異常：至少檢查今天（不放寬）
-        logger.error(f"check_daily_loss_limit：計算熔斷日期範圍失敗，只檢查今天：{e}")
-        days, target = [today], None
+    except Exception as e:
+        # 交易日曆異常＝不知道熔斷要延續到哪一天：fail-closed 暫停新增訊號並通知站主一次（Codex 12/06 第 1 輪 #1：
+        # 原本退回「只檢查今天」，會漏掉前一交易日的虧損而誤放行）
+        logger.error(f"check_daily_loss_limit：計算熔斷日期範圍失敗（交易日曆），暫停新增訊號：{e}")
+        _notify_unavailable_once(today, "交易日曆讀取失敗，無法確認熔斷範圍")
+        return {"max_loss": round(max_daily, 0), "window_days": [today], "target_session": None,
+                "sources": {"calendar": "error"}, "exceeded": False, "unavailable": True, "today_loss": None,
+                "message": "🔴 交易日曆暫時無法確認，無法判斷單日虧損熔斷範圍，為安全起見暫停新增訊號"}
     meta_ok, meta = _meta_losses()
     sig_status, sig = _signal_losses(days)
     sources = {"meta": "ok" if meta_ok else "error", "signals": sig_status}

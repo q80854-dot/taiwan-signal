@@ -261,3 +261,93 @@ def test_closed_losses_by_tpe_day_error(real_store, monkeypatch):
         raise RuntimeError("db down")
     monkeypatch.setattr(real_store, "_conn", _boom)
     assert real_store.closed_losses_by_tpe_day("2026-12-03") == ("error", {})
+
+
+# ── Codex 12/06 第 1 輪審查後補強 ──
+def test_calendar_failure_fails_closed_and_notifies(real_store, monkeypatch):
+    """#1：休市判斷讀取失敗時不可當成開市而縮短延續範圍；改為暫停新增訊號並通知站主。"""
+    import freshness, data_fetcher, telegram_bot
+    monkeypatch.setattr(freshness, "is_trading_day", lambda d, holiday=None: d.weekday() < 5 and not (holiday or (lambda x: False))(d))
+
+    def _boom(d):
+        raise RuntimeError("holiday table broken")
+    monkeypatch.setattr(data_fetcher, "_is_tw_market_holiday", _boom)
+    sent = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda msg, level="info", **k: sent.append((msg, level, k)) or True)
+    _closed(real_store, "c1", "2026-12-04 16:35", -(CAP + 1))           # 週五大虧
+    out = rm.check_daily_loss_limit(_tpe("2026-12-07 06:00"))           # 週一盤前，日曆壞掉
+    assert out["unavailable"] is True and out["sources"] == {"calendar": "error"}
+    assert len(sent) == 1
+    from scanner import TWScanEngine
+    gate = TWScanEngine()._risk_gate(real_store)
+    assert gate["skip"] is True and gate["risk_unknown"] is True
+
+
+def test_unavailable_alert_owner_only_no_web_event(real_store, monkeypatch):
+    """#2：兩來源都讀不到的告警只送站主本人、不寫網頁系統通知（會員看不到）。"""
+    import telegram_bot
+    calls = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda msg, level="info", **k: calls.append(k) or True)
+    monkeypatch.setattr(real_store, "read_meta", lambda k: ("error", None))
+    monkeypatch.setattr(real_store, "closed_losses_by_tpe_day", lambda since: ("error", {}))
+    rm.check_daily_loss_limit(_tpe("2026-12-03 18:30"))
+    assert calls == [{"web_event": False, "private": True}]
+
+
+def test_unavailable_alert_retries_after_send_failure(real_store, monkeypatch):
+    """#6：所有管道都送不出去時，下一次檢查會再試（不會因為已標記而永遠不通知）。"""
+    import telegram_bot
+    results = [False, True]
+    calls = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda msg, level="info", **k: calls.append(1) or results[len(calls) - 1])
+    monkeypatch.setattr(real_store, "read_meta", lambda k: ("error", None))
+    monkeypatch.setattr(real_store, "closed_losses_by_tpe_day", lambda since: ("error", {}))
+    monkeypatch.setattr(real_store, "claim_notice", lambda key, ttl: True)
+    for _ in range(3):
+        rm.check_daily_loss_limit(_tpe("2026-12-03 18:30"))
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("bad", [
+    {"date": "2026-12-03", "loss_twd": "bad"},
+    {"loss_twd": 1.0},
+    {"date": "2026-12-03", "loss_twd": 1.0, "history": {"2026-12-02": "x"}},
+    ["not", "a", "dict"],
+])
+def test_malformed_meta_does_not_disable_signals_source(real_store, bad):
+    """#4：meta 內容格式異常只讓 meta 這個來源失效，signals 表仍獨立判斷（不因例外中斷）。"""
+    real_store.set_meta("risk_daily_loss", bad)
+    _closed(real_store, "m1", "2026-12-03 16:35", -(CAP + 1))
+    out = rm.check_daily_loss_limit(_tpe("2026-12-03 18:30"))
+    assert out.get("unavailable") is not True
+    assert out["sources"] == {"meta": "error", "signals": "ok"}
+    assert out["exceeded"] is True
+
+
+def test_record_loss_uses_closed_at_day_across_midnight(real_store, monkeypatch):
+    """#5：結案時間 23:59:59、記錄在 00:00 之後執行 → meta 與 signals 表都歸在結案當天，不會一筆記成兩天。"""
+    class _DT(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            v = datetime(2026, 12, 5, 0, 0, 1)                         # 已經是週六
+            return tz.localize(v) if tz is not None else v
+    monkeypatch.setattr(rm, "datetime", _DT)
+    closed_at = "2026-12-04T15:59:59.000000+00:00"                     # 台北 12/04 23:59:59
+    rm.record_signal_loss(-(CAP + 1), closed_at=closed_at)
+    meta = real_store.get_meta("risk_daily_loss")
+    assert meta["date"] == "2026-12-04"
+    # 之後 meta 已換到更晚的日期時，較早結案的虧損記進該日歷史、不加到當日累計
+    real_store.set_meta("risk_daily_loss", {"date": "2026-12-05", "loss_twd": 0.0, "signal_count": 0, "history": {}})
+    rm._daily_loss.update({"date": "", "loss_twd": 0.0, "signal_count": 0, "history": {}})
+    rm.record_signal_loss(-500, closed_at=closed_at)
+    meta = real_store.get_meta("risk_daily_loss")
+    assert meta["date"] == "2026-12-05" and meta["loss_twd"] == 0.0 and meta["history"]["2026-12-04"] == 500.0
+
+
+def test_update_signal_result_accepts_shared_closed_at(real_store):
+    """#5：update_signal_result 可帶入呼叫端產生的結案時間（與 record_signal_loss 共用）。"""
+    _closed(real_store, "u1", "2026-12-03 10:00", -1, status="active")
+    ts = "2026-12-04T15:59:59.000000+00:00"
+    assert real_store.update_signal_result("u1", "sl", 95, -500, -1.0, closed_at=ts) is True
+    st, by = real_store.closed_losses_by_tpe_day("2026-12-04")
+    assert st == "ok" and by == {"2026-12-04": 500.0}
