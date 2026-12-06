@@ -546,12 +546,14 @@ def job_addon_watchdog(slot: str, attempt: int = 0):
         logger.error(f"job_addon_watchdog({slot}): 今日 {slot} 掃描未完成，自動補跑一次")
         _alert_once(f"addon_retry:{today}:{slot}", f"🔁 {slot} 補發掃描今天沒有完成，已自動補跑一次", "warning")
         job_addon_scan(slot, attempt=0, reason="看門狗補跑")
-        if getattr(scanner, "last_skip_reason", None) == "lease_held" and attempt < 3:
-            # SYS-02：查完到補跑之間另一台搶先取得執行權 → 這次沒真的補跑，退回「今天已補跑」登記，稍後再查（Codex R1#10）
+        if getattr(scanner, "last_skip_reason", None) == "lease_held":
+            # SYS-02：查完到補跑之間另一台搶先取得執行權 → 這次沒真的補跑，退回「今天已補跑」登記（Codex R1#10／R2#9），
+            # 還有重查次數就稍後再查
             store.release_notice(f"addon_watchdog:{today}:{slot}")
-            scheduler.add_job(job_addon_watchdog, "date", args=[slot, attempt + 1],
-                              run_date=datetime.now(TZ_TAIPEI) + timedelta(minutes=10),
-                              id=f"addon_watchdog_recheck_{slot}", replace_existing=True)
+            if attempt < 3:
+                scheduler.add_job(job_addon_watchdog, "date", args=[slot, attempt + 1],
+                                  run_date=datetime.now(TZ_TAIPEI) + timedelta(minutes=10),
+                                  id=f"addon_watchdog_recheck_{slot}", replace_existing=True)
     except Exception as e:
         logger.error(f"job_addon_watchdog({slot}): {e}", exc_info=True)
 
@@ -601,7 +603,8 @@ def job_addon_boot_catchup():
 _FINAL_RECHECK_MIN = 5
 _FINAL_RECHECK_MAX = 6
 _FINAL_WINDOW_END = (9, 30)
-_FINAL_RECHECK_REASONS = ("busy", "lease_error", "lease_lost", "resume_read_error", "state_read_error", "state_write_error")
+_FINAL_RECHECK_REASONS = ("busy", "lease_error", "lease_lost", "resume_read_error", "state_read_error", "state_write_error",
+                          "cands_read_error", "consensus_calc_error", "session_error")
 
 
 def _final_recheck_needed(r) -> bool:
@@ -617,11 +620,17 @@ def job_consensus_fallback(recheck: int = 0):
     """★ 2026-11-30：08:55 檢查 08:20 綜合定案是否完成；沒完成就用已存的觀察名單候選備援定案（見 scanner.run_consensus_fallback）。
     ★ 2026-12-06 NEW-04／NEW-05：08:20 定案狀態待續做時依狀態續做；原掃描仍在跑時記待複查、時窗內有限次數複查。"""
     from data_fetcher import get_market_session
-    if get_market_session().get("session") in ("holiday", "weekend"):
+    try:
+        _sess = get_market_session().get("session")
+    except Exception as e:
+        # 市場時段查詢暫時失敗：不跑備援（無法確認是交易日），但不放棄，時窗內照樣複查（Codex R2#6）
+        logger.error(f"job_consensus_fallback: 市場時段查詢失敗: {e}")
+        _sess = None
+    if _sess in ("holiday", "weekend"):
         return
     try:
         from scanner import scanner
-        r = scanner.run_consensus_fallback()
+        r = scanner.run_consensus_fallback() if _sess is not None else {"ok": False, "reason": "session_error"}
         if r:
             logger.warning(f"job_consensus_fallback（第 {recheck} 次複查）: {r}")
         if not _final_recheck_needed(r):
@@ -630,13 +639,9 @@ def job_consensus_fallback(recheck: int = 0):
         target = scanner.target_session()
         if store.get_meta(f"consensus_done:{target}"):
             return
+        # 次數以本程序這一串複查為準（部署交接時兩台各自排程不會互相把共用次數用完；Codex R2#5）；
+        # 上限由定案時窗（至 09:30）保證，重啟後開機補做也一樣受時窗限制。meta 只記錄供首頁／心跳判斷「處理中」。
         n = recheck
-        try:
-            st = store.get_meta(f"consensus_recheck:{target}", {}) or {}
-            if isinstance(st, dict):
-                n = max(n, int(st.get("n", 0) or 0))
-        except Exception:
-            pass
         now = datetime.now(TZ_TAIPEI)
         nxt = now + timedelta(minutes=_FINAL_RECHECK_MIN)
         if n < _FINAL_RECHECK_MAX and (nxt.hour, nxt.minute) <= _FINAL_WINDOW_END:
@@ -649,7 +654,9 @@ def job_consensus_fallback(recheck: int = 0):
             return
         why = {"busy": "一直有其他掃描在進行", "lease_error": "資料庫故障、取不到執行權",
                "lease_lost": "執行權中途失去", "resume_read_error": "讀不到資料庫確認入帳狀態",
-               "state_read_error": "讀不到定案狀態", "state_write_error": "定案結果寫不進資料庫"}.get(
+               "state_read_error": "讀不到定案狀態", "state_write_error": "定案結果寫不進資料庫",
+               "cands_read_error": "讀不到已存候選", "consensus_calc_error": "綜合定案計算失敗",
+               "session_error": "查不到市場時段"}.get(
             r.get("reason"), f"定案狀態停在「{r.get('final_state')}」（入帳或推播未完成）")
         _alert_once(f"consensus_fallback_busy:{target}",
                     f"⚠️ 08:55 定案備援：{target} 的 08:20 綜合定案在時窗內（至 {_FINAL_WINDOW_END[0]:02d}:{_FINAL_WINDOW_END[1]:02d}）"
@@ -669,7 +676,7 @@ def _final_catchup_action(now, slot_done: bool, state_exists: bool, done: bool):
     end = _FINAL_WINDOW_END[0] * 60 + _FINAL_WINDOW_END[1]
     if 8 * 60 + 23 <= hm <= 8 * 60 + 45 and not slot_done and not state_exists:
         return "scan"
-    if 8 * 60 + 56 <= hm <= end:
+    if 8 * 60 + 55 <= hm <= end:          # 含 08:55 整分（排程備援可能剛好在這一分被打斷；Codex R2#6），與排程備援由執行權去重
         return "fallback"
     return None
 

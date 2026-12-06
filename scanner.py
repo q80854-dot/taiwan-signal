@@ -423,7 +423,8 @@ class _RunLease:
         last = _ACQ_ERR_ALERTED.get(self.key)
         if last is None or _mono() - last >= 1800:
             _ACQ_ERR_ALERTED[self.key] = _mono()
-            _lease_alert(msg)
+            if not _lease_alert(msg):
+                _ACQ_ERR_ALERTED.pop(self.key, None)      # 沒送出：不節流，下次再試（Codex R2#11）
         return False
 
     def _renew(self) -> bool:
@@ -451,6 +452,16 @@ class _RunLease:
             return False
         logger.warning(f"執行權 {self.key} 續約失敗（資料庫錯誤），距上次確認 {int(since)} 秒，仍在期限內")
         return True
+
+    def overdue(self) -> bool:
+        """不等背景續約返回：距上次確認持有已超過 TTL−安全邊際（續約呼叫卡住時 lost 還來不及設）→ 視為失去（Codex R2#1）。"""
+        if self.lost:
+            return True
+        if self._ok_at is not None and _mono() - self._ok_at >= LEASE_TTL_SEC - LEASE_SAFETY_SEC:
+            self.lost = True
+            logger.error(f"執行權 {self.key}：距上次確認持有已超過租約期限（續約未返回），視為失去執行權")
+            return True
+        return False
 
     def _check_long_hold(self):
         if self._long_alerted or self._acq_at is None:
@@ -570,6 +581,16 @@ class TWScanEngine:
         return self._mode in ("premarket", "addon")
 
     _lease: Optional[_RunLease] = None
+    _skip_tls = threading.local()
+
+    @property
+    def last_skip_reason(self) -> Optional[str]:
+        """本執行緒最近一次 run_daily_scan 的略過原因（各執行緒各自一份，避免別的觸發覆蓋；Codex R2#9）。"""
+        return getattr(self._skip_tls, "v", None)
+
+    @last_skip_reason.setter
+    def last_skip_reason(self, v):
+        self._skip_tls.v = v
 
     def run_daily_scan(self, mode: str = "close", slot: Optional[str] = None, manual: bool = False) -> Optional[Dict]:
         """manual＝站主手動「立即掃描」：不因「今天這個時段已完成」而跳過，但仍要取得跨實例執行權。"""
@@ -688,7 +709,10 @@ class TWScanEngine:
     def _lease_lost(self) -> bool:
         """背景續約已判定失去執行權（不碰資料庫）。入帳、推播、寫完成標記的每一步之前都看一次（Codex R1#2）。"""
         lease = self._lease
-        return bool(lease is not None and lease.lost)
+        if lease is None:
+            return False
+        ov = getattr(lease, "overdue", None)
+        return bool(ov()) if callable(ov) else bool(lease.lost)
 
     def _lease_fence(self, where: str, abort: bool = False) -> bool:
         """寫入正式訊號前確認仍持有執行權、且正式環境確實接著 Postgres；任一不成立本次不寫、不推，並告警。
@@ -905,9 +929,11 @@ class TWScanEngine:
             picked, records, summary = self._consensus_run(target, filtered, active_positions)
         except Exception as e:
             logger.error(f"綜合定案計算失敗，本次不發正式訊號（fail-closed）: {e}", exc_info=True)
+            self._cons_calc_failed = True      # 備援據此回可複查的原因，不把失敗當成「零訊號定案」（Codex R2#3）
             try:
                 from telegram_bot import send_alert
-                send_alert(f"🛑 08:20 綜合定案計算失敗，本次不發正式訊號：{type(e).__name__}: {str(e)[:160]}", "error")
+                send_alert(f"🛑 08:20 綜合定案計算失敗，本次不發正式訊號：{type(e).__name__}: {str(e)[:160]}", "error",
+                           private=True)
             except Exception:
                 pass
             return []
@@ -1498,6 +1524,7 @@ class TWScanEngine:
         # preview（16:30／18:30／22:00／06:00）只產生觀察名單；final（08:20）依各次掃描的穩健分數與報酬相關定案。
         self._preview_text = None
         self._cons_pending = None
+        self._cons_calc_failed = False
         _role = self._consensus_role()
         if _role == "final" and not hc_mode:
             # 08:20 是這個交易時段唯一一次正式推送：上限＝時段合計（2 × 單次上限，與原本 16:30＋08:20 兩次總量相同），
@@ -1692,6 +1719,8 @@ class TWScanEngine:
         if self._lease_lost():
             raise LeaseLostError("推播途中失去執行權")      # 不寫定案完成／時段完成標記（Codex R1#2）
         _final_st = None
+        if _role == "final" and getattr(self, "_cons_calc_failed", False):
+            _final_st = "calc_error"        # 綜合定案計算失敗：不是「零訊號定案」，首頁／心跳不可當成已定案（Codex R2#3）
         if _final_state:
             _final_st = self._cstate_after_push(_target, "final", _push_st, [x.get("ticker") for x in final_signals],
                                                 getattr(self, "_cons_summary", None))
@@ -1818,19 +1847,26 @@ class TWScanEngine:
             self._mode, self._slot = "addon", C.get("final_slot", "0820")
             src, cands = None, None
             for sl in (C.get("fallback_slot", "0600"), "2200", "1830", "1630"):
-                c = store.get_meta(f"session_cands:{target}:{sl}")
-                if c and c.get("signals") is not None:
+                _rc, c = store.read_meta(f"session_cands:{target}:{sl}")
+                if _rc == "error":
+                    # 讀不到較新的候選：不往下用較舊的，也不當成沒有候選（Codex R2#2）→ 記待複查
+                    logger.error(f"08:20 定案備援：讀不到 {sl} 候選（資料庫錯誤），記待複查")
+                    self._jobrun_final("failed", "cands_read_error")
+                    return {"ok": False, "reason": "cands_read_error"}
+                if isinstance(c, dict) and c.get("signals") is not None:
                     src, cands = sl, c
                     break
             from telegram_bot import send_alert
             if not cands:
-                send_alert(f"🛑 08:20 綜合定案沒有完成，也沒有可用的觀察名單資料（{target}），今天不推正式訊號", "error")
+                send_alert(f"🛑 08:20 綜合定案沒有完成，也沒有可用的觀察名單資料（{target}），今天不推正式訊號", "error",
+                           private=True)
                 self._jobrun_final("blocked", "no_candidates")
                 return {"ok": False, "reason": "no_candidates"}
             gate = self._risk_gate(store)
             st, pending = store.read_pending_signals()
             if gate["skip"] or st != "ok":
-                send_alert("🛑 08:20 定案備援：風控閘門未通過或持倉讀不到，今天不推正式訊號\n" + "\n".join(gate["msgs"]), "warning")
+                send_alert("🛑 08:20 定案備援：風控閘門未通過或持倉讀不到，今天不推正式訊號\n" + "\n".join(gate["msgs"]), "warning",
+                           private=True)
                 self._jobrun_final("blocked", "risk_gate")
                 return {"ok": False, "reason": "risk_gate"}
             held = {p.get("ticker") for p in pending}
@@ -1847,16 +1883,20 @@ class TWScanEngine:
                     _nb = sum(1 for x in qualified if x.get("direction") == "buy")
                     qualified = [x for x in qualified if x.get("direction") != "buy"]
                     send_alert(f"⚠️ 08:55 備援定案：大盤／VIX {'觸發熔斷' if _mc.get('action') == 'stop_buy' else '資料不完整'}，"
-                               f"排除 {_nb} 檔做多候選（{_mc.get('message') or ''}）", "warning")
+                               f"排除 {_nb} 檔做多候選（{_mc.get('message') or ''}）", "warning", private=True)
             self._exp_bar_date = cands.get("bar_date")
             self._sel = {x.get("ticker"): {"raw": x.get("score"), "status": None, "sig": x} for x in qualified}
             self._sel_live = set(self._sel)
             self._cons_pending = None
             self._fallback_src = src                  # 讓綜合定案只用真的有跑完的掃描（不把備援當一次 08:20 掃描）
+            self._cons_calc_failed = False
             try:
                 picked = self._consensus_pool(qualified, target, pending)
             finally:
                 self._fallback_src = None
+            if self._cons_calc_failed:
+                self._jobrun_final("failed", "consensus_calc_error")
+                return {"ok": False, "reason": "consensus_calc_error"}
             sess = self._session_state(store, target)
             base = int(cands.get("base_cap") or 0)
             from config import MAX_SIMULTANEOUS_POSITIONS
@@ -1867,7 +1907,7 @@ class TWScanEngine:
             if err:   # 2026-12-06：備援路徑原本只記 log，比照正式路徑通知站主
                 try:
                     from telegram_bot import send_alert
-                    send_alert("🛑 08:55 備援定案：資金／風險上限檢查失敗，本次不發新訊號\n原因：" + err, "warning")
+                    send_alert("🛑 08:55 備援定案：資金／風險上限檢查失敗，本次不發新訊號\n原因：" + err, "warning", private=True)
                 except Exception as e:
                     logger.warning(f"備援資金檢查失敗通知推播失敗: {e}")
             import uuid as _uuid
@@ -1971,6 +2011,8 @@ class TWScanEngine:
             _new = {x.get("ticker") for x in saved_new}
             self.signals_today = [x for x in (self.signals_today or []) if x.get("ticker") not in _new] + saved_new
         self._last_deliveries = {}
+        # 續做用自己的對帳批次號：上一輪同批次的告警去重登記不可壓掉這次的未推播通知（Codex R2#8）
+        run_id = f"{run_id}-r{datetime.now(timezone(timedelta(hours=8))).strftime('%H%M%S')}"
         if saved:
             _push_pending_mark(run_id, slot, saved)
             push_st = self._push_premarket(saved, {}, slot=slot, resume=True)
@@ -3267,6 +3309,9 @@ class TWScanEngine:
         "skipped"＝08:20 今天已推過摘要（例如 08:20 定案失敗後 08:55 備援），這批訊號沒有推，留給對帳通知站主；
         "partial"＝流程走完但有訊號沒送達任何目標（例外或 any_ok=False），保留標記讓對帳私訊站主；
         "error"＝推播途中出錯，可能只送出一部分。"""
+        if self._lease_lost():
+            logger.error("_push_premarket: 已失去執行權，不推播（含摘要）")
+            return "error"
         try:
             from state_store import store
             from telegram_bot import push_signal, send_alert
@@ -3324,7 +3369,17 @@ class TWScanEngine:
             unknowns = []           # ★ 2026-12-02 D2：送出後沒拿到確認（不自動重送，請站主確認）
             occ = self._occurrence(slot)
             pending_left = self._last_pending = []      # 帳本仍待送（retryable／pending）的收件人：不算推完（Codex R1#4）
-            for sig in self._apply_notify_prefs(signals):
+            _to_push = self._apply_notify_prefs(signals)
+            if resume:
+                # 續做：08:20 已排入投遞帳本的訊號照帳本續送，不因之後改了通知偏好而被略過、卻被當成已推完（Codex R2#4）
+                _in = {x.get("ticker") for x in _to_push}
+                _rest = [x for x in signals if x.get("ticker") not in _in]
+                if _rest:
+                    import delivery
+                    _planned = delivery.planned_subjects(occ, "signal")
+                    _to_push = _to_push + [x for x in _rest
+                                           if f"{x.get('ticker') or x.get('code')}:{x.get('direction') or ''}" in _planned]
+            for sig in _to_push:
                 label = sig.get("name") or sig.get("code") or sig.get("ticker") or "?"
                 if self._lease_lost():
                     logger.error("_push_premarket: 推播途中失去執行權，其餘不送（接手者依投遞帳本續送）")
@@ -3372,6 +3427,12 @@ class TWScanEngine:
             return "error"
 
     def _push_signals(self, signals: List[Dict], market_overview: Dict, stats: Dict):
+        if self._lease_lost():
+            logger.error("_push_signals: 已失去執行權，不推播（含報告）")
+            return "error"
+        return self._push_signals_impl(signals, market_overview, stats)
+
+    def _push_signals_impl(self, signals: List[Dict], market_overview: Dict, stats: Dict):
         # ★ 修正：2026-09-16——這是這次「訊號沒有及時傳到 TG」問題稽核出的最關鍵 bug：
         # 原本整個函式只包在同一個 try/except 裡，代表「每日總結報告」格式化失敗，
         # 或者「任何一檔」訊號推播失敗（Telegram API 逾時、429 限流、網路錯誤……），

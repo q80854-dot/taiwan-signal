@@ -65,6 +65,8 @@ def test_consensus_fallback_yields_to_running_0820(monkeypatch):
     eng = TWScanEngine()
     target = eng.target_session()
     monkeypatch.setattr(store, "get_meta", lambda k, d=None, _g=store.get_meta: None if k.startswith("consensus_done") else _g(k, d))
+    monkeypatch.setattr(store, "read_meta", lambda k, _r=store.read_meta:     # 2026-12-06：備援改用 read_meta 讀定案標記
+                        ("missing", None) if k.startswith(("consensus_done", "consensus_state")) else _r(k))
     today = scanner_mod.datetime.now(scanner_mod.timezone(scanner_mod.timedelta(hours=8))).strftime("%Y-%m-%d")
     slot = config.SESSION_CONSENSUS.get("final_slot", "0820")
     assert store.acquire_lease(f"scan:{today}:{slot}", "other-instance", 600)

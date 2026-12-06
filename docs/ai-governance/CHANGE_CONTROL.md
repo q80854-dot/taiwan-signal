@@ -77,6 +77,7 @@
 
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
+| 2026-12-06 | OWNER-1206-F05-R2 | 凍結檔變更（第 2 輪審查補強）：租約逾期不等續約返回即停止副作用；備援候選讀取錯誤與定案計算失敗改為可複查；續做依投遞帳本續送已排入的訊號（delivery.planned_subjects）；複查次數每串計、以時窗為上限；備援告警只送站主。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | OWNER-1206-F05-R1 | 凍結檔變更（審查補強）：失去執行權後每一步入帳／推播／完成標記前停止；帳本待送收件人算部分推播；定案結果寫不進去 fail-closed；08:20 已有定案狀態時不重跑定案；telegram_bot.push_signal 回傳加 pending。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | AUDIT-1206-SYS02／LEASELONG | 孤兒背景回測開機後標失敗；另一台持有執行權時看門狗改重查、不扣補跑次數；執行權持有超過 90 分鐘通知站主一次。 | 不需核准（12/05 稽核 P2，DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | OWNER-1206-NEW04／NEW05 | 凍結檔變更：08:20 定案持久狀態（decided／persist_failed／pending_push／done），consensus_done 只在入帳與推播都走完後寫；08:55 備援依狀態續做（不重複入帳、推播走投遞帳本不重送）；備援遇原掃描在跑記待複查，時窗內（至 09:30）每 5 分鐘、最多 6 次複查；開機補掃加入 08:20。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit（`consensus_state:*`、`consensus_recheck:*` meta 可留著，無害） |

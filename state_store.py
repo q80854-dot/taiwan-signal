@@ -677,7 +677,8 @@ class StateStore:
                     "result,close_price,pnl_twd,status,generated_at,raw_json")
             # 只有唯一索引已就緒才寫 target_session：索引還沒建好時寫進去的重複值會讓之後的建索引永遠失敗（Codex R1#6）
             with_ts = self.signal_session_key_ready()
-            ts = _valid_session(sig.get("target_session")) if with_ts else None
+            chk_ts = _valid_session(sig.get("target_session"))
+            ts = chk_ts if with_ts else None
             if with_ts:
                 cols += ",target_session"
             col_list = cols.split(",")
@@ -686,9 +687,9 @@ class StateStore:
                    f"ON CONFLICT (id) DO UPDATE SET {update_clause}")
             extra = (ts,) if with_ts else ()
             with self._conn() as conn:
-                if ts and self._legacy_session_dup(conn, sig, ts):
+                if chk_ts and self._legacy_session_dup(conn, sig, chk_ts):
                     # 部署交接時舊版程式寫入的訊號不帶 target_session（NULL 不受索引限制）：同進場日同檔同方向已有
-                    # 舊版那筆就不再寫（Codex R1#1）
+                    # 舊版那筆就不再寫（Codex R1#1）。遷移尚未完成（本機也寫 NULL）時同樣靠這道檢查擋重複（Codex R2#10）
                     logger.warning(f"save_signal {sig.get('id')}: 舊版實例已寫入同一進場日同檔同方向的訊號，不重複入帳")
                     return False
                 conn.execute(sql, (

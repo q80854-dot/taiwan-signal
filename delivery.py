@@ -330,6 +330,17 @@ def resend(row_id: int, sender=None) -> Dict:
     return {"ok": True, "status": next(iter(out["by_recipient"].values()), None)}
 
 
+def planned_subjects(occurrence_key: str, message_kind: str = "signal") -> set:
+    """這個場次已排入帳本的主題（例如訊號 "2330.TW:buy"）。08:20 定案續做用：已排入的照帳本續送。
+    讀取失敗時拋出（呼叫端當成推播出錯，不可當成「沒有排入」）。"""
+    ensure_table()
+    from state_store import store
+    with store._conn() as conn:
+        rows = conn.execute("SELECT DISTINCT subject_key FROM notification_deliveries WHERE occurrence_key=? "
+                            "AND message_kind=?", (occurrence_key, message_kind)).fetchall()
+    return {dict(r)["subject_key"] for r in rows}
+
+
 def counts_by_status(occurrence_key: Optional[str] = None) -> Dict[str, int]:
     ensure_table()
     from state_store import store
