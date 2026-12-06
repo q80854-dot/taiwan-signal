@@ -137,7 +137,7 @@ def test_owner_view_unchanged_and_allocation_card_hidden_for_members():
     s = _src()
     h8 = _fn(s, "h8Draw")
     assert "sh=p=>{const v=x8Sh(p);return v==null&&own?0:v;}" in h8           # 站主照舊當 0
-    assert "v:hid?1:(p.last??p.entry)*sh(p),amt:hid||p.last==null?null:" in h8 and "hid?'依持倉檔數':pm?'依市值（缺現價的部位以進場價估算占比）':'依市值'" in h8
+    assert "v:hid?1:(p.last??p.entry)*sh(p),amt:hid||p.last==null?null:" in h8 and "hid?'依持倉檔數':(pm?'依市值（缺現價的部位以進場價估算占比）':'依市值')" in h8
     rk = s[s.index("async function rk9Load("):s.index("// ---------- 停損解剖")]
     assert "sh=p=>{const v=x8Sh(p);return v==null&&own?0:v;}" in rk
     assert "if(d)window._v4oTF=d.today_final||null;" in s
