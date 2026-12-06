@@ -108,7 +108,7 @@ def test_one_year_return_base_on_or_before():
     s = _dash()
     assert "/api/index/history?months=12" not in s and "/api/index/history?months=14" in s
     assert "if(dates[k]<=from){i=k;break;}" in s
-    assert "return i<1?null:(arr[arr.length-1]/arr[i-1]-1)*100" in s       # YTD 基準＝去年最後一個交易日
+    assert "if(i<1)return null;ret.d=dates[i-1];return (arr[arr.length-1]/arr[i-1]-1)*100" in s       # YTD 基準＝去年最後一個交易日（12/06 另記起算日，供超額報酬比對）
     assert "_sameEnd" in s and "'資料不足 '+_v3Rng+' 個月'" in s
 
 

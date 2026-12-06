@@ -955,5 +955,5 @@ def test_r6_radar_never_uses_shared_cache_and_recomputes_on_new_table(monkeypatc
 def test_r6_sidebar_pe_and_yield_anomaly():
     import pathlib
     js = pathlib.Path("templates/dashboard/34-radar-market.js").read_text(encoding="utf-8")
-    assert "r.pe>0&&r.pe<=15?80:r.pe>0?40:0" in js and "本益比<b>${r.pe>0?" in js
+    assert "r.pe>0&&r.pe<=15?80:r.pe>0?40:null" in js  # 12/06：缺本益比不當 0 分 and "本益比<b>${r.pe>0?" in js
     assert "殖利率<b>${r.yield!=null?(r.yield_anomaly?" in js

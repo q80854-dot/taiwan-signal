@@ -251,7 +251,7 @@ def test_financials_checklist_marks_not_applicable():
     import indicators
     assert "指數均線（{_ep}）呈" in open(indicators.__file__, encoding="utf-8").read()
     assert 'fill="#e6f4ec" opacity=".6"' not in HTML        # 雷達象限在深色主題不再是不透明灰塊
-    assert "籌碼面需要近 20 日三大法人買賣超" in HTML
+    assert "籌碼面需要本頁連續 20 個交易日的三大法人明細" in HTML  # 12/06 文案改寫
 
 
 def test_missing_prices_and_equity_caption():
