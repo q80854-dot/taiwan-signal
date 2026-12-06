@@ -142,6 +142,14 @@ def _qend(year_roc, season) -> Optional[str]:
 _KINDS = ("ci", "basi", "fh", "ins", "bd", "mim")
 
 
+def _fin_row_ok(r) -> bool:
+    """財報列的最低要求：是物件、有公司代號、年度與季別（1～4）可換成季末日（個別科目空白是官方本來就沒填，不算格式異常）。"""
+    if not isinstance(r, dict) or not _code(r):
+        return False
+    q = str(r.get("季別") or r.get("Season") or "").strip()
+    return q in ("1", "2", "3", "4") and bool(_qend(r.get("年度") or r.get("Year"), q))
+
+
 def _fin_rows(kind: str, table: str, market: str) -> Optional[List[Dict]]:
     """回傳該分區的列；抓取失敗回 None（與「官方本來就沒有資料」的空清單區分）。"""
     if market == "L":
@@ -153,7 +161,7 @@ def _fin_rows(kind: str, table: str, market: str) -> Optional[List[Dict]]:
     except Exception as e:
         logger.warning(f"official_pack {table} {market} {kind}: {e}")
         return None
-    if not all(isinstance(r, dict) and _code(r) for r in rows):   # 有任何畸形列（非物件、沒有公司代號）就整個分區當失敗（Codex 第 7 輪 #4）
+    if not all(_fin_row_ok(r) for r in rows):   # 有任何畸形列就整個分區當失敗（沿用舊列、短效期；Codex 第 7 輪 #4、第 8 輪 #1）
         logger.warning(f"official_pack {table} {market} {kind}: 回應格式異常")
         return None
     return rows

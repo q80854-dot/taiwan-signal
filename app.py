@@ -3657,7 +3657,8 @@ def _long_history(t):
         d = {"dates": [i.strftime("%Y-%m-%d") for i in h.index],
              "opens": [round(float(x), 2) for x in h["Open"]], "highs": [round(float(x), 2) for x in h["High"]],
              "lows": [round(float(x), 2) for x in h["Low"]], "closes": [round(float(x), 2) for x in h["Close"]],
-             "volumes": [int(float(x) // 1000) for x in h["Volume"].fillna(0)]}
+             # 缺量保留為 None（前端顯示「—」、量價分布不計入），真正的 0 量仍為 0（Codex 第 8 輪 #3）
+             "volumes": [None if x != x else int(float(x) // 1000) for x in h["Volume"]]}
         bad = sum(1 for i in range(len(d["dates"])) if d["highs"][i] < d["lows"][i]
                   or not (d["lows"][i] - 1e-6 <= d["closes"][i] <= d["highs"][i] + 1e-6))
         n_fm = 0
@@ -4008,7 +4009,7 @@ def api_instrument(ticker: str):
             out["ohlcv"] = _o
             try:
                 from indicators import calc_all_indicators
-                out["indicators"] = calc_all_indicators(_o)
+                out["indicators"] = calc_all_indicators(dict(_o, volumes=[v or 0 for v in _o["volumes"]]))   # 指標計算維持原本缺量當 0 的行為
             except Exception as _e2:
                 logger.warning(f"fallback indicators {t}: {_e2}")
         try:

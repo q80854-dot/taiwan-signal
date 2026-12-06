@@ -1019,7 +1019,12 @@ def sec_balance(code: str) -> Dict:
 
 def _is_qend(d) -> bool:
     """是否為確切季末日期（03-31／06-30／09-30／12-31）。財報分組只收這四天，避免 03-30、06-15 之類的異常日期被當成一季（Codex 第 6 輪 M1）。"""
-    s = str(d or "").strip()
+    s = str(d or "")
+    if s != s.strip():                     # 前後空白不收：分組直接取原字串前 10 碼，驗證與分組必須是同一個字串（Codex 第 8 輪 #2）
+        return False
+    m = re.search(r"([+-])(\d{2}):?(\d{2})$", s[10:])
+    if m and (int(m.group(2)) > 14 or int(m.group(3)) > 59):   # 時區偏移超界（fromisoformat 會自動進位，這裡先擋）
+        return False
     return _valid_raw_date(s) and s[:4] != "0000" and s[5:10] in ("03-31", "06-30", "09-30", "12-31")   # 整串日期先驗證（Codex 第 7 輪 #7）
 
 
