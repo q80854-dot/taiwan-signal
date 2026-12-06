@@ -49,13 +49,13 @@ def test_intraday_series_missing_is_empty_ok(cl, monkeypatch):
 
 # ── Codex #13：維運 POST 收到合法但非物件的 JSON 要回 400，不能 500 ──
 def test_admin_tools_array_body_not_500(cl):
-    _login(cl, "q80855@gmail.com")
+    _login(cl, "owner-default@example.test")
     r = cl.post("/api/admin/tools", json=[1, 2], headers=H)
     assert r.status_code == 400
 
 
 def test_notify_prefs_array_body_is_400(cl):
-    _login(cl, "q80855@gmail.com")
+    _login(cl, "owner-default@example.test")
     assert cl.post("/api/admin/notify_prefs", json=["x"], headers=H).status_code == 400
 
 
@@ -121,7 +121,7 @@ def test_report_saved_ok(monkeypatch):
 def test_rebuild_endpoint_reports_save_failure(cl, monkeypatch):
     import reports
     monkeypatch.setattr(reports, "build_report", lambda kind: {"kind": kind, "saved": False})
-    _login(cl, "q80855@gmail.com")
+    _login(cl, "owner-default@example.test")
     assert cl.post("/api/report/premarket/rebuild", headers=H).status_code == 503
 
 
@@ -715,7 +715,7 @@ def test_deliver_does_not_immediately_resend_ssl(monkeypatch):
 def test_rebuild_save_failed_keeps_code(cl, monkeypatch):
     import reports
     monkeypatch.setattr(reports, "build_report", lambda kind: {"kind": kind, "saved": False})
-    _login(cl, "q80855@gmail.com")
+    _login(cl, "owner-default@example.test")
     r = cl.post("/api/report/premarket/rebuild", headers=H)
     assert r.status_code == 503 and r.get_json().get("code") == "report_save_failed"
 
