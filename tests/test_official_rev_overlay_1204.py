@@ -42,7 +42,7 @@ def test_radar_missing_axis_is_dash_not_zero():
     s = _html()
     assert "k.length?Math.round(k.filter(c=>c.ok).length/k.length*100):0;" not in s
     assert s.count("${x[1]==null?'—':x[1]}") == 2
-    assert "面向資料不足" in s
+    assert "個面向沒有資料" in s     # 12/06：基本面篩選雷達缺面向不畫 0、不給綜合分（文案改寫）
 
 
 def test_taiwan_terms_for_ratios():
