@@ -228,7 +228,7 @@ function r7Draw(){
   if(!R){   // 外行人首測 #30：標題講清楚是哪一天哪一份，內文說何時產生，並給「看最近一份」的出路
     const kn=_x7.rk==='premarket'?'盤前':'盤後',lt=dates.find(d=>d.date!==cur);
     const ttl=st===503?'每日報告暫時無法開啟':`${String(cur).slice(5).replace('-','/')} ${cur<today?'沒有'+kn+'報告':'的'+kn+'報告還沒有產生'}`;
-    const body=st===503?'可能需要登入會員，或服務暫時忙碌；請確認登入狀態後稍後再試。':(kn==='盤前'?'盤前報告約在每日 08:35 自動產生。':'盤後報告約在每日 21:35 自動產生。')+(lt?'':(rep&&rep.dates_load_failed?'其他日期的清單這次讀不到，稍後再試。':'目前還沒有其他日期的報告。'));
+    const body=st===503?'可能需要登入會員，或服務暫時忙碌；請確認登入狀態後稍後再試。':(kn==='盤前'?'盤前報告約在每日 08:35 自動產生。':'盤後報告約在每日 21:35 自動產生。')+(lt?(rep&&rep.dates_load_failed?'其他日期的報告有幾天這次讀不到，稍後再試。':''):(rep&&rep.dates_load_failed?'其他日期的清單這次讀不到，稍後再試。':'目前還沒有其他日期的報告。'));
     el.innerHTML=`<section class="o-card o-c12"><div class="o-cb">${v5Empty(ttl,body)}${st!==503&&lt?`<div style="text-align:center;margin-top:10px"><button class="btn" onclick="r7Date('${jsA(v5E(lt.date))}')">看最近一份（${v5E(lt.date.slice(5).replace('-','/'))}）</button></div>`:''}</div></section>`;return;}
   const F=R.facts||{},sec=id=>(F.sections||[]).find(s=>s.id===id)||{items:[]},isToday=R.date===today,post=R.kind==='postmarket';
   // 台股休市日：新報告帶 tw_trading_day；舊報告用官方加權日 K 的交易日判斷（盤後報告日期不在交易日內且早於最新交易日＝休市）

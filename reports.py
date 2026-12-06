@@ -667,14 +667,17 @@ def list_report_dates(kind: str, days: int = 14, store=None, status: dict = None
         try:
             if callable(_rm):
                 rs, raw = _rm(_meta_key(kind, d))
-                if rs == "error":
+                if rs == "error" or (rs == "ok" and not raw):     # 有這一列但內容是空的：存檔壞掉，算讀不到（p2sec Codex R1）
                     st["failed"] = True
                     continue
             else:
                 raw = store.get_meta(_meta_key(kind, d), "")
             if not raw:
                 continue
-            rep = _sanitize_stored(json.loads(raw))       # SEC-08：歷史清單的摘要也不帶舊存檔裡的網址
+            rep = json.loads(raw)
+            if not isinstance(rep, dict) or not rep:          # 空物件或格式不對：不列成一份空白報告，標讀取不完整
+                raise ValueError("報告存檔格式不對")
+            rep = _sanitize_stored(rep)       # SEC-08：歷史清單的摘要也不帶舊存檔裡的網址
             tw = next((s for s in (rep.get("facts") or {}).get("sections", []) if s.get("id") == "taiwan"), {})
             ix = next((it for it in tw.get("items", []) if "加權" in str(it.get("label", ""))), {})
             import re as _re

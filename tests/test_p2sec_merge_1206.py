@@ -14,7 +14,8 @@ import reports
 def test_inst_flow_sectors_empty_not_shared_cached(monkeypatch):
     from state_store import store
     import stock_universe
-    A._INST_SECTOR_CACHE.update(t=0, v=None, key=None)
+    import threading
+    monkeypatch.setattr(A, "_INST_SECTOR_CACHE", {"t": 0, "v": None, "key": None, "lock": threading.Lock()})   # 失敗時也還原
     monkeypatch.setattr(store, "get_inst_dates", lambda limit=5: [])
     c = A.app.test_client()
     r1 = c.get("/api/market/inst-flow-sectors?days=5")
@@ -27,7 +28,6 @@ def test_inst_flow_sectors_empty_not_shared_cached(monkeypatch):
     monkeypatch.setattr(store, "get_meta", lambda k, default=None: {"source": "twse_t86"})
     r2 = c.get("/api/market/inst-flow-sectors?days=5")
     assert r2.headers.get("X-Cache") != "HIT" and r2.get_json()["dates"] == ["2026-12-04"]
-    A._INST_SECTOR_CACHE.update(t=0, v=None, key=None)
 
 
 class _ReadStore:
@@ -58,6 +58,11 @@ def test_list_report_dates_marks_read_errors():
     reports.list_report_dates("premarket", days=1, status=st, store=_ReadStore({
         reports._meta_key("premarket", d0): ("ok", "{壞掉")}))
     assert st.get("failed") is True                                             # 存檔內容壞掉也算讀不到
+    for bad in ("", "{}", "[]", "null"):                                       # 有這一列但內容是空的或格式不對（Codex R1 MEDIUM）
+        st = {}
+        rows = reports.list_report_dates("premarket", days=1, status=st, store=_ReadStore({
+            reports._meta_key("premarket", d0): ("ok", bad)}))
+        assert rows == [] and st.get("failed") is True, bad
 
 
 def test_api_report_dates_partial_failure_flagged(monkeypatch):
@@ -109,8 +114,20 @@ def test_stale_note_skips_markets_already_missing():
     import pathlib
     s34 = pathlib.Path("templates/dashboard/34-radar-market.js").read_text(encoding="utf-8")
     s38 = pathlib.Path("templates/dashboard/38-misc-fundamentals.js").read_text(encoding="utf-8")
-    assert "function f7StaleTxt(k){const ms=f7Miss(k);" in s34 and "${f7StaleTxt(_x7.fp)}" in s34
-    assert "(d.valuation_stale_markets||[]).filter(m=>!_ms.includes(m))" in s38
+    html = pathlib.Path("templates/dashboard.html").read_text(encoding="utf-8")
+    for frag in ("function f7StaleTxt(k){const ms=f7Miss(k);const m=(_x7.fvs||[]).filter(x=>!ms.includes(x));",
+                 "${f7StaleTxt(_x7.fp)}"):
+        assert frag in s34 and frag in html, frag
+    frag = "{const _ms=(kind==='value'&&d.valuation_missing)?(d.valuation_missing_markets||[]):[];"
+    assert frag in s38 and frag in html                                        # 空榜時也排除（Codex R1 LOW）
+    frag = "(d.valuation_stale_markets||[]).filter(m=>!_ms.includes(m))"
+    assert frag in s38 and frag in html
+
+
+def test_report_missing_but_partial_dates_note_shown():
+    import pathlib
+    html = pathlib.Path("templates/dashboard.html").read_text(encoding="utf-8")
+    assert "+(lt?(rep&&rep.dates_load_failed?'其他日期的報告有幾天這次讀不到，稍後再試。':'')" in html
 
 
 def test_universe_db_save_false_is_logged(monkeypatch, caplog):
