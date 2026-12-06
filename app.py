@@ -1566,6 +1566,9 @@ def api_fundamentals_radar():
     kind = request.args.get("kind", "growth")
     if kind not in _RADAR_KINDS:
         return jsonify({"error": "kind 參數不正確", "valid_kinds": sorted(_RADAR_KINDS)}), 400
+    # 只用本端點自己的 120 秒快取（會比對底層資料是否換新）；保護層 300 秒共用快取不比對底層，
+    # 估值換成沿用舊值後仍可能回舊結果，所以這個端點一律不進共用快取（UI5 第 6 輪審查）
+    protect.skip_shared_cache()
     try:
         from fundamentals import fetch_monthly_revenue_map, fetch_valuation_map_status
         rev = fetch_monthly_revenue_map()
@@ -1589,11 +1592,12 @@ def api_fundamentals_radar():
         out, code = _radar_compute(kind, rev, val)
         if code == 200:
             # 這次抓取失敗、沿用較早估值的市場：照常顯示，但標出來，結果也不快取（底層 2 分鐘後重試）
-            out["valuation_stale_markets"] = [mk for mk, nm in (("TSE", "上市"), ("OTC", "上櫃")) if nm in (vfail or [])]
+            # 冷啟動抓不到、手上也沒有舊值的市場是「缺漏」不是「沿用」，不列進來（UI5 第 5 輪審查）
+            _no_rows = set(_valuation_missing_markets(val))
+            out["valuation_stale_markets"] = [mk for mk, nm in (("TSE", "上市"), ("OTC", "上櫃"))
+                                              if nm in (vfail or []) and mk not in _no_rows]
             if not out.get("valuation_missing") and not out["valuation_stale_markets"]:     # 估值缺漏或沿用舊值的結果不快取，下一個請求就重抓
                 _RADAR_CACHE[kind] = (_t.time(), out, rev, val)
-            else:
-                protect.skip_shared_cache()     # 保護層的共用快取（300 秒）也不留這份（UI5 合併審查 12/06）
             return jsonify(out)
         return jsonify(out), code
 
@@ -1624,6 +1628,9 @@ def _radar_compute(kind, rev, val):
             try: pb = float(pb) if pb not in (None, "", "-") and float(pb) > 0 else None   # 12/06 UI5：股價淨值比（官方 BWIBBU／櫃買，0 或空＝無資料）
             except Exception: pb = None
             pe, y, pb = (None if (x is not None and not _math.isfinite(x)) else x for x in (pe, y, pb))   # NaN／無限大當成沒資料，也不寫進 JSON（UI5 第 4 輪）
+            from fundamentals import valuation_value_ok as _vok
+            if not _vok("yield_pct", y):    # 負的殖利率也算沒資料：顯示、篩選、雷達分數用同一個值（UI5 第 5 輪審查；超過異常上限的照舊顯示並標待核對）
+                y = None
             # ★ LIVE13：殖利率異常（>15%）隔離——不得當作高殖利率條件（顯示仍保留原值並標示待核對）
             y_anom = (y is not None and y > YIELD_ANOMALY_PCT)
             y_ok = (y if (y is not None and not y_anom) else None)
@@ -1633,7 +1640,7 @@ def _radar_compute(kind, rev, val):
             elif kind == "value": ok = yoy > 0 and pe is not None and 0 < pe <= 15 and (y_ok or 0) >= 4
             elif kind == "all": ok = True   # 2026-10-28 基本面雷達（Design 定稿）：前端自行套用六種預設篩選
             if not ok: continue
-            g = _growth(r, []); vv = _valuation(v)
+            g = _growth(r, []); vv = _valuation(dict(v, yield_pct=y) if v else v)   # 雷達分數用清理後的殖利率（只影響這個頁面，正式掃描不經過這裡）
             lite = round((g["got"] + (vv["got"] if vv else 0)) / (g["max"] + (vv["max"] if vv else 0)) * 100) if g else None
             rows.append({"code": code, "name": r.get("name"), "sector": r.get("sector_name"), "period": r.get("period"),
                          "revenue_yi": round(amt / 100000, 1), "yoy": yoy, "mom": mom, "cum_yoy": cum,
