@@ -92,6 +92,7 @@ def env(monkeypatch):
     with store._conn() as conn:
         conn.execute("DELETE FROM signals WHERE ticker LIKE ?", (_PFX + "%",))
     for k in (f"session_sent:{_TARGET}", f"session_scans:{_TARGET}", f"consensus_done:{_TARGET}",
+              f"consensus_state:{_TARGET}", f"consensus_recheck:{_TARGET}",     # 2026-12-06 NEW-04／05 定案持久狀態
               *[f"session_cands:{_TARGET}:{x}" for x in ("1630", "1830", "2200", "0600")],
               "addon_sent_date:0600", "addon_sent_date:0820",
               "premarket_sent_date", "addon_sent_date:1830", "addon_sent_date:2200",

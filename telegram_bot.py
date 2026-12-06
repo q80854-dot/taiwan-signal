@@ -166,7 +166,7 @@ def send_document(chat_id: str, data: bytes, filename: str, caption: str = "") -
 
 
 def send_message(chat_id: str, text: str, parse_mode: str = "HTML", _max_retries: int = 3,
-                 deadline_ts: Optional[float] = None, outcome: Optional[dict] = None) -> bool:
+                 deadline_ts: Optional[float] = None, outcome: Optional[dict] = None, guard=None) -> bool:
     # ★ 修正：2026-09-03——原本非 200 的回應完全沒有記錄任何內容，只回傳
     # False，導致「訊號有沒有真的送到 Telegram」這件事在 log 裡完全看不到、
     # 只能用猜的。現在失敗時會把 Telegram API 實際回傳的狀態碼跟錯誤內容
@@ -209,8 +209,9 @@ def send_message(chat_id: str, text: str, parse_mode: str = "HTML", _max_retries
     # 每次退避醒來後都查；已過期就不送、回 False。正式訊號等其他呼叫不帶 deadline_ts，行為完全不變。
     # 第 4 輪複審 #3：outcome（dict，可選）回填 http_attempts（實際 HTTP 次數）與 deadline_cut（因期限停下），
     # 讓呼叫端分辨「期限截斷」與一般失敗。
-    if deadline_ts is not None:
-        ok = _send_with_retry(chat_id, text, parse_mode, _max_retries, deadline_ts=deadline_ts, outcome=outcome)
+    # P0 租約 Codex 第 7 輪：guard（呼叫端的執行權檢查）在去重登記之後、每次 HTTP 嘗試前（含退避醒來後）都查
+    if deadline_ts is not None or guard is not None:
+        ok = _send_with_retry(chat_id, text, parse_mode, _max_retries, deadline_ts=deadline_ts, outcome=outcome, guard=guard)
     else:
         ok = _send_with_retry(chat_id, text, parse_mode, _max_retries)
     if not ok and _claim_key:
@@ -227,7 +228,7 @@ def _past(deadline_ts: Optional[float], wait: float = 0.0) -> bool:
 
 
 def _send_with_retry(chat_id: str, text: str, parse_mode: str, _max_retries: int,
-                     deadline_ts: Optional[float] = None, outcome: Optional[dict] = None) -> bool:
+                     deadline_ts: Optional[float] = None, outcome: Optional[dict] = None, guard=None) -> bool:
     out = outcome if outcome is not None else {}
     out.setdefault("http_attempts", 0)
     out["deadline_cut"] = False
@@ -242,6 +243,10 @@ def _send_with_retry(chat_id: str, text: str, parse_mode: str, _max_retries: int
         attempt += 1
         if _cut():                                 # 每次實際 HTTP 嘗試前（含退避醒來後）查期限
             logger.warning(f"send_message：已過呼叫端給的期限，不再送出（第{attempt}次嘗試前）chat_id={chat_id}")
+            return False
+        if guard is not None and not _guard_ok(guard):
+            out["guard_cut"] = True
+            logger.warning(f"send_message：呼叫端已失去執行權，不再送出（第{attempt}次嘗試前）chat_id={chat_id}")
             return False
         try:
             out["http_attempts"] += 1
@@ -757,7 +762,8 @@ def _generate_tomorrow_plan(signals: List[Dict], market_overview: Dict) -> Dict:
 # ══════════════════════════════════════════════
 # 推播個別訊號
 # ══════════════════════════════════════════════
-def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool = False) -> Dict:
+def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool = False,
+                recipients: Optional[List[Dict]] = None, guard=None) -> Dict:
     """推播單檔訊號。★ 2026-11-06：回傳送達對帳結果（供 scanner 寫入 shadow.delivered、
     並在『全部目標都沒送出』時也能被當成推播失敗警示）。any_ok=True 代表至少一個 Telegram
     目標（免費/付費頻道或站主）回 200。
@@ -775,17 +781,21 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
             import delivery
             subject = f"{sig.get('ticker') or sig.get('code')}:{sig.get('direction') or ''}"
             ref = str(sig.get("id") or sig.get("scan_run_id") or "") or None
-            rcpt = None
-            if public_only:
+            rcpt = recipients      # 2026-12-06 NEW-04 定案續做：只送帳本裡原本排定的收件人（不因之後的偏好變動增減）
+            if rcpt is None and public_only:
                 # 只略過「站主本人」的 chat；同一 chat 若另有頻道／訂閱者身分仍以公開身分照送。
                 rcpt = [rc for rc in delivery.resolve_signal_recipients()
                         if "owner" not in (rc.get("roles") or []) or set(rc.get("roles") or []) - {"owner", "admin"}]
+            # guard：掃描器的執行權檢查，每位收件人傳送前都查（P0 租約 Codex 第 5 輪 HIGH）
             r = delivery.deliver(occurrence, "signal", subject, paid_msg, ref=ref, recipients=rcpt,
-                                 text_for=lambda roles: paid_msg if is_private_roles(roles) else public_msg)
+                                 text_for=lambda roles: paid_msg if is_private_roles(roles) else public_msg, guard=guard)
             logger.info(f"訊號推播（帳本）：{sig.get('name','')} {sig.get('direction','')} score={sig.get('score')} "
                         f"accepted={r['accepted']} rejected={r['rejected']} unknown={r['unknown']}")
             return {"any_ok": r["any_ok"], "owner_ok": r["owner_ok"], "owner_configured": r["owner_configured"],
-                    "unknown": r["unknown"], "rejected": r["rejected"], "accepted": r["accepted"], "ledger": True}
+                    "unknown": r["unknown"], "rejected": r["rejected"], "accepted": r["accepted"],
+                    "rejected_non_owner": r.get("rejected_non_owner", 0), "owner_pending": bool(r.get("owner_pending")),
+                    "owner_unknown": bool(r.get("owner_unknown")),
+                    "pending": r.get("pending", 0), "ledger": True}   # 仍待送（可重試／他台送出中）的收件人數（2026-12-06 Codex R1#4）
         except Exception as e:
             logger.error(f"push_signal：投遞帳本失敗，本則不送（避免無紀錄的重複推播）: {e}", exc_info=True)
             return {"any_ok": False, "owner_ok": False, "owner_configured": bool(TELEGRAM_CHAT_ID),
@@ -892,7 +902,7 @@ def send_intraday_digest(pending: List[Dict], prices: Dict[str, float]):
 _MAIL_DAILY_CAP = 20
 
 
-def _email_alert(subject: str, body: str) -> bool:
+def _email_alert(subject: str, body: str, guard=None) -> bool:
     """告警的第二外部管道（Gmail SMTP）。需 BACKUP_SMTP_USER／BACKUP_SMTP_PASS（Gmail 應用程式密碼），
     收件者 BACKUP_EMAIL_TO（未設則寄給自己）。同內容 30 分鐘內只寄一次、每天最多 20 封。未設定或失敗回 False。"""
     import os
@@ -901,6 +911,9 @@ def _email_alert(subject: str, body: str) -> bool:
     to = os.environ.get("BACKUP_EMAIL_TO", "").strip() or user
     if not (user and pwd and to):
         return False
+    if not _guard_ok(guard):     # 失去執行權：連去重、計數都不碰，接手者照常能寄（P0 租約 Codex 第 9 輪 HIGH-1）
+        return False
+    _mail_key = None
     try:
         import hashlib
         from datetime import datetime, timezone, timedelta
@@ -908,13 +921,29 @@ def _email_alert(subject: str, body: str) -> bool:
         day = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
         if not store.claim_notice("mail:" + hashlib.sha1(body.encode("utf-8")).hexdigest(), 1800):
             return False
+        _mail_key = "mail:" + hashlib.sha1(body.encode("utf-8")).hexdigest()
         n = int(store.get_meta(f"alert_mail_count:{day}", "0") or 0)
         if n >= _MAIL_DAILY_CAP:
             logger.warning("_email_alert: 今日告警信已達上限，不再寄出")
+            try:
+                store.release_notice(_mail_key)
+            except Exception:
+                pass             # 釋放失敗也不可落到外層「仍嘗試寄出」（第 11 輪 Claude 複審 LOW）
             return False
-        store.set_meta(f"alert_mail_count:{day}", str(n + 1))
     except Exception as e:
         logger.warning(f"_email_alert 去重／計數失敗（仍嘗試寄出）: {e}")
+
+    def _unclaim():              # 確定沒寄出：釋放同內容去重，下一次（或接手者）還能寄（第 9 輪 LOW）
+        if _mail_key:
+            try:
+                from state_store import store as _s
+                _s.release_notice(_mail_key)
+            except Exception:
+                pass
+    if not _guard_ok(guard):     # 去重、計數等資料庫步驟可能耗時：實際寄出前再查一次執行權（P0 租約 Codex 第 8 輪 HIGH-1）
+        _unclaim()
+        return False
+    submitted = sent = False
     try:
         import smtplib
         from email.message import EmailMessage
@@ -926,15 +955,40 @@ def _email_alert(subject: str, body: str) -> bool:
         import ssl
         with smtplib.SMTP_SSL(host, port, timeout=20, context=ssl.create_default_context()) as s_:   # 驗證伺服器憑證
             s_.login(user, pwd)
+            if not _guard_ok(guard):     # 登入（最多 20 秒）期間失去執行權：不提交（第 9 輪 HIGH-1）
+                _unclaim()
+                return False
+            submitted = True
             s_.send_message(msg)
-        return True
+            sent = True              # 伺服器已接受：之後 QUIT 出錯也算寄出（第 11 輪 LOW）
     except Exception as e:
+        if not submitted:
+            _unclaim()
         import re as _re
         logger.warning(f"_email_alert: {type(e).__name__}: "
                        + _re.sub(r"\S+@\S+", "<信箱>", str(e)[:120]))   # 2026-12-04：收件被拒的錯誤會夾帶信箱，不寫進日誌
+        if not sent:
+            return False
+    try:                             # 真的寄出才計入每日上限（第 10 輪 M4：登入中失權沒寄出，不可佔掉接手者的額度）
+        from state_store import store as _s2
+        from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+        _day = _dt.now(_tz(_td(hours=8))).strftime("%Y-%m-%d")
+        _s2.set_meta(f"alert_mail_count:{_day}", str(int(_s2.get_meta(f"alert_mail_count:{_day}", "0") or 0) + 1))
+    except Exception as e:
+        logger.warning(f"_email_alert 計數失敗: {e}")
+    return True
 
 
-def send_alert(message: str, level: str = "info", web_event: bool = True, private: bool = False):
+def _guard_ok(guard) -> bool:
+    if guard is None:
+        return True
+    try:
+        return bool(guard())
+    except Exception:
+        return False            # 檢查本身出錯：當成不可傳送
+
+
+def send_alert(message: str, level: str = "info", web_event: bool = True, private: bool = False, guard=None):
     """系統／故障通知。依使用者要求：優先 Telegram 傳，網頁通知中心第二（兩者各自獨立，
     Telegram 失敗也不影響網頁留存，反之亦然，確保站主一定看得到）。
     web_event=False：呼叫端已自行寫入專屬類別的通知（例如自選股重大訊息），不再另存一份系統通知
@@ -942,7 +996,14 @@ def send_alert(message: str, level: str = "info", web_event: bool = True, privat
     private=True：內容含站主自選股（公告、警示、月營收），只送站主本人（TELEGRAM_CHAT_ID），不送其他管理員；
     是否改寄備援 Email 也只看站主本人有沒有收到。
     回傳是否至少有一個管道收下（Telegram、備援 Email、網頁通知中心）；呼叫端多半忽略，對帳等「送不出去要重試」的
-    地方據此判斷（2026-12-05 Codex 審查：原本三個管道都失敗也正常返回，呼叫端無從得知）。"""
+    地方據此判斷（2026-12-05 Codex 審查：原本三個管道都失敗也正常返回，呼叫端無從得知）。
+    guard：呼叫端的「仍可傳送」檢查（正式掃描＝本實例仍持有執行權）。每次傳輸前都查，不成立就整則不送、回傳 False
+    （P0 租約 Codex 第 6 輪 HIGH：失去執行權後下一則摘要仍會送）。傳到一半才失去執行權時，回傳值只代表「已有收件人收下」，
+    不代表整則送完；呼叫端不可據 False 重送（可能已有人收到），也不可據 True 認定全部送達（第 7 輪 Claude 複審 LOW-4）。
+    每次 HTTP 嘗試（含 429／逾時退避醒來後）前也查 guard（第 7 輪 Codex HIGH）。"""
+    _gkw = {"guard": guard} if guard is not None else {}     # 沒有執行權檢查時照舊呼叫（與舊版 send_message 呼叫方式相容）
+    if not _guard_ok(guard):
+        return False
     emoji = {"info": "ℹ️", "warning": "⚠️", "error": "🚨"}.get(level, "📢")
     # 1) 優先：Telegram（站主）
     # ★ 2026-11-14（稽核 BUG-3，使用者同意修正）：訊息常含例外字串（如 "'<' not supported"、
@@ -956,22 +1017,28 @@ def send_alert(message: str, level: str = "info", web_event: bool = True, privat
         else:
             targets = _load_subscribers().get("admin", [])
         for admin_id in targets:
-            if send_message(admin_id, f"{emoji} <b>系統通知</b>\n{_html.escape(str(message), quote=False)}"):
+            if not _guard_ok(guard):
+                return tg_ok
+            if send_message(admin_id, f"{emoji} <b>系統通知</b>\n{_html.escape(str(message), quote=False)}", **_gkw):
                 tg_ok = True
-            elif send_message(admin_id, f"{emoji} 系統通知\n{message}", parse_mode=""):
+            elif _guard_ok(guard) and send_message(admin_id, f"{emoji} 系統通知\n{message}", parse_mode="", **_gkw):
                 tg_ok = True
     except Exception as e:
         logger.warning(f"send_alert Telegram 失敗（仍會寫入網頁通知中心）：{e}")
     # 1b) ★ 2026-11-29 資料源備援總檢查 A4：Telegram 送不出去時（token 失效、API 掛掉、沒有站主 chat），
     # 警告／錯誤等級改寄 Email（沿用每月備份已設定的 BACKUP_SMTP_*）。只在 Telegram 失敗時才寄，避免重複。
     mail_ok = False
+    if not _guard_ok(guard):
+        return tg_ok            # 傳輸途中失去執行權：備援信、網頁通知都不再寫（交給接手者）
     if not tg_ok and level in ("warning", "error"):
         mail_ok = bool(_email_alert(f"{emoji} 台股系統{'警報' if level == 'error' else '通知'}（Telegram 無法送達）",
-                                    str(message)))
+                                    str(message), **_gkw))
     # 2) 其次：網頁通知中心（即使 Telegram 沒設定／失敗，站主在網頁也看得到故障紀錄）
     if not web_event:
         return tg_ok or mail_ok
     web_ok = False
+    if not _guard_ok(guard):
+        return tg_ok or mail_ok  # 寄信途中失去執行權：網頁通知也不寫（第 8 輪 HIGH-1）
     try:
         from state_store import store
         title = {"error": "🚨 系統警報", "warning": "⚠️ 系統通知"}.get(level, "ℹ️ 系統通知")

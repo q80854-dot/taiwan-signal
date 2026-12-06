@@ -1071,7 +1071,7 @@ def job_addon_scan(slot: str, attempt: int = 0, reason: str = "排程"):
         logger.error(f"job_addon_scan({slot}): {e}", exc_info=True)
 
 
-def job_addon_watchdog(slot: str):
+def job_addon_watchdog(slot: str, attempt: int = 0):
     """各補發時段的看門狗：預定時間 50 分鐘後檢查完成標記，沒完成且沒有掃描在跑就補跑一次（每時段每天一次）。"""
     from data_fetcher import get_market_session
     if get_market_session().get("session") in ("holiday", "weekend"):
@@ -1085,12 +1085,28 @@ def job_addon_watchdog(slot: str):
         if scanner.is_scanning:
             logger.info(f"job_addon_watchdog({slot}): 掃描仍在進行中，不補跑")
             return
+        if _scan_lease_busy(today, slot):
+            # SYS-02：另一台正在跑這個場次 → 不登記「今天已補跑」（那會用掉唯一一次補跑），租約到期後再查一次
+            if attempt < 3:
+                logger.info(f"job_addon_watchdog({slot}): 另一個實例持有 {slot} 執行權，稍後再查（第 {attempt + 1} 次）")
+                scheduler.add_job(job_addon_watchdog, "date", args=[slot, attempt + 1],
+                                  run_date=datetime.now(TZ_TAIPEI) + timedelta(minutes=10),
+                                  id=f"addon_watchdog_recheck_{slot}", replace_existing=True)
+            return
         if not store.claim_notice(f"addon_watchdog:{today}:{slot}", 20 * 3600):
             _alert_once(f"addon_missing:{today}:{slot}", f"🚨 {slot} 補發掃描今天（{today}）補跑後仍未完成，請檢查服務狀態", "error")
             return
         logger.error(f"job_addon_watchdog({slot}): 今日 {slot} 掃描未完成，自動補跑一次")
         _alert_once(f"addon_retry:{today}:{slot}", f"🔁 {slot} 補發掃描今天沒有完成，已自動補跑一次", "warning")
         job_addon_scan(slot, attempt=0, reason="看門狗補跑")
+        if getattr(scanner, "last_skip_reason", None) == "lease_held":
+            # SYS-02：查完到補跑之間另一台搶先取得執行權 → 這次沒真的補跑，退回「今天已補跑」登記（Codex R1#10／R2#9），
+            # 還有重查次數就稍後再查
+            store.release_notice(f"addon_watchdog:{today}:{slot}")
+            if attempt < 3:
+                scheduler.add_job(job_addon_watchdog, "date", args=[slot, attempt + 1],
+                                  run_date=datetime.now(TZ_TAIPEI) + timedelta(minutes=10),
+                                  id=f"addon_watchdog_recheck_{slot}", replace_existing=True)
     except Exception as e:
         logger.error(f"job_addon_watchdog({slot}): {e}", exc_info=True)
 
@@ -1134,30 +1150,286 @@ def job_addon_boot_catchup():
         logger.error(f"job_addon_boot_catchup: {e}", exc_info=True)
 
 
-def job_consensus_fallback():
-    """★ 2026-11-30：08:55 檢查 08:20 綜合定案是否完成；沒完成就用已存的觀察名單候選備援定案（見 scanner.run_consensus_fallback）。"""
+# ★ 2026-12-06 NEW-05（站主核准）：08:55 備援遇到原掃描還在跑（或資料庫故障取不到執行權、定案狀態待續做）時，
+# 記「待複查」（consensus_recheck:{進場日}，跨重啟保留次數），在定案時窗內每 5 分鐘複查一次、最多 6 次；
+# 時窗結束或次數用完仍未完成就通知站主。時窗＝08:55～09:30（開盤後半小時內仍可補上當日訊號；之後交給站主判斷）。
+_FINAL_RECHECK_MIN = 5
+_FINAL_RECHECK_MAX = 6
+_FINAL_WINDOW_END = (9, 30)
+_NOTICE_POST_RETRIES = 6      # 定案已完成、只剩通知時的「只重送通知」次數（每次間隔＝傳送認領到期＋30 秒，約 27 分鐘；第 11～14 輪）
+_DONE_READ_RETRY_SEC = 60     # 時窗後讀不到完成標記：隔 60 秒重讀（第 12 輪 MEDIUM）
+_DONE_READ_RETRIES = 3        # 重讀次數上限（專用工作 job_consensus_done_reread，帶原場次；第 14 輪 HIGH）
+_FINAL_RECHECK_REASONS = ("busy", "lease_error", "lease_lost", "resume_read_error", "state_read_error", "state_write_error",
+                          "cands_read_error", "consensus_calc_error", "session_error", "notice_pending")
+
+
+def _schedule_notice_retry(target: str, attempt: int) -> None:
+    """排一次「只重送待通知」（不碰定案）：等傳送認領到期（NOTICE_TX_SEC＋30 秒）後執行。
+    同一程序同一場次只留一個排程（replace_existing）；跨實例由傳送認領＋完成標記去重。"""
+    from scanner import scanner
+    jid = f"notice_retry:{target}"
+    if attempt == 1:
+        try:
+            if scheduler.get_job(jid) is not None:   # 本程序已有進行中的補送鏈：保留原進度，不從第 1 次重來（第 13 輪 LOW）
+                return
+        except Exception:
+            pass
+    nx = datetime.now(TZ_TAIPEI) + timedelta(seconds=int(getattr(scanner, "NOTICE_TX_SEC", 240)) + 30)
+    logger.warning(f"job_notice_retry: {target} 仍有待通知，{nx:%H:%M:%S} 再重送（第 {attempt} 次）")
+    # misfire_grace_time=None：程序忙或暫停而延後也照樣執行，不因逾時被略過而讓補送鏈中斷（第 13 輪 MEDIUM②）
+    scheduler.add_job(job_notice_retry, "date", args=[target, attempt], run_date=nx, id=jid,
+                      replace_existing=True, misfire_grace_time=None, coalesce=True)
+
+
+def _consensus_enabled() -> bool:
+    """綜合定案是否啟用。關閉（legacy）時不會寫「定案完成」標記，補送不能以它為前提，否則待通知會被靜默丟掉（第 15 輪代理 MEDIUM）。"""
+    try:
+        from config import SESSION_CONSENSUS as C
+        return bool(C.get("enabled"))
+    except Exception:
+        return True
+
+
+def job_notice_retry(target: str, attempt: int = 1):
+    """★ 2026-12-06 P0 租約第 12 輪：定案已完成、只剩「訊號未送達」通知沒送出時的專用補送。
+    只呼叫 _flush_pending_notices（不取掃描鎖、不定案、不入帳），最多 _NOTICE_POST_RETRIES 次，用完才告警站主。
+    時窗內複查次數用完、時窗後複查、開機補做遇到仍有待通知（例如另一台正持有傳送認領）都交給這裡。"""
+    read_err = False
+    try:
+        from state_store import store
+        rs, dv = store.read_meta(f"consensus_done:{target}")
+    except Exception:
+        rs, dv = "error", None
+    if rs != "error" and not dv and _consensus_enabled():
+        return                   # 定案尚未完成：通知由定案流程（08:55 備援／複查）負責，這裡不送（第 13 輪）
+    if rs == "error" and _consensus_enabled():
+        read_err, pend = True, True          # 讀不到完成標記：當成仍待處理，用掉一次、稍後重讀
+    else:
+        try:
+            from scanner import scanner
+            pend = scanner._flush_pending_notices(target)
+        except Exception as e:
+            logger.warning(f"job_notice_retry: {target} 重送待通知失敗: {e}")
+            pend = True
+    if not pend:
+        return
+    if attempt < _NOTICE_POST_RETRIES:
+        _schedule_notice_retry(target, attempt + 1)
+        return
+    _msg = (f"⚠️ {target} 的 08:20 定案「訊號未送達」通知補送 {attempt} 次，最後一次讀不到定案完成狀態（資料庫故障），"
+            "無法確認是否已送達；請到網站「站主 → 投遞紀錄」確認各檔送達狀態") if read_err else \
+           (f"⚠️ {target} 的 08:20 定案已完成，但有幾則「訊號未送達」通知重送 {attempt} 次仍送不出去；"
+            "請到網站「站主 → 投遞紀錄」確認各檔送達狀態") if _consensus_enabled() else \
+           (f"⚠️ {target} 有幾則「訊號未送達」通知重送 {attempt} 次仍送不出去（綜合定案未啟用）；"
+            "請到網站「站主 → 投遞紀錄」確認各檔送達狀態")
+    _alert_once(f"consensus_notice_pending:{target}", _msg, "warning", ttl_sec=12 * 3600, private=True,
+                release_on_fail=True)
+
+
+def _schedule_done_reread(target: str, left: int) -> None:
+    scheduler.add_job(job_consensus_done_reread, "date", args=[target, left],
+                      run_date=datetime.now(TZ_TAIPEI) + timedelta(seconds=_DONE_READ_RETRY_SEC),
+                      id=f"consensus_done_reread:{target}", replace_existing=True,
+                      misfire_grace_time=None, coalesce=True)
+
+
+def job_consensus_done_reread(target: str, left: int = _DONE_READ_RETRIES):
+    """★ 2026-12-06 P0 租約第 14 輪 HIGH：時窗後讀不到「定案完成」標記時的專用重讀。帶原場次、只讀完成標記與補送通知，
+    永遠不呼叫定案入口——即使排程延後到隔天早上（時窗內）才執行，也不會替新的交易日提前定案。"""
+    try:
+        from state_store import store
+        rs, dv = store.read_meta(f"consensus_done:{target}")
+    except Exception:
+        rs, dv = "error", None
+    if rs == "error":
+        if left > 0:
+            logger.warning(f"job_consensus_done_reread: {target} 仍讀不到定案完成標記，{_DONE_READ_RETRY_SEC} 秒後重讀（剩 {left} 次）")
+            _schedule_done_reread(target, left - 1)
+            return
+        _alert_once(f"consensus_fallback_busy:{target}",
+                    f"⚠️ 08:55 定案備援：{target} 的 08:20 綜合定案在 {_FINAL_WINDOW_END[0]:02d}:{_FINAL_WINDOW_END[1]:02d} 之後"
+                    "一直讀不到定案完成狀態（資料庫故障），無法確認；該場次可能沒有（或只有部分）正式訊號，請到維運中心確認",
+                    "warning", ttl_sec=12 * 3600, private=True)
+        return
+    if dv:
+        try:
+            from scanner import scanner
+            if scanner._flush_pending_notices(target):
+                _schedule_notice_retry(target, 1)
+        except Exception as e:
+            logger.warning(f"job_consensus_done_reread: {target} 重送待通知失敗: {e}")
+            _schedule_notice_retry(target, 1)
+        return
+    _alert_once(f"consensus_fallback_busy:{target}",
+                f"⚠️ 08:55 定案備援：{target} 的複查延遲到 {_FINAL_WINDOW_END[0]:02d}:{_FINAL_WINDOW_END[1]:02d} 之後，"
+                "不再開始定案；該場次可能沒有（或只有部分）正式訊號，請到維運中心確認", "warning",
+                ttl_sec=12 * 3600, private=True)
+
+
+def _final_window_end_dt(now):
+    """定案時窗截止（當天 09:30:00 台北時間，含秒）。排程、開機補做與工作實際開始都用同一個時間判斷（Codex R3#5）。"""
+    return now.replace(hour=_FINAL_WINDOW_END[0], minute=_FINAL_WINDOW_END[1], second=0, microsecond=0)
+
+
+def _final_recheck_needed(r) -> bool:
+    """備援結果是否該在時窗內複查：原掃描仍在跑、取不到執行權、或定案狀態還沒走完（入帳失敗／推播未完成）。"""
+    if not isinstance(r, dict):
+        return False
+    if r.get("reason") in _FINAL_RECHECK_REASONS:
+        return True
+    return r.get("final_state") in ("decided", "persist_failed", "pending_push")
+
+
+def job_consensus_fallback(recheck: int = 0):
+    """★ 2026-11-30：08:55 檢查 08:20 綜合定案是否完成；沒完成就用已存的觀察名單候選備援定案（見 scanner.run_consensus_fallback）。
+    ★ 2026-12-06 NEW-04／NEW-05：08:20 定案狀態待續做時依狀態續做；原掃描仍在跑時記待複查、時窗內有限次數複查。"""
+    from data_fetcher import get_market_session
+    try:
+        _sess = get_market_session().get("session")
+    except Exception as e:
+        # 市場時段查詢暫時失敗：不跑備援（無法確認是交易日），但不放棄，時窗內照樣複查（Codex R2#6）
+        logger.error(f"job_consensus_fallback: 市場時段查詢失敗: {e}")
+        _sess = None
+    if _sess in ("holiday", "weekend"):
+        return
+    try:
+        from scanner import scanner
+        if recheck > 0 and datetime.now(TZ_TAIPEI) > _final_window_end_dt(datetime.now(TZ_TAIPEI)):
+            # 另一台可能在時窗內已完成定案：先重讀完成標記，已完成就結束複查、不發錯誤告警（Codex 第 5 輪 LOW）
+            _tg = None                               # 先初始化：讀取拋例外時保留已算出的場次（第 13 輪 LOW）
+            try:
+                from state_store import store as _st
+                _tg = scanner.target_session()       # 只算一次：檢查完成標記與重送待通知用同一個場次日期（第 7 輪 M8）
+                _rs, _dv = _st.read_meta(f"consensus_done:{_tg}")
+            except Exception:
+                _rs, _dv = "error", None
+            if _rs == "error" and _tg:
+                # 讀不到完成標記（資料庫短暫故障）：交給帶原場次的專用重讀，不放棄、也永不定案（第 12 輪 MEDIUM、第 14 輪 HIGH：
+                # 不可重排 job_consensus_fallback 本身——延後到隔天時窗內執行會替新交易日提前定案）
+                logger.warning(f"job_consensus_fallback: 時窗後讀不到定案完成標記，{_DONE_READ_RETRY_SEC} 秒後重讀")
+                _schedule_done_reread(_tg, _DONE_READ_RETRIES - 1)
+                return
+            if _rs != "error" and _dv:
+                # 定案已完成：時窗過後只送通知、不再碰定案（P0 租約 Codex 第 6 輪 MEDIUM）；仍有待通知交給專用補送（第 12 輪）
+                try:
+                    if scanner._flush_pending_notices(_tg):
+                        _schedule_notice_retry(_tg, 1)
+                except Exception as e:
+                    logger.warning(f"job_consensus_fallback: 時窗後重送待通知失敗: {e}")
+                    _schedule_notice_retry(_tg, 1)
+                return
+            # 排程延遲到時窗截止後才執行的複查：不再開始定案（避免開盤後才入帳推播），通知站主
+            _why = "讀不到定案完成狀態（資料庫故障），無法確認" if _rs == "error" else "不再開始定案"
+            _alert_once(f"consensus_fallback_busy:{_tg or 'unknown'}",
+                        f"⚠️ 08:55 定案備援：複查延遲到 {_FINAL_WINDOW_END[0]:02d}:{_FINAL_WINDOW_END[1]:02d} 之後，"
+                        f"{_why}；今天可能沒有（或只有部分）正式訊號，請到維運中心確認", "warning",
+                        ttl_sec=12 * 3600, private=True)
+            return
+        r = scanner.run_consensus_fallback() if _sess is not None else {"ok": False, "reason": "session_error"}
+        if r:
+            logger.warning(f"job_consensus_fallback（第 {recheck} 次複查）: {r}")
+        if not _final_recheck_needed(r):
+            return
+        from state_store import store
+        # 用備援這一輪實際固定的進場日：跑到一半跨過中午時 target_session() 已換成下一個交易日（第 15 輪 MEDIUM）
+        # 只有這一輪真的呼叫了定案入口才用它記下的場次；市場時段查詢失敗（沒呼叫）時同一執行緒可能留著上一輪的場次（第 16 輪 MEDIUM）
+        target = ((scanner.last_fallback_target() if _sess is not None and hasattr(scanner, "last_fallback_target") else None)
+                  or scanner.target_session())
+        if r.get("reason") != "notice_pending" and store.get_meta(f"consensus_done:{target}"):
+            return
+        if r.get("reason") == "notice_pending":
+            # 定案本身已完成，只是通知送不出去：直接交給專用補送（帶原場次、延後也照樣執行、只送通知），
+            # 不再用定案複查重試通知（第 14 輪 MEDIUM：複查延後超過 120 秒會被略過而讓補送中斷）
+            _schedule_notice_retry(target, 1)
+            return
+        # 次數以本程序這一串複查為準（部署交接時兩台各自排程不會互相把共用次數用完；Codex R2#5）；
+        # 上限由定案時窗（至 09:30）保證，重啟後開機補做也一樣受時窗限制。meta 只記錄供首頁／心跳判斷「處理中」。
+        n = recheck
+        now = datetime.now(TZ_TAIPEI)
+        nxt = now + timedelta(minutes=_FINAL_RECHECK_MIN)
+        if n < _FINAL_RECHECK_MAX and nxt <= _final_window_end_dt(now):
+            store.set_meta(f"consensus_recheck:{target}", {"n": n + 1, "reason": r.get("reason") or r.get("final_state"),
+                                                          "at": now.isoformat(timespec="seconds")})
+            logger.warning(f"job_consensus_fallback: {target} 定案未完成（{r.get('reason') or r.get('final_state')}），"
+                           f"記待複查，{_FINAL_RECHECK_MIN} 分鐘後再查（第 {n + 1} 次）")
+            # 明確寫 120 秒：這個複查會呼叫定案入口，絕不能延後到隔天才執行（第 15 輪代理 LOW-1）
+            scheduler.add_job(job_consensus_fallback, "date", args=[n + 1], run_date=nxt,
+                              id="consensus_fallback_recheck", replace_existing=True, misfire_grace_time=120)
+            return
+        why = {"busy": "一直有其他掃描在進行", "lease_error": "資料庫故障、取不到執行權",
+               "lease_lost": "執行權中途失去", "resume_read_error": "讀不到資料庫確認入帳狀態",
+               "state_read_error": "讀不到定案狀態", "state_write_error": "定案結果寫不進資料庫",
+               "cands_read_error": "讀不到已存候選", "consensus_calc_error": "綜合定案計算失敗",
+               "session_error": "查不到市場時段",
+               "notice_pending": "定案已完成，但未送達通知一直送不出去"}.get(
+            r.get("reason"), f"定案狀態停在「{r.get('final_state')}」（入帳或推播未完成）")
+        _alert_once(f"consensus_fallback_busy:{target}",
+                    f"⚠️ 08:55 定案備援：{target} 的 08:20 綜合定案在時窗內（至 {_FINAL_WINDOW_END[0]:02d}:{_FINAL_WINDOW_END[1]:02d}）"
+                    f"複查 {n} 次仍未完成（{why}），今天可能沒有（或只有部分）正式訊號，請到維運中心確認", "warning",
+                    ttl_sec=12 * 3600, private=True)
+    except Exception as e:
+        logger.error(f"job_consensus_fallback: {e}", exc_info=True)
+
+
+def _final_catchup_action(now, slot_done: bool, state_exists: bool, done: bool):
+    """純函式（可測）：開機時 08:20 定案該怎麼補。"scan"＝08:20 掃描沒跑完也沒留下定案狀態 → 補跑 08:20 盤前掃描
+    （08:23～08:45，留時間在 08:55 備援前跑完）；"fallback"＝已過 08:55 備援時間（可能被重啟吃掉）→ 直接執行備援（它會依狀態續做）；
+    None＝不需要。週末不補；休市日由呼叫端判斷。"""
+    if done or now.weekday() >= 5:
+        return None
+    hm = now.hour * 60 + now.minute
+    if 8 * 60 + 23 <= hm <= 8 * 60 + 45 and not slot_done and not state_exists:
+        return "scan"
+    if 8 * 60 + 55 <= hm and now <= _final_window_end_dt(now):          # 含 08:55 整分（排程備援可能剛好在這一分被打斷；Codex R2#6），與排程備援由執行權去重
+        return "fallback"
+    return None
+
+
+def job_final_boot_catchup():
+    """★ 2026-12-06 NEW-05：開機補掃加入 08:20。部署或重啟打斷 08:20 盤前掃描／08:55 備援時，新實例開機約 6 分鐘後
+    （舊實例的執行權最多 3 分鐘過期）依 _final_catchup_action 補跑。只在定案時窗內、休市日不跑；跨實例由執行權與完成標記去重。"""
     from data_fetcher import get_market_session
     if get_market_session().get("session") in ("holiday", "weekend"):
         return
     try:
+        from state_store import store
         from scanner import scanner
-        busy = scanner.is_scanning
-        r = scanner.run_consensus_fallback()
-        busy = busy or scanner.is_scanning        # 呼叫期間才被另一場掃描搶到鎖，也算被占用（12/06 Codex 審查）
-        if r:
-            logger.warning(f"job_consensus_fallback: {r}")
-        elif busy and (getattr(__import__("config"), "SESSION_CONSENSUS", {}) or {}).get("enabled"):
-            # 12/06 系統檢查：備援遇到其他掃描占用時會直接交給「正在跑的掃描」，但若那是 06:00 等其他場次，
-            # 今天就沒有人做 08:20 定案。這裡不改定案邏輯（凍結檔），只在定案仍未完成時告警，讓站主決定是否手動處理。
-            from state_store import store
-            target = scanner.target_session()
-            if not store.get_meta(f"consensus_done:{target}"):
-                _alert_once(f"consensus_fallback_busy:{target}",
-                            f"⚠️ 08:55 定案備援：有其他掃描正在進行，備援未執行，{target} 的 08:20 綜合定案目前仍未完成；"
-                            f"若進行中的不是 08:20 盤前掃描，今天可能沒有正式訊號，請到維運中心確認", "warning",
-                            ttl_sec=12 * 3600)
+        now = datetime.now(TZ_TAIPEI)
+        today = now.strftime("%Y-%m-%d")
+        target = scanner.target_session()
+        done = bool(store.get_meta(f"consensus_done:{target}"))
+        cst = store.get_meta(f"consensus_state:{target}")
+        act = _final_catchup_action(now, bool(store.get_meta(f"scan_slot_done:{today}:0820")),
+                                    isinstance(cst, dict) and bool(cst.get("state")), done)
+        if now.weekday() < 5:
+            # 定案已完成但重啟前留下待通知：開機時重送（第 6 輪 MEDIUM）。仍送不出去交給專用補送（第 12 輪）。
+            # 第 13 輪 MEDIUM①：中午後 target_session 已換成下一個交易日，今天早上的場次也要檢查；
+            # 完成標記用 read_meta 區分「沒有」與「讀不到」，讀不到交給專用補送（它會自己重讀、有次數上限）
+            for _s in dict.fromkeys([target, today]):
+                try:
+                    _rs, _dv = store.read_meta(f"consensus_done:{_s}")
+                    if _rs == "error":
+                        _schedule_notice_retry(_s, 1)
+                    elif (_dv or not _consensus_enabled()) and scanner._flush_pending_notices(_s):   # legacy 沒有完成標記（第 16 輪 MEDIUM）
+                        _schedule_notice_retry(_s, 1)
+                except Exception as e:
+                    logger.warning(f"job_final_boot_catchup: {_s} 重送待通知失敗: {e}")
+                    try:
+                        _schedule_notice_retry(_s, 1)
+                    except Exception:
+                        pass
+        if act == "scan":
+            if scanner.is_scanning:
+                logger.info("job_final_boot_catchup: 有掃描在跑，不補 08:20（08:55 備援會處理）")
+                return
+            _alert_once(f"final_boot_catchup:{today}", "🔁 08:20 盤前掃描今天沒有完成（服務重新啟動時被打斷），開機後自動補跑"
+                        "（若另一台正在跑則由它完成；08:55 備援照常把關）", "warning", private=True)
+            job_premarket_scan()
+        elif act == "fallback":
+            logger.warning("job_final_boot_catchup: 08:55 定案備援時間已過且定案未完成，開機後補做備援")
+            job_consensus_fallback()
     except Exception as e:
-        logger.error(f"job_consensus_fallback: {e}", exc_info=True)
+        logger.error(f"job_final_boot_catchup: {e}", exc_info=True)
 
 
 def job_intraday_check():
@@ -2057,6 +2329,32 @@ def _close_scan_done(today: str) -> bool:
 _SCAN_AUTORETRY_MAX = 2      # 每日自動補跑上限：防止「掃描→崩潰→重啟→補跑→崩潰」無限迴圈
 
 
+def _scan_lease_busy(today: str, slot: str) -> bool:
+    """★ 2026-12-06 SYS-02：這個場次的執行權是否正被（可能是另一台的）掃描持有。是＝那台正在跑，
+    補跑只會被執行權擋下卻白白扣掉當日補跑次數，改走「稍後重查」。資料庫讀不到時回 False（照舊判斷）。"""
+    try:
+        from state_store import store
+        return store.lease_active(f"scan:{today}:{slot}") is True
+    except Exception:
+        return False
+
+
+def _autoretry_run(today: str):
+    """自動補跑的執行體：被另一台的執行權擋下（它正在跑這個場次）時退回這次補跑額度（SYS-02／Codex R1#10）。"""
+    job_daily_scan()
+    try:
+        from scanner import scanner
+        if getattr(scanner, "last_skip_reason", None) != "lease_held":
+            return
+        from state_store import store
+        st = store.get_meta("scan_autoretry", {}) or {}
+        if st.get("date") == today and int(st.get("n", 0) or 0) > 0:
+            store.set_meta("scan_autoretry", dict(st, n=int(st["n"]) - 1, refunded="lease_held"))
+            logger.info("_try_autoretry_scan: 另一個實例正在執行盤後掃描，本次不算補跑次數")
+    except Exception as e:
+        logger.warning(f"_autoretry_run: 退回補跑次數失敗: {e}")
+
+
 def _try_autoretry_scan(today: str, reason: str) -> bool:
     """★ 2026-11-12：當日盤後掃描未完成時自動補跑一次（背景執行）。回傳是否已啟動補跑。
     背景：2026-11-11 16:40 一次部署把進行中的掃描（第 22/27 批）砍掉，當天訊號、影子收集、
@@ -2074,7 +2372,7 @@ def _try_autoretry_scan(today: str, reason: str) -> bool:
             return False
         store.set_meta("scan_autoretry", {"date": today, "n": n + 1, "reason": reason,
                                           "at": datetime.now(TZ_TAIPEI).isoformat(timespec="seconds")})
-        threading.Thread(target=job_daily_scan, daemon=True, name="scan-autoretry").start()
+        threading.Thread(target=_autoretry_run, args=(today,), daemon=True, name="scan-autoretry").start()
         logger.warning(f"_try_autoretry_scan: 今日盤後掃描未完成，已自動補跑（第 {n + 1} 次，原因：{reason}）")
         return True
     except Exception as e:
@@ -2121,8 +2419,8 @@ def job_scan_boot_catchup():
         if _close_scan_done(today):
             return
         from scanner import scanner
-        if scanner.is_scanning:
-            # 有其他掃描在跑：接上看門狗的重查（重啟前排的重查已隨舊進程消失）
+        if scanner.is_scanning or _scan_lease_busy(today, "1630"):
+            # 有其他掃描在跑（本機或另一台持有 16:30 執行權）：接上看門狗的重查（重啟前排的重查已隨舊進程消失）
             _watchdog_busy_recheck(today)
             return
         if _try_autoretry_scan(today, "啟動補跑（疑似部署／重啟砍掉掃描）"):
@@ -2267,9 +2565,10 @@ def job_scan_watchdog(recheck: int = 0):
         today = datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d")
         done  = _close_scan_done(today)
         # ★ 2026-11-12：掃描仍在進行中＝慢、不是沒跑，原本會誤報「沒有執行」，改為只記錄不告警
-        if not done and scanner.is_scanning:
+        if not done and (scanner.is_scanning or _scan_lease_busy(today, "1630")):
             # 12/06 系統檢查：在跑的可能是站主手動掃描而非 16:30 場次；手動掃描若之後失敗，原本當天沒有人再補。
             # 改為 20 分鐘後再看一次 1630 完成標記（最多 3 次），仍未完成就照常補跑／告警。
+            # SYS-02：另一台持有 16:30 執行權（部署交接）也走重查，不扣自動補跑次數
             _watchdog_busy_recheck(today, recheck)
             return
         if not done:
@@ -2346,23 +2645,29 @@ _HEALTH_ALERT_THROTTLE_SEC = 6 * 3600
 _HEALTH_WARN_RENOTIFY_SEC = 12 * 3600
 
 
-def _notify_owner(message: str, level: str = "info") -> bool:
+def _notify_owner(message: str, level: str = "info", private: bool = False) -> bool:
     """送系統通知給站主（Telegram 優先，另寫入網頁通知中心）。失敗不拋出。
+    private=True：只送站主本人（不送其他管理員；2026-12-06 起新增的系統告警一律用這個）。
     W10b 第 4 輪複審 #4：回傳 send_alert() 的結果（是否至少有一個管道收下），不再丟棄；既有呼叫端都忽略回傳值。"""
     try:
         import telegram_bot
+        if private:
+            return bool(telegram_bot.send_alert(message, level, private=True))
         return bool(telegram_bot.send_alert(message, level))
     except Exception as e:
         logger.warning(f"_notify_owner: {e}")
         return False
 
 
-def _alert_once(key: str, message: str, level: str = "error", ttl_sec: int = 1800) -> bool:
+def _alert_once(key: str, message: str, level: str = "error", ttl_sec: int = 1800, private: bool = False,
+                release_on_fail: bool = False) -> bool:
     """★ 2026-11-05：去重告警。ttl_sec 秒內同一 key 只發一次 Telegram（跨實例共用 DB 去重），
     避免反覆失敗的狀況把站主的 Telegram 洗版。send_alert 本身無節流，所以凡是「可能短時間
     內重複觸發」的自動告警都該走這裡。去重判斷失敗時寧可發送（不漏告警）。回傳是否實際發送。
     注意：True 只表示「去重通過、已呼叫通知」，不代表送達（既有呼叫端與測試依此語意，維持不變）；
-    需要真實送達結果、且資料庫可能卡住的路徑改用 _alert_owner_bounded（W10b 第 4 輪複審 #4）。"""
+    需要真實送達結果、且資料庫可能卡住的路徑改用 _alert_owner_bounded（W10b 第 4 輪複審 #4）。
+    release_on_fail=True：所有管道（Telegram、備援信、網頁通知）都沒收下時釋放去重登記並回 False，
+    下一次複查還能再發（P0 租約 Codex 第 8 輪 M6：原本送不出去也佔掉整段去重時間）。"""
     try:
         from state_store import store
         if not store.claim_notice("alert:" + key, ttl_sec):
@@ -2370,7 +2675,17 @@ def _alert_once(key: str, message: str, level: str = "error", ttl_sec: int = 180
             return False
     except Exception as e:
         logger.warning(f"_alert_once 去重失敗（仍照常發送）：{e}")
-    _notify_owner(message, level)
+    if private:
+        ok = _notify_owner(message, level, private=True)
+    else:
+        ok = _notify_owner(message, level)
+    if release_on_fail and not ok:
+        try:
+            from state_store import store
+            store.release_notice("alert:" + key)
+        except Exception as e:
+            logger.warning(f"_alert_once 釋放去重登記失敗：{e}")
+        return False
     return True
 
 

@@ -522,11 +522,11 @@ def test_claim_failure_midway_keeps_earlier_and_retries_rest(wire, monkeypatch):
     """驗收 6-2：中途某一段 _claim 失敗——前面已送的維持 accepted，這段和後面的留待重試。"""
     real, n = delivery._claim, {"i": 0}
 
-    def flaky(key):
+    def flaky(key, tok=None):
         n["i"] += 1
         if n["i"] == 2:
             raise RuntimeError("db down")
-        return real(key)
+        return real(key, tok)
     monkeypatch.setattr(delivery, "_claim", flaky)
     assert sj._push_report_tg("premarket", _rep(D, text=LONG)) is False
     assert _sts() == ["accepted", "pending", "pending"]
@@ -756,7 +756,7 @@ def test_report_ssl_error_is_unknown_not_retried(monkeypatch, tg):
         calls.append(1)
         raise requests.exceptions.SSLError("tls reset after write")
     monkeypatch.setattr(requests, "post", ssl_post)
-    assert delivery.send_once("1", "t")["result"] == "retryable"                     # 正式訊號的分類不變
+    assert delivery.send_once("1", "t")["result"] == "unknown"                       # P0 租約 Codex 第 5 輪：正式訊號也不重送
     assert delivery.send_once_report("1", "t") == {"result": "unknown", "error": "ssl:SSLError"}
     calls.clear()
     assert sj._push_report_tg("premarket", _rep(D, text=LONG)) is False
@@ -1064,7 +1064,8 @@ def test_ssl_other_failure_is_unknown_for_reports_with_type_kept(monkeypatch):
     def post(*a, **k):
         raise _ssl_exc(ssl.SSLEOFError(8, "EOF occurred in violation of protocol"))
     monkeypatch.setattr(requests, "post", post)
-    assert delivery.send_once("1", "t") == {"result": "retryable", "error": "ssl:SSLEOFError"}       # 正式訊號分類不變
+    # P0 租約 Codex 第 5 輪 HIGH：可能已送出（讀回應時 TLS 中斷），正式訊號也記 unknown、不自動重送
+    assert delivery.send_once("1", "t") == {"result": "unknown", "error": "ssl:SSLEOFError"}
     assert delivery.send_once_report("1", "t") == {"result": "unknown", "error": "ssl:SSLEOFError"}
 
 
@@ -1148,9 +1149,9 @@ def test_ledger_deliver_rechecks_deadline_after_claim(monkeypatch):
     monkeypatch.setattr(delivery, "time", ft)
     real_claim, calls = delivery._claim, []
 
-    def slow_claim(key):                                  # 搶發送權（資料庫）花了 2 秒
+    def slow_claim(key, tok=None):                        # 搶發送權（資料庫）花了 2 秒
         ft.t += 2
-        return real_claim(key)
+        return real_claim(key, tok)
     monkeypatch.setattr(delivery, "_claim", slow_claim)
     out = delivery.deliver("2099-05-02:premarket", "report_premarket", "rule:vx:p1of1", "t", OWNER,
                            sender=lambda *a: calls.append(ft.t) or {"result": "accepted"}, deadline_ts=1.0)

@@ -319,9 +319,19 @@ def test_delivery_alerts_that_depend_on_owner_list_go_only_to_owner(monkeypatch)
     TWScanEngine._alert_unknown(["甲"], lambda m, lvl, **k: got.append(k))
     assert got == [{"private": True}]
     src = open("scanner.py", encoding="utf-8").read()
+    # 12/06 p0lease：告警文字集中在 _notice_text（只組文字、不送出），送出點逐一檢查都只給站主本人
+    a, b = src.index("    def _notice_text("), src.index("    def _notify_items(")
     for marker in ("你本人（站主）未收到", "盤前：你本人（站主）未收到", "檔訊號推播失敗"):
-        i = src.index(marker)
-        assert "private=True" in src[i:i + 300], marker
+        hits = [i for i in range(len(src)) if src.startswith(marker, i)]
+        assert hits, marker
+        for i in hits:
+            if a <= i < b:
+                continue
+            assert "private=True" in src[i:i + 300], (marker, i)
+    sends = [i for i in range(len(src)) if src.startswith("send_alert(self._notice_text(", i)]
+    assert sends
+    for i in sends:
+        assert "private=True" in src[i:i + 200], i
     assert "站主本人未收到（owner_ok=False" not in src         # 日誌不逐檔記站主本人那一份
 
 

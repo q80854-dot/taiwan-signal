@@ -95,7 +95,7 @@ def test_unsaved_signals_not_pushed(monkeypatch):
     from state_store import store
     from scanner import TWScanEngine
     alerts = []
-    monkeypatch.setattr(tb, "send_alert", lambda m, lvl="info": alerts.append(m))
+    monkeypatch.setattr(tb, "send_alert", lambda m, lvl="info", **k: alerts.append(m))   # 2026-12-06：入帳失敗告警改帶 private=True
     monkeypatch.setattr(store, "save_signal", lambda sig: sig["code"] != "2330")
     monkeypatch.setattr(store, "add_event", lambda *a, **k: None)
     eng = TWScanEngine()

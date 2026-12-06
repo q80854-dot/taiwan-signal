@@ -65,10 +65,13 @@ def test_consensus_fallback_yields_to_running_0820(monkeypatch):
     eng = TWScanEngine()
     target = eng.target_session()
     monkeypatch.setattr(store, "get_meta", lambda k, d=None, _g=store.get_meta: None if k.startswith("consensus_done") else _g(k, d))
+    monkeypatch.setattr(store, "read_meta", lambda k, _r=store.read_meta:     # 2026-12-06：備援改用 read_meta 讀定案標記
+                        ("missing", None) if k.startswith(("consensus_done", "consensus_state")) else _r(k))
     today = scanner_mod.datetime.now(scanner_mod.timezone(scanner_mod.timedelta(hours=8))).strftime("%Y-%m-%d")
     slot = config.SESSION_CONSENSUS.get("final_slot", "0820")
     assert store.acquire_lease(f"scan:{today}:{slot}", "other-instance", 600)
-    assert eng.run_consensus_fallback() is None                    # 另一台的 08:20 仍在跑 → 不備援定案
+    # 另一台的 08:20 仍在跑 → 不備援定案；2026-12-06 NEW-05 起回 busy 讓排程記待複查（原本回 None 直接放棄）
+    assert eng.run_consensus_fallback() == {"ok": False, "reason": "busy"}
     assert not eng.is_scanning                                     # 本機鎖已放回
     store.release_lease(f"scan:{today}:{slot}", "other-instance")
     assert target

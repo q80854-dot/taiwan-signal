@@ -187,7 +187,9 @@ def send_once(chat_id: str, text: str, parse_mode: str = "HTML") -> Dict:
         # 12/06 二審 #6：保留底層例外型別；憑證驗證失敗發生在 TLS 握手階段（請求尚未送出），另外標記
         if _ssl_cert_failure(e):
             return {"result": "retryable", "error": f"ssl_cert:{_ssl_root_name(e)}"}
-        return {"result": "retryable", "error": f"ssl:{_ssl_root_name(e)}"}
+        # 其他 TLS 錯誤可能發生在請求已送出、讀回應時（例如 SSLEOFError）：可能已送達，記 unknown、不自動重送
+        # （P0 租約 Codex 第 5 輪 HIGH：原本記 retryable，08:55 續做會依帳本再送一次）
+        return {"result": "unknown", "error": f"ssl:{_ssl_root_name(e)}"}
     except requests.exceptions.ConnectionError as e:
         # 12/06 系統檢查：DNS 解析失敗、連線被拒＝連線根本沒建立，確定沒送出，可安全重試；
         # 其餘連線錯誤（中途斷線等）可能已送出，維持 unknown 不自動重送。
@@ -337,25 +339,43 @@ def get_snapshot(k: str) -> Optional[str]:
     return dict(r)["body"] if r else None
 
 
-def _claim(key) -> Optional[str]:
-    """pending／retryable → sending（帶 token）；搶不到回 None。"""
+def _claim(key, tok: Optional[str] = None) -> Optional[str]:
+    """pending／retryable → sending（帶 token，error='claimed'＝已認領、尚未傳輸）；搶不到回 None。
+    tok 由呼叫端先產生：認領的提交結果不明（例外）時，呼叫端可用同一個 token 還原（P0 租約 Codex 第 6 輪 HIGH）。"""
     from state_store import store
-    tok = uuid.uuid4().hex
+    tok = tok or uuid.uuid4().hex
     with store._conn() as conn:
-        cur = conn.execute("UPDATE notification_deliveries SET status='sending', attempt_token=?, "
+        # 舊版程式（滾動部署期間）可能把 TLS 中斷記成 retryable＋ssl:…——請求可能已送出，不得再認領重送，
+        # 先轉成 unknown（P0 租約 Codex 第 6 輪 HIGH）；認領條件也排除這種列，兩道一起擋。
+        conn.execute("UPDATE notification_deliveries SET status='unknown', updated_at=? WHERE occurrence_key=? AND "
+                     "message_kind=? AND subject_key=? AND recipient_key=? AND status='retryable' AND "
+                     "substr(COALESCE(error,''),1,4)='ssl:'", (_now(),) + tuple(key))
+        cur = conn.execute("UPDATE notification_deliveries SET status='sending', attempt_token=?, error='claimed', "
                            "attempts=attempts+1, updated_at=? WHERE occurrence_key=? AND message_kind=? AND "
-                           "subject_key=? AND recipient_key=? AND status IN ('pending','retryable')",
+                           "subject_key=? AND recipient_key=? AND status IN ('pending','retryable') AND "
+                           "NOT (status='retryable' AND substr(COALESCE(error,''),1,4)='ssl:')",
                            (tok, _now()) + tuple(key))
         return tok if (cur.rowcount or 0) > 0 else None
 
 
-def _unclaim(key, tok):
-    """搶到發送權但還沒傳輸就放棄（例如已過期限）：sending → retryable（確定沒送出），attempts 不計這次。"""
+def _mark_tx(key, tok) -> bool:
+    """真正傳輸前把這列標成「傳輸中」（error='transmitting'）。寫不進去（被回收、資料庫錯誤）就不得傳輸。
+    之後逾時的 sending 列才會被當成結果不明；停在 'claimed' 的列確定沒送出，逾時可回收重送。"""
+    from state_store import store
+    with store._conn() as conn:
+        cur = conn.execute("UPDATE notification_deliveries SET error='transmitting', updated_at=? WHERE occurrence_key=? "
+                           "AND message_kind=? AND subject_key=? AND recipient_key=? AND attempt_token=? AND status='sending'",
+                           (_now(),) + tuple(key) + (tok,))
+        return (cur.rowcount or 0) > 0
+
+
+def _unclaim(key, tok, why: str = "deadline_before_send"):
+    """搶到發送權但還沒傳輸就放棄（例如已過期限、失去執行權）：sending → retryable（確定沒送出），attempts 不計這次。"""
     from state_store import store
     with store._conn() as conn:
         conn.execute("UPDATE notification_deliveries SET status='retryable', attempts=attempts-1, error=?, updated_at=? "
                      "WHERE occurrence_key=? AND message_kind=? AND subject_key=? AND recipient_key=? "
-                     "AND attempt_token=? AND status='sending'", ("deadline_before_send", _now()) + tuple(key) + (tok,))
+                     "AND attempt_token=? AND status='sending'", (why, _now()) + tuple(key) + (tok,))
 
 
 def _finish(key, tok, res: Dict):
@@ -370,11 +390,27 @@ def _finish(key, tok, res: Dict):
 def deliver(occurrence_key: str, message_kind: str, subject_key: str, text: str,
             recipients: Optional[List[Dict]] = None, ref: Optional[str] = None, parse_mode: str = "HTML",
             sender=None, resend_of: Optional[int] = None, text_for=None,
-            deadline_ts: Optional[float] = None) -> Dict:
+            deadline_ts: Optional[float] = None, guard=None) -> Dict:
     """對每位收件人最多送一次。已 accepted／rejected／unknown／sending 的不再送。
     回傳 {recipient_key: 最終狀態, ...} 與彙總（含站主本人是否 accepted）。資料庫失敗時不送（fail-closed），
-    由呼叫端決定是否改走舊路徑。"""
+    由呼叫端決定是否改走舊路徑。
+    guard：呼叫端的「仍可傳送」檢查（正式訊號＝本實例仍持有執行權）。每次搶發送權前、搶到後傳輸前、退避醒來後都查；
+    不成立就停止這一則（已搶到的還原成 retryable，留給持有執行權的實例），不再碰下一位收件人（P0 租約 Codex 第 5 輪 HIGH）。"""
     report = is_report_kind(message_kind)
+    _halt = {"v": False}
+
+    def _blocked():
+        if deadline_ts is not None and time.time() >= deadline_ts:
+            return "deadline_before_send"
+        if guard is not None:
+            try:
+                ok = bool(guard())
+            except Exception:
+                ok = False          # 檢查本身出錯：當成不可傳送（寧可不送，交給持有執行權的實例）
+            if not ok:
+                _halt["v"] = True
+                return "guard_before_send"
+        return None
     sender = sender or (send_once_report if report else send_once)
     recipients = resolve_signal_recipients() if recipients is None else recipients
     plan(occurrence_key, message_kind, subject_key, text, recipients, ref, resend_of, text_for)
@@ -385,14 +421,42 @@ def deliver(occurrence_key: str, message_kind: str, subject_key: str, text: str,
         key = (occurrence_key, message_kind, subject_key, rc["recipient_key"])
         for _ in range(MAX_429_RETRIES + 1):
             # 12/06 三審 #1：給了期限時，每次搶發送權前（含 429／連線退避醒來後）與搶到後、真正傳輸前都查一次；
-            # 搶到後才發現過期就把這段還原成 retryable（確定沒送出），留給下一輪／過期事件處理。正式訊號不帶期限，行為不變。
-            if deadline_ts is not None and time.time() >= deadline_ts:
+            # 搶到後才發現過期就把這段還原成 retryable（確定沒送出），留給下一輪／過期事件處理。guard 同樣處理。
+            if _halt["v"] or _blocked():
                 break
-            tok = _claim(key)
-            if not tok:
+            tok = uuid.uuid4().hex
+            try:
+                got = _claim(key, tok)
+            except Exception as e:
+                # 認領的提交結果不明（例如提交成功但回應遺失）：用同一個 token 還原，這次不送（P0 租約 Codex 第 6 輪 HIGH）
+                logger.warning(f"deliver: 認領結果不明，還原後不送：{type(e).__name__}")
+                try:
+                    _unclaim(key, tok, "claim_result_unknown")
+                except Exception:
+                    pass        # 還原也失敗：這列停在 claimed，逾時後由 sweep_stale 回收成 retryable（確定沒傳輸）
                 break
-            if deadline_ts is not None and time.time() >= deadline_ts:
-                _unclaim(key, tok)
+            if not got:
+                break
+            _why = _blocked()
+            if _why:
+                _unclaim(key, tok, _why)
+                break
+            try:
+                _tx = _mark_tx(key, tok)
+            except Exception:
+                _tx = False
+            if not _tx:          # 標不了「傳輸中」就不傳（無法保證之後判得出有沒有送出）
+                try:
+                    _unclaim(key, tok, "mark_tx_failed")
+                except Exception:
+                    pass
+                break
+            _why = _blocked()   # 標記傳輸中的資料庫呼叫可能卡住，期間執行權或期限失效：傳輸前再查一次（P0 租約 Codex 第 7 輪 HIGH）
+            if _why:
+                try:
+                    _unclaim(key, tok, _why)     # 還沒呼叫傳輸：確定沒送出，還原成可重送
+                except Exception:
+                    pass
                 break
             res = sender(rc["recipient_key"], body_for(text, rc, text_for), parse_mode)
             _finish(key, tok, res)
@@ -425,10 +489,16 @@ def summarize(results: Dict[str, str], recipients: List[Dict]) -> Dict:
     acc = [k for k, s in results.items() if s == "accepted"]
     return {"by_recipient": results, "accepted": len(acc),
             "rejected": sum(s == "rejected" for s in results.values()),
+            # 站主以外（付費頻道等）被拒收的收件人數：站主收到不能掩蓋其他應送對象的終局失敗（Codex 第 5 輪 MEDIUM）
+            "rejected_non_owner": sum(s == "rejected" for k, s in results.items() if k not in owner),
             "unknown": sum(s == "unknown" for s in results.values()),
             "pending": sum(s in ("pending", "retryable", "sending") for s in results.values()),
             "any_ok": bool(acc), "owner_configured": bool(owner),
-            "owner_ok": bool(owner) and all(results.get(k) == "accepted" for k in owner)}
+            "owner_ok": bool(owner) and all(results.get(k) == "accepted" for k in owner),
+            # 站主那一份仍可續送（還沒到終局）：先不發「站主未收到」告警（P0 租約 Codex 第 6 輪 MEDIUM）
+            "owner_pending": any(results.get(k) in ("pending", "retryable", "sending") for k in owner),
+            # 站主那一份送出後狀態不明（可能已收到）：不可說成「站主未收到」，由 unknown 通知處理（第 7 輪 Codex M9）
+            "owner_unknown": any(results.get(k) == "unknown" for k in owner)}
 
 
 _CATEGORY_WHERE = {"report": "substr(message_kind,1,7)='report_'", "signal": "substr(message_kind,1,7)<>'report_'"}
@@ -441,9 +511,17 @@ def sweep_stale(now_ts: Optional[float] = None, category: Optional[str] = None) 
     cutoff = datetime.fromtimestamp((now_ts or time.time()) - SENDING_STALE_SEC, timezone.utc).isoformat(timespec="seconds")
     extra = f" AND {_CATEGORY_WHERE[category]}" if category in _CATEGORY_WHERE else ""
     with store._conn() as conn:
+        # 停在「已認領、尚未傳輸」的列確定沒送出：回收成 retryable，交給續做（P0 租約 Codex 第 6 輪 HIGH）
+        cur = conn.execute("UPDATE notification_deliveries SET status='retryable', error='stale_claim', updated_at=? "
+                           "WHERE status='sending' AND error='claimed' AND updated_at < ?" + extra, (_now(), cutoff))
+        n = cur.rowcount or 0
         cur = conn.execute("UPDATE notification_deliveries SET status='unknown', error='stale_sending', updated_at=? "
                            "WHERE status='sending' AND updated_at < ?" + extra, (_now(), cutoff))
-        return cur.rowcount or 0
+        n += cur.rowcount or 0
+        # 上線前記成 retryable 的非憑證類 TLS 錯誤（可能已送達）一律轉 unknown，續做不會依帳本再送（Codex 第 5 輪 HIGH）
+        cur = conn.execute("UPDATE notification_deliveries SET status='unknown', updated_at=? "
+                           "WHERE status='retryable' AND substr(error,1,4)='ssl:'" + extra, (_now(),))
+        return n + (cur.rowcount or 0)
 
 
 def recent(limit: int = 100, status: Optional[str] = None, category: Optional[str] = None) -> List[Dict]:
@@ -511,6 +589,28 @@ def resend(row_id: int, sender=None) -> Dict:
                   [{"recipient_key": r["recipient_key"], "roles": roles}], ref=r.get("ref"), sender=sender,
                   resend_of=row_id)
     return {"ok": True, "status": next(iter(out["by_recipient"].values()), None)}
+
+
+def planned_subjects(occurrence_key: str, message_kind: str = "signal") -> set:
+    """這個場次已排入帳本的主題（例如訊號 "2330.TW:buy"）。08:20 定案續做用：已排入的照帳本續送。
+    讀取失敗時拋出（呼叫端當成推播出錯，不可當成「沒有排入」）。"""
+    ensure_table()
+    from state_store import store
+    with store._conn() as conn:
+        rows = conn.execute("SELECT DISTINCT subject_key FROM notification_deliveries WHERE occurrence_key=? "
+                            "AND message_kind=?", (occurrence_key, message_kind)).fetchall()
+    return {dict(r)["subject_key"] for r in rows}
+
+
+def planned_recipients(occurrence_key: str, message_kind: str, subject_key: str) -> List[Dict]:
+    """這個場次這個主題原本排定的收件人（含角色）。續做時照原收件人續送；讀取失敗時拋出。"""
+    ensure_table()
+    from state_store import store
+    with store._conn() as conn:
+        rows = conn.execute("SELECT recipient_key, roles FROM notification_deliveries WHERE occurrence_key=? "
+                            "AND message_kind=? AND subject_key=?", (occurrence_key, message_kind, subject_key)).fetchall()
+    return [{"recipient_key": dict(r)["recipient_key"], "roles": [x for x in (dict(r)["roles"] or "").split(",") if x]}
+            for r in rows]
 
 
 class _ResendBusy(Exception):

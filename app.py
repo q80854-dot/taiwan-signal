@@ -179,6 +179,29 @@ class _SafeJSONProvider(_DJP):
 
 app.json = _SafeJSONProvider(app)
 
+def _slot_done_finalized(v):
+    """08:20 場次完成標記能否當成「已定案」：2026-12-06 NEW-04 起，掃描跑完但定案未完成（入帳失敗／推播未走完）時
+    標記帶 final_state（非 done），不可當成已定案；沒有 final_state 的舊標記照舊。回傳原值或 None。"""
+    if not isinstance(v, dict):
+        return None
+    return v if v.get("final_state") in (None, "done") else None
+
+
+def _final_rechecking(read, today: str, now) -> bool:
+    """NEW-05：08:55 備援記了「待複查」或定案狀態待續做，且還在定案時窗內（至 09:30）→ 仍在處理中，
+    首頁不顯示「沒完成」、心跳不報 finalize_missing（Codex R1#9）。read(key) 回 meta 值或 None。"""
+    try:
+        from scheduled_jobs import _final_window_end_dt
+        if now > _final_window_end_dt(now):
+            return False
+        st = read(f"consensus_state:{today}")
+        if isinstance(st, dict) and st.get("state") in ("decided", "persist_failed", "pending_push"):
+            return True
+        return isinstance(read(f"consensus_recheck:{today}"), dict)
+    except Exception:
+        return False
+
+
 # ── 排程工作本體在 scheduled_jobs.py（2026-12-05 拆分）；這裡重新匯出同名，供路由、站主端點與既有測試使用 ──
 # （_overdue_prev 不匯出：它在 scheduled_jobs 內以 global 重新綁定，這裡的副本會過期。）
 from scheduled_jobs import (  # noqa: F401
@@ -187,7 +210,8 @@ from scheduled_jobs import (  # noqa: F401
     _report_ai_retry, _tw_market_closed_today, job_premarket_report, job_postmarket_report, job_report_boot_catchup, job_prune_ohlcv_hourly,
     job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, job_premarket_scan,
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
-    job_consensus_fallback, job_intraday_check, _append_index_series, _take_snapshot, _MIS_LOW, _mis_low_check,
+    job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
+    job_intraday_check, _append_index_series, _take_snapshot, _MIS_LOW, _mis_low_check,
     job_intraday_snapshot, _final_bars_today, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
     _offhours_skip, job_warm_instrument, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
@@ -306,6 +330,12 @@ def setup_scheduler():
     # ★ 2026-11-05：啟動後檢查是否為交易時段的非預定重啟（OOM），是則主動通知站主。
     scheduler.add_job(job_addon_boot_catchup, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=360),
                       id="addon_boot_catchup", replace_existing=True)
+    # ★ 2026-12-06 NEW-05：開機補掃加入 08:20 盤前掃描／08:55 定案備援（只在定案時窗內、休市日不跑）
+    scheduler.add_job(job_final_boot_catchup, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=370),
+                      id="final_boot_catchup", replace_existing=True)
+    # ★ 2026-12-06 SYS-02：服務重啟後把卡在「執行中」的孤兒回測標成失敗（15 分鐘後，舊實例已關閉）
+    scheduler.add_job(_mark_orphan_backtests, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=900),
+                      id="orphan_backtests", replace_existing=True)
     scheduler.add_job(job_boot_restart_notice, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=30), id="boot_restart_notice", replace_existing=True)
     scheduler.add_job(job_econ_warm, "interval", minutes=30, id="econ_warm", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_econ_warm, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=90), id="econ_warm_boot", replace_existing=True)
@@ -723,7 +753,7 @@ def _today_final_status(store) -> dict:
             st_k, v = store.read_meta(key)
             if st_k == "error":
                 read_err = True
-            elif isinstance(v, dict):
+            elif isinstance(v, dict) and (key.startswith("consensus_done") or _slot_done_finalized(v)):
                 fin = v
                 break
         if isinstance(fin, dict):
@@ -732,6 +762,8 @@ def _today_final_status(store) -> dict:
             return {"date": today, "state": "done", "sent": n, "mode": fin.get("mode"), "at": fin.get("at")}
         hm = now.hour * 60 + now.minute
         st = "pending" if hm < 8 * 60 + 20 else ("running" if hm < 9 * 60 else "missing")
+        if st == "missing" and _final_rechecking(lambda k: store.read_meta(k)[1], today, now):
+            st = "running"
         if read_err and st == "missing":
             return {"date": today, "state": "unknown"}
         return {"date": today, "state": st}
@@ -1052,8 +1084,8 @@ def _heartbeat_snapshot() -> dict:
     except Exception:
         pass
     if trading:
-        final = _rm(f"consensus_done:{today}") or _rm(f"scan_slot_done:{today}:0820")
-        if (now.hour, now.minute) >= _HEARTBEAT_FINAL_DUE and not final:
+        final = _rm(f"consensus_done:{today}") or _slot_done_finalized(_rm(f"scan_slot_done:{today}:0820"))
+        if (now.hour, now.minute) >= _HEARTBEAT_FINAL_DUE and not final and not _final_rechecking(_rm, today, now):
             problems.append("finalize_missing")     # 今天 08:20 正式定案（含 08:55 備援）沒完成
     return {"ok": not problems, "problems": problems, "at": now.isoformat(timespec="seconds"),
             "trading_day": trading, "scheduler_checked_min_ago": age_min, "scheduler_tick_min_ago": tick_min,
@@ -4661,6 +4693,56 @@ def _run_ablation_bt_bg(min_score):
         store.set_meta("ablation_bt_progress", {"status": "error", "error": str(e)})
     finally:
         _ablation_bt_running.clear()
+
+
+# ★ 2026-12-06 SYS-02：背景回測的進度存在 meta，執行中被部署／重啟砍掉時永遠停在「running」，頁面一直顯示執行中、
+# 也無從判斷要不要重跑。開機 15 分鐘後（舊實例已關閉）檢查：本程序沒在跑、且進度超過 _ORPHAN_STALE_MIN 分鐘沒更新的，
+# 標成失敗並註明「服務重新啟動而中斷」。只改進度狀態，不動已存的結果。
+_ORPHAN_STALE_MIN = 10
+
+
+def _bg_job_events():
+    return {
+        "full_backtest_progress": _full_backtest_running,
+        "portfolio_backtest_progress": _portfolio_backtest_running,
+        "compare_backtest_progress": _compare_backtest_running,
+        "short_gate_validation_progress": _short_gate_validation_running,
+        "short_gate_validation_bear_progress": _short_gate_validation_bear_running,
+        "backfill_progress": _backfill_running,
+        "partial_exit_bt_progress": _partial_exit_bt_running,
+        "ablation_bt_progress": _ablation_bt_running,
+    }
+
+
+def _mark_orphan_backtests(now=None) -> list:
+    """回傳被標成失敗的進度鍵。"""
+    from state_store import store
+    now = now or datetime.now(timezone.utc)
+    marked = []
+    for key, ev in _bg_job_events().items():
+        try:
+            if ev.is_set():
+                continue                                   # 本程序正在跑
+            st, cur, ts = store.read_meta_with_ts(key)          # 值與更新時間同一次讀取
+            if st != "ok" or not isinstance(cur, dict) or cur.get("status") != "running":
+                continue
+            try:
+                at = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+                if at.tzinfo is None:
+                    at = at.replace(tzinfo=timezone.utc)
+            except Exception:
+                continue                                   # 讀不到更新時間：不確定，不動
+            if (now - at).total_seconds() < _ORPHAN_STALE_MIN * 60:
+                continue                                   # 最近還有更新：可能是另一台仍在跑
+            new = dict(cur, status="error", orphaned=True,
+                       error="服務重新啟動，背景工作在執行中被中斷（未完成），請重新執行")
+            if store.update_meta_if_unchanged(key, new, ts):     # 期間被寫成 done／新進度就不覆蓋（Codex R1#11）
+                marked.append(key)
+        except Exception as e:
+            logger.warning(f"_mark_orphan_backtests({key}): {e}")
+    if marked:
+        logger.warning(f"_mark_orphan_backtests: 已把中斷的背景工作標成失敗：{marked}")
+    return marked
 
 
 # ── Telegram Webhook ──

@@ -34,6 +34,12 @@ _BEHAVIOR_FLAGS = ("LONG_BLOCK_WHEN_REGIME_MISSING", "OTC_FUNDAMENTALS_IN_SCAN",
 
 
 
+def _valid_session(v) -> Optional[str]:
+    """target_session 只收 YYYY-MM-DD；其他值（含缺值）存 NULL，不進業務唯一鍵（F-05）。"""
+    s = str(v or "")
+    return s if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s) else None
+
+
 def tpe_date_of(iso) -> str:
     """ISO 時間字串（資料庫存 UTC）→ 臺北日期 YYYY-MM-DD。日期一律以臺北時間計算；
     沒有時區的字串視為 UTC；只有日期或無法解析時原樣取前 10 碼。"""
@@ -711,7 +717,100 @@ class StateStore:
         self._migrate_add_column("quarterly_margin_snapshot", "cum_gross_profit", "REAL")
         self._migrate_add_column("quarterly_margin_snapshot", "cum_operating_income", "REAL")
         self._migrate_add_column("quarterly_margin_snapshot", "cum_net_income", "REAL")   # STRAT-1203-FINGROWTH
+        self._ensure_signal_session_key()          # 2026-12-06 F-05：失敗只記錄，不影響啟動
         logger.info(f"資料庫初始化：{'Postgres（持久化）' if USE_PG else DB_PATH}")
+
+    # ── 訊號業務唯一鍵（2026-12-06 F-05／SYS-03，站主核准）──
+    # signals 的 id＝代號＋方向＋時間戳，兩台各寫一筆時 id 不同、主鍵擋不住。加 target_session 欄位（這筆訊號給哪個
+    # 交易日進場）與部分唯一索引 (ticker, direction, target_session)：同一個進場日同一檔同方向只能有一筆。
+    # 加法式遷移：舊資料 target_session 為 NULL，不在索引範圍內，不回填、不改寫。
+    # 遷移失敗（例如鎖等待逾時）只記錄、不讓服務起不來；欄位沒加成功時 save_signal 照舊寫入（不帶此欄），
+    # 之後每 10 分鐘最多重試一次。
+    _sig_ts_col = False          # target_session 欄位已確認存在
+    _sig_ts_uq = False           # 唯一索引已確認存在
+    _sig_ts_try_at = 0.0
+    SIGNAL_SESSION_INDEX = "uq_signals_ticker_dir_session"
+
+    def _ensure_signal_session_key(self) -> bool:
+        import time as _t
+        self._sig_ts_try_at = _t.time()
+        if not self._sig_ts_col:
+            try:
+                with self._conn() as conn:
+                    if USE_PG:
+                        conn.execute("SET LOCAL lock_timeout = '5s'")   # 舊實例長交易占鎖時不卡住開機
+                        has = conn.execute("SELECT 1 AS x FROM information_schema.columns WHERE table_name='signals' "
+                                           "AND column_name='target_session'").fetchone()
+                        if not has:
+                            conn.execute("ALTER TABLE signals ADD COLUMN IF NOT EXISTS target_session TEXT")
+                    else:
+                        cols = {r["name"] for r in conn.execute("PRAGMA table_info(signals)").fetchall()}
+                        if "target_session" not in cols:
+                            conn.execute("ALTER TABLE signals ADD COLUMN target_session TEXT")
+                self._sig_ts_col = True
+            except Exception as e:
+                logger.error(f"signals.target_session 欄位遷移失敗（照常服務，訊號暫不帶業務唯一鍵）: {e}")
+                return False
+        if not self._sig_ts_uq:
+            try:
+                with self._conn() as conn:
+                    if USE_PG:
+                        conn.execute("SET LOCAL lock_timeout = '5s'")
+                    conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {self.SIGNAL_SESSION_INDEX} "
+                                 "ON signals(ticker, direction, target_session) WHERE target_session IS NOT NULL")
+                self._sig_ts_uq = True
+            except Exception as e:
+                logger.error(f"signals 業務唯一索引建立失敗（照常服務，重複入帳防護暫缺）: {e}")
+                return False
+        return True
+
+    def signal_session_key_ready(self) -> bool:
+        """唯一鍵（欄位＋索引）是否已就緒；沒就緒時最多每 10 分鐘重試一次遷移。"""
+        import time as _t
+        if not (self._sig_ts_col and self._sig_ts_uq) and _t.time() - self._sig_ts_try_at >= 600:
+            self._ensure_signal_session_key()
+        return bool(self._sig_ts_col and self._sig_ts_uq)
+
+    def _legacy_session_dup(self, conn, sig: Dict, ts: str) -> bool:
+        """近 5 天內、target_session 為 NULL（舊版程式寫入，或本機遷移未完成時寫入）但 raw_json 記載同一進場日的
+        同檔同方向訊號（不同 id）。欄位還沒加上時不能引用 target_session（Codex R3#1：否則所有入帳都失敗）。"""
+        since = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
+        null_cond = "AND target_session IS NULL " if self._sig_ts_col else ""
+        row = conn.execute("SELECT id FROM signals WHERE ticker=? AND direction=? " + null_cond +
+                           "AND generated_at>=? AND id<>? AND raw_json LIKE ?",
+                           (sig.get("ticker"), sig.get("direction"), since, sig.get("id"),
+                            f'%"target_session": "{ts}"%')).fetchone()
+        return bool(row)
+
+    def signal_session_taken(self, sig: Dict) -> Optional[bool]:
+        """同一個進場日、同一檔、同方向是否已有「別的 id」的訊號入帳（另一台已寫入）。讀不到回 None。"""
+        ts = _valid_session(sig.get("target_session"))
+        if not ts:
+            return False
+        try:
+            with self._conn() as conn:
+                row = None
+                if self._sig_ts_col:
+                    row = conn.execute("SELECT id FROM signals WHERE ticker=? AND direction=? AND target_session=? AND id<>?",
+                                       (sig.get("ticker"), sig.get("direction"), ts, sig.get("id"))).fetchone()
+                return bool(row) or self._legacy_session_dup(conn, sig, ts)
+        except Exception as e:
+            logger.warning(f"signal_session_taken: {e}")
+            return None
+
+    def existing_signal_ids(self, ids: List[str]):
+        """回傳 ("ok", 已存在的 id 集合) 或 ("error", set())。NEW-04 備援續做時判斷哪些已入帳（不重複入帳）。"""
+        ids = [str(i) for i in ids or [] if i]
+        if not ids:
+            return ("ok", set())
+        try:
+            with self._conn() as conn:
+                rows = conn.execute(f"SELECT id FROM signals WHERE id IN ({','.join(['?'] * len(ids))})", tuple(ids)).fetchall()
+            return ("ok", {r["id"] for r in rows})
+        except Exception as e:
+            self._read_failed()
+            logger.warning(f"existing_signal_ids: {e}")
+            return ("error", set())
 
     def _migrate_add_column(self, table: str, column: str, coltype: str):
         try:
@@ -728,6 +827,10 @@ class StateStore:
 
     # ── 訊號 ──
     def save_signal(self, sig: Dict) -> bool:
+        """寫入一筆正式訊號；回傳是否成功。★ 2026-12-06 F-05：帶 target_session（業務唯一鍵）；同一進場日同檔同方向
+        已有別的 id 時寫入被唯一索引擋下、回 False（呼叫端用 signal_session_taken 分辨「另一台已寫入」與資料庫故障）。
+        SQLite 由 INSERT OR REPLACE 改為 ON CONFLICT(id) DO UPDATE：REPLACE 遇到唯一索引衝突會刪掉別人那筆再寫入，
+        等於讓兩台都「成功」。"""
         try:
             cols = ("id,ticker,code,name,sector,direction,score,grade,"
                     "current_price,entry_price,stop_loss,tp1,tp2,tp3,"
@@ -735,14 +838,23 @@ class StateStore:
                     "position_value,roundtrip_cost,vol_ratio,adx_value,rsi_value,"
                     "inst_signal,weekly_bias,reason_brief,reason_full,"
                     "result,close_price,pnl_twd,status,generated_at,raw_json")
+            # 只有唯一索引已就緒才寫 target_session：索引還沒建好時寫進去的重複值會讓之後的建索引永遠失敗（Codex R1#6）
+            with_ts = self.signal_session_key_ready()
+            chk_ts = _valid_session(sig.get("target_session"))
+            ts = chk_ts if with_ts else None
+            if with_ts:
+                cols += ",target_session"
             col_list = cols.split(",")
-            if USE_PG:
-                update_clause = ",".join(f"{c}=EXCLUDED.{c}" for c in col_list if c != "id")
-                sql = (f"INSERT INTO signals ({cols}) VALUES ({','.join(['?']*len(col_list))}) "
-                       f"ON CONFLICT (id) DO UPDATE SET {update_clause}")
-            else:
-                sql = f"INSERT OR REPLACE INTO signals ({cols}) VALUES ({','.join(['?']*len(col_list))})"
+            update_clause = ",".join(f"{c}=excluded.{c}" for c in col_list if c != "id")
+            sql = (f"INSERT INTO signals ({cols}) VALUES ({','.join(['?']*len(col_list))}) "
+                   f"ON CONFLICT (id) DO UPDATE SET {update_clause}")
+            extra = (ts,) if with_ts else ()
             with self._conn() as conn:
+                if chk_ts and self._legacy_session_dup(conn, sig, chk_ts):
+                    # 部署交接時舊版程式寫入的訊號不帶 target_session（NULL 不受索引限制）：同進場日同檔同方向已有
+                    # 舊版那筆就不再寫（Codex R1#1）。遷移尚未完成（本機也寫 NULL）時同樣靠這道檢查擋重複（Codex R2#10）
+                    logger.warning(f"save_signal {sig.get('id')}: 舊版實例已寫入同一進場日同檔同方向的訊號，不重複入帳")
+                    return False
                 conn.execute(sql, (
                     sig["id"],sig["ticker"],sig.get("code",""),sig["name"],sig.get("sector",""),
                     sig["direction"],sig["score"],sig.get("grade",""),
@@ -758,9 +870,13 @@ class StateStore:
                     sig.get("pnl_twd",0),sig.get("status","active"),
                     sig.get("generated_at",datetime.now(timezone.utc).isoformat()),
                     json.dumps({**sig, **_champion_provenance()},ensure_ascii=False),
-                ))
+                ) + extra)
             return True
         except Exception as e:
+            if self.SIGNAL_SESSION_INDEX in str(e) or "UNIQUE constraint failed: signals.ticker" in str(e) \
+                    or getattr(e, "pgcode", None) == "23505":
+                logger.warning(f"save_signal {sig.get('id')}: 同一進場日同檔同方向已有另一筆訊號（業務唯一鍵擋下，不重複入帳）")
+                return False
             logger.error(f"save_signal {sig.get('id')}: {e}"); return False
 
     def update_signal_result(self, sig_id: str, result: str,
@@ -1364,6 +1480,19 @@ class StateStore:
             logger.warning(f"set_meta_if_newer({key}): {e}")
             return False
 
+    def insert_meta_if_absent(self, key: str, value: Any):
+        """只在鍵不存在時寫入 meta（同一個 SQL 判斷，多台並行時不覆蓋已存在的列）。
+        回傳 True＝這次寫入、False＝已存在（沒有覆蓋）、None＝資料庫錯誤（P0 租約 Codex 第 9 輪 M3）。"""
+        try:
+            sql = ("INSERT INTO meta(key,value,updated_at) VALUES(?,?,?) ON CONFLICT (key) DO NOTHING" if USE_PG
+                   else "INSERT OR IGNORE INTO meta(key,value,updated_at) VALUES(?,?,?)")
+            with self._conn() as conn:
+                cur = conn.execute(sql, (key, json.dumps(value, ensure_ascii=False), datetime.now(timezone.utc).isoformat()))
+                return (cur.rowcount or 0) > 0
+        except Exception as e:
+            logger.error(f"insert_meta_if_absent: {e}")
+            return None
+
     def update_meta_existing(self, key: str, value: Any) -> bool:
         """只更新已存在的 meta（不存在就不寫）：回傳是否真的更新到一列。
         用在「另一台可能剛刪掉」的鍵，避免 set_meta 的 upsert 把已刪除的資料插回去（Codex 12/05 第6輪）。"""
@@ -1506,12 +1635,14 @@ class StateStore:
                              "expires BIGINT, acquired BIGINT)")
             self._lease_ready = True
 
-    def acquire_lease(self, key: str, holder: str, ttl_sec: int = 180) -> bool:
+    def acquire_lease_status(self, key: str, holder: str, ttl_sec: int = 180) -> str:
         with _critical():                    # F-02：維持原本行為（見 _critical）
             return self._acquire_lease_impl(key, holder, ttl_sec)
 
-    def _acquire_lease_impl(self, key: str, holder: str, ttl_sec: int = 180) -> bool:
-        """沒有人持有（或前一個持有者已逾期）時取得租約，回傳 True。資料庫出錯時放行（寧可偶爾重複，不能漏跑）。"""
+    def _acquire_lease_impl(self, key: str, holder: str, ttl_sec: int = 180) -> str:
+        """取得租約。回傳 "ok"（取得）、"held"（另一個持有者的租約未逾期）、"error"（資料庫出錯，狀態未知）。
+        ★ 2026-12-06 F-05／SYS-03（站主核准）：原本資料庫出錯時「放行」，部署重疊又遇資料庫故障時兩台可能各跑一次、
+        各寫一筆正式訊號。改為回報 error，由呼叫端重試後仍失敗就拒絕執行（fail-closed）。"""
         import time as _t
         try:
             self._ensure_lease()
@@ -1522,27 +1653,38 @@ class StateStore:
                              "acquired=excluded.acquired WHERE run_lease.expires < ?",
                              (key, holder, now + ttl_sec, now, now))
                 row = conn.execute("SELECT holder FROM run_lease WHERE k=?", (key,)).fetchone()
-            return bool(row) and row["holder"] == holder
+            return "ok" if (bool(row) and row["holder"] == holder) else "held"
         except Exception as e:
-            logger.warning(f"acquire_lease({key}): {e}（放行）")
-            return True
+            logger.warning(f"acquire_lease({key}): {e}")
+            return "error"
 
-    def renew_lease(self, key: str, holder: str, ttl_sec: int = 180) -> bool:
+    def acquire_lease(self, key: str, holder: str, ttl_sec: int = 180) -> bool:
+        """取得租約，回傳是否取得。資料庫出錯時回 False（fail-closed，F-05）。"""
+        return self.acquire_lease_status(key, holder, ttl_sec) == "ok"
+
+    def renew_lease_status(self, key: str, holder: str, ttl_sec: int = 180) -> str:
         with _critical():                    # F-02：維持原本行為（見 _critical）
             return self._renew_lease_impl(key, holder, ttl_sec)
 
-    def _renew_lease_impl(self, key: str, holder: str, ttl_sec: int = 180) -> bool:
-        """續約；回傳是否仍是持有者。資料庫出錯時回 True（無法確認就不中斷進行中的工作）。"""
+    def _renew_lease_impl(self, key: str, holder: str, ttl_sec: int = 180) -> str:
+        """續約。回傳 "ok"（仍持有）、"lost"（已不是持有者，或自己的租約已逾期）、"error"（資料庫出錯，狀態未知）。
+        F-05：租約已逾期（expires < now）就不再續回來——逾期期間另一台可能已判定可接手，續回來會讓兩台都以為自己持有。"""
         import time as _t
         try:
             self._ensure_lease()
+            now = int(_t.time())
             with self._conn() as conn:
-                cur = conn.execute("UPDATE run_lease SET expires=? WHERE k=? AND holder=?",
-                                   (int(_t.time()) + ttl_sec, key, holder))
-                return (cur.rowcount or 0) > 0
+                cur = conn.execute("UPDATE run_lease SET expires=? WHERE k=? AND holder=? AND expires>=?",
+                                   (now + ttl_sec, key, holder, now))
+                return "ok" if (cur.rowcount or 0) > 0 else "lost"
         except Exception as e:
             logger.warning(f"renew_lease({key}): {e}")
-            return True
+            return "error"
+
+    def renew_lease(self, key: str, holder: str, ttl_sec: int = 180) -> bool:
+        """續約；回傳是否仍是持有者。資料庫出錯時回 True（相容舊呼叫端；scanner._RunLease 改用 renew_lease_status，
+        出錯超過 TTL 就視為失去執行權）。"""
+        return self.renew_lease_status(key, holder, ttl_sec) != "lost"
 
     def release_lease(self, key: str, holder: str) -> None:
         with _critical():                    # F-02：維持原本行為（見 _critical）
@@ -1564,6 +1706,46 @@ class StateStore:
             return dict(row) if row else None
         except Exception:
             return None
+
+    def lease_active(self, key: str) -> Optional[bool]:
+        """這把租約目前是否有人持有且未逾期；資料庫讀不到回 None（狀態未知）。
+        SYS-02：看門狗／補跑據此判斷「另一台正在跑」，不扣自動重試次數。"""
+        import time as _t
+        try:
+            self._ensure_lease()
+            with self._conn() as conn:
+                row = conn.execute("SELECT expires FROM run_lease WHERE k=?", (key,)).fetchone()
+            return bool(row) and int(row["expires"] or 0) >= int(_t.time())
+        except Exception as e:
+            logger.warning(f"lease_active({key}): {e}")
+            return None
+
+    def read_meta_with_ts(self, key: str):
+        """回傳 (status, value, updated_at)；status 同 read_meta。SYS-02 孤兒清理用（條件更新比對 updated_at）。"""
+        try:
+            with self._conn() as conn:
+                row = conn.execute("SELECT value, updated_at FROM meta WHERE key=?", (key,)).fetchone()
+        except Exception as e:
+            logger.warning(f"read_meta_with_ts({key}): {e}")
+            return ("error", None, None)
+        if row is None:
+            return ("missing", None, None)
+        try:
+            return ("ok", json.loads(row["value"]), row["updated_at"])
+        except Exception:
+            return ("error", None, None)
+
+    def update_meta_if_unchanged(self, key: str, value: Any, updated_at: str) -> bool:
+        """只在這一列的 updated_at 仍是讀到時的值才更新（期間被別人寫過就不覆蓋），回傳是否更新到。"""
+        try:
+            with self._conn() as conn:
+                cur = conn.execute("UPDATE meta SET value=?, updated_at=? WHERE key=? AND updated_at=?",
+                                   (json.dumps(value, ensure_ascii=False), datetime.now(timezone.utc).isoformat(),
+                                    key, updated_at))
+                return (cur.rowcount or 0) > 0
+        except Exception as e:
+            logger.warning(f"update_meta_if_unchanged({key}): {e}")
+            return False
 
     def release_notice(self, key: str) -> None:
         with _critical():                    # F-02：維持原本行為（見 _critical）
