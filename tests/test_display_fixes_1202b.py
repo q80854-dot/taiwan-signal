@@ -8,7 +8,10 @@ SRC = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 def _fn(name):
     m = re.search(r"const " + name + r"=\(.*?\};", SRC, re.S)
     assert m, name
-    return m.group(0)
+    out = m.group(0)
+    if name == "v5F" and "v5Num(" in out:          # v5F 改用共用的 v5Num 判斷空值（2026-12-06）
+        out = re.search(r"const v5Num=[^\n]*", SRC).group(0) + "\n" + out
+    return out
 
 
 def test_number_helpers_no_dash_percent_no_negative_zero():

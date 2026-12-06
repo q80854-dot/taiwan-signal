@@ -300,7 +300,7 @@ def test_exright_rows_parse():
          "data": [["115年12月04日", "3701", "大眾控", "66.80", "66.60", "0.199892", "息"],
                   ["115年12月03日", "1437", "勤益控", "30.05", "29.42", "0.62", "息"]]}
     out = ic._exright_rows(d, D)
-    assert out == {"3701": {"kind": "息", "prev_close": 66.8, "ref": 66.6, "open_ref": None}}
+    assert out == {"3701": {"kind": "息", "prev_close": 66.8, "ref": 66.6, "open_ref": None, "rv": 0.199892}}
 
 
 def test_reports_do_not_go_through_twse_http(monkeypatch):
@@ -352,18 +352,21 @@ def test_signed_index_rejects_raw_sign_conflict():
 
 def test_event_base_uses_twt48u_ratios_and_checks_reference():
     # 前收 100、現金 2 元、無償配股 10%：除權息參考價 = 98/1.1；指數基準價 = 100/1.1（現金部分算入漲跌）
-    ev = {"kind": "權息", "prev_close": 100.0, "ref": round(98 / 1.1, 2)}
+    ev = {"kind": "權息", "prev_close": 100.0, "ref": round(98 / 1.1, 2), "rv": round(100 - 98 / 1.1, 6)}
     ed = {"cash": 2.0, "stock": 0.1, "sub": 0.0, "sub_px": 0.0}
     p0, why, approx = ic._event_base(ev, ed)
     assert p0 == pytest.approx(100 / 1.1) and why.startswith("除權息：") and not approx
     # 智邦 2345（115/12/04 實際資料）：現金增資 0.01782156 股、認購價 1217，無現金股利 → 基準價＝除權息參考價
     pc, r, R = 1720.0, 0.01782156, 1217.0
     ref = round((pc + R * r) / (1 + r), 2)
-    p0, why, approx = ic._event_base({"kind": "權", "prev_close": pc, "ref": ref}, {"cash": 0.0, "stock": 0.0, "sub": r, "sub_px": R})
+    p0, why, approx = ic._event_base({"kind": "權", "prev_close": pc, "ref": ref, "rv": 8.807286},       # TWT49U 權值+息值
+                                     {"cash": 0.0, "stock": 0.0, "sub": r, "sub_px": R})
     assert p0 == pytest.approx((pc + R * r) / (1 + r)) and why.startswith("除權：") and not approx
-    # 預告表與參考價對不上 → 不用，退回參考價並標近似
-    p0, why, approx = ic._event_base(ev, {"cash": 5.0, "stock": 0.1, "sub": 0.0, "sub_px": 0.0})
+    # 預告表與參考價對不上（即使只差 0.05 元的現金股利）→ 不用，退回參考價並標近似
+    p0, why, approx = ic._event_base(ev, {"cash": 1.95, "stock": 0.1, "sub": 0.0, "sub_px": 0.0})
     assert p0 == ev["ref"] and approx
+    p0, why, approx = ic._event_base(dict(ev, kind="權"), {"cash": 1.95, "stock": 0.1, "sub": 0.0, "sub_px": 0.0})
+    assert approx                                                  # 純除權核對失敗也標近似
     assert ic._event_base({"kind": "息", "prev_close": 50.0, "ref": 49.0}, None)[:2][0] == 50.0
     assert ic._event_base({"kind": "權", "prev_close": None, "ref": 45.0}, None)[0] == 45.0
     assert ic._event_base({"kind": "?", "prev_close": 100.0, "ref": 99.0}, None) == (None, None, False)
@@ -375,13 +378,14 @@ def test_exdiv_rows_parse():
             {"Date": "1151208", "Code": "00400A", "CashDividend": "0.06"}]
     assert ic._exdiv_rows(rows, D) == {"2345": {"cash": 0.0, "stock": 0.0, "sub": 0.01782156, "sub_px": 1217.0}}
     assert ic._exdiv_rows(None, D) is None
+    assert ic._exdiv_rows([{"Date": "1151204", "Code": "1101", "CashDividend": "abc"}], D) == {}     # 讀不懂的欄位整列不用
 
 
 def test_cash_plus_stock_event_counts_cash_drop_in_points():
     # 只有一檔：前收 100、現金 2、配股 10%，今收 = 除權息參考價（平盤）→ 指數應下跌（現金部分），配股部分不影響
     ref = round(98 / 1.1, 2)
     day = [_day("2330", ref, 0.0)]
-    aux = {"refs": {}, "events": {"2330": {"kind": "權息", "prev_close": 100.0, "ref": ref}}, "changed": set(),
+    aux = {"refs": {}, "events": {"2330": {"kind": "權息", "prev_close": 100.0, "ref": ref, "rv": round(100 - 98 / 1.1, 6)}}, "changed": set(),
            "exdiv": {"2330": {"cash": 2.0, "stock": 0.1, "sub": 0.0, "sub_px": 0.0}}}
     base = 100 / 1.1
     exp = 1000 * (ref / base - 1)
@@ -435,3 +439,20 @@ def test_fail_withholds_sum_and_residual_too():
     assert c["sum_points"] is None and c["resid"] is None and c["resid_pct"] is None
     assert d["summary"]["up_n"] is None and d["summary"]["up_points"] is None
     assert c["problems"] and c["official_points"] == 500
+
+
+def test_stamp_orders_trade_date_before_compute_time():
+    a = ic._stamp({"date": "2026-12-04", "computed_at": 1796342400 + 86400 * 300})   # 很晚才重算的舊交易日
+    b = ic._stamp({"date": "2026-12-07", "computed_at": 1796342400 + 86400 * 3 + 30000})
+    c = ic._stamp({"date": "2026-12-04", "computed_at": 1796342400 + 86400 * 301})
+    assert a < b and a < c
+    import datetime as dt
+    dt.datetime.fromtimestamp(b, dt.timezone.utc)                  # 可轉成時間字串，不溢位
+
+
+def test_changed_stock_missing_everywhere_is_not_unknown_gap():
+    day = [_day("2330", 110, 10)]
+    prof = {"2330": _prof(100)}
+    aux = {"refs": {"2330": 100.0, "1213": 5.0}, "events": {}, "changed": {"1213"}}
+    d = ic.compute(day, _exact_index(day, prof), prof, USED, None, aux)
+    assert d["check"]["missing_unknown"] == 0

@@ -299,6 +299,7 @@ def _exright_rows(d: dict, date: str) -> Optional[Dict[str, dict]]:
         return {} if not d.get("data") else None
     ix = {n: fields.index(n) for n in need}
     i_open = fields.index("開盤競價基準") if "開盤競價基準" in fields else None
+    i_rv = fields.index("權值+息值") if "權值+息值" in fields else None          # 未捨入的權值＋息值（6 位小數）
     out = {}
     for r in d.get("data") or []:
         if _roc_to_iso(r[ix["資料日期"]]) != date:
@@ -308,7 +309,8 @@ def _exright_rows(d: dict, date: str) -> Optional[Dict[str, dict]]:
         if kind not in ("息", "權", "權息"):
             kind = "?"
         out[code] = {"kind": kind, "prev_close": _num(r[ix["除權息前收盤價"]]), "ref": _num(r[ix["除權息參考價"]]),
-                     "open_ref": _num(r[i_open]) if i_open is not None and i_open < len(r) else None}
+                     "open_ref": _num(r[i_open]) if i_open is not None and i_open < len(r) else None,
+                     "rv": _num(r[i_rv]) if i_rv is not None and i_rv < len(r) else None}
     return out
 
 
@@ -323,9 +325,15 @@ def _exdiv_rows(rows, date: str) -> Optional[Dict[str, dict]]:
         code = str(x.get("Code") or "").strip()
         if not code:
             continue
-        z = lambda k: _num(x.get(k)) or 0.0
-        out[code] = {"cash": z("CashDividend"), "stock": z("StockDividendRatio"),
-                     "sub": z("SubscriptionRatio"), "sub_px": z("SubscriptionPricePerShare")}
+        vals = {}
+        for name, k in (("cash", "CashDividend"), ("stock", "StockDividendRatio"), ("sub", "SubscriptionRatio"),
+                        ("sub_px", "SubscriptionPricePerShare")):
+            raw = str(x.get(k) if x.get(k) is not None else "").strip()
+            v = 0.0 if raw == "" else _num(raw)          # 官方空白＝沒有該項；有字但讀不懂 → 整列不用
+            vals[name] = v
+        if any(v is None or v < 0 for v in vals.values()):
+            continue
+        out[code] = vals
     return out
 
 
@@ -338,15 +346,19 @@ def _event_base(ev: dict, ed: Optional[dict] = None) -> Tuple[Optional[float], O
     pc, ref, kind = ev.get("prev_close"), ev.get("ref"), ev.get("kind")
     if kind == "息" and pc and not (ed and (ed["stock"] > 0 or ed["sub"] > 0)):
         return pc, "除息：以除息前收盤價為基準（價格指數除息不調整基值）", False
+    rv = ev.get("rv")
     if kind in ("權", "權息", "息") and pc and ref and ed:
         den = 1 + ed["stock"] + ed["sub"]
         chk = (pc - ed["cash"] + ed["sub_px"] * ed["sub"]) / den
-        if abs(chk - ref) <= max(0.051, ref * 0.001):
+        # 用未捨入的「權值＋息值」（前收 − 理論參考價，6 位小數）精確核對；參考價本身會依升降單位捨入，不夠精確
+        ok = (abs((pc - chk) - rv) <= max(0.0005, pc * 2e-6)) if rv is not None else False
+        if ok:
             base = (pc + ed["sub_px"] * ed["sub"]) / den
             return base, ("除權息：現金股利照算入指數漲跌，配股／現金增資依官方配股率調整基準（已與除權息參考價核對）"
                           if ed["cash"] > 0 else "除權：以除權息參考價為基準（已與配股率、現金增資核對）"), False
     if kind == "權" and ref:
-        return ref, "除權：以除權息參考價為基準（未取得配股明細核對，假設無現金股利）", ed is None
+        return ref, ("除權：以除權息參考價為基準（配股明細與參考價核對不一致，假設無現金股利）" if ed else
+                     "除權：以除權息參考價為基準（未取得配股明細核對，假設無現金股利）"), True
     if kind == "權息" and ref:
         return ref, "除權息：現金股利部分無法與配股分開（除權除息預告表取不到或對不上），點數為近似值", True
     return None, None, False
@@ -640,6 +652,8 @@ def compute(day: List[Dict], idx: Dict, prof: Dict[str, dict], used: Dict, prof_
             p = prof.get(code) or {}
             if p and (p.get("market") not in (None, "TSE") or str(p.get("industry") or "").strip() == "91"):
                 continue
+            if changed is not None and code in changed:
+                continue
             if not p:                                  # 基本資料也沒有：無法判斷是否為成分股、也無股數 → 列為未知缺漏
                 excluded.append({"code": code, "name": code, "reason": "日行情與上市公司基本資料都沒有這檔，無法判斷",
                                  "_mcap": None})
@@ -690,6 +704,9 @@ def compute(day: List[Dict], idx: Dict, prof: Dict[str, dict], used: Dict, prof_
         gaps.append("除權除息計算結果表（TWT49U）暫時取不到：除息股以參考價計算，點數可能偏差")
     if changed is None:
         gaps.append("變更交易方法名單（TWT85U）暫時取不到：全額交割股可能被算入")
+    n_apx = sum(1 for r in rows if any(n.startswith("近似：除") for n in r["notes"]))
+    if n_apx:
+        gaps.append(f"{n_apx} 檔除權股的基準價無法用配股明細精確核對，以除權息參考價近似（見注意清單）")
     if events and exdiv is None and any(e.get("kind") in ("權", "權息") for e in events.values()):
         gaps.append("除權除息預告表（TWT48U）暫時取不到：除權股的配股與現金股利無法核對，以除權息參考價近似")
     if gaps and status == "pass":
@@ -842,11 +859,11 @@ def _refresh() -> Dict:
 
 
 def _stamp(data: dict) -> float:
-    """寫入儲存區的時間戳：先比交易日、同日再比計算時間（交易日 00:00 UTC ＋ 計算時間差 × 1e-5 秒，30 天內不超過 26 秒）。
+    """寫入儲存區的時間戳：先比交易日、同日再比計算時間（交易日 00:00 UTC ＋ 計算時間差 × 1e-6 秒：一年內不超過 32 秒、仍在同一天內）。
     比較在 SQL 內完成，多程序並行也不會讓較舊的交易日蓋掉較新的。"""
     import datetime as _dt
     d0 = _dt.datetime.strptime(data["date"], "%Y-%m-%d").replace(tzinfo=_dt.timezone.utc).timestamp()
-    return d0 + min(max(0.0, float(data["computed_at"]) - d0), 7e6) * 1e-5
+    return d0 + min(max(0.0, float(data["computed_at"]) - d0), 8.6e10) * 1e-6
 
 
 def _bg():

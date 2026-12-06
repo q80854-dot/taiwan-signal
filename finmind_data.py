@@ -1237,7 +1237,7 @@ def _net_income(x: Dict) -> Optional[float]:
     v = _pick(x, "IncomeAfterTaxes", "IncomeAfterTax")
     if v is not None:
         return v
-    if any("Discontinued" in str(k) for k in x):
+    if any("discontinued" in str(k).lower() for k in x):
         return None
     return x.get("IncomeFromContinuingOperations")
 
@@ -1325,9 +1325,12 @@ def sec_indicators(code: str) -> Dict:
         if b_.get("CurrentAssets") is not None and (b_.get("CurrentLiabilities") or 0) > 0:
             v["current_ratio"] = b_["CurrentAssets"] / b_["CurrentLiabilities"] * 100
         # 杜邦（同一合併口徑）：合併淨利÷權益總額 ＝ 淨利率 × 資產週轉 × 權益乘數（期末資產、期末權益）
-        if net is not None and rev and ta and eq and eq > 0:
+        # 三項各自只看自己需要的欄位（某項缺值不連帶讓其他項消失）；前端逐季核對三項都有才顯示拆解
+        if rev and ta and ta > 0:
             v["asset_turn"] = rev / ta
+        if ta and ta > 0 and eq and eq > 0:
             v["em"] = ta / eq
+        if net is not None and eq and eq > 0:
             v["roe_cons"] = net / eq * 100
         if eq is not None and ta:
             v["equity_ratio"] = eq / ta * 100

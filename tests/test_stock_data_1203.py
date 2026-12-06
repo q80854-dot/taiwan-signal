@@ -57,8 +57,9 @@ def test_company_tab_insiders_and_market_cap():
 
 
 def test_fin_tab_financing_cashflow_no_zero_fill():
-    assert "籌資現金流（四季）<b>${v5Yi(t4s('fin'))}" in HTML
-    assert "r.every(x=>x[k]!=null)" in HTML
+    # 2026-12-06：四季加總改用 v5T4——依季別連續往前取 4 季，任一季缺值（或不連續）就回傳 null（顯示 —），不補 0
+    assert "籌資現金流（四季）<b>${v5Yi(t4('fin'))}" in HTML
+    assert "for(let j=0;j<4;j++){const x=by[k],v=x?v5Num(f(x)):null;if(v==null)return null;s+=v;k=v5PrevQ(k);}" in HTML
 
 
 def test_timeline_has_meeting_announcements():

@@ -146,3 +146,41 @@ def test_frontend_auto_retry_and_labels():
 def test_health_reports_data_completeness():
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "health.py"), encoding="utf-8").read()
     assert "個股研究資料完整度" in src and "official_pack.stats(3600)" in src
+
+
+def test_cached_meta_marks_stale_with_the_data_it_returns(monkeypatch):
+    """Codex 第 4 輪：過期標示必須和這次回傳的資料一起決定（不讀另一份全域狀態）。"""
+    import official_pack as op
+    monkeypatch.setattr(op, "_cache", {})
+    d, m = op._cached_meta("k", 100, lambda: {"a": 1})
+    assert d == {"a": 1} and m == {"stale": False}
+    op._cache["k"]["at"] -= 1000                      # 過期 → 重抓失敗 → 沿用舊資料並標過期（附原取得時間）
+    at = int(op._cache["k"]["at"])
+    d2, m2 = op._cached_meta("k", 100, lambda: (_ for _ in ()).throw(RuntimeError("down")))
+    assert d2 == {"a": 1} and m2 == {"stale": True, "fetched_at": at}
+    d3, m3 = op._cached_meta("k", 100, lambda: {"a": 2})   # 恢復 → 新資料、不過期
+    assert d3 == {"a": 2} and m3 == {"stale": False}
+    assert op._cached_meta("none", 100, lambda: None) == ({}, {"stale": False})
+
+
+def test_chips_tse_data_not_marked_by_tpex_cache(monkeypatch):
+    """上市 T86 資料不可帶上櫃快取的過期標示。"""
+    import official_pack as op
+    from state_store import store
+    rows = [{"trade_date": f"2026-12-0{i}", "foreign_net": 1, "trust_net": 1, "total_net": 3} for i in range(1, 6)]
+    monkeypatch.setattr(store, "get_inst_since", lambda since, code: rows)
+    monkeypatch.setattr(op, "_cache", {"tpex_inst": {"at": 0, "data": {"2330": {"date": "2026-12-05"}}}})
+    monkeypatch.setattr(op, "_tpex_inst_map", lambda: (_ for _ in ()).throw(RuntimeError("down")))
+    out = op.chips("2330", "TSE")
+    assert out["stale"] is False and out["n_days"] == 5
+    x = op.chips("6488", "OTC")
+    assert x is None                                  # 櫃買舊資料沒有這檔 → 不產生
+
+
+def test_chips_tpex_stale_marker(monkeypatch):
+    import official_pack as op
+    day = {"date": "2026-12-04", "foreign": 1, "trust": 1, "dealer": 1, "total": 3}
+    monkeypatch.setattr(op, "_cache", {"tpex_inst": {"at": 1000, "data": {"6488": day}}})
+    monkeypatch.setattr(op, "_tpex_inst_map", lambda: (_ for _ in ()).throw(RuntimeError("down")))
+    out = op.chips("6488", "OTC")
+    assert out["stale"] is True and out["fetched_at"] == 1000 and out["days"] == [day]

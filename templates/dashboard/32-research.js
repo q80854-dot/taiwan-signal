@@ -841,7 +841,7 @@ function fmStockHtml(p){
   h+=(v&&v.ok&&(v.per||v.pbr))?fmKv([fmPos(v.per,'本益比 PER'),fmPos(v.pbr,'股價淨值比 PBR'),v.yield!=null?['殖利率',v.yield+'%']:null,['資料日期',fmE(v.date)]])+fmOff(v):fmMiss('估值');}
   const r=p.revenue;
   if(!_na('revenue')){h+=fmSec('月營收（億元）');
-  h+=(r&&r.ok)?fmTbl(['月份','營收','年增','月增'],r.months.slice().reverse().map(x=>[fmE(x.ym),fmYi(x.revenue),fmSP(x.yoy,1),fmSP(x.mom,1)]))+`<div style="font-size:11px;color:var(--t3);margin:6px 0 0">今年累計年增 ${fmS(r.ytd_yoy,1)}%　近 3 個月平均年增 ${fmS(r.yoy_3m_avg,1)}%</div>`:fmMiss('月營收');}
+  h+=(r&&r.ok)?fmTbl(['月份','營收','年增','月增'],r.months.slice().reverse().map(x=>[fmE(x.ym),fmYi(x.revenue),fmSP(x.yoy,1),fmSP(x.mom,1)]))+`<div style="font-size:11px;color:var(--t3);margin:6px 0 0">今年累計年增 ${fmSP(r.ytd_yoy,1)}　近 3 個月平均年增 ${fmSP(r.yoy_3m_avg,1)}</div>`:fmMiss('月營收');}
   const q=p.income;
   if(!_na('income')){h+=fmSec('每季獲利（億元）');
   h+=(q&&q.ok)?fmTbl(['季末',(q.revenue_label||'營收'),'毛利率','營益率','淨利率','EPS',(q.revenue_label||'營收')+'年增','EPS 年增'],q.quarters.slice().reverse().map(x=>[fmE(x.date.slice(0,7)),fmYi(x.revenue),x.gm==null?'—':x.gm+'%',x.om==null?'—':x.om+'%',x.nm==null?'—':x.nm+'%',x.eps==null?'—':fmN(x.eps,2),fmSP(x.rev_yoy,1),fmSP(x.eps_yoy,1)]))+(q.eps_ttm!=null?`<div style="font-size:11px;color:var(--t3);margin:6px 0 0">近四季 EPS 合計 ${fmN(q.eps_ttm,2)}（四個單季直接相加；期間若有增資或配股，會與官方用全年加權股數算的累計 EPS 有些微差異）</div>`:'')+(q.revenue_label?`<div style="font-size:11px;color:var(--t3);margin:4px 0 0">銀行業沒有一般「營收」，這裡用淨收益（利息淨收益＋利息以外淨收益）；毛利率、營益率不適用銀行業，以「—」表示。</div>`:''):fmMiss('財報');}

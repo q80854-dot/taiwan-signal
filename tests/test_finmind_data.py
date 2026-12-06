@@ -343,3 +343,13 @@ def test_net_income_does_not_mix_continuing_ops_when_discontinued_exists():
     assert fd._net_income({"IncomeFromContinuingOperations": 12.0}) == 12.0
     assert fd._net_income({"IncomeFromContinuingOperations": 12.0, "IncomeFromDiscontinuedOperations": -2.0}) is None
     assert fd._net_income({}) is None
+    assert fd._net_income({"IncomeFromContinuingOperations": 12.0, "incomefromdiscontinuedoperations": -2.0}) is None
+
+
+def test_dupont_parts_are_independent():
+    """杜邦三項各自只看自己的欄位：淨利缺時資產週轉、權益乘數仍保留。"""
+    import finmind_data as fd
+    src = open(fd.__file__, encoding="utf-8").read()
+    assert 'if rev and ta and ta > 0:\n            v["asset_turn"] = rev / ta' in src
+    assert 'if ta and ta > 0 and eq and eq > 0:\n            v["em"] = ta / eq' in src
+    assert 'if net is not None and eq and eq > 0:\n            v["roe_cons"] = net / eq * 100' in src
