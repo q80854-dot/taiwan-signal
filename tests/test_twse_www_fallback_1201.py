@@ -164,7 +164,7 @@ def test_finmind_failure_is_error_not_zero(monkeypatch):
 def test_fetch_institutional_flow_records_source(monkeypatch):
     _inst_env(monkeypatch, "timeout")
     monkeypatch.setattr(df, "_cache_get", lambda *a, **k: None)
-    monkeypatch.setattr(df, "_cache_set", lambda k, v: v)
+    monkeypatch.setattr(df, "_cache_set", lambda k, v, *extra: v)       # 12/06：_cache_set 可帶附帶資訊
     df._inst_fail_until.clear()
     monkeypatch.setattr(df, "_inst_try", lambda ds: ({}, "error"))       # 今天、前幾天 T86 都連不上
     out = df.fetch_institutional_flow("20261130")

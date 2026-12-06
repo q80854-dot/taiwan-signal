@@ -77,6 +77,12 @@
 
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
+| 2026-12-06 | FETCH5-1206-01 | 全市場日行情：已存官方定案行情日期較新時沿用（保留原日期）；同日缺列／缺收盤價用已存同日官方列補回，不讓較舊／殘缺行情覆蓋。不改門檻與權重，config_hash 不變。 | 不需核准（12/05 稽核 P2，站主 12/06『通通趕快去處理』）（DECISION_LOG） | revert 該 commit |
+| 2026-12-06 | FETCH5-1206-02 | 風控現價：交易日 09:00 後 MIS 非當日價也問富果（只收當日）；週末與休市日一律不打富果。 | 不需核准（12/05 稽核 P2，站主 12/06『通通趕快去處理』）（DECISION_LOG） | revert 該 commit |
+| 2026-12-06 | FETCH5-1206-03 | T86 兩來源都失敗時網頁用資料庫同日資料，較早一天也只給網頁並標 stale；掃描維持原行為（獨立複審 M1）。不改門檻與權重，config_hash 不變。 | 不需核准（12/05 稽核 P2，站主 12/06『通通趕快去處理』）（DECISION_LOG） | revert 該 commit |
+| 2026-12-06 | FETCH5-1206-05 | MIS 空 msgArray 不算成功，不歸零失敗計數與斷路器。 | 不需核准（12/05 稽核 P2，站主 12/06『通通趕快去處理』）（DECISION_LOG） | revert 該 commit |
+| 2026-12-06 | FETCH5-1206-09 | 每日系統日報前檢查明年休市日曆，11 月起未載入則每週最多通知站主一次。 | 不需核准（12/05 稽核 P2，站主 12/06『通通趕快去處理』）（DECISION_LOG） | revert 該 commit |
+| 2026-12-06 | FETCH5-1206-11 | 颱風休市歷史未載入時不覆寫歷史清單（F-03 後續）。不改門檻與權重，config_hash 不變。 | 不需核准（DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | OWNER-1206-F03 | 凍結檔變更（risk_manager.py；scanner.py 只改結案處：產生一次結案時間，同時交給 update_signal_result 與 record_signal_loss）：每日虧損熔斷改取 max(meta 紀錄, signals 表台北午夜起已結案虧損)，兩者都讀不到即停發新訊號並通知站主一次；熔斷延續到下一個交易日盤前場次（週末、休市日順延）。門檻數值、權重、config_hash 不變；無資料表結構變更（meta 值多一個 history 欄位）。 | 站主 2026-12-06 10:45『第三項全部同意』（Claude 盤點報告第三類）（DECISION_LOG） | revert 該 commit（meta 多出的 history 欄位舊版會忽略） |
 | 2026-12-06 | OWNER-1206-W08B | 凍結檔變更：大盤漲跌幅或 VIX 缺失時不產生新多單（`macro_data`）；既有部位缺 `risk_twd` 時資金／風險檢查拒算、本次不發新訊號並通知站主。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | OWNER-1206-W09A | 凍結檔變更：結算略過明確標為未定案的最後一根 K 棒。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |

@@ -70,6 +70,7 @@ def env(monkeypatch):
     st = _Store()
     monkeypatch.setattr(state_store, "store", st)
     df._reset_typhoon_state()
+    df._typhoon_past.pop("removed", None)      # 「確認有成交」的日子換日不清（12/06 fetch5），測試之間要另外清
     df._dgpa_state.update({"last": 0.0, "date": None, "half_noted": None})
     monkeypatch.setattr(df, "_is_national_holiday", lambda now: False)
     monkeypatch.setattr(df, "_remember_typhoon_closure", lambda d: None)
@@ -77,6 +78,7 @@ def env(monkeypatch):
     monkeypatch.setattr(df, "_closure_notify", lambda t: sent.append(t))
     yield st, sent
     df._reset_typhoon_state()
+    df._typhoon_past.pop("removed", None)
 
 
 def test_morning_dgpa_marks_closed_then_mis_overrides(env, monkeypatch):
@@ -156,6 +158,7 @@ def test_provisional_dgpa_not_loaded_into_past_dates(monkeypatch):
     st = _Store()
     st.meta["typhoon_closure"] = {"date": "2026-09-01", "reason": "typhoon", "source": "dgpa"}
     monkeypatch.setattr(state_store, "store", st)
+    df._typhoon_past.pop("removed", None)
     df._typhoon_past.update({"loaded": False, "dates": set()})
     df._load_typhoon_past()
     assert "2026-09-01" not in df._typhoon_past["dates"]
