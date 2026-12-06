@@ -31,8 +31,9 @@ def test_inst_rank_dealer_and_total_lists_cached(monkeypatch):
     import data_fetcher, stock_universe
     _reset_ui5_caches()
     calls = {"n": 0}
-    data = {"2330": {"name": "台積電", "foreign_net": 100, "trust_net": 5, "total_net": 120},
-            "2317": {"name": "鴻海", "foreign_net": -50, "trust_net": -5, "total_net": -80},
+    data = {"2330": {"name": "台積電", "foreign_net": 100, "trust_net": 5, "total_net": 120, "dealer_net": 15},
+            "2317": {"name": "鴻海", "foreign_net": -50, "trust_net": -5, "total_net": -80, "dealer_net": -25},
+            "2454": {"name": "聯發科", "foreign_net": 2, "trust_net": 2, "total_net": 3},       # 沒有自營商欄位（資料庫備援）
             "1101": {"name": "台泥", "foreign_net": 0, "trust_net": 0, "total_net": 0, "dealer_net": 0},
             "0050": {"name": "元大台灣50", "foreign_net": 9, "trust_net": 9, "total_net": 99}}
 
@@ -47,6 +48,7 @@ def test_inst_rank_dealer_and_total_lists_cached(monkeypatch):
         {"code": "2330", "name": "台積電", "close": 1000, "change_pct": 1.0, "quote_date": "2026-12-04"},
         {"code": "2317", "name": "鴻海", "close": 200, "change_pct": -1.0, "quote_date": "2026-12-04"},
         {"code": "1101", "name": "台泥", "close": 30, "change_pct": 0.0, "quote_date": "2026-12-04"},
+        {"code": "2454", "name": "聯發科", "close": 1300, "change_pct": 0.2, "quote_date": "2026-12-04"},
         {"code": "0050", "name": "元大台灣50", "close": 60, "change_pct": 0.1, "is_etf": True}])
     n_compute = {"n": 0}
     real = A._inst_rank_compute
@@ -63,8 +65,11 @@ def test_inst_rank_dealer_and_total_lists_cached(monkeypatch):
         d = A.api_market_inst_rank().get_json()
     assert [r["code"] for r in d["dealer_buy"]] == ["2330"]                                 # 買超榜只列淨買（>0）
     assert [r["code"] for r in d["dealer_sell"]] == ["2317"]                                # 賣超榜只列淨賣（<0）
-    assert d["dealer_buy"][0]["dealer"] == 15 and d["dealer_sell"][0]["dealer"] == -25    # 舊格式：合計−外資−投信
-    assert [r["code"] for r in d["total_buy"]] == ["2330"] and [r["code"] for r in d["total_sell"]] == ["2317"]
+    assert d["dealer_buy"][0]["dealer"] == 15 and d["dealer_sell"][0]["dealer"] == -25
+    # 沒有自營商欄位的那一檔：不用「合計−外資−投信」推算（四捨五入後可能差 1 張），不列入自營商排行
+    assert all(r["code"] != "2454" for k in ("dealer_buy", "dealer_sell") for r in d[k])
+    assert [r["dealer"] for r in d["total_buy"] if r["code"] == "2454"] == [None] and d["dealer_missing"] is False
+    assert [r["code"] for r in d["total_buy"]] == ["2330", "2454"] and [r["code"] for r in d["total_sell"]] == ["2317"]
     assert all(r["code"] not in ("0050", "1101") for k in ("foreign_buy", "foreign_sell", "total_buy", "total_sell") for r in d[k])
     assert "T86" in d["source"] and d["date"] == "20261204"
     assert "_meta_ok" not in d
@@ -144,7 +149,8 @@ def test_radar_kind_validation_cache_and_failures(monkeypatch):
     _reset_ui5_caches()
     rev = {"2330": {"name": "台積電", "sector_name": "半導體業", "period": "2026-11", "yoy_pct": 30.0, "cum_yoy_pct": 25.0,
                     "mom_pct": 2.0, "revenue": 3000000, "revenue_ly": 2300000}}
-    val = {"9999": {"pe": 10.0, "source": "twse_web", "date": "2026-12-04"}}
+    val = {"9999": {"pe": 10.0, "source": "twse_web", "date": "2026-12-04"},
+           "9998": {"pe": 12.0, "source": "tpex_openapi", "date": "2026-12-04"}}
     n = {"sig": 0}
 
     def sigs(**k):
@@ -475,3 +481,48 @@ def test_inst_rank_unknown_source_not_labelled_t86(monkeypatch):
     monkeypatch.setattr(data_fetcher, "inst_status", lambda: {"date": "20261204", "source": "twse_t86"})
     out = A._inst_rank_compute(flow, {})
     assert out["source_kind"] is None and out["date"] is None and out["_meta_ok"] is False
+
+
+# ── UI5 合併審查（12/06 Codex＋Claude 複審）──
+def test_radar_one_market_valuation_missing_marked_and_not_cached(monkeypatch):
+    import fundamentals as fd
+    _reset_ui5_caches()
+    rev = {"1101": {"name": "x", "sector_name": "水泥", "period": "11411", "yoy_pct": 30, "cum_yoy_pct": 20,
+                    "mom_pct": 2, "revenue": 500000, "revenue_ly": 300000}}
+    only_otc = {"6488": {"pe": 10.0, "yield_pct": 3.0, "source": "tpex_openapi", "date": "2026-12-04"}}   # 證交所整批抓不到
+    monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: rev)
+    monkeypatch.setattr(fd, "fetch_valuation_map", lambda: only_otc)
+    from state_store import store as _st
+    monkeypatch.setattr(_st, "get_recent_signals", lambda limit=60, days_back=7: [])
+    c = A.app.test_client()
+    r = c.get("/api/fundamentals_radar?kind=all")
+    j = r.get_json()
+    assert r.status_code == 200 and j["valuation_missing"] is True and j["valuation_missing_markets"] == ["TSE"]
+    assert "all" not in A._RADAR_CACHE                                         # 伺服器端不快取
+    r2 = c.get("/api/fundamentals_radar?kind=all")
+    assert r2.headers.get("X-Cache") != "HIT"                                  # 保護層共用快取也不留
+    r = c.get("/api/fundamentals_radar?kind=bogus")
+    assert r.status_code == 400 and r.get_json()["valid_kinds"] == ["accel", "all", "growth", "value"]
+
+
+def test_inst_rank_cache_keyed_by_meta_and_unknown_date_hides_source(monkeypatch):
+    import data_fetcher, stock_universe
+    _reset_ui5_caches()
+    data = {"2330": {"name": "台積電", "foreign_net": 1, "trust_net": 1, "total_net": 3}}
+    meta = {"v": {"date": None, "stale": False, "source": "twse_t86"}}
+    monkeypatch.setattr(data_fetcher, "fetch_institutional_flow_info", lambda: (data, dict(meta["v"])))
+    monkeypatch.setattr(stock_universe, "build_live_universe", lambda: [
+        {"code": "2330", "name": "台積電", "close": 1000, "change_pct": 1.0, "quote_date": "2026-12-04"}])
+
+    def get():
+        with A.app.test_request_context("/api/market/inst-rank"):
+            return A.api_market_inst_rank().get_json()
+    d = get()
+    assert d["date"] is None and d["source"].startswith("—") and d["source_kind"] is None   # 日期不明：來源也不寫證交所
+    assert A._INST_RANK_CACHE["v"] is None
+    meta["v"] = {"date": "20261204", "stale": False, "source": "twse_t86"}
+    assert get()["source_kind"] == "twse_t86"
+    meta["v"] = {"date": "20261203", "stale": True, "source": "db"}               # 同一份資料物件、標示不同：不得命中舊快取
+    d = get()
+    assert d["source_kind"] == "db" and d["stale"] is True and d["date"] == "20261203"
+    assert d["dealer_missing"] is True and d["dealer_buy"] == [] and d["dealer_sell"] == []    # 資料庫備援沒有自營商欄位

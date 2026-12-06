@@ -153,6 +153,14 @@ def _cache_key() -> tuple:
     return (role, request.path, tuple((k, tuple(request.args.getlist(k))) for k in sorted(request.args.keys())))
 
 
+def skip_shared_cache():
+    """這一次的回應不寫進共用快取（例如資料不完整的結果，下一個請求應重抓）。"""
+    try:
+        g._pc_key = None
+    except Exception:
+        pass
+
+
 def after_auth_guard():
     """登入檢查之後執行：先看快取；沒有就搶重運算名額。"""
     if request.method != "GET":
