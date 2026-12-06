@@ -326,6 +326,8 @@ def _check_prod_config():
         import members as _m
         if _m.login_misconfigured_in_prod():
             fails.append("Google 登入設定遺失（受保護的 API 已全部擋下）")
+        if not _m.owner_emails():   # 2026-12-06 NEW-10：站主名單只讀環境變數
+            fails.append("沒有設定 OWNER_EMAILS（目前沒有任何帳號具站主權限）")
         elif _os.environ.get("REQUIRE_LOGIN", "1").strip() == "0":
             warns.append("REQUIRE_LOGIN=0：登入牆已關閉" + ("，且 OWNER_FAIL_OPEN=1＝所有訪客都是站主"
                                                        if _os.environ.get("OWNER_FAIL_OPEN", "0").strip() == "1" else ""))

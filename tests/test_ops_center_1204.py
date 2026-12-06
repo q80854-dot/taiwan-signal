@@ -38,7 +38,7 @@ def _fresh_cache():
 
 @pytest.fixture()
 def owner(monkeypatch):
-    return _client(monkeypatch, "q80855@gmail.com")
+    return _client(monkeypatch, "owner-default@example.test")
 
 
 @pytest.fixture()
