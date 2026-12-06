@@ -165,7 +165,8 @@ def send_document(chat_id: str, data: bytes, filename: str, caption: str = "") -
         return False
 
 
-def send_message(chat_id: str, text: str, parse_mode: str = "HTML", _max_retries: int = 3) -> bool:
+def send_message(chat_id: str, text: str, parse_mode: str = "HTML", _max_retries: int = 3,
+                 deadline_ts: Optional[float] = None, outcome: Optional[dict] = None) -> bool:
     # ★ 修正：2026-09-03——原本非 200 的回應完全沒有記錄任何內容，只回傳
     # False，導致「訊號有沒有真的送到 Telegram」這件事在 log 裡完全看不到、
     # 只能用猜的。現在失敗時會把 Telegram API 實際回傳的狀態碼跟錯誤內容
@@ -204,7 +205,14 @@ def send_message(chat_id: str, text: str, parse_mode: str = "HTML", _max_retries
         _claim_key = _k
     except Exception as _e:
         logger.warning(f"send_message 去重檢查失敗（照常發送）: {_e}")
-    ok = _send_with_retry(chat_id, text, parse_mode, _max_retries)
+    # ★ 2026-12-06 W10b 三審 #1：呼叫端給了期限（站主報告的推播期限）時，去重查詢之後、每次實際 HTTP 嘗試前、
+    # 每次退避醒來後都查；已過期就不送、回 False。正式訊號等其他呼叫不帶 deadline_ts，行為完全不變。
+    # 第 4 輪複審 #3：outcome（dict，可選）回填 http_attempts（實際 HTTP 次數）與 deadline_cut（因期限停下），
+    # 讓呼叫端分辨「期限截斷」與一般失敗。
+    if deadline_ts is not None:
+        ok = _send_with_retry(chat_id, text, parse_mode, _max_retries, deadline_ts=deadline_ts, outcome=outcome)
+    else:
+        ok = _send_with_retry(chat_id, text, parse_mode, _max_retries)
     if not ok and _claim_key:
         try:
             from state_store import store as _st
@@ -214,11 +222,29 @@ def send_message(chat_id: str, text: str, parse_mode: str = "HTML", _max_retries
     return ok
 
 
-def _send_with_retry(chat_id: str, text: str, parse_mode: str, _max_retries: int) -> bool:
+def _past(deadline_ts: Optional[float], wait: float = 0.0) -> bool:
+    return deadline_ts is not None and time.time() + wait >= deadline_ts
+
+
+def _send_with_retry(chat_id: str, text: str, parse_mode: str, _max_retries: int,
+                     deadline_ts: Optional[float] = None, outcome: Optional[dict] = None) -> bool:
+    out = outcome if outcome is not None else {}
+    out.setdefault("http_attempts", 0)
+    out["deadline_cut"] = False
+
+    def _cut(wait: float = 0.0) -> bool:          # 這次停下是因為期限（還有重試次數，但等待會跨過期限）
+        hit = _past(deadline_ts, wait)
+        if hit:
+            out["deadline_cut"] = True
+        return hit
     attempt = 0
     while True:
         attempt += 1
+        if _cut():                                 # 每次實際 HTTP 嘗試前（含退避醒來後）查期限
+            logger.warning(f"send_message：已過呼叫端給的期限，不再送出（第{attempt}次嘗試前）chat_id={chat_id}")
+            return False
         try:
+            out["http_attempts"] += 1
             r = requests.post(
                 f"{BASE_URL}/sendMessage",
                 json={
@@ -238,12 +264,12 @@ def _send_with_retry(chat_id: str, text: str, parse_mode: str, _max_retries: int
                     retry_after = 3
                 retry_after = min(retry_after, 30)  # 避免單一訊號卡住整個掃描流程太久
                 logger.warning(f"send_message 429限流：chat_id={chat_id} 等待 {retry_after}s 後重試（第{attempt}次）")
-                if attempt <= _max_retries:
+                if attempt <= _max_retries and not _cut(retry_after):
                     time.sleep(retry_after)
                     continue
-                logger.error(f"send_message 失敗：chat_id={chat_id} 429限流重試{_max_retries}次仍失敗")
+                logger.error(f"send_message 失敗：chat_id={chat_id} 429限流重試{_max_retries}次仍失敗（或等待會超過期限）")
                 return False
-            if r.status_code >= 500 and attempt <= _max_retries:
+            if r.status_code >= 500 and attempt <= _max_retries and not _cut(2 ** (attempt - 1)):
                 backoff = 2 ** (attempt - 1)
                 logger.warning(f"send_message {r.status_code}（伺服器端暫時性錯誤），{backoff}s 後重試（第{attempt}次）：chat_id={chat_id}")
                 time.sleep(backoff)
@@ -251,7 +277,7 @@ def _send_with_retry(chat_id: str, text: str, parse_mode: str, _max_retries: int
             logger.error(f"send_message 失敗：chat_id={chat_id} status={r.status_code} body={r.text[:500]}")
             return False
         except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
-            if attempt <= _max_retries:
+            if attempt <= _max_retries and not _cut(2 ** (attempt - 1)):
                 backoff = 2 ** (attempt - 1)
                 logger.warning(f"send_message 網路暫時性錯誤，{backoff}s 後重試（第{attempt}次）：chat_id={chat_id} {e}")
                 time.sleep(backoff)
