@@ -139,6 +139,8 @@ def test_keep_newer_market_uses_fresh_when_newer_or_prior_intraday():
 def test_download_raw_universe_one_side_empty_still_protected(monkeypatch):
     prior = {"stocks": _rows("TSE", "2026-10-16", 10) + _rows("OTC", "2026-10-16", 10),
              "sector_map": {}, "fetched_at": time.time() - 86400 * 30, "phase_marked": True}
+    monkeypatch.setattr(su, "_read_raw_from_disk", lambda: None)      # 只比對本測試放的前次清單（不受別的測試留在硬碟／資料庫的影響）
+    monkeypatch.setattr(su, "_load_raw_from_db", lambda: None)
     monkeypatch.setattr(su, "_raw_mem_cache", prior, raising=False)
     monkeypatch.setattr(su, "_raw_mem_cache_at", time.time(), raising=False)
     monkeypatch.setattr(su, "_fetch_twse_list", lambda: _rows("TSE", "2026-10-15", 10))
@@ -155,6 +157,8 @@ def test_download_raw_universe_one_side_empty_still_protected(monkeypatch):
 def test_download_raw_universe_keeps_newer_stored_market(monkeypatch):
     prior = {"stocks": _rows("TSE", "2026-10-16", 10) + _rows("OTC", "2026-10-16", 10),
              "sector_map": {}, "fetched_at": time.time() - 86400 * 30, "phase_marked": True}
+    monkeypatch.setattr(su, "_read_raw_from_disk", lambda: None)      # 只比對本測試放的前次清單（不受別的測試留在硬碟／資料庫的影響）
+    monkeypatch.setattr(su, "_load_raw_from_db", lambda: None)
     monkeypatch.setattr(su, "_raw_mem_cache", prior, raising=False)
     monkeypatch.setattr(su, "_raw_mem_cache_at", time.time(), raising=False)
     monkeypatch.setattr(su, "_fetch_twse_list", lambda: _rows("TSE", "2026-10-15", 10))   # 上市 API 落後一天
