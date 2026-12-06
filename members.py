@@ -668,12 +668,24 @@ _OWNER_ONLY_GET = ("/api/health", "/api/settings", "/api/audit", "/api/diagnosti
                    # 2026-12-03 上線前隱私／資安稽核：資料來源額度與錯誤狀態屬系統內部資訊，只給站主
                    # （/api/finmind/status 原本只掛 admin_required，ADMIN_AUTH_REQUIRED=0 時等於沒保護）
                    "/api/finmind/status", "/api/source_health")
-DEFAULT_OWNER = "q80854@gmail.com,q80855@gmail.com"   # 2026-10-08：加入帳號擁有者 q80854；Render 若設了 OWNER_EMAILS 以其為準
+# 2026-12-06 NEW-10（站主核准）：原始碼不再寫死站主 email，站主名單只讀環境變數 OWNER_EMAILS（逗號分隔）。
+# 沒設定時沒有任何人是站主（fail-closed），並由正式環境自檢（health._check_prod_config）標為失敗、記錯誤日誌。
+DEFAULT_OWNER = ""
+_OWNER_ENV_LOGGED = False
 
 
 def owner_emails() -> set:
-    raw = os.environ.get("OWNER_EMAILS", "").strip() or DEFAULT_OWNER
-    return {e.strip().lower() for e in raw.split(",") if e.strip()}
+    global _OWNER_ENV_LOGGED
+    raw = os.environ.get("OWNER_EMAILS", "").strip()
+    out = {e.strip().lower() for e in raw.split(",") if e.strip()}
+    if not _OWNER_ENV_LOGGED:
+        _OWNER_ENV_LOGGED = True
+        import logging as _lg
+        if out:
+            _lg.getLogger(__name__).info("OWNER_EMAILS 已設定：%d 個站主帳號", len(out))   # 只記數量，不記 email
+        else:
+            _lg.getLogger(__name__).error("OWNER_EMAILS 未設定：目前沒有任何帳號具站主權限")
+    return out
 
 
 def is_owner(m) -> bool:

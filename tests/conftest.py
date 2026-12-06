@@ -8,6 +8,8 @@ os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "test.db")
 # instance/twstock.db，事件越積越多，造成只在本機失敗的測試（例如會員通知超過 60 筆被擠掉）。這裡一併指到暫存檔。
 import config as _cfg  # noqa: E402
 _cfg.SYSTEM["db_path"] = os.environ["DB_PATH"]
+# 2026-12-06 NEW-10：站主名單只讀 OWNER_EMAILS（原始碼不再寫死）。測試預設一個假的站主帳號；個別測試可再 monkeypatch 覆寫。
+os.environ["OWNER_EMAILS"] = "owner-default@example.test"
 
 
 import pytest
