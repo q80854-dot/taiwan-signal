@@ -2409,6 +2409,11 @@ def api_market_inst_rank():
             return jsonify(c["v"])
         try:
             resp = _inst_rank_compute(flow)
+            if not resp.get("_meta_ok"):              # 拿到的這一份剛好被換掉：改用現在快取裡那一份（數字、日期、來源同一份）
+                from data_fetcher import fetch_institutional_flow as _fif
+                flow2 = _fif() or {}
+                if flow2 and flow2 is not flow:
+                    flow, resp = flow2, _inst_rank_compute(flow2)
         except Exception as e:
             logger.warning(f"api_market_inst_rank: {e}")
             return jsonify({"error": "法人排行暫時無法取得", "load_failed": True}), 503
@@ -2533,7 +2538,8 @@ def api_market_inst_flow_sectors():
                 return jsonify({"days": days, "dates": [], "latest_date": None, "unit": "張", "sectors": [],
                                 "note": "尚未累積足夠的三大法人（T86）資料，或資料暫時讀不到"})
             min_date = min(dates)
-            rows = store.get_inst_since(min_date)
+            ds = set(dates)
+            rows = [r for r in store.get_inst_since(min_date) if r.get("trade_date") in ds]   # 只算列出的這幾天（查詢之間新入庫的一天不混進來）
             if not rows:        # 有日期卻讀不到明細＝讀取失敗，不回空榜
                 return jsonify({"error": "法人板塊資料暫時讀不到", "load_failed": True}), 503
             srcs = {}

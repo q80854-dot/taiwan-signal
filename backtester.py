@@ -951,12 +951,13 @@ def run_full_backtest_tw(tickers=None, min_score=65.0, progress_cb=None, use_mac
         agg[d]["avg_pnl_twd"]=round(agg[d]["total_pnl_twd"]/max(agg[d]["n_trades"],1),0)
     n_trades_total=sum(r.get("n_trades",0) for r in results)
     n_wins_total=sum(r.get("n_wins",0) for r in results)
-    overall_win_rate=round(n_wins_total/max(n_wins_total+sum(r.get("n_losses",0) for r in results),1)*100,1)
+    n_decided_total=n_wins_total+sum(r.get("n_losses",0) for r in results)   # 12/06 UI5：有勝負的筆數（期末強平不計），0 時畫面顯示「—」
+    overall_win_rate=round(n_wins_total/max(n_decided_total,1)*100,1)
     avg_sharpe=round(sum(r.get("sharpe",0) for r in results)/max(len(results),1),2)
     avg_return_pct=round(sum(r.get("return_pct",0) for r in results)/max(len(results),1),2)
     return {"total":len(results),"completed_at":datetime.now(timezone.utc).isoformat(),
             "use_macro_overlay":use_macro_overlay,"use_fundamentals_filter":use_fundamentals_filter,
-            "overall_win_rate":overall_win_rate,"n_trades_total":n_trades_total,
+            "overall_win_rate":overall_win_rate,"n_trades_total":n_trades_total,"n_decided_total":n_decided_total,
             "avg_sharpe":avg_sharpe,"avg_return_pct":avg_return_pct,
             "n_sharpe_undefined":sum(1 for r in results if "sharpe" in (r.get("undefined_metrics") or [])),   # 12/06 UI5：平均夏普內以 0 計入的檔數（計算不變，畫面註明）
             "by_direction_aggregate":agg,
