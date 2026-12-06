@@ -1,104 +1,142 @@
 /* ===== 2026-12-06 站主：權值股監控（個股對加權指數的貢獻點數）＋逐筆完整性驗證，全部官方資料 =====
-   資料：/api/market/index-contrib（index_contrib.py；證交所 STOCK_DAY_ALL、MI_INDEX、上市公司基本資料）。
+   資料：/api/market/index-contrib（index_contrib.py；證交所 STOCK_DAY_ALL、MI_INDEX、TWT84U、TWT49U、TWT85U、上市公司基本資料，
+   依證交所《發行量加權股價指數編製要點》判定成分股與基準價）。
    點數是依官方資料計算的估算值（證交所未公布逐檔貢獻），所以卡片一定同時顯示「個股加總 vs 官方指數漲跌點數」的對帳結果；
-   對帳失敗時不顯示點數，只顯示權重與漲跌幅。 */
-var _ic={d:null,tab:'w',q:'',n:50,err:null,t:0,busy:0};
+   對帳未通過時後端不給點數（null），這裡只顯示權重與漲跌幅，也不提供依點數排序的分頁。 */
+var _ic={d:null,tab:'w',q:'',n:50,err:null,t:0,busy:0,again:0,retry:0,open:false,at:null};
 const icS=(v,d=2)=>{if(v==null||v==='')return '—';const n=Number(v);if(!isFinite(n))return '—';return (n>0?'+':n<0?'−':'')+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});};
-const icMD=s=>s?String(s).slice(5).replace('-','/'):'—';
+const icN=v=>(v==null||v==='')?null:(isFinite(+v)?+v:null);
+const icMD=s=>v4oE(s&&/^\d{4}-\d{2}-\d{2}$/.test(String(s))?String(s).slice(5).replace('-','/'):'—');
+const icHM=t=>{const n=Number(t);if(!isFinite(n)||n<=0)return '—';const d=new Date(n*1000+8*3600e3).toISOString();return d.slice(5,10).replace('-','/')+' '+d.slice(11,16);};
+const icPtsOk=d=>!!(d&&d.points_ok===true&&d.check&&(d.check.status==='pass'||d.check.status==='warn'));
 async function icLoad(force){
-  if(_ic.busy)return;
-  if(!force&&_ic.d&&Date.now()-_ic.t<5*60e3){icDraw();return;}
+  if(_ic.busy){if(force)_ic.again=1;return;}
+  if(!force&&_ic.d&&Date.now()-_ic.t<270e3){return;}
   _ic.busy=1;
-  const ac=window.AbortController?new AbortController():null,tm=ac?setTimeout(()=>ac.abort(),25e3):0;
+  const ac=window.AbortController?new AbortController():null,tm=ac?setTimeout(()=>ac.abort(),30e3):0;
+  let changed=false;
   try{const r=await fetch('/api/market/index-contrib',{cache:'no-store',signal:ac?ac.signal:undefined});let j=null;try{j=await r.json();}catch(e){}
-    if(j&&j.ok){_ic.d=j;_ic.err=null;_ic.t=Date.now();}else _ic.err=(j&&j.error)||`暫時取不到（HTTP ${r.status}）`;}
-  catch(e){_ic.err=e&&e.name==='AbortError'?'官方資料回應太慢，稍後會自動重試':'暫時連不上伺服器，稍後會自動重試';}
+    if(j&&j.ok){changed=!_ic.d||_ic.d.computed_at!==j.computed_at||_ic.d.stale!==j.stale||_ic.d.date!==j.date||!!_ic.err;_ic.d=j;_ic.err=null;_ic.t=Date.now();_ic.retry=0;}
+    else{_ic.err=(j&&j.error&&!_ic.d)?String(j.error):`暫時取不到（HTTP ${r.status}）`;changed=true;}}
+  catch(e){_ic.err=e&&e.name==='AbortError'?'官方資料回應太慢':'暫時連不上伺服器';changed=true;}
   finally{if(tm)clearTimeout(tm);_ic.busy=0;}
-  icDraw();
+  if(!_ic.d&&_ic.err&&_ic.retry<6){_ic.retry++;setTimeout(()=>icLoad(true),10e3);}   /* 冷啟動時後端在背景計算，稍後自動重試 */
+  if(changed)icDraw();
+  if(_ic.again){_ic.again=0;icLoad(true);}
 }
-function icTab(t){_ic.tab=t;_ic.n=50;document.querySelectorAll('#ic-tabs .tab').forEach(b=>{const on=b.dataset.t===t;b.classList.toggle('on',on);b.setAttribute('aria-selected',on?'true':'false');});icDraw();}
+const IC_TABS=[['w','權值前 30',0],['up','拉抬最多',1],['dn','拖累最多',1],['sec','產業',0],['all','全部',0]];
+function icTabsAvail(){const ok=icPtsOk(_ic.d);return IC_TABS.filter(t=>ok||!t[2]);}
+function icTab(t,focus){
+  if(!icTabsAvail().some(x=>x[0]===t))t='w';
+  _ic.tab=t;_ic.n=50;
+  document.querySelectorAll('#ic-tabs .tab').forEach(b=>{const on=b.dataset.t===t;b.classList.toggle('on',on);b.setAttribute('aria-selected',on?'true':'false');b.tabIndex=on?0:-1;if(on&&focus)b.focus();});
+  const q=document.getElementById('ic-q');if(q)q.hidden=t!=='all';
+  icDrawList();
+}
+function icTabKey(e){
+  const ts=icTabsAvail().map(x=>x[0]);let i=ts.indexOf(_ic.tab);
+  if(e.key==='ArrowRight'||e.key==='ArrowLeft'){i=(i+(e.key==='ArrowRight'?1:-1)+ts.length)%ts.length;}
+  else if(e.key==='Home')i=0;else if(e.key==='End')i=ts.length-1;else return;
+  e.preventDefault();icTab(ts[i],true);
+}
 function icSearch(v){_ic.q=String(v||'').trim();_ic.n=50;icDrawList();}
-function icMore(){_ic.n+=100;icDrawList();}
+function icMore(){_ic.n+=100;icDrawList();const b=document.querySelector('#ic-list .ic-more');if(b)b.focus();}
+const icKey=(e,code)=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();goToInstrument(code);}};
 /* 同一畫面正負都有 → 以中線分左右；只有單一方向 → 用整條寬度，小數值也看得出差別 */
 let _icMixed=true;
 function icBar(p,w,show){
-  if(!show||!isFinite(p)||p===0)return '<span class="ic-bar" aria-hidden="true"></span>';
+  if(!show||p==null||!isFinite(p)||p===0)return '<span class="ic-bar" aria-hidden="true"></span>';
   const c=p>0?'var(--o-cu)':'var(--o-cd)';
   if(!_icMixed)return `<span class="ic-bar one" aria-hidden="true"><i style="width:${w};background:${c}"></i></span>`;
   return `<span class="ic-bar" aria-hidden="true"><span class="l">${p<0?`<i style="width:${w};background:${c}"></i>`:''}</span><span>${p>0?`<i style="width:${w};background:${c}"></i>`:''}</span></span>`;
 }
-const icMix=a=>{const v=a.map(Number).filter(isFinite);_icMixed=v.some(x=>x>0)&&v.some(x=>x<0);};
+const icMix=a=>{const v=a.map(icN).filter(x=>x!=null);_icMixed=v.some(x=>x>0)&&v.some(x=>x<0);};
+const icMax=a=>Math.max(1e-9,...a.map(icN).filter(x=>x!=null).map(Math.abs));
 function icRow(r,mx,showPts){
-  const p=+r.points,w=mx>0&&isFinite(p)?Math.min(100,Math.abs(p)/mx*100).toFixed(1)+'%':'0%';
+  const p=showPts?icN(r.points):null,w=mx>0&&p!=null?Math.min(100,Math.abs(p)/mx*100).toFixed(1)+'%':'0%';
   const code=jsA(r.code);
-  return `<div class="ic-r" role="button" tabindex="0" onclick="goToInstrument('${code}')" onkeydown="if(event.key==='Enter')goToInstrument('${code}')" aria-label="${v4oE(r.name)} ${v4oE(r.code)}，權重 ${v3Fmt(r.weight,2)}%，漲跌 ${icS(r.pct)}%${showPts?'，貢獻 '+icS(r.points)+' 點':''}">
+  return `<div class="ic-r" role="button" tabindex="0" onclick="goToInstrument('${code}')" onkeydown="icKey(event,'${code}')" aria-label="${v4oE(r.name)} ${v4oE(r.code)}，權重 ${v3Fmt(r.weight,2)}%，漲跌 ${icS(r.pct)}%${showPts?'，貢獻 '+icS(p)+' 點':''}${r.check==='warn'?'，有注意事項':''}">
     <span class="ic-rk">${r.rank!=null?v4oE(r.rank):''}</span>
     <span class="ic-nm"><b>${v4oE(r.name)} <em>${v4oE(r.code)}</em>${r.check==='warn'?'<i class="ic-wn" title="'+v4oE((r.notes||[]).join('；'))+'">注意</i>':''}</b><small>權重 ${v3Fmt(r.weight,2)}% · <span class="${v3Cls(r.pct)}">${icS(r.pct)}%</span>${r.sector?' · '+v4oE(r.sector):''}</small></span>
     ${icBar(p,w,showPts)}
     <span class="ic-pt ${showPts?v3Cls(p):''}">${showPts?icS(p):'—'}<small>點</small></span></div>`;
 }
 function icSecRow(x,mx,showPts){
-  const p=+x.points,w=mx>0&&isFinite(p)?Math.min(100,Math.abs(p)/mx*100).toFixed(1)+'%':'0%';
+  const p=showPts?icN(x.points):null,w=mx>0&&p!=null?Math.min(100,Math.abs(p)/mx*100).toFixed(1)+'%':'0%';
   return `<div class="ic-r ic-sec"><span class="ic-rk"></span><span class="ic-nm"><b>${v4oE(x.sector)}</b><small>${v4oE(x.n)} 檔 · 合計權重 ${v3Fmt(x.weight,2)}%</small></span>
     ${icBar(p,w,showPts)}
     <span class="ic-pt ${showPts?v3Cls(p):''}">${showPts?icS(p):'—'}<small>點</small></span></div>`;
 }
 function icDrawList(){
   const el=document.getElementById('ic-list');const d=_ic.d;if(!el||!d)return;
-  const ok=d.check&&d.check.status!=='fail';
+  const ok=icPtsOk(d);
   let rows=[],note='';
   if(_ic.tab==='w'){rows=d.top_weight||[];note=`依前一日市值權重排序的前 ${rows.length} 檔，合計權重 ${v3Fmt((d.summary||{}).top_weight_sum,2)}%、合計貢獻 ${ok?icS((d.summary||{}).top_points_sum)+' 點':'—'}。`;}
   else if(_ic.tab==='up'){rows=d.gainers||[];note='今天把指數往上拉最多的個股（貢獻點數由大到小）。';}
   else if(_ic.tab==='dn'){rows=d.losers||[];note='今天把指數往下拉最多的個股（貢獻點數由大到小）。';}
   else if(_ic.tab==='sec'){
-    const s=(d.sectors||[]).slice().sort((a,b)=>a.points-b.points);icMix(s.map(x=>x.points));const mx=Math.max(1e-9,...s.map(x=>Math.abs(x.points)));
-    el.innerHTML=`<div class="o-lbl" style="margin-bottom:6px">各產業所有上市普通股的貢獻點數加總（產業依證交所公司基本資料的產業別）。</div>`+
+    const s=(d.sectors||[]).slice().sort((a,b)=>ok?(icN(a.points)??0)-(icN(b.points)??0):(b.weight-a.weight));
+    icMix(ok?s.map(x=>x.points):[]);const mx=icMax(ok?s.map(x=>x.points):[]);
+    el.innerHTML=`<div class="o-lbl" style="margin-bottom:6px">各產業所有成分股的貢獻點數加總（產業依證交所公司基本資料的產業別）${ok?'':'；這次對帳未通過，依合計權重排序、不顯示點數'}。</div>`+
       s.map(x=>icSecRow(x,mx,ok)).join('');
     return;}
   else{
     const q=_ic.q.toLowerCase();
     const all=(d.all||[]).map((a,i)=>({code:a[0],name:a[1],weight:a[2],pct:a[3],points:a[4],check:a[5]?'warn':'ok',rank:i+1}))
       .filter(r=>!q||String(r.code).includes(q)||String(r.name).toLowerCase().includes(q));
-    icMix(all.slice(0,_ic.n).map(r=>r.points));const mx=Math.max(1e-9,...all.slice(0,_ic.n).map(r=>Math.abs(r.points)));
-    el.innerHTML=`<div class="o-lbl" style="margin-bottom:6px">全部 ${v4oE((d.all||[]).length)} 檔上市普通股，依權重排序${q?`；符合「${v4oE(_ic.q)}」${all.length} 檔`:''}。</div>`+
-      (all.length?all.slice(0,_ic.n).map(r=>icRow(r,mx,ok)).join(''):'<div class="o-lbl" style="padding:12px 6px">找不到符合的個股</div>')+
-      (all.length>_ic.n?`<button class="ic-more" onclick="icMore()">再顯示 ${Math.min(100,all.length-_ic.n)} 檔（還有 ${all.length-_ic.n} 檔）</button>`:'');
+    const vis=all.slice(0,_ic.n);icMix(ok?vis.map(r=>r.points):[]);const mx=icMax(ok?vis.map(r=>r.points):[]);
+    el.innerHTML=`<div class="o-lbl" style="margin-bottom:6px" aria-live="polite">全部 ${v4oE((d.all||[]).length)} 檔成分股，依權重排序${q?`；符合「${v4oE(_ic.q)}」${all.length} 檔`:''}。</div>`+
+      (all.length?vis.map(r=>icRow(r,mx,ok)).join(''):'<div class="o-lbl" style="padding:12px 6px">找不到符合的個股</div>')+
+      (all.length>_ic.n?`<button type="button" class="ic-more" onclick="icMore()">再顯示 ${Math.min(100,all.length-_ic.n)} 檔（還有 ${all.length-_ic.n} 檔）</button>`:'');
     return;}
-  icMix(rows.map(r=>r.points));const mx=Math.max(1e-9,...rows.map(r=>Math.abs(r.points)));
+  icMix(ok?rows.map(r=>r.points):[]);const mx=icMax(ok?rows.map(r=>r.points):[]);
   el.innerHTML=`<div class="o-lbl" style="margin-bottom:6px">${note}</div>`+(rows.length?rows.map(r=>icRow(r,mx,ok)).join(''):'<div class="o-lbl" style="padding:12px 6px">今天沒有這類個股</div>');
 }
+function icLi(list,fn){return (list||[]).map(x=>`<li>${fn(x)}</li>`).join('');}
 function icDraw(){
   const el=document.getElementById('ic-b'),mt=document.getElementById('ic-mt');if(!el)return;
   const d=_ic.d;
-  if(!d){el.innerHTML=_ic.err?`<div class="o-lbl" style="padding:8px 0">${v4oE(_ic.err)}</div>`:'<div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div>';return;}
-  const c=d.check||{},ix=d.index||{},sm=d.summary||{},ok=c.status!=='fail';
-  if(mt)mt.textContent=`${icMD(d.date)} 收盤 · 依證交所官方資料計算`;
-  const st={pass:['ok','✓','對帳通過'],warn:['wn','!','差距偏大'],fail:['bad','✕','對帳失敗']}[c.status]||['wn','!','未對帳'];
-  const src=(d.sources||[]).map(s=>`<li>${v4oE(s.name)}${s.date?'（資料日 '+v4oE(s.date)+'）':s.fetched_at?'（取得於 '+v4oE(new Date(s.fetched_at*1000+8*3600e3).toISOString().slice(0,16).replace('T',' '))+'）':''}</li>`).join('');
-  const exl=(d.excluded_list||[]).map(x=>`<li><b>${v4oE(x.code)} ${v4oE(x.name)}</b>：${v4oE(x.reason)}</li>`).join('');
-  const wnl=(d.warn_list||[]).map(x=>`<li><b>${v4oE(x.code)} ${v4oE(x.name)}</b>：${v4oE((x.notes||[]).join('；'))}</li>`).join('');
+  if(!d){el.innerHTML=_ic.err?`<div class="o-lbl" style="padding:8px 0">${v4oE(_ic.err)}${_ic.retry&&_ic.retry<6?'；伺服器正在向證交所取資料計算，稍後自動重試':''}</div>`:'<div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div>';return;}
+  const ae=document.activeElement,qFocus=ae&&ae.id==='ic-q',qPos=qFocus?ae.selectionStart:null;
+  const ck=el.querySelector('details.ic-ck');if(ck)_ic.open=ck.open;
+  const c=d.check||{},ix=d.index||{},sm=d.summary||{},ok=icPtsOk(d);
+  if(!icTabsAvail().some(t=>t[0]===_ic.tab))_ic.tab='w';
+  if(mt)mt.textContent=`${d.date&&/^\d{4}-\d{2}-\d{2}$/.test(d.date)?d.date.slice(5).replace('-','/'):'—'} 收盤 · 依證交所官方資料計算`;
+  const st={pass:['ok','✓','對帳通過'],warn:['wn','!','差距偏大'],fail:['bad','✕','對帳未通過']}[c.status]||['wn','!','未對帳'];
+  const src=icLi(d.sources,s=>`${v4oE(s.name)}${s.missing?'（這次取不到）':s.date?'（資料日 '+v4oE(s.date)+'）':s.fetched_at?'（取得於 '+v4oE(icHM(s.fetched_at))+'）':s.note?'：'+v4oE(s.note):''}`);
+  const exl=icLi(d.excluded_list,x=>`<b>${v4oE(x.code)} ${v4oE(x.name)}</b>：${v4oE(x.reason)}`);
+  const nml=icLi(d.nonmember_list,x=>`<b>${v4oE(x.code)} ${v4oE(x.name)}</b>：${v4oE(x.reason)}`);
+  const wnl=icLi(d.warn_list,x=>`<b>${v4oE(x.code)} ${v4oE(x.name)}</b>：${v4oE((x.notes||[]).join('；'))}`);
+  const lf=d.latest_failed;
   el.innerHTML=`
-    ${d.stale?`<div class="ic-note">最新一次計算失敗（${v4oE(d.stale_reason||'官方資料暫時取不到')}），以下是上一次成功的結果（${icMD(d.date)}）。</div>`:''}
-    ${d.behind?`<div class="ic-note">證交所尚未公布最新交易日的收盤資料，以下是 ${icMD(d.date)} 的結果；官方公布後會自動更新。</div>`:''}
+    ${d.stale?`<div class="ic-note" role="status">${lf?`${icMD(lf.date)} 的計算對帳未通過（個股加總與官方差 ${v3Fmt(Math.abs((lf.check||{}).resid),2)} 點），暫不公布；`:`最新一次計算沒有完成（${v4oE(d.stale_reason||'官方資料暫時取不到')}）；`}以下是上一次通過對帳的結果（${icMD(d.date)}）。</div>`:''}
+    ${_ic.err?`<div class="ic-note" role="status">剛才重新整理失敗（${v4oE(_ic.err)}），以下仍是 ${v4oE(icHM(d.computed_at))} 計算的資料。</div>`:''}
+    ${d.behind?`<div class="ic-note">證交所還沒公布最新交易日的收盤資料（或今天休市），以下是 ${icMD(d.date)} 的結果；官方公布後會自動更新。</div>`:''}
     <div class="ic-sum o-inset">
       <div class="o-stat">加權指數（官方）<b>${v3Fmt(ix.close,2)}</b><span class="${v3Cls(ix.change)}">${icS(ix.change)} 點（${icS(ix.change_pct)}%）</span></div>
-      <div class="o-stat">上漲股合計貢獻<b class="up">${ok?icS(sm.up_points):'—'} 點</b><span>${v4oE(sm.up_n)} 檔</span></div>
-      <div class="o-stat">下跌股合計貢獻<b class="down">${ok?icS(sm.down_points):'—'} 點</b><span>${v4oE(sm.down_n)} 檔</span></div>
+      <div class="o-stat">上漲股合計貢獻<b class="${ok?'up':''}">${ok?icS(sm.up_points):'—'} 點</b><span>${v4oE(sm.up_n)} 檔</span></div>
+      <div class="o-stat">下跌股合計貢獻<b class="${ok?'down':''}">${ok?icS(sm.down_points):'—'} 點</b><span>${v4oE(sm.down_n)} 檔</span></div>
       <div class="o-stat">前 ${v4oE((d.top_weight||[]).length)} 大權值股<b class="${ok?v3Cls(sm.top_points_sum):''}">${ok?icS(sm.top_points_sum):'—'} 點</b><span>合計權重 ${v3Fmt(sm.top_weight_sum,2)}%</span></div>
     </div>
-    <details class="ic-ck ${st[0]}">
-      <summary><span class="ic-bd">${st[1]} ${st[2]}</span><span class="ic-ckt">個股貢獻加總 <b>${icS(c.sum_points)}</b> 點，證交所公布 <b>${icS(c.official_points)}</b> 點，差 ${v3Fmt(Math.abs(c.resid),2)} 點${c.resid_pct!=null?'（'+v3Fmt(c.resid_pct,2)+'%）':''}；納入 ${v4oE(c.included)} 檔、排除 ${v4oE(c.excluded)} 檔、注意 ${v4oE(c.warned)} 檔；權重合計 ${v3Fmt(c.weight_sum,2)}%</span><span class="ic-more-lk">檢核明細</span></summary>
+    <details class="ic-ck ${st[0]}"${_ic.open?' open':''}>
+      <summary><span class="ic-bd">${st[1]} ${st[2]}</span><span class="ic-ckt">個股貢獻加總 <b>${icS(c.sum_points)}</b> 點，證交所公布 <b>${icS(c.official_points)}</b> 點，差 ${v3Fmt(Math.abs(c.resid),2)} 點${c.resid_pct!=null?'（'+v3Fmt(c.resid_pct,2)+'%）':''}；成分股 ${v4oE(c.included)} 檔${c.excluded?'、資料缺漏排除 '+v4oE(c.excluded)+' 檔':''}、注意 ${v4oE(c.warned)} 檔</span><span class="ic-more-lk">檢核明細</span></summary>
       <div class="ic-ckb">
-        ${c.status==='fail'?'<p><b>對帳差距超過容許範圍，點數可能不準，所以這次不顯示貢獻點數</b>（權重與漲跌幅仍是官方資料）。</p>':''}
+        ${!ok?'<p><b>這次對帳未通過或資料缺漏過多，點數可能不準，所以不顯示貢獻點數</b>（權重與漲跌幅仍是官方資料）。</p>':''}
+        ${(c.problems||[]).length?`<ul>${icLi(c.problems,v4oE)}</ul>`:''}
+        ${(c.gaps||[]).length?`<p class="o-lbl">這次缺少的資料</p><ul>${icLi(c.gaps,v4oE)}</ul>`:''}
         <p>${v4oE(d.method||'')}</p>
-        <p class="o-lbl">檢核規則</p><ul>${(c.rules||[]).map(x=>`<li>${v4oE(x)}</li>`).join('')}<li>容許差距：±${v3Fmt(c.tolerance,2)} 點</li></ul>
+        <p class="o-lbl">檢核規則</p><ul>${icLi(c.rules,v4oE)}<li>這次的容許差距：通過 ±${v3Fmt(c.tolerance,2)} 點、偏大 ±${v3Fmt(c.tolerance_warn,2)} 點</li></ul>
+        <p class="o-lbl">計算時間</p><p>${v4oE(icHM(d.computed_at))}${d.refreshing?'（背景更新中）':''}；無成交以開盤競價基準計 ${v4oE(c.notrade??'—')} 檔、除權息 ${v4oE(c.events??'—')} 檔</p>
         <p class="o-lbl">資料來源（臺灣證券交易所）</p><ul>${src}</ul>
-        ${exl?`<p class="o-lbl">排除的個股（${v4oE(c.excluded)} 檔）</p><ul>${exl}</ul>`:''}
-        ${wnl?`<p class="o-lbl">標示注意的個股</p><ul>${wnl}</ul>`:''}
+        ${exl?`<p class="o-lbl">資料缺漏而排除的成分股（${v4oE(c.excluded)} 檔）</p><ul>${exl}</ul>`:''}
+        ${nml?`<p class="o-lbl">不屬於加權指數成分股（${v4oE(c.nonmember)} 檔）</p><ul>${nml}</ul>`:''}
+        ${wnl?`<p class="o-lbl">標示注意或特別處理的個股</p><ul>${wnl}</ul>`:''}
       </div>
     </details>
-    <div class="ic-tabs-row"><div class="o-tabs" id="ic-tabs" role="tablist" aria-label="檢視方式">${[['w','權值前 30'],['up','拉抬最多'],['dn','拖累最多'],['sec','產業'],['all','全部']].map(([k,t])=>`<button class="tab${_ic.tab===k?' on':''}" data-t="${k}" role="tab" aria-selected="${_ic.tab===k}" onclick="icTab('${k}')">${t}</button>`).join('')}</div>
-      ${_ic.tab==='all'?`<input class="ic-q" type="search" placeholder="搜尋代號或名稱" aria-label="搜尋代號或名稱" value="${v4oE(_ic.q)}" oninput="icSearch(this.value)">`:''}</div>
-    <div id="ic-list"></div>`;
+    <div class="ic-tabs-row"><div class="o-tabs" id="ic-tabs" role="tablist" aria-label="檢視方式" onkeydown="icTabKey(event)">${icTabsAvail().map(([k,t])=>`<button type="button" class="tab${_ic.tab===k?' on':''}" data-t="${k}" role="tab" aria-controls="ic-list" aria-selected="${_ic.tab===k}" tabindex="${_ic.tab===k?0:-1}" onclick="icTab('${k}')">${t}</button>`).join('')}</div>
+      <input class="ic-q" id="ic-q" type="search" placeholder="搜尋代號或名稱" aria-label="搜尋代號或名稱" value="${v4oE(_ic.q)}" oninput="icSearch(this.value)"${_ic.tab==='all'?'':' hidden'}></div>
+    <div id="ic-list" role="tabpanel" aria-label="權值股清單"></div>`;
+  const dt=el.querySelector('details.ic-ck');if(dt)dt.addEventListener('toggle',()=>{_ic.open=dt.open;});
   icDrawList();
+  if(qFocus){const q=document.getElementById('ic-q');if(q){q.focus();try{q.setSelectionRange(qPos,qPos);}catch(e){}}}
 }

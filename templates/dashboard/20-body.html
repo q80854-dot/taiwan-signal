@@ -117,7 +117,7 @@
       </section>
       <section class="o-card o-c4" id="v4o-ix" aria-label="加權指數"><div class="o-ch"><div><h2>加權指數</h2><span class="o-mt">TAIEX</span></div></div><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></section>
       <!-- 2026-12-06 站主：權值股監控（個股對加權指數的貢獻點數；證交所官方資料計算、逐筆檢核並與官方指數漲跌點數對帳） -->
-      <section class="o-card o-c12" id="ic-card" aria-label="權值股貢獻點數"><div class="o-ch"><div><h2>權值股貢獻點數</h2><span class="o-mt" id="ic-mt">每檔上市股票讓加權指數漲跌了幾點</span></div><span class="o-lk" onclick="icLoad(true)" role="button" tabindex="0" onkeydown="if(event.key==='Enter')icLoad(true)">重新整理</span></div><div class="o-cb ic-wrap" id="ic-b"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></section>
+      <section class="o-card o-c12" id="ic-card" aria-label="權值股貢獻點數"><div class="o-ch"><div><h2>權值股貢獻點數</h2><span class="o-mt" id="ic-mt">每檔上市股票讓加權指數漲跌了幾點</span></div><span class="o-lk" onclick="icLoad(true)" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();icLoad(true);}">重新整理</span></div><div class="o-cb ic-wrap" id="ic-b"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></section>
       <section class="o-card o-c12" aria-label="自選股">
         <div class="o-ch"><div><h2>自選股</h2><span class="o-mt" id="v4o-wl-mt"></span></div>
           <div class="o-row"><div class="o-tabs on-card" id="v4o-wlv"><button class="tab on" data-v="card" onclick="v4oWlView('card')">卡片</button><button class="tab" data-v="list" onclick="v4oWlView('list')">列表</button></div><span class="o-lk" onclick="go('watchlist')">管理 →</span></div></div>

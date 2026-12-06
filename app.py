@@ -2353,10 +2353,10 @@ def api_market_breadth():
 
 
 @app.route("/api/market/index-contrib")
-@_shared_cache(60)
 def api_market_index_contrib():
     """權值股監控：上市個股對加權指數的貢獻點數（2026-12-06 站主要求）。
-    全部用證交所官方資料計算，逐筆檢核並與官方指數漲跌點數對帳；見 index_contrib.py 的說明。"""
+    全部用證交所官方資料計算，逐筆檢核並與官方指數漲跌點數對帳；見 index_contrib.py 的說明。
+    不加 _shared_cache：模組內已有快取且請求端不阻塞（_shared_cache 的同鍵鎖會讓過期時的第一個請求卡住其他請求）。"""
     try:
         import index_contrib
         d = index_contrib.get()
