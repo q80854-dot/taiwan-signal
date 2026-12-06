@@ -397,6 +397,17 @@ def test_module_ddl_inside_critical_keeps_no_timeout(fake):
     assert "SET LOCAL lock_timeout = 5000" not in sqls                 # 租約／推播去重：整筆維持不設上限
 
 
+def test_module_ddl_inside_no_lock_timeout_keeps_no_timeout(fake):
+    """啟動建表（_no_lock_timeout）：第一條 DDL 之後也不能恢復 5 秒上限（Codex L1 第 2 輪 LOW）。"""
+    store, made = fake
+    with ss._no_lock_timeout():
+        with store._conn() as c:
+            c.execute("CREATE TABLE IF NOT EXISTS v (a TEXT)")
+            c.execute("ALTER TABLE v ADD COLUMN IF NOT EXISTS b TEXT")
+    sqls = [q for c in made for q in c.sql]
+    assert "SET LOCAL lock_timeout = 5000" not in sqls
+
+
 def test_module_ddl_unchanged_when_lock_timeout_off(fake, monkeypatch):
     store, made = fake
     monkeypatch.setattr(ss, "PG_LOCK_TIMEOUT_MS", 0)
