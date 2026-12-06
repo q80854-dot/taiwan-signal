@@ -1727,7 +1727,9 @@ def _inst_try(date_str: str):
                     fn = _lots(pi(row[4])) if len(row) > 4 else 0
                     tn = _lots(pi(row[10])) if len(row) > 10 else 0
                     tt = _lots(pi(row[18])) if len(row) > 18 else 0
-                    result[code] = {"name": name, "foreign_net": fn, "trust_net": tn, "total_net": tt,
+                    # 12/06 UI5：自營商（含外資自營商）＝合計−外資−投信，用原始股數相減後才換算張（不用各自取整後的張數相減）
+                    dn = _lots(pi(row[18]) - pi(row[4]) - pi(row[10])) if len(row) > 18 else None
+                    result[code] = {"name": name, "foreign_net": fn, "trust_net": tn, "total_net": tt, "dealer_net": dn,
                                     "signal": "strong_buy" if fn > 500 and tn > 0 else "buy" if fn > 100 else "strong_sell" if fn < -500 else "sell" if fn < -100 else "neutral"}
                 except Exception:
                     continue
@@ -1775,7 +1777,8 @@ def _inst_fm(date_str: str):
             if "Foreign_Investor" not in v or "Investment_Trust" not in v:
                 continue
             fn, tn, tt = _lots(v["Foreign_Investor"]), _lots(v["Investment_Trust"]), _lots(sum(v.values()))
-            result[c] = {"name": tse[c], "foreign_net": fn, "trust_net": tn, "total_net": tt,
+            dn = _lots(sum(v.values()) - v["Foreign_Investor"] - v["Investment_Trust"])   # 12/06 UI5：同上，股數相減後換算
+            result[c] = {"name": tse[c], "foreign_net": fn, "trust_net": tn, "total_net": tt, "dealer_net": dn,
                          "signal": "strong_buy" if fn > 500 and tn > 0 else "buy" if fn > 100 else "strong_sell" if fn < -500 else "sell" if fn < -100 else "neutral"}
         return (result, "ok") if result else ({}, "empty")
     except Exception as e:
@@ -1807,6 +1810,16 @@ def _inst_ttl(cache_k: str) -> int:
 
 
 _inst_used: Dict[str, str] = {}
+_inst_by_obj: Dict[str, tuple] = {}     # 12/06 UI5：cache_k → (快取物件本身, 資料日 YYYYMMDD, 來源)；存物件不存 id，避免 id 重複使用時對錯，讓呼叫端拿到「這一份」資料自己的日期與來源
+
+
+def inst_flow_meta(flow, cache_k: str = "inst_today"):
+    """12/06 UI5：fetch_institutional_flow() 回傳的那一份資料的 (資料日 YYYYMMDD, 來源 twse_t86／finmind)。
+    只在物件就是快取裡那一份時回傳；對不上（例如剛好被別的請求換成新一份）回 (None, None)，呼叫端不得猜。"""
+    m = _inst_by_obj.get(cache_k)
+    if m and flow is not None and m[0] is flow:
+        return m[1], m[2]
+    return None, None
 
 
 def inst_used_date(date_str=None) -> Optional[str]:
@@ -1867,8 +1880,10 @@ def _inst_fetch_locked(date_str, cache_k) -> Dict:
                        "err": None if result else (_inst_meta.get("err") or "查無資料")})
     if result:
         _inst_used[cache_k] = used
+        out = _cache_set(cache_k, result)
+        _inst_by_obj[cache_k] = (out, used, src)
         logger.info(f"三大法人：{len(result)} 檔（{used}，{_inst_meta['secs']}s）")
-        return _cache_set(cache_k, result)
+        return out
     _inst_fail_until[cache_k] = time.time() + 180
     logger.error(f"inst_flow: 取不到三大法人資料（{_inst_meta['err']}），3 分鐘內不重試")
     return {}
