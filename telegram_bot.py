@@ -902,7 +902,7 @@ def send_intraday_digest(pending: List[Dict], prices: Dict[str, float]):
 _MAIL_DAILY_CAP = 20
 
 
-def _email_alert(subject: str, body: str) -> bool:
+def _email_alert(subject: str, body: str, guard=None) -> bool:
     """告警的第二外部管道（Gmail SMTP）。需 BACKUP_SMTP_USER／BACKUP_SMTP_PASS（Gmail 應用程式密碼），
     收件者 BACKUP_EMAIL_TO（未設則寄給自己）。同內容 30 分鐘內只寄一次、每天最多 20 封。未設定或失敗回 False。"""
     import os
@@ -925,6 +925,8 @@ def _email_alert(subject: str, body: str) -> bool:
         store.set_meta(f"alert_mail_count:{day}", str(n + 1))
     except Exception as e:
         logger.warning(f"_email_alert 去重／計數失敗（仍嘗試寄出）: {e}")
+    if not _guard_ok(guard):     # 去重、計數等資料庫步驟可能耗時：實際寄出前再查一次執行權（P0 租約 Codex 第 8 輪 HIGH-1）
+        return False
     try:
         import smtplib
         from email.message import EmailMessage
@@ -997,11 +999,13 @@ def send_alert(message: str, level: str = "info", web_event: bool = True, privat
         return tg_ok            # 傳輸途中失去執行權：備援信、網頁通知都不再寫（交給接手者）
     if not tg_ok and level in ("warning", "error"):
         mail_ok = bool(_email_alert(f"{emoji} 台股系統{'警報' if level == 'error' else '通知'}（Telegram 無法送達）",
-                                    str(message)))
+                                    str(message), **_gkw))
     # 2) 其次：網頁通知中心（即使 Telegram 沒設定／失敗，站主在網頁也看得到故障紀錄）
     if not web_event:
         return tg_ok or mail_ok
     web_ok = False
+    if not _guard_ok(guard):
+        return tg_ok or mail_ok  # 寄信途中失去執行權：網頁通知也不寫（第 8 輪 HIGH-1）
     try:
         from state_store import store
         title = {"error": "🚨 系統警報", "warning": "⚠️ 系統通知"}.get(level, "ℹ️ 系統通知")

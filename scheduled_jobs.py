@@ -1203,7 +1203,7 @@ def job_consensus_fallback(recheck: int = 0):
                         _alert_once(f"consensus_notice_pending:{_tg}",
                                     "⚠️ 08:20 定案已完成，但有幾則「訊號未送達」通知一直送不出去；"
                                     "請到網站「站主 → 投遞紀錄」確認各檔送達狀態", "warning",
-                                    ttl_sec=12 * 3600, private=True)
+                                    ttl_sec=12 * 3600, private=True, release_on_fail=True)
                 except Exception as e:
                     logger.warning(f"job_consensus_fallback: 時窗後重送待通知失敗: {e}")
                 return
@@ -1239,7 +1239,8 @@ def job_consensus_fallback(recheck: int = 0):
             # 定案本身已完成，只是通知送不出去：只回報通知結果，不說成「定案仍未完成」（第 6 輪 MEDIUM）
             _alert_once(f"consensus_notice_pending:{target}",
                         f"⚠️ {target} 的 08:20 定案已完成，但有幾則「訊號未送達」通知在時窗內一直送不出去；"
-                        "請到網站「站主 → 投遞紀錄」確認各檔送達狀態", "warning", ttl_sec=12 * 3600, private=True)
+                        "請到網站「站主 → 投遞紀錄」確認各檔送達狀態", "warning", ttl_sec=12 * 3600, private=True,
+                        release_on_fail=True)
             return
         why = {"busy": "一直有其他掃描在進行", "lease_error": "資料庫故障、取不到執行權",
                "lease_lost": "執行權中途失去", "resume_read_error": "讀不到資料庫確認入帳狀態",
@@ -1294,7 +1295,7 @@ def job_final_boot_catchup():
                     _alert_once(f"consensus_notice_pending:{target}",
                                 "⚠️ 08:20 定案已完成，但有幾則「訊號未送達」通知在服務重啟後仍送不出去；"
                                 "請到網站「站主 → 投遞紀錄」確認各檔送達狀態", "warning",
-                                ttl_sec=12 * 3600, private=True)
+                                ttl_sec=12 * 3600, private=True, release_on_fail=True)
             except Exception as e:
                 logger.warning(f"job_final_boot_catchup: 重送待通知失敗: {e}")
         if act == "scan":
@@ -2538,12 +2539,15 @@ def _notify_owner(message: str, level: str = "info", private: bool = False) -> b
         return False
 
 
-def _alert_once(key: str, message: str, level: str = "error", ttl_sec: int = 1800, private: bool = False) -> bool:
+def _alert_once(key: str, message: str, level: str = "error", ttl_sec: int = 1800, private: bool = False,
+                release_on_fail: bool = False) -> bool:
     """★ 2026-11-05：去重告警。ttl_sec 秒內同一 key 只發一次 Telegram（跨實例共用 DB 去重），
     避免反覆失敗的狀況把站主的 Telegram 洗版。send_alert 本身無節流，所以凡是「可能短時間
     內重複觸發」的自動告警都該走這裡。去重判斷失敗時寧可發送（不漏告警）。回傳是否實際發送。
     注意：True 只表示「去重通過、已呼叫通知」，不代表送達（既有呼叫端與測試依此語意，維持不變）；
-    需要真實送達結果、且資料庫可能卡住的路徑改用 _alert_owner_bounded（W10b 第 4 輪複審 #4）。"""
+    需要真實送達結果、且資料庫可能卡住的路徑改用 _alert_owner_bounded（W10b 第 4 輪複審 #4）。
+    release_on_fail=True：所有管道（Telegram、備援信、網頁通知）都沒收下時釋放去重登記並回 False，
+    下一次複查還能再發（P0 租約 Codex 第 8 輪 M6：原本送不出去也佔掉整段去重時間）。"""
     try:
         from state_store import store
         if not store.claim_notice("alert:" + key, ttl_sec):
@@ -2552,9 +2556,16 @@ def _alert_once(key: str, message: str, level: str = "error", ttl_sec: int = 180
     except Exception as e:
         logger.warning(f"_alert_once 去重失敗（仍照常發送）：{e}")
     if private:
-        _notify_owner(message, level, private=True)
+        ok = _notify_owner(message, level, private=True)
     else:
-        _notify_owner(message, level)
+        ok = _notify_owner(message, level)
+    if release_on_fail and not ok:
+        try:
+            from state_store import store
+            store.release_notice("alert:" + key)
+        except Exception as e:
+            logger.warning(f"_alert_once 釋放去重登記失敗：{e}")
+        return False
     return True
 
 

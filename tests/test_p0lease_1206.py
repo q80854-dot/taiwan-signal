@@ -1067,7 +1067,7 @@ def test_r4_owner_only_unknown_is_terminal_done_and_alerts_once(monkeypatch, ale
     assert eng._push_premarket([a], {}, slot="0820", resume=True) == "terminal"      # 再跑一次（例如續做）
     eng._push_terminal_notice("terminal", "0820")
     assert sends == {"甲測": 1}                                                       # 帳本 unknown 不重送
-    assert sum("沒有送達任何收件人" in m for m in alerts) == 1
+    assert sum("沒有確認送達任何收件人" in m for m in alerts) == 1
     assert sum(m.startswith("❔") for m in alerts) == 1
     _r4_cleanup(occ, "r4a-1")
 
@@ -1101,7 +1101,7 @@ def test_r4_main_path_0820_unknown_marks_done(monkeypatch):
         sd = store.get_meta(f"scan_slot_done:{today}:0820")
         assert sd["final_state"] == "done"
         assert store.get_meta(f"consensus_done:{t5._TARGET}")["push"] == "partial"
-        assert sum("沒有送達任何收件人" in m for m in cons["alerts"]) == 1
+        assert sum("沒有確認送達任何收件人" in m for m in cons["alerts"]) == 1
         assert cons["eng"].run_consensus_fallback() is None                      # 不進入複查
         store.delete_meta(f"scan_slot_done:{today}:0820")
     finally:
@@ -1166,7 +1166,7 @@ def test_r4_mixed_terminal_and_retryable_resumes_without_resending_terminal(monk
     assert r["final_state"] == "done" and r["push"] == "terminal"
     assert store.get_meta(f"consensus_done:{tgt}")["push"] == "partial"
     assert sends == {"丁測": 1, "戊測": 2}                                           # 終局那檔不重送
-    assert sum("沒有送達任何收件人" in m and "丁測" in m for m in alerts) == 1
+    assert sum("沒有確認送達任何收件人" in m and "丁測" in m for m in alerts) == 1
     assert sum(m.startswith("🔁") for m in alerts) == 1
     assert sum(m.startswith("❔") for m in alerts) == 1                              # 08:20 與續做合計一次
     _r4_cleanup(occ, "r4d-1", "r4d-2")
@@ -1375,7 +1375,7 @@ def test_r5_terminal_notice_per_signal_later_one_still_notified(monkeypatch, ale
     eng._push_terminal_notice("terminal", "0820")                   # 同一檔不重複
     eng._last_terminal = ["甲（1111）", "乙（2222）"]
     eng._push_terminal_notice("terminal", "0820")                   # 後來才終局的乙仍要通知
-    t = [m for m in alerts if "沒有送達任何收件人" in m]
+    t = [m for m in alerts if "沒有確認送達任何收件人" in m]
     assert len(t) == 2 and "甲" in t[0] and "乙" in t[1] and "甲" not in t[1]
     _clear_notice(eng, "0820", "terminal", ["甲（1111）", "乙（2222）"])
 
@@ -1596,7 +1596,7 @@ def test_r6_terminal_signal_notified_even_when_another_still_retryable(monkeypat
     monkeypatch.setattr(telegram_bot, "push_signal", lambda sig, **k: dict(res[sig["ticker"]]))
     monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
     r = eng._push_premarket([_sig("s-t6"), _sig("s-t7", ticker="2317.TW")], {}, slot="0820", resume=True)
-    t = [m for m in alerts if "沒有送達任何收件人" in m]
+    t = [m for m in alerts if "沒有確認送達任何收件人" in m]
     assert r == "partial" and len(t) == 1 and "2330" in t[0] and "2317" not in t[0] and "定案已完成" not in t[0]
     _clear_notice(eng, "0820", "terminal", ["測試（2330）"])
 
@@ -1820,3 +1820,205 @@ def test_r7_send_with_retry_checks_guard_after_429_wakeup(monkeypatch):
     out = {}
     assert telegram_bot._send_with_retry("1", "x", "HTML", 3, outcome=out, guard=g) is False
     assert posts == [1] and out.get("guard_cut") is True
+
+
+# ───────── P0 租約 Codex 第 8 輪 ─────────
+def test_r8_email_alert_checks_guard_before_smtp(monkeypatch):
+    """備援信：實際連 SMTP 之前查執行權，失去就不寄（HIGH-1）。"""
+    import smtplib
+    import telegram_bot
+    monkeypatch.setenv("BACKUP_SMTP_USER", "u")
+    monkeypatch.setenv("BACKUP_SMTP_PASS", "p")
+    monkeypatch.setattr(store, "claim_notice", lambda k, ttl=600: True)
+    monkeypatch.setattr(store, "get_meta", lambda k, d=None: "0")
+    monkeypatch.setattr(store, "set_meta", lambda k, v: True)
+    called = []
+    monkeypatch.setattr(smtplib, "SMTP_SSL", lambda *a, **k: called.append(1) or (_ for _ in ()).throw(RuntimeError("x")))
+    assert telegram_bot._email_alert("s", "b-r8", guard=lambda: False) is False and called == []
+    telegram_bot._email_alert("s", "b-r8", guard=lambda: True)
+    assert called == [1]
+
+
+def test_r8_send_alert_no_mail_or_web_after_guard_lost(monkeypatch):
+    """Telegram 送不出去後才失去執行權：備援信與網頁通知都不寫（HIGH-1）。"""
+    import telegram_bot
+    state = {"n": 0}
+
+    def guard():
+        state["n"] += 1
+        return state["n"] <= 4          # 入口、迴圈、第二次 Telegram 前、寄信前都還持有；之後失去
+    mails, webs = [], []
+    monkeypatch.setattr(telegram_bot, "send_message", lambda *a, **k: False)
+    monkeypatch.setattr(telegram_bot, "TELEGRAM_CHAT_ID", "1")
+    monkeypatch.setattr(telegram_bot, "_email_alert", lambda s, b, guard=None: mails.append(guard()) or False)
+    monkeypatch.setattr(store, "add_event", lambda *a, **k: webs.append(1) or True)
+    assert telegram_bot.send_alert("x", "warning", private=True, guard=guard) is False
+    assert mails == [False] and webs == []          # 寄信函式拿到的執行權檢查已不成立（它自己不會寄）；網頁通知沒寫
+    state["n"] = -10                                 # 一直持有：照常寫網頁通知
+    assert telegram_bot.send_alert("x", "warning", private=True, guard=guard) is True and webs == [1]
+
+
+def test_r8_close_scan_alerts_carry_guard(monkeypatch):
+    """收盤掃描的狀態不明／拒收／站主漏收／推播失敗告警都帶執行權檢查（HIGH-1）。"""
+    import telegram_bot
+    eng = TWScanEngine()
+    seen = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: seen.append(k.get("guard")) or True)
+    monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
+    res = iter([{"any_ok": True, "owner_ok": True, "unknown": 1},
+                {"any_ok": True, "owner_ok": True, "rejected_non_owner": 1},
+                {"any_ok": True, "owner_ok": False, "owner_configured": True},
+                {"any_ok": False}])
+    monkeypatch.setattr(telegram_bot, "push_signal", lambda *a, **k: next(res))
+    monkeypatch.setattr(telegram_bot, "send_daily_report", lambda *a, **k: True)
+    sigs = [_sig("c8-a"), _sig("c8-b", "2317.TW"), _sig("c8-c", "2454.TW"), _sig("c8-d", "2303.TW")]
+    eng._push_signals(sigs, {}, {"scanned": 4})
+    alerts_ = [g for g in seen if g is not None]
+    assert len(alerts_) >= 4 and all(g == eng._lease_guard for g in alerts_)
+    assert seen.count(None) <= 1                       # 只有每日總結報告失敗告警那類（這裡沒觸發）不帶
+
+
+def test_r8_close_scan_owner_unknown_not_owner_miss(monkeypatch):
+    """收盤掃描與盤前同一判定：站主那一份結果不明不列為漏收（M7）。"""
+    import telegram_bot
+    eng = TWScanEngine()
+    out = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: out.append(m) or True)
+    monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
+    monkeypatch.setattr(telegram_bot, "push_signal", lambda *a, **k: {
+        "any_ok": True, "owner_ok": False, "owner_configured": True, "owner_unknown": True, "unknown": 1})
+    monkeypatch.setattr(telegram_bot, "send_daily_report", lambda *a, **k: True)
+    eng._push_signals([_sig("c8-u")], {}, {"scanned": 1})
+    assert not any("未收到" in m and "站主" in m for m in out) and any("沒有收到 Telegram 確認" in m for m in out)
+
+
+def test_r8_occurrence_pinned_across_noon(monkeypatch):
+    """跨中午：同一輪的帳本鍵、待通知都用入口那一刻的進場日（HIGH-2）。"""
+    eng = TWScanEngine()
+    days = iter(["2026-12-07", "2026-12-08", "2026-12-08", "2026-12-08"])
+    monkeypatch.setattr(eng, "target_session", lambda now=None: next(days))
+    prev = eng._pin_target(eng.target_session())
+    try:
+        assert eng._occurrence("0820") == "2026-12-07:final"
+        assert eng._cur_target() == "2026-12-07"
+    finally:
+        eng._pin_target(prev)
+    assert eng._cur_target() == "2026-12-08"           # 這一輪結束才換
+
+
+def test_r8_fallback_entry_pins_target(monkeypatch):
+    eng = TWScanEngine()
+    calls = iter(["2026-12-07"] + ["2026-12-08"] * 10)
+    monkeypatch.setattr(eng, "target_session", lambda now=None: next(calls))
+    seen = []
+    monkeypatch.setattr(eng, "_run_consensus_fallback_inner",
+                        lambda: seen.append((eng._cur_target(), eng._occurrence("0820"))) or {"final_state": "done"})
+    monkeypatch.setattr(eng, "_flush_pending_notices", lambda s: seen.append(s) or False)
+    eng.run_consensus_fallback()
+    assert seen == [("2026-12-07", "2026-12-07:final"), "2026-12-07"]
+
+
+def test_r8_done_mark_write_fails_no_resend(monkeypatch):
+    """送出成功但完成標記寫不進去：待通知改記「已送出」、不釋放認領；認領到期後也不重送，只補寫標記（M3）。"""
+    import telegram_bot
+    eng = TWScanEngine()
+    lb = ["庚（7777）"]
+    _clear_notice(eng, "0820", "unknown", lb)
+    sess = eng.target_session()
+    monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
+    orig = store.set_meta
+    fail = {"on": True}
+    monkeypatch.setattr(store, "set_meta",
+                        lambda k, v: False if (fail["on"] and k.startswith("push_notice_done:")) else orig(k, v))
+    out = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: out.append(m) or True)
+    assert eng._notify_items("unknown", "0820", lb) is True and len(out) == 1
+    rows = store.list_meta_prefix(eng.PENDING_NOTICE_PREFIX + sess + ":")[1]
+    assert [v.get("sent_unconfirmed") for v in rows.values()] == [True]
+    tx = f"push_notice_tx:{sess}:0820:unknown:{lb[0]}"
+    with store._conn() as conn:                                     # 認領到期
+        conn.execute("UPDATE notice_log SET ts=ts-? WHERE k=?", (eng.NOTICE_TX_SEC + 5, tx))
+    assert eng._flush_pending_notices(sess) is True and len(out) == 1          # 還寫不進去：不重送、仍待補寫
+    assert eng._notify_items("unknown", "0820", lb) is True and len(out) == 1  # 續做重算同一檔：也不覆蓋、不重送
+    fail["on"] = False
+    assert eng._flush_pending_notices(sess) is False and len(out) == 1 and _pending(eng) == []
+    assert store.get_meta(eng._done_key(sess, "unknown", "0820", lb[0]))
+    _clear_notice(eng, "0820", "unknown", lb)
+
+
+def test_r8_claim_then_check_done(monkeypatch):
+    """先認領再查完成標記：對方在我查完、認領前剛送完，也不會再送一次（M3 競態）。"""
+    import telegram_bot
+    eng = TWScanEngine()
+    lb = ["辛（8888）"]
+    _clear_notice(eng, "0820", "unknown", lb)
+    sess = eng.target_session()
+    orig_claim = store.claim_notice
+
+    def claim(k, ttl=600):
+        r = orig_claim(k, ttl)
+        if k.startswith("push_notice_tx:"):
+            store.set_meta(eng._done_key(sess, "unknown", "0820", lb[0]), True)    # 對方剛好送完
+        return r
+    monkeypatch.setattr(store, "claim_notice", claim)
+    out = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: out.append(m) or True)
+    assert eng._notify_items("unknown", "0820", lb, persist=False) is True and out == []
+    _clear_notice(eng, "0820", "unknown", lb)
+
+
+def test_r8_unsaved_and_claimed_by_other_is_lost(monkeypatch):
+    """待通知寫不進去、同一檔又被別台認領：不當成已處理，記 _notice_lost（M5）。"""
+    import telegram_bot
+    eng = TWScanEngine()
+    lb = ["壬（9999）"]
+    _clear_notice(eng, "0820", "terminal", lb)
+    sess = eng.target_session()
+    assert store.claim_notice(f"push_notice_tx:{sess}:0820:terminal:{lb[0]}", eng.NOTICE_TX_SEC)   # 別台正在送
+    orig = store.set_meta
+    monkeypatch.setattr(store, "set_meta",
+                        lambda k, v: False if k.startswith(eng.PENDING_NOTICE_PREFIX) else orig(k, v))
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: True)
+    eng._notice_lost = False
+    assert eng._notify_items("terminal", "0820", lb) is False and eng._notice_lost is True
+    _clear_notice(eng, "0820", "terminal", lb)
+
+
+def test_r8_tx_claim_expires_before_last_recheck():
+    """認領被砍後要在 09:25 最後一次複查前可接手：09:20 認領 → 到期時間不晚於 09:25（M6）。"""
+    assert TWScanEngine.NOTICE_TX_SEC <= 5 * 60
+
+
+def test_r8_alert_once_release_on_fail(monkeypatch):
+    """所有管道都沒收下：釋放去重登記，下一次複查還能再發（M6）。"""
+    key = "r8-test-release"
+    store.release_notice("alert:" + key)
+    monkeypatch.setattr(sj, "_notify_owner", lambda *a, **k: False)
+    assert sj._alert_once(key, "m", "warning", ttl_sec=3600, private=True, release_on_fail=True) is False
+    sent = []
+    monkeypatch.setattr(sj, "_notify_owner", lambda *a, **k: sent.append(1) or True)
+    assert sj._alert_once(key, "m", "warning", ttl_sec=3600, private=True, release_on_fail=True) is True and sent == [1]
+    assert sj._alert_once(key, "m", "warning", ttl_sec=3600, private=True, release_on_fail=True) is False and sent == [1]
+    store.release_notice("alert:" + key)
+
+
+def test_r8_terminal_text_says_not_confirmed():
+    eng = TWScanEngine()
+    assert "沒有確認送達任何收件人" in eng._notice_text("terminal", "0820", ["甲（1）"])
+
+
+def test_r8_unconfirmed_row_finalized_while_claim_still_held(monkeypatch):
+    """「已送出、完成標記待補寫」的列：資料庫恢復後下一次複查就補寫，不必等認領到期（M3）。"""
+    import telegram_bot
+    eng = TWScanEngine()
+    lb = ["癸（1010）"]
+    _clear_notice(eng, "0820", "unknown", lb)
+    sess = eng.target_session()
+    assert store.claim_notice(f"push_notice_tx:{sess}:0820:unknown:{lb[0]}", eng.NOTICE_TX_SEC)   # 送出者的認領仍在
+    store.set_meta(eng._pending_key(sess, "unknown", "0820", lb[0]),
+                   {"kind": "unknown", "slot": "0820", "label": lb[0], "sent_unconfirmed": True})
+    out = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: out.append(m) or True)
+    assert eng._flush_pending_notices(sess) is False and out == [] and _pending(eng) == []
+    assert store.get_meta(eng._done_key(sess, "unknown", "0820", lb[0]))
+    _clear_notice(eng, "0820", "unknown", lb)
