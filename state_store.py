@@ -611,15 +611,17 @@ class StateStore:
 
     def update_signal_result(self, sig_id: str, result: str,
                               close_price: float, pnl_twd: float, pnl_pct: float = 0, exit_date: Optional[str] = None,
-                              exit_estimated=False) -> bool:
+                              exit_estimated=False, closed_at: Optional[str] = None) -> bool:
         """結案寫入。★ 2026-12-02（Codex 第 5 輪）：只允許「尚未結案 → closed」，回傳是否真的取得結案權；
-        兩個掃描實例同時結算同一筆時，只有一個會成功，另一個不可再記虧損、發事件或覆寫損益與出場日。"""
+        兩個掃描實例同時結算同一筆時，只有一個會成功，另一個不可再記虧損、發事件或覆寫損益與出場日。
+        closed_at（UTC ISO）：★ 2026-12-06 F-03——呼叫端先產生結案時間，同一個值也交給 record_signal_loss，
+        讓 signals 表與每日虧損紀錄把同一筆虧損歸到同一個台北日期；沒給就用現在時間（行為與舊版相同）。"""
         try:
             with self._conn() as conn:
                 cur = conn.execute("""
                     UPDATE signals SET result=?,close_price=?,pnl_twd=?,pnl_pct=?,
                     status='closed',closed_at=? WHERE id=? AND (status IS NULL OR status<>'closed')
-                """, (result,close_price,pnl_twd,pnl_pct,datetime.now(timezone.utc).isoformat(),sig_id))
+                """, (result,close_price,pnl_twd,pnl_pct,closed_at or datetime.now(timezone.utc).isoformat(),sig_id))
                 if not getattr(cur, "rowcount", 0):
                     return False
                 if exit_date:
@@ -745,6 +747,37 @@ class StateStore:
             return [with_share_units(normalize_legacy_inst_signal(dict(r))) for r in rows]
         except Exception as e:
             logger.error(f"get_closed_trades: {e}"); return []
+
+    def closed_losses_by_tpe_day(self, since_date: str):
+        """★ 2026-12-06 F-03（每日虧損熔斷第二來源）：自 since_date（台北日期 YYYY-MM-DD）台北午夜起「已結案」
+        且虧損（pnl_twd<0）的訊號，依結案時間（closed_at，存 UTC）的台北日期加總虧損金額（正數）。
+        回傳 ("ok", {台北日期: 虧損}) 或 ("error", {})——讀取失敗不可當成「沒有虧損」（呼叫端 fail-closed）。
+        未成交（status='unresolved'）與進行中不計；資料庫只做粗篩（多抓一天），台北日期在 Python 端判斷。"""
+        try:
+            start_tpe = datetime.strptime(str(since_date)[:10], "%Y-%m-%d")
+            # 台北午夜 = 前一天 16:00 UTC；再多抓 1 天，避免不同字串格式（Z／無時區）在字串比較時漏掉
+            lower = (start_tpe - timedelta(hours=8) - timedelta(days=1)).strftime("%Y-%m-%d")
+            with self._conn() as conn:
+                rows = conn.execute(
+                    "SELECT closed_at, pnl_twd FROM signals WHERE status='closed' AND pnl_twd < 0 AND closed_at >= ?",
+                    (lower,)).fetchall()
+        except Exception as e:
+            self._read_failed()
+            logger.error(f"closed_losses_by_tpe_day: {e}")
+            return "error", {}
+        since = str(since_date)[:10]
+        out: Dict[str, float] = {}
+        for r in rows:
+            r = dict(r)
+            d = tpe_date_of(r.get("closed_at"))
+            if len(d) != 10 or d < since:
+                continue
+            try:
+                v = abs(float(r.get("pnl_twd") or 0))
+            except (TypeError, ValueError):
+                continue
+            out[d] = out.get(d, 0.0) + v
+        return "ok", out
 
     # ★ 新增：2026-09-16——見上方 _init_db() 的 actual_entry_price 欄位說明。
     def record_actual_fill(self, sig_id: str, actual_price: float) -> bool:
@@ -906,6 +939,9 @@ class StateStore:
             curve, max_dd, sharpe = self._equity_stats(recent)
             return {
                 "equity_curve": curve, "max_drawdown": max_dd, "sharpe": sharpe,
+                # ★ 2026-12-06 F-09②：口徑說明（實盤績效的夏普值是逐筆、未年化，與回測頁的年化夏普值不同）
+                "sharpe_basis": "逐筆夏普：每筆已平倉損益÷當時帳戶資金的平均÷標準差（最近 100 筆、排除 ETF 放空），"
+                                "未年化、未扣除無風險利率；少於 10 筆不計算",
                 "total":      total, "closed": closed, "pending": active_n, "expired": expired_n,
                 "wins":       wins,  "losses": losses,
                 "win_rate":   round(wins/max(closed,1)*100,1),
