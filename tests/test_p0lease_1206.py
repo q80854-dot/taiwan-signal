@@ -633,7 +633,7 @@ def test_decided_write_failure_aborts_final_scan(monkeypatch, alerts):
     import inspect
     src = inspect.getsource(TWScanEngine._run_daily_scan_impl)
     assert src.index("raise FinalStateWriteError") < src.index("_push_pending_mark(run_id, self._slot")
-    fb = inspect.getsource(TWScanEngine.run_consensus_fallback)
+    fb = inspect.getsource(TWScanEngine._run_consensus_fallback_inner)
     assert fb.index('"state_write_error"') < fb.index("self._persist_final_signals(final)")
 
 
@@ -1231,6 +1231,82 @@ def test_r5_sweep_converts_legacy_ssl_retryable_to_unknown():
     _ledger_clean()
 
 
+def test_r6_claim_refuses_legacy_ssl_retryable_written_after_sweep():
+    """滾動部署：新實例 sweep 完之後，舊實例才寫入 retryable＋ssl:…，新實例認領時也不得重送。"""
+    import delivery
+    _ledger_clean()
+    delivery.plan("r5test:o6", "signal", "2330:buy", "t", [{"recipient_key": "1", "roles": ["owner"]}])
+    key = ("r5test:o6", "signal", "2330:buy", "1")
+    delivery.sweep_stale()                                          # 新實例先掃（此時還沒有舊列）
+    tok = delivery._claim(key)
+    delivery._finish(key, tok, {"result": "retryable", "error": "ssl:SSLEOFError"})   # 舊實例之後才寫入
+    assert delivery._claim(key) is None and delivery.status_of(key) == "unknown"
+    sent = []
+    delivery.deliver("r5test:o6", "signal", "2330:buy", "t", recipients=[{"recipient_key": "1", "roles": ["owner"]}],
+                     sender=lambda c, t, pm: sent.append(c) or {"result": "accepted"})
+    assert sent == []                                               # deliver 也不會重送
+    _ledger_clean()
+
+
+_R6RC = [{"recipient_key": "1", "roles": ["owner"]}]
+
+
+def _r6_deliver(occ, sent):
+    import delivery
+    return delivery.deliver(occ, "signal", "2330:buy", "t", recipients=_R6RC,
+                            sender=lambda c, t, pm: sent.append(c) or {"result": "accepted"})
+
+
+def test_r6_claim_commit_then_lost_response_restored_and_resent_later(monkeypatch):
+    import delivery
+    _ledger_clean()
+    orig = delivery._claim
+
+    def flaky(key, tok=None):
+        orig(key, tok)                                              # 提交成功
+        raise ConnectionError("回應遺失")
+    monkeypatch.setattr(delivery, "_claim", flaky)
+    sent = []
+    _r6_deliver("r5test:c1", sent)
+    key = ("r5test:c1", "signal", "2330:buy", "1")
+    assert sent == [] and delivery.status_of(key) == "retryable"     # 用同一個 token 還原，這次不送
+    monkeypatch.setattr(delivery, "_claim", orig)
+    _r6_deliver("r5test:c1", sent)
+    assert sent == ["1"] and delivery.status_of(key) == "accepted"    # 下一輪照常送一次
+    _ledger_clean()
+
+
+def test_r6_claimed_never_transmitted_swept_to_retryable(monkeypatch):
+    import delivery
+    _ledger_clean()
+    delivery.plan("r5test:c2", "signal", "2330:buy", "t", _R6RC)
+    key = ("r5test:c2", "signal", "2330:buy", "1")
+    assert delivery._claim(key)                                     # 認領後程序就死了（還原也沒做到）
+    delivery.sweep_stale(now_ts=time.time() + delivery.SENDING_STALE_SEC + 60)
+    assert delivery.status_of(key) == "retryable"                    # 確定沒傳輸：回收，不誤標成結果不明
+    sent = []
+    _r6_deliver("r5test:c2", sent)
+    assert sent == ["1"]
+    delivery.plan("r5test:c3", "signal", "2330:buy", "t", _R6RC)
+    k3 = ("r5test:c3", "signal", "2330:buy", "1")
+    tok = delivery._claim(k3)
+    assert delivery._mark_tx(k3, tok)                               # 已進入傳輸才死掉
+    delivery.sweep_stale(now_ts=time.time() + delivery.SENDING_STALE_SEC + 60)
+    assert delivery.status_of(k3) == "unknown"                       # 可能已送出：不自動重送
+    assert not delivery._mark_tx(k3, tok)                           # 被回收後，原認領者醒來也不能再傳
+    _ledger_clean()
+
+
+def test_r6_mark_tx_failure_means_no_send(monkeypatch):
+    import delivery
+    _ledger_clean()
+    monkeypatch.setattr(delivery, "_mark_tx", lambda key, tok: (_ for _ in ()).throw(OSError("db")))
+    sent = []
+    _r6_deliver("r5test:c4", sent)
+    assert sent == [] and delivery.status_of(("r5test:c4", "signal", "2330:buy", "1")) == "retryable"
+    _ledger_clean()
+
+
 def test_r5_deliver_guard_stops_before_next_recipient_and_unclaims(monkeypatch):
     import delivery
     _ledger_clean()
@@ -1281,7 +1357,12 @@ def _clear_notice(eng, slot, kind, labels):
     sess = eng.target_session()
     for lb in labels:
         store.release_notice(f"push_notice:{sess}:{slot}:{kind}:{lb}")
-    store.delete_meta(eng.PENDING_NOTICE_PREFIX + sess)
+    for k in store.list_meta_prefix(eng.PENDING_NOTICE_PREFIX + sess + ":")[1]:
+        store.delete_meta(k)
+
+
+def _pending(eng):
+    return sorted(v["label"] for v in store.list_meta_prefix(eng.PENDING_NOTICE_PREFIX + eng.target_session() + ":")[1].values())
 
 
 def test_r5_terminal_notice_per_signal_later_one_still_notified(monkeypatch, alerts):
@@ -1304,13 +1385,50 @@ def test_r5_failed_notice_persisted_and_flushed(monkeypatch):
     out, ok = [], {"v": False}
     monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: out.append(m) or ok["v"])
     assert eng._notify_items("unknown", "0820", ["丙（3333）"]) is False
-    assert store.get_meta(eng.PENDING_NOTICE_PREFIX + eng.target_session()) == {"unknown|0820": ["丙（3333）"]}
+    assert _pending(eng) == ["丙（3333）"]
     assert eng._flush_pending_notices(eng.target_session()) is True     # 仍送不出去：繼續待通知
     ok["v"] = True
     assert eng._flush_pending_notices(eng.target_session()) is False
-    assert not store.get_meta(eng.PENDING_NOTICE_PREFIX + eng.target_session())
+    assert _pending(eng) == []
     assert sum("丙" in m for m in out) == 3
     _clear_notice(eng, "0820", "unknown", ["丙（3333）"])
+
+
+def test_r6_notice_batches_over_20_each_label_confirmed(monkeypatch):
+    import telegram_bot
+    eng = TWScanEngine()
+    labels = [f"股{i}（{1000 + i}）" for i in range(23)]
+    _clear_notice(eng, "0820", "unknown", labels)
+    out = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: out.append(m) or True)
+    assert eng._notify_items("unknown", "0820", labels) is True
+    assert len(out) == 2 and "股20（1020）" in out[1] and "股20（1020）" not in out[0]   # 第 21 檔起在第二則
+    assert _pending(eng) == []
+    _clear_notice(eng, "0820", "unknown", labels)
+
+
+def test_r6_flush_does_not_drop_notice_another_instance_is_sending(monkeypatch):
+    import telegram_bot
+    eng = TWScanEngine()
+    lb = ["甲（1111）"]
+    _clear_notice(eng, "0820", "unknown", lb)
+    sess = eng.target_session()
+    store.set_meta(eng._pending_key(sess, "unknown", "0820", lb[0]), {"kind": "unknown", "slot": "0820", "label": lb[0]})
+    k = f"push_notice:{sess}:0820:unknown:{lb[0]}"
+    assert store.claim_notice(k, 3600)                              # 實例 A 正在送（持有去重鍵）
+    out = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **kw: out.append(m) or True)
+    assert eng._flush_pending_notices(sess) is True                 # 實例 B：不送、也不刪
+    assert out == [] and _pending(eng) == lb
+    store.release_notice(k)                                         # A 失敗、釋放
+    assert eng._flush_pending_notices(sess) is False and len(out) == 1 and _pending(eng) == []
+    _clear_notice(eng, "0820", "unknown", lb)
+
+
+def test_r6_flush_read_error_keeps_rechecking(monkeypatch):
+    eng = TWScanEngine()
+    monkeypatch.setattr(store, "list_meta_prefix", lambda p: ("error", {}))
+    assert eng._flush_pending_notices(eng.target_session()) is True
 
 
 def test_r5_fallback_done_but_notice_pending_keeps_rechecking(monkeypatch):
@@ -1329,6 +1447,36 @@ def test_r5_late_recheck_after_other_instance_done_no_false_alert(monkeypatch):
     store.delete_meta(f"consensus_done:{tgt}")
     sj.job_consensus_fallback(recheck=2)
     assert al                                                       # 真的沒完成才告警
+
+
+def test_r6_fallback_round_done_then_new_notice_pending_keeps_rechecking(monkeypatch):
+    eng = TWScanEngine()
+    monkeypatch.setattr(eng, "_run_consensus_fallback_inner", lambda: {"ok": True, "final_state": "done"})
+    monkeypatch.setattr(eng, "_flush_pending_notices", lambda sess: True)        # 這一輪才產生、又送不出去
+    r = eng.run_consensus_fallback()
+    assert r["reason"] == "notice_pending" and r["final_state"] == "done"
+    monkeypatch.setattr(eng, "_flush_pending_notices", lambda sess: False)
+    assert eng.run_consensus_fallback() == {"ok": True, "final_state": "done"}
+
+
+def test_r6_notice_pending_exhausted_reports_notice_only(monkeypatch):
+    tgt, jobs, al = _job_env(monkeypatch, {"ok": False, "reason": "notice_pending"})
+    store.set_meta(f"consensus_done:{tgt}", {"at": "x"})
+    sj.job_consensus_fallback(recheck=sj._FINAL_RECHECK_MAX)
+    assert not jobs and len(al) == 1 and "定案已完成" in al[0][1] and "仍未完成" not in al[0][1]
+    store.delete_meta(f"consensus_done:{tgt}")
+
+
+def test_r6_late_recheck_after_done_still_flushes_notices(monkeypatch):
+    from scanner import scanner
+    tgt, jobs, al = _job_env(monkeypatch, None)
+    monkeypatch.setattr(sj, "_final_window_end_dt", lambda now: now - timedelta(seconds=1))   # 已過 09:30
+    store.set_meta(f"consensus_done:{tgt}", {"at": "x"})
+    called = []
+    monkeypatch.setattr(scanner, "_flush_pending_notices", lambda sess: called.append(sess) or True)
+    sj.job_consensus_fallback(recheck=2)
+    assert called == [tgt] and len(al) == 1 and "定案已完成" in al[0][1]
+    store.delete_meta(f"consensus_done:{tgt}")
 
 
 def test_r5_premarket_paid_rejection_alerted_and_state_partial(monkeypatch, alerts):
@@ -1364,6 +1512,88 @@ def test_r5_premarket_lease_lost_sends_nothing(monkeypatch, alerts):
     monkeypatch.setattr(eng, "_lease_lost", lost_after_entry)
     assert eng._push_premarket([_sig("s-l5")], {"consensus_text": "摘要"}, slot="0820", resume=True) == "error"
     assert alerts == [] and pushed == []
+
+
+def test_r6_send_alert_guard_checked_before_each_transmission(monkeypatch):
+    import telegram_bot
+    sent = []
+    monkeypatch.setattr(telegram_bot, "TELEGRAM_CHAT_ID", "111")
+    monkeypatch.setattr(telegram_bot, "send_message", lambda cid, text, parse_mode="HTML": sent.append(parse_mode) or False)
+    monkeypatch.setattr(telegram_bot, "_email_alert", lambda *a, **k: sent.append("mail") or True)
+    assert telegram_bot.send_alert("x", "warning", private=True, guard=lambda: False) is False
+    assert sent == []                                               # 失去執行權：一則都不送（含備援信）
+    st = {"n": 0}
+
+    def g():
+        st["n"] += 1
+        return st["n"] <= 2                                         # 第一次 HTML 送出前還在，降級純文字前已失去
+    telegram_bot.send_alert("x", "warning", private=True, guard=g)
+    assert sent == ["HTML"]                                         # 不再降級重送
+
+
+def test_r6_premarket_lease_lost_between_summaries(monkeypatch):
+    import telegram_bot
+    eng = TWScanEngine()
+    out, pushed, lost = [], [], {"v": False}
+
+    def fake_alert(m, *a, guard=None, **k):
+        if guard is not None and not guard():
+            return False
+        out.append(m)
+        lost["v"] = True                                            # 第一則摘要傳輸期間租約逾時
+        return True
+    monkeypatch.setattr(telegram_bot, "send_alert", fake_alert)
+    monkeypatch.setattr(telegram_bot, "push_signal", lambda sig, **k: pushed.append(1) or {"any_ok": True})
+    monkeypatch.setattr(eng, "_lease_lost", lambda: lost["v"])
+    r = eng._push_premarket([_sig("s-l6")], {"consensus_text": "摘要一"}, slot="0820", resume=True,
+                            reminders=[{"name": "甲", "why": "跌破"}])
+    assert r == "error" and out == ["摘要一"] and pushed == []      # 第二則摘要與訊號都不送
+
+
+def test_r6_main_scan_checks_lease_before_unpushed_notice():
+    import inspect
+    src = inspect.getsource(TWScanEngine)
+    i = src.index("# 失去執行權就什麼都不再送（含漏推告警與終局通知）")
+    j = src.index("_notify_unpushed_now(run_id, self._slot", i)
+    assert "raise LeaseLostError" in src[i:j]                       # 先查執行權，才進漏推告警分支
+
+
+def test_r6_owner_pending_not_alerted_owner_terminal_marks_partial(monkeypatch, alerts):
+    import delivery
+    import telegram_bot
+    rc = [{"recipient_key": "1", "roles": ["owner"]}, {"recipient_key": "2", "roles": ["paid"]}]
+    assert delivery.summarize({"1": "retryable", "2": "accepted"}, rc)["owner_pending"] is True
+    assert delivery.summarize({"1": "rejected", "2": "accepted"}, rc)["owner_pending"] is False
+    eng = TWScanEngine()
+    _clear_notice(eng, "0820", "owner_miss", ["測試（2330）"])
+    res = {"any_ok": True, "owner_ok": False, "owner_configured": True, "owner_pending": True, "pending": 1, "ledger": True}
+    monkeypatch.setattr(telegram_bot, "push_signal", lambda sig, **k: dict(res))
+    monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
+    eng._push_premarket([_sig("s-o6")], {}, slot="0820", resume=True)
+    assert not any("你本人（站主）未收到" in m for m in alerts) and eng._last_owner_miss == []   # 還能續送：不告警
+    res.update(owner_pending=False, pending=0)
+    alerts.clear()
+    assert eng._push_premarket([_sig("s-o6")], {}, slot="0820", resume=True) == "sent"
+    assert any("你本人（站主）未收到" in m for m in alerts) and eng._last_owner_miss == ["測試（2330）"]
+    got = {}
+    monkeypatch.setattr(eng, "_consensus_mark_done", lambda t, m, s, sm, push=None: got.update(push=push) or True)
+    eng._last_unsaved = []
+    assert eng._cstate_after_push("2026-12-07", "final", "sent", ["2330.TW"]) == "done" and got["push"] == "partial"
+    _clear_notice(eng, "0820", "owner_miss", ["測試（2330）"])
+
+
+def test_r6_terminal_signal_notified_even_when_another_still_retryable(monkeypatch, alerts):
+    import telegram_bot
+    eng = TWScanEngine()
+    _clear_notice(eng, "0820", "terminal", ["測試（2330）"])
+    res = {"2330.TW": {"any_ok": False, "owner_ok": False, "owner_configured": True, "rejected": 1, "pending": 0, "ledger": True},
+           "2317.TW": {"any_ok": False, "owner_ok": False, "owner_configured": True, "owner_pending": True, "pending": 1, "ledger": True}}
+    monkeypatch.setattr(telegram_bot, "push_signal", lambda sig, **k: dict(res[sig["ticker"]]))
+    monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
+    r = eng._push_premarket([_sig("s-t6"), _sig("s-t7", ticker="2317.TW")], {}, slot="0820", resume=True)
+    t = [m for m in alerts if "沒有送達任何收件人" in m]
+    assert r == "partial" and len(t) == 1 and "2330" in t[0] and "2317" not in t[0] and "定案已完成" not in t[0]
+    _clear_notice(eng, "0820", "terminal", ["測試（2330）"])
 
 
 def test_r5_resume_message_does_not_say_complete_when_undelivered():

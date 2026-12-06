@@ -73,7 +73,8 @@ def test_late_write_from_old_attempt_is_ignored():
 def test_stale_sending_becomes_unknown():
     delivery.plan("o", "signal", "x", "t", R[:1])
     key = ("o", "signal", "x", "111")
-    assert delivery._claim(key)
+    tok = delivery._claim(key)
+    assert tok and delivery._mark_tx(key, tok)        # 12/06 p0lease 第 6 輪：已進入傳輸階段才算「可能已送出」
     import time
     assert delivery.sweep_stale(time.time() + delivery.SENDING_STALE_SEC + 5) == 1
     assert delivery.status_of(key) == "unknown"

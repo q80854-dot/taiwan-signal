@@ -788,7 +788,7 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
                         f"accepted={r['accepted']} rejected={r['rejected']} unknown={r['unknown']}")
             return {"any_ok": r["any_ok"], "owner_ok": r["owner_ok"], "owner_configured": r["owner_configured"],
                     "unknown": r["unknown"], "rejected": r["rejected"], "accepted": r["accepted"],
-                    "rejected_non_owner": r.get("rejected_non_owner", 0),
+                    "rejected_non_owner": r.get("rejected_non_owner", 0), "owner_pending": bool(r.get("owner_pending")),
                     "pending": r.get("pending", 0), "ledger": True}   # 仍待送（可重試／他台送出中）的收件人數（2026-12-06 Codex R1#4）
         except Exception as e:
             logger.error(f"push_signal：投遞帳本失敗，本則不送（避免無紀錄的重複推播）: {e}", exc_info=True)
@@ -938,7 +938,16 @@ def _email_alert(subject: str, body: str) -> bool:
                        + _re.sub(r"\S+@\S+", "<信箱>", str(e)[:120]))   # 2026-12-04：收件被拒的錯誤會夾帶信箱，不寫進日誌
 
 
-def send_alert(message: str, level: str = "info", web_event: bool = True, private: bool = False):
+def _guard_ok(guard) -> bool:
+    if guard is None:
+        return True
+    try:
+        return bool(guard())
+    except Exception:
+        return False            # 檢查本身出錯：當成不可傳送
+
+
+def send_alert(message: str, level: str = "info", web_event: bool = True, private: bool = False, guard=None):
     """系統／故障通知。依使用者要求：優先 Telegram 傳，網頁通知中心第二（兩者各自獨立，
     Telegram 失敗也不影響網頁留存，反之亦然，確保站主一定看得到）。
     web_event=False：呼叫端已自行寫入專屬類別的通知（例如自選股重大訊息），不再另存一份系統通知
@@ -946,7 +955,11 @@ def send_alert(message: str, level: str = "info", web_event: bool = True, privat
     private=True：內容含站主自選股（公告、警示、月營收），只送站主本人（TELEGRAM_CHAT_ID），不送其他管理員；
     是否改寄備援 Email 也只看站主本人有沒有收到。
     回傳是否至少有一個管道收下（Telegram、備援 Email、網頁通知中心）；呼叫端多半忽略，對帳等「送不出去要重試」的
-    地方據此判斷（2026-12-05 Codex 審查：原本三個管道都失敗也正常返回，呼叫端無從得知）。"""
+    地方據此判斷（2026-12-05 Codex 審查：原本三個管道都失敗也正常返回，呼叫端無從得知）。
+    guard：呼叫端的「仍可傳送」檢查（正式掃描＝本實例仍持有執行權）。每次傳輸前都查，不成立就整則不送、回傳 False
+    （P0 租約 Codex 第 6 輪 HIGH：失去執行權後下一則摘要仍會送）。"""
+    if not _guard_ok(guard):
+        return False
     emoji = {"info": "ℹ️", "warning": "⚠️", "error": "🚨"}.get(level, "📢")
     # 1) 優先：Telegram（站主）
     # ★ 2026-11-14（稽核 BUG-3，使用者同意修正）：訊息常含例外字串（如 "'<' not supported"、
@@ -960,15 +973,19 @@ def send_alert(message: str, level: str = "info", web_event: bool = True, privat
         else:
             targets = _load_subscribers().get("admin", [])
         for admin_id in targets:
+            if not _guard_ok(guard):
+                return tg_ok
             if send_message(admin_id, f"{emoji} <b>系統通知</b>\n{_html.escape(str(message), quote=False)}"):
                 tg_ok = True
-            elif send_message(admin_id, f"{emoji} 系統通知\n{message}", parse_mode=""):
+            elif _guard_ok(guard) and send_message(admin_id, f"{emoji} 系統通知\n{message}", parse_mode=""):
                 tg_ok = True
     except Exception as e:
         logger.warning(f"send_alert Telegram 失敗（仍會寫入網頁通知中心）：{e}")
     # 1b) ★ 2026-11-29 資料源備援總檢查 A4：Telegram 送不出去時（token 失效、API 掛掉、沒有站主 chat），
     # 警告／錯誤等級改寄 Email（沿用每月備份已設定的 BACKUP_SMTP_*）。只在 Telegram 失敗時才寄，避免重複。
     mail_ok = False
+    if not _guard_ok(guard):
+        return tg_ok            # 傳輸途中失去執行權：備援信、網頁通知都不再寫（交給接手者）
     if not tg_ok and level in ("warning", "error"):
         mail_ok = bool(_email_alert(f"{emoji} 台股系統{'警報' if level == 'error' else '通知'}（Telegram 無法送達）",
                                     str(message)))

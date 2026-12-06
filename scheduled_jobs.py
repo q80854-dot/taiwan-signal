@@ -1196,6 +1196,15 @@ def job_consensus_fallback(recheck: int = 0):
             except Exception:
                 _rs, _dv = "error", None
             if _rs != "error" and _dv:
+                # 定案已完成：時窗過後仍重送一次待通知（只送通知，不再碰定案；P0 租約 Codex 第 6 輪 MEDIUM）
+                try:
+                    if scanner._flush_pending_notices(scanner.target_session()):
+                        _alert_once(f"consensus_notice_pending:{scanner.target_session()}",
+                                    "⚠️ 08:20 定案已完成，但有幾則「訊號未送達」通知一直送不出去；"
+                                    "請到網站「站主 → 投遞紀錄」確認各檔送達狀態", "warning",
+                                    ttl_sec=12 * 3600, private=True)
+                except Exception as e:
+                    logger.warning(f"job_consensus_fallback: 時窗後重送待通知失敗: {e}")
                 return
             # 排程延遲到時窗截止後才執行的複查：不再開始定案（避免開盤後才入帳推播），通知站主
             _alert_once(f"consensus_fallback_busy:{scanner.target_session()}",
@@ -1224,6 +1233,12 @@ def job_consensus_fallback(recheck: int = 0):
                            f"記待複查，{_FINAL_RECHECK_MIN} 分鐘後再查（第 {n + 1} 次）")
             scheduler.add_job(job_consensus_fallback, "date", args=[n + 1], run_date=nxt,
                               id="consensus_fallback_recheck", replace_existing=True)
+            return
+        if r.get("reason") == "notice_pending":
+            # 定案本身已完成，只是通知送不出去：只回報通知結果，不說成「定案仍未完成」（第 6 輪 MEDIUM）
+            _alert_once(f"consensus_notice_pending:{target}",
+                        f"⚠️ {target} 的 08:20 定案已完成，但有幾則「訊號未送達」通知在時窗內一直送不出去；"
+                        "請到網站「站主 → 投遞紀錄」確認各檔送達狀態", "warning", ttl_sec=12 * 3600, private=True)
             return
         why = {"busy": "一直有其他掃描在進行", "lease_error": "資料庫故障、取不到執行權",
                "lease_lost": "執行權中途失去", "resume_read_error": "讀不到資料庫確認入帳狀態",
@@ -1270,6 +1285,12 @@ def job_final_boot_catchup():
         cst = store.get_meta(f"consensus_state:{target}")
         act = _final_catchup_action(now, bool(store.get_meta(f"scan_slot_done:{today}:0820")),
                                     isinstance(cst, dict) and bool(cst.get("state")), done)
+        if done and now.weekday() < 5:
+            # 定案已完成但重啟前留下待通知：開機時重送一次（第 6 輪 MEDIUM：原本開機補做因 consensus_done 直接跳過）
+            try:
+                scanner._flush_pending_notices(target)
+            except Exception as e:
+                logger.warning(f"job_final_boot_catchup: 重送待通知失敗: {e}")
         if act == "scan":
             if scanner.is_scanning:
                 logger.info("job_final_boot_catchup: 有掃描在跑，不補 08:20（08:55 備援會處理）")

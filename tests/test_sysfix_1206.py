@@ -703,7 +703,8 @@ def test_deliver_does_not_immediately_resend_ssl(monkeypatch):
         return {"result": "retryable", "error": "ssl:SSLError"}
     monkeypatch.setattr(delivery, "plan", lambda *a, **k: None)
     monkeypatch.setattr(delivery, "sweep_stale", lambda *a, **k: None)
-    monkeypatch.setattr(delivery, "_claim", lambda key: "tok")
+    monkeypatch.setattr(delivery, "_claim", lambda key, tok=None: tok or "tok")
+    monkeypatch.setattr(delivery, "_mark_tx", lambda key, tok: True)
     monkeypatch.setattr(delivery, "_finish", lambda *a, **k: None)
     monkeypatch.setattr(delivery, "status_of", lambda key: "retryable")
     monkeypatch.setattr(delivery.time, "sleep", lambda s: None)

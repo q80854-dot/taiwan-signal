@@ -339,16 +339,34 @@ def get_snapshot(k: str) -> Optional[str]:
     return dict(r)["body"] if r else None
 
 
-def _claim(key) -> Optional[str]:
-    """pending／retryable → sending（帶 token）；搶不到回 None。"""
+def _claim(key, tok: Optional[str] = None) -> Optional[str]:
+    """pending／retryable → sending（帶 token，error='claimed'＝已認領、尚未傳輸）；搶不到回 None。
+    tok 由呼叫端先產生：認領的提交結果不明（例外）時，呼叫端可用同一個 token 還原（P0 租約 Codex 第 6 輪 HIGH）。"""
     from state_store import store
-    tok = uuid.uuid4().hex
+    tok = tok or uuid.uuid4().hex
     with store._conn() as conn:
-        cur = conn.execute("UPDATE notification_deliveries SET status='sending', attempt_token=?, "
+        # 舊版程式（滾動部署期間）可能把 TLS 中斷記成 retryable＋ssl:…——請求可能已送出，不得再認領重送，
+        # 先轉成 unknown（P0 租約 Codex 第 6 輪 HIGH）；認領條件也排除這種列，兩道一起擋。
+        conn.execute("UPDATE notification_deliveries SET status='unknown', updated_at=? WHERE occurrence_key=? AND "
+                     "message_kind=? AND subject_key=? AND recipient_key=? AND status='retryable' AND "
+                     "substr(COALESCE(error,''),1,4)='ssl:'", (_now(),) + tuple(key))
+        cur = conn.execute("UPDATE notification_deliveries SET status='sending', attempt_token=?, error='claimed', "
                            "attempts=attempts+1, updated_at=? WHERE occurrence_key=? AND message_kind=? AND "
-                           "subject_key=? AND recipient_key=? AND status IN ('pending','retryable')",
+                           "subject_key=? AND recipient_key=? AND status IN ('pending','retryable') AND "
+                           "NOT (status='retryable' AND substr(COALESCE(error,''),1,4)='ssl:')",
                            (tok, _now()) + tuple(key))
         return tok if (cur.rowcount or 0) > 0 else None
+
+
+def _mark_tx(key, tok) -> bool:
+    """真正傳輸前把這列標成「傳輸中」（error='transmitting'）。寫不進去（被回收、資料庫錯誤）就不得傳輸。
+    之後逾時的 sending 列才會被當成結果不明；停在 'claimed' 的列確定沒送出，逾時可回收重送。"""
+    from state_store import store
+    with store._conn() as conn:
+        cur = conn.execute("UPDATE notification_deliveries SET error='transmitting', updated_at=? WHERE occurrence_key=? "
+                           "AND message_kind=? AND subject_key=? AND recipient_key=? AND attempt_token=? AND status='sending'",
+                           (_now(),) + tuple(key) + (tok,))
+        return (cur.rowcount or 0) > 0
 
 
 def _unclaim(key, tok, why: str = "deadline_before_send"):
@@ -406,12 +424,32 @@ def deliver(occurrence_key: str, message_kind: str, subject_key: str, text: str,
             # 搶到後才發現過期就把這段還原成 retryable（確定沒送出），留給下一輪／過期事件處理。guard 同樣處理。
             if _halt["v"] or _blocked():
                 break
-            tok = _claim(key)
-            if not tok:
+            tok = uuid.uuid4().hex
+            try:
+                got = _claim(key, tok)
+            except Exception as e:
+                # 認領的提交結果不明（例如提交成功但回應遺失）：用同一個 token 還原，這次不送（P0 租約 Codex 第 6 輪 HIGH）
+                logger.warning(f"deliver: 認領結果不明，還原後不送：{type(e).__name__}")
+                try:
+                    _unclaim(key, tok, "claim_result_unknown")
+                except Exception:
+                    pass        # 還原也失敗：這列停在 claimed，逾時後由 sweep_stale 回收成 retryable（確定沒傳輸）
+                break
+            if not got:
                 break
             _why = _blocked()
             if _why:
                 _unclaim(key, tok, _why)
+                break
+            try:
+                _tx = _mark_tx(key, tok)
+            except Exception:
+                _tx = False
+            if not _tx:          # 標不了「傳輸中」就不傳（無法保證之後判得出有沒有送出）
+                try:
+                    _unclaim(key, tok, "mark_tx_failed")
+                except Exception:
+                    pass
                 break
             res = sender(rc["recipient_key"], body_for(text, rc, text_for), parse_mode)
             _finish(key, tok, res)
@@ -449,7 +487,9 @@ def summarize(results: Dict[str, str], recipients: List[Dict]) -> Dict:
             "unknown": sum(s == "unknown" for s in results.values()),
             "pending": sum(s in ("pending", "retryable", "sending") for s in results.values()),
             "any_ok": bool(acc), "owner_configured": bool(owner),
-            "owner_ok": bool(owner) and all(results.get(k) == "accepted" for k in owner)}
+            "owner_ok": bool(owner) and all(results.get(k) == "accepted" for k in owner),
+            # 站主那一份仍可續送（還沒到終局）：先不發「站主未收到」告警（P0 租約 Codex 第 6 輪 MEDIUM）
+            "owner_pending": any(results.get(k) in ("pending", "retryable", "sending") for k in owner)}
 
 
 _CATEGORY_WHERE = {"report": "substr(message_kind,1,7)='report_'", "signal": "substr(message_kind,1,7)<>'report_'"}
@@ -462,9 +502,13 @@ def sweep_stale(now_ts: Optional[float] = None, category: Optional[str] = None) 
     cutoff = datetime.fromtimestamp((now_ts or time.time()) - SENDING_STALE_SEC, timezone.utc).isoformat(timespec="seconds")
     extra = f" AND {_CATEGORY_WHERE[category]}" if category in _CATEGORY_WHERE else ""
     with store._conn() as conn:
+        # 停在「已認領、尚未傳輸」的列確定沒送出：回收成 retryable，交給續做（P0 租約 Codex 第 6 輪 HIGH）
+        cur = conn.execute("UPDATE notification_deliveries SET status='retryable', error='stale_claim', updated_at=? "
+                           "WHERE status='sending' AND error='claimed' AND updated_at < ?" + extra, (_now(), cutoff))
+        n = cur.rowcount or 0
         cur = conn.execute("UPDATE notification_deliveries SET status='unknown', error='stale_sending', updated_at=? "
                            "WHERE status='sending' AND updated_at < ?" + extra, (_now(), cutoff))
-        n = cur.rowcount or 0
+        n += cur.rowcount or 0
         # 上線前記成 retryable 的非憑證類 TLS 錯誤（可能已送達）一律轉 unknown，續做不會依帳本再送（Codex 第 5 輪 HIGH）
         cur = conn.execute("UPDATE notification_deliveries SET status='unknown', updated_at=? "
                            "WHERE status='retryable' AND substr(error,1,4)='ssl:'" + extra, (_now(),))
