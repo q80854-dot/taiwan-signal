@@ -299,6 +299,11 @@ def recent(limit: int = 100, status: Optional[str] = None) -> List[Dict]:
     q = "SELECT * FROM notification_deliveries" + (" WHERE status=?" if status else "") + " ORDER BY id DESC LIMIT ?"
     with store._conn() as conn:
         rows = [dict(r) for r in conn.execute(q, ((status, limit) if status else (limit,))).fetchall()]
+    return _masked(rows)
+
+
+def _masked(rows: List[Dict]) -> List[Dict]:
+    """查詢結果給站主頁前：chat 只露出末 4 碼，不帶 token 與內文。"""
     for r in rows:
         rk = str(r.get("recipient_key") or "")
         r["recipient_key"] = rk if rk.startswith("@") else ("…" + rk[-4:] if len(rk) > 4 else rk)
@@ -307,9 +312,16 @@ def recent(limit: int = 100, status: Optional[str] = None) -> List[Dict]:
     return rows
 
 
+def is_report_kind(message_kind) -> bool:
+    """站主盤前／盤後報告的投遞列（message_kind＝report_premarket／report_postmarket，W10b）。"""
+    return str(message_kind or "").startswith("report_")
+
+
 def resend(row_id: int, sender=None) -> Dict:
     """站主確認後手動補發一筆（只限 unknown／rejected／retryable）。新建一列（subject 加 #resendN、resend_of 指向原列），
-    原列保持原狀以便對帳。回傳新列的狀態。"""
+    原列保持原狀以便對帳。回傳新列的狀態。
+    站主報告的段落另走 _resend_report_segment（W10b 設計 3.4／3.6：可補送 pending，且傳輸前先在原列原子取得發送權）；
+    正式訊號的補發維持原規則。"""
     ensure_table()
     from state_store import store
     with store._conn() as conn:
@@ -317,17 +329,61 @@ def resend(row_id: int, sender=None) -> Dict:
         if not r:
             return {"ok": False, "error": "not_found"}
         r = dict(r)
-        if r["status"] not in ("unknown", "rejected", "retryable"):
+        allowed = ("unknown", "rejected", "retryable") + (("pending",) if is_report_kind(r["message_kind"]) else ())
+        if is_report_kind(r["message_kind"]) and r.get("resend_of"):
+            return {"ok": False, "error": "use_original_row"}       # 報告段落一律對原列補送（共用同一個發送權）
+        if r["status"] not in allowed:
             return {"ok": False, "error": f"status_{r['status']}"}
         n = conn.execute("SELECT COUNT(*) AS n FROM notification_deliveries WHERE resend_of=?", (row_id,)).fetchone()
         n = int(dict(n)["n"]) + 1
     if not r.get("body"):
         return {"ok": False, "error": "no_body"}
+    if is_report_kind(r["message_kind"]):
+        return _resend_report_segment(r, n, sender)
     roles = [x for x in (r.get("roles") or "").split(",") if x]
     out = deliver(r["occurrence_key"], r["message_kind"], f"{r['subject_key']}#resend{n}", r["body"],
                   [{"recipient_key": r["recipient_key"], "roles": roles}], ref=r.get("ref"), sender=sender,
                   resend_of=row_id)
     return {"ok": True, "status": next(iter(out["by_recipient"].values()), None)}
+
+
+def _resend_report_segment(r: Dict, n: int, sender=None) -> Dict:
+    """站主報告某一段的手動補送（W10b 設計 v0.4 §3.4）：傳輸前以「原段落列」條件更新取得發送權
+    （pending／retryable／unknown／rejected → sending，帶本次 token），與自動重試競逐同一個發送權，取得了才建補送列並傳輸。
+    傳輸寫回後把原列還原成原本的狀態（對帳用）；自動重試看到 accepted／unknown／rejected／sending 的補送列就不再送這一段。
+    程序死在傳輸後、寫回前：原列與補送列都停在 sending，由 sweep_stale 轉成 unknown，之後都不自動重送。"""
+    from state_store import store
+    tok = uuid.uuid4().hex
+    with store._conn() as conn:
+        cur = conn.execute("UPDATE notification_deliveries SET status='sending', attempt_token=?, updated_at=? "
+                           "WHERE id=? AND status=?", (tok, _now(), r["id"], r["status"]))
+        if (cur.rowcount or 0) <= 0:
+            return {"ok": False, "error": "busy_or_done"}            # 此段正在送出或已完成
+    roles = [x for x in (r.get("roles") or "").split(",") if x]
+    out = deliver(r["occurrence_key"], r["message_kind"], f"{r['subject_key']}#resend{n}", r["body"],
+                  [{"recipient_key": r["recipient_key"], "roles": roles}], ref=r.get("ref"), sender=sender,
+                  resend_of=r["id"])
+    with store._conn() as conn:
+        conn.execute("UPDATE notification_deliveries SET status=?, updated_at=? WHERE id=? AND attempt_token=? "
+                     "AND status='sending'", (r["status"], _now(), r["id"], tok))
+    return {"ok": True, "status": next(iter(out["by_recipient"].values()), None)}
+
+
+def report_incomplete(limit: int = 100) -> List[Dict]:
+    """站主頁「報告未完成段落」（唯讀）：站主報告的原段落列中，尚未 accepted、也沒有 accepted 補送列的。
+    recipient_key 只露出末 4 碼、不回傳內文（與 recent 相同）；resend_status 是最近一次補送列的狀態。"""
+    ensure_table()
+    from state_store import store
+    q = ("SELECT * FROM notification_deliveries d WHERE substr(d.message_kind,1,7)='report_' AND d.resend_of IS NULL "
+         "AND d.status<>'accepted' AND NOT EXISTS (SELECT 1 FROM notification_deliveries x WHERE x.resend_of=d.id "
+         "AND x.status='accepted') ORDER BY d.id DESC LIMIT ?")
+    with store._conn() as conn:
+        rows = [dict(r) for r in conn.execute(q, (limit,)).fetchall()]
+        for r in rows:
+            last = conn.execute("SELECT status FROM notification_deliveries WHERE resend_of=? ORDER BY id DESC LIMIT 1",
+                                (r["id"],)).fetchone()
+            r["resend_status"] = dict(last)["status"] if last else None
+    return _masked(rows)
 
 
 def counts_by_status(occurrence_key: Optional[str] = None) -> Dict[str, int]:

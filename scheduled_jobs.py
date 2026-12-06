@@ -172,30 +172,71 @@ def _split_report(head: str, raw: str, tail: str, limit: int = _REPORT_PART_LIMI
     return parts
 
 
+_REPORT_GATE_TTL = 2 * 86400
+
+
+def _report_gate_key(kind: str, date_str, src) -> str:
+    """報告發送權的業務鍵，與舊版 claim_notice 相同（承接上線當天舊版已登記的列）。"""
+    return f"report_tg:{kind}:{date_str}:{src}"
+
+
+def _report_version(parts: list) -> str:
+    """報告版本＝整份切段結果的 sha256 前 12 碼（W10b 設計 3.2）。"""
+    import hashlib
+    return hashlib.sha256("\x00".join(parts).encode("utf-8")).hexdigest()[:12]
+
+
 def _push_report_tg(kind: str, rep) -> bool:
-    """把盤前／盤後報告推給站主 Telegram。同一天同一版本（AI／規則）只推一次（跨實例去重）。"""
+    """把盤前／盤後報告推給站主 Telegram。同一天同一版本（AI／規則）只推一次（跨實例去重）。
+
+    2026-12-06 W10b 第 1 步（站主核准 OD-1206-01 (a)，設計 v0.4 §3.6）：發送權改用嚴格閘門
+    （store.claim_gate）——資料庫錯誤時不送並告警；撤銷只撤自己的、且只在還沒開始傳輸時撤。"""
     try:
         if not rep or not str(rep.get("narrative") or "").strip():     # 全空白也不送（2026-12-06 W10a）
             return False
         import html as _h
+        import uuid
         import telegram_bot
         from state_store import store
         chat = str(getattr(telegram_bot, "TELEGRAM_CHAT_ID", "") or "")
-        if not chat or not getattr(telegram_bot, "TELEGRAM_BOT_TOKEN", ""):
+        if not chat.strip() or not getattr(telegram_bot, "TELEGRAM_BOT_TOKEN", ""):
             return False
         src = rep.get("narrative_source")
+        date_str = rep.get("date")
         label = _REPORT_LABEL.get(kind, kind)
         tag = "AI 整理" if src == "ai" else "規則版摘要（AI 暫時無法使用，稍後若有 AI 版會再推一次）"
-        head = f"📰 <b>{label}市場報告 {_h.escape(str(rep.get('date') or ''))}</b>\n<i>{_h.escape(tag)}</i>"
+        head = f"📰 <b>{label}市場報告 {_h.escape(str(date_str or ''))}</b>\n<i>{_h.escape(tag)}</i>"
         tail = "\n\n完整數據：taiwan-signal.onrender.com 每日報告頁"
-        cont = f"{label}{'AI' if src == 'ai' else '規則'}版 {_h.escape(str(rep.get('date') or ''))}｜"
+        cont = f"{label}{'AI' if src == 'ai' else '規則'}版 {_h.escape(str(date_str or ''))}｜"
         parts = _split_report(head, str(rep["narrative"]), tail, cont=cont)   # 先切好再登記：切段失敗不會佔住發送權
-        if not store.claim_notice(f"report_tg:{kind}:{rep.get('date')}:{src}", 2 * 86400):
+        version = _report_version(parts)
+        key = _report_gate_key(kind, date_str, src)
+        holder = uuid.uuid4().hex
+        st = store.claim_gate(key, _REPORT_GATE_TTL, holder, "legacy", version)
+        if st == "error":
+            logger.error(f"[報告] {kind} {date_str}（{src}）無法登記發送權（資料庫錯誤），這份報告不推播")
+            _alert_once(f"report_gate_err:{kind}:{date_str}",
+                        f"{label}報告（{date_str}）因資料庫錯誤無法登記發送權，這次沒有推播 Telegram（避免重複推送）。"
+                        f"報告內容仍可在網站每日報告頁查看。", "warning", ttl_sec=3600)
             return False
-        ok = True
-        for i, t in enumerate(parts):
-            ok = telegram_bot.send_message(chat, t) and ok
-        logger.info(f"[報告] {kind} {rep.get('date')}（{src}）已推播站主 Telegram：{'成功' if ok else '部分失敗'}")
+        if st != "ok":
+            return False
+        if not store.gate_set(key, "started", holder=holder):       # 記不下「已開始傳輸」就不送
+            store.release_gate(key, holder)
+            _alert_once(f"report_gate_err:{kind}:{date_str}",
+                        f"{label}報告（{date_str}）因資料庫錯誤無法記錄傳輸狀態，這次沒有推播 Telegram。", "warning", ttl_sec=3600)
+            return False
+        failed = 0
+        for t in parts:
+            if not telegram_bot.send_message(chat, t):
+                failed += 1
+        store.gate_set(key, "done", holder=holder)
+        ok = failed == 0
+        logger.info(f"[報告] {kind} {date_str}（{src}）已推播站主 Telegram：{'成功' if ok else f'{failed}/{len(parts)} 則失敗'}")
+        if not ok:
+            _alert_once(f"report_tg_fail:{key}",
+                        f"{label}報告（{date_str}）推播 Telegram 有 {failed}/{len(parts)} 則失敗。舊路徑不會自動重送"
+                        f"（無法確定對方是否已收到）；請到網站每日報告頁查看完整內容。", "warning", ttl_sec=_REPORT_GATE_TTL)
         return ok
     except Exception as e:
         logger.warning(f"_push_report_tg({kind}): {e}")

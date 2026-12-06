@@ -22,7 +22,9 @@ def api_admin_deliveries():
         st = request.args.get("status")
         st = st if st in delivery.STATUSES else None
         lim = max(1, min(int(request.args.get("limit", 100) or 100), 500))
-        return jsonify({"counts": delivery.counts_by_status(), "rows": delivery.recent(lim, st)})
+        # W10b：站主報告未完成的段落另列（唯讀），站主確認後可逐段補送
+        return jsonify({"counts": delivery.counts_by_status(), "rows": delivery.recent(lim, st),
+                        "report_incomplete": delivery.report_incomplete()})
     except Exception as e:
         _core.logger.warning(f"api_admin_deliveries: {e}")
         return jsonify({"error": "投遞紀錄暫時讀不到"}), 503

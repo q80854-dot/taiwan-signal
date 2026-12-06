@@ -200,6 +200,7 @@ from scheduled_jobs import (  # noqa: F401
     _HEALTH_ALERT_THROTTLE_SEC, _HEALTH_WARN_RENOTIFY_SEC, _notify_owner, _alert_once, _on_job_error, _MISSED_QUIET,
     _on_job_missed, _restart_notice_due, job_boot_restart_notice, job_health_watch, _scheduler_tick,
     _past_deadline, _sync_report_latest, _watchdog_busy_recheck, _REPORT_DEADLINE_MIN, _WATCHDOG_RECHECK_MAX,
+    _report_gate_key, _report_version,
 )
 
 
