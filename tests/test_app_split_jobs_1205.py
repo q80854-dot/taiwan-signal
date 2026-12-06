@@ -159,13 +159,24 @@ _BASELINE_JOB_IDS = set("""
 
 def test_setup_scheduler_first_load_registers_all_jobs(monkeypatch):
     """首次載入（排程器尚未啟動）必須照常註冊全部排程並啟動，不可被重入判斷誤擋。
-    逐一比對 id 集合（Codex 12/05 第4輪：只比數量時，換掉一個 id 仍會通過）。"""
+    逐一比對 id 集合（Codex 12/05 第4輪：只比數量時，換掉一個 id 仍會通過）。
+    REPORT_DELIVERY_LEDGER 沒開時維持 64 個（W10b 12/06 複審 #8）。"""
+    monkeypatch.delenv("REPORT_DELIVERY_LEDGER", raising=False)
     calls = _run_setup(monkeypatch, running=False)
     ids = sorted(c for c in calls if c not in ("start", "add_listener") and c)
     assert "start" in calls
     assert len(_BASELINE_JOB_IDS) == 64
     assert len(ids) == len(set(ids)), "排程 id 重複"
     assert set(ids) == _BASELINE_JOB_IDS, (sorted(set(ids) - _BASELINE_JOB_IDS), sorted(_BASELINE_JOB_IDS - set(ids)))
+
+
+def test_setup_scheduler_registers_report_retry_only_when_ledger_on(monkeypatch):
+    """W10b 12/06 複審 #8：REPORT_DELIVERY_LEDGER=1 時才多註冊 report_delivery_retry（65 個）。"""
+    monkeypatch.setenv("REPORT_DELIVERY_LEDGER", "1")
+    calls = _run_setup(monkeypatch, running=False)
+    ids = sorted(c for c in calls if c not in ("start", "add_listener") and c)
+    assert len(ids) == len(set(ids)) == 65
+    assert set(ids) == _BASELINE_JOB_IDS | {"report_delivery_retry"}
 
 
 def test_setup_scheduler_skips_when_already_running(monkeypatch):

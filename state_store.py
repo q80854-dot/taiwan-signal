@@ -640,6 +640,12 @@ class StateStore:
                 conn.executescript(extra_ddl)
         except Exception as e:
             logger.warning(f"建立 events/watchlist 表失敗（不影響其餘功能）: {e}")
+        # W10b（12/06 複審 #3）：站主報告嚴格閘門的表在啟動時預先建立，使用時不跑 DDL；
+        # 只有啟動當下建表失敗（資料庫暫時連不上）時，第一次使用才補建一次。
+        try:
+            self._ensure_gate()
+        except Exception as e:
+            logger.warning(f"建立 notice_gate 表失敗（第一次使用時再試）: {e}")
         # ★ 新增：2026-09-16——回應三方AI交叉比對（Perplexity/ChatGPT/Gemini）中
         # ChatGPT提出的建議：訊號的「參考價位」（產生訊號當下的價格，即現有的
         # entry_price/current_price欄位）跟「使用者實際成交價」目前是同一個概念，
@@ -1370,7 +1376,14 @@ class StateStore:
             with self._conn() as conn:
                 conn.execute("CREATE TABLE IF NOT EXISTS notice_log (k TEXT PRIMARY KEY, ts BIGINT)")
                 cur = conn.execute("DELETE FROM notice_log WHERE ts<?", (int(_t.time()) - max_age_days * 86400,))
-                return int(cur.rowcount or 0)
+                n = int(cur.rowcount or 0)
+            try:                                  # 嚴格閘門的附屬列一起清（表可能還沒建立）
+                self._ensure_gate()
+                with self._conn() as conn:
+                    conn.execute("DELETE FROM notice_gate WHERE ts<?", (int(_t.time()) - max_age_days * 86400,))
+            except Exception as e:
+                logger.warning(f"prune notice_gate: {e}")
+            return n
         except Exception as e:
             logger.warning(f"prune_notice_log: {e}")
             return 0
@@ -1484,6 +1497,126 @@ class StateStore:
                 conn.execute("DELETE FROM notice_log WHERE k=?", (key,))
         except Exception as e:
             logger.warning(f"release_notice: {e}")
+
+    # ───────── 嚴格閘門（站主盤前／盤後報告；W10b TS-003 第 1 步，站主核准 OD-1206-01 (a)）─────────
+    # claim_notice 在資料庫錯誤時放行、release_notice 不比對持有者：滾動部署時舊實例出錯放行、新實例恢復後再登記，
+    # 同一份報告會送兩次。嚴格閘門與 claim_notice 共用 notice_log 的同一個業務鍵（舊版已登記的也擋得住，反之亦然），
+    # 另在同一交易內寫 notice_gate：持有者、路徑（legacy／ledger）、版本、傳輸狀態（not_started／started／done）。
+    # notice_log 有列但 notice_gate 沒有＝舊版 claim_notice 登記的，視為「舊路徑已處理」。
+    # 部署交接期（12/06 複審 #2）：新版在資料庫錯誤時一律不送，所以「新版放行＋舊版放行」不會發生；
+    # 仍可能雙發的只剩舊版自己的放行——舊版實例的 claim_notice 遇到資料庫錯誤時回 True 照送，這時新版若已取得
+    # （或之後取得）閘門也會送。這是舊程式碼的行為，新版無法阻止；第 1 步上線完成（所有實例都換新版）後就不再存在。
+    # ★ 部署程序（12/06 二審 #7；三審 #5 依實際排程更正時段）：第 1 步與第 2 步的部署（含任何新舊實例並存的
+    #   滾動部署、重啟）在交易日必須避開兩個報告推播窗（台北時間）：
+    #     · 盤前 08:30–13:30：排程 08:35（misfire 寬限到 09:05）、AI 重試約 +8／+16 分鐘，
+    #       重啟補發（job_report_boot_catchup）在 08:35 之後、推播期限 13:30 之前都會補產生並推播；
+    #     · 盤後 21:30–24:00：排程 21:35（寬限到 22:05）、AI 重試約 +20／+40 分鐘，重啟補發 21:35 之後到當日 24:00。
+    #   （帳本開啟時 job_report_delivery_retry 在 08–13 時與 21–23 時每 10 分鐘補送，00 時那一輪只記過期事件、不送。）
+    #   休市日（週末、國定假日）不產生也不推播報告。部署前確認當天已過的報告閘門是 done，部署後看一次站主頁「報告未完成段落」。
+    _gate_ready = False
+
+    def _ensure_gate(self):
+        if not self._gate_ready:
+            with self._conn() as conn:
+                conn.execute("CREATE TABLE IF NOT EXISTS notice_log (k TEXT PRIMARY KEY, ts BIGINT)")
+                conn.execute("CREATE TABLE IF NOT EXISTS notice_gate (k TEXT PRIMARY KEY, holder TEXT, path TEXT, "
+                             "version TEXT, transmit TEXT, ts BIGINT, updated_at BIGINT)")
+            self._gate_ready = True
+
+    def claim_gate(self, key: str, ttl_sec: int, holder: str, path: str, version: Optional[str] = None,
+                   transmit: str = "not_started", extra=None) -> str:
+        """回傳 "ok"（取得）／"taken"（別人已登記，含舊版 claim_notice）／"error"（資料庫錯誤：不放行）。
+        12/06 複審 #1：transmit 可直接給 "started"，extra(conn) 在同一個交易內執行（例如寫入全部投遞段落）——
+        取得發送權、標記已開始傳輸與登記段落是同一個交易，不會停在「已取得、還沒標記」的中間狀態；
+        extra 失敗時整個交易回滾（等同沒取得），回 "error"。
+        12/06 二審 #2：notice_log 已有列、但 notice_gate 的持有者就是這次的 holder（同一次推播的重試）→ 冪等重取，回 "ok"。"""
+        import time as _t
+        try:
+            self._ensure_gate()
+            now = int(_t.time())
+            with self._conn() as conn:
+                conn.execute("DELETE FROM notice_log WHERE k=? AND ts<?", (key, now - ttl_sec))
+                if USE_PG:
+                    cur = conn.execute("INSERT INTO notice_log(k,ts) VALUES(?,?) ON CONFLICT (k) DO NOTHING", (key, now))
+                else:
+                    cur = conn.execute("INSERT OR IGNORE INTO notice_log(k,ts) VALUES(?,?)", (key, now))
+                if (cur.rowcount or 0) <= 0:
+                    # 12/06 二審 #2：Postgres 提交成功但用戶端收到例外（提交結果不明）時，呼叫端會用同一個 holder 重試；
+                    # 閘門已是自己的（且尚未 done／expired）就冪等重取：補寫 extra（段落 ON CONFLICT 不重複）並把 transmit 推進，回 "ok"。
+                    g = conn.execute("SELECT holder, path, version, transmit FROM notice_gate WHERE k=?", (key,)).fetchone()
+                    g = dict(g) if g else None
+                    if not (g and g.get("holder") == holder and g.get("path") == path and g.get("version") == version
+                            and g.get("transmit") in ("not_started", "started")):
+                        return "taken"
+                    if transmit == "started" and g.get("transmit") == "not_started":
+                        conn.execute("UPDATE notice_gate SET transmit=?, updated_at=? WHERE k=? AND holder=?",
+                                     (transmit, now, key, holder))
+                    if extra is not None:
+                        extra(conn)
+                    return "ok"
+                conn.execute("DELETE FROM notice_gate WHERE k=?", (key,))      # 過期的舊閘門列
+                conn.execute("INSERT INTO notice_gate(k,holder,path,version,transmit,ts,updated_at) VALUES(?,?,?,?,?,?,?)",
+                             (key, holder, path, version, transmit, now, now))
+                if extra is not None:
+                    extra(conn)
+            return "ok"
+        except Exception as e:
+            logger.warning(f"claim_gate({key}): {e}（不放行）")
+            return "error"
+
+    def gate_info(self, key: str):
+        """回傳 (狀態, 內容)：("ok", {...})／("missing", None)／("error", None)。
+        舊版 claim_notice 的登記回 path="legacy"、transmit="legacy"（一律視為已嘗試送出）。"""
+        try:
+            self._ensure_gate()
+            with self._conn() as conn:
+                row = conn.execute("SELECT ts FROM notice_log WHERE k=?", (key,)).fetchone()
+                if not row:
+                    return "missing", None
+                g = conn.execute("SELECT holder, path, version, transmit, ts, updated_at FROM notice_gate WHERE k=?",
+                                 (key,)).fetchone()
+            if not g:
+                return "ok", {"holder": None, "path": "legacy", "version": None, "transmit": "legacy", "ts": dict(row)["ts"]}
+            return "ok", dict(g)
+        except Exception as e:
+            logger.warning(f"gate_info({key}): {e}")
+            return "error", None
+
+    def gate_set(self, key: str, transmit: str, holder: Optional[str] = None, version: Optional[str] = None,
+                 conn=None) -> bool:
+        """更新傳輸狀態。給 holder 只改自己的；給 version 只改同版本的；給 conn 就在呼叫端的交易內執行（失敗丟例外）。"""
+        import time as _t
+        sql = "UPDATE notice_gate SET transmit=?, updated_at=? WHERE k=?"
+        args = [transmit, int(_t.time()), key]
+        if holder is not None:
+            sql += " AND holder=?"
+            args.append(holder)
+        if version is not None:
+            sql += " AND version=?"
+            args.append(version)
+        if conn is not None:
+            return (conn.execute(sql, tuple(args)).rowcount or 0) > 0
+        try:
+            self._ensure_gate()
+            with self._conn() as c:
+                return (c.execute(sql, tuple(args)).rowcount or 0) > 0
+        except Exception as e:
+            logger.warning(f"gate_set({key}, {transmit}): {e}")
+            return False
+
+    def release_gate(self, key: str, holder: str) -> bool:
+        """只撤自己的登記，而且只在還沒開始傳輸（transmit=not_started）時撤。回傳是否撤銷。"""
+        try:
+            self._ensure_gate()
+            with self._conn() as conn:
+                cur = conn.execute("DELETE FROM notice_gate WHERE k=? AND holder=? AND transmit='not_started'", (key, holder))
+                if (cur.rowcount or 0) <= 0:
+                    return False
+                conn.execute("DELETE FROM notice_log WHERE k=?", (key,))
+            return True
+        except Exception as e:
+            logger.warning(f"release_gate({key}): {e}")
+            return False
 
     def get_official_volumes(self, code: str, since: str = "2000-01-01") -> Dict[str, int]:
         self._ensure_ov()

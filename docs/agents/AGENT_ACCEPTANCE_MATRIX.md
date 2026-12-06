@@ -77,3 +77,34 @@
 | **G5** | G4 全部，加上 A16、A20 | — | A20 證明多 Agent 有增益 |
 
 每一關交付時都要附上：測試輸出、commit SHA、重現指令、未完成事項。**不刪除、也不放寬任何舊測試。**
+
+---
+
+## 4. G1 實作對照（2026-12-05，開發分支，未合併）
+
+重現指令：
+
+```
+python -m pytest -q tests/agents          # Agent 單元與情境測試（離線、封鎖網路）
+python scripts/agent_smoke_test.py        # 合成快照＋假供應商跑一次 data_incident
+```
+
+| 驗收項 | 實作位置 | 測試 |
+|---|---|---|
+| A01 | `policy.enabled()`；`loop.run_task` 第一關 | `test_agent_loop.py::test_disabled_makes_zero_calls`；全套測試開／關各跑一次，逐項結果比對一致 |
+| A02 | `policy.check_provider`、`check_data_classes`（快照類別＋`owner_goal`）、`G1_OFFLINE_ONLY` | `test_external_provider_not_approved`、`test_goal_data_class_also_needs_approval`、`test_g1_blocks_external_even_when_approved` |
+| A03 | `policy.check_tool_call`；`tools.dispatch`；`loop._turn_shape_problem` | `test_policy_denials`、`test_non_string_tool_name_does_not_crash`、`test_empty_string_arguments_rejected` |
+| A04 | 快照白名單重建；伺服器產生 call_id；自由文字白名單 | `test_injection_bad_model_*`、`test_snapshot_injection_with_good_model`、`test_model_call_id_never_echoed` |
+| A06 | 快照白名單重建；`Snapshot`／`Evidence` 存不可變字串 | `test_payload_has_no_canaries`、`test_injected_and_secret_fields_are_dropped_by_whitelist`、`test_evidence_and_snapshot_are_immutable` |
+| A07 | `snapshot._bind_to_clock`（日期綁定產生時間、公布時間、休市日）；`tools._validity_problem`；`validator._withhold` | `test_insufficient_tool_results_give_no_evidence`、`test_dates_bound_to_snapshot_clock`、`test_non_trading_day_after_publication_cannot_expect_today` |
+| A08 | `claims.CLAIM_TYPES` 伺服器重算；`validator.free_text_problem` 白名單 | `test_claim_rejections`、`test_unverifiable_claim_is_demoted_not_published`、`test_free_text_rejected` |
+| A09 | `Limits`；`loop._call_with_deadline`；`InMemoryBudget`；`IdempotencyRegistry` | `test_endless_tool_calls_hit_round_limit`、`test_hard_deadline_when_provider_ignores_timeout`、`test_budget_*`、`test_idempotency_two_threads` |
+| A10／A21 | `providers.base` 例外分類；暫時性錯誤只重試一次；不改用他家 | `test_transient_error_*`、`test_non_transient_error_not_retried`、`test_bad_final_json_never_succeeds` |
+| A13 | 不改任何既有程式；`config_hash` 不變 | `test_agent_static.py::test_config_hash_unchanged`＋既有 `test_champion_freeze` |
+| A22／A33 | `loop._killed`（讀取例外＝停用），每次呼叫、重試、回覆後、驗證後、發布前都檢查 | `test_kill_*`、`test_kill_switch_error_is_fail_closed` |
+| A30／A31／A37 | 不 import 推播、掃描、Champion、DB、網路與 SDK | `test_agent_static.py`（AST 掃描＋實際 import 後檢查 `sys.modules`） |
+| A32 | `snapshot.strict_json_loads`、`load_snapshot`／`_read_under` | `test_agent_snapshot.py` |
+| A36 | 證據值只來自白名單列舉與日期；句子由伺服器範本產生 | `test_report_contains_only_server_text`、`test_bad_field_marks_only_that_section_invalid` |
+| A40 | `validator._consistency_problem`；快照層日期綁定 | `test_a40_*` |
+
+G1 刻意**沒有**做、留給 G2 的事：真實匯出器與官方交易日曆重算應有日期（B-4）、DB 帳本與跨程序冪等、真供應商 adapter（含 HTTP 逾時與取消；目前逾時的背景執行緒只會被放棄，回覆不會被採用）、報告顯示端的純文字呈現與不自動連結、假說與建議改為伺服器定義的代碼＋固定文案（目前是自由文字白名單＋禁用字，換句話說的比較句仍可能通過，且一律標「未驗證」只給站主看）。
