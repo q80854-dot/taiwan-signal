@@ -25,7 +25,8 @@ class _Sess:
 
         class R:
             status_code = 200
-            def json(self_): return {"msgArray": []}
+            # 12/06：成功要有資料列（空 msgArray 改算「無資料」，不再重置斷路器）
+            def json(self_): return {"msgArray": [{"c": "2330", "z": "1000", "y": "990", "d": "20261204"}]}
         return R()
 
 

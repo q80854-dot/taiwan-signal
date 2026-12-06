@@ -1553,6 +1553,20 @@ class StateStore:
             logger.warning(f"get_inst_dates: {e}")
             return []
 
+    def get_inst_day(self, trade_date: str) -> Optional[Dict[str, Dict]]:
+        """某一交易日（YYYY-MM-DD）已存的全市場三大法人（張）。讀取失敗回 None（與「該日沒有資料」回 {} 分開）。"""
+        try:
+            with self._conn() as conn:
+                rows = conn.execute(
+                    "SELECT code,name,foreign_net,trust_net,total_net FROM inst_daily WHERE trade_date=?",
+                    (trade_date,)
+                ).fetchall()
+            return {r["code"]: {"name": r["name"], "foreign_net": r["foreign_net"], "trust_net": r["trust_net"],
+                                "total_net": r["total_net"]} for r in rows}
+        except Exception as e:
+            logger.warning(f"get_inst_day {trade_date}: {e}")
+            return None
+
     def get_inst_since(self, min_date: str, code: Optional[str] = None) -> List[Dict]:
         """code 有給時只讀那一檔（2026-11-14 記憶體稽核：個股頁原本每次讀全市場 20 天約 2.6 萬列、約 13MB 再於 Python 篩選）。"""
         try:

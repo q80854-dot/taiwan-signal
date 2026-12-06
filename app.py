@@ -194,7 +194,7 @@ from scheduled_jobs import (  # noqa: F401
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, job_econ_warm, job_market_overview_warm,
     job_llm_usage_flush, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot,
     job_refresh_universe_if_stale, job_typhoon_watch, job_freshness_poll, _alert_overdue,
-    job_privacy_purge, job_daily_health_report, job_twse_alt_probe, job_collect_inst, job_refresh_universe,
+    job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_collect_inst, job_refresh_universe,
     _last_scan_tpe_date, _close_scan_done, _SCAN_AUTORETRY_MAX, _try_autoretry_scan, job_unpushed_boot_check,
     job_scan_boot_catchup, job_shadow_resolve, job_scan_watchdog, job_pre_scan_restart, _HEALTH_WATCH_KEY,
     _HEALTH_ALERT_THROTTLE_SEC, _HEALTH_WARN_RENOTIFY_SEC, _notify_owner, _alert_once, _on_job_error, _MISSED_QUIET,
@@ -1509,6 +1509,25 @@ def api_fundamentals(code: str):
     except Exception as e:
         logger.error(f"api_fundamentals: {e}"); return jsonify({"error": str(e)}), 500
 
+_RADAR_KINDS = {"growth", "accel", "value", "all"}
+
+
+def _valid_sector(sec: str) -> bool:
+    """產業參數是否為官方產業分類表（證交所／櫃買共用的兩碼代碼對照）裡的名稱、系統用的「其他／未分類」，
+    或目前全市場清單裡實際出現的產業名稱（產業下拉選單的來源，避免合法選項被擋）。"""
+    try:
+        from stock_universe import INDUSTRY_CODE_MAP
+        if sec in set(INDUSTRY_CODE_MAP.values()) | {"其他", "未分類"}:
+            return True
+    except Exception:
+        pass
+    try:
+        from stock_universe import build_live_universe
+        return any((s.get("sector") or "") == sec for s in build_live_universe())
+    except Exception:
+        return False
+
+
 # ★ 2026-11-11 LIVE13：現金殖利率異常上限。台股正常現金殖利率罕見 >15%，超過多為資料問題
 # （除權息基準／面額變更／拆分／幣別／單位錯置）。顯示層隔離：標示待核對、不當高殖利率、
 # 不進「高殖利率」篩選。2026-11-12 使用者核准後計分面同步隔離（fund_score._valuation），
@@ -1524,6 +1543,9 @@ def api_fundamentals_radar():
         from fund_score import _growth, _valuation
         from state_store import store
         kind = request.args.get("kind", "growth")
+        # 12/06：未知的 kind 原本照樣回 200、空名單（看起來像「沒有符合的股票」）→ 改回 400
+        if kind not in _RADAR_KINDS:
+            return jsonify({"error": "kind 參數不正確", "valid_kinds": sorted(_RADAR_KINDS)}), 400
         rev = fetch_monthly_revenue_map(); val = fetch_valuation_map()
         sig_codes = {r.get("code") for r in store.get_recent_signals(limit=60, days_back=7)}
         rows = []
@@ -1564,8 +1586,12 @@ def api_fundamentals_radar():
             yv = None if (yv is not None and yv > YIELD_ANOMALY_PCT) else yv
             return ((x.get("score") or 0), (x.get("yoy") if kind != "value" else yv) or 0)
         rows.sort(key=_sort_key, reverse=True)
-        return jsonify({"kind": kind, "count": len(rows), "rows": rows[:(3000 if kind == "all" else 60)],   # ★ 2026-12-02：all 原上限 400，前端各條件只能在前 400 檔裡篩，「符合 N 檔」失真
-                        "yield_anomaly_pct": YIELD_ANOMALY_PCT})
+        _resp = {"kind": kind, "count": len(rows), "rows": rows[:(3000 if kind == "all" else 60)],   # ★ 2026-12-02：all 原上限 400，前端各條件只能在前 400 檔裡篩，「符合 N 檔」失真
+                 "yield_anomaly_pct": YIELD_ANOMALY_PCT}
+        if not rows:   # 12/06：空結果明確標示原因（資料暫缺 vs. 真的沒有符合條件的公司）
+            _resp["empty"] = True
+            _resp["empty_reason"] = "no_revenue_data" if not rev else "no_match"
+        return jsonify(_resp)
     except Exception as e:
         logger.error(f"api_fundamentals_radar: {e}"); return jsonify({"error": str(e)}), 500
 
@@ -2336,10 +2362,13 @@ def api_market_rankings():
 def api_market_inst_rank():
     """三大法人買賣超排行（T86，僅上市）。資料量大，與主排行分開載入。"""
     try:
-        from data_fetcher import fetch_institutional_flow, inst_status
+        from data_fetcher import fetch_institutional_flow, inst_flow_info, inst_status
         from stock_universe import build_live_universe
         flow = fetch_institutional_flow() or {}
-        meta = inst_status() or {}
+        # 12/06：日期跟著這份資料走；暫用資料庫較早一天時 stale=True、date＝原資料日
+        meta = dict(inst_flow_info(flow) or {})
+        if not meta.get("date"):
+            meta["date"] = (inst_status() or {}).get("date")
         px = {s.get("code"): s for s in build_live_universe()}
         rows = []
         for code, v in flow.items():
@@ -2355,7 +2384,7 @@ def api_market_inst_rank():
         from collections import Counter
         _pd = Counter((px.get(r["code"]) or {}).get("quote_date") for r in rows if (px.get(r["code"]) or {}).get("quote_date"))
         px_date = _pd.most_common(1)[0][0] if _pd else None
-        return jsonify({"date": meta.get("date"), "px_date": px_date, "n": len(rows),
+        return jsonify({"date": meta.get("date"), "stale": bool(meta.get("stale")), "px_date": px_date, "n": len(rows),
                         "foreign_buy": top("foreign", True), "foreign_sell": top("foreign", False),
                         "trust_buy": top("trust", True), "trust_sell": top("trust", False)})
     except Exception as e:
@@ -2493,7 +2522,11 @@ def _inst_streak_compute():
         dates = store.get_inst_dates(limit=30)            # 新到舊
         if not dates:
             return {"days": 0, "dates": [], "msg": "尚未累積資料"}
-        rows = store.get_inst_since(dates[-1])
+        # 12/06（NEW-13）：依交易日曆逐日判定。資料庫缺某個交易日時，原本直接跳過那天、把前後兩天當成連續，
+        # 連買天數會跨過不知道買賣的那一天。改成只用「從最新一天往前、逐日都有資料」的那一段；
+        # 連買一路延續到缺口前就停，標「未確認」（缺的那天可能中斷，也可能延續）。只影響排行榜顯示，不影響選股。
+        chain, gap = _inst_trading_chain(dates)
+        rows = store.get_inst_since(chain[-1])
         by = {}
         for r in rows:
             by.setdefault(r["code"], {})[r["trade_date"]] = r
@@ -2506,7 +2539,7 @@ def _inst_streak_compute():
             rec = {"code": code, "name": u.get("name") or next(iter(dd.values())).get("name"),
                    "sector": u.get("sector") or "", "close": u.get("close"), "change_pct": u.get("change_pct")}
             for key, tag in (("foreign_net", "f"), ("trust_net", "t")):
-                seq = [(dd.get(d) or {}).get(key, 0) or 0 for d in dates]      # 新到舊，缺日視為 0
+                seq = [(dd.get(d) or {}).get(key, 0) or 0 for d in chain]      # 新到舊；當天有資料但沒有這檔＝沒有法人買賣
                 sign = 1 if seq[0] > 0 else -1 if seq[0] < 0 else 0
                 n = 0; cum = 0
                 if sign:
@@ -2517,18 +2550,43 @@ def _inst_streak_compute():
                             break
                 rec[tag + "_streak"] = n * sign
                 rec[tag + "_cum"] = cum
-                rec[tag + "_5d"] = sum(seq[:5])
+                # 連買一路延續到缺口前：缺的那天不知道，標未確認（實際天數可能更長）
+                rec[tag + "_unconfirmed"] = bool(sign and gap and n == len(chain))
+                rec[tag + "_5d"] = sum(seq[:5]) if len(chain) >= 5 else None   # 不足 5 個連續交易日不湊合計
                 rec[tag + "_today"] = seq[0]
             out.append(rec)
         def top(tag, sign):
             c = [r for r in out if r[tag + "_streak"] * sign >= 2]
             c.sort(key=lambda r: (abs(r[tag + "_streak"]), abs(r[tag + "_cum"])), reverse=True)
             return c[:30]
-        return {"days": len(dates), "dates": dates[:5], "latest": dates[0],
+        return {"days": len(chain), "dates": chain[:5], "latest": dates[0], "missing_day": gap,
                 "foreign_buy": top("f", 1), "foreign_sell": top("f", -1),
                 "trust_buy": top("t", 1), "trust_sell": top("t", -1)}
     except Exception as e:
         return {"error": str(e)}
+
+
+def _inst_trading_chain(dates):
+    """dates：資料庫已有的法人資料日（新到舊，YYYY-MM-DD）。從最新一天往前逐個交易日比對，
+    回傳 (連續都有資料的日期清單（新到舊）, 第一個缺資料的交易日或 None)。查不到交易日曆時保守只用最新一天。"""
+    from datetime import datetime as _dt, timedelta as _td
+    chain = [dates[0]]
+    try:
+        from finmind_data import _tday
+        for d in dates[1:]:
+            want = _dt.strptime(chain[-1], "%Y-%m-%d") - _td(days=1)
+            for _ in range(15):                                   # 往前找上一個交易日（跳過週末、休市日）
+                if _tday(want):
+                    break
+                want -= _td(days=1)
+            w = want.strftime("%Y-%m-%d")
+            if w != d:
+                return chain, w
+            chain.append(d)
+        return chain, None
+    except Exception as e:
+        logger.warning(f"_inst_trading_chain: {type(e).__name__}")
+        return chain, ("unknown" if len(dates) > 1 else None)   # 判斷不了是否連續：只用最新一天，其餘當缺口
 
 
 @app.route("/api/quote/<code>")
@@ -3277,11 +3335,17 @@ def api_screener():
             "sector": request.args.get("sector"),
             "size_cat": request.args.get("size_cat"),
         }
+        # 12/06：產業參數驗證——不在官方產業分類表裡的名稱回 400（原本照樣回 200、0 筆，看起來像「沒有符合的股票」）
+        _sec = (filters.get("sector") or "").strip()
+        filters["sector"] = _sec
+        if _sec and not _valid_sector(_sec):
+            return jsonify({"error": "未知的產業類別", "sector": _sec[:40]}), 400
         for k in ("min_price","max_price","min_chg_pct","max_chg_pct","min_volume_lots"):
             v = request.args.get(k)
             if v not in (None, ""):
                 try: filters[k] = float(v)
-                except ValueError: pass
+                except ValueError:
+                    return jsonify({"error": f"{k} 需為數字"}), 400
         limit = int(request.args.get("limit", 100))
         results = screen_universe(filters)
         # 標記目前有沒有對應的有效訊號，讓篩選結果可以直接跳去個股研究頁看訊號原因
@@ -3295,8 +3359,13 @@ def api_screener():
                 extra["emerging"] = company_info.find_emerging(filters["q"])
             except Exception as _e:
                 logger.warning(f"find_emerging: {_e}")
+        _meta = get_universe_data_meta()
+        if not results:   # 12/06：空結果明確標示原因（產業分類資料暫缺時不說成「沒有這類股票」）
+            extra["empty"] = True
+            extra["empty_reason"] = ("sector_data_unavailable" if (_sec and not _meta.get("sector_data_ok"))
+                                     else "no_match")
         return jsonify({"count": len(results), "total_matched": len(results), "items": results[:limit],
-                         "data_sources": get_universe_data_meta(), **extra})
+                         "data_sources": _meta, **extra})
     except Exception as e: return jsonify({"error": str(e)}), 500
 
 _long_hist_cache = {}
@@ -3536,8 +3605,9 @@ def api_instrument(ticker: str):
         from finmind_data import _tday as _tdy
         out["trading_days"] = [(_t0 - _td(days=k)).strftime("%Y-%m-%d") for k in range(60, -1, -1)
                                if _tdy(_t0 - _td(days=k))]
-    except Exception:
+    except Exception as e:
         out["trading_days"] = None      # 查不到日曆：前端退回原本的日曆天近似
+        out["trading_days_error"] = f"{type(e).__name__}: {e}"
     # 2026-10-08：官方日行情（上市）常晚一天更新，研究頁會停在前一天。改抓證交所 MIS 這一檔的最新成交，
     # 日期較新就以 MIS 為準（收盤後為當日定案價），官方數字保留在 info.official 供對照。
     _q = None
@@ -3695,16 +3765,27 @@ def api_instrument(ticker: str):
             out["vol_official_days"] = n_ov
             _kick_backfill(code, t, n_ov)
         except Exception as _e:
-            out["vol_official_days"] = 0
+            out["vol_official_days"] = None          # 12/06：讀取失敗不是「0 天」
+            out["vol_official_error"] = f"{type(_e).__name__}: {_e}"
     except Exception as e:
         out["ohlcv"] = None; out["indicators"] = None; out["ohlcv_error"] = str(e)
     try:
         from fundamentals import get_profitability_quality, fetch_valuation_map, fetch_monthly_revenue_map
         _tk("before_fundamentals")
-        out["profitability_quality"] = get_profitability_quality(code, include_otc=True)   # 顯示用：含上櫃
+        # 12/06：估值、月營收、獲利品質各自讀取，任一失敗只標那一塊（原本同一個 try，一塊失敗其餘也一起消失）
+        try:
+            out["profitability_quality"] = get_profitability_quality(code, include_otc=True)   # 顯示用：含上櫃
+        except Exception as _e:
+            out["profitability_quality"] = None; out["profitability_quality_error"] = f"{type(_e).__name__}: {_e}"
         _tk("profitability_quality")
-        out["valuation"] = fetch_valuation_map().get(code)
-        out["monthly_revenue"] = fetch_monthly_revenue_map().get(code)
+        try:
+            out["valuation"] = fetch_valuation_map().get(code)
+        except Exception as _e:
+            out["valuation"] = None; out["valuation_error"] = f"{type(_e).__name__}: {_e}"
+        try:
+            out["monthly_revenue"] = fetch_monthly_revenue_map().get(code)
+        except Exception as _e:
+            out["monthly_revenue"] = None; out["monthly_revenue_error"] = f"{type(_e).__name__}: {_e}"
         try:
             from fundamentals import revenue_status
             out["revenue_status"] = revenue_status(code)
@@ -3795,7 +3876,7 @@ def api_instrument(ticker: str):
         try:
             out[key] = _futs[key].result(timeout=timeout)
         except Exception as e:
-            out[key] = default; out[key + "_error"] = str(e)
+            out[key] = default; out[key + "_error"] = str(e) or type(e).__name__   # 逾時的 str(e) 是空字串
     _resolve("ex_dividend", [])
     try:
         from fundamentals import fetch_margin_short_map_display   # 顯示用（重試＋部分失敗短快取），掃描用的不動
@@ -3935,8 +4016,51 @@ def api_instrument(ticker: str):
     except Exception as e:
         out["data_sources_error"] = str(e)
     _tk("total")
+    _instrument_errors(out, _viewer_is_owner())
     logger.info(f"instrument timing {t}: {out['timing']}")
     return jsonify(out)
+
+
+# 12/06：個股研究頁各區塊讀取失敗的中文名稱（failed_blocks 用；前端列出「哪幾塊讀取失敗」，不把失敗顯示成 0）
+_INSTR_BLOCK_LABEL = {
+    "info": "基本資料", "quote": "即時報價", "ohlcv": "日線行情", "fundamentals": "基本面",
+    "profitability_quality": "獲利品質", "valuation": "估值", "monthly_revenue": "月營收", "revenue_status": "營收公布狀態",
+    "fundamental_profile": "基本面評分", "inst": "三大法人", "peers": "同業比較", "margin": "融資融券",
+    "material_news": "重大訊息", "announcements": "公告", "ex_dividend": "除權息", "company_profile": "公司概況",
+    "foreign_holding": "外資持股", "dispersion": "股權分散", "board_holding": "董監持股", "efficiency_days": "經營效率",
+    "analyst_consensus": "分析師共識", "news_items": "個股新聞", "fin_series": "財務指標走勢",
+    "indicator_reading": "技術指標解讀", "active_signal": "目前訊號", "signal_history": "歷史訊號",
+    "data_sources": "資料來源說明", "vol_official": "官方成交量", "trading_days": "交易日曆", "flags": "交易旗標",
+}
+_INSTR_NEUTRAL_ERR = "暫時無法取得，請稍後再試"
+
+
+def _instrument_errors(out: dict, owner: bool) -> None:
+    """把 /api/instruments 各區塊的讀取失敗整理成明確欄位（就地修改）：
+    - 每個失敗區塊都有 <區塊>_error；站主看得到原始錯誤（截短），會員只看中性提示，不含內部細節。
+    - failed_blocks：[{block, label[, detail（只給站主）]}]，前端據此標「讀取失敗」，不把缺的值當 0。"""
+    errs = []
+    for k in list(out.keys()):
+        if not k.endswith("_error"):
+            continue
+        blk = k[:-len("_error")]
+        raw = str(out.get(k) or "讀取失敗")[:300]
+        out[k] = raw if owner else _INSTR_NEUTRAL_ERR
+        e = {"block": blk, "label": _INSTR_BLOCK_LABEL.get(blk, blk)}
+        if owner:
+            e["detail"] = raw
+        errs.append(e)
+    for blk in ("flags", "revenue_status", "fundamental_profile", "announcements"):
+        v = out.get(blk)
+        if isinstance(v, dict) and v.get("error") and (blk + "_error") not in out:
+            raw = str(v.get("error"))[:300]
+            if not owner:                       # 複製後再改：這些 dict 可能是模組快取裡的同一個物件
+                out[blk] = dict(v, error=_INSTR_NEUTRAL_ERR)
+            e = {"block": blk, "label": _INSTR_BLOCK_LABEL.get(blk, blk)}
+            if owner:
+                e["detail"] = raw
+            errs.append(e)
+    out["failed_blocks"] = errs
 
 
 @app.route("/api/scan/force", methods=["POST"])

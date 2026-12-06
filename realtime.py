@@ -229,11 +229,15 @@ def _fetch_batch(part: List[str]) -> Dict[str, Dict]:
             _rows = _js.get("msgArray") or []
             # ★ 2026-12-04（Codex 抓資料建議第 9 項）：一批 10 檔以上卻回空陣列，原本照樣記「成功」，健檢看不出來。
             # 先「觀察」：健檢記失敗、寫警告、累計次數；不重試、不計入斷路（線上還沒看過這種情況，避免誤跳閘停掉 MIS）。
-            # 少於 10 檔的查詢（個股頁、指數，可能是代號本身無效）不算
-            if not _rows and len(part) >= _MIS_EMPTY_MIN:
-                _stats["mis_empty"] = _stats.get("mis_empty", 0) + 1
-                _mis_health(False, _t0, r.status_code, f"HTTP 200 但 msgArray 是空的（要求 {len(part)} 檔）"); _rec = True
-                logger.warning(f"realtime.fetch_mis：要求 {len(part)} 檔回空陣列（累計 {_stats['mis_empty']} 次，可能 session 失效或限流）")
+            # ★ 2026-12-06：少於 10 檔的查詢（個股頁、指數，可能是代號本身無效）回空陣列原本仍落到下面的「成功」分支，
+            # 會把連續失敗次數歸零、解除斷路、更新最後成功時間——MIS 故障時個股頁一查就把故障蓋掉。
+            # 改成一律算「無資料」：不記成功、不歸零失敗計數、不動斷路器；健檢只在大批次時記失敗（小查詢可能只是代號錯）
+            if not _rows:
+                _stats["mis_nodata"] = _stats.get("mis_nodata", 0) + 1
+                if len(part) >= _MIS_EMPTY_MIN:
+                    _stats["mis_empty"] = _stats.get("mis_empty", 0) + 1
+                    _mis_health(False, _t0, r.status_code, f"HTTP 200 但 msgArray 是空的（要求 {len(part)} 檔）"); _rec = True
+                    logger.warning(f"realtime.fetch_mis：要求 {len(part)} 檔回空陣列（累計 {_stats['mis_empty']} 次，可能 session 失效或限流）")
                 return out
             for row in _rows:
                 q = parse_mis_row(row)
@@ -509,17 +513,33 @@ def quality_check(quotes: Dict[str, List], official: List[Dict], today: Optional
             "out_of_limit": out_of_limit, "missing": missing, "mismatch_samples": samples}
 
 
+def _trading_day_open(n: Optional[datetime] = None) -> bool:
+    """今天是交易日（非週末、非休市日）且已過 09:00（台北）。休市判斷查不到時保守視為「不是」（不多打富果）。"""
+    n = n or now_tpe()
+    if n.weekday() > 4 or n.hour * 60 + n.minute < 9 * 60:
+        return False
+    try:
+        from data_fetcher import _is_tw_market_holiday
+        return not _is_tw_market_holiday(n)
+    except Exception:
+        return False
+
+
 def fresh_prices(pairs: Iterable[tuple]) -> Dict:
     """風控用現價：只收「資料日期是今天」的即時成交價（MIS，抓不到再用 Fugle）。
     不退回 Yahoo／日線——現價不新鮮就不判斷，寧可漏報也不用舊價誤報。
     回傳 {"prices": {code: price}, "reasons": {code: 原因}}，原因為 no_trade / stale / source_missing。"""
     pairs = [(c.split(".")[0].upper(), m) for c, m in pairs]
-    today = now_tpe().strftime("%Y-%m-%d")
+    _now = now_tpe()
+    today = _now.strftime("%Y-%m-%d")
+    # 12/06（Codex 抓資料稽核 #4）：MIS 回的是昨天的成交價（日期不是今天）時，原本不問富果、直接判 stale，
+    # 到價檢查拿不到價。交易日開盤後（09:00 起）也改問富果；休市日、開盤前 MIS 本來就只有前一日資料，不打富果
+    _stale_fb = _trading_day_open(_now)
     got = fetch_mis(pairs)
     prices, reasons = {}, {}
     for code, mk in pairs:
         q = got.get(code)
-        if not q or not q.get("price"):
+        if not q or not q.get("price") or (_stale_fb and q.get("date") != today):
             fq = fetch_fugle(code)
             # 2026-12-03 資料來源稽核：風控現價只收「確定是今天」的備援價；日期不明不採用（原本日期空白會被當成今天）
             if fq and fq.get("date") == today and fq.get("price"):

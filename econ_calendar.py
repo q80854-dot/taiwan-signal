@@ -238,7 +238,8 @@ def _fmp_events(frm: str, to: str):
 
 
 def _fred_future_releases(frm: str, to: str):
-    """FRED 官方發布排程，回傳 [(date_str, release_id, release_name)]；未設金鑰或失敗回 []。"""
+    """FRED 官方發布排程，回傳 [(date_str, release_id, release_name)]；未設金鑰回 []，抓取失敗回 None
+    （12/06：分開「來源回空」與「來源失敗」，部分成功時才知道要沿用哪個來源的上一份成功快照）。"""
     key = _fred_key()
     if not key:
         return []
@@ -250,16 +251,20 @@ def _fred_future_releases(frm: str, to: str):
         }, headers=_HEADERS, timeout=12)
         if r.status_code != 200:
             logger.warning(f"econ_calendar FRED HTTP {r.status_code}")
-            return []
+            return None
+        j = r.json()
+        if not isinstance(j, dict) or not isinstance(j.get("release_dates", []), list):
+            logger.warning(f"econ_calendar FRED 非預期回應：{str(j)[:120]}")
+            return None
         out = []
-        for d in (r.json().get("release_dates") or []):
+        for d in (j.get("release_dates") or []):
             ds, rid, nm = d.get("date"), d.get("release_id"), d.get("release_name") or ""
             if ds and frm <= ds <= to:
                 out.append((ds, rid, nm))
         return out
     except Exception as e:
         logger.warning(f"econ_calendar FRED: {e}")
-        return []
+        return None
 
 
 def _fred_series_release(series_id: str):
@@ -359,6 +364,97 @@ def _fred_is_current(release_date: str, obs0_date: str, obs1_date: str) -> bool:
     return gap <= period * 1.6                         # 約 1.6 個週期內＝本期；更舊代表 FRED 尚未更新
 
 
+_SRC_SNAP_MAX_AGE = 12 * 3600      # 與整份 econ_last_good 相同：超過 12 小時的快照不再沿用
+_SRC_LABEL = {"fmp": "FMP", "fred": "FRED"}
+
+
+def _load_source_snapshots() -> dict:
+    snaps = _cache.get("src_good")
+    if snaps is None:
+        snaps = {}
+        try:                                    # 重啟後記憶體清空 → 讀資料庫存的各來源快照
+            from state_store import store
+            g = store.get_meta("econ_src_good")
+            if isinstance(g, dict):
+                snaps = {k: v for k, v in g.items() if isinstance(v, dict) and isinstance(v.get("events"), list)}
+        except Exception:
+            pass
+        _cache["src_good"] = snaps
+    return snaps
+
+
+def _save_source_snapshots(now_snaps: dict):
+    snaps = dict(_load_source_snapshots())
+    t = time.time()
+    for k, evs in now_snaps.items():
+        snaps[k] = {"at": t, "events": evs}
+    _cache["src_good"] = snaps
+    try:
+        from state_store import store
+        store.set_meta("econ_src_good", snaps)
+    except Exception:
+        pass
+
+
+def _merge_source_snapshots(events: list, seen: set, failed: set, frm: str, to: str) -> dict:
+    """把失敗來源的上一份成功快照併回本輪結果（就地修改 events／seen）。回傳 {來源: 快照時間}（有實際補回才列）。"""
+    out = {}
+    snaps = _load_source_snapshots()
+    by_key = {(e.get("date"), str(e.get("zh") or "").lower()): e for e in events}
+    for src in sorted(failed):
+        sn = snaps.get(src) or {}
+        try:
+            at = float(sn.get("at") or 0)
+        except (TypeError, ValueError):
+            at = 0
+        if not at or time.time() - at > _SRC_SNAP_MAX_AGE:
+            continue
+        tag = {"source": _SRC_LABEL.get(src, src), "at": at}
+        used = False
+        for ev in sn.get("events") or []:
+            if not isinstance(ev, dict):
+                continue
+            ds = str(ev.get("date") or "")
+            if not (frm <= ds <= to):
+                continue                              # 已不在本次時間窗內的舊事件不補回
+            key = (ds, str(ev.get("zh") or "").lower())
+            cur = by_key.get(key)
+            if cur is not None:
+                filled = [f for f in ("prev", "estimate", "actual") if cur.get(f) is None and ev.get(f) is not None]
+                for f in filled:
+                    cur[f] = ev[f]
+                if filled:
+                    if not cur.get("unit") and ev.get("unit"):
+                        cur["unit"] = ev["unit"]
+                    cur["stale_fields"] = sorted(set(cur.get("stale_fields") or []) | set(filled))
+                    cur["stale_from"] = tag
+                    used = True
+            else:
+                e2 = dict(ev, stale=True, stale_from=tag)
+                events.append(e2)
+                by_key[key] = e2
+                seen.add(key)
+                used = True
+        if used:
+            out[src] = at
+            logger.warning(f"econ_calendar：{_SRC_LABEL.get(src, src)} 本輪抓取失敗，沿用 {datetime.fromtimestamp(at, _TPE):%m/%d %H:%M} 的快照補回")
+    return out
+
+
+def _unstale(e: dict, fields) -> None:
+    """本輪 FRED 官方值覆蓋了沿用快照補回的欄位：那些欄位不再標「沿用」。"""
+    sf = e.get("stale_fields")
+    if not sf:
+        return
+    left = [f for f in sf if f not in fields]
+    if left:
+        e["stale_fields"] = left
+    else:
+        e.pop("stale_fields", None)
+        if not e.get("stale"):
+            e.pop("stale_from", None)
+
+
 def _cache_age_ok():
     """回傳 (快取內容, 是否仍在有效期內)；沒有快取回 (None, False)。"""
     c = _cache.get("econ")
@@ -369,6 +465,8 @@ def _cache_age_ok():
     # 來源全部失敗（no_source）只快取 2 分鐘，避免一次逾時就整小時沒資料。
     ok = c[1].get("status") == "ok"
     ttl = (90 if _hot_window() else _TTL) if ok else _FAIL_TTL
+    if ok and c[1].get("stale_sources"):
+        ttl = min(ttl, 600)                      # 有來源沿用舊快照：10 分鐘後再試，不鎖一整小時
     return c, time.time() - c[0] < ttl
 
 
@@ -453,6 +551,7 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
                     continue
                 seen.add(key)
                 events.append({
+                    "_src": "fmp",
                     "dt": d_utc.isoformat(),
                     "date": d_tpe.strftime("%Y-%m-%d"),
                     "time": d_tpe.strftime("%H:%M"),
@@ -493,11 +592,27 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
             except Exception:
                 wd = ""
             events.append({
+                "_src": "fred",
                 "dt": ds, "date": ds, "time": "", "weekday": wd,
                 "event": nm, "zh": zh, "importance": imp,
                 "prev": None, "estimate": None, "actual": None, "unit": "",
                 "source": "FRED",
             })
+
+    # 2a) 12/06（Codex 抓資料稽核 #13）：依來源保留最近一次成功的快照。本輪某個來源失敗、另一個成功時，
+    #     不讓較少的結果蓋掉較完整的上一份：同一事件只補回仍在本次時間窗內、且這次缺的舊欄位，
+    #     這次完全沒有的事件整筆補回；補回的都標上快照來源與時間（stale_from），不當成這次抓到的。
+    _failed = {k for k, bad in (("fmp", bool(_fmp_key()) and fmp_rows is None),
+                                ("fred", bool(_fred_key()) and fred_rows is None)) if bad}
+    _snap_now = {k: [{kk: vv for kk, vv in e.items() if kk != "_src"} for e in events if e.get("_src") == k]
+                 for k in ("fmp", "fred") if sources[k]}
+    for e in events:
+        e.pop("_src", None)
+    stale_sources = {}
+    if _failed and (sources["fmp"] or sources["fred"]):
+        stale_sources = _merge_source_snapshots(events, seen, _failed, frm, to)
+    if _snap_now:
+        _save_source_snapshots(_snap_now)
 
     # 2b) FOMC 利率決議：Fed 官方行事曆寫死，只在決議日（會議第 2 天）出現，不天天寫。
     #     僅在已有實際資料來源時加入（避免 no_source / 來源失效時冒出孤單的 FOMC）。
@@ -573,22 +688,28 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
                     # 否則它其實是上一期（FRED 通常晚於官方發布才更新），只能當前值、公佈值留空（不以舊值冒充）。
                     if _fred_is_current(e["date"], o0d, o1d):
                         e["actual"] = obs[0][1]; e["prev"] = o1v; e["unit"] = unit; e["source"] = "FRED"
+                        _unstale(e, ("actual", "prev"))
                     else:
                         e["prev"] = obs[0][1]; e["unit"] = unit; e["source"] = "FRED（本期待更新）"
+                        _unstale(e, ("prev",))
                 elif _fred_is_current(e["date"], o0d, o1d):
                     # ★ 2026-11-06：FMP 有值、且 FRED 官方已納入本期 → 以官方覆蓋（校正 FMP 可能的初值/錯值）。
                     # 若 FRED 尚未納入本期（_fred_is_current=False）→ 保留 FMP 當下值，待短 TTL 重抓再校正，
                     # 避免把 FRED 的「前值」誤當本期公佈值。
                     e["actual"] = obs[0][1]; e["prev"] = o1v; e["unit"] = unit; e["source"] = "FRED（官方校正）"
+                    _unstale(e, ("actual", "prev"))
             elif series_id not in future_taken:           # 最近一筆未來事件：前值＝最後公佈
                 e["prev"] = obs[0][1]
                 e["unit"] = unit
                 e["source"] = "FRED"
+                _unstale(e, ("prev",))
                 future_taken.add(series_id)
 
     status = "ok" if (sources["fmp"] or sources["fred"]) else "no_source"
     out = {"events": events, "status": status, "sources": sources,
            "window": {"from": frm, "to": to}, "tz": "Asia/Taipei", "at": time.time()}
+    if stale_sources:
+        out["stale_sources"] = stale_sources          # {來源: 沿用的快照時間}；畫面註明「沿用 X 時的資料」
     if status != "ok" and (_fmp_key() or _fred_key()):
         good = _cache.get("econ_good")
         if not good:

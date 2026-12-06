@@ -1339,10 +1339,37 @@ def job_privacy_purge():
         logger.warning(f"privacy purge: {type(e).__name__}")
 
 
+_HOLIDAY_CAL_ALERT_TTL = 7 * 86400     # 同一年度最多每週通知一次（跨實例以資料庫去重）
+
+
+def _check_holiday_calendar(now=None) -> bool:
+    """DATA-12（12/06）：每年 11 月起，若靜態休市表還沒有明年，通知站主補上（只給站主；每週最多一次）。回傳是否有發通知。"""
+    try:
+        from data_fetcher import holiday_calendar_status
+        st = holiday_calendar_status(now)
+    except Exception as e:
+        logger.warning(f"_check_holiday_calendar: {type(e).__name__}")
+        return False
+    if not st.get("check") or st.get("static"):
+        return False
+    y = st.get("year")
+    off = {True: "證交所官方休市表目前查得到", False: "證交所官方休市表目前還查不到", None: "證交所官方休市表目前查詢失敗，無法確認是否有"}[st.get("official")]
+    return _alert_once(f"holiday_calendar_missing:{y}",
+                       f"📅 明年（{y}）休市日曆尚未載入\n"
+                       f"程式內建的備援休市表（config.TW_MARKET_HOLIDAYS）還沒有 {y} 年；{off} {y} 年的日期。\n"
+                       f"影響：{y} 年起若官方休市表查詢失敗，平日國定假日會被當成開盤日（掃描、報告、資料新鮮度判斷都會受影響）。\n"
+                       f"處置：依證交所公告的 {y} 年休市日補進靜態表後部署。此通知每週最多一次。",
+                       "warning", ttl_sec=_HOLIDAY_CAL_ALERT_TTL)
+
+
 def job_daily_health_report():
     """★ 2026-12-01 使用者要求「每日偵測然後回報 TG」：每天 08:40 發一則系統日報（正常也發，
     讓站主分得出「沒事」與「監測本身壞了」）。內容：健檢總結、異常／留意項目、證交所備用主機測試、
     今日 08:20 綜合定案狀態。"""
+    try:                                   # 12/06 DATA-12：明年休市日曆檢查（獨立去重通知，失敗不影響日報）
+        _check_holiday_calendar()
+    except Exception as e:
+        logger.warning(f"job_daily_health_report 休市日曆檢查：{type(e).__name__}")
     try:
         import health
         from state_store import store

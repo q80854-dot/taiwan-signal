@@ -1072,6 +1072,38 @@ def _get_raw_universe_inner(force_refresh=False) -> Dict:
 
 _RAW_DL_LOCK = threading.Lock()
 
+_KEEP_COMPLETE_RATIO = 0.9    # 同一個行情日：這次檔數少於已存那份的九成，視為殘缺
+
+
+def _keep_newer_market(fresh: List[Dict], prior_stocks: List[Dict], market: str):
+    """12/06（Codex 抓資料稽核 #2）：某市場這次抓到的行情，和上一份已存的同市場行情比較。
+    已存那份是已定案的官方行情（不含盤中底表、階段不明的列），且
+    ① 行情日期較新，或 ② 同一個行情日但這次少了一成以上的檔數 → 回傳已存那份（列的行情日期照舊），
+    否則回傳這次抓到的。兩邊有任一邊判斷不出行情日期時不比較（不猜），照用這次的。
+    回傳 (要用的列, 沿用原因 newer_date／more_complete 或 None)。"""
+    if not fresh:
+        return fresh, None
+    prior_m = [s for s in (prior_stocks or []) if isinstance(s, dict) and s.get("market") == market]
+    if not prior_m:
+        return fresh, None
+    final = [s for s in prior_m if not (s.get("intraday_base") or s.get("phase_unknown") or s.get("live"))]
+    if len(final) < _KEEP_COMPLETE_RATIO * len(prior_m):
+        return fresh, None                      # 已存那份大半是盤中／階段不明的列：不拿來擋新資料
+    pd, fd = dominant_quote_date(final), dominant_quote_date(fresh)
+    if not pd or not fd:
+        return fresh, None
+    reason = None
+    if pd > fd:
+        reason = "newer_date"
+    elif pd == fd and len(fresh) < _KEEP_COMPLETE_RATIO * len(final):
+        reason = "more_complete"
+    if not reason:
+        return fresh, None
+    _lbl = "上市" if market == "TSE" else "上櫃"
+    logger.warning(f"{_lbl}日行情：本次抓到 {fd}（{len(fresh)} 檔），已存的官方行情 {pd}（{len(prior_m)} 檔）"
+                   f"{'較新' if reason == 'newer_date' else '較完整'}，沿用已存那份（保留原行情日期）")
+    return [dict(s) for s in prior_m], reason
+
 
 def _download_raw_universe_once() -> Dict:
     """★ 2026-12-01：同時只允許一個執行緒下載全市場清單（單一航班）。
@@ -1099,9 +1131,22 @@ def _download_raw_universe() -> Dict:
     # quote_date，盤中 build_live_universe() 會用 MIS 官方即時價覆蓋，不會顯示過期價），
     # 標記該市場為 stale 並告警；絕不讓一整個市場從清單裡消失。
     tse_stale = otc_stale = False
+    tse_kept = otc_kept = None
+    # 12/06（Codex 抓資料稽核 #2）：上市 API 落後、網站也失敗時，仍會回非空的舊表；上櫃也可能回舊表。
+    # 存檔前逐市場和上一份已存的官方行情比：已存的日期較新，或同一天但這次少了一成以上的檔數，
+    # 就沿用已存那份（保留原本的行情日期），不讓較舊或殘缺的行情把較新的版本覆蓋掉。
+    _prior_raw = None
+    if tse and tpex:
+        _prior_raw = _raw_mem_cache or _read_raw_from_disk() or _load_raw_from_db()
+        if _prior_raw:
+            _prior_raw = _mark_intraday_base(_prior_raw)
+            _pst = _prior_raw.get("stocks") or []
+            tse, tse_kept = _keep_newer_market(tse, _pst, "TSE")
+            tpex, otc_kept = _keep_newer_market(tpex, _pst, "OTC")
+            tse_stale, otc_stale = bool(tse_kept), bool(otc_kept)
     if not tse or not tpex:
         # 沿用的舊列先補標行情階段與未知量，再併入新清單（新清單會帶 phase_marked，之後不再補標；Codex 第 6 輪）
-        prior = _mark_intraday_base(_raw_mem_cache or _read_raw_from_disk() or _load_raw_from_db())
+        prior = _mark_intraday_base(_prior_raw or _raw_mem_cache or _read_raw_from_disk() or _load_raw_from_db())
         prior_stocks = (prior or {}).get("stocks") or []
         if not tse:
             kept = [s for s in prior_stocks if s.get("market") == "TSE"]
@@ -1173,6 +1218,8 @@ def _download_raw_universe() -> Dict:
                "tse_quote_date": tse_quote_date,
                "otc_quote_date": otc_quote_date,
                "tse_stale": tse_stale, "otc_stale": otc_stale,
+               # 沿用較新已存官方行情的原因（newer_date／more_complete）；None＝用本次抓到的
+               "tse_kept_prior": tse_kept, "otc_kept_prior": otc_kept,
                "dates_mismatch": bool(tse_quote_date and otc_quote_date and tse_quote_date != otc_quote_date)}
     _write_raw_to_disk(payload)
     _save_raw_to_db(payload)
