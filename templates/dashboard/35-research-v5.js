@@ -932,7 +932,7 @@ function v5TabFin(){
      ・版面：線圖（SVG，無文字）、右側倍數標籤欄（固定 46px 寬、1:1 不縮放）、下方年份列（HTML）分開，任何寬度、轉向都不會
        切字或侵入繪圖區；倍數標籤彼此間隔 12px，被推離自己的線超過 6px 時畫引線。 */
   let rivC='',rivNo='';
-  const etAll=(M.eps_ttm||[]).filter(r=>/^\d{4}-\d{2}/.test(String(r.date||''))).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
+  const etAll=(Array.isArray(M.eps_ttm)?M.eps_ttm:[]).filter(r=>r&&typeof r==='object'&&/^\d{4}-\d{2}/.test(String(r.date||''))).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
   const etPos=etAll.filter(r=>(v5Num(r.value)||0)>0);
   /* 公告日前視防護（Codex A）：月底 t 只用「t 之前已過法定公告期限」的近四季 EPS——
      Q1 5/15、Q2 8/14、Q3 11/14、Q4（年報）次年 3/31，期限當天以後的月底才採用；期限前沿用上一季可得的 TTM。
@@ -951,7 +951,7 @@ function v5TabFin(){
       let n=ymN(ym);n-=n%3===2?0:(n%3+1);   // 不晚於本月的最近季末月
       for(let j=0;j<6;j++,n-=3){const k=ymS(n),a=qAvail(k);if(a&&a<me)return k;}return null;};
     const epsAt=ym=>{const k=usableQ(ym),r=k?etBy[k]:null,v=r?v5Num(r.value):null;return v!=null&&v>0?v:null;};
-    const ks=[];if(lastYm)for(let n=ymN(firstYm);n<=ymN(lastYm);n++)ks.push(ymS(n));   // 從這份日線第一個有資料的月份起（不在左側留整段空白）；中間缺月仍保留位置
+    const ks=[];if(lastYm)for(let n=ymN(firstYm);n<=ymN(lastYm);n++)ks.push(ymS(n));   // 從「第一筆正 EPS 的公告月份」與「這份日線第一個有資料的月份」兩者較晚的那個月起（更早沒有 EPS 可畫，也不在左側留整段空白）；中間缺月仍保留位置
     const pts=ks.map(k2=>({k:k2,p:mo[k2]==null?null:mo[k2],e:epsAt(k2)}));
     return {ld,pts,nE:pts.filter(q=>q.e!=null).length,nP:pts.filter(q=>q.p!=null).length};};
   const _ok=r=>!!r&&r.pts.length>3&&r.nE>3&&r.nP>1;   // 能畫的條件：EPS 月份至少 4 個、收盤月份至少 2 個
@@ -979,7 +979,7 @@ function v5TabFin(){
       const P=(i,v)=>rx(i).toFixed(1)+','+ry(v).toFixed(1);
       const ln=m=>runs.map(r=>r.map((i,j)=>(j?'L':'M')+P(i,pts[i].e*m)).join(' ')+(r.length===1?' l0.01,0':'')).join(' ');
       const band=(a,b2)=>runs.filter(r=>r.length>1).map(r=>r.map((i,j)=>(j?'L':'M')+P(i,pts[i].e*b2)).join(' ')+' '+r.slice().reverse().map(i=>'L'+P(i,pts[i].e*a)).join(' ')+' Z').join(' ');
-      const pPath=(()=>{let pen=false;return pts.map((x,i)=>{if(x.p==null){pen=false;return '';}const s2=(pen?'L':'M')+P(i,x.p);pen=true;return s2;}).join(' ');})();
+      const pPath=pts.map((x,i)=>{if(x.p==null)return '';const pv2=i>0&&pts[i-1].p!=null,nx=i<pts.length-1&&pts[i+1].p!=null;return (pv2?'L':'M')+P(i,x.p)+(!pv2&&!nx?' l0.01,0':'');}).join(' ');   // 前後月都沒有收盤的單獨一點畫成圓點（線帽為圓），不會整個看不到（Codex 第 14 輪）
       const rc=['var(--rv1)','var(--rv2)','var(--rv3)','var(--rv4)'];   /* 2026-12-02（第三方審查）：深色模式下淺色帶＋白線看不見 → 改主題 token */
       const L=pts[pts.length-1],mFmt=m=>v5F(m,mDg)+'x';
       /* 倍數標籤：放在右側標籤欄，位置＝最新一個月該倍數價位；彼此至少 12px，出界就整串推回；離開自己的線超過 6px 畫引線 */
