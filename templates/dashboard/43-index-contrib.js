@@ -141,6 +141,6 @@ function icDraw(){
   const dt=el.querySelector('details.ic-ck');if(dt)dt.addEventListener('toggle',()=>{_ic.open=dt.open;});
   icDrawList();
   if(qFocus){const q=document.getElementById('ic-q');if(q){q.focus();try{q.setSelectionRange(qPos,qPos);}catch(e){}}}
-  else if(fTab){const b=el.querySelector(`#ic-tabs .tab[data-t="${fTab}"]`);if(b)b.focus();}
+  else if(fTab){const b=el.querySelector(`#ic-tabs .tab[data-t="${fTab}"]`)||el.querySelector('#ic-tabs .tab.on');if(b)b.focus();}
   else if(fSum){const sm2=el.querySelector('details.ic-ck>summary');if(sm2)sm2.focus();}
 }

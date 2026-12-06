@@ -48,6 +48,7 @@ INDEX_REPORT = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?response=js
 REF_OPENAPI = "https://openapi.twse.com.tw/v1/exchangeReport/TWT84U"
 EXRIGHT_REPORT = "https://www.twse.com.tw/rwd/zh/exRight/TWT49U?startDate={d}&endDate={d}&response=json"   # 參數順序不同會回 307（實測）
 CHANGED_OPENAPI = "https://openapi.twse.com.tw/v1/exchangeReport/TWT85U"
+EXDIV_OPENAPI = "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"   # 除權除息預告表：現金股利、無償配股率、現增
 INDEX_NAME = "發行量加權股價指數"
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; taiwan-signal/1.0)", "Accept": "application/json,text/csv,*/*"}
 TIMEOUT = (5, 15)
@@ -60,6 +61,7 @@ SRC_LABEL = {
     "ref": "證交所 OpenAPI 上市個股股價升降幅度（TWT84U）開盤競價基準",
     "exright": "證交所 除權除息計算結果表（TWT49U）",
     "changed": "證交所 OpenAPI 變更交易方法名單（TWT85U）",
+    "exdiv": "證交所 OpenAPI 除權除息預告表（TWT48U）現金股利、配股率、現金增資",
     "profile": "證交所 OpenAPI 上市公司基本資料（t187ap03_L）已發行普通股數、上市日期",
     "rule": "證交所《發行量加權股價指數編製要點》",
 }
@@ -296,7 +298,6 @@ def _exright_rows(d: dict, date: str) -> Optional[Dict[str, dict]]:
     if any(n not in fields for n in need):
         return {} if not d.get("data") else None
     ix = {n: fields.index(n) for n in need}
-    i_div = fields.index("減除股利參考價") if "減除股利參考價" in fields else None
     i_open = fields.index("開盤競價基準") if "開盤競價基準" in fields else None
     out = {}
     for r in d.get("data") or []:
@@ -307,27 +308,48 @@ def _exright_rows(d: dict, date: str) -> Optional[Dict[str, dict]]:
         if kind not in ("息", "權", "權息"):
             kind = "?"
         out[code] = {"kind": kind, "prev_close": _num(r[ix["除權息前收盤價"]]), "ref": _num(r[ix["除權息參考價"]]),
-                     "ex_div_ref": _num(r[i_div]) if i_div is not None and i_div < len(r) else None,
                      "open_ref": _num(r[i_open]) if i_open is not None and i_open < len(r) else None}
     return out
 
 
-def _event_base(ev: dict) -> Tuple[Optional[float], Optional[str]]:
-    """除權息日的前一日基準價（每股，以除權後股數計）。
-    價格指數：現金股利不調整基值（下跌要算進指數）；無償配股市值不變。
-      除權息參考價 = (前收 − 現金股利) ÷ (1 + 配股率)，減除股利參考價 = 前收 − 現金股利
-      → 1 + 配股率 = 減除股利參考價 ÷ 除權息參考價 → 基準價 = 前收 ÷ (1 + 配股率) = 前收 × 除權息參考價 ÷ 減除股利參考價
-    只除息時（配股率 0）＝前收；只除權時（現金 0）＝除權息參考價。欄位不足回 (None, 原因)。"""
-    pc, ref, dref = ev.get("prev_close"), ev.get("ref"), ev.get("ex_div_ref")
-    kind = ev.get("kind")
-    if kind == "息" and pc:
-        return pc, "除息：以除息前收盤價為基準（價格指數除息不調整基值）"
-    if kind in ("權", "權息") and pc and ref and dref and dref > 0:
-        return pc * ref / dref, ("除權：以除權息參考價為基準" if kind == "權" else
-                                 "除權息：現金股利部分照算入指數漲跌、配股部分依配股率調整基準")
+def _exdiv_rows(rows, date: str) -> Optional[Dict[str, dict]]:
+    """TWT48U 除權除息預告表：只取除權息日＝date 的列。數值缺空白視為 0（官方空白＝沒有該項）。"""
+    if not isinstance(rows, list):
+        return None
+    out = {}
+    for x in rows:
+        if not isinstance(x, dict) or _roc_to_iso(x.get("Date")) != date:
+            continue
+        code = str(x.get("Code") or "").strip()
+        if not code:
+            continue
+        z = lambda k: _num(x.get(k)) or 0.0
+        out[code] = {"cash": z("CashDividend"), "stock": z("StockDividendRatio"),
+                     "sub": z("SubscriptionRatio"), "sub_px": z("SubscriptionPricePerShare")}
+    return out
+
+
+def _event_base(ev: dict, ed: Optional[dict] = None) -> Tuple[Optional[float], Optional[str], bool]:
+    """除權息日的前一日基準價（每股，以除權後股數計），回 (基準價, 說明, 是否近似)。
+    編製要點五：現金股利不調整基值（除息造成的下跌要算進指數）；無償配股市值不變；現金增資以認購價×增資股數調整基值。
+    證交所參考價：除權息參考價 = (前收 − 現金股利 + 認購價×現增率) ÷ (1 + 無償配股率 + 現增率)
+    → 指數用的基準價 = (前收 + 認購價×現增率) ÷ (1 + 無償配股率 + 現增率) = 除權息參考價 + 現金股利 ÷ (1 + 配股率 + 現增率)
+    配股率等取自 TWT48U，並用上式反算除權息參考價與 TWT49U 核對，對不上就不用。"""
+    pc, ref, kind = ev.get("prev_close"), ev.get("ref"), ev.get("kind")
+    if kind == "息" and pc and not (ed and (ed["stock"] > 0 or ed["sub"] > 0)):
+        return pc, "除息：以除息前收盤價為基準（價格指數除息不調整基值）", False
+    if kind in ("權", "權息", "息") and pc and ref and ed:
+        den = 1 + ed["stock"] + ed["sub"]
+        chk = (pc - ed["cash"] + ed["sub_px"] * ed["sub"]) / den
+        if abs(chk - ref) <= max(0.051, ref * 0.001):
+            base = (pc + ed["sub_px"] * ed["sub"]) / den
+            return base, ("除權息：現金股利照算入指數漲跌，配股／現金增資依官方配股率調整基準（已與除權息參考價核對）"
+                          if ed["cash"] > 0 else "除權：以除權息參考價為基準（已與配股率、現金增資核對）"), False
     if kind == "權" and ref:
-        return ref, "除權：以除權息參考價為基準"
-    return None, None
+        return ref, "除權：以除權息參考價為基準（未取得配股明細核對，假設無現金股利）", ed is None
+    if kind == "權息" and ref:
+        return ref, "除權息：現金股利部分無法與配股分開（除權除息預告表取不到或對不上），點數為近似值", True
+    return None, None, False
 
 
 # ───────────────────────── 抓取 ─────────────────────────
@@ -393,7 +415,8 @@ def _fetch_index(kind: str) -> Optional[Dict]:
 def _fetch_aux(date: str) -> dict:
     """③④⑤：依交易日快取；取不到的項目是 None（計算時會標示，不假裝有）。"""
     old = _aux_cache.get(date) or {}
-    if old.get("refs") is not None and old.get("events") is not None and old.get("changed") is not None:
+    if (old.get("refs") is not None and old.get("events") is not None and old.get("changed") is not None
+            and (old.get("exdiv") is not None or not old.get("events"))):
         return old
     aux = dict(old)
     if aux.get("refs") is None:
@@ -411,6 +434,13 @@ def _fetch_aux(date: str) -> dict:
         except Exception as ex:
             logger.warning(f"index_contrib: 除權除息計算結果表（TWT49U）取不到：{type(ex).__name__}")
             aux["events"] = None
+    if aux.get("exdiv") is None and aux.get("events"):            # 當天有除權息股才需要配股明細
+        try:
+            r = _get(EXDIV_OPENAPI)
+            aux["exdiv"] = _exdiv_rows(r.json(), date) if r.status_code == 200 else None
+        except Exception as ex:
+            logger.warning(f"index_contrib: 除權除息預告表（TWT48U）取不到：{type(ex).__name__}")
+            aux["exdiv"] = None
     if aux.get("changed") is None:
         try:
             r = _get(CHANGED_OPENAPI)
@@ -490,6 +520,7 @@ def compute(day: List[Dict], idx: Dict, prof: Dict[str, dict], used: Dict, prof_
     """純計算（方便測試）：成分判定 → 逐筆檢核 → 基準價 → 權重 → 貢獻點數 → 與官方指數對帳。"""
     aux = aux or {}
     refs, events, changed = aux.get("refs"), aux.get("events"), aux.get("changed")
+    exdiv = aux.get("exdiv")
     date = idx.get("date")
     ref_bad = 0
     if refs and aux.get("ref_close"):                  # 開盤競價基準表的「該日收盤價」要和日行情一致，否則整張不用
@@ -505,7 +536,7 @@ def compute(day: List[Dict], idx: Dict, prof: Dict[str, dict], used: Dict, prof_
         agree = dis = 0
         for x in day:
             c, cl, ch = x.get("code"), x.get("close"), x.get("change")
-            if c in refs and cl is not None and ch not in (None, 0) and x.get("date") == date and x.get("flag") != "X":
+            if c in refs and cl is not None and ch is not None and x.get("date") == date and x.get("flag") != "X":
                 if abs((cl - ch) - refs[c]) <= 0.0051:
                     agree += 1
                 else:
@@ -559,11 +590,14 @@ def compute(day: List[Dict], idx: Dict, prof: Dict[str, dict], used: Dict, prof_
         p0, basis = None, None
         if not reason:
             if ev:
-                p0, basis = _event_base(ev)
+                p0, basis, approx = _event_base(ev, (exdiv or {}).get(code) if exdiv is not None else None)
                 if p0 is None:
                     notes.append("除權息資料不足（類別或欄位缺漏），以開盤競價基準計算")
-                elif ev["kind"] in ("權", "權息"):
-                    notes.append("除權日的已發行股數可能尚未反映配股，權重為近似值")
+                else:
+                    if approx:
+                        basis = "近似：" + basis       # 不以「除權：」開頭 → 列為「注意」
+                    if ev["kind"] in ("權", "權息"):
+                        notes.append("除權日的已發行股數可能尚未反映配股或增資，權重為近似值")
             if p0 is None and ref is not None:
                 p0 = ref
             if p0 is None and flag != "X" and close is not None and change is not None:
@@ -604,7 +638,11 @@ def compute(day: List[Dict], idx: Dict, prof: Dict[str, dict], used: Dict, prof_
             if code in pick:
                 continue
             p = prof.get(code) or {}
-            if not p or p.get("market") not in (None, "TSE") or str(p.get("industry") or "").strip() == "91":
+            if p and (p.get("market") not in (None, "TSE") or str(p.get("industry") or "").strip() == "91"):
+                continue
+            if not p:                                  # 基本資料也沒有：無法判斷是否為成分股、也無股數 → 列為未知缺漏
+                excluded.append({"code": code, "name": code, "reason": "日行情與上市公司基本資料都沒有這檔，無法判斷",
+                                 "_mcap": None})
                 continue
             if changed is not None and code in changed:
                 continue
@@ -636,22 +674,24 @@ def compute(day: List[Dict], idx: Dict, prof: Dict[str, dict], used: Dict, prof_
         status = "warn"
     else:
         status = "fail"
-        problems.append(f"個股加總與官方漲跌點數差 {resid:+.2f} 點，超過門檻 {tol_warn:.2f} 點")
+        problems.append(f"個股加總與官方漲跌點數的差距超過門檻 {tol_warn:.2f} 點")
     if miss_pct > MISSING_MAX_PCT:
         status = "fail"
         problems.append(f"成分股中資料缺漏而排除的市值約 {miss_pct:.2f}%，超過 {MISSING_MAX_PCT:g}%")
     if miss_unknown > MISSING_UNKNOWN_MAX:
         status = "fail"
         problems.append(f"有 {miss_unknown} 檔成分股缺股數或價格、無法估計缺漏市值，超過 {MISSING_UNKNOWN_MAX} 檔")
-    elif miss_unknown and status == "pass":
-        status = "warn"
     gaps = []
+    if miss_unknown and miss_unknown <= MISSING_UNKNOWN_MAX:
+        gaps.append(f"有 {miss_unknown} 檔成分股缺股數或基本資料、無法估計市值（見排除清單），點數可能略有偏差")
     if refs is None:
         gaps.append("開盤競價基準表（TWT84U）暫時取不到或與日行情對不上：不比價（X）股票無法辨識，點數可能偏差")
     if events is None:
         gaps.append("除權除息計算結果表（TWT49U）暫時取不到：除息股以參考價計算，點數可能偏差")
     if changed is None:
         gaps.append("變更交易方法名單（TWT85U）暫時取不到：全額交割股可能被算入")
+    if events and exdiv is None and any(e.get("kind") in ("權", "權息") for e in events.values()):
+        gaps.append("除權除息預告表（TWT48U）暫時取不到：除權股的配股與現金股利無法核對，以除權息參考價近似")
     if gaps and status == "pass":
         status = "warn"
     show_pts = status != "fail"
@@ -684,6 +724,8 @@ def compute(day: List[Dict], idx: Dict, prof: Dict[str, dict], used: Dict, prof_
                 {"name": SRC_LABEL["ref"], "date": date if refs is not None else None, "missing": refs is None},
                 {"name": SRC_LABEL["exright"], "date": date if events is not None else None, "missing": events is None},
                 {"name": SRC_LABEL["changed"], "missing": changed is None},
+                {"name": SRC_LABEL["exdiv"], "missing": bool(events) and exdiv is None,
+                 "note": None if events else "今天沒有除權息股，不需要"},
                 {"name": SRC_LABEL["profile"], "fetched_at": prof_at},
                 {"name": SRC_LABEL["rule"], "note": "成分股選股原則、無成交與除權息處理"}]
     return {
@@ -698,7 +740,7 @@ def compute(day: List[Dict], idx: Dict, prof: Dict[str, dict], used: Dict, prof_
             "included": len(rows), "excluded": len(excluded), "nonmember": len(nonmember), "missing_unknown": miss_unknown,
             "warned": sum(1 for r in rows if r["warn"]), "missing_mcap_pct": round(miss_pct, 3),
             "notrade": sum(1 for r in rows if any(n.startswith("當日無成交") for n in r["notes"])),
-            "events": sum(1 for r in rows if any(n.startswith(("除息：", "除權：", "除權息：")) for n in r["notes"])),
+            "events": sum(1 for r in rows if any(n.startswith(("除息：", "除權：", "除權息：", "近似：除")) for n in r["notes"])),
             "date_mismatch": sum(1 for e in excluded if e["reason"].startswith("行情日期")),
             "problems": problems, "gaps": gaps,
             "rules": [
@@ -780,7 +822,7 @@ def _refresh() -> Dict:
         try:
             from state_store import store
             if not publishable(saved) or saved["date"] <= data["date"]:     # 交易日優先；同日才比計算時間
-                store.set_meta_if_newer("index_contrib_last", data, float(data["computed_at"]))
+                store.set_meta_if_newer("index_contrib_last", data, _stamp(data))
         except Exception:
             pass
         return data
@@ -797,6 +839,14 @@ def _refresh() -> Dict:
         return data
     c.update(at=time.time(), data=data, ttl=_TTL_FAIL)
     return data
+
+
+def _stamp(data: dict) -> float:
+    """寫入儲存區的時間戳：先比交易日、同日再比計算時間（交易日 00:00 UTC ＋ 計算時間差 × 1e-5 秒，30 天內不超過 26 秒）。
+    比較在 SQL 內完成，多程序並行也不會讓較舊的交易日蓋掉較新的。"""
+    import datetime as _dt
+    d0 = _dt.datetime.strptime(data["date"], "%Y-%m-%d").replace(tzinfo=_dt.timezone.utc).timestamp()
+    return d0 + min(max(0.0, float(data["computed_at"]) - d0), 7e6) * 1e-5
 
 
 def _bg():
