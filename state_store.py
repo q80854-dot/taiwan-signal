@@ -175,9 +175,20 @@ class _CursorShim:
         if self._pid != os.getpid():
             raise psycopg2.InterfaceError("連線屬於父程序（fork 前借出），子程序不可使用")
 
+    def _ddl_wait_for_lock(self, sql: str, force: bool = False):
+        """12/06 P2 審查 L1：各模組第一次使用時才建表／加欄位／建索引（CREATE、ALTER、DROP），
+        維持改版前「等到拿到鎖為止」，不受 5 秒 lock_timeout 限制（逾時會讓建表失敗、該功能整段報錯）。
+        SET LOCAL 只影響這一筆交易。"""
+        if getattr(self, "_ddl_unlocked", False) or not PG_LOCK_TIMEOUT_MS:
+            return
+        if force or sql.lstrip().upper().startswith(("CREATE", "ALTER", "DROP")):
+            self._raw.execute("SET LOCAL lock_timeout = 0")
+            self._ddl_unlocked = True
+
     def execute(self, sql: str, params: tuple = ()):
         if self._pg:
             self._same_process()
+            self._ddl_wait_for_lock(sql)
             self._raw.execute(sql.replace("?", "%s"), params)
             return self._raw
         return self._raw.execute(sql, params)
@@ -186,6 +197,7 @@ class _CursorShim:
         # psycopg2 cursor.execute 可以一次送出多個以 ; 分隔的 DDL 陳述句，不需要 executescript
         if self._pg:
             self._same_process()
+            self._ddl_wait_for_lock(sql, force=True)       # executescript 只用於建表／建索引
             self._raw.execute(sql)
         else:
             self._raw.executescript(sql)

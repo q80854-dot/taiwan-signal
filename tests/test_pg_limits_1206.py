@@ -357,3 +357,33 @@ def test_real_postgres_session_limits():
     env = dict(os.environ, DATABASE_URL=PG_URL, PG_LOCK_TIMEOUT_MS="1000", PG_IDLE_TX_TIMEOUT_MS="1500")
     r = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, timeout=180)
     assert r.returncode == 0 and "OK" in r.stdout, r.stdout[-2000:] + r.stderr[-3000:]
+
+
+# ── 12/06 P2 審查 L1：各模組第一次使用時的建表／加欄位維持改版前的等鎖行為 ──
+def test_module_ddl_waits_for_lock_but_dml_does_not(fake):
+    store, made = fake
+    with store._conn() as c:
+        c.execute("SELECT 1")
+        c.execute("INSERT INTO t VALUES (?)", (1,))
+    assert not any("lock_timeout" in q for q in made[0].sql)          # 一般讀寫：仍受 5 秒 lock_timeout
+    n = len(made[0].sql)
+    with store._conn() as c:
+        c.execute("  alter TABLE x ADD COLUMN IF NOT EXISTS y TEXT")
+        c.execute("CREATE INDEX IF NOT EXISTS i ON x(y)")
+    new = [q for c in made for q in c.sql][n:]
+    assert new.count("SET LOCAL lock_timeout = 0") == 1                 # 同一筆交易只設一次
+    assert new.index("SET LOCAL lock_timeout = 0") < next(i for i, q in enumerate(new) if "alter TABLE" in q)
+    n = len([q for c in made for q in c.sql])
+    with store._conn() as c:
+        c.executescript("CREATE TABLE IF NOT EXISTS z (a TEXT)")
+    new = [q for c in made for q in c.sql][n:]
+    assert new.count("SET LOCAL lock_timeout = 0") == 1
+    assert new.index("SET LOCAL lock_timeout = 0") < next(i for i, q in enumerate(new) if "CREATE TABLE IF NOT EXISTS z" in q)
+
+
+def test_module_ddl_unchanged_when_lock_timeout_off(fake, monkeypatch):
+    store, made = fake
+    monkeypatch.setattr(ss, "PG_LOCK_TIMEOUT_MS", 0)
+    with store._conn() as c:
+        c.execute("CREATE TABLE IF NOT EXISTS q (a TEXT)")
+    assert not any("lock_timeout" in q for c in made for q in c.sql)
