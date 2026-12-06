@@ -5874,8 +5874,9 @@ function h8Draw(){
   // ★ 2026-11-11 P2-D B05（圖表比較）：同期基準（起點=100）＋費後口徑＋最大回撤一起可讀；
   //   回撤取自績效彙總（不前端重算指標）；基準只疊同期間（H.filter(p=>p.d>=d0)），不同期間不疊加。
   const eqC=v5Card('o-c8','權益曲線',eq.length?`${v5E((eq.find(x=>/^\d{4}-\d{2}-\d{2}/.test(String(x.date||'')))||{}).date||'—')} 起 · 以起始日為 100 · 基準同期間 · 損益為費後（估列滑價/手續費/證交稅，放空含借券費）· 最大回撤 ${pf.max_drawdown!=null?(Math.abs(pf.max_drawdown)<0.05?'0.0%':'−'+v5FP(Math.abs(pf.max_drawdown),1)):'未取得'}`:'',eqB);
-  const cols=['var(--acc)','#9a86ec','#c6bbf4','var(--t3)','var(--s3)'],items=op.map(p=>({n:p.name,v:hid?1:(p.last??p.entry)*sh(p),amt:hid||p.last==null?null:(+p.last)*sh(p)})).sort((a,b)=>b.v-a.v),cash=bal?Math.max(0,bal-cost):0,tot=items.reduce((a,x)=>a+x.v,0)+cash||1;
-  const al2=v5Card('o-c4','持股配置',hid?'依持倉檔數':pm?'依市值（缺現價的部位以進場價估算占比）':'依市值',`<div style="display:flex;flex-direction:column;gap:12px"><div class="o-bar" style="height:14px">${items.map((x,i)=>`<i style="flex:${x.v};background:${cols[i%cols.length]}"></i>`).join('')}${cash?`<i style="flex:${cash};background:var(--s3)"></i>`:''}</div>${items.map((x,i)=>`<div class="o-row2" style="align-items:center"><i style="width:10px;height:10px;border-radius:3px;background:${cols[i%cols.length]};flex:none"></i><span style="flex:1;font-size:13px">${v5E(x.n)}</span><b style="font-weight:500">${v5F(x.amt,0)}</b><span class="o-tag">${v5FP(x.v/tot*100,0)}</span></div>`).join('')}${cash?`<div class="o-row2" style="align-items:center"><i style="width:10px;height:10px;border-radius:3px;background:var(--s3);flex:none"></i><span style="flex:1;font-size:13px">現金</span><b style="font-weight:500">${v5F(cash,0)}</b><span class="o-tag">${v5FP(cash/tot*100,0)}</span></div>`:''}</div>`);
+  const cols=['var(--acc)','#9a86ec','#c6bbf4','var(--t3)','var(--s3)'],items=op.map(p=>({n:p.name,v:hid?1:(p.last??p.entry)*sh(p),amt:hid||p.last==null?null:(+p.last)*sh(p)})).sort((a,b)=>b.v-a.v),cash=bal&&cost!=null?Math.max(0,bal-cost):0,tot=items.reduce((a,x)=>a+x.v,0)+cash||1;
+  const noPx=!hid&&op.some(p=>p.last==null&&p.entry==null);   /* 12/06 Codex：有部位現價與進場價都缺 → 無法算配置，不把它當 0% */
+  const al2=noPx?v5Card('o-c4','持股配置','',v5Empty('暫時無法計算配置比例','有部位缺少現價與進場價。')):v5Card('o-c4','持股配置',hid?'依持倉檔數':(pm?'依市值（缺現價的部位以進場價估算占比）':'依市值')+(bal&&cost==null?' · 現金未列（有部位缺進場價）':''),`<div style="display:flex;flex-direction:column;gap:12px"><div class="o-bar" style="height:14px">${items.map((x,i)=>`<i style="flex:${x.v};background:${cols[i%cols.length]}"></i>`).join('')}${cash?`<i style="flex:${cash};background:var(--s3)"></i>`:''}</div>${items.map((x,i)=>`<div class="o-row2" style="align-items:center"><i style="width:10px;height:10px;border-radius:3px;background:${cols[i%cols.length]};flex:none"></i><span style="flex:1;font-size:13px">${v5E(x.n)}</span><b style="font-weight:500">${v5F(x.amt,0)}</b><span class="o-tag">${v5FP(x.v/tot*100,0)}</span></div>`).join('')}${cash?`<div class="o-row2" style="align-items:center"><i style="width:10px;height:10px;border-radius:3px;background:var(--s3);flex:none"></i><span style="flex:1;font-size:13px">現金</span><b style="font-weight:500">${v5F(cash,0)}</b><span class="o-tag">${v5FP(cash/tot*100,0)}</span></div>`:''}</div>`);
   el.innerHTML=ks+tbl+rkC+eqC+al2+h8Trades(cl);
 }
 function h8Trades(cl){
@@ -7243,8 +7244,8 @@ function v5Inst(){
     _bk=_fc.fallback!=='official'&&_b20&&typeof _b20==='object'&&_lt&&String(_fc.date||'').slice(0,10)===String(_lt).slice(0,10)&&['foreign','trust','dealer','total'].every(k=>v5Num(_b20[k])!=null)?{foreign:v5Num(_b20.foreign),trust:v5Num(_b20.trust),dealer:v5Num(_b20.dealer),total:v5Num(_b20.total),n:20}:null;
   const _s20=sum(20);
   /* sum20L＝只用本頁明細算的舊口徑，給「系統評分」用（評分方法需站主核准才能改，這裡不動）；sum20 給卡片顯示 */
-  const _full=o=>!!o&&['foreign','trust','dealer','total'].every(k=>o[k]!=null);   /* 卡片：四欄完整的本地合計 → 已驗證的後端合計 → 本地部分合計 */
-  return {days,sum5:sum(5)||{},sum20:_full(_s20)?_s20:(_bk||_s20||{}),sum20L:_s20||{},streak:st,latest:_lt};
+  const _full=o=>!!o&&['foreign','trust','dealer','total'].every(k=>o[k]!=null);   /* 卡片：四欄完整且有交易日曆核對的本地合計 → 已驗證的後端合計 → 本地合計（沒有日曆時本地只是日曆天近似，排在後端之後；Codex 12/06） */
+  return {days,sum5:sum(5)||{},sum20:(_td&&_full(_s20))?_s20:(_bk||_s20||{}),sum20L:_s20||{},streak:st,latest:_lt};
 }
 // 系統評分（本頁規則計算，非訊號掃描分數）：技術 40% · 籌碼 30% · 基本面 30%
 function v5Score(){
@@ -10948,8 +10949,8 @@ function renderKPIs(d){
   // 交易、算不出勝率」这兩種情況被這個判斷式混為一談，全部顯示「—%」。
   // 改成看 wr.closed（已平倉筆數）有沒有資料來決定，不是看勝率數值本身
   // 是不是 0。
-  const wrPct=wr.win_rate; const hasClosedTrades=(wr.closed||0)>0&&wrPct!=null&&isFinite(+wrPct);   /* 2026-12-06：有結案但勝率缺值時顯示「—」，不當 0% */
-  setEl('win-rate',hasClosedTrades?safeN(wrPct,1)+'%':(wr.closed||0)>0?'—':'—%');
+  const wrPct=v5Num(wr.win_rate); const hasClosedTrades=(wr.closed||0)>0&&wrPct!=null;   /* 2026-12-06：有結案但勝率缺值時顯示「—」，不當 0% */
+  setEl('win-rate',hasClosedTrades?safeN(wrPct,1)+'%':'—');
   setColor('win-rate',hasClosedTrades?clr(wrPct-50):'var(--t1)');
   setEl('wr-sub',wr.wins!==undefined?`${wr.wins}勝/${wr.losses}負`:'尚無記錄');
   setEl('scan-count',safe(d.scan_count,0));
@@ -11450,7 +11451,7 @@ async function v9Pulse(){
   const it=(tf&&tf.items)||{},ft=it['外資及陸資']||{},tr=it['投信']||{},pcr=(tf&&tf.pcr)||{};
   /* 2026-12-06（Codex）：前 5 日均要 5 天都有值才算；缺值不當 0、天數不足顯示「—」 */const tv=((to&&to.days)||[]),tl=tv[tv.length-1],t5=tv.slice(-6,-1),avg5=t5.length===5&&t5.every(x=>x&&v5Num(x.value)!=null)?t5.reduce((a,x)=>a+v5Num(x.value),0)/5:null;
   const kv=(l,v,s2,c)=>`<div class="v9p-kv"><span>${l}</span><b class="${c||''}">${v}</b><small>${s2||''}</small></div>`;
-  const c4=`<div class="v9p-c"><div class="o-lbl">期貨與資金</div><div class="v9p-kvs">${kv('外資台指淨未平倉',tf&&tf.foreign_equiv_net_oi!=null?v5S(tf.foreign_equiv_net_oi,0)+' 口':'—',md(tf&&tf.date),v5C(tf&&tf.foreign_equiv_net_oi))}${kv('投信台指淨未平倉',tr.equiv_net_oi!=null?v5S(tr.equiv_net_oi,0)+' 口':'—',md(tf&&tf.date),v5C(tr.equiv_net_oi))}${kv('選擇權 P/C（未平倉）',pcr.oi_ratio!=null?v5FP(pcr.oi_ratio,1):'—',md(pcr.date))}${kv('融資餘額（上市）',mg.balance?v5F(mg.balance/1e5,0)+' 億':'—',mg.chg_pct!=null&&mg.balance?'日 '+v5SP(mg.chg_pct,2):'',v5C(mg.chg_pct))}${kv('成交金額（上市）',tl&&tl.value!=null&&isFinite(+tl.value)?v5F(tl.value/1e8,0)+' 億':'—',tl&&tl.value!=null&&avg5?md(tl.d)+' · 5 日均 '+v5F(avg5/1e8,0)+' 億':'')}</div></div>`;
+  const c4=`<div class="v9p-c"><div class="o-lbl">期貨與資金</div><div class="v9p-kvs">${kv('外資台指淨未平倉',tf&&tf.foreign_equiv_net_oi!=null?v5S(tf.foreign_equiv_net_oi,0)+' 口':'—',md(tf&&tf.date),v5C(tf&&tf.foreign_equiv_net_oi))}${kv('投信台指淨未平倉',tr.equiv_net_oi!=null?v5S(tr.equiv_net_oi,0)+' 口':'—',md(tf&&tf.date),v5C(tr.equiv_net_oi))}${kv('選擇權 P/C（未平倉）',pcr.oi_ratio!=null?v5FP(pcr.oi_ratio,1):'—',md(pcr.date))}${kv('融資餘額（上市）',mg.balance?v5F(mg.balance/1e5,0)+' 億':'—',mg.chg_pct!=null&&mg.balance?'日 '+v5SP(mg.chg_pct,2):'',v5C(mg.chg_pct))}${kv('成交金額（上市）',tl&&v5Num(tl.value)!=null?v5F(v5Num(tl.value)/1e8,0)+' 億':'—',(tl&&v5Num(tl.value)!=null?md(tl.d)+' · ':'')+'5 日均 '+(avg5!=null?v5F(avg5/1e8,0)+' 億':'—'))}</div></div>`;
   const mt=document.getElementById('v9p-mt');if(mt)mt.textContent=x6SrcNote(mk);
   el.innerHTML=(bits.length?`<div class="v9p-sum"><span class="o-tag solid-${(ixCh||0)>=0?'up':'dn'}">今日重點</span><p>${bits.join('，')}。</p></div>`:'')+`<div class="v9p-grid">${c1}${c2}${c3}${c4}</div>`;
 }

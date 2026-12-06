@@ -516,8 +516,8 @@ function v5Inst(){
     _bk=_fc.fallback!=='official'&&_b20&&typeof _b20==='object'&&_lt&&String(_fc.date||'').slice(0,10)===String(_lt).slice(0,10)&&['foreign','trust','dealer','total'].every(k=>v5Num(_b20[k])!=null)?{foreign:v5Num(_b20.foreign),trust:v5Num(_b20.trust),dealer:v5Num(_b20.dealer),total:v5Num(_b20.total),n:20}:null;
   const _s20=sum(20);
   /* sum20L＝只用本頁明細算的舊口徑，給「系統評分」用（評分方法需站主核准才能改，這裡不動）；sum20 給卡片顯示 */
-  const _full=o=>!!o&&['foreign','trust','dealer','total'].every(k=>o[k]!=null);   /* 卡片：四欄完整的本地合計 → 已驗證的後端合計 → 本地部分合計 */
-  return {days,sum5:sum(5)||{},sum20:_full(_s20)?_s20:(_bk||_s20||{}),sum20L:_s20||{},streak:st,latest:_lt};
+  const _full=o=>!!o&&['foreign','trust','dealer','total'].every(k=>o[k]!=null);   /* 卡片：四欄完整且有交易日曆核對的本地合計 → 已驗證的後端合計 → 本地合計（沒有日曆時本地只是日曆天近似，排在後端之後；Codex 12/06） */
+  return {days,sum5:sum(5)||{},sum20:(_td&&_full(_s20))?_s20:(_bk||_s20||{}),sum20L:_s20||{},streak:st,latest:_lt};
 }
 // 系統評分（本頁規則計算，非訊號掃描分數）：技術 40% · 籌碼 30% · 基本面 30%
 function v5Score(){

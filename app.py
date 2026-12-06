@@ -891,6 +891,12 @@ import admin_auth
 app.before_request(admin_auth.guard)
 import members
 app.register_blueprint(members.bp)
+# 2026-12-06（Codex 第 9 輪）：啟動時就建好會員表並補 gen 欄位，不留到第一個登入請求才跑 DDL。
+# 失敗不擋啟動（資料庫暫時連不上時，第一個會員請求會再試一次，與改版前相同）。
+try:
+    members.ensure_tables()
+except Exception as _e:
+    logger.warning(f"members.ensure_tables at startup: {type(_e).__name__}")
 import feedback
 app.register_blueprint(feedback.bp)   # 問題回報（會員送出、站主管理）
 app.before_request(members.gate)   # 登入牆：登入功能啟用後，/api/* 需登入（沒設 GOOGLE_CLIENT_ID／SECRET 時整個功能關閉）
@@ -1458,6 +1464,9 @@ def _account_aggregates(views, balance):
     missing = sum(1 for p in views if p.get("last") is None)
     # ★ 2026-12-05 稽核 RISK-02：缺停損價 → 目前風險未知（原本多單會算成整個市值、空單算成 0），合計留空
     no_stop = sum(1 for p in views if not p.get("stop"))
+    # ★ 2026-12-06（Codex 審查 MEDIUM）：缺進場價 → 不當成 0 元成本（否則可用現金會等於全部本金），依進場價算的合計留空
+    no_entry_l = sum(1 for p in views if p.get("direction") == "buy" and not p.get("entry"))
+    no_entry_s = sum(1 for p in views if p.get("direction") != "buy" and not p.get("entry"))
     for p in views:
         sh = p.get("shares") or 0
         entry = p.get("entry") or 0
@@ -1473,13 +1482,13 @@ def _account_aggregates(views, balance):
     return {
         "long_market_value": None if missing else round(long_mv, 0),
         "short_notional": None if missing else round(short_notional, 0),
-        "long_cost": round(long_cost, 0),
-        "short_entry_notional": round(short_entry_notional, 0),
-        "cash_available": round(balance - long_cost, 0) if balance else None,
-        "unrealized_pnl": None if missing else round(unreal, 0),
+        "long_cost": None if no_entry_l else round(long_cost, 0),
+        "short_entry_notional": None if no_entry_s else round(short_entry_notional, 0),
+        "cash_available": round(balance - long_cost, 0) if (balance and not no_entry_l) else None,
+        "unrealized_pnl": None if (missing or no_entry_l or no_entry_s) else round(unreal, 0),
         "cur_risk": None if (missing or no_stop) else round(cur_risk, 0),
         "n_long": n_long, "n_short": n_short,
-        "price_missing": missing, "stop_missing": no_stop,
+        "price_missing": missing, "stop_missing": no_stop, "entry_missing": no_entry_l + no_entry_s,
     }
 
 
