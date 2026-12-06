@@ -42,6 +42,8 @@ def tg(monkeypatch):
     monkeypatch.setattr(telegram_bot, "send_message",
                         lambda chat, t, *a, **k: env["sent"].append((chat, t)) or env["ok"])
     monkeypatch.setattr(sj, "_alert_once", lambda key, msg, level="error", ttl_sec=1800: env["alerts"].append(key) or True)
+    # 第 4 輪複審 #2：提交結果不明＋跨期限的告警改走有時間上限的 _alert_owner_bounded（去重鍵相同）
+    monkeypatch.setattr(sj, "_alert_owner_bounded", lambda key, msg, level="warning", ttl_sec=1800: env["alerts"].append(key) or True)
     return env
 
 
@@ -1246,3 +1248,170 @@ def test_dashboard_shows_report_read_errors():
     out = _json.loads(subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=60).stdout)
     assert "報告投遞紀錄讀取失敗：報告投遞紀錄暫時讀不到" in out[0] and "報告未完成段落讀取失敗：報告未完成段落暫時讀不到" in out[0]
     assert out[1] == ""
+
+
+# ═════════ 第 4 輪複審（12/06 四審）═════════
+class _TickClock:
+    """每讀一次鐘時間前進 step 秒（模擬兩次讀鐘之間的暫停）；以 0.1 秒為單位存整數，避免浮點誤差。"""
+    def __init__(self, start_tenths, step_tenths=1):
+        self.n, self.step, self.slept = start_tenths, step_tenths, []
+
+    def peek(self):
+        return self.n / 10
+
+    def time(self):
+        self.n += self.step
+        return self.n / 10
+
+    def sleep(self, s):
+        self.slept.append(s)
+
+
+class _Resp:
+    def __init__(self, code, body=None):
+        self.status_code, self._b, self.text = code, body or {}, ""
+
+    def json(self):
+        return self._b
+
+
+# ── #1 期限是由報告日期＋場次算出的固定 epoch ──
+def test_report_deadline_ts_is_fixed_epoch_from_date():
+    from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+    tw = _tz(_td(hours=8))
+    assert sj._report_deadline_ts("premarket", "2099-03-02") == _dt(2099, 3, 2, 13, 30, tzinfo=tw).timestamp()
+    assert sj._report_deadline_ts("postmarket", "2099-03-02") == _dt(2099, 3, 3, 0, 0, tzinfo=tw).timestamp()
+
+
+def test_legacy_http_never_called_after_deadline_with_ticking_clock(monkeypatch):
+    """Codex 四審重現：截止 100.0，舊寫法（剩餘秒數＋稍後讀的時鐘）換算出 100.1，HTTP 在 100.0（已截止）仍被呼叫。"""
+    import requests
+    import telegram_bot
+    monkeypatch.setattr(telegram_bot, "TELEGRAM_CHAT_ID", "123456789", raising=False)
+    monkeypatch.setattr(telegram_bot, "TELEGRAM_BOT_TOKEN", "tok", raising=False)
+    alerts = []
+    monkeypatch.setattr(sj, "_alert_once", lambda key, msg, level="error", ttl_sec=1800: alerts.append(key) or True)
+    monkeypatch.setattr(store, "claim_notice", lambda *a, **k: True)      # 訊息去重不受前次執行殘留影響
+    monkeypatch.setattr(store, "release_notice", lambda *a, **k: None)
+    clk = _TickClock(996)                                         # 99.6；每讀一次鐘 +0.1
+    monkeypatch.setattr(sj, "_time", clk)
+    monkeypatch.setattr(telegram_bot, "time", clk)
+    monkeypatch.setattr(sj, "_report_seconds_left", lambda kind, d=None: 100.0 - clk.time())
+    monkeypatch.setattr(sj, "_report_deadline_ts", lambda kind, d=None: 100.0, raising=False)
+    posts = []
+    monkeypatch.setattr(requests, "post", lambda *a, **k: posts.append(clk.peek()) or _Resp(200))
+    sj._push_report_tg("premarket", _rep("2099-06-01"))
+    assert posts and all(p < 100.0 for p in posts)                # 截止（100.0）後不打 HTTP；舊寫法在 100.0 仍打
+    # 第二次：再晚 0.1 秒開始——傳輸層讀到的時間已達 100.0，一次 HTTP 都不打，閘門標 expired
+    posts.clear()
+    clk.n = 997
+    key = sj._report_gate_key("premarket", "2099-06-02", "rule")
+    sj._push_report_tg("premarket", _rep("2099-06-02"))
+    assert posts == [] and store.gate_info(key)[1]["transmit"] == "expired" and alerts == [f"report_expired:{key}"]
+
+
+def test_ledger_passes_fixed_deadline_epoch_to_deliver(wire, monkeypatch):
+    wire["script"] = list(RETRY4)
+    sj._push_report_tg("premarket", _rep(D, text=LONG))             # 第 1 段 retryable，留待重試
+    got, real = [], delivery.deliver
+    monkeypatch.setattr(delivery, "deliver", lambda *a, **k: got.append(k.get("deadline_ts")) or real(*a, **k))
+    jump = [0.0]
+    real_time = __import__("time").time
+    monkeypatch.setattr(sj._time, "time", lambda: real_time() + jump[0])
+    jump[0] = 3600.0                                                # 讀鐘之間跳了一小時：期限不跟著移
+    ver = store.gate_info(sj._report_gate_key("premarket", D, "rule"))[1]["version"]
+    sj._report_ledger_process("premarket", D, "rule", ver)
+    assert got and all(g == sj._report_deadline_ts("premarket", D) for g in got)
+
+
+# ── #2 提交結果不明＋跨期限：資料庫卡住時告警仍送到站主 Telegram ──
+def test_unclear_expired_alert_reaches_telegram_when_db_hangs(monkeypatch):
+    import threading
+    import time as _t
+    import requests
+    import telegram_bot
+    monkeypatch.setattr(telegram_bot, "TELEGRAM_CHAT_ID", "123456789", raising=False)
+    monkeypatch.setattr(telegram_bot, "TELEGRAM_BOT_TOKEN", "tok", raising=False)
+    monkeypatch.setattr(sj, "_OWNER_ALERT_DB_SEC", 0.2)
+    release = threading.Event()
+
+    def hang(*a, **k):                                              # 查詢掛住（不是立即報錯）
+        release.wait(30)
+        raise RuntimeError("db hung")
+    for name in ("gate_info", "gate_set", "claim_notice", "release_notice", "add_event", "get_subscribers", "get_meta"):
+        monkeypatch.setattr(store, name, hang)
+    posts = []
+    monkeypatch.setattr(requests, "post", lambda *a, **k: posts.append((_t.monotonic(), k["json"])) or _Resp(200))
+    t0 = _t.monotonic()
+    try:
+        sj._report_unclear_expired("premarket", "2099-06-02", "rule", "report_tg:premarket:2099-06-02:rule", "me")
+        took = _t.monotonic() - t0
+    finally:
+        release.set()
+    assert len(posts) == 1 and posts[0][1]["chat_id"] == "123456789"      # 直接送設定的站主 chat，不查訂閱名單
+    assert "已存檔" in posts[0][1]["text"] and "無法確認登記狀態" in posts[0][1]["text"]
+    assert posts[0][0] - t0 < 2.0 and took < 3.0                           # 每個資料庫步驟只等 0.2 秒
+
+
+def test_alert_owner_bounded_returns_real_delivery_result(monkeypatch):
+    import telegram_bot
+    monkeypatch.setattr(telegram_bot, "TELEGRAM_CHAT_ID", "123456789", raising=False)
+    monkeypatch.setattr(telegram_bot, "TELEGRAM_BOT_TOKEN", "tok", raising=False)
+    for v in ("BACKUP_SMTP_USER", "BACKUP_SMTP_PASS", "BACKUP_EMAIL_TO"):
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.setattr(telegram_bot, "_send_with_retry", lambda *a, **k: False)
+    assert sj._alert_owner_bounded("w10b4-fail", "x", "warning", 60) is False      # 兩種格式都送不出去、沒有 Email
+    monkeypatch.setattr(telegram_bot, "_send_with_retry", lambda *a, **k: True)
+    assert sj._alert_owner_bounded("w10b4-ok", "y", "warning", 60) is True
+    assert sj._alert_owner_bounded("w10b4-ok", "y", "warning", 60) is False        # 去重：ttl 內不再送
+
+
+def test_notify_owner_returns_send_alert_result(monkeypatch):
+    import telegram_bot
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, l="info", **k: False)
+    assert sj._notify_owner("x") is False
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, l="info", **k: True)
+    assert sj._notify_owner("x") is True
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, l="info", **k: 1 / 0)
+    assert sj._notify_owner("x") is False
+
+
+# ── #3 429 等待會跨過期限：視為截止截斷（不走一般失敗告警），措辭為「未確認送達」──
+def test_legacy_429_wait_crossing_deadline_is_cut_not_failure(monkeypatch):
+    import time as _t
+    import requests
+    import telegram_bot
+    monkeypatch.setattr(telegram_bot, "TELEGRAM_CHAT_ID", "123456789", raising=False)
+    monkeypatch.setattr(telegram_bot, "TELEGRAM_BOT_TOKEN", "tok", raising=False)
+    alerts = []
+    monkeypatch.setattr(sj, "_alert_once", lambda key, msg, level="error", ttl_sec=1800: alerts.append((key, msg)) or True)
+    monkeypatch.setattr(sj, "_report_deadline_ts", lambda kind, d=None: _t.time() + 5)   # 期限剩 5 秒，429 要等 30 秒
+    monkeypatch.setattr(store, "claim_notice", lambda *a, **k: True)
+    monkeypatch.setattr(store, "release_notice", lambda *a, **k: None)
+    posts = []
+    monkeypatch.setattr(requests, "post", lambda *a, **k: posts.append(1) or _Resp(429, {"parameters": {"retry_after": 30}}))
+    key = sj._report_gate_key("premarket", "2099-06-03", "rule")
+    assert sj._push_report_tg("premarket", _rep("2099-06-03")) is False
+    assert len(posts) == 1                                          # 不等 30 秒、不再打
+    assert [k for k, _ in alerts] == [f"report_tg_cut:{key}"]       # 不是 report_tg_fail
+    assert "未確認送達" in alerts[0][1] and "沒有送出" not in alerts[0][1]
+    assert store.gate_info(key)[1]["transmit"] == "done"
+
+
+def test_send_message_outcome_reports_deadline_cut(monkeypatch):
+    import requests
+    import telegram_bot
+    monkeypatch.setattr(telegram_bot, "TELEGRAM_BOT_TOKEN", "tok", raising=False)
+    ft = _FakeTime(100.0)
+    monkeypatch.setattr(telegram_bot, "time", ft)
+    monkeypatch.setattr(requests, "post", lambda *a, **k: _Resp(502))
+    info = {}
+    assert telegram_bot.send_message("c3", "w10b4-oc-1", deadline_ts=100.5, outcome=info) is False
+    assert info == {"http_attempts": 1, "deadline_cut": True}
+    info = {}
+    assert telegram_bot.send_message("c3", "w10b4-oc-2", deadline_ts=99.0, outcome=info) is False
+    assert info == {"http_attempts": 0, "deadline_cut": True}
+    monkeypatch.setattr(requests, "post", lambda *a, **k: _Resp(400))
+    info = {}
+    assert telegram_bot.send_message("c3", "w10b4-oc-3", deadline_ts=200.0, outcome=info) is False
+    assert info == {"http_attempts": 1, "deadline_cut": False}                 # 一般失敗

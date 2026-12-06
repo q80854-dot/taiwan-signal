@@ -218,19 +218,20 @@ def _report_unclear_expired(kind: str, date_str, src, key: str, holder: Optional
     label = _REPORT_LABEL.get(kind, kind)
     note = ""
     if holder is not None:
-        st, g = store.gate_info(key)
+        # 第 4 輪複審 #2：資料庫可能卡住（查詢掛住、不是立即報錯）——查回與標記都有時間上限，逾時視同資料庫不可用
+        st, g = _bounded(lambda: store.gate_info(key), ("error", None), what="查回報告閘門")
         if st == "ok" and g and g.get("holder") != holder:
             logger.warning(f"[報告] {kind} {date_str}（{src}）資料庫錯誤後跨過期限；發送權由其他實例持有，交由對方處理")
             return
         if st == "ok" and g and g.get("transmit") in ("not_started", "started"):
-            ok = store.gate_set(key, "expired", holder=holder)
+            ok = _bounded(lambda: store.gate_set(key, "expired", holder=holder), False, what="閘門標成過期")
             note = "（發送權已登記，已標成過期）" if ok else "（發送權已登記，但標成過期失敗）"
         elif st == "error":
             note = "（資料庫仍無法使用，無法確認登記狀態）"
     logger.error(f"[報告] {kind} {date_str}（{src}）資料庫結果不明且已超過推播期限，不推播（報告已存檔）{note}")
-    _alert_once(f"report_unclear_expired:{key}",
-                f"{label}報告（{date_str}）已存檔，但沒有推播 Telegram：資料庫結果不明（重試中）且已超過推播期限{note}。"
-                f"完整內容請看網站每日報告頁。", "warning", ttl_sec=_REPORT_GATE_TTL)
+    _alert_owner_bounded(f"report_unclear_expired:{key}",
+                         f"{label}報告（{date_str}）已存檔，但沒有推播 Telegram：資料庫結果不明（重試中）且已超過推播期限{note}。"
+                         f"完整內容請看網站每日報告頁。", "warning", ttl_sec=_REPORT_GATE_TTL)
 
 
 def _report_expired_after_claim(kind: str, date_str, src, key: str, holder: Optional[str] = None) -> None:
@@ -309,29 +310,37 @@ def _push_report_tg(kind: str, rep, budget_until=None) -> bool:
         if st != "ok":
             return False
         failed, sent, cut = 0, 0, None
+        # 第 4 輪複審 #1：傳給傳輸層的期限是由報告日期＋場次直接算出的固定 epoch（盤前＝報告日 13:30、
+        # 盤後＝隔天 00:00），不再用「剩餘秒數＋稍後才讀的 time.time()」換算（兩次讀鐘之間暫停會讓期限往後移）
+        deadline = _report_deadline_ts(kind, date_str)
         for i, t in enumerate(parts):
             # 第 3 輪複審 #1：每一段送出前查期限，並把期限交給傳輸層（去重查詢後、每次 HTTP 嘗試前、退避醒來後都查）
-            left = _report_seconds_left(kind, date_str)
-            if left <= 0:
+            if _past_deadline(kind, date_str):
                 cut = i
                 break
-            if telegram_bot.send_message(chat, t, deadline_ts=_time.time() + left):
+            info = {}
+            if telegram_bot.send_message(chat, t, deadline_ts=deadline, outcome=info):
                 sent += 1
-            else:
-                failed += 1
-                if _past_deadline(kind, date_str):        # 這段因期限中止（或失敗時已過期）：後面的都不送
-                    cut = i
-                    break
+                continue
+            # 第 4 輪複審 #3：傳輸層因期限停下（含 429 等待會跨過期限而提前回 False）＝截止截斷，不是一般失敗
+            if info.get("deadline_cut") and not info.get("http_attempts"):
+                cut = i                                   # 這段一次 HTTP 都沒打：不算失敗
+                break
+            failed += 1
+            if info.get("deadline_cut") or _past_deadline(kind, date_str):   # 這段因期限中止（或失敗時已過期）：後面的都不送
+                cut = i
+                break
         if cut == 0 and sent == 0 and failed == 0:     # 一段都還沒嘗試就過期（DB 等待可能跨過期限）
             _report_expired_after_claim(kind, date_str, src, key, holder)
             return False
         store.gate_set(key, "done", holder=holder)
         if cut is not None:
             left_n = len(parts) - sent
-            logger.warning(f"[報告] {kind} {date_str}（{src}）推播途中超過推播期限：已送 {sent}/{len(parts)} 則，其餘不送")
+            logger.warning(f"[報告] {kind} {date_str}（{src}）推播途中超過推播期限：確認送達 {sent}/{len(parts)} 則，其餘停送或未確認送達")
+            # 第 4 輪複審 #3：其餘段落含「已打出 HTTP 但逾時／失敗」的，Telegram 可能其實已收到，只能說未確認送達
             _alert_once(f"report_tg_cut:{key}",
-                        f"{label}報告（{date_str}）推播途中超過推播期限：已送 {sent}/{len(parts)} 則，其餘 {left_n} 則沒有送出"
-                        f"（不會自動補送）；完整內容請看網站每日報告頁。", "warning", ttl_sec=_REPORT_GATE_TTL)
+                        f"{label}報告（{date_str}）推播途中超過推播期限：確認送達 {sent}/{len(parts)} 則，其餘 {left_n} 則未確認送達"
+                        f"（期限到就停送，不會自動補送）；完整內容請看網站每日報告頁。", "warning", ttl_sec=_REPORT_GATE_TTL)
             return False
         ok = failed == 0
         logger.info(f"[報告] {kind} {date_str}（{src}）已推播站主 Telegram：{'成功' if ok else f'{failed}/{len(parts)} 則失敗'}")
@@ -508,6 +517,7 @@ def _report_ledger_process(kind: str, date_str, src, version, sender=None, budge
     def counted(*a):                                         # 只有真的傳輸才算「本次送出」（搶不到發送權時不會呼叫）
         wire.append(1)
         return base(*a)
+    deadline = _report_deadline_ts(kind, date_str)
     for r in segs:
         no, rs = _report_seg_no(r["subject_key"]), resends.get(r["id"], [])
         if r["status"] == "accepted" or "accepted" in rs:
@@ -525,7 +535,8 @@ def _report_ledger_process(kind: str, date_str, src, version, sender=None, budge
         if left <= 0 or (budget_until is not None and _time.time() >= budget_until):
             out["stopped_at"], out["reason"] = no, ("expired" if left <= 0 else "budget")
             break
-        until = _time.time() + left if budget_until is None else min(budget_until, _time.time() + left)
+        # 第 4 輪複審 #1：期限用報告日期＋場次算出的固定 epoch，不用「剩餘秒數＋稍後讀的時鐘」換算
+        until = deadline if budget_until is None else min(budget_until, deadline)
         roles = [x for x in str(r.get("roles") or "").split(",") if x]
         try:
             before = len(wire)
@@ -751,15 +762,27 @@ def _past_deadline(kind: str, date_str=None) -> bool:
     return _report_seconds_left(kind, date_str) <= 0
 
 
-def _report_seconds_left(kind: str, date_str=None) -> float:
-    """距離推播期限還有幾秒（已過期為 0 或負數）。與 _past_deadline 同一套計算（W10b 第 2 輪複審 #3：投遞時間預算用）。"""
-    now = datetime.now(TZ_TAIPEI)
+def _report_deadline_at(kind: str, date_str, now) -> datetime:
+    """推播期限（台北時間的絕對時刻）：由報告日期＋場次直接算出——盤前＝報告日 13:30、盤後＝報告日隔天 00:00。
+    日期缺漏或格式錯誤時以 now 所在的台北日期為準。"""
     try:
         base = datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=now.tzinfo) if date_str else \
             now.replace(hour=0, minute=0, second=0, microsecond=0)
     except (TypeError, ValueError):
         base = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    return (base + timedelta(minutes=_REPORT_DEADLINE_MIN.get(kind, 24 * 60)) - now).total_seconds()
+    return base + timedelta(minutes=_REPORT_DEADLINE_MIN.get(kind, 24 * 60))
+
+
+def _report_deadline_ts(kind: str, date_str=None) -> float:
+    """W10b 第 4 輪複審 #1：推播期限的固定 epoch 秒數，交給傳輸層（telegram_bot／delivery 以 time.time() 比對）。
+    不再用「剩餘秒數＋之後才讀的 time.time()」換算：兩次讀鐘之間若暫停，換算出的期限會往後移。"""
+    return _report_deadline_at(kind, date_str, datetime.now(TZ_TAIPEI)).timestamp()
+
+
+def _report_seconds_left(kind: str, date_str=None) -> float:
+    """距離推播期限還有幾秒（已過期為 0 或負數）。與 _past_deadline 同一套計算（W10b 第 2 輪複審 #3：投遞時間預算用）。"""
+    now = datetime.now(TZ_TAIPEI)
+    return (_report_deadline_at(kind, date_str, now) - now).total_seconds()
 
 
 def _sync_report_latest(store, kind: str, day: str, raw) -> None:
@@ -2202,19 +2225,23 @@ _HEALTH_ALERT_THROTTLE_SEC = 6 * 3600
 _HEALTH_WARN_RENOTIFY_SEC = 12 * 3600
 
 
-def _notify_owner(message: str, level: str = "info"):
-    """送系統通知給站主（Telegram 優先，另寫入網頁通知中心）。失敗不拋出。"""
+def _notify_owner(message: str, level: str = "info") -> bool:
+    """送系統通知給站主（Telegram 優先，另寫入網頁通知中心）。失敗不拋出。
+    W10b 第 4 輪複審 #4：回傳 send_alert() 的結果（是否至少有一個管道收下），不再丟棄；既有呼叫端都忽略回傳值。"""
     try:
         import telegram_bot
-        telegram_bot.send_alert(message, level)
+        return bool(telegram_bot.send_alert(message, level))
     except Exception as e:
         logger.warning(f"_notify_owner: {e}")
+        return False
 
 
 def _alert_once(key: str, message: str, level: str = "error", ttl_sec: int = 1800) -> bool:
     """★ 2026-11-05：去重告警。ttl_sec 秒內同一 key 只發一次 Telegram（跨實例共用 DB 去重），
     避免反覆失敗的狀況把站主的 Telegram 洗版。send_alert 本身無節流，所以凡是「可能短時間
-    內重複觸發」的自動告警都該走這裡。去重判斷失敗時寧可發送（不漏告警）。回傳是否實際發送。"""
+    內重複觸發」的自動告警都該走這裡。去重判斷失敗時寧可發送（不漏告警）。回傳是否實際發送。
+    注意：True 只表示「去重通過、已呼叫通知」，不代表送達（既有呼叫端與測試依此語意，維持不變）；
+    需要真實送達結果、且資料庫可能卡住的路徑改用 _alert_owner_bounded（W10b 第 4 輪複審 #4）。"""
     try:
         from state_store import store
         if not store.claim_notice("alert:" + key, ttl_sec):
@@ -2224,6 +2251,82 @@ def _alert_once(key: str, message: str, level: str = "error", ttl_sec: int = 180
         logger.warning(f"_alert_once 去重失敗（仍照常發送）：{e}")
     _notify_owner(message, level)
     return True
+
+
+_OWNER_ALERT_DB_SEC = 3.0       # W10b 第 4 輪複審 #2：站主告警前每個資料庫步驟最多等幾秒（只用在資料庫可能卡住的告警路徑）
+_OWNER_ALERT_MAIL_SEC = 30.0    # Email 備援（SMTP 本身逾時 20 秒，另含去重／計數的資料庫步驟）
+
+
+def _bounded(fn, default, timeout: Optional[float] = None, what: str = ""):
+    """W10b 第 4 輪複審 #2：在背景執行緒跑 fn，最多等 timeout 秒（預設 _OWNER_ALERT_DB_SEC）；逾時或例外回 default，不拋出。
+    執行緒內另設 Postgres statement_timeout（state_store.statement_timeout 是執行緒區域設定，只影響這個執行緒的交易），
+    伺服器端卡住的查詢也會被取消。逾時後執行緒留在背景（daemon），不再等它；只給「資料庫卡住也要通知站主」的路徑用。"""
+    timeout = _OWNER_ALERT_DB_SEC if timeout is None else timeout
+    box = {}
+
+    def run():
+        try:
+            from state_store import statement_timeout
+            with statement_timeout(max(1, int(timeout * 1000))):
+                box["v"] = fn()
+        except Exception as e:
+            box["e"] = e
+    th = threading.Thread(target=run, name=f"bounded:{what}", daemon=True)
+    th.start()
+    th.join(timeout)
+    if th.is_alive():
+        logger.warning(f"[站主告警] {what}超過 {timeout:g} 秒未完成（資料庫可能卡住），略過這一步")
+        return default
+    if "e" in box:
+        logger.warning(f"[站主告警] {what}失敗（略過這一步）：{box['e']}")
+        return default
+    return box.get("v", default)
+
+
+def _alert_owner_bounded(key: str, message: str, level: str = "warning", ttl_sec: int = 1800) -> bool:
+    """W10b 第 4 輪複審 #2／#4：資料庫可能卡住時仍要送到站主的告警（報告提交結果不明＋跨過推播期限）。
+    去重鍵與 _alert_once 相同（alert:<key>），但送到 Telegram 之前的每個資料庫步驟都有時間上限：
+    ① 告警去重逾時／失敗 → 照常發送；② 不查訂閱名單，直接送設定的 TELEGRAM_CHAT_ID（站主本人）；
+    ③ 訊息去重（與 send_message 同一個鍵）逾時／失敗 → 略過去重直接送；④ Telegram 送不到（警告／錯誤）→ Email 備援；
+    ⑤ 最後寫網頁通知中心（同樣有上限）。回傳是否真的送到站主（Telegram 或 Email），不是「已呼叫通知函式」。"""
+    import hashlib
+    import html as _h
+    import telegram_bot
+    from state_store import store
+    if _bounded(lambda: store.claim_notice("alert:" + key, ttl_sec), None, what="告警去重") is False:
+        logger.info(f"_alert_owner_bounded: {key} 於 {ttl_sec}s 內已通知過，略過重複")
+        return False
+    emoji = {"info": "ℹ️", "warning": "⚠️", "error": "🚨"}.get(level, "📢")
+    chat = str(getattr(telegram_bot, "TELEGRAM_CHAT_ID", "") or "").strip()
+    tg_ok = False
+    if chat and getattr(telegram_bot, "TELEGRAM_BOT_TOKEN", ""):
+        for text, pm in ((f"{emoji} <b>系統通知</b>\n{_h.escape(str(message), quote=False)}", "HTML"),
+                         (f"{emoji} 系統通知\n{message}", "")):
+            dk = "tg:" + chat + ":" + hashlib.sha1(text.encode("utf-8")).hexdigest()
+            dup = _bounded(lambda dk=dk: store.claim_notice(dk, 600), None, what="訊息去重")
+            if dup is False:                       # 10 分鐘內已送過相同內容（與 send_message 相同語意）
+                tg_ok = True
+                break
+            try:
+                ok = bool(telegram_bot._send_with_retry(chat, text, pm, 3))
+            except Exception as e:
+                logger.warning(f"_alert_owner_bounded Telegram 失敗：{e}")
+                ok = False
+            if ok:
+                tg_ok = True
+                break
+            if dup is True:                        # 這次登記的去重鍵：送失敗就釋放（同樣有上限）
+                _bounded(lambda dk=dk: store.release_notice(dk), None, what="釋放訊息去重")
+    mail_ok = False
+    if not tg_ok and level in ("warning", "error"):
+        subject = f"{emoji} 台股系統{'警報' if level == 'error' else '通知'}（Telegram 無法送達）"
+        mail_ok = bool(_bounded(lambda: telegram_bot._email_alert(subject, str(message)), False,
+                                timeout=_OWNER_ALERT_MAIL_SEC, what="Email 備援"))
+    title = {"error": "🚨 系統警報", "warning": "⚠️ 系統通知"}.get(level, "ℹ️ 系統通知")
+    _bounded(lambda: store.add_event("system", title, message), None, what="網頁通知中心")
+    if not (tg_ok or mail_ok):
+        logger.error(f"_alert_owner_bounded: {key} 沒有送到站主（Telegram 與 Email 都失敗）")
+    return tg_ok or mail_ok
 
 
 def _on_job_error(event):
