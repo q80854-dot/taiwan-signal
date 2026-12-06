@@ -861,24 +861,28 @@ def _fetch_tpex_valuation() -> Dict[str, Dict]:
         return {}
 
 
-_VAL_STATUS: Dict = {"failed": [], "at": None}   # 最近一次實際抓估值時失敗的市場（上市／上櫃），顯示層標示用
-
-
-def valuation_status() -> Dict:
-    """最近一次抓估值的結果：failed＝這次抓取失敗的市場（沿用舊值或沒有值）。只讀，不觸發抓取。"""
-    return {"failed": list(_VAL_STATUS.get("failed") or []), "at": _VAL_STATUS.get("at")}
-
-
 def fetch_valuation_map() -> Dict[str, Dict]:
     """回傳 {代號: {pe, yield_pct, pb, source}}，涵蓋上市+上櫃。任一來源失敗
     只影響該來源涵蓋的個股（優雅降級，跟 fetch_monthly_revenue_map() 同一個
     設計原則），快取沿用本檔案模組層級的 _cache（12小時，估值資料一天更新
     一次已經足夠即時）。"""
-    if c := _cache_get("valuation_map"):
-        return c
+    return _valuation_entry()["data"]
+
+
+def fetch_valuation_map_status():
+    """12/06：(估值表, 這份表抓取時失敗的市場清單)。兩者出自同一個快取項目，並行刷新時不會錯配。"""
+    e = _valuation_entry()
+    return e["data"], list(e.get("failed") or [])
+
+
+def _valuation_entry() -> Dict:
+    ttl = _TTL_OVERRIDE.get("valuation_map", _CACHE_TTL_SEC)
+    e = _cache.get("valuation_map")
+    if e and time.time() - e["ts"] < ttl and e.get("data"):
+        return e
     # ★ 2026-12-03 DATA-1203-SCANFRESH (b)（使用者核准）：上市先用網站版當天資料，沒有才用 OpenAPI；
     # 快取 1 小時。單一市場失敗時，那個市場沿用上次的值（本益比一天內變動小），2 分鐘後重試，不再把缺一邊的表快取 12 小時。
-    old = (_cache.get("valuation_map") or {}).get("data") or {}
+    old = (e or {}).get("data") or {}
     tw = _fetch_twse_valuation_web() or _fetch_twse_valuation()
     tp = _fetch_tpex_valuation()
     merged, failed = {}, []
@@ -888,14 +892,15 @@ def fetch_valuation_map() -> Dict[str, Dict]:
         else:
             failed.append(name)
             merged.update({k: v for k, v in old.items() if v.get("source") in srcs})
-    _VAL_STATUS.update({"failed": list(failed), "at": time.time()})
     if not merged:
-        return {}
-    out = _cache_set("valuation_map", merged)
+        return {"data": {}, "failed": failed}
+    ts = time.time()
     if failed:
-        _cache["valuation_map"]["ts"] = time.time() - _TTL_OVERRIDE["valuation_map"] + _PARTIAL_RETRY_SEC
+        ts = ts - _TTL_OVERRIDE["valuation_map"] + _PARTIAL_RETRY_SEC
         logger.warning(f"估值：{'、'.join(failed)} 本次抓取失敗，沿用上次的值（2 分鐘後重試）")
-    return out
+    ent = {"data": merged, "ts": ts, "failed": failed}     # 資料與失敗市場一次寫入同一個項目
+    _cache["valuation_map"] = ent
+    return ent
 
 
 # ════════════════════════════════════════════════

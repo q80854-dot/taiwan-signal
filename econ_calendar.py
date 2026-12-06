@@ -286,6 +286,15 @@ def _fred_series_release(series_id: str):
         return None
 
 
+_OBS_FAIL = threading.local()          # 本執行緒這一輪觀測值查詢失敗的數列（_fetch_fresh 設定與讀取）
+
+
+def _obs_fail_note(series_id: str) -> None:
+    s = getattr(_OBS_FAIL, "s", None)
+    if s is not None:
+        s.add(series_id)                     # 12/06：查詢失敗與「成功但沒有資料」分開記
+
+
 def _fred_obs_latest(series_id: str, units: str = "lin", n: int = 4):
     """FRED series/observations 最新 n 筆（新→舊），回傳 [(date, value)]；缺值(".")略過。
     units 交給 FRED 換算（chg/pc1/pch…），確保數字＝市場公佈口徑，不由本程式自算。"""
@@ -299,6 +308,7 @@ def _fred_obs_latest(series_id: str, units: str = "lin", n: int = 4):
         }, headers=_HEADERS, timeout=12)
         if r.status_code != 200:
             logger.warning(f"econ_calendar FRED obs {series_id} HTTP {r.status_code}")
+            _obs_fail_note(series_id)
             return []
         out = []
         for o in (r.json().get("observations") or []):
@@ -308,6 +318,7 @@ def _fred_obs_latest(series_id: str, units: str = "lin", n: int = 4):
         return out
     except Exception as e:
         logger.warning(f"econ_calendar FRED obs {series_id}: {e}")
+        _obs_fail_note(series_id)
         return []
 
 
@@ -396,19 +407,21 @@ def _snap_at(sn) -> float:
 
 
 def _save_source_snapshots(now_snaps: dict):
-    """各來源分開存；寫入前再讀一次資料庫，只有本機這份比較新才寫（多實例時不讓較舊的覆蓋較新的）。"""
+    """各來源分開存；以資料庫條件式寫入（比較與寫入同一個 SQL）只在本機這份較新時寫，
+    多實例並行時不讓較舊的覆蓋較新的。寫不進去（別的實例已有更新的一份）就改用資料庫那份。"""
     snaps = dict(_load_source_snapshots())
     t = time.time()
     for k, evs in now_snaps.items():
         rec = {"at": t, "events": evs}
+        if _snap_at(snaps.get(k)) > t:
+            continue                            # 程序內已有更新的一份（同一規則）
         snaps[k] = rec
         try:
             from state_store import store
-            cur = store.get_meta(_SNAP_META + k)
-            if _snap_at(cur) >= t:
-                snaps[k] = cur                  # 別的實例剛存了更新的一份：用它，不覆蓋
-                continue
-            store.set_meta(_SNAP_META + k, rec)
+            if not store.set_meta_if_newer(_SNAP_META + k, rec, t):
+                cur = store.get_meta(_SNAP_META + k)
+                if isinstance(cur, dict) and isinstance(cur.get("events"), list) and _snap_at(cur) > t:
+                    snaps[k] = cur
         except Exception:
             pass
     _cache["src_good"] = snaps
@@ -443,7 +456,7 @@ def _build_source_snapshots(events: list, sources: dict) -> dict:
     return out
 
 
-def _merge_source_snapshots(events: list, failed: set, frm: str, to: str) -> dict:
+def _merge_source_snapshots(events: list, failed: set, frm: str, to: str, fields_only=()) -> dict:
     """把失敗來源的上一份成功快照併回本輪結果（就地修改 events）。回傳 {來源: 快照時間}（有實際補回才列）。"""
     out = {}
     snaps = _load_source_snapshots()
@@ -473,7 +486,7 @@ def _merge_source_snapshots(events: list, failed: set, frm: str, to: str) -> dic
                     cur["stale_fields"] = sorted(set(cur.get("stale_fields") or []) | set(filled))
                     cur["stale_from"] = tag
                     used = True
-            else:
+            elif src not in fields_only:
                 e2 = dict(ev, stale=True, stale_from=tag)
                 events.append(e2)
                 by_key[key] = e2
@@ -682,6 +695,8 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
     #    單位換算由 FRED 負責＝市場公佈口徑。只補 FMP 沒給數值者；「預測值」免費拿不到留 None。
     #    已排序遞增 → 每個數列只補「最近一筆未來事件」（前值＝最後公佈、公佈值待出），
     #    更遠期不亂套舊值；已到期事件則最新＝公佈值、次新＝前值。
+    _obs_failed = set()                                  # 觀測值查詢失敗的數列（與成功但沒有資料分開）
+    _OBS_FAIL.s = _obs_failed
     if _fred_key():
         today = datetime.now(_TPE).strftime("%Y-%m-%d")
         obs_cache, future_taken = {}, set()
@@ -729,15 +744,23 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
     #    不讓較少的結果蓋掉較完整的上一份：同一事件只補回仍在本次時間窗內、且這次缺的欄位，
     #    這次完全沒有的事件整筆補回；補回的都標上快照來源與時間（stale_from），不當成這次抓到的。
     #    快照在所有步驟（含 FRED 補值、補公佈時刻）之後才取：FMP 存它自己給的值，FRED 存它發布的事件與它填的值。
+    _OBS_FAIL.s = None
     _failed = {k for k, bad in (("fmp", bool(_fmp_key()) and fmp_rows is None),
                                 ("fred", bool(_fred_key()) and fred_rows is None)) if bad}
     _snap_now = _build_source_snapshots(events, sources)
+    _fields_only = set()
+    if _obs_failed and sources["fred"]:
+        # FRED 發布日曆成功、但有數列的觀測值查詢失敗：這輪 FRED 不完整 → 不更新 FRED 快照（不讓缺值蓋掉上一份），
+        # 並用上一份補回這輪缺的欄位（只補欄位，不整筆加回事件：事件清單這輪是成功取得的）
+        _snap_now.pop("fred", None)
+        _failed.add("fred")
+        _fields_only.add("fred")
     for e in events:
         for _k in ("_src", "_fred_set", "_fmp_vals"):
             e.pop(_k, None)
     stale_sources = {}
     if _failed and (sources["fmp"] or sources["fred"]):
-        stale_sources = _merge_source_snapshots(events, _failed, frm, to)
+        stale_sources = _merge_source_snapshots(events, _failed, frm, to, _fields_only)
         if stale_sources:
             events.sort(key=lambda e: (e["date"], e["time"] or "99:99"))
     if _snap_now:

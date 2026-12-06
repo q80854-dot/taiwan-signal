@@ -44,12 +44,28 @@ def test_keep_newer_market_prefers_newer_prior_date():
     assert out[0] is not prior[0]                                                 # 回傳複本，不共用物件
 
 
-def test_keep_newer_market_same_day_more_complete():
+def test_keep_newer_market_same_day_fills_missing_codes():
     prior = _rows("TSE", "2026-10-16", 20)
     out, why = su._keep_newer_market(_rows("TSE", "2026-10-16", 10), prior, "TSE")
-    assert why == "more_complete" and len(out) == 20
-    out2, why2 = su._keep_newer_market(_rows("TSE", "2026-10-16", 19), prior, "TSE")   # 少不到一成：用新的
-    assert why2 is None and len(out2) == 19
+    assert why == "filled_same_day" and len(out) == 20
+    out2, why2 = su._keep_newer_market(_rows("TSE", "2026-10-16", 19), prior, "TSE")   # 少一檔也補回
+    assert why2 == "filled_same_day" and len(out2) == 20
+    fresh = _rows("TSE", "2026-10-16", 20)
+    fresh[3] = dict(fresh[3], close=None)                                               # 缺收盤價
+    out3, why3 = su._keep_newer_market(fresh, prior, "TSE")
+    assert why3 == "filled_same_day" and out3[3]["close"] == 10.0 and len(out3) == 20
+    out4, why4 = su._keep_newer_market(_rows("TSE", "2026-10-16", 20), prior, "TSE")    # 完全一樣：用新的
+    assert why4 is None
+
+
+def test_keep_newer_market_never_returns_prior_intraday_rows():
+    prior = _rows("TSE", "2026-10-16", 9) + [dict(_rows("TSE", "2026-10-17", 10)[9], intraday_base=True)]
+    fresh = _rows("TSE", "2026-10-15", 10)
+    out, why = su._keep_newer_market(fresh, prior, "TSE")
+    assert why == "newer_date" and len(out) == 10
+    assert not any(r.get("intraday_base") for r in out)
+    last = next(r for r in out if r["code"] == "1009")
+    assert last["quote_date"] == "2026-10-15"                                           # 該代號用這次抓到的
 
 
 def test_keep_newer_market_uses_fresh_when_newer_or_prior_intraday():
@@ -215,28 +231,31 @@ def test_t86_db_rows_with_missing_values_are_skipped(inst_env, monkeypatch):
 
 def test_t86_web_falls_back_to_earlier_db_day_marked_stale(inst_env):
     store.upsert_inst_daily("2026-10-02", _inst_rows())
-    d = df.fetch_institutional_flow()                          # 網頁（預設 wait）
+    d, info = df.fetch_institutional_flow_info()               # 網頁（預設 wait）
     assert set(d) == {"A0", "A1", "A2"}
-    info = df.inst_flow_info(d)
-    assert info["stale"] is True and info["date"] == "20261002" and info["source"] == "db"
+    assert info == {"date": "20261002", "stale": True, "source": "db"}
+    assert df.inst_used_date() == "2026-10-02"                 # 只看 inst_used_date 的呼叫端也標到原資料日
     assert "inst_today" not in df._cache                       # 不寫進共用快取
     # 冷卻期間網頁仍拿同一份 stale；掃描（wait=-1）拿空值，不用較早一天的資料
-    assert df.fetch_institutional_flow() is d
+    d2, info2 = df.fetch_institutional_flow_info()
+    assert d2 is d and info2["stale"] is True
     assert df.fetch_institutional_flow(wait=-1) == {}
     df._inst_fail_until.clear()
     assert df.fetch_institutional_flow(wait=-1) == {}
 
 
-def test_inst_flow_info_bound_to_object_not_latest_state(inst_env):
-    """並行：A 拿到較早一天的 stale 資料後，B 成功刷新；A 再查 info 仍是原本的日期與 stale。"""
+def test_inst_info_travels_with_cache_entry(inst_env, monkeypatch):
+    """並行：A 拿到較早一天的 stale 資料後，B 成功刷新；A 手上的日期仍是自己那份的。之後的請求拿到新的日期。"""
     store.upsert_inst_daily("2026-10-02", _inst_rows())
-    a = df.fetch_institutional_flow()
-    fresh = {"Z": {"name": "Z", "foreign_net": 1, "trust_net": 0, "total_net": 1, "signal": "neutral"}}
-    df._inst_register("inst_today", fresh, "20261005", False, "twse_t86")
-    df._inst_stale.clear(); df._inst_used["inst_today"] = "20261005"
-    assert df.inst_flow_info(a) == {"date": "20261002", "stale": True, "source": "db"}
-    assert df.inst_flow_info(fresh)["date"] == "20261005"
-    assert df.inst_flow_info({"x": 1})["date"] is None                 # 不認得的物件不猜
+    a, ia = df.fetch_institutional_flow_info()
+    monkeypatch.setattr(df, "_inst_day", lambda ds: ({"Z": {"name": "Z", "foreign_net": 1, "trust_net": 0,
+                                                            "total_net": 1, "signal": "neutral"}}, "ok", "twse_t86"))
+    df._inst_fail_until.clear()
+    b, ib = df.fetch_institutional_flow_info()
+    assert ia["date"] == "20261002" and ia["stale"] is True
+    assert ib["stale"] is False and ib["source"] == "twse_t86" and ib["date"] != "20261002"
+    c, ic = df.fetch_institutional_flow_info()                 # 快取命中：資訊出自同一個快取項目
+    assert c is b and ic == ib
 
 
 def test_t86_dated_query_never_uses_earlier_day(inst_env):
@@ -364,6 +383,39 @@ def test_econ_fred_filled_actual_survives_fred_failure(econ_env, monkeypatch):
     assert c2["estimate"] == 3.1 and "fred" in out["stale_sources"]
 
 
+def test_econ_fred_obs_failure_keeps_previous_fred_snapshot(econ_env, monkeypatch):
+    """FRED 發布日曆成功、觀測值查詢失敗：不存缺值的 FRED 快照，並用上一份補回公布值。"""
+    now = datetime.now(ec._TPE)
+    yday = (now - timedelta(days=1)).strftime("%Y-%m-%d")
+    o0 = (now - timedelta(days=31)).strftime("%Y-%m-%d"); o1 = (now - timedelta(days=62)).strftime("%Y-%m-%d")
+    monkeypatch.delenv("FMP_API_KEY")
+
+    def route(obs_ok):
+        def fake_get(url, **k):
+            p = k.get("params") or {}
+            if "releases/dates" in url:
+                return _Resp({"release_dates": [{"date": yday, "release_id": 10, "release_name": "Consumer Price Index"}]})
+            if "series/release" in url:
+                return _Resp({"releases": [{"id": 10}]} if p.get("series_id") == "CPIAUCSL" else {"releases": []})
+            if "series/observations" in url:
+                if not obs_ok:
+                    return _Resp({}, 503)
+                if p.get("series_id") == "CPIAUCSL":
+                    return _Resp({"observations": [{"date": o0, "value": "3.3"}, {"date": o1, "value": "3.0"}]})
+                return _Resp({"observations": []})
+            return _Resp({}, 404)
+        return fake_get
+    monkeypatch.setattr(ec.requests, "get", route(True))
+    ec.fetch_economic_calendar(force=True)
+    at0 = ec._cache["src_good"]["fred"]["at"]
+    monkeypatch.setattr(ec.requests, "get", route(False))
+    out = ec.fetch_economic_calendar(force=True)
+    cpi = next(e for e in out["events"] if "CPI" in e["zh"])
+    assert cpi["actual"] == 3.3 and "actual" in cpi["stale_fields"] and cpi["stale_from"]["source"] == "FRED"
+    assert ec._cache["src_good"]["fred"]["at"] == at0                          # 沒被缺值的這輪覆蓋
+    assert store.get_meta("econ_src_good:fred")["at"] == at0
+
+
 def test_econ_snapshot_save_does_not_overwrite_newer(econ_env):
     newer = {"at": time.time() + 100, "events": [{"date": "2099-01-01", "zh": "x"}]}
     store.set_meta("econ_src_good:fmp", newer)
@@ -428,11 +480,14 @@ def test_instrument_valuation_source_failure_marked(monkeypatch):
     monkeypatch.setattr(fd, "_fetch_twse_valuation", lambda: None)
     monkeypatch.setattr(fd, "_fetch_tpex_valuation", lambda: {"6488": {"pe": 10, "source": "tpex_openapi"}})
     fd._cache.pop("valuation_map", None)
-    assert "2330" not in fd.fetch_valuation_map()
-    assert fd.valuation_status()["failed"] == ["上市"]
+    vm, failed = fd.fetch_valuation_map_status()
+    assert "2330" not in vm and failed == ["上市"]
+    assert fd.fetch_valuation_map_status()[1] == ["上市"]                 # 快取命中：失敗市場跟著同一份表
+    assert fd.fetch_valuation_map() is vm
     fd._cache.pop("valuation_map", None)
     src = open(os.path.join(_ROOT, "app.py"), encoding="utf-8").read()
     assert 'out["valuation_error"] = f"估值來源（{_mk}）本次抓取失敗"' in src
+    assert '除權息來源（{_mk}）本次抓取失敗' in src
 
 
 def test_instrument_failure_paths_not_zero_in_source():
@@ -557,25 +612,42 @@ def test_holiday_calendar_status(monkeypatch):
     assert st["check"] is False and called == []                         # 11 月前不檢查也不連線
 
 
+def _patch_send(monkeypatch, ok=True):
+    import telegram_bot
+    sent = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, level="info", **k: (sent.append((m, level)), ok)[1])
+    return sent
+
+
 def test_holiday_calendar_alert_once_per_week(monkeypatch):
     import scheduled_jobs as sj
     monkeypatch.setattr(df, "_fetch_official_holiday_set", lambda: None)
-    sent = []
-    monkeypatch.setattr(sj, "_notify_owner", lambda m, level="info": sent.append((m, level)))
+    sent = _patch_send(monkeypatch)
     yr = 2040 + int(time.time()) % 50
     now = datetime(yr, 11, 20, 8, 40, tzinfo=_TPE)
     assert sj._check_holiday_calendar(now) is True
     assert sj._check_holiday_calendar(now) is False                       # 一週內不重複
     assert len(sent) == 1 and str(yr + 1) in sent[0][0] and sent[0][1] == "warning"
+    assert isinstance(sent[0][0], str)
     assert sj._check_holiday_calendar(datetime(yr, 10, 20, tzinfo=_TPE)) is False   # 11 月前不通知
     monkeypatch.setattr(store, "claim_notice", lambda key, ttl_sec=600: True)          # 資料庫去重失敗（放行）
     assert sj._check_holiday_calendar(now) is False and len(sent) == 1               # 本實例仍守住每週一次
 
 
+def test_holiday_calendar_alert_retries_when_delivery_fails(monkeypatch):
+    import scheduled_jobs as sj
+    monkeypatch.setattr(df, "_fetch_official_holiday_set", lambda: None)
+    yr = 2100 + int(time.time()) % 50
+    now = datetime(yr, 11, 20, 8, 40, tzinfo=_TPE)
+    sent = _patch_send(monkeypatch, ok=False)                                 # 所有管道都失敗
+    assert sj._check_holiday_calendar(now) is False and len(sent) == 1
+    sent2 = _patch_send(monkeypatch, ok=True)                                 # 管道恢復：下一次照樣送
+    assert sj._check_holiday_calendar(now) is True and len(sent2) == 1
+
+
 def test_holiday_calendar_no_alert_when_static_loaded(monkeypatch):
     import scheduled_jobs as sj
-    sent = []
-    monkeypatch.setattr(sj, "_notify_owner", lambda m, level="info": sent.append(m))
+    sent = _patch_send(monkeypatch)
     monkeypatch.setattr(df, "_fetch_official_holiday_set", lambda: None)
     assert sj._check_holiday_calendar(datetime(2026, 11, 20, tzinfo=_TPE)) is False   # 2027 已在靜態表
     assert sent == []

@@ -1072,15 +1072,16 @@ def _get_raw_universe_inner(force_refresh=False) -> Dict:
 
 _RAW_DL_LOCK = threading.Lock()
 
-_KEEP_COMPLETE_RATIO = 0.9    # 同一個行情日：這次檔數少於已存那份的九成，視為殘缺
+_KEEP_COMPLETE_RATIO = 0.9    # 已存那份至少九成是已定案的官方行情列，才拿來比較
 
 
 def _keep_newer_market(fresh: List[Dict], prior_stocks: List[Dict], market: str):
-    """12/06（Codex 抓資料稽核 #2）：某市場這次抓到的行情，和上一份已存的同市場行情比較。
-    已存那份是已定案的官方行情（不含盤中底表、階段不明的列），且
-    ① 行情日期較新，或 ② 同一個行情日但這次少了一成以上的檔數 → 回傳已存那份（列的行情日期照舊），
-    否則回傳這次抓到的。兩邊有任一邊判斷不出行情日期時不比較（不猜），照用這次的。
-    回傳 (要用的列, 沿用原因 newer_date／more_complete 或 None)。"""
+    """12/06（Codex 抓資料稽核 #2）：某市場這次抓到的行情，和上一份已存的同市場官方行情比較。
+    只拿已存那份裡「已定案」的列（不含盤中底表、階段不明、即時覆蓋的列）比較與沿用：
+    ① 已存的行情日期較新 → 用已存的定案列（保留原行情日期）；已存那份沒有定案列的代號才用這次抓到的。
+    ② 同一個行情日 → 以這次抓到的為主，這次缺的代號、或這次缺收盤價的代號，用已存的同日定案列補回。
+    兩邊有任一邊判斷不出行情日期時不比較（不猜），照用這次的。
+    回傳 (要用的列, 原因 newer_date／filled_same_day 或 None)。"""
     if not fresh:
         return fresh, None
     prior_m = [s for s in (prior_stocks or []) if isinstance(s, dict) and s.get("market") == market]
@@ -1092,17 +1093,28 @@ def _keep_newer_market(fresh: List[Dict], prior_stocks: List[Dict], market: str)
     pd, fd = dominant_quote_date(final), dominant_quote_date(fresh)
     if not pd or not fd:
         return fresh, None
-    reason = None
-    if pd > fd:
-        reason = "newer_date"
-    elif pd == fd and len(fresh) < _KEEP_COMPLETE_RATIO * len(final):
-        reason = "more_complete"
-    if not reason:
-        return fresh, None
     _lbl = "上市" if market == "TSE" else "上櫃"
-    logger.warning(f"{_lbl}日行情：本次抓到 {fd}（{len(fresh)} 檔），已存的官方行情 {pd}（{len(prior_m)} 檔）"
-                   f"{'較新' if reason == 'newer_date' else '較完整'}，沿用已存那份（保留原行情日期）")
-    return [dict(s) for s in prior_m], reason
+    if pd > fd:
+        fc = {s.get("code") for s in final}
+        out = [dict(s) for s in final] + [dict(s) for s in fresh if s.get("code") not in fc]
+        logger.warning(f"{_lbl}日行情：本次抓到 {fd}（{len(fresh)} 檔），已存的官方行情 {pd} 較新，"
+                       f"沿用已存定案列 {len(final)} 檔（保留原行情日期）")
+        return out, "newer_date"
+    if pd == fd:
+        same = {s.get("code"): s for s in final if s.get("quote_date") == pd}
+        out, n_fix = [], 0
+        for s in fresh:
+            p0 = same.get(s.get("code"))
+            if s.get("close") is None and s.get("quote_date") == pd and p0 is not None and p0.get("close") is not None:
+                out.append(dict(p0)); n_fix += 1        # 這次這檔缺收盤價：用已存的同日官方列
+            else:
+                out.append(s)
+        have = {s.get("code") for s in fresh}
+        add = [dict(s) for c, s in same.items() if c not in have]
+        if add or n_fix:
+            logger.warning(f"{_lbl}日行情 {fd}：本次缺 {len(add)} 檔、{n_fix} 檔缺收盤價，用已存的同日官方行情補回")
+            return out + add, "filled_same_day"
+    return fresh, None
 
 
 def _download_raw_universe_once() -> Dict:
@@ -1144,7 +1156,8 @@ def _download_raw_universe() -> Dict:
             _pst = _prior_raw.get("stocks") or []
             tse, tse_kept = _keep_newer_market(tse, _pst, "TSE")
             tpex, otc_kept = _keep_newer_market(tpex, _pst, "OTC")
-            tse_stale, otc_stale = bool(tse_kept), bool(otc_kept)
+            # 只有沿用「較新日期」的那份才標 stale（本次來源落後）；同日補缺列不算
+            tse_stale, otc_stale = tse_kept == "newer_date", otc_kept == "newer_date"
     if not tse or not tpex:
         # 沿用的舊列先補標行情階段與未知量，再併入新清單（新清單會帶 phase_marked，之後不再補標；Codex 第 6 輪）
         prior = _mark_intraday_base(_prior_raw or _raw_mem_cache or _read_raw_from_disk() or _load_raw_from_db())
@@ -1219,7 +1232,7 @@ def _download_raw_universe() -> Dict:
                "tse_quote_date": tse_quote_date,
                "otc_quote_date": otc_quote_date,
                "tse_stale": tse_stale, "otc_stale": otc_stale,
-               # 沿用較新已存官方行情的原因（newer_date／more_complete）；None＝用本次抓到的
+               # 沿用已存官方行情的原因（newer_date＝已存較新／filled_same_day＝同日補缺列）；None＝用本次抓到的
                "tse_kept_prior": tse_kept, "otc_kept_prior": otc_kept,
                "dates_mismatch": bool(tse_quote_date and otc_quote_date and tse_quote_date != otc_quote_date)}
     _write_raw_to_disk(payload)

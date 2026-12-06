@@ -1357,15 +1357,35 @@ def _check_holiday_calendar(now=None) -> bool:
     if _time.time() - _HOLIDAY_CAL_SENT.get(y, 0) < _HOLIDAY_CAL_ALERT_TTL:
         return False
     off = {True: "證交所官方休市表目前查得到", False: "證交所官方休市表目前還查不到", None: "證交所官方休市表目前查詢失敗，無法確認是否有"}[st.get("official")]
-    sent = _alert_once(f"holiday_calendar_missing:{y}",
-                       f"📅 明年（{y}）休市日曆尚未載入\n"
-                       f"程式內建的備援休市表（config.TW_MARKET_HOLIDAYS）還沒有 {y} 年；{off} {y} 年的日期。\n"
-                       f"影響：{y} 年起若官方休市表查詢失敗，平日國定假日會被當成開盤日（掃描、報告、資料新鮮度判斷都會受影響）。\n"
-                       f"處置：依證交所公告的 {y} 年休市日補進靜態表後部署。此通知每週最多一次。",
-                       "warning", ttl_sec=_HOLIDAY_CAL_ALERT_TTL)
-    if sent:
-        _HOLIDAY_CAL_SENT[y] = _time.time()
-    return sent
+    msg = (f"📅 明年（{y}）休市日曆尚未載入\n"
+           f"程式內建的備援休市表（config.TW_MARKET_HOLIDAYS）還沒有 {y} 年；{off} {y} 年的日期。\n"
+           f"影響：{y} 年起若官方休市表查詢失敗，平日國定假日會被當成開盤日（掃描、報告、資料新鮮度判斷都會受影響）。\n"
+           f"處置：依證交所公告的 {y} 年休市日補進靜態表後部署。此通知每週最多一次。")
+    # 不用 _alert_once：它在通知管道全部失敗時也算「已發」、一週內不再試。這裡只有至少一個管道送達才算數，
+    # 失敗就撤銷去重登記，下一次日報前再試（12/06 Codex 審查）
+    key = f"alert:holiday_calendar_missing:{y}"
+    try:
+        from state_store import store
+        if not store.claim_notice(key, _HOLIDAY_CAL_ALERT_TTL):
+            return False
+    except Exception as e:
+        store = None
+        logger.warning(f"_check_holiday_calendar 去重失敗（仍照常發送）：{type(e).__name__}")
+    try:
+        import telegram_bot
+        ok = bool(telegram_bot.send_alert(msg, "warning"))
+    except Exception as e:
+        logger.warning(f"_check_holiday_calendar 發送失敗：{type(e).__name__}")
+        ok = False
+    if not ok:
+        try:
+            if store is not None:
+                store.release_notice(key)
+        except Exception:
+            pass
+        return False
+    _HOLIDAY_CAL_SENT[y] = _time.time()
+    return True
 
 
 def job_daily_health_report():

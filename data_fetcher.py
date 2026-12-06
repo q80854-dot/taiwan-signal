@@ -159,8 +159,9 @@ def _cache_get(key, ttl):
     e = _cache.get(key)
     return e["data"] if e and time.time()-e["ts"]<ttl else None
 
-def _cache_set(key, data):
-    _cache[key] = {"data": data, "ts": time.time()}
+def _cache_set(key, data, extra: Optional[Dict] = None):
+    # extra：和資料一起放進同一個快取項目的附帶資訊（一次指定，讀的人不會拿到資料與附帶資訊不同步的狀態）
+    _cache[key] = {"data": data, "ts": time.time(), **(extra or {})}
     if len(_cache) > _CACHE_MAX_ENTRIES:
         with _cache_lock:
             if len(_cache) > _CACHE_MAX_ENTRIES:
@@ -1819,41 +1820,49 @@ def inst_used_date(date_str=None) -> Optional[str]:
     return f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) == 8 and d.isdigit() else None
 
 
-_inst_info_reg: List[tuple] = []          # 「今天」這份的最近幾個資料物件：[(資料物件, {date, stale, source})]
-_INST_INFO_KEEP = 4
+def _inst_info_of(e, cache_k: str) -> Dict:
+    """快取項目自己帶的日期／來源（寫入時一起放進去）；舊格式項目才退回模組狀態。"""
+    inf = e.get("info") if isinstance(e, dict) else None
+    if isinstance(inf, dict):
+        return dict(inf)
+    return {"date": _inst_used.get(cache_k), "stale": False, "source": _inst_src.get(cache_k)}
 
 
-def _inst_register(cache_k: str, data, date, stale: bool, source):
-    """資料物件產生的當下就把日期／stale／來源和它綁在一起（12/06 Codex 審查：並行刷新時，
-    事後再查 _inst_used／_inst_stale 可能已被別的請求改掉，日期會和資料對不上）。
-    只記「今天」（inst_today，網頁排行用）；回測的指定日期不記，避免越積越多。"""
-    if not data or cache_k != "inst_today":
-        return
-    _inst_info_reg.append((data, {"date": str(date) if date else None, "stale": bool(stale), "source": source}))
-    del _inst_info_reg[:-_INST_INFO_KEEP]
+def _inst_cache_pair(cache_k: str):
+    """讀出快取：(資料, 資訊)；過期或沒有回 None。資訊取自「資料本身所在」的那個快取項目（以物件身分比對），
+    讀資料前後各取一次項目，任一次對得上就用它的資訊；都對不上（極少見的連續覆寫）才退回模組狀態。"""
+    e0 = _cache.get(cache_k)
+    data = _cache_get(cache_k, _inst_ttl(cache_k))
+    if not data:
+        return None
+    for e in (e0, _cache.get(cache_k)):
+        if isinstance(e, dict) and e.get("data") is data:
+            return data, _inst_info_of(e, cache_k)
+    return data, {"date": _inst_used.get(cache_k), "stale": False, "source": _inst_src.get(cache_k)}
 
 
-def inst_flow_info(data, date_str=None) -> Dict:
-    """fetch_institutional_flow() 剛回傳的「今天」這份資料是哪一天（YYYYMMDD，與 inst_status()["date"] 同格式）、
-    是不是暫用資料庫較早一天的舊資料（網頁標示用）。以資料物件本身查（產生時已綁定），不受之後的刷新影響；
-    不認得的物件回 date=None，由呼叫端另查，不猜。"""
-    if data and date_str is None:
-        for obj, info in reversed(list(_inst_info_reg)):
-            if obj is data:
-                return dict(info)
-    return {"date": None, "stale": False, "source": None}
+def _inst_stale_pair(cache_k: str):
+    """網頁用的較早一天資料：(資料, 資訊)；沒有或超過 6 小時回 None。資料與日期存在同一個 tuple，一次讀出。"""
+    e = _inst_stale.get(cache_k)
+    if e and time.time() - e[0] < _INST_STALE_MAX_AGE:
+        return e[1], {"date": str(e[2]), "stale": True, "source": "db"}
+    return None
 
 
-def fetch_institutional_flow(date_str=None, wait: Optional[float] = None) -> Dict:
-    """wait：等別人正在抓的最長秒數（網頁請求用預設 45 秒）；掃描傳 wait=-1 表示一定等到抓完
-    （掃描整輪只讀一次法人資料，不能因為剛好有網頁請求在抓就拿到空值或舊資料）。"""
+_INST_NONE = {"date": None, "stale": False, "source": None}
+
+
+def fetch_institutional_flow_info(date_str=None, wait: Optional[float] = None):
+    """同 fetch_institutional_flow，但一併回傳這份資料自己的 {date（YYYYMMDD）, stale, source}。
+    日期與資料出自同一個快取項目（12/06 Codex 審查：事後再查全域狀態，並行刷新時日期會和資料對不上）。"""
     cache_k = f"inst_{date_str or 'today'}"
     # 12/06（Codex 抓資料稽核 #8）：兩個來源都失敗時，網頁可暫用資料庫較早一天的資料（標原資料日期與 stale）；
     # 掃描（wait=-1）與指定日期查詢不退回較早的日子，維持原本的日期與資料品質條件（同日資料庫資料兩者都可用）
     allow_stale = date_str is None and wait != -1
-    if c := _cache_get(cache_k, _inst_ttl(cache_k)): return c
+    if (hit := _inst_cache_pair(cache_k)) and hit[0]:
+        return hit
     if time.time() < _inst_fail_until.get(cache_k, 0):                 # 剛失敗過，短時間內不再重打（避免每檔股票各等一次逾時）
-        return (_inst_stale_get(cache_k) or {}) if allow_stale else {}
+        return (_inst_stale_pair(cache_k) or ({}, dict(_INST_NONE))) if allow_stale else ({}, dict(_INST_NONE))
     # 單一航班：同時多檔只有一個人真的去抓。2026-12-04 稽核 B9：等鎖最多 45 秒（原本無上限，來源卡住時
     # 掃描與網頁請求會一路排隊）；等不到就先用手上最後一份（日期仍由 inst_used_date 照實標示），沒有就回空。
     lim = _INST_LOCK_WAIT if wait is None else wait
@@ -1864,15 +1873,22 @@ def fetch_institutional_flow(date_str=None, wait: Optional[float] = None) -> Dic
     if not _inst_lock.acquire(timeout=lim):
         e = _cache.get(cache_k)
         if not e and allow_stale:
-            st_ = _inst_stale_get(cache_k)
+            st_ = _inst_stale_pair(cache_k)
             if st_ is not None:
                 return st_
         logger.warning(f"inst_flow: 等待法人資料抓取逾 {lim}s，先用{'既有快取' if e else '空值'}")
-        return e["data"] if e else {}
+        return (e["data"], _inst_info_of(e, cache_k)) if e else ({}, dict(_INST_NONE))
     try:
         return _inst_fetch_locked(date_str, cache_k, allow_stale)
     finally:
         _inst_lock.release()
+
+
+def fetch_institutional_flow(date_str=None, wait: Optional[float] = None) -> Dict:
+    """wait：等別人正在抓的最長秒數（網頁請求用預設 45 秒）；掃描傳 wait=-1 表示一定等到抓完
+    （掃描整輪只讀一次法人資料，不能因為剛好有網頁請求在抓就拿到空值或舊資料）。
+    要同時知道資料日期／是否 stale，用 fetch_institutional_flow_info()。"""
+    return fetch_institutional_flow_info(date_str, wait)[0]
 
 
 _INST_LOCK_WAIT = 45
@@ -1885,13 +1901,6 @@ _INST_STALE_MAX_AGE = 6 * 3600
 
 def _inst_sig(fn: int, tn: int) -> str:
     return "strong_buy" if fn > 500 and tn > 0 else "buy" if fn > 100 else "strong_sell" if fn < -500 else "sell" if fn < -100 else "neutral"
-
-
-def _inst_stale_get(cache_k: str):
-    e = _inst_stale.get(cache_k)
-    if e and time.time() - e[0] < _INST_STALE_MAX_AGE:
-        return e[1]
-    return None
 
 
 def _inst_from_db(date_str: str) -> Dict:
@@ -1929,10 +1938,12 @@ def _inst_db_latest_before(date_str: str):
     return None, {}
 
 
-def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False) -> Dict:
-    if c := _cache_get(cache_k, _inst_ttl(cache_k)): return c
+def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
+    """回傳 (資料, {date, stale, source})。"""
+    if (hit := _inst_cache_pair(cache_k)) and hit[0]:
+        return hit
     if time.time() < _inst_fail_until.get(cache_k, 0):
-        return (_inst_stale_get(cache_k) or {}) if allow_stale else {}
+        return (_inst_stale_pair(cache_k) or ({}, dict(_INST_NONE))) if allow_stale else ({}, dict(_INST_NONE))
     t0 = time.time()
     if date_str is None:
         # 今天還沒公布就往前找最近 4 個平日（回測指定日期時不回退）
@@ -1965,20 +1976,21 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False) -> Dict:
         _inst_stale.pop(cache_k, None)
         logger.info(f"三大法人：{len(result)} 檔（{used}，{_inst_meta['secs']}s）")
         _inst_src[cache_k] = src                               # 資料庫來的只快取 3 分鐘，之後再試來源（見 _inst_ttl）
-        _inst_register(cache_k, result, used, False, src)
-        return _cache_set(cache_k, result)
+        info = {"date": used, "stale": False, "source": src}
+        return _cache_set(cache_k, result, {"info": info}), dict(info)
     _inst_fail_until[cache_k] = time.time() + 180
     if allow_stale and err_day:
         # 網頁：同日也沒有 → 退回資料庫較早一天，照實標原資料日期與 stale；不寫進共用快取（掃描不會拿到）
         sd, sdata = _inst_db_latest_before(err_day)
         if sdata:
             _inst_stale[cache_k] = (time.time(), sdata, sd)
-            _inst_register(cache_k, sdata, sd, True, "db")
+            # 只用 fetch_institutional_flow()＋inst_used_date() 的網頁呼叫端（個股、自選股列）也要標到這份資料的日期
+            _inst_used[cache_k] = sd
             _inst_meta.update({"date": sd, "n": len(sdata), "stale": True, "source": "db"})
             logger.warning(f"inst_flow: 取不到三大法人（{_inst_meta['err']}），網頁暫用資料庫 {sd} 的資料（標 stale）")
-            return sdata
+            return sdata, {"date": sd, "stale": True, "source": "db"}
     logger.error(f"inst_flow: 取不到三大法人資料（{_inst_meta['err']}），3 分鐘內不重試")
-    return {}
+    return {}, dict(_INST_NONE)
 
 def collect_inst_daily(date_str: str, store):
     """抓某一天的三大法人並存進資料庫。date_str=YYYYMMDD。

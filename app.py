@@ -2363,12 +2363,12 @@ def api_market_rankings():
 def api_market_inst_rank():
     """三大法人買賣超排行（T86，僅上市）。資料量大，與主排行分開載入。"""
     try:
-        from data_fetcher import fetch_institutional_flow, inst_flow_info, inst_status
+        from data_fetcher import fetch_institutional_flow_info, inst_status
         from stock_universe import build_live_universe
-        flow = fetch_institutional_flow() or {}
-        # 12/06：日期跟著這份資料走；暫用資料庫較早一天時 stale=True、date＝原資料日
-        meta = dict(inst_flow_info(flow) or {})
-        if not meta.get("date"):
+        # 12/06：日期跟著這份資料走（與資料出自同一個快取項目）；暫用資料庫較早一天時 stale=True、date＝原資料日
+        flow, meta = fetch_institutional_flow_info()
+        flow, meta = flow or {}, dict(meta or {})
+        if not meta.get("date") and flow:
             meta["date"] = (inst_status() or {}).get("date")
         px = {s.get("code"): s for s in build_live_universe()}
         rows = []
@@ -3794,13 +3794,14 @@ def api_instrument(ticker: str):
             out["profitability_quality"] = None; out["profitability_quality_error"] = f"{type(_e).__name__}: {_e}"
         _tk("profitability_quality")
         try:
-            out["valuation"] = fetch_valuation_map().get(code)
+            # 估值抓取函式遇來源失敗不丟例外（該市場沿用舊值，沒有舊值就缺）：依市場標示「抓取失敗」，
+            # 與「來源正常但查無這檔」分開；估值表與失敗市場出自同一個快取項目（12/06 Codex 審查）
+            from fundamentals import fetch_valuation_map_status
+            _vm, _vfail = fetch_valuation_map_status()
+            out["valuation"] = _vm.get(code)
             if out["valuation"] is None:
-                # 估值抓取函式遇來源失敗不丟例外（該市場沿用舊值，沒有舊值就缺）：依市場標示「抓取失敗」，
-                # 與「來源正常但查無這檔」分開（12/06 Codex 審查）
-                from fundamentals import valuation_status
                 _mk = "上櫃" if str(t).upper().endswith(".TWO") else "上市"
-                if _mk in (valuation_status().get("failed") or []):
+                if _mk in _vfail:
                     out["valuation_error"] = f"估值來源（{_mk}）本次抓取失敗"
         except Exception as _e:
             out["valuation"] = None; out["valuation_error"] = f"{type(_e).__name__}: {_e}"
@@ -3871,7 +3872,13 @@ def api_instrument(ticker: str):
     # 不影響其他區塊，且不改變任何資料內容或正確性，只縮短等待時間。
     def _ex_div():
         from calendar_events import get_ex_dividend
-        return [x for x in (get_ex_dividend(days=60).get("items") or []) if x.get("code") == code]
+        _ed = get_ex_dividend(days=60) or {}
+        # 12/06（Codex 審查）：這檔所屬市場的除權息來源失敗、又沒有可沿用的預告表時，不當成「沒有除權息」
+        _mk = "上櫃" if str(t).upper().endswith(".TWO") else "上市"
+        if _mk in (_ed.get("unavailable_markets") or []):
+            _det = "；".join(e for e in (_ed.get("errors") or []) if str(e).startswith(_mk)) or "來源無回應"
+            raise RuntimeError(f"除權息來源（{_mk}）本次抓取失敗：{_det}")
+        return [x for x in (_ed.get("items") or []) if x.get("code") == code]
     def _profile():
         import company_info; return company_info.get_profile(code)
     def _foreign():
