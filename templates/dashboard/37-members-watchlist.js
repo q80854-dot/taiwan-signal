@@ -578,7 +578,7 @@ function loginWall(){
       ch.textContent=`${chg>0?'▲':chg<0?'▼':''} ${fmt(Math.abs(chg))}${pct!=null&&isFinite(pct)?`（${pct>0?'+':pct<0?'−':''}${fmt(Math.abs(pct))}%）`:''}`;}else ch.textContent='';}
     setT('lp-ix-k',`加權指數　${md(d)} ${label}`);
   };
-  const pPulse=fetch('/api/public/pulse',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{
+  const pPulse=pubJSON('/api/public/pulse',10000).then(d=>{
     if(!d||!d.ok||d.name!=='TAIEX'||num(d.price)==null)return;
     const off=d.price_type==='official_close',tm=(!off&&/^\d{2}:\d{2}/.test(String(d.as_of||'')))?String(d.as_of).slice(0,5):'';
     ixShow(d.price,num(d.chg),num(d.pct),d.date,off?'收盤':`最近可用快照${tm?' '+tm:''}`,off);
@@ -675,10 +675,11 @@ function loginWall(){
     if(!w.isConnected)return Promise.resolve();
     if(_inflight)return _inflight;                 // 同時間只有一筆，避免較晚到的舊回應蓋掉新資料
     _lastLoad=Date.now();
-    _inflight=fetch('/api/public/summary',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+    _inflight=pubJSON('/api/public/summary',10000)
       .then(s=>{
         if(!w.isConnected)return;                  // 頁面已移除：不再更新、也不再排下一次
         if(!s||typeof s!=='object')throw new Error('bad');
+        s=Object.assign({},s);                     // 回應與其他區塊共用：只改自己的淺拷貝
         // 後端單一區塊讀取失敗（HTTP 200）：已有畫面時沿用上一次讀到的該區塊，並在卡片上標示
         let stale=false;
         if(s.final&&s.final.error){s.final=_goodFinal;s._finalStale=_goodFinal!=null;s._finalErr=_goodFinal==null;}   // 定案摘要讀取失敗≠沒有定案：沿用上一次並標示
@@ -741,7 +742,9 @@ function loginWall(){
     const d=Math.max(0,Math.floor((nextAt-Date.now())/1000)),t=new Date(nextAt+8*3600e3);
     const when=`${t.getUTCMonth()+1}/${t.getUTCDate()} ${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}`;
     if(d<=0){el.textContent='已到排程時間，等待掃描結果';return;}
-    el.textContent=`下次排程 ${when} ${nextName}｜${d>=86400?Math.floor(d/86400)+' 天 ':''}${pad(Math.floor(d%86400/3600))}:${pad(Math.floor(d%3600/60))}:${pad(d%60)}`;
+    // 2026-12-06：原本「｜23:00:14」看起來像時刻；改寫成「（23 小時 0 分後）」
+    const left=d>=86400?`${Math.floor(d/86400)} 天 ${Math.floor(d%86400/3600)} 小時後`:d>=3600?`${Math.floor(d/3600)} 小時 ${Math.floor(d%3600/60)} 分後`:d>=60?`${Math.floor(d/60)} 分鐘後`:'不到 1 分鐘';
+    el.textContent=`下次排程 ${when} ${nextName}（${left}）`;
   }
   // 唯一的更新調度：排程時間已到→每分鐘重新取得一次；平常→每 5 分鐘一次（都重畫整張掃描卡）
   const _due=()=>{const g=Date.now()-_lastLoad;return nextAt&&Date.now()>=nextAt?g>60000:g>300000;};

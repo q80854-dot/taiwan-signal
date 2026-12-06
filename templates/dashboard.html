@@ -4102,13 +4102,24 @@ function updateClock(){
 }
 setInterval(updateClock,1000);updateClock();
 // 向伺服器取得權威的交易時段（含國定假日），供上方時鐘藥丸判斷是否休市
+// 2026-12-06：公開 API 共用請求。同一網址同時只發一筆，完成後 ttl 毫秒內直接沿用同一份回應；失敗不沿用。
+//   未登入首頁原本 pulse、summary 各送兩次（時鐘列與登入牆、背後的訊號頁各自發）。回應物件是共用的，呼叫端不可改動它。
+const _pubReq={};
+function pubJSON(url,ttl){
+  const c=_pubReq[url];
+  if(c&&(c.pending||Date.now()-c.t<(ttl||0)))return c.p;
+  const e={pending:true,t:0};
+  e.p=fetch(url,{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+    .then(j=>{e.pending=false;e.t=Date.now();return j;},err=>{if(_pubReq[url]===e)delete _pubReq[url];throw err;});
+  _pubReq[url]=e;return e.p;
+}
 function refreshMktStatus(){
-  fetch('/api/public/pulse').then(r=>r.json()).then(j=>{
+  pubJSON('/api/public/pulse',5000).then(j=>{
     window._mktClosed=(j&&(j.session==='holiday'||j.session==='weekend'))||false;
     updateClock();
   }).catch(()=>{});
 }
-refreshMktStatus();setInterval(()=>{if(!document.hidden)refreshMktStatus();},60000);
+refreshMktStatus();setInterval(()=>{if(!document.hidden&&!document.getElementById('login-wall'))refreshMktStatus();},60000);   // 登入牆蓋住時鐘列時不輪詢
 
 // Nav
 /* 2026-12-04 設計觀察員 #30：麵包屑分組與左側選單一致（報告、市場、站主工具） */
@@ -8315,7 +8326,7 @@ function loginWall(){
       ch.textContent=`${chg>0?'▲':chg<0?'▼':''} ${fmt(Math.abs(chg))}${pct!=null&&isFinite(pct)?`（${pct>0?'+':pct<0?'−':''}${fmt(Math.abs(pct))}%）`:''}`;}else ch.textContent='';}
     setT('lp-ix-k',`加權指數　${md(d)} ${label}`);
   };
-  const pPulse=fetch('/api/public/pulse',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{
+  const pPulse=pubJSON('/api/public/pulse',10000).then(d=>{
     if(!d||!d.ok||d.name!=='TAIEX'||num(d.price)==null)return;
     const off=d.price_type==='official_close',tm=(!off&&/^\d{2}:\d{2}/.test(String(d.as_of||'')))?String(d.as_of).slice(0,5):'';
     ixShow(d.price,num(d.chg),num(d.pct),d.date,off?'收盤':`最近可用快照${tm?' '+tm:''}`,off);
@@ -8412,10 +8423,11 @@ function loginWall(){
     if(!w.isConnected)return Promise.resolve();
     if(_inflight)return _inflight;                 // 同時間只有一筆，避免較晚到的舊回應蓋掉新資料
     _lastLoad=Date.now();
-    _inflight=fetch('/api/public/summary',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+    _inflight=pubJSON('/api/public/summary',10000)
       .then(s=>{
         if(!w.isConnected)return;                  // 頁面已移除：不再更新、也不再排下一次
         if(!s||typeof s!=='object')throw new Error('bad');
+        s=Object.assign({},s);                     // 回應與其他區塊共用：只改自己的淺拷貝
         // 後端單一區塊讀取失敗（HTTP 200）：已有畫面時沿用上一次讀到的該區塊，並在卡片上標示
         let stale=false;
         if(s.final&&s.final.error){s.final=_goodFinal;s._finalStale=_goodFinal!=null;s._finalErr=_goodFinal==null;}   // 定案摘要讀取失敗≠沒有定案：沿用上一次並標示
@@ -8478,7 +8490,9 @@ function loginWall(){
     const d=Math.max(0,Math.floor((nextAt-Date.now())/1000)),t=new Date(nextAt+8*3600e3);
     const when=`${t.getUTCMonth()+1}/${t.getUTCDate()} ${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}`;
     if(d<=0){el.textContent='已到排程時間，等待掃描結果';return;}
-    el.textContent=`下次排程 ${when} ${nextName}｜${d>=86400?Math.floor(d/86400)+' 天 ':''}${pad(Math.floor(d%86400/3600))}:${pad(Math.floor(d%3600/60))}:${pad(d%60)}`;
+    // 2026-12-06：原本「｜23:00:14」看起來像時刻；改寫成「（23 小時 0 分後）」
+    const left=d>=86400?`${Math.floor(d/86400)} 天 ${Math.floor(d%86400/3600)} 小時後`:d>=3600?`${Math.floor(d/3600)} 小時 ${Math.floor(d%3600/60)} 分後`:d>=60?`${Math.floor(d/60)} 分鐘後`:'不到 1 分鐘';
+    el.textContent=`下次排程 ${when} ${nextName}（${left}）`;
   }
   // 唯一的更新調度：排程時間已到→每分鐘重新取得一次；平常→每 5 分鐘一次（都重畫整張掃描卡）
   const _due=()=>{const g=Date.now()-_lastLoad;return nextAt&&Date.now()>=nextAt?g>60000:g>300000;};
@@ -11142,7 +11156,7 @@ function renderSigFreshness(){
 //   不前端猜值；run_id 後端未記錄→誠實列缺口（scan_run_id 綁定為既宣告的資料契約缺口）。
 async function tsCtx(){
   if(window._tsCtx)return window._tsCtx;
-  try{const s=await(await fetch('/api/public/summary',{cache:'no-store'})).json();
+  try{const s=await pubJSON('/api/public/summary',10000);
     window._tsCtx={cfg:(s.risk||{}).config_version||null,eff:(s.risk||{}).effective_at||null};}
   catch(e){window._tsCtx={cfg:null,eff:null};}
   return window._tsCtx;

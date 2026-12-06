@@ -251,6 +251,11 @@ def _tw_market_closed_today(now=None) -> bool:
 
 
 def job_premarket_report():
+    try:
+        from data_fetcher import refresh_typhoon_state
+        refresh_typhoon_state()              # 12/06 #3：盤前先看停班公告
+    except Exception:
+        pass
     if _tw_market_closed_today():
         logger.info("⏰ 盤前市場報告：今天台股休市，跳過")
         return
@@ -470,9 +475,11 @@ def job_daily_scan(force=False):
 
 def job_premarket_scan():
     """盤前全市場掃描（平日 08:20）：與盤後 16:30 掃描互補——納入隔夜資訊與最新處置／暫停名單，並補抓前一晚失敗的標的。"""
-    from data_fetcher import get_market_session
+    from data_fetcher import get_market_session, refresh_typhoon_state
+    try: refresh_typhoon_state()             # 12/06 #3：盤前先看停班公告
+    except Exception: pass
     if get_market_session().get("session") == "holiday":
-        logger.info("⏰ 盤前掃描：今天是國定假日休市，跳過")
+        logger.info("⏰ 盤前掃描：今天休市（國定假日或臨時休市），跳過")
         return
     logger.info("⏰ 盤前全市場掃描")
     try:
@@ -488,7 +495,9 @@ def job_addon_scan(slot: str, attempt: int = 0, reason: str = "排程"):
     """★ 2026-11-29 一天 5 次正式掃描（使用者核准，docs/ops/SCAN_5X_DESIGN_1129.md）：18:30／22:00／06:00 補發掃描。
     比照 08:20 盤前：只推這個交易時段還沒推過的新訊號，已推的不撤回；不寫學習資料。
     休市日跳過；已有掃描在跑時 10 分鐘後重試（最多 3 次），仍不行就告警（原本直接略過）。"""
-    from data_fetcher import get_market_session
+    from data_fetcher import get_market_session, refresh_typhoon_state
+    try: refresh_typhoon_state()             # 12/06 #3：06:00 場次先看停班公告
+    except Exception: pass
     if get_market_session().get("session") in ("holiday", "weekend"):
         logger.info(f"⏰ {slot} 補發掃描：今天休市，跳過")
         return
