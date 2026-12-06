@@ -51,6 +51,8 @@ def ensure_table():
             UNIQUE (occurrence_key, message_kind, subject_key, recipient_key))""")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_nd_occ ON notification_deliveries(occurrence_key)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_nd_status ON notification_deliveries(status)")
+        # W10b：站主報告的不可變投遞快照（同一個鍵只寫第一次）
+        conn.execute("CREATE TABLE IF NOT EXISTS report_snapshots (k TEXT PRIMARY KEY, body TEXT, created_at TEXT)")
     for col in ("body TEXT", "resend_of INTEGER"):          # 舊表補欄位（各自一個交易，失敗不影響其他）
         try:
             with store._conn() as conn:
@@ -189,25 +191,76 @@ def body_for(text: str, rc: Dict, text_for=None) -> str:
         return text
 
 
+_INSERT_PENDING = (
+    "INSERT INTO notification_deliveries (occurrence_key, message_kind, subject_key, recipient_key, roles, "
+    "status, attempts, text_hash, ref, body, resend_of, created_at, updated_at) "
+    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) "
+    "ON CONFLICT (occurrence_key, message_kind, subject_key, recipient_key) DO NOTHING")
+
+
+def _insert_pending(conn, occurrence_key, message_kind, subject_key, rc, body, ref, resend_of) -> int:
+    th = hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
+    cur = conn.execute(_INSERT_PENDING,
+                       (occurrence_key, message_kind, subject_key, rc["recipient_key"], ",".join(rc.get("roles") or []),
+                        "pending", 0, th, ref, body, resend_of, _now(), _now()))
+    return 1 if (cur.rowcount or 0) > 0 else 0
+
+
 def plan(occurrence_key: str, message_kind: str, subject_key: str, text: str, recipients: List[Dict],
          ref: Optional[str] = None, resend_of: Optional[int] = None, text_for=None) -> int:
     """建立 pending 列（已存在的不動）。回傳新建筆數。每位收件人存自己那一份內容（補發時照原樣送）。"""
     ensure_table()
-    from state_store import store, USE_PG
+    from state_store import store
     n = 0
     with store._conn() as conn:
         for rc in recipients:
-            body = body_for(text, rc, text_for)
-            th = hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
-            cur = conn.execute(
-                "INSERT INTO notification_deliveries (occurrence_key, message_kind, subject_key, recipient_key, roles, "
-                "status, attempts, text_hash, ref, body, resend_of, created_at, updated_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) "
-                "ON CONFLICT (occurrence_key, message_kind, subject_key, recipient_key) DO NOTHING",
-                (occurrence_key, message_kind, subject_key, rc["recipient_key"], ",".join(rc.get("roles") or []),
-                 "pending", 0, th, ref, body, resend_of, _now(), _now()))
-            n += 1 if (cur.rowcount or 0) > 0 else 0
+            n += _insert_pending(conn, occurrence_key, message_kind, subject_key, rc, body_for(text, rc, text_for),
+                                 ref, resend_of)
     return n
+
+
+def plan_batch(items: List[Dict], extra=None) -> int:
+    """批次版 plan（W10b 設計 3.2）：items 每筆 {occurrence_key, message_kind, subject_key, recipient, body, ref}。
+    全部列與 extra(conn)（例如把報告閘門標成 started）在同一個交易內寫入；任何一步失敗整批回滾並丟出例外，
+    不會留下半份清單。已存在的列不動。回傳新建筆數。"""
+    ensure_table()
+    from state_store import store
+    n = 0
+    with store._conn() as conn:
+        for it in items:
+            n += _insert_pending(conn, it["occurrence_key"], it["message_kind"], it["subject_key"], it["recipient"],
+                                 it["body"], it.get("ref"), None)
+        if extra is not None:
+            extra(conn)
+    return n
+
+
+def rows_for(occurrence_key: str, message_kind: str) -> List[Dict]:
+    """投遞工作內部用（W10b 重試）：含完整收件人與內文，依 id 排序。不可給站主頁或寫進日誌（站主頁用 recent）。"""
+    ensure_table()
+    from state_store import store
+    with store._conn() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM notification_deliveries WHERE occurrence_key=? AND message_kind=? ORDER BY id",
+            (occurrence_key, message_kind)).fetchall()]
+
+
+def save_snapshot(k: str, body: str) -> bool:
+    """不可變的投遞快照（W10b 設計 3.2）：同一個鍵只寫第一次，之後不覆寫。回傳是否新寫入；資料庫錯誤丟出例外。"""
+    ensure_table()
+    from state_store import store
+    with store._conn() as conn:
+        cur = conn.execute("INSERT INTO report_snapshots (k, body, created_at) VALUES (?,?,?) ON CONFLICT (k) DO NOTHING",
+                           (k, body, _now()))
+        return (cur.rowcount or 0) > 0
+
+
+def get_snapshot(k: str) -> Optional[str]:
+    ensure_table()
+    from state_store import store
+    with store._conn() as conn:
+        r = conn.execute("SELECT body FROM report_snapshots WHERE k=?", (k,)).fetchone()
+    return dict(r)["body"] if r else None
 
 
 def _claim(key) -> Optional[str]:
@@ -292,13 +345,24 @@ def sweep_stale(now_ts: Optional[float] = None) -> int:
         return cur.rowcount or 0
 
 
-def recent(limit: int = 100, status: Optional[str] = None) -> List[Dict]:
-    """站主查詢用。recipient_key 只露出末 4 碼（日誌與介面不放完整 chat ID）。"""
+_CATEGORY_WHERE = {"report": "substr(message_kind,1,7)='report_'", "signal": "substr(message_kind,1,7)<>'report_'"}
+
+
+def recent(limit: int = 100, status: Optional[str] = None, category: Optional[str] = None) -> List[Dict]:
+    """站主查詢用。recipient_key 只露出末 4 碼（日誌與介面不放完整 chat ID）。
+    category：None＝全部；"signal"＝報告以外；"report"＝站主盤前／盤後報告（W10b 設計 3.7）。"""
     ensure_table()
     from state_store import store
-    q = "SELECT * FROM notification_deliveries" + (" WHERE status=?" if status else "") + " ORDER BY id DESC LIMIT ?"
+    where, args = [], []
+    if status:
+        where.append("status=?")
+        args.append(status)
+    if category in _CATEGORY_WHERE:
+        where.append(_CATEGORY_WHERE[category])
+    q = "SELECT * FROM notification_deliveries" + (" WHERE " + " AND ".join(where) if where else "") + \
+        " ORDER BY id DESC LIMIT ?"
     with store._conn() as conn:
-        rows = [dict(r) for r in conn.execute(q, ((status, limit) if status else (limit,))).fetchall()]
+        rows = [dict(r) for r in conn.execute(q, tuple(args) + (limit,)).fetchall()]
     return _masked(rows)
 
 
@@ -386,11 +450,18 @@ def report_incomplete(limit: int = 100) -> List[Dict]:
     return _masked(rows)
 
 
-def counts_by_status(occurrence_key: Optional[str] = None) -> Dict[str, int]:
+def counts_by_status(occurrence_key: Optional[str] = None, category: Optional[str] = None) -> Dict[str, int]:
+    """category 同 recent（W10b：站主頁的訊號統計不含報告列）。"""
     ensure_table()
     from state_store import store
-    q = "SELECT status, COUNT(*) AS n FROM notification_deliveries" + (" WHERE occurrence_key=?" if occurrence_key else "") \
+    where, args = [], ()
+    if occurrence_key:
+        where.append("occurrence_key=?")
+        args = (occurrence_key,)
+    if category in _CATEGORY_WHERE:
+        where.append(_CATEGORY_WHERE[category])
+    q = "SELECT status, COUNT(*) AS n FROM notification_deliveries" + (" WHERE " + " AND ".join(where) if where else "") \
         + " GROUP BY status"
     with store._conn() as conn:
-        rows = conn.execute(q, ((occurrence_key,) if occurrence_key else ())).fetchall()
+        rows = conn.execute(q, args).fetchall()
     return {dict(r)["status"]: int(dict(r)["n"]) for r in rows}

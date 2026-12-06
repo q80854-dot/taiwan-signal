@@ -200,7 +200,9 @@ from scheduled_jobs import (  # noqa: F401
     _HEALTH_ALERT_THROTTLE_SEC, _HEALTH_WARN_RENOTIFY_SEC, _notify_owner, _alert_once, _on_job_error, _MISSED_QUIET,
     _on_job_missed, _restart_notice_due, job_boot_restart_notice, job_health_watch, _scheduler_tick,
     _past_deadline, _sync_report_latest, _watchdog_busy_recheck, _REPORT_DEADLINE_MIN, _WATCHDOG_RECHECK_MAX,
-    _report_gate_key, _report_version,
+    _report_gate_key, _report_version, _report_ledger_on, _build_report_for_push, _report_snap_key, _report_seg_no,
+    _report_ledger_plan, _report_ledger_start, _report_gap, _report_ledger_process, _report_window, _report_retry_one,
+    job_report_delivery_retry,
 )
 
 
@@ -308,6 +310,10 @@ def setup_scheduler():
     scheduler.add_job(job_econ_warm, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=90), id="econ_warm_boot", replace_existing=True)
     scheduler.add_job(job_warm_instrument, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=20), id="warm_instrument_boot", replace_existing=True)
     scheduler.add_job(job_rescale_open_once, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=60), id="rescale_open_once", replace_existing=True)
+    # ★ 2026-12-06 W10b：站主報告逐段投遞的重試（REPORT_DELIVERY_LEDGER=1 才有作用；沒開時每次直接返回）。
+    # 盤前 08:35～13:30、盤後 21:35～24:00 每 10 分鐘；00 點那幾輪只檢查前一天盤後報告是否過期未送完。
+    scheduler.add_job(job_report_delivery_retry, CronTrigger(hour="0,8-13,21-23", minute="*/10", timezone=TZ_TAIPEI),
+                      id="report_delivery_retry", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=300)
     scheduler.add_job(job_report_boot_catchup, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=120), id="report_boot_catchup", replace_existing=True)
     # ★ 2026-11-12：結算與掃描解耦＋被砍掉的掃描自動補跑（見 job_shadow_resolve／job_scan_boot_catchup）
     scheduler.add_job(lambda: job_shadow_resolve("啟動補結算"), "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=210), id="shadow_resolve_boot", replace_existing=True)

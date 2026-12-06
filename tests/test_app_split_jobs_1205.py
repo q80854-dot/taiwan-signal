@@ -149,7 +149,7 @@ _BASELINE_JOB_IDS = set("""
     market_extras market_extras_boot market_overview_warm market_overview_warm_boot morning_brief
     news_watch news_watch_boot positions_warm postmarket_report pre_scan_restart
     premarket_cache_refresh premarket_report premarket_scan privacy_purge prune_finmind_persist
-    prune_ohlcv_hourly refresh_universe refresh_universe_stale report_boot_catchup rescale_open_once
+    prune_ohlcv_hourly refresh_universe refresh_universe_stale report_boot_catchup report_delivery_retry rescale_open_once
     research_snapshot research_snapshot_boot revenue_watch scan_boot_catchup scan_watchdog
     scheduler_tick shadow_resolve_boot shadow_resolve_daily twse_alt_probe typhoon_watch
     typhoon_watch_boot unpushed_boot_check warm_instrument warm_instrument_boot watch_ohlcv_warm
@@ -163,7 +163,7 @@ def test_setup_scheduler_first_load_registers_all_jobs(monkeypatch):
     calls = _run_setup(monkeypatch, running=False)
     ids = sorted(c for c in calls if c not in ("start", "add_listener") and c)
     assert "start" in calls
-    assert len(_BASELINE_JOB_IDS) == 64
+    assert len(_BASELINE_JOB_IDS) == 65            # 64＋2026-12-06 W10b report_delivery_retry
     assert len(ids) == len(set(ids)), "排程 id 重複"
     assert set(ids) == _BASELINE_JOB_IDS, (sorted(set(ids) - _BASELINE_JOB_IDS), sorted(_BASELINE_JOB_IDS - set(ids)))
 
