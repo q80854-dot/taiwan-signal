@@ -295,7 +295,7 @@ def test_push_premarket_resume_ignores_sent_flag_and_skips_summary(monkeypatch, 
     eng = TWScanEngine()
     store.set_meta("premarket_sent_date", _today())
     pushed = []
-    monkeypatch.setattr(telegram_bot, "push_signal", lambda sig, occurrence=None, public_only=False:
+    monkeypatch.setattr(telegram_bot, "push_signal", lambda sig, occurrence=None, public_only=False, guard=None:
                         pushed.append((sig["id"], occurrence)) or {"any_ok": True})
     monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
     assert eng._push_premarket([_sig("s-a")], {}, slot="0820") == "skipped"      # 一般模式：今天推過就略過
@@ -543,7 +543,7 @@ def test_pending_recipients_count_as_partial(monkeypatch, alerts):
                                                              "unknown": 0, "rejected": 0, "accepted": 1, "pending": 2})
     assert telegram_bot.push_signal(_sig("q-a"), occurrence="x:final")["pending"] == 2
     eng = TWScanEngine()
-    monkeypatch.setattr(telegram_bot, "push_signal", lambda sig, occurrence=None, public_only=False:
+    monkeypatch.setattr(telegram_bot, "push_signal", lambda sig, occurrence=None, public_only=False, guard=None:
                         {"any_ok": True, "owner_ok": True, "pending": 1 if sig["id"] == "q-b" else 0})
     monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
     sigs = [_sig("q-a"), _sig("q-b", "2317.TW")]
@@ -828,7 +828,7 @@ def test_resume_keeps_ledger_planned_signal_despite_pref_change(monkeypatch, ale
     monkeypatch.setattr(delivery, "planned_subjects", lambda occ, kind="signal": {"2317.TW:buy"})
     rc_owner = [{"recipient_key": "owner", "roles": ["owner"]}]
     monkeypatch.setattr(delivery, "planned_recipients", lambda occ, kind, sub: rc_owner)
-    monkeypatch.setattr(telegram_bot, "push_signal", lambda sig, occurrence=None, public_only=False, recipients=None:
+    monkeypatch.setattr(telegram_bot, "push_signal", lambda sig, occurrence=None, public_only=False, recipients=None, guard=None:
                         pushed.append((sig["ticker"], recipients)) or {"any_ok": True})
     monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
     sigs = [_sig("pf-a"), _sig("pf-b", "2317.TW"), _sig("pf-c", "2454.TW")]
@@ -1209,3 +1209,164 @@ def test_r4_final_already_decided_retries_transient_read_error(monkeypatch):
     assert eng._final_already_decided("0820") is False and calls["n"] == 2
     monkeypatch.setattr(store, "read_meta", lambda k: ("error", None) if k.startswith("consensus_") else real(k))
     assert eng._final_already_decided("0820") is True
+
+
+# ───────── Codex 第 5 輪（12/06）──────────
+def _ledger_clean():
+    import delivery
+    delivery.ensure_table()
+    with store._conn() as conn:
+        conn.execute("DELETE FROM notification_deliveries WHERE occurrence_key LIKE 'r5test:%'")
+
+
+def test_r5_sweep_converts_legacy_ssl_retryable_to_unknown():
+    import delivery
+    _ledger_clean()
+    delivery.plan("r5test:o", "signal", "2330:buy", "t", [{"recipient_key": "1", "roles": ["owner"]}])
+    key = ("r5test:o", "signal", "2330:buy", "1")
+    tok = delivery._claim(key)
+    delivery._finish(key, tok, {"result": "retryable", "error": "ssl:SSLEOFError"})   # 上線前的舊分類
+    delivery.sweep_stale()
+    assert delivery.status_of(key) == "unknown"                     # 續做不會依帳本再送
+    _ledger_clean()
+
+
+def test_r5_deliver_guard_stops_before_next_recipient_and_unclaims(monkeypatch):
+    import delivery
+    _ledger_clean()
+    rc = [{"recipient_key": "1", "roles": ["owner"]}, {"recipient_key": "2", "roles": ["paid"]}]
+    sent, state = [], {"ok": True}
+
+    def sender(chat, text, pm):
+        sent.append(chat)
+        state["ok"] = False                     # 第一位傳輸途中續約逾時
+        return {"result": "accepted", "message_id": "9"}
+    r = delivery.deliver("r5test:g1", "signal", "2330:buy", "t", recipients=rc, sender=sender,
+                         guard=lambda: state["ok"])
+    assert sent == ["1"]                                             # 第二位不送
+    assert delivery.status_of(("r5test:g1", "signal", "2330:buy", "2")) == "pending"
+    assert r["pending"] == 1
+    # 搶到後、傳輸前才失效：還原成 retryable，留給持有執行權的實例
+    calls = {"n": 0}
+
+    def flip():
+        calls["n"] += 1
+        return calls["n"] < 2
+    sent.clear()
+    delivery.deliver("r5test:g2", "signal", "2330:buy", "t", recipients=rc[:1], sender=sender, guard=flip)
+    assert sent == [] and delivery.status_of(("r5test:g2", "signal", "2330:buy", "1")) == "retryable"
+    with store._conn() as conn:
+        row = conn.execute("SELECT error, attempts FROM notification_deliveries WHERE occurrence_key='r5test:g2'").fetchone()
+    assert dict(row)["error"] == "guard_before_send" and dict(row)["attempts"] == 0
+    # 429 退避醒來後才失效：不再重送
+    sent.clear()
+    seq = iter([True, True, False])
+    monkeypatch.setattr(delivery.time, "sleep", lambda s: None)
+    delivery.deliver("r5test:g3", "signal", "2330:buy", "t", recipients=rc[:1],
+                     sender=lambda c, t, p: sent.append(c) or {"result": "retryable", "retry_after": 1, "error": "429"},
+                     guard=lambda: next(seq, False))
+    assert sent == ["1"]
+    _ledger_clean()
+
+
+def test_r5_summarize_flags_non_owner_rejection():
+    import delivery
+    rc = [{"recipient_key": "1", "roles": ["owner"]}, {"recipient_key": "2", "roles": ["paid"]}]
+    s = delivery.summarize({"1": "accepted", "2": "rejected"}, rc)
+    assert s["owner_ok"] and s["any_ok"] and s["rejected_non_owner"] == 1
+    assert delivery.summarize({"1": "rejected", "2": "accepted"}, rc)["rejected_non_owner"] == 0
+
+
+def _clear_notice(eng, slot, kind, labels):
+    sess = eng.target_session()
+    for lb in labels:
+        store.release_notice(f"push_notice:{sess}:{slot}:{kind}:{lb}")
+    store.delete_meta(eng.PENDING_NOTICE_PREFIX + sess)
+
+
+def test_r5_terminal_notice_per_signal_later_one_still_notified(monkeypatch, alerts):
+    eng = TWScanEngine()
+    _clear_notice(eng, "0820", "terminal", ["甲（1111）", "乙（2222）"])
+    eng._last_terminal = ["甲（1111）"]
+    eng._push_terminal_notice("terminal", "0820")
+    eng._push_terminal_notice("terminal", "0820")                   # 同一檔不重複
+    eng._last_terminal = ["甲（1111）", "乙（2222）"]
+    eng._push_terminal_notice("terminal", "0820")                   # 後來才終局的乙仍要通知
+    t = [m for m in alerts if "沒有送達任何收件人" in m]
+    assert len(t) == 2 and "甲" in t[0] and "乙" in t[1] and "甲" not in t[1]
+    _clear_notice(eng, "0820", "terminal", ["甲（1111）", "乙（2222）"])
+
+
+def test_r5_failed_notice_persisted_and_flushed(monkeypatch):
+    import telegram_bot
+    eng = TWScanEngine()
+    _clear_notice(eng, "0820", "unknown", ["丙（3333）"])
+    out, ok = [], {"v": False}
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: out.append(m) or ok["v"])
+    assert eng._notify_items("unknown", "0820", ["丙（3333）"]) is False
+    assert store.get_meta(eng.PENDING_NOTICE_PREFIX + eng.target_session()) == {"unknown|0820": ["丙（3333）"]}
+    assert eng._flush_pending_notices(eng.target_session()) is True     # 仍送不出去：繼續待通知
+    ok["v"] = True
+    assert eng._flush_pending_notices(eng.target_session()) is False
+    assert not store.get_meta(eng.PENDING_NOTICE_PREFIX + eng.target_session())
+    assert sum("丙" in m for m in out) == 3
+    _clear_notice(eng, "0820", "unknown", ["丙（3333）"])
+
+
+def test_r5_fallback_done_but_notice_pending_keeps_rechecking(monkeypatch):
+    tgt, jobs, al = _job_env(monkeypatch, {"ok": False, "reason": "notice_pending"})
+    store.set_meta(f"consensus_done:{tgt}", {"at": "x"})
+    sj.job_consensus_fallback()
+    assert len(jobs) == 1 and not al                                # 定案已完成仍排複查，重送未送達通知
+
+
+def test_r5_late_recheck_after_other_instance_done_no_false_alert(monkeypatch):
+    tgt, jobs, al = _job_env(monkeypatch, None)
+    monkeypatch.setattr(sj, "_final_window_end_dt", lambda now: now - timedelta(seconds=1))   # 已過 09:30
+    store.set_meta(f"consensus_done:{tgt}", {"at": "x"})
+    sj.job_consensus_fallback(recheck=2)
+    assert not al
+    store.delete_meta(f"consensus_done:{tgt}")
+    sj.job_consensus_fallback(recheck=2)
+    assert al                                                       # 真的沒完成才告警
+
+
+def test_r5_premarket_paid_rejection_alerted_and_state_partial(monkeypatch, alerts):
+    import telegram_bot
+    eng = TWScanEngine()
+    _clear_notice(eng, "0820", "rejected", ["測試（2330）"])
+    monkeypatch.setattr(telegram_bot, "push_signal", lambda sig, **k: {
+        "any_ok": True, "owner_ok": True, "owner_configured": True, "rejected": 1, "rejected_non_owner": 1,
+        "unknown": 0, "pending": 0, "ledger": True})
+    monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
+    assert eng._push_premarket([_sig("s-r5")], {}, slot="0820", resume=True) == "sent"
+    assert any("被 Telegram 拒收" in m for m in alerts)
+    assert eng._last_rejected == ["測試（2330）"]
+    _clear_notice(eng, "0820", "rejected", ["測試（2330）"])
+
+
+def test_r5_premarket_lease_lost_sends_nothing(monkeypatch, alerts):
+    import telegram_bot
+    eng = TWScanEngine()
+    pushed = []
+    monkeypatch.setattr(telegram_bot, "push_signal", lambda sig, **k: pushed.append(k.get("guard")) or {"any_ok": True})
+    monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
+    lost = {"v": False}
+    monkeypatch.setattr(eng, "_lease_lost", lambda: lost["v"])
+    assert eng._push_premarket([_sig("s-l5")], {"consensus_text": "摘要"}, slot="0820", resume=True) == "sent"
+    assert pushed and callable(pushed[0])                           # 執行權檢查傳到投遞層
+    alerts.clear(); pushed.clear()
+    calls = {"n": 0}
+
+    def lost_after_entry():
+        calls["n"] += 1
+        return calls["n"] > 1                                       # 進入時還在，送摘要前已失去
+    monkeypatch.setattr(eng, "_lease_lost", lost_after_entry)
+    assert eng._push_premarket([_sig("s-l5")], {"consensus_text": "摘要"}, slot="0820", resume=True) == "error"
+    assert alerts == [] and pushed == []
+
+
+def test_r5_resume_message_does_not_say_complete_when_undelivered():
+    import inspect
+    src = inspect.getsource(TWScanEngine._consensus_resume)
+    assert '"定案完成"' in src and "沒有確認送達任何收件人" in src and '("完成" if fs == "done"' not in src

@@ -1157,7 +1157,7 @@ _FINAL_RECHECK_MIN = 5
 _FINAL_RECHECK_MAX = 6
 _FINAL_WINDOW_END = (9, 30)
 _FINAL_RECHECK_REASONS = ("busy", "lease_error", "lease_lost", "resume_read_error", "state_read_error", "state_write_error",
-                          "cands_read_error", "consensus_calc_error", "session_error")
+                          "cands_read_error", "consensus_calc_error", "session_error", "notice_pending")
 
 
 def _final_window_end_dt(now):
@@ -1189,6 +1189,14 @@ def job_consensus_fallback(recheck: int = 0):
     try:
         from scanner import scanner
         if recheck > 0 and datetime.now(TZ_TAIPEI) > _final_window_end_dt(datetime.now(TZ_TAIPEI)):
+            # 另一台可能在時窗內已完成定案：先重讀完成標記，已完成就結束複查、不發錯誤告警（Codex 第 5 輪 LOW）
+            try:
+                from state_store import store as _st
+                _rs, _dv = _st.read_meta(f"consensus_done:{scanner.target_session()}")
+            except Exception:
+                _rs, _dv = "error", None
+            if _rs != "error" and _dv:
+                return
             # 排程延遲到時窗截止後才執行的複查：不再開始定案（避免開盤後才入帳推播），通知站主
             _alert_once(f"consensus_fallback_busy:{scanner.target_session()}",
                         f"⚠️ 08:55 定案備援：複查延遲到 {_FINAL_WINDOW_END[0]:02d}:{_FINAL_WINDOW_END[1]:02d} 之後，"
@@ -1202,7 +1210,7 @@ def job_consensus_fallback(recheck: int = 0):
             return
         from state_store import store
         target = scanner.target_session()
-        if store.get_meta(f"consensus_done:{target}"):
+        if r.get("reason") != "notice_pending" and store.get_meta(f"consensus_done:{target}"):
             return
         # 次數以本程序這一串複查為準（部署交接時兩台各自排程不會互相把共用次數用完；Codex R2#5）；
         # 上限由定案時窗（至 09:30）保證，重啟後開機補做也一樣受時窗限制。meta 只記錄供首頁／心跳判斷「處理中」。
@@ -1221,7 +1229,8 @@ def job_consensus_fallback(recheck: int = 0):
                "lease_lost": "執行權中途失去", "resume_read_error": "讀不到資料庫確認入帳狀態",
                "state_read_error": "讀不到定案狀態", "state_write_error": "定案結果寫不進資料庫",
                "cands_read_error": "讀不到已存候選", "consensus_calc_error": "綜合定案計算失敗",
-               "session_error": "查不到市場時段"}.get(
+               "session_error": "查不到市場時段",
+               "notice_pending": "定案已完成，但未送達通知一直送不出去"}.get(
             r.get("reason"), f"定案狀態停在「{r.get('final_state')}」（入帳或推播未完成）")
         _alert_once(f"consensus_fallback_busy:{target}",
                     f"⚠️ 08:55 定案備援：{target} 的 08:20 綜合定案在時窗內（至 {_FINAL_WINDOW_END[0]:02d}:{_FINAL_WINDOW_END[1]:02d}）"

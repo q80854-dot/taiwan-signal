@@ -758,7 +758,7 @@ def _generate_tomorrow_plan(signals: List[Dict], market_overview: Dict) -> Dict:
 # 推播個別訊號
 # ══════════════════════════════════════════════
 def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool = False,
-                recipients: Optional[List[Dict]] = None) -> Dict:
+                recipients: Optional[List[Dict]] = None, guard=None) -> Dict:
     """推播單檔訊號。★ 2026-11-06：回傳送達對帳結果（供 scanner 寫入 shadow.delivered、
     並在『全部目標都沒送出』時也能被當成推播失敗警示）。any_ok=True 代表至少一個 Telegram
     目標（免費/付費頻道或站主）回 200。
@@ -781,12 +781,14 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
                 # 只略過「站主本人」的 chat；同一 chat 若另有頻道／訂閱者身分仍以公開身分照送。
                 rcpt = [rc for rc in delivery.resolve_signal_recipients()
                         if "owner" not in (rc.get("roles") or []) or set(rc.get("roles") or []) - {"owner", "admin"}]
+            # guard：掃描器的執行權檢查，每位收件人傳送前都查（P0 租約 Codex 第 5 輪 HIGH）
             r = delivery.deliver(occurrence, "signal", subject, paid_msg, ref=ref, recipients=rcpt,
-                                 text_for=lambda roles: paid_msg if is_private_roles(roles) else public_msg)
+                                 text_for=lambda roles: paid_msg if is_private_roles(roles) else public_msg, guard=guard)
             logger.info(f"訊號推播（帳本）：{sig.get('name','')} {sig.get('direction','')} score={sig.get('score')} "
                         f"accepted={r['accepted']} rejected={r['rejected']} unknown={r['unknown']}")
             return {"any_ok": r["any_ok"], "owner_ok": r["owner_ok"], "owner_configured": r["owner_configured"],
                     "unknown": r["unknown"], "rejected": r["rejected"], "accepted": r["accepted"],
+                    "rejected_non_owner": r.get("rejected_non_owner", 0),
                     "pending": r.get("pending", 0), "ledger": True}   # 仍待送（可重試／他台送出中）的收件人數（2026-12-06 Codex R1#4）
         except Exception as e:
             logger.error(f"push_signal：投遞帳本失敗，本則不送（避免無紀錄的重複推播）: {e}", exc_info=True)

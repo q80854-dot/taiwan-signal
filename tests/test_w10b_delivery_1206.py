@@ -751,7 +751,7 @@ def test_report_ssl_error_is_unknown_not_retried(monkeypatch, tg):
         calls.append(1)
         raise requests.exceptions.SSLError("tls reset after write")
     monkeypatch.setattr(requests, "post", ssl_post)
-    assert delivery.send_once("1", "t")["result"] == "retryable"                     # 正式訊號的分類不變
+    assert delivery.send_once("1", "t")["result"] == "unknown"                       # P0 租約 Codex 第 5 輪：正式訊號也不重送
     assert delivery.send_once_report("1", "t") == {"result": "unknown", "error": "ssl:SSLError"}
     calls.clear()
     assert sj._push_report_tg("premarket", _rep(D, text=LONG)) is False
@@ -1059,7 +1059,8 @@ def test_ssl_other_failure_is_unknown_for_reports_with_type_kept(monkeypatch):
     def post(*a, **k):
         raise _ssl_exc(ssl.SSLEOFError(8, "EOF occurred in violation of protocol"))
     monkeypatch.setattr(requests, "post", post)
-    assert delivery.send_once("1", "t") == {"result": "retryable", "error": "ssl:SSLEOFError"}       # 正式訊號分類不變
+    # P0 租約 Codex 第 5 輪 HIGH：可能已送出（讀回應時 TLS 中斷），正式訊號也記 unknown、不自動重送
+    assert delivery.send_once("1", "t") == {"result": "unknown", "error": "ssl:SSLEOFError"}
     assert delivery.send_once_report("1", "t") == {"result": "unknown", "error": "ssl:SSLEOFError"}
 
 
