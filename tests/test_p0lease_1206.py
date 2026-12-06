@@ -473,3 +473,260 @@ def test_addon_watchdog_lease_held_does_not_use_daily_retry(monkeypatch):
     store.release_lease(f"scan:{today}:1830", "other-instance")
     sj.job_addon_watchdog("1830", attempt=1)                           # 那台沒跑完：這時才用掉當天唯一一次補跑
     assert len(ran) == 1
+
+
+# ───────── Codex 第 1 輪審查修正 ─────────
+class _FakeLease:
+    lost = False
+
+
+def test_persist_stops_when_lease_lost_midway(monkeypatch, alerts):
+    """R1#2：背景續約判定失去執行權後，其餘訊號不入帳（也不算入帳失敗）。"""
+    eng = TWScanEngine()
+    eng._lease = _FakeLease()
+    saved = []
+
+    def fake_save(s):
+        saved.append(s["id"])
+        eng._lease.lost = True
+        return True
+    monkeypatch.setattr(store, "save_signal", fake_save)
+    monkeypatch.setattr(store, "add_event", lambda *a, **k: None)
+    out = eng._persist_final_signals([_sig("l-a"), _sig("l-b", "2317.TW")])
+    assert saved == ["l-a"] and [s["id"] for s in out] == ["l-a"]
+    assert eng._persist_aborted and eng._last_unsaved == []
+
+
+def test_push_loops_stop_when_lease_lost(monkeypatch, alerts):
+    import telegram_bot
+    eng = TWScanEngine()
+    eng._lease = _FakeLease()
+    eng._lease.lost = True
+    called = []
+    monkeypatch.setattr(telegram_bot, "push_signal", lambda *a, **k: called.append(1) or {"any_ok": True})
+    monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
+    store.delete_meta("premarket_sent_date")
+    assert eng._push_premarket([_sig("x-a")], {}, slot="0820", resume=True) == "error"
+    assert eng._push_signals([_sig("x-a")], {}, {"scanned": 1}) == "error"
+    assert called == []
+
+
+def test_pending_recipients_count_as_partial(monkeypatch, alerts):
+    """R1#4：帳本裡仍有收件人待送（可重試／他台送出中）→ partial，保留待推播標記並列名。"""
+    import delivery
+    import telegram_bot
+    monkeypatch.setattr(delivery, "deliver", lambda *a, **k: {"any_ok": True, "owner_ok": True, "owner_configured": True,
+                                                             "unknown": 0, "rejected": 0, "accepted": 1, "pending": 2})
+    assert telegram_bot.push_signal(_sig("q-a"), occurrence="x:final")["pending"] == 2
+    eng = TWScanEngine()
+    monkeypatch.setattr(telegram_bot, "push_signal", lambda sig, occurrence=None, public_only=False:
+                        {"any_ok": True, "owner_ok": True, "pending": 1 if sig["id"] == "q-b" else 0})
+    monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
+    sigs = [_sig("q-a"), _sig("q-b", "2317.TW")]
+    assert eng._push_premarket(sigs, {}, slot="0820", resume=True) == "partial"
+    assert [s["id"] for s in eng._unpushed_targets(sigs, "partial")] == ["q-b"]
+    assert eng._push_signals(sigs, {}, {"scanned": 2}) == "partial"
+
+
+def test_renew_timeout_measured_after_db_call_returns(monkeypatch, alerts):
+    """R1#2：資料庫呼叫卡很久才失敗時，以返回後的時間判斷是否超過期限。"""
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(scanner_mod, "_mono", lambda: clock["t"])
+    lease = _RunLease("t:slow")
+    assert lease.acquire()
+    lease._stop.set()
+
+    def slow_error(*a):
+        clock["t"] += 170
+        return "error"
+    monkeypatch.setattr(store, "renew_lease_status", slow_error)
+    assert lease.still_held() is False and lease.lost
+    store.release_lease("t:slow", lease.holder)
+
+
+def test_long_hold_alert_retried_when_not_delivered(monkeypatch, alerts):
+    """R1#12：告警沒送出 → 撤銷去重登記，下一次續約再試。"""
+    import telegram_bot
+    clock = {"t": 0.0}
+    monkeypatch.setattr(scanner_mod, "_mono", lambda: clock["t"])
+    ok = {"v": False}
+    sent = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, *a, **k: (sent.append(m) or True) if ok["v"] else False)
+    lease = _RunLease("t:long2")
+    assert lease.acquire()
+    lease._stop.set()
+    clock["t"] = scanner_mod.LEASE_LONG_HOLD_SEC + 1
+    lease._check_long_hold()
+    assert not sent and not lease._long_alerted
+    ok["v"] = True
+    lease._check_long_hold()
+    lease._check_long_hold()
+    assert len(sent) == 1
+    store.release_lease("t:long2", lease.holder)
+
+
+def test_cstate_set_fails_closed_on_read_error(monkeypatch):
+    """R1#3：讀不到既有定案狀態時不覆寫、回 False。"""
+    eng = TWScanEngine()
+    tgt = "2099-01-07"
+    store.set_meta(f"consensus_state:{tgt}", {"state": "decided", "signals": [{"id": "keep"}]})
+    real = store.read_meta
+    monkeypatch.setattr(store, "read_meta", lambda k: ("error", None) if k.startswith("consensus_state:") else real(k))
+    assert eng._cstate_set(tgt, "pending_push") is False
+    monkeypatch.setattr(store, "read_meta", real)
+    assert store.get_meta(f"consensus_state:{tgt}")["signals"] == [{"id": "keep"}]
+    store.delete_meta(f"consensus_state:{tgt}")
+
+
+def test_mark_done_failure_keeps_pending_push(monkeypatch):
+    """R1#3：consensus_done 寫不進去 → 不標 done，狀態留在待推播。"""
+    eng = TWScanEngine()
+    tgt = "2099-01-08"
+    for k in (f"consensus_done:{tgt}", f"consensus_state:{tgt}"):
+        store.delete_meta(k)
+    eng._last_unsaved = []
+    real = store.set_meta
+    monkeypatch.setattr(store, "set_meta", lambda k, v: False if k.startswith("consensus_done:") else real(k, v))
+    assert eng._cstate_after_push(tgt, "final", "sent", ["A"]) == "pending_push"
+    monkeypatch.setattr(store, "set_meta", real)
+    assert store.get_meta(f"consensus_state:{tgt}")["state"] == "pending_push"
+    assert not store.get_meta(f"consensus_done:{tgt}")
+    store.delete_meta(f"consensus_state:{tgt}")
+
+
+def test_decided_write_failure_aborts_final_scan(monkeypatch, alerts):
+    """R1#3：定案結果寫不進去 → 本次 08:20 不入帳、不推播、不寫完成標記；記 state_write_error。"""
+    eng = TWScanEngine()
+
+    def impl():
+        raise scanner_mod.FinalStateWriteError("x")
+    monkeypatch.setattr(eng, "_run_daily_scan_impl", impl)
+    monkeypatch.setattr(eng, "_final_already_decided", lambda s: False)
+    store.delete_meta(f"scan_slot_done:{_today()}:0820")
+    assert eng.run_daily_scan(mode="premarket") is None
+    assert eng.last_skip_reason == "state_write_error"
+    assert not store.get_meta(f"scan_slot_done:{_today()}:0820") and not eng.is_scanning
+    import inspect
+    src = inspect.getsource(TWScanEngine._run_daily_scan_impl)
+    assert src.index("raise FinalStateWriteError") < src.index("_push_pending_mark(run_id, self._slot")
+    fb = inspect.getsource(TWScanEngine.run_consensus_fallback)
+    assert fb.index('"state_write_error"') < fb.index("self._persist_final_signals(final)")
+
+
+def test_fallback_state_read_error_rechecks(monkeypatch, alerts):
+    """R1#3：讀不到定案狀態 → 不動作，記待複查。"""
+    eng, tgt, pushes = _prep_fallback(monkeypatch, {"state": "pending_push", "signals": []})
+    real = store.read_meta
+    monkeypatch.setattr(store, "read_meta", lambda k: ("error", None) if k.startswith("consensus_state:") else real(k))
+    r = eng.run_consensus_fallback()
+    assert r == {"ok": False, "reason": "state_read_error"} and not pushes and sj._final_recheck_needed(r)
+    assert not eng.is_scanning
+
+
+def test_resume_lease_lost_during_push_does_not_mark_done(monkeypatch, alerts):
+    eng0 = TWScanEngine()
+    tgt0 = eng0.target_session()
+    a = _sig("ll-a", "2330.TW", tgt0)
+    _del_signals("ll-a")
+    assert store.save_signal(a)
+    eng, tgt, pushes = _prep_fallback(monkeypatch, {"state": "pending_push", "mode": "final", "run_id": "run-ll",
+                                                     "signals": [a], "unsaved": []})
+
+    def push_then_lose(signals, stats, reminders=None, slot="0820", resume=False):
+        eng._lease.lost = True
+        return "error"
+    monkeypatch.setattr(eng, "_push_premarket", push_then_lose)
+    r = eng.run_consensus_fallback()
+    assert r["reason"] == "lease_lost" and not store.get_meta(f"consensus_done:{tgt}")
+    assert store.get_meta(f"consensus_state:{tgt}")["state"] == "pending_push"
+    _del_signals("ll-a")
+    store.delete_meta(f"consensus_state:{tgt}")
+
+
+def test_final_scan_not_rerun_when_state_exists(monkeypatch, alerts):
+    """R1#5：已有定案狀態（或讀不到）時，開機補跑／看門狗的 08:20 掃描不重新定案。"""
+    import config
+    monkeypatch.setitem(config.SESSION_CONSENSUS, "enabled", True)
+    eng = TWScanEngine()
+    tgt = "2099-01-09"
+    monkeypatch.setattr(eng, "target_session", lambda now=None: tgt)
+    ran = []
+    monkeypatch.setattr(eng, "_run_daily_scan_impl", lambda: ran.append(1) or {"ok": True})
+    store.delete_meta(f"scan_slot_done:{_today()}:0820")
+    store.delete_meta(f"consensus_done:{tgt}")
+    store.set_meta(f"consensus_state:{tgt}", {"state": "decided", "signals": []})
+    assert eng.run_daily_scan(mode="premarket") is None and ran == [] and eng.last_skip_reason == "final_decided"
+    store.delete_meta(f"consensus_state:{tgt}")
+    real = store.read_meta
+    monkeypatch.setattr(store, "read_meta", lambda k: ("error", None) if k.startswith("consensus_") else real(k))
+    assert eng.run_daily_scan(mode="premarket") is None and ran == []
+    monkeypatch.setattr(store, "read_meta", real)
+    store.set_meta(f"consensus_state:{tgt}", {"state": "decided", "signals": []})
+    assert eng._final_already_decided("0600") is False                          # 其他場次不受影響
+    store.delete_meta(f"consensus_state:{tgt}")
+    assert eng._final_already_decided("0820") is False                          # 沒有狀態 → 照常定案
+
+
+def test_final_rechecking_keeps_status_running_until_window_end():
+    """R1#9：08:55 備援記了待複查（或狀態待續做）時，09:30 前首頁顯示處理中、心跳不報 finalize_missing。"""
+    import app as A
+    t = datetime(2026, 12, 7, 9, 10, tzinfo=sj.TZ_TAIPEI)
+    vals = {"consensus_recheck:2026-12-07": {"n": 2}}
+    assert A._final_rechecking(vals.get, "2026-12-07", t) is True
+    assert A._final_rechecking({"consensus_state:2026-12-07": {"state": "pending_push"}}.get, "2026-12-07", t) is True
+    assert A._final_rechecking({}.get, "2026-12-07", t) is False
+    assert A._final_rechecking(vals.get, "2026-12-07", t.replace(minute=40)) is False
+
+
+def test_addon_watchdog_refunds_claim_when_lease_taken_during_rerun(monkeypatch):
+    """R1#10：查完到補跑之間另一台搶先取得執行權 → 退回當天唯一一次補跑，稍後再查。"""
+    import data_fetcher
+    from scanner import scanner
+    today = datetime.now(sj.TZ_TAIPEI).strftime("%Y-%m-%d")
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda *a, **k: {"session": "post"})
+    monkeypatch.setattr(type(scanner), "is_scanning", property(lambda self: False), raising=False)
+    monkeypatch.setattr(sj, "_scan_lease_busy", lambda *a: False)
+    monkeypatch.setattr(sj, "_alert_once", lambda *a, **k: True)
+    jobs = []
+    monkeypatch.setattr(sj.scheduler, "add_job", lambda *a, **k: jobs.append(k))
+    monkeypatch.setattr(sj, "job_addon_scan", lambda *a, **k: setattr(scanner, "last_skip_reason", "lease_held"))
+    key = f"addon_watchdog:{today}:2200"
+    with store._conn() as conn:
+        conn.execute("DELETE FROM notice_log WHERE k=?", (key,))
+    store.delete_meta(f"scan_slot_done:{today}:2200")
+    sj.job_addon_watchdog("2200")
+    assert jobs and jobs[0]["args"] == ["2200", 1]
+    assert store.claim_notice(key, 60)                                  # 登記已退回
+    store.release_notice(key)
+    scanner.last_skip_reason = None
+
+
+def test_autoretry_refunded_when_lease_held(monkeypatch):
+    from scanner import scanner
+    today = "2099-01-10"
+    store.set_meta("scan_autoretry", {"date": today, "n": 1})
+    monkeypatch.setattr(sj, "job_daily_scan", lambda: setattr(scanner, "last_skip_reason", "lease_held"))
+    sj._autoretry_run(today)
+    assert store.get_meta("scan_autoretry")["n"] == 0
+    monkeypatch.setattr(sj, "job_daily_scan", lambda: setattr(scanner, "last_skip_reason", None))
+    store.set_meta("scan_autoretry", {"date": today, "n": 1})
+    sj._autoretry_run(today)
+    assert store.get_meta("scan_autoretry")["n"] == 1
+    store.delete_meta("scan_autoretry")
+
+
+def test_new_system_alerts_are_owner_private(monkeypatch):
+    """R1#13：新增的系統告警只給站主本人（不送其他管理員）。"""
+    import telegram_bot
+    calls = []
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda m, lvl="info", **k: calls.append(k) or True)
+    with store._conn() as conn:
+        conn.execute("DELETE FROM notice_log WHERE k=?", ("alert:p0-private-test",))
+    assert sj._alert_once("p0-private-test", "x", "warning", private=True)
+    assert calls == [{"private": True}]
+    import inspect
+    src = inspect.getsource(sj)
+    for key in ('f"consensus_fallback_busy:{target}"', 'f"final_boot_catchup:{today}"'):
+        seg = src[src.index(key):src.index(key) + 600]
+        assert "private=True" in seg, key
+    assert 'send_alert(msg, "warning", private=True)' in inspect.getsource(TWScanEngine._lease_fence)

@@ -344,21 +344,36 @@ _mono = time.monotonic           # 測試可替換（不要替換全域 time.mon
 _ACQ_ERR_ALERTED: Dict[str, float] = {}
 
 
+class FinalStateWriteError(RuntimeError):
+    """08:20 定案結果寫不進持久狀態：不入帳、不推播（fail-closed），交給 08:55 備援（Codex R1#3）。"""
+
+
 class LeaseLostError(RuntimeError):
     """執行權已失去（被接手或續約失敗超過 TTL）：本次掃描中止，不再寫入、不推播（F-05）。"""
 
 
-def _lease_alert(msg: str, notice_key: Optional[str] = None, ttl: int = 6 * 3600) -> None:
-    """執行權相關告警（只給站主）。notice_key 有值時跨實例去重；資料庫故障時去重登記會放行（寧可多一則）。"""
+def _lease_alert(msg: str, notice_key: Optional[str] = None, ttl: int = 6 * 3600) -> bool:
+    """執行權相關告警（只給站主）。notice_key 有值時跨實例去重；資料庫故障時去重登記會放行（寧可多一則）。
+    回傳是否已通知（含「別台已通知過」）；所有管道都沒收下時撤銷去重登記、回 False，讓呼叫端稍後再試。"""
+    claimed = False
     try:
+        from state_store import store
         if notice_key:
-            from state_store import store
             if not store.claim_notice(notice_key, ttl):
-                return
+                return True
+            claimed = True
         from telegram_bot import send_alert
-        send_alert(msg, "error", private=True)
+        if send_alert(msg, "error", private=True) is False:
+            raise RuntimeError("所有通知管道都沒收下")
+        return True
     except Exception as e:
         logger.warning(f"執行權告警推播失敗: {e}")
+        if claimed:
+            try:
+                store.release_notice(notice_key)
+            except Exception:
+                pass
+        return False
 
 
 def _instance_id() -> str:
@@ -425,7 +440,8 @@ class _RunLease:
             self.lost = True
             logger.error(f"執行權 {self.key} 已被其他實例接手或已逾期（本機續約失敗）")
             return False
-        since = t0 - (self._ok_at if self._ok_at is not None else t0)
+        t1 = _mono()                 # 以呼叫返回後的時間判斷（資料庫呼叫可能卡很久才失敗；Codex R1#2）
+        since = t1 - (self._ok_at if self._ok_at is not None else t1)
         if since >= LEASE_TTL_SEC - LEASE_SAFETY_SEC:
             self.lost = True
             msg = (f"🛑 執行權 {self.key}：續約連續失敗已 {int(since)} 秒（超過租約期限），視為失去執行權，"
@@ -445,7 +461,8 @@ class _RunLease:
             msg = (f"⚠️ 執行權 {self.key} 已持續持有 {int(held // 60)} 分鐘（上限 {LEASE_LONG_HOLD_SEC // 60} 分鐘），"
                    f"掃描可能卡住；租約仍持續續約，看門狗會以為還在跑。請到維運中心確認，必要時重新啟動服務。")
             logger.error(msg)
-            _lease_alert(msg, notice_key=f"alert:lease_long:{self.key}", ttl=24 * 3600)
+            if not _lease_alert(msg, notice_key=f"alert:lease_long:{self.key}", ttl=24 * 3600):
+                self._long_alerted = False           # 沒送出：下一次續約（約 1 分鐘後）再試（Codex R1#12）
 
     def _loop(self):
         while not self._stop.wait(LEASE_RENEW_SEC):
@@ -556,8 +573,10 @@ class TWScanEngine:
 
     def run_daily_scan(self, mode: str = "close", slot: Optional[str] = None, manual: bool = False) -> Optional[Dict]:
         """manual＝站主手動「立即掃描」：不因「今天這個時段已完成」而跳過，但仍要取得跨實例執行權。"""
+        self.last_skip_reason = None       # 看門狗據此判斷「被執行權擋下」不扣自動重試額度（Codex R1#10）
         if not self._scan_lock.acquire(blocking=False):
             logger.warning("run_daily_scan: 已有掃描正在進行中，本次觸發跳過")
+            self.last_skip_reason = "busy"
             return None
         lease = None
         try:
@@ -568,6 +587,7 @@ class TWScanEngine:
                 from state_store import store
                 if not manual and store.get_meta(f"scan_slot_done:{today}:{slot_r}"):
                     logger.warning(f"run_daily_scan: {today} {slot_r} 已完成（可能由另一個實例執行），本次排程觸發跳過")
+                    self.last_skip_reason = "slot_done"
                     return None
             except Exception as e:
                 logger.warning(f"run_daily_scan: 讀取時段完成標記失敗（{e}），照常執行")
@@ -575,8 +595,10 @@ class TWScanEngine:
             if not lease.acquire():
                 if lease.acquire_error:      # F-05：資料庫故障無法確認執行權 → 拒絕（已通知站主），不再放行
                     logger.error(f"run_daily_scan: {today} {slot_r} 無法取得執行權（資料庫錯誤），本次不執行")
+                    self.last_skip_reason = "lease_error"
                 else:
                     logger.warning(f"run_daily_scan: {today} {slot_r} 已由另一個實例執行中（部署交接期間），本次跳過")
+                    self.last_skip_reason = "lease_held"
                 lease = None
                 return None
             # 取得執行權後再讀一次完成標記：另一台（看門狗或開機補跑）可能在我們第一次檢查後才跑完並釋放執行權
@@ -585,9 +607,13 @@ class TWScanEngine:
                 from state_store import store
                 if not manual and store.get_meta(f"scan_slot_done:{today}:{slot_r}"):
                     logger.warning(f"run_daily_scan: {today} {slot_r} 取得執行權時已由另一個實例完成，本次跳過")
+                    self.last_skip_reason = "slot_done"
                     return None
             except Exception as e:
                 logger.warning(f"run_daily_scan: 取得執行權後讀取完成標記失敗（{e}），照常執行")
+            if not manual and self._final_already_decided(slot_r):
+                self.last_skip_reason = "final_decided"
+                return None
             self._lease = lease
             self._mode, self._slot = mode, slot_r
             self._slot_day = today      # 2026-12-06 #4：完成標記寫回進場時的日期（22:00 場次跨午夜才跑完也記在原場次）
@@ -602,11 +628,13 @@ class TWScanEngine:
                 job = None
             try:
                 res = self._run_daily_scan_impl()
-            except LeaseLostError as e:
+            except (LeaseLostError, FinalStateWriteError) as e:
                 # F-05：失去執行權 → 中止，不寫完成標記、不推播（接手的那台或看門狗／備援會完成這個場次）
+                # NEW-04：定案結果寫不進持久狀態 → 同樣中止（尚未入帳、推播），交給 08:55 備援
                 logger.error(f"run_daily_scan: {today} {slot_r} 中止：{e}")
+                self.last_skip_reason = "lease_lost" if isinstance(e, LeaseLostError) else "state_write_error"
                 if job:
-                    jobrun.finish(job, "failed", reason="lease_lost")
+                    jobrun.finish(job, "failed", reason=self.last_skip_reason)
                 return None
             except Exception as e:
                 if job:
@@ -634,6 +662,34 @@ class TWScanEngine:
         except Exception:
             pass
 
+    def _final_already_decided(self, slot_r: str) -> bool:
+        """08:20 定案場次（非手動）：這個進場日已有定案狀態或完成標記（含讀不到）→ 不重新定案，交給 08:55 備援依狀態續做。
+        開機補跑／看門狗與原掃描交錯時，避免在已入帳或已推播之後又以新行情重新定案（Codex R1#5）。"""
+        try:
+            from config import SESSION_CONSENSUS as C
+            if not C.get("enabled") or slot_r != C.get("final_slot", "0820"):
+                return False
+            from state_store import store
+            target = self.target_session()
+            s1, v1 = store.read_meta(f"consensus_done:{target}")
+            s2, v2 = store.read_meta(self.CSTATE_PREFIX + target)
+        except Exception as e:
+            s1, v1, s2, v2, target = "error", None, "error", None, "?"
+            logger.warning(f"讀取定案狀態失敗: {e}")
+        if "error" in (s1, s2):
+            logger.error(f"run_daily_scan: 讀不到 {target} 的定案狀態，08:20 定案不重跑（交給 08:55 備援）")
+            return True
+        if v1 or v2:
+            logger.warning(f"run_daily_scan: {target} 已有定案紀錄（{(v2 or {}).get('state') if isinstance(v2, dict) else 'done'}），"
+                           f"08:20 定案不重跑（交給 08:55 備援依狀態續做）")
+            return True
+        return False
+
+    def _lease_lost(self) -> bool:
+        """背景續約已判定失去執行權（不碰資料庫）。入帳、推播、寫完成標記的每一步之前都看一次（Codex R1#2）。"""
+        lease = self._lease
+        return bool(lease is not None and lease.lost)
+
     def _lease_fence(self, where: str, abort: bool = False) -> bool:
         """寫入正式訊號前確認仍持有執行權、且正式環境確實接著 Postgres；任一不成立本次不寫、不推，並告警。
         abort=True（掃描主流程）：失去執行權時告警後拋 LeaseLostError，整場中止（F-05：不寫完成標記、不推摘要）。"""
@@ -650,7 +706,7 @@ class TWScanEngine:
         logger.error(msg)
         try:
             from telegram_bot import send_alert
-            send_alert(msg, "warning")
+            send_alert(msg, "warning", private=True)      # 系統告警只給站主（Codex R1#13）
         except Exception:
             pass
         if abort and not bad_db:
@@ -905,26 +961,38 @@ class TWScanEngine:
     CSTATE_PREFIX = "consensus_state:"
     CSTATE_RESUMABLE = ("decided", "persist_failed", "pending_push")
 
-    def _cstate_set(self, target: str, state: str, **fields) -> None:
+    def _cstate_set(self, target: str, state: str, **fields) -> bool:
+        """回傳是否寫入成功（讀不到舊狀態也算失敗，避免覆蓋掉別台寫的定案結果）。"""
         try:
             from state_store import store
-            cur = store.get_meta(self.CSTATE_PREFIX + target) or {}
+            st, cur = store.read_meta(self.CSTATE_PREFIX + target)
+            if st == "error":
+                raise RuntimeError("讀取既有定案狀態失敗")
             cur = dict(cur) if isinstance(cur, dict) else {}
             cur.update(fields)
             cur.update(state=state, at=datetime.now(timezone.utc).isoformat())
-            if not store.set_meta(self.CSTATE_PREFIX + target, cur):
-                logger.error(f"定案狀態 {state} 寫入失敗（{target}）：08:55 備援可能無法依狀態續做")
+            if store.set_meta(self.CSTATE_PREFIX + target, cur):
+                return True
+            logger.error(f"定案狀態 {state} 寫入失敗（{target}）：08:55 備援可能無法依狀態續做")
         except Exception as e:
-            logger.warning(f"寫入定案狀態失敗: {e}")
+            logger.error(f"寫入定案狀態 {state} 失敗（{target}）: {e}")
+        return False
 
-    def _consensus_mark_done(self, target: str, mode: str, sent: List, summary=None) -> None:
+    def _consensus_mark_done(self, target: str, mode: str, sent: List, summary=None) -> bool:
+        """先寫 consensus_done（首頁／健檢／備援都看它）再把狀態標 done；完成標記寫不進去就不標 done（Codex R1#3）。"""
         from state_store import store
+        ok = False
         try:
-            store.set_meta(f"consensus_done:{target}", {"at": datetime.now(timezone.utc).isoformat(), "mode": mode,
-                                                        "sent": list(sent or []), "summary": summary or {}})
+            ok = bool(store.set_meta(f"consensus_done:{target}", {"at": datetime.now(timezone.utc).isoformat(),
+                                                                  "mode": mode, "sent": list(sent or []),
+                                                                  "summary": summary or {}}))
         except Exception as e:
             logger.warning(f"寫入定案完成標記失敗: {e}")
+        if not ok:
+            logger.error(f"定案完成標記寫入失敗（{target}）：狀態留在待推播，由 08:55 備援再確認")
+            return False
         self._cstate_set(target, "done", mode=mode)
+        return True
 
     def _cstate_after_push(self, target: str, mode: str, push_st: str, sent_tickers: List, summary=None) -> str:
         """推播後更新定案狀態：入帳全部成功＋推播走完 → done（寫 consensus_done）；否則保留待續做狀態。"""
@@ -932,8 +1000,7 @@ class TWScanEngine:
         if unsaved:
             self._cstate_set(target, "persist_failed", push=push_st, summary=summary)
             return "persist_failed"
-        if push_st in ("sent", "dup"):
-            self._consensus_mark_done(target, mode, sent_tickers, summary)
+        if push_st in ("sent", "dup") and self._consensus_mark_done(target, mode, sent_tickers, summary):
             return "done"
         self._cstate_set(target, "pending_push", push=push_st, summary=summary)
         return "pending_push"
@@ -1532,11 +1599,16 @@ class TWScanEngine:
         _final_state = _role == "final" and self._cons_pending is not None
         self._last_unsaved, self._last_dups = [], []
         if _final_state:
-            self._cstate_set(_target, "decided", mode="final", slot=self._slot, run_id=run_id,
-                             signals=final_signals, unsaved=[], push=None)
+            if not self._cstate_set(_target, "decided", mode="final", slot=self._slot, run_id=run_id,
+                                    signals=final_signals, unsaved=[], push=None):
+                # 寫不進「定案結果」：不入帳、不推播（fail-closed），08:55 備援以已存候選定案（Codex R1#3）
+                _lease_alert(f"🛑 {_target} 08:20 定案結果寫不進資料庫，本次不入帳、不推播；08:55 備援會以已存候選重新定案")
+                raise FinalStateWriteError("定案結果寫入失敗")
         _push_pending_mark(run_id, self._slot, final_signals)     # SYS-10：推播步驟結束後清除
         _decided = list(final_signals)
         final_signals = self._persist_final_signals(final_signals)
+        if getattr(self, "_persist_aborted", False):
+            raise LeaseLostError("入帳途中失去執行權")
         if _final_state:
             self._cstate_set(_target, "persist_failed" if self._last_unsaved else "pending_push",
                              signals=[x for x in _decided if x not in self._last_dups],
@@ -1617,6 +1689,8 @@ class TWScanEngine:
         else:
             _notify_unpushed_now(run_id, self._slot, self._unpushed_targets(final_signals, _push_st), _push_st,
                                  resume_note=_RESUME_NOTE if _final_state else None)
+        if self._lease_lost():
+            raise LeaseLostError("推播途中失去執行權")      # 不寫定案完成／時段完成標記（Codex R1#2）
         _final_st = None
         if _final_state:
             _final_st = self._cstate_after_push(_target, "final", _push_st, [x.get("ticker") for x in final_signals],
@@ -1657,6 +1731,8 @@ class TWScanEngine:
             f"  發現：{len(all_signals)} → 篩選後：{len(final_signals)}\n"
             f"  耗時：{stats['duration_sec']} 秒"
         )
+        if self._lease_lost():
+            raise LeaseLostError("寫完成標記前失去執行權")
         self._session_scan_done(_target, run_id)
         try:   # ★ 2026-11-29：每個排程時段的完成標記（各時段看門狗用）
             _day = getattr(self, "_slot_day", None) or datetime.now(timezone(timedelta(hours=8))).strftime('%Y-%m-%d')
@@ -1682,11 +1758,17 @@ class TWScanEngine:
         if not C.get("enabled"):
             return None
         target = self.target_session()
-        _st0 = store.get_meta(self.CSTATE_PREFIX + target) or {}
-        if not (isinstance(_st0, dict) and _st0.get("state") in self.CSTATE_RESUMABLE):
+        _r0, _st0 = store.read_meta(self.CSTATE_PREFIX + target)
+        _rd, _done = store.read_meta(f"consensus_done:{target}")
+        if "error" in (_r0, _rd):
+            # 讀不到定案狀態：不能判斷是要續做還是重新定案 → 不動作，記待複查（Codex R1#3）
+            logger.error("08:20 定案備援：讀不到定案狀態，記待複查")
+            return {"ok": False, "reason": "state_read_error"}
+        _st0 = _st0 if isinstance(_st0, dict) else {}
+        if _st0.get("state") not in self.CSTATE_RESUMABLE:
             # 12/05 SYS-10：08:20 已定案但推播沒完成時，在這裡就會發現。待續做的批次不在這裡通知（續做會補送，結束時再對帳）
             check_unpushed_signals("08:55 備援檢查")
-        if store.get_meta(f"consensus_done:{target}"):
+        if _done:
             return None
         if not self._scan_lock.acquire(blocking=False):
             logger.warning("08:20 定案備援：掃描仍在進行中，記待複查")
@@ -1706,13 +1788,21 @@ class TWScanEngine:
             jobrun.start("final")
         except Exception:
             pass
-        if store.get_meta(f"consensus_done:{target}"):          # 取得執行權後再確認一次（可能剛被另一台完成）
+        _rd, _done = store.read_meta(f"consensus_done:{target}")   # 取得執行權後再確認一次（可能剛被另一台完成）
+        _r1, _st = store.read_meta(self.CSTATE_PREFIX + target)    # 取得執行權後重讀（原掃描可能剛寫完新狀態）
+        _st = _st if isinstance(_st, dict) else {}
+        if _done or "error" in (_rd, _r1) or _st.get("state") == "done":
+            if not _done and _rd != "error" and _r1 != "error":
+                # 狀態已 done 但完成標記不見（不應發生）：補寫完成標記，不重新定案
+                self._consensus_mark_done(target, _st.get("mode") or "final", [], _st.get("summary"))
             self._lease = None
             lease.release()
             self._scan_lock.release()
+            if "error" in (_rd, _r1):
+                logger.error("08:20 定案備援：取得執行權後讀不到定案狀態，記待複查")
+                return {"ok": False, "reason": "state_read_error"}
             return None
-        _st = store.get_meta(self.CSTATE_PREFIX + target) or {}  # 取得執行權後重讀（原掃描可能剛寫完新狀態）
-        if isinstance(_st, dict) and _st.get("state") in self.CSTATE_RESUMABLE:
+        if _st.get("state") in self.CSTATE_RESUMABLE:
             try:
                 return self._consensus_resume(store, target, _st)
             except Exception as e:
@@ -1788,11 +1878,17 @@ class TWScanEngine:
                 return {"ok": False, "reason": "lease_lost"}
             # NEW-04：備援定案也記持久狀態（定案結果→入帳→待投遞→完成），之後的複查可依狀態續做
             self._last_unsaved, self._last_dups = [], []
-            self._cstate_set(target, "decided", mode=f"fallback_{src}", slot=self._slot, run_id=run_id,
-                             signals=final, unsaved=[], push=None)
+            if not self._cstate_set(target, "decided", mode=f"fallback_{src}", slot=self._slot, run_id=run_id,
+                                    signals=final, unsaved=[], push=None):
+                _lease_alert(f"🛑 {target} 08:55 備援定案結果寫不進資料庫，本次不入帳、不推播，稍後複查")
+                self._jobrun_final("failed", "state_write_error")
+                return {"ok": False, "reason": "state_write_error"}
             _push_pending_mark(run_id, f"fallback_{src}", final)   # SYS-10：推播步驟結束後清除
             _decided = list(final)
             final = self._persist_final_signals(final)
+            if self._persist_aborted:
+                self._jobrun_final("failed", "lease_lost")
+                return {"ok": False, "reason": "lease_lost", "final_state": "decided"}
             self._cstate_set(target, "persist_failed" if self._last_unsaved else "pending_push",
                              signals=[x for x in _decided if x not in self._last_dups],
                              unsaved=[x.get("id") for x in self._last_unsaved])
@@ -1811,6 +1907,9 @@ class TWScanEngine:
                      "consensus_text": (self._cons_text or "") + f"\n⚠️ 08:20 掃描未完成，本次以 {src} 已存候選備援定案（行情同前一交易日收盤）"}
             self._last_deliveries = {}
             _push_st = self._push_premarket(final, stats, slot=self._slot)
+            if self._lease_lost():
+                self._jobrun_final("failed", "lease_lost")
+                return {"ok": False, "reason": "lease_lost", "final_state": "pending_push"}
             if _push_st in ("sent", "dup"):
                 _push_pending_clear(run_id)
             else:
@@ -1853,7 +1952,11 @@ class TWScanEngine:
         if not self._lease_fence("08:20 定案續做"):
             return {"ok": False, "reason": "lease_lost", "final_state": state0}
         self._last_unsaved, self._last_dups = [], []
+        self._persist_aborted = False
         saved_new = self._persist_final_signals(to_save) if to_save else []
+        if self._persist_aborted:
+            self._jobrun_final("failed", "lease_lost")
+            return {"ok": False, "reason": "lease_lost", "final_state": state0}
         saved = [x for x in sigs if x["id"] in existing] + saved_new
         self._cstate_set(target, "persist_failed" if self._last_unsaved else "pending_push",
                          signals=[x for x in sigs if x not in self._last_dups],
@@ -1873,6 +1976,9 @@ class TWScanEngine:
             push_st = self._push_premarket(saved, {}, slot=slot, resume=True)
         else:
             push_st = "sent"
+        if self._lease_lost():
+            self._jobrun_final("failed", "lease_lost")
+            return {"ok": False, "reason": "lease_lost", "final_state": state0}
         if push_st in ("sent", "dup"):
             _push_pending_clear(run_id)
         else:
@@ -2152,7 +2258,15 @@ class TWScanEngine:
         # ★ 2026-11-29 資料源備援 B2：寫入資料庫失敗的訊號不推播。原本 save_signal 的回傳值被忽略，
         # 磁碟滿或資料庫唯讀時會「推播了、資料庫卻沒有」，下一輪風控少算持倉與資金、盤中安全網也不監看它。
         _unsaved, _dups = [], []
+        self._persist_aborted = False
         for sig in list(final_signals):
+            if self._lease_lost():
+                # 失去執行權：其餘不寫（不算入帳失敗；接手的那台或備援依定案狀態續做）
+                self._persist_aborted = True
+                _rest = final_signals[final_signals.index(sig):]
+                final_signals = [x for x in final_signals if x not in _rest]
+                logger.error(f"入帳途中失去執行權，其餘 {len(_rest)} 筆不寫入")
+                break
             if not store.save_signal(sig):
                 # ★ 2026-12-06 F-05：被業務唯一鍵擋下＝另一台已寫入同一進場日同檔同方向 → 本機不入帳、不推播（不算故障）
                 if store.signal_session_taken(sig) is True:
@@ -3209,11 +3323,17 @@ class TWScanEngine:
             owner_misses = []       # ★ 2026-11-09 Phase C：站主本人沒收到（即使頻道收到）
             unknowns = []           # ★ 2026-12-02 D2：送出後沒拿到確認（不自動重送，請站主確認）
             occ = self._occurrence(slot)
+            pending_left = self._last_pending = []      # 帳本仍待送（retryable／pending）的收件人：不算推完（Codex R1#4）
             for sig in self._apply_notify_prefs(signals):
                 label = sig.get("name") or sig.get("code") or sig.get("ticker") or "?"
+                if self._lease_lost():
+                    logger.error("_push_premarket: 推播途中失去執行權，其餘不送（接手者依投遞帳本續送）")
+                    return "error"
                 try:
                     res = push_signal(sig, occurrence=occ, public_only=bool(sig.get("_public_only"))) or {}
                     deliveries[sig.get("ticker")] = bool(res.get("any_ok"))
+                    if res.get("pending"):
+                        pending_left.append(sig.get("ticker"))
                     if res.get("unknown"):
                         unknowns.append(label)
                     if res.get("owner_configured") and not res.get("owner_ok"):
@@ -3242,6 +3362,9 @@ class TWScanEngine:
             if any(v is False for v in deliveries.values()):
                 logger.error(f"_push_premarket: {sum(1 for v in deliveries.values() if v is False)} 檔訊號沒送達任何目標，"
                              f"保留待推播標記")
+                return "partial"
+            if pending_left:
+                logger.error(f"_push_premarket: {len(pending_left)} 檔訊號仍有收件人待送（可重試），保留待推播標記")
                 return "partial"
             return "sent"
         except Exception as e:
@@ -3316,12 +3439,20 @@ class TWScanEngine:
         unknowns = []           # ★ 2026-12-02 D2
         deliveries = self._last_deliveries = {}         # 呼叫端據此只列沒送達的那幾檔（Codex 12/05 第4輪）
         occ = self._occurrence(getattr(self, "_slot", "1630") or "1630")
+        pending_left = self._last_pending = []          # 帳本仍待送的收件人（Codex R1#4）
+        _aborted = False
         for sig in self._apply_notify_prefs(signals):
             label = sig.get("name") or sig.get("code") or sig.get("ticker") or "?"
+            if self._lease_lost():
+                logger.error("_push_signals: 推播途中失去執行權，其餘不送")
+                _aborted = True
+                break
             try:
                 res = push_signal(sig, occurrence=occ, public_only=bool(sig.get("_public_only"))) or {}
                 ok = bool(res.get("any_ok"))
                 deliveries[sig.get("ticker")] = ok
+                if res.get("pending"):
+                    pending_left.append(sig.get("ticker"))
                 if res.get("unknown"):
                     unknowns.append(label)
                 if not ok:      # ★ 2026-11-06：所有目標都沒送出（非例外，但 Telegram 沒收下）也算失敗
@@ -3368,13 +3499,19 @@ class TWScanEngine:
             if not _fail_ok:
                 # 有訊號沒送達、失敗告警也沒人收到：回 partial，呼叫端保留對帳標記並再試列名私訊（Codex 12/05 第3輪）
                 return "partial"
+        if _aborted:
+            return "error"
+        if pending_left:
+            logger.error(f"_push_signals: {len(pending_left)} 檔訊號仍有收件人待送（可重試），保留待推播標記")
+            return "partial"
 
     def _unpushed_targets(self, signals: List[Dict], status: str) -> List[Dict]:
         """要列名通知站主的訊號：partial 只列沒送達任何對象的那幾檔（已送達的不列，也不被前 20 筆截掉）；
         其他狀態（略過、出錯）整批都沒確認推完，整批列出。"""
         if status == "partial":
             d = getattr(self, "_last_deliveries", None) or {}
-            miss = [s for s in signals if d.get(s.get("ticker")) is False]
+            pend = set(getattr(self, "_last_pending", None) or [])
+            miss = [s for s in signals if d.get(s.get("ticker")) is False or s.get("ticker") in pend]
             if miss:
                 return miss
         return signals

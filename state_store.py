@@ -611,6 +611,16 @@ class StateStore:
             self._ensure_signal_session_key()
         return bool(self._sig_ts_col and self._sig_ts_uq)
 
+    @staticmethod
+    def _legacy_session_dup(conn, sig: Dict, ts: str) -> bool:
+        """近 5 天內、target_session 為 NULL（舊版程式寫入）但 raw_json 記載同一進場日的同檔同方向訊號（不同 id）。"""
+        since = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
+        row = conn.execute("SELECT id FROM signals WHERE ticker=? AND direction=? AND target_session IS NULL "
+                           "AND generated_at>=? AND id<>? AND raw_json LIKE ?",
+                           (sig.get("ticker"), sig.get("direction"), since, sig.get("id"),
+                            f'%"target_session": "{ts}"%')).fetchone()
+        return bool(row)
+
     def signal_session_taken(self, sig: Dict) -> Optional[bool]:
         """同一個進場日、同一檔、同方向是否已有「別的 id」的訊號入帳（另一台已寫入）。讀不到回 None。"""
         ts = _valid_session(sig.get("target_session"))
@@ -620,7 +630,7 @@ class StateStore:
             with self._conn() as conn:
                 row = conn.execute("SELECT id FROM signals WHERE ticker=? AND direction=? AND target_session=? AND id<>?",
                                    (sig.get("ticker"), sig.get("direction"), ts, sig.get("id"))).fetchone()
-            return bool(row)
+                return bool(row) or self._legacy_session_dup(conn, sig, ts)
         except Exception as e:
             logger.warning(f"signal_session_taken: {e}")
             return None
@@ -665,15 +675,22 @@ class StateStore:
                     "position_value,roundtrip_cost,vol_ratio,adx_value,rsi_value,"
                     "inst_signal,weekly_bias,reason_brief,reason_full,"
                     "result,close_price,pnl_twd,status,generated_at,raw_json")
-            with_ts = self.signal_session_key_ready() or self._sig_ts_col
+            # 只有唯一索引已就緒才寫 target_session：索引還沒建好時寫進去的重複值會讓之後的建索引永遠失敗（Codex R1#6）
+            with_ts = self.signal_session_key_ready()
+            ts = _valid_session(sig.get("target_session")) if with_ts else None
             if with_ts:
                 cols += ",target_session"
             col_list = cols.split(",")
             update_clause = ",".join(f"{c}=excluded.{c}" for c in col_list if c != "id")
             sql = (f"INSERT INTO signals ({cols}) VALUES ({','.join(['?']*len(col_list))}) "
                    f"ON CONFLICT (id) DO UPDATE SET {update_clause}")
-            extra = (_valid_session(sig.get("target_session")),) if with_ts else ()
+            extra = (ts,) if with_ts else ()
             with self._conn() as conn:
+                if ts and self._legacy_session_dup(conn, sig, ts):
+                    # 部署交接時舊版程式寫入的訊號不帶 target_session（NULL 不受索引限制）：同進場日同檔同方向已有
+                    # 舊版那筆就不再寫（Codex R1#1）
+                    logger.warning(f"save_signal {sig.get('id')}: 舊版實例已寫入同一進場日同檔同方向的訊號，不重複入帳")
+                    return False
                 conn.execute(sql, (
                     sig["id"],sig["ticker"],sig.get("code",""),sig["name"],sig.get("sector",""),
                     sig["direction"],sig["score"],sig.get("grade",""),
@@ -1437,15 +1454,32 @@ class StateStore:
             logger.warning(f"lease_active({key}): {e}")
             return None
 
-    def meta_updated_at(self, key: str) -> Optional[str]:
-        """meta 這一列最後寫入時間（UTC ISO）；不存在或讀不到回 None。SYS-02 判斷回測進度是否已停止更新用。"""
+    def read_meta_with_ts(self, key: str):
+        """回傳 (status, value, updated_at)；status 同 read_meta。SYS-02 孤兒清理用（條件更新比對 updated_at）。"""
         try:
             with self._conn() as conn:
-                row = conn.execute("SELECT updated_at FROM meta WHERE key=?", (key,)).fetchone()
-            return row["updated_at"] if row else None
+                row = conn.execute("SELECT value, updated_at FROM meta WHERE key=?", (key,)).fetchone()
         except Exception as e:
-            logger.warning(f"meta_updated_at({key}): {e}")
-            return None
+            logger.warning(f"read_meta_with_ts({key}): {e}")
+            return ("error", None, None)
+        if row is None:
+            return ("missing", None, None)
+        try:
+            return ("ok", json.loads(row["value"]), row["updated_at"])
+        except Exception:
+            return ("error", None, None)
+
+    def update_meta_if_unchanged(self, key: str, value: Any, updated_at: str) -> bool:
+        """只在這一列的 updated_at 仍是讀到時的值才更新（期間被別人寫過就不覆蓋），回傳是否更新到。"""
+        try:
+            with self._conn() as conn:
+                cur = conn.execute("UPDATE meta SET value=?, updated_at=? WHERE key=? AND updated_at=?",
+                                   (json.dumps(value, ensure_ascii=False), datetime.now(timezone.utc).isoformat(),
+                                    key, updated_at))
+                return (cur.rowcount or 0) > 0
+        except Exception as e:
+            logger.warning(f"update_meta_if_unchanged({key}): {e}")
+            return False
 
     def release_notice(self, key: str) -> None:
         """撤銷 claim_notice 的登記（發送失敗時呼叫），讓之後的重送不會被誤判為「已送過」。"""

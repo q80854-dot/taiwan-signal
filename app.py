@@ -187,6 +187,21 @@ def _slot_done_finalized(v):
     return v if v.get("final_state") in (None, "done") else None
 
 
+def _final_rechecking(read, today: str, now) -> bool:
+    """NEW-05：08:55 備援記了「待複查」或定案狀態待續做，且還在定案時窗內（至 09:30）→ 仍在處理中，
+    首頁不顯示「沒完成」、心跳不報 finalize_missing（Codex R1#9）。read(key) 回 meta 值或 None。"""
+    try:
+        from scheduled_jobs import _FINAL_WINDOW_END
+        if (now.hour, now.minute) > _FINAL_WINDOW_END:
+            return False
+        st = read(f"consensus_state:{today}")
+        if isinstance(st, dict) and st.get("state") in ("decided", "persist_failed", "pending_push"):
+            return True
+        return isinstance(read(f"consensus_recheck:{today}"), dict)
+    except Exception:
+        return False
+
+
 # ── 排程工作本體在 scheduled_jobs.py（2026-12-05 拆分）；這裡重新匯出同名，供路由、站主端點與既有測試使用 ──
 # （_overdue_prev 不匯出：它在 scheduled_jobs 內以 global 重新綁定，這裡的副本會過期。）
 from scheduled_jobs import (  # noqa: F401
@@ -195,7 +210,7 @@ from scheduled_jobs import (  # noqa: F401
     _report_ai_retry, _tw_market_closed_today, job_premarket_report, job_postmarket_report, job_report_boot_catchup, job_prune_ohlcv_hourly,
     job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, job_premarket_scan,
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
-    job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy,
+    job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run,
     job_intraday_check, _append_index_series, _take_snapshot, _MIS_LOW, _mis_low_check,
     job_intraday_snapshot, _final_bars_today, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
     _offhours_skip, job_warm_instrument, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
@@ -731,6 +746,8 @@ def _today_final_status(store) -> dict:
             return {"date": today, "state": "done", "sent": n, "mode": fin.get("mode"), "at": fin.get("at")}
         hm = now.hour * 60 + now.minute
         st = "pending" if hm < 8 * 60 + 20 else ("running" if hm < 9 * 60 else "missing")
+        if st == "missing" and _final_rechecking(lambda k: store.read_meta(k)[1], today, now):
+            st = "running"
         if read_err and st == "missing":
             return {"date": today, "state": "unknown"}
         return {"date": today, "state": st}
@@ -1052,7 +1069,7 @@ def _heartbeat_snapshot() -> dict:
         pass
     if trading:
         final = _rm(f"consensus_done:{today}") or _slot_done_finalized(_rm(f"scan_slot_done:{today}:0820"))
-        if (now.hour, now.minute) >= _HEARTBEAT_FINAL_DUE and not final:
+        if (now.hour, now.minute) >= _HEARTBEAT_FINAL_DUE and not final and not _final_rechecking(_rm, today, now):
             problems.append("finalize_missing")     # 今天 08:20 正式定案（含 08:55 備援）沒完成
     return {"ok": not problems, "problems": problems, "at": now.isoformat(timespec="seconds"),
             "trading_day": trading, "scheduler_checked_min_ago": age_min, "scheduler_tick_min_ago": tick_min,
@@ -4328,10 +4345,9 @@ def _mark_orphan_backtests(now=None) -> list:
         try:
             if ev.is_set():
                 continue                                   # 本程序正在跑
-            st, cur = store.read_meta(key)
+            st, cur, ts = store.read_meta_with_ts(key)          # 值與更新時間同一次讀取
             if st != "ok" or not isinstance(cur, dict) or cur.get("status") != "running":
                 continue
-            ts = store.meta_updated_at(key)
             try:
                 at = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
                 if at.tzinfo is None:
@@ -4342,7 +4358,7 @@ def _mark_orphan_backtests(now=None) -> list:
                 continue                                   # 最近還有更新：可能是另一台仍在跑
             new = dict(cur, status="error", orphaned=True,
                        error="服務重新啟動，背景工作在執行中被中斷（未完成），請重新執行")
-            if store.update_meta_existing(key, new):
+            if store.update_meta_if_unchanged(key, new, ts):     # 期間被寫成 done／新進度就不覆蓋（Codex R1#11）
                 marked.append(key)
         except Exception as e:
             logger.warning(f"_mark_orphan_backtests({key}): {e}")

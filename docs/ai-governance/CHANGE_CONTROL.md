@@ -77,6 +77,7 @@
 
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
+| 2026-12-06 | OWNER-1206-F05-R1 | 凍結檔變更（審查補強）：失去執行權後每一步入帳／推播／完成標記前停止；帳本待送收件人算部分推播；定案結果寫不進去 fail-closed；08:20 已有定案狀態時不重跑定案；telegram_bot.push_signal 回傳加 pending。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | AUDIT-1206-SYS02／LEASELONG | 孤兒背景回測開機後標失敗；另一台持有執行權時看門狗改重查、不扣補跑次數；執行權持有超過 90 分鐘通知站主一次。 | 不需核准（12/05 稽核 P2，DECISION_LOG） | revert 該 commit |
 | 2026-12-06 | OWNER-1206-NEW04／NEW05 | 凍結檔變更：08:20 定案持久狀態（decided／persist_failed／pending_push／done），consensus_done 只在入帳與推播都走完後寫；08:55 備援依狀態續做（不重複入帳、推播走投遞帳本不重送）；備援遇原掃描在跑記待複查，時窗內（至 09:30）每 5 分鐘、最多 6 次複查；開機補掃加入 08:20。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit（`consensus_state:*`、`consensus_recheck:*` meta 可留著，無害） |
 | 2026-12-06 | OWNER-1206-F05 | 凍結檔變更：執行權取得失敗重試 3 次後拒絕（fail-closed）、續約失敗超過 TTL 視為失去執行權並中止該場；signals 新增 `target_session` 欄位與部分唯一索引 `uq_signals_ticker_dir_session`。門檻、權重、config_hash 不變。 | 使用者 12/06（DECISION_LOG） | revert 該 commit；欄位與索引可保留（舊程式不寫該欄，NULL 不受索引限制）；若要移除：`DROP INDEX IF EXISTS uq_signals_ticker_dir_session; ALTER TABLE signals DROP COLUMN target_session;` |

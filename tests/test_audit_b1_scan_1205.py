@@ -74,7 +74,7 @@ def test_watchdog_reruns_when_last_scan_today_but_slot_not_done(monkeypatch):
     now_utc = datetime.now(timezone.utc).isoformat()
     started, alerts = _patch(monkeypatch, _Store(), _FakeScanner(now_utc))
     app.job_scan_watchdog()
-    assert started == [app.job_daily_scan]
+    assert started == [scheduled_jobs._autoretry_run]      # 2026-12-06 SYS-02：包一層（被執行權擋下時退回補跑額度），內部呼叫 job_daily_scan
     assert alerts and "不一定跑完" in alerts[0]
 
 
@@ -320,7 +320,7 @@ def test_mark_before_persist_and_clear_after_push_in_both_paths():
     d = fb.index("_push_pending_clear(run_id)")
     assert a < b < c < d
     # 08:55 備援在「08:20 已完成就提早結束」之前先對帳
-    assert fb.index("check_unpushed_signals(") < fb.index('store.get_meta(f"consensus_done:{target}")')
+    assert fb.index("check_unpushed_signals(") < fb.index("if _done:")   # 2026-12-06：改用 read_meta 分辨讀不到
     run = src[src.index("def run_daily_scan"):src.index("def _run_daily_scan_impl")]
     assert re.search(r"check_unpushed_signals\(", run)
 
@@ -346,6 +346,7 @@ def test_clear_only_after_confirmed_push_in_both_paths():
                      r'\s*_notify_unpushed_now\(run_id, self\._slot, self\._unpushed_targets\(final_signals, _push_st\), _push_st[,)]', main)
     fb = src[src.index("def run_consensus_fallback"):src.index("def _persist_final_signals")]
     assert re.search(r'self\._last_deliveries = \{\}\s*\n\s*_push_st = self\._push_premarket\(final, stats, slot=self\._slot\)\s*\n'
+                     r'(?:\s*if self\._lease_lost\(\):\s*\n[^\n]*\n[^\n]*\n)?'      # 2026-12-06 F-05：推播途中失去執行權先離開
                      r'\s*if _push_st in \("sent", "dup"\):\s*\n\s*_push_pending_clear\(run_id\)\s*\n\s*else:\s*\n'
                      r'\s*_notify_unpushed_now\(run_id, f"08:55 備援（\{src\}）", self\._unpushed_targets\(final, _push_st\), _push_st[,)]', fb)
     # 每條路徑只有這一處清除（不會有別的分支提前刪標記）；2026-12-06 NEW-04 的定案續做是第三條路徑，同樣只在 sent／dup 時清除

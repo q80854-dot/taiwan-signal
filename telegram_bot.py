@@ -759,7 +759,8 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
             logger.info(f"訊號推播（帳本）：{sig.get('name','')} {sig.get('direction','')} score={sig.get('score')} "
                         f"accepted={r['accepted']} rejected={r['rejected']} unknown={r['unknown']}")
             return {"any_ok": r["any_ok"], "owner_ok": r["owner_ok"], "owner_configured": r["owner_configured"],
-                    "unknown": r["unknown"], "rejected": r["rejected"], "accepted": r["accepted"], "ledger": True}
+                    "unknown": r["unknown"], "rejected": r["rejected"], "accepted": r["accepted"],
+                    "pending": r.get("pending", 0), "ledger": True}   # 仍待送（可重試／他台送出中）的收件人數（2026-12-06 Codex R1#4）
         except Exception as e:
             logger.error(f"push_signal：投遞帳本失敗，本則不送（避免無紀錄的重複推播）: {e}", exc_info=True)
             return {"any_ok": False, "owner_ok": False, "owner_configured": bool(TELEGRAM_CHAT_ID),

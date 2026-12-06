@@ -82,7 +82,7 @@ def test_watchdog_auto_reruns_missed_scan(monkeypatch):
     monkeypatch.setattr(data_fetcher, "get_market_session", lambda: {"session": "post"})
     _, started, alerts = _patch(monkeypatch, _FakeScanner("2026-11-10T08:48:40+00:00"))
     app.job_scan_watchdog()
-    assert len(started) == 1 and started[0] is app.job_daily_scan        # 自動補跑
+    assert len(started) == 1 and started[0] is app._autoretry_run        # 自動補跑（12/06 SYS-02：包一層，內部呼叫 job_daily_scan）
     assert alerts and "已自動補跑" in alerts[0]
 
 

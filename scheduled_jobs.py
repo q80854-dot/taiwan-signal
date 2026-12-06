@@ -546,6 +546,12 @@ def job_addon_watchdog(slot: str, attempt: int = 0):
         logger.error(f"job_addon_watchdog({slot}): 今日 {slot} 掃描未完成，自動補跑一次")
         _alert_once(f"addon_retry:{today}:{slot}", f"🔁 {slot} 補發掃描今天沒有完成，已自動補跑一次", "warning")
         job_addon_scan(slot, attempt=0, reason="看門狗補跑")
+        if getattr(scanner, "last_skip_reason", None) == "lease_held" and attempt < 3:
+            # SYS-02：查完到補跑之間另一台搶先取得執行權 → 這次沒真的補跑，退回「今天已補跑」登記，稍後再查（Codex R1#10）
+            store.release_notice(f"addon_watchdog:{today}:{slot}")
+            scheduler.add_job(job_addon_watchdog, "date", args=[slot, attempt + 1],
+                              run_date=datetime.now(TZ_TAIPEI) + timedelta(minutes=10),
+                              id=f"addon_watchdog_recheck_{slot}", replace_existing=True)
     except Exception as e:
         logger.error(f"job_addon_watchdog({slot}): {e}", exc_info=True)
 
@@ -595,7 +601,7 @@ def job_addon_boot_catchup():
 _FINAL_RECHECK_MIN = 5
 _FINAL_RECHECK_MAX = 6
 _FINAL_WINDOW_END = (9, 30)
-_FINAL_RECHECK_REASONS = ("busy", "lease_error", "lease_lost", "resume_read_error")
+_FINAL_RECHECK_REASONS = ("busy", "lease_error", "lease_lost", "resume_read_error", "state_read_error", "state_write_error")
 
 
 def _final_recheck_needed(r) -> bool:
@@ -642,12 +648,13 @@ def job_consensus_fallback(recheck: int = 0):
                               id="consensus_fallback_recheck", replace_existing=True)
             return
         why = {"busy": "一直有其他掃描在進行", "lease_error": "資料庫故障、取不到執行權",
-               "lease_lost": "執行權中途失去", "resume_read_error": "讀不到資料庫確認入帳狀態"}.get(
+               "lease_lost": "執行權中途失去", "resume_read_error": "讀不到資料庫確認入帳狀態",
+               "state_read_error": "讀不到定案狀態", "state_write_error": "定案結果寫不進資料庫"}.get(
             r.get("reason"), f"定案狀態停在「{r.get('final_state')}」（入帳或推播未完成）")
         _alert_once(f"consensus_fallback_busy:{target}",
                     f"⚠️ 08:55 定案備援：{target} 的 08:20 綜合定案在時窗內（至 {_FINAL_WINDOW_END[0]:02d}:{_FINAL_WINDOW_END[1]:02d}）"
                     f"複查 {n} 次仍未完成（{why}），今天可能沒有（或只有部分）正式訊號，請到維運中心確認", "warning",
-                    ttl_sec=12 * 3600)
+                    ttl_sec=12 * 3600, private=True)
     except Exception as e:
         logger.error(f"job_consensus_fallback: {e}", exc_info=True)
 
@@ -688,7 +695,7 @@ def job_final_boot_catchup():
                 logger.info("job_final_boot_catchup: 有掃描在跑，不補 08:20（08:55 備援會處理）")
                 return
             _alert_once(f"final_boot_catchup:{today}", "🔁 08:20 盤前掃描今天沒有完成（服務重新啟動時被打斷），開機後自動補跑"
-                        "（若另一台正在跑則由它完成；08:55 備援照常把關）", "warning")
+                        "（若另一台正在跑則由它完成；08:55 備援照常把關）", "warning", private=True)
             job_premarket_scan()
         elif act == "fallback":
             logger.warning("job_final_boot_catchup: 08:55 定案備援時間已過且定案未完成，開機後補做備援")
@@ -1550,6 +1557,22 @@ def _scan_lease_busy(today: str, slot: str) -> bool:
         return False
 
 
+def _autoretry_run(today: str):
+    """自動補跑的執行體：被另一台的執行權擋下（它正在跑這個場次）時退回這次補跑額度（SYS-02／Codex R1#10）。"""
+    job_daily_scan()
+    try:
+        from scanner import scanner
+        if getattr(scanner, "last_skip_reason", None) != "lease_held":
+            return
+        from state_store import store
+        st = store.get_meta("scan_autoretry", {}) or {}
+        if st.get("date") == today and int(st.get("n", 0) or 0) > 0:
+            store.set_meta("scan_autoretry", dict(st, n=int(st["n"]) - 1, refunded="lease_held"))
+            logger.info("_try_autoretry_scan: 另一個實例正在執行盤後掃描，本次不算補跑次數")
+    except Exception as e:
+        logger.warning(f"_autoretry_run: 退回補跑次數失敗: {e}")
+
+
 def _try_autoretry_scan(today: str, reason: str) -> bool:
     """★ 2026-11-12：當日盤後掃描未完成時自動補跑一次（背景執行）。回傳是否已啟動補跑。
     背景：2026-11-11 16:40 一次部署把進行中的掃描（第 22/27 批）砍掉，當天訊號、影子收集、
@@ -1567,7 +1590,7 @@ def _try_autoretry_scan(today: str, reason: str) -> bool:
             return False
         store.set_meta("scan_autoretry", {"date": today, "n": n + 1, "reason": reason,
                                           "at": datetime.now(TZ_TAIPEI).isoformat(timespec="seconds")})
-        threading.Thread(target=job_daily_scan, daemon=True, name="scan-autoretry").start()
+        threading.Thread(target=_autoretry_run, args=(today,), daemon=True, name="scan-autoretry").start()
         logger.warning(f"_try_autoretry_scan: 今日盤後掃描未完成，已自動補跑（第 {n + 1} 次，原因：{reason}）")
         return True
     except Exception as e:
@@ -1840,16 +1863,20 @@ _HEALTH_ALERT_THROTTLE_SEC = 6 * 3600
 _HEALTH_WARN_RENOTIFY_SEC = 12 * 3600
 
 
-def _notify_owner(message: str, level: str = "info"):
-    """送系統通知給站主（Telegram 優先，另寫入網頁通知中心）。失敗不拋出。"""
+def _notify_owner(message: str, level: str = "info", private: bool = False):
+    """送系統通知給站主（Telegram 優先，另寫入網頁通知中心）。失敗不拋出。
+    private=True：只送站主本人（不送其他管理員；2026-12-06 起新增的系統告警一律用這個）。"""
     try:
         import telegram_bot
-        telegram_bot.send_alert(message, level)
+        if private:
+            telegram_bot.send_alert(message, level, private=True)
+        else:
+            telegram_bot.send_alert(message, level)
     except Exception as e:
         logger.warning(f"_notify_owner: {e}")
 
 
-def _alert_once(key: str, message: str, level: str = "error", ttl_sec: int = 1800) -> bool:
+def _alert_once(key: str, message: str, level: str = "error", ttl_sec: int = 1800, private: bool = False) -> bool:
     """★ 2026-11-05：去重告警。ttl_sec 秒內同一 key 只發一次 Telegram（跨實例共用 DB 去重），
     避免反覆失敗的狀況把站主的 Telegram 洗版。send_alert 本身無節流，所以凡是「可能短時間
     內重複觸發」的自動告警都該走這裡。去重判斷失敗時寧可發送（不漏告警）。回傳是否實際發送。"""
@@ -1860,7 +1887,10 @@ def _alert_once(key: str, message: str, level: str = "error", ttl_sec: int = 180
             return False
     except Exception as e:
         logger.warning(f"_alert_once 去重失敗（仍照常發送）：{e}")
-    _notify_owner(message, level)
+    if private:
+        _notify_owner(message, level, private=True)
+    else:
+        _notify_owner(message, level)
     return True
 
 
