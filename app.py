@@ -2394,7 +2394,10 @@ def _scan_pool_breadth():
     _cnt = _C(v[-1][0] for v in data.values() if v)
     if not _cnt:
         return None
-    latest = max(d for d, c in _cnt.items() if c >= 0.5 * max(_cnt.values()))
+    # 2026-12-07 Codex 第 3 輪：日期候選另設絕對下限（至少 30 檔或為最多數的日期），
+    #   避免資料很少時幾檔持倉股多出的今日 K 棒就把統計日期拉到今天（stale 又變回透露追蹤檔數）。
+    _mx = max(_cnt.values())
+    latest = max(d for d, c in _cnt.items() if c >= 0.5 * _mx and (c >= 30 or c == _mx))
     up = down = flat = lu = ld = n = stale = 0
     for t, rows in data.items():
         if rows and rows[-1][0] > latest:

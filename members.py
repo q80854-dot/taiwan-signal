@@ -1122,24 +1122,38 @@ _PLANB_BLOCKS = {"active_signal", "signal_history"}
 _PLANB_CURVE_MIN_TRADES = 3     # 會員版權益曲線：相鄰兩點之間至少累積幾筆平倉
 
 
-def _planb_daily_curve(curve):
+def _planb_daily_curve(curve, today=None):
     """權益曲線每筆平倉一點 → 相鄰點差就是單筆報酬。
     會員版：以平倉日為單位、且相鄰兩點之間至少累積 _PLANB_CURVE_MIN_TRADES 筆平倉才出一點
     （2026-12-07 Codex 第 2 輪：只合併同日仍會在「當天只有一筆平倉」時露出單筆報酬）。
-    尚未湊滿門檻的最後幾筆先不畫，等累積夠了再出現。"""
+    尚未湊滿門檻的最後幾筆先不畫，等累積夠了再出現。
+    2026-12-07 Codex 第 3 輪：① 只畫「已過完的日子」（台北日期早於今天）——當天的點若先出現、
+    之後同日又多一筆平倉，前後兩次回應相減就是那一筆的報酬；② 日期缺的點不當成一天，併入下一個有日期的點；
+    ③ 已彙總的點帶 trades 欄位，外層快取命中時再過濾一次不會被當成逐筆資料重抽（原本會只剩起點）。"""
     if not isinstance(curve, list):
         return curve
-    out, pend, n = [], None, 0
+    if any(isinstance(p, dict) and "trades" in p for p in curve):
+        return curve
+    if today is None:
+        import datetime as _dt
+        today = (_dt.datetime.utcnow() + _dt.timedelta(hours=8)).strftime("%Y-%m-%d")
+    out, n = [], 0
     for i, p in enumerate(curve):
-        if not isinstance(p, dict) or p.get("date") == "起始":
+        if not isinstance(p, dict):
+            continue
+        d = p.get("date")
+        if d == "起始":
             out.append(p)
             continue
-        pend, n = p, n + 1
+        n += 1
+        if not isinstance(d, str) or not d or d >= today:
+            continue
         nxt = curve[i + 1] if i + 1 < len(curve) else None
-        day_end = not (isinstance(nxt, dict) and p.get("date") is not None and nxt.get("date") == p.get("date"))
-        if day_end and n >= _PLANB_CURVE_MIN_TRADES:
-            out.append(pend)
-            pend, n = None, 0
+        if isinstance(nxt, dict) and nxt.get("date") == d:
+            continue
+        if n >= _PLANB_CURVE_MIN_TRADES:
+            out.append({"date": d, "balance": p.get("balance"), "trades": n})
+            n = 0
     return out
 
 

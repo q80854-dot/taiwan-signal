@@ -66,7 +66,7 @@ SUBSCRIBERS_PATH = "instance/subscribers.json"
 # 現在改成優先走 state_store（Postgres，真正持久化），只有在 state_store
 # 這個模組因為某種原因無法載入時（理論上不會發生，這裡只是防呆）才退回
 # 本機 JSON 檔案，避免整個訂閱功能因為單一依賴失敗而完全掛掉。
-def _load_subscribers() -> Dict:
+def _load_subscribers(raw: bool = False) -> Dict:
     try:
         from state_store import store
         data = store.get_subscribers()
@@ -88,6 +88,12 @@ def _load_subscribers() -> Dict:
     data.setdefault("admin", [])
     if TELEGRAM_CHAT_ID and str(TELEGRAM_CHAT_ID) not in [str(a) for a in data["admin"]]:
         data["admin"].append(str(TELEGRAM_CHAT_ID))
+    # ★ 2026-12-07 隱私方案 B（Codex 第 3 輪）：只給站主模式下，「管理員」一律只算站主本人（TELEGRAM_CHAT_ID）。
+    #   資料庫裡若另有管理員對話，不再收到訊號／持倉推播，也不能用 /fill 等站主指令。
+    #   raw=True 只給訂閱名單的增刪與診斷計數用，看得到原始名單。
+    if not raw and owner_only():
+        data = dict(data)
+        data["admin"] = [str(TELEGRAM_CHAT_ID)] if TELEGRAM_CHAT_ID else []
     return data
 
 def _save_subscribers(data: Dict):
@@ -105,7 +111,7 @@ def add_subscriber(chat_id: str, tier: str = "free"):
             return
         except Exception as e:
             logger.error(f"add_subscriber: state_store 無法使用，退回本機檔案: {e}")
-        subs = _load_subscribers()
+        subs = _load_subscribers(raw=True)
         chat_id = str(chat_id)
         if chat_id not in subs.get(tier, []):
             subs.setdefault(tier, []).append(chat_id)
@@ -119,7 +125,7 @@ def remove_subscriber(chat_id: str):
             return
         except Exception as e:
             logger.error(f"remove_subscriber: state_store 無法使用，退回本機檔案: {e}")
-        subs = _load_subscribers()
+        subs = _load_subscribers(raw=True)
         chat_id = str(chat_id)
         for tier in subs:
             if tier != "admin" and chat_id in subs[tier]:
@@ -137,8 +143,9 @@ def is_paid_subscriber(chat_id: str) -> bool:
 def get_subscriber_counts() -> Dict:
     # ★ 新增：2026-09-03——給 /api/diagnostics 用，讓機主不用連進伺服器看檔案
     # 就能確認訂閱名單狀態（尤其 admin 清單裡有沒有真的包含自己的 chat_id）。
-    subs = _load_subscribers()
+    subs = _load_subscribers(raw=True)
     return {
+        "owner_only": owner_only(),     # 只給站主模式下，實際推播只送站主本人（admin 計數是資料庫原始名單）
         "free":  len(subs.get("free", [])),
         "paid":  len(subs.get("paid", [])),
         "admin": len(subs.get("admin", [])),

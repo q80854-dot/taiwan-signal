@@ -63,7 +63,11 @@ def test_planb_hides_signal_counts_pending_and_per_trade_curve():
     w = out["win_rate"]
     assert "pending" not in w and w["closed"] == 4
     # 相鄰點之間至少 3 筆平倉、且以平倉日為單位：12/01 兩筆＋12/02 一筆才出第一點；相鄰點差不再是單筆報酬
-    assert w["equity_curve"] == [{"date": "起始", "balance": 100.0}, {"date": "2026-12-02", "balance": 102.0}]
+    assert w["equity_curve"] == [{"date": "起始", "balance": 100.0},
+                                 {"date": "2026-12-02", "balance": 102.0, "trades": 3}]
+    # 外層快取命中時會再過濾一次：結果必須相同（Codex 第 3 輪：原本會被當逐筆資料重抽、只剩起點）
+    again = members._planb_member_view(json.loads(json.dumps(out)))
+    assert again["win_rate"]["equity_curve"] == w["equity_curve"]
 
 
 def test_planb_curve_never_exposes_single_trade_step():
@@ -71,15 +75,19 @@ def test_planb_curve_never_exposes_single_trade_step():
     days = ["12-01", "12-02", "12-03", "12-03", "12-03", "12-04", "12-05", "12-08"]
     for i, d in enumerate(days):
         C.append({"date": "2026-" + d, "balance": 100.0 + i})
-    out = members._planb_daily_curve(C)
+    out = members._planb_daily_curve(C, today="2027-01-01")
     assert out[0]["date"] == "起始"
     # 12/01＋12/02＋12/03(3 筆) → 12/03 出點；12/04、12/05、12/08 共 3 筆 → 12/08 出點
     assert [p["date"] for p in out[1:]] == ["2026-12-03", "2026-12-08"]
-    idx = {id(p): i for i, p in enumerate(C)}
-    pos = [idx[id(p)] for p in out]
-    assert all(b - a >= 3 for a, b in zip(pos, pos[1:]))
+    assert all(p["trades"] >= 3 for p in out[1:])
     # 只有 2 筆平倉時不畫任何點（尾端湊不滿門檻先不出現）
-    assert members._planb_daily_curve(C[:3]) == [C[0]]
+    assert members._planb_daily_curve(C[:3], today="2027-01-01") == [C[0]]
+    # 當天（尚未過完）的平倉不出點：同日稍後再多一筆時，前後兩次回應不會有可相減的同日點
+    assert [p["date"] for p in members._planb_daily_curve(C, today="2026-12-08")[1:]] == ["2026-12-03"]
+    # 日期缺的點併入下一個有日期的點，不會單獨成點
+    D = [C[0], {"date": None, "balance": 101.0}, {"date": None, "balance": 102.0},
+         {"date": "2026-12-01", "balance": 103.0}]
+    assert members._planb_daily_curve(D, today="2027-01-01")[1:] == [{"date": "2026-12-01", "balance": 103.0, "trades": 3}]
 
 
 def test_calendar_does_not_mutate_shared_cache(cl, monkeypatch):
@@ -176,3 +184,18 @@ def test_calendar_marks_holdings_for_owner_only(cl, monkeypatch):
     j = r.get_json()
     assert all(x["mine"] is False for x in j["ex"]["items"])
     assert j["watch"]["disposal"][0]["mine"] is False
+
+
+def test_telegram_owner_only_ignores_extra_admins(monkeypatch):
+    """Codex 第 3 輪 HIGH：只給站主模式下，資料庫裡另有管理員對話也不送、不能用站主指令。"""
+    import delivery
+    import telegram_bot as tb
+    from state_store import store
+    monkeypatch.setattr(tb, "TELEGRAM_CHAT_ID", "111", raising=False)
+    monkeypatch.setattr(store, "get_subscribers", lambda: {"free": ["5"], "paid": ["7"], "admin": ["111", "999"]})
+    assert tb._load_subscribers()["admin"] == ["111"]
+    assert sorted(tb._load_subscribers(raw=True)["admin"]) == ["111", "999"]
+    assert [r["recipient_key"] for r in delivery.resolve_signal_recipients()] == ["111"]
+    assert tb._is_admin_chat("999") is False and tb._is_admin_chat("111") is True
+    r = tb.handle_update({"message": {"chat": {"id": 999}, "text": "/fill 2330 100"}})
+    assert "只開放站主" in r
