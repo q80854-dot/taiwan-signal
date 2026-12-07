@@ -6,6 +6,8 @@
 第 2 步：逐段投遞帳本（REPORT_DELIVERY_LEDGER=1）——設計第 4 節驗收 1～9、6a～6d。
 """
 
+import threading
+
 import pytest
 
 import delivery
@@ -900,7 +902,10 @@ def test_budget_exhausted_leaves_rest_for_next_round(wire, monkeypatch):
 
 def test_429_wait_counts_against_budget(wire, monkeypatch):
     sleeps = []
-    monkeypatch.setattr(delivery.time, "sleep", lambda s: sleeps.append(s))
+    # delivery.time 就是全域 time 模組：別的測試留下的背景執行緒（例如期交所抓取重試 sleep 2、4 秒）也會被記進來，
+    # 只記本測試執行緒的等待，背景執行緒的 sleep 直接略過（CI 偶發 [2, 4, ..., 30]）。
+    _me = threading.get_ident()
+    monkeypatch.setattr(delivery.time, "sleep", lambda s: sleeps.append(s) if threading.get_ident() == _me else None)
     wire["script"] = [{"result": "retryable", "retry_after": 30, "error": "429"}]
     sj._push_report_tg("premarket", _rep(D, text=LONG))             # 首發：預算 300 秒，等 30 秒可以
     assert sleeps == [30] and _sts() == ["accepted"] * 3
@@ -921,7 +926,10 @@ def test_429_wait_counts_against_budget(wire, monkeypatch):
 
 def test_deliver_without_deadline_keeps_signal_behaviour(monkeypatch):
     sleeps, seq = [], [{"result": "retryable", "retry_after": 30, "error": "429"}, {"result": "accepted"}]
-    monkeypatch.setattr(delivery.time, "sleep", lambda s: sleeps.append(s))
+    # delivery.time 就是全域 time 模組：別的測試留下的背景執行緒（例如期交所抓取重試 sleep 2、4 秒）也會被記進來，
+    # 只記本測試執行緒的等待，背景執行緒的 sleep 直接略過（CI 偶發 [2, 4, ..., 30]）。
+    _me = threading.get_ident()
+    monkeypatch.setattr(delivery.time, "sleep", lambda s: sleeps.append(s) if threading.get_ident() == _me else None)
     out = delivery.deliver("o", "signal", "2330.TW:buy", "x", OWNER, sender=lambda *a: seq.pop(0))
     assert sleeps == [30] and out["by_recipient"]["123456789"] == "accepted"
 
