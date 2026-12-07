@@ -430,7 +430,7 @@ function wlxNewsDraw(){
     </div></div>`;}).join('')+'<div class="o-lbl" style="margin-top:8px">來源：證交所（上市）、櫃買中心（上櫃）官方每日重大訊息。分類依公告主旨的關鍵字自動判斷，僅供參考；詳細內容以公開資訊觀測站為準。</div>';}
 function wlxSigDraw(){
   const el=document.getElementById('wlx-p-sig');if(!el)return;
-  const it=((_mw.data||{}).items||[]).filter(r=>r.signal);
+  const it=document.documentElement.classList.contains('is-owner')?((_mw.data||{}).items||[]).filter(r=>r.signal):[];   /* 2026-12-07 隱私方案 B：訊號只給站主 */
   el.innerHTML=it.length?it.map(r=>`<div class="wlx-it" style="cursor:pointer" onclick="goToInstrument('${jsA(esc2(r.code))}')"><div class="wlx-ib"><div class="hd"><b style="font-size:13px">${esc2(r.name||r.code)}</b><span class="mut" style="font-size:12px">${esc2(r.code)}</span><span class="sig-badge ${esc2(r.signal.direction)}">${r.signal.direction==='buy'?'做多':'做空'} ${esc2(r.signal.score)}</span></div><div class="sj mut">目前有效訊號，點開看進場、停損與停利</div></div></div>`).join('')+`<a href="#" onclick="go('signals');return false" style="font-size:13px">今日訊號 →</a>`
     :'<div class="o-lbl" style="padding:8px 0">這個清單目前沒有有效訊號</div>';}
 function wl9View(v){_x9.wv=v;document.querySelectorAll('#wl9-v .tab').forEach(b=>b.classList.toggle('on',b.dataset.v===v));wl9Draw();}

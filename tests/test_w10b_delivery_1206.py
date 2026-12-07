@@ -14,6 +14,15 @@ from state_store import store
 
 
 @pytest.fixture(autouse=True)
+def _no_recipient_gate(monkeypatch):
+    """這個檔案測投遞帳本的機制（認領、重試、補送），收件人是測試自訂的；
+    「只給站主」的收件人政策檢查另見 tests/test_privacy_planb_1206.py。"""
+    import delivery as _d
+    monkeypatch.setattr(_d, "allowed_recipient_keys", lambda: None)
+
+
+
+@pytest.fixture(autouse=True)
 def clean(monkeypatch):
     delivery.ensure_table()
     delivery.ensure_report_snapshots()

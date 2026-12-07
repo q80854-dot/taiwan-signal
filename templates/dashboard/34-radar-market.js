@@ -192,7 +192,7 @@ async function r7Load(){
   let rep=null,st=0;try{const r=await fetch(q,{cache:'no-store'});st=r.status;rep=await r.json();}catch(e){rep=null;}
   if(seq!==_x7.r7seq)return;
   _x7.rep={st,rep};
-  const [s,inf,rk,tx,ec,hist,pos,cal,brd,to]=await Promise.all([x6Get('/api/state',30e3),x6Get('/api/market/inst-flow'),x6Get('/api/market/rankings'),x6Get('/api/taifex'),x6Get('/api/econ-calendar',600e3),x6Get('/api/index/history?months=14',600e3),x6Get('/api/positions',60e3),x6Get('/api/calendar',600e3),x6Get('/api/market/breadth',120e3),x6Get('/api/market/turnover',600e3)]);
+  const [s,inf,rk,tx,ec,hist,pos,cal,brd,to]=await Promise.all([x6Get('/api/state',30e3),x6Get('/api/market/inst-flow'),x6Get('/api/market/rankings'),x6Get('/api/taifex'),x6Get('/api/econ-calendar',600e3),x6Get('/api/index/history?months=14',600e3),(document.documentElement.classList.contains('is-owner')?x6Get('/api/positions',60e3):Promise.resolve(null)),x6Get('/api/calendar',600e3),x6Get('/api/market/breadth',120e3),x6Get('/api/market/turnover',600e3)]);
   if(seq!==_x7.r7seq)return;
   if(!_x7.c)_x7.c={ec,cal,s,wl:new Set()};
   _x7.rl={s,inf,rk,tx,ec,hist,pos,cal,brd,to};r7Draw();
@@ -287,7 +287,7 @@ function r7Draw(){
     ${isToday&&document.documentElement.classList.contains('is-owner')?`<div class="o-row2" style="align-items:center"><span style="flex:1;color:#a1a1a8;font-size:13px">新訊號</span><b style="font-weight:500">${sg.length} 檔${sg[0]?' · '+v5E(sg[0].name):''}</b></div>`:''}</div></section>`;
   const toc=`<section class="o-card"><div class="o-ch"><h2>目錄</h2></div><nav class="o-cb r7-toc" aria-label="報告目錄">${S.map(s=>`<a onclick="document.getElementById('${s.id}').scrollIntoView({behavior:'smooth',block:'start'})"><span>${s.no}</span>${s.t}</a>`).join('')}</nav></section>`;
   const past=`<section class="o-card"><div class="o-ch"><div><h2>歷史報告</h2><span class="o-mt">${rep&&rep.dates_load_failed?(dates.length?`近 ${dates.length} 份（部分日期這次讀不到）`:'日期清單這次讀不到'):`近 ${dates.length} 份`}</span></div></div><div class="o-cb" style="padding-top:6px">${dates.length?dates.slice(0,8).map(d=>`<div class="o-row2" style="align-items:center;cursor:pointer" onclick="r7Date('${d.date}')"><span class="o-mono" style="width:44px;font-size:12px;color:var(--t3)">${d.date.slice(5).replace('-','/')}</span><span style="flex:1;min-width:0;font:500 13px/18px var(--sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${v5E(d.headline||'—')}</span>${d.twii_chg!=null?`<span class="o-tag ${v5C(d.twii_chg)}">${x6Pct(d.twii_chg)}</span>`:''}</div>`).join(''):'<div class="o-lbl">—</div>'}</div></section>`;
-  el.innerHTML=(isToday?x6FailNote(R7_SRC):'')+doc+`<aside class="o-c4 r7-aside">${hl+toc+past}</aside>`;
+  el.innerHTML=(isToday?x6FailNote(document.documentElement.classList.contains('is-owner')?R7_SRC:R7_SRC.filter(x=>x[1]!=='/api/positions')):'')+doc+`<aside class="o-c4 r7-aside">${hl+toc+past}</aside>`;
 }
 
 // ---------- 財經日曆 ----------

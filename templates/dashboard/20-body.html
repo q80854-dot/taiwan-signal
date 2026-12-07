@@ -230,10 +230,10 @@
     <div class="wlx" id="wlx" data-tab="list">
       <div class="wlx-main"><div id="watchlist-container"></div></div>
       <aside class="wlx-side" aria-label="自選股動態"><section class="o-card wlx-fc">
-        <div class="o-ch"><div><h2>自選股動態</h2><span class="o-mt" id="wlx-fmt">只列你自選股的官方公告、訊號與到價提醒</span></div></div>
-        <div class="o-tabs wlx-ftabs" id="wlx-ft"><button class="tab on" data-f="news" onclick="wlxFeedTab('news')">公告</button><button class="tab" data-f="sig" onclick="wlxFeedTab('sig')">訊號</button><button class="tab" data-f="alert" onclick="wlxFeedTab('alert')">提醒</button></div>
+        <div class="o-ch"><div><h2>自選股動態</h2><span class="o-mt" id="wlx-fmt">只列你自選股的官方公告與到價提醒</span></div></div>
+        <div class="o-tabs wlx-ftabs" id="wlx-ft"><button class="tab on" data-f="news" onclick="wlxFeedTab('news')">公告</button><button class="tab own-only" data-f="sig" onclick="wlxFeedTab('sig')">訊號</button><button class="tab" data-f="alert" onclick="wlxFeedTab('alert')">提醒</button></div>
         <div id="wlx-p-news"></div>
-        <div id="wlx-p-sig" hidden></div>
+        <div id="wlx-p-sig" class="own-only" hidden></div>
         <div id="wlx-p-alert" hidden><div id="my-alerts-card"></div><div class="o-lbl" id="wlx-alert-hint" style="padding:8px 0">在清單任一檔按「到價提醒」就能設定上漲／下跌提醒價，盤中到價時站內通知。</div></div>
       </section></aside>
     </div>

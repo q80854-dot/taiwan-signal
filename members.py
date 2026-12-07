@@ -1113,16 +1113,38 @@ def _strip(o):
 # 訊號相關路由（/api/signals、/api/positions…）已從會員白名單移除；這裡處理「同一個回應裡混有訊號」的共用端點。
 _PLANB_PATHS = ("/api/state", "/api/performance", "/api/instruments/", "/api/screener", "/api/fundamentals_radar")
 _PLANB_DROP = {"active_signal", "active_signal_error", "signal_history", "signal_history_error",
-               "tracked_signal", "has_signal", "recent_trades", "today_final"}
+               "tracked_signal", "has_signal", "recent_trades", "today_final",
+               # 2026-12-07 Codex 方案 B 審查：最新訊號檔數、各批候選／送出檔數、掃描稽核樣本（稽核頁只給站主）
+               "signal_count", "signals_found", "signals_sent", "scan_history", "scan_audit"}
 _PLANB_BLOCKS = {"active_signal", "signal_history"}
+
+
+def _planb_daily_curve(curve):
+    """權益曲線每筆平倉一點 → 相鄰點差就是單筆報酬。會員版改成每個平倉日只留當日最後一點（日彙總）。"""
+    if not isinstance(curve, list):
+        return curve
+    out = []
+    for p in curve:
+        if isinstance(p, dict) and out and isinstance(out[-1], dict) and p.get("date") == out[-1].get("date") \
+                and p.get("date") not in (None, "起始"):
+            out[-1] = p
+        else:
+            out.append(p)
+    return out
 
 
 def _planb_member_view(o):
     """遞迴拿掉訊號身分欄位；/api/state 的今日訊號清單改成空清單（前端照「今天沒有訊號給你看」處理）。"""
     if isinstance(o, dict):
+        perf = "equity_curve" in o and "win_rate" in o     # 績效彙總（/api/performance、/api/state.win_rate）
         out = {}
         for k, v in o.items():
             if k in _PLANB_DROP:
+                continue
+            if perf and k == "pending":        # 進行中持倉筆數只給站主
+                continue
+            if perf and k == "equity_curve":
+                out[k] = _planb_daily_curve(v)
                 continue
             if k == "active_signals":
                 out[k] = []

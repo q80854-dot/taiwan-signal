@@ -495,7 +495,8 @@ function markEventsRead(){
   updateEvBadge();fetchEvents();
 }
 loadEvents();setInterval(()=>{if(!document.hidden)loadEvents();},60000);
-fetch('/api/positions').then(r=>{if(!r.ok)throw new Error(r.status);return r.json();}).then(d=>setEl('pos-count-badge',(d.open||[]).length)).catch(()=>setEl('pos-count-badge','—'));
+/* 2026-12-07 隱私方案 B：持倉只給站主——等角色確認是站主才請求，會員不打必然 403 的請求（最多等 10 秒） */
+(function x9PosBadge(n){if(document.documentElement.classList.contains('is-owner')){fetch('/api/positions').then(r=>{if(!r.ok)throw new Error(r.status);return r.json();}).then(d=>setEl('pos-count-badge',(d.open||[]).length)).catch(()=>setEl('pos-count-badge','—'));return;}if(n<40)setTimeout(()=>x9PosBadge(n+1),250);})(0);
 /* ★ 2026-12-02 符合人性的操作（Codex 規劃 B1／B3）：
    ① 背景每 30 秒更新時，使用者正在打字、選取文字、剛捲動（2.5 秒內）或開著選單時，不重畫畫面（重畫會讓位置跳走、輸入被打斷），
       等使用者停下來再套用最新資料；最多延後 60 秒。② 重畫前後保留捲動位置。

@@ -45,3 +45,66 @@ def test_planb_member_view_strips_signal_fields():
     assert "recent_trades" not in s and "signal_history" not in out and "active_signal" not in out
     assert out["win_rate"]["win_rate"] == 55.0 and out["win_rate"]["closed"] == 10   # 已結案彙總保留
     assert [b["block"] for b in out["failed_blocks"]] == ["news"]
+
+
+# ───── 2026-12-07 Codex 方案 B 審查修正 ─────
+def test_planb_hides_signal_counts_pending_and_per_trade_curve():
+    body = {"signal_count": 3, "scan_history": [{"signals_found": 9, "signals_sent": 3}],
+            "scan_audit": {"universe": 1800, "recon_samples": ["2330"]},
+            "win_rate": {"win_rate": 50.0, "closed": 4, "pending": 2,
+                         "equity_curve": [{"date": "起始", "balance": 100.0},
+                                          {"date": "2026-12-01", "balance": 101.0},
+                                          {"date": "2026-12-01", "balance": 99.5},
+                                          {"date": "2026-12-02", "balance": 102.0}]}}
+    out = members._planb_member_view(json.loads(json.dumps(body)))
+    for k in ("signal_count", "scan_history", "scan_audit"):
+        assert k not in out
+    w = out["win_rate"]
+    assert "pending" not in w and w["closed"] == 4
+    # 同一天兩筆平倉合成一點（只留當日最後一點），相鄰點差不再是單筆報酬
+    assert w["equity_curve"] == [{"date": "起始", "balance": 100.0}, {"date": "2026-12-01", "balance": 99.5},
+                                 {"date": "2026-12-02", "balance": 102.0}]
+
+
+def test_public_summary_has_no_signal_counts(cl, monkeypatch):
+    import app as A
+    monkeypatch.setattr(A, "_latest_final_public", lambda now=None: {"session": "2026-12-07", "mode": "final",
+                                                                     "sent": 3, "at": "08:20"})
+    j = cl.get("/api/public/summary").get_json()
+    assert (j.get("final") or {}).get("sent") is None
+    sc = j.get("scan") or {}
+    assert sc.get("found") is None and sc.get("sent") is None
+
+
+def test_telegram_gate_drops_non_owner_recipients(monkeypatch):
+    """續送／補發沿用帳本舊收件人時，傳送前依現行政策（只給站主）重新核對。"""
+    import delivery
+    import telegram_bot as tb
+    from state_store import store
+    delivery.ensure_table()
+    monkeypatch.setattr(tb, "TELEGRAM_CHAT_ID", "111", raising=False)
+    monkeypatch.setattr(tb, "_load_subscribers", lambda: {"free": ["5"], "paid": ["7"], "admin": []})
+    assert delivery.allowed_recipient_keys() == {"111"}
+    calls = []
+
+    def s(chat, text, pm):
+        calls.append(chat)
+        return {"result": "unknown", "error": "x"}
+    occ = "planb-gate-test"
+    with store._conn() as conn:
+        conn.execute("DELETE FROM notification_deliveries WHERE occurrence_key=?", (occ,))
+    rc = [{"recipient_key": "111", "roles": ["owner"]}, {"recipient_key": "5", "roles": ["free"]},
+          {"recipient_key": "@chan", "roles": ["free_channel"]}]
+    delivery.deliver(occ, "signal", "2330.TW:buy", "訊號", rc, sender=s)
+    assert calls == ["111"]                                   # 訂閱者、頻道一律不送
+    with store._conn() as conn:
+        conn.execute("INSERT INTO notification_deliveries (occurrence_key, message_kind, subject_key, recipient_key, roles, "
+                     "status, body, attempts, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                     (occ, "signal", "old", "5", "free", "unknown", "舊訊號", 1, "t", "t"))
+        rid = conn.execute("SELECT id FROM notification_deliveries WHERE occurrence_key=? AND recipient_key='5'",
+                           (occ,)).fetchone()
+    rid = dict(rid)["id"]
+    assert delivery.resend(rid, sender=s) == {"ok": False, "error": "recipient_not_allowed"}
+    assert calls == ["111"]
+    with store._conn() as conn:
+        conn.execute("DELETE FROM notification_deliveries WHERE occurrence_key=?", (occ,))

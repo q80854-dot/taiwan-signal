@@ -2939,7 +2939,8 @@ def api_public_summary():
         out["scan"] = {"date": a.get("date"), "run_id_matched": bool(h),
                        "batch": _scan_batch_kind(a), "data_date": a.get("expected_bar_date"),
                        "universe": _ok(a.get("universe")), "examined": _ok(a.get("examined")), "passed": _ok(a.get("passed")),
-                       "found": _ok((h or {}).get("signals_found")), "sent": _ok((h or {}).get("signals_sent")),
+                       # ★ 2026-12-07 隱私方案 B（Codex 審查）：候選／正式訊號檔數只給站主，公開摘要不再回傳（前端顯示「—」）
+                       "found": None, "sent": None,
                        "duration_min": (h or {}).get("duration_min")} if a else {"none": True}   # none＝確實還沒有掃描紀錄
         # ★ 2026-12-02（Codex 首頁複審第 9 輪）：08:20 這批的綜合定案是否真的完成（consensus_done:場次日）。
         #   綜合計算失敗時掃描仍會寫稽核，前端不能只憑場次名稱就宣稱「已定案、正式訊號 N 檔」。
@@ -2957,6 +2958,8 @@ def api_public_summary():
     #   場次日、方式（例行／備援）與正式訊號檔數（只有數字，不含個股）。讀不到就是 None，不拿漏斗的數字代替。
     try:
         out["final"] = _latest_final_public()
+        if isinstance(out["final"], dict):
+            out["final"]["sent"] = None    # ★ 2026-12-07 隱私方案 B：正式訊號檔數只給站主
     except Exception as e:
         out["final"] = {"error": True}; logger.warning(f"public summary final: {e}")   # 讀取失敗≠沒有定案
     try:   # 還沒有掃描紀錄時，涵蓋標的改用上市櫃完整清單檔數（已快取）
