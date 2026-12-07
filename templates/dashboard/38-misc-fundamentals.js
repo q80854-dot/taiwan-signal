@@ -422,7 +422,7 @@ async function fetchAudit(refresh){
     if(d.running&&!d.items.length)tb.innerHTML='<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--t3)">正在向證交所／櫃買逐檔取得官方資料（約 30 秒）…</td></tr>';
     else tb.innerHTML=d.items.map(i=>{const l=L[i.status]||[i.status,''];
       return `<tr style="cursor:pointer" onclick="goToInstrument('${jsA(i.code||'')}')"><td><b style="color:var(--t1)">${safe(i.ticker)}</b></td><td>${safe(i.market||'')}</td><td>${i.compared??'—'}</td><td>${i.exact??'—'}</td><td style="color:${l[1]}"><b>${l[0]}</b></td><td>${i.vol_ratio_avg??'—'}</td><td style="white-space:normal;min-width:180px">${safe(i.note||'逐日開高低收皆與官方一致')}</td></tr>`}).join('');
-    setHtml('audit-src',(d.sources||[]).map(x=>`<tr><td><b style="color:var(--t1)">${safe(x.name)}</b></td><td style="white-space:normal;min-width:150px">${safe(x.source)}</td><td style="white-space:normal;min-width:100px">${safe(x.update)}</td><td>${safe(x.coverage)}</td><td style="white-space:normal;min-width:220px">${safe(x.limits)}</td></tr>`).join(''));
+    setHtml('audit-src',(d.sources||[]).map(x=>`<tr><td><b style="color:var(--t1)">${safe(x.name)}</b></td><td style="white-space:normal;min-width:120px">${safe(x.source)}</td><td style="white-space:normal;min-width:100px">${safe(x.update)}</td><td>${safe(x.coverage)}</td><td style="white-space:normal;min-width:160px">${safe(x.limits)}</td></tr>`).join(''));
     if(d.running)_auditTimer=setTimeout(()=>{if(document.getElementById('page-audit').classList.contains('on'))fetchAudit();},6000);
   }catch(e){tb.innerHTML='<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--t3)">載入失敗：'+esc2(e.message)+'</td></tr>';}
 }

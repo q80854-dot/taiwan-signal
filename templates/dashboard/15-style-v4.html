@@ -246,6 +246,8 @@ html[data-theme=dark] .o-foot{background:var(--s1)}
 .k6-t th:nth-child(2),.k6-t td:nth-child(2){width:100%}
 .k6-t th:not(:nth-child(2)),.k6-t td:not(:nth-child(2)){min-width:92px}
 .k6-t th:first-child,.k6-t td:first-child,.k6-t th:last-child,.k6-t td:last-child{min-width:0}
+/* 2026-12-06 版面檢查：平板寬度（641–1100px）數字欄最小寬度 92→72px，避免最右欄「成交量」被切成殘缺數字 */
+@media(min-width:641px) and (max-width:1100px){.k6-t th:not(:nth-child(-n+2)):not(:last-child),.k6-t td:not(:nth-child(-n+2)):not(:last-child){min-width:72px}.k6-t th{white-space:normal;vertical-align:bottom}}
 @media(max-width:640px){html[data-theme]:not(.force-desktop) .r-t th{padding-left:6px;padding-right:6px}html[data-theme]:not(.force-desktop) .r-t td{padding-left:6px;padding-right:6px}html[data-theme]:not(.force-desktop) .r-t th:first-child,html[data-theme]:not(.force-desktop) .r-t td:first-child{padding-left:0}html[data-theme]:not(.force-desktop) .r-t th:last-child,html[data-theme]:not(.force-desktop) .r-t td:last-child{padding-right:0}html[data-theme]:not(.force-desktop) .k6-t th.k,html[data-theme]:not(.force-desktop) .k6-t td.k{padding-left:10px!important;padding-right:10px!important}}
 .r-t td:first-child{color:var(--t2)}.r-t td.up{color:var(--o-up)}.r-t td.down{color:var(--o-dn)}
 .r-t td.warn{color:var(--warn)}.r-ins td:nth-child(2),.r-ins th:nth-child(2){text-align:left;white-space:normal;min-width:7em}
@@ -372,6 +374,21 @@ html[data-theme=dark] .o-foot{background:var(--s1)}
 .b7-fld span{color:#a1a1a8}.b7-fld b{font:500 13px/1.3 var(--mono);text-align:right}
 .b7-fld input,html[data-theme] .b7-fld input{width:110px;height:30px;border:1px solid var(--line2)!important;border-radius:8px!important;background:var(--s1)!important;color:var(--ink)!important;font:500 13px var(--mono);text-align:right;padding:0 8px}
 .b7-ks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+/* 2026-12-06 版面檢查：回測圖的數字與「回撤」改成 HTML 標籤，不再隨 SVG 拉伸被壓扁或被曲線穿過 */
+.b7-ch{position:relative}
+.b7-l{position:absolute;font:400 10px/12px var(--mono);color:var(--t3);background:var(--s1);background:color-mix(in srgb,var(--s1) 72%,transparent);padding:0 3px;border-radius:3px;pointer-events:none;white-space:nowrap}
+.b7-l.dd{font:500 10px/12px var(--sans)}
+/* 2026-12-06 版面檢查：表格放不下時，還能捲動的那一側邊緣內容淡出，提示可以左右滑動（捲到底就不再淡出） */
+.x-sc{overflow-x:auto;--xf:32px}.panel-body.x-sc,#page-freshness .panel>.x-sc{--xf:54px}
+/* 遮罩畫在內容上方，不會被表頭或列底色蓋住；xl／xr 由 x9ScSync() 依實際剩餘捲動距離切換 */
+.x-sc.xl{-webkit-mask-image:linear-gradient(90deg,rgba(0,0,0,.12),#000 var(--xf));mask-image:linear-gradient(90deg,rgba(0,0,0,.12),#000 var(--xf))}
+.x-sc.xr{-webkit-mask-image:linear-gradient(270deg,rgba(0,0,0,.12),#000 var(--xf));mask-image:linear-gradient(270deg,rgba(0,0,0,.12),#000 var(--xf))}
+.x-sc.xl.xr{-webkit-mask-image:linear-gradient(90deg,rgba(0,0,0,.12),#000 var(--xf),#000 calc(100% - var(--xf)),rgba(0,0,0,.12));mask-image:linear-gradient(90deg,rgba(0,0,0,.12),#000 var(--xf),#000 calc(100% - var(--xf)),rgba(0,0,0,.12))}
+html[data-theme] #page-freshness .panel>.x-sc{padding:4px 22px 18px}
+.r-tw .r-t td:first-child{white-space:normal;min-width:6em}
+#guide-terms .tbl td+td{white-space:normal;min-width:12em}
+#page-method .tbl td{white-space:normal}#page-method .tbl td:first-child{min-width:7em}
+#fr-tbody td:first-child{white-space:normal;min-width:7em}
 .b7-rg{display:grid;grid-template-columns:72px 1fr 1.4fr 1fr;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);font-size:13px}.b7-rg:last-child{border-bottom:0}
 #b7 .r-t td:first-child,#b7 .r-t th:first-child{text-align:left}
 .r7-dts{display:flex;gap:6px}

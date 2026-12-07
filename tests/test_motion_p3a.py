@@ -58,7 +58,11 @@ def test_only_oneshot_raf():
     # 2026-12-02：另允許裝置自適應的「一次性重算節流」（resize／轉向時合併成下一幀重算一次，不會自我重排程）
     # 2026-12-03：K 線拖曳／Ctrl＋滾輪各一處「合併到下一幀重畫一次」，旗標歸零後不會自我重排程
     # 2026-12-06：個股研究文字防遮擋掃描，新增節點時合併到下一幀掃一次（pend 歸零後不自我重排程）
-    assert s.count("requestAnimationFrame") == 5
+    # 2026-12-06：表格左右捲動提示（.x-sc）同步，多次觸發合併到下一幀算一次（_x9ScQ 歸零後不自我重排程）
+    assert s.count("requestAnimationFrame") == 6
+    k = s.index("_x9ScQ=requestAnimationFrame(()=>{_x9ScQ=0;x9ScSync();});")
+    f = s.index("function x9ScSync()")
+    assert "x9ScQ" not in s[f:s.index("var _x9ScQ", f)]             # 同步函式本身不會再排程
     assert "if(add&&!pend)pend=requestAnimationFrame(()=>{pend=0;scan(mroot);});" in s
     assert "if(!raf)raf=requestAnimationFrame(()=>{raf=0;v5Chart();});" in s
     assert "if(!wr)wr=requestAnimationFrame(()=>{wr=0;" in s
