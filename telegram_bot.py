@@ -769,32 +769,44 @@ def _generate_tomorrow_plan(signals: List[Dict], market_overview: Dict) -> Dict:
 # ══════════════════════════════════════════════
 # 推播個別訊號
 # ══════════════════════════════════════════════
-def _pref_skip_key(day=None) -> str:
-    day = day or (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y-%m-%d")
-    return f"tg_pref_skip:{day}"
+_PREF_SKIP_KEY = "tg_pref_skip"
+_PREF_SKIP_TTL = 48 * 3600       # 跨過午夜（22:00 補標、隔天 06:00 代寫）仍有效
 
 
-def _note_pref_skip(ticker):
-    """2026-12-07（Codex 第 5 輪）：依站主偏好略過、沒送給任何人的訊號記下來（當天台北日期），
-    shadow.mark_delivered 不會把它標成 Telegram 已送達（掃描器只看 any_ok，會把略過當成送達）。"""
+def _note_pref_skip(ticker, skipped=True) -> bool:
+    """2026-12-07（Codex 第 5／6 輪）：依站主「只推自選股」偏好略過、沒送給任何人的訊號記下來（ticker→時間），
+    shadow.mark_delivered 不會把它標成 Telegram 已送達（掃描器只看 any_ok，會把略過當成送達）。
+    之後同一檔真的送出成功時（skipped=False）移出清單。回傳是否寫入成功。"""
     if not ticker:
-        return
+        return True
     try:
+        import time as _t
         from state_store import store
-        k = _pref_skip_key()
-        cur = list(store.get_meta(k, []) or [])
-        if ticker not in cur:
-            store.set_meta(k, cur + [ticker])
+        cur = dict(store.get_meta(_PREF_SKIP_KEY, {}) or {})
+        now = _t.time()
+        cur = {k: v for k, v in cur.items() if isinstance(v, (int, float)) and now - v < _PREF_SKIP_TTL}
+        if skipped:
+            cur[ticker] = now
+        elif ticker in cur:
+            cur.pop(ticker)
+        else:
+            return True
+        return bool(store.set_meta(_PREF_SKIP_KEY, cur))
     except Exception as e:
         logger.warning(f"_note_pref_skip: {e}")
+        return False
 
 
-def pref_skipped_today() -> set:
+def pref_skipped_recent():
+    """最近 48 小時依偏好略過的 ticker 集合；讀取失敗回 None（呼叫端應保守處理：不確定就不標送達）。"""
     try:
+        import time as _t
         from state_store import store
-        return set(store.get_meta(_pref_skip_key(), []) or [])
+        cur = store.get_meta(_PREF_SKIP_KEY, {}) or {}
+        now = _t.time()
+        return {k for k, v in dict(cur).items() if isinstance(v, (int, float)) and now - v < _PREF_SKIP_TTL}
     except Exception:
-        return set()
+        return None
 
 
 def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool = False,
@@ -816,7 +828,9 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
         # 2026-12-07 隱私方案 B（Codex 第 4 輪）：只給站主＋「只推自選股」時，非自選股訊號依站主偏好不送任何人，
         #   不算推播失敗（原本零收件人會被當成全部送不出去而誤發失敗告警）。
         logger.info(f"訊號推播：{sig.get('name','')} 依站主「只推自選股」偏好略過（只給站主模式）")
-        _note_pref_skip(sig.get("ticker"))
+        if not _note_pref_skip(sig.get("ticker")):
+            # 記不下來就無法讓影子資料排除送達：保守回報未送出（寧可多一則告警，不把略過記成送達）
+            return dict(_skip, any_ok=False, ledger=bool(occurrence))
         return dict(_skip, ledger=bool(occurrence))
     paid_msg = format_signal_paid(sig)
     public_msg = format_signal_public(sig)
@@ -835,6 +849,8 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
                                  text_for=lambda roles: paid_msg if is_private_roles(roles) else public_msg, guard=guard)
             logger.info(f"訊號推播（帳本）：{sig.get('name','')} {sig.get('direction','')} score={sig.get('score')} "
                         f"accepted={r['accepted']} rejected={r['rejected']} unknown={r['unknown']}")
+            if r["any_ok"]:
+                _note_pref_skip(sig.get("ticker"), skipped=False)     # 真的送出：不再當成略過
             return {"any_ok": r["any_ok"], "owner_ok": r["owner_ok"], "owner_configured": r["owner_configured"],
                     "unknown": r["unknown"], "rejected": r["rejected"], "accepted": r["accepted"],
                     "rejected_non_owner": r.get("rejected_non_owner", 0), "owner_pending": bool(r.get("owner_pending")),
@@ -878,6 +894,8 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
         f"訊號推播：{sig.get('name','')} {sig.get('direction','')} score={sig['score']} "
         f"admin {admin_ok}/{len(admin_ids)} any_ok={any_ok}"   # 2026-12-03 隱私：不記站主本人那一份（會隨自選股變動）
     )
+    if any_ok:
+        _note_pref_skip(sig.get("ticker"), skipped=False)
     return {"any_ok": any_ok, "admin_ok": admin_ok, "admin_total": len(admin_ids),
             "free_ok": bool(free_ok), "paid_ok": bool(paid_ok),
             "owner_ok": owner_ok, "owner_configured": owner_configured}

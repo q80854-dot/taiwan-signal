@@ -229,7 +229,7 @@ def test_owner_only_watchlist_pref_skip_is_not_failure(monkeypatch):
     assert r["any_ok"] is True and r["skipped"] == "owner_pref" and r["owner_configured"] is False
     assert sent == []
     # 掃描器只看 any_ok 會把它當送達：影子紀錄標送達時要排除（Codex 第 5 輪）
-    assert "2330.TW" in tb.pref_skipped_today()
+    assert "2330.TW" in tb.pref_skipped_recent()
     import shadow
     from state_store import store
     shadow.ensure_table()
@@ -243,5 +243,18 @@ def test_owner_only_watchlist_pref_skip_is_not_failure(monkeypatch):
         got = {dict(r)["ticker"]: dict(r)["delivered"] for r in conn.execute(
             "SELECT ticker, delivered FROM shadow_signals WHERE ticker IN ('2330.TW','2317.TW') AND kind='candidate'")}
         conn.execute("DELETE FROM shadow_signals WHERE ticker IN ('2330.TW','2317.TW') AND kind='candidate'")
-    store.set_meta(tb._pref_skip_key(), [])
     assert got == {"2330.TW": 0, "2317.TW": 1}       # 略過的不標送達；真的送出的照常標
+    # 之後同一檔真的送出成功 → 移出略過清單（不會被誤排除）
+    tb._note_pref_skip("2330.TW", skipped=False)
+    assert "2330.TW" not in tb.pref_skipped_recent()
+    # 讀不到略過清單時保守處理：整批不標送達
+    monkeypatch.setattr(tb, "pref_skipped_recent", lambda: None)
+    with store._conn() as conn:
+        conn.execute("INSERT INTO shadow_signals (ticker, kind, sent, delivered, bar_date) VALUES (?,?,?,?,?)",
+                     ("2317.TW", "candidate", 1, 0, "2026-12-07"))
+    shadow.mark_delivered({"2317.TW": True})
+    with store._conn() as conn:
+        d = dict(conn.execute("SELECT delivered FROM shadow_signals WHERE ticker='2317.TW' AND kind='candidate'").fetchone())
+        conn.execute("DELETE FROM shadow_signals WHERE ticker='2317.TW' AND kind='candidate'")
+    assert d["delivered"] == 0
+    store.set_meta(tb._PREF_SKIP_KEY, {})
