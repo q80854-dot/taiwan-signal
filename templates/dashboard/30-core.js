@@ -261,3 +261,13 @@ function esc2(x){return escH(x==null?'':x);}
 /* 2026-12-04 審查：會員頁的載入錯誤只顯示中文訊息；瀏覽器自己丟的英文錯誤（Failed to fetch、Unexpected token…）改固定中文 */
 function _uMsg(e){const m=String((e&&e.message)||'');return /[\u4e00-\u9fff]/.test(m)?m:'連線不穩，稍後會自動重試';}  /* 2026-11-28 資安稽核：由剝除 <>& 改為完整 HTML 實體轉義（含引號），文字情境視覺不變、屬性情境防引號跳脫 */
 var _gsT=null,_gsSel=-1,_gsItems=[],_gsState='';   /* _gsState：''查詢中／ok／none 找不到／emerging 興櫃／err 搜尋失敗 */
+/* 2026-12-06 版面檢查：.x-sc 表格容器依實際剩餘捲動距離加 xl／xr，CSS 在還能捲的那一側淡出內容。
+   捲動、視窗大小、內容重繪、頁面切換、展開收合都會重算；同一畫格只算一次。 */
+function x9ScSync(){const es=[...document.querySelectorAll('.x-sc')],st=es.map(e=>{const m=e.scrollWidth-e.clientWidth,l=e.scrollLeft;return [m>1&&l>1,m>1&&l<m-1];});   /* 先全部讀完再寫，避免讀寫交錯造成多次重排 */
+  es.forEach((e,i)=>{e.classList.toggle('xl',st[i][0]);e.classList.toggle('xr',st[i][1]);});}
+var _x9ScQ=0;function x9ScQ(){if(_x9ScQ)return;_x9ScQ=requestAnimationFrame(()=>{_x9ScQ=0;x9ScSync();});}
+function _x9ScOwn(m){if(m.type!=='attributes'||m.attributeName!=='class')return false;   /* 只略過 x9ScSync 自己加減 xl／xr 造成的變化；容器其他 class（例如展開 open）照樣重算 */
+  const k=v=>String(v||'').split(/\s+/).filter(c=>c&&c!=='xl'&&c!=='xr').sort().join(' ');return k(m.oldValue)===k(m.target.getAttribute('class'));}
+try{document.addEventListener('scroll',e=>{const t=e.target;if(t&&t.classList&&t.classList.contains('x-sc'))x9ScQ();},{capture:true,passive:true});
+  window.addEventListener('resize',x9ScQ,{passive:true});document.addEventListener('toggle',x9ScQ,true);
+  new MutationObserver(ms=>{for(const m of ms){if(_x9ScOwn(m))continue;x9ScQ();return;}}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeOldValue:true,attributeFilter:['class','style','hidden','open','data-theme']});}catch(e){}

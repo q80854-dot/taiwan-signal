@@ -323,11 +323,11 @@
   <div class="page" id="page-freshness"><div class="pad">
     <div class="x6" id="fr9"><div class="r-g" id="fr9-body"></div></div>
     <div class="sec-label" style="margin-top:0"><div class="bar"></div><div class="tx">各項資料目前的日期</div></div>
-    <div class="panel card"><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>資料</th><th>目前日期</th><th>應有日期</th><th>狀態</th><th class="fr-x">來源</th><th class="fr-x">官方約</th></tr></thead><tbody id="fr-tbody"><tr><td colspan="6" style="text-align:center;padding:20px;color:var(--t3)">載入中…</td></tr></tbody></table></div></div>
+    <div class="panel card"><div class="x-sc"><table class="tbl"><thead><tr><th>資料</th><th>目前日期</th><th>應有日期</th><th>狀態</th><th class="fr-x">來源</th><th class="fr-x">官方約</th></tr></thead><tbody id="fr-tbody"><tr><td colspan="6" style="text-align:center;padding:20px;color:var(--t3)">載入中…</td></tr></tbody></table></div></div>
     <div id="fr-note" style="font-size:12px;color:var(--t3);margin-top:10px;line-height:1.7"></div>
     <div id="sh-wrap" hidden>
     <div class="sec-label"><div class="bar"></div><div class="tx">資料來源連線檢測</div><div class="lnk" onclick="pollFreshness(true)">重新整理</div></div>
-    <div class="panel card"><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>來源</th><th>狀態</th><th>近期成功率</th><th>延遲 (中位/最近)</th><th class="fr-x">最後成功</th><th class="fr-x">備註</th></tr></thead><tbody id="sh-tbody"><tr><td colspan="6" style="text-align:center;padding:20px;color:var(--t3)">載入中…</td></tr></tbody></table></div></div>
+    <div class="panel card"><div class="x-sc"><table class="tbl"><thead><tr><th>來源</th><th>狀態</th><th>近期成功率</th><th>延遲 (中位/最近)</th><th class="fr-x">最後成功</th><th class="fr-x">備註</th></tr></thead><tbody id="sh-tbody"><tr><td colspan="6" style="text-align:center;padding:20px;color:var(--t3)">載入中…</td></tr></tbody></table></div></div>
     <div id="sh-note" style="font-size:12px;color:var(--t3);margin-top:10px;line-height:1.7">「連線檢測」看的是每個外部來源最近幾次請求「連不連得上、多快、成功率」；上面的「資料日期」看的是「抓到的是哪一天」。兩者互補：日期落後可能只是官方還沒公布，連線異常才是來源本身出問題。統計自本次服務啟動後累積，只保留每個來源最近 40 次請求。</div></div>
   </div></div>
   <div class="page" id="page-news">
@@ -391,7 +391,7 @@
       <div id="lr-progress" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin-bottom:2px"></div>
 
       <div class="sec-label"><div class="bar"></div><div class="tx">資料收集狀態</div></div>
-      <div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>每次掃描的收集紀錄</span></div><div class="lrn-clamp" style="overflow-x:auto"><table class="tbl"><thead><tr><th>時間（台北）</th><th>資料日</th><th>候選</th><th>被擋下</th><th>對照</th><th>新結算</th><th>耗時</th><th>錯誤</th></tr></thead><tbody id="ad-runs"></tbody></table></div><button class="btn sm lrn-more" onclick="lrnMore(this)" hidden>展開全部列</button></div>
+      <div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>每次掃描的收集紀錄</span></div><div class="lrn-clamp x-sc"><table class="tbl"><thead><tr><th>時間（台北）</th><th>資料日</th><th>候選</th><th>被擋下</th><th>對照</th><th>新結算</th><th>耗時</th><th>錯誤</th></tr></thead><tbody id="ad-runs"></tbody></table></div><button class="btn sm lrn-more" onclick="lrnMore(this)" hidden>展開全部列</button></div>
       <div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>近 14 個資料日的累積量</span></div><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>資料日</th><th>候選</th><th>被擋下</th><th>對照</th></tr></thead><tbody id="ad-days"></tbody></table></div></div>
       <div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>特徵欄位完整度（最近 600 筆）</span></div><div class="panel-body" id="ad-cov" style="max-height:260px;overflow:auto"></div></div>
       <div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>最近寫入的樣本</span></div><div class="lrn-clamp" style="overflow-x:auto"><table class="tbl"><thead><tr><th>資料日</th><th>標的</th><th>類型</th><th>方向</th><th>分數</th><th>進場</th><th>停損</th><th>狀態</th></tr></thead><tbody id="ad-recent"></tbody></table></div><button class="btn sm lrn-more" onclick="lrnMore(this)" hidden>展開全部列</button></div>
@@ -477,7 +477,7 @@
         <tbody id="audit-tbody"><tr><td colspan="7" style="text-align:center;padding:30px;color:var(--t3)">載入中…</td></tr></tbody>
       </table></div></div>
     <div class="panel card" style="margin-bottom:14px"><div class="panel-head"><span>資料來源與限制</span></div>
-      <div style="overflow-x:auto"><table class="tbl">
+      <div class="x-sc"><table class="tbl">
         <thead><tr><th>資料</th><th>來源</th><th>更新</th><th>涵蓋</th><th>已知限制</th></tr></thead>
         <tbody id="audit-src"></tbody></table></div></div>
     </div>
@@ -665,7 +665,7 @@
         <p>另設「影子追蹤」：把被規則擋下的候選與隨機對照組一併追蹤，用來檢驗規則是否真的有效，並作為日後調整的依據，而非事後挑選好看的結果。</p>
       </div></div>
       <div class="sec-label" style="margin-top:20px"><div class="bar"></div><div class="tx">資料來源與更新頻率</div></div>
-      <div class="panel"><div class="panel-body" style="overflow-x:auto"><table class="tbl"><thead><tr><th>資料</th><th>來源</th><th>更新</th></tr></thead><tbody>
+      <div class="panel"><div class="panel-body x-sc"><table class="tbl"><thead><tr><th>資料</th><th>來源</th><th>更新</th></tr></thead><tbody>
         <tr><td>盤中現價</td><td>證交所 MIS 盤中即時成交（備援：富果 Fugle）</td><td>盤中每 5 分鐘全市場快照；個股頁即時查詢</td></tr>
         <tr><td>日線與 K 線</td><td>Yahoo Finance（還原價）；成交量以官方數字覆蓋</td><td>每日收盤後</td></tr>
         <tr><td>行情、漲跌家數、產業</td><td>證交所／櫃買中心 OpenAPI</td><td>每日收盤後</td></tr>
@@ -711,7 +711,7 @@
       </div>
 
       <div class="guide-sec" id="guide-terms">
-        <div class="panel"><div class="panel-body" style="overflow-x:auto"><table class="tbl"><thead><tr><th style="min-width:110px">名詞</th><th>意思</th></tr></thead><tbody>
+        <div class="panel"><div class="panel-body x-sc"><table class="tbl"><thead><tr><th style="min-width:110px">名詞</th><th>意思</th></tr></thead><tbody>
           <tr><td>評級 甲／乙／丙</td><td>依總分分級：85 分以上為「甲」，75–84 為「乙」，其餘為「丙」（規則強度較弱，待觀察）。評級是規則強度，不是獲利保證。</td></tr>
           <tr><td>進場區</td><td>建議的進場價格範圍。價格已明顯脫離進場區時，不建議追價。</td></tr>
           <tr><td>停損</td><td>預先設定的認賠價位，以 ATR（近期平均波動）的倍數計算；大型股倍數較小、小型股較大。觸價即視為這筆訊號結束。</td></tr>
