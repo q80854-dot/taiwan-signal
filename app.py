@@ -2394,9 +2394,19 @@ def _scan_pool_breadth():
     _cnt = _C(v[-1][0] for v in data.values() if v)
     if not _cnt:
         return None
-    latest = max(d for d, c in _cnt.items() if c >= 0.5 * max(_cnt.values()))
+    # 2026-12-07 Codex 第 3 輪：日期候選另設絕對下限（至少 30 檔或為最多數的日期），
+    #   避免資料很少時幾檔持倉股多出的今日 K 棒就把統計日期拉到今天（stale 又變回透露追蹤檔數）。
+    _mx = max(_cnt.values())
+    _ok = [d for d, c in _cnt.items() if c >= 0.5 * _mx and c >= 30]
+    if not _ok:
+        return None     # （第 5 輪）不足 30 檔的日期都不採用：資料太少時不算（前端顯示「—」），也不會露出追蹤檔數
+    latest = max(_ok)
     up = down = flat = lu = ld = n = stale = 0
     for t, rows in data.items():
+        if rows and rows[-1][0] > latest:
+            # ★ 2026-12-07 隱私方案 B（Codex 第 2 輪）：盤中持倉／訊號股多出的今日 K 棒原本被算進 stale，
+            #   會員可由 stale 推出本站追蹤幾檔。改成截到 latest 照常計入，stale 只剩真的落後的股票。
+            rows = [r for r in rows if r[0] <= latest]
         if len(rows) < 2: continue
         if rows[-1][0] != latest:
             stale += 1; continue
@@ -2939,7 +2949,8 @@ def api_public_summary():
         out["scan"] = {"date": a.get("date"), "run_id_matched": bool(h),
                        "batch": _scan_batch_kind(a), "data_date": a.get("expected_bar_date"),
                        "universe": _ok(a.get("universe")), "examined": _ok(a.get("examined")), "passed": _ok(a.get("passed")),
-                       "found": _ok((h or {}).get("signals_found")), "sent": _ok((h or {}).get("signals_sent")),
+                       # ★ 2026-12-07 隱私方案 B（Codex 審查）：候選／正式訊號檔數只給站主，公開摘要不再回傳（前端顯示「—」）
+                       "found": None, "sent": None,
                        "duration_min": (h or {}).get("duration_min")} if a else {"none": True}   # none＝確實還沒有掃描紀錄
         # ★ 2026-12-02（Codex 首頁複審第 9 輪）：08:20 這批的綜合定案是否真的完成（consensus_done:場次日）。
         #   綜合計算失敗時掃描仍會寫稽核，前端不能只憑場次名稱就宣稱「已定案、正式訊號 N 檔」。
@@ -2957,6 +2968,8 @@ def api_public_summary():
     #   場次日、方式（例行／備援）與正式訊號檔數（只有數字，不含個股）。讀不到就是 None，不拿漏斗的數字代替。
     try:
         out["final"] = _latest_final_public()
+        if isinstance(out["final"], dict):
+            out["final"]["sent"] = None    # ★ 2026-12-07 隱私方案 B：正式訊號檔數只給站主
     except Exception as e:
         out["final"] = {"error": True}; logger.warning(f"public summary final: {e}")   # 讀取失敗≠沒有定案
     try:   # 還沒有掃描紀錄時，涵蓋標的改用上市櫃完整清單檔數（已快取）
@@ -3562,10 +3575,22 @@ def api_calendar():
             _fe, _fw = _px.submit(get_ex_dividend), _px.submit(get_listed_watch)
             ex = _fe.result() or {}
             wt = _fw.result() or {}
+        # ★ 2026-12-07 Codex 第 2 輪 HIGH：calendar_events 回的是共用快取物件，原地寫 mine 會讓站主與會員並行請求
+        #   互相污染（會員拿到站主的 mine=true）。每次請求先複製一份再標記。
+        import copy as _copy
+        ex, wt = _copy.deepcopy(ex), _copy.deepcopy(wt)
         mine = set()
         try:
-            for p in store.get_open_signals():
-                mine.add(str(p.get("ticker", "")).split(".")[0])
+            # ★ 2026-12-07 隱私方案 B（Claude 審查 HIGH）：「與持倉重疊」等於透露本站持倉是哪幾檔 → 只有站主標記；
+            #   會員一律 mine=false（外層快取依角色分開存）。角色判斷失敗時當成會員（fail-closed）。
+            try:
+                import members as _mb
+                _own = bool(_mb.viewer_is_owner())
+            except Exception:
+                _own = False
+            if _own:
+                for p in store.get_open_signals():
+                    mine.add(str(p.get("ticker", "")).split(".")[0])
         except Exception:
             pass
         for x in ex.get("items", []):

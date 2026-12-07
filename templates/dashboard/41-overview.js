@@ -147,7 +147,8 @@ function v3RenderChips(d){
   const I={bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',bag:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5h6v2"/>',bars:'<path d="M4 20V10M10 20V4M16 20v-7"/>',flow:'<path d="M4 17l5-5 4 3 7-8"/>',news:'<path d="M3 10v4h4l6 4V6L7 10z"/>',radar:'<circle cx="12" cy="12" r="8"/><path d="M12 12l5-5"/>',fresh:'<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>',star:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.5 2.9 1-6.1L3.2 9.5l6.1-.9z"/>'};
   const c=(id,ic,tx,n,on)=>`<button class="v3-chip${on?' on':''}" onclick="go('${id}')"><span class="ci"><svg viewBox="0 0 24 24">${I[ic]}</svg></span>${tx}${n!=null?' <b>'+n+'</b>':''}</button>`;
   const sc=d.signal_count??(d.active_signals||[]).length;
-  el.innerHTML=[c('signals','bolt','今日訊號',sc,sc>0),c('positions','bag','持倉追蹤'),c('watchlist','star','自選股'),c('rank','bars','漲跌排行'),c('marketoverview','flow','法人籌碼'),c('news','news','重大訊息',d.material_news_count),c('radar','radar','基本面雷達'),c('freshness','fresh','資料更新狀態')].join('');
+  const own=document.documentElement.classList.contains('is-owner');   /* 2026-12-06 隱私方案 B：今日訊號、持倉只給站主 */
+  el.innerHTML=[own&&c('signals','bolt','今日訊號',sc,sc>0),own&&c('positions','bag','持倉追蹤'),c('watchlist','star','自選股'),c('rank','bars','漲跌排行'),c('marketoverview','flow','法人籌碼'),c('news','news','重大訊息',d.material_news_count),c('radar','radar','基本面雷達'),c('freshness','fresh','資料更新狀態')].filter(Boolean).join('');
 }
 async function renderV3Overview(d){
   _v3State=d;v3RenderHero(d);v3RenderChips(d);
@@ -429,7 +430,7 @@ function wlxNewsDraw(){
     </div></div>`;}).join('')+'<div class="o-lbl" style="margin-top:8px">來源：證交所（上市）、櫃買中心（上櫃）官方每日重大訊息。分類依公告主旨的關鍵字自動判斷，僅供參考；詳細內容以公開資訊觀測站為準。</div>';}
 function wlxSigDraw(){
   const el=document.getElementById('wlx-p-sig');if(!el)return;
-  const it=((_mw.data||{}).items||[]).filter(r=>r.signal);
+  const it=document.documentElement.classList.contains('is-owner')?((_mw.data||{}).items||[]).filter(r=>r.signal):[];   /* 2026-12-07 隱私方案 B：訊號只給站主 */
   el.innerHTML=it.length?it.map(r=>`<div class="wlx-it" style="cursor:pointer" onclick="goToInstrument('${jsA(esc2(r.code))}')"><div class="wlx-ib"><div class="hd"><b style="font-size:13px">${esc2(r.name||r.code)}</b><span class="mut" style="font-size:12px">${esc2(r.code)}</span><span class="sig-badge ${esc2(r.signal.direction)}">${r.signal.direction==='buy'?'做多':'做空'} ${esc2(r.signal.score)}</span></div><div class="sj mut">目前有效訊號，點開看進場、停損與停利</div></div></div>`).join('')+`<a href="#" onclick="go('signals');return false" style="font-size:13px">今日訊號 →</a>`
     :'<div class="o-lbl" style="padding:8px 0">這個清單目前沒有有效訊號</div>';}
 function wl9View(v){_x9.wv=v;document.querySelectorAll('#wl9-v .tab').forEach(b=>b.classList.toggle('on',b.dataset.v===v));wl9Draw();}

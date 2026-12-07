@@ -332,12 +332,18 @@ def test_premarket_mode_flag(monkeypatch):
 
 
 # ───────── protect.py：湧入防護 ─────────
-def test_protect_param_checks_and_cache(cl):
+def test_protect_param_checks_and_cache(cl, monkeypatch):
     import protect
     login(cl)
     protect._rate.clear(); protect._heavy_rate.clear(); protect.clear_cache()
     assert cl.get("/api/instruments/..%2Fetc").status_code in (400, 404)
     assert cl.get("/api/instruments/AB%20CD").status_code == 400
+    # 2026-12-06 隱私方案 B：今日訊號只給站主，一般會員 403；參數格式錯誤在前一層先擋成 400，兩者都拿不到內容
+    assert cl.get("/api/signals?limit=5").status_code == 403
+    assert cl.get("/api/signals?limit=abc").status_code in (400, 403)
+    monkeypatch.setenv("OWNER_EMAILS", "boss@example.com")
+    members.upsert_member("boss", "boss@example.com", "站主")
+    cl.set_cookie(members.COOKIE, members.sign({"sub": "boss", "exp": int(time.time()) + 3600}))
     assert cl.get("/api/signals?limit=abc").status_code == 400
     assert cl.get("/api/signals?limit=99999").status_code == 400
     r1 = cl.get("/api/signals?limit=5")
@@ -385,10 +391,11 @@ def test_member_cannot_see_capital_fields_but_owner_can(cl, monkeypatch):
     monkeypatch.setattr(store, "get_open_signals", lambda limit=200, strict=False: rows)   # 2026-12-03：未平倉改用不設日期窗的查詢
     monkeypatch.setattr(app_module, "_bars_since", lambda t, g: ({}, []))
     login(cl)
-    j = cl.get("/api/positions").get_json()
-    p = j["open"][0]
-    assert "risk_twd" not in p and "lots" not in p and "shares" not in p and "pnl_twd" not in p and p["risk_pct"] == 1.0
-    # 站主（同一路徑剛被會員版快取過）仍拿到完整欄位：快取依身分分開
+    # 2026-12-06 隱私方案 B：持倉只給站主，一般會員 403，回應裡不得有任何持倉內容
+    r = cl.get("/api/positions")
+    s = r.get_data(as_text=True)
+    assert r.status_code == 403 and "2330" not in s and "35000" not in s and "risk_pct" not in s
+    # 站主（同一路徑剛被會員請求過）仍拿到完整欄位
     monkeypatch.setenv("OWNER_EMAILS", "boss@example.com")
     members.upsert_member("boss", "boss@example.com", "站主")
     cl.set_cookie(members.COOKIE, members.sign({"sub": "boss", "exp": int(time.time()) + 3600}))

@@ -1108,16 +1108,95 @@ def _strip(o):
     return o
 
 
+# ★ 2026-12-06 隱私方案 B（站主核准）：會員只看「已結案績效彙總」（勝率、報酬率、權益曲線指數等）。
+# 今日／進行中訊號（哪一檔、方向、進出場價、停損停利）、逐筆交易明細、持倉，只給站主。
+# 訊號相關路由（/api/signals、/api/positions…）已從會員白名單移除；這裡處理「同一個回應裡混有訊號」的共用端點。
+_PLANB_PATHS = ("/api/state", "/api/performance", "/api/instruments/", "/api/screener", "/api/fundamentals_radar")
+_PLANB_DROP = {"active_signal", "active_signal_error", "signal_history", "signal_history_error",
+               "tracked_signal", "has_signal", "recent_trades", "today_final",
+               # 2026-12-07 Codex 方案 B 審查：最新訊號檔數、各批候選／送出檔數、掃描稽核樣本（稽核頁只給站主）
+               "signal_count", "signals_found", "signals_sent", "scan_history", "scan_audit"}
+_PLANB_BLOCKS = {"active_signal", "signal_history"}
+
+
+_PLANB_CURVE_MIN_TRADES = 3     # 會員版權益曲線：相鄰兩點之間至少累積幾筆平倉
+
+
+def _planb_daily_curve(curve, today=None):
+    """權益曲線每筆平倉一點 → 相鄰點差就是單筆報酬。
+    會員版：以平倉日為單位、且相鄰兩點之間至少累積 _PLANB_CURVE_MIN_TRADES 筆平倉才出一點
+    （2026-12-07 Codex 第 2 輪：只合併同日仍會在「當天只有一筆平倉」時露出單筆報酬）。
+    尚未湊滿門檻的最後幾筆先不畫，等累積夠了再出現。
+    2026-12-07 Codex 第 3 輪：① 只畫「已過完的日子」（台北日期早於今天）——當天的點若先出現、
+    之後同日又多一筆平倉，前後兩次回應相減就是那一筆的報酬；② 日期缺的點不當成一天，併入下一個有日期的點；
+    ③ 已彙總的點帶 trades 欄位，外層快取命中時再過濾一次不會被當成逐筆資料重抽（原本會只剩起點）。"""
+    if not isinstance(curve, list):
+        return curve
+    if any(isinstance(p, dict) and "trades" in p for p in curve):
+        return curve
+    if today is None:
+        import datetime as _dt
+        today = (_dt.datetime.utcnow() + _dt.timedelta(hours=8)).strftime("%Y-%m-%d")
+    out, n = [], 0
+    for i, p in enumerate(curve):
+        if not isinstance(p, dict):
+            continue
+        d = p.get("date")
+        if d == "起始":
+            out.append(p)
+            continue
+        n += 1
+        if not isinstance(d, str) or not d or d >= today:
+            continue
+        nxt = curve[i + 1] if i + 1 < len(curve) else None
+        if isinstance(nxt, dict) and nxt.get("date") == d:
+            continue
+        if n >= _PLANB_CURVE_MIN_TRADES:
+            out.append({"date": d, "balance": p.get("balance"), "trades": n})
+            n = 0
+    return out
+
+
+def _planb_member_view(o):
+    """遞迴拿掉訊號身分欄位；/api/state 的今日訊號清單改成空清單（前端照「今天沒有訊號給你看」處理）。"""
+    if isinstance(o, dict):
+        perf = "equity_curve" in o and "win_rate" in o     # 績效彙總（/api/performance、/api/state.win_rate）
+        out = {}
+        for k, v in o.items():
+            if k in _PLANB_DROP:
+                continue
+            if perf and k == "pending":        # 進行中持倉筆數只給站主
+                continue
+            if perf and k == "equity_curve":
+                out[k] = _planb_daily_curve(v)
+                continue
+            if k == "active_signals":
+                out[k] = []
+                continue
+            if k == "failed_blocks" and isinstance(v, list):
+                out[k] = [b for b in v if not ((isinstance(b, dict) and b.get("block") in _PLANB_BLOCKS)
+                                               or (isinstance(b, str) and b in _PLANB_BLOCKS))]
+                continue
+            out[k] = _planb_member_view(v)
+        return out
+    if isinstance(o, list):
+        return [_planb_member_view(v) for v in o]
+    return o
+
+
 def scrub_private(resp):
     """after_request：非站主的回應移除本金相關欄位。須在 protect.install 之後註冊（先於快取寫入執行）。"""
     try:
         p = request.path
         priv, internal = p.startswith(_PRIVATE_PATHS), p.startswith(_INTERNAL_PATHS)
-        if ((priv or internal) and resp.status_code in (200, 400)
+        planb = p.startswith(_PLANB_PATHS)
+        if ((priv or internal or planb) and resp.status_code in (200, 400)
                 and (resp.content_type or "").startswith("application/json") and not viewer_is_owner()):
             data = json.loads(resp.get_data(as_text=True))
             if priv and resp.status_code == 200:
                 data = _strip(data)
+            if planb:
+                data = _planb_member_view(data)
             if internal:
                 data = _strip_internal(data, errs=resp.status_code == 200)
             resp.set_data(json.dumps(data, ensure_ascii=False))
@@ -1128,7 +1207,7 @@ def scrub_private(resp):
         #   改為 fail-closed：私有／內部路徑、且無法確認是站主 → 回 500、不快取（快取只寫 200）。
         try:
             p = request.path
-            sensitive = p.startswith(_PRIVATE_PATHS) or p.startswith(_INTERNAL_PATHS)
+            sensitive = p.startswith(_PRIVATE_PATHS) or p.startswith(_INTERNAL_PATHS) or p.startswith(_PLANB_PATHS)
         except Exception:
             sensitive = True
         if sensitive and resp.status_code in (200, 400):
@@ -1619,7 +1698,8 @@ def build_rows(items, view="quote"):
         fx = {}
     sigs = {}
     try:
-        for p in _store().get_recent_signals(limit=80, days_back=30):
+        # ★ 2026-12-06 隱私方案 B：哪幾檔有進行中的訊號只給站主看；會員的自選股不標訊號
+        for p in (_store().get_recent_signals(limit=80, days_back=30) if viewer_is_owner() else []):
             if p.get("result") == "pending" and p.get("status") == "active":
                 sigs[str(p.get("ticker", "")).split(".")[0]] = p
     except Exception:

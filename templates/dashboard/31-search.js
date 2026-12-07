@@ -2,12 +2,12 @@
 //   輸入功能名（或別名）可直接跳頁；站主專屬頁依 is-owner 過濾（非站主不顯示，避免誤導）。
 //   既有側欄入口保留可見；Ctrl+K 快捷鍵不變、不與瀏覽器衝突（preventDefault）。
 const GS_PAGES=[
-  ['overview','總覽',''],['signals','今日訊號','訊號 signal'],['positions','持倉追蹤','部位 holdings'],
+  ['overview','總覽',''],['signals','今日訊號','訊號 signal',1],['positions','持倉追蹤','部位 holdings',1],
   ['watchlist','自選股','觀察 watchlist'],['events','系統通知','通知'],['marketoverview','市場總覽','大盤'],
   ['market','市場環境','regime'],['rank','排行榜','熱度 ranking'],['instrument','個股研究','個股'],
   ['radar','基本面雷達','營收 財報'],['settings','個人設定','設定 配色 紅漲綠跌 深色 版型 偏好'],['calendar','財經日曆','行事曆'],['report','每日報告','盤前 盤後'],
-  ['news','重大訊息公告','公告'],['freshness','資料更新狀態','新鮮度 資料'],['risk','風險管理','風控'],
-  ['perf','績效分析','績效 performance'],['history','交易歷史','歷史'],['autopsy','停損解剖','停損'],
+  ['news','重大訊息公告','公告'],['freshness','資料更新狀態','新鮮度 資料'],['risk','風險管理','風控',1],
+  ['perf','績效分析','績效 performance'],['history','交易歷史','歷史',1],['autopsy','停損解剖','停損',1],
   ['method','方法論與風險聲明','方法 聲明'],['guide','使用說明','新手 help'],['feedback','問題回報','回報 bug'],
   // 站主專屬（is-owner 才顯示）
   ['learning','策略學習','研究 shadow',1],['audit','資料稽核','稽核',1],['backtest','回測','backtest',1],
@@ -138,12 +138,13 @@ async function instQuick(){
   const chip=(c,n)=>`<a class="bt-chip" onclick="goToInstrument('${jsA(esc2(c))}')">${esc2(c)} ${esc2(n)}</a>`;
   const g=(t,arr)=>arr.length?`<div class="iq-g"><div class="iq-t">${t}</div><div class="bt-chips" style="margin:0">${arr.join('')}</div></div>`:'';
   const sig=(_signals||[]).map(x=>chip(x.code||String(x.ticker).split('.')[0],x.name||''));
-  let pos=[];try{const d=await (await fetch('/api/positions')).json();pos=(d.open||[]).map(x=>chip(x.code,x.name||''));}catch(e){}
+  let pos=[];try{if(!document.documentElement.classList.contains('is-owner'))throw 0;const d=await (await fetch('/api/positions')).json();pos=(d.open||[]).map(x=>chip(x.code,x.name||''));}catch(e){}
   const pop=[['2330','台積電'],['2317','鴻海'],['2454','聯發科'],['2881','富邦金']].map(x=>chip(x[0],x[1]));
   if(!el.querySelector('.empty'))return;
   el.innerHTML='<div class="empty" style="padding:28px 0 18px;text-align:left">輸入股票代號，或從下方快速選擇</div>'+g('今日訊號',sig)+g('持倉中',pos)+g('常用',pop);
 }
-const _OWN_PAGES=['learning','health','audit','diag','backtest','members','fbadmin'];
+/* 2026-12-06 隱私方案 B（站主核准）：今日訊號、持倉、風險管理（持倉風險）、交易歷史（逐筆）、停損解剖只給站主；會員只看績效彙總 */
+const _OWN_PAGES=['learning','health','audit','diag','backtest','members','fbadmin','signals','positions','risk','history','autopsy'];
 window._ownerOnly=_OWN_PAGES;   // 角色確認前一律視為一般會員
 function go(id){
   if(id==='feedback'&&window._curPage&&window._curPage!=='feedback')window._fbFrom=window._curPage;

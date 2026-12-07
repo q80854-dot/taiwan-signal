@@ -387,6 +387,25 @@ def _finish(key, tok, res: Dict):
                      (res["result"], res.get("message_id"), res.get("error"), _now()) + tuple(key) + (tok,))
 
 
+def allowed_recipient_keys() -> Optional[set]:
+    """目前政策下可以收 Telegram 的收件人（正規化後）。Telegram 只給站主（owner_only）時＝站主＋管理員名單；
+    開放時回 None（不限制）。名單讀取失敗：只留站主本人（fail-closed）。
+    2026-12-07 隱私方案 B（Codex 審查 HIGH）：續送、手動補發會沿用帳本上的舊收件人，傳送前一律依現行政策重新核對。"""
+    import telegram_bot as tb
+    if not tb.owner_only():
+        return None
+    try:
+        return {r["recipient_key"] for r in resolve_signal_recipients()}
+    except Exception as e:
+        logger.warning(f"allowed_recipient_keys: 收件人名單讀取失敗，只送站主：{type(e).__name__}")
+        k = normalize_chat(tb.TELEGRAM_CHAT_ID) if tb.TELEGRAM_CHAT_ID else None
+        return {k} if k else set()
+
+
+def _recipient_ok(recipient_key, allowed: Optional[set]) -> bool:
+    return allowed is None or normalize_chat(recipient_key) in allowed
+
+
 def deliver(occurrence_key: str, message_kind: str, subject_key: str, text: str,
             recipients: Optional[List[Dict]] = None, ref: Optional[str] = None, parse_mode: str = "HTML",
             sender=None, resend_of: Optional[int] = None, text_for=None,
@@ -413,6 +432,11 @@ def deliver(occurrence_key: str, message_kind: str, subject_key: str, text: str,
         return None
     sender = sender or (send_once_report if report else send_once)
     recipients = resolve_signal_recipients() if recipients is None else recipients
+    _allowed = allowed_recipient_keys()
+    _dropped = [rc for rc in recipients if not _recipient_ok(rc.get("recipient_key"), _allowed)]
+    if _dropped:
+        logger.warning(f"deliver: {len(_dropped)} 位收件人不符合目前的 Telegram 政策（只給站主），不送")
+        recipients = [rc for rc in recipients if _recipient_ok(rc.get("recipient_key"), _allowed)]
     plan(occurrence_key, message_kind, subject_key, text, recipients, ref, resend_of, text_for)
     # 12/06 複審 #5：報告路徑只掃報告列，不動正式訊號的列（訊號路徑維持原本的全表掃描）
     sweep_stale(category="report") if report else sweep_stale()
@@ -582,6 +606,8 @@ def resend(row_id: int, sender=None) -> Dict:
         n = int(dict(n)["n"]) + 1
     if not r.get("body"):
         return {"ok": False, "error": "no_body"}
+    if not _recipient_ok(r.get("recipient_key"), allowed_recipient_keys()):
+        return {"ok": False, "error": "recipient_not_allowed"}     # 2026-12-07：收件人已不符合「只給站主」政策
     if is_report_kind(r["message_kind"]):
         return _resend_report_segment(r, n, sender)
     roles = [x for x in (r.get("roles") or "").split(",") if x]

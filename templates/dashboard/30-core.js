@@ -229,7 +229,7 @@ async function fetchDailyReport(kind){
 async function fetchReport(){
   const esc=x=>escH(x==null?'':x);  /* 2026-11-28 資安稽核：完整 HTML 實體轉義 */
   try{
-    const [st,br,sc,ps]=await Promise.all([fetch('/api/state').then(r=>r.json()),fetch('/api/market/breadth').then(r=>r.json()).catch(()=>({})),fetch('/api/market/sectors').then(r=>r.json()).catch(()=>({})),fetch('/api/positions').then(r=>r.json()).catch(()=>({}))]);
+    const [st,br,sc,ps]=await Promise.all([fetch('/api/state').then(r=>r.json()),fetch('/api/market/breadth').then(r=>r.json()).catch(()=>({})),fetch('/api/market/sectors').then(r=>r.json()).catch(()=>({})),(document.documentElement.classList.contains('is-owner')?fetch('/api/positions').then(r=>r.json()).catch(()=>({})):Promise.resolve({}))]);
     const mo=st.market_overview||{},fn=(mo.foreign&&typeof mo.foreign.net_buy_twd==='number'&&isFinite(mo.foreign.net_buy_twd))?mo.foreign.net_buy_twd:null,sigs=st.active_signals||[],open=ps.open||[];
     const adv=br.advancers,dec=br.decliners;
     const kpi=document.getElementById('rp-kpi');if(kpi)kpi.innerHTML=[
@@ -239,7 +239,8 @@ async function fetchReport(){
     const secs=(sc.sectors||[]).filter(x=>x.n>=8&&x.sector!=='其他'),row=x=>`<div class="kv"><span>${esc(x.sector)}（${x.n}）</span><span style="color:${x.avg_change_pct>=0?'var(--up)':'var(--down)'}">${x.avg_change_pct>=0?'+':''}${x.avg_change_pct}%</span></div>`;
     const rt=document.getElementById('rp-top');if(rt)rt.innerHTML=secs.slice(0,5).map(row).join('')||'<div class="empty">無資料</div>';
     const rb=document.getElementById('rp-bot');if(rb)rb.innerHTML=secs.slice(-5).reverse().map(row).join('')||'<div class="empty">無資料</div>';
-    const rsig=document.getElementById('rp-sig');if(rsig)rsig.innerHTML=(sigs.length?'<div style="margin-bottom:10px"><b>今日訊號</b></div>'+sigs.map(s=>`<div class="kv"><span>${esc(s.code||'')} ${esc(s.name||'')}　${s.direction==='sell'?'做空':'做多'}</span><span>評分 ${esc(s.score)}　進場 ${esc(s.entry_price||s.entry||'')}</span></div>`).join(''):'<div style="color:var(--t3)">今日沒有新訊號</div>')+
+    const rsig=document.getElementById('rp-sig');if(rsig&&!document.documentElement.classList.contains('is-owner'))rsig.innerHTML='';   /* 方案 B：今日訊號與持倉只給站主 */
+    if(rsig&&document.documentElement.classList.contains('is-owner'))rsig.innerHTML=(sigs.length?'<div style="margin-bottom:10px"><b>今日訊號</b></div>'+sigs.map(s=>`<div class="kv"><span>${esc(s.code||'')} ${esc(s.name||'')}　${s.direction==='sell'?'做空':'做多'}</span><span>評分 ${esc(s.score)}　進場 ${esc(s.entry_price||s.entry||'')}</span></div>`).join(''):'<div style="color:var(--t3)">今日沒有新訊號</div>')+
       (open.length?'<div style="margin:16px 0 10px"><b>持倉</b></div>'+open.map(p=>`<div class="kv"><span>${esc(p.code)} ${esc(p.name)}</span><span style="color:${(p.r_now||0)>=0?'var(--up)':'var(--down)'}">${p.r_now==null?'—':(p.r_now>=0?'+':'')+p.r_now.toFixed(2)+'R'}</span></div>`).join(''):'');
     const note=document.getElementById('rp-note');if(note)note.textContent='本報告由系統根據公開資料自動彙整，僅供研究參考，不構成投資建議。官方統計常晚一天公布，日期以卡片標示為準。';
   }catch(e){}

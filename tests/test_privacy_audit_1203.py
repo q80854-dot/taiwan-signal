@@ -104,9 +104,15 @@ def test_member_signal_check_hides_lots(cl, monkeypatch):
     seen = []
     monkeypatch.setattr(health, "check_signal", lambda k, owner=True: seen.append(owner) or {"checks": [{"name": "流動性", "msg": "建議約 2.0 張，占當日成交 0.1%（2000 張）"}]})
     _member(cl)
-    s = cl.get("/api/signal_check/2330").get_data(as_text=True)
-    assert "建議約" not in s                 # 輸出過濾仍是第二道防線
-    assert seen == [False]                   # 12/05 NEW-01：會員版由 health 直接產生不含成交占比的版本
+    r = cl.get("/api/signal_check/2330")
+    s = r.get_data(as_text=True)
+    assert "建議約" not in s
+    # 2026-12-06 隱私方案 B：訊號檢核只給站主，會員 403，且根本不會呼叫 health 產生內容
+    assert r.status_code == 403 and seen == []
+    _owner(cl)
+    import protect
+    protect.clear_cache()
+    assert cl.get("/api/signal_check/2330").status_code == 200 and seen == [True]
 
 
 def test_public_summary_has_no_capital(cl):

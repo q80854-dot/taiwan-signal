@@ -14,7 +14,7 @@ def test_landing_zero_and_risk_semantics():
 
 
 def test_status_wording_consistent():
-    assert "今日正式訊號未完成" in SRC and "你的持倉與通知：沒有待辦" in SRC
+    assert "今日正式訊號未完成" in SRC and "'你的持倉與通知':'你的通知')+'：沒有待辦'" in SRC
     assert "_tfTxt" in SRC and "今日已定案：沒有符合條件的訊號" in SRC       # 訊號頁頁首與總覽同一結論
     assert "無資料≠正常" not in SRC                                        # 晦澀說法改白話
 

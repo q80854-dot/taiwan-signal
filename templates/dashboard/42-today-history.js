@@ -13,7 +13,7 @@ function v4oAttn(){
   if(window._v4oUnread)need.push(['brand',`${window._v4oUnread} 則未讀通知`,'events']);
   const dot=t=>t==='alert'?'var(--c-alert,var(--alert))':t==='warn'?'var(--c-warn,var(--warn))':'var(--c-brand,var(--acc))';
   const nd=need.length?need.slice(0,4).map(([t,x,pg])=>`<div class="o-row2" style="align-items:flex-start;cursor:pointer" onclick="go('${pg}')"><span style="flex:none;width:8px;height:8px;border-radius:50%;margin-top:5px;background:${dot(t)}"></span><span style="flex:1;font-size:13px;line-height:19px">${v4oE(x)}</span></div>`).join('')
-    :(op===undefined?'<div class="o-lbl" style="padding:2px 0">載入中…</div>':'<div class="o-row2" style="align-items:center"><span style="color:var(--c-ok,var(--ok))">✓</span><span style="font-size:13px;color:var(--t2)">你的持倉與通知目前沒有需要處理的事</span></div>');
+    :(op===undefined?'<div class="o-lbl" style="padding:2px 0">載入中…</div>':'<div class="o-row2" style="align-items:center"><span style="color:var(--c-ok,var(--ok))">✓</span><span style="font-size:13px;color:var(--t2)">'+(document.documentElement.classList.contains('is-owner')?'你的持倉與通知':'你的通知')+'目前沒有需要處理的事</span></div>');
   let fr=null;try{fr=_frLast;}catch(e){}
   const it=(fr&&fr.items)||[],late=it.filter(i=>i.status==='late'),okN=it.filter(i=>i.status==='ok').length,unkN=it.filter(i=>i.status==='unknown').length;
   const scanT=window._v4oScanT;
@@ -31,7 +31,7 @@ function v4oAttn(){
   const TF={closed:['muted','今天休市，不發正式訊號'],pending:['muted','今天 08:20 定案正式訊號（尚未到時間）'],
     running:['warn',document.documentElement.classList.contains('is-owner')?'08:20 定案進行中…（08:55 有備援定案）':'今日正式訊號定案中…'],missing:['alert','今天的正式定案沒有完成——今日沒有正式訊號'],none:['muted','今日沒有正式訊號'],unknown:['muted','今日定案狀態暫時讀不到']};
   let tfRow='';
-  if(tf){
+  if(tf&&document.documentElement.classList.contains('is-owner')){   /* 方案 B：今日訊號定案檔數只給站主 */
     let tone,txt,act='';
     if(tf.state==='done'){tone='ok';txt=tf.sent>0?`今日正式訊號已定案：${tf.sent} 檔${tfAt?'（'+tfAt+'）':''}`:`今日已定案：沒有符合條件的訊號${tfAt?'（'+tfAt+'）':''}`;
       if(tf.mode&&String(tf.mode).startsWith('fallback'))txt+='・備援定案';
@@ -42,8 +42,8 @@ function v4oAttn(){
   }
   el.innerHTML=tfRow+`<div style="display:flex;gap:24px;flex-wrap:wrap"><div style="flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:8px"><div class="o-lbl" style="margin-bottom:2px">你的待辦</div>${nd}</div><div style="flex:0 1 300px;min-width:240px"><div class="o-lbl" style="margin-bottom:8px">資料可信狀態</div>${frB}</div></div>`;
   /* ★ 2026-12-02 外行人檢查：副標先講系統是否正常（與第一行同一件事），再講個人待辦，避免「無需處理」與「定案沒完成」互相矛盾 */
-  const _tfBad=tf&&(tf.state==='missing'||tf.state==='unknown');
-  if(mt)mt.textContent=`${_tfBad?'今日正式訊號未完成':(tf&&tf.state==='done'?'今日已定案':'')}${_tfBad||(tf&&tf.state==='done')?' · ':''}${need.length?'你有 '+need.length+' 項需注意':(op===undefined?'載入中':'你的持倉與通知：沒有待辦')}${it.length?` · 資料 ${okN}/${it.length} 已更新`:''}`;
+  const _tfBad=tf&&(tf.state==='missing'||tf.state==='unknown')&&document.documentElement.classList.contains('is-owner');   /* 方案 B：訊號定案狀態只給站主 */
+  if(mt)mt.textContent=`${_tfBad?'今日正式訊號未完成':(tf&&tf.state==='done'?'今日已定案':'')}${_tfBad||(tf&&tf.state==='done')?' · ':''}${need.length?'你有 '+need.length+' 項需注意':(op===undefined?'載入中':(document.documentElement.classList.contains('is-owner')?'你的持倉與通知':'你的通知')+'：沒有待辦')}${it.length?` · 資料 ${okN}/${it.length} 已更新`:''}`;
 }
 // 今日訊號：第一檔有效訊號＋價位尺（停損／進場區／目標 1／目標 2）
 function v4oSignal(d){
@@ -73,8 +73,10 @@ function v4oSignal(d){
 }
 
 // 持倉追蹤：系統追蹤中的訊號部位（/api/positions open）
-async function v4oPositions(){
+async function v4oPositions(n){
   const el=document.getElementById('v4o-pos'),mt=document.getElementById('v4o-pos-mt');if(!el)return;
+  /* 2026-12-06 隱私方案 B：持倉只給站主，會員不呼叫。12/07：登入身分晚到時（is-owner 尚未設好）最多再等 10 秒，避免站主持倉卡空白 */
+  if(!document.documentElement.classList.contains('is-owner')){if(!n){window._v4oOpen=[];try{v4oAttn();}catch(e){}}if((n|0)<40)setTimeout(()=>v4oPositions((n|0)+1),250);return;}   /* 2026-12-06 隱私方案 B：持倉只給站主，會員不呼叫 */
   let op=[];try{const r=await fetch('/api/positions',{cache:'no-store'});if(!r.ok)throw new Error(r.status);const j=await r.json();op=j.open||[];}
   catch(e){el.innerHTML='<div class="o-lbl">持倉載入失敗</div>';if(mt)mt.textContent='—';window._v4oOpen='err';try{v4oAttn();}catch(e2){}return;}
   window._v4oOpen=op;try{v4oAttn();}catch(e){}

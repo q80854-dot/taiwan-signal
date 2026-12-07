@@ -1124,10 +1124,19 @@ def mark_delivered(deliveries):
             return
         ensure_table()
         from state_store import store
+        try:   # 2026-12-07：依站主「只推自選股」偏好略過的訊號沒送給任何人，不算 Telegram 送達
+            import telegram_bot as _tb
+            _skipped = _tb.pref_skipped_among([t for t, ok in deliveries.items() if ok])
+        except Exception:
+            _skipped = None
+        if _skipped is None:
+            # 讀不到略過清單：無法確定哪些是真的送達，這批先不標（delivered 只在確定時寫 1）
+            logger.warning("shadow.mark_delivered: 讀不到偏好略過清單，本批不標送達")
+            return
         now = datetime.now(timezone.utc).isoformat()
         with store._conn() as conn:
             for t, ok in deliveries.items():
-                if not ok:
+                if not ok or t in _skipped:
                     continue
                 conn.execute(
                     "UPDATE shadow_signals SET delivered=1, delivered_at=? WHERE ticker=? AND kind='candidate' AND sent=1 "

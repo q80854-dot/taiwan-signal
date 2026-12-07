@@ -248,11 +248,14 @@ def test_notify_prefs_endpoint_owner_only(cl):
     assert cl.get("/api/admin/notify_prefs").status_code == 403
 
 
-def test_explain_endpoints_require_login_but_member_readable(cl):
-    """AI 解釋／當日摘要：未登入 401；一般會員可讀（與訊號頁同可見範圍，非站主限定）。"""
+def test_explain_endpoints_owner_only(cl):
+    """AI 解釋／當日摘要：未登入 401；2026-12-06 隱私方案 B 起一般會員 403（含今日訊號內容），只有站主可讀。"""
     assert cl.get("/api/summary/today").status_code == 401
     assert cl.get("/api/explain/signal").status_code == 401
     _login(cl, email="tester@example.com")      # 一般會員
+    assert cl.get("/api/summary/today").status_code == 403
+    assert cl.get("/api/explain/signal").status_code == 403
+    _login(cl, sub="boss", email="boss@example.com")   # 站主
     assert cl.get("/api/summary/today").status_code == 200
     # 無訊號時 explain 回 404（not_found），但不得因權限被擋成 401/403
     assert cl.get("/api/explain/signal").status_code in (200, 404)

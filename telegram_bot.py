@@ -66,7 +66,7 @@ SUBSCRIBERS_PATH = "instance/subscribers.json"
 # 現在改成優先走 state_store（Postgres，真正持久化），只有在 state_store
 # 這個模組因為某種原因無法載入時（理論上不會發生，這裡只是防呆）才退回
 # 本機 JSON 檔案，避免整個訂閱功能因為單一依賴失敗而完全掛掉。
-def _load_subscribers() -> Dict:
+def _load_subscribers(raw: bool = False) -> Dict:
     try:
         from state_store import store
         data = store.get_subscribers()
@@ -88,6 +88,12 @@ def _load_subscribers() -> Dict:
     data.setdefault("admin", [])
     if TELEGRAM_CHAT_ID and str(TELEGRAM_CHAT_ID) not in [str(a) for a in data["admin"]]:
         data["admin"].append(str(TELEGRAM_CHAT_ID))
+    # ★ 2026-12-07 隱私方案 B（Codex 第 3 輪）：只給站主模式下，「管理員」一律只算站主本人（TELEGRAM_CHAT_ID）。
+    #   資料庫裡若另有管理員對話，不再收到訊號／持倉推播，也不能用 /fill 等站主指令。
+    #   raw=True 只給訂閱名單的增刪與診斷計數用，看得到原始名單。
+    if not raw and owner_only():
+        data = dict(data)
+        data["admin"] = [str(TELEGRAM_CHAT_ID)] if TELEGRAM_CHAT_ID else []
     return data
 
 def _save_subscribers(data: Dict):
@@ -105,7 +111,7 @@ def add_subscriber(chat_id: str, tier: str = "free"):
             return
         except Exception as e:
             logger.error(f"add_subscriber: state_store 無法使用，退回本機檔案: {e}")
-        subs = _load_subscribers()
+        subs = _load_subscribers(raw=True)
         chat_id = str(chat_id)
         if chat_id not in subs.get(tier, []):
             subs.setdefault(tier, []).append(chat_id)
@@ -119,7 +125,7 @@ def remove_subscriber(chat_id: str):
             return
         except Exception as e:
             logger.error(f"remove_subscriber: state_store 無法使用，退回本機檔案: {e}")
-        subs = _load_subscribers()
+        subs = _load_subscribers(raw=True)
         chat_id = str(chat_id)
         for tier in subs:
             if tier != "admin" and chat_id in subs[tier]:
@@ -137,8 +143,9 @@ def is_paid_subscriber(chat_id: str) -> bool:
 def get_subscriber_counts() -> Dict:
     # ★ 新增：2026-09-03——給 /api/diagnostics 用，讓機主不用連進伺服器看檔案
     # 就能確認訂閱名單狀態（尤其 admin 清單裡有沒有真的包含自己的 chat_id）。
-    subs = _load_subscribers()
+    subs = _load_subscribers(raw=True)
     return {
+        "owner_only": owner_only(),     # 只給站主模式下，實際推播只送站主本人（admin 計數＝資料庫名單＋自動併入的站主）
         "free":  len(subs.get("free", [])),
         "paid":  len(subs.get("paid", [])),
         "admin": len(subs.get("admin", [])),
@@ -762,6 +769,50 @@ def _generate_tomorrow_plan(signals: List[Dict], market_overview: Dict) -> Dict:
 # ══════════════════════════════════════════════
 # 推播個別訊號
 # ══════════════════════════════════════════════
+_PREF_SKIP_PREFIX = "tg_pref_skip:"
+_PREF_SKIP_TTL = 7 * 86400       # 涵蓋週末與連假（週五晚略過→週一 06:00 代寫）；真的送出時即刪除，不靠過期
+
+
+def _note_pref_skip(ticker, skipped=True) -> bool:
+    """2026-12-07（Codex 第 5～7 輪）：依站主「只推自選股」偏好略過、沒送給任何人的訊號記下來，
+    shadow.mark_delivered 不會把它標成 Telegram 已送達（掃描器只看 any_ok，會把略過當成送達）。
+    每檔一個 meta 鍵（tg_pref_skip:<ticker> → 略過時間），寫入／刪除都是單鍵原子操作，
+    多檔、多場次同時處理不會互相覆蓋。之後同一檔真的送出成功時（skipped=False）刪除該鍵。回傳是否成功。"""
+    if not ticker:
+        return True
+    try:
+        import time as _t
+        from state_store import store
+        key = _PREF_SKIP_PREFIX + str(ticker)
+        if skipped:
+            return bool(store.set_meta(key, _t.time()))
+        ok = bool(store.delete_meta(key)) or bool(store.delete_meta(key))      # 失敗重試一次
+        if not ok:
+            logger.warning(f"_note_pref_skip: 清除 {ticker} 略過紀錄失敗（影子送達會少記，不會多記）")
+        return ok
+    except Exception as e:
+        logger.warning(f"_note_pref_skip: {e}")
+        return False
+
+
+def pref_skipped_among(tickers):
+    """在 tickers 中找出最近 7 天依偏好略過的檔。用 read_meta 區分「沒有紀錄」與「資料庫讀取失敗」：
+    任何一檔讀取失敗就回 None，呼叫端應保守處理（不確定就不標送達）。"""
+    try:
+        import time as _t
+        from state_store import store
+        now, out = _t.time(), set()
+        for t in tickers:
+            st, v = store.read_meta(_PREF_SKIP_PREFIX + str(t))
+            if st == "error":
+                return None
+            if st == "ok" and isinstance(v, (int, float)) and now - v < _PREF_SKIP_TTL:
+                out.add(t)
+        return out
+    except Exception:
+        return None
+
+
 def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool = False,
                 recipients: Optional[List[Dict]] = None, guard=None) -> Dict:
     """推播單檔訊號。★ 2026-11-06：回傳送達對帳結果（供 scanner 寫入 shadow.delivered、
@@ -774,6 +825,17 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
     # public_only（2026-12-03 自選股隱私）：站主開「只推自選股」時，不在站主自選股的訊號照送頻道、訂閱者與其他管理員，
     # 只有站主本人那一份略過——除了站主自己，任何收件人收到哪些訊號都不隨站主清單改變。
     sig = {k: v for k, v in sig.items() if k != "_public_only"}
+    _skip = {"any_ok": True, "skipped": "owner_pref", "owner_ok": False, "owner_configured": False,
+             "unknown": 0, "rejected": 0, "accepted": 0, "rejected_non_owner": 0, "owner_pending": False,
+             "owner_unknown": False, "pending": 0, "admin_ok": 0, "admin_total": 0}
+    if public_only and recipients is None and owner_only():
+        # 2026-12-07 隱私方案 B（Codex 第 4 輪）：只給站主＋「只推自選股」時，非自選股訊號依站主偏好不送任何人，
+        #   不算推播失敗（原本零收件人會被當成全部送不出去而誤發失敗告警）。
+        logger.info(f"訊號推播：{sig.get('name','')} 依站主「只推自選股」偏好略過（只給站主模式）")
+        if not _note_pref_skip(sig.get("ticker")):
+            # 記不下來就無法讓影子資料排除送達：保守回報未送出（寧可多一則告警，不把略過記成送達）
+            return dict(_skip, any_ok=False, ledger=bool(occurrence))
+        return dict(_skip, ledger=bool(occurrence))
     paid_msg = format_signal_paid(sig)
     public_msg = format_signal_public(sig)
     if occurrence:
@@ -791,6 +853,8 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
                                  text_for=lambda roles: paid_msg if is_private_roles(roles) else public_msg, guard=guard)
             logger.info(f"訊號推播（帳本）：{sig.get('name','')} {sig.get('direction','')} score={sig.get('score')} "
                         f"accepted={r['accepted']} rejected={r['rejected']} unknown={r['unknown']}")
+            if r["any_ok"]:
+                _note_pref_skip(sig.get("ticker"), skipped=False)     # 真的送出：不再當成略過
             return {"any_ok": r["any_ok"], "owner_ok": r["owner_ok"], "owner_configured": r["owner_configured"],
                     "unknown": r["unknown"], "rejected": r["rejected"], "accepted": r["accepted"],
                     "rejected_non_owner": r.get("rejected_non_owner", 0), "owner_pending": bool(r.get("owner_pending")),
@@ -834,6 +898,8 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
         f"訊號推播：{sig.get('name','')} {sig.get('direction','')} score={sig['score']} "
         f"admin {admin_ok}/{len(admin_ids)} any_ok={any_ok}"   # 2026-12-03 隱私：不記站主本人那一份（會隨自選股變動）
     )
+    if any_ok:
+        _note_pref_skip(sig.get("ticker"), skipped=False)
     return {"any_ok": any_ok, "admin_ok": admin_ok, "admin_total": len(admin_ids),
             "free_ok": bool(free_ok), "paid_ok": bool(paid_ok),
             "owner_ok": owner_ok, "owner_configured": owner_configured}

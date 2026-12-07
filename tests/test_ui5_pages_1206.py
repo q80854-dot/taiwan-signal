@@ -280,7 +280,7 @@ def test_portfolio_result_has_undefined_metrics_field():
 def test_frontend_wiring_strings():
     assert "if(!(j&&j.load_failed)){_x6.c[u]=j;_x6.t[u]=n;}return j;" in HTML      # 原有：失敗回應不寫快取
     assert "function x6FailNote(list)" in HTML
-    for k in ("x6FailNote(E6_SRC)", "x6FailNote(M6_SRC)", "x6FailNote(K6_SRC)", "x6FailNote(R7_SRC)",
+    for k in ("x6FailNote(E6_SRC)", "x6FailNote(M6_SRC)", "x6FailNote(K6_SRC)", "x6FailNote(document.documentElement.classList.contains('is-owner')?R7_SRC:R7_SRC.filter(x=>x[1]!=='/api/positions'))",
               "x6FailNote([['月營收與估值','/api/fundamentals_radar?kind=all']])"):
         assert k in HTML, k
     assert "['db','自營商買超']" in HTML and "['as','三大法人賣超']" in HTML
