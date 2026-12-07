@@ -229,7 +229,7 @@ def test_owner_only_watchlist_pref_skip_is_not_failure(monkeypatch):
     assert r["any_ok"] is True and r["skipped"] == "owner_pref" and r["owner_configured"] is False
     assert sent == []
     # 掃描器只看 any_ok 會把它當送達：影子紀錄標送達時要排除（Codex 第 5 輪）
-    assert "2330.TW" in tb.pref_skipped_recent()
+    assert "2330.TW" in tb.pref_skipped_among(["2330.TW"])
     import shadow
     from state_store import store
     shadow.ensure_table()
@@ -246,9 +246,10 @@ def test_owner_only_watchlist_pref_skip_is_not_failure(monkeypatch):
     assert got == {"2330.TW": 0, "2317.TW": 1}       # 略過的不標送達；真的送出的照常標
     # 之後同一檔真的送出成功 → 移出略過清單（不會被誤排除）
     tb._note_pref_skip("2330.TW", skipped=False)
-    assert "2330.TW" not in tb.pref_skipped_recent()
+    assert "2330.TW" not in tb.pref_skipped_among(["2330.TW"])
     # 讀不到略過清單時保守處理：整批不標送達
-    monkeypatch.setattr(tb, "pref_skipped_recent", lambda: None)
+    # 真實讀取失敗路徑：read_meta 回 error（不是 get_meta 的預設值）
+    monkeypatch.setattr(store, "read_meta", lambda k: ("error", None))
     with store._conn() as conn:
         conn.execute("INSERT INTO shadow_signals (ticker, kind, sent, delivered, bar_date) VALUES (?,?,?,?,?)",
                      ("2317.TW", "candidate", 1, 0, "2026-12-07"))
@@ -257,4 +258,13 @@ def test_owner_only_watchlist_pref_skip_is_not_failure(monkeypatch):
         d = dict(conn.execute("SELECT delivered FROM shadow_signals WHERE ticker='2317.TW' AND kind='candidate'").fetchone())
         conn.execute("DELETE FROM shadow_signals WHERE ticker='2317.TW' AND kind='candidate'")
     assert d["delivered"] == 0
-    store.set_meta(tb._PREF_SKIP_KEY, {})
+    monkeypatch.undo()
+    # 週五晚略過、週一 06:00 代寫（約 56～62 小時後）仍排除
+    import time as _t
+    store.set_meta(tb._PREF_SKIP_PREFIX + "2454.TW", _t.time() - 62 * 3600)
+    assert tb.pref_skipped_among(["2454.TW", "2317.TW"]) == {"2454.TW"}
+    # 各檔獨立鍵：清除一檔不影響另一檔
+    tb._note_pref_skip("2603.TW")
+    tb._note_pref_skip("2454.TW", skipped=False)
+    assert tb.pref_skipped_among(["2454.TW", "2603.TW"]) == {"2603.TW"}
+    store.delete_meta(tb._PREF_SKIP_PREFIX + "2603.TW")

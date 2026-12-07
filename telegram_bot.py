@@ -769,42 +769,46 @@ def _generate_tomorrow_plan(signals: List[Dict], market_overview: Dict) -> Dict:
 # ══════════════════════════════════════════════
 # 推播個別訊號
 # ══════════════════════════════════════════════
-_PREF_SKIP_KEY = "tg_pref_skip"
-_PREF_SKIP_TTL = 48 * 3600       # 跨過午夜（22:00 補標、隔天 06:00 代寫）仍有效
+_PREF_SKIP_PREFIX = "tg_pref_skip:"
+_PREF_SKIP_TTL = 7 * 86400       # 涵蓋週末與連假（週五晚略過→週一 06:00 代寫）；真的送出時即刪除，不靠過期
 
 
 def _note_pref_skip(ticker, skipped=True) -> bool:
-    """2026-12-07（Codex 第 5／6 輪）：依站主「只推自選股」偏好略過、沒送給任何人的訊號記下來（ticker→時間），
+    """2026-12-07（Codex 第 5～7 輪）：依站主「只推自選股」偏好略過、沒送給任何人的訊號記下來，
     shadow.mark_delivered 不會把它標成 Telegram 已送達（掃描器只看 any_ok，會把略過當成送達）。
-    之後同一檔真的送出成功時（skipped=False）移出清單。回傳是否寫入成功。"""
+    每檔一個 meta 鍵（tg_pref_skip:<ticker> → 略過時間），寫入／刪除都是單鍵原子操作，
+    多檔、多場次同時處理不會互相覆蓋。之後同一檔真的送出成功時（skipped=False）刪除該鍵。回傳是否成功。"""
     if not ticker:
         return True
     try:
         import time as _t
         from state_store import store
-        cur = dict(store.get_meta(_PREF_SKIP_KEY, {}) or {})
-        now = _t.time()
-        cur = {k: v for k, v in cur.items() if isinstance(v, (int, float)) and now - v < _PREF_SKIP_TTL}
+        key = _PREF_SKIP_PREFIX + str(ticker)
         if skipped:
-            cur[ticker] = now
-        elif ticker in cur:
-            cur.pop(ticker)
-        else:
-            return True
-        return bool(store.set_meta(_PREF_SKIP_KEY, cur))
+            return bool(store.set_meta(key, _t.time()))
+        ok = bool(store.delete_meta(key)) or bool(store.delete_meta(key))      # 失敗重試一次
+        if not ok:
+            logger.warning(f"_note_pref_skip: 清除 {ticker} 略過紀錄失敗（影子送達會少記，不會多記）")
+        return ok
     except Exception as e:
         logger.warning(f"_note_pref_skip: {e}")
         return False
 
 
-def pref_skipped_recent():
-    """最近 48 小時依偏好略過的 ticker 集合；讀取失敗回 None（呼叫端應保守處理：不確定就不標送達）。"""
+def pref_skipped_among(tickers):
+    """在 tickers 中找出最近 7 天依偏好略過的檔。用 read_meta 區分「沒有紀錄」與「資料庫讀取失敗」：
+    任何一檔讀取失敗就回 None，呼叫端應保守處理（不確定就不標送達）。"""
     try:
         import time as _t
         from state_store import store
-        cur = store.get_meta(_PREF_SKIP_KEY, {}) or {}
-        now = _t.time()
-        return {k for k, v in dict(cur).items() if isinstance(v, (int, float)) and now - v < _PREF_SKIP_TTL}
+        now, out = _t.time(), set()
+        for t in tickers:
+            st, v = store.read_meta(_PREF_SKIP_PREFIX + str(t))
+            if st == "error":
+                return None
+            if st == "ok" and isinstance(v, (int, float)) and now - v < _PREF_SKIP_TTL:
+                out.add(t)
+        return out
     except Exception:
         return None
 

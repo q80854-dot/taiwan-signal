@@ -1126,7 +1126,7 @@ def mark_delivered(deliveries):
         from state_store import store
         try:   # 2026-12-07：依站主「只推自選股」偏好略過的訊號沒送給任何人，不算 Telegram 送達
             import telegram_bot as _tb
-            _skipped = _tb.pref_skipped_recent()
+            _skipped = _tb.pref_skipped_among([t for t, ok in deliveries.items() if ok])
         except Exception:
             _skipped = None
         if _skipped is None:
