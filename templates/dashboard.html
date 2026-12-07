@@ -7341,7 +7341,7 @@ function v5Draw(){
 function v5TabOv(){
   const d=_v5.d,fm=_v5.fm,sc=v5Score(),sg=d.active_signal,info=d.info||{};
   const bar=(n,v)=>`<div class="r-sc"><span>${n}</span><div class="o-bar" style="background:#2a2a2e"><i style="flex:${v??0};background:#fff"></i><i style="flex:${100-(v??0)}"></i></div><span class="o-mono" style="text-align:right">${v??'—'}</span></div>`;
-  const plan=sg?`以訊號停損 <b style="color:#fff">${v5F(sg.stop_loss)}</b> 計算，${sg.suggested_shares!=null?`建議 <b style="color:#fff">${(+sg.suggested_shares).toLocaleString()} 股</b>（風險 ${v5FP(sg.risk_pct,2)}）`:`單筆風險 ${v5FP(sg.risk_pct,2)}（股數依你的資金試算，見訊號頁部位計算）`}。`:`目前無有效訊號；價位僅供觀察，不產生部位建議。`;
+  const plan=sg?`以訊號停損 <b style="color:#fff">${v5F(sg.stop_loss)}</b> 計算，${sg.suggested_shares!=null?`建議 <b style="color:#fff">${(+sg.suggested_shares).toLocaleString()} 股</b>（風險 ${v5FP(sg.risk_pct,2)}）`:`單筆風險 ${v5FP(sg.risk_pct,2)}（股數依你的資金試算，見訊號頁部位計算）`}。`:!document.documentElement.classList.contains('is-owner')?'本站訊號紀錄不對會員公開；價位僅供觀察，不構成建議。':`目前無有效訊號；價位僅供觀察，不產生部位建議。`;
   const score=`<section class="o-card o-dark o-c4"><div class="o-ch"><div><h2>系統評分</h2><span class="o-mt">技術 40% · 籌碼 30% · 基本面 30%${[sc.tech,sc.chip,sc.fund].some(v=>v==null)?'（缺資料的項目不計入，其餘依比例加權）':''}</span></div></div><div class="o-cb" style="display:flex;flex-direction:column;gap:16px">
     <div style="display:flex;align-items:flex-end;gap:14px"><span style="font:500 64px/60px var(--sans);letter-spacing:-.04em">${sc.tot??'—'}</span><span style="padding-bottom:6px"><span style="display:block;font:600 15px/20px var(--sans)">${sc.lab}</span><span style="display:block;font-size:12px;color:#a1a1a8">本頁規則計算 · 非掃描訊號分數</span></span></div>
     <div style="display:flex;flex-direction:column;gap:10px">${bar('技術面',sc.tech)}${bar('籌碼面',sc.chip)}${bar('基本面',sc.fund)}</div>${sc.chip==null?'<div style="font-size:12px;color:#a1a1a8">籌碼面需要本頁連續 20 個交易日的三大法人明細，目前明細不足 20 日或中間有缺，總分只用技術面與基本面計算。</div>':''}
@@ -7356,7 +7356,7 @@ function v5TabOv(){
   const bull=[...it.filter(x=>x.tone==='up').map(x=>x.reading),...ins.filter(x=>x.level==='good'&&!_zero(x.text)).map(x=>x.text),..._ft.filter(_pos).slice(0,2)].slice(0,4);
   const risk=[...it.filter(x=>x.tone==='down').map(x=>x.reading),...ins.filter(x=>(x.level==='warn'||x.level==='bad')&&!_zero(x.text)).map(x=>x.text),..._ft.filter(_neg).slice(0,2)].slice(0,4);
   const sr=(d.indicators||{}).support_resistance||{};
-  const act=sg?`已有${sg.direction==='buy'?'多':'空'}方訊號（評分 ${v5E(sg.score)}）：進場 ${v5F(sg.entry_zone_low)}–${v5F(sg.entry_zone_high)}、停損 ${v5F(sg.stop_loss)}、目標 ${v5F(sg.tp1)}。`:`尚未觸發訊號。${sr.nearest_resistance?`最近壓力 <b>${v5F(sr.nearest_resistance)}</b>、支撐 <b>${v5F(sr.nearest_support)}</b>，`:''}收盤後掃描符合條件時會產生訊號。`;
+  const act=sg?`已有${sg.direction==='buy'?'多':'空'}方訊號（評分 ${v5E(sg.score)}）：進場 ${v5F(sg.entry_zone_low)}–${v5F(sg.entry_zone_high)}、停損 ${v5F(sg.stop_loss)}、目標 ${v5F(sg.tp1)}。`:!document.documentElement.classList.contains('is-owner')?`${sr.nearest_resistance?`最近壓力 <b>${v5F(sr.nearest_resistance)}</b>、支撐 <b>${v5F(sr.nearest_support)}</b>。`:''}本站訊號紀錄不對會員公開。`:`尚未觸發訊號。${sr.nearest_resistance?`最近壓力 <b>${v5F(sr.nearest_resistance)}</b>、支撐 <b>${v5F(sr.nearest_support)}</b>，`:''}收盤後掃描符合條件時會產生訊號。`;
   const ul=(a,ic,c)=>a.length?a.map(s=>`<div style="display:flex;gap:8px;font-size:13px;line-height:20px"><span style="flex:none;color:${c}">${ic}</span><span>${v5E(s)}</span></div>`).join(''):'<div class="o-lbl">—</div>';
   // ★ 2026-11-12 逐棒資料契約階段 2（LIVE10 缺口補齊）：「盤中（暫定）／收盤」優先吃後端逐棒
   // is_final 真實欄位（末棒日期與報價日同日才可比）；舊棒無紀錄（NULL）或日期不同才退回原本
@@ -7908,6 +7908,7 @@ function v4InstSummary(d){
   if(d.info&&d.info.is_disposal_or_attention)warn.push('目前列為處置或注意股票');
   const li=(arr,ic,c)=>arr.length?arr.map(t=>`<li><span style="color:${c}">${ic}</span>${t}</li>`).join(''):'<li class="mut">目前沒有</li>';
   const act=sig?`今日有<b>${sig.direction==='buy'?'多方':'空方'}訊號</b>（評分 ${safe(sig.score,0)}）：停損 ${safeN(sig.stop_loss,2)}、目標 1 ${safeN(sig.tp1,2)}、建議 ${safe(sig.suggested_lots,'—')} 張。`
+    :!document.documentElement.classList.contains('is-owner')?`${ind.support_resistance&&ind.support_resistance.valid&&ind.support_resistance.nearest_resistance?`最近壓力 ${safe(ind.support_resistance.nearest_resistance)}、支撐 ${safe(ind.support_resistance.nearest_support,'—')}。`:''}本站訊號紀錄不對會員公開。`
     :`目前沒有有效訊號。${ind.support_resistance&&ind.support_resistance.valid&&ind.support_resistance.nearest_resistance?`最近壓力 ${safe(ind.support_resistance.nearest_resistance)}、支撐 ${safe(ind.support_resistance.nearest_support,'—')}。`:''}`;
   return `<section class="panel v4i-sum" aria-label="研究摘要"><div class="panel-head"><span class="panel-title">研究摘要</span><span class="mut">依本頁技術、估值、營收與風險資料整理</span></div>
     <div class="panel-body"><div class="v4i-sum-g"><div><div class="v4i-lbl">值得注意的優勢</div><ul>${li(good,'▲','var(--up)')}</ul></div>
