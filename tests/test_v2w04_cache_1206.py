@@ -254,7 +254,9 @@ def _clear():
 
 
 # 同時有內層或外層快取、且在測試環境不需外部資料就能回 200 的端點
-_ENDPOINTS = ["/api/state", "/api/signals", "/api/performance", "/api/positions"]
+_ENDPOINTS = ["/api/state", "/api/performance"]
+# 2026-12-06 隱私方案 B：今日訊號、持倉只給站主；站主先暖快取後，會員仍必須 403 且拿不到任何快取內容
+_OWNER_ONLY = ["/api/signals", "/api/positions"]
 
 
 @pytest.mark.parametrize("path", _ENDPOINTS)
@@ -281,6 +283,24 @@ def test_role_interleaving_does_not_leak(cl, path):
         roles = {r for r, p in map(_role_path, protect._cache) if p == path}
         assert roles <= {"o", "m"} and len(roles) == 2, "外層快取應依角色分開存"
 
+
+
+@pytest.mark.parametrize("path", _OWNER_ONLY)
+def test_owner_only_cache_never_served_to_member(cl, path):
+    _clear()
+    _owner(cl); own = cl.get(path); assert own.status_code == 200
+    assert cl.get(path).status_code == 200                       # 站主第二次（可能命中快取）
+    tag = uuid.uuid4().hex[:6]
+    for who in ("a", "b"):
+        _member(cl, tag + who)
+        r = cl.get(path)
+        assert r.status_code == 403, f"{path}：會員應 403（{r.status_code}）"
+        assert r.headers.get("X-Cache") != "HIT", "會員不得拿到快取內容"
+        assert own.get_data() != r.get_data()
+    _anon(cl); assert cl.get(path).status_code == 401
+    if protect._ttl(path):
+        roles = {r for r, p in map(_role_path, protect._cache) if p == path}
+        assert roles <= {"o"}, "會員不應產生這個端點的快取"
 
 def test_personal_endpoints_never_shared_cached():
     """依登入者個人資料產生的端點，兩層都不得共用快取（快取鍵只分角色，不分帳戶）。"""
