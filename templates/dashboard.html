@@ -3643,7 +3643,7 @@ html[data-theme] .top-r>*{flex-shrink:0}
       <div style="font-size:10.5px;color:var(--t3);margin-top:8px">目前不支援 RSI／MACD／均線等技術指標篩選——對全市場即時算技術指標成本太高，現有掃描架構只對候選訊號算，這裡先不做。</div>
     </div></div>
     <div class="panel card"><div style="overflow-x:auto"><table class="tbl">
-      <thead><tr><th>代號</th><th>名稱</th><th>產業</th><th>股價</th><th>漲跌幅</th><th>成交量(張)</th><th>訊號</th><th>備註</th></tr></thead>
+      <thead><tr><th>代號</th><th>名稱</th><th>產業</th><th>股價</th><th>漲跌幅</th><th>成交量(張)</th><th class="own-only">訊號</th><th>備註</th></tr></thead>
       <tbody id="screener-tbody"><tr><td colspan="8" style="text-align:center;padding:20px;color:var(--t3)">按「篩選」開始查詢</td></tr></tbody>
     </table></div></div>
     </div>
@@ -5557,8 +5557,10 @@ function renderInstrument(d){
   }
 
   html+=instExtraHtml(d);
-  html+=`<div class="sec-label"><div class="bar"></div><div class="tx">今日新訊號</div></div>`;
-  if(sig){
+  /* 2026-12-07 隱私方案 B（Claude 審查 M3）：會員拿不到訊號欄位，不顯示這一段，以免誤述「無訊號」 */
+  if(document.documentElement.classList.contains('is-owner'))html+=`<div class="sec-label"><div class="bar"></div><div class="tx">今日新訊號</div></div>`;
+  if(!document.documentElement.classList.contains('is-owner')){}
+  else if(sig){
     html+=`<div class="sig-card ${sig.direction==='buy'?'':'sell'}">
       <div class="sig-head">
         <div><span class="sig-name">${safe(sig.name)}</span><span class="sig-badge ${sig.direction}">${sig.direction==='buy'?'做多':'做空'}</span>${wlStar(sig.ticker)}</div>
@@ -6081,7 +6083,7 @@ function f7Draw(){
   const nP=dots.filter(d=>d.r.pe>45).length,nH=dots.filter(d=>d.r.yoy>150).length,nL=dots.filter(d=>d.r.yoy<-50).length,edg=[nP?`本益比 >45 倍 ${nP} 檔畫在上緣`:'',nH?`年增 >150% ${nH} 檔畫在右緣`:'',nL?`年增 <−50% ${nL} 檔畫在左緣`:''].filter(Boolean).join('、');
   const map=v5Card('o-c8','成長 × 估值地圖','橫軸單月營收年增 · 縱軸本益比 · 圓大小＝月營收 · 紫色為符合條件'+(edg?' · 超出範圍：'+edg:''),svg);
   const side=`<section class="o-card o-c4" id="f7-side"><div class="o-cb">${v5Empty('載入中…','')}</div></section>`;
-  const tbl=v5Card('o-c12','篩選結果',(f7NA(_x7.fp,A)?'依綜合分數排序 · —':`依綜合分數排序 · 顯示前 ${Math.min(40,L.length)} / ${L.length} 檔`),L.length?`<div style="overflow-x:auto"><table class="r-t f7-t"><thead><tr><th>股票</th><th>月營收（億）</th><th>單月年增</th><th>月增</th><th>累計年增</th><th>本益比</th><th>淨值比</th><th>殖利率</th><th>分數</th><th></th></tr></thead><tbody>${L.slice(0,40).map((r,i)=>`<tr class="${r.code===_x7.sel?'sel':''}" onclick="f7Pick('${v5E(r.code)}')" style="cursor:pointer"><td><span style="display:inline-flex;align-items:center;gap:8px">${v4oAv(r.name,i)}<span style="font-weight:500;color:var(--ink)">${v5E(r.name)}<small style="display:block;font:400 11px var(--mono);color:var(--t3)">${v5E(r.code)} · ${v5E(secS(r.sector||''))}</small></span></span></td><td>${v5F(r.revenue_yi,1)}</td><td class="${v5C(r.yoy)}">${x6Pct(r.yoy)}</td><td class="${v5C(r.mom)}">${x6Pct(r.mom)}</td><td class="${v5C(r.cum_yoy)}">${x6Pct(r.cum_yoy)}</td><td>${r.pe?v5F(r.pe,1):'—'}</td><td>${r.pb?v5F(r.pb,2):'—'}</td><td>${r.yield==null?'—':r.yield_anomaly?`<span class="o-tag warn" title="殖利率 >15%，多為除權息基準/面額/拆分/幣別/單位等資料問題，待核對；不列為高殖利率">${v5FP(r.yield,1)} ⚠待核對</span>`:v5Yld(r.yield)}</td><td><span style="display:inline-flex;align-items:center;gap:8px"><span class="o-bar" style="width:56px;height:6px;background:var(--s3)"><i style="flex:${r.score||0};background:var(--ink)"></i><i style="flex:${100-(r.score||0)}"></i></span><b style="font-weight:500">${r.score??'—'}</b></span></td><td>${r.has_signal?'<span class="o-tag solid-up">訊號</span>':''}</td></tr>`).join('')}</tbody></table></div>`:(_x7.fErr&&!A.length?v5Empty('基本面資料讀取失敗','稍後重新整理再試一次；這不代表沒有符合條件的股票。'):f7NA(_x7.fp,A)?v5Empty('估值資料暫時讀不到','本益比、殖利率這次讀不到，這個條件無法判斷；不代表沒有符合條件的股票。'):v5Empty('沒有符合條件的股票','')));
+  const tbl=v5Card('o-c12','篩選結果',(f7NA(_x7.fp,A)?'依綜合分數排序 · —':`依綜合分數排序 · 顯示前 ${Math.min(40,L.length)} / ${L.length} 檔`),L.length?`<div style="overflow-x:auto"><table class="r-t f7-t"><thead><tr><th>股票</th><th>月營收（億）</th><th>單月年增</th><th>月增</th><th>累計年增</th><th>本益比</th><th>淨值比</th><th>殖利率</th><th>分數</th><th class="own-only"></th></tr></thead><tbody>${L.slice(0,40).map((r,i)=>`<tr class="${r.code===_x7.sel?'sel':''}" onclick="f7Pick('${v5E(r.code)}')" style="cursor:pointer"><td><span style="display:inline-flex;align-items:center;gap:8px">${v4oAv(r.name,i)}<span style="font-weight:500;color:var(--ink)">${v5E(r.name)}<small style="display:block;font:400 11px var(--mono);color:var(--t3)">${v5E(r.code)} · ${v5E(secS(r.sector||''))}</small></span></span></td><td>${v5F(r.revenue_yi,1)}</td><td class="${v5C(r.yoy)}">${x6Pct(r.yoy)}</td><td class="${v5C(r.mom)}">${x6Pct(r.mom)}</td><td class="${v5C(r.cum_yoy)}">${x6Pct(r.cum_yoy)}</td><td>${r.pe?v5F(r.pe,1):'—'}</td><td>${r.pb?v5F(r.pb,2):'—'}</td><td>${r.yield==null?'—':r.yield_anomaly?`<span class="o-tag warn" title="殖利率 >15%，多為除權息基準/面額/拆分/幣別/單位等資料問題，待核對；不列為高殖利率">${v5FP(r.yield,1)} ⚠待核對</span>`:v5Yld(r.yield)}</td><td><span style="display:inline-flex;align-items:center;gap:8px"><span class="o-bar" style="width:56px;height:6px;background:var(--s3)"><i style="flex:${r.score||0};background:var(--ink)"></i><i style="flex:${100-(r.score||0)}"></i></span><b style="font-weight:500">${r.score??'—'}</b></span></td><td class="own-only">${r.has_signal?'<span class="o-tag solid-up">訊號</span>':''}</td></tr>`).join('')}</tbody></table></div>`:(_x7.fErr&&!A.length?v5Empty('基本面資料讀取失敗','稍後重新整理再試一次；這不代表沒有符合條件的股票。'):f7NA(_x7.fp,A)?v5Empty('估值資料暫時讀不到','本益比、殖利率這次讀不到，這個條件無法判斷；不代表沒有符合條件的股票。'):v5Empty('沒有符合條件的股票','')));
   el.innerHTML=x6FailNote([['月營收與估值','/api/fundamentals_radar?kind=all']])+map+side+tbl;f7Side();
 }
 function f7Side(){
@@ -7420,7 +7422,8 @@ function v5TabOv(){
   const tl=v5Card('o-c12','事件時間軸','過去 30 天與未來 60 天',ew.length?`<div class="r-tlx" style="grid-template-columns:repeat(${Math.max(ew.length,4)},minmax(0,1fr))">${ew.map(e=>`<div class="r-tev ${e[0]<today?'past':e[0]===today?'now':'fut'}"><i></i><span class="o-mono" style="font-size:11px;color:var(--t3)">${e[0].slice(5).replace('-','/')}</span><b>${e[1]}</b><span style="color:var(--t3)">${e[2]}</span></div>`).join('')}</div>`:'<div class="o-lbl">此期間沒有事件</div>',`<span class="o-lk" onclick="go('calendar')">財經日曆 →</span>`);
   // 歷史訊號
   const hist=d.signal_history||[];
-  const hC=v5Card('o-c7','本檔歷史訊號',`近 180 天 ${hist.length} 筆`,hist.length?`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>訊號日</th><th>方向</th><th>評分</th><th>當時價格</th><th>結果</th></tr></thead><tbody>${hist.map(h=>`<tr><td class="o-mono">${v5E(x8Date(h.generated_at))}</td><td><span class="o-tag solid-${h.direction==='buy'?'up':'dn'}">${h.direction==='buy'?'多':'空'}</span></td><td>${v5E(h.score)}</td><td>${v5F(h.current_price)}</td><td style="color:var(--t3)">${v5E(h.result==='pending'?'追蹤中':x8ResL(h.result,h.pnl_pct))}</td></tr>`).join('')}</tbody></table></div>`:v5Empty('近 180 天沒有訊號','這檔股票近期未觸發系統的波段訊號。'),`<span class="o-lk own-only" onclick="go('backtest')">回測細節 →</span>`);
+  /* 2026-12-07 隱私方案 B（Claude 審查 M3）：會員拿不到訊號紀錄，不能說成「0 筆、未觸發」 */
+  const hC=!document.documentElement.classList.contains('is-owner')?v5Card('o-c7','本檔歷史訊號','','<div class="o-lbl" style="line-height:1.7">本站的訊號紀錄不對會員公開；會員可在「績效分析」查看已結案交易的彙總。</div>'):v5Card('o-c7','本檔歷史訊號',`近 180 天 ${hist.length} 筆`,hist.length?`<div style="overflow-x:auto"><table class="r-t"><thead><tr><th>訊號日</th><th>方向</th><th>評分</th><th>當時價格</th><th>結果</th></tr></thead><tbody>${hist.map(h=>`<tr><td class="o-mono">${v5E(x8Date(h.generated_at))}</td><td><span class="o-tag solid-${h.direction==='buy'?'up':'dn'}">${h.direction==='buy'?'多':'空'}</span></td><td>${v5E(h.score)}</td><td>${v5F(h.current_price)}</td><td style="color:var(--t3)">${v5E(h.result==='pending'?'追蹤中':x8ResL(h.result,h.pnl_pct))}</td></tr>`).join('')}</tbody></table></div>`:v5Empty('近 180 天沒有訊號','這檔股票近期未觸發系統的波段訊號。'),`<span class="o-lk own-only" onclick="go('backtest')">回測細節 →</span>`);
   // 新聞與公告
   const _an=d.announcements||null,nk=_v5.news||'all',ann=(_an?_an.items:(d.material_news||[])).map(n=>({k:n.category||'公告',kc:(!_an||n.level==='high')?'warn':'',t:n.subject,s:(n.date||'')+(n.time?' '+String(n.time).slice(0,5):'')})),nw=((fm&&fm.news&&fm.news.items)||[]).map(n=>({k:'新聞',kc:'',t:n.title,s:(n.date||'')+' · '+(n.source||''),u:n.link}));
   const nl=(nk==='ann'?ann:nk==='news'?nw:[...ann,...nw]).slice(0,6);
@@ -8116,7 +8119,7 @@ async function runScreener(){
         <td>${safeN(s.close,2)}</td>
         <td style="color:${clr(s.change_pct)}">${s.change_pct!==undefined&&s.change_pct!==null?(s.change_pct>0?'+':'')+s.change_pct+'%':'—'}</td>
         <td>${safe(s.volume_lots)}</td>
-        <td>${s.has_signal?'<span class="tag green">有訊號</span>':''}</td>
+        <td class="own-only">${s.has_signal?'<span class="tag green">有訊號</span>':''}</td>
         <td style="font-size:10.5px">${notes.join('　')||'—'}</td>
       </tr>`;}).join('');
   }catch(e){tbody.innerHTML='<tr><td colspan="8" style="text-align:center;padding:20px;color:var(--t3)">查詢失敗</td></tr>';}
@@ -11478,7 +11481,7 @@ function v4oAttn(){
   if(window._v4oUnread)need.push(['brand',`${window._v4oUnread} 則未讀通知`,'events']);
   const dot=t=>t==='alert'?'var(--c-alert,var(--alert))':t==='warn'?'var(--c-warn,var(--warn))':'var(--c-brand,var(--acc))';
   const nd=need.length?need.slice(0,4).map(([t,x,pg])=>`<div class="o-row2" style="align-items:flex-start;cursor:pointer" onclick="go('${pg}')"><span style="flex:none;width:8px;height:8px;border-radius:50%;margin-top:5px;background:${dot(t)}"></span><span style="flex:1;font-size:13px;line-height:19px">${v4oE(x)}</span></div>`).join('')
-    :(op===undefined?'<div class="o-lbl" style="padding:2px 0">載入中…</div>':'<div class="o-row2" style="align-items:center"><span style="color:var(--c-ok,var(--ok))">✓</span><span style="font-size:13px;color:var(--t2)">你的持倉與通知目前沒有需要處理的事</span></div>');
+    :(op===undefined?'<div class="o-lbl" style="padding:2px 0">載入中…</div>':'<div class="o-row2" style="align-items:center"><span style="color:var(--c-ok,var(--ok))">✓</span><span style="font-size:13px;color:var(--t2)">'+(document.documentElement.classList.contains('is-owner')?'你的持倉與通知':'你的通知')+'目前沒有需要處理的事</span></div>');
   let fr=null;try{fr=_frLast;}catch(e){}
   const it=(fr&&fr.items)||[],late=it.filter(i=>i.status==='late'),okN=it.filter(i=>i.status==='ok').length,unkN=it.filter(i=>i.status==='unknown').length;
   const scanT=window._v4oScanT;
@@ -11508,7 +11511,7 @@ function v4oAttn(){
   el.innerHTML=tfRow+`<div style="display:flex;gap:24px;flex-wrap:wrap"><div style="flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:8px"><div class="o-lbl" style="margin-bottom:2px">你的待辦</div>${nd}</div><div style="flex:0 1 300px;min-width:240px"><div class="o-lbl" style="margin-bottom:8px">資料可信狀態</div>${frB}</div></div>`;
   /* ★ 2026-12-02 外行人檢查：副標先講系統是否正常（與第一行同一件事），再講個人待辦，避免「無需處理」與「定案沒完成」互相矛盾 */
   const _tfBad=tf&&(tf.state==='missing'||tf.state==='unknown')&&document.documentElement.classList.contains('is-owner');   /* 方案 B：訊號定案狀態只給站主 */
-  if(mt)mt.textContent=`${_tfBad?'今日正式訊號未完成':(tf&&tf.state==='done'?'今日已定案':'')}${_tfBad||(tf&&tf.state==='done')?' · ':''}${need.length?'你有 '+need.length+' 項需注意':(op===undefined?'載入中':'你的持倉與通知：沒有待辦')}${it.length?` · 資料 ${okN}/${it.length} 已更新`:''}`;
+  if(mt)mt.textContent=`${_tfBad?'今日正式訊號未完成':(tf&&tf.state==='done'?'今日已定案':'')}${_tfBad||(tf&&tf.state==='done')?' · ':''}${need.length?'你有 '+need.length+' 項需注意':(op===undefined?'載入中':(document.documentElement.classList.contains('is-owner')?'你的持倉與通知':'你的通知')+'：沒有待辦')}${it.length?` · 資料 ${okN}/${it.length} 已更新`:''}`;
 }
 // 今日訊號：第一檔有效訊號＋價位尺（停損／進場區／目標 1／目標 2）
 function v4oSignal(d){

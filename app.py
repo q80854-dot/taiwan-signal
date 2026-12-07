@@ -3567,8 +3567,16 @@ def api_calendar():
             wt = _fw.result() or {}
         mine = set()
         try:
-            for p in store.get_open_signals():
-                mine.add(str(p.get("ticker", "")).split(".")[0])
+            # ★ 2026-12-07 隱私方案 B（Claude 審查 HIGH）：「與持倉重疊」等於透露本站持倉是哪幾檔 → 只有站主標記；
+            #   會員一律 mine=false（外層快取依角色分開存）。角色判斷失敗時當成會員（fail-closed）。
+            try:
+                import members as _mb
+                _own = bool(_mb.viewer_is_owner())
+            except Exception:
+                _own = False
+            if _own:
+                for p in store.get_open_signals():
+                    mine.add(str(p.get("ticker", "")).split(".")[0])
         except Exception:
             pass
         for x in ex.get("items", []):

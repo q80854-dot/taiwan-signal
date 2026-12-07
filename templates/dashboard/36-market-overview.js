@@ -202,7 +202,7 @@ async function runScreener(){
         <td>${safeN(s.close,2)}</td>
         <td style="color:${clr(s.change_pct)}">${s.change_pct!==undefined&&s.change_pct!==null?(s.change_pct>0?'+':'')+s.change_pct+'%':'—'}</td>
         <td>${safe(s.volume_lots)}</td>
-        <td>${s.has_signal?'<span class="tag green">有訊號</span>':''}</td>
+        <td class="own-only">${s.has_signal?'<span class="tag green">有訊號</span>':''}</td>
         <td style="font-size:10.5px">${notes.join('　')||'—'}</td>
       </tr>`;}).join('');
   }catch(e){tbody.innerHTML='<tr><td colspan="8" style="text-align:center;padding:20px;color:var(--t3)">查詢失敗</td></tr>';}

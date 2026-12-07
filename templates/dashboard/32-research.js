@@ -994,8 +994,10 @@ function renderInstrument(d){
   }
 
   html+=instExtraHtml(d);
-  html+=`<div class="sec-label"><div class="bar"></div><div class="tx">今日新訊號</div></div>`;
-  if(sig){
+  /* 2026-12-07 隱私方案 B（Claude 審查 M3）：會員拿不到訊號欄位，不顯示這一段，以免誤述「無訊號」 */
+  if(document.documentElement.classList.contains('is-owner'))html+=`<div class="sec-label"><div class="bar"></div><div class="tx">今日新訊號</div></div>`;
+  if(!document.documentElement.classList.contains('is-owner')){}
+  else if(sig){
     html+=`<div class="sig-card ${sig.direction==='buy'?'':'sell'}">
       <div class="sig-head">
         <div><span class="sig-name">${safe(sig.name)}</span><span class="sig-badge ${sig.direction}">${sig.direction==='buy'?'做多':'做空'}</span>${wlStar(sig.ticker)}</div>

@@ -25,7 +25,8 @@ def _login(c, sub, email):
     c.set_cookie(members.COOKIE, members.sign({"sub": sub, "exp": int(time.time()) + 3600}))
 
 
-SIGNAL_ROUTES = ["/api/signals", "/api/positions", "/api/summary/today", "/api/autopsy"]
+SIGNAL_ROUTES = ["/api/signals", "/api/positions", "/api/summary/today", "/api/autopsy",
+                 "/api/explain/signal?code=2330", "/api/signal_check/2330"]
 
 
 @pytest.mark.parametrize("path", SIGNAL_ROUTES)
@@ -108,3 +109,24 @@ def test_telegram_gate_drops_non_owner_recipients(monkeypatch):
     assert calls == ["111"]
     with store._conn() as conn:
         conn.execute("DELETE FROM notification_deliveries WHERE occurrence_key=?", (occ,))
+
+
+def test_calendar_marks_holdings_for_owner_only(cl, monkeypatch):
+    """財經日曆「與持倉重疊」等於透露本站持倉 → 會員一律 mine=false；站主照常標記。快取依角色分開。"""
+    import calendar_events
+    import fundamentals
+    from state_store import store
+    monkeypatch.setattr(calendar_events, "get_ex_dividend", lambda: {"items": [{"code": "2330"}, {"code": "2317"}]})
+    monkeypatch.setattr(calendar_events, "get_listed_watch", lambda: {"disposal": [{"code": "2330"}], "attention": []})
+    monkeypatch.setattr(fundamentals, "revenue_status", lambda: None)
+    monkeypatch.setattr(store, "get_open_signals", lambda: [{"ticker": "2330.TW"}])
+    _login(cl, "pb-boss", "boss@example.com")
+    j = cl.get("/api/calendar").get_json()
+    assert [x["mine"] for x in j["ex"]["items"]] == [True, False]
+    assert j["watch"]["disposal"][0]["mine"] is True
+    _login(cl, "pb-mem2", "member-pb2@example.com")
+    r = cl.get("/api/calendar")
+    assert r.status_code == 200
+    j = r.get_json()
+    assert all(x["mine"] is False for x in j["ex"]["items"])
+    assert j["watch"]["disposal"][0]["mine"] is False
