@@ -110,7 +110,7 @@ def test_pool_breadth_stale_excludes_extra_intraday_bars(monkeypatch):
     """盤中持倉／訊號股多一根今日 K 棒：不得計入 stale（否則會員可由 stale 推出本站追蹤幾檔）。"""
     from state_store import store
     base = [("2026-12-03", 10.0), ("2026-12-04", 10.5)]
-    data = {f"{1000 + i}.TW": list(base) for i in range(10)}
+    data = {f"{1000 + i}.TW": list(base) for i in range(40)}
     data["2330.TW"] = base + [("2026-12-07", 11.0)]
     data["2317.TW"] = base + [("2026-12-07", 9.0)]
     data["9999.TW"] = [("2026-12-02", 10.0), ("2026-12-03", 10.2)]        # 真的落後
@@ -118,7 +118,7 @@ def test_pool_breadth_stale_excludes_extra_intraday_bars(monkeypatch):
     app_module._pool_cache.update(ts=0, v=None)
     v = app_module._scan_pool_breadth()
     app_module._pool_cache.update(ts=0, v=None)
-    assert v["date"] == "2026-12-04" and v["stale"] == 1 and v["n"] == 12 and v["advancers"] == 12
+    assert v["date"] == "2026-12-04" and v["stale"] == 1 and v["n"] == 42 and v["advancers"] == 42
 
 
 def test_public_summary_has_no_signal_counts(cl, monkeypatch):
@@ -202,7 +202,7 @@ def test_telegram_owner_only_ignores_extra_admins(monkeypatch):
 
 
 def test_pool_breadth_tie_does_not_pick_intraday_date(monkeypatch):
-    """Codex 第 4 輪：資料很少、兩個日期同票時，不能選到盤中多出 K 棒的今天（否則 n 就是追蹤檔數）。"""
+    """Codex 第 4／5 輪：資料很少（不足 30 檔）時不算市場寬度，不會選到盤中多出 K 棒的今天而露出追蹤檔數。"""
     from state_store import store
     base = [("2026-12-03", 10.0), ("2026-12-04", 10.5)]
     data = {"1101.TW": list(base), "1102.TW": list(base),
@@ -211,7 +211,11 @@ def test_pool_breadth_tie_does_not_pick_intraday_date(monkeypatch):
     app_module._pool_cache.update(ts=0, v=None)
     v = app_module._scan_pool_breadth()
     app_module._pool_cache.update(ts=0, v=None)
-    assert v["date"] == "2026-12-04" and v["n"] == 4 and v["stale"] == 0
+    assert v is None
+    data.update({"2454.TW": base + [("2026-12-07", 11.0)]})      # 今天 3 票、前一日 2 票：仍不採用
+    app_module._pool_cache.update(ts=0, v=None)
+    assert app_module._scan_pool_breadth() is None
+    app_module._pool_cache.update(ts=0, v=None)
 
 
 def test_owner_only_watchlist_pref_skip_is_not_failure(monkeypatch):
@@ -224,3 +228,20 @@ def test_owner_only_watchlist_pref_skip_is_not_failure(monkeypatch):
                        occurrence="planb-skip-test", public_only=True)
     assert r["any_ok"] is True and r["skipped"] == "owner_pref" and r["owner_configured"] is False
     assert sent == []
+    # 掃描器只看 any_ok 會把它當送達：影子紀錄標送達時要排除（Codex 第 5 輪）
+    assert "2330.TW" in tb.pref_skipped_today()
+    import shadow
+    from state_store import store
+    shadow.ensure_table()
+    with store._conn() as conn:
+        conn.execute("DELETE FROM shadow_signals WHERE ticker IN ('2330.TW','2317.TW') AND kind='candidate'")
+        for t in ("2330.TW", "2317.TW"):
+            conn.execute("INSERT INTO shadow_signals (ticker, kind, sent, delivered, bar_date) VALUES (?,?,?,?,?)",
+                         (t, "candidate", 1, 0, "2026-12-07"))
+    shadow.mark_delivered({"2330.TW": True, "2317.TW": True})
+    with store._conn() as conn:
+        got = {dict(r)["ticker"]: dict(r)["delivered"] for r in conn.execute(
+            "SELECT ticker, delivered FROM shadow_signals WHERE ticker IN ('2330.TW','2317.TW') AND kind='candidate'")}
+        conn.execute("DELETE FROM shadow_signals WHERE ticker IN ('2330.TW','2317.TW') AND kind='candidate'")
+    store.set_meta(tb._pref_skip_key(), [])
+    assert got == {"2330.TW": 0, "2317.TW": 1}       # 略過的不標送達；真的送出的照常標

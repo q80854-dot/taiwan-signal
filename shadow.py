@@ -1124,10 +1124,15 @@ def mark_delivered(deliveries):
             return
         ensure_table()
         from state_store import store
+        try:   # 2026-12-07：依站主「只推自選股」偏好略過的訊號沒送給任何人，不算 Telegram 送達
+            import telegram_bot as _tb
+            _skipped = _tb.pref_skipped_today()
+        except Exception:
+            _skipped = set()
         now = datetime.now(timezone.utc).isoformat()
         with store._conn() as conn:
             for t, ok in deliveries.items():
-                if not ok:
+                if not ok or t in _skipped:
                     continue
                 conn.execute(
                     "UPDATE shadow_signals SET delivered=1, delivered_at=? WHERE ticker=? AND kind='candidate' AND sent=1 "

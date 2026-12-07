@@ -769,6 +769,34 @@ def _generate_tomorrow_plan(signals: List[Dict], market_overview: Dict) -> Dict:
 # ══════════════════════════════════════════════
 # 推播個別訊號
 # ══════════════════════════════════════════════
+def _pref_skip_key(day=None) -> str:
+    day = day or (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y-%m-%d")
+    return f"tg_pref_skip:{day}"
+
+
+def _note_pref_skip(ticker):
+    """2026-12-07（Codex 第 5 輪）：依站主偏好略過、沒送給任何人的訊號記下來（當天台北日期），
+    shadow.mark_delivered 不會把它標成 Telegram 已送達（掃描器只看 any_ok，會把略過當成送達）。"""
+    if not ticker:
+        return
+    try:
+        from state_store import store
+        k = _pref_skip_key()
+        cur = list(store.get_meta(k, []) or [])
+        if ticker not in cur:
+            store.set_meta(k, cur + [ticker])
+    except Exception as e:
+        logger.warning(f"_note_pref_skip: {e}")
+
+
+def pref_skipped_today() -> set:
+    try:
+        from state_store import store
+        return set(store.get_meta(_pref_skip_key(), []) or [])
+    except Exception:
+        return set()
+
+
 def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool = False,
                 recipients: Optional[List[Dict]] = None, guard=None) -> Dict:
     """推播單檔訊號。★ 2026-11-06：回傳送達對帳結果（供 scanner 寫入 shadow.delivered、
@@ -788,6 +816,7 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
         # 2026-12-07 隱私方案 B（Codex 第 4 輪）：只給站主＋「只推自選股」時，非自選股訊號依站主偏好不送任何人，
         #   不算推播失敗（原本零收件人會被當成全部送不出去而誤發失敗告警）。
         logger.info(f"訊號推播：{sig.get('name','')} 依站主「只推自選股」偏好略過（只給站主模式）")
+        _note_pref_skip(sig.get("ticker"))
         return dict(_skip, ledger=bool(occurrence))
     paid_msg = format_signal_paid(sig)
     public_msg = format_signal_public(sig)
