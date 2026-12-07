@@ -2396,8 +2396,10 @@ def _scan_pool_breadth():
         return None
     # 2026-12-07 Codex 第 3 輪：日期候選另設絕對下限（至少 30 檔或為最多數的日期），
     #   避免資料很少時幾檔持倉股多出的今日 K 棒就把統計日期拉到今天（stale 又變回透露追蹤檔數）。
+    #   （第 4 輪）資料少到都不足 30 檔時取票數最多的日期，同票取較早的一天（盤中多出的今日 K 棒不會勝出）。
     _mx = max(_cnt.values())
-    latest = max(d for d, c in _cnt.items() if c >= 0.5 * _mx and (c >= 30 or c == _mx))
+    _ok = [d for d, c in _cnt.items() if c >= 0.5 * _mx and c >= 30]
+    latest = max(_ok) if _ok else min(d for d, c in _cnt.items() if c == _mx)
     up = down = flat = lu = ld = n = stale = 0
     for t, rows in data.items():
         if rows and rows[-1][0] > latest:

@@ -145,7 +145,7 @@ def get_subscriber_counts() -> Dict:
     # 就能確認訂閱名單狀態（尤其 admin 清單裡有沒有真的包含自己的 chat_id）。
     subs = _load_subscribers(raw=True)
     return {
-        "owner_only": owner_only(),     # 只給站主模式下，實際推播只送站主本人（admin 計數是資料庫原始名單）
+        "owner_only": owner_only(),     # 只給站主模式下，實際推播只送站主本人（admin 計數＝資料庫名單＋自動併入的站主）
         "free":  len(subs.get("free", [])),
         "paid":  len(subs.get("paid", [])),
         "admin": len(subs.get("admin", [])),
@@ -781,6 +781,14 @@ def push_signal(sig: Dict, occurrence: Optional[str] = None, public_only: bool =
     # public_only（2026-12-03 自選股隱私）：站主開「只推自選股」時，不在站主自選股的訊號照送頻道、訂閱者與其他管理員，
     # 只有站主本人那一份略過——除了站主自己，任何收件人收到哪些訊號都不隨站主清單改變。
     sig = {k: v for k, v in sig.items() if k != "_public_only"}
+    _skip = {"any_ok": True, "skipped": "owner_pref", "owner_ok": False, "owner_configured": False,
+             "unknown": 0, "rejected": 0, "accepted": 0, "rejected_non_owner": 0, "owner_pending": False,
+             "owner_unknown": False, "pending": 0, "admin_ok": 0, "admin_total": 0}
+    if public_only and recipients is None and owner_only():
+        # 2026-12-07 隱私方案 B（Codex 第 4 輪）：只給站主＋「只推自選股」時，非自選股訊號依站主偏好不送任何人，
+        #   不算推播失敗（原本零收件人會被當成全部送不出去而誤發失敗告警）。
+        logger.info(f"訊號推播：{sig.get('name','')} 依站主「只推自選股」偏好略過（只給站主模式）")
+        return dict(_skip, ledger=bool(occurrence))
     paid_msg = format_signal_paid(sig)
     public_msg = format_signal_public(sig)
     if occurrence:

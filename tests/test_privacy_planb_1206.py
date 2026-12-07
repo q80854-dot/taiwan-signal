@@ -199,3 +199,28 @@ def test_telegram_owner_only_ignores_extra_admins(monkeypatch):
     assert tb._is_admin_chat("999") is False and tb._is_admin_chat("111") is True
     r = tb.handle_update({"message": {"chat": {"id": 999}, "text": "/fill 2330 100"}})
     assert "只開放站主" in r
+
+
+def test_pool_breadth_tie_does_not_pick_intraday_date(monkeypatch):
+    """Codex 第 4 輪：資料很少、兩個日期同票時，不能選到盤中多出 K 棒的今天（否則 n 就是追蹤檔數）。"""
+    from state_store import store
+    base = [("2026-12-03", 10.0), ("2026-12-04", 10.5)]
+    data = {"1101.TW": list(base), "1102.TW": list(base),
+            "2330.TW": base + [("2026-12-07", 11.0)], "2317.TW": base + [("2026-12-07", 9.0)]}
+    monkeypatch.setattr(store, "get_daily_closes_recent", lambda n: data)
+    app_module._pool_cache.update(ts=0, v=None)
+    v = app_module._scan_pool_breadth()
+    app_module._pool_cache.update(ts=0, v=None)
+    assert v["date"] == "2026-12-04" and v["n"] == 4 and v["stale"] == 0
+
+
+def test_owner_only_watchlist_pref_skip_is_not_failure(monkeypatch):
+    """Codex 第 4 輪：只給站主＋只推自選股時，非自選股訊號略過不算推播失敗，也不送任何人。"""
+    import telegram_bot as tb
+    sent = []
+    monkeypatch.setattr(tb, "TELEGRAM_CHAT_ID", "111", raising=False)
+    monkeypatch.setattr(tb, "send_message", lambda *a, **k: sent.append(a) or True)
+    r = tb.push_signal({"code": "2330", "ticker": "2330.TW", "name": "台積電", "direction": "buy", "score": 80},
+                       occurrence="planb-skip-test", public_only=True)
+    assert r["any_ok"] is True and r["skipped"] == "owner_pref" and r["owner_configured"] is False
+    assert sent == []

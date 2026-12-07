@@ -174,6 +174,7 @@ def test_public_channel_not_filtered_by_owner_watchlist(monkeypatch):
     """只推自選股：不在站主自選股的訊號仍送頻道，但不送站主／管理員（公開推播內容不隨私人清單變動）。"""
     import delivery
     import telegram_bot as tb
+    monkeypatch.setattr(tb._config, "TELEGRAM_OWNER_ONLY", False)   # 本測試驗「有頻道／訂閱者」模式；只給站主模式另見 test_privacy_planb_1206
     rc = [{"recipient_key": "@chan", "roles": ["free_channel"]}, {"recipient_key": "111", "roles": ["admin", "owner"]}]
     monkeypatch.setattr(delivery, "resolve_signal_recipients", lambda: rc)
     got = {}
@@ -192,6 +193,7 @@ def test_public_only_keeps_chat_that_is_also_public(monkeypatch):
     """同一個 chat 同時是訂閱者與管理員：公開投遞照送（是否收到不可隨站主清單改變）；純管理員／站主才略過。"""
     import delivery
     import telegram_bot as tb
+    monkeypatch.setattr(tb._config, "TELEGRAM_OWNER_ONLY", False)   # 本測試驗「有頻道／訂閱者」模式；只給站主模式另見 test_privacy_planb_1206
     rc = [{"recipient_key": "222", "roles": ["admin", "free"]}, {"recipient_key": "111", "roles": ["admin", "owner"]},
           {"recipient_key": "333", "roles": ["admin"]}]
     monkeypatch.setattr(delivery, "resolve_signal_recipients", lambda: rc)
