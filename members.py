@@ -1119,17 +1119,27 @@ _PLANB_DROP = {"active_signal", "active_signal_error", "signal_history", "signal
 _PLANB_BLOCKS = {"active_signal", "signal_history"}
 
 
+_PLANB_CURVE_MIN_TRADES = 3     # 會員版權益曲線：相鄰兩點之間至少累積幾筆平倉
+
+
 def _planb_daily_curve(curve):
-    """權益曲線每筆平倉一點 → 相鄰點差就是單筆報酬。會員版改成每個平倉日只留當日最後一點（日彙總）。"""
+    """權益曲線每筆平倉一點 → 相鄰點差就是單筆報酬。
+    會員版：以平倉日為單位、且相鄰兩點之間至少累積 _PLANB_CURVE_MIN_TRADES 筆平倉才出一點
+    （2026-12-07 Codex 第 2 輪：只合併同日仍會在「當天只有一筆平倉」時露出單筆報酬）。
+    尚未湊滿門檻的最後幾筆先不畫，等累積夠了再出現。"""
     if not isinstance(curve, list):
         return curve
-    out = []
-    for p in curve:
-        if isinstance(p, dict) and out and isinstance(out[-1], dict) and p.get("date") == out[-1].get("date") \
-                and p.get("date") not in (None, "起始"):
-            out[-1] = p
-        else:
+    out, pend, n = [], None, 0
+    for i, p in enumerate(curve):
+        if not isinstance(p, dict) or p.get("date") == "起始":
             out.append(p)
+            continue
+        pend, n = p, n + 1
+        nxt = curve[i + 1] if i + 1 < len(curve) else None
+        day_end = not (isinstance(nxt, dict) and p.get("date") is not None and nxt.get("date") == p.get("date"))
+        if day_end and n >= _PLANB_CURVE_MIN_TRADES:
+            out.append(pend)
+            pend, n = None, 0
     return out
 
 

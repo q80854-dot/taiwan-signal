@@ -652,7 +652,7 @@ async function k6Load(){
   const [rk,ir,is,wl]=await Promise.all([x6Get('/api/market/rankings'),x6Get('/api/market/inst-rank'),x6Get('/api/market/inst-streak'),k6Watch()]);
   _x6.k6={rk,ir,is,wl};k6Draw();
 }
-async function k6Watch(){try{let r=await fetch('/api/my/watchlist',{cache:'no-store'});if(r.status===503)r=await fetch('/api/watchlist',{cache:'no-store'});if(!r.ok)return [];const j=await r.json();return (j.items||j.watchlist||[]).map(x=>String(x.code||String(x.ticker||'').split('.')[0]).toUpperCase());}catch(e){return [];}}
+async function k6Watch(){try{let r=await fetch('/api/my/watchlist',{cache:'no-store'});if(r.status===503&&document.documentElement.classList.contains('is-owner'))r=await fetch('/api/watchlist',{cache:'no-store'});if(!r.ok)return [];const j=await r.json();return (j.items||j.watchlist||[]).map(x=>String(x.code||String(x.ticker||'').split('.')[0]).toUpperCase());}catch(e){return [];}}
 function k6Set(k,v){_x6[k]=v;k6Draw();}
 function k6Rows(){
   const {rk,ir,is}=_x6.k6||{},k=_x6.k,M=(rk&&rk.markets)||{},mk=_x6.kmk;

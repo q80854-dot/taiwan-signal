@@ -6673,7 +6673,7 @@ async function k6Load(){
   const [rk,ir,is,wl]=await Promise.all([x6Get('/api/market/rankings'),x6Get('/api/market/inst-rank'),x6Get('/api/market/inst-streak'),k6Watch()]);
   _x6.k6={rk,ir,is,wl};k6Draw();
 }
-async function k6Watch(){try{let r=await fetch('/api/my/watchlist',{cache:'no-store'});if(r.status===503)r=await fetch('/api/watchlist',{cache:'no-store'});if(!r.ok)return [];const j=await r.json();return (j.items||j.watchlist||[]).map(x=>String(x.code||String(x.ticker||'').split('.')[0]).toUpperCase());}catch(e){return [];}}
+async function k6Watch(){try{let r=await fetch('/api/my/watchlist',{cache:'no-store'});if(r.status===503&&document.documentElement.classList.contains('is-owner'))r=await fetch('/api/watchlist',{cache:'no-store'});if(!r.ok)return [];const j=await r.json();return (j.items||j.watchlist||[]).map(x=>String(x.code||String(x.ticker||'').split('.')[0]).toUpperCase());}catch(e){return [];}}
 function k6Set(k,v){_x6[k]=v;k6Draw();}
 function k6Rows(){
   const {rk,ir,is}=_x6.k6||{},k=_x6.k,M=(rk&&rk.markets)||{},mk=_x6.kmk;
@@ -11541,9 +11541,10 @@ function v4oSignal(d){
 }
 
 // 持倉追蹤：系統追蹤中的訊號部位（/api/positions open）
-async function v4oPositions(){
+async function v4oPositions(n){
   const el=document.getElementById('v4o-pos'),mt=document.getElementById('v4o-pos-mt');if(!el)return;
-  if(!document.documentElement.classList.contains('is-owner')){window._v4oOpen=[];try{v4oAttn();}catch(e){}return;}   /* 2026-12-06 隱私方案 B：持倉只給站主，會員不呼叫 */
+  /* 2026-12-06 隱私方案 B：持倉只給站主，會員不呼叫。12/07：登入身分晚到時（is-owner 尚未設好）最多再等 10 秒，避免站主持倉卡空白 */
+  if(!document.documentElement.classList.contains('is-owner')){if(!n){window._v4oOpen=[];try{v4oAttn();}catch(e){}}if((n|0)<40)setTimeout(()=>v4oPositions((n|0)+1),250);return;}   /* 2026-12-06 隱私方案 B：持倉只給站主，會員不呼叫 */
   let op=[];try{const r=await fetch('/api/positions',{cache:'no-store'});if(!r.ok)throw new Error(r.status);const j=await r.json();op=j.open||[];}
   catch(e){el.innerHTML='<div class="o-lbl">持倉載入失敗</div>';if(mt)mt.textContent='—';window._v4oOpen='err';try{v4oAttn();}catch(e2){}return;}
   window._v4oOpen=op;try{v4oAttn();}catch(e){}

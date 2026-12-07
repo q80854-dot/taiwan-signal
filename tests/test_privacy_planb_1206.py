@@ -62,9 +62,55 @@ def test_planb_hides_signal_counts_pending_and_per_trade_curve():
         assert k not in out
     w = out["win_rate"]
     assert "pending" not in w and w["closed"] == 4
-    # 同一天兩筆平倉合成一點（只留當日最後一點），相鄰點差不再是單筆報酬
-    assert w["equity_curve"] == [{"date": "起始", "balance": 100.0}, {"date": "2026-12-01", "balance": 99.5},
-                                 {"date": "2026-12-02", "balance": 102.0}]
+    # 相鄰點之間至少 3 筆平倉、且以平倉日為單位：12/01 兩筆＋12/02 一筆才出第一點；相鄰點差不再是單筆報酬
+    assert w["equity_curve"] == [{"date": "起始", "balance": 100.0}, {"date": "2026-12-02", "balance": 102.0}]
+
+
+def test_planb_curve_never_exposes_single_trade_step():
+    C = [{"date": "起始", "balance": 100.0}]
+    days = ["12-01", "12-02", "12-03", "12-03", "12-03", "12-04", "12-05", "12-08"]
+    for i, d in enumerate(days):
+        C.append({"date": "2026-" + d, "balance": 100.0 + i})
+    out = members._planb_daily_curve(C)
+    assert out[0]["date"] == "起始"
+    # 12/01＋12/02＋12/03(3 筆) → 12/03 出點；12/04、12/05、12/08 共 3 筆 → 12/08 出點
+    assert [p["date"] for p in out[1:]] == ["2026-12-03", "2026-12-08"]
+    idx = {id(p): i for i, p in enumerate(C)}
+    pos = [idx[id(p)] for p in out]
+    assert all(b - a >= 3 for a, b in zip(pos, pos[1:]))
+    # 只有 2 筆平倉時不畫任何點（尾端湊不滿門檻先不出現）
+    assert members._planb_daily_curve(C[:3]) == [C[0]]
+
+
+def test_calendar_does_not_mutate_shared_cache(cl, monkeypatch):
+    """Codex 第 2 輪 HIGH：日曆來源回傳共用快取物件，站主請求不得在上面留下 mine=true 給會員看到。"""
+    import calendar_events
+    import fundamentals
+    from state_store import store
+    shared_ex = {"items": [{"code": "2330"}]}
+    shared_wt = {"disposal": [{"code": "2330"}], "attention": []}
+    monkeypatch.setattr(calendar_events, "get_ex_dividend", lambda: shared_ex)
+    monkeypatch.setattr(calendar_events, "get_listed_watch", lambda: shared_wt)
+    monkeypatch.setattr(fundamentals, "revenue_status", lambda: None)
+    monkeypatch.setattr(store, "get_open_signals", lambda: [{"ticker": "2330.TW"}])
+    _login(cl, "pb-boss", "boss@example.com")
+    assert cl.get("/api/calendar").get_json()["ex"]["items"][0]["mine"] is True
+    assert "mine" not in shared_ex["items"][0] and "mine" not in shared_wt["disposal"][0]
+
+
+def test_pool_breadth_stale_excludes_extra_intraday_bars(monkeypatch):
+    """盤中持倉／訊號股多一根今日 K 棒：不得計入 stale（否則會員可由 stale 推出本站追蹤幾檔）。"""
+    from state_store import store
+    base = [("2026-12-03", 10.0), ("2026-12-04", 10.5)]
+    data = {f"{1000 + i}.TW": list(base) for i in range(10)}
+    data["2330.TW"] = base + [("2026-12-07", 11.0)]
+    data["2317.TW"] = base + [("2026-12-07", 9.0)]
+    data["9999.TW"] = [("2026-12-02", 10.0), ("2026-12-03", 10.2)]        # 真的落後
+    monkeypatch.setattr(store, "get_daily_closes_recent", lambda n: data)
+    app_module._pool_cache.update(ts=0, v=None)
+    v = app_module._scan_pool_breadth()
+    app_module._pool_cache.update(ts=0, v=None)
+    assert v["date"] == "2026-12-04" and v["stale"] == 1 and v["n"] == 12 and v["advancers"] == 12
 
 
 def test_public_summary_has_no_signal_counts(cl, monkeypatch):

@@ -2397,6 +2397,10 @@ def _scan_pool_breadth():
     latest = max(d for d, c in _cnt.items() if c >= 0.5 * max(_cnt.values()))
     up = down = flat = lu = ld = n = stale = 0
     for t, rows in data.items():
+        if rows and rows[-1][0] > latest:
+            # ★ 2026-12-07 隱私方案 B（Codex 第 2 輪）：盤中持倉／訊號股多出的今日 K 棒原本被算進 stale，
+            #   會員可由 stale 推出本站追蹤幾檔。改成截到 latest 照常計入，stale 只剩真的落後的股票。
+            rows = [r for r in rows if r[0] <= latest]
         if len(rows) < 2: continue
         if rows[-1][0] != latest:
             stale += 1; continue
@@ -3565,6 +3569,10 @@ def api_calendar():
             _fe, _fw = _px.submit(get_ex_dividend), _px.submit(get_listed_watch)
             ex = _fe.result() or {}
             wt = _fw.result() or {}
+        # ★ 2026-12-07 Codex 第 2 輪 HIGH：calendar_events 回的是共用快取物件，原地寫 mine 會讓站主與會員並行請求
+        #   互相污染（會員拿到站主的 mine=true）。每次請求先複製一份再標記。
+        import copy as _copy
+        ex, wt = _copy.deepcopy(ex), _copy.deepcopy(wt)
         mine = set()
         try:
             # ★ 2026-12-07 隱私方案 B（Claude 審查 HIGH）：「與持倉重疊」等於透露本站持倉是哪幾檔 → 只有站主標記；

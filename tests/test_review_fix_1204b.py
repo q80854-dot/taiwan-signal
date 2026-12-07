@@ -241,7 +241,7 @@ def test_positions_frontend_treats_non_ok_as_failure():
     fp = src[src.index("async function fetchPositions"):src.index("async function renderPortfolioRisk")]
     assert "if(!r.ok)throw" in fp
     v4 = src[src.index("async function v4oPositions"):]
-    assert "if(!r.ok)throw" in v4[:400]
+    assert "if(!r.ok)throw" in v4[:700]   # 12/07 方案 B 加了身分晚到重試的註解，視窗放寬
     fr = src[src.index("async function fetchRisk"):]
     assert "if(!r.ok)throw" in fr[:500]
     assert "L.pos?'目前沒有追蹤中的部位':'持倉資料暫時讀不到'" in src
