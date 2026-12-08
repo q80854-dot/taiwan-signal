@@ -6500,7 +6500,7 @@ function m6Wk52(hist,last){const H=((hist||{}).series||[]).slice().sort((a,b)=>a
 function m6Margin(m){m=m||{};const b=Number(m.balance),ok=m.balance!=null&&isFinite(b)&&b>0;
   return `<div class="o-stat">上市融資餘額${m.date?`<small style="font-size:11px;color:var(--t3);margin-left:4px">${v5E(x6Md(m.date))}</small>`:''}<b>${ok?v5F(b/1e5,1)+' 億':'—'}</b></div><div class="o-stat">融資日增減${m.source==='finmind'?'<small style="font-size:11px;color:var(--t3);margin-left:4px">FinMind 轉載</small>':''}<b class="${v5C(m.chg_pct)}">${m.chg_pct==null?'—':v5SP(m.chg_pct,2)}</b></div>`;}
 /* 2026-12-08 站主「今日分時要即時修正」：
-   - 開高低收：今天的官方日線還沒出來前，改用今日證交所 MIS 即時值（/api/intraday/series 的 last，盤中每 20 秒取點），
+   - 開高低收：今天的官方日線還沒出來前，改用今日證交所 MIS 即時值（/api/intraday/series 的 last，盤中每分鐘取點），
      標出取點時間；官方日線有今天那根後改用日線；兩者都沒有今天的，才顯示最近一根日線並標日期（非今日）。
    - 走勢圖橫軸依時間（09:00–13:30），不再把點數平均拉滿整張圖。
    - 停在總覽頁、盤中、頁面可見時，每 20 秒只重新讀分時並重畫這一塊。 */
@@ -6515,7 +6515,7 @@ function m6IntraBody(){
   const _pwd=(ser&&!serOld&&/^\d{4}-\d{2}-\d{2}$/.test(ser.prev_td||''))?ser.prev_td:(()=>{const d=new Date(td+'T00:00:00Z');do{d.setUTCDate(d.getUTCDate()-1);}while([0,6].includes(d.getUTCDay()));return d.toISOString().slice(0,10);})();
   const _dPrev=dToday?prev:last,_dPrevOk=_dPrev&&_dPrev.c!=null&&String(_dPrev.d||'').slice(0,10)>=_pwd&&String(_dPrev.d||'').slice(0,10)<td;
   /* 真實呈現（站主 12/08「線圖要按照真實情況呈現」）：只畫證交所 MIS 實際取到的點，依取點時間放在 09:00–13:30 的位置；
-     時間格式不對或在盤外的點不畫（不壓到兩端；13:30 之後帶秒數的成交也算盤外）；相鄰兩點相隔超過 2 分鐘（每 20 秒取點、每分鐘一點，連缺 2 分鐘以上）代表中間沒取到資料，線斷開、不畫假的連線。 */
+     時間格式不對或在盤外的點不畫（不壓到兩端；13:30 之後帶秒數的成交也算盤外）；相鄰兩點相隔超過 2 分鐘（每分鐘取點，連缺 2 分鐘以上）代表中間沒取到資料，線斷開、不畫假的連線。 */
   const tm=(t,ft)=>{const m=/^(\d{2}):(\d{2})$/.exec(String(t||'')),f=/^(\d{2}):(\d{2}):(\d{2})$/.exec(String(ft||''));if(!m||+m[1]>23||+m[2]>59)return null;
     const v=(+m[1])*60+(+m[2])-540;if(v<0||v>270)return null;if(v===270&&f&&+f[3]>0)return null;return v;};
   const P=pts.map(p=>({m:tm(p.t,p.ft),v:+p.v})).filter(p=>p.m!=null&&isFinite(p.v)&&p.v>0);
@@ -6537,10 +6537,10 @@ function m6IntraBody(){
     intra=`<div style="position:relative"><svg viewBox="0 0 ${Wd} 240" preserveAspectRatio="none" style="display:block;width:100%;height:260px" role="img" aria-label="加權指數今日分時走勢（${((ser&&!serOld&&ser.official)||{})[sk2]?'證交所官方每 5 秒指數統計，每分鐘一點':'證交所即時行情實際取點'}）"><path d="M0 10H${Wd} M0 80H${Wd} M0 150H${Wd} M0 220H${Wd} ${[60,120,180,240].map(m=>'M'+x(m)+' 10V220').join(' ')}" stroke="var(--line)" vector-effect="non-scaling-stroke"/>${py?`<path d="M0 ${py}H${Wd}" stroke="var(--t3)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>${area?`<path d="${area}" fill="${up?'rgba(229,72,77,.08)':'rgba(24,169,87,.08)'}"/>`:''}`:''}<path d="${ln}" fill="none" stroke="var(--o-${up?'cu':'cd'})" stroke-width="1.8" vector-effect="non-scaling-stroke"/>${dots?`<path d="${dots}" stroke="var(--o-${up?'cu':'cd'})" stroke-width="4" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`:''}</svg>${yl.join('')}</div>`
       +`<div style="position:relative;height:16px;font:400 11px/16px var(--mono);color:var(--t3)" aria-hidden="true">${tk.map(([m,t])=>`<span style="position:absolute;left:${(m/270*100).toFixed(2)}%;transform:translateX(${m===0?'0':m===270?'-100%':'-50%'})">${t}</span>`).join('')}</div>`;}
   else if(!ser||serOld)intra=`<div class="o-empty" style="min-height:240px"><b>今日分時暫時讀不到</b><p>分時資料讀取失敗（不是沒有成交），稍後重新整理會再試一次。</p></div>`;   /* 12/06：讀取失敗不說成「尚未累積」 */
-  else intra=`<div class="o-empty" style="min-height:240px"><b>今日分時尚未累積</b><p>盤中每 20 秒取一次加權指數（走勢圖每分鐘一點），開盤後這裡會畫出當日走勢；收盤後保留當日資料。</p></div>`;
+  else intra=`<div class="o-empty" style="min-height:240px"><b>今日分時尚未累積</b><p>盤中每分鐘取一次加權指數，開盤後這裡會畫出當日走勢；收盤後保留當日資料。</p></div>`;
   let o,h,l,c,pc,cl='收盤',lbl;
   if(L){const hm=String(L.time||'').slice(0,5),done=hm>='13:30';o=L.open;h=L.high;l=L.low;c=L.price;pc=pv!=null&&+pv>0?+pv:null;cl=done?'收盤':'現價';
-    lbl=`開高低${done?'收':'與現價'}為今日證交所即時行情${hm?'（'+v5E(hm)+' 取點'+(!done&&_mktOpenNow()?'，盤中約每 20 秒更新':'')+'）':''}${done?'；官方日線公布後改以日線為準':''}`;}
+    lbl=`開高低${done?'收':'與現價'}為今日證交所即時行情${hm?'（'+v5E(hm)+' 取點'+(!done&&_mktOpenNow()?'，盤中約每分鐘更新':'')+'）':''}${done?'；官方日線公布後改以日線為準':''}`;}
   else{o=last.o;h=last.h;l=last.l;c=last.c;
     const _mmS=(hist&&hist.missing_months)||[],_pd=String(prev.d||'').slice(0,7),_ld=String(last.d||'').slice(0,7);
     pc=dToday?(pv!=null&&+pv>0?+pv:null):(prev.c!=null&&!_mmS.some(m=>m>_pd&&m<=_ld)?prev.c:null);   /* 2026-12-08 Codex：昨收要是前一交易日，查不到就「—」 */lbl=last.d?`開高低收為 ${v5E(x6Md(last.d))} 證交所日線${dToday?'':'（非今日）'}`:'開高低收暫無資料';}
@@ -6552,7 +6552,7 @@ function m6IntraBody(){
 function m6TpeMin(){try{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Taipei',weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date());
   const g=t=>p.find(x=>x.type===t).value;return ['Sat','Sun'].includes(g('weekday'))?null:(+g('hour'))*60+(+g('minute'));}catch(e){return null;}}
 function m6IntraTick(){if(_x6.itT)return;let k=0;
-  /* 2026-12-08 站主選「每 20 秒」：後端每 20 秒取點，頁面每 20 秒重讀一次（伺服器端 10 秒共用快取） */
+  /* 2026-12-08：後端每分鐘取點（MIS 限流後由每 20 秒改回）；頁面仍每 20 秒重讀一次（伺服器端共用快取，不打 MIS），換分鐘後最慢 20 秒內看到 */
   _x6.itT=setInterval(async()=>{if(window._curPage!=='marketoverview'||document.hidden||!_x6.m)return;k++;
     /* 休市日（後端回今天 trading_day=false）不讀；只認「今天」的休市狀態，前一天留下的不算（2026-12-08 Codex 第 4 輪）。
        休市時盤中時段每 15 次計時（5 分鐘）仍讀一次，讓日期換過、狀態更新後能恢復 */

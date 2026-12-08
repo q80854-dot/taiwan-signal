@@ -176,7 +176,7 @@ def test_index_tick_registered_every_20s_in_session():
     src = app_source()
     line = [ln for ln in src.splitlines() if 'id="index_tick"' in ln]
     assert len(line) == 1
-    assert 'hour="9-13", minute="*", second="10,30,50", day_of_week="mon-fri"' in line[0] and "max_instances=1" in line[0]
+    assert 'hour="9-13", minute="*", second="30", day_of_week="mon-fri"' in line[0] and "max_instances=1" in line[0]
 
 
 @pytest.fixture()
@@ -251,7 +251,7 @@ def test_frontend_uses_today_live_ohlc_before_official_daily():
     st = dict(_stats(out))
     assert st["開盤"] == "27050.00" and st["最高"] == "27300.00" and st["最低"] == "26950.00"
     assert st["現價"] == "27250.00" and st["漲跌點"] == "+250.00" and st["振幅"] == "1.30%"
-    assert "今日證交所即時行情（11:00 取點，盤中約每 20 秒更新）" in out and "12/7 證交所日線" not in out
+    assert "今日證交所即時行情（11:00 取點，盤中約每分鐘更新）" in out and "12/7 證交所日線" not in out
     # 橫軸依時間：09:01 在最左附近，11:00 在 120/270 處（不是拉滿整張圖）
     d = re.search(r'<path d="(M[^"]+)" fill="none"', out).group(1)
     xs = [float(m) for m in re.findall(r"[ML]([\d.]+),", d)]

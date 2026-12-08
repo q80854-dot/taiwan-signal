@@ -296,8 +296,8 @@ def setup_scheduler():
     # check_intraday_price_alerts() 開頭的說明。
     scheduler.add_job(job_intraday_check,   CronTrigger(hour="9-13", minute="*", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_check", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_intraday_snapshot, CronTrigger(hour="9-13", minute="*/5", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_snapshot", replace_existing=True, max_instances=1, coalesce=True)
-    # 2026-12-08 今日分時即時化：每 20 秒取一次指數（站主選定；加權＋櫃買合併 1 個 MIS 請求，走全域節流與斷路）
-    scheduler.add_job(job_index_tick, CronTrigger(hour="9-13", minute="*", second="10,30,50", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="index_tick", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=15)
+    # 2026-12-08 今日分時即時化：每分鐘取一次指數（站主原選每 20 秒，同日 MIS 限流後改回每分鐘；加權＋櫃買合併 1 個 MIS 請求，走全域節流與斷路）
+    scheduler.add_job(job_index_tick, CronTrigger(hour="9-13", minute="*", second="30", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="index_tick", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=15)
     # 2026-12-08 站主「沒抓到的部分補齊」：收盤後用證交所官方每 5 秒指數把今日分時整條換掉（13:40～15:50，工作內判斷時間與是否已完成）
     scheduler.add_job(job_index_backfill, CronTrigger(hour="13-15", minute="*/10", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="index_backfill", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_final_bars, CronTrigger(hour="13-16", minute="*/10", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="final_bars", replace_existing=True, max_instances=1, coalesce=True)
@@ -3292,7 +3292,7 @@ def api_intraday_overview():
 
 @app.route("/api/intraday/series")
 def api_intraday_series():
-    """當日指數走勢（盤中每 20 秒取點，走勢圖每分鐘一點、同一分鐘以較新取點為準；從開盤累積，隔日重置）。"""
+    """當日指數走勢（盤中每分鐘取點，走勢圖每分鐘一點、同一分鐘以較新取點為準；從開盤累積，隔日重置）。"""
     try:
         import realtime
         from state_store import store
