@@ -1557,8 +1557,16 @@ def live_status() -> Dict:
             # 2026-12-03：股票今日報價涵蓋率（日期不是今天的回應列不算）；舊快照沒有就是 None
             "coverage": snap.get("coverage"), "n_stock_req": snap.get("n_stock_req"), "n_stock_today": snap.get("n_stock_today"),
             # Yahoo 股市備援補的檔數（MIS 限流時，只在盤中畫面顯示；2026-12-08）
-            "n_yahoo": len(snap.get("quotes_yahoo") or {}),
-            "source": "證交所 MIS（官方盤中即時）" + ("＋Yahoo 股市備援" if snap.get("quotes_yahoo") else "")}
+            "n_yahoo": len(yahoo_codes(snap)),
+            "source": "證交所 MIS（官方盤中即時）" + ("＋Yahoo 股市備援" if yahoo_codes(snap) else "")}
+
+
+def yahoo_codes(snap) -> set:
+    """快照中由 Yahoo 備援補的代號（新格式 quotes_yahoo＋舊格式 quotes 第 11 欄標 yahoo，去重）。各處計數共用（Codex 12/08 第 5 輪）。"""
+    snap = snap or {}
+    out = set((snap.get("quotes_yahoo") or {}).keys())
+    out.update(c for c, q in (snap.get("quotes") or {}).items() if isinstance(q, (list, tuple)) and len(q) > 10 and q[10] == "yahoo")
+    return out
 
 
 def build_live_universe(force_refresh=False, include_backup=False) -> List[Dict]:

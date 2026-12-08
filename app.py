@@ -3271,7 +3271,7 @@ def api_intraday_overview():
         age = round(_t.time() - at) if at else None
         today = realtime.now_tpe().strftime("%Y-%m-%d")
         idx = snap.get("indices") or {}
-        from stock_universe import snap_is_final
+        from stock_universe import snap_is_final, yahoo_codes
         final = bool(at and snap_is_final(snap, _t.time()))
         fresh = bool(at and age is not None and age <= 600 and any((v or {}).get("date") == today for v in idx.values()))
         if final and any((v or {}).get("date") == today for v in idx.values()):
@@ -3283,9 +3283,8 @@ def api_intraday_overview():
                         "n_stock_req": snap.get("n_stock_req"), "n_stock_today": snap.get("n_stock_today"),
                         # Yahoo 備援：快照補了幾檔、其中實際算進漲跌家數的股票幾檔（2026-12-08）
                         "n_mis_today": snap.get("n_mis_today"),
-                        # 新格式 quotes_yahoo＋舊格式第 11 欄標 yahoo 的列都算（Codex 第 4 輪）
-                        "n_yahoo": len(snap.get("quotes_yahoo") or {}) + sum(
-                            1 for q in (snap.get("quotes") or {}).values() if len(q) > 10 and q[10] == "yahoo"),
+                        # 新格式 quotes_yahoo＋舊格式第 11 欄標 yahoo 的列都算、去重，與 live_status 同一算法（Codex 第 4、5 輪）
+                        "n_yahoo": len(yahoo_codes(snap)),
                         "n_yahoo_breadth": (snap.get("breadth") or {}).get("n_yahoo") or 0,
                         # 廣度自己的新鮮度（快照是今天、10 分鐘內，或今日收盤定案）；指數全缺時畫面用它判斷（Codex 第 3 輪）
                         # 還要有可判定漲跌的股票，才算「廣度是新的」（全部未知時不標盤中即時；Codex 第 4 輪）

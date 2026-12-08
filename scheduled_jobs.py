@@ -1500,6 +1500,9 @@ def _take_snapshot(save_live=True, save_bars=False):
     if save_live and snap["n_ok"] > 0:
         # 2026-12-03（MIS 限流事件）：照實存最新一輪（不沿用舊報價、不保留舊快照），涵蓋率不足由畫面標示「部分資料」
         store.set_meta("intraday_snapshot", snap)
+    # 個股一檔都沒拿到時不覆蓋上一份快照（畫面依快照時間標示，超過 10 分鐘標過期），
+    # 但這一輪抓到的指數照存（Codex 12/08 第 5 輪：不可因個股全失敗連指數都丟掉）
+    if save_live:
         if any((v or {}).get("price") for v in (snap.get("indices") or {}).values()):
             try:
                 store.set_meta("index_last", snap["indices"])      # 最後一次成功的指數（供未登入首頁在來源失敗時顯示）

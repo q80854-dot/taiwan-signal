@@ -16,9 +16,15 @@ CLASS_HTML = "".join(
 
 
 def _row(sym, price="24.35", t="2026-12-08T04:12:30Z", vol="5765000"):
+    lu, ld = "26.4", "21.6"
+    try:
+        if float(price) > 26.4:                  # 高價股的假資料：漲跌停跟著成交價走（昨收 24 對不上，會被丟掉）
+            lu, ld = str(round(float(price) * 1.1, 1)), str(round(float(price) * 0.9, 1))
+    except ValueError:
+        pass
     return {"symbol": sym, "symbolName": "x", "price": {"raw": price}, "regularMarketPreviousClose": {"raw": "24.00"},
             "regularMarketOpen": {"raw": "24.1"}, "regularMarketDayHigh": {"raw": "24.5"}, "regularMarketDayLow": {"raw": "24.0"},
-            "limitUpPrice": {"raw": "26.4"}, "limitDownPrice": {"raw": "21.6"}, "regularMarketTime": t, "volume": vol}
+            "limitUpPrice": {"raw": lu}, "limitDownPrice": {"raw": ld}, "regularMarketTime": t, "volume": vol}
 
 
 def test_parse_sectors_skips_warrants():
@@ -72,6 +78,8 @@ def _fresh(monkeypatch):
     monkeypatch.setattr(yq, "_sectors_cache", {"date": None, "list": None})
     monkeypatch.setattr(yq.time, "sleep", lambda s: None)
     monkeypatch.setenv("YAHOO_FALLBACK", "1")
+    monkeypatch.setattr(yq, "_block", {"until": 0.0, "why": None})
+    monkeypatch.setattr(yq, "_inflight", {"n": 0})
 
 
 def test_fetch_market_paginates_stops_early_and_skips_warrant_sectors(monkeypatch):
@@ -98,9 +106,64 @@ def test_fetch_market_page_loop_guard_and_disable(monkeypatch):
 
 def test_fetch_market_stops_after_three_failures(monkeypatch):
     _fresh(monkeypatch)
-    s = _Sess({}, fail=True)
+    s = _Sess({}, fail=True)                     # 代號查詢 500 → 改掃類股；類股回 429（明確拒絕）→ 立刻停，且跨輪冷卻
     assert yq.fetch_market(["1101"], "2026-12-08", session=s) == {}
-    assert len(s.urls) == 1 + 3                  # 類股頁＋連續 3 次失敗就停
+    assert len(s.list_urls) == 1 and len(s.urls) == 1 + 1
+    assert yq._block["until"] > yq.time.time() and "429" in yq._block["why"]
+    s2 = _Sess({}, fail=True)
+    assert yq.fetch_market(["1101"], "2026-12-08", session=s2) == {}
+    assert s2.list_urls == [] and s2.urls == [] and yq._stats["last_mode"] == "blocked"   # 冷卻中：一個請求都不送
+
+
+def test_fetch_market_stops_after_three_plain_failures(monkeypatch):
+    _fresh(monkeypatch)
+
+    class _S500(_Sess):
+        def get(self, url, **k):
+            if url.startswith(yq.LIST_URL) or url == yq.CLASS_URL:
+                return super().get(url, **k)
+            self.urls.append(url)
+            return _Resp(code=500, text="err")
+    s = _S500({})
+    assert yq.fetch_market(["1101"], "2026-12-08", session=s) == {}
+    assert len(s.urls) == 1 + 3                  # 一般錯誤（不是拒絕）：類股頁＋連續 3 次失敗就停
+    assert yq._block["until"] == 0.0
+
+
+def test_blocked_retry_after_and_html_challenge(monkeypatch):
+    _fresh(monkeypatch)
+
+    class _R:
+        def __init__(self, code, headers):
+            self.status_code, self.headers = code, headers
+    for r, sec in [(_R(429, {"Retry-After": "900"}), 900), (_R(403, {}), yq._BLOCK_SEC),
+                   (_R(200, {"Content-Type": "text/html; charset=utf-8"}), yq._BLOCK_SEC)]:
+        try:
+            yq._check_block(r)
+            raise AssertionError("應該擋下")
+        except yq.Blocked as e:
+            assert e.args[1] == sec
+    yq._check_block(_R(200, {"Content-Type": "application/json"}))
+    yq._check_block(_R(500, {}))                 # 一般錯誤交給呼叫端計數
+
+
+def test_inflight_cap_refuses_new_requests(monkeypatch):
+    _fresh(monkeypatch)
+    monkeypatch.setattr(yq, "_inflight", {"n": yq._POOL_MAX})
+    try:
+        yq._get(object(), "https://x", yq.time.time() + 30)
+        raise AssertionError("應該拒絕")
+    except RuntimeError as e:
+        assert "卡著" in str(e)
+    assert yq._inflight["n"] == yq._POOL_MAX
+
+
+def test_price_outside_limits_rejected_and_wide_candidates():
+    x = dict(_row("1101.TW"), price={"raw": "30"})     # 漲停 26.4，成交 30：欄位矛盾
+    q = yq.parse_row(x, "2026-12-08")
+    assert q["price"] is None and not yq.usable(q, "2026-12-08")
+    assert yq.prev_matches_limits(10.0, 11.0, 9.0) and yq.prev_matches_limits(1.0, 1.1, 0.9)
+    assert yq._is_zero(yq.Decimal("1e-400")) is False and yq._is_zero(yq.Decimal("0")) is True
 
 
 def _snap_env(monkeypatch, hm, mis, yahoo):
@@ -259,9 +322,9 @@ def test_parse_row_time_formats_and_utc_day_cross():
 
 def test_prev_close_dropped_when_not_matching_limits():
     # 除權息日：漲跌停以參考價 20 計（22／18），Yahoo 昨收 24 對不上 → 昨收留空、漲跌不算
-    x = dict(_row("1101.TW"), limitUpPrice={"raw": "22"}, limitDownPrice={"raw": "18"})
+    x = dict(_row("1101.TW"), limitUpPrice={"raw": "22"}, limitDownPrice={"raw": "18"}, price={"raw": "21"})
     q = yq.parse_row(x, "2026-12-08")
-    assert q["prev_close"] is None and q["change_pct"] is None and q["price"] == 24.35
+    assert q["prev_close"] is None and q["change_pct"] is None and q["price"] == 21
     assert yq.parse_row(_row("1101.TW"), "2026-12-08")["prev_close"] == 24.0     # 一致時照用
 
 
@@ -319,7 +382,7 @@ def test_live_universe_backup_only_when_requested(monkeypatch):
 def test_frontend_and_overview_label_yahoo_source():
     from tests._appsrc import app_source
     src = app_source()
-    assert '"n_yahoo": len(snap.get("quotes_yahoo") or {})' in src
+    assert '"n_yahoo": len(yahoo_codes(snap))' in src
     js = open("templates/dashboard/36-market-overview.js", encoding="utf-8").read()
     assert "由 Yahoo 股市備援補上" in js and "漲跌家數含其中 ${+d.n_yahoo_breadth} 檔股票" in js
     assert "MIS 限流，其中" not in js                              # 只知道 MIS 報價不足，不一定是限流
@@ -500,3 +563,10 @@ def test_get_hard_deadline_even_when_headers_hang(monkeypatch):
         yq._get(sess, "u", t + 1.5)
     assert yq.time.time() - t < 3                                 # 對方卡住不回標頭：到期就不等
     ev.set()
+
+
+def test_yahoo_codes_dedupes_old_and_new_format():
+    import stock_universe as su
+    r = [1, 1, 1, "10:00:00", "2026-12-08", None, None, None, None, None]
+    snap = {"quotes": {"1101": r + ["yahoo"], "2330": r}, "quotes_yahoo": {"1101": r, "1102": r}}
+    assert su.yahoo_codes(snap) == {"1101", "1102"} and su.yahoo_codes(None) == set()

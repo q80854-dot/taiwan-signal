@@ -21,6 +21,7 @@ import os
 import re
 import threading
 import time
+from decimal import Decimal
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as _FutTimeout
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Iterable, List, Optional, Tuple
@@ -45,6 +46,11 @@ _lock = threading.Lock()
 _sectors_cache: Dict = {"date": None, "list": None}
 _stats: Dict = {"rounds": 0, "last_ok_at": None, "last_n": 0, "last_error": None, "last_secs": None, "last_mode": None}
 _pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="yahoo")   # 讓每個請求有硬性總期限（到期不等它）
+_POOL_MAX = 4
+_inflight = {"n": 0}       # 背景還在跑的請求數；滿了就不再送（卡住的請求不會越堆越多；Codex 第 5 輪）
+_block = {"until": 0.0, "why": None}    # Yahoo 明確拒絕（429／403／挑戰頁）後跨輪冷卻，期間不打任何 Yahoo 端點
+_BLOCK_SEC = 300
+_SWEEP_SEC = 60            # 指定代號查詢失敗、退回掃類股時，最多用多少秒（不拖住整份快照）
 
 
 def enabled() -> bool:
@@ -68,6 +74,8 @@ def _is_zero(v) -> bool:
         v = v.get("raw")
     if isinstance(v, bool):
         return False
+    if isinstance(v, Decimal):                  # JSON 數字以 Decimal 解析，1e-400 不會下溢成 0（Codex 第 5 輪）
+        return v == 0
     if isinstance(v, (int, float)):
         return v == 0
     return isinstance(v, str) and re.fullmatch(r"0+(?:\.0+)?", v.strip()) is not None
@@ -92,8 +100,9 @@ def _limits(ref: float, etf: bool) -> Tuple[float, float]:
 
 def _ref_candidates(lu: float, ld: float, etf: bool) -> List[float]:
     """在合法價位（依股票／ETF 升降單位）中，找出所有能同時推出這組漲跌停價的參考價。"""
-    c = lu / 1.1
-    x, hi, out = c * 0.97, c * 1.03, []
+    c1, c2 = lu / 1.1, ld / 0.9
+    x, hi, out = min(c1, c2) * 0.95 - 0.05, max(c1, c2) * 1.05 + 0.05, []     # 兩邊反推、含低價與跳檔邊界
+    x = max(x, 0.01)
     t = _tick(x, etf)
     x = round(math.ceil(x / t - 1e-9) * t, 4)
     for _ in range(2000):                       # 保護：最多 2000 個價位
@@ -164,6 +173,8 @@ def parse_row(x: Dict, today: str) -> Optional[Dict]:
     lu, ld = _pos(_num(x.get("limitUpPrice"))), _pos(_num(x.get("limitDownPrice")))
     _ht = str(x.get("holdingType") or "").upper()
     etf = True if _ht == "ETF" else (False if _ht == "EQUITY" else (True if code.startswith("00") else None))
+    if price and lu and ld and not (ld - 1e-6 <= price <= lu + 1e-6):
+        price = None       # 成交價超出自己給的漲跌停區間：欄位互相矛盾，這列不收（Codex 第 5 輪）
     if not prev_matches_limits(prev, lu, ld, etf):
         # 昨收推不出 Yahoo 給的兩邊漲跌停價（除權息、減資，或缺漲跌停價無從確認）：不拿它算漲跌，照實留空（Codex 12/08 第 2 輪）
         prev = None
@@ -198,7 +209,19 @@ class _Pacer:
         self.last = time.time()
 
 
+class Blocked(RuntimeError):
+    """Yahoo 明確拒絕（429、403、挑戰頁）：整輪停止、跨輪冷卻。"""
+
+
 def _read(sess, url: str, end: float):
+    try:
+        return _read0(sess, url, end)
+    finally:
+        with _lock:
+            _inflight["n"] -= 1
+
+
+def _read0(sess, url: str, end: float):
     left = end - time.time()
     r = sess.get(url, headers=_HEADERS, timeout=(min(4.0, left), min(8.0, left)), stream=True)
     if not hasattr(r, "iter_content"):         # 測試用的假回應
@@ -219,17 +242,50 @@ def _read(sess, url: str, end: float):
     return r
 
 
+def _json(r):
+    """數字以 Decimal 解析（不讓 1e-400 之類下溢成 0）。"""
+    try:
+        return r.json(parse_float=Decimal)
+    except TypeError:                           # 測試用的假回應不收參數
+        return r.json()
+
+
 def _get(sess, url: str, end: float):
     """GET，整個請求（連線、等標頭、讀本文）都不超過期限 end：在背景執行緒跑，到期就不等它（Codex 12/08 第 3、4 輪）。
     背景那個請求最晚在連線 4＋讀取閒置 8 秒、或下一塊資料到達時自行結束。"""
     left = end - time.time()
     if left < 1:
         raise RuntimeError("期限已到")
-    fut = _pool.submit(_read, sess, url, end)
+    with _lock:
+        if _inflight["n"] >= _POOL_MAX:
+            raise RuntimeError("先前的請求還卡著，這一輪不再送")
+        _inflight["n"] += 1
     try:
-        return fut.result(timeout=max(0.1, end - time.time()))
+        fut = _pool.submit(_read, sess, url, end)
+    except Exception:
+        with _lock:
+            _inflight["n"] -= 1
+        raise
+    try:
+        r = fut.result(timeout=max(0.1, end - time.time()))
     except _FutTimeout:
+        fut.cancel()
         raise RuntimeError("請求超過期限")
+    _check_block(r)
+    return r
+
+
+def _check_block(r):
+    code = getattr(r, "status_code", 200)
+    if code in (429, 403):
+        try:
+            ra = float((getattr(r, "headers", None) or {}).get("Retry-After") or 0)
+        except (TypeError, ValueError):
+            ra = 0
+        raise Blocked(f"HTTP {code}", max(_BLOCK_SEC, min(ra, 3600)))
+    ct = str((getattr(r, "headers", None) or {}).get("Content-Type") or "")
+    if code == 200 and "html" in ct.lower() and "json" not in ct.lower():
+        raise Blocked("回應是網頁（可能是驗證／挑戰頁）", _BLOCK_SEC)
 
 
 def _sectors(sess, pacer, today: str, end: float) -> List[Tuple[str, str, str]]:
@@ -266,6 +322,10 @@ def fetch_market(want, today: str, session=None, budget_sec: float = _BUDGET_SEC
     out: Dict[str, Dict] = {}
     if not want or not enabled():
         return out
+    if time.time() < _block["until"]:
+        _stats["last_error"] = f"Yahoo 暫停中（{_block['why']}），{int(_block['until'] - time.time())} 秒後再試"
+        _stats["last_mode"] = "blocked"
+        return out
     own = session is None
     sess = session or requests.Session()
     t0 = time.time()
@@ -277,12 +337,17 @@ def fetch_market(want, today: str, session=None, budget_sec: float = _BUDGET_SEC
     try:
         failed = _by_symbols(sess, pacer, today, want, mkt, out, end, st)
         if failed and time.time() < end - _REQ_MAX:
-            mode = "list+sweep"                  # 指定代號查詢失敗的那幾檔，改掃類股補
+            mode = "list+sweep"                  # 指定代號查詢失敗的那幾檔，改掃類股補（自己的短預算）
             st["fails"] = 0
-            _scan(sess, pacer, today, failed - set(out), out, end, st, mkt)
+            _scan(sess, pacer, today, failed - set(out), out, min(end, time.time() + _SWEEP_SEC), st, mkt)
+    except Blocked as e:
+        _block.update(until=time.time() + e.args[1], why=e.args[0])
+        _stats["last_error"] = f"Yahoo 拒絕（{e.args[0]}），暫停 {int(e.args[1])} 秒"
+        mode = "blocked"
+        logger.warning(f"yahoo_quotes：{_stats['last_error']}")
     finally:
         if own:
-            sess.close()
+            _close_when_idle(sess)
     _stats["rounds"] += 1
     _stats["last_mode"] = mode
     _stats["last_secs"] = round(time.time() - t0, 1)
@@ -292,6 +357,17 @@ def fetch_market(want, today: str, session=None, budget_sec: float = _BUDGET_SEC
     logger.info(f"yahoo_quotes：要求 {len(want)} 檔、取得 {len(out)} 檔、耗時 {_stats['last_secs']}s（{mode}）"
                 + (f"（{_stats['last_error']}）" if _stats["last_error"] else ""))
     return out
+
+
+def _close_when_idle(sess):
+    """沒有背景請求在用這個連線時才關（卡住的請求自己結束後，由垃圾回收釋放）。"""
+    with _lock:
+        busy = _inflight["n"] > 0
+    if not busy:
+        try:
+            sess.close()
+        except Exception:
+            pass
 
 
 def _accept(q, today: str, want: set, mkt: Dict, out: Dict) -> bool:
@@ -317,9 +393,11 @@ def _by_symbols(sess, pacer, today: str, want: set, mkt: Dict, out: Dict, end: f
             r = _get(sess, LIST_URL + syms, end)
             if r.status_code != 200:
                 raise RuntimeError(f"HTTP {r.status_code}")
-            d = r.json()
+            d = _json(r)
             if not isinstance(d, list):
                 raise RuntimeError("回應格式異常")
+        except Blocked:
+            raise
         except Exception as e:
             st["fails"] += 1
             _stats["last_error"] = f"Yahoo 指定代號查詢：{e}"
@@ -370,9 +448,11 @@ def _scan(sess, pacer, today: str, want: set, out: Dict[str, Dict], end: float, 
                 r = _get(sess, f"{QUOTES_URL};exchange={ex};offset={off};sectorId={sid}", end)
                 if r.status_code != 200:
                     raise RuntimeError(f"HTTP {r.status_code}")
-                d = r.json()
+                d = _json(r)
                 if not isinstance(d, dict) or not isinstance(d.get("list"), list):
                     raise RuntimeError("回應格式異常")
+            except Blocked:
+                raise
             except Exception as e:
                 st["fails"] += 1
                 _stats["last_error"] = f"Yahoo {ex}/{sid}：{e}"
