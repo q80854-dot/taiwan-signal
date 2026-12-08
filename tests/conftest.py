@@ -10,6 +10,8 @@ import config as _cfg  # noqa: E402
 _cfg.SYSTEM["db_path"] = os.environ["DB_PATH"]
 # 2026-12-06 NEW-10：站主名單只讀 OWNER_EMAILS（原始碼不再寫死）。測試預設一個假的站主帳號；個別測試可再 monkeypatch 覆寫。
 os.environ["OWNER_EMAILS"] = "owner-default@example.test"
+# 2026-12-08：盤中快照的鉅亨網備援預設關閉（測試不連外網）；要測鉅亨的測試自己 setenv CNYES_FALLBACK=1 並替換抓取函式
+os.environ["CNYES_FALLBACK"] = "0"
 
 
 import pytest
@@ -26,6 +28,16 @@ def _reset_protect():
     _app = sys.modules.get("app")              # 公開 API 共用結果（2026-12-03 稽核）：測試間不共用
     if _app is not None and hasattr(_app, "_RESP_CACHE"):
         _app._RESP_CACHE.clear()
+    _rt = sys.modules.get("realtime")          # 富果每分鐘共用額度、盤中備援降級狀態與官方昨收快取：測試間不共用（12/08）
+    if _rt is not None:
+        try:
+            _rt._fugle_calls.clear()
+            for _v in _rt._bk_health.values():
+                _v.update(demoted_until=0.0, why=None, at=None)
+            _rt._off_cache.update(day=None, map={}, at=0.0)
+            _rt._cn_fut = None
+        except Exception:
+            pass
     yield
 
 
@@ -164,3 +176,17 @@ def _clear_typhoon_removed_dates():
     m = sys.modules.get("data_fetcher")
     if m is not None and hasattr(m, "_typhoon_past"):
         m._typhoon_past.pop("removed", None)
+
+
+@pytest.fixture(autouse=True)
+def _reset_backup_health():
+    """盤中備援來源的健康狀態（降級期限）與鉅亨冷卻是模組層狀態，每個測試前歸零。"""
+    for name, attr in (("realtime", "_bk_health"),):
+        m = sys.modules.get(name)
+        if m is not None and hasattr(m, attr):
+            for v in getattr(m, attr).values():
+                v.update(demoted_until=0.0, why=None, at=None)
+    m = sys.modules.get("cnyes_quotes")
+    if m is not None:
+        m._block.update(until=0.0, why=None)
+    yield

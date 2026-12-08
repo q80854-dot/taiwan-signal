@@ -85,7 +85,7 @@ def test_breadth_and_fresh_prices(monkeypatch):
     q = {"A": {"date": "2026-10-07", "price": 11.0, "prev_close": 10.0, "limit_up": 11.0, "limit_down": 9.0},
          "B": {"date": "2026-10-07", "price": 9.0, "prev_close": 10.0, "limit_up": 11.0, "limit_down": 9.0},
          "C": {"date": "2026-10-07", "price": 10.0, "prev_close": 10.0},
-         "D": {"date": "2026-10-07", "price": None, "prev_close": 10.0},
+         "D": {"date": "2026-10-07", "price": None, "prev_close": 10.0, "vol_zero": True},   # 12/08：確認 0 量才算未成交
          "E": {"date": "2026-10-06", "price": 10.0, "prev_close": 10.0}}
     b = realtime.compute_breadth(q, "2026-10-07")
     assert (b["up"], b["down"], b["flat"], b["limit_up"], b["limit_down"], b["no_trade"], b["stale"]) == (1, 1, 1, 1, 1, 1, 1)
@@ -201,7 +201,7 @@ def test_fetch_indices_official_fallback(monkeypatch):
     monkeypatch.setattr(df, "_fetch_twii", lambda: {"price": 23000.0, "prev": 22900.0, "chg": 0.44, "chg_pt": 100.0, "source": "fugle"})
     out = realtime.fetch_indices()
     assert out["OTC"]["price"] == 220.5 and out["OTC"]["change_pct"] == 1.15
-    assert out["OTC"]["stale"] is True and out["OTC"]["source"] == "tpex_openapi"
+    assert out["OTC"]["stale"] is True and out["OTC"]["source"] == "櫃買中心日線"
     assert out["TAIEX"]["price"] == 23000.0 and out["TAIEX"]["stale"] is True
 
 

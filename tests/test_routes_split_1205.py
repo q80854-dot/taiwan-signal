@@ -19,6 +19,7 @@ ADDED_AFTER_SPLIT = [
     ["/apple-touch-icon.png", ["GET", "HEAD", "OPTIONS"], "apple_touch_icon"],
     ["/api/diagnostics/proxy_headers", ["GET", "HEAD", "OPTIONS"], "diagnostics_proxy_headers"],   # 12/06 SEC-02 站主唯讀診斷
     ["/api/market/index-contrib", ["GET", "HEAD", "OPTIONS"], "api_market_index_contrib"],   # 12/06 權值股貢獻點數
+    ["/api/admin/scan_funnel", ["GET", "HEAD", "OPTIONS"], "api_admin_scan_funnel"],   # 12/08 篩選漏斗站主檢查
 ]
 
 

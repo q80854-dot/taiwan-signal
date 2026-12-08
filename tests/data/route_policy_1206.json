@@ -15,6 +15,7 @@
  "GET /api/admin/notify_prefs": "owner",
  "GET /api/admin/ops": "owner",
  "GET /api/admin/perf": "owner",
+ "GET /api/admin/scan_funnel": "owner",
  "GET /api/admin/shadow": "owner",
  "GET /api/admin/shadow/export.csv": "owner",
  "GET /api/admin/status": "owner",

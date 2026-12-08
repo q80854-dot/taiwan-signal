@@ -211,8 +211,8 @@ from scheduled_jobs import (  # noqa: F401
     job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, job_premarket_scan,
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
     job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
-    job_intraday_check, _append_index_series, _take_snapshot, _MIS_LOW, _mis_low_check,
-    job_intraday_snapshot, _final_bars_today, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
+    job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _MIS_LOW, _mis_low_check,
+    job_intraday_snapshot, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
     _offhours_skip, job_warm_instrument, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, job_econ_warm, job_market_overview_warm,
@@ -296,6 +296,10 @@ def setup_scheduler():
     # check_intraday_price_alerts() 開頭的說明。
     scheduler.add_job(job_intraday_check,   CronTrigger(hour="9-13", minute="*", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_check", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_intraday_snapshot, CronTrigger(hour="9-13", minute="*/5", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_snapshot", replace_existing=True, max_instances=1, coalesce=True)
+    # 2026-12-08 今日分時即時化：每分鐘取一次指數（站主原選每 20 秒，同日 MIS 限流後改回每分鐘；加權＋櫃買合併 1 個 MIS 請求，走全域節流與斷路）
+    scheduler.add_job(job_index_tick, CronTrigger(hour="9-13", minute="*", second="30", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="index_tick", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=15)
+    # 2026-12-08 站主「沒抓到的部分補齊」：收盤後用證交所官方每 5 秒指數把今日分時整條換掉（13:40～15:50，工作內判斷時間與是否已完成）
+    scheduler.add_job(job_index_backfill, CronTrigger(hour="13-15", minute="*/10", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="index_backfill", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_final_bars, CronTrigger(hour="13-16", minute="*/10", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="final_bars", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_market_extras, CronTrigger(hour="8,17,21", minute=45, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="market_extras", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_finmind_warm, CronTrigger(hour="8,14,15,16,17,18,20,22", minute=50, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="finmind_warm", replace_existing=True, max_instances=1, coalesce=True)
@@ -856,6 +860,16 @@ def api_state():
         _lap("signals_db_fallback")
         hist, audit = store.get_scan_history(5), store.get_meta("last_scan_audit")
         _lap("history_audit")
+        # ★ 2026-12-08 篩選漏斗完善：同一 run_id 的各階段與各關卡淘汰數（只有計數，不含個股）
+        try:
+            import scan_funnel
+            # /api/state 有 5 秒共用快取、不分看的人：這裡一律組「會員版」（owner=False），
+            # 站主才看的系統狀態走 /api/admin/scan_funnel（Codex 12/08 諮詢指出）
+            funnel = scan_funnel.build(audit, hist, False, scan_funnel.cached_selection_counts)
+        except Exception as _e:
+            logger.warning(f"api_state: 篩選漏斗組裝失敗（前端改用舊欄位）: {_e}")
+            funnel = None
+        _lap("scan_funnel")
         today_final = _today_final_status(store)
         _lap("today_final")
         resp = jsonify({
@@ -873,6 +887,7 @@ def api_state():
             "sentiment_zh":   market.get("sentiment_zh") or "—",
             "scan_history":   hist,
             "scan_audit":     audit,
+            "scan_funnel":    funnel,
             "material_news_count": news_count,
             "material_news_ok":    news_ok,
             "today_final":         today_final,
@@ -2450,7 +2465,8 @@ def _rk_row(s):
     val, est = _rk_value(s)
     return {"code": s.get("code"), "name": s.get("name"), "sector": s.get("sector") or "", "market": s.get("market"),
             "close": c, "change_pct": s.get("change_pct"), "volume_lots": int(v),
-            "value_yi": round(val / 1e8, 2), "value_est": est, "is_etf": bool(s.get("is_etf"))}
+            "value_yi": round(val / 1e8, 2), "value_est": est, "is_etf": bool(s.get("is_etf")),
+            "backup": bool(s.get("live_source")), "backup_src": _BK_SRC.get(s.get("live_source"))}   # 價量來自備援（MIS 報價不足時），畫面標示來源
 
 
 def _rk_sector_tables(uni):
@@ -2478,8 +2494,11 @@ def _rk_sector_tables(uni):
         heat.append({"sector": sec, "n": len(L), "avg": round(sum(s["change_pct"] for s in L) / len(L), 2),
                      "up": sum(1 for s in L if s["change_pct"] > 0), "down": sum(1 for s in L if s["change_pct"] < 0),
                      "share": _share(by_all.get(sec, L)),
-                     "leader": {"code": lead["code"], "name": lead["name"], "chg": lead["change_pct"]},
-                     "laggard": {"code": lag["code"], "name": lag["name"], "chg": lag["change_pct"]}})
+                     # 價格來自盤中備援時帶來源名稱，畫面標示（Claude 審查 12/08）
+                     "leader": {"code": lead["code"], "name": lead["name"], "chg": lead["change_pct"],
+                                "src": _BK_SRC.get(lead.get("live_source"))},
+                     "laggard": {"code": lag["code"], "name": lag["name"], "chg": lag["change_pct"],
+                                 "src": _BK_SRC.get(lag.get("live_source"))}})
     heat.sort(key=lambda x: -x["avg"])
     # 類股表現（全部類股；與熱度同一份對齊資料，漲跌與成交比重同源）
     # 以全部列分組：整個類股都缺漲跌幅時仍保留成交比重，平均漲跌留空（Codex 排行榜審查第 4 輪）
@@ -2501,7 +2520,7 @@ def api_market_rankings():
     全部由 build_full_universe() 既有快取算出，不額外打外部 API。"""
     try:
         from stock_universe import build_live_universe, get_universe_data_meta, dominant_quote_key, quote_phase
-        uni0 = [s for s in build_live_universe() if s.get("close") and not s.get("no_trade_today") and not s.get("no_trade_date")
+        uni0 = [s for s in build_live_universe(include_backup=True) if s.get("close") and not s.get("no_trade_today") and not s.get("no_trade_date")
                 and not s.get("price_is_ref")]   # 參考價（昨收）不上今天的榜
         out = {}
         # 2026-12-02（第三方審查／Codex 根因 2）：每個市場只用「多數股票所在的那個交易日」，
@@ -2603,7 +2622,7 @@ def _inst_rank_compute(flow, info=None):
     meta_ok = f_date is not None and f_src is not None
     # 缺日期時日期與來源都標「—」、結果不快取。不用 inst_status()：那是最近一次抓取的狀態，可能是另一份資料
     # （UI5 合併審查第 2 輪 12/06）。
-    px = {s.get("code"): s for s in build_live_universe()}
+    px = {s.get("code"): s for s in build_live_universe(include_backup=True)}
     rows = []
     for code, v in flow.items():
         u = px.get(code) or {}
@@ -2614,6 +2633,7 @@ def _inst_rank_compute(flow, info=None):
         # 不用相減推算（可能差 1 張，淨額 0 會被排進買超或賣超），顯示「—」、不列入自營商排行（UI5 合併審查 12/06）
         rows.append({"code": code, "name": v.get("name") or u.get("name"), "sector": u.get("sector") or "",
                      "close": u.get("close"), "change_pct": u.get("change_pct"),
+                     "backup": bool(u.get("live_source")), "backup_src": _BK_SRC.get(u.get("live_source")),
                      "foreign": fo, "trust": tr, "dealer": de, "total": to})
 
     def top(k, buy):
@@ -3065,18 +3085,23 @@ def api_public_pulse():
         from state_store import store
         snap = store.get_meta("intraday_snapshot") or {}
         idx = snap.get("indices") or {}
-        src, snap_time = "intraday_snapshot", snap.get("time")
-        if not any((v or {}).get("price") for v in idx.values()):
-            idx = store.get_meta("index_last") or {}            # 即時來源失敗時退回最後一次成功的指數
-            src, snap_time = "index_last", None                 # 備援時不沿用快照時間
-        name = "TAIEX" if "TAIEX" in idx else next(iter(idx), None)
-        v = idx.get(name) or {}
-        cur = store.get_meta("index_intraday") or {}
+        last = store.get_meta("index_last") or {}
         today = realtime.now_tpe().strftime("%Y-%m-%d")
+        src, snap_time = "intraday_snapshot", snap.get("time")
+        name = "TAIEX" if ("TAIEX" in idx or "TAIEX" in last) else next(iter(idx), None) or next(iter(last), None)
+        v = idx.get(name) or {}
+        lv = last.get(name) if isinstance(last.get(name), dict) else {}
+        # 依各自的資料日期挑最新的值（Codex／Claude 審查 12/08）：快照這一輪的值是官方日線備援（stale、沒有日期）
+        # 或沒有值，而最後一次成功的指數是今天的 → 用最後一次成功的值；都不是今天就照實標舊資料
+        # 依（資料日期、是否即時、成交時間）比新舊，較新的才用（Codex 12/08 第 7 輪：同日 11:00 勝過 10:50、今天勝過昨天）
+        _rank = realtime.index_rank
+        if lv.get("price") and (not v.get("price") or _rank(lv) > _rank(v)):
+            v, src, snap_time = lv, "index_last", None          # 備援時不沿用快照時間
+        cur = store.get_meta("index_intraday") or {}
         series = (cur.get("series") or {}).get(name, []) if cur.get("date") == today else []
         prev = v.get("prev_close")
         price = v.get("price")
-        vdate = v.get("date")
+        vdate = v.get("date") or v.get("data_date")   # 日線備援只帶 data_date：照實回傳資料日期（Claude 審查第 9 輪）
         # ★ 2026-10-28：收盤後以證交所官方當日收盤為準（盤中快照可能停在最後一次輪詢，例如 10:30），
         # 避免側欄／首頁顯示的加權指數與總覽 K 線的官方收盤不一致。
         price_type = "snapshot"                                   # 盤中或備援快照；官方收盤取到才改 official_close
@@ -3084,7 +3109,8 @@ def api_public_pulse():
             try:
                 from data_fetcher import twse_index_history
                 pts = twse_index_history(1) or []
-                if pts and pts[-1][0] >= (vdate or ""):
+                # 比較基準含日線備援的資料日期（data_date）：昨天的官方收盤不可蓋掉今天的值（Codex 12/08 第 8 輪）
+                if pts and pts[-1][0] >= (vdate or v.get("data_date") or ""):
                     vdate, price = pts[-1][0], pts[-1][4]
                     prev = pts[-2][4] if len(pts) > 1 else prev
                     price_type, src, snap_time = "official_close", "twse_MI_5MINS_HIST", None
@@ -3096,8 +3122,17 @@ def api_public_pulse():
         sess = get_market_session()
         return jsonify({"ok": bool(v), "name": name, "price": price, "prev": prev, "chg": chg, "pct": pct,
                         "date": vdate, "price_type": price_type, "source": src,
+                        # 不是今天的即時值（官方日線備援、或最後成功值是前幾天的）：照實標示，畫面不可當成今天盤中
+                        # 同日但成交時間落後 10 分鐘以上的盤中值也不算即時（Codex 12/08 第 12 輪）
+                        "stale": price_type == "snapshot" and bool(v) and (bool(v.get("stale")) or (vdate or "") != today
+                                                                         or not realtime.index_fresh(v)),
+                        "feed": v.get("source") if price_type == "snapshot" else None,
                         "as_of": (v.get("time") or snap_time) if price_type == "snapshot" else None,
-                        "series": series[-80:], "market_open": realtime.market_open(),
+                        # 今日分時改每分鐘一點後（全天約 271 點），平均抽 80 點、保留首尾，仍涵蓋全天（不是只剩最後 80 分鐘；
+                        # 合併審查 12/08）；回傳維持 [時間, 點位]
+                        "series": [p[:2] for p in (series if len(series) <= 80 else
+                                                   [series[round(i * (len(series) - 1) / 79)] for i in range(80)])],
+                        "market_open": realtime.market_open(),
                         "session": sess.get("session"), "session_zh": sess.get("session_zh")})
     except Exception:
         return jsonify({"ok": False})
@@ -3249,6 +3284,9 @@ def api_stock_report(code):
         return jsonify({"ok": False, "error": "財報整理產生失敗"}), 500
 
 
+_BK_SRC = {"cnyes": "鉅亨網", "yahoo": "Yahoo", "fugle": "富果"}     # 盤中備援來源的畫面名稱（2026-12-08）
+
+
 def _snap_time_label(at):
     if not at:
         return None
@@ -3259,7 +3297,8 @@ def _snap_time_label(at):
 
 @app.route("/api/intraday/overview")
 def api_intraday_overview():
-    """盤中市場總覽：指數、漲跌家數、漲跌停家數，皆來自最近一次官方即時快照；超過 10 分鐘就標示過期。"""
+    """盤中市場總覽：指數、漲跌家數、漲跌停家數，來自最近一次盤中快照（證交所 MIS；MIS 限流時部分個股由 Yahoo 股市備援補，
+    n_yahoo 標示檔數，畫面照實標出來源）；超過 10 分鐘就標示過期。"""
     try:
         import realtime, time as _t
         from state_store import store
@@ -3267,17 +3306,47 @@ def api_intraday_overview():
         at = snap.get("at")
         age = round(_t.time() - at) if at else None
         today = realtime.now_tpe().strftime("%Y-%m-%d")
-        idx = snap.get("indices") or {}
-        from stock_universe import snap_is_final
+        idx = dict(snap.get("indices") or {})
+        # 與未登入首頁同一套新舊比較：快照這一輪較舊（例如鉅亨 10:50）時改用最後一次成功的較新值（MIS 11:00），
+        # 市場總覽卡片不倒退（Codex 12/08 第 8 輪）
+        try:
+            _last = store.get_meta("index_last") or {}
+            for _k, _lv in _last.items():
+                if isinstance(_lv, dict) and _lv.get("price") and _k in ("TAIEX", "OTC"):
+                    _sv = idx.get(_k) or {}
+                    if not _sv.get("price") or realtime.index_rank(_lv) > realtime.index_rank(_sv):
+                        idx[_k] = _lv
+        except Exception as _e:
+            logger.warning(f"api_intraday_overview index_last: {_e}")
+        from stock_universe import snap_is_final, yahoo_codes
         final = bool(at and snap_is_final(snap, _t.time()))
-        fresh = bool(at and age is not None and age <= 600 and any((v or {}).get("date") == today for v in idx.values()))
-        if final and any((v or {}).get("date") == today for v in idx.values()):
+        _live_ix = lambda v: realtime.index_fresh(v or {})       # 日期是今天、不是日線、盤中成交時間不落後 10 分鐘（Codex 12/08 第 12 輪）
+        # 各指數自己標是否為官方（MIS）收盤定案值：快照在收盤後拍，不代表每個指數都是官方收盤（Codex 12/08 第 12 輪）
+        # 逐指數另標是否即時（合併後選出的值各自判斷；Codex 12/08 第 13 輪）
+        idx = {k: (dict(v, final_official=realtime.index_final_official(v), fresh=realtime.index_fresh(v)) if isinstance(v, dict) else v)
+               for k, v in idx.items()}
+        _six = (snap.get("indices") or {}).values()      # 「即時」只看這一輪快照本身（補上的最後成功值可能是較早的）
+        fresh = bool(at and age is not None and age <= 600 and any(_live_ix(v) for v in _six))
+        if final and any(_live_ix(v) for v in (snap.get("indices") or {}).values()):
             fresh = True
         return jsonify({"ok": bool(snap), "fresh": fresh, "final": final, "age_secs": age, "market_open": realtime.market_open(),
                         "indices": idx, "breadth": snap.get("breadth"), "n_ok": snap.get("n_ok"),
                         "n_req": snap.get("n_req"), "completeness": snap.get("completeness"),
                         "coverage": realtime.snap_quality(snap) if snap else None,
                         "n_stock_req": snap.get("n_stock_req"), "n_stock_today": snap.get("n_stock_today"),
+                        # 備援（鉅亨、Yahoo、富果）：快照補了幾檔、其中實際算進漲跌家數的股票幾檔（2026-12-08）
+                        "n_mis_today": snap.get("n_mis_today"),
+                        # 新格式 quotes_yahoo＋舊格式第 11 欄標 yahoo 的列都算、去重，與 live_status 同一算法（Codex 第 4、5 輪）
+                        "n_cnyes": len(snap.get("quotes_cnyes") or {}),
+                        "n_cnyes_breadth": (snap.get("breadth") or {}).get("n_cnyes") or 0,
+                        "n_yahoo": len(yahoo_codes(snap)), "n_fugle": len(snap.get("quotes_fugle") or {}),
+                        "n_fugle_breadth": (snap.get("breadth") or {}).get("n_fugle") or 0,
+                        "n_yahoo_breadth": (snap.get("breadth") or {}).get("n_yahoo") or 0,
+                        # 廣度自己的新鮮度（快照是今天、10 分鐘內，或今日收盤定案）；指數全缺時畫面用它判斷（Codex 第 3 輪）
+                        # 還要有可判定漲跌的股票，才算「廣度是新的」（全部未知時不標盤中即時；Codex 第 4 輪）
+                        "breadth_fresh": bool(at and (final or (age is not None and age <= 600))
+                                              and datetime.fromtimestamp(at, realtime.TZ).date() == realtime.now_tpe().date()
+                                              and sum((snap.get("breadth") or {}).get(k) or 0 for k in ("up", "down", "flat")) > 0),
                         # 取樣時間；快照不是今天的就連日期一起顯示（跨日沿用的舊快照不能看起來像今天）
                         "snap_time": _snap_time_label(at),
                         "snap_today": (datetime.fromtimestamp(at, realtime.TZ).date() == realtime.now_tpe().date()) if at else None,
@@ -3288,7 +3357,7 @@ def api_intraday_overview():
 
 @app.route("/api/intraday/series")
 def api_intraday_series():
-    """當日指數走勢（每 5 分鐘一點，從開盤累積；隔日重置）。"""
+    """當日指數走勢（盤中每分鐘取點，走勢圖每分鐘一點、同一分鐘以較新取點為準；從開盤累積，隔日重置）。"""
     try:
         import realtime
         from state_store import store
@@ -3298,9 +3367,18 @@ def api_intraday_series():
             return jsonify({"ok": False, "error": "盤中走勢暫時讀不到，請稍後再試"}), 503
         cur = cur if isinstance(cur, dict) else {}
         today = realtime.now_tpe().strftime("%Y-%m-%d")
+        # trading_day：今天是否開市（官方休市表與颱風判定）；prev_td：前一個交易日（跳過週末與國定假日），
+        # 前端用來核對昨收是不是前一交易日的收盤（2026-12-08 Codex 第 3 輪：連假後不誤判）
+        import data_fetcher as _dfm
+        _sess = _dfm.get_market_session().get("session")
+        cal = {"trading_day": _sess not in ("weekend", "holiday"), "prev_td": _dfm.prev_trading_day(realtime.now_tpe())}
         if cur.get("date") != today:
-            return jsonify({"ok": True, "date": today, "series": {}, "prev": {}})
-        return jsonify({"ok": True, "date": today, "series": cur.get("series", {}), "prev": cur.get("prev", {})})
+            return jsonify({"ok": True, "date": today, "series": {}, "prev": {}, "last": {},
+                            "market_open": realtime.market_open(), **cal})
+        # last：各指數今天最新一筆 MIS 即時開盤／最高／最低／現價與取點時間（分時卡在官方日線公布前顯示）
+        return jsonify({"ok": True, "date": today, "series": cur.get("series", {}), "prev": cur.get("prev", {}),
+                        "last": cur.get("last", {}), "official": cur.get("official", {}),
+                        "market_open": realtime.market_open(), **cal})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
 
@@ -3544,7 +3622,11 @@ def api_quote_status():
                         "official_bars": _df._obar_stats,
                         "snapshot_priced": sum(1 for v in _qs.values() if v and v[0]),
                         "snapshot_at": snap.get("at"), "snapshot_n": snap.get("n_ok"),
-                        "snapshot_secs": snap.get("secs")})
+                        "snapshot_secs": snap.get("secs"), "snapshot_yahoo": snap.get("n_yahoo"),
+                        "snapshot_cnyes": snap.get("n_cnyes"), "snapshot_fugle": snap.get("n_fugle"),
+                        "backup_check": snap.get("backup_check"),
+                        "cnyes": __import__("cnyes_quotes").status(),
+                        "yahoo": __import__("yahoo_quotes").status()})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -3726,7 +3808,7 @@ def _peers_block(code, sec):
     from stock_universe import build_live_universe, dominant_quote_key, quote_phase
     from fundamentals import fetch_valuation_map
     vm = fetch_valuation_map()
-    same = [x for x in build_live_universe() if x.get("sector") == sec and not x.get("is_etf") and x.get("close")]
+    same = [x for x in build_live_universe(include_backup=True) if x.get("sector") == sec and not x.get("is_etf") and x.get("close")]
     # 2026-12-03（Codex 排行榜審查）：成交值排序、平均漲跌與名次只用同一個（日期, 行情階段）的同業，
     # 不把昨日收盤與今日盤中混在一起；估值排名（官方估值表）仍用全產業
     _pk = dominant_quote_key(same)
@@ -3772,6 +3854,7 @@ def _peers_block(code, sec):
                               "pe": (vm.get(x.get("code")) or {}).get("pe"),
                               "yield_pct": (vm.get(x.get("code")) or {}).get("yield_pct"),
                               "pb": (vm.get(x.get("code")) or {}).get("pb"), "self": x.get("code") == code,
+                              "backup": bool(x.get("live_source")), "backup_src": _BK_SRC.get(x.get("live_source")),
                               "other_time": not _pk or (x.get("quote_date"), quote_phase(x)) != _pk}
                              for x in top]}
 

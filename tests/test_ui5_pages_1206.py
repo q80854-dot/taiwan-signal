@@ -44,7 +44,7 @@ def test_inst_rank_dealer_and_total_lists_cached(monkeypatch):
         return data, dict(meta["v"])     # 真實函式有快取：同一份資料回同一個物件，日期與來源一起回
     monkeypatch.setattr(data_fetcher, "fetch_institutional_flow_info", flow)
     monkeypatch.setattr(data_fetcher, "inst_status", lambda: {"date": "20261204"})   # 不得拿來補日期
-    monkeypatch.setattr(stock_universe, "build_live_universe", lambda: [
+    monkeypatch.setattr(stock_universe, "build_live_universe", lambda *a, **k: [
         {"code": "2330", "name": "台積電", "close": 1000, "change_pct": 1.0, "quote_date": "2026-12-04"},
         {"code": "2317", "name": "鴻海", "close": 200, "change_pct": -1.0, "quote_date": "2026-12-04"},
         {"code": "1101", "name": "台泥", "close": 30, "change_pct": 0.0, "quote_date": "2026-12-04"},
@@ -86,7 +86,7 @@ def test_inst_rank_db_stale_copy_labelled(monkeypatch):
     flow = {"2330": {"name": "台積電", "foreign_net": 9, "trust_net": 0, "total_net": 9, "dealer_net": 0}}
     monkeypatch.setattr(data_fetcher, "fetch_institutional_flow_info",
                         lambda: (flow, {"date": "20261203", "stale": True, "source": "db"}))
-    monkeypatch.setattr(stock_universe, "build_live_universe", lambda: [{"code": "2330", "close": 1000}])
+    monkeypatch.setattr(stock_universe, "build_live_universe", lambda *a, **k: [{"code": "2330", "close": 1000}])
     with A.app.test_request_context("/api/market/inst-rank"):
         d = A.api_market_inst_rank().get_json()
     assert d["foreign_buy"][0]["foreign"] == 9 and d["date"] == "20261203" and d["stale"] is True
@@ -102,7 +102,7 @@ def test_inst_rank_fails_loud_and_labels_finmind(monkeypatch):
     body, code = (rv[0].get_json(), rv[1]) if isinstance(rv, tuple) else (rv.get_json(), rv.status_code)
     assert code == 503 and body["load_failed"] is True and "foreign_buy" not in body           # 不回空榜冒充成功
     flow = {"2330": {"name": "台積電", "foreign_net": 1, "trust_net": 1, "total_net": 3, "dealer_net": 1}}
-    monkeypatch.setattr(stock_universe, "build_live_universe", lambda: [{"code": "2330", "close": 1000}])
+    monkeypatch.setattr(stock_universe, "build_live_universe", lambda *a, **k: [{"code": "2330", "close": 1000}])
     out = A._inst_rank_compute(flow, {"date": "20261203", "stale": False, "source": "finmind"})
     assert out["date"] == "20261203" and out["source_kind"] == "finmind" and "FinMind" in out["source"]
 
@@ -284,12 +284,12 @@ def test_frontend_wiring_strings():
               "x6FailNote([['月營收與估值','/api/fundamentals_radar?kind=all']])"):
         assert k in HTML, k
     assert "['db','自營商買超']" in HTML and "['as','三大法人賣超']" in HTML
-    assert "serOld=!!(ser&&ser.date&&ser.date!==x7Today())" in HTML
+    assert "serOld=!!(ser&&ser.date&&ser.date!==td)" in HTML and "td=x7Today()" in HTML   # 12/08 搬進 m6IntraBody
     assert "rep&&rep.dates_load_failed?(dates.length?`近 ${dates.length} 份（部分日期這次讀不到）`:'日期清單這次讀不到')" in HTML   # 部分讀不到時照列讀到的（p2sec 合併審查）
     assert "if(ifs&&!(ifs.dates||[]).length)_x6.t['/api/market/inst-flow-sectors?days=5']=0;" in HTML                       # 沿用的舊分時不畫成今日
     assert "then(j=>(j&&typeof j==='object')?((!r.ok&&!j.error)?Object.assign({},j,{error:'http_'+r.status}):j):{error:'bad_response_'+r.status})" in HTML   # 代理回空的 5xx 不說成「尚未產生」
     assert "onclick=\"b7Run('${jsA(String(r.ticker).split('.')[0])}')" in HTML
-    assert "ser&&!serOld&&ser.prev" in HTML and "pv&&pts.length>=5?' · 虛線為昨收" in HTML
+    assert "ser&&!serOld&&ser.prev" in HTML and ".concat(pv?[[+pv,'昨收',_pvL?'left':'right']]:[])" in HTML   # 12/08 昨收改標在圖上（與其他標籤太近時放左邊）
 
 
 # ---------- 瀏覽器行為 ----------
@@ -533,7 +533,7 @@ def test_inst_rank_unknown_source_not_labelled_t86(monkeypatch):
     import data_fetcher, stock_universe
     flow = {"2330": {"name": "台積電", "foreign_net": 1, "trust_net": 1, "total_net": 3, "dealer_net": 1}}
     monkeypatch.setattr(data_fetcher, "inst_status", lambda: {})
-    monkeypatch.setattr(stock_universe, "build_live_universe", lambda: [{"code": "2330", "close": 1000}])
+    monkeypatch.setattr(stock_universe, "build_live_universe", lambda *a, **k: [{"code": "2330", "close": 1000}])
     out = A._inst_rank_compute(flow, {"date": "20261204", "stale": False, "source": None})
     assert out["source_kind"] is None and "T86" not in out["source"] and out["source"].startswith("—")
     # 這一份沒帶日期，而最近一次抓取狀態是另一份 T86 資料：仍不得冠到這一份上
@@ -571,7 +571,7 @@ def test_inst_rank_cache_keyed_by_meta_and_unknown_date_hides_source(monkeypatch
     data = {"2330": {"name": "台積電", "foreign_net": 1, "trust_net": 1, "total_net": 3}}
     meta = {"v": {"date": None, "stale": False, "source": "twse_t86"}}
     monkeypatch.setattr(data_fetcher, "fetch_institutional_flow_info", lambda: (data, dict(meta["v"])))
-    monkeypatch.setattr(stock_universe, "build_live_universe", lambda: [
+    monkeypatch.setattr(stock_universe, "build_live_universe", lambda *a, **k: [
         {"code": "2330", "name": "台積電", "close": 1000, "change_pct": 1.0, "quote_date": "2026-12-04"}])
 
     def get():
@@ -612,7 +612,7 @@ def test_inst_rank_unknown_meta_not_in_shared_cache(monkeypatch):
     data = {"2330": {"name": "台積電", "foreign_net": 1, "trust_net": 1, "total_net": 3, "dealer_net": 1}}
     monkeypatch.setattr(data_fetcher, "fetch_institutional_flow_info",
                         lambda: (data, {"date": None, "stale": False, "source": "twse_t86"}))
-    monkeypatch.setattr(stock_universe, "build_live_universe", lambda: [
+    monkeypatch.setattr(stock_universe, "build_live_universe", lambda *a, **k: [
         {"code": "2330", "name": "台積電", "close": 1000, "change_pct": 1.0, "quote_date": "2026-12-04"}])
     c = A.app.test_client()
     r1 = c.get("/api/market/inst-rank")
@@ -674,7 +674,7 @@ def test_inst_rank_dealer_missing_codes_with_sector(monkeypatch):
     import stock_universe
     flow = {"2330": {"name": "台積電", "foreign_net": 1, "trust_net": 1, "total_net": 3, "dealer_net": 1},
             "1101": {"name": "台泥", "foreign_net": 1, "trust_net": 1, "total_net": 2}}
-    monkeypatch.setattr(stock_universe, "build_live_universe", lambda: [
+    monkeypatch.setattr(stock_universe, "build_live_universe", lambda *a, **k: [
         {"code": "2330", "close": 1000, "sector": "半導體業"}, {"code": "1101", "close": 40, "sector": "水泥工業"}])
     out = A._inst_rank_compute(flow, {"date": "20261204", "source": "twse_t86"})
     assert out["dealer_missing"] is True and out["dealer_missing_codes"] == {"1101": "水泥工業"}
@@ -845,7 +845,7 @@ def test_inst_rank_meta_cases_recompute_or_hit(monkeypatch):
     import data_fetcher, stock_universe
     n = {"u": 0}
 
-    def uni():
+    def uni(*a, **k):
         n["u"] += 1
         return [{"code": "2330", "name": "台積電", "close": 1000, "change_pct": 1.0, "quote_date": "2026-12-04"}]
     data = {"2330": {"name": "台積電", "foreign_net": 1, "trust_net": 1, "total_net": 3, "dealer_net": 1}}

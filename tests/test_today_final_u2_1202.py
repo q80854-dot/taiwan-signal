@@ -59,7 +59,7 @@ def test_legacy_slot_marker(monkeypatch):
 def test_overview_renders_row():
     import os
     src = open(os.path.join(os.path.dirname(__file__), "..", "templates", "dashboard.html"), encoding="utf-8").read()
-    assert "今日已定案：沒有符合條件的訊號" in src and "今天的正式定案沒有完成——今日沒有正式訊號" in src
+    assert "今日已定案：沒有發出新訊號" in src and "今天的正式定案沒有完成——今日沒有正式訊號" in src
     assert "window._v4oTF=d.today_final" in src and 'role="status"' in src
 
 

@@ -104,6 +104,13 @@ def _fetch_fugle_index(symbol: str) -> Optional[Dict]:
     if not FUGLE_API_KEY:
         return None
     try:
+        try:
+            import realtime as _rt
+            if not _rt.fugle_take(0):   # 與個股報價共用每分鐘額度：先查再記，滿了就不送（Codex 12/08 第 8 輪）
+                logger.info(f"富果指數 {symbol}：本分鐘額度已滿，改用其他來源")
+                return None
+        except Exception:
+            pass
         r = requests.get(
             f"{FUBON_PUBLIC_BASE}/stock/intraday/quote/{symbol}",
             headers={**HEADERS, "X-API-KEY": FUGLE_API_KEY},
@@ -389,12 +396,40 @@ def twse_index_history(months: int = 12) -> list:
     2026-10-28：加入開高低，供總覽頁加權指數卡畫日 K。"""
     months = index_months_bucket(months)
     ck = f"twse_index_ohlc_{months}_{_index_recent_yms(1)[0]}"     # 2026-12-05：鍵含本月，跨月後不沿用上個月的區間
-    if c := _cache_get(ck, 1800):
+    if c := _index_hist_cached(ck):
         return c
     with _sf_hold(ck):      # 同一個月數同時只抓一次（逐月抓、最多 24 個請求）
-        if c := _cache_get(ck, 1800):
+        if c := _index_hist_cached(ck):
             return c
         return _twse_index_history_build(months, ck)
+
+
+def _index_hist_cached(ck: str):
+    """有缺月的快取項目（partial）照原本的 2 分鐘重試間隔；完整的才套用收盤後縮短規則（2026-12-08 Codex 第 3 輪）。"""
+    e = _cache.get(ck)
+    if not e:
+        return None
+    ttl = 1800 if e.get("partial") else _index_hist_ttl(e.get("data"))
+    return e["data"] if time.time() - e["ts"] < ttl else None
+
+
+def _index_hist_ttl(cached) -> int:
+    """日線快取時間：交易日 13:30–16:00 且快取裡還沒有今天那根時縮成 5 分鐘（收盤後官方日線公布，
+    總覽頁要能在幾分鐘內改用官方收盤；2026-12-08 Codex），其餘（含國定假日、颱風休市）維持 30 分鐘。只影響本月那一次請求。"""
+    now = datetime.now(timezone.utc) + timedelta(hours=8)
+    hm = now.hour * 60 + now.minute
+    try:
+        closed = _closure_reason(now) is not None
+    except Exception:
+        closed = False
+    if now.weekday() < 5 and 810 <= hm <= 960 and not closed:
+        today = now.strftime("%Y-%m-%d")
+        try:
+            if not cached or str(cached[-1][0])[:10] != today:
+                return 300
+        except Exception:
+            return 300
+    return 1800
 
 
 _INDEX_MONTH_TTL = 12 * 3600
@@ -454,7 +489,7 @@ def _twse_index_history_build(months: int, ck: str) -> list:
         if ym in by_month and ym not in missing and not past.get(ym):
             _cache_set(f"twse_idx_m_{ym}", by_month[ym])
     if missing:
-        _cache[ck] = {"data": pts, "ts": time.time() - 1800 + 120}     # 有缺月：只快取 2 分鐘，很快再補一次
+        _cache[ck] = {"data": pts, "ts": time.time() - 1800 + 120, "partial": True}     # 有缺月：只快取 2 分鐘，很快再補一次
         return pts
     return _cache_set(ck, pts)
 
@@ -1606,6 +1641,12 @@ def _fugle_last_price(code: str):
     if not FUGLE_API_KEY:
         return None
     try:
+        try:
+            import realtime as _rt
+            if not _rt.fugle_take(0):   # 共用每分鐘額度：滿了就不送（改由呼叫端的 Yahoo 退路；Codex 12/08 第 8 輪）
+                return None
+        except Exception:
+            pass
         r = requests.get(f"{FUBON_PUBLIC_BASE}/stock/intraday/quote/{code}",
                          headers={**HEADERS, "X-API-KEY": FUGLE_API_KEY}, timeout=(3, 6))
         if r.status_code != 200:
@@ -3323,6 +3364,20 @@ def _is_trading_session() -> bool:
 
 def fetch_stock_institutional(code: str, date_str=None) -> Dict:
     return fetch_institutional_flow(date_str).get(code, {})
+
+def prev_trading_day(now) -> Optional[str]:
+    """now（台北時間）之前最近一個交易日 YYYY-MM-DD：跳過週末、官方國定假日與已判定並存下的颱風休市日
+    （_closure_reason；2026-12-08 審查）。出錯時回 None（前端就退回「前一個平日」規則）。"""
+    try:
+        d = now
+        for _ in range(20):
+            d = d - timedelta(days=1)
+            if d.weekday() < 5 and _closure_reason(d) is None:
+                return d.strftime("%Y-%m-%d")
+    except Exception:
+        return None
+    return None
+
 
 def get_market_session() -> Dict:
     now = datetime.now(timezone(timedelta(hours=8)))

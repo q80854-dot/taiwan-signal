@@ -472,6 +472,19 @@ html[data-theme] #page-freshness .panel>.x-sc{padding:4px 22px 18px}
 .s8-fs .bx{border-radius:12px;background:var(--s2);display:flex;align-items:flex-end;padding:10px 12px;font:500 22px/1 var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .s8-fs.last .bx{background:var(--ink);color:var(--s1)}
 .s8-fs span{font-size:12px;color:var(--t3);line-height:16px}.s8-fs span b{color:var(--ink);font-weight:500}.s8-fs span small{font-size:11px}
+/* 2026-12-08 篩選漏斗完善：「—」（無法確認）與 0（已確認為零）不畫實心柱；各關卡淘汰明細；站主檢查列 */
+.s8-fs.na .bx,.s8-fs.zero .bx{background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--t3)}
+.s8-fd{margin-top:14px;border-top:1px solid var(--line);padding-top:6px}
+.s8-fd summary{cursor:pointer;font-size:13px;color:var(--t2);min-height:36px;display:flex;align-items:center;gap:6px}
+.s8-fd summary::-webkit-details-marker{display:none}.s8-fd summary::before{content:'▸';font-size:11px;color:var(--t3);width:12px}.s8-fd[open] summary::before{content:'▾'}
+.s8-fdl{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.s8-fdr{position:relative;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 12px;border-radius:10px;background:var(--s2);overflow:hidden;font-size:12px}
+.s8-fdr .t{display:flex;flex-direction:column;gap:2px;min-width:0}
+.s8-fdr .t b{font-weight:500;color:var(--ink)}.s8-fdr .t small{color:var(--t3);font-size:11px;line-height:15px}
+.s8-fdr span{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:500;color:var(--ink)}
+.s8-fdr i{position:absolute;left:0;bottom:0;height:3px;background:var(--seal);opacity:.55}
+.s8-fdn{margin-top:12px;font-size:12px;color:var(--t3)}
+.s8-fops{margin-top:10px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;line-height:16px;color:var(--t3)}.s8-fops b{color:var(--t2);font-weight:500}
 .s8-av44{width:44px!important;height:44px!important;font-size:16px!important}
 .s8-cg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .s8-cond{display:grid;grid-template-columns:22px 1fr;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;background:var(--s2);font-size:12px}

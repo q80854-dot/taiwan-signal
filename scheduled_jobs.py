@@ -9,6 +9,7 @@
 · logger 名稱沿用 "app"，Render 日誌格式（%(name)s）與拆分前相同。
 """
 import os
+import re
 import signal
 import logging
 import threading
@@ -1456,31 +1457,166 @@ def job_intraday_check():
         scanner.check_intraday_price_alerts()
     except Exception as e: logger.error(f"job_intraday_check: {e}", exc_info=True)
 
-def _append_index_series(store, snap):
-    """把當日指數走勢逐筆累積進 meta index_intraday（每輪快照一點，約 5 分鐘一點），供網頁畫當日走勢圖。隔日自動重置。"""
+_INDEX_LAST_LOCK = threading.Lock()     # 5 分鐘快照與每分鐘指數取點都會改 index_last，讀改寫要串行
+
+
+def _merge_index_last(store, ix):
+    """把這一輪取得的今天指數併進 meta index_last（首頁、市場總覽的指數卡讀它）。
+    - 沒抓到的指數保留舊值（帶自己的日期，讀取端依日期標示）。
+    - 同一天依 realtime.index_rank 比新舊：官方定案 > 仍新鮮的官方（MIS）值 > 時間較晚；備援不壓過新鮮的官方值
+      （Codex 12/08 第 7、14 輪、Claude 審查第 10 輪）。
+    - 資料庫讀取失敗就不寫（不可把讀不到當成空的、丟掉另一個指數的舊值與新舊比較；合併審查 12/08）。
+    每分鐘取點（job_index_tick）也寫這裡（合併審查 12/08：快照的指數請求失敗而每分鐘取點成功時，指數卡不可改顯示
+    鉅亨備援值、與分時卡的 MIS 現價不一致）。"""
     import realtime
-    today = realtime.now_tpe().strftime("%Y-%m-%d")
-    cur = store.get_meta("index_intraday") or {}
-    if cur.get("date") != today:
-        cur = {"date": today, "series": {}, "prev": {}}
-    for k, v in (snap.get("indices") or {}).items():
-        if not v or v.get("date") != today or not v.get("price"):
-            continue
-        pts = cur["series"].setdefault(k, [])
-        t = str(v.get("time") or "")[:5]
-        if pts and pts[-1][0] == t:
-            pts[-1][1] = v["price"]
+    if not ix:
+        return
+    with _INDEX_LAST_LOCK:
+        rd = getattr(store, "read_meta", None)
+        if callable(rd):
+            st, old = rd("index_last")
+            if st == "error":
+                logger.warning("index_last：資料庫讀取失敗，這次不寫入（避免蓋掉舊值）")
+                return
+            old = old if isinstance(old, dict) else {}
         else:
-            pts.append([t, v["price"]])
-        _pc = v.get("prev_close")
-        # 2026-12-03 外行人首測 #18：曾出現加權指數「昨收 310.92」（櫃買指數的量級）。台股單日漲跌上限 10%，
-        # 昨收與現價差超過 11% 視為錯置，不記（前端改用官方日線昨收）。
-        if isinstance(_pc, (int, float)) and _pc > 0 and abs(v["price"] / _pc - 1) <= 0.11:
-            cur["prev"][k] = _pc
-        else:
-            cur["prev"].pop(k, None)
-    if cur["series"]:
-        store.set_meta("index_intraday", cur)
+            old = store.get_meta("index_last", None) or {}
+        keep = {k: v for k, v in old.items() if isinstance(v, dict) and k not in ix}
+        new = dict(ix)
+        for k, v in list(new.items()):
+            ov = old.get(k)
+            if not (isinstance(ov, dict) and ov.get("date") == v.get("date")):
+                continue
+            if realtime.index_rank(ov) > realtime.index_rank(v):
+                new[k] = ov
+        store.set_meta("index_last", {**keep, **new})
+
+
+_INDEX_SERIES_LOCK = threading.Lock()   # 5 分鐘快照與每分鐘取點都會改 index_intraday，讀改寫要串行，避免互相蓋掉
+
+
+def read_index_intraday(store):
+    """讀今日分時（meta index_intraday）。資料庫讀取失敗回 None（呼叫端不可寫回，否則會用空白蓋掉當天整條；
+    2026-12-08 Claude 審查）；沒有這筆回 {}。"""
+    rd = getattr(store, "read_meta", None)
+    if callable(rd):
+        st, v = rd("index_intraday")
+        if st == "error":
+            return None
+        return v if isinstance(v, dict) else {}
+    return store.get_meta("index_intraday") or {}
+
+
+def _append_index_series(store, snap):
+    """把當日指數走勢逐筆累積進 meta index_intraday，供網頁畫當日走勢圖。隔日自動重置。
+    來源：5 分鐘全市場快照＋每分鐘指數取點（job_index_tick），兩者都是證交所 MIS 即時值。
+    2026-12-08 站主「今日分時要即時」：另存各指數今天最新一筆的開盤／最高／最低／現價（last），
+    分時卡在官方日線公布前改顯示這組今日即時值，不再拿前一交易日日線充當今天。"""
+    import realtime
+    with _INDEX_SERIES_LOCK:
+        today = realtime.now_tpe().strftime("%Y-%m-%d")
+        cur = read_index_intraday(store)
+        if cur is None:
+            logger.warning("今日分時：資料庫讀取失敗，這次取點不寫入（避免蓋掉當天已累積的分時）")
+            return
+        if cur.get("date") != today:
+            cur = {"date": today, "series": {}, "prev": {}, "last": {}}
+        cur.setdefault("last", {})
+        changed = False
+        for k, v in (snap.get("indices") or {}).items():
+            if not v or v.get("date") != today or not v.get("price") or v.get("stale"):
+                continue
+            if v.get("source"):
+                continue                              # 備援值（鉅亨等）只顯示在指數卡、標來源；分時線與今日開高低只收證交所 MIS 值
+                                                      # （畫面標「證交所 MIS 即時值」，不混入其他來源；站主「不用髒資料替代乾淨資料」）
+            ft = str(v.get("time") or "")
+            m = re.match(r"^(\d{2}):(\d{2})(?::(\d{2}))?$", ft)
+            if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59 or int(m.group(3) or 0) > 59:
+                continue                              # 時間格式不對就不記（不猜位置）
+            ft = f"{m.group(1)}:{m.group(2)}:{m.group(3) or '00'}"
+            if not ("09:00:00" <= ft <= "13:30:00"):
+                continue                              # 盤外的成交時間不記（不畫，也不當今日開高低收；2026-12-08 Codex 第 3 輪）
+            t = ft[:5]
+            # 已換成證交所官方每 5 秒資料的指數，分時線不再讓 MIS 改寫（今日開高低收仍可更新）
+            # 點：[HH:MM, 點位, 完整取點時間]。依時間插入（兩個來源先後完成，時間可能比最後一點早）；
+            # 同一分鐘只讓「完整時間較新」的取點覆蓋（2026-12-08 Codex：舊回應不可蓋掉新價；同一秒的第二份回應也不覆蓋）
+            if not (cur.get("official") or {}).get(k):
+                pts = cur["series"].setdefault(k, [])
+                i = len(pts)
+                while i > 0 and pts[i - 1][0] > t:
+                    i -= 1
+                if i > 0 and pts[i - 1][0] == t:
+                    old_ft = pts[i - 1][2] if len(pts[i - 1]) > 2 else ""
+                    if ft > old_ft:
+                        pts[i - 1] = [t, v["price"], ft]
+                        changed = True
+                else:
+                    pts.insert(i, [t, v["price"], ft])
+                    changed = True
+            old = cur["last"].get(k) or {}
+            if str(old.get("time") or "") >= ft:
+                continue                              # 較舊或同一秒的取點：不改今日開高低，也不改昨收
+            cur["last"][k] = {f: v.get(f) for f in ("price", "open", "high", "low", "prev_close", "date")}
+            cur["last"][k]["time"] = ft
+            changed = True
+            _pc = v.get("prev_close")
+            # 2026-12-03 外行人首測 #18：曾出現加權指數「昨收 310.92」（櫃買指數的量級）。台股單日漲跌上限 10%，
+            # 昨收與現價差超過 11% 視為錯置，不記（前端改用官方日線昨收）。
+            if isinstance(_pc, (int, float)) and _pc > 0 and abs(v["price"] / _pc - 1) <= 0.11:
+                cur["prev"][k] = _pc
+            else:
+                cur["prev"].pop(k, None)
+        if changed:
+            store.set_meta("index_intraday", cur)
+
+
+def job_index_tick():
+    """盤中每分鐘取一次加權／櫃買指數（2026-12-08 站主選定，MIS 限流後由每 20 秒改回每分鐘；合併成 1 個 MIS 請求，走全域節流與斷路），
+    補進今日分時（每分鐘一點、同分鐘以較新取點為準）與今日開高低／現價。
+    5 分鐘整點也照取（全市場快照先抓個股、可能跨分鐘或整輪失敗，不能指望它代記；同分鐘以較新取點為準）。
+    MIS 取不到就不記（不用日線值充數）。"""
+    import realtime
+    n = realtime.now_tpe()
+    if not realtime.market_open(n):
+        return
+    from data_fetcher import get_market_session
+    if get_market_session().get("session") == "holiday":
+        return
+    try:
+        from state_store import store
+        idx = realtime.fetch_indices(fallback=False)
+        if idx:
+            _append_index_series(store, {"indices": idx})
+            _today = n.strftime("%Y-%m-%d")
+            _ix = {k: v for k, v in idx.items()
+                   if v and v.get("price") and v.get("date") == _today and not v.get("stale") and not v.get("source")}
+            _merge_index_last(store, _ix)
+    except Exception as e:
+        logger.warning(f"job_index_tick: {e}")
+
+
+def job_index_backfill():
+    """收盤後（13:40～15:50 每 10 分鐘）抓證交所官方每 5 秒指數，把今日分時整條換成官方資料、補齊盤中沒取到的時段。
+    已換成官方的就不再抓；官方還沒公布或不完整就等下一輪（index_backfill 模組說明）。"""
+    import realtime
+    n = realtime.now_tpe()
+    if n.weekday() > 4 or not (13 * 60 + 40 <= n.hour * 60 + n.minute <= 15 * 60 + 59):
+        return
+    from data_fetcher import get_market_session
+    if get_market_session().get("session") == "holiday":
+        return
+    try:
+        from state_store import store
+        import index_backfill
+        today = n.strftime("%Y-%m-%d")
+        cur = read_index_intraday(store)
+        if cur is None or (cur.get("date") == today and ((cur.get("official") or {}).get("TAIEX"))):
+            return
+        pts = index_backfill.fetch(n.strftime("%Y%m%d"))
+        if pts and index_backfill.apply(store, today, pts, _INDEX_SERIES_LOCK):
+            logger.info(f"job_index_backfill: 今日分時已換成證交所官方每 5 秒指數（{len(pts)} 個整分）")
+    except Exception as e:
+        logger.warning(f"job_index_backfill: {e}")
 
 
 def _take_snapshot(save_live=True, save_bars=False):
@@ -1491,7 +1627,7 @@ def _take_snapshot(save_live=True, save_bars=False):
     _uni = build_full_universe()
     snap = realtime.snapshot(_uni)
     try:
-        snap["quality"] = realtime.quality_check(snap["quotes"], _uni)
+        snap["quality"] = realtime.quality_check(snap["quotes"], _uni)      # 只檢查 MIS 官方列（Yahoo 補的另放）
         _ql = snap["quality"]
         if (_ql.get("mismatch_rate") or 0) > 0.05 or _ql.get("out_of_limit", 0) > 5:
             logger.warning(f"盤中快照品質異常：{_ql}")
@@ -1500,9 +1636,16 @@ def _take_snapshot(save_live=True, save_bars=False):
     if save_live and snap["n_ok"] > 0:
         # 2026-12-03（MIS 限流事件）：照實存最新一輪（不沿用舊報價、不保留舊快照），涵蓋率不足由畫面標示「部分資料」
         store.set_meta("intraday_snapshot", snap)
-        if any((v or {}).get("price") for v in (snap.get("indices") or {}).values()):
+    # 個股一檔都沒拿到時不覆蓋上一份快照（畫面依快照時間標示，超過 10 分鐘標過期），
+    # 但這一輪抓到的指數照存（Codex 12/08 第 5 輪：不可因個股全失敗連指數都丟掉）
+    if save_live:
+        # 只寫「今天、非官方日線備援（stale）」的指數；備援的舊日線值不可蓋掉今天已取得的即時值（Claude 審查 12/08）
+        _today_ix = realtime.now_tpe().strftime("%Y-%m-%d")
+        _ix = {k: v for k, v in (snap.get("indices") or {}).items()
+               if v and v.get("price") and v.get("date") == _today_ix and not v.get("stale")}
+        if _ix:
             try:
-                store.set_meta("index_last", snap["indices"])      # 最後一次成功的指數（供未登入首頁在來源失敗時顯示）
+                _merge_index_last(store, _ix)          # 最後一次成功的指數（供首頁與市場總覽在來源失敗時顯示）
             except Exception as _e:
                 logger.warning(f"index_last: {_e}")
         try:
@@ -1518,31 +1661,70 @@ def _take_snapshot(save_live=True, save_bars=False):
     _low_resp = (_nk * 10 < _nr * 9) if (_nk is not None and _nr) else (_cm is not None and _cm < realtime.SNAP_FULL)
     if _low_resp or (_cv is not None and _cv < realtime.SNAP_FULL):
         logger.warning(f"盤中快照不完整（回應率 {_cm}、股票今日涵蓋率 {_cv}），來源可能限流或不完整")
-    if snap["n_ok"] == 0:
-        logger.warning(f"盤中快照：證交所 MIS 全部抓不到（{realtime.status().get('last_error')}）")
+    if snap.get("n_cnyes") or snap.get("n_yahoo") or snap.get("n_fugle"):
+        logger.warning(f"盤中快照：MIS 只取得今日 {snap.get('n_mis_today')} 檔，改用備援補 鉅亨 {snap.get('n_cnyes') or 0}、"
+                       f"Yahoo {snap.get('n_yahoo') or 0}、富果 {snap.get('n_fugle') or 0} 檔（只供盤中顯示）；審查 {snap.get('backup_check')}")
+    if snap.get("n_mis", snap["n_ok"]) == 0:
+        logger.warning(f"盤中快照：證交所 MIS 全部抓不到（{'這一輪開始時 MIS 在暫停中' if snap.get('mis_skipped') else realtime.status().get('last_error')}）")
     _nn = realtime.now_tpe()
     try:
         _mis_low_check(snap, _nn)
     except Exception as _e:
         logger.warning(f"_mis_low_check: {_e}")
-    if save_bars and snap["n_ok"] > 0 and _nn.hour * 60 + _nn.minute >= 13 * 60 + 33:   # 收盤定案後才存，盤中不存
+    _closed = save_bars and snap["n_ok"] > 0 and _nn.hour * 60 + _nn.minute >= 13 * 60 + 33
+    _seen = {}
+    if _closed:
+        # 收盤後各輪看過的每檔最新官方成交時間（秒）：定案日 K 不可用比它舊的快取寫入（Codex 12/08 第 14 輪 HIGH：
+        # 13:35 已看到 13:30 成交、13:40 全量重抓回 13:20 快取時不可寫）。先讀舊紀錄，再併入這一輪
+        try:
+            _seen = _close_seen_update(store, _nn.strftime("%Y-%m-%d"), snap["quotes"])
+        except Exception as _e:
+            logger.warning(f"mis_close_seen: {_e}")
+            _closed = False                     # 讀寫失敗無從防倒退：這一輪不存（下一輪再試）
+    if _closed and not realtime.mis_close_done(snap["quotes"], _nn.strftime("%Y-%m-%d"),
+                                               min_n=min(10, max(1, len(snap.get("quotes") or {})))):
+        # MIS 回的列多數還停在 13:30 以前：收盤撮合尚未反映，這一輪不存（13:40 起每 10 分鐘的補抓會再試；Codex 12/08 第 7 輪）
+        logger.warning("當日定案 OHLCV：MIS 多數列的成交時間仍早於 13:30（收盤尚未反映），這一輪不存")
+        _closed = False
+    if _closed:   # 收盤定案後才存，盤中不存
         today = _nn.strftime("%Y-%m-%d")
         # 2026-12-03 資料來源稽核：成交量缺值的不存（原本缺值記成 0 張，收盤掃描會把它當成「當天沒量」）
+        # 逐檔確認收盤（Codex 12/08 第 8 輪）：13:40 前只存成交時間 13:30:00 以後的列（MIS 已處理這檔的收盤撮合）；
+        # 其餘（MIS 還沒更新、或這檔收盤沒有成交）留給 13:40 起的補抓——那時 MIS 已全部定案，最後成交就是收盤
+        # 「已全部定案」以這一輪送出請求的時間判斷，不用完成時間（13:39 送出、13:40 後才完成的批次仍可能是收盤前的值；
+        # Codex 12/08 第 9 輪）
+        try:
+            _st = datetime.fromtimestamp(float(snap.get("started_at") or snap.get("at") or 0), tz=timezone.utc) + timedelta(hours=8)
+        except Exception:
+            _st = _nn
+        _settled = _st.strftime("%Y-%m-%d") == today and _st.hour * 60 + _st.minute >= 13 * 60 + 40
         bars = {c: [q[7], q[8], q[9], q[0], q[2]] for c, q in snap["quotes"].items()
-                if len(q) > 9 and q[4] == today and q[0] and q[7] and q[8] and q[9] and q[2] is not None}
-        if len(bars) >= 0.8 * snap["n_ok"]:
+                if len(q) > 9 and q[4] == today and q[0] and q[7] and q[8] and q[9] and q[2] is not None
+                and realtime.bar_ok(q[7], q[8], q[9], q[0], q[2])   # 開高低收自相矛盾的不存（Codex 12/08 第 10 輪）
+                # 成交時間要有效且不晚於現在；早於 13:30 的只在 13:40 後收冷門股或鎖漲跌停（Codex 12/08 第 10、11 輪）
+                and realtime.final_bar_time_ok(q[3], _settled, q[2], q[0], q[5] if len(q) > 5 else None,
+                                               q[6] if len(q) > 6 else None, now=_nn)
+                and (realtime.hms_sec(q[3]) or 0) >= _seen.get(c, 0)   # 不比收盤後先前看過的成交時間舊
+                and not (len(q) > 10 and q[10] == "yahoo")}       # 防線：舊格式第 11 欄標 yahoo 的列一律不收
+        # 定案日 K 只收 MIS：snap["quotes"] 只有 MIS，Yahoo 補的另放 quotes_yahoo（只給盤中畫面，2026-12-08）
+        _n_src = snap.get("n_mis", snap["n_ok"])      # 分母只算 MIS 回的檔數（Yahoo 補的不進日 K，2026-12-08）
+        if _n_src and len(bars) >= 0.8 * _n_src:
             # 收盤後每 5 分鐘一輪：後一輪若被限流只拿到少數幾檔，不可把前一輪完整的定案資料整份蓋掉——
             # 同一天的舊資料先保留，再用這一輪有拿到的覆蓋（收盤後的價量是定案值，兩輪相同）
             try:
                 _old = store.get_meta("day_bars_mis", None) or {}
                 if _old.get("date") == today and isinstance(_old.get("bars"), dict):
-                    bars = {**_old["bars"], **bars}
+                    # 已存的定案值只讓成交時間 13:30:00 以後（已反映收盤撮合）的列覆蓋；早於 13:30 的列只補缺的代號，
+                    # 不可用收盤前快取蓋掉已存的收盤值（Codex 12/08 第 13 輪）
+                    _late = {c for c, q in snap["quotes"].items()
+                             if len(q) > 3 and (realtime.hms_sec(q[3]) or 0) >= 13 * 3600 + 30 * 60}
+                    bars = {**_old["bars"], **{c: b for c, b in bars.items() if c in _late or c not in _old["bars"]}}
             except Exception as _e:
                 logger.warning(f"day_bars_mis 讀取舊資料失敗（照常存這一輪）：{_e}")
             store.set_meta("day_bars_mis", {"date": today, "at": snap["at"], "n": len(bars), "n_req": snap.get("n_req"), "bars": bars})
             logger.info(f"當日定案 OHLCV 已存檔（MIS）：{today} {len(bars)} 檔")
         else:
-            logger.warning(f"當日定案 OHLCV 檔數過少（{len(bars)}/{snap['n_ok']}），不存檔")
+            logger.warning(f"當日定案 OHLCV 檔數過少（{len(bars)}/{_n_src}），不存檔")
     return snap
 
 
@@ -1558,12 +1740,27 @@ def _mis_low_check(snap, now):
         return
     cv = snap.get("coverage")
     low = snap.get("n_ok", 0) == 0 or (cv is not None and cv < 0.5)
-    _MIS_LOW["streak"] = _MIS_LOW["streak"] + 1 if low else 0
+    # 2026-12-08：MIS 本身不足但 Yahoo 補上了，仍要讓站主知道 MIS 有狀況（文字分開寫）
+    _nr = snap.get("n_req") or 0
+    # MIS 本身的涵蓋率（只算 MIS 有價或確認零量的股票；有量缺價不算）。備援補滿也不可掩蓋 MIS 不足（Codex 12/08 第 7 輪）
+    _cvm = snap.get("coverage_mis")
+    if _cvm is not None:
+        mis_low = _cvm < 0.5
+    else:
+        mis_low = "n_mis_today" in snap and _nr and snap["n_mis_today"] * 2 < _nr
+    _MIS_LOW["streak"] = _MIS_LOW["streak"] + 1 if (low or mis_low) else 0
     if _MIS_LOW["streak"] >= 2:
+        _ny = (snap.get("n_cnyes") or 0) + (snap.get("n_yahoo") or 0) + (snap.get("n_fugle") or 0)
+        _skip = "（這一輪開始時 MIS 在暫停中）" if snap.get("mis_skipped") else ""
         _alert_once("mis_snapshot_low",
-                    f"盤中即時報價連續 {_MIS_LOW['streak']} 輪不足（取得 {snap.get('n_ok', 0)}/{snap.get('n_req', 0)} 檔，"
-                    f"股票今日涵蓋率 {cv if cv is not None else '—'}）。\n"
-                    "影響：會員看到的盤中報價標示為「部分資料」，盤中檢查與到價提醒可能延遲。\n"
+                    f"盤中即時報價連續 {_MIS_LOW['streak']} 輪 MIS 不足{_skip}（MIS 今日 {snap.get('n_mis_today', snap.get('n_ok', 0))}/{_nr} 檔"
+                    + (f"、MIS 股票涵蓋率 {_cvm}" if _cvm is not None else "")
+                    + (f"，備援補 {_ny} 檔（鉅亨 {snap.get('n_cnyes') or 0}、Yahoo {snap.get('n_yahoo') or 0}、富果 {snap.get('n_fugle') or 0}）"
+                       if _ny else ("，備援沒有補到（官方昨收底表不可用，備援無法逐檔核對而停用）"
+                                    if (snap.get("backup_check") or {}).get("off_prev") else "，備援沒有補到")) +
+                    f"，股票今日涵蓋率 {cv if cv is not None else '—'}）。\n"
+                    + ("影響：盤中報價暫由備援來源顯示並標示來源（只供畫面，不寫入收盤日 K）。\n" if (_ny and not low) else
+                       "影響：會員看到的盤中報價標示為「部分資料」，盤中檢查與到價提醒可能延遲。\n") +
                     "系統處置：每 5 分鐘自動重抓，MIS 斷路器會自動降速重試。\n"
                     "建議：看 Render log「盤中快照」字樣與證交所 MIS 是否限流。",
                     "warning", ttl_sec=1800)
@@ -1603,6 +1800,33 @@ def _final_bars_today(today: str) -> bool:
         return False
 
 
+def _close_seen_update(store, today: str, quotes) -> dict:
+    """讀出 meta mis_close_seen（今天收盤後各輪看過的每檔最新 MIS 成交時間，秒），回傳「這一輪之前」的紀錄；
+    再把這一輪的 MIS 列（今天、時間有效）併入存回。讀取失敗丟出例外（呼叫端不存日 K）。"""
+    import realtime
+    # 用 read_meta 分辨「沒有紀錄」與「讀取失敗」：get_meta 失敗會靜默回預設值，等於放行並把較晚的紀錄蓋掉
+    # （Claude 審查 12/08：防線讀不到時必須停存，不可 fail-open）
+    _rm = getattr(store, "read_meta", None)
+    st, old = _rm("mis_close_seen") if _rm else ("ok", store.get_meta("mis_close_seen", None))
+    if st == "error":
+        raise RuntimeError("mis_close_seen 讀取失敗")
+    prior = dict(old.get("t") or {}) if st == "ok" and isinstance(old, dict) and old.get("date") == today else {}
+    merged = dict(prior)
+    for c, q in (quotes or {}).items():
+        if isinstance(q, dict):              # 補抓（fetch_mis）回的是 dict 列
+            d, t = q.get("date"), q.get("time")
+        elif isinstance(q, (list, tuple)) and len(q) > 4:
+            d, t = q[4], q[3]
+        else:
+            continue
+        ts = realtime.hms_sec(t) if d == today else None
+        if ts is not None and ts > merged.get(c, 0):
+            merged[c] = ts
+    if merged != prior and store.set_meta("mis_close_seen", {"date": today, "t": merged}) is False:
+        raise RuntimeError("mis_close_seen 寫入失敗")       # 這一輪看到的時間沒記下：不存，下一輪再試
+    return prior
+
+
 def _backfill_final_bars(today: str) -> bool:
     """2026-12-04 Codex 抓資料建議第 5 項：今天已存一部分定案日 K、而且收盤後的全市場快照已完整（日報漲跌家數用得到）時，
     只對「還沒存到的代號」打 MIS，不再整批 2,000 多檔重抓（限流時整批重抓反而更容易再被擋）。
@@ -1618,9 +1842,14 @@ def _backfill_final_bars(today: str) -> bool:
         _lt = datetime.fromtimestamp(float(live.get("at") or 0), tz=timezone.utc) + timedelta(hours=8)
     except Exception:
         return False
-    _q = realtime.snap_quality(live)
+    _q = realtime.snap_quality(live, mis_only=True)       # 只看 MIS（官方）涵蓋率：備援補的不進日 K（Codex 12/08 第 6 輪）
     if _lt.strftime("%Y-%m-%d") != today or _lt.hour * 60 + _lt.minute < 13 * 60 + 33 or _q is None or _q < realtime.SNAP_FULL:
         return False                    # 盤後快照還不完整：照舊整批抓（同時更新日報用的收盤快照）
+    # 全市場盤後快照要已確認 MIS 處理完收盤撮合（多數列 13:30 以後），補抓到的冷門股早於 13:30 才可信是「收盤沒有成交」
+    # （Codex 12/08 第 12 輪：補抓批次本身檔數少，無從整批判斷）；沒確認就照舊整批抓
+    _lq = live.get("quotes") or {}
+    if not realtime.mis_close_done(_lq, today, min_n=min(10, max(1, len(_lq)))):
+        return False
     have = old["bars"]
     _uni = [s for s in build_full_universe() if s.get("code")]
     if abs(len(_uni) - old["n_req"]) > 0.02 * old["n_req"]:
@@ -1628,11 +1857,37 @@ def _backfill_final_bars(today: str) -> bool:
     pairs = [(s["code"], s.get("market")) for s in _uni if s["code"] not in have]
     if not pairs:
         return True
-    quotes = realtime.fetch_mis(pairs)
+    _nb = realtime.now_tpe()                                # 送出請求的時間（判斷是否已全部定案；Codex 12/08 第 9 輪：不用完成時間）
+    quotes = realtime.fetch_mis(pairs, deadline=_t.time() + 240)   # 有期限：MIS 卡住時不讓排程卡住（Codex 12/08 第 9 輪）
+    # 13:40 以後 MIS 已全部處理收盤撮合：剩下成交時間早於 13:30 的是收盤沒有成交的冷門股，最後成交就是收盤，照補。
+    # 13:40 以前（只有手動觸發會走到）逐檔只補 13:30 以後的列（Codex＋Claude 12/08 第 8 輪：不用整批多數決）
+    _settled = _nb.hour * 60 + _nb.minute >= 13 * 60 + 40
+    # 13:40 以後照補的前提是 MIS 已處理收盤撮合：補抓結果中活躍股（今日 500 張以上）過半成交時間仍早於 13:30，
+    # 表示 MIS 回的是收盤前的快取，這一輪不存（下一輪再試；Claude 審查第 9 輪）
+    # 收盤後各輪看過的最新成交時間：讀「這一輪之前」的紀錄並併入這次補抓看到的時間（讀寫失敗這一輪不存；Claude 審查 12/08）
+    try:
+        _seen = _close_seen_update(store, today, quotes)
+    except Exception as _e:
+        logger.warning(f"當日定案 OHLCV 補抓：{_e}，這一輪不存")
+        return True
+    _liq = {c: q for c, q in quotes.items() if (q.get("volume_lots") or 0) >= 500}
+    if _settled and len(_liq) >= 5 and not realtime.mis_close_done(_liq, today, min_n=5):
+        logger.warning(f"當日定案 OHLCV 補抓：活躍股 {len(_liq)} 檔過半成交時間早於 13:30，疑似 MIS 回收盤前快取，這一輪不存")
+        return True
     add = {c: [q.get("open"), q.get("high"), q.get("low"), q.get("price"), q.get("volume_lots")]
            for c, q in quotes.items()
            if c not in have and q.get("date") == today and q.get("price") and q.get("open") and q.get("high")
-           and q.get("low") and q.get("volume_lots") is not None}
+           and q.get("low") and q.get("volume_lots") is not None
+           and realtime.bar_ok(q.get("open"), q.get("high"), q.get("low"), q.get("price"), q.get("volume_lots"))
+           # 成交時間要有效；活躍股（500 張以上）即使 13:40 後也要 13:30 以後（鎖漲跌停除外）：活躍股少於 5 檔時
+           # 整批判斷無從啟動，個別一檔回收盤前快取仍會被擋（Codex 12/08 第 11 輪 HIGH）
+           and realtime.final_bar_time_ok(q.get("time"), _settled, q.get("volume_lots"), q.get("price"),
+                                          q.get("limit_up"), q.get("limit_down"))
+           # 盤後快照裡這檔的成交時間比補抓的晚：補抓回的是較舊的快取，不收（Codex 12/08 第 12 輪）
+           and not (isinstance(_lq.get(c), (list, tuple)) and len(_lq[c]) > 4 and _lq[c][4] == today
+                    and (realtime.hms_sec(_lq[c][3]) or 0) > (realtime.hms_sec(q.get("time")) or 0))
+           # 收盤後任何一輪看過更晚的成交時間也不收（Codex 12/08 第 14 輪）
+           and (realtime.hms_sec(q.get("time")) or 0) >= _seen.get(c, 0)}
     if add:
         bars = {**have, **add}
         store.set_meta("day_bars_mis", {"date": today, "at": _t.time(), "n": len(bars), "n_req": old["n_req"], "bars": bars})
