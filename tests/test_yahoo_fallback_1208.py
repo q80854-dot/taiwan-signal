@@ -737,3 +737,12 @@ def test_universe_marks_fugle_rows_and_counts(monkeypatch):
     assert rows["2330"]["close"] == 25.0 and "live_source" not in rows["2317"]
     base = {x["code"]: x for x in su.build_live_universe()}
     assert base["2330"]["close"] == 24.0                 # 預設路徑（會員、風控）看不到備援
+
+
+def test_round14_symbol_old_day_row_still_sweeps(monkeypatch):
+    """Codex 12/08 第 14 輪：指定代號查詢回昨日的列，不算查詢完成，照樣交給類股掃描找今天的報價。"""
+    _fresh(monkeypatch)
+    pages = {"exchange=TAI;offset=0;sectorId=1": {"list": [_row("1101.TW")], "pagination": {"nextOffset": None}}}
+    s = _Sess(pages, lists={"1101.TW": _row("1101.TW", t="2026-12-07T05:30:00Z")})
+    out = yq.fetch_market({"1101": "TSE"}, "2026-12-08", session=s)
+    assert set(out) == {"1101"} and s.urls                         # 類股頁補到今天的報價

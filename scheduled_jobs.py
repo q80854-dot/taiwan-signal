@@ -1476,8 +1476,9 @@ def _append_index_series(store, snap):
         _tf = str(v.get("time") or "")[:8]
         _lt = cur.setdefault("last_t", {})
         _ls = cur.setdefault("last_src", {})
-        if (len(_tf) == 8 and _lt.get(k) and _tf < _lt[k] and not v.get("source") and _tf >= "13:30:00"
+        if (len(_tf) == 8 and _lt.get(k) and not v.get("source") and _tf >= "13:30:00"
                 and _ls.get(k)):
+            # 不論官方定案值的時間比備援早或晚（例：鉅亨 13:30:40、MIS 13:31:00），都先清掉收盤後的備援點（Codex 12/08 第 14 輪）
             # 官方（MIS）收盤定案值晚到、先前收盤後記的是備援值：拿掉收盤後的備援點，改記官方收盤（Claude 審查第 10 輪）
             while pts and pts[-1][0] >= "13:30":      # 13:30 起的點都是備援記的（官方定案值記下後備援就不再寫入），全部拿掉
                 pts.pop()
@@ -1536,14 +1537,13 @@ def _take_snapshot(save_live=True, save_bars=False):
                 _keep = {k: v for k, v in _old_ix.items() if isinstance(v, dict) and k not in _ix}   # 沒抓到的保留舊值（帶自己的日期，讀取端依日期標示）
                 # 同一天較早的值不可蓋掉較新的值（例：鉅亨 10:50 蓋掉 MIS 11:00；Codex 12/08 第 7 輪）
                 # 官方（MIS）收盤定案值（13:30:00 以後）優先於任何備援值，不只比時間（Claude 審查第 10 輪）
-                _fin = lambda x: not x.get("source") and str(x.get("time") or "")[:8] >= "13:30:00"
+                # 與讀取端共用 realtime.index_rank：官方定案 > 新鮮的官方值 > 時間較晚（Codex 12/08 第 14 輪：
+                # 鉅亨 11:05:00 不可壓過本輪仍新鮮的 MIS 11:04:55）
                 for k, v in list(_ix.items()):
                     ov = _old_ix.get(k)
                     if not (isinstance(ov, dict) and ov.get("date") == v.get("date")):
                         continue
-                    if _fin(v) and not _fin(ov):
-                        continue                      # 這次是官方定案值：取代先前的備援值
-                    if (_fin(ov) and not _fin(v)) or str(ov.get("time") or "") > str(v.get("time") or ""):
+                    if realtime.index_rank(ov) > realtime.index_rank(v):
                         _ix[k] = ov
                 store.set_meta("index_last", {**_keep, **_ix})      # 最後一次成功的指數（供未登入首頁在來源失敗時顯示）
             except Exception as _e:
@@ -1572,6 +1572,15 @@ def _take_snapshot(save_live=True, save_bars=False):
     except Exception as _e:
         logger.warning(f"_mis_low_check: {_e}")
     _closed = save_bars and snap["n_ok"] > 0 and _nn.hour * 60 + _nn.minute >= 13 * 60 + 33
+    _seen = {}
+    if _closed:
+        # 收盤後各輪看過的每檔最新官方成交時間（秒）：定案日 K 不可用比它舊的快取寫入（Codex 12/08 第 14 輪 HIGH：
+        # 13:35 已看到 13:30 成交、13:40 全量重抓回 13:20 快取時不可寫）。先讀舊紀錄，再併入這一輪
+        try:
+            _seen = _close_seen_update(store, _nn.strftime("%Y-%m-%d"), snap["quotes"])
+        except Exception as _e:
+            logger.warning(f"mis_close_seen: {_e}")
+            _closed = False                     # 讀寫失敗無從防倒退：這一輪不存（下一輪再試）
     if _closed and not realtime.mis_close_done(snap["quotes"], _nn.strftime("%Y-%m-%d"),
                                                min_n=min(10, max(1, len(snap.get("quotes") or {})))):
         # MIS 回的列多數還停在 13:30 以前：收盤撮合尚未反映，這一輪不存（13:40 起每 10 分鐘的補抓會再試；Codex 12/08 第 7 輪）
@@ -1595,6 +1604,7 @@ def _take_snapshot(save_live=True, save_bars=False):
                 # 成交時間要有效且不晚於現在；早於 13:30 的只在 13:40 後收冷門股或鎖漲跌停（Codex 12/08 第 10、11 輪）
                 and realtime.final_bar_time_ok(q[3], _settled, q[2], q[0], q[5] if len(q) > 5 else None,
                                                q[6] if len(q) > 6 else None, now=_nn)
+                and (realtime.hms_sec(q[3]) or 0) >= _seen.get(c, 0)   # 不比收盤後先前看過的成交時間舊
                 and not (len(q) > 10 and q[10] == "yahoo")}       # 防線：舊格式第 11 欄標 yahoo 的列一律不收
         # 定案日 K 只收 MIS：snap["quotes"] 只有 MIS，Yahoo 補的另放 quotes_yahoo（只給盤中畫面，2026-12-08）
         _n_src = snap.get("n_mis", snap["n_ok"])      # 分母只算 MIS 回的檔數（Yahoo 補的不進日 K，2026-12-08）
@@ -1690,6 +1700,23 @@ def _final_bars_today(today: str) -> bool:
         return False
 
 
+def _close_seen_update(store, today: str, quotes) -> dict:
+    """讀出 meta mis_close_seen（今天收盤後各輪看過的每檔最新 MIS 成交時間，秒），回傳「這一輪之前」的紀錄；
+    再把這一輪的 MIS 列（今天、時間有效）併入存回。讀取失敗丟出例外（呼叫端不存日 K）。"""
+    import realtime
+    old = store.get_meta("mis_close_seen", None)
+    prior = dict(old.get("t") or {}) if isinstance(old, dict) and old.get("date") == today else {}
+    merged = dict(prior)
+    for c, q in (quotes or {}).items():
+        if isinstance(q, (list, tuple)) and len(q) > 4 and q[4] == today:
+            ts = realtime.hms_sec(q[3])
+            if ts is not None and ts > merged.get(c, 0):
+                merged[c] = ts
+    if merged != prior:
+        store.set_meta("mis_close_seen", {"date": today, "t": merged})
+    return prior
+
+
 def _backfill_final_bars(today: str) -> bool:
     """2026-12-04 Codex 抓資料建議第 5 項：今天已存一部分定案日 K、而且收盤後的全市場快照已完整（日報漲跌家數用得到）時，
     只對「還沒存到的代號」打 MIS，不再整批 2,000 多檔重抓（限流時整批重抓反而更容易再被擋）。
@@ -1714,6 +1741,8 @@ def _backfill_final_bars(today: str) -> bool:
     if not realtime.mis_close_done(_lq, today, min_n=min(10, max(1, len(_lq)))):
         return False
     have = old["bars"]
+    _sn = store.get_meta("mis_close_seen", None)
+    _seen = (_sn.get("t") or {}) if isinstance(_sn, dict) and _sn.get("date") == today else {}
     _uni = [s for s in build_full_universe() if s.get("code")]
     if abs(len(_uni) - old["n_req"]) > 0.02 * old["n_req"]:
         return False                    # 代號清單和第一次存檔時差太多（例如當時缺一個市場）：分母對不上，照舊整批抓
@@ -1742,7 +1771,9 @@ def _backfill_final_bars(today: str) -> bool:
                                           q.get("limit_up"), q.get("limit_down"))
            # 盤後快照裡這檔的成交時間比補抓的晚：補抓回的是較舊的快取，不收（Codex 12/08 第 12 輪）
            and not (isinstance(_lq.get(c), (list, tuple)) and len(_lq[c]) > 4 and _lq[c][4] == today
-                    and (realtime.hms_sec(_lq[c][3]) or 0) > (realtime.hms_sec(q.get("time")) or 0))}
+                    and (realtime.hms_sec(_lq[c][3]) or 0) > (realtime.hms_sec(q.get("time")) or 0))
+           # 收盤後任何一輪看過更晚的成交時間也不收（Codex 12/08 第 14 輪）
+           and (realtime.hms_sec(q.get("time")) or 0) >= _seen.get(c, 0)}
     if add:
         bars = {**have, **add}
         store.set_meta("day_bars_mis", {"date": today, "at": _t.time(), "n": len(bars), "n_req": old["n_req"], "bars": bars})

@@ -254,12 +254,18 @@ def fetch_indices(today: str, deadline: Optional[float] = None) -> Dict[str, Dic
     """加權、櫃買指數（只收今天的值）。給 MIS 指數抓不到時用；格式同 realtime.fetch_indices。"""
     if not enabled() or _blocked() or (deadline and time.time() > deadline - 3):
         return {}
+    _s0 = _sec_now()
     try:
         with requests.Session() as sess:
             sess.headers.update(_HEADERS)
             rows = _get(sess, [v[0] for v in _IDX.values()], end=(deadline - 1) if deadline else None)   # 讀取受期限限制（Claude 審查第 10 輪）
     except Exception as e:
         _stats["last_error"] = f"指數：{str(e)[:120]}"
+        return {}
+    _s1 = _sec_now()
+    # 請求起訖與收盤集合競價（13:24:30～13:30:30）有重疊：回應可能是試撮值配上競價前的時間，整份不收
+    # （Codex 12/08 第 14 輪：只看完成時的分鐘會漏掉 13:24:35 送出、13:24:45 完成的請求）
+    if _s0 <= 13 * 3600 + 30 * 60 + 30 and _s1 >= 13 * 3600 + 24 * 60 + 30 and _s0 <= _s1:
         return {}
     out = {}
     for key, (sym, nm) in _IDX.items():
@@ -282,6 +288,11 @@ def fetch_indices(today: str, deadline: Optional[float] = None) -> Dict[str, Dic
                     "change": round(price - prev, 2), "change_pct": round((price / prev - 1) * 100, 2),
                     "high": hi, "low": lo, "time": tm, "date": date, "source": SOURCE}
     return out
+
+
+def _sec_now() -> int:
+    n = datetime.now(_TZ8)
+    return n.hour * 3600 + n.minute * 60 + n.second
 
 
 def _hm_now() -> int:

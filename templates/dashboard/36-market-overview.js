@@ -86,7 +86,10 @@ async function fetchLiveStrip(){
     /* 狀態：指數即時或廣度即時任一成立就是盤中即時；各指數另依自己的日期／日線備援標示（Codex 第 4 輪） */
     const _fr=!!(d.fresh||d.breadth_fresh);
     const st=d.market_open?(_fr?['live','盤中即時']:['late','資料延遲']):(d.final?['closed','今日收盤・最終']:['closed','休市']);
-    const tiles=!_hasIdx?'<div class="mut" style="font-size:12px">加權／櫃買指數：—（這一輪指數讀不到）</div>':Object.entries(d.indices).map(([k,x])=>{
+    const tiles=!_hasIdx?'<div class="mut" style="font-size:12px">加權／櫃買指數：—（這一輪指數讀不到）</div>':[['TAIEX','加權指數'],['OTC','櫃買指數']].map(([k,_nm])=>{
+      /* 依加權、櫃買各自顯示：只缺一個時該卡片照實標「—」，不整張消失（Codex 12/08 第 14 輪） */
+      const x=d.indices[k];
+      if(!x||x.price==null)return `<div class="tile"><div class="tn">${_nm}</div><div class="tv num">—</div><div class="tm mut">這一輪讀不到</div></div>`;
       const up=x.change>=0,c=up?'var(--up)':'var(--down)';
       const pts=ser[k]||[];
       const chart=sparkSvg(pts,x.prev_close,up)||'';

@@ -1482,3 +1482,81 @@ def test_round13_snapshot_merge_keeps_confirmed_close():
     assert "if c in _late or c not in _old[\"bars\"]" in src
     js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
     assert "（延遲，非即時）" in js
+
+
+# ── Codex 第 14 輪 ──
+def test_round14_full_refetch_does_not_write_older_cache_than_seen(monkeypatch):
+    """13:35 已看到某檔 13:30 成交，13:41 全量重抓回 13:20 的快取：不寫成定案日 K。"""
+    import scheduled_jobs, state_store
+
+    class _St:
+        def __init__(self): self.meta = {}
+        def get_meta(self, k, d=None): return self.meta.get(k, d)
+        def set_meta(self, k, v): self.meta[k] = v
+    st = _St()
+    monkeypatch.setattr(state_store, "store", st)
+    monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, 13, 41)))
+    row = lambda t: [24.35, 24.0, 10, t, TODAY, None, None, 24.1, 24.5, 24.0]
+    quotes = {f"L{i}": row("13:30:00") for i in range(9)}
+    quotes["E"] = row("13:20:00")
+    st.meta["mis_close_seen"] = {"date": TODAY, "t": {"E": 13 * 3600 + 30 * 60}}
+    snap = {"n_req": 10, "n_ok": 10, "n_mis": 10, "secs": 1, "quotes": quotes, "indices": {},
+            "started_at": _ep(13, 40, 5), "at": _ep(13, 41)}
+    monkeypatch.setattr(realtime, "snapshot", lambda uni: snap)
+    monkeypatch.setattr(realtime, "quality_check", lambda *a, **k: {})
+    monkeypatch.setattr("stock_universe.build_full_universe", lambda *a, **k: [])
+    monkeypatch.setattr(scheduled_jobs, "_mis_low_check", lambda *a: None)
+    scheduled_jobs._take_snapshot(save_live=False, save_bars=True)
+    assert "E" not in st.meta["day_bars_mis"]["bars"] and "L0" in st.meta["day_bars_mis"]["bars"]
+    assert st.meta["mis_close_seen"]["t"]["E"] == 13 * 3600 + 30 * 60    # 紀錄不倒退
+    assert st.meta["mis_close_seen"]["t"]["L0"] == 13 * 3600 + 30 * 60
+
+
+def test_round14_index_rank_prefers_fresh_official_and_post_close_needs_final():
+    import realtime
+    from datetime import datetime
+    import unittest.mock as m
+    with m.patch.object(realtime, "now_tpe", lambda: datetime(2026, 12, 8, 11, 5, 10)):
+        mis = {"date": "2026-12-08", "time": "11:04:55", "price": 1}
+        cn = {"date": "2026-12-08", "time": "11:05:00", "price": 2, "source": "cnyes"}
+        assert realtime.index_rank(mis) > realtime.index_rank(cn)        # 新鮮的官方值勝過時間晚幾秒的備援
+    assert not realtime.index_fresh({"date": "2026-12-08", "time": "13:22:00"}, datetime(2026, 12, 8, 13, 35))
+    assert realtime.index_fresh({"date": "2026-12-08", "time": "13:30:00"}, datetime(2026, 12, 8, 13, 35))
+
+
+def test_round14_series_purges_backup_even_if_final_is_later(monkeypatch):
+    import scheduled_jobs, realtime
+    from datetime import datetime
+    monkeypatch.setattr(realtime, "now_tpe", lambda: datetime(2026, 12, 8, 13, 45))
+
+    class St:
+        def __init__(self): self.d = {}
+        def get_meta(self, k, default=None): return self.d.get(k, default)
+        def set_meta(self, k, v): self.d[k] = v
+    st = St()
+    scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": {"date": "2026-12-08", "price": 100, "time": "13:20:00"}}})
+    scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": {"date": "2026-12-08", "price": 99, "time": "13:30:40", "source": "cnyes"}}})
+    scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": {"date": "2026-12-08", "price": 101, "time": "13:31:00"}}})
+    assert st.d["index_intraday"]["series"]["TAIEX"] == [["13:20", 100], ["13:31", 101]]
+
+
+def test_round14_row_ok_rejects_future_seconds():
+    q = {"date": TODAY, "price": 24.35, "volume_lots": 10, "time": "11:01:59", "high": 24.5, "low": 24.0}
+    assert not realtime._row_ok(q, TODAY, 11 * 60, now_sec=11 * 3600 + 1)
+    assert realtime._row_ok(dict(q, time="11:00:05"), TODAY, 11 * 60, now_sec=11 * 3600 + 1)   # 10 秒時鐘差內
+
+
+def test_round14_cnyes_index_rejects_request_overlapping_auction(monkeypatch):
+    import cnyes_quotes as cq
+    seq = iter([13 * 3600 + 24 * 60 + 35, 13 * 3600 + 24 * 60 + 45])
+    monkeypatch.setattr(cq, "_sec_now", lambda: next(seq))
+    monkeypatch.setattr(cq, "enabled", lambda: True)
+    monkeypatch.setattr(cq, "_blocked", lambda: False)
+    monkeypatch.setattr(cq, "_get", lambda *a, **k: [{"0": "TWS:TSE01:INDEX"}])
+    assert cq.fetch_indices(TODAY) == {}
+
+
+def test_round14_frontend_renders_each_index_tile():
+    from pathlib import Path
+    js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
+    assert "[['TAIEX','加權指數'],['OTC','櫃買指數']].map" in js

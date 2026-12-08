@@ -425,10 +425,11 @@ def _by_symbols(sess, pacer, today: str, want: set, mkt: Dict, out: Dict, end: f
                 q = parse_row(x, today)
             except Exception:                    # 單筆怪資料不影響整批
                 continue
-            if q:
-                seen.add(q["code"])
             if _accept(q, today, want, mkt, out):
                 out[q["code"]] = q
+            elif q and q.get("date") == today:
+                seen.add(q["code"])              # 今天的列（零成交、市場不符等）：查詢已完成，類股頁也是同一份資料
+            # 回的是舊日列：不算查詢完成，照樣交給類股掃描找今天的報價（Codex 12/08 第 14 輪）
         # 只回部分代號：沒出現在回應裡的交給類股掃描補（有回但今天沒成交的不算；Codex 12/08 第 9 輪）
         failed.update(c for c in part if c not in out and c not in seen)
     return failed
