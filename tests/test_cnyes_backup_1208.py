@@ -1,0 +1,383 @@
+"""盤中快照：鉅亨網第一備援＋資料審查關卡（2026-12-08 站主核准「照原計畫給會員」）。"""
+import json
+from datetime import datetime
+
+import pytest
+import pytz
+
+import cnyes_quotes as cq
+import realtime
+import yahoo_quotes as yq
+
+TZ = pytz.timezone("Asia/Taipei")
+TODAY = "2026-12-08"
+
+
+def _ep(h, m, s=0, d=8):
+    return int(TZ.localize(datetime(2026, 12, d, h, m, s)).timestamp())
+
+
+def _raw(code, price=24.35, prev=24.0, t=None, vol=5765.0, lu=26.4, ld=21.6, hi=24.5, lo=24.0, op=24.1, kind="COMMON"):
+    x = {"0": f"TWS:{code}:STOCK", "200010": code, "200009": "x", "6": price, "21": prev, "19": op, "12": hi, "13": lo,
+         "200007": t if t is not None else _ep(11, 0), "200013": vol, "200061": kind}
+    if lu is not None:
+        x["75"] = lu
+    if ld is not None:
+        x["76"] = ld
+    return x
+
+
+# ---- 第一關：逐列自我檢查 ----
+def test_parse_row_fields_and_taipei_time():
+    q = cq.parse_row(_raw("2330", t=_ep(13, 30)), TODAY)
+    assert q["code"] == "2330" and q["date"] == TODAY and q["time"] == "13:30:00"
+    assert q["price"] == 24.35 and q["prev_close"] == 24.0 and q["volume_lots"] == 5765 and q["change"] == 0.35
+    assert q["source"] == "鉅亨網（備援）" and q["backup_src"] == "cnyes"
+    assert cq.parse_row(_raw("2330", t=_ep(13, 30, d=5)), TODAY)["date"] == "2026-12-05"   # 日期照實填
+
+
+def test_parse_row_rejects_contradictory_rows():
+    assert cq.parse_row(_raw("2330", price=27.0), TODAY) is None                # 超出自己給的漲停價
+    assert cq.parse_row(_raw("2330", hi=24.0, lo=24.5), TODAY) is None          # 最高 < 最低
+    assert cq.parse_row(_raw("2330", price=24.6), TODAY) is None                # 成交價高於最高價
+    assert cq.parse_row(_raw("2330", op=21.0), TODAY) is None                   # 開盤價低於跌停價
+    bad = _raw("2330")
+    bad["200010"] = "2317"
+    assert cq.parse_row(bad, TODAY) is None                                     # 代號對不上
+    assert cq.parse_row({"0": "TWS:TSE01:INDEX"}, TODAY) is None
+
+
+def test_parse_row_prev_must_match_limits_else_blank():
+    q = cq.parse_row(_raw("2330", prev=23.0), TODAY)                            # 除權息：昨收推不出漲跌停價
+    assert q["price"] == 24.35 and q["prev_close"] is None and q["change_pct"] is None
+    q = cq.parse_row(_raw("00679B", kind="ETF", lu=None, ld=None, prev=26.21, price=26.37, hi=26.4, lo=26.35, op=26.39), TODAY)
+    assert q["prev_close"] == 26.21 and q["no_price_limit"] is True             # 無漲跌幅限制：昨收由官方核對把關
+
+
+def test_usable_requires_today_and_volume():
+    assert cq.usable(cq.parse_row(_raw("2330"), TODAY), TODAY)
+    assert not cq.usable(cq.parse_row(_raw("2330", vol=0), TODAY), TODAY)        # 今天沒量：可能是參考價
+    assert not cq.usable(cq.parse_row(_raw("2330", t=_ep(13, 30, d=5)), TODAY), TODAY)
+
+
+# ---- 抓取：冷卻、失敗停止、期限 ----
+class _Resp:
+    def __init__(self, code=200, js=None, ct="application/json;charset=UTF-8", headers=None):
+        self.status_code, self._js = code, js
+        self.headers = {"content-type": ct, **(headers or {})}
+
+    def json(self):
+        return self._js
+
+
+class _Sess:
+    def __init__(self, fn):
+        self.fn, self.headers, self.calls = fn, {}, []
+
+    def get(self, url, timeout=None):
+        self.calls.append(url)
+        return self.fn(url)
+
+    def close(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _with_sess(monkeypatch, fn):
+    s = _Sess(fn)
+    monkeypatch.setattr(cq.requests, "Session", lambda: s)
+    monkeypatch.setenv("CNYES_FALLBACK", "1")
+    return s
+
+
+def test_fetch_batches_and_sets_market(monkeypatch):
+    def fn(url):
+        codes = [p.split(":")[1] for p in url.rsplit("/", 1)[1].split(",")]
+        return _Resp(js={"statusCode": 200, "data": [_raw(c) for c in codes]})
+    s = _with_sess(monkeypatch, fn)
+    want = {f"{1000 + i}": ("OTC" if i % 2 else "TSE") for i in range(130)}
+    out = cq.fetch(want, TODAY, realtime.time.time() + 60)
+    assert len(out) == 130 and len(s.calls) == 3 and out["1001"]["market"] == "OTC"
+
+
+def test_fetch_429_blocks_across_rounds(monkeypatch):
+    s = _with_sess(monkeypatch, lambda url: _Resp(429, headers={"Retry-After": "600"}))
+    assert cq.fetch({"2330": "TSE"}, TODAY, realtime.time.time() + 60) == {}
+    assert cq.status()["blocked_why"] == "HTTP 429" and cq._block["until"] - realtime.time.time() > 590
+    n = len(s.calls)
+    assert cq.fetch({"2330": "TSE"}, TODAY, realtime.time.time() + 60) == {} and len(s.calls) == n   # 冷卻中不送
+
+
+def test_fetch_html_challenge_blocks(monkeypatch):
+    _with_sess(monkeypatch, lambda url: _Resp(200, ct="text/html"))
+    assert cq.fetch({"2330": "TSE"}, TODAY, realtime.time.time() + 60) == {}
+    assert "不是 JSON" in cq.status()["blocked_why"]
+
+
+def test_fetch_stops_after_consecutive_failures(monkeypatch):
+    monkeypatch.setattr(cq, "_WORKERS", 1)
+    s = _with_sess(monkeypatch, lambda url: _Resp(500))
+    cq.fetch({f"{1000 + i}": "TSE" for i in range(600)}, TODAY, realtime.time.time() + 60)
+    assert len(s.calls) == cq._FAIL_STOP and cq.status()["last_mode"] == "stopped"
+
+
+def test_fetch_respects_deadline(monkeypatch):
+    s = _with_sess(monkeypatch, lambda url: _Resp(js={"statusCode": 200, "data": []}))
+    assert cq.fetch({"2330": "TSE"}, TODAY, realtime.time.time() + 1) == {} and s.calls == []
+
+
+def test_fetch_indices_only_today(monkeypatch):
+    rows = [{"0": "TWS:TSE01:INDEX", "6": 38976.81, "21": 38886.28, "12": 39253.95, "13": 38243.98, "200007": _ep(13, 33, 15)},
+            {"0": "TWS:OTC01:INDEX", "6": 304.39, "21": 300.13, "12": 305.99, "13": 291.67, "200007": _ep(13, 33, d=5)}]
+    _with_sess(monkeypatch, lambda url: _Resp(js={"statusCode": 200, "data": rows}))
+    out = cq.fetch_indices(TODAY)
+    assert set(out) == {"TAIEX"} and out["TAIEX"]["time"] == "13:33:15" and out["TAIEX"]["change"] == 90.53
+
+
+# ---- snapshot：備援順序與審查關卡 ----
+UNI = [{"code": c, "market": "TSE", "close": 24.0, "quote_date": "2026-12-07", "volume_lots": v}
+       for c, v in (("1101", 100), ("1102", 300), ("2330", 900), ("2317", 500))]
+
+
+def _cq_row(code, price=24.35, t="11:00:00", prev=24.0, **kw):
+    q = cq.parse_row(_raw(code, price=price, prev=prev), TODAY)
+    q.update(time=t, market="TSE", **kw)
+    return q
+
+
+def _env(monkeypatch, hm, mis, cnyes, yahoo=None, prev_day="2026-12-07"):
+    monkeypatch.setenv("CNYES_FALLBACK", "1")
+    monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, hm // 60, hm % 60)))
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, **k: dict(mis))
+    monkeypatch.setattr(realtime, "fetch_indices", lambda *a, **k: {})
+    monkeypatch.setattr("freshness.expected_date", lambda h, now=None, **k: prev_day)
+    called = {}
+
+    def _cf(want, today, deadline):
+        called["cnyes"] = sorted(want)
+        return dict(cnyes)
+    monkeypatch.setattr(cq, "fetch", _cf)
+
+    def _yf(want, today, **k):
+        called["yahoo"] = sorted(want)
+        return dict(yahoo or {})
+    monkeypatch.setattr(yq, "fetch_market", _yf)
+    return called
+
+
+def _mis(code, price=24.35, t="11:00:00", **kw):
+    return {"code": code, "price": price, "prev_close": 24.0, "volume_lots": 10, "time": t, "date": TODAY, **kw}
+
+
+def test_cnyes_fills_gaps_before_yahoo(monkeypatch):
+    mis = {"2330": _mis("2330")}
+    cn = {"2330": _cq_row("2330"), "1101": _cq_row("1101"), "1102": _cq_row("1102")}
+    called = _env(monkeypatch, 11 * 60, mis, cn, {"2317": yq.parse_row({"symbol": "2317.TW"}, TODAY)})
+    snap = realtime.snapshot(UNI)
+    assert called["cnyes"] == ["1101", "1102", "2317", "2330"]          # 鉅亨與 MIS 同時抓全部代號
+    assert set(snap["quotes_cnyes"]) == {"1101", "1102"}               # 只補 MIS 缺的
+    # Yahoo 只補鉅亨也沒有的 2317；MIS 只回 1 檔、無法跟 MIS 核對，所以同一個請求順便抽鉅亨補的代號給 Yahoo 核對
+    assert called["yahoo"] == ["1101", "1102", "2317"] and snap["quotes_yahoo"] == {}
+    assert set(snap["quotes"]) == {"2330"} and snap["n_cnyes"] == 2     # quotes 只放 MIS（乾淨優先）
+    assert snap["breadth"]["n_cnyes"] == 2
+
+
+def test_mis_today_row_without_price_is_a_gap_but_confirmed_zero_is_not(monkeypatch):
+    mis = {"1101": _mis("1101", price=None), "1102": _mis("1102", price=None, volume_lots=0, vol_zero=True),
+           "2330": _mis("2330"), "2317": _mis("2317")}
+    _env(monkeypatch, 11 * 60, mis, {"1101": _cq_row("1101"), "1102": _cq_row("1102")})
+    snap = realtime.snapshot(UNI)
+    assert set(snap["quotes_cnyes"]) == {"1101"}                        # MIS 確認今天零成交的不補
+
+
+def test_same_time_mismatch_with_mis_demotes_cnyes(monkeypatch):
+    codes = [f"{1000 + i}" for i in range(40)]
+    uni = [{"code": c, "market": "TSE"} for c in codes]
+    mis = {c: _mis(c) for c in codes[:30]}
+    cn = {c: _cq_row(c, price=(24.4 if i < 3 else 24.35)) for i, c in enumerate(codes)}   # 3/30 同時間價格不同 > 5%
+    _env(monkeypatch, 11 * 60, mis, cn)
+    snap = realtime.snapshot(uni)
+    assert snap["quotes_cnyes"] == {} and snap["backup_check"]["cnyes"]["demoted"] is True
+    assert "與 MIS 同時間成交價不符 3/30" in snap["backup_check"]["cnyes"]["why"]
+    # 降級期間：即使這一輪核對正常也不用；期滿且核對通過自動恢復
+    _env(monkeypatch, 11 * 60, mis, {c: _cq_row(c) for c in codes})
+    assert realtime.snapshot(uni)["quotes_cnyes"] == {}
+    realtime._bk_health["cnyes"]["demoted_until"] = 0
+    assert len(realtime.snapshot(uni)["quotes_cnyes"]) == 10
+
+
+def test_different_trade_time_is_not_compared(monkeypatch):
+    codes = [f"{1000 + i}" for i in range(40)]
+    uni = [{"code": c, "market": "TSE"} for c in codes]
+    mis = {c: _mis(c, t="11:00:05") for c in codes[:30]}
+    cn = {c: _cq_row(c, price=24.4) for c in codes}                     # 時間不同，價格不同是正常的
+    _env(monkeypatch, 11 * 60, mis, cn)
+    snap = realtime.snapshot(uni)
+    assert len(snap["quotes_cnyes"]) == 10 and snap["backup_check"]["cnyes"]["same_time"]["n"] == 0
+
+
+def test_official_prev_mass_mismatch_demotes_cnyes(monkeypatch):
+    uni = [{"code": f"{1000 + i}", "market": "TSE", "close": 24.0, "quote_date": "2026-12-07"} for i in range(40)]
+    cn = {u["code"]: _cq_row(u["code"], prev=(24.1 if i < 3 else 24.0)) for i, u in enumerate(uni)}
+    for i in range(3):
+        cn[f"{1000 + i}"]["prev_close"] = 24.1                            # 昨收與官方 24.0 不符
+    _env(monkeypatch, 11 * 60, {}, cn)
+    snap = realtime.snapshot(uni)
+    assert snap["quotes_cnyes"] == {} and "昨收與官方不符 3/40" in snap["backup_check"]["cnyes"]["why"]
+
+
+def test_single_prev_mismatch_drops_only_that_row(monkeypatch):
+    cn = {c: _cq_row(c) for c in ("1101", "1102", "2330", "2317")}
+    cn["1102"]["prev_close"] = 30.0
+    _env(monkeypatch, 11 * 60, {}, cn)
+    assert set(realtime.snapshot(UNI)["quotes_cnyes"]) == {"1101", "2330", "2317"}
+
+
+def test_trial_period_rows_rejected(monkeypatch):
+    cn = {"1101": _cq_row("1101", t="13:27:00"), "1102": _cq_row("1102", t="13:24:59")}
+    _env(monkeypatch, 13 * 60 + 28, {}, cn)
+    assert set(realtime.snapshot(UNI)["quotes_cnyes"]) == {"1102"}
+
+
+def test_after_close_requires_source_to_have_processed_close(monkeypatch):
+    codes = [f"{1000 + i}" for i in range(20)]
+    uni = [{"code": c, "market": "TSE"} for c in codes]
+    _env(monkeypatch, 13 * 60 + 31, {}, {c: _cq_row(c, t="13:24:50") for c in codes})
+    assert realtime.snapshot(uni)["quotes_cnyes"] == {}                  # 來源還沒處理收盤撮合：不當收盤價
+    cn = {c: _cq_row(c, t=("13:30:00" if i < 15 else "12:10:00")) for i, c in enumerate(codes)}
+    _env(monkeypatch, 13 * 60 + 31, {}, cn)
+    snap = realtime.snapshot(uni)
+    assert len(snap["quotes_cnyes"]) == 20 and snap["backup_check"]["cnyes"]["close_ok"] is True   # 冷門股照實用最後成交
+
+
+def test_consensus_with_yahoo_when_mis_down(monkeypatch):
+    codes = [f"{1000 + i}" for i in range(20)]
+    uni = [{"code": c, "market": "TSE"} for c in codes]
+    cn = {c: _cq_row(c) for c in codes}
+    ok = {c: dict(cn[c], source="Yahoo 股市（備援）", volume_shares=1000) for c in codes}
+    called = _env(monkeypatch, 11 * 60, {}, cn, ok)
+    snap = realtime.snapshot(uni)
+    assert len(called["yahoo"]) == 20 and len(snap["quotes_cnyes"]) == 20     # MIS 沒回：抽 Yahoo 核對鉅亨
+    assert snap["backup_check"]["consensus"] == {"n": 20, "bad": 0, "eg": []}
+    bad = {c: dict(ok[c], price=24.4 if i < 2 else 24.35) for i, c in enumerate(codes)}
+    _env(monkeypatch, 11 * 60, {}, cn, bad)
+    snap = realtime.snapshot(uni)
+    assert snap["quotes_cnyes"] == {} and snap["quotes_yahoo"] == {}            # 兩邊對不上又沒有 MIS 可判斷：都不用
+    assert realtime._bk_health["cnyes"]["why"].startswith("與 Yahoo")
+
+
+def test_coverage_mis_and_breadth_mis_exclude_backups(monkeypatch):
+    mis = {"2330": dict(_mis("2330"), prev_close=24.0)}
+    _env(monkeypatch, 11 * 60, mis, {c: _cq_row(c) for c in ("1101", "1102", "2317")})
+    snap = realtime.snapshot(UNI)
+    assert snap["coverage"] == 1.0 and snap["coverage_mis"] == 0.25 and snap["n_stock_today_mis"] == 1
+    assert snap["breadth"]["up"] == 4 and snap["breadth_mis"]["up"] == 1
+    assert realtime.snap_quality(snap, mis_only=True) == 0.25 and realtime.snap_quality(snap) == 1.0
+
+
+def test_outside_window_no_backup_calls(monkeypatch):
+    called = _env(monkeypatch, 14 * 60 + 5, {}, {"1101": _cq_row("1101")})
+    snap = realtime.snapshot(UNI)
+    assert "cnyes" not in called and "yahoo" not in called and snap["n_cnyes"] == 0
+
+
+def test_fetch_mis_deadline_skips_unsent_batches(monkeypatch):
+    sent = []
+    monkeypatch.setattr(realtime, "_fetch_batch", lambda part: sent.append(part) or {})
+    monkeypatch.setattr(realtime, "_get_session", lambda: None)
+    realtime.fetch_mis([(f"{1000 + i}", "TSE") for i in range(120)], deadline=realtime.time.time() - 1)
+    assert sent == []
+    realtime.fetch_mis([(f"{1000 + i}", "TSE") for i in range(120)], deadline=realtime.time.time() + 60)
+    assert len(sent) == 3
+
+
+def test_fetch_indices_uses_cnyes_before_stale_official(monkeypatch):
+    monkeypatch.setattr(realtime, "_mis_breaker_open", lambda: True)
+    monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, 11, 0)))
+    monkeypatch.setenv("CNYES_FALLBACK", "1")
+    monkeypatch.setattr(cq, "fetch_indices", lambda today, deadline=None: {
+        "TAIEX": {"name": "加權指數", "price": 38976.81, "prev_close": 38886.28, "date": today, "time": "11:00:00",
+                  "source": cq.SOURCE}})
+    import data_fetcher
+    monkeypatch.setattr(data_fetcher, "_fetch_tpex", lambda: {"price": 300.0, "prev": 299.0})
+    monkeypatch.setattr(data_fetcher, "_fetch_twii", lambda: pytest.fail("加權已由鉅亨補到，不該再抓官方日線"))
+    out = realtime.fetch_indices()
+    assert out["TAIEX"]["source"] == cq.SOURCE and not out["TAIEX"].get("stale") and out["OTC"]["stale"] is True
+
+
+def test_index_last_only_today_non_stale_and_keeps_others(monkeypatch):
+    import scheduled_jobs
+
+    class _St:
+        def __init__(self):
+            self.meta = {"index_last": {"OTC": {"price": 300.0, "date": "2026-12-05"}}}
+
+        def get_meta(self, k, d=None):
+            return self.meta.get(k, d)
+
+        def set_meta(self, k, v):
+            self.meta[k] = v
+    st = _St()
+    import state_store
+    monkeypatch.setattr(state_store, "store", st)
+    monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, 11, 0)))
+    snap = {"n_req": 0, "n_ok": 0, "secs": 1, "quotes": {}, "indices": {
+        "TAIEX": {"price": 38000.0, "date": None, "stale": True}}}
+    monkeypatch.setattr(realtime, "snapshot", lambda uni: snap)
+    monkeypatch.setattr(realtime, "quality_check", lambda *a, **k: {})
+    monkeypatch.setattr("stock_universe.build_full_universe", lambda *a, **k: [])
+    monkeypatch.setattr(scheduled_jobs, "_mis_low_check", lambda *a: None)
+    scheduled_jobs._take_snapshot(save_live=True)
+    assert st.meta["index_last"] == {"OTC": {"price": 300.0, "date": "2026-12-05"}}     # 官方日線備援不寫
+    snap["indices"] = {"TAIEX": {"price": 38976.81, "date": TODAY, "source": cq.SOURCE}}
+    scheduled_jobs._take_snapshot(save_live=True)
+    assert st.meta["index_last"]["TAIEX"]["price"] == 38976.81 and st.meta["index_last"]["OTC"]["date"] == "2026-12-05"
+
+
+def test_pulse_prefers_todays_last_index_over_stale_snapshot(monkeypatch):
+    import app as app_mod
+    from state_store import store
+    monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, 11, 0)))
+    monkeypatch.setattr(realtime, "market_open", lambda *a: True)
+    store.set_meta("intraday_snapshot", {"indices": {"TAIEX": {"price": 38000.0, "prev_close": 37900.0, "stale": True}}})
+    store.set_meta("index_last", {"TAIEX": {"price": 38976.81, "prev_close": 38886.28, "date": TODAY, "time": "10:55:00",
+                                            "source": cq.SOURCE}})
+    j = app_mod.app.test_client().get("/api/public/pulse").get_json()
+    assert j["price"] == 38976.81 and j["stale"] is False and j["feed"] == cq.SOURCE and j["source"] == "index_last"
+    store.set_meta("index_last", {"TAIEX": {"price": 38500.0, "prev_close": 38400.0, "date": "2026-12-05"}})
+    import protect
+    protect.clear_cache()
+    app_mod._RESP_CACHE.clear()
+    j = app_mod.app.test_client().get("/api/public/pulse").get_json()
+    assert j["price"] == 38000.0 and j["stale"] is True                       # 都不是今天：照實標舊資料
+
+
+def test_backup_labels_present_in_frontend_and_api():
+    from tests._appsrc import app_source
+    src = app_source()
+    assert '"cnyes": "鉅亨網"' in src and '"src": _BK_SRC.get(lead.get("live_source"))' in src
+    js34 = open("templates/dashboard/34-radar-market.js", encoding="utf-8").read()
+    assert "${L.src?`（${v5E(L.src)} 備援價）`:''}" in js34
+    js31 = open("templates/dashboard/31-search.js", encoding="utf-8").read()
+    assert "cnyes:'鉅亨網'" in js31 and "備援價" in js31
+    js36 = open("templates/dashboard/36-market-overview.js", encoding="utf-8").read()
+    assert "其中 ${_nbk} 檔價格來自備援來源" in js36
+
+
+def test_breadth_counts_backup_rows(monkeypatch):
+    import stock_universe as su
+    rows = [dict(code="1101", market="TSE", change_pct=1.0, quote_date=TODAY, live_source="cnyes"),
+            dict(code="1102", market="TSE", change_pct=-1.0, quote_date=TODAY)]
+    monkeypatch.setattr(su, "build_live_universe", lambda **k: rows)
+    b = su.get_market_breadth()
+    assert b["n_backup"] == 1 and b["tse"]["n_backup"] == 1
+
+
+def test_report_uses_mis_only_breadth():
+    src = open("reports.py", encoding="utf-8").read()
+    assert '_sn.get("breadth_mis" if _mis_only else "breadth")' in src and '_sn.get("coverage_mis")' in src

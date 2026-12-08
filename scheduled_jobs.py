@@ -1503,9 +1503,15 @@ def _take_snapshot(save_live=True, save_bars=False):
     # 個股一檔都沒拿到時不覆蓋上一份快照（畫面依快照時間標示，超過 10 分鐘標過期），
     # 但這一輪抓到的指數照存（Codex 12/08 第 5 輪：不可因個股全失敗連指數都丟掉）
     if save_live:
-        if any((v or {}).get("price") for v in (snap.get("indices") or {}).values()):
+        # 只寫「今天、非官方日線備援（stale）」的指數；備援的舊日線值不可蓋掉今天已取得的即時值（Claude 審查 12/08）
+        _today_ix = realtime.now_tpe().strftime("%Y-%m-%d")
+        _ix = {k: v for k, v in (snap.get("indices") or {}).items()
+               if v and v.get("price") and v.get("date") == _today_ix and not v.get("stale")}
+        if _ix:
             try:
-                store.set_meta("index_last", snap["indices"])      # 最後一次成功的指數（供未登入首頁在來源失敗時顯示）
+                _old_ix = store.get_meta("index_last", None) or {}
+                _keep = {k: v for k, v in _old_ix.items() if isinstance(v, dict) and k not in _ix}   # 沒抓到的保留舊值（帶自己的日期，讀取端依日期標示）
+                store.set_meta("index_last", {**_keep, **_ix})      # 最後一次成功的指數（供未登入首頁在來源失敗時顯示）
             except Exception as _e:
                 logger.warning(f"index_last: {_e}")
         try:
@@ -1521,8 +1527,9 @@ def _take_snapshot(save_live=True, save_bars=False):
     _low_resp = (_nk * 10 < _nr * 9) if (_nk is not None and _nr) else (_cm is not None and _cm < realtime.SNAP_FULL)
     if _low_resp or (_cv is not None and _cv < realtime.SNAP_FULL):
         logger.warning(f"盤中快照不完整（回應率 {_cm}、股票今日涵蓋率 {_cv}），來源可能限流或不完整")
-    if snap.get("n_yahoo"):
-        logger.warning(f"盤中快照：MIS 只取得今日 {snap.get('n_mis_today')} 檔，改用 Yahoo 股市補 {snap['n_yahoo']} 檔（只供盤中顯示）")
+    if snap.get("n_cnyes") or snap.get("n_yahoo") or snap.get("n_fugle"):
+        logger.warning(f"盤中快照：MIS 只取得今日 {snap.get('n_mis_today')} 檔，改用備援補 鉅亨 {snap.get('n_cnyes') or 0}、"
+                       f"Yahoo {snap.get('n_yahoo') or 0}、富果 {snap.get('n_fugle') or 0} 檔（只供盤中顯示）；審查 {snap.get('backup_check')}")
     if snap.get("n_mis", snap["n_ok"]) == 0:
         logger.warning(f"盤中快照：證交所 MIS 全部抓不到（{'這一輪開始時 MIS 在暫停中' if snap.get('mis_skipped') else realtime.status().get('last_error')}）")
     _nn = realtime.now_tpe()
@@ -1571,13 +1578,14 @@ def _mis_low_check(snap, now):
     mis_low = "n_mis_today" in snap and _nr and snap["n_mis_today"] * 2 < _nr
     _MIS_LOW["streak"] = _MIS_LOW["streak"] + 1 if (low or mis_low) else 0
     if _MIS_LOW["streak"] >= 2:
-        _ny = snap.get("n_yahoo") or 0
+        _ny = (snap.get("n_cnyes") or 0) + (snap.get("n_yahoo") or 0) + (snap.get("n_fugle") or 0)
         _skip = "（這一輪開始時 MIS 在暫停中）" if snap.get("mis_skipped") else ""
         _alert_once("mis_snapshot_low",
                     f"盤中即時報價連續 {_MIS_LOW['streak']} 輪 MIS 不足{_skip}（MIS 今日 {snap.get('n_mis_today', snap.get('n_ok', 0))}/{_nr} 檔"
-                    + (f"，Yahoo 股市備援補 {_ny} 檔" if _ny else "，Yahoo 備援沒有補到") +
+                    + (f"，備援補 {_ny} 檔（鉅亨 {snap.get('n_cnyes') or 0}、Yahoo {snap.get('n_yahoo') or 0}、富果 {snap.get('n_fugle') or 0}）"
+                       if _ny else "，備援沒有補到") +
                     f"，股票今日涵蓋率 {cv if cv is not None else '—'}）。\n"
-                    + ("影響：盤中報價暫由 Yahoo 股市備援顯示（只供畫面，不寫入收盤日 K）。\n" if (_ny and not low) else
+                    + ("影響：盤中報價暫由備援來源顯示並標示來源（只供畫面，不寫入收盤日 K）。\n" if (_ny and not low) else
                        "影響：會員看到的盤中報價標示為「部分資料」，盤中檢查與到價提醒可能延遲。\n") +
                     "系統處置：每 5 分鐘自動重抓，MIS 斷路器會自動降速重試。\n"
                     "建議：看 Render log「盤中快照」字樣與證交所 MIS 是否限流。",
@@ -1633,7 +1641,7 @@ def _backfill_final_bars(today: str) -> bool:
         _lt = datetime.fromtimestamp(float(live.get("at") or 0), tz=timezone.utc) + timedelta(hours=8)
     except Exception:
         return False
-    _q = realtime.snap_quality(live)
+    _q = realtime.snap_quality(live, mis_only=True)       # 只看 MIS（官方）涵蓋率：備援補的不進日 K（Codex 12/08 第 6 輪）
     if _lt.strftime("%Y-%m-%d") != today or _lt.hour * 60 + _lt.minute < 13 * 60 + 33 or _q is None or _q < realtime.SNAP_FULL:
         return False                    # 盤後快照還不完整：照舊整批抓（同時更新日報用的收盤快照）
     have = old["bars"]

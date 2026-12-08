@@ -1556,9 +1556,11 @@ def live_status() -> Dict:
             "final": snap_is_final(snap, _t.time()), "n_ok": snap.get("n_ok"), "completeness": snap.get("completeness"),
             # 2026-12-03：股票今日報價涵蓋率（日期不是今天的回應列不算）；舊快照沒有就是 None
             "coverage": snap.get("coverage"), "n_stock_req": snap.get("n_stock_req"), "n_stock_today": snap.get("n_stock_today"),
-            # Yahoo 股市備援補的檔數（MIS 限流時，只在盤中畫面顯示；2026-12-08）
+            # 備援補的檔數（MIS 限流時，只在盤中畫面顯示；2026-12-08）
+            "n_cnyes": len(snap.get("quotes_cnyes") or {}),
             "n_yahoo": len(yahoo_codes(snap)), "n_fugle": len(snap.get("quotes_fugle") or {}),
-            "source": "證交所 MIS（官方盤中即時）" + ("＋Yahoo 股市備援" if yahoo_codes(snap) else "")
+            "source": "證交所 MIS（官方盤中即時）" + ("＋鉅亨網備援" if snap.get("quotes_cnyes") else "")
+                      + ("＋Yahoo 股市備援" if yahoo_codes(snap) else "")
                       + ("＋富果備援" if snap.get("quotes_fugle") else "")}
 
 
@@ -1573,8 +1575,8 @@ def yahoo_codes(snap) -> set:
 def build_live_universe(force_refresh=False, include_backup=False) -> List[Dict]:
     """全市場清單；盤中若有新鮮的官方即時快照，就把價格／漲跌幅／成交量換成即時值（官方日行情日期早於今天才覆蓋）。
     今天沒成交的股票不沿用昨日漲跌幅（change_pct=None、量=0）。其餘欄位不變。
-    include_backup：盤中畫面（排行、類股、篩選、廣度、同業）才傳 True，合併 MIS 限流時 Yahoo 股市補的報價，
-    該列標 live_source="yahoo"；其他呼叫端預設只用 MIS 官方報價（2026-12-08）。"""
+    include_backup：盤中畫面（排行、類股、篩選、廣度、同業）才傳 True，合併 MIS 限流時備援補的報價，
+    該列標 live_source="cnyes"／"yahoo"／"fugle"；其他呼叫端預設只用 MIS 官方報價（2026-12-08）。"""
     uni = build_full_universe(force_refresh)
     snap = _get_live_snapshot()
     if not snap:
@@ -1585,11 +1587,12 @@ def build_live_universe(force_refresh=False, include_backup=False) -> List[Dict]
         _old = {c: q[:10] for c, q in quotes.items() if len(q) > 10 and q[10] == "yahoo"}
         quotes = {c: q for c, q in quotes.items() if c not in _old}
         snap = dict(snap, quotes_yahoo={**_old, **(snap.get("quotes_yahoo") or {})})
+    _cq = (snap.get("quotes_cnyes") or {}) if include_backup else {}
     _yq = (snap.get("quotes_yahoo") or {}) if include_backup else {}
     _fq = (snap.get("quotes_fugle") or {}) if include_backup else {}
-    _bsrc = {**{c: "yahoo" for c in _yq}, **{c: "fugle" for c in _fq}}
+    _bsrc = {**{c: "cnyes" for c in _cq}, **{c: "yahoo" for c in _yq}, **{c: "fugle" for c in _fq}}
     if _bsrc:
-        quotes = {**quotes, **_yq, **_fq}   # 備援只補 MIS 沒回或不是今天的代號（realtime.snapshot），不蓋 MIS 今日報價
+        quotes = {**quotes, **_cq, **_yq, **_fq}   # 備援只補 MIS 沒回或不是今天的代號（realtime.snapshot），不蓋 MIS 今日報價
     try:
         import realtime
         today = realtime.now_tpe().strftime("%Y-%m-%d")
@@ -1648,7 +1651,7 @@ def build_live_universe(force_refresh=False, include_backup=False) -> List[Dict]
         s2["live_time"] = q[3]
         s2["live_final"] = _final
         if s.get("code") in _bsrc:
-            s2["live_source"] = _bsrc[s["code"]]   # 這一列是備援來源（yahoo／fugle，畫面標示來源）
+            s2["live_source"] = _bsrc[s["code"]]   # 這一列是備援來源（cnyes／yahoo／fugle，畫面標示來源）
         if price:
             s2.pop("no_trade_today", None)      # 有成交價就不是「尚無成交」
         if price and prev:
@@ -2064,6 +2067,8 @@ def get_market_breadth() -> Dict:
             "limit_up": len(lu), "limit_down": len(ld),
             "quote_date": dd or (dates[-1] if dates else None), "phase": ph, "excluded_other_date": len(other),
             "excluded_unknown_date": len(unknown),
+            # 算進家數的列中，價格來自備援（MIS 報價不足時由鉅亨／Yahoo／富果補）的檔數，畫面照實標示（Claude 審查 12/08）
+            "n_backup": sum(1 for s in cov if s.get("live_source")),
         }
     tse_group = [s for s in universe if s.get("market") == "TSE"]
     otc_group = [s for s in universe if s.get("market") == "OTC"]
@@ -2091,7 +2096,7 @@ def get_market_breadth() -> Dict:
         "limit_up": t["limit_up"] + o["limit_up"], "limit_down": t["limit_down"] + o["limit_down"],
         "coverage_ok": (t["covered"] + o["covered"]) > 0, "scope": "股票（不含 ETF）",
         "tse": tse_breadth, "otc": otc_breadth, "date": t["quote_date"] or o["quote_date"],
-        "phase": t["phase"] or o["phase"], "dates_mismatch": False,
+        "phase": t["phase"] or o["phase"], "dates_mismatch": False, "n_backup": t["n_backup"] + o["n_backup"],
     }
 
 def get_sector_performance() -> List[Dict]:

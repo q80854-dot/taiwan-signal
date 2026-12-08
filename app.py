@@ -2479,8 +2479,11 @@ def _rk_sector_tables(uni):
         heat.append({"sector": sec, "n": len(L), "avg": round(sum(s["change_pct"] for s in L) / len(L), 2),
                      "up": sum(1 for s in L if s["change_pct"] > 0), "down": sum(1 for s in L if s["change_pct"] < 0),
                      "share": _share(by_all.get(sec, L)),
-                     "leader": {"code": lead["code"], "name": lead["name"], "chg": lead["change_pct"]},
-                     "laggard": {"code": lag["code"], "name": lag["name"], "chg": lag["change_pct"]}})
+                     # 價格來自盤中備援時帶來源名稱，畫面標示（Claude 審查 12/08）
+                     "leader": {"code": lead["code"], "name": lead["name"], "chg": lead["change_pct"],
+                                "src": _BK_SRC.get(lead.get("live_source"))},
+                     "laggard": {"code": lag["code"], "name": lag["name"], "chg": lag["change_pct"],
+                                 "src": _BK_SRC.get(lag.get("live_source"))}})
     heat.sort(key=lambda x: -x["avg"])
     # 類股表現（全部類股；與熱度同一份對齊資料，漲跌與成交比重同源）
     # 以全部列分組：整個類股都缺漲跌幅時仍保留成交比重，平均漲跌留空（Codex 排行榜審查第 4 輪）
@@ -3067,14 +3070,17 @@ def api_public_pulse():
         from state_store import store
         snap = store.get_meta("intraday_snapshot") or {}
         idx = snap.get("indices") or {}
-        src, snap_time = "intraday_snapshot", snap.get("time")
-        if not any((v or {}).get("price") for v in idx.values()):
-            idx = store.get_meta("index_last") or {}            # 即時來源失敗時退回最後一次成功的指數
-            src, snap_time = "index_last", None                 # 備援時不沿用快照時間
-        name = "TAIEX" if "TAIEX" in idx else next(iter(idx), None)
-        v = idx.get(name) or {}
-        cur = store.get_meta("index_intraday") or {}
+        last = store.get_meta("index_last") or {}
         today = realtime.now_tpe().strftime("%Y-%m-%d")
+        src, snap_time = "intraday_snapshot", snap.get("time")
+        name = "TAIEX" if ("TAIEX" in idx or "TAIEX" in last) else next(iter(idx), None) or next(iter(last), None)
+        v = idx.get(name) or {}
+        lv = last.get(name) if isinstance(last.get(name), dict) else {}
+        # 依各自的資料日期挑最新的值（Codex／Claude 審查 12/08）：快照這一輪的值是官方日線備援（stale、沒有日期）
+        # 或沒有值，而最後一次成功的指數是今天的 → 用最後一次成功的值；都不是今天就照實標舊資料
+        if lv.get("price") and (not v.get("price") or (v.get("stale") and lv.get("date") == today)):
+            v, src, snap_time = lv, "index_last", None          # 備援時不沿用快照時間
+        cur = store.get_meta("index_intraday") or {}
         series = (cur.get("series") or {}).get(name, []) if cur.get("date") == today else []
         prev = v.get("prev_close")
         price = v.get("price")
@@ -3098,6 +3104,9 @@ def api_public_pulse():
         sess = get_market_session()
         return jsonify({"ok": bool(v), "name": name, "price": price, "prev": prev, "chg": chg, "pct": pct,
                         "date": vdate, "price_type": price_type, "source": src,
+                        # 不是今天的即時值（官方日線備援、或最後成功值是前幾天的）：照實標示，畫面不可當成今天盤中
+                        "stale": price_type == "snapshot" and bool(v) and (bool(v.get("stale")) or (vdate or "") != today),
+                        "feed": v.get("source") if price_type == "snapshot" else None,
                         "as_of": (v.get("time") or snap_time) if price_type == "snapshot" else None,
                         "series": series[-80:], "market_open": realtime.market_open(),
                         "session": sess.get("session"), "session_zh": sess.get("session_zh")})
@@ -3251,7 +3260,7 @@ def api_stock_report(code):
         return jsonify({"ok": False, "error": "財報整理產生失敗"}), 500
 
 
-_BK_SRC = {"yahoo": "Yahoo", "fugle": "富果"}     # 盤中備援來源的畫面名稱（2026-12-08）
+_BK_SRC = {"cnyes": "鉅亨網", "yahoo": "Yahoo", "fugle": "富果"}     # 盤中備援來源的畫面名稱（2026-12-08）
 
 
 def _snap_time_label(at):
@@ -3284,9 +3293,11 @@ def api_intraday_overview():
                         "n_req": snap.get("n_req"), "completeness": snap.get("completeness"),
                         "coverage": realtime.snap_quality(snap) if snap else None,
                         "n_stock_req": snap.get("n_stock_req"), "n_stock_today": snap.get("n_stock_today"),
-                        # Yahoo 備援：快照補了幾檔、其中實際算進漲跌家數的股票幾檔（2026-12-08）
+                        # 備援（鉅亨、Yahoo、富果）：快照補了幾檔、其中實際算進漲跌家數的股票幾檔（2026-12-08）
                         "n_mis_today": snap.get("n_mis_today"),
                         # 新格式 quotes_yahoo＋舊格式第 11 欄標 yahoo 的列都算、去重，與 live_status 同一算法（Codex 第 4、5 輪）
+                        "n_cnyes": len(snap.get("quotes_cnyes") or {}),
+                        "n_cnyes_breadth": (snap.get("breadth") or {}).get("n_cnyes") or 0,
                         "n_yahoo": len(yahoo_codes(snap)), "n_fugle": len(snap.get("quotes_fugle") or {}),
                         "n_fugle_breadth": (snap.get("breadth") or {}).get("n_fugle") or 0,
                         "n_yahoo_breadth": (snap.get("breadth") or {}).get("n_yahoo") or 0,

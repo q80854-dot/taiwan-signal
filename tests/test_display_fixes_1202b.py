@@ -124,7 +124,7 @@ def test_older_fugle_does_not_override_mis_no_trade(monkeypatch):
     import realtime
     d = _today()
     monkeypatch.setattr(realtime, "_cache", {})
-    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"price": None, "prev_close": 101.0, "volume_lots": 0, "date": d}})
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, **k: {"2330": {"price": None, "prev_close": 101.0, "volume_lots": 0, "date": d}})
     monkeypatch.setattr(realtime, "fetch_fugle", lambda c: {"price": 99.0, "date": "2000-01-03"})
     q = realtime.get_quote("2330", "TSE")
     assert q["price"] is None and q["date"] == d
@@ -149,7 +149,7 @@ def test_mis_fallback_list_marks_reference_price(monkeypatch):
     import stock_universe as su, realtime
     monkeypatch.setattr(su, "_twse_codes_from_valuation", lambda: {"2330": "台積電", "2317": "鴻海"})
     d = _today()
-    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, **k: {
         "2330": {"price": None, "prev_close": 101.0, "volume_lots": 0, "date": d},
         "2317": {"price": 150.0, "prev_close": 149.0, "date": d}})
     rows = {r["code"]: r for r in su._twse_list_from_mis()}
@@ -228,7 +228,7 @@ def test_screener_skips_missing_values(monkeypatch):
 def test_mis_fallback_old_row_not_marked_today(monkeypatch):
     import stock_universe as su, realtime
     monkeypatch.setattr(su, "_twse_codes_from_valuation", lambda: {"2330": "台積電"})
-    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"price": None, "prev_close": 100.0, "volume_lots": 0, "date": "2000-01-03"}})
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, **k: {"2330": {"price": None, "prev_close": 100.0, "volume_lots": 0, "date": "2000-01-03"}})
     row = su._twse_list_from_mis()[0]
     assert "no_trade_today" not in row and row["no_trade_date"] == "2000-01-03"     # 較早日期：標那一天無成交
 
@@ -264,7 +264,7 @@ def test_live_and_fallback_keep_volume_rows(monkeypatch):
     assert x["quote_date"] == d and x["close"] is None and x["change_pct"] is None and x["volume_lots"] == 1200
     assert "no_trade_today" not in x
     monkeypatch.setattr(su, "_twse_codes_from_valuation", lambda: {"2330": "台積電"})
-    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"price": None, "prev_close": 100.0, "volume_lots": 1200, "date": d}})
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, **k: {"2330": {"price": None, "prev_close": 100.0, "volume_lots": 1200, "date": d}})
     row = su._twse_list_from_mis()[0]
     assert "no_trade_today" not in row and "no_trade_date" not in row
 
@@ -313,7 +313,7 @@ def test_same_day_fallback_row_then_snapshot(monkeypatch):
     import stock_universe as su, realtime
     d = _today()
     monkeypatch.setattr(su, "_twse_codes_from_valuation", lambda: {"2330": "台積電"})
-    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"price": None, "prev_close": 100.0, "volume_lots": 1200, "date": d}})
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, **k: {"2330": {"price": None, "prev_close": 100.0, "volume_lots": 1200, "date": d}})
     base = su._twse_list_from_mis()
     assert base[0]["close"] == 100.0 and base[0]["price_is_ref"] is True        # 掃描池照舊看得到 close
     r = _live(monkeypatch, base, {"2330": [None, 100.0, 1250, "10:00:00", d]})

@@ -77,7 +77,7 @@ def _bf_setup(monkeypatch, meta, quotes):
     monkeypatch.setattr(stock_universe, "build_full_universe",
                         lambda: [{"code": c, "market": "L"} for c in ("A", "B", "C", "D")])
     asked = []
-    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, workers=3: asked.append(sorted(c for c, _ in pairs)) or quotes)
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, workers=3, **k: asked.append(sorted(c for c, _ in pairs)) or quotes)
     return A, st, asked
 
 
