@@ -293,3 +293,10 @@ def test_round6_legacy_role_also_checks_sent_conflict(monkeypatch):
     monkeypatch.setattr(sf, "_role", lambda slot: "legacy")
     out = sf.build(A, H, False, _cnt({"weird_new": 8, "sent": 0}))
     assert _st(out, "final")["n"] is None
+
+
+def test_round7_overview_subtitle_unknown_not_called_unfinished():
+    import os
+    d = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard")
+    ov = open(os.path.join(d, "42-today-history.js"), encoding="utf-8").read()
+    assert "(tf.state==='missing'?'今日正式訊號未完成':'今日定案狀態讀不到')" in ov
