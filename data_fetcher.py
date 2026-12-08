@@ -893,6 +893,10 @@ _RATING_ZH = {
 }
 
 
+class _YahooRejected(Exception):
+    """yfinance 1.x 被 Yahoo 拒絕卻沒拋例外時，由本模組自行拋出，與 YFRateLimitError 同樣處理。"""
+
+
 def fetch_analyst_consensus(sym: str) -> Optional[Dict]:
     """個股分析師共識（Yahoo Finance）。無覆蓋/分析師太少/抓取失敗一律回 None（不臆測）。"""
     if not YFINANCE_OK:
@@ -913,12 +917,11 @@ def fetch_analyst_consensus(sym: str) -> Optional[Dict]:
     data = None
     try:
         info = yf.Ticker(sym).get_info() or {}
-        if not info:
-            # yfinance 1.x 遇 Yahoo 拒絕（401／crumb 失效）時回空 dict、不拋例外（0.2.x 會拋）。空 info＝沒拿到資料，
-            # 不是「沒有分析師覆蓋」：當成抓取失敗走下方 10 分鐘後重試，不快取 6 小時（12/08 依賴升級審查）
-            logger.info(f"analyst_consensus {sym}: Yahoo 回傳空的公司資料（疑似被拒絕），10 分鐘後再試")
-            _ANALYST_CACHE[sym] = (time.time() - _ANALYST_TTL + 600, None)
-            return None
+        if not info.get("symbol"):
+            # yfinance 1.x 遇 Yahoo 拒絕（crumb 被 429 後主資料 401）時不拋例外，回傳只剩補充欄位的 dict
+            # （正式站 12/09 00:39 實測：{'trailingPegRatio': None}）。正常回應一定帶 symbol（yfinance 自己填入）。
+            # 沒有 symbol＝沒拿到資料，不是「沒有分析師覆蓋」：當成限流，走下方全域退避，不快取 6 小時。
+            raise _YahooRejected(f"Yahoo 拒絕（回傳欄位：{sorted(info)[:5]}）")
         n = info.get("numberOfAnalystOpinions")
         tm = info.get("targetMeanPrice")
         try:
@@ -945,7 +948,8 @@ def fetch_analyst_consensus(sym: str) -> Optional[Dict]:
                         f"recMean={info.get('recommendationMean')} cur={info.get('currentPrice')} "
                         f"has_info={bool(info)}")
     except Exception as e:
-        rl = "RateLimit" in type(e).__name__ or "Too Many Requests" in str(e)
+        rl = (isinstance(e, _YahooRejected) or "RateLimit" in type(e).__name__
+              or "Too Many Requests" in str(e))
         if rl and time.time() < _ANALYST_RL["until"]:
             pass                              # 同時失敗的其他請求：已在退避中，不重複加倍（第二輪審查 LOW-4）
         elif rl:
