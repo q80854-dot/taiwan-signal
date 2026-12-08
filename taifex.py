@@ -512,6 +512,11 @@ def _drop_future(rec: Dict, today: str) -> Dict:
     if r.get("futures") and ((r["futures"] or {}).get("v") or 0) < FUT_V:
         r.pop("futures", None)
         r.pop("futures_fa", None)
+    # 整筆紀錄沒有版本標記（部署前舊版存的）：選擇權、P/C 比、大額交易人也可能是舊版誤收的未來日期，
+    # 到了標示的日期會被當成當天資料，一律不採用，等本版重新抓到（Codex 12/08 第 18 輪）
+    if (r.get("rv") or 0) < FUT_V:
+        for k in ("options", "options_date", "pcr", "large"):
+            r.pop(k, None)
     # 也不可晚於「抓取當天」（台北）：舊版在 12/07 抓到、標成 12/08 的紀錄，到了 12/08 仍不採用（Codex 12/08 第 16 輪）
     try:
         _ts = float(r.get("futures_fa") or r.get("fetched_at"))
@@ -587,6 +592,7 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
         if d >= _prev and not _late:
             rec = {k: data.get(k) for k in ("futures", "options", "options_date", "pcr", "large", "fetched_at")}
             rec["futures_fa"] = _fa
+            rec["rv"] = FUT_V                  # 整筆紀錄由本版寫入（沿用的各項都已先過 _drop_future）
             # ★ 12/05 Codex 稽核 #6：重啟後記憶體沒有舊值，這次若只拿到期貨、選擇權／P/C／大額交易人沒拿到，
             # 原本會用空值蓋掉資料庫裡上一份成功的值（當天都補不回來）。缺的項目沿用資料庫舊值（讀回時本來就標「沿用前次」）。
             for k in ("options", "pcr", "large"):
@@ -648,7 +654,7 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
         _ne = {k: v["equiv_net_oi"] for k, v in _src_items.items()}
         # 同一天這次少了某個法人：整份保留既有的完整版本，不混用兩個版本（與 taifex_last 一致；Codex 12/08 第 9、10 輪）
         _eq = _oe if (_old_ok and set(_ne) < set(_oe)) else _ne
-        hist[d] = {"v": FUT_V, "equiv": _eq, "pcr_oi": _src_pcr["oi_ratio"] if _src_pcr else _old.get("pcr_oi"), "fetched_at": _src_fa}
+        hist[d] = {"v": FUT_V, "equiv": _eq, "pcr_oi": _src_pcr["oi_ratio"] if _src_pcr else (_old.get("pcr_oi") if _old_ok else None), "fetched_at": _src_fa}
         for k in [k for k in hist if k > _today]:
             hist.pop(k, None)                  # 先清掉未來日期的歷史（舊版留下的），再套 40 日上限
         for k in sorted(hist)[:-40]:
