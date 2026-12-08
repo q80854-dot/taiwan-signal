@@ -11,6 +11,7 @@
 （該日無資料）照原樣交回呼叫端，不換主機。主機失敗後 20 分鐘內直接走 wwwc，不再白等主機逾時。
 """
 import logging
+import threading
 import time
 from typing import Optional
 from urllib.parse import urlsplit, urlunsplit
@@ -30,11 +31,15 @@ def www_down() -> bool:
     return time.time() < _down_until
 
 
+_cool_lock = threading.Lock()      # 冷卻的設定與清除用同一把鎖（12/08 第 3 輪審查：比較與清除之間不被插入新冷卻）
+
+
 def mark_down(why: str):
     global _down_until
-    if not www_down():
-        logger.warning(f"www.twse.com.tw 連線失敗（{str(why)[:100]}），{COOLDOWN // 60} 分鐘內改用證交所備用主機 {ALT}")
-    _down_until = time.time() + COOLDOWN
+    with _cool_lock:
+        if not www_down():
+            logger.warning(f"www.twse.com.tw 連線失敗（{str(why)[:100]}），{COOLDOWN // 60} 分鐘內改用證交所備用主機 {ALT}")
+        _down_until = time.time() + COOLDOWN
 
 
 def alt_url(url: str) -> Optional[str]:
@@ -86,6 +91,78 @@ def get(url: str, **kw):
     _alt_used["n"] += 1
     _alt_used["last"] = time.time()
     return r2
+
+
+class HostsFailed(Exception):
+    """get_both()：兩台主機都沒拿到 JSON 報表。訊息逐台寫出原因（例如「www：ReadTimeout；wwwc：HTTP 307」）。"""
+
+
+def _why(r=None, e=None) -> str:
+    if e is not None:
+        return f"{type(e).__name__} {str(e)[:60]}"
+    if r.status_code == 307:
+        return "HTTP 307（證交所安全阻擋頁，疑似短時間請求過多）"
+    return f"HTTP {r.status_code}" if r.status_code != 200 else "回應不是 JSON"
+
+
+def get_both(url: str, deadline: Optional[float] = None, usable=None, **kw):
+    """★ 2026-12-08：重要報表（三大法人 T86）用。和 get() 一樣先試「目前該先試」的主機
+    （www 冷卻中先試 wwwc，否則先試 www），但先試的那台失敗時，一定再試另一台——
+    get() 在 www 冷卻期間只會試 wwwc，wwwc 剛好也失敗就整個放棄。
+    實例（12/08 08:20 綜合定案）：www 於 08:02 逾時進入冷卻，08:20 抓 T86 只試 wwwc，
+    wwwc 失敗後就沒有三大法人資料；同一時段 www 其實可能已恢復（09:03 重試即取得 1,346 檔）。
+    另外實測 wwwc 短時間連續請求會回 HTTP 307 安全阻擋頁（沒有轉址目標，不是真的轉址）。
+    回傳第一個「HTTP 200 且是 JSON」的回應（stat 不是 OK 也照樣交回，由呼叫端判斷該日無資料）；
+    兩台都失敗丟 HostsFailed。不是證交所主站網址就直接 requests.get。
+    deadline：超過這個時間點就不再開始下一台的請求。usable(json)：回應內容能否直接採用，不能用就改試另一台；
+    兩台都不能用時交回最後一份 JSON 回應，由呼叫端判斷（12/08 Codex 審查 #4：例如 stat 是「系統忙碌」）。
+    冷卻中 www 補試失敗不延長冷卻；補試成功就結束冷卻（www 已恢復，其他報表也改回 www；12/08 審查）。"""
+    alt = alt_url(url)
+    if alt is None:
+        return requests.get(url, **kw)
+    global _down_until
+    seen_until = _down_until                   # 第 2 輪審查：排序與「是否冷卻中」用同一次讀取的結果
+    was_down = time.time() < seen_until
+    order = [(alt, False), (url, True)] if was_down else [(url, True), (alt, False)]
+    whys, fallback = [], None
+    for u, is_www in order:
+        kk = dict(kw)
+        if deadline is not None:
+            left = deadline - time.time()
+            if left <= 6:                       # 剩不到一次連線＋讀取的最短時間，不再開始新請求
+                whys.append(f"{'www' if is_www else 'wwwc'}：超過時間上限未試")
+                continue
+            t = kk.get("timeout")
+            if isinstance(t, tuple) and len(t) == 2:
+                kk["timeout"] = (t[0], max(1, min(t[1], left - t[0])))   # 讀取逾時不超過剩餘時間
+        try:
+            r = requests.get(u, **kk)
+            if r.status_code == 200 and _is_json(r):
+                if usable is not None and not usable(r.json()):
+                    fallback = r
+                    whys.append(f"{'www' if is_www else 'wwwc'}：stat {str((r.json() or {}).get('stat'))[:30]}")
+                    continue
+                if is_www and was_down:
+                    with _cool_lock:
+                        if _down_until == seen_until:    # 期間別的請求重新設了冷卻（新的失敗）就不清
+                            _down_until = 0.0
+                            logger.info(f"{PRIMARY} 補試成功，結束冷卻")
+                if not is_www:
+                    _alt_used["n"] += 1
+                    _alt_used["last"] = time.time()
+                return r
+            why = _why(r)
+            if r.status_code == 200:
+                _bad_content(u, "HTTP 200 但回應不是 JSON（可能被限流）")
+        except Exception as e:
+            why = _why(e=e)
+        whys.append(f"{'www' if is_www else 'wwwc'}：{why}")
+        if is_www and not was_down:
+            mark_down(why)
+    if fallback is not None:
+        logger.info(f"證交所報表兩台主機都沒有可直接採用的回應：{'；'.join(whys)[:200]}")
+        return fallback
+    raise HostsFailed("；".join(whys))
 
 
 def status() -> dict:

@@ -135,10 +135,11 @@ def test_t86_timeout_falls_back_to_finmind_same_day(monkeypatch):
     assert r["total_net"] == 5102
     assert r["name"] == "台積電" and r["signal"] == "strong_buy"
     assert df._twse_www_down()                                           # 進入冷卻
-    # 第一次：www 失敗 → 備用主機 wwwc 失敗 → 重試一次（主機冷卻中只打 wwwc）＝3 次
-    assert hits["www"] == 3 and hits["hosts"] == ["www", "wwwc", "wwwc"]
+    # 第一次：www 失敗 → 備用主機 wwwc 失敗 → 重試一次（主機冷卻中先打 wwwc，wwwc 失敗再試 www）＝4 次
+    # （12/08 改：冷卻中 wwwc 也失敗時仍要再試 www，見 twse_http.get_both）
+    assert hits["www"] == 4 and hits["hosts"] == ["www", "wwwc", "wwwc", "www"]
     df._inst_day("20261130")
-    assert hits["www"] == 5 and hits["hosts"][3:] == ["wwwc", "wwwc"]   # 冷卻中不再打主機
+    assert hits["hosts"][4:] == ["wwwc", "www", "wwwc", "www"]          # 冷卻中一律先試備用主機
 
 
 def test_t86_nonjson_also_triggers_fallback(monkeypatch):
