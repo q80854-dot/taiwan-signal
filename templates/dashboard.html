@@ -5811,7 +5811,8 @@ function s8Draw(){
   const dayList=(_x8.sd===x8Date((act[0]||{}).generated_at)&&act.length?act:(byD[_x8.sd]||[])).slice().sort((a,b)=>(b.score||0)-(a.score||0));
   const a=(st&&st.scan_audit)||{},h=((st&&st.scan_history)||[])[0]||{};
   /* ★ 2026-12-02 外行人檢查：訊號頁頁首先給「今天正式訊號」的唯一結論（與總覽同一個來源 today_final），再列掃描細節 */
-  const _tf=(st&&st.today_final)||{},_tfTxt=_tf.state==='done'?(_tf.sent==null||_tf.sent===''?'今日已定案（訊號檔數暫時讀不到）':Number(_tf.sent)>0?`今日正式訊號 ${_tf.sent} 檔`:'今日已定案：沒有符合條件的訊號')
+  /* 2026-12-08 Codex 第 4 輪：today_final 不是今天的（/api/state 讀取失敗沿用舊快取、跨日）就不用；只陳述發出結果 */
+  const _tf0=(st&&st.today_final)||{},_tf=(_tf0.date&&_tf0.date!==x7Today())?{}:_tf0,_tfTxt=_tf.state==='done'?(_tf.sent==null||_tf.sent===''?'今日已定案（訊號檔數暫時讀不到）':Number(_tf.sent)>0?`今日正式訊號 ${_tf.sent} 檔`:'今日已定案：沒有發出新訊號')
     :_tf.state==='closed'?'今天休市':_tf.state==='pending'?'今日 08:20 定案（尚未到時間）':_tf.state==='running'?'08:20 定案進行中':_tf.state==='missing'?'今日正式定案未完成':_tf.state==='none'?'今日沒有正式訊號':'';
   bar.innerHTML=`${_tfTxt?`<b class="o-mt" style="color:var(--t1)">${v5E(_tfTxt)}</b><span class="o-mt"> · </span>`:''}<span class="o-mt">${st&&st.last_scan_time?'最近掃描 '+v5E(toTaipeiStr(st.last_scan_time)||''):'尚未掃描'}${a.duration_sec>=60?' · 耗時 '+v5F(a.duration_sec/60,1)+' 分':''}</span>
     <div class="r7-dts">${days.map(d=>`<button class="r7-dt${d===_x8.sd?' on':''}" onclick="s8Pick('${d}',0)" style="position:relative">${+d.slice(8)}<small>週${x7Wk(d)}</small>${(byD[d]||[]).length?`<span class="s8-c">${(byD[d]||[]).length}</span>`:''}</button>`).join('')}</div>`;
@@ -5865,9 +5866,13 @@ function s8Draw(){
     /* Codex 第 3 輪：只陳述已確認的定案結果——發出 0 檔才說「沒有發出新訊號」；檔數 >0 或讀不到時不說成沒有訊號；
        不引用漏斗的檔數（定案狀態沒有批次代號，可能和漏斗不是同一批），只指向上方漏斗 */
     const scannedToday=_tf.state==='done',_sn=(_tf.sent==null||_tf.sent==='')?null:Number(_tf.sent),_trk='既有訊號仍持續追蹤（見下方近期訊號追蹤）。';
-    const [ttl,why]=_x8.sd!==t?['這一天沒有訊號','這一天的掃描沒有符合全部條件的股票；可以看看下方近期訊號的追蹤結果。']
+    /* 上方漏斗是今天的定案場次才指向它（Claude 審查：備援定案時上方可能是觀察名單場次） */
+    const _fp=(F&&F.role==='final'&&String(a.date||'').slice(0,10)===t)?'各關卡的檔數見上方篩選漏斗。':'';
+    const [ttl,why]=_x8.sd!==t?['這一天沒有訊號紀錄','這一天沒有發出訊號的紀錄；可以看看下方近期訊號的追蹤結果。']
+      :_tf.state==='closed'?['今天休市','今天休市，不發新訊號；'+_trk]
+      :(_tf.state==='unknown'||!_tf.state)?['今日訊號暫時無法確認','今日定案狀態暫時讀不到，請稍後重新整理；'+_trk]
       :!scannedToday?['今日沒有新訊號','今日尚未定案（每交易日 08:20 綜合定案；前一晚的掃描只是觀察名單，不是正式訊號）；'+_trk]
-      :_sn===0?['今日沒有新訊號','今日已定案，沒有發出新訊號；各關卡的檔數見上方篩選漏斗。'+_trk]
+      :_sn===0?['今日沒有新訊號','今日已定案，沒有發出新訊號；'+_fp+_trk]
       :_sn>0?['訊號清單暫時讀不到',`今日已定案、發出 ${v5F(_sn,0)} 檔正式訊號，但訊號清單暫時讀不到，請稍後重新整理。`]
       :['今日訊號暫時無法確認','今日已定案，但訊號檔數與清單暫時讀不到，請稍後重新整理；'+_trk];
     main=`<section class="o-card o-c8"><div class="o-cb">${v5Empty(ttl,why)}</div></section>`;calc=`<section class="o-card o-dark o-c4"><div class="o-ch"><div><h2>部位計算</h2><span class="o-mt">有訊號時依風險設定自動計算</span></div></div><div class="o-cb"><div class="o-lbl">—</div></div></section>`;}
@@ -11581,7 +11586,7 @@ function v4oAttn(){
   let tfRow='';
   if(tf&&document.documentElement.classList.contains('is-owner')){   /* 方案 B：今日訊號定案檔數只給站主 */
     let tone,txt,act='';
-    if(tf.state==='done'){tone='ok';txt=tf.sent>0?`今日正式訊號已定案：${tf.sent} 檔${tfAt?'（'+tfAt+'）':''}`:`今日已定案：沒有符合條件的訊號${tfAt?'（'+tfAt+'）':''}`;
+    if(tf.state==='done'){tone='ok';txt=(tf.sent==null||tf.sent==='')?`今日已定案（訊號檔數暫時讀不到）${tfAt?'（'+tfAt+'）':''}`:tf.sent>0?`今日正式訊號已定案：${tf.sent} 檔${tfAt?'（'+tfAt+'）':''}`:`今日已定案：沒有發出新訊號${tfAt?'（'+tfAt+'）':''}`;   /* 2026-12-08 Codex：檔數讀不到不說成 0；只陳述發出結果 */
       if(tf.mode&&String(tf.mode).startsWith('fallback'))txt+='・備援定案';
       if(tf.sent>0)act='<button type="button" class="btn" onclick="go(\'signals\')">查看訊號</button>';}
     else{[tone,txt]=TF[tf.state]||TF.unknown;}

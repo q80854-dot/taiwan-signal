@@ -33,7 +33,7 @@ function v4oAttn(){
   let tfRow='';
   if(tf&&document.documentElement.classList.contains('is-owner')){   /* 方案 B：今日訊號定案檔數只給站主 */
     let tone,txt,act='';
-    if(tf.state==='done'){tone='ok';txt=tf.sent>0?`今日正式訊號已定案：${tf.sent} 檔${tfAt?'（'+tfAt+'）':''}`:`今日已定案：沒有符合條件的訊號${tfAt?'（'+tfAt+'）':''}`;
+    if(tf.state==='done'){tone='ok';txt=(tf.sent==null||tf.sent==='')?`今日已定案（訊號檔數暫時讀不到）${tfAt?'（'+tfAt+'）':''}`:tf.sent>0?`今日正式訊號已定案：${tf.sent} 檔${tfAt?'（'+tfAt+'）':''}`:`今日已定案：沒有發出新訊號${tfAt?'（'+tfAt+'）':''}`;   /* 2026-12-08 Codex：檔數讀不到不說成 0；只陳述發出結果 */
       if(tf.mode&&String(tf.mode).startsWith('fallback'))txt+='・備援定案';
       if(tf.sent>0)act='<button type="button" class="btn" onclick="go(\'signals\')">查看訊號</button>';}
     else{[tone,txt]=TF[tf.state]||TF.unknown;}
