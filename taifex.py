@@ -478,7 +478,8 @@ def merge_keep_last(new: Dict, old: Optional[Dict]) -> Dict:
         if "large" in _ost:
             new["stale"].append("large")
     # 選擇權、P/C 比也不倒退（Codex 12/08 第 8 輪：原本較舊的選擇權／P/C 會蓋掉手上較新的）
-    if old.get("options") and new.get("options") and (new.get("options_date") or "") < (old.get("options_date") or ""):
+    if (old.get("options") and new.get("options") and new.get("options_date")
+            and new["options_date"] < (old.get("options_date") or "")):     # 兩邊日期都已知才比
         new["options"], new["options_date"] = old["options"], old.get("options_date")
         if "options" in _ost:
             new["stale"].append("options")
@@ -548,7 +549,8 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
             _pl, _nl = _prev_all.get("large") or {}, rec.get("large") or {}
             if _pl.get("date") and _nl.get("date") and _nl["date"] < _pl["date"]:
                 rec["large"] = _pl
-            if _prev_all.get("options") and (rec.get("options_date") or "") < (_prev_all.get("options_date") or ""):
+            if (_prev_all.get("options") and rec.get("options") and rec.get("options_date")
+                    and rec["options_date"] < (_prev_all.get("options_date") or "")):
                 rec["options"], rec["options_date"] = _prev_all["options"], _prev_all.get("options_date")
             if _prev_all.get("pcr") and _pcr_date(rec.get("pcr")) < _pcr_date(_prev_all.get("pcr")):
                 rec["pcr"] = _prev_all["pcr"]
@@ -567,10 +569,20 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
         # 每一天記下該筆資料的抓取時間：任何一天較早抓到的結果晚到，都不蓋掉同一天較新的（Codex 12/08 第 8 輪）
         if (_late and d in hist) or _fa < ((hist.get(d) or {}).get("fetched_at") or 0):
             return d                       # 較早的結果晚到、歷史已有該日：不覆蓋（歷史缺該日時才用它補）
+        _src_items, _src_pcr, _src_fa = fut["items"], pcr, _fa
+        if _late:
+            # 較早的結果晚到、歷史缺該日（上次寫歷史失敗）：用 taifex_last 裡較新的同日完整資料補，不用這份較舊的（Codex 12/08 第 10 輪）
+            _src_items = (_prev_all.get("futures") or {}).get("items") or {}
+            _src_pcr = next((p for p in reversed(_prev_all.get("pcr") or []) if (p or {}).get("date") == d), None)
+            _src_fa = _prev_all.get("fetched_at") or 0
+            if not _src_items:
+                return None
         _old = hist.get(d) or {}
-        # 同一天的既有值只補不刪：這次少了某個法人或沒拿到當日 P/C 比，保留已寫入的（Codex 12/08 第 9 輪）
-        hist[d] = {"equiv": {**(_old.get("equiv") or {}), **{k: v["equiv_net_oi"] for k, v in fut["items"].items()}},
-                   "pcr_oi": pcr["oi_ratio"] if pcr else _old.get("pcr_oi"), "fetched_at": _fa}
+        _oe = _old.get("equiv") or {}
+        _ne = {k: v["equiv_net_oi"] for k, v in _src_items.items()}
+        # 同一天這次少了某個法人：整份保留既有的完整版本，不混用兩個版本（與 taifex_last 一致；Codex 12/08 第 9、10 輪）
+        _eq = _oe if set(_ne) < set(_oe) else _ne
+        hist[d] = {"equiv": _eq, "pcr_oi": _src_pcr["oi_ratio"] if _src_pcr else _old.get("pcr_oi"), "fetched_at": _src_fa}
         for k in sorted(hist)[:-40]:
             hist.pop(k, None)
         if store.set_meta("taifex_hist", hist) is False:
@@ -597,41 +609,30 @@ def summary(store=None) -> Dict:
         except Exception:
             pass
     data = get_taifex()
-    if store is not None and (data.get("futures") or {}).get("items"):
-        # 重啟後排程先跑、來源只拿到較舊一天時，記憶體快取會比資料庫舊（update_hist 只保住了資料庫）：
-        # 以資料庫為「上一次成功的值」再合併一次，日期不倒退（Codex 12/08 第 8 輪）
+    if store is not None:
+        # 資料庫（上一次成功寫入的值）任一項比記憶體新、或記憶體根本沒有期貨時，以資料庫為「上一次成功的值」合併一次：
+        # 日期不倒退，沿用的項目標「沿用前次」（Codex 12/08 第 8、9、10 輪：重啟後排程先跑、來源只拿到較舊一天；
+        # 或記憶體期貨為空時，原本只補空欄位、選擇權／P/C 日期仍會倒退）
         try:
             last = store.get_meta("taifex_last") or {}
-            _lf = last.get("futures") or {}
-            _cf = data.get("futures") or {}
+            _lf, _cf = last.get("futures") or {}, data.get("futures") or {}
             _newer = _lf.get("items") and (
-                (_lf.get("date") or "") > (_cf.get("date") or "")
+                not _cf.get("items")
+                or (_lf.get("date") or "") > (_cf.get("date") or "")
                 or (_lf.get("date") == _cf.get("date") and set(_lf["items"]) > set(_cf.get("items") or {}))
                 or (last.get("options") and (last.get("options_date") or "") > (data.get("options_date") or ""))
                 or (last.get("pcr") and _pcr_date(last.get("pcr")) > _pcr_date(data.get("pcr")))
                 or ((last.get("large") or {}).get("date") or "") > ((data.get("large") or {}).get("date") or ""))
-            # 任一項（期貨、選擇權、P/C 比、大額交易人）資料庫比記憶體新都合併（Codex 12/08 第 9 輪）
             if _newer:
                 with _lock:
                     cur = _cache["v"]
                     _db = dict(last, stale=["futures", "options", "pcr", "large"])   # 資料庫的值一律算「沿用前次」
                     merged = merge_keep_last(dict(data), _db)
                     merged["stale"] = list(dict.fromkeys(list(data.get("stale") or []) + merged["stale"]))
+                    merged.setdefault("errors", data.get("errors", []))
                     if cur is data:
                         _cache["v"] = merged
                 data = merged
-        except Exception:
-            pass
-    if not (data.get("futures") or {}).get("items") and store is not None:
-        try:   # 重啟後記憶體快取是空的、來源又剛好暫時失敗：改用資料庫裡最後一次成功的值
-            last = store.get_meta("taifex_last") or {}
-            if (last.get("futures") or {}).get("items"):
-                # ★ 12/05（Codex 審查）：這次有拿到的選擇權／P/C／大額交易人用新的；沒拿到才用資料庫的，
-                # 而且每一項沿用的都標「沿用前次」（資料庫沒存各項日期，可能比期貨舊）
-                _leg = [k for k in ("options", "pcr", "large") if not data.get(k) and last.get(k)]
-                data = dict(data, futures=last["futures"], **{k: last[k] for k in _leg},
-                            **({"options_date": last.get("options_date")} if "options" in _leg else {}),
-                            stale=list(dict.fromkeys(["futures"] + _leg + list(data.get("stale") or []))))
         except Exception:
             pass
     fut, pcr = data.get("futures") or {}, data.get("pcr") or []

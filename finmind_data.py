@@ -1599,6 +1599,18 @@ _EQ = {"TX": 1.0, "MTX": 0.25, "TMF": 0.05}
 _WHO = {"外資": "外資及陸資", "外資及陸資": "外資及陸資", "投信": "投信", "自營商": "自營商"}
 
 
+def _valid_day(d: str) -> bool:
+    """真的存在、而且不在未來（台北時間）的日期（Codex 12/08 第 9、10 輪：null、"None"、2099-02-30 都不採用）。"""
+    import datetime as _dtm
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d or ""):
+        return False
+    try:
+        day = _dtm.datetime.strptime(d, "%Y-%m-%d").date()
+    except ValueError:
+        return False
+    return day <= (_dtm.datetime.now(_dtm.timezone.utc) + _dtm.timedelta(hours=8)).date()
+
+
 def futures_inst(days: int = 12) -> Dict:
     """三大法人期貨未平倉（大台等效），格式與 taifex.parse_futures 相同：{date, items, history}。"""
     by_day: Dict[str, Dict[str, Dict]] = {}
@@ -1615,7 +1627,7 @@ def futures_inst(days: int = 12) -> Dict:
             if not who or lo is None or sh is None:
                 continue
             d = str(r.get("date") or "")[:10]
-            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d):
+            if not _valid_day(d):
                 continue                                   # 無效日期（null、"None"）不採用：否則字串排序會排在真日期之後（Codex 12/08 第 9 輪）
             it = by_day.setdefault(d, {}).setdefault(who, {"tx_net_oi": None, "equiv_net_oi": 0.0, "tx_long": None, "tx_short": None, "_c": set()})
             if fid in it["_c"]:

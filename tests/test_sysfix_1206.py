@@ -1053,7 +1053,7 @@ def test_summary_db_newer_than_cache_after_restart_round8_1208(monkeypatch):
 def test_frontend_taifex_strip_round8_1208():
     from pathlib import Path
     js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
-    assert "if(d.date<_txShown)return;" in js                          # 晚到的舊回應不蓋回較舊日期
+    assert "if(d.date<_txShown||(d.date===_txShown&&my<_txDone))return;" in js   # 晚到的舊回應不蓋回較舊日期
     assert "o.put_net_oi!==undefined" in js                            # 只有 Put 也顯示
     assert "p.date&&p.date!==d.date" in js                             # P/C 比標示自己的日期
 
@@ -1098,4 +1098,37 @@ def test_taifex_round9_1208(monkeypatch):
 def test_frontend_taifex_seq_round9_1208():
     from pathlib import Path
     js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
-    assert "if(my<_txDone)return;" in js and "if(!_txShown&&my>=_txDone)el.hidden=true;" in js
+    assert "d.date===_txShown&&my<_txDone" in js and "if(!_txShown&&my>=_txDone)el.hidden=true;" in js
+    # 先比交易日：較早發出但日期較新的回應仍採用（Codex 12/08 第 10 輪）
+    assert js.index("d.date<_txShown") < js.index("_txDone=Math.max(_txDone,my)")
+
+
+def test_taifex_round10_1208(monkeypatch):
+    import taifex, finmind_data as fm
+    # HIGH：不存在或未來的日期不採用
+    assert not fm._valid_day("2099-02-30") and not fm._valid_day("2026-12-32") and not fm._valid_day("2099-01-02")
+    assert fm._valid_day("2026-12-07")
+    # 冷啟動：記憶體期貨為空、選擇權／P/C 較舊 → 以資料庫較新的為準
+    db = {"futures": {"date": "2026-12-08", "items": {"外資及陸資": {"tx_net_oi": 1, "equiv_net_oi": 1}}},
+          "options": {"外資及陸資": {"call_net_oi": 2}}, "options_date": "2026-12-08",
+          "pcr": [{"date": "2026-12-08", "oi_ratio": 110.0}]}
+    monkeypatch.setattr(taifex, "get_taifex", lambda *a, **k: {
+        "futures": {}, "options": {"外資及陸資": {"call_net_oi": 1}}, "options_date": "2026-12-07",
+        "pcr": [{"date": "2026-12-07", "oi_ratio": 90.0}], "errors": []})
+    out = taifex.summary(_MetaStore({"taifex_last": db}))
+    assert out["date"] == "2026-12-08" and out["options_date"] == "2026-12-08" and out["pcr"]["date"] == "2026-12-08"
+    # 歷史寫入失敗後，較舊、只有外資的結果晚到：用 taifex_last 較新的完整資料補
+    full = {"fetched_at": 20, "futures": {"date": "2026-12-08", "items": {"外資及陸資": {"equiv_net_oi": 5}, "投信": {"equiv_net_oi": 6}}},
+            "pcr": [{"date": "2026-12-08", "oi_ratio": 110.0}]}
+    s = _MetaStore(fail_write={"taifex_hist"})
+    assert taifex.update_hist(s, full) is None
+    s.fail_write.clear()
+    taifex.update_hist(s, {"fetched_at": 10, "futures": {"date": "2026-12-08", "items": {"外資及陸資": {"equiv_net_oi": 1}}}})
+    h = s.values["taifex_hist"]["2026-12-08"]
+    assert h["equiv"] == {"外資及陸資": 5, "投信": 6} and h["pcr_oi"] == 110.0
+    # 同日少法人：歷史整份保留完整版本，不混用
+    s = _MetaStore()
+    taifex.update_hist(s, full)
+    taifex.update_hist(s, {"fetched_at": 30, "futures": {"date": "2026-12-08", "items": {"外資及陸資": {"equiv_net_oi": 200}}}})
+    assert s.values["taifex_hist"]["2026-12-08"]["equiv"] == {"外資及陸資": 5, "投信": 6}
+    assert s.values["taifex_last"]["futures"]["items"]["外資及陸資"]["equiv_net_oi"] == 5

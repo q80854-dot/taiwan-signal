@@ -52,10 +52,10 @@ async function fetchTaifexStrip(){
   const my=++_txSeq;
   try{
     const d=await(await fetch('/api/taifex')).json();
-    if(my<_txDone)return;
-    if(d.error||!d.date||!d.items){if(!_txShown){el.hidden=true;fmMarketAppend(el,false);}return;}
-    if(d.date<_txShown)return;
-    _txShown=d.date;_txDone=my;
+    if(d.error||!d.date||!d.items){if(!_txShown&&my>=_txDone){el.hidden=true;fmMarketAppend(el,false);}return;}
+    /* 先比交易日：較新一天一律採用；同一天才用請求序號淘汰較早發出的回應；較舊一天不採用（Codex 12/08 第 10 輪） */
+    if(d.date<_txShown||(d.date===_txShown&&my<_txDone))return;
+    _txShown=d.date;_txDone=Math.max(_txDone,my);
     const o=(d.options||{})['外資及陸資']||{};
     const p=d.pcr,l=d.large;
     const cell=(lab,who,sub)=>{const x=d.items[who];if(!x)return '';const head=(x.tx_net_oi!=null?x.tx_net_oi:x.equiv_net_oi);const eq=(x.equiv_net_oi!=null&&x.tx_net_oi!=null&&x.equiv_net_oi!==x.tx_net_oi)?`大台等效 ${_sg(x.equiv_net_oi)}`:'';const ss=[eq,sub].filter(Boolean).join('　');return `<div><dt>${lab}</dt><dd class="num" style="color:${_col(head)}">${_sg(head)}<small>口</small></dd>${ss?`<em>${ss}</em>`:''}</div>`;};
