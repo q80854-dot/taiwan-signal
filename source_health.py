@@ -385,7 +385,13 @@ def summary():
         real = [r for r in warn_rows if (r.get("fail_incidents") or 0) >= 2]
         if real:
             warns = [r["name"] for r in real][:4]
-            return "warn", f"{len(real)} 個來源成功率偏低：{'、'.join(warns)}（共監測 {total} 個來源）"
+            # ★ 2026-12-08 使用者回報「證交所 TWSE 成功率偏低」：主站 www 逾時時，證交所報表會自動改由備用主機 wwwc 取得。
+            # 備用主機近期正常時一併說明（資料仍由證交所取得），讓站主分得出「主站慢、資料正常」與「真的抓不到」；
+            # 燈號仍照實維持留意，不因有備援就改成正常。
+            alt_ok = any(r["host"] in _BACKUP_HOSTS and r["state"] == "ok" for r in snap["sources"])
+            note = ("；證交所主站逾時的報表已自動改由備用主機取得，備用主機近期連線正常"
+                    if alt_ok and any(r["host"] == "www.twse.com.tw" for r in real) else "")
+            return "warn", f"{len(real)} 個來源成功率偏低：{'、'.join(warns)}（共監測 {total} 個來源）{note}"
         blips = "、".join(r["name"] for r in warn_rows[:4])
         return "ok", f"{c['ok']}／{total} 個來源連線正常（{blips} 偶發 1 次連線失敗，持續觀察）"
     return "ok", f"{c['ok']}／{total} 個來源連線正常"

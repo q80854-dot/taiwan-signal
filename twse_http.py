@@ -88,6 +88,51 @@ def get(url: str, **kw):
     return r2
 
 
+class HostsFailed(Exception):
+    """get_both()：兩台主機都沒拿到 JSON 報表。訊息逐台寫出原因（例如「www：ReadTimeout；wwwc：HTTP 307」）。"""
+
+
+def _why(r=None, e=None) -> str:
+    if e is not None:
+        return f"{type(e).__name__} {str(e)[:60]}"
+    if r.status_code == 307:
+        return "HTTP 307（證交所安全阻擋頁，疑似短時間請求過多）"
+    return f"HTTP {r.status_code}" if r.status_code != 200 else "回應不是 JSON"
+
+
+def get_both(url: str, **kw):
+    """★ 2026-12-08：重要報表（三大法人 T86）用。和 get() 一樣先試「目前該先試」的主機
+    （www 冷卻中先試 wwwc，否則先試 www），但先試的那台失敗時，一定再試另一台——
+    get() 在 www 冷卻期間只會試 wwwc，wwwc 剛好也失敗就整個放棄。
+    實例（12/08 08:20 綜合定案）：www 於 08:02 逾時進入冷卻，08:20 抓 T86 只試 wwwc，
+    wwwc 失敗後就沒有三大法人資料；同一時段 www 其實可能已恢復（09:03 重試即取得 1,346 檔）。
+    另外實測 wwwc 短時間連續請求會回 HTTP 307 安全阻擋頁（沒有轉址目標，不是真的轉址）。
+    回傳第一個「HTTP 200 且是 JSON」的回應（stat 不是 OK 也照樣交回，由呼叫端判斷該日無資料）；
+    兩台都失敗丟 HostsFailed。不是證交所主站網址就直接 requests.get。"""
+    alt = alt_url(url)
+    if alt is None:
+        return requests.get(url, **kw)
+    order = [(alt, False), (url, True)] if www_down() else [(url, True), (alt, False)]
+    whys = []
+    for u, is_www in order:
+        try:
+            r = requests.get(u, **kw)
+            if r.status_code == 200 and _is_json(r):
+                if not is_www:
+                    _alt_used["n"] += 1
+                    _alt_used["last"] = time.time()
+                return r
+            why = _why(r)
+            if r.status_code == 200:
+                _bad_content(u, "HTTP 200 但回應不是 JSON（可能被限流）")
+        except Exception as e:
+            why = _why(e=e)
+        whys.append(f"{'www' if is_www else 'wwwc'}：{why}")
+        if is_www:
+            mark_down(why)
+    raise HostsFailed("；".join(whys))
+
+
 def status() -> dict:
     return {"www_down": www_down(), "down_until": _down_until or None, "alt_used": dict(_alt_used),
             "last_probe": dict(_last_probe) or None}

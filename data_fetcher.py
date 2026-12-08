@@ -1708,9 +1708,12 @@ def _inst_try(date_str: str):
     回傳 (result_dict, status) ；status: ok / empty（該日無資料）/ error"""
     url = f"https://www.twse.com.tw/fund/T86?response=json&date={date_str}&selectType=ALLBUT0999"
     last_err = None
-    for attempt in range(2):
+    for attempt in range(_INST_TRIES):
+        if attempt:
+            _time_mod.sleep(_INST_RETRY_PAUSE)     # 12/08：wwwc 的安全阻擋（HTTP 307）是短時間請求過多，隔幾秒再試
         try:
-            r = twse_http.get(url, headers=HEADERS, timeout=(5, 40))
+            # 12/08：兩台主機都試（www 冷卻中也會在 wwwc 失敗後再試 www），見 twse_http.get_both
+            r = twse_http.get_both(url, headers=HEADERS, timeout=(5, 40))
             if r.status_code != 200:
                 last_err = f"HTTP {r.status_code}"; continue
             data = r.json()
@@ -1736,9 +1739,14 @@ def _inst_try(date_str: str):
                     continue
             return result, "ok"
         except Exception as e:
-            last_err = str(e)[:160]
-    _inst_meta["err"] = last_err
+            last_err = str(e)[:200]
+    _inst_meta["err"] = f"證交所 T86 {date_str} 兩台主機都取不到（{last_err}）"
+    logger.warning(f"三大法人：{_inst_meta['err']}")
     return {}, "error"
+
+
+_INST_TRIES = 2
+_INST_RETRY_PAUSE = 5
 
 
 _FM_DEALER_KINDS = ("Dealer_self", "Dealer_Hedging", "Foreign_Dealer_Self")   # FinMind 的自營商類別（與 finmind_data 同口徑）
@@ -1756,6 +1764,10 @@ def _inst_fm(date_str: str):
         import finmind_data as fd
         import stock_universe as su
         iso = f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:]}"
+        if fd.level_denied("TaiwanStockInstitutionalInvestorsBuySell"):
+            # 12/08：目前 FinMind 帳號等級不支援全市場查詢（站主 12/01 決定維持現有等級），這條備援目前用不到；
+            # 不再打 FinMind、也不把它寫成失敗原因（原本會蓋掉證交所真正的失敗原因，告警只看得到 FinMind）
+            return {}, "unavailable"
         tse = {s["code"]: s.get("name") or "" for s in (su._get_raw_universe().get("stocks") or [])
                if s.get("market") == "TSE" and s.get("code")}
         if not tse:
@@ -1764,7 +1776,8 @@ def _inst_fm(date_str: str):
             return {}, "error"
         res = fd.fm_get("TaiwanStockInstitutionalInvestorsBuySell", None, iso, iso)
         if not res.get("ok"):
-            _inst_meta["err"] = f"FinMind 備援：{str(res.get('error'))[:120]}；{str(fd._stats.get('last_http'))[:120]}"
+            _lh = fd._stats.get("last_http")
+            _inst_meta["err"] = f"FinMind 備援：{str(res.get('error'))[:120]}" + (f"；{str(_lh)[:120]}" if _lh else "")
             logger.warning(f"三大法人 {date_str}：{_inst_meta['err']}")
             return {}, "error"
         by: Dict[str, Dict[str, int]] = {}
@@ -1798,13 +1811,39 @@ def _inst_day(date_str: str):
     """某一天的三大法人：先證交所 T86（主機 www，失敗改備用主機 wwwc，見 twse_http）；兩台都連不上才改
     FinMind 同日資料（需贊助等級 token，免費等級會被拒、回 error）。
     T86 明確回「該日無資料」時照舊視為無資料，不改問 FinMind。回傳 (result, status, source)。"""
+    memo = _inst_day_memo.get(date_str)
+    if memo:
+        return memo, "ok", "twse_t86"
     res, st = _inst_try(date_str)
     if st != "error":
+        if st == "ok" and res:
+            _inst_memo_put(date_str, res)
         return res, st, "twse_t86"
+    t86_err = _inst_meta.get("err")
     res, st = _inst_fm(date_str)
     if st == "ok":
         logger.warning(f"三大法人：證交所 T86 取不到 {date_str}，改用 FinMind 同日資料 {len(res)} 檔")
+        return res, st, "finmind"
+    if st == "unavailable":
+        _inst_meta["err"] = f"{t86_err}；FinMind 備援在目前帳號等級無法使用（全市場查詢需付費等級）"
+        st = "error"
+    elif st == "error" and t86_err:
+        _inst_meta["err"] = f"{t86_err}；{_inst_meta.get('err')}"
     return res, st, "finmind"
+
+
+# ★ 2026-12-08：已成功取得的某一天 T86（證交所公布後就是定案資料，不會再變），同一程序內記住最近幾天，
+# 之後要用同一天就不必再向證交所重抓。實例：12/07（一）22:00 掃描已取得 12/07 的 T86 1,346 檔，
+# 但 inst_today 快取 6 小時後過期，12/08 08:20 綜合定案要回頭用 12/07 時又重抓一次，剛好兩台主機都失敗，
+# 那一輪訊號就沒有法人加減分。這裡記住的是同一份證交所 T86（來源仍標 twse_t86），不是資料庫或其他來源。
+_inst_day_memo: Dict[str, Dict] = {}
+_INST_MEMO_DAYS = 6
+
+
+def _inst_memo_put(date_str: str, res: Dict):
+    _inst_day_memo[date_str] = res
+    for d in sorted(_inst_day_memo)[:-_INST_MEMO_DAYS]:
+        _inst_day_memo.pop(d, None)
 
 
 def _inst_ttl(cache_k: str) -> int:
