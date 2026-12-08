@@ -599,7 +599,9 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
         hist = hist if isinstance(hist, dict) else {}
         # 換到較新一天前，上一份 taifex_last 那天若因當時歷史寫入失敗而缺漏，先用它補上（Codex 12/08 第 13 輪）
         _pf0 = _prev_all.get("futures") or {}
-        if _prev and _prev < d and _prev not in hist and _pf0.get("items") and not _late:
+        # 已有該日但比 taifex_last 的版本舊（當時歷史寫入失敗）也一併更新（Codex 12/08 第 15 輪）
+        if (_prev and _prev < d and _pf0.get("items") and not _late
+                and (_prev not in hist or ((hist.get(_prev) or {}).get("fetched_at") or 0) < _pfa)):
             _pp = next((p for p in reversed(_prev_all.get("pcr") or []) if (p or {}).get("date") == _prev), None)
             hist[_prev] = {"equiv": {k: v.get("equiv_net_oi") for k, v in _pf0["items"].items()},
                            "pcr_oi": _pp["oi_ratio"] if _pp else None, "fetched_at": _pfa}
@@ -682,7 +684,10 @@ def summary(store=None) -> Dict:
                 data = merged
         except Exception:
             pass
-    fut, pcr = data.get("futures") or {}, data.get("pcr") or []
+    fut = data.get("futures") or {}
+    # P/C 清單一律按交易日去重排序（資料庫載入的舊清單可能有重複列；Codex 12/08 第 15 輪）
+    pcr = sorted({str(p.get("date")): p for p in (data.get("pcr") or []) if isinstance(p, dict) and p.get("date")}.values(),
+                 key=lambda p: str(p.get("date")))
     out = {"date": fut.get("date"), "source": fut.get("source") or "taifex", "errors": data.get("errors", []), "stale": data.get("stale", []), "items": fut.get("items", {}),
            "options": data.get("options"), "options_date": data.get("options_date"),
            "large": data.get("large"), "pcr": pcr[-1] if pcr else None}

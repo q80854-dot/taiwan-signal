@@ -1263,3 +1263,21 @@ def test_taifex_round14_1208(monkeypatch):
             return {"futures": dict(f, date="2026-12-09"), "large": {"date": "2026-12-08", "top10_net": 1}} if k == "taifex_last" else None
     assert taifex.summary(S())["large"]["date"] == "2026-12-08"
     assert not finmind_data._fm_day_ok("2026-12-08T99:99:99") and finmind_data._fm_day_ok("2026-12-08 13:45")
+
+
+def test_taifex_round15_1208(monkeypatch):
+    """Codex 12/08 第 15 輪：換日時前一日歷史比 taifex_last 舊也更新；summary 的 P/C 清單去重。"""
+    import taifex
+    full = {k: {"equiv_net_oi": n, "tx_net_oi": n} for k, n in (("外資及陸資", 20), ("投信", 2), ("自營商", 3))}
+
+    class St:
+        def __init__(self): self.d = {"taifex_last": {"futures": {"date": "2026-12-07", "items": full}, "fetched_at": 20.0},
+                                       "taifex_hist": {"2026-12-07": {"equiv": {"外資及陸資": 10}, "fetched_at": 10.0}}}
+        def get_meta(self, k): return self.d.get(k)
+        def set_meta(self, k, v): self.d[k] = v
+    st = St()
+    taifex.update_hist(st, {"futures": {"date": "2026-12-08", "items": full}, "fetched_at": 30.0, "pcr": []})
+    assert st.d["taifex_hist"]["2026-12-07"]["equiv"]["外資及陸資"] == 20
+    p = [{"date": f"2026-12-0{d}", "oi_ratio": 100 + d} for d in (1, 2, 3, 4, 5, 6, 6)]
+    monkeypatch.setattr(taifex, "get_taifex", lambda force=False: {"futures": {"date": "2026-12-06", "items": {}}, "pcr": p})
+    assert taifex.summary()["pcr_chg_5d"] == 5
