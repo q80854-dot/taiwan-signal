@@ -21,6 +21,7 @@ BASE = "https://openapi.taifex.com.tw/v1"
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 _cache = {"ts": 0.0, "v": None}
 _lock = threading.Lock()
+_hist_lock = threading.Lock()   # update_hist 讀－比－寫資料庫 taifex_last 的互斥（並行時日期不倒退）
 _TTL = 1800
 
 # 小型臺指 = 臺股期貨 1/4、微型臺指 = 1/20；折算成「大台等效口數」才能把外資部位加總
@@ -104,10 +105,10 @@ def parse_futures(rows: List[Dict]) -> Dict:
         rd = _iso(r.get("Date"))
         if not rd or (date and rd != date):   # 無效日期、或與本批日期不同的列不採用（不讓錯列數字掛到別天）
             continue
-        date = rd
         net, lo, sh = _num(r.get("OpenInterest(Net)")), _num(r.get("OpenInterest(Long)")), _num(r.get("OpenInterest(Short)"))
         if net is None:
             continue
+        date = rd   # 有有效數字的列才定日期（整批無效時不留下「有日期、沒數字」的結果）
         it = items.setdefault(who, {"tx_net_oi": 0.0, "equiv_net_oi": 0.0, "tx_long": 0.0, "tx_short": 0.0})
         it["equiv_net_oi"] += net * _EQ[c]
         if c == "臺股期貨":
@@ -122,6 +123,8 @@ def parse_options(rows: List[Dict]) -> Dict:
     """→ {who: {call_net_oi, put_net_oi}}（臺指選擇權，未平倉淨口數）。"""
     out = {}
     od = options_date(rows)
+    if not od:   # 整批沒有有效日期：不採用（不知道是哪一天的數字）
+        return out
     for r in rows or []:
         if r.get("ContractCode") != "臺指選擇權" or _iso(r.get("Date")) != od:   # 只採資料日期那天的有效列
             continue
@@ -264,7 +267,7 @@ def parse_futures_csv(text: str) -> Dict:
             continue
         who = r[i_w].strip()
         who = "外資及陸資" if "外資" in who else who
-        d = r[i_d].strip().replace("/", "")
+        d = r[i_d].strip().replace("/", "").replace("-", "")
         conv.append({"Date": d, "ContractCode": r[i_c].strip(), "Item": who,
                      "OpenInterest(Net)": r[i_net], "OpenInterest(Long)": r[i_lo] if i_lo is not None else None,
                      "OpenInterest(Short)": r[i_sh] if i_sh is not None else None})
@@ -395,6 +398,11 @@ def get_taifex(force: bool = False) -> Dict:
     v = merge_keep_last(fetch_taifex(), _cache["v"])
     v = apply_finmind(v)
     with _lock:
+        # 並行刷新時，較舊的結果最後寫入也不能讓大額交易人日期倒退（在鎖內與當下快取再比一次）
+        _cur = (_cache["v"] or {}).get("large") or {}
+        _new = v.get("large") or {}
+        if _cur.get("date") and _new.get("date") and _new["date"] < _cur["date"]:
+            v["large"] = _cur
         _cache["v"], _cache["ts"] = v, time.time()
     return v
 
@@ -452,23 +460,24 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
     if not d or not fut.get("items"):
         return None
     try:
-        # ★ 2026-12-04（Codex 審查）：資料庫裡已有較新一天就不蓋回較舊的（例如重啟後記憶體空、排程先拿到 OpenAPI 舊資料）
-        _prev_all = store.get_meta("taifex_last") or {}
-        _prev = (_prev_all.get("futures") or {}).get("date") or ""
-        if d >= _prev:
-            rec = {k: data.get(k) for k in ("futures", "options", "options_date", "pcr", "large")}
-            # ★ 12/05 Codex 稽核 #6：重啟後記憶體沒有舊值，這次若只拿到期貨、選擇權／P/C／大額交易人沒拿到，
-            # 原本會用空值蓋掉資料庫裡上一份成功的值（當天都補不回來）。缺的項目沿用資料庫舊值（讀回時本來就標「沿用前次」）。
-            for k in ("options", "pcr", "large"):
-                if not rec.get(k) and _prev_all.get(k):
-                    rec[k] = _prev_all[k]
-                    if k == "options":
-                        rec["options_date"] = _prev_all.get("options_date")
-            # 大額交易人日期不倒退（重啟後記憶體沒有舊值時，以資料庫為準）
-            _pl, _nl = _prev_all.get("large") or {}, rec.get("large") or {}
-            if _pl.get("date") and _nl.get("date") and _nl["date"] < _pl["date"]:
-                rec["large"] = _pl
-            store.set_meta("taifex_last", rec)
+        with _hist_lock:
+            # ★ 2026-12-04（Codex 審查）：資料庫裡已有較新一天就不蓋回較舊的（例如重啟後記憶體空、排程先拿到 OpenAPI 舊資料）
+            _prev_all = store.get_meta("taifex_last") or {}
+            _prev = (_prev_all.get("futures") or {}).get("date") or ""
+            if d >= _prev:
+                rec = {k: data.get(k) for k in ("futures", "options", "options_date", "pcr", "large")}
+                # ★ 12/05 Codex 稽核 #6：重啟後記憶體沒有舊值，這次若只拿到期貨、選擇權／P/C／大額交易人沒拿到，
+                # 原本會用空值蓋掉資料庫裡上一份成功的值（當天都補不回來）。缺的項目沿用資料庫舊值（讀回時本來就標「沿用前次」）。
+                for k in ("options", "pcr", "large"):
+                    if not rec.get(k) and _prev_all.get(k):
+                        rec[k] = _prev_all[k]
+                        if k == "options":
+                            rec["options_date"] = _prev_all.get("options_date")
+                # 大額交易人日期不倒退（重啟後記憶體沒有舊值時，以資料庫為準）
+                _pl, _nl = _prev_all.get("large") or {}, rec.get("large") or {}
+                if _pl.get("date") and _nl.get("date") and _nl["date"] < _pl["date"]:
+                    rec["large"] = _pl
+                store.set_meta("taifex_last", rec)
     except Exception:
         pass
     hist = store.get_meta("taifex_hist") or {}

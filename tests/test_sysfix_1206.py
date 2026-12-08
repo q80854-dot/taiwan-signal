@@ -870,3 +870,23 @@ def test_update_hist_large_no_regress_in_db_1208():
             "large": {"date": "2026-12-04", "top10_net": 3}, "pcr": []}
     assert taifex.update_hist(st, data) == "2026-12-05"
     assert st.d["taifex_last"]["large"]["top10_net"] == 10
+
+
+# Codex 12/08 第 3 輪：整批 NaN 不留日期、選擇權整批無日期不採用、鎖內再比一次大額日期
+def test_taifex_round3_1208(monkeypatch):
+    fut = taifex.parse_futures([{"ContractCode": "臺股期貨", "Item": "投信", "Date": "20261205", "OpenInterest(Net)": "NaN"}])
+    assert fut == {"date": None, "items": {}}
+    assert taifex.parse_options([{"ContractCode": "臺指選擇權", "Item": "外資及陸資", "CallPut": "CALL",
+                                  "OpenInterest(Net)": "5"}]) == {}
+    # 刷新期間另一條執行緒已寫入較新的大額資料：較舊結果最後寫入也不倒退
+    newer = {"futures": {"date": "2026-12-05", "items": {"x": {}}}, "large": {"date": "2026-12-05", "top10_net": 10}}
+    def fake_fetch():
+        taifex._cache["v"] = newer
+        return {"futures": {"date": "2026-12-05", "items": {"x": {}}}, "large": {"date": "2026-12-04", "top10_net": 3},
+                "errors": []}
+    monkeypatch.setattr(taifex, "fetch_taifex", fake_fetch)
+    monkeypatch.setattr(taifex, "apply_finmind", lambda v: v)
+    monkeypatch.setitem(taifex._cache, "v", None)
+    monkeypatch.setitem(taifex._cache, "ts", 0.0)
+    v = taifex.get_taifex(force=True)
+    assert v["large"]["top10_net"] == 10

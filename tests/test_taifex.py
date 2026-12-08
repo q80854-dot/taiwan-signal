@@ -17,8 +17,8 @@ def test_parse_futures_equivalent_contracts():
 
 
 def test_parse_options_pcr_large():
-    o = tf.parse_options([{"ContractCode": "臺指選擇權", "CallPut": "CALL", "Item": "外資及陸資", "OpenInterest(Net)": "37"},
-                          {"ContractCode": "臺指選擇權", "CallPut": "PUT", "Item": "外資及陸資", "OpenInterest(Net)": "1,240"},
+    o = tf.parse_options([{"ContractCode": "臺指選擇權", "CallPut": "CALL", "Item": "外資及陸資", "Date": "20261006", "OpenInterest(Net)": "37"},
+                          {"ContractCode": "臺指選擇權", "CallPut": "PUT", "Item": "外資及陸資", "Date": "20261006", "OpenInterest(Net)": "1,240"},
                           {"ContractCode": "其他", "CallPut": "PUT", "Item": "外資及陸資", "OpenInterest(Net)": "5"}])
     assert o == {"外資及陸資": {"call_net_oi": 37, "put_net_oi": 1240}}
     p = tf.parse_pcr([{"Date": "20261006", "PutCallOIRatio%": "95.47", "PutCallVolumeRatio%": "107.91"},
