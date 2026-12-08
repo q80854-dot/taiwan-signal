@@ -221,7 +221,7 @@ def test_fetch_indices_goes_through_throttle(monkeypatch):
         rt.fetch_indices()
     except Exception:
         pass
-    assert len(n) >= 2                                   # 加權、櫃買各至少一次
+    assert len(n) >= 1                                   # 2026-12-08：加權＋櫃買合併成 1 個請求，仍走全域節流
 
 
 def test_preopen_trip_does_not_block_session_beyond_5min(monkeypatch):
