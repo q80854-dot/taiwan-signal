@@ -191,6 +191,7 @@ def _ddl():
         created_at TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_shadow_sel_date ON shadow_selection(bar_date, ticker);
+    CREATE INDEX IF NOT EXISTS idx_shadow_sel_run ON shadow_selection(run_id, status);
     """
 
 
@@ -1085,6 +1086,29 @@ def record_selection(rows):
     except Exception as e:
         logger.warning(f"shadow.record_selection 失敗（不影響掃描）: {e}")
         return 0
+
+
+def selection_status_counts(run_id):
+    """★ 2026-12-08 篩選漏斗：某一次掃描（run_id）的候選在各關卡被刷掉的檔數（只回計數，不含個股）。
+    回傳 {status: 檔數}；這批沒有紀錄回 {}；讀取失敗回 None（呼叫端顯示「—」，不補 0）。"""
+    if not run_id:
+        return None
+    try:
+        ensure_table()
+        from state_store import store
+        with store._conn() as conn:
+            rows = conn.execute("SELECT status, COUNT(*) AS n FROM shadow_selection WHERE run_id=? GROUP BY status",
+                                (run_id,)).fetchall()
+        # 空狀態是異常（scanner 一律寫入狀態）：另立 "_null"，讓呼叫端判定對不上，不併入「推出」
+        out = {}
+        for r in rows:
+            d = dict(r)
+            k = str(d["status"]) if d["status"] else "_null"
+            out[k] = out.get(k, 0) + int(d["n"])
+        return out
+    except Exception as e:
+        logger.warning(f"shadow.selection_status_counts 失敗: {e}")
+        return None
 
 
 def export_selection_csv():

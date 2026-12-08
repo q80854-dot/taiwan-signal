@@ -856,6 +856,16 @@ def api_state():
         _lap("signals_db_fallback")
         hist, audit = store.get_scan_history(5), store.get_meta("last_scan_audit")
         _lap("history_audit")
+        # ★ 2026-12-08 篩選漏斗完善：同一 run_id 的各階段與各關卡淘汰數（只有計數，不含個股）
+        try:
+            import scan_funnel
+            # /api/state 有 5 秒共用快取、不分看的人：這裡一律組「會員版」（owner=False），
+            # 站主才看的系統狀態走 /api/admin/scan_funnel（Codex 12/08 諮詢指出）
+            funnel = scan_funnel.build(audit, hist, False, scan_funnel.cached_selection_counts)
+        except Exception as _e:
+            logger.warning(f"api_state: 篩選漏斗組裝失敗（前端改用舊欄位）: {_e}")
+            funnel = None
+        _lap("scan_funnel")
         today_final = _today_final_status(store)
         _lap("today_final")
         resp = jsonify({
@@ -873,6 +883,7 @@ def api_state():
             "sentiment_zh":   market.get("sentiment_zh") or "—",
             "scan_history":   hist,
             "scan_audit":     audit,
+            "scan_funnel":    funnel,
             "material_news_count": news_count,
             "material_news_ok":    news_ok,
             "today_final":         today_final,

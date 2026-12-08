@@ -57,6 +57,22 @@ def api_admin_jobs():
         return jsonify({"error": "排程紀錄暫時讀不到"}), 503
 
 
+@_core.app.route("/api/admin/scan_funnel")
+def api_admin_scan_funnel():
+    """★ 2026-12-08 篩選漏斗（站主版）：多帶批次代號、資料過期／未收盤／掃描錯誤／抽驗與「未入帳」原因。"""
+    try:
+        import scan_funnel
+        from state_store import store
+        st, audit = store.read_meta("last_scan_audit")
+        hst, hist = store.read_scan_history(5)
+        if st != "ok" or hst != "ok":
+            return jsonify({"error": "掃描紀錄暫時讀不到"}), 503
+        return jsonify({"funnel": scan_funnel.build(audit, hist, True, scan_funnel.cached_selection_counts)})
+    except Exception as e:
+        _core.logger.warning(f"api_admin_scan_funnel: {e}")
+        return jsonify({"error": "篩選漏斗暫時讀不到"}), 503
+
+
 @_core.app.route("/api/admin/perf")
 def api_admin_perf():
     """★ 2026-12-02 Codex 實作規劃 P1：站主看 /api/state 分段耗時（最近 50 筆）與掃描資源觀測。/api/admin/ 為站主專屬讀取路徑。"""
