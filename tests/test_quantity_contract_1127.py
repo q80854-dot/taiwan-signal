@@ -112,13 +112,15 @@ def test_zero_share_position_is_allowed_and_occupies_nothing():
     assert err is None and kept[0]["suggested_shares"] == 100
 
 
-def test_missing_risk_twd_is_recomputed_not_zero():
+def test_missing_risk_twd_is_not_treated_as_zero():
+    """缺 risk_twd 不可當 0。原 11/27 版本以股數×停損距離重算；12/06 站主核准 W08(b) 改為更保守的
+    fail-closed（本次新訊號不發、通知站主），以較晚核准的 W08(b) 為準。"""
     from config import ACCOUNT_BALANCE_TWD as BAL
     from risk_manager import open_risk_cap
     cap = BAL * open_risk_cap()
     pos = {"id": "r", "entry_price": 100.0, "stop_loss": 90.0, "suggested_shares": int(cap // 10), "qty_unit_schema": DB}
-    kept, err = _fit([_new_sig(shares=10)], [pos])                 # 既有部位已用滿風險額度
-    assert err is None and kept == []
+    kept, err = _fit([_new_sig(shares=10)], [pos])
+    assert kept == [] and err and "risk_twd" in err
 
 
 def test_short_and_long_mixed_short_proceeds_not_free_cash():

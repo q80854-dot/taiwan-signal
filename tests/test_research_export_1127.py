@@ -49,7 +49,7 @@ def test_csv_safe_unit():
 
 
 def test_date_range_injection_and_checksum(cl):
-    _login(cl, "q80855@gmail.com")
+    _login(cl, "owner-default@example.test")
     r = cl.get(URL + "?from=2031-02-01&to=2031-02-28")
     assert r.status_code == 200
     body = r.get_data(as_text=True)
@@ -70,5 +70,5 @@ def test_date_range_injection_and_checksum(cl):
 
 @pytest.mark.parametrize("qs", ["?from=2031/02/01", "?to=20310201", "?from=2031-03-01&to=2031-02-01", "?from=1%27%20OR%201=1"])
 def test_bad_dates_rejected(cl, qs):
-    _login(cl, "q80855@gmail.com")
+    _login(cl, "owner-default@example.test")
     assert cl.get(URL + qs).status_code == 400
