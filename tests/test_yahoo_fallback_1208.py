@@ -1,0 +1,185 @@
+"""2026-12-08 站主核准：MIS 被限流時，盤中全市場快照改用 Yahoo 股市補（只供畫面，不寫入定案日 K）。"""
+from datetime import datetime
+
+import pytz
+
+import realtime
+import yahoo_quotes as yq
+
+TZ = pytz.timezone("Asia/Taipei")
+
+CLASS_HTML = "".join(
+    f'<a href="/class-quote?sectorId={sid}&amp;exchange={ex}" class="x">{name}</a>'
+    for ex, sid, name in [("TAI", "1", "水泥"), ("TAI", "24", "半導體"), ("TAI", "31", "市認購"), ("TAI", "32", "市認售"),
+                          ("TAI", "39", "市牛證"), ("TWO", "165", "櫃認購"), ("TWO", "153", "櫃半導體")]
+    + [("TAI", str(100 + i), f"類{i}") for i in range(20)])
+
+
+def _row(sym, price="24.35", t="2026-12-08T04:12:30Z", vol="5765000"):
+    return {"symbol": sym, "symbolName": "x", "price": {"raw": price}, "regularMarketPreviousClose": {"raw": "24.00"},
+            "regularMarketOpen": {"raw": "24.1"}, "regularMarketDayHigh": {"raw": "24.5"}, "regularMarketDayLow": {"raw": "24.0"},
+            "limitUpPrice": {"raw": "26.4"}, "limitDownPrice": {"raw": "21.6"}, "regularMarketTime": t, "volume": vol}
+
+
+def test_parse_sectors_skips_warrants():
+    lst = yq.parse_sectors(CLASS_HTML)
+    names = [n for _e, _s, n in lst]
+    assert "水泥" in names and "櫃半導體" in names
+    assert not any(k in "".join(names) for k in ("認購", "認售", "牛證"))
+
+
+def test_parse_row_taipei_time_lots_and_missing_price():
+    q = yq.parse_row(_row("1101.TW"), "2026-12-08")
+    assert q["code"] == "1101" and q["market"] == "TSE" and q["date"] == "2026-12-08" and q["time"] == "12:12:30"
+    assert q["price"] == 24.35 and q["volume_lots"] == 5765 and q["change"] == 0.35
+    assert q["source"].startswith("Yahoo")
+    n = yq.parse_row(_row("6488.TWO", price="-", t=None, vol="0"), "2026-12-08")
+    assert n["price"] is None and n["date"] is None and n["vol_zero"] is True and n["change_pct"] is None
+    assert yq.parse_row(_row("^TWII"), "2026-12-08") is None
+    assert yq.parse_row(_row("03045P.TW"), "2026-12-08")["code"] == "03045P"   # 只比對要求清單，權證列由呼叫端過濾
+
+
+class _Resp:
+    def __init__(self, code=200, js=None, text=""):
+        self.status_code, self._js, self.text = code, js, text
+
+    def json(self):
+        if self._js is None:
+            raise ValueError("not json")
+        return self._js
+
+
+class _Sess:
+    def __init__(self, pages, fail=False):
+        self.pages, self.fail, self.urls = pages, fail, []
+
+    def get(self, url, **k):
+        self.urls.append(url)
+        if url == yq.CLASS_URL:
+            return _Resp(text=CLASS_HTML)
+        if self.fail:
+            return _Resp(code=429, text="Too Many Requests")
+        return _Resp(js=self.pages.get(url.split("StockServices.getClassQuotes;")[1], {"list": [], "pagination": {"nextOffset": None}}))
+
+
+def _fresh(monkeypatch):
+    monkeypatch.setattr(yq, "_sectors_cache", {"date": None, "list": None})
+    monkeypatch.setattr(yq.time, "sleep", lambda s: None)
+    monkeypatch.setenv("YAHOO_FALLBACK", "1")
+
+
+def test_fetch_market_paginates_stops_early_and_skips_warrant_sectors(monkeypatch):
+    _fresh(monkeypatch)
+    pages = {"exchange=TAI;offset=0;sectorId=1": {"list": [_row("1101.TW")], "pagination": {"nextOffset": "30"}},
+             "exchange=TAI;offset=30;sectorId=1": {"list": [_row("1102.TW")], "pagination": {"nextOffset": None}},
+             "exchange=TAI;offset=0;sectorId=24": {"list": [_row("2330.TW", price="2125")], "pagination": {"nextOffset": None}}}
+    s = _Sess(pages)
+    out = yq.fetch_market(["1101", "1102", "2330"], "2026-12-08", session=s)
+    assert set(out) == {"1101", "1102", "2330"} and out["2330"]["price"] == 2125
+    assert not any("sectorId=31" in u or "sectorId=165" in u for u in s.urls)
+    assert len(s.urls) == 4                      # 類股頁 1 次＋3 頁；全部拿到就不再掃其他類股
+
+
+def test_fetch_market_page_loop_guard_and_disable(monkeypatch):
+    _fresh(monkeypatch)
+    loop = {"exchange=TAI;offset=0;sectorId=1": {"list": [_row("1101.TW")], "pagination": {"nextOffset": "0"}}}
+    s = _Sess(loop)
+    yq.fetch_market(["1101", "9999"], "2026-12-08", session=s, budget_sec=5)
+    assert sum("sectorId=1;" in u or u.endswith("sectorId=1") for u in s.urls) == 1   # 同一 offset 不重複翻頁
+    monkeypatch.setenv("YAHOO_FALLBACK", "0")
+    assert yq.fetch_market(["1101"], "2026-12-08", session=_Sess({})) == {}
+
+
+def test_fetch_market_stops_after_three_failures(monkeypatch):
+    _fresh(monkeypatch)
+    s = _Sess({}, fail=True)
+    assert yq.fetch_market(["1101"], "2026-12-08", session=s) == {}
+    assert len(s.urls) == 1 + 3                  # 類股頁＋連續 3 次失敗就停
+
+
+def _snap_env(monkeypatch, hm, mis, yahoo):
+    monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, hm // 60, hm % 60)))
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, workers=3: dict(mis))
+    monkeypatch.setattr(realtime, "fetch_indices", lambda fallback=True: {})
+    called = {}
+
+    def _fm(want, today, **k):
+        called["want"] = sorted(want)
+        return dict(yahoo)
+    monkeypatch.setattr(yq, "fetch_market", _fm)
+    return called
+
+
+def _yq(code, date="2026-12-08", price=24.35):
+    q = yq.parse_row(_row(f"{code}.TW", price=str(price)), "2026-12-08")
+    q["date"] = date
+    return q
+
+
+UNI = [{"code": c, "market": "TSE"} for c in ("1101", "1102", "2330", "2317")]
+
+
+def test_snapshot_fills_missing_from_yahoo_and_marks_source(monkeypatch):
+    mis = {"2330": {"code": "2330", "price": 2125.0, "prev_close": 2100.0, "volume_lots": 1, "time": "12:00:00",
+                    "date": "2026-12-08", "source": "證交所 MIS"}}
+    called = _snap_env(monkeypatch, 11 * 60, mis, {"1101": _yq("1101"), "1102": _yq("1102", date="2026-12-05")})
+    snap = realtime.snapshot(UNI)
+    assert called["want"] == ["1101", "1102", "2317"]            # 只補 MIS 沒回的
+    assert snap["n_yahoo"] == 1 and snap["n_mis"] == 1 and snap["n_mis_today"] == 1
+    assert snap["quotes"]["1101"][10] == "yahoo" and len(snap["quotes"]["2330"]) == 10
+    assert "1102" not in snap["quotes"]                            # 不是今天的不收
+
+
+def test_snapshot_no_yahoo_when_mis_ok_or_after_close(monkeypatch):
+    mis = {c: {"code": c, "price": 10.0, "prev_close": 10.0, "volume_lots": 1, "time": "12:00:00", "date": "2026-12-08"}
+           for c in ("1101", "1102", "2330")}
+    called = _snap_env(monkeypatch, 11 * 60, mis, {"2317": _yq("2317")})
+    assert realtime.snapshot(UNI)["n_yahoo"] == 0 and not called    # MIS 有四分之三：不叫 Yahoo
+    called = _snap_env(monkeypatch, 13 * 60 + 35, {}, {"2317": _yq("2317")})
+    assert realtime.snapshot(UNI)["n_yahoo"] == 0 and not called    # 收盤定案時段不補
+
+
+def test_final_bars_exclude_yahoo_rows(monkeypatch):
+    import scheduled_jobs
+
+    class _St:
+        def __init__(self):
+            self.meta = {}
+
+        def get_meta(self, k, d=None):
+            return self.meta.get(k, d)
+
+        def set_meta(self, k, v):
+            self.meta[k] = v
+            return True
+    st = _St()
+    import state_store
+    monkeypatch.setattr(state_store, "store", st)
+    import stock_universe
+    monkeypatch.setattr(stock_universe, "build_full_universe", lambda *a, **k: UNI)
+    snap = {"at": 0, "n_req": 4, "n_ok": 4, "n_missing": 0, "secs": 1, "breadth": {}, "indices": {}, "coverage": 1.0,
+            "completeness": 1.0, "n_req_ok": 4, "n_mis": 3, "n_mis_today": 3, "n_yahoo": 1,
+            "quotes": {c: [10.0, 10.0, 5, "13:30:00", "2026-12-08", 11.0, 9.0, 10.0, 10.5, 9.5] for c in ("1101", "1102", "2330")}}
+    snap["quotes"]["2317"] = [10.0, 10.0, 5, "13:30:00", "2026-12-08", 11.0, 9.0, 10.0, 10.5, 9.5, "yahoo"]
+    monkeypatch.setattr(realtime, "snapshot", lambda uni: snap)
+    monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, 13, 40)))
+    monkeypatch.setattr(scheduled_jobs, "_mis_low_check", lambda *a: None)
+    scheduled_jobs._take_snapshot(save_live=False, save_bars=True)
+    assert set(st.meta["day_bars_mis"]["bars"]) == {"1101", "1102", "2330"}
+
+
+def test_low_alert_still_fires_when_yahoo_fills(monkeypatch):
+    import scheduled_jobs
+    sent = []
+    monkeypatch.setattr(scheduled_jobs, "_alert_once", lambda key, msg, *a, **k: sent.append(msg))
+    monkeypatch.setitem(scheduled_jobs._MIS_LOW, "streak", 0)
+    snap = {"n_ok": 2300, "n_req": 2306, "coverage": 0.97, "n_mis": 0, "n_mis_today": 0, "n_yahoo": 2300, "mis_skipped": True}
+    now = TZ.localize(datetime(2026, 12, 8, 11, 0))
+    scheduled_jobs._mis_low_check(snap, now)
+    scheduled_jobs._mis_low_check(snap, now)
+    assert sent and "Yahoo 股市備援補 2300 檔" in sent[0] and "沒有送出請求" in sent[0] and "暫由 Yahoo" in sent[0]
+
+
+def test_non_json_error_records_body_head():
+    src = open(realtime.__file__, encoding="utf-8").read()
+    assert "開頭：{_head!r}" in src and "_MIS_COOLDOWN_MAX_SESSION = 270" in src

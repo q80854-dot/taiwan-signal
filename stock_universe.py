@@ -1556,7 +1556,8 @@ def live_status() -> Dict:
             "final": snap_is_final(snap, _t.time()), "n_ok": snap.get("n_ok"), "completeness": snap.get("completeness"),
             # 2026-12-03：股票今日報價涵蓋率（日期不是今天的回應列不算）；舊快照沒有就是 None
             "coverage": snap.get("coverage"), "n_stock_req": snap.get("n_stock_req"), "n_stock_today": snap.get("n_stock_today"),
-            "source": "證交所 MIS（官方盤中即時）"}
+            "n_yahoo": snap.get("n_yahoo") or 0,
+            "source": "證交所 MIS（官方盤中即時）" + ("＋Yahoo 股市備援" if snap.get("n_yahoo") else "")}
 
 
 def build_live_universe(force_refresh=False) -> List[Dict]:

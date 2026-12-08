@@ -1518,8 +1518,10 @@ def _take_snapshot(save_live=True, save_bars=False):
     _low_resp = (_nk * 10 < _nr * 9) if (_nk is not None and _nr) else (_cm is not None and _cm < realtime.SNAP_FULL)
     if _low_resp or (_cv is not None and _cv < realtime.SNAP_FULL):
         logger.warning(f"盤中快照不完整（回應率 {_cm}、股票今日涵蓋率 {_cv}），來源可能限流或不完整")
-    if snap["n_ok"] == 0:
-        logger.warning(f"盤中快照：證交所 MIS 全部抓不到（{realtime.status().get('last_error')}）")
+    if snap.get("n_yahoo"):
+        logger.warning(f"盤中快照：MIS 只取得今日 {snap.get('n_mis_today')} 檔，改用 Yahoo 股市補 {snap['n_yahoo']} 檔（只供盤中顯示）")
+    if snap.get("n_mis", snap["n_ok"]) == 0:
+        logger.warning(f"盤中快照：證交所 MIS 全部抓不到（{'這一輪 MIS 暫停中，未送出請求' if snap.get('mis_skipped') else realtime.status().get('last_error')}）")
     _nn = realtime.now_tpe()
     try:
         _mis_low_check(snap, _nn)
@@ -1529,8 +1531,10 @@ def _take_snapshot(save_live=True, save_bars=False):
         today = _nn.strftime("%Y-%m-%d")
         # 2026-12-03 資料來源稽核：成交量缺值的不存（原本缺值記成 0 張，收盤掃描會把它當成「當天沒量」）
         bars = {c: [q[7], q[8], q[9], q[0], q[2]] for c, q in snap["quotes"].items()
-                if len(q) > 9 and q[4] == today and q[0] and q[7] and q[8] and q[9] and q[2] is not None}
-        if len(bars) >= 0.8 * snap["n_ok"]:
+                if len(q) > 9 and q[4] == today and q[0] and q[7] and q[8] and q[9] and q[2] is not None
+                and not (len(q) > 10 and q[10] == "yahoo")}      # 定案日 K 只收 MIS（Yahoo 備援只給盤中畫面，2026-12-08）
+        _n_src = snap.get("n_mis", snap["n_ok"])      # 分母只算 MIS 回的檔數（Yahoo 補的不進日 K，2026-12-08）
+        if _n_src and len(bars) >= 0.8 * _n_src:
             # 收盤後每 5 分鐘一輪：後一輪若被限流只拿到少數幾檔，不可把前一輪完整的定案資料整份蓋掉——
             # 同一天的舊資料先保留，再用這一輪有拿到的覆蓋（收盤後的價量是定案值，兩輪相同）
             try:
@@ -1542,7 +1546,7 @@ def _take_snapshot(save_live=True, save_bars=False):
             store.set_meta("day_bars_mis", {"date": today, "at": snap["at"], "n": len(bars), "n_req": snap.get("n_req"), "bars": bars})
             logger.info(f"當日定案 OHLCV 已存檔（MIS）：{today} {len(bars)} 檔")
         else:
-            logger.warning(f"當日定案 OHLCV 檔數過少（{len(bars)}/{snap['n_ok']}），不存檔")
+            logger.warning(f"當日定案 OHLCV 檔數過少（{len(bars)}/{_n_src}），不存檔")
     return snap
 
 
@@ -1558,12 +1562,19 @@ def _mis_low_check(snap, now):
         return
     cv = snap.get("coverage")
     low = snap.get("n_ok", 0) == 0 or (cv is not None and cv < 0.5)
-    _MIS_LOW["streak"] = _MIS_LOW["streak"] + 1 if low else 0
+    # 2026-12-08：MIS 本身不足但 Yahoo 補上了，仍要讓站主知道 MIS 有狀況（文字分開寫）
+    _nr = snap.get("n_req") or 0
+    mis_low = "n_mis_today" in snap and _nr and snap["n_mis_today"] * 2 < _nr
+    _MIS_LOW["streak"] = _MIS_LOW["streak"] + 1 if (low or mis_low) else 0
     if _MIS_LOW["streak"] >= 2:
+        _ny = snap.get("n_yahoo") or 0
+        _skip = "（這一輪 MIS 在暫停中、沒有送出請求）" if snap.get("mis_skipped") else ""
         _alert_once("mis_snapshot_low",
-                    f"盤中即時報價連續 {_MIS_LOW['streak']} 輪不足（取得 {snap.get('n_ok', 0)}/{snap.get('n_req', 0)} 檔，"
-                    f"股票今日涵蓋率 {cv if cv is not None else '—'}）。\n"
-                    "影響：會員看到的盤中報價標示為「部分資料」，盤中檢查與到價提醒可能延遲。\n"
+                    f"盤中即時報價連續 {_MIS_LOW['streak']} 輪 MIS 不足{_skip}（MIS 今日 {snap.get('n_mis_today', snap.get('n_ok', 0))}/{_nr} 檔"
+                    + (f"，Yahoo 股市備援補 {_ny} 檔" if _ny else "，Yahoo 備援沒有補到") +
+                    f"，股票今日涵蓋率 {cv if cv is not None else '—'}）。\n"
+                    + ("影響：盤中報價暫由 Yahoo 股市備援顯示（只供畫面，不寫入收盤日 K）。\n" if not low else
+                       "影響：會員看到的盤中報價標示為「部分資料」，盤中檢查與到價提醒可能延遲。\n") +
                     "系統處置：每 5 分鐘自動重抓，MIS 斷路器會自動降速重試。\n"
                     "建議：看 Render log「盤中快照」字樣與證交所 MIS 是否限流。",
                     "warning", ttl_sec=1800)

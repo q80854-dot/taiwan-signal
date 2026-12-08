@@ -3544,7 +3544,8 @@ def api_quote_status():
                         "official_bars": _df._obar_stats,
                         "snapshot_priced": sum(1 for v in _qs.values() if v and v[0]),
                         "snapshot_at": snap.get("at"), "snapshot_n": snap.get("n_ok"),
-                        "snapshot_secs": snap.get("secs")})
+                        "snapshot_secs": snap.get("secs"), "snapshot_yahoo": snap.get("n_yahoo"),
+                        "yahoo": __import__("yahoo_quotes").status()})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 

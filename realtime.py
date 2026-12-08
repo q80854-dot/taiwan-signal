@@ -55,7 +55,7 @@ _MIS_COOLDOWN_MAX = 1800
 # ★ 2026-12-04：12/04 開盤 MIS 限流，漸進冷卻一路拉到 30 分鐘，09:00～10:16 盤中快照全部 0 檔。
 # 對照 12/03（當時每次都是第 1 次跳閘、只停 5 分鐘）：限流時約每 10 分鐘仍有一輪完整快照（成功／失敗交替，
 # 像是固定時間窗的請求配額）。盤中（平日 09:00～13:35）冷卻改為封頂 5 分鐘＝只跳過一輪；盤外照舊漸進。
-_MIS_COOLDOWN_MAX_SESSION = 300
+_MIS_COOLDOWN_MAX_SESSION = 270   # 2026-12-08：盤中封頂 4.5 分鐘，與每 5 分鐘的快照錯開（300 秒時下一輪快照必定落在冷卻內、整輪 0 檔）
 _SESSION_REBUILD_MIN_AGE = 300  # 失敗後重建 session 的最短間隔（秒）
 _mis_gate = threading.Lock()
 _mis_last_req = 0.0
@@ -223,7 +223,8 @@ def _fetch_batch(part: List[str]) -> Dict[str, Dict]:
             try:
                 _js = r.json()
             except ValueError as _je:
-                raise RuntimeError(f"HTTP 200 但內容不是 JSON（可能被限流）：{type(_je).__name__}") from None
+                _head = re.sub(r"\s+", " ", (r.text or "")[:160]).strip()     # 2026-12-08：記下開頭，分辨限流／防火牆頁面
+                raise RuntimeError(f"HTTP 200 但內容不是 JSON（可能被限流）：{type(_je).__name__}；開頭：{_head!r}") from None
             if not isinstance(_js, dict):
                 raise RuntimeError(f"HTTP 200 但格式異常：{type(_js).__name__}")
             _rows = _js.get("msgArray") or []
@@ -438,9 +439,29 @@ def snapshot(universe: List[Dict]) -> Dict:
     """對掃描池全部代號抓一次 MIS，回傳可存資料庫的快照（含廣度、指數、完整度）。"""
     pairs = [(s["code"], s.get("market")) for s in universe if s.get("code")]
     t0 = time.time()
+    _skipped0 = _mis_breaker_open()                  # 這一輪一開始 MIS 就在暫停中（沒送請求，不是又被拒一次）
     quotes = fetch_mis(pairs)
+    _today0 = now_tpe().strftime("%Y-%m-%d")
+    n_mis = len(quotes)
+    n_mis_today = sum(1 for q in quotes.values() if q.get("date") == _today0)
+    # 2026-12-08 站主核准：MIS 這一輪今日報價不到一半（限流、斷線）時，盤中改用 Yahoo 股市補 MIS 沒回或不是今天的代號。
+    # 只補畫面顯示用的盤中快照；收盤定案（13:30 之後）不補，定案日 K 只收 MIS（見 scheduled_jobs._take_snapshot）
+    yahoo_n = 0
+    _hm = now_tpe().hour * 60 + now_tpe().minute
+    if pairs and n_mis_today * 2 < len(pairs) and 9 * 60 <= _hm < 13 * 60 + 30:
+        try:
+            import yahoo_quotes
+            _need = [c for c, _m in pairs if (quotes.get(c) or {}).get("date") != _today0]
+            for c, q in yahoo_quotes.fetch_market(_need, _today0).items():
+                if q.get("date") == _today0:         # 只收今天的成交；不是今天的不拿來蓋
+                    quotes[c] = q
+                    yahoo_n += 1
+        except Exception as e:
+            logger.warning(f"snapshot：Yahoo 備援失敗 {e}")
+    # 第 11 欄是來源：Yahoo 補的標 "yahoo"（MIS 的維持 10 欄，與舊快照相容）
     slim = {c: [q["price"], q["prev_close"], q["volume_lots"], q["time"], q["date"],
                 q.get("limit_up"), q.get("limit_down"), q.get("open"), q.get("high"), q.get("low")]
+               + (["yahoo"] if str(q.get("source", "")).startswith("Yahoo") else [])
             for c, q in quotes.items()}
     _etf = {s["code"] for s in universe if s.get("is_etf")}
     _req = {c for c, _m in pairs}
@@ -468,6 +489,7 @@ def snapshot(universe: List[Dict]) -> Dict:
             "indices": fetch_indices(),
             "completeness": round(len(quotes) / len(pairs), 4) if pairs else None,
             "n_stock_req": n_stk, "n_stock_today": n_cov, "n_req_ok": n_req_ok,
+            "n_mis": n_mis, "n_mis_today": n_mis_today, "n_yahoo": yahoo_n, "mis_skipped": _skipped0,
             "coverage": math.floor(n_cov * 10000 / n_stk) / 10000 if n_stk else None}
 
 
