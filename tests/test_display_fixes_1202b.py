@@ -128,9 +128,18 @@ def test_older_fugle_does_not_override_mis_no_trade(monkeypatch):
     monkeypatch.setattr(realtime, "fetch_fugle", lambda c: {"price": 99.0, "date": "2000-01-03"})
     q = realtime.get_quote("2330", "TSE")
     assert q["price"] is None and q["date"] == d
-    monkeypatch.setattr(realtime, "fetch_fugle", lambda c: {"price": 102.0, "date": d})
+    # 同日的富果成交價照常採用（同一代號、清快取）；富果今天的列須過逐列檢查、市場相符、昨收等於官方（Codex 12/08 第 9 輪）
+    import pytz
+    from datetime import datetime as _dt
+    _n = pytz.timezone("Asia/Taipei").localize(_dt.strptime(d, "%Y-%m-%d").replace(hour=11))
+    monkeypatch.setattr(realtime, "now_tpe", lambda: _n)
+    monkeypatch.setattr(realtime, "_off_cache", {"day": d, "map": {"2330": 101.0}, "at": 0})
+    monkeypatch.setattr(realtime, "_bk_health", {k: dict(v, demoted_until=0) for k, v in realtime._bk_health.items()})
+    monkeypatch.setattr(realtime, "fetch_fugle", lambda c: {"code": "2330", "price": 102.0, "date": d, "time": "10:59:00",
+                                                            "prev_close": 101.0, "prev_raw": 101.0, "volume_lots": 10,
+                                                            "high": 102.5, "low": 101.0, "market_src": "TSE"})
     monkeypatch.setattr(realtime, "_cache", {})
-    assert realtime.get_quote("2330", "TSE")["price"] == 102.0          # 同日的富果成交價照常採用（同一代號、清快取）
+    assert realtime.get_quote("2330", "TSE")["price"] == 102.0
 
 
 def test_same_day_fugle_trade_replaces_master_no_trade(monkeypatch):
