@@ -15,11 +15,13 @@ import gzip
 import hashlib
 import json
 import logging
+import time
 from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
 _TPE = timezone(timedelta(hours=8))
 _ready = False
+_RETRY_WAIT = 3          # 單一來源失敗時隔幾秒重試一次（測試可設 0）
 
 _TWSE = "https://openapi.twse.com.tw/v1/"
 _TPEX = "https://www.tpex.org.tw/openapi/v1/"
@@ -98,7 +100,13 @@ def snapshot(now=None, fetch=None) -> dict:
     for name, url, fmt, _desc in SOURCES:
         rec = {"snap_date": day, "source": name, "url": url, "fetched_at": now.isoformat()}
         try:
-            body = fetch(url)
+            try:
+                body = fetch(url)
+            except Exception as e1:
+                # 12/08 稽核：停資停券預告當天偶發一次失敗，整天就少一份（單一來源失敗不會重跑）→ 隔 3 秒重試一次
+                logger.info(f"研究資料快照 {name} 第一次失敗，重試：{str(e1)[:120]}")
+                time.sleep(_RETRY_WAIT)
+                body = fetch(url)
             n = _count_rows(body, fmt)
             sha = hashlib.sha256(body).hexdigest()
             with store._conn() as conn:
@@ -117,6 +125,7 @@ def snapshot(now=None, fetch=None) -> dict:
             rec.update(status="error", sha256=None, n_rows=None, bytes=None, content_gz_b64=None, error=str(e)[:300])
             out["errors"] += 1
             out["sources"][name] = "error"
+            logger.warning(f"研究資料快照 {name} 失敗：{str(e)[:200]}")
         cols = ("snap_date", "source", "url", "fetched_at", "status", "sha256", "n_rows", "bytes",
                 "content_gz_b64", "error")
         with store._conn() as conn:

@@ -117,8 +117,46 @@ def test_listing_master_refreshes_after_close(monkeypatch):
 def test_analyst_failure_retries_soon(monkeypatch):
     import data_fetcher as df
     monkeypatch.setattr(df, "_ANALYST_CACHE", {})
+    monkeypatch.setattr(df, "_ANALYST_RL", {"until": 0.0, "n": 0})   # 12/08：別的測試可能留下 Yahoo 限流退避狀態
     import yfinance
     monkeypatch.setattr(yfinance, "Ticker", lambda s: (_ for _ in ()).throw(RuntimeError("net")))
     assert df.fetch_analyst_consensus("2330.TW") is None
     ts, data = df._ANALYST_CACHE["2330.TW"]
     assert data is None and time.time() - ts > df._ANALYST_TTL - 700
+
+
+def test_analyst_rate_limit_backs_off_globally(monkeypatch):
+    """12/08 正式站：Yahoo 整天回 YFRateLimitError（每 20 分鐘一筆）→ 全域退避、逐次加倍，成功後歸零。"""
+    import data_fetcher as df
+    import yfinance
+    monkeypatch.setattr(df, "_ANALYST_CACHE", {})
+    monkeypatch.setattr(df, "_ANALYST_RL", {"until": 0.0, "n": 0})
+    calls = {"n": 0}
+
+    class YFRateLimitError(Exception):
+        pass
+
+    def boom(s):
+        calls["n"] += 1
+        raise YFRateLimitError("Too Many Requests. Rate limited. Try after a while.")
+    monkeypatch.setattr(yfinance, "Ticker", boom)
+    assert df.fetch_analyst_consensus("2330.TW") is None
+    w1 = df._ANALYST_RL["until"] - time.time()
+    assert 590 < w1 <= 600 and calls["n"] == 1
+    assert df.fetch_analyst_consensus("2317.TW") is None and calls["n"] == 1     # 退避中：別的代號也不送
+    df._ANALYST_RL["until"] = 0
+    df._ANALYST_CACHE.clear()
+    df.fetch_analyst_consensus("2330.TW")
+    assert 1190 < df._ANALYST_RL["until"] - time.time() <= 1200                  # 第二次：加倍
+    df._ANALYST_RL.update(until=0, n=99)
+    df._ANALYST_CACHE.clear()
+    df.fetch_analyst_consensus("2330.TW")
+    assert df._ANALYST_RL["until"] - time.time() <= df._ANALYST_RL_MAX           # 上限 6 小時
+
+    class _T:
+        def get_info(self):
+            return {"numberOfAnalystOpinions": 5, "targetMeanPrice": 1200}
+    monkeypatch.setattr(yfinance, "Ticker", lambda s: _T())
+    df._ANALYST_RL["until"] = 0
+    df._ANALYST_CACHE.clear()
+    assert df.fetch_analyst_consensus("2330.TW")["target_mean"] == 1200 and df._ANALYST_RL["n"] == 0

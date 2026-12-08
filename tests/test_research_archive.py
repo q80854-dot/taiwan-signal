@@ -52,3 +52,20 @@ def test_public_endpoints_list_and_serve_raw():
     r = c.get(f"/api/public/research-snapshots/{sid}")
     assert r.status_code == 200 and r.data == halt
     assert c.get("/api/public/research-snapshots/99999999").status_code == 404
+
+
+def test_snapshot_retries_once_on_transient_failure(monkeypatch):
+    """12/08 正式站：停資停券預告偶發一次失敗，當天就少一份 → 第一次失敗隔幾秒重試一次。"""
+    monkeypatch.setattr(ra, "_RETRY_WAIT", 0)
+    target = ra._TWSE + "exchangeReport/BFI84U"
+    calls = {"n": 0}
+
+    def f(url):
+        if url == target:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise ConnectionError("Connection reset by peer")
+            return b'[{"Code":"00401A"}]'
+        return b"[]"
+    r = ra.snapshot(now=datetime(2031, 8, 4, 18, 40, tzinfo=TPE), fetch=f)
+    assert calls["n"] == 2 and r["sources"]["twse_margin_stop"] == "saved:1"
