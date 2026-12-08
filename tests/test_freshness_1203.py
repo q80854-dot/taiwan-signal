@@ -155,7 +155,7 @@ def test_analyst_rate_limit_backs_off_globally(monkeypatch):
 
     class _T:
         def get_info(self):
-            return {"numberOfAnalystOpinions": 5, "targetMeanPrice": 1200}
+            return {"symbol": "2330.TW", "numberOfAnalystOpinions": 5, "targetMeanPrice": 1200}
     monkeypatch.setattr(yfinance, "Ticker", lambda s: _T())
     df._ANALYST_RL["until"] = 0
     df._ANALYST_CACHE.clear()
@@ -179,3 +179,36 @@ def test_analyst_empty_info_is_failure_not_no_coverage(monkeypatch):
     assert df.fetch_analyst_consensus("2330.TW") is None
     ts, data = df._ANALYST_CACHE["2330.TW"]
     assert data is None and time.time() - ts > df._ANALYST_TTL - 700     # 10 分鐘後重試，不是 6 小時
+
+
+def test_analyst_rejected_partial_info_backs_off(monkeypatch):
+    """12/09 正式站實測：yfinance 1.8 被拒絕（crumb 429→401）回 {'trailingPegRatio': None}，非空但沒有 symbol。
+    要當成限流走全域退避、10 分鐘後重試；不可記成「無分析師覆蓋」快取 6 小時。有 symbol 的正常無覆蓋才快取。"""
+    import data_fetcher as df
+    import yfinance
+    monkeypatch.setattr(df, "_ANALYST_CACHE", {})
+    monkeypatch.setattr(df, "_ANALYST_RL", {"until": 0.0, "n": 0})
+    calls = {"n": 0}
+
+    def mk(info):
+        class T:
+            def __init__(self, s):
+                calls["n"] += 1
+
+            def get_info(self):
+                return dict(info)
+        return T
+
+    monkeypatch.setattr(yfinance, "Ticker", mk({"trailingPegRatio": None}))
+    assert df.fetch_analyst_consensus("2330.TW") is None
+    ts, data = df._ANALYST_CACHE["2330.TW"]
+    assert data is None and time.time() - ts > df._ANALYST_TTL - 700       # 10 分鐘後重試
+    assert 590 < df._ANALYST_RL["until"] - time.time() <= 600 and df._ANALYST_RL["n"] == 1
+    assert df.fetch_analyst_consensus("2317.TW") is None and calls["n"] == 1  # 退避中不再送
+
+    # 真的沒有分析師覆蓋（有 symbol、分析師 < 3）：照舊快取 6 小時，退避歸零
+    df._ANALYST_RL["until"] = 0
+    monkeypatch.setattr(yfinance, "Ticker", mk({"symbol": "1234.TW", "numberOfAnalystOpinions": 1}))
+    assert df.fetch_analyst_consensus("1234.TW") is None
+    ts2, _ = df._ANALYST_CACHE["1234.TW"]
+    assert time.time() - ts2 < 5 and df._ANALYST_RL["n"] == 0
