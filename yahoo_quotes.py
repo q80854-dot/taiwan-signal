@@ -148,6 +148,9 @@ def parse_sectors(html: str) -> List[Tuple[str, str, str]]:
     return out
 
 
+_BOND_ETF = re.compile(r"00\d{3,4}B")
+
+
 def parse_row(x: Dict, today: str) -> Optional[Dict]:
     """Yahoo 一筆報價轉成與 realtime.parse_mis_row 相同的欄位。成交時間不是今天的，日期照實填（呼叫端判斷）。"""
     sym = str(x.get("symbol") or "")
@@ -173,17 +176,19 @@ def parse_row(x: Dict, today: str) -> Optional[Dict]:
     lu, ld = _pos(_num(x.get("limitUpPrice"))), _pos(_num(x.get("limitDownPrice")))
     _ht = str(x.get("holdingType") or "").upper()
     etf = True if _ht == "ETF" else (False if _ht == "EQUITY" else (True if code.startswith("00") else None))
-    if price and lu and ld and not (ld - 1e-6 <= price <= lu + 1e-6):
-        price = None       # 成交價超出自己給的漲跌停區間：欄位互相矛盾，這列不收（Codex 第 5 輪）
+    if price and ((lu and price > lu + 1e-6) or (ld and price < ld - 1e-6)):
+        price = None       # 成交價超出自己給的漲跌停（單邊已知也檢查）：欄位互相矛盾，這列不收（Codex 第 5、7 輪）
+    prev_raw = prev        # 來源原始昨收：審查關卡逐檔核對官方昨收用（Codex 12/08 第 7 輪）
     if not prev_matches_limits(prev, lu, ld, etf):
         # 昨收推不出 Yahoo 給的兩邊漲跌停價（除權息、減資，或缺漲跌停價無從確認）：不拿它算漲跌，照實留空（Codex 12/08 第 2 輪）
         prev = None
     q = {"code": code, "name": x.get("symbolName"), "market": "TSE" if sfx == "TW" else "OTC",
-         "price": price, "prev_close": prev,
+         "price": price, "prev_close": prev, "prev_raw": prev_raw,
          "open": _pos(_num(x.get("regularMarketOpen"))), "high": _pos(_num(x.get("regularMarketDayHigh"))),
          "low": _pos(_num(x.get("regularMarketDayLow"))),
          # Yahoo 的 volume 是股數，換成張；缺值是 None（不知道），字面 0 才是確認沒成交
-         "volume_lots": int(vol // 1000) if vol is not None else None,
+         # 債券 ETF（代號 00xxxB）12/08 核對量有 ×10 單位差：張數照實留空（不拿去排行、估成交值），股數仍供「有成交」判斷
+         "volume_lots": (None if _BOND_ETF.fullmatch(code) else int(vol // 1000)) if vol is not None else None,
          "volume_shares": vol,
          "limit_up": lu, "limit_down": ld,
          # Yahoo 對無漲跌幅限制的標的（部分 ETF、新上市前五日）不給漲跌停價；與 MIS 的佔位值語義一致：兩個都缺就標示
@@ -269,7 +274,9 @@ def _get(sess, url: str, end: float):
     try:
         r = fut.result(timeout=max(0.1, end - time.time()))
     except _FutTimeout:
-        fut.cancel()
+        if fut.cancel():                        # 還沒開始就取消：_read 的 finally 不會跑，在這裡扣回計數（Codex 12/08 第 7 輪）
+            with _lock:
+                _inflight["n"] -= 1
         raise RuntimeError("請求超過期限")
     _check_block(r)
     return r
@@ -430,6 +437,8 @@ def _scan(sess, pacer, today: str, want: set, out: Dict[str, Dict], end: float, 
         return
     try:
         sectors = _sectors(sess, pacer, today, end)
+    except Blocked:
+        raise                                    # 被擋要讓外層設跨輪冷卻（Codex 12/08 第 7 輪）
     except Exception as e:
         _stats["last_error"] = f"Yahoo 類股頁：{e}"
         logger.warning(f"yahoo_quotes：{_stats['last_error']}")

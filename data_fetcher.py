@@ -104,6 +104,11 @@ def _fetch_fugle_index(symbol: str) -> Optional[Dict]:
     if not FUGLE_API_KEY:
         return None
     try:
+        try:
+            import realtime as _rt
+            _rt.fugle_note()            # 與個股報價共用每分鐘額度，記一次（Codex 12/08 第 7 輪）
+        except Exception:
+            pass
         r = requests.get(
             f"{FUBON_PUBLIC_BASE}/stock/intraday/quote/{symbol}",
             headers={**HEADERS, "X-API-KEY": FUGLE_API_KEY},

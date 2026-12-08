@@ -191,7 +191,8 @@ def test_fresh_prices_stale_mis_falls_back_to_fugle(monkeypatch):
 
     def _fg(c):
         calls.append(c)
-        return {"price": 1000.0, "date": today} if c == "2330" else {"price": 1.0, "date": "2000-01-03"}
+        return ({"price": 1000.0, "date": today, "time": "11:00:00", "volume_lots": 5} if c == "2330"
+                else {"price": 1.0, "date": "2000-01-03", "time": "11:00:00", "volume_lots": 5})
     monkeypatch.setattr(rt, "fetch_fugle", _fg)
     out = rt.fresh_prices([("2330", "TSE"), ("2317", "TSE")])
     assert out["prices"] == {"2330": 1000.0}

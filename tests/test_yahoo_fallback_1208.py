@@ -1,6 +1,7 @@
 """2026-12-08 站主核准：MIS 被限流時，盤中全市場快照改用 Yahoo 股市補（只供畫面，不寫入定案日 K）。"""
 from datetime import datetime
 
+import pytest
 import pytz
 
 import realtime
@@ -169,7 +170,8 @@ def test_price_outside_limits_rejected_and_wide_candidates():
 def _snap_env(monkeypatch, hm, mis, yahoo):
     monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, hm // 60, hm % 60)))
     monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, workers=3, **k: dict(mis))
-    monkeypatch.setattr(realtime, "fetch_indices", lambda fallback=True: {})
+    monkeypatch.setattr(realtime, "fetch_indices", lambda *a, **k: {})
+    monkeypatch.setattr("freshness.expected_date", lambda h, now=None, **k: "2026-12-07")
     called = {}
 
     called["t_start"] = realtime.time.time()
@@ -188,7 +190,8 @@ def _yq(code, date="2026-12-08", price=24.35):
     return q
 
 
-UNI = [{"code": c, "market": "TSE"} for c in ("1101", "1102", "2330", "2317")]
+# 底表帶官方上一交易日收盤 24.0：備援列必須逐檔核對官方昨收才收（Codex 12/08 第 7 輪）
+UNI = [{"code": c, "market": "TSE", "close": 24.0, "quote_date": "2026-12-07"} for c in ("1101", "1102", "2330", "2317")]
 
 
 def test_snapshot_fills_missing_from_yahoo_and_marks_source(monkeypatch):
@@ -364,7 +367,7 @@ def test_snapshot_skips_yahoo_when_no_time_left(monkeypatch):
 def test_snapshot_fetches_indices_before_yahoo(monkeypatch):
     order = []
     _snap_env(monkeypatch, 11 * 60, {}, {})
-    monkeypatch.setattr(realtime, "fetch_indices", lambda fallback=True: order.append("idx") or {})
+    monkeypatch.setattr(realtime, "fetch_indices", lambda *a, **k: order.append("idx") or {})
     monkeypatch.setattr(yq, "fetch_market", lambda *a, **k: order.append("yahoo") or {})
     realtime.snapshot(UNI)
     assert order == ["idx", "yahoo"]
@@ -509,8 +512,9 @@ def test_slow_body_cut_at_deadline(monkeypatch):
 def test_overview_reports_yahoo_counts_and_breadth_freshness(monkeypatch):
     import app as A
     import state_store
-    uni = [{"code": "1101", "market": "TSE"}, {"code": "1102", "market": "TSE"}, {"code": "0050", "market": "TSE", "is_etf": True},
-           {"code": "2330", "market": "TSE"}]
+    _o = {"close": 24.0, "quote_date": "2026-12-07"}
+    uni = [{"code": "1101", "market": "TSE", **_o}, {"code": "1102", "market": "TSE", **_o},
+           {"code": "0050", "market": "TSE", "is_etf": True, **_o}, {"code": "2330", "market": "TSE", **_o}]
     nop = dict(_yq("1102"), prev_close=None)
     _snap_env(monkeypatch, 11 * 60, {}, {"1101": _yq("1101"), "1102": nop, "0050": _yq("0050")})
     snap = realtime.snapshot(uni)
@@ -597,7 +601,7 @@ def _uni_with_official(prev_day="2026-12-07"):
 
 
 def test_official_prev_close_check_drops_mismatched_rows(monkeypatch):
-    called = _snap_env(monkeypatch, 11 * 60, {}, {"1101": _yq("1101"), "1102": dict(_yq("1102"), prev_close=30.0)})
+    called = _snap_env(monkeypatch, 11 * 60, {}, {"1101": _yq("1101"), "1102": dict(_yq("1102"), prev_close=30.0, prev_raw=30.0)})
     monkeypatch.setattr("freshness.expected_date", lambda hm, now=None, **k: "2026-12-07")
     snap = realtime.snapshot(_uni_with_official())
     assert "1101" in snap["quotes_yahoo"] and "1102" not in snap["quotes_yahoo"]      # 昨收 30 ≠ 官方 24：整列不收
@@ -605,15 +609,17 @@ def test_official_prev_close_check_drops_mismatched_rows(monkeypatch):
 
 
 def test_official_prev_check_skips_stale_baseline(monkeypatch):
-    _snap_env(monkeypatch, 11 * 60, {}, {"1102": dict(_yq("1102"), prev_close=30.0)})
+    _snap_env(monkeypatch, 11 * 60, {}, {"1102": dict(_yq("1102"), prev_close=30.0, prev_raw=30.0)})
     monkeypatch.setattr("freshness.expected_date", lambda hm, now=None, **k: "2026-12-07")
-    snap = realtime.snapshot(_uni_with_official(prev_day="2026-12-04"))     # 底表不是上一交易日：不比、不誤殺
-    assert "1102" in snap["quotes_yahoo"] and snap["backup_check"]["yahoo"]["prev"]["checked"] == 0
+    snap = realtime.snapshot(_uni_with_official(prev_day="2026-12-04"))     # 底表不是上一交易日：無從核對
+    # Codex 12/08 第 7 輪：核對不可被跳過 → 無從核對就不收（寧缺勿錯），並在審查紀錄寫明原因
+    assert snap["quotes_yahoo"] == {} and snap["backup_check"]["yahoo"]["prev"]["checked"] == 0
+    assert snap["backup_check"]["yahoo"]["prev"]["unverified"] == 1 and "不可用" in snap["backup_check"]["off_prev"]
 
 
 def test_mass_mismatch_discards_whole_yahoo_round(monkeypatch):
     uni = [{"code": f"{1000 + i}", "market": "TSE", "close": 24.0, "quote_date": "2026-12-07"} for i in range(40)]
-    yahoo = {u["code"]: dict(_yq(u["code"]), prev_close=(30.0 if i < 3 else 24.0)) for i, u in enumerate(uni)}
+    yahoo = {u["code"]: dict(_yq(u["code"]), prev_close=(30.0 if i < 3 else 24.0), prev_raw=(30.0 if i < 3 else 24.0)) for i, u in enumerate(uni)}
     _snap_env(monkeypatch, 11 * 60, {}, yahoo)
     monkeypatch.setattr("freshness.expected_date", lambda hm, now=None, **k: "2026-12-07")
     snap = realtime.snapshot(uni)
@@ -621,9 +627,11 @@ def test_mass_mismatch_discards_whole_yahoo_round(monkeypatch):
 
 
 def test_yahoo_row_in_closing_auction_rejected(monkeypatch):
+    assert not realtime._row_ok(dict(_yq("1101"), time="13:27:10"), "2026-12-08", 11 * 60)
+    # 抓取期間在收盤集合競價：成交價可能已是試撮價而時間未變，整輪 Yahoo 不收（Claude 審查 12/08 第 7 輪）
     _snap_env(monkeypatch, 13 * 60 + 27, {}, {"1101": dict(_yq("1101"), time="13:27:10"), "1102": _yq("1102")})
     snap = realtime.snapshot(UNI)
-    assert "1101" not in snap["quotes_yahoo"] and "1102" in snap["quotes_yahoo"]
+    assert snap["quotes_yahoo"] == {} and "集合競價" in snap["backup_check"]["yahoo_skipped"]
 
 
 def test_fugle_fills_leftovers_by_volume_and_skips_trial(monkeypatch):
@@ -634,7 +642,7 @@ def test_fugle_fills_leftovers_by_volume_and_skips_trial(monkeypatch):
     monkeypatch.setattr(realtime.time, "sleep", lambda s: None)
     asked = []
 
-    def _ff(code, st=None):
+    def _ff(code, st=None, reserve=None):
         asked.append(code)
         st["status"] = 200
         return {"code": code, "price": 25.0, "prev_close": 24.0 if code != "2317" else 99.0, "volume_lots": 12,
@@ -652,7 +660,7 @@ def test_fugle_stops_on_429(monkeypatch):
     monkeypatch.setattr(realtime.time, "sleep", lambda s: None)
     asked = []
 
-    def _ff(code, st=None):
+    def _ff(code, st=None, reserve=None):
         asked.append(code)
         st["status"] = 429
         return None
@@ -697,7 +705,7 @@ def test_fugle_after_close_needs_is_close(monkeypatch):
     monkeypatch.setenv("FUGLE_API_KEY", "dummy")
     monkeypatch.setattr(realtime.time, "sleep", lambda s: None)
     rows = {"1101": dict(is_close=False), "1102": dict(is_close=True)}
-    monkeypatch.setattr(realtime, "fetch_fugle", lambda c, st=None: (st.update(status=200) or None) if c not in rows else
+    monkeypatch.setattr(realtime, "fetch_fugle", lambda c, st=None, reserve=None: (st.update(status=200) or None) if c not in rows else
                         (st.update(status=200) or dict(code=c, price=25.0, prev_close=24.0, volume_lots=3, time="13:30:00",
                                                        date="2026-12-08", **rows[c])))
     snap = realtime.snapshot(UNI)
@@ -710,9 +718,9 @@ def test_fugle_shared_limiter_reserves_room(monkeypatch):
     _snap_env(monkeypatch, 11 * 60, {}, {})
     monkeypatch.setenv("FUGLE_API_KEY", "dummy")
     asked = []
-    monkeypatch.setattr(realtime, "fetch_fugle", lambda c, st=None: asked.append(c))
-    realtime.snapshot(UNI)
-    assert asked == []                                  # 額度只剩保留給單檔報價／風控的部分：快照不補
+    monkeypatch.setattr(realtime.requests, "get", lambda *a, **k: asked.append(a) or pytest.fail("額度不足不該送出"))
+    snap = realtime.snapshot(UNI)
+    assert asked == [] and snap["n_fugle"] == 0        # 額度只剩保留給單檔報價／風控的部分：快照不補（查額度與記帳同一把鎖）
 
 
 def test_universe_marks_fugle_rows_and_counts(monkeypatch):

@@ -77,6 +77,7 @@
 
 | 日期 | ID | 內容 | 核准 | 回滾 |
 |---|---|---|---|---|
+| 2026-12-08 | DATA-1208-LIVE-BACKUP | 盤中快照備援（鉅亨→Yahoo→富果，只給盤中畫面）＋審查關卡；另含兩項**更嚴格**的資料取得修正：①風控現價 fresh_prices 的富果備援改用真正成交欄位（lastTrade／closeTime），並須通過與快照相同的逐列檢查（今天有量、真正成交時段、不超出高低價與漲跌停、回應代號與市場相符），不符就不判斷（寧可漏報）；②收盤定案日 K（day_bars_mis）存檔前確認 MIS 已反映收盤撮合（多數列成交時間 ≥ 13:30），否則該輪不存、由 13:40 起的補抓重試。選股、門檻、權重、風控邏輯不變，scanner／signal_engine／risk_manager 未改，config_hash `f233cd85a876` 不變。 | 站主 12/08（「照原計畫給會員」；DECISION_LOG） | 環境變數 `CNYES_FALLBACK=0`、`YAHOO_FALLBACK=0` 關閉備援；或 revert 本 PR merge commit |
 | 2026-12-06 | OWNER-1206-F05-R5 | 凍結檔變更（Codex 第 5 輪修正）：非憑證類 TLS 錯誤記 unknown 不重送（舊 retryable 列清理時轉 unknown）；投遞層每次傳送前檢查執行權，失效時還原未送出的發送權；終局／結果不明／站主漏收／付費頻道拒收通知逐檔去重，送不出去記待通知由 08:55 備援重送；續做通知分開寫定案與送達結果；時窗後的複查先重讀完成標記。選股、門檻、權重不變，config_hash `f233cd85a876` 不變。 | 站主 12/06 核准 F-05／NEW-04／NEW-05 的審查修正 | revert 本 PR merge commit |
 | 2026-12-06 | OWNER-1206-F05-R16 | 程式變更（Codex 第 16 輪修正）：時段查詢失敗不沿用舊場次；legacy 開機補做重送待通知；legacy 告警文字更正。文件：CLAUDE.md 休市期間部署不用避開掃描時段。選股、門檻、權重不變，config_hash `f233cd85a876` 不變。 | 站主 12/06 核准 F-05 審查修正；12/06 指示休市不用避開 | revert 本 PR merge commit |
 | 2026-12-06 | OWNER-1206-F05-R15 | 程式變更（Codex 第 15 輪＋Claude 代理修正）：補送通知標示場次日期；跨中午時補送用本輪固定場次；legacy 模式補送不依賴定案完成標記；時窗內複查明確 120 秒寬限；告警文字更正。選股、門檻、權重不變，config_hash `f233cd85a876` 不變。 | 站主 12/06 核准 F-05／NEW-04／NEW-05 的審查修正 | revert 本 PR merge commit |

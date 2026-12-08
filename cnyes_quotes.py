@@ -88,20 +88,22 @@ def parse_row(x: Dict, today: str) -> Optional[Dict]:
     vol = _num(x.get("200013"))
     etf = str(x.get("200061") or "").upper() == "ETF" or code.startswith("00")
     eps = 1e-6
-    if lu and ld:
-        for v in (price, op, hi, lo):
-            if v is not None and not (ld - eps <= v <= lu + eps):
-                return None                           # 價格超出自己給的漲跌停區間：資料矛盾
+    for v in (price, op, hi, lo):
+        if v is None:
+            continue
+        if (lu and v > lu + eps) or (ld and v < ld - eps):
+            return None                               # 價格超出自己給的漲跌停（單邊已知也檢查；Codex 12/08 第 7 輪）
     if hi and lo and hi + eps < lo:
         return None
     if price and hi and lo and not (lo - eps <= price <= hi + eps):
         return None
+    prev_raw = prev                                   # 來源原始昨收：審查關卡拿它逐檔核對官方昨收（不因下面留空而跳過核對）
     if lu or ld:
         from yahoo_quotes import prev_matches_limits
         if not prev_matches_limits(prev, lu, ld, etf):
             prev = None                               # 昨收推不出漲跌停價（除權息、減資）：不算漲跌，照實留空
     q = {"code": code, "name": x.get("200009"), "market": None,
-         "price": price, "prev_close": prev, "open": op, "high": hi, "low": lo,
+         "price": price, "prev_close": prev, "prev_raw": prev_raw, "open": op, "high": hi, "low": lo,
          "volume_lots": int(vol) if vol is not None else None,
          "limit_up": lu, "limit_down": ld, "no_price_limit": not lu and not ld,
          "time": tm, "date": date, "source": SOURCE, "backup_src": "cnyes",
@@ -142,7 +144,9 @@ def _get(sess, syms: List[str]):
     if not isinstance(j, dict) or j.get("statusCode") not in (200, "200"):
         raise RuntimeError(f"statusCode {j.get('statusCode') if isinstance(j, dict) else '?'}")
     data = j.get("data")
-    return data if isinstance(data, list) else []
+    if not isinstance(data, list):
+        raise RuntimeError(f"data 格式異常：{type(data).__name__}")      # 不當成空批成功（Codex 12/08 第 7 輪）
+    return data
 
 
 def fetch(want, today: str, deadline: float) -> Dict[str, Dict]:
@@ -225,14 +229,21 @@ def fetch_indices(today: str, deadline: Optional[float] = None) -> Dict[str, Dic
             continue
         date, tm = _when(x.get("200007"))
         price, prev, hi, lo = _num(x.get("6")), _num(x.get("21")), _num(x.get("12")), _num(x.get("13"))
-        if date != today or not price or not prev:
-            continue
+        if date != today or not price or not prev or not tm or not ("09:00:00" <= tm <= "14:30:00"):
+            continue                                  # 開盤前（09:00 前）的值不是今天盤中算出的指數
+        if _hm_now() >= 13 * 60 + 30 and tm < "13:30:00":
+            continue                                  # 13:30 後還停在收盤前的值：來源尚未處理收盤，不收（Codex 12/08 第 7 輪）
         if hi and lo and not (lo - 1e-6 <= price <= hi + 1e-6):
             continue
         out[key] = {"name": nm, "price": price, "prev_close": prev,
                     "change": round(price - prev, 2), "change_pct": round((price / prev - 1) * 100, 2),
                     "high": hi, "low": lo, "time": tm, "date": date, "source": SOURCE}
     return out
+
+
+def _hm_now() -> int:
+    n = datetime.now(_TZ8)
+    return n.hour * 60 + n.minute
 
 
 def status() -> Dict:

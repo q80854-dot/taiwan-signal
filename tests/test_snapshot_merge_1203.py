@@ -29,7 +29,7 @@ def _run_snapshot(monkeypatch, uni, rows):
     today = datetime.fromtimestamp(_ts(T, "10:00"), rt.TZ)
     monkeypatch.setattr(rt, "now_tpe", lambda: today)
     monkeypatch.setattr(rt, "fetch_mis", lambda pairs, **k: {c: dict(r, date=r["date"] or T) for c, r in rows.items()})
-    monkeypatch.setattr(rt, "fetch_indices", lambda: {})
+    monkeypatch.setattr(rt, "fetch_indices", lambda *a, **k: {})
     return rt.snapshot(uni)
 
 

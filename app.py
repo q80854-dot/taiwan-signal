@@ -3078,7 +3078,9 @@ def api_public_pulse():
         lv = last.get(name) if isinstance(last.get(name), dict) else {}
         # 依各自的資料日期挑最新的值（Codex／Claude 審查 12/08）：快照這一輪的值是官方日線備援（stale、沒有日期）
         # 或沒有值，而最後一次成功的指數是今天的 → 用最後一次成功的值；都不是今天就照實標舊資料
-        if lv.get("price") and (not v.get("price") or (v.get("stale") and lv.get("date") == today)):
+        # 依（資料日期、是否即時、成交時間）比新舊，較新的才用（Codex 12/08 第 7 輪：同日 11:00 勝過 10:50、今天勝過昨天）
+        _rank = lambda x: (x.get("date") or x.get("data_date") or "", 0 if x.get("stale") else 1, str(x.get("time") or ""))
+        if lv.get("price") and (not v.get("price") or _rank(lv) > _rank(v)):
             v, src, snap_time = lv, "index_last", None          # 備援時不沿用快照時間
         cur = store.get_meta("index_intraday") or {}
         series = (cur.get("series") or {}).get(name, []) if cur.get("date") == today else []
@@ -3285,8 +3287,9 @@ def api_intraday_overview():
         idx = snap.get("indices") or {}
         from stock_universe import snap_is_final, yahoo_codes
         final = bool(at and snap_is_final(snap, _t.time()))
-        fresh = bool(at and age is not None and age <= 600 and any((v or {}).get("date") == today for v in idx.values()))
-        if final and any((v or {}).get("date") == today for v in idx.values()):
+        _live_ix = lambda v: (v or {}).get("date") == today and not (v or {}).get("stale")
+        fresh = bool(at and age is not None and age <= 600 and any(_live_ix(v) for v in idx.values()))
+        if final and any(_live_ix(v) for v in idx.values()):
             fresh = True
         return jsonify({"ok": bool(snap), "fresh": fresh, "final": final, "age_secs": age, "market_open": realtime.market_open(),
                         "indices": idx, "breadth": snap.get("breadth"), "n_ok": snap.get("n_ok"),
@@ -3573,6 +3576,9 @@ def api_quote_status():
                         "snapshot_priced": sum(1 for v in _qs.values() if v and v[0]),
                         "snapshot_at": snap.get("at"), "snapshot_n": snap.get("n_ok"),
                         "snapshot_secs": snap.get("secs"), "snapshot_yahoo": snap.get("n_yahoo"),
+                        "snapshot_cnyes": snap.get("n_cnyes"), "snapshot_fugle": snap.get("n_fugle"),
+                        "backup_check": snap.get("backup_check"),
+                        "cnyes": __import__("cnyes_quotes").status(),
                         "yahoo": __import__("yahoo_quotes").status()})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
