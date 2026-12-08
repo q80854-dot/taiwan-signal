@@ -417,6 +417,16 @@ def setup_scheduler():
         scheduler.add_listener(_on_job_missed, EVENT_JOB_MISSED)
     except Exception as e:
         logger.warning(f"排程錯誤告警 listener 註冊失敗：{e}")
+    # ★ 2026-12-09 記憶體改善規劃第 0 步（站主核准）：量測每個排程工作前後的記憶體，每 30 分鐘記一行概況。只記日誌、不改行為。
+    try:
+        import mem_watch
+        from apscheduler.events import EVENT_JOB_SUBMITTED, EVENT_JOB_EXECUTED
+        scheduler.add_listener(mem_watch.on_job_submitted, EVENT_JOB_SUBMITTED)
+        scheduler.add_listener(mem_watch.on_job_done, EVENT_JOB_EXECUTED | EVENT_JOB_ERROR)
+        scheduler.add_job(mem_watch.log_summary, "interval", minutes=30, id="mem_summary", replace_existing=True,
+                          max_instances=1, coalesce=True)
+    except Exception as e:
+        logger.warning(f"記憶體量測 listener 註冊失敗：{e}")
     scheduler.start()
     logger.info("✅ 排程器已啟動")
 
@@ -977,6 +987,11 @@ def api_state():
 
 # ── 管理後台（策略學習）：需密碼登入，見 admin_auth.py ──
 import admin_auth
+# ★ 2026-12-09 記憶體改善規劃第 0 步：記錄單一請求期間記憶體增加 ≥20 MB 的路徑（只記路徑，不記查詢字串與使用者）。
+# 放在最前面註冊＝最先執行；結束用 teardown（例外時也會跑），讀 /proc 一次約數十微秒。
+import mem_watch as _mem_watch
+app.before_request(_mem_watch.before_request)
+app.teardown_request(lambda _exc: _mem_watch.after_request(request.path))
 app.before_request(admin_auth.guard)
 import members
 app.register_blueprint(members.bp)
