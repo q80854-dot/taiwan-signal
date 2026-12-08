@@ -382,11 +382,12 @@ def compute_breadth(quotes: Dict[str, Dict], today: Optional[str] = None, skip: 
     return b
 
 
-def fetch_indices() -> Dict[str, Dict]:
+def fetch_indices(fallback: bool = True) -> Dict[str, Dict]:
     """加權指數與櫃買指數（MIS：t00 / o00）。
     MIS（mis.twse.com.tw）從雲端主機偶發連線逾時，造成首頁指數與走勢圖「一下有一下沒有」。
     這裡放寬逾時並重試一次；MIS 仍取不到的指數，改用官方日線值備援（加權＝富果/證交所、
-    櫃買＝TPEx OpenAPI），確保首頁不整塊空白（備援值為官方收盤、非盤中即時，標 stale）。"""
+    櫃買＝TPEx OpenAPI），確保首頁不整塊空白（備援值為官方收盤、非盤中即時，標 stale）。
+    fallback=False：只要 MIS 即時值（每分鐘的分時取點用；取不到就不記，不用日線值充數）。"""
     out = {}
     for key, ex, nm in (("TAIEX", "tse_t00.tw", "加權指數"), ("OTC", "otc_o00.tw", "櫃買指數")):
         q = None
@@ -408,11 +409,11 @@ def fetch_indices() -> Dict[str, Dict]:
                 time.sleep(0.5)
         if q and q.get("price"):
             out[key] = {"name": nm, "price": q["price"], "prev_close": q["prev_close"], "change": q["change"],
-                        "change_pct": q["change_pct"], "high": q["high"], "low": q["low"],
+                        "change_pct": q["change_pct"], "open": q.get("open"), "high": q["high"], "low": q["low"],
                         "time": q["time"], "date": q["date"]}
     # 備援：MIS 取不到的指數改用官方日線值（避免首頁指數／走勢圖整塊空白）。
     missing = [k for k in ("TAIEX", "OTC") if k not in out]
-    if missing:
+    if missing and fallback:
         try:
             import data_fetcher as _df
             if "OTC" in missing:

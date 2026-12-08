@@ -1456,31 +1456,69 @@ def job_intraday_check():
         scanner.check_intraday_price_alerts()
     except Exception as e: logger.error(f"job_intraday_check: {e}", exc_info=True)
 
+_INDEX_SERIES_LOCK = threading.Lock()   # 5 分鐘快照與每分鐘取點都會改 index_intraday，讀改寫要串行，避免互相蓋掉
+
+
 def _append_index_series(store, snap):
-    """把當日指數走勢逐筆累積進 meta index_intraday（每輪快照一點，約 5 分鐘一點），供網頁畫當日走勢圖。隔日自動重置。"""
+    """把當日指數走勢逐筆累積進 meta index_intraday，供網頁畫當日走勢圖。隔日自動重置。
+    來源：5 分鐘全市場快照＋每分鐘指數取點（job_index_tick），兩者都是證交所 MIS 即時值。
+    2026-12-08 站主「今日分時要即時」：另存各指數今天最新一筆的開盤／最高／最低／現價（last），
+    分時卡在官方日線公布前改顯示這組今日即時值，不再拿前一交易日日線充當今天。"""
     import realtime
-    today = realtime.now_tpe().strftime("%Y-%m-%d")
-    cur = store.get_meta("index_intraday") or {}
-    if cur.get("date") != today:
-        cur = {"date": today, "series": {}, "prev": {}}
-    for k, v in (snap.get("indices") or {}).items():
-        if not v or v.get("date") != today or not v.get("price"):
-            continue
-        pts = cur["series"].setdefault(k, [])
-        t = str(v.get("time") or "")[:5]
-        if pts and pts[-1][0] == t:
-            pts[-1][1] = v["price"]
-        else:
-            pts.append([t, v["price"]])
-        _pc = v.get("prev_close")
-        # 2026-12-03 外行人首測 #18：曾出現加權指數「昨收 310.92」（櫃買指數的量級）。台股單日漲跌上限 10%，
-        # 昨收與現價差超過 11% 視為錯置，不記（前端改用官方日線昨收）。
-        if isinstance(_pc, (int, float)) and _pc > 0 and abs(v["price"] / _pc - 1) <= 0.11:
-            cur["prev"][k] = _pc
-        else:
-            cur["prev"].pop(k, None)
-    if cur["series"]:
-        store.set_meta("index_intraday", cur)
+    with _INDEX_SERIES_LOCK:
+        today = realtime.now_tpe().strftime("%Y-%m-%d")
+        cur = store.get_meta("index_intraday") or {}
+        if cur.get("date") != today:
+            cur = {"date": today, "series": {}, "prev": {}, "last": {}}
+        cur.setdefault("last", {})
+        changed = False
+        for k, v in (snap.get("indices") or {}).items():
+            if not v or v.get("date") != today or not v.get("price") or v.get("stale"):
+                continue
+            t = str(v.get("time") or "")[:5]
+            if len(t) != 5:
+                continue
+            pts = cur["series"].setdefault(k, [])
+            # 依時間插入（兩個來源先後完成，時間可能比最後一點早）；同一分鐘以較新的取點覆蓋
+            i = len(pts)
+            while i > 0 and pts[i - 1][0] > t:
+                i -= 1
+            if i > 0 and pts[i - 1][0] == t:
+                pts[i - 1][1] = v["price"]
+            else:
+                pts.insert(i, [t, v["price"]])
+            changed = True
+            _pc = v.get("prev_close")
+            # 2026-12-03 外行人首測 #18：曾出現加權指數「昨收 310.92」（櫃買指數的量級）。台股單日漲跌上限 10%，
+            # 昨收與現價差超過 11% 視為錯置，不記（前端改用官方日線昨收）。
+            if isinstance(_pc, (int, float)) and _pc > 0 and abs(v["price"] / _pc - 1) <= 0.11:
+                cur["prev"][k] = _pc
+            else:
+                cur["prev"].pop(k, None)
+            old = cur["last"].get(k) or {}
+            if str(old.get("time") or "") <= str(v.get("time") or ""):   # 只用較新的一筆，舊取點不倒退
+                cur["last"][k] = {f: v.get(f) for f in ("price", "open", "high", "low", "prev_close", "time", "date")}
+        if changed:
+            store.set_meta("index_intraday", cur)
+
+
+def job_index_tick():
+    """盤中每分鐘取一次加權／櫃買指數（MIS 2 個請求，走全域節流與斷路），補進今日分時與今日開高低。
+    逢 5 分鐘整點由全市場快照順帶記錄，這裡跳過；MIS 取不到就不記（不用日線值充數）。"""
+    import realtime
+    n = realtime.now_tpe()
+    if not realtime.market_open(n) or n.minute % 5 == 0:
+        return
+    from data_fetcher import get_market_session
+    if get_market_session().get("session") == "holiday":
+        return
+    try:
+        from state_store import store
+        idx = realtime.fetch_indices(fallback=False)
+        if idx:
+            _append_index_series(store, {"indices": idx})
+    except Exception as e:
+        logger.warning(f"job_index_tick: {e}")
 
 
 def _take_snapshot(save_live=True, save_bars=False):

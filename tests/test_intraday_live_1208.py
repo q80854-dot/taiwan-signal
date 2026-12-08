@@ -1,0 +1,280 @@
+"""2026-12-08 站主「加權指數 · 今日分時要即時修正」：
+- 每分鐘補一次 MIS 指數取點（job_index_tick），逢 5 分鐘整點由全市場快照記錄；
+- index_intraday 另存今天最新一筆開盤／最高／最低／現價（last），分時卡在官方日線公布前顯示這組值；
+- MIS 取不到時每分鐘取點不用日線值充數；
+- 前端走勢圖橫軸依時間（09:00–13:30），開高低收依「今日日線 > 今日即時 > 最近日線（標非今日）」選用。"""
+import json
+import os
+import re
+import subprocess
+import time
+import uuid
+from datetime import datetime
+
+import pytest
+
+import app as app_module
+import members
+import realtime
+import scheduled_jobs
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+class _S:
+    def __init__(self):
+        self.meta = {}
+
+    def get_meta(self, k, d=None):
+        return self.meta.get(k, d)
+
+    def set_meta(self, k, v):
+        self.meta[k] = json.loads(json.dumps(v))
+
+
+def _today():
+    return realtime.now_tpe().strftime("%Y-%m-%d")
+
+
+def _ix(price, t, **kw):
+    d = {"price": price, "prev_close": 27000.0, "open": 27050.0, "high": 27300.0, "low": 26950.0,
+         "time": t, "date": _today()}
+    d.update(kw)
+    return d
+
+
+def test_append_keeps_last_ohlc_and_orders_points():
+    s = _S()
+    scheduled_jobs._append_index_series(s, {"indices": {"TAIEX": _ix(27100.0, "09:05:00")}})
+    scheduled_jobs._append_index_series(s, {"indices": {"TAIEX": _ix(27200.0, "09:07:00", high=27350.0)}})
+    # 較早完成的取點（時間比最後一點早）要插在正確位置，不能排到最後；也不能讓 last 倒退
+    scheduled_jobs._append_index_series(s, {"indices": {"TAIEX": _ix(27150.0, "09:06:00")}})
+    # 同一分鐘以較新取點覆蓋
+    scheduled_jobs._append_index_series(s, {"indices": {"TAIEX": _ix(27210.0, "09:07:30", high=27360.0)}})
+    cur = s.meta["index_intraday"]
+    assert cur["series"]["TAIEX"] == [["09:05", 27100.0], ["09:06", 27150.0], ["09:07", 27210.0]]
+    last = cur["last"]["TAIEX"]
+    assert last["price"] == 27210.0 and last["high"] == 27360.0 and last["open"] == 27050.0
+    assert last["low"] == 26950.0 and last["time"] == "09:07:30" and last["date"] == _today()
+
+
+def test_append_skips_stale_fallback_and_other_days():
+    s = _S()
+    snap = {"indices": {
+        "TAIEX": {"price": 27000.0, "prev_close": 26900.0, "high": None, "low": None, "time": None,
+                  "date": None, "stale": True, "source": "official"},
+        "OTC": dict(_ix(300.0, "10:00:00"), date="2026-01-02", prev_close=299.0),
+    }}
+    scheduled_jobs._append_index_series(s, snap)
+    assert "index_intraday" not in s.meta          # 沒有今天的即時值：不寫、不造點
+    snap2 = {"indices": {"TAIEX": dict(_ix(27000.0, "10:00:00"), stale=True)}}
+    scheduled_jobs._append_index_series(s, snap2)
+    assert "index_intraday" not in s.meta
+
+
+def test_fetch_indices_no_fallback_when_mis_fails(monkeypatch):
+    class R:
+        status_code = 503
+
+        def json(self):
+            return {}
+
+    class Sess:
+        def get(self, *a, **k):
+            return R()
+
+    import data_fetcher
+    called = []
+    monkeypatch.setattr(realtime, "_get_session", lambda: Sess())
+    monkeypatch.setattr(realtime, "_mis_throttle", lambda: None)
+    monkeypatch.setattr(realtime, "_mis_breaker_open", lambda: False)
+    monkeypatch.setattr(realtime.time, "sleep", lambda s: None)
+    monkeypatch.setattr(data_fetcher, "_fetch_twii", lambda: called.append("twii") or {"price": 1.0})
+    monkeypatch.setattr(data_fetcher, "_fetch_tpex", lambda: called.append("tpex") or {"price": 1.0})
+    assert realtime.fetch_indices(fallback=False) == {}
+    assert called == []
+
+
+def test_fetch_indices_includes_open(monkeypatch):
+    row = {"z": "27100.5", "y": "27000", "o": "27050.25", "h": "27300", "l": "26950", "t": "09:30:00",
+           "d": realtime.now_tpe().strftime("%Y%m%d"), "c": "t00", "n": "發行量加權股價指數", "ex": "tse"}
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return {"msgArray": [row]}
+
+    class Sess:
+        def get(self, *a, **k):
+            return R()
+
+    monkeypatch.setattr(realtime, "_get_session", lambda: Sess())
+    monkeypatch.setattr(realtime, "_mis_throttle", lambda: None)
+    monkeypatch.setattr(realtime, "_mis_breaker_open", lambda: False)
+    out = realtime.fetch_indices(fallback=False)
+    q = realtime.parse_mis_row(row)
+    assert q and out["TAIEX"]["open"] == q["open"] and out["TAIEX"]["high"] == q["high"]
+
+
+def _at(monkeypatch, hh, mm):
+    t = realtime.TZ.localize(datetime(2026, 12, 8, hh, mm)) if hasattr(realtime.TZ, "localize") \
+        else datetime(2026, 12, 8, hh, mm, tzinfo=realtime.TZ)
+    monkeypatch.setattr(realtime, "now_tpe", lambda: t)
+    return t
+
+
+def test_index_tick_skips_snapshot_minutes_and_closed_market(monkeypatch):
+    import data_fetcher
+    calls = []
+    monkeypatch.setattr(realtime, "fetch_indices", lambda fallback=True: calls.append(fallback) or {})
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda: {"session": "open"})
+    monkeypatch.setattr(realtime, "market_open", lambda dt=None: True)
+    _at(monkeypatch, 10, 5)
+    scheduled_jobs.job_index_tick()
+    assert calls == []                         # 5 分鐘整點由全市場快照記錄
+    _at(monkeypatch, 10, 6)
+    scheduled_jobs.job_index_tick()
+    assert calls == [False]                    # 只要 MIS 即時值，不走日線備援
+    monkeypatch.setattr(realtime, "market_open", lambda dt=None: False)
+    _at(monkeypatch, 13, 41)
+    scheduled_jobs.job_index_tick()
+    assert calls == [False]
+    monkeypatch.setattr(realtime, "market_open", lambda dt=None: True)
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda: {"session": "holiday"})
+    _at(monkeypatch, 10, 7)
+    scheduled_jobs.job_index_tick()
+    assert calls == [False]
+
+
+def test_index_tick_writes_series(monkeypatch):
+    import data_fetcher
+    from state_store import store
+    s = _S()
+    monkeypatch.setattr(store, "get_meta", s.get_meta)
+    monkeypatch.setattr(store, "set_meta", s.set_meta)
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda: {"session": "open"})
+    monkeypatch.setattr(realtime, "market_open", lambda dt=None: True)
+    _at(monkeypatch, 10, 6)
+    monkeypatch.setattr(realtime, "fetch_indices", lambda fallback=True: {"TAIEX": dict(_ix(27100.0, "10:06:00"), date="2026-12-08")})
+    scheduled_jobs.job_index_tick()
+    cur = s.meta["index_intraday"]
+    assert cur["date"] == "2026-12-08" and cur["series"]["TAIEX"] == [["10:06", 27100.0]]
+    assert cur["last"]["TAIEX"]["open"] == 27050.0
+
+
+def test_index_tick_registered_every_minute_in_session():
+    from tests._appsrc import app_source
+    src = app_source()
+    line = [ln for ln in src.splitlines() if 'id="index_tick"' in ln]
+    assert len(line) == 1
+    assert 'hour="9-13", minute="*", day_of_week="mon-fri"' in line[0] and "max_instances=1" in line[0]
+
+
+@pytest.fixture()
+def cl(monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "cid.apps.googleusercontent.com")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "secret-for-test")
+    members._ready["ok"] = False
+    app_module.app.config["TESTING"] = True
+    app_module._RATE.clear()
+    c = app_module.app.test_client()
+    sub = "u-" + uuid.uuid4().hex[:8]
+    members.upsert_member(sub, "someone@example.com", "u")
+    c.set_cookie(members.COOKIE, members.sign({"sub": sub, "exp": int(time.time()) + 3600}))
+    return c
+
+
+def test_series_endpoint_returns_last(cl, monkeypatch):
+    from state_store import store
+    cur = {"date": _today(), "series": {"TAIEX": [["09:05", 27100.0]]}, "prev": {"TAIEX": 27000.0},
+           "last": {"TAIEX": _ix(27100.0, "09:05:00")}}
+    monkeypatch.setattr(store, "read_meta", lambda k: ("ok", cur))
+    j = cl.get("/api/intraday/series").get_json()
+    assert j["last"]["TAIEX"]["open"] == 27050.0 and "market_open" in j
+    monkeypatch.setattr(store, "read_meta", lambda k: ("ok", dict(cur, date="2026-01-02")))
+    j = cl.get("/api/intraday/series?symbol=TAIEX").get_json()   # 換網址避開回應快取
+    assert j["last"] == {} and j["series"] == {}       # 舊日資料不當今天
+
+
+# ── 前端：用 node 實際執行 m6IntraBody，確認開高低收的來源選擇與時間軸 ──
+def _js_fn():
+    with open(os.path.join(ROOT, "templates", "dashboard", "34-radar-market.js"), encoding="utf-8") as f:
+        s = f.read()
+    a = s.index("function m6IntraBody(){")
+    b = s.index("function m6IntraTick(){")
+    return s[a:b]
+
+
+_STUBS = r"""
+const v5Num=v=>{if(v==null||v==='')return null;const n=Number(v);return isFinite(n)?n:null;};
+const v5F=(v,dg=2)=>{const n=v5Num(v);return n==null?'—':n.toFixed(dg);};
+const v5S=(v,dg=0)=>{const n=v5Num(v);return n==null?'—':(n>0?'+':n<0?'−':'')+Math.abs(n).toFixed(dg);};
+const v5FP=(v,dg=2)=>{const t=v5F(v,dg);return t==='—'?t:t+'%';};
+const v5C=v=>v>0?'up':v<0?'down':'';
+const v5E=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const x6Md=d=>{const m=/\d{4}-(\d{2})-(\d{2})/.exec(String(d));return m?(+m[1])+'/'+(+m[2]):'';};
+const x7Today=()=>TODAY;const _mktOpenNow=()=>OPEN;
+"""
+
+
+def _run(today, hist, ser, open_=True):
+    code = (f"const TODAY={json.dumps(today)},OPEN={json.dumps(open_)};" + _STUBS + "const _x6={m:" +
+            json.dumps({"hist": hist, "ser": ser}) + "};" + _js_fn() + "process.stdout.write(m6IntraBody());")
+    r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
+HIST = {"series": [{"d": "2026-12-04", "o": 1, "h": 2, "l": 1, "c": 26800.0},
+                   {"d": "2026-12-07", "o": 26900.0, "h": 27100.0, "l": 26850.0, "c": 27000.0}]}
+
+
+def _stats(html):
+    return re.findall(r'<div class="o-stat">([^<]+)<b[^>]*>([^<]*)</b>', html)
+
+
+def test_frontend_uses_today_live_ohlc_before_official_daily():
+    ser = {"date": "2026-12-08", "series": {"TAIEX": [["09:01", 27060.0], ["10:30", 27200.0], ["11:00", 27250.0]]},
+           "prev": {"TAIEX": 27000.0},
+           "last": {"TAIEX": {"price": 27250.0, "open": 27050.0, "high": 27300.0, "low": 26950.0,
+                              "prev_close": 27000.0, "time": "11:00:12", "date": "2026-12-08"}}}
+    out = _run("2026-12-08", HIST, ser)
+    st = dict(_stats(out))
+    assert st["開盤"] == "27050.00" and st["最高"] == "27300.00" and st["最低"] == "26950.00"
+    assert st["現價"] == "27250.00" and st["漲跌點"] == "+250.00" and st["振幅"] == "1.30%"
+    assert "今日證交所即時行情（11:00 取點，盤中約每分鐘更新）" in out and "12/7 證交所日線" not in out
+    # 橫軸依時間：09:01 在最左附近，11:00 在 120/270 處（不是拉滿整張圖）
+    d = re.search(r'<path d="(M[^"]+)" fill="none"', out).group(1)
+    xs = [float(m) for m in re.findall(r"[ML]([\d.]+),", d)]
+    assert xs[0] == pytest.approx(1 * 760 / 270, abs=0.1) and xs[-1] == pytest.approx(120 * 760 / 270, abs=0.1)
+
+
+def test_frontend_after_close_labels_close_and_prefers_official_daily():
+    ser = {"date": "2026-12-08", "series": {"TAIEX": [["09:01", 27060.0], ["13:30", 27280.0]]},
+           "prev": {"TAIEX": 27000.0},
+           "last": {"TAIEX": {"price": 27280.0, "open": 27050.0, "high": 27300.0, "low": 26950.0,
+                              "prev_close": 27000.0, "time": "13:30:00", "date": "2026-12-08"}}}
+    out = _run("2026-12-08", HIST, ser, open_=False)
+    st = dict(_stats(out))
+    assert st["收盤"] == "27280.00" and "官方日線公布後改以日線為準" in out
+    hist2 = {"series": HIST["series"] + [{"d": "2026-12-08", "o": 27050.0, "h": 27310.0, "l": 26950.0, "c": 27285.0}]}
+    out2 = _run("2026-12-08", hist2, ser, open_=False)
+    st2 = dict(_stats(out2))
+    assert st2["收盤"] == "27285.00" and st2["最高"] == "27310.00" and "12/8 證交所日線" in out2 and "非今日" not in out2
+
+
+def test_frontend_without_live_shows_old_daily_marked_not_today():
+    ser = {"date": "2026-12-08", "series": {}, "prev": {}, "last": {}}
+    out = _run("2026-12-08", HIST, ser)
+    st = dict(_stats(out))
+    assert st["收盤"] == "27000.00" and "12/7 證交所日線（非今日）" in out and "今日分時尚未累積" in out
+    # last 不是今天的：不能當今天
+    ser2 = dict(ser, last={"TAIEX": {"price": 1.0, "open": 1.0, "high": 1.0, "low": 1.0, "time": "11:00:00", "date": "2026-12-07"}})
+    out2 = _run("2026-12-08", HIST, ser2)
+    assert "今日證交所即時行情" not in out2
+    # 缺值顯示「—」，不補
+    ser3 = dict(ser, last={"TAIEX": {"price": 27100.0, "open": None, "high": None, "low": None, "time": "09:00:05", "date": "2026-12-08"}},
+                prev={"TAIEX": 27000.0})
+    st3 = dict(_stats(_run("2026-12-08", HIST, ser3)))
+    assert st3["開盤"] == "—" and st3["最高"] == "—" and st3["振幅"] == "—" and st3["現價"] == "27100.00"
