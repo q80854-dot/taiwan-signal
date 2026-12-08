@@ -882,6 +882,10 @@ def _fetch_yf_single(sym: str, valid_range: tuple = None) -> Optional[Dict]:
 _ANALYST_CACHE = {}
 _ANALYST_DIAG = set()        # 每個代號只印一次 Yahoo 分析師欄位診斷，供核對覆蓋情況
 _ANALYST_TTL = 6 * 3600
+# 12/08 稽核：正式站 Yahoo get_info 整天回 YFRateLimitError（每 20 分鐘一筆警告，一筆都沒成功）。
+# 限流是對整個 IP，不分代號 → 改成全域退避：連續限流時等待 10→20→40…分鐘，最長 6 小時；成功一次就歸零。
+_ANALYST_RL = {"until": 0.0, "n": 0}
+_ANALYST_RL_BASE, _ANALYST_RL_MAX = 600, 6 * 3600
 _RATING_ZH = {
     "strong_buy": "強力買進", "buy": "買進", "outperform": "優於大盤",
     "hold": "持有", "neutral": "中立", "underperform": "劣於大盤",
@@ -897,6 +901,8 @@ def fetch_analyst_consensus(sym: str) -> Optional[Dict]:
     ent = _ANALYST_CACHE.get(sym)
     if ent and time.time() - ent[0] < _ANALYST_TTL:
         return ent[1]
+    if time.time() < _ANALYST_RL["until"]:
+        return None                           # Yahoo 限流退避中：不再送請求，顯示「暫無」（過期的共識沒有資料日期，不拿來充當今天的）
 
     def _f(v):
         try:
@@ -933,9 +939,20 @@ def fetch_analyst_consensus(sym: str) -> Optional[Dict]:
                         f"recMean={info.get('recommendationMean')} cur={info.get('currentPrice')} "
                         f"has_info={bool(info)}")
     except Exception as e:
-        logger.warning(f"analyst_consensus {sym}: {type(e).__name__}: {str(e)[:120]}")
+        rl = "RateLimit" in type(e).__name__ or "Too Many Requests" in str(e)
+        if rl and time.time() < _ANALYST_RL["until"]:
+            pass                              # 同時失敗的其他請求：已在退避中，不重複加倍（第二輪審查 LOW-4）
+        elif rl:
+            _ANALYST_RL["n"] += 1
+            wait = min(_ANALYST_RL_MAX, _ANALYST_RL_BASE * 2 ** (_ANALYST_RL["n"] - 1))
+            _ANALYST_RL["until"] = time.time() + wait
+            (logger.warning if _ANALYST_RL["n"] <= 2 else logger.info)(
+                f"analyst_consensus {sym}: Yahoo 限流（連續第 {_ANALYST_RL['n']} 次），{wait // 60} 分鐘內不再查詢")
+        else:
+            logger.warning(f"analyst_consensus {sym}: {type(e).__name__}: {str(e)[:120]}")
         _ANALYST_CACHE[sym] = (time.time() - _ANALYST_TTL + 600, None)   # 2026-12-03：抓取失敗 10 分鐘後再試（原本 6 小時都顯示無資料）
         return None
+    _ANALYST_RL["n"] = 0
     _ANALYST_CACHE[sym] = (time.time(), data)
     return data
 

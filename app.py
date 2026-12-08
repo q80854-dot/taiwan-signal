@@ -305,6 +305,9 @@ def setup_scheduler():
     scheduler.add_job(job_finmind_warm, CronTrigger(hour="8,14,15,16,17,18,20,22", minute=50, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="finmind_warm", replace_existing=True, max_instances=1, coalesce=True)
     # 2026-11-13：研究用官方資料每日快照（盤後 18:40，避開 16:10～17:30 掃描時段）
     scheduler.add_job(job_research_snapshot, CronTrigger(hour=18, minute=40, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="research_snapshot", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3 * 3600)
+    # 2026-12-08 站主核准 PR #233 的上線前置：開機 150 秒後跑一次股數契約唯讀對帳，結果寫進日誌（只 SELECT）
+    import qty_audit
+    scheduler.add_job(qty_audit.run_boot_audit, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=150), id="qty_audit_boot", replace_existing=True)
     scheduler.add_job(job_research_snapshot_boot, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=300), id="research_snapshot_boot", replace_existing=True)
     scheduler.add_job(job_finmind_warm, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=90), id="finmind_warm_boot", replace_existing=True)
     scheduler.add_job(job_market_extras, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=45), id="market_extras_boot", replace_existing=True)
@@ -2384,6 +2387,10 @@ def api_market_index_contrib():
     try:
         import index_contrib
         d = index_contrib.get()
+        # 12/08 稽核：「計算中」改回 202。原本回 503，protect 會把 5xx 內容整段換成固定訊息，
+        # computing 旗標被吃掉，前端只顯示「伺服器暫時無法處理」、也不會提示稍後自動重試；日誌每次冷啟動都記一筆 5xx。
+        if not d.get("ok") and d.get("computing"):
+            return jsonify(d), 202
         return jsonify(d), (200 if d.get("ok") else 503)
     except Exception as e:
         logger.warning(f"api_market_index_contrib: {e}")
@@ -3381,6 +3388,59 @@ def api_intraday_series():
                         "market_open": realtime.market_open(), **cal})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/intraday/kline")
+def api_intraday_kline():
+    """加權指數當日 1 分 K（2026-12-08 站主：今日分時做成完整看盤的當日 K 線圖，官方與備援可即時切換）。
+    source=auto|official|cnyes|yahoo；見 intraday_kline.py。開盤前（09:00 前）與休市日給「最近一個交易日」並標日期。
+    另附今天（或該交易日）的全站市場公告（kind='market'，會員與站主都看得到的公開通知；不含任何自選股或系統內容）。"""
+    try:
+        import intraday_kline as ik, realtime
+        import data_fetcher as _dfm
+        from state_store import store
+        src = (request.args.get("source") or "auto").strip().lower()
+        if src not in ("auto",) + ik.SOURCES:
+            src = "auto"
+        now = realtime.now_tpe()
+        trading = _dfm.get_market_session().get("session") not in ("weekend", "holiday")
+        prev_td = _dfm.prev_trading_day(now)
+        if trading and now.hour * 60 + now.minute >= 9 * 60:
+            ymd, prev = now.strftime("%Y%m%d"), prev_td
+        else:
+            if not prev_td:
+                return jsonify({"ok": False, "error": "交易日曆暫時讀不到，請稍後再試"}), 503
+            ymd = prev_td.replace("-", "")
+            prev = _dfm.prev_trading_day(datetime.strptime(prev_td, "%Y-%m-%d").replace(tzinfo=realtime.TZ))
+        want = f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}"
+        mis = None
+        try:
+            _l = (store.get_meta("index_last") or {}).get("TAIEX")
+            if isinstance(_l, dict) and _l.get("date") == want and not _l.get("source"):
+                mis = _l                                   # 只拿證交所 MIS 自己的值當比對基準（備援值不拿來驗備援）
+        except Exception as _e:
+            logger.warning(f"api_intraday_kline index_last: {_e}")
+        d = ik.build(ymd, src, mis=mis, prev_ymd=(prev or "").replace("-", "") or None, now=now)
+        d["is_today"] = ymd == now.strftime("%Y%m%d")
+        d["trading_day"] = trading
+        d["market_open"] = realtime.market_open()
+        notices = []
+        try:
+            for e in store.get_events(limit=30, public_only=True):
+                try:
+                    t = datetime.fromisoformat(str(e.get("ts"))).astimezone(realtime.TZ)
+                except (TypeError, ValueError):
+                    continue
+                if e.get("kind") == "market" and t.strftime("%Y-%m-%d") == want:
+                    notices.append({"time": t.strftime("%H:%M"), "title": str(e.get("title") or "")[:120],
+                                    "body": str(e.get("body") or "")[:240]})
+        except Exception as _e:
+            logger.warning(f"api_intraday_kline notices: {_e}")
+        d["notices"] = notices[:6]
+        return jsonify(d)
+    except Exception as e:
+        logger.warning(f"api_intraday_kline: {e}")
+        return jsonify({"ok": False, "error": "當日 K 線暫時讀不到，請稍後再試"}), 500
 
 
 @app.route("/api/freshness")

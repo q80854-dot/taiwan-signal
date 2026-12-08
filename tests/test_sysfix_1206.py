@@ -170,6 +170,7 @@ def test_research_snapshot_not_done_on_error(monkeypatch):
     from state_store import store
     written = {}
     monkeypatch.setattr(store, "set_meta", lambda k, v: written.__setitem__(k, v) or True)
+    monkeypatch.setattr(research_archive, "_RETRY_WAIT", 0)     # 12/08：失敗會重試一次，測試不等
 
     def fetch(url):
         raise RuntimeError("timeout")

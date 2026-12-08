@@ -136,7 +136,7 @@ def _ttl(p: str, rule: str = None):
 MEMBER_GET_RULES = frozenset({
     "/api/calendar", "/api/econ-calendar", "/api/events", "/api/finmind/market", "/api/finmind/stock/<code>",
     "/api/freshness", "/api/fundamentals/<code>", "/api/fundamentals_radar", "/api/index/history",
-    "/api/instruments/<ticker>", "/api/intraday/overview", "/api/intraday/series", "/api/market",
+    "/api/instruments/<ticker>", "/api/intraday/kline", "/api/intraday/overview", "/api/intraday/series", "/api/market",
     "/api/market/breadth", "/api/market/index-contrib", "/api/market/inst-flow", "/api/market/inst-flow-sectors",
     "/api/market/inst-rank", "/api/market/inst-streak", "/api/market/rankings", "/api/market/sectors",
     "/api/market/turnover", "/api/market_extras", "/api/material_news", "/api/me", "/api/my/alerts",
