@@ -840,3 +840,33 @@ def test_merge_keep_last_large_no_regress_1208():
     assert taifex.merge_keep_last(new, old)["large"]["top10_net"] == 10
     new2 = {"futures": {"items": {"x": 1}, "date": "2026-12-05"}, "large": {"date": "2026-12-08", "top10_net": 3}}
     assert taifex.merge_keep_last(new2, old)["large"]["top10_net"] == 3
+
+
+# Codex 12/08 第 2 輪：NaN／無限大、無效日期列、資料庫端大額日期不倒退
+def test_taifex_nan_and_bad_date_rows_1208():
+    assert taifex._num("NaN") is None and taifex._num("inf") is None and taifex._num("1,234") == 1234
+    base = {"Contract": "TX", "SettlementMonth": "999912", "TypeOfTraders": "0", "Date": "20261205",
+            "Top5Buy": "1", "Top5Sell": "0", "Top10Buy": "2", "Top10Sell": "0", "OIOfMarket": "100"}
+    assert taifex.parse_large([dict(base, Top10Buy="NaN")]) is None
+    fut = taifex.parse_futures([
+        {"ContractCode": "臺股期貨", "Item": "外資及陸資", "Date": "20260230", "OpenInterest(Net)": "999"},
+        {"ContractCode": "臺股期貨", "Item": "投信", "Date": "20261205", "OpenInterest(Net)": "10"},
+        {"ContractCode": "臺股期貨", "Item": "自營商", "Date": "20261204", "OpenInterest(Net)": "77"}])
+    assert fut["date"] == "2026-12-05" and set(fut["items"]) == {"投信"}
+    opt = taifex.parse_options([
+        {"ContractCode": "臺指選擇權", "Item": "外資及陸資", "CallPut": "CALL", "Date": "20260230", "OpenInterest(Net)": "5"},
+        {"ContractCode": "臺指選擇權", "Item": "外資及陸資", "CallPut": "PUT", "Date": "20261205", "OpenInterest(Net)": "6"}])
+    assert opt == {"外資及陸資": {"put_net_oi": 6.0}}
+
+
+def test_update_hist_large_no_regress_in_db_1208():
+    class St:
+        def __init__(self): self.d = {"taifex_last": {"futures": {"date": "2026-12-05", "items": {"x": {}}},
+                                                       "large": {"date": "2026-12-05", "top10_net": 10}}}
+        def get_meta(self, k): return self.d.get(k)
+        def set_meta(self, k, v): self.d[k] = v
+    st = St()
+    data = {"futures": {"date": "2026-12-05", "items": {"外資及陸資": {"equiv_net_oi": 1}}},
+            "large": {"date": "2026-12-04", "top10_net": 3}, "pcr": []}
+    assert taifex.update_hist(st, data) == "2026-12-05"
+    assert st.d["taifex_last"]["large"]["top10_net"] == 10

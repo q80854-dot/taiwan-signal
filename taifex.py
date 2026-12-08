@@ -11,6 +11,7 @@ import logging
 import threading
 import time
 from datetime import datetime
+import math
 from typing import Dict, List, Optional
 
 import requests
@@ -32,9 +33,10 @@ class NoData(RuntimeError):
 
 def _num(x) -> Optional[float]:
     try:
-        return float(str(x).replace(",", "").replace("%", "").strip())
+        v = float(str(x).replace(",", "").replace("%", "").strip())
     except Exception:
         return None
+    return v if math.isfinite(v) else None   # NaN／無限大不是數字（序列化後前端整張卡會壞）
 
 
 def _iso(d) -> Optional[str]:
@@ -99,7 +101,10 @@ def parse_futures(rows: List[Dict]) -> Dict:
         c, who = r.get("ContractCode"), r.get("Item")
         if c not in _EQ or not who:
             continue
-        date = date or _iso(r.get("Date"))
+        rd = _iso(r.get("Date"))
+        if not rd or (date and rd != date):   # 無效日期、或與本批日期不同的列不採用（不讓錯列數字掛到別天）
+            continue
+        date = rd
         net, lo, sh = _num(r.get("OpenInterest(Net)")), _num(r.get("OpenInterest(Long)")), _num(r.get("OpenInterest(Short)"))
         if net is None:
             continue
@@ -116,8 +121,9 @@ def parse_futures(rows: List[Dict]) -> Dict:
 def parse_options(rows: List[Dict]) -> Dict:
     """→ {who: {call_net_oi, put_net_oi}}（臺指選擇權，未平倉淨口數）。"""
     out = {}
+    od = options_date(rows)
     for r in rows or []:
-        if r.get("ContractCode") != "臺指選擇權":
+        if r.get("ContractCode") != "臺指選擇權" or _iso(r.get("Date")) != od:   # 只採資料日期那天的有效列
             continue
         who, cp = r.get("Item"), str(r.get("CallPut", "")).upper()
         v = _num(r.get("OpenInterest(Net)"))
@@ -458,6 +464,10 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
                     rec[k] = _prev_all[k]
                     if k == "options":
                         rec["options_date"] = _prev_all.get("options_date")
+            # 大額交易人日期不倒退（重啟後記憶體沒有舊值時，以資料庫為準）
+            _pl, _nl = _prev_all.get("large") or {}, rec.get("large") or {}
+            if _pl.get("date") and _nl.get("date") and _nl["date"] < _pl["date"]:
+                rec["large"] = _pl
             store.set_meta("taifex_last", rec)
     except Exception:
         pass
