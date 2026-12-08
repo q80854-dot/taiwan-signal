@@ -441,3 +441,15 @@ def test_memo_fallback_long_holiday(monkeypatch):
     _memo(older[3])
     data, info = df.fetch_institutional_flow_info(wait=-1)
     assert "2330" in data and info["date"] == older[3]
+
+
+def test_row_check_rejects_malformed_numbers_and_name():
+    row = _t86()["data"][0]
+    assert df._t86_row_ok(row)
+    for i, v in ((4, "--1"), (10, "1-2"), (18, "+"), (4, "1.5")):
+        r = list(row); r[i] = v
+        assert not df._t86_row_ok(r), v
+    r = list(row); r[1] = None
+    assert not df._t86_row_ok(r)
+    r = list(row); r[4] = "-1,234"; r[10] = "+5"; r[18] = " - "
+    assert df._t86_row_ok(r)

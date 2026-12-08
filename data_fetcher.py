@@ -22,6 +22,7 @@ except ImportError:
 
 import time as _time_mod
 import threading as _threading_mod
+import re as _re_mod
 
 # ★ 2026-10-15 Yahoo 熔斷器：production 實測 Yahoo 偶發回 401（Invalid Crumb）或連線逾時，
 # yfinance 內部會反覆重試、每次卡數秒到數十秒，讓個股研究頁一路拖到二十幾秒、前端等不到就中斷。
@@ -1711,16 +1712,21 @@ def _t86_busy(stat) -> bool:
     return not st or any(w in st for w in _T86_BUSY)
 
 
+_T86_NUM_RE = _re_mod.compile(r"^[+-]?\d[\d,]*$")
+
+
 def _t86_num_ok(v) -> bool:
+    """數字欄：可帶一個正負號與千分逗號，或「-」／空白（原本口徑當 0）。第 6 輪審查：不接受「--1」這類格式。"""
     if not isinstance(v, str):
         return False
     t = v.strip()
-    return t in ("-", "") or t.replace(",", "").replace("+", "").lstrip("-").isdigit()
+    return t in ("-", "") or bool(_T86_NUM_RE.match(t))
 
 
 def _t86_row_ok(r) -> bool:
     """一列 T86 是否完整可解析：至少 19 欄、有代號，外資[4]／投信[10]／合計[18] 是數字（第 5 輪審查）。"""
     return (isinstance(r, list) and len(r) > 18 and isinstance(r[0], str) and r[0].strip() != ""
+            and isinstance(r[1], str)
             and all(_t86_num_ok(r[i]) for i in (4, 10, 18)))
 
 
