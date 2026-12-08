@@ -139,12 +139,32 @@ def with_share_units(row: Dict) -> Dict:
     """就地為一筆 DB 訊號列補上明確的 `suggested_shares`（股）。
     DB 的 `suggested_lots` 歷史遺留實際存股數，故 shares 直接取該值；`suggested_lots` 本身
     不更動（維持與既有讀取端/風控路徑的相容）。已帶 suggested_shares 者不覆蓋。"""
+    # ★ 2026-11-27（週報 P1-1）：標記 schema，讓 quantity.resolve_shares() 依 schema（而非數值大小）
+    # 判斷 suggested_lots 的單位；非整數／負值／非有限值不再被 int() 靜默截斷，留給解析端判為 invalid。
     try:
+        import quantity as _q
+        row.setdefault("qty_unit_schema", _q.SCHEMA_DB_ROW)
         if row.get("suggested_shares") is None and row.get("suggested_lots") is not None:
-            row["suggested_shares"] = int(row["suggested_lots"])
+            _r = _q.resolve_shares(row)
+            if _r.trusted:
+                row["suggested_shares"] = _r.shares
+            else:
+                logger.error(f"with_share_units：訊號 {row.get('id')} 數量無法解析（{_r.status}：{_r.reason}），不補 suggested_shares")
     except Exception as e:
         logger.warning(f"with_share_units 失敗（原樣回傳）：{e}")
     return row
+
+
+def _save_shares(sig: Dict):
+    """★ 2026-11-27（週報 P1-1）：寫入 DB suggested_lots 欄（實存股數）。舊寫法缺 suggested_shares 時會把
+    記憶體訊號的『張數』當股數寫入、全缺時捏造 1 股。改由 quantity 依 schema 解析；無法可信解析者寫 NULL
+    （下游風控讀到即 fail closed），並記錄原因。"""
+    import quantity as _q
+    r = _q.resolve_shares(sig, sig.get("qty_unit_schema") or _q.SCHEMA_ENGINE)
+    if not r.trusted:
+        logger.error(f"save_signal：訊號 {sig.get('id')} 數量無法解析（{r.status}：{r.reason}），suggested_lots 寫入 NULL")
+        return None
+    return r.shares
 
 
 DB_PATH = SYSTEM["db_path"]
@@ -861,7 +881,7 @@ class StateStore:
                     sig["current_price"],sig["entry_price"],sig["stop_loss"],
                     sig["tp1"],sig.get("tp2",0),sig.get("tp3",0),
                     sig.get("sl_pct",0),sig.get("tp1_pct",0),sig.get("tp2_pct",0),
-                    sig.get("suggested_shares",sig.get("suggested_lots",1)),sig.get("risk_twd",0),sig.get("risk_pct",0),
+                    _save_shares(sig),sig.get("risk_twd",0),sig.get("risk_pct",0),
                     sig.get("position_value",0),sig.get("roundtrip_cost",0),
                     sig.get("vol_ratio",1),sig.get("adx_value",0),sig.get("rsi_value",50),
                     sig.get("inst_signal",""),sig.get("weekly_bias",""),

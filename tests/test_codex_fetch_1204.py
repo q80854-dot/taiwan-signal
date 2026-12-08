@@ -80,6 +80,11 @@ def _bf_setup(monkeypatch, meta, quotes):
     monkeypatch.setattr(stock_universe, "build_full_universe",
                         lambda: [{"code": c, "market": "L"} for c in ("A", "B", "C", "D")])
     asked = []
+    # 固定「現在」＝ 2026-12-04 13:45（正式排程 13:40～16:00 才跑）：final_bar_time_ok 不收晚於現在的成交時間，
+    # 不固定的話台北 00:00～13:30 跑測試會失敗（12/09 00:08 CI 實測）
+    import pytz as _pz
+    from datetime import datetime as _d0
+    monkeypatch.setattr(realtime, "now_tpe", lambda: _pz.timezone("Asia/Taipei").localize(_d0(2026, 12, 4, 13, 45)))
     monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, workers=3, **k: asked.append(sorted(c for c, _ in pairs)) or quotes)
     return A, st, asked
 
