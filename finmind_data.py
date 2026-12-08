@@ -1599,6 +1599,9 @@ _EQ = {"TX": 1.0, "MTX": 0.25, "TMF": 0.05}
 _WHO = {"外資": "外資及陸資", "外資及陸資": "外資及陸資", "投信": "投信", "自營商": "自營商"}
 
 
+_FM_DAY_RE = __import__("re").compile(r"\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?")
+
+
 def _valid_day(d: str) -> bool:
     """真的存在、而且不在未來（台北時間）的日期（Codex 12/08 第 9、10 輪：null、"None"、2099-02-30 都不採用）。"""
     import datetime as _dtm
@@ -1628,7 +1631,7 @@ def futures_inst(days: int = 12) -> Dict:
                 continue
             _raw = str(r.get("date") or "")
             d = _raw[:10]
-            if not _valid_day(d) or (len(_raw) > 10 and _raw[10] not in " T"):   # 只收 YYYY-MM-DD（可帶時間）（Codex 12/08 第 12 輪）
+            if not _valid_day(d) or not _FM_DAY_RE.fullmatch(_raw):   # 整個欄位只收 YYYY-MM-DD（可帶 hh:mm[:ss]）（Codex 12/08 第 12、13 輪）
                 continue                                   # 無效日期（null、"None"）不採用：否則字串排序會排在真日期之後（Codex 12/08 第 9 輪）
             it = by_day.setdefault(d, {}).setdefault(who, {"tx_net_oi": None, "equiv_net_oi": 0.0, "tx_long": None, "tx_short": None, "_c": set()})
             if fid in it["_c"]:

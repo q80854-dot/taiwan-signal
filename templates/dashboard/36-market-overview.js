@@ -58,8 +58,11 @@ async function fetchTaifexStrip(){
     /* 換到較新一天：序號從這次回應重新起算（只淘汰同一天較早發出的回應；Codex 12/08 第 11 輪） */
     _txDone=d.date!==_txShown?my:Math.max(_txDone,my);_txShown=d.date;
     /* 選擇權／P/C／大額交易人各自比日期：這次的比已顯示的舊（或沒帶）就沿用已顯示的那份，各項獨立、只進不退（Codex 12/08 第 12 輪） */
-    const lg=[d.options&&d.options_date||'',(d.pcr&&d.pcr.date)||'',(d.large&&d.large.date)||''];
-    lg.forEach((x,i)=>{if(_txLD[i]&&(!x||x<_txLeg[i])){if(i===0){d.options=_txLD[0];d.options_date=_txLeg[0];}else if(i===1)d.pcr=_txLD[1];else d.large=_txLD[2];}else if(x){_txLeg[i]=x;_txLD[i]=i===0?d.options:i===1?d.pcr:d.large;}});
+    /* 日期晚於今天的項目不採用；P/C 比與它的 5 日變化一起保存、一起沿用（Codex 12/08 第 13 輪） */
+    const _td=todayISO(),_ok=x=>x&&x<=_td?x:'';
+    const lg=[_ok(d.options&&d.options_date),_ok(d.pcr&&d.pcr.date),_ok(d.large&&d.large.date)];
+    if(!lg[0]){d.options=null;d.options_date=null;}if(!lg[1]){d.pcr=null;delete d.pcr_chg_5d;}if(!lg[2])d.large=null;
+    lg.forEach((x,i)=>{if(_txLD[i]&&(!x||x<_txLeg[i])){if(i===0){d.options=_txLD[0];d.options_date=_txLeg[0];}else if(i===1){d.pcr=_txLD[1].p;if(_txLD[1].c!==undefined)d.pcr_chg_5d=_txLD[1].c;else delete d.pcr_chg_5d;}else d.large=_txLD[2];}else if(x){_txLeg[i]=x;_txLD[i]=i===0?d.options:i===1?{p:d.pcr,c:d.pcr_chg_5d}:d.large;}});
     const o=(d.options||{})['外資及陸資']||{};
     const p=d.pcr,l=d.large;
     const cell=(lab,who,sub)=>{const x=d.items[who];if(!x)return '';const head=(x.tx_net_oi!=null?x.tx_net_oi:x.equiv_net_oi);const eq=(x.equiv_net_oi!=null&&x.tx_net_oi!=null&&x.equiv_net_oi!==x.tx_net_oi)?`大台等效 ${_sg(x.equiv_net_oi)}`:'';const ss=[eq,sub].filter(Boolean).join('　');return `<div><dt>${lab}</dt><dd class="num" style="color:${_col(head)}">${_sg(head)}<small>口</small></dd>${ss?`<em>${ss}</em>`:''}</div>`;};

@@ -1218,3 +1218,31 @@ def test_finmind_futures_rejects_garbage_date_suffix_1208(monkeypatch):
                          "long_open_interest_balance_volume": 10, "short_open_interest_balance_volume": 5})
     monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False, "error": None})
     assert fd.futures_inst()["ok"] is False
+
+
+def test_taifex_round13_drop_future_and_backfill_prev_hist_1208(monkeypatch):
+    """Codex 12/08 第 13 輪：資料庫各項未來日期逐項剔除；換日前補上前一天缺漏的歷史；FinMind 日期整欄驗證。"""
+    import taifex, finmind_data
+    from datetime import datetime
+    monkeypatch.setattr(taifex, "_tpe_now", lambda: datetime(2026, 12, 8, 16, 0))
+    r = taifex._drop_future({"futures": {"date": "2026-12-08", "items": {"x": {}}}, "options": {"a": 1}, "options_date": "2026-12-30",
+                             "large": {"date": "2026-12-30"}, "pcr": [{"date": "2026-12-07"}, {"date": "2026-12-30"}]}, "2026-12-08")
+    assert "options" not in r and "large" not in r and [p["date"] for p in r["pcr"]] == ["2026-12-07"] and r["futures"]
+    full = {k: {"equiv_net_oi": n, "tx_net_oi": n} for k, n in (("外資及陸資", 20), ("投信", 2), ("自營商", 3))}
+
+    class St:
+        def __init__(self): self.d = {"taifex_last": {"futures": {"date": "2026-12-07", "items": full}, "fetched_at": 5.0,
+                                                       "pcr": [{"date": "2026-12-07", "oi_ratio": 88}]}, "taifex_hist": {}}
+        def get_meta(self, k): return self.d.get(k)
+        def set_meta(self, k, v): self.d[k] = v
+    st = St()
+    assert taifex.update_hist(st, {"futures": {"date": "2026-12-08", "items": full}, "fetched_at": 9.0, "pcr": []}) == "2026-12-08"
+    assert st.d["taifex_hist"]["2026-12-07"]["equiv"]["外資及陸資"] == 20 and st.d["taifex_hist"]["2026-12-07"]["pcr_oi"] == 88
+    assert not finmind_data._FM_DAY_RE.fullmatch("2026-12-08Tgarbage") and finmind_data._FM_DAY_RE.fullmatch("2026-12-08 00:00:00")
+
+
+def test_frontend_taifex_round13_1208():
+    from pathlib import Path
+    js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
+    assert "_ok=x=>x&&x<=_td?x:''" in js                                    # 未來日期的項目不採用
+    assert "{p:d.pcr,c:d.pcr_chg_5d}" in js                                 # P/C 比與 5 日變化一起沿用

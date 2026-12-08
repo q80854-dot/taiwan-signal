@@ -496,6 +496,25 @@ def merge_keep_last(new: Dict, old: Optional[Dict]) -> Dict:
     return new
 
 
+def _drop_future(rec: Dict, today: str) -> Dict:
+    """資料庫存的紀錄逐項剔除未來日期（舊版曾接受格式正確的未來日期；Codex 12/08 第 12、13 輪）：
+    期貨、選擇權、大額交易人日期晚於今天就整項拿掉，P/C 比逐列剔除。"""
+    if not isinstance(rec, dict):
+        return {}
+    r = dict(rec)
+    if ((r.get("futures") or {}).get("date") or "") > today:
+        r.pop("futures", None)
+        r.pop("futures_fa", None)
+    if r.get("options") and (r.get("options_date") or "") > today:
+        r.pop("options", None)
+        r.pop("options_date", None)
+    if ((r.get("large") or {}).get("date") or "") > today:
+        r.pop("large", None)
+    if r.get("pcr"):
+        r["pcr"] = [p for p in r["pcr"] if str((p or {}).get("date") or "") <= today]
+    return r
+
+
 def _pcr_date(p) -> str:
     """P/C 比清單最後一筆的日期（沒有就空字串）。"""
     try:
@@ -536,9 +555,8 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
             return None
         _prev_all = _prev_all if isinstance(_prev_all, dict) else {}
         _today = _tpe_now().strftime("%Y-%m-%d")
-        if ((_prev_all.get("futures") or {}).get("date") or "") > _today:
-            # 舊版曾接受格式正確的未來日期：資料庫裡的未來日期期貨不採用，否則之後正確的日期都會被當成較舊（Codex 12/08 第 12 輪）
-            _prev_all = {k: v for k, v in _prev_all.items() if k not in ("futures", "futures_fa")}
+        # 舊版曾接受格式正確的未來日期：資料庫裡未來日期的各項不採用，否則之後正確的日期都會被當成較舊（Codex 12/08 第 12、13 輪）
+        _prev_all = _drop_future(_prev_all, _today)
         # ★ 2026-12-04（Codex 審查）：資料庫裡已有較新一天就不蓋回較舊的（例如重啟後記憶體空、排程先拿到 OpenAPI 舊資料）
         _prev = (_prev_all.get("futures") or {}).get("date") or ""
         # 期貨數字實際採用的那份的抓取時間（沿用資料庫期貨時也沿用它的時間；Codex 12/08 第 12 輪）
@@ -578,6 +596,12 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
             logger.warning("taifex update_hist：讀取 taifex_hist 失敗，本次不寫入（不以空的歷史覆蓋）")
             return None
         hist = hist if isinstance(hist, dict) else {}
+        # 換到較新一天前，上一份 taifex_last 那天若因當時歷史寫入失敗而缺漏，先用它補上（Codex 12/08 第 13 輪）
+        _pf0 = _prev_all.get("futures") or {}
+        if _prev and _prev < d and _prev not in hist and _pf0.get("items") and not _late:
+            _pp = next((p for p in reversed(_prev_all.get("pcr") or []) if (p or {}).get("date") == _prev), None)
+            hist[_prev] = {"equiv": {k: v.get("equiv_net_oi") for k, v in _pf0["items"].items()},
+                           "pcr_oi": _pp["oi_ratio"] if _pp else None, "fetched_at": _pfa}
         # 歷史該日一律取自「資料庫裡該日最權威的那份」：這次寫入的 taifex_last（rec），或較早的結果晚到時沿用的
         # taifex_last（_prev_all）；只有這次是比 taifex_last 舊的另一天，才用這次抓到的資料。
         # 上次寫歷史失敗後，之後不論晚到或只拿到部分法人，都能把該日補成 taifex_last 的版本（Codex 12/08 第 11 輪）
@@ -616,8 +640,8 @@ def summary(store=None) -> Dict:
         # ★ 2026-12-04（Codex #4）：剛重啟、記憶體沒有資料時，網頁不再同步等期交所（逾時可達 20 秒以上）。
         # 先放入資料庫裡最後一次成功的值（ts=0＝已過期），get_taifex() 會立刻回它並在背景只開一條更新
         try:
-            last = store.get_meta("taifex_last") or {}
-            if (last.get("futures") or {}).get("items") and (last["futures"].get("date") or "") <= _tpe_now().strftime("%Y-%m-%d"):
+            last = _drop_future(store.get_meta("taifex_last") or {}, _tpe_now().strftime("%Y-%m-%d"))
+            if (last.get("futures") or {}).get("items"):
                 with _lock:
                     if _cache["v"] is None:
                         # 資料庫沒存各欄位的日期：選擇權、P/C 比、大額交易人可能比期貨舊，一律先標「沿用前次」，背景更新完就清掉
@@ -633,9 +657,7 @@ def summary(store=None) -> Dict:
         # 日期不倒退，沿用的項目標「沿用前次」（Codex 12/08 第 8、9、10 輪：重啟後排程先跑、來源只拿到較舊一天；
         # 或記憶體期貨為空時，原本只補空欄位、選擇權／P/C 日期仍會倒退）
         try:
-            last = store.get_meta("taifex_last") or {}
-            if ((last.get("futures") or {}).get("date") or "") > _tpe_now().strftime("%Y-%m-%d"):
-                last = {k: v for k, v in last.items() if k != "futures"}   # 未來日期的期貨不採用（Codex 12/08 第 12 輪）
+            last = _drop_future(store.get_meta("taifex_last") or {}, _tpe_now().strftime("%Y-%m-%d"))   # 未來日期各項不採用
             _lf, _cf = last.get("futures") or {}, data.get("futures") or {}
             _newer = _lf.get("items") and (
                 not _cf.get("items")
