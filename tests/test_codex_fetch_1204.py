@@ -53,7 +53,7 @@ def test_summary_cold_start_serves_db_value_without_waiting(monkeypatch):
             started.append(1)
     monkeypatch.setattr(T.threading, "Thread", _Th)
     monkeypatch.setattr(T, "_need_newer", lambda d, now=None: True)
-    st = _Store({"taifex_last": {"futures": {"date": "2026-12-03", "items": {"外資及陸資": {"equiv_net_oi": -100}}}}})
+    st = _Store({"taifex_last": {"rv": 2, "futures": {"v": 2, "date": "2026-12-03", "items": {"外資及陸資": {"equiv_net_oi": -100}}}}})
     out = T.summary(st)
     assert out["date"] == "2026-12-03" and out["stale"] == ["futures"]      # 照實帶舊日期並標舊資料
     T._cache["v"] = None
@@ -147,10 +147,10 @@ def test_mis_empty_big_batch_recorded_as_failure_without_tripping(monkeypatch):
 
 def test_update_hist_does_not_regress_db_futures_date():
     import taifex as T
-    st = _Store({"taifex_last": {"futures": {"date": "2026-12-04", "items": {"外資及陸資": {"equiv_net_oi": 1}}}}})
-    T.update_hist(st, {"futures": {"date": "2026-12-03", "items": {"外資及陸資": {"equiv_net_oi": 2}}}, "pcr": []})
+    st = _Store({"taifex_last": {"rv": 2, "futures": {"v": 2, "date": "2026-12-04", "items": {"外資及陸資": {"equiv_net_oi": 1}}}}})
+    T.update_hist(st, {"futures": {"v": 2, "date": "2026-12-03", "items": {"外資及陸資": {"equiv_net_oi": 2}}}, "pcr": []})
     assert st.meta["taifex_last"]["futures"]["date"] == "2026-12-04"
-    T.update_hist(st, {"futures": {"date": "2026-12-05", "items": {"外資及陸資": {"equiv_net_oi": 3}}}, "pcr": []})
+    T.update_hist(st, {"futures": {"v": 2, "date": "2026-12-05", "items": {"外資及陸資": {"equiv_net_oi": 3}}}, "pcr": []})
     assert st.meta["taifex_last"]["futures"]["date"] == "2026-12-05"
 
 
