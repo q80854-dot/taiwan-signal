@@ -26,7 +26,7 @@ class _Resp:
 
 def _t86():
     row = ["2330", "台積電"] + ["0"] * 2 + ["3,663,783"] + ["0"] * 5 + ["1,292,673"] + ["0"] * 7 + ["5,101,731"]
-    return {"stat": "OK", "data": [row]}
+    return {"stat": "OK", "date": "20261207", "data": [row]}
 
 
 _BLOCK = _Resp(ValueError("not json"), 307)        # wwwc 安全阻擋頁
@@ -99,8 +99,13 @@ def test_empty_day_is_not_memoized(monkeypatch):
 
 
 def test_memo_keeps_only_recent_days(monkeypatch):
+    import re
     monkeypatch.setattr(df, "_INST_MEMO_MIN", 1)
-    monkeypatch.setattr(df.requests, "get", lambda url, **k: _Resp(_t86()))
+
+    def by_date(url, **k):
+        p = _t86(); p["date"] = re.search(r"date=(\d{8})", url).group(1)
+        return _Resp(p)
+    monkeypatch.setattr(df.requests, "get", by_date)
     for d in range(1, 11):
         df._inst_day(f"202612{d:02d}")
     assert sorted(df._inst_day_memo) == [f"202612{d:02d}" for d in range(5, 11)]
@@ -214,6 +219,7 @@ def test_scan_today_error_before_publish_uses_memo_of_previous_day(monkeypatch):
     monkeypatch.setattr(df, "_inst_try", lambda ds: ({}, "error"))
     monkeypatch.setattr(df, "_inst_fm", lambda ds: ({}, "unavailable"))
     df._cache_clear("inst_today"); df._inst_fail_until.clear()
+    monkeypatch.setattr(df, "_tpe_today_str", lambda: days[0])
     data, info = df.fetch_institutional_flow_info(wait=-1)
     assert "2330" in data and info["date"] == days[1] and info["source"] == "twse_t86"
 
@@ -232,12 +238,18 @@ def test_scan_today_error_after_publish_time_stays_empty(monkeypatch):
 
 def test_first_finmind_denial_still_keeps_twse_reason(monkeypatch):
     import finmind_data as fd
+    import stock_universe as su
+    called = []
     monkeypatch.setattr(df.requests, "get", lambda url, **k: _BLOCK)
-    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"rows": [], "ok": False,
-                                                     "error": "帳號等級不支援全市場查詢（register）"})
+    monkeypatch.setattr(fd, "level_denied", lambda ds: False)
+    monkeypatch.setattr(su, "_get_raw_universe", lambda force_refresh=False:
+                        {"stocks": [{"code": "2330", "name": "台積電", "market": "TSE"}]})
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: called.append(1) or {
+        "rows": [], "ok": False, "error": "帳號等級不支援全市場查詢（register）"})
     res, st, src = df._inst_day("20261207")
     err = df._inst_meta["err"]
-    assert st == "error" and err.startswith("證交所 T86 20261207") and "HTTP 307" in err and "FinMind" in err
+    assert called and st == "error" and err.startswith("證交所 T86 20261207") and "HTTP 307" in err
+    assert "register" in err
 
 
 def test_source_health_counts_final_3xx_as_failure(monkeypatch):
@@ -246,7 +258,7 @@ def test_source_health_counts_final_3xx_as_failure(monkeypatch):
     monkeypatch.setattr(sh, "record", lambda url, ok, ms, code=None, err=None: rec.append((ok, code)))
     inner = None
     import requests as rq
-    orig = rq.get
+    orig, orig_post = rq.get, rq.post
     try:
         monkeypatch.setattr(rq, "_sh_installed", False, raising=False)
         monkeypatch.setattr(sh, "_installed", False)
@@ -254,5 +266,90 @@ def test_source_health_counts_final_3xx_as_failure(monkeypatch):
         sh.install()
         rq.get("https://wwwc.twse.com.tw/x")
     finally:
-        rq.get = orig
+        rq.get, rq.post = orig, orig_post
     assert rec and rec[-1] == (False, 307)
+
+
+def _memo(d):
+    df._inst_day_memo[d] = {"2330": {"name": "台積電", "foreign_net": 1, "trust_net": 1, "total_net": 2,
+                                     "dealer_net": 0, "signal": "neutral"}}
+
+
+def _scan_err_env(monkeypatch, today_is_day0=True):
+    days = df._inst_today_days()
+    monkeypatch.setattr(df, "_inst_before_publish", lambda: True)
+    monkeypatch.setattr(df, "_tpe_today_str", lambda: days[0] if today_is_day0 else "19990101")
+    monkeypatch.setattr(df, "_inst_try", lambda ds: ({}, "error"))
+    monkeypatch.setattr(df, "_inst_fm", lambda ds: ({}, "unavailable"))
+    monkeypatch.setattr(df, "_inst_is_holiday", lambda ds: False)
+    df._cache_clear("inst_today"); df._inst_fail_until.clear()
+    return days
+
+
+def test_weekend_days0_is_not_today_no_memo_fallback(monkeypatch):
+    """週末：days[0] 是上週五（早已公布），不是「今天」→ 不套用 15:00 前的記憶規則（第 2 輪審查）。"""
+    days = _scan_err_env(monkeypatch, today_is_day0=False)
+    _memo(days[1])
+    data, info = df.fetch_institutional_flow_info(wait=-1)
+    assert data == {}
+
+
+def test_memo_fallback_only_previous_trading_day(monkeypatch):
+    """前一交易日沒有記憶時，不跳到更早的日子（第 2 輪審查）。"""
+    days = _scan_err_env(monkeypatch)
+    _memo(days[2])
+    data, info = df.fetch_institutional_flow_info(wait=-1)
+    assert data == {}
+
+
+def test_memo_fallback_skips_official_holiday(monkeypatch):
+    days = _scan_err_env(monkeypatch)
+    monkeypatch.setattr(df, "_inst_is_holiday", lambda ds: ds == days[1])
+    _memo(days[2])
+    data, info = df.fetch_institutional_flow_info(wait=-1)
+    assert "2330" in data and info["date"] == days[2]
+
+
+def test_other_non_ok_stat_still_empty(monkeypatch):
+    """「查詢日期大於可查詢最大日期」等非忙碌 stat 照舊當該日無資料（黑名單，不是白名單）。"""
+    monkeypatch.setattr(df.requests, "get", lambda url, **k: _Resp({"stat": "查詢日期大於可查詢最大日期，請重新查詢!"}))
+    assert df._inst_try("20261208") == ({}, "empty")
+
+
+def test_wrong_date_on_one_host_tries_other(monkeypatch):
+    seen = []
+
+    def fake_get(url, **k):
+        seen.append(url)
+        p = _t86()
+        if "//www." in url:
+            p["date"] = "20261204"
+        return _Resp(p)
+    monkeypatch.setattr(df.requests, "get", fake_get)
+    res, st = df._inst_try("20261207")
+    assert st == "ok" and len(seen) == 2 and "wwwc." in seen[1]
+
+
+def test_response_without_date_used_but_not_memoized(monkeypatch):
+    monkeypatch.setattr(df, "_INST_MEMO_MIN", 1)
+    p = _t86(); p.pop("date")
+    monkeypatch.setattr(df.requests, "get", lambda url, **k: _Resp(p))
+    res, st, src = df._inst_day("20261207")
+    assert st == "ok" and res and "20261207" not in df._inst_day_memo
+
+
+def test_read_timeout_capped_by_remaining_budget(monkeypatch):
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(twse_http.time, "time", lambda: clock["t"])
+    got = []
+
+    def fake_get(url, **k):
+        got.append(k.get("timeout"))
+        clock["t"] += 30
+        raise requests.exceptions.ReadTimeout("t")
+    monkeypatch.setattr(twse_http.requests, "get", fake_get)
+    try:
+        twse_http.get_both("https://www.twse.com.tw/fund/T86?response=json", timeout=(5, 40), deadline=1000 + 40)
+    except twse_http.HostsFailed as e:
+        assert "超過時間上限未試" not in str(e)
+    assert got[0] == (5, 35) and got[1] == (5, 5)                 # 第二台：剩 10 秒 → 讀取最多 5 秒

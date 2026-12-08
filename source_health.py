@@ -389,7 +389,7 @@ def summary():
             # 備用主機近期正常時一併說明（資料仍由證交所取得），讓站主分得出「主站慢、資料正常」與「真的抓不到」；
             # 燈號仍照實維持留意，不因有備援就改成正常。
             alt_ok = any(r["host"] in _BACKUP_HOSTS and r["state"] == "ok" for r in snap["sources"])
-            note = ("；證交所主站逾時的報表已自動改由備用主機取得，備用主機近期連線正常"
+            note = ("；主站逾時時會自動改用證交所備用主機，備用主機近期連線正常"
                     if alt_ok and any(r["host"] == "www.twse.com.tw" for r in real) else "")
             return "warn", f"{len(real)} 個來源成功率偏低：{'、'.join(warns)}（共監測 {total} 個來源）{note}"
         blips = "、".join(r["name"] for r in warn_rows[:4])

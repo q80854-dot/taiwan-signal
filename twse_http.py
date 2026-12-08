@@ -115,23 +115,30 @@ def get_both(url: str, deadline: Optional[float] = None, usable=None, **kw):
     alt = alt_url(url)
     if alt is None:
         return requests.get(url, **kw)
-    order = [(alt, False), (url, True)] if www_down() else [(url, True), (alt, False)]
     global _down_until
-    was_down = www_down()
+    seen_until = _down_until                   # 第 2 輪審查：排序與「是否冷卻中」用同一次讀取的結果
+    was_down = time.time() < seen_until
+    order = [(alt, False), (url, True)] if was_down else [(url, True), (alt, False)]
     whys, fallback = [], None
     for u, is_www in order:
-        if whys and deadline is not None and time.time() >= deadline:
-            whys.append(f"{'www' if is_www else 'wwwc'}：超過時間上限未試")
-            break
+        kk = dict(kw)
+        if deadline is not None:
+            left = deadline - time.time()
+            if left <= 6:                       # 剩不到一次連線＋讀取的最短時間，不再開始新請求
+                whys.append(f"{'www' if is_www else 'wwwc'}：超過時間上限未試")
+                continue
+            t = kk.get("timeout")
+            if isinstance(t, tuple) and len(t) == 2:
+                kk["timeout"] = (t[0], max(1, min(t[1], left - t[0])))   # 讀取逾時不超過剩餘時間
         try:
-            r = requests.get(u, **kw)
+            r = requests.get(u, **kk)
             if r.status_code == 200 and _is_json(r):
                 if usable is not None and not usable(r.json()):
                     fallback = r
                     whys.append(f"{'www' if is_www else 'wwwc'}：stat {str((r.json() or {}).get('stat'))[:30]}")
                     continue
-                if is_www and was_down:
-                    _down_until = 0.0
+                if is_www and was_down and _down_until == seen_until:
+                    _down_until = 0.0                # 期間別的請求重新設了冷卻（新的失敗）就不清
                     logger.info(f"{PRIMARY} 補試成功，結束冷卻")
                 if not is_www:
                     _alt_used["n"] += 1
@@ -146,6 +153,7 @@ def get_both(url: str, deadline: Optional[float] = None, usable=None, **kw):
         if is_www and not was_down:
             mark_down(why)
     if fallback is not None:
+        logger.info(f"證交所報表兩台主機都沒有可直接採用的回應：{'；'.join(whys)[:200]}")
         return fallback
     raise HostsFailed("；".join(whys))
 

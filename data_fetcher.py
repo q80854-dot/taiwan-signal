@@ -1701,11 +1701,27 @@ def _twse_www_mark_down(why: str):
     twse_http.mark_down(why)
 
 
-def _t86_usable(j) -> bool:
-    """get_both 用：這台主機的 T86 回應能不能直接採用——stat OK，或證交所明確回「沒有符合條件的資料」（該日無資料）。
-    其他 stat（例如系統忙碌）改試另一台主機（12/08 Codex 審查 #4）。"""
-    st = str((j or {}).get("stat") or "")
-    return st == "OK" or "沒有符合條件" in st
+_T86_BUSY = ("忙碌", "稍候", "稍後", "過多")
+
+
+def _t86_busy(stat) -> bool:
+    """T86 回的 stat 是不是「暫時性忙碌」（不是該日無資料）。12/08 第 2 輪審查：用黑名單——
+    除了 OK 與這些忙碌字樣（含空字串），其他 stat（例如「沒有符合條件的資料」「查詢日期大於…」）照舊當該日無資料。"""
+    st = str(stat or "").strip()
+    return not st or any(w in st for w in _T86_BUSY)
+
+
+def _t86_usable_for(date_str: str):
+    """get_both 用：這台主機的 T86 回應能不能直接採用。stat OK 且日期相符（或沒有日期欄），或明確的「無資料」類 stat。
+    忙碌、或 stat OK 但日期不符，改試另一台（12/08 Codex 審查 #4、第 2 輪）。"""
+    def ok(j):
+        j = j or {}
+        st = str(j.get("stat") or "")
+        if st == "OK":
+            rd = str(j.get("date") or "")
+            return not rd or rd == date_str
+        return not _t86_busy(st)
+    return ok
 
 
 def _inst_try(date_str: str):
@@ -1725,14 +1741,15 @@ def _inst_try(date_str: str):
             _time_mod.sleep(_INST_RETRY_PAUSE)     # 12/08：wwwc 的安全阻擋（HTTP 307）是短時間請求過多，隔幾秒再試
         try:
             # 12/08：兩台主機都試（www 冷卻中也會在 wwwc 失敗後再試 www），見 twse_http.get_both
-            r = twse_http.get_both(url, headers=HEADERS, timeout=(5, 40), deadline=deadline, usable=_t86_usable)
+            r = twse_http.get_both(url, headers=HEADERS, timeout=(5, 40), deadline=deadline,
+                                  usable=_t86_usable_for(date_str))
             if r.status_code != 200:
                 last_err = f"HTTP {r.status_code}"; continue
             data = r.json()
             if data.get("stat") != "OK":
-                if "沒有符合條件" in str(data.get("stat") or ""):
+                if not _t86_busy(data.get("stat")):
                     return {}, "empty"
-                last_err = f"stat {str(data.get('stat'))[:40]}"   # 兩台都回其他狀態（例如忙碌）：不當成該日無資料
+                last_err = f"stat {str(data.get('stat'))[:40]}"   # 兩台都回忙碌：不當成該日無資料
                 continue
             rd = str(data.get("date") or "")
             if rd and rd != date_str:
@@ -1756,6 +1773,7 @@ def _inst_try(date_str: str):
                                     "signal": "strong_buy" if fn > 500 and tn > 0 else "buy" if fn > 100 else "strong_sell" if fn < -500 else "sell" if fn < -100 else "neutral"}
                 except Exception:
                     continue
+            _inst_tls.date = rd                  # 回應自己的日期（記憶前核對用；沒有日期欄時是空字串）
             return result, "ok"
         except Exception as e:
             last_err = str(e)[:200]
@@ -1794,13 +1812,13 @@ def _inst_fm(date_str: str):
         tse = {s["code"]: s.get("name") or "" for s in (su._get_raw_universe().get("stocks") or [])
                if s.get("market") == "TSE" and s.get("code")}
         if not tse:
-            _inst_meta["err"] = "FinMind 備援：取不到上市代號清單"
+            _inst_meta["err"] = _inst_tls.fm_err = "FinMind 備援：取不到上市代號清單"
             logger.warning(f"三大法人 {date_str}：{_inst_meta['err']}")
             return {}, "error"
         res = fd.fm_get("TaiwanStockInstitutionalInvestorsBuySell", None, iso, iso)
         if not res.get("ok"):
             _lh = fd._stats.get("last_http")
-            _inst_meta["err"] = f"FinMind 備援：{str(res.get('error'))[:120]}" + (f"；{str(_lh)[:120]}" if _lh else "")
+            _inst_meta["err"] = _inst_tls.fm_err = f"FinMind 備援：{str(res.get('error'))[:120]}" + (f"；{str(_lh)[:120]}" if _lh else "")
             logger.warning(f"三大法人 {date_str}：{_inst_meta['err']}")
             return {}, "error"
         by: Dict[str, Dict[str, int]] = {}
@@ -1825,7 +1843,7 @@ def _inst_fm(date_str: str):
                          "signal": "strong_buy" if fn > 500 and tn > 0 else "buy" if fn > 100 else "strong_sell" if fn < -500 else "sell" if fn < -100 else "neutral"}
         return (result, "ok") if result else ({}, "empty")
     except Exception as e:
-        _inst_meta["err"] = f"FinMind 備援：{type(e).__name__} {str(e)[:120]}"
+        _inst_meta["err"] = _inst_tls.fm_err = f"FinMind 備援：{type(e).__name__} {str(e)[:120]}"
         logger.warning(f"三大法人 {date_str}：{_inst_meta['err']}")
         return {}, "error"
 
@@ -1837,10 +1855,11 @@ def _inst_day(date_str: str):
     memo = _inst_day_memo.get(date_str)
     if memo:
         return memo, "ok", "twse_t86"
-    _inst_tls.err = None
+    _inst_tls.err = _inst_tls.fm_err = _inst_tls.day_err = _inst_tls.date = None
     res, st = _inst_try(date_str)
     if st != "error":
-        if st == "ok" and len(res or {}) >= _INST_MEMO_MIN:
+        # 記住的條件：筆數正常，且回應自己標的日期就是這一天（Codex 第 2 輪 HIGH：缺日期欄的回應照用、不記住）
+        if st == "ok" and len(res or {}) >= _INST_MEMO_MIN and getattr(_inst_tls, "date", None) == date_str:
             _inst_memo_put(date_str, res)
         return res, st, "twse_t86"
     t86_err = getattr(_inst_tls, "err", None) or f"證交所 T86 {date_str} 取不到"
@@ -1849,10 +1868,11 @@ def _inst_day(date_str: str):
         logger.warning(f"三大法人：證交所 T86 取不到 {date_str}，改用 FinMind 同日資料 {len(res)} 檔")
         return res, st, "finmind"
     if st == "unavailable":
-        _inst_meta["err"] = f"{t86_err}；FinMind 備援在目前帳號等級無法使用（全市場查詢需付費等級）"
+        _inst_meta["err"] = _inst_tls.day_err = f"{t86_err}；FinMind 備援在目前帳號等級無法使用（全市場查詢需付費等級）"
         st = "error"
-    elif st == "error" and t86_err:
-        _inst_meta["err"] = f"{t86_err}；{_inst_meta.get('err')}"
+    elif st == "error":
+        fm = getattr(_inst_tls, "fm_err", None) or "FinMind 備援取不到"
+        _inst_meta["err"] = _inst_tls.day_err = f"{t86_err}；{fm}"
     return res, st, "finmind"
 
 
@@ -1869,6 +1889,18 @@ def _inst_memo_put(date_str: str, res: Dict):
     _inst_day_memo[date_str] = res
     for d in sorted(_inst_day_memo)[:-_INST_MEMO_DAYS]:
         _inst_day_memo.pop(d, None)
+
+
+def _tpe_today_str() -> str:
+    return (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y%m%d")
+
+
+def _inst_is_holiday(ds: str) -> bool:
+    """YYYYMMDD 是不是官方休市日；查不到當成不是（不往更早的日子找）。"""
+    try:
+        return bool(_is_tw_market_holiday(datetime.strptime(ds, "%Y%m%d").replace(hour=9)))
+    except Exception:
+        return False
 
 
 def _inst_before_publish() -> bool:
@@ -2107,11 +2139,16 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
         result, st, src = _inst_day(ds)
         if st == "ok" and result:
             used = ds; break
-        if st == "error" and not date_str and ds == days[0] and _inst_before_publish():
+        if st == "error" and not date_str and ds == days[0] and ds == _tpe_today_str() and _inst_before_publish():
             # 12/08（Claude 審查 HIGH）：今天還不可能有 T86（台北 15:00 前，見 freshness 的提早試抓時間）時，
             # 今天這次請求失敗等同「今天無資料」：照「今天無資料」的既有規則改用前一個交易日，
             # 但只用本程序已取得的同一份證交所 T86（記憶），不在主機異常時再對前幾天發請求。資料日期照實標前一日。
-            mem = next(((d, _inst_day_memo[d]) for d in days[1:] if _inst_day_memo.get(d)), None)
+            # 只接受前一個交易日（days[1]；它是官方休市日時才看 days[2]），不跳過前一交易日拿更早的日子（第 2 輪審查）
+            prev = days[1]
+            if not _inst_day_memo.get(prev) and _inst_is_holiday(prev):
+                prev = days[2]
+            m = _inst_day_memo.get(prev)
+            mem = (prev, m) if m else None
             if mem:
                 used, result, st, src = mem[0], mem[1], "ok", "twse_t86"
                 logger.warning(f"三大法人：今天 T86 尚未公布且證交所連線失敗，改用本程序已取得的 {used} T86 {len(result)} 檔")
@@ -2130,7 +2167,8 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
             logger.warning(f"三大法人：兩個來源都取不到 {err_day}，改用資料庫已存的同日資料 {len(db)} 檔")
     _inst_meta.update({"secs": round(time.time() - t0, 1), "at": time.time(), "date": used, "n": len(result),
                        "ok": bool(result), "source": src if result else None, "stale": False,
-                       "err": None if result else (_inst_meta.get("err") or "查無資料")})
+                       "err": None if result else (getattr(_inst_tls, "day_err", None) or getattr(_inst_tls, "err", None)
+                                                   or _inst_meta.get("err") or "查無資料")})
     if result:
         _inst_used[cache_k] = used
         _inst_stale.pop(cache_k, None); _inst_stale_miss.pop(cache_k, None)
