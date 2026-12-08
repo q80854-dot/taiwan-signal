@@ -913,6 +913,12 @@ def fetch_analyst_consensus(sym: str) -> Optional[Dict]:
     data = None
     try:
         info = yf.Ticker(sym).get_info() or {}
+        if not info:
+            # yfinance 1.x 遇 Yahoo 拒絕（401／crumb 失效）時回空 dict、不拋例外（0.2.x 會拋）。空 info＝沒拿到資料，
+            # 不是「沒有分析師覆蓋」：當成抓取失敗走下方 10 分鐘後重試，不快取 6 小時（12/08 依賴升級審查）
+            logger.info(f"analyst_consensus {sym}: Yahoo 回傳空的公司資料（疑似被拒絕），10 分鐘後再試")
+            _ANALYST_CACHE[sym] = (time.time() - _ANALYST_TTL + 600, None)
+            return None
         n = info.get("numberOfAnalystOpinions")
         tm = info.get("targetMeanPrice")
         try:
