@@ -57,6 +57,7 @@
  "GET /api/health": "owner",
  "GET /api/index/history": "member",
  "GET /api/instruments/<ticker>": "member",
+ "GET /api/intraday/kline": "member",
  "GET /api/intraday/overview": "member",
  "GET /api/intraday/series": "member",
  "GET /api/learning": "owner",

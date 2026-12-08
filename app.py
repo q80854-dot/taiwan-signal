@@ -3383,6 +3383,59 @@ def api_intraday_series():
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
+@app.route("/api/intraday/kline")
+def api_intraday_kline():
+    """加權指數當日 1 分 K（2026-12-08 站主：今日分時做成完整看盤的當日 K 線圖，官方與備援可即時切換）。
+    source=auto|official|cnyes|yahoo；見 intraday_kline.py。開盤前（09:00 前）與休市日給「最近一個交易日」並標日期。
+    另附今天（或該交易日）的全站市場公告（kind='market'，會員與站主都看得到的公開通知；不含任何自選股或系統內容）。"""
+    try:
+        import intraday_kline as ik, realtime
+        import data_fetcher as _dfm
+        from state_store import store
+        src = (request.args.get("source") or "auto").strip().lower()
+        if src not in ("auto",) + ik.SOURCES:
+            src = "auto"
+        now = realtime.now_tpe()
+        trading = _dfm.get_market_session().get("session") not in ("weekend", "holiday")
+        prev_td = _dfm.prev_trading_day(now)
+        if trading and now.hour * 60 + now.minute >= 9 * 60:
+            ymd, prev = now.strftime("%Y%m%d"), prev_td
+        else:
+            if not prev_td:
+                return jsonify({"ok": False, "error": "交易日曆暫時讀不到，請稍後再試"}), 503
+            ymd = prev_td.replace("-", "")
+            prev = _dfm.prev_trading_day(datetime.strptime(prev_td, "%Y-%m-%d").replace(tzinfo=realtime.TZ))
+        want = f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}"
+        mis = None
+        try:
+            _l = (store.get_meta("index_last") or {}).get("TAIEX")
+            if isinstance(_l, dict) and _l.get("date") == want and not _l.get("source"):
+                mis = _l                                   # 只拿證交所 MIS 自己的值當比對基準（備援值不拿來驗備援）
+        except Exception as _e:
+            logger.warning(f"api_intraday_kline index_last: {_e}")
+        d = ik.build(ymd, src, mis=mis, prev_ymd=(prev or "").replace("-", "") or None, now=now)
+        d["is_today"] = ymd == now.strftime("%Y%m%d")
+        d["trading_day"] = trading
+        d["market_open"] = realtime.market_open()
+        notices = []
+        try:
+            for e in store.get_events(limit=30, public_only=True):
+                try:
+                    t = datetime.fromisoformat(str(e.get("ts"))).astimezone(realtime.TZ)
+                except (TypeError, ValueError):
+                    continue
+                if e.get("kind") == "market" and t.strftime("%Y-%m-%d") == want:
+                    notices.append({"time": t.strftime("%H:%M"), "title": str(e.get("title") or "")[:120],
+                                    "body": str(e.get("body") or "")[:240]})
+        except Exception as _e:
+            logger.warning(f"api_intraday_kline notices: {_e}")
+        d["notices"] = notices[:6]
+        return jsonify(d)
+    except Exception as e:
+        logger.warning(f"api_intraday_kline: {e}")
+        return jsonify({"ok": False, "error": "當日 K 線暫時讀不到，請稍後再試"}), 500
+
+
 @app.route("/api/freshness")
 def api_freshness():
     """各資料目前的日期與應有日期（只讀快取／資料庫）。網頁每分鐘查一次，版本變了就自動重新載入。"""
