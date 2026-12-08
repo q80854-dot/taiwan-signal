@@ -54,7 +54,7 @@ async function fetchTaifexStrip(){
     const d=await(await fetch('/api/taifex')).json();
     if(d.error||!d.date||!d.items){if(!_txShown&&my>=_txDone){el.hidden=true;fmMarketAppend(el,false);}return;}
     /* 先比交易日：較新一天一律採用；同一天才用請求序號淘汰較早發出的回應；較舊一天不採用（Codex 12/08 第 10 輪） */
-    if(d.date<_txShown||(d.date===_txShown&&my<_txDone))return;
+    if(d.date>todayISO()||d.date<_txShown||(d.date===_txShown&&my<_txDone))return;
     /* 換到較新一天：序號從這次回應重新起算（只淘汰同一天較早發出的回應；Codex 12/08 第 11 輪） */
     _txDone=d.date!==_txShown?my:Math.max(_txDone,my);_txShown=d.date;
     /* 選擇權／P/C／大額交易人各自比日期：這次的比已顯示的舊（或沒帶）就沿用已顯示的那份，各項獨立、只進不退（Codex 12/08 第 12 輪） */

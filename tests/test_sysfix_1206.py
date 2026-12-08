@@ -1053,7 +1053,7 @@ def test_summary_db_newer_than_cache_after_restart_round8_1208(monkeypatch):
 def test_frontend_taifex_strip_round8_1208():
     from pathlib import Path
     js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
-    assert "if(d.date<_txShown||(d.date===_txShown&&my<_txDone))return;" in js   # 晚到的舊回應不蓋回較舊日期
+    assert "d.date<_txShown||(d.date===_txShown&&my<_txDone))return;" in js   # 晚到的舊回應不蓋回較舊日期
     assert "o.put_net_oi!==undefined" in js                            # 只有 Put 也顯示
     assert "p.date&&p.date!==d.date" in js                             # P/C 比標示自己的日期
 
@@ -1337,3 +1337,24 @@ def test_taifex_round18_1208():
     assert not any(k in r for k in ("options", "options_date", "large", "pcr"))
     r = taifex._drop_future(dict(legacy, rv=2), "2026-12-08")
     assert r["options"] and r["large"] and r["pcr"]
+
+
+def test_taifex_claude_review_1208(monkeypatch):
+    """Claude 審查 12/08：資料庫沒有可用期貨時冷啟動先放占位、不同步等期交所；新鮮度也不採用舊版紀錄。"""
+    import taifex, freshness
+    calls = []
+    monkeypatch.setattr(taifex, "_cache", {"v": None, "ts": 0.0})
+    monkeypatch.setattr(taifex, "fetch_taifex", lambda: calls.append(1) or {"errors": [], "stale": []})
+    monkeypatch.setattr(taifex.threading, "Thread", lambda *a, **k: type("T", (), {"start": lambda self: None})())
+
+    class S:
+        def get_meta(self, k, d=None):
+            return {"futures": {"date": "2026-12-08", "items": {"外資及陸資": {}}}} if k == "taifex_last" else d
+    out = taifex.summary(S())
+    assert calls == [] and not out.get("date")                  # 沒有同步抓取；畫面照實沒有日期
+    monkeypatch.setattr(taifex, "_cache", {"v": None, "ts": 0.0})
+    import state_store
+    monkeypatch.setattr(state_store, "store", S())
+    assert freshness.current_dates().get("taifex") is None      # 舊版（無版本標記）期貨日期不採用
+    from pathlib import Path
+    assert "if(d.date>todayISO()||d.date<_txShown||" in Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")

@@ -680,6 +680,12 @@ def summary(store=None) -> Dict:
                         if _need_newer(last["futures"].get("date")):
                             _stl.insert(0, "futures")
                         _cache["v"], _cache["ts"] = dict(last, errors=[], stale=_stl), 0.0
+            else:
+                # 資料庫沒有可用的期貨（例如部署後舊版紀錄被剔除）：先放空的占位（ts=0），get_taifex() 立刻回它、
+                # 背景更新；不讓網頁請求同步等期交所占住執行緒（Claude 審查 12/08）。畫面照實顯示「—」
+                with _lock:
+                    if _cache["v"] is None:
+                        _cache["v"], _cache["ts"] = {"errors": [], "stale": [], "fetched_at": 0}, 0.0
         except Exception:
             pass
     data = get_taifex()

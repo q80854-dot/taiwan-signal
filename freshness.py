@@ -107,7 +107,9 @@ def current_dates() -> Dict[str, Optional[str]]:
         v = taifex._cache.get("v") or {}
         d = (v.get("futures") or {}).get("date")
         if not d and store:
-            d = ((store.get_meta("taifex_last") or {}).get("futures") or {}).get("date")
+            # 與網頁同一套規則：舊版紀錄、未來日期不採用（Claude 審查 12/08）
+            _tl = taifex._drop_future(store.get_meta("taifex_last") or {}, taifex._tpe_now().strftime("%Y-%m-%d"))
+            d = (_tl.get("futures") or {}).get("date")
         out["taifex"] = d
     except Exception:
         out["taifex"] = None
