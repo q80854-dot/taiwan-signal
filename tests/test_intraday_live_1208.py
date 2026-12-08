@@ -359,3 +359,69 @@ def test_frontend_prev_close_must_be_previous_weekday():
     assert st["漲跌點"] == "—" and st["振幅"] == "—"    # 最近日線不是前一個平日：不拿來算
     st2 = dict(_stats(_run("2026-12-08", HIST, ser)))
     assert st2["漲跌點"] == "+250.00"                  # 12/07 是前一個平日：可用
+
+
+# ── 收盤後官方回補（站主 12/08：「沒抓到的部分補齊」）──
+def _mi5():
+    with open(os.path.join(ROOT, "tests", "data", "mi5_index_20261207.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def test_backfill_parse_real_official_response():
+    import index_backfill
+    pts = index_backfill.parse(_mi5())
+    assert len(pts) == 271 and pts[0] == ("09:00", 40963.46) and pts[-1] == ("13:30", 38886.28)
+    assert all(t.endswith(tuple("0123456789")) and len(t) == 5 for t, _ in pts)
+    assert index_backfill.parse({"stat": "很抱歉，沒有符合條件的資料!"}) == []      # 還沒公布
+    assert index_backfill.parse({"stat": "OK", "fields": ["x"], "data": []}) is None
+
+
+def test_backfill_replaces_series_and_fills_gaps():
+    import index_backfill, threading
+    s = _S()
+    today = _today()
+    s.set_meta("index_intraday", {"date": today, "series": {"TAIEX": [["09:01", 40900.0, "09:01:10"], ["11:00", 39500.0, "11:00:20"]]},
+                                  "prev": {"TAIEX": 41000.0}, "last": {"TAIEX": {"price": 38890.0, "time": "13:30:00", "date": today}}})
+    pts = index_backfill.parse(_mi5())
+    assert index_backfill.apply(s, today, pts, threading.Lock())
+    cur = s.meta["index_intraday"]
+    assert len(cur["series"]["TAIEX"]) == 271 and cur["series"]["TAIEX"][-1] == ["13:30", 38886.28, "13:30:00"]
+    assert cur["official"]["TAIEX"]["n"] == 271
+    assert cur["prev"]["TAIEX"] == 41000.0 and cur["last"]["TAIEX"]["price"] == 38890.0   # 其他欄位不動
+    # 不完整（缺尾盤）不替換
+    s2 = _S()
+    assert not index_backfill.apply(s2, today, pts[:-30], threading.Lock()) and "index_intraday" not in s2.meta
+
+
+def test_backfill_job_waits_for_close_and_stops_when_done(monkeypatch):
+    import data_fetcher, index_backfill
+    from state_store import store
+    s = _S()
+    monkeypatch.setattr(store, "get_meta", s.get_meta)
+    monkeypatch.setattr(store, "set_meta", s.set_meta)
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda: {"session": "closed"})
+    calls = []
+    monkeypatch.setattr(index_backfill, "fetch", lambda ymd: calls.append(ymd) or index_backfill.parse(_mi5()))
+    _at(monkeypatch, 13, 30)
+    scheduled_jobs.job_index_backfill()
+    assert calls == []                                  # 13:40 前不抓
+    _at(monkeypatch, 13, 40)
+    scheduled_jobs.job_index_backfill()
+    assert calls == ["20261208"] and s.meta["index_intraday"]["official"]["TAIEX"]
+    _at(monkeypatch, 13, 50)
+    scheduled_jobs.job_index_backfill()
+    assert calls == ["20261208"]                        # 已換成官方就不再抓
+    monkeypatch.setattr(index_backfill, "fetch", lambda ymd: [])
+    s.meta.clear()
+    scheduled_jobs.job_index_backfill()
+    assert "index_intraday" not in s.meta               # 官方還沒公布：不動
+
+
+def test_frontend_labels_official_series():
+    ser = {"date": "2026-12-08", "series": {"TAIEX": [["09:00", 40963.46], ["09:01", 40900.0], ["13:30", 38886.28]]},
+           "prev": {"TAIEX": 41000.0}, "last": {}, "official": {"TAIEX": {"n": 271}}}
+    out = _run("2026-12-08", HIST, ser, open_=False)
+    assert "線圖已換成證交所官方每 5 秒指數統計" in out
+    ser.pop("official")
+    out2 = _run("2026-12-08", HIST, ser)
+    assert "收盤後會用證交所官方每 5 秒指數補齊" in out2

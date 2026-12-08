@@ -154,28 +154,28 @@ _BASELINE_JOB_IDS = set("""
     scheduler_tick shadow_resolve_boot shadow_resolve_daily twse_alt_probe typhoon_watch
     typhoon_watch_boot unpushed_boot_check warm_instrument warm_instrument_boot watch_ohlcv_warm
     world_warm world_warm_boot
-""".split()) | {"final_boot_catchup", "orphan_backtests", "index_tick"}   # 2026-12-06 NEW-05 開機補掃 08:20、SYS-02 孤兒回測；12/08 每分鐘指數取點
+""".split()) | {"final_boot_catchup", "orphan_backtests", "index_tick", "index_backfill"}   # 2026-12-06 NEW-05 開機補掃 08:20、SYS-02 孤兒回測；12/08 每分鐘指數取點
 
 
 def test_setup_scheduler_first_load_registers_all_jobs(monkeypatch):
     """首次載入（排程器尚未啟動）必須照常註冊全部排程並啟動，不可被重入判斷誤擋。
     逐一比對 id 集合（Codex 12/05 第4輪：只比數量時，換掉一個 id 仍會通過）。
-    REPORT_DELIVERY_LEDGER 沒開時 67 個（12/08 新增 index_tick；W10b 12/06 複審 #8；P0 租約 12/06 新增 final_boot_catchup、orphan_backtests）。"""
+    REPORT_DELIVERY_LEDGER 沒開時 68 個（12/08 新增 index_tick、index_backfill；W10b 12/06 複審 #8；P0 租約 12/06 新增 final_boot_catchup、orphan_backtests）。"""
     monkeypatch.delenv("REPORT_DELIVERY_LEDGER", raising=False)
     calls = _run_setup(monkeypatch, running=False)
     ids = sorted(c for c in calls if c not in ("start", "add_listener") and c)
     assert "start" in calls
-    assert len(_BASELINE_JOB_IDS) == 67
+    assert len(_BASELINE_JOB_IDS) == 68
     assert len(ids) == len(set(ids)), "排程 id 重複"
     assert set(ids) == _BASELINE_JOB_IDS, (sorted(set(ids) - _BASELINE_JOB_IDS), sorted(_BASELINE_JOB_IDS - set(ids)))
 
 
 def test_setup_scheduler_registers_report_retry_only_when_ledger_on(monkeypatch):
-    """W10b 12/06 複審 #8：REPORT_DELIVERY_LEDGER=1 時才多註冊 report_delivery_retry（68 個）。"""
+    """W10b 12/06 複審 #8：REPORT_DELIVERY_LEDGER=1 時才多註冊 report_delivery_retry（69 個）。"""
     monkeypatch.setenv("REPORT_DELIVERY_LEDGER", "1")
     calls = _run_setup(monkeypatch, running=False)
     ids = sorted(c for c in calls if c not in ("start", "add_listener") and c)
-    assert len(ids) == len(set(ids)) == len(_BASELINE_JOB_IDS) + 1 == 68
+    assert len(ids) == len(set(ids)) == len(_BASELINE_JOB_IDS) + 1 == 69
     assert set(ids) == _BASELINE_JOB_IDS | {"report_delivery_retry"}
 
 

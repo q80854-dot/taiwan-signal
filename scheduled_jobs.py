@@ -1533,6 +1533,30 @@ def job_index_tick():
         logger.warning(f"job_index_tick: {e}")
 
 
+def job_index_backfill():
+    """收盤後（13:40～15:50 每 10 分鐘）抓證交所官方每 5 秒指數，把今日分時整條換成官方資料、補齊盤中沒取到的時段。
+    已換成官方的就不再抓；官方還沒公布或不完整就等下一輪（index_backfill 模組說明）。"""
+    import realtime
+    n = realtime.now_tpe()
+    if n.weekday() > 4 or n.hour * 60 + n.minute < 13 * 60 + 40:
+        return
+    from data_fetcher import get_market_session
+    if get_market_session().get("session") == "holiday":
+        return
+    try:
+        from state_store import store
+        import index_backfill
+        today = n.strftime("%Y-%m-%d")
+        cur = store.get_meta("index_intraday") or {}
+        if cur.get("date") == today and ((cur.get("official") or {}).get("TAIEX")):
+            return
+        pts = index_backfill.fetch(n.strftime("%Y%m%d"))
+        if pts and index_backfill.apply(store, today, pts, _INDEX_SERIES_LOCK):
+            logger.info(f"job_index_backfill: 今日分時已換成證交所官方每 5 秒指數（{len(pts)} 個整分）")
+    except Exception as e:
+        logger.warning(f"job_index_backfill: {e}")
+
+
 def _take_snapshot(save_live=True, save_bars=False):
     """抓全市場 MIS 快照。save_live：存盤中快照；save_bars：把 13:33 之後的定案 OHLCV 另存（供收盤掃描當官方日 K 用）。"""
     import realtime
