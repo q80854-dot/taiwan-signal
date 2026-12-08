@@ -160,3 +160,22 @@ def test_analyst_rate_limit_backs_off_globally(monkeypatch):
     df._ANALYST_RL["until"] = 0
     df._ANALYST_CACHE.clear()
     assert df.fetch_analyst_consensus("2330.TW")["target_mean"] == 1200 and df._ANALYST_RL["n"] == 0
+
+
+def test_analyst_empty_info_is_failure_not_no_coverage(monkeypatch):
+    """12/08 依賴升級：yfinance 1.x 被 Yahoo 拒絕時回空 dict 不拋例外；不可當「無分析師覆蓋」快取 6 小時。"""
+    import data_fetcher as df
+    import yfinance
+    monkeypatch.setattr(df, "_ANALYST_CACHE", {})
+    monkeypatch.setattr(df, "_ANALYST_RL", {"until": 0.0, "n": 0})
+
+    class T:
+        def __init__(self, s):
+            pass
+
+        def get_info(self):
+            return {}
+    monkeypatch.setattr(yfinance, "Ticker", T)
+    assert df.fetch_analyst_consensus("2330.TW") is None
+    ts, data = df._ANALYST_CACHE["2330.TW"]
+    assert data is None and time.time() - ts > df._ANALYST_TTL - 700     # 10 分鐘後重試，不是 6 小時
