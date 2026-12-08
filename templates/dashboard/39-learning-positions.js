@@ -414,7 +414,7 @@ async function renderPortfolioRisk(){
     if(!r.ok){hide();return;}                 // 非機主(403)/未登入(401)→ 不顯示
     const d=await r.json();
     if(!d||!d.ok){hide();return;}              // 非機主/計算失敗→ 不顯示
-    if(!d.n&&d.unpriced&&d.unpriced.length){   // 有開倉但缺股數／進場價：不可說成沒有開倉
+    if(!d.n&&((d.unpriced||[]).length||(d.qty_unresolved||[]).length)){   // 有開倉但缺股數／進場價或股數單位不明：不可說成沒有開倉（12/08 #233 審查 MEDIUM-1）
       box.innerHTML='<div class="panel card"><div class="panel-body"><div class="empty" style="margin:0">'+safe(d.message||'有開倉部位缺資料，無法計算組合風險')+'</div></div></div>';
       lab.style.display='';box.style.display='';return;
     }
@@ -427,7 +427,7 @@ async function renderPortfolioRisk(){
     const kpi=(lab,val,sub,c)=>`<div class="kpi" style="border:1px solid var(--line);border-radius:8px;padding:10px 12px"><div class="kpi-label">${lab}</div><div class="kpi-val" style="font-size:20px;color:${c||'var(--t1)'}">${val}</div><div class="kpi-sub">${sub||''}</div></div>`;
     let html='<div class="panel card"><div class="panel-body">'
       +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px">'
-      +kpi('最壞同時停損', (d.worst_case_incomplete&&!d.worst_case_loss)?'未知':f(d.worst_case_loss_pct,'%')+(d.worst_case_incomplete?'＋未知':''), d.worst_case_incomplete?('未含 '+[(d.stop_missing||[]).length?(d.stop_missing.length+' 檔缺停損價（'+safe(d.stop_missing.join('、'))+'）'):'',(d.unpriced||[]).length?(d.unpriced.length+' 筆缺股數或進場價（'+safe(d.unpriced.join('、'))+'）'):''].filter(Boolean).join('、')):'TWD '+f(d.worst_case_loss)+'（進場→停損×股數，未含費用/跳空）', col(-1))
+      +kpi('最壞同時停損', (d.worst_case_incomplete&&!d.worst_case_loss)?'未知':f(d.worst_case_loss_pct,'%')+(d.worst_case_incomplete?'＋未知':''), d.worst_case_incomplete?('未含 '+[(d.stop_missing||[]).length?(d.stop_missing.length+' 檔缺停損價（'+safe(d.stop_missing.join('、'))+'）'):'',(d.unpriced||[]).length?(d.unpriced.length+' 筆缺股數或進場價（'+safe(d.unpriced.join('、'))+'）'):'',(d.qty_unresolved||[]).length?(d.qty_unresolved.length+' 筆股數單位不明（'+safe(d.qty_unresolved.map(u=>u.code||'').join('、'))+'）'):''].filter(Boolean).join('、')):'TWD '+f(d.worst_case_loss)+'（進場→停損×股數，未含費用/跳空）', col(-1))
       +kpi('總曝險', f(d.gross_pct,'%'), f(d.n)+' 檔・多 '+f(d.long_pct,'%')+'／空 '+f(d.short_pct,'%'))
       +kpi('淨方向曝險', f(d.net_pct,'%'), '多−空', col(d.net_pct))
       +kpi('最大單一部位', f(d.largest&&d.largest.pct,'%'), (d.largest?safe(d.largest.code||''):'—'))

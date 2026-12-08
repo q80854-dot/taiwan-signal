@@ -147,6 +147,20 @@ def _orphan_alert(rs: Dict, background: bool = True) -> bool:
 # 不會再跑一次。入帳前寫下標記、推播步驟結束後清除；之後（開機或下一場掃描開始時）看到超過
 # PUSH_PENDING_STALE_SEC 仍未清除的標記，就通知站主。不自動補發：推播是否已部分送出無法確定，與投遞帳本
 # 「結果不明不自動重送」的原則一致。
+def _alert_qty_quarantine(sig: Dict, qr) -> None:
+    """進行中訊號股數無法可信解析或為 0：結算會隔離它、它也不會自己到期。每筆訊號只通知站主一次（30 天內）。"""
+    try:
+        from state_store import store
+        sid = sig.get("id") or f"{sig.get('ticker')}:{sig.get('generated_at')}"
+        if store.claim_notice(f"alert:qty_quarantine:{sid}", 30 * 86400):
+            from telegram_bot import send_alert
+            send_alert(f"⚠️ 進行中訊號 {sig.get('name') or ''}（{sig.get('code') or sig.get('ticker') or sid}）股數"
+                       f"{'為 0' if qr.status == 'zero' else '無法解析（' + str(qr.status) + '）'}，系統不會自動結算或到期，"
+                       f"仍計入持倉檔數。請到網站確認並手動處理。", "warning", private=True)
+    except Exception as e:
+        logger.warning(f"_alert_qty_quarantine: {e}")
+
+
 def _alert_unresolvable(sig: Dict) -> None:
     """缺停損價（或代號、方向）的進行中訊號無法自動結算：每筆訊號只通知站主一次（30 天內）。"""
     try:
@@ -2540,6 +2554,7 @@ class TWScanEngine:
                 _qr = _resolve_shares(sig)
                 if not _qr.trusted or not _qr.shares:
                     logger.error(f"_resolve_pending_signals: {sig.get('id')} {ticker} 數量無法解析（{_qr.status}：{_qr.reason}），隔離不結算")
+                    _alert_qty_quarantine(sig, _qr)   # 12/08 #233 審查：隔離列不會自己到期，股數 0 也不會觸發資金檢查告警 → 通知站主一次
                     continue
                 shares = _qr.shares
                 if not bars or not entry:

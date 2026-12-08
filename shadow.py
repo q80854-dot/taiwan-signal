@@ -1411,7 +1411,7 @@ def resolve_pending(max_rows=30000):
     try:
         ensure_table()
         from state_store import store
-        from config import CIRCUIT_BREAKER, COMMISSION_RATE, SLIPPAGE_RATE, SHORT_BORROW_ANNUAL, sell_tax_rate
+        from config import CIRCUIT_BREAKER
         cleanup_absurd_metrics()      # 每次結算都檢查非物理值列（2026-11-12 起不再只跑一次）
         cutoff = (datetime.now(TPE) - timedelta(days=45)).strftime("%Y-%m-%d")
         # 退市／長期無資料的訊號若一直留在 pending，壞結果（下市、停牌）會從統計中消失（存活者偏誤）。

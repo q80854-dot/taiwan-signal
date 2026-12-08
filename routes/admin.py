@@ -261,8 +261,14 @@ def api_admin_export():
         import os as _os, re as _re, hashlib as _hl
         dfrom, dto = request.args.get("from") or None, request.args.get("to") or None
         for _d in (dfrom, dto):
-            if _d is not None and not _re.fullmatch(r"\d{4}-\d{2}-\d{2}", _d):
-                return jsonify({"error": "日期格式須為 YYYY-MM-DD"}), 400
+            if _d is not None:
+                # 只收 ASCII 數字的真實日期（全形數字、2026-13-45 一律拒絕；#233 審查 LOW-5）
+                try:
+                    if not _re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", _d):
+                        raise ValueError
+                    _core.datetime.strptime(_d, "%Y-%m-%d")
+                except ValueError:
+                    return jsonify({"error": "日期格式須為 YYYY-MM-DD"}), 400
         if dfrom and dto and dfrom > dto:
             return jsonify({"error": "from 不可晚於 to"}), 400
         body, n = shadow.export_csv(kind, status, dfrom, dto)

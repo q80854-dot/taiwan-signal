@@ -172,6 +172,7 @@ def fit_to_cash(sig, cash, risk_left=None):
     _code = sig.get("ticker") or sig.get("code")
     rt = calc_trade_cost(price, new, "buy", _code)["total_cost"] + calc_trade_cost(price, new, "sell", _code)["total_cost"]
     sig.update({"suggested_shares": new, "suggested_lots": round(new / SHARES_PER_LOT, 3),
+                "qty_unit_schema": "engine_v1",        # 上面兩欄已是引擎口徑（股／張）；避免 DB 列帶舊標記寫成 NULL（#233 審查 LOW-3）
                 "risk_twd": round(new * rps, 0), "risk_pct": round(new * rps / bal * 100, 2),
                 "position_value": round(pv, 0), "roundtrip_cost": round(rt, 0),
                 "breakeven_pct": round(rt / pv * 100, 3) if pv else 0, "cash_capped": True})

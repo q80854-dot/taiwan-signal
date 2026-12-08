@@ -756,7 +756,7 @@ def portfolio_risk(open_rows: List[Dict], balance: float = None) -> Dict:
         _qr = _resolve_shares(r) if (r.get("suggested_shares") is not None or r.get("suggested_lots") is not None) \
             else _resolve_shares({"suggested_shares": r.get("shares")})
         if not _qr.trusted:                       # 2026-11-27 週報 P1-1：不明數量不可默默略過＝低估風險，回報出來
-            unresolved.append({"id": r.get("id"), "code": r.get("code"), "status": _qr.status, "reason": _qr.reason})
+            unresolved.append({"id": r.get("id"), "code": r.get("code") or r.get("ticker"), "status": _qr.status, "reason": _qr.reason})
             continue
         sh = _qr.shares
         px = float(r.get("entry_price") or r.get("entry") or 0)

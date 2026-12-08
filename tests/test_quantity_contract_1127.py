@@ -165,3 +165,40 @@ def test_scanner_and_risk_panel_agree_on_same_position():
     pr = rm.portfolio_risk([dict(row)], balance=1_000_000)
     assert pr["worst_case_loss"] == 10000
     assert q.shares_or_raise(dict(row)) * row["entry_price"] == 200000
+
+
+# ═══════ 12/08 移植後獨立審查修正 ═══════
+def test_fit_to_cash_marks_engine_schema_so_save_never_nulls():
+    """LOW-3：DB 列（db_row_v1）送進 fit_to_cash 縮股後，suggested_lots 已是張數，schema 必須改標 engine_v1。"""
+    from signal_engine import fit_to_cash
+    from state_store import _save_shares
+    sig = {"ticker": "ZZQ1.TW", "direction": "buy", "entry_price": 100.0, "stop_loss": 95.0,
+           "suggested_shares": 1000, "suggested_lots": 1000, "qty_unit_schema": DB}
+    out = fit_to_cash(sig, 50000, 10 ** 9)
+    assert out["suggested_shares"] == 500 and out["qty_unit_schema"] == "engine_v1"
+    assert _save_shares(out) == 500
+
+
+def test_portfolio_risk_unresolved_only_is_not_reported_as_empty():
+    """MEDIUM-1：只有股數無法解析的部位時，不可回成「目前無開倉部位」。"""
+    from risk_manager import portfolio_risk
+    d = portfolio_risk([{"id": 1, "ticker": "ZZQ2.TW", "entry_price": 100.0, "stop_loss": 95.0,
+                         "suggested_lots": None, "suggested_shares": None, "qty_unit_schema": DB, "risk_twd": 500}])
+    assert d["n"] == 0 and d["worst_case_incomplete"] is True and d["qty_unresolved"]
+    assert d["qty_unresolved"][0]["code"] == "ZZQ2.TW" and "目前無開倉部位" not in d["message"]
+    js = open("templates/dashboard/39-learning-positions.js", encoding="utf-8").read()
+    assert "(d.qty_unresolved||[]).length" in js
+
+
+def test_settlement_quarantine_alerts_owner_once(monkeypatch):
+    """LOW-MEDIUM-2：結算隔離（股數不明或 0）要通知站主，且同一筆只通知一次。"""
+    import scanner, state_store, telegram_bot
+    from quantity import resolve_shares
+    sent, seen = [], set()
+    monkeypatch.setattr(state_store.store, "claim_notice", lambda k, ttl=600: (k not in seen) and not seen.add(k))
+    monkeypatch.setattr(telegram_bot, "send_alert", lambda msg, *a, **k: sent.append((msg, k)))
+    sig = {"id": "q1", "ticker": "ZZQ3.TW", "suggested_lots": 0, "qty_unit_schema": DB}
+    qr = resolve_shares(sig)
+    scanner._alert_qty_quarantine(sig, qr)
+    scanner._alert_qty_quarantine(sig, qr)
+    assert len(sent) == 1 and "為 0" in sent[0][0] and sent[0][1].get("private") is True

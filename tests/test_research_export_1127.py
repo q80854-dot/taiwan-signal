@@ -72,3 +72,9 @@ def test_date_range_injection_and_checksum(cl):
 def test_bad_dates_rejected(cl, qs):
     _login(cl, "owner-default@example.test")
     assert cl.get(URL + qs).status_code == 400
+
+
+@pytest.mark.parametrize("qs", ["?from=２０３１-０２-０１", "?to=2031-13-45", "?from=2031-02-30"])
+def test_non_ascii_or_impossible_dates_rejected(cl, qs):
+    _login(cl, "owner-default@example.test")
+    assert cl.get(URL + qs).status_code == 400
