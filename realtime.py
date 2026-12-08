@@ -401,6 +401,7 @@ def fetch_indices(fallback: bool = True) -> Dict[str, Dict]:
     n_try = 0 if _mis_breaker_open() else 2      # 斷路中直接走下方官方日線備援
     n_bad = 0
     aborted = False
+    saw_ok = False                               # 有一次 200 且是 JSON（即使尚無成交）就代表連線正常
     got = {}
     for attempt in range(n_try):
         try:
@@ -413,7 +414,9 @@ def fetch_indices(fallback: bool = True) -> Dict[str, Dict]:
             if r.status_code != 200:
                 n_bad += 1
             else:
-                for row in (r.json().get("msgArray") or []):
+                rows = r.json().get("msgArray") or []
+                saw_ok = True
+                for row in rows:
                     q = parse_mis_row(row)
                     if q and q.get("price") and q.get("code") in want:
                         got[q["code"]] = q
@@ -431,7 +434,8 @@ def fetch_indices(fallback: bool = True) -> Dict[str, Dict]:
     # 斷路計數（2026-12-08 Codex 第 3、4 輪）：指數成功不歸零共用的連續失敗次數（不讓指數掩蓋個股批次的故障）；
     # 指數另有自己的連續失敗計數：一輪兩次都是連線失敗或非 200 算失敗一輪，連續 2 輪以上才開始計入共用斷路
     # （零星一輪失敗不累積到共用斷路、停掉正常的個股報價）；別的執行緒中途跳閘就不記。
-    if out:
+    # Codex 第 5 輪：200 但 msgArray 為空也是正常回應，要中斷連續失敗計數（不讓「失敗輪、空輪」交錯累積到跳閘）
+    if out or saw_ok:
         _stats["idx_consec_fail"] = 0
     elif not aborted and n_try and n_bad >= n_try:
         _stats["idx_consec_fail"] = _stats.get("idx_consec_fail", 0) + 1

@@ -509,6 +509,7 @@ function m6IntraTick(){if(_x6.itT)return;let k=0;
        休市日（後端回 trading_day=false）不讀（2026-12-08 Codex 第 3 輪） */
     const m=m6TpeMin(),td=x7Today(),H=((_x6.m.hist||{}).series)||[],ld=String((H[H.length-1]||{}).d||'').slice(0,10),sr=_x6.m.ser||{};
     if(m==null||m<810||m>960)return;
+    if(sr.date===td&&sr.trading_day===false)return;   /* 已知今天休市：盤後不補讀（Codex 第 5 輪） */
     const needSer=!(sr.date===td&&(sr.official||{}).TAIEX)&&!(m<=825?k%3:k%15),needHist=ld!==td&&m>=815&&!(k%15);if(!needSer&&!needHist)return;
     let redraw=false;
     if(needSer){const s=await x6Get('/api/intraday/series?symbol=TAIEX',15e3);if(s&&_x6.m){_x6.m.ser=s;redraw=true;}}

@@ -699,7 +699,8 @@ def test_round4_tick_holiday_check_only_for_today():
     fn = s[s.index("function m6IntraTick(){"):s.index("function m6Draw(){")]
     assert "s0.date===x7Today()&&s0.trading_day===false&&k%15" in fn
     assert fn.index("s0.trading_day===false") < fn.index("if(_mktOpenNow())")
-    assert "sr.trading_day===false" not in fn
+    # 第 5 輪：盤後區段也認「今天休市」，不補讀
+    assert fn.index("sr.date===td&&sr.trading_day===false") > fn.index("m<810||m>960")
 
 
 def test_round4_no_rewrite_when_official_and_nothing_new():
@@ -712,3 +713,34 @@ def test_round4_no_rewrite_when_official_and_nothing_new():
     s.set_meta = lambda k, v: writes.append(k)
     scheduled_jobs._append_index_series(s, {"indices": {"TAIEX": _ix(38900.0, "13:30:00")}})   # 同一筆再來一次
     assert writes == []
+
+
+# ── 2026-12-08 Codex 第 5 輪 ──
+def test_round5_empty_200_breaks_index_failure_streak(monkeypatch):
+    state = {"ok": False}
+
+    class Empty:
+        status_code = 200
+
+        def json(self):
+            return {"msgArray": []}                      # 有回應但尚無成交
+
+    class Bad:
+        status_code = 429
+
+        def json(self):
+            raise ValueError
+
+    monkeypatch.setattr(realtime, "_get_session", lambda: type("S", (), {"get": lambda self, *a, **k: Empty() if state["ok"] else Bad()})())
+    monkeypatch.setattr(realtime, "_mis_throttle", lambda: None)
+    monkeypatch.setattr(realtime.time, "sleep", lambda s: None)
+    monkeypatch.setitem(realtime._stats, "mis_consec_fail", 0)
+    monkeypatch.setitem(realtime._stats, "idx_consec_fail", 0)
+    monkeypatch.setitem(realtime._stats, "mis_breaker_until", None)
+    monkeypatch.setitem(realtime._stats, "mis_trips", 0)
+    for i in range(8):                                   # 失敗輪、空回應輪交替：不累積
+        state["ok"] = bool(i % 2)
+        assert realtime.fetch_indices(fallback=False) == {}
+    assert realtime._stats["idx_consec_fail"] == 0
+    assert realtime._stats["mis_consec_fail"] == 0 and not realtime._mis_breaker_open()
+    monkeypatch.setitem(realtime._stats, "mis_breaker_until", None)
