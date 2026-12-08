@@ -289,7 +289,7 @@ def test_frontend_wiring_strings():
     assert "if(ifs&&!(ifs.dates||[]).length)_x6.t['/api/market/inst-flow-sectors?days=5']=0;" in HTML                       # 沿用的舊分時不畫成今日
     assert "then(j=>(j&&typeof j==='object')?((!r.ok&&!j.error)?Object.assign({},j,{error:'http_'+r.status}):j):{error:'bad_response_'+r.status})" in HTML   # 代理回空的 5xx 不說成「尚未產生」
     assert "onclick=\"b7Run('${jsA(String(r.ticker).split('.')[0])}')" in HTML
-    assert "ser&&!serOld&&ser.prev" in HTML and "const yl=[[hi,'最高'],[lo,'最低']].concat(pv?[[+pv,'昨收']]:[])" in HTML   # 12/08 昨收改標在圖上
+    assert "ser&&!serOld&&ser.prev" in HTML and ".concat(pv?[[+pv,'昨收',_pvL?'left':'right']]:[])" in HTML   # 12/08 昨收改標在圖上（與其他標籤太近時放左邊）
 
 
 # ---------- 瀏覽器行為 ----------
