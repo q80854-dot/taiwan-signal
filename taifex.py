@@ -138,7 +138,9 @@ def parse_options(rows: List[Dict]) -> Dict:
 def options_date(rows: List[Dict]) -> Optional[str]:
     """臺指選擇權三大法人那批資料自己的日期（2026-12-04 審查：期貨可能已由網站 CSV 更新到今天，
     選擇權 OpenAPI 仍是前一交易日；卡片不能把前一天的選擇權數字放在今天的期貨日期下）。"""
-    ds = {_iso(r.get("Date")) for r in rows or [] if r.get("ContractCode") == "臺指選擇權"}
+    # 只看真正可用的列（身份別、買賣權別、有限的淨口數都有）：較新一天整批無效時不蓋掉較早的有效資料（Codex 12/08 第 4 輪）
+    ds = {_iso(r.get("Date")) for r in rows or [] if r.get("ContractCode") == "臺指選擇權" and r.get("Item")
+          and str(r.get("CallPut", "")).upper() in ("CALL", "PUT") and _num(r.get("OpenInterest(Net)")) is not None}
     ds.discard(None)
     return max(ds) if ds else None
 
@@ -398,11 +400,12 @@ def get_taifex(force: bool = False) -> Dict:
     v = merge_keep_last(fetch_taifex(), _cache["v"])
     v = apply_finmind(v)
     with _lock:
-        # 並行刷新時，較舊的結果最後寫入也不能讓大額交易人日期倒退（在鎖內與當下快取再比一次）
-        _cur = (_cache["v"] or {}).get("large") or {}
-        _new = v.get("large") or {}
-        if _cur.get("date") and _new.get("date") and _new["date"] < _cur["date"]:
-            v["large"] = _cur
+        # 並行刷新時（例如排程 force 與背景更新重疊），別的執行緒可能已寫入較新的結果：在鎖內與當下快取再合併一次，
+        # 缺的項目沿用、日期不倒退；先前已標的「沿用前次」保留（Codex 12/08 第 4 輪）
+        if _cache["v"] is not None:
+            _st0 = list(v.get("stale") or [])
+            v = merge_keep_last(v, _cache["v"])
+            v["stale"] = list(dict.fromkeys(_st0 + list(v.get("stale") or [])))
         _cache["v"], _cache["ts"] = v, time.time()
     return v
 
@@ -480,12 +483,13 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
                 store.set_meta("taifex_last", rec)
     except Exception:
         pass
-    hist = store.get_meta("taifex_hist") or {}
     pcr = next((p for p in reversed((data.get("pcr") or [])) if p["date"] == d), None)
-    hist[d] = {"equiv": {k: v["equiv_net_oi"] for k, v in fut["items"].items()}, "pcr_oi": pcr["oi_ratio"] if pcr else None}
-    for k in sorted(hist)[:-40]:
-        hist.pop(k, None)
-    store.set_meta("taifex_hist", hist)
+    with _hist_lock:                       # 讀－改－寫整份歷史：並行時不互相抹掉對方新增的日期（Codex 12/08 第 4 輪）
+        hist = store.get_meta("taifex_hist") or {}
+        hist[d] = {"equiv": {k: v["equiv_net_oi"] for k, v in fut["items"].items()}, "pcr_oi": pcr["oi_ratio"] if pcr else None}
+        for k in sorted(hist)[:-40]:
+            hist.pop(k, None)
+        store.set_meta("taifex_hist", hist)
     return d
 
 

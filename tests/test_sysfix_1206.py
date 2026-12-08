@@ -890,3 +890,21 @@ def test_taifex_round3_1208(monkeypatch):
     monkeypatch.setitem(taifex._cache, "ts", 0.0)
     v = taifex.get_taifex(force=True)
     assert v["large"]["top10_net"] == 10
+
+
+# Codex 12/08 第 4 輪：並行刷新缺大額時不清掉快取；選擇權較新一天整批無效時用較早的有效日
+def test_taifex_round4_1208(monkeypatch):
+    newer = {"futures": {"date": "2026-12-05", "items": {"x": {}}}, "large": {"date": "2026-12-05", "top10_net": 10}}
+    def fake_fetch():
+        taifex._cache["v"] = newer
+        return {"futures": {"date": "2026-12-05", "items": {"x": {}}}, "errors": []}
+    monkeypatch.setattr(taifex, "fetch_taifex", fake_fetch)
+    monkeypatch.setattr(taifex, "apply_finmind", lambda v: v)
+    monkeypatch.setitem(taifex._cache, "v", None)
+    monkeypatch.setitem(taifex._cache, "ts", 0.0)
+    v = taifex.get_taifex(force=True)
+    assert v["large"]["top10_net"] == 10 and "large" in v["stale"]
+    rows = [{"ContractCode": "臺指選擇權", "Item": "外資及陸資", "CallPut": "CALL", "Date": "20261205", "OpenInterest(Net)": "NaN"},
+            {"ContractCode": "臺指選擇權", "Item": "外資及陸資", "CallPut": "CALL", "Date": "20261204", "OpenInterest(Net)": "7"}]
+    assert taifex.options_date(rows) == "2026-12-04"
+    assert taifex.parse_options(rows) == {"外資及陸資": {"call_net_oi": 7.0}}
