@@ -117,7 +117,11 @@ def _get_session() -> requests.Session:
             s = requests.Session()
             s.headers.update(_HEADERS)
             try:
-                s.get(MIS_HOME, timeout=(4, 8))      # 取 session cookie（MIS 有時需要）
+                # 取 session cookie（MIS 有時需要）。串流讀取並限總時間 12 秒：對方一點一點送資料時不讓暖機無限期卡住
+                # 持鎖的執行緒（Codex 12/08 第 9 輪）
+                _w = s.get(MIS_HOME, timeout=(4, 8), stream=True)
+                _read_capped(_w, time.time() + 12)
+                _w.close()
             except Exception:
                 pass
             _session, _session_at = s, time.time()
@@ -154,8 +158,10 @@ def parse_mis_row(r: Dict) -> Optional[Dict]:
     trade_time = r.get("t")
     if price is None:
         price = _num(tr.get("z"))
-        if price is not None and tr.get("t"):
-            trade_time = tr.get("t")
+        if price is not None:
+            # 價格取自最近一筆成交時，時間也必須取自同一筆；沒有就當時間不明（不拿這一盤的 t 冒充成交時間，
+            # 否則盤中成交會被當成 13:30 收盤撮合寫進日 K；Codex 12/08 第 9 輪）
+            trade_time = tr.get("t") or None
     prev = _num(r.get("y"))
     d = str(r.get("d") or "")
     date = f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) == 8 else None
@@ -241,6 +247,27 @@ def _capped(fn, end: float, default, name: str = ""):
         logger.warning(f"snapshot：{name or '子工作'} 失敗 {type(box['e']).__name__} {box['e']}")
         return default
     return box.get("v", default)
+
+
+def _is_timeout(e: BaseException) -> bool:
+    """例外（含 requests 包裝過的底層例外）是否為讀取／連線逾時。串流讀本文時 urllib3 的 ReadTimeoutError
+    會被包成 requests.ConnectionError，只看 requests.Timeout 會漏判（Codex 12/08 第 9 輪）。"""
+    import socket
+    seen = 0
+    stack = [e]
+    while stack and seen < 12:
+        x = stack.pop()
+        seen += 1
+        if x is None:
+            continue
+        if isinstance(x, (requests.Timeout, socket.timeout, TimeoutError)):
+            return True
+        if type(x).__name__ in ("ReadTimeoutError", "ConnectTimeoutError"):
+            return True
+        stack += [getattr(x, "__cause__", None), getattr(x, "__context__", None)]
+        stack += [a for a in getattr(x, "args", ()) if isinstance(a, BaseException)]
+        stack.append(getattr(x, "reason", None) if isinstance(getattr(x, "reason", None), BaseException) else None)
+    return False
 
 
 def _read_capped(r, end: Optional[float]):
@@ -352,7 +379,7 @@ def _fetch_batch(part: List[str], deadline: Optional[float] = None) -> Dict[str,
                 _stats["mis_trips"] = 0
             return out
         except Exception as e:
-            if not (cut and (isinstance(e, requests.Timeout) or "讀取超過期限" in str(e))):
+            if not (cut and (_is_timeout(e) or "讀取超過期限" in str(e))):
                 real_fail = True                          # 逾時被期限壓短而逾時的，不能證明 MIS 有問題
             if not _rec:
                 _mis_health(False, _t0, None, e)          # 連線類例外（逾時、DNS）；HTTP 回應已在上面記過
@@ -496,7 +523,11 @@ def fetch_fugle(code: str, st: Optional[Dict] = None, reserve: Optional[int] = N
             if st is not None:
                 st["status"] = "local_limit"
             return None
-        r = requests.get(f"{FUGLE_BASE}/stock/intraday/quote/{code}", headers={"X-API-KEY": key}, timeout=(3, 6))
+        r = requests.get(f"{FUGLE_BASE}/stock/intraday/quote/{code}", headers={"X-API-KEY": key}, timeout=(3, 6), stream=True)
+        if r.status_code == 200:
+            r = _read_capped(r, time.time() + 9)    # 讀本文總時間上限（Codex 12/08 第 9 輪：不讓慢速回應卡住背景執行緒）
+        elif hasattr(r, "close"):
+            r.close()
         _stats["fugle_last_status"] = r.status_code
         if st is not None:
             st["status"] = r.status_code
@@ -549,6 +580,17 @@ def get_quote(code: str, market: Optional[str] = None) -> Optional[Dict]:
     q = fetch_mis([(code, market)]).get(code)
     if not q or not q.get("price"):
         fq = fetch_fugle(code)
+        # 富果今天的列要過與風控現價相同的檢查（Codex 12/08 第 9 輪：單檔入口原本只比日期）：
+        # 逐列合理性（含收盤集合競價、未來時間）、市場相符、未被快照降級、昨收（參考價）等於官方上一交易日收盤
+        _now = now_tpe()
+        _td = _now.strftime("%Y-%m-%d")
+        if fq and fq.get("date") == _td:
+            _off = _off_cache.get("map") if _off_cache.get("day") == _td else {}
+            if not (not _demoted("fugle") and _row_ok(fq, _td, _now.hour * 60 + _now.minute, close_rule=False)
+                    and _fugle_mk_ok(fq, market) and _prev_ok(code, fq, _off or {}, {"checked": 0, "bad": 0})):
+                fq = None
+        elif fq and not _fugle_mk_ok(fq, market):
+            fq = None
         # 富果備援只在不比 MIS 舊時採用：MIS 已確認「今天尚無成交」時，不拿前一交易日的價格蓋掉（Codex #291 第 6 輪）
         if fq and (not q or (fq.get("date") or "") >= (q.get("date") or "")):
             q = fq
@@ -819,6 +861,11 @@ def _prev_ok(code, q, off_prev: Dict, check: Dict) -> bool:
         check["bad"] += 1
         return False
     check["checked"] += 1
+    if q.get("ref_mismatch"):
+        # 昨收與官方相符，但來源的今日漲跌停推不出這個昨收：今天的參考價不是昨收（除權息、減資）。來源可能仍把舊價
+        # 配上今天時間，價格也落在漲跌幅帶內，逐列檢查擋不住；這種日子寧可缺價（計入 exdiv，不算來源錯誤；Codex 12/08 第 9 輪）
+        check["exdiv"] = check.get("exdiv", 0) + 1
+        return False
     lo_b, hi_b = oc * 0.895, oc * 1.105
     for k in ("price", "open", "high", "low"):
         v = _num(q.get(k))
@@ -1218,7 +1265,7 @@ def snapshot(universe: List[Dict]) -> Dict:
     n_cov_mis = sum(1 for c in _req_stk if _known(mis_q.get(c)))
     _fl = lambda n: math.floor(n * 10000 / n_stk) / 10000 if n_stk else None
     chk["health"] = {k: {"demoted": _demoted(k), "why": v["why"] if _demoted(k) else None} for k, v in _bk_health.items()}
-    return {"at": time.time(), "n_req": len(pairs), "n_ok": len(quotes), "n_missing": missing,
+    return {"at": time.time(), "started_at": t0, "n_req": len(pairs), "n_ok": len(quotes), "n_missing": missing,
             "secs": round(time.time() - t0, 1), "quotes": slim, "quotes_cnyes": slim_c, "quotes_yahoo": slim_y,
             "quotes_fugle": slim_f, "breadth": breadth, "breadth_mis": breadth_mis, "indices": indices,
             "completeness": round(len(quotes) / len(pairs), 4) if pairs else None,

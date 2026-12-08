@@ -1567,7 +1567,13 @@ def _take_snapshot(save_live=True, save_bars=False):
         # 2026-12-03 資料來源稽核：成交量缺值的不存（原本缺值記成 0 張，收盤掃描會把它當成「當天沒量」）
         # 逐檔確認收盤（Codex 12/08 第 8 輪）：13:40 前只存成交時間 13:30:00 以後的列（MIS 已處理這檔的收盤撮合）；
         # 其餘（MIS 還沒更新、或這檔收盤沒有成交）留給 13:40 起的補抓——那時 MIS 已全部定案，最後成交就是收盤
-        _settled = _nn.hour * 60 + _nn.minute >= 13 * 60 + 40
+        # 「已全部定案」以這一輪送出請求的時間判斷，不用完成時間（13:39 送出、13:40 後才完成的批次仍可能是收盤前的值；
+        # Codex 12/08 第 9 輪）
+        try:
+            _st = datetime.fromtimestamp(float(snap.get("started_at") or snap.get("at") or 0), tz=timezone.utc) + timedelta(hours=8)
+        except Exception:
+            _st = _nn
+        _settled = _st.strftime("%Y-%m-%d") == today and _st.hour * 60 + _st.minute >= 13 * 60 + 40
         bars = {c: [q[7], q[8], q[9], q[0], q[2]] for c, q in snap["quotes"].items()
                 if len(q) > 9 and q[4] == today and q[0] and q[7] and q[8] and q[9] and q[2] is not None
                 and (_settled or str(q[3] or "")[:8] >= "13:30:00")
@@ -1687,10 +1693,10 @@ def _backfill_final_bars(today: str) -> bool:
     pairs = [(s["code"], s.get("market")) for s in _uni if s["code"] not in have]
     if not pairs:
         return True
-    quotes = realtime.fetch_mis(pairs)
+    _nb = realtime.now_tpe()                                # 送出請求的時間（判斷是否已全部定案；Codex 12/08 第 9 輪：不用完成時間）
+    quotes = realtime.fetch_mis(pairs, deadline=_t.time() + 240)   # 有期限：MIS 卡住時不讓排程卡住（Codex 12/08 第 9 輪）
     # 13:40 以後 MIS 已全部處理收盤撮合：剩下成交時間早於 13:30 的是收盤沒有成交的冷門股，最後成交就是收盤，照補。
     # 13:40 以前（只有手動觸發會走到）逐檔只補 13:30 以後的列（Codex＋Claude 12/08 第 8 輪：不用整批多數決）
-    _nb = realtime.now_tpe()
     _settled = _nb.hour * 60 + _nb.minute >= 13 * 60 + 40
     # 13:40 以後照補的前提是 MIS 已處理收盤撮合：補抓結果中活躍股（今日 500 張以上）過半成交時間仍早於 13:30，
     # 表示 MIS 回的是收盤前的快取，這一輪不存（下一輪再試；Claude 審查第 9 輪）

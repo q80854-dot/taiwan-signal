@@ -179,11 +179,13 @@ def parse_row(x: Dict, today: str) -> Optional[Dict]:
     if price and ((lu and price > lu + 1e-6) or (ld and price < ld - 1e-6)):
         price = None       # 成交價超出自己給的漲跌停（單邊已知也檢查）：欄位互相矛盾，這列不收（Codex 第 5、7 輪）
     prev_raw = prev        # 來源原始昨收：審查關卡逐檔核對官方昨收用（Codex 12/08 第 7 輪）
+    # 有漲跌停價卻推不出：今日參考價≠昨收（除權息、減資），審查關卡不收（Codex 12/08 第 9 輪）
+    ref_mismatch = bool((lu or ld) and not prev_matches_limits(prev, lu, ld, etf))
     if not prev_matches_limits(prev, lu, ld, etf):
         # 昨收推不出 Yahoo 給的兩邊漲跌停價（除權息、減資，或缺漲跌停價無從確認）：不拿它算漲跌，照實留空（Codex 12/08 第 2 輪）
         prev = None
     q = {"code": code, "name": x.get("symbolName"), "market": "TSE" if sfx == "TW" else "OTC",
-         "price": price, "prev_close": prev, "prev_raw": prev_raw,
+         "price": price, "prev_close": prev, "prev_raw": prev_raw, "ref_mismatch": ref_mismatch,
          "open": _pos(_num(x.get("regularMarketOpen"))), "high": _pos(_num(x.get("regularMarketDayHigh"))),
          "low": _pos(_num(x.get("regularMarketDayLow"))),
          # Yahoo 的 volume 是股數，換成張；缺值是 None（不知道），字面 0 才是確認沒成交
@@ -414,6 +416,7 @@ def _by_symbols(sess, pacer, today: str, want: set, mkt: Dict, out: Dict, end: f
             failed.update(part)
             continue
         st["fails"] = 0
+        seen: set = set()
         for x in d:
             if not isinstance(x, dict):
                 continue
@@ -421,8 +424,12 @@ def _by_symbols(sess, pacer, today: str, want: set, mkt: Dict, out: Dict, end: f
                 q = parse_row(x, today)
             except Exception:                    # 單筆怪資料不影響整批
                 continue
+            if q:
+                seen.add(q["code"])
             if _accept(q, today, want, mkt, out):
                 out[q["code"]] = q
+        # 只回部分代號：沒出現在回應裡的交給類股掃描補（有回但今天沒成交的不算；Codex 12/08 第 9 輪）
+        failed.update(c for c in part if c not in out and c not in seen)
     return failed
 
 

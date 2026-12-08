@@ -98,9 +98,11 @@ def parse_row(x: Dict, today: str) -> Optional[Dict]:
     if price and hi and lo and not (lo - eps <= price <= hi + eps):
         return None
     prev_raw = prev                                   # 來源原始昨收：審查關卡拿它逐檔核對官方昨收（不因下面留空而跳過核對）
+    ref_mismatch = False
     if lu or ld:
         from yahoo_quotes import prev_matches_limits
         if not prev_matches_limits(prev, lu, ld, etf):
+            ref_mismatch = True                       # 今日漲跌停不是由這個昨收推得：今日參考價≠昨收（除權息、減資），審查關卡不收
             prev = None                               # 昨收推不出漲跌停價（除權息、減資）：不算漲跌，照實留空
     else:
         prev = None                                   # 沒有漲跌停欄位：無從確認昨收是否為今日參考價（除權息日會算錯漲跌），留空（Claude 審查第 9 輪）
@@ -108,7 +110,7 @@ def parse_row(x: Dict, today: str) -> Optional[Dict]:
          "price": price, "prev_close": prev, "prev_raw": prev_raw, "open": op, "high": hi, "low": lo,
          "volume_lots": int(vol) if vol is not None else None,
          "limit_up": lu, "limit_down": ld, "no_price_limit": not lu and not ld,
-         "time": tm, "date": date, "source": SOURCE, "backup_src": "cnyes",
+         "time": tm, "date": date, "source": SOURCE, "backup_src": "cnyes", "ref_mismatch": ref_mismatch,
          "vol_zero": False}
     if price and prev:
         q["change"] = round(price - prev, 2)
@@ -267,6 +269,8 @@ def fetch_indices(today: str, deadline: Optional[float] = None) -> Dict[str, Dic
             continue                                  # 開盤前（09:00 前）的值不是今天盤中算出的指數
         if _hm_now() >= 13 * 60 + 30 and tm < "13:30:00":
             continue                                  # 13:30 後還停在收盤前的值：來源尚未處理收盤，不收（Codex 12/08 第 7 輪）
+        if "13:24:30" < tm < "13:30:00":
+            continue                                  # 收盤集合競價期間的值：不是成交算出的指數，不收（Codex 12/08 第 9 輪）
         if hi and lo and not (lo - 1e-6 <= price <= hi + 1e-6):
             continue
         out[key] = {"name": nm, "price": price, "prev_close": prev,

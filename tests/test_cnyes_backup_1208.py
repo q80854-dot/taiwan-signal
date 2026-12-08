@@ -477,10 +477,13 @@ def test_cnyes_data_not_list_is_failure():
 
 def test_cnyes_indices_reject_preopen_and_unclosed(monkeypatch):
     rows = [{"0": "TWS:TSE01:INDEX", "6": 38976.81, "21": 38886.28, "200007": _ep(8, 59)},
-            {"0": "TWS:OTC01:INDEX", "6": 304.39, "21": 300.13, "200007": _ep(13, 24, 55)}]
+            {"0": "TWS:OTC01:INDEX", "6": 304.39, "21": 300.13, "200007": _ep(13, 24, 20)}]
     _with_sess(monkeypatch, lambda url: _Resp(js={"statusCode": 200, "data": rows}))
     monkeypatch.setattr(cq, "_hm_now", lambda: 11 * 60)
     assert set(cq.fetch_indices(TODAY)) == {"OTC"}                        # 09:00 前不是盤中指數
+    rows[1]["200007"] = _ep(13, 27, 0)
+    assert cq.fetch_indices(TODAY) == {}                                  # 收盤集合競價期間的值不收（Codex 第 9 輪）
+    rows[1]["200007"] = _ep(13, 24, 20)
     monkeypatch.setattr(cq, "_hm_now", lambda: 13 * 60 + 31)
     assert cq.fetch_indices(TODAY) == {}                                  # 13:30 後還停在收盤前：不收
 
@@ -991,3 +994,160 @@ def test_pulse_returns_data_date_for_daily_fallback(monkeypatch):
     store.set_meta("index_last", {})
     j = app_mod.app.test_client().get("/api/public/pulse").get_json()
     assert j["date"] == "2026-12-05" and j["stale"] is True
+
+
+# ── Codex 審查第 9 輪（第 10 輪修正） ──
+def test_parse_mis_row_trade_price_needs_trade_time():
+    base = {"c": "1101", "n": "x", "ex": "tse", "z": "-", "y": "24.0", "d": "20261208", "t": "13:30:00", "v": "100"}
+    q = realtime.parse_mis_row(dict(base, trade={"z": "24.35"}))
+    assert q["price"] == 24.35 and q["time"] is None           # 價格取自最近成交卻沒有成交時間：不拿這一盤的 t 冒充
+    q = realtime.parse_mis_row(dict(base, trade={"z": "24.35", "t": "11:02:03"}))
+    assert q["time"] == "11:02:03"
+    q = realtime.parse_mis_row(dict(base, z="24.4"))
+    assert q["time"] == "13:30:00"
+
+
+def test_prev_ok_rejects_ref_mismatch_without_counting_bad():
+    q = _cq_row("1101", ref_mismatch=True)
+    chk = {"checked": 0, "bad": 0}
+    assert not realtime._prev_ok("1101", q, {"1101": 24.0}, chk)
+    assert chk["bad"] == 0 and chk["exdiv"] == 1
+    # 昨收本身就不符時照舊算來源錯誤（ref_mismatch 不能拿來掩護錯的昨收）
+    chk = {"checked": 0, "bad": 0}
+    assert not realtime._prev_ok("1101", dict(q, prev_raw=25.0), {"1101": 24.0}, chk) and chk["bad"] == 1
+
+
+def test_cnyes_and_yahoo_flag_ref_mismatch():
+    q = cq.parse_row(_raw("1101", prev=24.0, lu=25.3, ld=20.7), TODAY)      # 漲跌停由 23.0 推得：今天參考價≠昨收
+    assert q["ref_mismatch"] is True
+    assert cq.parse_row(_raw("1101"), TODAY)["ref_mismatch"] is False
+
+
+def test_get_quote_fugle_today_needs_checks(monkeypatch):
+    monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, 11, 0)))
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, **k: {})
+    monkeypatch.setattr(realtime, "_cache", {})
+    monkeypatch.setattr(realtime, "_bk_health", {k: dict(v, demoted_until=0) for k, v in realtime._bk_health.items()})
+    monkeypatch.setattr(realtime, "_off_cache", {"day": TODAY, "map": {"1101": 24.0}, "at": 0})
+    row = {"code": "1101", "price": 24.35, "prev_close": 24.0, "prev_raw": 24.0, "volume_lots": 10, "time": "10:59:00",
+           "date": TODAY, "high": 24.5, "low": 24.0, "market_src": "TSE"}
+    monkeypatch.setattr(realtime, "fetch_fugle", lambda c, *a, **k: dict(row))
+    assert realtime.get_quote("1101", "TSE")["price"] == 24.35
+    realtime._cache.clear()
+    assert realtime.get_quote("1101", "OTC") is None                         # 市場不符
+    realtime._cache.clear()
+    row["market_src"] = "OTC"
+    assert realtime.get_quote("1101")["market_src"] == "OTC"                 # 底表不知道市場：來源有標就可用
+    realtime._cache.clear()
+    row["market_src"] = "TSE"
+    monkeypatch.setattr(realtime, "_off_cache", {"day": TODAY, "map": {"1101": 23.0}, "at": 0})
+    assert realtime.get_quote("1101", "TSE") is None                         # 昨收對不上官方
+    realtime._cache.clear()
+    monkeypatch.setattr(realtime, "_off_cache", {"day": TODAY, "map": {"1101": 24.0}, "at": 0})
+    assert realtime.get_quote("1101", "TSE") is not None
+    realtime._cache.clear()
+    row["time"] = "11:30:00"                                                 # 未來時間
+    assert realtime.get_quote("1101", "TSE") is None
+
+
+def test_is_timeout_sees_wrapped_read_timeout():
+    import socket
+    import requests
+
+    class ReadTimeoutError(Exception):
+        pass
+    inner = ReadTimeoutError("read timed out")
+    wrapped = requests.ConnectionError(inner)
+    assert realtime._is_timeout(wrapped)
+    try:
+        try:
+            raise socket.timeout("x")
+        except socket.timeout as e:
+            raise requests.ConnectionError("conn") from e
+    except requests.ConnectionError as e:
+        assert realtime._is_timeout(e)
+    assert realtime._is_timeout(requests.Timeout("t"))
+    assert not realtime._is_timeout(requests.ConnectionError("refused"))
+    assert not realtime._is_timeout(ValueError("x"))
+
+
+def test_yahoo_partial_list_response_reports_missing_codes(monkeypatch):
+    monkeypatch.setattr(yq, "_block", {"until": 0.0, "why": None})
+    monkeypatch.setattr(yq, "_inflight", {"n": 0})
+
+    class _R:
+        status_code = 200
+
+        def __init__(self, js):
+            self.js = js
+            self.text = json.dumps(js)
+            self.headers = {}
+
+        def json(self):
+            return self.js
+    t = "2026-12-08T03:00:00Z"
+    row = {"symbol": "1101.TW", "symbolName": "x", "price": {"raw": "24.35"}, "regularMarketPreviousClose": {"raw": "24.00"},
+           "regularMarketOpen": {"raw": "24.1"}, "regularMarketDayHigh": {"raw": "24.5"}, "regularMarketDayLow": {"raw": "24.0"},
+           "limitUpPrice": {"raw": "26.4"}, "limitDownPrice": {"raw": "21.6"}, "regularMarketTime": t, "volume": "5765000"}
+    monkeypatch.setattr(yq, "_get", lambda sess, url, end: _R([row]))
+    monkeypatch.setattr(yq, "_json", lambda r: r.js)
+
+    class _P:
+        def wait(self):
+            pass
+    out, st = {}, {"fails": 0}
+    import time as _t
+    failed = yq._by_symbols(None, _P(), TODAY, {"1101", "1102"}, {}, out, _t.time() + 60, st)
+    assert "1102" in failed and "1101" not in failed                     # 沒回來的代號交給類股掃描
+
+
+def test_backfill_settled_uses_request_time_not_finish_time(monkeypatch):
+    """13:39 送出、13:41 才完成的補抓：仍視為未定案，成交時間早於 13:30 的列不補（Codex 12/08 第 9 輪）。"""
+    from datetime import timezone
+    from tests.test_codex_fetch_1204 import _bf_setup, _q, _ts_tpe
+    meta = {"day_bars_mis": {"date": "2026-12-04", "n": 2, "n_req": 4,
+                             "bars": {"A": [1, 2, 0.5, 1.5, 3], "B": [1, 1, 1, 1, 1]}},
+            "intraday_snapshot": {"at": _ts_tpe("13:35"), "n_stock_req": 4, "coverage": 0.95}}
+    A, st, asked = _bf_setup(monkeypatch, meta, {})
+    clock = {"hm": (13, 39)}
+    monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 4, *clock["hm"])))
+
+    def _fm(pairs, **k):
+        clock["hm"] = (13, 41)
+        return {"C": _q(time="13:24:00"), "D": _q(time="13:30:00")}
+    monkeypatch.setattr(realtime, "fetch_mis", _fm)
+    assert A._backfill_final_bars("2026-12-04") is True
+    assert set(st.meta["day_bars_mis"]["bars"]) == {"A", "B", "D"}
+
+
+def test_take_snapshot_settled_uses_started_at(monkeypatch):
+    import scheduled_jobs
+
+    class _St:
+        def __init__(self):
+            self.meta = {}
+
+        def get_meta(self, k, d=None):
+            return self.meta.get(k, d)
+
+        def set_meta(self, k, v):
+            self.meta[k] = v
+    st = _St()
+    import state_store
+    monkeypatch.setattr(state_store, "store", st)
+    monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, 13, 41)))
+    row = lambda t: [24.35, 24.0, 10, t, TODAY, None, None, 24.1, 24.5, 24.0]
+    quotes = {f"L{i}": row("13:30:00") for i in range(9)}
+    quotes["E"] = row("13:24:00")
+    snap = {"n_req": 10, "n_ok": 10, "n_mis": 10, "secs": 1, "quotes": quotes, "indices": {},
+            "started_at": _ep(13, 39), "at": _ep(13, 41)}
+    monkeypatch.setattr(realtime, "snapshot", lambda uni: snap)
+    monkeypatch.setattr(realtime, "quality_check", lambda *a, **k: {})
+    monkeypatch.setattr("stock_universe.build_full_universe", lambda *a, **k: [])
+    monkeypatch.setattr(scheduled_jobs, "_mis_low_check", lambda *a: None)
+    scheduled_jobs._take_snapshot(save_live=False, save_bars=True)
+    assert set(st.meta["day_bars_mis"]["bars"]) == {f"L{i}" for i in range(9)}    # 13:39 送出：E 不當收盤
+    st.meta.clear()
+    snap["started_at"] = _ep(13, 40, 5)
+    scheduled_jobs._take_snapshot(save_live=False, save_bars=True)
+    assert "E" in st.meta["day_bars_mis"]["bars"]                                  # 13:40 以後送出：已全部定案
