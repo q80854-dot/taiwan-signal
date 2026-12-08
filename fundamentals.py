@@ -36,6 +36,12 @@ _TTL_OVERRIDE.update({"margin_short_map": 1800, "margin_short_map_otc3": 1800, "
                       "profitability_quality_map_otc": 3 * 3600, "profitability_quality_otc_fetch_ok": 3 * 3600})
 _PARTIAL_RETRY_SEC = 120          # 部分來源失敗時，幾秒後重試
 
+def cache_age(key):
+    """快取已存在幾秒（沒有快取回 None）、這個鍵的快取期限幾秒；給預熱工作判斷是否要提前重抓。"""
+    e = _cache.get(key)
+    return (time.time() - e["ts"] if e else None), _TTL_OVERRIDE.get(key, _CACHE_TTL_SEC)
+
+
 def _cache_get(key):
     e = _cache.get(key)
     ttl = _TTL_OVERRIDE.get(key, _CACHE_TTL_SEC)
@@ -1111,17 +1117,22 @@ def fetch_margin_short_map() -> Dict[str, Dict]:
     return out
 
 
-def fetch_margin_short_map_display() -> Dict[str, Dict]:
+def fetch_margin_short_map_display(force: bool = False) -> Dict[str, Dict]:
     """個股頁「顯示用」的融資融券表（★ 2026-12-02）：上櫃端點重試 3 次；任一市場取不到時只快取 2 分鐘
     （原本上櫃一失敗，所有上櫃股的融資融券整段時效都空白）。與掃描用的 fetch_margin_short_map() 分開快取
     （掃描用的上櫃重試次數受 config.OTC_FUNDAMENTALS_IN_SCAN 控制，可單獨回滾）。也不拿舊值補洞。"""
-    if c := _cache_get("margin_short_map_disp"):
+    # ★ 2026-12-09 研究頁預熱：force=True 時快取還沒過期也重抓（預熱工作在到期前提前換新，讓使用者不用等）；
+    # 提前重抓若有市場抓不到，保留原本仍在期限內的完整快取，不拿較差的結果蓋掉。
+    c = _cache_get("margin_short_map_disp")
+    if c and not force:
         return c
     tw = _fetch_twse_margin_short_web() or _fetch_twse_margin_short()      # 2026-12-03：同掃描，先用當天網站版
     tp = _fetch_tpex_margin_short(tries=3)
     merged = {}
     merged.update(tw)
     merged.update(tp)
+    if (not tw or not tp) and force and c:
+        return c
     if not tw or not tp:
         ttl = _TTL_OVERRIDE.get("margin_short_map", _CACHE_TTL_SEC)
         _cache["margin_short_map_disp"] = {"data": merged, "ts": time.time() - ttl + 120}

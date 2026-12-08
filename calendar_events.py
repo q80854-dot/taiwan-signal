@@ -10,11 +10,14 @@ TPEX_EX = "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
 _cache = {}
 
 
-def _cached(key, ttl, fn):
+def _cached(key, ttl, fn, force=False):
+    """force=True（★ 2026-12-09 研究頁預熱）：快取還沒過期也重抓；重抓失敗（error）時保留原本的快取不覆蓋。"""
     c = _cache.get(key)
-    if c and time.time() - c[0] < c[2]:
+    if c and not force and time.time() - c[0] < c[2]:
         return c[1]
     v = fn()
+    if force and c and time.time() - c[0] < c[2] and not (c[1] or {}).get("errors") and v and v.get("errors"):
+        return c[1]   # 提前重抓只拿到部分市場：保留原本完整、仍在期限內的快取
     if v and not v.get("error"):
         # ★ 2026-11-29 資料源備援 B3：有任一來源失敗（部分失敗）時只快取 2 分鐘，原本當成功快取 1 小時
         _cache[key] = (time.time(), v, 120 if v.get("errors") else ttl)
@@ -101,7 +104,13 @@ def _fetch_ex(url, market):
     return out, None
 
 
-def get_ex_dividend(days=21):
+def cache_age(key):
+    """快取已存在幾秒（沒有快取回 None）、快取期限幾秒；給預熱工作判斷是否要提前重抓。"""
+    c = _cache.get(key)
+    return (time.time() - c[0], c[2]) if c else (None, None)
+
+
+def get_ex_dividend(days=21, force=False):
     def _do():
         today = _tw_taipei_today()
         items, errs = [], []
@@ -135,7 +144,7 @@ def get_ex_dividend(days=21):
         if errs and not items:
             out["error"] = "；".join(errs)
         return out
-    return _cached(f"ex{days}", 3600, _do)
+    return _cached(f"ex{days}", 3600, _do, force=force)
 
 
 _WATCH_LAST_GOOD_MAX_DAYS = 3     # 處置／注意名單每天變動，沿用上限 3 天
