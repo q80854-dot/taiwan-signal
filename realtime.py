@@ -428,10 +428,15 @@ def fetch_indices(fallback: bool = True) -> Dict[str, Dict]:
         out[key] = {"name": nm, "price": q["price"], "prev_close": q["prev_close"], "change": q["change"],
                     "change_pct": q["change_pct"], "open": q.get("open"), "high": q["high"], "low": q["low"],
                     "time": q["time"], "date": q["date"]}
-    # 斷路計數（2026-12-08 Codex 第 3 輪）：指數成功不歸零共用的連續失敗次數（不讓指數掩蓋個股批次的故障）；
-    # 兩次嘗試都是連線失敗或非 200 才記一次失敗；別的執行緒中途跳閘就不記。
-    if not aborted and n_try and n_bad >= n_try:
-        _mis_note_batch_failure()
+    # 斷路計數（2026-12-08 Codex 第 3、4 輪）：指數成功不歸零共用的連續失敗次數（不讓指數掩蓋個股批次的故障）；
+    # 指數另有自己的連續失敗計數：一輪兩次都是連線失敗或非 200 算失敗一輪，連續 2 輪以上才開始計入共用斷路
+    # （零星一輪失敗不累積到共用斷路、停掉正常的個股報價）；別的執行緒中途跳閘就不記。
+    if out:
+        _stats["idx_consec_fail"] = 0
+    elif not aborted and n_try and n_bad >= n_try:
+        _stats["idx_consec_fail"] = _stats.get("idx_consec_fail", 0) + 1
+        if _stats["idx_consec_fail"] >= 2:
+            _mis_note_batch_failure()
     # 備援：MIS 取不到的指數改用官方日線值（避免首頁指數／走勢圖整塊空白）。
     missing = [k for k in ("TAIEX", "OTC") if k not in out]
     if missing and fallback:

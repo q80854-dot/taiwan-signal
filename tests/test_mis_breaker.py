@@ -214,14 +214,14 @@ def test_young_session_not_rebuilt_on_failure(monkeypatch):
 
 def test_fetch_indices_goes_through_throttle(monkeypatch):
     _reset()
-    n = []
+    n, req = [], []
     monkeypatch.setattr(rt, "_mis_throttle", lambda: n.append(1))
-    monkeypatch.setattr(rt, "_get_session", lambda: _Sess(fail=False))
-    try:
-        rt.fetch_indices()
-    except Exception:
-        pass
-    assert len(n) >= 1                                   # 2026-12-08：加權＋櫃買合併成 1 個請求，仍走全域節流
+    sess = _Sess(fail=False)
+    _get = sess.get
+    sess.get = lambda *a, **k: (req.append(1), _get(*a, **k))[1]
+    monkeypatch.setattr(rt, "_get_session", lambda: sess)
+    rt.fetch_indices(fallback=False)
+    assert req and len(n) >= len(req)                    # 2026-12-08：加權＋櫃買合併成 1 個請求；每次請求前都先經過全域節流
 
 
 def test_preopen_trip_does_not_block_session_beyond_5min(monkeypatch):

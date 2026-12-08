@@ -312,8 +312,9 @@ def test_index_failures_count_toward_breaker(monkeypatch):
     monkeypatch.setitem(realtime._stats, "mis_consec_fail", 0)
     monkeypatch.setitem(realtime._stats, "mis_breaker_until", None)
     monkeypatch.setitem(realtime._stats, "mis_trips", 0)
+    monkeypatch.setitem(realtime._stats, "idx_consec_fail", 0)
     realtime.fetch_indices(fallback=False)
-    assert realtime._stats["mis_consec_fail"] >= 1
+    assert realtime._stats["idx_consec_fail"] == 1 and realtime._stats["mis_consec_fail"] == 0   # 零星一輪不計入共用斷路
     for _ in range(5):
         realtime.fetch_indices(fallback=False)
     assert realtime._mis_breaker_open()               # 連續失敗跳斷路
@@ -648,3 +649,66 @@ def test_frontend_poll_cache_and_gap_threshold():
            "prev": {"TAIEX": 27000.0}, "last": {}}
     d = re.search(r'<path d="(M[^"]+)" fill="none"', _run("2026-12-08", HIST, ser)).group(1)
     assert d.count("M") == 2                           # 10:01→10:04 缺 2 分鐘：斷開
+
+
+# ── 2026-12-08 Codex 第 4 輪 ──
+def test_round4_sporadic_index_failures_do_not_trip_shared_breaker(monkeypatch):
+    state = {"ok": False}
+
+    class OK:
+        status_code = 200
+
+        def json(self):
+            return {"msgArray": [{"c": "t00", "z": "27100", "y": "27000", "o": "27050", "h": "27200", "l": "27000",
+                                  "t": "10:00:00", "d": realtime.now_tpe().strftime("%Y%m%d"), "n": "x"}]}
+
+    class Bad:
+        status_code = 429
+
+        def json(self):
+            raise ValueError
+
+    monkeypatch.setattr(realtime, "_get_session", lambda: type("S", (), {"get": lambda self, *a, **k: OK() if state["ok"] else Bad()})())
+    monkeypatch.setattr(realtime, "_mis_throttle", lambda: None)
+    monkeypatch.setattr(realtime.time, "sleep", lambda s: None)
+    monkeypatch.setitem(realtime._stats, "mis_consec_fail", 0)
+    monkeypatch.setitem(realtime._stats, "idx_consec_fail", 0)
+    monkeypatch.setitem(realtime._stats, "mis_breaker_until", None)
+    monkeypatch.setitem(realtime._stats, "mis_trips", 0)
+    for i in range(6):                                   # 失敗、成功交替：不累積到共用斷路
+        state["ok"] = bool(i % 2)
+        realtime.fetch_indices(fallback=False)
+    assert realtime._stats["mis_consec_fail"] == 0 and not realtime._mis_breaker_open()
+    state["ok"] = False
+    for _ in range(3):                                   # 連續失敗：第 2 輪起計入，第 3 輪跳斷路
+        realtime.fetch_indices(fallback=False)
+    assert realtime._mis_breaker_open()
+    monkeypatch.setitem(realtime._stats, "mis_breaker_until", None)
+
+
+def test_round4_prev_trading_day_skips_typhoon(monkeypatch):
+    import data_fetcher
+    from datetime import datetime as _dt
+    monkeypatch.setattr(data_fetcher, "_closure_reason", lambda d: "typhoon" if d.strftime("%Y-%m-%d") == "2026-12-07" else None)
+    assert data_fetcher.prev_trading_day(_dt(2026, 12, 8, 10, 0)) == "2026-12-04"
+
+
+def test_round4_tick_holiday_check_only_for_today():
+    with open(os.path.join(ROOT, "templates", "dashboard", "34-radar-market.js"), encoding="utf-8") as f:
+        s = f.read()
+    fn = s[s.index("function m6IntraTick(){"):s.index("function m6Draw(){")]
+    assert "s0.date===x7Today()&&s0.trading_day===false&&k%15" in fn
+    assert fn.index("s0.trading_day===false") < fn.index("if(_mktOpenNow())")
+    assert "sr.trading_day===false" not in fn
+
+
+def test_round4_no_rewrite_when_official_and_nothing_new():
+    import index_backfill, threading
+    s = _S()
+    today = _today()
+    assert index_backfill.apply(s, today, index_backfill.parse(_mi5(), "20261207"), threading.Lock())
+    scheduled_jobs._append_index_series(s, {"indices": {"TAIEX": _ix(38900.0, "13:30:00")}})
+    writes = []
+    s.set_meta = lambda k, v: writes.append(k)
+    scheduled_jobs._append_index_series(s, {"indices": {"TAIEX": _ix(38900.0, "13:30:00")}})   # 同一筆再來一次
+    assert writes == []

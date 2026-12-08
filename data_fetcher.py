@@ -3353,13 +3353,13 @@ def fetch_stock_institutional(code: str, date_str=None) -> Dict:
     return fetch_institutional_flow(date_str).get(code, {})
 
 def prev_trading_day(now) -> Optional[str]:
-    """now（台北時間）之前最近一個交易日 YYYY-MM-DD：跳過週末與官方國定假日（颱風等臨時休市無法事後得知，不跳）。
-    查不到休市表時回 None（前端就退回「前一個平日」規則）。"""
+    """now（台北時間）之前最近一個交易日 YYYY-MM-DD：跳過週末、官方國定假日與已判定並存下的颱風休市日
+    （_closure_reason；2026-12-08 審查）。出錯時回 None（前端就退回「前一個平日」規則）。"""
     try:
         d = now
         for _ in range(20):
             d = d - timedelta(days=1)
-            if d.weekday() < 5 and not _is_national_holiday(d):
+            if d.weekday() < 5 and _closure_reason(d) is None:
                 return d.strftime("%Y-%m-%d")
     except Exception:
         return None

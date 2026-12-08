@@ -6554,12 +6554,15 @@ function m6TpeMin(){try{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/
 function m6IntraTick(){if(_x6.itT)return;let k=0;
   /* 2026-12-08 站主選「每 20 秒」：後端每 20 秒取點，頁面每 20 秒重讀一次（伺服器端 10 秒共用快取） */
   _x6.itT=setInterval(async()=>{if(window._curPage!=='marketoverview'||document.hidden||!_x6.m)return;k++;
+    /* 休市日（後端回今天 trading_day=false）不讀；只認「今天」的休市狀態，前一天留下的不算（2026-12-08 Codex 第 4 輪）。
+       休市時盤中時段每 15 次計時（5 分鐘）仍讀一次，讓日期換過、狀態更新後能恢復 */
+    {const s0=_x6.m.ser||{};if(s0.date===x7Today()&&s0.trading_day===false&&k%15)return;}
     if(_mktOpenNow()){const s=await x6Get('/api/intraday/series?symbol=TAIEX',15e3);if(!s||!_x6.m)return;_x6.m.ser=s;const b=document.getElementById('m6-intra');if(b)b.innerHTML=m6IntraBody();return;}
     /* 收盤後：直到線圖換成證交所官方每 5 秒資料、日線出現今天那根（2026-12-08 Codex：不能停在收盤前讀到的舊分時）。
        13:30–13:45 每分鐘讀分時、之後每 5 分鐘；日線一律每 5 分鐘（每次計時 20 秒）；到 16:00 為止（後端官方回補最晚 15:50）；
        休市日（後端回 trading_day=false）不讀（2026-12-08 Codex 第 3 輪） */
     const m=m6TpeMin(),td=x7Today(),H=((_x6.m.hist||{}).series)||[],ld=String((H[H.length-1]||{}).d||'').slice(0,10),sr=_x6.m.ser||{};
-    if(m==null||m<810||m>960||sr.trading_day===false)return;
+    if(m==null||m<810||m>960)return;
     const needSer=!(sr.date===td&&(sr.official||{}).TAIEX)&&!(m<=825?k%3:k%15),needHist=ld!==td&&m>=815&&!(k%15);if(!needSer&&!needHist)return;
     let redraw=false;
     if(needSer){const s=await x6Get('/api/intraday/series?symbol=TAIEX',15e3);if(s&&_x6.m){_x6.m.ser=s;redraw=true;}}

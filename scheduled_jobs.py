@@ -1500,20 +1500,21 @@ def _append_index_series(store, snap):
                 continue                              # 盤外的成交時間不記（不畫，也不當今日開高低收；2026-12-08 Codex 第 3 輪）
             t = ft[:5]
             # 已換成證交所官方每 5 秒資料的指數，分時線不再讓 MIS 改寫（今日開高低收仍可更新）
-            pts = [] if (cur.get("official") or {}).get(k) else cur["series"].setdefault(k, [])
             # 點：[HH:MM, 點位, 完整取點時間]。依時間插入（兩個來源先後完成，時間可能比最後一點早）；
             # 同一分鐘只讓「完整時間較新」的取點覆蓋（2026-12-08 Codex：舊回應不可蓋掉新價；同一秒的第二份回應也不覆蓋）
-            i = len(pts)
-            while i > 0 and pts[i - 1][0] > t:
-                i -= 1
-            if i > 0 and pts[i - 1][0] == t:
-                old_ft = pts[i - 1][2] if len(pts[i - 1]) > 2 else ""
-                if ft > old_ft:
-                    pts[i - 1] = [t, v["price"], ft]
+            if not (cur.get("official") or {}).get(k):
+                pts = cur["series"].setdefault(k, [])
+                i = len(pts)
+                while i > 0 and pts[i - 1][0] > t:
+                    i -= 1
+                if i > 0 and pts[i - 1][0] == t:
+                    old_ft = pts[i - 1][2] if len(pts[i - 1]) > 2 else ""
+                    if ft > old_ft:
+                        pts[i - 1] = [t, v["price"], ft]
+                        changed = True
+                else:
+                    pts.insert(i, [t, v["price"], ft])
                     changed = True
-            else:
-                pts.insert(i, [t, v["price"], ft])
-                changed = True
             old = cur["last"].get(k) or {}
             if str(old.get("time") or "") >= ft:
                 continue                              # 較舊或同一秒的取點：不改今日開高低，也不改昨收
