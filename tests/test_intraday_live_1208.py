@@ -52,7 +52,12 @@ def test_append_keeps_last_ohlc_and_orders_points():
     # 同一分鐘以較新取點覆蓋
     scheduled_jobs._append_index_series(s, {"indices": {"TAIEX": _ix(27210.0, "09:07:30", high=27360.0)}})
     cur = s.meta["index_intraday"]
-    assert cur["series"]["TAIEX"] == [["09:05", 27100.0], ["09:06", 27150.0], ["09:07", 27210.0]]
+    assert [p[:2] for p in cur["series"]["TAIEX"]] == [["09:05", 27100.0], ["09:06", 27150.0], ["09:07", 27210.0]]
+    # 同一分鐘較舊的回應後到：不可蓋掉較新的價，也不可改 last／昨收
+    scheduled_jobs._append_index_series(s, {"indices": {"TAIEX": _ix(27190.0, "09:07:05", prev_close=26000.0)}})
+    cur = s.meta["index_intraday"]
+    assert cur["series"]["TAIEX"][-1] == ["09:07", 27210.0, "09:07:30"]
+    assert cur["last"]["TAIEX"]["price"] == 27210.0 and cur["prev"]["TAIEX"] == 27000.0
     last = cur["last"]["TAIEX"]
     assert last["price"] == 27210.0 and last["high"] == 27360.0 and last["open"] == 27050.0
     assert last["low"] == 26950.0 and last["time"] == "09:07:30" and last["date"] == _today()
@@ -132,19 +137,19 @@ def test_index_tick_skips_snapshot_minutes_and_closed_market(monkeypatch):
     monkeypatch.setattr(realtime, "market_open", lambda dt=None: True)
     _at(monkeypatch, 10, 5)
     scheduled_jobs.job_index_tick()
-    assert calls == []                         # 5 分鐘整點由全市場快照記錄
+    assert calls == [False]                    # 5 分鐘整點也取（快照可能跨分鐘或整輪失敗）；只要 MIS 即時值
     _at(monkeypatch, 10, 6)
     scheduled_jobs.job_index_tick()
-    assert calls == [False]                    # 只要 MIS 即時值，不走日線備援
+    assert calls == [False, False]
     monkeypatch.setattr(realtime, "market_open", lambda dt=None: False)
     _at(monkeypatch, 13, 41)
     scheduled_jobs.job_index_tick()
-    assert calls == [False]
+    assert calls == [False, False]
     monkeypatch.setattr(realtime, "market_open", lambda dt=None: True)
     monkeypatch.setattr(data_fetcher, "get_market_session", lambda: {"session": "holiday"})
     _at(monkeypatch, 10, 7)
     scheduled_jobs.job_index_tick()
-    assert calls == [False]
+    assert calls == [False, False]
 
 
 def test_index_tick_writes_series(monkeypatch):
@@ -159,7 +164,7 @@ def test_index_tick_writes_series(monkeypatch):
     monkeypatch.setattr(realtime, "fetch_indices", lambda fallback=True: {"TAIEX": dict(_ix(27100.0, "10:06:00"), date="2026-12-08")})
     scheduled_jobs.job_index_tick()
     cur = s.meta["index_intraday"]
-    assert cur["date"] == "2026-12-08" and cur["series"]["TAIEX"] == [["10:06", 27100.0]]
+    assert cur["date"] == "2026-12-08" and cur["series"]["TAIEX"] == [["10:06", 27100.0, "10:06:00"]]
     assert cur["last"]["TAIEX"]["open"] == 27050.0
 
 
@@ -278,3 +283,79 @@ def test_frontend_without_live_shows_old_daily_marked_not_today():
                 prev={"TAIEX": 27000.0})
     st3 = dict(_stats(_run("2026-12-08", HIST, ser3)))
     assert st3["開盤"] == "—" and st3["最高"] == "—" and st3["振幅"] == "—" and st3["現價"] == "27100.00"
+
+
+def test_append_rejects_bad_time():
+    s = _S()
+    scheduled_jobs._append_index_series(s, {"indices": {"TAIEX": _ix(27100.0, "09:6")}})
+    scheduled_jobs._append_index_series(s, {"indices": {"TAIEX": _ix(27100.0, "09:60:00")}})
+    assert "index_intraday" not in s.meta
+
+
+def test_index_failures_count_toward_breaker(monkeypatch):
+    class R:
+        status_code = 429
+
+        def json(self):
+            raise ValueError("not json")
+
+    class Sess:
+        def get(self, *a, **k):
+            return R()
+
+    monkeypatch.setattr(realtime, "_get_session", lambda: Sess())
+    monkeypatch.setattr(realtime, "_mis_throttle", lambda: None)
+    monkeypatch.setattr(realtime.time, "sleep", lambda s: None)
+    monkeypatch.setitem(realtime._stats, "mis_consec_fail", 0)
+    monkeypatch.setitem(realtime._stats, "mis_breaker_until", None)
+    monkeypatch.setitem(realtime._stats, "mis_trips", 0)
+    realtime.fetch_indices(fallback=False)
+    assert realtime._stats["mis_consec_fail"] >= 1
+    for _ in range(5):
+        realtime.fetch_indices(fallback=False)
+    assert realtime._mis_breaker_open()               # 連續失敗跳斷路
+    monkeypatch.setitem(realtime._stats, "mis_breaker_until", None)
+    monkeypatch.setitem(realtime._stats, "mis_consec_fail", 0)
+
+
+def test_index_no_trade_yet_is_not_a_failure(monkeypatch):
+    class R:
+        status_code = 200
+
+        def json(self):
+            return {"msgArray": []}
+
+    class Sess:
+        def get(self, *a, **k):
+            return R()
+
+    monkeypatch.setattr(realtime, "_get_session", lambda: Sess())
+    monkeypatch.setattr(realtime, "_mis_throttle", lambda: None)
+    monkeypatch.setattr(realtime, "_mis_breaker_open", lambda: False)
+    monkeypatch.setattr(realtime.time, "sleep", lambda s: None)
+    monkeypatch.setitem(realtime._stats, "mis_consec_fail", 0)
+    realtime.fetch_indices(fallback=False)
+    assert realtime._stats["mis_consec_fail"] == 0
+
+
+def test_frontend_breaks_line_on_gaps_and_drops_bad_times():
+    ser = {"date": "2026-12-08", "series": {"TAIEX": [["09:01", 27060.0], ["09:02", 27070.0], ["09:30", 27100.0],
+                                                     ["09:31", 27110.0], ["09:75", 1.0], ["14:10", 27120.0]]},
+           "prev": {"TAIEX": 27000.0}, "last": {}}
+    out = _run("2026-12-08", HIST, ser)
+    d = re.search(r'<path d="(M[^"]+)" fill="none"', out).group(1)
+    assert d.count("M") == 2                           # 09:02→09:30 相隔 28 分鐘：斷開成兩段
+    assert "1.00" not in out and "沒有取得資料" in out  # 09:75、14:10 不畫
+    assert "最高 27110.00" in out and "最低 27000.00" in out and "昨收 27000.00" in out
+
+
+def test_frontend_prev_close_must_be_previous_weekday():
+    ser = {"date": "2026-12-08", "series": {}, "prev": {},
+           "last": {"TAIEX": {"price": 27250.0, "open": 27050.0, "high": 27300.0, "low": 26950.0,
+                              "time": "11:00:12", "date": "2026-12-08"}}}
+    old = {"series": [{"d": "2026-12-02", "o": 1, "h": 2, "l": 1, "c": 26800.0},
+                      {"d": "2026-12-03", "o": 26900.0, "h": 27100.0, "l": 26850.0, "c": 27000.0}]}
+    st = dict(_stats(_run("2026-12-08", old, ser)))
+    assert st["漲跌點"] == "—" and st["振幅"] == "—"    # 最近日線不是前一個平日：不拿來算
+    st2 = dict(_stats(_run("2026-12-08", HIST, ser)))
+    assert st2["漲跌點"] == "+250.00"                  # 12/07 是前一個平日：可用

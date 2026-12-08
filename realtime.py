@@ -264,7 +264,14 @@ def _fetch_batch(part: List[str]) -> Dict[str, Dict]:
             if time.time() - _session_at > _SESSION_REBUILD_MIN_AGE:
                 _session = None
             time.sleep(0.5)
-    _stats["mis_consec_fail"] += 1                   # 本批兩次都失敗
+    _mis_note_batch_failure()                        # 本批兩次都失敗
+    return out
+
+
+def _mis_note_batch_failure():
+    """一批（或一個指數）兩次都失敗：累計連續失敗，達門檻就跳斷路。個股批次與指數取點共用（2026-12-08 Codex：
+    每分鐘指數取點遇到限流或逾時也要算進斷路，不能在 WAF 擋人時每分鐘繼續敲門）。"""
+    _stats["mis_consec_fail"] += 1
     if _stats["mis_consec_fail"] >= _MIS_TRIP_AFTER and not _mis_breaker_open():
         trips = _stats.get("mis_trips", 0)
         _cap = _MIS_COOLDOWN_MAX_SESSION if _in_mis_session() else _MIS_COOLDOWN_MAX
@@ -274,7 +281,6 @@ def _fetch_batch(part: List[str]) -> Dict[str, Dict]:
         _stats["mis_breaker_until"] = time.time() + cool
         logger.warning(f"realtime: MIS 連續 {_stats['mis_consec_fail']} 批失敗（第 {trips + 1} 次跳閘），暫停 MIS {cool // 60} 分鐘，"
                        f"期間現價改用富果備援（皆無則不判斷，不以舊價替代）")
-    return out
 
 
 def fetch_mis(pairs: Iterable[tuple], workers: int = 3) -> Dict[str, Dict]:
@@ -391,22 +397,32 @@ def fetch_indices(fallback: bool = True) -> Dict[str, Dict]:
     out = {}
     for key, ex, nm in (("TAIEX", "tse_t00.tw", "加權指數"), ("OTC", "otc_o00.tw", "櫃買指數")):
         q = None
-        for attempt in range(0 if _mis_breaker_open() else 2):   # 斷路中直接走下方官方日線備援
+        n_try = 0 if _mis_breaker_open() else 2
+        n_bad = 0                                    # 連線失敗、非 200、非 JSON（限流／WAF）的次數；200 但尚無成交不算
+        for attempt in range(n_try):   # 斷路中直接走下方官方日線備援
             try:
                 _mis_throttle()                      # ★ 2026-12-04（Codex）：指數也走全域節流，不在快照批次之間插隊
                 if _mis_breaker_open():
+                    n_try = 0
                     break
                 r = _get_session().get(MIS_URL, params={"ex_ch": ex, "json": "1", "delay": "0",
                                                         "_": int(time.time() * 1000)}, timeout=(8, 10))
-                rows = (r.json().get("msgArray") or []) if r.status_code == 200 else []
+                if r.status_code != 200:
+                    n_bad += 1
+                    rows = []
+                else:
+                    rows = r.json().get("msgArray") or []
                 q = parse_mis_row(rows[0]) if rows else None
                 if q and q.get("price"):
                     break
             except Exception as e:
                 _stats["last_error"] = f"指數: {e}"
+                n_bad += 1
                 q = None
             if attempt == 0:
                 time.sleep(0.5)
+        if n_try and n_bad >= n_try:
+            _mis_note_batch_failure()
         if q and q.get("price"):
             out[key] = {"name": nm, "price": q["price"], "prev_close": q["prev_close"], "change": q["change"],
                         "change_pct": q["change_pct"], "open": q.get("open"), "high": q["high"], "low": q["low"],

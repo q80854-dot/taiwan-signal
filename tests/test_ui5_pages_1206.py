@@ -284,12 +284,12 @@ def test_frontend_wiring_strings():
               "x6FailNote([['月營收與估值','/api/fundamentals_radar?kind=all']])"):
         assert k in HTML, k
     assert "['db','自營商買超']" in HTML and "['as','三大法人賣超']" in HTML
-    assert "serOld=!!(ser&&ser.date&&ser.date!==x7Today())" in HTML
+    assert "serOld=!!(ser&&ser.date&&ser.date!==td)" in HTML and "td=x7Today()" in HTML   # 12/08 搬進 m6IntraBody
     assert "rep&&rep.dates_load_failed?(dates.length?`近 ${dates.length} 份（部分日期這次讀不到）`:'日期清單這次讀不到')" in HTML   # 部分讀不到時照列讀到的（p2sec 合併審查）
     assert "if(ifs&&!(ifs.dates||[]).length)_x6.t['/api/market/inst-flow-sectors?days=5']=0;" in HTML                       # 沿用的舊分時不畫成今日
     assert "then(j=>(j&&typeof j==='object')?((!r.ok&&!j.error)?Object.assign({},j,{error:'http_'+r.status}):j):{error:'bad_response_'+r.status})" in HTML   # 代理回空的 5xx 不說成「尚未產生」
     assert "onclick=\"b7Run('${jsA(String(r.ticker).split('.')[0])}')" in HTML
-    assert "ser&&!serOld&&ser.prev" in HTML and "pv&&pts.length>=5?' · 虛線為昨收" in HTML
+    assert "ser&&!serOld&&ser.prev" in HTML and "const yl=[[hi,'最高'],[lo,'最低']].concat(pv?[[+pv,'昨收']]:[])" in HTML   # 12/08 昨收改標在圖上
 
 
 # ---------- 瀏覽器行為 ----------

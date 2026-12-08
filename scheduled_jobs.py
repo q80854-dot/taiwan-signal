@@ -9,6 +9,7 @@
 · logger 名稱沿用 "app"，Render 日誌格式（%(name)s）與拆分前相同。
 """
 import os
+import re
 import signal
 import logging
 import threading
@@ -1475,18 +1476,31 @@ def _append_index_series(store, snap):
         for k, v in (snap.get("indices") or {}).items():
             if not v or v.get("date") != today or not v.get("price") or v.get("stale"):
                 continue
-            t = str(v.get("time") or "")[:5]
-            if len(t) != 5:
-                continue
+            ft = str(v.get("time") or "")
+            m = re.match(r"^(\d{2}):(\d{2})(?::(\d{2}))?$", ft)
+            if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+                continue                              # 時間格式不對就不記（不猜位置）
+            ft = f"{m.group(1)}:{m.group(2)}:{m.group(3) or '00'}"
+            t = ft[:5]
             pts = cur["series"].setdefault(k, [])
-            # 依時間插入（兩個來源先後完成，時間可能比最後一點早）；同一分鐘以較新的取點覆蓋
+            # 點：[HH:MM, 點位, 完整取點時間]。依時間插入（兩個來源先後完成，時間可能比最後一點早）；
+            # 同一分鐘只讓「完整時間較新」的取點覆蓋（2026-12-08 Codex：舊回應不可蓋掉新價）
             i = len(pts)
             while i > 0 and pts[i - 1][0] > t:
                 i -= 1
             if i > 0 and pts[i - 1][0] == t:
-                pts[i - 1][1] = v["price"]
+                old_ft = pts[i - 1][2] if len(pts[i - 1]) > 2 else ""
+                if ft >= old_ft:
+                    pts[i - 1] = [t, v["price"], ft]
+                    changed = True
             else:
-                pts.insert(i, [t, v["price"]])
+                pts.insert(i, [t, v["price"], ft])
+                changed = True
+            old = cur["last"].get(k) or {}
+            if str(old.get("time") or "") > ft:
+                continue                              # 較舊的取點：不改今日開高低，也不改昨收
+            cur["last"][k] = {f: v.get(f) for f in ("price", "open", "high", "low", "prev_close", "date")}
+            cur["last"][k]["time"] = ft
             changed = True
             _pc = v.get("prev_close")
             # 2026-12-03 外行人首測 #18：曾出現加權指數「昨收 310.92」（櫃買指數的量級）。台股單日漲跌上限 10%，
@@ -1495,19 +1509,17 @@ def _append_index_series(store, snap):
                 cur["prev"][k] = _pc
             else:
                 cur["prev"].pop(k, None)
-            old = cur["last"].get(k) or {}
-            if str(old.get("time") or "") <= str(v.get("time") or ""):   # 只用較新的一筆，舊取點不倒退
-                cur["last"][k] = {f: v.get(f) for f in ("price", "open", "high", "low", "prev_close", "time", "date")}
         if changed:
             store.set_meta("index_intraday", cur)
 
 
 def job_index_tick():
     """盤中每分鐘取一次加權／櫃買指數（MIS 2 個請求，走全域節流與斷路），補進今日分時與今日開高低。
-    逢 5 分鐘整點由全市場快照順帶記錄，這裡跳過；MIS 取不到就不記（不用日線值充數）。"""
+    5 分鐘整點也照取（全市場快照先抓個股、可能跨分鐘或整輪失敗，不能指望它代記；同分鐘以較新取點為準）。
+    MIS 取不到就不記（不用日線值充數）。"""
     import realtime
     n = realtime.now_tpe()
-    if not realtime.market_open(n) or n.minute % 5 == 0:
+    if not realtime.market_open(n):
         return
     from data_fetcher import get_market_session
     if get_market_session().get("session") == "holiday":
