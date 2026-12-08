@@ -9,6 +9,7 @@
 · logger 名稱沿用 "app"，Render 日誌格式（%(name)s）與拆分前相同。
 """
 import os
+import re
 import signal
 import logging
 import threading
@@ -1456,55 +1457,127 @@ def job_intraday_check():
         scanner.check_intraday_price_alerts()
     except Exception as e: logger.error(f"job_intraday_check: {e}", exc_info=True)
 
+_INDEX_SERIES_LOCK = threading.Lock()   # 5 分鐘快照與每分鐘取點都會改 index_intraday，讀改寫要串行，避免互相蓋掉
+
+
+def read_index_intraday(store):
+    """讀今日分時（meta index_intraday）。資料庫讀取失敗回 None（呼叫端不可寫回，否則會用空白蓋掉當天整條；
+    2026-12-08 Claude 審查）；沒有這筆回 {}。"""
+    rd = getattr(store, "read_meta", None)
+    if callable(rd):
+        st, v = rd("index_intraday")
+        if st == "error":
+            return None
+        return v if isinstance(v, dict) else {}
+    return store.get_meta("index_intraday") or {}
+
+
 def _append_index_series(store, snap):
-    """把當日指數走勢逐筆累積進 meta index_intraday（每輪快照一點，約 5 分鐘一點），供網頁畫當日走勢圖。隔日自動重置。"""
+    """把當日指數走勢逐筆累積進 meta index_intraday，供網頁畫當日走勢圖。隔日自動重置。
+    來源：5 分鐘全市場快照＋每分鐘指數取點（job_index_tick），兩者都是證交所 MIS 即時值。
+    2026-12-08 站主「今日分時要即時」：另存各指數今天最新一筆的開盤／最高／最低／現價（last），
+    分時卡在官方日線公布前改顯示這組今日即時值，不再拿前一交易日日線充當今天。"""
     import realtime
-    today = realtime.now_tpe().strftime("%Y-%m-%d")
-    cur = store.get_meta("index_intraday") or {}
-    if cur.get("date") != today:
-        cur = {"date": today, "series": {}, "prev": {}}
-    for k, v in (snap.get("indices") or {}).items():
-        if not v or v.get("date") != today or not v.get("price"):
-            continue
-        if v.get("stale"):
-            continue
-        pts = cur["series"].setdefault(k, [])
-        t = str(v.get("time") or "")[:5]
-        if len(t) != 5:
-            continue
-        # 精確到秒比較：同一分鐘內較早的值（例 11:00:05）不可蓋掉已記的較新值（11:00:50；Codex 12/08 第 8 輪）
-        _tf = str(v.get("time") or "")[:8]
-        _lt = cur.setdefault("last_t", {})
-        _ls = cur.setdefault("last_src", {})
-        if (len(_tf) == 8 and _lt.get(k) and not v.get("source") and _tf >= "13:30:00"
-                and _ls.get(k)):
-            # 不論官方定案值的時間比備援早或晚（例：鉅亨 13:30:40、MIS 13:31:00），都先清掉收盤後的備援點（Codex 12/08 第 14 輪）
-            # 官方（MIS）收盤定案值晚到、先前收盤後記的是備援值：拿掉收盤後的備援點，改記官方收盤（Claude 審查第 10 輪）
-            while pts and pts[-1][0] >= "13:30":      # 13:30 起的點都是備援記的（官方定案值記下後備援就不再寫入），全部拿掉
-                pts.pop()
-            _lt[k] = ""
-        if len(_tf) == 8 and _lt.get(k) and _tf < _lt[k]:
-            continue
-        if v.get("source") and _ls.get(k) == "" and (_lt.get(k) or "") >= "13:30:00":
-            continue                      # 已記官方收盤定案值：之後幾輪的備援值（更新時間較晚）不蓋掉（Codex 12/08 第 11 輪）
-        _ls[k] = v.get("source") or ""
-        if len(_tf) == 8:
-            _lt[k] = _tf
-        if pts and pts[-1][0] == t:
-            pts[-1][1] = v["price"]
-        elif pts and t < pts[-1][0]:
-            continue                      # 比已記的點還早（來源切換時時間倒退）：不接在後面（Codex 12/08 第 7 輪）
-        else:
-            pts.append([t, v["price"]])
-        _pc = v.get("prev_close")
-        # 2026-12-03 外行人首測 #18：曾出現加權指數「昨收 310.92」（櫃買指數的量級）。台股單日漲跌上限 10%，
-        # 昨收與現價差超過 11% 視為錯置，不記（前端改用官方日線昨收）。
-        if isinstance(_pc, (int, float)) and _pc > 0 and abs(v["price"] / _pc - 1) <= 0.11:
-            cur["prev"][k] = _pc
-        else:
-            cur["prev"].pop(k, None)
-    if cur["series"]:
-        store.set_meta("index_intraday", cur)
+    with _INDEX_SERIES_LOCK:
+        today = realtime.now_tpe().strftime("%Y-%m-%d")
+        cur = read_index_intraday(store)
+        if cur is None:
+            logger.warning("今日分時：資料庫讀取失敗，這次取點不寫入（避免蓋掉當天已累積的分時）")
+            return
+        if cur.get("date") != today:
+            cur = {"date": today, "series": {}, "prev": {}, "last": {}}
+        cur.setdefault("last", {})
+        changed = False
+        for k, v in (snap.get("indices") or {}).items():
+            if not v or v.get("date") != today or not v.get("price") or v.get("stale"):
+                continue
+            if v.get("source"):
+                continue                              # 備援值（鉅亨等）只顯示在指數卡、標來源；分時線與今日開高低只收證交所 MIS 值
+                                                      # （畫面標「證交所 MIS 即時值」，不混入其他來源；站主「不用髒資料替代乾淨資料」）
+            ft = str(v.get("time") or "")
+            m = re.match(r"^(\d{2}):(\d{2})(?::(\d{2}))?$", ft)
+            if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59 or int(m.group(3) or 0) > 59:
+                continue                              # 時間格式不對就不記（不猜位置）
+            ft = f"{m.group(1)}:{m.group(2)}:{m.group(3) or '00'}"
+            if not ("09:00:00" <= ft <= "13:30:00"):
+                continue                              # 盤外的成交時間不記（不畫，也不當今日開高低收；2026-12-08 Codex 第 3 輪）
+            t = ft[:5]
+            # 已換成證交所官方每 5 秒資料的指數，分時線不再讓 MIS 改寫（今日開高低收仍可更新）
+            # 點：[HH:MM, 點位, 完整取點時間]。依時間插入（兩個來源先後完成，時間可能比最後一點早）；
+            # 同一分鐘只讓「完整時間較新」的取點覆蓋（2026-12-08 Codex：舊回應不可蓋掉新價；同一秒的第二份回應也不覆蓋）
+            if not (cur.get("official") or {}).get(k):
+                pts = cur["series"].setdefault(k, [])
+                i = len(pts)
+                while i > 0 and pts[i - 1][0] > t:
+                    i -= 1
+                if i > 0 and pts[i - 1][0] == t:
+                    old_ft = pts[i - 1][2] if len(pts[i - 1]) > 2 else ""
+                    if ft > old_ft:
+                        pts[i - 1] = [t, v["price"], ft]
+                        changed = True
+                else:
+                    pts.insert(i, [t, v["price"], ft])
+                    changed = True
+            old = cur["last"].get(k) or {}
+            if str(old.get("time") or "") >= ft:
+                continue                              # 較舊或同一秒的取點：不改今日開高低，也不改昨收
+            cur["last"][k] = {f: v.get(f) for f in ("price", "open", "high", "low", "prev_close", "date")}
+            cur["last"][k]["time"] = ft
+            changed = True
+            _pc = v.get("prev_close")
+            # 2026-12-03 外行人首測 #18：曾出現加權指數「昨收 310.92」（櫃買指數的量級）。台股單日漲跌上限 10%，
+            # 昨收與現價差超過 11% 視為錯置，不記（前端改用官方日線昨收）。
+            if isinstance(_pc, (int, float)) and _pc > 0 and abs(v["price"] / _pc - 1) <= 0.11:
+                cur["prev"][k] = _pc
+            else:
+                cur["prev"].pop(k, None)
+        if changed:
+            store.set_meta("index_intraday", cur)
+
+
+def job_index_tick():
+    """盤中每分鐘取一次加權／櫃買指數（2026-12-08 站主選定，MIS 限流後由每 20 秒改回每分鐘；合併成 1 個 MIS 請求，走全域節流與斷路），
+    補進今日分時（每分鐘一點、同分鐘以較新取點為準）與今日開高低／現價。
+    5 分鐘整點也照取（全市場快照先抓個股、可能跨分鐘或整輪失敗，不能指望它代記；同分鐘以較新取點為準）。
+    MIS 取不到就不記（不用日線值充數）。"""
+    import realtime
+    n = realtime.now_tpe()
+    if not realtime.market_open(n):
+        return
+    from data_fetcher import get_market_session
+    if get_market_session().get("session") == "holiday":
+        return
+    try:
+        from state_store import store
+        idx = realtime.fetch_indices(fallback=False)
+        if idx:
+            _append_index_series(store, {"indices": idx})
+    except Exception as e:
+        logger.warning(f"job_index_tick: {e}")
+
+
+def job_index_backfill():
+    """收盤後（13:40～15:50 每 10 分鐘）抓證交所官方每 5 秒指數，把今日分時整條換成官方資料、補齊盤中沒取到的時段。
+    已換成官方的就不再抓；官方還沒公布或不完整就等下一輪（index_backfill 模組說明）。"""
+    import realtime
+    n = realtime.now_tpe()
+    if n.weekday() > 4 or not (13 * 60 + 40 <= n.hour * 60 + n.minute <= 15 * 60 + 59):
+        return
+    from data_fetcher import get_market_session
+    if get_market_session().get("session") == "holiday":
+        return
+    try:
+        from state_store import store
+        import index_backfill
+        today = n.strftime("%Y-%m-%d")
+        cur = read_index_intraday(store)
+        if cur is None or (cur.get("date") == today and ((cur.get("official") or {}).get("TAIEX"))):
+            return
+        pts = index_backfill.fetch(n.strftime("%Y%m%d"))
+        if pts and index_backfill.apply(store, today, pts, _INDEX_SERIES_LOCK):
+            logger.info(f"job_index_backfill: 今日分時已換成證交所官方每 5 秒指數（{len(pts)} 個整分）")
+    except Exception as e:
+        logger.warning(f"job_index_backfill: {e}")
 
 
 def _take_snapshot(save_live=True, save_bars=False):

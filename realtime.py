@@ -397,7 +397,14 @@ def _fetch_batch(part: List[str], deadline: Optional[float] = None) -> Dict[str,
         # 沒送出、或每次失敗都是「逾時被期限壓短」：不計入連續失敗（不知道 MIS 是否正常；Claude 審查 12/08 第 8 輪）。
         # 只送一次但那次是完整逾時或其他錯誤（期限不夠重試）仍算實際失敗，讓斷路器看得到（Codex 12/08 第 8 輪）
         return out
-    _stats["mis_consec_fail"] += 1                   # 本批兩次都失敗
+    _mis_note_batch_failure()                        # 本批兩次都失敗
+    return out
+
+
+def _mis_note_batch_failure():
+    """一批（或一個指數）兩次都失敗：累計連續失敗，達門檻就跳斷路。個股批次與指數取點共用（2026-12-08 Codex：
+    每分鐘指數取點遇到限流或逾時也要算進斷路，不能在 WAF 擋人時每分鐘繼續敲門）。"""
+    _stats["mis_consec_fail"] += 1
     if _stats["mis_consec_fail"] >= _MIS_TRIP_AFTER and not _mis_breaker_open():
         trips = _stats.get("mis_trips", 0)
         _cap = _MIS_COOLDOWN_MAX_SESSION if _in_mis_session() else _MIS_COOLDOWN_MAX
@@ -407,7 +414,6 @@ def _fetch_batch(part: List[str], deadline: Optional[float] = None) -> Dict[str,
         _stats["mis_breaker_until"] = time.time() + cool
         logger.warning(f"realtime: MIS 連續 {_stats['mis_consec_fail']} 批失敗（第 {trips + 1} 次跳閘），暫停 MIS {cool // 60} 分鐘，"
                        f"期間現價改用富果備援（皆無則不判斷，不以舊價替代）")
-    return out
 
 
 def fetch_mis(pairs: Iterable[tuple], workers: int = 3, deadline: Optional[float] = None) -> Dict[str, Dict]:
@@ -694,47 +700,78 @@ def _ix_src(src, default: str) -> str:
     return _IX_SRC.get(s, default)
 
 
-def fetch_indices(deadline: Optional[float] = None) -> Dict[str, Dict]:
+def fetch_indices(fallback: bool = True, deadline: Optional[float] = None) -> Dict[str, Dict]:
     """加權指數與櫃買指數（MIS：t00 / o00）。
     MIS（mis.twse.com.tw）從雲端主機偶發連線逾時，造成首頁指數與走勢圖「一下有一下沒有」。
     這裡放寬逾時並重試一次；MIS 仍取不到的指數，改用官方日線值備援（加權＝富果/證交所、
     櫃買＝TPEx OpenAPI），確保首頁不整塊空白（備援值為官方收盤、非盤中即時，標 stale）。
     挑選順序（Codex 12/08 第 7 輪）：MIS 今天的值 → 鉅亨今天的值 → MIS 前一交易日的值（照實帶日期）→ 官方日線（stale）。
-    deadline（絕對時間，可省略）：到期就不再送請求，回傳已取得的部分（快照整輪硬期限）。"""
+    deadline（絕對時間，可省略）：到期就不再送請求，回傳已取得的部分（快照整輪硬期限）。
+    fallback=False：只要 MIS 值（每分鐘的分時取點用；不問鉅亨、不用日線值充數，取不到就不記）。"""
     out, older = {}, {}
     today = now_tpe().strftime("%Y-%m-%d")
-    for key, ex, nm in (("TAIEX", "tse_t00.tw", "加權指數"), ("OTC", "otc_o00.tw", "櫃買指數")):
-        q = None
-        for attempt in range(0 if _mis_breaker_open() else 2):   # 斷路中直接走下方官方日線備援
-            if _past(deadline, 2.0):
+    # 2026-12-08 今日分時：加權與櫃買合併成一次 MIS 請求（ex_ch 以 | 分隔），每輪只打 1 次；
+    # 只有連線失敗、非 200、非 JSON（限流／WAF）才重試一次；200 但尚無成交（開盤前）不重試、不算失敗。
+    want = {"t00": ("TAIEX", "加權指數"), "o00": ("OTC", "櫃買指數")}
+    n_try = 0 if _mis_breaker_open() else 2      # 斷路中直接走下方備援
+    n_bad = 0
+    aborted = False
+    saw_ok = False                               # 有一次 200 且是 JSON（即使尚無成交）就代表連線正常
+    got = {}
+    for attempt in range(n_try):
+        if _past(deadline, 2.0):
+            aborted = True                           # 快照整輪期限快到：沒做完，不記成失敗
+            break
+        _cut = False
+        try:
+            _mis_throttle()                          # ★ 2026-12-04（Codex）：指數也走全域節流，不在快照批次之間插隊
+            if _mis_breaker_open() or _past(deadline, 2.0):
+                aborted = True                       # 別的執行緒剛跳閘或期限快到：這一輪沒做完，不記成失敗
                 break
-            try:
-                _mis_throttle()                      # ★ 2026-12-04（Codex）：指數也走全域節流，不在快照批次之間插隊
-                if _mis_breaker_open() or _past(deadline, 2.0):
-                    break
-                _left = (deadline - time.time()) if deadline else None
-                r = _get_session().get(MIS_URL, params={"ex_ch": ex, "json": "1", "delay": "0",
-                                                        "_": int(time.time() * 1000)},
-                                       timeout=(min(8.0, _left), min(10.0, _left)) if _left else (8, 10),
-                                       **({"stream": True} if deadline else {}))
-                if deadline and r.status_code == 200:
-                    r = _read_capped(r, deadline)
-                elif deadline and hasattr(r, "close"):
-                    r.close()                        # stream 模式非 200：釋放連線（Claude 審查第 9 輪）
-                rows = (r.json().get("msgArray") or []) if r.status_code == 200 else []
-                q = parse_mis_row(rows[0]) if rows else None
-                if q and q.get("price"):
-                    break
-            except Exception as e:
-                _stats["last_error"] = f"指數: {e}"
-                q = None
-            if attempt == 0 and not _past(deadline, 3.0):
-                time.sleep(0.5)
-        if q and q.get("price"):
-            row = {"name": nm, "price": q["price"], "prev_close": q["prev_close"], "change": q["change"],
-                   "change_pct": q["change_pct"], "high": q["high"], "low": q["low"],
-                   "time": q["time"], "date": q["date"]}
-            (out if q.get("date") == today else older)[key] = row
+            _left = (deadline - time.time()) if deadline else None
+            _cut = _left is not None and _left < 10.0
+            r = _get_session().get(MIS_URL, params={"ex_ch": "tse_t00.tw|otc_o00.tw", "json": "1", "delay": "0",
+                                                    "_": int(time.time() * 1000)},
+                                   timeout=(min(8.0, _left), min(10.0, _left)) if _left else (8, 10),
+                                   **({"stream": True} if deadline else {}))
+            if deadline and r.status_code == 200:
+                r = _read_capped(r, deadline)
+            elif deadline and hasattr(r, "close"):
+                r.close()                            # stream 模式非 200：釋放連線（Claude 審查第 9 輪）
+            if r.status_code != 200:
+                n_bad += 1
+            else:
+                rows = r.json().get("msgArray") or []
+                saw_ok = True
+                for row in rows:
+                    q = parse_mis_row(row)
+                    if q and q.get("price") and q.get("code") in want:
+                        got[q["code"]] = q
+                break                                # 200：有回應就不再重試（沒成交的指數本輪不記）
+        except Exception as e:
+            _stats["last_error"] = f"指數: {e}"
+            if _cut and (_is_timeout(e) or "讀取超過期限" in str(e)):
+                aborted = True                       # 逾時是被快照期限壓短的：不能證明 MIS 有問題，不計失敗
+            else:
+                n_bad += 1
+        if attempt == 0 and not _past(deadline, 3.0):
+            time.sleep(0.5)
+    for code, q in got.items():
+        key, nm = want[code]
+        row = {"name": nm, "price": q["price"], "prev_close": q["prev_close"], "change": q["change"],
+               "change_pct": q["change_pct"], "open": q.get("open"), "high": q["high"], "low": q["low"],
+               "time": q["time"], "date": q["date"]}
+        (out if q.get("date") == today else older)[key] = row
+    # 斷路計數（2026-12-08 Codex 第 3、4 輪）：指數成功不歸零共用的連續失敗次數（不讓指數掩蓋個股批次的故障）；
+    # 指數另有自己的連續失敗計數：一輪兩次都是連線失敗或非 200 算失敗一輪，連續 2 輪以上才開始計入共用斷路
+    # （零星一輪失敗不累積到共用斷路、停掉正常的個股報價）；別的執行緒中途跳閘或期限壓短就不記。
+    # Codex 第 5 輪：200 但 msgArray 為空也是正常回應，要中斷連續失敗計數（不讓「失敗輪、空輪」交錯累積到跳閘）
+    if got or saw_ok:
+        _stats["idx_consec_fail"] = 0
+    elif not aborted and n_try and n_bad >= n_try:
+        _stats["idx_consec_fail"] = _stats.get("idx_consec_fail", 0) + 1
+        if _stats["idx_consec_fail"] >= 2:
+            _mis_note_batch_failure()
     # 第一備援（2026-12-08 站主核准）：鉅亨網今天的盤中指數（只收資料日期是今天、成交時段內的值，標來源；不是舊值）。
     # MIS 回的是前一交易日的值時也先試鉅亨（不讓昨天的值卡住今天的備援；Codex 12/08 第 7 輪）
     # MIS 今天的值若已落後 2 分鐘以上（例如還停在 09:01），也問鉅亨，兩者取成交時間較新的（Codex 12/08 第 8 輪）
@@ -746,7 +783,7 @@ def fetch_indices(deadline: Optional[float] = None) -> Dict[str, Dict]:
     _final = lambda k: _hm >= 13 * 60 + 30 and str(out[k].get("time") or "")[:8] >= "13:30:00"
     # MIS 今天的值仍新鮮（成交時間落後不到 10 分鐘）就以 MIS 為準，不問鉅亨（Codex 12/08 第 13 輪）
     _want = [k for k in ("TAIEX", "OTC") if k not in out or (not index_fresh(out[k], _n) and not _final(k))]
-    if (_want and not _past(deadline, 5.0) and _n.weekday() < 5 and 9 * 60 <= _hm < 14 * 60):   # 只在核准的盤中時段用鉅亨
+    if (fallback and _want and not _past(deadline, 5.0) and _n.weekday() < 5 and 9 * 60 <= _hm < 14 * 60):   # 只在核准的盤中時段用鉅亨
         try:
             import cnyes_quotes
             for k, v in cnyes_quotes.fetch_indices(today, deadline).items():
@@ -769,7 +806,7 @@ def fetch_indices(deadline: Optional[float] = None) -> Dict[str, Dict]:
     # 備援：MIS 取不到的指數改用官方日線值（避免首頁指數／走勢圖整塊空白）。
     # date 留空（不是盤中值，任何「今天的盤中指數」判斷都不採用）；來源的實際資料日期放 data_date 供畫面照實標示
     missing = [k for k in ("TAIEX", "OTC") if k not in out]
-    if missing and not _past(deadline, 12.0):
+    if missing and fallback and not _past(deadline, 12.0):
         try:
             import data_fetcher as _df
             if "OTC" in missing:

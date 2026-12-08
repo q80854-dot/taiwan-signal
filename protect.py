@@ -29,7 +29,7 @@ _TICKER_PATHS = ("/api/instruments/", "/api/quote/", "/api/fundamentals/")
 _CACHE_TTL = {
     "/api/public/pulse": 5,
     "/api/signals": 15, "/api/market": 20, "/api/universe": 60, "/api/quote_status": 15,
-    "/api/intraday/overview": 20, "/api/intraday/series": 20, "/api/freshness": 20, "/api/taifex": 60,
+    "/api/intraday/overview": 20, "/api/intraday/series": 10, "/api/freshness": 20, "/api/taifex": 60,
     "/api/market_extras": 60, "/api/calendar": 300,
     "/api/screener": 30, "/api/instruments/<ticker>": 60, "/api/performance": 60, "/api/positions": 20,
     "/api/material_news": 120, "/api/fundamentals/<code>": 300,
