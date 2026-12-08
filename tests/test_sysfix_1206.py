@@ -863,12 +863,12 @@ def test_taifex_nan_and_bad_date_rows_1208():
 
 def test_update_hist_large_no_regress_in_db_1208():
     class St:
-        def __init__(self): self.d = {"taifex_last": {"futures": {"date": "2026-12-05", "items": {"x": {"equiv_net_oi": 9}}},
+        def __init__(self): self.d = {"taifex_last": {"futures": {"v": 2, "date": "2026-12-05", "items": {"x": {"equiv_net_oi": 9}}},
                                                        "large": {"date": "2026-12-05", "top10_net": 10}}}
         def get_meta(self, k): return self.d.get(k)
         def set_meta(self, k, v): self.d[k] = v
     st = St()
-    data = {"futures": {"date": "2026-12-05", "items": {"外資及陸資": {"equiv_net_oi": 1}}},
+    data = {"futures": {"v": 2, "date": "2026-12-05", "items": {"外資及陸資": {"equiv_net_oi": 1}}},
             "large": {"date": "2026-12-04", "top10_net": 3}, "pcr": []}
     assert taifex.update_hist(st, data) == "2026-12-05"
     assert st.d["taifex_last"]["large"]["top10_net"] == 10
@@ -881,10 +881,10 @@ def test_taifex_round3_1208(monkeypatch):
     assert taifex.parse_options([{"ContractCode": "臺指選擇權", "Item": "外資及陸資", "CallPut": "CALL",
                                   "OpenInterest(Net)": "5"}]) == {}
     # 刷新期間另一條執行緒已寫入較新的大額資料：較舊結果最後寫入也不倒退
-    newer = {"futures": {"date": "2026-12-05", "items": {"x": {}}}, "large": {"date": "2026-12-05", "top10_net": 10}}
+    newer = {"futures": {"v": 2, "date": "2026-12-05", "items": {"x": {}}}, "large": {"date": "2026-12-05", "top10_net": 10}}
     def fake_fetch():
         taifex._cache["v"] = newer
-        return {"futures": {"date": "2026-12-05", "items": {"x": {}}}, "large": {"date": "2026-12-04", "top10_net": 3},
+        return {"futures": {"v": 2, "date": "2026-12-05", "items": {"x": {}}}, "large": {"date": "2026-12-04", "top10_net": 3},
                 "errors": []}
     monkeypatch.setattr(taifex, "fetch_taifex", fake_fetch)
     monkeypatch.setattr(taifex, "apply_finmind", lambda v: v)
@@ -896,10 +896,10 @@ def test_taifex_round3_1208(monkeypatch):
 
 # Codex 12/08 第 4 輪：並行刷新缺大額時不清掉快取；選擇權較新一天整批無效時用較早的有效日
 def test_taifex_round4_1208(monkeypatch):
-    newer = {"futures": {"date": "2026-12-05", "items": {"x": {}}}, "large": {"date": "2026-12-05", "top10_net": 10}}
+    newer = {"futures": {"v": 2, "date": "2026-12-05", "items": {"x": {}}}, "large": {"date": "2026-12-05", "top10_net": 10}}
     def fake_fetch():
         taifex._cache["v"] = newer
-        return {"futures": {"date": "2026-12-05", "items": {"x": {}}}, "errors": []}
+        return {"futures": {"v": 2, "date": "2026-12-05", "items": {"x": {}}}, "errors": []}
     monkeypatch.setattr(taifex, "fetch_taifex", fake_fetch)
     monkeypatch.setattr(taifex, "apply_finmind", lambda v: v)
     monkeypatch.setitem(taifex._cache, "v", None)
@@ -907,7 +907,7 @@ def test_taifex_round4_1208(monkeypatch):
     v = taifex.get_taifex(force=True)
     assert v["large"]["top10_net"] == 10 and "large" in v["stale"]
     # 保留的舊值原本標「沿用前次」：標記跟著保留
-    m = taifex.merge_keep_last({"futures": {"date": "2026-12-05", "items": {"x": 1}}, "large": {"date": "2026-12-03"}},
+    m = taifex.merge_keep_last({"futures": {"v": 2, "date": "2026-12-05", "items": {"x": 1}}, "large": {"date": "2026-12-03"}},
                                {"large": {"date": "2026-12-04"}, "stale": ["large"]})
     assert m["large"]["date"] == "2026-12-04" and m["stale"] == ["large"]
     rows = [{"ContractCode": "臺指選擇權", "Item": "外資及陸資", "CallPut": "CALL", "Date": "20261205", "OpenInterest(Net)": "NaN"},
@@ -919,17 +919,17 @@ def test_taifex_round4_1208(monkeypatch):
 # Codex 12/08 第 6 輪：同日較早抓到的結果晚到不覆蓋；冷啟動合併期間快取被換掉時以新快取重新合併
 def test_taifex_round6_1208(monkeypatch):
     class St:
-        def __init__(self): self.d = {"taifex_last": {"futures": {"date": "2026-12-05", "items": {"x": {"equiv_net_oi": 9}}},
+        def __init__(self): self.d = {"taifex_last": {"futures": {"v": 2, "date": "2026-12-05", "items": {"x": {"equiv_net_oi": 9}}},
                                                        "fetched_at": 200.0, "large": {"date": "2026-12-05", "top10_net": 10}},
                                        "taifex_hist": {"2026-12-05": {"equiv": {"x": 9}, "pcr_oi": None}}}
         def get_meta(self, k): return self.d.get(k)
         def set_meta(self, k, v): self.d[k] = v
     st = St()
-    old = {"futures": {"date": "2026-12-05", "items": {"外資及陸資": {"equiv_net_oi": 1}}}, "fetched_at": 100.0,
+    old = {"futures": {"v": 2, "date": "2026-12-05", "items": {"外資及陸資": {"equiv_net_oi": 1}}}, "fetched_at": 100.0,
            "large": {"date": "2026-12-05", "top10_net": 3}, "pcr": []}
     taifex.update_hist(st, old)
     assert st.d["taifex_last"]["large"]["top10_net"] == 10 and st.d["taifex_hist"]["2026-12-05"]["equiv"] == {"x": 9}
-    db = {"futures": {"date": "2026-12-05", "items": {"x": {}}}, "large": {"date": "2026-12-05", "top10_net": 10},
+    db = {"futures": {"v": 2, "date": "2026-12-05", "items": {"x": {}}}, "large": {"date": "2026-12-05", "top10_net": 10},
           "stale": ["large"]}
     calls = {"n": 0}
     def fin(v):
@@ -937,7 +937,7 @@ def test_taifex_round6_1208(monkeypatch):
         if calls["n"] == 1:
             taifex._cache["v"] = db                 # 合併期間網頁冷啟動載入資料庫值
         return v
-    monkeypatch.setattr(taifex, "fetch_taifex", lambda: {"futures": {"date": "2026-12-05", "items": {"x": {}}}, "errors": []})
+    monkeypatch.setattr(taifex, "fetch_taifex", lambda: {"futures": {"v": 2, "date": "2026-12-05", "items": {"x": {}}}, "errors": []})
     monkeypatch.setattr(taifex, "apply_finmind", fin)
     monkeypatch.setitem(taifex._cache, "v", None)
     monkeypatch.setitem(taifex._cache, "ts", 0.0)
@@ -960,7 +960,7 @@ def test_update_hist_single_lock_no_interleave_1208():
                 assert resume.wait(3)
 
     def data(n):
-        return {"fetched_at": n, "futures": {"date": "2026-12-08", "items": {"x": {"equiv_net_oi": n}}}}
+        return {"fetched_at": n, "futures": {"v": 2, "date": "2026-12-08", "items": {"x": {"equiv_net_oi": n}}}}
 
     s = Store()
     t1 = threading.Thread(target=lambda: taifex.update_hist(s, data(1)))
@@ -996,7 +996,7 @@ class _MetaStore:
 
 
 def _fut(d, n, fa):
-    return {"fetched_at": fa, "futures": {"date": d, "items": {"外資及陸資": {"equiv_net_oi": n}}}}
+    return {"fetched_at": fa, "futures": {"v": 2, "date": d, "items": {"外資及陸資": {"equiv_net_oi": n}}}}
 
 
 def test_update_hist_out_of_order_older_day_round8_1208():
@@ -1026,9 +1026,9 @@ def test_update_hist_db_failures_round8_1208():
 
 def test_options_pcr_no_regress_round8_1208():
     import taifex
-    old = {"futures": {"date": "2026-12-08", "items": {"x": {"equiv_net_oi": 1}}}, "options": {"外資及陸資": {"call_net_oi": 8}},
+    old = {"futures": {"v": 2, "date": "2026-12-08", "items": {"x": {"equiv_net_oi": 1}}}, "options": {"外資及陸資": {"call_net_oi": 8}},
            "options_date": "2026-12-08", "pcr": [{"date": "2026-12-08", "oi_ratio": 120.0}], "stale": []}
-    new = {"futures": {"date": "2026-12-08", "items": {"x": {"equiv_net_oi": 1}}}, "options": {"外資及陸資": {"call_net_oi": 7}},
+    new = {"futures": {"v": 2, "date": "2026-12-08", "items": {"x": {"equiv_net_oi": 1}}}, "options": {"外資及陸資": {"call_net_oi": 7}},
            "options_date": "2026-12-07", "pcr": [{"date": "2026-12-07", "oi_ratio": 100.0}]}
     m = taifex.merge_keep_last(dict(new), old)
     assert m["options_date"] == "2026-12-08" and m["options"]["外資及陸資"]["call_net_oi"] == 8
@@ -1041,10 +1041,10 @@ def test_options_pcr_no_regress_round8_1208():
 
 def test_summary_db_newer_than_cache_after_restart_round8_1208(monkeypatch):
     import taifex
-    cache = {"futures": {"date": "2026-12-07", "items": {"外資及陸資": {"tx_net_oi": 1, "equiv_net_oi": 1}}},
+    cache = {"futures": {"v": 2, "date": "2026-12-07", "items": {"外資及陸資": {"tx_net_oi": 1, "equiv_net_oi": 1}}},
              "stale": [], "errors": []}
     monkeypatch.setattr(taifex, "_cache", {"ts": 9e18, "v": cache})
-    db = {"futures": {"date": "2026-12-08", "items": {"外資及陸資": {"tx_net_oi": 2, "equiv_net_oi": 2}}}}
+    db = {"futures": {"v": 2, "date": "2026-12-08", "items": {"外資及陸資": {"tx_net_oi": 2, "equiv_net_oi": 2}}}}
     out = taifex.summary(_MetaStore({"taifex_last": db}))
     assert out["date"] == "2026-12-08" and "futures" in out["stale"]
     assert taifex._cache["v"]["futures"]["date"] == "2026-12-08"       # 記憶體快取也更新，之後合併不再倒退
@@ -1067,11 +1067,11 @@ def test_taifex_round9_1208(monkeypatch):
     assert taifex.update_hist(s, _fut("2026-12-08", 1, 10)) == "2026-12-08"
     assert "2026-12-08" in s.values["taifex_hist"] and s.values["taifex_last"]["fetched_at"] == 20
     # 2) 同日重抓沒拿到 P/C 比、少一個法人：歷史只補不刪，taifex_last 保留完整期貨
-    full = {"fetched_at": 30, "futures": {"date": "2026-12-08", "items": {"外資及陸資": {"equiv_net_oi": 5}, "投信": {"equiv_net_oi": 6}}},
+    full = {"fetched_at": 30, "futures": {"v": 2, "date": "2026-12-08", "items": {"外資及陸資": {"equiv_net_oi": 5}, "投信": {"equiv_net_oi": 6}}},
             "pcr": [{"date": "2026-12-08", "oi_ratio": 110.0}]}
     s = _MetaStore()
     taifex.update_hist(s, full)
-    part = {"fetched_at": 40, "futures": {"date": "2026-12-08", "items": {"投信": {"equiv_net_oi": 6}}}, "pcr": []}
+    part = {"fetched_at": 40, "futures": {"v": 2, "date": "2026-12-08", "items": {"投信": {"equiv_net_oi": 6}}}, "pcr": []}
     taifex.update_hist(s, part)
     h = s.values["taifex_hist"]["2026-12-08"]
     assert h["pcr_oi"] == 110.0 and set(h["equiv"]) == {"外資及陸資", "投信"}
@@ -1109,7 +1109,7 @@ def test_taifex_round10_1208(monkeypatch):
     assert not fm._valid_day("2099-02-30") and not fm._valid_day("2026-12-32") and not fm._valid_day("2099-01-02")
     assert fm._valid_day("2026-12-07")
     # 冷啟動：記憶體期貨為空、選擇權／P/C 較舊 → 以資料庫較新的為準
-    db = {"futures": {"date": "2026-12-08", "items": {"外資及陸資": {"tx_net_oi": 1, "equiv_net_oi": 1}}},
+    db = {"futures": {"v": 2, "date": "2026-12-08", "items": {"外資及陸資": {"tx_net_oi": 1, "equiv_net_oi": 1}}},
           "options": {"外資及陸資": {"call_net_oi": 2}}, "options_date": "2026-12-08",
           "pcr": [{"date": "2026-12-08", "oi_ratio": 110.0}]}
     monkeypatch.setattr(taifex, "get_taifex", lambda *a, **k: {
@@ -1118,18 +1118,18 @@ def test_taifex_round10_1208(monkeypatch):
     out = taifex.summary(_MetaStore({"taifex_last": db}))
     assert out["date"] == "2026-12-08" and out["options_date"] == "2026-12-08" and out["pcr"]["date"] == "2026-12-08"
     # 歷史寫入失敗後，較舊、只有外資的結果晚到：用 taifex_last 較新的完整資料補
-    full = {"fetched_at": 20, "futures": {"date": "2026-12-08", "items": {"外資及陸資": {"equiv_net_oi": 5}, "投信": {"equiv_net_oi": 6}}},
+    full = {"fetched_at": 20, "futures": {"v": 2, "date": "2026-12-08", "items": {"外資及陸資": {"equiv_net_oi": 5}, "投信": {"equiv_net_oi": 6}}},
             "pcr": [{"date": "2026-12-08", "oi_ratio": 110.0}]}
     s = _MetaStore(fail_write={"taifex_hist"})
     assert taifex.update_hist(s, full) is None
     s.fail_write.clear()
-    taifex.update_hist(s, {"fetched_at": 10, "futures": {"date": "2026-12-08", "items": {"外資及陸資": {"equiv_net_oi": 1}}}})
+    taifex.update_hist(s, {"fetched_at": 10, "futures": {"v": 2, "date": "2026-12-08", "items": {"外資及陸資": {"equiv_net_oi": 1}}}})
     h = s.values["taifex_hist"]["2026-12-08"]
     assert h["equiv"] == {"外資及陸資": 5, "投信": 6} and h["pcr_oi"] == 110.0
     # 同日少法人：歷史整份保留完整版本，不混用
     s = _MetaStore()
     taifex.update_hist(s, full)
-    taifex.update_hist(s, {"fetched_at": 30, "futures": {"date": "2026-12-08", "items": {"外資及陸資": {"equiv_net_oi": 200}}}})
+    taifex.update_hist(s, {"fetched_at": 30, "futures": {"v": 2, "date": "2026-12-08", "items": {"外資及陸資": {"equiv_net_oi": 200}}}})
     assert s.values["taifex_hist"]["2026-12-08"]["equiv"] == {"外資及陸資": 5, "投信": 6}
     assert s.values["taifex_last"]["futures"]["items"]["外資及陸資"]["equiv_net_oi"] == 5
 
@@ -1141,20 +1141,20 @@ def test_taifex_round11_hist_repair_from_last_1208():
 
     class St:
         def __init__(self):
-            self.d = {"taifex_last": {"futures": {"date": "2026-12-08", "items": full}, "fetched_at": 20.0,
+            self.d = {"taifex_last": {"futures": {"v": 2, "date": "2026-12-08", "items": full}, "fetched_at": 20.0,
                                       "pcr": [{"date": "2026-12-08", "oi_ratio": 120}]},
                       "taifex_hist": {"2026-12-08": {"equiv": {"外資及陸資": 10, "投信": 1, "自營商": 1}, "pcr_oi": 99, "fetched_at": 10.0}}}
         def get_meta(self, k): return self.d.get(k)
         def set_meta(self, k, v): self.d[k] = v
     st = St()
-    late = {"futures": {"date": "2026-12-08", "items": {k: {"equiv_net_oi": 15} for k in full}}, "fetched_at": 15.0, "pcr": []}
+    late = {"futures": {"v": 2, "date": "2026-12-08", "items": {k: {"equiv_net_oi": 15} for k in full}}, "fetched_at": 15.0, "pcr": []}
     assert taifex.update_hist(st, late) == "2026-12-08"
     h = st.d["taifex_hist"]["2026-12-08"]
     assert h["equiv"]["外資及陸資"] == 20 and h["pcr_oi"] == 120 and h["fetched_at"] == 20.0
     assert st.d["taifex_last"]["fetched_at"] == 20.0          # 晚到的不蓋 taifex_last
     # 之後只拿到部分法人（較新抓取）：taifex_last 保留完整那份，歷史也用那份，不留舊版
     st2 = St()
-    part = {"futures": {"date": "2026-12-08", "items": {"外資及陸資": {"equiv_net_oi": 30}}}, "fetched_at": 30.0, "pcr": []}
+    part = {"futures": {"v": 2, "date": "2026-12-08", "items": {"外資及陸資": {"equiv_net_oi": 30}}}, "fetched_at": 30.0, "pcr": []}
     assert taifex.update_hist(st2, part) == "2026-12-08"
     assert st2.d["taifex_hist"]["2026-12-08"]["equiv"]["外資及陸資"] == 20
     assert st2.d["taifex_hist"]["2026-12-08"]["pcr_oi"] == 120
@@ -1168,10 +1168,10 @@ def test_taifex_round11_future_date_and_finmind_stale_1208(monkeypatch):
     items = {k: {"equiv_net_oi": 1, "tx_net_oi": 1} for k in ("外資及陸資", "投信", "自營商")}
     monkeypatch.setattr(taifex, "_need_newer", lambda cur: True)
     monkeypatch.setattr(finmind_data, "futures_inst", lambda: {"ok": True, "date": "2026-12-08", "items": items, "stale": True})
-    v = taifex.apply_finmind({"futures": {"date": "2026-12-05", "items": items}, "stale": []})
+    v = taifex.apply_finmind({"futures": {"v": 2, "date": "2026-12-05", "items": items}, "stale": []})
     assert v["futures"]["source"] == "finmind" and "futures" in v["stale"]
     monkeypatch.setattr(finmind_data, "futures_inst", lambda: {"ok": True, "date": "2026-12-08", "items": items, "stale": False})
-    v = taifex.apply_finmind({"futures": {"date": "2026-12-05", "items": items}, "stale": ["futures"]})
+    v = taifex.apply_finmind({"futures": {"v": 2, "date": "2026-12-05", "items": items}, "stale": ["futures"]})
     assert "futures" not in v["stale"]
 
 
@@ -1192,20 +1192,20 @@ def test_taifex_round12_futures_fa_and_future_date_1208(monkeypatch):
         def __init__(self, last): self.d = {"taifex_last": last, "taifex_hist": {}}
         def get_meta(self, k): return self.d.get(k)
         def set_meta(self, k, v): self.d[k] = v
-    st = St({"futures": {"date": "2026-12-08", "items": full}, "fetched_at": 10.0})
-    part = {"futures": {"date": "2026-12-08", "items": {"外資及陸資": {"equiv_net_oi": 30}}}, "fetched_at": 30.0, "pcr": []}
+    st = St({"futures": {"v": 2, "date": "2026-12-08", "items": full}, "fetched_at": 10.0})
+    part = {"futures": {"v": 2, "date": "2026-12-08", "items": {"外資及陸資": {"equiv_net_oi": 30}}}, "fetched_at": 30.0, "pcr": []}
     taifex.update_hist(st, part)
     assert st.d["taifex_last"]["futures_fa"] == 10.0 and st.d["taifex_last"]["futures"]["items"]["投信"]["equiv_net_oi"] == 2
     full2 = {k: {"equiv_net_oi": v["equiv_net_oi"] + 1, "tx_net_oi": 0} for k, v in full.items()}
-    taifex.update_hist(st, {"futures": {"date": "2026-12-08", "items": full2}, "fetched_at": 20.0, "pcr": []})
+    taifex.update_hist(st, {"futures": {"v": 2, "date": "2026-12-08", "items": full2}, "fetched_at": 20.0, "pcr": []})
     assert st.d["taifex_last"]["futures"]["items"]["投信"]["equiv_net_oi"] == 3          # 完整的 20 版不被當成晚到
     assert st.d["taifex_hist"]["2026-12-08"]["equiv"]["投信"] == 3
     # 未來日期
     from datetime import datetime
     monkeypatch.setattr(taifex, "_tpe_now", lambda: datetime(2026, 12, 8, 16, 0))
-    st = St({"futures": {"date": "2026-12-30", "items": full}, "fetched_at": 99.0})
+    st = St({"futures": {"v": 2, "date": "2026-12-30", "items": full}, "fetched_at": 99.0})
     st.d["taifex_hist"] = {"2026-12-30": {"equiv": {"外資及陸資": 1}}}
-    assert taifex.update_hist(st, {"futures": {"date": "2026-12-08", "items": full}, "fetched_at": 1.0, "pcr": []}) == "2026-12-08"
+    assert taifex.update_hist(st, {"futures": {"v": 2, "date": "2026-12-08", "items": full}, "fetched_at": 1.0, "pcr": []}) == "2026-12-08"
     assert st.d["taifex_last"]["futures"]["date"] == "2026-12-08" and "2026-12-30" not in st.d["taifex_hist"]
 
 
@@ -1225,18 +1225,18 @@ def test_taifex_round13_drop_future_and_backfill_prev_hist_1208(monkeypatch):
     import taifex, finmind_data
     from datetime import datetime
     monkeypatch.setattr(taifex, "_tpe_now", lambda: datetime(2026, 12, 8, 16, 0))
-    r = taifex._drop_future({"futures": {"date": "2026-12-08", "items": {"x": {}}}, "options": {"a": 1}, "options_date": "2026-12-30",
+    r = taifex._drop_future({"futures": {"v": 2, "date": "2026-12-08", "items": {"x": {}}}, "options": {"a": 1}, "options_date": "2026-12-30",
                              "large": {"date": "2026-12-30"}, "pcr": [{"date": "2026-12-07"}, {"date": "2026-12-30"}]}, "2026-12-08")
     assert "options" not in r and "large" not in r and [p["date"] for p in r["pcr"]] == ["2026-12-07"] and r["futures"]
     full = {k: {"equiv_net_oi": n, "tx_net_oi": n} for k, n in (("外資及陸資", 20), ("投信", 2), ("自營商", 3))}
 
     class St:
-        def __init__(self): self.d = {"taifex_last": {"futures": {"date": "2026-12-07", "items": full}, "fetched_at": 5.0,
+        def __init__(self): self.d = {"taifex_last": {"futures": {"v": 2, "date": "2026-12-07", "items": full}, "fetched_at": 5.0,
                                                        "pcr": [{"date": "2026-12-07", "oi_ratio": 88}]}, "taifex_hist": {}}
         def get_meta(self, k): return self.d.get(k)
         def set_meta(self, k, v): self.d[k] = v
     st = St()
-    assert taifex.update_hist(st, {"futures": {"date": "2026-12-08", "items": full}, "fetched_at": 9.0, "pcr": []}) == "2026-12-08"
+    assert taifex.update_hist(st, {"futures": {"v": 2, "date": "2026-12-08", "items": full}, "fetched_at": 9.0, "pcr": []}) == "2026-12-08"
     assert st.d["taifex_hist"]["2026-12-07"]["equiv"]["外資及陸資"] == 20 and st.d["taifex_hist"]["2026-12-07"]["pcr_oi"] == 88
     assert not finmind_data._FM_DAY_RE.fullmatch("2026-12-08Tgarbage") and finmind_data._FM_DAY_RE.fullmatch("2026-12-08 00:00:00")
 
@@ -1255,7 +1255,7 @@ def test_taifex_round14_1208(monkeypatch):
     p = taifex.parse_pcr([{"Date": f"2026120{d}", "PutCallOIRatio%": str(100 + d)} for d in (1, 2, 3, 4, 5, 6, 6)])
     assert [x["date"] for x in p] == [f"2026-12-0{d}" for d in range(1, 7)]
     monkeypatch.setattr(taifex, "_tpe_now", lambda: datetime(2026, 12, 8, 16, 0))
-    f = {"date": "2026-12-07", "items": {"外資及陸資": {"equiv_net_oi": 1}}}
+    f = {"v": 2, "date": "2026-12-07", "items": {"外資及陸資": {"equiv_net_oi": 1}}}
     monkeypatch.setattr(taifex, "get_taifex", lambda force=False: {"futures": f, "large": {"date": "2026-12-07"}})
 
     class S:
@@ -1271,15 +1271,15 @@ def test_taifex_round15_1208(monkeypatch):
     full = {k: {"equiv_net_oi": n, "tx_net_oi": n} for k, n in (("外資及陸資", 20), ("投信", 2), ("自營商", 3))}
 
     class St:
-        def __init__(self): self.d = {"taifex_last": {"futures": {"date": "2026-12-07", "items": full}, "fetched_at": 20.0},
+        def __init__(self): self.d = {"taifex_last": {"futures": {"v": 2, "date": "2026-12-07", "items": full}, "fetched_at": 20.0},
                                        "taifex_hist": {"2026-12-07": {"equiv": {"外資及陸資": 10}, "fetched_at": 10.0}}}
         def get_meta(self, k): return self.d.get(k)
         def set_meta(self, k, v): self.d[k] = v
     st = St()
-    taifex.update_hist(st, {"futures": {"date": "2026-12-08", "items": full}, "fetched_at": 30.0, "pcr": []})
+    taifex.update_hist(st, {"futures": {"v": 2, "date": "2026-12-08", "items": full}, "fetched_at": 30.0, "pcr": []})
     assert st.d["taifex_hist"]["2026-12-07"]["equiv"]["外資及陸資"] == 20
     p = [{"date": f"2026-12-0{d}", "oi_ratio": 100 + d} for d in (1, 2, 3, 4, 5, 6, 6)]
-    monkeypatch.setattr(taifex, "get_taifex", lambda force=False: {"futures": {"date": "2026-12-06", "items": {}}, "pcr": p})
+    monkeypatch.setattr(taifex, "get_taifex", lambda force=False: {"futures": {"v": 2, "date": "2026-12-06", "items": {}}, "pcr": p})
     assert taifex.summary()["pcr_chg_5d"] == 5
 
 
@@ -1288,13 +1288,13 @@ def test_taifex_round16_1208(monkeypatch):
     import calendar, taifex
     from datetime import datetime
     fa = float(calendar.timegm(datetime(2026, 12, 7, 7, 0).timetuple()))   # 台北 12/07 15:00 抓取
-    r = taifex._drop_future({"futures": {"date": "2026-12-08"}, "fetched_at": fa}, "2026-12-08")
+    r = taifex._drop_future({"futures": {"v": 2, "date": "2026-12-08"}, "fetched_at": fa}, "2026-12-08")
     assert "futures" not in r                                              # 抓取當天 12/07，卻標 12/08
-    assert "futures" in taifex._drop_future({"futures": {"date": "2026-12-07"}, "fetched_at": fa}, "2026-12-08")
-    assert "futures" in taifex._drop_future({"futures": {"date": "2026-12-08"}, "fetched_at": 20.0}, "2026-12-08")
+    assert "futures" in taifex._drop_future({"futures": {"v": 2, "date": "2026-12-07"}, "fetched_at": fa}, "2026-12-08")
+    assert "futures" in taifex._drop_future({"futures": {"v": 2, "date": "2026-12-08"}, "fetched_at": 20.0}, "2026-12-08")
     days = [f"2026-12-0{d}" for d in range(1, 8)]
     p = [{"date": x, "oi_ratio": 100} for x in days]
-    fut = {"date": days[-1], "items": {"外資及陸資": {"equiv_net_oi": -80000}}}
+    fut = {"v": 2, "date": days[-1], "items": {"外資及陸資": {"equiv_net_oi": -80000}}}
     monkeypatch.setattr(taifex, "get_taifex", lambda force=False: {"futures": fut, "pcr": p})
     monkeypatch.setattr(taifex, "_tpe_now", lambda: datetime(2026, 12, 7, 16, 0))
 
@@ -1303,3 +1303,26 @@ def test_taifex_round16_1208(monkeypatch):
         def get_meta(self, k): return self.h if k == "taifex_hist" else None
     assert taifex.summary(S(2))["foreign_chg_5d"] == -10000
     assert "foreign_chg_5d" not in taifex.summary(S(None))                 # 舊版歷史（可能混入未來資料）不採用
+
+
+def test_taifex_round17_1208(monkeypatch):
+    """Codex 12/08 第 17 輪：沒有驗證版本標記的期貨（部署前舊版存的）一律不採用；同日舊版歷史不擋、不沿用。"""
+    import taifex
+    from datetime import datetime
+    assert "futures" not in taifex._drop_future({"futures": {"date": "2026-12-07", "items": {"外資及陸資": {}}}}, "2026-12-08")
+    assert taifex.parse_futures([])["items"] == {} and "v" not in taifex.parse_futures([])
+    monkeypatch.setattr(taifex, "_tpe_now", lambda: datetime(2026, 12, 8, 16, 0))
+    full = {k: {"equiv_net_oi": n, "tx_net_oi": n} for k, n in (("外資及陸資", 20), ("投信", 2), ("自營商", 3))}
+
+    class St:
+        def __init__(self): self.d = {"taifex_last": {"futures": {"date": "2026-12-08", "items": full}, "fetched_at": 9e9},
+                                       "taifex_hist": {"2026-12-08": {"equiv": {"外資及陸資": -999, "投信": 1, "自營商": 1, "x": 1},
+                                                                      "fetched_at": 9e9}}}
+        def get_meta(self, k): return self.d.get(k)
+        def set_meta(self, k, v): self.d[k] = v
+    st = St()
+    only = {"外資及陸資": {"equiv_net_oi": 20, "tx_net_oi": 20}}
+    assert taifex.update_hist(st, {"futures": {"v": 2, "date": "2026-12-08", "items": only}, "fetched_at": 30.0, "pcr": []}) == "2026-12-08"
+    h = st.d["taifex_hist"]["2026-12-08"]
+    assert h["v"] == 2 and h["equiv"] == {"外資及陸資": 20}        # 不沿用舊版（未驗證）的整份口數
+    assert st.d["taifex_last"]["futures"]["v"] == 2                 # 舊版 taifex_last 期貨已剔除，改存本版驗證的

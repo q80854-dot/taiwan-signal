@@ -128,7 +128,8 @@ def parse_futures(rows: List[Dict]) -> Dict:
     for it in items.values():
         it.pop("_c", None)
         it["equiv_net_oi"] = round(it["equiv_net_oi"])
-    return {"date": date if items else None, "items": items}
+    # v：本版逐身份別驗證三種契約到齊後的結果（舊版存下的期貨沒有此標記，不採用；Codex 12/08 第 17 輪）
+    return {"date": date if items else None, "items": items, **({"v": FUT_V} if items else {})}
 
 
 def parse_options(rows: List[Dict]) -> Dict:
@@ -442,7 +443,7 @@ def apply_finmind(v: Dict) -> Dict:
         import finmind_data as finmind
         fm = finmind.futures_inst()
         if fm.get("ok") and fm.get("items") and fm["date"] > cur:
-            v["futures"] = {"date": fm["date"], "items": fm["items"], "source": "finmind"}
+            v["futures"] = {"date": fm["date"], "items": fm["items"], "source": "finmind", "v": FUT_V}
             v["stale"] = [k for k in v.get("stale", []) if k != "futures"]
             if fm.get("stale"):     # FinMind 這次也是沿用快取：照實標「沿用前次」（Codex 12/08 第 11 輪）
                 v["stale"].append("futures")
@@ -497,12 +498,20 @@ def merge_keep_last(new: Dict, old: Optional[Dict]) -> Dict:
     return new
 
 
+FUT_V = 2     # 期貨資料驗證版本（三種契約到齊、日期有效）；歷史紀錄的 "v" 同一個版本號
+
+
 def _drop_future(rec: Dict, today: str) -> Dict:
     """資料庫存的紀錄逐項剔除未來日期（舊版曾接受格式正確的未來日期；Codex 12/08 第 12、13 輪）：
     期貨、選擇權、大額交易人日期晚於今天就整項拿掉，P/C 比逐列剔除。"""
     if not isinstance(rec, dict):
         return {}
     r = dict(rec)
+    # 沒有驗證版本標記的期貨（部署前舊版存的：可能缺契約算錯口數，或抓取時間被整包刷新而無從驗證日期）一律不採用，
+    # 等本版重新抓到再用（Codex 12/08 第 17 輪）
+    if r.get("futures") and ((r["futures"] or {}).get("v") or 0) < FUT_V:
+        r.pop("futures", None)
+        r.pop("futures_fa", None)
     # 也不可晚於「抓取當天」（台北）：舊版在 12/07 抓到、標成 12/08 的紀錄，到了 12/08 仍不採用（Codex 12/08 第 16 輪）
     try:
         _ts = float(r.get("futures_fa") or r.get("fetched_at"))
@@ -610,9 +619,10 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
         _pf0 = _prev_all.get("futures") or {}
         # 已有該日但比 taifex_last 的版本舊（當時歷史寫入失敗）也一併更新（Codex 12/08 第 15 輪）
         if (_prev and _prev < d and _pf0.get("items") and not _late
-                and (_prev not in hist or ((hist.get(_prev) or {}).get("fetched_at") or 0) < _pfa)):
+                and (_prev not in hist or ((hist.get(_prev) or {}).get("v") or 0) < FUT_V
+                     or ((hist.get(_prev) or {}).get("fetched_at") or 0) < _pfa)):
             _pp = next((p for p in reversed(_prev_all.get("pcr") or []) if (p or {}).get("date") == _prev), None)
-            hist[_prev] = {"v": 2, "equiv": {k: v.get("equiv_net_oi") for k, v in _pf0["items"].items()},
+            hist[_prev] = {"v": FUT_V, "equiv": {k: v.get("equiv_net_oi") for k, v in _pf0["items"].items()},
                            "pcr_oi": _pp["oi_ratio"] if _pp else None, "fetched_at": _pfa}
         # 歷史該日一律取自「資料庫裡該日最權威的那份」：這次寫入的 taifex_last（rec），或較早的結果晚到時沿用的
         # taifex_last（_prev_all）；只有這次是比 taifex_last 舊的另一天，才用這次抓到的資料。
@@ -630,14 +640,15 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
         _src_pcr = next((p for p in reversed(_auth.get("pcr") or []) if (p or {}).get("date") == d), None)
         _src_fa = (_pfa if _late else _auth.get("futures_fa") or _auth.get("fetched_at")) or 0
         # 每一天記下該筆資料的抓取時間：同一天已有較新的版本就不覆蓋（Codex 12/08 第 8 輪）
-        if _src_fa < ((hist.get(d) or {}).get("fetched_at") or 0):
-            return d
         _old = hist.get(d) or {}
+        _old_ok = (_old.get("v") or 0) >= FUT_V          # 舊版（未驗證）的同日歷史不擋、也不沿用（Codex 12/08 第 17 輪）
+        if _old_ok and _src_fa < (_old.get("fetched_at") or 0):
+            return d
         _oe = _old.get("equiv") or {}
         _ne = {k: v["equiv_net_oi"] for k, v in _src_items.items()}
         # 同一天這次少了某個法人：整份保留既有的完整版本，不混用兩個版本（與 taifex_last 一致；Codex 12/08 第 9、10 輪）
-        _eq = _oe if set(_ne) < set(_oe) else _ne
-        hist[d] = {"v": 2, "equiv": _eq, "pcr_oi": _src_pcr["oi_ratio"] if _src_pcr else _old.get("pcr_oi"), "fetched_at": _src_fa}
+        _eq = _oe if (_old_ok and set(_ne) < set(_oe)) else _ne
+        hist[d] = {"v": FUT_V, "equiv": _eq, "pcr_oi": _src_pcr["oi_ratio"] if _src_pcr else _old.get("pcr_oi"), "fetched_at": _src_fa}
         for k in [k for k in hist if k > _today]:
             hist.pop(k, None)                  # 先清掉未來日期的歷史（舊版留下的），再套 40 日上限
         for k in sorted(hist)[:-40]:
@@ -714,7 +725,7 @@ def summary(store=None) -> Dict:
             if _fd in _td and _td.index(_fd) >= 5:
                 _b = hist.get(_td[_td.index(_fd) - 5]) or {}
                 # 只用三種契約都到齊才記錄的歷史（v≥2）當基準；舊版可能缺契約算錯，寧可不顯示（Codex 12/08 第 16 輪）
-                if (_b.get("v") or 0) >= 2 and "外資及陸資" in (_b.get("equiv") or {}):
+                if (_b.get("v") or 0) >= FUT_V and "外資及陸資" in (_b.get("equiv") or {}):
                     out["foreign_chg_5d"] = f["equiv_net_oi"] - _b["equiv"]["外資及陸資"]
         except Exception:
             pass

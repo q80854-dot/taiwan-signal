@@ -22,10 +22,10 @@ class _Store:
 def test_taifex_last_keeps_previous_legs_when_missing():
     import taifex
     st = _Store()
-    st.m["taifex_last"] = {"futures": {"date": "2026-12-03", "items": {"外資": {"equiv_net_oi": 1}}},
+    st.m["taifex_last"] = {"futures": {"v": 2, "date": "2026-12-03", "items": {"外資": {"equiv_net_oi": 1}}},
                            "options": {"x": 1}, "options_date": "2026-12-03", "pcr": [{"date": "2026-12-03", "oi_ratio": 1.1}],
                            "large": {"y": 2}}
-    data = {"futures": {"date": "2026-12-04", "items": {"外資": {"equiv_net_oi": 2}}}, "options": None, "pcr": [], "large": None}
+    data = {"futures": {"v": 2, "date": "2026-12-04", "items": {"外資": {"equiv_net_oi": 2}}}, "options": None, "pcr": [], "large": None}
     assert taifex.update_hist(st, data) == "2026-12-04"
     last = st.m["taifex_last"]
     assert last["futures"]["date"] == "2026-12-04"
@@ -145,7 +145,7 @@ def test_taifex_db_readback_marks_carried_legs_stale(monkeypatch):
     """Codex 審查：記憶體空＋期貨抓不到時從資料庫補，選擇權等沿用的項目也要標「沿用前次」；這次有拿到的用新的。"""
     import taifex
     st = _Store()
-    st.m["taifex_last"] = {"futures": {"date": "2026-12-03", "items": {"外資及陸資": {"equiv_net_oi": 1}}},
+    st.m["taifex_last"] = {"futures": {"v": 2, "date": "2026-12-03", "items": {"外資及陸資": {"equiv_net_oi": 1}}},
                            "options": {"x": 1}, "options_date": "2026-12-03", "pcr": [{"date": "2026-12-03", "oi_ratio": 1.1}],
                            "large": None}
     monkeypatch.setitem(taifex._cache, "v", {"futures": {}, "pcr": [], "options": None, "large": None, "errors": ["x"]})
