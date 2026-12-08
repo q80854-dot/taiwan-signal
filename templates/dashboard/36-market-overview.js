@@ -46,14 +46,16 @@ function sparkSvg(pts,prev,up){
   }
   return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="當日走勢">${g}</svg>`;
 }
-let _txShown='';   /* 已顯示的期貨資料日期：較慢回來的舊請求不把畫面蓋回較舊的一天（Codex 12/08 第 8 輪） */
+let _txShown='',_txSeq=0,_txDone=0;   /* 已顯示的期貨日期與請求序號：較早發出、較慢回來的請求不蓋掉較新的畫面（Codex 12/08 第 8、9 輪） */
 async function fetchTaifexStrip(){
   const el=document.getElementById('taifex-strip');if(!el)return;
+  const my=++_txSeq;
   try{
     const d=await(await fetch('/api/taifex')).json();
+    if(my<_txDone)return;
     if(d.error||!d.date||!d.items){if(!_txShown){el.hidden=true;fmMarketAppend(el,false);}return;}
     if(d.date<_txShown)return;
-    _txShown=d.date;
+    _txShown=d.date;_txDone=my;
     const o=(d.options||{})['外資及陸資']||{};
     const p=d.pcr,l=d.large;
     const cell=(lab,who,sub)=>{const x=d.items[who];if(!x)return '';const head=(x.tx_net_oi!=null?x.tx_net_oi:x.equiv_net_oi);const eq=(x.equiv_net_oi!=null&&x.tx_net_oi!=null&&x.equiv_net_oi!==x.tx_net_oi)?`大台等效 ${_sg(x.equiv_net_oi)}`:'';const ss=[eq,sub].filter(Boolean).join('　');return `<div><dt>${lab}</dt><dd class="num" style="color:${_col(head)}">${_sg(head)}<small>口</small></dd>${ss?`<em>${ss}</em>`:''}</div>`;};
@@ -69,7 +71,7 @@ async function fetchTaifexStrip(){
     </dl>
     <p class="mut">${d.foreign_note?d.foreign_note+'（僅描述部位，不影響訊號分數）。':''}主數字為臺股期貨(TX)淨未平倉口數，與券商／媒體口徑一致；括註的大台等效＝臺股期貨＋小型臺指÷4＋微型臺指÷20。來源：${d.source==='finmind'?'FinMind（期交所開放資料尚未更新）':'期交所 OpenAPI'}。</p>`;
     fmMarketAppend(el,true);
-  }catch(e){el.hidden=true;}
+  }catch(e){if(!_txShown&&my>=_txDone)el.hidden=true;}   /* 已顯示過就保留（畫面帶資料日期），不因一次失敗整張隱藏 */
 }
 async function fetchLiveStrip(){
   const el=document.getElementById('live-strip');if(!el)return;

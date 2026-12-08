@@ -1056,3 +1056,46 @@ def test_frontend_taifex_strip_round8_1208():
     assert "if(d.date<_txShown)return;" in js                          # 晚到的舊回應不蓋回較舊日期
     assert "o.put_net_oi!==undefined" in js                            # 只有 Put 也顯示
     assert "p.date&&p.date!==d.date" in js                             # P/C 比標示自己的日期
+
+
+def test_taifex_round9_1208(monkeypatch):
+    import taifex, finmind_data as fm
+    # 1) 歷史寫入失敗後，較早的同日結果晚到：補回歷史
+    s = _MetaStore(fail_write={"taifex_hist"})
+    assert taifex.update_hist(s, _fut("2026-12-08", 2, 20)) is None
+    s.fail_write.clear()
+    assert taifex.update_hist(s, _fut("2026-12-08", 1, 10)) == "2026-12-08"
+    assert "2026-12-08" in s.values["taifex_hist"] and s.values["taifex_last"]["fetched_at"] == 20
+    # 2) 同日重抓沒拿到 P/C 比、少一個法人：歷史只補不刪，taifex_last 保留完整期貨
+    full = {"fetched_at": 30, "futures": {"date": "2026-12-08", "items": {"外資及陸資": {"equiv_net_oi": 5}, "投信": {"equiv_net_oi": 6}}},
+            "pcr": [{"date": "2026-12-08", "oi_ratio": 110.0}]}
+    s = _MetaStore()
+    taifex.update_hist(s, full)
+    part = {"fetched_at": 40, "futures": {"date": "2026-12-08", "items": {"投信": {"equiv_net_oi": 6}}}, "pcr": []}
+    taifex.update_hist(s, part)
+    h = s.values["taifex_hist"]["2026-12-08"]
+    assert h["pcr_oi"] == 110.0 and set(h["equiv"]) == {"外資及陸資", "投信"}
+    assert set(s.values["taifex_last"]["futures"]["items"]) == {"外資及陸資", "投信"}
+    m = taifex.merge_keep_last(dict(part), dict(full, stale=[]))
+    assert set(m["futures"]["items"]) == {"外資及陸資", "投信"}
+    # 3) 重啟後期貨同日、選擇權／P/C 較舊：以資料庫較新的為準
+    cache = {"futures": full["futures"], "options": {"外資及陸資": {"call_net_oi": 1}}, "options_date": "2026-12-07",
+             "pcr": [{"date": "2026-12-07", "oi_ratio": 90.0}], "stale": [], "errors": []}
+    monkeypatch.setattr(taifex, "_cache", {"ts": 9e18, "v": cache})
+    db = {"futures": full["futures"], "options": {"外資及陸資": {"call_net_oi": 2}}, "options_date": "2026-12-08",
+          "pcr": [{"date": "2026-12-08", "oi_ratio": 110.0}]}
+    out = taifex.summary(_MetaStore({"taifex_last": db}))
+    assert out["options_date"] == "2026-12-08" and out["pcr"]["date"] == "2026-12-08"
+    # 4) FinMind 無效日期不採用
+    def get(_, fid, *a):
+        return dict(ok=True, stale=False, error=None, rows=[
+            dict(institutional_investors=w, long_open_interest_balance_volume=2, short_open_interest_balance_volume=1, date=d)
+            for w in ("外資", "投信", "自營商") for d in ("2026-12-08", None)])
+    monkeypatch.setattr(fm, "fm_get", get)
+    assert fm.futures_inst()["date"] == "2026-12-08"
+
+
+def test_frontend_taifex_seq_round9_1208():
+    from pathlib import Path
+    js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
+    assert "if(my<_txDone)return;" in js and "if(!_txShown&&my>=_txDone)el.hidden=true;" in js
