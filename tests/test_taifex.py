@@ -50,7 +50,7 @@ def test_summary_and_hist(monkeypatch):
             "pcr": [{"date": x, "oi_ratio": 95.0, "vol_ratio": 1} for x in _days], "errors": []}
     monkeypatch.setattr(tf, "get_taifex", lambda force=False: data)
     st = S()
-    st.d = {"taifex_hist": {x: {"equiv": {"外資及陸資": -70000 - i}} for i, x in enumerate(_days[:-1])}}
+    st.d = {"taifex_hist": {x: {"equiv": {"外資及陸資": -70000 - i}, "v": 2} for i, x in enumerate(_days[:-1])}}
     assert tf.update_hist(st, data) == "2026-10-06" and st.d["taifex_hist"]["2026-10-06"]["pcr_oi"] == 95.0
     s = tf.summary(st)
     assert s["foreign_equiv_net_oi"] == -80000 and "淨空單" in s["foreign_note"]

@@ -10,7 +10,7 @@
 import logging
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 import math
 from typing import Dict, List, Optional
 
@@ -503,6 +503,15 @@ def _drop_future(rec: Dict, today: str) -> Dict:
     if not isinstance(rec, dict):
         return {}
     r = dict(rec)
+    # 也不可晚於「抓取當天」（台北）：舊版在 12/07 抓到、標成 12/08 的紀錄，到了 12/08 仍不採用（Codex 12/08 第 16 輪）
+    try:
+        _ts = float(r.get("futures_fa") or r.get("fetched_at"))
+        _fd = (datetime.utcfromtimestamp(_ts) + timedelta(hours=8)).strftime("%Y-%m-%d") if _ts > 1e9 else ""
+        if _fd and ((r.get("futures") or {}).get("date") or "") > _fd:
+            r.pop("futures", None)
+            r.pop("futures_fa", None)
+    except (TypeError, ValueError, OverflowError, OSError):
+        pass
     if ((r.get("futures") or {}).get("date") or "") > today:
         r.pop("futures", None)
         r.pop("futures_fa", None)
@@ -603,7 +612,7 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
         if (_prev and _prev < d and _pf0.get("items") and not _late
                 and (_prev not in hist or ((hist.get(_prev) or {}).get("fetched_at") or 0) < _pfa)):
             _pp = next((p for p in reversed(_prev_all.get("pcr") or []) if (p or {}).get("date") == _prev), None)
-            hist[_prev] = {"equiv": {k: v.get("equiv_net_oi") for k, v in _pf0["items"].items()},
+            hist[_prev] = {"v": 2, "equiv": {k: v.get("equiv_net_oi") for k, v in _pf0["items"].items()},
                            "pcr_oi": _pp["oi_ratio"] if _pp else None, "fetched_at": _pfa}
         # 歷史該日一律取自「資料庫裡該日最權威的那份」：這次寫入的 taifex_last（rec），或較早的結果晚到時沿用的
         # taifex_last（_prev_all）；只有這次是比 taifex_last 舊的另一天，才用這次抓到的資料。
@@ -628,7 +637,7 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
         _ne = {k: v["equiv_net_oi"] for k, v in _src_items.items()}
         # 同一天這次少了某個法人：整份保留既有的完整版本，不混用兩個版本（與 taifex_last 一致；Codex 12/08 第 9、10 輪）
         _eq = _oe if set(_ne) < set(_oe) else _ne
-        hist[d] = {"equiv": _eq, "pcr_oi": _src_pcr["oi_ratio"] if _src_pcr else _old.get("pcr_oi"), "fetched_at": _src_fa}
+        hist[d] = {"v": 2, "equiv": _eq, "pcr_oi": _src_pcr["oi_ratio"] if _src_pcr else _old.get("pcr_oi"), "fetched_at": _src_fa}
         for k in [k for k in hist if k > _today]:
             hist.pop(k, None)                  # 先清掉未來日期的歷史（舊版留下的），再套 40 日上限
         for k in sorted(hist)[:-40]:
@@ -704,7 +713,8 @@ def summary(store=None) -> Dict:
             _fd = fut.get("date")
             if _fd in _td and _td.index(_fd) >= 5:
                 _b = hist.get(_td[_td.index(_fd) - 5]) or {}
-                if "外資及陸資" in (_b.get("equiv") or {}):
+                # 只用三種契約都到齊才記錄的歷史（v≥2）當基準；舊版可能缺契約算錯，寧可不顯示（Codex 12/08 第 16 輪）
+                if (_b.get("v") or 0) >= 2 and "外資及陸資" in (_b.get("equiv") or {}):
                     out["foreign_chg_5d"] = f["equiv_net_oi"] - _b["equiv"]["外資及陸資"]
         except Exception:
             pass

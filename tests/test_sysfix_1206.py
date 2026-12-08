@@ -1281,3 +1281,25 @@ def test_taifex_round15_1208(monkeypatch):
     p = [{"date": f"2026-12-0{d}", "oi_ratio": 100 + d} for d in (1, 2, 3, 4, 5, 6, 6)]
     monkeypatch.setattr(taifex, "get_taifex", lambda force=False: {"futures": {"date": "2026-12-06", "items": {}}, "pcr": p})
     assert taifex.summary()["pcr_chg_5d"] == 5
+
+
+def test_taifex_round16_1208(monkeypatch):
+    """Codex 12/08 第 16 輪：舊版在前一天抓到、標成隔天的期貨不採用；沒有版本標記的舊歷史不當 5 日比較基準。"""
+    import calendar, taifex
+    from datetime import datetime
+    fa = float(calendar.timegm(datetime(2026, 12, 7, 7, 0).timetuple()))   # 台北 12/07 15:00 抓取
+    r = taifex._drop_future({"futures": {"date": "2026-12-08"}, "fetched_at": fa}, "2026-12-08")
+    assert "futures" not in r                                              # 抓取當天 12/07，卻標 12/08
+    assert "futures" in taifex._drop_future({"futures": {"date": "2026-12-07"}, "fetched_at": fa}, "2026-12-08")
+    assert "futures" in taifex._drop_future({"futures": {"date": "2026-12-08"}, "fetched_at": 20.0}, "2026-12-08")
+    days = [f"2026-12-0{d}" for d in range(1, 8)]
+    p = [{"date": x, "oi_ratio": 100} for x in days]
+    fut = {"date": days[-1], "items": {"外資及陸資": {"equiv_net_oi": -80000}}}
+    monkeypatch.setattr(taifex, "get_taifex", lambda force=False: {"futures": fut, "pcr": p})
+    monkeypatch.setattr(taifex, "_tpe_now", lambda: datetime(2026, 12, 7, 16, 0))
+
+    class S:
+        def __init__(self, v): self.h = {x: dict({"equiv": {"外資及陸資": -70000}}, **({"v": v} if v else {})) for x in days[:-1]}
+        def get_meta(self, k): return self.h if k == "taifex_hist" else None
+    assert taifex.summary(S(2))["foreign_chg_5d"] == -10000
+    assert "foreign_chg_5d" not in taifex.summary(S(None))                 # 舊版歷史（可能混入未來資料）不採用
