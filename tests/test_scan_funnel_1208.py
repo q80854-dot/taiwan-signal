@@ -259,3 +259,25 @@ def test_round4_sent_conflict_even_when_candidates_mismatch():
     assert not out["breakdown_ok"] and _st(out, "final")["n"] is None
     ok = sf.build(A, H, False, _cnt({"chip_below": 3, "sent": 2}))     # 候選對不上但最終數一致：最終照記錄
     assert _st(ok, "final")["n"] == 2
+
+
+# ── 2026-12-08 Codex 第 5 輪 ──
+def test_round5_sent_conflict_checked_even_with_unknown_status():
+    out = sf.build(A, H, False, _cnt({"weird_new": 8, "sent": 0}))   # 掃描紀錄發 2 檔、明細記 0 檔
+    assert not out["breakdown_ok"] and _st(out, "final")["n"] is None
+    ok = sf.build(A, H, False, _cnt({"weird_new": 8, "sent": 2}))    # 有未知狀態但最終數一致：照記錄
+    assert not ok["breakdown_ok"] and _st(ok, "final")["n"] == 2
+
+
+def test_round5_missing_breakdown_is_not_conflict():
+    out = sf.build(A, H, False, _cnt({}))                            # 沒有明細不是矛盾
+    assert not out["breakdown_ok"] and _st(out, "final")["n"] == 2
+
+
+def test_round5_frontend_today_final_date_and_funnel_pointer():
+    import os
+    d = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard")
+    ov = open(os.path.join(d, "42-today-history.js"), encoding="utf-8").read()
+    assert "t0.date&&t0.date!==x7Today())?null:t0" in ov            # 總覽不把昨日定案說成今日
+    sg = open(os.path.join(d, "33-signals-holdings.js"), encoding="utf-8").read()
+    assert "F.role==='final'&&F.breakdown_ok&&" in sg                # 漏斗沒有顯示明細就不指向它

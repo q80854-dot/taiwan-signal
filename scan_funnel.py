@@ -158,8 +158,10 @@ def build(audit: Optional[Dict], history: Optional[List[Dict]], owner: bool,
                 drops.append({"key": "other", "label": "其他", "note": "本次未發出", "n": other})
 
     # 同一批兩份紀錄的最終數互相矛盾（明細記的 sent 與掃描紀錄不同）：不論候選數是否對上，最終數都顯示「—」（Codex 第 4 輪）
-    if (role == "final" and isinstance(counts, dict) and sent is not None
-            and not (set(counts) - _DROP_KEYS - _PASS_KEYS) and int(counts.get("sent", 0)) != sent):
+    # 另有無法辨識的狀態時也要比對（Codex 第 5 輪）：明細裡記的 sent 與掃描紀錄不同就是矛盾；
+    # 明細整批沒有（{}，例如舊掃描沒寫明細）是「沒有紀錄」不是矛盾，最終數照掃描紀錄
+    if (role == "final" and isinstance(counts, dict) and counts and sent is not None
+            and int(counts.get("sent", 0)) != sent):
         sent_conflict = True
     if role == "preview":
         # preview_ok 在名額、資金檢查之前寫入，只代表通過技術、基本面與籌碼關卡（審查 12/08）

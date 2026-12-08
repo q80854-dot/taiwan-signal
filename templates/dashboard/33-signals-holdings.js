@@ -164,7 +164,7 @@ function s8Draw(){
        不引用漏斗的檔數（定案狀態沒有批次代號，可能和漏斗不是同一批），只指向上方漏斗 */
     const scannedToday=_tf.state==='done',_sn=(_tf.sent==null||_tf.sent==='')?null:Number(_tf.sent),_trk='既有訊號仍持續追蹤（見下方近期訊號追蹤）。';
     /* 上方漏斗是今天的定案場次才指向它（Claude 審查：備援定案時上方可能是觀察名單場次） */
-    const _fp=(F&&F.role==='final'&&String(a.date||'').slice(0,10)===t)?'各關卡的檔數見上方篩選漏斗。':'';
+    const _fp=(F&&F.role==='final'&&F.breakdown_ok&&String(a.date||'').slice(0,10)===t)?'各關卡的檔數見上方篩選漏斗。':'';
     const [ttl,why]=_x8.sd!==t?['這一天沒有訊號紀錄','這一天沒有發出訊號的紀錄；可以看看下方近期訊號的追蹤結果。']
       :_tf.state==='closed'?['今天休市','今天休市，不發新訊號；'+_trk]
       :(_tf.state==='unknown'||!_tf.state)?['今日訊號暫時無法確認','今日定案狀態暫時讀不到，請稍後重新整理；'+_trk]
