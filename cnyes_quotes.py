@@ -162,7 +162,7 @@ def fetch(want, today: str, deadline: float) -> Dict[str, Dict]:
         return out
     t0 = time.time()
     parts = [codes[i:i + _BATCH] for i in range(0, len(codes), _BATCH)]
-    st = {"fail": 0, "bad": 0, "stop": False}
+    st = {"fail": 0, "bad": 0, "stop": False, "rows": 0}
     sess = requests.Session()
     sess.headers.update(_HEADERS)
 
@@ -173,6 +173,7 @@ def fetch(want, today: str, deadline: float) -> Dict[str, Dict]:
             rows = _get(sess, [f"TWS:{c}:STOCK" for c in part])
             with _lock:
                 st["fail"] = 0
+                st["rows"] += len(rows)
         except Exception as e:
             with _lock:
                 st["fail"] += 1
@@ -200,7 +201,8 @@ def fetch(want, today: str, deadline: float) -> Dict[str, Dict]:
         sess.close()
     _stats["rounds"] += 1
     _stats.update(last_n=len(out), last_req=len(codes), last_bad=st["bad"], last_secs=round(time.time() - t0, 1),
-                  last_mode="stopped" if st["stop"] else "ok")
+                  # 有回列卻一列都不能用（例如 data=[{}]）：不記成正常（Codex 12/08 第 8 輪）
+                  last_mode="stopped" if st["stop"] else ("bad" if st["rows"] and not out else "ok"))
     if out:
         _stats["last_ok_at"] = time.time()
     if st["bad"]:

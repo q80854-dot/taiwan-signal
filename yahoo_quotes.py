@@ -403,6 +403,9 @@ def _by_symbols(sess, pacer, today: str, want: set, mkt: Dict, out: Dict, end: f
             d = _json(r)
             if not isinstance(d, list):
                 raise RuntimeError("回應格式異常")
+            if not d:
+                # 要了代號卻回空陣列：不算成功、不歸零失敗次數，這批交給類股掃描（Codex 12/08 第 8 輪）
+                raise RuntimeError(f"回應空陣列（要求 {len(part)} 檔）")
         except Blocked:
             raise
         except Exception as e:

@@ -3079,7 +3079,7 @@ def api_public_pulse():
         # 依各自的資料日期挑最新的值（Codex／Claude 審查 12/08）：快照這一輪的值是官方日線備援（stale、沒有日期）
         # 或沒有值，而最後一次成功的指數是今天的 → 用最後一次成功的值；都不是今天就照實標舊資料
         # 依（資料日期、是否即時、成交時間）比新舊，較新的才用（Codex 12/08 第 7 輪：同日 11:00 勝過 10:50、今天勝過昨天）
-        _rank = lambda x: (x.get("date") or x.get("data_date") or "", 0 if x.get("stale") else 1, str(x.get("time") or ""))
+        _rank = realtime.index_rank
         if lv.get("price") and (not v.get("price") or _rank(lv) > _rank(v)):
             v, src, snap_time = lv, "index_last", None          # 備援時不沿用快照時間
         cur = store.get_meta("index_intraday") or {}
@@ -3094,7 +3094,8 @@ def api_public_pulse():
             try:
                 from data_fetcher import twse_index_history
                 pts = twse_index_history(1) or []
-                if pts and pts[-1][0] >= (vdate or ""):
+                # 比較基準含日線備援的資料日期（data_date）：昨天的官方收盤不可蓋掉今天的值（Codex 12/08 第 8 輪）
+                if pts and pts[-1][0] >= (vdate or v.get("data_date") or ""):
                     vdate, price = pts[-1][0], pts[-1][4]
                     prev = pts[-2][4] if len(pts) > 1 else prev
                     price_type, src, snap_time = "official_close", "twse_MI_5MINS_HIST", None
@@ -3284,12 +3285,24 @@ def api_intraday_overview():
         at = snap.get("at")
         age = round(_t.time() - at) if at else None
         today = realtime.now_tpe().strftime("%Y-%m-%d")
-        idx = snap.get("indices") or {}
+        idx = dict(snap.get("indices") or {})
+        # 與未登入首頁同一套新舊比較：快照這一輪較舊（例如鉅亨 10:50）時改用最後一次成功的較新值（MIS 11:00），
+        # 市場總覽卡片不倒退（Codex 12/08 第 8 輪）
+        try:
+            _last = store.get_meta("index_last") or {}
+            for _k, _lv in _last.items():
+                if isinstance(_lv, dict) and _lv.get("price") and _k in ("TAIEX", "OTC"):
+                    _sv = idx.get(_k) or {}
+                    if not _sv.get("price") or realtime.index_rank(_lv) > realtime.index_rank(_sv):
+                        idx[_k] = _lv
+        except Exception as _e:
+            logger.warning(f"api_intraday_overview index_last: {_e}")
         from stock_universe import snap_is_final, yahoo_codes
         final = bool(at and snap_is_final(snap, _t.time()))
         _live_ix = lambda v: (v or {}).get("date") == today and not (v or {}).get("stale")
-        fresh = bool(at and age is not None and age <= 600 and any(_live_ix(v) for v in idx.values()))
-        if final and any(_live_ix(v) for v in idx.values()):
+        _six = (snap.get("indices") or {}).values()      # 「即時」只看這一輪快照本身（補上的最後成功值可能是較早的）
+        fresh = bool(at and age is not None and age <= 600 and any(_live_ix(v) for v in _six))
+        if final and any(_live_ix(v) for v in (snap.get("indices") or {}).values()):
             fresh = True
         return jsonify({"ok": bool(snap), "fresh": fresh, "final": final, "age_secs": age, "market_open": realtime.market_open(),
                         "indices": idx, "breadth": snap.get("breadth"), "n_ok": snap.get("n_ok"),

@@ -96,13 +96,23 @@ def test_backfill_fetches_only_missing_and_keeps_denominator(monkeypatch):
     assert saved["bars"]["A"] == [1, 2, 0.5, 1.5, 3]                      # 已存的不被覆蓋
 
 
-def test_backfill_skips_when_mis_close_not_reflected(monkeypatch):
-    """補抓回來的列多數成交時間仍早於 13:30：MIS 還沒反映收盤，這次不補（Codex 12/08 第 7 輪）。"""
-    meta = {"day_bars_mis": {"date": "2026-12-04", "n": 2, "n_req": 4, "bars": {"A": [1, 2, 0.5, 1.5, 3], "B": [1, 1, 1, 1, 1]}},
-            "intraday_snapshot": {"at": _ts_tpe("13:35"), "n_stock_req": 4, "coverage": 0.95}}
-    A, st, asked = _bf_setup(monkeypatch, meta, {"C": _q(time="13:24:00"), "D": _q(time="13:20:00")})
+def test_backfill_per_row_close_rule(monkeypatch):
+    """補抓逐檔判斷（Codex＋Claude 12/08 第 8 輪）：13:40 前只補成交時間 13:30 以後的列；
+    13:40 以後 MIS 已全部定案，最後成交早於 13:30 的冷門股（收盤沒有成交）也照補，不再整批多數決卡住。"""
+    import realtime, pytz
+    from datetime import datetime as _dt
+    tz = pytz.timezone("Asia/Taipei")
+    mk = lambda hm: {"day_bars_mis": {"date": "2026-12-04", "n": 2, "n_req": 4,
+                                      "bars": {"A": [1, 2, 0.5, 1.5, 3], "B": [1, 1, 1, 1, 1]}},
+                     "intraday_snapshot": {"at": _ts_tpe("13:35"), "n_stock_req": 4, "coverage": 0.95}}
+    A, st, asked = _bf_setup(monkeypatch, mk(0), {"C": _q(time="13:24:00"), "D": _q(time="13:30:00")})
+    monkeypatch.setattr(realtime, "now_tpe", lambda: tz.localize(_dt(2026, 12, 4, 13, 38)))
     assert A._backfill_final_bars("2026-12-04") is True
-    assert set(st.meta["day_bars_mis"]["bars"]) == {"A", "B"}
+    assert set(st.meta["day_bars_mis"]["bars"]) == {"A", "B", "D"}           # C 還停在 13:24：這次不補
+    A, st, asked = _bf_setup(monkeypatch, mk(0), {"C": _q(time="13:24:00"), "D": _q(time="13:30:00")})
+    monkeypatch.setattr(realtime, "now_tpe", lambda: tz.localize(_dt(2026, 12, 4, 13, 45)))
+    assert A._backfill_final_bars("2026-12-04") is True
+    assert set(st.meta["day_bars_mis"]["bars"]) == {"A", "B", "C", "D"}      # 13:40 以後：最後成交就是收盤
 
 
 def test_backfill_falls_back_to_full_when_close_snapshot_incomplete(monkeypatch):

@@ -28,6 +28,16 @@ def _reset_protect():
     _app = sys.modules.get("app")              # 公開 API 共用結果（2026-12-03 稽核）：測試間不共用
     if _app is not None and hasattr(_app, "_RESP_CACHE"):
         _app._RESP_CACHE.clear()
+    _rt = sys.modules.get("realtime")          # 富果每分鐘共用額度、盤中備援降級狀態與官方昨收快取：測試間不共用（12/08）
+    if _rt is not None:
+        try:
+            _rt._fugle_calls.clear()
+            for _v in _rt._bk_health.values():
+                _v.update(demoted_until=0.0, why=None, at=None)
+            _rt._off_cache.update(day=None, map={}, at=0.0)
+            _rt._cn_fut = None
+        except Exception:
+            pass
     yield
 
 

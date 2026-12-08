@@ -72,10 +72,16 @@ def test_fresh_prices_falls_back_to_fugle_and_fails_closed(monkeypatch):
     """斷路中走既有富果備援；兩者皆無 → source_missing 不判斷，不以舊價替代。"""
     _reset()
     rt._stats["mis_breaker_until"] = rt.time.time() + 300
+    import pytz as _pz
+    from datetime import datetime as _dt
+    monkeypatch.setattr(rt, "now_tpe", lambda: _pz.timezone("Asia/Taipei").localize(_dt(2026, 12, 8, 11, 30)))   # 成交時間不可晚於「現在」
     today = rt.now_tpe().strftime("%Y-%m-%d")
     monkeypatch.setattr(rt, "_known_closed_day", lambda n=None: False)   # 12/06：休市日不打富果；測試不受執行日影響
+    # 富果列要過逐列檢查（12/08 第 7 輪）、標明市場、昨收等於快照留下的官方昨收（第 8 輪）
+    monkeypatch.setattr(rt, "_off_cache", {"day": today, "map": {"2330": 99.0}, "at": 0})
     monkeypatch.setattr(rt, "fetch_fugle",
-                        lambda c: {"price": 100.0, "date": today, "time": "11:00:00", "volume_lots": 5} if c == "2330" else None)   # 富果列要過逐列檢查（12/08 第 7 輪）
+                        lambda c: {"price": 100.0, "date": today, "time": "11:00:00", "volume_lots": 5, "prev_raw": 99.0,
+                                   "market_src": "TSE"} if c == "2330" else None)
     out = rt.fresh_prices([("2330", "TSE"), ("2317", "TSE")])
     assert out["prices"] == {"2330": 100.0}
     assert out["reasons"] == {"2317": "source_missing"}

@@ -1472,6 +1472,13 @@ def _append_index_series(store, snap):
         t = str(v.get("time") or "")[:5]
         if len(t) != 5:
             continue
+        # 精確到秒比較：同一分鐘內較早的值（例 11:00:05）不可蓋掉已記的較新值（11:00:50；Codex 12/08 第 8 輪）
+        _tf = str(v.get("time") or "")[:8]
+        _lt = cur.setdefault("last_t", {})
+        if len(_tf) == 8 and _lt.get(k) and _tf < _lt[k]:
+            continue
+        if len(_tf) == 8:
+            _lt[k] = _tf
         if pts and pts[-1][0] == t:
             pts[-1][1] = v["price"]
         elif pts and t < pts[-1][0]:
@@ -1558,8 +1565,12 @@ def _take_snapshot(save_live=True, save_bars=False):
     if _closed:   # 收盤定案後才存，盤中不存
         today = _nn.strftime("%Y-%m-%d")
         # 2026-12-03 資料來源稽核：成交量缺值的不存（原本缺值記成 0 張，收盤掃描會把它當成「當天沒量」）
+        # 逐檔確認收盤（Codex 12/08 第 8 輪）：13:40 前只存成交時間 13:30:00 以後的列（MIS 已處理這檔的收盤撮合）；
+        # 其餘（MIS 還沒更新、或這檔收盤沒有成交）留給 13:40 起的補抓——那時 MIS 已全部定案，最後成交就是收盤
+        _settled = _nn.hour * 60 + _nn.minute >= 13 * 60 + 40
         bars = {c: [q[7], q[8], q[9], q[0], q[2]] for c, q in snap["quotes"].items()
                 if len(q) > 9 and q[4] == today and q[0] and q[7] and q[8] and q[9] and q[2] is not None
+                and (_settled or str(q[3] or "")[:8] >= "13:30:00")
                 and not (len(q) > 10 and q[10] == "yahoo")}       # 防線：舊格式第 11 欄標 yahoo 的列一律不收
         # 定案日 K 只收 MIS：snap["quotes"] 只有 MIS，Yahoo 補的另放 quotes_yahoo（只給盤中畫面，2026-12-08）
         _n_src = snap.get("n_mis", snap["n_ok"])      # 分母只算 MIS 回的檔數（Yahoo 補的不進日 K，2026-12-08）
@@ -1607,7 +1618,8 @@ def _mis_low_check(snap, now):
                     f"盤中即時報價連續 {_MIS_LOW['streak']} 輪 MIS 不足{_skip}（MIS 今日 {snap.get('n_mis_today', snap.get('n_ok', 0))}/{_nr} 檔"
                     + (f"、MIS 股票涵蓋率 {_cvm}" if _cvm is not None else "")
                     + (f"，備援補 {_ny} 檔（鉅亨 {snap.get('n_cnyes') or 0}、Yahoo {snap.get('n_yahoo') or 0}、富果 {snap.get('n_fugle') or 0}）"
-                       if _ny else "，備援沒有補到") +
+                       if _ny else ("，備援沒有補到（官方昨收底表不可用，備援無法逐檔核對而停用）"
+                                    if (snap.get("backup_check") or {}).get("off_prev") else "，備援沒有補到")) +
                     f"，股票今日涵蓋率 {cv if cv is not None else '—'}）。\n"
                     + ("影響：盤中報價暫由備援來源顯示並標示來源（只供畫面，不寫入收盤日 K）。\n" if (_ny and not low) else
                        "影響：會員看到的盤中報價標示為「部分資料」，盤中檢查與到價提醒可能延遲。\n") +
@@ -1676,14 +1688,15 @@ def _backfill_final_bars(today: str) -> bool:
     if not pairs:
         return True
     quotes = realtime.fetch_mis(pairs)
-    if quotes and not realtime.mis_close_done(quotes, today, min_n=1):
-        # 補抓的列多數成交時間仍早於 13:30：MIS 還沒反映收盤，這次不補（下一輪再試；Codex 12/08 第 7 輪）
-        logger.warning(f"當日定案 OHLCV 補抓：MIS 回 {len(quotes)} 檔但收盤尚未反映，這次不補")
-        return True
+    # 13:40 以後 MIS 已全部處理收盤撮合：剩下成交時間早於 13:30 的是收盤沒有成交的冷門股，最後成交就是收盤，照補。
+    # 13:40 以前（只有手動觸發會走到）逐檔只補 13:30 以後的列（Codex＋Claude 12/08 第 8 輪：不用整批多數決）
+    _nb = realtime.now_tpe()
+    _settled = _nb.hour * 60 + _nb.minute >= 13 * 60 + 40
     add = {c: [q.get("open"), q.get("high"), q.get("low"), q.get("price"), q.get("volume_lots")]
            for c, q in quotes.items()
            if c not in have and q.get("date") == today and q.get("price") and q.get("open") and q.get("high")
-           and q.get("low") and q.get("volume_lots") is not None}
+           and q.get("low") and q.get("volume_lots") is not None
+           and (_settled or str(q.get("time") or "")[:8] >= "13:30:00")}
     if add:
         bars = {**have, **add}
         store.set_meta("day_bars_mis", {"date": today, "at": _t.time(), "n": len(bars), "n_req": old["n_req"], "bars": bars})

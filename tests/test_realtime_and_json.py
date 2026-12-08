@@ -201,7 +201,7 @@ def test_fetch_indices_official_fallback(monkeypatch):
     monkeypatch.setattr(df, "_fetch_twii", lambda: {"price": 23000.0, "prev": 22900.0, "chg": 0.44, "chg_pt": 100.0, "source": "fugle"})
     out = realtime.fetch_indices()
     assert out["OTC"]["price"] == 220.5 and out["OTC"]["change_pct"] == 1.15
-    assert out["OTC"]["stale"] is True and out["OTC"]["source"] == "tpex_openapi"
+    assert out["OTC"]["stale"] is True and out["OTC"]["source"] == "櫃買中心日線"
     assert out["TAIEX"]["price"] == 23000.0 and out["TAIEX"]["stale"] is True
 
 

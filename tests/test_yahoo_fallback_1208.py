@@ -187,6 +187,7 @@ def _snap_env(monkeypatch, hm, mis, yahoo):
 def _yq(code, date="2026-12-08", price=24.35):
     q = yq.parse_row(_row(f"{code}.TW", price=str(price)), "2026-12-08")
     q["date"] = date
+    q["time"] = "10:12:30"          # 早於快照測試的「現在」（11:00）：成交時間不可在檢查當下之後（Codex 12/08 第 8 輪）
     return q
 
 
@@ -646,7 +647,7 @@ def test_fugle_fills_leftovers_by_volume_and_skips_trial(monkeypatch):
         asked.append(code)
         st["status"] = 200
         return {"code": code, "price": 25.0, "prev_close": 24.0 if code != "2317" else 99.0, "volume_lots": 12,
-                "time": "11:00:00", "date": "2026-12-08", "source": "富果 Fugle（備援）"}
+                "time": "11:00:00", "date": "2026-12-08", "source": "富果 Fugle（備援）", "market_src": "TSE"}
     monkeypatch.setattr(realtime, "fetch_fugle", _ff)
     snap = realtime.snapshot(_uni_with_official())
     assert asked == ["2330", "2317"]                     # Yahoo 已補 1101；剩下的依成交量大到小、最多 2 檔
@@ -681,7 +682,8 @@ def test_fetch_fugle_uses_real_trade_fields(monkeypatch):
         def json(self):
             return self._js
     us = lambda h, m, s=0: int(TZ.localize(datetime(2026, 12, 8, h, m, s)).timestamp() * 1e6)
-    base = {"date": "2026-12-08", "previousClose": 24.0, "lastPrice": 26.0, "lastUpdated": us(13, 27)}
+    base = {"symbol": "1101", "exchange": "TWSE", "date": "2026-12-08", "previousClose": 24.0, "lastPrice": 26.0,
+            "lastUpdated": us(13, 27)}
     get = lambda js: monkeypatch.setattr(realtime.requests, "get", lambda *a, **k: _R(js))
     get(dict(base, isTrial=True))
     assert realtime.fetch_fugle("1101") is None                         # 沒有真正成交：不拿試撮價
@@ -707,7 +709,7 @@ def test_fugle_after_close_needs_is_close(monkeypatch):
     rows = {"1101": dict(is_close=False), "1102": dict(is_close=True)}
     monkeypatch.setattr(realtime, "fetch_fugle", lambda c, st=None, reserve=None: (st.update(status=200) or None) if c not in rows else
                         (st.update(status=200) or dict(code=c, price=25.0, prev_close=24.0, volume_lots=3, time="13:30:00",
-                                                       date="2026-12-08", **rows[c])))
+                                                       date="2026-12-08", market_src="TSE", **rows[c])))
     snap = realtime.snapshot(UNI)
     assert set(snap["quotes_fugle"]) == {"1102"}
 

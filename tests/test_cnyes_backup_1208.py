@@ -259,9 +259,9 @@ def test_prev_check_cannot_be_skipped_by_blank_prev(monkeypatch):
 
 def test_trial_period_rows_rejected(monkeypatch):
     # 成交時間落在收盤集合競價（13:25～13:30）的列不收
-    assert not realtime._row_ok(_cq_row("1101", t="13:27:00"), TODAY, 11 * 60)
-    assert realtime._row_ok(_cq_row("1102", t="13:24:59"), TODAY, 11 * 60)
-    assert not realtime._row_ok(_cq_row("1102", t="08:59:59"), TODAY, 11 * 60)
+    assert not realtime._row_ok(_cq_row("1101", t="13:27:00"), TODAY, 13 * 60 + 25)
+    assert realtime._row_ok(_cq_row("1102", t="13:24:59"), TODAY, 13 * 60 + 25)
+    assert not realtime._row_ok(_cq_row("1102", t="08:59:59"), TODAY, 13 * 60 + 25)
     # 抓取期間在收盤集合競價：來源的成交價可能已是試撮價而時間仍停在 13:24，整輪鉅亨不收（Claude 審查 12/08）
     cn = {"1101": _cq_row("1101", t="13:24:50"), "1102": _cq_row("1102", t="13:24:59")}
     _env(monkeypatch, 13 * 60 + 28, {}, cn)
@@ -292,7 +292,7 @@ def test_consensus_with_yahoo_when_mis_down(monkeypatch):
     called = _env(monkeypatch, 11 * 60, {}, cn, ok)
     snap = realtime.snapshot(uni)
     assert len(called["yahoo"]) == 20 and len(snap["quotes_cnyes"]) == 20     # MIS 沒回：抽 Yahoo 核對鉅亨
-    assert snap["backup_check"]["consensus"] == {"n": 20, "bad": 0, "eg": []}
+    assert snap["backup_check"]["consensus"] == {"n": 20, "bad": 0, "eg": [], "conf": []}
     assert snap["backup_check"]["cnyes"]["verified"] is True
     bad = {c: dict(ok[c], price=24.4 if i < 2 else 24.35) for i, c in enumerate(codes)}
     _env(monkeypatch, 11 * 60, {}, cn, bad)
@@ -439,7 +439,8 @@ def test_same_second_volume_mismatch_counts_as_bad():
 
 def test_too_many_bad_thresholds():
     tm = realtime._too_many_bad
-    assert tm({"n": 19, "bad": 2}) and tm({"n": 9, "bad": 2}) and tm({"n": 15, "bad": 1})
+    assert tm({"n": 19, "bad": 2}) and tm({"n": 9, "bad": 2})
+    assert not tm({"n": 15, "bad": 1})       # 單一檔不符不停用整個來源（那一檔逐檔剔除；Claude 審查 12/08 第 8 輪）
     assert not tm({"n": 30, "bad": 1}) and not tm({"n": 50, "bad": 2}) and not tm({"n": 5, "bad": 0})
 
 
@@ -591,10 +592,12 @@ def test_fugle_fill_rejects_zero_volume_out_of_range_and_wrong_market(monkeypatc
     base = {"price": 24.35, "prev_close": 24.0, "prev_raw": 24.0, "date": TODAY, "time": "11:00:00", "high": 24.5,
             "low": 24.0, "volume_lots": 10, "is_close": False}
     rows = {"1101": dict(base, volume_lots=0), "1102": dict(base, high=24.0, low=23.9),
-            "2330": dict(base, market_src="OTC"), "2317": dict(base)}
+            "2330": dict(base, market_src="OTC"), "2317": dict(base, market_src="TSE"),
+            "2303": dict(base)}                                          # 2303：回應沒標市場（Codex 12/08 第 8 輪：不收）
     monkeypatch.setattr(realtime, "fetch_fugle", lambda c, st=None, reserve=None: dict(rows[c], code=c))
-    out, chk = realtime._fugle_fill(UNI, ["1101", "1102", "2330", "2317"], {u["code"]: "TSE" for u in UNI}, TODAY,
-                                    realtime.time.time() + 100, {u["code"]: 24.0 for u in UNI})
+    monkeypatch.setattr(realtime, "FUGLE_SNAP_MAX", 10)
+    out, chk = realtime._fugle_fill(UNI, ["1101", "1102", "2330", "2317", "2303"], {c: "TSE" for c in rows}, TODAY,
+                                    realtime.time.time() + 100, {c: 24.0 for c in rows})
     assert set(out) == {"2317"}
 
 
@@ -616,3 +619,283 @@ def test_yahoo_cancel_before_start_releases_inflight(monkeypatch):
     with pytest.raises(RuntimeError):
         yq._get(None, "http://x", realtime.time.time() + 1.2)
     assert yq._inflight["n"] == n0
+
+
+# ---- 第 8 輪（Codex＋Claude 12/08）補測 ----
+def test_capped_returns_default_without_waiting():
+    import threading
+    ev = threading.Event()
+    t0 = realtime.time.time()
+    assert realtime._capped(lambda: ev.wait(5) or {"x": 1}, t0 + 0.2, {}, "測試") == {}
+    assert realtime.time.time() - t0 < 1.5                       # 呼叫端不被卡住
+    ev.set()
+    assert realtime._capped(lambda: {"x": 1}, realtime.time.time() + 2, {}, "測試") == {"x": 1}
+    assert realtime._capped(lambda: 1 / 0, realtime.time.time() + 2, "d", "測試") == "d"
+
+
+def test_fetch_mis_deadline_does_not_wait_for_stuck_batch(monkeypatch):
+    import threading
+    ev = threading.Event()
+
+    def _fb(part, deadline=None):
+        if part[0].startswith("tse_A"):
+            ev.wait(5)                                          # 卡住的批次
+            return {}
+        return {part[0]: {"code": part[0], "price": 1.0}}
+    monkeypatch.setattr(realtime, "_fetch_batch", _fb)
+    monkeypatch.setattr(realtime, "BATCH", 1)
+    t0 = realtime.time.time()
+    out = realtime.fetch_mis([("A", "TSE"), ("B", "TSE")], deadline=t0 + 1.5)
+    el = realtime.time.time() - t0
+    ev.set()
+    assert el < 3 and list(out) == ["tse_B.tw"]
+
+
+def test_row_ok_rejects_future_time_and_open_out_of_range():
+    r = _cq_row("1101", t="11:00:00")
+    assert realtime._row_ok(r, TODAY, 11 * 60)
+    assert not realtime._row_ok(dict(r, time="11:05:00"), TODAY, 11 * 60)      # 成交時間在檢查當下之後
+    assert not realtime._row_ok(dict(r, time="14:29:00"), TODAY, 13 * 60 + 30)  # 13:30 當下不可收 14:29
+    assert realtime._row_ok(dict(r, time="11:01:30"), TODAY, 11 * 60)           # 容許 1 分鐘時鐘差
+    assert not realtime._row_ok(dict(r, open=24.6), TODAY, 11 * 60)             # 開盤價高於最高
+    assert realtime._row_ok(dict(r, time="11:00:00"), TODAY, 13 * 60 + 31, close_rule=False)
+
+
+def test_prev_ok_exdiv_and_price_band():
+    q = _cq_row("1101")
+    chk = {"checked": 0, "bad": 0}
+    assert realtime._prev_ok("1101", q, {"1101": 24.0}, chk) and chk == {"checked": 1, "bad": 0}
+    chk = {"checked": 0, "bad": 0}
+    assert not realtime._prev_ok("1101", dict(q, prev_raw=23.0), {"1101": 24.0}, chk)    # 除權息參考價：不收、不算錯
+    assert chk["bad"] == 0 and chk["checked"] == 0 and chk["exdiv"] == 1
+    assert not realtime._prev_ok("1101", dict(q, prev_raw=25.0), {"1101": 24.0}, chk) and chk["bad"] == 1
+    chk = {"checked": 0, "bad": 0}
+    assert not realtime._prev_ok("1101", dict(q, price=26.6, high=26.6), {"1101": 24.0}, chk)   # 超過 +10.5%
+    assert chk["band"] == 1 and chk["bad"] == 0
+
+
+def test_official_prev_excludes_intraday_base(monkeypatch):
+    monkeypatch.setattr("freshness.expected_date", lambda h, now=None, **k: "2026-12-07")
+    monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, 11, 0)))
+    uni = _uni(["1101", "1102", "1103"])
+    uni[1]["intraday_base"] = True
+    uni[2]["phase_unknown"] = True
+    assert realtime._official_prev_closes(uni, TODAY) == {"1101": 24.0}
+
+
+def test_same_time_volume_rules():
+    a = {"1101": _mis("1101", volume_lots=5765), "1102": _mis("1102", volume_lots=5765),
+         "1103": _mis("1103", volume_lots=5765, price=24.4)}
+    b = {"1101": dict(_cq_row("1101"), volume_lots=5768),             # 同秒不同筆：不可比
+         "1102": dict(_cq_row("1102"), volume_lots=57650),            # 差 10 倍：單位錯誤
+         "1103": dict(_cq_row("1103"), volume_lots=5765)}             # 同量不同價：不符
+    chk = realtime._same_time_check(a, b, TODAY)
+    assert chk["n"] == 2 and chk["bad"] == 2 and sorted(chk["conf"]) == ["1102", "1103"]
+
+
+def test_single_conflict_row_dropped_without_demoting(monkeypatch):
+    codes = ["1101"] + [f"2{i:03d}" for i in range(20)]
+    mis = {c: _mis(c) for c in codes[1:]}
+    mis["1101"] = _mis("1101", price=None)                          # MIS 有量缺價：要補
+    cn = {c: _cq_row(c) for c in codes}
+    cn["1101"] = dict(_cq_row("1101"), time="10:59:00")
+    mis["1101"].update(time="10:59:00", price=None)
+    # 2000：與 MIS 同秒同量但價格不同 → 確定不符；它不在缺口內，但若在缺口內也要剔除
+    cn["2000"] = _cq_row("2000", price=24.4)
+    _env(monkeypatch, 11 * 60, mis, cn)
+    snap = realtime.snapshot(_uni(codes))
+    chk = snap["backup_check"]["cnyes"]
+    assert chk["same_time"]["bad"] == 1 and not chk["demoted"]           # 只有 1 檔不符：不停用整個來源
+    assert set(snap["quotes_cnyes"]) == {"1101"}
+
+
+def test_round_crossing_1330_rechecks_before_merge(monkeypatch):
+    mis = {"2330": _mis("2330")}
+    cn = {"1101": _cq_row("1101", t="12:10:00"), "1102": _cq_row("1102", t="13:30:00")}
+    _env(monkeypatch, 13 * 60 + 23, mis, cn)
+    seq = iter([13 * 60 + 23] + [13 * 60 + 31] * 20)                  # 審查鉅亨時 13:23，合併前已過 13:30
+    monkeypatch.setattr(realtime, "_hm_now", lambda: next(seq))
+    monkeypatch.setattr(realtime, "_auction_hit", lambda s, e: False)
+    snap = realtime.snapshot(_uni(["2330", "1101", "1102"]))
+    # 1102 的 13:30 在 13:23 審查時是「未來時間」被擋；1101 在 13:23 放行、合併前照收盤規則重審剔除
+    assert "1101" not in snap["quotes_cnyes"]
+    assert snap["backup_check"]["final_recheck"]["after"][0] == 0
+
+
+def test_auction_hit_uses_whole_interval():
+    at = lambda h, m, s=0: TZ.localize(datetime(2026, 12, 8, h, m, s))
+    assert realtime._auction_hit(at(13, 24), at(13, 31))               # 兩端都在外、中間跨過集合競價
+    assert realtime._auction_hit(at(13, 26), at(13, 27))
+    assert not realtime._auction_hit(at(13, 10), at(13, 20))
+    assert not realtime._auction_hit(at(13, 31), at(13, 33))
+
+
+def test_fresh_prices_fugle_needs_official_prev_and_market(monkeypatch):
+    monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, 11, 0)))
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, **k: {})
+    monkeypatch.setattr(realtime, "_trading_day_open", lambda n=None: True)
+    monkeypatch.setattr(realtime, "_known_closed_day", lambda n=None: False)
+    row = {"code": "1101", "price": 24.35, "prev_close": 24.0, "prev_raw": 24.0, "volume_lots": 10, "time": "10:59:00",
+           "date": TODAY, "high": 24.5, "low": 24.0, "market_src": "TSE"}
+    monkeypatch.setattr(realtime, "fetch_fugle", lambda c, *a, **k: dict(row))
+    monkeypatch.setattr(realtime, "_off_cache", {"day": TODAY, "map": {"1101": 24.0}, "at": 0})
+    assert realtime.fresh_prices([("1101", "TSE")])["prices"] == {"1101": 24.35}
+    monkeypatch.setattr(realtime, "_off_cache", {"day": TODAY, "map": {"1101": 23.0}, "at": 0})     # 昨收對不上
+    assert realtime.fresh_prices([("1101", "TSE")])["prices"] == {}
+    monkeypatch.setattr(realtime, "_off_cache", {"day": "2026-12-07", "map": {"1101": 24.0}, "at": 0})   # 不是今天的底表
+    assert realtime.fresh_prices([("1101", "TSE")])["prices"] == {}
+    monkeypatch.setattr(realtime, "_off_cache", {"day": TODAY, "map": {"1101": 24.0}, "at": 0})
+    row["market_src"] = None                                                                          # 沒標市場
+    assert realtime.fresh_prices([("1101", "TSE")])["prices"] == {}
+    row["market_src"] = "TSE"
+    realtime._demote("fugle", "測試")
+    assert realtime.fresh_prices([("1101", "TSE")])["prices"] == {}
+
+
+def test_fetch_fugle_requires_symbol_and_quota(monkeypatch):
+    monkeypatch.setenv("FUGLE_API_KEY", "x")
+    sent = []
+
+    class _R:
+        status_code = 200
+
+        def json(self):
+            return {"date": TODAY, "exchange": "TWSE", "lastTrade": {"price": 25.0, "time": 1}}
+    monkeypatch.setattr(realtime.requests, "get", lambda *a, **k: sent.append(1) or _R())
+    assert realtime.fetch_fugle("1101") is None                       # 沒標代號：無從確認身分
+    monkeypatch.setattr(realtime, "_fugle_calls", realtime.collections.deque([realtime.time.time()] * 60))
+    sent.clear()
+    st = {}
+    assert realtime.fetch_fugle("1101", st) is None and st["status"] == "local_limit" and sent == []
+
+
+def test_breaker_counts_single_full_timeout_but_not_cut_one(monkeypatch):
+    import requests as _rq
+
+    class _S:
+        def get(self, *a, **k):
+            raise _rq.Timeout("逾時")
+    monkeypatch.setattr(realtime, "_get_session", lambda: _S())
+    monkeypatch.setattr(realtime, "_mis_throttle", lambda: None)
+    monkeypatch.setattr(realtime.time, "sleep", lambda s: None)
+    realtime._stats.update(mis_consec_fail=0, mis_breaker_until=None)
+    # 剩 12 秒：第一次完整逾時（10 秒讀取上限未被壓短），之後來不及重試 → 仍算一次實際失敗
+    clock = iter([0.0] + [100.0] * 4 + [109.5] * 50)
+    monkeypatch.setattr(realtime.time, "time", lambda: next(clock))
+    realtime._fetch_batch(["tse_1101.tw"], deadline=112.0)
+    assert realtime._stats["mis_consec_fail"] == 1
+    realtime._stats.update(mis_consec_fail=0)
+    clock = iter([0.0] + [108.0] * 50)                                 # 剩 4 秒：逾時被壓短，不算
+    monkeypatch.setattr(realtime.time, "time", lambda: next(clock))
+    realtime._fetch_batch(["tse_1101.tw"], deadline=112.0)
+    assert realtime._stats["mis_consec_fail"] == 0
+
+
+def test_index_series_same_minute_keeps_newer_second(monkeypatch):
+    import scheduled_jobs
+
+    class _St:
+        def __init__(self):
+            self.meta = {}
+
+        def get_meta(self, k, d=None):
+            return self.meta.get(k, d)
+
+        def set_meta(self, k, v):
+            self.meta[k] = v
+    st = _St()
+    monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, 11, 1)))
+    scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": {"price": 2.0, "date": TODAY, "time": "11:00:50"}}})
+    scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": {"price": 1.0, "date": TODAY, "time": "11:00:05"}}})
+    assert st.meta["index_intraday"]["series"]["TAIEX"] == [["11:00", 2.0]]
+
+
+def test_fetch_indices_prefers_newer_cnyes_over_lagging_mis(monkeypatch):
+    monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, 11, 0)))
+    monkeypatch.setattr(realtime, "_mis_breaker_open", lambda: False)
+    monkeypatch.setattr(realtime, "_mis_throttle", lambda: None)
+
+    class _R:
+        status_code = 200
+
+        def __init__(self, ex):
+            self.ex = ex
+
+        def json(self):
+            return {"msgArray": [{"c": "t00" if "t00" in self.ex else "o00", "n": "x", "z": "100", "y": "99", "t": "09:01:00",
+                                  "d": "20261208", "h": "101", "l": "98", "o": "99", "v": "1"}]}
+
+    class _S:
+        def get(self, url, params=None, **k):
+            return _R(params["ex_ch"])
+    monkeypatch.setattr(realtime, "_get_session", lambda: _S())
+    monkeypatch.setattr(realtime, "parse_mis_row", lambda r: {"price": 100.0, "prev_close": 99.0, "change": 1.0,
+                                                              "change_pct": 1.0, "high": 101, "low": 98,
+                                                              "time": r["t"], "date": TODAY})
+    monkeypatch.setattr(cq, "fetch_indices", lambda today, deadline=None: {
+        "TAIEX": {"price": 110.0, "date": TODAY, "time": "10:59:30", "source": cq.SOURCE},
+        "OTC": {"price": 120.0, "date": TODAY, "time": "11:05:00", "source": cq.SOURCE}})   # 未來時間：不收
+    out = realtime.fetch_indices()
+    assert out["TAIEX"]["price"] == 110.0 and out["OTC"]["price"] == 100.0
+
+
+def test_cnyes_all_rows_unusable_not_reported_ok(monkeypatch):
+    monkeypatch.setenv("CNYES_FALLBACK", "1")
+    monkeypatch.setattr(cq, "_get", lambda sess, syms: [{}])
+    cq.fetch(["1101"], TODAY, realtime.time.time() + 30)
+    assert cq._stats["last_mode"] == "bad"
+
+
+def test_overview_uses_newer_index_last_and_pulse_keeps_today_data_date(monkeypatch):
+    import app as app_mod
+    import protect
+    from state_store import store
+    monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, 11, 0)))
+    monkeypatch.setattr(realtime, "market_open", lambda *a: True)
+    store.set_meta("intraday_snapshot", {"at": realtime.time.time(), "indices": {
+        "TAIEX": {"price": 38100.0, "prev_close": 37900.0, "date": TODAY, "time": "10:50:00", "source": cq.SOURCE}}})
+    store.set_meta("index_last", {"TAIEX": {"price": 38200.0, "prev_close": 37900.0, "date": TODAY, "time": "11:00:00"}})
+    c = app_mod.app.test_client()
+    with app_mod.app.test_request_context("/api/intraday/overview"):
+        j = app_mod.api_intraday_overview.__wrapped__().get_json() if hasattr(app_mod.api_intraday_overview, "__wrapped__") \
+            else app_mod.api_intraday_overview().get_json()
+    assert j["indices"]["TAIEX"]["price"] == 38200.0                     # 市場總覽卡片不倒退到 10:50
+    # 收盤後：快照是今天的官方日線（data_date 今天），證交所歷史只到昨天 → 不可被昨天蓋掉
+    monkeypatch.setattr(realtime, "market_open", lambda *a: False)
+    store.set_meta("intraday_snapshot", {"indices": {"TAIEX": {"price": 38300.0, "prev_close": 37900.0, "stale": True,
+                                                               "data_date": TODAY}}})
+    store.set_meta("index_last", {})
+    monkeypatch.setattr("data_fetcher.twse_index_history", lambda n: [["2026-12-05", 0, 0, 0, 37900.0],
+                                                                      ["2026-12-07", 0, 0, 0, 38000.0]])
+    protect.clear_cache()
+    app_mod._RESP_CACHE.clear()
+    j = c.get("/api/public/pulse").get_json()
+    assert j["price"] == 38300.0
+
+
+def test_take_snapshot_saves_only_rows_after_1330_before_1340(monkeypatch):
+    import scheduled_jobs
+
+    class _St:
+        def __init__(self):
+            self.meta = {}
+
+        def get_meta(self, k, d=None):
+            return self.meta.get(k, d)
+
+        def set_meta(self, k, v):
+            self.meta[k] = v
+    st = _St()
+    import state_store
+    monkeypatch.setattr(state_store, "store", st)
+    monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, 13, 35)))
+    row = lambda t: [24.35, 24.0, 10, t, TODAY, None, None, 24.1, 24.5, 24.0]
+    quotes = {f"L{i}": row("13:30:00") for i in range(9)}
+    quotes["E"] = row("13:24:00")
+    snap = {"n_req": 10, "n_ok": 10, "n_mis": 10, "secs": 1, "quotes": quotes, "indices": {}, "at": 1.0}
+    monkeypatch.setattr(realtime, "snapshot", lambda uni: snap)
+    monkeypatch.setattr(realtime, "quality_check", lambda *a, **k: {})
+    monkeypatch.setattr("stock_universe.build_full_universe", lambda *a, **k: [])
+    monkeypatch.setattr(scheduled_jobs, "_mis_low_check", lambda *a: None)
+    scheduled_jobs._take_snapshot(save_live=False, save_bars=True)
+    assert set(st.meta["day_bars_mis"]["bars"]) == {f"L{i}" for i in range(9)}    # E 還停在 13:24：留給 13:40 補抓
