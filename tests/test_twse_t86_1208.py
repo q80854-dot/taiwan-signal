@@ -73,6 +73,7 @@ def test_get_both_stat_not_ok_is_returned_not_switched(monkeypatch):
 
 
 def test_day_already_fetched_is_not_refetched(monkeypatch):
+    monkeypatch.setattr(df, "_INST_MEMO_MIN", 1)
     """同一程序已取得的某日 T86（定案資料）不再向證交所重抓：12/07 22:00 拿到後，12/08 08:20 回頭用 12/07 時直接沿用。"""
     calls = {"n": 0}
 
@@ -98,6 +99,7 @@ def test_empty_day_is_not_memoized(monkeypatch):
 
 
 def test_memo_keeps_only_recent_days(monkeypatch):
+    monkeypatch.setattr(df, "_INST_MEMO_MIN", 1)
     monkeypatch.setattr(df.requests, "get", lambda url, **k: _Resp(_t86()))
     for d in range(1, 11):
         df._inst_day(f"202612{d:02d}")
@@ -140,3 +142,117 @@ def test_health_summary_notes_backup_host_ok(monkeypatch):
     monkeypatch.setattr(sh, "snapshot", lambda: snap)
     lvl, msg = sh.summary()
     assert lvl == "warn" and "證交所 TWSE" in msg and "備用主機近期連線正常" in msg
+
+
+def test_small_response_used_but_not_memoized(monkeypatch):
+    monkeypatch.setattr(df.requests, "get", lambda url, **k: _Resp(_t86()))
+    res, st, src = df._inst_day("20261207")
+    assert st == "ok" and res and "20261207" not in df._inst_day_memo        # 1 筆 < 1,000：照用、不記住
+
+
+def test_wrong_date_in_response_is_rejected(monkeypatch):
+    p = _t86(); p["date"] = "20261204"
+    monkeypatch.setattr(df.requests, "get", lambda url, **k: _Resp(p))
+    res, st = df._inst_try("20261207")
+    assert (res, st) == ({}, "error") and "回傳日期 20261204" in df._inst_meta["err"]
+
+
+def test_busy_stat_tries_other_host(monkeypatch):
+    seen = []
+
+    def fake_get(url, **k):
+        seen.append(url)
+        return _Resp({"stat": "系統忙碌中"}) if "//www." in url else _Resp(_t86())
+    monkeypatch.setattr(df.requests, "get", fake_get)
+    res, st = df._inst_try("20261207")
+    assert st == "ok" and len(seen) == 2
+
+
+def test_busy_on_both_hosts_is_error_not_empty(monkeypatch):
+    monkeypatch.setattr(df.requests, "get", lambda url, **k: _Resp({"stat": "系統忙碌中"}))
+    assert df._inst_try("20261207")[1] == "error"
+
+
+def test_cooldown_www_success_ends_cooldown_and_failure_does_not_extend(monkeypatch):
+    twse_http.mark_down("x")
+    until = twse_http._down_until
+    monkeypatch.setattr(twse_http.time, "time", lambda: until - 600)        # 冷卻剩 10 分鐘
+    monkeypatch.setattr(twse_http.requests, "get", lambda url, **k: _BLOCK if "wwwc." in url
+                        else (_ for _ in ()).throw(requests.exceptions.ReadTimeout("t")))
+    try:
+        twse_http.get_both("https://www.twse.com.tw/fund/T86?response=json")
+    except twse_http.HostsFailed:
+        pass
+    assert twse_http._down_until == until                                   # 補試失敗不延長冷卻
+    monkeypatch.setattr(twse_http.requests, "get", lambda url, **k: _BLOCK if "wwwc." in url else _Resp(_t86()))
+    twse_http.get_both("https://www.twse.com.tw/fund/T86?response=json")
+    assert twse_http._down_until == 0.0                                     # 補試成功結束冷卻
+
+
+def test_budget_stops_new_requests(monkeypatch):
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(df.time, "time", lambda: clock["t"])
+    monkeypatch.setattr(twse_http.time, "time", lambda: clock["t"])
+    monkeypatch.setattr(df._time_mod, "sleep", lambda s: None)
+    n = {"c": 0}
+
+    def slow_fail(url, **k):
+        n["c"] += 1
+        clock["t"] += 45                                                    # 每次請求都逾時 45 秒
+        raise requests.exceptions.ReadTimeout("t")
+    monkeypatch.setattr(twse_http.requests, "get", slow_fail)
+    assert df._inst_try("20261207")[1] == "error"
+    assert n["c"] == 2                                                      # 75 秒上限：第 1 輪兩台後就停，不再第 2 輪
+
+
+def test_scan_today_error_before_publish_uses_memo_of_previous_day(monkeypatch):
+    """掃描（wait=-1）在 15:00 前：今天這次請求失敗 → 用本程序已取得的前一交易日 T86，日期照實標前一日。"""
+    days = df._inst_today_days()
+    df._inst_day_memo[days[1]] = {"2330": {"name": "台積電", "foreign_net": 1, "trust_net": 1, "total_net": 2,
+                                           "dealer_net": 0, "signal": "neutral"}}
+    monkeypatch.setattr(df, "_inst_before_publish", lambda: True)
+    monkeypatch.setattr(df, "_inst_try", lambda ds: ({}, "error"))
+    monkeypatch.setattr(df, "_inst_fm", lambda ds: ({}, "unavailable"))
+    df._cache_clear("inst_today"); df._inst_fail_until.clear()
+    data, info = df.fetch_institutional_flow_info(wait=-1)
+    assert "2330" in data and info["date"] == days[1] and info["source"] == "twse_t86"
+
+
+def test_scan_today_error_after_publish_time_stays_empty(monkeypatch):
+    days = df._inst_today_days()
+    df._inst_day_memo[days[1]] = {"2330": {"name": "台積電", "foreign_net": 1, "trust_net": 1, "total_net": 2,
+                                           "dealer_net": 0, "signal": "neutral"}}
+    monkeypatch.setattr(df, "_inst_before_publish", lambda: False)
+    monkeypatch.setattr(df, "_inst_try", lambda ds: ({}, "error"))
+    monkeypatch.setattr(df, "_inst_fm", lambda ds: ({}, "unavailable"))
+    df._cache_clear("inst_today"); df._inst_fail_until.clear()
+    data, info = df.fetch_institutional_flow_info(wait=-1)
+    assert data == {} and info["date"] is None
+
+
+def test_first_finmind_denial_still_keeps_twse_reason(monkeypatch):
+    import finmind_data as fd
+    monkeypatch.setattr(df.requests, "get", lambda url, **k: _BLOCK)
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"rows": [], "ok": False,
+                                                     "error": "帳號等級不支援全市場查詢（register）"})
+    res, st, src = df._inst_day("20261207")
+    err = df._inst_meta["err"]
+    assert st == "error" and err.startswith("證交所 T86 20261207") and "HTTP 307" in err and "FinMind" in err
+
+
+def test_source_health_counts_final_3xx_as_failure(monkeypatch):
+    import source_health as sh
+    rec = []
+    monkeypatch.setattr(sh, "record", lambda url, ok, ms, code=None, err=None: rec.append((ok, code)))
+    inner = None
+    import requests as rq
+    orig = rq.get
+    try:
+        monkeypatch.setattr(rq, "_sh_installed", False, raising=False)
+        monkeypatch.setattr(sh, "_installed", False)
+        monkeypatch.setattr(rq, "get", lambda url, *a, **k: _Resp(ValueError("x"), 307))
+        sh.install()
+        rq.get("https://wwwc.twse.com.tw/x")
+    finally:
+        rq.get = orig
+    assert rec and rec[-1] == (False, 307)

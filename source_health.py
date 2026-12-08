@@ -421,6 +421,10 @@ def install():
                 r = orig(url, *a, **k)
                 code = getattr(r, "status_code", None)
                 ok = bool(getattr(r, "ok", code and code < 400))
+                if code and 300 <= code < 400:
+                    # 12/08（Codex 審查 #5）：requests 預設會跟著轉址，最後還停在 3xx＝沒有轉址目標的回應
+                    # （例如證交所 wwwc 的 307 安全阻擋頁），不算連線成功
+                    ok = False
                 return r
             except Exception as e:
                 err = e

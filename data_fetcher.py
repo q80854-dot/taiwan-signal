@@ -1701,6 +1701,13 @@ def _twse_www_mark_down(why: str):
     twse_http.mark_down(why)
 
 
+def _t86_usable(j) -> bool:
+    """get_both 用：這台主機的 T86 回應能不能直接採用——stat OK，或證交所明確回「沒有符合條件的資料」（該日無資料）。
+    其他 stat（例如系統忙碌）改試另一台主機（12/08 Codex 審查 #4）。"""
+    st = str((j or {}).get("stat") or "")
+    return st == "OK" or "沒有符合條件" in st
+
+
 def _inst_try(date_str: str):
     """抓某一天的 T86（三大法人買賣超日報）。selectType=ALLBUT0999 排除權證／牛熊證，
     資料量從約 2 萬列降到約 1 千多列（2026-10-05 實測：用 ALL 時回應巨大，Render 上 15 秒讀取逾時，
@@ -1708,17 +1715,29 @@ def _inst_try(date_str: str):
     回傳 (result_dict, status) ；status: ok / empty（該日無資料）/ error"""
     url = f"https://www.twse.com.tw/fund/T86?response=json&date={date_str}&selectType=ALLBUT0999"
     last_err = None
+    # 12/08（Codex 審查 #2）：整次抓取的時間上限。超過就不再開始新的請求（已送出的請求仍受 timeout 限制），
+    # 最壞情況與原本相近（約 2 分鐘），不讓雙主機重試把掃描或持鎖的網頁請求拖得更久。
+    deadline = time.time() + _INST_BUDGET
     for attempt in range(_INST_TRIES):
         if attempt:
+            if time.time() + _INST_RETRY_PAUSE >= deadline:
+                break
             _time_mod.sleep(_INST_RETRY_PAUSE)     # 12/08：wwwc 的安全阻擋（HTTP 307）是短時間請求過多，隔幾秒再試
         try:
             # 12/08：兩台主機都試（www 冷卻中也會在 wwwc 失敗後再試 www），見 twse_http.get_both
-            r = twse_http.get_both(url, headers=HEADERS, timeout=(5, 40))
+            r = twse_http.get_both(url, headers=HEADERS, timeout=(5, 40), deadline=deadline, usable=_t86_usable)
             if r.status_code != 200:
                 last_err = f"HTTP {r.status_code}"; continue
             data = r.json()
             if data.get("stat") != "OK":
-                return {}, "empty"
+                if "沒有符合條件" in str(data.get("stat") or ""):
+                    return {}, "empty"
+                last_err = f"stat {str(data.get('stat'))[:40]}"   # 兩台都回其他狀態（例如忙碌）：不當成該日無資料
+                continue
+            rd = str(data.get("date") or "")
+            if rd and rd != date_str:
+                # 12/08（Codex 審查 #1）：回傳的報表日期和要求的不同，不採用（避免把別天的資料標成這一天）
+                last_err = f"回傳日期 {rd} 與要求 {date_str} 不符"; continue
             result = {}
             for row in data.get("data", []):
                 try:
@@ -1740,13 +1759,17 @@ def _inst_try(date_str: str):
             return result, "ok"
         except Exception as e:
             last_err = str(e)[:200]
-    _inst_meta["err"] = f"證交所 T86 {date_str} 兩台主機都取不到（{last_err}）"
-    logger.warning(f"三大法人：{_inst_meta['err']}")
+    err = f"證交所 T86 {date_str} 兩台主機都取不到（{last_err or '超過時間上限'}）"
+    _inst_meta["err"] = err
+    _inst_tls.err = err                    # 給 _inst_day 用（每個執行緒各自一份，並行時不會拿到別天的錯誤）
+    logger.warning(f"三大法人：{err}")
     return {}, "error"
 
 
+_inst_tls = threading.local()
 _INST_TRIES = 2
 _INST_RETRY_PAUSE = 5
+_INST_BUDGET = 75
 
 
 _FM_DEALER_KINDS = ("Dealer_self", "Dealer_Hedging", "Foreign_Dealer_Self")   # FinMind 的自營商類別（與 finmind_data 同口徑）
@@ -1814,12 +1837,13 @@ def _inst_day(date_str: str):
     memo = _inst_day_memo.get(date_str)
     if memo:
         return memo, "ok", "twse_t86"
+    _inst_tls.err = None
     res, st = _inst_try(date_str)
     if st != "error":
-        if st == "ok" and res:
+        if st == "ok" and len(res or {}) >= _INST_MEMO_MIN:
             _inst_memo_put(date_str, res)
         return res, st, "twse_t86"
-    t86_err = _inst_meta.get("err")
+    t86_err = getattr(_inst_tls, "err", None) or f"證交所 T86 {date_str} 取不到"
     res, st = _inst_fm(date_str)
     if st == "ok":
         logger.warning(f"三大法人：證交所 T86 取不到 {date_str}，改用 FinMind 同日資料 {len(res)} 檔")
@@ -1838,12 +1862,19 @@ def _inst_day(date_str: str):
 # 那一輪訊號就沒有法人加減分。這裡記住的是同一份證交所 T86（來源仍標 twse_t86），不是資料庫或其他來源。
 _inst_day_memo: Dict[str, Dict] = {}
 _INST_MEMO_DAYS = 6
+_INST_MEMO_MIN = 1000      # 上市 T86（排除權證）平常約 1,350 筆；筆數明顯偏少的回應照用但不記住，下次重抓（Claude 審查）
 
 
 def _inst_memo_put(date_str: str, res: Dict):
     _inst_day_memo[date_str] = res
     for d in sorted(_inst_day_memo)[:-_INST_MEMO_DAYS]:
         _inst_day_memo.pop(d, None)
+
+
+def _inst_before_publish() -> bool:
+    """台北時間今天 15:00 前（T86 最早公布時間前；freshness 也從 15:00 才開始提早試抓）。"""
+    now = datetime.now(timezone.utc) + timedelta(hours=8)
+    return now.hour < 15
 
 
 def _inst_ttl(cache_k: str) -> int:
@@ -2076,6 +2107,15 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
         result, st, src = _inst_day(ds)
         if st == "ok" and result:
             used = ds; break
+        if st == "error" and not date_str and ds == days[0] and _inst_before_publish():
+            # 12/08（Claude 審查 HIGH）：今天還不可能有 T86（台北 15:00 前，見 freshness 的提早試抓時間）時，
+            # 今天這次請求失敗等同「今天無資料」：照「今天無資料」的既有規則改用前一個交易日，
+            # 但只用本程序已取得的同一份證交所 T86（記憶），不在主機異常時再對前幾天發請求。資料日期照實標前一日。
+            mem = next(((d, _inst_day_memo[d]) for d in days[1:] if _inst_day_memo.get(d)), None)
+            if mem:
+                used, result, st, src = mem[0], mem[1], "ok", "twse_t86"
+                logger.warning(f"三大法人：今天 T86 尚未公布且證交所連線失敗，改用本程序已取得的 {used} T86 {len(result)} 檔")
+                break
         if st == "error":
             err_day = ds
             break
