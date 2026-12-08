@@ -306,10 +306,16 @@ def fetch_fugle(code: str) -> Optional[Dict]:
         return None
     try:
         r = requests.get(f"{FUGLE_BASE}/stock/intraday/quote/{code}", headers={"X-API-KEY": key}, timeout=(3, 6))
+        _stats["fugle_last_status"] = r.status_code
         if r.status_code != 200:
             return None
         j = r.json()
-        price = _num(j.get("lastPrice")) or _num(j.get("closePrice"))
+        # 富果文件：lastPrice／change 是「最後一筆成交價（含試撮）」，isTrial=true 表示目前在試撮階段。
+        # 試撮價不是成交價：試撮中只收 lastTrade（真正最後一筆成交），沒有就當作尚無成交（2026-12-08）
+        if j.get("isTrial"):
+            price = _num((j.get("lastTrade") or {}).get("price")) if isinstance(j.get("lastTrade"), dict) else None
+        else:
+            price = _num(j.get("lastPrice")) or _num(j.get("closePrice"))
         if not price:
             return None
         prev = _num(j.get("previousClose")) or _num(j.get("referencePrice"))
@@ -443,6 +449,83 @@ def fetch_indices() -> Dict[str, Dict]:
     return out
 
 
+FUGLE_SNAP_MAX = 15        # 每輪快照最多用富果補幾檔（免費方案每分鐘 60 次，留給指數與單檔報價）
+_FUGLE_GAP = 1.5
+
+
+def _trade_time_ok(t) -> bool:
+    """備援報價的成交時間要落在真正會有成交的時段：09:00 前是開盤試撮、13:25～13:30 是收盤集合競價（試撮），
+    這兩段時間的價格不是成交價，不收。13:30 整是收盤撮合，照收。"""
+    t = str(t or "")[:8]
+    if len(t) == 5:
+        t += ":00"
+    if len(t) != 8 or t[2] != ":" or t[5] != ":":
+        return False
+    return "09:00:00" <= t <= "14:30:00" and not ("13:25:00" <= t < "13:30:00")   # 收盤後來源的更新時間可能晚於 13:30
+
+
+def _official_prev_closes(universe: List[Dict], today: str) -> Dict[str, float]:
+    """官方日行情（證交所／櫃買）上一個交易日的收盤價，用來逐檔核對備援來源的昨收。
+    只收資料日期剛好是「上一個交易日」的列（底表過舊或今天的盤中底表都不拿來比，避免誤殺）。"""
+    try:
+        from freshness import expected_date
+        prev_day = expected_date("23:59", now_tpe())
+        if prev_day >= today:
+            return {}
+    except Exception:
+        return {}
+    out = {}
+    for s in universe:
+        c = _num(s.get("close"))
+        if (s.get("code") and c and s.get("quote_date") == prev_day and not s.get("no_trade_date")
+                and not s.get("price_is_ref") and not s.get("no_trade_today")):
+            out[s["code"]] = c
+    return out
+
+
+def _prev_ok(code, q, off_prev: Dict, check: Dict) -> bool:
+    """備援列的昨收必須等於官方上一交易日收盤價；對不上（代號對錯、資料錯）整列不收。官方沒有這檔就不擋。"""
+    oc = off_prev.get(code)
+    if not oc:
+        return True
+    check["checked"] += 1
+    pv = q.get("prev_close")
+    if pv is None:
+        return True          # 備援來源已自己判斷昨收不可靠而留空（例如除權息）：價格照收，漲跌不算
+    if abs(pv - oc) < 0.005:
+        return True
+    check["bad"] += 1
+    return False
+
+
+def _fugle_fill(universe, pairs, quotes, yq, today, hm, deadline, off_prev) -> Dict[str, Dict]:
+    if not os.getenv("FUGLE_API_KEY") or not (9 * 60 <= hm < 14 * 60) or FUGLE_SNAP_MAX <= 0:
+        return {}
+    left = [c for c, _m in pairs if (quotes.get(c) or {}).get("date") != today and c not in yq]
+    if not left:
+        return {}
+    vol = {s.get("code"): (s.get("volume_lots") or 0) for s in universe}
+    mk = dict(pairs)
+    left.sort(key=lambda c: -(vol.get(c) or 0))
+    out, chk = {}, {"checked": 0, "bad": 0}
+    for c in left[:FUGLE_SNAP_MAX]:
+        if time.time() > deadline - 8:
+            break
+        q = fetch_fugle(c)
+        if _stats.get("fugle_last_status") == 429:
+            logger.warning("snapshot：富果回 429（超過每分鐘次數），這一輪停止用富果補")
+            break
+        if (q and q.get("date") == today and q.get("price") and _trade_time_ok(q.get("time"))
+                and _prev_ok(c, q, off_prev, chk)):
+            q["market"] = mk.get(c)
+            q["volume_lots"] = int(q["volume_lots"]) if isinstance(q.get("volume_lots"), (int, float)) else None
+            out[c] = q
+        time.sleep(_FUGLE_GAP)
+    if chk["bad"]:
+        logger.warning(f"snapshot：富果昨收與官方不符 {chk['bad']}/{chk['checked']} 檔，那幾檔不採用")
+    return out
+
+
 def snapshot(universe: List[Dict]) -> Dict:
     """對掃描池全部代號抓一次 MIS，回傳可存資料庫的快照（含廣度、指數、完整度）。"""
     pairs = [(s["code"], s.get("market")) for s in universe if s.get("code")]
@@ -462,24 +545,35 @@ def snapshot(universe: List[Dict]) -> Dict:
     _hm = now_tpe().hour * 60 + now_tpe().minute
     _deadline = t0 + 230                     # 留餘裕給最後一個請求逾時與後續工作（會員到價檢查）
     _gap = any((quotes.get(c) or {}).get("date") != _today0 for c, _m in pairs)
-    if pairs and _gap and 9 * 60 <= _hm < 13 * 60 + 30 and time.time() < _deadline - 20:
+    # 收盤後（13:30～13:55 那幾輪）MIS 若沒回，畫面一樣用 Yahoo 補收盤價（只供顯示；定案日 K 仍只收 MIS）
+    _off_prev = _official_prev_closes(universe, _today0)
+    _check = {"checked": 0, "bad": 0}
+    if pairs and _gap and 9 * 60 <= _hm < 14 * 60 and time.time() < _deadline - 20:
         try:
             import yahoo_quotes
             # 代號連同市場一起傳：只收同市場的 Yahoo 列（Codex 12/08 第 3 輪）
             _need = {c: _m for c, _m in pairs if (quotes.get(c) or {}).get("date") != _today0}
             for c, q in yahoo_quotes.fetch_market(_need, _today0, deadline=_deadline).items():
-                if yahoo_quotes.usable(q, _today0) and _need.get(c) in (None, "", q.get("market")):  # 只收今天有成交、同市場的
+                if (yahoo_quotes.usable(q, _today0) and _need.get(c) in (None, "", q.get("market"))   # 只收今天有成交、同市場的
+                        and _trade_time_ok(q.get("time")) and _prev_ok(c, q, _off_prev, _check)):
                     yq[c] = q
+            # 整批核對：昨收跟官方日行情對不上的比例過高，代表這一輪 Yahoo 資料不可靠，整批不用（寧缺勿錯）
+            if _check["checked"] >= 20 and _check["bad"] * 20 > _check["checked"]:
+                logger.warning(f"snapshot：Yahoo 昨收與官方不符 {_check['bad']}/{_check['checked']}，這一輪 Yahoo 整批不採用")
+                yq = {}
             yahoo_n = len(yq)
         except Exception as e:
             logger.warning(f"snapshot：Yahoo 備援失敗 {e}")
+    # 第三層：富果（免費方案每分鐘 60 次，與指數、單檔報價共用）：MIS、Yahoo 都沒補到的，依成交量由大到小補少數幾檔
+    fq = _fugle_fill(universe, pairs, quotes, yq, _today0, _hm, _deadline, _off_prev)
     _slim = lambda q: [q["price"], q["prev_close"], q["volume_lots"], q["time"], q["date"],
                        q.get("limit_up"), q.get("limit_down"), q.get("open"), q.get("high"), q.get("low")]
     # quotes 只放 MIS（官方）；Yahoo 補的另放 quotes_yahoo。讀快照的程式預設只看到官方報價，
     # 只有明確選擇的盤中畫面（stock_universe.build_live_universe(include_backup=True)）才合併 Yahoo（Claude 審查 12/08）
     slim = {c: _slim(q) for c, q in quotes.items()}
     slim_y = {c: _slim(q) for c, q in yq.items()}
-    quotes = {**quotes, **yq}                # 以下廣度、涵蓋率是畫面顯示用，含 Yahoo 補的（另有 n_yahoo 標示）
+    slim_f = {c: _slim(q) for c, q in fq.items()}
+    quotes = {**quotes, **yq, **fq}                # 以下廣度、涵蓋率是畫面顯示用，含 Yahoo 補的（另有 n_yahoo 標示）
     _etf = {s["code"] for s in universe if s.get("is_etf")}
     _req = {c for c, _m in pairs}
     # 廣度與涵蓋率用同一份要求清單（不在要求清單的回應列不算進漲跌家數）
@@ -488,6 +582,7 @@ def snapshot(universe: List[Dict]) -> Dict:
     # 實際算進漲跌家數的 Yahoo 股票數（今天、有價、有昨收、非 ETF、在要求清單內），畫面據此說明（Codex 12/08 第 2 輪）
     breadth["n_yahoo"] = sum(1 for c, q in yq.items() if c in _req and c not in _etf and q.get("date") == _today0
                              and q.get("price") and q.get("prev_close"))
+    breadth["n_fugle"] = sum(1 for c, q in fq.items() if c in _req and c not in _etf and q.get("price") and q.get("prev_close"))
     missing = len(pairs) - len(quotes)          # 來源根本沒回（不同於「有回但沒成交」）
     # 2026-12-03（MIS 限流事件）：股票涵蓋率＝要求的股票（不含 ETF、代號去重）中，取得「今天」且狀態明確的比例：
     # 能判定漲跌（有成交價與昨收），或確認今日未成交（無成交價且來源明確回報成交量 0，見 parse_mis_row 的 vol_zero）。日期不是今天、缺量、有量缺價、缺昨收等
@@ -505,11 +600,12 @@ def snapshot(universe: List[Dict]) -> Dict:
     n_req_ok = sum(1 for c in _req if c in quotes)   # 要求清單內有回應的檔數（不在清單的回應列不算）
     n_cov = sum(1 for c in _req_stk if _known(quotes.get(c)))
     return {"at": time.time(), "n_req": len(pairs), "n_ok": len(quotes), "n_missing": missing,
-            "secs": round(time.time() - t0, 1), "quotes": slim, "quotes_yahoo": slim_y, "breadth": breadth,
+            "secs": round(time.time() - t0, 1), "quotes": slim, "quotes_yahoo": slim_y, "quotes_fugle": slim_f, "breadth": breadth,
             "indices": indices,
             "completeness": round(len(quotes) / len(pairs), 4) if pairs else None,
             "n_stock_req": n_stk, "n_stock_today": n_cov, "n_req_ok": n_req_ok,
-            "n_mis": n_mis, "n_mis_today": n_mis_today, "n_yahoo": yahoo_n, "mis_skipped": _skipped0,
+            "n_mis": n_mis, "n_mis_today": n_mis_today, "n_yahoo": yahoo_n, "n_fugle": len(fq), "mis_skipped": _skipped0,
+            "backup_check": _check,
             "coverage": math.floor(n_cov * 10000 / n_stk) / 10000 if n_stk else None}
 
 

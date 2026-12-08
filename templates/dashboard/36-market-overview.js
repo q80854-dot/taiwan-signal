@@ -12,7 +12,7 @@ function renderMoSourceNote(ds){
   // 避免使用者把 TWSE/TPEX 官方尚未更新（非今日）誤會成張數算錯。
   const tdate=qs.quote_trading_date;
   const lv=ds.intraday||(ds.quote_and_sector||{}).intraday;
-  const tdateHtml=(lv&&lv.active)?`<div style="font-size:12px;line-height:1.6;color:var(--t2);font-weight:400;margin-bottom:4px"><b style="color:var(--t1);font-weight:600">${lv.final?'今日收盤最終資料':'盤中即時資料'}</b>（${lv.n_yahoo?`證交所 MIS；MIS 報價不足，其中 ${+lv.n_yahoo} 檔由 Yahoo 股市備援補上`:'證交所 MIS'}，${lv.final?'定案於':'更新於'} ${new Date(lv.snapshot_at*1000).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}${lv.final?'；官方日行情公布後會自動換成官方數字':'，約 5 分鐘更新一次'}；${lv.n_stock_req!=null?(lv.coverage!=null?`股票當日報價 ${lv.n_stock_today}／${lv.n_stock_req} 檔（${(Math.floor(lv.coverage*1000)/10).toFixed(1)}%）${lv.coverage<0.9?'，部分資料':''}`:`${lv.n_ok} 檔（這一輪沒有要求股票，股票涵蓋率不適用）`):`${lv.n_ok} 檔，回應率 ${lv.completeness!=null?(Math.floor(lv.completeness*1000)/10).toFixed(1)+'%'+(lv.completeness<0.9?'，部分資料':''):'—'}`}）。${lv.n_yahoo?'Yahoo 補上的個股取樣時間略有先後。':'上市／上櫃皆為同一時點。'}</div>`:tdate?`<div style="font-size:12px;color:var(--t1);font-weight:600;margin-bottom:4px">📅 以下統計為 <span style="color:var(--down)">${tdate}</span> 收盤後資料${tdate!==todayISO()?'（非今日，TWSE/TPEX 官方尚未公布更新的收盤資料，屬正常現象，不是張數算錯）':'（今日收盤後最新資料）'}</div>`:'<div style="color:var(--warn)">⚠ 無法判斷這份資料實際交易日期，請自行核對是否為最新收盤資料</div>';
+  const tdateHtml=(lv&&lv.active)?`<div style="font-size:12px;line-height:1.6;color:var(--t2);font-weight:400;margin-bottom:4px"><b style="color:var(--t1);font-weight:600">${lv.final?'今日收盤最終資料':'盤中即時資料'}</b>（${(lv.n_yahoo||lv.n_fugle)?`證交所 MIS；MIS 報價不足，其中${lv.n_yahoo?` ${+lv.n_yahoo} 檔由 Yahoo 股市`:''}${lv.n_yahoo&&lv.n_fugle?'、':''}${lv.n_fugle?` ${+lv.n_fugle} 檔由富果`:''}備援補上`:'證交所 MIS'}，${lv.final?'定案於':'更新於'} ${new Date(lv.snapshot_at*1000).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}${lv.final?'；官方日行情公布後會自動換成官方數字':'，約 5 分鐘更新一次'}；${lv.n_stock_req!=null?(lv.coverage!=null?`股票當日報價 ${lv.n_stock_today}／${lv.n_stock_req} 檔（${(Math.floor(lv.coverage*1000)/10).toFixed(1)}%）${lv.coverage<0.9?'，部分資料':''}`:`${lv.n_ok} 檔（這一輪沒有要求股票，股票涵蓋率不適用）`):`${lv.n_ok} 檔，回應率 ${lv.completeness!=null?(Math.floor(lv.completeness*1000)/10).toFixed(1)+'%'+(lv.completeness<0.9?'，部分資料':''):'—'}`}）。${(lv.n_yahoo||lv.n_fugle)?'備援補上的個股取樣時間略有先後。':'上市／上櫃皆為同一時點。'}</div>`:tdate?`<div style="font-size:12px;color:var(--t1);font-weight:600;margin-bottom:4px">📅 以下統計為 <span style="color:var(--down)">${tdate}</span> 收盤後資料${tdate!==todayISO()?'（非今日，TWSE/TPEX 官方尚未公布更新的收盤資料，屬正常現象，不是張數算錯）':'（今日收盤後最新資料）'}</div>`:'<div style="color:var(--warn)">⚠ 無法判斷這份資料實際交易日期，請自行核對是否為最新收盤資料</div>';
   // ★ 新增：2026-09-29——使用者回報「市場總覽的上漲/下跌加起來的數字都有
   // 錯」，根因是 TWSE(上市)／TPEX(上櫃) 兩邊官方資料常常不是同一交易日
   // （見 stock_universe.get_market_breadth() 修正說明），把兩邊混在一起
@@ -77,7 +77,7 @@ async function fetchLiveStrip(){
     const _hasIdx=!!(d.indices&&Object.keys(d.indices).length),_b0=d.breadth||{};
     /* 指數讀不到但廣度有資料（例如 Yahoo 補到個股）時，廣度照常顯示、指數區標「—」；盤中照常輪詢（Codex 12/08） */
     if(d.ok&&d.market_open&&!_liveStripT)_liveStripT=setInterval(()=>{if(document.hidden)return;fetchLiveStrip();},30000);
-    if(!d.ok||(!_hasIdx&&!(_b0.up!=null&&(_b0.up+_b0.down+(_b0.flat||0))>0)&&!d.n_yahoo)){el.hidden=true;const w0=document.getElementById('ov-live-wrap');if(w0)w0.hidden=true;return;}
+    if(!d.ok||(!_hasIdx&&!(_b0.up!=null&&(_b0.up+_b0.down+(_b0.flat||0))>0)&&!d.n_yahoo&&!d.n_fugle)){el.hidden=true;const w0=document.getElementById('ov-live-wrap');if(w0)w0.hidden=true;return;}
     const ser=(sr&&sr.series)||{};
     /* 狀態：指數即時或廣度即時任一成立就是盤中即時；各指數另依自己的日期／日線備援標示（Codex 第 4 輪） */
     const _fr=!!(d.fresh||d.breadth_fresh);
@@ -103,7 +103,7 @@ async function fetchLiveStrip(){
       br=`<div class="breadth"><div class="bl"><span>市場廣度${b.scope?`<small style="color:var(--t3)">（${safe(b.scope)}）</small>`:''}</span><span class="num"><b style="color:var(--up)">上漲 ${b.up}</b>　<b style="color:var(--down)">下跌 ${b.down}</b>　平盤 ${b.flat}　漲停 <b style="color:var(--up)">${_lmOk?b.limit_up:'—'}</b>　跌停 <b style="color:var(--down)">${_lmOk?b.limit_down:'—'}</b></span></div>
         <div class="bb" role="img" aria-label="上漲${b.up}檔、平盤${b.flat}檔、下跌${b.down}檔"><i style="width:${b.up/tot*100}%;background:var(--up)"></i><i style="width:${(b.flat||0)/tot*100}%;background:var(--line2)"></i><i style="width:${b.down/tot*100}%;background:var(--down)"></i></div></div>`;
     }
-    if(!br&&d.n_yahoo)br='<div class="breadth"><div class="bl"><span>市場廣度</span><span class="num">—（這一輪能判定漲跌的股票不足）</span></div></div>';
+    if(!br&&(d.n_yahoo||d.n_fugle))br='<div class="breadth"><div class="bl"><span>市場廣度</span><span class="num">—（這一輪能判定漲跌的股票不足）</span></div></div>';
     const _cv=d.coverage,_dn=[];
     if(_cv!=null&&_cv<0.9)_dn.push(d.n_stock_req!=null
       ?`部分資料：股票只取得 ${_fmtN(d.n_stock_today,0)}／${_fmtN(d.n_stock_req,0)} 檔的當日報價${_bt>0?'，上面的漲跌家數只算這些':''}`
@@ -112,7 +112,7 @@ async function fetchLiveStrip(){
     const ql=d.quality;
     const qn=(ql&&ql.mismatch_rate!=null)?`資料核對：昨收與官方吻合 ${((1-ql.mismatch_rate)*100).toFixed(1)}%（${ql.checked} 檔）`:'';
     el.hidden=false;
-    el.innerHTML=`<header><span class="pill ${st[0]}">${st[1]}</span>${d.snap_time?`<span class="mut num"${d.snap_today===false?' style="color:var(--warn)"':''}>報價取樣 ${safe(d.snap_time)}${d.snap_today===false?'（非今日）':''}</span>`:''}<span class="mut">${qn}</span>${d.n_yahoo?`<span class="mut">MIS 報價不足，${+d.n_yahoo} 檔由 Yahoo 股市備援補${d.n_yahoo_breadth?`（漲跌家數含其中 ${+d.n_yahoo_breadth} 檔股票）`:''}</span>`:''}</header><div class="tiles">${tiles}</div>${br}`;
+    el.innerHTML=`<header><span class="pill ${st[0]}">${st[1]}</span>${d.snap_time?`<span class="mut num"${d.snap_today===false?' style="color:var(--warn)"':''}>報價取樣 ${safe(d.snap_time)}${d.snap_today===false?'（非今日）':''}</span>`:''}<span class="mut">${qn}</span>${(d.n_yahoo||d.n_fugle)?`<span class="mut">MIS 報價不足，${[d.n_yahoo?`${+d.n_yahoo} 檔由 Yahoo 股市`:'',d.n_fugle?`${+d.n_fugle} 檔由富果`:''].filter(Boolean).join('、')}備援補${(d.n_yahoo_breadth||d.n_fugle_breadth)?`（漲跌家數含其中 ${(+d.n_yahoo_breadth||0)+(+d.n_fugle_breadth||0)} 檔股票）`:''}</span>`:''}</header><div class="tiles">${tiles}</div>${br}`;
     {const ov=document.getElementById('ov-live'),w=document.getElementById('ov-live-wrap');if(ov&&w){ov.innerHTML=el.innerHTML;w.hidden=false;}}
     if(!_liveStripT)_liveStripT=setInterval(()=>{if(document.hidden)return;fetchLiveStrip();},30000);
   }catch(e){el.hidden=true;}

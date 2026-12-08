@@ -2451,7 +2451,7 @@ def _rk_row(s):
     return {"code": s.get("code"), "name": s.get("name"), "sector": s.get("sector") or "", "market": s.get("market"),
             "close": c, "change_pct": s.get("change_pct"), "volume_lots": int(v),
             "value_yi": round(val / 1e8, 2), "value_est": est, "is_etf": bool(s.get("is_etf")),
-            "backup": s.get("live_source") == "yahoo"}        # 價量來自 Yahoo 股市備援（MIS 報價不足時），畫面標示
+            "backup": bool(s.get("live_source")), "backup_src": _BK_SRC.get(s.get("live_source"))}   # 價量來自備援（MIS 報價不足時），畫面標示來源
 
 
 def _rk_sector_tables(uni):
@@ -2615,7 +2615,7 @@ def _inst_rank_compute(flow, info=None):
         # 不用相減推算（可能差 1 張，淨額 0 會被排進買超或賣超），顯示「—」、不列入自營商排行（UI5 合併審查 12/06）
         rows.append({"code": code, "name": v.get("name") or u.get("name"), "sector": u.get("sector") or "",
                      "close": u.get("close"), "change_pct": u.get("change_pct"),
-                     "backup": u.get("live_source") == "yahoo",
+                     "backup": bool(u.get("live_source")), "backup_src": _BK_SRC.get(u.get("live_source")),
                      "foreign": fo, "trust": tr, "dealer": de, "total": to})
 
     def top(k, buy):
@@ -3251,6 +3251,9 @@ def api_stock_report(code):
         return jsonify({"ok": False, "error": "財報整理產生失敗"}), 500
 
 
+_BK_SRC = {"yahoo": "Yahoo", "fugle": "富果"}     # 盤中備援來源的畫面名稱（2026-12-08）
+
+
 def _snap_time_label(at):
     if not at:
         return None
@@ -3284,7 +3287,8 @@ def api_intraday_overview():
                         # Yahoo 備援：快照補了幾檔、其中實際算進漲跌家數的股票幾檔（2026-12-08）
                         "n_mis_today": snap.get("n_mis_today"),
                         # 新格式 quotes_yahoo＋舊格式第 11 欄標 yahoo 的列都算、去重，與 live_status 同一算法（Codex 第 4、5 輪）
-                        "n_yahoo": len(yahoo_codes(snap)),
+                        "n_yahoo": len(yahoo_codes(snap)), "n_fugle": len(snap.get("quotes_fugle") or {}),
+                        "n_fugle_breadth": (snap.get("breadth") or {}).get("n_fugle") or 0,
                         "n_yahoo_breadth": (snap.get("breadth") or {}).get("n_yahoo") or 0,
                         # 廣度自己的新鮮度（快照是今天、10 分鐘內，或今日收盤定案）；指數全缺時畫面用它判斷（Codex 第 3 輪）
                         # 還要有可判定漲跌的股票，才算「廣度是新的」（全部未知時不標盤中即時；Codex 第 4 輪）
@@ -3786,7 +3790,7 @@ def _peers_block(code, sec):
                               "pe": (vm.get(x.get("code")) or {}).get("pe"),
                               "yield_pct": (vm.get(x.get("code")) or {}).get("yield_pct"),
                               "pb": (vm.get(x.get("code")) or {}).get("pb"), "self": x.get("code") == code,
-                              "backup": x.get("live_source") == "yahoo",
+                              "backup": bool(x.get("live_source")), "backup_src": _BK_SRC.get(x.get("live_source")),
                               "other_time": not _pk or (x.get("quote_date"), quote_phase(x)) != _pk}
                              for x in top]}
 

@@ -1557,8 +1557,9 @@ def live_status() -> Dict:
             # 2026-12-03：股票今日報價涵蓋率（日期不是今天的回應列不算）；舊快照沒有就是 None
             "coverage": snap.get("coverage"), "n_stock_req": snap.get("n_stock_req"), "n_stock_today": snap.get("n_stock_today"),
             # Yahoo 股市備援補的檔數（MIS 限流時，只在盤中畫面顯示；2026-12-08）
-            "n_yahoo": len(yahoo_codes(snap)),
-            "source": "證交所 MIS（官方盤中即時）" + ("＋Yahoo 股市備援" if yahoo_codes(snap) else "")}
+            "n_yahoo": len(yahoo_codes(snap)), "n_fugle": len(snap.get("quotes_fugle") or {}),
+            "source": "證交所 MIS（官方盤中即時）" + ("＋Yahoo 股市備援" if yahoo_codes(snap) else "")
+                      + ("＋富果備援" if snap.get("quotes_fugle") else "")}
 
 
 def yahoo_codes(snap) -> set:
@@ -1585,8 +1586,10 @@ def build_live_universe(force_refresh=False, include_backup=False) -> List[Dict]
         quotes = {c: q for c, q in quotes.items() if c not in _old}
         snap = dict(snap, quotes_yahoo={**_old, **(snap.get("quotes_yahoo") or {})})
     _yq = (snap.get("quotes_yahoo") or {}) if include_backup else {}
-    if _yq:
-        quotes = {**quotes, **_yq}          # Yahoo 只補 MIS 沒回或不是今天的代號（realtime.snapshot），不蓋 MIS 今日報價
+    _fq = (snap.get("quotes_fugle") or {}) if include_backup else {}
+    _bsrc = {**{c: "yahoo" for c in _yq}, **{c: "fugle" for c in _fq}}
+    if _bsrc:
+        quotes = {**quotes, **_yq, **_fq}   # 備援只補 MIS 沒回或不是今天的代號（realtime.snapshot），不蓋 MIS 今日報價
     try:
         import realtime
         today = realtime.now_tpe().strftime("%Y-%m-%d")
@@ -1628,8 +1631,8 @@ def build_live_universe(force_refresh=False, include_backup=False) -> List[Dict]
             s2.pop("trade_value", None)         # 官方成交金額是底表那天的，換成即時快照後不再適用
             s2.update({"close": None, "change": None, "change_pct": None, "volume_lots": vol,
                        "quote_date": today, "live": True, "live_time": q[3], "live_final": _final})
-            if s.get("code") in _yq:
-                s2["live_source"] = "yahoo"
+            if s.get("code") in _bsrc:
+                s2["live_source"] = _bsrc[s["code"]]
             out.append(s2)
             continue
         s2 = dict(s)
@@ -1644,8 +1647,8 @@ def build_live_universe(force_refresh=False, include_backup=False) -> List[Dict]
         s2["live"] = True
         s2["live_time"] = q[3]
         s2["live_final"] = _final
-        if s.get("code") in _yq:
-            s2["live_source"] = "yahoo"         # 這一列是 Yahoo 股市備援（畫面標示來源）
+        if s.get("code") in _bsrc:
+            s2["live_source"] = _bsrc[s["code"]]   # 這一列是備援來源（yahoo／fugle，畫面標示來源）
         if price:
             s2.pop("no_trade_today", None)      # 有成交價就不是「尚無成交」
         if price and prev:

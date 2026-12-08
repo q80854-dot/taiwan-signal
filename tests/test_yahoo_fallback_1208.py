@@ -209,8 +209,11 @@ def test_snapshot_no_yahoo_when_mis_ok_or_after_close(monkeypatch):
            for c in ("1101", "1102", "2330", "2317")}
     called = _snap_env(monkeypatch, 11 * 60, mis, {"2317": _yq("2317")})
     assert realtime.snapshot(UNI)["n_yahoo"] == 0 and "want" not in called    # MIS 全部有今天報價：不叫 Yahoo
+    called = _snap_env(monkeypatch, 14 * 60 + 5, {}, {"2317": _yq("2317")})
+    assert realtime.snapshot(UNI)["n_yahoo"] == 0 and "want" not in called    # 14:00 之後不補
     called = _snap_env(monkeypatch, 13 * 60 + 35, {}, {"2317": _yq("2317")})
-    assert realtime.snapshot(UNI)["n_yahoo"] == 0 and "want" not in called    # 收盤定案時段不補
+    snap = realtime.snapshot(UNI)                                             # 收盤後到 14:00：畫面照補收盤價
+    assert snap["n_yahoo"] == 1 and snap["quotes"] == {} and "2317" in snap["quotes_yahoo"]
 
 
 def test_final_bars_exclude_yahoo_rows(monkeypatch):
@@ -384,7 +387,8 @@ def test_frontend_and_overview_label_yahoo_source():
     src = app_source()
     assert '"n_yahoo": len(yahoo_codes(snap))' in src
     js = open("templates/dashboard/36-market-overview.js", encoding="utf-8").read()
-    assert "由 Yahoo 股市備援補上" in js and "漲跌家數含其中 ${+d.n_yahoo_breadth} 檔股票" in js
+    assert "檔由 Yahoo 股市" in js and "檔由富果" in js and "備援補上" in js
+    assert "漲跌家數含其中 ${(+d.n_yahoo_breadth||0)+(+d.n_fugle_breadth||0)} 檔股票" in js
     assert "MIS 限流，其中" not in js                              # 只知道 MIS 報價不足，不一定是限流
 
 
@@ -570,3 +574,116 @@ def test_yahoo_codes_dedupes_old_and_new_format():
     r = [1, 1, 1, "10:00:00", "2026-12-08", None, None, None, None, None]
     snap = {"quotes": {"1101": r + ["yahoo"], "2330": r}, "quotes_yahoo": {"1101": r, "1102": r}}
     assert su.yahoo_codes(snap) == {"1101", "1102"} and su.yahoo_codes(None) == set()
+
+
+
+# ---- 2026-12-08 站主要求「無縫銜接、不可有錯」：官方昨收逐檔核對、試撮時段不收、富果第三層 ----
+
+def test_trade_time_window_rejects_trial_periods():
+    ok = realtime._trade_time_ok
+    assert ok("09:00:00") and ok("12:12:30") and ok("13:24:59") and ok("13:30:00") and ok("13:30") and ok("14:30:00")
+    assert not ok("08:59:59") and not ok("13:25:00") and not ok("13:29:59") and not ok("14:31:00")
+    assert not ok(None) and not ok("") and not ok("9:00") and not ok("abc")
+
+
+def _uni_with_official(prev_day="2026-12-07"):
+    return [{"code": c, "market": "TSE", "close": 24.0, "quote_date": prev_day, "volume_lots": v}
+            for c, v in (("1101", 100), ("1102", 300), ("2330", 900), ("2317", 500))]
+
+
+def test_official_prev_close_check_drops_mismatched_rows(monkeypatch):
+    called = _snap_env(monkeypatch, 11 * 60, {}, {"1101": _yq("1101"), "1102": dict(_yq("1102"), prev_close=30.0)})
+    monkeypatch.setattr("freshness.expected_date", lambda hm, now=None, **k: "2026-12-07")
+    snap = realtime.snapshot(_uni_with_official())
+    assert "1101" in snap["quotes_yahoo"] and "1102" not in snap["quotes_yahoo"]      # 昨收 30 ≠ 官方 24：整列不收
+    assert snap["backup_check"] == {"checked": 2, "bad": 1}
+
+
+def test_official_prev_check_skips_stale_baseline(monkeypatch):
+    _snap_env(monkeypatch, 11 * 60, {}, {"1102": dict(_yq("1102"), prev_close=30.0)})
+    monkeypatch.setattr("freshness.expected_date", lambda hm, now=None, **k: "2026-12-07")
+    snap = realtime.snapshot(_uni_with_official(prev_day="2026-12-04"))     # 底表不是上一交易日：不比、不誤殺
+    assert "1102" in snap["quotes_yahoo"] and snap["backup_check"]["checked"] == 0
+
+
+def test_mass_mismatch_discards_whole_yahoo_round(monkeypatch):
+    uni = [{"code": f"{1000 + i}", "market": "TSE", "close": 24.0, "quote_date": "2026-12-07"} for i in range(40)]
+    yahoo = {u["code"]: dict(_yq(u["code"]), prev_close=(30.0 if i < 3 else 24.0)) for i, u in enumerate(uni)}
+    _snap_env(monkeypatch, 11 * 60, {}, yahoo)
+    monkeypatch.setattr("freshness.expected_date", lambda hm, now=None, **k: "2026-12-07")
+    snap = realtime.snapshot(uni)
+    assert snap["n_yahoo"] == 0 and snap["quotes_yahoo"] == {}       # 3/40 > 5%：這一輪 Yahoo 整批不用
+
+
+def test_yahoo_row_in_closing_auction_rejected(monkeypatch):
+    _snap_env(monkeypatch, 13 * 60 + 27, {}, {"1101": dict(_yq("1101"), time="13:27:10"), "1102": _yq("1102")})
+    snap = realtime.snapshot(UNI)
+    assert "1101" not in snap["quotes_yahoo"] and "1102" in snap["quotes_yahoo"]
+
+
+def test_fugle_fills_leftovers_by_volume_and_skips_trial(monkeypatch):
+    _snap_env(monkeypatch, 11 * 60, {}, {"1101": _yq("1101")})
+    monkeypatch.setattr("freshness.expected_date", lambda hm, now=None, **k: "2026-12-07")
+    monkeypatch.setenv("FUGLE_API_KEY", "dummy")
+    monkeypatch.setattr(realtime, "FUGLE_SNAP_MAX", 2)
+    monkeypatch.setattr(realtime.time, "sleep", lambda s: None)
+    asked = []
+
+    def _ff(code):
+        asked.append(code)
+        realtime._stats["fugle_last_status"] = 200
+        return {"code": code, "price": 25.0, "prev_close": 24.0 if code != "2317" else 99.0, "volume_lots": 12,
+                "time": "11:00:00", "date": "2026-12-08", "source": "富果 Fugle（備援）"}
+    monkeypatch.setattr(realtime, "fetch_fugle", _ff)
+    snap = realtime.snapshot(_uni_with_official())
+    assert asked == ["2330", "2317"]                     # Yahoo 已補 1101；剩下的依成交量大到小、最多 2 檔
+    assert set(snap["quotes_fugle"]) == {"2330"}          # 2317 昨收對不上官方：不收
+    assert snap["n_fugle"] == 1 and snap["quotes"] == {} and snap["quotes_fugle"]["2330"][0] == 25.0
+
+
+def test_fugle_stops_on_429(monkeypatch):
+    _snap_env(monkeypatch, 11 * 60, {}, {})
+    monkeypatch.setenv("FUGLE_API_KEY", "dummy")
+    monkeypatch.setattr(realtime.time, "sleep", lambda s: None)
+    asked = []
+
+    def _ff(code):
+        asked.append(code)
+        realtime._stats["fugle_last_status"] = 429
+        return None
+    monkeypatch.setattr(realtime, "fetch_fugle", _ff)
+    assert realtime.snapshot(UNI)["n_fugle"] == 0 and len(asked) == 1
+
+
+def test_fetch_fugle_ignores_trial_price(monkeypatch):
+    monkeypatch.setenv("FUGLE_API_KEY", "dummy")
+
+    class _R:
+        status_code = 200
+
+        def __init__(self, js):
+            self._js = js
+
+        def json(self):
+            return self._js
+    base = {"date": "2026-12-08", "previousClose": 24.0, "lastPrice": 26.0, "lastUpdated": 1765172700000000}
+    monkeypatch.setattr(realtime.requests, "get", lambda *a, **k: _R(dict(base, isTrial=True)))
+    assert realtime.fetch_fugle("1101") is None                         # 試撮中、沒有真正成交：不拿試撮價
+    monkeypatch.setattr(realtime.requests, "get", lambda *a, **k: _R(dict(base, isTrial=True, lastTrade={"price": 24.5})))
+    assert realtime.fetch_fugle("1101")["price"] == 24.5                # 試撮中：用最後一筆真正成交
+    monkeypatch.setattr(realtime.requests, "get", lambda *a, **k: _R(base))
+    assert realtime.fetch_fugle("1101")["price"] == 26.0
+
+
+def test_universe_marks_fugle_rows_and_counts(monkeypatch):
+    import stock_universe as su
+    r = [25.0, 24.0, 12, "11:00:00", "2026-12-08", None, None, None, None, None]
+    snap = {"at": 1, "secs": 0, "quotes": {}, "quotes_yahoo": {"1101": r}, "quotes_fugle": {"2330": r}}
+    monkeypatch.setattr(su, "build_full_universe", lambda *a, **k: [dict(code=c, close=24.0, quote_date="2026-12-07") for c in ("1101", "2330", "2317")])
+    monkeypatch.setattr(su, "_get_live_snapshot", lambda: snap)
+    monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, 11, 0)))
+    rows = {x["code"]: x for x in su.build_live_universe(include_backup=True)}
+    assert rows["1101"].get("live_source") == "yahoo" and rows["2330"].get("live_source") == "fugle"
+    assert rows["2330"]["close"] == 25.0 and "live_source" not in rows["2317"]
+    base = {x["code"]: x for x in su.build_live_universe()}
+    assert base["2330"]["close"] == 24.0                 # 預設路徑（會員、風控）看不到備援
