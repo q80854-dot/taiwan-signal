@@ -60,7 +60,8 @@ async function s8FunnelOps(){let j=null;try{j=await x6Get('/api/admin/scan_funne
   const box=document.getElementById('s8-fops');if(!box)return;const f=j&&j.funnel,o=f&&f.ops;
   if(!o){box.innerHTML='<span>站主檢查：掃描品質資料暫時讀不到</span>';return;}
   /* 審查 12/08：站主資料有 60 秒快取、失敗沿用舊值——和上方漏斗不是同一批就不顯示數字 */
-  const cur=window._s8FDate,cr=window._s8FRid;if((cr&&o.run_id&&String(o.run_id)!==String(cr))||(cur!==undefined&&String(f.date||'')!==String(cur||''))){box.innerHTML='<span>站主檢查：資料與上方漏斗不是同一批（新掃描剛完成），稍後重新整理</span>';return;}
+  /* Codex 第 3 輪：兩邊都有批次代號且相同才顯示數字（稽核時間只到分鐘，不能用時間判斷同一批） */
+  const cur=window._s8FDate,cr=window._s8FRid;if(!(cr&&o.run_id&&String(o.run_id)===String(cr))||(cur!==undefined&&String(f.date||'')!==String(cur||''))){box.innerHTML='<span>站主檢查：無法確認與上方漏斗是同一批（可能新掃描剛完成），稍後重新整理</span>';return;}
   const n=v=>v==null?'—':v5F(v,0),dr=(f.drops||[]).find(d=>d.key==='db_unsaved');
   box.innerHTML=`<b>站主檢查</b><span>批次 ${v5E(o.run_id||'—')}（${v5E(o.slot||'—')}）</span><span>未取得最新日線 ${n(o.not_examined)} 檔（日 K 過期 ${n(o.stale_skipped)}、盤中未收盤 ${n(o.unfinal_skipped)}，其餘為查無股票資料、抓不到日線或逾時）</span><span>掃描錯誤 ${n(o.scan_failed)}</span><span>日線初判抽驗 ${n(o.audited)} 檔、不一致 ${n(o.mismatch)}</span>${dr?`<span>未入帳或未推 ${n(dr.n)} 檔</span>`:''}${f.breakdown_ok?'':`<span>明細未顯示：${v5E(f.breakdown_note||'—')}</span>`}`;}
 function s8K(s,d){
@@ -158,9 +159,15 @@ function s8Draw(){
   if(!s){
     // ★ LIVE07：0 訊號也明示原因（今日掃描已跑完沒選出 vs 尚未掃描），並指向仍在追蹤的舊訊號
     /* 審查 12/08：a.date 是「日期 時:分」，原本整串比日期永遠不相等；改用頁首同一個「今日是否已定案」判斷，兩處說法一致 */
-    const scannedToday=_tf.state==='done';
-    const why=_x8.sd===t?(scannedToday?`今日 08:20 已定案（${F&&F.role==='final'&&String(a.date||'').slice(0,10)===t?(F.stages[3].n!=null?`候選 ${v5F(F.stages[3].n,0)}、${v5E(F.stages[4].label)} ${F.stages[4].n==null?'—':v5F(F.stages[4].n,0)}`:'候選數暫時無法確認'):'各階段檔數見上方篩選漏斗'}），沒有符合全部條件的股票；既有訊號仍持續追蹤（見下方近期訊號追蹤）。`:'今日尚未定案（每交易日 08:20 綜合定案；前一晚的掃描只是觀察名單，不是正式訊號）；既有訊號仍持續追蹤（見下方近期訊號追蹤）。'):'這一天的掃描沒有符合全部條件的股票；可以看看下方近期訊號的追蹤結果。';
-    main=`<section class="o-card o-c8"><div class="o-cb">${v5Empty(_x8.sd===t?'今日沒有新訊號':'這一天沒有訊號',why)}</div></section>`;calc=`<section class="o-card o-dark o-c4"><div class="o-ch"><div><h2>部位計算</h2><span class="o-mt">有訊號時依風險設定自動計算</span></div></div><div class="o-cb"><div class="o-lbl">—</div></div></section>`;}
+    /* Codex 第 3 輪：只陳述已確認的定案結果——發出 0 檔才說「沒有發出新訊號」；檔數 >0 或讀不到時不說成沒有訊號；
+       不引用漏斗的檔數（定案狀態沒有批次代號，可能和漏斗不是同一批），只指向上方漏斗 */
+    const scannedToday=_tf.state==='done',_sn=(_tf.sent==null||_tf.sent==='')?null:Number(_tf.sent),_trk='既有訊號仍持續追蹤（見下方近期訊號追蹤）。';
+    const [ttl,why]=_x8.sd!==t?['這一天沒有訊號','這一天的掃描沒有符合全部條件的股票；可以看看下方近期訊號的追蹤結果。']
+      :!scannedToday?['今日沒有新訊號','今日尚未定案（每交易日 08:20 綜合定案；前一晚的掃描只是觀察名單，不是正式訊號）；'+_trk]
+      :_sn===0?['今日沒有新訊號','今日已定案，沒有發出新訊號；各關卡的檔數見上方篩選漏斗。'+_trk]
+      :_sn>0?['訊號清單暫時讀不到',`今日已定案、發出 ${v5F(_sn,0)} 檔正式訊號，但訊號清單暫時讀不到，請稍後重新整理。`]
+      :['今日訊號暫時無法確認','今日已定案，但訊號檔數與清單暫時讀不到，請稍後重新整理；'+_trk];
+    main=`<section class="o-card o-c8"><div class="o-cb">${v5Empty(ttl,why)}</div></section>`;calc=`<section class="o-card o-dark o-c4"><div class="o-ch"><div><h2>部位計算</h2><span class="o-mt">有訊號時依風險設定自動計算</span></div></div><div class="o-cb"><div class="o-lbl">—</div></div></section>`;}
   else{const code=s.code||String(s.ticker||'').split('.')[0],buy=s.direction==='buy';if(!_x8.inst[code])s8Inst(code);
     const tabs=dayList.length>1?`<div class="o-tabs" style="flex-wrap:wrap">${dayList.map((x,i)=>`<button class="tab${i===_x8.si?' on':''}" onclick="s8Pick(null,${i})">${v5E(x.name)}</button>`).join('')}</div>`:'';
     const cm=(Array.isArray(s.conditions_met)?s.conditions_met:[]),cf=(Array.isArray(s.conditions_fail)?s.conditions_fail:[]);

@@ -102,6 +102,7 @@ def build(audit: Optional[Dict], history: Optional[List[Dict]], owner: bool,
     role = _role(a.get("slot"))      # 場次不明（舊紀錄沒有 slot）就是 None，不從明細推測（審查 12/08）
 
     breakdown_ok, note = False, None
+    sent_conflict = False
     cand = found
     drops: List[Dict] = []
     watch = None
@@ -134,6 +135,7 @@ def build(audit: Optional[Dict], history: Optional[List[Dict]], owner: bool,
                     watch = n_prev
             elif n_prev or n_sent != sent:
                 breakdown_ok, note = False, "各關卡明細與最終訊號數對不上"
+                sent_conflict = True                # 同一批兩份紀錄互相矛盾：最終數也顯示「—」（Codex 第 3 輪）
         if breakdown_ok:
             other = 0
             # 08:20 綜合定案計算失敗時 scanner 不標原因，候選全部落在「名額上限」；與「持倉名額已滿」分不出來，
@@ -162,7 +164,7 @@ def build(audit: Optional[Dict], history: Optional[List[Dict]], owner: bool,
     elif role is None:
         last = {"key": "final", "label": "最終訊號", "note": "場次不明，無法確認", "n": None}
     else:
-        last = {"key": "final", "label": "最終訊號", "note": "通過全部關卡與名額、資金上限", "n": sent}
+        last = {"key": "final", "label": "最終訊號", "note": "通過全部關卡與名額、資金上限", "n": None if sent_conflict else sent}
     out = {
         "date": a.get("date"),
         "role": role,
@@ -170,7 +172,7 @@ def build(audit: Optional[Dict], history: Optional[List[Dict]], owner: bool,
             {"key": "universe", "label": "全市場", "note": "上市櫃股票清單", "n": universe},
             {"key": "examined", "label": "取得最新日線", "note": "日 K 是應有的最新交易日，可以計算", "n": examined},
             {"key": "passed", "label": "日線初判通過", "note": "只看日線：方向成立、分數接近門檻", "n": passed},
-            {"key": "candidates", "label": "候選訊號", "note": "日、週、小時線完整評分達門檻並通過技術關卡（持倉已滿且開啟高信心例外時，只計可例外發出的標的）", "n": cand},
+            {"key": "candidates", "label": "候選訊號", "note": "日、週、小時線完整評分達門檻並通過技術關卡（持倉已滿且開啟高信心例外時，只計通過高信心例外門檻的標的）", "n": cand},
             last,
         ],
         "drops": drops if breakdown_ok else None,

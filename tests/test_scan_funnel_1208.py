@@ -233,3 +233,20 @@ def test_preview_without_recorded_sent_is_not_confirmed():
     h = [{"run_id": "R1", "signals_found": 1, "signals_sent": None}]
     out = sf.build(a, h, False, _cnt({"preview_ok": 1}))
     assert not out["breakdown_ok"] and out["drops"] is None
+
+
+def test_round3_sent_conflict_shows_dash_final():
+    """同一批：signals_sent=0、明細卻記 sent=2 → 兩份紀錄矛盾，最終數顯示「—」（Codex 第 3 輪）。"""
+    h = [{"run_id": "R1", "signals_found": 2, "signals_sent": 0, "errors": 0}]
+    out = sf.build(A, h, False, _cnt({"sent": 2}))
+    assert not out["breakdown_ok"] and _st(out, "final")["n"] is None
+
+
+def test_round3_empty_card_only_states_confirmed_result():
+    import os
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard", "33-signals-holdings.js")
+    s = open(p, encoding="utf-8").read()
+    assert "_sn===0?['今日沒有新訊號','今日已定案，沒有發出新訊號" in s
+    assert "訊號清單暫時讀不到" in s and "今日訊號暫時無法確認" in s
+    assert "今日 08:20 已定案（" not in s            # 不再引用可能不同批的漏斗檔數
+    assert "if(!(cr&&o.run_id&&String(o.run_id)===String(cr))" in s
