@@ -163,7 +163,10 @@ _CSV_FIELDS = {
     "large": {"日期": "Date", "契約": "Contract", "商品名稱(契約名稱)": "ContractName",
               "到期月份(週別)": "SettlementMonth", "交易人類別": "TypeOfTraders",
               "前五大交易人買方": "Top5Buy", "前五大交易人賣方": "Top5Sell", "前十大交易人買方": "Top10Buy",
-              "前十大交易人賣方": "Top10Sell", "全市場未沖銷部位數": "OIOfMarket"},
+              "前十大交易人賣方": "Top10Sell", "全市場未沖銷部位數": "OIOfMarket",
+              # 2026-12-08 正式站日誌實測：期交所 CSV 標題改為帶「數量」字尾（舊名保留以相容）
+              "前五大交易人買方數量": "Top5Buy", "前五大交易人賣方數量": "Top5Sell",
+              "前十大交易人買方數量": "Top10Buy", "前十大交易人賣方數量": "Top10Sell"},
 }
 _CSV_NEED = {"options": ("Date", "ContractCode", "CallPut", "Item", "OpenInterest(Net)"),
              "pcr": ("Date", "PutCallOIRatio%"),

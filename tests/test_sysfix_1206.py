@@ -806,3 +806,12 @@ def test_freshness_compare_skips_error_snapshot():
 def test_holdings_pnl_needs_entry():
     src = _js("33-signals-holdings.js")
     assert "p.last==null?null:p.entry==null?null:" in src and "op.some(p=>p.entry==null)" in src
+
+
+# 2026-12-08 正式站日誌逐字複製的實際標題（帶「數量」字尾）：之前整批被判為無法辨識
+def test_csv_large_headers_with_quantity_suffix_1208():
+    text = ("日期,契約,商品名稱(契約名稱),到期月份(週別),交易人類別,前五大交易人買方數量,前五大交易人賣方數量,"
+            "前十大交易人買方數量,前十大交易人賣方數量,全市場未沖銷部位數\n"
+            "2026/12/05,TX,臺股期貨,999912,0,30000,25000,45000,40000,100000\n")
+    got = taifex.parse_large(taifex.csv_rows(text, "large"))
+    assert got == {"top5_net": 5000, "top10_net": 5000, "market_oi": 100000, "top10_net_pct": 5.0, "date": "2026-12-05"}
