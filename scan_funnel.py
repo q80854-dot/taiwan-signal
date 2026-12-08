@@ -5,7 +5,10 @@
   · 前三層：meta `last_scan_audit`（scanner 寫入）
   · 候選與最終：scan_history 中「同一個 run_id」的那一筆（找不到就是 None，前端顯示「—」，不拿別批湊）
   · 各關卡淘汰數：shadow_selection 依 run_id 統計（scanner `_sel_mark` 記錄每檔在哪一關被刷掉）
-明細與掃描紀錄對不上時不顯示明細（breakdown_ok=False 並附原因），不補數字。
+明細與掃描紀錄對不上時不顯示明細（breakdown_ok=False；原因只給站主），不補數字。
+已知限制（scanner 紀錄本身分不出來，凍結檔不改）：讀不到未平倉清單而 fail-closed 時 scanner 不寫明細、
+候選記為 0，漏斗會顯示候選 0；資金檢查或時段名額讀取失敗會落在「資金與風險檢查」「名額上限」，
+所以這兩關說明都寫成「超過上限或無法確認」。系統故障本身由站主告警與事件紀錄呈現。
 只回計數、不含個股；資料過期、掃描錯誤、抽驗不一致等系統狀態只放在 ops，且只有站主拿得到。
 本模組只讀資料、不影響任何掃描或訊號（凍結檔不動，config_hash 不變）。
 """
@@ -33,7 +36,7 @@ def cached_selection_counts(run_id: str) -> Optional[Dict[str, int]]:
 
 # (狀態, 白話名稱, 一句說明)；順序＝scanner 實際執行順序
 DROP_STAGES = [
-    ("risk_gate_skip", "風控暫停新訊號", "持倉數或虧損達上限，這次掃描不發新訊號"),
+    ("risk_gate_skip", "風控暫停新訊號", "持倉數、虧損達上限，或風控資料無法確認，這次掃描不發新訊號"),
     ("active_dup", "已在追蹤中", "同一檔前一筆訊號還沒結束，不重複發"),
     ("market_stop", "大盤停止做多", "大盤重挫，暫停新做多"),
     ("fund_block", "月營收明顯衰退", "基本面硬性排除，不看技術分數"),
@@ -48,8 +51,8 @@ DROP_STAGES = [
     ("cons_no_lcb", "穩健分數算不出來", "樣本不足，無法計算穩健分數"),
     ("cons_corr_high", "與已選標的走勢太像", "和已入選的標的報酬相關過高，分散風險"),
     ("cons_other", "綜合定案未入選", "08:20 綜合排序後沒有排進名單"),
-    ("cap_cut", "名額上限", "超過這次可用的訊號名額（單次、交易時段合計、剩餘持倉）"),
-    ("cash_risk", "資金與風險上限", "加入後會超過帳戶資金或整體風險上限"),
+    ("cap_cut", "名額上限", "超過這次可用的訊號名額（單次、交易時段合計、剩餘持倉），或名額無法確認"),
+    ("cash_risk", "資金與風險檢查", "加入後會超過帳戶資金或整體風險上限，或這道檢查無法完成，本次不發"),
     ("db_unsaved", "未入帳或未推", "寫入失敗、與已入帳訊號重複，或執行權交接時沒有發出"),
 ]
 _DROP_KEYS = {k for k, _, _ in DROP_STAGES}
@@ -96,9 +99,7 @@ def build(audit: Optional[Dict], history: Optional[List[Dict]], owner: bool,
             counts = counts_fn(rid)
         except Exception:
             counts = None
-    role = _role(a.get("slot"))
-    if role is None and counts:
-        role = "preview" if counts.get("preview_ok") else "final"
+    role = _role(a.get("slot"))      # 場次不明（舊紀錄沒有 slot）就是 None，不從明細推測（審查 12/08）
 
     breakdown_ok, note = False, None
     cand = found
@@ -122,12 +123,16 @@ def build(audit: Optional[Dict], history: Optional[List[Dict]], owner: bool,
             note = "各關卡明細與掃描紀錄的候選數對不上"
         if breakdown_ok:
             n_sent, n_prev = counts.get("sent", 0), counts.get("preview_ok", 0)
-            if role == "preview":
+            if role is None:
+                breakdown_ok, note = False, "場次不明（舊紀錄），明細不顯示"
+            elif role == "preview":
                 if n_sent or (sent or 0):
                     breakdown_ok, note = False, "觀察名單場次卻有正式訊號紀錄，明細不顯示"
                 else:
                     watch = n_prev
-            elif n_prev or n_sent != (sent or 0):
+            elif sent is None:
+                breakdown_ok, note = False, "最終訊號數沒有記錄，無法對帳"
+            elif n_prev or n_sent != sent:
                 breakdown_ok, note = False, "各關卡明細與最終訊號數對不上"
         if breakdown_ok:
             other = 0
@@ -140,17 +145,22 @@ def build(audit: Optional[Dict], history: Optional[List[Dict]], owner: bool,
                 if not n:
                     continue
                 if k == "cap_cut" and _ambig:
-                    label, desc = "名額已滿或定案未完成", "持倉名額已用完，或 08:20 綜合定案沒有完成；系統紀錄無法區分"
+                    # 會員只看中性說法；「定案沒完成」屬系統狀態，只給站主（審查 12/08）
+                    label, desc = (("名額已滿或定案未完成", "持倉或時段名額已用完、名額無法確認，或 08:20 綜合定案沒有完成；系統紀錄無法區分")
+                                   if owner else ("名額已滿或未入選", "名額已用完或沒有入選；紀錄無法區分是哪一種"))
                 if k in _OWNER_ONLY_DROPS and not owner:
                     other += n
                     continue
                 drops.append({"key": k, "label": label, "note": desc, "n": n})
             if other:
-                drops.append({"key": "other", "label": "其他", "note": "系統處理未完成", "n": other})
+                drops.append({"key": "other", "label": "其他", "note": "本次未發出", "n": other})
 
     if role == "preview":
-        last = {"key": "watch", "label": "觀察名單", "note": "通過全部關卡，08:20 綜合定案後才發正式訊號",
+        # preview_ok 在名額、資金檢查之前寫入，只代表通過技術、基本面與籌碼關卡（審查 12/08）
+        last = {"key": "watch", "label": "觀察名單候選", "note": "通過技術、基本面與籌碼關卡；08:20 綜合定案時才決定是否發出",
                 "n": watch}
+    elif role is None:
+        last = {"key": "final", "label": "最終訊號", "note": "場次不明，無法確認", "n": None}
     else:
         last = {"key": "final", "label": "最終訊號", "note": "通過全部關卡與名額、資金上限", "n": sent}
     out = {
@@ -160,12 +170,13 @@ def build(audit: Optional[Dict], history: Optional[List[Dict]], owner: bool,
             {"key": "universe", "label": "全市場", "note": "上市櫃股票清單", "n": universe},
             {"key": "examined", "label": "取得最新日線", "note": "日 K 是應有的最新交易日，可以計算", "n": examined},
             {"key": "passed", "label": "日線初判通過", "note": "只看日線：方向成立、分數接近門檻", "n": passed},
-            {"key": "candidates", "label": "候選訊號", "note": "日、週、小時線完整評分達門檻，並通過技術關卡", "n": cand},
+            {"key": "candidates", "label": "候選訊號", "note": "日、週、小時線完整評分達門檻並通過技術關卡（持倉已滿時只計可例外發出的高信心標的）", "n": cand},
             last,
         ],
         "drops": drops if breakdown_ok else None,
         "breakdown_ok": breakdown_ok,
-        "breakdown_note": note,
+        # 對不上的原因（讀取失敗、狀態無法辨識等）屬系統狀態，只給站主；會員只看到「—」（審查 12/08）
+        "breakdown_note": note if owner else None,
     }
     if owner:
         out["ops"] = {

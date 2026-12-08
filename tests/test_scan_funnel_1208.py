@@ -25,8 +25,11 @@ def test_final_breakdown_matches():
 
 def test_count_mismatch_hides_breakdown():
     out = sf.build(A, H, False, _cnt({"chip_below": 3, "sent": 2}))
-    assert not out["breakdown_ok"] and out["drops"] is None and out["breakdown_note"]
+    assert not out["breakdown_ok"] and out["drops"] is None
+    assert out["breakdown_note"] is None            # 對不上的原因屬系統狀態，會員看不到（審查 12/08）
     assert _st(out, "candidates")["n"] == 10
+    own = sf.build(A, H, True, _cnt({"chip_below": 3, "sent": 2}))
+    assert own["breakdown_note"] == "各關卡明細與掃描紀錄的候選數對不上"
 
 
 def test_sent_mismatch_hides_breakdown():
@@ -71,7 +74,7 @@ def test_owner_ops_and_member_hides_system_drop():
     c = {"chip_below": 7, "db_unsaved": 1, "sent": 2}
     m = sf.build(A, H, False, _cnt(c))
     assert m["breakdown_ok"] and "db_unsaved" not in [d["key"] for d in m["drops"]]
-    assert m["drops"][-1] == {"key": "other", "label": "其他", "note": "系統處理未完成", "n": 1}
+    assert m["drops"][-1] == {"key": "other", "label": "其他", "note": "本次未發出", "n": 1}
     o = sf.build(A, H, True, _cnt(c))
     assert "db_unsaved" in [d["key"] for d in o["drops"]]
     assert o["ops"]["stale_skipped"] == 40 and o["ops"]["scan_failed"] == 3 and o["ops"]["not_examined"] == 100
@@ -111,7 +114,9 @@ def test_final_all_capcut_zero_sent_is_ambiguous_label():
     h = [{"run_id": "R1", "signals_found": 6, "signals_sent": 0}]
     out = sf.build(A, h, False, _cnt({"chip_below": 2, "cap_cut": 4}))
     d = next(d for d in out["drops"] if d["key"] == "cap_cut")
-    assert d["label"] == "名額已滿或定案未完成"
+    assert d["label"] == "名額已滿或未入選" and "定案" not in d["note"]     # 會員看中性說法
+    own = sf.build(A, h, True, _cnt({"chip_below": 2, "cap_cut": 4}))
+    assert next(d for d in own["drops"] if d["key"] == "cap_cut")["label"] == "名額已滿或定案未完成"
 
 
 def test_all_drop_keys_known_to_scanner_statuses():
@@ -131,6 +136,7 @@ def test_owner_endpoint_and_member_denied(monkeypatch):
     members._ready["ok"] = False
     appmod.app.config["TESTING"] = True
     appmod._RATE.clear()
+    _old = store.get_meta("last_scan_audit")
     store.set_meta("last_scan_audit", dict(A, run_id="T-FUN-EP"))
     store.save_scan_history({"scanned": 1, "errors": 0, "signals_found": 0, "signals_sent": 0, "duration_min": 1,
                              "run_id": "T-FUN-EP"})
@@ -141,14 +147,81 @@ def test_owner_endpoint_and_member_denied(monkeypatch):
             sub = "p-" + uuid.uuid4().hex[:8]
             members.upsert_member(sub, email, "測試者")
             cl.set_cookie(members.COOKIE, members.sign({"sub": sub, "exp": int(time.time()) + 3600}))
+        # 站主先讀 /api/state（填進 5 秒共用快取），會員再讀：會員拿到的漏斗也不能有站主欄位
+        _as("boss@example.com")
+        st0 = cl.get("/api/state").get_json()
+        assert "ops" not in (st0.get("scan_funnel") or {})
         _as("m-fun@example.com")
         assert cl.get("/api/admin/scan_funnel").status_code == 403
         st = cl.get("/api/state").get_json()
-        assert "ops" not in (st.get("scan_funnel") or {}) and "T-FUN-EP" not in str(st.get("scan_funnel"))
+        assert isinstance(st.get("scan_funnel"), dict) and st["scan_funnel"]["breakdown_ok"]
+        assert "ops" not in st["scan_funnel"] and "T-FUN-EP" not in str(st["scan_funnel"])
         _as("boss@example.com")
         r = cl.get("/api/admin/scan_funnel")
         assert r.status_code == 200
         f = r.get_json()["funnel"]
         assert f["ops"]["run_id"] == "T-FUN-EP" and f["ops"]["stale_skipped"] == 40
     finally:
-        store.set_meta("last_scan_audit", None)
+        store.set_meta("last_scan_audit", _old)
+
+
+def test_final_without_recorded_sent_is_not_confirmed():
+    h = [{"run_id": "R1", "signals_found": 4, "signals_sent": None}]
+    out = sf.build(A, h, False, _cnt({"chip_below": 4}))
+    assert not out["breakdown_ok"] and out["drops"] is None and _st(out, "final")["n"] is None
+
+
+def test_missing_slot_is_not_guessed():
+    out = sf.build(dict(A, slot=None), H, True, _cnt({"chip_below": 8, "sent": 2}))
+    assert out["role"] is None and not out["breakdown_ok"] and out["stages"][4]["n"] is None
+
+
+def test_preview_with_sent_rows_hides_breakdown():
+    a = dict(A, slot="1630")
+    h = [{"run_id": "R1", "signals_found": 5, "signals_sent": 0}]
+    out = sf.build(a, h, False, _cnt({"chip_below": 2, "preview_ok": 2, "sent": 1}))
+    assert not out["breakdown_ok"] and out["drops"] is None
+    ok = sf.build(a, h, False, _cnt({"chip_below": 3, "preview_ok": 2}))
+    assert ok["breakdown_ok"] and ok["stages"][4]["label"] == "觀察名單候選" and ok["stages"][4]["n"] == 2
+
+
+def test_null_status_is_unknown():
+    h = [{"run_id": "R1", "signals_found": 3, "signals_sent": 0}]
+    out = sf.build(A, h, True, _cnt({"_null": 3}))
+    assert not out["breakdown_ok"] and out["breakdown_note"] == "明細含無法辨識的狀態"
+
+
+def test_member_other_bucket_is_neutral():
+    h = [{"run_id": "R1", "signals_found": 3, "signals_sent": 1}]
+    out = sf.build(A, h, False, _cnt({"db_unsaved": 2, "sent": 1}))
+    d = out["drops"][0]
+    assert d["key"] == "other" and "系統" not in d["note"]
+
+
+def test_cached_selection_counts_rules(monkeypatch):
+    import shadow
+    calls = []
+    res = {"A": None, "B": {}}
+    monkeypatch.setattr(shadow, "selection_status_counts", lambda rid: calls.append(rid) or res.get(rid, {"sent": 1}))
+    sf._cache.clear()
+    assert sf.cached_selection_counts("A") is None and sf.cached_selection_counts("A") is None
+    assert calls.count("A") == 2                       # 讀取失敗不快取
+    assert sf.cached_selection_counts("B") == {} and sf.cached_selection_counts("B") == {}
+    assert calls.count("B") == 1                       # 空結果（確認沒有明細）要快取
+    for i in range(10):
+        sf.cached_selection_counts(f"R{i}")
+    assert len(sf._cache) <= 8
+    sf._cache.clear()
+
+
+def test_every_scanner_status_is_known():
+    import shadow
+    for k in shadow.SELECTION_STATUSES:
+        assert k in sf._DROP_KEYS or k in sf._PASS_KEYS, k
+    import consensus, inspect
+    src = inspect.getsource(consensus)
+    import re
+    reasons = set(re.findall(r'reason"?\]?\s*=\s*"([a-z_]+)"', src))
+    assert {"final_not_qualified", "too_few_scans", "no_lcb", "corr_high"} <= reasons
+    for r in reasons:
+        assert ("cons_" + r) in sf._DROP_KEYS, r
