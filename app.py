@@ -305,6 +305,9 @@ def setup_scheduler():
     scheduler.add_job(job_finmind_warm, CronTrigger(hour="8,14,15,16,17,18,20,22", minute=50, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="finmind_warm", replace_existing=True, max_instances=1, coalesce=True)
     # 2026-11-13：研究用官方資料每日快照（盤後 18:40，避開 16:10～17:30 掃描時段）
     scheduler.add_job(job_research_snapshot, CronTrigger(hour=18, minute=40, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="research_snapshot", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3 * 3600)
+    # 2026-12-08 站主核准 PR #233 的上線前置：開機 150 秒後跑一次股數契約唯讀對帳，結果寫進日誌（只 SELECT）
+    import qty_audit
+    scheduler.add_job(qty_audit.run_boot_audit, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=150), id="qty_audit_boot", replace_existing=True)
     scheduler.add_job(job_research_snapshot_boot, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=300), id="research_snapshot_boot", replace_existing=True)
     scheduler.add_job(job_finmind_warm, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=90), id="finmind_warm_boot", replace_existing=True)
     scheduler.add_job(job_market_extras, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=45), id="market_extras_boot", replace_existing=True)
