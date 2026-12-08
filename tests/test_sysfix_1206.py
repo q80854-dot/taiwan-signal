@@ -1246,3 +1246,20 @@ def test_frontend_taifex_round13_1208():
     js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
     assert "_ok=x=>x&&x<=_td?x:''" in js                                    # 未來日期的項目不採用
     assert "{p:d.pcr,c:d.pcr_chg_5d}" in js                                 # P/C 比與 5 日變化一起沿用
+
+
+def test_taifex_round14_1208(monkeypatch):
+    """Codex 12/08 第 14 輪：P/C 同日重複列去重、summary 各項各自採用資料庫較新值、未來歷史先清再套上限、FinMind 時間驗證。"""
+    import taifex, finmind_data
+    from datetime import datetime
+    p = taifex.parse_pcr([{"Date": f"2026120{d}", "PutCallOIRatio%": str(100 + d)} for d in (1, 2, 3, 4, 5, 6, 6)])
+    assert [x["date"] for x in p] == [f"2026-12-0{d}" for d in range(1, 7)]
+    monkeypatch.setattr(taifex, "_tpe_now", lambda: datetime(2026, 12, 8, 16, 0))
+    f = {"date": "2026-12-07", "items": {"外資及陸資": {"equiv_net_oi": 1}}}
+    monkeypatch.setattr(taifex, "get_taifex", lambda force=False: {"futures": f, "large": {"date": "2026-12-07"}})
+
+    class S:
+        def get_meta(self, k):
+            return {"futures": dict(f, date="2026-12-09"), "large": {"date": "2026-12-08", "top10_net": 1}} if k == "taifex_last" else None
+    assert taifex.summary(S())["large"]["date"] == "2026-12-08"
+    assert not finmind_data._fm_day_ok("2026-12-08T99:99:99") and finmind_data._fm_day_ok("2026-12-08 13:45")

@@ -163,7 +163,8 @@ def parse_pcr(rows: List[Dict]) -> List[Dict]:
         d, oi, vol = _iso(r.get("Date")), _num(r.get("PutCallOIRatio%")), _num(r.get("PutCallVolumeRatio%"))
         if d and oi is not None:
             out.append({"date": d, "oi_ratio": oi, "vol_ratio": vol})
-    return sorted(out, key=lambda x: x["date"])
+    # 同一交易日重複出列只留一筆（後出現的為準），5 日變化才不會把重複列算成一個交易日（Codex 12/08 第 14 輪）
+    return sorted({x["date"]: x for x in out}.values(), key=lambda x: x["date"])
 
 
 def parse_large(rows: List[Dict]) -> Optional[Dict]:
@@ -626,8 +627,10 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
         # 同一天這次少了某個法人：整份保留既有的完整版本，不混用兩個版本（與 taifex_last 一致；Codex 12/08 第 9、10 輪）
         _eq = _oe if set(_ne) < set(_oe) else _ne
         hist[d] = {"equiv": _eq, "pcr_oi": _src_pcr["oi_ratio"] if _src_pcr else _old.get("pcr_oi"), "fetched_at": _src_fa}
-        for k in [k for k in hist if k > _today] + sorted(hist)[:-40]:
-            hist.pop(k, None)                  # 未來日期的歷史（舊版留下的）一併清掉
+        for k in [k for k in hist if k > _today]:
+            hist.pop(k, None)                  # 先清掉未來日期的歷史（舊版留下的），再套 40 日上限
+        for k in sorted(hist)[:-40]:
+            hist.pop(k, None)
         if store.set_meta("taifex_hist", hist) is False:
             logger.warning("taifex update_hist：寫入 taifex_hist 失敗")
             return None
@@ -659,11 +662,12 @@ def summary(store=None) -> Dict:
         try:
             last = _drop_future(store.get_meta("taifex_last") or {}, _tpe_now().strftime("%Y-%m-%d"))   # 未來日期各項不採用
             _lf, _cf = last.get("futures") or {}, data.get("futures") or {}
-            _newer = _lf.get("items") and (
+            # 各項各自判斷：資料庫期貨不可用（例如未來日期被剔除）時，其餘較新的項目仍照常採用（Codex 12/08 第 14 輪）
+            _newer = (_lf.get("items") and (
                 not _cf.get("items")
                 or (_lf.get("date") or "") > (_cf.get("date") or "")
-                or (_lf.get("date") == _cf.get("date") and set(_lf["items"]) > set(_cf.get("items") or {}))
-                or (last.get("options") and (last.get("options_date") or "") > (data.get("options_date") or ""))
+                or (_lf.get("date") == _cf.get("date") and set(_lf["items"]) > set(_cf.get("items") or {})))) or (
+                (last.get("options") and (last.get("options_date") or "") > (data.get("options_date") or ""))
                 or (last.get("pcr") and _pcr_date(last.get("pcr")) > _pcr_date(data.get("pcr")))
                 or ((last.get("large") or {}).get("date") or "") > ((data.get("large") or {}).get("date") or ""))
             if _newer:
