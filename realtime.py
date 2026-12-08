@@ -588,6 +588,7 @@ def get_quote(code: str, market: Optional[str] = None) -> Optional[Dict]:
         if fq and fq.get("date") == _td:
             _off = _off_cache.get("map") if _off_cache.get("day") == _td else {}
             if not (not _demoted("fugle") and _row_ok(fq, _td, _now.hour * 60 + _now.minute, close_rule=False)
+                    and _row_fresh(fq, _now)          # 活躍股停在舊成交時間的不收（與盤中快照同一規則；Codex 12/08 第 11 輪）
                     and _fugle_mk_ok(fq, market) and _prev_ok(code, fq, _off or {}, {"checked": 0, "bad": 0})):
                 fq = None
         elif fq and (not _fugle_mk_ok(fq, market) or (fq.get("date") or "") > _td):
@@ -644,9 +645,16 @@ _IX_SRC = {"fugle": "富果", "twse_official": "證交所日線", "twse_fmnav": 
            "yfinance": "Yahoo 日線", "yahoo": "Yahoo 日線"}
 
 
+def index_final_official(x: Dict) -> bool:
+    """官方（MIS）收盤定案值：不是備援來源、成交時間 13:30:00 以後。"""
+    return bool(x) and not x.get("source") and not x.get("stale") and str(x.get("time") or "")[:8] >= "13:30:00"
+
+
 def index_rank(x: Dict):
-    """指數值的新舊順序：（資料日期、是否即時、成交時間）。今天勝過昨天、即時勝過日線備援、同日較晚的勝過較早的。"""
-    return (x.get("date") or x.get("data_date") or "", 0 if x.get("stale") else 1, str(x.get("time") or ""))
+    """指數值的新舊順序：（資料日期、是否即時、是否官方收盤定案值、成交時間）。今天勝過昨天、即時勝過日線備援、
+    同日官方收盤定案值勝過任何備援值（備援收盤後的更新時間可能晚於 13:30；Codex 12/08 第 11 輪）、同日較晚的勝過較早的。"""
+    return (x.get("date") or x.get("data_date") or "", 0 if x.get("stale") else 1,
+            1 if index_final_official(x) else 0, str(x.get("time") or ""))
 
 
 def _ix_src(src, default: str) -> str:
@@ -789,7 +797,7 @@ def _stale_batch(rows: Dict[str, Dict], start: datetime, today: str) -> Optional
     同時間比對也配不到（時間對不上算不可比）。09:05～13:24 之間，活躍股的成交時間中位數若落後抓取開始超過 5 分鐘，
     判定整批停滯、這一輪不採用；回傳原因（不停滯回 None）。"""
     sec = start.hour * 3600 + start.minute * 60 + start.second
-    if not (9 * 3600 + 5 * 60 <= sec <= 13 * 3600 + 24 * 60):
+    if not (9 * 3600 + 5 * 60 <= sec <= 13 * 3600 + 24 * 60 + 30):   # 接到收盤集合競價關卡（13:24:30），中間不留空檔（Codex 12/08 第 11 輪）
         return None
     ts = []
     for q in (rows or {}).values():
@@ -820,14 +828,52 @@ def _row_fresh(q: Dict, start: Optional[datetime]) -> bool:
     if not q or start is None:
         return True
     sec = start.hour * 3600 + start.minute * 60 + start.second
-    if not (9 * 3600 + 5 * 60 <= sec <= 13 * 3600 + 24 * 60) or (q.get("volume_lots") or 0) < _STALE_MIN_LOTS:
+    if not (9 * 3600 + 5 * 60 <= sec <= 13 * 3600 + 24 * 60 + 30) or (q.get("volume_lots") or 0) < _STALE_MIN_LOTS:
         return True
-    t = str(q.get("time") or "")
-    try:
-        ts = int(t[0:2]) * 3600 + int(t[3:5]) * 60 + int(t[6:8])
-    except ValueError:
+    ts = hms_sec(q.get("time"))
+    if ts is None:
         return False
     return sec - ts <= _ROW_LAG_SEC
+
+
+def hms_sec(t) -> Optional[int]:
+    """嚴格解析成交時間 HH:MM:SS（時 0～23、分秒 0～59）成秒數；格式或數值不對回 None（Codex 12/08 第 11 輪）。"""
+    t = str(t or "")[:8]
+    if len(t) != 8 or t[2] != ":" or t[5] != ":" or not (t[:2] + t[3:5] + t[6:]).isdigit():
+        return None
+    h, m, x = int(t[:2]), int(t[3:5]), int(t[6:])
+    if h > 23 or m > 59 or x > 59:
+        return None
+    return h * 3600 + m * 60 + x
+
+
+_CLOSE_SEC = 13 * 3600 + 30 * 60
+
+
+def final_bar_time_ok(q_time, settled: bool, vol, price=None, limit_up=None, limit_down=None,
+                      now: Optional[datetime] = None) -> bool:
+    """定案日 K 一筆的成交時間是否可收（Codex 12/08 第 11 輪）：
+    - 要是有效的 HH:MM:SS，落在 09:00:00～13:35:00，且不晚於現在；
+    - 13:30:00 以後：MIS 已處理這檔的收盤撮合，照收；
+    - 早於 13:30：只有 13:40 以後（settled）而且是冷門股（今日不到 500 張，收盤可能沒有成交）、
+      或鎖漲跌停（收盤可能沒有撮合）才收；活躍股早於 13:30 表示 MIS 回的是收盤前的快取，不收（寧缺勿錯）。"""
+    ts = hms_sec(q_time)
+    if ts is None or not (9 * 3600 <= ts <= _CLOSE_SEC + 5 * 60):
+        return False
+    n = now or now_tpe()
+    if ts > n.hour * 3600 + n.minute * 60 + n.second:
+        return False
+    if ts >= _CLOSE_SEC:
+        return True
+    if not settled:
+        return False
+    if (vol or 0) < _STALE_MIN_LOTS:
+        return True
+    try:
+        p = float(price)
+        return bool((limit_up and p >= float(limit_up)) or (limit_down and p <= float(limit_down)))
+    except (TypeError, ValueError):
+        return False
 
 
 def bar_ok(o, h, l, c, v) -> bool:
@@ -1334,7 +1380,8 @@ def mis_close_done(rows, today: str, min_n: int = 10) -> bool:
         if d != today or not p:
             continue
         n += 1
-        if str(t or "")[:8] >= "13:30:00":
+        _ts = hms_sec(t)
+        if _ts is not None and _CLOSE_SEC <= _ts <= _CLOSE_SEC + 5 * 60:   # 時間格式不對的不算已定案（Codex 12/08 第 11 輪）
             late += 1
     return n >= min_n and late * 2 >= n
 
@@ -1431,6 +1478,7 @@ def fresh_prices(pairs: Iterable[tuple]) -> Dict:
             _off = _off_cache.get("map") if _off_cache.get("day") == today else {}
             _n2 = now_tpe()                  # 問完富果再取時間：MIS 排隊期間的新成交不被當成未來時間（Claude 審查第 10 輪）
             if (fq and not _demoted("fugle") and _row_ok(fq, today, _n2.hour * 60 + _n2.minute, close_rule=False)
+                    and _row_fresh(fq, _n2)          # 活躍股停在舊成交時間的不收（Codex 12/08 第 11 輪）
                     and _fugle_mk_ok(fq, mk) and _prev_ok(code, fq, _off or {}, {"checked": 0, "bad": 0})):
                 q = fq
         if not q:

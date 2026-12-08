@@ -1297,3 +1297,86 @@ def test_index_last_mis_final_beats_backup(monkeypatch):
     assert st.meta["index_last"]["TAIEX"]["price"] == 23000.0                  # 官方收盤取代備援
     series = st.meta["index_intraday"]["series"]["TAIEX"]
     assert series[-1] == ["13:30", 23000.0]
+
+
+# ── Codex 12/08 第 11 輪 ──────────────────────────────────────────
+def test_round11_hms_and_final_bar_time():
+    import realtime
+    from datetime import datetime
+    assert realtime.hms_sec("13:30:00") == 48600 and realtime.hms_sec("13:3a:00") is None
+    assert realtime.hms_sec("25:00:00") is None and realtime.hms_sec("13:60:00") is None and realtime.hms_sec("") is None
+    now = datetime(2026, 12, 8, 13, 45)
+    ok = realtime.final_bar_time_ok
+    assert ok("13:30:00", False, 9000, now=now)                       # 13:30 以後照收
+    assert not ok("13:20:00", False, 10, now=now)                     # 13:40 前，早於 13:30 不收
+    assert ok("13:20:00", True, 10, now=now)                          # 13:40 後冷門股照收
+    assert not ok("13:20:00", True, 9000, 100, 110, 90, now=now)      # 13:40 後活躍股早於 13:30 不收（收盤前快取）
+    assert ok("13:20:00", True, 9000, 110, 110, 90, now=now)          # 鎖漲停：收盤可能沒有撮合，照收
+    assert not ok("13:50:00", True, 10, now=now)                      # 晚於現在
+    assert not ok("08:59:00", True, 10, now=now) and not ok("1330", True, 10, now=now)
+
+
+def test_round11_mis_close_done_rejects_bad_time():
+    import realtime
+    rows = {str(i): {"price": 10, "time": "zz:zz:zz", "date": "2026-12-08"} for i in range(10)}
+    assert not realtime.mis_close_done(rows, "2026-12-08")
+    rows = {str(i): {"price": 10, "time": "13:30:00", "date": "2026-12-08"} for i in range(10)}
+    assert realtime.mis_close_done(rows, "2026-12-08")
+
+
+def test_round11_backfill_active_precl_cache_skipped(monkeypatch):
+    """活躍股不足 5 檔時，13:40 後回收盤前快取（13:20）的活躍股不可寫進定案日 K。"""
+    import scheduled_jobs, realtime, time as _t
+    from datetime import datetime
+    import state_store, stock_universe
+    today = "2026-12-08"
+
+    class St:
+        def __init__(self):
+            self.d = {"day_bars_mis": {"date": today, "bars": {"9999": [1, 1, 1, 1, 1]}, "n_req": 3},
+                      "intraday_snapshot": {"at": 0}}
+        def get_meta(self, k, default=None): return self.d.get(k, default)
+        def set_meta(self, k, v): self.d[k] = v
+    st = St()
+    from datetime import timezone, timedelta
+    st.d["intraday_snapshot"]["at"] = datetime(2026, 12, 8, 13, 36, tzinfo=timezone(timedelta(hours=8))).timestamp()
+    monkeypatch.setattr(state_store, "store", st)
+    monkeypatch.setattr(realtime, "snap_quality", lambda *a, **k: 1.0)
+    monkeypatch.setattr(stock_universe, "build_full_universe", lambda: [{"code": "9999"}, {"code": "2330"}, {"code": "1101"}])
+    monkeypatch.setattr(realtime, "now_tpe", lambda: datetime(2026, 12, 8, 13, 45))
+    q = lambda t, v, p=100: {"date": today, "price": p, "open": 99, "high": 101, "low": 98, "volume_lots": v, "time": t,
+                             "limit_up": 110, "limit_down": 90}
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, deadline=None: {"2330": q("13:20:00", 30000), "1101": q("13:10:00", 50)})
+    assert scheduled_jobs._backfill_final_bars(today) is True
+    bars = st.d["day_bars_mis"]["bars"]
+    assert "2330" not in bars and "1101" in bars
+
+
+def test_round11_index_rank_prefers_official_final():
+    import realtime
+    off = {"date": "2026-12-08", "price": 23000, "time": "13:30:00"}
+    cn = {"date": "2026-12-08", "price": 23010, "time": "13:33:10", "source": "cnyes"}
+    assert realtime.index_rank(off) > realtime.index_rank(cn)
+    assert realtime.index_rank({"date": "2026-12-09", "price": 1, "time": "09:01:00", "source": "cnyes"}) > realtime.index_rank(off)
+
+
+def test_round11_series_official_final_not_overridden(monkeypatch):
+    import scheduled_jobs, realtime
+    from datetime import datetime
+    monkeypatch.setattr(realtime, "now_tpe", lambda: datetime(2026, 12, 8, 13, 45))
+
+    class St:
+        def __init__(self): self.d = {}
+        def get_meta(self, k, default=None): return self.d.get(k, default)
+        def set_meta(self, k, v): self.d[k] = v
+    st = St()
+    scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": {"date": "2026-12-08", "price": 23000, "time": "13:30:00"}}})
+    scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": {"date": "2026-12-08", "price": 23010, "time": "13:35:00", "source": "cnyes"}}})
+    assert st.d["index_intraday"]["series"]["TAIEX"][-1] == ["13:30", 23000]
+
+
+def test_round11_fresh_windows_cover_1324():
+    import realtime
+    from datetime import datetime
+    q = {"volume_lots": 9000, "time": "13:05:00", "date": "2026-12-08"}
+    assert not realtime._row_fresh(q, datetime(2026, 12, 8, 13, 24, 20))   # 13:24:00～13:24:30 不再有空檔

@@ -1484,6 +1484,8 @@ def _append_index_series(store, snap):
             _lt[k] = ""
         if len(_tf) == 8 and _lt.get(k) and _tf < _lt[k]:
             continue
+        if v.get("source") and _ls.get(k) == "" and (_lt.get(k) or "") >= "13:30:00":
+            continue                      # 已記官方收盤定案值：之後幾輪的備援值（更新時間較晚）不蓋掉（Codex 12/08 第 11 輪）
         _ls[k] = v.get("source") or ""
         if len(_tf) == 8:
             _lt[k] = _tf
@@ -1589,9 +1591,10 @@ def _take_snapshot(save_live=True, save_bars=False):
         _settled = _st.strftime("%Y-%m-%d") == today and _st.hour * 60 + _st.minute >= 13 * 60 + 40
         bars = {c: [q[7], q[8], q[9], q[0], q[2]] for c, q in snap["quotes"].items()
                 if len(q) > 9 and q[4] == today and q[0] and q[7] and q[8] and q[9] and q[2] is not None
-                and q[3]                                   # 成交時間不明的不存（Codex 12/08 第 10 輪）
                 and realtime.bar_ok(q[7], q[8], q[9], q[0], q[2])   # 開高低收自相矛盾的不存（Codex 12/08 第 10 輪）
-                and (_settled or str(q[3] or "")[:8] >= "13:30:00")
+                # 成交時間要有效且不晚於現在；早於 13:30 的只在 13:40 後收冷門股或鎖漲跌停（Codex 12/08 第 10、11 輪）
+                and realtime.final_bar_time_ok(q[3], _settled, q[2], q[0], q[5] if len(q) > 5 else None,
+                                               q[6] if len(q) > 6 else None, now=_nn)
                 and not (len(q) > 10 and q[10] == "yahoo")}       # 防線：舊格式第 11 欄標 yahoo 的列一律不收
         # 定案日 K 只收 MIS：snap["quotes"] 只有 MIS，Yahoo 補的另放 quotes_yahoo（只給盤中畫面，2026-12-08）
         _n_src = snap.get("n_mis", snap["n_ok"])      # 分母只算 MIS 回的檔數（Yahoo 補的不進日 K，2026-12-08）
@@ -1723,9 +1726,11 @@ def _backfill_final_bars(today: str) -> bool:
            for c, q in quotes.items()
            if c not in have and q.get("date") == today and q.get("price") and q.get("open") and q.get("high")
            and q.get("low") and q.get("volume_lots") is not None
-           and q.get("time")                         # 成交時間不明的不補（Codex 12/08 第 10 輪）
            and realtime.bar_ok(q.get("open"), q.get("high"), q.get("low"), q.get("price"), q.get("volume_lots"))
-           and (_settled or str(q.get("time") or "")[:8] >= "13:30:00")}
+           # 成交時間要有效；活躍股（500 張以上）即使 13:40 後也要 13:30 以後（鎖漲跌停除外）：活躍股少於 5 檔時
+           # 整批判斷無從啟動，個別一檔回收盤前快取仍會被擋（Codex 12/08 第 11 輪 HIGH）
+           and realtime.final_bar_time_ok(q.get("time"), _settled, q.get("volume_lots"), q.get("price"),
+                                          q.get("limit_up"), q.get("limit_down"))}
     if add:
         bars = {**have, **add}
         store.set_meta("day_bars_mis", {"date": today, "at": _t.time(), "n": len(bars), "n_req": old["n_req"], "bars": bars})
