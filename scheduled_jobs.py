@@ -1521,7 +1521,7 @@ def _take_snapshot(save_live=True, save_bars=False):
     if snap.get("n_yahoo"):
         logger.warning(f"盤中快照：MIS 只取得今日 {snap.get('n_mis_today')} 檔，改用 Yahoo 股市補 {snap['n_yahoo']} 檔（只供盤中顯示）")
     if snap.get("n_mis", snap["n_ok"]) == 0:
-        logger.warning(f"盤中快照：證交所 MIS 全部抓不到（{'這一輪 MIS 暫停中，未送出請求' if snap.get('mis_skipped') else realtime.status().get('last_error')}）")
+        logger.warning(f"盤中快照：證交所 MIS 全部抓不到（{'這一輪開始時 MIS 在暫停中' if snap.get('mis_skipped') else realtime.status().get('last_error')}）")
     _nn = realtime.now_tpe()
     try:
         _mis_low_check(snap, _nn)
@@ -1568,12 +1568,12 @@ def _mis_low_check(snap, now):
     _MIS_LOW["streak"] = _MIS_LOW["streak"] + 1 if (low or mis_low) else 0
     if _MIS_LOW["streak"] >= 2:
         _ny = snap.get("n_yahoo") or 0
-        _skip = "（這一輪 MIS 在暫停中、沒有送出請求）" if snap.get("mis_skipped") else ""
+        _skip = "（這一輪開始時 MIS 在暫停中）" if snap.get("mis_skipped") else ""
         _alert_once("mis_snapshot_low",
                     f"盤中即時報價連續 {_MIS_LOW['streak']} 輪 MIS 不足{_skip}（MIS 今日 {snap.get('n_mis_today', snap.get('n_ok', 0))}/{_nr} 檔"
                     + (f"，Yahoo 股市備援補 {_ny} 檔" if _ny else "，Yahoo 備援沒有補到") +
                     f"，股票今日涵蓋率 {cv if cv is not None else '—'}）。\n"
-                    + ("影響：盤中報價暫由 Yahoo 股市備援顯示（只供畫面，不寫入收盤日 K）。\n" if not low else
+                    + ("影響：盤中報價暫由 Yahoo 股市備援顯示（只供畫面，不寫入收盤日 K）。\n" if (_ny and not low) else
                        "影響：會員看到的盤中報價標示為「部分資料」，盤中檢查與到價提醒可能延遲。\n") +
                     "系統處置：每 5 分鐘自動重抓，MIS 斷路器會自動降速重試。\n"
                     "建議：看 Render log「盤中快照」字樣與證交所 MIS 是否限流。",

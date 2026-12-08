@@ -104,6 +104,7 @@ def _snap_env(monkeypatch, hm, mis, yahoo):
     called = {}
 
     def _fm(want, today, **k):
+        called["deadline"] = k.get("deadline")
         called["want"] = sorted(want)
         return dict(yahoo)
     monkeypatch.setattr(yq, "fetch_market", _fm)
@@ -177,9 +178,50 @@ def test_low_alert_still_fires_when_yahoo_fills(monkeypatch):
     now = TZ.localize(datetime(2026, 12, 8, 11, 0))
     scheduled_jobs._mis_low_check(snap, now)
     scheduled_jobs._mis_low_check(snap, now)
-    assert sent and "Yahoo 股市備援補 2300 檔" in sent[0] and "沒有送出請求" in sent[0] and "暫由 Yahoo" in sent[0]
+    assert sent and "Yahoo 股市備援補 2300 檔" in sent[0] and "開始時 MIS 在暫停中" in sent[0] and "暫由 Yahoo" in sent[0]
 
 
-def test_non_json_error_records_body_head():
-    src = open(realtime.__file__, encoding="utf-8").read()
-    assert "開頭：{_head!r}" in src and "_MIS_COOLDOWN_MAX_SESSION = 270" in src
+def test_non_json_error_records_type_and_title_only(monkeypatch):
+    class R:
+        status_code = 200
+        headers = {"Content-Type": "text/html; charset=utf-8"}
+        text = "<html><head><title>Request Rejected</title></head><body>support id 12345 token=abc</body></html>"
+
+        def json(self):
+            raise ValueError("x")
+    monkeypatch.setattr(realtime, "_get_session", lambda: type("S", (), {"get": lambda self, *a, **k: R()})())
+    monkeypatch.setattr(realtime, "_mis_throttle", lambda: None)
+    monkeypatch.setattr(realtime.time, "sleep", lambda s: None)
+    monkeypatch.setitem(realtime._stats, "mis_breaker_until", None)
+    monkeypatch.setitem(realtime._stats, "mis_consec_fail", 0)
+    realtime._fetch_batch(["tse_2330.tw"])
+    err = realtime._stats["last_error"]
+    assert "Request Rejected" in err and "text/html" in err and "token=abc" not in err and "12345" not in err
+    monkeypatch.setitem(realtime._stats, "mis_breaker_until", None)
+    assert realtime._MIS_COOLDOWN_MAX_SESSION == 300          # 盤中冷卻不動（與風控取價共用斷路器，Codex 12/08）
+
+
+def test_fetch_market_only_today_trades_and_no_overwrite(monkeypatch):
+    _fresh(monkeypatch)
+    pages = {"exchange=TAI;offset=0;sectorId=1": {"list": [_row("1101.TW", t="2026-12-05T05:30:00Z"),
+                                                           _row("1102.TW", price="-")],
+                                                  "pagination": {"nextOffset": None}},
+             "exchange=TAI;offset=0;sectorId=24": {"list": [_row("1101.TW", price="25"), _row("2330.TW")],
+                                                   "pagination": "weird"},
+             "exchange=TAI;offset=0;sectorId=100": {"list": [_row("2330.TW", t="2026-12-05T05:30:00Z")],
+                                                    "pagination": {"nextOffset": None}}}
+    out = yq.fetch_market(["1101", "1102", "2330"], "2026-12-08", session=_Sess(pages), budget_sec=30)
+    assert out["1101"]["price"] == 25                 # 舊日列不算、也不讓它停止搜尋；後面的今日列才收
+    assert out["2330"]["date"] == "2026-12-08"         # 今日列不被後面的舊列覆蓋
+    assert "1102" not in out                           # 今天沒成交價不收
+
+
+def test_fetch_market_bad_numbers_and_deadline(monkeypatch):
+    _fresh(monkeypatch)
+    bad = dict(_row("1101.TW"), volume="Infinity", regularMarketPreviousClose={"raw": "-3"})
+    pages = {"exchange=TAI;offset=0;sectorId=1": {"list": [bad, _row("1102.TW")], "pagination": {"nextOffset": None}}}
+    out = yq.fetch_market(["1101", "1102"], "2026-12-08", session=_Sess(pages))
+    assert out["1101"]["volume_lots"] is None and out["1101"]["prev_close"] is None and out["1102"]["price"] == 24.35
+    s = _Sess(pages)
+    assert yq.fetch_market(["1101"], "2026-12-08", session=s, deadline=yq.time.time() - 1) == {}
+    assert not any("getClassQuotes" in u for u in s.urls)   # 已過期：不送報價請求

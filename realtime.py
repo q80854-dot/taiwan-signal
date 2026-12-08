@@ -55,7 +55,7 @@ _MIS_COOLDOWN_MAX = 1800
 # ★ 2026-12-04：12/04 開盤 MIS 限流，漸進冷卻一路拉到 30 分鐘，09:00～10:16 盤中快照全部 0 檔。
 # 對照 12/03（當時每次都是第 1 次跳閘、只停 5 分鐘）：限流時約每 10 分鐘仍有一輪完整快照（成功／失敗交替，
 # 像是固定時間窗的請求配額）。盤中（平日 09:00～13:35）冷卻改為封頂 5 分鐘＝只跳過一輪；盤外照舊漸進。
-_MIS_COOLDOWN_MAX_SESSION = 270   # 2026-12-08：盤中封頂 4.5 分鐘，與每 5 分鐘的快照錯開（300 秒時下一輪快照必定落在冷卻內、整輪 0 檔）
+_MIS_COOLDOWN_MAX_SESSION = 300
 _SESSION_REBUILD_MIN_AGE = 300  # 失敗後重建 session 的最短間隔（秒）
 _mis_gate = threading.Lock()
 _mis_last_req = 0.0
@@ -223,8 +223,11 @@ def _fetch_batch(part: List[str]) -> Dict[str, Dict]:
             try:
                 _js = r.json()
             except ValueError as _je:
-                _head = re.sub(r"\s+", " ", (r.text or "")[:160]).strip()     # 2026-12-08：記下開頭，分辨限流／防火牆頁面
-                raise RuntimeError(f"HTTP 200 但內容不是 JSON（可能被限流）：{type(_je).__name__}；開頭：{_head!r}") from None
+                # 2026-12-08：記下內容類型與網頁標題（不記內文，避免把挑戰碼、網址參數寫進日誌），分辨限流／防火牆頁面
+                _ct = str(r.headers.get("Content-Type", ""))[:40] if getattr(r, "headers", None) else ""
+                _tm = re.search(r"<title[^>]*>([^<]{0,60})", r.text or "", re.I) if isinstance(getattr(r, "text", None), str) else None
+                _tt = re.sub(r"\s+", " ", _tm.group(1)).strip() if _tm else "—"
+                raise RuntimeError(f"HTTP 200 但內容不是 JSON（可能被限流）：{type(_je).__name__}；類型 {_ct or '—'}；標題 {_tt}") from None
             if not isinstance(_js, dict):
                 raise RuntimeError(f"HTTP 200 但格式異常：{type(_js).__name__}")
             _rows = _js.get("msgArray") or []
@@ -452,8 +455,9 @@ def snapshot(universe: List[Dict]) -> Dict:
         try:
             import yahoo_quotes
             _need = [c for c, _m in pairs if (quotes.get(c) or {}).get("date") != _today0]
-            for c, q in yahoo_quotes.fetch_market(_need, _today0).items():
-                if q.get("date") == _today0:         # 只收今天的成交；不是今天的不拿來蓋
+            # MIS＋Yahoo 共用期限：從這一輪開始算 270 秒，不拖到下一輪（排程每 5 分鐘、max_instances=1；Codex 12/08）
+            for c, q in yahoo_quotes.fetch_market(_need, _today0, deadline=t0 + 270).items():
+                if yahoo_quotes.usable(q, _today0):  # 只收今天有成交的；不是今天的不拿來蓋
                     quotes[c] = q
                     yahoo_n += 1
         except Exception as e:
