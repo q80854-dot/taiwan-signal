@@ -1560,3 +1560,41 @@ def test_round14_frontend_renders_each_index_tile():
     from pathlib import Path
     js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
     assert "[['TAIEX','加權指數'],['OTC','櫃買指數']].map" in js
+
+
+# ── Claude 審查 12/08（第 14 輪修正後） ──
+def test_close_seen_read_error_fails_closed():
+    """mis_close_seen 讀取失敗：丟例外（呼叫端不存日 K），也不覆寫紀錄。"""
+    import scheduled_jobs
+
+    class _St:
+        def __init__(self): self.writes = []
+        def read_meta(self, k): return ("error", None)
+        def set_meta(self, k, v): self.writes.append(k)
+    st = _St()
+    try:
+        scheduled_jobs._close_seen_update(st, TODAY, {"X": [1, 1, 1, "13:20:00", TODAY]})
+        assert False, "應丟例外"
+    except RuntimeError:
+        pass
+    assert st.writes == []
+
+
+def test_close_seen_merges_dict_rows_from_backfill():
+    import scheduled_jobs
+
+    class _St:
+        def __init__(self): self.d = {}
+        def read_meta(self, k): return ("ok", self.d[k]) if k in self.d else ("missing", None)
+        def set_meta(self, k, v): self.d[k] = v
+    st = _St()
+    prior = scheduled_jobs._close_seen_update(st, TODAY, {"X": {"date": TODAY, "time": "13:30:00"}})
+    assert prior == {} and st.d["mis_close_seen"]["t"]["X"] == 13 * 3600 + 30 * 60
+    prior = scheduled_jobs._close_seen_update(st, TODAY, {"X": {"date": TODAY, "time": "13:20:00"}})
+    assert prior["X"] == 13 * 3600 + 30 * 60 and st.d["mis_close_seen"]["t"]["X"] == 13 * 3600 + 30 * 60
+
+
+def test_frontend_post_close_stale_index_labelled():
+    from pathlib import Path
+    js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
+    assert "(d.market_open?'（延遲，非即時）':'（非收盤值）')" in js

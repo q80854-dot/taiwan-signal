@@ -1704,16 +1704,26 @@ def _close_seen_update(store, today: str, quotes) -> dict:
     """讀出 meta mis_close_seen（今天收盤後各輪看過的每檔最新 MIS 成交時間，秒），回傳「這一輪之前」的紀錄；
     再把這一輪的 MIS 列（今天、時間有效）併入存回。讀取失敗丟出例外（呼叫端不存日 K）。"""
     import realtime
-    old = store.get_meta("mis_close_seen", None)
-    prior = dict(old.get("t") or {}) if isinstance(old, dict) and old.get("date") == today else {}
+    # 用 read_meta 分辨「沒有紀錄」與「讀取失敗」：get_meta 失敗會靜默回預設值，等於放行並把較晚的紀錄蓋掉
+    # （Claude 審查 12/08：防線讀不到時必須停存，不可 fail-open）
+    _rm = getattr(store, "read_meta", None)
+    st, old = _rm("mis_close_seen") if _rm else ("ok", store.get_meta("mis_close_seen", None))
+    if st == "error":
+        raise RuntimeError("mis_close_seen 讀取失敗")
+    prior = dict(old.get("t") or {}) if st == "ok" and isinstance(old, dict) and old.get("date") == today else {}
     merged = dict(prior)
     for c, q in (quotes or {}).items():
-        if isinstance(q, (list, tuple)) and len(q) > 4 and q[4] == today:
-            ts = realtime.hms_sec(q[3])
-            if ts is not None and ts > merged.get(c, 0):
-                merged[c] = ts
-    if merged != prior:
-        store.set_meta("mis_close_seen", {"date": today, "t": merged})
+        if isinstance(q, dict):              # 補抓（fetch_mis）回的是 dict 列
+            d, t = q.get("date"), q.get("time")
+        elif isinstance(q, (list, tuple)) and len(q) > 4:
+            d, t = q[4], q[3]
+        else:
+            continue
+        ts = realtime.hms_sec(t) if d == today else None
+        if ts is not None and ts > merged.get(c, 0):
+            merged[c] = ts
+    if merged != prior and store.set_meta("mis_close_seen", {"date": today, "t": merged}) is False:
+        raise RuntimeError("mis_close_seen 寫入失敗")       # 這一輪看到的時間沒記下：不存，下一輪再試
     return prior
 
 
@@ -1741,8 +1751,6 @@ def _backfill_final_bars(today: str) -> bool:
     if not realtime.mis_close_done(_lq, today, min_n=min(10, max(1, len(_lq)))):
         return False
     have = old["bars"]
-    _sn = store.get_meta("mis_close_seen", None)
-    _seen = (_sn.get("t") or {}) if isinstance(_sn, dict) and _sn.get("date") == today else {}
     _uni = [s for s in build_full_universe() if s.get("code")]
     if abs(len(_uni) - old["n_req"]) > 0.02 * old["n_req"]:
         return False                    # 代號清單和第一次存檔時差太多（例如當時缺一個市場）：分母對不上，照舊整批抓
@@ -1756,6 +1764,12 @@ def _backfill_final_bars(today: str) -> bool:
     _settled = _nb.hour * 60 + _nb.minute >= 13 * 60 + 40
     # 13:40 以後照補的前提是 MIS 已處理收盤撮合：補抓結果中活躍股（今日 500 張以上）過半成交時間仍早於 13:30，
     # 表示 MIS 回的是收盤前的快取，這一輪不存（下一輪再試；Claude 審查第 9 輪）
+    # 收盤後各輪看過的最新成交時間：讀「這一輪之前」的紀錄並併入這次補抓看到的時間（讀寫失敗這一輪不存；Claude 審查 12/08）
+    try:
+        _seen = _close_seen_update(store, today, quotes)
+    except Exception as _e:
+        logger.warning(f"當日定案 OHLCV 補抓：{_e}，這一輪不存")
+        return True
     _liq = {c: q for c, q in quotes.items() if (q.get("volume_lots") or 0) >= 500}
     if _settled and len(_liq) >= 5 and not realtime.mis_close_done(_liq, today, min_n=5):
         logger.warning(f"當日定案 OHLCV 補抓：活躍股 {len(_liq)} 檔過半成交時間早於 13:30，疑似 MIS 回收盤前快取，這一輪不存")
