@@ -912,3 +912,32 @@ def test_taifex_round4_1208(monkeypatch):
             {"ContractCode": "臺指選擇權", "Item": "外資及陸資", "CallPut": "CALL", "Date": "20261204", "OpenInterest(Net)": "7"}]
     assert taifex.options_date(rows) == "2026-12-04"
     assert taifex.parse_options(rows) == {"外資及陸資": {"call_net_oi": 7.0}}
+
+
+# Codex 12/08 第 6 輪：同日較早抓到的結果晚到不覆蓋；冷啟動合併期間快取被換掉時以新快取重新合併
+def test_taifex_round6_1208(monkeypatch):
+    class St:
+        def __init__(self): self.d = {"taifex_last": {"futures": {"date": "2026-12-05", "items": {"x": {}}},
+                                                       "fetched_at": 200.0, "large": {"date": "2026-12-05", "top10_net": 10}},
+                                       "taifex_hist": {"2026-12-05": {"equiv": {"x": 9}, "pcr_oi": None}}}
+        def get_meta(self, k): return self.d.get(k)
+        def set_meta(self, k, v): self.d[k] = v
+    st = St()
+    old = {"futures": {"date": "2026-12-05", "items": {"外資及陸資": {"equiv_net_oi": 1}}}, "fetched_at": 100.0,
+           "large": {"date": "2026-12-05", "top10_net": 3}, "pcr": []}
+    taifex.update_hist(st, old)
+    assert st.d["taifex_last"]["large"]["top10_net"] == 10 and st.d["taifex_hist"]["2026-12-05"]["equiv"] == {"x": 9}
+    db = {"futures": {"date": "2026-12-05", "items": {"x": {}}}, "large": {"date": "2026-12-05", "top10_net": 10},
+          "stale": ["large"]}
+    calls = {"n": 0}
+    def fin(v):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            taifex._cache["v"] = db                 # 合併期間網頁冷啟動載入資料庫值
+        return v
+    monkeypatch.setattr(taifex, "fetch_taifex", lambda: {"futures": {"date": "2026-12-05", "items": {"x": {}}}, "errors": []})
+    monkeypatch.setattr(taifex, "apply_finmind", fin)
+    monkeypatch.setitem(taifex._cache, "v", None)
+    monkeypatch.setitem(taifex._cache, "ts", 0.0)
+    v = taifex.get_taifex(force=True)
+    assert v["large"]["top10_net"] == 10 and taifex._cache["v"] is v

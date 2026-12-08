@@ -401,11 +401,23 @@ def get_taifex(force: bool = False) -> Dict:
     # 刷新整段（抓取→與快取合併→寫回）一次只跑一條：排程 force 與背景更新重疊時，後者等前者寫完、
     # 再以最新快取為基準合併，不會用較舊的結果蓋掉別條剛寫入的較新資料（Codex 12/08 第 4、5 輪）
     with _refresh_lock:
-        v = merge_keep_last(fetch_taifex(), _cache["v"])
-        v = apply_finmind(v)
-        with _lock:
+        if not force:
+            with _lock:
+                if _cache["v"] is not None:        # 等鎖期間別條已刷新完：直接用（不重抓）
+                    return _cache["v"]
+        f = fetch_taifex()
+        f["fetched_at"] = time.time()
+        for _ in range(3):
+            base = _cache["v"]
+            v = apply_finmind(merge_keep_last(dict(f), base))
+            with _lock:
+                if _cache["v"] is base:            # 合併期間快取沒被換過（例如網頁冷啟動載入資料庫值）才寫回
+                    _cache["v"], _cache["ts"] = v, time.time()
+                    return v
+        with _lock:                                # 連續被換：以當下快取為基準直接合併（純計算，不再連網）
+            v = merge_keep_last(dict(f), _cache["v"])
             _cache["v"], _cache["ts"] = v, time.time()
-    return v
+        return v
 
 
 def apply_finmind(v: Dict) -> Dict:
@@ -465,13 +477,16 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
     d = fut.get("date")
     if not d or not fut.get("items"):
         return None
+    _stale_write = False
     try:
         with _hist_lock:
             # ★ 2026-12-04（Codex 審查）：資料庫裡已有較新一天就不蓋回較舊的（例如重啟後記憶體空、排程先拿到 OpenAPI 舊資料）
             _prev_all = store.get_meta("taifex_last") or {}
             _prev = (_prev_all.get("futures") or {}).get("date") or ""
-            if d >= _prev:
-                rec = {k: data.get(k) for k in ("futures", "options", "options_date", "pcr", "large")}
+            # 同一交易日：較早抓到的結果晚到時不覆蓋較新的（Codex 12/08 第 6 輪）
+            _stale_write = d == _prev and (data.get("fetched_at") or 0) < (_prev_all.get("fetched_at") or 0)
+            if d >= _prev and not _stale_write:
+                rec = {k: data.get(k) for k in ("futures", "options", "options_date", "pcr", "large", "fetched_at")}
                 # ★ 12/05 Codex 稽核 #6：重啟後記憶體沒有舊值，這次若只拿到期貨、選擇權／P/C／大額交易人沒拿到，
                 # 原本會用空值蓋掉資料庫裡上一份成功的值（當天都補不回來）。缺的項目沿用資料庫舊值（讀回時本來就標「沿用前次」）。
                 for k in ("options", "pcr", "large"):
@@ -486,6 +501,8 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
                 store.set_meta("taifex_last", rec)
     except Exception:
         pass
+    if _stale_write:
+        return d                           # 較早的結果晚到：歷史也不覆蓋
     pcr = next((p for p in reversed((data.get("pcr") or [])) if p["date"] == d), None)
     with _hist_lock:                       # 讀－改－寫整份歷史：並行時不互相抹掉對方新增的日期（Codex 12/08 第 4 輪）
         hist = store.get_meta("taifex_hist") or {}
