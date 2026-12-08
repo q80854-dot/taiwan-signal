@@ -1719,7 +1719,9 @@ def _t86_usable_for(date_str: str):
         st = str(j.get("stat") or "")
         if st == "OK":
             rd = str(j.get("date") or "")
-            return bool(j.get("data")) and (not rd or rd == date_str)     # 沒有資料列也改試另一台（第 3 輪審查）
+            rows = j.get("data") or []
+            # 沒有資料列、或沒有一列有完整欄位（≥19 欄），也改試另一台（第 3、4 輪審查）
+            return any(isinstance(r, list) and len(r) > 18 for r in rows) and (not rd or rd == date_str)
         return not _t86_busy(st)
     return ok
 
@@ -1778,6 +1780,8 @@ def _inst_try(date_str: str):
                 except Exception:
                     continue
             _inst_tls.date = rd                  # 回應自己的日期（記憶前核對用；沒有日期欄時是空字串）
+            if not result:
+                last_err = "報表資料列全部無法解析"; continue        # 第 4 輪審查：不當成成功
             return result, "ok"
         except twse_http.HostsFailed as e:
             # 這一輪只有「超過時間上限未試」時，不蓋掉前一輪真正的失敗原因（第 3 輪審查）
@@ -1821,13 +1825,13 @@ def _inst_fm(date_str: str):
                if s.get("market") == "TSE" and s.get("code")}
         if not tse:
             _inst_meta["err"] = _inst_tls.fm_err = "FinMind 備援：取不到上市代號清單"
-            logger.warning(f"三大法人 {date_str}：{_inst_meta['err']}")
+            logger.warning(f"三大法人 {date_str}：{_inst_tls.fm_err}")
             return {}, "error"
         res = fd.fm_get("TaiwanStockInstitutionalInvestorsBuySell", None, iso, iso)
         if not res.get("ok"):
             # 只用本次呼叫回的 error（共用的 _stats["last_http"] 可能是別的資料集的狀態；第 3 輪審查）
             _inst_meta["err"] = _inst_tls.fm_err = f"FinMind 備援：{str(res.get('error'))[:120]}"
-            logger.warning(f"三大法人 {date_str}：{_inst_meta['err']}")
+            logger.warning(f"三大法人 {date_str}：{_inst_tls.fm_err}")
             return {}, "error"
         by: Dict[str, Dict[str, int]] = {}
         for r in res.get("rows") or []:
@@ -1852,7 +1856,7 @@ def _inst_fm(date_str: str):
         return (result, "ok") if result else ({}, "empty")
     except Exception as e:
         _inst_meta["err"] = _inst_tls.fm_err = f"FinMind 備援：{type(e).__name__} {str(e)[:120]}"
-        logger.warning(f"三大法人 {date_str}：{_inst_meta['err']}")
+        logger.warning(f"三大法人 {date_str}：{_inst_tls.fm_err}")
         return {}, "error"
 
 
@@ -2156,10 +2160,9 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
             # 今天這次請求失敗等同「今天無資料」：照「今天無資料」的既有規則改用前一個交易日，
             # 但只用本程序已取得的同一份證交所 T86（記憶），不在主機異常時再對前幾天發請求。資料日期照實標前一日。
             # 只接受前一個交易日（days[1]；它是官方休市日時才看 days[2]），不跳過前一交易日拿更早的日子（第 2 輪審查）
-            prev = days[1]
-            if not _inst_day_memo.get(prev) and _inst_is_holiday(prev):
-                prev = days[2]
-            m = _inst_day_memo.get(prev)
+            # 逐日略過官方休市日，停在第一個交易日（第 4 輪審查：連續兩天休市）
+            prev = next((d for d in days[1:] if _inst_day_memo.get(d) or not _inst_is_holiday(d)), None)
+            m = _inst_day_memo.get(prev) if prev else None
             mem = (prev, m) if m else None
             if mem:
                 used, result, st, src = mem[0], mem[1], "ok", "twse_t86"
@@ -2177,10 +2180,10 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
         if db:
             result, used, src = db, err_day, "db"
             logger.warning(f"三大法人：兩個來源都取不到 {err_day}，改用資料庫已存的同日資料 {len(db)} 檔")
+    _fail_err = None if result else (getattr(_inst_tls, "day_err", None) or getattr(_inst_tls, "err", None) or "查無資料")
     _inst_meta.update({"secs": round(time.time() - t0, 1), "at": time.time(), "date": used, "n": len(result),
                        "ok": bool(result), "source": src if result else None, "stale": False,
-                       "err": None if result else (getattr(_inst_tls, "day_err", None) or getattr(_inst_tls, "err", None)
-                                                   or "查無資料")})
+                       "err": None if result else _fail_err})
     if result:
         _inst_used[cache_k] = used
         _inst_stale.pop(cache_k, None); _inst_stale_miss.pop(cache_k, None)
@@ -2196,7 +2199,7 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
         p = _inst_web_stale(cache_k, days[0])
         if p is not None:
             return p
-    logger.error(f"inst_flow: 取不到三大法人資料（{_inst_meta['err']}），3 分鐘內不重試")
+    logger.error(f"inst_flow: 取不到三大法人資料（{_fail_err}），3 分鐘內不重試")
     return {}, dict(_INST_NONE)
 
 def collect_inst_daily(date_str: str, store):

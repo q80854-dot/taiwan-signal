@@ -389,3 +389,24 @@ def test_budget_skip_keeps_first_round_reason(monkeypatch):
     monkeypatch.setattr(twse_http.requests, "get", slow)
     assert df._inst_try("20261207")[1] == "error"
     assert "HTTP 307" in df._inst_meta["err"] and "超過時間上限未試" not in df._inst_meta["err"]
+
+
+def test_unparseable_rows_try_other_host_then_error(monkeypatch):
+    seen = []
+
+    def fake_get(url, **k):
+        seen.append(url)
+        return _Resp({"stat": "OK", "date": "20261207", "data": [[]]}) if "//www." in url else _Resp(_t86())
+    monkeypatch.setattr(df.requests, "get", fake_get)
+    res, st = df._inst_try("20261207")
+    assert st == "ok" and res and len(seen) == 2
+    monkeypatch.setattr(df.requests, "get", lambda url, **k: _Resp({"stat": "OK", "date": "20261207", "data": [[]]}))
+    assert df._inst_try("20261207")[1] == "error"
+
+
+def test_memo_fallback_skips_two_consecutive_holidays(monkeypatch):
+    days = _scan_err_env(monkeypatch)
+    monkeypatch.setattr(df, "_inst_is_holiday", lambda ds: ds in (days[1], days[2]))
+    _memo(days[3])
+    data, info = df.fetch_institutional_flow_info(wait=-1)
+    assert "2330" in data and info["date"] == days[3]
