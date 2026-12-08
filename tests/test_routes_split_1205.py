@@ -141,7 +141,9 @@ def test_shadow_as_of_and_export_names_use_taipei_time():
     import re
     src = open(os.path.join(ROOT, "routes", "admin.py"), encoding="utf-8").read()
     assert "datetime.now()" not in src
-    assert len(re.findall(r"_core\.datetime\.now\(_core\.TZ_TAIPEI\)\.strftime\('%Y%m%d'\)", src)) == 3
+    assert len(re.findall(r"_core\.datetime\.now\(_core\.TZ_TAIPEI\)\.strftime\('%Y%m%d'\)", src)) == 2
+    # 12/08 #233 移植：影子匯出的檔名與 X-Cutoff 共用同一個臺北時間 _now
+    assert "_now = _core.datetime.now(_core.TZ_TAIPEI)" in src and "_now.strftime('%Y%m%d')" in src
     app_src = open(os.path.join(ROOT, "app.py"), encoding="utf-8").read()
     i = app_src.index("def api_strategy_shadow")
     body = app_src[i:app_src.index("\ndef ", i + 10)]

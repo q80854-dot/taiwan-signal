@@ -96,7 +96,7 @@ def test_open_but_uncomputable_is_not_reported_as_no_positions():
     mixed = risk_manager.portfolio_risk([_row("A", 95), _row("C", 90, sh=0)], balance=1_000_000)
     assert mixed["unpriced"] == ["C"] and mixed["worst_case_incomplete"] is True
     src = open(app_module.app.root_path + "/templates/dashboard.html", encoding="utf-8").read()
-    assert "if(!d.n&&d.unpriced&&d.unpriced.length)" in src
+    assert "if(!d.n&&((d.unpriced||[]).length||(d.qty_unresolved||[]).length))" in src   # 12/08 #233：股數單位不明同樣不可說成沒有開倉
 
 
 def test_risk_api_unreadable_positions_is_not_empty(monkeypatch):
