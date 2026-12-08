@@ -1711,6 +1711,19 @@ def _t86_busy(stat) -> bool:
     return not st or any(w in st for w in _T86_BUSY)
 
 
+def _t86_num_ok(v) -> bool:
+    if not isinstance(v, str):
+        return False
+    t = v.strip()
+    return t in ("-", "") or t.replace(",", "").replace("+", "").lstrip("-").isdigit()
+
+
+def _t86_row_ok(r) -> bool:
+    """一列 T86 是否完整可解析：至少 19 欄、有代號，外資[4]／投信[10]／合計[18] 是數字（第 5 輪審查）。"""
+    return (isinstance(r, list) and len(r) > 18 and isinstance(r[0], str) and r[0].strip() != ""
+            and all(_t86_num_ok(r[i]) for i in (4, 10, 18)))
+
+
 def _t86_usable_for(date_str: str):
     """get_both 用：這台主機的 T86 回應能不能直接採用。stat OK 且日期相符（或沒有日期欄），或明確的「無資料」類 stat。
     忙碌、或 stat OK 但日期不符，改試另一台（12/08 Codex 審查 #4、第 2 輪）。"""
@@ -1721,7 +1734,7 @@ def _t86_usable_for(date_str: str):
             rd = str(j.get("date") or "")
             rows = j.get("data") or []
             # 沒有資料列、或沒有一列有完整欄位（≥19 欄），也改試另一台（第 3、4 輪審查）
-            return any(isinstance(r, list) and len(r) > 18 for r in rows) and (not rd or rd == date_str)
+            return any(_t86_row_ok(r) for r in rows) and (not rd or rd == date_str)
         return not _t86_busy(st)
     return ok
 
@@ -1763,6 +1776,8 @@ def _inst_try(date_str: str):
                 last_err = f"回傳日期 {rd} 與要求 {date_str} 不符"; continue
             result = {}
             for row in data.get("data", []):
+                if not _t86_row_ok(row):
+                    continue          # 第 5 輪審查：欄位不完整的列整列不放，不把缺的買賣超補成 0
                 try:
                     code = row[0].strip(); name = row[1].strip()
                     def pi(v): return int(v.replace(",", "").replace("+", "")) if v.strip() not in ("-", "") else 0
@@ -1905,6 +1920,16 @@ def _inst_memo_put(date_str: str, res: Dict):
     _inst_day_memo[date_str] = res
     for d in sorted(_inst_day_memo)[:-_INST_MEMO_DAYS]:
         _inst_day_memo.pop(d, None)
+
+
+def _inst_prev_weekdays(ds: str, n: int) -> List[str]:
+    """ds（YYYYMMDD）之前的 n 個平日，新到舊（連續長假時往前找前一交易日用；第 5 輪審查）。"""
+    out, d = [], datetime.strptime(ds, "%Y%m%d")
+    while len(out) < n:
+        d -= timedelta(days=1)
+        if d.weekday() < 5:
+            out.append(d.strftime("%Y%m%d"))
+    return out
 
 
 def _tpe_today_str() -> str:
@@ -2161,7 +2186,7 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
             # 但只用本程序已取得的同一份證交所 T86（記憶），不在主機異常時再對前幾天發請求。資料日期照實標前一日。
             # 只接受前一個交易日（days[1]；它是官方休市日時才看 days[2]），不跳過前一交易日拿更早的日子（第 2 輪審查）
             # 逐日略過官方休市日，停在第一個交易日（第 4 輪審查：連續兩天休市）
-            prev = next((d for d in days[1:] if _inst_day_memo.get(d) or not _inst_is_holiday(d)), None)
+            prev = next((d for d in _inst_prev_weekdays(days[0], 8) if _inst_day_memo.get(d) or not _inst_is_holiday(d)), None)
             m = _inst_day_memo.get(prev) if prev else None
             mem = (prev, m) if m else None
             if mem:

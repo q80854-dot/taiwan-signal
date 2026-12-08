@@ -410,3 +410,34 @@ def test_memo_fallback_skips_two_consecutive_holidays(monkeypatch):
     _memo(days[3])
     data, info = df.fetch_institutional_flow_info(wait=-1)
     assert "2330" in data and info["date"] == days[3]
+
+
+def test_short_rows_are_dropped_not_zero_filled(monkeypatch):
+    p = _t86(); p["data"] = p["data"] + [["2317", "鴻海"]]
+    monkeypatch.setattr(df.requests, "get", lambda url, **k: _Resp(p))
+    res, st = df._inst_try("20261207")
+    assert st == "ok" and "2330" in res and "2317" not in res
+
+
+def test_non_numeric_fields_try_other_host(monkeypatch):
+    seen = []
+
+    def fake_get(url, **k):
+        seen.append(url)
+        if "//www." in url:
+            p = _t86(); p["data"][0][4] = "N/A"
+            return _Resp(p)
+        return _Resp(_t86())
+    monkeypatch.setattr(df.requests, "get", fake_get)
+    res, st = df._inst_try("20261207")
+    assert st == "ok" and res["2330"]["foreign_net"] == 3664 and len(seen) == 2
+
+
+def test_memo_fallback_long_holiday(monkeypatch):
+    """前三個平日都休市（例如春節）：仍找到再往前的交易日記憶。"""
+    days = _scan_err_env(monkeypatch)
+    older = df._inst_prev_weekdays(days[0], 4)
+    monkeypatch.setattr(df, "_inst_is_holiday", lambda ds: ds in older[:3])
+    _memo(older[3])
+    data, info = df.fetch_institutional_flow_info(wait=-1)
+    assert "2330" in data and info["date"] == older[3]
