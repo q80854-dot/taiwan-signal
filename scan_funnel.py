@@ -125,13 +125,13 @@ def build(audit: Optional[Dict], history: Optional[List[Dict]], owner: bool,
             n_sent, n_prev = counts.get("sent", 0), counts.get("preview_ok", 0)
             if role is None:
                 breakdown_ok, note = False, "場次不明（舊紀錄），明細不顯示"
+            elif sent is None:
+                breakdown_ok, note = False, "最終訊號數沒有記錄，無法對帳"      # 預覽與定案共用（Codex 第 2 輪）
             elif role == "preview":
-                if n_sent or (sent or 0):
+                if n_sent or sent:
                     breakdown_ok, note = False, "觀察名單場次卻有正式訊號紀錄，明細不顯示"
                 else:
                     watch = n_prev
-            elif sent is None:
-                breakdown_ok, note = False, "最終訊號數沒有記錄，無法對帳"
             elif n_prev or n_sent != sent:
                 breakdown_ok, note = False, "各關卡明細與最終訊號數對不上"
         if breakdown_ok:
@@ -170,7 +170,7 @@ def build(audit: Optional[Dict], history: Optional[List[Dict]], owner: bool,
             {"key": "universe", "label": "全市場", "note": "上市櫃股票清單", "n": universe},
             {"key": "examined", "label": "取得最新日線", "note": "日 K 是應有的最新交易日，可以計算", "n": examined},
             {"key": "passed", "label": "日線初判通過", "note": "只看日線：方向成立、分數接近門檻", "n": passed},
-            {"key": "candidates", "label": "候選訊號", "note": "日、週、小時線完整評分達門檻並通過技術關卡（持倉已滿時只計可例外發出的高信心標的）", "n": cand},
+            {"key": "candidates", "label": "候選訊號", "note": "日、週、小時線完整評分達門檻並通過技術關卡（持倉已滿且開啟高信心例外時，只計可例外發出的標的）", "n": cand},
             last,
         ],
         "drops": drops if breakdown_ok else None,

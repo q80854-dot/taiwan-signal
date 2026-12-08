@@ -136,6 +136,7 @@ def test_owner_endpoint_and_member_denied(monkeypatch):
     members._ready["ok"] = False
     appmod.app.config["TESTING"] = True
     appmod._RATE.clear()
+    appmod._RESP_CACHE.clear()          # 別的測試留下的 /api/state 共用快取不能影響這裡
     _old = store.get_meta("last_scan_audit")
     store.set_meta("last_scan_audit", dict(A, run_id="T-FUN-EP"))
     store.save_scan_history({"scanned": 1, "errors": 0, "signals_found": 0, "signals_sent": 0, "duration_min": 1,
@@ -225,3 +226,10 @@ def test_every_scanner_status_is_known():
     assert {"final_not_qualified", "too_few_scans", "no_lcb", "corr_high"} <= reasons
     for r in reasons:
         assert ("cons_" + r) in sf._DROP_KEYS, r
+
+
+def test_preview_without_recorded_sent_is_not_confirmed():
+    a = dict(A, slot="1630")
+    h = [{"run_id": "R1", "signals_found": 1, "signals_sent": None}]
+    out = sf.build(a, h, False, _cnt({"preview_ok": 1}))
+    assert not out["breakdown_ok"] and out["drops"] is None
