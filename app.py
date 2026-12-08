@@ -2501,7 +2501,7 @@ def api_market_rankings():
     全部由 build_full_universe() 既有快取算出，不額外打外部 API。"""
     try:
         from stock_universe import build_live_universe, get_universe_data_meta, dominant_quote_key, quote_phase
-        uni0 = [s for s in build_live_universe() if s.get("close") and not s.get("no_trade_today") and not s.get("no_trade_date")
+        uni0 = [s for s in build_live_universe(include_backup=True) if s.get("close") and not s.get("no_trade_today") and not s.get("no_trade_date")
                 and not s.get("price_is_ref")]   # 參考價（昨收）不上今天的榜
         out = {}
         # 2026-12-02（第三方審查／Codex 根因 2）：每個市場只用「多數股票所在的那個交易日」，
@@ -2603,7 +2603,7 @@ def _inst_rank_compute(flow, info=None):
     meta_ok = f_date is not None and f_src is not None
     # 缺日期時日期與來源都標「—」、結果不快取。不用 inst_status()：那是最近一次抓取的狀態，可能是另一份資料
     # （UI5 合併審查第 2 輪 12/06）。
-    px = {s.get("code"): s for s in build_live_universe()}
+    px = {s.get("code"): s for s in build_live_universe(include_backup=True)}
     rows = []
     for code, v in flow.items():
         u = px.get(code) or {}
@@ -3259,7 +3259,8 @@ def _snap_time_label(at):
 
 @app.route("/api/intraday/overview")
 def api_intraday_overview():
-    """盤中市場總覽：指數、漲跌家數、漲跌停家數，皆來自最近一次官方即時快照；超過 10 分鐘就標示過期。"""
+    """盤中市場總覽：指數、漲跌家數、漲跌停家數，來自最近一次盤中快照（證交所 MIS；MIS 限流時部分個股由 Yahoo 股市備援補，
+    n_yahoo 標示檔數，畫面照實標出來源）；超過 10 分鐘就標示過期。"""
     try:
         import realtime, time as _t
         from state_store import store
@@ -3278,6 +3279,7 @@ def api_intraday_overview():
                         "n_req": snap.get("n_req"), "completeness": snap.get("completeness"),
                         "coverage": realtime.snap_quality(snap) if snap else None,
                         "n_stock_req": snap.get("n_stock_req"), "n_stock_today": snap.get("n_stock_today"),
+                        "n_mis_today": snap.get("n_mis_today"), "n_yahoo": len(snap.get("quotes_yahoo") or {}),
                         # 取樣時間；快照不是今天的就連日期一起顯示（跨日沿用的舊快照不能看起來像今天）
                         "snap_time": _snap_time_label(at),
                         "snap_today": (datetime.fromtimestamp(at, realtime.TZ).date() == realtime.now_tpe().date()) if at else None,
@@ -3727,7 +3729,7 @@ def _peers_block(code, sec):
     from stock_universe import build_live_universe, dominant_quote_key, quote_phase
     from fundamentals import fetch_valuation_map
     vm = fetch_valuation_map()
-    same = [x for x in build_live_universe() if x.get("sector") == sec and not x.get("is_etf") and x.get("close")]
+    same = [x for x in build_live_universe(include_backup=True) if x.get("sector") == sec and not x.get("is_etf") and x.get("close")]
     # 2026-12-03（Codex 排行榜審查）：成交值排序、平均漲跌與名次只用同一個（日期, 行情階段）的同業，
     # 不把昨日收盤與今日盤中混在一起；估值排名（官方估值表）仍用全產業
     _pk = dominant_quote_key(same)

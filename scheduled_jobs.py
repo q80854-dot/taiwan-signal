@@ -1491,7 +1491,7 @@ def _take_snapshot(save_live=True, save_bars=False):
     _uni = build_full_universe()
     snap = realtime.snapshot(_uni)
     try:
-        snap["quality"] = realtime.quality_check(snap["quotes"], _uni)
+        snap["quality"] = realtime.quality_check(snap["quotes"], _uni)      # 只檢查 MIS 官方列（Yahoo 補的另放）
         _ql = snap["quality"]
         if (_ql.get("mismatch_rate") or 0) > 0.05 or _ql.get("out_of_limit", 0) > 5:
             logger.warning(f"盤中快照品質異常：{_ql}")
@@ -1531,8 +1531,8 @@ def _take_snapshot(save_live=True, save_bars=False):
         today = _nn.strftime("%Y-%m-%d")
         # 2026-12-03 資料來源稽核：成交量缺值的不存（原本缺值記成 0 張，收盤掃描會把它當成「當天沒量」）
         bars = {c: [q[7], q[8], q[9], q[0], q[2]] for c, q in snap["quotes"].items()
-                if len(q) > 9 and q[4] == today and q[0] and q[7] and q[8] and q[9] and q[2] is not None
-                and not (len(q) > 10 and q[10] == "yahoo")}      # 定案日 K 只收 MIS（Yahoo 備援只給盤中畫面，2026-12-08）
+                if len(q) > 9 and q[4] == today and q[0] and q[7] and q[8] and q[9] and q[2] is not None}
+        # 定案日 K 只收 MIS：snap["quotes"] 只有 MIS，Yahoo 補的另放 quotes_yahoo（只給盤中畫面，2026-12-08）
         _n_src = snap.get("n_mis", snap["n_ok"])      # 分母只算 MIS 回的檔數（Yahoo 補的不進日 K，2026-12-08）
         if _n_src and len(bars) >= 0.8 * _n_src:
             # 收盤後每 5 分鐘一輪：後一輪若被限流只拿到少數幾檔，不可把前一輪完整的定案資料整份蓋掉——

@@ -449,24 +449,29 @@ def snapshot(universe: List[Dict]) -> Dict:
     n_mis_today = sum(1 for q in quotes.values() if q.get("date") == _today0)
     # 2026-12-08 站主核准：MIS 這一輪今日報價不到一半（限流、斷線）時，盤中改用 Yahoo 股市補 MIS 沒回或不是今天的代號。
     # 只補畫面顯示用的盤中快照；收盤定案（13:30 之後）不補，定案日 K 只收 MIS（見 scheduled_jobs._take_snapshot）
+    # 指數先抓（比 Yahoo 補個股重要），Yahoo 用剩下的時間（Claude 審查 12/08：整輪不可超過 5 分鐘排程間隔）
+    indices = fetch_indices()
     yahoo_n = 0
+    yq: Dict[str, Dict] = {}
     _hm = now_tpe().hour * 60 + now_tpe().minute
-    if pairs and n_mis_today * 2 < len(pairs) and 9 * 60 <= _hm < 13 * 60 + 30:
+    _deadline = t0 + 230                     # 留餘裕給最後一個請求逾時與後續工作（會員到價檢查）
+    if pairs and n_mis_today * 2 < len(pairs) and 9 * 60 <= _hm < 13 * 60 + 30 and time.time() < _deadline - 20:
         try:
             import yahoo_quotes
             _need = [c for c, _m in pairs if (quotes.get(c) or {}).get("date") != _today0]
-            # MIS＋Yahoo 共用期限：從這一輪開始算 270 秒，不拖到下一輪（排程每 5 分鐘、max_instances=1；Codex 12/08）
-            for c, q in yahoo_quotes.fetch_market(_need, _today0, deadline=t0 + 270).items():
+            for c, q in yahoo_quotes.fetch_market(_need, _today0, deadline=_deadline).items():
                 if yahoo_quotes.usable(q, _today0):  # 只收今天有成交的；不是今天的不拿來蓋
-                    quotes[c] = q
-                    yahoo_n += 1
+                    yq[c] = q
+            yahoo_n = len(yq)
         except Exception as e:
             logger.warning(f"snapshot：Yahoo 備援失敗 {e}")
-    # 第 11 欄是來源：Yahoo 補的標 "yahoo"（MIS 的維持 10 欄，與舊快照相容）
-    slim = {c: [q["price"], q["prev_close"], q["volume_lots"], q["time"], q["date"],
-                q.get("limit_up"), q.get("limit_down"), q.get("open"), q.get("high"), q.get("low")]
-               + (["yahoo"] if str(q.get("source", "")).startswith("Yahoo") else [])
-            for c, q in quotes.items()}
+    _slim = lambda q: [q["price"], q["prev_close"], q["volume_lots"], q["time"], q["date"],
+                       q.get("limit_up"), q.get("limit_down"), q.get("open"), q.get("high"), q.get("low")]
+    # quotes 只放 MIS（官方）；Yahoo 補的另放 quotes_yahoo。讀快照的程式預設只看到官方報價，
+    # 只有明確選擇的盤中畫面（stock_universe.build_live_universe(include_backup=True)）才合併 Yahoo（Claude 審查 12/08）
+    slim = {c: _slim(q) for c, q in quotes.items()}
+    slim_y = {c: _slim(q) for c, q in yq.items()}
+    quotes = {**quotes, **yq}                # 以下廣度、涵蓋率是畫面顯示用，含 Yahoo 補的（另有 n_yahoo 標示）
     _etf = {s["code"] for s in universe if s.get("is_etf")}
     _req = {c for c, _m in pairs}
     # 廣度與涵蓋率用同一份要求清單（不在要求清單的回應列不算進漲跌家數）
@@ -489,8 +494,8 @@ def snapshot(universe: List[Dict]) -> Dict:
     n_req_ok = sum(1 for c in _req if c in quotes)   # 要求清單內有回應的檔數（不在清單的回應列不算）
     n_cov = sum(1 for c in _req_stk if _known(quotes.get(c)))
     return {"at": time.time(), "n_req": len(pairs), "n_ok": len(quotes), "n_missing": missing,
-            "secs": round(time.time() - t0, 1), "quotes": slim, "breadth": breadth,
-            "indices": fetch_indices(),
+            "secs": round(time.time() - t0, 1), "quotes": slim, "quotes_yahoo": slim_y, "breadth": breadth,
+            "indices": indices,
             "completeness": round(len(quotes) / len(pairs), 4) if pairs else None,
             "n_stock_req": n_stk, "n_stock_today": n_cov, "n_req_ok": n_req_ok,
             "n_mis": n_mis, "n_mis_today": n_mis_today, "n_yahoo": yahoo_n, "mis_skipped": _skipped0,
