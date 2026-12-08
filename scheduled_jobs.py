@@ -1987,6 +1987,35 @@ def job_warm_instrument():
     logger.info("個股頁預熱：" + "，".join(done))
 
 
+def job_warm_research_maps():
+    """★ 2026-12-09 記憶體／效能計畫 Step 2（站主核准）：個股研究頁要等的兩張全市場表提前換新。
+    正式站「instrument timing」日誌：第一次開個股頁時，等除權息預告表（快取 1 小時）與顯示用融資融券表
+    （快取 30 分鐘）要 3～7 秒。這裡每 10 分鐘檢查一次：剩不到 12 分鐘就到期（或沒有快取）就先在背景重抓，
+    使用者打開時讀到的都是熱快取。重抓失敗時保留原本仍在期限內的資料，不拿較差的結果蓋掉；資料內容與
+    個股頁原本自己抓的一樣（同一個函式），不補值、不改日期。"""
+    import time as _t
+    t0 = _t.time()
+    done = []
+    try:
+        import calendar_events as _ce
+        age, ttl = _ce.cache_age("ex60")
+        if age is None or age > (ttl or 3600) - 720:
+            _ce.get_ex_dividend(days=60, force=age is not None)
+            done.append(f"除權息:{_t.time() - t0:.1f}s")
+    except Exception as e:
+        logger.warning(f"job_warm_research_maps 除權息: {e}")
+    try:
+        import fundamentals as _fu
+        age, ttl = _fu.cache_age("margin_short_map_disp")
+        if age is None or age > ttl - 720:
+            _fu.fetch_margin_short_map_display(force=age is not None)
+            done.append(f"融資融券:{_t.time() - t0:.1f}s")
+    except Exception as e:
+        logger.warning(f"job_warm_research_maps 融資融券: {e}")
+    if done:
+        logger.info("個股頁全市場表預熱：" + "，".join(done))
+
+
 def job_watch_ohlcv_warm_offhours():
     """2026-12-05 速度：收盤後與週末，日 K 快取 1 小時過期，之後第一位打開自選股卡片的會員要等 Yahoo
     逐檔補資料（12/04 晚間實測 5～15 秒）。盤中由 positions_warm 處理；這裡在其他時段每 20 分鐘跑一次，

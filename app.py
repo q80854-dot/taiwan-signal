@@ -213,7 +213,7 @@ from scheduled_jobs import (  # noqa: F401
     job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
     job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _MIS_LOW, _mis_low_check,
     job_intraday_snapshot, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
-    _offhours_skip, job_warm_instrument, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
+    _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, job_econ_warm, job_market_overview_warm,
     job_llm_usage_flush, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot,
@@ -368,6 +368,9 @@ def setup_scheduler():
     scheduler.add_job(job_scan_boot_catchup, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=240), id="scan_boot_catchup", replace_existing=True)
     scheduler.add_job(lambda: job_shadow_resolve("盤後獨立結算"), CronTrigger(hour=17, minute=25, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="shadow_resolve_daily", replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     scheduler.add_job(job_warm_instrument, "interval", minutes=20, id="warm_instrument", replace_existing=True, max_instances=1, coalesce=True)
+    # ★ 2026-12-09 Step 2：除權息預告表、顯示用融資融券表到期前提前換新（第一次開個股頁不再等 3～7 秒）
+    scheduler.add_job(job_warm_research_maps, "interval", minutes=10, id="warm_research_maps", replace_existing=True,
+                      max_instances=1, coalesce=True, next_run_time=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=45))
     scheduler.add_job(job_positions_warm, CronTrigger(hour="9-13", minute="*/4", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="positions_warm", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_watch_ohlcv_warm_offhours, CronTrigger(hour="7-21", minute="5,25,45", timezone=TZ_TAIPEI), id="watch_ohlcv_warm", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_refresh_universe_if_stale, CronTrigger(hour="15-21", minute=35, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="refresh_universe_stale", replace_existing=True, max_instances=1, coalesce=True)
@@ -797,6 +800,20 @@ def _material_news_for_state():
 
 
 import time as _time   # 下方 1600 行附近也會 import；這裡先載入供計時使用
+_PERF_CACHE = {"t": 0.0, "v": None}
+
+
+def _perf_summary_cached(store, ttl: float = 60.0):
+    """★ 2026-12-09 Step 2：/api/state 的勝率統計（每次 30～86 ms 的資料庫查詢）快取 60 秒。
+    統計只在訊號結算時才變，晚 1 分鐘顯示可接受；這次查詢期間資料庫有讀取錯誤就不快取（下次再查）。"""
+    now = _time.time()
+    if _PERF_CACHE["v"] is not None and now - _PERF_CACHE["t"] < ttl:
+        return _PERF_CACHE["v"]
+    v = store.get_performance_summary()
+    if store.last_read_error_at < now:
+        _PERF_CACHE.update(t=now, v=v)
+    return v
+
 _PROC_START = _time.time()
 _STATE_TIMING = {"n": 0, "slow": 0, "recent": []}   # 程序內統計（最近 50 筆分段耗時），站主診斷用
 _STATE_SLOW_MS = 800
@@ -921,7 +938,7 @@ def api_state():
         _lap("session")
         scan_st  = scanner.get_status()
         _lap("scanner_status")
-        perf     = store.get_performance_summary()
+        perf     = _perf_summary_cached(store)
         _lap("performance_db")
         sys_stat = get_system_status(market)
         _lap("system_status")
