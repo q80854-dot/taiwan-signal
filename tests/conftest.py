@@ -37,6 +37,8 @@ def _reset_twse_www_cooldown():
         twse_http._down_until = 0.0
         import data_fetcher
         data_fetcher._inst_xcheck_done = False
+        data_fetcher._inst_day_memo.clear()
+        data_fetcher._INST_RETRY_PAUSE = 0          # 12/08：T86 重試間隔，測試不真的等
     except Exception:
         pass
     # FinMind 的暫停／額度／快取也是模組層狀態（2026-12-01 起多個證交所來源失敗時會改問 FinMind）。
