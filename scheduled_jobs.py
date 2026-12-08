@@ -1704,6 +1704,11 @@ def _backfill_final_bars(today: str) -> bool:
     _q = realtime.snap_quality(live, mis_only=True)       # 只看 MIS（官方）涵蓋率：備援補的不進日 K（Codex 12/08 第 6 輪）
     if _lt.strftime("%Y-%m-%d") != today or _lt.hour * 60 + _lt.minute < 13 * 60 + 33 or _q is None or _q < realtime.SNAP_FULL:
         return False                    # 盤後快照還不完整：照舊整批抓（同時更新日報用的收盤快照）
+    # 全市場盤後快照要已確認 MIS 處理完收盤撮合（多數列 13:30 以後），補抓到的冷門股早於 13:30 才可信是「收盤沒有成交」
+    # （Codex 12/08 第 12 輪：補抓批次本身檔數少，無從整批判斷）；沒確認就照舊整批抓
+    _lq = live.get("quotes") or {}
+    if not realtime.mis_close_done(_lq, today, min_n=min(10, max(1, len(_lq)))):
+        return False
     have = old["bars"]
     _uni = [s for s in build_full_universe() if s.get("code")]
     if abs(len(_uni) - old["n_req"]) > 0.02 * old["n_req"]:
@@ -1730,7 +1735,10 @@ def _backfill_final_bars(today: str) -> bool:
            # 成交時間要有效；活躍股（500 張以上）即使 13:40 後也要 13:30 以後（鎖漲跌停除外）：活躍股少於 5 檔時
            # 整批判斷無從啟動，個別一檔回收盤前快取仍會被擋（Codex 12/08 第 11 輪 HIGH）
            and realtime.final_bar_time_ok(q.get("time"), _settled, q.get("volume_lots"), q.get("price"),
-                                          q.get("limit_up"), q.get("limit_down"))}
+                                          q.get("limit_up"), q.get("limit_down"))
+           # 盤後快照裡這檔的成交時間比補抓的晚：補抓回的是較舊的快取，不收（Codex 12/08 第 12 輪）
+           and not (isinstance(_lq.get(c), (list, tuple)) and len(_lq[c]) > 4 and _lq[c][4] == today
+                    and (realtime.hms_sec(_lq[c][3]) or 0) > (realtime.hms_sec(q.get("time")) or 0))}
     if add:
         bars = {**have, **add}
         store.set_meta("day_bars_mis", {"date": today, "at": _t.time(), "n": len(bars), "n_req": old["n_req"], "bars": bars})

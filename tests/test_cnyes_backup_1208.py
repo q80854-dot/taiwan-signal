@@ -13,6 +13,9 @@ TZ = pytz.timezone("Asia/Taipei")
 TODAY = "2026-12-08"
 
 
+# 盤後快照已確認 MIS 處理完收盤撮合（Codex 12/08 第 12 輪：補抓前要有這個證據）
+_SETTLED_Q = {f"Z{i}": [10, 10, 1, "13:30:00", "2026-12-04"] for i in range(10)}
+
 def _ep(h, m, s=0, d=8):
     return int(TZ.localize(datetime(2026, 12, d, h, m, s)).timestamp())
 
@@ -1107,7 +1110,7 @@ def test_backfill_settled_uses_request_time_not_finish_time(monkeypatch):
     from tests.test_codex_fetch_1204 import _bf_setup, _q, _ts_tpe
     meta = {"day_bars_mis": {"date": "2026-12-04", "n": 2, "n_req": 4,
                              "bars": {"A": [1, 2, 0.5, 1.5, 3], "B": [1, 1, 1, 1, 1]}},
-            "intraday_snapshot": {"at": _ts_tpe("13:35"), "n_stock_req": 4, "coverage": 0.95}}
+            "intraday_snapshot": {"quotes": _SETTLED_Q, "at": _ts_tpe("13:35"), "n_stock_req": 4, "coverage": 0.95}}
     A, st, asked = _bf_setup(monkeypatch, meta, {})
     clock = {"hm": (13, 39)}
     monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 4, *clock["hm"])))
@@ -1196,7 +1199,7 @@ def test_backfill_skips_unknown_time_after_1340(monkeypatch):
     from tests.test_codex_fetch_1204 import _bf_setup, _q, _ts_tpe
     meta = {"day_bars_mis": {"date": "2026-12-04", "n": 3, "n_req": 4,
                              "bars": {"A": [1, 2, 0.5, 1.5, 3], "B": [1, 1, 1, 1, 1], "C": [1, 1, 1, 1, 1]}},
-            "intraday_snapshot": {"at": _ts_tpe("13:35"), "n_stock_req": 4, "coverage": 0.95}}
+            "intraday_snapshot": {"quotes": _SETTLED_Q, "at": _ts_tpe("13:35"), "n_stock_req": 4, "coverage": 0.95}}
     A, st, asked = _bf_setup(monkeypatch, meta, {"D": _q(time=None)})
     monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 4, 13, 45)))
     assert A._backfill_final_bars("2026-12-04") is True
@@ -1311,7 +1314,7 @@ def test_round11_hms_and_final_bar_time():
     assert not ok("13:20:00", False, 10, now=now)                     # 13:40 前，早於 13:30 不收
     assert ok("13:20:00", True, 10, now=now)                          # 13:40 後冷門股照收
     assert not ok("13:20:00", True, 9000, 100, 110, 90, now=now)      # 13:40 後活躍股早於 13:30 不收（收盤前快取）
-    assert ok("13:20:00", True, 9000, 110, 110, 90, now=now)          # 鎖漲停：收盤可能沒有撮合，照收
+    assert not ok("13:20:00", True, 9000, 110, 110, 90, now=now)      # 鎖漲停也不例外（第 12 輪：無法證明收盤沒有撮合，留缺）
     assert not ok("13:50:00", True, 10, now=now)                      # 晚於現在
     assert not ok("08:59:00", True, 10, now=now) and not ok("1330", True, 10, now=now)
 
@@ -1334,7 +1337,7 @@ def test_round11_backfill_active_precl_cache_skipped(monkeypatch):
     class St:
         def __init__(self):
             self.d = {"day_bars_mis": {"date": today, "bars": {"9999": [1, 1, 1, 1, 1]}, "n_req": 3},
-                      "intraday_snapshot": {"at": 0}}
+                      "intraday_snapshot": {"at": 0, "quotes": {f"Z{i}": [10, 10, 1, "13:30:00", today] for i in range(10)}}}
         def get_meta(self, k, default=None): return self.d.get(k, default)
         def set_meta(self, k, v): self.d[k] = v
     st = St()
@@ -1380,3 +1383,65 @@ def test_round11_fresh_windows_cover_1324():
     from datetime import datetime
     q = {"volume_lots": 9000, "time": "13:05:00", "date": "2026-12-08"}
     assert not realtime._row_fresh(q, datetime(2026, 12, 8, 13, 24, 20))   # 13:24:00～13:24:30 不再有空檔
+
+
+# ── Codex 12/08 第 12 輪 ──────────────────────────────────────────
+def test_round12_hms_ascii_only():
+    import realtime
+    assert realtime.hms_sec("13:3²:00") is None and realtime.hms_sec("１３:30:00") is None
+
+
+def test_round12_index_fresh():
+    import realtime
+    from datetime import datetime
+    n = datetime(2026, 12, 8, 11, 30)
+    assert realtime.index_fresh({"date": "2026-12-08", "time": "11:25:00"}, n)
+    assert not realtime.index_fresh({"date": "2026-12-08", "time": "09:10:00"}, n)       # 同日但落後 10 分鐘以上
+    assert not realtime.index_fresh({"date": "2026-12-08", "time": "11:31:00"}, n)       # 晚於現在
+    assert not realtime.index_fresh({"date": "2026-12-08", "time": "11:25:00", "stale": True}, n)
+    assert realtime.index_fresh({"date": "2026-12-08", "time": "13:30:00"}, datetime(2026, 12, 8, 14, 0))
+
+
+def test_round12_backfill_requires_snapshot_settled_and_no_time_regress(monkeypatch):
+    import scheduled_jobs, realtime, state_store, stock_universe
+    from datetime import datetime, timezone, timedelta
+    today = "2026-12-08"
+
+    class St:
+        def __init__(self, quotes):
+            self.d = {"day_bars_mis": {"date": today, "bars": {"9999": [1, 1, 1, 1, 1]}, "n_req": 3},
+                      "intraday_snapshot": {"quotes": quotes,
+                                            "at": datetime(2026, 12, 8, 13, 36, tzinfo=timezone(timedelta(hours=8))).timestamp()}}
+        def get_meta(self, k, default=None): return self.d.get(k, default)
+        def set_meta(self, k, v): self.d[k] = v
+    monkeypatch.setattr(realtime, "snap_quality", lambda *a, **k: 1.0)
+    monkeypatch.setattr(stock_universe, "build_full_universe", lambda: [{"code": "9999"}, {"code": "1101"}, {"code": "1102"}])
+    monkeypatch.setattr(realtime, "now_tpe", lambda: datetime(2026, 12, 8, 13, 45))
+    q = lambda t: {"date": today, "price": 100, "open": 99, "high": 101, "low": 98, "volume_lots": 50, "time": t}
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, deadline=None: {"1101": q("13:10:00"), "1102": q("13:10:00")})
+    # 盤後快照多數列仍在 13:30 前：MIS 收盤沒確認，不走補抓
+    st = St({f"Z{i}": [10, 10, 1, "13:20:00", today] for i in range(10)})
+    monkeypatch.setattr(state_store, "store", st)
+    assert scheduled_jobs._backfill_final_bars(today) is False
+    # 已確認收盤，但 1102 在快照裡的成交時間（13:15）比補抓的（13:10）晚：補抓的是舊快取，不收
+    qs = {f"Z{i}": [10, 10, 1, "13:30:00", today] for i in range(10)}
+    qs["1102"] = [100, 100, 50, "13:15:00", today]
+    st = St(qs)
+    monkeypatch.setattr(state_store, "store", st)
+    assert scheduled_jobs._backfill_final_bars(today) is True
+    bars = st.d["day_bars_mis"]["bars"]
+    assert "1101" in bars and "1102" not in bars
+
+
+def test_round12_cnyes_index_rejected_on_prev_mismatch_or_stale():
+    from pathlib import Path
+    src = Path("realtime.py").read_text(encoding="utf-8")
+    assert "if not index_fresh(v, _n):" in src and "abs(float(_mp) - float(_cp)) > 0.005" in src
+
+
+def test_round12_overview_marks_index_final_official():
+    from pathlib import Path
+    src = Path("app.py").read_text(encoding="utf-8")
+    assert "final_official=realtime.index_final_official(v)" in src and "or not realtime.index_fresh(v)" in src
+    js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
+    assert "x.final_official===false" in js and "（非官方收盤值）" in js

@@ -95,7 +95,7 @@ async function fetchLiveStrip(){
         <div class="tv num">${_fmtN(x.price,2)}</div>
         <div class="tc num" style="color:${x.change==null?'var(--t3)':c}">${x.change==null?'—':`${up?'▲':'▼'} ${_fmtN(Math.abs(x.change),2)}`}　${_sg(x.change_pct,2)}%</div>
         <div class="tsp">${chart}${note}</div>
-        <div class="tm num"${x.stale||(x.date&&x.date!==todayISO())?' style="color:var(--warn)"':''}>${x.date&&x.date!==todayISO()?x.date+' ':''}${x.stale&&x.data_date?safe(x.data_date)+' ':''}${x.time||''}${x.stale?`（${safe(x.source||'日線')}備援，非即時）`:x.source?'・'+safe(x.source):''}</div></div>`;}).join('');
+        <div class="tm num"${x.stale||(x.date&&x.date!==todayISO())?' style="color:var(--warn)"':''}>${x.date&&x.date!==todayISO()?x.date+' ':''}${x.stale&&x.data_date?safe(x.data_date)+' ':''}${x.time||''}${x.stale?`（${safe(x.source||'日線')}備援，非即時）`:x.source?'・'+safe(x.source):''}${!d.market_open&&d.final&&x.final_official===false&&x.date===todayISO()&&!x.stale?'（非官方收盤值）':''}</div></div>`;}).join('');
     const b=d.breadth||{};let br='';
     /* 2026-12-03（MIS 限流事件）：快照沒抓到任何股票時不顯示 0／0。資料狀態另列一行、不依附在廣度條件內：
        股票今日報價涵蓋不到 9 成時標「部分資料」（每輪照實顯示最新一輪，不沿用舊報價） */

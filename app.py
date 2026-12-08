@@ -3108,7 +3108,9 @@ def api_public_pulse():
         return jsonify({"ok": bool(v), "name": name, "price": price, "prev": prev, "chg": chg, "pct": pct,
                         "date": vdate, "price_type": price_type, "source": src,
                         # 不是今天的即時值（官方日線備援、或最後成功值是前幾天的）：照實標示，畫面不可當成今天盤中
-                        "stale": price_type == "snapshot" and bool(v) and (bool(v.get("stale")) or (vdate or "") != today),
+                        # 同日但成交時間落後 10 分鐘以上的盤中值也不算即時（Codex 12/08 第 12 輪）
+                        "stale": price_type == "snapshot" and bool(v) and (bool(v.get("stale")) or (vdate or "") != today
+                                                                         or not realtime.index_fresh(v)),
                         "feed": v.get("source") if price_type == "snapshot" else None,
                         "as_of": (v.get("time") or snap_time) if price_type == "snapshot" else None,
                         "series": series[-80:], "market_open": realtime.market_open(),
@@ -3299,7 +3301,9 @@ def api_intraday_overview():
             logger.warning(f"api_intraday_overview index_last: {_e}")
         from stock_universe import snap_is_final, yahoo_codes
         final = bool(at and snap_is_final(snap, _t.time()))
-        _live_ix = lambda v: (v or {}).get("date") == today and not (v or {}).get("stale")
+        _live_ix = lambda v: realtime.index_fresh(v or {})       # 日期是今天、不是日線、盤中成交時間不落後 10 分鐘（Codex 12/08 第 12 輪）
+        # 各指數自己標是否為官方（MIS）收盤定案值：快照在收盤後拍，不代表每個指數都是官方收盤（Codex 12/08 第 12 輪）
+        idx = {k: (dict(v, final_official=realtime.index_final_official(v)) if isinstance(v, dict) else v) for k, v in idx.items()}
         _six = (snap.get("indices") or {}).values()      # 「即時」只看這一輪快照本身（補上的最後成功值可能是較早的）
         fresh = bool(at and age is not None and age <= 600 and any(_live_ix(v) for v in _six))
         if final and any(_live_ix(v) for v in (snap.get("indices") or {}).values()):
