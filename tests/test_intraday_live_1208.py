@@ -168,12 +168,12 @@ def test_index_tick_writes_series(monkeypatch):
     assert cur["last"]["TAIEX"]["open"] == 27050.0
 
 
-def test_index_tick_registered_every_minute_in_session():
+def test_index_tick_registered_every_20s_in_session():
     from tests._appsrc import app_source
     src = app_source()
     line = [ln for ln in src.splitlines() if 'id="index_tick"' in ln]
     assert len(line) == 1
-    assert 'hour="9-13", minute="*", day_of_week="mon-fri"' in line[0] and "max_instances=1" in line[0]
+    assert 'hour="9-13", minute="*", second="10,30,50", day_of_week="mon-fri"' in line[0] and "max_instances=1" in line[0]
 
 
 @pytest.fixture()
@@ -248,7 +248,7 @@ def test_frontend_uses_today_live_ohlc_before_official_daily():
     st = dict(_stats(out))
     assert st["開盤"] == "27050.00" and st["最高"] == "27300.00" and st["最低"] == "26950.00"
     assert st["現價"] == "27250.00" and st["漲跌點"] == "+250.00" and st["振幅"] == "1.30%"
-    assert "今日證交所即時行情（11:00 取點，盤中約每分鐘更新）" in out and "12/7 證交所日線" not in out
+    assert "今日證交所即時行情（11:00 取點，盤中約每 20 秒更新）" in out and "12/7 證交所日線" not in out
     # 橫軸依時間：09:01 在最左附近，11:00 在 120/270 處（不是拉滿整張圖）
     d = re.search(r'<path d="(M[^"]+)" fill="none"', out).group(1)
     xs = [float(m) for m in re.findall(r"[ML]([\d.]+),", d)]
@@ -464,7 +464,10 @@ def test_round2_out_of_session_seconds_dropped_and_prev_checked_on_kept_points()
     assert "35000.00" not in out and "昨收 27000.00" in out
 
 
-def test_round2_one_index_failing_does_not_trip_breaker(monkeypatch):
+def test_round2_one_request_per_round_and_partial_ok_resets_breaker(monkeypatch):
+    """站主選每 20 秒：加權＋櫃買合併成 1 個 MIS 請求；只回加權（櫃買沒成交或缺列）時，加權照記、不算失敗。"""
+    calls = []
+
     class OK:
         status_code = 200
 
@@ -472,25 +475,19 @@ def test_round2_one_index_failing_does_not_trip_breaker(monkeypatch):
             return {"msgArray": [{"c": "t00", "z": "27100", "y": "27000", "o": "27050", "h": "27200", "l": "27000",
                                   "t": "10:00:00", "d": realtime.now_tpe().strftime("%Y%m%d"), "n": "x"}]}
 
-    class Bad:
-        status_code = 429
-
-        def json(self):
-            raise ValueError
-
     class Sess:
         def get(self, url, params=None, **k):
-            return OK() if params["ex_ch"].startswith("tse") else Bad()
+            calls.append(params["ex_ch"])
+            return OK()
 
     monkeypatch.setattr(realtime, "_get_session", lambda: Sess())
     monkeypatch.setattr(realtime, "_mis_throttle", lambda: None)
     monkeypatch.setattr(realtime.time, "sleep", lambda s: None)
-    monkeypatch.setitem(realtime._stats, "mis_consec_fail", 0)
+    monkeypatch.setitem(realtime._stats, "mis_consec_fail", 1)
     monkeypatch.setitem(realtime._stats, "mis_breaker_until", None)
-    monkeypatch.setitem(realtime._stats, "mis_trips", 0)
-    for _ in range(4):
-        out = realtime.fetch_indices(fallback=False)
-    assert "TAIEX" in out and "OTC" not in out
+    out = realtime.fetch_indices(fallback=False)
+    assert calls == ["tse_t00.tw|otc_o00.tw"]          # 一輪只打 1 次
+    assert out["TAIEX"]["price"] == 27100.0 and "OTC" not in out
     assert realtime._stats["mis_consec_fail"] == 0 and not realtime._mis_breaker_open()
 
 
@@ -534,4 +531,4 @@ def test_round2_after_close_tick_refreshes_series_until_official():
     with open(os.path.join(ROOT, "templates", "dashboard", "34-radar-market.js"), encoding="utf-8") as f:
         s = f.read()
     fn = s[s.index("function m6IntraTick(){"):s.index("function m6Draw(){")]
-    assert "needSer=!(sr.date===td&&(sr.official||{}).TAIEX)" in fn and "m<810" in fn and "m>825&&k%5" in fn
+    assert "needSer=!(sr.date===td&&(sr.official||{}).TAIEX)" in fn and "m<810" in fn and "(m<=825?k%3:k%15)" in fn and "},20e3);}" in fn

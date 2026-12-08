@@ -395,44 +395,43 @@ def fetch_indices(fallback: bool = True) -> Dict[str, Dict]:
     櫃買＝TPEx OpenAPI），確保首頁不整塊空白（備援值為官方收盤、非盤中即時，標 stale）。
     fallback=False：只要 MIS 即時值（每分鐘的分時取點用；取不到就不記，不用日線值充數）。"""
     out = {}
-    tot_try = tot_bad = 0
-    for key, ex, nm in (("TAIEX", "tse_t00.tw", "加權指數"), ("OTC", "otc_o00.tw", "櫃買指數")):
-        q = None
-        n_try = 0 if _mis_breaker_open() else 2
-        n_bad = 0                                    # 連線失敗、非 200、非 JSON（限流／WAF）的次數；200 但尚無成交不算
-        for attempt in range(n_try):   # 斷路中直接走下方官方日線備援
-            try:
-                _mis_throttle()                      # ★ 2026-12-04（Codex）：指數也走全域節流，不在快照批次之間插隊
-                if _mis_breaker_open():
-                    n_try = 0
-                    break
-                r = _get_session().get(MIS_URL, params={"ex_ch": ex, "json": "1", "delay": "0",
-                                                        "_": int(time.time() * 1000)}, timeout=(8, 10))
-                if r.status_code != 200:
-                    n_bad += 1
-                    rows = []
-                else:
-                    rows = r.json().get("msgArray") or []
-                q = parse_mis_row(rows[0]) if rows else None
-                if q and q.get("price"):
-                    break
-            except Exception as e:
-                _stats["last_error"] = f"指數: {e}"
+    # 2026-12-08 站主選「每 20 秒」：加權與櫃買合併成一次 MIS 請求（ex_ch 以 | 分隔），每輪只打 1 次；
+    # 只有連線失敗、非 200、非 JSON（限流／WAF）才重試一次；200 但尚無成交（開盤前）不重試、不算失敗。
+    want = {"t00": ("TAIEX", "加權指數"), "o00": ("OTC", "櫃買指數")}
+    n_try = 0 if _mis_breaker_open() else 2      # 斷路中直接走下方官方日線備援
+    n_bad = 0
+    got = {}
+    for attempt in range(n_try):
+        try:
+            _mis_throttle()                          # ★ 2026-12-04（Codex）：指數也走全域節流，不在快照批次之間插隊
+            if _mis_breaker_open():
+                n_try = attempt
+                break
+            r = _get_session().get(MIS_URL, params={"ex_ch": "tse_t00.tw|otc_o00.tw", "json": "1", "delay": "0",
+                                                    "_": int(time.time() * 1000)}, timeout=(8, 10))
+            if r.status_code != 200:
                 n_bad += 1
-                q = None
-            if attempt == 0:
-                time.sleep(0.5)
-        tot_try += n_try
-        tot_bad += n_bad
-        if q and q.get("price"):
-            out[key] = {"name": nm, "price": q["price"], "prev_close": q["prev_close"], "change": q["change"],
-                        "change_pct": q["change_pct"], "open": q.get("open"), "high": q["high"], "low": q["low"],
-                        "time": q["time"], "date": q["date"]}
+            else:
+                for row in (r.json().get("msgArray") or []):
+                    q = parse_mis_row(row)
+                    if q and q.get("price") and q.get("code") in want:
+                        got[q["code"]] = q
+                break                                # 200：有回應就不再重試（沒成交的指數本輪不記）
+        except Exception as e:
+            _stats["last_error"] = f"指數: {e}"
+            n_bad += 1
+        if attempt == 0:
+            time.sleep(0.5)
+    for code, q in got.items():
+        key, nm = want[code]
+        out[key] = {"name": nm, "price": q["price"], "prev_close": q["prev_close"], "change": q["change"],
+                    "change_pct": q["change_pct"], "open": q.get("open"), "high": q["high"], "low": q["low"],
+                    "time": q["time"], "date": q["date"]}
     # 斷路計數（2026-12-08 Codex）：這一輪有任一指數取到即時值，代表 MIS 正常，連續失敗歸零（不讓櫃買單一故障把
-    # 加權與個股報價一起斷路）；兩個指數都取不到、且每次嘗試都是連線失敗或非 200，才算一次失敗。
+    # 加權與個股報價一起斷路）；每次嘗試都是連線失敗或非 200，才算一次失敗。
     if out:
         _stats["mis_consec_fail"] = 0
-    elif tot_try and tot_bad >= tot_try:
+    elif n_try and n_bad >= n_try:
         _mis_note_batch_failure()
     # 備援：MIS 取不到的指數改用官方日線值（避免首頁指數／走勢圖整塊空白）。
     missing = [k for k in ("TAIEX", "OTC") if k not in out]
