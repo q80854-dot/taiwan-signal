@@ -3282,11 +3282,16 @@ def api_intraday_overview():
                         "coverage": realtime.snap_quality(snap) if snap else None,
                         "n_stock_req": snap.get("n_stock_req"), "n_stock_today": snap.get("n_stock_today"),
                         # Yahoo 備援：快照補了幾檔、其中實際算進漲跌家數的股票幾檔（2026-12-08）
-                        "n_mis_today": snap.get("n_mis_today"), "n_yahoo": len(snap.get("quotes_yahoo") or {}),
+                        "n_mis_today": snap.get("n_mis_today"),
+                        # 新格式 quotes_yahoo＋舊格式第 11 欄標 yahoo 的列都算（Codex 第 4 輪）
+                        "n_yahoo": len(snap.get("quotes_yahoo") or {}) + sum(
+                            1 for q in (snap.get("quotes") or {}).values() if len(q) > 10 and q[10] == "yahoo"),
                         "n_yahoo_breadth": (snap.get("breadth") or {}).get("n_yahoo") or 0,
                         # 廣度自己的新鮮度（快照是今天、10 分鐘內，或今日收盤定案）；指數全缺時畫面用它判斷（Codex 第 3 輪）
+                        # 還要有可判定漲跌的股票，才算「廣度是新的」（全部未知時不標盤中即時；Codex 第 4 輪）
                         "breadth_fresh": bool(at and (final or (age is not None and age <= 600))
-                                              and datetime.fromtimestamp(at, realtime.TZ).date() == realtime.now_tpe().date()),
+                                              and datetime.fromtimestamp(at, realtime.TZ).date() == realtime.now_tpe().date()
+                                              and sum((snap.get("breadth") or {}).get(k) or 0 for k in ("up", "down", "flat")) > 0),
                         # 取樣時間；快照不是今天的就連日期一起顯示（跨日沿用的舊快照不能看起來像今天）
                         "snap_time": _snap_time_label(at),
                         "snap_today": (datetime.fromtimestamp(at, realtime.TZ).date() == realtime.now_tpe().date()) if at else None,

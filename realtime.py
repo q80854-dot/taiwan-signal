@@ -452,7 +452,8 @@ def snapshot(universe: List[Dict]) -> Dict:
     _today0 = now_tpe().strftime("%Y-%m-%d")
     n_mis = len(quotes)
     n_mis_today = sum(1 for q in quotes.values() if q.get("date") == _today0)
-    # 2026-12-08 站主核准：MIS 這一輪今日報價不到一半（限流、斷線）時，盤中改用 Yahoo 股市補 MIS 沒回或不是今天的代號。
+    # 2026-12-08 站主核准（同日要求無縫銜接）：盤中只要 MIS 這一輪有代號沒回或不是今天，同一輪就用 Yahoo 股市補那幾檔；
+    # MIS 斷路中（_skipped0）時 fetch_mis 不送請求、立即返回，直接由 Yahoo 補全部。下一輪 MIS 恢復就自動回到 MIS。
     # 只補畫面顯示用的盤中快照；收盤定案（13:30 之後）不補，定案日 K 只收 MIS（見 scheduled_jobs._take_snapshot）
     # 指數先抓（比 Yahoo 補個股重要），Yahoo 用剩下的時間（Claude 審查 12/08：整輪不可超過 5 分鐘排程間隔）
     indices = fetch_indices()
@@ -460,7 +461,8 @@ def snapshot(universe: List[Dict]) -> Dict:
     yq: Dict[str, Dict] = {}
     _hm = now_tpe().hour * 60 + now_tpe().minute
     _deadline = t0 + 230                     # 留餘裕給最後一個請求逾時與後續工作（會員到價檢查）
-    if pairs and n_mis_today * 2 < len(pairs) and 9 * 60 <= _hm < 13 * 60 + 30 and time.time() < _deadline - 20:
+    _gap = any((quotes.get(c) or {}).get("date") != _today0 for c, _m in pairs)
+    if pairs and _gap and 9 * 60 <= _hm < 13 * 60 + 30 and time.time() < _deadline - 20:
         try:
             import yahoo_quotes
             # 代號連同市場一起傳：只收同市場的 Yahoo 列（Codex 12/08 第 3 輪）

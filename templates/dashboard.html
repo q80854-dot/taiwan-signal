@@ -8030,7 +8030,8 @@ async function fetchLiveStrip(){
     if(d.ok&&d.market_open&&!_liveStripT)_liveStripT=setInterval(()=>{if(document.hidden)return;fetchLiveStrip();},30000);
     if(!d.ok||(!_hasIdx&&!(_b0.up!=null&&(_b0.up+_b0.down+(_b0.flat||0))>0)&&!d.n_yahoo)){el.hidden=true;const w0=document.getElementById('ov-live-wrap');if(w0)w0.hidden=true;return;}
     const ser=(sr&&sr.series)||{};
-    const _fr=_hasIdx?d.fresh:d.breadth_fresh;   /* 指數全缺時，用廣度自己的新鮮度 */
+    /* 狀態：指數即時或廣度即時任一成立就是盤中即時；各指數另依自己的日期／日線備援標示（Codex 第 4 輪） */
+    const _fr=!!(d.fresh||d.breadth_fresh);
     const st=d.market_open?(_fr?['live','盤中即時']:['late','資料延遲']):(d.final?['closed','今日收盤・最終']:['closed','休市']);
     const tiles=!_hasIdx?'<div class="mut" style="font-size:12px">加權／櫃買指數：—（這一輪指數讀不到）</div>':Object.entries(d.indices).map(([k,x])=>{
       const up=x.change>=0,c=up?'var(--up)':'var(--down)';
@@ -8041,7 +8042,7 @@ async function fetchLiveStrip(){
         <div class="tv num">${_fmtN(x.price,2)}</div>
         <div class="tc num" style="color:${x.change==null?'var(--t3)':c}">${x.change==null?'—':`${up?'▲':'▼'} ${_fmtN(Math.abs(x.change),2)}`}　${_sg(x.change_pct,2)}%</div>
         <div class="tsp">${chart}${note}</div>
-        <div class="tm num">${x.date&&x.date!==todayISO()?x.date+' ':''}${x.time||''}</div></div>`;}).join('');
+        <div class="tm num"${x.stale||(x.date&&x.date!==todayISO())?' style="color:var(--warn)"':''}>${x.date&&x.date!==todayISO()?x.date+' ':''}${x.time||''}${x.stale?'（日線備援，非即時）':''}</div></div>`;}).join('');
     const b=d.breadth||{};let br='';
     /* 2026-12-03（MIS 限流事件）：快照沒抓到任何股票時不顯示 0／0。資料狀態另列一行、不依附在廣度條件內：
        股票今日報價涵蓋不到 9 成時標「部分資料」（每輪照實顯示最新一輪，不沿用舊報價） */
@@ -8053,6 +8054,7 @@ async function fetchLiveStrip(){
       br=`<div class="breadth"><div class="bl"><span>市場廣度${b.scope?`<small style="color:var(--t3)">（${safe(b.scope)}）</small>`:''}</span><span class="num"><b style="color:var(--up)">上漲 ${b.up}</b>　<b style="color:var(--down)">下跌 ${b.down}</b>　平盤 ${b.flat}　漲停 <b style="color:var(--up)">${_lmOk?b.limit_up:'—'}</b>　跌停 <b style="color:var(--down)">${_lmOk?b.limit_down:'—'}</b></span></div>
         <div class="bb" role="img" aria-label="上漲${b.up}檔、平盤${b.flat}檔、下跌${b.down}檔"><i style="width:${b.up/tot*100}%;background:var(--up)"></i><i style="width:${(b.flat||0)/tot*100}%;background:var(--line2)"></i><i style="width:${b.down/tot*100}%;background:var(--down)"></i></div></div>`;
     }
+    if(!br&&d.n_yahoo)br='<div class="breadth"><div class="bl"><span>市場廣度</span><span class="num">—（這一輪能判定漲跌的股票不足）</span></div></div>';
     const _cv=d.coverage,_dn=[];
     if(_cv!=null&&_cv<0.9)_dn.push(d.n_stock_req!=null
       ?`部分資料：股票只取得 ${_fmtN(d.n_stock_today,0)}／${_fmtN(d.n_stock_req,0)} 檔的當日報價${_bt>0?'，上面的漲跌家數只算這些':''}`

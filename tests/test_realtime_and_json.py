@@ -85,7 +85,7 @@ def test_breadth_and_fresh_prices(monkeypatch):
     q = {"A": {"date": "2026-10-07", "price": 11.0, "prev_close": 10.0, "limit_up": 11.0, "limit_down": 9.0},
          "B": {"date": "2026-10-07", "price": 9.0, "prev_close": 10.0, "limit_up": 11.0, "limit_down": 9.0},
          "C": {"date": "2026-10-07", "price": 10.0, "prev_close": 10.0},
-         "D": {"date": "2026-10-07", "price": None, "prev_close": 10.0},
+         "D": {"date": "2026-10-07", "price": None, "prev_close": 10.0, "vol_zero": True},   # 12/08：確認 0 量才算未成交
          "E": {"date": "2026-10-06", "price": 10.0, "prev_close": 10.0}}
     b = realtime.compute_breadth(q, "2026-10-07")
     assert (b["up"], b["down"], b["flat"], b["limit_up"], b["limit_down"], b["no_trade"], b["stale"]) == (1, 1, 1, 1, 1, 1, 1)

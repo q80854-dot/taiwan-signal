@@ -50,10 +50,16 @@ class _Resp:
 
 
 class _Sess:
-    def __init__(self, pages, fail=False):
-        self.pages, self.fail, self.urls = pages, fail, []
+    """假 Yahoo。lists=None：指定代號查詢一律失敗（HTTP 500），測試改走類股掃描；給 {代號.市場: 列} 就照代號回。"""
+    def __init__(self, pages, fail=False, lists=None):
+        self.pages, self.fail, self.urls, self.lists, self.list_urls = pages, fail, [], lists, []
 
     def get(self, url, **k):
+        if url.startswith(yq.LIST_URL):
+            self.list_urls.append(url)
+            if self.lists is None or self.fail:
+                return _Resp(code=500, text="err")
+            return _Resp(js=[self.lists[sym] for sym in url[len(yq.LIST_URL):].split(",") if sym in self.lists])
         self.urls.append(url)
         if url == yq.CLASS_URL:
             return _Resp(text=CLASS_HTML)
@@ -137,9 +143,9 @@ def test_snapshot_fills_missing_from_yahoo_and_marks_source(monkeypatch):
 
 def test_snapshot_no_yahoo_when_mis_ok_or_after_close(monkeypatch):
     mis = {c: {"code": c, "price": 10.0, "prev_close": 10.0, "volume_lots": 1, "time": "12:00:00", "date": "2026-12-08"}
-           for c in ("1101", "1102", "2330")}
+           for c in ("1101", "1102", "2330", "2317")}
     called = _snap_env(monkeypatch, 11 * 60, mis, {"2317": _yq("2317")})
-    assert realtime.snapshot(UNI)["n_yahoo"] == 0 and "want" not in called    # MIS 有四分之三：不叫 Yahoo
+    assert realtime.snapshot(UNI)["n_yahoo"] == 0 and "want" not in called    # MIS 全部有今天報價：不叫 Yahoo
     called = _snap_env(monkeypatch, 13 * 60 + 35, {}, {"2317": _yq("2317")})
     assert realtime.snapshot(UNI)["n_yahoo"] == 0 and "want" not in called    # 收盤定案時段不補
 
@@ -443,3 +449,54 @@ def test_overview_reports_yahoo_counts_and_breadth_freshness(monkeypatch):
     with A.app.test_request_context("/api/intraday/overview"):
         d = A.api_intraday_overview().get_json()
     assert d["n_yahoo"] == 3 and d["n_yahoo_breadth"] == 1 and d["breadth_fresh"] is True and d["fresh"] is False
+
+
+# ---- 無縫銜接（站主 12/08）＋ Codex 第 4 輪 ----
+
+def test_symbol_batches_fill_only_missing_and_no_sweep(monkeypatch):
+    _fresh(monkeypatch)
+    monkeypatch.setattr(yq, "_BATCH", 2)
+    lists = {"1101.TW": _row("1101.TW"), "1102.TW": _row("1102.TW"), "6488.TW": _row("6488.TWO", price="541")}
+    s = _Sess({}, lists=lists)
+    out = yq.fetch_market({"1101": "TSE", "1102": "TSE", "6488": "TSE"}, "2026-12-08", session=s)
+    assert set(out) == {"1101", "1102"}                           # 6488 要上市，Yahoo 回上櫃：不收
+    assert len(s.list_urls) == 2 and s.urls == []                 # 兩批指定代號查詢；成功就不掃類股
+    assert yq.status()["last_mode"] == "list"
+
+
+def test_symbol_batch_failure_falls_back_to_sweep(monkeypatch):
+    _fresh(monkeypatch)
+    pages = {"exchange=TAI;offset=0;sectorId=1": {"list": [_row("1101.TW")], "pagination": {"nextOffset": None}}}
+    s = _Sess(pages)                                              # 指定代號查詢失敗
+    out = yq.fetch_market({"1101": "TSE"}, "2026-12-08", session=s)
+    assert set(out) == {"1101"} and yq.status()["last_mode"] == "list+sweep"
+
+
+def test_snapshot_fills_even_small_gap(monkeypatch):
+    mis = {c: {"code": c, "price": 10.0, "prev_close": 10.0, "volume_lots": 1, "time": "11:00:00", "date": "2026-12-08"}
+           for c in ("1101", "1102", "2330")}
+    called = _snap_env(monkeypatch, 11 * 60, mis, {"2317": _yq("2317")})
+    snap = realtime.snapshot(UNI)
+    assert called["want"] == ["2317"] and snap["n_yahoo"] == 1     # MIS 只漏 1 檔也當輪補上（無縫銜接）
+
+
+def test_prev_must_be_on_price_grid():
+    assert not yq.prev_matches_limits(10.19, 11.2, 9.18, False)   # 10 元以上跳 0.05：10.19 不是合法價位
+    assert yq.prev_matches_limits(10.2, 11.2, 9.18, False)
+
+
+def test_explicit_zero_volume_only():
+    assert yq._is_zero("0") and yq._is_zero(0) and yq._is_zero({"raw": "0"}) and yq._is_zero("0.00")
+    assert not yq._is_zero("0,,0") and not yq._is_zero("1e-400") and not yq._is_zero(None) and not yq._is_zero("-")
+
+
+def test_get_hard_deadline_even_when_headers_hang(monkeypatch):
+    import threading
+    ev = threading.Event()
+    sess = type("S", (), {"get": lambda self, url, **k: ev.wait(5) or None})()
+    import pytest
+    t = yq.time.time()
+    with pytest.raises(RuntimeError):
+        yq._get(sess, "u", t + 1.5)
+    assert yq.time.time() - t < 3                                 # 對方卡住不回標頭：到期就不等
+    ev.set()
