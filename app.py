@@ -715,6 +715,77 @@ def _overview_with_timeout(fn, timeout: float = 20.0):
         return {"can_trade": False, "market_status": "data_error", "data_error_reason": f"overview_error:{type(e).__name__}"}
 
 
+# ★ 2026-12-09 記憶體／效能計畫 Step 2a（站主核准）：/api/state 背景刷新（stale-while-revalidate）。
+# 正式站日誌：快取剛過期的那一次請求要同步等「市場總覽」1–2 秒、「重大訊息」約 1 秒，每 5～15 分鐘卡一次。
+# 改成：快取過期但還在「可沿用期間」（TTL 的 2 倍）內 → 先回上一次的資料、背景單飛重抓；
+# 超過可沿用期間或完全沒有資料（開機、掃描開始清快取）→ 照舊同步抓（市場總覽仍有 20 秒總逾時）。
+# 資料誠實：沿用的市場總覽帶著它自己的 fetched_at（前端「資料 HH:MM（N 分鐘前）」徽章照實顯示），
+# 另加 stale_sec；重大訊息徽章另回 material_news_stale_sec。
+import threading as _threading
+_SWR_RUNNING: set = set()
+_SWR_LOCK = _threading.Lock()
+
+
+def _swr_refresh(key: str, fn) -> bool:
+    """同一份資料同一時間只排一個背景重抓（排進 _OV_POOL）；已有在跑的就不再排。回傳是否有排入。"""
+    with _SWR_LOCK:
+        if key in _SWR_RUNNING:
+            return False
+        _SWR_RUNNING.add(key)
+
+    def _run():
+        try:
+            fn()
+        except Exception as e:
+            logger.warning(f"背景重抓 {key} 失敗（下次請求再試）：{type(e).__name__}: {e}")
+        finally:
+            with _SWR_LOCK:
+                _SWR_RUNNING.discard(key)
+    try:
+        _OV_POOL.submit(_run)
+        return True
+    except Exception as e:   # 程序關閉中等情況：釋放旗標，呼叫端照舊回沿用資料
+        with _SWR_LOCK:
+            _SWR_RUNNING.discard(key)
+        logger.warning(f"背景重抓 {key} 無法排入：{e}")
+        return False
+
+
+def _overview_for_state():
+    """/api/state 用的市場總覽：新鮮 → 直接回；過期但在 2 倍 TTL 內 → 回上一次的資料（加 stale_sec）並背景重抓；
+    其餘 → 同步抓（_overview_with_timeout）。只給畫面用；掃描與風控仍直接呼叫 fetch_market_overview()。"""
+    import data_fetcher as _df
+    ttl = _df._overview_ttl()
+    fresh = _df._cache_get("market_overview", ttl)
+    if fresh:
+        return fresh
+    e = _df._cache.get("market_overview")
+    age = (_time.time() - e["ts"]) if isinstance(e, dict) and e.get("ts") else None
+    if age is not None and age < 2 * ttl and isinstance(e.get("data"), dict) and e["data"]:
+        _swr_refresh("market_overview", _df.fetch_market_overview)
+        return dict(e["data"], stale_sec=int(age))
+    return _overview_with_timeout(_df.fetch_market_overview)
+
+
+def _material_news_for_state():
+    """/api/state 側邊欄徽章用的重大訊息（數量＋是否抓成功）。快取過期但在 2 倍 TTL 內 → 回上一次的結果並背景重抓。
+    回傳 (risk_map, ok, stale_sec 或 None)。"""
+    import fundamentals as _fu
+    fresh = _fu._cache_get("material_news_risk_map")
+    if fresh is not None:
+        return fresh, _fu.material_news_fetch_ok(), None
+    e = _fu._cache.get("material_news_risk_map")
+    ttl = _fu._TTL_OVERRIDE.get("material_news_risk_map", _fu._CACHE_TTL_SEC)
+    age = (_time.time() - e["ts"]) if isinstance(e, dict) and e.get("ts") else None
+    last_ok = (_fu._cache.get("material_news_fetch_ok") or {}).get("data")   # 最近一次抓取的結果（不看期限）
+    if age is not None and age < 2 * ttl and isinstance(e.get("data"), dict) and last_ok is True:
+        # 只有「最近一次抓取是成功的」才沿用；最近一次失敗就照舊走同步路徑（2 分鐘內不重打、回報失敗）
+        _swr_refresh("material_news_risk_map", _fu.fetch_material_news_risk_map)
+        return e["data"], True, int(age)
+    m = _fu.fetch_material_news_risk_map()
+    return m, _fu.material_news_fetch_ok(), None
+
+
 import time as _time   # 下方 1600 行附近也會 import；這裡先載入供計時使用
 _PROC_START = _time.time()
 _STATE_TIMING = {"n": 0, "slow": 0, "recent": []}   # 程序內統計（最近 50 筆分段耗時），站主診斷用
@@ -834,7 +905,7 @@ def api_state():
         from state_store  import store
         from risk_manager import get_system_status
         _lap("import")
-        market   = _overview_with_timeout(fetch_market_overview)
+        market   = _overview_for_state()
         _lap("overview")
         session  = get_market_session()
         _lap("session")
@@ -850,11 +921,10 @@ def api_state():
         # /api/diagnostics/quality_and_news 已經在用的呼叫一樣輕量，可以放
         # 進每 30 秒被前端輪詢一次的 /api/state 不會拖慢回應。完整清單另外走
         # /api/material_news（見下方），這裡只回傳數量+狀態給側邊欄徽章用。
+        news_stale = None
         try:
-            from fundamentals import fetch_material_news_risk_map, material_news_fetch_ok
-            _news_map = fetch_material_news_risk_map()
+            _news_map, news_ok, news_stale = _material_news_for_state()
             news_count = sum(len(v) for v in _news_map.values())
-            news_ok = material_news_fetch_ok()
         except Exception as _e:
             logger.warning(f"api_state: material_news 讀取失敗（不影響其餘欄位）: {_e}")
             news_count, news_ok = 0, False
@@ -893,6 +963,7 @@ def api_state():
             "scan_funnel":    funnel,
             "material_news_count": news_count,
             "material_news_ok":    news_ok,
+            "material_news_stale_sec": news_stale,   # 非 None：徽章數量是上一次抓到的結果（幾秒前），背景正在重抓
             "today_final":         today_final,
             # ★ 2026-11-29 資料源備援總檢查 A7：本次回應期間資料庫有讀取失敗 → 勝率、訊號清單等可能是「讀不到」的假空值
             "db_ok":               store.last_read_error_at < _t_req,
