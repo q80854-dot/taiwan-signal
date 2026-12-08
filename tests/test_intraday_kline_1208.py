@@ -56,7 +56,9 @@ def test_official_minute_bars_exclude_preopen_and_compute_volume():
     assert b["13:30"][1:5] == [111.0, 111.0, 111.0, 111.0]          # 收盤只有 13:30:00 一筆
     # 量：該分鐘最後一筆累積值減前一分鐘最後一筆（09:00 從 09:00:00 起算）；金額 百萬 → 億
     assert b["09:00"][5:] == [9.0, 100, 10] and b["09:01"][5:] == [1.0, 30, 2] and b["13:30"][5:] == [10.0, 200, 10]
-    assert sum(x[5] for x in d["bars"]) == 25.0                     # 與 13:30 累積金額 2500 百萬一致
+    # 測試資料 09:02～13:28 沒有統計列：13:29 那根的前一分鐘沒有累積值 → 量給 None，不吃進好幾分鐘的量（12/08 審查 L1）
+    assert b["13:29"][5:] == [None, None, None]
+    assert sum(x[5] for x in d["bars"] if x[5] is not None) == 20.0
     assert d["orders"][-1] == ["13:30", 60, 900, 25, 310, 30, 400, 25.0]
 
 
@@ -136,7 +138,7 @@ def fake(monkeypatch):
                 raise bars
             return dict({"bars": bars}, **(extra or {}))
         monkeypatch.setitem(ik._FETCH, src, f)
-    monkeypatch.setattr(ik, "prev_compare", lambda p: None)
+    monkeypatch.setattr(ik, "prev_compare", lambda p, fetch=True: None)
     yield mk, calls
     ik._cache.clear()
 
@@ -311,3 +313,122 @@ def test_dashboard_built_with_kline_and_card_title():
     with open(os.path.join(ROOT, "templates", "dashboard.html"), encoding="utf-8") as f:
         html = f.read()
     assert "function k8Html(" in html and "加權指數 · 當日 K 線" in html and "#m6-kcard.k8-on .m6-line{display:none}" in html
+
+
+# ───────── 12/08 獨立審查修正 ─────────
+def test_review_cnyes_frozen_1330_without_auction_print_is_dropped():
+    """M3：還沒收到 13:31～13:35 真正收盤那筆時，鉅亨 13:30 是競價凍結值 → 不收，也就不算「完整」。"""
+    rows = [("09:00", 99.0, 100.0, 98.0, 100.0, 5.0e8), ("13:29", 110.0, 110.0, 110.0, 110.0, 1e8),
+            ("13:30", 110.5, 110.5, 110.5, 110.5, None)]
+    d = ik.parse_cnyes(_cnyes(rows), YMD)
+    assert [x[0] for x in d["bars"]] == ["09:00", "13:29"] and not ik._complete("cnyes", d)
+
+
+def test_review_mis_close_check_is_strict_at_1330():
+    bars = [["13:30", 39023.82, 39023.82, 39023.82, 39023.82, None, None, None]]
+    c = ik.cross_check(bars, None, {"price": 38976.81, "time": "13:30:00"})   # 差 0.12%：盤中可接受，收盤不行
+    assert c["status"] == "fail"
+
+
+def test_review_official_complete_needs_stat_at_1330():
+    """L2：指數到 13:30 但委託成交統計停在 13:29:55 → 不算完整（不快取 6 小時）。"""
+    d = ik.parse_official(_idx(IDX), _stat(STAT[:-1]), YMD)
+    assert d["bars"][-1][0] == "13:30" and d["orders"][-1][0] == "13:29" and not ik._complete("official", d)
+    assert ik._complete("official", ik.parse_official(_idx(IDX), _stat(STAT), YMD))
+
+
+def test_review_errors_shown_to_members_are_categories_not_raw(fake):
+    """M2：例外原文（主機、網址、連線細節）只寫日誌，回應只給中文類別。"""
+    import requests as rq
+    mk, calls = fake
+    mk("official", _bars("10:30"), {"stat_ok": True})
+    mk("cnyes", rq.exceptions.ConnectTimeout(
+        "HTTPSConnectionPool(host='ws.api.cnyes.com', port=443): Max retries exceeded (connect timeout=4)"))
+    d = ik.build(YMD, "cnyes", now=NOW)
+    e = d["sources"]["cnyes"]["error"]
+    assert e == "連線逾時" and "cnyes.com" not in json.dumps(d, ensure_ascii=False)
+    ik._cache.clear()
+    mk("cnyes", ValueError("Expecting value: line 1 column 1 (char 0)"))
+    assert "Expecting" not in ik.build(YMD, "cnyes", now=NOW)["sources"]["cnyes"]["error"]
+
+
+def test_review_concurrent_requests_do_not_queue_on_slow_source(fake):
+    """H1：同一個來源正在抓時，其他請求不排隊等鎖：有上一份回上一份（busy），沒有回「讀取中」。"""
+    import threading as th
+    mk, calls = fake
+    gate, started = th.Event(), th.Event()
+
+    def slow(ymd):
+        started.set()
+        gate.wait(5)
+        return {"bars": _bars("09:05")}
+    ik._FETCH["cnyes"] = slow
+    t = th.Thread(target=ik.get_source, args=("cnyes", YMD))
+    t.start()
+    assert started.wait(2)
+    t0 = time.time()
+    v = ik.get_source("cnyes", YMD)
+    assert time.time() - t0 < 0.5 and v["busy"] and v["bars"] == [] and v["error"] == "讀取中，請稍候"
+    gate.set()
+    t.join(5)
+    assert len(ik.get_source("cnyes", YMD)["bars"]) == 6
+    ik._cache[("cnyes", YMD)]["at"] = 0                              # 過期後又有人在抓：回上一份並標 busy
+    gate.clear(); started.clear()
+    t = th.Thread(target=ik.get_source, args=("cnyes", YMD))
+    t.start()
+    assert started.wait(2)
+    v = ik.get_source("cnyes", YMD)
+    assert v["busy"] and len(v["bars"]) == 6
+    gate.set()
+    t.join(5)
+
+
+def test_review_build_budget_stops_fetching_more_backups(fake, monkeypatch):
+    mk, calls = fake
+    mk("official", [], {"pending": True})
+    mk("cnyes", RuntimeError("HTTP 503"))
+    mk("yahoo", _bars("10:30"))
+    monkeypatch.setattr(ik, "BUILD_BUDGET", -1)                     # 時限已到：不再去抓備援
+    d = ik.build(YMD, "auto", now=NOW)
+    assert calls == ["official"] and d["sources"]["cnyes"]["busy"]
+
+
+def test_review_prev_compare_single_flight(monkeypatch):
+    """M1：前一交易日比較同時只有一個請求去抓證交所。"""
+    import threading as th
+    ik._prev_cmp.clear()
+    gate, n = th.Event(), {"n": 0}
+
+    def tw(url):
+        n["n"] += 1
+        gate.wait(5)
+        return _stat(STAT, ymd="20261205")
+    monkeypatch.setattr(ik, "_twse", tw)
+    ts = [th.Thread(target=ik.prev_compare, args=("20261205",)) for _ in range(5)]
+    [t.start() for t in ts]
+    time.sleep(0.3)
+    gate.set()
+    [t.join(5) for t in ts]
+    assert n["n"] == 1 and ik.prev_compare("20261205")["date"] == "2026-12-05"
+    ik._prev_cmp.clear()
+
+
+def test_review_cache_and_locks_are_pruned(fake):
+    mk, calls = fake
+    mk("yahoo", _bars("09:05"))
+    ik._locks.clear()
+    for d in ("20261201", "20261202", "20261203", "20261204", "20261205"):
+        for s in ("official", "cnyes"):
+            mk(s, _bars("09:05"))
+            ik.get_source(s, d)
+    assert len({k[1] for k in ik._cache}) <= 3 and len(ik._locks) <= 9
+
+
+def test_index_contrib_computing_is_202_and_keeps_flag(cl, monkeypatch):
+    """12/08 正式站日誌：「計算中」回 503，protect 把 5xx 內容換成固定訊息，computing 旗標被吃掉、前端不知道會自動重試。"""
+    import index_contrib
+    monkeypatch.setattr(index_contrib, "get", lambda force=False: {"ok": False, "error": "計算中，請稍候", "computing": True})
+    r = cl.get("/api/market/index-contrib")
+    assert r.status_code == 202 and r.get_json()["computing"] is True
+    monkeypatch.setattr(index_contrib, "get", lambda force=False: {"ok": False, "error": "x"})
+    assert cl.get("/api/market/index-contrib").status_code == 503

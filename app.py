@@ -2384,6 +2384,10 @@ def api_market_index_contrib():
     try:
         import index_contrib
         d = index_contrib.get()
+        # 12/08 稽核：「計算中」改回 202。原本回 503，protect 會把 5xx 內容整段換成固定訊息，
+        # computing 旗標被吃掉，前端只顯示「伺服器暫時無法處理」、也不會提示稍後自動重試；日誌每次冷啟動都記一筆 5xx。
+        if not d.get("ok") and d.get("computing"):
+            return jsonify(d), 202
         return jsonify(d), (200 if d.get("ok") else 503)
     except Exception as e:
         logger.warning(f"api_market_index_contrib: {e}")
