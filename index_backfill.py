@@ -12,7 +12,7 @@ from typing import List, Optional, Tuple
 logger = logging.getLogger(__name__)
 
 URL = "https://www.twse.com.tw/exchangeReport/MI_5MINS_INDEX?response=json&date={ymd}"
-_MIN_POINTS = 250          # 09:00～13:30 共 271 個整分；少於這個數視為不完整，不替換
+_FULL = [f"{h:02d}:{m:02d}" for h in range(9, 14) for m in range(60) if (h, m) <= (13, 30)]   # 09:00～13:30 共 271 個整分
 
 
 def _num(s) -> Optional[float]:
@@ -23,13 +23,28 @@ def _num(s) -> Optional[float]:
         return None
 
 
-def parse(j) -> Optional[List[Tuple[str, float]]]:
+def _same_day(j, ymd: str) -> bool:
+    """報表日期必須是要的那天（2026-12-08 Codex 第 3 輪：不可把前一日整條當今天）。
+    有 date 欄就比 date；沒有就比標題的民國日期（例：115年12月07日）；兩者都沒有視為無法確認。"""
+    d = str(j.get("date") or "").strip()
+    if d:
+        return d == ymd
+    try:
+        roc = f"{int(ymd[:4]) - 1911}年{ymd[4:6]}月{ymd[6:8]}日"
+    except (TypeError, ValueError):
+        return False
+    return roc in str(j.get("title") or "")
+
+
+def parse(j, ymd: str) -> Optional[List[Tuple[str, float]]]:
     """官方 JSON → [(HH:MM, 加權指數)]，每分鐘取「HH:MM:00」那一筆。
-    回 [] 表示官方還沒有這天的資料；回 None 表示格式不對（不使用）。"""
+    回 [] 表示官方還沒有這天的資料；回 None 表示格式不對或不是這一天（不使用）。"""
     if not isinstance(j, dict):
         return None
     if j.get("stat") != "OK":
         return []
+    if not _same_day(j, ymd):
+        return None
     fields = j.get("fields") or []
     try:
         ti, vi = fields.index("時間"), fields.index("發行量加權股價指數")
@@ -57,23 +72,28 @@ def fetch(ymd: str) -> Optional[List[Tuple[str, float]]]:
         r = twse_http.get(URL.format(ymd=ymd), timeout=(8, 20))
         if r.status_code != 200:
             return None
-        return parse(r.json())
+        return parse(r.json(), ymd)
     except Exception as e:
         logger.warning(f"index_backfill: 證交所每 5 秒指數讀取失敗 {e}")
         return None
 
 
 def apply(store, today: str, pts: List[Tuple[str, float]], lock) -> bool:
-    """把官方分鐘點寫進 index_intraday（加鎖，與盤中取點共用同一把鎖）。不完整就不寫。"""
-    if len(pts) < _MIN_POINTS or pts[-1][0] != "13:30" or pts[0][0] != "09:00":
+    """把官方分鐘點寫進 index_intraday（加鎖，與盤中取點共用同一把鎖）。
+    必須 09:00～13:30 每一個整分都剛好一筆（271 筆）才整條替換；缺任何一分鐘就不寫，原本的分時不動。
+    寫入失敗回 False（下一輪再試）。"""
+    if [t for t, _ in pts] != _FULL:
         return False
     import time as _t
+    from scheduled_jobs import read_index_intraday
     with lock:
-        cur = store.get_meta("index_intraday") or {}
+        cur = read_index_intraday(store)
+        if cur is None:
+            return False                               # 資料庫讀取失敗：不寫，下一輪再試
         if cur.get("date") != today:
             cur = {"date": today, "series": {}, "prev": {}, "last": {}}
         cur["series"]["TAIEX"] = [[t, v, t + ":00"] for t, v in pts]
         cur.setdefault("official", {})["TAIEX"] = {"source": "證交所每 5 秒指數統計（MI_5MINS_INDEX）",
                                                     "n": len(pts), "at": int(_t.time())}
-        store.set_meta("index_intraday", cur)
-    return True
+        ok = store.set_meta("index_intraday", cur)
+    return ok is not False

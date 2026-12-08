@@ -457,30 +457,33 @@ function m6IntraBody(){
   const pts=(S[sk2]||[]).map(p=>Array.isArray(p)?{t:p[0],v:p[1],ft:p[2]}:p).filter(p=>p&&p.v!=null);
   /* 昨收：先用 MIS 當日昨收；沒有（或與現價差 >11% 視為錯置，#18）才用官方日線，且那根日線必須是「前一個平日或更晚」，
      查不到前一交易日就顯示「—」，不拿更早的收盤算漲跌（2026-12-08 Codex） */
-  const _pwd=(()=>{const d=new Date(td+'T00:00:00Z');do{d.setUTCDate(d.getUTCDate()-1);}while([0,6].includes(d.getUTCDay()));return d.toISOString().slice(0,10);})();
+  /* 前一交易日：後端依官方休市表算（prev_td，連假後也對）；讀不到才退回「前一個平日」 */
+  const _pwd=(ser&&!serOld&&/^\d{4}-\d{2}-\d{2}$/.test(ser.prev_td||''))?ser.prev_td:(()=>{const d=new Date(td+'T00:00:00Z');do{d.setUTCDate(d.getUTCDate()-1);}while([0,6].includes(d.getUTCDay()));return d.toISOString().slice(0,10);})();
   const _dPrev=dToday?prev:last,_dPrevOk=_dPrev&&_dPrev.c!=null&&String(_dPrev.d||'').slice(0,10)>=_pwd&&String(_dPrev.d||'').slice(0,10)<td;
   /* 真實呈現（站主 12/08「線圖要按照真實情況呈現」）：只畫證交所 MIS 實際取到的點，依取點時間放在 09:00–13:30 的位置；
-     時間格式不對或在盤外的點不畫（不壓到兩端；13:30 之後帶秒數的成交也算盤外）；相鄰兩點相隔超過 6 分鐘代表中間沒取到資料，線斷開、不畫假的連線。 */
+     時間格式不對或在盤外的點不畫（不壓到兩端；13:30 之後帶秒數的成交也算盤外）；相鄰兩點相隔超過 2 分鐘（每 20 秒取點、每分鐘一點，連缺 2 分鐘以上）代表中間沒取到資料，線斷開、不畫假的連線。 */
   const tm=(t,ft)=>{const m=/^(\d{2}):(\d{2})$/.exec(String(t||'')),f=/^(\d{2}):(\d{2}):(\d{2})$/.exec(String(ft||''));if(!m||+m[1]>23||+m[2]>59)return null;
     const v=(+m[1])*60+(+m[2])-540;if(v<0||v>270)return null;if(v===270&&f&&+f[3]>0)return null;return v;};
   const P=pts.map(p=>({m:tm(p.t,p.ft),v:+p.v})).filter(p=>p.m!=null&&isFinite(p.v)&&p.v>0);
-  const pv0=((ser&&!serOld&&ser.prev)||{})[sk2],pv1=(pv0&&typeof pv0==='object'?(pv0.c??pv0.price):pv0),_pl=P.length?P[P.length-1].v:null,pv=(pv1!=null&&+pv1>0&&(_pl==null||Math.abs(_pl/pv1-1)<=0.11))?pv1:(_dPrevOk?_dPrev.c:null);
+  /* 今日 MIS 最新一筆：成交時間要在 09:00:00–13:30:00 之間才用（盤外的不當今日收盤；2026-12-08 Codex 第 3 輪） */
+  const L0=((ser&&!serOld&&ser.last)||{})[sk2],_lt=String((L0||{}).time||''),L=(!dToday&&L0&&L0.date===td&&L0.price!=null&&/^\d{2}:\d{2}:\d{2}$/.test(_lt)&&_lt>='09:00:00'&&_lt<='13:30:00')?L0:null;
+  /* 昨收的合理性檢查：用今天任何一個真實價格（分時最後一點、MIS 現價、今日官方收盤）比對，差超過 11% 視為錯置 */
+  const pv0=((ser&&!serOld&&ser.prev)||{})[sk2],pv1=(pv0&&typeof pv0==='object'?(pv0.c??pv0.price):pv0),_pl=P.length?P[P.length-1].v:(L?+L.price:(dToday&&last.c!=null?+last.c:null)),pv=(pv1!=null&&+pv1>0&&(_pl==null||Math.abs(_pl/pv1-1)<=0.11))?pv1:(_dPrevOk?_dPrev.c:null);
   let intra,gaps=0;
   if(P.length>=1){const vs=P.map(p=>p.v),pmx=Math.max(...vs),pmn=Math.min(...vs),lo=Math.min(pmn,+pv||Infinity),hi=Math.max(pmx,+pv||-Infinity),rg=(hi-lo)||1,Wd=760,y=v=>(10+(1-(v-lo)/rg)*210).toFixed(1),x=m=>(m*Wd/270).toFixed(1);
-    const segs=[];P.forEach((p,i)=>{if(!i||p.m-P[i-1].m>6){segs.push([p]);if(i)gaps++;}else segs[segs.length-1].push(p);});
+    const segs=[];P.forEach((p,i)=>{if(!i||p.m-P[i-1].m>2){segs.push([p]);if(i)gaps++;}else segs[segs.length-1].push(p);});
     const sl=g=>g.map((p,i)=>(i?'L':'M')+x(p.m)+','+y(p.v)).join(' ');
     const ln=segs.map(sl).join(' '),py=pv?y(+pv):null,up=vs[vs.length-1]>=(+pv||vs[0]);
     const area=py?segs.filter(g=>g.length>1).map(g=>`${sl(g)} L${x(g[g.length-1].m)},${py} L${x(g[0].m)},${py} Z`).join(' '):'';
     const dots=segs.filter(g=>g.length===1).map(g=>`M${x(g[0].m)},${y(g[0].v)} h0.01`).join(' ');   /* 前後都沒資料的單獨一點：畫成小點，不連線 */
     const tk=[[0,'09:00'],[60,'10:00'],[120,'11:00'],[180,'12:00'],[270,'13:30']];
     /* 最高／最低標實際取點的最高最低（不是含昨收的繪圖範圍）；只有一點時只標一次；昨收和其他標籤太近時改放左邊，不互相蓋住（2026-12-08 Codex） */
-    const _lb=(pmx===pmn?[[pmx,'取點']]:[[pmx,'最高'],[pmn,'最低']]),_pvL=pv&&_lb.some(([v])=>Math.abs(+y(v)-(+y(+pv)))<16);
-    const yl=_lb.map(a=>a.concat('right')).concat(pv?[[+pv,'昨收',_pvL?'left':'right']]:[]).map(([v,n,sd])=>`<span style="position:absolute;${sd}:4px;top:${((+y(v))*260/240).toFixed(0)}px;transform:translateY(-50%);font:400 11px/14px var(--mono);color:var(--t3);background:var(--s1,var(--bg));padding:0 3px;border-radius:3px">${n} ${v5F(v)}</span>`);
-    intra=`<div style="position:relative"><svg viewBox="0 0 ${Wd} 240" preserveAspectRatio="none" style="display:block;width:100%;height:260px" role="img" aria-label="加權指數今日分時走勢（證交所即時行情實際取點）"><path d="M0 10H${Wd} M0 80H${Wd} M0 150H${Wd} M0 220H${Wd} ${[60,120,180,240].map(m=>'M'+x(m)+' 10V220').join(' ')}" stroke="var(--line)" vector-effect="non-scaling-stroke"/>${py?`<path d="M0 ${py}H${Wd}" stroke="var(--t3)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>${area?`<path d="${area}" fill="${up?'rgba(229,72,77,.08)':'rgba(24,169,87,.08)'}"/>`:''}`:''}<path d="${ln}" fill="none" stroke="var(--o-${up?'cu':'cd'})" stroke-width="1.8" vector-effect="non-scaling-stroke"/>${dots?`<path d="${dots}" stroke="var(--o-${up?'cu':'cd'})" stroke-width="4" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`:''}</svg>${yl.join('')}</div>`
+    const _lb=(pmx===pmn?[[pmx,'取點']]:Math.abs(+y(pmx)-(+y(pmn)))<16?[[pmx,'最高 '+v5F(pmx)+'／最低',pmn]]:[[pmx,'最高'],[pmn,'最低']]),_pvL=pv&&_lb.some(([v])=>Math.abs(+y(v)-(+y(+pv)))<16);
+    const yl=_lb.map(a=>[a[0],a[1],'right',a[2]]).concat(pv?[[+pv,'昨收',_pvL?'left':'right']]:[]).map(([v,n,sd,v2])=>`<span style="position:absolute;${sd}:4px;top:${((+y(v))*260/240).toFixed(0)}px;transform:translateY(-50%);font:400 11px/14px var(--mono);color:var(--t3);background:var(--s1,var(--bg));padding:0 3px;border-radius:3px">${n} ${v5F(v2??v)}</span>`);
+    intra=`<div style="position:relative"><svg viewBox="0 0 ${Wd} 240" preserveAspectRatio="none" style="display:block;width:100%;height:260px" role="img" aria-label="加權指數今日分時走勢（${((ser&&!serOld&&ser.official)||{})[sk2]?'證交所官方每 5 秒指數統計，每分鐘一點':'證交所即時行情實際取點'}）"><path d="M0 10H${Wd} M0 80H${Wd} M0 150H${Wd} M0 220H${Wd} ${[60,120,180,240].map(m=>'M'+x(m)+' 10V220').join(' ')}" stroke="var(--line)" vector-effect="non-scaling-stroke"/>${py?`<path d="M0 ${py}H${Wd}" stroke="var(--t3)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>${area?`<path d="${area}" fill="${up?'rgba(229,72,77,.08)':'rgba(24,169,87,.08)'}"/>`:''}`:''}<path d="${ln}" fill="none" stroke="var(--o-${up?'cu':'cd'})" stroke-width="1.8" vector-effect="non-scaling-stroke"/>${dots?`<path d="${dots}" stroke="var(--o-${up?'cu':'cd'})" stroke-width="4" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`:''}</svg>${yl.join('')}</div>`
       +`<div style="position:relative;height:16px;font:400 11px/16px var(--mono);color:var(--t3)" aria-hidden="true">${tk.map(([m,t])=>`<span style="position:absolute;left:${(m/270*100).toFixed(2)}%;transform:translateX(${m===0?'0':m===270?'-100%':'-50%'})">${t}</span>`).join('')}</div>`;}
   else if(!ser||serOld)intra=`<div class="o-empty" style="min-height:240px"><b>今日分時暫時讀不到</b><p>分時資料讀取失敗（不是沒有成交），稍後重新整理會再試一次。</p></div>`;   /* 12/06：讀取失敗不說成「尚未累積」 */
   else intra=`<div class="o-empty" style="min-height:240px"><b>今日分時尚未累積</b><p>盤中每 20 秒取一次加權指數（走勢圖每分鐘一點），開盤後這裡會畫出當日走勢；收盤後保留當日資料。</p></div>`;
-  const L0=((ser&&!serOld&&ser.last)||{})[sk2],L=(!dToday&&L0&&L0.date===td&&L0.price!=null)?L0:null;
   let o,h,l,c,pc,cl='收盤',lbl;
   if(L){const hm=String(L.time||'').slice(0,5),done=hm>='13:30';o=L.open;h=L.high;l=L.low;c=L.price;pc=pv!=null&&+pv>0?+pv:null;cl=done?'收盤':'現價';
     lbl=`開高低${done?'收':'與現價'}為今日證交所即時行情${hm?'（'+v5E(hm)+' 取點'+(!done&&_mktOpenNow()?'，盤中約每 20 秒更新':'')+'）':''}${done?'；官方日線公布後改以日線為準':''}`;}
@@ -490,21 +493,22 @@ function m6IntraBody(){
   const chg=c!=null&&pc?c-pc:null,amp=pc&&h!=null&&l!=null?((h-l)/pc*100):null;
   return `${intra}<div class="o-inset x6-6" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:12px"><div class="o-stat">開盤<b>${v5F(o)}</b></div><div class="o-stat">最高<b class="up">${v5F(h)}</b></div><div class="o-stat">最低<b class="down">${v5F(l)}</b></div><div class="o-stat">${cl}<b class="${v5C(chg)}">${v5F(c)}</b></div><div class="o-stat">振幅<b>${amp!=null?v5FP(amp,2):'—'}</b></div><div class="o-stat">漲跌點<b class="${v5C(chg)}">${chg!=null?v5S(chg,2):'—'}</b></div></div><div class="o-lbl" style="margin-top:8px">${lbl}${P.length?(((ser&&!serOld&&ser.official)||{})[sk2]?' · 線圖已換成證交所官方每 5 秒指數統計（收盤後公布，每分鐘取整分那一筆）':' · 線圖為證交所即時行情實際取點（每分鐘一點）；沒取到的時段收盤後會用證交所官方每 5 秒指數補齊'):''}${gaps?'；線條斷開處是該時段沒有取得資料':''}</div>`;
 }
-/* 停在總覽頁、頁面可見時：盤中每 20 秒重讀分時、只重畫這一塊；收盤後到 15:30 每 5 分鐘查一次官方日線，
+/* 停在總覽頁、頁面可見時：盤中每 20 秒重讀分時、只重畫這一塊；收盤後到 16:00 每 5 分鐘查一次官方日線，
    今天那根出來就整頁改用日線（2026-12-08 Codex：不能一直停在即時值）。 */
 function m6TpeMin(){try{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Taipei',weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date());
   const g=t=>p.find(x=>x.type===t).value;return ['Sat','Sun'].includes(g('weekday'))?null:(+g('hour'))*60+(+g('minute'));}catch(e){return null;}}
 function m6IntraTick(){if(_x6.itT)return;let k=0;
   /* 2026-12-08 站主選「每 20 秒」：後端每 20 秒取點，頁面每 20 秒重讀一次（伺服器端 10 秒共用快取） */
   _x6.itT=setInterval(async()=>{if(window._curPage!=='marketoverview'||document.hidden||!_x6.m)return;k++;
-    if(_mktOpenNow()){const s=await x6Get('/api/intraday/series?symbol=TAIEX',50e3);if(!s||!_x6.m)return;_x6.m.ser=s;const b=document.getElementById('m6-intra');if(b)b.innerHTML=m6IntraBody();return;}
-    /* 收盤後：13:30–13:45 每分鐘再讀一次分時（後端最後一筆可能晚一兩分鐘才寫入）；之後到 15:30 每 5 分鐘一次，
-       直到線圖換成證交所官方每 5 秒資料、日線出現今天那根（2026-12-08 Codex：不能停在收盤前讀到的舊分時） */
+    if(_mktOpenNow()){const s=await x6Get('/api/intraday/series?symbol=TAIEX',15e3);if(!s||!_x6.m)return;_x6.m.ser=s;const b=document.getElementById('m6-intra');if(b)b.innerHTML=m6IntraBody();return;}
+    /* 收盤後：直到線圖換成證交所官方每 5 秒資料、日線出現今天那根（2026-12-08 Codex：不能停在收盤前讀到的舊分時）。
+       13:30–13:45 每分鐘讀分時、之後每 5 分鐘；日線一律每 5 分鐘（每次計時 20 秒）；到 16:00 為止（後端官方回補最晚 15:50）；
+       休市日（後端回 trading_day=false）不讀（2026-12-08 Codex 第 3 輪） */
     const m=m6TpeMin(),td=x7Today(),H=((_x6.m.hist||{}).series)||[],ld=String((H[H.length-1]||{}).d||'').slice(0,10),sr=_x6.m.ser||{};
-    if(m==null||m<810||m>930||(m<=825?k%3:k%15))return;   /* 13:30–13:45 每分鐘、之後每 5 分鐘（每次計時 20 秒） */
-    const needSer=!(sr.date===td&&(sr.official||{}).TAIEX),needHist=ld!==td&&m>=815;if(!needSer&&!needHist)return;
+    if(m==null||m<810||m>960||sr.trading_day===false)return;
+    const needSer=!(sr.date===td&&(sr.official||{}).TAIEX)&&!(m<=825?k%3:k%15),needHist=ld!==td&&m>=815&&!(k%15);if(!needSer&&!needHist)return;
     let redraw=false;
-    if(needSer){const s=await x6Get('/api/intraday/series?symbol=TAIEX',50e3);if(s&&_x6.m){_x6.m.ser=s;redraw=true;}}
+    if(needSer){const s=await x6Get('/api/intraday/series?symbol=TAIEX',15e3);if(s&&_x6.m){_x6.m.ser=s;redraw=true;}}
     if(needHist){const h=await x6Get('/api/index/history?months=14',240e3),H2=((h||{}).series)||[];
       if(String((H2[H2.length-1]||{}).d||'').slice(0,10)===td&&_x6.m){_x6.m.hist=h;m6Draw();return;}}
     if(redraw){const b=document.getElementById('m6-intra');if(b)b.innerHTML=m6IntraBody();}},20e3);}

@@ -211,7 +211,7 @@ from scheduled_jobs import (  # noqa: F401
     job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, job_premarket_scan,
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
     job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
-    job_intraday_check, _append_index_series, job_index_tick, job_index_backfill, _INDEX_SERIES_LOCK, _take_snapshot, _MIS_LOW, _mis_low_check,
+    job_intraday_check, _append_index_series, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _MIS_LOW, _mis_low_check,
     job_intraday_snapshot, _final_bars_today, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
     _offhours_skip, job_warm_instrument, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
@@ -3302,13 +3302,18 @@ def api_intraday_series():
             return jsonify({"ok": False, "error": "盤中走勢暫時讀不到，請稍後再試"}), 503
         cur = cur if isinstance(cur, dict) else {}
         today = realtime.now_tpe().strftime("%Y-%m-%d")
+        # trading_day：今天是否開市（官方休市表與颱風判定）；prev_td：前一個交易日（跳過週末與國定假日），
+        # 前端用來核對昨收是不是前一交易日的收盤（2026-12-08 Codex 第 3 輪：連假後不誤判）
+        import data_fetcher as _dfm
+        _sess = _dfm.get_market_session().get("session")
+        cal = {"trading_day": _sess not in ("weekend", "holiday"), "prev_td": _dfm.prev_trading_day(realtime.now_tpe())}
         if cur.get("date") != today:
             return jsonify({"ok": True, "date": today, "series": {}, "prev": {}, "last": {},
-                            "market_open": realtime.market_open()})
+                            "market_open": realtime.market_open(), **cal})
         # last：各指數今天最新一筆 MIS 即時開盤／最高／最低／現價與取點時間（分時卡在官方日線公布前顯示）
         return jsonify({"ok": True, "date": today, "series": cur.get("series", {}), "prev": cur.get("prev", {}),
                         "last": cur.get("last", {}), "official": cur.get("official", {}),
-                        "market_open": realtime.market_open()})
+                        "market_open": realtime.market_open(), **cal})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
 

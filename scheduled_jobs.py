@@ -1460,6 +1460,18 @@ def job_intraday_check():
 _INDEX_SERIES_LOCK = threading.Lock()   # 5 分鐘快照與每分鐘取點都會改 index_intraday，讀改寫要串行，避免互相蓋掉
 
 
+def read_index_intraday(store):
+    """讀今日分時（meta index_intraday）。資料庫讀取失敗回 None（呼叫端不可寫回，否則會用空白蓋掉當天整條；
+    2026-12-08 Claude 審查）；沒有這筆回 {}。"""
+    rd = getattr(store, "read_meta", None)
+    if callable(rd):
+        st, v = rd("index_intraday")
+        if st == "error":
+            return None
+        return v if isinstance(v, dict) else {}
+    return store.get_meta("index_intraday") or {}
+
+
 def _append_index_series(store, snap):
     """把當日指數走勢逐筆累積進 meta index_intraday，供網頁畫當日走勢圖。隔日自動重置。
     來源：5 分鐘全市場快照＋每分鐘指數取點（job_index_tick），兩者都是證交所 MIS 即時值。
@@ -1468,7 +1480,10 @@ def _append_index_series(store, snap):
     import realtime
     with _INDEX_SERIES_LOCK:
         today = realtime.now_tpe().strftime("%Y-%m-%d")
-        cur = store.get_meta("index_intraday") or {}
+        cur = read_index_intraday(store)
+        if cur is None:
+            logger.warning("今日分時：資料庫讀取失敗，這次取點不寫入（避免蓋掉當天已累積的分時）")
+            return
         if cur.get("date") != today:
             cur = {"date": today, "series": {}, "prev": {}, "last": {}}
         cur.setdefault("last", {})
@@ -1481,8 +1496,11 @@ def _append_index_series(store, snap):
             if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59 or int(m.group(3) or 0) > 59:
                 continue                              # 時間格式不對就不記（不猜位置）
             ft = f"{m.group(1)}:{m.group(2)}:{m.group(3) or '00'}"
+            if not ("09:00:00" <= ft <= "13:30:00"):
+                continue                              # 盤外的成交時間不記（不畫，也不當今日開高低收；2026-12-08 Codex 第 3 輪）
             t = ft[:5]
-            pts = cur["series"].setdefault(k, [])
+            # 已換成證交所官方每 5 秒資料的指數，分時線不再讓 MIS 改寫（今日開高低收仍可更新）
+            pts = [] if (cur.get("official") or {}).get(k) else cur["series"].setdefault(k, [])
             # 點：[HH:MM, 點位, 完整取點時間]。依時間插入（兩個來源先後完成，時間可能比最後一點早）；
             # 同一分鐘只讓「完整時間較新」的取點覆蓋（2026-12-08 Codex：舊回應不可蓋掉新價；同一秒的第二份回應也不覆蓋）
             i = len(pts)
@@ -1539,7 +1557,7 @@ def job_index_backfill():
     已換成官方的就不再抓；官方還沒公布或不完整就等下一輪（index_backfill 模組說明）。"""
     import realtime
     n = realtime.now_tpe()
-    if n.weekday() > 4 or n.hour * 60 + n.minute < 13 * 60 + 40:
+    if n.weekday() > 4 or not (13 * 60 + 40 <= n.hour * 60 + n.minute <= 15 * 60 + 59):
         return
     from data_fetcher import get_market_session
     if get_market_session().get("session") == "holiday":
@@ -1548,8 +1566,8 @@ def job_index_backfill():
         from state_store import store
         import index_backfill
         today = n.strftime("%Y-%m-%d")
-        cur = store.get_meta("index_intraday") or {}
-        if cur.get("date") == today and ((cur.get("official") or {}).get("TAIEX")):
+        cur = read_index_intraday(store)
+        if cur is None or (cur.get("date") == today and ((cur.get("official") or {}).get("TAIEX"))):
             return
         pts = index_backfill.fetch(n.strftime("%Y%m%d"))
         if pts and index_backfill.apply(store, today, pts, _INDEX_SERIES_LOCK):

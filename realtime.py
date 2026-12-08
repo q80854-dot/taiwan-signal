@@ -400,12 +400,13 @@ def fetch_indices(fallback: bool = True) -> Dict[str, Dict]:
     want = {"t00": ("TAIEX", "加權指數"), "o00": ("OTC", "櫃買指數")}
     n_try = 0 if _mis_breaker_open() else 2      # 斷路中直接走下方官方日線備援
     n_bad = 0
+    aborted = False
     got = {}
     for attempt in range(n_try):
         try:
             _mis_throttle()                          # ★ 2026-12-04（Codex）：指數也走全域節流，不在快照批次之間插隊
             if _mis_breaker_open():
-                n_try = attempt
+                aborted = True                       # 別的執行緒剛跳閘：這一輪沒做完，不記成失敗
                 break
             r = _get_session().get(MIS_URL, params={"ex_ch": "tse_t00.tw|otc_o00.tw", "json": "1", "delay": "0",
                                                     "_": int(time.time() * 1000)}, timeout=(8, 10))
@@ -427,11 +428,9 @@ def fetch_indices(fallback: bool = True) -> Dict[str, Dict]:
         out[key] = {"name": nm, "price": q["price"], "prev_close": q["prev_close"], "change": q["change"],
                     "change_pct": q["change_pct"], "open": q.get("open"), "high": q["high"], "low": q["low"],
                     "time": q["time"], "date": q["date"]}
-    # 斷路計數（2026-12-08 Codex）：這一輪有任一指數取到即時值，代表 MIS 正常，連續失敗歸零（不讓櫃買單一故障把
-    # 加權與個股報價一起斷路）；每次嘗試都是連線失敗或非 200，才算一次失敗。
-    if out:
-        _stats["mis_consec_fail"] = 0
-    elif n_try and n_bad >= n_try:
+    # 斷路計數（2026-12-08 Codex 第 3 輪）：指數成功不歸零共用的連續失敗次數（不讓指數掩蓋個股批次的故障）；
+    # 兩次嘗試都是連線失敗或非 200 才記一次失敗；別的執行緒中途跳閘就不記。
+    if not aborted and n_try and n_bad >= n_try:
         _mis_note_batch_failure()
     # 備援：MIS 取不到的指數改用官方日線值（避免首頁指數／走勢圖整塊空白）。
     missing = [k for k in ("TAIEX", "OTC") if k not in out]

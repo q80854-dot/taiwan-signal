@@ -31,6 +31,9 @@ class _S:
     def set_meta(self, k, v):
         self.meta[k] = json.loads(json.dumps(v))
 
+    def read_meta(self, k):
+        return ("ok", self.meta[k]) if k in self.meta else ("missing", None)
+
 
 def _today():
     return realtime.now_tpe().strftime("%Y-%m-%d")
@@ -370,11 +373,11 @@ def _mi5():
 
 def test_backfill_parse_real_official_response():
     import index_backfill
-    pts = index_backfill.parse(_mi5())
+    pts = index_backfill.parse(_mi5(), "20261207")
     assert len(pts) == 271 and pts[0] == ("09:00", 40963.46) and pts[-1] == ("13:30", 38886.28)
     assert all(t.endswith(tuple("0123456789")) and len(t) == 5 for t, _ in pts)
-    assert index_backfill.parse({"stat": "很抱歉，沒有符合條件的資料!"}) == []      # 還沒公布
-    assert index_backfill.parse({"stat": "OK", "fields": ["x"], "data": []}) is None
+    assert index_backfill.parse({"stat": "很抱歉，沒有符合條件的資料!"}, "20261208") == []      # 還沒公布
+    assert index_backfill.parse({"stat": "OK", "title": "115年12月08日 每5秒指數統計", "fields": ["x"], "data": []}, "20261208") is None
 
 
 def test_backfill_replaces_series_and_fills_gaps():
@@ -383,7 +386,7 @@ def test_backfill_replaces_series_and_fills_gaps():
     today = _today()
     s.set_meta("index_intraday", {"date": today, "series": {"TAIEX": [["09:01", 40900.0, "09:01:10"], ["11:00", 39500.0, "11:00:20"]]},
                                   "prev": {"TAIEX": 41000.0}, "last": {"TAIEX": {"price": 38890.0, "time": "13:30:00", "date": today}}})
-    pts = index_backfill.parse(_mi5())
+    pts = index_backfill.parse(_mi5(), "20261207")
     assert index_backfill.apply(s, today, pts, threading.Lock())
     cur = s.meta["index_intraday"]
     assert len(cur["series"]["TAIEX"]) == 271 and cur["series"]["TAIEX"][-1] == ["13:30", 38886.28, "13:30:00"]
@@ -400,9 +403,10 @@ def test_backfill_job_waits_for_close_and_stops_when_done(monkeypatch):
     s = _S()
     monkeypatch.setattr(store, "get_meta", s.get_meta)
     monkeypatch.setattr(store, "set_meta", s.set_meta)
+    monkeypatch.setattr(store, "read_meta", s.read_meta)
     monkeypatch.setattr(data_fetcher, "get_market_session", lambda: {"session": "closed"})
     calls = []
-    monkeypatch.setattr(index_backfill, "fetch", lambda ymd: calls.append(ymd) or index_backfill.parse(_mi5()))
+    monkeypatch.setattr(index_backfill, "fetch", lambda ymd: calls.append(ymd) or index_backfill.parse(_mi5(), "20261207"))
     _at(monkeypatch, 13, 30)
     scheduled_jobs.job_index_backfill()
     assert calls == []                                  # 13:40 前不抓
@@ -483,7 +487,7 @@ def test_round2_one_request_per_round_and_partial_ok_resets_breaker(monkeypatch)
     monkeypatch.setattr(realtime, "_get_session", lambda: Sess())
     monkeypatch.setattr(realtime, "_mis_throttle", lambda: None)
     monkeypatch.setattr(realtime.time, "sleep", lambda s: None)
-    monkeypatch.setitem(realtime._stats, "mis_consec_fail", 1)
+    monkeypatch.setitem(realtime._stats, "mis_consec_fail", 0)
     monkeypatch.setitem(realtime._stats, "mis_breaker_until", None)
     out = realtime.fetch_indices(fallback=False)
     assert calls == ["tse_t00.tw|otc_o00.tw"]          # 一輪只打 1 次
@@ -532,3 +536,115 @@ def test_round2_after_close_tick_refreshes_series_until_official():
         s = f.read()
     fn = s[s.index("function m6IntraTick(){"):s.index("function m6Draw(){")]
     assert "needSer=!(sr.date===td&&(sr.official||{}).TAIEX)" in fn and "m<810" in fn and "(m<=825?k%3:k%15)" in fn and "},20e3);}" in fn
+
+
+# ── 2026-12-08 Codex 第 3 輪 ──
+def test_round3_backfill_rejects_other_day_report(monkeypatch):
+    import index_backfill, twse_http
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return _mi5()
+
+    monkeypatch.setattr(twse_http, "get", lambda *a, **k: R())
+    assert index_backfill.fetch("20261208") is None          # 12/07 的報表不能當 12/08
+    assert len(index_backfill.fetch("20261207")) == 271
+    assert index_backfill.parse(dict(_mi5(), date="20261207", title=""), "20261207")
+    assert index_backfill.parse(dict(_mi5(), date="20261206"), "20261207") is None   # date 欄優先
+    assert index_backfill.parse(dict(_mi5(), title=""), "20261207") is None          # 無法確認日期
+
+
+def test_round3_backfill_requires_every_minute_and_checks_write():
+    import index_backfill, threading
+    pts = index_backfill.parse(_mi5(), "20261207")
+    gap = pts[:100] + pts[121:]                                 # 首尾都在、中間缺 21 分鐘（250 筆）
+    s = _S()
+    assert not index_backfill.apply(s, _today(), gap, threading.Lock()) and "index_intraday" not in s.meta
+    assert not index_backfill.apply(s, _today(), pts[:50] + pts[49:], threading.Lock())      # 重複分鐘
+
+    class Fail(_S):
+        def set_meta(self, k, v):
+            return False
+
+    assert not index_backfill.apply(Fail(), _today(), pts, threading.Lock())
+
+
+def test_round3_official_series_not_rewritten_and_off_session_ignored():
+    import index_backfill, threading
+    s = _S()
+    today = _today()
+    assert index_backfill.apply(s, today, index_backfill.parse(_mi5(), "20261207"), threading.Lock())
+    scheduled_jobs._append_index_series(s, {"indices": {"TAIEX": _ix(38900.0, "13:30:00")}})
+    cur = s.meta["index_intraday"]
+    assert cur["series"]["TAIEX"][-1] == ["13:30", 38886.28, "13:30:00"]       # 官方尾點不被 MIS 改寫
+    assert cur["last"]["TAIEX"]["price"] == 38900.0                           # 今日收盤值仍可更新
+    scheduled_jobs._append_index_series(s, {"indices": {"TAIEX": _ix(39999.0, "13:30:05")}})
+    scheduled_jobs._append_index_series(s, {"indices": {"TAIEX": _ix(39998.0, "08:59:59")}})
+    cur = s.meta["index_intraday"]
+    assert cur["last"]["TAIEX"]["price"] == 38900.0                           # 盤外時間不記
+
+
+def test_round3_index_success_does_not_reset_shared_failures(monkeypatch):
+    class OK:
+        status_code = 200
+
+        def json(self):
+            return {"msgArray": [{"c": "t00", "z": "27100", "y": "27000", "o": "27050", "h": "27200", "l": "27000",
+                                  "t": "10:00:00", "d": realtime.now_tpe().strftime("%Y%m%d"), "n": "x"}]}
+
+    monkeypatch.setattr(realtime, "_get_session", lambda: type("S", (), {"get": lambda self, *a, **k: OK()})())
+    monkeypatch.setattr(realtime, "_mis_throttle", lambda: None)
+    monkeypatch.setattr(realtime.time, "sleep", lambda s: None)
+    monkeypatch.setitem(realtime._stats, "mis_consec_fail", 1)
+    monkeypatch.setitem(realtime._stats, "mis_breaker_until", None)
+    realtime.fetch_indices(fallback=False)
+    assert realtime._stats["mis_consec_fail"] == 1             # 個股批次的失敗不被指數成功蓋掉
+
+
+def test_round3_frontend_prev_and_last_checks():
+    hist = {"series": [{"d": "2026-12-04", "o": 1, "h": 2, "l": 1, "c": 26800.0},
+                       {"d": "2026-12-08", "o": 27050.0, "h": 27310.0, "l": 26950.0, "c": 27200.0}]}
+    # 今日日線有了、沒有分時點：MIS 昨收 310.92 與今日收盤差太多 → 不用
+    st = dict(_stats(_run("2026-12-08", hist, {"date": "2026-12-08", "series": {}, "prev": {"TAIEX": 310.92}, "last": {}}, open_=False)))
+    assert st["漲跌點"] == "—"
+    # 連假：前一交易日由後端給（12/04 週五，12/07 週一休市）→ 12/04 收盤可當昨收
+    ser = {"date": "2026-12-08", "series": {}, "prev": {}, "prev_td": "2026-12-04",
+           "last": {"TAIEX": {"price": 27250.0, "open": 27050.0, "high": 27300.0, "low": 26950.0, "time": "11:00:12", "date": "2026-12-08"}}}
+    old = {"series": [{"d": "2026-12-03", "o": 1, "h": 2, "l": 1, "c": 26700.0}, {"d": "2026-12-04", "o": 1, "h": 2, "l": 1, "c": 27000.0}]}
+    assert dict(_stats(_run("2026-12-08", old, ser)))["漲跌點"] == "+250.00"
+    # 盤外成交時間的 MIS 最新值不當今日收盤
+    ser2 = dict(ser, last={"TAIEX": dict(ser["last"]["TAIEX"], time="13:30:59")})
+    out = _run("2026-12-08", old, ser2, open_=False)
+    assert "今日證交所即時行情" not in out
+
+
+def test_round3_close_hi_lo_merge_and_official_aria():
+    ser = {"date": "2026-12-08", "series": {"TAIEX": [["09:01", 28000.0], ["09:02", 28001.0]]},
+           "prev": {"TAIEX": 27000.0}, "last": {}, "official": {"TAIEX": {"n": 271}}}
+    out = _run("2026-12-08", HIST, ser, open_=False)
+    assert "最高 28001.00／最低 28000.00" in out and "證交所官方每 5 秒指數統計，每分鐘一點" in out
+
+
+# ── 2026-12-08 Claude 子代理審查 ──
+def test_db_read_error_does_not_wipe_series():
+    import index_backfill, threading
+    s = _S()
+    scheduled_jobs._append_index_series(s, {"indices": {"TAIEX": _ix(27100.0, "09:05:00")}})
+    before = json.dumps(s.meta)
+    s.read_meta = lambda k: ("error", None)
+    scheduled_jobs._append_index_series(s, {"indices": {"TAIEX": _ix(27200.0, "09:06:00")}})
+    assert not index_backfill.apply(s, _today(), index_backfill.parse(_mi5(), "20261207"), threading.Lock())
+    assert json.dumps(s.meta) == before
+
+
+def test_frontend_poll_cache_and_gap_threshold():
+    with open(os.path.join(ROOT, "templates", "dashboard", "34-radar-market.js"), encoding="utf-8") as f:
+        s = f.read()
+    fn = s[s.index("function m6IntraTick(){"):s.index("function m6Draw(){")]
+    assert "series?symbol=TAIEX',50e3" not in fn and fn.count("series?symbol=TAIEX',15e3") == 2
+    ser = {"date": "2026-12-08", "series": {"TAIEX": [["10:00", 27060.0], ["10:01", 27070.0], ["10:04", 27100.0], ["10:05", 27110.0]]},
+           "prev": {"TAIEX": 27000.0}, "last": {}}
+    d = re.search(r'<path d="(M[^"]+)" fill="none"', _run("2026-12-08", HIST, ser)).group(1)
+    assert d.count("M") == 2                           # 10:01→10:04 缺 2 分鐘：斷開
