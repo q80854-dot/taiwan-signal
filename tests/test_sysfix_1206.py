@@ -863,7 +863,7 @@ def test_taifex_nan_and_bad_date_rows_1208():
 
 def test_update_hist_large_no_regress_in_db_1208():
     class St:
-        def __init__(self): self.d = {"taifex_last": {"futures": {"date": "2026-12-05", "items": {"x": {}}},
+        def __init__(self): self.d = {"taifex_last": {"futures": {"date": "2026-12-05", "items": {"x": {"equiv_net_oi": 9}}},
                                                        "large": {"date": "2026-12-05", "top10_net": 10}}}
         def get_meta(self, k): return self.d.get(k)
         def set_meta(self, k, v): self.d[k] = v
@@ -919,7 +919,7 @@ def test_taifex_round4_1208(monkeypatch):
 # Codex 12/08 第 6 輪：同日較早抓到的結果晚到不覆蓋；冷啟動合併期間快取被換掉時以新快取重新合併
 def test_taifex_round6_1208(monkeypatch):
     class St:
-        def __init__(self): self.d = {"taifex_last": {"futures": {"date": "2026-12-05", "items": {"x": {}}},
+        def __init__(self): self.d = {"taifex_last": {"futures": {"date": "2026-12-05", "items": {"x": {"equiv_net_oi": 9}}},
                                                        "fetched_at": 200.0, "large": {"date": "2026-12-05", "top10_net": 10}},
                                        "taifex_hist": {"2026-12-05": {"equiv": {"x": 9}, "pcr_oi": None}}}
         def get_meta(self, k): return self.d.get(k)
@@ -1053,7 +1053,7 @@ def test_summary_db_newer_than_cache_after_restart_round8_1208(monkeypatch):
 def test_frontend_taifex_strip_round8_1208():
     from pathlib import Path
     js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
-    assert "if(d.date<_txShown||(d.date===_txShown&&my<_txDone))return;" in js   # 晚到的舊回應不蓋回較舊日期
+    assert "if(d.date<_txShown||(d.date===_txShown&&(my<_txDone||" in js   # 晚到的舊回應不蓋回較舊日期
     assert "o.put_net_oi!==undefined" in js                            # 只有 Put 也顯示
     assert "p.date&&p.date!==d.date" in js                             # P/C 比標示自己的日期
 
@@ -1098,7 +1098,7 @@ def test_taifex_round9_1208(monkeypatch):
 def test_frontend_taifex_seq_round9_1208():
     from pathlib import Path
     js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
-    assert "d.date===_txShown&&my<_txDone" in js and "if(!_txShown&&my>=_txDone)el.hidden=true;" in js
+    assert "d.date===_txShown&&(my<_txDone" in js and "if(!_txShown&&my>=_txDone)el.hidden=true;" in js
     # 先比交易日：較早發出但日期較新的回應仍採用（Codex 12/08 第 10 輪）
     assert js.index("d.date<_txShown") < js.index("_txDone=Math.max(_txDone,my)")
 
@@ -1132,3 +1132,51 @@ def test_taifex_round10_1208(monkeypatch):
     taifex.update_hist(s, {"fetched_at": 30, "futures": {"date": "2026-12-08", "items": {"外資及陸資": {"equiv_net_oi": 200}}}})
     assert s.values["taifex_hist"]["2026-12-08"]["equiv"] == {"外資及陸資": 5, "投信": 6}
     assert s.values["taifex_last"]["futures"]["items"]["外資及陸資"]["equiv_net_oi"] == 5
+
+
+def test_taifex_round11_hist_repair_from_last_1208():
+    """Codex 12/08 第 11 輪：歷史寫入失敗後，較早的結果晚到或之後只拿到部分法人，歷史都要補成 taifex_last 的版本。"""
+    import taifex
+    full = {k: {"equiv_net_oi": n, "tx_net_oi": n} for k, n in (("外資及陸資", 20), ("投信", 2), ("自營商", 3))}
+
+    class St:
+        def __init__(self):
+            self.d = {"taifex_last": {"futures": {"date": "2026-12-08", "items": full}, "fetched_at": 20.0,
+                                      "pcr": [{"date": "2026-12-08", "oi_ratio": 120}]},
+                      "taifex_hist": {"2026-12-08": {"equiv": {"外資及陸資": 10, "投信": 1, "自營商": 1}, "pcr_oi": 99, "fetched_at": 10.0}}}
+        def get_meta(self, k): return self.d.get(k)
+        def set_meta(self, k, v): self.d[k] = v
+    st = St()
+    late = {"futures": {"date": "2026-12-08", "items": {k: {"equiv_net_oi": 15} for k in full}}, "fetched_at": 15.0, "pcr": []}
+    assert taifex.update_hist(st, late) == "2026-12-08"
+    h = st.d["taifex_hist"]["2026-12-08"]
+    assert h["equiv"]["外資及陸資"] == 20 and h["pcr_oi"] == 120 and h["fetched_at"] == 20.0
+    assert st.d["taifex_last"]["fetched_at"] == 20.0          # 晚到的不蓋 taifex_last
+    # 之後只拿到部分法人（較新抓取）：taifex_last 保留完整那份，歷史也用那份，不留舊版
+    st2 = St()
+    part = {"futures": {"date": "2026-12-08", "items": {"外資及陸資": {"equiv_net_oi": 30}}}, "fetched_at": 30.0, "pcr": []}
+    assert taifex.update_hist(st2, part) == "2026-12-08"
+    assert st2.d["taifex_hist"]["2026-12-08"]["equiv"]["外資及陸資"] == 20
+    assert st2.d["taifex_hist"]["2026-12-08"]["pcr_oi"] == 120
+
+
+def test_taifex_round11_future_date_and_finmind_stale_1208(monkeypatch):
+    import taifex, finmind_data
+    from datetime import datetime, timedelta
+    fut = (datetime.utcnow() + timedelta(hours=8, days=3)).strftime("%Y%m%d")
+    assert taifex._iso(fut) is None and taifex._iso("20261208") == "2026-12-08"
+    items = {k: {"equiv_net_oi": 1, "tx_net_oi": 1} for k in ("外資及陸資", "投信", "自營商")}
+    monkeypatch.setattr(taifex, "_need_newer", lambda cur: True)
+    monkeypatch.setattr(finmind_data, "futures_inst", lambda: {"ok": True, "date": "2026-12-08", "items": items, "stale": True})
+    v = taifex.apply_finmind({"futures": {"date": "2026-12-05", "items": items}, "stale": []})
+    assert v["futures"]["source"] == "finmind" and "futures" in v["stale"]
+    monkeypatch.setattr(finmind_data, "futures_inst", lambda: {"ok": True, "date": "2026-12-08", "items": items, "stale": False})
+    v = taifex.apply_finmind({"futures": {"date": "2026-12-05", "items": items}, "stale": ["futures"]})
+    assert "futures" not in v["stale"]
+
+
+def test_frontend_taifex_round11_1208():
+    from pathlib import Path
+    js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
+    assert "lg.some((x,i)=>x&&_txLeg[i]&&x<_txLeg[i])" in js              # 同一天各項日期不倒退
+    assert "if(d.date!==_txShown){_txDone=my;_txLeg=lg;}" in js            # 換日後序號重新起算

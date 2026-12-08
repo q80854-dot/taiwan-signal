@@ -46,9 +46,12 @@ def _iso(d) -> Optional[str]:
     if not (len(d) == 8 and d.isdigit()):
         return None
     try:   # 不存在的日期（例如 2/30）不採用
-        return datetime.strptime(d, "%Y%m%d").strftime("%Y-%m-%d")
+        dt = datetime.strptime(d, "%Y%m%d")
     except ValueError:
         return None
+    if dt.date() > _tpe_now().date():
+        return None   # 未來日期不採用（與 FinMind _valid_day 同一規則；Codex 12/08 第 11 輪）
+    return dt.strftime("%Y-%m-%d")
 
 
 class CsvText(str):
@@ -440,6 +443,8 @@ def apply_finmind(v: Dict) -> Dict:
         if fm.get("ok") and fm.get("items") and fm["date"] > cur:
             v["futures"] = {"date": fm["date"], "items": fm["items"], "source": "finmind"}
             v["stale"] = [k for k in v.get("stale", []) if k != "futures"]
+            if fm.get("stale"):     # FinMind 這次也是沿用快取：照實標「沿用前次」（Codex 12/08 第 11 輪）
+                v["stale"].append("futures")
             v["futures_source"] = f"FinMind（期交所開放資料目前只到 {cur or '無資料'}）"
     except Exception as e:
         logger.warning(f"taifex apply_finmind: {e}")
@@ -566,17 +571,24 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
             logger.warning("taifex update_hist：讀取 taifex_hist 失敗，本次不寫入（不以空的歷史覆蓋）")
             return None
         hist = hist if isinstance(hist, dict) else {}
-        # 每一天記下該筆資料的抓取時間：任何一天較早抓到的結果晚到，都不蓋掉同一天較新的（Codex 12/08 第 8 輪）
-        if (_late and d in hist) or _fa < ((hist.get(d) or {}).get("fetched_at") or 0):
-            return d                       # 較早的結果晚到、歷史已有該日：不覆蓋（歷史缺該日時才用它補）
-        _src_items, _src_pcr, _src_fa = fut["items"], pcr, _fa
+        # 歷史該日一律取自「資料庫裡該日最權威的那份」：這次寫入的 taifex_last（rec），或較早的結果晚到時沿用的
+        # taifex_last（_prev_all）；只有這次是比 taifex_last 舊的另一天，才用這次抓到的資料。
+        # 上次寫歷史失敗後，之後不論晚到或只拿到部分法人，都能把該日補成 taifex_last 的版本（Codex 12/08 第 11 輪）
         if _late:
-            # 較早的結果晚到、歷史缺該日（上次寫歷史失敗）：用 taifex_last 裡較新的同日完整資料補，不用這份較舊的（Codex 12/08 第 10 輪）
-            _src_items = (_prev_all.get("futures") or {}).get("items") or {}
-            _src_pcr = next((p for p in reversed(_prev_all.get("pcr") or []) if (p or {}).get("date") == d), None)
-            _src_fa = _prev_all.get("fetched_at") or 0
-            if not _src_items:
-                return None
+            _auth = _prev_all
+        elif d >= _prev:
+            _auth = rec
+        else:
+            _auth = {"futures": fut, "pcr": data.get("pcr"), "fetched_at": _fa}
+        _af = _auth.get("futures") or {}
+        if _af.get("date") != d or not _af.get("items"):
+            return None
+        _src_items = _af["items"]
+        _src_pcr = next((p for p in reversed(_auth.get("pcr") or []) if (p or {}).get("date") == d), None)
+        _src_fa = _auth.get("fetched_at") or 0
+        # 每一天記下該筆資料的抓取時間：同一天已有較新的版本就不覆蓋（Codex 12/08 第 8 輪）
+        if _src_fa < ((hist.get(d) or {}).get("fetched_at") or 0):
+            return d
         _old = hist.get(d) or {}
         _oe = _old.get("equiv") or {}
         _ne = {k: v["equiv_net_oi"] for k, v in _src_items.items()}

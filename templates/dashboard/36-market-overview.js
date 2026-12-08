@@ -46,7 +46,7 @@ function sparkSvg(pts,prev,up){
   }
   return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="當日走勢">${g}</svg>`;
 }
-let _txShown='',_txSeq=0,_txDone=0;   /* 已顯示的期貨日期與請求序號：較早發出、較慢回來的請求不蓋掉較新的畫面（Codex 12/08 第 8、9 輪） */
+let _txShown='',_txSeq=0,_txDone=0,_txLeg=['','',''];   /* 已顯示的期貨日期、請求序號、選擇權／P/C／大額交易人各自的資料日期：較早發出、較慢回來的請求不蓋掉較新的畫面（Codex 12/08 第 8、9、11 輪） */
 async function fetchTaifexStrip(){
   const el=document.getElementById('taifex-strip');if(!el)return;
   const my=++_txSeq;
@@ -54,8 +54,11 @@ async function fetchTaifexStrip(){
     const d=await(await fetch('/api/taifex')).json();
     if(d.error||!d.date||!d.items){if(!_txShown&&my>=_txDone){el.hidden=true;fmMarketAppend(el,false);}return;}
     /* 先比交易日：較新一天一律採用；同一天才用請求序號淘汰較早發出的回應；較舊一天不採用（Codex 12/08 第 10 輪） */
-    if(d.date<_txShown||(d.date===_txShown&&my<_txDone))return;
-    _txShown=d.date;_txDone=Math.max(_txDone,my);
+    const lg=[d.options_date||'',(d.pcr&&d.pcr.date)||'',(d.large&&d.large.date)||''];
+    if(d.date<_txShown||(d.date===_txShown&&(my<_txDone||lg.some((x,i)=>x&&_txLeg[i]&&x<_txLeg[i]))))return;
+    /* 換到較新一天：序號與各項日期從這次回應重新起算（只淘汰同一天較早發出的回應）；同一天：各項日期只進不退（Codex 12/08 第 11 輪） */
+    if(d.date!==_txShown){_txDone=my;_txLeg=lg;}else{_txDone=Math.max(_txDone,my);_txLeg=lg.map((x,i)=>x>_txLeg[i]?x:_txLeg[i]);}
+    _txShown=d.date;
     const o=(d.options||{})['外資及陸資']||{};
     const p=d.pcr,l=d.large;
     const cell=(lab,who,sub)=>{const x=d.items[who];if(!x)return '';const head=(x.tx_net_oi!=null?x.tx_net_oi:x.equiv_net_oi);const eq=(x.equiv_net_oi!=null&&x.tx_net_oi!=null&&x.equiv_net_oi!==x.tx_net_oi)?`大台等效 ${_sg(x.equiv_net_oi)}`:'';const ss=[eq,sub].filter(Boolean).join('　');return `<div><dt>${lab}</dt><dd class="num" style="color:${_col(head)}">${_sg(head)}<small>口</small></dd>${ss?`<em>${ss}</em>`:''}</div>`;};
