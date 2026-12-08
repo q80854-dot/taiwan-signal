@@ -904,6 +904,10 @@ def test_taifex_round4_1208(monkeypatch):
     monkeypatch.setitem(taifex._cache, "ts", 0.0)
     v = taifex.get_taifex(force=True)
     assert v["large"]["top10_net"] == 10 and "large" in v["stale"]
+    # 保留的舊值原本標「沿用前次」：標記跟著保留
+    m = taifex.merge_keep_last({"futures": {"date": "2026-12-05", "items": {"x": 1}}, "large": {"date": "2026-12-03"}},
+                               {"large": {"date": "2026-12-04"}, "stale": ["large"]})
+    assert m["large"]["date"] == "2026-12-04" and m["stale"] == ["large"]
     rows = [{"ContractCode": "臺指選擇權", "Item": "外資及陸資", "CallPut": "CALL", "Date": "20261205", "OpenInterest(Net)": "NaN"},
             {"ContractCode": "臺指選擇權", "Item": "外資及陸資", "CallPut": "CALL", "Date": "20261204", "OpenInterest(Net)": "7"}]
     assert taifex.options_date(rows) == "2026-12-04"

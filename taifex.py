@@ -21,7 +21,8 @@ BASE = "https://openapi.taifex.com.tw/v1"
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 _cache = {"ts": 0.0, "v": None}
 _lock = threading.Lock()
-_hist_lock = threading.Lock()   # update_hist 讀－比－寫資料庫 taifex_last 的互斥（並行時日期不倒退）
+_hist_lock = threading.Lock()
+_refresh_lock = threading.Lock()   # get_taifex 的抓取＋合併＋寫回一次只跑一條（不與 _lock 巢狀相反順序取得）   # update_hist 讀－比－寫資料庫 taifex_last 的互斥（並行時日期不倒退）
 _TTL = 1800
 
 # 小型臺指 = 臺股期貨 1/4、微型臺指 = 1/20；折算成「大台等效口數」才能把外資部位加總
@@ -397,16 +398,13 @@ def get_taifex(force: bool = False) -> Dict:
                     _refreshing["on"] = False
                     logger.warning(f"taifex 背景更新無法啟動: {e}")
             return _cache["v"]
-    v = merge_keep_last(fetch_taifex(), _cache["v"])
-    v = apply_finmind(v)
-    with _lock:
-        # 並行刷新時（例如排程 force 與背景更新重疊），別的執行緒可能已寫入較新的結果：在鎖內與當下快取再合併一次，
-        # 缺的項目沿用、日期不倒退；先前已標的「沿用前次」保留（Codex 12/08 第 4 輪）
-        if _cache["v"] is not None:
-            _st0 = list(v.get("stale") or [])
-            v = merge_keep_last(v, _cache["v"])
-            v["stale"] = list(dict.fromkeys(_st0 + list(v.get("stale") or [])))
-        _cache["v"], _cache["ts"] = v, time.time()
+    # 刷新整段（抓取→與快取合併→寫回）一次只跑一條：排程 force 與背景更新重疊時，後者等前者寫完、
+    # 再以最新快取為基準合併，不會用較舊的結果蓋掉別條剛寫入的較新資料（Codex 12/08 第 4、5 輪）
+    with _refresh_lock:
+        v = merge_keep_last(fetch_taifex(), _cache["v"])
+        v = apply_finmind(v)
+        with _lock:
+            _cache["v"], _cache["ts"] = v, time.time()
     return v
 
 
@@ -443,15 +441,20 @@ def merge_keep_last(new: Dict, old: Optional[Dict]) -> Dict:
     # ★ 2026-12-04（Codex #4）：期貨三大法人日期不倒退——這次拿到的比手上的舊（例如 OpenAPI 還沒更新、
     # 先前已由官網 CSV／FinMind 拿到較新一天），保留較新的那份，不標舊資料
     of, nf = old.get("futures") or {}, new.get("futures") or {}
+    _ost = set(old.get("stale") or [])
     if of.get("items") and nf.get("items") and (nf.get("date") or "") < (of.get("date") or ""):
         new["futures"] = of
         for _k in ("futures_source",):
             if old.get(_k):
                 new[_k] = old[_k]
+        if "futures" in _ost:
+            new["stale"].append("futures")          # 保留的舊值原本就標「沿用前次」：標記跟著保留（Codex 12/08 第 5 輪）
     # 大額交易人同樣不倒退：這次拿到的日期比手上的舊，保留較新的那份
     ol, nl = old.get("large") or {}, new.get("large") or {}
     if ol.get("date") and nl.get("date") and nl["date"] < ol["date"]:
         new["large"] = ol
+        if "large" in _ost:
+            new["stale"].append("large")
     return new
 
 
