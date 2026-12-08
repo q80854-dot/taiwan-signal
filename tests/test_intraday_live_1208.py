@@ -346,7 +346,8 @@ def test_frontend_breaks_line_on_gaps_and_drops_bad_times():
     d = re.search(r'<path d="(M[^"]+)" fill="none"', out).group(1)
     assert d.count("M") == 2                           # 09:02→09:30 相隔 28 分鐘：斷開成兩段
     assert "1.00" not in out and "沒有取得資料" in out  # 09:75、14:10 不畫
-    assert "最高 27110.00" in out and "最低 27000.00" in out and "昨收 27000.00" in out
+    # 最高／最低標實際取點（昨收 27000 不算進最低；2026-12-08 Codex 第 2 輪）
+    assert "最高 27110.00" in out and "最低 27060.00" in out and "昨收 27000.00" in out
 
 
 def test_frontend_prev_close_must_be_previous_weekday():
@@ -425,3 +426,112 @@ def test_frontend_labels_official_series():
     ser.pop("official")
     out2 = _run("2026-12-08", HIST, ser)
     assert "收盤後會用證交所官方每 5 秒指數補齊" in out2
+
+
+# ── 2026-12-08 Codex 第 2 輪 ──
+def test_round2_single_point_is_drawn_and_labels_do_not_overlap():
+    ser = {"date": "2026-12-08", "series": {"TAIEX": [["09:01", 27060.0]]}, "prev": {"TAIEX": 27000.0}, "last": {}}
+    out = _run("2026-12-08", HIST, ser)
+    assert "今日分時尚未累積" not in out and 'stroke-linecap="round"' in out     # 唯一一點畫成小點
+    assert "取點 27060.00" in out and "最高" not in out.split("<div class=\"o-inset")[0]
+    # 昨收與最低點幾乎同高：昨收標籤改放左邊
+    ser2 = {"date": "2026-12-08", "series": {"TAIEX": [["09:01", 27001.0], ["09:02", 27300.0]]},
+            "prev": {"TAIEX": 27000.0}, "last": {}}
+    out2 = _run("2026-12-08", HIST, ser2)
+    assert re.search(r'left:4px;top:[^"]*">昨收 27000.00', out2) and re.search(r'right:4px;top:[^"]*">最低 27001.00', out2)
+
+
+def test_round2_today_daily_does_not_use_stale_prev_close():
+    hist = {"series": [{"d": "2026-12-03", "o": 26900.0, "h": 27100.0, "l": 26850.0, "c": 27000.0},
+                       {"d": "2026-12-08", "o": 27050.0, "h": 27310.0, "l": 26950.0, "c": 27200.0}]}
+    ser = {"date": "2026-12-08", "series": {}, "prev": {}, "last": {}}
+    st = dict(_stats(_run("2026-12-08", hist, ser, open_=False)))
+    assert st["收盤"] == "27200.00" and st["漲跌點"] == "—" and st["振幅"] == "—"
+    # MIS 有今天的昨收：今日日線的漲跌用它
+    st2 = dict(_stats(_run("2026-12-08", hist, dict(ser, prev={"TAIEX": 27100.0}), open_=False)))
+    assert st2["漲跌點"] == "+100.00"
+    # 非今日日線：前一根與最新一根之間有官方缺月就不算
+    hist3 = {"missing_months": ["2026-11"], "series": [{"d": "2026-10-30", "o": 1, "h": 2, "l": 1, "c": 26000.0},
+                                                       {"d": "2026-12-01", "o": 1, "h": 2, "l": 1, "c": 27000.0}]}
+    st3 = dict(_stats(_run("2026-12-08", hist3, ser)))
+    assert st3["漲跌點"] == "—"
+
+
+def test_round2_out_of_session_seconds_dropped_and_prev_checked_on_kept_points():
+    ser = {"date": "2026-12-08", "series": {"TAIEX": [["09:01", 27060.0, "09:01:00"], ["13:30", 35000.0, "13:30:59"]]},
+           "prev": {"TAIEX": 27000.0}, "last": {}}
+    out = _run("2026-12-08", HIST, ser)
+    assert "35000.00" not in out and "昨收 27000.00" in out
+
+
+def test_round2_one_index_failing_does_not_trip_breaker(monkeypatch):
+    class OK:
+        status_code = 200
+
+        def json(self):
+            return {"msgArray": [{"c": "t00", "z": "27100", "y": "27000", "o": "27050", "h": "27200", "l": "27000",
+                                  "t": "10:00:00", "d": realtime.now_tpe().strftime("%Y%m%d"), "n": "x"}]}
+
+    class Bad:
+        status_code = 429
+
+        def json(self):
+            raise ValueError
+
+    class Sess:
+        def get(self, url, params=None, **k):
+            return OK() if params["ex_ch"].startswith("tse") else Bad()
+
+    monkeypatch.setattr(realtime, "_get_session", lambda: Sess())
+    monkeypatch.setattr(realtime, "_mis_throttle", lambda: None)
+    monkeypatch.setattr(realtime.time, "sleep", lambda s: None)
+    monkeypatch.setitem(realtime._stats, "mis_consec_fail", 0)
+    monkeypatch.setitem(realtime._stats, "mis_breaker_until", None)
+    monkeypatch.setitem(realtime._stats, "mis_trips", 0)
+    for _ in range(4):
+        out = realtime.fetch_indices(fallback=False)
+    assert "TAIEX" in out and "OTC" not in out
+    assert realtime._stats["mis_consec_fail"] == 0 and not realtime._mis_breaker_open()
+
+
+def test_round2_same_second_and_bad_seconds():
+    s = _S()
+    scheduled_jobs._append_index_series(s, {"indices": {"TAIEX": _ix(27100.0, "09:05:10")}})
+    scheduled_jobs._append_index_series(s, {"indices": {"TAIEX": _ix(27999.0, "09:05:10", prev_close=None)}})
+    cur = s.meta["index_intraday"]
+    assert cur["series"]["TAIEX"] == [["09:05", 27100.0, "09:05:10"]]
+    assert cur["last"]["TAIEX"]["price"] == 27100.0 and cur["prev"]["TAIEX"] == 27000.0
+    s2 = _S()
+    scheduled_jobs._append_index_series(s2, {"indices": {"TAIEX": _ix(27100.0, "09:01:99")}})
+    assert "index_intraday" not in s2.meta
+
+
+def test_round2_index_history_cache_shortens_after_close(monkeypatch):
+    import data_fetcher
+    from datetime import timezone as _tz
+
+    class FakeDT(datetime):
+        T = None
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.T
+
+    def at(y, mo, d, h, mi):
+        FakeDT.T = datetime(y, mo, d, h, mi, tzinfo=_tz.utc) - data_fetcher.timedelta(hours=8)
+
+    monkeypatch.setattr(data_fetcher, "datetime", FakeDT)
+    at(2026, 12, 8, 14, 0)
+    assert data_fetcher._index_hist_ttl([("2026-12-07", 1, 1, 1, 1)]) == 300
+    assert data_fetcher._index_hist_ttl([("2026-12-08", 1, 1, 1, 1)]) == 1800
+    at(2026, 12, 8, 10, 0)
+    assert data_fetcher._index_hist_ttl([("2026-12-07", 1, 1, 1, 1)]) == 1800
+    at(2026, 12, 12, 14, 0)                            # 週六
+    assert data_fetcher._index_hist_ttl([("2026-12-11", 1, 1, 1, 1)]) == 1800
+
+
+def test_round2_after_close_tick_refreshes_series_until_official():
+    with open(os.path.join(ROOT, "templates", "dashboard", "34-radar-market.js"), encoding="utf-8") as f:
+        s = f.read()
+    fn = s[s.index("function m6IntraTick(){"):s.index("function m6Draw(){")]
+    assert "needSer=!(sr.date===td&&(sr.official||{}).TAIEX)" in fn and "m<810" in fn and "m>825&&k%5" in fn

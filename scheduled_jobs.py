@@ -1478,27 +1478,27 @@ def _append_index_series(store, snap):
                 continue
             ft = str(v.get("time") or "")
             m = re.match(r"^(\d{2}):(\d{2})(?::(\d{2}))?$", ft)
-            if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+            if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59 or int(m.group(3) or 0) > 59:
                 continue                              # 時間格式不對就不記（不猜位置）
             ft = f"{m.group(1)}:{m.group(2)}:{m.group(3) or '00'}"
             t = ft[:5]
             pts = cur["series"].setdefault(k, [])
             # 點：[HH:MM, 點位, 完整取點時間]。依時間插入（兩個來源先後完成，時間可能比最後一點早）；
-            # 同一分鐘只讓「完整時間較新」的取點覆蓋（2026-12-08 Codex：舊回應不可蓋掉新價）
+            # 同一分鐘只讓「完整時間較新」的取點覆蓋（2026-12-08 Codex：舊回應不可蓋掉新價；同一秒的第二份回應也不覆蓋）
             i = len(pts)
             while i > 0 and pts[i - 1][0] > t:
                 i -= 1
             if i > 0 and pts[i - 1][0] == t:
                 old_ft = pts[i - 1][2] if len(pts[i - 1]) > 2 else ""
-                if ft >= old_ft:
+                if ft > old_ft:
                     pts[i - 1] = [t, v["price"], ft]
                     changed = True
             else:
                 pts.insert(i, [t, v["price"], ft])
                 changed = True
             old = cur["last"].get(k) or {}
-            if str(old.get("time") or "") > ft:
-                continue                              # 較舊的取點：不改今日開高低，也不改昨收
+            if str(old.get("time") or "") >= ft:
+                continue                              # 較舊或同一秒的取點：不改今日開高低，也不改昨收
             cur["last"][k] = {f: v.get(f) for f in ("price", "open", "high", "low", "prev_close", "date")}
             cur["last"][k]["time"] = ft
             changed = True

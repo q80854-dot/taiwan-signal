@@ -389,12 +389,27 @@ def twse_index_history(months: int = 12) -> list:
     2026-10-28：加入開高低，供總覽頁加權指數卡畫日 K。"""
     months = index_months_bucket(months)
     ck = f"twse_index_ohlc_{months}_{_index_recent_yms(1)[0]}"     # 2026-12-05：鍵含本月，跨月後不沿用上個月的區間
-    if c := _cache_get(ck, 1800):
+    if c := _cache_get(ck, _index_hist_ttl(_cache_get(ck, 1800))):
         return c
     with _sf_hold(ck):      # 同一個月數同時只抓一次（逐月抓、最多 24 個請求）
-        if c := _cache_get(ck, 1800):
+        if c := _cache_get(ck, _index_hist_ttl(_cache_get(ck, 1800))):
             return c
         return _twse_index_history_build(months, ck)
+
+
+def _index_hist_ttl(cached) -> int:
+    """日線快取時間：平日 13:30–16:00 且快取裡還沒有今天那根時縮成 5 分鐘（收盤後官方日線公布，
+    總覽頁要能在幾分鐘內改用官方收盤；2026-12-08 Codex），其餘維持 30 分鐘。只影響本月那一次請求。"""
+    now = datetime.now(timezone.utc) + timedelta(hours=8)
+    hm = now.hour * 60 + now.minute
+    if now.weekday() < 5 and 810 <= hm <= 960:
+        today = now.strftime("%Y-%m-%d")
+        try:
+            if not cached or str(cached[-1][0])[:10] != today:
+                return 300
+        except Exception:
+            return 300
+    return 1800
 
 
 _INDEX_MONTH_TTL = 12 * 3600

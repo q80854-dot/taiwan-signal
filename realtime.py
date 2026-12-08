@@ -395,6 +395,7 @@ def fetch_indices(fallback: bool = True) -> Dict[str, Dict]:
     櫃買＝TPEx OpenAPI），確保首頁不整塊空白（備援值為官方收盤、非盤中即時，標 stale）。
     fallback=False：只要 MIS 即時值（每分鐘的分時取點用；取不到就不記，不用日線值充數）。"""
     out = {}
+    tot_try = tot_bad = 0
     for key, ex, nm in (("TAIEX", "tse_t00.tw", "加權指數"), ("OTC", "otc_o00.tw", "櫃買指數")):
         q = None
         n_try = 0 if _mis_breaker_open() else 2
@@ -421,12 +422,18 @@ def fetch_indices(fallback: bool = True) -> Dict[str, Dict]:
                 q = None
             if attempt == 0:
                 time.sleep(0.5)
-        if n_try and n_bad >= n_try:
-            _mis_note_batch_failure()
+        tot_try += n_try
+        tot_bad += n_bad
         if q and q.get("price"):
             out[key] = {"name": nm, "price": q["price"], "prev_close": q["prev_close"], "change": q["change"],
                         "change_pct": q["change_pct"], "open": q.get("open"), "high": q["high"], "low": q["low"],
                         "time": q["time"], "date": q["date"]}
+    # 斷路計數（2026-12-08 Codex）：這一輪有任一指數取到即時值，代表 MIS 正常，連續失敗歸零（不讓櫃買單一故障把
+    # 加權與個股報價一起斷路）；兩個指數都取不到、且每次嘗試都是連線失敗或非 200，才算一次失敗。
+    if out:
+        _stats["mis_consec_fail"] = 0
+    elif tot_try and tot_bad >= tot_try:
+        _mis_note_batch_failure()
     # 備援：MIS 取不到的指數改用官方日線值（避免首頁指數／走勢圖整塊空白）。
     missing = [k for k in ("TAIEX", "OTC") if k not in out]
     if missing and fallback:
