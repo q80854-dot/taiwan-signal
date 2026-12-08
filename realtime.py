@@ -110,8 +110,9 @@ _session_lock = threading.Lock()
 def _get_session() -> requests.Session:
     """同一時間只讓一條執行緒暖機（並行批次同時發現 session 過期時不重複打 MIS 首頁；Claude 審查第 9 輪）。"""
     global _session, _session_at
-    if _session is not None and time.time() - _session_at <= 1800:
-        return _session
+    s0 = _session                        # 讀一次存成區域變數：別條執行緒同時把它設成 None 時不回傳 None（Claude 審查第 10 輪）
+    if s0 is not None and time.time() - _session_at <= 1800:
+        return s0
     with _session_lock:
         if _session is None or time.time() - _session_at > 1800:
             s = requests.Session()
@@ -589,8 +590,8 @@ def get_quote(code: str, market: Optional[str] = None) -> Optional[Dict]:
             if not (not _demoted("fugle") and _row_ok(fq, _td, _now.hour * 60 + _now.minute, close_rule=False)
                     and _fugle_mk_ok(fq, market) and _prev_ok(code, fq, _off or {}, {"checked": 0, "bad": 0})):
                 fq = None
-        elif fq and not _fugle_mk_ok(fq, market):
-            fq = None
+        elif fq and (not _fugle_mk_ok(fq, market) or (fq.get("date") or "") > _td):
+            fq = None                            # 日期在今天之後：不是真的成交（Codex 12/08 第 10 輪）
         # 富果備援只在不比 MIS 舊時採用：MIS 已確認「今天尚無成交」時，不拿前一交易日的價格蓋掉（Codex #291 第 6 輪）
         if fq and (not q or (fq.get("date") or "") >= (q.get("date") or "")):
             q = fq
@@ -703,7 +704,10 @@ def fetch_indices(deadline: Optional[float] = None) -> Dict[str, Dict]:
     _hm = _n.hour * 60 + _n.minute
     _now_s = _n.strftime("%H:%M:%S")
     _lag = (_n - timedelta(seconds=120)).strftime("%H:%M:%S")
-    _want = [k for k in ("TAIEX", "OTC") if k not in out or str(out[k].get("time") or "")[:8] < _lag]
+    # 13:30 以後 MIS 今天的值成交時間已在 13:30:00 以後＝官方收盤定案，不再問鉅亨、也不被取代（Claude 審查第 10 輪：
+    # 原本收盤後 MIS 時間停在 13:30:00，「落後 2 分鐘」恆成立，鉅亨時間較晚就會取代官方收盤指數）
+    _final = lambda k: _hm >= 13 * 60 + 30 and str(out[k].get("time") or "")[:8] >= "13:30:00"
+    _want = [k for k in ("TAIEX", "OTC") if k not in out or (str(out[k].get("time") or "")[:8] < _lag and not _final(k))]
     if (_want and not _past(deadline, 5.0) and _n.weekday() < 5 and 9 * 60 <= _hm < 14 * 60):   # 只在核准的盤中時段用鉅亨
         try:
             import cnyes_quotes
@@ -807,6 +811,37 @@ def _stale_batch(rows: Dict[str, Dict], start: datetime, today: str) -> Optional
     return None
 
 
+_ROW_LAG_SEC = 600        # 活躍股單檔成交時間落後抓取開始超過 10 分鐘 → 這一檔不收
+
+
+def _row_fresh(q: Dict, start: Optional[datetime]) -> bool:
+    """單檔新鮮度（Codex 12/08 第 10 輪）：整批停滯關卡在活躍股不足 5 檔時無從判斷，個別一檔停在舊快取仍會通過。
+    09:05～13:24 之間，今日 500 張以上的活躍股，成交時間落後抓取開始超過 10 分鐘就不收（寧可缺價）。"""
+    if not q or start is None:
+        return True
+    sec = start.hour * 3600 + start.minute * 60 + start.second
+    if not (9 * 3600 + 5 * 60 <= sec <= 13 * 3600 + 24 * 60) or (q.get("volume_lots") or 0) < _STALE_MIN_LOTS:
+        return True
+    t = str(q.get("time") or "")
+    try:
+        ts = int(t[0:2]) * 3600 + int(t[3:5]) * 60 + int(t[6:8])
+    except ValueError:
+        return False
+    return sec - ts <= _ROW_LAG_SEC
+
+
+def bar_ok(o, h, l, c, v) -> bool:
+    """定案日 K 的一筆是否自洽（Codex 12/08 第 10 輪）：開高低收都 > 0、低 ≤ 開／收 ≤ 高、量不為負。"""
+    try:
+        o, h, l, c = float(o), float(h), float(l), float(c)
+    except (TypeError, ValueError):
+        return False
+    if min(o, h, l, c) <= 0 or v is None or v < 0:
+        return False
+    e = 1e-6
+    return l - e <= o <= h + e and l - e <= c <= h + e
+
+
 def _trade_time_ok(t) -> bool:
     """備援報價的成交時間要落在真正會有成交的時段：09:00 前是開盤試撮、13:25～13:30 是收盤集合競價（試撮），
     這兩段時間的價格不是成交價，不收。13:30 整是收盤撮合，照收。"""
@@ -860,12 +895,13 @@ def _prev_ok(code, q, off_prev: Dict, check: Dict) -> bool:
         check["checked"] += 1
         check["bad"] += 1
         return False
-    check["checked"] += 1
     if q.get("ref_mismatch"):
-        # 昨收與官方相符，但來源的今日漲跌停推不出這個昨收：今天的參考價不是昨收（除權息、減資）。來源可能仍把舊價
-        # 配上今天時間，價格也落在漲跌幅帶內，逐列檢查擋不住；這種日子寧可缺價（計入 exdiv，不算來源錯誤；Codex 12/08 第 9 輪）
+        # 昨收與官方相符，但來源的今日漲跌停推不出這個昨收（或沒給漲跌停、無從確認）：今天的參考價可能不是昨收（除權息、減資）。
+        # 來源可能仍把舊價配上今天時間，價格也落在漲跌幅帶內，逐列檢查擋不住；這種日子寧可缺價
+        # （計入 exdiv，不算來源錯誤，也不進不符比例的分母，免得稀釋降級門檻；Codex 12/08 第 9、10 輪）
         check["exdiv"] = check.get("exdiv", 0) + 1
         return False
+    check["checked"] += 1
     lo_b, hi_b = oc * 0.895, oc * 1.105
     for k in ("price", "open", "high", "low"):
         v = _num(q.get(k))
@@ -1016,7 +1052,7 @@ def _fugle_fill(universe, left: List[str], mk: Dict, today, deadline, off_prev) 
             logger.warning("snapshot：富果回 429（超過每分鐘次數），這一輪停止用富果補")
             break
         hm = _hm_now()
-        if (q and _row_ok(q, today, hm)
+        if (q and _row_ok(q, today, hm) and _row_fresh(q, now_tpe())
                 and (hm < 13 * 60 + 30 or q.get("is_close"))            # 13:30 後只收富果標示已收盤的價格
                 and _fugle_mk_ok(q, mk.get(c))
                 and _prev_ok(c, q, off_prev, chk)):
@@ -1090,6 +1126,7 @@ def snapshot(universe: List[Dict]) -> Dict:
     cq: Dict[str, Dict] = {}
     chk_auc = False
     _cn_stale = None
+    _c_s = None
     if cn_fut is not None:
         try:
             cq, _c_s, _c_e = cn_fut.result(timeout=max(1.0, deadline - 60 - time.time()))
@@ -1145,7 +1182,8 @@ def snapshot(universe: List[Dict]) -> Dict:
             _conf = set(same.get("conf") or ())
             for c in need:
                 q = cq.get(c)
-                if c not in _conf and _row_ok(q, _today0, hm) and _prev_ok(c, q, off_prev, {"checked": 0, "bad": 0}):
+                if (c not in _conf and _row_ok(q, _today0, hm) and _row_fresh(q, _c_s)
+                        and _prev_ok(c, q, off_prev, {"checked": 0, "bad": 0})):
                     cn_use[c] = q
         chk["cnyes"] = {"fetched": len(cq), "used": len(cn_use), "same_time": same, "prev": pv,
                         "verified": same.get("n", 0) >= 10,
@@ -1175,7 +1213,8 @@ def snapshot(universe: List[Dict]) -> Dict:
             hm = _hm_now()
             ypv = {"checked": 0, "bad": 0}
             # 先過第一關與昨收核對，再拿去交叉核對或補價（應剔除的列不參與判斷；Codex 12/08 第 7 輪）
-            good = {c: q for c, q in got.items() if _row_ok(q, _today0, hm) and _prev_ok(c, q, off_prev, ypv)}
+            good = {c: q for c, q in got.items()
+                    if _row_ok(q, _today0, hm) and _row_fresh(q, _ys) and _prev_ok(c, q, off_prev, ypv)}
             if _too_many_bad(ypv, min_n=20):
                 _demote("yahoo", f"昨收與官方不符 {ypv['bad']}/{ypv['checked']}")
                 good = {}
@@ -1390,7 +1429,8 @@ def fresh_prices(pairs: Iterable[tuple]) -> Dict:
             # 12/08（Codex 第 8 輪）：也要標明市場、昨收等於官方上一交易日收盤（盤中快照留下的同一份底表），
             # 富果被快照判定不可靠（降級中）時不用
             _off = _off_cache.get("map") if _off_cache.get("day") == today else {}
-            if (fq and not _demoted("fugle") and _row_ok(fq, today, _now.hour * 60 + _now.minute, close_rule=False)
+            _n2 = now_tpe()                  # 問完富果再取時間：MIS 排隊期間的新成交不被當成未來時間（Claude 審查第 10 輪）
+            if (fq and not _demoted("fugle") and _row_ok(fq, today, _n2.hour * 60 + _n2.minute, close_rule=False)
                     and _fugle_mk_ok(fq, mk) and _prev_ok(code, fq, _off or {}, {"checked": 0, "bad": 0})):
                 q = fq
         if not q:

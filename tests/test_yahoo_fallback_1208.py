@@ -187,7 +187,7 @@ def _snap_env(monkeypatch, hm, mis, yahoo):
 def _yq(code, date="2026-12-08", price=24.35):
     q = yq.parse_row(_row(f"{code}.TW", price=str(price)), "2026-12-08")
     q["date"] = date
-    q["time"] = "10:12:30"          # 早於快照測試的「現在」（11:00）：成交時間不可在檢查當下之後（Codex 12/08 第 8 輪）
+    q["time"] = "10:58:30"          # 早於快照測試的「現在」（11:00）且落後不到 10 分鐘（活躍股單檔新鮮度；Codex 12/08 第 8、10 輪）
     return q
 
 

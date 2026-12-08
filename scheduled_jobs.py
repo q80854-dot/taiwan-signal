@@ -1475,8 +1475,16 @@ def _append_index_series(store, snap):
         # 精確到秒比較：同一分鐘內較早的值（例 11:00:05）不可蓋掉已記的較新值（11:00:50；Codex 12/08 第 8 輪）
         _tf = str(v.get("time") or "")[:8]
         _lt = cur.setdefault("last_t", {})
+        _ls = cur.setdefault("last_src", {})
+        if (len(_tf) == 8 and _lt.get(k) and _tf < _lt[k] and not v.get("source") and _tf >= "13:30:00"
+                and _ls.get(k)):
+            # 官方（MIS）收盤定案值晚到、先前收盤後記的是備援值：拿掉收盤後的備援點，改記官方收盤（Claude 審查第 10 輪）
+            while pts and pts[-1][0] >= t:
+                pts.pop()
+            _lt[k] = ""
         if len(_tf) == 8 and _lt.get(k) and _tf < _lt[k]:
             continue
+        _ls[k] = v.get("source") or ""
         if len(_tf) == 8:
             _lt[k] = _tf
         if pts and pts[-1][0] == t:
@@ -1525,10 +1533,15 @@ def _take_snapshot(save_live=True, save_bars=False):
                 _old_ix = store.get_meta("index_last", None) or {}
                 _keep = {k: v for k, v in _old_ix.items() if isinstance(v, dict) and k not in _ix}   # 沒抓到的保留舊值（帶自己的日期，讀取端依日期標示）
                 # 同一天較早的值不可蓋掉較新的值（例：鉅亨 10:50 蓋掉 MIS 11:00；Codex 12/08 第 7 輪）
+                # 官方（MIS）收盤定案值（13:30:00 以後）優先於任何備援值，不只比時間（Claude 審查第 10 輪）
+                _fin = lambda x: not x.get("source") and str(x.get("time") or "")[:8] >= "13:30:00"
                 for k, v in list(_ix.items()):
                     ov = _old_ix.get(k)
-                    if (isinstance(ov, dict) and ov.get("date") == v.get("date")
-                            and str(ov.get("time") or "") > str(v.get("time") or "")):
+                    if not (isinstance(ov, dict) and ov.get("date") == v.get("date")):
+                        continue
+                    if _fin(v) and not _fin(ov):
+                        continue                      # 這次是官方定案值：取代先前的備援值
+                    if (_fin(ov) and not _fin(v)) or str(ov.get("time") or "") > str(v.get("time") or ""):
                         _ix[k] = ov
                 store.set_meta("index_last", {**_keep, **_ix})      # 最後一次成功的指數（供未登入首頁在來源失敗時顯示）
             except Exception as _e:
@@ -1576,6 +1589,8 @@ def _take_snapshot(save_live=True, save_bars=False):
         _settled = _st.strftime("%Y-%m-%d") == today and _st.hour * 60 + _st.minute >= 13 * 60 + 40
         bars = {c: [q[7], q[8], q[9], q[0], q[2]] for c, q in snap["quotes"].items()
                 if len(q) > 9 and q[4] == today and q[0] and q[7] and q[8] and q[9] and q[2] is not None
+                and q[3]                                   # 成交時間不明的不存（Codex 12/08 第 10 輪）
+                and realtime.bar_ok(q[7], q[8], q[9], q[0], q[2])   # 開高低收自相矛盾的不存（Codex 12/08 第 10 輪）
                 and (_settled or str(q[3] or "")[:8] >= "13:30:00")
                 and not (len(q) > 10 and q[10] == "yahoo")}       # 防線：舊格式第 11 欄標 yahoo 的列一律不收
         # 定案日 K 只收 MIS：snap["quotes"] 只有 MIS，Yahoo 補的另放 quotes_yahoo（只給盤中畫面，2026-12-08）
@@ -1708,6 +1723,8 @@ def _backfill_final_bars(today: str) -> bool:
            for c, q in quotes.items()
            if c not in have and q.get("date") == today and q.get("price") and q.get("open") and q.get("high")
            and q.get("low") and q.get("volume_lots") is not None
+           and q.get("time")                         # 成交時間不明的不補（Codex 12/08 第 10 輪）
+           and realtime.bar_ok(q.get("open"), q.get("high"), q.get("low"), q.get("price"), q.get("volume_lots"))
            and (_settled or str(q.get("time") or "")[:8] >= "13:30:00")}
     if add:
         bars = {**have, **add}

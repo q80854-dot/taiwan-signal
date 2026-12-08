@@ -38,6 +38,7 @@ _TIMEOUT = (3, 8)
 _FAIL_STOP = 3              # 一輪連續幾批失敗就停（可能被擋）
 _BLOCK_SEC = 300            # 明確被拒（429／403）後跨輪冷卻
 _TZ8 = timezone(timedelta(hours=8))
+_BOND_ETF = re.compile(r"00\d{3,4}B")
 SOURCE = "鉅亨網（備援）"
 
 _lock = threading.Lock()
@@ -106,9 +107,11 @@ def parse_row(x: Dict, today: str) -> Optional[Dict]:
             prev = None                               # 昨收推不出漲跌停價（除權息、減資）：不算漲跌，照實留空
     else:
         prev = None                                   # 沒有漲跌停欄位：無從確認昨收是否為今日參考價（除權息日會算錯漲跌），留空（Claude 審查第 9 輪）
+        ref_mismatch = True                           # 也無從確認今天參考價＝昨收：審查關卡不收（Codex 12/08 第 10 輪：除息日舊價會混進來）
     q = {"code": code, "name": x.get("200009"), "market": None,
          "price": price, "prev_close": prev, "prev_raw": prev_raw, "open": op, "high": hi, "low": lo,
-         "volume_lots": int(vol) if vol is not None else None,
+         # 債券 ETF（00xxxB）的量單位未驗證（Yahoo 實測有 ×10 差）：張數照實留空，不拿去排行（Claude 審查第 10 輪）
+         "volume_lots": (None if _BOND_ETF.fullmatch(code) else int(vol)) if vol is not None else None,
          "limit_up": lu, "limit_down": ld, "no_price_limit": not lu and not ld,
          "time": tm, "date": date, "source": SOURCE, "backup_src": "cnyes", "ref_mismatch": ref_mismatch,
          "vol_zero": False}
@@ -254,7 +257,7 @@ def fetch_indices(today: str, deadline: Optional[float] = None) -> Dict[str, Dic
     try:
         with requests.Session() as sess:
             sess.headers.update(_HEADERS)
-            rows = _get(sess, [v[0] for v in _IDX.values()])
+            rows = _get(sess, [v[0] for v in _IDX.values()], end=(deadline - 1) if deadline else None)   # 讀取受期限限制（Claude 審查第 10 輪）
     except Exception as e:
         _stats["last_error"] = f"指數：{str(e)[:120]}"
         return {}
@@ -269,6 +272,8 @@ def fetch_indices(today: str, deadline: Optional[float] = None) -> Dict[str, Dic
             continue                                  # 開盤前（09:00 前）的值不是今天盤中算出的指數
         if _hm_now() >= 13 * 60 + 30 and tm < "13:30:00":
             continue                                  # 13:30 後還停在收盤前的值：來源尚未處理收盤，不收（Codex 12/08 第 7 輪）
+        if 13 * 60 + 25 <= _hm_now() < 13 * 60 + 30:
+            continue                                  # 收盤集合競價期間抓到的值：可能是試撮值配上舊時間，不收（Codex 12/08 第 10 輪）
         if "13:24:30" < tm < "13:30:00":
             continue                                  # 收盤集合競價期間的值：不是成交算出的指數，不收（Codex 12/08 第 9 輪）
         if hi and lo and not (lo - 1e-6 <= price <= hi + 1e-6):

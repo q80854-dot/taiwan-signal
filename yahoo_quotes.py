@@ -180,7 +180,8 @@ def parse_row(x: Dict, today: str) -> Optional[Dict]:
         price = None       # 成交價超出自己給的漲跌停（單邊已知也檢查）：欄位互相矛盾，這列不收（Codex 第 5、7 輪）
     prev_raw = prev        # 來源原始昨收：審查關卡逐檔核對官方昨收用（Codex 12/08 第 7 輪）
     # 有漲跌停價卻推不出：今日參考價≠昨收（除權息、減資），審查關卡不收（Codex 12/08 第 9 輪）
-    ref_mismatch = bool((lu or ld) and not prev_matches_limits(prev, lu, ld, etf))
+    # 沒給兩邊漲跌停價時也無從確認今天參考價＝昨收（Codex 12/08 第 10 輪）
+    ref_mismatch = bool(not (lu and ld) or not prev_matches_limits(prev, lu, ld, etf))
     if not prev_matches_limits(prev, lu, ld, etf):
         # 昨收推不出 Yahoo 給的兩邊漲跌停價（除權息、減資，或缺漲跌停價無從確認）：不拿它算漲跌，照實留空（Codex 12/08 第 2 輪）
         prev = None
