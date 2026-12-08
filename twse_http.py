@@ -11,6 +11,7 @@
 （該日無資料）照原樣交回呼叫端，不換主機。主機失敗後 20 分鐘內直接走 wwwc，不再白等主機逾時。
 """
 import logging
+import threading
 import time
 from typing import Optional
 from urllib.parse import urlsplit, urlunsplit
@@ -30,11 +31,15 @@ def www_down() -> bool:
     return time.time() < _down_until
 
 
+_cool_lock = threading.Lock()      # 冷卻的設定與清除用同一把鎖（12/08 第 3 輪審查：比較與清除之間不被插入新冷卻）
+
+
 def mark_down(why: str):
     global _down_until
-    if not www_down():
-        logger.warning(f"www.twse.com.tw 連線失敗（{str(why)[:100]}），{COOLDOWN // 60} 分鐘內改用證交所備用主機 {ALT}")
-    _down_until = time.time() + COOLDOWN
+    with _cool_lock:
+        if not www_down():
+            logger.warning(f"www.twse.com.tw 連線失敗（{str(why)[:100]}），{COOLDOWN // 60} 分鐘內改用證交所備用主機 {ALT}")
+        _down_until = time.time() + COOLDOWN
 
 
 def alt_url(url: str) -> Optional[str]:
@@ -137,9 +142,11 @@ def get_both(url: str, deadline: Optional[float] = None, usable=None, **kw):
                     fallback = r
                     whys.append(f"{'www' if is_www else 'wwwc'}：stat {str((r.json() or {}).get('stat'))[:30]}")
                     continue
-                if is_www and was_down and _down_until == seen_until:
-                    _down_until = 0.0                # 期間別的請求重新設了冷卻（新的失敗）就不清
-                    logger.info(f"{PRIMARY} 補試成功，結束冷卻")
+                if is_www and was_down:
+                    with _cool_lock:
+                        if _down_until == seen_until:    # 期間別的請求重新設了冷卻（新的失敗）就不清
+                            _down_until = 0.0
+                            logger.info(f"{PRIMARY} 補試成功，結束冷卻")
                 if not is_www:
                     _alt_used["n"] += 1
                     _alt_used["last"] = time.time()

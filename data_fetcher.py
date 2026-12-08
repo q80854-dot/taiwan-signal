@@ -1719,7 +1719,7 @@ def _t86_usable_for(date_str: str):
         st = str(j.get("stat") or "")
         if st == "OK":
             rd = str(j.get("date") or "")
-            return not rd or rd == date_str
+            return bool(j.get("data")) and (not rd or rd == date_str)     # 沒有資料列也改試另一台（第 3 輪審查）
         return not _t86_busy(st)
     return ok
 
@@ -1736,8 +1736,8 @@ def _inst_try(date_str: str):
     deadline = time.time() + _INST_BUDGET
     for attempt in range(_INST_TRIES):
         if attempt:
-            if time.time() + _INST_RETRY_PAUSE >= deadline:
-                break
+            if time.time() + _INST_RETRY_PAUSE + 6 >= deadline:
+                break                               # 等完也沒時間再試：保留第 1 輪的真正原因（第 3 輪審查）
             _time_mod.sleep(_INST_RETRY_PAUSE)     # 12/08：wwwc 的安全阻擋（HTTP 307）是短時間請求過多，隔幾秒再試
         try:
             # 12/08：兩台主機都試（www 冷卻中也會在 wwwc 失敗後再試 www），見 twse_http.get_both
@@ -1746,12 +1746,16 @@ def _inst_try(date_str: str):
             if r.status_code != 200:
                 last_err = f"HTTP {r.status_code}"; continue
             data = r.json()
+            if data.get("stat") == "OK" and not data.get("data"):
+                last_err = "stat OK 但報表沒有資料列"; continue      # 第 3 輪審查：不當成成功（空結果會被當成該日無資料）
             if data.get("stat") != "OK":
                 if not _t86_busy(data.get("stat")):
                     return {}, "empty"
                 last_err = f"stat {str(data.get('stat'))[:40]}"   # 兩台都回忙碌：不當成該日無資料
                 continue
             rd = str(data.get("date") or "")
+            if not rd:
+                logger.warning(f"三大法人 T86 {date_str}：回應沒有日期欄，照用但不記住（無法核對日期）")
             if rd and rd != date_str:
                 # 12/08（Codex 審查 #1）：回傳的報表日期和要求的不同，不採用（避免把別天的資料標成這一天）
                 last_err = f"回傳日期 {rd} 與要求 {date_str} 不符"; continue
@@ -1775,6 +1779,10 @@ def _inst_try(date_str: str):
                     continue
             _inst_tls.date = rd                  # 回應自己的日期（記憶前核對用；沒有日期欄時是空字串）
             return result, "ok"
+        except twse_http.HostsFailed as e:
+            # 這一輪只有「超過時間上限未試」時，不蓋掉前一輪真正的失敗原因（第 3 輪審查）
+            if last_err is None or any("超過時間上限未試" not in x for x in str(e).split("；")):
+                last_err = str(e)[:200]
         except Exception as e:
             last_err = str(e)[:200]
     err = f"證交所 T86 {date_str} 兩台主機都取不到（{last_err or '超過時間上限'}）"
@@ -1817,8 +1825,8 @@ def _inst_fm(date_str: str):
             return {}, "error"
         res = fd.fm_get("TaiwanStockInstitutionalInvestorsBuySell", None, iso, iso)
         if not res.get("ok"):
-            _lh = fd._stats.get("last_http")
-            _inst_meta["err"] = _inst_tls.fm_err = f"FinMind 備援：{str(res.get('error'))[:120]}" + (f"；{str(_lh)[:120]}" if _lh else "")
+            # 只用本次呼叫回的 error（共用的 _stats["last_http"] 可能是別的資料集的狀態；第 3 輪審查）
+            _inst_meta["err"] = _inst_tls.fm_err = f"FinMind 備援：{str(res.get('error'))[:120]}"
             logger.warning(f"三大法人 {date_str}：{_inst_meta['err']}")
             return {}, "error"
         by: Dict[str, Dict[str, int]] = {}
@@ -1864,6 +1872,10 @@ def _inst_day(date_str: str):
         return res, st, "twse_t86"
     t86_err = getattr(_inst_tls, "err", None) or f"證交所 T86 {date_str} 取不到"
     res, st = _inst_fm(date_str)
+    if st == "empty":
+        # 第 3 輪審查：證交所 T86 取不到時，FinMind 沒資料不能證明「該日無資料」，仍當成取不到（不往前一天找）
+        _inst_tls.fm_err = "FinMind 備援該日也沒有資料"
+        st = "error"
     if st == "ok":
         logger.warning(f"三大法人：證交所 T86 取不到 {date_str}，改用 FinMind 同日資料 {len(res)} 檔")
         return res, st, "finmind"
@@ -2168,7 +2180,7 @@ def _inst_fetch_locked(date_str, cache_k, allow_stale: bool = False):
     _inst_meta.update({"secs": round(time.time() - t0, 1), "at": time.time(), "date": used, "n": len(result),
                        "ok": bool(result), "source": src if result else None, "stale": False,
                        "err": None if result else (getattr(_inst_tls, "day_err", None) or getattr(_inst_tls, "err", None)
-                                                   or _inst_meta.get("err") or "查無資料")})
+                                                   or "查無資料")})
     if result:
         _inst_used[cache_k] = used
         _inst_stale.pop(cache_k, None); _inst_stale_miss.pop(cache_k, None)

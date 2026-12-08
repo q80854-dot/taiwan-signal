@@ -353,3 +353,39 @@ def test_read_timeout_capped_by_remaining_budget(monkeypatch):
     except twse_http.HostsFailed as e:
         assert "超過時間上限未試" not in str(e)
     assert got[0] == (5, 35) and got[1] == (5, 5)                 # 第二台：剩 10 秒 → 讀取最多 5 秒
+
+
+def test_ok_without_rows_tries_other_host_and_is_not_success(monkeypatch):
+    seen = []
+
+    def fake_get(url, **k):
+        seen.append(url)
+        return _Resp({"stat": "OK", "date": "20261207"}) if "//www." in url else _Resp(_t86())
+    monkeypatch.setattr(df.requests, "get", fake_get)
+    res, st = df._inst_try("20261207")
+    assert st == "ok" and res and len(seen) == 2
+    monkeypatch.setattr(df.requests, "get", lambda url, **k: _Resp({"stat": "OK", "date": "20261207", "data": []}))
+    assert df._inst_try("20261207")[1] == "error" and "沒有資料列" in df._inst_meta["err"]
+
+
+def test_finmind_empty_after_t86_error_stays_error(monkeypatch):
+    """T86 取不到、FinMind 該日也沒資料 → 仍是取不到（不當成該日無資料而往前一天找；第 3 輪審查）。"""
+    monkeypatch.setattr(df.requests, "get", lambda url, **k: _BLOCK)
+    monkeypatch.setattr(df, "_inst_fm", lambda ds: ({}, "empty"))
+    res, st, src = df._inst_day("20261207")
+    assert (res, st) == ({}, "error") and "FinMind 備援該日也沒有資料" in df._inst_meta["err"]
+
+
+def test_budget_skip_keeps_first_round_reason(monkeypatch):
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(df.time, "time", lambda: clock["t"])
+    monkeypatch.setattr(twse_http.time, "time", lambda: clock["t"])
+    monkeypatch.setattr(df._time_mod, "sleep", lambda s: clock.__setitem__("t", clock["t"] + s))
+    monkeypatch.setattr(df, "_INST_RETRY_PAUSE", 5)
+
+    def slow(url, **k):
+        clock["t"] += 33                                                    # 第 1 輪兩台共 66 秒
+        return _BLOCK
+    monkeypatch.setattr(twse_http.requests, "get", slow)
+    assert df._inst_try("20261207")[1] == "error"
+    assert "HTTP 307" in df._inst_meta["err"] and "超過時間上限未試" not in df._inst_meta["err"]
