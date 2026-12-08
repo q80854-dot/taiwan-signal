@@ -3086,7 +3086,7 @@ def api_public_pulse():
         series = (cur.get("series") or {}).get(name, []) if cur.get("date") == today else []
         prev = v.get("prev_close")
         price = v.get("price")
-        vdate = v.get("date")
+        vdate = v.get("date") or v.get("data_date")   # 日線備援只帶 data_date：照實回傳資料日期（Claude 審查第 9 輪）
         # ★ 2026-10-28：收盤後以證交所官方當日收盤為準（盤中快照可能停在最後一次輪詢，例如 10:30），
         # 避免側欄／首頁顯示的加權指數與總覽 K 線的官方收盤不一致。
         price_type = "snapshot"                                   # 盤中或備援快照；官方收盤取到才改 official_close

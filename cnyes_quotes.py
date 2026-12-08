@@ -102,6 +102,8 @@ def parse_row(x: Dict, today: str) -> Optional[Dict]:
         from yahoo_quotes import prev_matches_limits
         if not prev_matches_limits(prev, lu, ld, etf):
             prev = None                               # 昨收推不出漲跌停價（除權息、減資）：不算漲跌，照實留空
+    else:
+        prev = None                                   # 沒有漲跌停欄位：無從確認昨收是否為今日參考價（除權息日會算錯漲跌），留空（Claude 審查第 9 輪）
     q = {"code": code, "name": x.get("200009"), "market": None,
          "price": price, "prev_close": prev, "prev_raw": prev_raw, "open": op, "high": hi, "low": lo,
          "volume_lots": int(vol) if vol is not None else None,
@@ -125,8 +127,38 @@ def _blocked() -> bool:
     return time.time() < _block["until"]
 
 
-def _get(sess, syms: List[str]):
-    r = sess.get(URL + ",".join(syms), timeout=_TIMEOUT)
+def _read_capped(r, end: float):
+    """讀本文也受總期限限制（慢速一點一點送資料時 read timeout 擋不住總耗時；Claude 審查第 9 輪）。"""
+    if not hasattr(r, "iter_content"):
+        return r                                      # 測試用的假回應
+    buf = bytearray()
+    try:
+        for ch in r.iter_content(8192):
+            buf += ch
+            if time.time() > end:
+                raise RuntimeError("讀取超過期限")
+            if len(buf) > 4_000_000:
+                raise RuntimeError("回應過大")
+    except Exception:
+        r.close()
+        raise
+    r._content = bytes(buf)
+    r._content_consumed = True
+    return r
+
+
+def _get(sess, syms: List[str], end: Optional[float] = None):
+    if end is not None:
+        left = end - time.time()
+        if left <= 0.5:
+            raise RuntimeError("期限已到")
+        r = sess.get(URL + ",".join(syms), timeout=(min(_TIMEOUT[0], left), min(_TIMEOUT[1], left)), stream=True)
+        if r.status_code == 200:
+            r = _read_capped(r, end)
+        elif hasattr(r, "close"):
+            r.close()
+    else:
+        r = sess.get(URL + ",".join(syms), timeout=_TIMEOUT)
     if r.status_code in (403, 429):
         ra = r.headers.get("Retry-After")
         try:
@@ -170,7 +202,7 @@ def fetch(want, today: str, deadline: float) -> Dict[str, Dict]:
         if st["stop"] or time.time() > deadline - 3 or _blocked():
             return {}
         try:
-            rows = _get(sess, [f"TWS:{c}:STOCK" for c in part])
+            rows = _get(sess, [f"TWS:{c}:STOCK" for c in part], end=deadline - 1)
             with _lock:
                 st["fail"] = 0
                 st["rows"] += len(rows)

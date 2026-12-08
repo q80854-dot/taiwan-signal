@@ -104,17 +104,24 @@ def _num(x) -> Optional[float]:
         return None
 
 
+_session_lock = threading.Lock()
+
+
 def _get_session() -> requests.Session:
+    """同一時間只讓一條執行緒暖機（並行批次同時發現 session 過期時不重複打 MIS 首頁；Claude 審查第 9 輪）。"""
     global _session, _session_at
-    if _session is None or time.time() - _session_at > 1800:
-        s = requests.Session()
-        s.headers.update(_HEADERS)
-        try:
-            s.get(MIS_HOME, timeout=(4, 8))          # 取 session cookie（MIS 有時需要）
-        except Exception:
-            pass
-        _session, _session_at = s, time.time()
-    return _session
+    if _session is not None and time.time() - _session_at <= 1800:
+        return _session
+    with _session_lock:
+        if _session is None or time.time() - _session_at > 1800:
+            s = requests.Session()
+            s.headers.update(_HEADERS)
+            try:
+                s.get(MIS_HOME, timeout=(4, 8))      # 取 session cookie（MIS 有時需要）
+            except Exception:
+                pass
+            _session, _session_at = s, time.time()
+        return _session
 
 
 def _mk_norm(market: Optional[str]) -> Optional[str]:
@@ -269,7 +276,7 @@ def _fetch_batch(part: List[str], deadline: Optional[float] = None) -> Dict[str,
     for attempt in (1, 2):
         if _past(deadline):
             _stats["mis_deadline_skip"] = _stats.get("mis_deadline_skip", 0) + 1
-            return out                           # 期限到：不再送，也不算 MIS 失敗（沒送就不知道）
+            break                                # 期限到：不再送；是否計入失敗由迴圈後依 tried／real_fail 判斷（Claude 審查第 9 輪）
         _t0 = time.time(); _rec = False
         try:
             if _mis_breaker_open():
@@ -280,11 +287,11 @@ def _fetch_batch(part: List[str], deadline: Optional[float] = None) -> Dict[str,
                 return out
             if _past(deadline):                      # 等節流的期間到期
                 _stats["mis_deadline_skip"] = _stats.get("mis_deadline_skip", 0) + 1
-                return out
+                break
             _sess = _get_session()                   # 可能要先暖機取 cookie：暖機後再看一次期限（Codex 12/08 第 8 輪）
             if _past(deadline):
                 _stats["mis_deadline_skip"] = _stats.get("mis_deadline_skip", 0) + 1
-                return out
+                break
             tried += 1
             _left = (deadline - time.time()) if deadline else None
             _to = (min(4.0, _left), min(10.0, _left)) if _left else (4, 10)
@@ -514,11 +521,13 @@ def fetch_fugle(code: str, st: Optional[Dict] = None, reserve: Optional[int] = N
         d = j.get("date") or tdt.strftime("%Y-%m-%d")
         if tdt.strftime("%Y-%m-%d") != d:
             return None
-        prev = _num(j.get("previousClose")) or _num(j.get("referencePrice"))
+        # 漲跌以「今日參考價」計算（與官方一致）；除權息日參考價≠昨收，審查關卡以參考價核對官方昨收而不採用。
+        # 沒有參考價就不算漲跌、也不讓快照採用（不拿未調整昨收冒充；Claude 審查第 9 輪）
+        prev = _num(j.get("referencePrice"))
         _ex = str(j.get("exchange") or "").upper()
         _stats["fugle_ok"] += 1
         return {"code": code, "name": j.get("name"), "market": None, "price": price, "prev_close": prev,
-                "prev_raw": _num(j.get("previousClose")),
+                "prev_raw": prev,
                 "market_src": "TSE" if _ex == "TWSE" else "OTC" if _ex == "TPEX" else None,
                 "open": _num(j.get("openPrice")), "high": _num(j.get("highPrice")), "low": _num(j.get("lowPrice")),
                 "volume_lots": (j.get("total") or {}).get("tradeVolume"),
@@ -629,6 +638,8 @@ def fetch_indices(deadline: Optional[float] = None) -> Dict[str, Dict]:
                                        **({"stream": True} if deadline else {}))
                 if deadline and r.status_code == 200:
                     r = _read_capped(r, deadline)
+                elif deadline and hasattr(r, "close"):
+                    r.close()                        # stream 模式非 200：釋放連線（Claude 審查第 9 輪）
                 rows = (r.json().get("msgArray") or []) if r.status_code == 200 else []
                 q = parse_mis_row(rows[0]) if rows else None
                 if q and q.get("price"):
@@ -720,6 +731,38 @@ def _auction_hit(start: datetime, end: datetime) -> bool:
     s = start.hour * 3600 + start.minute * 60 + start.second
     e = end.hour * 3600 + end.minute * 60 + end.second
     return s < 13 * 3600 + 30 * 60 + 30 and e >= 13 * 3600 + 24 * 60 + 30
+
+
+_STALE_LAG_SEC = 300      # 活躍股成交時間中位數落後抓取開始超過 5 分鐘 → 整批停滯
+_STALE_MIN_LOTS = 500     # 今日成交 500 張以上才算活躍股（這種股票盤中幾乎每分鐘都有成交）
+_STALE_MIN_N = 5          # 活躍股少於 5 檔：無從判斷，不據此剔除
+
+
+def _stale_batch(rows: Dict[str, Dict], start: datetime, today: str) -> Optional[str]:
+    """來源新鮮度關卡（Claude 審查第 9 輪）：備援來源整批停在舊時間時，逐列檢查都會通過（日期是今天、時間不晚於現在），
+    同時間比對也配不到（時間對不上算不可比）。09:05～13:24 之間，活躍股的成交時間中位數若落後抓取開始超過 5 分鐘，
+    判定整批停滯、這一輪不採用；回傳原因（不停滯回 None）。"""
+    sec = start.hour * 3600 + start.minute * 60 + start.second
+    if not (9 * 3600 + 5 * 60 <= sec <= 13 * 3600 + 24 * 60):
+        return None
+    ts = []
+    for q in (rows or {}).values():
+        if not q or q.get("date") != today or (q.get("volume_lots") or 0) < _STALE_MIN_LOTS:
+            continue
+        t = str(q.get("time") or "")
+        try:
+            h, m, x = int(t[0:2]), int(t[3:5]), int(t[6:8])
+        except ValueError:
+            continue
+        ts.append(h * 3600 + m * 60 + x)
+    if len(ts) < _STALE_MIN_N:
+        return None
+    ts.sort()
+    med = ts[len(ts) // 2]
+    lag = sec - med
+    if lag > _STALE_LAG_SEC:
+        return f"活躍股 {len(ts)} 檔成交時間中位數 {med // 3600:02d}:{med % 3600 // 60:02d}，落後抓取時間 {lag // 60} 分鐘（疑似整批停滯）"
+    return None
 
 
 def _trade_time_ok(t) -> bool:
@@ -856,7 +899,10 @@ def _same_time_check(ref: Dict[str, Dict], other: Dict[str, Dict], today: str) -
             continue
         va, vb = a.get("volume_lots"), b.get("volume_lots")
         if isinstance(va, (int, float)) and isinstance(vb, (int, float)) and va > 0 and vb > 0:
-            if max(va, vb) >= 1.5 * min(va, vb):
+            if min(va, vb) < 20:
+                if abs(va - vb) > 0.5:
+                    continue                  # 小量股（1 對 2 張）差一筆就超過 1.5 倍，不能據此判單位錯誤：不可比（Claude 審查第 9 輪）
+            elif max(va, vb) >= 1.5 * min(va, vb):
                 n += 1
                 bad += 1
                 conf.append(c)
@@ -996,12 +1042,16 @@ def snapshot(universe: List[Dict]) -> Dict:
     indices = _capped(lambda: fetch_indices(deadline=_ix_end), _ix_end, {}, "指數")
     cq: Dict[str, Dict] = {}
     chk_auc = False
+    _cn_stale = None
     if cn_fut is not None:
         try:
             cq, _c_s, _c_e = cn_fut.result(timeout=max(1.0, deadline - 60 - time.time()))
             if cq and _auction_hit(_c_s, _c_e):
                 chk_auc = True
                 cq = {}                          # 實際抓取期間碰到收盤集合競價：這一輪鉅亨不收
+            _cn_stale = _stale_batch(cq, _c_s, _today0) if cq else None
+            if _cn_stale:
+                cq = {}                          # 整批停滯：這一輪不收（不降級，下一輪再看）
         except Exception as e:
             cn_fut.cancel()                      # 還沒開始就取消；已在跑的會在自己的期限後結束，下一輪看到還在跑就不再排
             logger.warning(f"snapshot：鉅亨備援沒有在期限內完成 {type(e).__name__} {e}")
@@ -1021,7 +1071,9 @@ def snapshot(universe: List[Dict]) -> Dict:
         chk["off_prev"] = "官方上一交易日收盤底表不可用：備援無法逐檔核對昨收，這一輪不採用"
     # ---- 鉅亨（第一備援）----
     cn_use: Dict[str, Dict] = {}
-    if cn_busy:
+    if _cn_stale:
+        chk["cnyes"] = {"skipped": _cn_stale}
+    elif cn_busy:
         chk["cnyes"] = {"skipped": "上一輪的鉅亨請求還沒結束"}
     elif chk_auc:
         chk["cnyes"] = {"skipped": "抓取期間在收盤集合競價（13:25～13:30），不採用"}
@@ -1041,7 +1093,9 @@ def snapshot(universe: List[Dict]) -> Dict:
             _demote("cnyes", why)
         if not _demoted("cnyes"):
             hm = _hm_now()                       # 用「審查當下」的時間：跨過 13:30 的一輪照收盤規則（Codex 12/08 第 7 輪）
-            _conf = set(same.get("conf") or ())  # 與 MIS 確定不符的那幾檔：逐檔剔除（Codex 12/08 第 8 輪）
+            # 與 MIS 確定不符的那幾檔：逐檔剔除（Codex 12/08 第 8 輪）。目前缺口只含 MIS 沒有今日價的代號，
+            # 而可比對的代號 MIS 一定有價，交集實際為空；保留作為防線（缺口定義日後若放寬仍有效；Claude 審查第 9 輪）
+            _conf = set(same.get("conf") or ())
             for c in need:
                 q = cq.get(c)
                 if c not in _conf and _row_ok(q, _today0, hm) and _prev_ok(c, q, off_prev, {"checked": 0, "bad": 0}):
@@ -1067,6 +1121,10 @@ def snapshot(universe: List[Dict]) -> Dict:
                 got = {}                          # 抓取期間碰到收盤集合競價：這一輪 Yahoo 不收
                 chk["yahoo_skipped"] = "抓取期間在收盤集合競價（13:25～13:30），不採用"
             got = {c: q for c, q in got.items() if yahoo_quotes.usable(q, _today0) and mk.get(c) in (None, "", q.get("market"))}
+            _y_stale = _stale_batch(got, _ys, _today0) if got else None
+            if _y_stale:
+                got = {}
+                chk["yahoo_skipped"] = _y_stale
             hm = _hm_now()
             ypv = {"checked": 0, "bad": 0}
             # 先過第一關與昨收核對，再拿去交叉核對或補價（應剔除的列不參與判斷；Codex 12/08 第 7 輪）

@@ -1692,6 +1692,12 @@ def _backfill_final_bars(today: str) -> bool:
     # 13:40 以前（只有手動觸發會走到）逐檔只補 13:30 以後的列（Codex＋Claude 12/08 第 8 輪：不用整批多數決）
     _nb = realtime.now_tpe()
     _settled = _nb.hour * 60 + _nb.minute >= 13 * 60 + 40
+    # 13:40 以後照補的前提是 MIS 已處理收盤撮合：補抓結果中活躍股（今日 500 張以上）過半成交時間仍早於 13:30，
+    # 表示 MIS 回的是收盤前的快取，這一輪不存（下一輪再試；Claude 審查第 9 輪）
+    _liq = {c: q for c, q in quotes.items() if (q.get("volume_lots") or 0) >= 500}
+    if _settled and len(_liq) >= 5 and not realtime.mis_close_done(_liq, today, min_n=5):
+        logger.warning(f"當日定案 OHLCV 補抓：活躍股 {len(_liq)} 檔過半成交時間早於 13:30，疑似 MIS 回收盤前快取，這一輪不存")
+        return True
     add = {c: [q.get("open"), q.get("high"), q.get("low"), q.get("price"), q.get("volume_lots")]
            for c, q in quotes.items()
            if c not in have and q.get("date") == today and q.get("price") and q.get("open") and q.get("high")
