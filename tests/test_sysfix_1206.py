@@ -941,3 +941,34 @@ def test_taifex_round6_1208(monkeypatch):
     monkeypatch.setitem(taifex._cache, "ts", 0.0)
     v = taifex.get_taifex(force=True)
     assert v["large"]["top10_net"] == 10 and taifex._cache["v"] is v
+
+
+def test_update_hist_single_lock_no_interleave_1208():
+    """Codex 12/08 第 7 輪：較早的同日結果寫完 taifex_last 後，較新的不能插隊；歷史最後必須是較新的值。"""
+    import threading, taifex
+    paused, resume = threading.Event(), threading.Event()
+
+    class Store:
+        def __init__(self): self.values = {}
+        def get_meta(self, k): return self.values.get(k)
+        def set_meta(self, k, v):
+            self.values[k] = v
+            if k == "taifex_last" and v.get("fetched_at") == 1:
+                paused.set()
+                assert resume.wait(3)
+
+    def data(n):
+        return {"fetched_at": n, "futures": {"date": "2026-12-08", "items": {"x": {"equiv_net_oi": n}}}}
+
+    s = Store()
+    t1 = threading.Thread(target=lambda: taifex.update_hist(s, data(1)))
+    t1.start()
+    assert paused.wait(3)
+    t2 = threading.Thread(target=lambda: taifex.update_hist(s, data(2)))
+    t2.start()
+    t2.join(0.3)
+    assert t2.is_alive()                   # 較新的在等鎖，沒有插隊
+    resume.set()
+    t1.join(3); t2.join(3)
+    assert s.values["taifex_last"]["fetched_at"] == 2
+    assert s.values["taifex_hist"]["2026-12-08"]["equiv"] == {"x": 2}

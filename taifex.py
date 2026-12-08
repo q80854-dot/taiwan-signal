@@ -477,9 +477,11 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
     d = fut.get("date")
     if not d or not fut.get("items"):
         return None
-    _stale_write = False
-    try:
-        with _hist_lock:
+    pcr = next((p for p in reversed((data.get("pcr") or [])) if (p or {}).get("date") == d), None)
+    # 整段（taifex_last 與 taifex_hist）只取一次鎖：較早的同日結果不會在兩次取鎖之間插隊蓋掉歷史（Codex 12/08 第 7 輪）
+    with _hist_lock:
+        _stale_write = False
+        try:
             # ★ 2026-12-04（Codex 審查）：資料庫裡已有較新一天就不蓋回較舊的（例如重啟後記憶體空、排程先拿到 OpenAPI 舊資料）
             _prev_all = store.get_meta("taifex_last") or {}
             _prev = (_prev_all.get("futures") or {}).get("date") or ""
@@ -499,12 +501,11 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
                 if _pl.get("date") and _nl.get("date") and _nl["date"] < _pl["date"]:
                     rec["large"] = _pl
                 store.set_meta("taifex_last", rec)
-    except Exception:
-        pass
-    if _stale_write:
-        return d                           # 較早的結果晚到：歷史也不覆蓋
-    pcr = next((p for p in reversed((data.get("pcr") or [])) if p["date"] == d), None)
-    with _hist_lock:                       # 讀－改－寫整份歷史：並行時不互相抹掉對方新增的日期（Codex 12/08 第 4 輪）
+        except Exception:
+            pass
+        if _stale_write:
+            return d                       # 較早的結果晚到：歷史也不覆蓋
+        # 讀－改－寫整份歷史：並行時不互相抹掉對方新增的日期（Codex 12/08 第 4 輪）
         hist = store.get_meta("taifex_hist") or {}
         hist[d] = {"equiv": {k: v["equiv_net_oi"] for k, v in fut["items"].items()}, "pcr_oi": pcr["oi_ratio"] if pcr else None}
         for k in sorted(hist)[:-40]:
