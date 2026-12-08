@@ -12491,7 +12491,10 @@ async function k8Load(force){
   _k8.busy=1;const want=_k8.src;
   try{const j=await k8Fetch('/api/intraday/kline?source='+encodeURIComponent(want));
     if(want!==_k8.src){_k8.again=1;}
-    else if(j&&j.ok){_k8.d=j;_k8.err=null;_k8.t=Date.now();
+    else if(j&&j.ok){
+      /* 第二輪審查 LOW-3：前一交易日比較這次沒拿到（別的請求正在抓或時限已到）時，同一天沿用上一份（那是已公布的官方日資料） */
+      if(!j.compare&&_k8.d&&_k8.d.compare&&_k8.d.date===j.date)j.compare=_k8.d.compare;
+      _k8.d=j;_k8.err=null;_k8.t=Date.now();
       /* 伺服器那邊別的請求正在抓這個來源（不排隊等它，先回上一份或「讀取中」）：6 秒後再讀一次 */
       const s0=(j.sources||{})[j.source];if(s0&&s0.busy&&!_k8.bt)_k8.bt=setTimeout(()=>{_k8.bt=0;k8Load(true);},6e3);}
     else{_k8.err=(j&&j.error)||'暫時讀不到';}}
@@ -12537,7 +12540,7 @@ function k8Html(pv){
   const age=Date.now()-_k8.t,late=today&&_mktOpenNow()&&age>180e3,hmL=_k8.t?new Date(_k8.t+8*3600e3).toISOString().slice(11,16):'';
   const switching=!!(d.requested&&d.requested!==_k8.src);   /* L7：切換來源、新資料還沒回來 */
   const src=`${v5E(d.label||'')} · ${v5E(x6Md(d.date))}${today?'':'（最近一個交易日，非今日）'}${cs.last?' · 最新一根 '+v5E(cs.last):''} · ${d.fresh&&!_k8.err&&!late?(today&&_mktOpenNow()?'即時':'完整'):'<span style="color:var(--warn)">非即時</span>'}${chk.status==='fail'?' · <span style="color:var(--warn)">與'+(chk.against==='official'?'證交所官方':'證交所即時行情')+'比對不一致</span>':chk.status==='pass'&&chk.against!=='self'?' · 已與'+(chk.against==='official'?'證交所官方 K 棒':'證交所即時行情')+'比對':''}`;
-  const stl=switching?`<div class="o-lbl">正在讀取${v5E(K8_NM[_k8.src]||'自動選擇')}的資料…（下方暫時仍是${v5E(K8_NM[d.source]||'')}）</div>`
+  const stl=switching&&!_k8.err?`<div class="o-lbl">正在讀取${v5E(K8_NM[_k8.src]||'自動選擇')}的資料…（下方暫時仍是${v5E(K8_NM[d.source]||'')}）</div>`
     :_k8.err||late?`<div class="o-lbl" style="color:var(--warn)">${_k8.err?'最新一次讀取失敗（'+v5E(_k8.err)+'）':'已超過 3 分鐘沒有讀到新資料'}，以下是 ${v5E(hmL)} 載入的資料；稍後會自動再試。</div>`:'';
   const why=!switching&&_k8.src==='auto'&&d.source!=='official'?`<div class="o-lbl" style="color:var(--warn)">證交所官方${S.official&&S.official.pending?'盤中尚未提供今天的資料':S.official&&S.official.error?'暫時讀不到':'資料不夠新'}，自動改用${v5E(K8_NM[d.source]||'')}；可切換來源比較。</div>`:'';
   if(!switching&&_k8.src!=='auto'&&_k8.src!=='official'&&cs.error&&!B.length)return bar+`<div class="o-lbl k8-src">${src}</div>${stl}<div class="o-empty" style="min-height:220px"><b>${v5E(K8_NM[_k8.src]||'')} 這次讀不到</b><p>${v5E(cs.error)}；可改用其他來源。</p></div>`;

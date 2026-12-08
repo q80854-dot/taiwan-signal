@@ -940,7 +940,9 @@ def fetch_analyst_consensus(sym: str) -> Optional[Dict]:
                         f"has_info={bool(info)}")
     except Exception as e:
         rl = "RateLimit" in type(e).__name__ or "Too Many Requests" in str(e)
-        if rl:
+        if rl and time.time() < _ANALYST_RL["until"]:
+            pass                              # 同時失敗的其他請求：已在退避中，不重複加倍（第二輪審查 LOW-4）
+        elif rl:
             _ANALYST_RL["n"] += 1
             wait = min(_ANALYST_RL_MAX, _ANALYST_RL_BASE * 2 ** (_ANALYST_RL["n"] - 1))
             _ANALYST_RL["until"] = time.time() + wait

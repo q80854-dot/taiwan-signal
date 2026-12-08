@@ -352,10 +352,11 @@ def _ttl(src: str, ymd: str, d: Optional[Dict]) -> float:
 
 def _prune(ymd: str):
     """只留最近的 3 個日期（今天、前一交易日、可能的換日），避免快取與鎖每天累積（12/08 審查 L8）。呼叫端持有 _glock。"""
-    days = sorted({k[1] for k in _cache} | {k[1] for k in _locks} | {ymd}, reverse=True)[:3]
-    for k in [k for k in _cache if k[1] not in days]:
+    ks, ls = list(_cache), list(_locks.items())          # 先取快照：別的執行緒可能同時寫入 _cache（第二輪審查 LOW-1）
+    days = sorted({k[1] for k in ks} | {k[1] for k, _ in ls} | {ymd}, reverse=True)[:3]
+    for k in [k for k in ks if k[1] not in days]:
         _cache.pop(k, None)
-    for k in [k for k, lk in _locks.items() if k[1] not in days and not lk.locked()]:
+    for k in [k for k, lk in ls if k[1] not in days and not lk.locked()]:
         _locks.pop(k, None)
 
 
