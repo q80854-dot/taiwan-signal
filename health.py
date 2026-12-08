@@ -420,20 +420,18 @@ def check_infra():
         out.append(_c("對外資料來源連線", lvl, msg + "（詳見「資料更新狀態」頁的連線檢測）"))
     except Exception as e:
         out.append(_c("對外資料來源連線", "unknown", str(e)))
-    # 4 記憶體用量（容器資源）
+    # 4 記憶體用量（容器資源）。12/09 站主核准：門檻改為「占容器上限比例」（≥60% 警告、≥80% 嚴重）。
+    # 原本固定 480 MB 是 512 MB 方案時訂的，換成 2 GB 方案後 535 MB（約 26%）也會誤報。
     try:
-        import os as _os
-        rss = None
-        try:
-            with open(f"/proc/{_os.getpid()}/status") as f:
-                for ln in f:
-                    if ln.startswith("VmRSS:"):
-                        rss = int(ln.split()[1]) / 1024  # MB
-                        break
-        except Exception:
-            pass
-        if rss is not None:
-            out.append(_c("記憶體用量", "warn" if rss > 480 else "ok", f"本進程 RSS 約 {round(rss)} MB"))
+        import mem_watch
+        d = mem_watch.describe()
+        if d["rss_mb"] is not None:
+            if d["limit_mb"]:
+                msg = (f"本進程 RSS 約 {d['rss_mb']} MB，占容器上限 {d['limit_mb']} MB 的 {d['pct']}%"
+                       f"（≥{mem_watch.WARN_PCT}% 警告、≥{mem_watch.FAIL_PCT}% 嚴重）")
+            else:
+                msg = f"本進程 RSS 約 {d['rss_mb']} MB（讀不到容器上限，無法判斷占比）"
+            out.append(_c("記憶體用量", d["level"], msg))
     except Exception:
         pass
     return out
