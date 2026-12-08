@@ -39,7 +39,12 @@ def _num(x) -> Optional[float]:
 
 def _iso(d) -> Optional[str]:
     d = str(d or "")
-    return f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) == 8 and d.isdigit() else None
+    if not (len(d) == 8 and d.isdigit()):
+        return None
+    try:   # 不存在的日期（例如 2/30）不採用
+        return datetime.strptime(d, "%Y%m%d").strftime("%Y-%m-%d")
+    except ValueError:
+        return None
 
 
 class CsvText(str):
@@ -142,8 +147,12 @@ def parse_large(rows: List[Dict]) -> Optional[Dict]:
     """臺股期貨（TX）全部月份（999912）、全部交易人（TypeOfTraders=0）的前五／前十大買賣與市場未平倉。"""
     for r in rows or []:
         if r.get("Contract") == "TX" and str(r.get("SettlementMonth")) == "999912" and str(r.get("TypeOfTraders")) == "0":
-            b5, s5, b10, s10, oi = (_num(r.get(k)) for k in ("Top5Buy", "Top5Sell", "Top10Buy", "Top10Sell", "OIOfMarket"))
-            if None in (b5, s5, b10, s10) or not oi:
+            ks = ("Top5Buy", "Top5Sell", "Top10Buy", "Top10Sell", "OIOfMarket")
+            if any("%" in str(r.get(k) or "") for k in ks):   # 口數欄位不該是百分比
+                return None
+            b5, s5, b10, s10, oi = (_num(r.get(k)) for k in ks)
+            if None in (b5, s5, b10, s10, oi) or min(b5, s5, b10, s10) < 0 or oi <= 0 \
+                    or not _iso(r.get("Date")):
                 return None
             return {"top5_net": b5 - s5, "top10_net": b10 - s10, "market_oi": oi,
                     "top10_net_pct": round((b10 - s10) / oi * 100, 1), "date": _iso(r.get("Date"))}
@@ -192,6 +201,9 @@ def csv_rows(text: str, key: str) -> List[Dict]:
     out, bad = [], 0
     for r in rows[1:]:
         if not any(c.strip() for c in r):
+            continue
+        if len(r) != len(rows[0]):   # 欄數與標題不符（例如千分位逗號沒加引號）→ 欄位會錯位，整列不採用
+            bad += 1
             continue
         d = {k: c.strip() for k, c in zip(keys, r) if k}
         d["Date"] = d.get("Date", "").replace("/", "").replace("-", "")
@@ -419,6 +431,10 @@ def merge_keep_last(new: Dict, old: Optional[Dict]) -> Dict:
         for _k in ("futures_source",):
             if old.get(_k):
                 new[_k] = old[_k]
+    # 大額交易人同樣不倒退：這次拿到的日期比手上的舊，保留較新的那份
+    ol, nl = old.get("large") or {}, new.get("large") or {}
+    if ol.get("date") and nl.get("date") and nl["date"] < ol["date"]:
+        new["large"] = ol
     return new
 
 

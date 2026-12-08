@@ -25,7 +25,7 @@ def test_parse_options_pcr_large():
                       {"Date": "20260907", "PutCallOIRatio%": "90", "PutCallVolumeRatio%": "100"}, {"Date": "bad"}])
     assert [x["date"] for x in p] == ["2026-09-07", "2026-10-06"] and p[-1]["oi_ratio"] == 95.47
     l = tf.parse_large([{"Contract": "TX", "SettlementMonth": "202610", "TypeOfTraders": "0", "Top10Buy": "1", "Top10Sell": "1", "Top5Buy": "1", "Top5Sell": "1", "OIOfMarket": "1"},
-                        {"Contract": "TX", "SettlementMonth": "999912", "TypeOfTraders": "0", "Top5Buy": "75582", "Top5Sell": "57108",
+                        {"Contract": "TX", "SettlementMonth": "999912", "TypeOfTraders": "0", "Date": "20261006", "Top5Buy": "75582", "Top5Sell": "57108",
                          "Top10Buy": "83651", "Top10Sell": "79298", "OIOfMarket": "121509"}])
     assert l["top10_net"] == 4353 and l["top10_net_pct"] == 3.6
 

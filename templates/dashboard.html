@@ -8013,7 +8013,7 @@ async function fetchTaifexStrip(){
       ${cell('外資','外資及陸資',d.foreign_chg_5d!==undefined?'5 日 '+_sg(d.foreign_chg_5d):'')}${cell('投信','投信')}${cell('自營商','自營商')}
       ${o.call_net_oi!==undefined?`<div><dt>外資臺指選擇權淨未平倉</dt><dd class="num opt"><span><small>Call</small><b style="font-weight:inherit;color:${_col(o.call_net_oi)}">${o.call_net_oi!=null?_sg(o.call_net_oi):'—'}</b></span><span><small>Put</small><b style="font-weight:inherit;color:${_col(o.put_net_oi)}">${o.put_net_oi!=null?_sg(o.put_net_oi):'—'}</b></span></dd><em>單位：口${d.options_date&&d.options_date!==d.date?`（${escH(d.options_date.slice(5).replace('-','/'))} 資料，期交所選擇權尚未更新）`:''}</em></div>`:''}
       ${p?`<div><dt>Put/Call 未平倉比</dt><dd class="num">${p.oi_ratio}<small>%</small></dd>${d.pcr_chg_5d!==undefined?`<em>5 日 ${d.pcr_chg_5d>0?'+':''}${d.pcr_chg_5d}</em>`:''}</div>`:''}
-      ${l?`<div><dt>前十大交易人淨部位</dt><dd class="num" style="color:${_col(l.top10_net)}">${_sg(l.top10_net)}<small>口</small></dd><em>占市場 ${l.top10_net_pct}%</em></div>`:''}
+      ${l?`<div><dt>前十大交易人淨部位</dt><dd class="num" style="color:${_col(l.top10_net)}">${_sg(l.top10_net)}<small>口</small></dd><em>占市場 ${l.top10_net_pct}%${l.date&&l.date!==d.date?`（${escH(String(l.date).slice(5).replace('-','/'))} 資料）`:''}</em></div>`:''}
     </dl>
     <p class="mut">${d.foreign_note?d.foreign_note+'（僅描述部位，不影響訊號分數）。':''}主數字為臺股期貨(TX)淨未平倉口數，與券商／媒體口徑一致；括註的大台等效＝臺股期貨＋小型臺指÷4＋微型臺指÷20。來源：${d.source==='finmind'?'FinMind（期交所開放資料尚未更新）':'期交所 OpenAPI'}。</p>`;
     fmMarketAppend(el,true);

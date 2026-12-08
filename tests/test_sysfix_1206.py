@@ -815,3 +815,28 @@ def test_csv_large_headers_with_quantity_suffix_1208():
             "2026/12/05,TX,臺股期貨,999912,0,30000,25000,45000,40000,100000\n")
     got = taifex.parse_large(taifex.csv_rows(text, "large"))
     assert got == {"top5_net": 5000, "top10_net": 5000, "market_oi": 100000, "top10_net_pct": 5.0, "date": "2026-12-05"}
+
+
+# Codex 12/08 審查：欄數錯位、無效日期、百分比／負值、大額日期不倒退
+def test_csv_large_rejects_misaligned_and_bad_values_1208():
+    import pytest
+    hdr = ("日期,契約,商品名稱(契約名稱),到期月份(週別),交易人類別,前五大交易人買方數量,前五大交易人賣方數量,"
+           "前十大交易人買方數量,前十大交易人賣方數量,全市場未沖銷部位數\n")
+    # 千分位逗號沒加引號 → 欄數多一欄，整列不採用（不可錯位成 45 口）
+    with pytest.raises(RuntimeError):
+        taifex.csv_rows(hdr + "2026/12/05,TX,臺股期貨,999912,0,30000,25000,45,000,40000,100000\n", "large")
+    assert taifex._iso("20260230") is None
+    base = {"Contract": "TX", "SettlementMonth": "999912", "TypeOfTraders": "0", "Date": "20261205",
+            "Top5Buy": "1", "Top5Sell": "0", "Top10Buy": "2", "Top10Sell": "0", "OIOfMarket": "100"}
+    assert taifex.parse_large([base])["top10_net"] == 2
+    assert taifex.parse_large([dict(base, Top10Buy="20%")]) is None
+    assert taifex.parse_large([dict(base, OIOfMarket="-100")]) is None
+    assert taifex.parse_large([dict(base, Date="20260230")]) is None
+
+
+def test_merge_keep_last_large_no_regress_1208():
+    old = {"large": {"date": "2026-12-05", "top10_net": 10}}
+    new = {"futures": {"items": {"x": 1}, "date": "2026-12-05"}, "large": {"date": "2026-12-04", "top10_net": 3}}
+    assert taifex.merge_keep_last(new, old)["large"]["top10_net"] == 10
+    new2 = {"futures": {"items": {"x": 1}, "date": "2026-12-05"}, "large": {"date": "2026-12-08", "top10_net": 3}}
+    assert taifex.merge_keep_last(new2, old)["large"]["top10_net"] == 3
