@@ -851,7 +851,9 @@ def test_taifex_nan_and_bad_date_rows_1208():
     fut = taifex.parse_futures([
         {"ContractCode": "臺股期貨", "Item": "外資及陸資", "Date": "20260230", "OpenInterest(Net)": "999"},
         {"ContractCode": "臺股期貨", "Item": "投信", "Date": "20261205", "OpenInterest(Net)": "10"},
-        {"ContractCode": "臺股期貨", "Item": "自營商", "Date": "20261204", "OpenInterest(Net)": "77"}])
+        {"ContractCode": "臺股期貨", "Item": "自營商", "Date": "20261204", "OpenInterest(Net)": "77"},
+        {"ContractCode": "小型臺指期貨", "Item": "投信", "Date": "20261205", "OpenInterest(Net)": "0"},
+        {"ContractCode": "微型臺指期貨", "Item": "投信", "Date": "20261205", "OpenInterest(Net)": "0"}])
     assert fut["date"] == "2026-12-05" and set(fut["items"]) == {"投信"}
     opt = taifex.parse_options([
         {"ContractCode": "臺指選擇權", "Item": "外資及陸資", "CallPut": "CALL", "Date": "20260230", "OpenInterest(Net)": "5"},
@@ -972,3 +974,85 @@ def test_update_hist_single_lock_no_interleave_1208():
     t1.join(3); t2.join(3)
     assert s.values["taifex_last"]["fetched_at"] == 2
     assert s.values["taifex_hist"]["2026-12-08"]["equiv"] == {"x": 2}
+
+
+class _MetaStore:
+    def __init__(self, values=None, fail_read=(), fail_write=()):
+        self.values, self.fail_read, self.fail_write = dict(values or {}), set(fail_read), set(fail_write)
+
+    def get_meta(self, k, d=None):
+        return d if k in self.fail_read else self.values.get(k, d)
+
+    def read_meta(self, k):
+        if k in self.fail_read:
+            return ("error", None)
+        return ("ok", self.values[k]) if k in self.values else ("missing", None)
+
+    def set_meta(self, k, v):
+        if k in self.fail_write:
+            return False
+        self.values[k] = v
+        return True
+
+
+def _fut(d, n, fa):
+    return {"fetched_at": fa, "futures": {"date": d, "items": {"外資及陸資": {"equiv_net_oi": n}}}}
+
+
+def test_update_hist_out_of_order_older_day_round8_1208():
+    """Codex 12/08 第 8 輪：A（12/07 舊結果）延後，B（12/07 新結果）、C（12/08）先寫，A 最後不可蓋掉 12/07。"""
+    import taifex
+    s = _MetaStore()
+    assert taifex.update_hist(s, _fut("2026-12-07", 2, 20)) == "2026-12-07"
+    assert taifex.update_hist(s, _fut("2026-12-08", 3, 30)) == "2026-12-08"
+    taifex.update_hist(s, _fut("2026-12-07", 1, 10))
+    assert s.values["taifex_hist"]["2026-12-07"]["equiv"] == {"外資及陸資": 2}
+    assert s.values["taifex_last"]["futures"]["date"] == "2026-12-08"
+
+
+def test_update_hist_db_failures_round8_1208():
+    import taifex
+    old_hist = {"2026-12-05": {"equiv": {"外資及陸資": 5}, "pcr_oi": None}}
+    s = _MetaStore({"taifex_hist": dict(old_hist)}, fail_read={"taifex_hist"})
+    assert taifex.update_hist(s, _fut("2026-12-08", 3, 30)) is None
+    assert s.values["taifex_hist"] == old_hist                        # 讀取失敗：不以只有今天的字典覆蓋
+    s = _MetaStore(fail_read={"taifex_last"})
+    assert taifex.update_hist(s, _fut("2026-12-08", 3, 30)) is None and "taifex_hist" not in s.values
+    s = _MetaStore(fail_write={"taifex_hist"})
+    assert taifex.update_hist(s, _fut("2026-12-08", 3, 30)) is None   # 寫入失敗：不回報已更新
+    s = _MetaStore(fail_write={"taifex_last"})
+    assert taifex.update_hist(s, _fut("2026-12-08", 3, 30)) is None
+
+
+def test_options_pcr_no_regress_round8_1208():
+    import taifex
+    old = {"futures": {"date": "2026-12-08", "items": {"x": {"equiv_net_oi": 1}}}, "options": {"外資及陸資": {"call_net_oi": 8}},
+           "options_date": "2026-12-08", "pcr": [{"date": "2026-12-08", "oi_ratio": 120.0}], "stale": []}
+    new = {"futures": {"date": "2026-12-08", "items": {"x": {"equiv_net_oi": 1}}}, "options": {"外資及陸資": {"call_net_oi": 7}},
+           "options_date": "2026-12-07", "pcr": [{"date": "2026-12-07", "oi_ratio": 100.0}]}
+    m = taifex.merge_keep_last(dict(new), old)
+    assert m["options_date"] == "2026-12-08" and m["options"]["外資及陸資"]["call_net_oi"] == 8
+    assert m["pcr"][-1]["date"] == "2026-12-08"
+    s = _MetaStore({"taifex_last": dict(old, fetched_at=1)})
+    taifex.update_hist(s, dict(new, fetched_at=2))
+    assert s.values["taifex_last"]["options_date"] == "2026-12-08"
+    assert s.values["taifex_last"]["pcr"][-1]["date"] == "2026-12-08"
+
+
+def test_summary_db_newer_than_cache_after_restart_round8_1208(monkeypatch):
+    import taifex
+    cache = {"futures": {"date": "2026-12-07", "items": {"外資及陸資": {"tx_net_oi": 1, "equiv_net_oi": 1}}},
+             "stale": [], "errors": []}
+    monkeypatch.setattr(taifex, "_cache", {"ts": 9e18, "v": cache})
+    db = {"futures": {"date": "2026-12-08", "items": {"外資及陸資": {"tx_net_oi": 2, "equiv_net_oi": 2}}}}
+    out = taifex.summary(_MetaStore({"taifex_last": db}))
+    assert out["date"] == "2026-12-08" and "futures" in out["stale"]
+    assert taifex._cache["v"]["futures"]["date"] == "2026-12-08"       # 記憶體快取也更新，之後合併不再倒退
+
+
+def test_frontend_taifex_strip_round8_1208():
+    from pathlib import Path
+    js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
+    assert "if(d.date<_txShown)return;" in js                          # 晚到的舊回應不蓋回較舊日期
+    assert "o.put_net_oi!==undefined" in js                            # 只有 Put 也顯示
+    assert "p.date&&p.date!==d.date" in js                             # P/C 比標示自己的日期

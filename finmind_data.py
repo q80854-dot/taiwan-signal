@@ -1615,7 +1615,10 @@ def futures_inst(days: int = 12) -> Dict:
             if not who or lo is None or sh is None:
                 continue
             d = str(r["date"])[:10]
-            it = by_day.setdefault(d, {}).setdefault(who, {"tx_net_oi": 0.0, "equiv_net_oi": 0.0, "tx_long": 0.0, "tx_short": 0.0})
+            it = by_day.setdefault(d, {}).setdefault(who, {"tx_net_oi": None, "equiv_net_oi": 0.0, "tx_long": None, "tx_short": None, "_c": set()})
+            if fid in it["_c"]:
+                continue                                   # 同契約重複列不重複加總
+            it["_c"].add(fid)
             it["equiv_net_oi"] += (lo - sh) * w
             if fid == "TX":
                 it["tx_net_oi"], it["tx_long"], it["tx_short"] = lo - sh, lo, sh
@@ -1623,9 +1626,11 @@ def futures_inst(days: int = 12) -> Dict:
     hist = []
     for d in sorted(by_day):
         items = by_day[d]
-        if len(items) < 3:
+        # 三大法人都要有、而且每個身份別三種契約都要到齊（缺大台時主數字會變成假的 0 口；Codex 12/08 第 8 輪）
+        if len(items) < 3 or any(it["_c"] != set(_EQ) for it in items.values()):
             continue
         for it in items.values():
+            it.pop("_c", None)
             it["equiv_net_oi"] = round(it["equiv_net_oi"])
         hist.append({"date": d, "items": items})
     if not hist:

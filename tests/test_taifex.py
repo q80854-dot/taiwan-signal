@@ -8,12 +8,22 @@ def _fut(c, who, net, lo=0, sh=0):
 
 def test_parse_futures_equivalent_contracts():
     rows = [_fut("臺股期貨", "外資及陸資", "-79,517", 12968, 92485), _fut("小型臺指期貨", "外資及陸資", 4414),
-            _fut("微型臺指期貨", "外資及陸資", -3144), _fut("電子期貨", "外資及陸資", 999), _fut("臺股期貨", "投信", 100)]
+            _fut("微型臺指期貨", "外資及陸資", -3144), _fut("電子期貨", "外資及陸資", 999), _fut("臺股期貨", "投信", 100),
+            _fut("小型臺指期貨", "投信", 0), _fut("微型臺指期貨", "投信", 0), _fut("臺股期貨", "自營商", 50)]
     r = tf.parse_futures(rows)
     f = r["items"]["外資及陸資"]
     assert r["date"] == "2026-10-06" and f["tx_net_oi"] == -79517
     assert f["equiv_net_oi"] == round(-79517 + 4414 * 0.25 - 3144 * 0.05)      # 其他契約不計入
     assert r["items"]["投信"]["equiv_net_oi"] == 100
+    assert "自營商" not in r["items"]           # 小台、微台缺列：不採用（不讓失真的大台等效上畫面；Codex 12/08 第 8 輪）
+    # 缺大台列：整個身份別不採用（原本主數字會是假的 0 口）
+    r = tf.parse_futures([_fut("小型臺指期貨", "外資及陸資", 400), _fut("微型臺指期貨", "外資及陸資", 1)])
+    assert r == {"date": None, "items": {}}
+    # 大台多空欄位空白：留空，不補 0
+    rows = [{**_fut("臺股期貨", "外資及陸資", -5), "OpenInterest(Long)": "", "OpenInterest(Short)": ""},
+            _fut("小型臺指期貨", "外資及陸資", 0), _fut("微型臺指期貨", "外資及陸資", 0)]
+    f = tf.parse_futures(rows)["items"]["外資及陸資"]
+    assert f["tx_net_oi"] == -5 and f["tx_long"] is None and f["tx_short"] is None
 
 
 def test_parse_options_pcr_large():
@@ -66,7 +76,9 @@ def test_parse_futures_csv_fallback():
                 "2026/10/08,臺股期貨,自營商,1,1,1,1,0,0,5000,1,6000,1,-1000,1\n"
                 "2026/10/08,臺股期貨,投信,1,1,1,1,0,0,80000,1,3000,1,77000,1\n"
                 "2026/10/08,臺股期貨,外資,1,1,1,1,0,0,12000,1,90000,1,\"-78,000\",1\n"
-                "2026/10/08,小型臺指期貨,外資,1,1,1,1,0,0,1,1,1,1,4000,1\n")
+                "2026/10/08,小型臺指期貨,外資,1,1,1,1,0,0,1,1,1,1,4000,1\n"
+                "2026/10/08,微型臺指期貨,外資,1,1,1,1,0,0,1,1,1,1,0,1\n"
+                + "".join(f"2026/10/08,{c},{w},1,1,1,1,0,0,1,1,1,1,0,1\n" for c in ("小型臺指期貨", "微型臺指期貨") for w in ("自營商", "投信")))
     r = tf.parse_futures_csv(csv_text)
     assert r["date"] == "2026-10-08"
     assert r["items"]["外資及陸資"]["tx_net_oi"] == -78000 and r["items"]["外資及陸資"]["equiv_net_oi"] == -77000
