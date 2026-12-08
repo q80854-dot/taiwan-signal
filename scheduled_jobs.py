@@ -1457,6 +1457,41 @@ def job_intraday_check():
         scanner.check_intraday_price_alerts()
     except Exception as e: logger.error(f"job_intraday_check: {e}", exc_info=True)
 
+_INDEX_LAST_LOCK = threading.Lock()     # 5 分鐘快照與每分鐘指數取點都會改 index_last，讀改寫要串行
+
+
+def _merge_index_last(store, ix):
+    """把這一輪取得的今天指數併進 meta index_last（首頁、市場總覽的指數卡讀它）。
+    - 沒抓到的指數保留舊值（帶自己的日期，讀取端依日期標示）。
+    - 同一天依 realtime.index_rank 比新舊：官方定案 > 仍新鮮的官方（MIS）值 > 時間較晚；備援不壓過新鮮的官方值
+      （Codex 12/08 第 7、14 輪、Claude 審查第 10 輪）。
+    - 資料庫讀取失敗就不寫（不可把讀不到當成空的、丟掉另一個指數的舊值與新舊比較；合併審查 12/08）。
+    每分鐘取點（job_index_tick）也寫這裡（合併審查 12/08：快照的指數請求失敗而每分鐘取點成功時，指數卡不可改顯示
+    鉅亨備援值、與分時卡的 MIS 現價不一致）。"""
+    import realtime
+    if not ix:
+        return
+    with _INDEX_LAST_LOCK:
+        rd = getattr(store, "read_meta", None)
+        if callable(rd):
+            st, old = rd("index_last")
+            if st == "error":
+                logger.warning("index_last：資料庫讀取失敗，這次不寫入（避免蓋掉舊值）")
+                return
+            old = old if isinstance(old, dict) else {}
+        else:
+            old = store.get_meta("index_last", None) or {}
+        keep = {k: v for k, v in old.items() if isinstance(v, dict) and k not in ix}
+        new = dict(ix)
+        for k, v in list(new.items()):
+            ov = old.get(k)
+            if not (isinstance(ov, dict) and ov.get("date") == v.get("date")):
+                continue
+            if realtime.index_rank(ov) > realtime.index_rank(v):
+                new[k] = ov
+        store.set_meta("index_last", {**keep, **new})
+
+
 _INDEX_SERIES_LOCK = threading.Lock()   # 5 分鐘快照與每分鐘取點都會改 index_intraday，讀改寫要串行，避免互相蓋掉
 
 
@@ -1552,6 +1587,10 @@ def job_index_tick():
         idx = realtime.fetch_indices(fallback=False)
         if idx:
             _append_index_series(store, {"indices": idx})
+            _today = n.strftime("%Y-%m-%d")
+            _ix = {k: v for k, v in idx.items()
+                   if v and v.get("price") and v.get("date") == _today and not v.get("stale") and not v.get("source")}
+            _merge_index_last(store, _ix)
     except Exception as e:
         logger.warning(f"job_index_tick: {e}")
 
@@ -1606,19 +1645,7 @@ def _take_snapshot(save_live=True, save_bars=False):
                if v and v.get("price") and v.get("date") == _today_ix and not v.get("stale")}
         if _ix:
             try:
-                _old_ix = store.get_meta("index_last", None) or {}
-                _keep = {k: v for k, v in _old_ix.items() if isinstance(v, dict) and k not in _ix}   # 沒抓到的保留舊值（帶自己的日期，讀取端依日期標示）
-                # 同一天較早的值不可蓋掉較新的值（例：鉅亨 10:50 蓋掉 MIS 11:00；Codex 12/08 第 7 輪）
-                # 官方（MIS）收盤定案值（13:30:00 以後）優先於任何備援值，不只比時間（Claude 審查第 10 輪）
-                # 與讀取端共用 realtime.index_rank：官方定案 > 新鮮的官方值 > 時間較晚（Codex 12/08 第 14 輪：
-                # 鉅亨 11:05:00 不可壓過本輪仍新鮮的 MIS 11:04:55）
-                for k, v in list(_ix.items()):
-                    ov = _old_ix.get(k)
-                    if not (isinstance(ov, dict) and ov.get("date") == v.get("date")):
-                        continue
-                    if realtime.index_rank(ov) > realtime.index_rank(v):
-                        _ix[k] = ov
-                store.set_meta("index_last", {**_keep, **_ix})      # 最後一次成功的指數（供未登入首頁在來源失敗時顯示）
+                _merge_index_last(store, _ix)          # 最後一次成功的指數（供首頁與市場總覽在來源失敗時顯示）
             except Exception as _e:
                 logger.warning(f"index_last: {_e}")
         try:

@@ -496,8 +496,11 @@ def test_fetch_indices_prefers_cnyes_today_over_mis_yesterday(monkeypatch):
         status_code = 200
 
         def json(self):
+            # 加權與櫃買合併成一次請求（今日分時合併後）：兩列一起回
             return {"msgArray": [{"c": "t00", "z": "38500.00", "y": "38400.00", "d": "20261205", "t": "13:30:00",
-                                  "n": "加權", "ex": "tse"}]}
+                                  "n": "加權", "ex": "tse"},
+                                 {"c": "o00", "z": "300.00", "y": "299.00", "d": "20261205", "t": "13:30:00",
+                                  "n": "櫃買", "ex": "otc"}]}
 
     class _S:
         def get(self, url, **k):
@@ -535,7 +538,8 @@ def test_index_series_never_goes_back_in_time():
         scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": {"price": 2.0, "date": TODAY, "time": "11:00:00"}}})
         scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": {"price": 1.0, "date": TODAY, "time": "10:50:00"}}})
         scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": {"price": 3.0, "date": None, "stale": True}}})
-        assert st.meta["index_intraday"]["series"]["TAIEX"] == [["11:00", 2.0]]
+        # 今日分時合併後：點依時間插入（較早分鐘的 MIS 值放回該分鐘、不接在後面）；日線備援（stale）不記
+        assert [p[:2] for p in st.meta["index_intraday"]["series"]["TAIEX"]] == [["10:50", 1.0], ["11:00", 2.0]]
     finally:
         mp.undo()
 
@@ -814,7 +818,7 @@ def test_index_series_same_minute_keeps_newer_second(monkeypatch):
     monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, 11, 1)))
     scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": {"price": 2.0, "date": TODAY, "time": "11:00:50"}}})
     scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": {"price": 1.0, "date": TODAY, "time": "11:00:05"}}})
-    assert st.meta["index_intraday"]["series"]["TAIEX"] == [["11:00", 2.0]]
+    assert [p[:2] for p in st.meta["index_intraday"]["series"]["TAIEX"]] == [["11:00", 2.0]]
 
 
 def test_fetch_indices_prefers_newer_cnyes_over_lagging_mis(monkeypatch):
@@ -829,14 +833,15 @@ def test_fetch_indices_prefers_newer_cnyes_over_lagging_mis(monkeypatch):
             self.ex = ex
 
         def json(self):
-            return {"msgArray": [{"c": "t00" if "t00" in self.ex else "o00", "n": "x", "z": "100", "y": "99", "t": "09:01:00",
-                                  "d": "20261208", "h": "101", "l": "98", "o": "99", "v": "1"}]}
+            return {"msgArray": [{"c": c, "n": "x", "z": "100", "y": "99", "t": "09:01:00",
+                                  "d": "20261208", "h": "101", "l": "98", "o": "99", "v": "1"}
+                                 for c in ("t00", "o00") if c in self.ex]}
 
     class _S:
         def get(self, url, params=None, **k):
             return _R(params["ex_ch"])
     monkeypatch.setattr(realtime, "_get_session", lambda: _S())
-    monkeypatch.setattr(realtime, "parse_mis_row", lambda r: {"price": 100.0, "prev_close": 99.0, "change": 1.0,
+    monkeypatch.setattr(realtime, "parse_mis_row", lambda r: {"code": r["c"], "price": 100.0, "prev_close": 99.0, "change": 1.0,
                                                               "change_pct": 1.0, "high": 101, "low": 98,
                                                               "time": r["t"], "date": TODAY})
     monkeypatch.setattr(cq, "fetch_indices", lambda today, deadline=None: {
@@ -1258,13 +1263,13 @@ def test_fetch_indices_after_close_keeps_mis_final(monkeypatch):
         status_code = 200
 
         def json(self):
-            return {"msgArray": [{"t": "13:30:00"}]}
+            return {"msgArray": [{"c": "t00", "t": "13:30:00"}, {"c": "o00", "t": "13:30:00"}]}   # 兩個指數同一請求
 
     class _S:
         def get(self, url, params=None, **k):
             return _R()
     monkeypatch.setattr(realtime, "_get_session", lambda: _S())
-    monkeypatch.setattr(realtime, "parse_mis_row", lambda r: {"price": 23000.0, "prev_close": 22900.0, "change": 100.0,
+    monkeypatch.setattr(realtime, "parse_mis_row", lambda r: {"code": r.get("c"), "price": 23000.0, "prev_close": 22900.0, "change": 100.0,
                                                               "change_pct": 0.44, "high": 23050, "low": 22900,
                                                               "time": "13:30:00", "date": TODAY})
     asked = []
@@ -1299,7 +1304,7 @@ def test_index_last_mis_final_beats_backup(monkeypatch):
     scheduled_jobs._take_snapshot(save_live=True)
     assert st.meta["index_last"]["TAIEX"]["price"] == 23000.0                  # 官方收盤取代備援
     series = st.meta["index_intraday"]["series"]["TAIEX"]
-    assert series[-1] == ["13:30", 23000.0]
+    assert series[-1][:2] == ["13:30", 23000.0]
 
 
 # ── Codex 12/08 第 11 輪 ──────────────────────────────────────────
@@ -1375,7 +1380,7 @@ def test_round11_series_official_final_not_overridden(monkeypatch):
     st = St()
     scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": {"date": "2026-12-08", "price": 23000, "time": "13:30:00"}}})
     scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": {"date": "2026-12-08", "price": 23010, "time": "13:35:00", "source": "cnyes"}}})
-    assert st.d["index_intraday"]["series"]["TAIEX"][-1] == ["13:30", 23000]
+    assert st.d["index_intraday"]["series"]["TAIEX"][-1][:2] == ["13:30", 23000]   # 備援值不進分時線
 
 
 def test_round11_fresh_windows_cover_1324():
@@ -1473,7 +1478,8 @@ def test_round13_series_official_final_clears_all_post_close_backup(monkeypatch)
             v["source"] = src
         scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": v}})
     scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": {"date": "2026-12-08", "price": 101, "time": "13:31:00"}}})
-    assert st.d["index_intraday"]["series"]["TAIEX"] == [["13:20", 100], ["13:31", 101]]
+    # 今日分時合併後：備援值一律不進分時線；盤外（13:30:00 以後）的成交時間也不記，收盤後由證交所官方每 5 秒指數整條回補
+    assert [p[:2] for p in st.d["index_intraday"]["series"]["TAIEX"]] == [["13:20", 100]]
 
 
 def test_round13_snapshot_merge_keeps_confirmed_close():
@@ -1537,7 +1543,8 @@ def test_round14_series_purges_backup_even_if_final_is_later(monkeypatch):
     scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": {"date": "2026-12-08", "price": 100, "time": "13:20:00"}}})
     scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": {"date": "2026-12-08", "price": 99, "time": "13:30:40", "source": "cnyes"}}})
     scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": {"date": "2026-12-08", "price": 101, "time": "13:31:00"}}})
-    assert st.d["index_intraday"]["series"]["TAIEX"] == [["13:20", 100], ["13:31", 101]]
+    # 今日分時合併後：備援值一律不進分時線；盤外（13:30:00 以後）的成交時間也不記，收盤後由證交所官方每 5 秒指數整條回補
+    assert [p[:2] for p in st.d["index_intraday"]["series"]["TAIEX"]] == [["13:20", 100]]
 
 
 def test_round14_row_ok_rejects_future_seconds():
