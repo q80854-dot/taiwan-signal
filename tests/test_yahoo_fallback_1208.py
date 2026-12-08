@@ -84,7 +84,7 @@ def test_fetch_market_page_loop_guard_and_disable(monkeypatch):
     _fresh(monkeypatch)
     loop = {"exchange=TAI;offset=0;sectorId=1": {"list": [_row("1101.TW")], "pagination": {"nextOffset": "0"}}}
     s = _Sess(loop)
-    yq.fetch_market(["1101", "9999"], "2026-12-08", session=s, budget_sec=5)
+    yq.fetch_market(["1101", "9999"], "2026-12-08", session=s, budget_sec=30)
     assert sum("sectorId=1;" in u or u.endswith("sectorId=1") for u in s.urls) == 1   # 同一 offset 不重複翻頁
     monkeypatch.setenv("YAHOO_FALLBACK", "0")
     assert yq.fetch_market(["1101"], "2026-12-08", session=_Sess({})) == {}
@@ -315,4 +315,76 @@ def test_frontend_and_overview_label_yahoo_source():
     src = app_source()
     assert '"n_yahoo": len(snap.get("quotes_yahoo") or {})' in src
     js = open("templates/dashboard/36-market-overview.js", encoding="utf-8").read()
-    assert "由 Yahoo 股市備援補上" in js and "由 Yahoo 股市備援補（漲跌家數含這些檔）" in js
+    assert "由 Yahoo 股市備援補上" in js and "漲跌家數含其中 ${+d.n_yahoo_breadth} 檔股票" in js
+    assert "MIS 限流，其中" not in js                              # 只知道 MIS 報價不足，不一定是限流
+
+
+# ---- Codex 審查 12/08 第 2 輪 ----
+
+def test_prev_must_reproduce_both_limits():
+    assert yq.prev_matches_limits(100.0, 110.0, 90.0)
+    assert not yq.prev_matches_limits(101.0, 110.0, 90.0)           # 參考價其實是 100：昨收 101 不收
+    assert not yq.prev_matches_limits(100.0, 110.0, None)           # 缺一邊無法確認
+    assert yq.prev_matches_limits(9.5, 10.45, 8.55)                 # 跨 10 元升降單位
+    assert yq.prev_matches_limits(2140.0, 2350.0, 1930.0)           # 12/08 台積電實測
+    assert yq.prev_matches_limits(40.0, 44.0, 36.0)
+    q = yq.parse_row(dict(_row("1101.TW"), regularMarketPreviousClose={"raw": "24.2"}), "2026-12-08")
+    assert q["prev_close"] is None and q["change_pct"] is None and q["price"] == 24.35
+
+
+def test_old_format_snapshot_isolated_by_default(monkeypatch):
+    import stock_universe as su
+    base = [{"code": c, "market": "TSE", "close": 10.0, "quote_date": "2026-12-05"} for c in ("1101", "2330")]
+    monkeypatch.setattr(su, "build_full_universe", lambda force_refresh=False: [dict(x) for x in base])
+    monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, 11, 0)))
+    row = [11.0, 10.0, 5, "11:00:00", "2026-12-08", 11.0, 9.0, 10.0, 11.0, 10.0]
+    monkeypatch.setattr(su, "_get_live_snapshot", lambda: {"at": 1, "secs": 1, "quotes": {"2330": list(row),
+                                                                                         "1101": list(row) + ["yahoo"]}})
+    plain = {r["code"]: r for r in su.build_live_universe()}
+    assert plain["1101"]["close"] == 10.0 and plain["2330"]["close"] == 11.0
+    shown = {r["code"]: r for r in su.build_live_universe(include_backup=True)}
+    assert shown["1101"]["live_source"] == "yahoo"
+
+
+def test_early_stop_waits_for_valid_row_on_later_page(monkeypatch):
+    _fresh(monkeypatch)
+    pages = {"exchange=TAI;offset=0;sectorId=1": {"list": [_row("1101.TW", t="2026-12-05T05:30:00Z")],
+                                                  "pagination": {"nextOffset": 30}},
+             "exchange=TAI;offset=30;sectorId=1": {"list": [_row("1101.TW", price="25")], "pagination": {"nextOffset": None}}}
+    out = yq.fetch_market(["1101"], "2026-12-08", session=_Sess(pages))
+    assert out["1101"]["price"] == 25
+
+
+def test_expired_deadline_skips_cold_sector_page(monkeypatch):
+    _fresh(monkeypatch)
+    s = _Sess({})
+    assert yq.fetch_market(["1101"], "2026-12-08", session=s, deadline=yq.time.time() + 5) == {}
+    assert s.urls == []                                           # 剩不到一個請求的時間：連類股頁都不抓
+
+
+def test_volume_raw_object_and_bad_pagination(monkeypatch):
+    q = yq.parse_row(dict(_row("1101.TW"), volume={"raw": 5765000}), "2026-12-08")
+    assert q["volume_lots"] == 5765 and yq.usable(q, "2026-12-08")
+    _fresh(monkeypatch)
+    closed = []
+    pages = {"exchange=TAI;offset=0;sectorId=1": {"list": [_row("1101.TW")], "pagination": {"nextOffset": float("inf")}}}
+    sess = _Sess(pages)
+    monkeypatch.setattr(yq.requests, "Session", lambda: type("S", (), {"get": sess.get, "close": lambda self: closed.append(1)})())
+    out = yq.fetch_market(["1101", "1102"], "2026-12-08")
+    assert out["1101"]["price"] == 24.35 and closed == [1]        # 分頁值異常：保留已抓到的、連線有關
+
+
+def test_sectors_single_quoted_href():
+    assert yq.parse_sectors("<a href='/class-quote?sectorId=40&exchange=TAI'>半導體</a>") == [("TAI", "40", "半導體")]
+
+
+def test_breadth_traded_without_prev_is_unknown_not_no_trade():
+    b = realtime.compute_breadth({"1101": {"date": "2026-12-08", "price": 10.0, "prev_close": None},
+                                  "1102": {"date": "2026-12-08", "price": None, "prev_close": 10.0}}, today="2026-12-08")
+    assert b["unknown"] == 1 and b["no_trade"] == 1
+
+
+def test_ranking_rows_carry_backup_flag():
+    import app as A
+    assert A._rk_row({"code": "1101", "close": 10, "volume_lots": 1, "live_source": "yahoo"})["backup"] is True
+    assert A._rk_row({"code": "1101", "close": 10, "volume_lots": 1})["backup"] is False

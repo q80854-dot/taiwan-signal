@@ -433,7 +433,7 @@ const _ovdPct=v=>v==null?'—':(v>0?'+':'')+Number(v).toFixed(2)+'%';
 const _ovdBg=v=>v>0?'background:color-mix(in srgb,var(--up) 12%,transparent);color:var(--up)':v<0?'background:color-mix(in srgb,var(--down) 12%,transparent);color:var(--down)':'color:var(--t3)';
 function _ovdRows(list,valFn){
   if(!list||!list.length)return '<div class="empty" style="padding:18px">暫無資料</div>';
-  return list.map(r=>`<div class="ovd-row" onclick="goToInstrument('${jsA(escH(r.code))}')"><span class="nm">${safe(r.name)}<small>${safe(r.code)}${r.market==='OTC'?'・櫃':''}</small></span><span class="px">${r.close!=null?_fmtN(r.close,2):'—'}</span><span class="ch" style="${_ovdBg(valFn?0:r.change_pct)}">${valFn?valFn(r):_ovdPct(r.change_pct)}</span></div>`).join('');
+  return list.map(r=>`<div class="ovd-row" onclick="goToInstrument('${jsA(escH(r.code))}')"><span class="nm">${safe(r.name)}<small>${safe(r.code)}${r.market==='OTC'?'・櫃':''}${r.backup?'・Yahoo 備援':''}</small></span><span class="px">${r.close!=null?_fmtN(r.close,2):'—'}</span><span class="ch" style="${_ovdBg(valFn?0:r.change_pct)}">${valFn?valFn(r):_ovdPct(r.change_pct)}</span></div>`).join('');
 }
 async function fetchOverviewDash(){
   try{

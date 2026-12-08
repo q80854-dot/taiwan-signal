@@ -365,7 +365,8 @@ def compute_breadth(quotes: Dict[str, Dict], today: Optional[str] = None, skip: 
     skip：不列入家數的代號（ETF／ETN），讓家數與證交所、櫃買公布的「股票」漲跌家數同一口徑。"""
     today = today or now_tpe().strftime("%Y-%m-%d")
     # limit_known：能判定漲跌的列中，漲停與跌停價都有值的檔數（MIS 回 "-" 時漲跌停家數其實是未知，不是 0）
-    b = {"up": 0, "down": 0, "flat": 0, "limit_up": 0, "limit_down": 0, "no_trade": 0, "stale": 0, "limit_known": 0}
+    b = {"up": 0, "down": 0, "flat": 0, "limit_up": 0, "limit_down": 0, "no_trade": 0, "stale": 0, "limit_known": 0,
+         "unknown": 0}       # unknown：有成交價但缺昨收，漲跌無法判定（不是沒成交；Codex 12/08）
     for code, q in quotes.items():
         if skip and code in skip:
             continue
@@ -373,8 +374,11 @@ def compute_breadth(quotes: Dict[str, Dict], today: Optional[str] = None, skip: 
             b["stale"] += 1
             continue
         p, pv = q.get("price"), q.get("prev_close")
-        if not p or not pv:
+        if not p:
             b["no_trade"] += 1
+            continue
+        if not pv:
+            b["unknown"] += 1
             continue
         b["up" if p > pv else "down" if p < pv else "flat"] += 1
         if q.get("limit_up") and q.get("limit_down"):
@@ -477,6 +481,9 @@ def snapshot(universe: List[Dict]) -> Dict:
     # 廣度與涵蓋率用同一份要求清單（不在要求清單的回應列不算進漲跌家數）
     breadth = compute_breadth({c: q for c, q in quotes.items() if c in _req}, skip=_etf)
     breadth["scope"] = "股票（不含 ETF）"
+    # 實際算進漲跌家數的 Yahoo 股票數（今天、有價、有昨收、非 ETF、在要求清單內），畫面據此說明（Codex 12/08 第 2 輪）
+    breadth["n_yahoo"] = sum(1 for c, q in yq.items() if c in _req and c not in _etf and q.get("date") == _today0
+                             and q.get("price") and q.get("prev_close"))
     missing = len(pairs) - len(quotes)          # 來源根本沒回（不同於「有回但沒成交」）
     # 2026-12-03（MIS 限流事件）：股票涵蓋率＝要求的股票（不含 ETF、代號去重）中，取得「今天」且狀態明確的比例：
     # 能判定漲跌（有成交價與昨收），或確認今日未成交（無成交價且來源明確回報成交量 0，見 parse_mis_row 的 vol_zero）。日期不是今天、缺量、有量缺價、缺昨收等

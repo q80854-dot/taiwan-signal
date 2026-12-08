@@ -1571,6 +1571,11 @@ def build_live_universe(force_refresh=False, include_backup=False) -> List[Dict]
     if not snap:
         return uni
     quotes = snap.get("quotes") or {}
+    if any(len(q) > 10 and q[10] == "yahoo" for q in quotes.values()):
+        # 防線：舊格式（Yahoo 列混在 quotes、第 11 欄標 yahoo）一律拆出，預設路徑不吃到 Yahoo（Codex 12/08 第 2 輪）
+        _old = {c: q[:10] for c, q in quotes.items() if len(q) > 10 and q[10] == "yahoo"}
+        quotes = {c: q for c, q in quotes.items() if c not in _old}
+        snap = dict(snap, quotes_yahoo={**_old, **(snap.get("quotes_yahoo") or {})})
     _yq = (snap.get("quotes_yahoo") or {}) if include_backup else {}
     if _yq:
         quotes = {**quotes, **_yq}          # Yahoo 只補 MIS 沒回或不是今天的代號（realtime.snapshot），不蓋 MIS 今日報價

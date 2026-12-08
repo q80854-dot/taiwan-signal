@@ -54,12 +54,40 @@ def _num(v) -> Optional[float]:
     return f if math.isfinite(f) and f >= 0 else None
 
 
+def _tick(p: float, etf: bool) -> float:
+    """台股升降單位（股票；ETF 50 元以下 0.01、以上 0.05）。"""
+    if etf:
+        return 0.01 if p < 50 else 0.05
+    for lim, t in ((10, 0.01), (50, 0.05), (100, 0.1), (500, 0.5), (1000, 1.0)):
+        if p < lim:
+            return t
+    return 5.0
+
+
+def _limits(ref: float, etf: bool) -> Tuple[float, float]:
+    """由參考價推漲跌停價（±10%，漲停向下、跌停向上取到升降單位）。"""
+    up, dn = ref * 1.1, ref * 0.9
+    tu, td = _tick(up, etf), _tick(dn, etf)
+    return (round(math.floor(up / tu + 1e-9) * tu, 4), round(math.ceil(dn / td - 1e-9) * td, 4))
+
+
+def prev_matches_limits(prev: Optional[float], lu: Optional[float], ld: Optional[float]) -> bool:
+    """昨收能否同時推出 Yahoo 給的漲跌停價（股票或 ETF 升降單位任一吻合）。缺任一值就無法確認＝False。"""
+    if not (prev and lu and ld):
+        return False
+    for etf in (False, True):
+        u, d = _limits(prev, etf)
+        if abs(u - lu) < 1e-6 and abs(d - ld) < 1e-6:
+            return True
+    return False
+
+
 def parse_sectors(html: str) -> List[Tuple[str, str, str]]:
     """從類股頁 HTML 取出 (exchange, sectorId, 類股名)。權證、牛熊證類股不要。
     網址參數順序不限、名稱可包在巢狀標籤裡（Claude 審查 12/08）。"""
     out, seen = [], set()
-    for m in re.finditer(r'<a\b[^>]*href="([^"]*class-quote\?[^"]*)"[^>]*>(.*?)</a>', html, re.S):
-        href = m.group(1).replace("&amp;", "&")
+    for m in re.finditer(r'<a\b[^>]*href=("[^"]*class-quote\?[^"]*"|\'[^\']*class-quote\?[^\']*\')[^>]*>(.*?)</a>', html, re.S):
+        href = m.group(1)[1:-1].replace("&amp;", "&")
         sid = re.search(r'[?&]sectorId=(\d+)', href)
         ex = re.search(r'[?&]exchange=(TAI|TWO)\b', href)
         if not sid or not ex:
@@ -96,11 +124,11 @@ def parse_row(x: Dict, today: str) -> Optional[Dict]:
     _pos = lambda v: v if v else None        # 價格類欄位：0 視同缺值
     price = _pos(_num(x.get("price")))
     prev = _pos(_num(x.get("regularMarketPreviousClose")))
-    vol_raw = str(x.get("volume") if x.get("volume") is not None else "").strip()
-    vol = _num(vol_raw)
+    vol = _num(x.get("volume"))               # 字串、數字或 {"raw": ...} 都可；缺值是 None
     lu, ld = _pos(_num(x.get("limitUpPrice"))), _pos(_num(x.get("limitDownPrice")))
-    if prev and lu and ld and not (ld < prev < lu and abs(lu / prev - 1.1) < 0.015):
-        prev = None        # 昨收和漲跌停推回的參考價對不上（除權息、減資等）：不拿它算漲跌，照實留空
+    if not prev_matches_limits(prev, lu, ld):
+        # 昨收推不出 Yahoo 給的兩邊漲跌停價（除權息、減資，或缺漲跌停價無從確認）：不拿它算漲跌，照實留空（Codex 12/08 第 2 輪）
+        prev = None
     q = {"code": code, "name": x.get("symbolName"), "market": "TSE" if sfx == "TW" else "OTC",
          "price": price, "prev_close": prev,
          "open": _pos(_num(x.get("regularMarketOpen"))), "high": _pos(_num(x.get("regularMarketDayHigh"))),
@@ -112,7 +140,7 @@ def parse_row(x: Dict, today: str) -> Optional[Dict]:
          # Yahoo 對無漲跌幅限制的標的（部分 ETF、新上市前五日）不給漲跌停價；與 MIS 的佔位值語義一致：兩個都缺就標示
          "no_price_limit": x.get("limitUpPrice") in (None, "", {}) and x.get("limitDownPrice") in (None, "", {}),
          "time": tm, "date": date, "source": "Yahoo 股市（備援）",
-         "vol_zero": bool(re.fullmatch(r"0+(?:\.0+)?", vol_raw))}
+         "vol_zero": vol == 0}
     if price and prev:
         q["change"] = round(price - prev, 2)
         q["change_pct"] = round((price / prev - 1) * 100, 2)
@@ -162,47 +190,67 @@ def fetch_market(want: Iterable[str], today: str, session=None, budget_sec: floa
     out: Dict[str, Dict] = {}
     if not want or not enabled():
         return out
-    _own = session is None
+    own = session is None
     sess = session or requests.Session()
-    pacer = _Pacer(_GAP)
     t0 = time.time()
     end = min(t0 + budget_sec, deadline) if deadline else t0 + budget_sec
-    fails = 0
     _stats["last_error"] = None
-    seen_codes: set = set()                  # Yahoo 回過的代號（不論能不能用）；全部回過就提早停，不掃到期限
+    st = {"fails": 0}
+    try:
+        _scan(sess, _Pacer(_GAP), today, want, out, end, st)
+    finally:
+        if own:
+            sess.close()
+    _stats["rounds"] += 1
+    _stats["last_secs"] = round(time.time() - t0, 1)
+    _stats["last_n"] = len(out)
+    if out:
+        _stats["last_ok_at"] = time.time()
+    logger.info(f"yahoo_quotes：要求 {len(want)} 檔、取得 {len(out)} 檔、耗時 {_stats['last_secs']}s"
+                + (f"（{_stats['last_error']}）" if st["fails"] else ""))
+    return out
+
+
+_REQ_MAX = 12          # 一個請求最長耗時（連線 4＋讀取 8 秒）；剩不到這麼多時間就不送
+
+
+def _scan(sess, pacer, today: str, want: set, out: Dict[str, Dict], end: float, st: Dict) -> None:
+    # 確認今天沒成交的代號（今天、字面 0 量）；與 out 合起來涵蓋全部就提早停。
+    # 舊日列、缺量列不算完成：同一代號後面的頁可能還有今天的有效列（Codex 12/08 第 2 輪）
+    done_codes: set = set()
 
     def _done():
-        return time.time() >= end or fails >= 3 or want <= (set(out) | seen_codes)
+        return time.time() >= end - _REQ_MAX or st["fails"] >= 3 or want <= (set(out) | done_codes)
+    if _done():                                  # 含冷快取的類股頁請求，也先檢查期限
+        return
     try:
         sectors = _sectors(sess, pacer, today)
     except Exception as e:
         _stats["last_error"] = f"Yahoo 類股頁：{e}"
         logger.warning(f"yahoo_quotes：{_stats['last_error']}")
-        if _own:
-            sess.close()
-        return out
+        return
     for ex, sid, _name in sectors:
         off, seen_off, pages = 0, set(), 0
         while off not in seen_off and pages < _MAX_PAGES:
             if _done():
-                break
+                return
             seen_off.add(off)
             pages += 1
             pacer.wait()
-            if time.time() >= end:               # 等間隔後再檢查一次期限，到期就不送
-                break
+            if time.time() >= end - _REQ_MAX:    # 等間隔後再檢查一次期限
+                return
             try:
-                r = sess.get(f"{QUOTES_URL};exchange={ex};offset={off};sectorId={sid}", headers=_HEADERS, timeout=(5, 10))
+                r = sess.get(f"{QUOTES_URL};exchange={ex};offset={off};sectorId={sid}", headers=_HEADERS, timeout=(4, 8))
                 if r.status_code != 200:
                     raise RuntimeError(f"HTTP {r.status_code}")
                 d = r.json()
                 if not isinstance(d, dict) or not isinstance(d.get("list"), list):
                     raise RuntimeError("回應格式異常")
             except Exception as e:
-                fails += 1
+                st["fails"] += 1
                 _stats["last_error"] = f"Yahoo {ex}/{sid}：{e}"
                 break
-            fails = 0
+            st["fails"] = 0
             for x in d["list"]:
                 if not isinstance(x, dict):
                     continue
@@ -211,30 +259,19 @@ def fetch_market(want: Iterable[str], today: str, session=None, budget_sec: floa
                 except Exception:                # 單筆怪資料不影響整輪
                     continue
                 # 只收今天有成交的；已拿到今天有效報價的不再被後面的列覆蓋（Codex 12/08）
-                if q and q["code"] in want:
-                    seen_codes.add(q["code"])
-                    if q["code"] not in out and usable(q, today):
+                if q and q["code"] in want and q["code"] not in out:
+                    if usable(q, today):
                         out[q["code"]] = q
+                    elif q.get("date") == today and q.get("vol_zero"):
+                        done_codes.add(q["code"])        # 今天、確認 0 量：今天沒成交，不用再找
             pg = d.get("pagination")
             nx = pg.get("nextOffset") if isinstance(pg, dict) else None
             if nx is None:
                 break
             try:
                 off = int(nx)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 break
-        if _done():
-            break
-    if _own:
-        sess.close()
-    _stats["rounds"] += 1
-    _stats["last_secs"] = round(time.time() - t0, 1)
-    _stats["last_n"] = len(out)
-    if out:
-        _stats["last_ok_at"] = time.time()
-    logger.info(f"yahoo_quotes：要求 {len(want)} 檔、取得 {len(out)} 檔、耗時 {_stats['last_secs']}s"
-                + (f"（{_stats['last_error']}）" if fails else ""))
-    return out
 
 
 def status() -> Dict:
