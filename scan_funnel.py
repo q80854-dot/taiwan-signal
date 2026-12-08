@@ -110,6 +110,10 @@ def build(audit: Optional[Dict], history: Optional[List[Dict]], owner: bool,
         note = "找不到同一次掃描的候選紀錄"
     elif counts is None:
         note = "各關卡明細暫時讀不到"
+    elif not counts and (found or sent):
+        # 有候選或有發出、明細卻是 {}：是沒有紀錄，不拿來和候選數、最終數對帳（Codex 第 6 輪）；
+        # 候選與發出都是 0 時，{} 與紀錄一致（本來就沒有東西可拆）
+        note = "這批掃描沒有各關卡明細紀錄"
     else:
         total = sum(int(v) for v in counts.values())
         unknown = set(counts) - _DROP_KEYS - _PASS_KEYS
@@ -160,7 +164,7 @@ def build(audit: Optional[Dict], history: Optional[List[Dict]], owner: bool,
     # 同一批兩份紀錄的最終數互相矛盾（明細記的 sent 與掃描紀錄不同）：不論候選數是否對上，最終數都顯示「—」（Codex 第 4 輪）
     # 另有無法辨識的狀態時也要比對（Codex 第 5 輪）：明細裡記的 sent 與掃描紀錄不同就是矛盾；
     # 明細整批沒有（{}，例如舊掃描沒寫明細）是「沒有紀錄」不是矛盾，最終數照掃描紀錄
-    if (role == "final" and isinstance(counts, dict) and counts and sent is not None
+    if (role in ("final", "legacy") and isinstance(counts, dict) and counts and sent is not None
             and int(counts.get("sent", 0)) != sent):
         sent_conflict = True
     if role == "preview":

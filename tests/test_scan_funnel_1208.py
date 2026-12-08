@@ -278,6 +278,18 @@ def test_round5_frontend_today_final_date_and_funnel_pointer():
     import os
     d = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard")
     ov = open(os.path.join(d, "42-today-history.js"), encoding="utf-8").read()
-    assert "t0.date&&t0.date!==x7Today())?null:t0" in ov            # 總覽不把昨日定案說成今日
+    assert "t0.date&&t0.date!==x7Today())?{state:'unknown'}:t0" in ov            # 總覽不把昨日定案說成今日
     sg = open(os.path.join(d, "33-signals-holdings.js"), encoding="utf-8").read()
     assert "F.role==='final'&&F.breakdown_ok&&" in sg                # 漏斗沒有顯示明細就不指向它
+
+
+def test_round6_missing_breakdown_with_zero_candidates_keeps_final():
+    h = [{"run_id": "R1", "signals_found": 0, "signals_sent": 2, "errors": 0}]
+    out = sf.build(A, h, False, _cnt({}))
+    assert not out["breakdown_ok"] and out["drops"] is None and _st(out, "final")["n"] == 2
+
+
+def test_round6_legacy_role_also_checks_sent_conflict(monkeypatch):
+    monkeypatch.setattr(sf, "_role", lambda slot: "legacy")
+    out = sf.build(A, H, False, _cnt({"weird_new": 8, "sent": 0}))
+    assert _st(out, "final")["n"] is None
