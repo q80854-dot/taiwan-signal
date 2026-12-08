@@ -380,11 +380,66 @@ def test_sectors_single_quoted_href():
 
 def test_breadth_traded_without_prev_is_unknown_not_no_trade():
     b = realtime.compute_breadth({"1101": {"date": "2026-12-08", "price": 10.0, "prev_close": None},
-                                  "1102": {"date": "2026-12-08", "price": None, "prev_close": 10.0}}, today="2026-12-08")
-    assert b["unknown"] == 1 and b["no_trade"] == 1
+                                  "1102": {"date": "2026-12-08", "price": None, "prev_close": 10.0, "vol_zero": True},
+                                  "1103": {"date": "2026-12-08", "price": None, "prev_close": 10.0, "volume_lots": 5},
+                                  "1104": {"date": "2026-12-08", "price": None, "prev_close": 10.0}}, today="2026-12-08")
+    assert b["unknown"] == 3 and b["no_trade"] == 1              # 只有確認 0 量才算沒成交；有量缺價、價量都缺是未知
 
 
 def test_ranking_rows_carry_backup_flag():
     import app as A
     assert A._rk_row({"code": "1101", "close": 10, "volume_lots": 1, "live_source": "yahoo"})["backup"] is True
     assert A._rk_row({"code": "1101", "close": 10, "volume_lots": 1})["backup"] is False
+
+
+# ---- Codex 審查 12/08 第 3 輪 ----
+
+def test_prev_ambiguous_reference_rejected():
+    assert not yq.prev_matches_limits(92.0, 101.0, 82.8)          # 91.9 與 92.0 都推出 101.0／82.8：無法確定
+    assert not yq.prev_matches_limits(91.9, 101.0, 82.8)
+
+
+def test_market_must_match_when_given(monkeypatch):
+    _fresh(monkeypatch)
+    pages = {"exchange=TAI;offset=0;sectorId=1": {"list": [_row("1101.TWO"), _row("1102.TW")], "pagination": {"nextOffset": None}}}
+    out = yq.fetch_market({"1101": "TSE", "1102": "TSE"}, "2026-12-08", session=_Sess(pages))
+    assert set(out) == {"1102"}                                   # 1101 要的是上市，上櫃列不收
+
+
+def test_slow_body_cut_at_deadline(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(yq.time, "time", lambda: clock[0])
+
+    class R:
+        status_code = 200
+        closed = False
+
+        def iter_content(self, n):
+            for _ in range(10):
+                clock[0] += 5                                     # 每塊 5 秒，慢速回傳
+                yield b"x"
+
+        def close(self):
+            R.closed = True
+    sess = type("S", (), {"get": lambda self, url, **k: R()})()
+    import pytest
+    with pytest.raises(RuntimeError):
+        yq._get(sess, "u", 1012.0)
+    assert R.closed and clock[0] <= 1020                          # 超過期限就中止，不等整份讀完
+
+
+def test_overview_reports_yahoo_counts_and_breadth_freshness(monkeypatch):
+    import app as A
+    import state_store
+    uni = [{"code": "1101", "market": "TSE"}, {"code": "1102", "market": "TSE"}, {"code": "0050", "market": "TSE", "is_etf": True},
+           {"code": "2330", "market": "TSE"}]
+    nop = dict(_yq("1102"), prev_close=None)
+    _snap_env(monkeypatch, 11 * 60, {}, {"1101": _yq("1101"), "1102": nop, "0050": _yq("0050")})
+    snap = realtime.snapshot(uni)
+    assert snap["n_yahoo"] == 3 and snap["breadth"]["n_yahoo"] == 1 and snap["breadth"]["unknown"] == 1
+    snap["at"] = realtime.time.time()
+    monkeypatch.setattr(state_store, "store", type("St", (), {"get_meta": lambda self, k, d=None: snap if k == "intraday_snapshot" else d})())
+    monkeypatch.setattr(realtime, "now_tpe", lambda: datetime.now(TZ))
+    with A.app.test_request_context("/api/intraday/overview"):
+        d = A.api_intraday_overview().get_json()
+    assert d["n_yahoo"] == 3 and d["n_yahoo_breadth"] == 1 and d["breadth_fresh"] is True and d["fresh"] is False

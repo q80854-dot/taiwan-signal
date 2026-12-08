@@ -77,9 +77,10 @@ async function fetchLiveStrip(){
     const _hasIdx=!!(d.indices&&Object.keys(d.indices).length),_b0=d.breadth||{};
     /* 指數讀不到但廣度有資料（例如 Yahoo 補到個股）時，廣度照常顯示、指數區標「—」；盤中照常輪詢（Codex 12/08） */
     if(d.ok&&d.market_open&&!_liveStripT)_liveStripT=setInterval(()=>{if(document.hidden)return;fetchLiveStrip();},30000);
-    if(!d.ok||(!_hasIdx&&!(_b0.up!=null&&(_b0.up+_b0.down+(_b0.flat||0))>0))){el.hidden=true;const w0=document.getElementById('ov-live-wrap');if(w0)w0.hidden=true;return;}
+    if(!d.ok||(!_hasIdx&&!(_b0.up!=null&&(_b0.up+_b0.down+(_b0.flat||0))>0)&&!d.n_yahoo)){el.hidden=true;const w0=document.getElementById('ov-live-wrap');if(w0)w0.hidden=true;return;}
     const ser=(sr&&sr.series)||{};
-    const st=d.market_open?(d.fresh?['live','盤中即時']:['late','資料延遲']):(d.final?['closed','今日收盤・最終']:['closed','休市']);
+    const _fr=_hasIdx?d.fresh:d.breadth_fresh;   /* 指數全缺時，用廣度自己的新鮮度 */
+    const st=d.market_open?(_fr?['live','盤中即時']:['late','資料延遲']):(d.final?['closed','今日收盤・最終']:['closed','休市']);
     const tiles=!_hasIdx?'<div class="mut" style="font-size:12px">加權／櫃買指數：—（這一輪指數讀不到）</div>':Object.entries(d.indices).map(([k,x])=>{
       const up=x.change>=0,c=up?'var(--up)':'var(--down)';
       const pts=ser[k]||[];

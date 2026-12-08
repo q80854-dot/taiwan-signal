@@ -375,7 +375,8 @@ def compute_breadth(quotes: Dict[str, Dict], today: Optional[str] = None, skip: 
             continue
         p, pv = q.get("price"), q.get("prev_close")
         if not p:
-            b["no_trade"] += 1
+            # 確認今天 0 量才算沒成交；有量缺價、價量都缺的是「未知」（與涵蓋率同口徑；Codex 第 3 輪）
+            b["no_trade" if q.get("vol_zero") is True else "unknown"] += 1
             continue
         if not pv:
             b["unknown"] += 1
@@ -462,9 +463,10 @@ def snapshot(universe: List[Dict]) -> Dict:
     if pairs and n_mis_today * 2 < len(pairs) and 9 * 60 <= _hm < 13 * 60 + 30 and time.time() < _deadline - 20:
         try:
             import yahoo_quotes
-            _need = [c for c, _m in pairs if (quotes.get(c) or {}).get("date") != _today0]
+            # 代號連同市場一起傳：只收同市場的 Yahoo 列（Codex 12/08 第 3 輪）
+            _need = {c: _m for c, _m in pairs if (quotes.get(c) or {}).get("date") != _today0}
             for c, q in yahoo_quotes.fetch_market(_need, _today0, deadline=_deadline).items():
-                if yahoo_quotes.usable(q, _today0):  # 只收今天有成交的；不是今天的不拿來蓋
+                if yahoo_quotes.usable(q, _today0) and _need.get(c) in (None, "", q.get("market")):  # 只收今天有成交、同市場的
                     yq[c] = q
             yahoo_n = len(yq)
         except Exception as e:

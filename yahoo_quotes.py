@@ -72,12 +72,20 @@ def _limits(ref: float, etf: bool) -> Tuple[float, float]:
 
 
 def prev_matches_limits(prev: Optional[float], lu: Optional[float], ld: Optional[float]) -> bool:
-    """昨收能否同時推出 Yahoo 給的漲跌停價（股票或 ETF 升降單位任一吻合）。缺任一值就無法確認＝False。"""
+    """昨收能否同時推出 Yahoo 給的漲跌停價，而且是唯一候選（股票或 ETF 升降單位）。
+    相鄰一個升降單位的價格也推得出同一組漲跌停時（例如 91.9 與 92.0 都推出 101.0／82.8），無法確定參考價＝False
+    （Codex 12/08 第 3 輪）。缺任一值就無法確認＝False。"""
     if not (prev and lu and ld):
         return False
     for etf in (False, True):
         u, d = _limits(prev, etf)
         if abs(u - lu) < 1e-6 and abs(d - ld) < 1e-6:
+            t = _tick(prev, etf)
+            for nb in (round(prev - t, 4), round(prev + t, 4)):
+                if nb > 0:
+                    u2, d2 = _limits(nb, etf)
+                    if abs(u2 - lu) < 1e-6 and abs(d2 - ld) < 1e-6:
+                        return False
             return True
     return False
 
@@ -160,12 +168,38 @@ class _Pacer:
         self.last = time.time()
 
 
-def _sectors(sess, pacer, today: str) -> List[Tuple[str, str, str]]:
+def _get(sess, url: str, end: float):
+    """GET，整個請求（含慢速回傳）不超過期限 end：串流讀取，每塊檢查時間，超過就中止（Codex 12/08 第 3 輪）。"""
+    left = end - time.time()
+    if left < 1:
+        raise RuntimeError("期限已到")
+    r = sess.get(url, headers=_HEADERS, timeout=(min(4.0, left), min(8.0, left)), stream=True)
+    if not hasattr(r, "iter_content"):         # 測試用的假回應
+        return r
+    buf = bytearray()
+    try:
+        for ch in r.iter_content(65536):
+            buf += ch
+            if time.time() > end:
+                raise RuntimeError("讀取超過期限")
+            if len(buf) > 8_000_000:
+                raise RuntimeError("回應過大")
+    except Exception:
+        r.close()
+        raise
+    r._content = bytes(buf)                     # 讓 r.text／r.json() 用已讀好的內容
+    r._content_consumed = True
+    return r
+
+
+def _sectors(sess, pacer, today: str, end: float) -> List[Tuple[str, str, str]]:
     with _lock:
         if _sectors_cache["date"] == today and _sectors_cache["list"]:
             return list(_sectors_cache["list"])
     pacer.wait()
-    r = sess.get(CLASS_URL, headers=_HEADERS, timeout=(5, 15))
+    if time.time() >= end - _REQ_MAX:
+        raise RuntimeError("期限將到，不抓類股頁")
+    r = _get(sess, CLASS_URL, end)
     if r.status_code != 200:
         raise RuntimeError(f"類股頁 HTTP {r.status_code}")
     lst = parse_sectors(r.text)
@@ -186,6 +220,8 @@ def fetch_market(want: Iterable[str], today: str, session=None, budget_sec: floa
                  deadline: Optional[float] = None) -> Dict[str, Dict]:
     """抓 want 這些代號的 Yahoo 報價（依類股掃，今天有成交的都拿到就提早停）。回傳 {code: quote}，只含 usable 的列；
     失敗或到期回已拿到的部分。deadline：絕對時間（time.time()），每個請求送出前都檢查（Codex 12/08）。"""
+    # want 可以是代號清單，或 {代號: 市場 "TSE"／"OTC"}：給了市場就只收同市場的列（轉板期間不補到另一市場；Codex 第 3 輪）
+    mkt = {str(c): m for c, m in want.items() if c} if isinstance(want, dict) else {}
     want = {str(c) for c in want if c}
     out: Dict[str, Dict] = {}
     if not want or not enabled():
@@ -197,7 +233,7 @@ def fetch_market(want: Iterable[str], today: str, session=None, budget_sec: floa
     _stats["last_error"] = None
     st = {"fails": 0}
     try:
-        _scan(sess, _Pacer(_GAP), today, want, out, end, st)
+        _scan(sess, _Pacer(_GAP), today, want, out, end, st, mkt)
     finally:
         if own:
             sess.close()
@@ -214,7 +250,7 @@ def fetch_market(want: Iterable[str], today: str, session=None, budget_sec: floa
 _REQ_MAX = 12          # 一個請求最長耗時（連線 4＋讀取 8 秒）；剩不到這麼多時間就不送
 
 
-def _scan(sess, pacer, today: str, want: set, out: Dict[str, Dict], end: float, st: Dict) -> None:
+def _scan(sess, pacer, today: str, want: set, out: Dict[str, Dict], end: float, st: Dict, mkt: Dict) -> None:
     # 確認今天沒成交的代號（今天、字面 0 量）；與 out 合起來涵蓋全部就提早停。
     # 舊日列、缺量列不算完成：同一代號後面的頁可能還有今天的有效列（Codex 12/08 第 2 輪）
     done_codes: set = set()
@@ -224,7 +260,7 @@ def _scan(sess, pacer, today: str, want: set, out: Dict[str, Dict], end: float, 
     if _done():                                  # 含冷快取的類股頁請求，也先檢查期限
         return
     try:
-        sectors = _sectors(sess, pacer, today)
+        sectors = _sectors(sess, pacer, today, end)
     except Exception as e:
         _stats["last_error"] = f"Yahoo 類股頁：{e}"
         logger.warning(f"yahoo_quotes：{_stats['last_error']}")
@@ -240,7 +276,7 @@ def _scan(sess, pacer, today: str, want: set, out: Dict[str, Dict], end: float, 
             if time.time() >= end - _REQ_MAX:    # 等間隔後再檢查一次期限
                 return
             try:
-                r = sess.get(f"{QUOTES_URL};exchange={ex};offset={off};sectorId={sid}", headers=_HEADERS, timeout=(4, 8))
+                r = _get(sess, f"{QUOTES_URL};exchange={ex};offset={off};sectorId={sid}", end)
                 if r.status_code != 200:
                     raise RuntimeError(f"HTTP {r.status_code}")
                 d = r.json()
@@ -259,7 +295,8 @@ def _scan(sess, pacer, today: str, want: set, out: Dict[str, Dict], end: float, 
                 except Exception:                # 單筆怪資料不影響整輪
                     continue
                 # 只收今天有成交的；已拿到今天有效報價的不再被後面的列覆蓋（Codex 12/08）
-                if q and q["code"] in want and q["code"] not in out:
+                if (q and q["code"] in want and q["code"] not in out
+                        and mkt.get(q["code"]) in (None, "", q["market"])):
                     if usable(q, today):
                         out[q["code"]] = q
                     elif q.get("date") == today and q.get("vol_zero"):

@@ -3284,6 +3284,9 @@ def api_intraday_overview():
                         # Yahoo 備援：快照補了幾檔、其中實際算進漲跌家數的股票幾檔（2026-12-08）
                         "n_mis_today": snap.get("n_mis_today"), "n_yahoo": len(snap.get("quotes_yahoo") or {}),
                         "n_yahoo_breadth": (snap.get("breadth") or {}).get("n_yahoo") or 0,
+                        # 廣度自己的新鮮度（快照是今天、10 分鐘內，或今日收盤定案）；指數全缺時畫面用它判斷（Codex 第 3 輪）
+                        "breadth_fresh": bool(at and (final or (age is not None and age <= 600))
+                                              and datetime.fromtimestamp(at, realtime.TZ).date() == realtime.now_tpe().date()),
                         # 取樣時間；快照不是今天的就連日期一起顯示（跨日沿用的舊快照不能看起來像今天）
                         "snap_time": _snap_time_label(at),
                         "snap_today": (datetime.fromtimestamp(at, realtime.TZ).date() == realtime.now_tpe().date()) if at else None,
