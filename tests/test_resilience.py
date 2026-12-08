@@ -30,7 +30,7 @@ def test_taifex_html_error_page_gives_readable_error(monkeypatch):
 
 def test_cold_restart_with_all_sources_down_uses_last_saved(monkeypatch):
     class S:
-        d = {"taifex_last": {"futures": {"date": "2026-10-07", "items": {"外資及陸資": {"equiv_net_oi": -1}}}}}
+        d = {"taifex_last": {"rv": 2, "futures": {"v": 2, "date": "2026-10-07", "items": {"外資及陸資": {"equiv_net_oi": -1}}}}}
         def get_meta(self, k, default=None): return self.d.get(k, default)
     monkeypatch.setattr(tf, "get_taifex", lambda force=False: {"errors": ["futures: down"], "stale": []})
     s = tf.summary(S())

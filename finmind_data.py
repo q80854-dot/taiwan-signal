@@ -1599,6 +1599,35 @@ _EQ = {"TX": 1.0, "MTX": 0.25, "TMF": 0.05}
 _WHO = {"外資": "外資及陸資", "外資及陸資": "外資及陸資", "投信": "投信", "自營商": "自營商"}
 
 
+_FM_DAY_RE = __import__("re").compile(r"\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?")
+
+
+def _fm_day_ok(raw: str) -> bool:
+    """FinMind 日期欄整欄驗證：YYYY-MM-DD，可帶有效的 hh:mm 或 hh:mm:ss（Codex 12/08 第 12～14 輪）。"""
+    if not _FM_DAY_RE.fullmatch(raw or ""):
+        return False
+    if len(raw) == 10:
+        return True
+    import datetime as _dtm
+    try:
+        _dtm.datetime.strptime(raw[11:], "%H:%M:%S" if len(raw) == 19 else "%H:%M")
+        return True
+    except ValueError:
+        return False
+
+
+def _valid_day(d: str) -> bool:
+    """真的存在、而且不在未來（台北時間）的日期（Codex 12/08 第 9、10 輪：null、"None"、2099-02-30 都不採用）。"""
+    import datetime as _dtm
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d or ""):
+        return False
+    try:
+        day = _dtm.datetime.strptime(d, "%Y-%m-%d").date()
+    except ValueError:
+        return False
+    return day <= (_dtm.datetime.now(_dtm.timezone.utc) + _dtm.timedelta(hours=8)).date()
+
+
 def futures_inst(days: int = 12) -> Dict:
     """三大法人期貨未平倉（大台等效），格式與 taifex.parse_futures 相同：{date, items, history}。"""
     by_day: Dict[str, Dict[str, Dict]] = {}
@@ -1614,8 +1643,14 @@ def futures_inst(days: int = 12) -> Dict:
             lo, sh = _f(r.get("long_open_interest_balance_volume")), _f(r.get("short_open_interest_balance_volume"))
             if not who or lo is None or sh is None:
                 continue
-            d = str(r["date"])[:10]
-            it = by_day.setdefault(d, {}).setdefault(who, {"tx_net_oi": 0.0, "equiv_net_oi": 0.0, "tx_long": 0.0, "tx_short": 0.0})
+            _raw = str(r.get("date") or "")
+            d = _raw[:10]
+            if not _valid_day(d) or not _fm_day_ok(_raw):   # 整個欄位只收有效的 YYYY-MM-DD（可帶有效的 hh:mm[:ss]）（Codex 12/08 第 12～14 輪）
+                continue                                   # 無效日期（null、"None"）不採用：否則字串排序會排在真日期之後（Codex 12/08 第 9 輪）
+            it = by_day.setdefault(d, {}).setdefault(who, {"tx_net_oi": None, "equiv_net_oi": 0.0, "tx_long": None, "tx_short": None, "_c": set()})
+            if fid in it["_c"]:
+                continue                                   # 同契約重複列不重複加總
+            it["_c"].add(fid)
             it["equiv_net_oi"] += (lo - sh) * w
             if fid == "TX":
                 it["tx_net_oi"], it["tx_long"], it["tx_short"] = lo - sh, lo, sh
@@ -1623,9 +1658,11 @@ def futures_inst(days: int = 12) -> Dict:
     hist = []
     for d in sorted(by_day):
         items = by_day[d]
-        if len(items) < 3:
+        # 三大法人都要有、而且每個身份別三種契約都要到齊（缺大台時主數字會變成假的 0 口；Codex 12/08 第 8 輪）
+        if len(items) < 3 or any(it["_c"] != set(_EQ) for it in items.values()):
             continue
         for it in items.values():
+            it.pop("_c", None)
             it["equiv_net_oi"] = round(it["equiv_net_oi"])
         hist.append({"date": d, "items": items})
     if not hist:

@@ -46,11 +46,23 @@ function sparkSvg(pts,prev,up){
   }
   return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="當日走勢">${g}</svg>`;
 }
+let _txShown='',_txSeq=0,_txDone=0,_txLeg=['','',''],_txLD=[null,null,null];   /* 已顯示的期貨日期、請求序號、選擇權／P/C／大額交易人各自的資料日期與內容：較早發出、較慢回來的請求不蓋掉較新的畫面（Codex 12/08 第 8、9、11、12 輪） */
 async function fetchTaifexStrip(){
   const el=document.getElementById('taifex-strip');if(!el)return;
+  const my=++_txSeq;
   try{
     const d=await(await fetch('/api/taifex')).json();
-    if(d.error||!d.date||!d.items){el.hidden=true;fmMarketAppend(el,false);return;}
+    if(d.error||!d.date||!d.items){if(!_txShown&&my>=_txDone){el.hidden=true;fmMarketAppend(el,false);}return;}
+    /* 先比交易日：較新一天一律採用；同一天才用請求序號淘汰較早發出的回應；較舊一天不採用（Codex 12/08 第 10 輪） */
+    if(d.date>todayISO()||d.date<_txShown||(d.date===_txShown&&my<_txDone))return;
+    /* 換到較新一天：序號從這次回應重新起算（只淘汰同一天較早發出的回應；Codex 12/08 第 11 輪） */
+    _txDone=d.date!==_txShown?my:Math.max(_txDone,my);_txShown=d.date;
+    /* 選擇權／P/C／大額交易人各自比日期：這次的比已顯示的舊（或沒帶）就沿用已顯示的那份，各項獨立、只進不退（Codex 12/08 第 12 輪） */
+    /* 日期晚於今天的項目不採用；P/C 比與它的 5 日變化一起保存、一起沿用（Codex 12/08 第 13 輪） */
+    const _td=todayISO(),_ok=x=>x&&x<=_td?x:'';
+    const lg=[_ok(d.options&&d.options_date),_ok(d.pcr&&d.pcr.date),_ok(d.large&&d.large.date)];
+    if(!lg[0]){d.options=null;d.options_date=null;}if(!lg[1]){d.pcr=null;delete d.pcr_chg_5d;}if(!lg[2])d.large=null;
+    lg.forEach((x,i)=>{if(_txLD[i]&&(!x||x<_txLeg[i])){if(i===0){d.options=_txLD[0];d.options_date=_txLeg[0];}else if(i===1){d.pcr=_txLD[1].p;if(_txLD[1].c!==undefined)d.pcr_chg_5d=_txLD[1].c;else delete d.pcr_chg_5d;}else d.large=_txLD[2];}else if(x){_txLeg[i]=x;_txLD[i]=i===0?d.options:i===1?{p:d.pcr,c:d.pcr_chg_5d}:d.large;}});
     const o=(d.options||{})['外資及陸資']||{};
     const p=d.pcr,l=d.large;
     const cell=(lab,who,sub)=>{const x=d.items[who];if(!x)return '';const head=(x.tx_net_oi!=null?x.tx_net_oi:x.equiv_net_oi);const eq=(x.equiv_net_oi!=null&&x.tx_net_oi!=null&&x.equiv_net_oi!==x.tx_net_oi)?`大台等效 ${_sg(x.equiv_net_oi)}`:'';const ss=[eq,sub].filter(Boolean).join('　');return `<div><dt>${lab}</dt><dd class="num" style="color:${_col(head)}">${_sg(head)}<small>口</small></dd>${ss?`<em>${ss}</em>`:''}</div>`;};
@@ -60,13 +72,13 @@ async function fetchTaifexStrip(){
     el.innerHTML=`<header><h3>期交所籌碼</h3><span class="mut"><span>${d.date}</span><span>期貨：臺股期貨(TX)淨未平倉</span>${stale}${d.source==='finmind'?'<span class="pill" title="期交所開放資料還沒更新到最新交易日，改用 FinMind 的期貨三大法人">FinMind 較新</span>':''}</span></header>
     <dl>
       ${cell('外資','外資及陸資',d.foreign_chg_5d!==undefined?'5 日 '+_sg(d.foreign_chg_5d):'')}${cell('投信','投信')}${cell('自營商','自營商')}
-      ${o.call_net_oi!==undefined?`<div><dt>外資臺指選擇權淨未平倉</dt><dd class="num opt"><span><small>Call</small><b style="font-weight:inherit;color:${_col(o.call_net_oi)}">${o.call_net_oi!=null?_sg(o.call_net_oi):'—'}</b></span><span><small>Put</small><b style="font-weight:inherit;color:${_col(o.put_net_oi)}">${o.put_net_oi!=null?_sg(o.put_net_oi):'—'}</b></span></dd><em>單位：口${d.options_date&&d.options_date!==d.date?`（${escH(d.options_date.slice(5).replace('-','/'))} 資料，期交所選擇權尚未更新）`:''}</em></div>`:''}
-      ${p?`<div><dt>Put/Call 未平倉比</dt><dd class="num">${p.oi_ratio}<small>%</small></dd>${d.pcr_chg_5d!==undefined?`<em>5 日 ${d.pcr_chg_5d>0?'+':''}${d.pcr_chg_5d}</em>`:''}</div>`:''}
-      ${l?`<div><dt>前十大交易人淨部位</dt><dd class="num" style="color:${_col(l.top10_net)}">${_sg(l.top10_net)}<small>口</small></dd><em>占市場 ${l.top10_net_pct}%</em></div>`:''}
+      ${d.options_date&&(o.call_net_oi!==undefined||o.put_net_oi!==undefined)?`<div><dt>外資臺指選擇權淨未平倉</dt><dd class="num opt"><span><small>Call</small><b style="font-weight:inherit;color:${_col(o.call_net_oi)}">${o.call_net_oi!=null?_sg(o.call_net_oi):'—'}</b></span><span><small>Put</small><b style="font-weight:inherit;color:${_col(o.put_net_oi)}">${o.put_net_oi!=null?_sg(o.put_net_oi):'—'}</b></span></dd><em>單位：口${d.options_date&&d.options_date!==d.date?`（${escH(d.options_date.slice(5).replace('-','/'))} 資料，期交所選擇權尚未更新）`:''}</em></div>`:''}
+      ${p?`<div><dt>Put/Call 未平倉比</dt><dd class="num">${p.oi_ratio}<small>%</small></dd>${(d.pcr_chg_5d!==undefined||(p.date&&p.date!==d.date))?`<em>${d.pcr_chg_5d!==undefined?`5 日 ${d.pcr_chg_5d>0?'+':''}${d.pcr_chg_5d}`:''}${p.date&&p.date!==d.date?`（${escH(String(p.date).slice(5).replace('-','/'))} 資料）`:''}</em>`:''}</div>`:''}
+      ${l?`<div><dt>前十大交易人淨部位</dt><dd class="num" style="color:${_col(l.top10_net)}">${_sg(l.top10_net)}<small>口</small></dd><em>占市場 ${l.top10_net_pct}%${l.date&&l.date!==d.date?`（${escH(String(l.date).slice(5).replace('-','/'))} 資料）`:''}</em></div>`:''}
     </dl>
     <p class="mut">${d.foreign_note?d.foreign_note+'（僅描述部位，不影響訊號分數）。':''}主數字為臺股期貨(TX)淨未平倉口數，與券商／媒體口徑一致；括註的大台等效＝臺股期貨＋小型臺指÷4＋微型臺指÷20。來源：${d.source==='finmind'?'FinMind（期交所開放資料尚未更新）':'期交所 OpenAPI'}。</p>`;
     fmMarketAppend(el,true);
-  }catch(e){el.hidden=true;}
+  }catch(e){if(!_txShown&&my>=_txDone)el.hidden=true;}   /* 已顯示過就保留（畫面帶資料日期），不因一次失敗整張隱藏 */
 }
 async function fetchLiveStrip(){
   const el=document.getElementById('live-strip');if(!el)return;

@@ -10,7 +10,8 @@
 import logging
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
+import math
 from typing import Dict, List, Optional
 
 import requests
@@ -20,6 +21,8 @@ BASE = "https://openapi.taifex.com.tw/v1"
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 _cache = {"ts": 0.0, "v": None}
 _lock = threading.Lock()
+_hist_lock = threading.Lock()
+_refresh_lock = threading.Lock()   # get_taifex 的抓取＋合併＋寫回一次只跑一條（不與 _lock 巢狀相反順序取得）   # update_hist 讀－比－寫資料庫 taifex_last 的互斥（並行時日期不倒退）
 _TTL = 1800
 
 # 小型臺指 = 臺股期貨 1/4、微型臺指 = 1/20；折算成「大台等效口數」才能把外資部位加總
@@ -32,14 +35,23 @@ class NoData(RuntimeError):
 
 def _num(x) -> Optional[float]:
     try:
-        return float(str(x).replace(",", "").replace("%", "").strip())
+        v = float(str(x).replace(",", "").replace("%", "").strip())
     except Exception:
         return None
+    return v if math.isfinite(v) else None   # NaN／無限大不是數字（序列化後前端整張卡會壞）
 
 
 def _iso(d) -> Optional[str]:
     d = str(d or "")
-    return f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) == 8 and d.isdigit() else None
+    if not (len(d) == 8 and d.isdigit()):
+        return None
+    try:   # 不存在的日期（例如 2/30）不採用
+        dt = datetime.strptime(d, "%Y%m%d")
+    except ValueError:
+        return None
+    if dt.date() > _tpe_now().date():
+        return None   # 未來日期不採用（與 FinMind _valid_day 同一規則；Codex 12/08 第 11 輪）
+    return dt.strftime("%Y-%m-%d")
 
 
 class CsvText(str):
@@ -94,25 +106,40 @@ def parse_futures(rows: List[Dict]) -> Dict:
         c, who = r.get("ContractCode"), r.get("Item")
         if c not in _EQ or not who:
             continue
-        date = date or _iso(r.get("Date"))
+        rd = _iso(r.get("Date"))
+        if not rd or (date and rd != date):   # 無效日期、或與本批日期不同的列不採用（不讓錯列數字掛到別天）
+            continue
         net, lo, sh = _num(r.get("OpenInterest(Net)")), _num(r.get("OpenInterest(Long)")), _num(r.get("OpenInterest(Short)"))
         if net is None:
             continue
-        it = items.setdefault(who, {"tx_net_oi": 0.0, "equiv_net_oi": 0.0, "tx_long": 0.0, "tx_short": 0.0})
+        date = rd   # 有有效數字的列才定日期（整批無效時不留下「有日期、沒數字」的結果）
+        it = items.setdefault(who, {"tx_net_oi": None, "equiv_net_oi": 0.0, "tx_long": None, "tx_short": None, "_c": set()})
+        if c in it["_c"]:
+            continue                       # 同一契約重複列：只採第一列，不重複加總
+        it["_c"].add(c)
         it["equiv_net_oi"] += net * _EQ[c]
         if c == "臺股期貨":
             it["tx_net_oi"] = net
-            it["tx_long"], it["tx_short"] = lo or 0, sh or 0
+            it["tx_long"], it["tx_short"] = lo, sh      # 缺值留 None（不補 0）
+    # 三種臺指期貨（臺股、小型、微型）都到齊的身份別才採用：缺大台時主數字會變成假的 0 口、缺小台／微台時大台等效會失真
+    # （Codex 12/08 第 8 輪；官方 OpenAPI 12/07 實測三種契約×三大法人共 9 列都有）
+    for who in [w for w, it in items.items() if it["_c"] != set(_EQ)]:
+        items.pop(who)
     for it in items.values():
+        it.pop("_c", None)
         it["equiv_net_oi"] = round(it["equiv_net_oi"])
-    return {"date": date, "items": items}
+    # v：本版逐身份別驗證三種契約到齊後的結果（舊版存下的期貨沒有此標記，不採用；Codex 12/08 第 17 輪）
+    return {"date": date if items else None, "items": items, **({"v": FUT_V} if items else {})}
 
 
 def parse_options(rows: List[Dict]) -> Dict:
     """→ {who: {call_net_oi, put_net_oi}}（臺指選擇權，未平倉淨口數）。"""
     out = {}
+    od = options_date(rows)
+    if not od:   # 整批沒有有效日期：不採用（不知道是哪一天的數字）
+        return out
     for r in rows or []:
-        if r.get("ContractCode") != "臺指選擇權":
+        if r.get("ContractCode") != "臺指選擇權" or _iso(r.get("Date")) != od:   # 只採資料日期那天的有效列
             continue
         who, cp = r.get("Item"), str(r.get("CallPut", "")).upper()
         v = _num(r.get("OpenInterest(Net)"))
@@ -124,7 +151,9 @@ def parse_options(rows: List[Dict]) -> Dict:
 def options_date(rows: List[Dict]) -> Optional[str]:
     """臺指選擇權三大法人那批資料自己的日期（2026-12-04 審查：期貨可能已由網站 CSV 更新到今天，
     選擇權 OpenAPI 仍是前一交易日；卡片不能把前一天的選擇權數字放在今天的期貨日期下）。"""
-    ds = {_iso(r.get("Date")) for r in rows or [] if r.get("ContractCode") == "臺指選擇權"}
+    # 只看真正可用的列（身份別、買賣權別、有限的淨口數都有）：較新一天整批無效時不蓋掉較早的有效資料（Codex 12/08 第 4 輪）
+    ds = {_iso(r.get("Date")) for r in rows or [] if r.get("ContractCode") == "臺指選擇權" and r.get("Item")
+          and str(r.get("CallPut", "")).upper() in ("CALL", "PUT") and _num(r.get("OpenInterest(Net)")) is not None}
     ds.discard(None)
     return max(ds) if ds else None
 
@@ -135,15 +164,20 @@ def parse_pcr(rows: List[Dict]) -> List[Dict]:
         d, oi, vol = _iso(r.get("Date")), _num(r.get("PutCallOIRatio%")), _num(r.get("PutCallVolumeRatio%"))
         if d and oi is not None:
             out.append({"date": d, "oi_ratio": oi, "vol_ratio": vol})
-    return sorted(out, key=lambda x: x["date"])
+    # 同一交易日重複出列只留一筆（後出現的為準），5 日變化才不會把重複列算成一個交易日（Codex 12/08 第 14 輪）
+    return sorted({x["date"]: x for x in out}.values(), key=lambda x: x["date"])
 
 
 def parse_large(rows: List[Dict]) -> Optional[Dict]:
     """臺股期貨（TX）全部月份（999912）、全部交易人（TypeOfTraders=0）的前五／前十大買賣與市場未平倉。"""
     for r in rows or []:
         if r.get("Contract") == "TX" and str(r.get("SettlementMonth")) == "999912" and str(r.get("TypeOfTraders")) == "0":
-            b5, s5, b10, s10, oi = (_num(r.get(k)) for k in ("Top5Buy", "Top5Sell", "Top10Buy", "Top10Sell", "OIOfMarket"))
-            if None in (b5, s5, b10, s10) or not oi:
+            ks = ("Top5Buy", "Top5Sell", "Top10Buy", "Top10Sell", "OIOfMarket")
+            if any("%" in str(r.get(k) or "") for k in ks):   # 口數欄位不該是百分比
+                return None
+            b5, s5, b10, s10, oi = (_num(r.get(k)) for k in ks)
+            if None in (b5, s5, b10, s10, oi) or min(b5, s5, b10, s10) < 0 or oi <= 0 \
+                    or not _iso(r.get("Date")):
                 return None
             return {"top5_net": b5 - s5, "top10_net": b10 - s10, "market_oi": oi,
                     "top10_net_pct": round((b10 - s10) / oi * 100, 1), "date": _iso(r.get("Date"))}
@@ -163,7 +197,10 @@ _CSV_FIELDS = {
     "large": {"日期": "Date", "契約": "Contract", "商品名稱(契約名稱)": "ContractName",
               "到期月份(週別)": "SettlementMonth", "交易人類別": "TypeOfTraders",
               "前五大交易人買方": "Top5Buy", "前五大交易人賣方": "Top5Sell", "前十大交易人買方": "Top10Buy",
-              "前十大交易人賣方": "Top10Sell", "全市場未沖銷部位數": "OIOfMarket"},
+              "前十大交易人賣方": "Top10Sell", "全市場未沖銷部位數": "OIOfMarket",
+              # 2026-12-08 正式站日誌實測：期交所 CSV 標題改為帶「數量」字尾（舊名保留以相容）
+              "前五大交易人買方數量": "Top5Buy", "前五大交易人賣方數量": "Top5Sell",
+              "前十大交易人買方數量": "Top10Buy", "前十大交易人賣方數量": "Top10Sell"},
 }
 _CSV_NEED = {"options": ("Date", "ContractCode", "CallPut", "Item", "OpenInterest(Net)"),
              "pcr": ("Date", "PutCallOIRatio%"),
@@ -189,6 +226,9 @@ def csv_rows(text: str, key: str) -> List[Dict]:
     out, bad = [], 0
     for r in rows[1:]:
         if not any(c.strip() for c in r):
+            continue
+        if len(r) != len(rows[0]):   # 欄數與標題不符（例如千分位逗號沒加引號）→ 欄位會錯位，整列不採用
+            bad += 1
             continue
         d = {k: c.strip() for k, c in zip(keys, r) if k}
         d["Date"] = d.get("Date", "").replace("/", "").replace("-", "")
@@ -243,7 +283,7 @@ def parse_futures_csv(text: str) -> Dict:
             continue
         who = r[i_w].strip()
         who = "外資及陸資" if "外資" in who else who
-        d = r[i_d].strip().replace("/", "")
+        d = r[i_d].strip().replace("/", "").replace("-", "")
         conv.append({"Date": d, "ContractCode": r[i_c].strip(), "Item": who,
                      "OpenInterest(Net)": r[i_net], "OpenInterest(Long)": r[i_lo] if i_lo is not None else None,
                      "OpenInterest(Short)": r[i_sh] if i_sh is not None else None})
@@ -371,11 +411,26 @@ def get_taifex(force: bool = False) -> Dict:
                     _refreshing["on"] = False
                     logger.warning(f"taifex 背景更新無法啟動: {e}")
             return _cache["v"]
-    v = merge_keep_last(fetch_taifex(), _cache["v"])
-    v = apply_finmind(v)
-    with _lock:
-        _cache["v"], _cache["ts"] = v, time.time()
-    return v
+    # 刷新整段（抓取→與快取合併→寫回）一次只跑一條：排程 force 與背景更新重疊時，後者等前者寫完、
+    # 再以最新快取為基準合併，不會用較舊的結果蓋掉別條剛寫入的較新資料（Codex 12/08 第 4、5 輪）
+    with _refresh_lock:
+        if not force:
+            with _lock:
+                if _cache["v"] is not None:        # 等鎖期間別條已刷新完：直接用（不重抓）
+                    return _cache["v"]
+        f = fetch_taifex()
+        f["fetched_at"] = time.time()
+        for _ in range(3):
+            base = _cache["v"]
+            v = apply_finmind(merge_keep_last(dict(f), base))
+            with _lock:
+                if _cache["v"] is base:            # 合併期間快取沒被換過（例如網頁冷啟動載入資料庫值）才寫回
+                    _cache["v"], _cache["ts"] = v, time.time()
+                    return v
+        with _lock:                                # 連續被換：以當下快取為基準直接合併（純計算，不再連網）
+            v = merge_keep_last(dict(f), _cache["v"])
+            _cache["v"], _cache["ts"] = v, time.time()
+        return v
 
 
 def apply_finmind(v: Dict) -> Dict:
@@ -388,8 +443,10 @@ def apply_finmind(v: Dict) -> Dict:
         import finmind_data as finmind
         fm = finmind.futures_inst()
         if fm.get("ok") and fm.get("items") and fm["date"] > cur:
-            v["futures"] = {"date": fm["date"], "items": fm["items"], "source": "finmind"}
+            v["futures"] = {"date": fm["date"], "items": fm["items"], "source": "finmind", "v": FUT_V}
             v["stale"] = [k for k in v.get("stale", []) if k != "futures"]
+            if fm.get("stale"):     # FinMind 這次也是沿用快取：照實標「沿用前次」（Codex 12/08 第 11 輪）
+                v["stale"].append("futures")
             v["futures_source"] = f"FinMind（期交所開放資料目前只到 {cur or '無資料'}）"
     except Exception as e:
         logger.warning(f"taifex apply_finmind: {e}")
@@ -411,27 +468,131 @@ def merge_keep_last(new: Dict, old: Optional[Dict]) -> Dict:
     # ★ 2026-12-04（Codex #4）：期貨三大法人日期不倒退——這次拿到的比手上的舊（例如 OpenAPI 還沒更新、
     # 先前已由官網 CSV／FinMind 拿到較新一天），保留較新的那份，不標舊資料
     of, nf = old.get("futures") or {}, new.get("futures") or {}
-    if of.get("items") and nf.get("items") and (nf.get("date") or "") < (of.get("date") or ""):
+    _ost = set(old.get("stale") or [])
+    _partial = (of.get("items") and nf.get("items") and nf.get("date") == of.get("date")
+                and set(nf["items"]) < set(of["items"]))   # 同一天這次少了某個法人：保留完整的那份（Codex 12/08 第 9 輪）
+    if _partial or (of.get("items") and nf.get("items") and (nf.get("date") or "") < (of.get("date") or "")):
         new["futures"] = of
         for _k in ("futures_source",):
             if old.get(_k):
                 new[_k] = old[_k]
+        if "futures" in _ost:
+            new["stale"].append("futures")          # 保留的舊值原本就標「沿用前次」：標記跟著保留（Codex 12/08 第 5 輪）
+    # 大額交易人同樣不倒退：這次拿到的日期比手上的舊，保留較新的那份
+    ol, nl = old.get("large") or {}, new.get("large") or {}
+    if ol.get("date") and nl.get("date") and nl["date"] < ol["date"]:
+        new["large"] = ol
+        if "large" in _ost:
+            new["stale"].append("large")
+    # 選擇權、P/C 比也不倒退（Codex 12/08 第 8 輪：原本較舊的選擇權／P/C 會蓋掉手上較新的）
+    if (old.get("options") and new.get("options") and new.get("options_date")
+            and new["options_date"] < (old.get("options_date") or "")):     # 兩邊日期都已知才比
+        new["options"], new["options_date"] = old["options"], old.get("options_date")
+        if "options" in _ost:
+            new["stale"].append("options")
+    if _pcr_date(new.get("pcr")) < _pcr_date(old.get("pcr")) and old.get("pcr"):
+        new["pcr"] = old["pcr"]
+        if "pcr" in _ost:
+            new["stale"].append("pcr")
+    new["stale"] = list(dict.fromkeys(new["stale"]))
     return new
 
 
+FUT_V = 2     # 期貨資料驗證版本（三種契約到齊、日期有效）；歷史紀錄的 "v" 同一個版本號
+
+
+def _drop_future(rec: Dict, today: str) -> Dict:
+    """資料庫存的紀錄逐項剔除未來日期（舊版曾接受格式正確的未來日期；Codex 12/08 第 12、13 輪）：
+    期貨、選擇權、大額交易人日期晚於今天就整項拿掉，P/C 比逐列剔除。"""
+    if not isinstance(rec, dict):
+        return {}
+    r = dict(rec)
+    # 沒有驗證版本標記的期貨（部署前舊版存的：可能缺契約算錯口數，或抓取時間被整包刷新而無從驗證日期）一律不採用，
+    # 等本版重新抓到再用（Codex 12/08 第 17 輪）
+    if r.get("futures") and ((r["futures"] or {}).get("v") or 0) < FUT_V:
+        r.pop("futures", None)
+        r.pop("futures_fa", None)
+    # 整筆紀錄沒有版本標記（部署前舊版存的）：選擇權、P/C 比、大額交易人也可能是舊版誤收的未來日期，
+    # 到了標示的日期會被當成當天資料，一律不採用，等本版重新抓到（Codex 12/08 第 18 輪）
+    if (r.get("rv") or 0) < FUT_V:
+        for k in ("options", "options_date", "pcr", "large"):
+            r.pop(k, None)
+    # 也不可晚於「抓取當天」（台北）：舊版在 12/07 抓到、標成 12/08 的紀錄，到了 12/08 仍不採用（Codex 12/08 第 16 輪）
+    try:
+        _ts = float(r.get("futures_fa") or r.get("fetched_at"))
+        _fd = (datetime.utcfromtimestamp(_ts) + timedelta(hours=8)).strftime("%Y-%m-%d") if _ts > 1e9 else ""
+        if _fd and ((r.get("futures") or {}).get("date") or "") > _fd:
+            r.pop("futures", None)
+            r.pop("futures_fa", None)
+    except (TypeError, ValueError, OverflowError, OSError):
+        pass
+    if ((r.get("futures") or {}).get("date") or "") > today:
+        r.pop("futures", None)
+        r.pop("futures_fa", None)
+    if r.get("options") and (r.get("options_date") or "") > today:
+        r.pop("options", None)
+        r.pop("options_date", None)
+    if ((r.get("large") or {}).get("date") or "") > today:
+        r.pop("large", None)
+    if r.get("pcr"):
+        r["pcr"] = [p for p in r["pcr"] if str((p or {}).get("date") or "") <= today]
+    return r
+
+
+def _pcr_date(p) -> str:
+    """P/C 比清單最後一筆的日期（沒有就空字串）。"""
+    try:
+        return str((p or [])[-1].get("date") or "")
+    except Exception:
+        return ""
+
+
+def _read(store, key):
+    """讀 meta，分清楚「沒有資料」與「讀取失敗」：失敗回 ("error", None)，呼叫端不可當成空的覆寫回去
+    （Codex 12/08 第 8 輪：暫時讀取失敗時，原本會把整份歷史換成只有今天一天）。測試用的簡易 store 沒有 read_meta 時退回 get_meta。"""
+    rm = getattr(store, "read_meta", None)
+    if callable(rm):
+        try:
+            st, v = rm(key)
+            return (st, v) if st in ("ok", "missing", "error") else ("error", None)
+        except Exception:
+            return ("error", None)
+    v = store.get_meta(key)
+    return ("ok", v) if v is not None else ("missing", None)
+
+
 def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
-    """把當日外資／投信／自營商大台等效淨未平倉與 P/C 比記進 meta taifex_hist（保留 40 日），回傳日期。"""
+    """把當日外資／投信／自營商大台等效淨未平倉與 P/C 比記進 meta taifex_hist（保留 40 日），回傳日期。
+    資料庫讀取或寫入失敗回 None（不把失敗回報成已更新）。"""
     data = data or get_taifex()
     fut = data.get("futures") or {}
     d = fut.get("date")
     if not d or not fut.get("items"):
         return None
-    try:
+    _fa = data.get("fetched_at") or 0
+    pcr = next((p for p in reversed((data.get("pcr") or [])) if (p or {}).get("date") == d), None)
+    # 整段（taifex_last 與 taifex_hist）只取一次鎖：較早的結果不會在兩次取鎖之間插隊（Codex 12/08 第 7 輪）
+    with _hist_lock:
+        st, _prev_all = _read(store, "taifex_last")
+        if st == "error":
+            logger.warning("taifex update_hist：讀取 taifex_last 失敗，本次不寫入")
+            return None
+        _prev_all = _prev_all if isinstance(_prev_all, dict) else {}
+        _today = _tpe_now().strftime("%Y-%m-%d")
+        # 舊版曾接受格式正確的未來日期：資料庫裡未來日期的各項不採用，否則之後正確的日期都會被當成較舊（Codex 12/08 第 12、13 輪）
+        _prev_all = _drop_future(_prev_all, _today)
         # ★ 2026-12-04（Codex 審查）：資料庫裡已有較新一天就不蓋回較舊的（例如重啟後記憶體空、排程先拿到 OpenAPI 舊資料）
-        _prev_all = store.get_meta("taifex_last") or {}
         _prev = (_prev_all.get("futures") or {}).get("date") or ""
-        if d >= _prev:
-            rec = {k: data.get(k) for k in ("futures", "options", "options_date", "pcr", "large")}
+        # 期貨數字實際採用的那份的抓取時間（沿用資料庫期貨時也沿用它的時間；Codex 12/08 第 12 輪）
+        _pfa = _prev_all.get("futures_fa") or _prev_all.get("fetched_at") or 0
+        # 同一交易日：較早抓到的結果晚到時不覆蓋較新的（Codex 12/08 第 6 輪）
+        # 同一交易日：較早抓到的結果晚到時不覆蓋 taifex_last（Codex 12/08 第 6 輪）；歷史仍照逐日抓取時間判斷
+        # （上次歷史寫入失敗時，這裡才補得回該日；Codex 12/08 第 9 輪）
+        _late = d == _prev and _fa < _pfa
+        if d >= _prev and not _late:
+            rec = {k: data.get(k) for k in ("futures", "options", "options_date", "pcr", "large", "fetched_at")}
+            rec["futures_fa"] = _fa
+            rec["rv"] = FUT_V                  # 整筆紀錄由本版寫入（沿用的各項都已先過 _drop_future）
             # ★ 12/05 Codex 稽核 #6：重啟後記憶體沒有舊值，這次若只拿到期貨、選擇權／P/C／大額交易人沒拿到，
             # 原本會用空值蓋掉資料庫裡上一份成功的值（當天都補不回來）。缺的項目沿用資料庫舊值（讀回時本來就標「沿用前次」）。
             for k in ("options", "pcr", "large"):
@@ -439,15 +600,68 @@ def update_hist(store, data: Optional[Dict] = None) -> Optional[str]:
                     rec[k] = _prev_all[k]
                     if k == "options":
                         rec["options_date"] = _prev_all.get("options_date")
-            store.set_meta("taifex_last", rec)
-    except Exception:
-        pass
-    hist = store.get_meta("taifex_hist") or {}
-    pcr = next((p for p in reversed((data.get("pcr") or [])) if p["date"] == d), None)
-    hist[d] = {"equiv": {k: v["equiv_net_oi"] for k, v in fut["items"].items()}, "pcr_oi": pcr["oi_ratio"] if pcr else None}
-    for k in sorted(hist)[:-40]:
-        hist.pop(k, None)
-    store.set_meta("taifex_hist", hist)
+            # 大額交易人、選擇權、P/C 比的日期都不倒退（重啟後記憶體沒有舊值時，以資料庫為準；Codex 12/08 第 8 輪）
+            _pl, _nl = _prev_all.get("large") or {}, rec.get("large") or {}
+            if _pl.get("date") and _nl.get("date") and _nl["date"] < _pl["date"]:
+                rec["large"] = _pl
+            if (_prev_all.get("options") and rec.get("options") and rec.get("options_date")
+                    and rec["options_date"] < (_prev_all.get("options_date") or "")):
+                rec["options"], rec["options_date"] = _prev_all["options"], _prev_all.get("options_date")
+            if _prev_all.get("pcr") and _pcr_date(rec.get("pcr")) < _pcr_date(_prev_all.get("pcr")):
+                rec["pcr"] = _prev_all["pcr"]
+            _pf = _prev_all.get("futures") or {}
+            if _pf.get("date") == d and set(fut["items"]) < set(_pf.get("items") or {}):
+                rec["futures"], rec["futures_fa"] = _pf, _pfa   # 同一天這次少了某個法人：保留資料庫裡完整的那份（連同它的抓取時間）
+            if store.set_meta("taifex_last", rec) is False:
+                logger.warning("taifex update_hist：寫入 taifex_last 失敗")
+                return None
+        # 讀－改－寫整份歷史：並行時不互相抹掉對方新增的日期（Codex 12/08 第 4 輪）
+        st, hist = _read(store, "taifex_hist")
+        if st == "error":
+            logger.warning("taifex update_hist：讀取 taifex_hist 失敗，本次不寫入（不以空的歷史覆蓋）")
+            return None
+        hist = hist if isinstance(hist, dict) else {}
+        # 換到較新一天前，上一份 taifex_last 那天若因當時歷史寫入失敗而缺漏，先用它補上（Codex 12/08 第 13 輪）
+        _pf0 = _prev_all.get("futures") or {}
+        # 已有該日但比 taifex_last 的版本舊（當時歷史寫入失敗）也一併更新（Codex 12/08 第 15 輪）
+        if (_prev and _prev < d and _pf0.get("items") and not _late
+                and (_prev not in hist or ((hist.get(_prev) or {}).get("v") or 0) < FUT_V
+                     or ((hist.get(_prev) or {}).get("fetched_at") or 0) < _pfa)):
+            _pp = next((p for p in reversed(_prev_all.get("pcr") or []) if (p or {}).get("date") == _prev), None)
+            hist[_prev] = {"v": FUT_V, "equiv": {k: v.get("equiv_net_oi") for k, v in _pf0["items"].items()},
+                           "pcr_oi": _pp["oi_ratio"] if _pp else None, "fetched_at": _pfa}
+        # 歷史該日一律取自「資料庫裡該日最權威的那份」：這次寫入的 taifex_last（rec），或較早的結果晚到時沿用的
+        # taifex_last（_prev_all）；只有這次是比 taifex_last 舊的另一天，才用這次抓到的資料。
+        # 上次寫歷史失敗後，之後不論晚到或只拿到部分法人，都能把該日補成 taifex_last 的版本（Codex 12/08 第 11 輪）
+        if _late:
+            _auth = _prev_all
+        elif d >= _prev:
+            _auth = rec
+        else:
+            _auth = {"futures": fut, "pcr": data.get("pcr"), "fetched_at": _fa}
+        _af = _auth.get("futures") or {}
+        if _af.get("date") != d or not _af.get("items"):
+            return None
+        _src_items = _af["items"]
+        _src_pcr = next((p for p in reversed(_auth.get("pcr") or []) if (p or {}).get("date") == d), None)
+        _src_fa = (_pfa if _late else _auth.get("futures_fa") or _auth.get("fetched_at")) or 0
+        # 每一天記下該筆資料的抓取時間：同一天已有較新的版本就不覆蓋（Codex 12/08 第 8 輪）
+        _old = hist.get(d) or {}
+        _old_ok = (_old.get("v") or 0) >= FUT_V          # 舊版（未驗證）的同日歷史不擋、也不沿用（Codex 12/08 第 17 輪）
+        if _old_ok and _src_fa < (_old.get("fetched_at") or 0):
+            return d
+        _oe = _old.get("equiv") or {}
+        _ne = {k: v["equiv_net_oi"] for k, v in _src_items.items()}
+        # 同一天這次少了某個法人：整份保留既有的完整版本，不混用兩個版本（與 taifex_last 一致；Codex 12/08 第 9、10 輪）
+        _eq = _oe if (_old_ok and set(_ne) < set(_oe)) else _ne
+        hist[d] = {"v": FUT_V, "equiv": _eq, "pcr_oi": _src_pcr["oi_ratio"] if _src_pcr else (_old.get("pcr_oi") if _old_ok else None), "fetched_at": _src_fa}
+        for k in [k for k in hist if k > _today]:
+            hist.pop(k, None)                  # 先清掉未來日期的歷史（舊版留下的），再套 40 日上限
+        for k in sorted(hist)[:-40]:
+            hist.pop(k, None)
+        if store.set_meta("taifex_hist", hist) is False:
+            logger.warning("taifex update_hist：寫入 taifex_hist 失敗")
+            return None
     return d
 
 
@@ -457,7 +671,7 @@ def summary(store=None) -> Dict:
         # ★ 2026-12-04（Codex #4）：剛重啟、記憶體沒有資料時，網頁不再同步等期交所（逾時可達 20 秒以上）。
         # 先放入資料庫裡最後一次成功的值（ts=0＝已過期），get_taifex() 會立刻回它並在背景只開一條更新
         try:
-            last = store.get_meta("taifex_last") or {}
+            last = _drop_future(store.get_meta("taifex_last") or {}, _tpe_now().strftime("%Y-%m-%d"))
             if (last.get("futures") or {}).get("items"):
                 with _lock:
                     if _cache["v"] is None:
@@ -466,22 +680,46 @@ def summary(store=None) -> Dict:
                         if _need_newer(last["futures"].get("date")):
                             _stl.insert(0, "futures")
                         _cache["v"], _cache["ts"] = dict(last, errors=[], stale=_stl), 0.0
+            else:
+                # 資料庫沒有可用的期貨（例如部署後舊版紀錄被剔除）：先放空的占位（ts=0），get_taifex() 立刻回它、
+                # 背景更新；不讓網頁請求同步等期交所占住執行緒（Claude 審查 12/08）。畫面照實顯示「—」
+                with _lock:
+                    if _cache["v"] is None:
+                        _cache["v"], _cache["ts"] = {"errors": [], "stale": [], "fetched_at": 0}, 0.0
         except Exception:
             pass
     data = get_taifex()
-    if not (data.get("futures") or {}).get("items") and store is not None:
-        try:   # 重啟後記憶體快取是空的、來源又剛好暫時失敗：改用資料庫裡最後一次成功的值
-            last = store.get_meta("taifex_last") or {}
-            if (last.get("futures") or {}).get("items"):
-                # ★ 12/05（Codex 審查）：這次有拿到的選擇權／P/C／大額交易人用新的；沒拿到才用資料庫的，
-                # 而且每一項沿用的都標「沿用前次」（資料庫沒存各項日期，可能比期貨舊）
-                _leg = [k for k in ("options", "pcr", "large") if not data.get(k) and last.get(k)]
-                data = dict(data, futures=last["futures"], **{k: last[k] for k in _leg},
-                            **({"options_date": last.get("options_date")} if "options" in _leg else {}),
-                            stale=list(dict.fromkeys(["futures"] + _leg + list(data.get("stale") or []))))
+    if store is not None:
+        # 資料庫（上一次成功寫入的值）任一項比記憶體新、或記憶體根本沒有期貨時，以資料庫為「上一次成功的值」合併一次：
+        # 日期不倒退，沿用的項目標「沿用前次」（Codex 12/08 第 8、9、10 輪：重啟後排程先跑、來源只拿到較舊一天；
+        # 或記憶體期貨為空時，原本只補空欄位、選擇權／P/C 日期仍會倒退）
+        try:
+            last = _drop_future(store.get_meta("taifex_last") or {}, _tpe_now().strftime("%Y-%m-%d"))   # 未來日期各項不採用
+            _lf, _cf = last.get("futures") or {}, data.get("futures") or {}
+            # 各項各自判斷：資料庫期貨不可用（例如未來日期被剔除）時，其餘較新的項目仍照常採用（Codex 12/08 第 14 輪）
+            _newer = (_lf.get("items") and (
+                not _cf.get("items")
+                or (_lf.get("date") or "") > (_cf.get("date") or "")
+                or (_lf.get("date") == _cf.get("date") and set(_lf["items"]) > set(_cf.get("items") or {})))) or (
+                (last.get("options") and (last.get("options_date") or "") > (data.get("options_date") or ""))
+                or (last.get("pcr") and _pcr_date(last.get("pcr")) > _pcr_date(data.get("pcr")))
+                or ((last.get("large") or {}).get("date") or "") > ((data.get("large") or {}).get("date") or ""))
+            if _newer:
+                with _lock:
+                    cur = _cache["v"]
+                    _db = dict(last, stale=["futures", "options", "pcr", "large"])   # 資料庫的值一律算「沿用前次」
+                    merged = merge_keep_last(dict(data), _db)
+                    merged["stale"] = list(dict.fromkeys(list(data.get("stale") or []) + merged["stale"]))
+                    merged.setdefault("errors", data.get("errors", []))
+                    if cur is data:
+                        _cache["v"] = merged
+                data = merged
         except Exception:
             pass
-    fut, pcr = data.get("futures") or {}, data.get("pcr") or []
+    fut = data.get("futures") or {}
+    # P/C 清單一律按交易日去重排序（資料庫載入的舊清單可能有重複列；Codex 12/08 第 15 輪）
+    pcr = sorted({str(p.get("date")): p for p in (data.get("pcr") or []) if isinstance(p, dict) and p.get("date")}.values(),
+                 key=lambda p: str(p.get("date")))
     out = {"date": fut.get("date"), "source": fut.get("source") or "taifex", "errors": data.get("errors", []), "stale": data.get("stale", []), "items": fut.get("items", {}),
            "options": data.get("options"), "options_date": data.get("options_date"),
            "large": data.get("large"), "pcr": pcr[-1] if pcr else None}
@@ -492,9 +730,15 @@ def summary(store=None) -> Dict:
         out["foreign_equiv_net_oi"] = f["equiv_net_oi"]
         try:
             hist = (store.get_meta("taifex_hist") or {}) if store else {}
-            ds = sorted(d for d in hist if d < (fut.get("date") or "9"))
-            if len(ds) >= 5 and "外資及陸資" in hist[ds[-5]]["equiv"]:
-                out["foreign_chg_5d"] = f["equiv_net_oi"] - hist[ds[-5]]["equiv"]["外資及陸資"]
+            # 5 日前＝官方 P/C 比清單（期交所逐交易日）裡往前數 5 個交易日；那天歷史缺漏（例如寫入失敗）或期貨日期
+            # 不在清單裡（無從確定交易日）就不算，不拿更早的一天冒充「5 日」（Codex 12/08 第 12 輪）
+            _td = sorted({str((p or {}).get("date")) for p in pcr if (p or {}).get("date")})
+            _fd = fut.get("date")
+            if _fd in _td and _td.index(_fd) >= 5:
+                _b = hist.get(_td[_td.index(_fd) - 5]) or {}
+                # 只用三種契約都到齊才記錄的歷史（v≥2）當基準；舊版可能缺契約算錯，寧可不顯示（Codex 12/08 第 16 輪）
+                if (_b.get("v") or 0) >= FUT_V and "外資及陸資" in (_b.get("equiv") or {}):
+                    out["foreign_chg_5d"] = f["equiv_net_oi"] - _b["equiv"]["外資及陸資"]
         except Exception:
             pass
         n = f["equiv_net_oi"]

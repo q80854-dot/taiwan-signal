@@ -85,6 +85,18 @@ def test_futures_inst_incomplete_day_is_ignored(monkeypatch):
     assert fm.futures_inst()["ok"] is False
 
 
+def test_futures_inst_missing_tx_for_one_identity_is_ignored(monkeypatch):
+    """三大法人都有、但其中一個身份別缺大台列：原本大台口數會是假的 0（Codex 12/08 第 8 輪）。"""
+    def row(who, lo, sh, d="2026-10-08"):
+        return {"date": d, "institutional_investors": who, "long_open_interest_balance_volume": lo,
+                "short_open_interest_balance_volume": sh}
+    _fake(monkeypatch, {
+        ("TaiwanFuturesInstitutionalInvestors", "TX"): [row("投信", 100, 50), row("自營商", 4000, 4500)],
+        ("TaiwanFuturesInstitutionalInvestors", "MTX"): [row("外資", 8000, 4000), row("投信", 0, 0), row("自營商", 0, 0)],
+        ("TaiwanFuturesInstitutionalInvestors", "TMF"): [row("外資", 1000, 21000), row("投信", 0, 0), row("自營商", 0, 0)]})
+    assert fm.futures_inst()["items"] == {}
+
+
 def test_futures_price_skips_placeholders_and_spreads(monkeypatch):
     base = {"futures_id": "TX", "open": 100, "max": 110, "min": 90, "spread": 5, "spread_per": 0.5, "settlement_price": 101}
     _fake(monkeypatch, {"TaiwanFuturesDaily": [
