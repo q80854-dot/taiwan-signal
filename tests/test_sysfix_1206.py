@@ -1053,7 +1053,7 @@ def test_summary_db_newer_than_cache_after_restart_round8_1208(monkeypatch):
 def test_frontend_taifex_strip_round8_1208():
     from pathlib import Path
     js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
-    assert "if(d.date<_txShown||(d.date===_txShown&&(my<_txDone||" in js   # 晚到的舊回應不蓋回較舊日期
+    assert "if(d.date<_txShown||(d.date===_txShown&&my<_txDone))return;" in js   # 晚到的舊回應不蓋回較舊日期
     assert "o.put_net_oi!==undefined" in js                            # 只有 Put 也顯示
     assert "p.date&&p.date!==d.date" in js                             # P/C 比標示自己的日期
 
@@ -1098,9 +1098,9 @@ def test_taifex_round9_1208(monkeypatch):
 def test_frontend_taifex_seq_round9_1208():
     from pathlib import Path
     js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
-    assert "d.date===_txShown&&(my<_txDone" in js and "if(!_txShown&&my>=_txDone)el.hidden=true;" in js
+    assert "d.date===_txShown&&my<_txDone" in js and "if(!_txShown&&my>=_txDone)el.hidden=true;" in js
     # 先比交易日：較早發出但日期較新的回應仍採用（Codex 12/08 第 10 輪）
-    assert js.index("d.date<_txShown") < js.index("_txDone=Math.max(_txDone,my)")
+    assert js.index("d.date<_txShown") < js.index("Math.max(_txDone,my)")
 
 
 def test_taifex_round10_1208(monkeypatch):
@@ -1178,5 +1178,43 @@ def test_taifex_round11_future_date_and_finmind_stale_1208(monkeypatch):
 def test_frontend_taifex_round11_1208():
     from pathlib import Path
     js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
-    assert "lg.some((x,i)=>x&&_txLeg[i]&&x<_txLeg[i])" in js              # 同一天各項日期不倒退
-    assert "if(d.date!==_txShown){_txDone=my;_txLeg=lg;}" in js            # 換日後序號重新起算
+    assert "_txDone=d.date!==_txShown?my:Math.max(_txDone,my)" in js       # 換日後序號重新起算
+    assert "_txLD[i]&&(!x||x<_txLeg[i])" in js                             # 各項獨立比日期、只進不退（第 12 輪）
+    assert "${d.options_date&&(o.call_net_oi!==undefined" in js            # 選擇權日期不明不顯示
+
+
+def test_taifex_round12_futures_fa_and_future_date_1208(monkeypatch):
+    """Codex 12/08 第 12 輪：沿用資料庫期貨時也沿用它的抓取時間；資料庫裡的未來日期不採用。"""
+    import taifex
+    full = {k: {"equiv_net_oi": n, "tx_net_oi": n} for k, n in (("外資及陸資", 20), ("投信", 2), ("自營商", 3))}
+
+    class St:
+        def __init__(self, last): self.d = {"taifex_last": last, "taifex_hist": {}}
+        def get_meta(self, k): return self.d.get(k)
+        def set_meta(self, k, v): self.d[k] = v
+    st = St({"futures": {"date": "2026-12-08", "items": full}, "fetched_at": 10.0})
+    part = {"futures": {"date": "2026-12-08", "items": {"外資及陸資": {"equiv_net_oi": 30}}}, "fetched_at": 30.0, "pcr": []}
+    taifex.update_hist(st, part)
+    assert st.d["taifex_last"]["futures_fa"] == 10.0 and st.d["taifex_last"]["futures"]["items"]["投信"]["equiv_net_oi"] == 2
+    full2 = {k: {"equiv_net_oi": v["equiv_net_oi"] + 1, "tx_net_oi": 0} for k, v in full.items()}
+    taifex.update_hist(st, {"futures": {"date": "2026-12-08", "items": full2}, "fetched_at": 20.0, "pcr": []})
+    assert st.d["taifex_last"]["futures"]["items"]["投信"]["equiv_net_oi"] == 3          # 完整的 20 版不被當成晚到
+    assert st.d["taifex_hist"]["2026-12-08"]["equiv"]["投信"] == 3
+    # 未來日期
+    from datetime import datetime
+    monkeypatch.setattr(taifex, "_tpe_now", lambda: datetime(2026, 12, 8, 16, 0))
+    st = St({"futures": {"date": "2026-12-30", "items": full}, "fetched_at": 99.0})
+    st.d["taifex_hist"] = {"2026-12-30": {"equiv": {"外資及陸資": 1}}}
+    assert taifex.update_hist(st, {"futures": {"date": "2026-12-08", "items": full}, "fetched_at": 1.0, "pcr": []}) == "2026-12-08"
+    assert st.d["taifex_last"]["futures"]["date"] == "2026-12-08" and "2026-12-30" not in st.d["taifex_hist"]
+
+
+def test_finmind_futures_rejects_garbage_date_suffix_1208(monkeypatch):
+    import finmind_data as fd
+    rows = []
+    for fid in ("TX", "MTX", "TMF"):
+        for who in ("外資", "投信", "自營商"):
+            rows.append({"date": "2026-12-07-invalid", "institutional_investors": who,
+                         "long_open_interest_balance_volume": 10, "short_open_interest_balance_volume": 5})
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False, "error": None})
+    assert fd.futures_inst()["ok"] is False

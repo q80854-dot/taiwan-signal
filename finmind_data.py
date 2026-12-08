@@ -1626,8 +1626,9 @@ def futures_inst(days: int = 12) -> Dict:
             lo, sh = _f(r.get("long_open_interest_balance_volume")), _f(r.get("short_open_interest_balance_volume"))
             if not who or lo is None or sh is None:
                 continue
-            d = str(r.get("date") or "")[:10]
-            if not _valid_day(d):
+            _raw = str(r.get("date") or "")
+            d = _raw[:10]
+            if not _valid_day(d) or (len(_raw) > 10 and _raw[10] not in " T"):   # 只收 YYYY-MM-DD（可帶時間）（Codex 12/08 第 12 輪）
                 continue                                   # 無效日期（null、"None"）不採用：否則字串排序會排在真日期之後（Codex 12/08 第 9 輪）
             it = by_day.setdefault(d, {}).setdefault(who, {"tx_net_oi": None, "equiv_net_oi": 0.0, "tx_long": None, "tx_short": None, "_c": set()})
             if fid in it["_c"]:

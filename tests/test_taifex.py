@@ -45,15 +45,19 @@ def test_summary_and_hist(monkeypatch):
         d = {}
         def get_meta(self, k, default=None): return self.d.get(k, default)
         def set_meta(self, k, v): self.d[k] = v
+    _days = ["2026-09-28", "2026-09-29", "2026-09-30", "2026-10-01", "2026-10-02", "2026-10-05", "2026-10-06"]
     data = {"futures": {"date": "2026-10-06", "items": {"外資及陸資": {"equiv_net_oi": -80000}}},
-            "pcr": [{"date": "2026-10-06", "oi_ratio": 95.0, "vol_ratio": 1}], "errors": []}
+            "pcr": [{"date": x, "oi_ratio": 95.0, "vol_ratio": 1} for x in _days], "errors": []}
     monkeypatch.setattr(tf, "get_taifex", lambda force=False: data)
     st = S()
-    st.d["taifex_hist"] = {f"2026-09-{i:02d}": {"equiv": {"外資及陸資": -70000 - i}} for i in range(20, 27)}
+    st.d = {"taifex_hist": {x: {"equiv": {"外資及陸資": -70000 - i}} for i, x in enumerate(_days[:-1])}}
     assert tf.update_hist(st, data) == "2026-10-06" and st.d["taifex_hist"]["2026-10-06"]["pcr_oi"] == 95.0
     s = tf.summary(st)
     assert s["foreign_equiv_net_oi"] == -80000 and "淨空單" in s["foreign_note"]
-    assert s["foreign_chg_5d"] == -80000 - (-70000 - 22)          # 往前第 5 個交易日
+    assert s["foreign_chg_5d"] == -80000 - (-70000 - 1)           # 往前第 5 個交易日（官方 P/C 清單的交易日）
+    # 5 日前那天歷史缺漏：不拿更早的一天冒充「5 日」（Codex 12/08 第 12 輪）
+    st.d["taifex_hist"].pop("2026-09-29")
+    assert "foreign_chg_5d" not in tf.summary(st)
 
 
 def test_merge_keep_last_uses_old_when_source_fails():
