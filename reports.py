@@ -242,16 +242,18 @@ def _collect_facts(kind: str) -> dict:
         from datetime import datetime as _dtm
         from stock_universe import snap_is_final as _final
         _today = _rt.now_tpe().strftime("%Y-%m-%d")
-        _cv = _sn.get("coverage") if "n_stock_req" in _sn else None   # 舊快照只有回應率，不能證明今日股票涵蓋率
+        # 盤後報告只用 MIS（官方）的涵蓋率與家數；備援補的只給盤中畫面（Codex 12/08 第 6 輪）。舊快照沒有 MIS 專用欄位就用原欄位
+        _mis_only = "coverage_mis" in _sn
+        _cv = (_sn.get("coverage_mis") if _mis_only else _sn.get("coverage")) if "n_stock_req" in _sn else None   # 舊快照只有回應率，不能證明今日股票涵蓋率
         # 只有盤後報告用（盤前報告在開盤前產生；補發時也不可放入開盤後才知道的家數）
         _ok = (kind == "postmarket" and bool(_sn.get("at")) and _dtm.fromtimestamp(_sn["at"], _rt.TZ).strftime("%Y-%m-%d") == _today
                and _cv is not None and _cv >= _rt.SNAP_FULL and _final(_sn, _time.time()))
-        br = (_sn.get("breadth") or {}) if _ok else {}
+        br = (_sn.get("breadth_mis" if _mis_only else "breadth") or {}) if _ok else {}
         adv, dec = br.get("up", br.get("advancers")), br.get("down", br.get("decliners"))
         if not ((adv or 0) + (dec or 0) + (br.get("flat") or 0)):
             br, adv, dec = {}, None, None
         # 家數只來自已取得當日報價的股票：標示取樣範圍（例如 873／900 檔），不寫成無限定的全市場家數
-        _scope = (f"（取自 {_sn.get('n_stock_today')}／{_sn.get('n_stock_req')} 檔有當日報價的股票）"
+        _scope = (f"（取自 {_sn.get('n_stock_today_mis' if _mis_only else 'n_stock_today')}／{_sn.get('n_stock_req')} 檔有當日報價的股票）"
                   if br and _sn.get("n_stock_req") else "")
         if adv is not None and dec is not None:
             tw.append({"label": "上漲／下跌家數" + _scope, "value": f"{adv} / {dec}", "chg": "",

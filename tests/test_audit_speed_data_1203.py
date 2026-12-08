@@ -206,18 +206,18 @@ def test_day_bars_merge_keeps_earlier_complete_round(monkeypatch):
 
     def snap(quotes):
         return {"quotes": quotes, "n_ok": len(quotes), "n_req": 3, "at": "x", "secs": 1, "indices": {}}
-    full = {c: [10, 9, 100, None, T, None, None, 10, 11, 9] for c in ("A", "B", "C")}
+    full = {c: [10, 9, 100, "13:30:00", T, None, None, 10, 11, 9] for c in ("A", "B", "C")}
     monkeypatch.setattr(rt, "snapshot", lambda u: snap(full))
     A._take_snapshot(save_live=False, save_bars=True)
     assert set(saved["day_bars_mis"]["bars"]) == {"A", "B", "C"}
-    part = {"B": [10, 9, 120, None, T, None, None, 10, 11, 9]}       # 後一輪被限流，只拿到 1 檔
+    part = {"B": [10, 9, 120, "13:30:00", T, None, None, 10, 11, 9]}       # 後一輪被限流，只拿到 1 檔
     monkeypatch.setattr(rt, "snapshot", lambda u: snap(part))
     A._take_snapshot(save_live=False, save_bars=True)
     bars = saved["day_bars_mis"]["bars"]
     assert set(bars) == {"A", "B", "C"}                 # 前一輪完整資料保留
     assert bars["B"][4] == 120 and bars["A"][4] == 100  # 這一輪有拿到的覆蓋，其他保留
     saved.clear()
-    novol = {c: [10, 9, None if c == "A" else 50, None, T, None, None, 10, 11, 9] for c in "ABCDEFGHIJ"}
+    novol = {c: [10, 9, None if c == "A" else 50, "13:30:00", T, None, None, 10, 11, 9] for c in "ABCDEFGHIJ"}
     monkeypatch.setattr(rt, "snapshot", lambda u: snap(novol))
     A._take_snapshot(save_live=False, save_bars=True)
     assert "A" not in saved["day_bars_mis"]["bars"]     # 成交量缺值不存成 0 張

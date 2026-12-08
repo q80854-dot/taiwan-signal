@@ -1556,17 +1556,43 @@ def live_status() -> Dict:
             "final": snap_is_final(snap, _t.time()), "n_ok": snap.get("n_ok"), "completeness": snap.get("completeness"),
             # 2026-12-03：股票今日報價涵蓋率（日期不是今天的回應列不算）；舊快照沒有就是 None
             "coverage": snap.get("coverage"), "n_stock_req": snap.get("n_stock_req"), "n_stock_today": snap.get("n_stock_today"),
-            "source": "證交所 MIS（官方盤中即時）"}
+            # 備援補的檔數（MIS 限流時，只在盤中畫面顯示；2026-12-08）
+            "n_cnyes": len(snap.get("quotes_cnyes") or {}),
+            "n_yahoo": len(yahoo_codes(snap)), "n_fugle": len(snap.get("quotes_fugle") or {}),
+            "source": "證交所 MIS（官方盤中即時）" + ("＋鉅亨網備援" if snap.get("quotes_cnyes") else "")
+                      + ("＋Yahoo 股市備援" if yahoo_codes(snap) else "")
+                      + ("＋富果備援" if snap.get("quotes_fugle") else "")}
 
 
-def build_live_universe(force_refresh=False) -> List[Dict]:
+def yahoo_codes(snap) -> set:
+    """快照中由 Yahoo 備援補的代號（新格式 quotes_yahoo＋舊格式 quotes 第 11 欄標 yahoo，去重）。各處計數共用（Codex 12/08 第 5 輪）。"""
+    snap = snap or {}
+    out = set((snap.get("quotes_yahoo") or {}).keys())
+    out.update(c for c, q in (snap.get("quotes") or {}).items() if isinstance(q, (list, tuple)) and len(q) > 10 and q[10] == "yahoo")
+    return out
+
+
+def build_live_universe(force_refresh=False, include_backup=False) -> List[Dict]:
     """全市場清單；盤中若有新鮮的官方即時快照，就把價格／漲跌幅／成交量換成即時值（官方日行情日期早於今天才覆蓋）。
-    今天沒成交的股票不沿用昨日漲跌幅（change_pct=None、量=0）。其餘欄位不變。"""
+    今天沒成交的股票不沿用昨日漲跌幅（change_pct=None、量=0）。其餘欄位不變。
+    include_backup：盤中畫面（排行、類股、篩選、廣度、同業）才傳 True，合併 MIS 限流時備援補的報價，
+    該列標 live_source="cnyes"／"yahoo"／"fugle"；其他呼叫端預設只用 MIS 官方報價（2026-12-08）。"""
     uni = build_full_universe(force_refresh)
     snap = _get_live_snapshot()
     if not snap:
         return uni
     quotes = snap.get("quotes") or {}
+    if any(len(q) > 10 and q[10] == "yahoo" for q in quotes.values()):
+        # 防線：舊格式（Yahoo 列混在 quotes、第 11 欄標 yahoo）一律拆出，預設路徑不吃到 Yahoo（Codex 12/08 第 2 輪）
+        _old = {c: q[:10] for c, q in quotes.items() if len(q) > 10 and q[10] == "yahoo"}
+        quotes = {c: q for c, q in quotes.items() if c not in _old}
+        snap = dict(snap, quotes_yahoo={**_old, **(snap.get("quotes_yahoo") or {})})
+    _cq = (snap.get("quotes_cnyes") or {}) if include_backup else {}
+    _yq = (snap.get("quotes_yahoo") or {}) if include_backup else {}
+    _fq = (snap.get("quotes_fugle") or {}) if include_backup else {}
+    _bsrc = {**{c: "cnyes" for c in _cq}, **{c: "yahoo" for c in _yq}, **{c: "fugle" for c in _fq}}
+    if _bsrc:
+        quotes = {**quotes, **_cq, **_yq, **_fq}   # 備援只補 MIS 沒回或不是今天的代號（realtime.snapshot），不蓋 MIS 今日報價
     try:
         import realtime
         today = realtime.now_tpe().strftime("%Y-%m-%d")
@@ -1608,6 +1634,8 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
             s2.pop("trade_value", None)         # 官方成交金額是底表那天的，換成即時快照後不再適用
             s2.update({"close": None, "change": None, "change_pct": None, "volume_lots": vol,
                        "quote_date": today, "live": True, "live_time": q[3], "live_final": _final})
+            if s.get("code") in _bsrc:
+                s2["live_source"] = _bsrc[s["code"]]
             out.append(s2)
             continue
         s2 = dict(s)
@@ -1622,6 +1650,8 @@ def build_live_universe(force_refresh=False) -> List[Dict]:
         s2["live"] = True
         s2["live_time"] = q[3]
         s2["live_final"] = _final
+        if s.get("code") in _bsrc:
+            s2["live_source"] = _bsrc[s["code"]]   # 這一列是備援來源（cnyes／yahoo／fugle，畫面標示來源）
         if price:
             s2.pop("no_trade_today", None)      # 有成交價就不是「尚無成交」
         if price and prev:
@@ -1990,7 +2020,7 @@ def dominant_quote_date(rows) -> Optional[str]:
 
 def get_market_breadth() -> Dict:
     """漲跌家數：只算股票（不含 ETF／ETN，與證交所、櫃買「股票」家數同一口徑）。"""
-    universe = [s for s in build_live_universe() if not s.get("is_etf")]
+    universe = [s for s in build_live_universe(include_backup=True) if not s.get("is_etf")]
     try:   # 新上市前五日無漲跌幅限制：不能用 ±10% 判斷漲跌停
         import market_extras
         no_limit = set(((market_extras._cache.get("v") or {}).get("no_limit")) or [])   # 只讀快取，不在這裡觸發抓取
@@ -2037,6 +2067,8 @@ def get_market_breadth() -> Dict:
             "limit_up": len(lu), "limit_down": len(ld),
             "quote_date": dd or (dates[-1] if dates else None), "phase": ph, "excluded_other_date": len(other),
             "excluded_unknown_date": len(unknown),
+            # 算進家數的列中，價格來自備援（MIS 報價不足時由鉅亨／Yahoo／富果補）的檔數，畫面照實標示（Claude 審查 12/08）
+            "n_backup": sum(1 for s in cov if s.get("live_source")),
         }
     tse_group = [s for s in universe if s.get("market") == "TSE"]
     otc_group = [s for s in universe if s.get("market") == "OTC"]
@@ -2064,13 +2096,13 @@ def get_market_breadth() -> Dict:
         "limit_up": t["limit_up"] + o["limit_up"], "limit_down": t["limit_down"] + o["limit_down"],
         "coverage_ok": (t["covered"] + o["covered"]) > 0, "scope": "股票（不含 ETF）",
         "tse": tse_breadth, "otc": otc_breadth, "date": t["quote_date"] or o["quote_date"],
-        "phase": t["phase"] or o["phase"], "dates_mismatch": False,
+        "phase": t["phase"] or o["phase"], "dates_mismatch": False, "n_backup": t["n_backup"] + o["n_backup"],
     }
 
 def get_sector_performance() -> List[Dict]:
     """產業平均漲跌（舊版頁面用）。每個市場只取多數股票所在的（日期, 行情階段）；
     兩市場不同時不跨市場合算，回空（Codex 排行榜審查）。"""
-    uni0 = build_live_universe()
+    uni0 = build_live_universe(include_backup=True)
     uni0 = [s for s in uni0 if s.get("change_pct") is not None]      # 有效漲跌列決定市場是否有資料與主要分組
     keys = {mk: dominant_quote_key([s for s in uni0 if s.get("market") == mk]) for mk in ("TSE", "OTC")}
     present = [mk for mk in keys if any(s.get("market") == mk for s in uni0)]
@@ -2103,7 +2135,7 @@ def screen_universe(filters: Dict) -> List[Dict]:
     重量級全市場計算。
     ★ 修正：2026-09-29——改用不設門檻的 build_full_universe()，查詢範圍涵蓋
     全部上市＋上櫃股票，不再受 build_universe() 的200張成交量門檻限制。"""
-    universe = build_live_universe()
+    universe = build_live_universe(include_backup=True)
     q = _norm_q(filters.get("q") or "")
     sector = filters.get("sector") or ""
     size_cat = filters.get("size_cat") or ""

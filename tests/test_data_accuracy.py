@@ -26,7 +26,7 @@ def test_breadth_excludes_etf_and_uses_limit_prices(monkeypatch):
         {"code": "6488", "market": "OTC", "close": 90.0, "change": -10.0, "change_pct": -10.0, "is_etf": False},
         {"code": "0050", "market": "TSE", "close": 110.0, "change": 10.0, "change_pct": 10.0, "is_etf": True},
     ]
-    monkeypatch.setattr(su, "build_live_universe", lambda: uni)
+    monkeypatch.setattr(su, "build_live_universe", lambda *a, **k: uni)
     b = su.get_market_breadth()
     assert (b["advancers"], b["decliners"], b["limit_up"], b["limit_down"]) == (2, 1, 1, 1)
     assert b["total"] == 3 and b["tse"]["advancers"] == 2

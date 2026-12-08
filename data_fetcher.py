@@ -104,6 +104,13 @@ def _fetch_fugle_index(symbol: str) -> Optional[Dict]:
     if not FUGLE_API_KEY:
         return None
     try:
+        try:
+            import realtime as _rt
+            if not _rt.fugle_take(0):   # 與個股報價共用每分鐘額度：先查再記，滿了就不送（Codex 12/08 第 8 輪）
+                logger.info(f"富果指數 {symbol}：本分鐘額度已滿，改用其他來源")
+                return None
+        except Exception:
+            pass
         r = requests.get(
             f"{FUBON_PUBLIC_BASE}/stock/intraday/quote/{symbol}",
             headers={**HEADERS, "X-API-KEY": FUGLE_API_KEY},
@@ -1606,6 +1613,12 @@ def _fugle_last_price(code: str):
     if not FUGLE_API_KEY:
         return None
     try:
+        try:
+            import realtime as _rt
+            if not _rt.fugle_take(0):   # 共用每分鐘額度：滿了就不送（改由呼叫端的 Yahoo 退路；Codex 12/08 第 8 輪）
+                return None
+        except Exception:
+            pass
         r = requests.get(f"{FUBON_PUBLIC_BASE}/stock/intraday/quote/{code}",
                          headers={**HEADERS, "X-API-KEY": FUGLE_API_KEY}, timeout=(3, 6))
         if r.status_code != 200:

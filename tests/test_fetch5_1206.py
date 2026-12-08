@@ -182,7 +182,11 @@ def test_trading_day_open_respects_holiday_and_open_time(monkeypatch):
 
 
 def test_fresh_prices_stale_mis_falls_back_to_fugle(monkeypatch):
+    import pytz as _pz
+    from datetime import datetime as _dt
+    monkeypatch.setattr(rt, "now_tpe", lambda: _pz.timezone("Asia/Taipei").localize(_dt(2026, 12, 8, 11, 30)))
     today = rt.now_tpe().strftime("%Y-%m-%d")
+    monkeypatch.setattr(rt, "_off_cache", {"day": today, "map": {"2330": 990.0}, "at": 0})     # 富果昨收要等於官方（12/08 第 8 輪）
     monkeypatch.setattr(rt, "_trading_day_open", lambda n=None: True)
     monkeypatch.setattr(rt, "_known_closed_day", lambda n=None: False)
     monkeypatch.setattr(rt, "fetch_mis", lambda pairs: {"2330": {"price": 990.0, "date": "2000-01-03"},
@@ -191,7 +195,9 @@ def test_fresh_prices_stale_mis_falls_back_to_fugle(monkeypatch):
 
     def _fg(c):
         calls.append(c)
-        return {"price": 1000.0, "date": today} if c == "2330" else {"price": 1.0, "date": "2000-01-03"}
+        return ({"price": 1000.0, "date": today, "time": "11:00:00", "volume_lots": 5, "prev_raw": 990.0, "market_src": "TSE"}
+                if c == "2330"
+                else {"price": 1.0, "date": "2000-01-03", "time": "11:00:00", "volume_lots": 5})
     monkeypatch.setattr(rt, "fetch_fugle", _fg)
     out = rt.fresh_prices([("2330", "TSE"), ("2317", "TSE")])
     assert out["prices"] == {"2330": 1000.0}

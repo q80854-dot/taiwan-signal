@@ -50,7 +50,7 @@ def test_inst_rank_returns_price_date(monkeypatch):
                         lambda: ({"2330": {"name": "台積電", "foreign_net": 100, "trust_net": 5, "total_net": 120}},
                                  {"date": "20261203", "stale": False, "source": "twse_t86"}))
     monkeypatch.setattr(stock_universe, "build_live_universe",
-                        lambda: [{"code": "2330", "name": "台積電", "close": 1000, "change_pct": 1.0, "quote_date": "2026-12-04"}])
+                        lambda *a, **k: [{"code": "2330", "name": "台積電", "close": 1000, "change_pct": 1.0, "quote_date": "2026-12-04"}])
     with A.app.test_request_context("/api/market/inst-rank"):
         r = A.api_market_inst_rank()
     d = r.get_json()

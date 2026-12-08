@@ -73,7 +73,7 @@ def test_watch_flag_alerts_seed_then_push_once(monkeypatch):
 
 def test_zero_price_is_missing_not_zero(monkeypatch):
     import stock_universe
-    monkeypatch.setattr(stock_universe, "build_live_universe", lambda: [
+    monkeypatch.setattr(stock_universe, "build_live_universe", lambda *a, **k: [
         {"code": "9991", "name": "零價", "market": "TWSE", "close": 0, "change_pct": 0.0},
         {"code": "9992", "name": "正常", "market": "TWSE", "close": 100.0, "change_pct": 1.0}])
     monkeypatch.setattr(mx, "get_flags", lambda force=False: {})

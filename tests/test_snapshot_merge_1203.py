@@ -28,8 +28,8 @@ def _row(price=11, prev=10, vol=5, date=None, vz=None):
 def _run_snapshot(monkeypatch, uni, rows):
     today = datetime.fromtimestamp(_ts(T, "10:00"), rt.TZ)
     monkeypatch.setattr(rt, "now_tpe", lambda: today)
-    monkeypatch.setattr(rt, "fetch_mis", lambda pairs: {c: dict(r, date=r["date"] or T) for c, r in rows.items()})
-    monkeypatch.setattr(rt, "fetch_indices", lambda: {})
+    monkeypatch.setattr(rt, "fetch_mis", lambda pairs, **k: {c: dict(r, date=r["date"] or T) for c, r in rows.items()})
+    monkeypatch.setattr(rt, "fetch_indices", lambda *a, **k: {})
     return rt.snapshot(uni)
 
 
@@ -121,6 +121,9 @@ def _strip_html(overview):
     html = open(os.path.join(ROOT, "templates", "dashboard.html"), encoding="utf-8").read()
     i = html.index("async function fetchLiveStrip(){")
     fn = html[i:html.index("\nasync function fetchMarketBreadth(", i)]
+    # 備援來源說明的共用小函式（2026-12-08，定義在檔案開頭）一併帶入
+    j = html.index("function _bkAny(")
+    fn = html[j:html.index("\n", html.index("function _bkBr(", j))] + "\n" + fn
     js = """
 const els={};function mk(){return {hidden:true,innerHTML:''};}
 globalThis.document={getElementById:id=>(els[id]=els[id]||mk())};

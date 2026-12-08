@@ -8,6 +8,9 @@ import pytest
 
 
 # ── 第 4 項：期交所 ──
+# 盤後快照已確認 MIS 處理完收盤撮合（Codex 12/08 第 12 輪：補抓前要有這個證據）
+_SETTLED_Q = {f"Z{i}": [10, 10, 1, "13:30:00", "2026-12-04"] for i in range(10)}
+
 def test_apply_finmind_skips_when_official_is_current(monkeypatch):
     import taifex as T, finmind_data as fm
     called = []
@@ -77,17 +80,17 @@ def _bf_setup(monkeypatch, meta, quotes):
     monkeypatch.setattr(stock_universe, "build_full_universe",
                         lambda: [{"code": c, "market": "L"} for c in ("A", "B", "C", "D")])
     asked = []
-    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, workers=3: asked.append(sorted(c for c, _ in pairs)) or quotes)
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, workers=3, **k: asked.append(sorted(c for c, _ in pairs)) or quotes)
     return A, st, asked
 
 
-def _q(date="2026-12-04", vol=10):
-    return {"date": date, "price": 10.0, "open": 9.0, "high": 11.0, "low": 8.5, "volume_lots": vol}
+def _q(date="2026-12-04", vol=10, time="13:30:00"):
+    return {"date": date, "price": 10.0, "open": 9.0, "high": 11.0, "low": 8.5, "volume_lots": vol, "time": time}
 
 
 def test_backfill_fetches_only_missing_and_keeps_denominator(monkeypatch):
     meta = {"day_bars_mis": {"date": "2026-12-04", "n": 2, "n_req": 4, "bars": {"A": [1, 2, 0.5, 1.5, 3], "B": [1, 1, 1, 1, 1]}},
-            "intraday_snapshot": {"at": _ts_tpe("13:35"), "n_stock_req": 4, "coverage": 0.95}}
+            "intraday_snapshot": {"quotes": _SETTLED_Q, "at": _ts_tpe("13:35"), "n_stock_req": 4, "coverage": 0.95}}
     A, st, asked = _bf_setup(monkeypatch, meta, {"C": _q(), "D": _q(date="2026-12-03")})
     assert A._backfill_final_bars("2026-12-04") is True
     assert asked == [["C", "D"]]                                          # 只問缺的
@@ -96,14 +99,33 @@ def test_backfill_fetches_only_missing_and_keeps_denominator(monkeypatch):
     assert saved["bars"]["A"] == [1, 2, 0.5, 1.5, 3]                      # 已存的不被覆蓋
 
 
+def test_backfill_per_row_close_rule(monkeypatch):
+    """補抓逐檔判斷（Codex＋Claude 12/08 第 8 輪）：13:40 前只補成交時間 13:30 以後的列；
+    13:40 以後 MIS 已全部定案，最後成交早於 13:30 的冷門股（收盤沒有成交）也照補，不再整批多數決卡住。"""
+    import realtime, pytz
+    from datetime import datetime as _dt
+    tz = pytz.timezone("Asia/Taipei")
+    mk = lambda hm: {"day_bars_mis": {"date": "2026-12-04", "n": 2, "n_req": 4,
+                                      "bars": {"A": [1, 2, 0.5, 1.5, 3], "B": [1, 1, 1, 1, 1]}},
+                     "intraday_snapshot": {"quotes": _SETTLED_Q, "at": _ts_tpe("13:35"), "n_stock_req": 4, "coverage": 0.95}}
+    A, st, asked = _bf_setup(monkeypatch, mk(0), {"C": _q(time="13:24:00"), "D": _q(time="13:30:00")})
+    monkeypatch.setattr(realtime, "now_tpe", lambda: tz.localize(_dt(2026, 12, 4, 13, 38)))
+    assert A._backfill_final_bars("2026-12-04") is True
+    assert set(st.meta["day_bars_mis"]["bars"]) == {"A", "B", "D"}           # C 還停在 13:24：這次不補
+    A, st, asked = _bf_setup(monkeypatch, mk(0), {"C": _q(time="13:24:00"), "D": _q(time="13:30:00")})
+    monkeypatch.setattr(realtime, "now_tpe", lambda: tz.localize(_dt(2026, 12, 4, 13, 45)))
+    assert A._backfill_final_bars("2026-12-04") is True
+    assert set(st.meta["day_bars_mis"]["bars"]) == {"A", "B", "C", "D"}      # 13:40 以後：最後成交就是收盤
+
+
 def test_backfill_falls_back_to_full_when_close_snapshot_incomplete(monkeypatch):
     meta = {"day_bars_mis": {"date": "2026-12-04", "n": 1, "n_req": 4, "bars": {"A": [1, 1, 1, 1, 1]}},
-            "intraday_snapshot": {"at": _ts_tpe("13:35"), "n_stock_req": 4, "coverage": 0.4}}
+            "intraday_snapshot": {"quotes": _SETTLED_Q, "at": _ts_tpe("13:35"), "n_stock_req": 4, "coverage": 0.4}}
     A, st, asked = _bf_setup(monkeypatch, meta, {})
     assert A._backfill_final_bars("2026-12-04") is False and asked == []
-    meta["intraday_snapshot"] = {"at": _ts_tpe("13:20"), "n_stock_req": 4, "coverage": 0.99}   # 盤中的不算收盤快照
+    meta["intraday_snapshot"] = {"quotes": _SETTLED_Q, "at": _ts_tpe("13:20"), "n_stock_req": 4, "coverage": 0.99}   # 盤中的不算收盤快照
     assert A._backfill_final_bars("2026-12-04") is False
-    meta["intraday_snapshot"] = {"at": _ts_tpe("13:40"), "n_stock_req": 4, "coverage": 0.99}
+    meta["intraday_snapshot"] = {"quotes": _SETTLED_Q, "at": _ts_tpe("13:40"), "n_stock_req": 4, "coverage": 0.99}
     meta["day_bars_mis"] = {"date": "2026-12-03", "n": 4, "n_req": 4, "bars": {"A": [1, 1, 1, 1, 1]}}   # 昨天的不算
     assert A._backfill_final_bars("2026-12-04") is False and asked == []
 
@@ -156,6 +178,6 @@ def test_update_hist_does_not_regress_db_futures_date():
 
 def test_backfill_full_when_universe_size_changed(monkeypatch):
     meta = {"day_bars_mis": {"date": "2026-12-04", "n": 2, "n_req": 2, "bars": {"A": [1, 1, 1, 1, 1], "B": [1, 1, 1, 1, 1]}},
-            "intraday_snapshot": {"at": _ts_tpe("13:40"), "n_stock_req": 4, "coverage": 0.99}}
+            "intraday_snapshot": {"quotes": _SETTLED_Q, "at": _ts_tpe("13:40"), "n_stock_req": 4, "coverage": 0.99}}
     A, st, asked = _bf_setup(monkeypatch, meta, {})
     assert A._backfill_final_bars("2026-12-04") is False and asked == []     # 當時只要求 2 檔、現在清單 4 檔
