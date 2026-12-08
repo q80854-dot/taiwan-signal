@@ -3303,7 +3303,9 @@ def api_intraday_overview():
         final = bool(at and snap_is_final(snap, _t.time()))
         _live_ix = lambda v: realtime.index_fresh(v or {})       # 日期是今天、不是日線、盤中成交時間不落後 10 分鐘（Codex 12/08 第 12 輪）
         # 各指數自己標是否為官方（MIS）收盤定案值：快照在收盤後拍，不代表每個指數都是官方收盤（Codex 12/08 第 12 輪）
-        idx = {k: (dict(v, final_official=realtime.index_final_official(v)) if isinstance(v, dict) else v) for k, v in idx.items()}
+        # 逐指數另標是否即時（合併後選出的值各自判斷；Codex 12/08 第 13 輪）
+        idx = {k: (dict(v, final_official=realtime.index_final_official(v), fresh=realtime.index_fresh(v)) if isinstance(v, dict) else v)
+               for k, v in idx.items()}
         _six = (snap.get("indices") or {}).values()      # 「即時」只看這一輪快照本身（補上的最後成功值可能是較早的）
         fresh = bool(at and age is not None and age <= 600 and any(_live_ix(v) for v in _six))
         if final and any(_live_ix(v) for v in (snap.get("indices") or {}).values()):

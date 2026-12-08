@@ -840,8 +840,8 @@ def test_fetch_indices_prefers_newer_cnyes_over_lagging_mis(monkeypatch):
                                                               "change_pct": 1.0, "high": 101, "low": 98,
                                                               "time": r["t"], "date": TODAY})
     monkeypatch.setattr(cq, "fetch_indices", lambda today, deadline=None: {
-        "TAIEX": {"price": 110.0, "date": TODAY, "time": "10:59:30", "source": cq.SOURCE},
-        "OTC": {"price": 120.0, "date": TODAY, "time": "11:05:00", "source": cq.SOURCE}})   # 未來時間：不收
+        "TAIEX": {"price": 110.0, "prev_close": 99.0, "date": TODAY, "time": "10:59:30", "source": cq.SOURCE},
+        "OTC": {"price": 120.0, "prev_close": 99.0, "date": TODAY, "time": "11:05:00", "source": cq.SOURCE}})   # 未來時間：不收
     out = realtime.fetch_indices()
     assert out["TAIEX"]["price"] == 110.0 and out["OTC"]["price"] == 100.0
 
@@ -1436,7 +1436,7 @@ def test_round12_backfill_requires_snapshot_settled_and_no_time_regress(monkeypa
 def test_round12_cnyes_index_rejected_on_prev_mismatch_or_stale():
     from pathlib import Path
     src = Path("realtime.py").read_text(encoding="utf-8")
-    assert "if not index_fresh(v, _n):" in src and "abs(float(_mp) - float(_cp)) > 0.005" in src
+    assert "if not index_fresh(v, _n):" in src and "if k in out and not (_mp and _cp and abs(float(_mp) - float(_cp)) <= 0.005):" in src
 
 
 def test_round12_overview_marks_index_final_official():
@@ -1445,3 +1445,40 @@ def test_round12_overview_marks_index_final_official():
     assert "final_official=realtime.index_final_official(v)" in src and "or not realtime.index_fresh(v)" in src
     js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
     assert "x.final_official===false" in js and "（非官方收盤值）" in js
+
+
+# ── Codex 12/08 第 13 輪 ──────────────────────────────────────────
+def test_round13_index_fresh_base_does_not_reset_at_auction():
+    import realtime
+    from datetime import datetime
+    x = {"date": "2026-12-08", "time": "13:00:00"}
+    assert not realtime.index_fresh(x, datetime(2026, 12, 8, 13, 24, 31))   # 競價開始後不恢復成即時
+    assert not realtime.index_fresh(x, datetime(2026, 12, 8, 14, 0))
+    assert realtime.index_fresh({"date": "2026-12-08", "time": "13:30:00"}, datetime(2026, 12, 8, 14, 0))
+
+
+def test_round13_series_official_final_clears_all_post_close_backup(monkeypatch):
+    import scheduled_jobs, realtime
+    from datetime import datetime
+    monkeypatch.setattr(realtime, "now_tpe", lambda: datetime(2026, 12, 8, 13, 45))
+
+    class St:
+        def __init__(self): self.d = {}
+        def get_meta(self, k, default=None): return self.d.get(k, default)
+        def set_meta(self, k, v): self.d[k] = v
+    st = St()
+    for t, src in (("13:20:00", None), ("13:30:10", "cnyes"), ("13:34:00", "cnyes")):
+        v = {"date": "2026-12-08", "price": 100, "time": t}
+        if src:
+            v["source"] = src
+        scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": v}})
+    scheduled_jobs._append_index_series(st, {"indices": {"TAIEX": {"date": "2026-12-08", "price": 101, "time": "13:31:00"}}})
+    assert st.d["index_intraday"]["series"]["TAIEX"] == [["13:20", 100], ["13:31", 101]]
+
+
+def test_round13_snapshot_merge_keeps_confirmed_close():
+    from pathlib import Path
+    src = Path("scheduled_jobs.py").read_text(encoding="utf-8")
+    assert "if c in _late or c not in _old[\"bars\"]" in src
+    js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
+    assert "（延遲，非即時）" in js

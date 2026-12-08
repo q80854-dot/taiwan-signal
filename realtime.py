@@ -657,10 +657,14 @@ def index_fresh(x: Dict, now: Optional[datetime] = None) -> bool:
     if x.get("date") != n.strftime("%Y-%m-%d"):
         return False
     sec = n.hour * 3600 + n.minute * 60 + n.second
-    if not (9 * 3600 + 5 * 60 <= sec <= 13 * 3600 + 24 * 60 + 30):
+    if sec < 9 * 3600 + 5 * 60:
         return True
+    # 比較基準：盤中＝現在；收盤集合競價（13:24:30～13:30:30）＝競價開始；收盤後＝13:30:00。
+    # 同一筆舊值不會因為進入競價或收盤就恢復成即時（Codex 12/08 第 13 輪）
+    _a0 = 13 * 3600 + 24 * 60 + 30
+    base = sec if sec <= _a0 else (_a0 if sec < 13 * 3600 + 30 * 60 + 30 else 13 * 3600 + 30 * 60)
     ts = hms_sec(x.get("time"))
-    return ts is not None and 0 <= sec - ts <= _IX_LAG_SEC
+    return ts is not None and ts <= sec and base - ts <= _IX_LAG_SEC
 
 
 def index_final_official(x: Dict) -> bool:
@@ -729,11 +733,11 @@ def fetch_indices(deadline: Optional[float] = None) -> Dict[str, Dict]:
     _n = now_tpe()
     _hm = _n.hour * 60 + _n.minute
     _now_s = _n.strftime("%H:%M:%S")
-    _lag = (_n - timedelta(seconds=120)).strftime("%H:%M:%S")
     # 13:30 以後 MIS 今天的值成交時間已在 13:30:00 以後＝官方收盤定案，不再問鉅亨、也不被取代（Claude 審查第 10 輪：
     # 原本收盤後 MIS 時間停在 13:30:00，「落後 2 分鐘」恆成立，鉅亨時間較晚就會取代官方收盤指數）
     _final = lambda k: _hm >= 13 * 60 + 30 and str(out[k].get("time") or "")[:8] >= "13:30:00"
-    _want = [k for k in ("TAIEX", "OTC") if k not in out or (str(out[k].get("time") or "")[:8] < _lag and not _final(k))]
+    # MIS 今天的值仍新鮮（成交時間落後不到 10 分鐘）就以 MIS 為準，不問鉅亨（Codex 12/08 第 13 輪）
+    _want = [k for k in ("TAIEX", "OTC") if k not in out or (not index_fresh(out[k], _n) and not _final(k))]
     if (_want and not _past(deadline, 5.0) and _n.weekday() < 5 and 9 * 60 <= _hm < 14 * 60):   # 只在核准的盤中時段用鉅亨
         try:
             import cnyes_quotes
@@ -746,8 +750,8 @@ def fetch_indices(deadline: Optional[float] = None) -> Dict[str, Dict]:
                 if not index_fresh(v, _n):
                     continue                     # 鉅亨回的是同日較早的舊值（落後 10 分鐘以上）：不當即時值（Codex 12/08 第 12 輪）
                 _mp, _cp = (out.get(k) or {}).get("prev_close"), v.get("prev_close")
-                if _mp and _cp and abs(float(_mp) - float(_cp)) > 0.005:
-                    continue                     # 昨收與 MIS 今天的值不同：無從確認是同一個指數基準，不取代（Codex 12/08 第 12 輪）
+                if k in out and not (_mp and _cp and abs(float(_mp) - float(_cp)) <= 0.005):
+                    continue                     # 昨收與 MIS 今天的值不同或無從核對：不取代 MIS（Codex 12/08 第 12、13 輪）
                 if k not in out or vt > str(out[k].get("time") or "")[:8]:
                     out[k] = v
         except Exception as e:

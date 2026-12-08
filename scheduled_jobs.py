@@ -1479,7 +1479,7 @@ def _append_index_series(store, snap):
         if (len(_tf) == 8 and _lt.get(k) and _tf < _lt[k] and not v.get("source") and _tf >= "13:30:00"
                 and _ls.get(k)):
             # 官方（MIS）收盤定案值晚到、先前收盤後記的是備援值：拿掉收盤後的備援點，改記官方收盤（Claude 審查第 10 輪）
-            while pts and pts[-1][0] >= t:
+            while pts and pts[-1][0] >= "13:30":      # 13:30 起的點都是備援記的（官方定案值記下後備援就不再寫入），全部拿掉
                 pts.pop()
             _lt[k] = ""
         if len(_tf) == 8 and _lt.get(k) and _tf < _lt[k]:
@@ -1604,7 +1604,11 @@ def _take_snapshot(save_live=True, save_bars=False):
             try:
                 _old = store.get_meta("day_bars_mis", None) or {}
                 if _old.get("date") == today and isinstance(_old.get("bars"), dict):
-                    bars = {**_old["bars"], **bars}
+                    # 已存的定案值只讓成交時間 13:30:00 以後（已反映收盤撮合）的列覆蓋；早於 13:30 的列只補缺的代號，
+                    # 不可用收盤前快取蓋掉已存的收盤值（Codex 12/08 第 13 輪）
+                    _late = {c for c, q in snap["quotes"].items()
+                             if len(q) > 3 and (realtime.hms_sec(q[3]) or 0) >= 13 * 3600 + 30 * 60}
+                    bars = {**_old["bars"], **{c: b for c, b in bars.items() if c in _late or c not in _old["bars"]}}
             except Exception as _e:
                 logger.warning(f"day_bars_mis 讀取舊資料失敗（照常存這一輪）：{_e}")
             store.set_meta("day_bars_mis", {"date": today, "at": snap["at"], "n": len(bars), "n_req": snap.get("n_req"), "bars": bars})
