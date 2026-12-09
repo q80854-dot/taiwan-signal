@@ -143,6 +143,24 @@ def test_older_sweep_does_not_overwrite_newer_hit(monkeypatch):
     assert yq._absent == {}
 
 
+def test_sweep_hit_clears_and_blocks_older_absent(monkeypatch):
+    """B 由類股掃描查到：清掉 A 剛寫的找不到，並記下查到時間，讓更早開始的 A 不能再寫回（Codex 12/09 第 3 輪）。"""
+    _fresh(monkeypatch)
+    monkeypatch.setattr(yq, "_absent", {"1101@TSE": time.time()})
+    monkeypatch.setattr(yq, "_absent_hit", {})
+    yq._absent.clear()                                         # 這輪要掃（不在找不到名單）
+    pages = {"exchange=TAI;offset=0;sectorId=1": {"list": [_row("1101.TW")], "pagination": {"nextOffset": None}}}
+
+    real_scan = yq._scan
+
+    def _scan(*a, **k):
+        yq._absent["1101@TSE"] = time.time()                  # 掃描期間別的呼叫（較早開始）寫了找不到
+        return real_scan(*a, **k)
+    monkeypatch.setattr(yq, "_scan", _scan)
+    out = yq.fetch_market({"1101": "TSE"}, TODAY, session=_Sess(pages), budget_sec=60)
+    assert set(out) == {"1101"} and "1101@TSE" not in yq._absent and "1101@TSE" in yq._absent_hit
+
+
 def test_sweep_deadline_does_not_mark_absent(monkeypatch):
     _fresh(monkeypatch)
     monkeypatch.setattr(yq, "_absent", {})

@@ -380,6 +380,11 @@ def fetch_market(want, today: str, session=None, budget_sec: float = _BUDGET_SEC
             mode = "list+sweep"                  # 指定代號查詢失敗的那幾檔，改掃類股補（自己的短預算）
             st["fails"] = 0
             left = _scan(sess, pacer, today, sweep, out, min(end, time.time() + _SWEEP_SEC), st, mkt)
+            with _lock:
+                _hit_at = time.time()
+                for c in sweep & set(out):       # 類股掃描查到的也記「查到」，並清掉別的呼叫剛寫的找不到（Codex 12/09 第 3 輪）
+                    _absent.pop(_ak(c), None)
+                    _absent_hit[_ak(c)] = _hit_at
             if left:
                 with _lock:
                     for c in left:
