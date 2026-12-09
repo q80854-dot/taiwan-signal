@@ -1587,15 +1587,18 @@ def api_watchlist_cards():
     return jsonify({"items": _m.build_rows(items[:12], "cards")})
 
 
-def _account_aggregates(views, balance):
+def _account_aggregates(views, balance, realized=0.0):
     """★ 2026-11-11 LIVE02：帳戶概況聚合，把多單資產與空單名目分開，不混為「淨權益」。
     - 多單：買進＝持有資產，佔用現金（成本）；long_market_value＝現價市值。
     - 空單：賣空＝名目曝險/負債方向，不佔用買進現金（保證金另計，本系統未模擬）；
       short_notional＝現價名目，不計入持股市值，也不從可用現金扣除。
-    - cash_available＝帳戶資金−多單成本（空單名目不佔現金）。
+    - cash_available＝帳戶資金＋已實現損益合計−多單成本（空單名目不佔現金）。2026-12-09 站主回報：原本沒加已實現損益，
+      可用現金＋持股市值會跟權益曲線對不起來；realized＝None（讀取失敗）時現金與帳戶淨值都留空，不當成 0。
+    - equity_total＝帳戶資金＋已實現＋未實現（帳戶淨值）。ETF 放空只算研究用途，已實現不計入，
+      未實現也不計入帳戶淨值（Codex 第 4 輪 B2；unrealized_pnl 欄位照舊含全部部位）。
     - unrealized_pnl／cur_risk 皆依方向正確計算。"""
     long_mv = short_notional = long_cost = short_entry_notional = 0.0
-    unreal = cur_risk = 0.0
+    unreal = unreal_acct = cur_risk = 0.0
     n_long = n_short = 0
     # ★ 2026-12-05 稽核 NEW-08：任一部位取不到現價 → 依現價計算的合計（市值、空單名目、未實現損益、目前風險）
     # 留空，不拿進場價代替；成本與檔數照算。price_missing＝取不到現價的檔數。
@@ -1615,14 +1618,20 @@ def _account_aggregates(views, balance):
             long_mv += last * sh; long_cost += entry * sh; n_long += 1
         else:
             short_notional += last * sh; short_entry_notional += entry * sh; n_short += 1
-        unreal += ((last - entry) if buy else (entry - last)) * sh
+        _u = ((last - entry) if buy else (entry - last)) * sh
+        unreal += _u
+        if not (not buy and str(p.get("code") or "").startswith("00")):
+            unreal_acct += _u
         cur_risk += max(0.0, ((last - stop) if buy else (stop - last))) * sh
     return {
         "long_market_value": None if missing else round(long_mv, 0),
         "short_notional": None if missing else round(short_notional, 0),
         "long_cost": None if no_entry_l else round(long_cost, 0),
         "short_entry_notional": None if no_entry_s else round(short_entry_notional, 0),
-        "cash_available": round(balance - long_cost, 0) if (balance and not no_entry_l) else None,
+        "cash_available": round(balance + realized - long_cost, 0) if (balance and not no_entry_l and realized is not None) else None,
+        "realized_pnl_total": None if realized is None else round(realized, 0),
+        "equity_total": (round(balance + realized + unreal_acct, 0)
+                         if (balance and realized is not None and not (missing or no_entry_l or no_entry_s)) else None),
         "unrealized_pnl": None if (missing or no_entry_l or no_entry_s) else round(unreal, 0),
         "cur_risk": None if (missing or no_stop) else round(cur_risk, 0),
         "n_long": n_long, "n_short": n_short,
@@ -1674,7 +1683,7 @@ def _positions_payload():
     open_views = _views[:len(open_rows)]
     return {"open": open_views,
             "closed": _views[len(open_rows):],
-            "account": _account_aggregates(open_views, ACCOUNT_BALANCE_TWD),
+            "account": _account_aggregates(open_views, ACCOUNT_BALANCE_TWD, store.realized_pnl_total()[1]),
             "account_balance": ACCOUNT_BALANCE_TWD, "max_positions": MAX_SIMULTANEOUS_POSITIONS}
 
 @app.route("/api/risk/portfolio")
