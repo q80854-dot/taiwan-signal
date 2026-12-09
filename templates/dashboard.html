@@ -5967,11 +5967,13 @@ function h8Draw(){
   const own=document.documentElement.classList.contains('is-owner'),sh=p=>{const v=x8Sh(p);return v==null&&own?0:v;},dir=p=>p.direction==='buy'?1:-1,hid=op.some(p=>sh(p)==null),sum=f=>hid?null:op.reduce(f,0),isL=p=>p.direction==='buy',sumW=(pr,f)=>{const o=op.filter(pr);return o.some(p=>sh(p)==null)?null:o.reduce(f,0);};
   // ★ 2026-11-11 LIVE02：帳戶口徑以後端 account 聚合為準（多單資產/空單名目/現金分開，不混為淨權益）。
   const acc=ps.account||{},pm=op.some(p=>p.last==null);   /* 12/05 NEW-08：取不到現價不拿進場價代替 */
-  const mvLong=acc.long_market_value!=null?acc.long_market_value:pm?null:sumW(isL,(a,p)=>a+(+p.last)*sh(p));
-  const shortNotional=acc.short_notional!=null?acc.short_notional:pm?null:sumW(p=>!isL(p),(a,p)=>a+(+p.last)*sh(p));
-  const longCost=acc.long_cost!=null?acc.long_cost:op.some(p=>isL(p)&&p.entry==null)?null:sumW(isL,(a,p)=>a+(+p.entry)*sh(p));   /* 12/06：進場價缺值不當 0（會高估可用現金） */
-  const un=acc.unrealized_pnl!=null?acc.unrealized_pnl:pm||op.some(p=>p.entry==null)?null:sum((a,p)=>a+((+p.last)-p.entry)*dir(p)*sh(p));
-  const curRisk=acc.cur_risk!=null?acc.cur_risk:pm||op.some(p=>!p.stop)?null:sum((a,p)=>a+Math.max(0,((+p.last)-p.stop)*dir(p))*sh(p));
+  /* 12/09（Codex 第 6 輪）：後端有回這個欄位（含 null＝缺股數、缺價等資料不齊）就照後端，不在前端把缺股數當 0 股重算 */
+  const aH=k=>Object.prototype.hasOwnProperty.call(acc,k);
+  const mvLong=aH('long_market_value')?acc.long_market_value:pm?null:sumW(isL,(a,p)=>a+(+p.last)*sh(p));
+  const shortNotional=aH('short_notional')?acc.short_notional:pm?null:sumW(p=>!isL(p),(a,p)=>a+(+p.last)*sh(p));
+  const longCost=aH('long_cost')?acc.long_cost:op.some(p=>isL(p)&&p.entry==null)?null:sumW(isL,(a,p)=>a+(+p.entry)*sh(p));   /* 12/06：進場價缺值不當 0（會高估可用現金） */
+  const un=aH('unrealized_pnl')?acc.unrealized_pnl:pm||op.some(p=>p.entry==null)?null:sum((a,p)=>a+((+p.last)-p.entry)*dir(p)*sh(p));
+  const curRisk=aH('cur_risk')?acc.cur_risk:pm||op.some(p=>!p.stop)?null:sum((a,p)=>a+Math.max(0,((+p.last)-p.stop)*dir(p))*sh(p));
   const cost=longCost;  // 資金佔用以多單成本計（空單名目不佔現金）
   /* 2026-12-09 站主回報「現金 79 萬＋持股市值，跟權益曲線對不起來」：可用現金要加上已實現損益（後端 account.cash_available＝
      帳戶資金＋已實現損益合計−多單成本）。後端沒回（讀取失敗）就顯示「—」，不退回只扣成本的算法。 */
@@ -6547,7 +6549,7 @@ function c7Draw(){
 var _x6={c:{},t:{},mk:'TSE',etab:'all',k:'gain',kmk:'ALL',ksec:'',kval:0,kmine:false};
 async function x6Get(u,ttl=120e3){const n=Date.now();if(_x6.c[u]&&n-_x6.t[u]<ttl)return _x6.c[u];_x6.p=_x6.p||{};if(_x6.p[u])return _x6.p[u];   /* Codex #285 第 3 輪：同鍵請求合併，並行時只送一次 */
   return (_x6.p[u]=_x6GetOnce(u,n).finally(()=>{delete _x6.p[u];}));}
-async function _x6GetOnce(u,n){const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),15000);/* 2026-11-28 資安稽核：加逾時，後端慢或無回應時不讓畫面永遠卡在骨架；逾時走既有 catch 回傳快取或 null */try{const r=await fetch(u,{cache:'no-store',signal:ac.signal});if(!r.ok)throw new Error('HTTP '+r.status);/* 2026-12-03 稽核：錯誤回應不寫進快取，改用上一份成功資料 */const j=await r.json();_x6.fl=_x6.fl||{};if(j&&(j.load_failed||j.ok===false))_x6.fl[u]={at:Date.now(),cachedAt:null};else delete _x6.fl[u];   /* HTTP 200 但 ok:false（來源沒資料）也標出來 */if(j&&j.ok===false&&!j.load_failed){if(_x6.c[u])_x6.fl[u].cachedAt=_x6.t[u];return _x6.c[u]||j;}   /* 不寫進快取、不蓋掉上一份成功資料 */if(!(j&&j.load_failed)){_x6.c[u]=j;_x6.t[u]=n;}return j;}   /* 後端標示讀取失敗（load_failed）的回應也不寫進共用快取，任何頁面下次讀取都重抓 */catch(e){_x6.fl=_x6.fl||{};_x6.fl[u]={at:Date.now(),cachedAt:_x6.c[u]?_x6.t[u]:null};return _x6.c[u]||null;}finally{clearTimeout(tm);}}
+async function _x6GetOnce(u,n){const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),15000);/* 2026-11-28 資安稽核：加逾時，後端慢或無回應時不讓畫面永遠卡在骨架；逾時走既有 catch 回傳快取或 null */try{const r=await fetch(u,{cache:'no-store',signal:ac.signal});if(!r.ok)throw new Error('HTTP '+r.status);/* 2026-12-03 稽核：錯誤回應不寫進快取，改用上一份成功資料 */const j=await r.json();_x6.fl=_x6.fl||{};if(j&&(j.load_failed||j.ok===false))_x6.fl[u]={at:Date.now(),cachedAt:null};else delete _x6.fl[u];   /* HTTP 200 但 ok:false（來源沒資料）也標出來 */if(j&&j.ok===false&&!j.load_failed){if(_x6.c[u])_x6.fl[u].cachedAt=_x6.t[u];return _x6.c[u]||j;}   /* 不寫進快取、不蓋掉上一份成功資料 */if(!(j&&(j.load_failed||j.equity_curve_basis==='unavailable'))){_x6.c[u]=j;_x6.t[u]=n;}return j;}   /* 12/09：資金曲線讀不到的績效回應也不快取，下次重抓 */   /* 後端標示讀取失敗（load_failed）的回應也不寫進共用快取，任何頁面下次讀取都重抓 */catch(e){_x6.fl=_x6.fl||{};_x6.fl[u]={at:Date.now(),cachedAt:_x6.c[u]?_x6.t[u]:null};return _x6.c[u]||null;}finally{clearTimeout(tm);}}
 /* 12/06 UI-11：讀取失敗不再靜默沿用舊資料——頁面上方列出哪幾項這次讀不到，沿用的標出「幾點載入的資料」，沒有可沿用的標「讀取失敗」 */
 function x6FailNote(list){const F=_x6.fl||{},a=(list||[]).filter(x=>x&&F[x[1]]);if(!a.length)return '';
   const hm=t=>new Date(t+8*3600e3).toISOString().slice(11,16);
@@ -11597,9 +11599,9 @@ async function lqTick(now){
   if(!lqOpen(ck)){   // 收盤後：畫面上若還有盤中蓋上去的報價，重讀一次自選股卡（換回收盤資料，不讓競價前的價格留在畫面上）
     const td=lqToday(),x9w=typeof _x9!=='undefined'?_x9.wl:null;
     if(lqDrop(_v4o.wl,{},1)+lqDrop(x9w,{},1))lqRedraw();   // 先逐檔換回原本的卡片資料（重讀失敗也不留盤中價）
-    if((pg==='overview'&&_lq.mv)||(pg==='watchlist'&&_lq.mx))lqReload(pg);
-    else if(ck.wd&&_lq.used===td){const due=[822,816].find(m0=>ck.m>=m0&&ck.m<m0+30);   // 13:36、13:42 收盤快照存好後各再讀一次
-      if(due&&!_lq.pc[pg+td+due]){[816,822].forEach(m0=>{if(m0<=due)_lq.pc[pg+td+m0]=1;});lqReload(pg,true);}}   // 每頁各自記；晚到只補最新一次
+    const due=ck.wd&&_lq.used===td?[822,816].find(m0=>ck.m>=m0&&ck.m<m0+30):0;   // 13:36、13:42 收盤快照存好後各再讀一次
+    if(due&&!_lq.pc[pg+td+due]){[816,822].forEach(m0=>{if(m0<=due)_lq.pc[pg+td+m0]=1;});lqReload(pg,true);}   // 每頁各自記；晚到只補最新一次（也取代一般重讀）
+    else if((pg==='overview'&&_lq.mv)||(pg==='watchlist'&&_lq.mx))lqReload(pg);
     return;}
   if(!_v4o.wlAllAt||Date.now()-_v4o.wlAllAt>300000){if(!now&&!_v4o.wlLoading){_v4o.wlLoading=1;try{await v4oWatch();}finally{_v4o.wlLoading=0;}}return;}   // 清單每 5 分鐘重讀一次（失敗、未登入也是 5 分鐘後才再試）
   // 只要求畫面上看得到的：總覽頁是 8 張卡，自選股頁是整份清單（最多 60 檔）

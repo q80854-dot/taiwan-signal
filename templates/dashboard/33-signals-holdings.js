@@ -223,11 +223,13 @@ function h8Draw(){
   const own=document.documentElement.classList.contains('is-owner'),sh=p=>{const v=x8Sh(p);return v==null&&own?0:v;},dir=p=>p.direction==='buy'?1:-1,hid=op.some(p=>sh(p)==null),sum=f=>hid?null:op.reduce(f,0),isL=p=>p.direction==='buy',sumW=(pr,f)=>{const o=op.filter(pr);return o.some(p=>sh(p)==null)?null:o.reduce(f,0);};
   // ★ 2026-11-11 LIVE02：帳戶口徑以後端 account 聚合為準（多單資產/空單名目/現金分開，不混為淨權益）。
   const acc=ps.account||{},pm=op.some(p=>p.last==null);   /* 12/05 NEW-08：取不到現價不拿進場價代替 */
-  const mvLong=acc.long_market_value!=null?acc.long_market_value:pm?null:sumW(isL,(a,p)=>a+(+p.last)*sh(p));
-  const shortNotional=acc.short_notional!=null?acc.short_notional:pm?null:sumW(p=>!isL(p),(a,p)=>a+(+p.last)*sh(p));
-  const longCost=acc.long_cost!=null?acc.long_cost:op.some(p=>isL(p)&&p.entry==null)?null:sumW(isL,(a,p)=>a+(+p.entry)*sh(p));   /* 12/06：進場價缺值不當 0（會高估可用現金） */
-  const un=acc.unrealized_pnl!=null?acc.unrealized_pnl:pm||op.some(p=>p.entry==null)?null:sum((a,p)=>a+((+p.last)-p.entry)*dir(p)*sh(p));
-  const curRisk=acc.cur_risk!=null?acc.cur_risk:pm||op.some(p=>!p.stop)?null:sum((a,p)=>a+Math.max(0,((+p.last)-p.stop)*dir(p))*sh(p));
+  /* 12/09（Codex 第 6 輪）：後端有回這個欄位（含 null＝缺股數、缺價等資料不齊）就照後端，不在前端把缺股數當 0 股重算 */
+  const aH=k=>Object.prototype.hasOwnProperty.call(acc,k);
+  const mvLong=aH('long_market_value')?acc.long_market_value:pm?null:sumW(isL,(a,p)=>a+(+p.last)*sh(p));
+  const shortNotional=aH('short_notional')?acc.short_notional:pm?null:sumW(p=>!isL(p),(a,p)=>a+(+p.last)*sh(p));
+  const longCost=aH('long_cost')?acc.long_cost:op.some(p=>isL(p)&&p.entry==null)?null:sumW(isL,(a,p)=>a+(+p.entry)*sh(p));   /* 12/06：進場價缺值不當 0（會高估可用現金） */
+  const un=aH('unrealized_pnl')?acc.unrealized_pnl:pm||op.some(p=>p.entry==null)?null:sum((a,p)=>a+((+p.last)-p.entry)*dir(p)*sh(p));
+  const curRisk=aH('cur_risk')?acc.cur_risk:pm||op.some(p=>!p.stop)?null:sum((a,p)=>a+Math.max(0,((+p.last)-p.stop)*dir(p))*sh(p));
   const cost=longCost;  // 資金佔用以多單成本計（空單名目不佔現金）
   /* 2026-12-09 站主回報「現金 79 萬＋持股市值，跟權益曲線對不起來」：可用現金要加上已實現損益（後端 account.cash_available＝
      帳戶資金＋已實現損益合計−多單成本）。後端沒回（讀取失敗）就顯示「—」，不退回只扣成本的算法。 */

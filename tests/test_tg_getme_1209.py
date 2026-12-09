@@ -77,3 +77,25 @@ def test_failure_cached_only_60s(monkeypatch):
     assert n["c"] == 1                                   # 失敗結果 90 秒前：已過 60 秒，重新檢查
     monkeypatch.setattr(health, "_BOT_INFO", {"t": time.time() - 90, "v": {"username": "ts_bot"}})
     assert health._bot_info_cached()["username"] == "ts_bot" and n["c"] == 1   # 成功結果 5 分鐘內沿用
+
+
+def test_concurrent_expiry_calls_getme_once(monkeypatch):
+    import threading
+    import time
+    n = []
+    gate = threading.Event()
+
+    def cb():
+        n.append(1)
+        gate.wait(1)
+        return {"kind": "ok", "info": {"username": "ts_bot"}, "why": ""}
+    monkeypatch.setattr(tb, "check_bot", cb)
+    monkeypatch.setattr(health, "_BOT_INFO", {"t": 0.0, "v": {}})
+    th = [threading.Thread(target=health._bot_info_cached) for _ in range(3)]
+    for t in th:
+        t.start()
+    time.sleep(0.2)
+    gate.set()
+    for t in th:
+        t.join()
+    assert len(n) == 1 and health._BOT_INFO["v"]["username"] == "ts_bot"

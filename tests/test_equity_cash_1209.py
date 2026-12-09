@@ -157,3 +157,16 @@ def test_unavailable_curve_not_cached(real_store, monkeypatch):
     monkeypatch.setattr(real_store, "get_performance_summary", lambda: {"equity_curve_basis": "unavailable"})
     app_module._perf_summary_cached(real_store)
     assert app_module._PERF_CACHE["v"] is None
+
+
+# ── Codex 第 6 輪 ──
+def test_unknown_direction_is_a_gap_not_research_short():
+    v = [dict(_v(None, 1000, 30, 31, 28), code="0050")]
+    acc = app_module._account_aggregates(v, balance=1_000_000, realized=0)
+    assert acc["equity_total"] is None                                   # 方向不明：無法判斷是否研究部位，淨值留空
+
+
+def test_frontend_uses_backend_null_and_skips_unavailable_cache():
+    src = open("templates/dashboard.html", encoding="utf-8").read()
+    assert "const mvLong=aH('long_market_value')?acc.long_market_value" in src   # 後端回 null 就照 null，不在前端以 0 股重算
+    assert "j.equity_curve_basis==='unavailable'" in src                         # 曲線讀不到的績效不進前端快取

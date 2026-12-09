@@ -212,7 +212,7 @@ from scheduled_jobs import (  # noqa: F401
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
     job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
     job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _MIS_LOW, _mis_low_check,
-    job_intraday_snapshot, job_hot_quotes, _hot_base_pairs, _hot_base_pairs_read, _hot_holiday, _hot_seed_pool, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
+    job_intraday_snapshot, job_hot_quotes, _hot_base_pairs, _hot_base_refresh, _hot_base_pairs_read, _hot_base_pairs_status, _hot_holiday, _hot_seed_pool, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
     _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, job_econ_warm, job_market_overview_warm,
@@ -1589,7 +1589,7 @@ def api_watchlist_cards():
 
 def _research_short(p) -> bool:
     """ETF 放空（代號 00 開頭的空單）：只算研究用途，與績效統計同一判斷。"""
-    return p.get("direction") != "buy" and str(p.get("code") or "").startswith("00")
+    return p.get("direction") == "sell" and str(p.get("code") or "").startswith("00")
 
 
 def _account_aggregates(views, balance, realized=0.0):
@@ -1618,7 +1618,8 @@ def _account_aggregates(views, balance, realized=0.0):
     no_sh_s = sum(1 for p in views if p.get("direction") != "buy" and p.get("shares") is None)
     # 帳戶淨值只看實際計入的部位（ETF 放空是研究用途，它缺現價不該讓淨值留空）
     _acct = [p for p in views if not _research_short(p)]
-    acct_gap = any(p.get("last") is None or not p.get("entry") or p.get("shares") is None for p in _acct)
+    acct_gap = any(p.get("last") is None or not p.get("entry") or p.get("shares") is None
+                   or p.get("direction") not in ("buy", "sell") for p in _acct)   # 方向不明：無法判斷是否研究部位
     for p in views:
         sh = p.get("shares") or 0
         entry = p.get("entry") or 0

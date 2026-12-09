@@ -474,6 +474,8 @@ def test_scheduler_wiring_and_frontend():
     assert "Date.now()-_lq.rl<60000" in html and "[822,816].find(" in html   # 重讀卡片每分鐘最多一次；13:36、13:42 收盤快照後各再讀
     assert "_lq.pc[pg+td+due]" in html                                          # 每頁各自記；晚到只補最新一次（Codex 第 5 輪）
     assert "if(!open||!lqOpen(lqClock()))return;" in html                     # 13:30 前送出、之後才回來的回應不套用
+    i = html.index("const due=ck.wd&&_lq.used===td")
+    assert i < html.index("else if((pg==='overview'&&_lq.mv)||(pg==='watchlist'&&_lq.mx))lqReload(pg);")   # 先判斷補讀，再一般重讀
     assert "lqDrop(_v4o.wl,{},1)+lqDrop(x9w,{},1)" in html                    # 收盤先逐檔換回原本卡片資料
     assert "setInterval(()=>lqTick(false),15000)" in html
     import protect
@@ -535,15 +537,67 @@ def test_base_read_skipped_when_round_time_used_up(clock, monkeypatch):
     assert called == [] and r["base_skipped"] is True and "6488" in realtime._hot_bset
 
 
-def test_base_pairs_cached_60s(monkeypatch):
+def _sync_threads(monkeypatch, sj):
+    class T:
+        def __init__(self, target=None, **k):
+            self.t = target
+
+        def start(self):
+            self.t()
+    monkeypatch.setattr(sj.threading, "Thread", T)
+
+
+def test_base_pairs_background_refresh_and_cache(monkeypatch):
+    """排程只讀快取；到期時背景更新（Codex 第 6 輪），60 秒內不重讀。"""
     import scheduled_jobs as sj
     n = []
-    monkeypatch.setattr(sj, "_hot_base_pairs_read", lambda: n.append(1) or [("2330", "TSE")])
-    monkeypatch.setitem(sj._HOT_BASE_C, "v", None)
-    assert sj._hot_base_pairs() == [("2330", "TSE")] and sj._hot_base_pairs() == [("2330", "TSE")] and len(n) == 1
-    monkeypatch.setitem(sj._HOT_BASE_C, "at", time.time() - 61)
+    monkeypatch.setattr(sj, "_hot_base_pairs_status", lambda: n.append(1) or ([("2330", "TSE")], True))
+    monkeypatch.setattr(sj, "_HOT_BASE_C", {"at": 0.0, "v": None, "ok": False, "busy": False})
+    started = []
+
+    class Lazy:                                          # 背景執行緒還沒跑完：這一輪回空
+        def __init__(self, target=None, **k):
+            started.append(target)
+
+        def start(self):
+            pass
+    monkeypatch.setattr(sj.threading, "Thread", Lazy)
+    assert sj._hot_base_pairs() == [] and len(started) == 1
+    assert sj._hot_base_pairs() == [] and len(started) == 1        # 更新中：不重複啟動
+    started[0]()
+    assert sj._hot_base_pairs() == [("2330", "TSE")] and len(n) == 1
+    _sync_threads(monkeypatch, sj)
+    sj._hot_base_pairs()
+    assert len(n) == 1                                              # 60 秒內不重讀
+    sj._HOT_BASE_C["at"] = time.time() - 61
     sj._hot_base_pairs()
     assert len(n) == 2
+
+
+def test_base_pairs_partial_failure_keeps_last_good(monkeypatch):
+    import scheduled_jobs as sj
+    _sync_threads(monkeypatch, sj)
+    monkeypatch.setattr(sj, "_HOT_BASE_C", {"at": 0.0, "v": [("2330", "TSE")], "ok": True, "busy": False})
+    monkeypatch.setattr(sj, "_hot_base_pairs_status", lambda: ([], False))   # 資料庫暫時斷線回空
+    sj._hot_base_pairs()
+    assert sj._hot_base_pairs() == [("2330", "TSE")]
+    assert time.time() - sj._HOT_BASE_C["at"] >= 49 and sj._HOT_BASE_C["busy"] is False   # 10 秒後再試
+
+
+def test_base_pairs_status_flags_swallowed_db_error(monkeypatch):
+    import scheduled_jobs as sj
+    from state_store import store
+    import stock_universe as su
+
+    def gos():
+        store.last_read_error_at = time.time() + 1          # 讀取函式吞掉錯誤、回空清單
+        return []
+    monkeypatch.setattr(store, "get_open_signals", gos)
+    monkeypatch.setattr(store, "watchlist_get", lambda: [])
+    monkeypatch.setattr(su, "build_full_universe", lambda: [])
+    monkeypatch.setattr(store, "last_read_error_at", 0.0, raising=False)
+    out, ok = sj._hot_base_pairs_status()
+    assert out == [] and ok is False
 
 
 def test_hot_get_accepts_one_shot_iterator(clock):

@@ -1769,25 +1769,60 @@ def _mis_low_check(snap, now):
 _HOT_LOG = {"n": 0, "zero": 0}
 
 
-_HOT_BASE_C = {"at": 0.0, "v": None}
+_HOT_BASE_C = {"at": 0.0, "v": None, "ok": False, "busy": False}
+_HOT_BASE_LOCK = threading.Lock()
 
 
 def _hot_base_pairs() -> list:
-    """基本清單快取 60 秒（Codex 第 5 輪：讀資料庫與全市場清單也算在每輪 27 秒內，不必每 30 秒重讀）。"""
-    import time as _t
-    if _HOT_BASE_C["v"] is not None and _t.time() - _HOT_BASE_C["at"] < 60:
-        return list(_HOT_BASE_C["v"])
-    v = _hot_base_pairs_read()
-    _HOT_BASE_C.update(at=_t.time(), v=list(v))
-    return v
+    """基本清單：熱報價排程只讀快取，不在這一輪同步讀資料庫或全市場清單（Codex 第 6 輪：讀取卡住會讓排程錯過下一輪）。
+    快取超過 60 秒就在背景更新一次（同時只跑一個），這一輪沿用上一份；從來沒讀成功過就回空（這一輪不抓基本清單）。"""
+    now = _time.time()
+    with _HOT_BASE_LOCK:
+        v = _HOT_BASE_C["v"]
+        start = (v is None or now - _HOT_BASE_C["at"] >= 60) and not _HOT_BASE_C["busy"]
+        if start:
+            _HOT_BASE_C["busy"] = True
+    if start:
+        try:
+            threading.Thread(target=_hot_base_refresh, daemon=True, name="hot-base").start()
+        except Exception as e:
+            logger.warning(f"熱報價：基本清單背景更新無法啟動 {type(e).__name__}")
+            with _HOT_BASE_LOCK:
+                _HOT_BASE_C["busy"] = False
+    return list(v or [])
+
+
+def _hot_base_refresh() -> None:
+    """背景更新基本清單。全部來源都讀成功才當成新的有效清單；有任何來源失敗就保留上一份成功結果，10 秒後再試
+    （Codex 第 6 輪：資料庫暫時斷線時回的空清單不能當成有效結果快取 60 秒）。"""
+    t = _time.time()
+    try:
+        v, ok = _hot_base_pairs_status()
+    except Exception as e:
+        logger.warning(f"熱報價：基本清單更新失敗 {type(e).__name__}")
+        v, ok = None, False
+    with _HOT_BASE_LOCK:
+        if ok:
+            _HOT_BASE_C.update(at=t, v=list(v), ok=True)
+        else:
+            if v is not None and not _HOT_BASE_C["ok"]:
+                _HOT_BASE_C["v"] = list(v)               # 從沒完整成功過：先用讀到的部分，總比沒有好
+            _HOT_BASE_C["at"] = t - 50                   # 10 秒後再試
+        _HOT_BASE_C["busy"] = False
 
 
 def _hot_base_pairs_read() -> list:
-    """重點清單的基本代號（2026-12-09 站主核准）：進行中訊號、站主自選股（站內＋站主的會員自選股）。
+    return _hot_base_pairs_status()[0]
+
+
+def _hot_base_pairs_status():
+    """回 (代號清單, 全部來源都讀成功)。重點清單的基本代號（2026-12-09 站主核准）：進行中訊號、站主自選股（站內＋站主的會員自選股）。
     會員自選股不在這裡讀、也不登記：會員畫面只讀公開清單（今日成交值前 100 檔，見 realtime.hot_request）。
     權值股不放（審查後拿掉）：熱報價只供自選股卡與部位現價顯示，權值股的畫面不讀這一層，放進來只是多打 MIS。"""
     from state_store import store
     out = []
+    ok = True
+    t0 = _time.time()
     try:
         for r in store.get_open_signals() or []:
             t = str(r.get("ticker") or "")
@@ -1795,25 +1830,31 @@ def _hot_base_pairs_read() -> list:
             out.append((c, "OTC" if t.upper().endswith(".TWO") else ("TSE" if t else None)))
     except Exception as e:
         logger.warning(f"熱報價：讀進行中訊號失敗 {type(e).__name__}")
+        ok = False
     try:
         for w in store.watchlist_get() or []:
             t = str(w.get("ticker") or "")
             out.append((str(w.get("code") or t.split(".")[0]), "OTC" if t.upper().endswith(".TWO") else None))
     except Exception as e:
         logger.warning(f"熱報價：讀站內自選股失敗 {type(e).__name__}")
+        ok = False
     try:
         import members as _mb
         out += [(c, None) for c in sorted(_mb.owner_watch_codes() or ())]
     except Exception as e:
         logger.warning(f"熱報價：讀站主自選股失敗 {type(e).__name__}")
+        ok = False
     try:                                                     # 補上市場別：不知道市場時 MIS 要兩邊都問（請求數加倍）
         from stock_universe import build_full_universe
         mk = {s.get("code"): s.get("market") for s in build_full_universe() if s.get("code")}
         out = [(c, m or mk.get(c)) for c, m in out if c in mk]   # 不在全市場清單的代號（已下市、錯字）不問
     except Exception as e:
         logger.warning(f"熱報價：讀全市場清單失敗 {type(e).__name__}")
+        ok = False
         out = [(c, m) for c, m in out if m]                      # 市場別不明的這一輪不問（否則 MIS 兩邊都問、請求加倍）
-    return out
+    if (getattr(store, "last_read_error_at", 0.0) or 0.0) >= t0:   # 資料庫讀取函式吞掉錯誤回空清單：也算沒讀成功
+        ok = False
+    return out, ok
 
 
 _HOT_HOL = {"at": 0.0, "hol": False}

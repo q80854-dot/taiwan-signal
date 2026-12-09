@@ -205,14 +205,25 @@ def check_engine():
 
 
 _BOT_INFO = {"t": 0.0, "v": {}}
+import threading as _threading  # noqa: E402
+_BOT_LOCK = _threading.Lock()   # 健檢頁與排程同時到期時只打一次 getMe（Codex 第 6 輪）
 
 
 def _bot_info_cached(ttl: float = 300.0) -> dict:
     """getMe 結果快取 5 分鐘（健檢頁頻繁刷新時不必每次都打 Telegram）。"""
     import time as _t
     # 成功結果快取 ttl 秒；失敗只快取 60 秒（原本失敗也快取 5 分鐘，網路恢復後健檢頁仍顯示異常）
-    if _t.time() - _BOT_INFO["t"] < (ttl if _BOT_INFO["v"].get("username") else min(ttl, 60.0)):
+    def _fresh():
+        return _t.time() - _BOT_INFO["t"] < (ttl if _BOT_INFO["v"].get("username") else min(ttl, 60.0))
+    if _fresh():
         return _BOT_INFO["v"]
+    with _BOT_LOCK:
+        if _fresh():                                  # 等鎖期間別的執行緒已更新
+            return _BOT_INFO["v"]
+        return _bot_info_refresh(_t)
+
+
+def _bot_info_refresh(_t) -> dict:
     try:
         import telegram_bot
         r = telegram_bot.check_bot()

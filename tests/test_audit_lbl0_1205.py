@@ -132,7 +132,7 @@ def test_failed_performance_not_cached(monkeypatch):
     assert c.get("/api/performance").get_json()["load_failed"] is True
     c.get("/api/performance")
     assert calls["n"] == 2                                   # 第二次仍重新讀取，沒有吃到快取
-    assert "if(!(j&&j.load_failed)){_x6.c[u]=j;_x6.t[u]=n;}return j;" in SRC   # 共用快取（今日訊號、持倉頁也會讀）不存失敗結果
+    assert "if(!(j&&(j.load_failed||j.equity_curve_basis==='unavailable'))){_x6.c[u]=j;_x6.t[u]=n;}return j;" in SRC   # 共用快取（今日訊號、持倉頁也會讀）不存失敗結果
     j = SRC.index("function hi9Draw(){")
     assert "_x9.pf=null;return;}" in SRC[j:j + 600]
     assert "只重抓還沒更新或還沒有資料的項目" not in SRC and "部分資料會在公布前提前試抓" in SRC
