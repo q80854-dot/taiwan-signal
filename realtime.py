@@ -1048,6 +1048,7 @@ _exdiv_lock = threading.Lock()
 _exdiv_job: Dict = {"th": None}
 _EXDIV_REFRESH = 3600      # 當天名單成功後每小時再確認一次（新結果與舊集合取聯集，只會更嚴）
 _EXDIV_WAIT = 3.0          # 快照最多等名單幾秒；沒等到就這輪不放行無漲跌幅 ETF，背景載完下一輪再用（不擠壓其他備援的時間）
+_exdiv_src: Dict = {"at": None}   # 最近一次載入的名單實際向官方抓取的時間（只有一個載入執行緒在寫）
 
 
 def _load_exdiv_today(today: str) -> Optional[set]:
@@ -1069,6 +1070,7 @@ def _load_exdiv_today(today: str) -> Optional[set]:
         p = parse.get(m) or {}
         if not p.get("rows") or p.get("skipped"):
             return None
+    _exdiv_src["at"] = v.get("fetched_at")
     return {str(x.get("code") or "").strip() for x in (v.get("items") or []) if x.get("date") == today}
 
 
@@ -1079,7 +1081,10 @@ def _exdiv_store(today: str, codes: Optional[set]) -> None:
         if codes is None:
             return                               # 取不到：不覆蓋當天已確認的名單（Codex 12/09：並行時逾時不可蓋掉成功結果）
         old = _exdiv_today.get("codes")
-        _exdiv_today.update(codes=set(codes) | (old or set()), at=time.time())
+        # 確認時間用名單實際抓取的時間，不是載入時間：沿用一小時前的快取不會被當成剛確認（Codex 12/09 第 2 輪）
+        src = _exdiv_src.get("at")
+        at = src if isinstance(src, (int, float)) and src <= time.time() else time.time()
+        _exdiv_today.update(codes=set(codes) | (old or set()), at=max(at, _exdiv_today.get("at") or 0.0))
 
 
 def _ensure_exdiv(today: str, wait: float) -> None:

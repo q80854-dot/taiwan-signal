@@ -102,10 +102,13 @@ def test_absent_is_per_market(monkeypatch):
 
 
 def test_bad_pagination_does_not_mark_absent(monkeypatch):
-    for pg in ({"nextOffset": "0"}, {"nextOffset": "abc"}):    # 指回已讀頁、格式怪：沒掃完整
+    for pg in ({"nextOffset": "0"}, {"nextOffset": "abc"}, {}, "x", None, "MISSING"):   # 指回已讀頁、格式怪、欄位缺漏
         _fresh(monkeypatch)
         monkeypatch.setattr(yq, "_absent", {})
-        pages = {"exchange=TAI;offset=0;sectorId=1": {"list": [_row("1101.TW")], "pagination": pg}}
+        page = {"list": [_row("1101.TW")]}
+        if pg != "MISSING":
+            page["pagination"] = pg
+        pages = {"exchange=TAI;offset=0;sectorId=1": page}
         yq.fetch_market({"1101": "TSE", "9999": "TSE"}, TODAY, session=_Sess(pages), budget_sec=60)
         assert yq._absent == {}, pg
 
@@ -124,6 +127,20 @@ def test_incomplete_sweep_does_not_mark_absent(monkeypatch):
     pages = {"exchange=TAI;offset=0;sectorId=1": {"list": [_row("1101.TW")], "pagination": {"nextOffset": None}}}
     yq.fetch_market({"1101": "TSE", "9999": "TSE"}, TODAY, session=_S(pages), budget_sec=60)
     assert yq._absent == {}                                    # 有類股頁讀取失敗：沒掃完整，不能斷定找不到
+
+
+def test_older_sweep_does_not_overwrite_newer_hit(monkeypatch):
+    """A 開始掃描 → 期間 B 查到並清掉紀錄 → A 掃完回報找不到：不寫回（Codex 12/09 第 2 輪）。"""
+    _fresh(monkeypatch)
+    monkeypatch.setattr(yq, "_absent", {})
+    monkeypatch.setattr(yq, "_absent_hit", {})
+
+    def _scan(*a, **k):
+        yq._absent_hit["9999@TSE"] = time.time() + 0.001          # 掃描期間別的呼叫查到
+        return {"9999"}
+    monkeypatch.setattr(yq, "_scan", _scan)
+    yq.fetch_market({"9999": "TSE"}, TODAY, session=_Sess({}), budget_sec=60)
+    assert yq._absent == {}
 
 
 def test_sweep_deadline_does_not_mark_absent(monkeypatch):
@@ -222,12 +239,12 @@ def test_fetch_ex_parse_stats_keep_items(monkeypatch):
 
         def json(self):
             return [{"Date": "1151209", "Code": "00919", "Name": "x"}, {"Date": "壞", "Code": "0056", "Name": "y"},
-                    {"Date": "1151210", "Code": "", "Name": "z"}]
+                    {"Date": "1151210", "Code": "", "Name": "z"}, {"Date": "1151209", "Code": None, "Name": "n"}]
     monkeypatch.setattr(calendar_events.requests, "get", lambda *a, **k: _R())
     meta: dict = {}
     rows, err = calendar_events._fetch_ex("u", "上市", meta)
-    assert err is None and [r["code"] for r in rows] == ["00919", ""]          # 名單內容與原本相同
-    assert meta == {"上市": {"rows": 3, "skipped": 2}}
+    assert err is None and [r["code"] for r in rows] == ["00919", "", "None"]  # 名單內容與原本相同
+    assert meta == {"上市": {"rows": 4, "skipped": 3}}                         # 代號 null 也算解析失敗（Codex 第 2 輪）
     assert calendar_events._fetch_ex("u", "上市") == (rows, None)              # 不給 meta 也照舊
 
 
@@ -239,6 +256,21 @@ def test_exdiv_store_never_downgrades(monkeypatch):
     assert realtime._exdiv_today["codes"] == {"00919", "0056"}
     realtime._exdiv_store("2026-12-09", None)                   # 換日：前一天的名單不沿用
     assert realtime._exdiv_today["day"] == "2026-12-09" and realtime._exdiv_today["codes"] is None
+
+
+def test_exdiv_confirmed_time_uses_source_fetch_time(monkeypatch):
+    """沿用 50 分鐘前抓的快取：確認時間記 50 分鐘前，10 分鐘後就重新確認（Codex 12/09 第 2 輪）。"""
+    realtime._exdiv_src["at"] = time.time() - 3000
+    realtime._exdiv_store(TODAY, {"00919"})
+    assert abs(realtime._exdiv_today["at"] - (time.time() - 3000)) < 5
+    calls = []
+    monkeypatch.setattr(realtime, "_load_exdiv_today", lambda today: calls.append(1) or {"00919"})
+    realtime._ensure_exdiv(TODAY, 1.0)
+    assert calls == []                                          # 還在一小時內
+    realtime._exdiv_today["at"] = time.time() - 3601
+    realtime._exdiv_src["at"] = None
+    realtime._ensure_exdiv(TODAY, 1.0)
+    assert calls == [1]
 
 
 def test_ensure_exdiv_waits_briefly_and_loads_in_background(monkeypatch):
@@ -281,11 +313,14 @@ def _etf_yq():
     return q
 
 
+_LAST: dict = {}
+
+
 def _snap(monkeypatch, loader):
     from tests.test_yahoo_fallback_1208 import UNI, _snap_env
     mis = {c: {"code": c, "price": 24.0, "prev_close": 24.0, "volume_lots": 1, "time": "10:59:00", "date": TODAY}
            for c in ("1101", "1102", "2330", "2317")}
-    _snap_env(monkeypatch, 11 * 60, mis, {"00646": _etf_yq()})
+    _LAST["called"] = _snap_env(monkeypatch, 11 * 60, mis, {"00646": _etf_yq()})
     calls = []
     monkeypatch.setattr(realtime, "_load_exdiv_today", lambda today: calls.append(today) or loader())
     uni = UNI + [{"code": "00646", "market": "TSE", "close": 24.0, "quote_date": "2026-12-07"}]
@@ -307,3 +342,16 @@ def test_snapshot_skips_no_limit_etf_when_list_unavailable(monkeypatch):
     assert "00646" not in snap["quotes_yahoo"]
     realtime.snapshot(uni)
     assert calls == [TODAY, TODAY]                                # 取不到：下一輪再試
+
+
+def test_snapshot_blocked_list_does_not_hold_yahoo(monkeypatch):
+    """名單載入卡住：快照只等設定的秒數，Yahoo 照常送出，這輪 ETF 不收（Codex 12/09 第 2 輪）。"""
+    import threading
+    gate = threading.Event()
+    uni, calls = _snap(monkeypatch, lambda: gate.wait(5) and {"0056"})
+    monkeypatch.setattr(realtime, "_EXDIV_WAIT", 0.3)
+    t0 = time.time()
+    snap = realtime.snapshot(uni)
+    assert time.time() - t0 < 3 and "00646" not in snap["quotes_yahoo"]
+    assert "00646" in _LAST["called"]["want"]                    # Yahoo 照常送出
+    gate.set()

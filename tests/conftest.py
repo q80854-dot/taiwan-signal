@@ -198,7 +198,9 @@ def _reset_backup_health():
         if th is not None:
             th.join(2)
         m._exdiv_job["th"] = None
+        m._exdiv_src["at"] = None
     m = sys.modules.get("yahoo_quotes")             # 2026-12-09：掃完類股仍找不到的代號記錄
     if m is not None and hasattr(m, "_absent"):
         m._absent.clear()
+        m._absent_hit.clear()
     yield

@@ -53,6 +53,7 @@ _BLOCK_SEC = 300
 _SWEEP_SEC = 60            # 指定代號查詢失敗、退回掃類股時，最多用多少秒（不拖住整份快照）
 _ABSENT_SEC = 1800         # 完整掃過全部類股仍找不到今天成交的代號：30 分鐘內不再為它掃類股（指定代號查詢照常每輪問）
 _absent: Dict[str, float] = {}   # 「代號@市場」→ 記錄時間（2026-12-09：停牌、尚無成交的代號每輪觸發整輪類股掃描，一輪多達上百個請求）
+_absent_hit: Dict[str, float] = {}   # 「代號@市場」→ 最近一次查到今天成交的時間（較早開始的掃描不可把它寫回找不到）
 
 
 def enabled() -> bool:
@@ -366,8 +367,11 @@ def fetch_market(want, today: str, session=None, budget_sec: float = _BUDGET_SEC
         with _lock:
             for k in [k for k, at in _absent.items() if _now - at >= _ABSENT_SEC]:
                 _absent.pop(k, None)
+            for k in [k for k, at in _absent_hit.items() if _now - at >= _ABSENT_SEC]:
+                _absent_hit.pop(k, None)
             for c in out:
                 _absent.pop(_ak(c), None)        # 查到今天成交：清掉舊紀錄，之後漏列時照樣掃類股補
+                _absent_hit[_ak(c)] = _now
             skip = {c for c in failed if _ak(c) in _absent}
         sweep = failed - set(out) - skip
         if skip:
@@ -379,7 +383,8 @@ def fetch_market(want, today: str, session=None, budget_sec: float = _BUDGET_SEC
             if left:
                 with _lock:
                     for c in left:
-                        _absent[_ak(c)] = time.time()
+                        if _absent_hit.get(_ak(c), 0.0) < t0:   # 這輪開始後別的呼叫查到過：不寫回（Codex 12/09 第 2 輪）
+                            _absent[_ak(c)] = time.time()
     except Blocked as e:
         _block.update(until=time.time() + e.args[1], why=e.args[0])
         _stats["last_error"] = f"Yahoo 拒絕（{e.args[0]}），暫停 {int(e.args[1])} 秒"
@@ -530,7 +535,8 @@ def _scan(sess, pacer, today: str, want: set, out: Dict[str, Dict], end: float, 
             pg = d.get("pagination")
             nx = pg.get("nextOffset") if isinstance(pg, dict) else None
             if nx is None:
-                last_page = True
+                # 只有明確給 nextOffset: null 才算最後一頁；分頁欄位缺漏或型別不對只停止翻頁，不算掃完整（Codex 12/09 第 2 輪）
+                last_page = isinstance(pg, dict) and "nextOffset" in pg
                 break
             try:
                 off = int(nx)

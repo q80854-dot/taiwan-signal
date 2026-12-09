@@ -98,7 +98,8 @@ def _fetch_ex(url, market, meta=None):
     out = []
     for i in rows:
         d = _parse_date(i.get(kd))
-        if not d or not str(i.get(kc, "")).strip():
+        _cv = i.get(kc)
+        if not d or _cv is None or not str(_cv).strip():          # 代號是 null 也算解析失敗（Codex 12/09 第 2 輪）
             if meta is not None:
                 meta[market]["skipped"] += 1
             if not d:
@@ -148,6 +149,7 @@ def get_ex_dividend(days=21, force=False):
         items = sorted([x for x in items if lo <= x["date"] <= hi], key=lambda x: (x["date"], x["code"]))
         out = {"items": items, "errors": errs, "as_of": lo,
                "stale_markets": stale, "unavailable_markets": unavailable, "parse": parse,
+               "fetched_at": time.time(),   # 這份名單實際向官方抓取的時間（快取沿用時不變）
                "source": "TWSE OpenAPI TWT48U_ALL（上市）／TPEx OpenAPI tpex_exright_prepost（上櫃）"}
         if errs and not items:
             out["error"] = "；".join(errs)
