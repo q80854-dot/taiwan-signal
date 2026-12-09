@@ -1815,6 +1815,12 @@ def _hot_base_pairs_read() -> list:
     return _hot_base_pairs_status()[0]
 
 
+def _hot_site_watchlist(store) -> list:
+    """站內自選股（站主維運用）。直接查詢：store.watchlist_get() 失敗會吞掉例外回空清單，分不出「沒有」與「讀不到」（Codex 第 7 輪）。"""
+    with store._conn() as conn:
+        return [dict(r) for r in conn.execute("SELECT ticker, code FROM watchlist").fetchall()]
+
+
 def _hot_base_pairs_status():
     """回 (代號清單, 全部來源都讀成功)。重點清單的基本代號（2026-12-09 站主核准）：進行中訊號、站主自選股（站內＋站主的會員自選股）。
     會員自選股不在這裡讀、也不登記：會員畫面只讀公開清單（今日成交值前 100 檔，見 realtime.hot_request）。
@@ -1824,7 +1830,7 @@ def _hot_base_pairs_status():
     ok = True
     t0 = _time.time()
     try:
-        for r in store.get_open_signals() or []:
+        for r in store.get_open_signals(strict=True) or []:        # strict：讀不到要丟例外，不回空清單
             t = str(r.get("ticker") or "")
             c = str(r.get("code") or t.split(".")[0])
             out.append((c, "OTC" if t.upper().endswith(".TWO") else ("TSE" if t else None)))
@@ -1832,7 +1838,7 @@ def _hot_base_pairs_status():
         logger.warning(f"熱報價：讀進行中訊號失敗 {type(e).__name__}")
         ok = False
     try:
-        for w in store.watchlist_get() or []:
+        for w in _hot_site_watchlist(store):
             t = str(w.get("ticker") or "")
             out.append((str(w.get("code") or t.split(".")[0]), "OTC" if t.upper().endswith(".TWO") else None))
     except Exception as e:
@@ -1847,6 +1853,8 @@ def _hot_base_pairs_status():
     try:                                                     # 補上市場別：不知道市場時 MIS 要兩邊都問（請求數加倍）
         from stock_universe import build_full_universe
         mk = {s.get("code"): s.get("market") for s in build_full_universe() if s.get("code")}
+        if not mk:                                               # 備援清單也是空的：不可把全部代號當成「不在清單」丟掉
+            raise RuntimeError("全市場清單是空的")
         out = [(c, m or mk.get(c)) for c, m in out if c in mk]   # 不在全市場清單的代號（已下市、錯字）不問
     except Exception as e:
         logger.warning(f"熱報價：讀全市場清單失敗 {type(e).__name__}")

@@ -11593,7 +11593,7 @@ function lqReload(pg,force){if(!force&&Date.now()-_lq.rl<60000)return;_lq.rl=Dat
   if(pg==='overview'){_lq.mv=0;v4oWatch();}else if(typeof wl9Load==='function'){_lq.mx=0;wl9Load();}}
 function lqRedraw(){if(window._curPage==='overview')v4oWlDraw();else if(typeof _x9!=='undefined'&&document.getElementById('wl9-cards'))wl9Draw();}
 async function lqTick(now){
-  if(_lq.busy||document.hidden)return;
+  if(document.hidden)return;
   const pg=window._curPage;if(pg!=='overview'&&pg!=='watchlist')return;
   const ck=lqClock();
   if(!lqOpen(ck)){   // 收盤後：畫面上若還有盤中蓋上去的報價，重讀一次自選股卡（換回收盤資料，不讓競價前的價格留在畫面上）
@@ -11603,6 +11603,7 @@ async function lqTick(now){
     if(due&&!_lq.pc[pg+td+due]){[816,822].forEach(m0=>{if(m0<=due)_lq.pc[pg+td+m0]=1;});lqReload(pg,true);}   // 每頁各自記；晚到只補最新一次（也取代一般重讀）
     else if((pg==='overview'&&_lq.mv)||(pg==='watchlist'&&_lq.mx))lqReload(pg);
     return;}
+  if(_lq.busy)return;   // 盤中請求還沒回來：這一輪不再送（收盤換回與補讀在上面，不被卡住）
   if(!_v4o.wlAllAt||Date.now()-_v4o.wlAllAt>300000){if(!now&&!_v4o.wlLoading){_v4o.wlLoading=1;try{await v4oWatch();}finally{_v4o.wlLoading=0;}}return;}   // 清單每 5 分鐘重讀一次（失敗、未登入也是 5 分鐘後才再試）
   // 只要求畫面上看得到的：總覽頁是 8 張卡，自選股頁是整份清單（最多 60 檔）
   const wlp=pg==='watchlist'&&typeof _x9!=='undefined'&&(_x9.wl||[]).length,items=wlp?_x9.wl:(_v4o.wl||[]);
@@ -11610,8 +11611,9 @@ async function lqTick(now){
   if(!cs.length)return;
   _lq.busy=true;
   try{let q={},open=true;
-    try{const r=await fetch('/api/quotes/live',{cache:'no-store',headers:{'X-LQ-Codes':cs.join(',')}});
-      if(r.ok){const j=await r.json();open=!!(j&&j.market_open);q=(open&&j.quotes)||{};}}catch(e){}
+    const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),12000);   // 12 秒沒回就放棄這一輪
+    try{const r=await fetch('/api/quotes/live',{cache:'no-store',headers:{'X-LQ-Codes':cs.join(',')},signal:ac.signal});
+      if(r.ok){const j=await r.json();open=!!(j&&j.market_open);q=(open&&j.quotes)||{};}}catch(e){}finally{clearTimeout(tm);}
     if(!open||!lqOpen(lqClock()))return;   // 收盤集合競價：保留競價前最後一筆（已標報價時間），13:30 起換回收盤資料；13:30 前送出、之後才回來的回應不套用
     const x9w=typeof _x9!=='undefined'?_x9.wl:null;
     const nd=lqDrop(_v4o.wl,q)+lqDrop(x9w,q);

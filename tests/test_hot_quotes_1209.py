@@ -304,7 +304,7 @@ def test_job_base_pairs_resolve_market_and_drop_unknown(monkeypatch):
     import stock_universe as su
     from state_store import store
     monkeypatch.setattr(store, "get_open_signals", lambda *a, **k: [{"ticker": "6488.TWO", "code": "6488"}])
-    monkeypatch.setattr(store, "watchlist_get", lambda: [{"ticker": "2330.TW", "code": "2330"}, {"ticker": "0000.TW", "code": "0000"}])
+    monkeypatch.setattr(sj, "_hot_site_watchlist", lambda st: [{"ticker": "2330.TW", "code": "2330"}, {"ticker": "0000.TW", "code": "0000"}])
     import members
     monkeypatch.setattr(members, "owner_watch_codes", lambda: {"2317"})
     monkeypatch.setattr(su, "build_full_universe", lambda *a, **k: [{"code": "2330", "market": "TSE"},
@@ -318,6 +318,16 @@ def test_job_base_pairs_resolve_market_and_drop_unknown(monkeypatch):
         raise RuntimeError("x")
     monkeypatch.setattr(su, "build_full_universe", boom)
     assert sj._hot_base_pairs_read() == [("6488", "OTC")]             # 讀不到清單：市場別不明的這一輪不問（不讓請求加倍）
+    monkeypatch.setattr(su, "build_full_universe", lambda *a, **k: [])
+    out, ok = sj._hot_base_pairs_status()
+    assert out == [("6488", "OTC")] and ok is False                    # 全市場清單（含備援）是空的：不當成成功、不清空
+    monkeypatch.setattr(su, "build_full_universe", lambda *a, **k: [{"code": "6488", "market": "OTC"}])
+
+    def wl_boom(st):
+        raise RuntimeError("db")
+    monkeypatch.setattr(sj, "_hot_site_watchlist", wl_boom)
+    out, ok = sj._hot_base_pairs_status()
+    assert ok is False                                                 # 站內自選股讀不到：不當成完整清單
 
 
 def test_job_hot_quotes_log_cadence_and_quiet_missed(monkeypatch, caplog):
@@ -467,7 +477,9 @@ def test_scheduler_wiring_and_frontend():
     src = app_source()
     assert 'scheduler.add_job(job_hot_quotes, CronTrigger(hour="9-13", minute="*", second="15,45"' in src
     html = open("templates/dashboard.html", encoding="utf-8").read()
-    assert "fetch('/api/quotes/live',{cache:'no-store',headers:{'X-LQ-Codes':cs.join(',')}})" in html   # 代號放標頭
+    assert "fetch('/api/quotes/live',{cache:'no-store',headers:{'X-LQ-Codes':cs.join(',')},signal:ac.signal})" in html   # 代號放標頭；12 秒逾時
+    k = html.index("async function lqTick(now){")
+    assert html.index("if(_lq.busy)return;", k) > html.index("if(!lqOpen(ck)){", k)   # 收盤換回與補讀不被進行中的請求卡住（Codex 第 7 輪）
     assert "X-LQ-Key" not in html and "function lqLbl(" in html and "鉅亨備援" in html
     assert "s.lq_date=h.date" in html and "lqToday()" in html                 # 報價日期不是今天時標日期
     assert "c.m>=540&&c.m<810" in html and "lqDrop(_v4o.wl,q)" in html        # 13:30 換回收盤資料；不再回的代號逐檔換回
@@ -593,8 +605,8 @@ def test_base_pairs_status_flags_swallowed_db_error(monkeypatch):
         store.last_read_error_at = time.time() + 1          # 讀取函式吞掉錯誤、回空清單
         return []
     monkeypatch.setattr(store, "get_open_signals", gos)
-    monkeypatch.setattr(store, "watchlist_get", lambda: [])
-    monkeypatch.setattr(su, "build_full_universe", lambda: [])
+    monkeypatch.setattr(sj, "_hot_site_watchlist", lambda st: [])
+    monkeypatch.setattr(su, "build_full_universe", lambda: [{"code": "2330", "market": "TSE"}])
     monkeypatch.setattr(store, "last_read_error_at", 0.0, raising=False)
     out, ok = sj._hot_base_pairs_status()
     assert out == [] and ok is False

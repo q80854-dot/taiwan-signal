@@ -170,3 +170,11 @@ def test_frontend_uses_backend_null_and_skips_unavailable_cache():
     src = open("templates/dashboard.html", encoding="utf-8").read()
     assert "const mvLong=aH('long_market_value')?acc.long_market_value" in src   # 後端回 null 就照 null，不在前端以 0 股重算
     assert "j.equity_curve_basis==='unavailable'" in src                         # 曲線讀不到的績效不進前端快取
+
+
+def test_unknown_direction_blanks_all_direction_dependent_amounts():
+    v = [_v("buy", 1000, 100, 101, 95), dict(_v(None, 1000, 50, 51, 48), code="2317")]
+    acc = app_module._account_aggregates(v, balance=1_000_000, realized=0)
+    for k in ("cash_available", "equity_total", "unrealized_pnl", "cur_risk", "short_notional", "long_cost"):
+        assert acc[k] is None, k
+    assert acc["n_long"] == 1 and acc["n_short"] == 0 and acc["direction_missing"] == 1

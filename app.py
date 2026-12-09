@@ -212,7 +212,7 @@ from scheduled_jobs import (  # noqa: F401
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
     job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
     job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _MIS_LOW, _mis_low_check,
-    job_intraday_snapshot, job_hot_quotes, _hot_base_pairs, _hot_base_refresh, _hot_base_pairs_read, _hot_base_pairs_status, _hot_holiday, _hot_seed_pool, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
+    job_intraday_snapshot, job_hot_quotes, _hot_base_pairs, _hot_base_refresh, _hot_base_pairs_read, _hot_base_pairs_status, _hot_site_watchlist, _hot_holiday, _hot_seed_pool, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
     _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, job_econ_warm, job_market_overview_warm,
@@ -1618,8 +1618,9 @@ def _account_aggregates(views, balance, realized=0.0):
     no_sh_s = sum(1 for p in views if p.get("direction") != "buy" and p.get("shares") is None)
     # 帳戶淨值只看實際計入的部位（ETF 放空是研究用途，它缺現價不該讓淨值留空）
     _acct = [p for p in views if not _research_short(p)]
-    acct_gap = any(p.get("last") is None or not p.get("entry") or p.get("shares") is None
-                   or p.get("direction") not in ("buy", "sell") for p in _acct)   # 方向不明：無法判斷是否研究部位
+    acct_gap = any(p.get("last") is None or not p.get("entry") or p.get("shares") is None for p in _acct)
+    # 方向不明（不是 buy 也不是 sell）：分不出多空，依方向計算的金額全部留空（Codex 第 6、7 輪）
+    bad_dir = sum(1 for p in views if p.get("direction") not in ("buy", "sell"))
     for p in views:
         sh = p.get("shares") or 0
         entry = p.get("entry") or 0
@@ -1635,6 +1636,12 @@ def _account_aggregates(views, balance, realized=0.0):
         if not _research_short(p):
             unreal_acct += _u
         cur_risk += max(0.0, ((last - stop) if buy else (stop - last))) * sh
+    if bad_dir:
+        return {"long_market_value": None, "short_notional": None, "long_cost": None, "short_entry_notional": None,
+                "cash_available": None, "realized_pnl_total": None if realized is None else round(realized, 0),
+                "equity_total": None, "unrealized_pnl": None, "cur_risk": None,
+                "n_long": n_long, "n_short": n_short - bad_dir, "direction_missing": bad_dir,
+                "price_missing": missing, "stop_missing": no_stop, "entry_missing": no_entry_l + no_entry_s}
     return {
         "long_market_value": None if (missing or no_sh_l) else round(long_mv, 0),
         "short_notional": None if (missing or no_sh_s) else round(short_notional, 0),
