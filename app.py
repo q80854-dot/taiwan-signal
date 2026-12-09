@@ -212,7 +212,7 @@ from scheduled_jobs import (  # noqa: F401
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
     job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
     job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _MIS_LOW, _mis_low_check,
-    job_intraday_snapshot, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
+    job_intraday_snapshot, job_hot_quotes, _hot_base_pairs, _hot_holiday, _hot_seed_pool, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
     _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, job_econ_warm, job_market_overview_warm,
@@ -296,6 +296,9 @@ def setup_scheduler():
     # check_intraday_price_alerts() 開頭的說明。
     scheduler.add_job(job_intraday_check,   CronTrigger(hour="9-13", minute="*", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_check", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_intraday_snapshot, CronTrigger(hour="9-13", minute="*/5", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_snapshot", replace_existing=True, max_instances=1, coalesce=True)
+    # 2026-12-09 站主核准「盤中即時報價 30 秒內」：重點清單（畫面要求的代號最多 100 檔＋進行中訊號與站主自選股最多 50 檔，每輪最多 150 檔）
+    # 每 30 秒更新（:15、:45 秒，錯開每分鐘 :00 的到價檢查與 :30 的指數取點；工作內只在 09:00～13:24:30 交易日執行）
+    scheduler.add_job(job_hot_quotes, CronTrigger(hour="9-13", minute="*", second="15,45", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="hot_quotes", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=10)
     # 2026-12-08 今日分時即時化：每分鐘取一次指數（站主原選每 20 秒，同日 MIS 限流後改回每分鐘；加權＋櫃買合併 1 個 MIS 請求，走全域節流與斷路）
     scheduler.add_job(job_index_tick, CronTrigger(hour="9-13", minute="*", second="30", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="index_tick", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=15)
     # 2026-12-08 站主「沒抓到的部分補齊」：收盤後用證交所官方每 5 秒指數把今日分時整條換掉（13:40～15:50，工作內判斷時間與是否已完成）
@@ -550,8 +553,22 @@ def _position_view(r):
         # ★ 2026-12-05 稽核 NEW-08：取不到價格時原本退回進場價，畫面顯示成「損益 0%、距停損正常」。
         # 改為現價留空（前端顯示「—」）、不計算損益／R／距停損／觸停；有價格時附上該價格所屬的日 K 日期。
         last = data.get("current_price") or (closes[-1] if closes else None)
+        _ld = (data.get("dates") or [None])[-1] if last is not None else None
+        # 2026-12-09 站主核准：進行中部位盤中改用重點清單的 30 秒熱報價（MIS；MIS 暫停時鉅亨備援並標來源），
+        # 比日 K 快取新。只影響畫面上的現價、損益、距停損；結算與風控仍各走原本的路徑。
+        if r.get("result") in ("pending", None):
+            try:
+                import realtime as _rt
+                _hc = str(r.get("code") or "")
+                _h = _rt.hot_get([_hc]).get(_hc) if _hc else None
+            except Exception:
+                _h = None
+            if _h and _h.get("price"):
+                last, _ld = _h["price"], _h.get("date")
+                out["last_time"] = _h.get("time")
+                out["last_source"] = "證交所 MIS" if _h.get("hot_src") == "mis" else "鉅亨網（備援）"
         out["last"] = last
-        out["last_date"] = (data.get("dates") or [None])[-1] if last is not None else None
+        out["last_date"] = _ld
         out["price_unavailable"] = last is None
         out["days_held"] = len(idx)
         if idx and entry:
@@ -2986,6 +3003,53 @@ def _inst_trading_chain(dates):
         return chain, ("unknown" if len(dates) > 1 else None)   # 判斷不了是否連續：只用最新一天，其餘當缺口
 
 
+_LQ_MK = {"at": 0.0, "map": {}}
+
+
+def _lq_market_map() -> dict:
+    """全市場「代號 → 市場」對照（10 分鐘快取；/api/quotes/live 每 30 秒被呼叫，不每次重建全市場清單）。"""
+    if _time.time() - _LQ_MK["at"] > 600 or not _LQ_MK["map"]:
+        from stock_universe import build_full_universe
+        m = {s.get("code"): s.get("market") for s in build_full_universe() if s.get("code")}
+        if m:
+            _LQ_MK.update(at=_time.time(), map=m)
+    return _LQ_MK["map"]
+
+
+@app.route("/api/quotes/live")
+def api_quotes_live():
+    """2026-12-09 站主核准「盤中即時報價 30 秒內」：畫面（自選股卡、總覽）每 30 秒要的即時報價。
+    只讀不寫（realtime.hot_request）：會員只拿「公開清單」（最近一輪全市場快照今日成交值前 100 檔）裡的代號，
+    站主另外拿基本清單（進行中訊號、站主自選股）。要求的代號不登記、不影響抓什麼，回應與別人的要求無關（每人自選股彼此不可見）；
+    清單外的代號不回，畫面維持 5 分鐘快照。一次最多 60 檔，只收全市場清單裡的代號。
+    代號放在請求標頭 X-LQ-Codes（不放網址：平台的請求日誌可能記下網址參數，自選股內容不能進日誌）。
+    不在盤中回 market_open=false。"""
+    import realtime
+    try:
+        mk = _lq_market_map()
+    except Exception as e:
+        logger.warning(f"/api/quotes/live 讀全市場清單失敗：{type(e).__name__}")
+        return jsonify({"ok": False, "error": "全市場清單暫時讀不到", "quotes": {}}), 503
+    codes = []
+    for x in (request.headers.get("X-LQ-Codes") or "")[:1000].split(",")[:60]:
+        c = x.strip().split(".")[0].upper()
+        if c in mk and c not in codes:
+            codes.append(c)
+    live = realtime.hot_window()
+    now = _time.time()
+    out = {}
+    hv = realtime.hot_request(codes, owner=_viewer_is_owner()) if codes else {}
+    for c, h in hv.items():
+        p, pv = h.get("price"), h.get("prev_close")
+        out[c] = {"price": p, "prev_close": pv,
+                  "change": round(p - pv, 4) if p and pv else None,
+                  "change_pct": round((p / pv - 1) * 100, 2) if p and pv else None,
+                  "volume_lots": h.get("volume_lots"), "time": h.get("time"), "date": h.get("date"),
+                  "src": h.get("hot_src"), "source": "證交所 MIS" if h.get("hot_src") == "mis" else "鉅亨網（備援）",
+                  "age_sec": max(0, int(now - (h.get("hot_at") or now)))}
+    return jsonify({"ok": True, "market_open": live, "at": now, "quotes": out})
+
+
 @app.route("/api/quote/<code>")
 def api_quote(code):
     """單一檔盤中即時報價（官方：證交所 MIS；備援：富果）。抓不到就明講抓不到，不拿舊資料充數。"""
@@ -3789,7 +3853,8 @@ def api_quote_status():
                         "snapshot_cnyes": snap.get("n_cnyes"), "snapshot_fugle": snap.get("n_fugle"),
                         "backup_check": snap.get("backup_check"),
                         "cnyes": __import__("cnyes_quotes").status(),
-                        "yahoo": __import__("yahoo_quotes").status()})
+                        "yahoo": __import__("yahoo_quotes").status(),
+                        "hot": realtime.hot_status()})          # 2026-12-09 重點清單 30 秒報價（只給站主）
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 

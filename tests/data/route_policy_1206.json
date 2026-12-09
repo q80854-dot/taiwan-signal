@@ -101,6 +101,7 @@
  "GET /api/public/summary": "public",
  "GET /api/quote/<code>": "member",
  "GET /api/quote_status": "member",
+ "GET /api/quotes/live": "member",
  "GET /api/regime": "member",
  "GET /api/report/<kind>": "member",
  "GET /api/risk/portfolio": "owner",

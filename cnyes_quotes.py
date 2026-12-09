@@ -186,16 +186,18 @@ def _get(sess, syms: List[str], end: Optional[float] = None):
     return data
 
 
-def fetch(want, today: str, deadline: float) -> Dict[str, Dict]:
+def fetch(want, today: str, deadline: float, record_stats: bool = True) -> Dict[str, Dict]:
     """抓 want（代號清單或 {代號: 市場}）今天的報價。回傳 {code: quote}，只含 usable 的列；市場欄填呼叫端給的市場。
-    deadline：絕對時間（time.time()），到期就不再送新請求、回傳已拿到的部分。"""
+    deadline：絕對時間（time.time()），到期就不再送新請求、回傳已拿到的部分。
+    record_stats=False：不寫站主看的統計（2026-12-09 重點清單熱報價用；統計維持全市場快照那一輪）。被封鎖的冷卻照常共用。"""
+    _st = _stats if record_stats else {"rounds": 0}
     mkt = dict(want) if isinstance(want, dict) else {}
     codes = sorted({str(c) for c in want if c and re.fullmatch(r"[0-9A-Z]{4,6}", str(c))})
     out: Dict[str, Dict] = {}
     if not codes or not enabled():
         return out
     if _blocked():
-        _stats.update(last_mode="blocked", last_error=f"冷卻中：{_block['why']}")
+        _st.update(last_mode="blocked", last_error=f"冷卻中：{_block['why']}")
         return out
     t0 = time.time()
     parts = [codes[i:i + _BATCH] for i in range(0, len(codes), _BATCH)]
@@ -214,7 +216,7 @@ def fetch(want, today: str, deadline: float) -> Dict[str, Dict]:
         except Exception as e:
             with _lock:
                 st["fail"] += 1
-                _stats["last_error"] = str(e)[:160]
+                _st["last_error"] = str(e)[:160]
                 if st["fail"] >= _FAIL_STOP or _blocked():
                     st["stop"] = True
             return {}
@@ -236,12 +238,12 @@ def fetch(want, today: str, deadline: float) -> Dict[str, Dict]:
                 out.update(res)
     finally:
         sess.close()
-    _stats["rounds"] += 1
-    _stats.update(last_n=len(out), last_req=len(codes), last_bad=st["bad"], last_secs=round(time.time() - t0, 1),
+    _st["rounds"] += 1
+    _st.update(last_n=len(out), last_req=len(codes), last_bad=st["bad"], last_secs=round(time.time() - t0, 1),
                   # 有回列卻一列都不能用（例如 data=[{}]）：不記成正常（Codex 12/08 第 8 輪）
                   last_mode="stopped" if st["stop"] else ("bad" if st["rows"] and not out else "ok"))
     if out:
-        _stats["last_ok_at"] = time.time()
+        _st["last_ok_at"] = time.time()
     if st["bad"]:
         logger.warning(f"鉅亨：{st['bad']} 列欄位互相矛盾（價格超出漲跌停或高低價），不採用")
     return out
