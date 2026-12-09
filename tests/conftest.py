@@ -193,7 +193,11 @@ def _reset_backup_health():
         m._block.update(until=0.0, why=None)
     m = sys.modules.get("realtime")                 # 2026-12-09：當天除權除息名單（無漲跌幅 ETF 參考價確認）每個測試從未載入開始
     if m is not None and hasattr(m, "_exdiv_today"):
-        m._exdiv_today.update(day=None, codes=None)
+        m._exdiv_today.update(day=None, codes=None, at=0.0)
+        th = m._exdiv_job.get("th")
+        if th is not None:
+            th.join(2)
+        m._exdiv_job["th"] = None
     m = sys.modules.get("yahoo_quotes")             # 2026-12-09：掃完類股仍找不到的代號記錄
     if m is not None and hasattr(m, "_absent"):
         m._absent.clear()

@@ -72,14 +72,14 @@ def test_absent_codes_skip_sweep_until_expiry(monkeypatch):
     pages = {"exchange=TAI;offset=0;sectorId=1": {"list": [_row("1101.TW")], "pagination": {"nextOffset": None}}}
     s = _Sess(pages)
     out = yq.fetch_market({"1101": "TSE", "9999": "TSE"}, TODAY, session=s, budget_sec=60)
-    assert set(out) == {"1101"} and "9999" in yq._absent and "1101" not in yq._absent
+    assert set(out) == {"1101"} and "9999@TSE" in yq._absent and "1101@TSE" not in yq._absent
 
     s2 = _Sess(pages)                                          # 下一輪：9999 指定代號查詢照問，但不為它掃類股
     out2 = yq.fetch_market({"9999": "TSE"}, TODAY, session=s2, budget_sec=60)
     assert out2 == {} and len(s2.list_urls) == 1 and s2.urls == []
     assert yq.status()["absent_skipped"] == 1 and yq.status()["last_mode"] == "list"
 
-    yq._absent["9999"] = time.time() - yq._ABSENT_SEC - 1      # 過期：恢復掃類股
+    yq._absent["9999@TSE"] = time.time() - yq._ABSENT_SEC - 1      # 過期：恢復掃類股
     s3 = _Sess(pages)
     yq.fetch_market({"9999": "TSE"}, TODAY, session=s3, budget_sec=60)
     assert s3.urls and yq.status()["last_mode"] == "list+sweep"
@@ -87,9 +87,27 @@ def test_absent_codes_skip_sweep_until_expiry(monkeypatch):
 
 def test_absent_found_later_by_symbol_query(monkeypatch):
     _fresh(monkeypatch)
-    monkeypatch.setattr(yq, "_absent", {"1102": time.time()})
+    monkeypatch.setattr(yq, "_absent", {"1102@TSE": time.time()})
     s = _Sess({}, lists={"1102.TW": _row("1102.TW")})          # 之後開始成交：指定代號查詢照樣補到
     assert set(yq.fetch_market({"1102": "TSE"}, TODAY, session=s)) == {"1102"}
+    assert yq._absent == {}                                    # 查到就清掉，之後漏列時照樣掃類股（Codex 12/09）
+
+
+def test_absent_is_per_market(monkeypatch):
+    _fresh(monkeypatch)
+    monkeypatch.setattr(yq, "_absent", {"1101@OTC": time.time()})
+    pages = {"exchange=TAI;offset=0;sectorId=1": {"list": [_row("1101.TW")], "pagination": {"nextOffset": None}}}
+    s = _Sess(pages)                                           # 上櫃的紀錄不套用到上市查詢
+    assert set(yq.fetch_market({"1101": "TSE"}, TODAY, session=s)) == {"1101"} and s.urls
+
+
+def test_bad_pagination_does_not_mark_absent(monkeypatch):
+    for pg in ({"nextOffset": "0"}, {"nextOffset": "abc"}):    # 指回已讀頁、格式怪：沒掃完整
+        _fresh(monkeypatch)
+        monkeypatch.setattr(yq, "_absent", {})
+        pages = {"exchange=TAI;offset=0;sectorId=1": {"list": [_row("1101.TW")], "pagination": pg}}
+        yq.fetch_market({"1101": "TSE", "9999": "TSE"}, TODAY, session=_Sess(pages), budget_sec=60)
+        assert yq._absent == {}, pg
 
 
 def test_incomplete_sweep_does_not_mark_absent(monkeypatch):
@@ -179,20 +197,79 @@ def test_no_limit_etf_still_checked_against_official_prev_and_band(monkeypatch):
 
 def test_load_exdiv_today(monkeypatch):
     base = {"items": [{"date": TODAY, "code": "00919"}, {"date": "2026-12-10", "code": "0056"}], "errors": [],
-            "as_of": TODAY, "stale_markets": [], "unavailable_markets": []}
+            "as_of": TODAY, "stale_markets": [], "unavailable_markets": [],
+            "parse": {"上市": {"rows": 59, "skipped": 0}, "上櫃": {"rows": 67, "skipped": 0}}}
     monkeypatch.setattr(calendar_events, "get_ex_dividend", lambda days=21: dict(base))
     assert realtime._load_exdiv_today(TODAY) == {"00919"}
-    monkeypatch.setattr(calendar_events, "get_ex_dividend", lambda days=21: dict(base, unavailable_markets=["上櫃"]))
-    assert realtime._load_exdiv_today(TODAY) is None
-    monkeypatch.setattr(calendar_events, "get_ex_dividend", lambda days=21: dict(base, error="上市: x"))
-    assert realtime._load_exdiv_today(TODAY) is None
-    monkeypatch.setattr(calendar_events, "get_ex_dividend", lambda days=21: dict(base, as_of="2026-12-07"))
-    assert realtime._load_exdiv_today(TODAY) is None
+    bad = [dict(unavailable_markets=["上櫃"]), dict(error="上市: x"), dict(as_of="2026-12-07"),
+           dict(errors=["上櫃 HTTP 500"]), dict(stale_markets=["上櫃（沿用 2026-12-05）"]),       # 沿用舊表不接受（Codex 12/09）
+           dict(parse={"上市": {"rows": 59, "skipped": 1}, "上櫃": {"rows": 67, "skipped": 0}}),  # 有列解析不出來
+           dict(parse={"上市": {"rows": 0, "skipped": 0}, "上櫃": {"rows": 67, "skipped": 0}}),   # 官方空表
+           dict(parse={"上市": {"rows": 59, "skipped": 0}}), dict(parse=None)]
+    for kw in bad:
+        monkeypatch.setattr(calendar_events, "get_ex_dividend", lambda days=21, kw=kw: dict(base, **kw))
+        assert realtime._load_exdiv_today(TODAY) is None, kw
 
     def _boom(days=21):
         raise RuntimeError("x")
     monkeypatch.setattr(calendar_events, "get_ex_dividend", _boom)
     assert realtime._load_exdiv_today(TODAY) is None
+
+
+def test_fetch_ex_parse_stats_keep_items(monkeypatch):
+    class _R:
+        status_code = 200
+
+        def json(self):
+            return [{"Date": "1151209", "Code": "00919", "Name": "x"}, {"Date": "壞", "Code": "0056", "Name": "y"},
+                    {"Date": "1151210", "Code": "", "Name": "z"}]
+    monkeypatch.setattr(calendar_events.requests, "get", lambda *a, **k: _R())
+    meta: dict = {}
+    rows, err = calendar_events._fetch_ex("u", "上市", meta)
+    assert err is None and [r["code"] for r in rows] == ["00919", ""]          # 名單內容與原本相同
+    assert meta == {"上市": {"rows": 3, "skipped": 2}}
+    assert calendar_events._fetch_ex("u", "上市") == (rows, None)              # 不給 meta 也照舊
+
+
+def test_exdiv_store_never_downgrades(monkeypatch):
+    realtime._exdiv_store(TODAY, {"00919"})
+    realtime._exdiv_store(TODAY, None)                          # 之後某次逾時：不蓋掉已確認的名單
+    assert realtime._exdiv_today["codes"] == {"00919"}
+    realtime._exdiv_store(TODAY, {"0056"})                      # 再次確認：聯集，只會更嚴
+    assert realtime._exdiv_today["codes"] == {"00919", "0056"}
+    realtime._exdiv_store("2026-12-09", None)                   # 換日：前一天的名單不沿用
+    assert realtime._exdiv_today["day"] == "2026-12-09" and realtime._exdiv_today["codes"] is None
+
+
+def test_ensure_exdiv_waits_briefly_and_loads_in_background(monkeypatch):
+    import threading
+    gate = threading.Event()
+    monkeypatch.setattr(realtime, "_load_exdiv_today", lambda today: gate.wait(5) and {"00919"})
+    t0 = time.time()
+    realtime._ensure_exdiv(TODAY, 0.2)
+    assert time.time() - t0 < 1.5 and realtime._exdiv_today["codes"] is None   # 沒等到就先走，不拖住快照
+    realtime._ensure_exdiv(TODAY, 0.0)                          # 已有載入在跑：不重複開
+    gate.set()
+    realtime._exdiv_job["th"].join(2)
+    assert realtime._exdiv_today["codes"] == {"00919"}
+
+
+def test_split_after_suspension_has_no_official_prev():
+    """ETF 分割／反分割前都會停止買賣數日：底表最後收盤不是上一交易日，不拿來核對，備援列無從核對就不收。"""
+    import freshness
+    uni = [{"code": "00631L", "close": 200.0, "quote_date": "2026-12-01"},
+           {"code": "00646", "close": 24.0, "quote_date": "2026-12-07"}]
+    import pytest
+    mp = pytest.MonkeyPatch()
+    try:
+        mp.setattr(freshness, "expected_date", lambda h, now=None, **k: "2026-12-07")
+        off = realtime._official_prev_closes(uni, TODAY)
+    finally:
+        mp.undo()
+    assert off == {"00646": 24.0}
+    realtime._exdiv_today.update(day=TODAY, codes=set())
+    c = _chk()
+    assert not realtime._prev_ok("00631L", _etf(code="00631L", price=200.0, prev=200.0), off, c) and c["unverified"] == 1
 
 
 # ---- 4. 快照整合：MIS 缺 ETF 時由 Yahoo 補上；名單當天只載入一次；取不到時照舊不補 ----

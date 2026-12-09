@@ -210,7 +210,7 @@ def test_exdiv_empty_list_does_not_overwrite_last_good(monkeypatch):
     import calendar_events as ce
     saved = []
     monkeypatch.setattr(ce, "_save_last_good", lambda m, rows, today: saved.append((m, rows)))
-    monkeypatch.setattr(ce, "_fetch_ex", lambda url, m: ([], None) if m == "上市" else
+    monkeypatch.setattr(ce, "_fetch_ex", lambda url, m, *a: ([], None) if m == "上市" else
                         ([{"date": "2099-01-01", "code": "6488"}], None))
     ce._cache.clear()
     ce.get_ex_dividend()

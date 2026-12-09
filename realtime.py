@@ -1043,21 +1043,58 @@ def _official_prev_closes(universe: List[Dict], today: str) -> Dict[str, float]:
 
 # 2026-12-09 站主指示（盤中 MIS 常缺漏，備援要能隨時補且正確）：當天官方除權除息名單（TWT48U／櫃買預告表）。
 # None＝今天的名單無法確認（不放行無漲跌幅限制的 ETF）；set＝今天除權息的代號。由 snapshot() 每輪更新。
-_exdiv_today: Dict = {"day": None, "codes": None}
+_exdiv_today: Dict = {"day": None, "codes": None, "at": 0.0}
+_exdiv_lock = threading.Lock()
+_exdiv_job: Dict = {"th": None}
+_EXDIV_REFRESH = 3600      # 當天名單成功後每小時再確認一次（新結果與舊集合取聯集，只會更嚴）
+_EXDIV_WAIT = 3.0          # 快照最多等名單幾秒；沒等到就這輪不放行無漲跌幅 ETF，背景載完下一輪再用（不擠壓其他備援的時間）
 
 
 def _load_exdiv_today(today: str) -> Optional[set]:
-    """今天（台北）除權除息的代號集合；任一市場的預告表取不到（也沒有可沿用的最後一份）就回 None（無法確認）。
-    沿用的最後一份（7 天內）可接受：除權息日都會提前公告在預告表上。"""
+    """今天（台北）除權除息的代號集合；任何一點無法確認就回 None（不放行）。
+    必須同時成立：兩個市場都是今天直接從官方取得（不接受沿用舊表）、沒有錯誤、官方都有回列、沒有任何一列解析不出日期或代號
+    （Codex 12/09：沿用舊表、官方空表、漏解析的列都可能漏掉今天的除權息）。
+    用 60 天的查詢：與排程預熱（scheduled_jobs 除權息預熱）同一份快取，通常不必等網路。"""
     try:
         import calendar_events
-        v = calendar_events.get_ex_dividend(days=21) or {}
+        v = calendar_events.get_ex_dividend(days=60) or {}
     except Exception as e:
         logger.warning(f"snapshot：除權除息預告表取不到 {type(e).__name__}")
         return None
-    if v.get("error") or v.get("unavailable_markets") or v.get("as_of") != today:
+    if (v.get("error") or v.get("errors") or v.get("stale_markets") or v.get("unavailable_markets")
+            or v.get("as_of") != today):
         return None
+    parse = v.get("parse") or {}
+    for m in ("上市", "上櫃"):
+        p = parse.get(m) or {}
+        if not p.get("rows") or p.get("skipped"):
+            return None
     return {str(x.get("code") or "").strip() for x in (v.get("items") or []) if x.get("date") == today}
+
+
+def _exdiv_store(today: str, codes: Optional[set]) -> None:
+    with _exdiv_lock:
+        if _exdiv_today.get("day") != today:
+            _exdiv_today.update(day=today, codes=None, at=0.0)
+        if codes is None:
+            return                               # 取不到：不覆蓋當天已確認的名單（Codex 12/09：並行時逾時不可蓋掉成功結果）
+        old = _exdiv_today.get("codes")
+        _exdiv_today.update(codes=set(codes) | (old or set()), at=time.time())
+
+
+def _ensure_exdiv(today: str, wait: float) -> None:
+    """當天名單未確認或超過一小時就在背景載入；最多等 wait 秒。同一時間只跑一個載入。"""
+    with _exdiv_lock:
+        ok = _exdiv_today.get("day") == today and _exdiv_today.get("codes") is not None
+        if ok and time.time() - (_exdiv_today.get("at") or 0.0) < _EXDIV_REFRESH:
+            return
+        th = _exdiv_job.get("th")
+        if th is None or not th.is_alive():
+            th = threading.Thread(target=lambda: _exdiv_store(today, _load_exdiv_today(today)),
+                                  name="exdiv-load", daemon=True)
+            _exdiv_job["th"] = th
+            th.start()
+    th.join(max(0.0, wait))
 
 
 def _nolimit_etf_ref_ok(code: str, q: Dict) -> bool:
@@ -1379,10 +1416,9 @@ def snapshot(universe: List[Dict]) -> Dict:
     need = [c for c, _m in pairs if _gap(c)] if _win else []
     off_prev = _official_prev_closes(universe, _today0)
     _off_cache.update(day=_today0, map=off_prev, at=time.time())     # 風控現價的富果備援也用同一份官方昨收核對
-    if need and not (_exdiv_today.get("day") == _today0 and _exdiv_today.get("codes") is not None):
-        # 今天的除權除息名單盤中不會變：當天成功載入一次就沿用；取不到（None）的輪次下一輪再試，這一輪無漲跌幅 ETF 照舊不收
-        _xd_end = min(deadline - 60, time.time() + 25)
-        _exdiv_today.update(day=_today0, codes=_capped(lambda: _load_exdiv_today(_today0), _xd_end, None, "除權息名單"))
+    if any(str(c).startswith("00") for c in need):
+        # 只有缺 ETF 時才需要當天除權除息名單；最多等 3 秒，沒等到這輪無漲跌幅 ETF 照舊不收
+        _ensure_exdiv(_today0, min(_EXDIV_WAIT, max(0.0, deadline - 60 - time.time())))
     chk: Dict[str, Dict] = {}
     if need and not off_prev:
         chk["off_prev"] = "官方上一交易日收盤底表不可用：備援無法逐檔核對昨收，這一輪不採用"

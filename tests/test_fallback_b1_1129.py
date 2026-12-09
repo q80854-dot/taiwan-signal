@@ -53,11 +53,11 @@ def test_exdiv_failure_uses_last_good_and_flags(monkeypatch):
     soon = (today + timedelta(days=1)).isoformat()
     good = {"上市": ([{"date": soon, "code": "2330", "name": "台積電", "type": "息", "cash": "", "market": "上市"}], None),
             "上櫃": ([], None)}
-    monkeypatch.setattr(ce, "_fetch_ex", lambda url, m: good[m])
+    monkeypatch.setattr(ce, "_fetch_ex", lambda url, m, *a: good[m])
     ce._cache.clear(); ef._cache.clear()
     assert "2330" in ef.imminent_exdiv_codes(2) and ef.exdiv_status(2) == "ok"
     # 上市來源失敗 → 沿用資料庫最後一份成功的預告表，仍擋住 2330，狀態標 stale
-    monkeypatch.setattr(ce, "_fetch_ex", lambda url, m: ([], "上市 HTTP 503") if m == "上市" else ([], None))
+    monkeypatch.setattr(ce, "_fetch_ex", lambda url, m, *a: ([], "上市 HTTP 503") if m == "上市" else ([], None))
     ce._cache.clear(); ef._cache.clear()
     try:
         assert "2330" in ef.imminent_exdiv_codes(2) and ef.exdiv_status(2) == "stale"
@@ -73,7 +73,7 @@ def test_exdiv_no_data_is_unavailable(monkeypatch):
     from state_store import store
     for m in ("上市", "上櫃"):
         store.set_meta(f"exdiv_last_good:{m}", {})
-    monkeypatch.setattr(ce, "_fetch_ex", lambda url, m: ([], f"{m} HTTP 503"))
+    monkeypatch.setattr(ce, "_fetch_ex", lambda url, m, *a: ([], f"{m} HTTP 503"))
     ce._cache.clear(); ef._cache.clear()
     ef.imminent_exdiv_codes(2)
     assert ef.exdiv_status(2) == "unavailable"
@@ -83,7 +83,7 @@ def test_exdiv_partial_failure_short_cache(monkeypatch):
     import calendar_events as ce
     soon = (ce._tw_taipei_today() + timedelta(days=1)).isoformat()
     row = [{"date": soon, "code": "2330", "name": "", "type": "", "cash": "", "market": "上市"}]
-    monkeypatch.setattr(ce, "_fetch_ex", lambda url, m: ([], "x") if m == "上櫃" else (row, None))
+    monkeypatch.setattr(ce, "_fetch_ex", lambda url, m, *a: ([], "x") if m == "上櫃" else (row, None))
     ce._cache.clear()
     ce.get_ex_dividend(days=3)
     assert ce._cache["ex3"][2] == 120                                        # 部分失敗只快取 2 分鐘

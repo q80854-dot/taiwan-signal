@@ -52,7 +52,7 @@ _block = {"until": 0.0, "why": None}    # Yahoo 明確拒絕（429／403／挑�
 _BLOCK_SEC = 300
 _SWEEP_SEC = 60            # 指定代號查詢失敗、退回掃類股時，最多用多少秒（不拖住整份快照）
 _ABSENT_SEC = 1800         # 完整掃過全部類股仍找不到今天成交的代號：30 分鐘內不再為它掃類股（指定代號查詢照常每輪問）
-_absent: Dict[str, float] = {}   # 代號 → 記錄時間（2026-12-09：停牌、尚無成交的代號每輪觸發整輪類股掃描，一輪多達上百個請求）
+_absent: Dict[str, float] = {}   # 「代號@市場」→ 記錄時間（2026-12-09：停牌、尚無成交的代號每輪觸發整輪類股掃描，一輪多達上百個請求）
 
 
 def enabled() -> bool:
@@ -360,10 +360,15 @@ def fetch_market(want, today: str, session=None, budget_sec: float = _BUDGET_SEC
     try:
         failed = _by_symbols(sess, pacer, today, want, mkt, out, end, st)
         _now = time.time()
+
+        def _ak(c):                              # 依代號＋要求的市場分開記（轉板時另一市場的紀錄不套用；Codex 12/09）
+            return f"{c}@{mkt.get(c) or ''}"
         with _lock:
-            for c in [c for c, at in _absent.items() if _now - at >= _ABSENT_SEC]:
-                _absent.pop(c, None)
-            skip = {c for c in failed if c in _absent}
+            for k in [k for k, at in _absent.items() if _now - at >= _ABSENT_SEC]:
+                _absent.pop(k, None)
+            for c in out:
+                _absent.pop(_ak(c), None)        # 查到今天成交：清掉舊紀錄，之後漏列時照樣掃類股補
+            skip = {c for c in failed if _ak(c) in _absent}
         sweep = failed - set(out) - skip
         if skip:
             _stats["absent_skipped"] = len(skip)
@@ -374,7 +379,7 @@ def fetch_market(want, today: str, session=None, budget_sec: float = _BUDGET_SEC
             if left:
                 with _lock:
                     for c in left:
-                        _absent[c] = time.time()
+                        _absent[_ak(c)] = time.time()
     except Blocked as e:
         _block.update(until=time.time() + e.args[1], why=e.args[0])
         _stats["last_error"] = f"Yahoo 拒絕（{e.args[0]}），暫停 {int(e.args[1])} 秒"
@@ -485,6 +490,7 @@ def _scan(sess, pacer, today: str, want: set, out: Dict[str, Dict], end: float, 
         return set()
     for ex, sid, _name in sectors:
         off, seen_off, pages = 0, set(), 0
+        last_page = False                        # 走到「沒有下一頁」才算這個類股掃完整
         while off not in seen_off and pages < _MAX_PAGES:
             if _done():
                 return set()
@@ -524,11 +530,14 @@ def _scan(sess, pacer, today: str, want: set, out: Dict[str, Dict], end: float, 
             pg = d.get("pagination")
             nx = pg.get("nextOffset") if isinstance(pg, dict) else None
             if nx is None:
+                last_page = True
                 break
             try:
                 off = int(nx)
             except (TypeError, ValueError, OverflowError):
                 break
+        if not last_page:
+            broke[0] = True                      # 分頁指回已讀頁、格式怪、頁數到上限或讀取失敗：不能斷定找不到（Codex 12/09）
     if broke[0]:
         return set()
     return set(want) - set(out) - done_codes
