@@ -1834,11 +1834,23 @@ def hot_refresh(base) -> Dict:
         _hot_prune(_hot_rows, t0, today)
     # 基本清單（站主）在公開清單發布之後才讀、才抓（Codex 第 4 輪）：只用 MIS（鉅亨的封鎖冷卻是共用的，留給公開清單與快照），
     # 而且整輪不超過 _HOT_ROUND 秒，時間不夠就這一輪不抓，不拖到下一輪的公開清單
-    try:
-        base = base() if callable(base) else base
-    except Exception as e:
-        logger.warning(f"熱報價：讀基本清單失敗 {type(e).__name__}")
-        base = []
+    # Codex 第 5 輪：讀基本清單（資料庫、全市場清單）本身也算進整輪時間；剩不到 4 秒就這一輪不讀不抓，沿用上一輪
+    if callable(base) and (t0 + _HOT_ROUND) - time.time() < 4:
+        base = None
+    else:
+        try:
+            base = base() if callable(base) else base
+        except Exception as e:
+            logger.warning(f"熱報價：讀基本清單失敗 {type(e).__name__}")
+            base = []
+    if base is None:
+        with _hot_lock:
+            _hot_prune(_hot_brows, t0, today)
+        secs = round(time.time() - t0, 1)
+        _hot_stats.update(rounds=_hot_stats["rounds"] + 1, last_at=t0, last_pool=len(pool), last_base=0,
+                          last_pub_ok=len(g_pub), last_base_ok=0, last_cnyes=i_pub["cnyes"], last_secs=secs, last_skip=None)
+        return {"pool": len(pool), "pub_ok": len(g_pub), "base": 0, "base_ok": 0, "cnyes": i_pub["cnyes"],
+                "cnyes_skip": i_pub["cnyes_skip"], "mis_paused": _mis_breaker_open(), "base_skipped": True, "secs": secs}
     bset: set = set()
     bpairs: List[tuple] = []
     for code, mk in base or []:
@@ -1884,6 +1896,7 @@ def hot_get(codes: Optional[Iterable[str]] = None, max_age: float = HOT_MAX_AGE,
     """取熱報價（內部用，兩份清單都讀；畫面的回應一律走 hot_request）：只回今天、這一輪開始不到 max_age 秒的；
     include_backup=False 只回 MIS。收盤集合競價（13:24:30～13:30）期間沒有連續成交，最後一筆成交就是競價前那筆：
     仍回競價前最後幾輪的值（一輪開始不早於 13:24:30 前 max_age 秒）；13:30 起一律不回，收盤價交給快照的收盤規則。"""
+    codes = None if codes is None else tuple(codes)       # 一次性迭代器只能讀一次（兩份清單各讀一遍）
     with _hot_lock:
         pub = _hot_pick(codes, pub=True, base=False)
         bas = _hot_pick(codes, pub=False, base=True)

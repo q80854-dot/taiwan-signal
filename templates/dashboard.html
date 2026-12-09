@@ -11598,7 +11598,8 @@ async function lqTick(now){
     const td=lqToday(),x9w=typeof _x9!=='undefined'?_x9.wl:null;
     if(lqDrop(_v4o.wl,{},1)+lqDrop(x9w,{},1))lqRedraw();   // 先逐檔換回原本的卡片資料（重讀失敗也不留盤中價）
     if((pg==='overview'&&_lq.mv)||(pg==='watchlist'&&_lq.mx))lqReload(pg);
-    else if(ck.wd&&_lq.used===td)[816,822].some(m0=>{const k=td+m0;if(ck.m>=m0&&ck.m<m0+30&&!_lq.pc[k]){_lq.pc[k]=1;lqReload(pg,true);return true;}return false;});   // 13:36、13:42 收盤快照存好後各再讀一次
+    else if(ck.wd&&_lq.used===td){const due=[822,816].find(m0=>ck.m>=m0&&ck.m<m0+30);   // 13:36、13:42 收盤快照存好後各再讀一次
+      if(due&&!_lq.pc[pg+td+due]){[816,822].forEach(m0=>{if(m0<=due)_lq.pc[pg+td+m0]=1;});lqReload(pg,true);}}   // 每頁各自記；晚到只補最新一次
     return;}
   if(!_v4o.wlAllAt||Date.now()-_v4o.wlAllAt>300000){if(!now&&!_v4o.wlLoading){_v4o.wlLoading=1;try{await v4oWatch();}finally{_v4o.wlLoading=0;}}return;}   // 清單每 5 分鐘重讀一次（失敗、未登入也是 5 分鐘後才再試）
   // 只要求畫面上看得到的：總覽頁是 8 張卡，自選股頁是整份清單（最多 60 檔）
@@ -11609,7 +11610,7 @@ async function lqTick(now){
   try{let q={},open=true;
     try{const r=await fetch('/api/quotes/live',{cache:'no-store',headers:{'X-LQ-Codes':cs.join(',')}});
       if(r.ok){const j=await r.json();open=!!(j&&j.market_open);q=(open&&j.quotes)||{};}}catch(e){}
-    if(!open)return;   // 收盤集合競價：保留競價前最後一筆（已標報價時間），13:30 起換回收盤資料
+    if(!open||!lqOpen(lqClock()))return;   // 收盤集合競價：保留競價前最後一筆（已標報價時間），13:30 起換回收盤資料；13:30 前送出、之後才回來的回應不套用
     const x9w=typeof _x9!=='undefined'?_x9.wl:null;
     const nd=lqDrop(_v4o.wl,q)+lqDrop(x9w,q);
     let nm=0;if(lqMerge(_v4o.wl,q)){_lq.mv=1;nm++;}if(x9w&&lqMerge(x9w,q)){_lq.mx=1;nm++;}

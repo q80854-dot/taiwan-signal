@@ -1769,7 +1769,20 @@ def _mis_low_check(snap, now):
 _HOT_LOG = {"n": 0, "zero": 0}
 
 
+_HOT_BASE_C = {"at": 0.0, "v": None}
+
+
 def _hot_base_pairs() -> list:
+    """基本清單快取 60 秒（Codex 第 5 輪：讀資料庫與全市場清單也算在每輪 27 秒內，不必每 30 秒重讀）。"""
+    import time as _t
+    if _HOT_BASE_C["v"] is not None and _t.time() - _HOT_BASE_C["at"] < 60:
+        return list(_HOT_BASE_C["v"])
+    v = _hot_base_pairs_read()
+    _HOT_BASE_C.update(at=_t.time(), v=list(v))
+    return v
+
+
+def _hot_base_pairs_read() -> list:
     """重點清單的基本代號（2026-12-09 站主核准）：進行中訊號、站主自選股（站內＋站主的會員自選股）。
     會員自選股不在這裡讀、也不登記：會員畫面只讀公開清單（今日成交值前 100 檔，見 realtime.hot_request）。
     權值股不放（審查後拿掉）：熱報價只供自選股卡與部位現價顯示，權值股的畫面不讀這一層，放進來只是多打 MIS。"""

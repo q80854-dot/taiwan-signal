@@ -134,3 +134,26 @@ def test_frontend_shows_unavailable_and_undated_note():
     src = open("templates/dashboard.html", encoding="utf-8").read()
     assert src.count("equity_curve_basis==='unavailable'") >= 2 and "資金曲線暫時讀不到" in src
     assert "筆平倉缺日期" in src
+
+
+# ── Codex 第 5 輪 ──
+def test_missing_shares_not_treated_as_zero():
+    v = [_v("buy", None, 100, 101, 95)]
+    acc = app_module._account_aggregates(v, balance=1_000_000, realized=0)
+    assert acc["cash_available"] is None and acc["equity_total"] is None and acc["long_cost"] is None
+    assert acc["long_market_value"] is None and acc["unrealized_pnl"] is None
+
+
+def test_research_short_missing_price_does_not_blank_equity():
+    v = [_v("buy", 1000, 100, 101, 95), dict(_v("sell", 1000, 30, None, 32), code="00679B")]
+    acc = app_module._account_aggregates(v, balance=1_000_000, realized=0)
+    assert acc["equity_total"] == 1_000_000 + 1_000                      # ETF 放空不計入，缺價也不讓淨值留空
+    assert acc["unrealized_pnl"] is None                                  # 全部部位的未實現照舊留空
+
+
+def test_unavailable_curve_not_cached(real_store, monkeypatch):
+    import app as app_module
+    monkeypatch.setattr(app_module, "_PERF_CACHE", {"t": 0.0, "v": None})
+    monkeypatch.setattr(real_store, "get_performance_summary", lambda: {"equity_curve_basis": "unavailable"})
+    app_module._perf_summary_cached(real_store)
+    assert app_module._PERF_CACHE["v"] is None

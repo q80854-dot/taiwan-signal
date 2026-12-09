@@ -47,11 +47,8 @@ def _clean(monkeypatch):
     monkeypatch.setitem(realtime._stats, "mis_breaker_until", None)
     for k in realtime._bk_health:
         monkeypatch.setitem(realtime._bk_health[k], "demoted_until", 0.0)
-    try:
-        import app as app_module
-        monkeypatch.setitem(app_module._LQ_MK, "at", 0.0)
-    except Exception:
-        pass
+    import scheduled_jobs
+    monkeypatch.setitem(scheduled_jobs._HOT_BASE_C, "v", None)
     yield
     realtime._hot_rows.clear()
     realtime._hot_brows.clear()
@@ -313,14 +310,14 @@ def test_job_base_pairs_resolve_market_and_drop_unknown(monkeypatch):
     monkeypatch.setattr(su, "build_full_universe", lambda *a, **k: [{"code": "2330", "market": "TSE"},
                                                                      {"code": "6488", "market": "OTC"},
                                                                      {"code": "2317", "market": "TSE"}])
-    out = sj._hot_base_pairs()
+    out = sj._hot_base_pairs_read()
     assert ("6488", "OTC") in out and ("2330", "TSE") in out and ("2317", "TSE") in out
     assert all(c != "0000" for c, _ in out)                      # 不在全市場清單的代號不問
 
     def boom(*a, **k):
         raise RuntimeError("x")
     monkeypatch.setattr(su, "build_full_universe", boom)
-    assert sj._hot_base_pairs() == [("6488", "OTC")]             # 讀不到清單：市場別不明的這一輪不問（不讓請求加倍）
+    assert sj._hot_base_pairs_read() == [("6488", "OTC")]             # 讀不到清單：市場別不明的這一輪不問（不讓請求加倍）
 
 
 def test_job_hot_quotes_log_cadence_and_quiet_missed(monkeypatch, caplog):
@@ -474,7 +471,9 @@ def test_scheduler_wiring_and_frontend():
     assert "X-LQ-Key" not in html and "function lqLbl(" in html and "鉅亨備援" in html
     assert "s.lq_date=h.date" in html and "lqToday()" in html                 # 報價日期不是今天時標日期
     assert "c.m>=540&&c.m<810" in html and "lqDrop(_v4o.wl,q)" in html        # 13:30 換回收盤資料；不再回的代號逐檔換回
-    assert "Date.now()-_lq.rl<60000" in html and "[816,822].some(" in html   # 重讀卡片每分鐘最多一次；13:36、13:42 收盤快照後各再讀
+    assert "Date.now()-_lq.rl<60000" in html and "[822,816].find(" in html   # 重讀卡片每分鐘最多一次；13:36、13:42 收盤快照後各再讀
+    assert "_lq.pc[pg+td+due]" in html                                          # 每頁各自記；晚到只補最新一次（Codex 第 5 輪）
+    assert "if(!open||!lqOpen(lqClock()))return;" in html                     # 13:30 前送出、之後才回來的回應不套用
     assert "lqDrop(_v4o.wl,{},1)+lqDrop(x9w,{},1)" in html                    # 收盤先逐檔換回原本卡片資料
     assert "setInterval(()=>lqTick(false),15000)" in html
     import protect
@@ -518,3 +517,47 @@ def test_job_skips_on_holiday(monkeypatch):
     monkeypatch.setattr(sj, "_hot_holiday", lambda: True)
     monkeypatch.setattr(realtime, "hot_refresh", lambda *a, **k: pytest.fail("休市不抓"))
     sj.job_hot_quotes()
+
+
+# ── Codex 第 5 輪 ──
+def test_base_read_skipped_when_round_time_used_up(clock, monkeypatch):
+    """讀基本清單（資料庫、全市場清單）也算在 27 秒內：剩不到 4 秒就不讀，沿用上一輪的基本清單。"""
+    _pool("2330")
+    monkeypatch.setitem(realtime._stats, "mis_breaker_until", None)
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, **k: {})
+    realtime._hot_bset.add("6488")
+    seq = iter([0.0] + [realtime._HOT_ROUND - 3.0] * 50)
+    t_real = time.time
+    monkeypatch.setattr(realtime.time, "time", lambda: 1_000_000.0 + next(seq))
+    called = []
+    r = realtime.hot_refresh(lambda: called.append(1) or [("6488", "OTC")])
+    monkeypatch.setattr(realtime.time, "time", t_real)
+    assert called == [] and r["base_skipped"] is True and "6488" in realtime._hot_bset
+
+
+def test_base_pairs_cached_60s(monkeypatch):
+    import scheduled_jobs as sj
+    n = []
+    monkeypatch.setattr(sj, "_hot_base_pairs_read", lambda: n.append(1) or [("2330", "TSE")])
+    monkeypatch.setitem(sj._HOT_BASE_C, "v", None)
+    assert sj._hot_base_pairs() == [("2330", "TSE")] and sj._hot_base_pairs() == [("2330", "TSE")] and len(n) == 1
+    monkeypatch.setitem(sj._HOT_BASE_C, "at", time.time() - 61)
+    sj._hot_base_pairs()
+    assert len(n) == 2
+
+
+def test_hot_get_accepts_one_shot_iterator(clock):
+    now = time.time()
+    realtime._hot_rows["2330"] = dict(_q("2330", price=100.0), hot_at=now - 10, hot_src="mis")
+    realtime._hot_brows["2330"] = dict(_q("2330", price=100.5), hot_at=now - 2, hot_src="mis")
+    assert realtime.hot_get(iter(["2330"]))["2330"]["price"] == 100.5
+
+
+def test_endpoint_does_not_build_universe(monkeypatch):
+    """會員請求不觸發全市場清單下載：端點只檢查代號格式，回不回由已發布清單決定。"""
+    import app as app_module
+    import stock_universe as su
+    src = open(app_module.__file__, encoding="utf-8").read()
+    body = src[src.index("def api_quotes_live"):src.index("@app.route", src.index("def api_quotes_live"))]
+    assert "build_full_universe" not in body and "_re_lq.fullmatch(c)" in body
+    assert app_module._re_lq.fullmatch("00679B") and not app_module._re_lq.fullmatch("2330'") and not app_module._re_lq.fullmatch("")

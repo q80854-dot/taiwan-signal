@@ -212,7 +212,7 @@ from scheduled_jobs import (  # noqa: F401
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
     job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
     job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _MIS_LOW, _mis_low_check,
-    job_intraday_snapshot, job_hot_quotes, _hot_base_pairs, _hot_holiday, _hot_seed_pool, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
+    job_intraday_snapshot, job_hot_quotes, _hot_base_pairs, _hot_base_pairs_read, _hot_holiday, _hot_seed_pool, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
     _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, job_econ_warm, job_market_overview_warm,
@@ -827,7 +827,7 @@ def _perf_summary_cached(store, ttl: float = 60.0):
     if _PERF_CACHE["v"] is not None and now - _PERF_CACHE["t"] < ttl:
         return _PERF_CACHE["v"]
     v = store.get_performance_summary()
-    if store.last_read_error_at < now:
+    if store.last_read_error_at < now and v.get("equity_curve_basis") != "unavailable":
         _PERF_CACHE.update(t=now, v=v)
     return v
 
@@ -1587,6 +1587,11 @@ def api_watchlist_cards():
     return jsonify({"items": _m.build_rows(items[:12], "cards")})
 
 
+def _research_short(p) -> bool:
+    """ETF 放空（代號 00 開頭的空單）：只算研究用途，與績效統計同一判斷。"""
+    return p.get("direction") != "buy" and str(p.get("code") or "").startswith("00")
+
+
 def _account_aggregates(views, balance, realized=0.0):
     """★ 2026-11-11 LIVE02：帳戶概況聚合，把多單資產與空單名目分開，不混為「淨權益」。
     - 多單：買進＝持有資產，佔用現金（成本）；long_market_value＝現價市值。
@@ -1608,6 +1613,12 @@ def _account_aggregates(views, balance, realized=0.0):
     # ★ 2026-12-06（Codex 審查 MEDIUM）：缺進場價 → 不當成 0 元成本（否則可用現金會等於全部本金），依進場價算的合計留空
     no_entry_l = sum(1 for p in views if p.get("direction") == "buy" and not p.get("entry"))
     no_entry_s = sum(1 for p in views if p.get("direction") != "buy" and not p.get("entry"))
+    # ★ 2026-12-09（Codex 第 5 輪）：缺股數不當成 0 股（否則成本、市值都少算，可用現金與淨值看似完整）
+    no_sh_l = sum(1 for p in views if p.get("direction") == "buy" and p.get("shares") is None)
+    no_sh_s = sum(1 for p in views if p.get("direction") != "buy" and p.get("shares") is None)
+    # 帳戶淨值只看實際計入的部位（ETF 放空是研究用途，它缺現價不該讓淨值留空）
+    _acct = [p for p in views if not _research_short(p)]
+    acct_gap = any(p.get("last") is None or not p.get("entry") or p.get("shares") is None for p in _acct)
     for p in views:
         sh = p.get("shares") or 0
         entry = p.get("entry") or 0
@@ -1620,20 +1631,21 @@ def _account_aggregates(views, balance, realized=0.0):
             short_notional += last * sh; short_entry_notional += entry * sh; n_short += 1
         _u = ((last - entry) if buy else (entry - last)) * sh
         unreal += _u
-        if not (not buy and str(p.get("code") or "").startswith("00")):
+        if not _research_short(p):
             unreal_acct += _u
         cur_risk += max(0.0, ((last - stop) if buy else (stop - last))) * sh
     return {
-        "long_market_value": None if missing else round(long_mv, 0),
-        "short_notional": None if missing else round(short_notional, 0),
-        "long_cost": None if no_entry_l else round(long_cost, 0),
-        "short_entry_notional": None if no_entry_s else round(short_entry_notional, 0),
-        "cash_available": round(balance + realized - long_cost, 0) if (balance and not no_entry_l and realized is not None) else None,
+        "long_market_value": None if (missing or no_sh_l) else round(long_mv, 0),
+        "short_notional": None if (missing or no_sh_s) else round(short_notional, 0),
+        "long_cost": None if (no_entry_l or no_sh_l) else round(long_cost, 0),
+        "short_entry_notional": None if (no_entry_s or no_sh_s) else round(short_entry_notional, 0),
+        "cash_available": (round(balance + realized - long_cost, 0)
+                           if (balance and not (no_entry_l or no_sh_l) and realized is not None) else None),
         "realized_pnl_total": None if realized is None else round(realized, 0),
         "equity_total": (round(balance + realized + unreal_acct, 0)
-                         if (balance and realized is not None and not (missing or no_entry_l or no_entry_s)) else None),
-        "unrealized_pnl": None if (missing or no_entry_l or no_entry_s) else round(unreal, 0),
-        "cur_risk": None if (missing or no_stop) else round(cur_risk, 0),
+                         if (balance and realized is not None and not acct_gap) else None),
+        "unrealized_pnl": None if (missing or no_entry_l or no_entry_s or no_sh_l or no_sh_s) else round(unreal, 0),
+        "cur_risk": None if (missing or no_stop or no_sh_l or no_sh_s) else round(cur_risk, 0),
         "n_long": n_long, "n_short": n_short,
         "price_missing": missing, "stop_missing": no_stop, "entry_missing": no_entry_l + no_entry_s,
     }
@@ -3012,17 +3024,7 @@ def _inst_trading_chain(dates):
         return chain, ("unknown" if len(dates) > 1 else None)   # 判斷不了是否連續：只用最新一天，其餘當缺口
 
 
-_LQ_MK = {"at": 0.0, "map": {}}
-
-
-def _lq_market_map() -> dict:
-    """全市場「代號 → 市場」對照（10 分鐘快取；/api/quotes/live 每 30 秒被呼叫，不每次重建全市場清單）。"""
-    if _time.time() - _LQ_MK["at"] > 600 or not _LQ_MK["map"]:
-        from stock_universe import build_full_universe
-        m = {s.get("code"): s.get("market") for s in build_full_universe() if s.get("code")}
-        if m:
-            _LQ_MK.update(at=_time.time(), map=m)
-    return _LQ_MK["map"]
+_re_lq = _re.compile(r"[0-9A-Z]{4,6}")
 
 
 @app.route("/api/quotes/live")
@@ -3030,19 +3032,15 @@ def api_quotes_live():
     """2026-12-09 站主核准「盤中即時報價 30 秒內」：畫面（自選股卡、總覽）每 30 秒要的即時報價。
     只讀不寫（realtime.hot_request）：會員只拿「公開清單」（最近一輪全市場快照今日成交值前 100 檔）裡的代號，
     站主另外拿基本清單（進行中訊號、站主自選股）。要求的代號不登記、不影響抓什麼，回應與別人的要求無關（每人自選股彼此不可見）；
-    清單外的代號不回，畫面維持 5 分鐘快照。一次最多 60 檔，只收全市場清單裡的代號。
+    清單外的代號不回，畫面維持 5 分鐘快照。一次最多 60 檔，代號只收 4～6 碼英數字。
+    不讀全市場清單（Codex 第 5 輪：快取失效時會員請求會觸發清單下載）；回不回只看排程已發布的兩份清單。
     代號放在請求標頭 X-LQ-Codes（不放網址：平台的請求日誌可能記下網址參數，自選股內容不能進日誌）。
     不在盤中回 market_open=false。"""
     import realtime
-    try:
-        mk = _lq_market_map()
-    except Exception as e:
-        logger.warning(f"/api/quotes/live 讀全市場清單失敗：{type(e).__name__}")
-        return jsonify({"ok": False, "error": "全市場清單暫時讀不到", "quotes": {}}), 503
     codes = []
     for x in (request.headers.get("X-LQ-Codes") or "")[:1000].split(",")[:60]:
         c = x.strip().split(".")[0].upper()
-        if c in mk and c not in codes:
+        if _re_lq.fullmatch(c) and c not in codes:
             codes.append(c)
     live = realtime.hot_window()
     now = _time.time()
@@ -4739,7 +4737,7 @@ def api_force_scan():
 def api_performance():
     from state_store import store
     out = store.get_performance_summary()
-    if out.get("load_failed"):
+    if out.get("load_failed") or out.get("equity_curve_basis") == "unavailable":   # 曲線讀不到也不快取（Codex 第 5 輪）
         from flask import g as _g
         _g._pc_key = None     # 讀取失敗的結果不進伺服器快取，下一次請求重新讀資料庫
     return jsonify(out)

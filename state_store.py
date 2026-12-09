@@ -1309,7 +1309,7 @@ class StateStore:
         except Exception as e:
             self._read_failed()
             logger.error(f"get_performance_summary: {e}")
-            return {"db_error": True, "load_failed": True, "total":0,"wins":0,"losses":0,"win_rate":0,"total_pnl":0,"recent_trades":[],
+            return {"db_error": True, "load_failed": True, "equity_curve_basis": "unavailable", "equity_curve": [], "total":0,"wins":0,"losses":0,"win_rate":0,"total_pnl":0,"recent_trades":[],
                      "slippage_stats":{"count":0,"avg_slippage_pct":None},"winrate_by_weekly_bias":{}}
 
     # ★ 新增：2026-09-16——回應稽核報告 D 部分（回測沒有真正驗證多時框/週線
