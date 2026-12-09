@@ -212,7 +212,7 @@ from scheduled_jobs import (  # noqa: F401
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
     job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
     job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _MIS_LOW, _mis_low_check,
-    job_intraday_snapshot, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
+    job_intraday_snapshot, job_hot_quotes, _hot_base_pairs, _hot_base_refresh, _hot_base_pairs_read, _hot_base_pairs_status, _hot_site_watchlist, _hot_holiday, _hot_seed_pool, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
     _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, job_econ_warm, job_market_overview_warm,
@@ -296,6 +296,9 @@ def setup_scheduler():
     # check_intraday_price_alerts() 開頭的說明。
     scheduler.add_job(job_intraday_check,   CronTrigger(hour="9-13", minute="*", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_check", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_intraday_snapshot, CronTrigger(hour="9-13", minute="*/5", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_snapshot", replace_existing=True, max_instances=1, coalesce=True)
+    # 2026-12-09 站主核准「盤中即時報價 30 秒內」：重點清單（畫面要求的代號最多 100 檔＋進行中訊號與站主自選股最多 50 檔，每輪最多 150 檔）
+    # 每 30 秒更新（:15、:45 秒，錯開每分鐘 :00 的到價檢查與 :30 的指數取點；工作內只在 09:00～13:24:30 交易日執行）
+    scheduler.add_job(job_hot_quotes, CronTrigger(hour="9-13", minute="*", second="15,45", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="hot_quotes", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=10)
     # 2026-12-08 今日分時即時化：每分鐘取一次指數（站主原選每 20 秒，同日 MIS 限流後改回每分鐘；加權＋櫃買合併 1 個 MIS 請求，走全域節流與斷路）
     scheduler.add_job(job_index_tick, CronTrigger(hour="9-13", minute="*", second="30", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="index_tick", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=15)
     # 2026-12-08 站主「沒抓到的部分補齊」：收盤後用證交所官方每 5 秒指數把今日分時整條換掉（13:40～15:50，工作內判斷時間與是否已完成）
@@ -550,8 +553,22 @@ def _position_view(r):
         # ★ 2026-12-05 稽核 NEW-08：取不到價格時原本退回進場價，畫面顯示成「損益 0%、距停損正常」。
         # 改為現價留空（前端顯示「—」）、不計算損益／R／距停損／觸停；有價格時附上該價格所屬的日 K 日期。
         last = data.get("current_price") or (closes[-1] if closes else None)
+        _ld = (data.get("dates") or [None])[-1] if last is not None else None
+        # 2026-12-09 站主核准：進行中部位盤中改用重點清單的 30 秒熱報價（MIS；MIS 暫停時鉅亨備援並標來源），
+        # 比日 K 快取新。只影響畫面上的現價、損益、距停損；結算與風控仍各走原本的路徑。
+        if r.get("result") in ("pending", None):
+            try:
+                import realtime as _rt
+                _hc = str(r.get("code") or "")
+                _h = _rt.hot_get([_hc]).get(_hc) if _hc else None
+            except Exception:
+                _h = None
+            if _h and _h.get("price"):
+                last, _ld = _h["price"], _h.get("date")
+                out["last_time"] = _h.get("time")
+                out["last_source"] = "證交所 MIS" if _h.get("hot_src") == "mis" else "鉅亨網（備援）"
         out["last"] = last
-        out["last_date"] = (data.get("dates") or [None])[-1] if last is not None else None
+        out["last_date"] = _ld
         out["price_unavailable"] = last is None
         out["days_held"] = len(idx)
         if idx and entry:
@@ -810,7 +827,7 @@ def _perf_summary_cached(store, ttl: float = 60.0):
     if _PERF_CACHE["v"] is not None and now - _PERF_CACHE["t"] < ttl:
         return _PERF_CACHE["v"]
     v = store.get_performance_summary()
-    if store.last_read_error_at < now:
+    if store.last_read_error_at < now and v.get("equity_curve_basis") != "unavailable":
         _PERF_CACHE.update(t=now, v=v)
     return v
 
@@ -1570,15 +1587,23 @@ def api_watchlist_cards():
     return jsonify({"items": _m.build_rows(items[:12], "cards")})
 
 
-def _account_aggregates(views, balance):
+def _research_short(p) -> bool:
+    """ETF 放空（代號 00 開頭的空單）：只算研究用途，與績效統計同一判斷。"""
+    return p.get("direction") == "sell" and str(p.get("code") or "").startswith("00")
+
+
+def _account_aggregates(views, balance, realized=0.0):
     """★ 2026-11-11 LIVE02：帳戶概況聚合，把多單資產與空單名目分開，不混為「淨權益」。
     - 多單：買進＝持有資產，佔用現金（成本）；long_market_value＝現價市值。
     - 空單：賣空＝名目曝險/負債方向，不佔用買進現金（保證金另計，本系統未模擬）；
       short_notional＝現價名目，不計入持股市值，也不從可用現金扣除。
-    - cash_available＝帳戶資金−多單成本（空單名目不佔現金）。
+    - cash_available＝帳戶資金＋已實現損益合計−多單成本（空單名目不佔現金）。2026-12-09 站主回報：原本沒加已實現損益，
+      可用現金＋持股市值會跟權益曲線對不起來；realized＝None（讀取失敗）時現金與帳戶淨值都留空，不當成 0。
+    - equity_total＝帳戶資金＋已實現＋未實現（帳戶淨值）。ETF 放空只算研究用途，已實現不計入，
+      未實現也不計入帳戶淨值（Codex 第 4 輪 B2；unrealized_pnl 欄位照舊含全部部位）。
     - unrealized_pnl／cur_risk 皆依方向正確計算。"""
     long_mv = short_notional = long_cost = short_entry_notional = 0.0
-    unreal = cur_risk = 0.0
+    unreal = unreal_acct = cur_risk = 0.0
     n_long = n_short = 0
     # ★ 2026-12-05 稽核 NEW-08：任一部位取不到現價 → 依現價計算的合計（市值、空單名目、未實現損益、目前風險）
     # 留空，不拿進場價代替；成本與檔數照算。price_missing＝取不到現價的檔數。
@@ -1588,6 +1613,14 @@ def _account_aggregates(views, balance):
     # ★ 2026-12-06（Codex 審查 MEDIUM）：缺進場價 → 不當成 0 元成本（否則可用現金會等於全部本金），依進場價算的合計留空
     no_entry_l = sum(1 for p in views if p.get("direction") == "buy" and not p.get("entry"))
     no_entry_s = sum(1 for p in views if p.get("direction") != "buy" and not p.get("entry"))
+    # ★ 2026-12-09（Codex 第 5 輪）：缺股數不當成 0 股（否則成本、市值都少算，可用現金與淨值看似完整）
+    no_sh_l = sum(1 for p in views if p.get("direction") == "buy" and p.get("shares") is None)
+    no_sh_s = sum(1 for p in views if p.get("direction") != "buy" and p.get("shares") is None)
+    # 帳戶淨值只看實際計入的部位（ETF 放空是研究用途，它缺現價不該讓淨值留空）
+    _acct = [p for p in views if not _research_short(p)]
+    acct_gap = any(p.get("last") is None or not p.get("entry") or p.get("shares") is None for p in _acct)
+    # 方向不明（不是 buy 也不是 sell）：分不出多空，依方向計算的金額全部留空（Codex 第 6、7 輪）
+    bad_dir = sum(1 for p in views if p.get("direction") not in ("buy", "sell"))
     for p in views:
         sh = p.get("shares") or 0
         entry = p.get("entry") or 0
@@ -1598,16 +1631,29 @@ def _account_aggregates(views, balance):
             long_mv += last * sh; long_cost += entry * sh; n_long += 1
         else:
             short_notional += last * sh; short_entry_notional += entry * sh; n_short += 1
-        unreal += ((last - entry) if buy else (entry - last)) * sh
+        _u = ((last - entry) if buy else (entry - last)) * sh
+        unreal += _u
+        if not _research_short(p):
+            unreal_acct += _u
         cur_risk += max(0.0, ((last - stop) if buy else (stop - last))) * sh
+    if bad_dir:
+        return {"long_market_value": None, "short_notional": None, "long_cost": None, "short_entry_notional": None,
+                "cash_available": None, "realized_pnl_total": None if realized is None else round(realized, 0),
+                "equity_total": None, "unrealized_pnl": None, "cur_risk": None,
+                "n_long": n_long, "n_short": n_short - bad_dir, "direction_missing": bad_dir,
+                "price_missing": missing, "stop_missing": no_stop, "entry_missing": no_entry_l + no_entry_s}
     return {
-        "long_market_value": None if missing else round(long_mv, 0),
-        "short_notional": None if missing else round(short_notional, 0),
-        "long_cost": None if no_entry_l else round(long_cost, 0),
-        "short_entry_notional": None if no_entry_s else round(short_entry_notional, 0),
-        "cash_available": round(balance - long_cost, 0) if (balance and not no_entry_l) else None,
-        "unrealized_pnl": None if (missing or no_entry_l or no_entry_s) else round(unreal, 0),
-        "cur_risk": None if (missing or no_stop) else round(cur_risk, 0),
+        "long_market_value": None if (missing or no_sh_l) else round(long_mv, 0),
+        "short_notional": None if (missing or no_sh_s) else round(short_notional, 0),
+        "long_cost": None if (no_entry_l or no_sh_l) else round(long_cost, 0),
+        "short_entry_notional": None if (no_entry_s or no_sh_s) else round(short_entry_notional, 0),
+        "cash_available": (round(balance + realized - long_cost, 0)
+                           if (balance and not (no_entry_l or no_sh_l) and realized is not None) else None),
+        "realized_pnl_total": None if realized is None else round(realized, 0),
+        "equity_total": (round(balance + realized + unreal_acct, 0)
+                         if (balance and realized is not None and not acct_gap) else None),
+        "unrealized_pnl": None if (missing or no_entry_l or no_entry_s or no_sh_l or no_sh_s) else round(unreal, 0),
+        "cur_risk": None if (missing or no_stop or no_sh_l or no_sh_s) else round(cur_risk, 0),
         "n_long": n_long, "n_short": n_short,
         "price_missing": missing, "stop_missing": no_stop, "entry_missing": no_entry_l + no_entry_s,
     }
@@ -1657,7 +1703,7 @@ def _positions_payload():
     open_views = _views[:len(open_rows)]
     return {"open": open_views,
             "closed": _views[len(open_rows):],
-            "account": _account_aggregates(open_views, ACCOUNT_BALANCE_TWD),
+            "account": _account_aggregates(open_views, ACCOUNT_BALANCE_TWD, store.realized_pnl_total()[1]),
             "account_balance": ACCOUNT_BALANCE_TWD, "max_positions": MAX_SIMULTANEOUS_POSITIONS}
 
 @app.route("/api/risk/portfolio")
@@ -2986,6 +3032,39 @@ def _inst_trading_chain(dates):
         return chain, ("unknown" if len(dates) > 1 else None)   # 判斷不了是否連續：只用最新一天，其餘當缺口
 
 
+_re_lq = _re.compile(r"[0-9A-Z]{4,6}")
+
+
+@app.route("/api/quotes/live")
+def api_quotes_live():
+    """2026-12-09 站主核准「盤中即時報價 30 秒內」：畫面（自選股卡、總覽）每 30 秒要的即時報價。
+    只讀不寫（realtime.hot_request）：會員只拿「公開清單」（最近一輪全市場快照今日成交值前 100 檔）裡的代號，
+    站主另外拿基本清單（進行中訊號、站主自選股）。要求的代號不登記、不影響抓什麼，回應與別人的要求無關（每人自選股彼此不可見）；
+    清單外的代號不回，畫面維持 5 分鐘快照。一次最多 60 檔，代號只收 4～6 碼英數字。
+    不讀全市場清單（Codex 第 5 輪：快取失效時會員請求會觸發清單下載）；回不回只看排程已發布的兩份清單。
+    代號放在請求標頭 X-LQ-Codes（不放網址：平台的請求日誌可能記下網址參數，自選股內容不能進日誌）。
+    不在盤中回 market_open=false。"""
+    import realtime
+    codes = []
+    for x in (request.headers.get("X-LQ-Codes") or "")[:1000].split(",")[:60]:
+        c = x.strip().split(".")[0].upper()
+        if _re_lq.fullmatch(c) and c not in codes:
+            codes.append(c)
+    live = realtime.hot_window()
+    now = _time.time()
+    out = {}
+    hv = realtime.hot_request(codes, owner=_viewer_is_owner()) if codes else {}
+    for c, h in hv.items():
+        p, pv = h.get("price"), h.get("prev_close")
+        out[c] = {"price": p, "prev_close": pv,
+                  "change": round(p - pv, 4) if p and pv else None,
+                  "change_pct": round((p / pv - 1) * 100, 2) if p and pv else None,
+                  "volume_lots": h.get("volume_lots"), "time": h.get("time"), "date": h.get("date"),
+                  "src": h.get("hot_src"), "source": "證交所 MIS" if h.get("hot_src") == "mis" else "鉅亨網（備援）",
+                  "age_sec": max(0, int(now - (h.get("hot_at") or now)))}
+    return jsonify({"ok": True, "market_open": live, "at": now, "quotes": out})
+
+
 @app.route("/api/quote/<code>")
 def api_quote(code):
     """單一檔盤中即時報價（官方：證交所 MIS；備援：富果）。抓不到就明講抓不到，不拿舊資料充數。"""
@@ -3789,7 +3868,8 @@ def api_quote_status():
                         "snapshot_cnyes": snap.get("n_cnyes"), "snapshot_fugle": snap.get("n_fugle"),
                         "backup_check": snap.get("backup_check"),
                         "cnyes": __import__("cnyes_quotes").status(),
-                        "yahoo": __import__("yahoo_quotes").status()})
+                        "yahoo": __import__("yahoo_quotes").status(),
+                        "hot": realtime.hot_status()})          # 2026-12-09 重點清單 30 秒報價（只給站主）
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -4665,7 +4745,7 @@ def api_force_scan():
 def api_performance():
     from state_store import store
     out = store.get_performance_summary()
-    if out.get("load_failed"):
+    if out.get("load_failed") or out.get("equity_curve_basis") == "unavailable":   # 曲線讀不到也不快取（Codex 第 5 輪）
         from flask import g as _g
         _g._pc_key = None     # 讀取失敗的結果不進伺服器快取，下一次請求重新讀資料庫
     return jsonify(out)

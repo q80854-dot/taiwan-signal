@@ -1766,6 +1766,165 @@ def _mis_low_check(snap, now):
                     "warning", ttl_sec=1800)
 
 
+_HOT_LOG = {"n": 0, "zero": 0}
+
+
+_HOT_BASE_C = {"at": 0.0, "v": None, "ok": False, "busy": False}
+_HOT_BASE_LOCK = threading.Lock()
+
+
+def _hot_base_pairs() -> list:
+    """基本清單：熱報價排程只讀快取，不在這一輪同步讀資料庫或全市場清單（Codex 第 6 輪：讀取卡住會讓排程錯過下一輪）。
+    快取超過 60 秒就在背景更新一次（同時只跑一個），這一輪沿用上一份；從來沒讀成功過就回空（這一輪不抓基本清單）。"""
+    now = _time.time()
+    with _HOT_BASE_LOCK:
+        v = _HOT_BASE_C["v"]
+        start = (v is None or now - _HOT_BASE_C["at"] >= 60) and not _HOT_BASE_C["busy"]
+        if start:
+            _HOT_BASE_C["busy"] = True
+    if start:
+        try:
+            threading.Thread(target=_hot_base_refresh, daemon=True, name="hot-base").start()
+        except Exception as e:
+            logger.warning(f"熱報價：基本清單背景更新無法啟動 {type(e).__name__}")
+            with _HOT_BASE_LOCK:
+                _HOT_BASE_C["busy"] = False
+    return list(v or [])
+
+
+def _hot_base_refresh() -> None:
+    """背景更新基本清單。全部來源都讀成功才當成新的有效清單；有任何來源失敗就保留上一份成功結果，10 秒後再試
+    （Codex 第 6 輪：資料庫暫時斷線時回的空清單不能當成有效結果快取 60 秒）。"""
+    t = _time.time()
+    try:
+        v, ok = _hot_base_pairs_status()
+    except Exception as e:
+        logger.warning(f"熱報價：基本清單更新失敗 {type(e).__name__}")
+        v, ok = None, False
+    with _HOT_BASE_LOCK:
+        if ok:
+            _HOT_BASE_C.update(at=t, v=list(v), ok=True)
+        else:
+            if v is not None and not _HOT_BASE_C["ok"]:
+                _HOT_BASE_C["v"] = list(v)               # 從沒完整成功過：先用讀到的部分，總比沒有好
+            _HOT_BASE_C["at"] = t - 50                   # 10 秒後再試
+        _HOT_BASE_C["busy"] = False
+
+
+def _hot_base_pairs_read() -> list:
+    return _hot_base_pairs_status()[0]
+
+
+def _hot_site_watchlist(store) -> list:
+    """站內自選股（站主維運用）。直接查詢：store.watchlist_get() 失敗會吞掉例外回空清單，分不出「沒有」與「讀不到」（Codex 第 7 輪）。"""
+    with store._conn() as conn:
+        return [dict(r) for r in conn.execute("SELECT ticker, code FROM watchlist").fetchall()]
+
+
+def _hot_base_pairs_status():
+    """回 (代號清單, 全部來源都讀成功)。重點清單的基本代號（2026-12-09 站主核准）：進行中訊號、站主自選股（站內＋站主的會員自選股）。
+    會員自選股不在這裡讀、也不登記：會員畫面只讀公開清單（今日成交值前 100 檔，見 realtime.hot_request）。
+    權值股不放（審查後拿掉）：熱報價只供自選股卡與部位現價顯示，權值股的畫面不讀這一層，放進來只是多打 MIS。"""
+    from state_store import store
+    out = []
+    ok = True
+    t0 = _time.time()
+    try:
+        for r in store.get_open_signals(strict=True) or []:        # strict：讀不到要丟例外，不回空清單
+            t = str(r.get("ticker") or "")
+            c = str(r.get("code") or t.split(".")[0])
+            out.append((c, "OTC" if t.upper().endswith(".TWO") else ("TSE" if t else None)))
+    except Exception as e:
+        logger.warning(f"熱報價：讀進行中訊號失敗 {type(e).__name__}")
+        ok = False
+    try:
+        for w in _hot_site_watchlist(store):
+            t = str(w.get("ticker") or "")
+            out.append((str(w.get("code") or t.split(".")[0]), "OTC" if t.upper().endswith(".TWO") else None))
+    except Exception as e:
+        logger.warning(f"熱報價：讀站內自選股失敗 {type(e).__name__}")
+        ok = False
+    try:
+        import members as _mb
+        out += [(c, None) for c in sorted(_mb.owner_watch_codes() or ())]
+    except Exception as e:
+        logger.warning(f"熱報價：讀站主自選股失敗 {type(e).__name__}")
+        ok = False
+    try:                                                     # 補上市場別：不知道市場時 MIS 要兩邊都問（請求數加倍）
+        from stock_universe import build_full_universe
+        mk = {s.get("code"): s.get("market") for s in build_full_universe() if s.get("code")}
+        if not mk:                                               # 備援清單也是空的：不可把全部代號當成「不在清單」丟掉
+            raise RuntimeError("全市場清單是空的")
+        out = [(c, m or mk.get(c)) for c, m in out if c in mk]   # 不在全市場清單的代號（已下市、錯字）不問
+    except Exception as e:
+        logger.warning(f"熱報價：讀全市場清單失敗 {type(e).__name__}")
+        ok = False
+        out = [(c, m) for c, m in out if m]                      # 市場別不明的這一輪不問（否則 MIS 兩邊都問、請求加倍）
+    if (getattr(store, "last_read_error_at", 0.0) or 0.0) >= t0:   # 資料庫讀取函式吞掉錯誤回空清單：也算沒讀成功
+        ok = False
+    return out, ok
+
+
+_HOT_HOL = {"at": 0.0, "hol": False}
+_HOT_SEED = {"at": 0.0}
+
+
+def _hot_seed_pool() -> None:
+    """公開清單還是空的（重啟後、今天第一輪全市場快照之前）：用資料庫裡最近一輪快照存下的公開清單（snapshot 的 hot_pool）。
+    只用公開市場資料；清單只決定抓哪些代號，報價本身仍是這一輪即時抓、並檢查日期是今天。10 分鐘最多試一次。"""
+    import time as _t
+    import realtime
+    if realtime.hot_pool_codes() or _t.time() - _HOT_SEED["at"] < 600:
+        return
+    _HOT_SEED["at"] = _t.time()
+    try:
+        from state_store import store
+        hp = (store.get_meta("intraday_snapshot", None) or {}).get("hot_pool") or {}
+        n = realtime.hot_pool_load(hp.get("pairs") or [], hp.get("day"))
+        if n:
+            logger.info(f"熱報價：公開清單以 {hp.get('day')} 快照的排名初始化 {n} 檔（等今天的全市場快照更新）")
+    except Exception as e:
+        logger.warning(f"熱報價：公開清單初始化失敗 {type(e).__name__}")
+
+
+def _hot_holiday() -> bool:
+    """臨時休市（颱風）或國定假日：與全市場快照同一判斷（get_market_session），5 分鐘查一次。"""
+    import time as _t
+    if _t.time() - _HOT_HOL["at"] > 300:
+        try:
+            from data_fetcher import get_market_session
+            _HOT_HOL["hol"] = get_market_session().get("session") == "holiday"
+        except Exception:
+            _HOT_HOL["hol"] = True                      # 查不到就當休市：這一層只是加速顯示，寧可不打 MIS
+        _HOT_HOL["at"] = _t.time()
+    return _HOT_HOL["hol"]
+
+
+def job_hot_quotes():
+    """2026-12-09 站主核准：重點清單每 30 秒更新盤中即時報價（只供畫面顯示；見 realtime.hot_refresh）。
+    公開清單（今日成交值前 100 檔）與基本清單（進行中訊號、站主自選股）分開抓；會員的要求不影響抓什麼。"""
+    import realtime
+    if not realtime.hot_window() or _hot_holiday():
+        return
+    _hot_seed_pool()
+    try:
+        r = realtime.hot_refresh(_hot_base_pairs)          # 傳函式：公開清單發布之後才讀基本清單
+    except Exception as e:
+        logger.warning(f"熱報價更新失敗：{type(e).__name__}")
+        return
+    if r.get("skipped"):
+        return
+    _HOT_LOG["n"] += 1
+    _HOT_LOG["zero"] = _HOT_LOG["zero"] + 1 if not ((r.get("pub_ok") or 0) + (r.get("base_ok") or 0)) else 0
+    _msg = (f"公開清單 {r.get('pub_ok')}/{r.get('pool')} 檔、基本清單 {r.get('base_ok')}/{r.get('base')} 檔、"
+            f"鉅亨補 {r.get('cnyes')} 檔、耗時 {r.get('secs')}s"
+            + ("、MIS 暫停中" if r.get("mis_paused") else "") + ("、基本清單這一輪時間不夠未抓" if r.get("base_skipped") else "") + (f"、鉅亨未用：{r.get('cnyes_skip')}" if r.get("cnyes_skip") else ""))
+    if _HOT_LOG["zero"] == 2 or (_HOT_LOG["zero"] > 2 and _HOT_LOG["zero"] % 10 == 0):   # 連續 2 輪（約 1 分鐘）一檔都沒取到；之後每 10 輪再提一次
+        logger.warning(f"熱報價：連續 {_HOT_LOG['zero']} 輪一檔都沒取到（{_msg}）")
+    elif _HOT_LOG["n"] % 10 == 1:                        # 約每 5 分鐘記一次
+        logger.info(f"熱報價：{_msg}")
+
+
 def job_intraday_snapshot():
     """盤中每 5 分鐘：用證交所 MIS（官方即時）抓全市場報價，整份存進資料庫（meta intraday_snapshot）。
     13:33 之後的那一輪（13:35）同時存當日定案 OHLCV。"""
@@ -3071,7 +3230,7 @@ def _on_job_error(event):
 
 
 # 每分鐘／每幾分鐘的暖快取工作漏一次下一輪就補上，不需要通知站主
-_MISSED_QUIET = {"intraday_check", "heartbeat", "market_overview_warm", "world_warm", "warm_instrument", "econ_warm", "positions_warm", "watch_ohlcv_warm",
+_MISSED_QUIET = {"hot_quotes", "intraday_check", "heartbeat", "market_overview_warm", "world_warm", "warm_instrument", "econ_warm", "positions_warm", "watch_ohlcv_warm",
                  # 高頻、下一輪就會再跑，且另有資料落後／MIS 不足告警把關的工作：漏一輪不通知（避免主機忙時洗版）
                  "scheduler_tick", "intraday_snapshot", "final_bars", "freshness_poll", "freshness_poll_offhours",
                  "typhoon_watch", "news_watch", "revenue_watch",
