@@ -81,6 +81,7 @@ def _fresh(monkeypatch):
     monkeypatch.setenv("YAHOO_FALLBACK", "1")
     monkeypatch.setattr(yq, "_block", {"until": 0.0, "why": None})
     monkeypatch.setattr(yq, "_inflight", {"n": 0})
+    monkeypatch.setattr(yq, "_absent", {})                # 12/09：找不到代號的記錄每個測試各自從空開始
 
 
 def test_fetch_market_paginates_stops_early_and_skips_warrant_sectors(monkeypatch):
@@ -171,6 +172,7 @@ def _snap_env(monkeypatch, hm, mis, yahoo):
     monkeypatch.setattr(realtime, "now_tpe", lambda: TZ.localize(datetime(2026, 12, 8, hm // 60, hm % 60)))
     monkeypatch.setattr(realtime, "fetch_mis", lambda pairs, workers=3, **k: dict(mis))
     monkeypatch.setattr(realtime, "fetch_indices", lambda *a, **k: {})
+    monkeypatch.setattr(realtime, "_load_exdiv_today", lambda today: set())   # 12/09：除權息名單不連網
     monkeypatch.setattr("freshness.expected_date", lambda h, now=None, **k: "2026-12-07")
     called = {}
 
