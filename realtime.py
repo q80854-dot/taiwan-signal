@@ -1041,6 +1041,37 @@ def _official_prev_closes(universe: List[Dict], today: str) -> Dict[str, float]:
     return out
 
 
+# 2026-12-09 站主指示（盤中 MIS 常缺漏，備援要能隨時補且正確）：當天官方除權除息名單（TWT48U／櫃買預告表）。
+# None＝今天的名單無法確認（不放行無漲跌幅限制的 ETF）；set＝今天除權息的代號。由 snapshot() 每輪更新。
+_exdiv_today: Dict = {"day": None, "codes": None}
+
+
+def _load_exdiv_today(today: str) -> Optional[set]:
+    """今天（台北）除權除息的代號集合；任一市場的預告表取不到（也沒有可沿用的最後一份）就回 None（無法確認）。
+    沿用的最後一份（7 天內）可接受：除權息日都會提前公告在預告表上。"""
+    try:
+        import calendar_events
+        v = calendar_events.get_ex_dividend(days=21) or {}
+    except Exception as e:
+        logger.warning(f"snapshot：除權除息預告表取不到 {type(e).__name__}")
+        return None
+    if v.get("error") or v.get("unavailable_markets") or v.get("as_of") != today:
+        return None
+    return {str(x.get("code") or "").strip() for x in (v.get("items") or []) if x.get("date") == today}
+
+
+def _nolimit_etf_ref_ok(code: str, q: Dict) -> bool:
+    """無漲跌幅限制的 ETF（多為追蹤海外指數）：來源不給漲跌停價，原本無從由漲跌停反推「今天參考價＝昨收」而整檔不收
+    （12/09 實測約 260 檔 ETF 因此盤中缺價）。改以官方除權除息名單確認：今天不在名單上，參考價就是昨收。
+    只限 ETF（代號 00 開頭）、兩邊漲跌停價都沒給；今天的名單無法確認時照舊不收。"""
+    if not (str(code).startswith("00") and q.get("no_price_limit")):
+        return False
+    if q.get("limit_up") or q.get("limit_down"):
+        return False
+    codes = _exdiv_today.get("codes") if _exdiv_today.get("day") == q.get("date") else None
+    return codes is not None and code not in codes
+
+
 def _prev_ok(code, q, off_prev: Dict, check: Dict) -> bool:
     """備援列的昨收必須逐檔核對成功才收（Codex 12/08 第 7 輪：核對不可被跳過）：
     來源原始昨收（prev_raw；來源自己判斷不可靠而把 prev_close 留空時也照樣核對）必須等於官方上一交易日收盤價。
@@ -1062,12 +1093,16 @@ def _prev_ok(code, q, off_prev: Dict, check: Dict) -> bool:
         check["checked"] += 1
         check["bad"] += 1
         return False
+    _nolimit = False
     if q.get("ref_mismatch"):
-        # 昨收與官方相符，但來源的今日漲跌停推不出這個昨收（或沒給漲跌停、無從確認）：今天的參考價可能不是昨收（除權息、減資）。
-        # 來源可能仍把舊價配上今天時間，價格也落在漲跌幅帶內，逐列檢查擋不住；這種日子寧可缺價
-        # （計入 exdiv，不算來源錯誤，也不進不符比例的分母，免得稀釋降級門檻；Codex 12/08 第 9、10 輪）
-        check["exdiv"] = check.get("exdiv", 0) + 1
-        return False
+        if _nolimit_etf_ref_ok(code, q):
+            _nolimit = True                      # 無漲跌幅 ETF、今天不在官方除權息名單：參考價＝昨收（下面仍做價格範圍檢查）
+        else:
+            # 昨收與官方相符，但來源的今日漲跌停推不出這個昨收（或沒給漲跌停、無從確認）：今天的參考價可能不是昨收（除權息、減資）。
+            # 來源可能仍把舊價配上今天時間，價格也落在漲跌幅帶內，逐列檢查擋不住；這種日子寧可缺價
+            # （計入 exdiv，不算來源錯誤，也不進不符比例的分母，免得稀釋降級門檻；Codex 12/08 第 9、10 輪）
+            check["exdiv"] = check.get("exdiv", 0) + 1
+            return False
     check["checked"] += 1
     lo_b, hi_b = oc * 0.895, oc * 1.105
     for k in ("price", "open", "high", "low"):
@@ -1075,6 +1110,15 @@ def _prev_ok(code, q, off_prev: Dict, check: Dict) -> bool:
         if v and not (lo_b <= v <= hi_b):
             check["band"] = check.get("band", 0) + 1
             return False
+    if _nolimit:
+        # 來源解析時因無法確認參考價而把昨收留空：確認後補回官方昨收（＝來源原始昨收），漲跌才算得出來
+        p = _num(q.get("price"))
+        q["prev_close"] = oc
+        q["nolimit_ref_ok"] = True
+        if p:
+            q["change"] = round(p - oc, 2)
+            q["change_pct"] = round((p / oc - 1) * 100, 2)
+        check["nolimit_etf"] = check.get("nolimit_etf", 0) + 1
     return True
 
 
@@ -1335,6 +1379,10 @@ def snapshot(universe: List[Dict]) -> Dict:
     need = [c for c, _m in pairs if _gap(c)] if _win else []
     off_prev = _official_prev_closes(universe, _today0)
     _off_cache.update(day=_today0, map=off_prev, at=time.time())     # 風控現價的富果備援也用同一份官方昨收核對
+    if need and not (_exdiv_today.get("day") == _today0 and _exdiv_today.get("codes") is not None):
+        # 今天的除權除息名單盤中不會變：當天成功載入一次就沿用；取不到（None）的輪次下一輪再試，這一輪無漲跌幅 ETF 照舊不收
+        _xd_end = min(deadline - 60, time.time() + 25)
+        _exdiv_today.update(day=_today0, codes=_capped(lambda: _load_exdiv_today(_today0), _xd_end, None, "除權息名單"))
     chk: Dict[str, Dict] = {}
     if need and not off_prev:
         chk["off_prev"] = "官方上一交易日收盤底表不可用：備援無法逐檔核對昨收，這一輪不採用"
@@ -1446,6 +1494,11 @@ def snapshot(universe: List[Dict]) -> Dict:
                 q["backup_src"] = "yahoo"
             chk["yahoo"] = {"asked": len(ask), "used": len(yq), "prev": ypv, "demoted": _demoted("yahoo"),
                             "why": _bk_health["yahoo"]["why"] if _demoted("yahoo") else None}
+            try:                                  # Yahoo 自己的狀態（冷卻中、類股掃描）一併寫進日誌，事後才看得出為何沒補到（12/09）
+                _yst = yahoo_quotes.status()
+                chk["yahoo"].update(mode=_yst.get("last_mode"), err=_yst.get("last_error"), got=len(got))
+            except Exception:
+                pass
         except Exception as e:
             logger.warning(f"snapshot：Yahoo 備援失敗 {e}")
     # ---- 富果（第三備援：少數成交量大的）----
