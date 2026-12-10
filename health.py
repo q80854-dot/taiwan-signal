@@ -192,24 +192,46 @@ def check_engine():
         info = _bot_info_cached()
         if info.get("username"):
             out.append(_c("Telegram 推播", "ok", f"Bot @{info['username']} 連線正常" + _mail_note))
+        elif info.get("_kind") == "unreachable":
+            # 2026-12-09：網路短暫不穩（重試後仍連不上）不等於 Token 失效，列「檢查無法完成」而非異常，下一輪再確認
+            out.append(_c("Telegram 推播", "unknown",
+                          f"getMe 重試後仍連不上（{info.get('_why') or '原因不明'}），Token 未確認失效，下一輪健檢再確認" + _mail_note))
         else:
-            out.append(_c("Telegram 推播", "fail", "已設定但 getMe 失敗：Token 可能失效或 Telegram 連不上" + _mail_note))
+            why = info.get("_why")
+            out.append(_c("Telegram 推播", "fail",
+                          (f"已設定但 getMe 失敗（{why}）：Token 可能失效或被撤銷" if why else
+                           "已設定但 getMe 失敗：Token 可能失效或 Telegram 連不上") + _mail_note))
     return out
 
 
 _BOT_INFO = {"t": 0.0, "v": {}}
+import threading as _threading  # noqa: E402
+_BOT_LOCK = _threading.Lock()   # 健檢頁與排程同時到期時只打一次 getMe（Codex 第 6 輪）
 
 
 def _bot_info_cached(ttl: float = 300.0) -> dict:
     """getMe 結果快取 5 分鐘（健檢頁頻繁刷新時不必每次都打 Telegram）。"""
     import time as _t
-    if _t.time() - _BOT_INFO["t"] < ttl:
+    # 成功結果快取 ttl 秒；失敗只快取 60 秒（原本失敗也快取 5 分鐘，網路恢復後健檢頁仍顯示異常）
+    def _fresh():
+        return _t.time() - _BOT_INFO["t"] < (ttl if _BOT_INFO["v"].get("username") else min(ttl, 60.0))
+    if _fresh():
         return _BOT_INFO["v"]
+    with _BOT_LOCK:
+        if _fresh():                                  # 等鎖期間別的執行緒已更新
+            return _BOT_INFO["v"]
+        return _bot_info_refresh(_t)
+
+
+def _bot_info_refresh(_t) -> dict:
     try:
         import telegram_bot
-        v = telegram_bot.get_bot_info() or {}
-    except Exception:
-        v = {}
+        r = telegram_bot.check_bot()
+        v = dict(r.get("info") or {})
+        if r.get("kind") != "ok":
+            v.update(_kind=r.get("kind"), _why=r.get("why"))
+    except Exception as e:
+        v = {"_kind": "unreachable", "_why": type(e).__name__}
     _BOT_INFO.update(t=_t.time(), v=v)
     return v
 
@@ -420,20 +442,18 @@ def check_infra():
         out.append(_c("對外資料來源連線", lvl, msg + "（詳見「資料更新狀態」頁的連線檢測）"))
     except Exception as e:
         out.append(_c("對外資料來源連線", "unknown", str(e)))
-    # 4 記憶體用量（容器資源）
+    # 4 記憶體用量（容器資源）。12/09 站主核准：門檻改為「占容器上限比例」（≥60% 警告、≥80% 嚴重）。
+    # 原本固定 480 MB 是 512 MB 方案時訂的，換成 2 GB 方案後 535 MB（約 26%）也會誤報。
     try:
-        import os as _os
-        rss = None
-        try:
-            with open(f"/proc/{_os.getpid()}/status") as f:
-                for ln in f:
-                    if ln.startswith("VmRSS:"):
-                        rss = int(ln.split()[1]) / 1024  # MB
-                        break
-        except Exception:
-            pass
-        if rss is not None:
-            out.append(_c("記憶體用量", "warn" if rss > 480 else "ok", f"本進程 RSS 約 {round(rss)} MB"))
+        import mem_watch
+        d = mem_watch.describe()
+        if d["rss_mb"] is not None:
+            if d["limit_mb"]:
+                msg = (f"本進程 RSS 約 {d['rss_mb']} MB，占容器上限 {d['limit_mb']} MB 的 {d['pct']}%"
+                       f"（≥{mem_watch.WARN_PCT}% 警告、≥{mem_watch.FAIL_PCT}% 嚴重）")
+            else:
+                msg = f"本進程 RSS 約 {d['rss_mb']} MB（讀不到容器上限，無法判斷占比）"
+            out.append(_c("記憶體用量", d["level"], msg))
     except Exception:
         pass
     return out

@@ -1223,10 +1223,31 @@ def set_webhook(webhook_url: str, secret_token: str = "") -> bool:
         return False
 
 def get_bot_info() -> Dict:
-    try:
-        r = requests.get(f"{BASE_URL}/getMe", timeout=10)
-        if r.status_code == 200:
-            return r.json().get("result", {})
-    except:
-        pass
-    return {}
+    return check_bot()["info"]
+
+
+def check_bot(tries: int = 2, gap: float = 2.0) -> Dict:
+    """呼叫 getMe 確認 bot 可用。2026-12-09 站主收到「getMe 失敗：Token 可能失效」告警，但告警本身照常送達；
+    同時段 MIS、櫃買也連線中斷，研判是對外網路短暫不穩。原本只試一次、例外全部吞掉，分不出「Token 失效」與「暫時連不上」。
+    回 {"kind": "ok"|"invalid"|"unreachable", "info": {...}, "why": 原因}：
+    - invalid：Telegram 明確回 401／404（Token 被撤銷或填錯），不重試；
+    - unreachable：逾時、連線錯誤、5xx、429 等，間隔 gap 秒重試，tries 次都失敗才回。"""
+    why = ""
+    for i in range(max(1, tries)):
+        if i:
+            time.sleep(gap)
+        try:
+            r = requests.get(f"{BASE_URL}/getMe", timeout=8)   # 健檢頁也會同步呼叫：最壞 8＋2＋8 秒
+            if r.status_code == 200:
+                info = (r.json() or {}).get("result") or {}
+                if info.get("username"):
+                    return {"kind": "ok", "info": info, "why": ""}
+                why = "回應缺少 bot 名稱"
+            elif r.status_code in (401, 404):
+                return {"kind": "invalid", "info": {}, "why": f"Telegram 回 HTTP {r.status_code}"}
+            else:
+                why = f"Telegram 回 HTTP {r.status_code}"
+        except Exception as e:
+            why = type(e).__name__                      # 只記例外類別：錯誤訊息可能含帶 Token 的網址
+    logger.warning(f"check_bot: getMe 連續 {max(1, tries)} 次失敗（{why}）")
+    return {"kind": "unreachable", "info": {}, "why": why}

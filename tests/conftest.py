@@ -28,6 +28,8 @@ def _reset_protect():
     _app = sys.modules.get("app")              # 公開 API 共用結果（2026-12-03 稽核）：測試間不共用
     if _app is not None and hasattr(_app, "_RESP_CACHE"):
         _app._RESP_CACHE.clear()
+    if _app is not None and hasattr(_app, "_PERF_CACHE"):   # 12/09：/api/state 勝率統計 60 秒快取，測試間不共用
+        _app._PERF_CACHE.update(t=0.0, v=None)
     _rt = sys.modules.get("realtime")          # 富果每分鐘共用額度、盤中備援降級狀態與官方昨收快取：測試間不共用（12/08）
     if _rt is not None:
         try:
@@ -189,4 +191,18 @@ def _reset_backup_health():
     m = sys.modules.get("cnyes_quotes")
     if m is not None:
         m._block.update(until=0.0, why=None)
+    m = sys.modules.get("realtime")                 # 2026-12-09：當天除權除息名單（無漲跌幅 ETF 參考價確認）每個測試從未載入開始
+    if m is not None and hasattr(m, "_exdiv_today"):
+        m._exdiv_today.update(day=None, codes=None, at=0.0)
+        th = m._exdiv_job.get("th")
+        if th is not None:
+            th.join(2)
+        m._exdiv_job["th"] = None
+        m._exdiv_src["at"] = None
+    if m is not None and hasattr(m, "_last_tick"):     # 2026-12-10：每檔最近採用的成交時間（備援不得倒退）
+        m._last_tick.update(day=None, sec={})
+    m = sys.modules.get("yahoo_quotes")             # 2026-12-09：掃完類股仍找不到的代號記錄
+    if m is not None and hasattr(m, "_absent"):
+        m._absent.clear()
+        m._absent_hit.clear()
     yield

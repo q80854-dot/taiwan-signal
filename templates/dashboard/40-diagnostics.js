@@ -84,8 +84,19 @@ async function fetchAdminTools(){
     el.innerHTML=
       `市場狀態：<b>${escH(m.session_zh||'—')}</b>　｜　記憶體：<b>${d.memory_mb!=null?d.memory_mb+' MB':'—'}</b>　｜　記憶體快取：<b>${d.cache_entries!=null?d.cache_entries+' 筆':'—'}</b><br>`
       +`最後掃描：<b>${d.last_scan?escH(toTaipeiStr(d.last_scan)||d.last_scan):'尚無'}</b>${d.scanning?'　<span style="color:var(--warn)">（掃描進行中）</span>':''}<br>`
-      +`接下來的排程：${jobs.length?jobs.map(j=>`${escH(j.id)}＠${escH(j.next||'—')}`).join('、'):'—'}`;
+      +`接下來的排程：${jobs.length?jobs.map(j=>`${escH(j.id)}＠${escH(j.next||'—')}`).join('、'):'—'}`
+      +_memDetail(d);
   }catch(e){el.textContent='狀態載入失敗，稍後再試。';}
+}
+// 12/09 記憶體明細（改善規劃第 0 步）：占容器上限比例、開機後最高、增加較多的工作／請求、前幾大快取
+function _memDetail(d){
+  const m=d.memory||{};if(m.rss_mb==null)return '';
+  const pct=m.pct!=null?`，占上限 ${m.limit_mb} MB 的 ${m.pct}%`:'（讀不到容器上限）';
+  const rec=(d.memory_recent||[]).slice(0,5).map(r=>`${escH(r.at)} ${r.kind==='job'?'排程':'請求'} ${escH(r.name)} +${r.delta_mb} MB`).join('<br>')||'目前沒有單次增加 20 MB 以上的紀錄';
+  const cs=(d.memory_caches||[]).slice(0,6).map(c=>`${escH(c.name)}：${c.n} 筆，約 ${c.mb} MB${c.estimated?'（推估）':''}`).join('<br>')||'—';
+  return `<details style="margin-top:6px"><summary>記憶體明細：目前 ${m.rss_mb} MB${pct}；開機後最高 ${m.peak_mb!=null?m.peak_mb+' MB（'+escH(m.peak_at||'')+'）':'—'}</summary>`
+    +`<div style="margin-top:4px"><b>單次增加較多</b>（多個工作同時跑時會互相疊加，僅供追查）<br>${rec}</div>`
+    +`<div style="margin-top:4px"><b>較大的記憶體快取</b><br>${cs}</div></details>`;
 }
 async function adminTool(action,btn){
   if(btn){btn.disabled=true;var _t=btn.textContent;btn.textContent='執行中…';}

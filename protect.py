@@ -143,7 +143,7 @@ MEMBER_GET_RULES = frozenset({
     "/api/my/feedback", "/api/my/notifications", "/api/my/prefs", "/api/my/watchlist", "/api/my/watchlist/news",
     "/api/news/watch", "/api/performance", "/api/public/heartbeat", "/api/public/pulse",
     "/api/public/research-snapshots", "/api/public/research-snapshots/<int:snap_id>", "/api/public/summary",
-    "/api/quote/<code>", "/api/quote_status", "/api/regime", "/api/report/<kind>", "/api/screener", "/api/state",
+    "/api/quote/<code>", "/api/quote_status", "/api/quotes/live", "/api/regime", "/api/report/<kind>", "/api/screener", "/api/state",
     "/api/stock_report/<code>", "/api/taifex", "/api/universe", "/api/world",
 })
 

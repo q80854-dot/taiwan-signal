@@ -51,6 +51,9 @@ _inflight = {"n": 0}       # 背景還在跑的請求數；滿了就不再送（
 _block = {"until": 0.0, "why": None}    # Yahoo 明確拒絕（429／403／挑戰頁）後跨輪冷卻，期間不打任何 Yahoo 端點
 _BLOCK_SEC = 300
 _SWEEP_SEC = 60            # 指定代號查詢失敗、退回掃類股時，最多用多少秒（不拖住整份快照）
+_ABSENT_SEC = 1800         # 完整掃過全部類股仍找不到今天成交的代號：30 分鐘內不再為它掃類股（指定代號查詢照常每輪問）
+_absent: Dict[str, float] = {}   # 「代號@市場」→ 記錄時間（2026-12-09：停牌、尚無成交的代號每輪觸發整輪類股掃描，一輪多達上百個請求）
+_absent_hit: Dict[str, float] = {}   # 「代號@市場」→ 最近一次查到今天成交的時間（較早開始的掃描不可把它寫回找不到）
 
 
 def enabled() -> bool:
@@ -151,6 +154,14 @@ def parse_sectors(html: str) -> List[Tuple[str, str, str]]:
 _BOND_ETF = re.compile(r"00\d{3,4}B")
 
 
+def _no_limit(v) -> bool:
+    """來源明確表示「沒有漲跌停價」：空值，或 Yahoo 對無漲跌幅 ETF 給的 {"raw": "-"}（12/09 實測 00646、00687B）。
+    其他看不懂的值（例如 0、亂碼）不算，照舊當成漲跌停價缺漏。"""
+    if isinstance(v, dict):
+        v = v.get("raw")
+    return v in (None, "", "-", {})
+
+
 def parse_row(x: Dict, today: str) -> Optional[Dict]:
     """Yahoo 一筆報價轉成與 realtime.parse_mis_row 相同的欄位。成交時間不是今天的，日期照實填（呼叫端判斷）。"""
     sym = str(x.get("symbol") or "")
@@ -195,7 +206,7 @@ def parse_row(x: Dict, today: str) -> Optional[Dict]:
          "volume_shares": vol,
          "limit_up": lu, "limit_down": ld,
          # Yahoo 對無漲跌幅限制的標的（部分 ETF、新上市前五日）不給漲跌停價；與 MIS 的佔位值語義一致：兩個都缺就標示
-         "no_price_limit": x.get("limitUpPrice") in (None, "", {}) and x.get("limitDownPrice") in (None, "", {}),
+         "no_price_limit": _no_limit(x.get("limitUpPrice")) and _no_limit(x.get("limitDownPrice")),
          "time": tm, "date": date, "source": "Yahoo 股市（備援）",
          "vol_zero": _is_zero(x.get("volume"))}
     if price and prev:
@@ -258,9 +269,10 @@ def _json(r):
         return r.json()
 
 
-def _get(sess, url: str, end: float):
+def _get(sess, url: str, end: float, html_ok: bool = False):
     """GET，整個請求（連線、等標頭、讀本文）都不超過期限 end：在背景執行緒跑，到期就不等它（Codex 12/08 第 3、4 輪）。
-    背景那個請求最晚在連線 4＋讀取閒置 8 秒、或下一塊資料到達時自行結束。"""
+    背景那個請求最晚在連線 4＋讀取閒置 8 秒、或下一塊資料到達時自行結束。
+    html_ok：這個網址本來就是網頁（類股清單頁），回 HTML 不算被擋（2026-12-09 正式站日誌：誤判讓 Yahoo 整天冷卻）。"""
     left = end - time.time()
     if left < 1:
         raise RuntimeError("期限已到")
@@ -281,11 +293,11 @@ def _get(sess, url: str, end: float):
             with _lock:
                 _inflight["n"] -= 1
         raise RuntimeError("請求超過期限")
-    _check_block(r)
+    _check_block(r, html_ok=html_ok)
     return r
 
 
-def _check_block(r):
+def _check_block(r, html_ok: bool = False):
     code = getattr(r, "status_code", 200)
     if code in (429, 403):
         try:
@@ -293,6 +305,8 @@ def _check_block(r):
         except (TypeError, ValueError):
             ra = 0
         raise Blocked(f"HTTP {code}", max(_BLOCK_SEC, min(ra, 3600)))
+    if html_ok:
+        return                                  # 網頁端點回網頁是正常的；真的是驗證頁時解析不到類股，由呼叫端當一般失敗處理（不設跨輪冷卻）
     ct = str((getattr(r, "headers", None) or {}).get("Content-Type") or "")
     if code == 200 and "html" in ct.lower() and "json" not in ct.lower():
         raise Blocked("回應是網頁（可能是驗證／挑戰頁）", _BLOCK_SEC)
@@ -305,7 +319,7 @@ def _sectors(sess, pacer, today: str, end: float) -> List[Tuple[str, str, str]]:
     pacer.wait()
     if time.time() >= end - _REQ_MAX:
         raise RuntimeError("期限將到，不抓類股頁")
-    r = _get(sess, CLASS_URL, end)
+    r = _get(sess, CLASS_URL, end, html_ok=True)
     if r.status_code != 200:
         raise RuntimeError(f"類股頁 HTTP {r.status_code}")
     lst = parse_sectors(r.text)
@@ -323,12 +337,17 @@ def usable(q: Optional[Dict], today: str) -> bool:
 
 
 def fetch_market(want, today: str, session=None, budget_sec: float = _BUDGET_SEC,
-                 deadline: Optional[float] = None) -> Dict[str, Dict]:
+                 deadline: Optional[float] = None, sweep: bool = True, ordered: bool = False) -> Dict[str, Dict]:
     """抓 want 這些代號今天的 Yahoo 報價。回傳 {code: quote}，只含 usable、且與要求市場相同的列；失敗或到期回已拿到的部分。
     want：代號清單，或 {代號: 市場 "TSE"／"OTC"}（給了市場就只收同市場的列；轉板期間不補到另一市場）。
-    先用指定代號查詢（每次 50 檔）；查詢失敗的那幾批改掃類股補。deadline：絕對時間（time.time()）。"""
+    先用指定代號查詢（每次 50 檔）；查詢失敗的那幾批改掃類股補（sweep=False 不掃，2026-12-10 比新舊用）。
+    deadline：絕對時間（time.time()）。
+    ordered=True：依 want 給的順序分批送（時間不夠時先送前面的；2026-12-10 比新舊依成交量排序用），預設依代號排序。
+    送出（含嘗試送出）的檔數記在 status()["last_sent"]。"""
     mkt = {str(c): m for c, m in want.items() if c} if isinstance(want, dict) else {}
+    order = list(dict.fromkeys(str(c) for c in want if c)) if ordered else None
     want = {str(c) for c in want if c}
+    _stats["last_sent"] = 0
     out: Dict[str, Dict] = {}
     if not want or not enabled():
         return out
@@ -341,15 +360,41 @@ def fetch_market(want, today: str, session=None, budget_sec: float = _BUDGET_SEC
     t0 = time.time()
     end = min(t0 + budget_sec, deadline) if deadline else t0 + budget_sec
     _stats["last_error"] = None
-    st = {"fails": 0}
+    st = {"fails": 0, "sent": 0}
     pacer = _Pacer(_GAP)
     mode = "list"
     try:
-        failed = _by_symbols(sess, pacer, today, want, mkt, out, end, st)
-        if failed and time.time() < end - _REQ_MAX:
+        failed = _by_symbols(sess, pacer, today, want, mkt, out, end, st, order)
+        _now = time.time()
+
+        def _ak(c):                              # 依代號＋要求的市場分開記（轉板時另一市場的紀錄不套用；Codex 12/09）
+            return f"{c}@{mkt.get(c) or ''}"
+        with _lock:
+            for k in [k for k, at in _absent.items() if _now - at >= _ABSENT_SEC]:
+                _absent.pop(k, None)
+            for k in [k for k, at in _absent_hit.items() if _now - at >= _ABSENT_SEC]:
+                _absent_hit.pop(k, None)
+            for c in out:
+                _absent.pop(_ak(c), None)        # 查到今天成交：清掉舊紀錄，之後漏列時照樣掃類股補
+                _absent_hit[_ak(c)] = _now
+            skip = {c for c in failed if _ak(c) in _absent}
+        to_sweep = (failed - set(out) - skip) if sweep else set()
+        if skip:
+            _stats["absent_skipped"] = len(skip)
+        if to_sweep and time.time() < end - _REQ_MAX:
             mode = "list+sweep"                  # 指定代號查詢失敗的那幾檔，改掃類股補（自己的短預算）
             st["fails"] = 0
-            _scan(sess, pacer, today, failed - set(out), out, min(end, time.time() + _SWEEP_SEC), st, mkt)
+            left = _scan(sess, pacer, today, to_sweep, out, min(end, time.time() + _SWEEP_SEC), st, mkt)
+            with _lock:
+                _hit_at = time.time()
+                for c in to_sweep & set(out):    # 類股掃描查到的也記「查到」，並清掉別的呼叫剛寫的找不到（Codex 12/09 第 3 輪）
+                    _absent.pop(_ak(c), None)
+                    _absent_hit[_ak(c)] = _hit_at
+            if left:
+                with _lock:
+                    for c in left:
+                        if _absent_hit.get(_ak(c), 0.0) < t0:   # 這輪開始後別的呼叫查到過：不寫回（Codex 12/09 第 2 輪）
+                            _absent[_ak(c)] = time.time()
     except Blocked as e:
         _block.update(until=time.time() + e.args[1], why=e.args[0])
         _stats["last_error"] = f"Yahoo 拒絕（{e.args[0]}），暫停 {int(e.args[1])} 秒"
@@ -362,6 +407,7 @@ def fetch_market(want, today: str, session=None, budget_sec: float = _BUDGET_SEC
     _stats["last_mode"] = mode
     _stats["last_secs"] = round(time.time() - t0, 1)
     _stats["last_n"] = len(out)
+    _stats["last_sent"] = st["sent"]
     if out:
         _stats["last_ok_at"] = time.time()
     logger.info(f"yahoo_quotes：要求 {len(want)} 檔、取得 {len(out)} 檔、耗時 {_stats['last_secs']}s（{mode}）"
@@ -386,9 +432,9 @@ def _accept(q, today: str, want: set, mkt: Dict, out: Dict) -> bool:
                 and mkt.get(q["code"]) in (None, "", q["market"]) and usable(q, today))
 
 
-def _by_symbols(sess, pacer, today: str, want: set, mkt: Dict, out: Dict, end: float, st: Dict) -> set:
+def _by_symbols(sess, pacer, today: str, want: set, mkt: Dict, out: Dict, end: float, st: Dict, order=None) -> set:
     """指定代號查詢，每次 _BATCH 檔。回傳「查詢失敗、還沒補到」的代號（交給類股掃描）。"""
-    codes = sorted(want)
+    codes = list(order) if order else sorted(want)
     failed: set = set()
     for i in range(0, len(codes), _BATCH):
         part = codes[i:i + _BATCH]
@@ -399,6 +445,7 @@ def _by_symbols(sess, pacer, today: str, want: set, mkt: Dict, out: Dict, end: f
         if time.time() >= end - _REQ_MAX:
             break
         syms = ",".join(f"{c}.TWO" if mkt.get(c) == "OTC" else f"{c}.TW" for c in part)
+        st["sent"] = st.get("sent", 0) + len(part)
         try:
             r = _get(sess, LIST_URL + syms, end)
             if r.status_code != 200:
@@ -438,15 +485,18 @@ def _by_symbols(sess, pacer, today: str, want: set, mkt: Dict, out: Dict, end: f
 _REQ_MAX = 12          # 一個請求最長耗時（連線 4＋讀取 8 秒）；剩不到這麼多時間就不送
 
 
-def _scan(sess, pacer, today: str, want: set, out: Dict[str, Dict], end: float, st: Dict, mkt: Dict) -> None:
+def _scan(sess, pacer, today: str, want: set, out: Dict[str, Dict], end: float, st: Dict, mkt: Dict) -> set:
+    """掃類股頁補 want 裡還沒拿到的代號。回傳「全部類股都掃完仍找不到今天成交」的代號（呼叫端記下，30 分鐘內不再為它掃）；
+    中途因期限、連續失敗、類股頁取不到而停時回空集合（沒掃完不能斷定找不到）。"""
     # 確認今天沒成交的代號（今天、字面 0 量）；與 out 合起來涵蓋全部就提早停。
     # 舊日列、缺量列不算完成：同一代號後面的頁可能還有今天的有效列（Codex 12/08 第 2 輪）
     done_codes: set = set()
+    broke = [False]                              # 有類股頁讀取失敗：這輪沒掃完整，不能斷定找不到
 
     def _done():
         return time.time() >= end - _REQ_MAX or st["fails"] >= 3 or want <= (set(out) | done_codes)
     if _done():                                  # 含冷快取的類股頁請求，也先檢查期限
-        return
+        return set()
     try:
         sectors = _sectors(sess, pacer, today, end)
     except Blocked:
@@ -454,17 +504,18 @@ def _scan(sess, pacer, today: str, want: set, out: Dict[str, Dict], end: float, 
     except Exception as e:
         _stats["last_error"] = f"Yahoo 類股頁：{e}"
         logger.warning(f"yahoo_quotes：{_stats['last_error']}")
-        return
+        return set()
     for ex, sid, _name in sectors:
         off, seen_off, pages = 0, set(), 0
+        last_page = False                        # 走到「沒有下一頁」才算這個類股掃完整
         while off not in seen_off and pages < _MAX_PAGES:
             if _done():
-                return
+                return set()
             seen_off.add(off)
             pages += 1
             pacer.wait()
             if time.time() >= end - _REQ_MAX:    # 等間隔後再檢查一次期限
-                return
+                return set()
             try:
                 r = _get(sess, f"{QUOTES_URL};exchange={ex};offset={off};sectorId={sid}", end)
                 if r.status_code != 200:
@@ -477,6 +528,7 @@ def _scan(sess, pacer, today: str, want: set, out: Dict[str, Dict], end: float, 
             except Exception as e:
                 st["fails"] += 1
                 _stats["last_error"] = f"Yahoo {ex}/{sid}：{e}"
+                broke[0] = True
                 break
             st["fails"] = 0
             for x in d["list"]:
@@ -495,11 +547,18 @@ def _scan(sess, pacer, today: str, want: set, out: Dict[str, Dict], end: float, 
             pg = d.get("pagination")
             nx = pg.get("nextOffset") if isinstance(pg, dict) else None
             if nx is None:
+                # 只有明確給 nextOffset: null 才算最後一頁；分頁欄位缺漏或型別不對只停止翻頁，不算掃完整（Codex 12/09 第 2 輪）
+                last_page = isinstance(pg, dict) and "nextOffset" in pg
                 break
             try:
                 off = int(nx)
             except (TypeError, ValueError, OverflowError):
                 break
+        if not last_page:
+            broke[0] = True                      # 分頁指回已讀頁、格式怪、頁數到上限或讀取失敗：不能斷定找不到（Codex 12/09）
+    if broke[0]:
+        return set()
+    return set(want) - set(out) - done_codes
 
 
 def status() -> Dict:

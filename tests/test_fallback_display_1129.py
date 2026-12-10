@@ -24,6 +24,7 @@ def test_api_state_flags_db_read_failure(monkeypatch):
     import protect
     protect.clear_cache()
     app_module._RESP_CACHE.clear()        # 2026-12-04：/api/state 同時請求共用 5 秒結果，測試要看重算後的值
+    app_module._PERF_CACHE.update(t=0.0, v=None)   # 2026-12-09：勝率統計快取 60 秒，測試要讓它重查資料庫
     j = c.get("/api/state").get_json()
     assert j.get("db_ok") is False
 

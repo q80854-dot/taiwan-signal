@@ -10,11 +10,14 @@ TPEX_EX = "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
 _cache = {}
 
 
-def _cached(key, ttl, fn):
+def _cached(key, ttl, fn, force=False):
+    """force=True（★ 2026-12-09 研究頁預熱）：快取還沒過期也重抓；重抓失敗（error）時保留原本的快取不覆蓋。"""
     c = _cache.get(key)
-    if c and time.time() - c[0] < c[2]:
+    if c and not force and time.time() - c[0] < c[2]:
         return c[1]
     v = fn()
+    if force and c and time.time() - c[0] < c[2] and not (c[1] or {}).get("errors") and v and v.get("errors"):
+        return c[1]   # 提前重抓只拿到部分市場：保留原本完整、仍在期限內的快取
     if v and not v.get("error"):
         # ★ 2026-11-29 資料源備援 B3：有任一來源失敗（部分失敗）時只快取 2 分鐘，原本當成功快取 1 小時
         _cache[key] = (time.time(), v, 120 if v.get("errors") else ttl)
@@ -70,11 +73,15 @@ def _pick(keys, *needles, avoid=()):
     return None
 
 
-def _fetch_ex(url, market):
+def _fetch_ex(url, market, meta=None):
+    """meta（可省略）：填入這個市場官方回幾列、幾列無法解析日期或代號（2026-12-09：盤中備援確認無漲跌幅 ETF 參考價用；
+    只多記錄，回傳的名單與原本相同）。"""
     r = requests.get(url, headers=HEADERS, timeout=20)
     if r.status_code != 200:
         return [], f"{market} HTTP {r.status_code}"
     rows = r.json()
+    if meta is not None:
+        meta[market] = {"rows": len(rows) if isinstance(rows, list) else 0, "skipped": 0}
     if not rows:
         return [], None
     keys = list(rows[0].keys())
@@ -91,8 +98,12 @@ def _fetch_ex(url, market):
     out = []
     for i in rows:
         d = _parse_date(i.get(kd))
-        if not d:
-            continue
+        _cv = i.get(kc)
+        if not d or _cv is None or not str(_cv).strip():          # 代號是 null 也算解析失敗（Codex 12/09 第 2 輪）
+            if meta is not None:
+                meta[market]["skipped"] += 1
+            if not d:
+                continue
         out.append({"date": d.isoformat(), "code": str(i.get(kc, "")).strip(),
                     "name": str(i.get(kn, "")).strip() if kn else "",
                     "type": str(i.get(kt, "")).strip() if kt else "",
@@ -101,14 +112,21 @@ def _fetch_ex(url, market):
     return out, None
 
 
-def get_ex_dividend(days=21):
+def cache_age(key):
+    """快取已存在幾秒（沒有快取回 None）、快取期限幾秒；給預熱工作判斷是否要提前重抓。"""
+    c = _cache.get(key)
+    return (time.time() - c[0], c[2]) if c else (None, None)
+
+
+def get_ex_dividend(days=21, force=False):
     def _do():
         today = _tw_taipei_today()
         items, errs = [], []
         stale, unavailable = [], []
+        parse: dict = {}
         for url, m in ((TWSE_EX, "上市"), (TPEX_EX, "上櫃")):
             try:
-                rows, e = _fetch_ex(url, m)
+                rows, e = _fetch_ex(url, m, parse)
             except Exception as ex:
                 rows, e = [], f"{m}: {ex}"
             if e:
@@ -130,12 +148,13 @@ def get_ex_dividend(days=21):
         lo, hi = today.isoformat(), (today + dt.timedelta(days=days)).isoformat()
         items = sorted([x for x in items if lo <= x["date"] <= hi], key=lambda x: (x["date"], x["code"]))
         out = {"items": items, "errors": errs, "as_of": lo,
-               "stale_markets": stale, "unavailable_markets": unavailable,
+               "stale_markets": stale, "unavailable_markets": unavailable, "parse": parse,
+               "fetched_at": time.time(),   # 這份名單實際向官方抓取的時間（快取沿用時不變）
                "source": "TWSE OpenAPI TWT48U_ALL（上市）／TPEx OpenAPI tpex_exright_prepost（上櫃）"}
         if errs and not items:
             out["error"] = "；".join(errs)
         return out
-    return _cached(f"ex{days}", 3600, _do)
+    return _cached(f"ex{days}", 3600, _do, force=force)
 
 
 _WATCH_LAST_GOOD_MAX_DAYS = 3     # 處置／注意名單每天變動，沿用上限 3 天

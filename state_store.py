@@ -1144,6 +1144,36 @@ class StateStore:
             return "error", []
 
     # ── 績效 ──
+    def closed_pnl_rows(self) -> List[Dict]:
+        """★ 2026-12-09 站主回報「權益曲線不對」：曲線原本只用最近 100 筆已平倉，筆數超過 100 時起點會從中途開始、
+        卻仍以全部本金起算。這裡回「全部」已平倉的損益與平倉時間（只取畫曲線要的欄位）。讀取失敗丟出例外。"""
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT closed_at, pnl_twd, direction, code FROM signals WHERE status='closed' AND pnl_twd IS NOT NULL"
+            ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["research_only"] = (d.get("direction") == "sell" and str(d.get("code") or "").startswith("00"))
+            out.append(d)
+        return out
+
+    @staticmethod
+    def _counted_pnl_rows(rows):
+        """已實現損益、資金曲線共用的同一組資料列（Codex 第 4 輪 B1）：有損益、非 ETF 放空。"""
+        return [r for r in rows if not r.get("research_only") and r.get("pnl_twd") is not None]
+
+    def realized_pnl_total(self):
+        """全部已平倉的已實現損益合計（排除 ETF 放空，與績效統計同一口徑）。回 ("ok", 金額) 或 ("error", None)：
+        讀取失敗不可當成 0（否則可用現金會多算或少算）。"""
+        # Codex 第 4 輪 B1：與資金曲線用同一組資料列在 Python 端加總（原本 SQL 對方向／代碼為空值的處理與曲線不同）。
+        try:
+            return "ok", float(sum(float(r["pnl_twd"]) for r in self._counted_pnl_rows(self.closed_pnl_rows())))
+        except Exception as e:
+            self._read_failed()
+            logger.error(f"realized_pnl_total: {e}")
+            return "error", None
+
     def _equity_stats(self, trades):
         """由已平倉交易（排除 ETF 放空）依平倉時間累加損益，回傳 (資金曲線, 最大回撤%, Sharpe)。
         起始資金用 ACCOUNT_BALANCE_TWD；樣本不足 10 筆時 Sharpe 不算（回 None），避免誤導。"""
@@ -1151,7 +1181,7 @@ class StateStore:
             from config import ACCOUNT_BALANCE_TWD as _cap
         except Exception:
             _cap = 500000.0
-        rows = [t for t in trades if not t.get("research_only") and t.get("pnl_twd") is not None and t.get("closed_at")]
+        rows = [t for t in self._counted_pnl_rows(trades) if t.get("closed_at")]
         rows.sort(key=lambda t: str(t.get("closed_at")))
         bal = float(_cap); curve = [{"date": "起始", "balance": round(bal, 0)}]
         peak = bal; max_dd = 0.0; rets = []
@@ -1197,7 +1227,8 @@ class StateStore:
             # % 會被 psycopg2 的參數代換誤判，跟上面 'tp%' 的教訓一模一樣，
             # 只是這次是我自己剛加的程式碼踩進去。同樣改成 bound parameter，
             # 不要把任何字面 % 寫在 SQL 字串裡。
-            etf_short_filter = "direction='sell' AND code LIKE ?"  # true＝要排除的 ETF 放空
+            # 2026-12-09 Codex 第 4 輪 B1：COALESCE 讓方向／代碼為空值的列與 Python 端 research_only 同一判斷（不被 NOT(NULL) 默默排除）
+            etf_short_filter = "COALESCE(direction,'')='sell' AND COALESCE(code,'') LIKE ?"  # true＝要排除的 ETF 放空
             with self._conn() as conn:
                 row = conn.execute(f"""
                     SELECT COUNT(*) as total,
@@ -1226,8 +1257,22 @@ class StateStore:
             recent = self.get_closed_trades(100)
             for t in recent:
                 t["research_only"] = (t.get("direction")=="sell" and str(t.get("code","")).startswith("00"))
-            curve, max_dd, sharpe = self._equity_stats(recent)
+            _c100, _dd100, sharpe = self._equity_stats(recent)
+            # 曲線與最大回撤用全部已平倉；夏普值維持最近 100 筆（口徑說明不變）。Codex 第 4 輪 B3：全部已平倉讀不到時
+            # 不退回最近 100 筆（那樣起點會錯），曲線留空、標成 unavailable，前端顯示「暫時讀不到」。
+            curve, max_dd, curve_basis, undated_n, undated_pnl = [], None, "unavailable", None, None
+            try:
+                _all = self.closed_pnl_rows()
+                curve, max_dd, _sh_all = self._equity_stats(_all)
+                curve_basis = "all"
+                _ud = [r for r in self._counted_pnl_rows(_all) if not r.get("closed_at")]
+                undated_n, undated_pnl = len(_ud), round(sum(float(r["pnl_twd"]) for r in _ud), 0)
+            except Exception as _e:
+                logger.warning(f"get_performance_summary: 全部已平倉讀取失敗，資金曲線暫不顯示：{_e}")
             return {
+                "equity_curve_basis": curve_basis,
+                # 缺平倉時間的已平倉筆數與損益：計入已實現損益，但無法排進曲線（照實標出，不猜日期）
+                "equity_curve_undated": undated_n, "equity_curve_undated_pnl": undated_pnl,
                 "equity_curve": curve, "max_drawdown": max_dd, "sharpe": sharpe,
                 # ★ 2026-12-06 F-09②：口徑說明（實盤績效的夏普值是逐筆、未年化，與回測頁的年化夏普值不同）
                 "sharpe_basis": "逐筆夏普：每筆已平倉損益÷當時帳戶資金的平均÷標準差（最近 100 筆、排除 ETF 放空），"
@@ -1264,7 +1309,7 @@ class StateStore:
         except Exception as e:
             self._read_failed()
             logger.error(f"get_performance_summary: {e}")
-            return {"db_error": True, "load_failed": True, "total":0,"wins":0,"losses":0,"win_rate":0,"total_pnl":0,"recent_trades":[],
+            return {"db_error": True, "load_failed": True, "equity_curve_basis": "unavailable", "equity_curve": [], "total":0,"wins":0,"losses":0,"win_rate":0,"total_pnl":0,"recent_trades":[],
                      "slippage_stats":{"count":0,"avg_slippage_pct":None},"winrate_by_weekly_bias":{}}
 
     # ★ 新增：2026-09-16——回應稽核報告 D 部分（回測沒有真正驗證多時框/週線

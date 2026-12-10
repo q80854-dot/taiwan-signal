@@ -99,7 +99,7 @@ def market_open(dt: Optional[datetime] = None) -> bool:
 def _num(x) -> Optional[float]:
     try:
         v = float(str(x).replace(",", ""))
-        return v if v > 0 else None
+        return v if (v > 0 and math.isfinite(v)) else None     # 2026-12-09 Codex：Infinity／NaN 不收
     except Exception:
         return None
 
@@ -189,6 +189,41 @@ def parse_mis_row(r: Dict) -> Optional[Dict]:
 
 
 _MIS_EMPTY_MIN = 10        # 一批至少這麼多檔、回空陣列才當失敗
+
+# 2026-12-09 診斷（站主要求查「鉅亨與 MIS 同一秒價格不符 2～21%」）：快照那一次 MIS 抓取的原始時間欄位另存一份
+# （fetch_mis 的 raw 參數，只綁在該次呼叫，不會被別的請求覆蓋），只在不符時寫日誌。
+# 不放進 parse_mis_row 的回傳（那份會原樣回給畫面），也不寫資料庫、不影響任何判斷。
+def _diag_fields(row: Dict) -> Optional[Dict]:
+    try:
+        tr = row.get("trade") if isinstance(row.get("trade"), dict) else None
+        b, a = str(row.get("b") or ""), str(row.get("a") or "")
+        return {"t": row.get("t"), "tlong": row.get("tlong"), "z": row.get("z"), "tv": row.get("tv"), "v": row.get("v"),
+                "tr": {k: tr.get(k) for k in ("z", "t", "v", "ft") if k in tr} if tr else None,
+                "b1": b.split("_")[0] or None, "a1": a.split("_")[0] or None}
+    except Exception:
+        return None
+
+
+def mis_diag_summary(raw: Dict[str, Dict]) -> Dict:
+    """這一次 MIS 原始列的時間欄位統計：有 z 的列裡，t 落在 5 秒格線、trade.t 與 t 不同、trade.z 與 z 不同各幾列
+    （判斷 t 是不是成交時間）。"""
+    rows = [(c, d) for c, d in (raw or {}).items() if d]
+    n_z = n_tr = t_diff = z_diff = grid5 = 0
+    for _c, d in rows:
+        if _num(d.get("z")) is None:
+            continue
+        n_z += 1
+        t = str(d.get("t") or "")
+        if len(t) == 8 and t[6:8].isdigit() and int(t[6:8]) % 5 == 0:
+            grid5 += 1
+        tr = d.get("tr") or {}
+        if tr.get("t") or tr.get("z"):
+            n_tr += 1
+            if tr.get("t") and str(tr.get("t"))[:8] != t[:8]:
+                t_diff += 1
+            if _num(tr.get("z")) is not None and abs((_num(tr.get("z")) or 0) - (_num(d.get("z")) or 0)) > 1e-6:
+                z_diff += 1
+    return {"with_z": n_z, "t_on_5s_grid": grid5, "with_trade": n_tr, "trade_t_differs": t_diff, "trade_z_differs": z_diff}
 
 
 def _in_mis_session(n=None) -> bool:
@@ -291,8 +326,14 @@ def _read_capped(r, end: Optional[float]):
     return r
 
 
-def _fetch_batch(part: List[str], deadline: Optional[float] = None) -> Dict[str, Dict]:
-    """deadline（絕對時間）：到期就不再送（含第二次重試）；每個請求的連線、讀取都不超過剩餘時間（Codex 12/08 第 7 輪）。"""
+def _redact(e) -> str:
+    """例外訊息去掉網址查詢參數（MIS 網址的 ex_ch 含查詢的代號；會員查過的代號不可進站主看得到的日誌與狀態；Codex 12/09）。"""
+    return re.sub(r"\?[^\s'\")]*", "?…", str(e))[:300]
+
+
+def _fetch_batch(part: List[str], deadline: Optional[float] = None, raw: Optional[Dict] = None) -> Dict[str, Dict]:
+    """raw：傳入 dict 時存這一批的原始時間欄位（診斷用，見 _diag_fields）。
+    deadline（絕對時間）：到期就不再送（含第二次重試）；每個請求的連線、讀取都不超過剩餘時間（Codex 12/08 第 7 輪）。"""
     global _session
     out: Dict[str, Dict] = {}
     if _mis_breaker_open():
@@ -363,6 +404,8 @@ def _fetch_batch(part: List[str], deadline: Optional[float] = None) -> Dict[str,
                 q = parse_mis_row(row)
                 if q:
                     out[q["code"]] = q
+                    if raw is not None:
+                        raw[q["code"]] = _diag_fields(row)
             if not out:
                 # 有回列但一列都解析不出來：不算成功（不更新成功時間、不解除斷路；Codex 12/08 第 7 輪）
                 _stats["mis_nodata"] = _stats.get("mis_nodata", 0) + 1
@@ -385,8 +428,8 @@ def _fetch_batch(part: List[str], deadline: Optional[float] = None) -> Dict[str,
             if not _rec:
                 _mis_health(False, _t0, None, e)          # 連線類例外（逾時、DNS）；HTTP 回應已在上面記過
             _stats["mis_fail"] += 1
-            _stats["last_error"] = f"MIS: {e}"
-            logger.warning(f"realtime.fetch_mis 批次失敗（第 {attempt} 次）: {e}")
+            _stats["last_error"] = f"MIS: {_redact(e)}"
+            logger.warning(f"realtime.fetch_mis 批次失敗（第 {attempt} 次）: {_redact(e)}")
             # 下次重建 session（可能是 cookie 失效）。★ 2026-12-04（Codex）：限流時每次失敗都重建會多打一次 MIS 首頁、
             # 不經節流；改為同一個 session 用了 5 分鐘以上才重建
             if time.time() - _session_at > _SESSION_REBUILD_MIN_AGE:
@@ -416,32 +459,42 @@ def _mis_note_batch_failure():
                        f"期間現價改用富果備援（皆無則不判斷，不以舊價替代）")
 
 
-def fetch_mis(pairs: Iterable[tuple], workers: int = 3, deadline: Optional[float] = None) -> Dict[str, Dict]:
+def fetch_mis(pairs: Iterable[tuple], workers: int = 3, deadline: Optional[float] = None,
+              raw: Optional[Dict] = None) -> Dict[str, Dict]:
     """pairs: [(code, market)]。回傳 {code: quote}。每批 50 檔、最多 3 條並行，失敗的批次重試一次。
-    deadline（絕對時間）：到期後還沒開始的批次不送（快照整輪有硬期限，見 snapshot；Codex 12/08 第 6 輪）。"""
+    deadline（絕對時間）：到期後還沒開始的批次不送（快照整輪有硬期限，見 snapshot；Codex 12/08 第 6 輪）。
+    raw：傳入 dict 時存這一次抓到的原始時間欄位（診斷用）。"""
     chans: List[str] = []
     for code, mk in pairs:
         chans += _ex_ch(code, mk)
     parts = [chans[i:i + BATCH] for i in range(0, len(chans), BATCH)]
     out: Dict[str, Dict] = {}
 
-    def _one(p_):
+    def _one(p_, rr=None):
         if _past(deadline):
             _stats["mis_deadline_skip"] = _stats.get("mis_deadline_skip", 0) + 1
             return {}
+        rr = raw if rr is None else rr
+        if rr is not None:                           # 只有要診斷欄位時才多傳一個參數（呼叫形式與原本相同）
+            return _fetch_batch(p_, deadline, rr)
         return _fetch_batch(p_, deadline) if deadline else _fetch_batch(p_)
     if deadline:
         # 有期限：呼叫端最多等到期限就回已完成的批次；卡住的批次不等（Codex 12/08 第 8 輪：慢速本文、暖機請求都不能拖過期限）
         from concurrent.futures import ThreadPoolExecutor, wait
         ex = ThreadPoolExecutor(max_workers=max(1, min(workers, len(parts) or 1)), thread_name_prefix="mis")
         try:
-            futs = [ex.submit(_one, p_) for p_ in parts]
+            rrs = [({} if raw is not None else None) for _p in parts]   # 每批各自的診斷欄位：只合併期限內完成的批次
+            futs = [ex.submit(_one, p_, rr) for p_, rr in zip(parts, rrs)]
             done, pend = wait(futs, timeout=max(0.0, deadline - time.time()))
-            for f in done:
+            for f, rr in zip(futs, rrs):
+                if f not in done:
+                    continue
                 try:
                     out.update(f.result())
+                    if rr:
+                        raw.update(rr)
                 except Exception as e:
-                    _stats["last_error"] = f"MIS: {e}"
+                    _stats["last_error"] = f"MIS: {_redact(e)}"
             if pend:
                 _stats["mis_deadline_cut"] = _stats.get("mis_deadline_cut", 0) + len(pend)
                 logger.warning(f"realtime.fetch_mis：{len(pend)} 批沒有在期限內完成，這一輪不等")
@@ -839,6 +892,95 @@ _bk_pool = None
 _cn_fut = None             # 最近一次送出的鉅亨背景工作（還在跑就不再排新的）
 _cn_lock = threading.Lock()
 _off_cache: Dict = {"day": None, "map": {}, "at": 0.0}   # 最近一輪快照用的官方上一交易日收盤（風控現價的富果核對共用）
+# 2026-12-10 站主核准（盤中補位改善）：每檔當天最近一次採用的「備援」成交時間；之後的備援列不得早於它。
+# 只記備援（鉅亨、Yahoo、富果的成交時間都是實際成交秒）；MIS 的 t 是揭示時間，可能比實際成交晚幾秒，不拿來比（Codex 12/10）
+_last_tick: Dict = {"day": None, "sec": {}}
+_last_tick_lock = threading.Lock()
+_PICK_LAG_SEC = 60         # 鉅亨補到的列成交時間落後抓取開始超過這麼多秒，才再問 Yahoo 有沒有較新的
+_PICK_MAX = 300            # 每輪最多為比新舊多問 Yahoo 幾檔（成交量大的優先；不擠掉補缺價的時間）
+_PICK_CUTOFF = 13 * 3600 + 24 * 60 + 30   # 鉅亨抓取開始在收盤集合競價（13:24:30）之後：不比新舊（收盤價以撮合那一筆為準）
+
+
+def _fresh_pick_on() -> bool:
+    """鉅亨補到但成交時間偏舊的代號，再問 Yahoo 取較新的一家（2026-12-10）；設 BACKUP_FRESH_PICK=0 關閉（鉅亨優先）。"""
+    return os.getenv("BACKUP_FRESH_PICK", "1") != "0"
+
+
+def _pick_fresher(a: Dict, b: Dict) -> str:
+    """兩家都過關、同一檔：成交時間較新的勝；同一秒取累計張數較多的（同一秒內較後面那筆）；仍相同取 a。回傳 "a" 或 "b"。"""
+    ta, tb = hms_sec(a.get("time")), hms_sec(b.get("time"))
+    if ta is None or tb is None or ta == tb:
+        if ta is None and tb is not None:
+            return "b"
+        va, vb = a.get("volume_lots"), b.get("volume_lots")
+        if ta == tb and isinstance(va, (int, float)) and isinstance(vb, (int, float)) and vb > va:
+            return "b"
+        return "a"
+    return "b" if tb > ta else "a"
+
+
+def _same_sec_diff(a: Dict, b: Dict) -> bool:
+    """同一成交秒、兩邊價格不同。張數是由股數截成整張，同張數也不能確定是同一筆成交（Codex 12/10 第 2 輪），
+    所以不判誰錯、不剔除，只計數；這一檔維持鉅亨（與改版前相同）。"""
+    ta, tb = hms_sec(a.get("time")), hms_sec(b.get("time"))
+    return (ta is not None and ta == tb and a.get("price") is not None and b.get("price") is not None
+            and abs(a["price"] - b["price"]) > 1e-6)
+
+
+def _pick_decide(n: Dict, y: Dict) -> str:
+    """鉅亨列 n 與 Yahoo 列 y（都已過全部關卡）選哪一家："yahoo"／"cnyes"／"same_sec_diff"／"vol_back"。
+    後兩者保留鉅亨並計數。vol_back：Yahoo 成交時間較新、累計張數卻比鉅亨少 2 張以上（今天的累計量只會增加，
+    較新的時間配上較少的量表示其中一邊不可信；容許 1 張是兩家截整張的誤差；Codex 12/10 第 2 輪）。"""
+    if _same_sec_diff(n, y):
+        return "same_sec_diff"
+    if _pick_fresher(n, y) != "b":
+        return "cnyes"
+    vn, vy = n.get("volume_lots"), y.get("volume_lots")
+    if isinstance(vn, (int, float)) and isinstance(vy, (int, float)) and vy + 1 < vn:
+        return "vol_back"
+    return "yahoo"
+
+
+def _drop_rewind(rows: Dict[str, Dict], today: str) -> Tuple[Dict[str, Dict], int]:
+    """備援的成交時間早於這一檔當天已採用過的備援成交時間 → 不收（舊快取，價格會倒退；12/10 實測鉅亨開盤後
+    有效列約三成時間倒退）。沒有紀錄或時間無法解析的照原規則處理。只讀不寫；回傳（留下的列, 剔除檔數）。"""
+    with _last_tick_lock:
+        seen = dict(_last_tick["sec"]) if _last_tick["day"] == today else {}
+    keep, n = {}, 0
+    for c, q in rows.items():
+        t, prev = hms_sec((q or {}).get("time")), seen.get(c)
+        if t is not None and prev is not None and t < prev:
+            n += 1
+            continue
+        keep[c] = q
+    return keep, n
+
+
+def _commit_ticks(today: str, *dicts: Dict[str, Dict]) -> int:
+    """最後一步（同一把鎖內再比一次並記下，Codex 12/10：避免兩輪交錯時較舊的一輪蓋過去）：
+    就地剔除早於紀錄的列，其餘今日成交時間記下（只往後推）。較舊交易日的遲到呼叫不改紀錄。回傳剔除檔數。"""
+    n = 0
+    with _last_tick_lock:
+        if _last_tick["day"] is not None and today < _last_tick["day"]:
+            return 0
+        if _last_tick["day"] != today:
+            _last_tick.update(day=today, sec={})
+        sec = _last_tick["sec"]
+        for d in dicts:
+            for c in list(d):
+                q = d[c]
+                t = hms_sec((q or {}).get("time"))
+                if t is not None and c in sec and t < sec[c]:
+                    d.pop(c)
+                    n += 1
+        for d in dicts:
+            for c, q in d.items():
+                if not q or q.get("date") != today:
+                    continue
+                t = hms_sec(q.get("time"))
+                if t is not None and t > sec.get(c, -1):
+                    sec[c] = t
+    return n
 
 
 def _timed(fn, *a):
@@ -988,6 +1130,79 @@ def _official_prev_closes(universe: List[Dict], today: str) -> Dict[str, float]:
     return out
 
 
+# 2026-12-09 站主指示（盤中 MIS 常缺漏，備援要能隨時補且正確）：當天官方除權除息名單（TWT48U／櫃買預告表）。
+# None＝今天的名單無法確認（不放行無漲跌幅限制的 ETF）；set＝今天除權息的代號。由 snapshot() 每輪更新。
+_exdiv_today: Dict = {"day": None, "codes": None, "at": 0.0}
+_exdiv_lock = threading.Lock()
+_exdiv_job: Dict = {"th": None}
+_EXDIV_REFRESH = 3600      # 當天名單成功後每小時再確認一次（新結果與舊集合取聯集，只會更嚴）
+_EXDIV_WAIT = 3.0          # 快照最多等名單幾秒；沒等到就這輪不放行無漲跌幅 ETF，背景載完下一輪再用（不擠壓其他備援的時間）
+_exdiv_src: Dict = {"at": None}   # 最近一次載入的名單實際向官方抓取的時間（只有一個載入執行緒在寫）
+
+
+def _load_exdiv_today(today: str) -> Optional[set]:
+    """今天（台北）除權除息的代號集合；任何一點無法確認就回 None（不放行）。
+    必須同時成立：兩個市場都是今天直接從官方取得（不接受沿用舊表）、沒有錯誤、官方都有回列、沒有任何一列解析不出日期或代號
+    （Codex 12/09：沿用舊表、官方空表、漏解析的列都可能漏掉今天的除權息）。
+    用 60 天的查詢：與排程預熱（scheduled_jobs 除權息預熱）同一份快取，通常不必等網路。"""
+    try:
+        import calendar_events
+        v = calendar_events.get_ex_dividend(days=60) or {}
+    except Exception as e:
+        logger.warning(f"snapshot：除權除息預告表取不到 {type(e).__name__}")
+        return None
+    if (v.get("error") or v.get("errors") or v.get("stale_markets") or v.get("unavailable_markets")
+            or v.get("as_of") != today):
+        return None
+    parse = v.get("parse") or {}
+    for m in ("上市", "上櫃"):
+        p = parse.get(m) or {}
+        if not p.get("rows") or p.get("skipped"):
+            return None
+    _exdiv_src["at"] = v.get("fetched_at")
+    return {str(x.get("code") or "").strip() for x in (v.get("items") or []) if x.get("date") == today}
+
+
+def _exdiv_store(today: str, codes: Optional[set]) -> None:
+    with _exdiv_lock:
+        if _exdiv_today.get("day") != today:
+            _exdiv_today.update(day=today, codes=None, at=0.0)
+        if codes is None:
+            return                               # 取不到：不覆蓋當天已確認的名單（Codex 12/09：並行時逾時不可蓋掉成功結果）
+        old = _exdiv_today.get("codes")
+        # 確認時間用名單實際抓取的時間，不是載入時間：沿用一小時前的快取不會被當成剛確認（Codex 12/09 第 2 輪）
+        src = _exdiv_src.get("at")
+        at = src if isinstance(src, (int, float)) and src <= time.time() else time.time()
+        _exdiv_today.update(codes=set(codes) | (old or set()), at=max(at, _exdiv_today.get("at") or 0.0))
+
+
+def _ensure_exdiv(today: str, wait: float) -> None:
+    """當天名單未確認或超過一小時就在背景載入；最多等 wait 秒。同一時間只跑一個載入。"""
+    with _exdiv_lock:
+        ok = _exdiv_today.get("day") == today and _exdiv_today.get("codes") is not None
+        if ok and time.time() - (_exdiv_today.get("at") or 0.0) < _EXDIV_REFRESH:
+            return
+        th = _exdiv_job.get("th")
+        if th is None or not th.is_alive():
+            th = threading.Thread(target=lambda: _exdiv_store(today, _load_exdiv_today(today)),
+                                  name="exdiv-load", daemon=True)
+            _exdiv_job["th"] = th
+            th.start()
+    th.join(max(0.0, wait))
+
+
+def _nolimit_etf_ref_ok(code: str, q: Dict) -> bool:
+    """無漲跌幅限制的 ETF（多為追蹤海外指數）：來源不給漲跌停價，原本無從由漲跌停反推「今天參考價＝昨收」而整檔不收
+    （12/09 實測約 260 檔 ETF 因此盤中缺價）。改以官方除權除息名單確認：今天不在名單上，參考價就是昨收。
+    只限 ETF（代號 00 開頭）、兩邊漲跌停價都沒給；今天的名單無法確認時照舊不收。"""
+    if not (str(code).startswith("00") and q.get("no_price_limit")):
+        return False
+    if q.get("limit_up") or q.get("limit_down"):
+        return False
+    codes = _exdiv_today.get("codes") if _exdiv_today.get("day") == q.get("date") else None
+    return codes is not None and code not in codes
+
+
 def _prev_ok(code, q, off_prev: Dict, check: Dict) -> bool:
     """備援列的昨收必須逐檔核對成功才收（Codex 12/08 第 7 輪：核對不可被跳過）：
     來源原始昨收（prev_raw；來源自己判斷不可靠而把 prev_close 留空時也照樣核對）必須等於官方上一交易日收盤價。
@@ -1009,12 +1224,16 @@ def _prev_ok(code, q, off_prev: Dict, check: Dict) -> bool:
         check["checked"] += 1
         check["bad"] += 1
         return False
+    _nolimit = False
     if q.get("ref_mismatch"):
-        # 昨收與官方相符，但來源的今日漲跌停推不出這個昨收（或沒給漲跌停、無從確認）：今天的參考價可能不是昨收（除權息、減資）。
-        # 來源可能仍把舊價配上今天時間，價格也落在漲跌幅帶內，逐列檢查擋不住；這種日子寧可缺價
-        # （計入 exdiv，不算來源錯誤，也不進不符比例的分母，免得稀釋降級門檻；Codex 12/08 第 9、10 輪）
-        check["exdiv"] = check.get("exdiv", 0) + 1
-        return False
+        if _nolimit_etf_ref_ok(code, q):
+            _nolimit = True                      # 無漲跌幅 ETF、今天不在官方除權息名單：參考價＝昨收（下面仍做價格範圍檢查）
+        else:
+            # 昨收與官方相符，但來源的今日漲跌停推不出這個昨收（或沒給漲跌停、無從確認）：今天的參考價可能不是昨收（除權息、減資）。
+            # 來源可能仍把舊價配上今天時間，價格也落在漲跌幅帶內，逐列檢查擋不住；這種日子寧可缺價
+            # （計入 exdiv，不算來源錯誤，也不進不符比例的分母，免得稀釋降級門檻；Codex 12/08 第 9、10 輪）
+            check["exdiv"] = check.get("exdiv", 0) + 1
+            return False
     check["checked"] += 1
     lo_b, hi_b = oc * 0.895, oc * 1.105
     for k in ("price", "open", "high", "low"):
@@ -1022,6 +1241,15 @@ def _prev_ok(code, q, off_prev: Dict, check: Dict) -> bool:
         if v and not (lo_b <= v <= hi_b):
             check["band"] = check.get("band", 0) + 1
             return False
+    if _nolimit:
+        # 來源解析時因無法確認參考價而把昨收留空：確認後補回官方昨收（＝來源原始昨收），漲跌才算得出來
+        p = _num(q.get("price"))
+        q["prev_close"] = oc
+        q["nolimit_ref_ok"] = True
+        if p:
+            q["change"] = round(p - oc, 2)
+            q["change_pct"] = round((p / oc - 1) * 100, 2)
+        check["nolimit_etf"] = check.get("nolimit_etf", 0) + 1
     return True
 
 
@@ -1195,6 +1423,82 @@ def _fugle_fill(universe, left: List[str], mk: Dict, today, deadline, off_prev) 
     return out, chk
 
 
+def _pick_round(cn_use: Dict[str, Dict], yq: Dict[str, Dict], cn_alt: Dict[str, Dict], chk: Dict, mk: Dict,
+                today: str, deadline: float, off_prev: Dict, ypv: Dict, c_start, vol_of: Dict,
+                y_have: Optional[Dict[str, Dict]] = None, y_asked=()) -> None:
+    """Yahoo 比新舊（2026-12-10）：補缺價（鉅亨、第一段 Yahoo、富果）都做完後才跑，不佔補缺價的時間。
+    1. 第一段 Yahoo 為抽樣核對已拿到、且過全部關卡的列（y_have）先直接比；第一段問過的代號（y_asked）不再重問（Codex 12/10 第 2 輪）。
+    2. 還有時間、Yahoo 沒有冷卻或錯誤時，挑鉅亨成交時間落後鉅亨抓取開始超過 _PICK_LAG_SEC 秒的代號，
+       依成交量由大到小、每 50 檔一批問 Yahoo（不掃類股、最多 _PICK_MAX 檔、時間不夠就停在已送的批次）。
+    比的規則見 _pick_decide；選 Yahoo 的，鉅亨原列留在 cn_alt（Yahoo 最後被剔除時放回）。
+    不剔除任何列、不參與來源降級（降級仍只看 MIS／抽樣核對）。"""
+    import yahoo_quotes
+    pk = {"reused": 0, "selected": 0, "asked": 0, "got": 0, "yahoo_newer": 0, "same_sec_diff": 0, "vol_back": 0}
+    chk["pick"] = pk
+    if c_start is None or _dsec(c_start) >= _PICK_CUTOFF:
+        return
+
+    def _apply(c, y):
+        n = cn_use.get(c)
+        if n is None or c in yq:
+            return
+        r = _pick_decide(n, y)
+        if r == "yahoo":
+            y["backup_src"] = "yahoo"
+            yq[c] = y
+            cn_alt[c] = cn_use.pop(c)
+            pk["yahoo_newer"] += 1
+        elif r in pk:
+            pk[r] += 1
+
+    for c, y in (y_have or {}).items():
+        if c in cn_use:
+            pk["reused"] += 1
+            _apply(c, y)
+    if _past(deadline, 60.0):
+        return                                    # 至少留 60 秒收尾
+    lag0 = _dsec(c_start) - _PICK_LAG_SEC
+    cand = [c for c, q in cn_use.items()
+            if c not in yq and c not in (y_have or {}) and c not in y_asked and (hms_sec(q.get("time")) or 0) < lag0]
+    if not cand:
+        return
+    if time.time() < yahoo_quotes._block["until"] or (chk.get("yahoo") or {}).get("err"):
+        pk["skipped"] = "Yahoo 冷卻中或這一輪第一段有錯誤"   # 非必要的請求不送，避免觸發共用冷卻、影響下一輪補缺價
+        return
+    cand = sorted(cand, key=lambda c: -(vol_of.get(c) or 0))[:_PICK_MAX]
+    pk["selected"] = len(cand)
+    # 期限：離總期限留 45 秒，且最晚到收盤集合競價開始（之後拿到的一定被丟棄，不送無用請求；Codex 12/10 第 3 輪）
+    _nn = now_tpe()
+    _to_auc = _PICK_CUTOFF - (_dsec(_nn) + _nn.microsecond / 1e6) - 1.0   # 含毫秒、再留 1 秒（Codex 12/10 第 4 輪）
+    _end = min(deadline - 45, time.time() + _to_auc)
+    if time.time() >= _end - yahoo_quotes._REQ_MAX:
+        pk["skipped"] = "時間不夠送一批（離期限或收盤集合競價太近）"
+        return
+    _ps = now_tpe()
+    # 一次呼叫、依成交量順序送：沿用 fetch_market 內的節流、連續失敗上限與期限（Codex 12/10 第 3 輪）
+    got = _capped(lambda: yahoo_quotes.fetch_market({c: mk.get(c) for c in cand}, today, deadline=_end, sweep=False,
+                                                    ordered=True), _end, {}, "Yahoo 比新舊")
+    try:
+        pk["asked"] = int(yahoo_quotes.status().get("last_sent") or 0)
+    except Exception:
+        pass
+    pk["got"] = len(got)
+    if not got or _auction_hit(_ps, now_tpe()) or _demoted("yahoo") or _demoted("cnyes"):
+        return
+    _ask = set(cand)
+    got = {c: q for c, q in got.items()
+           if c in _ask and yahoo_quotes.usable(q, today) and mk.get(c) in (None, "", q.get("market"))}
+    if _stale_batch(got, _ps, today):
+        return
+    _n = now_tpe()
+    hm = _n.hour * 60 + _n.minute
+    good = {c: q for c, q in got.items()
+            if _row_ok(q, today, hm, now_sec=_dsec(_n)) and _row_fresh(q, _ps) and _prev_ok(c, q, off_prev, ypv)}
+    good, _ = _drop_rewind(good, today)
+    for c, y in good.items():
+        _apply(c, y)
+
+
 def _backup_pool():
     global _bk_pool
     if _bk_pool is None:
@@ -1243,7 +1547,14 @@ def snapshot(universe: List[Dict]) -> Dict:
         except Exception as e:
             logger.warning(f"snapshot：鉅亨備援啟動失敗 {e}")
     # 硬期限由呼叫端保證（Codex 12/08 第 8 輪）：MIS 個股、指數都在背景執行緒跑，到期就不等
-    quotes = fetch_mis(pairs, deadline=t0 + _MIS_BUDGET)
+    with _snap_mis_lock:                             # 個股 MIS 這段期間熱報價不送 MIS（不疊加請求、不干擾連續失敗計數）
+        _snap_mis_n[0] += 1
+    _mis_raw: Dict[str, Dict] = {}
+    try:
+        quotes = fetch_mis(pairs, deadline=t0 + _MIS_BUDGET, raw=_mis_raw)
+    finally:
+        with _snap_mis_lock:
+            _snap_mis_n[0] -= 1
     n_mis = len(quotes)
     n_mis_today = sum(1 for q in quotes.values() if q.get("date") == _today0)
     _ix_end = t0 + _MIS_BUDGET + 25
@@ -1275,6 +1586,9 @@ def snapshot(universe: List[Dict]) -> Dict:
     need = [c for c, _m in pairs if _gap(c)] if _win else []
     off_prev = _official_prev_closes(universe, _today0)
     _off_cache.update(day=_today0, map=off_prev, at=time.time())     # 風控現價的富果備援也用同一份官方昨收核對
+    if any(str(c).startswith("00") for c in need):
+        # 只有缺 ETF 時才需要當天除權除息名單；最多等 3 秒，沒等到這輪無漲跌幅 ETF 照舊不收
+        _ensure_exdiv(_today0, min(_EXDIV_WAIT, max(0.0, deadline - 60 - time.time())))
     chk: Dict[str, Dict] = {}
     if need and not off_prev:
         chk["off_prev"] = "官方上一交易日收盤底表不可用：備援無法逐檔核對昨收，這一輪不採用"
@@ -1290,6 +1604,19 @@ def snapshot(universe: List[Dict]) -> Dict:
         chk["cnyes"] = {"fetched": 0, "used": 0}
     if cq:
         same = _same_time_check(quotes, cq, _today0)
+        if same.get("conf"):
+            # 2026-12-09 診斷：把不符的代號兩邊原始欄位寫進日誌（最多 8 檔），加上這一輪 MIS 時間欄位統計，供事後判斷誰的時間對不上
+            try:
+                _dx = []
+                for _c in same["conf"][:8]:
+                    _a, _b = quotes.get(_c) or {}, cq.get(_c) or {}
+                    _raw = _mis_raw.get(_c)
+                    _dx.append({"code": _c, "mis": {"price": _a.get("price"), "time": _a.get("time"), "vol": _a.get("volume_lots"),
+                                                    "raw": _raw},
+                                "cnyes": {"price": _b.get("price"), "time": _b.get("time"), "vol": _b.get("volume_lots")}})
+                logger.warning(f"MIS／鉅亨不符診斷：{same['bad']}/{same['n']}；MIS 時間欄位統計 {mis_diag_summary(_mis_raw)}；明細 {_dx}")
+            except Exception as _e:
+                logger.warning(f"MIS／鉅亨不符診斷失敗：{type(_e).__name__}")
         pv = {"checked": 0, "bad": 0}
         for c, q in cq.items():
             _prev_ok(c, q, off_prev, pv)
@@ -1311,11 +1638,18 @@ def snapshot(universe: List[Dict]) -> Dict:
                 if (c not in _conf and _row_ok(q, _today0, hm, now_sec=_dsec(_nc)) and _row_fresh(q, _c_s)
                         and _prev_ok(c, q, off_prev, {"checked": 0, "bad": 0})):
                     cn_use[c] = q
+            cn_use, _n_rw = _drop_rewind(cn_use, _today0)     # 比先前採用的成交時間還舊：不收，讓 Yahoo／富果補（2026-12-10）
+            if _n_rw:
+                chk.setdefault("rewind", {})["cnyes"] = _n_rw
         chk["cnyes"] = {"fetched": len(cq), "used": len(cn_use), "same_time": same, "prev": pv,
                         "verified": same.get("n", 0) >= 10,
                         "demoted": _demoted("cnyes"), "why": _bk_health["cnyes"]["why"] if _demoted("cnyes") else None}
     # ---- Yahoo（第二備援：鉅亨也沒補到的；MIS 可比檔數不足時，抽樣與鉅亨交叉核對）----
     yq: Dict[str, Dict] = {}
+    _cn_alt: Dict[str, Dict] = {}                 # 被 Yahoo 較新的列取代的鉅亨列（Yahoo 最後被剔除時放回；Codex 12/10）
+    _y_seen: Dict[str, Dict] = {}                 # 第一段為抽樣核對拿到、過全部關卡的 Yahoo 列（比新舊直接用，不重問）
+    _y_asked: set = set()                         # 第一段已問過的抽樣代號（沒回或沒過關的，比新舊也不重問）
+    vol_of = {s.get("code"): (s.get("volume_lots") or 0) for s in universe}
     need2 = [c for c in need if c not in cn_use]
     sample: List[str] = []
     if cn_use and chk.get("cnyes", {}).get("same_time", {}).get("n", 0) < 10 and not _demoted("yahoo"):
@@ -1328,6 +1662,7 @@ def snapshot(universe: List[Dict]) -> Dict:
             _y_end = deadline - 15
             _ys = now_tpe()
             got = _capped(lambda: yahoo_quotes.fetch_market(ask, _today0, deadline=_y_end), _y_end, {}, "Yahoo")
+            _y_asked = set(sample)
             if got and _auction_hit(_ys, now_tpe()):
                 got = {}                          # 抓取期間碰到收盤集合競價：這一輪 Yahoo 不收
                 chk["yahoo_skipped"] = "抓取期間在收盤集合競價（13:25～13:30），不採用"
@@ -1342,6 +1677,9 @@ def snapshot(universe: List[Dict]) -> Dict:
             # 先過第一關與昨收核對，再拿去交叉核對或補價（應剔除的列不參與判斷；Codex 12/08 第 7 輪）
             good = {c: q for c, q in got.items()
                     if _row_ok(q, _today0, hm, now_sec=_dsec(_ny)) and _row_fresh(q, _ys) and _prev_ok(c, q, off_prev, ypv)}
+            good, _n_rw = _drop_rewind(good, _today0)         # 倒退的列不參與交叉核對與補價（Codex 12/10）
+            if _n_rw:
+                chk.setdefault("rewind", {})["yahoo"] = _n_rw
             if _too_many_bad(ypv, min_n=20):
                 _demote("yahoo", f"昨收與官方不符 {ypv['bad']}/{ypv['checked']}")
                 good = {}
@@ -1369,10 +1707,16 @@ def snapshot(universe: List[Dict]) -> Dict:
                 for c in need2:
                     if c in good and c not in cn_use:
                         yq[c] = good[c]
+                _y_seen = {c: good[c] for c in sample if c in good and c in cn_use}
             for q in yq.values():
                 q["backup_src"] = "yahoo"
             chk["yahoo"] = {"asked": len(ask), "used": len(yq), "prev": ypv, "demoted": _demoted("yahoo"),
                             "why": _bk_health["yahoo"]["why"] if _demoted("yahoo") else None}
+            try:                                  # Yahoo 自己的狀態（冷卻中、類股掃描）一併寫進日誌，事後才看得出為何沒補到（12/09）
+                _yst = yahoo_quotes.status()
+                chk["yahoo"].update(mode=_yst.get("last_mode"), err=_yst.get("last_error"), got=len(got))
+            except Exception:
+                pass
         except Exception as e:
             logger.warning(f"snapshot：Yahoo 備援失敗 {e}")
     # ---- 富果（第三備援：少數成交量大的）----
@@ -1382,6 +1726,13 @@ def snapshot(universe: List[Dict]) -> Dict:
                        ({}, {"checked": 0, "bad": 0, "timeout": True}), "富果")
     if left and os.getenv("FUGLE_API_KEY"):
         chk["fugle"] = {"left": len(left), "used": len(fq), "prev": fchk, "demoted": _demoted("fugle")}
+    # ---- Yahoo 比新舊：鉅亨補到但成交時間偏舊的，有沒有較新的（2026-12-10；補缺價都做完才跑）----
+    if _win and _fresh_pick_on() and cn_use and not _demoted("yahoo") and not _demoted("cnyes"):
+        try:
+            _pick_round(cn_use, yq, _cn_alt, chk, mk, _today0, deadline, off_prev, {"checked": 0, "bad": 0}, _c_s, vol_of,
+                        y_have=_y_seen, y_asked=_y_asked)
+        except Exception as e:
+            logger.warning(f"snapshot：Yahoo 比新舊失敗 {type(e).__name__} {e}")
     # 合併前最後再審一次（Codex 12/08 第 8 輪）：這一輪若跨過 13:30，先前放行的盤中成交也要照收盤規則重審；
     # 期間被降級的來源整批不用
     _n_end = now_tpe()
@@ -1390,11 +1741,20 @@ def snapshot(universe: List[Dict]) -> Dict:
                                                    if _row_ok(q, _today0, _hm_end, now_sec=_dsec(_n_end))}
     _n0 = (len(cn_use), len(yq), len(fq))
     cn_use, yq, fq = _re(cn_use, "cnyes"), _re(yq, "yahoo"), _re(fq, "fugle")
+    if not _demoted("cnyes"):
+        for c, q in _cn_alt.items():              # 取代它的 Yahoo 列最後被剔除：放回原本的鉅亨列（同樣重審）
+            if c not in yq and c not in cn_use and c not in fq and _row_ok(q, _today0, _hm_end, now_sec=_dsec(_n_end)):
+                cn_use[c] = q
+    _n_rw = _commit_ticks(_today0, cn_use, yq, fq)   # 同一把鎖內最後再比一次倒退並記下
+    if _n_rw:
+        chk.setdefault("rewind", {})["final"] = _n_rw
+    if "pick" in chk:
+        chk["pick"]["yahoo_newer_final"] = sum(1 for c in _cn_alt if c in yq)
     if (len(cn_use), len(yq), len(fq)) != _n0:
         chk["final_recheck"] = {"before": list(_n0), "after": [len(cn_use), len(yq), len(fq)]}
-        for k, d in (("cnyes", cn_use), ("yahoo", yq), ("fugle", fq)):
-            if isinstance(chk.get(k), dict) and "used" in chk[k]:
-                chk[k]["used"] = len(d)
+    for k, d in (("cnyes", cn_use), ("yahoo", yq), ("fugle", fq)):
+        if isinstance(chk.get(k), dict) and "used" in chk[k]:
+            chk[k]["used"] = len(d)
     _slim = lambda q: [q["price"], q["prev_close"], q["volume_lots"], q["time"], q["date"],
                        q.get("limit_up"), q.get("limit_down"), q.get("open"), q.get("high"), q.get("low")]
     # quotes 只放 MIS（官方）；備援另放。讀快照的程式預設只看到官方報價，
@@ -1433,8 +1793,15 @@ def snapshot(universe: List[Dict]) -> Dict:
     n_cov_mis = sum(1 for c in _req_stk if _known(mis_q.get(c)))
     _fl = lambda n: math.floor(n * 10000 / n_stk) / 10000 if n_stk else None
     chk["health"] = {k: {"demoted": _demoted(k), "why": v["why"] if _demoted(k) else None} for k, v in _bk_health.items()}
+    _hp: List = []
+    try:                                        # 熱報價的公開清單：今日成交值前 100 檔（公開市場資料）
+        if hot_pool_set(quotes, {c: m for c, m in pairs if m}, _today0):
+            with _hot_lock:
+                _hp = [list(x) for x in _hot_pool["pairs"]]
+    except Exception as _e:
+        logger.warning(f"熱報價公開清單更新失敗：{type(_e).__name__}")
     return {"at": time.time(), "started_at": t0, "n_req": len(pairs), "n_ok": len(quotes), "n_missing": missing,
-            "secs": round(time.time() - t0, 1), "quotes": slim, "quotes_cnyes": slim_c, "quotes_yahoo": slim_y,
+            "secs": round(time.time() - t0, 1), "hot_pool": {"day": _today0, "pairs": _hp}, "quotes": slim, "quotes_cnyes": slim_c, "quotes_yahoo": slim_y,
             "quotes_fugle": slim_f, "breadth": breadth, "breadth_mis": breadth_mis, "indices": indices,
             "completeness": round(len(quotes) / len(pairs), 4) if pairs else None,
             "n_stock_req": n_stk, "n_stock_today": n_cov, "n_req_ok": n_req_ok,
@@ -1573,6 +1940,314 @@ def fresh_prices(pairs: Iterable[tuple]) -> Dict:
         else:
             prices[code] = q["price"]
     return {"prices": prices, "reasons": reasons}
+
+
+# ── 2026-12-09 站主核准「盤中即時報價 30 秒內」：重點清單熱報價層 ──────────────────────────────
+# 全市場 2300 檔每 30 秒抓 MIS 一分鐘要 90 個請求，一定被證交所擋；改成分層：全市場維持每 5 分鐘一輪快照，
+# 「重點清單」每 30 秒更新，分兩份、各自抓：
+#   1. 公開清單：最近一輪全市場快照「今日成交值」前 HOT_POOL_MAX 檔（公開市場資料決定，與任何人的自選股無關）。
+#      會員畫面只能「讀」這一份：自選股在清單內的就有 30 秒報價，不在的維持 5 分鐘快照。
+#   2. 基本清單：進行中訊號、站內與站主自選股（最多 HOT_BASE_MAX 檔，公開清單已有的不重抓）。只回給站主。
+# - 隱私（Codex 12/09 交叉審查後改的設計）：會員的要求完全不影響抓什麼、怎麼抓（不登記、不記任何東西），
+#   回應只取決於公開清單與這一輪的抓取結果，所以無法從回應、時間或成敗推出別人的自選股；基本清單另外抓、不回給會員。
+# - 來源順序：MIS（官方）→ MIS 暫停或沒回的代號改用鉅亨（須未被快照降級，且過與快照相同的逐列、新鮮度、昨收核對）。
+# - 只在連續交易時段（09:00～13:24:30）更新；收盤集合競價與收盤後交給既有快照（收盤定案規則不變）。
+# - 全市場快照的 MIS 階段進行中時這一輪不送（不疊加請求）；快照的鉅亨還在抓時也不另外送鉅亨。
+# - 只供盤中畫面顯示：不寫資料庫、不進收盤日 K、不進全市場清單、不進策略與風控（fresh_prices 不讀這一層）。
+HOT_POOL_MAX = 100          # 公開清單：今日成交值前幾檔
+HOT_BASE_MAX = 50           # 基本清單每輪最多幾檔
+HOT_MAX = HOT_BASE_MAX + HOT_POOL_MAX   # 每輪最多 150 檔（MIS 每批 50 檔＝最多 3 個請求）
+HOT_MAX_AGE = 45            # 熱報價超過 45 秒（約 1.5 輪）不再使用
+_HOT_MIS_SEC = 15           # 一輪 MIS 最多等幾秒
+_HOT_CN_SEC = 22            # 公開清單（含鉅亨）最多等幾秒
+_HOT_ROUND = 27             # 一整輪（公開＋基本清單）最多幾秒（排程每 30 秒一次，不拖到下一輪）
+_hot_lock = threading.Lock()
+_hot_rows: Dict[str, Dict] = {}     # 公開清單的列：code -> 報價（加 hot_at＝這一份清單開始抓的時間、hot_src＝mis／cnyes）
+_hot_brows: Dict[str, Dict] = {}    # 基本清單（站主）的列，另外存：會員讀取只碰 _hot_rows，兩份互不覆寫（Codex 12/09 第 3 輪）
+_hot_bset: set = set()              # 最近一輪的基本清單代號（站主讀取只回目前仍在清單內的）
+_hot_pool: Dict = {"pairs": [], "at": None, "day": None}   # 公開清單（快照算好放這裡）
+_hot_stats: Dict = {"rounds": 0, "last_at": None, "last_pool": 0, "last_base": 0, "last_pub_ok": 0, "last_base_ok": 0,
+                    "last_cnyes": 0, "last_secs": None, "last_skip": None, "skips_snapshot": 0}
+_CODE_RE = re.compile(r"[0-9A-Z]{4,6}")
+_snap_mis_lock = threading.Lock()
+_snap_mis_n = [0]                   # 全市場快照 MIS 階段進行中的輪數
+
+
+def _snap_mis_busy() -> bool:
+    with _snap_mis_lock:
+        return _snap_mis_n[0] > 0
+
+
+def hot_window(n: Optional[datetime] = None) -> bool:
+    """連續交易時段（交易日 09:00:00～13:24:30，台北）。收盤集合競價前就停，收盤價交給快照的收盤規則。"""
+    n = n or now_tpe()
+    sec = n.hour * 3600 + n.minute * 60 + n.second
+    if not (9 * 3600 <= sec < 13 * 3600 + 24 * 60 + 30):
+        return False
+    return _trading_day_open(n)
+
+
+def _hot_code(code) -> Optional[str]:
+    c = str(code or "").split(".")[0].upper()
+    return c if _CODE_RE.fullmatch(c) else None
+
+
+def hot_pool_set(quotes: Dict[str, Dict], markets: Dict[str, str], day: Optional[str] = None) -> int:
+    """依今日成交值（現價×成交張數）排出公開清單（前 HOT_POOL_MAX 檔）。只用公開的市場資料；
+    day 指定時只收該日的列（快照用今天；開盤前用上一交易日最後一輪快照）。回傳檔數。"""
+    rows = []
+    for code, q in (quotes or {}).items():
+        c = _hot_code(code)
+        mk = markets.get(c) if c else None
+        if not c or not mk or not q or (day and q.get("date") != day):
+            continue
+        px, vol = _num(q.get("price")), _num(q.get("volume_lots"))
+        if px and vol:
+            rows.append((px * vol, c, _mk_norm(mk)))
+    rows.sort(key=lambda x: (-x[0], x[1]))
+    pairs = [(c, mk) for _v, c, mk in rows[:HOT_POOL_MAX] if mk]
+    if pairs:
+        with _hot_lock:
+            _hot_pool.update(pairs=pairs, at=time.time(), day=day)
+    return len(pairs)
+
+
+def hot_pool_load(pairs: Iterable, day: Optional[str]) -> int:
+    """重啟後用資料庫裡最近一輪快照存下的公開清單初始化（只在清單還是空的時候，不蓋掉剛算好的）。"""
+    ps = []
+    for x in pairs or []:
+        try:
+            c, mk = _hot_code(x[0]), _mk_norm(x[1]) if x[1] else None
+        except Exception:
+            continue
+        if c and mk and (c, mk) not in ps:
+            ps.append((c, mk))
+    ps = ps[:HOT_POOL_MAX]
+    with _hot_lock:
+        if _hot_pool["pairs"] or not ps:
+            return 0
+        _hot_pool.update(pairs=ps, at=time.time(), day=day)
+    return len(ps)
+
+
+def hot_pool_codes() -> set:
+    with _hot_lock:
+        return {c for c, _m in _hot_pool["pairs"]}
+
+
+def _cn_hot(miss: Dict, today: str, dl: float) -> Dict:
+    """熱報價用的鉅亨抓取：不寫 cnyes_quotes 的統計（站主看到的鉅亨狀態仍是全市場快照那一輪）。"""
+    import cnyes_quotes
+    return cnyes_quotes.fetch(miss, today, dl, record_stats=False)
+
+
+def _hot_part(pairs: List[tuple], st0: datetime, t0: float, today: str, cn_dl: float,
+              mis_dl: Optional[float] = None, use_cnyes: bool = True) -> Tuple[Dict[str, tuple], Dict]:
+    """抓一份清單（MIS → 鉅亨補位）：回 ({code: (列, 來源)}, 統計)。兩份清單分開呼叫，彼此的代號不互相影響批次與判斷。"""
+    got: Dict[str, tuple] = {}
+    info: Dict = {"cnyes": 0, "cnyes_skip": None}
+    q: Dict[str, Dict] = {}
+    if not _mis_breaker_open():
+        q = fetch_mis(pairs, deadline=mis_dl or (t0 + _HOT_MIS_SEC))
+    n1 = now_tpe()
+    for c, x in q.items():
+        # 與快照相同的逐列檢查（今天、有量、真正成交的時段、不超出漲跌停與高低價、成交時間不晚於現在）與單檔新鮮度
+        if (x.get("date") == today and x.get("price") and _row_ok(x, today, n1.hour * 60 + n1.minute, now_sec=_dsec(n1))
+                and _row_fresh(x, st0)):
+            got[c] = (x, "mis")
+    # MIS 明確回報今天成交量 0 的代號不再問鉅亨（與快照補位同一規則）；MIS 沒回、回的不是今天、或沒通過檢查的才問
+    miss = {c: mk for c, mk in pairs
+            if c not in got and not ((q.get(c) or {}).get("date") == today and (q.get(c) or {}).get("vol_zero") is True)}
+    if not miss:
+        return got, info
+    if not use_cnyes:
+        info["cnyes_skip"] = "基本清單只用 MIS（鉅亨保留給公開清單與全市場快照）"
+        return got, info
+    _off = _off_cache.get("map") if _off_cache.get("day") == today else {}
+    with _cn_lock:
+        cn_run = _cn_fut is not None and not _cn_fut.done()
+    if _demoted("cnyes"):
+        info["cnyes_skip"] = "鉅亨被快照判定不可靠（降級中）"
+    elif not _off:
+        info["cnyes_skip"] = "官方上一交易日收盤底表不可用，無法逐檔核對昨收"
+    elif cn_run:
+        info["cnyes_skip"] = "全市場快照的鉅亨正在抓，這一輪不另外送"
+    else:
+        try:
+            import cnyes_quotes
+            if cnyes_quotes.enabled():
+                s1 = now_tpe()
+                cq = _capped(lambda: _cn_hot(miss, today, cn_dl - 1), cn_dl, {}, "鉅亨熱報價")
+                e1 = now_tpe()
+                if cq and _auction_hit(s1, e1):
+                    info["cnyes_skip"] = "抓取期間碰到收盤集合競價"
+                elif cq and _stale_batch(cq, s1, today):
+                    info["cnyes_skip"] = _stale_batch(cq, s1, today)
+                elif cq and _demoted("cnyes"):
+                    info["cnyes_skip"] = "等待鉅亨期間被快照判定不可靠"
+                elif cq:
+                    for c, mk in miss.items():
+                        x = cq.get(c)
+                        if (x and _row_ok(x, today, e1.hour * 60 + e1.minute, now_sec=_dsec(e1)) and _row_fresh(x, s1)
+                                and mk in (None, "", x.get("market")) and _prev_ok(c, x, _off, {"checked": 0, "bad": 0})):
+                            got[c] = (x, "cnyes")
+                            info["cnyes"] += 1
+        except Exception as e:
+            info["cnyes_skip"] = f"鉅亨失敗 {type(e).__name__}"
+    return got, info
+
+
+def hot_refresh(base) -> Dict:
+    """更新重點清單的熱報價（排程每 30 秒呼叫）。先抓公開清單、再另外抓基本清單（公開清單已有的不重抓）。回傳統計（供站主日誌）。"""
+    st0 = now_tpe()
+    if not hot_window(st0):
+        _hot_stats["last_skip"] = "window"
+        return {"skipped": "不在連續交易時段"}
+    if _snap_mis_busy():
+        _hot_stats["last_skip"] = "snapshot"
+        _hot_stats["skips_snapshot"] = _hot_stats.get("skips_snapshot", 0) + 1
+        return {"skipped": "全市場快照的 MIS 階段進行中"}
+    t0 = time.time()
+    today = st0.strftime("%Y-%m-%d")
+    with _hot_lock:
+        pool = list(_hot_pool["pairs"])
+    pset = {c for c, _m in pool}
+    none = ({}, {"cnyes": 0, "cnyes_skip": None})
+    # 公開清單先抓、抓完立刻發布（不等基本清單）：會員看到的列與發布時間只取決於公開清單這一段（Codex 12/09 第 3 輪）
+    g_pub, i_pub = _hot_part(pool, st0, t0, today, t0 + _HOT_CN_SEC) if pool else none
+    with _hot_lock:
+        for c, (x, src) in g_pub.items():
+            _hot_rows[c] = dict(x, hot_at=t0, hot_src=src)
+        _hot_prune(_hot_rows, t0, today)
+    # 基本清單（站主）在公開清單發布之後才讀、才抓（Codex 第 4 輪）：只用 MIS（鉅亨的封鎖冷卻是共用的，留給公開清單與快照），
+    # 而且整輪不超過 _HOT_ROUND 秒，時間不夠就這一輪不抓，不拖到下一輪的公開清單
+    # Codex 第 5 輪：讀基本清單（資料庫、全市場清單）本身也算進整輪時間；剩不到 4 秒就這一輪不讀不抓，沿用上一輪
+    if callable(base) and (t0 + _HOT_ROUND) - time.time() < 4:
+        base = None
+    else:
+        try:
+            base = base() if callable(base) else base
+        except Exception as e:
+            logger.warning(f"熱報價：讀基本清單失敗 {type(e).__name__}")
+            base = []
+    if base is None:
+        with _hot_lock:
+            _hot_prune(_hot_brows, t0, today)
+        secs = round(time.time() - t0, 1)
+        _hot_stats.update(rounds=_hot_stats["rounds"] + 1, last_at=t0, last_pool=len(pool), last_base=0,
+                          last_pub_ok=len(g_pub), last_base_ok=0, last_cnyes=i_pub["cnyes"], last_secs=secs, last_skip=None)
+        return {"pool": len(pool), "pub_ok": len(g_pub), "base": 0, "base_ok": 0, "cnyes": i_pub["cnyes"],
+                "cnyes_skip": i_pub["cnyes_skip"], "mis_paused": _mis_breaker_open(), "base_skipped": True, "secs": secs}
+    bset: set = set()
+    bpairs: List[tuple] = []
+    for code, mk in base or []:
+        c = _hot_code(code)
+        m = _mk_norm(mk) if mk else None
+        if c and c not in bset and len(bset) < HOT_BASE_MAX:
+            bset.add(c)
+            if m and c not in pset:                     # 市場別不明的不問（MIS 要兩邊都問、請求加倍）
+                bpairs.append((c, m))
+    if not pool and not bpairs:
+        _hot_stats["last_skip"] = "empty"
+        return {"skipped": "沒有要更新的代號"}
+    t1 = time.time()
+    st1 = now_tpe()
+    end = t0 + _HOT_ROUND
+    g_base, i_base = none
+    if bpairs and hot_window(st1) and end - t1 >= 4:
+        g_base, i_base = _hot_part(bpairs, st1, t1, today, end, mis_dl=min(t1 + _HOT_MIS_SEC, end), use_cnyes=False)
+    elif bpairs:
+        i_base = {"cnyes": 0, "cnyes_skip": None, "base_skipped": True}
+    with _hot_lock:
+        for c, (x, src) in g_base.items():
+            _hot_brows[c] = dict(x, hot_at=t1, hot_src=src)
+        _hot_bset.clear()
+        _hot_bset.update(bset)
+        _hot_prune(_hot_brows, t0, today)
+    secs = round(time.time() - t0, 1)
+    out = {"pool": len(pool), "pub_ok": len(g_pub), "base": len(bpairs), "base_ok": len(g_base),
+           "cnyes": i_pub["cnyes"] + i_base["cnyes"], "cnyes_skip": i_pub["cnyes_skip"] or i_base["cnyes_skip"],
+           "mis_paused": _mis_breaker_open(), "base_skipped": bool(i_base.get("base_skipped")), "secs": secs}
+    _hot_stats.update(rounds=_hot_stats["rounds"] + 1, last_at=t0, last_pool=len(pool), last_base=len(bpairs),
+                      last_pub_ok=len(g_pub), last_base_ok=len(g_base), last_cnyes=out["cnyes"], last_secs=secs, last_skip=None)
+    return out
+
+
+def _hot_prune(rows: Dict[str, Dict], t0: float, today: str) -> None:
+    for c in [k for k, v in rows.items() if t0 - (v.get("hot_at") or 0) > 600 or (v.get("date") or "") != today]:
+        rows.pop(c, None)
+
+
+def hot_get(codes: Optional[Iterable[str]] = None, max_age: float = HOT_MAX_AGE,
+            include_backup: bool = True) -> Dict[str, Dict]:
+    """取熱報價（內部用，兩份清單都讀；畫面的回應一律走 hot_request）：只回今天、這一輪開始不到 max_age 秒的；
+    include_backup=False 只回 MIS。收盤集合競價（13:24:30～13:30）期間沒有連續成交，最後一筆成交就是競價前那筆：
+    仍回競價前最後幾輪的值（一輪開始不早於 13:24:30 前 max_age 秒）；13:30 起一律不回，收盤價交給快照的收盤規則。"""
+    codes = None if codes is None else tuple(codes)       # 一次性迭代器只能讀一次（兩份清單各讀一遍）
+    with _hot_lock:
+        pub = _hot_pick(codes, pub=True, base=False)
+        bas = _hot_pick(codes, pub=False, base=True)
+    out = _hot_filter(pub, max_age, include_backup)
+    for c, r in _hot_filter(bas, max_age, include_backup).items():
+        if c not in out or (r.get("hot_at") or 0) > (out[c].get("hot_at") or 0):
+            out[c] = r
+    return out
+
+
+def _hot_filter(rows: Dict[str, Dict], max_age: float = HOT_MAX_AGE, include_backup: bool = True) -> Dict[str, Dict]:
+    now = time.time()
+    n = now_tpe()
+    sec = n.hour * 3600 + n.minute * 60 + n.second
+    _auc0 = 13 * 3600 + 24 * 60 + 30
+    if hot_window(n):
+        floor = now - max_age
+    elif _auc0 <= sec < 13 * 3600 + 30 * 60 and _trading_day_open(n):
+        floor = now - (sec - _auc0) - max_age            # 競價開始前 max_age 秒以內開始的那幾輪
+    else:
+        return {}
+    today = n.strftime("%Y-%m-%d")
+    cn_bad = _demoted("cnyes")          # 快照之後判定鉅亨不可靠：已存的鉅亨列立即不再回（Codex 12/09）
+    return {c: dict(r) for c, r in rows.items()
+            if r.get("date") == today and (r.get("hot_at") or 0) >= floor
+            and (include_backup or r.get("hot_src") == "mis") and not (cn_bad and r.get("hot_src") == "cnyes")}
+
+
+def _hot_pick(codes: Optional[Iterable[str]], pub: bool, base: bool) -> Dict[str, Dict]:
+    """（呼叫端持有 _hot_lock）從公開／基本兩份列取出，同一檔兩份都有時取較新的一輪。"""
+    out: Dict[str, Dict] = {}
+    for on, store in ((pub, _hot_rows), (base, _hot_brows)):
+        if not on:
+            continue
+        for c in (list(store) if codes is None else codes):
+            r = store.get(c)
+            if r and (c not in out or (r.get("hot_at") or 0) > (out[c].get("hot_at") or 0)):
+                out[c] = r
+    return out
+
+
+def hot_request(codes: Iterable[str], owner: bool = False, max_age: float = HOT_MAX_AGE) -> Dict[str, Dict]:
+    """畫面（/api/quotes/live）讀熱報價：會員只拿「目前公開清單內」代號的公開列；站主另外拿目前基本清單內代號的基本列。
+    只讀不寫：要求的代號不登記、不影響下一輪抓什麼，所以回應與別人的要求無關；會員的回應完全不碰基本清單的列。"""
+    cs = []
+    for code in codes:
+        c = _hot_code(code)
+        if c and c not in cs:
+            cs.append(c)
+    with _hot_lock:
+        pset = {c for c, _m in _hot_pool["pairs"]}
+        pub = _hot_pick([c for c in cs if c in pset], pub=True, base=False)
+        bas = _hot_pick([c for c in cs if c in _hot_bset], pub=False, base=True) if owner else {}
+    out = _hot_filter(pub, max_age)
+    for c, r in _hot_filter(bas, max_age).items():           # 各自先過濾有效列，再取較新的（Codex 第 4 輪）
+        if c not in out or (r.get("hot_at") or 0) > (out[c].get("hot_at") or 0):
+            out[c] = r
+    return out
+
+
+def hot_status() -> Dict:
+    with _hot_lock:
+        pool_n, pool_at, pool_day, nr = len(_hot_pool["pairs"]), _hot_pool["at"], _hot_pool["day"], len(_hot_rows)
+    return dict(_hot_stats, pool_n=pool_n, pool_at=pool_at, pool_day=pool_day, n_rows=nr, snapshot_busy=_snap_mis_busy())
 
 
 def status() -> Dict:
