@@ -892,6 +892,57 @@ _bk_pool = None
 _cn_fut = None             # 最近一次送出的鉅亨背景工作（還在跑就不再排新的）
 _cn_lock = threading.Lock()
 _off_cache: Dict = {"day": None, "map": {}, "at": 0.0}   # 最近一輪快照用的官方上一交易日收盤（風控現價的富果核對共用）
+# 2026-12-10 站主核准（盤中補位改善）：每檔最近一次採用的成交時間（MIS 與備援都算），備援的成交時間不得早於它
+_last_tick: Dict = {"day": None, "sec": {}}
+_last_tick_lock = threading.Lock()
+
+
+def _fresh_pick_on() -> bool:
+    """鉅亨、Yahoo 都有的代號挑成交時間較新的一家（2026-12-10）；設 BACKUP_FRESH_PICK=0 退回舊行為（鉅亨優先）。"""
+    return os.getenv("BACKUP_FRESH_PICK", "1") != "0"
+
+
+def _pick_fresher(a: Dict, b: Dict) -> str:
+    """兩家都過關、同一檔：成交時間較新的勝；同一秒取累計張數較多的（同一秒內較後面那筆）；仍相同取 a。回傳 "a" 或 "b"。"""
+    ta, tb = hms_sec(a.get("time")), hms_sec(b.get("time"))
+    if ta is None or tb is None or ta == tb:
+        if ta is None and tb is not None:
+            return "b"
+        va, vb = a.get("volume_lots"), b.get("volume_lots")
+        if ta == tb and isinstance(va, (int, float)) and isinstance(vb, (int, float)) and vb > va:
+            return "b"
+        return "a"
+    return "b" if tb > ta else "a"
+
+
+def _drop_rewind(rows: Dict[str, Dict], today: str) -> Tuple[Dict[str, Dict], int]:
+    """備援的成交時間早於這一檔先前採用過的成交時間（同一天）→ 不收（舊快取，價格會倒退；12/10 實測鉅亨開盤後
+    有效列中約三成時間倒退）。沒有紀錄或時間無法解析的照原規則處理。回傳（留下的列, 剔除檔數）。"""
+    with _last_tick_lock:
+        seen = dict(_last_tick["sec"]) if _last_tick["day"] == today else {}
+    keep, n = {}, 0
+    for c, q in rows.items():
+        t, prev = hms_sec(q.get("time")), seen.get(c)
+        if t is not None and prev is not None and t < prev:
+            n += 1
+            continue
+        keep[c] = q
+    return keep, n
+
+
+def _remember_ticks(today: str, *dicts: Dict[str, Dict]) -> None:
+    """記下這一輪採用的今日成交時間（只會往後推，不會往前）。"""
+    with _last_tick_lock:
+        if _last_tick["day"] != today:
+            _last_tick.update(day=today, sec={})
+        sec = _last_tick["sec"]
+        for d in dicts:
+            for c, q in d.items():
+                if not q or q.get("date") != today:
+                    continue
+                t = hms_sec(q.get("time"))
+                if t is not None and t > sec.get(c, -1):
+                    sec[c] = t
 
 
 def _timed(fn, *a):
@@ -1479,14 +1530,16 @@ def snapshot(universe: List[Dict]) -> Dict:
     # ---- Yahoo（第二備援：鉅亨也沒補到的；MIS 可比檔數不足時，抽樣與鉅亨交叉核對）----
     yq: Dict[str, Dict] = {}
     need2 = [c for c in need if c not in cn_use]
+    _fp = _fresh_pick_on() and not _demoted("yahoo")
+    need_y = list(need) if _fp else need2         # 2026-12-10：鉅亨已補到的也問 Yahoo，兩家挑成交時間較新的（12/10 實測鉅亨延遲中位數 60 秒、Yahoo 1 秒）
     sample: List[str] = []
     if cn_use and chk.get("cnyes", {}).get("same_time", {}).get("n", 0) < 10 and not _demoted("yahoo"):
         # 抽成交稀疏的股票：最後成交時間幾分鐘不變，兩家同一成交秒才對得上（熱門股每秒都在成交，幾乎配不到；Claude 審查 12/08）
         sample = sorted(cn_use, key=lambda c: (cn_use[c].get("volume_lots") or 0))[:40]
-    if (need2 or sample) and _win and not _past(deadline, 20.0) and not (_demoted("yahoo") and not sample):
+    if (need_y or sample) and _win and not _past(deadline, 20.0) and not (_demoted("yahoo") and not sample):
         try:
             import yahoo_quotes
-            ask = {c: mk.get(c) for c in list(dict.fromkeys(need2 + sample))}
+            ask = {c: mk.get(c) for c in list(dict.fromkeys(need_y + sample))}
             _y_end = deadline - 15
             _ys = now_tpe()
             got = _capped(lambda: yahoo_quotes.fetch_market(ask, _today0, deadline=_y_end), _y_end, {}, "Yahoo")
@@ -1507,8 +1560,10 @@ def snapshot(universe: List[Dict]) -> Dict:
             if _too_many_bad(ypv, min_n=20):
                 _demote("yahoo", f"昨收與官方不符 {ypv['bad']}/{ypv['checked']}")
                 good = {}
-            if sample and good:
-                cons = _same_time_check({c: cn_use[c] for c in sample}, good, _today0)
+            _ov = [c for c in cn_use if c in good] if _fp else [c for c in sample if c in good]
+            if _ov:
+                # 兩家都有的代號全部交叉核對（2026-12-10 起不只抽樣）：同一成交秒價格必須相同
+                cons = _same_time_check({c: cn_use[c] for c in _ov}, good, _today0)
                 chk["consensus"] = cons
                 if _too_many_bad(cons):
                     # 兩個來源互相對不上、又沒有 MIS 可判斷誰對：這一輪兩邊都不用（寧缺勿錯）
@@ -1531,6 +1586,18 @@ def snapshot(universe: List[Dict]) -> Dict:
                 for c in need2:
                     if c in good and c not in cn_use:
                         yq[c] = good[c]
+                if _fp:
+                    _pk = {"both": 0, "yahoo_newer": 0}
+                    for c in need:
+                        if c in good and c in cn_use:
+                            _pk["both"] += 1
+                            if _pick_fresher(cn_use[c], good[c]) == "b":
+                                yq[c] = good[c]
+                                cn_use.pop(c)
+                                _pk["yahoo_newer"] += 1
+                    chk["pick"] = _pk
+                    if "cnyes" in chk and "used" in chk["cnyes"]:
+                        chk["cnyes"]["used"] = len(cn_use)
             for q in yq.values():
                 q["backup_src"] = "yahoo"
             chk["yahoo"] = {"asked": len(ask), "used": len(yq), "prev": ypv, "demoted": _demoted("yahoo"),
@@ -1562,6 +1629,19 @@ def snapshot(universe: List[Dict]) -> Dict:
         for k, d in (("cnyes", cn_use), ("yahoo", yq), ("fugle", fq)):
             if isinstance(chk.get(k), dict) and "used" in chk[k]:
                 chk[k]["used"] = len(d)
+    # 成交時間不得倒退（2026-12-10）：比這一檔先前採用過的成交時間還舊的備援列不收
+    _rw = {}
+    for k, d in (("cnyes", cn_use), ("yahoo", yq), ("fugle", fq)):
+        kept, n_rw = _drop_rewind(d, _today0)
+        if n_rw:
+            _rw[k] = n_rw
+            d.clear()
+            d.update(kept)
+            if isinstance(chk.get(k), dict) and "used" in chk[k]:
+                chk[k]["used"] = len(d)
+    if _rw:
+        chk["rewind"] = _rw
+    _remember_ticks(_today0, quotes, cn_use, yq, fq)
     _slim = lambda q: [q["price"], q["prev_close"], q["volume_lots"], q["time"], q["date"],
                        q.get("limit_up"), q.get("limit_down"), q.get("open"), q.get("high"), q.get("low")]
     # quotes 只放 MIS（官方）；備援另放。讀快照的程式預設只看到官方報價，
