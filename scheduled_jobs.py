@@ -3343,6 +3343,14 @@ def job_health_watch():
             "verdict": verdict, "fail_count": h.get("counts", {}).get("fail", 0),
             "checked_at": now.isoformat(), "warn_seen": warn_seen,
             "last_alert_at": now.isoformat() if should_alert else last_alert})
+        # 2026-12-10：同步回報站主的 TARC 控制台（沒設定 TARC_URL／TARC_INGEST_TOKEN 就不送；失敗不影響健檢）
+        try:
+            import tarc_report
+            tarc_report.report_health(verdict, should_alert, recovered,
+                                      [i.get("name") for sec in h.get("sections", []) for i in sec.get("items", [])
+                                       if i.get("status") == "fail"])
+        except Exception as e:
+            logger.warning(f"job_health_watch: tarc_report {type(e).__name__}")
         logger.info(f"job_health_watch: verdict={verdict} fails={len(fails)} alerted={should_alert}")
         return {"ok": True, "verdict": verdict, "fails": len(fails), "alerted": should_alert, "recovered": recovered,
                 "new_warns": new_warns}
