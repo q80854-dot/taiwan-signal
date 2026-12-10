@@ -206,7 +206,7 @@ def _direct(monkeypatch, n, chk=None, now=(11, 0, 0)):
     monkeypatch.setattr(yq, "fetch_market", _fm)
     chk = chk if chk is not None else {}
     realtime._pick_round(cn_use, {}, {}, chk, {}, TODAY, time.time() + 100, {}, {"checked": 0, "bad": 0},
-                         datetime(2026, 12, 8, 11, 0, 0) if now < (13, 24, 30) else datetime(2026, 12, 8, *now), vol_of)
+                         datetime(2026, 12, 8, 11, 0, 0) if now[:3] < (13, 24, 30) else datetime(2026, 12, 8, *now), vol_of)
     return chk.get("pick"), sent
 
 
@@ -244,3 +244,7 @@ def test_pick_skips_fetch_on_phase1_error_or_after_auction_start(monkeypatch):
     assert sent == [] and pk["selected"] == 0                        # 鉅亨抓取開始在收盤集合競價起：不比新舊
     pk, sent = _direct(monkeypatch, 5, now=(13, 24, 20))            # 富果做完已接近集合競價：剩 10 秒不夠送一批
     assert sent == [] and pk["selected"] == 5 and "skipped" in pk
+    pk, sent = _direct(monkeypatch, 5, now=(13, 24, 17, 300000))    # 剩 12.7 秒、扣 1 秒緩衝後不到一個請求的 12 秒：不送
+    assert sent == [] and "skipped" in pk
+    pk, sent = _direct(monkeypatch, 5, now=(13, 24, 16, 0))          # 剩 14 秒、扣緩衝 13 秒：送
+    assert len(sent) == 1

@@ -1468,7 +1468,9 @@ def _pick_round(cn_use: Dict[str, Dict], yq: Dict[str, Dict], cn_alt: Dict[str, 
     cand = sorted(cand, key=lambda c: -(vol_of.get(c) or 0))[:_PICK_MAX]
     pk["selected"] = len(cand)
     # 期限：離總期限留 45 秒，且最晚到收盤集合競價開始（之後拿到的一定被丟棄，不送無用請求；Codex 12/10 第 3 輪）
-    _end = min(deadline - 45, time.time() + (_PICK_CUTOFF - _dsec(now_tpe())))
+    _nn = now_tpe()
+    _to_auc = _PICK_CUTOFF - (_dsec(_nn) + _nn.microsecond / 1e6) - 1.0   # 含毫秒、再留 1 秒（Codex 12/10 第 4 輪）
+    _end = min(deadline - 45, time.time() + _to_auc)
     if time.time() >= _end - yahoo_quotes._REQ_MAX:
         pk["skipped"] = "時間不夠送一批（離期限或收盤集合競價太近）"
         return

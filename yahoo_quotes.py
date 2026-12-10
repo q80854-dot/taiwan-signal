@@ -343,7 +343,7 @@ def fetch_market(want, today: str, session=None, budget_sec: float = _BUDGET_SEC
     先用指定代號查詢（每次 50 檔）；查詢失敗的那幾批改掃類股補（sweep=False 不掃，2026-12-10 比新舊用）。
     deadline：絕對時間（time.time()）。
     ordered=True：依 want 給的順序分批送（時間不夠時先送前面的；2026-12-10 比新舊依成交量排序用），預設依代號排序。
-    實際送出的檔數記在 status()["last_sent"]。"""
+    送出（含嘗試送出）的檔數記在 status()["last_sent"]。"""
     mkt = {str(c): m for c, m in want.items() if c} if isinstance(want, dict) else {}
     order = list(dict.fromkeys(str(c) for c in want if c)) if ordered else None
     want = {str(c) for c in want if c}
