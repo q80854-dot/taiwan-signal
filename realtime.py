@@ -898,6 +898,7 @@ _last_tick: Dict = {"day": None, "sec": {}}
 _last_tick_lock = threading.Lock()
 _PICK_LAG_SEC = 60         # 鉅亨補到的列成交時間落後抓取開始超過這麼多秒，才再問 Yahoo 有沒有較新的
 _PICK_MAX = 300            # 每輪最多為比新舊多問 Yahoo 幾檔（成交量大的優先；不擠掉補缺價的時間）
+_PICK_CUTOFF = 13 * 3600 + 24 * 60 + 30   # 鉅亨抓取開始在收盤集合競價（13:24:30）之後：不比新舊（收盤價以撮合那一筆為準）
 
 
 def _fresh_pick_on() -> bool:
@@ -918,12 +919,26 @@ def _pick_fresher(a: Dict, b: Dict) -> str:
     return "b" if tb > ta else "a"
 
 
-def _same_trade_conflict(a: Dict, b: Dict) -> bool:
-    """同一成交秒、兩邊累計張數完全相同（同一筆成交狀態），價格卻不同 → 不知道誰對（Codex 12/10：量不同只當作不同筆，不算衝突）。"""
+def _same_sec_diff(a: Dict, b: Dict) -> bool:
+    """同一成交秒、兩邊價格不同。張數是由股數截成整張，同張數也不能確定是同一筆成交（Codex 12/10 第 2 輪），
+    所以不判誰錯、不剔除，只計數；這一檔維持鉅亨（與改版前相同）。"""
     ta, tb = hms_sec(a.get("time")), hms_sec(b.get("time"))
-    va, vb = a.get("volume_lots"), b.get("volume_lots")
-    return (ta is not None and ta == tb and isinstance(va, (int, float)) and isinstance(vb, (int, float)) and va == vb
-            and a.get("price") is not None and b.get("price") is not None and abs(a["price"] - b["price"]) > 1e-6)
+    return (ta is not None and ta == tb and a.get("price") is not None and b.get("price") is not None
+            and abs(a["price"] - b["price"]) > 1e-6)
+
+
+def _pick_decide(n: Dict, y: Dict) -> str:
+    """鉅亨列 n 與 Yahoo 列 y（都已過全部關卡）選哪一家："yahoo"／"cnyes"／"same_sec_diff"／"vol_back"。
+    後兩者保留鉅亨並計數。vol_back：Yahoo 成交時間較新、累計張數卻比鉅亨少 2 張以上（今天的累計量只會增加，
+    較新的時間配上較少的量表示其中一邊不可信；容許 1 張是兩家截整張的誤差；Codex 12/10 第 2 輪）。"""
+    if _same_sec_diff(n, y):
+        return "same_sec_diff"
+    if _pick_fresher(n, y) != "b":
+        return "cnyes"
+    vn, vy = n.get("volume_lots"), y.get("volume_lots")
+    if isinstance(vn, (int, float)) and isinstance(vy, (int, float)) and vy + 1 < vn:
+        return "vol_back"
+    return "yahoo"
 
 
 def _drop_rewind(rows: Dict[str, Dict], today: str) -> Tuple[Dict[str, Dict], int]:
@@ -1409,25 +1424,63 @@ def _fugle_fill(universe, left: List[str], mk: Dict, today, deadline, off_prev) 
 
 
 def _pick_round(cn_use: Dict[str, Dict], yq: Dict[str, Dict], cn_alt: Dict[str, Dict], chk: Dict, mk: Dict,
-                today: str, deadline: float, off_prev: Dict, ypv: Dict, c_start, vol_of: Dict) -> None:
-    """第二段 Yahoo（2026-12-10，比新舊）：補缺價的第一段做完後，若還有時間，挑鉅亨補到但成交時間落後鉅亨抓取開始
-    超過 _PICK_LAG_SEC 秒的代號（成交量大的優先、最多 _PICK_MAX 檔、不掃類股）再問 Yahoo；
-    過全部既有關卡且成交時間較新的，改用 Yahoo（鉅亨原列留在 cn_alt）。同一成交狀態價格不同 → 那一檔兩邊都不收。
-    不參與來源降級判斷（降級仍只看原本的 MIS／抽樣核對；Codex 12/10：避免把同秒不同筆誤判成不符）。"""
+                today: str, deadline: float, off_prev: Dict, ypv: Dict, c_start, vol_of: Dict,
+                y_have: Optional[Dict[str, Dict]] = None, y_asked=()) -> None:
+    """Yahoo 比新舊（2026-12-10）：補缺價（鉅亨、第一段 Yahoo、富果）都做完後才跑，不佔補缺價的時間。
+    1. 第一段 Yahoo 為抽樣核對已拿到、且過全部關卡的列（y_have）先直接比；第一段問過的代號（y_asked）不再重問（Codex 12/10 第 2 輪）。
+    2. 還有時間、Yahoo 沒有冷卻或錯誤時，挑鉅亨成交時間落後鉅亨抓取開始超過 _PICK_LAG_SEC 秒的代號，
+       依成交量由大到小、每 50 檔一批問 Yahoo（不掃類股、最多 _PICK_MAX 檔、時間不夠就停在已送的批次）。
+    比的規則見 _pick_decide；選 Yahoo 的，鉅亨原列留在 cn_alt（Yahoo 最後被剔除時放回）。
+    不剔除任何列、不參與來源降級（降級仍只看 MIS／抽樣核對）。"""
     import yahoo_quotes
-    if c_start is None or _past(deadline, 60.0):
-        return                                    # 至少留 60 秒給富果與收尾
-    lag0 = c_start.hour * 3600 + c_start.minute * 60 + c_start.second - _PICK_LAG_SEC
-    cand = [c for c, q in cn_use.items() if c not in yq and (hms_sec(q.get("time")) or 0) < lag0]
+    pk = {"reused": 0, "selected": 0, "asked": 0, "got": 0, "yahoo_newer": 0, "same_sec_diff": 0, "vol_back": 0}
+    chk["pick"] = pk
+    if c_start is None or _dsec(c_start) >= _PICK_CUTOFF:
+        return
+
+    def _apply(c, y):
+        n = cn_use.get(c)
+        if n is None or c in yq:
+            return
+        r = _pick_decide(n, y)
+        if r == "yahoo":
+            y["backup_src"] = "yahoo"
+            yq[c] = y
+            cn_alt[c] = cn_use.pop(c)
+            pk["yahoo_newer"] += 1
+        elif r in pk:
+            pk[r] += 1
+
+    for c, y in (y_have or {}).items():
+        if c in cn_use:
+            pk["reused"] += 1
+            _apply(c, y)
+    if _past(deadline, 60.0):
+        return                                    # 至少留 60 秒收尾
+    lag0 = _dsec(c_start) - _PICK_LAG_SEC
+    cand = [c for c, q in cn_use.items()
+            if c not in yq and c not in (y_have or {}) and c not in y_asked and (hms_sec(q.get("time")) or 0) < lag0]
     if not cand:
         return
+    if time.time() < yahoo_quotes._block["until"] or (chk.get("yahoo") or {}).get("err"):
+        pk["skipped"] = "Yahoo 冷卻中或這一輪第一段有錯誤"   # 非必要的請求不送，避免觸發共用冷卻、影響下一輪補缺價
+        return
     cand = sorted(cand, key=lambda c: -(vol_of.get(c) or 0))[:_PICK_MAX]
+    pk["selected"] = len(cand)
     _end = deadline - 45
     _ps = now_tpe()
-    got = _capped(lambda: yahoo_quotes.fetch_market({c: mk.get(c) for c in cand}, today, deadline=_end, sweep=False),
-                  _end, {}, "Yahoo 比新舊")
-    pk = {"asked": len(cand), "got": len(got), "yahoo_newer": 0, "conflict": 0}
-    chk["pick"] = pk
+
+    def _run():
+        out, sent = {}, 0
+        for i in range(0, len(cand), yahoo_quotes._BATCH):   # 依成交量順序分批送（fetch_market 內部會依代號排序）
+            if time.time() >= _end - yahoo_quotes._REQ_MAX or time.time() < yahoo_quotes._block["until"]:
+                break
+            part = cand[i:i + yahoo_quotes._BATCH]
+            sent += len(part)
+            out.update(yahoo_quotes.fetch_market({c: mk.get(c) for c in part}, today, deadline=_end, sweep=False))
+        return out, sent
+    got, pk["asked"] = _capped(_run, _end, ({}, 0), "Yahoo 比新舊")
+    pk["got"] = len(got)
     if not got or _auction_hit(_ps, now_tpe()) or _demoted("yahoo") or _demoted("cnyes"):
         return
     _ask = set(cand)
@@ -1441,18 +1494,7 @@ def _pick_round(cn_use: Dict[str, Dict], yq: Dict[str, Dict], cn_alt: Dict[str, 
             if _row_ok(q, today, hm, now_sec=_dsec(_n)) and _row_fresh(q, _ps) and _prev_ok(c, q, off_prev, ypv)}
     good, _ = _drop_rewind(good, today)
     for c, y in good.items():
-        n = cn_use.get(c)
-        if n is None:
-            continue
-        if _same_trade_conflict(n, y):
-            cn_use.pop(c)
-            pk["conflict"] += 1
-            continue
-        if _pick_fresher(n, y) == "b":
-            y["backup_src"] = "yahoo"
-            yq[c] = y
-            cn_alt[c] = cn_use.pop(c)
-            pk["yahoo_newer"] += 1
+        _apply(c, y)
 
 
 def _backup_pool():
@@ -1603,6 +1645,8 @@ def snapshot(universe: List[Dict]) -> Dict:
     # ---- Yahoo（第二備援：鉅亨也沒補到的；MIS 可比檔數不足時，抽樣與鉅亨交叉核對）----
     yq: Dict[str, Dict] = {}
     _cn_alt: Dict[str, Dict] = {}                 # 被 Yahoo 較新的列取代的鉅亨列（Yahoo 最後被剔除時放回；Codex 12/10）
+    _y_seen: Dict[str, Dict] = {}                 # 第一段為抽樣核對拿到、過全部關卡的 Yahoo 列（比新舊直接用，不重問）
+    _y_asked: set = set()                         # 第一段已問過的抽樣代號（沒回或沒過關的，比新舊也不重問）
     vol_of = {s.get("code"): (s.get("volume_lots") or 0) for s in universe}
     need2 = [c for c in need if c not in cn_use]
     sample: List[str] = []
@@ -1616,6 +1660,7 @@ def snapshot(universe: List[Dict]) -> Dict:
             _y_end = deadline - 15
             _ys = now_tpe()
             got = _capped(lambda: yahoo_quotes.fetch_market(ask, _today0, deadline=_y_end), _y_end, {}, "Yahoo")
+            _y_asked = set(sample)
             if got and _auction_hit(_ys, now_tpe()):
                 got = {}                          # 抓取期間碰到收盤集合競價：這一輪 Yahoo 不收
                 chk["yahoo_skipped"] = "抓取期間在收盤集合競價（13:25～13:30），不採用"
@@ -1660,6 +1705,7 @@ def snapshot(universe: List[Dict]) -> Dict:
                 for c in need2:
                     if c in good and c not in cn_use:
                         yq[c] = good[c]
+                _y_seen = {c: good[c] for c in sample if c in good and c in cn_use}
             for q in yq.values():
                 q["backup_src"] = "yahoo"
             chk["yahoo"] = {"asked": len(ask), "used": len(yq), "prev": ypv, "demoted": _demoted("yahoo"),
@@ -1671,12 +1717,6 @@ def snapshot(universe: List[Dict]) -> Dict:
                 pass
         except Exception as e:
             logger.warning(f"snapshot：Yahoo 備援失敗 {e}")
-    # ---- Yahoo 第二段：鉅亨補到但成交時間偏舊的，問 Yahoo 有沒有較新的（2026-12-10）----
-    if _win and _fresh_pick_on() and cn_use and not _demoted("yahoo") and not _demoted("cnyes"):
-        try:
-            _pick_round(cn_use, yq, _cn_alt, chk, mk, _today0, deadline, off_prev, {"checked": 0, "bad": 0}, _c_s, vol_of)
-        except Exception as e:
-            logger.warning(f"snapshot：Yahoo 比新舊失敗 {type(e).__name__} {e}")
     # ---- 富果（第三備援：少數成交量大的）----
     left = [c for c in need if c not in cn_use and c not in yq]
     _f_end = deadline - 2
@@ -1684,6 +1724,13 @@ def snapshot(universe: List[Dict]) -> Dict:
                        ({}, {"checked": 0, "bad": 0, "timeout": True}), "富果")
     if left and os.getenv("FUGLE_API_KEY"):
         chk["fugle"] = {"left": len(left), "used": len(fq), "prev": fchk, "demoted": _demoted("fugle")}
+    # ---- Yahoo 比新舊：鉅亨補到但成交時間偏舊的，有沒有較新的（2026-12-10；補缺價都做完才跑）----
+    if _win and _fresh_pick_on() and cn_use and not _demoted("yahoo") and not _demoted("cnyes"):
+        try:
+            _pick_round(cn_use, yq, _cn_alt, chk, mk, _today0, deadline, off_prev, {"checked": 0, "bad": 0}, _c_s, vol_of,
+                        y_have=_y_seen, y_asked=_y_asked)
+        except Exception as e:
+            logger.warning(f"snapshot：Yahoo 比新舊失敗 {type(e).__name__} {e}")
     # 合併前最後再審一次（Codex 12/08 第 8 輪）：這一輪若跨過 13:30，先前放行的盤中成交也要照收盤規則重審；
     # 期間被降級的來源整批不用
     _n_end = now_tpe()

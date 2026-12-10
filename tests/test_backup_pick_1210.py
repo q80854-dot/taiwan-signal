@@ -2,11 +2,14 @@
 
 12/10 開盤實測（60 檔、每 15 秒）：鉅亨有時間的列延遲中位數 60 秒、最大 279 秒，且約三成時間比上一輪還早；
 Yahoo 延遲中位數 1 秒。改為（Codex 審查後的設計）：
-1. 鉅亨補到、但成交時間落後鉅亨抓取開始超過 60 秒的代號，補缺價做完後若還有時間，再問 Yahoo（不掃類股、最多 300 檔），
-   取成交時間較新的一家；
-2. 同一成交狀態（同秒、同累計張數）價格不同 → 那一檔兩邊都不收；這一段不參與來源降級；
+1. 鉅亨補到、但成交時間落後鉅亨抓取開始超過 60 秒的代號，補缺價（含富果）做完後若還有時間，依成交量順序每 50 檔
+   一批問 Yahoo（不掃類股、最多 300 檔；第一段抽樣已拿到的 Yahoo 列直接用），取成交時間較新的一家；
+2. 同秒價不同、或 Yahoo 時間較新但累計張數倒退 → 保留鉅亨並計數；這一段不剔除、不參與來源降級；13:24:30 後不比；
 3. 備援的成交時間不得早於這一檔當天已採用過的備援成交時間（MIS 的揭示時間不拿來比）。
 """
+import time
+from datetime import datetime
+
 import realtime
 import yahoo_quotes as yq
 from tests.test_cnyes_backup_1208 import TODAY, _cq_row, _env, _mis, _uni
@@ -28,6 +31,8 @@ def _env2(monkeypatch, cn_gap, yahoo, hm=11 * 60):
     calls = []
 
     called = _env(monkeypatch, hm, mis, cn, yahoo)
+    monkeypatch.setattr(yq, "_stats", dict(yq._stats, last_error=None, last_mode=None))
+    monkeypatch.setattr(yq, "_block", {"until": 0.0, "why": None})
 
     def _yf(want, today, **k):
         calls.append((sorted(want), k.get("sweep", True)))
@@ -44,10 +49,16 @@ def test_pick_fresher_and_conflict_units():
     assert realtime._pick_fresher(a, {"time": "10:59:00", "volume_lots": 100}) == "a"     # 完全相同：維持鉅亨
     assert realtime._pick_fresher({"time": None}, {"time": "10:59:00"}) == "b"
     assert realtime._pick_fresher({"time": "10:59:00"}, {"time": "bad"}) == "a"
-    assert realtime._same_trade_conflict(a, dict(a, price=10.05))
-    assert not realtime._same_trade_conflict(a, dict(a, price=10.05, volume_lots=101))   # 同秒不同筆：不算衝突
-    assert not realtime._same_trade_conflict(a, dict(a, price=10.05, volume_lots=None))
-    assert not realtime._same_trade_conflict(a, dict(a, time="10:59:01", price=10.05))
+    assert realtime._same_sec_diff(a, dict(a, price=10.05))
+    assert realtime._same_sec_diff(a, dict(a, price=10.05, volume_lots=101))
+    assert not realtime._same_sec_diff(a, dict(a, time="10:59:01", price=10.05))
+    assert not realtime._same_sec_diff(a, dict(a))
+    d = realtime._pick_decide
+    assert d(a, {"time": "10:59:50", "volume_lots": 120, "price": 10.1}) == "yahoo"
+    assert d(a, {"time": "10:59:50", "volume_lots": 99, "price": 10.1}) == "yahoo"        # 差 1 張：截整張誤差，容許
+    assert d(a, {"time": "10:59:50", "volume_lots": 98, "price": 10.1}) == "vol_back"     # 時間較新、累計量倒退
+    assert d(a, {"time": "10:59:00", "volume_lots": 120, "price": 10.1}) == "same_sec_diff"
+    assert d(a, {"time": "10:58:00", "volume_lots": 90, "price": 10.1}) == "cnyes"
 
 
 def test_yahoo_newer_replaces_lagging_cnyes(monkeypatch):
@@ -59,7 +70,8 @@ def test_yahoo_newer_replaces_lagging_cnyes(monkeypatch):
     assert set(snap["quotes_yahoo"]) == {"1101"} and snap["quotes_yahoo"]["1101"][0] == 24.4
     assert set(snap["quotes_cnyes"]) == {"1102"}
     bc = snap["backup_check"]
-    assert bc["pick"] == {"asked": 1, "got": 2, "yahoo_newer": 1, "conflict": 0, "yahoo_newer_final": 1}   # 沒要求的 1102 不採用
+    assert bc["pick"] == {"reused": 0, "selected": 1, "asked": 1, "got": 2, "yahoo_newer": 1, "same_sec_diff": 0,
+                          "vol_back": 0, "yahoo_newer_final": 1}                     # 沒要求的 1102 不採用
     assert bc["cnyes"]["used"] == 1
     assert not realtime._demoted("cnyes") and not realtime._demoted("yahoo")
 
@@ -73,15 +85,16 @@ def test_older_yahoo_keeps_cnyes(monkeypatch):
     assert snap["backup_check"]["pick"]["yahoo_newer"] == 0
 
 
-def test_same_trade_conflict_drops_both_without_demoting(monkeypatch):
-    cn_gap = {"1101": _cq_row("1101", t="10:58:00"), "1102": _cq_row("1102", t="10:58:00")}
-    yh = {"1101": _y(_cq_row("1101", price=24.4, t="10:58:00")),   # 同秒、同量、價格不同：不知道誰對
-          "1102": _y(_cq_row("1102", t="10:58:00"))}               # 完全一致：維持鉅亨
+def test_same_second_diff_and_volume_back_keep_cnyes(monkeypatch):
+    cn_gap = {"1101": _cq_row("1101", t="10:58:00"), "1102": _cq_row("1102", t="10:58:00", volume_lots=1200)}
+    yh = {"1101": _y(_cq_row("1101", price=24.4, t="10:58:00")),               # 同秒價不同：不判誰錯，維持鉅亨
+          "1102": _y(_cq_row("1102", price=24.4, t="10:59:30", volume_lots=1000))}     # 時間較新、累計量卻少 200 張
     _env2(monkeypatch, cn_gap, yh)
     snap = realtime.snapshot(_uni(CODES))
-    assert "1101" not in snap["quotes_cnyes"] and "1101" not in snap["quotes_yahoo"]
-    assert "1102" in snap["quotes_cnyes"]
-    assert snap["backup_check"]["pick"]["conflict"] == 1
+    assert set(snap["quotes_cnyes"]) == set(GAP) and snap["quotes_yahoo"] == {}
+    assert snap["quotes_cnyes"]["1101"][0] == 24.35 and snap["quotes_cnyes"]["1102"][0] == 24.35
+    pk = snap["backup_check"]["pick"]
+    assert (pk["same_sec_diff"], pk["vol_back"], pk["yahoo_newer"]) == (1, 1, 0)
     assert not realtime._demoted("cnyes") and not realtime._demoted("yahoo")
 
 
@@ -160,3 +173,49 @@ def test_fetch_market_sweep_false_never_scans(monkeypatch):
         raise AssertionError("不該掃類股")
     monkeypatch.setattr(yq, "_scan", _no_scan)
     assert yq.fetch_market(["1101"], TODAY, session=object(), sweep=False) == {}
+
+
+def test_phase1_sample_row_reused_not_refetched(monkeypatch):
+    """MIS 全缺 → 鉅亨補全部、第一段 Yahoo 抽樣核對。第一段已拿到較新的 Yahoo 列直接用；問過的代號不再問（Codex 12/10 第 2 輪）。"""
+    cn = {c: _cq_row(c, t="10:58:00") for c in CODES}
+    yh = {"1101": _y(_cq_row("1101", price=24.4, t="10:59:55"))}
+    calls = []
+    _env(monkeypatch, 11 * 60, {}, cn, yh)
+    monkeypatch.setattr(yq, "_stats", dict(yq._stats, last_error=None, last_mode=None))
+    monkeypatch.setattr(yq, "_block", {"until": 0.0, "why": None})
+    monkeypatch.setattr(yq, "fetch_market", lambda want, today, **k: calls.append((sorted(want), k.get("sweep", True))) or dict(yh))
+    snap = realtime.snapshot(_uni(CODES))
+    assert calls == [(sorted(CODES), True)]                          # 只有第一段一次
+    assert snap["quotes_yahoo"]["1101"][0] == 24.4 and snap["quotes_yahoo"]["1101"][3] == "10:59:55"
+    pk = snap["backup_check"]["pick"]
+    assert (pk["reused"], pk["selected"], pk["yahoo_newer"], pk["yahoo_newer_final"]) == (1, 0, 1, 1)
+
+
+def _direct(monkeypatch, n, chk=None, start=(11, 0, 0)):
+    cn_use = {f"{3000 + i}": _cq_row(f"{3000 + i}", t="10:50:00") for i in range(n)}
+    vol_of = {c: i for i, c in enumerate(cn_use)}                   # 代號越大成交量越大
+    sent = []
+    monkeypatch.setattr(yq, "_block", {"until": 0.0, "why": None})
+
+    def _fm(want, today, **k):
+        sent.append(list(want))
+        yq._block["until"] = time.time() + 60                      # 第一批就被限流：之後的批次不送
+        return {}
+    monkeypatch.setattr(yq, "fetch_market", _fm)
+    chk = chk if chk is not None else {}
+    realtime._pick_round(cn_use, {}, {}, chk, {}, TODAY, time.time() + 100, {}, {"checked": 0, "bad": 0},
+                         datetime(2026, 12, 8, *start), vol_of)
+    return chk.get("pick"), sent
+
+
+def test_pick_sends_by_volume_order_and_stops_on_cooldown(monkeypatch):
+    pk, sent = _direct(monkeypatch, 120)
+    assert len(sent) == 1 and sorted(sent[0]) == sorted(f"{3000 + i}" for i in range(70, 120))   # 量最大的 50 檔先送
+    assert (pk["selected"], pk["asked"], pk["got"]) == (120, 50, 0)
+
+
+def test_pick_skips_fetch_on_phase1_error_or_after_auction_start(monkeypatch):
+    pk, sent = _direct(monkeypatch, 5, chk={"yahoo": {"err": "Yahoo 拒絕（HTTP 429）"}})
+    assert sent == [] and "skipped" in pk and pk["asked"] == 0
+    pk, sent = _direct(monkeypatch, 5, start=(13, 24, 30))
+    assert sent == [] and pk["selected"] == 0                        # 收盤集合競價起不比新舊
