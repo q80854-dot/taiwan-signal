@@ -199,6 +199,8 @@ def _reset_backup_health():
             th.join(2)
         m._exdiv_job["th"] = None
         m._exdiv_src["at"] = None
+    if m is not None and hasattr(m, "_last_tick"):     # 2026-12-10：每檔最近採用的成交時間（備援不得倒退）
+        m._last_tick.update(day=None, sec={})
     m = sys.modules.get("yahoo_quotes")             # 2026-12-09：掃完類股仍找不到的代號記錄
     if m is not None and hasattr(m, "_absent"):
         m._absent.clear()
