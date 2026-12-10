@@ -1,0 +1,36 @@
+name: auto-deploy
+# 2026-12-10 站主核准（risk:infra）：PR 加上 auto-deploy 標籤＝站主批准；CI 全綠＋已跟上 main＋部署時段內，自動 squash 合併（＝Render 部署）。
+# 條件全部寫在 scripts/auto_deploy.py，這裡只負責定時執行。
+# 安全設計：
+# - 只用排程與手動觸發，不用 pull_request／pull_request_target：執行的永遠是 main 上的閘門程式，PR 改不到它。
+# - 只有 repo 管理員（站主）加的標籤才算數；一次最多合併 1 個 PR，main 變更後至少隔 10 分鐘。
+# - 想暫停某個 PR：加上 hold 標籤或拿掉 auto-deploy；想全部暫停：在 Actions 頁停用這個 workflow。
+on:
+  schedule:
+    - cron: "*/10 6-7 * * 1-5"   # 平日台北 14:00–15:59（閘門只在 14:20–15:45 合併）
+    - cron: "*/30 * * * 0,6"     # 週末每 30 分鐘（休市日任何時間都可以部署）
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "只檢查、不合併（1＝是）"
+        default: "0"
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+concurrency:
+  group: auto-deploy
+  cancel-in-progress: false
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - run: python3 scripts/auto_deploy.py
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AUTO_DEPLOY_DRY_RUN: ${{ github.event.inputs.dry_run || '0' }}
