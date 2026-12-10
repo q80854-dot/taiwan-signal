@@ -892,13 +892,16 @@ _bk_pool = None
 _cn_fut = None             # 最近一次送出的鉅亨背景工作（還在跑就不再排新的）
 _cn_lock = threading.Lock()
 _off_cache: Dict = {"day": None, "map": {}, "at": 0.0}   # 最近一輪快照用的官方上一交易日收盤（風控現價的富果核對共用）
-# 2026-12-10 站主核准（盤中補位改善）：每檔最近一次採用的成交時間（MIS 與備援都算），備援的成交時間不得早於它
+# 2026-12-10 站主核准（盤中補位改善）：每檔當天最近一次採用的「備援」成交時間；之後的備援列不得早於它。
+# 只記備援（鉅亨、Yahoo、富果的成交時間都是實際成交秒）；MIS 的 t 是揭示時間，可能比實際成交晚幾秒，不拿來比（Codex 12/10）
 _last_tick: Dict = {"day": None, "sec": {}}
 _last_tick_lock = threading.Lock()
+_PICK_LAG_SEC = 60         # 鉅亨補到的列成交時間落後抓取開始超過這麼多秒，才再問 Yahoo 有沒有較新的
+_PICK_MAX = 300            # 每輪最多為比新舊多問 Yahoo 幾檔（成交量大的優先；不擠掉補缺價的時間）
 
 
 def _fresh_pick_on() -> bool:
-    """鉅亨、Yahoo 都有的代號挑成交時間較新的一家（2026-12-10）；設 BACKUP_FRESH_PICK=0 退回舊行為（鉅亨優先）。"""
+    """鉅亨補到但成交時間偏舊的代號，再問 Yahoo 取較新的一家（2026-12-10）；設 BACKUP_FRESH_PICK=0 關閉（鉅亨優先）。"""
     return os.getenv("BACKUP_FRESH_PICK", "1") != "0"
 
 
@@ -915,14 +918,22 @@ def _pick_fresher(a: Dict, b: Dict) -> str:
     return "b" if tb > ta else "a"
 
 
+def _same_trade_conflict(a: Dict, b: Dict) -> bool:
+    """同一成交秒、兩邊累計張數完全相同（同一筆成交狀態），價格卻不同 → 不知道誰對（Codex 12/10：量不同只當作不同筆，不算衝突）。"""
+    ta, tb = hms_sec(a.get("time")), hms_sec(b.get("time"))
+    va, vb = a.get("volume_lots"), b.get("volume_lots")
+    return (ta is not None and ta == tb and isinstance(va, (int, float)) and isinstance(vb, (int, float)) and va == vb
+            and a.get("price") is not None and b.get("price") is not None and abs(a["price"] - b["price"]) > 1e-6)
+
+
 def _drop_rewind(rows: Dict[str, Dict], today: str) -> Tuple[Dict[str, Dict], int]:
-    """備援的成交時間早於這一檔先前採用過的成交時間（同一天）→ 不收（舊快取，價格會倒退；12/10 實測鉅亨開盤後
-    有效列中約三成時間倒退）。沒有紀錄或時間無法解析的照原規則處理。回傳（留下的列, 剔除檔數）。"""
+    """備援的成交時間早於這一檔當天已採用過的備援成交時間 → 不收（舊快取，價格會倒退；12/10 實測鉅亨開盤後
+    有效列約三成時間倒退）。沒有紀錄或時間無法解析的照原規則處理。只讀不寫；回傳（留下的列, 剔除檔數）。"""
     with _last_tick_lock:
         seen = dict(_last_tick["sec"]) if _last_tick["day"] == today else {}
     keep, n = {}, 0
     for c, q in rows.items():
-        t, prev = hms_sec(q.get("time")), seen.get(c)
+        t, prev = hms_sec((q or {}).get("time")), seen.get(c)
         if t is not None and prev is not None and t < prev:
             n += 1
             continue
@@ -930,12 +941,23 @@ def _drop_rewind(rows: Dict[str, Dict], today: str) -> Tuple[Dict[str, Dict], in
     return keep, n
 
 
-def _remember_ticks(today: str, *dicts: Dict[str, Dict]) -> None:
-    """記下這一輪採用的今日成交時間（只會往後推，不會往前）。"""
+def _commit_ticks(today: str, *dicts: Dict[str, Dict]) -> int:
+    """最後一步（同一把鎖內再比一次並記下，Codex 12/10：避免兩輪交錯時較舊的一輪蓋過去）：
+    就地剔除早於紀錄的列，其餘今日成交時間記下（只往後推）。較舊交易日的遲到呼叫不改紀錄。回傳剔除檔數。"""
+    n = 0
     with _last_tick_lock:
+        if _last_tick["day"] is not None and today < _last_tick["day"]:
+            return 0
         if _last_tick["day"] != today:
             _last_tick.update(day=today, sec={})
         sec = _last_tick["sec"]
+        for d in dicts:
+            for c in list(d):
+                q = d[c]
+                t = hms_sec((q or {}).get("time"))
+                if t is not None and c in sec and t < sec[c]:
+                    d.pop(c)
+                    n += 1
         for d in dicts:
             for c, q in d.items():
                 if not q or q.get("date") != today:
@@ -943,6 +965,7 @@ def _remember_ticks(today: str, *dicts: Dict[str, Dict]) -> None:
                 t = hms_sec(q.get("time"))
                 if t is not None and t > sec.get(c, -1):
                     sec[c] = t
+    return n
 
 
 def _timed(fn, *a):
@@ -1385,6 +1408,53 @@ def _fugle_fill(universe, left: List[str], mk: Dict, today, deadline, off_prev) 
     return out, chk
 
 
+def _pick_round(cn_use: Dict[str, Dict], yq: Dict[str, Dict], cn_alt: Dict[str, Dict], chk: Dict, mk: Dict,
+                today: str, deadline: float, off_prev: Dict, ypv: Dict, c_start, vol_of: Dict) -> None:
+    """第二段 Yahoo（2026-12-10，比新舊）：補缺價的第一段做完後，若還有時間，挑鉅亨補到但成交時間落後鉅亨抓取開始
+    超過 _PICK_LAG_SEC 秒的代號（成交量大的優先、最多 _PICK_MAX 檔、不掃類股）再問 Yahoo；
+    過全部既有關卡且成交時間較新的，改用 Yahoo（鉅亨原列留在 cn_alt）。同一成交狀態價格不同 → 那一檔兩邊都不收。
+    不參與來源降級判斷（降級仍只看原本的 MIS／抽樣核對；Codex 12/10：避免把同秒不同筆誤判成不符）。"""
+    import yahoo_quotes
+    if c_start is None or _past(deadline, 60.0):
+        return                                    # 至少留 60 秒給富果與收尾
+    lag0 = c_start.hour * 3600 + c_start.minute * 60 + c_start.second - _PICK_LAG_SEC
+    cand = [c for c, q in cn_use.items() if c not in yq and (hms_sec(q.get("time")) or 0) < lag0]
+    if not cand:
+        return
+    cand = sorted(cand, key=lambda c: -(vol_of.get(c) or 0))[:_PICK_MAX]
+    _end = deadline - 45
+    _ps = now_tpe()
+    got = _capped(lambda: yahoo_quotes.fetch_market({c: mk.get(c) for c in cand}, today, deadline=_end, sweep=False),
+                  _end, {}, "Yahoo 比新舊")
+    pk = {"asked": len(cand), "got": len(got), "yahoo_newer": 0, "conflict": 0}
+    chk["pick"] = pk
+    if not got or _auction_hit(_ps, now_tpe()) or _demoted("yahoo") or _demoted("cnyes"):
+        return
+    _ask = set(cand)
+    got = {c: q for c, q in got.items()
+           if c in _ask and yahoo_quotes.usable(q, today) and mk.get(c) in (None, "", q.get("market"))}
+    if _stale_batch(got, _ps, today):
+        return
+    _n = now_tpe()
+    hm = _n.hour * 60 + _n.minute
+    good = {c: q for c, q in got.items()
+            if _row_ok(q, today, hm, now_sec=_dsec(_n)) and _row_fresh(q, _ps) and _prev_ok(c, q, off_prev, ypv)}
+    good, _ = _drop_rewind(good, today)
+    for c, y in good.items():
+        n = cn_use.get(c)
+        if n is None:
+            continue
+        if _same_trade_conflict(n, y):
+            cn_use.pop(c)
+            pk["conflict"] += 1
+            continue
+        if _pick_fresher(n, y) == "b":
+            y["backup_src"] = "yahoo"
+            yq[c] = y
+            cn_alt[c] = cn_use.pop(c)
+            pk["yahoo_newer"] += 1
+
+
 def _backup_pool():
     global _bk_pool
     if _bk_pool is None:
@@ -1524,22 +1594,25 @@ def snapshot(universe: List[Dict]) -> Dict:
                 if (c not in _conf and _row_ok(q, _today0, hm, now_sec=_dsec(_nc)) and _row_fresh(q, _c_s)
                         and _prev_ok(c, q, off_prev, {"checked": 0, "bad": 0})):
                     cn_use[c] = q
+            cn_use, _n_rw = _drop_rewind(cn_use, _today0)     # 比先前採用的成交時間還舊：不收，讓 Yahoo／富果補（2026-12-10）
+            if _n_rw:
+                chk.setdefault("rewind", {})["cnyes"] = _n_rw
         chk["cnyes"] = {"fetched": len(cq), "used": len(cn_use), "same_time": same, "prev": pv,
                         "verified": same.get("n", 0) >= 10,
                         "demoted": _demoted("cnyes"), "why": _bk_health["cnyes"]["why"] if _demoted("cnyes") else None}
     # ---- Yahoo（第二備援：鉅亨也沒補到的；MIS 可比檔數不足時，抽樣與鉅亨交叉核對）----
     yq: Dict[str, Dict] = {}
+    _cn_alt: Dict[str, Dict] = {}                 # 被 Yahoo 較新的列取代的鉅亨列（Yahoo 最後被剔除時放回；Codex 12/10）
+    vol_of = {s.get("code"): (s.get("volume_lots") or 0) for s in universe}
     need2 = [c for c in need if c not in cn_use]
-    _fp = _fresh_pick_on() and not _demoted("yahoo")
-    need_y = list(need) if _fp else need2         # 2026-12-10：鉅亨已補到的也問 Yahoo，兩家挑成交時間較新的（12/10 實測鉅亨延遲中位數 60 秒、Yahoo 1 秒）
     sample: List[str] = []
     if cn_use and chk.get("cnyes", {}).get("same_time", {}).get("n", 0) < 10 and not _demoted("yahoo"):
         # 抽成交稀疏的股票：最後成交時間幾分鐘不變，兩家同一成交秒才對得上（熱門股每秒都在成交，幾乎配不到；Claude 審查 12/08）
         sample = sorted(cn_use, key=lambda c: (cn_use[c].get("volume_lots") or 0))[:40]
-    if (need_y or sample) and _win and not _past(deadline, 20.0) and not (_demoted("yahoo") and not sample):
+    if (need2 or sample) and _win and not _past(deadline, 20.0) and not (_demoted("yahoo") and not sample):
         try:
             import yahoo_quotes
-            ask = {c: mk.get(c) for c in list(dict.fromkeys(need_y + sample))}
+            ask = {c: mk.get(c) for c in list(dict.fromkeys(need2 + sample))}
             _y_end = deadline - 15
             _ys = now_tpe()
             got = _capped(lambda: yahoo_quotes.fetch_market(ask, _today0, deadline=_y_end), _y_end, {}, "Yahoo")
@@ -1557,13 +1630,14 @@ def snapshot(universe: List[Dict]) -> Dict:
             # 先過第一關與昨收核對，再拿去交叉核對或補價（應剔除的列不參與判斷；Codex 12/08 第 7 輪）
             good = {c: q for c, q in got.items()
                     if _row_ok(q, _today0, hm, now_sec=_dsec(_ny)) and _row_fresh(q, _ys) and _prev_ok(c, q, off_prev, ypv)}
+            good, _n_rw = _drop_rewind(good, _today0)         # 倒退的列不參與交叉核對與補價（Codex 12/10）
+            if _n_rw:
+                chk.setdefault("rewind", {})["yahoo"] = _n_rw
             if _too_many_bad(ypv, min_n=20):
                 _demote("yahoo", f"昨收與官方不符 {ypv['bad']}/{ypv['checked']}")
                 good = {}
-            _ov = [c for c in cn_use if c in good] if _fp else [c for c in sample if c in good]
-            if _ov:
-                # 兩家都有的代號全部交叉核對（2026-12-10 起不只抽樣）：同一成交秒價格必須相同
-                cons = _same_time_check({c: cn_use[c] for c in _ov}, good, _today0)
+            if sample and good:
+                cons = _same_time_check({c: cn_use[c] for c in sample}, good, _today0)
                 chk["consensus"] = cons
                 if _too_many_bad(cons):
                     # 兩個來源互相對不上、又沒有 MIS 可判斷誰對：這一輪兩邊都不用（寧缺勿錯）
@@ -1586,18 +1660,6 @@ def snapshot(universe: List[Dict]) -> Dict:
                 for c in need2:
                     if c in good and c not in cn_use:
                         yq[c] = good[c]
-                if _fp:
-                    _pk = {"both": 0, "yahoo_newer": 0}
-                    for c in need:
-                        if c in good and c in cn_use:
-                            _pk["both"] += 1
-                            if _pick_fresher(cn_use[c], good[c]) == "b":
-                                yq[c] = good[c]
-                                cn_use.pop(c)
-                                _pk["yahoo_newer"] += 1
-                    chk["pick"] = _pk
-                    if "cnyes" in chk and "used" in chk["cnyes"]:
-                        chk["cnyes"]["used"] = len(cn_use)
             for q in yq.values():
                 q["backup_src"] = "yahoo"
             chk["yahoo"] = {"asked": len(ask), "used": len(yq), "prev": ypv, "demoted": _demoted("yahoo"),
@@ -1609,6 +1671,12 @@ def snapshot(universe: List[Dict]) -> Dict:
                 pass
         except Exception as e:
             logger.warning(f"snapshot：Yahoo 備援失敗 {e}")
+    # ---- Yahoo 第二段：鉅亨補到但成交時間偏舊的，問 Yahoo 有沒有較新的（2026-12-10）----
+    if _win and _fresh_pick_on() and cn_use and not _demoted("yahoo") and not _demoted("cnyes"):
+        try:
+            _pick_round(cn_use, yq, _cn_alt, chk, mk, _today0, deadline, off_prev, {"checked": 0, "bad": 0}, _c_s, vol_of)
+        except Exception as e:
+            logger.warning(f"snapshot：Yahoo 比新舊失敗 {type(e).__name__} {e}")
     # ---- 富果（第三備援：少數成交量大的）----
     left = [c for c in need if c not in cn_use and c not in yq]
     _f_end = deadline - 2
@@ -1624,24 +1692,20 @@ def snapshot(universe: List[Dict]) -> Dict:
                                                    if _row_ok(q, _today0, _hm_end, now_sec=_dsec(_n_end))}
     _n0 = (len(cn_use), len(yq), len(fq))
     cn_use, yq, fq = _re(cn_use, "cnyes"), _re(yq, "yahoo"), _re(fq, "fugle")
+    if not _demoted("cnyes"):
+        for c, q in _cn_alt.items():              # 取代它的 Yahoo 列最後被剔除：放回原本的鉅亨列（同樣重審）
+            if c not in yq and c not in cn_use and c not in fq and _row_ok(q, _today0, _hm_end, now_sec=_dsec(_n_end)):
+                cn_use[c] = q
+    _n_rw = _commit_ticks(_today0, cn_use, yq, fq)   # 同一把鎖內最後再比一次倒退並記下
+    if _n_rw:
+        chk.setdefault("rewind", {})["final"] = _n_rw
+    if "pick" in chk:
+        chk["pick"]["yahoo_newer_final"] = sum(1 for c in _cn_alt if c in yq)
     if (len(cn_use), len(yq), len(fq)) != _n0:
         chk["final_recheck"] = {"before": list(_n0), "after": [len(cn_use), len(yq), len(fq)]}
-        for k, d in (("cnyes", cn_use), ("yahoo", yq), ("fugle", fq)):
-            if isinstance(chk.get(k), dict) and "used" in chk[k]:
-                chk[k]["used"] = len(d)
-    # 成交時間不得倒退（2026-12-10）：比這一檔先前採用過的成交時間還舊的備援列不收
-    _rw = {}
     for k, d in (("cnyes", cn_use), ("yahoo", yq), ("fugle", fq)):
-        kept, n_rw = _drop_rewind(d, _today0)
-        if n_rw:
-            _rw[k] = n_rw
-            d.clear()
-            d.update(kept)
-            if isinstance(chk.get(k), dict) and "used" in chk[k]:
-                chk[k]["used"] = len(d)
-    if _rw:
-        chk["rewind"] = _rw
-    _remember_ticks(_today0, quotes, cn_use, yq, fq)
+        if isinstance(chk.get(k), dict) and "used" in chk[k]:
+            chk[k]["used"] = len(d)
     _slim = lambda q: [q["price"], q["prev_close"], q["volume_lots"], q["time"], q["date"],
                        q.get("limit_up"), q.get("limit_down"), q.get("open"), q.get("high"), q.get("low")]
     # quotes 只放 MIS（官方）；備援另放。讀快照的程式預設只看到官方報價，
