@@ -1467,19 +1467,19 @@ def _pick_round(cn_use: Dict[str, Dict], yq: Dict[str, Dict], cn_alt: Dict[str, 
         return
     cand = sorted(cand, key=lambda c: -(vol_of.get(c) or 0))[:_PICK_MAX]
     pk["selected"] = len(cand)
-    _end = deadline - 45
+    # 期限：離總期限留 45 秒，且最晚到收盤集合競價開始（之後拿到的一定被丟棄，不送無用請求；Codex 12/10 第 3 輪）
+    _end = min(deadline - 45, time.time() + (_PICK_CUTOFF - _dsec(now_tpe())))
+    if time.time() >= _end - yahoo_quotes._REQ_MAX:
+        pk["skipped"] = "時間不夠送一批（離期限或收盤集合競價太近）"
+        return
     _ps = now_tpe()
-
-    def _run():
-        out, sent = {}, 0
-        for i in range(0, len(cand), yahoo_quotes._BATCH):   # 依成交量順序分批送（fetch_market 內部會依代號排序）
-            if time.time() >= _end - yahoo_quotes._REQ_MAX or time.time() < yahoo_quotes._block["until"]:
-                break
-            part = cand[i:i + yahoo_quotes._BATCH]
-            sent += len(part)
-            out.update(yahoo_quotes.fetch_market({c: mk.get(c) for c in part}, today, deadline=_end, sweep=False))
-        return out, sent
-    got, pk["asked"] = _capped(_run, _end, ({}, 0), "Yahoo 比新舊")
+    # 一次呼叫、依成交量順序送：沿用 fetch_market 內的節流、連續失敗上限與期限（Codex 12/10 第 3 輪）
+    got = _capped(lambda: yahoo_quotes.fetch_market({c: mk.get(c) for c in cand}, today, deadline=_end, sweep=False,
+                                                    ordered=True), _end, {}, "Yahoo 比新舊")
+    try:
+        pk["asked"] = int(yahoo_quotes.status().get("last_sent") or 0)
+    except Exception:
+        pass
     pk["got"] = len(got)
     if not got or _auction_hit(_ps, now_tpe()) or _demoted("yahoo") or _demoted("cnyes"):
         return

@@ -36,6 +36,7 @@ def _env2(monkeypatch, cn_gap, yahoo, hm=11 * 60):
 
     def _yf(want, today, **k):
         calls.append((sorted(want), k.get("sweep", True)))
+        yq._stats["last_sent"] = len(want)
         return dict(yahoo or {})
     monkeypatch.setattr(yq, "fetch_market", _yf)
     return called, calls
@@ -191,31 +192,55 @@ def test_phase1_sample_row_reused_not_refetched(monkeypatch):
     assert (pk["reused"], pk["selected"], pk["yahoo_newer"], pk["yahoo_newer_final"]) == (1, 0, 1, 1)
 
 
-def _direct(monkeypatch, n, chk=None, start=(11, 0, 0)):
+def _direct(monkeypatch, n, chk=None, now=(11, 0, 0)):
     cn_use = {f"{3000 + i}": _cq_row(f"{3000 + i}", t="10:50:00") for i in range(n)}
     vol_of = {c: i for i, c in enumerate(cn_use)}                   # 代號越大成交量越大
     sent = []
     monkeypatch.setattr(yq, "_block", {"until": 0.0, "why": None})
+    monkeypatch.setattr(realtime, "now_tpe", lambda: realtime.TZ.localize(datetime(2026, 12, 8, *now)))
 
     def _fm(want, today, **k):
-        sent.append(list(want))
-        yq._block["until"] = time.time() + 60                      # 第一批就被限流：之後的批次不送
+        sent.append((list(want), k.get("ordered"), k.get("sweep")))
+        yq._stats["last_sent"] = 50
         return {}
     monkeypatch.setattr(yq, "fetch_market", _fm)
     chk = chk if chk is not None else {}
     realtime._pick_round(cn_use, {}, {}, chk, {}, TODAY, time.time() + 100, {}, {"checked": 0, "bad": 0},
-                         datetime(2026, 12, 8, *start), vol_of)
+                         datetime(2026, 12, 8, 11, 0, 0) if now < (13, 24, 30) else datetime(2026, 12, 8, *now), vol_of)
     return chk.get("pick"), sent
 
 
-def test_pick_sends_by_volume_order_and_stops_on_cooldown(monkeypatch):
+def test_pick_one_ordered_call_by_volume(monkeypatch):
     pk, sent = _direct(monkeypatch, 120)
-    assert len(sent) == 1 and sorted(sent[0]) == sorted(f"{3000 + i}" for i in range(70, 120))   # 量最大的 50 檔先送
-    assert (pk["selected"], pk["asked"], pk["got"]) == (120, 50, 0)
+    assert len(sent) == 1                                            # 一次呼叫：沿用 fetch_market 的節流與連續失敗上限
+    want, ordered, sweep = sent[0]
+    assert ordered is True and sweep is False
+    assert want == [f"{3000 + i}" for i in range(119, -1, -1)]       # 依成交量由大到小（300 檔上限內全給）
+    assert (pk["selected"], pk["asked"], pk["got"]) == (120, 50, 0)  # asked＝實際送出的檔數
+
+
+def test_fetch_market_ordered_sends_in_given_order(monkeypatch):
+    monkeypatch.setenv("YAHOO_FALLBACK", "1")
+    monkeypatch.setattr(yq, "_block", {"until": 0.0, "why": None})
+    monkeypatch.setattr(yq, "_GAP", 0.0)
+    urls = []
+
+    class _R:
+        status_code = 500
+    monkeypatch.setattr(yq, "_get", lambda sess, url, end, **k: urls.append(url) or _R())
+    want = {c: "TSE" for c in [f"{9000 - i}" for i in range(120)]}   # 代號由大到小給
+    yq.fetch_market(want, TODAY, session=object(), sweep=False, ordered=True)
+    assert len(urls) == 3 and urls[0].endswith(",".join(f"{9000 - i}.TW" for i in range(50)))
+    assert yq.status()["last_sent"] == 120
+    urls.clear()
+    yq.fetch_market(want, TODAY, session=object(), sweep=False)       # 預設照舊依代號排序
+    assert urls[0].endswith(",".join(f"{c}.TW" for c in sorted(want)[:50]))
 
 
 def test_pick_skips_fetch_on_phase1_error_or_after_auction_start(monkeypatch):
     pk, sent = _direct(monkeypatch, 5, chk={"yahoo": {"err": "Yahoo 拒絕（HTTP 429）"}})
     assert sent == [] and "skipped" in pk and pk["asked"] == 0
-    pk, sent = _direct(monkeypatch, 5, start=(13, 24, 30))
-    assert sent == [] and pk["selected"] == 0                        # 收盤集合競價起不比新舊
+    pk, sent = _direct(monkeypatch, 5, now=(13, 24, 30))
+    assert sent == [] and pk["selected"] == 0                        # 鉅亨抓取開始在收盤集合競價起：不比新舊
+    pk, sent = _direct(monkeypatch, 5, now=(13, 24, 20))            # 富果做完已接近集合競價：剩 10 秒不夠送一批
+    assert sent == [] and pk["selected"] == 5 and "skipped" in pk

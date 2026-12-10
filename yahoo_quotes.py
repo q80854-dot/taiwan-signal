@@ -337,13 +337,17 @@ def usable(q: Optional[Dict], today: str) -> bool:
 
 
 def fetch_market(want, today: str, session=None, budget_sec: float = _BUDGET_SEC,
-                 deadline: Optional[float] = None, sweep: bool = True) -> Dict[str, Dict]:
+                 deadline: Optional[float] = None, sweep: bool = True, ordered: bool = False) -> Dict[str, Dict]:
     """抓 want 這些代號今天的 Yahoo 報價。回傳 {code: quote}，只含 usable、且與要求市場相同的列；失敗或到期回已拿到的部分。
     want：代號清單，或 {代號: 市場 "TSE"／"OTC"}（給了市場就只收同市場的列；轉板期間不補到另一市場）。
     先用指定代號查詢（每次 50 檔）；查詢失敗的那幾批改掃類股補（sweep=False 不掃，2026-12-10 比新舊用）。
-    deadline：絕對時間（time.time()）。"""
+    deadline：絕對時間（time.time()）。
+    ordered=True：依 want 給的順序分批送（時間不夠時先送前面的；2026-12-10 比新舊依成交量排序用），預設依代號排序。
+    實際送出的檔數記在 status()["last_sent"]。"""
     mkt = {str(c): m for c, m in want.items() if c} if isinstance(want, dict) else {}
+    order = list(dict.fromkeys(str(c) for c in want if c)) if ordered else None
     want = {str(c) for c in want if c}
+    _stats["last_sent"] = 0
     out: Dict[str, Dict] = {}
     if not want or not enabled():
         return out
@@ -356,11 +360,11 @@ def fetch_market(want, today: str, session=None, budget_sec: float = _BUDGET_SEC
     t0 = time.time()
     end = min(t0 + budget_sec, deadline) if deadline else t0 + budget_sec
     _stats["last_error"] = None
-    st = {"fails": 0}
+    st = {"fails": 0, "sent": 0}
     pacer = _Pacer(_GAP)
     mode = "list"
     try:
-        failed = _by_symbols(sess, pacer, today, want, mkt, out, end, st)
+        failed = _by_symbols(sess, pacer, today, want, mkt, out, end, st, order)
         _now = time.time()
 
         def _ak(c):                              # 依代號＋要求的市場分開記（轉板時另一市場的紀錄不套用；Codex 12/09）
@@ -403,6 +407,7 @@ def fetch_market(want, today: str, session=None, budget_sec: float = _BUDGET_SEC
     _stats["last_mode"] = mode
     _stats["last_secs"] = round(time.time() - t0, 1)
     _stats["last_n"] = len(out)
+    _stats["last_sent"] = st["sent"]
     if out:
         _stats["last_ok_at"] = time.time()
     logger.info(f"yahoo_quotes：要求 {len(want)} 檔、取得 {len(out)} 檔、耗時 {_stats['last_secs']}s（{mode}）"
@@ -427,9 +432,9 @@ def _accept(q, today: str, want: set, mkt: Dict, out: Dict) -> bool:
                 and mkt.get(q["code"]) in (None, "", q["market"]) and usable(q, today))
 
 
-def _by_symbols(sess, pacer, today: str, want: set, mkt: Dict, out: Dict, end: float, st: Dict) -> set:
+def _by_symbols(sess, pacer, today: str, want: set, mkt: Dict, out: Dict, end: float, st: Dict, order=None) -> set:
     """指定代號查詢，每次 _BATCH 檔。回傳「查詢失敗、還沒補到」的代號（交給類股掃描）。"""
-    codes = sorted(want)
+    codes = list(order) if order else sorted(want)
     failed: set = set()
     for i in range(0, len(codes), _BATCH):
         part = codes[i:i + _BATCH]
@@ -440,6 +445,7 @@ def _by_symbols(sess, pacer, today: str, want: set, mkt: Dict, out: Dict, end: f
         if time.time() >= end - _REQ_MAX:
             break
         syms = ",".join(f"{c}.TWO" if mkt.get(c) == "OTC" else f"{c}.TW" for c in part)
+        st["sent"] = st.get("sent", 0) + len(part)
         try:
             r = _get(sess, LIST_URL + syms, end)
             if r.status_code != 200:
