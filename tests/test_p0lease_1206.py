@@ -919,10 +919,14 @@ def test_save_signal_blocks_dup_while_migration_not_ready(monkeypatch):
     """R2#10：唯一索引還沒建好（本機也寫 NULL）時，同進場日同檔同方向的第二筆仍被擋下。"""
     _del_signals("m-1", "m-2")
     monkeypatch.setattr(store, "signal_session_key_ready", lambda: False)
-    assert store.save_signal(_sig("m-1", "1101.TW", "2099-01-12"))
-    assert store.save_signal(_sig("m-2", "1101.TW", "2099-01-12")) is False
-    assert store.signal_session_taken(_sig("m-2", "1101.TW", "2099-01-12")) is True
-    assert store.save_signal(_sig("m-1", "1101.TW", "2099-01-12"))            # 同 id 更新照常
+    now = datetime.now(timezone.utc).isoformat()   # 舊格式重複檢查只看近 5 天；固定日期會在 5 天後失效
+
+    def sig(tid):
+        return dict(_sig(tid, "1101.TW", "2099-01-12"), generated_at=now)
+    assert store.save_signal(sig("m-1"))
+    assert store.save_signal(sig("m-2")) is False
+    assert store.signal_session_taken(sig("m-2")) is True
+    assert store.save_signal(sig("m-1"))            # 同 id 更新照常
     _del_signals("m-1", "m-2")
 
 
