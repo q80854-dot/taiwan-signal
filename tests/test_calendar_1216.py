@@ -125,3 +125,28 @@ def test_api_calendar_includes_holidays(monkeypatch):
     assert out["source"]["2026"] == "static"
     assert "2026-12-25" in out["us_dates"] and "2027-01-18" in out["us_dates"]   # 聖誕節、馬丁路德金紀念日
     assert re.search(r'"holidays": hol', (ROOT / "app.py").read_text(encoding="utf-8"))
+
+
+# ── 審查修正（12/16 第 2 輪）──
+def test_weekly_contracts_shifted_onto_same_day_are_merged():
+    evs = _events(HOL)["ev"]
+    feb11 = [e for e in evs if e["cc"] == "TXO" and e["date"] == "2027-02-11"]
+    assert len(feb11) == 1 and "3 個" in feb11[0]["t"]                     # 2/3、2/5、2/10 春節休市都順延到 2/11
+    assert "以期交所公告為準" in feb11[0]["note"] and "2/3、2/5、2/10" in feb11[0]["note"]
+
+
+def test_revenue_card_reads_roc_period():
+    # /api/calendar 的 revenue.expected_period 是民國格式（fundamentals.expected_revenue_period，如 11511）
+    assert "/^\\d{5}$/.test(ep)?[+ep.slice(0,3)+1911,+ep.slice(3,5)]" in SRC
+
+
+def test_cbc_meeting_not_gone_until_day_ends():
+    assert "until:'23:59'" in SRC and "(e.until||e.time)<=hm" in SRC
+
+
+def test_holiday_calendar_includes_previous_year(monkeypatch):
+    import datetime as _dt
+    import data_fetcher as df
+    monkeypatch.setattr(df, "_fetch_official_holiday_set", lambda: None)
+    out = df.tw_holiday_calendar(_dt.datetime(2027, 1, 5, 9, 0, tzinfo=_dt.timezone(_dt.timedelta(hours=8))))
+    assert "2026-12-25" in out["dates"] and "2026" in out["source"]          # 一月時仍看得到去年 12/25

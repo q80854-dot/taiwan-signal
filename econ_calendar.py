@@ -260,23 +260,34 @@ def _fred_future_releases(frm: str, to: str):
     if not key:
         return []
     try:
-        r = requests.get(FRED_DATES_URL, params={
-            "api_key": key, "file_type": "json", "sort_order": "asc",
-            "include_release_dates_with_no_data": "true",
-            "realtime_start": frm, "realtime_end": to, "limit": 1000,
-        }, headers=_HEADERS, timeout=12)
-        if r.status_code != 200:
-            logger.warning(f"econ_calendar FRED HTTP {r.status_code}")
-            return None
-        j = r.json()
-        if not isinstance(j, dict) or not isinstance(j.get("release_dates", []), list):
-            logger.warning(f"econ_calendar FRED 非預期回應：{str(j)[:120]}")
-            return None
-        out = []
-        for d in (j.get("release_dates") or []):
-            ds, rid, nm = d.get("date"), d.get("release_id"), d.get("release_name") or ""
-            if ds and frm <= ds <= to:
-                out.append((ds, rid, nm))
+        out, offset = [], 0
+        for _page in range(6):                     # 12/16：時間窗加寬後全部發布可能超過單頁 1000 筆 → 依 count 分頁
+            r = requests.get(FRED_DATES_URL, params={
+                "api_key": key, "file_type": "json", "sort_order": "asc",
+                "include_release_dates_with_no_data": "true",
+                "realtime_start": frm, "realtime_end": to, "limit": 1000, "offset": offset,
+            }, headers=_HEADERS, timeout=12)
+            if r.status_code != 200:
+                logger.warning(f"econ_calendar FRED HTTP {r.status_code}")
+                return None
+            j = r.json()
+            if not isinstance(j, dict) or not isinstance(j.get("release_dates", []), list):
+                logger.warning(f"econ_calendar FRED 非預期回應：{str(j)[:120]}")
+                return None
+            rows = j.get("release_dates") or []
+            for d in rows:
+                ds, rid, nm = d.get("date"), d.get("release_id"), d.get("release_name") or ""
+                if ds and frm <= ds <= to:
+                    out.append((ds, rid, nm))
+            offset += len(rows)
+            try:
+                total = int(j.get("count") or 0)
+            except (TypeError, ValueError):
+                total = 0
+            if not rows or offset >= total:
+                break
+        else:
+            logger.warning("econ_calendar FRED 發布日曆超過 6 頁，後段日期可能不完整")
         return out
     except Exception as e:
         logger.warning(f"econ_calendar FRED: {e}")
@@ -413,11 +424,44 @@ def _fred_obs_asof(series_id: str, units: str, asof: str, n: int = 3):
     except Exception as e:
         logger.warning(f"econ_calendar FRED obs {series_id}@{asof}: {e}")
         return None
-    if asof < datetime.now(_ET).strftime("%Y-%m-%d"):
+    if _vintage_settled(asof):
         if len(vc) >= _VINTAGE_MAX:
             vc.clear()
         vc[ck] = out
     return out
+
+
+def _vintage_settled(asof: str) -> bool:
+    """這個日期的版本可以記住了嗎：只記兩天以前的（FRED 入庫偶有延遲、日期回填，近兩天的結果每次重抓）。"""
+    return asof < (datetime.now(_ET) - timedelta(days=2)).strftime("%Y-%m-%d")
+
+
+FRED_VINTAGES_URL = "https://api.stlouisfed.org/fred/series/vintagedates"
+
+
+def _fred_has_vintage(series_id: str, day: str):
+    """FRED 這個數列在 day 那天有沒有新版本（官方發布日）。True／False；查詢失敗回 None。"""
+    ck = ("vdate", series_id, day)
+    vc = _cache.setdefault("vintage", {})
+    if ck in vc:
+        return vc[ck]
+    key = _fred_key()
+    if not key:
+        return None
+    try:
+        r = requests.get(FRED_VINTAGES_URL, params={
+            "series_id": series_id, "api_key": key, "file_type": "json",
+            "realtime_start": day, "realtime_end": day,
+        }, headers=_HEADERS, timeout=12)
+        if r.status_code != 200:
+            return None
+        got = day in [str(x)[:10] for x in (r.json().get("vintage_dates") or [])]
+    except Exception as e:
+        logger.warning(f"econ_calendar FRED vintagedates {series_id}@{day}: {e}")
+        return None
+    if _vintage_settled(day):
+        vc[ck] = got
+    return got
 
 
 def _us_release_date(e: dict) -> str:
@@ -461,6 +505,10 @@ def _fred_release_values(series_id: str, units: str, rel_date: str, vin: dict = 
         return "in", a[0][1], (a[1][1] if len(a) > 1 else None)
     if a[0][0] == b[0][0] and a[0][1] != b[0][1]:
         return "in", a[0][1], b[0][1]
+    if a[0][0] == b[0][0]:
+        # 同一期、數值也沒變：可能是尚未入庫，也可能是再次估計剛好與前次相同（如 GDP 第二次估計）→ 問 FRED 那天有沒有新版本
+        if _fred_has_vintage(series_id, d_rel):
+            return "in", a[0][1], b[0][1]
     return "pending", None, b[0][1]
 
 
@@ -588,6 +636,8 @@ def _merge_source_snapshots(events: list, failed: set, frm: str, to: str) -> dic
             key = (ds, str(ev.get("zh") or "").lower())
             cur = by_key.get(key)
             if cur is not None:
+                if cur.get("unit") and cur.get("unit") != (ev.get("unit") or ""):
+                    continue                          # 12/16：單位不同（如 FMP 百萬 vs FRED 千人）不互補，免得數字差千倍
                 filled = [f for f in ("prev", "estimate", "actual") if cur.get(f) is None and ev.get(f) is not None]
                 for f in filled:
                     cur[f] = ev[f]
@@ -816,8 +866,11 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
             released = _is_released(e, today)
             todo.append((e, spec, released))
             if released:
-                for d in _vintage_pair_dates(_us_release_date(e)):
-                    need.add((spec[0], spec[1], d))
+                try:
+                    for d in _vintage_pair_dates(_us_release_date(e)):
+                        need.add((spec[0], spec[1], d))
+                except Exception:
+                    pass                                 # 日期格式異常：該事件之後在 _fred_release_values 判成 fail
         vin = {}
         if need:                                         # 歷史版本平行抓（已過去的日期會記住，不重抓）
             from concurrent.futures import ThreadPoolExecutor

@@ -68,3 +68,65 @@ def test_us_release_date_uses_eastern_date():
     # 台北 12/17 03:00＝美東 12/16 14:00：歷史版本要用美東日期
     assert ec._us_release_date({"dt": "2026-12-16T19:00:00+00:00", "date": "2026-12-17"}) == "2026-12-16"
     assert ec._us_release_date({"dt": "2026-12-10", "date": "2026-12-10"}) == "2026-12-10"
+
+
+def test_same_value_revision_uses_vintage_dates(monkeypatch):
+    # GDP 再次估計剛好與前次相同：數值沒變，但 FRED 那天有新版本 → 已公布（公佈值＝前值），不是「尚未取得」
+    same = [("2026-07-01", 2.8), ("2026-04-01", 3.8)]
+    vin = _vin("A191RL1Q225SBEA", "lin", "2026-11-25", same, list(same))
+    monkeypatch.setattr(ec, "_fred_has_vintage", lambda sid, d: d == "2026-11-25")
+    assert ec._fred_release_values("A191RL1Q225SBEA", "lin", "2026-11-25", vin) == ("in", 2.8, 2.8)
+    monkeypatch.setattr(ec, "_fred_has_vintage", lambda sid, d: False)
+    assert ec._fred_release_values("A191RL1Q225SBEA", "lin", "2026-11-25", vin) == ("pending", None, 2.8)
+
+
+def test_recent_vintages_not_cached(monkeypatch):
+    # 近兩天的版本不記住（FRED 入庫延遲、日期回填時才不會卡在舊版本）；更早的才記
+    from datetime import datetime, timedelta
+    ec._cache.clear()
+    monkeypatch.setenv("FRED_API_KEY", "f")
+    calls = []
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return {"observations": [{"date": "2026-11-01", "value": "1"}]}
+    monkeypatch.setattr(ec.requests, "get", lambda url, **k: calls.append(k["params"]["realtime_end"]) or R())
+    today = datetime.now(ec._ET)
+    recent = (today - timedelta(days=1)).strftime("%Y-%m-%d")
+    old = (today - timedelta(days=5)).strftime("%Y-%m-%d")
+    for d in (recent, recent, old, old):
+        ec._fred_obs_asof("X", "lin", d)
+    assert calls == [recent, recent, old]
+    ec._cache.clear()
+
+
+def test_release_dates_paginate(monkeypatch):
+    monkeypatch.setenv("FRED_API_KEY", "f")
+    pages = {0: [{"date": "2026-12-20", "release_id": i, "release_name": "x"} for i in range(1000)],
+             1000: [{"date": "2026-12-21", "release_id": 10, "release_name": "Consumer Price Index"}]}
+
+    class R:
+        status_code = 200
+
+        def __init__(self, off):
+            self.off = off
+
+        def json(self):
+            return {"count": 1001, "release_dates": pages.get(self.off, [])}
+    monkeypatch.setattr(ec.requests, "get", lambda url, **k: R(k["params"]["offset"]))
+    out = ec._fred_future_releases("2026-12-01", "2026-12-31")
+    assert len(out) == 1001 and ("2026-12-21", 10, "Consumer Price Index") in out
+
+
+def test_snapshot_merge_skips_different_units(monkeypatch):
+    snap = {"at": __import__("time").time() - 60,
+            "events": [{"date": "2026-12-10", "zh": "JOLTS 職位空缺", "actual": 7.67, "unit": ""}]}
+    monkeypatch.setattr(ec, "_snapshot_for", lambda src: snap)
+    evs = [{"date": "2026-12-10", "zh": "JOLTS 職位空缺", "prev": 7600.0, "estimate": None, "actual": None, "unit": "千人"}]
+    ec._merge_source_snapshots(evs, {"fmp"}, "2026-12-01", "2026-12-31")
+    assert evs[0]["actual"] is None                                      # FMP 百萬 vs FRED 千人：不互補
+    evs = [{"date": "2026-12-10", "zh": "JOLTS 職位空缺", "prev": None, "estimate": None, "actual": None, "unit": ""}]
+    ec._merge_source_snapshots(evs, {"fmp"}, "2026-12-01", "2026-12-31")
+    assert evs[0]["actual"] == 7.67                                      # 單位相同（都未標）照常補回

@@ -3337,11 +3337,11 @@ def _is_national_holiday(now) -> bool:
     return date_str in holidays
 
 def tw_holiday_calendar(now=None) -> Dict:
-    """2026-12-16 財經日曆：今年與明年的台股休市日（平日）。證交所官方休市表（只回一個年度）
+    """2026-12-16 財經日曆：去年、今年與明年的台股休市日（平日）。證交所官方休市表（只回一個年度）
     ＋ config 靜態清單補另一個年度。回傳 {dates: [...], names: {日期: 名稱}, source: {年: official|static|none},
     us_dates: [美股例行休市日]}；名稱只有官方表才有。查不到就只回靜態清單（不編造）。"""
     now = now or datetime.now(timezone(timedelta(hours=8)))
-    years = (now.year, now.year + 1)
+    years = (now.year - 1, now.year, now.year + 1)       # 前一年：一月時日曆仍會往回看到去年 12 月
     official = _fetch_official_holiday_set() or set()
     names = dict(_cache_get("official_holiday_names", _HOLIDAY_API_CACHE_TTL_SEC) or {})
     dates, src = set(), {}
