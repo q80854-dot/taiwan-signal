@@ -2467,8 +2467,10 @@ def job_market_overview_warm():
     if _offhours_skip("market_overview_warm", 1800):
         return
     try:
-        from data_fetcher import fetch_market_overview
-        fetch_market_overview()
+        from data_fetcher import fetch_market_overview, _overview_ttl
+        # 12/16 系統審查：原本不帶參數，第 4 分鐘時快取年齡 240 秒仍算新鮮 → 什麼都沒刷，到第 8 分鐘才重抓，
+        # 第 5～8 分鐘快取過期（正式站 log「大盤更新」約每 8 分鐘一次）。改為年齡超過 TTL−90 秒就重抓。
+        fetch_market_overview(max_age=max(60, _overview_ttl() - 90))
     except Exception as e:
         logger.warning(f"job_market_overview_warm: {e}")
 

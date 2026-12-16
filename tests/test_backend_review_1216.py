@@ -148,3 +148,52 @@ def test_health_watch_keeps_throttle_when_db_read_fails(monkeypatch):
     app_module.job_health_watch()
     app_module.job_health_watch()
     assert len(alerts) == 1                                                # 不重複告警
+
+
+# ── 12/16 系統審查（抓取速度）──────────────────────────────────────────────
+
+def test_tpex_index_cached_by_date_and_negative_cache(monkeypatch):
+    import data_fetcher as D
+    from datetime import datetime, timedelta, timezone
+    today = (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y-%m-%d")
+    calls = []
+    monkeypatch.setattr(D, "_fetch_tpex_uncached", lambda: calls.append(1) or {"price": 300.0, "date": today})
+    D._cache.pop("tpex_index", None)
+    assert D._fetch_tpex()["price"] == 300.0 and D._fetch_tpex()["date"] == today
+    assert len(calls) == 1 and D._cache["tpex_index"]["ttl"] == D._TPEX_TTL_TODAY
+    D._cache.pop("tpex_index", None)
+    monkeypatch.setattr(D, "_fetch_tpex_uncached", lambda: calls.append(1) or None)
+    assert D._fetch_tpex() is None and D._fetch_tpex() is None
+    assert len(calls) == 2 and D._cache["tpex_index"]["ttl"] == D._TPEX_TTL_FAIL      # 失敗 5 分鐘內不重打
+    D._cache.pop("tpex_index", None)
+    monkeypatch.setattr(D, "_fetch_tpex_uncached", lambda: {"price": 299.0, "date": "2000-01-03"})
+    D._fetch_tpex()
+    assert D._cache["tpex_index"]["ttl"] == D._TPEX_TTL_OLD                            # 舊日期：15 分鐘後再試
+    D._cache.pop("tpex_index", None)
+
+
+def test_market_overview_warm_refreshes_before_ttl(monkeypatch):
+    import data_fetcher as D
+    import time as _t
+    calls = []
+    monkeypatch.setattr(D, "_fetch_market_overview_uncached", lambda: calls.append(1) or {"x": 1})
+    monkeypatch.setattr(D, "_overview_ttl", lambda: 300)
+    monkeypatch.setattr(scheduled_jobs, "_offhours_skip", lambda *a, **k: False)
+    D._cache["market_overview"] = {"data": {"x": 0}, "ts": _t.time() - 240}
+    assert D.fetch_market_overview() == {"x": 0}                       # 一般呼叫：240 秒仍新鮮
+    scheduled_jobs.job_market_overview_warm()
+    assert calls == [1]                                                # 預熱：超過 TTL−90 就重抓
+    D._cache.pop("market_overview", None)
+
+
+def test_api_market_uses_swr_not_sync_cold_fetch(monkeypatch):
+    import data_fetcher as D
+    import time as _t
+    monkeypatch.setattr(D, "_overview_ttl", lambda: 300)
+    D._cache["market_overview"] = {"data": {"twii": {"price": 1.0}, "fetched_at": "old"}, "ts": _t.time() - 400}
+    queued = []
+    monkeypatch.setattr(app_module, "_swr_refresh", lambda k, fn: queued.append(k) or True)
+    monkeypatch.setattr(D, "fetch_market_overview", lambda *a, **k: pytest.fail("頁面不該同步冷抓"))
+    r = app_module.app.test_client().get("/api/market")
+    assert r.status_code == 200 and queued == ["market_overview"]
+    D._cache.pop("market_overview", None)

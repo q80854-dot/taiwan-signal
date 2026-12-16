@@ -2436,8 +2436,9 @@ def api_summary_today():
     signals = [s for s in store.get_recent_signals(limit=60, days_back=2)
                if tpe_date_of(s.get("generated_at")) == _today]
     try:
-        from data_fetcher import fetch_market_overview
-        mo = fetch_market_overview()
+        mo = _overview_for_state()       # 12/16：與 /api/state 同一套 SWR＋20 秒上限，不讓頁面同步冷抓
+        if mo.get("market_status") == "data_error" and not mo.get("twii"):
+            mo = {}
     except Exception as e:
         logger.warning(f"api_summary_today 市場資料取得失敗（摘要標暫無）: {e}")
         mo = {}
@@ -2506,8 +2507,8 @@ def api_regime():
 @app.route("/api/market")
 def api_market():
     try:
-        from data_fetcher import fetch_market_overview
-        return jsonify(_market_for_display(fetch_market_overview()))   # ★ 2026-12-03：與 /api/state 同一套顯示保護
+        # ★ 2026-12-03：與 /api/state 同一套顯示保護；12/16 改走同一套 SWR＋20 秒上限（不讓頁面同步冷抓）
+        return jsonify(_market_for_display(_overview_for_state()))
     except Exception as e: return jsonify({"error": str(e)}), 500
 
 @app.route("/api/index/history")

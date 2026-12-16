@@ -235,7 +235,7 @@ def _cache_clear_all():
     # ★ 2026-12-05：外資買賣超金額（一天公布一次、讀取時會核對日期與 1 小時期限）也保留——原本每次掃描開始都被清掉，
     # 掃描期間「資料更新狀態」顯示「無」、補抓前若剛好檢查會被當成落後（實測 06:00／08:20／18:30／22:00 都出現）。
     keep = {k: v for k, v in list(_cache.items())
-            if str(k).startswith(("twse_index_ohlc_", "twse_idx_m_")) or k == "foreign_total"}
+            if str(k).startswith(("twse_index_ohlc_", "twse_idx_m_")) or k in ("foreign_total", "tpex_index")}
     _cache.clear()
     _cache.update(keep)
     # ★ 新增：2026-09-18——單獨清空 _cache 字典本身省下的記憶體有限（字典
@@ -664,7 +664,31 @@ def fetch_market_regime() -> Dict:
     return _cache_set("market_regime", unavailable)
 
 
+_TPEX_TTL_TODAY = 3 * 3600    # 已拿到今天（台北）的官方收盤列：一天只變一次
+_TPEX_TTL_OLD = 15 * 60       # 只拿到前一交易日或沒有日期：15 分鐘後再試（收盤後官方才公布當日列）
+_TPEX_TTL_FAIL = 5 * 60       # 兩段都失敗：5 分鐘內不再連打兩個 10 秒逾時
+
+
 def _fetch_tpex() -> Optional[Dict]:
+    """上櫃指數（帶快取）。12/16 系統審查：原本每次大盤刷新、快照備援都重抓兩段（各 10 秒逾時），
+    正式站 log 多次看到 TPEX 讀取逾時直接拖慢大盤刷新 10–20 秒。資料與日期照實沿用，失敗照樣回 None。"""
+    e = _cache.get("tpex_index")
+    if isinstance(e, dict) and time.time() - e.get("ts", 0) < e.get("ttl", 0):
+        d = e.get("data")
+        return dict(d) if isinstance(d, dict) else None
+    with _sf_hold("tpex_index"):
+        e = _cache.get("tpex_index")
+        if isinstance(e, dict) and time.time() - e.get("ts", 0) < e.get("ttl", 0):
+            d = e.get("data")
+            return dict(d) if isinstance(d, dict) else None
+        r = _fetch_tpex_uncached()
+        today = (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y-%m-%d")
+        ttl = _TPEX_TTL_FAIL if not r else (_TPEX_TTL_TODAY if r.get("date") == today else _TPEX_TTL_OLD)
+        _cache_set("tpex_index", r, {"ttl": ttl})
+        return dict(r) if r else None
+
+
+def _fetch_tpex_uncached() -> Optional[Dict]:
     """TPEX 官方 API 抓上櫃指數"""
     # ★ 修正：2026-09-27（推翻 2026-09-27 稍早的錯誤結論）——先前以為
     # www.tpex.org.tw 整個網域（含 /openapi/v1/...）都被 Cloudflare 擋掉，
@@ -2793,10 +2817,12 @@ def _overview_ttl() -> int:
     return 1800 if _offhours_tpe() else 300
 
 
-def fetch_market_overview() -> Dict:
-    if c := _cache_get("market_overview", _overview_ttl()): return c
+def fetch_market_overview(max_age: Optional[float] = None) -> Dict:
+    """max_age：呼叫端可要求更新鮮的快取（背景預熱用；None＝依 _overview_ttl）。"""
+    ttl = _overview_ttl() if max_age is None else min(_overview_ttl(), max_age)
+    if c := _cache_get("market_overview", ttl): return c
     with _sf_hold("market_overview"):
-        if c := _cache_get("market_overview", _overview_ttl()): return c
+        if c := _cache_get("market_overview", ttl): return c
         return _fetch_market_overview_uncached()
 
 
