@@ -445,5 +445,32 @@ html[data-theme] .c7-board .c7-h span{display:inline-flex;align-items:center}
 html[data-theme] .c7-board .c7-ev{transition:box-shadow .15s,transform .15s}
 html[data-theme] .c7-board .c7-ev:hover{box-shadow:inset 3px 0 0 var(--cc,var(--line2)),0 6px 18px rgba(17,17,19,.08);transform:translateY(-1px)}
 .c7-none{border-style:dashed;opacity:.8}
+/* 2026-12-16 財經日曆修正：時間與美東時間分兩行（原本擠在同一列被拆成「21:30 (08:30 / ET)」）、「重要」不再直排、
+   期權結算色點在深色模式看得到（原本寫死近黑色）、休市日標示、總經圖例 */
+.c10-et{align-items:flex-start}
+.c10-tm{display:flex;flex-direction:column;gap:1px;min-width:0}
+.c10-tm b{font:600 12px/15px var(--mono);color:var(--ink);white-space:nowrap}
+.c10-tm small{font:400 10px/12px var(--mono);color:var(--t3);white-space:nowrap}
+.c10-et .o-cc,.c10-hi{flex:none;white-space:nowrap}
+.c10-et .o-cc{margin-top:-1px}
+.c7-ev[data-c="fut"],.c9-mg em[data-c="fut"],.c9-lg em[data-c="fut"],.r9-ur[data-c="fut"]{--cc:var(--ink)}
+.c9-lg em[data-c="macro"]{--cc:#3b82f6}
+.c7-ev[data-c="hol"],.r9-ur[data-c="hol"]{--cc:var(--t3)}
+.c7-ev[data-c="hol"] .c10-tt{color:var(--t2)}
+html[data-theme] .c7-board .c7-col.hol{background:repeating-linear-gradient(135deg,transparent 0 9px,color-mix(in srgb,var(--line2) 55%,transparent) 9px 10px)}
+html[data-theme] .c7-board .c7-col.hol.today{background:color-mix(in srgb,var(--acc) 5%,transparent)}
+.c9-mg button.ho{text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--t3) 70%,transparent)}
+.c9-mg button.td.ho{text-decoration-color:#fff}
+.c9-lg s{font:500 11px/1 var(--sans);color:var(--t3)}
+.c16-st{font-size:11px;line-height:15px;color:var(--t3)}
+.c7-ev .c7-note{overflow-wrap:anywhere}
+.c9-focus b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 深色模式：強調色是淺紫，今天格子與持股代號標籤原本白字／白底，對比不足 */
+html[data-theme=dark] .c9-mg button.td{color:#17131f}
+html[data-theme=dark] .c9-mg button.td em[data-c="fut"]{background:#17131f}
+html[data-theme=dark] .c9-mg button.td.ho{text-decoration-color:#17131f}
+html[data-theme=dark] .c7-ev.mine .o-cc{background:var(--s1);color:var(--acc)}
+.c9-de .c10-nm{max-width:420px}   /* 列表檢視整列很寬：前值／實際不要左右拉到兩端 */
+@media(max-width:640px){.c9-focus b{white-space:normal;font-size:17px;line-height:22px}.c9-focus small{white-space:normal}.c9-focus>div{padding:14px 16px}}
 </style>
 <style id="role-guard">html:not(.is-owner) .own-only{display:none!important}</style>

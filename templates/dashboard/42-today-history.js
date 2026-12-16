@@ -509,7 +509,9 @@ function econDraw(){
     el.innerHTML=`<div class="empty" style="padding:20px">${owner?'財經日曆尚未設定資料來源':'美國總經數據暫不提供'}${owner?'<br><span style="font-size:12px;color:var(--t3)">站主請到 Render 環境變數設定 FMP_API_KEY（必要）與 FRED_API_KEY（備援）</span>':''}</div>`;
     return;
   }
-  let evs=d.events||[];
+  // 2026-12-16：後端時間窗加寬到前 3 週、後 6 週（財經日曆頁要翻週）；這張卡維持原本的昨天起 14 天
+  const _t0=new Date(Date.now()+8*3600e3),_lo=new Date(_t0-864e5).toISOString().slice(0,10),_hi=new Date(+_t0+14*864e5).toISOString().slice(0,10);
+  let evs=(d.events||[]).filter(e=>e.date>=_lo&&e.date<=_hi);
   if(_econ.filter==='key')evs=evs.filter(e=>e.importance==='高'||e.importance==='中');
   if(!evs.length){el.innerHTML='<div class="empty" style="padding:20px">近期暫無符合條件的事件</div>';return;}
   const dot=i=>`<span class="econ-imp" style="background:${i==='高'?'var(--alert)':i==='中'?'var(--warn)':'var(--t3)'}" title="重要度：${i}"></span>`;

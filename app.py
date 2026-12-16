@@ -3928,7 +3928,12 @@ def api_calendar():
             rv = revenue_status()
         except Exception:
             rv = None
-        return jsonify({"ex": ex, "watch": wt, "revenue": rv})
+        try:   # 2026-12-16 財經日曆：台股休市日（期權結算、營收截止遇休市順延；月曆標休市）
+            from data_fetcher import tw_holiday_calendar
+            hol = tw_holiday_calendar()
+        except Exception:
+            hol = None
+        return jsonify({"ex": ex, "watch": wt, "revenue": rv, "holidays": hol})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 

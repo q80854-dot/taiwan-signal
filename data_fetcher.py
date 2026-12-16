@@ -3294,6 +3294,7 @@ def _fetch_official_holiday_set() -> Optional[set]:
             return None
         rows = r.json()
         result = set()
+        names = {}
         for row in rows:
             date_raw = (row.get("Date") or "").strip()  # 民國年格式，例如 "1150101"
             if len(date_raw) != 7:
@@ -3305,10 +3306,13 @@ def _fetch_official_holiday_set() -> Optional[set]:
                 continue
             roc_year, month, day = int(date_raw[:3]), date_raw[3:5], date_raw[5:7]
             result.add(f"{roc_year + 1911}-{month}-{day}")
+            if _name:
+                names[f"{roc_year + 1911}-{month}-{day}"] = _name[:40]
         if not result:
             _holiday_fail_until = time.time() + _HOLIDAY_FAIL_TTL_SEC
             logger.warning(f"_fetch_official_holiday_set: 回應無有效日期（{_HOLIDAY_FAIL_TTL_SEC // 60} 分鐘內改用靜態假日清單）")
             return None
+        _cache_set("official_holiday_names", names)      # 12/16 財經日曆：休市日名稱（只供顯示）
         return _cache_set("official_holidays", result)
     except Exception as e:
         _holiday_fail_until = time.time() + _HOLIDAY_FAIL_TTL_SEC
@@ -3331,6 +3335,30 @@ def _is_national_holiday(now) -> bool:
                             f"目前只用「是否週末」判斷開盤，平日遇到國定假日會誤判成開盤，需要手動補上該年度清單")
         return False
     return date_str in holidays
+
+def tw_holiday_calendar(now=None) -> Dict:
+    """2026-12-16 財經日曆：今年與明年的台股休市日（平日）。證交所官方休市表（只回一個年度）
+    ＋ config 靜態清單補另一個年度。回傳 {dates: [...], names: {日期: 名稱}, source: {年: official|static|none},
+    us_dates: [美股例行休市日]}；名稱只有官方表才有。查不到就只回靜態清單（不編造）。"""
+    now = now or datetime.now(timezone(timedelta(hours=8)))
+    years = (now.year, now.year + 1)
+    official = _fetch_official_holiday_set() or set()
+    names = dict(_cache_get("official_holiday_names", _HOLIDAY_API_CACHE_TTL_SEC) or {})
+    dates, src = set(), {}
+    for y in years:
+        off_y = {d for d in official if str(d).startswith(f"{y}-")}
+        st_y = set(TW_MARKET_HOLIDAYS.get(y) or ())
+        dates |= off_y | st_y
+        src[str(y)] = "official" if off_y else ("static" if st_y else "none")
+    us = set()
+    for y in years:                             # 美股例行休市（依紐約證交所規則推算，見 us_market_holidays）
+        try:
+            us |= {d.isoformat() for d in us_market_holidays(y)}
+        except Exception:
+            pass
+    return {"dates": sorted(dates), "names": {k: v for k, v in names.items() if k in dates},
+            "source": src, "us_dates": sorted(us)}
+
 
 def holiday_calendar_status(now=None) -> Dict:
     """DATA-12（12/06）：明年的休市日曆是否已載入。靜態表（config.TW_MARKET_HOLIDAYS）是官方 API 失敗時的唯一備援，

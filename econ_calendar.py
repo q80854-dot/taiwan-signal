@@ -134,17 +134,33 @@ _FOMC_DECISIONS_UTC = [
 
 # 免費補「前值／公佈值」用：指標中文名 → (FRED 數列代號, 單位換算, 單位標示)。
 # 只收「FRED 自帶換算後＝市場公佈口徑」且對照明確者，避免資訊錯誤：
-#   PAYEMS chg＝非農當月增減（千人，＝市場頭條口徑）、ICSA 為初領失業金人數、
-#   CPIAUCSL/PCEPI 的 pc1＝年增率(%)、RSAFS 的 pch＝零售月增率(%)。
+#   PAYEMS chg＝非農當月增減（千人，＝市場頭條口徑）、UNRATE＝失業率（%）、ICSA 為初領失業金人數、
+#   CPIAUCSL/PCEPI 的 pc1＝年增率(%)、PPIFIS（最終需求 PPI，季調）的 pch＝月增率(%)、
+#   RSAFS 的 pch＝零售月增率(%)、A191RL1Q225SBEA＝實質 GDP 季增年率（%，BEA 公布口徑）、
+#   JTSJOL＝JOLTS 職位空缺（千人）。
 # 「預測值」（市場共識）無免費來源，一律留 None（顯示 —）。其餘指標（ADP、ISM、FOMC…）
-# 免費亦無可靠公佈值，維持無數值。FRED 回傳為最新修正值（非初值），來源標 FRED。
+# 免費亦無可靠公佈值，維持無數值。
+# ★ 2026-12-16：已公布事件改用 FRED 的「歷史版本」（realtime 參數）取值——公布日當天的版本＝首次公布值，
+# 前一天的版本＝公布前的資料；兩者比對就知道 FRED 是否已納入本期（取代原本用觀測日間隔推估的做法，
+# 那個做法對 PCE 這類觀測日距公布日約兩個月的指標永遠判成「尚未納入」）。
 _FRED_SERIES = {
     "非農就業人數（NFP）": ("PAYEMS", "chg", "千人"),
+    "失業率": ("UNRATE", "lin", "%"),
     "初領失業救濟金人數": ("ICSA", "lin", "人"),
     "消費者物價指數（CPI）": ("CPIAUCSL", "pc1", "%（年增）"),
+    "生產者物價指數（PPI）": ("PPIFIS", "pch", "%（月增）"),
     "PCE 物價指數（Fed 最看重）": ("PCEPI", "pc1", "%（年增）"),
     "零售銷售": ("RSAFS", "pch", "%（月增）"),
+    "GDP 國內生產毛額": ("A191RL1Q225SBEA", "lin", "%（季增年率）"),
+    "JOLTS 職位空缺": ("JTSJOL", "lin", "千人"),
 }
+# 向 FRED 問出所屬 release 後加入白名單時的重要度（沒列＝高）
+_FRED_SERIES_IMP = {"JOLTS 職位空缺": "中"}
+# 同一份發布同時公布的其他頭條數據：就業報告（release 50）同時公布失業率
+_FRED_RELEASE_EXTRA = {50: [("失業率", "高")]}
+# 時間窗：前端可前後翻週，總經事件要涵蓋前 3 週與後 6 週（原本只有前 1 天、後 14 天，翻到上週就沒有美國數據）
+_DAYS_BACK = 21
+_DAYS_AHEAD = 42
 
 
 def _fmp_key() -> str:
@@ -352,27 +368,100 @@ def _is_released(e: dict, today: str) -> bool:
     return str(e.get("date") or "") < today
 
 
-def _fred_is_current(release_date: str, obs0_date: str, obs1_date: str) -> bool:
-    """FRED 官方庫是否已納入「本期」資料（用來判斷能否以 FRED 覆蓋 FMP 的公佈值）。
-    作法與頻率無關：以最近兩筆觀測的日期間隔估計資料頻率（週報≈7天、月報≈30天），若最新觀測
-    距公布日在「約 1.5 個週期」內，視為已納入本期；過舊則代表 FRED 尚未更新（最新值其實是前值），
-    此時不可拿來當本期公佈值。缺日期一律回 False（保守）。"""
+_RID_TTL = 24 * 3600
+
+
+def _release_id_cached(series_id: str):
+    """數列所屬 release_id（一天內沿用，不必每次刷新都問 FRED）；問不到不快取。"""
+    hit = (_cache.get("rid") or {}).get(series_id)
+    if hit and time.time() - hit[0] < _RID_TTL:
+        return hit[1]
+    rid = _fred_series_release(series_id)
+    if rid:
+        _cache.setdefault("rid", {})[series_id] = (time.time(), rid)
+    return rid
+
+
+# 已過去日期的歷史版本不會再變：記在 _cache["vintage"]，不重抓（上限 2000 筆，超過就清空重來）
+_VINTAGE_MAX = 2000
+
+
+def _fred_obs_asof(series_id: str, units: str, asof: str, n: int = 3):
+    """FRED 數列在 asof（美東日期）那天的版本：最新 n 筆（新→舊）[(觀測日, 值)]。
+    抓取失敗回 None（與「成功但沒有資料」的 [] 分開）。asof 早於美東今天的結果會記住。"""
+    ck = (series_id, units, asof, n)
+    vc = _cache.setdefault("vintage", {})
+    if ck in vc:
+        return vc[ck]
+    key = _fred_key()
+    if not key:
+        return []
     try:
-        rd = datetime.strptime(release_date[:10], "%Y-%m-%d").date()
-        o0 = datetime.strptime(obs0_date[:10], "%Y-%m-%d").date()
-    except Exception:
-        return False
-    gap = (rd - o0).days
-    if gap < 0:
-        return False                                  # 觀測日竟晚於公布日 → 不合理，保守不採
-    period = 7
+        r = requests.get(FRED_OBS_URL, params={
+            "series_id": series_id, "api_key": key, "file_type": "json",
+            "units": units, "sort_order": "desc", "limit": n,
+            "realtime_start": asof, "realtime_end": asof,
+        }, headers=_HEADERS, timeout=12)
+        if r.status_code != 200:
+            logger.warning(f"econ_calendar FRED obs {series_id}@{asof} HTTP {r.status_code}")
+            return None
+        out = []
+        for o in (r.json().get("observations") or []):
+            v = _num(o.get("value"))
+            if v is not None and o.get("date"):
+                out.append((str(o.get("date"))[:10], v))
+    except Exception as e:
+        logger.warning(f"econ_calendar FRED obs {series_id}@{asof}: {e}")
+        return None
+    if asof < datetime.now(_ET).strftime("%Y-%m-%d"):
+        if len(vc) >= _VINTAGE_MAX:
+            vc.clear()
+        vc[ck] = out
+    return out
+
+
+def _us_release_date(e: dict) -> str:
+    """事件的美國發布日（美東日期；FRED 歷史版本以美東日期為準）。"""
+    dt = str(e.get("dt") or "")
+    if "T" in dt:
+        try:
+            d = datetime.fromisoformat(dt)
+            if d.tzinfo is None:
+                d = d.replace(tzinfo=_UTC)
+            return d.astimezone(_ET).strftime("%Y-%m-%d")
+        except Exception:
+            pass
+    return str(e.get("date") or "")[:10]
+
+
+def _vintage_pair_dates(rel_date: str):
+    d = datetime.strptime(rel_date[:10], "%Y-%m-%d")
+    return rel_date[:10], (d - timedelta(days=1)).strftime("%Y-%m-%d")
+
+
+def _fred_release_values(series_id: str, units: str, rel_date: str, vin: dict = None):
+    """已公布事件的公佈值／前值（FRED 歷史版本）。回傳 (狀態, 公佈值, 前值)：
+      "in"      FRED 已納入本期：公佈值＝公布日版本的最新一筆（首次公布值，不是日後修正值），
+                前值＝同一版本的上一期（市場公布時引用的「修正後前值」）；同一期的再次估計（如 GDP
+                第二次估計）前值＝公布前一天版本的同一期數值。
+      "pending" FRED 尚未納入（公布日版本與前一天相同）：公佈值留空，前值＝公布前最後一筆。
+      "fail"    查詢失敗（不補任何值）。
+    vin：本輪預先平行抓好的 {(series_id, units, 日期): 結果}。"""
     try:
-        if obs1_date:
-            o1 = datetime.strptime(obs1_date[:10], "%Y-%m-%d").date()
-            period = max(1, (o0 - o1).days)
+        d_rel, d_pre = _vintage_pair_dates(rel_date)
     except Exception:
-        period = 7
-    return gap <= period * 1.6                         # 約 1.6 個週期內＝本期；更舊代表 FRED 尚未更新
+        return "fail", None, None
+    get = (lambda d: vin[(series_id, units, d)]) if vin is not None else (lambda d: _fred_obs_asof(series_id, units, d))
+    a, b = get(d_rel), get(d_pre)
+    if a is None or b is None:
+        return "fail", None, None
+    if not a:
+        return "pending", None, (b[0][1] if b else None)
+    if not b or a[0][0] > b[0][0]:
+        return "in", a[0][1], (a[1][1] if len(a) > 1 else None)
+    if a[0][0] == b[0][0] and a[0][1] != b[0][1]:
+        return "in", a[0][1], b[0][1]
+    return "pending", None, b[0][1]
 
 
 _SRC_SNAP_MAX_AGE = 12 * 3600      # 與整份 econ_last_good 相同：超過 12 小時的快照不再沿用
@@ -554,7 +643,7 @@ def _refresh_in_background(days_back: int, days_ahead: int):
         _fetch_lock.release()
 
 
-def fetch_economic_calendar(days_back: int = 1, days_ahead: int = 14, force: bool = False) -> dict:
+def fetch_economic_calendar(days_back: int = _DAYS_BACK, days_ahead: int = _DAYS_AHEAD, force: bool = False) -> dict:
     """彙整未來美國財經事件。回傳 {events, status, sources, window, at}。
     events 每筆：{dt(UTC iso), date, time, weekday, event, zh, importance(高/中/低),
     prev, estimate, actual, unit, source}。prev/actual 可由 FRED 官方資料庫免費補上（帶 unit 單位），
@@ -565,7 +654,7 @@ def fetch_economic_calendar(days_back: int = 1, days_ahead: int = 14, force: boo
         if fresh:
             return c[1]
         # 美國數據公布時段（_hot_window）不先回舊資料：公布值與初值校正正在變動，寧可當場抓（同時只抓一次）
-        if (c and c[1].get("status") == "ok" and (days_back, days_ahead) == (1, 14) and not _hot_window()
+        if (c and c[1].get("status") == "ok" and (days_back, days_ahead) == (_DAYS_BACK, _DAYS_AHEAD) and not _hot_window()
                 and time.time() - c[0] < _TTL + _SWR_GRACE):
             _refresh_in_background(days_back, days_ahead)
             return c[1]
@@ -639,30 +728,33 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
     if fred_rows:
         sources["fred"] = True
         wl = dict(_FRED_RELEASE_WL)                      # release_id -> (zh, importance)
+        known = {v[0] for v in wl.values()} | {zh for lst in _FRED_RELEASE_EXTRA.values() for zh, _i in lst}
         for zh, (sid, _u, _ul) in _FRED_SERIES.items():
-            rid = _fred_series_release(sid)
+            if zh in known:
+                continue                                 # 已在靜態白名單或同發布附帶的數據，不必再問
+            rid = _release_id_cached(sid)
             if rid and rid not in wl:
-                wl[rid] = (zh, "高")
+                wl[rid] = (zh, _FRED_SERIES_IMP.get(zh, "高"))
         for ds, rid, nm in fred_rows:
             spec = wl.get(rid)
             if not spec:                                 # 不在白名單（含每日資料）→ 不列
                 continue
-            zh, imp = spec
-            key = (ds, zh.lower())
-            if key in seen:
-                continue
-            seen.add(key)
             try:
                 wd = "一二三四五六日"[datetime.strptime(ds, "%Y-%m-%d").weekday()]
             except Exception:
                 wd = ""
-            events.append({
-                "_src": "fred",
-                "dt": ds, "date": ds, "time": "", "weekday": wd,
-                "event": nm, "zh": zh, "importance": imp,
-                "prev": None, "estimate": None, "actual": None, "unit": "",
-                "source": "FRED",
-            })
+            for zh, imp in [spec] + list(_FRED_RELEASE_EXTRA.get(rid, [])):
+                key = (ds, zh.lower())
+                if key in seen:
+                    continue
+                seen.add(key)
+                events.append({
+                    "_src": "fred",
+                    "dt": ds, "date": ds, "time": "", "weekday": wd,
+                    "event": nm, "zh": zh, "importance": imp,
+                    "prev": None, "estimate": None, "actual": None, "unit": "",
+                    "source": "FRED",
+                })
 
     # 2b) FOMC 利率決議：Fed 官方行事曆寫死，只在決議日（會議第 2 天）出現，不天天寫。
     #     僅在已有實際資料來源時加入（避免 no_source / 來源失效時冒出孤單的 FOMC）。
@@ -709,53 +801,65 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
     events.sort(key=lambda e: (e["date"], e["time"] or "99:99"))
 
     # 3) 免費補「前值／公佈值」：對照明確的指標用 FRED 官方資料庫（series/observations），
-    #    單位換算由 FRED 負責＝市場公佈口徑。只補 FMP 沒給數值者；「預測值」免費拿不到留 None。
-    #    已排序遞增 → 每個數列只補「最近一筆未來事件」（前值＝最後公佈、公佈值待出），
-    #    更遠期不亂套舊值；已到期事件則最新＝公佈值、次新＝前值。
+    #    單位換算由 FRED 負責＝市場公佈口徑；「預測值」免費拿不到留 None。
+    #    已公布事件：用 FRED 歷史版本（公布日當天 vs 前一天）取首次公布值與前值，見 _fred_release_values；
+    #    未來事件：只補每個數列「最近一筆」的前值（＝目前最後公佈），更遠期不亂套舊值。
     _obs_failed = set()                                  # 觀測值查詢失敗的數列（與成功但沒有資料分開）
     _OBS_FAIL.s = _obs_failed
     if _fred_key():
         today = datetime.now(_TPE).strftime("%Y-%m-%d")
-        obs_cache, future_taken = {}, set()
+        todo, need = [], set()
         for e in events:
             spec = _FRED_SERIES.get(e["zh"])
             if not spec:
                 continue
-            is_released = _is_released(e, today)
-            # 未來事件：只在缺值時補前值（維持原行為）；已公佈事件一律進入下方 FRED 官方對帳
-            if not is_released and (e["prev"] is not None or e["actual"] is not None):
-                continue
-            series_id, units, unit = spec
-            if series_id not in obs_cache:
-                obs_cache[series_id] = _fred_obs_latest(series_id, units)
-            obs = obs_cache[series_id]
-            if not obs:
-                continue
-            if is_released:                              # 已公佈：FRED 官方為準
-                o0d = obs[0][0]
-                o1v = obs[1][1] if len(obs) > 1 else None
-                o1d = obs[1][0] if len(obs) > 1 else None
-                if e["actual"] is None:
-                    # ★ 2026-11-29 資料源備援總檢查 A6：FMP 沒給公佈值時，FRED 最新觀測必須確定是「本期」才能當公佈值；
-                    # 否則它其實是上一期（FRED 通常晚於官方發布才更新），只能當前值、公佈值留空（不以舊值冒充）。
-                    if _fred_is_current(e["date"], o0d, o1d):
-                        e["actual"] = obs[0][1]; e["prev"] = o1v; e["unit"] = unit; e["source"] = "FRED"
-                        _fred_mark(e, ("actual", "prev"))
-                    else:
-                        e["prev"] = obs[0][1]; e["unit"] = unit; e["source"] = "FRED（本期待更新）"
-                        _fred_mark(e, ("prev",))
-                elif _fred_is_current(e["date"], o0d, o1d):
-                    # ★ 2026-11-06：FMP 有值、且 FRED 官方已納入本期 → 以官方覆蓋（校正 FMP 可能的初值/錯值）。
-                    # 若 FRED 尚未納入本期（_fred_is_current=False）→ 保留 FMP 當下值，待短 TTL 重抓再校正，
-                    # 避免把 FRED 的「前值」誤當本期公佈值。
-                    e["actual"] = obs[0][1]; e["prev"] = o1v; e["unit"] = unit; e["source"] = "FRED（官方校正）"
-                    _fred_mark(e, ("actual", "prev"))
-            elif series_id not in future_taken:           # 最近一筆未來事件：前值＝最後公佈
+            released = _is_released(e, today)
+            todo.append((e, spec, released))
+            if released:
+                for d in _vintage_pair_dates(_us_release_date(e)):
+                    need.add((spec[0], spec[1], d))
+        vin = {}
+        if need:                                         # 歷史版本平行抓（已過去的日期會記住，不重抓）
+            from concurrent.futures import ThreadPoolExecutor
+            keys = sorted(need)
+            with ThreadPoolExecutor(max_workers=4) as ex:
+                for k, res in zip(keys, ex.map(lambda k: _fred_obs_asof(*k), keys)):
+                    vin[k] = res
+        obs_cache, future_taken = {}, set()
+        for e, (series_id, units, unit), released in todo:
+            if not released:
+                # 未來事件：只在缺值時補前值，且每個數列只補最近一筆
+                if e["prev"] is not None or e["actual"] is not None or series_id in future_taken:
+                    continue
+                if series_id not in obs_cache:
+                    obs_cache[series_id] = _fred_obs_latest(series_id, units)
+                obs = obs_cache[series_id]
+                if not obs:
+                    continue
                 e["prev"] = obs[0][1]
                 e["unit"] = unit
                 e["source"] = "FRED"
                 _fred_mark(e, ("prev",))
                 future_taken.add(series_id)
+                continue
+            st, act, prv = _fred_release_values(series_id, units, _us_release_date(e), vin)
+            if st == "fail":
+                _obs_failed.add(series_id)
+                continue
+            if st == "in":
+                # FRED 已納入本期 → 以官方首次公布值為準（FMP 有值時視為官方校正）
+                had = e["actual"] is not None
+                e["actual"] = act; e["prev"] = prv; e["unit"] = unit
+                e["source"] = "FRED（官方校正）" if had else "FRED"
+                _fred_mark(e, ("actual", "prev"))
+            elif e["actual"] is None:
+                # 已過公布時刻但 FRED 尚未納入：公佈值留空（不以舊值冒充），前值＝公布前最後一筆
+                if prv is not None:
+                    e["prev"] = prv
+                    _fred_mark(e, ("prev",))
+                e["unit"] = unit
+                e["source"] = "FRED（本期待更新）"
+            # FMP 已有公佈值、FRED 尚未納入 → 保留 FMP 當下值，待下次重抓再校正
 
     # 4) 12/06（Codex 抓資料稽核 #13）：依來源保留最近一次成功的快照。本輪某個來源失敗、另一個成功時，
     #    不讓較少的結果蓋掉較完整的上一份：同一事件只補回仍在本次時間窗內、且這次缺的欄位，

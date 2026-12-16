@@ -24,27 +24,47 @@ def test_not_hot_window_weekend():
     assert ec._hot_window(datetime(2026, 11, 7, 13, 30, tzinfo=_UTC)) is False  # 週六
 
 
-# ── _fred_is_current：FRED 官方是否已納入本期 ──
-def test_weekly_fred_ingested_is_current():
-    # 週報：公布日 11/06，最新觀測週結束 11/01（5 天前）、次新 10/25 → 已納入本期
-    assert ec._fred_is_current("2026-11-06", "2026-11-01", "2026-10-25") is True
+# ── _fred_release_values：用 FRED 歷史版本判斷已公布事件的公佈值／前值（2026-12-16 取代 _fred_is_current）──
+def _vin(sid, units, rel, a, b):
+    d_rel, d_pre = ec._vintage_pair_dates(rel)
+    return {(sid, units, d_rel): a, (sid, units, d_pre): b}
 
 
-def test_weekly_fred_not_ingested_is_stale():
-    # 週報：FRED 尚未更新，最新觀測仍是上週 10/25（12 天前）→ 非本期，不可覆蓋
-    assert ec._fred_is_current("2026-11-06", "2026-10-25", "2026-10-18") is False
+def test_new_period_in_fred_gives_first_release_and_revised_prior():
+    # 公布日版本多了一期 → 公佈值＝首次公布值、前值＝同版本上一期（修正後前值）
+    vin = _vin("PAYEMS", "chg", "2026-12-04",
+               [("2026-11-01", 64.0), ("2026-10-01", 119.0), ("2026-09-01", 22.0)],
+               [("2026-10-01", 108.0), ("2026-09-01", 22.0)])
+    assert ec._fred_release_values("PAYEMS", "chg", "2026-12-04", vin) == ("in", 64.0, 119.0)
 
 
-def test_monthly_fred_ingested_is_current():
-    # 月報：公布日 11/13 反映 10 月（觀測日 10/01，約 43 天前）→ 已納入本期
-    assert ec._fred_is_current("2026-11-13", "2026-10-01", "2026-09-01") is True
+def test_pce_two_month_lag_still_detected():
+    # PCE：觀測日距公布日約兩個月，舊的「間隔 ≤ 1.6 週期」推估永遠判成尚未納入；歷史版本比對不受影響
+    vin = _vin("PCEPI", "pc1", "2026-11-26",
+               [("2026-10-01", 2.8), ("2026-09-01", 2.7)], [("2026-09-01", 2.7), ("2026-08-01", 2.6)])
+    assert ec._fred_release_values("PCEPI", "pc1", "2026-11-26", vin) == ("in", 2.8, 2.7)
 
 
-def test_monthly_fred_not_ingested_is_stale():
-    # 月報：FRED 尚未更新，最新仍是 9 月（觀測日 09/01，約 73 天前）→ 非本期
-    assert ec._fred_is_current("2026-11-13", "2026-09-01", "2026-08-01") is False
+def test_not_yet_ingested_keeps_actual_empty():
+    # 公布日版本與前一天相同 → FRED 尚未納入：公佈值留空，前值＝公布前最後一筆
+    same = [("2026-11-01", 2.9), ("2026-10-01", 3.0)]
+    vin = _vin("CPIAUCSL", "pc1", "2026-12-10", same, list(same))
+    assert ec._fred_release_values("CPIAUCSL", "pc1", "2026-12-10", vin) == ("pending", None, 2.9)
 
 
-def test_fred_current_rejects_missing_or_future_dates():
-    assert ec._fred_is_current("2026-11-06", None, "2026-10-25") is False
-    assert ec._fred_is_current("2026-11-06", "2026-11-10", "2026-11-03") is False  # 觀測日晚於公布日
+def test_revision_of_same_period_uses_previous_estimate_as_prior():
+    # GDP 第二次估計：同一期數值改變 → 公佈值＝新估計、前值＝前一次估計
+    vin = _vin("A191RL1Q225SBEA", "lin", "2026-11-25",
+               [("2026-07-01", 3.1), ("2026-04-01", 3.8)], [("2026-07-01", 2.9), ("2026-04-01", 3.8)])
+    assert ec._fred_release_values("A191RL1Q225SBEA", "lin", "2026-11-25", vin) == ("in", 3.1, 2.9)
+
+
+def test_query_failure_fills_nothing():
+    vin = _vin("ICSA", "lin", "2026-12-10", None, [("2026-11-29", 230000.0)])
+    assert ec._fred_release_values("ICSA", "lin", "2026-12-10", vin) == ("fail", None, None)
+
+
+def test_us_release_date_uses_eastern_date():
+    # 台北 12/17 03:00＝美東 12/16 14:00：歷史版本要用美東日期
+    assert ec._us_release_date({"dt": "2026-12-16T19:00:00+00:00", "date": "2026-12-17"}) == "2026-12-16"
+    assert ec._us_release_date({"dt": "2026-12-10", "date": "2026-12-10"}) == "2026-12-10"

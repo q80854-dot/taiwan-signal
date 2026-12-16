@@ -66,7 +66,8 @@ def _route(release_dates=None, obs=None):
     def fake_get(url, **k):
         p = k.get("params") or {}
         if "series/observations" in url:
-            return _Resp(obs.get(p.get("series_id"), {"observations": []}) if obs else {"observations": []})
+            o = obs.get(p.get("series_id"), {"observations": []}) if obs else {"observations": []}
+            return _Resp(o(p) if callable(o) else o)       # callable：依 realtime（歷史版本）回不同資料
         if "series/release" in url:
             rid = sid2rid.get(p.get("series_id"))
             return _Resp({"releases": [{"id": rid}]}) if rid else _Resp({"releases": []})
@@ -113,9 +114,14 @@ def test_fred_free_enrichment_prev_actual(monkeypatch):
         {"date": future, "release_id": 10, "release_name": "Consumer Price Index"},   # 未來 → 前值=最後公佈、公佈待出
         {"date": yday, "release_id": 50, "release_name": "Employment Situation"},      # 昨天已發布 → 最新=公佈、次新=前值
     ]
+    # 歷史版本：公布日（昨天，美東）那天的版本多了本期 o0；前一天的版本最新只到 o1
+    def payems(p):
+        if p.get("realtime_end", "9999") >= ec._us_release_date({"dt": yday, "date": yday}):
+            return {"observations": [{"date": o0, "value": "150"}, {"date": o1, "value": "180"}]}
+        return {"observations": [{"date": o1, "value": "175"}]}
     obs = {
         "CPIAUCSL": {"observations": [{"date": "2026-09-01", "value": "3.2"}, {"date": "2026-08-01", "value": "3.0"}]},
-        "PAYEMS": {"observations": [{"date": o0, "value": "150"}, {"date": o1, "value": "180"}]},
+        "PAYEMS": payems,
     }
     monkeypatch.setattr(ec.requests, "get", _route(release_dates=releases, obs=obs))
     out = ec.fetch_economic_calendar(force=True)
@@ -124,7 +130,7 @@ def test_fred_free_enrichment_prev_actual(monkeypatch):
     assert cpi["prev"] == 3.2 and cpi["actual"] is None          # 未來事件：前值=最後公佈、公佈值待出
     assert cpi["estimate"] is None and cpi["unit"] == "%（年增）"   # 預測值無免費來源；單位有標
     nfp = next(e for e in evs if "非農" in e["zh"])
-    assert nfp["actual"] == 150 and nfp["prev"] == 180           # 已公佈且 FRED 已納入本期
+    assert nfp["actual"] == 150 and nfp["prev"] == 180           # 已公佈且 FRED 已納入本期（前值＝公布日版本的上一期）
     assert nfp["unit"] == "千人" and nfp["source"] == "FRED"
 
 
@@ -138,10 +144,11 @@ def test_fred_stale_value_not_shown_as_actual(monkeypatch):
     o0 = (now - timedelta(days=90)).strftime("%Y-%m-%d")          # 太舊：FRED 還沒更新到本期
     o1 = (now - timedelta(days=121)).strftime("%Y-%m-%d")
     releases = [{"date": yday, "release_id": 50, "release_name": "Employment Situation"}]
+    # 公布日版本與前一天版本相同（FRED 還沒納入本期）
     obs = {"PAYEMS": {"observations": [{"date": o0, "value": "150"}, {"date": o1, "value": "180"}]}}
     monkeypatch.setattr(ec.requests, "get", _route(release_dates=releases, obs=obs))
     nfp = next(e for e in ec.fetch_economic_calendar(force=True)["events"] if "非農" in e["zh"])
-    assert nfp["actual"] is None and nfp["prev"] == 150
+    assert nfp["actual"] is None and nfp["prev"] == 150 and nfp["source"] == "FRED（本期待更新）"
 
 
 def test_is_released_uses_actual_release_time():
@@ -231,3 +238,38 @@ def test_calendar_fills_release_time(monkeypatch):
     cpi = [e for e in out["events"] if e["zh"] == "消費者物價指數（CPI）"]
     assert cpi and cpi[0]["time"] and cpi[0]["time"] != ""     # 不再是全日
     assert cpi[0].get("time_et") == "08:30 ET"
+
+
+def test_employment_report_adds_unemployment_rate_and_new_series(monkeypatch):
+    # 2026-12-16：就業報告（release 50）同時列出失業率；GDP、JOLTS 由 series/release 問出所屬發布並帶入重要度
+    monkeypatch.delenv("FMP_API_KEY", raising=False)
+    monkeypatch.setenv("FRED_API_KEY", "f")
+    from datetime import datetime
+    d = (datetime.now(ec._TPE) + timedelta(days=4)).strftime("%Y-%m-%d")
+    sid2rid = {"ICSA": 180, "PCEPI": 54, "RSAFS": 9, "A191RL1Q225SBEA": 53, "JTSJOL": 192}
+    asked = []
+
+    def fake_get(url, **k):
+        p = k.get("params") or {}
+        if "series/release" in url:
+            asked.append(p.get("series_id"))
+            rid = sid2rid.get(p.get("series_id"))
+            return _Resp({"releases": [{"id": rid}]} if rid else {"releases": []})
+        if "releases/dates" in url:
+            return _Resp({"release_dates": [{"date": d, "release_id": r, "release_name": n} for r, n in
+                                            ((50, "Employment Situation"), (53, "Gross Domestic Product"),
+                                             (192, "Job Openings and Labor Turnover Survey"))]})
+        if "series/observations" in url:
+            return _Resp({"observations": [{"date": "2026-11-01", "value": "4.6"}]})
+        return _Resp({}, 404)
+    monkeypatch.setattr(ec.requests, "get", fake_get)
+    evs = ec.fetch_economic_calendar(force=True)["events"]
+    by = {e["zh"]: e for e in evs if e["date"] == d}
+    assert {"非農就業人數（NFP）", "失業率", "GDP 國內生產毛額", "JOLTS 職位空缺"} <= set(by)
+    assert by["失業率"]["time"] == by["非農就業人數（NFP）"]["time"] and by["失業率"]["unit"] == "%"
+    assert by["JOLTS 職位空缺"]["importance"] == "中" and by["GDP 國內生產毛額"]["importance"] == "高"
+    assert "UNRATE" not in asked and "PPIFIS" not in asked          # 已在靜態白名單的不必再問
+    n = len(asked)
+    ec._cache.pop("econ", None)
+    ec.fetch_economic_calendar(force=True)
+    assert len(asked) == n                                          # 所屬發布一天內沿用，不每次重問
