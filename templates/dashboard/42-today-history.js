@@ -380,7 +380,7 @@ function renderSidebar(d){
 let _frLast=null;
 const _FR_ST={ok:['最新','var(--ok,#16a34a)','ok'],late:['尚未更新','var(--warn,#d97706)','warn'],unknown:['無資料','var(--t3)','']};
 function fr9Sum(d){const el=document.getElementById('fr9-body');if(!el)return;const it=d.items||[],c=k=>it.filter(i=>i.status===k);const late=c('late');
-  el.innerHTML=`<section class="o-card o-c12 h8-ks x9-k4" aria-label="資料狀態摘要">${x9Kpi('資料項目',it.length,'檢查時間 '+escH(String(d.now||'').slice(5,16)))}${x9Kpi('已是最新',c('ok').length,'日期符合應有日期')}${x9Kpi('尚未更新',late.length,late.length?late.slice(0,3).map(i=>escH(i.name)).join('、')+(late.length>3?' 等':''):'全部到位',late.length?'up':'')}${x9Kpi('無資料',c('unknown').length,'來源尚未提供')}</section>`;}
+  el.innerHTML=`<section class="o-card o-c12 h8-ks x9-k4" aria-label="資料狀態摘要">${x9Kpi('資料項目',it.length,'檢查時間 '+escH(String(d.now||'').slice(5,16)))}${x9Kpi('已是最新',c('ok').length,'日期符合應有日期')}${x9Kpi('尚未更新',late.length,late.length?late.slice(0,3).map(i=>escH(i.name)).join('、')+(late.length>3?' 等':''):'全部到位',late.length?'warn':'')}${x9Kpi('無資料',c('unknown').length,'來源尚未提供')}</section>`;}
 async function pollFreshness(render){
   let d;try{d=await(await fetch('/api/freshness',{cache:'no-store'})).json();}catch(e){d=null;}
   if(!d||!d.items){   /* 12/06：讀取失敗不能讓首頁一直停在「載入中…」；已有上一次資料就沿用 */
@@ -509,7 +509,9 @@ function econDraw(){
     el.innerHTML=`<div class="empty" style="padding:20px">${owner?'財經日曆尚未設定資料來源':'美國總經數據暫不提供'}${owner?'<br><span style="font-size:12px;color:var(--t3)">站主請到 Render 環境變數設定 FMP_API_KEY（必要）與 FRED_API_KEY（備援）</span>':''}</div>`;
     return;
   }
-  let evs=d.events||[];
+  // 2026-12-16：後端時間窗加寬到前 3 週、後 6 週（財經日曆頁要翻週）；這張卡維持原本的昨天起 14 天
+  const _t0=new Date(Date.now()+8*3600e3),_lo=new Date(_t0-864e5).toISOString().slice(0,10),_hi=new Date(+_t0+14*864e5).toISOString().slice(0,10);
+  let evs=(d.events||[]).filter(e=>e.date>=_lo&&e.date<=_hi);
   if(_econ.filter==='key')evs=evs.filter(e=>e.importance==='高'||e.importance==='中');
   if(!evs.length){el.innerHTML='<div class="empty" style="padding:20px">近期暫無符合條件的事件</div>';return;}
   const dot=i=>`<span class="econ-imp" style="background:${i==='高'?'var(--alert)':i==='中'?'var(--warn)':'var(--t3)'}" title="重要度：${i}"></span>`;

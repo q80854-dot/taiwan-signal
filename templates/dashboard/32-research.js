@@ -905,7 +905,7 @@ async function fmMarketAppend(el,hasTaifex){
     if(!m||m.error)return;
     const f=m.futures,fi=m.inst,mg=m.margin;let h='';
     if(f&&f.ok&&f.latest){const l=f.latest,n=f.night;
-      h+=`<div><dt>台指期近月・日盤</dt><dd class="num" style="color:${_col(l.chg)}">${_fmtN(l.close)} <small>${l.chg>0?'▲':l.chg<0?'▼':''}${_fmtN(Math.abs(l.chg||0))}</small></dd><em>${fmE(l.date)}　量 ${_fmtN(l.volume)}　未平倉 ${_fmtN(l.oi)}</em></div>`;
+      h+=`<div><dt>台指期近月・日盤</dt><dd class="num" style="color:${_col(l.chg)}">${_fmtN(l.close)} <small>${l.chg==null?'—':(l.chg>0?'▲':l.chg<0?'▼':'')+_fmtN(Math.abs(l.chg))}</small></dd><em>${fmE(l.date)}　量 ${_fmtN(l.volume)}　未平倉 ${_fmtN(l.oi)}</em></div>`;
       if(n)h+=`<div><dt>台指期夜盤</dt><dd class="num" style="color:${_col(n.chg)}">${_fmtN(n.close)}</dd><em>${fmE(n.date)}　量 ${_fmtN(n.volume)}</em></div>`;}
     if(fi&&fi.ok&&fi.days&&fi.days.length){const l=fi.days[fi.days.length-1];
       h+=`<div><dt>大盤三大法人（億元）</dt><dd class="num">外資 <span style="color:${_col(l.foreign)}">${_sg(l.foreign,1)}</span></dd><em>投信 ${_sg(l.trust,1)}　自營 ${_sg(l.dealer,1)}　${fmE(l.date)}</em></div>`;}

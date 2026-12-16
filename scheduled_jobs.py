@@ -2467,8 +2467,10 @@ def job_market_overview_warm():
     if _offhours_skip("market_overview_warm", 1800):
         return
     try:
-        from data_fetcher import fetch_market_overview
-        fetch_market_overview()
+        from data_fetcher import fetch_market_overview, _overview_ttl
+        # 12/16 系統審查：原本不帶參數，第 4 分鐘時快取年齡 240 秒仍算新鮮 → 什麼都沒刷，到第 8 分鐘才重抓，
+        # 第 5～8 分鐘快取過期（正式站 log「大盤更新」約每 8 分鐘一次）。改為年齡超過 TTL−90 秒就重抓。
+        fetch_market_overview(max_age=max(60, _overview_ttl() - 90))
     except Exception as e:
         logger.warning(f"job_market_overview_warm: {e}")
 
@@ -3289,6 +3291,9 @@ def job_boot_restart_notice():
         logger.warning(f"job_boot_restart_notice: {e}")
 
 
+_HEALTH_WATCH_LAST: dict = {}    # 上一次健檢狀態（DB 讀不到時的備援，避免節流歸零）
+
+
 def job_health_watch():
     """定時健檢＋異常主動告警。回傳摘要（也供 /api/admin/health_watch 手動觸發檢視）。"""
     try:
@@ -3299,7 +3304,12 @@ def job_health_watch():
         fails = [f"{i.get('name')}：{i.get('detail')}"
                  for sec in h.get("sections", []) for i in sec.get("items", []) if i.get("status") == "fail"]
         st, prev_state = store.read_meta(_HEALTH_WATCH_KEY)
-        prev_state = prev_state if (st == "ok" and isinstance(prev_state, dict)) else {}
+        if st == "ok":
+            prev_state = prev_state if isinstance(prev_state, dict) else {}
+        else:
+            # 12/16 系統審查：DB 讀取失敗時原本把狀態歸零，fail 的 6 小時節流與留意項的 12 小時不重複都失效，
+            # DB 故障期間每小時重複告警。改用本程序上一次成功讀寫的狀態。
+            prev_state = dict(_HEALTH_WATCH_LAST)
         prev, last_alert = prev_state.get("verdict"), prev_state.get("last_alert_at")
         now = datetime.now(timezone.utc)
         should_alert = False
@@ -3339,10 +3349,13 @@ def job_health_watch():
             _notify_owner("⚠️ 系統留意事項（新出現，{n} 項）：\n{body}\n（詳見網頁「系統健檢」；12 小時內同一項不重複通知）".format(
                 n=len(new_warns), body="\n".join(f"• {k}：{str(warns[k])[:160]}" for k in new_warns[:8])), "warning")
         warn_seen = {k: (now.isoformat() if k in new_warns else seen.get(k, now.isoformat())) for k in warns}
-        store.set_meta(_HEALTH_WATCH_KEY, {
+        _state = {
             "verdict": verdict, "fail_count": h.get("counts", {}).get("fail", 0),
             "checked_at": now.isoformat(), "warn_seen": warn_seen,
-            "last_alert_at": now.isoformat() if should_alert else last_alert})
+            "last_alert_at": now.isoformat() if should_alert else last_alert}
+        _HEALTH_WATCH_LAST.clear()
+        _HEALTH_WATCH_LAST.update(_state)
+        store.set_meta(_HEALTH_WATCH_KEY, _state)
         # 2026-12-10：同步回報站主的 TARC 控制台（沒設定 TARC_URL／TARC_INGEST_TOKEN 就不送；失敗不影響健檢）
         try:
             import tarc_report
