@@ -5,6 +5,7 @@
 - 使用者：「我每個月有 $100 以內的 API 呼叫額度」「11 月 30 號給我，12 月 11 號就過期…過期以後…不要通過，或改使用別的」
   → 只在額度期間內、估算花費未達上限時呼叫 Claude；期間外改用下一家或規則版。"""
 import types
+from datetime import timedelta
 
 import anthropic
 import pytest
@@ -160,22 +161,25 @@ def test_report_rule_version_schedules_ai_retry(monkeypatch):
     import reports
     jobs = []
     monkeypatch.setattr(app_module.scheduler, "add_job", lambda fn, trig, **k: jobs.append((fn, k)))
+    # 2026-12-16：排重試前會查推播期限；這裡的報告日期是固定的過去日期，視為仍在期限內
+    monkeypatch.setattr(__import__("scheduled_jobs"), "_report_deadline_at", lambda k, d, now: now + timedelta(days=1))
     monkeypatch.setattr(llm, "available", lambda: True)
     monkeypatch.setattr(reports, "build_report", lambda kind: {"date": "2026-12-04", "narrative_source": "rule"})
     monkeypatch.setattr(__import__("scheduled_jobs"), "_tw_market_closed_today", lambda now=None: False)  # 12/05：固定為交易日
     app_module.job_premarket_report()
-    assert len(jobs) == 1 and jobs[0][1]["args"] == ("premarket", "2026-12-04", 1)
+    assert len(jobs) == 1 and jobs[0][1]["args"][:3] == ("premarket", "2026-12-04", 1)
     jobs.clear()
     monkeypatch.setattr(reports, "build_report", lambda kind: {"date": "2026-12-04", "narrative_source": "ai"})
     app_module.job_postmarket_report()
     assert jobs == []                                        # AI 成功就不重試
 
 
-def test_report_ai_retry_stops_after_two_and_skips_ai_version(monkeypatch):
+def test_report_ai_retry_stops_at_plan_end_and_skips_ai_version(monkeypatch):
     import app as app_module
     import reports
     jobs, built = [], []
-    monkeypatch.setattr(app_module.scheduler, "add_job", lambda fn, trig, **k: jobs.append(k["args"]))
+    monkeypatch.setattr(app_module.scheduler, "add_job", lambda fn, trig, **k: jobs.append(k["args"][:3]))
+    monkeypatch.setattr(__import__("scheduled_jobs"), "_report_deadline_at", lambda k, d, now: now + timedelta(days=1))
     monkeypatch.setattr(llm, "available", lambda: True)
     today = app_module.datetime.now(app_module.TZ_TAIPEI).strftime("%Y-%m-%d")
     cur = {"date": today, "narrative_source": "rule"}
@@ -184,8 +188,10 @@ def test_report_ai_retry_stops_after_two_and_skips_ai_version(monkeypatch):
     app_module._report_ai_retry("postmarket", today, 1)
     assert built == ["postmarket"] and jobs == [("postmarket", today, 2)]
     jobs.clear()
-    app_module._report_ai_retry("postmarket", today, 2)
-    assert jobs == []                                        # 第 2 次重試後不再排
+    app_module._report_ai_retry("postmarket", today, 5)
+    assert jobs == []                                        # 2026-12-16：盤後改為最多重試 5 次，第 5 次後不再排
+    app_module._report_ai_retry("premarket", today, 2)
+    assert jobs == []                                        # 盤前仍是 2 次
     cur["narrative_source"] = "ai"; built.clear()
     app_module._report_ai_retry("postmarket", today, 1)
     assert built == []                                       # 已是 AI 版就不重做

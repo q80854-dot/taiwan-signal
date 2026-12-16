@@ -210,3 +210,13 @@ def _reset_backup_health():
         if hasattr(m, "_deferred"):                  # 2026-12-16：沒掃完的暫緩紀錄
             m._deferred.clear()
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_gemini_fallback_discovery(monkeypatch):
+    """2026-12-16：Gemini 備用模型清單預設為「剛查過、沒有」，測試不連外網；也不吃開發環境的 GEMINI_FALLBACK_MODEL。"""
+    import llm as _llm
+    monkeypatch.delenv("GEMINI_FALLBACK_MODEL", raising=False)
+    _llm._gfb.update(next_at=float("inf"), models=[])
+    yield
+    _llm._gfb.update(next_at=float("inf"), models=[])
