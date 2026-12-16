@@ -153,6 +153,8 @@ def _fetch_ok(dataset: str, data_id: str, start: str):
             logger.warning(f"finmind {dataset} {data_id}: HTTP {r.status_code} status {j.get('status')} {str(j.get('msg', ''))[:60]}")
         except Exception as e:
             logger.warning(f"finmind {dataset} {data_id}: {type(e).__name__}")
+            if isinstance(e, (requests.Timeout, requests.ConnectionError)):
+                return [], False      # 12/16 系統審查：網路逾時與認證方式無關，不再換認證重試（最壞約 3×17 秒）
     return [], False
 
 
@@ -510,9 +512,12 @@ def institutional(code: str, days: int = 30) -> Optional[list]:
             pass
         d = str(d).strip()[:10]
         net = None
-        if r.get("buy") is not None or r.get("sell") is not None:
+        # 12/16 系統審查：原本只要買或賣其中一欄有值就算（缺的一邊補 0）→ 單邊缺值時產生假的買賣超。改為兩欄都有效才算。
+        if r.get("buy") is not None and r.get("sell") is not None:
             try:
-                net = float(r.get("buy") or 0) - float(r.get("sell") or 0)
+                net = float(r.get("buy")) - float(r.get("sell"))
+                if net != net or net in (float("inf"), float("-inf")):
+                    net = None
             except Exception:
                 net = None
         if net is None:
@@ -523,6 +528,8 @@ def institutional(code: str, days: int = 30) -> Optional[list]:
         legs = byd[d]
         if "foreign" not in legs or "trust" not in legs:   # 認不出主要腿 → 略過該日（不臆測）
             continue
+        if not any(k in legs for k in ("dealer_all", "dealer_self", "dealer_hedge")):
+            continue                                       # 12/16：自營商完全沒資料 → 略過該日（原本當 0，合計偏低）
         foreign = legs.get("foreign", 0.0)
         trust = legs.get("trust", 0.0)
         dealer = legs.get("dealer_all")
