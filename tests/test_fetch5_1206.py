@@ -529,6 +529,14 @@ def _econ_route(fmp_ok, d):
     return fake_get
 
 
+def _cpi_vintage(p, rel_tpe, o0, o1):
+    """FRED 歷史版本：公布日（美東）當天起的版本含本期 o0，前一天的版本最新只到 o1。"""
+    rel = ec._us_release_date({"dt": f"{rel_tpe}T12:30:00+00:00", "date": rel_tpe})
+    if p.get("realtime_end", "9999") >= rel:
+        return {"observations": [{"date": o0, "value": "3.3"}, {"date": o1, "value": "3.0"}]}
+    return {"observations": [{"date": o1, "value": "3.0"}]}
+
+
 def test_econ_partial_failure_merges_last_good_snapshot(econ_env, monkeypatch):
     d = (datetime.now(ec._TPE) + timedelta(days=3)).strftime("%Y-%m-%d")
     monkeypatch.setattr(ec.requests, "get", _econ_route(True, d))
@@ -583,7 +591,7 @@ def test_econ_fred_filled_actual_survives_fred_failure(econ_env, monkeypatch):
                 return _Resp({"releases": [{"id": 10}]} if p.get("series_id") == "CPIAUCSL" else {"releases": []})
             if "series/observations" in url:
                 if p.get("series_id") == "CPIAUCSL":
-                    return _Resp({"observations": [{"date": o0, "value": "3.3"}, {"date": o1, "value": "3.0"}]})
+                    return _Resp(_cpi_vintage(p, yday, o0, o1))
                 return _Resp({"observations": []})
             return _Resp({}, 404)
         return fake_get
@@ -591,6 +599,7 @@ def test_econ_fred_filled_actual_survives_fred_failure(econ_env, monkeypatch):
     first = ec.fetch_economic_calendar(force=True)
     c1 = next(e for e in first["events"] if "CPI" in e["zh"])
     assert c1["actual"] == 3.3
+    ec._cache.pop("vintage", None)                     # 已抓過的歷史版本會記住；清掉才是「這輪 FRED 失敗」
     monkeypatch.setattr(ec.requests, "get", route(False))
     out = ec.fetch_economic_calendar(force=True)
     c2 = next(e for e in out["events"] if "CPI" in e["zh"])
@@ -616,13 +625,14 @@ def test_econ_fred_obs_failure_keeps_previous_fred_snapshot(econ_env, monkeypatc
                 if not obs_ok:
                     return _Resp({}, 503)
                 if p.get("series_id") == "CPIAUCSL":
-                    return _Resp({"observations": [{"date": o0, "value": "3.3"}, {"date": o1, "value": "3.0"}]})
+                    return _Resp(_cpi_vintage(p, yday, o0, o1))
                 return _Resp({"observations": []})
             return _Resp({}, 404)
         return fake_get
     monkeypatch.setattr(ec.requests, "get", route(True))
     ec.fetch_economic_calendar(force=True)
     at0 = ec._cache["src_good"]["fred"]["at"]
+    ec._cache.pop("vintage", None)                     # 已抓過的歷史版本會記住；清掉才是「這輪查詢失敗」
     monkeypatch.setattr(ec.requests, "get", route(False))
     out = ec.fetch_economic_calendar(force=True)
     cpi = next(e for e in out["events"] if "CPI" in e["zh"])

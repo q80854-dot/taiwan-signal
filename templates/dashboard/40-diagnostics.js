@@ -318,7 +318,7 @@ function renderIndex(idx){
   [['twii','twii-val','twii-chg'],['tpex','tpex-val','tpex-chg'],['vix','vix-val','vix-chg'],['sp500','sp500-val','sp500-chg'],['dxy','dxy-val','dxy-chg'],['gold','gold-val','gold-chg'],['btc','btc-val','btc-chg']].forEach(([key,valId,chgId])=>{
     const d=idx[key]||{};const p=d.price;
     setEl(valId,p?parseFloat(p).toLocaleString('zh-TW',{maximumFractionDigits:2}):'—');
-    if(chgId){const el=document.getElementById(chgId);if(el&&!p){el.textContent='—';el.style.color='var(--t3)';}else if(el&&d.chg!==undefined&&d.chg!==null){el.textContent=chgStr(d.chg);el.style.color=clr(d.chg);}}
+    if(chgId){const el=document.getElementById(chgId);if(el&&!p){el.textContent='—';el.style.color='var(--t3)';}else if(el&&d.chg!==undefined&&d.chg!==null){el.textContent=chgStr(d.chg);el.style.color=clr(d.chg);}else if(el){el.textContent='—';el.style.color='var(--t3)';}}
     // ★ 新增：2026-09-19——每個指數實際上有多個資料來源（富果/TWSE官方/yfinance
     // 各期間 fallback，見 data_fetcher.py），來源字串本身早就存在後端回傳的
     // json裡（d.source），但前端從來沒有顯示過，使用者完全看不出眼前這個數字

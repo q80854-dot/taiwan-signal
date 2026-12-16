@@ -85,13 +85,26 @@ def test_chips_tse_from_official_t86_archive(monkeypatch):
     import official_pack as op
     from state_store import store
     # inst_daily 存檔本來就是「張」（data_fetcher._lots 已換算），補位不可再除以 1,000（Codex 最終審查）
-    rows = [{"trade_date": f"2026-11-{d:02d}", "foreign_net": 2000, "trust_net": -500, "total_net": 1700} for d in (25, 26, 27, 28)]
+    # 12/16：原本用 11/28（週六）當交易日；近 5 日合計改為要求交易日曆連續後，改用實際交易日 11/25、26、27、30
+    rows = [{"trade_date": f"2026-11-{d:02d}", "foreign_net": 2000, "trust_net": -500, "total_net": 1700} for d in (25, 26, 27, 30)]
     rows += [{"trade_date": "2026-12-01", "foreign_net": 2000, "trust_net": -500, "total_net": 1700},
              {"trade_date": "2026-12-02", "foreign_net": -1000, "trust_net": 0, "total_net": -900}]
     monkeypatch.setattr(store, "get_inst_since", lambda since, code=None: rows)
     v = op.chips("2330", "TSE")
     assert v["days"][-1] == {"date": "2026-12-02", "foreign": -1000, "trust": 0, "dealer": 100, "total": -900}
     assert v["sum5"]["total"] == 1700 * 4 - 900 and v["sum20"] is None     # 未滿 20 日不湊 20 日合計
+
+
+def test_chips_gap_in_archive_no_sum5_and_streak_stops(monkeypatch):
+    """12/16 系統審查：資料庫中間缺一個交易日（12/10）時，不產生近 5 日合計，連續天數停在缺口。"""
+    import official_pack as op
+    from state_store import store
+    ds = ["2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-11", "2026-12-14", "2026-12-15"]
+    rows = [{"trade_date": d, "foreign_net": 100, "trust_net": 10, "total_net": 120} for d in ds]
+    monkeypatch.setattr(store, "get_inst_since", lambda since, code=None: rows)
+    v = op.chips("2330", "TSE")
+    assert v["sum5"] is None                                    # 最後 5 筆跨過 12/10 缺口
+    assert v["streak"]["foreign"] == 3                          # 12/11、12/14、12/15，不跨缺口算成 8 天
 
 
 def test_chips_one_day_no_period_sums():

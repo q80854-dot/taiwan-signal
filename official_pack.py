@@ -369,10 +369,19 @@ def chips(code: str, market: Optional[str] = None) -> Optional[Dict]:
     if not days:
         return None
     days.sort(key=lambda x: x["date"])
+    # 12/16 系統審查：原本只看天數（≥5 天）就算「近 5 日合計／連續天數」，資料庫中間缺一天時，實際涵蓋 6 個交易日、
+    # 連續天數跨過缺口，研究頁文字（「外資連續買超 8 天」）不實。改與 finmind_data.sec_chips 同規則：交易日曆上連續才算。
+    try:
+        from finmind_data import _chips_window_complete as _wc
+    except Exception:
+        _wc = lambda ds: False                       # 查不到日曆：保守視為不連續（不產生合計與連續天數）
 
     def streak(k):
-        n, s = 0, 0
+        n, s, nxt = 0, 0, None
         for x in reversed(days):
+            if nxt is not None and not _wc([x["date"], nxt]):
+                break                                # 與後一筆之間缺交易日：連續天數到此為止
+            nxt = x["date"]
             if x[k] > 0 and s >= 0:
                 s, n = 1, n + 1
             elif x[k] < 0 and s <= 0:
@@ -380,11 +389,16 @@ def chips(code: str, market: Optional[str] = None) -> Optional[Dict]:
             else:
                 break
         return n
+
+    def window_sum(n):
+        w = days[-n:]
+        if len(w) < n or not _wc([x["date"] for x in w]):
+            return None                              # 天數不足或中間缺交易日：不產生合計
+        return {k: sum(x[k] for x in w) for k in ks}
     # 天數不足就不產生「近 5 日／近 20 日合計」與連續天數（Codex 最終審查：只有 1 天卻被當成近 5 日、還拿去評分）
     ks = ("foreign", "trust", "dealer", "total")
     return {"ok": True, "fallback": "official", "source": src, "date": days[-1]["date"], "days": days[-10:],
-            "sum5": {k: sum(x[k] for x in days[-5:]) for k in ks} if len(days) >= 5 else None,
-            "sum20": {k: sum(x[k] for x in days[-20:]) for k in ks} if len(days) >= 20 else None,
+            "sum5": window_sum(5), "sum20": window_sum(20),
             "streak": {k: streak(k) for k in ("foreign", "trust", "dealer")} if len(days) >= 5 else None,
             "n_days": len(days), **st, "error": None}
 
@@ -404,13 +418,20 @@ def _dividend_map() -> Dict[str, List[Dict]]:
             c = _code(r)
             if not c:
                 continue
-            g = lambda *subs: sum(_num(v) or 0 for k, v in r.items() if any(s in k for s in subs) and "(元/股)" in k)
+            def g(*subs):
+                # 12/16 系統審查：原本欄位對不到或全是空值時 sum() 回 0 → 顯示成「未配發」。改為沒有任何可解析值就回 None（「—」）
+                vals = [_num(v) for k, v in r.items() if any(s in k for s in subs) and "(元/股)" in k]
+                vals = [v for v in vals if v is not None]
+                return sum(vals) if vals else None
             cash = g("現金股利", "發放之現金")
             stock = g("轉增資配股")
+            if cash is None and stock is None:
+                continue
             yr = str(r.get("股利年度") or "").strip()
             per = str(r.get("股利所屬年(季)度") or "").strip()
             out.setdefault(c, []).append({"period": (f"{yr}年{per}" if per else f"{yr}年") if yr else "", "date": None,
-                                          "cash": round(cash, 4), "stock": round(stock, 4),
+                                          "cash": round(cash, 4) if cash is not None else None,
+                                          "stock": round(stock, 4) if stock is not None else None,
                                           "ex_cash": None, "ex_stock": None, "pay": None})
     return out
 
