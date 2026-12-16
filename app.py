@@ -1121,7 +1121,9 @@ _CSP = ("default-src 'self'; "
         "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'")
 _RATE = {}                    # ip -> 近 60 秒的請求時間
 _RATE_LIMIT = 300             # 每個 IP 每分鐘最多 300 次 /api 請求（網頁一次載入約 20 次）
-_ERR_ALERT = {}               # path -> 上次告警時間（15 分鐘內同一路徑只通知一次）
+_ERR_ALERT = {}               # 「方法 路由樣板 例外類型」-> 上次告警時間（15 分鐘內同一鍵只通知一次）
+_ERR_ALERT_LOCK = threading.Lock()
+_ERR_ALERT_HOURLY = 6         # 每小時最多送幾則未預期錯誤告警（不同鍵合計）
 
 
 def _client_ip():
@@ -1345,11 +1347,29 @@ def _unhandled(e):
         return e
     logger.exception(f"未處理的錯誤 {request.method} {request.path}: {e}")
     try:
+        # 12/16 系統審查：原本以實際路徑去重，帶參數的端點（/api/x/<code>）換一個代號就是新鍵，告警會洗版、字典只增不減，
+        # 而且在請求執行緒內同步送出（Telegram 重試＋SMTP 可佔住執行緒數十秒）。
+        # 改以路由樣板＋例外類型去重、加鎖、過期即清、每小時最多 _ERR_ALERT_HOURLY 則，送出改到背景執行緒。
         now = _time.time()
-        if now - _ERR_ALERT.get(request.path, 0) > 900:
-            _ERR_ALERT[request.path] = now
-            from telegram_bot import send_alert
-            send_alert(f"網站發生未預期錯誤\n{request.method} {request.path}\n{type(e).__name__}: {str(e)[:160]}", "error")
+        rule = getattr(request.url_rule, "rule", None) or request.path
+        key = f"{request.method} {rule} {type(e).__name__}"
+        msg = f"網站發生未預期錯誤\n{request.method} {request.path}\n{type(e).__name__}: {str(e)[:160]}"
+        send = False
+        with _ERR_ALERT_LOCK:
+            for k in [k for k, t in _ERR_ALERT.items() if now - t > 3600]:
+                _ERR_ALERT.pop(k, None)
+            recent = sum(1 for t in _ERR_ALERT.values() if now - t <= 3600)
+            if now - _ERR_ALERT.get(key, 0) > 900 and recent < _ERR_ALERT_HOURLY:
+                _ERR_ALERT[key] = now
+                send = True
+        if send:
+            def _bg(m=msg):
+                try:
+                    from telegram_bot import send_alert
+                    send_alert(m, "error")
+                except Exception:
+                    pass
+            threading.Thread(target=_bg, daemon=True, name="err-alert").start()
     except Exception:
         pass
     if request.path.startswith("/api/"):
@@ -2104,17 +2124,21 @@ def job_news_watch():
         codes = _watched_codes()
         fresh = [r for r in res["new"] if r["code"] in codes]
         fresh.sort(key=lambda r: {"high": 0, "medium": 1}.get(r["level"], 2))
-        for r in fresh[:10]:
+        # 12/16 系統審查：poll 已把本輪公告全部標成已讀，原本只有前 10 則寫通知中心，其餘永久遺失。
+        # 改為通知中心寫入前 _WATCH_EVENT_CAP 則、Telegram 逐則推前 10 則，超過的另送一則摘要。
+        for i, r in enumerate(fresh[:_WATCH_EVENT_CAP]):
             tag = _NEWS_LEVEL_ZH.get(r["level"], "")
             tk = r["code"] + (".TWO" if r["market"] == "上櫃" else ".TW")
-            store.add_event("news", f"{r['name']}（{r['code']}）{r['category']}", r["subject"][:120], tk)
             try:
-                from telegram_bot import send_alert
-                send_alert(f"{tag} 自選股重大訊息｜{r['name']}（{r['code']}，{r['market']}）\n"
-                           f"【{r['category']}】{r['subject'][:200]}\n{r['date']} {r['time'][:5]}",
-                           "warning" if r["level"] == "high" else "info", web_event=False, private=True)
+                store.add_event("news", f"{r['name']}（{r['code']}）{r['category']}", r["subject"][:120], tk)
+                if i < _WATCH_TG_CAP:
+                    from telegram_bot import send_alert
+                    send_alert(f"{tag} 自選股重大訊息｜{r['name']}（{r['code']}，{r['market']}）\n"
+                               f"【{r['category']}】{r['subject'][:200]}\n{r['date']} {r['time'][:5]}",
+                               "warning" if r["level"] == "high" else "info", web_event=False, private=True)
             except Exception as e:
                 logger.warning(f"job_news_watch TG: {e}")
+        _watch_overflow_note(len(fresh), "自選股重大訊息")
         if res["new"]:
             logger.info(f"job_news_watch: 新公告 {len(res['new'])} 則")   # 不記自選股命中數（可對照推回清單）
         if datetime.now(TZ_TAIPEI).strftime("%H:%M") < "00:16":
@@ -2123,6 +2147,24 @@ def job_news_watch():
     except Exception as e:
         logger.error(f"job_news_watch: {e}", exc_info=True)
         _job_failed("job_news_watch", e)
+
+
+_WATCH_TG_CAP = 10        # 自選股公告／警示：Telegram 逐則推送上限
+_WATCH_EVENT_CAP = 50     # 通知中心單輪寫入上限
+
+
+def _watch_overflow_note(n: int, what: str):
+    """單輪超過 Telegram 逐則上限時送一則摘要（只給站主），避免多出來的被靜默略過。"""
+    if n <= _WATCH_TG_CAP:
+        return
+    shown = min(n, _WATCH_EVENT_CAP)
+    try:
+        from telegram_bot import send_alert
+        send_alert(f"⚠️ 本輪另有 {n - _WATCH_TG_CAP} 則{what}未逐則推送；通知中心已列出 {shown} 則"
+                   + (f"（共 {n} 則，超過 {_WATCH_EVENT_CAP} 則的部分請到網站查看）" if n > _WATCH_EVENT_CAP else "") + "。",
+                   "warning", web_event=False, private=True)
+    except Exception as e:
+        logger.warning(f"_watch_overflow_note: {type(e).__name__}")
 
 
 def _seen_load(raw) -> dict:
@@ -2177,14 +2219,22 @@ def _watch_flag_alerts(codes, fx=None):
             store.set_meta("watch_flags_seeded", {"at": datetime.now(TZ_TAIPEI).isoformat(), "n": len(fresh)})
             return
         from telegram_bot import send_alert
-        for c, f in fresh[:10]:
+        # 12/16 系統審查：原本依代號排序取前 10 則，處置／暫停交易（fail）可能被注意股擠掉，第 11 則起已標成已通知卻沒送。
+        # 改為 fail 優先（同級維持代號順序）、每則獨立 try、通知中心寫入前 _WATCH_EVENT_CAP 則，超過 10 則另送摘要。
+        fresh.sort(key=lambda cf: 0 if cf[1].get("level") == "fail" else 1)
+        for i, (c, f) in enumerate(fresh[:_WATCH_EVENT_CAP]):
             nm = names.get(c) or ""
             msg = (f"{'🚨' if f['level'] == 'fail' else '⚠️'} 自選股警示｜{nm}（{c}）列入「{f['label']}」"
                    + (f"\n期間：{f['period']}" if f.get("period") else "")
                    + (f"\n原因：{f['reason']}" if f.get("reason") else "")
                    + (f"\n措施：{f['measures']}" if f.get("measures") else ""))
-            store.add_event("risk", f"{nm}（{c}）列入{f['label']}", (f.get("reason") or "")[:120], c)
-            send_alert(msg, "warning", web_event=False, private=True)
+            try:
+                store.add_event("risk", f"{nm}（{c}）列入{f['label']}", (f.get("reason") or "")[:120], c)
+                if i < _WATCH_TG_CAP:
+                    send_alert(msg, "warning", web_event=False, private=True)
+            except Exception as e:
+                logger.warning(f"_watch_flag_alerts item: {type(e).__name__}")
+        _watch_overflow_note(len(fresh), "自選股警示")
     except Exception as e:
         logger.warning(f"_watch_flag_alerts: {e}")
 
