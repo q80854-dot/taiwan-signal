@@ -171,12 +171,17 @@ def test_index_tick_writes_series(monkeypatch):
     assert cur["last"]["TAIEX"]["open"] == 27050.0
 
 
-def test_index_tick_registered_every_20s_in_session():
+def test_index_tick_registered_every_30s_in_session():
     from tests._appsrc import app_source
     src = app_source()
     line = [ln for ln in src.splitlines() if 'id="index_tick"' in ln]
     assert len(line) == 1
-    assert 'hour="9-13", minute="*", second="30", day_of_week="mon-fri"' in line[0] and "max_instances=1" in line[0]
+    # 2026-12-16 站主核准：每 30 秒（:07、:37），避開 :00 到價檢查／5 分鐘快照與 :15、:45 熱報價同時啟動
+    assert 'hour="9-13", minute="*", second="7,37", day_of_week="mon-fri"' in line[0] and "max_instances=1" in line[0]
+    assert "coalesce=True" in line[0] and "misfire_grace_time=15" in line[0]
+    for ln in src.splitlines():                  # 其他盤中 MIS 工作不在 :07／:37 啟動
+        if "add_job(job_" in ln and 'id="index_tick"' not in ln:
+            assert 'second="7' not in ln and ',37"' not in ln
 
 
 @pytest.fixture()
@@ -536,7 +541,7 @@ def test_round2_after_close_tick_refreshes_series_until_official():
     with open(os.path.join(ROOT, "templates", "dashboard", "34-radar-market.js"), encoding="utf-8") as f:
         s = f.read()
     fn = s[s.index("function m6IntraTick(){"):s.index("function m6Draw(){")]
-    assert "needSer=!(sr.date===td&&(sr.official||{}).TAIEX)" in fn and "m<810" in fn and "(m<=825?k%3:k%15)" in fn and "},20e3);}" in fn
+    assert "needSer=!(sr.date===td&&(sr.official||{}).TAIEX)" in fn and "m<810" in fn and "(m<=825?k%4:k%20)" in fn and "},15e3);}" in fn
 
 
 # ── 2026-12-08 Codex 第 3 輪 ──
@@ -697,7 +702,7 @@ def test_round4_tick_holiday_check_only_for_today():
     with open(os.path.join(ROOT, "templates", "dashboard", "34-radar-market.js"), encoding="utf-8") as f:
         s = f.read()
     fn = s[s.index("function m6IntraTick(){"):s.index("function m6Draw(){")]
-    assert "s0.date===x7Today()&&s0.trading_day===false&&k%15" in fn
+    assert "s0.date===x7Today()&&s0.trading_day===false&&k%20" in fn
     assert fn.index("s0.trading_day===false") < fn.index("if(_mktOpenNow())")
     # 第 5 輪：盤後區段也認「今天休市」，不補讀
     assert fn.index("sr.date===td&&sr.trading_day===false") > fn.index("m<810||m>960")
@@ -744,3 +749,13 @@ def test_round5_empty_200_breaks_index_failure_streak(monkeypatch):
     assert realtime._stats["idx_consec_fail"] == 0
     assert realtime._stats["mis_consec_fail"] == 0 and not realtime._mis_breaker_open()
     monkeypatch.setitem(realtime._stats, "mis_breaker_until", None)
+
+
+def test_index_30s_frontend_polls_and_overview_cache():
+    """2026-12-16 站主核准指數每 30 秒取點：行情列盤中每 15 秒讀、/api/intraday/overview 共用快取 10 秒（只讀 DB，不打 MIS）。"""
+    import protect
+    with open(os.path.join(ROOT, "templates", "dashboard", "36-market-overview.js"), encoding="utf-8") as f:
+        s = f.read()
+    assert "(d.ok&&d.market_open)?15000:300000" in s
+    assert protect._ttl("/api/intraday/overview") == 10
+    assert protect._ttl("/api/intraday/series") == 10

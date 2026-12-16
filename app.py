@@ -297,10 +297,12 @@ def setup_scheduler():
     scheduler.add_job(job_intraday_check,   CronTrigger(hour="9-13", minute="*", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_check", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_intraday_snapshot, CronTrigger(hour="9-13", minute="*/5", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_snapshot", replace_existing=True, max_instances=1, coalesce=True)
     # 2026-12-09 站主核准「盤中即時報價 30 秒內」：重點清單（畫面要求的代號最多 100 檔＋進行中訊號與站主自選股最多 50 檔，每輪最多 150 檔）
-    # 每 30 秒更新（:15、:45 秒，錯開每分鐘 :00 的到價檢查與 :30 的指數取點；工作內只在 09:00～13:24:30 交易日執行）
+    # 每 30 秒更新（:15、:45 秒，錯開每分鐘 :00 的到價檢查與 :07、:37 的指數取點；工作內只在 09:00～13:24:30 交易日執行）
     scheduler.add_job(job_hot_quotes, CronTrigger(hour="9-13", minute="*", second="15,45", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="hot_quotes", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=10)
     # 2026-12-08 今日分時即時化：每分鐘取一次指數（站主原選每 20 秒，同日 MIS 限流後改回每分鐘；加權＋櫃買合併 1 個 MIS 請求，走全域節流與斷路）
-    scheduler.add_job(job_index_tick, CronTrigger(hour="9-13", minute="*", second="30", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="index_tick", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=15)
+    # 2026-12-16 站主核准改為每 30 秒嘗試取點（每分鐘 :07、:37 秒：避開 :00 的到價檢查與 5 分鐘快照、:15／:45 的熱報價同時啟動），
+    # 每分鐘多 1 個 MIS 請求；分時線仍每分鐘一點（同分鐘以較新取點為準）。上一輪未完成（max_instances=1）或延遲超過 15 秒時該輪略過
+    scheduler.add_job(job_index_tick, CronTrigger(hour="9-13", minute="*", second="7,37", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="index_tick", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=15)
     # 2026-12-08 站主「沒抓到的部分補齊」：收盤後用證交所官方每 5 秒指數把今日分時整條換掉（13:40～15:50，工作內判斷時間與是否已完成）
     scheduler.add_job(job_index_backfill, CronTrigger(hour="13-15", minute="*/10", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="index_backfill", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_final_bars, CronTrigger(hour="13-16", minute="*/10", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="final_bars", replace_existing=True, max_instances=1, coalesce=True)

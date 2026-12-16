@@ -94,8 +94,8 @@ async function fetchLiveStrip(){
     const _hasIdx=!!(d.indices&&Object.keys(d.indices).length),_b0=d.breadth||{};
     /* 指數讀不到但廣度有資料（例如 Yahoo 補到個股）時，廣度照常顯示、指數區標「—」；盤中照常輪詢（Codex 12/08） */
     // 12/16 系統審查：原本收盤、週末也每 30 秒輪詢，離開頁面後仍持續。改為只在盤中、且停在會顯示它的頁面時更新
-    // 盤中 30 秒一次；非盤中改 5 分鐘一次（頁面開著跨過開盤時仍會接上盤中更新）
-    {const want=(d.ok&&d.market_open)?30000:300000;if(_liveStripT&&_liveStripMs!==want){clearInterval(_liveStripT);_liveStripT=null;}
+    // 盤中 15 秒一次（12/16 站主：指數改每 30 秒取點，畫面每 15 秒讀伺服器共用快取、不打 MIS）；非盤中改 5 分鐘一次（頁面開著跨過開盤時仍會接上盤中更新）
+    {const want=(d.ok&&d.market_open)?15000:300000;if(_liveStripT&&_liveStripMs!==want){clearInterval(_liveStripT);_liveStripT=null;}
      if(!_liveStripT){_liveStripT=setInterval(_liveStripTick,want);_liveStripMs=want;}}
     if(!d.ok||(!_hasIdx&&!(_b0.up!=null&&(_b0.up+_b0.down+(_b0.flat||0))>0)&&!_bkAny(d))){el.hidden=true;const w0=document.getElementById('ov-live-wrap');if(w0)w0.hidden=true;return;}
     const ser=(sr&&sr.series)||{};
