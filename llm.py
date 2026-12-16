@@ -281,33 +281,179 @@ def _gemini_once(model: str, system: str, user: str, max_tokens: int, timeout: i
 
 _GEMINI_BACKOFF = (10, 30)   # HTTP 429／5xx 暫時性錯誤的退避秒數（第 1、2 次重試前）
 
+# ── ★ 2026-12-16 站主：「盤後市場報告 AI 版為什麼常常沒辦法正常使用」──
+# 實測（Render 日誌，台北 21:35～22:20）：12/11、12/15、12/16 盤後 AI 全部失敗，原因都是 Gemini 主要模型
+# 「503 This model is currently experiencing high demand」或讀取 90 秒逾時；Claude 贈送額度 12/11 到期後不再呼叫、
+# Groq 未設金鑰，Gemini 一塞就沒有別家可接。忙線是「單一模型」的狀態，同一把金鑰的其他 Gemini 模型有各自的容量，
+# 所以主要模型連續 2 次暫時性失敗時，改試 1 個同金鑰的備用模型（免費方案不另計費；實際配額依 Google 專案設定）。
+# 備用模型：GEMINI_FALLBACK_MODEL（逗號分隔，可指定）；沒指定時向 Google 官方 ListModels 查目前可用的 flash 系列
+# 正式版模型（排除 preview／exp／圖像／語音等特殊用途），成功清單用 6 小時；查詢失敗 30 分鐘內不重查（保留上次成功的清單）。
+_GFB_TTL_OK = 6 * 3600
+_GFB_TTL_FAIL = 1800
+_GFB_MAX = 1                      # 只試 1 個備用模型
+_GEMINI_BUDGET_SEC = 300          # Gemini 時間預算（重試、退避、查清單、備用模型）：每次請求前檢查、讀取逾時不超過剩餘時間；
+                                  # requests 的逾時是單次讀取逾時，不是整個請求的硬上限，所以實際總時間可能略超過
+_GEMINI_MIN_TRY_SEC = 20          # 剩餘預算不到這個秒數就不再發新請求
+_GFB_SKIP = ("preview", "exp", "image", "tts", "audio", "live", "embed", "vision", "robotics",
+             "computer", "native", "learnlm", "gemma", "aqa", "thinking", "latest")
+_gfb = {"next_at": None, "models": None}     # next_at：time.monotonic() 下次可重查的時刻；models：上次成功的清單
+_gfb_lock = threading.Lock()                 # 保護 _gfb 讀寫
+_gfb_refresh_lock = threading.Lock()         # 同一時間只查一次 ListModels
+
+
+def _gemini_ver(mid: str):
+    m = _re.match(r"gemini-(\d+)(?:\.(\d+))?-", mid)
+    return (int(m.group(1)), int(m.group(2) or 0)) if m else None
+
+
+def _norm_model(name) -> str:
+    return str(name or "").strip().removeprefix("models/")
+
+
+def _pick_gemini_fallbacks(models, primary: str, need_tokens: int) -> list:
+    """從 ListModels 回應挑備用模型：支援 generateContent、名稱是 gemini-<版本>-flash[-lite]（正式版）、
+    輸出上限夠、不是主要模型。新版本優先；同版本 flash 優先於 flash-lite。異常資料逐筆略過。"""
+    if not isinstance(models, list):
+        return []
+    primary = _norm_model(primary)
+    out = []
+    for m in models:
+        if not isinstance(m, dict):
+            continue
+        mid = _norm_model(m.get("name"))
+        methods = m.get("supportedGenerationMethods")
+        if not mid or mid == primary or not isinstance(methods, (list, tuple)) or "generateContent" not in methods:
+            continue
+        low = mid.lower()
+        if not _re.fullmatch(r"gemini-\d+(?:\.\d+)?-flash(?:-lite)?(?:-\d{3})?", low) or any(t in low for t in _GFB_SKIP):
+            continue
+        try:
+            if int(m.get("outputTokenLimit") or 0) < need_tokens:
+                continue
+        except (TypeError, ValueError):
+            continue
+        ver = _gemini_ver(low)
+        if ver is None:
+            continue
+        out.append((ver, 0 if "-lite" not in low else -1, mid))
+    out.sort(reverse=True)
+    res = []
+    for _v, _l, mid in out:
+        if mid not in res:
+            res.append(mid)
+    return res
+
+
+def _valid_model_entry(m) -> bool:
+    if not isinstance(m, dict):
+        return False
+    name, methods = m.get("name"), m.get("supportedGenerationMethods")
+    return (isinstance(name, str) and name.startswith("models/") and len(name) > len("models/")
+            and isinstance(methods, list) and bool(methods) and all(isinstance(x, str) and x for x in methods))
+
+
+def _discover_gemini_models(timeout: float = 10) -> list | None:
+    """向 Google 官方 ListModels 查這把金鑰可用的模型；失敗或格式不符回 None。只送金鑰標頭，不帶任何內容。"""
+    import requests
+    try:
+        r = requests.get("https://generativelanguage.googleapis.com/v1beta/models",
+                         headers={"x-goog-api-key": _key("gemini")}, params={"pageSize": 1000},
+                         timeout=timeout, allow_redirects=False)
+        if r.status_code != 200:
+            logger.warning(f"gemini 備用模型查詢 HTTP {r.status_code}")
+            return None
+        data = r.json()
+        models = data.get("models") if isinstance(data, dict) else None
+        # 整份清單要是 list，非空時至少要有一筆結構正常的模型紀錄（名稱為 models/ 開頭、生成方法為非空字串清單）；
+        # 否則視為查詢失敗（保留上次成功的清單）
+        if not isinstance(models, list) or (models and not any(_valid_model_entry(m) for m in models)):
+            logger.warning("gemini 備用模型查詢格式不符")
+            return None
+        return models
+    except Exception as e:
+        logger.warning(f"gemini 備用模型查詢失敗：{type(e).__name__}")
+        return None
+
+
+def _gemini_fallbacks(primary: str, need_tokens: int, budget_sec: float = 10) -> list:
+    primary = _norm_model(primary)
+    env = [_norm_model(x) for x in (os.environ.get("GEMINI_FALLBACK_MODEL") or "").split(",")]
+    env = [x for i, x in enumerate(env) if x and x != primary and x not in env[:i]]
+    if env:
+        return env[:_GFB_MAX]
+    import time
+    with _gfb_lock:
+        due = _gfb["next_at"] is None or time.monotonic() >= _gfb["next_at"]
+    t0 = time.monotonic()
+    if due and budget_sec >= 2 and _gfb_refresh_lock.acquire(timeout=min(10, budget_sec)):
+        try:                                         # 同時只查一次；等不到鎖就沿用現有清單；拿到鎖後再確認一次是否已更新
+            with _gfb_lock:
+                due = _gfb["next_at"] is None or time.monotonic() >= _gfb["next_at"]
+            rest = budget_sec - (time.monotonic() - t0)
+            if due and rest >= 2:
+                got = _discover_gemini_models(timeout=min(10, rest))
+                with _gfb_lock:
+                    if got is not None:
+                        _gfb.update(models=got, next_at=time.monotonic() + _GFB_TTL_OK)
+                    else:                            # 失敗：保留上次成功的清單，30 分鐘後再查
+                        _gfb["next_at"] = time.monotonic() + _GFB_TTL_FAIL
+        finally:
+            _gfb_refresh_lock.release()
+    with _gfb_lock:
+        cached = _gfb["models"]
+    return _pick_gemini_fallbacks(cached, primary, need_tokens)[:_GFB_MAX]
+
 
 def _gemini(system: str, user: str, max_tokens: int, timeout: int, quick: bool = False) -> str | None:
     import time
     # 免費版 Gemini 有時很慢，給足讀取時間（至少 90 秒）
     timeout = max(timeout, 90)
     model = _model("gemini")
+    t_end = time.monotonic() + _GEMINI_BUDGET_SEC
+
+    def left() -> float:
+        return t_end - time.monotonic()
     # 最多嘗試 3 次，避免手動重產時使用者等太久（逾時不額外退避、HTTP 暫時性才退避）。
-    # quick（後面還有 Claude 等可接手）：只試 2 次、暫時性錯誤只等 5 秒，最壞約 3 分鐘內交棒。
+    # quick（後面還有別家可接手）：只試 2 次、暫時性錯誤只等 5 秒。
+    # ★ 2026-12-16：主要模型連續 2 次暫時性失敗、且有同金鑰備用模型時，第 3 次改用備用模型；整體不超過 _GEMINI_BUDGET_SEC。
     tries = 2 if quick else 3
+    fbs = None
+    streak = 0                                      # 目前這個模型連續暫時性失敗次數（模型淘汰換名時歸零）
     for attempt in range(tries):
-        text, retry_model, transient = _gemini_once(model, system, user, max_tokens, timeout)
+        if left() < _GEMINI_MIN_TRY_SEC:
+            return None
+        text, retry_model, transient = _gemini_once(model, system, user, max_tokens, min(timeout, int(left())))
         if text is not None:
             return text
         if retry_model and retry_model != model:
             logger.info(f"gemini 模型 {model} 已淘汰，改用 Google 建議的 {retry_model} 重試")
             model = retry_model
+            streak = 0
             continue
-        if transient and attempt < tries - 1:
+        if not transient:
+            return None
+        streak += 1
+        if streak >= 2:
+            fbs = _gemini_fallbacks(model, max_tokens, budget_sec=left() - _GEMINI_MIN_TRY_SEC)
+            if fbs:
+                break                               # 主要模型連續暫時性失敗（忙線／逾時／配額）→ 改試同金鑰的備用模型
+        if attempt < tries - 1:
             if transient == "http" and quick:
-                time.sleep(5)
+                time.sleep(min(5, max(0.0, left())))
             elif transient == "http":
                 # ★ 2026-12-02：12/02 08:35 盤前報告 Gemini 連 3 次 HTTP 503（模型過載），原本只退避 2s/4s，
                 # 過載通常要幾十秒到幾分鐘才消，等於白試。改為 10s／30s（最多多等 40 秒，報告 08:35 產生、09:00 開盤前仍來得及）。
-                time.sleep(_GEMINI_BACKOFF[attempt])
+                time.sleep(min(_GEMINI_BACKOFF[attempt], max(0.0, left())))
             logger.info(f"gemini 暫時性錯誤（{transient}），重試（第 {attempt + 1} 次）")
-            continue
-        return None
+    for fb in fbs or []:
+        if left() < _GEMINI_MIN_TRY_SEC:
+            logger.warning("gemini 時間預算用完，不試備用模型")
+            return None
+        logger.info(f"gemini 主要模型 {model} 忙線，改試備用模型 {fb}")
+        text, _rm, _tr = _gemini_once(fb, system, user, max_tokens, min(timeout, int(left())))
+        if text is not None:
+            logger.info(f"gemini 備用模型 {fb} 產生成功")
+            return text
     return None
 
 

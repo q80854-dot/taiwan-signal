@@ -69,7 +69,13 @@ def job_morning_brief():
 #   只在有設定 AI 金鑰時重試，不影響掃描。
 # 使用者 12/03：「AI 財報、盤前、盤後的 AI 整理好，到時候可以推播到 TG」
 # → 報告一產生就推給站主 Telegram（只送站主本人）；先推規則版、之後 AI 版補上時再推一次「AI 完整版」。
-_REPORT_AI_RETRY_MIN = {"premarket": (8, 16), "postmarket": (20, 40)}
+# ★ 2026-12-16 站主「盤後 AI 版常常沒辦法正常使用」：12/11、12/15、12/16 盤後 AI 在 21:35／21:56／22:17 三次都碰上 Gemini 忙線。
+# 盤後推播期限是報告日隔天 00:00，原本只在 20、40 分鐘後重試 2 次（集中在同一個尖峰），改為 24:00 前分散重試 5 次
+# （以第一次產生報告的時刻起算）。盤前次數不變（8、16 分鐘），但同樣改以第一次產生的時刻起算（原本從上一次重試結束起算）。
+# 盤前、盤後共用：排下一次與開始重試前都查期限（盤前 13:30、盤後隔天 00:00），離期限不到
+# _REPORT_AI_RETRY_GUARD_MIN 分鐘就不再重試（AI 撰寫最壞約 5 分鐘）；盤前 08:35 產生時不受影響。
+_REPORT_AI_RETRY_MIN = {"premarket": (8, 16), "postmarket": (20, 40, 65, 90, 115)}
+_REPORT_AI_RETRY_GUARD_MIN = 10
 _REPORT_LABEL = {"premarket": "盤前", "postmarket": "盤後"}
 
 
@@ -742,24 +748,35 @@ def job_report_delivery_retry():
         return {"error": type(e).__name__}
 
 
-def _schedule_report_ai_retry(kind: str, rep, attempt: int) -> None:
+def _schedule_report_ai_retry(kind: str, rep, attempt: int, base=None) -> None:
+    """規則版時排下一次 AI 重試。時間以第一次產生報告的時刻（base）加上 _REPORT_AI_RETRY_MIN 的分鐘數，
+    不因每次 AI 撰寫耗時而越排越晚（12/16 Codex）；已錯過的時間點跳過，不連續補跑。"""
     try:
         import llm
         if not rep or rep.get("narrative_source") != "rule" or not llm.available():
             return
         plan = _REPORT_AI_RETRY_MIN.get(kind, (20, 40))
-        if attempt >= len(plan) or not SCHEDULER_OK:
+        if not SCHEDULER_OK:
             return
-        gap = plan[attempt] - (plan[attempt - 1] if attempt else 0)
-        run_at = datetime.now(TZ_TAIPEI) + timedelta(minutes=gap)
-        scheduler.add_job(_report_ai_retry, "date", run_date=run_at, args=(kind, rep.get("date"), attempt + 1),
+        now = datetime.now(TZ_TAIPEI)
+        base = base or now
+        while attempt < len(plan) and base + timedelta(minutes=plan[attempt]) <= now + timedelta(seconds=5):
+            attempt += 1                                   # 這個時間點已過（上一次撰寫太久）→ 跳到下一個
+        if attempt >= len(plan):
+            return
+        run_at = base + timedelta(minutes=plan[attempt])
+        if run_at > _report_deadline_at(kind, rep.get("date"), now) - timedelta(minutes=_REPORT_AI_RETRY_GUARD_MIN):
+            logger.info(f"[報告] {kind} 下次 AI 重試（{run_at:%H:%M}）太接近推播期限，不再重試，維持規則版")
+            return
+        scheduler.add_job(_report_ai_retry, "date", run_date=run_at,
+                          args=(kind, rep.get("date"), attempt + 1, base.isoformat()),
                           id=f"report_ai_retry_{kind}", replace_existing=True, misfire_grace_time=600)
         logger.info(f"[報告] {kind} 目前為規則版，{run_at:%H:%M} 重試 AI（第 {attempt + 1} 次）")
     except Exception as e:
         logger.warning(f"_schedule_report_ai_retry: {e}")
 
 
-def _report_ai_retry(kind: str, date_str, attempt: int) -> None:
+def _report_ai_retry(kind: str, date_str, attempt: int, base_iso=None) -> None:
     try:
         import reports
         cur = reports.get_report(kind, date=date_str) if date_str else None
@@ -767,6 +784,9 @@ def _report_ai_retry(kind: str, date_str, attempt: int) -> None:
             return                                    # 已經是 AI 版（或日期已換），不重做
         if datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d") != date_str or _past_deadline(kind, date_str):
             return
+        if _report_seconds_left(kind, date_str) < _REPORT_AI_RETRY_GUARD_MIN * 60:
+            logger.info(f"[報告] {kind} AI 重試開始時離推播期限不到 {_REPORT_AI_RETRY_GUARD_MIN} 分鐘，略過")
+            return                                    # 12/16 Codex：排程延遲執行時，開始前再查一次期限
         rep = _build_report_for_push(kind)
         logger.info(f"[報告] {kind} AI 重試第 {attempt} 次：{(rep or {}).get('narrative_source')}")
         if _past_deadline(kind, date_str):               # AI 撰寫跨過截止：存檔但不推播、不再排重試
@@ -774,7 +794,14 @@ def _report_ai_retry(kind: str, date_str, attempt: int) -> None:
             return
         if (rep or {}).get("narrative_source") == "ai":
             _push_report_tg(kind, rep)
-        _schedule_report_ai_retry(kind, rep, attempt)
+        base = None
+        try:
+            base = datetime.fromisoformat(base_iso) if base_iso else None
+            if base is not None and base.utcoffset() is None:
+                base = None                               # 沒有時區無法和台北時間比較：改以現在為準
+        except (TypeError, ValueError):
+            base = None
+        _schedule_report_ai_retry(kind, rep, attempt, base)
     except Exception as e:
         logger.warning(f"_report_ai_retry({kind}): {e}")
 
