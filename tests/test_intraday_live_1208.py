@@ -135,7 +135,7 @@ def _at(monkeypatch, hh, mm):
 def test_index_tick_skips_snapshot_minutes_and_closed_market(monkeypatch):
     import data_fetcher
     calls = []
-    monkeypatch.setattr(realtime, "fetch_indices", lambda fallback=True: calls.append(fallback) or {})
+    monkeypatch.setattr(realtime, "fetch_indices", lambda fallback=True, deadline=None: calls.append(fallback) or {})
     monkeypatch.setattr(data_fetcher, "get_market_session", lambda: {"session": "open"})
     monkeypatch.setattr(realtime, "market_open", lambda dt=None: True)
     _at(monkeypatch, 10, 5)
@@ -164,7 +164,7 @@ def test_index_tick_writes_series(monkeypatch):
     monkeypatch.setattr(data_fetcher, "get_market_session", lambda: {"session": "open"})
     monkeypatch.setattr(realtime, "market_open", lambda dt=None: True)
     _at(monkeypatch, 10, 6)
-    monkeypatch.setattr(realtime, "fetch_indices", lambda fallback=True: {"TAIEX": dict(_ix(27100.0, "10:06:00"), date="2026-12-08")})
+    monkeypatch.setattr(realtime, "fetch_indices", lambda fallback=True, deadline=None: {"TAIEX": dict(_ix(27100.0, "10:06:00"), date="2026-12-08")})
     scheduled_jobs.job_index_tick()
     cur = s.meta["index_intraday"]
     assert cur["date"] == "2026-12-08" and cur["series"]["TAIEX"] == [["10:06", 27100.0, "10:06:00"]]
