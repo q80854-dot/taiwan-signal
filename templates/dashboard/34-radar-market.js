@@ -534,24 +534,25 @@ function m6IntraBody(){
 function m6TpeMin(){try{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Taipei',weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date());
   const g=t=>p.find(x=>x.type===t).value;return ['Sat','Sun'].includes(g('weekday'))?null:(+g('hour'))*60+(+g('minute'));}catch(e){return null;}}
 function m6IntraTick(){if(_x6.itT)return;let k=0;
-  /* 2026-12-08：後端每分鐘取點（MIS 限流後由每 20 秒改回）；頁面仍每 20 秒重讀一次（伺服器端共用快取，不打 MIS），換分鐘後最慢 20 秒內看到 */
+  /* 2026-12-08：後端每分鐘取點（MIS 限流後由每 20 秒改回）；2026-12-16 站主核准後端改每 30 秒取點、頁面改每 15 秒重讀一次（伺服器端共用快取，不打 MIS）。
+     盤中（含 13:35 前的收盤時段，_mktOpenNow）每 15 秒；之後與休市的讀取間隔維持原本的 1 分鐘／5 分鐘（每 4 次／20 次計時） */
   _x6.itT=setInterval(async()=>{if(window._curPage!=='marketoverview'||document.hidden||!_x6.m)return;k++;
     /* 休市日（後端回今天 trading_day=false）不讀；只認「今天」的休市狀態，前一天留下的不算（2026-12-08 Codex 第 4 輪）。
-       休市時盤中時段每 15 次計時（5 分鐘）仍讀一次，讓日期換過、狀態更新後能恢復 */
-    {const s0=_x6.m.ser||{};if(s0.date===x7Today()&&s0.trading_day===false&&k%15)return;}
+       休市時盤中時段每 20 次計時（5 分鐘）仍讀一次，讓日期換過、狀態更新後能恢復 */
+    {const s0=_x6.m.ser||{};if(s0.date===x7Today()&&s0.trading_day===false&&k%20)return;}
     if(_mktOpenNow()){const s=await x6Get('/api/intraday/series?symbol=TAIEX',15e3);if(!s||!_x6.m)return;_x6.m.ser=s;const b=document.getElementById('m6-intra');if(b)b.innerHTML=m6IntraBody();return;}
     /* 收盤後：直到線圖換成證交所官方每 5 秒資料、日線出現今天那根（2026-12-08 Codex：不能停在收盤前讀到的舊分時）。
-       13:30–13:45 每分鐘讀分時、之後每 5 分鐘；日線一律每 5 分鐘（每次計時 20 秒）；到 16:00 為止（後端官方回補最晚 15:50）；
+       _mktOpenNow 結束（13:35 後）到 13:45 每分鐘讀分時、之後每 5 分鐘；日線一律每 5 分鐘（每次計時 15 秒）；到 16:00 為止（後端官方回補最晚 15:50）；
        休市日（後端回 trading_day=false）不讀（2026-12-08 Codex 第 3 輪） */
     const m=m6TpeMin(),td=x7Today(),H=((_x6.m.hist||{}).series)||[],ld=String((H[H.length-1]||{}).d||'').slice(0,10),sr=_x6.m.ser||{};
     if(m==null||m<810||m>960)return;
     if(sr.date===td&&sr.trading_day===false)return;   /* 已知今天休市：盤後不補讀（Codex 第 5 輪） */
-    const needSer=!(sr.date===td&&(sr.official||{}).TAIEX)&&!(m<=825?k%3:k%15),needHist=ld!==td&&m>=815&&!(k%15);if(!needSer&&!needHist)return;
+    const needSer=!(sr.date===td&&(sr.official||{}).TAIEX)&&!(m<=825?k%4:k%20),needHist=ld!==td&&m>=815&&!(k%20);if(!needSer&&!needHist)return;
     let redraw=false;
     if(needSer){const s=await x6Get('/api/intraday/series?symbol=TAIEX',15e3);if(s&&_x6.m){_x6.m.ser=s;redraw=true;}}
     if(needHist){const h=await x6Get('/api/index/history?months=14',240e3),H2=((h||{}).series)||[];
       if(String((H2[H2.length-1]||{}).d||'').slice(0,10)===td&&_x6.m){_x6.m.hist=h;m6Draw();return;}}
-    if(redraw){const b=document.getElementById('m6-intra');if(b)b.innerHTML=m6IntraBody();}},20e3);}
+    if(redraw){const b=document.getElementById('m6-intra');if(b)b.innerHTML=m6IntraBody();}},15e3);}
 function m6Draw(){
   const el=document.getElementById('m6-body');if(!el||!_x6.m)return;
   const {st,hist,brd,rk,sec,inf,tx,w,to,ser}=_x6.m,mk=_x6.mk,mo=(st&&st.market_overview)||{},I=mo.index||{},H=(hist&&hist.series)||[],W=w||{};

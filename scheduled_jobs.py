@@ -1489,6 +1489,14 @@ def _merge_index_last(store, ix):
                 continue
             if realtime.index_rank(ov) > realtime.index_rank(v):
                 new[k] = ov
+            elif v.get("source") and not ov.get("source") and ov.get("prev_close") and v.get("prev_close") is not None:
+                # 2026-12-16（Codex）：備援的前一日收盤與同一天官方（MIS）值不一致就不取代（5 分鐘快照的鉅亨沒有核對 MIS 基準；
+                # 官方優先門檻改 60 秒後，這裡補上核對，避免錯配的備援蓋掉指數卡）
+                try:
+                    if abs(float(ov["prev_close"]) - float(v["prev_close"])) > 0.005:
+                        new[k] = ov
+                except (TypeError, ValueError):
+                    new[k] = ov
         store.set_meta("index_last", {**keep, **new})
 
 
@@ -1509,7 +1517,7 @@ def read_index_intraday(store):
 
 def _append_index_series(store, snap):
     """把當日指數走勢逐筆累積進 meta index_intraday，供網頁畫當日走勢圖。隔日自動重置。
-    來源：5 分鐘全市場快照＋每分鐘指數取點（job_index_tick），兩者都是證交所 MIS 即時值。
+    來源：5 分鐘全市場快照＋每 30 秒指數取點（job_index_tick；同分鐘以較新取點為準），兩者都是證交所 MIS 即時值。
     2026-12-08 站主「今日分時要即時」：另存各指數今天最新一筆的開盤／最高／最低／現價（last），
     分時卡在官方日線公布前改顯示這組今日即時值，不再拿前一交易日日線充當今天。"""
     import realtime
@@ -1534,6 +1542,9 @@ def _append_index_series(store, snap):
             if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59 or int(m.group(3) or 0) > 59:
                 continue                              # 時間格式不對就不記（不猜位置）
             ft = f"{m.group(1)}:{m.group(2)}:{m.group(3) or '00'}"
+            _nw = realtime.now_tpe()
+            if realtime.hms_sec(ft) > _nw.hour * 3600 + _nw.minute * 60 + _nw.second + 30:
+                continue                              # 成交時間晚於現在（容許 30 秒時鐘差）：不記（Codex 12/16）
             if not ("09:00:00" <= ft <= "13:30:00"):
                 continue                              # 盤外的成交時間不記（不畫，也不當今日開高低收；2026-12-08 Codex 第 3 輪）
             t = ft[:5]
@@ -1570,8 +1581,11 @@ def _append_index_series(store, snap):
             store.set_meta("index_intraday", cur)
 
 
+_INDEX_BK_LOG = {"n": 0}
+
+
 def job_index_tick():
-    """盤中每分鐘取一次加權／櫃買指數（2026-12-08 站主選定，MIS 限流後由每 20 秒改回每分鐘；合併成 1 個 MIS 請求，走全域節流與斷路），
+    """盤中每 30 秒嘗試取一次加權／櫃買指數（2026-12-08 站主選定每分鐘，2026-12-16 站主核准改為每 30 秒；合併成 1 個 MIS 請求，走全域節流與斷路），
     補進今日分時（每分鐘一點、同分鐘以較新取點為準）與今日開高低／現價。
     5 分鐘整點也照取（全市場快照先抓個股、可能跨分鐘或整輪失敗，不能指望它代記；同分鐘以較新取點為準）。
     MIS 取不到就不記（不用日線值充數）。"""
@@ -1583,14 +1597,51 @@ def job_index_tick():
     if get_market_session().get("session") == "holiday":
         return
     try:
+        import time as _time
         from state_store import store
-        idx = realtime.fetch_indices(fallback=False)
+        _t0 = _time.time()
+        # MIS 最多用到第 12 秒（含節流排隊），留時間給備援；整輪在下一次取點（30 秒後）前結束
+        idx = realtime.fetch_indices(fallback=False, deadline=_t0 + 12)
         if idx:
-            _append_index_series(store, {"indices": idx})
-            _today = n.strftime("%Y-%m-%d")
-            _ix = {k: v for k, v in idx.items()
-                   if v and v.get("price") and v.get("date") == _today and not v.get("stale") and not v.get("source")}
-            _merge_index_last(store, _ix)
+            _append_index_series(store, {"indices": idx})      # 分時線與今日開高低只收 MIS（備援不進，站主 12/08）
+        _today = n.strftime("%Y-%m-%d")
+        _now_s = n.hour * 3600 + n.minute * 60 + n.second
+        _ix = {k: v for k, v in (idx or {}).items()
+               if v and v.get("price") and v.get("date") == _today and not v.get("stale") and not v.get("source")
+               and (realtime.hms_sec(v.get("time")) or 0) <= _now_s + 30}       # 成交時間晚於現在（容許 30 秒時鐘差）不收
+        # 2026-12-16 站主「30 秒跟不上就馬上跳下一個備援」：這一輪 MIS 沒有跟得上的值（落後 60 秒以上或沒取到），
+        # 馬上問鉅亨、再問 Yahoo（只有加權），只寫進指數卡（index_last，標來源）；新舊由 index_rank 決定
+        _need = [k for k in ("TAIEX", "OTC") if not realtime.index_live(_ix.get(k) or {})]
+        if _need:
+            # 核對基準：本輪 MIS → 今日分時存的 MIS 前一日收盤（index_intraday.last／prev，只收 MIS，連續幾輪失敗也還在）
+            # → index_last 中同一天、不是備援的值（Codex 12/16：備援寫入後不可讓下一輪失去 MIS 基準）
+            _ref = dict(_ix)
+            try:
+                _cur = read_index_intraday(store) or {}
+                if _cur.get("date") == _today:
+                    for _k in ("TAIEX", "OTC"):
+                        _pv = (_cur.get("prev") or {}).get(_k)      # 已核對過量級的 MIS 前一日收盤
+                        if _k not in _ref and _pv:
+                            _ref[_k] = {"date": _today, "prev_close": _pv}
+                _rd = getattr(store, "read_meta", None)
+                _st, _old = _rd("index_last") if callable(_rd) else ("ok", store.get_meta("index_last", None))
+                if _st != "error" and isinstance(_old, dict):
+                    for _k, _v in _old.items():
+                        if isinstance(_v, dict) and _k not in _ref and _v.get("date") == _today and not _v.get("source"):
+                            _ref[_k] = _v
+            except Exception:
+                pass
+            _bk = realtime.index_backup(_need, _ref, deadline=_t0 + 26)
+            _used = []
+            for _k, _v in (_bk or {}).items():
+                if _k in _need and (_k not in _ix or realtime.index_rank(_v) > realtime.index_rank(_ix[_k])):
+                    _ix[_k] = _v                          # 備援要比本輪 MIS 新才用（Codex 12/16：較舊的備援不可蓋掉本輪較新的 MIS）
+                    _used.append(_k)
+            if _used:
+                _INDEX_BK_LOG["n"] += 1
+                if _INDEX_BK_LOG["n"] % 10 == 1:          # 約每 5 分鐘記一次
+                    logger.info("指數取點：MIS 跟不上，改用備援 " + "、".join(f"{k}={_ix[k].get('source')} {_ix[k].get('time')}" for k in _used))
+        _merge_index_last(store, _ix)
     except Exception as e:
         logger.warning(f"job_index_tick: {e}")
 
