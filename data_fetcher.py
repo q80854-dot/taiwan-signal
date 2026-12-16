@@ -304,25 +304,8 @@ def _fetch_twii() -> Optional[Dict]:
     except Exception as e:
         logger.warning(f"TWII TWSE method1: {e}")
 
-    # 方法二：TWSE 每日收盤指數
-    try:
-        if _twse_www_down():
-            raise RuntimeError("www.twse.com.tw 冷卻中，略過")
-        url = "https://www.twse.com.tw/exchangeReport/FMNAV?response=json"
-        r   = requests.get(url, headers=HEADERS, timeout=10)
-        if r.status_code == 200:
-            d    = r.json()
-            rows = d.get("data", [])
-            if rows:
-                row = rows[-1]
-                p   = float(str(row[1]).replace(",", ""))
-                if TWII_MIN < p < TWII_MAX:
-                    # ★ 2026-11-29 資料源備援 B8：FMNAV 只有點位、沒有昨收；原本把漲跌填 0 回傳，大盤被判為
-                    # 「持平」，重挫閘門（≤−3.5% 停多單、≤−2% 扣分）在這條路徑上形同失效。改為只記下點位、
-                    # 繼續試下一個有昨收的來源；全部失敗時走 data_error（當天不產生新訊號）。
-                    logger.warning(f"TWII TWSE method2（FMNAV {p:.0f}）沒有昨收、無法計算漲跌，不採用，改試下一來源")
-    except Exception as e:
-        logger.warning(f"TWII TWSE method2: {e}")
+    # 方法二（FMNAV）已移除（12/16 系統審查）：只有點位、沒有昨收，11/29 B8 起本來就不採用，
+    # 卻每次前兩個方法失敗時白打一個請求（最多 10 秒逾時）。直接試下一個有昨收的來源。
 
     # 方法三：yfinance 多個 period 嘗試
     if YFINANCE_OK:
@@ -1005,9 +988,10 @@ def _fetch_btc() -> Optional[Dict]:
         if r.status_code == 200:
             d   = r.json().get("bitcoin", {})
             p   = float(d.get("usd", 0))
-            chg = float(d.get("usd_24h_change", 0) or 0)
-            if p > 1000:
-                return {"price": round(p,0), "chg": round(chg,2), "source": "coingecko"}
+            _c  = d.get("usd_24h_change")
+            chg = float(_c) if isinstance(_c, (int, float)) and not isinstance(_c, bool) and _c == _c else None
+            if p > 1000:   # 12/16 系統審查：缺 24 小時漲跌時原本回 0（看起來像持平），改為 None（「—」）
+                return {"price": round(p,0), "chg": round(chg,2) if chg is not None else None, "source": "coingecko"}
     except Exception as e:
         logger.warning(f"BTC coingecko: {e}")
 
@@ -1037,7 +1021,9 @@ def _fetch_gold() -> Optional[Dict]:
             d = r.json().get("gold", {})
             p = float(d.get("usd", 0))
             if p > 1000:
-                return {"price": round(p,2), "chg": float(d.get("usd_24h_change",0) or 0),
+                _c = d.get("usd_24h_change")
+                return {"price": round(p,2),
+                        "chg": float(_c) if isinstance(_c, (int, float)) and not isinstance(_c, bool) and _c == _c else None,
                         "source": "coingecko"}
     except Exception as e:
         logger.warning(f"Gold coingecko: {e}")
@@ -1180,7 +1166,8 @@ def fetch_global_markets(force: bool = False) -> Dict:
     for k in ("twii", "tpex", "sp500", "nasdaq", "vix", "dxy", "gold", "btc"):
         v = idx.get(k)
         if isinstance(v, dict) and v.get("price"):
-            out[k] = {**v, "asof": v.get("asof", now_iso)}
+            # 12/16 系統審查：原本缺 asof 就填抓取時間 → 前一日資料被標成今天。改為只用來源自己的日期，抓取時間另存 fetched_at
+            out[k] = {**v, "asof": v.get("asof") or v.get("date"), "fetched_at": now_iso}
     # 2) 補上報告專用的額外國際標的
     for key, sym, rng in _GLOBAL_EXTRA:
         try:
@@ -1193,9 +1180,9 @@ def fetch_global_markets(force: bool = False) -> Dict:
             # 先前誤以為是 x10（CBOE 指數慣例）而再除以 10，導致報告顯示 0.510% 這種
             # 明顯錯誤的值。移除換算；若哪天真的回傳 x10 的值（>25），上面 valid_range
             # (0.1,25) 會直接擋掉並標成「暫無」，不會顯示錯誤數字（守住「不要資訊錯誤」）。
-            out[key] = {**r, "asof": now_iso}
+            out[key] = {**r, "asof": r.get("asof"), "fetched_at": now_iso}   # 保留來源最後一根日線的交易日
         else:
-            out[key] = {"price": None, "source": "error", "asof": now_iso}
+            out[key] = {"price": None, "source": "error", "asof": None, "fetched_at": now_iso}
     return _cache_set("global_markets", out)
 
 
@@ -2461,8 +2448,10 @@ def _foreign_from_finmind(exp: str) -> Optional[Dict]:
             return None
         by = {}
         for r in rows:
+            if r.get("buy") is None or r.get("sell") is None:
+                continue                         # 12/16 系統審查：買賣缺一邊不補 0（避免算出假的淨額）
             try:
-                by[r.get("name")] = int(round(float(r.get("buy") or 0) - float(r.get("sell") or 0)))
+                by[r.get("name")] = int(round(float(r.get("buy")) - float(r.get("sell"))))
             except Exception:
                 pass
         if by.get("Foreign_Investor") is None:
@@ -2724,6 +2713,8 @@ def fetch_margin_change() -> Dict:
             from state_store import store
             hist = store.get_meta("margin_balance_history", [])
             hist = [h for h in hist if h.get("date") != date_str] + [{"date": date_str, "balance": today_bal}]
+            # 12/16 系統審查：備援回傳較舊交易日時原本直接接在尾端，hist[-1] 日期倒退。改為依日期排序後保留最近 10 筆
+            hist.sort(key=lambda h: str(h.get("date") or ""))
             store.set_meta("margin_balance_history", hist[-10:])
         except Exception:
             pass

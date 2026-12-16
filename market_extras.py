@@ -265,10 +265,18 @@ def _merge_prev(v: Dict, prev: Dict) -> Dict:
     for k in _EXCLUDE_LIST_KEYS:
         out[k] = sorted(set(prev.get(k) or []) | set(v.get(k) or []))
     failed = " ".join(v.get("errors") or [])
+    # 12/16 系統審查：沿用上一份的資訊類欄位原本只換內容、整份仍標今天日期 → 昨天的當沖資格、可借券被當成今天。
+    # 改為逐欄記下沿用資料的原始日期（key_dates），個股彙整時一併帶出。
+    kd = dict(v.get("key_dates") or {})
+    pkd = prev.get("key_dates") or {}
     for name, keys in _INFO_KEYS.items():
         if name in failed:
             for k in keys:
-                out[k] = prev.get(k, out.get(k))
+                if k in prev:
+                    out[k] = prev[k]
+                    kd[k] = pkd.get(k) or prev.get("date")
+    if kd:
+        out["key_dates"] = kd
     out["stale_sources"] = list(v.get("errors") or [])
     return out
 
@@ -400,6 +408,11 @@ def stock_flags(code: str, volume_lots: Optional[float] = None, store=None) -> D
         out["daytrade_ok"] = False if (dt_list and mkt == "TSE") else None
     if code in f.get("sbl_avail", {}):
         out["sbl_avail_lots"] = round(f["sbl_avail"][code] / 1000, 1)
+    # 沿用前一份的欄位：帶出它原本的資料日期（與整份 data_date 不同時才給）
+    _kd = f.get("key_dates") or {}
+    for k, ok in (("daytrade_ok", "daytrade_date"), ("sbl_avail", "sbl_date")):
+        if _kd.get(k) and _kd.get(k) != f.get("date"):
+            out[ok] = _kd[k]
     try:
         if store is not None:
             out["short"] = short_summary(store.get_meta("short_hist") or {}, code, volume_lots)

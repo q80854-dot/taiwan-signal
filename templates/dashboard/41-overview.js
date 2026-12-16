@@ -216,12 +216,12 @@ function v4oIndex(){
   const asof=ixLive?(_open?('報價 '+(toTaipeiHM(mo.fetched_at)||'最新')):(_ixd?_ixd+' 收盤':'收盤')):(dt?dt+' 收盤':'');
   box.innerHTML=`<div class="o-ch"><div><h2>加權指數</h2><span class="o-mt">TAIEX${asof?' · '+asof:''}${src?' · '+src:''}</span></div>${ch!=null?v4oTag(ch):''}</div>
     <div class="o-cb" style="display:flex;flex-direction:column;gap:16px">
-      <div><div class="o-big" style="font-size:36px;line-height:42px">${v3Fmt(px)}</div><div class="${v3Cls(ch)}" style="margin-top:4px;font:500 13px/18px var(--sans);font-variant-numeric:tabular-nums">${cp!=null?v3Arr(cp)+v3Fmt(Math.abs(cp)):'—'}${tv?' · 成交 '+v3Fmt(tv/1e8,0)+' 億':''}</div></div>
+      <div><div class="o-big" style="font-size:36px;line-height:42px">${v3Fmt(px)}</div><div class="${v3Cls(ch)}" style="margin-top:4px;font:500 13px/18px var(--sans);font-variant-numeric:tabular-nums">${cp!=null?v3Arr(cp)+v3Fmt(Math.abs(cp)):'—'}${tv?' · '+(ixLive&&ix.date!==last.d&&dt?dt+' ':'')+'成交 '+v3Fmt(tv/1e8,0)+' 億':''}</div></div>
       ${kSvg}
       <div class="o-inset" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
         <div class="o-stat">開盤<b>${v3Fmt(last.o)}</b></div><div class="o-stat">最高<b class="${(prevBar&&last.h!=null)?v5C(last.h-prevBar.c):''}">${v3Fmt(last.h)}</b></div><div class="o-stat">最低<b class="${(prevBar&&last.l!=null)?v5C(last.l-prevBar.c):''}">${v3Fmt(last.l)}</b></div>
         <div class="o-stat">昨收<b>${_prevShow!=null?v3Fmt(_prevShow):'—'}</b></div><div class="o-stat">量比 5 日<b>${vr?vr.toFixed(2)+'x':'—'}</b></div><div class="o-stat">外資<b class="${v3Cls(fn)}">${fy}</b></div>
-      </div>${dt?`<div class="o-lbl">開高低為 ${dt} 官方日線${ixLive&&ix.date!==(_bLast&&_bLast.d)?'；上方主數值是較新的即時報價':''}</div>`:''}${brd}
+      </div>${dt?`<div class="o-lbl">開高低、成交、量比為 ${dt} 官方日線${ixLive&&ix.date!==(_bLast&&_bLast.d)?'；上方主數值是較新的即時報價':''}</div>`:''}${brd}
     </div>`;
 }
 
@@ -264,7 +264,9 @@ function v4oWorld(){
   const _wN=(x,base)=>{const d=x&&x.asof?_wAd(x.asof):'';return d?(d+(base?' '+base:'')):(base||undefined);};
   const wv=(g,k,n,tag,dg)=>{const x=find(g,k);return {n:n||x.name,tag,price:x.price,chg:x.chg,spark:x.spark,lo:x.lo,hi:x.hi,dg,note:_wN(x,'日線')};};
   const ser=(_v3Hist&&_v3Hist.series)||[],lb=ser[ser.length-1]||{};
-  const tw={n:'加權指數',tag:'TW',price:(I.twii||{}).price??lb.c,chg:(I.twii||{}).chg,spark:ser.slice(-22).map(p=>p.c),lo:lb.l,hi:lb.h};
+  // 12/16 系統審查：主數值是盤中即時價、區間卻是前一日日線高低時，不畫區間（原本標「日內」，主數值還可能落在區間外）
+  const _twP=(I.twii||{}).price,_twSame=_twP==null||((I.twii||{}).date&&(I.twii||{}).date===lb.d);
+  const tw={n:'加權指數',tag:'TW',price:_twP??lb.c,chg:(I.twii||{}).chg,spark:ser.slice(-22).map(p=>p.c),lo:_twSame?lb.l:null,hi:_twSame?lb.h:null,note:_twSame&&lb.d?lb.d.slice(5).replace('-','/')+' 日線':undefined};
   const tp={n:'上櫃指數',tag:'TW',price:(I.tpex||{}).price,chg:(I.tpex||{}).chg};
   const fg=mo.foreign||{},fn=fg.net_buy_twd,fd=fg.date?String(fg.date).slice(4,6)+'/'+String(fg.date).slice(6,8):'';
   const fo={n:'外資動向',tag:fd||'TW',vtxt:(typeof fn==='number')?(fn>=0?'買超 ':'賣超 ')+v3Fmt(Math.abs(fn)/1e8,0)+' 億':'暫無',ctxt:'外資及陸資現貨',ccls:v3Cls(fn),note:'上市'};
@@ -341,7 +343,8 @@ async function wl9Load(){
   const el=document.getElementById('wl9-cards');if(!el)return;
   try{let r=await fetch('/api/my/watchlist?view=cards',{cache:'no-store'});if(r.status===503&&!(window._me&&_me.user))r=await fetch('/api/watchlist/cards',{cache:'no-store'});
     if(r.status===401||r.status===403){el.innerHTML=`<div class="o-empty"><b>登入後建立自己的自選股</b><p>自選股卡會顯示近 20 日走勢、52 週位置與量比。</p><button class="btn sm" onclick="memberBtn()">Google 登入</button></div>`;return;}
-    const j=await r.json();_x9.wl=j.items||[];}catch(e){el.innerHTML='<div class="o-lbl">自選股載入失敗，稍後再試</div>';return;}
+    if(!r.ok)throw new Error('http '+r.status);   // 12/16：伺服器錯誤不可當成「還沒有自選股」
+    const j=await r.json();_x9.wl=j.items||[];}catch(e){if(_x9.wl&&_x9.wl.length){wl9Draw();el.insertAdjacentHTML('afterbegin','<div class="o-lbl">更新失敗，顯示上一次載入的自選股</div>');}else el.innerHTML='<div class="o-lbl">自選股載入失敗，稍後再試</div>';return;}
   wl9Draw();
 }
 function wl9Draw(){v4oWlDraw('wl9-cards','wl9-mt',_x9.wl||[],_x9.wv||'cards');}

@@ -1759,11 +1759,14 @@ def api_paper():
 
 
 @app.route("/api/autopsy")
+@_shared_cache(300)   # 12/16 系統審查：停損紀錄一天才變幾次；原本每次開頁都重算（最多 20 檔各抓一次 K 線）
 def api_autopsy():
     from state_store import store
     rows = store.get_recent_signals(limit=100, days_back=60)
     sl = [r for r in rows if r.get("result") == "sl"]
-    cases = [_autopsy_one(r) for r in sl[:20]]
+    # 各筆獨立（只讀 K 線），以小型執行緒池並行（與 /api/positions 同作法），順序照原本
+    with _cf.ThreadPoolExecutor(max_workers=4, thread_name_prefix="autopsy") as _ex:
+        cases = list(_ex.map(_autopsy_one, sl[:20]))
     agg = {}
     for c in cases:
         for t in c["tags"]: agg[t["tag"]] = agg.get(t["tag"], 0) + 1

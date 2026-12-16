@@ -197,3 +197,75 @@ def test_api_market_uses_swr_not_sync_cold_fetch(monkeypatch):
     r = app_module.app.test_client().get("/api/market")
     assert r.status_code == 200 and queued == ["market_overview"]
     D._cache.pop("market_overview", None)
+
+
+# ── 12/16 系統審查（資料正確性：缺值不補 0）────────────────────────────────
+
+def test_market_pack_inst_missing_category_is_none(monkeypatch):
+    import finmind_data as fd
+    rows = [
+        {"date": "2026-12-15", "name": "Foreign_Investor", "buy": 3e10, "sell": 2e10},
+        {"date": "2026-12-15", "name": "Foreign_Dealer_Self", "buy": 4e9, "sell": 1e9},
+        {"date": "2026-12-15", "name": "Investment_Trust", "buy": 2e9, "sell": 1e9},
+        {"date": "2026-12-15", "name": "Dealer_self", "buy": 1e9, "sell": 2e9},
+        {"date": "2026-12-16", "name": "Foreign_Investor", "buy": 5e9, "sell": None},     # 缺賣出：不算
+        {"date": "2026-12-16", "name": "Investment_Trust", "buy": 2e9, "sell": 1e9},
+    ]
+
+    def fake(ds, *a, **k):
+        return {"ok": True, "rows": rows if ds == "TaiwanStockTotalInstitutionalInvestors" else []}
+    monkeypatch.setattr(fd, "fm_get", fake)
+    d = {x["date"]: x for x in fd.market_pack()["inst"]["days"]}
+    # 口徑與 T86 一致：外資不含外資自營商，自營商含外資自營商
+    assert d["2026-12-15"] == {"date": "2026-12-15", "foreign": 100.0, "trust": 10.0, "dealer": 20.0, "total": 130.0}
+    assert d["2026-12-16"]["foreign"] is None and d["2026-12-16"]["dealer"] is None
+    assert d["2026-12-16"]["trust"] == 10.0 and d["2026-12-16"]["total"] is None
+
+
+def test_futures_oi_missing_is_none(monkeypatch):
+    import finmind_data as fd
+    rows = [{"date": "2026-12-16", "contract_date": "202612", "close": 23000, "volume": 100000, "open_interest": None,
+             "trading_session": "position"}]
+    monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows})
+    assert fd.futures_price()["latest"]["oi"] is None
+
+
+def test_stock_inst_single_side_missing_not_counted(monkeypatch):
+    import finmind
+    monkeypatch.setattr(finmind, "enabled", lambda: True)
+    monkeypatch.setattr(finmind, "_db_get", lambda k: None)
+    finmind._cache.pop("inst2:9991", None)
+    rows = [
+        {"date": "2026-12-15", "name": "Foreign_Investor", "buy": 1_000_000, "sell": 0},
+        {"date": "2026-12-15", "name": "Investment_Trust", "buy": 0, "sell": 0},
+        {"date": "2026-12-15", "name": "Dealer_self", "buy": 0, "sell": 0},
+        {"date": "2026-12-16", "name": "Foreign_Investor", "buy": None, "sell": 1_000_000},   # 缺買進：該腿不算 → 略過該日
+        {"date": "2026-12-16", "name": "Investment_Trust", "buy": 0, "sell": 0},
+        {"date": "2026-12-16", "name": "Dealer_self", "buy": 0, "sell": 0},
+        {"date": "2026-12-14", "name": "Foreign_Investor", "buy": 1_000_000, "sell": 0},     # 自營商完全沒資料 → 略過該日
+        {"date": "2026-12-14", "name": "Investment_Trust", "buy": 0, "sell": 0},
+    ]
+    monkeypatch.setattr(finmind, "_fetch", lambda *a, **k: rows)
+    out = finmind.institutional("9991") or []
+    assert [r["date"] for r in out] == ["2026-12-15"] and out[0]["foreign"] == 1000
+    finmind._cache.pop("inst2:9991", None)
+
+
+def test_dividend_summary_missing_cash_not_zero():
+    import finmind_data as fd
+    s = fd._dividend_summary([{"period": "114年", "cash": None, "stock": 1.0}])
+    assert s["latest_cash"] is None and s["latest_stock"] == 1.0 and s["consecutive_cash"] == 0
+
+
+def test_market_flags_reused_info_keeps_original_date(monkeypatch):
+    import market_extras as me
+    prev = {"date": "2026-12-15", "daytrade_ok": ["2330"], "daytrade_suspended": [], "sbl_avail": {"2330": 50000},
+            "halt": {}, "altered": [], "errors": []}
+    now = {"date": "2026-12-16", "daytrade_ok": [], "daytrade_suspended": [], "sbl_avail": {"2330": 60000},
+           "halt": {}, "altered": [], "errors": ["當沖標的: timeout"]}
+    out = me._merge_prev(now, prev)
+    assert out["daytrade_ok"] == ["2330"] and out["key_dates"] == {"daytrade_ok": "2026-12-15", "daytrade_suspended": "2026-12-15"}
+    assert out["sbl_avail"] == {"2330": 60000}                          # 本次成功的欄位不動、不標舊日期
+    monkeypatch.setattr(me, "get_flags", lambda *a, **k: out)
+    f = me.stock_flags("2330")
+    assert f["data_date"] == "2026-12-16" and f["daytrade_date"] == "2026-12-15" and "sbl_date" not in f
