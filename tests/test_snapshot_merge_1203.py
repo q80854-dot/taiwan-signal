@@ -128,7 +128,8 @@ def _strip_html(overview):
 const els={};function mk(){return {hidden:true,innerHTML:''};}
 globalThis.document={getElementById:id=>(els[id]=els[id]||mk())};
 const safe=s=>String(s??''),_fmtN=(v,d)=>v==null?'—':Number(v).toFixed(d),_sg=(v,d)=>Number(v).toFixed(d);
-const sparkSvg=()=> '',todayISO=()=> '2026-12-03';let _liveStripT=1;
+const sparkSvg=()=> '',todayISO=()=> '2026-12-03';let _liveStripT=1,_liveStripMs=0;
+const _liveStripTick=()=>{};globalThis.setInterval=()=>1;globalThis.clearInterval=()=>{};   // 12/16：輪詢節奏改由 _liveStripMs 控制
 const OV=__OV__;
 globalThis.fetch=async u=>({json:async()=>u.includes('overview')?OV:{series:{}}});
 """.replace("__OV__", json.dumps(overview)) + fn + ";fetchLiveStrip().then(()=>console.log(JSON.stringify(els['live-strip'])));"

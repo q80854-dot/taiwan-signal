@@ -518,6 +518,10 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
             return fallback(f"status {st} {msg}")
         except Exception as e:   # 逾時、連線中斷、非 JSON（只記例外類型，避免把含 token 的網址寫進日誌）
             last = f"{type(e).__name__}"
+            if isinstance(e, (requests.Timeout, requests.ConnectionError)):
+                # 12/16 系統審查：網路逾時／斷線與認證方式無關，原本照樣換兩種認證再試（最壞約 3×21 秒、多吃額度）。
+                # 改為直接走沿用快取／官方補位。
+                return fallback(last)
             time.sleep(1.0)
     return fallback(last)
 
@@ -1094,9 +1098,12 @@ def _dividend_summary(rows: List[Dict]) -> Dict:
             continue
         yv = int(m.group(1))
         ykey = str(yv + 1911 if yv < 1000 else yv)
-        agg = by_year.setdefault(ykey, {"cash": 0.0, "stock": 0.0})
-        agg["cash"] += r.get("cash") or 0
-        agg["stock"] += r.get("stock") or 0
+        # 12/16 系統審查：缺值原本當 0 加總 → 全年缺值時摘要寫「最近年度未配發現金股利」。改為有實值才加；全年都缺留 None
+        agg = by_year.setdefault(ykey, {"cash": None, "stock": None})
+        for k in ("cash", "stock"):
+            v = _f(r.get(k))
+            if v is not None:
+                agg[k] = (agg[k] or 0.0) + v
     if not by_year:
         return {}
     years = sorted(by_year)                       # 由舊到新
@@ -1116,8 +1123,8 @@ def _dividend_summary(rows: List[Dict]) -> Dict:
     avg_cash = round(sum(by_year[y]["cash"] for y in recent) / len(recent), 2) if recent else None
     return {
         "latest_year": latest,
-        "latest_cash": round(by_year[latest]["cash"], 2),
-        "latest_stock": round(by_year[latest]["stock"], 2),
+        "latest_cash": round(by_year[latest]["cash"], 2) if by_year[latest]["cash"] is not None else None,
+        "latest_stock": round(by_year[latest]["stock"], 2) if by_year[latest]["stock"] is not None else None,
         "consecutive_cash": consec,
         "avg_cash_recent": avg_cash,
         "avg_years": len(recent),
@@ -1493,12 +1500,10 @@ def insights(p: Dict) -> List[Dict]:
     dv = p.get("dividend") or {}
     s = dv.get("summary") or {}
     if dv.get("ok") and s:
-        lc, ls = s.get("latest_cash") or 0, s.get("latest_stock") or 0
-        if lc > 0 or ls > 0:
-            bits = f"最近配發年度 {s.get('latest_year')}：現金股利 {lc} 元"
-            if ls > 0:
-                bits += f"、股票股利 {ls} 元"
-            add("info", bits + "。")
+        lc, ls = s.get("latest_cash"), s.get("latest_stock")
+        if (lc or 0) > 0 or (ls or 0) > 0:
+            parts = ([f"現金股利 {lc} 元"] if lc is not None else ["現金股利 —"]) + ([f"股票股利 {ls} 元"] if (ls or 0) > 0 else [])
+            add("info", f"最近配發年度 {s.get('latest_year')}：" + "、".join(parts) + "。")
         cc = s.get("consecutive_cash") or 0
         avg_txt = (f"，近 {s.get('avg_years')} 年平均每年約 {s.get('avg_cash_recent')} 元"
                    if s.get("avg_cash_recent") is not None else "")
@@ -1686,7 +1691,7 @@ def futures_price(days: int = 12) -> Dict:
         if d not in tgt or cd < tgt[d]["contract"]:
             tgt[d] = {"date": d, "contract": cd, "close": c, "open": _f(r.get("open")), "high": _f(r.get("max")),
                       "low": _f(r.get("min")), "chg": _f(r.get("spread")), "chg_pct": _f(r.get("spread_per")),
-                      "volume": int(v), "oi": int(_f(r.get("open_interest")) or 0),
+                      "volume": int(v), "oi": (int(_f(r.get("open_interest"))) if _f(r.get("open_interest")) is not None else None),
                       "settle": _f(r.get("settlement_price")) or None}
     days_ = [reg[d] for d in sorted(reg)]
     out = _sec(res, days_)
@@ -1707,17 +1712,25 @@ def market_pack() -> Dict:
         res = f_inst.result(timeout=40)
         days = []
         for d, rs in sorted(_by_date(res["rows"]).items()):
-            v = {"foreign": 0.0, "trust": 0.0, "dealer": 0.0}
+            # 12/16 系統審查：原本初始值 0、買賣缺欄補 0 → 某類別沒回傳或缺一邊時顯示成假的 0 或假的淨額。
+            # 改為買賣兩欄都有效才算該列；某類別完全沒有有效列 → None（畫面「—」），合計要三類都有才算。
+            v: Dict[str, Optional[float]] = {"foreign": None, "trust": None, "dealer": None}
             for r in rs:
-                net = ((_f(r.get("buy")) or 0) - (_f(r.get("sell")) or 0)) / 1e8
+                b, sl = _f(r.get("buy")), _f(r.get("sell"))
+                if b is None or sl is None:
+                    continue
+                net = (b - sl) / 1e8
                 n = r.get("name")
-                if n in ("Foreign_Investor", "Foreign_Dealer_Self"):
-                    v["foreign"] += net
-                elif n == "Investment_Trust":
-                    v["trust"] += net
-                elif n in ("Dealer_self", "Dealer_Hedging"):
-                    v["dealer"] += net
-            days.append({"date": d, **{k: round(x, 1) for k, x in v.items()}, "total": round(sum(v.values()), 1)})
+                # 口徑與個股（finmind.institutional、T86）一致：外資＝外資及陸資（不含外資自營商），自營商含外資自營商
+                k = ("foreign" if n == "Foreign_Investor" else
+                     "trust" if n == "Investment_Trust" else
+                     "dealer" if n in ("Dealer_self", "Dealer_Hedging", "Foreign_Dealer_Self") else None)
+                if k:
+                    v[k] = (v[k] or 0.0) + net
+            if all(x is None for x in v.values()):
+                continue
+            days.append({"date": d, **{k: (round(x, 1) if x is not None else None) for k, x in v.items()},
+                         "total": round(sum(v.values()), 1) if all(x is not None for x in v.values()) else None})
         out["inst"] = _sec(res, days, {"days": days[-8:], "date": days[-1]["date"] if days else None})
     except Exception as e:
         out["inst"] = {"ok": False, "error": type(e).__name__}
