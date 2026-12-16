@@ -373,3 +373,23 @@ def test_snapshot_blocked_list_does_not_hold_yahoo(monkeypatch):
     assert time.time() - t0 < 3 and "00646" not in snap["quotes_yahoo"]
     assert "00646" in _LAST["called"]["want"]                    # Yahoo 照常送出
     gate.set()
+
+
+# ---- 2026-12-16：類股掃描沒掃完（期限到、分頁欄位異常）仍未找到的代號：暫緩 10 分鐘不再掃類股，但不寫成「找不到」 ----
+
+def test_incomplete_sweep_defers_without_marking_absent(monkeypatch):
+    _fresh(monkeypatch)
+    monkeypatch.setattr(yq, "_absent", {})
+    monkeypatch.setattr(yq, "_deferred", {})
+    pages = {"exchange=TAI;offset=0;sectorId=1": {"list": [_row("1101.TW")]}}     # 缺 pagination：不算掃完整
+    s = _Sess(pages)
+    out = yq.fetch_market({"1101": "TSE", "9999": "TSE"}, TODAY, session=s, budget_sec=60)
+    assert set(out) == {"1101"}
+    assert "9999@TSE" not in yq._absent and "9999@TSE" in yq._deferred
+    s2 = _Sess(pages)                                          # 下一輪：指定代號照問，不為它掃類股
+    out2 = yq.fetch_market({"9999": "TSE"}, TODAY, session=s2, budget_sec=60)
+    assert out2 == {} and len(s2.list_urls) == 1 and s2.urls == []
+    yq._deferred["9999@TSE"] -= yq._DEFER_SEC + 1                # 暫緩到期：恢復掃類股
+    s3 = _Sess(pages)
+    yq.fetch_market({"9999": "TSE"}, TODAY, session=s3, budget_sec=60)
+    assert s3.urls != []

@@ -43,4 +43,4 @@ def test_index_card_separates_live_vs_daily_asof():
     assert "報價 '+(toTaipeiHM(mo.fetched_at)" in blk              # 即時→報價 HH:MM
     assert "收盤'" in blk                                          # 日線→{日期} 收盤
     # 2026-12-02（第三方審查）：主數值、漲跌、昨收統一為同一交易日；註解改白話（不再出現工程用語）
-    assert "開高低為 ${dt} 官方日線" in s and "上方主數值是較新的即時報價" in s
+    assert "開高低、成交、量比為 ${dt} 官方日線" in s and "上方主數值是較新的即時報價" in s

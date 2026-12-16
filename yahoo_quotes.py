@@ -54,6 +54,11 @@ _SWEEP_SEC = 60            # 指定代號查詢失敗、退回掃類股時，最
 _ABSENT_SEC = 1800         # 完整掃過全部類股仍找不到今天成交的代號：30 分鐘內不再為它掃類股（指定代號查詢照常每輪問）
 _absent: Dict[str, float] = {}   # 「代號@市場」→ 記錄時間（2026-12-09：停牌、尚無成交的代號每輪觸發整輪類股掃描，一輪多達上百個請求）
 _absent_hit: Dict[str, float] = {}   # 「代號@市場」→ 最近一次查到今天成交的時間（較早開始的掃描不可把它寫回找不到）
+# 12/16 系統審查：類股掃描一輪要 60 秒以上，期限內從來掃不完 → _absent 永遠寫不進去，每 5 分鐘快照都重掃 48 秒
+# （正式站 log：「要求 2 檔、取得 1 檔、48.1s」每輪出現）。這輪沒掃完、仍沒找到的代號記為「暫緩」，_DEFER_SEC 內
+# 不再為它掃類股（指定代號查詢照常每輪問）。不宣稱「找不到」，畫面照樣是「—」或其他來源。
+_DEFER_SEC = 600
+_deferred: Dict[str, float] = {}   # 「代號@市場」→ 這輪類股掃描沒掃完、仍未找到的時間
 
 
 def enabled() -> bool:
@@ -374,10 +379,13 @@ def fetch_market(want, today: str, session=None, budget_sec: float = _BUDGET_SEC
                 _absent.pop(k, None)
             for k in [k for k, at in _absent_hit.items() if _now - at >= _ABSENT_SEC]:
                 _absent_hit.pop(k, None)
+            for k in [k for k, at in _deferred.items() if _now - at >= _DEFER_SEC]:
+                _deferred.pop(k, None)
             for c in out:
                 _absent.pop(_ak(c), None)        # 查到今天成交：清掉舊紀錄，之後漏列時照樣掃類股補
+                _deferred.pop(_ak(c), None)
                 _absent_hit[_ak(c)] = _now
-            skip = {c for c in failed if _ak(c) in _absent}
+            skip = {c for c in failed if _ak(c) in _absent or _ak(c) in _deferred}
         to_sweep = (failed - set(out) - skip) if sweep else set()
         if skip:
             _stats["absent_skipped"] = len(skip)
@@ -389,7 +397,11 @@ def fetch_market(want, today: str, session=None, budget_sec: float = _BUDGET_SEC
                 _hit_at = time.time()
                 for c in to_sweep & set(out):    # 類股掃描查到的也記「查到」，並清掉別的呼叫剛寫的找不到（Codex 12/09 第 3 輪）
                     _absent.pop(_ak(c), None)
+                    _deferred.pop(_ak(c), None)
                     _absent_hit[_ak(c)] = _hit_at
+                for c in to_sweep - set(out) - set(left or ()):   # 沒掃完、仍未找到：暫緩（不寫成找不到）
+                    if _absent_hit.get(_ak(c), 0.0) < t0:
+                        _deferred[_ak(c)] = _hit_at
             if left:
                 with _lock:
                     for c in left:

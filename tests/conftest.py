@@ -205,4 +205,6 @@ def _reset_backup_health():
     if m is not None and hasattr(m, "_absent"):
         m._absent.clear()
         m._absent_hit.clear()
+        if hasattr(m, "_deferred"):                  # 2026-12-16：沒掃完的暫緩紀錄
+            m._deferred.clear()
     yield
