@@ -622,6 +622,7 @@ def fetch_fugle(code: str, st: Optional[Dict] = None, reserve: Optional[int] = N
                 "market_src": "TSE" if _ex == "TWSE" else "OTC" if _ex == "TPEX" else None,
                 "open": _num(j.get("openPrice")), "high": _num(j.get("highPrice")), "low": _num(j.get("lowPrice")),
                 "volume_lots": (j.get("total") or {}).get("tradeVolume"),
+                "trades": _int_or_none((j.get("total") or {}).get("transaction")),   # 今日成交筆數（12/17：判斷是不是「活躍股」）
                 "time": tdt.strftime("%H:%M:%S"), "date": d, "is_close": is_close, "source": "富果 Fugle（備援）",
                 "change": round(price - prev, 2) if prev else None,
                 "change_pct": round((price / prev - 1) * 100, 2) if prev else None}
@@ -1140,6 +1141,30 @@ def _auction_hit(start: datetime, end: datetime) -> bool:
     return s < 13 * 3600 + 30 * 60 + 30 and e >= 13 * 3600 + 24 * 60 + 30
 
 
+# ★ 2026-12-17 站主核准（盤中安全網 11:06 誤報）：00764B 這類債券 ETF 一天只成交十幾筆、每筆上百張，成交量過 500 張
+# 卻可能 10 分鐘以上沒有新成交，被當成「停在舊快取的活躍股」整檔不收，安全網因此 10 分鐘拿不到價。
+# 活躍與否改為同時看成交筆數：來源有提供筆數（富果）且今日不到 _STALE_MIN_TRADES 筆 → 不算活躍；
+# 債券 ETF（代號 00 開頭、B 結尾）一律不算活躍（大額、稀疏成交是常態）。
+_STALE_MIN_TRADES = 300
+_BOND_ETF_RE = re.compile(r"00\d{2,4}B")
+
+
+def _int_or_none(v) -> Optional[int]:
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    return n if n >= 0 else None
+
+
+def _sparse_trader(q: Dict) -> bool:
+    """成交稀疏但單筆量大的標的：不套「活躍股成交時間落後」關卡（2026-12-17）。"""
+    if _BOND_ETF_RE.fullmatch(str(q.get("code") or "").upper()):
+        return True
+    n = q.get("trades")
+    return isinstance(n, int) and not isinstance(n, bool) and n < _STALE_MIN_TRADES
+
+
 _STALE_LAG_SEC = 300      # 活躍股成交時間中位數落後抓取開始超過 5 分鐘 → 整批停滯
 _STALE_MIN_LOTS = 500     # 今日成交 500 張以上才算活躍股（這種股票盤中幾乎每分鐘都有成交）
 _STALE_MIN_N = 5          # 活躍股少於 5 檔：無從判斷，不據此剔除
@@ -1153,8 +1178,10 @@ def _stale_batch(rows: Dict[str, Dict], start: datetime, today: str) -> Optional
     if not (9 * 3600 + 5 * 60 <= sec <= 13 * 3600 + 24 * 60 + 30):   # 接到收盤集合競價關卡（13:24:30），中間不留空檔（Codex 12/08 第 11 輪）
         return None
     ts = []
-    for q in (rows or {}).values():
+    for c, q in (rows or {}).items():
         if not q or q.get("date") != today or (q.get("volume_lots") or 0) < _STALE_MIN_LOTS:
+            continue
+        if _sparse_trader(q if q.get("code") else dict(q, code=c)):   # 稀疏成交的不算活躍股（2026-12-17）
             continue
         t = str(q.get("time") or "")
         try:
@@ -1173,8 +1200,6 @@ def _stale_batch(rows: Dict[str, Dict], start: datetime, today: str) -> Optional
 
 
 _ROW_LAG_SEC = 600        # 活躍股單檔成交時間落後抓取開始超過 10 分鐘 → 這一檔不收
-
-
 def _row_fresh(q: Dict, start: Optional[datetime]) -> bool:
     """單檔新鮮度（Codex 12/08 第 10 輪）：整批停滯關卡在活躍股不足 5 檔時無從判斷，個別一檔停在舊快取仍會通過。
     09:05～13:24 之間，今日 500 張以上的活躍股，成交時間落後抓取開始超過 10 分鐘就不收（寧可缺價）。"""
@@ -1182,6 +1207,8 @@ def _row_fresh(q: Dict, start: Optional[datetime]) -> bool:
         return True
     sec = start.hour * 3600 + start.minute * 60 + start.second
     if not (9 * 3600 + 5 * 60 <= sec <= 13 * 3600 + 24 * 60 + 30) or (q.get("volume_lots") or 0) < _STALE_MIN_LOTS:
+        return True
+    if _sparse_trader(q):
         return True
     ts = hms_sec(q.get("time"))
     if ts is None:
@@ -2042,8 +2069,9 @@ def _known_closed_day(n: Optional[datetime] = None) -> bool:
 
 
 def fresh_prices(pairs: Iterable[tuple]) -> Dict:
-    """風控用現價：只收「資料日期是今天」的即時成交價（MIS，抓不到再用 Fugle）。
-    不退回 Yahoo／日線——現價不新鮮就不判斷，寧可漏報也不用舊價誤報。
+    """風控用現價：只收「資料日期是今天」的即時成交價（MIS，抓不到再用 Fugle；兩者都沒有時用最近一輪盤中快照
+    已通過關卡的鉅亨／Yahoo 股市備援價，2026-12-17 站主核准）。不退回 yfinance 日線（延遲、還原價）——
+    現價不新鮮就不判斷，寧可漏報也不用舊價誤報。回傳另含 sources：{code: {"src", "time"}}（用了快照備援的代號）。
     回傳 {"prices": {code: price}, "reasons": {code: 原因}}，原因為 no_trade / stale / source_missing。"""
     pairs = [(c.split(".")[0].upper(), m) for c, m in pairs]
     _now = now_tpe()
@@ -2078,7 +2106,60 @@ def fresh_prices(pairs: Iterable[tuple]) -> Dict:
             reasons[code] = "stale"
         else:
             prices[code] = q["price"]
-    return {"prices": prices, "reasons": reasons}
+    # ★ 2026-12-17 站主核准：MIS、富果都拿不到今天的價時（12/17 MIS 幾乎整天沒回，安全網 10:50～12:01 等時段沒有價），
+    # 改用最近一輪全市場快照裡「已通過快照全部關卡」的備援價（鉅亨 → Yahoo 股市 → 富果）。不另外發請求。
+    # MIS 明確回「今天尚無成交」（no_trade）的不補；快照太舊、來源被降級、成交時間太舊的都不收。
+    sources = {}
+    if not _closed and _trading_day_open(_now):
+        need = [c for c, _m in pairs if c not in prices and reasons.get(c) != "no_trade"]
+        if need:
+            try:
+                bk = _snapshot_backup_prices(need, today)
+            except Exception as e:
+                logger.warning(f"fresh_prices 快照備援讀取失敗：{type(e).__name__}")
+                bk = {}
+            for c, (px, src, t) in bk.items():
+                prices[c] = px
+                reasons.pop(c, None)
+                sources[c] = {"src": src, "time": t}
+    return {"prices": prices, "reasons": reasons, "sources": sources}
+
+
+_SNAP_FB_MAX_AGE = 420       # 快照開始抓取距今不超過 7 分鐘（快照每 5 分鐘一輪）
+_SNAP_FB_LAG_SEC = 900       # 活躍股成交時間距今超過 15 分鐘不收（稀疏成交的不套，見 _sparse_trader）
+
+
+def _snapshot_backup_prices(codes: List[str], today: str, now: Optional[datetime] = None) -> Dict[str, tuple]:
+    """最近一輪盤中快照的備援列（鉅亨、Yahoo 股市、富果；快照時已通過逐列、新鮮度、昨收核對）。
+    回 {code: (price, 來源, 成交時間)}。只給風控安全網在 MIS、富果都沒有今天價時使用（2026-12-17）。"""
+    from stock_universe import _get_live_snapshot
+    snap = _get_live_snapshot()
+    if not snap or not snap.get("at"):
+        return {}
+    started = snap.get("started_at") or (snap["at"] - (snap.get("secs") or 0))
+    if time.time() - started > _SNAP_FB_MAX_AGE:
+        return {}
+    n = now or now_tpe()
+    nsec = n.hour * 3600 + n.minute * 60 + n.second
+    out: Dict[str, tuple] = {}
+    for src, key in (("cnyes", "quotes_cnyes"), ("yahoo", "quotes_yahoo"), ("fugle", "quotes_fugle")):
+        if _demoted(src):
+            continue
+        rows = snap.get(key) or {}
+        for c in codes:
+            if c in out or c not in rows:
+                continue
+            r = rows[c]
+            if not isinstance(r, (list, tuple)) or len(r) < 5:
+                continue
+            px, vol, t, d = r[0], r[2], r[3], r[4]
+            ts = hms_sec(t)
+            if d != today or not isinstance(px, (int, float)) or isinstance(px, bool) or not px > 0 or ts is None or ts > nsec:
+                continue
+            if (vol or 0) >= _STALE_MIN_LOTS and not _sparse_trader({"code": c}) and nsec - ts > _SNAP_FB_LAG_SEC:
+                continue
+            out[c] = (float(px), src, str(t)[:8])
+    return out
 
 
 # ── 2026-12-09 站主核准「盤中即時報價 30 秒內」：重點清單熱報價層 ──────────────────────────────

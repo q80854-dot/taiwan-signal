@@ -206,7 +206,7 @@ def _final_rechecking(read, today: str, now) -> bool:
 # （_overdue_prev 不匯出：它在 scheduled_jobs 內以 global 重新綁定，這裡的副本會過期。）
 from scheduled_jobs import (  # noqa: F401
     BackgroundScheduler, CronTrigger, EVENT_JOB_ERROR, EVENT_JOB_MISSED, pytz, TZ_TAIPEI, scheduler, SCHEDULER_OK,
-    job_morning_brief, _REPORT_AI_RETRY_MIN, _REPORT_LABEL, _REPORT_PART_LIMIT, _tg_len, _clusters, _split_report, _push_report_tg, _schedule_report_ai_retry,
+    job_morning_brief, _REPORT_AI_RETRY_MIN, _REPORT_LABEL, _REPORT_PART_LIMIT, _tg_len, _clusters, _split_report, _push_report_tg, _schedule_report_ai_retry, _schedule_report_ai_retry_inner,
     _report_ai_retry, _tw_market_closed_today, job_premarket_report, job_postmarket_report, job_report_boot_catchup, job_prune_ohlcv_hourly,
     job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, job_premarket_scan,
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
@@ -3499,6 +3499,10 @@ def api_stock_report(code):
     try:
         import reports
         rep = reports.get_stock_report(code)
+        # ★ 2026-12-17 站主「AI 財報一直錯誤」：AI 失敗時存下的規則版會被當天快取住，之後按「重新產生」也只拿回
+        # 同一份規則版、不會再試 AI。今天已存的是規則版時，按產生就重新試一次（仍受下面的次數上限）；AI 版照舊用快取。
+        if rep and request.args.get("build") == "1" and rep.get("narrative_source") != "ai":
+            rep = None
         if not rep and request.args.get("build") == "1":
             # 2026-12-03 資安稽核：產生報告會耗用共用額度；要求網頁自己的 X-TS 標頭，
             # 別的網站無法用連結或圖片讓已登入的人在不知情下觸發（跨站請求帶不了自訂標頭）

@@ -749,7 +749,23 @@ def job_report_delivery_retry():
 
 
 def _schedule_report_ai_retry(kind: str, rep, attempt: int, base=None) -> None:
-    """規則版時排下一次 AI 重試。時間以第一次產生報告的時刻（base）加上 _REPORT_AI_RETRY_MIN 的分鐘數，
+    """排 AI 重試，並把「這份報告最後是不是 AI 版」回報給連續失敗告警（2026-12-17 站主核准：
+    12/15～12/17 連 5 份規則版都沒有告警）。AI 版＝成功；規則版且不再重試（次數用完、太接近期限、沒有可用的 AI）＝失敗；
+    已排下一次重試的先不計。"""
+    scheduled = _schedule_report_ai_retry_inner(kind, rep, attempt, base)
+    try:
+        src = (rep or {}).get("narrative_source")
+        if src == "ai" or (src == "rule" and not scheduled):
+            import source_watch
+            _lbl = _REPORT_LABEL.get(kind, kind)
+            source_watch.outcome("ai_report", src == "ai",
+                                 "" if src == "ai" else f"{(rep or {}).get('date') or ''} {_lbl}報告重試後仍是規則版")
+    except Exception as e:
+        logger.warning(f"source_watch(ai_report): {type(e).__name__}")
+
+
+def _schedule_report_ai_retry_inner(kind: str, rep, attempt: int, base=None) -> bool:
+    """規則版時排下一次 AI 重試（有排回 True）。時間以第一次產生報告的時刻（base）加上 _REPORT_AI_RETRY_MIN 的分鐘數，
     不因每次 AI 撰寫耗時而越排越晚（12/16 Codex）；已錯過的時間點跳過，不連續補跑。"""
     try:
         import llm
@@ -772,8 +788,10 @@ def _schedule_report_ai_retry(kind: str, rep, attempt: int, base=None) -> None:
                           args=(kind, rep.get("date"), attempt + 1, base.isoformat()),
                           id=f"report_ai_retry_{kind}", replace_existing=True, misfire_grace_time=600)
         logger.info(f"[報告] {kind} 目前為規則版，{run_at:%H:%M} 重試 AI（第 {attempt + 1} 次）")
+        return True
     except Exception as e:
         logger.warning(f"_schedule_report_ai_retry: {e}")
+    return False
 
 
 def _report_ai_retry(kind: str, date_str, attempt: int, base_iso=None) -> None:
@@ -1711,6 +1729,14 @@ def _take_snapshot(save_live=True, save_bars=False):
             logger.warning(f"盤中快照品質異常：{_ql}")
     except Exception as _e:
         logger.warning(f"quality_check: {_e}")
+    try:                                        # 2026-12-17：盤中 MIS 整批 0 檔今日報價連續發生時通知站主
+        _nw = realtime.now_tpe()
+        if realtime.hot_window(_nw) and _nw.hour * 60 + _nw.minute >= 9 * 60 + 5:
+            import source_watch
+            _nm = snap.get("n_mis_today") or 0
+            source_watch.outcome("mis_snapshot", _nm > 0, "" if _nm else f"MIS 這一輪 0 檔今日報價（備援補 {snap.get('n_cnyes', 0) + snap.get('n_yahoo', 0)} 檔）")
+    except Exception as _e:
+        logger.warning(f"source_watch(mis): {type(_e).__name__}")
     if save_live and snap["n_ok"] > 0:
         # 2026-12-03（MIS 限流事件）：照實存最新一輪（不沿用舊報價、不保留舊快照），涵蓋率不足由畫面標示「部分資料」
         store.set_meta("intraday_snapshot", snap)

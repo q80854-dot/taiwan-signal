@@ -235,6 +235,25 @@ def complete(system: str, user: str, max_tokens: int = 4000, timeout: int = 60) 
 import re as _re
 
 
+# ★ 2026-12-17 站主「AI 盤前盤後報告一直錯誤」：日誌 12/17 盤前 Gemini 主要與備用模型都「讀取 90 秒逾時」。
+# Gemini 3.x 預設深度思考，報告只是把已驗證數字寫成文字，不需要長時間思考；思考越久越容易逾時、也越容易把
+# 輸出上限用完而截斷。改為低思考量（GEMINI_THINKING 可改：low／medium／high；off＝不指定，用 Google 預設）。
+# 模型不接受這個設定（HTTP 400 且訊息提到 thinking）時，記下來、同一次改用不帶設定的請求。
+_GEMINI_NO_THINK_CFG: set = set()
+
+
+def _gemini_thinking_cfg(model: str):
+    lvl = (os.environ.get("GEMINI_THINKING") or "low").strip().lower()
+    m = (model or "").lower()
+    if lvl in ("", "off", "none", "default") or m in _GEMINI_NO_THINK_CFG:
+        return None
+    if m.startswith("gemini-2.5"):
+        return {"thinkingBudget": 1024 if lvl == "low" else 4096 if lvl == "medium" else -1}
+    if m.startswith("gemini-") and not m.startswith(("gemini-1", "gemini-2")):
+        return {"thinkingLevel": lvl if lvl in ("low", "medium", "high") else "low"}
+    return None
+
+
 def _gemini_once(model: str, system: str, user: str, max_tokens: int, timeout: int):
     """回傳 (text, retry_model, transient)。
       - text 有值＝成功。
@@ -247,12 +266,19 @@ def _gemini_once(model: str, system: str, user: str, max_tokens: int, timeout: i
         "contents": [{"role": "user", "parts": [{"text": user}]}],
         "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.4},
     }
+    _tc = _gemini_thinking_cfg(model)
+    if _tc:
+        body["generationConfig"]["thinkingConfig"] = _tc
     try:
         r = requests.post(url, headers={"x-goog-api-key": _key("gemini")}, json=body, timeout=timeout)   # 2026-12-03 稽核：金鑰放標頭，不出現在網址（錯誤訊息與日誌會印網址）
     except (requests.Timeout, requests.ConnectionError) as e:
         # 免費版 Gemini 偶爾很慢／連線逾時 → 當暫時性錯誤重試（逾時本身已經等很久，不再額外退避）
         logger.warning(f"gemini 連線逾時/中斷，當暫時性重試：{str(e)[:120]}")
         return None, None, "timeout"
+    if r.status_code == 400 and _tc and "thinking" in (r.text or "").lower():
+        logger.info(f"gemini 模型 {model} 不接受思考量設定，改用預設重送")
+        _GEMINI_NO_THINK_CFG.add((model or "").lower())
+        return _gemini_once(model, system, user, max_tokens, timeout)
     if r.status_code != 200:
         logger.warning(f"gemini HTTP {r.status_code}: {' '.join(r.text[:300].split())[:200]}")   # 一行（多行 JSON 會被日誌系統誤判成錯誤等級）
         # 模型被淘汰時 Google 會在訊息裡建議新模型（例如「use models/gemini-3.8-flash」）。
