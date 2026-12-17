@@ -3085,6 +3085,11 @@ def _market_probe_today(now) -> Optional[bool]:
 # 時證交所停止交易，先判為臨時休市；11:00 起的官方行情探測照常核對，行情顯示今天有成交就推翻並通知站主。
 # 只認臺北市全日停班（今天停止上班；或頁面仍是前一天、寫明天停止上班）；上午／下午半日停班不自動判定，通知站主自行確認。
 _DGPA_URL = "https://www.dgpa.gov.tw/typh/daily/nds.html"
+# 2026-12-17：這是 HTML 頁面，原本共用 HEADERS（Accept: application/json）在正式環境回 HTTP 406（Not Acceptable），
+# 12/15、12/17 盤前兩次停班查詢都失敗＝颱風臨時休市判定實際失效。改送瀏覽器的 Accept。
+_DGPA_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                 "Accept-Language": "zh-TW,zh;q=0.9"}
 _DGPA_REPROBE_SEC = 10 * 60
 _dgpa_state = {"last": 0.0, "date": None, "half_noted": None}
 
@@ -3148,7 +3153,7 @@ def _dgpa_check(now) -> Optional[bool]:
         _dgpa_state["res"] = None
     _dgpa_state.update({"date": date_str, "last": _time_mod.time()})
     try:
-        r = requests.get(_DGPA_URL, headers=HEADERS, timeout=10)
+        r = requests.get(_DGPA_URL, headers=_DGPA_HEADERS, timeout=10)
         if r.status_code != 200:
             logger.warning(f"_dgpa_check: HTTP {r.status_code}")
             return None

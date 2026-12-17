@@ -293,6 +293,7 @@ _GFB_TTL_FAIL = 1800
 _GFB_MAX = 1                      # 只試 1 個備用模型
 _GEMINI_BUDGET_SEC = 300          # Gemini 時間預算（重試、退避、查清單、備用模型）：每次請求前檢查、讀取逾時不超過剩餘時間；
                                   # requests 的逾時是單次讀取逾時，不是整個請求的硬上限，所以實際總時間可能略超過
+_GEMINI_MIN_OUT = 16000         # 輸出上限下限（含思考 token），見 _gemini
 _GEMINI_MIN_TRY_SEC = 20          # 剩餘預算不到這個秒數就不再發新請求
 _GFB_SKIP = ("preview", "exp", "image", "tts", "audio", "live", "embed", "vision", "robotics",
              "computer", "native", "learnlm", "gemma", "aqa", "thinking", "latest")
@@ -408,6 +409,10 @@ def _gemini(system: str, user: str, max_tokens: int, timeout: int, quick: bool =
     import time
     # 免費版 Gemini 有時很慢，給足讀取時間（至少 90 秒）
     timeout = max(timeout, 90)
+    # ★ 2026-12-17：Gemini 3.x 會先「思考」，思考的 token 也算在 maxOutputTokens 裡；呼叫端給的 4000 常被用完而截斷
+    # （日誌 12/11～12/17 共 9 次「輸出被 maxOutputTokens 截斷」，含 12/11 盤後 3 次、12/17 盤前 2 次）。
+    # 上限拉到 16000（只按實際用量計，免費方案不另計費）；截斷仍視為失敗，不發半篇。
+    max_tokens = max(max_tokens, _GEMINI_MIN_OUT)
     model = _model("gemini")
     t_end = time.monotonic() + _GEMINI_BUDGET_SEC
 

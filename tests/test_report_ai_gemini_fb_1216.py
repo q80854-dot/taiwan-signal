@@ -454,3 +454,28 @@ def test_skip_rule_boundary_and_naive_base(monkeypatch):
     monkeypatch.setattr(sj.scheduler, "add_job", lambda fn, trig, **k: jobs2.append(k))
     sj._report_ai_retry("postmarket", "2026-12-16", 1, "2026-12-16T21:38:00")
     assert jobs2 and jobs2[0]["run_date"] == now + timedelta(minutes=40)
+
+
+# ───────── 2026-12-17：Gemini 思考 token 算在輸出上限內，4000 常被截斷 ─────────
+def test_gemini_output_cap_raised_for_thinking(monkeypatch):
+    seen = []
+    monkeypatch.setattr(llm, "_gemini_once", lambda m, s, u, mt, t: (seen.append(mt), ("OK", None, False))[1])
+    assert llm._gemini("s", "u", 4000, 60) == "OK"
+    assert seen == [16000]
+    seen.clear()
+    assert llm._gemini("s", "u", 20000, 60) == "OK"
+    assert seen == [20000]                                      # 呼叫端要更多就照給
+
+
+def test_gemini_request_body_uses_raised_cap(monkeypatch):
+    import requests
+    body = {}
+
+    def post(url, headers=None, json=None, timeout=None):
+        body.update(json)
+        return types.SimpleNamespace(status_code=200, text="", json=lambda: {
+            "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "報告"}]}}]})
+    monkeypatch.setattr(requests, "post", post)
+    monkeypatch.setattr(llm, "_record_usage", lambda *a, **k: None)
+    assert llm._gemini("s", "u", 4000, 60) == "報告"
+    assert body["generationConfig"]["maxOutputTokens"] == 16000

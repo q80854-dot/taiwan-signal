@@ -180,3 +180,23 @@ def test_throttled_check_returns_last_result(monkeypatch):
     assert df._dgpa_check(NOW) is True
     assert df._dgpa_check(NOW) is True and len(calls) == 1       # 節流中回上次結果，不回 None
     df._dgpa_state.update({"last": 0.0, "date": None, "res": None})
+
+
+def test_dgpa_check_sends_html_accept(monkeypatch):
+    """2026-12-17：人事行政總處停班頁是 HTML；送 Accept: application/json 在正式環境回 406，停班判定失效。"""
+    import data_fetcher as df
+    seen = {}
+
+    class R:
+        status_code = 200
+        content = "<html></html>".encode()
+
+    def fake_get(url, headers=None, timeout=None):
+        seen["h"] = headers
+        return R()
+    monkeypatch.setattr(df.requests, "get", fake_get)
+    monkeypatch.setattr(df, "network_allowed", lambda: True)
+    monkeypatch.setitem(df._dgpa_state, "date", None)
+    from datetime import datetime
+    df._dgpa_check(datetime(2026, 12, 17, 8, 30))
+    assert "text/html" in seen["h"]["Accept"] and "application/json" not in seen["h"]["Accept"]

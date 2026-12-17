@@ -21,6 +21,14 @@ import scheduled_jobs
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+@pytest.fixture(autouse=True)
+def _after_close_clock(monkeypatch):
+    """時鐘固定在今天 14:00（收盤後）。_append_index_series 不收「成交時間晚於現在」的取點（2026-12-16），
+    不固定的話，盤前或盤中跑測試時 09:05、13:30 等取點會被擋掉，結果跟著時鐘變。個別測試可再自行覆寫。"""
+    _real = realtime.now_tpe()
+    monkeypatch.setattr(realtime, "now_tpe", lambda: _real.replace(hour=14, minute=0, second=0, microsecond=0))
+
+
 class _S:
     def __init__(self):
         self.meta = {}
