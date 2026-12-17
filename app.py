@@ -207,7 +207,7 @@ def _final_rechecking(read, today: str, now) -> bool:
 from scheduled_jobs import (  # noqa: F401
     BackgroundScheduler, CronTrigger, EVENT_JOB_ERROR, EVENT_JOB_MISSED, pytz, TZ_TAIPEI, scheduler, SCHEDULER_OK,
     job_morning_brief, _REPORT_AI_RETRY_MIN, _REPORT_LABEL, _REPORT_PART_LIMIT, _tg_len, _clusters, _split_report, _push_report_tg, _schedule_report_ai_retry, _schedule_report_ai_retry_inner,
-    _report_ai_retry, _tw_market_closed_today, job_premarket_report, job_postmarket_report, job_report_boot_catchup, job_prune_ohlcv_hourly,
+    _report_ai_retry, _report_ai_gave_up, _tw_market_closed_today, job_premarket_report, job_postmarket_report, job_report_boot_catchup, job_prune_ohlcv_hourly,
     job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, job_premarket_scan,
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
     job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,

@@ -37,49 +37,78 @@ CATALOG = {
              "11:00 起仍會用官方行情核對；遇颱風天請自行確認證交所是否停止交易"),
 }
 
+# 恢復要連續成功幾次才算（預設 1）。MIS 時有時無的日子，避免「已恢復」與失敗告警交替洗版（12/17 審查）。
+_RECOVER_N = {"mis_snapshot": 3}
+
 _lock = threading.Lock()
-_state: dict = {}     # key -> {"fails": int, "alerted": bool, "since": float|None, "last": str}
+_state: dict = {}     # key -> {"fails", "oks", "alerted", "tried", "since", "last"}
+
+
+def _new_state() -> dict:
+    return {"fails": 0, "oks": 0, "alerted": False, "tried": False, "since": None, "last": ""}
+
+
+def _since_text(ts: float) -> str:
+    d = datetime.fromtimestamp(ts, _TPE)
+    today = datetime.now(_TPE).date()
+    return d.strftime("%H:%M") if d.date() == today else f"{d.month}/{d.day} {d:%H:%M}"
 
 
 def outcome(key: str, ok: bool, detail: str = "") -> None:
-    """回報一次結果。ok=False 連續達門檻 → 通知站主一次；之後第一次 ok=True → 通知已恢復。失敗不拋出。"""
+    """回報一次結果。ok=False 連續達門檻 → 通知站主一次；已通知過的，連續成功 _RECOVER_N 次 → 通知已恢復。失敗不拋出。
+    「已通知」以實際送出為準：6 小時去重擋下的不算，之後也不會發「已恢復」（12/17 審查：避免只收到恢復、收不到故障）。"""
     try:
         meta = CATALOG.get(key)
         if not meta:
             return
         name, th, impact, action = meta
-        send = None
+        act = None
         with _lock:
-            st = _state.setdefault(key, {"fails": 0, "alerted": False, "since": None, "last": ""})
+            st = _state.setdefault(key, _new_state())
             if ok:
                 if st["alerted"]:
-                    send = ("ok", f"✅ {name}已恢復正常（先前連續 {st['fails']} 次失敗）")
-                st.update(fails=0, alerted=False, since=None, last="")
+                    st["oks"] += 1
+                    if st["oks"] >= _RECOVER_N.get(key, 1):
+                        act = ("ok", f"✅ {name}已恢復正常（先前連續 {st['fails']} 次失敗）")
+                        _state[key] = _new_state()
+                else:
+                    _state[key] = _new_state()
             else:
+                st["oks"] = 0
                 st["fails"] += 1
                 st["since"] = st["since"] or time.time()
                 st["last"] = str(detail or "")[:120]
-                if st["fails"] >= th and not st["alerted"]:
-                    st["alerted"] = True
-                    since = datetime.fromtimestamp(st["since"], _TPE).strftime("%H:%M")
-                    send = ("bad", f"⚠️ {name}連續 {st['fails']} 次失敗（{since} 起）"
-                                   + (f"\n最近一次：{st['last']}" if st["last"] else "")
-                                   + f"\n影響：{impact}\n處置：{action}")
-        if send:
-            _notify(key, *send)
+                if st["fails"] >= th and not st["alerted"] and not st["tried"]:
+                    st["tried"] = True
+                    act = ("bad", f"⚠️ {name}連續 {st['fails']} 次失敗（{_since_text(st['since'])} 起）"
+                                  + (f"\n最近一次：{st['last']}" if st["last"] else "")
+                                  + f"\n影響：{impact}\n處置：{action}")
+        if act:
+            sent = _notify(key, *act)
+            if act[0] == "bad" and sent:
+                with _lock:
+                    st = _state.get(key)
+                    if st and st["tried"]:
+                        st["alerted"] = True
     except Exception as e:
         logger.warning(f"source_watch.outcome({key}): {type(e).__name__}")
 
 
-def _notify(key: str, kind: str, text: str) -> None:
+def _notify(key: str, kind: str, text: str) -> bool:
     try:
         import scheduled_jobs
         if kind == "bad":
-            scheduled_jobs._alert_once(f"srcwatch:{key}", text, "warning", ttl_sec=6 * 3600, private=True)
-        else:
-            scheduled_jobs._notify_owner(text, "info", private=True)
+            return bool(scheduled_jobs._alert_once(f"srcwatch:{key}", text, "warning", ttl_sec=6 * 3600, private=True))
+        scheduled_jobs._notify_owner(text, "info", private=True)
+        try:                     # 已恢復：釋放 6 小時去重，下一次真的再壞掉時才通知得到
+            from state_store import store
+            store.release_notice(f"alert:srcwatch:{key}")
+        except Exception as e:
+            logger.warning(f"source_watch 釋放去重失敗（{key}）：{type(e).__name__}")
+        return True
     except Exception as e:
         logger.warning(f"source_watch 通知失敗（{key}）：{type(e).__name__}")
+        return False
 
 
 def status() -> dict:

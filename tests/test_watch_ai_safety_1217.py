@@ -25,9 +25,15 @@ def test_bond_etf_not_treated_as_active_stock():
     assert rt._row_fresh(q, _at(11, 6)) is True          # 原本 27 分鐘沒新成交 → 不收
 
 
-def test_low_trade_count_not_active():
-    q = {"code": "1234", "volume_lots": 3000, "trades": 40, "time": "10:00:00"}
+def test_low_trade_rate_not_active():
+    q = {"code": "1234", "volume_lots": 3000, "trades": 12, "time": "10:00:00"}   # 60 分鐘 12 筆＝每分鐘 0.2 筆
     assert rt._row_fresh(q, _at(11, 0)) is True
+
+
+def test_frozen_feed_does_not_become_sparse():
+    """12/17 審查：富果停在 09:20（250 筆）的舊快取，到 10:30 不可因「累計筆數少」被放行。"""
+    q = {"code": "1234", "volume_lots": 800, "trades": 250, "time": "09:20:00"}
+    assert rt._row_fresh(q, _at(10, 30)) is False
 
 
 def test_active_stock_still_rejected_when_lagging():
@@ -228,3 +234,73 @@ def test_stock_report_rebuilds_when_cached_rule():
     import app
     src = inspect.getsource(app.api_stock_report)
     assert 'rep.get("narrative_source") != "ai"' in src and "rep = None" in src
+
+
+# ───────── 12/17 審查修正 ─────────
+def test_watch_deduped_alert_does_not_trigger_recovery(monkeypatch):
+    """6 小時去重擋下的故障告警不算已通知，之後也不發「已恢復」。"""
+    import scheduled_jobs as sj
+    sw._reset_for_tests()
+    got = []
+    monkeypatch.setattr(sj, "_alert_once", lambda *a, **k: got.append("bad") and False)
+    monkeypatch.setattr(sj, "_notify_owner", lambda *a, **k: got.append("ok") or True)
+    for _ in range(3):
+        sw.outcome("ai_report", False)
+    sw.outcome("ai_report", True)
+    assert got == ["bad"]                                # 只試發一次，被擋下後不補發恢復
+
+
+def test_watch_mis_recovery_needs_consecutive_successes(sent):
+    for _ in range(3):
+        sw.outcome("mis_snapshot", False)
+    assert len(sent) == 1
+    sw.outcome("mis_snapshot", True)
+    sw.outcome("mis_snapshot", True)
+    sw.outcome("mis_snapshot", False)                    # 時有時無：不算恢復、也不重發故障
+    sw.outcome("mis_snapshot", True)
+    sw.outcome("mis_snapshot", True)
+    assert len(sent) == 1
+    sw.outcome("mis_snapshot", True)                     # 連續 3 次成功才算恢復
+    assert len(sent) == 2 and sent[-1][0] == "ok"
+
+
+def test_watch_recovery_releases_dedupe(monkeypatch, sent):
+    from state_store import store
+    rel = []
+    monkeypatch.setattr(store, "release_notice", lambda k: rel.append(k))
+    sw.outcome("vix", False)
+    sw.outcome("vix", False)
+    sw.outcome("vix", True)
+    assert rel == ["alert:srcwatch:vix"]
+
+
+def test_watch_since_shows_date_when_not_today(sent):
+    sw.outcome("vix", False)
+    with sw._lock:
+        sw._state["vix"]["since"] = time.time() - 2 * 86400
+    sw.outcome("vix", False)
+    assert "/" in sent[0][2].split("起")[0]
+
+
+def test_mis_success_needs_majority():
+    import scheduled_jobs as sj
+    src = __import__("inspect").getsource(sj._take_snapshot)
+    assert "_nm * 2 >= _nok" in src
+
+
+def test_report_retry_give_up_paths_report_failure(monkeypatch):
+    import scheduled_jobs as sj
+    import reports
+    calls = []
+    monkeypatch.setattr(sw, "outcome", lambda key, ok, detail="": calls.append((key, ok)))
+    today = sj.datetime.now(sj.TZ_TAIPEI).strftime("%Y-%m-%d")
+    monkeypatch.setattr(reports, "get_report", lambda kind, date=None: {"narrative_source": "rule", "date": date})
+    monkeypatch.setattr(sj, "_past_deadline", lambda kind, d: True)
+    sj._report_ai_retry("premarket", today, 1)
+    assert calls == [("ai_report", False)]
+    calls.clear()
+    monkeypatch.setattr(sj, "_past_deadline", lambda kind, d: False)
+    monkeypatch.setattr(sj, "_report_seconds_left", lambda kind, d: 10 ** 6)
+    monkeypatch.setattr(sj, "_build_report_for_push", lambda kind: (_ for _ in ()).throw(RuntimeError("x")))
+    sj._report_ai_retry("premarket", today, 1)
+    assert calls == [("ai_report", False)]

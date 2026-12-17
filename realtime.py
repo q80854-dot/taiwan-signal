@@ -1143,9 +1143,12 @@ def _auction_hit(start: datetime, end: datetime) -> bool:
 
 # ★ 2026-12-17 站主核准（盤中安全網 11:06 誤報）：00764B 這類債券 ETF 一天只成交十幾筆、每筆上百張，成交量過 500 張
 # 卻可能 10 分鐘以上沒有新成交，被當成「停在舊快取的活躍股」整檔不收，安全網因此 10 分鐘拿不到價。
-# 活躍與否改為同時看成交筆數：來源有提供筆數（富果）且今日不到 _STALE_MIN_TRADES 筆 → 不算活躍；
-# 債券 ETF（代號 00 開頭、B 結尾）一律不算活躍（大額、稀疏成交是常態）。
-_STALE_MIN_TRADES = 300
+# 活躍與否改為同時看成交「頻率」：來源有提供今日累計筆數（富果）時，以「筆數 ÷ 09:00 到這筆報價本身的成交時間」
+# 算每分鐘成交筆數，低於 _SPARSE_TRADES_PER_MIN 才算稀疏（分母至少 30 分鐘）。用報價自己的時間當分母，
+# 停在舊快取的資料筆數與時間一起停住，頻率不會變低、照樣套落後關卡（12/17 審查：只看累計筆數會讓卡住的資料自己變成「稀疏」）。
+# 債券 ETF（代號 00 開頭、B 結尾）一律不算活躍（MIS 沒有筆數；大額、稀疏成交是常態，價格變動也小）。
+_SPARSE_TRADES_PER_MIN = 0.3
+_SPARSE_MIN_WINDOW_MIN = 30
 _BOND_ETF_RE = re.compile(r"00\d{2,4}B")
 
 
@@ -1162,7 +1165,13 @@ def _sparse_trader(q: Dict) -> bool:
     if _BOND_ETF_RE.fullmatch(str(q.get("code") or "").upper()):
         return True
     n = q.get("trades")
-    return isinstance(n, int) and not isinstance(n, bool) and n < _STALE_MIN_TRADES
+    if not isinstance(n, int) or isinstance(n, bool):
+        return False
+    t = hms_sec(q.get("time"))
+    if t is None:
+        return False
+    mins = max((t - 9 * 3600) / 60.0, _SPARSE_MIN_WINDOW_MIN)
+    return n < _SPARSE_TRADES_PER_MIN * mins
 
 
 _STALE_LAG_SEC = 300      # 活躍股成交時間中位數落後抓取開始超過 5 分鐘 → 整批停滯

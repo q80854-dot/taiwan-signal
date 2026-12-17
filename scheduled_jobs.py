@@ -794,21 +794,37 @@ def _schedule_report_ai_retry_inner(kind: str, rep, attempt: int, base=None) -> 
     return False
 
 
+def _report_ai_gave_up(kind: str, date_str, ok: bool, why: str) -> None:
+    """重試路徑提早結束（沒有再呼叫 _schedule_report_ai_retry）時，照樣回報這份報告的最終結果（12/17 審查）。"""
+    try:
+        import source_watch
+        source_watch.outcome("ai_report", ok, "" if ok else f"{date_str or ''} {_REPORT_LABEL.get(kind, kind)}報告{why}")
+    except Exception as e:
+        logger.warning(f"source_watch(ai_report): {type(e).__name__}")
+
+
 def _report_ai_retry(kind: str, date_str, attempt: int, base_iso=None) -> None:
+    reported = False
     try:
         import reports
         cur = reports.get_report(kind, date=date_str) if date_str else None
         if not cur or cur.get("narrative_source") != "rule":
             return                                    # 已經是 AI 版（或日期已換），不重做
         if datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d") != date_str or _past_deadline(kind, date_str):
+            reported = True
+            _report_ai_gave_up(kind, date_str, False, "到推播期限仍是規則版")
             return
         if _report_seconds_left(kind, date_str) < _REPORT_AI_RETRY_GUARD_MIN * 60:
             logger.info(f"[報告] {kind} AI 重試開始時離推播期限不到 {_REPORT_AI_RETRY_GUARD_MIN} 分鐘，略過")
+            reported = True
+            _report_ai_gave_up(kind, date_str, False, "到推播期限仍是規則版")
             return                                    # 12/16 Codex：排程延遲執行時，開始前再查一次期限
         rep = _build_report_for_push(kind)
         logger.info(f"[報告] {kind} AI 重試第 {attempt} 次：{(rep or {}).get('narrative_source')}")
         if _past_deadline(kind, date_str):               # AI 撰寫跨過截止：存檔但不推播、不再排重試
             logger.warning(f"[報告] {kind} AI 重試完成時已過推播期限，只存檔、不推播")
+            reported = True
+            _report_ai_gave_up(kind, date_str, (rep or {}).get("narrative_source") == "ai", "AI 撰寫超過推播期限")
             return
         if (rep or {}).get("narrative_source") == "ai":
             _push_report_tg(kind, rep)
@@ -819,9 +835,12 @@ def _report_ai_retry(kind: str, date_str, attempt: int, base_iso=None) -> None:
                 base = None                               # 沒有時區無法和台北時間比較：改以現在為準
         except (TypeError, ValueError):
             base = None
+        reported = True
         _schedule_report_ai_retry(kind, rep, attempt, base)
     except Exception as e:
         logger.warning(f"_report_ai_retry({kind}): {e}")
+        if not reported:
+            _report_ai_gave_up(kind, date_str, False, f"AI 重試出錯（{type(e).__name__}）")
 
 
 def _tw_market_closed_today(now=None) -> bool:
@@ -1734,7 +1753,10 @@ def _take_snapshot(save_live=True, save_bars=False):
         if realtime.hot_window(_nw) and _nw.hour * 60 + _nw.minute >= 9 * 60 + 5:
             import source_watch
             _nm = snap.get("n_mis_today") or 0
-            source_watch.outcome("mis_snapshot", _nm > 0, "" if _nm else f"MIS 這一輪 0 檔今日報價（備援補 {snap.get('n_cnyes', 0) + snap.get('n_yahoo', 0)} 檔）")
+            _nok = snap.get("n_ok") or 0
+            _mis_ok = _nm > 0 and _nm * 2 >= _nok        # 12/17 審查：MIS 只回零星幾檔不算恢復，至少要佔成功檔數一半
+            source_watch.outcome("mis_snapshot", _mis_ok,
+                                 "" if _mis_ok else f"MIS 這一輪只有 {_nm} 檔今日報價（共 {_nok} 檔，其餘由備援補上）")
     except Exception as _e:
         logger.warning(f"source_watch(mis): {type(_e).__name__}")
     if save_live and snap["n_ok"] > 0:
