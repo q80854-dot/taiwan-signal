@@ -109,7 +109,7 @@ async function v4oNotes(){
 function v4oCal(){
   const el=document.getElementById('v4o-cal'),mt=document.getElementById('v4o-cal-mt');if(!el)return;
   const d=_econ.data;if(!d)return;
-  if(d.status==='no_source'){el.innerHTML='<div class="o-lbl" style="padding:12px 0">美國總經數據暫不提供；台股除權息、營收公布與期權結算請見「財經日曆」頁</div>';if(mt)mt.textContent='';return;}
+  if(d.status==='no_source'||d.status==='fetch_failed'){el.innerHTML=`<div class="o-lbl" style="padding:12px 0">${d.status==='fetch_failed'?'美國總經數據來源這次抓不到，稍後自動重試':'美國總經數據暫不提供'}；台股除權息、營收公布與期權結算請見「財經日曆」頁</div>`;if(mt)mt.textContent='';return;}
   /* 12/06：週六、週日改顯示下週一到週五（原本週末看到的是已過去的這一週） */
   const tw=new Date(Date.now()+8*3600e3),wd=(tw.getUTCDay()+6)%7,mon=new Date(Date.UTC(tw.getUTCFullYear(),tw.getUTCMonth(),tw.getUTCDate()-wd+(wd>=5?7:0)));
   const iso=x=>x.toISOString().slice(0,10),today=iso(tw);
@@ -504,6 +504,7 @@ function econDraw(){
   try{v4oCal();}catch(e){}
   const el=document.getElementById('econ-body');if(!el||!_econ.data)return;
   const d=_econ.data;
+  if(d.status==='fetch_failed'){el.innerHTML='<div class="empty" style="padding:20px">美國總經數據來源這次抓不到，稍後自動重試</div>';return;}
   if(d.status==='no_source'){
     const owner=_me&&_me.user&&_me.user.owner;
     el.innerHTML=`<div class="empty" style="padding:20px">${owner?'財經日曆尚未設定資料來源':'美國總經數據暫不提供'}${owner?'<br><span style="font-size:12px;color:var(--t3)">站主請到 Render 環境變數設定 FMP_API_KEY（必要）與 FRED_API_KEY（備援）</span>':''}</div>`;
