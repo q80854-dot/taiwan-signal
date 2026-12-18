@@ -66,7 +66,7 @@ function mountStockAIReport(code){
 async function loadStockReport(code,build){
   const body=document.getElementById('inst-ai-body'),btn=document.getElementById('inst-ai-btn');
   if(!body)return;
-  if(build){body.innerHTML='<div class="empty ld"><i class="spin"></i>AI 整理中，約 10–30 秒…</div>';if(btn)btn.disabled=true;}
+  if(build){body.innerHTML='<div class="empty ld"><i class="spin"></i>AI 整理中，通常 30 秒到 2 分鐘…</div>';if(btn)btn.disabled=true;}
   let d;try{d=await fetch('/api/stock_report/'+encodeURIComponent(code)+(build?'?build=1':''),{cache:'no-store',headers:build?{'X-TS':'1'}:{}}).then(r=>r.json());}
   catch(e){if(build&&body.isConnected&&body.dataset.code===String(code))body.innerHTML='<div class="empty">產生失敗，請稍後再試</div>';if(btn)btn.disabled=false;return;}
   if(!body.isConnected||body.dataset.code!==String(code))return;   /* ★ 2026-12-03：已改看別檔，不把 A 的報告寫進 B 的頁面 */
@@ -74,12 +74,12 @@ async function loadStockReport(code,build){
   /* ★ 2026-12-03：後端上限／忙碌訊息在 error 欄位（原本只讀 msg，使用者只看到「產生失敗」） */
   if(!d||!d.ok||!d.report){if(build)body.innerHTML='<div class="empty">'+esc2((d&&(d.error||d.msg))||'產生失敗')+'</div>';return;}
   const r=d.report,esc=x=>escH(x==null?'':x);  /* 2026-11-28 資安稽核：完整 HTML 實體轉義 */
-  const badge=r.narrative_source==='ai'?`<span class="rp-badge rp-ai">AI 分析${r.model?'（'+esc(r.model)+'）':''}</span>`:'<span class="rp-badge rp-rule">規則式摘要</span>';
+  const badge=r.narrative_source==='ai'?`<span class="rp-badge rp-ai">AI 分析${r.model?'（'+esc(r.model)+'）':''}</span>`:'<span class="rp-badge rp-rule">規則式摘要（AI 這次沒有產生，可按「重新產生」再試）</span>';
   const miss=(r.missing&&r.missing.length)?`<div class="note-box" style="margin:8px 0">本次無法取得（已標示、未編造）：${r.missing.map(esc).join('、')}</div>`:'';
   body.innerHTML=`<div style="font-size:11.5px;color:var(--t3);margin-bottom:8px">產生時間 ${esc(r.generated_at)}（台北）　${badge}</div>
     <div class="rp-narr">${_rpNarrHtml(r.narrative)}</div>${miss}
-    <div style="margin-top:8px"><button class="btn" onclick="loadStockReport('${code}',true)">重新產生</button></div>`;
-  if(btn)btn.textContent='重新產生';
+    ${r.narrative_source==='ai'?'':`<div style="margin-top:8px"><button class="btn" onclick="loadStockReport('${code}',true)">重新產生</button></div>`}`;   /* 12/17：AI 版當天快取，不顯示無作用的重新產生 */
+  if(btn){btn.textContent=r.narrative_source==='ai'?'今日已產生':'重新產生';btn.disabled=r.narrative_source==='ai';}
 }
 
 

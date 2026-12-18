@@ -3917,6 +3917,10 @@ html[data-theme] .top-r>*{flex-shrink:0}
       </div>
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-17（盤中安全網、AI 報告、資料來源連續失敗通知）</b></p>
+          <p>・盤中停損停利安全網：債券 ETF（例如 00764B）這類一天只成交十幾筆、每筆量很大的標的，不再因為十幾分鐘沒有新成交被當成「報價停住」而拿不到價。證交所即時報價和富果都抓不到時，改用最近一輪（7 分鐘內）盤中快照裡已核對過的鉅亨網／Yahoo 股市報價，警示訊息會註明價格來源與成交時間。停損、停利價位與判斷規則不變。（站主 12/17 核准）</p>
+          <p>・AI 報告：AI 撰寫時的思考量調低，減少逾時（12/17 盤前三次都等滿 90 秒沒有回應）。個股「AI 財報整理」如果這次只產生規則式摘要，可以再按「重新產生」試 AI，不會整天卡在規則版。</p>
+          <p>・資料來源連續失敗時通知站主：AI 報告連續 2 份只有規則版、盤中證交所即時報價連續 3 輪抓不到、VIX、期交所籌碼、美國財經日曆、停班公告查詢連續失敗，都會通知一次，恢復時再通知。</p>
           <p><b>2026-12-17（財經日曆：美國數據恢復顯示，並補上更多指標）</b></p>
           <p>・12/16 晚間起，美國數據的發布日程一直抓不到（向資料來源一次查太長的期間而逾時），財經日曆上的初領失業金、CPI 等美國數據都沒有列出。現在改成逐項查詢，單項暫時查不到時沿用 3 天內最近一次取得的官方日程。</p>
           <p>・新增 ADP 小非農、工業生產、新屋開工、營建許可、新屋銷售、貿易收支；另列密西根大學消費者信心（12/18）與美國消費者信心指數（12/22），日期取自兩個發布機構官網，之後的日期官網公布後再加。</p>
@@ -4778,7 +4782,7 @@ function mountStockAIReport(code){
 async function loadStockReport(code,build){
   const body=document.getElementById('inst-ai-body'),btn=document.getElementById('inst-ai-btn');
   if(!body)return;
-  if(build){body.innerHTML='<div class="empty ld"><i class="spin"></i>AI 整理中，約 10–30 秒…</div>';if(btn)btn.disabled=true;}
+  if(build){body.innerHTML='<div class="empty ld"><i class="spin"></i>AI 整理中，通常 30 秒到 2 分鐘…</div>';if(btn)btn.disabled=true;}
   let d;try{d=await fetch('/api/stock_report/'+encodeURIComponent(code)+(build?'?build=1':''),{cache:'no-store',headers:build?{'X-TS':'1'}:{}}).then(r=>r.json());}
   catch(e){if(build&&body.isConnected&&body.dataset.code===String(code))body.innerHTML='<div class="empty">產生失敗，請稍後再試</div>';if(btn)btn.disabled=false;return;}
   if(!body.isConnected||body.dataset.code!==String(code))return;   /* ★ 2026-12-03：已改看別檔，不把 A 的報告寫進 B 的頁面 */
@@ -4786,12 +4790,12 @@ async function loadStockReport(code,build){
   /* ★ 2026-12-03：後端上限／忙碌訊息在 error 欄位（原本只讀 msg，使用者只看到「產生失敗」） */
   if(!d||!d.ok||!d.report){if(build)body.innerHTML='<div class="empty">'+esc2((d&&(d.error||d.msg))||'產生失敗')+'</div>';return;}
   const r=d.report,esc=x=>escH(x==null?'':x);  /* 2026-11-28 資安稽核：完整 HTML 實體轉義 */
-  const badge=r.narrative_source==='ai'?`<span class="rp-badge rp-ai">AI 分析${r.model?'（'+esc(r.model)+'）':''}</span>`:'<span class="rp-badge rp-rule">規則式摘要</span>';
+  const badge=r.narrative_source==='ai'?`<span class="rp-badge rp-ai">AI 分析${r.model?'（'+esc(r.model)+'）':''}</span>`:'<span class="rp-badge rp-rule">規則式摘要（AI 這次沒有產生，可按「重新產生」再試）</span>';
   const miss=(r.missing&&r.missing.length)?`<div class="note-box" style="margin:8px 0">本次無法取得（已標示、未編造）：${r.missing.map(esc).join('、')}</div>`:'';
   body.innerHTML=`<div style="font-size:11.5px;color:var(--t3);margin-bottom:8px">產生時間 ${esc(r.generated_at)}（台北）　${badge}</div>
     <div class="rp-narr">${_rpNarrHtml(r.narrative)}</div>${miss}
-    <div style="margin-top:8px"><button class="btn" onclick="loadStockReport('${code}',true)">重新產生</button></div>`;
-  if(btn)btn.textContent='重新產生';
+    ${r.narrative_source==='ai'?'':`<div style="margin-top:8px"><button class="btn" onclick="loadStockReport('${code}',true)">重新產生</button></div>`}`;   /* 12/17：AI 版當天快取，不顯示無作用的重新產生 */
+  if(btn){btn.textContent=r.narrative_source==='ai'?'今日已產生':'重新產生';btn.disabled=r.narrative_source==='ai';}
 }
 
 

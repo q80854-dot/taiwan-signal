@@ -838,6 +838,12 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
     _cache["reldates_stale_at"] = None
     fred_rows = _fred_future_releases(frm, to, list(wl))
     _sched_stale_at = _cache.get("reldates_stale_at") if fred_rows is not None else None
+    if _fred_key():
+        try:                                             # 2026-12-17：連續抓不到通知站主（source_watch）
+            import source_watch
+            source_watch.outcome("econ_us", fred_rows is not None, "FRED 發布排程查詢失敗" if fred_rows is None else "")
+        except Exception:
+            pass
     if fred_rows is not None and _fred_key():           # 查詢成功但期間內沒有發布＝有來源、只是沒事件（不算抓取失敗）
         sources["fred"] = True
         for ds, rid, nm in fred_rows:

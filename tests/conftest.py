@@ -44,6 +44,18 @@ def _reset_protect():
 
 
 @pytest.fixture(autouse=True)
+def _reset_source_watch():
+    """資料來源連續失敗計數（source_watch，2026-12-17）是模組層狀態：前一個測試累積的失敗／已告警，
+    會讓後面測試多出一則「已恢復」通知。每個測試前歸零。"""
+    try:
+        import source_watch
+        source_watch._reset_for_tests()
+    except Exception:
+        pass
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _reset_twse_www_cooldown():
     """www.twse.com.tw 失敗冷卻（twse_http._down_until）是模組層狀態，每個測試前歸零。"""
     try:
