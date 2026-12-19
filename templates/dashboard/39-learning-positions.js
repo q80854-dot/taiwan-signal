@@ -72,6 +72,10 @@ async function lmChallengers(){
   el.innerHTML=html;
 }
 async function lmPromote(cid){
+  /* 12/20 UI 稽核：一鍵生效、可連點 → 加忙碌鎖 */
+  if(window._lmBusy)return;window._lmBusy=1;try{await lmPromote0(cid);}finally{window._lmBusy=0;}
+}
+async function lmPromote0(cid){
   const el=document.getElementById('lm-out');
   try{
     const r=await fetch('/api/learning/promote',{method:'POST',headers:{'X-TS':'1','Content-Type':'application/json'},body:JSON.stringify({config_id:cid})});

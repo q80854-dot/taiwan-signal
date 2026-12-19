@@ -730,8 +730,16 @@ def _fetch_tpex_uncached() -> Optional[Dict]:
             p = float(str(row[1]).replace(",", "")) if len(row) > 1 else 0
             if 50 < p < 5000:
                 # 這個備援只有收盤點位、沒有昨收：漲跌留空（原本填 0，畫面看起來像平盤；2026-12-03 資料來源稽核）
+                # 資料日期（2026-12-20 稽核：原本沒帶，前端無從判斷是哪一天的收盤）：取回應自帶的日期，讀不到就留空
+                _rd = str(d.get("reportDate") or d.get("date") or "").strip()
+                _m = _re_mod.match(r"^(\d{2,4})[/-](\d{1,2})[/-](\d{1,2})$", _rd)
+                _iso = None
+                if _m:
+                    _y = int(_m.group(1))
+                    _y = _y + 1911 if _y < 1911 else _y
+                    _iso = f"{_y:04d}-{int(_m.group(2)):02d}-{int(_m.group(3)):02d}"
                 return {"price": round(p, 2), "prev": None,
-                        "chg": None, "chg_pt": None, "source": source}
+                        "chg": None, "chg_pt": None, "source": source, "date": _iso}
         return None
 
     try:
@@ -2620,7 +2628,7 @@ def _margin_fail(reason: str) -> Dict:
     # ★ 2026-11-29 資料源備援 B7：抓不到時 chg_pct 改為 None（原本填 0，被風控判為「有資料、融資持平」）。
     # 數值效果不變（缺值在情緒分數與融資扣分都計 0），但會正確標成「未知」並列入資料問題。
     return {"chg_pct": None, "balance": None, "signal": "no_data", "source": "error",
-            "reason": reason, "fetched_at": datetime.now().isoformat(timespec="seconds")}
+            "reason": reason, "fetched_at": (datetime.now(timezone.utc) + timedelta(hours=8)).replace(tzinfo=None).isoformat(timespec="seconds")}
 
 
 def _margin_from_finmind(days: List[str]):
@@ -2728,7 +2736,7 @@ def fetch_margin_change() -> Dict:
             "balance": today_bal, "chg_pct": chg_pct,
             # 前日餘額缺漏或為 0 → 變動率 None：不做門檻比較（原本 None <= 門檻 會丟 TypeError，整筆變成抓取失敗）
             "signal": "no_data" if chg_pct is None else ("warning" if chg_pct <= CB.get("margin_change_warning", -5.0) else "normal"),
-            "source": src, "fetched_at": datetime.now().isoformat(timespec="seconds"),
+            "source": src, "fetched_at": (datetime.now(timezone.utc) + timedelta(hours=8)).replace(tzinfo=None).isoformat(timespec="seconds"),
             # ★ B7：資料日期。官方約 21:00 才公布當天融資，16:30 盤後掃描用的是前一交易日（設計如此）
             "date": date_str,
         })

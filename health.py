@@ -34,14 +34,19 @@ def _now_tpe():
 
 
 def _expected_trade_date():
-    """目前預期官方已公布的最新交易日(週一~週五，15:00 後算當天，否則前一個週間日)。不處理國定假日。"""
-    n = _now_tpe()
-    d = n.date()
-    if n.hour < 15:
-        d -= timedelta(days=1)
-    while d.weekday() >= 5:
-        d -= timedelta(days=1)
-    return d.isoformat()
+    """目前預期官方已公布的最新交易日。2026-12-20 稽核：改用 freshness 的同一套規則（官方休市表、
+    上市日行情約 18:00 公布）；原本 15:00 就算當天、不判國定假日，健檢的「預期日期」在 15:00～18:00 與假日會錯。"""
+    try:
+        import freshness
+        return freshness.expected_date("18:00", now=_now_tpe())
+    except Exception:
+        n = _now_tpe()
+        d = n.date()
+        if n.hour < 18:
+            d -= timedelta(days=1)
+        while d.weekday() >= 5:
+            d -= timedelta(days=1)
+        return d.isoformat()
 
 
 def check_data():

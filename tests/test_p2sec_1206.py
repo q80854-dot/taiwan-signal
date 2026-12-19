@@ -216,7 +216,7 @@ def test_ai_report_output_sanitized_but_prompt_unchanged(monkeypatch):
     import reports as R
     seen = {}
 
-    def fake_complete(system, user, max_tokens=4000, timeout=60):
+    def fake_complete(system, user, max_tokens=4000, timeout=60, **_kw):
         seen["system"], seen["user"] = system, user
         return "【今日重點摘要】偏多，參考 https://phish.example.com/login"
     monkeypatch.setattr(llm, "available", lambda: True)
@@ -447,7 +447,8 @@ def test_admin_tool_revoke_all_end_to_end(adm, cl):
     assert _cookie(cl, adm.COOKIE) is None                                 # 回應刪掉 cookie，after 不再順延發回
     assert not adm.valid(tok)
     _member(cl, "rv")
-    assert cl.post("/api/admin/tools", json={"action": "revoke_admin_sessions"}, headers=H).status_code == 403
+    # 12/20 起 /api/admin/* 也在第二層密碼保護內：後台工作階段已撤銷，先被 401 擋下（之前是 owner_required 的 403）；兩者都是拒絕
+    assert cl.post("/api/admin/tools", json={"action": "revoke_admin_sessions"}, headers=H).status_code in (401, 403)
 
 
 def test_admin_logout_db_failure_keeps_cookie_and_reports(adm, monkeypatch):

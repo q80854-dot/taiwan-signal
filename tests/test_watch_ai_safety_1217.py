@@ -304,3 +304,21 @@ def test_report_retry_give_up_paths_report_failure(monkeypatch):
     monkeypatch.setattr(sj, "_build_report_for_push", lambda kind: (_ for _ in ()).throw(RuntimeError("x")))
     sj._report_ai_retry("premarket", today, 1)
     assert calls == [("ai_report", False)]
+
+
+def test_llm_complete_budget_stops_trying(monkeypatch):
+    """2026-12-20：個股 AI 財報在網頁請求當下產生，整體時間上限用完就不再改試下一家。"""
+    import llm
+    seen = []
+    monkeypatch.setattr(llm, "_candidates", lambda: ["gemini", "groq"])
+    monkeypatch.setattr(llm, "_gemini", lambda *a, **k: seen.append(("gemini", k.get("budget_sec"))) or None)
+    monkeypatch.setattr(llm, "_groq", lambda *a, **k: seen.append(("groq", a[3])) or "ok")
+    assert llm.complete("s", "u", budget_sec=100) == "ok"
+    assert seen[0][0] == "gemini" and 99 <= seen[0][1] <= 100 and seen[1][0] == "groq" and seen[1][1] <= 100
+    seen.clear()
+    assert llm.complete("s", "u", budget_sec=5) is None and seen == []   # 不到最低嘗試秒數：一家都不試
+
+
+def test_stock_report_uses_budget():
+    import inspect, reports
+    assert "budget_sec=100" in inspect.getsource(reports)

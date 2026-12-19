@@ -77,6 +77,7 @@ def test_index_shell_switch_and_304(client, monkeypatch):
     monkeypatch.delenv("DASH_SPLIT_SHELL")
     r = client.get("/")                                                             # P2b：預設送殼
     assert r.status_code == 200 and b"/assets/dash." in r.data and len(r.data) < len(full.data) * 0.2
-    assert r.headers["Cache-Control"] == "no-cache" and r.headers.get("ETag")
+    # 12/20：首頁依身分不同（站主專屬段落只給站主）→ private，仍每次重新驗證
+    assert r.headers["Cache-Control"] == "private, no-cache" and r.headers.get("ETag")
     r2 = client.get("/", headers={"If-None-Match": r.headers["ETag"]})
     assert r2.status_code == 304
