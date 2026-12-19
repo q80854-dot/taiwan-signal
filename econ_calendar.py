@@ -6,7 +6,7 @@
 資料來源採「兩者結合」（使用者選擇）：
   1. 主來源 FMP economic_calendar（需 FMP_API_KEY）：提供事件、前值/預測值/公佈值/重要度。
      FMP 官方 FAQ 明載事件時間為 UTC，這裡統一換算成台北時間（+8）顯示並標註。
-  2. 備援/校驗 FRED releases/dates（需 FRED_API_KEY）：美國聖路易聯準會官方「發布排程」。
+  2. 備援/校驗 FRED release/dates（需 FRED_API_KEY；白名單內每個發布分別查）：美國聖路易聯準會官方「發布排程」。
      只在「真正排程公布」那天列出事件——用 FRED 穩定的 release_id 白名單精準比對（不用寬鬆關鍵字，
      以免每個營業日都更新的資料如「Federal Funds Data」被誤判成 FOMC 天天出現）；白名單由已查證的
      靜態項 ＋ 向 FRED 問出各關注數列所屬 release 組成。FOMC 利率決議非 FRED 資料發布，改用 Fed
@@ -92,7 +92,7 @@ _fetch_lock = threading.Lock()
 # 故採官方現行端點。參數（from/to/apikey）與回傳欄位（date/country/event/previous/estimate/actual/impact）
 # 與舊版相同，解析不受影響。
 FMP_URL = "https://financialmodelingprep.com/stable/economic-calendar"
-FRED_DATES_URL = "https://api.stlouisfed.org/fred/releases/dates"
+FRED_RELEASE_DATES_URL = "https://api.stlouisfed.org/fred/release/dates"   # 單一發布的發布日（2026-12-17 起）
 FRED_OBS_URL = "https://api.stlouisfed.org/fred/series/observations"
 FRED_SERIES_RELEASE_URL = "https://api.stlouisfed.org/fred/series/release"
 
@@ -153,10 +153,25 @@ _FRED_SERIES = {
     "零售銷售": ("RSAFS", "pch", "%（月增）"),
     "GDP 國內生產毛額": ("A191RL1Q225SBEA", "lin", "%（季增年率）"),
     "JOLTS 職位空缺": ("JTSJOL", "lin", "千人"),
+    # ★ 2026-12-17 站主「還有哪些漏掉」：補上 FRED 有官方發布排程的其他美國數據（所屬 release 一樣執行期向 FRED 問，
+    # 數列不存在或問不到就不列，不猜）。口徑：ADP 月增（人）、工業生產月增率、新屋開工／營建許可與新屋銷售（千戶，年率）、
+    # 貿易收支（百萬美元）——都是 FRED 自帶換算＝市場公佈口徑。
+    "ADP 民間就業人數（小非農）": ("ADPMNUSNERSA", "chg", "人"),
+    "工業生產": ("INDPRO", "pch", "%（月增）"),
+    "新屋開工": ("HOUST", "lin", "千戶（年率）"),
+    "營建許可": ("PERMIT", "lin", "千戶（年率）"),
+    "新屋銷售": ("HSN1F", "lin", "千戶（年率）"),
+    "貿易收支": ("BOPGSTB", "lin", "百萬美元"),
 }
+# 這幾項只補 FRED 自己列出的事件：FMP 的同名事件口徑可能不同（如新屋開工 MoM、工業生產 YoY、ADP 千人、貿易收支十億美元），
+# 不把 FRED 的值與單位套到 FMP 的事件上（Codex 12/17）
+_FRED_FILL_FRED_ONLY = {"ADP 民間就業人數（小非農）", "工業生產", "新屋開工", "營建許可", "新屋銷售", "貿易收支"}
 # 向 FRED 問出所屬 release 後加入白名單時的重要度（沒列＝高）
-_FRED_SERIES_IMP = {"JOLTS 職位空缺": "中"}
-# 同一份發布同時公布的其他頭條數據：就業報告（release 50）同時公布失業率
+_FRED_SERIES_IMP = {"JOLTS 職位空缺": "中", "工業生產": "低", "新屋開工": "低", "營建許可": "低",
+                    "新屋銷售": "低", "貿易收支": "低"}
+# 同一份發布同時公布的其他頭條數據：就業報告（release 50）同時公布失業率。
+# 新屋開工與營建許可是同一份 New Residential Construction 報告：兩個數列各自向 FRED 問到同一個 release，
+# 見 _fetch_fresh 的「同一 release 多個數列」處理，不必寫死 release_id。
 _FRED_RELEASE_EXTRA = {50: [("失業率", "高")]}
 # 時間窗：前端可前後翻週，總經事件要涵蓋前 3 週與後 6 週（原本只有前 1 天、後 14 天，翻到上週就沒有美國數據）
 _DAYS_BACK = 21
@@ -253,45 +268,76 @@ def _fmp_events(frm: str, to: str):
         return None
 
 
-def _fred_future_releases(frm: str, to: str):
-    """FRED 官方發布排程，回傳 [(date_str, release_id, release_name)]；未設金鑰回 []，抓取失敗回 None
-    （12/06：分開「來源回空」與「來源失敗」，部分成功時才知道要沿用哪個來源的上一份成功快照）。"""
+_RELDATES_GOOD_SEC = 3 * 86400      # 單一發布的排程抓不到時，沿用最近一次成功結果的期限（排程是官方預排，3 天內不會變）
+
+
+def _fred_release_dates_one(key: str, rid, frm: str, to: str):
+    """單一發布（release_id）在 frm～to 的官方發布日，回傳 [(date, rid, name)]；失敗回 None。"""
+    r = requests.get(FRED_RELEASE_DATES_URL, params={
+        "api_key": key, "file_type": "json", "release_id": rid, "sort_order": "asc",
+        "include_release_dates_with_no_data": "true",
+        "realtime_start": frm, "realtime_end": to, "limit": 1000,
+    }, headers=_HEADERS, timeout=(5, 10))
+    if r.status_code != 200:
+        logger.warning(f"econ_calendar FRED release/dates {rid} HTTP {r.status_code}")
+        return None
+    j = r.json()
+    if not isinstance(j, dict) or not isinstance(j.get("release_dates"), list):   # 缺欄位也算失敗，不拿空結果蓋掉上次成功的排程
+        logger.warning(f"econ_calendar FRED release/dates {rid} 非預期回應：{str(j)[:120]}")
+        return None
+    out = []
+    for d in (j.get("release_dates") or []):
+        if not isinstance(d, dict):
+            continue
+        ds = d.get("date")
+        if d.get("release_id") not in (None, rid):
+            continue                               # 只收要求的這個發布
+        if ds and frm <= ds <= to:
+            out.append((ds, rid, d.get("release_name") or ""))
+    return out
+
+
+def _fred_future_releases(frm: str, to: str, rids=None):
+    """FRED 官方發布排程，回傳 [(date_str, release_id, release_name)]；未設金鑰回 []，全部抓取失敗回 None
+    （12/06：分開「來源回空」與「來源失敗」，部分成功時才知道要沿用哪個來源的上一份成功快照）。
+    ★ 2026-12-17：改成「只問白名單內的每個發布」（fred/release/dates，每個幾十筆、並行），不再一次抓全部發布。
+    12/16 時間窗加寬到 63 天後，全部發布的 releases/dates 每次都超過 12 秒逾時（12/16 20:32 起整個美國日曆空白，
+    站主 12/17 發現初領失業金沒列出）。單一發布抓不到時，沿用它 3 天內最近一次成功的排程（官方預排、不是數值）。"""
     key = _fred_key()
     if not key:
         return []
-    try:
-        out, offset = [], 0
-        for _page in range(6):                     # 12/16：時間窗加寬後全部發布可能超過單頁 1000 筆 → 依 count 分頁
-            r = requests.get(FRED_DATES_URL, params={
-                "api_key": key, "file_type": "json", "sort_order": "asc",
-                "include_release_dates_with_no_data": "true",
-                "realtime_start": frm, "realtime_end": to, "limit": 1000, "offset": offset,
-            }, headers=_HEADERS, timeout=12)
-            if r.status_code != 200:
-                logger.warning(f"econ_calendar FRED HTTP {r.status_code}")
-                return None
-            j = r.json()
-            if not isinstance(j, dict) or not isinstance(j.get("release_dates", []), list):
-                logger.warning(f"econ_calendar FRED 非預期回應：{str(j)[:120]}")
-                return None
-            rows = j.get("release_dates") or []
-            for d in rows:
-                ds, rid, nm = d.get("date"), d.get("release_id"), d.get("release_name") or ""
-                if ds and frm <= ds <= to:
-                    out.append((ds, rid, nm))
-            offset += len(rows)
-            try:
-                total = int(j.get("count") or 0)
-            except (TypeError, ValueError):
-                total = 0
-            if not rows or offset >= total:
-                break
-        else:
-            logger.warning("econ_calendar FRED 發布日曆超過 6 頁，後段日期可能不完整")
-        return out
-    except Exception as e:
-        logger.warning(f"econ_calendar FRED: {e}")
+    rids = sorted({r for r in (rids if rids is not None else _FRED_RELEASE_WL) if r})
+    if not rids:
+        return []
+    good = _cache.setdefault("reldates", {})       # rid -> (抓取時間, frm, to, rows)
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(rid):
+        try:
+            return rid, _fred_release_dates_one(key, rid, frm, to)
+        except Exception as e:
+            logger.warning(f"econ_calendar FRED release/dates {rid}: {type(e).__name__}: {e}")
+            return rid, None
+
+    out, ok, stale = [], 0, []
+    with ThreadPoolExecutor(max_workers=min(6, len(rids))) as ex:
+        results = list(ex.map(one, rids))
+    for rid, rows in results:
+        if rows is not None:
+            ok += 1
+            good[rid] = (time.time(), frm, to, rows)
+            out.extend(rows)
+            continue
+        hit = good.get(rid)
+        if hit and time.time() - hit[0] <= _RELDATES_GOOD_SEC:
+            stale.append(rid)
+            out.extend(x for x in hit[3] if frm <= x[0] <= to)
+    _cache["reldates_stale_at"] = min(good[r][0] for r in stale) if stale else None   # 畫面註明沿用幾點取得的排程
+    if stale:
+        logger.warning(f"econ_calendar FRED 發布排程 {stale} 本輪抓取失敗，沿用 3 天內最近一次成功的官方排程")
+    if not ok and not stale:
         return None
+    return sorted(out)
 
 
 def _fred_series_release(series_id: str):
@@ -390,7 +436,8 @@ def _release_id_cached(series_id: str):
     rid = _fred_series_release(series_id)
     if rid:
         _cache.setdefault("rid", {})[series_id] = (time.time(), rid)
-    return rid
+        return rid
+    return hit[1] if hit else None                    # 這次問不到：沿用上次問到的（數列所屬發布不會變），不讓整項消失
 
 
 # 已過去日期的歷史版本不會再變：記在 _cache["vintage"]，不重抓（上限 2000 筆，超過就清空重來）
@@ -774,17 +821,31 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
     # 2) FRED 官方發布排程：只在「真正排程公布」的那天列出。用 release_id 白名單精準比對，
     #    不再用寬鬆關鍵字（避免每日資料如 Federal Funds Data 被誤判成 FOMC 天天出現）。
     #    白名單＝已查證的靜態三項 ＋ 向 FRED 問出 _FRED_SERIES 各數列所屬 release（權威）。
-    fred_rows = _fred_future_releases(frm, to)
-    if fred_rows:
-        sources["fred"] = True
-        wl = dict(_FRED_RELEASE_WL)                      # release_id -> (zh, importance)
+    wl = dict(_FRED_RELEASE_WL)                          # release_id -> (zh, importance)
+    extra = {k: list(v) for k, v in _FRED_RELEASE_EXTRA.items()}
+    if _fred_key():
         known = {v[0] for v in wl.values()} | {zh for lst in _FRED_RELEASE_EXTRA.values() for zh, _i in lst}
         for zh, (sid, _u, _ul) in _FRED_SERIES.items():
             if zh in known:
                 continue                                 # 已在靜態白名單或同發布附帶的數據，不必再問
             rid = _release_id_cached(sid)
-            if rid and rid not in wl:
+            if not rid:
+                continue
+            if rid not in wl:
                 wl[rid] = (zh, _FRED_SERIES_IMP.get(zh, "高"))
+            elif wl[rid][0] != zh and zh not in {z for z, _i in extra.get(rid, [])}:
+                extra.setdefault(rid, []).append((zh, _FRED_SERIES_IMP.get(zh, "高")))   # 同一份報告的另一個頭條數據
+    _cache["reldates_stale_at"] = None
+    fred_rows = _fred_future_releases(frm, to, list(wl))
+    _sched_stale_at = _cache.get("reldates_stale_at") if fred_rows is not None else None
+    if _fred_key():
+        try:                                             # 2026-12-17：連續抓不到通知站主（source_watch）
+            import source_watch
+            source_watch.outcome("econ_us", fred_rows is not None, "FRED 發布排程查詢失敗" if fred_rows is None else "")
+        except Exception:
+            pass
+    if fred_rows is not None and _fred_key():           # 查詢成功但期間內沒有發布＝有來源、只是沒事件（不算抓取失敗）
+        sources["fred"] = True
         for ds, rid, nm in fred_rows:
             spec = wl.get(rid)
             if not spec:                                 # 不在白名單（含每日資料）→ 不列
@@ -793,7 +854,7 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
                 wd = "一二三四五六日"[datetime.strptime(ds, "%Y-%m-%d").weekday()]
             except Exception:
                 wd = ""
-            for zh, imp in [spec] + list(_FRED_RELEASE_EXTRA.get(rid, [])):
+            for zh, imp in [spec] + list(extra.get(rid, [])):
                 key = (ds, zh.lower())
                 if key in seen:
                     continue
@@ -861,8 +922,8 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
         todo, need = [], set()
         for e in events:
             spec = _FRED_SERIES.get(e["zh"])
-            if not spec:
-                continue
+            if not spec or (e["zh"] in _FRED_FILL_FRED_ONLY and e.get("_src") != "fred"):
+                continue                                 # FMP 的同名事件可能是月增率／十億美元等不同口徑，不拿 FRED 值混填
             released = _is_released(e, today)
             todo.append((e, spec, released))
             if released:
@@ -935,10 +996,13 @@ def _fetch_fresh(days_back: int, days_ahead: int) -> dict:
         stale_sources = _merge_source_snapshots(events, _failed, frm, to)
         if stale_sources:
             events.sort(key=lambda e: (e["date"], e["time"] or "99:99"))
+    if _sched_stale_at:
+        stale_sources.setdefault("fred", _sched_stale_at)   # 部分發布排程沿用較早取得的官方排程：畫面註明時間
     if _snap_now:
         _save_source_snapshots(_snap_now)
 
-    status = "ok" if (sources["fmp"] or sources["fred"]) else "no_source"
+    # 2026-12-17：設了金鑰但這輪全部抓不到 → fetch_failed（畫面講「來源暫時抓不到」），不再跟「沒設來源」一樣顯示「暫不提供」
+    status = "ok" if (sources["fmp"] or sources["fred"]) else ("fetch_failed" if (_fmp_key() or _fred_key()) else "no_source")
     out = {"events": events, "status": status, "sources": sources,
            "window": {"from": frm, "to": to}, "tz": "Asia/Taipei", "at": time.time()}
     if stale_sources:

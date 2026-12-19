@@ -1058,6 +1058,11 @@ def fetch_market_index() -> Dict:
     # 3. VIX（強制重新抓）
     _cache_clear("idx_vix")
     vix = _fetch_vix()
+    try:                                                 # 2026-12-17：兩個來源都失敗連續發生時通知站主
+        import source_watch
+        source_watch.outcome("vix", bool(vix), "Yahoo、CBOE 都沒有可用的 VIX" if not vix else "")
+    except Exception:
+        pass
     if vix:
         result["vix"] = vix
     else:
@@ -3085,6 +3090,11 @@ def _market_probe_today(now) -> Optional[bool]:
 # 時證交所停止交易，先判為臨時休市；11:00 起的官方行情探測照常核對，行情顯示今天有成交就推翻並通知站主。
 # 只認臺北市全日停班（今天停止上班；或頁面仍是前一天、寫明天停止上班）；上午／下午半日停班不自動判定，通知站主自行確認。
 _DGPA_URL = "https://www.dgpa.gov.tw/typh/daily/nds.html"
+# 2026-12-17：這是 HTML 頁面，原本共用 HEADERS（Accept: application/json）在正式環境回 HTTP 406（Not Acceptable），
+# 12/15、12/17 盤前兩次停班查詢都失敗＝颱風臨時休市判定實際失效。改送瀏覽器的 Accept。
+_DGPA_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                 "Accept-Language": "zh-TW,zh;q=0.9"}
 _DGPA_REPROBE_SEC = 10 * 60
 _dgpa_state = {"last": 0.0, "date": None, "half_noted": None}
 
@@ -3148,14 +3158,17 @@ def _dgpa_check(now) -> Optional[bool]:
         _dgpa_state["res"] = None
     _dgpa_state.update({"date": date_str, "last": _time_mod.time()})
     try:
-        r = requests.get(_DGPA_URL, headers=HEADERS, timeout=10)
+        r = requests.get(_DGPA_URL, headers=_DGPA_HEADERS, timeout=10)
         if r.status_code != 200:
             logger.warning(f"_dgpa_check: HTTP {r.status_code}")
+            _dgpa_watch(False, f"HTTP {r.status_code}")
             return None
         res = _dgpa_parse_taipei(r.content.decode("utf-8", "replace"), now)
     except Exception as e:
         logger.warning(f"_dgpa_check: {type(e).__name__}")
+        _dgpa_watch(False, type(e).__name__)
         return None
+    _dgpa_watch(True)
     _dgpa_state["res"] = res.get("closed")
     if res.get("ambiguous") and _dgpa_state.get("amb_noted") != date_str:
         _dgpa_state["amb_noted"] = date_str
@@ -3166,6 +3179,15 @@ def _dgpa_check(now) -> Optional[bool]:
         _closure_notify(f"⚠️ 人事行政總處：臺北市今天有半日停止上班的公告（{res.get('page_date')} 頁面）。"
                         "系統不自動判定休市，請自行確認證交所是否停止交易；必要時手動調整。")
     return res.get("closed")
+
+
+def _dgpa_watch(ok: bool, why: str = "") -> None:
+    """停班查詢結果回報給連續失敗告警（2026-12-17：12/15、12/17 盤前都回 406，原本沒有人知道）。"""
+    try:
+        import source_watch
+        source_watch.outcome("dgpa", ok, why)
+    except Exception:
+        pass
 
 
 def _closure_notify(text: str) -> None:

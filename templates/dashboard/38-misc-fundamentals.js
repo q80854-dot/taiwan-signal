@@ -63,7 +63,8 @@ function sb9Settings(e){const u=_me&&_me.user;if(u){if(e)e.stopPropagation();clo
 function sb9User(){const u=_me&&_me.user;const nm=u?String(u.name||u.email||'會員').trim():'訪客';
   setEl('sb9-name',nm);setEl('sb9-plan',u?(u.owner?'站主':'會員'):(_me&&_me.login_enabled?'未登入':'本機模式'));
   setEl('sb9-me',(nm.charAt(0)||'訪').toUpperCase());}
-function sb9Fresh(late){const dt=document.getElementById('sb9-dot');if(dt)dt.classList.toggle('late',late>0);setEl('sb9-fresh',late?late+' 項延遲':'資料正常');}
+function sb9Fresh(late,d){const it=(d&&d.items)||[],ok=it.filter(i=>i.status==='ok').length,unk=it.length-ok-late;   /* 12/17 稽核：側欄和總覽用同一個口徑——有「無資料」的項目時不寫「資料正常」 */
+  const dt=document.getElementById('sb9-dot');if(dt)dt.classList.toggle('late',late>0||unk>0);setEl('sb9-fresh',late?late+' 項延遲':unk>0?`${ok}/${it.length} 項最新`:'資料正常');}
 function is9Remember(code){if(!code)return;let a=[];try{a=JSON.parse(localStorage.getItem('is9-recent')||'[]');}catch(e){}
   a=[code].concat(a.filter(x=>x!==code)).slice(0,6);try{localStorage.setItem('is9-recent',JSON.stringify(a));}catch(e){}is9Hot();}
 function is9Forget(code){if(!code)return;let a=[];try{a=JSON.parse(localStorage.getItem('is9-recent')||'[]');}catch(e){}

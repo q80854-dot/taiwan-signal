@@ -71,7 +71,7 @@ def _route(release_dates=None, obs=None):
         if "series/release" in url:
             rid = sid2rid.get(p.get("series_id"))
             return _Resp({"releases": [{"id": rid}]}) if rid else _Resp({"releases": []})
-        if "releases/dates" in url:
+        if "release/dates" in url:
             return _Resp({"release_dates": release_dates or []})
         return _Resp({"Error": "n/a"}, 403)
     return fake_get
@@ -192,7 +192,8 @@ def test_graceful_on_bad_fmp(monkeypatch):
     monkeypatch.setattr(store, "get_meta", lambda k, d=None: None)
     monkeypatch.setattr(ec.requests, "get", lambda url, **k: _Resp({"Error Message": "limit"}))
     out = ec.fetch_economic_calendar(force=True)
-    assert out["status"] == "no_source" and out["events"] == []     # 非 list → 當作沒來源，不崩潰
+    # 非 list → 當作這輪抓不到，不崩潰；設了金鑰卻抓不到＝fetch_failed（畫面講「來源暫時抓不到」，不說「暫不提供」）
+    assert out["status"] == "fetch_failed" and out["events"] == []
 
 
 def test_failed_fetch_falls_back_to_last_good(monkeypatch):
@@ -231,7 +232,7 @@ def test_calendar_fills_release_time(monkeypatch):
     monkeypatch.setattr(ec, "_fmp_events", lambda f, t: None)
     # 一筆未來的 CPI 發布（release_id 10 已在白名單）
     future = (ec.datetime.now(ec._UTC) + timedelta(days=3)).strftime("%Y-%m-%d")
-    monkeypatch.setattr(ec, "_fred_future_releases", lambda f, t: [(future, 10, "Consumer Price Index")])
+    monkeypatch.setattr(ec, "_fred_future_releases", lambda f, t, r=None: [(future, 10, "Consumer Price Index")])
     monkeypatch.setattr(ec, "_fred_series_release", lambda sid: None)
     monkeypatch.setattr(ec, "_fred_obs_latest", lambda sid, units="lin", n=4: [])
     out = ec.fetch_economic_calendar(force=True)
@@ -246,7 +247,8 @@ def test_employment_report_adds_unemployment_rate_and_new_series(monkeypatch):
     monkeypatch.setenv("FRED_API_KEY", "f")
     from datetime import datetime
     d = (datetime.now(ec._TPE) + timedelta(days=4)).strftime("%Y-%m-%d")
-    sid2rid = {"ICSA": 180, "PCEPI": 54, "RSAFS": 9, "A191RL1Q225SBEA": 53, "JTSJOL": 192}
+    sid2rid = {"ICSA": 180, "PCEPI": 54, "RSAFS": 9, "A191RL1Q225SBEA": 53, "JTSJOL": 192,
+               "ADPMNUSNERSA": 194, "INDPRO": 13, "HOUST": 27, "PERMIT": 27, "HSN1F": 97, "BOPGSTB": 51}
     asked = []
 
     def fake_get(url, **k):
@@ -255,10 +257,11 @@ def test_employment_report_adds_unemployment_rate_and_new_series(monkeypatch):
             asked.append(p.get("series_id"))
             rid = sid2rid.get(p.get("series_id"))
             return _Resp({"releases": [{"id": rid}]} if rid else {"releases": []})
-        if "releases/dates" in url:
+        if "release/dates" in url:
             return _Resp({"release_dates": [{"date": d, "release_id": r, "release_name": n} for r, n in
                                             ((50, "Employment Situation"), (53, "Gross Domestic Product"),
-                                             (192, "Job Openings and Labor Turnover Survey"))]})
+                                             (192, "Job Openings and Labor Turnover Survey"),
+                                             (27, "New Residential Construction"))]})
         if "series/observations" in url:
             return _Resp({"observations": [{"date": "2026-11-01", "value": "4.6"}]})
         return _Resp({}, 404)
@@ -268,6 +271,8 @@ def test_employment_report_adds_unemployment_rate_and_new_series(monkeypatch):
     assert {"非農就業人數（NFP）", "失業率", "GDP 國內生產毛額", "JOLTS 職位空缺"} <= set(by)
     assert by["失業率"]["time"] == by["非農就業人數（NFP）"]["time"] and by["失業率"]["unit"] == "%"
     assert by["JOLTS 職位空缺"]["importance"] == "中" and by["GDP 國內生產毛額"]["importance"] == "高"
+    # 2026-12-17：同一份報告（New Residential Construction）的兩個頭條數據都列，各自帶單位
+    assert by["新屋開工"]["unit"] == "千戶（年率）" and by["營建許可"]["importance"] == "低"
     assert "UNRATE" not in asked and "PPIFIS" not in asked          # 已在靜態白名單的不必再問
     n = len(asked)
     ec._cache.pop("econ", None)

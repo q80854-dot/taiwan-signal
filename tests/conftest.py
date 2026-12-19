@@ -44,6 +44,18 @@ def _reset_protect():
 
 
 @pytest.fixture(autouse=True)
+def _reset_source_watch():
+    """資料來源連續失敗計數（source_watch，2026-12-17）是模組層狀態：前一個測試累積的失敗／已告警，
+    會讓後面測試多出一則「已恢復」通知。每個測試前歸零。"""
+    try:
+        import source_watch
+        source_watch._reset_for_tests()
+    except Exception:
+        pass
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _reset_twse_www_cooldown():
     """www.twse.com.tw 失敗冷卻（twse_http._down_until）是模組層狀態，每個測試前歸零。"""
     try:
@@ -201,6 +213,8 @@ def _reset_backup_health():
         m._exdiv_src["at"] = None
     if m is not None and hasattr(m, "_last_tick"):     # 2026-12-10：每檔最近採用的成交時間（備援不得倒退）
         m._last_tick.update(day=None, sec={})
+    if m is not None and hasattr(m, "_yix_block"):     # 2026-12-16：Yahoo 指數備援限流冷卻
+        m._yix_block.update(until=0.0, why=None)
     m = sys.modules.get("yahoo_quotes")             # 2026-12-09：掃完類股仍找不到的代號記錄
     if m is not None and hasattr(m, "_absent"):
         m._absent.clear()
@@ -208,3 +222,13 @@ def _reset_backup_health():
         if hasattr(m, "_deferred"):                  # 2026-12-16：沒掃完的暫緩紀錄
             m._deferred.clear()
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_gemini_fallback_discovery(monkeypatch):
+    """2026-12-16：Gemini 備用模型清單預設為「剛查過、沒有」，測試不連外網；也不吃開發環境的 GEMINI_FALLBACK_MODEL。"""
+    import llm as _llm
+    monkeypatch.delenv("GEMINI_FALLBACK_MODEL", raising=False)
+    _llm._gfb.update(next_at=float("inf"), models=[])
+    yield
+    _llm._gfb.update(next_at=float("inf"), models=[])

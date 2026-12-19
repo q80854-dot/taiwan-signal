@@ -102,22 +102,38 @@ def test_recent_vintages_not_cached(monkeypatch):
     ec._cache.clear()
 
 
-def test_release_dates_paginate(monkeypatch):
+def test_release_dates_per_release_and_fallback(monkeypatch):
+    """2026-12-17：只問白名單內每個發布（fred/release/dates），不一次抓全部發布（63 天時間窗會逾時）；
+    單一發布失敗時沿用 3 天內最近一次成功的官方排程，全部失敗且沒有可沿用的才回 None。"""
     monkeypatch.setenv("FRED_API_KEY", "f")
-    pages = {0: [{"date": "2026-12-20", "release_id": i, "release_name": "x"} for i in range(1000)],
-             1000: [{"date": "2026-12-21", "release_id": 10, "release_name": "Consumer Price Index"}]}
+    ec._cache.pop("reldates", None)
+    asked = []
+    fail = set()
 
     class R:
-        status_code = 200
-
-        def __init__(self, off):
-            self.off = off
+        def __init__(self, rid):
+            self.rid = rid
+            self.status_code = 500 if rid in fail else 200
 
         def json(self):
-            return {"count": 1001, "release_dates": pages.get(self.off, [])}
-    monkeypatch.setattr(ec.requests, "get", lambda url, **k: R(k["params"]["offset"]))
-    out = ec._fred_future_releases("2026-12-01", "2026-12-31")
-    assert len(out) == 1001 and ("2026-12-21", 10, "Consumer Price Index") in out
+            return {"release_dates": [{"release_id": self.rid, "date": "2026-12-17"},
+                                      {"release_id": self.rid, "date": "2027-03-01"},      # 時間窗外 → 不收
+                                      {"release_id": 9999, "date": "2026-12-18"}]}         # 別的發布 → 不收
+
+    def fake_get(url, **k):
+        assert "fred/release/dates" in url and "releases/dates" not in url
+        asked.append(k["params"]["release_id"])
+        return R(k["params"]["release_id"])
+    monkeypatch.setattr(ec.requests, "get", fake_get)
+    out = ec._fred_future_releases("2026-12-01", "2026-12-31", [180, 10])
+    assert sorted(asked) == [10, 180]
+    assert out == [("2026-12-17", 10, ""), ("2026-12-17", 180, "")]
+    fail.add(180)
+    out = ec._fred_future_releases("2026-12-01", "2026-12-31", [180, 10])
+    assert ("2026-12-17", 180, "") in out                              # 這輪失敗：沿用上次成功的排程
+    fail.update({10})
+    ec._cache["reldates"] = {}
+    assert ec._fred_future_releases("2026-12-01", "2026-12-31", [180, 10]) is None   # 全失敗又沒得沿用
 
 
 def test_snapshot_merge_skips_different_units(monkeypatch):

@@ -519,7 +519,7 @@ def _econ_route(fmp_ok, d):
     def fake_get(url, **k):
         if url == ec.FMP_URL:
             return _Resp(fmp_rows) if fmp_ok else _Resp({"Error": "down"}, 500)
-        if "releases/dates" in url:
+        if "release/dates" in url:
             return _Resp({"release_dates": [{"date": d, "release_id": 10, "release_name": "Consumer Price Index"}]})
         if "series/release" in url:
             return _Resp({"releases": []})
@@ -585,7 +585,7 @@ def test_econ_fred_filled_actual_survives_fred_failure(econ_env, monkeypatch):
             if not fred_ok:
                 return _Resp({}, 500)
             p = k.get("params") or {}
-            if "releases/dates" in url:
+            if "release/dates" in url:
                 return _Resp({"release_dates": [{"date": yday, "release_id": 10, "release_name": "Consumer Price Index"}]})
             if "series/release" in url:
                 return _Resp({"releases": [{"id": 10}]} if p.get("series_id") == "CPIAUCSL" else {"releases": []})
@@ -617,7 +617,7 @@ def test_econ_fred_obs_failure_keeps_previous_fred_snapshot(econ_env, monkeypatc
     def route(obs_ok):
         def fake_get(url, **k):
             p = k.get("params") or {}
-            if "releases/dates" in url:
+            if "release/dates" in url:
                 return _Resp({"release_dates": [{"date": yday, "release_id": 10, "release_name": "Consumer Price Index"}]})
             if "series/release" in url:
                 return _Resp({"releases": [{"id": 10}]} if p.get("series_id") == "CPIAUCSL" else {"releases": []})
@@ -655,7 +655,7 @@ def test_econ_fred_obs_failure_with_empty_schedule_still_fills(econ_env, monkeyp
     def fake_get(url, **k):
         if url == ec.FMP_URL:
             return _Resp(fmp_rows)
-        if "releases/dates" in url:
+        if "release/dates" in url:
             return _Resp({"release_dates": []})
         if "series/release" in url:
             return _Resp({"releases": []})
