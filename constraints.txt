@@ -46,7 +46,7 @@ typing-extensions==4.16.0
 typing-inspection==0.4.5
 tzdata==2026.6
 tzlocal==5.4.5
-urllib3==2.8.0
+urllib3==2.8.1
 websockets==17.4
 werkzeug==3.1.9
 yfinance==1.8.0
