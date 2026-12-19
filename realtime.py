@@ -622,6 +622,7 @@ def fetch_fugle(code: str, st: Optional[Dict] = None, reserve: Optional[int] = N
                 "market_src": "TSE" if _ex == "TWSE" else "OTC" if _ex == "TPEX" else None,
                 "open": _num(j.get("openPrice")), "high": _num(j.get("highPrice")), "low": _num(j.get("lowPrice")),
                 "volume_lots": (j.get("total") or {}).get("tradeVolume"),
+                "trades": _int_or_none((j.get("total") or {}).get("transaction")),   # 今日成交筆數（12/17：判斷是不是「活躍股」）
                 "time": tdt.strftime("%H:%M:%S"), "date": d, "is_close": is_close, "source": "富果 Fugle（備援）",
                 "change": round(price - prev, 2) if prev else None,
                 "change_pct": round((price / prev - 1) * 100, 2) if prev else None}
@@ -705,19 +706,27 @@ _IX_SRC = {"fugle": "富果", "twse_official": "證交所日線", "twse_fmnav": 
 
 
 _IX_LAG_SEC = 600         # 盤中指數成交時間落後現在超過 10 分鐘＝不是即時（指數每 5 秒更新一次）
+# 2026-12-16 站主「30 秒跟不上就馬上跳下一個備援」：官方（MIS）指數成交時間落後超過 60 秒（約兩輪每 30 秒取點）就算跟不上，
+# 改用較新的備援（鉅亨→Yahoo）；60 秒以內仍以 MIS 為準，備援時間晚幾秒也不取代
+_IX_LIVE_SEC = 60
 
 
-def index_fresh(x: Dict, now: Optional[datetime] = None) -> bool:
+def index_live(x: Dict, now: Optional[datetime] = None) -> bool:
+    """指數值是否「跟得上」：同 index_fresh，但落後不超過 60 秒（_IX_LIVE_SEC；剛好 60 秒仍算跟得上），開盤後前 5 分鐘也照比。"""
+    return index_fresh(x, now, lag=_IX_LIVE_SEC)
+
+
+def index_fresh(x: Dict, now: Optional[datetime] = None, lag: Optional[int] = None) -> bool:
     """指數值是否可當「今天的即時值」（Codex 12/08 第 12 輪）：資料日期是今天、不是日線備援；
-    09:05～13:24:30 之間成交時間不可落後現在 10 分鐘以上、也不可晚於現在（時間格式不對也不算）。"""
+    09:05～13:24:30 之間成交時間不可落後現在 10 分鐘以上（lag 可改門檻）、也不可晚於現在（時間格式不對也不算）。"""
     if not x or x.get("stale"):
         return False
     n = now or now_tpe()
     if x.get("date") != n.strftime("%Y-%m-%d"):
         return False
     sec = n.hour * 3600 + n.minute * 60 + n.second
-    if sec < 9 * 3600 + 5 * 60:
-        return True
+    if sec < 9 * 3600 + 5 * 60 and lag is None:
+        return True                              # 10 分鐘門檻：開盤前 5 分鐘一律算即時（既有行為）；60 秒門檻（index_live）照樣比落後秒數
     # 比較基準：盤中＝現在；收盤集合競價（13:24:30～13:30:30）＝競價開始；收盤後＝13:30:00。
     # 同一筆舊值不會因為進入競價或收盤就恢復成即時（Codex 12/08 第 13 輪）
     _a0 = 13 * 3600 + 24 * 60 + 30
@@ -729,7 +738,7 @@ def index_fresh(x: Dict, now: Optional[datetime] = None) -> bool:
         # 收盤競價結束後：只有已反映收盤撮合（13:30:00 以後）的值才算當天最新；停在收盤前的值標延遲，
         # 並允許去找收盤值（Codex 12/08 第 14 輪：13:22 的值不可因與 13:30 只差 8 分鐘就整天算即時）
         return ts >= 13 * 3600 + 30 * 60
-    return base - ts <= _IX_LAG_SEC
+    return base - ts <= (_IX_LAG_SEC if lag is None else lag)
 
 
 def index_final_official(x: Dict) -> bool:
@@ -740,9 +749,10 @@ def index_final_official(x: Dict) -> bool:
 def index_rank(x: Dict):
     """指數值的新舊順序：（資料日期、是否即時、是否官方收盤定案值、是否新鮮的官方值、成交時間）。今天勝過昨天、即時勝過日線備援、
     同日官方收盤定案值勝過任何備援值（備援收盤後的更新時間可能晚於 13:30；Codex 12/08 第 11 輪）、同日較晚的勝過較早的。"""
-    # 第四項：仍新鮮的官方（MIS）值勝過備援值，即使備援時間晚幾秒（Codex 12/08 第 14 輪：不用備援取代乾淨的官方資料）
+    # 第四項：仍跟得上的官方（MIS）值勝過備援值，即使備援時間晚幾秒（Codex 12/08 第 14 輪：不用備援取代乾淨的官方資料）。
+    # 2026-12-16 站主「30 秒跟不上就馬上跳下一個備援」：門檻由 10 分鐘改 60 秒（index_live），MIS 落後超過 60 秒時較新的備援勝出
     return (x.get("date") or x.get("data_date") or "", 0 if x.get("stale") else 1,
-            1 if index_final_official(x) else 0, 1 if (not x.get("source") and index_fresh(x)) else 0,
+            1 if index_final_official(x) else 0, 1 if (not x.get("source") and index_live(x)) else 0,
             str(x.get("time") or ""))
 
 
@@ -881,6 +891,136 @@ def fetch_indices(fallback: bool = True, deadline: Optional[float] = None) -> Di
     return out
 
 
+YAHOO_IX_URL = "https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?interval=1d&range=1d"
+YAHOO_IX_SOURCE = "Yahoo 財經（備援）"
+_yix_block = {"until": 0.0, "why": None}
+_IX_CONT_END = 13 * 3600 + 24 * 60 + 30   # 連續交易到 13:24:30；之後是收盤集合競價
+
+
+def _sec_of(n: datetime) -> int:
+    return n.hour * 3600 + n.minute * 60 + n.second
+
+
+def parse_yahoo_index(j, today: str, now: Optional[datetime] = None) -> Optional[Dict]:
+    """Yahoo chart 的 meta（^TWII）→ 指數列。只收今天、連續交易時段（09:00:00～13:24:30）、不晚於現在、
+    價格在當日高低之間且距前一日收盤 ±10.5% 以內的值。Yahoo 沒有櫃買指數，只用於加權。"""
+    try:
+        m = j["chart"]["result"][0]["meta"]
+        if m.get("symbol") not in (None, "^TWII"):
+            return None                          # 不是加權指數的回應
+        price = float(m["regularMarketPrice"])
+        prev = float(m.get("chartPreviousClose") or m.get("previousClose"))
+        dt = datetime.fromtimestamp(int(m["regularMarketTime"]), TZ)
+    except (KeyError, IndexError, TypeError, ValueError, OSError, OverflowError):
+        return None
+    if not (math.isfinite(price) and math.isfinite(prev)) or price <= 0 or prev <= 0:
+        return None
+    n = now or now_tpe()
+    sec = _sec_of(dt)
+    if dt.strftime("%Y-%m-%d") != today or not (9 * 3600 <= sec <= _IX_CONT_END) or dt > n:
+        return None
+    if abs(price / prev - 1) > 0.105:
+        return None
+    hl = []
+    for f in ("regularMarketDayHigh", "regularMarketDayLow"):
+        x = m.get(f)
+        if x is None:
+            hl.append(None)
+            continue
+        try:
+            x = float(x)
+        except (TypeError, ValueError):
+            return None                          # 欄位有值但不是數字：整筆不收（不略過區間檢查）
+        if not math.isfinite(x) or x <= 0:
+            return None
+        hl.append(x)
+    hi, lo = hl
+    if (hi is not None and price > hi + 1e-6) or (lo is not None and price < lo - 1e-6) or (hi is not None and lo is not None and lo > hi):
+        return None
+    return {"name": "加權指數", "price": round(price, 2), "prev_close": round(prev, 2),
+            "change": round(price - prev, 2), "change_pct": round((price / prev - 1) * 100, 2),
+            "open": None, "high": hi, "low": lo, "time": dt.strftime("%H:%M:%S"), "date": today, "source": YAHOO_IX_SOURCE}
+
+
+def _fetch_yahoo_index(today: str, deadline: Optional[float] = None) -> Optional[Dict]:
+    if time.time() < _yix_block["until"] or (deadline and time.time() > deadline - 2):
+        return None
+    end = deadline or (time.time() + 8.0)
+    left = end - time.time()
+    if _sec_of(now_tpe()) >= _IX_CONT_END:
+        return None
+    try:
+        r = requests.get(YAHOO_IX_URL, headers=_HEADERS, timeout=(min(3.0, left / 2), min(4.0, left / 2)), stream=True)
+        if r.status_code in (429, 403):
+            r.close()
+            _yix_block.update(until=time.time() + 600, why=f"HTTP {r.status_code}")   # 限流：10 分鐘內不再試
+            return None
+        if r.status_code != 200:
+            r.close()
+            return None
+        r = _read_capped(r, end)                 # 讀本文也受期限限制（慢速傳送不拖過本輪）
+        j = r.json()
+    except Exception as e:
+        _stats["last_error"] = f"指數 Yahoo 備援: {type(e).__name__}"
+        return None
+    n = now_tpe()
+    if _sec_of(n) >= _IX_CONT_END:
+        return None                              # 回應完成時已進入收盤集合競價：可能是試撮值配上舊時間，不收（同鉅亨規則）
+    return parse_yahoo_index(j, today, n)
+
+
+def index_backup(need: Iterable[str], ref: Dict[str, Dict], deadline: Optional[float] = None) -> Dict[str, Dict]:
+    """2026-12-16 站主「30 秒跟不上就馬上跳下一個備援」：MIS 這一輪沒有跟得上的值（index_live）的指數，依序問鉅亨、Yahoo（只有加權）。
+    只在連續交易時段（09:00～13:24:30）；兩家都要：今天、不晚於現在、成交時間落後不超過 10 分鐘（index_fresh）；
+    ref（同一天 MIS 的前一日收盤）有值時，備援的前一日收盤要一致（差 0.005 以內），不一致不收；沒有 MIS 參考時鉅亨照收（同 5 分鐘快照的既有規則），
+    Yahoo 則至少要能和 MIS 或本輪鉅亨的前一日收盤核對一致（無從核對就不收）。兩家都有時取成交時間較新的。回傳的列都帶 source；
+    是否勝過本輪 MIS 由呼叫端用 index_rank 決定。"""
+    need = [k for k in need if k in ("TAIEX", "OTC")]
+    n = now_tpe()
+    today = n.strftime("%Y-%m-%d")
+    if not need or n.weekday() > 4 or not (9 * 3600 <= _sec_of(n) < _IX_CONT_END):
+        return {}
+
+    def _prev_ok(k, v, rf):
+        rp = (rf.get(k) or {}).get("prev_close") if (rf.get(k) or {}).get("date") == today else None
+        if rp is None:
+            return None                              # 無從核對
+        try:
+            return abs(float(rp) - float(v.get("prev_close"))) <= 0.005
+        except (TypeError, ValueError):
+            return False
+
+    def _ok(k, v, rf, need_ref=False):
+        nv = now_tpe()                           # 用驗證當下的時間（請求期間時間已前進）
+        if not v or v.get("date") != today or not v.get("price") or not index_fresh(v, nv):
+            return False
+        t = hms_sec(v.get("time"))
+        if t is None or t > _sec_of(nv) or t > _IX_CONT_END:
+            return False
+        pk = _prev_ok(k, v, rf)
+        return pk is True or (pk is None and not need_ref)
+
+    out: Dict[str, Dict] = {}
+    try:
+        import cnyes_quotes
+        for k, v in (cnyes_quotes.fetch_indices(today, deadline) or {}).items():
+            if k in need and _ok(k, v, ref):
+                out[k] = dict(v)
+    except Exception as e:
+        _stats["last_error"] = f"指數鉅亨備援: {type(e).__name__}"
+    if "TAIEX" in need and not index_live(out.get("TAIEX") or {}):
+        y = _fetch_yahoo_index(today, deadline)
+        if y:
+            rf = dict(ref)
+            if not ((rf.get("TAIEX") or {}).get("date") == today and (rf.get("TAIEX") or {}).get("prev_close")) and out.get("TAIEX"):
+                rf["TAIEX"] = out["TAIEX"]            # 沒有官方參考時，用本輪鉅亨的前一日收盤核對
+            if _ok("TAIEX", y, rf, need_ref=True):
+                cur = out.get("TAIEX")
+                if not cur or (hms_sec(y["time"]) or 0) > (hms_sec(cur.get("time")) or 0):
+                    out["TAIEX"] = y
+    return out
+
+
 FUGLE_SNAP_MAX = 15        # 每輪快照最多用富果補幾檔
 FUGLE_RESERVE = 30         # 快照補價時，每分鐘額度至少保留這麼多次給單檔報價與風控（Codex 12/08 第 6 輪）
 _FUGLE_GAP = 1.5
@@ -1001,6 +1141,39 @@ def _auction_hit(start: datetime, end: datetime) -> bool:
     return s < 13 * 3600 + 30 * 60 + 30 and e >= 13 * 3600 + 24 * 60 + 30
 
 
+# ★ 2026-12-17 站主核准（盤中安全網 11:06 誤報）：00764B 這類債券 ETF 一天只成交十幾筆、每筆上百張，成交量過 500 張
+# 卻可能 10 分鐘以上沒有新成交，被當成「停在舊快取的活躍股」整檔不收，安全網因此 10 分鐘拿不到價。
+# 活躍與否改為同時看成交「頻率」：來源有提供今日累計筆數（富果）時，以「筆數 ÷ 09:00 到這筆報價本身的成交時間」
+# 算每分鐘成交筆數，低於 _SPARSE_TRADES_PER_MIN 才算稀疏（分母至少 30 分鐘）。用報價自己的時間當分母，
+# 停在舊快取的資料筆數與時間一起停住，頻率不會變低、照樣套落後關卡（12/17 審查：只看累計筆數會讓卡住的資料自己變成「稀疏」）。
+# 債券 ETF（代號 00 開頭、B 結尾）一律不算活躍（MIS 沒有筆數；大額、稀疏成交是常態，價格變動也小）。
+_SPARSE_TRADES_PER_MIN = 0.3
+_SPARSE_MIN_WINDOW_MIN = 30
+_BOND_ETF_RE = re.compile(r"00\d{2,4}B")
+
+
+def _int_or_none(v) -> Optional[int]:
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    return n if n >= 0 else None
+
+
+def _sparse_trader(q: Dict) -> bool:
+    """成交稀疏但單筆量大的標的：不套「活躍股成交時間落後」關卡（2026-12-17）。"""
+    if _BOND_ETF_RE.fullmatch(str(q.get("code") or "").upper()):
+        return True
+    n = q.get("trades")
+    if not isinstance(n, int) or isinstance(n, bool):
+        return False
+    t = hms_sec(q.get("time"))
+    if t is None:
+        return False
+    mins = max((t - 9 * 3600) / 60.0, _SPARSE_MIN_WINDOW_MIN)
+    return n < _SPARSE_TRADES_PER_MIN * mins
+
+
 _STALE_LAG_SEC = 300      # 活躍股成交時間中位數落後抓取開始超過 5 分鐘 → 整批停滯
 _STALE_MIN_LOTS = 500     # 今日成交 500 張以上才算活躍股（這種股票盤中幾乎每分鐘都有成交）
 _STALE_MIN_N = 5          # 活躍股少於 5 檔：無從判斷，不據此剔除
@@ -1014,8 +1187,10 @@ def _stale_batch(rows: Dict[str, Dict], start: datetime, today: str) -> Optional
     if not (9 * 3600 + 5 * 60 <= sec <= 13 * 3600 + 24 * 60 + 30):   # 接到收盤集合競價關卡（13:24:30），中間不留空檔（Codex 12/08 第 11 輪）
         return None
     ts = []
-    for q in (rows or {}).values():
+    for c, q in (rows or {}).items():
         if not q or q.get("date") != today or (q.get("volume_lots") or 0) < _STALE_MIN_LOTS:
+            continue
+        if _sparse_trader(q if q.get("code") else dict(q, code=c)):   # 稀疏成交的不算活躍股（2026-12-17）
             continue
         t = str(q.get("time") or "")
         try:
@@ -1034,8 +1209,6 @@ def _stale_batch(rows: Dict[str, Dict], start: datetime, today: str) -> Optional
 
 
 _ROW_LAG_SEC = 600        # 活躍股單檔成交時間落後抓取開始超過 10 分鐘 → 這一檔不收
-
-
 def _row_fresh(q: Dict, start: Optional[datetime]) -> bool:
     """單檔新鮮度（Codex 12/08 第 10 輪）：整批停滯關卡在活躍股不足 5 檔時無從判斷，個別一檔停在舊快取仍會通過。
     09:05～13:24 之間，今日 500 張以上的活躍股，成交時間落後抓取開始超過 10 分鐘就不收（寧可缺價）。"""
@@ -1043,6 +1216,8 @@ def _row_fresh(q: Dict, start: Optional[datetime]) -> bool:
         return True
     sec = start.hour * 3600 + start.minute * 60 + start.second
     if not (9 * 3600 + 5 * 60 <= sec <= 13 * 3600 + 24 * 60 + 30) or (q.get("volume_lots") or 0) < _STALE_MIN_LOTS:
+        return True
+    if _sparse_trader(q):
         return True
     ts = hms_sec(q.get("time"))
     if ts is None:
@@ -1903,8 +2078,9 @@ def _known_closed_day(n: Optional[datetime] = None) -> bool:
 
 
 def fresh_prices(pairs: Iterable[tuple]) -> Dict:
-    """風控用現價：只收「資料日期是今天」的即時成交價（MIS，抓不到再用 Fugle）。
-    不退回 Yahoo／日線——現價不新鮮就不判斷，寧可漏報也不用舊價誤報。
+    """風控用現價：只收「資料日期是今天」的即時成交價（MIS，抓不到再用 Fugle；兩者都沒有時用最近一輪盤中快照
+    已通過關卡的鉅亨／Yahoo 股市備援價，2026-12-17 站主核准）。不退回 yfinance 日線（延遲、還原價）——
+    現價不新鮮就不判斷，寧可漏報也不用舊價誤報。回傳另含 sources：{code: {"src", "time"}}（用了快照備援的代號）。
     回傳 {"prices": {code: price}, "reasons": {code: 原因}}，原因為 no_trade / stale / source_missing。"""
     pairs = [(c.split(".")[0].upper(), m) for c, m in pairs]
     _now = now_tpe()
@@ -1939,7 +2115,60 @@ def fresh_prices(pairs: Iterable[tuple]) -> Dict:
             reasons[code] = "stale"
         else:
             prices[code] = q["price"]
-    return {"prices": prices, "reasons": reasons}
+    # ★ 2026-12-17 站主核准：MIS、富果都拿不到今天的價時（12/17 MIS 幾乎整天沒回，安全網 10:50～12:01 等時段沒有價），
+    # 改用最近一輪全市場快照裡「已通過快照全部關卡」的備援價（鉅亨 → Yahoo 股市 → 富果）。不另外發請求。
+    # MIS 明確回「今天尚無成交」（no_trade）的不補；快照太舊、來源被降級、成交時間太舊的都不收。
+    sources = {}
+    if not _closed and _trading_day_open(_now):
+        need = [c for c, _m in pairs if c not in prices and reasons.get(c) != "no_trade"]
+        if need:
+            try:
+                bk = _snapshot_backup_prices(need, today)
+            except Exception as e:
+                logger.warning(f"fresh_prices 快照備援讀取失敗：{type(e).__name__}")
+                bk = {}
+            for c, (px, src, t) in bk.items():
+                prices[c] = px
+                reasons.pop(c, None)
+                sources[c] = {"src": src, "time": t}
+    return {"prices": prices, "reasons": reasons, "sources": sources}
+
+
+_SNAP_FB_MAX_AGE = 420       # 快照開始抓取距今不超過 7 分鐘（快照每 5 分鐘一輪）
+_SNAP_FB_LAG_SEC = 900       # 活躍股成交時間距今超過 15 分鐘不收（稀疏成交的不套，見 _sparse_trader）
+
+
+def _snapshot_backup_prices(codes: List[str], today: str, now: Optional[datetime] = None) -> Dict[str, tuple]:
+    """最近一輪盤中快照的備援列（鉅亨、Yahoo 股市、富果；快照時已通過逐列、新鮮度、昨收核對）。
+    回 {code: (price, 來源, 成交時間)}。只給風控安全網在 MIS、富果都沒有今天價時使用（2026-12-17）。"""
+    from stock_universe import _get_live_snapshot
+    snap = _get_live_snapshot()
+    if not snap or not snap.get("at"):
+        return {}
+    started = snap.get("started_at") or (snap["at"] - (snap.get("secs") or 0))
+    if time.time() - started > _SNAP_FB_MAX_AGE:
+        return {}
+    n = now or now_tpe()
+    nsec = n.hour * 3600 + n.minute * 60 + n.second
+    out: Dict[str, tuple] = {}
+    for src, key in (("cnyes", "quotes_cnyes"), ("yahoo", "quotes_yahoo"), ("fugle", "quotes_fugle")):
+        if _demoted(src):
+            continue
+        rows = snap.get(key) or {}
+        for c in codes:
+            if c in out or c not in rows:
+                continue
+            r = rows[c]
+            if not isinstance(r, (list, tuple)) or len(r) < 5:
+                continue
+            px, vol, t, d = r[0], r[2], r[3], r[4]
+            ts = hms_sec(t)
+            if d != today or not isinstance(px, (int, float)) or isinstance(px, bool) or not px > 0 or ts is None or ts > nsec:
+                continue
+            if (vol or 0) >= _STALE_MIN_LOTS and not _sparse_trader({"code": c}) and nsec - ts > _SNAP_FB_LAG_SEC:
+                continue
+            out[c] = (float(px), src, str(t)[:8])
+    return out
 
 
 # ── 2026-12-09 站主核准「盤中即時報價 30 秒內」：重點清單熱報價層 ──────────────────────────────

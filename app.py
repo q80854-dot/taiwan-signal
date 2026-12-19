@@ -206,8 +206,8 @@ def _final_rechecking(read, today: str, now) -> bool:
 # （_overdue_prev 不匯出：它在 scheduled_jobs 內以 global 重新綁定，這裡的副本會過期。）
 from scheduled_jobs import (  # noqa: F401
     BackgroundScheduler, CronTrigger, EVENT_JOB_ERROR, EVENT_JOB_MISSED, pytz, TZ_TAIPEI, scheduler, SCHEDULER_OK,
-    job_morning_brief, _REPORT_AI_RETRY_MIN, _REPORT_LABEL, _REPORT_PART_LIMIT, _tg_len, _clusters, _split_report, _push_report_tg, _schedule_report_ai_retry,
-    _report_ai_retry, _tw_market_closed_today, job_premarket_report, job_postmarket_report, job_report_boot_catchup, job_prune_ohlcv_hourly,
+    job_morning_brief, _REPORT_AI_RETRY_MIN, _REPORT_LABEL, _REPORT_PART_LIMIT, _tg_len, _clusters, _split_report, _push_report_tg, _schedule_report_ai_retry, _schedule_report_ai_retry_inner,
+    _report_ai_retry, _report_ai_gave_up, _tw_market_closed_today, job_premarket_report, job_postmarket_report, job_report_boot_catchup, job_prune_ohlcv_hourly,
     job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, job_premarket_scan,
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
     job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
@@ -297,10 +297,12 @@ def setup_scheduler():
     scheduler.add_job(job_intraday_check,   CronTrigger(hour="9-13", minute="*", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_check", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_intraday_snapshot, CronTrigger(hour="9-13", minute="*/5", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="intraday_snapshot", replace_existing=True, max_instances=1, coalesce=True)
     # 2026-12-09 站主核准「盤中即時報價 30 秒內」：重點清單（畫面要求的代號最多 100 檔＋進行中訊號與站主自選股最多 50 檔，每輪最多 150 檔）
-    # 每 30 秒更新（:15、:45 秒，錯開每分鐘 :00 的到價檢查與 :30 的指數取點；工作內只在 09:00～13:24:30 交易日執行）
+    # 每 30 秒更新（:15、:45 秒，錯開每分鐘 :00 的到價檢查與 :07、:37 的指數取點；工作內只在 09:00～13:24:30 交易日執行）
     scheduler.add_job(job_hot_quotes, CronTrigger(hour="9-13", minute="*", second="15,45", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="hot_quotes", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=10)
     # 2026-12-08 今日分時即時化：每分鐘取一次指數（站主原選每 20 秒，同日 MIS 限流後改回每分鐘；加權＋櫃買合併 1 個 MIS 請求，走全域節流與斷路）
-    scheduler.add_job(job_index_tick, CronTrigger(hour="9-13", minute="*", second="30", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="index_tick", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=15)
+    # 2026-12-16 站主核准改為每 30 秒嘗試取點（每分鐘 :07、:37 秒：避開 :00 的到價檢查與 5 分鐘快照、:15／:45 的熱報價同時啟動），
+    # 每分鐘多 1 個 MIS 請求；分時線仍每分鐘一點（同分鐘以較新取點為準）。上一輪未完成（max_instances=1）或延遲超過 15 秒時該輪略過
+    scheduler.add_job(job_index_tick, CronTrigger(hour="9-13", minute="*", second="7,37", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="index_tick", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=15)
     # 2026-12-08 站主「沒抓到的部分補齊」：收盤後用證交所官方每 5 秒指數把今日分時整條換掉（13:40～15:50，工作內判斷時間與是否已完成）
     scheduler.add_job(job_index_backfill, CronTrigger(hour="13-15", minute="*/10", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="index_backfill", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_final_bars, CronTrigger(hour="13-16", minute="*/10", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="final_bars", replace_existing=True, max_instances=1, coalesce=True)
@@ -3497,6 +3499,10 @@ def api_stock_report(code):
     try:
         import reports
         rep = reports.get_stock_report(code)
+        # ★ 2026-12-17 站主「AI 財報一直錯誤」：AI 失敗時存下的規則版會被當天快取住，之後按「重新產生」也只拿回
+        # 同一份規則版、不會再試 AI。今天已存的是規則版時，按產生就重新試一次（仍受下面的次數上限）；AI 版照舊用快取。
+        if rep and request.args.get("build") == "1" and rep.get("narrative_source") != "ai":
+            rep = None
         if not rep and request.args.get("build") == "1":
             # 2026-12-03 資安稽核：產生報告會耗用共用額度；要求網頁自己的 X-TS 標頭，
             # 別的網站無法用連結或圖片讓已登入的人在不知情下觸發（跨站請求帶不了自訂標頭）

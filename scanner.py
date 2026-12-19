@@ -2793,6 +2793,9 @@ class TWScanEngine:
             prices = {t: by_code[t.split(".")[0].upper()] for t in tickers if t.split(".")[0].upper() in by_code}
             if fp["reasons"]:
                 logger.info(f"check_intraday_price_alerts: 未納入比對 {fp['reasons']}")
+            _bk_src = fp.get("sources") or {}     # 2026-12-17：用了快照備援價的代號（警示訊息註明來源）
+            if _bk_src:
+                logger.info(f"check_intraday_price_alerts: {len(_bk_src)} 檔改用盤中快照備援價 {_bk_src}")
         except Exception as e:
             logger.warning(f"check_intraday_price_alerts: 批次抓現價失敗: {e}")
             self._intraday_blind_track(today, tickers, {})
@@ -2823,6 +2826,9 @@ class TWScanEngine:
             price = prices[ticker]
             direction = sig.get("direction")
             sl, tp1 = sig.get("stop_loss"), sig.get("tp1")
+            _bs = _bk_src.get(str(ticker).split(".")[0].upper())
+            _src_note = (f"\n（價格來源：{ {'cnyes': '鉅亨網', 'yahoo': 'Yahoo 股市', 'fugle': '富果'}.get(_bs['src'], _bs['src']) }備援，"
+                         f"成交時間 {_bs['time']}；證交所即時報價暫時抓不到）") if _bs else ""
             hit_sl = sl and ((direction == "buy" and price <= sl) or (direction == "sell" and price >= sl))
             hit_tp1 = tp1 and ((direction == "buy" and price >= tp1) or (direction == "sell" and price <= tp1))
             if not (hit_sl or hit_tp1):
@@ -2840,11 +2846,11 @@ class TWScanEngine:
                 if hit_sl:
                     send_alert(
                         f"🔴 盤中警示：{sig.get('name','')}（{sig.get('code','')}）現價 {price:.2f} 已觸及停損 {sl:.2f}\n"
-                        f"若尚未在券商端設定停損單，請儘速確認部位", "warning")
+                        f"若尚未在券商端設定停損單，請儘速確認部位" + _src_note, "warning")
                 else:
                     send_alert(
                         f"✅ 盤中警示：{sig.get('name','')}（{sig.get('code','')}）現價 {price:.2f} 已觸及 TP1 {tp1:.2f}\n"
-                        f"可考慮依原計畫分批出場", "info")
+                        f"可考慮依原計畫分批出場" + _src_note, "info")
             except Exception as e:
                 logger.warning(f"check_intraday_price_alerts 通知失敗 {sig_id}: {e}")
         if alerted:

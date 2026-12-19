@@ -420,6 +420,12 @@ def get_taifex(force: bool = False) -> Dict:
                     return _cache["v"]
         f = fetch_taifex()
         f["fetched_at"] = time.time()
+        try:                                       # 2026-12-17：期貨籌碼 OpenAPI 與網站 CSV 都失敗時計入連續失敗
+            import source_watch
+            _okf = bool((f.get("futures") or {}).get("items"))
+            source_watch.outcome("taifex", _okf, "" if _okf else "期貨三大法人：OpenAPI 與網站 CSV 都沒有資料")
+        except Exception:
+            pass
         for _ in range(3):
             base = _cache["v"]
             v = apply_finmind(merge_keep_last(dict(f), base))
