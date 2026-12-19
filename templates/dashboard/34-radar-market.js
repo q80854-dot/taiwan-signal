@@ -103,12 +103,12 @@ async function b7Run(t,quiet){
 async function b7Full(){
   try{const r=await(await fetch('/api/backtest/full/run?universe=tw50',{method:'POST',headers:{'X-TS':'1'}})).json();toast(r.status==='already_running'?'全市場回測已在執行中':'已開始 TW50 回測，完成後自動更新');}catch(e){toast('啟動失敗');}
   if(_x7._pfull)return;_x7._pfull=1;   /* 12/20 UI 稽核：每按一次就多開一條輪詢 → 同時只留一條 */
-  const poll=async()=>{_x7.full=await x6Get('/api/backtest/full/result',0);b7Draw();const st=((_x7.full||{}).progress||{}).status;if(st==='running'&&window._curPage==='backtest')setTimeout(poll,5000);else _x7._pfull=0;};setTimeout(poll,2000);
+  const poll=async()=>{let next=false;try{_x7.full=await x6Get('/api/backtest/full/result',0);b7Draw();const st=((_x7.full||{}).progress||{}).status;if(st==='running'&&window._curPage==='backtest'){setTimeout(poll,5000);next=true;}}finally{if(!next)_x7._pfull=0;}};setTimeout(poll,2000);
 }
 async function b7Portfolio(){
   try{const r=await(await fetch('/api/backtest/portfolio/run?universe=tw50',{method:'POST',headers:{'X-TS':'1'}})).json();toast(r.status==='already_running'?'組合級回測已在執行中':'已開始組合級回測（共享帳戶），完成後自動更新');}catch(e){toast('啟動失敗');}
   if(_x7._pport)return;_x7._pport=1;
-  const poll=async()=>{_x7.port=await x6Get('/api/backtest/portfolio/result',0);b7Draw();const st=((_x7.port||{}).progress||{}).status;if(st==='running'&&window._curPage==='backtest')setTimeout(poll,5000);else _x7._pport=0;};setTimeout(poll,2000);
+  const poll=async()=>{let next=false;try{_x7.port=await x6Get('/api/backtest/portfolio/result',0);b7Draw();const st=((_x7.port||{}).progress||{}).status;if(st==='running'&&window._curPage==='backtest'){setTimeout(poll,5000);next=true;}}finally{if(!next)_x7._pport=0;}};setTimeout(poll,2000);
 }
 const b7Tpe=s=>{if(!s)return '';const t=new Date(s).getTime();return isNaN(t)?'':new Date(t+8*3600e3).toISOString().slice(0,16).replace('T',' ');};   /* NEW-09：完成時間改顯示台北時間 */
 /* 12/06 UI5：TW50 排行與組合級回測——無法定義的指標（undefined_metrics）與沒有勝負筆數的勝率顯示「—」，不顯示 0 */

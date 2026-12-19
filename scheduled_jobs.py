@@ -3404,7 +3404,7 @@ def _on_job_max_instances(event):
             return
         _alert_once(f"jobbusy:{jid}",
                     f"排程工作「{jid}」上一輪還沒結束，這一輪被略過\n"
-                    f"預定：{getattr(event, 'scheduled_run_time', '?')}\n"
+                    f"預定：{'、'.join(str(t) for t in (getattr(event, 'scheduled_run_times', None) or [])) or '?'}\n"
                     f"可能原因：外部來源或資料庫回應很慢、工作卡住。請到系統檢查頁確認這項工作的最近執行結果。",
                     "warning", ttl_sec=3600)
     except Exception as e:

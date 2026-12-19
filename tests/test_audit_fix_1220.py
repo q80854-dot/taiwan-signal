@@ -37,7 +37,7 @@ def test_cache_fill_lock_single_flight(client, monkeypatch):
         t.join(10)
     assert len(out) == 4 and all(o and o.get("ok") for o in out)
     assert len(calls) == 1, f"同一快取鍵應只重算一次，實際 {len(calls)} 次"
-    assert not any(lk.locked() for lk in protect._fill_locks.values())
+    assert not protect._fill_locks, "用完的重算鎖要從表上移除（人數歸零）"
 
 
 def test_stock_report_busy_does_not_charge_quota(monkeypatch):
@@ -166,3 +166,28 @@ def test_daily_summary_labels_old_market_data_date():
     mo["index"]["twii"]["date"] = today.strftime("%Y-%m-%d")
     r = explain.daily_summary_text([], mo, {})
     assert "收盤資料" not in r["market"] and r["headline"].startswith("今日掃描")
+
+
+def test_quote_falls_back_to_listing_master(monkeypatch, client):
+    """Codex 12/20 審查：研究清單排除今天沒成交的冷門標的，不能只憑它回 404；掛牌總表有的代號照常查報價。"""
+    import realtime
+    uni = [{"code": f"{1000 + i}", "market": "TSE"} for i in range(600)]
+    monkeypatch.setattr(SU, "build_full_universe", lambda *a, **k: uni)
+    monkeypatch.setitem(SU._master, "map", {"00999B.TWO": {"code": "00999B", "market": "OTC", "name": "冷門"}})
+    seen = []
+    monkeypatch.setattr(realtime, "get_quote", lambda c, mk=None: seen.append((c, mk)) or {"price": 1.0})
+    r = client.get("/api/quote/00999B")
+    assert r.status_code == 200 and seen == [("00999B", "OTC")]
+    assert client.get("/api/quote/9999Z").status_code == 404          # 兩份表都沒有：不打外部來源
+    monkeypatch.setitem(SU._master, "map", None)                       # 掛牌總表還沒載入：不擅自判定不存在
+    seen.clear()
+    client.get("/api/quote/9999Z")
+    assert seen == [("9999Z", None)]
+
+
+def test_max_instances_alert_shows_scheduled_times(monkeypatch):
+    sent = []
+    monkeypatch.setattr(SJ, "_alert_once", lambda k, m, lv, ttl_sec=0, **kw: sent.append(m))
+    ev = type("E", (), {"job_id": "postmarket_report", "scheduled_run_times": ["2026-12-21 21:35:00+08:00"]})()
+    SJ._on_job_max_instances(ev)
+    assert "2026-12-21 21:35" in sent[0]

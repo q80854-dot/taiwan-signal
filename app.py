@@ -3364,9 +3364,13 @@ def _backfill_try_claim() -> bool:
 
 
 def _run_backfill_bg(margin_days_back, revenue_months_back, claimed=False):
-    from state_store import store
     if not claimed and not _backfill_try_claim():
         return
+    try:
+        from state_store import store
+    except Exception:
+        _backfill_running.clear()       # 取得執行權後的任何失敗都要放掉（12/20 Codex 審查）
+        raise
     try:
         from data_fetcher import backfill_margin_history
         from fundamentals import backfill_monthly_revenue_history

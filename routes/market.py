@@ -404,7 +404,19 @@ def api_quote(code):
         for s in _uni:
             if s.get("code") == c:
                 mk = s.get("market"); break
-        if mk is None and len(_uni) >= 500:          # 清單正常（全市場）卻找不到：不是上市櫃代號，不打外部來源
+        master_ok = False
+        if mk is None:
+            # 研究清單排除今天沒成交的冷門標的；再查官方掛牌總表（只用已載入的表，不在請求裡觸發下載）（12/20 Codex 審查）
+            try:
+                import stock_universe as _su
+                if _su._master.get("map"):
+                    master_ok = True
+                    _v = _su.listed_not_in_today(f"{c}.TW") or _su.listed_not_in_today(f"{c}.TWO")
+                    if _v:
+                        mk = _v.get("market")
+            except Exception:
+                master_ok = False
+        if mk is None and len(_uni) >= 500 and master_ok:   # 清單與掛牌總表都正常卻找不到：不是上市櫃代號，不打外部來源
             return jsonify({"ok": False, "code": c, "error": "查無此代號"}), 404
         if not _core._QUOTE_SEM.acquire(timeout=_core._QUOTE_WAIT_SEC):
             return jsonify({"ok": False, "code": c, "error": "即時報價查詢忙碌，請稍後再試"}), 200

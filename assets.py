@@ -87,7 +87,7 @@ def _load() -> Dict:
         html = open(SRC, encoding="utf-8").read()
         shell, assets = split(html)
         shell_b = shell.encode("utf-8")
-        for k in [k for k in _state if "_pub" in k]:      # 舊版的非站主版本一併作廢
+        for k in [k for k in _state if k.endswith("_pub")]:      # 舊版的非站主版本一併作廢
             _state.pop(k, None)
         _state.update({"mtime": mt, "shell": shell_b, "full": html.encode("utf-8"), "assets": assets,
                        "shell_etag": hashlib.sha256(shell_b).hexdigest()[:20],
@@ -112,12 +112,17 @@ def strip_owner_only(html: str) -> str:
 
 
 def _public(st: Dict, key: str) -> Tuple[bytes, str]:
+    """非站主版本：(內容, ETag) 存成一個項目，並在鎖內確認仍是同一版原始檔才寫入（12/20 Codex 審查：避免並行時讀到半套或舊版）。"""
     pk = key + "_pub"
-    if pk not in st:
-        b = strip_owner_only(st[key].decode("utf-8")).encode("utf-8")
-        st[pk] = b
-        st[pk + "_etag"] = hashlib.sha256(b).hexdigest()[:20]
-    return st[pk], st[pk + "_etag"]
+    v = st.get(pk)
+    if v is None:
+        src, mt = st[key], st.get("mtime")
+        b = strip_owner_only(src.decode("utf-8")).encode("utf-8")
+        v = (b, hashlib.sha256(b).hexdigest()[:20])
+        with _lock:
+            if st.get("mtime") == mt and st.get(key) is src:
+                st[pk] = v
+    return v
 
 
 def page(owner: bool = True) -> Tuple[bytes, str]:
