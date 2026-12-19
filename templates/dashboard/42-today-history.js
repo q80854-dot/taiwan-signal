@@ -21,9 +21,9 @@ function v4oAttn(){
     :fr._err?'<div class="o-lbl" style="padding:2px 0">資料狀態暫時讀不到，稍後會自動重試</div>'
     :(!it.length?'<div class="o-lbl" style="padding:2px 0">資料狀態未取得</div>'
     :`<div style="display:flex;flex-direction:column;gap:6px">
-      <div style="display:flex;align-items:center;gap:8px"><span class="fresh-dot ${late.length?'warn':'ok'}"></span><span style="font-size:13px">${okN}/${it.length} 項資料已是最新</span></div>
+      <div style="display:flex;align-items:center;gap:8px"><span class="fresh-dot ${late.length||unkN?'warn':'ok'}"></span><span style="font-size:13px">${okN}/${it.length} 項資料已是最新</span></div>
       ${late.length?`<div style="font-size:12px;line-height:17px;color:var(--c-warn,var(--warn))">尚未更新：${late.slice(0,3).map(i=>v4oE(i.name)).join('、')}${late.length>3?' 等 '+late.length+' 項':''}（多為官方尚未公布）</div>`:''}
-      ${unkN?`<div style="font-size:12px;line-height:17px;color:var(--t3)">另有 ${unkN} 項今天還沒有資料（多半是官方還沒公布）；缺的資料不會拿舊的充當今天的，詳見資料狀態頁</div>`:''}
+      ${unkN?`<div style="font-size:12px;line-height:17px;color:var(--t3)">另有 ${unkN} 項目前讀不到資料日期（剛重啟或來源暫時讀不到）；缺的資料不會拿舊的充當今天的，詳見資料狀態頁</div>`:''}
       <div style="font-size:11px;color:var(--t3)">${scanT?'最後掃描 '+v4oE(scanT)+' · ':''}檢查時間 ${fr.now?v4oE(String(fr.now).slice(5,16)):'—'}</div></div>`);
   /* ★ 2026-12-02 Codex 實作規劃 U2 [10]：第一行固定回答「今天正式訊號定案了沒、幾檔」——合法零筆、未定案、休市各有文字，不用跨卡片拼湊 */
   /* Codex 第 5 輪：快取的定案狀態不是今天的（跨日沒重新整理）就不用，不把昨日定案說成今日；

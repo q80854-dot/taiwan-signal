@@ -210,6 +210,9 @@ def daily_summary_text(signals: List[Dict], market_overview: Dict, scan_stats: D
 
     headline = (f"今日掃描 {scanned_str}，產生 {len(signals)} 個訊號"
                 f"（做多 {len(buy)}、做空 {len(sell)}）")
+    # 2026-12-20 UI 稽核：休市日沒有掃描，原本寫「今日掃描 暫無，產生 0 個訊號」像是系統壞掉
+    if scan_stats.get("market_closed") and not scanned and not signals:
+        headline = "今天休市，沒有盤後掃描與新訊號"
 
     # ── 市場環境（correct-or-暫無）──
     idx = market_overview.get("index", {}) or {}
@@ -238,6 +241,10 @@ def daily_summary_text(signals: List[Dict], market_overview: Dict, scan_stats: D
                 "中性" if score >= 40 else "悲觀" if score >= 20 else "極度悲觀")
         mkt_bits.append(f"市場情緒{mood}（{score}/100）")
     market = "｜".join(mkt_bits) if mkt_bits else "暫無"
+    # 2026-12-20 UI 稽核：休市日（或當天還沒收盤）顯示的是前一個交易日的資料，必須標出資料日期，不可當成今天
+    _dd = str(twii.get("date") or foreign.get("date") or "").replace("-", "")[:8]
+    if mkt_bits and len(_dd) == 8 and _dd.isdigit() and _dd != now.strftime("%Y%m%d"):
+        market = f"（{int(_dd[4:6])}/{int(_dd[6:8])} 收盤資料）" + market
 
     # ── 重點（等級分布、最強前三、方向傾向）──
     points: List[str] = []

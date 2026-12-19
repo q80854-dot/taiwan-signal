@@ -350,7 +350,8 @@ def test_head_links_apple_icon():
 
 # ── Codex #11／#14／#15：前端 ──
 def _js(name):
-    return open(app_module.os.path.join(app_module.TEMPLATE_DIR, "dashboard", name), encoding="utf-8").read()
+    from tests._appsrc import dashboard_part
+    return dashboard_part(name)   # 12/20 大檔切成同號字母段，一起讀
 
 
 def test_report_switch_ignores_stale_response():
@@ -1359,3 +1360,22 @@ def test_taifex_claude_review_1208(monkeypatch):
     assert freshness.current_dates().get("taifex") is None      # 舊版（無版本標記）期貨日期不採用
     from pathlib import Path
     assert "if(d.date>todayISO()||d.date<_txShown||" in Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
+
+
+def test_pre_scan_restart_pauses_scheduler_before_kill(monkeypatch):
+    """2026-12-20：16:15 主動重啟先暫停排程，避免關閉中的執行緒池再收工作（每天兩筆假錯誤）。"""
+    import scheduled_jobs as sj
+    import data_fetcher
+    import os
+    from scanner import scanner
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda *a, **k: {"session": "after_close"})
+    monkeypatch.setattr(type(scanner), "is_scanning", property(lambda self: False))
+    order = []
+
+    class _S:
+        def pause(self): order.append("pause")
+        def resume(self): order.append("resume")
+    monkeypatch.setattr(sj, "scheduler", _S())
+    monkeypatch.setattr(os, "kill", lambda *a: order.append("kill"))
+    sj.job_pre_scan_restart()
+    assert order[:2] == ["pause", "kill"]

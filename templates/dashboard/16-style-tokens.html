@@ -240,5 +240,15 @@ html[data-theme] .top-r>*{flex-shrink:0}
 @media(max-width:900px){.k8-ord{grid-template-columns:1fr}}
 @media(max-width:560px){.k8-info{grid-template-columns:1fr}.k8-x .k8-t13{display:none}.k8-blk .o-inset{grid-template-columns:repeat(2,minmax(0,1fr))!important}.k8-seg button{padding:0 9px}}
 @media(pointer:coarse){.k8-seg button{min-height:36px}}
+/* 2026-12-20 UI 稽核：①跳到主要內容在深色主題是淺底白字（對比 1.17）→ 固定深底白字；②熱圖淺色格與頭像在深色主題是刺眼粉彩、
+   中間色格白字對比不足 → 深色主題改半透明底與深字；③手機觸控目標補到 44px */
+.skip-link{background:#1b2333!important;color:#fff!important}
+[data-theme=dark] .x6-t.u2,[data-theme=dark] .x6-t.d2{color:#101318}
+[data-theme=dark] .x6-t.u1{background:rgba(200,35,26,.2);color:#ff9a90}
+[data-theme=dark] .x6-t.d1{background:rgba(11,122,64,.24);color:#7fd9a6}
+[data-theme=dark] .o-av.c{background:rgba(195,63,60,.22);color:#ff9e9b}
+[data-theme=dark] .o-av.b{background:rgba(37,99,184,.24);color:#9cc2f2}
+[data-theme=dark] .o-av.a{background:rgba(138,97,0,.3);color:#f2cd6b}
+@media(pointer:coarse){.hamburger,.bell,.top-r .btn{min-width:44px!important;min-height:44px!important}}
 </style>
 </head>

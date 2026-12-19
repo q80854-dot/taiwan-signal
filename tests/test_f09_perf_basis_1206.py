@@ -200,7 +200,7 @@ def test_frontend_risk_wording_segments():
     assert "組合硬上限" not in seg33 and "組合風險上限</span>" not in seg33
     assert "組合風險警示（不擋單）" in seg33 and "未平倉風險上限（實際硬閘）" in seg33
     assert "組合風險硬上限" not in seg34 and "未平倉風險上限<b>" in seg34
-    body = open("templates/dashboard/20-body.html", encoding="utf-8").read()
+    body = open("templates/dashboard/17-body-pages.html", encoding="utf-8").read() + open("templates/dashboard/20-body.html", encoding="utf-8").read()
     i = body.index("<p>6. <b>部位與風控</b>")
     assert "超過 15% 只在組合風險面板警示，不擋新訊號" in body[i:i + 400]
 

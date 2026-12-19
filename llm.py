@@ -209,20 +209,30 @@ def configured_providers() -> list:
     return list(_candidates())
 
 
-def complete(system: str, user: str, max_tokens: int = 4000, timeout: int = 60) -> str | None:
-    """用可用的供應商產生文字，第一家失敗就依序改試下一家。全部失敗／無金鑰回 None（呼叫端退回規則式）。"""
+def complete(system: str, user: str, max_tokens: int = 4000, timeout: int = 60,
+             budget_sec: float | None = None) -> str | None:
+    """用可用的供應商產生文字，第一家失敗就依序改試下一家。全部失敗／無金鑰回 None（呼叫端退回規則式）。
+    budget_sec：整體時間上限（2026-12-20 效能稽核：網頁請求當下產生個股 AI 財報時，原本最久約 7 分鐘佔住網頁執行緒；
+    給了上限就在期限內收手、退回規則版）。None＝照舊（排程報告用各家自己的預算）。"""
+    import time as _t
     fns = {"gemini": _gemini, "groq": _groq, "anthropic": _anthropic}
     cands = _candidates()
+    t_end = (_t.monotonic() + budget_sec) if budget_sec else None
     for i, provider in enumerate(cands):
         fn = fns.get(provider)
         if not fn:
             continue
+        left = (t_end - _t.monotonic()) if t_end else None
+        if left is not None and left < _GEMINI_MIN_TRY_SEC:
+            logger.warning(f"llm.complete 已用完時間上限 {budget_sec:.0f} 秒，不再改試 {provider}")
+            break
         try:
             if provider == "gemini":
                 # 後面還有別家可接手時，Gemini 不再等滿 3 次（最壞約 5 分鐘），盡快交給下一家
-                text = fn(system, user, max_tokens, timeout, i < len(cands) - 1)
+                _kw = {"budget_sec": left} if left is not None else {}
+                text = fn(system, user, max_tokens, timeout, i < len(cands) - 1, **_kw)
             else:
-                text = fn(system, user, max_tokens, timeout)
+                text = fn(system, user, max_tokens, int(min(timeout, left)) if left is not None else timeout)
             if text:
                 return text
             logger.warning(f"llm.complete({provider}) 沒有可用輸出，改試下一家")
@@ -431,16 +441,19 @@ def _gemini_fallbacks(primary: str, need_tokens: int, budget_sec: float = 10) ->
     return _pick_gemini_fallbacks(cached, primary, need_tokens)[:_GFB_MAX]
 
 
-def _gemini(system: str, user: str, max_tokens: int, timeout: int, quick: bool = False) -> str | None:
+def _gemini(system: str, user: str, max_tokens: int, timeout: int, quick: bool = False,
+            budget_sec: float | None = None) -> str | None:
     import time
-    # 免費版 Gemini 有時很慢，給足讀取時間（至少 90 秒）
+    # 免費版 Gemini 有時很慢，給足讀取時間（至少 90 秒）；有整體上限時讀取逾時不超過上限
     timeout = max(timeout, 90)
+    if budget_sec is not None:
+        timeout = min(timeout, max(int(budget_sec), 1))
     # ★ 2026-12-17：Gemini 3.x 會先「思考」，思考的 token 也算在 maxOutputTokens 裡；呼叫端給的 4000 常被用完而截斷
     # （日誌 12/11～12/17 共 9 次「輸出被 maxOutputTokens 截斷」，含 12/11 盤後 3 次、12/17 盤前 2 次）。
     # 上限拉到 16000（只按實際用量計，免費方案不另計費）；截斷仍視為失敗，不發半篇。
     max_tokens = max(max_tokens, _GEMINI_MIN_OUT)
     model = _model("gemini")
-    t_end = time.monotonic() + _GEMINI_BUDGET_SEC
+    t_end = time.monotonic() + (min(_GEMINI_BUDGET_SEC, budget_sec) if budget_sec is not None else _GEMINI_BUDGET_SEC)
 
     def left() -> float:
         return t_end - time.monotonic()

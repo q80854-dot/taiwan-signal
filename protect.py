@@ -74,6 +74,10 @@ BAN_SECS = 900
 _denies, _banned = {}, {}
 _cache: "OrderedDict[tuple, tuple]" = OrderedDict()
 _cache_lock = threading.Lock()
+# 12/20 系統稽核（效能 M5）：快取到期的瞬間，多個請求同時沒命中就會各自重算同一份重資料（例如 /api/market）。
+# 依快取鍵加一把「重算鎖」：第一個請求重算，其他人最多等 FILL_WAIT 秒、算完直接拿快取；等太久就照舊自己算。
+_fill_locks: "dict[tuple, threading.Lock]" = {}
+FILL_WAIT = 8.0
 _sem = threading.BoundedSemaphore(HEAVY_CONCURRENCY)
 STATS = {"cache_hit": 0, "cache_miss": 0, "limited": 0, "busy": 0, "bad_param": 0, "banned": 0}
 
@@ -241,6 +245,23 @@ def after_auth_guard():
                 r = Response(ent[2], status=200, content_type=ent[1])
                 r.headers["X-Cache"] = "HIT"
                 return r
+        with _cache_lock:
+            if len(_fill_locks) > 2000:
+                for _k in [k for k, lk in _fill_locks.items() if not lk.locked()]:
+                    _fill_locks.pop(_k, None)
+            lk = _fill_locks.setdefault(key, threading.Lock())
+        if lk.acquire(timeout=FILL_WAIT):
+            g._pc_fill = lk
+            with _cache_lock:
+                ent = _cache.get(key)
+                if ent and ent[0] > time.time():          # 等鎖期間別人已經算好
+                    _cache.move_to_end(key)
+                    STATS["cache_hit"] += 1
+                    r = Response(ent[2], status=200, content_type=ent[1])
+                    r.headers["X-Cache"] = "HIT"
+                    g._pc_fill = None
+                    lk.release()
+                    return r
         STATS["cache_miss"] += 1
         g._pc_key, g._pc_ttl = key, ttl
     if _is_heavy(p):
@@ -384,6 +405,13 @@ def after(resp):
 
 
 def teardown(_exc):
+    lk = getattr(g, "_pc_fill", None)
+    if lk is not None:
+        g._pc_fill = None
+        try:
+            lk.release()
+        except RuntimeError:
+            pass
     if getattr(g, "_pc_sem", False):
         g._pc_sem = False
         try:

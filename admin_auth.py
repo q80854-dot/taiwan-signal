@@ -298,9 +298,15 @@ def _deny():
     return resp
 
 
+# 2026-12-20 資安稽核：/api/admin/*（推播帳本、排程、補發、掃描漏斗等）原本不在第二層密碼保護內。
+# 登入／登出／狀態本身要能在未登入時呼叫，排除。ADMIN_AUTH_REQUIRED 沒開時 authed() 恆為 True，行為不變。
+_ADMIN_OPEN = ("/api/admin/login", "/api/admin/logout", "/api/admin/status")
+
+
 def guard():
-    """before_request：系統檢查／設定／稽核／診斷等後台 API 一律需登入。"""
-    if request.path.startswith(PROTECTED_PREFIXES) and not authed():
+    """before_request：系統檢查／設定／稽核／診斷、/api/admin/* 等後台 API 一律需登入。"""
+    p = request.path
+    if (p.startswith(PROTECTED_PREFIXES) or (p.startswith("/api/admin/") and p not in _ADMIN_OPEN)) and not authed():
         return _deny()
     return None
 
