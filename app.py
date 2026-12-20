@@ -3158,6 +3158,350 @@ def _bt_ticker(ticker: str) -> str:
     return t + ".TW"
 
 
+# ═══ 背景回測共用：工作權、run_id、終態判定、結果寫入（2026-12-20 外部工程審查 B01～B06）═══
+# · B04：路由先在鎖內取得工作權（_bt_try_claim）、拿到 run_id 後才啟動執行緒；啟動失敗釋放。原本路由只查旗標、
+#   背景執行緒開始後才設旗標，連點兩下可能兩次都回 started。
+# · B01：每個工作有 run_id；完整結果與完成狀態在同一筆交易寫入（store.set_meta_many）。結果寫不進去＝工作失敗，
+#   不顯示完成，並以站主告警通知；上一個成功報告保留，讀取 API 只把它標成「上次成功」。
+# · B02：終態分 ok／ok_no_trades／partial／insufficient_data／failed；回測函式回 {"error": ...} 時狀態不是 done。
+# · B03：完整股票池來源回空清單時不改跑台灣 50，回報「來源無資料」並記錄請求範圍與實際範圍。
+# · B05：進度固定 requested／processed／succeeded／insufficient／failed／skipped，完成時分母不縮小。
+# · B06：報表標頭；缺的一律 "unknown"，舊報告讀取時也不以現在的設定回填。
+# 回測引擎（backtester.py）若提供 coverage／RESULT_SCHEMA 等新欄位就採用，沒有就退回舊行為並標 unknown。
+_BT_KINDS = {   # 種類 → (執行中旗標的全域名稱, 進度鍵, 結果鍵)
+    "full": ("_full_backtest_running", "full_backtest_progress", "full_backtest_result"),
+    "portfolio": ("_portfolio_backtest_running", "portfolio_backtest_progress", "portfolio_backtest_result"),
+    "compare": ("_compare_backtest_running", "compare_backtest_progress", "compare_backtest_result"),
+    "short_gate_validation": ("_short_gate_validation_running", "short_gate_validation_progress",
+                              "short_gate_validation_result"),
+    "short_gate_validation_bear": ("_short_gate_validation_bear_running", "short_gate_validation_bear_progress",
+                                   "short_gate_validation_bear_result"),
+    "partial_exit": ("_partial_exit_bt_running", "partial_exit_bt_progress", "partial_exit_bt_result"),
+    "ablation": ("_ablation_bt_running", "ablation_bt_progress", "ablation_bt_result"),
+}
+_BT_CLAIM_LOCK = threading.Lock()
+_BT_ACTIVE = {}          # 種類 → 本程序正在跑的 run_id
+_BT_LOCAL_FAIL = {}      # 種類 → 連「失敗狀態」都寫不進資料庫時，留在本程序的終態（讀取 API 以此覆蓋卡住的 running）
+_BT_OK_OUTCOMES = ("ok", "ok_no_trades", "partial")
+_BT_COUNT_FIELDS = ("requested", "processed", "succeeded", "insufficient", "failed", "skipped")
+_BT_HEADER_FIELDS = ("run_id", "code_sha", "config_hash", "data_snapshot_id", "universe_asof", "cost_version",
+                     "execution_version", "cut_off", "result_schema")
+_BT_ITEMS_CAP = 200      # 進度裡最多列幾檔「沒有成功」的代號與原因（完整股票池可能上千檔）
+_TPE_TZ = timezone(timedelta(hours=8))
+
+
+class _BtSourceEmpty(Exception):
+    """股票池來源明確回空清單（B03）：不改跑預設清單。"""
+
+
+def _bt_event(kind):
+    return globals()[_BT_KINDS[kind][0]]
+
+
+def _bt_try_claim(kind):
+    """在鎖內「檢查是否在跑＋標記在跑」，回傳 (是否取得, run_id)。沒取得時 run_id 是正在跑的那一輪。"""
+    import uuid as _uuid
+    ev = _bt_event(kind)
+    with _BT_CLAIM_LOCK:
+        if ev.is_set():
+            return False, _BT_ACTIVE.get(kind) or "unknown"
+        ev.set()
+        rid = f"{kind}-{datetime.now(_TPE_TZ).strftime('%Y%m%d-%H%M%S')}-{_uuid.uuid4().hex[:6]}"
+        _BT_ACTIVE[kind] = rid
+        return True, rid
+
+
+def _bt_release(kind, run_id=None):
+    with _BT_CLAIM_LOCK:
+        cur = _BT_ACTIVE.get(kind)
+        if run_id is None or cur is None or cur == run_id:
+            _BT_ACTIVE.pop(kind, None)
+            _bt_event(kind).clear()
+
+
+def _bt_start(kind, target, args):
+    """路由用：先取得工作權再開執行緒，回傳 (是否新啟動, run_id)。執行緒啟動失敗時釋放工作權並拋出。"""
+    ok, rid = _bt_try_claim(kind)
+    if not ok:
+        return False, rid
+    try:
+        threading.Thread(target=target, args=args, kwargs={"run_id": rid, "claimed": True}, daemon=True).start()
+    except Exception:
+        _bt_release(kind, rid)
+        raise
+    return True, rid
+
+
+def _bt_mod_attr(mod, name):
+    try:
+        import importlib as _il
+        v = getattr(_il.import_module(mod), name, None)
+        return str(v) if v not in (None, "") else "unknown"
+    except Exception:
+        return "unknown"
+
+
+def _bt_header_start(run_id):
+    """工作開始時就確定的標頭欄位（程式版本、策略設定雜湊、成本／成交模型版本、結果格式）。"""
+    try:
+        import strategy_version as _sv
+        cfg = _sv.config_hash()[:12] or "unknown"
+    except Exception:
+        cfg = "unknown"
+    return {"run_id": run_id, "code_sha": (os.environ.get("RENDER_GIT_COMMIT") or "").strip() or "unknown",
+            "config_hash": cfg, "data_snapshot_id": "unknown", "universe_asof": "unknown",
+            "cost_version": _bt_mod_attr("costs", "COST_VERSION"),
+            "execution_version": _bt_mod_attr("execution", "EXECUTION_VERSION"),
+            "cut_off": "unknown", "result_schema": _bt_mod_attr("backtester", "RESULT_SCHEMA")}
+
+
+def _bt_header_of(result):
+    """讀取時的標頭：有存就照存的（缺欄補 unknown）；舊報告沒有標頭 → 全部 unknown，不用現在的設定回填。"""
+    h = result.get("report_header") if isinstance(result, dict) else None
+    h = h if isinstance(h, dict) else {}
+    out = {k: (h.get(k) if h.get(k) not in (None, "") else "unknown") for k in _BT_HEADER_FIELDS}
+    if out["run_id"] == "unknown" and isinstance(result, dict) and result.get("run_id"):
+        out["run_id"] = result["run_id"]
+    return out
+
+
+def _bt_int(v):
+    try:
+        return None if v is None or isinstance(v, bool) else int(v)
+    except Exception:
+        return None
+
+
+class _BtJob:
+    """一輪背景回測的狀態：run_id、請求範圍、進度回呼看到的處理數。"""
+
+    def __init__(self, kind, run_id, universe_mode=None, extra=None):
+        _flag, self.prog_key, self.res_key = _BT_KINDS[kind]
+        self.kind, self.run_id, self.universe_mode = kind, run_id, universe_mode
+        self.extra = dict(extra or {})
+        self.started_at = datetime.now(timezone.utc).isoformat()
+        self.header = _bt_header_start(run_id)
+        self.tickers = None           # 實際交給回測函式的清單（None＝由回測函式取預設清單）
+        self.seen = {"requested": None, "processed": None, "ticker": ""}
+
+    def base(self):
+        d = {"run_id": self.run_id, "kind": self.kind, "started_at": self.started_at}
+        if self.universe_mode is not None:
+            d["universe_mode"] = self.universe_mode
+            d["universe_requested"] = self.universe_mode
+        d.update(self.extra)
+        return d
+
+    def resolve_universe(self):
+        """完整股票池才在這裡展開；tw50 傳 None 讓回測函式取歷史成分股。來源回空清單不改跑台灣 50（B03）。"""
+        if self.universe_mode != "full":
+            return None
+        from stock_universe import build_universe
+        uni = build_universe()
+        self.header["universe_asof"] = datetime.now(_TPE_TZ).strftime("%Y-%m-%d %H:%M")
+        self.tickers = [s["ticker"] for s in (uni or []) if isinstance(s, dict) and s.get("ticker")]
+        if not self.tickers:
+            raise _BtSourceEmpty("來源無資料：完整即時掃描池（build_universe）回傳 0 檔，本次未執行，也未改跑台灣 50")
+        return self.tickers
+
+    def running(self, done, total, ticker, **more):
+        from state_store import store
+        self.seen.update(requested=total, processed=done, ticker=ticker)
+        d = dict(self.base(), status="running", done=done, total=total, ticker=ticker,
+                 requested=total, processed=done, succeeded=None, insufficient=None, failed=None, skipped=None)
+        d.update(more)
+        store.set_meta(self.prog_key, d)
+
+    def cb(self, done, total, ticker):
+        self.running(done, total, ticker)
+
+
+def _bt_coverage(job, result, succeeded):
+    """完成時的分母與分類。回測引擎有 coverage 就照用；沒有就用請求清單／進度回呼推得到的部分，推不到的標 None。"""
+    c = result.get("coverage") if isinstance(result, dict) else None
+    if isinstance(c, dict):
+        out = {k: _bt_int(c.get(k)) for k in _BT_COUNT_FIELDS}
+        items = [{"ticker": x.get("ticker"), "status": x.get("status"), "reason": x.get("reason") or ""}
+                 for x in (c.get("items") or []) if isinstance(x, dict) and x.get("status") not in ("ok", "succeeded")]
+        source = "engine"
+    else:
+        req = len(job.tickers) if job.tickers is not None else _bt_int(job.seen.get("requested"))
+        if req is None and isinstance(result, dict):
+            ur = result.get("universe_requested")
+            req = _bt_int(ur) if not isinstance(ur, (list, tuple)) else len(ur)
+        proc = _bt_int(job.seen.get("processed"))
+        if job.tickers is not None and not job.tickers:
+            proc = 0
+        out = {"requested": req, "processed": proc, "succeeded": succeeded,
+               "insufficient": None, "failed": None, "skipped": None}
+        items = []
+        nd = result.get("universe_no_data") if isinstance(result, dict) else None
+        if isinstance(nd, (list, tuple)):
+            items = [{"ticker": t, "status": "unclassified",
+                      "reason": "沒有日線、日線不足或載入失敗（回測引擎未細分原因）"} for t in nd]
+        source = "app_fallback"
+    if out["requested"] is not None and out["processed"] is not None and out["processed"] > out["requested"]:
+        out["requested"] = out["processed"]
+    known = [out[k] for k in ("succeeded", "insufficient", "failed", "skipped")]
+    if out["requested"] is not None and all(v is not None for v in known):
+        out["unclassified"] = max(0, out["requested"] - sum(known))
+    elif out["requested"] is not None and out["succeeded"] is not None:
+        out["unclassified"] = max(0, out["requested"] - out["succeeded"]
+                                  - sum(v for v in known[1:] if v is not None))
+    else:
+        out["unclassified"] = None
+    out["items_total"] = len(items)
+    out["items"] = items[:_BT_ITEMS_CAP]
+    out["coverage_source"] = source
+    return out
+
+
+def _bt_outcome(result, cov, n_trades):
+    """回傳 (終態, 錯誤說明)。終態：ok／ok_no_trades／partial／insufficient_data／failed。"""
+    if not isinstance(result, dict):
+        return "failed", "回測函式回傳格式不正確"
+    if "error" in result:
+        e = str(result.get("error") or "未知錯誤")
+        if e.startswith("來源無資料") or "資料不足" in e or "數據不足" in e:
+            return "insufficient_data", e
+        return "failed", e
+    if cov.get("succeeded") == 0:
+        if (cov.get("failed") or 0) > 0 and not (cov.get("insufficient") or 0):
+            return "failed", "沒有任何標的完成回測（全部失敗）"
+        return "insufficient_data", "沒有任何標的完成回測（有效 0 檔）"
+    if any((cov.get(k) or 0) > 0 for k in ("insufficient", "failed", "unclassified")):
+        return "partial", None
+    if n_trades == 0:
+        return "ok_no_trades", None
+    return "ok", None
+
+
+def _bt_finish(job, result, succeeded=None, n_trades=None):
+    """寫入終態。成功類（ok／ok_no_trades／partial）結果與進度同一筆交易寫入；失敗類只寫進度、不覆蓋上一個成功報告。"""
+    from state_store import store
+    cov = _bt_coverage(job, result, succeeded)
+    outcome, err = _bt_outcome(result, cov, n_trades)
+    req, proc = cov.get("requested"), cov.get("processed")
+    prog = dict(job.base(), status="done" if outcome in _BT_OK_OUTCOMES else "error", outcome=outcome,
+                done=proc if proc is not None else 0, total=req if req is not None else 0, ticker="",
+                finished_at=datetime.now(timezone.utc).isoformat(), **cov)
+    if job.tickers is not None:
+        prog["universe_actual_count"] = len(job.tickers)
+    if err:
+        prog["error"] = err
+    if outcome in _BT_OK_OUTCOMES:
+        hdr = dict(job.header)
+        hdr["data_snapshot_id"] = str(result.get("data_snapshot_id") or "unknown")
+        if result.get("universe_asof"):
+            hdr["universe_asof"] = str(result["universe_asof"])
+        cut = result.get("cut_off")
+        if not cut and isinstance(result.get("dates"), list) and result["dates"]:
+            cut = result["dates"][-1]
+        hdr["cut_off"] = str(cut) if cut else "unknown"
+        for k in ("result_schema", "cost_version", "execution_version"):
+            if result.get(k):
+                hdr[k] = str(result[k])
+        res = dict(result, run_id=job.run_id, report_header=hdr, outcome=outcome,
+                   coverage_summary={k: cov.get(k) for k in _BT_COUNT_FIELDS + ("unclassified",)})
+        if job.universe_mode is not None:
+            res["universe_requested"] = res.get("universe_requested", job.universe_mode)
+            res["universe_requested_mode"] = job.universe_mode
+        if job.tickers is not None:
+            res["universe_actual_count"] = len(job.tickers)
+        if store.set_meta_many({job.res_key: res, job.prog_key: prog}):
+            return outcome
+        prog = dict(prog, status="error", outcome="failed", write_failed=True,
+                    error="結果寫入資料庫失敗，本次回測未保存（上一個成功報告仍保留，可重新執行）")
+        why = "回測已算完，但結果寫入資料庫失敗"
+    else:
+        why = None
+    if not store.set_meta(job.prog_key, prog):
+        _BT_LOCAL_FAIL[job.kind] = dict(prog, status="error", outcome=prog.get("outcome", "failed"),
+                                        write_failed=True, local_only=True)
+        why = (why + "，連失敗狀態也寫不進去") if why else "回測結束，但狀態寫入資料庫失敗"
+    if why:
+        try:
+            _alert_once(f"btjob_write:{job.kind}",
+                        f"⚠️ 背景回測（{job.kind}）{why}。\nrun_id：{job.run_id}\n畫面不會顯示為完成，上一個成功報告仍保留；"
+                        f"請確認資料庫狀態後重新執行。", "error", ttl_sec=1800, private=True)
+        except Exception as e:
+            logger.warning(f"_bt_finish 告警失敗：{e}")
+    return prog.get("outcome")
+
+
+def _bt_execute(job, compute, succeeded_of=None, trades_of=None):
+    """執行一輪：compute(job) 回傳回測結果；例外視為 failed。結束一定釋放工作權。"""
+    from state_store import store
+    try:
+        try:
+            store.set_meta(job.prog_key, dict(job.base(), status="running", done=0, total=0, ticker="",
+                                              requested=None, processed=0, succeeded=None, insufficient=None,
+                                              failed=None, skipped=None))
+            result = compute(job)
+        except _BtSourceEmpty as e:
+            result = {"error": str(e)}
+        except Exception as e:
+            logger.error(f"背景回測 {job.kind}（{job.run_id}）失敗：{e}", exc_info=True)
+            result = {"error": f"運算失敗：{type(e).__name__}：{str(e)[:200]}"}
+        ok = isinstance(result, dict) and "error" not in result
+        succ = None
+        if ok and succeeded_of:
+            succ = _bt_int(succeeded_of(result))
+        elif not ok:
+            succ = 0
+        trades = _bt_int(trades_of(result)) if (ok and trades_of) else None
+        try:
+            return _bt_finish(job, result, succ, trades)
+        except Exception as e:
+            logger.error(f"背景回測 {job.kind} 收尾失敗：{e}", exc_info=True)
+            _BT_LOCAL_FAIL[job.kind] = dict(job.base(), status="error", outcome="failed", local_only=True,
+                                            error=f"收尾失敗：{type(e).__name__}")
+            try:
+                _alert_once(f"btjob_write:{job.kind}", f"⚠️ 背景回測（{job.kind}）收尾失敗：{type(e).__name__}。"
+                            f"\nrun_id：{job.run_id}", "error", ttl_sec=1800, private=True)
+            except Exception:
+                pass
+            return "failed"
+    finally:
+        _bt_release(job.kind, job.run_id)
+
+
+def _bt_read(kind):
+    """讀取 API 共用：只有進度是 done 且與結果的 run_id 一致時，才把結果當成「本輪完成」回傳；
+    其餘情況結果只放在 last_success（上一個成功報告），畫面標「上次成功」。"""
+    from state_store import store
+    _flag, pk, rk = _BT_KINDS[kind]
+    progress = store.get_meta(pk, None)
+    result = store.get_meta(rk, None)
+    lf = _BT_LOCAL_FAIL.get(kind)
+    if lf and (not isinstance(progress, dict) or progress.get("run_id") == lf.get("run_id")):
+        progress = lf                       # 資料庫裡還卡在這一輪的 running：以本程序記住的失敗終態為準
+    if not isinstance(progress, dict):
+        progress = {"status": "never_run"}
+    cur = last = None
+    if isinstance(result, dict) and "error" not in result:      # 舊版曾把錯誤結果存進結果鍵：不當成成功報告
+        res = dict(result, run_id=result.get("run_id") or "unknown", report_header=_bt_header_of(result))
+        if progress.get("status") == "done" and progress.get("run_id") and result.get("run_id") \
+                and progress["run_id"] == result["run_id"]:
+            cur = res
+        else:
+            last = res
+    st = progress.get("status")
+    if cur is not None:
+        state = "done"
+    elif st == "running":
+        state = "running"
+    elif st == "done":
+        state = "unverified"                # 進度說完成，但與結果對不上（或舊版存檔沒有 run_id）
+    elif st in ("error", "failed"):
+        state = "failed"
+    elif st == "never_run" and last is None:
+        state = "never_run"
+    else:
+        state = "unknown"
+    return {"progress": progress, "result": cur, "last_success": last, "state": state}
+
+
 # ★ 新增：2026-09-19——使用者要求對整套策略（含做多/做空兩個方向）做「非常
 # 詳細的檢測並測驗」，不能只靠邏輯推演回答「可不可行」，需要真的拿歷史資料跑
 # 一次回測。backtester.run_full_backtest_tw() 原本就有、但從沒接過路由，直接
@@ -3180,35 +3524,26 @@ _full_backtest_running = threading.Event()
 # 需要歷史每日真實成分股清單這種目前系統沒有的資料源才能徹底解決），這裡回
 # 傳的 result 會明確標註 universe_mode 跟這個限制，不能讓使用者誤以為
 # universe=full 就是「完全沒有偏差」的回測。
-def _run_full_backtest_bg(min_score, universe_mode="tw50"):
-    from state_store import store
-    if _full_backtest_running.is_set():
-        return
-    _full_backtest_running.set()
-    try:
+def _run_full_backtest_bg(min_score, universe_mode="tw50", run_id=None, claimed=False):
+    if not claimed:
+        ok, run_id = _bt_try_claim("full")
+        if not ok:
+            return
+    job = _BtJob("full", run_id, universe_mode=universe_mode)
+
+    def _compute(job):
         from backtester import run_full_backtest_tw
-        if universe_mode == "full":
-            from stock_universe import build_universe
-            tickers = [s["ticker"] for s in build_universe()]
-        else:
-            tickers = None  # None → run_full_backtest_tw 內部退回 get_tw50_components()
-        store.set_meta("full_backtest_progress", {"status": "running", "done": 0, "total": 0, "ticker": "", "universe_mode": universe_mode})
-        def _cb(done, total, ticker):
-            store.set_meta("full_backtest_progress", {"status": "running", "done": done, "total": total, "ticker": ticker, "universe_mode": universe_mode})
-        result = run_full_backtest_tw(tickers=tickers, min_score=min_score, progress_cb=_cb)
-        result["universe_mode"] = universe_mode
-        result["universe_note"] = ("回測範圍：今天的完整即時掃描池（約" + str(len(tickers or [])) + "檔，跟scanner.py即時系統同一份股票池）。"
-                                    "但仍套用「現在」的清單到過去日期，曾經下市/被剔除的股票不會出現，存活者偏差未完全消除。"
-                                    if universe_mode == "full" else
-                                    "回測範圍：台灣50成分股（優先用各日期當時的歷史成分股，載入失敗才退回靜態清單；實際檔數以結果為準），跟即時系統實際掃描的1000+檔股票池不是同一份，僅供快速驗證策略邏輯用，不代表即時系統的真實績效分佈。")
-        store.set_meta("full_backtest_result", result)
-        store.set_meta("full_backtest_progress", {"status": "done", "done": result.get("total", 0), "total": result.get("total", 0), "ticker": "", "universe_mode": universe_mode})
-        logger.info(f"[BT] 批量回測完成（universe={universe_mode}），共 {result.get('total',0)} 檔有效結果")
-    except Exception as e:
-        logger.error(f"_run_full_backtest_bg: {e}", exc_info=True)
-        store.set_meta("full_backtest_progress", {"status": "error", "error": str(e)})
-    finally:
-        _full_backtest_running.clear()
+        tickers = job.resolve_universe()   # tw50 → None（run_full_backtest_tw 內部取歷史成分股）；full 回空清單直接報「來源無資料」
+        result = run_full_backtest_tw(tickers=tickers, min_score=min_score, progress_cb=job.cb)
+        if isinstance(result, dict) and "error" not in result:
+            result["universe_mode"] = universe_mode
+            result["universe_note"] = ("回測範圍：今天的完整即時掃描池（約" + str(len(tickers or [])) + "檔，跟scanner.py即時系統同一份股票池）。"
+                                        "但仍套用「現在」的清單到過去日期，曾經下市/被剔除的股票不會出現，存活者偏差未完全消除。"
+                                        if universe_mode == "full" else
+                                        "回測範圍：台灣50成分股（優先用各日期當時的歷史成分股，載入失敗才退回靜態清單；實際檔數以結果為準），跟即時系統實際掃描的1000+檔股票池不是同一份，僅供快速驗證策略邏輯用，不代表即時系統的真實績效分佈。")
+        return result
+    outcome = _bt_execute(job, _compute, succeeded_of=lambda r: r.get("total"), trades_of=lambda r: r.get("n_trades_total"))
+    logger.info(f"[BT] 批量回測結束（universe={universe_mode}，run_id={run_id}）：{outcome}")
 
 
 # ★ 新增：2026-11-04——組合級回測（單一共享帳戶、同時持倉上限、未平倉風險上限、逐日）。
@@ -3216,31 +3551,22 @@ def _run_full_backtest_bg(min_score, universe_mode="tw50"):
 # gunicorn 逾時，不能同步做）。
 _portfolio_backtest_running = threading.Event()
 
-def _run_portfolio_backtest_bg(min_score, universe_mode="tw50"):
-    from state_store import store
-    if _portfolio_backtest_running.is_set():
-        return
-    _portfolio_backtest_running.set()
-    try:
+def _run_portfolio_backtest_bg(min_score, universe_mode="tw50", run_id=None, claimed=False):
+    if not claimed:
+        ok, run_id = _bt_try_claim("portfolio")
+        if not ok:
+            return
+    job = _BtJob("portfolio", run_id, universe_mode=universe_mode)
+
+    def _compute(job):
         from backtester import portfolio_backtest_tw
-        if universe_mode == "full":
-            from stock_universe import build_universe
-            tickers = [s["ticker"] for s in build_universe()]
-        else:
-            tickers = None
-        store.set_meta("portfolio_backtest_progress", {"status": "running", "done": 0, "total": 0, "ticker": "", "universe_mode": universe_mode})
-        def _cb(done, total, ticker):
-            store.set_meta("portfolio_backtest_progress", {"status": "running", "done": done, "total": total, "ticker": ticker, "universe_mode": universe_mode})
-        result = portfolio_backtest_tw(tickers=tickers, min_score=min_score, progress_cb=_cb)
-        result["universe_mode"] = universe_mode
-        store.set_meta("portfolio_backtest_result", result)
-        store.set_meta("portfolio_backtest_progress", {"status": "done", "done": result.get("n_tickers", 0), "total": result.get("n_tickers", 0), "ticker": "", "universe_mode": universe_mode})
-        logger.info(f"[PortBT] 組合級回測完成（universe={universe_mode}），{result.get('n_tickers',0)} 檔／{result.get('n_trades',0)} 筆交易")
-    except Exception as e:
-        logger.error(f"_run_portfolio_backtest_bg: {e}", exc_info=True)
-        store.set_meta("portfolio_backtest_progress", {"status": "error", "error": str(e)})
-    finally:
-        _portfolio_backtest_running.clear()
+        tickers = job.resolve_universe()
+        result = portfolio_backtest_tw(tickers=tickers, min_score=min_score, progress_cb=job.cb)
+        if isinstance(result, dict) and "error" not in result:
+            result["universe_mode"] = universe_mode
+        return result
+    outcome = _bt_execute(job, _compute, succeeded_of=lambda r: r.get("n_tickers"), trades_of=lambda r: r.get("n_trades"))
+    logger.info(f"[PortBT] 組合級回測結束（universe={universe_mode}，run_id={run_id}）：{outcome}")
 
 
 # ★ 新增：2026-09-24——使用者要求「用這次新增的東西（K線快取／總經加權／基本面
@@ -3249,25 +3575,21 @@ def _run_portfolio_backtest_bg(min_score, universe_mode="tw50"):
 # 時間是full_backtest的兩倍，一定會超過gunicorn逾時，不能同步做）。
 _compare_backtest_running = threading.Event()
 
-def _run_compare_backtest_bg(min_score):
-    from state_store import store
-    if _compare_backtest_running.is_set():
-        return
-    _compare_backtest_running.set()
-    try:
+def _run_compare_backtest_bg(min_score, run_id=None, claimed=False):
+    if not claimed:
+        ok, run_id = _bt_try_claim("compare")
+        if not ok:
+            return
+    job = _BtJob("compare", run_id)
+
+    def _compute(job):
         from backtester import run_comparison_backtest_tw
-        store.set_meta("compare_backtest_progress", {"status": "running", "done": 0, "total": 0, "ticker": ""})
-        def _cb(done, total, ticker):
-            store.set_meta("compare_backtest_progress", {"status": "running", "done": done, "total": total, "ticker": ticker})
-        result = run_comparison_backtest_tw(min_score=min_score, progress_cb=_cb)
-        store.set_meta("compare_backtest_result", result)
-        store.set_meta("compare_backtest_progress", {"status": "done", "done": 1, "total": 1, "ticker": ""})
-        logger.info(f"[BT] 策略比較回測完成：勝率 {result['comparison']['win_rate_before']}% → {result['comparison']['win_rate_after']}%")
-    except Exception as e:
-        logger.error(f"_run_compare_backtest_bg: {e}", exc_info=True)
-        store.set_meta("compare_backtest_progress", {"status": "error", "error": str(e)})
-    finally:
-        _compare_backtest_running.clear()
+        result = run_comparison_backtest_tw(min_score=min_score, progress_cb=job.cb)
+        c = (result.get("comparison") or {}) if isinstance(result, dict) else {}
+        logger.info(f"[BT] 策略比較回測完成：勝率 {c.get('win_rate_before')}% → {c.get('win_rate_after')}%")
+        return result
+    _bt_execute(job, _compute)
+
 
 def _research_bt_offline():
     """2026-11-14（使用者同意第一批清理）：研究用全量回測（新舊對照、放空關卡驗證、分批出場、
@@ -3286,27 +3608,21 @@ def _research_bt_offline():
 # 超過 gunicorn 逾時）。
 _short_gate_validation_running = threading.Event()
 
-def _run_short_gate_validation_bg(min_score):
-    from state_store import store
-    if _short_gate_validation_running.is_set():
-        return
-    _short_gate_validation_running.set()
-    try:
+def _run_short_gate_validation_bg(min_score, run_id=None, claimed=False):
+    if not claimed:
+        ok, run_id = _bt_try_claim("short_gate_validation")
+        if not ok:
+            return
+    job = _BtJob("short_gate_validation", run_id)
+
+    def _compute(job):
         from backtester import run_short_gate_validation_tw
-        store.set_meta("short_gate_validation_progress", {"status": "running", "done": 0, "total": 0, "ticker": ""})
-        def _cb(done, total, ticker):
-            store.set_meta("short_gate_validation_progress", {"status": "running", "done": done, "total": total, "ticker": ticker})
-        result = run_short_gate_validation_tw(min_score=min_score, progress_cb=_cb)
-        store.set_meta("short_gate_validation_result", result)
-        store.set_meta("short_gate_validation_progress", {"status": "done", "done": 1, "total": 1, "ticker": ""})
-        c = result.get("comparison", {})
+        result = run_short_gate_validation_tw(min_score=min_score, progress_cb=job.cb)
+        c = result.get("comparison", {}) if isinstance(result, dict) else {}
         logger.info(f"[BT] 放空分層閘門驗證完成：放空筆數 {c.get('sell_n_trades_before',0)} → {c.get('sell_n_trades_after',0)}，"
                     f"勝率 {c.get('sell_win_rate_before',0)}% → {c.get('sell_win_rate_after',0)}%")
-    except Exception as e:
-        logger.error(f"_run_short_gate_validation_bg: {e}", exc_info=True)
-        store.set_meta("short_gate_validation_progress", {"status": "error", "error": str(e)})
-    finally:
-        _short_gate_validation_running.clear()
+        return result
+    _bt_execute(job, _compute)
 
 
 # ★ 新增：2026-09-29——item：涵蓋真實空頭期間。上面 short_gate_validation 的
@@ -3318,29 +3634,23 @@ def _run_short_gate_validation_bg(min_score):
 # 一定超過 gunicorn 逾時）。
 _short_gate_validation_bear_running = threading.Event()
 
-def _run_short_gate_validation_bear_bg(min_score, period_start, period_end):
-    from state_store import store
-    if _short_gate_validation_bear_running.is_set():
-        return
-    _short_gate_validation_bear_running.set()
-    try:
+def _run_short_gate_validation_bear_bg(min_score, period_start, period_end, run_id=None, claimed=False):
+    if not claimed:
+        ok, run_id = _bt_try_claim("short_gate_validation_bear")
+        if not ok:
+            return
+    job = _BtJob("short_gate_validation_bear", run_id, extra={"period_start": period_start, "period_end": period_end})
+
+    def _compute(job):
         from backtester import run_short_gate_validation_tw_period
-        store.set_meta("short_gate_validation_bear_progress", {"status": "running", "done": 0, "total": 0, "ticker": ""})
-        def _cb(done, total, ticker):
-            store.set_meta("short_gate_validation_bear_progress", {"status": "running", "done": done, "total": total, "ticker": ticker})
         result = run_short_gate_validation_tw_period(min_score=min_score, period_start=period_start,
-                                                       period_end=period_end, progress_cb=_cb)
-        store.set_meta("short_gate_validation_bear_result", result)
-        store.set_meta("short_gate_validation_bear_progress", {"status": "done", "done": 1, "total": 1, "ticker": ""})
-        c = result.get("comparison", {})
+                                                     period_end=period_end, progress_cb=job.cb)
+        c = result.get("comparison", {}) if isinstance(result, dict) else {}
         logger.info(f"[BT] 空頭期間({period_start}~{period_end})放空分層閘門驗證完成：放空筆數 "
                     f"{c.get('sell_n_trades_before',0)} → {c.get('sell_n_trades_after',0)}，"
                     f"勝率 {c.get('sell_win_rate_before',0)}% → {c.get('sell_win_rate_after',0)}%")
-    except Exception as e:
-        logger.error(f"_run_short_gate_validation_bear_bg: {e}", exc_info=True)
-        store.set_meta("short_gate_validation_bear_progress", {"status": "error", "error": str(e)})
-    finally:
-        _short_gate_validation_bear_running.clear()
+        return result
+    _bt_execute(job, _compute)
 
 
 # ★ 新增：2026-09-24——使用者看到第一版比較回測（只有TWII一項）差異很小之後，
@@ -3426,24 +3736,17 @@ def api_backfill_result():
 # 回測差不多量級，仍會超過gunicorn同步逾時）。
 _partial_exit_bt_running = threading.Event()
 
-def _run_partial_exit_bt_bg(min_score):
-    from state_store import store
-    if _partial_exit_bt_running.is_set():
-        return
-    _partial_exit_bt_running.set()
-    try:
+def _run_partial_exit_bt_bg(min_score, run_id=None, claimed=False):
+    if not claimed:
+        ok, run_id = _bt_try_claim("partial_exit")
+        if not ok:
+            return
+    job = _BtJob("partial_exit", run_id)
+
+    def _compute(job):
         from backtester import run_full_backtest_tw_partial
-        store.set_meta("partial_exit_bt_progress", {"status": "running", "done": 0, "total": 0, "ticker": ""})
-        def _cb(done, total, ticker):
-            store.set_meta("partial_exit_bt_progress", {"status": "running", "done": done, "total": total, "ticker": ticker})
-        result = run_full_backtest_tw_partial(min_score=min_score, progress_cb=_cb)
-        store.set_meta("partial_exit_bt_result", result)
-        store.set_meta("partial_exit_bt_progress", {"status": "done", "done": result.get("total", 0), "total": result.get("total", 0), "ticker": ""})
-    except Exception as e:
-        logger.error(f"_run_partial_exit_bt_bg: {e}", exc_info=True)
-        store.set_meta("partial_exit_bt_progress", {"status": "error", "error": str(e)})
-    finally:
-        _partial_exit_bt_running.clear()
+        return run_full_backtest_tw_partial(min_score=min_score, progress_cb=job.cb)
+    _bt_execute(job, _compute, succeeded_of=lambda r: r.get("total"), trades_of=lambda r: r.get("n_trades_total"))
 
 
 # ★ 新增：2026-09-26——稽核報告中長期項目「因子/評分消融分析」。同樣比照
@@ -3451,24 +3754,20 @@ def _run_partial_exit_bt_bg(min_score):
 # full_backtest的8倍）。
 _ablation_bt_running = threading.Event()
 
-def _run_ablation_bt_bg(min_score):
-    from state_store import store
-    if _ablation_bt_running.is_set():
-        return
-    _ablation_bt_running.set()
-    try:
+def _run_ablation_bt_bg(min_score, run_id=None, claimed=False):
+    if not claimed:
+        ok, run_id = _bt_try_claim("ablation")
+        if not ok:
+            return
+    job = _BtJob("ablation", run_id)
+
+    def _compute(job):
         from backtester import run_factor_ablation_tw
-        store.set_meta("ablation_bt_progress", {"status": "running", "stage": 0, "total_stages": 0, "detail": ""})
-        def _cb(stage_idx, total_stages, detail):
-            store.set_meta("ablation_bt_progress", {"status": "running", "stage": stage_idx, "total_stages": total_stages, "detail": detail})
-        result = run_factor_ablation_tw(min_score=min_score, progress_cb=_cb)
-        store.set_meta("ablation_bt_result", result)
-        store.set_meta("ablation_bt_progress", {"status": "done", "stage": 8, "total_stages": 8, "detail": ""})
-    except Exception as e:
-        logger.error(f"_run_ablation_bt_bg: {e}", exc_info=True)
-        store.set_meta("ablation_bt_progress", {"status": "error", "error": str(e)})
-    finally:
-        _ablation_bt_running.clear()
+
+        def _cb(stage_idx, total_stages, detail):   # 因子消融以「輪」計進度（baseline＋7 個因子）
+            job.running(stage_idx, total_stages, "", stage=stage_idx, total_stages=total_stages, detail=detail)
+        return run_factor_ablation_tw(min_score=min_score, progress_cb=_cb)
+    _bt_execute(job, _compute)
 
 
 # ★ 2026-12-06 SYS-02：背景回測的進度存在 meta，執行中被部署／重啟砍掉時永遠停在「running」，頁面一直顯示執行中、
@@ -3510,7 +3809,7 @@ def _mark_orphan_backtests(now=None) -> list:
                 continue                                   # 讀不到更新時間：不確定，不動
             if (now - at).total_seconds() < _ORPHAN_STALE_MIN * 60:
                 continue                                   # 最近還有更新：可能是另一台仍在跑
-            new = dict(cur, status="error", orphaned=True,
+            new = dict(cur, status="error", orphaned=True, outcome="failed",   # 12/20 B02：與背景回測共用的終態欄位
                        error="服務重新啟動，背景工作在執行中被中斷（未完成），請重新執行")
             if store.update_meta_if_unchanged(key, new, ts):     # 期間被寫成 done／新進度就不覆蓋（Codex R1#11）
                 marked.append(key)

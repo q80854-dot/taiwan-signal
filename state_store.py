@@ -1515,6 +1515,28 @@ class StateStore:
             logger.error(f"set_meta: {e}")
             return False
 
+    def set_meta_many(self, items: dict) -> bool:
+        """在同一筆交易內寫入多個 meta（全部成功或全部不寫），回傳是否成功。
+        2026-12-20 外部審查 B01：背景回測的「完整結果」與「完成狀態」必須一起寫入，
+        不可出現進度寫成完成、結果卻還是上一輪的情形。"""
+        if not items:
+            return True
+        try:
+            if USE_PG:
+                sql = ("INSERT INTO meta(key,value,updated_at) VALUES(?,?,?) "
+                       "ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=EXCLUDED.updated_at")
+            else:
+                sql = "INSERT OR REPLACE INTO meta(key,value,updated_at) VALUES(?,?,?)"
+            now = datetime.now(timezone.utc).isoformat()
+            rows = [(k, json.dumps(v, ensure_ascii=False), now) for k, v in items.items()]   # 先序列化：失敗就一筆都不寫
+            with self._conn() as conn:
+                for r in rows:
+                    conn.execute(sql, r)
+            return True
+        except Exception as e:
+            logger.error(f"set_meta_many({','.join(items)}): {e}")
+            return False
+
     def set_meta_if_absent(self, key: str, value: Any) -> bool:
         """只在 key 不存在時寫入（兩個實例同時初始化時以先寫入者為準）。回傳是否執行成功（不代表是本次寫入的）。"""
         try:
