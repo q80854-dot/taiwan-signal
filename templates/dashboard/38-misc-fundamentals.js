@@ -470,12 +470,21 @@ async function resendDelivery(id,btn){
   try{const r=await fetch('/api/admin/deliveries/'+Number(id)+'/resend',{method:'POST',headers:{'X-TS':'1'}});const j=await r.json();toast(j.ok?('已補發：'+(DL_ZH[j.status]||j.status)):'補發未執行（'+(j.error||'失敗')+'）');}catch(e){toast('補發失敗');}
   loadDeliveries();
 }
-async function fetchHealth(manual){
-  if(!await adGuard(()=>fetchHealth(manual)))return;
+async function fetchHealth(manual,rt){
+  if(!await adGuard(()=>fetchHealth(manual,rt)))return;
+  rt=rt|0;
   const b=document.getElementById('hl-btn');if(manual&&b){b.disabled=true;b.textContent='檢查中…';}
-  setHtml('hl-sum','<div class="empty">正在逐項檢查資料來源、排程、推播與策略狀態…</div>');
+  if(!rt)setHtml('hl-sum','<div class="empty">正在逐項檢查資料來源、排程、推播與策略狀態…</div>');
   try{
     const [h,st]=await Promise.all([fetch('/api/health',{cache:'no-store'}).then(r=>{if(r.status===401)throw new Error('401');return r.json();}),fetch('/api/settings',{cache:'no-store'}).then(r=>r.json())]);
+    /* ★ 2026-12-20：健檢項目多、外部來源慢時後端最多等 8 秒就回 503 load_pending（背景繼續檢查）。
+       原本直接顯示「健檢失敗」（正式環境 12/20 19:26 發生），改成顯示「背景仍在檢查」並每 5 秒自動再試，最多 12 次。 */
+    if(h&&h.code==='load_pending'&&rt<12){
+      setHtml('hl-sum','<div class="empty" role="status">健檢項目較多、外部來源回應較慢，背景仍在檢查，稍候自動顯示…</div>');
+      if(b){b.disabled=false;b.textContent='立即健檢';}
+      setTimeout(()=>{if(!window._curPage||window._curPage==='health')fetchHealth(false,rt+1);},5000);
+      return;
+    }
     if(h.error)throw new Error(h.error);
     const V={ok:['全部正常','var(--t1)'],warn:['有需要留意的項目','var(--warn)'],fail:['有項目異常','var(--alert)']}[h.verdict];
     setHtml('hl-sum',`<div style="font-family:var(--serif,'Noto Serif TC',serif);font-size:20px;font-weight:700;color:${V[1]}">${V[0]}</div><div style="font-size:12px;color:var(--t3);margin-top:4px">正常 ${h.counts.ok}　留意 ${h.counts.warn}　異常 ${h.counts.fail}${h.counts.unknown?`　未知 ${h.counts.unknown}`:''}${h.counts.na?`　不適用 ${h.counts.na}`:''}　參考 ${h.counts.info}　・　${h.generated_at}（台北）</div>${h.counts.unknown?`<div style="font-size:11px;color:var(--t3);margin-top:4px">「未知」＝該項檢查無法完成或取不到資料，不計入正常也不算異常；請以各項明細為準。</div>`:''}`);
