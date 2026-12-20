@@ -227,7 +227,15 @@ def diagnostics():
         }
     except Exception as e:
         macro_backfill_status = {"error": str(e)}
+    # ★ 2026-12-20 工程審查 D04：風控每日虧損兩個來源的狀態（只讀、不通知；本端點只給站主）
+    try:
+        import health
+        risk_daily_loss = health.risk_daily_loss_status()
+    except Exception as e:
+        _core.logger.warning(f"diagnostics risk_daily_loss: {e}")
+        risk_daily_loss = {"state": "unknown"}
     return jsonify({
+        "risk_daily_loss":  risk_daily_loss,
         "python":           _core.sys.version[:20],
         "yfinance":         chk("yfinance"),
         "apscheduler":      chk("apscheduler"),

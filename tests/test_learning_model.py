@@ -194,6 +194,10 @@ def test_persist_and_score_features(monkeypatch):
     monkeypatch.setattr(state_store.store, "set_meta", lambda k, v: saved.__setitem__(k, v) or True)
     monkeypatch.setattr(state_store.store, "get_meta", lambda k: saved.get(k))
     monkeypatch.setattr(state_store.store, "read_meta", lambda k: ("ok", saved[k]) if k in saved else ("missing", None))
+    # 12/20 M06：訓練寫入改走交易式寫入（寫入當下確認沒有 champion），替身一併接到 saved
+    monkeypatch.setattr(state_store.store, "write_metas_atomic",
+                        lambda items, expect=None: (saved.update(items) or "ok")
+                        if not any(saved.get(k) != v for k, v in (expect or {}).items()) else "conflict")
     out = lm.train_and_eval(persist=True)
     assert out.get("persisted") is True and lm.META_KEY in saved
     # 用存下的模型評分：高 f1 應給高勝率、低 f1 應給低勝率

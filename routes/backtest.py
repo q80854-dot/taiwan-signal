@@ -14,6 +14,11 @@ from flask import jsonify, request
 
 __all__ = ['api_backtest', 'api_walkforward', 'api_backtest_full_run', 'api_backtest_config', 'api_backtest_full_result', 'api_backtest_portfolio_run', 'api_backtest_portfolio_result', 'api_backtest_compare_run', 'api_backtest_compare_result', 'api_backtest_short_gate_validation_run', 'api_backtest_short_gate_validation_result', 'api_backtest_short_gate_validation_bear_run', 'api_backtest_short_gate_validation_bear_result', 'api_backtest_partial_exit_run', 'api_backtest_partial_exit_result', 'api_backtest_ablation_run', 'api_backtest_ablation_result']
 
+def _busy(run_id):
+    """同類背景回測正在執行（12/20 外部審查 B04）：回正在跑的那一輪 run_id，不另開新工作。"""
+    return jsonify({"status": "already_running", "run_id": run_id, "reason": "同類回測正在執行中，請等它完成後再執行"})
+
+
 @_core.app.route("/api/backtest/<ticker>")
 def api_backtest(ticker: str):
     if not _core._SINGLE_BT_SEM.acquire(blocking=False):
@@ -47,15 +52,15 @@ def api_walkforward(ticker: str):
 @_core.app.route("/api/backtest/full/run", methods=["POST"])
 @_core.owner_action("backtest_full_run")
 def api_backtest_full_run():
-    if _core._full_backtest_running.is_set():
-        return jsonify({"status": "already_running"})
     min_score = request.args.get("min_score", default=65.0, type=float)
     universe_mode = request.args.get("universe", default="tw50", type=str)
     if universe_mode not in ("tw50", "full"):
         return jsonify({"error": "universe 參數必須是 tw50 或 full"}), 400
-    _core.threading.Thread(target=_core._run_full_backtest_bg, args=(min_score, universe_mode), daemon=True).start()
+    started, run_id = _core._bt_start("full", _core._run_full_backtest_bg, (min_score, universe_mode))
+    if not started:
+        return _busy(run_id)
     note = "TW50 成分股（實際檔數以完成結果為準），背景執行" if universe_mode == "tw50" else "完整即時掃描池（約1000+檔，跟scanner.py同一份股票池），背景執行，檔數較多會明顯較慢"
-    return jsonify({"status": "started", "min_score": min_score, "universe": universe_mode,
+    return jsonify({"status": "started", "run_id": run_id, "min_score": min_score, "universe": universe_mode,
                      "note": f"{note}，用 /api/backtest/full/result 查進度"})
 
 
@@ -80,35 +85,27 @@ def api_backtest_config():
 
 @_core.app.route("/api/backtest/full/result")
 def api_backtest_full_result():
-    from state_store import store
-    return jsonify({
-        "progress": store.get_meta("full_backtest_progress", {"status": "never_run"}),
-        "result": store.get_meta("full_backtest_result", None),
-    })
+    return jsonify(_core._bt_read("full"))
 
 
 @_core.app.route("/api/backtest/portfolio/run", methods=["POST"])
 @_core.owner_action("backtest_portfolio_run")
 def api_backtest_portfolio_run():
-    if _core._portfolio_backtest_running.is_set():
-        return jsonify({"status": "already_running"})
     min_score = request.args.get("min_score", default=65.0, type=float)
     universe_mode = request.args.get("universe", default="tw50", type=str)
     if universe_mode not in ("tw50", "full"):
         return jsonify({"error": "universe 參數必須是 tw50 或 full"}), 400
-    _core.threading.Thread(target=_core._run_portfolio_backtest_bg, args=(min_score, universe_mode), daemon=True).start()
+    started, run_id = _core._bt_start("portfolio", _core._run_portfolio_backtest_bg, (min_score, universe_mode))
+    if not started:
+        return _busy(run_id)
     note = "TW50 成分股" if universe_mode == "tw50" else "完整即時掃描池（約1000+檔，明顯較慢）"
-    return jsonify({"status": "started", "min_score": min_score, "universe": universe_mode,
+    return jsonify({"status": "started", "run_id": run_id, "min_score": min_score, "universe": universe_mode,
                     "note": f"組合級回測（{note}），背景執行，用 /api/backtest/portfolio/result 查進度"})
 
 
 @_core.app.route("/api/backtest/portfolio/result")
 def api_backtest_portfolio_result():
-    from state_store import store
-    return jsonify({
-        "progress": store.get_meta("portfolio_backtest_progress", {"status": "never_run"}),
-        "result": store.get_meta("portfolio_backtest_result", None),
-    })
+    return jsonify(_core._bt_read("portfolio"))
 
 
 @_core.app.route("/api/backtest/compare/run", methods=["POST"])
@@ -117,21 +114,17 @@ def api_backtest_compare_run():
     off = _core._research_bt_offline()
     if off:
         return off
-    if _core._compare_backtest_running.is_set():
-        return jsonify({"status": "already_running"})
     min_score = request.args.get("min_score", default=65.0, type=float)
-    _core.threading.Thread(target=_core._run_compare_backtest_bg, args=(min_score,), daemon=True).start()
-    return jsonify({"status": "started", "min_score": min_score,
+    started, run_id = _core._bt_start("compare", _core._run_compare_backtest_bg, (min_score,))
+    if not started:
+        return _busy(run_id)
+    return jsonify({"status": "started", "run_id": run_id, "min_score": min_score,
                      "note": "TW50成分股，新舊策略各跑一輪（約為 full/run 兩倍時間），用 /api/backtest/compare/result 查進度"})
 
 
 @_core.app.route("/api/backtest/compare/result")
 def api_backtest_compare_result():
-    from state_store import store
-    return jsonify({
-        "progress": store.get_meta("compare_backtest_progress", {"status": "never_run"}),
-        "result": store.get_meta("compare_backtest_result", None),
-    })
+    return jsonify(_core._bt_read("compare"))
 
 
 @_core.app.route("/api/backtest/short_gate_validation/run", methods=["POST"])
@@ -140,21 +133,17 @@ def api_backtest_short_gate_validation_run():
     off = _core._research_bt_offline()
     if off:
         return off
-    if _core._short_gate_validation_running.is_set():
-        return jsonify({"status": "already_running"})
     min_score = request.args.get("min_score", default=65.0, type=float)
-    _core.threading.Thread(target=_core._run_short_gate_validation_bg, args=(min_score,), daemon=True).start()
-    return jsonify({"status": "started", "min_score": min_score,
+    started, run_id = _core._bt_start("short_gate_validation", _core._run_short_gate_validation_bg, (min_score,))
+    if not started:
+        return _busy(run_id)
+    return jsonify({"status": "started", "run_id": run_id, "min_score": min_score,
                      "note": "TW50成分股，新舊放空邏輯各跑一輪，用 /api/backtest/short_gate_validation/result 查進度"})
 
 
 @_core.app.route("/api/backtest/short_gate_validation/result")
 def api_backtest_short_gate_validation_result():
-    from state_store import store
-    return jsonify({
-        "progress": store.get_meta("short_gate_validation_progress", {"status": "never_run"}),
-        "result": store.get_meta("short_gate_validation_result", None),
-    })
+    return jsonify(_core._bt_read("short_gate_validation"))
 
 
 @_core.app.route("/api/backtest/short_gate_validation_bear/run", methods=["POST"])
@@ -163,23 +152,20 @@ def api_backtest_short_gate_validation_bear_run():
     off = _core._research_bt_offline()
     if off:
         return off
-    if _core._short_gate_validation_bear_running.is_set():
-        return jsonify({"status": "already_running"})
     min_score = request.args.get("min_score", default=65.0, type=float)
     period_start = request.args.get("period_start", default="2022-01-01", type=str)
     period_end = request.args.get("period_end", default="2022-12-31", type=str)
-    _core.threading.Thread(target=_core._run_short_gate_validation_bear_bg, args=(min_score, period_start, period_end), daemon=True).start()
-    return jsonify({"status": "started", "min_score": min_score, "period_start": period_start, "period_end": period_end,
+    started, run_id = _core._bt_start("short_gate_validation_bear", _core._run_short_gate_validation_bear_bg,
+                                      (min_score, period_start, period_end))
+    if not started:
+        return _busy(run_id)
+    return jsonify({"status": "started", "run_id": run_id, "min_score": min_score, "period_start": period_start, "period_end": period_end,
                      "note": "TW50成分股，用長期歷史截到指定期間，新舊放空邏輯各跑一輪，用 /api/backtest/short_gate_validation_bear/result 查進度"})
 
 
 @_core.app.route("/api/backtest/short_gate_validation_bear/result")
 def api_backtest_short_gate_validation_bear_result():
-    from state_store import store
-    return jsonify({
-        "progress": store.get_meta("short_gate_validation_bear_progress", {"status": "never_run"}),
-        "result": store.get_meta("short_gate_validation_bear_result", None),
-    })
+    return jsonify(_core._bt_read("short_gate_validation_bear"))
 
 
 @_core.app.route("/api/backtest/partial_exit/run", methods=["POST"])
@@ -188,22 +174,18 @@ def api_backtest_partial_exit_run():
     off = _core._research_bt_offline()
     if off:
         return off
-    if _core._partial_exit_bt_running.is_set():
-        return jsonify({"status": "already_running"})
     min_score = request.args.get("min_score", default=65.0, type=float)
-    _core.threading.Thread(target=_core._run_partial_exit_bt_bg, args=(min_score,), daemon=True).start()
-    return jsonify({"status": "started", "min_score": min_score,
+    started, run_id = _core._bt_start("partial_exit", _core._run_partial_exit_bt_bg, (min_score,))
+    if not started:
+        return _busy(run_id)
+    return jsonify({"status": "started", "run_id": run_id, "min_score": min_score,
                      "note": "TW50成分股，用真正的「各1/3分批出場＋保本移動停損」模擬（非單一出場價簡化模型），"
                              "背景執行，用 /api/backtest/partial_exit/result 查進度"})
 
 
 @_core.app.route("/api/backtest/partial_exit/result")
 def api_backtest_partial_exit_result():
-    from state_store import store
-    return jsonify({
-        "progress": store.get_meta("partial_exit_bt_progress", {"status": "never_run"}),
-        "result": store.get_meta("partial_exit_bt_result", None),
-    })
+    return jsonify(_core._bt_read("partial_exit"))
 
 
 @_core.app.route("/api/backtest/ablation/run", methods=["POST"])
@@ -212,11 +194,11 @@ def api_backtest_ablation_run():
     off = _core._research_bt_offline()
     if off:
         return off
-    if _core._ablation_bt_running.is_set():
-        return jsonify({"status": "already_running"})
     min_score = request.args.get("min_score", default=65.0, type=float)
-    _core.threading.Thread(target=_core._run_ablation_bt_bg, args=(min_score,), daemon=True).start()
-    return jsonify({"status": "started", "min_score": min_score,
+    started, run_id = _core._bt_start("ablation", _core._run_ablation_bt_bg, (min_score,))
+    if not started:
+        return _busy(run_id)
+    return jsonify({"status": "started", "run_id": run_id, "min_score": min_score,
                      "note": "逐一關閉EMA/半年線/RSI/MACD/量增/ADX/週線confirm 共7個評分因子各跑一次全市場回測，"
                              "量化每個因子對勝率的邊際貢獻，約為單次full_backtest的8倍時間，"
                              "背景執行，用 /api/backtest/ablation/result 查進度"})
@@ -224,8 +206,4 @@ def api_backtest_ablation_run():
 
 @_core.app.route("/api/backtest/ablation/result")
 def api_backtest_ablation_result():
-    from state_store import store
-    return jsonify({
-        "progress": store.get_meta("ablation_bt_progress", {"status": "never_run"}),
-        "result": store.get_meta("ablation_bt_result", None),
-    })
+    return jsonify(_core._bt_read("ablation"))

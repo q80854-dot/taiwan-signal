@@ -19,8 +19,10 @@ shadow_signals（每筆訊號的特徵 JSON ＋ 實算淨 R）訓練一個「勝
 - 嚴格守「不要資訊錯誤」：資料不足、分母異常、數值不合理一律回報 insufficient，不硬給結論；
   本模組只訓練、評估、把模型係數存進 meta，**完全不改動即時訊號**（之後要用也先 shadow 並行）。
 """
+import hashlib
 import json
 import logging
+import threading
 import time
 from typing import Optional
 
@@ -37,6 +39,20 @@ MIN_COVERAGE = 0.6         # 特徵在樣本中出現比例低於此者不納入
 # 0.41）落差的過擬合來源之一。weekday(dow) 每週重複、不是時間軸代理，暫予保留。
 # 日後若累積到跨多年資料、month 才可能代表真正的季節性，再評估是否放回。
 _EXCLUDE_KEYS = {"reject", "sector", "code", "ticker", "name", "direction", "kind", "month"}
+
+# ★ 2026-12-20 審查 M02：模型物件保存「特徵順序＋補值（訓練段中位數）＋平均＋標準差＋轉換版本」，
+# 驗證、影子評分、解釋共用同一轉換（_build_X＋_standardize）。舊權重沒有補值資訊者標 legacy，
+# 照舊用平均補值，不拿今天的資料重建當時的中位數。
+TRANSFORM_VERSION = "median_impute_zscore_v2"
+LEGACY_TRANSFORM = "legacy_mean_impute"
+
+# ★ 2026-12-20 審查 M05：評估編號的「程式版本」＝評估協定版本＋本檔內容雜湊（改程式就換編號，舊評估不可沿用）。
+PROTOCOL_VERSION = "lm-eval-2026-12-20"
+try:
+    with open(__file__, "rb") as _f:
+        _CODE_VERSION = PROTOCOL_VERSION + "+" + hashlib.sha256(_f.read()).hexdigest()[:12]
+except Exception:            # 讀不到原始檔時仍可運作，但版本只剩協定版本
+    _CODE_VERSION = PROTOCOL_VERSION + "+unknown"
 
 
 TARGETS = {
@@ -184,6 +200,58 @@ def _standardize(X, mean=None, std=None):
     return (X - mean) / std, mean, std
 
 
+def _fit_transform(rows, keys, use_score):
+    """★ M02：在「給定的訓練段」上擬合轉換（中位數補值＋標準化），回 (prep, 標準化後矩陣)。
+    與各折驗證用的是同一組函式（_fit_prep／_build_X／_standardize），數值逐位相同。"""
+    med, score_med = _fit_prep(rows, keys, use_score)
+    X, cols = _build_X(rows, keys, use_score, med, score_med)
+    Z, mean, std = _standardize(X)
+    return {"keys": list(keys), "use_score": bool(use_score), "med": med, "score_med": score_med,
+            "cols": cols, "mean": mean, "std": std}, Z
+
+
+def _model_payload(prep, w, b, **extra) -> dict:
+    """★ M02：把轉換與係數包成可存進 meta 的模型物件。keys 與 feature_order 相同（保留 keys 讓舊讀者照常運作）；
+    std 是 _standardize 處理過（常數欄以 1 代替）的值。"""
+    cols = list(prep["cols"])
+    impute = [float(prep["med"][k]) for k in prep["keys"]] + ([float(prep["score_med"])] if prep["use_score"] else [])
+    d = {"keys": cols, "feature_order": list(cols), "impute": impute,
+         "mean": [float(v) for v in prep["mean"]], "std": [float(v) for v in prep["std"]],
+         "w": [float(v) for v in w], "b": float(b), "transform_version": TRANSFORM_VERSION}
+    d.update(extra)
+    return d
+
+
+def _vectorize(m: dict, feat: dict, score=None):
+    """★ M02：用模型物件保存的轉換把一筆特徵展成 (原始值 x, 標準化 z, 轉換版本, 是否 legacy)。
+    新模型照訓練段中位數補值（與驗證同一轉換）；舊模型（沒有補值資訊）照舊用平均補值並標 legacy。"""
+    keys = list(m["keys"])
+    mean = np.array(m["mean"], dtype=float)
+    std = np.array(m["std"], dtype=float)
+    imp = m.get("impute")
+    if m.get("transform_version") == TRANSFORM_VERSION and isinstance(imp, list) and len(imp) == len(keys):
+        use_score = bool(keys) and keys[-1] == "score"
+        fkeys = keys[:-1] if use_score else keys
+        if "score" in fkeys:
+            raise ValueError("模型特徵順序不合預期（score 不在最後）")
+        fnum = {}
+        for k in fkeys:
+            v = _num((feat or {}).get(k))
+            if v is not None:
+                fnum[k] = v
+        med = {k: float(imp[j]) for j, k in enumerate(fkeys)}
+        smed = float(imp[-1]) if use_score else 0.0
+        X, _ = _build_X([(fnum, _num(score))], fkeys, use_score, med, smed)
+        Z, _, _ = _standardize(X, mean, std)
+        return X[0], Z[0], TRANSFORM_VERSION, False
+    std = np.where(std < 1e-9, 1.0, std)
+    x = np.zeros(len(keys))
+    for j, k in enumerate(keys):
+        v = _num(score) if k == "score" else _num((feat or {}).get(k))
+        x[j] = v if v is not None else mean[j]      # legacy：缺值用訓練均值（標準化後≈0）
+    return x, (x - mean) / std, LEGACY_TRANSFORM, True
+
+
 def _sigmoid(z):
     return 1.0 / (1.0 + np.exp(-np.clip(z, -30, 30)))
 
@@ -217,6 +285,42 @@ def _auc(scores, y):
     ranks = (sumr / cnt)[inv]
     auc = (ranks[y == 1].sum() - len(pos) * (len(pos) + 1) / 2) / (len(pos) * len(neg))
     return float(auc)
+
+
+def _paired_auc(model, rule, y) -> dict:
+    """★ 2026-12-20 審查 M03：模型與規則基準的 AUC 要在「兩者都有值」的同一批樣本上比。
+    auc_lift＝交集上的模型 AUC − 交集上的規則 AUC；另列模型全樣本 AUC、配對筆數、規則缺失率、交集類別分布。
+    交集只有一個類別（全勝或全負）時 AUC 不可定義 → lift 為 None（畫面顯示「—」）。"""
+    m = np.asarray(model, dtype=float)
+    r = np.asarray(rule, dtype=float)
+    yy = np.asarray(y)
+    mv = np.isfinite(m)
+    pv = mv & np.isfinite(r)
+    n_m, n_p = int(mv.sum()), int(pv.sum())
+    yp = yy[pv]
+    pos, neg = int((yp == 1).sum()), int((yp == 0).sum())
+    mp = rp = None
+    if pos and neg:
+        mp = _auc(m[pv], yp)
+        rp = _auc(r[pv], yp)
+    return {"model_auc_all": _auc(m[mv], yy[mv]) if n_m else None,
+            "model_auc_paired": mp, "rule_auc_paired": rp,
+            "auc_lift": (mp - rp) if (mp is not None and rp is not None) else None,
+            "n_model": n_m, "n_paired": n_p,
+            "rule_missing_rate": round(1 - n_p / n_m, 4) if n_m else None,
+            "paired_pos": pos, "paired_neg": neg}
+
+
+def _round_pairing(p):
+    """顯示用：AUC 取 4 位，lift 用取位後的兩個數相減（畫面上的數字自洽）。"""
+    if not p:
+        return p
+    q = dict(p)
+    for k in ("model_auc_all", "model_auc_paired", "rule_auc_paired"):
+        q[k] = round(q[k], 4) if q.get(k) is not None else None
+    q["auc_lift"] = (round(q["model_auc_paired"] - q["rule_auc_paired"], 4)
+                     if (q["model_auc_paired"] is not None and q["rule_auc_paired"] is not None) else None)
+    return q
 
 
 def _walkforward_eval(parsed, y, scores, rmult, k: int = 5, l2: float = 1.0, mode: str = "all",
@@ -261,6 +365,7 @@ def _walkforward_eval(parsed, y, scores, rmult, k: int = 5, l2: float = 1.0, mod
     val = np.isfinite(oof)
     model_auc = _auc(oof[val], y[val]) if val.any() else None
     base_auc = _auc(scores[val], y[val]) if val.any() else None   # 基準：同一批驗證樣本、只用規則分數
+    pairing = _paired_auc(oof[val], scores[val], y[val]) if val.any() else None   # ★ M03：交集上比
     brier = round(float(np.mean((oof[val] - y[val]) ** 2)), 4) if val.any() else None
     # ★ 2026-11-11（因子 ablation）：OOS「選中淨 R」＝模型在驗證段判為會贏（prob>0.5）的那些訊號，
     # 其實算淨 R 平均。這是審查 §三 3.3 要的「樣本外淨期望值」，供去一因子比較貢獻。
@@ -280,16 +385,28 @@ def _walkforward_eval(parsed, y, scores, rmult, k: int = 5, l2: float = 1.0, mod
                                 "avg_r": round(float(rmult[gi].mean()), 3)})
     # ── 最終模型（全資料，同 mode）＋係數（標準化空間） ──
     keys_all, use_score_all = _mode_keys(*_select_keys(parsed))
-    med_all, score_med_all = _fit_prep(parsed, keys_all, use_score_all)
-    Xall, cols = _build_X(parsed, keys_all, use_score_all, med_all, score_med_all)
+    prep, Xs = _fit_transform(parsed, keys_all, use_score_all)     # ★ M02：最終模型的轉換一併保存
+    cols = prep["cols"]
     if cols:
-        Xs, mean, std = _standardize(Xall)
+        mean, std = prep["mean"], prep["std"]
         w, b = _fit_logreg(Xs, y, l2=l2)
     else:
-        mean = std = w = np.zeros(0); b = 0.0
+        mean = std = w = np.zeros(0); b = 0.0; prep = None
     return {"n_eval": int(val.sum()), "model_auc": model_auc, "base_auc": base_auc, "brier": brier,
+            "pairing": pairing, "prep": prep,
             "oos_sel_net_r": oos_sel_net_r, "oos_sel_n": oos_sel_n,
             "deciles": deciles, "cols": cols, "mean": mean, "std": std, "w": w, "b": b}
+
+
+def _dated_fold_split(tr_all, ek, eo, cut):
+    """★ 2026-12-20 審查 M08：一折的訓練段切成 (有效訓練, purged, quarantined)，每折只建一次集合
+    （原本逐列重建 set(tr_q)／set(tr_p)）。輸出順序與內容和舊寫法完全相同。"""
+    q = {i for i in tr_all if not ek[i] or eo[i] is None}                        # 隔離：實現日不可靠
+    tr_q = [i for i in tr_all if i in q]
+    p = {i for i in tr_all if i not in q and (cut is None or eo[i] >= cut)}      # purge：標籤太晚成熟
+    tr_p = [i for i in tr_all if i in p]
+    tr = [i for i in tr_all if i not in q and i not in p]
+    return tr, tr_p, tr_q
 
 
 def _walkforward_eval_dated(parsed, y, scores, rmult, bar_dates, end_dates, end_known=None,
@@ -356,9 +473,7 @@ def _walkforward_eval_dated(parsed, y, scores, rmult, bar_dates, end_dates, end_
         if cut is not None:
             cut -= embargo_days
         tr_all = [i for d in train_days for i in by_day[d]]
-        tr_q = [i for i in tr_all if not ek[i] or eo[i] is None]                 # 隔離：實現日不可靠
-        tr_p = [i for i in tr_all if i not in set(tr_q) and (cut is None or eo[i] >= cut)]  # purge：標籤太晚成熟
-        tr = [i for i in tr_all if i not in set(tr_q) and i not in set(tr_p)]
+        tr, tr_p, tr_q = _dated_fold_split(tr_all, ek, eo, cut)
         va = [i for d in val_days for i in by_day[d]]
         protocol["folds"].append({"train_days": [train_days[0], train_days[-1]],
                                   "val_days": [val_days[0], val_days[-1]],
@@ -382,6 +497,7 @@ def _walkforward_eval_dated(parsed, y, scores, rmult, bar_dates, end_dates, end_
     val = np.isfinite(oof)
     model_auc = _auc(oof[val], y[val]) if val.any() else None
     base_auc = _auc(scores[val], y[val]) if val.any() else None
+    pairing = _paired_auc(oof[val], scores[val], y[val]) if val.any() else None   # ★ M03：交集上比
     brier = round(float(np.mean((oof[val] - y[val]) ** 2)), 4) if val.any() else None
     sel_m = val & (oof > 0.5)
     oos_sel_n = int(sel_m.sum())
@@ -402,7 +518,7 @@ def _walkforward_eval_dated(parsed, y, scores, rmult, bar_dates, end_dates, end_
             "model_auc": round(model_auc, 4) if model_auc is not None else None,
             "base_auc": round(base_auc, 4) if base_auc is not None else None,
             "brier": brier, "oos_sel_net_r": oos_sel_net_r, "oos_sel_n": oos_sel_n,
-            "deciles": deciles, "protocol": protocol}
+            "deciles": deciles, "protocol": protocol, "pairing": pairing}
 
 
 def factor_ablation(direction: str = "buy", k: int = 5, l2: float = 1.0) -> dict:
@@ -479,7 +595,8 @@ def train_and_eval(k: int = 5, l2: float = 1.0, persist: bool = True, target: st
            "win_base_rate": round(float(y.mean()) * 100, 1),
            "model_auc": round(ma, 4) if ma is not None else None,
            "baseline_auc_rule_score": round(ba, 4) if ba is not None else None,
-           "auc_lift": round(ma - ba, 4) if (ma is not None and ba is not None) else None,
+           "auc_lift": (_round_pairing(pri.get("pairing")) or {}).get("auc_lift"),   # ★ M03：交集上的差
+           "auc_pairing": _round_pairing(pri.get("pairing")),
            "brier": pri["brier"], "deciles": pri["deciles"], "top_features": coef[:15],
            "n_features": len(cols), "trained_at": time.strftime("%Y-%m-%d %H:%M:%S")}
     out["target"] = target
@@ -523,14 +640,25 @@ def train_and_eval(k: int = 5, l2: float = 1.0, persist: bool = True, target: st
                 out["persisted"] = False
                 out["persist_skipped"] = "讀不到 champion 狀態，為避免覆寫本次不寫入"
             else:
-                ok = store.set_meta(META_KEY, {"keys": cols, "mean": ev["mean"].tolist(), "std": ev["std"].tolist(),
-                                               "w": w.tolist(), "b": float(ev["b"]), "trained_at": out["trained_at"],
-                                               "n": n, "model_auc": out["model_auc"],
-                                               "baseline_auc": out["baseline_auc_rule_score"]})
+                _ex = dict(trained_at=out["trained_at"], n=n, model_auc=out["model_auc"],
+                           baseline_auc=out["baseline_auc_rule_score"], source="training",
+                           config_id=_config_for("all", l2))
+                payload = (_model_payload(ev["prep"], w, ev["b"], **_ex) if ev.get("prep") else
+                           {"keys": cols, "mean": ev["mean"].tolist(), "std": ev["std"].tolist(),
+                            "w": w.tolist(), "b": float(ev["b"]), **_ex})
+                payload["version_id"] = "mv_" + _canon_hash(payload)
+                wr = getattr(store, "write_metas_atomic", None)
+                if callable(wr):     # ★ M06：寫入當下（同一交易）再確認沒有已採用的 champion，有就不覆寫
+                    r = wr({META_KEY: payload}, {CHAMPION_KEY: None})
+                    ok = r == "ok"
+                    if r == "conflict":
+                        out["persist_skipped"] = "寫入當下發現已有採用中的 champion，訓練結果只供參考、不覆寫"
+                else:
+                    ok = store.set_meta(META_KEY, payload)
                 out["persisted"] = bool(ok)
                 if ok:
                     _save_version_safe(out)      # Phase 2：追加版本歷史（失敗不影響訓練本身）
-                else:
+                elif not out.get("persist_skipped"):
                     out["persist_error"] = "寫入失敗"
         except Exception as e:
             out["persisted"] = False; out["persist_error"] = str(e)
@@ -555,14 +683,8 @@ def prob_with_model(m: Optional[dict], feat: dict, score: Optional[float] = None
     try:
         if not m or not m.get("keys"):
             return None
-        keys, mean, std = m["keys"], np.array(m["mean"]), np.array(m["std"])
-        w, b = np.array(m["w"]), float(m["b"])
-        std = np.where(std < 1e-9, 1.0, std)
-        x = np.zeros(len(keys))
-        for j, k in enumerate(keys):
-            v = _num(score) if k == "score" else _num((feat or {}).get(k))
-            x[j] = v if v is not None else mean[j]      # 缺值用訓練均值（標準化後≈0）
-        z = (x - mean) / std
+        w, b = np.array(m["w"], dtype=float), float(m["b"])
+        _x, z, _tv, _legacy = _vectorize(m, feat, score)     # ★ M02：與驗證同一轉換（legacy 模型照舊）
         return float(_sigmoid(float(z @ w) + b))
     except Exception as e:
         logger.warning(f"prob_with_model: {e}")
@@ -608,7 +730,8 @@ def run_competition(k: int = 5) -> dict:
         entries.append({"id": cfg["id"], "label": cfg["label"], "mode": cfg["mode"], "l2": cfg["l2"],
                         "model_auc": round(ma, 4) if ma is not None else None,
                         "brier": ev["brier"], "n_features": len(ev["cols"]),
-                        "auc_lift": round(ma - base_auc, 4) if (ma is not None and base_auc is not None) else None})
+                        "auc_lift": (_round_pairing(ev.get("pairing")) or {}).get("auc_lift"),   # ★ M03：各自交集
+                        "auc_pairing": _round_pairing(ev.get("pairing"))})
     entries.sort(key=lambda e: (-(e["model_auc"] if e["model_auc"] is not None else -1),
                                 e["brier"] if e["brier"] is not None else 1.0))
     for i, e in enumerate(entries):
@@ -667,21 +790,19 @@ def explain_signal(feat: dict, score: Optional[float] = None) -> Optional[dict]:
         m = store.get_meta(META_KEY)
         if not m or not m.get("keys"):
             return None
-        keys, mean, std = m["keys"], np.array(m["mean"]), np.array(m["std"])
-        w, b = np.array(m["w"]), float(m["b"])
-        std = np.where(std < 1e-9, 1.0, std)
-        x = np.zeros(len(keys))
-        for j, k in enumerate(keys):
-            v = _num(score) if k == "score" else _num((feat or {}).get(k))
-            x[j] = v if v is not None else mean[j]
-        z = (x - mean) / std
+        keys = m["keys"]
+        w, b = np.array(m["w"], dtype=float), float(m["b"])
+        x, z, tv, legacy = _vectorize(m, feat, score)        # ★ M02：與驗證、評分同一轉換
         contrib = w * z
         prob = float(_sigmoid(float(z @ w) + b))
         items = sorted([{"feature": keys[i], "value": round(float(x[i]), 4),
                          "contribution": round(float(contrib[i]), 4)} for i in range(len(keys))],
                        key=lambda d: -abs(d["contribution"]))
         return {"prob": round(prob, 4), "bias": round(b, 4), "n_features": len(keys),
-                "trained_at": m.get("trained_at"), "contributions": items}
+                "trained_at": m.get("trained_at"), "contributions": items,
+                "transform_version": tv, "legacy": legacy,
+                "transform_note": ("舊版權重沒有保存補值資訊，缺值以訓練平均代入（與當時驗證的中位數補值不同）；"
+                                   "不以今天的資料重建當時的中位數" if legacy else None)}
     except Exception as e:
         logger.warning(f"explain_signal: {e}")
         return None
@@ -808,7 +929,7 @@ def _eval_config(ds, dev_n, k, l2, mode, embargo):
 _M03_ATTEMPTS_KEY = "learning_m03_attempts"
 
 
-def _challengers_m03(ds, k, embargo_days, champ):
+def _challengers_m03(ds, k, embargo_days, incumbent):
     """★ 2026-11-11 M03 第一刀（並列對照、不改現行行為）：內層 dev 折選模、外層封存只評一次。
 
     審查 M03 指出：run_challengers 對**所有**設定算 holdout_auc 後排序＝holdout 同時被用來
@@ -901,46 +1022,170 @@ def _challengers_m03(ds, k, embargo_days, champ):
                 "sel_net_r": round(float(rh[selm].mean()), 3) if sn >= 1 else None, "sel_n": sn,
                 "n_train": len(tr), "n_purged": n_p, "n_quarantined": n_q}
 
+    # ★ 2026-12-20 審查 M01：三方各自評估、各自記錄失敗原因（原本同一個 try，基準一出錯就把空值當成達標）。
+    inc = incumbent or {"state": "first_use"}
+    inc_state = inc.get("state")
+    champ_cfg = (next((c for c in _COMPETITION_CONFIGS if c["id"] == inc.get("config_id")), None)
+                 if inc_state == "readable" else None)
     sealed = {"selected": None, "baseline_rule": None, "champion_same_batch": None}
-    try:
-        if selected is not None:
-            sealed["selected"] = _sealed_eval(selected["l2"], selected["mode"])
-        sealed["baseline_rule"] = _sealed_eval(1.0, "rule")
-        champ_cfg = next((c for c in _COMPETITION_CONFIGS
-                          if c["id"] == (champ or {}).get("config_id")), None)
-        if champ_cfg is not None:
-            sealed["champion_same_batch"] = _sealed_eval(champ_cfg["l2"], champ_cfg["mode"])
-    except Exception as e:
-        logger.warning(f"_challengers_m03 sealed: {e}")
+    sealed_err = {}
+    parties = [("baseline_rule", 1.0, "rule")]
+    if selected is not None:
+        parties.insert(0, ("selected", selected["l2"], selected["mode"]))
+    if champ_cfg is not None:
+        parties.append(("champion_same_batch", champ_cfg["l2"], champ_cfg["mode"]))
+    for name, l2_, mode_ in parties:
+        try:
+            sealed[name] = _sealed_eval(l2_, mode_)
+        except Exception as e:
+            logger.warning(f"_challengers_m03 sealed {name}: {e}")
+            sealed_err[name] = str(e)[:200]
 
     gates_ok = (len(hold_idx) >= MIN_HOLDOUT and hold_days_cnt >= MIN_HOLDOUT_DAYS)
     sa = (sealed["selected"] or {}).get("auc")
     ba = (sealed["baseline_rule"] or {}).get("auc")
     ca = (sealed["champion_same_batch"] or {}).get("auc")
+    yh_all = y[np.array(hold_idx)]
+    single_class = bool(len(yh_all)) and float(yh_all.min()) == float(yh_all.max())
+    # 必要比較是否齊全（缺任何一項都不可推薦、不可採用）
+    blocks = []
     if not gates_ok:
-        rec = {"promote": None, "reason": f"資料不足（封存段 {len(hold_idx)} 筆／{hold_days_cnt} 個交易日，"
-               f"需 ≥{MIN_HOLDOUT} 筆且 ≥{MIN_HOLDOUT_DAYS} 個交易日），不建議晉升"}
-    elif selected is None or sa is None:
-        rec = {"promote": None, "reason": "內層無法選模或封存段無法評估"}
+        blocks.append(f"資料不足（封存段 {len(hold_idx)} 筆／{hold_days_cnt} 個交易日，"
+                      f"需 ≥{MIN_HOLDOUT} 筆且 ≥{MIN_HOLDOUT_DAYS} 個交易日）")
+    if single_class:
+        blocks.append("封存段只有單一類別（全勝或全負），AUC 無法定義，無法比較")
+    if selected is None:
+        blocks.append("內層無法選模")
+    elif sa is None and not single_class:
+        blocks.append("入選者封存段評估失敗" + ("：" + sealed_err["selected"] if "selected" in sealed_err else ""))
+    if ba is None and not single_class:
+        blocks.append("規則基準比較失敗" + ("：" + sealed_err["baseline_rule"] if "baseline_rule" in sealed_err
+                                    else "（無法計算 AUC）"))
+    if inc_state == "read_error":
+        blocks.append("現任模型狀態讀取失敗（" + str(inc.get("reason") or "原因不明") + "），無法確認是否需要同批比較")
+    elif inc_state == "unknown_config":
+        blocks.append("現任模型的設定不明（" + str(inc.get("reason") or "") + "），無法同批重評")
+    elif inc_state == "readable" and ca is None and not single_class:
+        blocks.append("現任模型同批重評失敗" + ("：" + sealed_err["champion_same_batch"]
+                                        if "champion_same_batch" in sealed_err else "（無法計算 AUC）"))
+    elif inc_state not in ("first_use", "readable"):
+        blocks.append("現任模型狀態不明")
+    comparison_ok = not blocks
+    if not gates_ok:
+        rec = {"promote": None, "reason": blocks[0] + "，不建議晉升"}
+    elif not comparison_ok:
+        rec = {"promote": None, "reason": "；".join(blocks) + "。必要比較沒有完成，不建議晉升"}
     else:
-        beat_rule = (ba is None) or (sa - ba >= PROMOTE_MARGIN)
-        beat_champ = (ca is None) or (sa - ca >= PROMOTE_MARGIN)
+        beat_rule = sa - ba >= PROMOTE_MARGIN
+        beat_champ = (inc_state == "first_use") or (sa - ca >= PROMOTE_MARGIN)
         if beat_rule and beat_champ:
             rec = {"promote": selected["id"],
-                   "reason": "內層 dev 折選出、封存段一次性評估勝過規則基準與現任 champion（同批重評）；"
-                             "仍需站主手動核准採用"}
+                   "reason": "內層 dev 折選出、封存段比較勝過規則基準" + ("" if inc_state == "first_use" else "與現任（同批重評）")
+                             + ("（已確認目前沒有現任模型）" if inc_state == "first_use" else "")
+                             + "；仍需站主手動核准採用"}
         else:
-            rec = {"promote": None, "reason": "封存段一次性評估未明顯優於規則基準或現任 champion（同批重評），維持不變"}
+            rec = {"promote": None, "reason": "封存段比較未明顯優於規則基準或現任（同批重評），維持不變"}
     return {"ok": True, "inner_dev_rank": inner, "selected_id": (selected or {}).get("id"),
-            "sealed_once": sealed, "recommendation": rec, "gates_ok": gates_ok,
+            "sealed_once": sealed, "sealed_errors": sealed_err, "recommendation": rec, "gates_ok": gates_ok,
+            "comparison_ok": comparison_ok, "block_reasons": blocks,
+            "promotable": bool(comparison_ok and rec.get("promote")),
+            "incumbent": {kk: inc.get(kk) for kk in ("state", "reason", "config_id", "source", "fingerprint")},
             "protocol": {"split": "day_aligned_holdout", "selection": "inner_dev_oof_only",
                          "dev_days": n_dev_days, "holdout_days": hold_days_cnt,
                          "holdout_first": hold_first, "n_dev": len(dev_idx),
                          "n_holdout": len(hold_idx), "excluded_undated": excluded_undated,
                          "embargo_days": embargo_days},
-            "holdout_note": "此封存段（最近約 20% 交易日）已被歷次挑戰者執行反覆查看，依審查 M03 應視為"
-                            "「開發測試資料」；真正封存區需上線後新累積、未被任何挑選查看過的樣本（缺口，"
+            "holdout_note": "本輪只比較入選者與對照（規則基準、現任同批重評），這段資料過去已查看"
+                            "（最近約 20% 交易日，每按一次評估就再看一次），依審查應視為「開發測試資料」，"
+                            "不是從未看過的封存資料；真正封存區需上線後新累積、未被任何挑選查看過的樣本（缺口，"
                             "另行估工）。attempts 為歷來查看次數。"}
+
+
+def _canon_hash(obj, n=16) -> str:
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+                                     default=str).encode("utf-8")).hexdigest()[:n]
+
+
+def _data_version(ds) -> dict:
+    """★ M05：資料版本＝列數＋最後決策日＋成熟標籤截止＋內容雜湊（新增一列、同筆標籤修訂都會改變）。"""
+    parsed = ds.get("parsed") or []
+    bd = list(ds.get("bar_dates") or [])
+    ed = list(ds.get("end_dates") or [])
+    ek = list(ds.get("end_known") or [])
+    rm = list(ds.get("rmult") if ds.get("rmult") is not None else [])
+    h = hashlib.sha256()
+    for i, (f, sc) in enumerate(parsed):
+        rec = [bd[i] if i < len(bd) else None, ed[i] if i < len(ed) else None,
+               bool(ek[i]) if i < len(ek) else None,
+               float(rm[i]) if i < len(rm) else None, sc, sorted((f or {}).items())]
+        h.update(json.dumps(rec, separators=(",", ":"), default=str).encode("utf-8"))
+        h.update(b"\n")
+    known = [ed[i] for i in range(len(ed)) if ed[i] and (bool(ek[i]) if i < len(ek) else True)]
+    return {"n_rows": len(parsed), "last_decision_date": max((d for d in bd if d), default=None),
+            "label_cutoff": max(known, default=None), "content_hash": h.hexdigest()[:24],
+            "target": ds.get("target", "research"), "direction": ds.get("direction", "buy")}
+
+
+def _config_set_id(k, embargo_days) -> str:
+    return _canon_hash({"configs": _COMPETITION_CONFIGS, "k": k, "embargo": embargo_days,
+                        "holdout_frac": HOLDOUT_FRAC, "min_holdout": MIN_HOLDOUT,
+                        "min_holdout_days": MIN_HOLDOUT_DAYS, "margin": PROMOTE_MARGIN,
+                        "min_samples": MIN_SAMPLES, "min_coverage": MIN_COVERAGE,
+                        "exclude": sorted(_EXCLUDE_KEYS)})
+
+
+def _config_for(mode, l2):
+    c = next((c for c in _COMPETITION_CONFIGS if c["mode"] == mode and float(c["l2"]) == float(l2)), None)
+    return c["id"] if c else None
+
+
+def _read_incumbent_raw():
+    """一次讀現任 champion 中繼資料與影子權重；正式 store 用單一 SELECT（同一快照）。回 (cst, cval, mst, mval)。"""
+    from state_store import store
+    rm = getattr(store, "read_metas", None)
+    if callable(rm):
+        st, vals = rm([CHAMPION_KEY, META_KEY])
+        if st != "ok":
+            return "error", None, "error", None
+        return (("ok", vals[CHAMPION_KEY]) if CHAMPION_KEY in vals else ("missing", None)) + \
+            (("ok", vals[META_KEY]) if META_KEY in vals else ("missing", None))
+    cst, cval = store.read_meta(CHAMPION_KEY)
+    mst, mval = store.read_meta(META_KEY)
+    return cst, cval, mst, mval
+
+
+def _read_incumbent() -> dict:
+    """★ 2026-12-20 審查 M01：現任狀態四分——first_use（確認沒有現任）／readable（可同批重評）／
+    read_error（讀不到或版本不一致）／unknown_config（設定不明）。只有 first_use 才可省略現任比較。"""
+    try:
+        cst, cval, mst, mval = _read_incumbent_raw()
+    except Exception as e:
+        logger.warning(f"_read_incumbent: {e}")
+        return {"state": "read_error", "reason": "讀取例外", "fingerprint": "read_error", "champion": None}
+    fp = _canon_hash([cst, cval, mst, mval])
+    base = {"fingerprint": fp, "champion": cval if (cst == "ok" and isinstance(cval, dict)) else None,
+            "_raw": (cval if cst == "ok" else None, mval if mst == "ok" else None)}
+    ids = {c["id"] for c in _COMPETITION_CONFIGS}
+    if cst == "error" or mst == "error":
+        return {**base, "state": "read_error", "reason": "資料庫讀取失敗", "fingerprint": "read_error:" + fp}
+    if cst == "ok":
+        if not isinstance(cval, dict):
+            return {**base, "state": "unknown_config", "reason": "現任中繼資料格式不明"}
+        cid = cval.get("config_id")
+        if cid not in ids:
+            return {**base, "state": "unknown_config", "reason": f"設定 {cid} 不在目前的參賽設定中"}
+        mv = mval.get("version_id") if (mst == "ok" and isinstance(mval, dict)) else None
+        cv = cval.get("version_id")
+        if mv and cv and mv != cv:
+            return {**base, "state": "read_error", "reason": "權重與中繼資料版本不一致"}
+        return {**base, "state": "readable", "config_id": cid, "source": "champion"}
+    if mst != "ok" or not isinstance(mval, dict) or not mval.get("keys"):
+        return {**base, "state": "first_use", "source": None}
+    cid = mval.get("config_id")
+    if cid in ids:
+        return {**base, "state": "readable", "config_id": cid, "source": "training"}
+    return {**base, "state": "unknown_config",
+            "reason": "影子評分正在使用一份沒有記錄設定的訓練模型（可重新訓練一次補上設定）"}
 
 
 def get_champion() -> Optional[dict]:
@@ -954,16 +1199,22 @@ def get_champion() -> Optional[dict]:
         return None
 
 
-def run_challengers(k: int = 5, embargo_days: int = EMBARGO_DAYS) -> dict:
-    """半自動挑戰者評估。主口徑（2026-11-12 使用者核准切換）＝M03 協定：內層 dev 折選模（日期感知
-    purged OOF、不碰封存段）、封存段只評一次（選中者＋規則基準＋現任 champion 同批重評）。
-    舊 holdout 排名口徑（選模與評估同批＝審查 M03 指出的缺陷）降為 legacy_holdout_ranked 對照；
-    m03 不可用時誠實退回舊口徑並明標。仍為人工核准、不自動晉升。"""
-    ds = build_dataset()
-    if not ds.get("ok"):
-        return {"ok": False, "reason": ds.get("reason", "insufficient"), "n": ds.get("n", 0),
-                "min_samples": MIN_SAMPLES}
+def _ds_subset(ds, idx):
+    a = np.array(idx, dtype=int)
+    out = dict(ds)
+    out.update({"parsed": [ds["parsed"][i] for i in idx], "y": ds["y"][a], "score": ds["score"][a],
+                "rmult": ds["rmult"][a], "bar_dates": [ds["bar_dates"][i] for i in idx],
+                "end_dates": [ds["end_dates"][i] for i in idx],
+                "end_known": [(ds.get("end_known") or [True] * ds["n"])[i] for i in idx], "n": len(idx)})
+    return out
+
+
+def _legacy_ranked(ds, k, embargo_days, champ):
+    """舊 holdout 排名口徑（只當對照／診斷）。"""
     n = ds["n"]
+    if n < 2:
+        return {"dev_n": 0, "n_holdout": 0, "hold_days": 0, "gates_ok": False, "base_auc": None, "entries": [],
+                "rec": {"promote": None, "reason": "舊口徑可用資料不足"}}
     dev_n = max(1, int(round(n * (1 - HOLDOUT_FRAC))))
     n_holdout = n - dev_n
     hold_days = len(set(d for d in ds["bar_dates"][dev_n:] if d))
@@ -980,7 +1231,6 @@ def run_challengers(k: int = 5, embargo_days: int = EMBARGO_DAYS) -> dict:
     for i, e in enumerate(entries):
         e["rank"] = i + 1
     gates_ok = (n_holdout >= MIN_HOLDOUT and hold_days >= MIN_HOLDOUT_DAYS)
-    champ = get_champion()
     champ_auc = (champ or {}).get("holdout_auc")
     top = entries[0] if entries else None
     if not gates_ok:
@@ -990,35 +1240,109 @@ def run_challengers(k: int = 5, embargo_days: int = EMBARGO_DAYS) -> dict:
         beat_champ = (champ_auc is None) or (top["holdout_auc"] - champ_auc >= PROMOTE_MARGIN)
         beat_rule = (base_auc is None) or (top["holdout_auc"] - base_auc >= PROMOTE_MARGIN)
         if beat_champ and beat_rule:
-            rec = {"promote": top["id"], "reason": "通過資料關卡，且在獨立 holdout 上勝過現任 champion 與規則基準；可由站主手動採用"}
+            rec = {"promote": top["id"], "reason": "通過資料關卡，且在獨立 holdout 上勝過現任 champion 與規則基準"}
         else:
             rec = {"promote": None, "reason": "未明顯優於現任 champion 或規則基準，維持不變"}
     else:
         rec = {"promote": None, "reason": "holdout 無法評估"}
-    # ★ 2026-11-12 M03 協定切換（使用者核准「一和二可以做」）：m03 成為主口徑——
-    #   內層 dev 折選模（不碰封存段）、封存段只評一次（選中者＋規則基準＋現任 champion 同批重評）。
-    #   舊「所有設定算 holdout_auc 後排序」口徑（審查 M03 指出的缺陷：選模與評估同批）降為
-    #   legacy_holdout_ranked 對照；m03 不可用（交易日太少等）時誠實退回 legacy 並明標。
-    try:
-        m03 = _challengers_m03(ds, k, embargo_days, champ)
-    except Exception as e:
-        logger.warning(f"run_challengers m03: {e}")
-        m03 = {"ok": False, "error": str(e)}
+    return {"dev_n": dev_n, "n_holdout": n_holdout, "hold_days": hold_days, "gates_ok": gates_ok,
+            "base_auc": base_auc, "entries": entries, "rec": rec}
+
+
+def _record_disclosure(dv, holdout_first, protocol):
+    """★ 2026-12-20 審查 M07：按資料版本記錄揭露事件。回 (disclosure 摘要, 累計查看次數或 None)。
+    - 同一資料版本重開：只加查看次數，不新增事件；資料滾動（版本改變）才新增事件。
+    - 讀不到舊紀錄：不寫（原本會把計數覆寫成 1，抹掉歷史）；寫入失敗：照實標 recorded=False、次數回 None。"""
     try:
         from state_store import store
         st, att = store.read_meta(_M03_ATTEMPTS_KEY)
-        cnt_att = int((att or {}).get("count", 0)) + 1 if st == "ok" else 1
-        store.set_meta(_M03_ATTEMPTS_KEY, {"count": cnt_att,
-                                           "last_at": time.strftime("%Y-%m-%d %H:%M:%S")})
-        m03["attempts"] = cnt_att
+        if st == "error":
+            return {"recorded": False, "reason": "讀不到查看紀錄，為免覆寫歷史本次不寫入"}, None
+        att = att if (st == "ok" and isinstance(att, dict)) else {}
+        views = int(att.get("count", 0) or 0) + 1
+        events = [e for e in (att.get("events") or []) if isinstance(e, dict)]
+        now = _now_tw()
+        h = dv.get("content_hash")
+        ev = next((e for e in events if e.get("data_version") == h), None)
+        n_versions = int(att.get("n_versions", 0) or 0)
+        if ev is None:
+            ev = {"data_version": h, "n_rows": dv.get("n_rows"), "last_decision_date": dv.get("last_decision_date"),
+                  "label_cutoff": dv.get("label_cutoff"), "holdout_first": holdout_first,
+                  "protocol": protocol, "first_at": now, "views": 0}
+            events.append(ev)
+            n_versions += 1
+        ev["views"] = int(ev.get("views", 0)) + 1
+        ev["last_at"] = now
+        rec = {"count": views, "last_at": now, "n_versions": n_versions, "events": events[-100:]}
+        if "events" not in att and att.get("count"):
+            rec["views_before_versioning"] = int(att.get("count") or 0)    # 12/20 前只有總次數、沒有分版本紀錄
+        elif att.get("views_before_versioning") is not None:
+            rec["views_before_versioning"] = att.get("views_before_versioning")
+        if not store.set_meta(_M03_ATTEMPTS_KEY, rec):
+            return {"recorded": False, "reason": "查看紀錄寫入失敗（下次評估會重試）"}, None
+        return {"recorded": True, "n_versions": n_versions, "this_version_views": ev["views"],
+                "this_version_first_at": ev["first_at"]}, views
     except Exception as e:
-        logger.warning(f"run_challengers m03 attempts: {e}")
+        logger.warning(f"_record_disclosure: {e}")
+        return {"recorded": False, "reason": "查看紀錄寫入例外"}, None
+
+
+def _now_tw() -> str:
+    """台北時間字串（紀錄用）。"""
+    import datetime as _dt
+    return _dt.datetime.now(_dt.timezone(_dt.timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def run_challengers(k: int = 5, embargo_days: int = EMBARGO_DAYS) -> dict:
+    """半自動挑戰者評估。主口徑（2026-11-12 使用者核准切換）＝M03 協定：內層 dev 折選模（日期感知
+    purged OOF、不碰封存段）、封存段只評一次（選中者＋規則基準＋現任 champion 同批重評）。
+    舊 holdout 排名口徑（選模與評估同批＝審查 M03 指出的缺陷）降為 legacy_holdout_ranked 對照；
+    m03 不可用時誠實退回舊口徑並明標。仍為人工核准、不自動晉升。"""
+    ds = build_dataset()
+    if not ds.get("ok"):
+        return {"ok": False, "reason": ds.get("reason", "insufficient"), "n": ds.get("n", 0),
+                "min_samples": MIN_SAMPLES}
+    n = ds["n"]
+    incumbent = _read_incumbent()                 # ★ M01：現任狀態分 first_use／readable／read_error／unknown_config
+    champ = incumbent.get("champion")
+    # ★ 2026-11-12 M03 協定切換（使用者核准「一和二可以做」）：m03 成為主口徑——
+    #   內層 dev 折選模（不碰封存段）、封存段只比較入選者與對照（選中者＋規則基準＋現任同批重評）。
+    #   舊「所有設定算 holdout_auc 後排序」口徑（審查 M03 指出的缺陷：選模與評估同批）降為
+    #   legacy_holdout_ranked 對照；m03 不可用（交易日太少等）時誠實退回 legacy 並明標。
+    try:
+        m03 = _challengers_m03(ds, k, embargo_days, incumbent)
+    except Exception as e:
+        logger.warning(f"run_challengers m03: {e}")
+        m03 = {"ok": False, "error": str(e)}
+    # ★ 2026-12-20 審查 M07：舊排名口徑不得讀新封存段——M03 可用時，舊口徑只在 dev 段（封存首日之前）上算。
+    legacy_scope = "all_rows_fallback"
+    ds_l = ds
+    if m03.get("ok"):
+        hf = (m03.get("protocol") or {}).get("holdout_first")
+        idx = [i for i, d in enumerate(ds["bar_dates"]) if d and hf and d < hf]
+        ds_l = _ds_subset(ds, idx)
+        legacy_scope = "dev_only"
+    try:
+        lg = _legacy_ranked(ds_l, k, embargo_days, champ)
+    except Exception as e:
+        logger.warning(f"run_challengers legacy: {e}")
+        lg = {"dev_n": 0, "n_holdout": 0, "hold_days": 0, "gates_ok": False, "base_auc": None, "entries": [],
+              "rec": {"promote": None, "reason": "舊口徑無法計算"}}
+    dev_n, n_holdout, hold_days = lg["dev_n"], lg["n_holdout"], lg["hold_days"]
+    gates_ok, base_auc, entries, rec = lg["gates_ok"], lg["base_auc"], lg["entries"], lg["rec"]
+    # ★ 2026-12-20 審查 M07：揭露事件按資料版本記錄（同版本重開只加查看次數；讀不到紀錄時不覆寫歷史）。
+    dv = _data_version(ds)
+    disc, views = _record_disclosure(dv, (m03.get("protocol") or {}).get("holdout_first"),
+                                     "m03" if m03.get("ok") else "legacy_fallback")
+    m03["attempts"] = views
+    m03["disclosure"] = disc
     legacy = {"dev_n": dev_n, "n_holdout": n_holdout, "holdout_days": hold_days,
-              "gates_ok": gates_ok,
+              "gates_ok": gates_ok, "scope": legacy_scope, "n_rows_used": ds_l.get("n"),
               "baseline_holdout_auc": round(base_auc, 4) if base_auc is not None else None,
               "entries": entries, "recommendation": rec,
               "note": "舊口徑：所有設定算 holdout_auc 後排序＝選模與評估同一批封存樣本"
-                      "（審查 M03 指出的缺陷）；2026-11-12 起僅供對照、不再是主口徑。"}
+                      "（審查 M03 指出的缺陷）；2026-11-12 起僅供對照、不再是主口徑。"
+                      + ("2026-12-20 起只在 dev 段上算，不讀新封存段。" if legacy_scope == "dev_only" else "")}
     out = {"ok": True, "n": n, "direction": ds.get("direction", "buy"),
            "embargo_days": embargo_days, "champion": champ, "m03": m03,
            "evaluated_at": time.strftime("%Y-%m-%d %H:%M:%S")}
@@ -1027,48 +1351,125 @@ def run_challengers(k: int = 5, embargo_days: int = EMBARGO_DAYS) -> dict:
         out.update({
             "protocol_default": "m03_inner_dev_sealed_once",
             "gates_ok": m03.get("gates_ok"),
+            "comparison_ok": bool(m03.get("comparison_ok")),
+            "promotable": bool(m03.get("promotable")),
+            "block_reasons": list(m03.get("block_reasons") or []),
             "recommendation": m03.get("recommendation"),
             "entries": [{**e, "rank": e.get("dev_rank")} for e in (m03.get("inner_dev_rank") or [])],
             "dev_n": p.get("n_dev"), "n_holdout": p.get("n_holdout"),
             "holdout_days": p.get("holdout_days"),
             "baseline_holdout_auc": ((m03.get("sealed_once") or {}).get("baseline_rule") or {}).get("auc"),
             "legacy_holdout_ranked": legacy,
-            "m03_note": "主口徑＝M03 協定（內層 dev 折選模、封存段只評一次、champion 同批重評；"
+            "m03_note": "主口徑＝M03 協定（內層 dev 折選模、封存段本輪只比較入選者與對照、champion 同批重評；"
                         "2026-11-12 使用者核准切換）；legacy_holdout_ranked 為舊缺陷口徑對照。"})
     else:
+        # ★ 2026-12-20 審查 M04：主要協定失敗時，舊排名只當診斷——推薦清空、不可採用（後端採用 API 也會再擋）。
         out.update({
             "protocol_default": "legacy_holdout_ranked",
-            "gates_ok": gates_ok, "recommendation": rec, "entries": entries,
+            "gates_ok": gates_ok, "comparison_ok": False, "promotable": False,
+            "block_reasons": ["主要評估協定（M03）不可用，舊排名只供診斷、不可採用"],
+            "legacy_recommendation": rec,
+            "recommendation": {"promote": None,
+                               "reason": "主要評估協定（M03）不可用，舊排名只供診斷、不可採用（舊排名原本的判斷："
+                                         + str(rec.get("reason") or "") + "）"},
+            "entries": entries,
             "dev_n": dev_n, "n_holdout": n_holdout, "holdout_days": hold_days,
             "baseline_holdout_auc": round(base_auc, 4) if base_auc is not None else None,
             "m03_note": "M03 協定不可用（" + str(m03.get("reason") or m03.get("error") or "原因不明")
                         + "），本次誠實退回舊 holdout 排名口徑（非已切換主口徑的數字）。"})
+    # ★ 2026-12-20 審查 M05：不可變評估編號——資料版本＋程式版本＋設定＋推薦＋現任指紋；採用時後端重算比對。
+    rec_final = out.get("recommendation") or {}
+    evaluation = {"data_version": dv, "code_version": _CODE_VERSION,
+                  "config_set_id": _config_set_id(k, embargo_days),
+                  "recommendation_id": f"{rec_final.get('promote') or 'none'}:"
+                                       f"{'promotable' if out.get('promotable') else 'not_promotable'}",
+                  "incumbent_fingerprint": incumbent.get("fingerprint") or "none"}
+    out["evaluation_id"] = "ev_" + _canon_hash(evaluation, 20)
+    out["evaluation"] = evaluation
+    out["incumbent"] = {kk: incumbent.get(kk) for kk in ("state", "reason", "config_id", "source", "fingerprint")}
     return out
 
 
-def promote_champion(config_id: str) -> dict:
+_PROMOTE_LOCK = threading.Lock()
+
+
+def _stale(reason, current=None):
+    return {"ok": False, "code": "stale_evaluation", "reason": reason, "current_evaluation_id": current}
+
+
+def promote_champion(config_id: str, evaluation_id: Optional[str] = None) -> dict:
     """站主手動採用某挑戰者為新 champion：先驗證資料關卡（不過就拒絕），通過才用全資料重訓該設定、
-    寫入 META_KEY（供 shadow 平行評分）與 CHAMPION_KEY（中繼資料）。不自動、不影響即時訊號。"""
+    寫入 META_KEY（供 shadow 平行評分）與 CHAMPION_KEY（中繼資料）。不自動、不影響即時訊號。
+    ★ 2026-12-20 審查 M01／M04／M05／M06：
+      - 後端最後再判斷一次「允許採用」（promotable），必要比較缺任一項就拒絕；
+      - 必須帶 evaluation_id，重算後不一致（資料新增／標籤修訂／現任已變）回 stale，不靜默套用新樣本；
+      - 同一評估重複點選冪等；同時兩次採用只寫一次（行程鎖＋交易內比對現任）；
+      - 權重與中繼資料同一筆交易寫入，讀者只看得到完整舊版或完整新版。"""
     cfg = next((c for c in _COMPETITION_CONFIGS if c["id"] == config_id), None)
     if not cfg:
         return {"ok": False, "reason": "unknown_config"}
+    if not _PROMOTE_LOCK.acquire(blocking=False):
+        return {"ok": False, "code": "busy", "reason": "另一個採用動作正在進行，請稍候重新整理再看結果"}
+    try:
+        return _promote_locked(cfg, config_id, evaluation_id)
+    finally:
+        _PROMOTE_LOCK.release()
+
+
+def _write_bundle(store, items: dict, expect: dict) -> str:
+    """M06：正式 store 用單一交易；沒有交易式寫入的替身才逐筆寫入、第二筆失敗就還原第一筆。"""
+    fn = getattr(store, "write_metas_atomic", None)
+    if callable(fn):
+        return fn(items, expect)
+    pst, prev_model = store.read_meta(META_KEY)
+    if pst == "error":
+        return "error_no_restore_point"
+    if not store.set_meta(META_KEY, items[META_KEY]):
+        return "error"
+    if CHAMPION_KEY in items and not store.set_meta(CHAMPION_KEY, items[CHAMPION_KEY]):
+        restored = store.set_meta(META_KEY, prev_model)
+        logger.error(f"promote_champion: champion 中繼資料寫入失敗，模型權重{'已還原' if restored else '還原也失敗'}")
+        return "error_restored" if restored else "error_restore_failed"
+    return "ok"
+
+
+def _promote_locked(cfg, config_id, evaluation_id):
+    # 冪等：同一份評估已經採用過同一設定 → 直接回成功，不重寫
+    if evaluation_id:
+        inc0 = _read_incumbent()
+        ch0 = inc0.get("champion") or {}
+        if inc0.get("state") == "readable" and ch0.get("evaluation_id") == evaluation_id \
+                and ch0.get("config_id") == config_id:
+            return {"ok": True, "idempotent": True, "champion": ch0, "reason": "這份評估已經採用過，未重複寫入"}
     res = run_challengers()
     if not res.get("ok"):
         return {"ok": False, "reason": res.get("reason", "insufficient")}
     if not res["gates_ok"]:
         return {"ok": False, "reason": "資料未通過關卡，為避免過擬合拒絕晉升", "detail": res["recommendation"]["reason"]}
-    # ★ 2026-12-05 稽核 F-07：硬關卡——只能採用「本次評估推薦晉升」的設定。原本關卡通過後任何設定都能晉升，
-    # 包括封存段輸給規則基準或現任 champion 的設定。
+    # ★ 2026-12-05 稽核 F-07：硬關卡——只能採用「本次評估推薦晉升」的設定。
     rec_id = (res.get("recommendation") or {}).get("promote")
     if rec_id != config_id:
         return {"ok": False, "reason": "此設定不是本次評估推薦晉升的設定，拒絕晉升",
                 "detail": (res.get("recommendation") or {}).get("reason"), "recommended": rec_id}
+    if res.get("promotable") is not True:
+        return {"ok": False, "code": "not_promotable", "reason": "本次評估的必要比較沒有完成，拒絕晉升",
+                "detail": "；".join(res.get("block_reasons") or [])}
+    if not evaluation_id:
+        return {"ok": False, "code": "missing_evaluation", "reason": "缺少評估編號，請先按「挑戰者評估」看完結果再採用"}
+    if res.get("evaluation_id") != evaluation_id:
+        return _stale("評估後資料或現任模型已變動，這份評估已過期，請重新評估後再決定", res.get("evaluation_id"))
     ds = build_dataset()
     if not ds.get("ok"):
         return {"ok": False, "reason": "insufficient"}
+    ev_meta = res.get("evaluation") or {}
+    if _data_version(ds) != ev_meta.get("data_version"):
+        return _stale("重訓前資料又有變動，請重新評估後再決定", None)
+    inc = _read_incumbent()
+    if inc.get("fingerprint") != ev_meta.get("incumbent_fingerprint"):
+        return _stale("重訓前現任模型已變動，請重新評估後再決定", None)
     ev = _walkforward_eval(ds["parsed"], ds["y"], ds["score"], ds["rmult"], k=5, l2=cfg["l2"], mode=cfg["mode"])
     entry = next((e for e in res["entries"] if e["id"] == config_id), {})
-    # ★ 2026-11-12 M03 切換：champion 中繼資料改用 m03 口徑的誠實數字——封存段一次性評估只對
+    # ★ 2026-11-12 M03 切換：champion 中繼資料改用 m03 口徑的誠實數字——封存段評估只對
     # 「被選中者」做過，晉升者若非選中者則無封存數字（存 None，不冒用 dev 數字假裝）。
     m03r = res.get("m03") or {}
     sealed_sel = ((m03r.get("sealed_once") or {}).get("selected")
@@ -1077,28 +1478,40 @@ def promote_champion(config_id: str) -> dict:
     try:
         from state_store import store
         trained_at = time.strftime("%Y-%m-%d %H:%M:%S")
-        # ★ 2026-12-05 稽核 F-07：權重（META_KEY）與中繼資料（CHAMPION_KEY）要一起成功；原本沒看寫入結果，
-        # 一筆成功一筆失敗時模型與標示會不一致。先讀舊值，第二筆失敗就把第一筆還原。
-        pst, prev_model = store.read_meta(META_KEY)
-        if pst == "error":
-            return {"ok": False, "reason": "讀不到目前的模型，為避免無法還原拒絕晉升"}
-        if not store.set_meta(META_KEY, {"keys": ev["cols"], "mean": ev["mean"].tolist(), "std": ev["std"].tolist(),
-                                         "w": ev["w"].tolist(), "b": float(ev["b"]), "trained_at": trained_at,
-                                         "n": ds["n"], "model_auc": holdout_auc,
-                                         "baseline_auc": res.get("baseline_holdout_auc")}):
-            return {"ok": False, "reason": "寫入失敗（模型未變更）"}
+        raw_c, raw_m = inc.get("_raw") or (None, None)
+        extra = {"trained_at": trained_at, "n": ds["n"], "model_auc": holdout_auc,
+                 "baseline_auc": res.get("baseline_holdout_auc"),
+                 "source": "promotion", "config_id": config_id, "evaluation_id": evaluation_id}
+        if ev.get("prep"):       # ★ M02：保存補值與轉換版本
+            model = _model_payload(ev["prep"], ev["w"], ev["b"], **extra)
+        else:
+            model = {"keys": ev["cols"], "mean": ev["mean"].tolist(), "std": ev["std"].tolist(),
+                     "w": ev["w"].tolist(), "b": float(ev["b"]), **extra}
+        vid = "mv_" + _canon_hash(model)
+        model["version_id"] = vid
         champ = {"config_id": config_id, "label": cfg["label"], "mode": cfg["mode"], "l2": cfg["l2"],
                  "holdout_auc": holdout_auc, "baseline_holdout_auc": res.get("baseline_holdout_auc"),
                  "dev_auc": entry.get("dev_auc"), "sealed_brier": (sealed_sel or {}).get("brier"),
                  "sealed_sel_net_r": (sealed_sel or {}).get("sel_net_r"),
-                 "metric_note": ("m03 封存段一次性評估（2026-11-12 切換）" if m03r.get("ok")
+                 "metric_note": ("m03 封存段評估（本輪只比較入選者與對照）" if m03r.get("ok")
                                  else "legacy holdout 排名口徑（m03 不可用時退回）"),
-                 "n": ds["n"], "n_holdout": res["n_holdout"], "promoted_at": trained_at}
-        if not store.set_meta(CHAMPION_KEY, champ):
-            restored = store.set_meta(META_KEY, prev_model)
-            logger.error(f"promote_champion: champion 中繼資料寫入失敗，模型權重{'已還原' if restored else '還原也失敗'}")
-            return {"ok": False, "reason": "寫入失敗（模型已還原）" if restored else "寫入失敗，且模型還原失敗，請檢查資料庫"}
-        return {"ok": True, "champion": champ}
+                 "n": ds["n"], "n_holdout": res["n_holdout"], "promoted_at": trained_at,
+                 "version_id": vid, "evaluation_id": evaluation_id,
+                 "data_version": ev_meta.get("data_version"),
+                 "previous_version_id": raw_m.get("version_id") if isinstance(raw_m, dict) else None}
+        wr = _write_bundle(store, {META_KEY: model, CHAMPION_KEY: champ},
+                           {CHAMPION_KEY: raw_c, META_KEY: raw_m})
+        if wr == "ok":
+            return {"ok": True, "champion": champ}
+        if wr == "conflict":
+            return _stale("寫入當下現任模型已被變更，本次未寫入，請重新評估", None)
+        if wr == "error_no_restore_point":
+            return {"ok": False, "reason": "讀不到目前的模型，為避免無法還原拒絕晉升"}
+        if wr == "error_restored":
+            return {"ok": False, "reason": "寫入失敗（模型已還原）"}
+        if wr == "error_restore_failed":
+            return {"ok": False, "reason": "寫入失敗，且模型還原失敗，請檢查資料庫"}
+        return {"ok": False, "reason": "寫入失敗（模型未變更）"}
     except Exception as e:
         logger.error(f"promote_champion: {e}")
         return {"ok": False, "reason": "寫入失敗"}

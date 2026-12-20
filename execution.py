@@ -15,8 +15,13 @@ R 一律以傳入的 risk（＝|規劃進場價−停損|）為分母，跨筆�
 
 版本：SIM_VERSION 供報告標註「用哪一版模擬器」，之後規則若調整務必 bump。
 """
+import math
 from datetime import datetime, timezone, timedelta
 
+# ★ 2026-12-20（外部審查 S02／S05／S07／S10）：本模組的成交規則版本（回測報表標頭用，不列入 _TRACKED）。
+#   進場可成交判斷收斂為 entry_fill_check（四條回測引擎共用）；分批狀態機可另指定借券起算日；
+#   無限值 K 棒視為無效；期末估值腿可標記 estimated。既有出場判定（SIM_VERSION）不變。
+EXECUTION_VERSION = "2026-12-20"
 SIM_VERSION = "exit-v3-2026-11-12"            # v3：漲跌停鎖死日無法出場則順延（Q-P0-07）；v2：到期窗截斷
 STAGED_SIM_VERSION = "staged-v3-2026-11-12"   # v3：同上；v2：加 expire_days 到期窗截斷（Phase B）
 _TPE = timezone(timedelta(hours=8))
@@ -26,15 +31,52 @@ def bar_ok(b) -> bool:
     ★ 2026-11-12（由線上清洗日誌揭露）：資料源偶有整根為 NaN 的日 K（停牌日或抓取異常）。
     NaN 與任何數比較皆為 False——出場條件永不成立、MFE/MAE 停在初始哨兵值 ±9e9 而寫進資料庫
     （線上實例：3714.TW 2026-11-04 的假想單 mae_r=9e9），分批模擬則會以 NaN 收盤結算出 NaN 損益。
-    無效 K 棒一律跳過（視為當日無資料），不參與任何判定。"""
+    無效 K 棒一律跳過（視為當日無資料），不參與任何判定。
+    ★ 2026-12-20（外部審查 S07）：正負無限大也視為無效（原本 inf > 0 會被當成有效價格）。"""
     try:
         for k in ("high", "low", "close"):
             v = b.get(k)
-            if v is None or v != v or v <= 0:
+            if v is None or not math.isfinite(v) or v <= 0:
                 return False
         return True
     except Exception:
         return False
+
+
+def _finite_pos(v) -> bool:
+    try:
+        return v is not None and math.isfinite(float(v)) and float(v) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+def entry_fill_check(direction, fill, sl, tp1, bar=None, prev_close=None):
+    """★ 2026-12-20（外部審查 S02）進場『可成交』的單一判斷，回測各引擎（單股、分批、組合、Walk-forward）
+    與正式結算（經 backtester._bt_fill_valid）共用，回傳 (可否成交, 拒絕原因)：
+      invalid_price  成交價／停損／目標 1 缺值、非有限或 ≤0（無法定義風險）
+      limit_locked   進場當根一價鎖死（做多鎖漲停買不到／放空鎖跌停空不到）；需給 bar 與 prev_close
+      crossed_stop   開盤已碰到或穿越停損（做多 fill ≤ 停損、放空 fill ≥ 停損）：風險無定義
+      past_target    開盤已碰到或越過目標 1（做多 fill ≥ 目標 1、放空 fill ≤ 目標 1）：沒有報酬空間
+    判定與原本 _bt_fill_valid 的 (sl < fill < tp1)／(tp1 < fill < sl) 完全相同，只是多回傳原因；
+    原本組合回測只排除 fill == 停損，跌破停損或已過目標 1 仍會建倉（同一計畫在不同引擎成交結果不同）。"""
+    buy = direction == "buy"
+    if not (_finite_pos(fill) and _finite_pos(sl) and _finite_pos(tp1)):
+        return False, "invalid_price"
+    if bar is not None:
+        try:
+            if entry_blocked_by_limit(direction, bar, prev_close):
+                return False, "limit_locked"
+        except Exception:
+            return False, "invalid_price"
+    if (buy and fill <= sl) or (not buy and fill >= sl):
+        return False, "crossed_stop"
+    if (buy and fill >= tp1) or (not buy and fill <= tp1):
+        return False, "past_target"
+    return True, None
+
+
+ENTRY_REJECT_LABELS = {"invalid_price": "價格缺值或非有限", "limit_locked": "進場當日一價鎖死",
+                       "crossed_stop": "開盤已碰到或穿越停損", "past_target": "開盤已碰到或越過目標 1"}
 
 
 LIMIT_LOCK_PCT = 9.5     # 台股漲跌幅限制 10%；因升降單位取整，鎖死價相對前收的實際幅度略小於 10%
@@ -210,8 +252,11 @@ class StagedPosition:
     結算剩餘。每餵一根 K 棒回傳這根新成交的腿，呼叫端可即時更新資金、風險與權益曲線。"""
 
     def __init__(self, entry, sl, tp1, tp2, tp3, direction, shares, gen_date, pnl_fn, expire_days=None,
-                 prev_close=None):
+                 prev_close=None, borrow_start=None):
         self.prev_close = prev_close          # 判定漲跌停鎖死用：初值＝訊號日收盤，之後逐棒更新
+        # ★ 2026-12-20（外部審查 S05）：借券費起算日。到期仍以 gen_date（訊號日）起算（原規則不變）；
+        #   借券費改由呼叫端指定的實際成交日起算。未指定時沿用 gen_date（影子追蹤等既有呼叫端數字不變）。
+        self.borrow_start = borrow_start
         self.entry, self.direction, self.shares = entry, direction, shares
         self.buy = direction == "buy"
         self.gen_date, self.pnl_fn, self.expire_days = gen_date, pnl_fn, expire_days
@@ -232,9 +277,19 @@ class StagedPosition:
         except Exception:
             return 0
 
+    def borrow_days(self, bd):
+        """借券計費的日曆天數：自 borrow_start（未指定時＝gen_date）到 bd。"""
+        if not self.borrow_start:
+            return self.days(bd)
+        try:
+            return max(0, (datetime.strptime(bd[:10], "%Y-%m-%d")
+                           - datetime.strptime(self.borrow_start[:10], "%Y-%m-%d")).days)
+        except Exception:
+            return 0
+
     def _leg(self, stage, price, shares, bd):
         leg = {"stage": stage, "price": price, "shares": shares,
-               "pnl": self.pnl_fn(self.entry, price, self.direction, shares, days_held=self.days(bd))}
+               "pnl": self.pnl_fn(self.entry, price, self.direction, shares, days_held=self.borrow_days(bd))}
         self.legs.append(leg)
         self.remaining -= shares
         self.exit_date = bd[:10]
@@ -284,11 +339,16 @@ class StagedPosition:
             new.append(self._leg("expired", b["close"], self.remaining, bd))
         return new
 
-    def force_close(self, b, stage="expired"):
-        """以指定 K 棒收盤結算剩餘部位（資料用盡時的暫估／回測期末平倉）。"""
+    def force_close(self, b, stage="expired", estimated=None):
+        """以指定 K 棒收盤結算剩餘部位（資料用盡時的暫估／回測期末平倉）。
+        ★ 2026-12-20（外部審查 S10）：estimated 給值（"data_end"／"locked"）時把這一腿標成『估值』，
+        呼叫端不得把它算成已成交（例如期末最後一根一價鎖死，實際上賣不掉）。"""
         if self.remaining <= 0 or not bar_ok(b):
             return None
-        return self._leg(stage, b["close"], self.remaining, b["bar_date"])
+        leg = self._leg(stage, b["close"], self.remaining, b["bar_date"])
+        if estimated:
+            leg["estimated"] = estimated
+        return leg
 
     def result(self):
         tp_hits = [l["stage"] for l in self.legs if l["stage"] in ("tp1", "tp2", "tp3")]

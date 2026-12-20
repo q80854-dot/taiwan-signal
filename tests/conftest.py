@@ -232,3 +232,41 @@ def _no_gemini_fallback_discovery(monkeypatch):
     _llm._gfb.update(next_at=float("inf"), models=[])
     yield
     _llm._gfb.update(next_at=float("inf"), models=[])
+
+
+# ★ 2026-12-20 外部審查 U05：瀏覽器測試（node＋playwright）沒裝時會「略過」，CI 綠燈看不出它有沒有真的執行。
+#   · 一律在結尾印出瀏覽器測試的通過／失敗／略過數（略過＝未驗證）。
+#   · 設 REQUIRE_BROWSER=1（CI 的瀏覽器工作）時，因找不到瀏覽器而略過的測試改判失敗，不讓「未驗證」顯示成綠燈。
+#   判斷方式：skipif 原因含「playwright」的測試（各瀏覽器測試檔共用同一句「需要 node＋playwright」）。
+_BROWSER_STATS = {"passed": 0, "failed": 0, "skipped": 0}
+
+
+def _is_browser_test(item):
+    return any("playwright" in str(m.kwargs.get("reason", "")) for m in item.iter_markers("skipif"))
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    rep = outcome.get_result()
+    if not _is_browser_test(item):
+        return
+    if rep.skipped and rep.when == "setup":
+        if os.environ.get("REQUIRE_BROWSER") == "1":
+            why = rep.longrepr[2] if isinstance(rep.longrepr, tuple) and len(rep.longrepr) == 3 else str(rep.longrepr)
+            rep.outcome = "failed"
+            rep.longrepr = f"必要的瀏覽器測試沒有執行（未驗證）：REQUIRE_BROWSER=1，但測試被略過（{why}）"
+            _BROWSER_STATS["failed"] += 1
+        else:
+            _BROWSER_STATS["skipped"] += 1
+    elif rep.when == "call":
+        _BROWSER_STATS["passed" if rep.passed else "failed"] += 1
+    elif rep.failed:
+        _BROWSER_STATS["failed"] += 1
+
+
+def pytest_terminal_summary(terminalreporter):
+    s = _BROWSER_STATS
+    if any(s.values()):
+        terminalreporter.write_line(f"瀏覽器測試（node＋playwright）：通過 {s['passed']}、失敗 {s['failed']}、略過 {s['skipped']}"
+                                    + ("（略過＝未驗證）" if s["skipped"] else ""))

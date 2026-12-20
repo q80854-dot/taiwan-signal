@@ -14,4 +14,4 @@ jobs:
           # 2026-12-03：與 Render 正式環境同一個 Python 版本（.python-version），測試環境與上線環境一致
           python-version-file: '.python-version'
       - run: pip install -r requirements.txt pytest
-      - run: python -m pytest -q
+      - run: python -m pytest -q -ra   # 12/20 外部審查 U05：印出跳過原因摘要

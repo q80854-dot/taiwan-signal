@@ -202,10 +202,17 @@ def api_learning_promote():
     try:
         import learning_model
         data = request.get_json(silent=True) or {}
-        cid = (data.get("config_id") or "").strip()
+        cid = data.get("config_id")
+        cid = cid.strip() if isinstance(cid, str) else ""
+        eid = data.get("evaluation_id")
+        eid = eid.strip() if isinstance(eid, str) else ""
         if not cid:
             return jsonify({"error": "config_id 必填"}), 400
-        out = learning_model.promote_champion(cid)
-        return jsonify(out), (200 if out.get("ok") else 400)
+        if not eid:     # 2026-12-20 審查 M05：採用必須綁定站主看過的那份評估
+            return jsonify({"error": "缺少評估編號，請先按「挑戰者評估」看完結果再採用"}), 400
+        out = learning_model.promote_champion(cid, evaluation_id=eid)
+        if out.get("ok"):
+            return jsonify(out), 200
+        return jsonify(out), (409 if out.get("code") in ("stale_evaluation", "busy") else 400)
     except Exception as e:
         _core.logger.error(f"api_learning_promote: {e}", exc_info=True); return jsonify({"error": "採用失敗"}), 500

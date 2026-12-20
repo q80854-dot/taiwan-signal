@@ -201,6 +201,10 @@ html.force-desktop #page-overview .hero-row{grid-template-columns:1fr!important}
 .iq-g{margin:18px 0}.iq-t{font-size:13px;color:var(--t3);margin-bottom:8px;font-weight:500}
 .bt-chips a,.bt-chip{cursor:pointer;border:1px solid var(--line2);padding:3px 12px;color:var(--ink);font-size:13px}
 .bt-chips a:hover{border-color:var(--ink);background:var(--wash)}
+/* 2026-12-20 外部審查 U03：快捷代號改用原生 button，外觀維持原樣，鍵盤焦點框要看得到 */
+button.bt-chip{background:none;font-family:inherit;line-height:inherit;border-radius:0;min-height:32px}
+.bt-chip:hover{border-color:var(--ink);background:var(--wash)}
+.bt-chip:focus-visible{outline:2px solid var(--focus,var(--brass));outline-offset:2px}
 .top-r{gap:10px;flex-wrap:nowrap;white-space:nowrap}
 .top-r .btn,.bell,.mkt-pill{white-space:nowrap;flex-shrink:0}
 .top-l{min-width:0;white-space:nowrap}
