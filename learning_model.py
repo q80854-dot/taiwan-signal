@@ -1095,8 +1095,9 @@ def _challengers_m03(ds, k, embargo_days, incumbent):
                          "holdout_first": hold_first, "n_dev": len(dev_idx),
                          "n_holdout": len(hold_idx), "excluded_undated": excluded_undated,
                          "embargo_days": embargo_days},
-            "holdout_note": "此封存段（最近約 20% 交易日）已被歷次挑戰者執行反覆查看，依審查 M03 應視為"
-                            "「開發測試資料」；真正封存區需上線後新累積、未被任何挑選查看過的樣本（缺口，"
+            "holdout_note": "本輪只比較入選者與對照（規則基準、現任同批重評），這段資料過去已查看"
+                            "（最近約 20% 交易日，每按一次評估就再看一次），依審查應視為「開發測試資料」，"
+                            "不是從未看過的封存資料；真正封存區需上線後新累積、未被任何挑選查看過的樣本（缺口，"
                             "另行估工）。attempts 為歷來查看次數。"}
 
 
@@ -1198,16 +1199,22 @@ def get_champion() -> Optional[dict]:
         return None
 
 
-def run_challengers(k: int = 5, embargo_days: int = EMBARGO_DAYS) -> dict:
-    """半自動挑戰者評估。主口徑（2026-11-12 使用者核准切換）＝M03 協定：內層 dev 折選模（日期感知
-    purged OOF、不碰封存段）、封存段只評一次（選中者＋規則基準＋現任 champion 同批重評）。
-    舊 holdout 排名口徑（選模與評估同批＝審查 M03 指出的缺陷）降為 legacy_holdout_ranked 對照；
-    m03 不可用時誠實退回舊口徑並明標。仍為人工核准、不自動晉升。"""
-    ds = build_dataset()
-    if not ds.get("ok"):
-        return {"ok": False, "reason": ds.get("reason", "insufficient"), "n": ds.get("n", 0),
-                "min_samples": MIN_SAMPLES}
+def _ds_subset(ds, idx):
+    a = np.array(idx, dtype=int)
+    out = dict(ds)
+    out.update({"parsed": [ds["parsed"][i] for i in idx], "y": ds["y"][a], "score": ds["score"][a],
+                "rmult": ds["rmult"][a], "bar_dates": [ds["bar_dates"][i] for i in idx],
+                "end_dates": [ds["end_dates"][i] for i in idx],
+                "end_known": [(ds.get("end_known") or [True] * ds["n"])[i] for i in idx], "n": len(idx)})
+    return out
+
+
+def _legacy_ranked(ds, k, embargo_days, champ):
+    """舊 holdout 排名口徑（只當對照／診斷）。"""
     n = ds["n"]
+    if n < 2:
+        return {"dev_n": 0, "n_holdout": 0, "hold_days": 0, "gates_ok": False, "base_auc": None, "entries": [],
+                "rec": {"promote": None, "reason": "舊口徑可用資料不足"}}
     dev_n = max(1, int(round(n * (1 - HOLDOUT_FRAC))))
     n_holdout = n - dev_n
     hold_days = len(set(d for d in ds["bar_dates"][dev_n:] if d))
@@ -1224,8 +1231,6 @@ def run_challengers(k: int = 5, embargo_days: int = EMBARGO_DAYS) -> dict:
     for i, e in enumerate(entries):
         e["rank"] = i + 1
     gates_ok = (n_holdout >= MIN_HOLDOUT and hold_days >= MIN_HOLDOUT_DAYS)
-    incumbent = _read_incumbent()                 # ★ M01：現任狀態分 first_use／readable／read_error／unknown_config
-    champ = incumbent.get("champion")
     champ_auc = (champ or {}).get("holdout_auc")
     top = entries[0] if entries else None
     if not gates_ok:
@@ -1235,13 +1240,73 @@ def run_challengers(k: int = 5, embargo_days: int = EMBARGO_DAYS) -> dict:
         beat_champ = (champ_auc is None) or (top["holdout_auc"] - champ_auc >= PROMOTE_MARGIN)
         beat_rule = (base_auc is None) or (top["holdout_auc"] - base_auc >= PROMOTE_MARGIN)
         if beat_champ and beat_rule:
-            rec = {"promote": top["id"], "reason": "通過資料關卡，且在獨立 holdout 上勝過現任 champion 與規則基準；可由站主手動採用"}
+            rec = {"promote": top["id"], "reason": "通過資料關卡，且在獨立 holdout 上勝過現任 champion 與規則基準"}
         else:
             rec = {"promote": None, "reason": "未明顯優於現任 champion 或規則基準，維持不變"}
     else:
         rec = {"promote": None, "reason": "holdout 無法評估"}
+    return {"dev_n": dev_n, "n_holdout": n_holdout, "hold_days": hold_days, "gates_ok": gates_ok,
+            "base_auc": base_auc, "entries": entries, "rec": rec}
+
+
+def _record_disclosure(dv, holdout_first, protocol):
+    """★ 2026-12-20 審查 M07：按資料版本記錄揭露事件。回 (disclosure 摘要, 累計查看次數或 None)。
+    - 同一資料版本重開：只加查看次數，不新增事件；資料滾動（版本改變）才新增事件。
+    - 讀不到舊紀錄：不寫（原本會把計數覆寫成 1，抹掉歷史）；寫入失敗：照實標 recorded=False、次數回 None。"""
+    try:
+        from state_store import store
+        st, att = store.read_meta(_M03_ATTEMPTS_KEY)
+        if st == "error":
+            return {"recorded": False, "reason": "讀不到查看紀錄，為免覆寫歷史本次不寫入"}, None
+        att = att if (st == "ok" and isinstance(att, dict)) else {}
+        views = int(att.get("count", 0) or 0) + 1
+        events = [e for e in (att.get("events") or []) if isinstance(e, dict)]
+        now = _now_tw()
+        h = dv.get("content_hash")
+        ev = next((e for e in events if e.get("data_version") == h), None)
+        n_versions = int(att.get("n_versions", 0) or 0)
+        if ev is None:
+            ev = {"data_version": h, "n_rows": dv.get("n_rows"), "last_decision_date": dv.get("last_decision_date"),
+                  "label_cutoff": dv.get("label_cutoff"), "holdout_first": holdout_first,
+                  "protocol": protocol, "first_at": now, "views": 0}
+            events.append(ev)
+            n_versions += 1
+        ev["views"] = int(ev.get("views", 0)) + 1
+        ev["last_at"] = now
+        rec = {"count": views, "last_at": now, "n_versions": n_versions, "events": events[-100:]}
+        if "events" not in att and att.get("count"):
+            rec["views_before_versioning"] = int(att.get("count") or 0)    # 12/20 前只有總次數、沒有分版本紀錄
+        elif att.get("views_before_versioning") is not None:
+            rec["views_before_versioning"] = att.get("views_before_versioning")
+        if not store.set_meta(_M03_ATTEMPTS_KEY, rec):
+            return {"recorded": False, "reason": "查看紀錄寫入失敗（下次評估會重試）"}, None
+        return {"recorded": True, "n_versions": n_versions, "this_version_views": ev["views"],
+                "this_version_first_at": ev["first_at"]}, views
+    except Exception as e:
+        logger.warning(f"_record_disclosure: {e}")
+        return {"recorded": False, "reason": "查看紀錄寫入例外"}, None
+
+
+def _now_tw() -> str:
+    """台北時間字串（紀錄用）。"""
+    import datetime as _dt
+    return _dt.datetime.now(_dt.timezone(_dt.timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def run_challengers(k: int = 5, embargo_days: int = EMBARGO_DAYS) -> dict:
+    """半自動挑戰者評估。主口徑（2026-11-12 使用者核准切換）＝M03 協定：內層 dev 折選模（日期感知
+    purged OOF、不碰封存段）、封存段只評一次（選中者＋規則基準＋現任 champion 同批重評）。
+    舊 holdout 排名口徑（選模與評估同批＝審查 M03 指出的缺陷）降為 legacy_holdout_ranked 對照；
+    m03 不可用時誠實退回舊口徑並明標。仍為人工核准、不自動晉升。"""
+    ds = build_dataset()
+    if not ds.get("ok"):
+        return {"ok": False, "reason": ds.get("reason", "insufficient"), "n": ds.get("n", 0),
+                "min_samples": MIN_SAMPLES}
+    n = ds["n"]
+    incumbent = _read_incumbent()                 # ★ M01：現任狀態分 first_use／readable／read_error／unknown_config
+    champ = incumbent.get("champion")
     # ★ 2026-11-12 M03 協定切換（使用者核准「一和二可以做」）：m03 成為主口徑——
-    #   內層 dev 折選模（不碰封存段）、封存段只評一次（選中者＋規則基準＋現任 champion 同批重評）。
+    #   內層 dev 折選模（不碰封存段）、封存段只比較入選者與對照（選中者＋規則基準＋現任同批重評）。
     #   舊「所有設定算 holdout_auc 後排序」口徑（審查 M03 指出的缺陷：選模與評估同批）降為
     #   legacy_holdout_ranked 對照；m03 不可用（交易日太少等）時誠實退回 legacy 並明標。
     try:
@@ -1249,21 +1314,35 @@ def run_challengers(k: int = 5, embargo_days: int = EMBARGO_DAYS) -> dict:
     except Exception as e:
         logger.warning(f"run_challengers m03: {e}")
         m03 = {"ok": False, "error": str(e)}
+    # ★ 2026-12-20 審查 M07：舊排名口徑不得讀新封存段——M03 可用時，舊口徑只在 dev 段（封存首日之前）上算。
+    legacy_scope = "all_rows_fallback"
+    ds_l = ds
+    if m03.get("ok"):
+        hf = (m03.get("protocol") or {}).get("holdout_first")
+        idx = [i for i, d in enumerate(ds["bar_dates"]) if d and hf and d < hf]
+        ds_l = _ds_subset(ds, idx)
+        legacy_scope = "dev_only"
     try:
-        from state_store import store
-        st, att = store.read_meta(_M03_ATTEMPTS_KEY)
-        cnt_att = int((att or {}).get("count", 0)) + 1 if st == "ok" else 1
-        store.set_meta(_M03_ATTEMPTS_KEY, {"count": cnt_att,
-                                           "last_at": time.strftime("%Y-%m-%d %H:%M:%S")})
-        m03["attempts"] = cnt_att
+        lg = _legacy_ranked(ds_l, k, embargo_days, champ)
     except Exception as e:
-        logger.warning(f"run_challengers m03 attempts: {e}")
+        logger.warning(f"run_challengers legacy: {e}")
+        lg = {"dev_n": 0, "n_holdout": 0, "hold_days": 0, "gates_ok": False, "base_auc": None, "entries": [],
+              "rec": {"promote": None, "reason": "舊口徑無法計算"}}
+    dev_n, n_holdout, hold_days = lg["dev_n"], lg["n_holdout"], lg["hold_days"]
+    gates_ok, base_auc, entries, rec = lg["gates_ok"], lg["base_auc"], lg["entries"], lg["rec"]
+    # ★ 2026-12-20 審查 M07：揭露事件按資料版本記錄（同版本重開只加查看次數；讀不到紀錄時不覆寫歷史）。
+    dv = _data_version(ds)
+    disc, views = _record_disclosure(dv, (m03.get("protocol") or {}).get("holdout_first"),
+                                     "m03" if m03.get("ok") else "legacy_fallback")
+    m03["attempts"] = views
+    m03["disclosure"] = disc
     legacy = {"dev_n": dev_n, "n_holdout": n_holdout, "holdout_days": hold_days,
-              "gates_ok": gates_ok,
+              "gates_ok": gates_ok, "scope": legacy_scope, "n_rows_used": ds_l.get("n"),
               "baseline_holdout_auc": round(base_auc, 4) if base_auc is not None else None,
               "entries": entries, "recommendation": rec,
               "note": "舊口徑：所有設定算 holdout_auc 後排序＝選模與評估同一批封存樣本"
-                      "（審查 M03 指出的缺陷）；2026-11-12 起僅供對照、不再是主口徑。"}
+                      "（審查 M03 指出的缺陷）；2026-11-12 起僅供對照、不再是主口徑。"
+                      + ("2026-12-20 起只在 dev 段上算，不讀新封存段。" if legacy_scope == "dev_only" else "")}
     out = {"ok": True, "n": n, "direction": ds.get("direction", "buy"),
            "embargo_days": embargo_days, "champion": champ, "m03": m03,
            "evaluated_at": time.strftime("%Y-%m-%d %H:%M:%S")}
@@ -1281,7 +1360,7 @@ def run_challengers(k: int = 5, embargo_days: int = EMBARGO_DAYS) -> dict:
             "holdout_days": p.get("holdout_days"),
             "baseline_holdout_auc": ((m03.get("sealed_once") or {}).get("baseline_rule") or {}).get("auc"),
             "legacy_holdout_ranked": legacy,
-            "m03_note": "主口徑＝M03 協定（內層 dev 折選模、封存段只評一次、champion 同批重評；"
+            "m03_note": "主口徑＝M03 協定（內層 dev 折選模、封存段本輪只比較入選者與對照、champion 同批重評；"
                         "2026-11-12 使用者核准切換）；legacy_holdout_ranked 為舊缺陷口徑對照。"})
     else:
         # ★ 2026-12-20 審查 M04：主要協定失敗時，舊排名只當診斷——推薦清空、不可採用（後端採用 API 也會再擋）。
@@ -1300,7 +1379,7 @@ def run_challengers(k: int = 5, embargo_days: int = EMBARGO_DAYS) -> dict:
                         + "），本次誠實退回舊 holdout 排名口徑（非已切換主口徑的數字）。"})
     # ★ 2026-12-20 審查 M05：不可變評估編號——資料版本＋程式版本＋設定＋推薦＋現任指紋；採用時後端重算比對。
     rec_final = out.get("recommendation") or {}
-    evaluation = {"data_version": _data_version(ds), "code_version": _CODE_VERSION,
+    evaluation = {"data_version": dv, "code_version": _CODE_VERSION,
                   "config_set_id": _config_set_id(k, embargo_days),
                   "recommendation_id": f"{rec_final.get('promote') or 'none'}:"
                                        f"{'promotable' if out.get('promotable') else 'not_promotable'}",

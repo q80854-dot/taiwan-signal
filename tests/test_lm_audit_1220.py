@@ -5,6 +5,7 @@
        「資料量通過」（gates_ok）與「允許採用」（promotable）是兩個欄位，後端採用時再判斷一次。
 - M04：主要協定（M03）失敗時，舊排名只當診斷，推薦為空、不可採用。
 - M05：評估產生不可變 evaluation_id；採用時重算比對，資料或現任有變就回 stale（API 409），重複點選冪等。
+- M07：揭露事件按資料版本記錄；讀取失敗不重設計數；舊排名口徑不讀新封存段。
 """
 import datetime as dt
 import json
@@ -292,3 +293,70 @@ def test_m05_two_tabs_interleaved(monkeypatch):
     ra2 = lm.promote_champion("features_only", evaluation_id=ev_a)
     assert ra2["ok"] is False
     assert st.box[lm.CHAMPION_KEY]["evaluation_id"] == ev_b and st.box[lm.CHAMPION_KEY]["version_id"] == vid
+
+
+# ═══════════════════════ M07 ═══════════════════════
+def test_m07_same_version_reopen_is_one_disclosure(monkeypatch):
+    st = _MemStore()
+    _setup(monkeypatch, st, _rows_half())
+    a = lm.run_challengers()["m03"]
+    b = lm.run_challengers()["m03"]
+    assert a["attempts"] == 1 and b["attempts"] == 2                     # 查看次數照實累計
+    assert a["disclosure"]["recorded"] is True and b["disclosure"]["recorded"] is True
+    assert b["disclosure"]["n_versions"] == 1                             # 同一資料版本只算一個揭露事件
+    assert b["disclosure"]["this_version_views"] == 2
+
+
+def test_m07_data_roll_adds_disclosure_event(monkeypatch):
+    st = _MemStore()
+    box = _setup(monkeypatch, st, _rows_half())
+    lm.run_challengers()
+    box["rows"] = _rows_half(days=51)                                    # 多一天＝新資料版本
+    m = lm.run_challengers()["m03"]
+    assert m["disclosure"]["n_versions"] == 2 and m["disclosure"]["this_version_views"] == 1
+    ev = st.box[lm._M03_ATTEMPTS_KEY]["events"]
+    assert [e["last_decision_date"] for e in ev] == ["2026-04-20", "2026-04-21"]
+
+
+def test_m07_record_write_failure_then_retry(monkeypatch):
+    st = _MemStore(write_fail={lm._M03_ATTEMPTS_KEY})
+    _setup(monkeypatch, st, _rows_half())
+    m = lm.run_challengers()["m03"]
+    assert m["disclosure"]["recorded"] is False and m["attempts"] is None   # 不假裝記到了
+    st.write_fail.clear()                                                 # 重試
+    m2 = lm.run_challengers()["m03"]
+    assert m2["disclosure"]["recorded"] is True and m2["disclosure"]["n_versions"] == 1
+
+
+def test_m07_read_error_does_not_reset_history(monkeypatch):
+    st = _MemStore({lm._M03_ATTEMPTS_KEY: {"count": 7, "last_at": "2026-12-01 10:00:00"}},
+                   read_error={lm._M03_ATTEMPTS_KEY})
+    _setup(monkeypatch, st, _rows_half())
+    m = lm.run_challengers()["m03"]
+    assert st.box[lm._M03_ATTEMPTS_KEY]["count"] == 7                      # 讀不到時不覆寫成 1
+    assert m["disclosure"]["recorded"] is False and m["attempts"] is None
+
+
+def test_m07_legacy_ranking_does_not_read_new_sealed_segment(monkeypatch):
+    st = _MemStore()
+    monkeypatch.setattr(state_store, "store", st)
+    monkeypatch.setattr(lm, "_rows", lambda direction="buy": _rows_strong())
+    seen = []
+    orig = lm._eval_config
+
+    def spy(ds, *a, **k):
+        seen.append(max(d for d in ds["bar_dates"] if d))
+        return orig(ds, *a, **k)
+    monkeypatch.setattr(lm, "_eval_config", spy)
+    out = lm.run_challengers()
+    assert out["protocol_default"] == "m03_inner_dev_sealed_once"
+    hold_first = out["m03"]["protocol"]["holdout_first"]
+    assert seen and all(d < hold_first for d in seen)                    # 舊口徑只用 dev 段
+    assert out["legacy_holdout_ranked"]["scope"] == "dev_only"
+
+
+def test_m07_texts_say_data_was_viewed_before(monkeypatch):
+    st = _MemStore()
+    _setup(monkeypatch, st, _rows_half())
+    m = lm.run_challengers()["m03"]
+    assert "本輪只比較入選者與對照" in m["holdout_note"] and "過去已查看" in m["holdout_note"]

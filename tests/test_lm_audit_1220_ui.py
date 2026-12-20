@@ -80,6 +80,14 @@ def test_m05_button_carries_evaluation_id():
                      html.replace("\\'", "'"))
 
 
+@pytest.mark.skipif(not NODE, reason="需要 node")
+def test_m07_copy_says_viewed_before():
+    html = _render(_m03_payload(True))
+    assert "本輪只比較入選者與對照" in html and "這段資料過去已查看" in html
+    assert "封存段只評一次" not in html and "一次性評估" not in html
+    assert "2 個資料版本" in html
+
+
 def test_m05_frontend_sends_evaluation_id_and_handles_409():
     body = _fn("lmPromote0", "async function lmExplain(")
     assert "evaluation_id" in body and "409" in body
