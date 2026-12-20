@@ -85,3 +85,70 @@ def test_landing_usable_on_device(dev, name):
     assert [i["im"] for i in d["inputs"]] == ["numeric", "decimal", "decimal"], (name, d["inputs"])
     if d["coarse"]:   # 觸控裝置（手機、平板）
         assert d["small"] == [], (name, "觸控目標小於 44px", d["small"])
+
+
+# ── 登入後各頁（2026-12-20 第二輪）：單人模式（login_enabled=false）可看到所有頁面 ──
+IN_DEVICES = ["iPhone SE", "Pixel 7", "iPad Mini"]
+IN_PAGES = ["overview", "instrument", "history", "rank", "marketoverview", "calendar", "guide", "watchlist",
+            "settings", "freshness", "health", "fbadmin", "backtest", "learning", "diag"]
+
+JS_IN = r"""
+const { chromium, devices } = require('playwright');
+(async () => {
+  const [base, devJson, pagesJson] = process.argv.slice(2);
+  const out = {}; const b = await chromium.launch();
+  for (const name of JSON.parse(devJson)) {
+    const ctx = await b.newContext({ ...devices[name], deviceScaleFactor: 1 });
+    const p = await ctx.newPage();
+    await p.route('**/api/me', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ login_enabled: false, user: null }) }));
+    await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
+    await p.waitForFunction(() => typeof go === 'function'); await p.waitForTimeout(800);
+    out[name] = {};
+    for (const id of JSON.parse(pagesJson)) {
+      await p.evaluate(id => go(id), id); await p.waitForTimeout(400);
+      out[name][id] = await p.evaluate(id => {
+        const pg = document.getElementById('page-' + id), de = document.documentElement;
+        if (!pg || !pg.classList.contains('on')) return { missing: true };
+        const vis = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'inline'; };
+        const small = [...pg.querySelectorAll('a[href],a[onclick],button,input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select,[role=button],[role=tab],summary')]
+          .filter(vis).filter(e => e.getBoundingClientRect().height < 44)
+          .map(e => `${(e.textContent || e.id).trim().slice(0, 10)} ${Math.round(e.getBoundingClientRect().height)}px`);
+        const inp = [...pg.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea')]
+          .filter(vis).map(e => `${e.id || e.className} ${getComputedStyle(e).fontSize}`).filter(s => parseFloat(s.split(' ').pop()) < 16);
+        const nav = [...document.querySelectorAll('.side .nav')].filter(vis).filter(e => e.getBoundingClientRect().height < 44).length;
+        return { coarse: matchMedia('(pointer:coarse)').matches, vw: de.clientWidth, sw: de.scrollWidth, small, inp, nav };
+      }, id);
+    }
+    await ctx.close();
+  }
+  await b.close(); console.log(JSON.stringify(out));
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+
+
+@pytest.fixture(scope="module")
+def dev_in(server):  # noqa: F811
+    r = _node(JS_IN, server, json.dumps(IN_DEVICES), json.dumps(IN_PAGES))
+    assert r.returncode == 0, r.stderr[-3000:]
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+@pytest.mark.parametrize("name", IN_DEVICES)
+def test_logged_in_pages_touch_friendly(dev_in, name):
+    """登入後各頁在手機、平板：沒有水平捲動、輸入框 ≥16px（避免 iPhone 自動放大）、按鈕／分頁籤／側欄 ≥44px。"""
+    bad = {}
+    for pid, d in dev_in[name].items():
+        assert not d.get("missing"), (name, pid, "頁面沒有切換成功")
+        assert d["coarse"], name
+        issues = []
+        if d["sw"] > d["vw"]:
+            issues.append(f"水平捲動 {d['sw']}>{d['vw']}")
+        if d["inp"]:
+            issues.append(f"輸入框字級小於 16px {d['inp']}")
+        if d["small"]:
+            issues.append(f"觸控目標小於 44px {d['small'][:6]}")
+        if d["nav"]:
+            issues.append(f"側欄項目小於 44px ×{d['nav']}")
+        if issues:
+            bad[pid] = issues
+    assert bad == {}, (name, bad)
