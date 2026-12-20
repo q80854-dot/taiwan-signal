@@ -503,3 +503,56 @@ def test_req_budget_run_join_and_pending():
             break
         time.sleep(0.02)
     assert req_budget.run("t:jp", lambda: 7, 2.0) == 7
+
+
+# ---- 12/20 整合：基本面雷達（重啟後第一次冷抓月營收＋估值，本機實測 40 秒，前端 15 秒就放棄、整頁空白） ----
+def _radar_hang(monkeypatch, gates):
+    import fundamentals as fu
+    g = gates({"2330": {"yoy_pct": 10.0, "cum_yoy_pct": 5.0, "mom_pct": 1.0, "revenue": 2_000_000,
+                        "revenue_ly": 1_800_000, "sector_name": "半導體業", "name": "台積電"}})
+    monkeypatch.setattr(fu, "fetch_monthly_revenue_map", g.fn)
+    monkeypatch.setattr(fu, "fetch_valuation_map_status", lambda: ({}, []))
+    A._RADAR_CACHE.clear()
+    return g
+
+
+def test_radar_source_hang_answers_pending_within_10s(cl, gates, monkeypatch):
+    g = _radar_hang(monkeypatch, gates)
+    t0 = time.time()
+    r = cl.get("/api/fundamentals_radar?kind=all", headers=H)
+    took = time.time() - t0
+    assert took < 10, f"雷達等外部來源 {took:.1f} 秒"
+    assert r.status_code == 503
+    j = r.get_json()
+    assert j.get("load_failed") and j.get("pending") and j.get("code") == "load_pending"
+    assert not j.get("rows"), "讀取中不可回空名單或假資料"
+    assert g.calls == 1
+
+
+def test_radar_source_hang_serves_previous_list_with_its_time(cl, gates, monkeypatch):
+    _radar_hang(monkeypatch, gates)
+    old = {"ok": True, "rows": [{"code": "2330"}], "generated_at": "2026-12-20 08:00"}
+    at = time.time() - 3600
+    A._RADAR_CACHE["all"] = (at, old, object(), object())
+    t0 = time.time()
+    r = cl.get("/api/fundamentals_radar?kind=all", headers=H)
+    assert time.time() - t0 < 10
+    assert r.status_code == 200
+    j = r.get_json()
+    assert j["stale"] is True and j["rows"] == old["rows"]
+    assert j["generated_at"] == "2026-12-20 08:00", "沿用的名單要保留原本的整理時間，不可改成現在"
+    assert abs(j["stale_fetched_at"] - at) < 1
+
+
+def test_radar_sources_are_prewarmed():
+    names = [n for n, _ in A._WARM_STEPS]
+    assert "radar_revenue" in names and "radar_valuation" in names
+
+
+def test_radar_frontend_retries_pending_instead_of_failing():
+    from tests._appsrc import dashboard_part
+    js = dashboard_part("34-radar-market.js")
+    i = js.index("async function f7Load(rt)")
+    body = js[i:i + 1500]
+    assert "rt<12" in body and "setTimeout" in body and "_curPage==='radar'" in body
+    assert "j.stale||" in body, "沿用的舊名單不可在瀏覽器留 10 分鐘"

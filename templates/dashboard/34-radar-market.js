@@ -25,8 +25,11 @@ function f7MissTxt(k){const m=f7Miss(k);if(!m.length)return'';return'（'+(m.len
 function f7StaleTxt(k){const ms=f7Miss(k);const m=(_x7.fvs||[]).filter(x=>!ms.includes(x));   /* 已標成讀不到的市場不再說沿用（UI5 複審 LOW-4） */return m.length?'（'+m.map(f7MkName).join('、')+'估值這次沒更新，沿用較早的資料）':'';}
 /* 2026-12-20 基本面雷達改版：名單可排序／選欄位／搜尋與自訂條件、地圖改 canvas（原本 1,150 個 SVG 圓點）、
    個股摘要面板加營收與獲利趨勢、估值區間與同業比較、六面向逐項明細；手機與平板的摘要改成底部面板（點選才載入個股財報） */
-async function f7Load(){
-  const j=await x6Get('/api/fundamentals_radar?kind=all',600e3);if(j&&(j.valuation_missing||(j.valuation_stale_markets||[]).length))_x6.t['/api/fundamentals_radar?kind=all']=0;   /* 估值缺漏的結果不在瀏覽器留 10 分鐘，下次切回就重抓 */_x7.f=(j&&j.rows)||[];_x7.fc=(j&&j.count)||null;_x7.fvd=(j&&j.valuation_dates)||null;_x7.fvm=!!(j&&j.valuation_missing);_x7.fvmk=(j&&j.valuation_missing_markets)||[];_x7.fvf=(j&&j.valuation_missing_fields)||null;_x7.fvs=(j&&j.valuation_stale_markets)||[];_x7.fErr=!j||!!j.error;
+async function f7Load(rt){
+  const j=await x6Get('/api/fundamentals_radar?kind=all',600e3);
+  /* 12/20 載入效能：後端最多等 8 秒，重啟後第一次還在背景抓月營收與估值時回 503（讀取中）。還沒有任何名單時維持骨架、
+     每 5 秒自動再試（最多 12 次，約 1 分鐘），不先顯示「讀取失敗」；離開雷達頁就停 */
+  rt=rt|0;if(!j&&!(_x7.f||[]).length&&rt<12){if(window._curPage==='radar'){const sk=document.querySelector('#f7-body .skel-wrap');if(sk&&!document.getElementById('f7-wait'))sk.insertAdjacentHTML('afterend','<p id="f7-wait" class="o-lbl" role="status" style="margin-top:12px">正在讀取全市場月營收與估值（重新啟動後第一次較久），稍候自動顯示…</p>');setTimeout(()=>{if(window._curPage==='radar')f7Load(rt+1);},5000);}return;}if(j&&(j.stale||j.valuation_missing||(j.valuation_stale_markets||[]).length))_x6.t['/api/fundamentals_radar?kind=all']=0;   /* 估值缺漏的結果不在瀏覽器留 10 分鐘，下次切回就重抓 */_x7.f=(j&&j.rows)||[];_x7.fc=(j&&j.count)||null;_x7.fvd=(j&&j.valuation_dates)||null;_x7.fvm=!!(j&&j.valuation_missing);_x7.fvmk=(j&&j.valuation_missing_markets)||[];_x7.fvf=(j&&j.valuation_missing_fields)||null;_x7.fvs=(j&&j.valuation_stale_markets)||[];_x7.fErr=!j||!!j.error;
   _x7.fga=(j&&j.generated_at)||null;
   if(!_x7.sel&&_x7.f.length)_x7.sel=_x7.f[0].code;
   f7Draw();if(!f7Mob())f7Pick(_x7.sel,true);

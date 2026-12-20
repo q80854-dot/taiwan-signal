@@ -926,6 +926,7 @@ _IK_WAIT = 5.0
 _EXTRAS_WAIT = 5.0
 _CAL_WAIT = 5.0
 _FUND_WAIT = 5.0
+_RADAR_WAIT = 8.0     # 基本面雷達：月營收＋估值（全市場）
 _NEWS_WAIT = 5.0
 _FMSTOCK_WAIT = 5.0
 _FMMARKET_WAIT = 5.0
@@ -4247,6 +4248,9 @@ _WARM_STEPS = (
     ("material_news", lambda: __import__("fundamentals").fetch_material_news_risk_map()),  # /api/state 側欄徽章
     ("calendar", lambda: __import__("calendar_events").get_ex_dividend()),
     ("listed_watch", lambda: __import__("calendar_events").get_listed_watch()),
+    # 基本面雷達：月營收＋估值（全市場）。冷抓本機實測 40 秒，不預熱的話部署後第一位打開雷達的人要等（12/20）
+    ("radar_revenue", lambda: __import__("fundamentals").fetch_monthly_revenue_map()),
+    ("radar_valuation", lambda: __import__("fundamentals").fetch_valuation_map_status()),
 )
 
 # ★ 2026-12-01：測試環境（pytest）不啟動開機背景工作，比照 setup_scheduler()。這些執行緒在 import 後

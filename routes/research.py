@@ -48,10 +48,23 @@ def api_fundamentals_radar():
     # 只用本端點自己的 120 秒快取（會比對底層資料是否換新）；保護層 300 秒共用快取不比對底層，
     # 估值換成沿用舊值後仍可能回舊結果，所以這個端點一律不進共用快取（UI5 第 6 輪審查）
     _core.protect.skip_shared_cache()
+    import req_budget as _rb
     try:
         from fundamentals import fetch_monthly_revenue_map, fetch_valuation_map_status
-        rev = fetch_monthly_revenue_map()
-        val, vfail = fetch_valuation_map_status()     # 估值表與「這份表抓取時失敗的市場」出自同一個快取項目（UI5 第 4 輪審查）
+
+        def _src():
+            return fetch_monthly_revenue_map(), fetch_valuation_map_status()
+        # 12/20 載入效能：重啟後第一次打開雷達，月營收＋估值要等外部來源（本機實測 40 秒），前端 15 秒就放棄、整頁空白。
+        # 改成背景抓（同一時間只一份），網頁最多等 _RADAR_WAIT 秒；等不到回上一次算好的名單（照原本整理時間標示、標 stale），
+        # 沒有就回 503 load_pending，前端自動再試
+        try:
+            rev, (val, vfail) = _rb.run("radar:src", _src, _core._RADAR_WAIT)   # 估值表與「這份表抓取時失敗的市場」出自同一個快取項目（UI5 第 4 輪審查）
+        except _rb.Pending:
+            h = _core._RADAR_CACHE.get(kind)
+            if h and _t.time() - h[0] < _core._VIEW_STALE_MAX:
+                _core._no_resp_cache()
+                return _core._radar_resp(dict(h[1], stale=True, stale_fetched_at=h[0]))
+            return _core._pending_response("月營收與估值")
     except Exception as e:
         _core.logger.error(f"api_fundamentals_radar: {e}")
         return jsonify({"error": "基本面資料暫時無法取得", "load_failed": True, "rows": []}), 503

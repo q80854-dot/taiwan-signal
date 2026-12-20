@@ -4414,6 +4414,10 @@ html[data-theme] body .meter i{transition:width 240ms var(--mo-ease)}
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-20（載入速度、整體質感、基本面雷達改版）</b></p>
+          <p>・載入速度：外部資料來源（證交所、櫃買中心等）變慢時，頁面不再陪著等。網頁最多等約 4～8 秒，等不到就先顯示上次成功的資料並照實標出資料日期，背景繼續更新；完全沒有資料時顯示「讀取中」並自動再試，不顯示假值。故障模擬下，原本可卡到 2 分鐘以上的首頁、市場總覽、三大法人排行、個股研究等，都在 8 秒內回應。重新啟動後會先在背景預先載入常用資料（不碰盤中即時報價）。排程與掃描照舊完整抓取，不受影響。</p>
+          <p>・基本面雷達：名單可依任一欄排序（缺資料的排最後）、自選欄位、搜尋與自訂條件（產業、市場、年增下限、本益比上限、殖利率下限）；點公司看月營收 13 個月趨勢、近 8 季毛利率／營益率／淨利率／EPS、本益比與淨值比在近一年的位置、與同產業中位數比較（同產業不到 5 家不算中位數）、六面向逐項明細。手機改成卡片加底部面板，平板也用底部面板。重新啟動後第一次打開不再空白：先顯示讀取中，資料到了自動出現。</p>
+          <p>・整體質感：字級收斂成固定階梯、卡片圓角與內距一致、側欄與手機底部分頁的選中樣式改柔和、熱力圖深淺順序修正、次要文字對比提高到無障礙標準（4.5:1）、載入骨架改成文字行形狀。策略、選股、評分、門檻、風控都沒有改。</p>
           <p><b>2026-12-20（手機、平板好用度；外部審查最後六項）</b></p>
           <p>・手機與平板（iPhone、Android、iPad）：首頁與登入後每一頁都逐台量過。搜尋框、輸入欄改成 16px，iPhone 點進去不會再自動放大整頁；按鈕、分頁籤、代號晶片、側欄項目在觸控裝置上加高到 44px，比較不會點錯；首頁試算器在窄螢幕不再把數字擠成兩行。桌機滑鼠版面不變。</p>
           <p>・回測：空方門檻比較與因子拿掉比較，改用兩邊都有結果的同一批股票相比，另列哪些股票缺、為什麼缺；月營收以訊號日收盤後、依每月 10 日的法定公告期限判斷能不能用（週五訊號、週一成交時不再提前看到下一期）。</p>
@@ -6807,8 +6811,11 @@ function f7MissTxt(k){const m=f7Miss(k);if(!m.length)return'';return'（'+(m.len
 function f7StaleTxt(k){const ms=f7Miss(k);const m=(_x7.fvs||[]).filter(x=>!ms.includes(x));   /* 已標成讀不到的市場不再說沿用（UI5 複審 LOW-4） */return m.length?'（'+m.map(f7MkName).join('、')+'估值這次沒更新，沿用較早的資料）':'';}
 /* 2026-12-20 基本面雷達改版：名單可排序／選欄位／搜尋與自訂條件、地圖改 canvas（原本 1,150 個 SVG 圓點）、
    個股摘要面板加營收與獲利趨勢、估值區間與同業比較、六面向逐項明細；手機與平板的摘要改成底部面板（點選才載入個股財報） */
-async function f7Load(){
-  const j=await x6Get('/api/fundamentals_radar?kind=all',600e3);if(j&&(j.valuation_missing||(j.valuation_stale_markets||[]).length))_x6.t['/api/fundamentals_radar?kind=all']=0;   /* 估值缺漏的結果不在瀏覽器留 10 分鐘，下次切回就重抓 */_x7.f=(j&&j.rows)||[];_x7.fc=(j&&j.count)||null;_x7.fvd=(j&&j.valuation_dates)||null;_x7.fvm=!!(j&&j.valuation_missing);_x7.fvmk=(j&&j.valuation_missing_markets)||[];_x7.fvf=(j&&j.valuation_missing_fields)||null;_x7.fvs=(j&&j.valuation_stale_markets)||[];_x7.fErr=!j||!!j.error;
+async function f7Load(rt){
+  const j=await x6Get('/api/fundamentals_radar?kind=all',600e3);
+  /* 12/20 載入效能：後端最多等 8 秒，重啟後第一次還在背景抓月營收與估值時回 503（讀取中）。還沒有任何名單時維持骨架、
+     每 5 秒自動再試（最多 12 次，約 1 分鐘），不先顯示「讀取失敗」；離開雷達頁就停 */
+  rt=rt|0;if(!j&&!(_x7.f||[]).length&&rt<12){if(window._curPage==='radar'){const sk=document.querySelector('#f7-body .skel-wrap');if(sk&&!document.getElementById('f7-wait'))sk.insertAdjacentHTML('afterend','<p id="f7-wait" class="o-lbl" role="status" style="margin-top:12px">正在讀取全市場月營收與估值（重新啟動後第一次較久），稍候自動顯示…</p>');setTimeout(()=>{if(window._curPage==='radar')f7Load(rt+1);},5000);}return;}if(j&&(j.stale||j.valuation_missing||(j.valuation_stale_markets||[]).length))_x6.t['/api/fundamentals_radar?kind=all']=0;   /* 估值缺漏的結果不在瀏覽器留 10 分鐘，下次切回就重抓 */_x7.f=(j&&j.rows)||[];_x7.fc=(j&&j.count)||null;_x7.fvd=(j&&j.valuation_dates)||null;_x7.fvm=!!(j&&j.valuation_missing);_x7.fvmk=(j&&j.valuation_missing_markets)||[];_x7.fvf=(j&&j.valuation_missing_fields)||null;_x7.fvs=(j&&j.valuation_stale_markets)||[];_x7.fErr=!j||!!j.error;
   _x7.fga=(j&&j.generated_at)||null;
   if(!_x7.sel&&_x7.f.length)_x7.sel=_x7.f[0].code;
   f7Draw();if(!f7Mob())f7Pick(_x7.sel,true);
