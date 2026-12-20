@@ -2432,7 +2432,9 @@ def job_learning_backup(send: bool = True, force: bool = False) -> str:
         month = now.strftime("%Y-%m")
         # 排程與開機補做、新舊實例同時觸發時只跑一次；站主手動另用短鎖（擋連點），不被自動鎖擋住
         lock_key = f"backup_manual:{month}" if force else f"backup_run:{month}"
-        if not store.claim_notice(lock_key, 60 if force else 600):
+        # 12/20 系統稽核：手動鎖原本只有 60 秒，但寄信單次就可能等 120 秒，第一份還沒寄完鎖就過期、第二份進來，
+        # 第一份結束時又把第二份的鎖刪掉。改成跟自動鎖一樣 10 分鐘（跑完就釋放，不影響下次手動備份）
+        if not store.claim_notice(lock_key, 600):
             lock_key = None
             logger.info("策略學習資料備份：已有一次在執行，這次略過")
             return "busy"
@@ -3203,6 +3205,16 @@ def job_pre_scan_restart():
             _st.set_meta("planned_restart_ts", _t.time())
         except Exception as _e:
             logger.warning(f"job_pre_scan_restart: 寫入預定重啟旗標失敗（不影響重啟）：{_e}")
+        # 2026-12-20：先暫停排程再結束 worker。原本 worker 關閉執行緒池時排程器還在送工作，
+        # 每天 16:15 在錯誤日誌留下「cannot schedule new futures after shutdown」兩筆假錯誤。
+        # 保險：60 秒後 worker 若還在（重啟沒發生），自動恢復排程，不會永久停擺。
+        try:
+            scheduler.pause()
+            _rt = threading.Timer(60, scheduler.resume)
+            _rt.daemon = True
+            _rt.start()
+        except Exception as _e:
+            logger.warning(f"job_pre_scan_restart: 暫停排程失敗（不影響重啟）：{type(_e).__name__}")
         os.kill(os.getpid(), signal.SIGTERM)
     except Exception as e:
         logger.error(f"job_pre_scan_restart: {e}", exc_info=True)
@@ -3380,6 +3392,23 @@ def _on_job_missed(event):
                     "warning", ttl_sec=3600)
     except Exception as e:
         logger.warning(f"_on_job_missed: {e}")
+
+
+def _on_job_max_instances(event):
+    """12/20 系統稽核：上一輪還沒跑完、這一輪因「同一工作只能跑一份」被跳過（APScheduler EVENT_JOB_MAX_INSTANCES）。
+    原本只監聽執行失敗與錯過時間，這種「卡住」不會告警。高頻工作（_MISSED_QUIET）只記 log；其餘同一工作 1 小時最多一則。"""
+    try:
+        jid = getattr(event, "job_id", "?")
+        logger.warning(f"排程工作「{jid}」上一輪還沒結束，這一輪略過")
+        if jid in _MISSED_QUIET:
+            return
+        _alert_once(f"jobbusy:{jid}",
+                    f"排程工作「{jid}」上一輪還沒結束，這一輪被略過\n"
+                    f"預定：{'、'.join(str(t) for t in (getattr(event, 'scheduled_run_times', None) or [])) or '?'}\n"
+                    f"可能原因：外部來源或資料庫回應很慢、工作卡住。請到系統檢查頁確認這項工作的最近執行結果。",
+                    "warning", ttl_sec=3600)
+    except Exception as e:
+        logger.warning(f"_on_job_max_instances: {e}")
 
 
 def _restart_notice_due(now, planned_ts, now_ts) -> bool:

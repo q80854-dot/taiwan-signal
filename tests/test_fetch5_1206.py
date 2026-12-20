@@ -23,6 +23,7 @@ import econ_calendar as ec
 import realtime as rt
 import stock_universe as su
 from state_store import store
+from tests._appsrc import app_source as _app_source
 
 _TPE = timezone(timedelta(hours=8))
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -745,18 +746,18 @@ def test_instrument_valuation_source_failure_marked(monkeypatch):
     assert fd.fetch_valuation_map_status()[1] == ["上市"]                 # 快取命中：失敗市場跟著同一份表
     assert fd.fetch_valuation_map() is vm
     fd._cache.pop("valuation_map", None)
-    src = open(os.path.join(_ROOT, "app.py"), encoding="utf-8").read()
+    src = _app_source()   # 12/20 路由拆到 routes/，改讀 app 全部原始碼
     assert 'out["valuation_error"] = f"估值來源（{_mk}）本次抓取失敗"' in src
     assert '除權息來源（{_mk}）本次抓取失敗' in src
 
 
 def test_instrument_revenue_all_sources_failed_marked_in_source():
-    src = open(os.path.join(_ROOT, "app.py"), encoding="utf-8").read()
+    src = _app_source()   # 12/20 路由拆到 routes/，改讀 app 全部原始碼
     assert 'out["monthly_revenue_error"] = "月營收來源本次抓取失敗' in src
 
 
 def test_instrument_failure_paths_not_zero_in_source():
-    src = open(os.path.join(_ROOT, "app.py"), encoding="utf-8").read()
+    src = _app_source()   # 12/20 路由拆到 routes/，改讀 app 全部原始碼
     assert 'out["vol_official_days"] = None' in src and 'out["vol_official_days"] = 0' not in src
     assert '_instrument_errors(out, _viewer_is_owner())' in src
 
@@ -937,7 +938,8 @@ def test_holiday_calendar_no_alert_when_static_loaded(monkeypatch):
 
 # ── 10. 殖利率 0 ──
 def _seg(name):
-    return open(os.path.join(_ROOT, "templates", "dashboard", name), encoding="utf-8").read()
+    from tests._appsrc import dashboard_part
+    return dashboard_part(name)   # 12/20 大檔切成同號字母段，一起讀
 
 
 def test_zero_yield_labelled_not_dash():

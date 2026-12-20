@@ -172,6 +172,12 @@ def send_document(chat_id: str, data: bytes, filename: str, caption: str = "") -
         return False
 
 
+def _h(v) -> str:
+    """Telegram HTML 模式的文字跳脫（2026-12-20 資安稽核：股票名稱含「&」如元大S&P500 時，Telegram 回 400 拒收、整則漏發）。"""
+    import html as _hm
+    return _hm.escape(str(v if v is not None else ""), quote=False)
+
+
 def send_message(chat_id: str, text: str, parse_mode: str = "HTML", _max_retries: int = 3,
                  deadline_ts: Optional[float] = None, outcome: Optional[dict] = None, guard=None) -> bool:
     # ★ 修正：2026-09-03——原本非 200 的回應完全沒有記錄任何內容，只回傳
@@ -500,8 +506,8 @@ def format_signal_paid(sig: Dict, private: bool = True) -> str:
     # 改用粗體小標＋分組空行＋一致 emoji；TP/條件改為單行緊湊排版，整體在手機上更清爽好讀。
     return (
         short_research_banner +
-        f"{grade_em} <b>{sig.get('grade','C')}級　{sig['name']}　{sig.get('code','')}</b>\n"
-        f"{sig.get('sector','—')} ・ {dir_str} ・ {sig.get('size_cat','—')}\n"
+        f"{grade_em} <b>{sig.get('grade','C')}級　{_h(sig['name'])}　{_h(sig.get('code',''))}</b>\n"
+        f"{_h(sig.get('sector','—'))} ・ {dir_str} ・ {sig.get('size_cat','—')}\n"
         f"━━━━━━━━━━━━━━━\n"
         f"💰 現價 <b>{_n(sig.get('current_price'))}</b>　{chg_str}\n"
         f"🎯 規則進場區 {_n(sig.get('entry_zone_low'))} – {_n(sig.get('entry_zone_high'))}\n"
@@ -525,7 +531,7 @@ def format_signal_paid(sig: Dict, private: bool = True) -> str:
         + ("⚠️ <b>重大訊息本次無法取得，未經檢查</b>\n" if sig.get("news_check") == "unavailable" else "")
         + ("⚠️ <b>除權息預告表本次無法取得，未經除權息檢查</b>\n" if sig.get("exdiv_check") == "unavailable" else "")
         + f"\n"
-        f"💡 {sig.get('reason_brief','—')}\n"
+        f"💡 {_h(sig.get('reason_brief','—'))}\n"
         f"🕐 {_data_age_str(sig, now_tw)} ・ 有效 {sig.get('expire_days',3)} 日\n"
         + _weekend_gap_warning(now_tw)
         + _earnings_season_warning(now_tw)
@@ -570,7 +576,7 @@ def send_morning_brief(market_overview: Dict):
         tracking_str = (
             f"📌 <b>追蹤中的訊號（{len(pending)} 筆）</b>\n"
             + "\n".join(
-                f"  ▪ {s['name']}（{s.get('code','')}）"
+                f"  ▪ {_h(s['name'])}（{s.get('code','')}）"
                 f"{'📈' if s['direction']=='buy' else '📉'} "
                 f"停損 {_n(s.get('stop_loss'))}｜TP1 {_n(s.get('tp1'))}"
                 for s in pending[:5]
@@ -647,7 +653,7 @@ def send_daily_report(signals: List[Dict], market_overview: Dict, scan_stats: Di
 
     top3_str = "\n".join(
         f"  {i+1}. {'🔥' if s.get('grade')=='A' else '✅' if s.get('grade')=='B' else '👀'} "
-        f"<b>{s['name']}（{s.get('code','')}）</b> "
+        f"<b>{_h(s['name'])}（{_h(s.get('code',''))}）</b> "
         f"{'📈' if s['direction']=='buy' else '📉'} {s['score']}分\n"
         f"     進場區 {_n(s.get('entry_zone_low'))}~{_n(s.get('entry_zone_high'))}｜"
         f"停損 {_n(s.get('stop_loss'))}｜TP1 {_n(s.get('tp1'))}"
@@ -692,7 +698,7 @@ def send_daily_report(signals: List[Dict], market_overview: Dict, scan_stats: Di
     if signals:
         full_list = "\n".join(
             f"{i+1}. {'🔥' if s.get('grade')=='A' else '✅' if s.get('grade')=='B' else '👀'} "
-            f"{s['name']}（{s.get('code','')}）"
+            f"{_h(s['name'])}（{s.get('code','')}）"
             f"{'📈' if s['direction']=='buy' else '📉'} {s['score']}分\n"
             f"   進場區 {_n(s.get('entry_zone_low'))}~{_n(s.get('entry_zone_high'))}｜"
             f"停損 {_n(s.get('stop_loss'))}｜TP1 {_n(s.get('tp1'))}"   # 2026-12-03：這份會廣播給訂閱者，不放依站主資金算的張數
@@ -744,7 +750,7 @@ def _generate_tomorrow_plan(signals: List[Dict], market_overview: Dict) -> Dict:
     if top_sig:
         brief = (
             f"市場：{direction}\n"
-            f"最高分：{top_sig['name']}（{top_sig.get('code','')}）{top_sig['score']}分\n"
+            f"最高分：{_h(top_sig['name'])}（{top_sig.get('code','')}）{top_sig['score']}分\n"
             f"規則進場區 {_n(top_sig.get('entry_zone_low'))}~{_n(top_sig.get('entry_zone_high'))}"
         )
         full = (
@@ -754,7 +760,7 @@ def _generate_tomorrow_plan(signals: List[Dict], market_overview: Dict) -> Dict:
             f"今日 {buy_cnt} 檔做多條件觸發" + (f"、{sell_cnt} 檔做空條件觸發" if sell_cnt else "") + "\n\n"
             f"觀察清單：\n"
             + "\n".join(
-                f"  ▪ {s['name']}（{s.get('code','')}）"
+                f"  ▪ {_h(s['name'])}（{s.get('code','')}）"
                 f"進場區 {_n(s.get('entry_zone_low'))}~{_n(s.get('entry_zone_high'))}｜"
                 f"停損 {_n(s.get('stop_loss'))}"
                 for s in signals[:5]
@@ -943,9 +949,9 @@ def send_intraday_digest(pending: List[Dict], prices: Dict[str, float]):
         else:
             price_str = "現價暫時抓不到（—）"
         lines.append(
-            f"  ▪ {s.get('name','')}（{s.get('code','')}）{icon}\n"
+            f"  ▪ {_h(s.get('name',''))}（{s.get('code','')}）{icon}\n"
             f"     {price_str}｜SL {sl:.2f}｜TP1 {tp1:.2f}" if sl and tp1 else
-            f"  ▪ {s.get('name','')}（{s.get('code','')}）{icon} {price_str}"
+            f"  ▪ {_h(s.get('name',''))}（{s.get('code','')}）{icon} {price_str}"
         )
     # ★ 修正：2026-10-09——標頭原寫死「（12:00）」但實際於 09/10/11/12/13:00 與 13:30 皆會發送；
     # 來源標註原寫「yfinance」，實際現價來自證交所 MIS 官方即時。改為顯示真實時間與來源。

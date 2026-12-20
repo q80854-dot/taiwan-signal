@@ -124,7 +124,7 @@ def test_api_calendar_includes_holidays(monkeypatch):
     assert "2026-12-25" in out["dates"] and "2027-02-10" in out["dates"]
     assert out["source"]["2026"] == "static"
     assert "2026-12-25" in out["us_dates"] and "2027-01-18" in out["us_dates"]   # 聖誕節、馬丁路德金紀念日
-    assert re.search(r'"holidays": hol', (ROOT / "app.py").read_text(encoding="utf-8"))
+    assert re.search(r'"holidays": hol', __import__("tests._appsrc", fromlist=["app_source"]).app_source())
 
 
 # ── 審查修正（12/16 第 2 輪）──

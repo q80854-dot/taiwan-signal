@@ -258,7 +258,9 @@ def calc_all_indicators(data):
         #   排查像 2026-08-29 那次 yfinance 大量請求後全面被截斷成 23 根的問題時
         #   完全無法從 log 分辨是單一個股問題還是系統性問題。補上 ticker/tf_key。
         ticker=data.get("ticker","?"); tf_key=data.get("tf_key","?")
-        logger.warning(f"K線不足：{ticker}/{tf_key} 需{need}根，有{len(closes)}根")
+        # 2026-12-20：新上市標的 K 線本來就不夠長（每晚 22:00 掃描上百筆、每檔兩次），降為 info，
+        # 避免蓋過真正的警告；系統性截斷另由資料品質檢查與掃描漏斗統計看出。
+        logger.info(f"K線不足：{ticker}/{tf_key} 需{need}根，有{len(closes)}根")
         return {"valid":False,"reason":f"K線不足（需{need}根）"}
     ema_s=calc_ema_system(closes); rsi=calc_rsi(closes); macd=calc_macd(closes)
     atr=calc_atr(highs,lows,closes); bb=calc_bollinger(closes)

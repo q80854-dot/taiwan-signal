@@ -69,8 +69,7 @@ def api_learning_experiments():
 
 
 @_core.app.route("/api/learning/backfill_champion_r", methods=["POST"])
-@_core.members.owner_required
-@_core.admin_auth.admin_required
+@_core.owner_action("backfill_champion_r")    # 2026-12-20 資安稽核：補 X-TS；owner_action 內含站主檢查與後台第二層密碼
 def api_learning_backfill_champion_r():
     """站主：一次性回填 champion_r（Shadow 雙軌上線前就結案的候選）。只用真實訊號價位＋真實歷史
     K 棒重算，缺資料留 NULL、不猜；不改其他欄位；冪等可重跑。純研究、不碰 Champion。"""

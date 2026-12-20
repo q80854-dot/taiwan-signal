@@ -5,7 +5,7 @@
   · templates/dashboard.html 是產物，仍提交進 repo：正式環境、assets.py 拆檔快取、既有測試都照舊讀它。
   · 分段只是逐字切開，串接結果與拆檔前逐位元相同，瀏覽器收到的仍是同一個 <script>，沒有載入順序問題。
   · tests/test_dashboard_build.py 會檢查兩者一致；直接改 dashboard.html 而沒改分段檔，CI 會失敗。
-檔名規則：兩位數字開頭決定順序（00 頁首、1x 樣式、20 版面、3x～4x 主程式、90 結尾）；.js 檔是主程式
+檔名規則：兩位數字（可再加一個小寫字母，如 35a）開頭決定順序（00 頁首、1x 樣式、20 版面、3x～4x 主程式、90 結尾）；.js 檔是主程式
 <script> 內的純 JavaScript，每段都要能單獨通過語法檢查（切點落在最上層敘述之間）。
 
 用法：
@@ -20,7 +20,8 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PARTS_DIR = os.path.join(ROOT, "templates", "dashboard")
 OUT = os.path.join(ROOT, "templates", "dashboard.html")
-_PART = re.compile(r"([0-9]{2})-[a-z0-9-]+\.(html|js)")    # 一律 fullmatch（$ 會放過結尾換行）
+# 12/20：序號後可加一個小寫字母（例如 35a-、35b-）把大檔接著切開，排在同號原檔之後（"-" 排序在字母前）
+_PART = re.compile(r"([0-9]{2}[a-z]?)-[a-z0-9-]+\.(html|js)")    # 一律 fullmatch（$ 會放過結尾換行）
 _USAGE = "用法：python scripts/build_dashboard.py [--check]"
 
 
@@ -39,7 +40,7 @@ def part_names():
                or os.path.islink(os.path.join(PARTS_DIR, n))]
     if notfile:
         raise PartsError(f"分段必須是一般檔案（不可是資料夾或連結）：{', '.join(notfile)}")
-    nums = [n[:2] for n in names]
+    nums = [n.split("-", 1)[0] for n in names]
     dup = sorted({x for x in nums if nums.count(x) > 1})
     if dup:
         raise PartsError(f"分段序號重複：{', '.join(dup)}（串接順序會不明確）")

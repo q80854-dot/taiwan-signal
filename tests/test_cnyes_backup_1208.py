@@ -1446,7 +1446,8 @@ def test_round12_cnyes_index_rejected_on_prev_mismatch_or_stale():
 
 def test_round12_overview_marks_index_final_official():
     from pathlib import Path
-    src = Path("app.py").read_text(encoding="utf-8")
+    from tests._appsrc import app_source
+    src = app_source()          # 12/20 路由拆到 routes/，改讀 app 全部原始碼
     assert "final_official=realtime.index_final_official(v)" in src and "or not realtime.index_fresh(v)" in src
     js = Path("templates/dashboard/36-market-overview.js").read_text(encoding="utf-8")
     assert "x.final_official===false" in js and "（非官方收盤值）" in js

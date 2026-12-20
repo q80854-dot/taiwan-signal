@@ -80,7 +80,7 @@ def test_partial_stale_uses_short_ttl(monkeypatch):
 def test_margin_narrative_requires_contiguous_dates(monkeypatch):
     src = open("finmind_data.py", encoding="utf-8").read()
     assert '_chips_window_complete([str(x.get("date") or "") for x in m["days"][-5:]])' in src
-    js = open("templates/dashboard/35-research-v5.js", encoding="utf-8").read()
+    js = __import__("tests._appsrc", fromlist=["dashboard_part"]).dashboard_part("35-research-v5.js")
     assert "近 ${mgd.length} 日增減" not in js and "${mgd.length} 日融資增減合計" in js and "含首日當日增減" in js
 
 
@@ -152,5 +152,5 @@ def test_round7_is_qend_validates_whole_date():
 def test_round7_margin_and_inst_must_share_window():
     src = open("finmind_data.py", encoding="utf-8").read()
     assert '_same = [str(x.get("date") or "") for x in (_ch.get("days") or [])[-5:]] == [str(x.get("date") or "") for x in m["days"][-5:]]' in src
-    js = open("templates/dashboard/35-research-v5.js", encoding="utf-8").read()
+    js = __import__("tests._appsrc", fromlist=["dashboard_part"]).dashboard_part("35-research-v5.js")
     assert "String(mgd[i-1].date).slice(0,10)===_mprev(x.date)" in js
