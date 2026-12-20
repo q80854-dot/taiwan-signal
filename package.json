@@ -1,0 +1,8 @@
+{
+  "name": "taiwan-signal-browser-tests",
+  "private": true,
+  "description": "只供 CI 瀏覽器測試（tests/*_browser.py 等）使用的 Playwright；正式環境不安裝。",
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}
