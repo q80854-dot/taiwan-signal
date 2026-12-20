@@ -4,7 +4,7 @@
 > shares/lots/現金/價格/% 的混淆。不變量由 `tests/test_unit_contracts.py` 硬性鎖住——
 > 破壞任一關係 CI 即紅。相關：`SYSTEM_BASELINE.md`、`docs/UNIT_AUDIT_2026-11-06.md`。
 
-最後更新：2026-11-08
+最後更新：2026-12-20
 
 ---
 
@@ -56,7 +56,21 @@
   例：外資賣超暫停門檻 `foreign_sell_stop = -1800e8`（−1,800 億）。
 - 顯示給使用者時以「億」為單位（`abs(nb)/1e8`）。
 
-## 5. 未落地（待後續，Phase 2 剩餘）
+## 5. 讀取狀態旗標（API 回應，2026-12-20 載入效能）
+
+外部來源慢時，網頁請求不陪著等（`req_budget`）。回應用下列旗標照實說明資料狀態，前端不得把它們當成「今天的新資料」或補值：
+
+| 欄位 | 型別 | 意義 | 前端處理 |
+|---|---|---|---|
+| `stale` | bool | 這次回的是上次成功的結果（外部來源還在背景更新） | 照常顯示，日期以資料本身的日期欄位為準 |
+| `stale_fetched_at` / `fetched_at` | epoch 秒 | 沿用的那份資料是什麼時候抓到／算好的 | 需要時顯示「幾點載入的資料」 |
+| `pending` | bool | 背景仍在抓，這次沒有可用資料 | 顯示讀取中並自動再試，不顯示空名單或 0 |
+| `code: "load_pending"`（HTTP 503） | str | 同上，且手上沒有任何舊資料可回 | 同上；`load_failed: true` 一併帶出 |
+| `index_pending` | bool | 首頁摘要的加權日線還在抓 | 該區塊顯示讀取中 |
+
+沿用舊資料的回應不寫入共用回應快取（`_no_resp_cache()`），避免把舊資料快取成新的。
+
+## 6. 未落地（待後續，Phase 2 剩餘）
 
 - **Point-in-time 欄位**（`available_time`/`event_time`/`data_version`/`quality_status` 等）
   尚未全面落地；目前訊號 provenance 已有 `config_hash`/`strategy_version`（TS-GOV-001）。
