@@ -21,9 +21,9 @@ function v4oAttn(){
     :fr._err?'<div class="o-lbl" style="padding:2px 0">資料狀態暫時讀不到，稍後會自動重試</div>'
     :(!it.length?'<div class="o-lbl" style="padding:2px 0">資料狀態未取得</div>'
     :`<div style="display:flex;flex-direction:column;gap:6px">
-      <div style="display:flex;align-items:center;gap:8px"><span class="fresh-dot ${late.length?'warn':'ok'}"></span><span style="font-size:13px">${okN}/${it.length} 項資料已是最新</span></div>
+      <div style="display:flex;align-items:center;gap:8px"><span class="fresh-dot ${late.length||unkN?'warn':'ok'}"></span><span style="font-size:13px">${okN}/${it.length} 項資料已是最新</span></div>
       ${late.length?`<div style="font-size:12px;line-height:17px;color:var(--c-warn,var(--warn))">尚未更新：${late.slice(0,3).map(i=>v4oE(i.name)).join('、')}${late.length>3?' 等 '+late.length+' 項':''}（多為官方尚未公布）</div>`:''}
-      ${unkN?`<div style="font-size:12px;line-height:17px;color:var(--t3)">另有 ${unkN} 項今天還沒有資料（多半是官方還沒公布）；缺的資料不會拿舊的充當今天的，詳見資料狀態頁</div>`:''}
+      ${unkN?`<div style="font-size:12px;line-height:17px;color:var(--t3)">另有 ${unkN} 項目前讀不到資料日期（剛重啟或來源暫時讀不到）；缺的資料不會拿舊的充當今天的，詳見資料狀態頁</div>`:''}
       <div style="font-size:11px;color:var(--t3)">${scanT?'最後掃描 '+v4oE(scanT)+' · ':''}檢查時間 ${fr.now?v4oE(String(fr.now).slice(5,16)):'—'}</div></div>`);
   /* ★ 2026-12-02 Codex 實作規劃 U2 [10]：第一行固定回答「今天正式訊號定案了沒、幾檔」——合法零筆、未定案、休市各有文字，不用跨卡片拼湊 */
   /* Codex 第 5 輪：快取的定案狀態不是今天的（跨日沒重新整理）就不用，不把昨日定案說成今日；
@@ -109,7 +109,7 @@ async function v4oNotes(){
 function v4oCal(){
   const el=document.getElementById('v4o-cal'),mt=document.getElementById('v4o-cal-mt');if(!el)return;
   const d=_econ.data;if(!d)return;
-  if(d.status==='no_source'){el.innerHTML='<div class="o-lbl" style="padding:12px 0">美國總經數據暫不提供；台股除權息、營收公布與期權結算請見「財經日曆」頁</div>';if(mt)mt.textContent='';return;}
+  if(d.status==='no_source'||d.status==='fetch_failed'){el.innerHTML=`<div class="o-lbl" style="padding:12px 0">${d.status==='fetch_failed'?'美國總經數據來源這次抓不到，稍後自動重試':'美國總經數據暫不提供'}；台股除權息、營收公布與期權結算請見「財經日曆」頁</div>`;if(mt)mt.textContent='';return;}
   /* 12/06：週六、週日改顯示下週一到週五（原本週末看到的是已過去的這一週） */
   const tw=new Date(Date.now()+8*3600e3),wd=(tw.getUTCDay()+6)%7,mon=new Date(Date.UTC(tw.getUTCFullYear(),tw.getUTCMonth(),tw.getUTCDate()-wd+(wd>=5?7:0)));
   const iso=x=>x.toISOString().slice(0,10),today=iso(tw);
@@ -380,14 +380,14 @@ function renderSidebar(d){
 let _frLast=null;
 const _FR_ST={ok:['最新','var(--ok,#16a34a)','ok'],late:['尚未更新','var(--warn,#d97706)','warn'],unknown:['無資料','var(--t3)','']};
 function fr9Sum(d){const el=document.getElementById('fr9-body');if(!el)return;const it=d.items||[],c=k=>it.filter(i=>i.status===k);const late=c('late');
-  el.innerHTML=`<section class="o-card o-c12 h8-ks x9-k4" aria-label="資料狀態摘要">${x9Kpi('資料項目',it.length,'檢查時間 '+escH(String(d.now||'').slice(5,16)))}${x9Kpi('已是最新',c('ok').length,'日期符合應有日期')}${x9Kpi('尚未更新',late.length,late.length?late.slice(0,3).map(i=>escH(i.name)).join('、')+(late.length>3?' 等':''):'全部到位',late.length?'up':'')}${x9Kpi('無資料',c('unknown').length,'來源尚未提供')}</section>`;}
+  el.innerHTML=`<section class="o-card o-c12 h8-ks x9-k4" aria-label="資料狀態摘要">${x9Kpi('資料項目',it.length,'檢查時間 '+escH(String(d.now||'').slice(5,16)))}${x9Kpi('已是最新',c('ok').length,'日期符合應有日期')}${x9Kpi('尚未更新',late.length,late.length?late.slice(0,3).map(i=>escH(i.name)).join('、')+(late.length>3?' 等':''):'全部到位',late.length?'warn':'')}${x9Kpi('無資料',c('unknown').length,'來源尚未提供')}</section>`;}
 async function pollFreshness(render){
   let d;try{d=await(await fetch('/api/freshness',{cache:'no-store'})).json();}catch(e){d=null;}
   if(!d||!d.items){   /* 12/06：讀取失敗不能讓首頁一直停在「載入中…」；已有上一次資料就沿用 */
     if(!_frLast||_frLast._err){_frLast={_err:true,items:[]};try{v4oAttn();}catch(e){}
       if(render||window._curPage==='freshness'){const tb=document.getElementById('fr-tbody');if(tb)tb.innerHTML='<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--t3)">資料狀態暫時讀不到，稍後會自動重試</td></tr>';}}
     return;}
-  const late=(d.late||[]).length;const b=document.getElementById('fr-late-badge');if(b)b.textContent=late?String(late):'';try{sb9Fresh(late);}catch(e){}
+  const late=(d.late||[]).length;const b=document.getElementById('fr-late-badge');if(b)b.textContent=late?String(late):'';try{sb9Fresh(late,d);}catch(e){}
   if(_frLast&&!_frLast._err&&d.version!==_frLast.version){   /* 只和上一次「成功」的結果比較 */
     const prev={};(_frLast.items||[]).forEach(i=>prev[i.key]=i.date);
     const changed=d.items.filter(i=>i.date&&i.date!==prev[i.key]);
@@ -504,12 +504,15 @@ function econDraw(){
   try{v4oCal();}catch(e){}
   const el=document.getElementById('econ-body');if(!el||!_econ.data)return;
   const d=_econ.data;
+  if(d.status==='fetch_failed'){el.innerHTML='<div class="empty" style="padding:20px">美國總經數據來源這次抓不到，稍後自動重試</div>';return;}
   if(d.status==='no_source'){
     const owner=_me&&_me.user&&_me.user.owner;
     el.innerHTML=`<div class="empty" style="padding:20px">${owner?'財經日曆尚未設定資料來源':'美國總經數據暫不提供'}${owner?'<br><span style="font-size:12px;color:var(--t3)">站主請到 Render 環境變數設定 FMP_API_KEY（必要）與 FRED_API_KEY（備援）</span>':''}</div>`;
     return;
   }
-  let evs=d.events||[];
+  // 2026-12-16：後端時間窗加寬到前 3 週、後 6 週（財經日曆頁要翻週）；這張卡維持原本的昨天起 14 天
+  const _t0=new Date(Date.now()+8*3600e3),_lo=new Date(_t0-864e5).toISOString().slice(0,10),_hi=new Date(+_t0+14*864e5).toISOString().slice(0,10);
+  let evs=(d.events||[]).filter(e=>e.date>=_lo&&e.date<=_hi);
   if(_econ.filter==='key')evs=evs.filter(e=>e.importance==='高'||e.importance==='中');
   if(!evs.length){el.innerHTML='<div class="empty" style="padding:20px">近期暫無符合條件的事件</div>';return;}
   const dot=i=>`<span class="econ-imp" style="background:${i==='高'?'var(--alert)':i==='中'?'var(--warn)':'var(--t3)'}" title="重要度：${i}"></span>`;

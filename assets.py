@@ -87,6 +87,8 @@ def _load() -> Dict:
         html = open(SRC, encoding="utf-8").read()
         shell, assets = split(html)
         shell_b = shell.encode("utf-8")
+        for k in [k for k in _state if k.endswith("_pub")]:      # 舊版的非站主版本一併作廢
+            _state.pop(k, None)
         _state.update({"mtime": mt, "shell": shell_b, "full": html.encode("utf-8"), "assets": assets,
                        "shell_etag": hashlib.sha256(shell_b).hexdigest()[:20],
                        "full_etag": hashlib.sha256(html.encode("utf-8")).hexdigest()[:20]})
@@ -100,12 +102,36 @@ def shell_enabled() -> bool:
     return os.environ.get("DASH_SPLIT_SHELL", "1").strip() != "0"
 
 
-def page() -> Tuple[bytes, str]:
-    """回傳 (首頁 HTML bytes, ETag)。拆檔失敗或未開啟時回原本內嵌版。"""
+_OWNER_RX = re.compile(r"<!--owner-only:start.*?<!--owner-only:end-->", re.S)
+
+
+def strip_owner_only(html: str) -> str:
+    """2026-12-20 UI 稽核：站主內部更新紀錄（維運細節）原本整段送給所有人、只用 CSS 藏起來，看原始碼就讀得到。
+    非站主的頁面在伺服器端整段拿掉（以 <!--owner-only:start…--> … <!--owner-only:end--> 標記）。"""
+    return _OWNER_RX.sub("", html)
+
+
+def _public(st: Dict, key: str) -> Tuple[bytes, str]:
+    """非站主版本：(內容, ETag) 存成一個項目，並在鎖內確認仍是同一版原始檔才寫入（12/20 Codex 審查：避免並行時讀到半套或舊版）。"""
+    pk = key + "_pub"
+    v = st.get(pk)
+    if v is None:
+        src, mt = st[key], st.get("mtime")
+        b = strip_owner_only(src.decode("utf-8")).encode("utf-8")
+        v = (b, hashlib.sha256(b).hexdigest()[:20])
+        with _lock:
+            if st.get("mtime") == mt and st.get(key) is src:
+                st[pk] = v
+    return v
+
+
+def page(owner: bool = True) -> Tuple[bytes, str]:
+    """回傳 (首頁 HTML bytes, ETag)。拆檔失敗或未開啟時回原本內嵌版。owner=False 時拿掉站主專屬段落（ETag 也不同）。"""
     st = _load()
-    if shell_enabled() and st.get("assets"):
-        return st["shell"], st["shell_etag"]
-    return st["full"], st["full_etag"]
+    key = "shell" if (shell_enabled() and st.get("assets")) else "full"
+    if owner:
+        return st[key], st[key + "_etag"]
+    return _public(st, key)
 
 
 # ───────── 資料庫保存（跨版本交接）─────────

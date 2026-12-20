@@ -623,7 +623,8 @@ def test_endpoint_does_not_build_universe(monkeypatch):
     """會員請求不觸發全市場清單下載：端點只檢查代號格式，回不回由已發布清單決定。"""
     import app as app_module
     import stock_universe as su
-    src = open(app_module.__file__, encoding="utf-8").read()
+    from _appsrc import app_source
+    src = app_source()          # 12/20 路由搬到 routes/market.py
     body = src[src.index("def api_quotes_live"):src.index("@app.route", src.index("def api_quotes_live"))]
     assert "build_full_universe" not in body and "_re_lq.fullmatch(c)" in body
     assert app_module._re_lq.fullmatch("00679B") and not app_module._re_lq.fullmatch("2330'") and not app_module._re_lq.fullmatch("")

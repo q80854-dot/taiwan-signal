@@ -69,7 +69,13 @@ def job_morning_brief():
 #   只在有設定 AI 金鑰時重試，不影響掃描。
 # 使用者 12/03：「AI 財報、盤前、盤後的 AI 整理好，到時候可以推播到 TG」
 # → 報告一產生就推給站主 Telegram（只送站主本人）；先推規則版、之後 AI 版補上時再推一次「AI 完整版」。
-_REPORT_AI_RETRY_MIN = {"premarket": (8, 16), "postmarket": (20, 40)}
+# ★ 2026-12-16 站主「盤後 AI 版常常沒辦法正常使用」：12/11、12/15、12/16 盤後 AI 在 21:35／21:56／22:17 三次都碰上 Gemini 忙線。
+# 盤後推播期限是報告日隔天 00:00，原本只在 20、40 分鐘後重試 2 次（集中在同一個尖峰），改為 24:00 前分散重試 5 次
+# （以第一次產生報告的時刻起算）。盤前次數不變（8、16 分鐘），但同樣改以第一次產生的時刻起算（原本從上一次重試結束起算）。
+# 盤前、盤後共用：排下一次與開始重試前都查期限（盤前 13:30、盤後隔天 00:00），離期限不到
+# _REPORT_AI_RETRY_GUARD_MIN 分鐘就不再重試（AI 撰寫最壞約 5 分鐘）；盤前 08:35 產生時不受影響。
+_REPORT_AI_RETRY_MIN = {"premarket": (8, 16), "postmarket": (20, 40, 65, 90, 115)}
+_REPORT_AI_RETRY_GUARD_MIN = 10
 _REPORT_LABEL = {"premarket": "盤前", "postmarket": "盤後"}
 
 
@@ -742,41 +748,99 @@ def job_report_delivery_retry():
         return {"error": type(e).__name__}
 
 
-def _schedule_report_ai_retry(kind: str, rep, attempt: int) -> None:
+def _schedule_report_ai_retry(kind: str, rep, attempt: int, base=None) -> None:
+    """排 AI 重試，並把「這份報告最後是不是 AI 版」回報給連續失敗告警（2026-12-17 站主核准：
+    12/15～12/17 連 5 份規則版都沒有告警）。AI 版＝成功；規則版且不再重試（次數用完、太接近期限、沒有可用的 AI）＝失敗；
+    已排下一次重試的先不計。"""
+    scheduled = _schedule_report_ai_retry_inner(kind, rep, attempt, base)
+    try:
+        src = (rep or {}).get("narrative_source")
+        if src == "ai" or (src == "rule" and not scheduled):
+            import source_watch
+            _lbl = _REPORT_LABEL.get(kind, kind)
+            source_watch.outcome("ai_report", src == "ai",
+                                 "" if src == "ai" else f"{(rep or {}).get('date') or ''} {_lbl}報告重試後仍是規則版")
+    except Exception as e:
+        logger.warning(f"source_watch(ai_report): {type(e).__name__}")
+
+
+def _schedule_report_ai_retry_inner(kind: str, rep, attempt: int, base=None) -> bool:
+    """規則版時排下一次 AI 重試（有排回 True）。時間以第一次產生報告的時刻（base）加上 _REPORT_AI_RETRY_MIN 的分鐘數，
+    不因每次 AI 撰寫耗時而越排越晚（12/16 Codex）；已錯過的時間點跳過，不連續補跑。"""
     try:
         import llm
         if not rep or rep.get("narrative_source") != "rule" or not llm.available():
             return
         plan = _REPORT_AI_RETRY_MIN.get(kind, (20, 40))
-        if attempt >= len(plan) or not SCHEDULER_OK:
+        if not SCHEDULER_OK:
             return
-        gap = plan[attempt] - (plan[attempt - 1] if attempt else 0)
-        run_at = datetime.now(TZ_TAIPEI) + timedelta(minutes=gap)
-        scheduler.add_job(_report_ai_retry, "date", run_date=run_at, args=(kind, rep.get("date"), attempt + 1),
+        now = datetime.now(TZ_TAIPEI)
+        base = base or now
+        while attempt < len(plan) and base + timedelta(minutes=plan[attempt]) <= now + timedelta(seconds=5):
+            attempt += 1                                   # 這個時間點已過（上一次撰寫太久）→ 跳到下一個
+        if attempt >= len(plan):
+            return
+        run_at = base + timedelta(minutes=plan[attempt])
+        if run_at > _report_deadline_at(kind, rep.get("date"), now) - timedelta(minutes=_REPORT_AI_RETRY_GUARD_MIN):
+            logger.info(f"[報告] {kind} 下次 AI 重試（{run_at:%H:%M}）太接近推播期限，不再重試，維持規則版")
+            return
+        scheduler.add_job(_report_ai_retry, "date", run_date=run_at,
+                          args=(kind, rep.get("date"), attempt + 1, base.isoformat()),
                           id=f"report_ai_retry_{kind}", replace_existing=True, misfire_grace_time=600)
         logger.info(f"[報告] {kind} 目前為規則版，{run_at:%H:%M} 重試 AI（第 {attempt + 1} 次）")
+        return True
     except Exception as e:
         logger.warning(f"_schedule_report_ai_retry: {e}")
+    return False
 
 
-def _report_ai_retry(kind: str, date_str, attempt: int) -> None:
+def _report_ai_gave_up(kind: str, date_str, ok: bool, why: str) -> None:
+    """重試路徑提早結束（沒有再呼叫 _schedule_report_ai_retry）時，照樣回報這份報告的最終結果（12/17 審查）。"""
+    try:
+        import source_watch
+        source_watch.outcome("ai_report", ok, "" if ok else f"{date_str or ''} {_REPORT_LABEL.get(kind, kind)}報告{why}")
+    except Exception as e:
+        logger.warning(f"source_watch(ai_report): {type(e).__name__}")
+
+
+def _report_ai_retry(kind: str, date_str, attempt: int, base_iso=None) -> None:
+    reported = False
     try:
         import reports
         cur = reports.get_report(kind, date=date_str) if date_str else None
         if not cur or cur.get("narrative_source") != "rule":
             return                                    # 已經是 AI 版（或日期已換），不重做
         if datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d") != date_str or _past_deadline(kind, date_str):
+            reported = True
+            _report_ai_gave_up(kind, date_str, False, "到推播期限仍是規則版")
             return
+        if _report_seconds_left(kind, date_str) < _REPORT_AI_RETRY_GUARD_MIN * 60:
+            logger.info(f"[報告] {kind} AI 重試開始時離推播期限不到 {_REPORT_AI_RETRY_GUARD_MIN} 分鐘，略過")
+            reported = True
+            _report_ai_gave_up(kind, date_str, False, "到推播期限仍是規則版")
+            return                                    # 12/16 Codex：排程延遲執行時，開始前再查一次期限
         rep = _build_report_for_push(kind)
         logger.info(f"[報告] {kind} AI 重試第 {attempt} 次：{(rep or {}).get('narrative_source')}")
         if _past_deadline(kind, date_str):               # AI 撰寫跨過截止：存檔但不推播、不再排重試
             logger.warning(f"[報告] {kind} AI 重試完成時已過推播期限，只存檔、不推播")
+            reported = True
+            _report_ai_gave_up(kind, date_str, (rep or {}).get("narrative_source") == "ai", "AI 撰寫超過推播期限")
             return
         if (rep or {}).get("narrative_source") == "ai":
             _push_report_tg(kind, rep)
-        _schedule_report_ai_retry(kind, rep, attempt)
+        base = None
+        try:
+            base = datetime.fromisoformat(base_iso) if base_iso else None
+            if base is not None and base.utcoffset() is None:
+                base = None                               # 沒有時區無法和台北時間比較：改以現在為準
+        except (TypeError, ValueError):
+            base = None
+        reported = True
+        _schedule_report_ai_retry(kind, rep, attempt, base)
     except Exception as e:
         logger.warning(f"_report_ai_retry({kind}): {e}")
+        if not reported:
+            _report_ai_gave_up(kind, date_str, False, f"AI 重試出錯（{type(e).__name__}）")
 
 
 def _tw_market_closed_today(now=None) -> bool:
@@ -1489,6 +1553,14 @@ def _merge_index_last(store, ix):
                 continue
             if realtime.index_rank(ov) > realtime.index_rank(v):
                 new[k] = ov
+            elif v.get("source") and not ov.get("source") and ov.get("prev_close") and v.get("prev_close") is not None:
+                # 2026-12-16（Codex）：備援的前一日收盤與同一天官方（MIS）值不一致就不取代（5 分鐘快照的鉅亨沒有核對 MIS 基準；
+                # 官方優先門檻改 60 秒後，這裡補上核對，避免錯配的備援蓋掉指數卡）
+                try:
+                    if abs(float(ov["prev_close"]) - float(v["prev_close"])) > 0.005:
+                        new[k] = ov
+                except (TypeError, ValueError):
+                    new[k] = ov
         store.set_meta("index_last", {**keep, **new})
 
 
@@ -1509,7 +1581,7 @@ def read_index_intraday(store):
 
 def _append_index_series(store, snap):
     """把當日指數走勢逐筆累積進 meta index_intraday，供網頁畫當日走勢圖。隔日自動重置。
-    來源：5 分鐘全市場快照＋每分鐘指數取點（job_index_tick），兩者都是證交所 MIS 即時值。
+    來源：5 分鐘全市場快照＋每 30 秒指數取點（job_index_tick；同分鐘以較新取點為準），兩者都是證交所 MIS 即時值。
     2026-12-08 站主「今日分時要即時」：另存各指數今天最新一筆的開盤／最高／最低／現價（last），
     分時卡在官方日線公布前改顯示這組今日即時值，不再拿前一交易日日線充當今天。"""
     import realtime
@@ -1534,6 +1606,9 @@ def _append_index_series(store, snap):
             if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59 or int(m.group(3) or 0) > 59:
                 continue                              # 時間格式不對就不記（不猜位置）
             ft = f"{m.group(1)}:{m.group(2)}:{m.group(3) or '00'}"
+            _nw = realtime.now_tpe()
+            if realtime.hms_sec(ft) > _nw.hour * 3600 + _nw.minute * 60 + _nw.second + 30:
+                continue                              # 成交時間晚於現在（容許 30 秒時鐘差）：不記（Codex 12/16）
             if not ("09:00:00" <= ft <= "13:30:00"):
                 continue                              # 盤外的成交時間不記（不畫，也不當今日開高低收；2026-12-08 Codex 第 3 輪）
             t = ft[:5]
@@ -1570,8 +1645,11 @@ def _append_index_series(store, snap):
             store.set_meta("index_intraday", cur)
 
 
+_INDEX_BK_LOG = {"n": 0}
+
+
 def job_index_tick():
-    """盤中每分鐘取一次加權／櫃買指數（2026-12-08 站主選定，MIS 限流後由每 20 秒改回每分鐘；合併成 1 個 MIS 請求，走全域節流與斷路），
+    """盤中每 30 秒嘗試取一次加權／櫃買指數（2026-12-08 站主選定每分鐘，2026-12-16 站主核准改為每 30 秒；合併成 1 個 MIS 請求，走全域節流與斷路），
     補進今日分時（每分鐘一點、同分鐘以較新取點為準）與今日開高低／現價。
     5 分鐘整點也照取（全市場快照先抓個股、可能跨分鐘或整輪失敗，不能指望它代記；同分鐘以較新取點為準）。
     MIS 取不到就不記（不用日線值充數）。"""
@@ -1583,14 +1661,51 @@ def job_index_tick():
     if get_market_session().get("session") == "holiday":
         return
     try:
+        import time as _time
         from state_store import store
-        idx = realtime.fetch_indices(fallback=False)
+        _t0 = _time.time()
+        # MIS 最多用到第 12 秒（含節流排隊），留時間給備援；整輪在下一次取點（30 秒後）前結束
+        idx = realtime.fetch_indices(fallback=False, deadline=_t0 + 12)
         if idx:
-            _append_index_series(store, {"indices": idx})
-            _today = n.strftime("%Y-%m-%d")
-            _ix = {k: v for k, v in idx.items()
-                   if v and v.get("price") and v.get("date") == _today and not v.get("stale") and not v.get("source")}
-            _merge_index_last(store, _ix)
+            _append_index_series(store, {"indices": idx})      # 分時線與今日開高低只收 MIS（備援不進，站主 12/08）
+        _today = n.strftime("%Y-%m-%d")
+        _now_s = n.hour * 3600 + n.minute * 60 + n.second
+        _ix = {k: v for k, v in (idx or {}).items()
+               if v and v.get("price") and v.get("date") == _today and not v.get("stale") and not v.get("source")
+               and (realtime.hms_sec(v.get("time")) or 0) <= _now_s + 30}       # 成交時間晚於現在（容許 30 秒時鐘差）不收
+        # 2026-12-16 站主「30 秒跟不上就馬上跳下一個備援」：這一輪 MIS 沒有跟得上的值（落後 60 秒以上或沒取到），
+        # 馬上問鉅亨、再問 Yahoo（只有加權），只寫進指數卡（index_last，標來源）；新舊由 index_rank 決定
+        _need = [k for k in ("TAIEX", "OTC") if not realtime.index_live(_ix.get(k) or {})]
+        if _need:
+            # 核對基準：本輪 MIS → 今日分時存的 MIS 前一日收盤（index_intraday.last／prev，只收 MIS，連續幾輪失敗也還在）
+            # → index_last 中同一天、不是備援的值（Codex 12/16：備援寫入後不可讓下一輪失去 MIS 基準）
+            _ref = dict(_ix)
+            try:
+                _cur = read_index_intraday(store) or {}
+                if _cur.get("date") == _today:
+                    for _k in ("TAIEX", "OTC"):
+                        _pv = (_cur.get("prev") or {}).get(_k)      # 已核對過量級的 MIS 前一日收盤
+                        if _k not in _ref and _pv:
+                            _ref[_k] = {"date": _today, "prev_close": _pv}
+                _rd = getattr(store, "read_meta", None)
+                _st, _old = _rd("index_last") if callable(_rd) else ("ok", store.get_meta("index_last", None))
+                if _st != "error" and isinstance(_old, dict):
+                    for _k, _v in _old.items():
+                        if isinstance(_v, dict) and _k not in _ref and _v.get("date") == _today and not _v.get("source"):
+                            _ref[_k] = _v
+            except Exception:
+                pass
+            _bk = realtime.index_backup(_need, _ref, deadline=_t0 + 26)
+            _used = []
+            for _k, _v in (_bk or {}).items():
+                if _k in _need and (_k not in _ix or realtime.index_rank(_v) > realtime.index_rank(_ix[_k])):
+                    _ix[_k] = _v                          # 備援要比本輪 MIS 新才用（Codex 12/16：較舊的備援不可蓋掉本輪較新的 MIS）
+                    _used.append(_k)
+            if _used:
+                _INDEX_BK_LOG["n"] += 1
+                if _INDEX_BK_LOG["n"] % 10 == 1:          # 約每 5 分鐘記一次
+                    logger.info("指數取點：MIS 跟不上，改用備援 " + "、".join(f"{k}={_ix[k].get('source')} {_ix[k].get('time')}" for k in _used))
+        _merge_index_last(store, _ix)
     except Exception as e:
         logger.warning(f"job_index_tick: {e}")
 
@@ -1633,6 +1748,17 @@ def _take_snapshot(save_live=True, save_bars=False):
             logger.warning(f"盤中快照品質異常：{_ql}")
     except Exception as _e:
         logger.warning(f"quality_check: {_e}")
+    try:                                        # 2026-12-17：盤中 MIS 整批 0 檔今日報價連續發生時通知站主
+        _nw = realtime.now_tpe()
+        if realtime.hot_window(_nw) and _nw.hour * 60 + _nw.minute >= 9 * 60 + 5:
+            import source_watch
+            _nm = snap.get("n_mis_today") or 0
+            _nok = snap.get("n_ok") or 0
+            _mis_ok = _nm > 0 and _nm * 2 >= _nok        # 12/17 審查：MIS 只回零星幾檔不算恢復，至少要佔成功檔數一半
+            source_watch.outcome("mis_snapshot", _mis_ok,
+                                 "" if _mis_ok else f"MIS 這一輪只有 {_nm} 檔今日報價（共 {_nok} 檔，其餘由備援補上）")
+    except Exception as _e:
+        logger.warning(f"source_watch(mis): {type(_e).__name__}")
     if save_live and snap["n_ok"] > 0:
         # 2026-12-03（MIS 限流事件）：照實存最新一輪（不沿用舊報價、不保留舊快照），涵蓋率不足由畫面標示「部分資料」
         store.set_meta("intraday_snapshot", snap)
@@ -2306,7 +2432,9 @@ def job_learning_backup(send: bool = True, force: bool = False) -> str:
         month = now.strftime("%Y-%m")
         # 排程與開機補做、新舊實例同時觸發時只跑一次；站主手動另用短鎖（擋連點），不被自動鎖擋住
         lock_key = f"backup_manual:{month}" if force else f"backup_run:{month}"
-        if not store.claim_notice(lock_key, 60 if force else 600):
+        # 12/20 系統稽核：手動鎖原本只有 60 秒，但寄信單次就可能等 120 秒，第一份還沒寄完鎖就過期、第二份進來，
+        # 第一份結束時又把第二份的鎖刪掉。改成跟自動鎖一樣 10 分鐘（跑完就釋放，不影響下次手動備份）
+        if not store.claim_notice(lock_key, 600):
             lock_key = None
             logger.info("策略學習資料備份：已有一次在執行，這次略過")
             return "busy"
@@ -2467,8 +2595,10 @@ def job_market_overview_warm():
     if _offhours_skip("market_overview_warm", 1800):
         return
     try:
-        from data_fetcher import fetch_market_overview
-        fetch_market_overview()
+        from data_fetcher import fetch_market_overview, _overview_ttl
+        # 12/16 系統審查：原本不帶參數，第 4 分鐘時快取年齡 240 秒仍算新鮮 → 什麼都沒刷，到第 8 分鐘才重抓，
+        # 第 5～8 分鐘快取過期（正式站 log「大盤更新」約每 8 分鐘一次）。改為年齡超過 TTL−90 秒就重抓。
+        fetch_market_overview(max_age=max(60, _overview_ttl() - 90))
     except Exception as e:
         logger.warning(f"job_market_overview_warm: {e}")
 
@@ -3075,6 +3205,16 @@ def job_pre_scan_restart():
             _st.set_meta("planned_restart_ts", _t.time())
         except Exception as _e:
             logger.warning(f"job_pre_scan_restart: 寫入預定重啟旗標失敗（不影響重啟）：{_e}")
+        # 2026-12-20：先暫停排程再結束 worker。原本 worker 關閉執行緒池時排程器還在送工作，
+        # 每天 16:15 在錯誤日誌留下「cannot schedule new futures after shutdown」兩筆假錯誤。
+        # 保險：60 秒後 worker 若還在（重啟沒發生），自動恢復排程，不會永久停擺。
+        try:
+            scheduler.pause()
+            _rt = threading.Timer(60, scheduler.resume)
+            _rt.daemon = True
+            _rt.start()
+        except Exception as _e:
+            logger.warning(f"job_pre_scan_restart: 暫停排程失敗（不影響重啟）：{type(_e).__name__}")
         os.kill(os.getpid(), signal.SIGTERM)
     except Exception as e:
         logger.error(f"job_pre_scan_restart: {e}", exc_info=True)
@@ -3254,6 +3394,23 @@ def _on_job_missed(event):
         logger.warning(f"_on_job_missed: {e}")
 
 
+def _on_job_max_instances(event):
+    """12/20 系統稽核：上一輪還沒跑完、這一輪因「同一工作只能跑一份」被跳過（APScheduler EVENT_JOB_MAX_INSTANCES）。
+    原本只監聽執行失敗與錯過時間，這種「卡住」不會告警。高頻工作（_MISSED_QUIET）只記 log；其餘同一工作 1 小時最多一則。"""
+    try:
+        jid = getattr(event, "job_id", "?")
+        logger.warning(f"排程工作「{jid}」上一輪還沒結束，這一輪略過")
+        if jid in _MISSED_QUIET:
+            return
+        _alert_once(f"jobbusy:{jid}",
+                    f"排程工作「{jid}」上一輪還沒結束，這一輪被略過\n"
+                    f"預定：{'、'.join(str(t) for t in (getattr(event, 'scheduled_run_times', None) or [])) or '?'}\n"
+                    f"可能原因：外部來源或資料庫回應很慢、工作卡住。請到系統檢查頁確認這項工作的最近執行結果。",
+                    "warning", ttl_sec=3600)
+    except Exception as e:
+        logger.warning(f"_on_job_max_instances: {e}")
+
+
 def _restart_notice_due(now, planned_ts, now_ts) -> bool:
     """純函式（可測）：此次啟動是否該通知站主「交易時段非預定重啟」。
     條件：平日、落在盤前掃描（08:15–08:50）或盤後掃描（16:15–16:45）時段、且非剛剛的預定重啟
@@ -3289,6 +3446,9 @@ def job_boot_restart_notice():
         logger.warning(f"job_boot_restart_notice: {e}")
 
 
+_HEALTH_WATCH_LAST: dict = {}    # 上一次健檢狀態（DB 讀不到時的備援，避免節流歸零）
+
+
 def job_health_watch():
     """定時健檢＋異常主動告警。回傳摘要（也供 /api/admin/health_watch 手動觸發檢視）。"""
     try:
@@ -3299,7 +3459,12 @@ def job_health_watch():
         fails = [f"{i.get('name')}：{i.get('detail')}"
                  for sec in h.get("sections", []) for i in sec.get("items", []) if i.get("status") == "fail"]
         st, prev_state = store.read_meta(_HEALTH_WATCH_KEY)
-        prev_state = prev_state if (st == "ok" and isinstance(prev_state, dict)) else {}
+        if st == "ok":
+            prev_state = prev_state if isinstance(prev_state, dict) else {}
+        else:
+            # 12/16 系統審查：DB 讀取失敗時原本把狀態歸零，fail 的 6 小時節流與留意項的 12 小時不重複都失效，
+            # DB 故障期間每小時重複告警。改用本程序上一次成功讀寫的狀態。
+            prev_state = dict(_HEALTH_WATCH_LAST)
         prev, last_alert = prev_state.get("verdict"), prev_state.get("last_alert_at")
         now = datetime.now(timezone.utc)
         should_alert = False
@@ -3339,10 +3504,13 @@ def job_health_watch():
             _notify_owner("⚠️ 系統留意事項（新出現，{n} 項）：\n{body}\n（詳見網頁「系統健檢」；12 小時內同一項不重複通知）".format(
                 n=len(new_warns), body="\n".join(f"• {k}：{str(warns[k])[:160]}" for k in new_warns[:8])), "warning")
         warn_seen = {k: (now.isoformat() if k in new_warns else seen.get(k, now.isoformat())) for k in warns}
-        store.set_meta(_HEALTH_WATCH_KEY, {
+        _state = {
             "verdict": verdict, "fail_count": h.get("counts", {}).get("fail", 0),
             "checked_at": now.isoformat(), "warn_seen": warn_seen,
-            "last_alert_at": now.isoformat() if should_alert else last_alert})
+            "last_alert_at": now.isoformat() if should_alert else last_alert}
+        _HEALTH_WATCH_LAST.clear()
+        _HEALTH_WATCH_LAST.update(_state)
+        store.set_meta(_HEALTH_WATCH_KEY, _state)
         # 2026-12-10：同步回報站主的 TARC 控制台（沒設定 TARC_URL／TARC_INGEST_TOKEN 就不送；失敗不影響健檢）
         try:
             import tarc_report

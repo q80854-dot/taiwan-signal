@@ -290,7 +290,8 @@ def _is_etf_code(code: str) -> bool:
 def _parse_change(raw) -> Optional[float]:
     try:
         s = str(raw).strip().replace(",", "")
-        if not s or s in ("--", "-", "X0.00", "X0"): return None
+        # 「X」開頭＝不比價（除權息、減資、新上市首日等），價差不是對前一日收盤的漲跌，不可當成平盤（2026-12-20 稽核）
+        if not s or s in ("--", "-") or s.upper().startswith("X"): return None
         return float(s)
     except Exception:
         return None
@@ -515,16 +516,18 @@ def _twse_list_from_report() -> List[Dict]:
                 vol = float(str(cell(row, ci_vol) or 0).replace(",", "") or 0)
             except Exception:
                 vol = 0
-            # 漲跌(+/-) 欄常是 HTML（<p ...>+</p> / <p ...>-</p> / X 表持平）；漲跌價差為絕對值
+            # 漲跌(+/-) 欄常是 HTML（<p ...>+</p> / <p ...>-</p>）；漲跌價差為絕對值。
+            # 「X」＝不比價（除權息、減資等），官方價差寫 0，不是持平：漲跌記 None、畫面顯示「—」（2026-12-20 稽核，
+            # 例：2026-12-04 智邦 1720→1565 原本被算成平盤 0.00%）
             chg = None
             sign_raw, diff_raw = cell(row, ci_sign), cell(row, ci_diff)
-            if diff_raw is not None:
+            sign_txt = _re.sub(r"<[^>]+>", "", str(sign_raw or "")).strip()
+            if diff_raw is not None and not sign_txt.upper().startswith("X"):
                 try:
                     diff = float(str(diff_raw).replace(",", "").strip() or 0)
                 except Exception:
                     diff = None
                 if diff is not None:
-                    sign_txt = _re.sub(r"<[^>]+>", "", str(sign_raw or "")).strip()
                     chg = 0.0 if diff == 0 else (-diff if sign_txt.startswith("-") else diff)
             chg_pct = round(chg / (close - chg) * 100, 2) if (chg is not None and close - chg > 0) else None
             stocks.append({
@@ -1162,6 +1165,9 @@ def _best_prior_by_market(cands: List[Dict]) -> Optional[Dict]:
     return {"stocks": [r for mk in ("TSE", "OTC") if mk in best for r in best[mk][1]], "_ib_marked": True}
 
 
+_RAW_LAST_TRY: Dict = {}        # 最近一次下載嘗試：完成時間與結果（給排隊等鎖的執行緒共用）
+
+
 def _download_raw_universe_once() -> Dict:
     """★ 2026-12-01：同時只允許一個執行緒下載全市場清單（單一航班）。
     日誌 12/01 16:40:51 同一秒有 8 個執行緒各自判定「日期過期」而同時重新下載，等於對證交所／櫃買連打 8 次。
@@ -1171,7 +1177,14 @@ def _download_raw_universe_once() -> Dict:
         c = _raw_mem_cache
         if c is not None and float(c.get("fetched_at") or 0) >= t_wait:
             return c
-        return _download_raw_universe()
+        # 12/20 系統稽核：上一個執行緒在我等鎖期間才「嘗試過」（失敗、回舊快取，fetched_at 仍是舊的）時，
+        # 原本每個等待者都會再各自下載一次，官方來源故障時 12 條執行緒輪流卡住。改成共用那一次的結果。
+        last = _RAW_LAST_TRY
+        if last.get("done_at", 0) >= t_wait and last.get("result") is not None:
+            return last["result"]
+        res = _download_raw_universe()
+        _RAW_LAST_TRY.update(done_at=time.time(), result=res)
+        return res
 
 
 def _download_raw_universe() -> Dict:
@@ -1461,12 +1474,15 @@ def listing_master() -> Dict[str, Dict]:
     m = _master["map"]
     if m is not None and "qd" not in _master:
         _master["qd"] = _master_max_date(m)
-    if m is not None and now - _master["at"] < _master_ttl(m):
+    # 12/20 系統稽核：失敗後「下次可重試時間」另外記（retry_at）。原本用固定 6 小時倒推 at，但收盤後 TTL 只有 30 分鐘，
+    # 倒推後一律判為過期，來源故障時每次查詢都重抓上市、上櫃
+    if m is not None and (now - _master["at"] < _master_ttl(m) or now < float(_master.get("retry_at") or 0)):
         return m
     if not _master_lock.acquire(blocking=m is None):
         return m or {}                       # 已有人在更新：先用舊表
     try:
-        if _master["map"] is not None and time.time() - _master["at"] < _master_ttl(_master["map"]):
+        if _master["map"] is not None and (time.time() - _master["at"] < _master_ttl(_master["map"])
+                                           or time.time() < float(_master.get("retry_at") or 0)):
             return _master["map"]
         fresh = _master_fetch()
         ok = _master.get("ok_markets") or set()
@@ -1478,16 +1494,16 @@ def listing_master() -> Dict[str, Dict]:
                     fresh[t] = v
         if fresh:
             _master.update(map=fresh, at=time.time() if not partial else time.time() - _MASTER_TTL + 600,
-                           qd=_master_max_date(fresh))
+                           qd=_master_max_date(fresh), retry_at=time.time() + 600 if partial else 0)
             try:
                 from state_store import store
                 store.set_meta("listing_master", {"at": _master["at"], "map": fresh})
             except Exception as ex:
                 logger.warning(f"掛牌總表儲存失敗：{ex}")
         elif _master["map"] is None:
-            _master.update(map={}, at=time.time() - _MASTER_TTL + 300)   # 都失敗：5 分鐘後再試
+            _master.update(map={}, at=time.time() - _MASTER_TTL + 300, retry_at=time.time() + 300)   # 都失敗：5 分鐘後再試
         else:
-            _master["at"] = time.time() - _MASTER_TTL + 600              # 沿用舊表，10 分鐘後再試
+            _master.update(at=time.time() - _MASTER_TTL + 600, retry_at=time.time() + 600)   # 沿用舊表，10 分鐘後再試
         return _master["map"] or {}
     finally:
         _master_lock.release()

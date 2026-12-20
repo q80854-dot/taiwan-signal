@@ -99,7 +99,7 @@ def test_tpex_index_carries_official_date(monkeypatch):
             return [{"Date": "20261202", "Close": "310.92"}, {"Date": "20261203", "Close": "324.92"}]
 
     monkeypatch.setattr(D.requests, "get", lambda *a, **k: R())
-    r = D._fetch_tpex()
+    r = D._fetch_tpex_uncached()        # 12/16：_fetch_tpex 加了快取，解析測試直接打未快取版
     assert r["price"] == 324.92 and r["chg_pt"] == 14.0 and r["date"] == "2026-12-03"
 
     class R7(R):
@@ -107,7 +107,7 @@ def test_tpex_index_carries_official_date(monkeypatch):
             return [{"Date": "1151202", "Close": "310.92"}, {"Date": "1151203", "Close": "324.92"}]
 
     monkeypatch.setattr(D.requests, "get", lambda *a, **k: R7())
-    assert D._fetch_tpex()["date"] == "2026-12-03"
+    assert D._fetch_tpex_uncached()["date"] == "2026-12-03"
 
 
 def test_report_live_sections_carry_their_own_dates():

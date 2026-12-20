@@ -235,7 +235,7 @@ def _cache_clear_all():
     # ★ 2026-12-05：外資買賣超金額（一天公布一次、讀取時會核對日期與 1 小時期限）也保留——原本每次掃描開始都被清掉，
     # 掃描期間「資料更新狀態」顯示「無」、補抓前若剛好檢查會被當成落後（實測 06:00／08:20／18:30／22:00 都出現）。
     keep = {k: v for k, v in list(_cache.items())
-            if str(k).startswith(("twse_index_ohlc_", "twse_idx_m_")) or k == "foreign_total"}
+            if str(k).startswith(("twse_index_ohlc_", "twse_idx_m_")) or k in ("foreign_total", "tpex_index")}
     _cache.clear()
     _cache.update(keep)
     # ★ 新增：2026-09-18——單獨清空 _cache 字典本身省下的記憶體有限（字典
@@ -304,25 +304,8 @@ def _fetch_twii() -> Optional[Dict]:
     except Exception as e:
         logger.warning(f"TWII TWSE method1: {e}")
 
-    # 方法二：TWSE 每日收盤指數
-    try:
-        if _twse_www_down():
-            raise RuntimeError("www.twse.com.tw 冷卻中，略過")
-        url = "https://www.twse.com.tw/exchangeReport/FMNAV?response=json"
-        r   = requests.get(url, headers=HEADERS, timeout=10)
-        if r.status_code == 200:
-            d    = r.json()
-            rows = d.get("data", [])
-            if rows:
-                row = rows[-1]
-                p   = float(str(row[1]).replace(",", ""))
-                if TWII_MIN < p < TWII_MAX:
-                    # ★ 2026-11-29 資料源備援 B8：FMNAV 只有點位、沒有昨收；原本把漲跌填 0 回傳，大盤被判為
-                    # 「持平」，重挫閘門（≤−3.5% 停多單、≤−2% 扣分）在這條路徑上形同失效。改為只記下點位、
-                    # 繼續試下一個有昨收的來源；全部失敗時走 data_error（當天不產生新訊號）。
-                    logger.warning(f"TWII TWSE method2（FMNAV {p:.0f}）沒有昨收、無法計算漲跌，不採用，改試下一來源")
-    except Exception as e:
-        logger.warning(f"TWII TWSE method2: {e}")
+    # 方法二（FMNAV）已移除（12/16 系統審查）：只有點位、沒有昨收，11/29 B8 起本來就不採用，
+    # 卻每次前兩個方法失敗時白打一個請求（最多 10 秒逾時）。直接試下一個有昨收的來源。
 
     # 方法三：yfinance 多個 period 嘗試
     if YFINANCE_OK:
@@ -664,7 +647,31 @@ def fetch_market_regime() -> Dict:
     return _cache_set("market_regime", unavailable)
 
 
+_TPEX_TTL_TODAY = 3 * 3600    # 已拿到今天（台北）的官方收盤列：一天只變一次
+_TPEX_TTL_OLD = 15 * 60       # 只拿到前一交易日或沒有日期：15 分鐘後再試（收盤後官方才公布當日列）
+_TPEX_TTL_FAIL = 5 * 60       # 兩段都失敗：5 分鐘內不再連打兩個 10 秒逾時
+
+
 def _fetch_tpex() -> Optional[Dict]:
+    """上櫃指數（帶快取）。12/16 系統審查：原本每次大盤刷新、快照備援都重抓兩段（各 10 秒逾時），
+    正式站 log 多次看到 TPEX 讀取逾時直接拖慢大盤刷新 10–20 秒。資料與日期照實沿用，失敗照樣回 None。"""
+    e = _cache.get("tpex_index")
+    if isinstance(e, dict) and time.time() - e.get("ts", 0) < e.get("ttl", 0):
+        d = e.get("data")
+        return dict(d) if isinstance(d, dict) else None
+    with _sf_hold("tpex_index"):
+        e = _cache.get("tpex_index")
+        if isinstance(e, dict) and time.time() - e.get("ts", 0) < e.get("ttl", 0):
+            d = e.get("data")
+            return dict(d) if isinstance(d, dict) else None
+        r = _fetch_tpex_uncached()
+        today = (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y-%m-%d")
+        ttl = _TPEX_TTL_FAIL if not r else (_TPEX_TTL_TODAY if r.get("date") == today else _TPEX_TTL_OLD)
+        _cache_set("tpex_index", r, {"ttl": ttl})
+        return dict(r) if r else None
+
+
+def _fetch_tpex_uncached() -> Optional[Dict]:
     """TPEX 官方 API 抓上櫃指數"""
     # ★ 修正：2026-09-27（推翻 2026-09-27 稍早的錯誤結論）——先前以為
     # www.tpex.org.tw 整個網域（含 /openapi/v1/...）都被 Cloudflare 擋掉，
@@ -723,8 +730,16 @@ def _fetch_tpex() -> Optional[Dict]:
             p = float(str(row[1]).replace(",", "")) if len(row) > 1 else 0
             if 50 < p < 5000:
                 # 這個備援只有收盤點位、沒有昨收：漲跌留空（原本填 0，畫面看起來像平盤；2026-12-03 資料來源稽核）
+                # 資料日期（2026-12-20 稽核：原本沒帶，前端無從判斷是哪一天的收盤）：取回應自帶的日期，讀不到就留空
+                _rd = str(d.get("reportDate") or d.get("date") or "").strip()
+                _m = _re_mod.match(r"^(\d{2,4})[/-](\d{1,2})[/-](\d{1,2})$", _rd)
+                _iso = None
+                if _m:
+                    _y = int(_m.group(1))
+                    _y = _y + 1911 if _y < 1911 else _y
+                    _iso = f"{_y:04d}-{int(_m.group(2)):02d}-{int(_m.group(3)):02d}"
                 return {"price": round(p, 2), "prev": None,
-                        "chg": None, "chg_pt": None, "source": source}
+                        "chg": None, "chg_pt": None, "source": source, "date": _iso}
         return None
 
     try:
@@ -981,9 +996,10 @@ def _fetch_btc() -> Optional[Dict]:
         if r.status_code == 200:
             d   = r.json().get("bitcoin", {})
             p   = float(d.get("usd", 0))
-            chg = float(d.get("usd_24h_change", 0) or 0)
-            if p > 1000:
-                return {"price": round(p,0), "chg": round(chg,2), "source": "coingecko"}
+            _c  = d.get("usd_24h_change")
+            chg = float(_c) if isinstance(_c, (int, float)) and not isinstance(_c, bool) and _c == _c else None
+            if p > 1000:   # 12/16 系統審查：缺 24 小時漲跌時原本回 0（看起來像持平），改為 None（「—」）
+                return {"price": round(p,0), "chg": round(chg,2) if chg is not None else None, "source": "coingecko"}
     except Exception as e:
         logger.warning(f"BTC coingecko: {e}")
 
@@ -1013,7 +1029,9 @@ def _fetch_gold() -> Optional[Dict]:
             d = r.json().get("gold", {})
             p = float(d.get("usd", 0))
             if p > 1000:
-                return {"price": round(p,2), "chg": float(d.get("usd_24h_change",0) or 0),
+                _c = d.get("usd_24h_change")
+                return {"price": round(p,2),
+                        "chg": float(_c) if isinstance(_c, (int, float)) and not isinstance(_c, bool) and _c == _c else None,
                         "source": "coingecko"}
     except Exception as e:
         logger.warning(f"Gold coingecko: {e}")
@@ -1048,6 +1066,11 @@ def fetch_market_index() -> Dict:
     # 3. VIX（強制重新抓）
     _cache_clear("idx_vix")
     vix = _fetch_vix()
+    try:                                                 # 2026-12-17：兩個來源都失敗連續發生時通知站主
+        import source_watch
+        source_watch.outcome("vix", bool(vix), "Yahoo、CBOE 都沒有可用的 VIX" if not vix else "")
+    except Exception:
+        pass
     if vix:
         result["vix"] = vix
     else:
@@ -1156,7 +1179,8 @@ def fetch_global_markets(force: bool = False) -> Dict:
     for k in ("twii", "tpex", "sp500", "nasdaq", "vix", "dxy", "gold", "btc"):
         v = idx.get(k)
         if isinstance(v, dict) and v.get("price"):
-            out[k] = {**v, "asof": v.get("asof", now_iso)}
+            # 12/16 系統審查：原本缺 asof 就填抓取時間 → 前一日資料被標成今天。改為只用來源自己的日期，抓取時間另存 fetched_at
+            out[k] = {**v, "asof": v.get("asof") or v.get("date"), "fetched_at": now_iso}
     # 2) 補上報告專用的額外國際標的
     for key, sym, rng in _GLOBAL_EXTRA:
         try:
@@ -1169,9 +1193,9 @@ def fetch_global_markets(force: bool = False) -> Dict:
             # 先前誤以為是 x10（CBOE 指數慣例）而再除以 10，導致報告顯示 0.510% 這種
             # 明顯錯誤的值。移除換算；若哪天真的回傳 x10 的值（>25），上面 valid_range
             # (0.1,25) 會直接擋掉並標成「暫無」，不會顯示錯誤數字（守住「不要資訊錯誤」）。
-            out[key] = {**r, "asof": now_iso}
+            out[key] = {**r, "asof": r.get("asof"), "fetched_at": now_iso}   # 保留來源最後一根日線的交易日
         else:
-            out[key] = {"price": None, "source": "error", "asof": now_iso}
+            out[key] = {"price": None, "source": "error", "asof": None, "fetched_at": now_iso}
     return _cache_set("global_markets", out)
 
 
@@ -2437,8 +2461,10 @@ def _foreign_from_finmind(exp: str) -> Optional[Dict]:
             return None
         by = {}
         for r in rows:
+            if r.get("buy") is None or r.get("sell") is None:
+                continue                         # 12/16 系統審查：買賣缺一邊不補 0（避免算出假的淨額）
             try:
-                by[r.get("name")] = int(round(float(r.get("buy") or 0) - float(r.get("sell") or 0)))
+                by[r.get("name")] = int(round(float(r.get("buy")) - float(r.get("sell"))))
             except Exception:
                 pass
         if by.get("Foreign_Investor") is None:
@@ -2602,7 +2628,7 @@ def _margin_fail(reason: str) -> Dict:
     # ★ 2026-11-29 資料源備援 B7：抓不到時 chg_pct 改為 None（原本填 0，被風控判為「有資料、融資持平」）。
     # 數值效果不變（缺值在情緒分數與融資扣分都計 0），但會正確標成「未知」並列入資料問題。
     return {"chg_pct": None, "balance": None, "signal": "no_data", "source": "error",
-            "reason": reason, "fetched_at": datetime.now().isoformat(timespec="seconds")}
+            "reason": reason, "fetched_at": (datetime.now(timezone.utc) + timedelta(hours=8)).replace(tzinfo=None).isoformat(timespec="seconds")}
 
 
 def _margin_from_finmind(days: List[str]):
@@ -2700,6 +2726,8 @@ def fetch_margin_change() -> Dict:
             from state_store import store
             hist = store.get_meta("margin_balance_history", [])
             hist = [h for h in hist if h.get("date") != date_str] + [{"date": date_str, "balance": today_bal}]
+            # 12/16 系統審查：備援回傳較舊交易日時原本直接接在尾端，hist[-1] 日期倒退。改為依日期排序後保留最近 10 筆
+            hist.sort(key=lambda h: str(h.get("date") or ""))
             store.set_meta("margin_balance_history", hist[-10:])
         except Exception:
             pass
@@ -2708,7 +2736,7 @@ def fetch_margin_change() -> Dict:
             "balance": today_bal, "chg_pct": chg_pct,
             # 前日餘額缺漏或為 0 → 變動率 None：不做門檻比較（原本 None <= 門檻 會丟 TypeError，整筆變成抓取失敗）
             "signal": "no_data" if chg_pct is None else ("warning" if chg_pct <= CB.get("margin_change_warning", -5.0) else "normal"),
-            "source": src, "fetched_at": datetime.now().isoformat(timespec="seconds"),
+            "source": src, "fetched_at": (datetime.now(timezone.utc) + timedelta(hours=8)).replace(tzinfo=None).isoformat(timespec="seconds"),
             # ★ B7：資料日期。官方約 21:00 才公布當天融資，16:30 盤後掃描用的是前一交易日（設計如此）
             "date": date_str,
         })
@@ -2793,10 +2821,12 @@ def _overview_ttl() -> int:
     return 1800 if _offhours_tpe() else 300
 
 
-def fetch_market_overview() -> Dict:
-    if c := _cache_get("market_overview", _overview_ttl()): return c
+def fetch_market_overview(max_age: Optional[float] = None) -> Dict:
+    """max_age：呼叫端可要求更新鮮的快取（背景預熱用；None＝依 _overview_ttl）。"""
+    ttl = _overview_ttl() if max_age is None else min(_overview_ttl(), max_age)
+    if c := _cache_get("market_overview", ttl): return c
     with _sf_hold("market_overview"):
-        if c := _cache_get("market_overview", _overview_ttl()): return c
+        if c := _cache_get("market_overview", ttl): return c
         return _fetch_market_overview_uncached()
 
 
@@ -3068,6 +3098,11 @@ def _market_probe_today(now) -> Optional[bool]:
 # 時證交所停止交易，先判為臨時休市；11:00 起的官方行情探測照常核對，行情顯示今天有成交就推翻並通知站主。
 # 只認臺北市全日停班（今天停止上班；或頁面仍是前一天、寫明天停止上班）；上午／下午半日停班不自動判定，通知站主自行確認。
 _DGPA_URL = "https://www.dgpa.gov.tw/typh/daily/nds.html"
+# 2026-12-17：這是 HTML 頁面，原本共用 HEADERS（Accept: application/json）在正式環境回 HTTP 406（Not Acceptable），
+# 12/15、12/17 盤前兩次停班查詢都失敗＝颱風臨時休市判定實際失效。改送瀏覽器的 Accept。
+_DGPA_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                 "Accept-Language": "zh-TW,zh;q=0.9"}
 _DGPA_REPROBE_SEC = 10 * 60
 _dgpa_state = {"last": 0.0, "date": None, "half_noted": None}
 
@@ -3131,14 +3166,17 @@ def _dgpa_check(now) -> Optional[bool]:
         _dgpa_state["res"] = None
     _dgpa_state.update({"date": date_str, "last": _time_mod.time()})
     try:
-        r = requests.get(_DGPA_URL, headers=HEADERS, timeout=10)
+        r = requests.get(_DGPA_URL, headers=_DGPA_HEADERS, timeout=10)
         if r.status_code != 200:
             logger.warning(f"_dgpa_check: HTTP {r.status_code}")
+            _dgpa_watch(False, f"HTTP {r.status_code}")
             return None
         res = _dgpa_parse_taipei(r.content.decode("utf-8", "replace"), now)
     except Exception as e:
         logger.warning(f"_dgpa_check: {type(e).__name__}")
+        _dgpa_watch(False, type(e).__name__)
         return None
+    _dgpa_watch(True)
     _dgpa_state["res"] = res.get("closed")
     if res.get("ambiguous") and _dgpa_state.get("amb_noted") != date_str:
         _dgpa_state["amb_noted"] = date_str
@@ -3149,6 +3187,15 @@ def _dgpa_check(now) -> Optional[bool]:
         _closure_notify(f"⚠️ 人事行政總處：臺北市今天有半日停止上班的公告（{res.get('page_date')} 頁面）。"
                         "系統不自動判定休市，請自行確認證交所是否停止交易；必要時手動調整。")
     return res.get("closed")
+
+
+def _dgpa_watch(ok: bool, why: str = "") -> None:
+    """停班查詢結果回報給連續失敗告警（2026-12-17：12/15、12/17 盤前都回 406，原本沒有人知道）。"""
+    try:
+        import source_watch
+        source_watch.outcome("dgpa", ok, why)
+    except Exception:
+        pass
 
 
 def _closure_notify(text: str) -> None:
@@ -3294,6 +3341,7 @@ def _fetch_official_holiday_set() -> Optional[set]:
             return None
         rows = r.json()
         result = set()
+        names = {}
         for row in rows:
             date_raw = (row.get("Date") or "").strip()  # 民國年格式，例如 "1150101"
             if len(date_raw) != 7:
@@ -3305,10 +3353,13 @@ def _fetch_official_holiday_set() -> Optional[set]:
                 continue
             roc_year, month, day = int(date_raw[:3]), date_raw[3:5], date_raw[5:7]
             result.add(f"{roc_year + 1911}-{month}-{day}")
+            if _name:
+                names[f"{roc_year + 1911}-{month}-{day}"] = _name[:40]
         if not result:
             _holiday_fail_until = time.time() + _HOLIDAY_FAIL_TTL_SEC
             logger.warning(f"_fetch_official_holiday_set: 回應無有效日期（{_HOLIDAY_FAIL_TTL_SEC // 60} 分鐘內改用靜態假日清單）")
             return None
+        _cache_set("official_holiday_names", names)      # 12/16 財經日曆：休市日名稱（只供顯示）
         return _cache_set("official_holidays", result)
     except Exception as e:
         _holiday_fail_until = time.time() + _HOLIDAY_FAIL_TTL_SEC
@@ -3331,6 +3382,30 @@ def _is_national_holiday(now) -> bool:
                             f"目前只用「是否週末」判斷開盤，平日遇到國定假日會誤判成開盤，需要手動補上該年度清單")
         return False
     return date_str in holidays
+
+def tw_holiday_calendar(now=None) -> Dict:
+    """2026-12-16 財經日曆：去年、今年與明年的台股休市日（平日）。證交所官方休市表（只回一個年度）
+    ＋ config 靜態清單補另一個年度。回傳 {dates: [...], names: {日期: 名稱}, source: {年: official|static|none},
+    us_dates: [美股例行休市日]}；名稱只有官方表才有。查不到就只回靜態清單（不編造）。"""
+    now = now or datetime.now(timezone(timedelta(hours=8)))
+    years = (now.year - 1, now.year, now.year + 1)       # 前一年：一月時日曆仍會往回看到去年 12 月
+    official = _fetch_official_holiday_set() or set()
+    names = dict(_cache_get("official_holiday_names", _HOLIDAY_API_CACHE_TTL_SEC) or {})
+    dates, src = set(), {}
+    for y in years:
+        off_y = {d for d in official if str(d).startswith(f"{y}-")}
+        st_y = set(TW_MARKET_HOLIDAYS.get(y) or ())
+        dates |= off_y | st_y
+        src[str(y)] = "official" if off_y else ("static" if st_y else "none")
+    us = set()
+    for y in years:                             # 美股例行休市（依紐約證交所規則推算，見 us_market_holidays）
+        try:
+            us |= {d.isoformat() for d in us_market_holidays(y)}
+        except Exception:
+            pass
+    return {"dates": sorted(dates), "names": {k: v for k, v in names.items() if k in dates},
+            "source": src, "us_dates": sorted(us)}
+
 
 def holiday_calendar_status(now=None) -> Dict:
     """DATA-12（12/06）：明年的休市日曆是否已載入。靜態表（config.TW_MARKET_HOLIDAYS）是官方 API 失敗時的唯一備援，

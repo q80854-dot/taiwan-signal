@@ -190,7 +190,12 @@ function rpTab(kind){
   if(kind==='postmarket')fetchReport();
 }
 /* 12/06 Codex 審查：新版報告頁的按鈕要重建「目前這一區」的場次（傳入 kind），並依回應告知成功或失敗 */
+/* 12/20 UI 稽核：重建會呼叫 AI，連點會送出多個重建請求 → 產生中再按只提示 */
 async function rpRebuild(kind){
+  if(window._rpBusy){if(typeof toast==='function')toast('報告正在重新產生，請稍候');return;}
+  window._rpBusy=1;try{await rpRebuild0(kind);}finally{window._rpBusy=0;}
+}
+async function rpRebuild0(kind){
   kind=kind||window._rpKind;
   const d=document.getElementById('rp-detail');if(d)d.innerHTML='<div class="empty">重新產生中，請稍候…</div>';
   let ok=false,code='';

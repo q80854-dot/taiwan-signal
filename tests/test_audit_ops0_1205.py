@@ -44,6 +44,11 @@ def fs(monkeypatch):
     monkeypatch.setattr(llm, "_pending_usage", {}, raising=False)
     monkeypatch.setattr(llm, "_pending_last", None, raising=False)
     monkeypatch.setattr(llm, "_claude_inflight", {"usd": 0.0}, raising=False)
+    # 贈送額度期間以「今天」為中心，測試不隨真實日期過期（原本 12/11 額度到期後這裡的花費會算成 0）
+    import datetime as _dt
+    today = _dt.date.fromisoformat(llm._taipei_today())
+    monkeypatch.setenv("ANTHROPIC_CREDIT_START", (today - _dt.timedelta(days=1)).isoformat())
+    monkeypatch.setenv("ANTHROPIC_CREDIT_EXPIRES", (today + _dt.timedelta(days=2)).isoformat())
     return f
 
 

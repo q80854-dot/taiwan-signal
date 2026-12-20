@@ -72,6 +72,10 @@ async function lmChallengers(){
   el.innerHTML=html;
 }
 async function lmPromote(cid){
+  /* 12/20 UI 稽核：一鍵生效、可連點 → 加忙碌鎖 */
+  if(window._lmBusy)return;window._lmBusy=1;try{await lmPromote0(cid);}finally{window._lmBusy=0;}
+}
+async function lmPromote0(cid){
   const el=document.getElementById('lm-out');
   try{
     const r=await fetch('/api/learning/promote',{method:'POST',headers:{'X-TS':'1','Content-Type':'application/json'},body:JSON.stringify({config_id:cid})});
@@ -561,8 +565,11 @@ function dbWarn(on){
   if(!on){if(b)b.hidden=true;return;}
   if(!b){b=document.createElement('div');b.id='db-warn';b.setAttribute('role','alert');
     b.style.cssText='position:sticky;top:env(safe-area-inset-top,0px);z-index:60;padding:8px 14px;font-size:13px;line-height:1.5;background:var(--s2);color:var(--warn);border-bottom:1px solid var(--line)';
-    b.textContent='⚠️ 資料庫暫時無法讀取：勝率、訊號清單等數字可能不完整，並不是真的為 0 或沒有訊號。系統恢復後會自動更新。';
     const c=document.getElementById('content')||document.body;c.prepend(b);}
+  // 12/16 系統審查：「資料庫無法讀取」屬維運資訊，只給站主；會員只說明數字可能不完整（不是 0）
+  b.textContent=document.documentElement.classList.contains('is-owner')
+    ?'⚠️ 資料庫暫時無法讀取：勝率、訊號清單等數字可能不完整，並不是真的為 0 或沒有訊號。系統恢復後會自動更新。'
+    :'部分統計暫時無法更新，畫面上的數字可能不完整（不是真的為 0），稍後會自動恢復。';
   b.hidden=false;
 }
 let _forceScanBusy=false;

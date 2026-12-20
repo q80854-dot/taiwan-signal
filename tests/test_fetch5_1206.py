@@ -23,6 +23,7 @@ import econ_calendar as ec
 import realtime as rt
 import stock_universe as su
 from state_store import store
+from tests._appsrc import app_source as _app_source
 
 _TPE = timezone(timedelta(hours=8))
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -519,7 +520,7 @@ def _econ_route(fmp_ok, d):
     def fake_get(url, **k):
         if url == ec.FMP_URL:
             return _Resp(fmp_rows) if fmp_ok else _Resp({"Error": "down"}, 500)
-        if "releases/dates" in url:
+        if "release/dates" in url:
             return _Resp({"release_dates": [{"date": d, "release_id": 10, "release_name": "Consumer Price Index"}]})
         if "series/release" in url:
             return _Resp({"releases": []})
@@ -527,6 +528,14 @@ def _econ_route(fmp_ok, d):
             return _Resp({"observations": []})
         return _Resp({}, 404)
     return fake_get
+
+
+def _cpi_vintage(p, rel_tpe, o0, o1):
+    """FRED 歷史版本：公布日（美東）當天起的版本含本期 o0，前一天的版本最新只到 o1。"""
+    rel = ec._us_release_date({"dt": f"{rel_tpe}T12:30:00+00:00", "date": rel_tpe})
+    if p.get("realtime_end", "9999") >= rel:
+        return {"observations": [{"date": o0, "value": "3.3"}, {"date": o1, "value": "3.0"}]}
+    return {"observations": [{"date": o1, "value": "3.0"}]}
 
 
 def test_econ_partial_failure_merges_last_good_snapshot(econ_env, monkeypatch):
@@ -577,13 +586,13 @@ def test_econ_fred_filled_actual_survives_fred_failure(econ_env, monkeypatch):
             if not fred_ok:
                 return _Resp({}, 500)
             p = k.get("params") or {}
-            if "releases/dates" in url:
+            if "release/dates" in url:
                 return _Resp({"release_dates": [{"date": yday, "release_id": 10, "release_name": "Consumer Price Index"}]})
             if "series/release" in url:
                 return _Resp({"releases": [{"id": 10}]} if p.get("series_id") == "CPIAUCSL" else {"releases": []})
             if "series/observations" in url:
                 if p.get("series_id") == "CPIAUCSL":
-                    return _Resp({"observations": [{"date": o0, "value": "3.3"}, {"date": o1, "value": "3.0"}]})
+                    return _Resp(_cpi_vintage(p, yday, o0, o1))
                 return _Resp({"observations": []})
             return _Resp({}, 404)
         return fake_get
@@ -591,6 +600,7 @@ def test_econ_fred_filled_actual_survives_fred_failure(econ_env, monkeypatch):
     first = ec.fetch_economic_calendar(force=True)
     c1 = next(e for e in first["events"] if "CPI" in e["zh"])
     assert c1["actual"] == 3.3
+    ec._cache.pop("vintage", None)                     # 已抓過的歷史版本會記住；清掉才是「這輪 FRED 失敗」
     monkeypatch.setattr(ec.requests, "get", route(False))
     out = ec.fetch_economic_calendar(force=True)
     c2 = next(e for e in out["events"] if "CPI" in e["zh"])
@@ -608,7 +618,7 @@ def test_econ_fred_obs_failure_keeps_previous_fred_snapshot(econ_env, monkeypatc
     def route(obs_ok):
         def fake_get(url, **k):
             p = k.get("params") or {}
-            if "releases/dates" in url:
+            if "release/dates" in url:
                 return _Resp({"release_dates": [{"date": yday, "release_id": 10, "release_name": "Consumer Price Index"}]})
             if "series/release" in url:
                 return _Resp({"releases": [{"id": 10}]} if p.get("series_id") == "CPIAUCSL" else {"releases": []})
@@ -616,13 +626,14 @@ def test_econ_fred_obs_failure_keeps_previous_fred_snapshot(econ_env, monkeypatc
                 if not obs_ok:
                     return _Resp({}, 503)
                 if p.get("series_id") == "CPIAUCSL":
-                    return _Resp({"observations": [{"date": o0, "value": "3.3"}, {"date": o1, "value": "3.0"}]})
+                    return _Resp(_cpi_vintage(p, yday, o0, o1))
                 return _Resp({"observations": []})
             return _Resp({}, 404)
         return fake_get
     monkeypatch.setattr(ec.requests, "get", route(True))
     ec.fetch_economic_calendar(force=True)
     at0 = ec._cache["src_good"]["fred"]["at"]
+    ec._cache.pop("vintage", None)                     # 已抓過的歷史版本會記住；清掉才是「這輪查詢失敗」
     monkeypatch.setattr(ec.requests, "get", route(False))
     out = ec.fetch_economic_calendar(force=True)
     cpi = next(e for e in out["events"] if "CPI" in e["zh"])
@@ -645,7 +656,7 @@ def test_econ_fred_obs_failure_with_empty_schedule_still_fills(econ_env, monkeyp
     def fake_get(url, **k):
         if url == ec.FMP_URL:
             return _Resp(fmp_rows)
-        if "releases/dates" in url:
+        if "release/dates" in url:
             return _Resp({"release_dates": []})
         if "series/release" in url:
             return _Resp({"releases": []})
@@ -735,18 +746,18 @@ def test_instrument_valuation_source_failure_marked(monkeypatch):
     assert fd.fetch_valuation_map_status()[1] == ["上市"]                 # 快取命中：失敗市場跟著同一份表
     assert fd.fetch_valuation_map() is vm
     fd._cache.pop("valuation_map", None)
-    src = open(os.path.join(_ROOT, "app.py"), encoding="utf-8").read()
+    src = _app_source()   # 12/20 路由拆到 routes/，改讀 app 全部原始碼
     assert 'out["valuation_error"] = f"估值來源（{_mk}）本次抓取失敗"' in src
     assert '除權息來源（{_mk}）本次抓取失敗' in src
 
 
 def test_instrument_revenue_all_sources_failed_marked_in_source():
-    src = open(os.path.join(_ROOT, "app.py"), encoding="utf-8").read()
+    src = _app_source()   # 12/20 路由拆到 routes/，改讀 app 全部原始碼
     assert 'out["monthly_revenue_error"] = "月營收來源本次抓取失敗' in src
 
 
 def test_instrument_failure_paths_not_zero_in_source():
-    src = open(os.path.join(_ROOT, "app.py"), encoding="utf-8").read()
+    src = _app_source()   # 12/20 路由拆到 routes/，改讀 app 全部原始碼
     assert 'out["vol_official_days"] = None' in src and 'out["vol_official_days"] = 0' not in src
     assert '_instrument_errors(out, _viewer_is_owner())' in src
 
@@ -927,7 +938,8 @@ def test_holiday_calendar_no_alert_when_static_loaded(monkeypatch):
 
 # ── 10. 殖利率 0 ──
 def _seg(name):
-    return open(os.path.join(_ROOT, "templates", "dashboard", name), encoding="utf-8").read()
+    from tests._appsrc import dashboard_part
+    return dashboard_part(name)   # 12/20 大檔切成同號字母段，一起讀
 
 
 def test_zero_yield_labelled_not_dash():

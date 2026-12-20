@@ -46,7 +46,8 @@ CI：`.github/workflows/tests.yml`，每次 push／PR 跑 pytest，綠燈才可�
 python scripts/build_dashboard.py           # --check 只檢查是否一致
 ```
 直接改 `templates/dashboard.html` 會讓 `tests/test_dashboard_build.py` 失敗。新增 `.js` 分段時，
-切點要落在最上層敘述之間（每段都要能單獨通過 `node --check`）。分段檔一律 UTF-8（不帶 BOM）、LF 換行。
+切點要落在最上層敘述之間（每段都要能單獨通過 `node --check`）。大檔接著切時序號後加一個小寫字母
+（例如 `35a-`、`35b-`，排在同號原檔之後）；測試要讀某段時用 `tests/_appsrc.py` 的 `dashboard_part()`（連同字母段一起讀）。分段檔一律 UTF-8（不帶 BOM）、LF 換行。
 - 合併衝突：只解分段檔的衝突，`dashboard.html` 不要手動解，解完分段後重新產生。
 - 拆檔前開的分支（只改了 `dashboard.html`）：把它的 diff 移植到對應的分段檔再重新產生，不可直接覆蓋產物。
 - 審查意見或舊紀錄寫的 `dashboard.html:行號`，要先對應到分段檔再改；測試失敗時要改的是分段檔。
@@ -55,7 +56,8 @@ python scripts/build_dashboard.py           # --check 只檢查是否一致
 
 | 檔案 | 職責 |
 |---|---|
-| `app.py` | 路由、站主 API（`/api/admin/*`）、排程接線 `setup_scheduler()`（哪個工作幾點跑） |
+| `app.py` | 共用小工具、會員與訊號等核心路由、排程接線 `setup_scheduler()`（哪個工作幾點跑） |
+| `routes/*.py` | 從 app.py 搬出的路由：`admin`（站主 API）、`learning`、`backtest`、`diagnostics`、`market`（行情／盤中）、`research`（個股研究／財報／AI 報告）、`public`（免登入端點）。全域名稱一律寫 `_core.名稱`（呼叫當下才查 app），模組層級只放函式；新增模組要登記到 app.py 匯入清單、`tests/_appsrc.py` 的 `_ROUTE_FILES` 與 `tests/test_routes_split_1205.py` 的 `ROUTE_MODULES` |
 | `scheduled_jobs.py` | 排程工作本體（`job_*`）、排程器物件、站主告警小工具（`_notify_owner`／`_alert_once`／`_job_failed`）。app.py 以同名重新匯出；本模組不可 import app。測試要替換工作裡呼叫的函式時 monkeypatch `scheduled_jobs`；測試讀程式原始碼用 `tests/_appsrc.py` 的 `app_source()` |
 | `templates/dashboard/*` | 全部前端的**原始檔**，依段落分檔（`00` 頁首、`1x` 樣式、`20` 版面、`3x`～`4x` 主程式、`90` 結尾） |
 | `templates/dashboard.html` | 由上列分段檔串接產生的**產物**（會員頁、站主「系統工具」頁 `page-diag`）；正式環境與測試讀它 |

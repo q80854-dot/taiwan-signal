@@ -593,7 +593,8 @@ def backfill_monthly_revenue_history(months_back: int = 15, progress_cb=None) ->
     是否已經回填過，重跑時會自動跳過，不用整批重抓。"""
     from state_store import store
     covered = set(store.get_monthly_revenue_periods_covered())
-    today = datetime.now()
+    from datetime import timezone as _tz, timedelta as _td
+    today = datetime.now(_tz(_td(hours=8)))    # 12/16 系統審查：主機是 UTC，台北月初 00:00–08:00 會算成上個月
     y, m = today.year, today.month
     m -= 1
     if m == 0: y -= 1; m = 12

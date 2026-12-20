@@ -177,6 +177,9 @@ def test_same_metric_same_value_on_screen():
 def test_index_prev_close_cross_wired_is_dropped(monkeypatch):
     """加權指數的昨收若是櫃買量級（差 >11%），不記錄；正常值照記。"""
     import realtime
+    _real = realtime.now_tpe()
+    # 固定在收盤後（14:00）：10:00 前執行時，10:00 的取點會被「成交時間晚於現在」擋掉，結果跟著時鐘變
+    monkeypatch.setattr(realtime, "now_tpe", lambda: _real.replace(hour=14, minute=0, second=0, microsecond=0))
     meta = {}
     class S:
         def get_meta(self, k, d=None): return meta.get(k, d)

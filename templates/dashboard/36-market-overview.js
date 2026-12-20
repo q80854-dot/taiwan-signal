@@ -26,7 +26,7 @@ function renderMoSourceNote(ds){
   const mismatchHtml=(qs.dates_mismatch&&!(lv&&lv.active))?`<div style="font-size:12px;color:var(--alert);font-weight:600;margin-bottom:4px">⚠ 上市(TWSE)與上櫃(TPEX)目前不是同一交易日的資料——上市：${safe(qs.tse_quote_date,'未知')}；上櫃：${safe(qs.otc_quote_date,'未知')}。兩邊不加總，「合計」暫不計算；請看下方「上市／上櫃分開統計」</div>`:'';
   el.innerHTML=`${tdateHtml}${mismatchHtml}<details class="src-note"><summary>資料來源與更新說明</summary>行情／產業分類來源：${safe(qs.quote_source)}；${safe(qs.sector_source)}${fetchedTxt?'　清單更新時間：'+fetchedTxt+'（每日收盤後刷新一次，非即時盤中）':''}　本頁統計涵蓋全部上市＋上櫃股票，不受每日訊號掃描的200張成交量門檻限制${qs.sector_data_ok===false?'　<span style="color:var(--warn)">⚠ 本次產業分類資料抓取失敗，「產業」欄位暫時一律顯示「其他」</span>':''}</details>`;
 }
-var _liveStripT=null;
+var _liveStripT=null,_liveStripMs=0;
 // 12/06 系統檢查：缺值（null／undefined／非數字）顯示「—」，不再被 Number(null) 變成 0
 const _fmtN=(n,d=0)=>(n==null||n===''||!isFinite(Number(n)))?'—':Number(n).toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d});
 const _sg=(n,d=0)=>(n==null||n===''||!isFinite(Number(n)))?'—':(n>0?'+':'')+_fmtN(n,d);
@@ -84,6 +84,7 @@ async function fetchTaifexStrip(){
     fmMarketAppend(el,true);
   }catch(e){if(!_txShown&&my>=_txDone)el.hidden=true;}   /* 已顯示過就保留（畫面帶資料日期），不因一次失敗整張隱藏 */
 }
+function _liveStripTick(){if(document.hidden||!['marketoverview','overview'].includes(window._curPage))return;fetchLiveStrip();}
 async function fetchLiveStrip(){
   const el=document.getElementById('live-strip');if(!el)return;
   try{
@@ -92,7 +93,10 @@ async function fetchLiveStrip(){
       fetch('/api/intraday/series',{cache:'no-store'}).then(r=>r.ok?r.json():{_err:true}).catch(()=>({_err:true}))]);
     const _hasIdx=!!(d.indices&&Object.keys(d.indices).length),_b0=d.breadth||{};
     /* 指數讀不到但廣度有資料（例如 Yahoo 補到個股）時，廣度照常顯示、指數區標「—」；盤中照常輪詢（Codex 12/08） */
-    if(d.ok&&d.market_open&&!_liveStripT)_liveStripT=setInterval(()=>{if(document.hidden)return;fetchLiveStrip();},30000);
+    // 12/16 系統審查：原本收盤、週末也每 30 秒輪詢，離開頁面後仍持續。改為只在盤中、且停在會顯示它的頁面時更新
+    // 盤中 15 秒一次（12/16 站主：指數改每 30 秒取點，畫面每 15 秒讀伺服器共用快取、不打 MIS）；非盤中改 5 分鐘一次（頁面開著跨過開盤時仍會接上盤中更新）
+    {const want=(d.ok&&d.market_open)?15000:300000;if(_liveStripT&&_liveStripMs!==want){clearInterval(_liveStripT);_liveStripT=null;}
+     if(!_liveStripT){_liveStripT=setInterval(_liveStripTick,want);_liveStripMs=want;}}
     if(!d.ok||(!_hasIdx&&!(_b0.up!=null&&(_b0.up+_b0.down+(_b0.flat||0))>0)&&!_bkAny(d))){el.hidden=true;const w0=document.getElementById('ov-live-wrap');if(w0)w0.hidden=true;return;}
     const ser=(sr&&sr.series)||{};
     /* 狀態：指數即時或廣度即時任一成立就是盤中即時；各指數另依自己的日期／日線備援標示（Codex 第 4 輪） */
@@ -133,7 +137,6 @@ async function fetchLiveStrip(){
     el.hidden=false;
     el.innerHTML=`<header><span class="pill ${st[0]}">${st[1]}</span>${d.snap_time?`<span class="mut num"${d.snap_today===false?' style="color:var(--warn)"':''}>報價取樣 ${safe(d.snap_time)}${d.snap_today===false?'（非今日）':''}</span>`:''}<span class="mut">${qn}</span>${_bkAny(d)?`<span class="mut">MIS 報價不足，${_bkList(d)}備援補${_bkBr(d)?`（漲跌家數含其中 ${_bkBr(d)} 檔股票）`:''}</span>`:''}</header><div class="tiles">${tiles}</div>${br}`;
     {const ov=document.getElementById('ov-live'),w=document.getElementById('ov-live-wrap');if(ov&&w){ov.innerHTML=el.innerHTML;w.hidden=false;}}
-    if(!_liveStripT)_liveStripT=setInterval(()=>{if(document.hidden)return;fetchLiveStrip();},30000);
   }catch(e){el.hidden=true;}
 }
 async function fetchMarketBreadth(){
