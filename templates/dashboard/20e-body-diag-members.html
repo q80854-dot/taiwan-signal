@@ -1,0 +1,68 @@
+    </div>
+  </div>
+
+  <div class="page" id="page-diag">
+    <div class="pad">
+    <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">維運中心</span>
+      <button class="btn" style="margin-left:auto" onclick="fetchOps()">重新整理</button></div>
+      <div class="panel-body"><div id="ops-sum" class="ops-sum" aria-live="polite">載入中…</div><div id="ops-grid" class="ops-grid"></div></div></div>
+    <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">系統工具（站主維運）</span></div>
+      <div class="panel-body">
+        <div id="tools-status" class="mut" style="font-size:13px;line-height:1.9">載入中…</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">
+          <button class="btn" onclick="adminTool('resolve_shadow',this)">立即結算影子追蹤</button>
+          <button class="btn" onclick="adminTool('scan',this)">立即全市場掃描</button>
+          <button class="btn" onclick="adminTool('refresh_universe',this)">重抓品種清單</button>
+          <button class="btn" onclick="adminTool('warm_finmind',this)">預熱大盤／期貨</button>
+          <button class="btn" onclick="adminTool('recheck_holiday',this)">重新判定今日休市</button>
+          <button class="btn" onclick="adminTool('clear_cache',this)">清除記憶體快取</button>
+          <button class="btn" onclick="opsBackupVerify(this)">備份還原驗證</button>
+          <button class="btn" onclick="opsHealthWatch(this)">測試健檢告警</button>
+          <button class="btn" onclick="if(confirm('登出所有裝置上的後台登入（含這個瀏覽器）？之後進後台頁面要重新輸入密碼。'))adminTool('revoke_admin_sessions',this)">登出所有後台登入</button>
+          <button class="btn" onclick="fetchAdminTools()">重新整理狀態</button>
+        </div>
+        <div id="ops-out" style="font-size:12.5px;margin-top:10px"></div>
+        <p class="mut" style="font-size:12px;margin-top:10px">這些都是對既有功能的安全包裝，可重複執行、不會刪資料；遇到資料過期或卡住時可自行處理。「立即結算影子追蹤」只用資料庫既有日K快取重跑結算（不對外連線、盤中可執行），用於讓逾期卡住的追蹤紀錄立刻離開佇列，不必等盤後掃描。「登出所有後台登入」會讓所有裝置上的後台密碼登入立即失效（懷疑登入被盜用或換裝置時使用）。「備份還原驗證」會把備份匯出並試著還原、確認筆數一致；「測試健檢告警」立即跑一次健檢，異常時依節流規則發 Telegram（平時每交易日 09:17／13:17／17:17 自動執行）。</p>
+      </div></div>
+    <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">通知偏好（Telegram 逐檔訊號）</span></div>
+      <div class="panel-body" id="notify-prefs-body">
+        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:13px">
+          <label>最低等級
+            <select id="np-grade" style="margin-left:6px;padding:6px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--s1)">
+              <option value="C">全部（C 以上）</option><option value="B">只 B 級以上</option><option value="A">只 A 級</option>
+            </select></label>
+          <label>方向
+            <select id="np-dir" style="margin-left:6px;padding:6px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--s1)">
+              <option value="all">多空皆推</option><option value="buy">只做多</option><option value="sell">只做空</option>
+            </select></label>
+          <label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="np-wl"> 只推自選股</label>
+          <button class="btn" onclick="saveNotifyPrefs(this)">儲存偏好</button>
+          <span id="np-msg" class="mut" style="font-size:12px"></span>
+        </div>
+        <p class="mut" style="font-size:12px;margin-top:10px">只影響「逐檔訊號卡」的 Telegram 推播；每日總結報告仍照完整掃描結果送出。未設定＝全部推播。</p>
+      </div></div>
+    <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">系統診斷</span></div><div class="panel-body" id="diag-body"><div class="skel-wrap" role="status" aria-label="載入中"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div>
+    </div>
+  </div>
+
+  <div class="page" id="page-members">
+    <div class="pad">
+    <div id="mem-kpi" class="mem-kpi"></div>
+    <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">近 60 天登入次數與新增會員</span></div><div class="panel-body" id="mem-chart"></div></div>
+    <div class="panel card" style="margin-top:14px"><div class="panel-head"><div class="bar"></div><span class="panel-title">登入時段分佈（台北）</span></div><div class="panel-body" id="mem-hours"></div></div>
+    <div class="mem-2col" style="margin-top:14px">
+      <div class="panel card"><div class="panel-head"><div class="bar" style="background:var(--alert)"></div><span class="panel-title">登入失敗原因（近 60 天）</span></div><div class="panel-body" id="mem-fails"></div></div>
+      <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">登入裝置分佈</span></div><div class="panel-body" id="mem-usage"></div></div>
+    </div>
+    <div class="panel card" style="margin-top:14px"><div class="panel-head"><div class="bar"></div><span class="panel-title">會員名單</span></div><div style="overflow-x:auto" id="mem-table"></div></div>
+    <div class="panel card" style="margin-top:14px"><div class="panel-head"><div class="bar" style="background:var(--alert)"></div><span class="panel-title">最近登入紀錄（含失敗）</span></div><div style="overflow-x:auto" id="mem-events"></div></div>
+    <div class="mut" style="margin-top:8px">登入紀錄只保留 90 天；IP 只存單向雜湊的前 8 碼，不保存原始 IP。停權的會員無法再登入，現有登入也會立刻失效。</div>
+    </div>
+  </div>
+
+  </div><!-- content -->
+</div><!-- body -->
+</div><!-- shell -->
+
+<div id="qc-modal" class="qc-modal" onclick="if(event.target===this)qcClose()"><div class="qc-box" id="qc-box"></div></div>
+<script>

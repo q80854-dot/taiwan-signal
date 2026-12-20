@@ -1,0 +1,90 @@
+<style id="skin-mobile2">
+/* ───── 登入後介面：手機版重做（帳號選單、底部分頁列、搜尋、觸控尺寸） ───── */
+.acct,.tabbar,.srch-btn{display:none}
+#mnotif:not([hidden]){display:block}
+@media(min-width:641px){html:not(.force-mobile) .top-r .srch-btn{display:none!important}}
+/* 互動觀察員 #5：平板直式（641–900）站主多一顆「立即掃描」會被擠出畫面——收起盤況膠囊（總覽頁有盤況），登出鈕縮短 */
+@media(min-width:641px) and (max-width:900px){html:not(.force-mobile) .top .mkt-pill{display:none!important}html:not(.force-mobile) #login-btn{max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}html:not(.force-mobile) #login-btn .lb-nm{display:none}}   /* 寬螢幕已有搜尋框，放大鏡按鈕重複（把位子讓給搜尋框） */   /* 2026-12-03 互動觀察員 #8：到價提醒鈴在平板／桌機也要看得到（原本跟著 .acct 一起被藏） */
+.acct{position:relative}
+.acct-btn,.srch-btn{width:36px;height:36px;border-radius:50%;border:1px solid var(--line2);background:var(--s1);color:var(--ink);font:inherit;font-weight:700;font-size:14px;cursor:pointer;align-items:center;justify-content:center;padding:0}
+.acct-btn{background:var(--navy);color:#fff;border-color:var(--navy)}
+.acct-menu{display:none;position:absolute;right:0;top:44px;min-width:230px;background:var(--s1);border:1px solid var(--line2);border-radius:14px;box-shadow:0 18px 44px rgba(11,31,58,.22);z-index:600;overflow:hidden}
+.acct-menu.on{display:block}
+/* 會員到價提醒 ＋ 站內通知 */
+#mnotif-menu{max-height:min(70vh,460px);overflow:auto;padding:4px 0}
+.mnotif-item{padding:10px 14px;border-bottom:1px solid var(--line);cursor:pointer}
+.mnotif-item:last-child{border-bottom:none}
+.mnotif-item:hover{background:var(--s2)}
+.mnotif-item.unread{background:var(--accent-soft)}
+.mnotif-empty{padding:22px 14px;text-align:center;color:var(--t3);font-size:13px}
+.mnotif-set{border-top:1px solid var(--line)}.mnotif-sh{padding:8px 14px 2px;font-size:11px;color:var(--t3)}.mnotif-mg{display:block;width:100%;min-height:40px;border:0;border-top:1px solid var(--line);background:none;color:var(--acc);font:500 13px var(--sans);cursor:pointer}
+.amodal{position:fixed;inset:0;background:rgba(7,13,23,.45);display:flex;align-items:center;justify-content:center;z-index:900;padding:16px}
+.amodal[hidden]{display:none!important}   /* 關鍵修正：class 的 display:flex 會蓋過瀏覽器 [hidden]，一定要明確讓 hidden 取勝，否則視窗會一載入就蓋住整站、關不掉 */
+.amodal .box{animation:amodal-in .16s ease}
+@keyframes amodal-in{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+.amodal .box .amx{position:absolute;top:10px;right:12px;border:none;background:none;color:var(--t3);font-size:22px;line-height:1;cursor:pointer;padding:4px}
+/* 2026-12-03 互動觀察員 #7 #12：關閉鈕至少 36×36；長提示不貼左邊、不蓋住手機下方分頁列 */
+.amodal .box .amx{min-width:36px;min-height:36px;top:6px;right:6px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%}
+.toast{max-width:calc(100vw - 24px);box-sizing:border-box}
+@media(max-width:640px){html:not(.force-desktop) .toast{left:12px;right:12px;bottom:calc(var(--tabbar-h,64px) + 12px + env(safe-area-inset-bottom,0px))}}
+.amodal .box{position:relative}
+.amodal .am-cur{font-size:13px;color:var(--t2);margin:2px 0 0}
+.amodal .box{background:var(--s1);border:1px solid var(--line2);border-radius:16px;max-width:360px;width:100%;padding:18px;box-shadow:0 20px 50px rgba(11,31,58,.3)}
+.amodal h3{margin:0 0 2px;font-size:16px}
+.amodal .hint{color:var(--t3);font-size:12px;margin:0 0 6px}
+.amodal .fld{margin-top:12px}
+.amodal label{display:block;font-size:12.5px;color:var(--t2);margin-bottom:4px}
+.amodal input{width:100%;padding:9px 11px;border:1px solid var(--line2);border-radius:10px;background:var(--s2);color:var(--t1);font-size:15px}
+.amodal .act{display:flex;gap:8px;margin-top:16px}
+.amodal .act .btn{flex:1;justify-content:center}
+.mw-bell{cursor:pointer;color:var(--t3);font-size:14px}.mw-bell:hover{color:var(--brass)}
+.wl-bell{margin-top:6px;border:1px solid var(--line2);background:var(--s2);color:var(--t2);border-radius:8px;padding:3px 8px;font-size:12px;cursor:pointer}
+.ma-row{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.ma-row:last-child{border-bottom:none}
+.ma-nm{flex:1;min-width:120px;cursor:pointer}
+.ma-px{font-size:13px;color:var(--t2)}
+.ma-act{display:flex;gap:6px}
+.ma-act .btn{padding:4px 10px;font-size:12px}
+.mw-bell{display:inline-block;padding:2px 6px;border-radius:7px}.mw-bell:hover{background:var(--s2)}
+/* 互動觀察員 #11：自選股列的 ×／到價提醒鈕 觸控區至少 32×32；2026-12-04 設計觀察員 #12：🔔 表情符號改與頂列一致的鬧鐘線條圖示 */
+.mw-x,.mw-bell{display:inline-flex!important;align-items:center;justify-content:center;min-width:32px;min-height:32px;box-sizing:border-box}
+/* 全球市場看板（首頁） */
+.wtabs{display:flex;gap:8px;margin:2px 0 10px;flex-wrap:wrap}
+.wtabs button{border:1px solid var(--line2);background:var(--s1);color:var(--t2);border-radius:999px;padding:6px 15px;font-size:13px;cursor:pointer}
+.wtabs button.on{background:var(--navy2);border-color:var(--navy2);color:#fff}
+html[data-theme=dark] .wtabs button.on{background:var(--navy2);border-color:var(--navy2)}
+.wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.wcard{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--s1);min-width:0}
+.wcard .wn{font-size:12.5px;color:var(--t2);margin-bottom:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wcard .wp{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
+.wcard .wc{font-size:12.5px;margin-top:3px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wsub{font-size:12.5px;color:var(--t3);margin:14px 0 7px;font-weight:600}
+.wsub:first-child{margin-top:2px}
+/* 美國財經日曆 */
+#econ-tabs button{padding:4px 12px;font-size:12px}
+.econ-day{font-size:12.5px;font-weight:700;color:var(--t2);background:var(--wash);padding:6px 14px}
+.econ-row{display:grid;grid-template-columns:50px 1fr;gap:10px;align-items:start;padding:9px 14px;border-bottom:1px solid var(--line)}
+.econ-row:last-child{border-bottom:none}
+.econ-tm{font-size:12px;color:var(--t3);font-variant-numeric:tabular-nums;padding-top:1px}
+.econ-ev{min-width:0}
+.econ-ev .nm{font-size:13.5px;line-height:1.35}
+.econ-ev .mt{font-size:11.5px;color:var(--t3);margin-top:3px;font-variant-numeric:tabular-nums}
+.econ-ev .mt b{color:var(--t1)}
+.econ-imp{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.acct-h{padding:14px 16px 12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
+.acct-h b{color:var(--ink);font-size:15px}.acct-h span{color:var(--t3);font-size:12px;word-break:break-all}
+.acct-h em{align-self:flex-start;margin-top:6px;font-style:normal;font-size:11px;font-weight:700;background:var(--navy);color:#fff;border-radius:999px;padding:2px 9px}
+.acct-i{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:13px 16px;font:inherit;font-size:14.5px;color:var(--t1);cursor:pointer;min-height:46px}
+.acct-i:last-child{border-bottom:0}.acct-i:active{background:var(--wash)}
+.acct-i.danger{color:var(--up);font-weight:700}
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:90;background:color-mix(in srgb,var(--s1) 94%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line2);padding:6px 4px calc(6px + env(safe-area-inset-bottom));justify-content:space-around}
+.tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;min-height:48px;justify-content:center;font-size:11.5px;color:var(--t3);cursor:pointer;border:0;background:none;font-family:inherit;-webkit-tap-highlight-color:transparent;position:relative}
+.tab svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.tab.on{color:var(--ink);font-weight:700}
+.tab.on::before{content:"";position:absolute;top:-7px;width:26px;height:3px;border-radius:0 0 3px 3px;background:var(--navy)}
+.tab .tb{position:absolute;top:2px;left:calc(50% + 6px);background:var(--up);color:#fff;border-radius:9px;font-size:10px;min-width:16px;height:16px;line-height:16px;padding:0 4px;text-align:center;font-weight:700}
+html[data-theme=dark] .tab.on::before,html[data-theme=dark] .acct-btn{background:var(--navy2);border-color:var(--navy2)}
+html,body{height:100%}.shell{height:100vh;height:100dvh}
+@media(max-width:640px){html:not(.force-desktop) .top{height:52px!important;padding:0 10px!important;gap:6px!important}html:not(.force-desktop) .top-r > .btn,html:not(.force-desktop) .top-r #view-toggle-btn{display:none!important}html:not(.force-desktop) .top-r{gap:8px!important;flex-shrink:0}html:not(.force-desktop) .acct:not([hidden]){display:block!important}html:not(.force-desktop) .acct-btn,html:not(.force-desktop) .srch-btn{display:inline-flex!important}html:not(.force-desktop) .tabbar{display:flex!important}html:not(.force-desktop) .mkt-pill{padding:3px 9px!important;font-size:12px!important}html:not(.force-desktop) .bell{width:36px!important;height:36px!important;border-radius:50%!important}html:not(.force-desktop) .gs{display:none!important}html:not(.force-desktop) .gs.m-open{display:block!important;position:fixed;top:52px;left:0;right:0;z-index:300;margin:0!important;padding:8px 12px;background:var(--s1);border-bottom:1px solid var(--line2);box-shadow:0 12px 30px rgba(11,31,58,.18)}html:not(.force-desktop) .gs.m-open input{height:42px}html:not(.force-desktop) .gs.m-open .gs-dd{top:56px;left:12px;right:12px;max-height:60vh}html:not(.force-desktop) .content{padding-bottom:calc(84px + env(safe-area-inset-bottom))!important;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain}html:not(.force-desktop) .pad{padding:14px 14px 0!important}html:not(.force-desktop) .ticker{scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch}html:not(.force-desktop) .ticker::-webkit-scrollbar{display:none}html:not(.force-desktop) .ticker-item{flex:0 0 auto!important;min-width:108px!important;padding:10px 14px!important;scroll-snap-align:start}html:not(.force-desktop) .ticker-val{font-size:16px!important}html:not(.force-desktop) .mast{padding:14px!important;gap:12px!important}html:not(.force-desktop) .mast .say{font-size:14.5px!important;line-height:1.7!important}html:not(.force-desktop) .mast .dt b{font-size:26px!important}html:not(.force-desktop) .mast .seal{width:58px!important;height:58px!important}html:not(.force-desktop) .note-box{padding:12px 14px!important;font-size:13px!important}html:not(.force-desktop) input,html:not(.force-desktop) select,html:not(.force-desktop) textarea{font-size:16px!important}html:not(.force-desktop) .btn{min-height:40px}html:not(.force-desktop) .panel-body,html:not(.force-desktop) .panel-head{padding-left:14px!important;padding-right:14px!important}html:not(.force-desktop) .tbl th,html:not(.force-desktop) .tbl td{padding-left:8px!important;padding-right:8px!important}html:not(.force-desktop) .side{width:84vw!important;max-width:320px;padding-bottom:calc(20px + env(safe-area-inset-bottom))}html:not(.force-desktop) .nav{min-height:44px;display:flex;align-items:center;font-size:15px}html:not(.force-desktop) #toast,html:not(.force-desktop) .toast{bottom:calc(88px + env(safe-area-inset-bottom))!important}}
+html.force-mobile .top{height:52px!important;padding:0 10px!important;gap:6px!important}html.force-mobile .top-r > .btn,html.force-mobile .top-r #view-toggle-btn{display:none!important}html.force-mobile .top-r{gap:8px!important;flex-shrink:0}html.force-mobile .acct:not([hidden]){display:block!important}html.force-mobile .acct-btn,html.force-mobile .srch-btn{display:inline-flex!important}html.force-mobile .tabbar{display:flex!important}html.force-mobile .mkt-pill{padding:3px 9px!important;font-size:12px!important}html.force-mobile .bell{width:36px!important;height:36px!important;border-radius:50%!important}html.force-mobile .gs{display:none!important}html.force-mobile .gs.m-open{display:block!important;position:fixed;top:52px;left:0;right:0;z-index:300;margin:0!important;padding:8px 12px;background:var(--s1);border-bottom:1px solid var(--line2);box-shadow:0 12px 30px rgba(11,31,58,.18)}html.force-mobile .gs.m-open input{height:42px}html.force-mobile .gs.m-open .gs-dd{top:56px;left:12px;right:12px;max-height:60vh}html.force-mobile .content{padding-bottom:calc(84px + env(safe-area-inset-bottom))!important;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain}html.force-mobile .pad{padding:14px 14px 0!important}html.force-mobile .ticker{scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch}html.force-mobile .ticker::-webkit-scrollbar{display:none}html.force-mobile .ticker-item{flex:0 0 auto!important;min-width:108px!important;padding:10px 14px!important;scroll-snap-align:start}html.force-mobile .ticker-val{font-size:16px!important}html.force-mobile .mast{padding:14px!important;gap:12px!important}html.force-mobile .mast .say{font-size:14.5px!important;line-height:1.7!important}html.force-mobile .mast .dt b{font-size:26px!important}html.force-mobile .mast .seal{width:58px!important;height:58px!important}html.force-mobile .note-box{padding:12px 14px!important;font-size:13px!important}html.force-mobile input,html.force-mobile select,html.force-mobile textarea{font-size:16px!important}html.force-mobile .btn{min-height:40px}html.force-mobile .panel-body,html.force-mobile .panel-head{padding-left:14px!important;padding-right:14px!important}html.force-mobile .tbl th,html.force-mobile .tbl td{padding-left:8px!important;padding-right:8px!important}html.force-mobile .side{width:84vw!important;max-width:320px;padding-bottom:calc(20px + env(safe-area-inset-bottom))}html.force-mobile .nav{min-height:44px;display:flex;align-items:center;font-size:15px}html.force-mobile #toast,html.force-mobile .toast{bottom:calc(88px + env(safe-area-inset-bottom))!important}
+</style>

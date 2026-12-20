@@ -48,6 +48,9 @@ python scripts/build_dashboard.py           # --check 只檢查是否一致
 直接改 `templates/dashboard.html` 會讓 `tests/test_dashboard_build.py` 失敗。新增 `.js` 分段時，
 切點要落在最上層敘述之間（每段都要能單獨通過 `node --check`）。大檔接著切時序號後加一個小寫字母
 （例如 `35a-`、`35b-`，排在同號原檔之後）；測試要讀某段時用 `tests/_appsrc.py` 的 `dashboard_part()`（連同字母段一起讀）。分段檔一律 UTF-8（不帶 BOM）、LF 換行。
+`.html` 分段也照這個規則切（12/20：`11a`～`11c`、`13a`、`15a`～`15b`、`17a`、`20a`～`20e`），切點落在樣式規則之間或頁面區塊之間；
+樣式段可能接續上一段的 `<style>`。站主更新紀錄在 `20b`～`20d`（新的一條寫在 `20b` 最上面），
+`<!--owner-only:start` 在 `20b`、`end` 在 `20d`，中間這幾段整段都只送給站主。
 - 合併衝突：只解分段檔的衝突，`dashboard.html` 不要手動解，解完分段後重新產生。
 - 拆檔前開的分支（只改了 `dashboard.html`）：把它的 diff 移植到對應的分段檔再重新產生，不可直接覆蓋產物。
 - 審查意見或舊紀錄寫的 `dashboard.html:行號`，要先對應到分段檔再改；測試失敗時要改的是分段檔。
