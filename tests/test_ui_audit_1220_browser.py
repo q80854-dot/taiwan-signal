@@ -106,7 +106,10 @@ const { chromium } = require('playwright');
     });
     await q.goto(base + '/', { waitUntil: 'domcontentloaded' });
     await q.waitForFunction(() => typeof go === 'function');
-    await q.evaluate(() => { document.documentElement.classList.add('is-owner'); window._ownerOnly = []; go('backtest'); });
+    await q.evaluate(() => { document.documentElement.classList.add('is-owner'); window._ownerOnly = []; go('backtest');
+      // 注意：正式畫面上這塊舊版單檔回測區被 15-style-v4.html 的 v7 規則整塊隱藏（#page-backtest>.pad>*:not(.x6)），
+      // 實際看得到的是 34 段 b7 卡片；這裡只在測試中把舊版區塊顯示出來，驗證 20-body.html 的語意與行為。
+      const st = document.createElement('style'); st.textContent = 'html body #page-backtest>.pad>*:not(.x6){display:block!important}#page-backtest #bt-form{display:flex!important}'; document.head.appendChild(st); });
     const o = {};
     o.chips = await q.evaluate(() => [...document.querySelectorAll('#bt-result .bt-chips > *')].map(e => e.tagName + ':' + e.getAttribute('type')));
     o.label = await q.evaluate(() => { const i = document.getElementById('bt-ticker'), l = i && i.labels && i.labels[0];
