@@ -45,7 +45,7 @@ def test_u05_browser_job_requires_browser_and_covers_all_browser_tests():
     for fn in os.listdir(os.path.join(ROOT, "tests")):
         if fn.startswith("test_") and fn.endswith(".py"):
             with open(os.path.join(ROOT, "tests", fn), encoding="utf-8") as f:
-                if re.search(r"skipif\(not _have_playwright\(\)", f.read()):   # 以 _have_playwright 決定略過的測試檔
+                if re.search(r"(skipif\(not |if not )_have_playwright\(\)", f.read()):   # 以 _have_playwright 決定略過的測試檔
                     need.add("tests/" + fn)
     assert "tests/test_landing_browser.py" in need and "tests/test_ui_audit_1220_browser.py" in need
     assert need <= listed, f"瀏覽器工作漏列：{sorted(need - listed)}"
