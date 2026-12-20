@@ -128,7 +128,7 @@ def get_ex_dividend(days=21, force=False):
             try:
                 rows, e = _fetch_ex(url, m, parse)
             except Exception as ex:
-                rows, e = [], f"{m}: {ex}"
+                rows, e = [], f"{m}: {_short_err(ex)}"
             if e:
                 errs.append(e)
                 # ★ 2026-11-29 資料源備援 B3：這個市場抓取失敗 → 沿用資料庫最後一份成功的預告表（標 stale）；
@@ -182,6 +182,24 @@ def _watch_fallback(res, key):
         pass
 
 
+
+def _short_err(e) -> str:
+    """錯誤原因的簡短說明（12/20）：原始例外字串會帶 HTTPSConnectionPool(host=…) 等內部細節，
+    會被 protect 的外洩攔截整句換成「系統暫時無法取得資料」，連是哪個來源失敗都看不出來。這裡只留類別。"""
+    t = str(e)
+    low = t.lower()
+    if "timed out" in low or "timeout" in low:
+        return "讀取逾時"
+    if "connection" in low or "max retries" in low:
+        return "連線失敗"
+    try:
+        import protect
+        if protect._SENSITIVE.search(t):
+            return "來源讀取失敗"
+    except Exception:
+        pass
+    return t[:80] if t else type(e).__name__ if isinstance(e, BaseException) else "來源讀取失敗"
+
 def get_listed_watch():
     """處置股、注意股（上市＋上櫃）。保留官方欄位，前端自行顯示。"""
     def _do():
@@ -213,7 +231,7 @@ def get_listed_watch():
                 res[key].extend(rows)
                 _watch_save(key, rows)
             except Exception as e:
-                res["errors"].append(f"{key}: {e}")
+                res["errors"].append(f"{key}: {_short_err(e)}")
                 _watch_fallback(res, key)
         try:   # 上櫃：TPEx OpenAPI（由 market_extras 取得，15 分鐘快取）
             import market_extras
@@ -223,9 +241,10 @@ def get_listed_watch():
                     res[key].append({"code": code, "name": d.get("name", "") + "（櫃）", "period": d.get("period", ""), "reason": d.get("reason", "")})
             for e in f.get("errors", []):
                 if "上櫃處置注意" in e:
-                    res["errors"].append(e)
+                    head, _, tail = e.partition(":")
+                    res["errors"].append(f"{head}: {_short_err(tail.strip())}" if tail else e)
         except Exception as e:
-            res["errors"].append(f"上櫃: {e}")
+            res["errors"].append(f"上櫃: {_short_err(e)}")
         res["source"] = "TWSE 處置股票／注意股票公告（上市）＋ TPEx OpenAPI 處置有價證券／注意股票（上櫃，名稱後標「櫃」）"
         return res
     return _cached("watch", 1800, _do)

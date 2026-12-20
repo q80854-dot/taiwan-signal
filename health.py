@@ -184,7 +184,7 @@ def check_engine():
         pass
     import admin_auth
     out.append(_c("策略學習後台保護", "ok" if admin_auth.configured() else "fail",
-                  "已設定管理密碼，學習資料需登入才能查看" if admin_auth.configured() else "尚未設定 ADMIN_PASSWORD，後台目前鎖死（無法登入）"))
+                  "已設定管理密碼，學習資料需登入才能查看" if admin_auth.configured() else "尚未設定後台管理密碼，後台目前鎖死（無法登入）"))
     from config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
     # ★ 2026-11-29 資料源備援總檢查 A4：原本只檢查「有沒有填設定」，token 被撤銷或 API 掛掉時仍顯示正常。
     # 改成實際呼叫 getMe 確認 bot 可用；同時揭露 Email 備援管道是否已設定。
@@ -375,7 +375,7 @@ def _check_prod_config():
     try:
         import admin_auth as _aa
         if _aa.REQUIRED and not _aa.configured():
-            warns.append("ADMIN_AUTH_REQUIRED=1 但 ADMIN_PASSWORD 未設或少於 8 碼：後台頁面已鎖住，請設定密碼")
+            warns.append("ADMIN_AUTH_REQUIRED=1 但後台管理密碼未設或少於 8 碼：後台頁面已鎖住，請設定密碼")
     except Exception as e:
         warns.append(f"後台密碼設定無法檢查（{e}）")
     if fails:
@@ -468,10 +468,12 @@ def check_security():
     """資安自我檢查：把主要防護設定攤開讓站主一眼確認（不是滲透測試，是組態健檢）。"""
     out = []
     # 1 管理後台密碼
+    # ★ 2026-12-20：說明文字不寫環境變數英文名（含 password 字樣），否則 protect 的外洩攔截會把整句換成「系統暫時無法取得資料」，
+    #   站主健檢頁這一項看起來像讀不到（正式環境 12/20 19:30 實際發生）。
     try:
         import admin_auth
         out.append(_c("管理後台密碼", "ok" if admin_auth.configured() else "fail",
-                      "已設定 ADMIN_PASSWORD，學習／稽核等後台需登入" if admin_auth.configured() else "未設定，後台目前鎖死"))
+                      "已設定後台管理密碼，學習／稽核等後台需登入" if admin_auth.configured() else "未設定，後台目前鎖死"))
     except Exception as e:
         out.append(_c("管理後台密碼", "unknown", str(e)))
     # 2 會員登入牆
