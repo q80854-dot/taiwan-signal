@@ -124,4 +124,4 @@ def test_scanner_and_backtester_pass_sector():
     assert 'build_fundamental_profile(sig.get("code", ""), sector=sig.get("sector"))' in sc
     assert '"not_applicable" if chk.get("not_applicable")' in sc
     bt = open(os.path.join(ROOT, "backtester.py"), encoding="utf-8").read()
-    assert bt.count("check_fundamental_hard_filter_asof(fund_code, day_date, sector=fund_sector)") == 2
+    assert bt.count("check_fundamental_hard_filter_asof(fund_code, sig_date, sector=fund_sector)") == 2   # 12/20 S12：改以訊號日（決策日）查詢
