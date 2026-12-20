@@ -15,15 +15,16 @@ function v4oAttn(){
   const nd=need.length?need.slice(0,4).map(([t,x,pg])=>`<div class="o-row2" style="align-items:flex-start;cursor:pointer" onclick="go('${pg}')"><span style="flex:none;width:8px;height:8px;border-radius:50%;margin-top:5px;background:${dot(t)}"></span><span style="flex:1;font-size:13px;line-height:19px">${v4oE(x)}</span></div>`).join('')
     :(op===undefined?'<div class="o-lbl" style="padding:2px 0">載入中…</div>':'<div class="o-row2" style="align-items:center"><span style="color:var(--c-ok,var(--ok))">✓</span><span style="font-size:13px;color:var(--t2)">'+(document.documentElement.classList.contains('is-owner')?'你的持倉與通知':'你的通知')+'目前沒有需要處理的事</span></div>');
   let fr=null;try{fr=_frLast;}catch(e){}
-  const it=(fr&&fr.items)||[],late=it.filter(i=>i.status==='late'),okN=it.filter(i=>i.status==='ok').length,unkN=it.filter(i=>i.status==='unknown').length;
+  const it=(fr&&fr.items)||[],late=it.filter(i=>i.status==='late'),okN=it.filter(i=>i.status==='ok').length,unkN=it.filter(i=>i.status==='unknown').length,abN=it.filter(i=>i.status==='abnormal').length;
   const scanT=window._v4oScanT;
   const frB=!fr?'<div class="o-lbl" style="padding:2px 0">資料狀態載入中…</div>'
     :fr._err?'<div class="o-lbl" style="padding:2px 0">資料狀態暫時讀不到，稍後會自動重試</div>'
     :(!it.length?'<div class="o-lbl" style="padding:2px 0">資料狀態未取得</div>'
     :`<div style="display:flex;flex-direction:column;gap:6px">
-      <div style="display:flex;align-items:center;gap:8px"><span class="fresh-dot ${late.length||unkN?'warn':'ok'}"></span><span style="font-size:13px">${okN}/${it.length} 項資料已是最新</span></div>
+      <div style="display:flex;align-items:center;gap:8px"><span class="fresh-dot ${late.length||unkN||abN?'warn':'ok'}"></span><span style="font-size:13px">${okN}/${it.length} 項資料已是最新</span></div>
       ${late.length?`<div style="font-size:12px;line-height:17px;color:var(--c-warn,var(--warn))">尚未更新：${late.slice(0,3).map(i=>v4oE(i.name)).join('、')}${late.length>3?' 等 '+late.length+' 項':''}（多為官方尚未公布）</div>`:''}
-      ${unkN?`<div style="font-size:12px;line-height:17px;color:var(--t3)">另有 ${unkN} 項目前讀不到資料日期（剛重啟或來源暫時讀不到）；缺的資料不會拿舊的充當今天的，詳見資料狀態頁</div>`:''}
+      ${abN?`<div style="font-size:12px;line-height:17px;color:var(--c-warn,var(--warn))">${abN} 項資料日期不合理（超過今天或格式不對），不當成最新資料，系統會重抓</div>`:''}
+      ${unkN?`<div style="font-size:12px;line-height:17px;color:var(--t3)">另有 ${unkN} 項${fr.calendar==='uncertain'?'因交易日曆暫時無法確認，無法判斷是否已更新':'目前讀不到資料日期（剛重啟或來源暫時讀不到）'}；缺的資料不會拿舊的充當今天的，詳見資料狀態頁</div>`:''}
       <div style="font-size:11px;color:var(--t3)">${scanT?'最後掃描 '+v4oE(scanT)+' · ':''}檢查時間 ${fr.now?v4oE(String(fr.now).slice(5,16)):'—'}</div></div>`);
   /* ★ 2026-12-02 Codex 實作規劃 U2 [10]：第一行固定回答「今天正式訊號定案了沒、幾檔」——合法零筆、未定案、休市各有文字，不用跨卡片拼湊 */
   /* Codex 第 5 輪：快取的定案狀態不是今天的（跨日沒重新整理）就不用，不把昨日定案說成今日；
@@ -378,9 +379,14 @@ function renderSidebar(d){
 
 /* 2026-10-08 資料新鮮度：每分鐘查 /api/freshness，任一資料日期變新就自動重新載入相關畫面 */
 let _frLast=null;
-const _FR_ST={ok:['最新','var(--ok,#16a34a)','ok'],late:['尚未更新','var(--warn,#d97706)','warn'],unknown:['無資料','var(--t3)','']};
-function fr9Sum(d){const el=document.getElementById('fr9-body');if(!el)return;const it=d.items||[],c=k=>it.filter(i=>i.status===k);const late=c('late');
-  el.innerHTML=`<section class="o-card o-c12 h8-ks x9-k4" aria-label="資料狀態摘要">${x9Kpi('資料項目',it.length,'檢查時間 '+escH(String(d.now||'').slice(5,16)))}${x9Kpi('已是最新',c('ok').length,'日期符合應有日期')}${x9Kpi('尚未更新',late.length,late.length?late.slice(0,3).map(i=>escH(i.name)).join('、')+(late.length>3?' 等':''):'全部到位',late.length?'warn':'')}${x9Kpi('無資料',c('unknown').length,'來源尚未提供')}</section>`;}
+/* 12/20 工程審查 D01～D03：abnormal＝日期本身有問題（未來日期、格式不合法）；detail 細分提前公布、停滯、日曆不確定 */
+const _FR_ST={ok:['最新','var(--ok,#16a34a)','ok'],late:['尚未更新','var(--warn,#d97706)','warn'],unknown:['無資料','var(--t3)',''],abnormal:['日期異常','var(--alert,#dc2626)','alert']};
+const _FR_DT={early:'提前公布',stalled:'盤中快照停止更新',calendar_uncertain:'交易日曆無法確認',invalid:'日期格式不合法',future:'日期超過今天'};
+function fr9Sum(d){const el=document.getElementById('fr9-body');if(!el)return;const it=d.items||[],c=k=>it.filter(i=>i.status===k);const late=c('late'),ab=c('abnormal');
+  el.innerHTML=`<section class="o-card o-c12 h8-ks x9-k4" aria-label="資料狀態摘要">${x9Kpi('資料項目',it.length,'檢查時間 '+escH(String(d.now||'').slice(5,16)))}${x9Kpi('已是最新',c('ok').length,'日期符合應有日期')}${x9Kpi('尚未更新',late.length,late.length?late.slice(0,3).map(i=>escH(i.name)).join('、')+(late.length>3?' 等':''):'全部到位',late.length?'warn':'')}${x9Kpi(ab.length?'無資料／日期異常':'無資料',c('unknown').length+ab.length,ab.length?'日期異常：'+ab.slice(0,3).map(i=>escH(i.name)).join('、'):(d.calendar==='uncertain'?'交易日曆暫時無法確認':'來源尚未提供'),ab.length?'warn':'')}</section>`;}
+/* 盤中報價逐一列出各指數日期（最舊的決定狀態）與最近一次成功更新時間 */
+function frParts(i){const p=Array.isArray(i.parts)?i.parts:[];if(!p.length&&!i.last_success)return '';
+  return '<br><small style="color:var(--t3);font-size:11px;font-weight:400">'+p.map(x=>safe(x.name)+' '+(x.date?safe(String(x.date).slice(5)):'—')+(x.time?' '+safe(String(x.time).slice(0,5)):'')).join('・')+(i.last_success?'；最近成功 '+safe(String(i.last_success).slice(5)):'')+'</small>';}
 async function pollFreshness(render){
   let d;try{d=await(await fetch('/api/freshness',{cache:'no-store'})).json();}catch(e){d=null;}
   if(!d||!d.items){   /* 12/06：讀取失敗不能讓首頁一直停在「載入中…」；已有上一次資料就沿用 */
@@ -404,9 +410,9 @@ async function pollFreshness(render){
     try{fr9Sum(d);}catch(e){}
     const tb=document.getElementById('fr-tbody');
     const sm=window.innerWidth<640,dd=v=>v?(sm?v.slice(5):v):null;
-    if(tb)tb.innerHTML=d.items.map(i=>{const st=_FR_ST[i.status]||_FR_ST.unknown;return `<tr><td><b>${safe(i.name)}</b></td><td class="num">${safe(dd(i.date))}</td><td class="num" style="color:var(--t3)">${safe(dd(i.expected))}</td><td style="white-space:nowrap"><span class="o-tag ${st[2]}">${st[0]}</span></td><td class="fr-x" style="color:var(--t3);white-space:normal">${safe(i.source)}</td><td class="num fr-x" style="color:var(--t3)">${safe(i.publish)}</td></tr>`;}).join('');
+    if(tb)tb.innerHTML=d.items.map(i=>{const st=_FR_ST[i.status]||_FR_ST.unknown,dt=_FR_DT[i.detail];return `<tr><td><b>${safe(i.name)}</b>${frParts(i)}</td><td class="num">${safe(dd(i.date))}</td><td class="num" style="color:var(--t3)">${safe(dd(i.expected))}</td><td style="white-space:nowrap"><span class="o-tag ${st[2]}">${st[0]}</span>${dt?'<br><small style="color:var(--t3);font-size:11px">'+dt+'</small>':''}</td><td class="fr-x" style="color:var(--t3);white-space:normal">${safe(i.source)}</td><td class="num fr-x" style="color:var(--t3)">${safe(i.publish)}</td></tr>`;}).join('');
     const n=document.getElementById('fr-note');
-    if(n)n.innerHTML=`檢查時間：${safe(d.now)}（台北）。「應有日期」＝今天若是交易日且已過官方公布時間，否則為上一個交易日。<br>排程檢查：平日 14:00～24:00 每 5 分鐘、0:00～14:00 每 20 分鐘（週六上午也會補查週五深夜才公布的資料，週日不排程）；有人開啟網頁時若發現資料落後，符合條件時也會在背景補抓。以還沒更新或還沒有資料的項目為主重抓（部分資料會在公布前提前試抓，上市與上櫃日行情會在同一輪嘗試抓取）；網頁分頁在前景時每分鐘確認一次，有新資料會自動重新載入並提示。<br>「尚未更新」表示系統目前還沒拿到應有日期的資料：可能是官方還沒公布（各資料公布時間不同），也可能是抓取暫時失敗，系統會持續重試。`;
+    if(n)n.innerHTML=`${d.calendar==='uncertain'?'<b style="color:var(--warn,#d97706)">交易日曆（官方休市表）暫時無法確認，各資料的應有日期先顯示「—」，不會當成交易日硬判。</b><br>':''}檢查時間：${safe(d.now)}（台北）。「應有日期」＝今天若是交易日且已過官方公布時間，否則為上一個交易日；比應有日期新、但沒超過今天的資料標「提前公布」，超過今天或格式不對的標「日期異常」。<br>排程檢查：平日 14:00～24:00 每 5 分鐘、0:00～14:00 每 20 分鐘（週六上午也會補查週五深夜才公布的資料，週日不排程）；有人開啟網頁時若發現資料落後，符合條件時也會在背景補抓。以還沒更新或還沒有資料的項目為主重抓（部分資料會在公布前提前試抓，上市與上櫃日行情會在同一輪嘗試抓取）；網頁分頁在前景時每分鐘確認一次，有新資料會自動重新載入並提示。<br>「尚未更新」表示系統目前還沒拿到應有日期的資料：可能是官方還沒公布（各資料公布時間不同），也可能是抓取暫時失敗，系統會持續重試。`;
     pollSourceHealth();
   }
 }
