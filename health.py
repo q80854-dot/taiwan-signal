@@ -659,3 +659,68 @@ def check_signal(key, owner: bool = True):
             "checks": out, "verdict": verdict, "fail": bad, "warn": warn,
             "generated_at": _now_tpe().strftime("%Y-%m-%d %H:%M:%S"),
             "note": "質檢是用即時資料重新驗證訊號是否仍可執行，不是保證獲利；最終是否下單由你決定。"}
+
+
+# ───────── 2026-12-20 工程審查 D04：風控每日虧損來源狀態（站主唯讀） ─────────
+_RISK_SRC_ZH = {"meta": "風控每日虧損紀錄（meta）", "signals": "已結案訊號虧損（signals 表）"}
+
+
+def risk_daily_loss_status(now=None) -> dict:
+    """風控每日虧損熔斷的兩個來源目前讀不讀得到、各自記了多少、最後實際採用哪一邊。只給站主看。
+    - 只讀：沿用 risk_manager 的同一組讀取函式與日期範圍（breaker_window_days），判斷結果與
+      check_daily_loss_limit() 相同；不發任何通知、不寫資料庫、不改單來源放行規則（那是站主要決定的事）。
+    - 每天取兩來源（及本程序記憶體）的最大值，不相加；decision_source 標出這個最大值來自哪一邊（兩邊相同＝both）。
+    - state：ok（兩邊都可讀）／partial（只有一邊可讀，以可讀來源判斷）／unavailable（都讀不到，暫停新增訊號）／
+      calendar_uncertain（交易日曆無法確認熔斷範圍，暫停新增訊號）。"""
+    import risk_manager as rm
+    n = rm._tpe_naive(now)
+    checked = n.strftime("%Y-%m-%d %H:%M")
+    max_daily = rm.ACCOUNT_BALANCE_TWD * rm.MAX_DAILY_RISK
+    base = {"checked_at": checked, "max_loss": round(max_daily, 0),
+            "rule": "每天取兩個來源的最大值（不相加）；只有一邊可讀時以可讀的那邊判斷；兩邊都讀不到就暫停新增訊號"}
+    try:
+        days = rm.breaker_window_days(n)
+        target = rm.risk_target_session(n)
+    except Exception as e:
+        return {**base, "state": "calendar_uncertain", "unavailable": True, "exceeded": False, "sources": [],
+                "window_days": [], "target_session": None, "by_day": {}, "decision_source": {},
+                "error": f"交易日曆無法確認（{type(e).__name__}）"}
+    meta_ok, meta = rm._meta_losses()
+    sig_status, sig = rm._signal_losses(days)
+    sig_ok = sig_status == "ok"
+    meta_at = None
+    try:
+        from state_store import store
+        st_ts, _v, ts = store.read_meta_with_ts("risk_daily_loss")
+        if st_ts == "ok" and ts:
+            meta_at = datetime.fromisoformat(str(ts).replace("Z", "+00:00")).astimezone(TPE).strftime("%Y-%m-%d %H:%M")
+    except Exception:
+        meta_at = None
+    w = set(days)
+    sources = [
+        {"key": "meta", "name": _RISK_SRC_ZH["meta"], "state": "ok" if meta_ok else "error", "updated_at": meta_at,
+         "by_day": {d: round(v, 0) for d, v in (meta or {}).items() if d in w and v > 0}},
+        {"key": "signals", "name": _RISK_SRC_ZH["signals"], "state": "ok" if sig_ok else "error",
+         "updated_at": checked if sig_ok else None,
+         "by_day": {d: round(v, 0) for d, v in (sig or {}).items() if d in w and v > 0}},
+    ]
+    common = {**base, "window_days": days, "target_session": target, "sources": sources}
+    if not meta_ok and not sig_ok:
+        return {**common, "state": "unavailable", "unavailable": True, "exceeded": False, "by_day": {},
+                "decision_source": {}}
+    mem = {}
+    if rm._daily_loss.get("date"):
+        mem[rm._daily_loss["date"]] = float(rm._daily_loss.get("loss_twd") or 0)
+    by_day, src = {}, {}
+    for d in days:
+        vals = {"meta": meta.get(d, 0.0), "signals": sig.get(d, 0.0), "memory": mem.get(d, 0.0)}
+        top = max(vals.values())
+        if top <= 0:
+            continue
+        by_day[d] = round(top, 0)
+        hit = [k for k in ("meta", "signals") if vals[k] == top]
+        src[d] = "both" if len(hit) == 2 else (hit[0] if hit else "memory")
+    blocking = [d for d in days if max(meta.get(d, 0.0), sig.get(d, 0.0), mem.get(d, 0.0)) >= max_daily]
+    return {**common, "state": "ok" if (meta_ok and sig_ok) else "partial", "unavailable": False,
+            "exceeded": bool(blocking), "blocking_day": blocking[-1] if blocking else None,
+            "by_day": by_day, "decision_source": src}

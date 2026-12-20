@@ -290,11 +290,20 @@ def card_data(c: Dict, ctx: Dict) -> None:
     items = fr.get("items", [])
     late = [i for i in items if i.get("status") == "late"]
     unknown = [i for i in items if i.get("status") == "unknown"]
-    ok_n = len(items) - len(late) - len(unknown)
-    _fact(c, "資料時效", f"已更新 {ok_n}、落後 {len(late)}、未知 {len(unknown)}")
+    # 12/20 D01：日期本身有問題（未來日期、格式不合法）另列，不算進「已更新」
+    abnormal = [i for i in items if i.get("status") == "abnormal"]
+    cal_unsure = fr.get("calendar") == "uncertain"
+    ok_n = len(items) - len(late) - len(unknown) - len(abnormal)
+    _fact(c, "資料時效", f"已更新 {ok_n}、落後 {len(late)}、未知 {len(unknown)}"
+                         + (f"、日期異常 {len(abnormal)}" if abnormal else ""))
+    if cal_unsure:
+        _fact(c, "交易日曆", "暫時無法確認（官方休市表或颱風休市紀錄讀不到），各資料應有日期顯示未知")
     if late:
         _fact(c, "落後", "、".join(f"{i.get('name')}（{i.get('date')}，應為 {i.get('expected')}）" for i in late[:4]))
-    if unknown:
+    if abnormal:
+        _fact(c, "日期異常", "、".join(f"{i.get('name')}（{i.get('date')}：{i.get('detail_text') or '日期有誤'}）"
+                                       for i in abnormal[:4]))
+    if unknown and not cal_unsure:
         _fact(c, "未知（尚未載入）", "、".join(str(i.get("name")) for i in unknown[:4]))
     sh = source_health.snapshot()
     srcs = sh.get("sources") or []
@@ -319,10 +328,16 @@ def card_data(c: Dict, ctx: Dict) -> None:
     if down:
         c["state"] = "fail"
         c["note"] = "有外部來源中斷；備援來源是否已接手，見「系統診斷」的來源列表"
+    elif cal_unsure:
+        c["state"] = "unk"
+        c["note"] = "交易日曆暫時無法確認，無法判斷各資料是否已更新到應有日期（不會當成交易日硬判）"
     elif (items and len(unknown) * 2 >= len(items)) or not srcs:
         c["state"] = "unk"
         c["note"] = ("多數資料日期尚未載入" if items and len(unknown) * 2 >= len(items) else "還沒有外部來源連線紀錄") + \
             "（通常是剛重啟），稍後再看"
+    elif abnormal:
+        c["state"] = "warn"
+        c["note"] = "有資料的日期不合理（超過今天或格式不對），已排程重抓；畫面不會把它當成最新資料"
     elif late or unknown or cnt.get("warn") or cnt.get("limited") or (gp.get("missing_rate") or 0) > GAP_RATE_WARN_PCT:
         c["state"] = "warn"
         c["note"] = "有資料落後、日期未載入或來源不穩；資料落後超過公布時間 90 分鐘會自動通知站主"

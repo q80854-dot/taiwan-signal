@@ -10,11 +10,12 @@
 這裡只讀記憶體快取與資料庫，不打外部 API；真正的重抓只在 job_poll() 裡做。
 """
 import logging
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -36,16 +37,32 @@ DATASETS = [
 # DATA-1203-SCANFRESH），月營收公告期 10 分鐘＋stale-while-revalidate（另有 MOPS 補登），不在此面板顯示。
 
 
+TZ_TPE = timezone(timedelta(hours=8))
+
+
 def now_tpe() -> datetime:
-    return datetime.now(timezone.utc) + timedelta(hours=8)
+    """台北現在時間（tzinfo 為 +08:00）。
+    ★ 2026-12-20 工程審查 D03：原本是「UTC 現在＋8 小時」卻仍標 UTC——牆上時間對、時區標籤錯，
+    拿去算 timestamp() 或和其他有時區的時間比較會差 8 小時。呼叫端（掃描目標日、首頁下一場次、研究頁日曆、
+    本模組）都只取年月日時分或與同一個 now 衍生的時間比較，改成真正的台北時區後數值不變，不會二次換算。"""
+    return datetime.now(TZ_TPE)
 
 
 def _is_holiday(d: datetime) -> bool:
+    # 寬鬆版：休市表讀不到時當成開市（掃描目標日等既有呼叫端的原本行為，這次不改）
     try:
         from data_fetcher import _is_tw_market_holiday
         return bool(_is_tw_market_holiday(d))
     except Exception:
         return False
+
+
+def _holiday_strict(d: datetime) -> bool:
+    """嚴格版（12/20 D03）：與 _is_holiday 同一份休市判斷，但「無法確定」（官方休市表與靜態清單都沒有該年度、
+    颱風休市紀錄讀不到）時拋出例外，不默默當成交易日。資料新鮮度的應有日期用這一版：日曆不確定時照實顯示「未知」，
+    而不是拿錯的應有日期判斷落後或最新。（與 risk_manager 每日虧損熔斷用的是同一個 market_closed_strict。）"""
+    from data_fetcher import market_closed_strict
+    return bool(market_closed_strict(d))
 
 
 def is_trading_day(d: datetime, holiday: Callable[[datetime], bool] = _is_holiday) -> bool:
@@ -74,8 +91,34 @@ def _iso(s) -> Optional[str]:
     return s[:10] if len(s) >= 10 and s[4] == "-" else None
 
 
+# 盤中快照裡「必要」的指數（12/20 D02）：兩個都要有，燈號由較舊的那一個決定
+INTRADAY_REQUIRED = (("TAIEX", "加權指數"), ("OTC", "櫃買指數"))
+# 交易時段內盤中快照超過這麼久沒有成功更新＝停滯（快照每 5 分鐘一輪；MIS 斷路冷卻最多 5 分鐘，留一輪餘裕）
+INTRADAY_STALL_MIN = 15
+INTRADAY_SESSION = ("09:05", "13:30")
+
+
+def intraday_detail(snap) -> Dict:
+    """盤中快照 → {date, parts, at}（純函式，可測）。
+    ★ 12/20 工程審查 D02：原本取各指數日期的「最大值」，加權是今天、櫃買停在昨天時整項顯示最新，把缺口遮住。
+    改為逐一列出必要指數（日期、成交時間、來源），整項日期取「最舊」的必要指數；任一必要指數缺值＝整項未知（黃燈），
+    不拿另一個指數充數。at＝最近一次成功存下快照的時間（epoch 秒）。"""
+    snap = snap if isinstance(snap, dict) else {}
+    ix = snap.get("indices") if isinstance(snap.get("indices"), dict) else {}
+    parts, dates = [], []
+    for key, name in INTRADAY_REQUIRED:
+        v = ix.get(key) if isinstance(ix.get(key), dict) else {}
+        d = v.get("date") or None
+        parts.append({"key": key, "name": name, "date": d, "time": v.get("time") or None,
+                      "source": v.get("source") or None})
+        dates.append(d)
+    date = None if any(d is None for d in dates) else min(str(d) for d in dates)
+    at = snap.get("at")
+    return {"date": date, "parts": parts, "at": at if isinstance(at, (int, float)) and not isinstance(at, bool) else None}
+
+
 def current_dates() -> Dict[str, Optional[str]]:
-    """各資料目前拿到的日期（只讀快取／資料庫）。"""
+    """各資料目前拿到的日期（只讀快取／資料庫）。另附 "_detail"（盤中指數逐項明細），status() 用來列出各指數。"""
     out: Dict[str, Optional[str]] = {}
     try:
         from state_store import store
@@ -83,7 +126,9 @@ def current_dates() -> Dict[str, Optional[str]]:
         store = None
     try:
         snap = store.get_meta("intraday_snapshot") or {} if store else {}
-        out["intraday"] = max(((v or {}).get("date") or "" for v in (snap.get("indices") or {}).values()), default="") or None
+        det = intraday_detail(snap)
+        out["intraday"] = det["date"]
+        out["_detail"] = {"intraday": det}
     except Exception:
         out["intraday"] = None
     try:
@@ -134,7 +179,7 @@ def current_dates() -> Dict[str, Optional[str]]:
         if at:
             t = datetime.fromisoformat(str(at).replace("Z", "+00:00"))
             if t.tzinfo:
-                t = t.astimezone(timezone.utc) + timedelta(hours=8)
+                t = t.astimezone(TZ_TPE)
             out["scan"] = t.strftime("%Y-%m-%d")
         else:
             out["scan"] = None
@@ -143,18 +188,162 @@ def current_dates() -> Dict[str, Optional[str]]:
     return out
 
 
-def status(now: Optional[datetime] = None, dates: Optional[Dict[str, Optional[str]]] = None) -> Dict:
+# 資料日期可以「合法地」超前台北今天的資料：key → 最多超前幾個交易日（12/20 D01）。
+# 目前面板上的資料都標台股交易日、不會超過今天，所以是空的；之後若納入日期本來就標下一個交易日的來源
+# （例：期交所夜盤歸屬下一個交易日），在這裡登記，就不會被一律判成「未來日期」。沒登記的超過今天＝異常。
+MAY_LEAD_TRADING_DAYS: Dict[str, int] = {}
+
+_DAY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")       # 只收 ASCII 數字；fullmatch，不放行結尾換行或時間
+
+# status 之外的細分（12/20 D01～D03）。status 維持 ok／late／unknown，另加 abnormal（日期本身有問題）。
+DETAIL_ZH = {
+    "normal": "日期符合應有日期",
+    "early": "官方提前公布（比應有日期新，未超過今天）",
+    "behind": "落後：還沒拿到應有日期的資料",
+    "stalled": "交易時段內盤中快照停止更新",
+    "missing": "沒有資料日期",
+    "invalid": "日期格式不合法",
+    "future": "日期超過台北今天（未來日期）",
+    "calendar_uncertain": "交易日曆暫時無法確認，應有日期無法判斷",
+}
+
+
+def parse_day(s) -> Optional[str]:
+    """嚴格解析 YYYY-MM-DD（ASCII 數字、真實存在的日期、不帶時間或空白）。不合法回 None。"""
+    if not isinstance(s, str) or not _DAY_RE.fullmatch(s):
+        return None
+    try:
+        datetime.strptime(s, "%Y-%m-%d")
+    except ValueError:
+        return None
+    return s
+
+
+def _wall(now: datetime) -> datetime:
+    """本模組的 now 一律當成台北牆上時間（與既有呼叫端慣例一致：不依 tzinfo 換算，避免二次換算）。"""
+    return now.replace(tzinfo=None)
+
+
+def _hm_min(hm: str) -> int:
+    h, m = (int(x) for x in hm.split(":"))
+    return h * 60 + m
+
+
+def _lead_limit(today: datetime, n: int, holiday) -> str:
+    """今天之後第 n 個交易日（YYYY-MM-DD）；日曆查不到時由呼叫端處理例外。"""
+    d, left = today, n
+    for _ in range(30):
+        if left <= 0:
+            break
+        d = d + timedelta(days=1)
+        if is_trading_day(d, holiday):
+            left -= 1
+    return d.strftime("%Y-%m-%d")
+
+
+def classify(key: str, d, expected: Optional[str], now: datetime, holiday, cal_ok: bool) -> Tuple[str, str]:
+    """一份資料的 (status, detail)。純函式（holiday 由呼叫端給）。
+    status：ok（含提前公布）／late／unknown（含日曆不確定）／abnormal（格式不合法、未來日期）。"""
+    if d is None or d == "":
+        return "unknown", "missing"
+    day = parse_day(d)
+    if day is None:
+        return "abnormal", "invalid"
+    today = _wall(now).strftime("%Y-%m-%d")
+    if day > today:
+        lead = MAY_LEAD_TRADING_DAYS.get(key, 0)
+        if not lead:
+            return "abnormal", "future"
+        if not cal_ok:
+            return "unknown", "calendar_uncertain"
+        try:
+            limit = _lead_limit(_wall(now), lead, holiday)
+        except Exception:
+            return "unknown", "calendar_uncertain"
+        if day > limit:
+            return "abnormal", "future"
+    if expected is None:
+        return "unknown", "calendar_uncertain"
+    if day > expected:
+        return "ok", "early"
+    if day == expected:
+        return "ok", "normal"
+    return "late", "behind"
+
+
+def _tpe_str(ts) -> Optional[str]:
+    try:
+        return datetime.fromtimestamp(float(ts), TZ_TPE).strftime("%Y-%m-%d %H:%M")
+    except Exception:
+        return None
+
+
+def status(now: Optional[datetime] = None, dates: Optional[Dict[str, Optional[str]]] = None,
+           holiday: Optional[Callable[[datetime], bool]] = None) -> Dict:
+    """各資料的日期、應有日期與狀態。holiday 省略時用嚴格日曆（_holiday_strict）：讀不到休市表＝日曆不確定，
+    該輪所有資料的應有日期標「未知」，不默默當成交易日（12/20 D03）。"""
     now = now or now_tpe()
     dates = dates if dates is not None else current_dates()
+    detail_src = dates.get("_detail") if isinstance(dates.get("_detail"), dict) else {}
+    hol = holiday if holiday is not None else _holiday_strict
+    memo: Dict[str, bool] = {}
+    cal_err: List[str] = []
+
+    def _h(d: datetime) -> bool:            # 同一輪只問一次；有任何一天問不到就記下來
+        k = d.strftime("%Y-%m-%d")
+        if k not in memo:
+            try:
+                memo[k] = bool(hol(d))
+            except Exception as e:
+                cal_err.append(f"{type(e).__name__}")
+                raise
+        return memo[k]
+
     items: List[Dict] = []
     for key, name, src, hm in DATASETS:
-        exp = expected_date(hm, now)
+        try:
+            exp = expected_date(hm, now, _h)
+            cal_ok = True
+        except Exception:
+            exp, cal_ok = None, False
         d = dates.get(key)
-        st = "unknown" if not d else ("ok" if d >= exp else "late")
-        items.append({"key": key, "name": name, "source": src, "publish": hm, "date": d, "expected": exp, "status": st})
-    return {"at": time.time(), "now": now.strftime("%Y-%m-%d %H:%M"), "items": items,
+        st, det = classify(key, d, exp, now, _h, cal_ok)
+        it = {"key": key, "name": name, "source": src, "publish": hm, "date": d, "expected": exp,
+              "status": st, "detail": det}
+        if key == "intraday":
+            st, det = _intraday_adjust(it, detail_src.get("intraday"), now, _h, cal_ok)
+            it["status"], it["detail"] = st, det
+        it["detail_text"] = DETAIL_ZH.get(it["detail"])
+        items.append(it)
+    return {"at": time.time(), "now": _wall(now).strftime("%Y-%m-%d %H:%M"), "items": items,
             "version": "|".join(f"{i['key']}={i['date']}" for i in items),
-            "late": [i["key"] for i in items if i["status"] == "late"]}
+            "late": [i["key"] for i in items if i["status"] == "late"],
+            "abnormal": [i["key"] for i in items if i["status"] == "abnormal"],
+            "calendar": "uncertain" if cal_err else "ok"}
+
+
+def _intraday_adjust(it: Dict, det, now: datetime, holiday, cal_ok: bool) -> Tuple[str, str]:
+    """盤中報價：附上各指數明細與最近成功時間；交易日、交易時段內快照超過 INTRADAY_STALL_MIN 分鐘沒更新＝停滯（落後）。
+    休市日、盤前、盤後都不看牆上時間（不會因時間經過一直告警）；日曆不確定時不判停滯。"""
+    st, d = it["status"], it["detail"]
+    if not isinstance(det, dict):
+        return st, d
+    it["parts"] = det.get("parts") or []
+    it["last_success"] = _tpe_str(det.get("at")) if det.get("at") else None
+    if st != "ok" or not cal_ok or not det.get("at"):
+        return st, d
+    w = _wall(now)
+    if not (_hm_min(INTRADAY_SESSION[0]) <= w.hour * 60 + w.minute <= _hm_min(INTRADAY_SESSION[1])):
+        return st, d
+    try:
+        if not is_trading_day(w, holiday):
+            return st, d
+    except Exception:
+        return st, d
+    last = datetime.fromtimestamp(float(det["at"]), TZ_TPE).replace(tzinfo=None)
+    if (w - last).total_seconds() > INTRADAY_STALL_MIN * 60:
+        return "late", "stalled"
+    return st, d
 
 
 # ★ 2026-11-12：同一資料源兩次重抓至少相隔這麼久。原本設計「抓到就停」，但若來源**永遠抓不到**
@@ -220,7 +409,8 @@ def job_poll() -> Dict:
     early = {k for k, it in st.items() if early_due(it, now)}
 
     def late(k):
-        if st.get(k, {}).get("status") not in ("late", "unknown") and k not in early:
+        # 12/20 D01：日期異常（未來日期、格式不合法）也重抓一次，讓正確的資料有機會蓋掉（同樣受冷卻間隔限制）
+        if st.get(k, {}).get("status") not in ("late", "unknown", "abnormal") and k not in early:
             return False
         t = time.time()
         if t - _last_try.get(k, 0.0) < _RETRY_COOLDOWN_SEC:
