@@ -72,6 +72,22 @@
 .b7-fld span{color:#a1a1a8}.b7-fld b{font:500 13px/1.3 var(--mono);text-align:right}
 .b7-fld input,html[data-theme] .b7-fld input{width:110px;height:30px;border:1px solid var(--line2)!important;border-radius:8px!important;background:var(--s1)!important;color:var(--ink)!important;font:500 13px var(--mono);text-align:right;padding:0 8px}
 .b7-ks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+/* 2026-12-20 審查 U03：回測設定卡改用原生表單語意（label、button）。桌機外觀不變；觸控裝置（pointer:coarse）
+   按鈕與輸入欄至少 44px、輸入欄 16px（iOS 小於 16px 會在聚焦時自動放大整頁） */
+.b7-fld label{color:#a1a1a8}
+form.b7-fld{margin:0}
+.b7-qk{display:flex;flex-wrap:wrap;gap:6px}
+.b7-q{display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--line2);background:var(--s1);color:var(--t2);font:500 12px/1 var(--sans);cursor:pointer;white-space:nowrap}
+.b7-q:hover{border-color:var(--acc);color:var(--acc)}
+.b7-tk{background:none;border:0;padding:0;margin:0;font:inherit;color:inherit;cursor:pointer;text-align:left}
+.b7-q:focus-visible,.b7-tk:focus-visible,#b7 .btn:focus-visible,.b7-fld input:focus-visible{outline:2px solid var(--focus,var(--acc));outline-offset:2px}
+#b7 button[aria-disabled=true]{opacity:.35;cursor:default}
+.b7-live{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+@media(pointer:coarse){.b7-q{min-height:44px}
+  html[data-theme] #b7 .o-cb>.btn,#b7 .o-cb>.btn{height:44px!important;min-height:44px!important}   /* 14-style-v3 把 .btn 鎖在 38px（!important） */
+  .b7-fld input,html[data-theme] .b7-fld input{height:44px;font-size:16px}
+  .b7-tk{min-height:44px;display:inline-flex;align-items:center}
+  #b7 .o-tabs .tab{min-height:44px}}
 /* 2026-12-06 版面檢查：回測圖的數字與「回撤」改成 HTML 標籤，不再隨 SVG 拉伸被壓扁或被曲線穿過 */
 .b7-ch{position:relative}
 .b7-l{position:absolute;font:400 10px/12px var(--mono);color:var(--t3);background:var(--s1);background:color-mix(in srgb,var(--s1) 72%,transparent);padding:0 3px;border-radius:3px;pointer-events:none;white-space:nowrap}
