@@ -124,7 +124,7 @@ function b7Basis(b){if(!b)return '口徑：此筆結果為舊版計算（年化�
   return `口徑：${per}年化報酬與夏普值依實際日期跨度換算（年數＝日曆天數÷365.25）；${b.risk_free_note||''}。`+(why.length?`無法計算的指標顯示「—」：${why.join('；')}。`:'');}
 /* 12/20 外部審查 B01／B02／B05／B06：背景回測的終態、固定分母的覆蓋統計、上次成功與報表標頭 */
 const B7OC={ok:'完成',ok_no_trades:'完成（沒有交易）',partial:'部分完成',insufficient_data:'資料不足',failed:'執行失敗'};
-const B7IS={insufficient:'缺資料',failed:'失敗',skipped:'略過',unclassified:'未分類'};
+const B7IS={insufficient:'缺資料',failed:'失敗',skipped:'略過',unclassified:'未分類',no_signal:'無成交'};
 const b7N=v=>v==null?'—':v5E(String(v));
 /* 「處理 10/10，有效 7，缺資料 2，失敗 1」：分母是請求檔數，完成時不縮小；回測引擎沒回報的分類顯示「—」 */
 function b7Cov(p){if(!p||p.status==='never_run')return '';const h=`處理 ${b7N(p.processed??p.done)}/${b7N(p.requested??p.total)}`;

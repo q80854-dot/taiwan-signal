@@ -403,14 +403,18 @@ def overdue(now: Optional[datetime] = None, items: Optional[List[Dict]] = None, 
 def job_poll() -> Dict:
     """公布時段每 10 分鐘：只重抓還沒到應有日期的那幾種資料（同一來源至少隔 _RETRY_COOLDOWN_SEC）。"""
     now = now_tpe()
-    st = {i["key"]: i for i in status(now)["items"]}
+    _st_all = status(now)
+    st = {i["key"]: i for i in _st_all["items"]}
+    # 12/20 整合審查：日曆不確定時所有項目都是 unknown，不因此每輪全部重打外部來源（休市日也會）；只重抓確定落後或日期異常的
+    _cal_unc = _st_all.get("calendar") == "uncertain"
     did = []
 
     early = {k for k, it in st.items() if early_due(it, now)}
 
     def late(k):
         # 12/20 D01：日期異常（未來日期、格式不合法）也重抓一次，讓正確的資料有機會蓋掉（同樣受冷卻間隔限制）
-        if st.get(k, {}).get("status") not in ("late", "unknown", "abnormal") and k not in early:
+        _ok_st = ("late", "abnormal") if _cal_unc else ("late", "unknown", "abnormal")
+        if st.get(k, {}).get("status") not in _ok_st and k not in early:
             return False
         t = time.time()
         if t - _last_try.get(k, 0.0) < _RETRY_COOLDOWN_SEC:
@@ -448,7 +452,8 @@ def job_poll() -> Dict:
             if want["inst"]:
                 from data_fetcher import collect_inst_daily
                 from state_store import store
-                _d_inst = now.strftime("%Y%m%d") if "inst" in early else st["inst"]["expected"].replace("-", "")
+                _d_inst = (now.strftime("%Y%m%d") if ("inst" in early or not st["inst"].get("expected"))   # 應有日期未知（日曆不確定）時不對 None 取字串
+                           else st["inst"]["expected"].replace("-", ""))
                 n, _st_inst = collect_inst_daily(_d_inst, store)
                 _did(f"inst({n})")
                 if n:

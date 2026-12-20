@@ -3322,7 +3322,7 @@ def _bt_coverage(job, result, succeeded):
     if isinstance(c, dict):
         out = {k: _bt_int(c.get(k)) for k in _BT_COUNT_FIELDS}
         items = [{"ticker": x.get("ticker"), "status": x.get("status"), "reason": x.get("reason") or ""}
-                 for x in (c.get("items") or []) if isinstance(x, dict) and x.get("status") not in ("ok", "succeeded")]
+                 for x in (c.get("items") or []) if isinstance(x, dict) and x.get("status") not in ("ok", "succeeded", "no_signal")]   # 無成交＝有效樣本，不列為未成功
         source = "engine"
     else:
         req = len(job.tickers) if job.tickers is not None else _bt_int(job.seen.get("requested"))
