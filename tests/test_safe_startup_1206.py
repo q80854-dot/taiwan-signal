@@ -96,7 +96,10 @@ def test_admin_password_missing_locks_admin(monkeypatch):
     for pw in ("", "short"):
         monkeypatch.setenv("ADMIN_PASSWORD", pw)
         item = health._check_prod_config()
-        assert item["status"] == "warn" and "ADMIN_PASSWORD" in item["detail"]
+        # 12/20：說明不寫環境變數英文名（password 字樣會被 protect 外洩攔截整句換掉，站主看不到原因），改寫「後台管理密碼」
+        import protect
+        assert item["status"] == "warn" and "後台管理密碼" in item["detail"]
+        assert not protect._SENSITIVE.search(item["detail"])
         assert admin_auth.issue() is None                              # 沒有密碼就不發任何登入
         with A.app.test_request_context("/api/admin/login", method="POST", json={"password": pw}):
             r = admin_auth.login()
