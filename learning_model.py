@@ -40,6 +40,12 @@ MIN_COVERAGE = 0.6         # 特徵在樣本中出現比例低於此者不納入
 # 日後若累積到跨多年資料、month 才可能代表真正的季節性，再評估是否放回。
 _EXCLUDE_KEYS = {"reject", "sector", "code", "ticker", "name", "direction", "kind", "month"}
 
+# ★ 2026-12-20 審查 M02：模型物件保存「特徵順序＋補值（訓練段中位數）＋平均＋標準差＋轉換版本」，
+# 驗證、影子評分、解釋共用同一轉換（_build_X＋_standardize）。舊權重沒有補值資訊者標 legacy，
+# 照舊用平均補值，不拿今天的資料重建當時的中位數。
+TRANSFORM_VERSION = "median_impute_zscore_v2"
+LEGACY_TRANSFORM = "legacy_mean_impute"
+
 # ★ 2026-12-20 審查 M05：評估編號的「程式版本」＝評估協定版本＋本檔內容雜湊（改程式就換編號，舊評估不可沿用）。
 PROTOCOL_VERSION = "lm-eval-2026-12-20"
 try:
@@ -194,6 +200,58 @@ def _standardize(X, mean=None, std=None):
     return (X - mean) / std, mean, std
 
 
+def _fit_transform(rows, keys, use_score):
+    """★ M02：在「給定的訓練段」上擬合轉換（中位數補值＋標準化），回 (prep, 標準化後矩陣)。
+    與各折驗證用的是同一組函式（_fit_prep／_build_X／_standardize），數值逐位相同。"""
+    med, score_med = _fit_prep(rows, keys, use_score)
+    X, cols = _build_X(rows, keys, use_score, med, score_med)
+    Z, mean, std = _standardize(X)
+    return {"keys": list(keys), "use_score": bool(use_score), "med": med, "score_med": score_med,
+            "cols": cols, "mean": mean, "std": std}, Z
+
+
+def _model_payload(prep, w, b, **extra) -> dict:
+    """★ M02：把轉換與係數包成可存進 meta 的模型物件。keys 與 feature_order 相同（保留 keys 讓舊讀者照常運作）；
+    std 是 _standardize 處理過（常數欄以 1 代替）的值。"""
+    cols = list(prep["cols"])
+    impute = [float(prep["med"][k]) for k in prep["keys"]] + ([float(prep["score_med"])] if prep["use_score"] else [])
+    d = {"keys": cols, "feature_order": list(cols), "impute": impute,
+         "mean": [float(v) for v in prep["mean"]], "std": [float(v) for v in prep["std"]],
+         "w": [float(v) for v in w], "b": float(b), "transform_version": TRANSFORM_VERSION}
+    d.update(extra)
+    return d
+
+
+def _vectorize(m: dict, feat: dict, score=None):
+    """★ M02：用模型物件保存的轉換把一筆特徵展成 (原始值 x, 標準化 z, 轉換版本, 是否 legacy)。
+    新模型照訓練段中位數補值（與驗證同一轉換）；舊模型（沒有補值資訊）照舊用平均補值並標 legacy。"""
+    keys = list(m["keys"])
+    mean = np.array(m["mean"], dtype=float)
+    std = np.array(m["std"], dtype=float)
+    imp = m.get("impute")
+    if m.get("transform_version") == TRANSFORM_VERSION and isinstance(imp, list) and len(imp) == len(keys):
+        use_score = bool(keys) and keys[-1] == "score"
+        fkeys = keys[:-1] if use_score else keys
+        if "score" in fkeys:
+            raise ValueError("模型特徵順序不合預期（score 不在最後）")
+        fnum = {}
+        for k in fkeys:
+            v = _num((feat or {}).get(k))
+            if v is not None:
+                fnum[k] = v
+        med = {k: float(imp[j]) for j, k in enumerate(fkeys)}
+        smed = float(imp[-1]) if use_score else 0.0
+        X, _ = _build_X([(fnum, _num(score))], fkeys, use_score, med, smed)
+        Z, _, _ = _standardize(X, mean, std)
+        return X[0], Z[0], TRANSFORM_VERSION, False
+    std = np.where(std < 1e-9, 1.0, std)
+    x = np.zeros(len(keys))
+    for j, k in enumerate(keys):
+        v = _num(score) if k == "score" else _num((feat or {}).get(k))
+        x[j] = v if v is not None else mean[j]      # legacy：缺值用訓練均值（標準化後≈0）
+    return x, (x - mean) / std, LEGACY_TRANSFORM, True
+
+
 def _sigmoid(z):
     return 1.0 / (1.0 + np.exp(-np.clip(z, -30, 30)))
 
@@ -227,6 +285,42 @@ def _auc(scores, y):
     ranks = (sumr / cnt)[inv]
     auc = (ranks[y == 1].sum() - len(pos) * (len(pos) + 1) / 2) / (len(pos) * len(neg))
     return float(auc)
+
+
+def _paired_auc(model, rule, y) -> dict:
+    """★ 2026-12-20 審查 M03：模型與規則基準的 AUC 要在「兩者都有值」的同一批樣本上比。
+    auc_lift＝交集上的模型 AUC − 交集上的規則 AUC；另列模型全樣本 AUC、配對筆數、規則缺失率、交集類別分布。
+    交集只有一個類別（全勝或全負）時 AUC 不可定義 → lift 為 None（畫面顯示「—」）。"""
+    m = np.asarray(model, dtype=float)
+    r = np.asarray(rule, dtype=float)
+    yy = np.asarray(y)
+    mv = np.isfinite(m)
+    pv = mv & np.isfinite(r)
+    n_m, n_p = int(mv.sum()), int(pv.sum())
+    yp = yy[pv]
+    pos, neg = int((yp == 1).sum()), int((yp == 0).sum())
+    mp = rp = None
+    if pos and neg:
+        mp = _auc(m[pv], yp)
+        rp = _auc(r[pv], yp)
+    return {"model_auc_all": _auc(m[mv], yy[mv]) if n_m else None,
+            "model_auc_paired": mp, "rule_auc_paired": rp,
+            "auc_lift": (mp - rp) if (mp is not None and rp is not None) else None,
+            "n_model": n_m, "n_paired": n_p,
+            "rule_missing_rate": round(1 - n_p / n_m, 4) if n_m else None,
+            "paired_pos": pos, "paired_neg": neg}
+
+
+def _round_pairing(p):
+    """顯示用：AUC 取 4 位，lift 用取位後的兩個數相減（畫面上的數字自洽）。"""
+    if not p:
+        return p
+    q = dict(p)
+    for k in ("model_auc_all", "model_auc_paired", "rule_auc_paired"):
+        q[k] = round(q[k], 4) if q.get(k) is not None else None
+    q["auc_lift"] = (round(q["model_auc_paired"] - q["rule_auc_paired"], 4)
+                     if (q["model_auc_paired"] is not None and q["rule_auc_paired"] is not None) else None)
+    return q
 
 
 def _walkforward_eval(parsed, y, scores, rmult, k: int = 5, l2: float = 1.0, mode: str = "all",
@@ -271,6 +365,7 @@ def _walkforward_eval(parsed, y, scores, rmult, k: int = 5, l2: float = 1.0, mod
     val = np.isfinite(oof)
     model_auc = _auc(oof[val], y[val]) if val.any() else None
     base_auc = _auc(scores[val], y[val]) if val.any() else None   # 基準：同一批驗證樣本、只用規則分數
+    pairing = _paired_auc(oof[val], scores[val], y[val]) if val.any() else None   # ★ M03：交集上比
     brier = round(float(np.mean((oof[val] - y[val]) ** 2)), 4) if val.any() else None
     # ★ 2026-11-11（因子 ablation）：OOS「選中淨 R」＝模型在驗證段判為會贏（prob>0.5）的那些訊號，
     # 其實算淨 R 平均。這是審查 §三 3.3 要的「樣本外淨期望值」，供去一因子比較貢獻。
@@ -290,16 +385,28 @@ def _walkforward_eval(parsed, y, scores, rmult, k: int = 5, l2: float = 1.0, mod
                                 "avg_r": round(float(rmult[gi].mean()), 3)})
     # ── 最終模型（全資料，同 mode）＋係數（標準化空間） ──
     keys_all, use_score_all = _mode_keys(*_select_keys(parsed))
-    med_all, score_med_all = _fit_prep(parsed, keys_all, use_score_all)
-    Xall, cols = _build_X(parsed, keys_all, use_score_all, med_all, score_med_all)
+    prep, Xs = _fit_transform(parsed, keys_all, use_score_all)     # ★ M02：最終模型的轉換一併保存
+    cols = prep["cols"]
     if cols:
-        Xs, mean, std = _standardize(Xall)
+        mean, std = prep["mean"], prep["std"]
         w, b = _fit_logreg(Xs, y, l2=l2)
     else:
-        mean = std = w = np.zeros(0); b = 0.0
+        mean = std = w = np.zeros(0); b = 0.0; prep = None
     return {"n_eval": int(val.sum()), "model_auc": model_auc, "base_auc": base_auc, "brier": brier,
+            "pairing": pairing, "prep": prep,
             "oos_sel_net_r": oos_sel_net_r, "oos_sel_n": oos_sel_n,
             "deciles": deciles, "cols": cols, "mean": mean, "std": std, "w": w, "b": b}
+
+
+def _dated_fold_split(tr_all, ek, eo, cut):
+    """★ 2026-12-20 審查 M08：一折的訓練段切成 (有效訓練, purged, quarantined)，每折只建一次集合
+    （原本逐列重建 set(tr_q)／set(tr_p)）。輸出順序與內容和舊寫法完全相同。"""
+    q = {i for i in tr_all if not ek[i] or eo[i] is None}                        # 隔離：實現日不可靠
+    tr_q = [i for i in tr_all if i in q]
+    p = {i for i in tr_all if i not in q and (cut is None or eo[i] >= cut)}      # purge：標籤太晚成熟
+    tr_p = [i for i in tr_all if i in p]
+    tr = [i for i in tr_all if i not in q and i not in p]
+    return tr, tr_p, tr_q
 
 
 def _walkforward_eval_dated(parsed, y, scores, rmult, bar_dates, end_dates, end_known=None,
@@ -366,9 +473,7 @@ def _walkforward_eval_dated(parsed, y, scores, rmult, bar_dates, end_dates, end_
         if cut is not None:
             cut -= embargo_days
         tr_all = [i for d in train_days for i in by_day[d]]
-        tr_q = [i for i in tr_all if not ek[i] or eo[i] is None]                 # 隔離：實現日不可靠
-        tr_p = [i for i in tr_all if i not in set(tr_q) and (cut is None or eo[i] >= cut)]  # purge：標籤太晚成熟
-        tr = [i for i in tr_all if i not in set(tr_q) and i not in set(tr_p)]
+        tr, tr_p, tr_q = _dated_fold_split(tr_all, ek, eo, cut)
         va = [i for d in val_days for i in by_day[d]]
         protocol["folds"].append({"train_days": [train_days[0], train_days[-1]],
                                   "val_days": [val_days[0], val_days[-1]],
@@ -392,6 +497,7 @@ def _walkforward_eval_dated(parsed, y, scores, rmult, bar_dates, end_dates, end_
     val = np.isfinite(oof)
     model_auc = _auc(oof[val], y[val]) if val.any() else None
     base_auc = _auc(scores[val], y[val]) if val.any() else None
+    pairing = _paired_auc(oof[val], scores[val], y[val]) if val.any() else None   # ★ M03：交集上比
     brier = round(float(np.mean((oof[val] - y[val]) ** 2)), 4) if val.any() else None
     sel_m = val & (oof > 0.5)
     oos_sel_n = int(sel_m.sum())
@@ -412,7 +518,7 @@ def _walkforward_eval_dated(parsed, y, scores, rmult, bar_dates, end_dates, end_
             "model_auc": round(model_auc, 4) if model_auc is not None else None,
             "base_auc": round(base_auc, 4) if base_auc is not None else None,
             "brier": brier, "oos_sel_net_r": oos_sel_net_r, "oos_sel_n": oos_sel_n,
-            "deciles": deciles, "protocol": protocol}
+            "deciles": deciles, "protocol": protocol, "pairing": pairing}
 
 
 def factor_ablation(direction: str = "buy", k: int = 5, l2: float = 1.0) -> dict:
@@ -489,7 +595,8 @@ def train_and_eval(k: int = 5, l2: float = 1.0, persist: bool = True, target: st
            "win_base_rate": round(float(y.mean()) * 100, 1),
            "model_auc": round(ma, 4) if ma is not None else None,
            "baseline_auc_rule_score": round(ba, 4) if ba is not None else None,
-           "auc_lift": round(ma - ba, 4) if (ma is not None and ba is not None) else None,
+           "auc_lift": (_round_pairing(pri.get("pairing")) or {}).get("auc_lift"),   # ★ M03：交集上的差
+           "auc_pairing": _round_pairing(pri.get("pairing")),
            "brier": pri["brier"], "deciles": pri["deciles"], "top_features": coef[:15],
            "n_features": len(cols), "trained_at": time.strftime("%Y-%m-%d %H:%M:%S")}
     out["target"] = target
@@ -533,10 +640,12 @@ def train_and_eval(k: int = 5, l2: float = 1.0, persist: bool = True, target: st
                 out["persisted"] = False
                 out["persist_skipped"] = "讀不到 champion 狀態，為避免覆寫本次不寫入"
             else:
-                payload = {"keys": cols, "mean": ev["mean"].tolist(), "std": ev["std"].tolist(),
-                           "w": w.tolist(), "b": float(ev["b"]), "trained_at": out["trained_at"],
-                           "n": n, "model_auc": out["model_auc"], "baseline_auc": out["baseline_auc_rule_score"],
-                           "source": "training", "config_id": _config_for("all", l2)}
+                _ex = dict(trained_at=out["trained_at"], n=n, model_auc=out["model_auc"],
+                           baseline_auc=out["baseline_auc_rule_score"], source="training",
+                           config_id=_config_for("all", l2))
+                payload = (_model_payload(ev["prep"], w, ev["b"], **_ex) if ev.get("prep") else
+                           {"keys": cols, "mean": ev["mean"].tolist(), "std": ev["std"].tolist(),
+                            "w": w.tolist(), "b": float(ev["b"]), **_ex})
                 payload["version_id"] = "mv_" + _canon_hash(payload)
                 wr = getattr(store, "write_metas_atomic", None)
                 if callable(wr):     # ★ M06：寫入當下（同一交易）再確認沒有已採用的 champion，有就不覆寫
@@ -574,14 +683,8 @@ def prob_with_model(m: Optional[dict], feat: dict, score: Optional[float] = None
     try:
         if not m or not m.get("keys"):
             return None
-        keys, mean, std = m["keys"], np.array(m["mean"]), np.array(m["std"])
-        w, b = np.array(m["w"]), float(m["b"])
-        std = np.where(std < 1e-9, 1.0, std)
-        x = np.zeros(len(keys))
-        for j, k in enumerate(keys):
-            v = _num(score) if k == "score" else _num((feat or {}).get(k))
-            x[j] = v if v is not None else mean[j]      # 缺值用訓練均值（標準化後≈0）
-        z = (x - mean) / std
+        w, b = np.array(m["w"], dtype=float), float(m["b"])
+        _x, z, _tv, _legacy = _vectorize(m, feat, score)     # ★ M02：與驗證同一轉換（legacy 模型照舊）
         return float(_sigmoid(float(z @ w) + b))
     except Exception as e:
         logger.warning(f"prob_with_model: {e}")
@@ -627,7 +730,8 @@ def run_competition(k: int = 5) -> dict:
         entries.append({"id": cfg["id"], "label": cfg["label"], "mode": cfg["mode"], "l2": cfg["l2"],
                         "model_auc": round(ma, 4) if ma is not None else None,
                         "brier": ev["brier"], "n_features": len(ev["cols"]),
-                        "auc_lift": round(ma - base_auc, 4) if (ma is not None and base_auc is not None) else None})
+                        "auc_lift": (_round_pairing(ev.get("pairing")) or {}).get("auc_lift"),   # ★ M03：各自交集
+                        "auc_pairing": _round_pairing(ev.get("pairing"))})
     entries.sort(key=lambda e: (-(e["model_auc"] if e["model_auc"] is not None else -1),
                                 e["brier"] if e["brier"] is not None else 1.0))
     for i, e in enumerate(entries):
@@ -686,21 +790,19 @@ def explain_signal(feat: dict, score: Optional[float] = None) -> Optional[dict]:
         m = store.get_meta(META_KEY)
         if not m or not m.get("keys"):
             return None
-        keys, mean, std = m["keys"], np.array(m["mean"]), np.array(m["std"])
-        w, b = np.array(m["w"]), float(m["b"])
-        std = np.where(std < 1e-9, 1.0, std)
-        x = np.zeros(len(keys))
-        for j, k in enumerate(keys):
-            v = _num(score) if k == "score" else _num((feat or {}).get(k))
-            x[j] = v if v is not None else mean[j]
-        z = (x - mean) / std
+        keys = m["keys"]
+        w, b = np.array(m["w"], dtype=float), float(m["b"])
+        x, z, tv, legacy = _vectorize(m, feat, score)        # ★ M02：與驗證、評分同一轉換
         contrib = w * z
         prob = float(_sigmoid(float(z @ w) + b))
         items = sorted([{"feature": keys[i], "value": round(float(x[i]), 4),
                          "contribution": round(float(contrib[i]), 4)} for i in range(len(keys))],
                        key=lambda d: -abs(d["contribution"]))
         return {"prob": round(prob, 4), "bias": round(b, 4), "n_features": len(keys),
-                "trained_at": m.get("trained_at"), "contributions": items}
+                "trained_at": m.get("trained_at"), "contributions": items,
+                "transform_version": tv, "legacy": legacy,
+                "transform_note": ("舊版權重沒有保存補值資訊，缺值以訓練平均代入（與當時驗證的中位數補值不同）；"
+                                   "不以今天的資料重建當時的中位數" if legacy else None)}
     except Exception as e:
         logger.warning(f"explain_signal: {e}")
         return None
@@ -1298,11 +1400,14 @@ def _promote_locked(cfg, config_id, evaluation_id):
         from state_store import store
         trained_at = time.strftime("%Y-%m-%d %H:%M:%S")
         raw_c, raw_m = inc.get("_raw") or (None, None)
-        model = {"keys": ev["cols"], "mean": ev["mean"].tolist(), "std": ev["std"].tolist(),
-                 "w": ev["w"].tolist(), "b": float(ev["b"]), "trained_at": trained_at,
-                 "n": ds["n"], "model_auc": holdout_auc,
+        extra = {"trained_at": trained_at, "n": ds["n"], "model_auc": holdout_auc,
                  "baseline_auc": res.get("baseline_holdout_auc"),
                  "source": "promotion", "config_id": config_id, "evaluation_id": evaluation_id}
+        if ev.get("prep"):       # ★ M02：保存補值與轉換版本
+            model = _model_payload(ev["prep"], ev["w"], ev["b"], **extra)
+        else:
+            model = {"keys": ev["cols"], "mean": ev["mean"].tolist(), "std": ev["std"].tolist(),
+                     "w": ev["w"].tolist(), "b": float(ev["b"]), **extra}
         vid = "mv_" + _canon_hash(model)
         model["version_id"] = vid
         champ = {"config_id": config_id, "label": cfg["label"], "mode": cfg["mode"], "l2": cfg["l2"],

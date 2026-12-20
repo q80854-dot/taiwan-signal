@@ -13,6 +13,7 @@ async function lmTrain(){
   if(!d.ok){el.innerHTML='<div class="empty">資料不足（'+lmFmt(d.n)+' 筆，需 '+lmFmt(d.min_samples)+' 筆）</div>';return;}
   el.innerHTML='<div>樣本 '+d.n+'（評估 '+lmFmt(d.n_eval)+'）・基準勝率 '+lmFmt(d.win_base_rate,'%')+'</div>'
     +'<div>模型 AUC <b>'+lmFmt(d.model_auc)+'</b>／規則基準 '+lmFmt(d.baseline_auc_rule_score)+'（提升 '+lmFmt(d.auc_lift)+'）・Brier '+lmFmt(d.brier)+'</div>'
+    +(d.auc_pairing?'<div style="color:var(--t3)">提升只在模型與規則都有值的樣本上算：配對 '+lmFmt(d.auc_pairing.n_paired)+' 筆（規則缺值 '+(d.auc_pairing.rule_missing_rate==null?'—':Math.round(d.auc_pairing.rule_missing_rate*1000)/10+'%')+'、勝 '+lmFmt(d.auc_pairing.paired_pos)+'／負 '+lmFmt(d.auc_pairing.paired_neg)+'）；只有單一類別時顯示「—」</div>':'')
     +'<div style="color:var(--t3);margin-top:4px">評估方式：'+(d.eval_method==='dated_purged_walkforward'?'日期感知 purged walk-forward（按決策日切分＋標籤成熟 purge，主口徑，2026-11-12 切換）':'時間序列 walk-forward（按筆數；dated 口徑不可用時的誠實退回）')+'</div>'
     +(d.legacy_count_based?'<div style="color:var(--t3)">舊按筆數口徑對照：AUC '+lmFmt(d.legacy_count_based.model_auc)+'・Brier '+lmFmt(d.legacy_count_based.brier)+'（審查 M01 指出的洩漏口徑，僅供對照）</div>':'')
     +(d.dated_note&&d.eval_method!=='dated_purged_walkforward'?'<div style="color:var(--t3)">'+safe(d.dated_note)+'</div>':'')
