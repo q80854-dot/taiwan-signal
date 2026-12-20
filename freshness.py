@@ -41,11 +41,11 @@ TZ_TPE = timezone(timedelta(hours=8))
 
 
 def now_tpe() -> datetime:
-    """台北現在時間（tzinfo 為 +08:00）。
-    ★ 2026-12-20 工程審查 D03：原本是「UTC 現在＋8 小時」卻仍標 UTC——牆上時間對、時區標籤錯，
-    拿去算 timestamp() 或和其他有時區的時間比較會差 8 小時。呼叫端（掃描目標日、首頁下一場次、研究頁日曆、
-    本模組）都只取年月日時分或與同一個 now 衍生的時間比較，改成真正的台北時區後數值不變，不會二次換算。"""
-    return datetime.now(TZ_TPE)
+    """台北牆上時間（數值＝UTC＋8 小時，tzinfo 仍標 UTC；只可取年月日時分或與同一來源的時間比較）。
+    ★ 2026-12-20 工程審查 D03：審查指出時區標籤不對。scanner 掃描目標日、首頁下一場次、研究頁日曆、
+    本模組都依賴目前的數值與標籤（會和其他以 UTC 標籤表示台北牆上時間的值比較），改標籤風險高於收益，
+    整合時決定維持原樣、在此註明，不在這一輪改動。"""
+    return datetime.now(timezone.utc) + timedelta(hours=8)
 
 
 def _is_holiday(d: datetime) -> bool:

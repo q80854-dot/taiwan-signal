@@ -187,10 +187,11 @@ def test_d03_calendar_failure_still_flags_future_and_invalid(monkeypatch):
     assert (_item(st, "taifex")["status"], _item(st, "taifex")["detail"]) == ("abnormal", "invalid")
 
 
-def test_d03_now_tpe_has_real_taipei_offset():
-    n = freshness.now_tpe()
-    assert n.utcoffset() == timedelta(hours=8)                # 舊版：+8 小時卻標 UTC（utcoffset=0）
-    assert abs(n.timestamp() - time.time()) < 5               # 舊版：timestamp 快了 8 小時
+def test_d03_now_tpe_wall_clock_is_taipei():
+    # 整合決定（12/20）：時區標籤維持原樣（呼叫端依賴），只驗牆上時間＝台北時間
+    n = freshness.now_tpe().replace(tzinfo=None)
+    ref = datetime.now(timezone.utc).astimezone(TPE).replace(tzinfo=None)
+    assert abs((n - ref).total_seconds()) < 5
 
 
 def test_d03_cross_midnight_weekend_and_long_holiday():
