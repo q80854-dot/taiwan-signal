@@ -18,6 +18,10 @@ shadow 單次出場淨 R（純比例、無最低費）三處各自手寫。這�
 import math
 from typing import Dict, Optional
 
+# ★ 2026-12-20（外部審查 B06）：本模組成本口徑的版本日期（回測報表標頭用，不列入 _TRACKED）。
+#   費率與計算式未變；借券費天數由呼叫端決定（回測自 2026-12-20 起從實際成交日起算，見 backtester）。
+COST_VERSION = "2026-12-20"
+
 MODE_RESEARCH = "research"
 MODE_SIZED = "sized"
 COST_VERSIONS = {(MODE_RESEARCH, "none"): "cost-prop-v1",
