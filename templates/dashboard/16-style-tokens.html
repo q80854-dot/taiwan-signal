@@ -186,7 +186,7 @@ html[data-theme].force-mobile .content{padding-bottom:calc(84px + env(safe-area-
 .o-tabs::-webkit-scrollbar{display:none}
 .o-tabs>*{flex:none}
 /* 5. 淺色底上寫死的淺灰字（對比 1.7～2.6:1）改用次要文字色 */
-html[data-theme] .r-sc>span:first-child,html[data-theme] .r-lv span,html[data-theme] .b7-fld span,
+html[data-theme] .r-sc>span:first-child,html[data-theme] .r-lv span,html[data-theme] .b7-fld span,html[data-theme] .b7-fld label,
 html[data-theme] .s8-out span,html[data-theme] .h8-rk span:first-child{color:var(--t3)}
 html[data-theme] .c7-cl button.on b{color:inherit;opacity:.72}
 /* 6. 白字配彩色底對比不足：實心漲跌標籤用正式漲跌色；深色模式淺紫底改深色字 */
@@ -250,5 +250,21 @@ html[data-theme] .top-r>*{flex-shrink:0}
 [data-theme=dark] .o-av.b{background:rgba(37,99,184,.24);color:#9cc2f2}
 [data-theme=dark] .o-av.a{background:rgba(138,97,0,.3);color:#f2cd6b}
 @media(pointer:coarse){.hamburger,.bell,.top-r .btn{min-width:44px!important;min-height:44px!important}}
+/* 2026-12-20 多裝置檢查（iPhone／Android 手機、iPad）：登入後 29 頁逐頁量測——
+   ①個股研究、歷史紀錄等搜尋框字級 14px，iPhone 點進去會自動放大整頁 → 觸控裝置上輸入框一律 16px；
+   ②按鈕 38px、分頁籤 30～36px、代號晶片 30px、「重新整理」文字連結 17px、平板側欄 38px，低於觸控建議 44px → 補到 44px。
+   只在觸控裝置（pointer:coarse）生效，桌機滑鼠版面不變。
+   選擇器前綴 html[data-theme] body #content .page：既有皮膚以 html[data-theme] .btn{height:38px!important;min-height:0!important}、
+   html[data-theme] #page-guide .tabs button{min-height:0!important} 等規則壓低高度，這裡權重要高過它們。 */
+@media(pointer:coarse){
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select,textarea{font-size:16px!important}
+  html[data-theme] body #content input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),
+  html[data-theme] body #content select,html[data-theme] body #content textarea{font-size:16px!important}
+  html[data-theme] body #content .page :is(.btn,button,[role=tab],[role=button],.bt-chip,.is9-chip,summary,select),
+  html[data-theme] body #content .page input:not([type=checkbox]):not([type=radio]):not([type=hidden]){min-height:44px!important}
+  html[data-theme] body #content .page .is9-chip{height:auto!important;line-height:1.2!important;display:inline-flex;align-items:center}
+  html[data-theme] body #content .page .lnk{display:inline-flex;align-items:center;min-height:44px}
+  html[data-theme] body .side .nav{min-height:44px!important}
+}
 </style>
 </head>

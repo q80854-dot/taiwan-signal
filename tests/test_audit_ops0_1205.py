@@ -16,9 +16,12 @@ import anthropic
 import pytest
 
 import llm
+from _llm_usage_fake_1220 import FakeUsageEvents
 
 
-class _FS:
+class _FS(FakeUsageEvents):
+    # 2026-12-20 D05：用量改寫成逐筆事件（llm_usage_events），meta「llm_usage」只剩舊版歷史唯讀；
+    # fail_read＝資料庫整個讀寫不到（事件的讀與寫都失敗），set_meta／writes 只用來確認新版不再寫 meta。
     def __init__(self):
         self.m, self.fail_read, self.writes = {}, False, 0
 
@@ -42,7 +45,6 @@ def fs(monkeypatch):
     f = _FS()
     monkeypatch.setattr(state_store, "store", f)
     monkeypatch.setattr(llm, "_pending_usage", {}, raising=False)
-    monkeypatch.setattr(llm, "_pending_last", None, raising=False)
     monkeypatch.setattr(llm, "_claude_inflight", {"usd": 0.0}, raising=False)
     # 贈送額度期間以「今天」為中心，測試不隨真實日期過期（原本 12/11 額度到期後這裡的花費會算成 0）
     import datetime as _dt
@@ -53,7 +55,7 @@ def fs(monkeypatch):
 
 
 def _total(fs, prov="anthropic"):
-    return fs.m["llm_usage"]["total"][prov]
+    return fs.usage_total(prov)                          # D05：事件加總（原本讀 meta llm_usage）
 
 
 def test_read_failure_does_not_wipe_history(fs):
@@ -61,7 +63,7 @@ def test_read_failure_does_not_wipe_history(fs):
     before = dict(_total(fs))
     fs.fail_read = True
     llm._record_usage("anthropic", "m", 10, 20)          # 舊版：讀到 {} → 寫回只剩這一筆
-    assert _total(fs) == before and fs.writes == 1
+    assert _total(fs) == before and fs.writes == 0 and llm.pending_usage_count() == 1   # D05：不寫 meta、留待補
     assert llm.anthropic_month_spend() is None           # 讀不到 → 額度無法確認
     fs.fail_read = False
     spent = llm.anthropic_month_spend()                  # 恢復後查額度會先補寫，再回傳完整花費
@@ -93,10 +95,11 @@ def test_pending_keeps_original_taipei_date(fs, monkeypatch):
     _D.t = datetime(2026, 12, 4, 16, 1, tzinfo=timezone.utc)        # 補寫時已是台北 12/05
     fs.fail_read = False
     llm._record_usage("gemini", "g", 1, 1)
-    bd = fs.m["llm_usage"]["by_day"]
+    u = llm.usage()                                       # D05：事件加總（原本讀 meta）
+    bd = u["by_day"]
     assert bd["2026-12-04"]["anthropic"] == {"calls": 1, "in": 7, "out": 8}
     assert "anthropic" not in bd.get("2026-12-05", {})
-    assert fs.m["llm_usage"]["last"]["provider"] == "gemini"
+    assert u["last"]["provider"] == "gemini"
 
 
 def test_malformed_record_is_not_overwritten(fs):
@@ -114,11 +117,11 @@ def test_malformed_record_blocks_spend_even_without_pending(fs):
 
 
 def test_write_exception_keeps_pending_and_does_not_raise(fs, monkeypatch):
-    def boom(k, v):
+    def boom(evs):
         raise RuntimeError("db write down")
-    monkeypatch.setattr(fs, "set_meta", boom)
+    monkeypatch.setattr(fs, "insert_llm_usage_events", boom)     # D05：寫入改為事件表
     llm._record_usage("anthropic", "m", 5, 6)            # 不可往外丟例外（否則已拿到的回覆會作廢）
-    assert sum(v["calls"] for v in llm._pending_usage.values()) == 1
+    assert llm.pending_usage_count() == 1
     assert llm.anthropic_month_spend() is None
 
 
@@ -274,7 +277,9 @@ def test_malformed_nested_usage_blocks_spend_and_is_not_overwritten(fs, bad):
     fs.m["llm_usage"] = copy.deepcopy(bad)
     assert llm.anthropic_month_spend() is None
     llm._record_usage("anthropic", "m", 1, 1)
-    assert fs.m["llm_usage"] == bad and fs.writes == 0 and llm.has_pending_usage()
+    # D05：新版不寫 meta，舊紀錄格式不對也照樣記事件；舊紀錄不被覆寫、額度仍無法確認
+    assert fs.m["llm_usage"] == bad and fs.writes == 0 and not llm.has_pending_usage()
+    assert _total(fs) == {"calls": 1, "in": 1, "out": 1} and llm.anthropic_month_spend() is None
 
 
 def test_flush_job_writes_pending_without_new_ai_calls(fs):
@@ -284,9 +289,9 @@ def test_flush_job_writes_pending_without_new_ai_calls(fs):
     fs.fail_read = False
     app_module.job_llm_usage_flush()                     # 排程補寫：不需要新的 AI 請求或有人查額度
     assert _total(fs) == {"calls": 1, "in": 3, "out": 4} and not llm.has_pending_usage()
-    w = fs.writes
+    w, n = fs.writes, fs.ev_inserts
     app_module.job_llm_usage_flush()                     # 沒有暫存時不碰資料庫
-    assert fs.writes == w
+    assert fs.writes == w and fs.ev_inserts == n
 
 
 def test_usage_report_is_one_snapshot(fs):
@@ -342,4 +347,4 @@ def test_usage_report_unknown_does_not_reread(fs, stored, monkeypatch):
     fs.m["llm_usage"] = stored
     monkeypatch.setattr(llm, "usage", lambda: (_ for _ in ()).throw(AssertionError("失敗時不可在鎖外重讀")))
     rep = llm.usage_report()
-    assert rep == {"usage": None, "claude_usd": None, "pending": False}
+    assert rep == {"usage": None, "claude_usd": None, "pending": False, "pending_count": 0}   # D05：多回待補筆數

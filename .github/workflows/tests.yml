@@ -15,3 +15,36 @@ jobs:
           python-version-file: '.python-version'
       - run: pip install -r requirements.txt pytest
       - run: python -m pytest -q -ra   # 12/20 外部審查 U05：印出跳過原因摘要
+
+  # ★ 2026-12-20 外部審查 U05：瀏覽器測試（node＋playwright）獨立工作。
+  #   主 pytest 工作不裝瀏覽器（不拖慢），瀏覽器測試在那裡會「略過」；這裡另外裝好 Playwright 與 chromium，
+  #   並設 REQUIRE_BROWSER=1：找不到瀏覽器而略過的測試改判失敗（tests/conftest.py），綠燈＝瀏覽器測試真的跑過。
+  #   Playwright 版本固定在 package.json／package-lock.json（只供測試，正式環境不安裝）；裝在 repo 根目錄，
+  #   測試以 cwd＝repo 根目錄執行 `node -`，require('playwright') 從根目錄 node_modules 解析。
+  #   要測的檔案＝所有以 _have_playwright 決定略過的測試檔；tests/test_ui_audit_1220.py 會檢查這份清單沒有漏列。
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      REQUIRE_BROWSER: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: '.python-version'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: '22'
+      - run: pip install -r requirements.txt pytest
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - name: 瀏覽器測試（REQUIRE_BROWSER=1：沒執行＝失敗）
+        run: >-
+          python -m pytest -q -ra -p no:cacheprovider
+          tests/test_landing_browser.py
+          tests/test_landing_requests_1206.py
+          tests/test_research_browser.py
+          tests/test_ui5_pages_1206.py
+          tests/test_ui_audit_1220_browser.py
+          tests/test_u03_b7_1220.py
+          tests/test_ux_devices_1220_browser.py

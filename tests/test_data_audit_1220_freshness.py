@@ -188,10 +188,13 @@ def test_d03_calendar_failure_still_flags_future_and_invalid(monkeypatch):
 
 
 def test_d03_now_tpe_wall_clock_is_taipei():
-    # 整合決定（12/20）：時區標籤維持原樣（呼叫端依賴），只驗牆上時間＝台北時間
-    n = freshness.now_tpe().replace(tzinfo=None)
+    # 牆上時間＝台北時間；時區標籤也必須是 UTC+8（12/20 呼叫端盤點後改正，見 tests/test_now_tpe_1220.py）
+    raw = freshness.now_tpe()
+    n = raw.replace(tzinfo=None)
     ref = datetime.now(timezone.utc).astimezone(TPE).replace(tzinfo=None)
     assert abs((n - ref).total_seconds()) < 5
+    assert raw.utcoffset() == timedelta(hours=8)
+    assert abs((raw - datetime.now(timezone.utc)).total_seconds()) < 5     # 與真正的 UTC 時間是同一瞬間
 
 
 def test_d03_cross_midnight_weekend_and_long_holiday():
