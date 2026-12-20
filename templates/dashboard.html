@@ -10352,14 +10352,17 @@ async function loadUsagePanel(){
   const L=d.llm||{},tot=L.total||{},tod=L.today||{};
   const provs=[...new Set([...Object.keys(tot),...Object.keys(tod)])];
   const pvName={gemini:'Gemini（免費）',groq:'Groq（免費）',anthropic:'Claude（付費）'};
+  const nd=n=>n==null?'—':Number(n).toLocaleString('zh-TW');
+  const qt=(L.quality||{}).total||{};
+  const qNote=p=>{const q=qt[p]||{};const a=[];if(q.tokens_unknown)a.push(nf(q.tokens_unknown)+' 筆 token 未知');if(q.unconfirmed)a.push(nf(q.unconfirmed)+' 筆為估算待補');return a.length?`<div><small style="color:var(--t3)">${a.join('、')}（token 只計已知部分）</small></div>`:'';};
   let ai='';
   if(L.usage_unknown){
-    ai=`<div class="empty" style="padding:12px">AI 用量紀錄暫時讀不到（資料庫）${L.pending_unwritten?'，有尚未寫入的用量，恢復後會自動補記':''}。額度無法確認期間不呼叫付費的 Claude。</div>`;
+    ai=`<div class="empty" style="padding:12px">AI 用量紀錄暫時讀不到（資料庫）${L.pending_unwritten?'，有'+(L.pending_count!=null?' '+nf(L.pending_count)+' 筆':'')+'尚未寫入的用量，恢復後會自動補記':''}。額度無法確認期間不呼叫付費的 Claude。</div>`;
   }else if(provs.length){
     ai=`<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>AI 供應商</th><th class="r">今日呼叫</th><th class="r">今日 token（進/出）</th><th class="r">累計呼叫</th><th class="r">累計 token（進/出）</th></tr></thead><tbody>`
       +provs.map(p=>{const t=tot[p]||{},y=tod[p]||{};return `<tr><td><b>${esc2(pvName[p]||p)}</b>${L.provider===p?' <span class="pill">使用中</span>':''}</td>`
         +`<td class="num r">${nf(y.calls)}</td><td class="num r">${nf(y.in)} / ${nf(y.out)}</td>`
-        +`<td class="num r">${nf(t.calls)}</td><td class="num r">${nf(t.in)} / ${nf(t.out)}　<small style="color:var(--t3)">共 ${nf((t.in||0)+(t.out||0))}</small></td></tr>`;}).join('')
+        +`<td class="num r">${nf(t.calls)}</td><td class="num r">${nf(t.in)} / ${nf(t.out)}　<small style="color:var(--t3)">共 ${nf((t.in||0)+(t.out||0))}</small>${qNote(p)}</td></tr>`;}).join('')
       +`</tbody></table></div>`;
   }else{
     ai=`<div class="empty" style="padding:12px">目前沒有 AI token 用量紀錄${L.available?'（已設定供應商，產生報告後開始累積）':'（未設定任何 AI 金鑰，報告走規則式，不耗 token）'}。</div>`;
@@ -10368,10 +10371,10 @@ async function loadUsagePanel(){
   const fmHtml=`<div class="kv"><span>FinMind 財報額度</span><span>${fm.has_token?'已設 token（'+(fm.hourly_limit_source==='official'?'官方回報上限 ':fm.hourly_limit_source==='official_expired'?'沿用上次官方上限 ':'預設上限 ')+nf(fm.hourly_limit)+' 次/時'+(fm.official_usage&&fm.official_usage.count!=null?'，官方已用 '+nf(fm.official_usage.count)+(fm.official_usage.age_sec!=null?'（'+Math.round(fm.official_usage.age_sec/60)+' 分鐘前查詢）':''):'')+'）':'未設 token（免費上限 '+nf(fm.hourly_limit||300)+' 次/時）'}　剩餘約 <b>${nf(fm.budget_left)}</b> 次</span></div>`
     +(d.memory_rss_mb!=null?`<div class="kv"><span>本進程記憶體 RSS</span><span>${d.memory_rss_mb} MB</span></div>`:'')
     +(L.claude_budget_usd!=null?`<div class="kv"><span>Claude 額度期間花費（估算）</span><span>${L.claude_month_usd==null?'—':'約 US$'+Number(L.claude_month_usd).toFixed(2)}／上限 US$${Number(L.claude_budget_usd).toFixed(0)}　<small style="color:var(--t3)">到上限就不再呼叫 Claude，報告改用規則版摘要</small></span></div>`:'')
-    +(L.last?`<div class="kv"><span>最近一次 AI 產生</span><span>${esc2((pvName[L.last.provider]||L.last.provider))}　${esc2(L.last.model||'')}　進 ${nf(L.last.in)}／出 ${nf(L.last.out)} token</span></div>`:'');
+    +(L.last?`<div class="kv"><span>最近一次 AI 產生</span><span>${esc2((pvName[L.last.provider]||L.last.provider))}　${esc2(L.last.model||'')}　進 ${nd(L.last.in)}／出 ${nd(L.last.out)} token${L.last.usage_source==='estimate'?'（估算）':''}</span></div>`:'');
   el.innerHTML=`<div class="panel card"><div class="panel-body">${ai}</div></div>`
     +`<div class="panel card" style="margin-top:10px"><div class="panel-body">${fmHtml}</div></div>`
-    +`<div class="mut" style="margin-top:6px">AI token 用量自 2026-10-20 起累積（存於資料庫、不隨部署清空），只記 token 數與呼叫次數、不存內容。免費供應商（Gemini／Groq）token 不計費，此處供你掌握用量；FinMind 額度每小時自動回補。</div>`;
+    +`<div class="mut" style="margin-top:6px">AI token 用量自 2026-10-20 起累積（存於資料庫、不隨部署清空；2026-12-20 起每次呼叫記一筆，部署時新舊實例同時記帳也不會互相覆蓋），只記 token 數與呼叫次數、不存內容。免費供應商（Gemini／Groq）token 不計費，此處供你掌握用量；FinMind 額度每小時自動回補。</div>`;
 }
 function qcClose(){document.getElementById('qc-modal').classList.remove('on');}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const m=document.getElementById('qc-modal');if(m&&m.classList.contains('on'))qcClose();}});

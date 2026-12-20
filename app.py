@@ -2828,7 +2828,10 @@ def api_usage():
                       "total": u.get("total", {}), "today": (u.get("by_day", {}) or {}).get(today, {}),
                       "by_day": u.get("by_day", {}), "last": u.get("last"),
                       "claude_month_usd": claude_usd, "claude_budget_usd": llm._anthropic_budget_usd(),
-                      "pending_unwritten": rep["pending"]}
+                      "pending_unwritten": rep["pending"],
+                      # 2026-12-20 D05：待補（尚未寫進資料庫）的用量事件筆數；None＝不明
+                      "pending_count": rep.get("pending_count"), "events": u.get("events"),
+                      "quality": u.get("quality")}
     except Exception as e:
         out["llm_error"] = str(e)
     try:

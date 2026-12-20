@@ -43,6 +43,19 @@ def _reset_protect():
     yield
 
 
+_LLM_SPOOL_DIR = tempfile.mkdtemp()
+_LLM_SPOOL_SEQ = [0]
+
+
+@pytest.fixture(autouse=True)
+def _isolate_llm_usage_spool(monkeypatch):
+    """AI 用量待補事件的本機暫存檔（llm.py，2026-12-20 D05）：每個測試用自己的檔名，
+    前一個測試留下的待補事件不會在後面的測試（或 importlib.reload(llm) 之後）被載回來。"""
+    _LLM_SPOOL_SEQ[0] += 1
+    monkeypatch.setenv("LLM_USAGE_SPOOL", os.path.join(_LLM_SPOOL_DIR, f"spool_{_LLM_SPOOL_SEQ[0]}.jsonl"))
+    yield
+
+
 @pytest.fixture(autouse=True)
 def _reset_source_watch():
     """資料來源連續失敗計數（source_watch，2026-12-17）是模組層狀態：前一個測試累積的失敗／已告警，

@@ -699,6 +699,11 @@ class StateStore:
             self._ensure_gate()
         except Exception as e:
             logger.warning(f"建立 notice_gate 表失敗（第一次使用時再試）: {e}")
+        # 2026-12-20 D05：AI 用量事件表在啟動時建立（請求路徑不跑 DDL）；啟動當下失敗才在使用時補建（最多每 10 分鐘一次）。
+        try:
+            self._ensure_llm_usage_events()
+        except Exception as e:
+            logger.warning(f"建立 llm_usage_events 表失敗（使用時再試）: {e}")
         # ★ 新增：2026-09-16——回應三方AI交叉比對（Perplexity/ChatGPT/Gemini）中
         # ChatGPT提出的建議：訊號的「參考價位」（產生訊號當下的價格，即現有的
         # entry_price/current_price欄位）跟「使用者實際成交價」目前是同一個概念，
@@ -1917,6 +1922,97 @@ class StateStore:
     #   （帳本開啟時 job_report_delivery_retry 在 08–13 時與 21–23 時每 10 分鐘補送，00 時那一輪只記過期事件、不送。）
     #   休市日（週末、國定假日）不產生也不推播報告。部署前確認當天已過的報告閘門是 done，部署後看一次站主頁「報告未完成段落」。
     _gate_ready = False
+
+    # ── AI 用量事件（2026-12-20 工程審查 D05）──
+    # 原本 AI 用量整份存在 meta「llm_usage」，每次記帳讀-改-寫；鎖只在程序內，部署時新舊實例重疊會互相覆蓋（少算）。
+    # 改為每次 LLM 呼叫寫一筆唯一事件（event_id 主鍵，重送 ON CONFLICT DO NOTHING 不重複計），每日總量用 SUM 取得。
+    # 權杖數或成本拿不到就存 NULL（未知），不補 0。舊的 meta 鍵保留唯讀，作為改版前的歷史（llm.py 合併顯示）。
+    _llm_usage_ready = False
+    _llm_usage_try_at = 0.0
+    LLM_USAGE_DDL = ("CREATE TABLE IF NOT EXISTS llm_usage_events ("
+                     "event_id TEXT PRIMARY KEY, occurred_at TEXT NOT NULL, tpe_day TEXT NOT NULL, "
+                     "provider TEXT NOT NULL, model TEXT, usage_source TEXT NOT NULL, usage_status TEXT NOT NULL, "
+                     "in_tokens BIGINT, out_tokens BIGINT, cost_usd DOUBLE PRECISION, origin TEXT, recorded_at TEXT)")
+    LLM_USAGE_INDEX = "CREATE INDEX IF NOT EXISTS idx_llm_usage_day ON llm_usage_events(tpe_day, provider)"
+
+    def _ensure_llm_usage_events(self):
+        import time as _t
+        self._llm_usage_try_at = _t.time()
+        with self._conn() as conn:
+            conn.execute(self.LLM_USAGE_DDL)
+            conn.execute(self.LLM_USAGE_INDEX)
+        self._llm_usage_ready = True
+
+    def _llm_usage_table_ok(self) -> bool:
+        """表已確認存在回 True。啟動建表失敗時，使用時補建一次（距上次嘗試 10 分鐘以上才再試），平常不跑 DDL。"""
+        import time as _t
+        if self._llm_usage_ready:
+            return True
+        if _t.time() - self._llm_usage_try_at < 600:
+            return False
+        try:
+            self._ensure_llm_usage_events()
+        except Exception as e:
+            logger.warning(f"llm_usage_events 補建失敗：{e}")
+        return self._llm_usage_ready
+
+    def insert_llm_usage_events(self, events) -> bool:
+        """在同一筆交易內寫入多筆 AI 用量事件；同一個 event_id 重送不重複（ON CONFLICT DO NOTHING）。
+        回傳 True＝這些事件都已在資料庫裡（新寫入或早已存在）；False＝寫入失敗，呼叫端保留待補、下次重送。"""
+        events = list(events or [])
+        if not events:
+            return True
+        if not self._llm_usage_table_ok():
+            return False
+        sql = ("INSERT INTO llm_usage_events(event_id,occurred_at,tpe_day,provider,model,usage_source,usage_status,"
+               "in_tokens,out_tokens,cost_usd,origin,recorded_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) "
+               "ON CONFLICT (event_id) DO NOTHING")
+        now = datetime.now(timezone.utc).isoformat()
+        try:
+            with self._conn() as conn:
+                for ev in events:
+                    conn.execute(sql, (ev["event_id"], ev["occurred_at"], ev["tpe_day"], ev["provider"], ev.get("model"),
+                                       ev["usage_source"], ev["usage_status"], ev.get("in_tokens"), ev.get("out_tokens"),
+                                       ev.get("cost_usd"), ev.get("origin"), now))
+            return True
+        except Exception as e:
+            logger.warning(f"insert_llm_usage_events: {e}")
+            return False
+
+    def read_llm_usage_summary(self):
+        """AI 用量事件依（台北日期, 供應商）加總，另附最近一筆。回傳 ("ok", {"daily": [...], "last": {...}|None, "events": n})
+        或 ("error", None)（讀不到：呼叫端應顯示未知，不可當成 0）。"""
+        if not self._llm_usage_table_ok():
+            return ("error", None)
+        try:
+            with self._conn() as conn:
+                rows = conn.execute(
+                    "SELECT tpe_day, provider, COUNT(*) AS calls, SUM(in_tokens) AS tin, SUM(out_tokens) AS tout, "
+                    "SUM(CASE WHEN in_tokens IS NULL OR out_tokens IS NULL THEN 1 ELSE 0 END) AS tok_unknown, "
+                    "SUM(CASE WHEN usage_status <> 'confirmed' THEN 1 ELSE 0 END) AS unconfirmed, "
+                    "SUM(cost_usd) AS cost, SUM(CASE WHEN cost_usd IS NULL THEN 1 ELSE 0 END) AS cost_unknown "
+                    "FROM llm_usage_events GROUP BY tpe_day, provider").fetchall()
+                last = conn.execute(
+                    "SELECT occurred_at, provider, model, in_tokens, out_tokens, usage_source, usage_status "
+                    "FROM llm_usage_events ORDER BY occurred_at DESC, event_id DESC LIMIT 1").fetchone()
+        except Exception as e:
+            self._read_failed()
+            logger.warning(f"read_llm_usage_summary: {e}")
+            return ("error", None)
+
+        def _i(v):
+            return None if v is None else int(v)
+        daily = [{"day": r["tpe_day"], "provider": r["provider"], "calls": int(r["calls"] or 0),
+                  "in": _i(r["tin"]), "out": _i(r["tout"]), "tokens_unknown": int(r["tok_unknown"] or 0),
+                  "unconfirmed": int(r["unconfirmed"] or 0),
+                  "cost_usd": None if r["cost"] is None else float(r["cost"]), "cost_unknown": int(r["cost_unknown"] or 0)}
+                 for r in rows]
+        lst = None
+        if last:
+            lst = {"at": last["occurred_at"], "provider": last["provider"], "model": last["model"],
+                   "in": _i(last["in_tokens"]), "out": _i(last["out_tokens"]),
+                   "usage_source": last["usage_source"], "usage_status": last["usage_status"]}
+        return ("ok", {"daily": daily, "last": lst, "events": sum(d["calls"] for d in daily)})
 
     def _ensure_gate(self):
         if not self._gate_ready:
