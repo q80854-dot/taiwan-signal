@@ -16,12 +16,20 @@ function diagValueHtml(v){
   }
   return safe(v);
 }
+/* 12/20 工程審查 D04：風控每日虧損兩個來源的狀態（只有站主的診斷端點有這個欄位） */
+const _RK_ST={ok:['兩個來源都可讀','var(--ok)'],partial:['只有一個來源可讀（降級判斷）','var(--warn)'],unavailable:['兩個來源都讀不到：暫停新增訊號','var(--alert)'],calendar_uncertain:['交易日曆無法確認：暫停新增訊號','var(--alert)'],unknown:['讀不到','var(--t3)']};
+function diagRiskHtml(r){if(!r)return '';const st=_RK_ST[r.state]||_RK_ST.unknown;
+  const src=(r.sources||[]).map(x=>`<div style="font-size:11px;color:var(--t3)">${safe(x.name)}：${x.state==='ok'?'可讀':'讀不到'}${x.updated_at?'（'+safe(x.updated_at)+'）':''}</div>`).join('');
+  const SZ={meta:'meta 紀錄',signals:'signals 表',both:'兩邊相同',memory:'本程序記憶體'};
+  const days=Object.entries(r.by_day||{}).map(([d,v])=>`<div style="font-size:11px;color:var(--t3)">${safe(d)}：TWD ${Number(v).toLocaleString()}（採用 ${safe(SZ[(r.decision_source||{})[d]]||'—')}）</div>`).join('');
+  return `<div class="kv"><span>風控每日虧損來源</span><span style="color:${st[1]}"><div style="text-align:left">${st[0]}${r.exceeded?'・已熔斷'+(r.blocking_day?'（'+safe(r.blocking_day)+'）':''):''}`
+    +`<div style="font-size:11px;color:var(--t3)">檢查時間 ${safe(r.checked_at||'—')}（台北）；${safe(r.rule||'')}</div>${src}${days}</div></span></div>`;}
 async function fetchDiag(){
   if(!await adGuard(fetchDiag))return;
   try{
     const r0=await fetch('/api/diagnostics');if(r0.status===401){adLock('登入已逾時，請重新登入。');return;}
-    const d=await r0.json();
-    document.getElementById('diag-body').innerHTML=Object.entries(d).map(([k,v])=>{
+    const d=await r0.json();const rk=d.risk_daily_loss;delete d.risk_daily_loss;
+    document.getElementById('diag-body').innerHTML=diagRiskHtml(rk)+Object.entries(d).map(([k,v])=>{
       const isPlain=(v===null||v===undefined||typeof v!=='object');
       const s=String(v);
       const color=isPlain&&s.includes('✅')?'var(--ok)':isPlain&&s.includes('❌')?'var(--alert)':'var(--t1)';
