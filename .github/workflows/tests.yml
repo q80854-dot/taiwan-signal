@@ -49,3 +49,4 @@ jobs:
           tests/test_u03_b7_1220.py
           tests/test_ux_devices_1220_browser.py
           tests/test_radar_1220_browser.py
+          tests/test_design_polish_1220_browser.py
