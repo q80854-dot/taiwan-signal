@@ -229,3 +229,41 @@ def get_listed_watch():
         res["source"] = "TWSE 處置股票／注意股票公告（上市）＋ TPEx OpenAPI 處置有價證券／注意股票（上櫃，名稱後標「櫃」）"
         return res
     return _cached("watch", 1800, _do)
+
+
+def stored_fallback(days=21):
+    """★ 2026-12-20 載入效能：官方來源回應慢、背景仍在抓時，網頁先看的內容——只讀記憶體快取（含已過期）與資料庫
+    最後一份成功的名單，不對外連線。回傳 (ex, watch)：
+    · 除權息：記憶體快取（過期也照用，fetched_at 是實際向官方抓取的時間）；沒有就用資料庫各市場最後一份預告表
+      （stale_markets 標「沿用 日期」），都沒有的市場列入 unavailable_markets，另帶 error（畫面顯示讀取中，不當成沒有除權息）。
+    · 處置／注意：記憶體快取；沒有就用資料庫最後一份上市名單（每列 stale_as_of），上櫃列入 errors（讀取中）。
+    每份另帶 pending=True。"""
+    today = _tw_taipei_today()
+    c = _cache.get(f"ex{days}")
+    if c and isinstance(c[1], dict):
+        ex = dict(c[1], pending=True)
+    else:
+        items, stale, unavailable = [], [], []
+        for m in ("上市", "上櫃"):
+            old, as_of = _load_last_good(m, today)
+            if old is not None:
+                items += old
+                stale.append(f"{m}（沿用 {as_of}）")
+            else:
+                unavailable.append(m)
+        lo, hi = today.isoformat(), (today + dt.timedelta(days=days)).isoformat()
+        items = sorted([x for x in items if lo <= x.get("date", "") <= hi], key=lambda x: (x["date"], x["code"]))
+        ex = {"items": items, "errors": ["官方來源讀取中（背景繼續抓取）"], "as_of": lo, "stale_markets": stale,
+              "unavailable_markets": unavailable, "fetched_at": None, "pending": True,
+              "source": "TWSE OpenAPI TWT48U_ALL（上市）／TPEx OpenAPI tpex_exright_prepost（上櫃）"}
+        if not items:
+            ex["error"] = "除權息預告表讀取中，請稍後重試"
+    w = _cache.get("watch")
+    if w and isinstance(w[1], dict):
+        wt = dict(w[1], pending=True)
+    else:
+        wt = {"disposal": [], "attention": [], "errors": ["官方來源讀取中（背景繼續抓取）", "上櫃: 讀取中"], "pending": True,
+              "source": "TWSE 處置股票／注意股票公告（上市）＋ TPEx OpenAPI 處置有價證券／注意股票（上櫃，名稱後標「櫃」）"}
+        for key in ("disposal", "attention"):
+            _watch_fallback(wt, key)
+    return ex, wt

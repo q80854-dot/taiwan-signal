@@ -173,7 +173,7 @@ function go(id){
   if(id==='marketoverview'){try{m6Load();}catch(e){console.error(e);}}
   if(id==='market'){try{e6Load();}catch(e){console.error(e);}}
   if(id==='signals'){renderSignals();try{s8Load();}catch(e){console.error(e);}}
-  if(id==='radar'&&!_radarLoaded)fetchRadar('growth');
+  /* 12/20 雷達改版：舊版榜單區塊早已隱藏（15a），不再每次進頁就多抓一份 kind=growth（冷啟動時會和 kind=all 搶同一把鎖） */
   if(id==='radar'){try{f7Load();}catch(e){console.error(e);}}
   if(id==='backtest'){try{b7Load();}catch(e){console.error(e);}}
   if(id==='report'){try{r7Load();}catch(e){console.error(e);}}
@@ -215,7 +215,7 @@ function goToInstrument(ticker){
 // 直接印出來使用者看不懂。這裡只在前端顯示時轉成西元 YYYY-MM，不動後端資料。
 // Codex #285 第 3 輪：個股研究資料同一網址並行時只送一次（不做快取，只合併同時發出的請求）
 const _rsInflight={};
-function rsJson(u){const p=_rsInflight[u]||(_rsInflight[u]=(()=>{const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),125000);   // 比後端 gunicorn 逾時（120 秒）稍長：不讓原本會成功的慢查詢失敗；卡住時之後的呼叫能重新送出
+function rsJson(u){const p=_rsInflight[u]||(_rsInflight[u]=(()=>{const ac=new AbortController(),tm=setTimeout(()=>ac.abort(new DOMException('讀取逾時，請稍後重試','TimeoutError')),30000);   // 2026-12-20：後端研究端點已改成最多等約 8 秒（逾時回 pending），前端 30 秒保底即可（原本 125 秒）
     return fetch(u,{cache:'no-store',signal:ac.signal}).then(r=>r.json()).finally(()=>{clearTimeout(tm);delete _rsInflight[u];});})());
   return p.then(j=>typeof structuredClone==='function'?structuredClone(j):JSON.parse(JSON.stringify(j)));}   // 每個呼叫端各拿一份，彼此修改不互相影響
 /* 2026-12-03 外行人首測 #19：全站一律用西元年。官方／FinMind 的民國年期別（115Q3、115年第2季、115年、1151202、115/12/02）在顯示時換成西元 */

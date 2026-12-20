@@ -73,6 +73,7 @@ _blacklist_refreshed_at = 0.0
 # ・掃描（sync=True）或沒有可用舊名單 → 同步等這一次更新完成，排除名單仍維持 15 分鐘新鮮度。
 _BLACKLIST_STALE_OK = 3600
 _blk_lock = threading.Lock()
+_BLK_WEB_WAIT = 1.5     # 2026-12-20：網頁請求等處置／注意股名單最多幾秒（見 _refresh_blacklist_if_stale）
 
 
 def _blacklist_do_refresh():
@@ -112,6 +113,17 @@ def _refresh_blacklist_if_stale(sync: bool = False):
                 _blk_lock.release()
                 raise
         return
+    if not sync:
+        import req_budget as _rb
+        if _rb.in_request():
+            # ★ 2026-12-20 載入效能：網頁請求不陪等處置／注意股名單下載（多個官方端點，逾時時要等數十秒）。
+            # 背景更新（同一時間只一份），最多等 _BLK_WEB_WAIT 秒（已有人在更新就不再等）；等不到這次照現有名單（與刷新失敗時「沿用舊名單」同一處理），
+            # 背景完成後下一個請求就用新名單。
+            try:
+                _rb.run("blacklist_refresh", lambda: _refresh_blacklist_if_stale(sync=True), _BLK_WEB_WAIT, join_budget=0.0)
+            except _rb.Pending:
+                pass
+            return
     with _blk_lock:
         if time.time() - _blacklist_refreshed_at < _BLACKLIST_TTL:
             return          # 等鎖期間別人已經更新好了
@@ -1072,7 +1084,40 @@ def _get_raw_universe_inner(force_refresh=False) -> Dict:
         else:
             logger.info("官方日行情的資料日期已過期，重新下載")
 
+    if not force_refresh:
+        import req_budget as _rb
+        if _rb.in_request():
+            return _raw_for_web(_rb)
     return _download_raw_universe_once()
+
+
+_RAW_WEB_WAIT = 1.0          # 手上有上一份清單時，網頁最多等新下載幾秒（正常下載約 1～3 秒；先回上一份、背景更新）
+_RAW_WEB_WAIT_COLD = 8.0     # 完全沒有清單（全新部署、資料庫也沒有）時最多等幾秒
+
+
+def _raw_for_web(_rb) -> Dict:
+    """★ 2026-12-20 載入效能：網頁請求需要重新下載全市場清單時（快取過期、資料日期落後），不再由網頁執行緒同步下載。
+    故障注入（證交所／櫃買逾時）：漲跌家數、排行、類股、篩選器、個股頁全部卡在這裡等下載（各 9 秒～數分鐘）。
+    改成背景下載（同一時間只一份，見 _download_raw_universe_once），網頁最多等 _RAW_WEB_WAIT 秒；
+    等不到就先用上一份清單（記憶體→硬碟→資料庫）。上一份清單每一列都帶自己的行情日期，上市／上櫃日期分開標示
+    （get_universe_data_meta），不會被當成今天；背景下載完成後下一個請求就是新的。
+    完全沒有清單時最多等 _RAW_WEB_WAIT_COLD 秒，仍等不到就丟 req_budget.Pending（端點照實回讀取失敗，不回空清單）。
+    排程、掃描（非網頁請求）不經過這裡，照舊同步下載。"""
+    prev = _raw_mem_cache
+    if not (isinstance(prev, dict) and prev.get("stocks")):
+        prev = _read_raw_from_disk()
+    if not (isinstance(prev, dict) and prev.get("stocks")):
+        prev = _load_raw_from_db()
+    has_prev = isinstance(prev, dict) and bool(prev.get("stocks"))
+    try:
+        return _rb.run("universe_raw", _download_raw_universe_once,
+                       _RAW_WEB_WAIT if has_prev else _RAW_WEB_WAIT_COLD,
+                       join_budget=0.0 if has_prev else None)
+    except _rb.Pending:
+        if has_prev:
+            logger.info("品種清單：背景下載中，本次網頁請求先用上一份清單（各列照實帶行情日期）")
+            return prev
+        raise
 
 
 _RAW_DL_LOCK = threading.Lock()

@@ -23,15 +23,25 @@ const f7NA=(k,A)=>(_x7.fErr&&!(A||[]).length)||f7Miss(k).length>0;
 const f7MkName=m=>m==='TSE'?'上市':'上櫃';
 function f7MissTxt(k){const m=f7Miss(k);if(!m.length)return'';return'（'+(m.length===1?f7MkName(m[0])+'估值暫時讀不到，名單只含'+(m[0]==='TSE'?'上櫃':'上市')+'公司':'估值暫時讀不到')+'）';}
 function f7StaleTxt(k){const ms=f7Miss(k);const m=(_x7.fvs||[]).filter(x=>!ms.includes(x));   /* 已標成讀不到的市場不再說沿用（UI5 複審 LOW-4） */return m.length?'（'+m.map(f7MkName).join('、')+'估值這次沒更新，沿用較早的資料）':'';}
-async function f7Load(){
-  const j=await x6Get('/api/fundamentals_radar?kind=all',600e3);if(j&&(j.valuation_missing||(j.valuation_stale_markets||[]).length))_x6.t['/api/fundamentals_radar?kind=all']=0;   /* 估值缺漏的結果不在瀏覽器留 10 分鐘，下次切回就重抓 */_x7.f=(j&&j.rows)||[];_x7.fc=(j&&j.count)||null;_x7.fvd=(j&&j.valuation_dates)||null;_x7.fvm=!!(j&&j.valuation_missing);_x7.fvmk=(j&&j.valuation_missing_markets)||[];_x7.fvf=(j&&j.valuation_missing_fields)||null;_x7.fvs=(j&&j.valuation_stale_markets)||[];_x7.fErr=!j||!!j.error;
+/* 2026-12-20 基本面雷達改版：名單可排序／選欄位／搜尋與自訂條件、地圖改 canvas（原本 1,150 個 SVG 圓點）、
+   個股摘要面板加營收與獲利趨勢、估值區間與同業比較、六面向逐項明細；手機與平板的摘要改成底部面板（點選才載入個股財報） */
+async function f7Load(rt){
+  const j=await x6Get('/api/fundamentals_radar?kind=all',600e3);
+  /* 12/20 載入效能：後端最多等 8 秒，重啟後第一次還在背景抓月營收與估值時回 503（讀取中）。還沒有任何名單時維持骨架、
+     每 5 秒自動再試（最多 12 次，約 1 分鐘），不先顯示「讀取失敗」；離開雷達頁就停 */
+  rt=rt|0;if(!j&&!(_x7.f||[]).length&&rt<12){if(window._curPage==='radar'){const sk=document.querySelector('#f7-body .skel-wrap');if(sk&&!document.getElementById('f7-wait'))sk.insertAdjacentHTML('afterend','<p id="f7-wait" class="o-lbl" role="status" style="margin-top:12px">正在讀取全市場月營收與估值（重新啟動後第一次較久），稍候自動顯示…</p>');setTimeout(()=>{if(window._curPage==='radar')f7Load(rt+1);},5000);}return;}if(j&&(j.stale||j.valuation_missing||(j.valuation_stale_markets||[]).length))_x6.t['/api/fundamentals_radar?kind=all']=0;   /* 估值缺漏的結果不在瀏覽器留 10 分鐘，下次切回就重抓 */_x7.f=(j&&j.rows)||[];_x7.fc=(j&&j.count)||null;_x7.fvd=(j&&j.valuation_dates)||null;_x7.fvm=!!(j&&j.valuation_missing);_x7.fvmk=(j&&j.valuation_missing_markets)||[];_x7.fvf=(j&&j.valuation_missing_fields)||null;_x7.fvs=(j&&j.valuation_stale_markets)||[];_x7.fErr=!j||!!j.error;
+  _x7.fga=(j&&j.generated_at)||null;
   if(!_x7.sel&&_x7.f.length)_x7.sel=_x7.f[0].code;
-  f7Draw();f7Pick(_x7.sel,true);
+  f7Draw();if(!f7Mob())f7Pick(_x7.sel,true);
 }
-function f7Set(k){_x7.fp=k;const L=_x7.f.filter(F7_P.find(p=>p[0]===k)[3]);if(L.length&&!L.some(r=>r.code===_x7.sel))_x7.sel=L[0].code;f7Draw();f7Pick(_x7.sel,true);}
+function f7Set(k){_x7.fp=k;_f7.lim=f7Pg();const L=f7Sort(f7Filt());if(L.length&&!L.some(r=>r.code===_x7.sel))_x7.sel=L[0].code;f7Draw();if(!f7Mob())f7Pick(_x7.sel,true);}
+/* 點選股票：桌機只換選取標示並載入右側摘要（不重畫整頁）；手機／平板開底部面板，面板關著不抓個股財報 */
 async function f7Pick(code,quiet){
-  if(!code)return;_x7.sel=code;if(!quiet)f7Draw();
-  if(!_x7.fm[code]){try{_x7.fm[code]=await rsJson('/api/finmind/stock/'+encodeURIComponent(code));}catch(e){_x7.fm[code]={};}}
+  if(!code)return;_x7.sel=code;
+  if(!quiet){f7MarkSel();if(f7Mob())f7Sheet(true);}
+  if(f7Mob()&&!_f7.sheet)return;
+  f7Side();
+  if(!_x7.fm[code]){let d;try{d=await rsJson('/api/finmind/stock/'+encodeURIComponent(code));}catch(e){d={_err:true};}_x7.fm[code]=d&&typeof d==='object'?d:{_err:true};}
   if(_x7.sel===code)f7Side();
 }
 // 2026-12-04 財經觀察員 #18：每月 1～10 日各公司公布進度不同，月營收期別取多數，並註明有幾家仍是前一期
@@ -39,51 +49,51 @@ function f7Period(A){const c={};(A||[]).forEach(r=>{if(r&&r.period)c[r.period]=(
   if(!ks.length)return '—';const o=(A||[]).length-c[ks[0]];return v5E(fmtMinguoYM(ks[0]))+(o>0?`（另 ${o} 檔為其他月份）`:'');}
 /* 12/06 UI5：估值（本益比／殖利率／淨值比）資料日——證交所、櫃買中心各自標；來源沒附日期顯示「—」 */
 function f7ValD(v){if(!v)return '資料日 —';const f=d=>d?x6Md(d):'—';return v.TSE&&v.TSE===v.OTC?`${f(v.TSE)}（證交所、櫃買中心）`:`上市 ${f(v.TSE)}・上櫃 ${f(v.OTC)}`;}
+/* 目前條件列：預設條件＋自訂條件（可單獨移除）＋符合檔數；估值缺漏／沿用舊值照實標出 */
+function f7Rules(A,L,P){const ru=document.getElementById('f7-rules');if(!ru)return;
+  const cu=f7Custom().map(c=>`<button type="button" class="f7-rule rd-chip" data-act="unf" data-f="${c[0]}" aria-label="移除條件：${v5E(c[1])}">${v5E(c[1])}<i aria-hidden="true">✕</i></button>`).join('');
+  ru.innerHTML=`<span class="rd-cl">目前條件</span>${P[4].map(r=>`<span class="f7-rule">${r}</span>`).join('')}${cu}<span class="rd-cnt" role="status">符合 ${f7NA(_x7.fp,A)?'—':L.length} 檔${f7MissTxt(_x7.fp)}${f7StaleTxt(_x7.fp)}</span>`;}
 function f7Draw(){
   const pr=document.getElementById('f7-pr'),ru=document.getElementById('f7-rules'),el=document.getElementById('f7-body');if(!el)return;
-  const A=_x7.f||[],P=F7_P.find(p=>p[0]===_x7.fp),L=A.filter(P[3]).sort((a,b)=>(b.score||0)-(a.score||0)||b.yoy-a.yoy);
-  pr.innerHTML=F7_P.map(p=>`<button class="${p[0]===_x7.fp?'on':''}" onclick="f7Set('${p[0]}')"><b>${p[1]}</b><small>${p[2]}</small><span class="n">${f7NA(p[0],A)?'—':A.filter(p[3]).length} 檔</span></button>`).join('');
-  ru.innerHTML=`<span style="font-size:12px;color:var(--t3);margin-right:4px">目前條件</span>${P[4].map(r=>`<span class="f7-rule">${r}</span>`).join('')}<span style="font-size:12px;color:var(--t3);margin-left:8px">符合 ${f7NA(_x7.fp,A)?'—':L.length} 檔${_x7.fc&&_x7.fc>_x7.f.length?'（資料只取前 '+_x7.f.length+' 檔，可能不完整）':''} · 點選下方列表的股票看雷達 · 月營收 ${f7Period(A)} · 本益比／殖利率／淨值比 ${f7ValD(_x7.fvd)}${f7MissTxt(_x7.fp)}${f7StaleTxt(_x7.fp)}</span><div style="flex-basis:100%;font-size:12px;color:var(--t3);margin-top:6px">名單不含金融保險股與單月營收未滿 1 億的公司；去年同月營收未滿 0.8 億或年增逾 300% 多為一次性認列，也不列入。</div>`;
-  // 成長 × 估值地圖
-  // 2026-10-29：手機改用直式比例、不拉伸（文字與圓不再變形），標籤做簡易防重疊
-  const mob=window.innerWidth<640,W=mob?360:760,H=mob?420:380,L0=mob?34:50,R0=W-(mob?10:20),T0=20,B0=H-(mob?28:30);
-  const X=v=>L0+(Math.max(-50,Math.min(150,v))+50)/200*(R0-L0),Y=v=>B0-Math.max(0,Math.min(45,v))/45*(B0-T0);
-  const hit=new Set(L.map(r=>r.code)),lab=new Set(L.slice(0,mob?5:10).map(r=>r.code));lab.add(_x7.sel);
-  const dots=A.filter(r=>r.pe>0).map(r=>{const me=r.code===_x7.sel,h=hit.has(r.code),rr=Math.min(mob?10:16,(mob?2.5:3)+Math.sqrt(r.revenue_yi||0)*(mob?.35:.55));return {r,me,h,rr,x:X(r.yoy),y:Y(r.pe),cl:r.yoy>150||r.yoy<-50||r.pe>45};}).sort((a,b)=>(a.me-b.me)||(a.h-b.h));
-  const fs=mob?9:10,boxes=[[L0+4,T0+12-(mob?10:11)-1,(mob?10:11)*8+10],[R0-4-(mob?10:12)*8-10,B0-8-(mob?10:12)-1,(mob?10:12)*8+10]],labs=[];   /* 12/06 UI5：股票標籤避開左上、右下的角落說明文字（不再疊字） */
-  [...dots].sort((a,b)=>(b.me-a.me)||(b.h-a.h)).forEach(d=>{if(!(lab.has(d.r.code)&&(d.h||d.me)))return;const w=String(d.r.name).length*fs*1.02+4,x0=Math.max(L0,Math.min(R0-w,d.x-w/2)),y0=d.y-d.rr-4-fs;if(!d.me&&boxes.some(b=>x0<b[0]+b[2]&&x0+w>b[0]&&y0<b[1]+fs+2&&y0+fs+2>b[1]))return;boxes.push([x0,y0,w]);labs.push(`<text x="${(x0+w/2).toFixed(1)}" y="${(y0+fs).toFixed(1)}" text-anchor="middle" style="font:${d.me?600:500} ${fs}px var(--sans);fill:var(--ink);pointer-events:none;paint-order:stroke;stroke:var(--s1);stroke-width:3px">${v5E(d.r.name)}</text>`);});
-  const xt=mob?[0,50,100,150]:[-40,0,40,80,120];
-  const svg=`<svg viewBox="0 0 ${W} ${H}" style="display:block;width:100%;height:auto;max-height:${mob?460:380}px" role="img" aria-label="營收成長與本益比散佈圖"><rect x="${X(20).toFixed(1)}" y="${Y(15).toFixed(1)}" width="${(R0-X(20)).toFixed(1)}" height="${(B0-Y(15)).toFixed(1)}" style="fill:#1f9d5a;fill-opacity:.1"/>
-    <text x="${R0-4}" y="${B0-8}" text-anchor="end" style="font:600 ${mob?10:12}px var(--sans);fill:#1f9d5a">高成長 · 低估值</text><text x="${L0+6}" y="${T0+12}" style="font:500 ${mob?10:11}px var(--sans);fill:var(--t3)">低成長 · 高估值</text>
-    ${xt.map(v=>`<path d="M${X(v).toFixed(1)} ${T0}V${B0}" stroke="var(--line)"/><text x="${X(v).toFixed(1)}" y="${H-8}" text-anchor="${X(v)>=R0-1?'end':'middle'}" style="font:400 ${fs}px var(--mono);fill:var(--t3)">${v>0?'+':''}${v}%</text>`).join('')}
-    ${[0,10,20,30,40].map(v=>`<path d="M${L0} ${Y(v).toFixed(1)}H${R0}" stroke="var(--line)"/><text x="${L0-6}" y="${(Y(v)+3).toFixed(1)}" text-anchor="end" style="font:400 ${fs}px var(--mono);fill:var(--t3)">${v}x</text>`).join('')}
-    ${dots.map(d=>`<circle cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="${d.rr.toFixed(1)}" fill="${d.me?'var(--acc)':d.h?'rgba(111,85,224,.35)':'var(--s3)'}" stroke="${d.me?'var(--ink)':'none'}" stroke-width="2" style="cursor:pointer" onclick="f7Pick('${jsA(d.r.code)}')"><title>${d.cl?'（超出圖表範圍，畫在邊緣）':''}${v5E(d.r.name)} 年增 ${x6Pct(d.r.yoy)}・本益比 ${v5F(d.r.pe,1)}</title></circle>`).join('')}${labs.join('')}</svg>`;
-  /* 2026-12-04 設計觀察員 #11：超出範圍的公司畫在邊緣，圖內右上註明各邊緣有幾檔（滑過圓點也會寫「超出圖表範圍」）；手機最右刻度靠右不被切 */
-  const nP=dots.filter(d=>d.r.pe>45).length,nH=dots.filter(d=>d.r.yoy>150).length,nL=dots.filter(d=>d.r.yoy<-50).length,edg=[nP?`本益比 >45 倍 ${nP} 檔畫在上緣`:'',nH?`年增 >150% ${nH} 檔畫在右緣`:'',nL?`年增 <−50% ${nL} 檔畫在左緣`:''].filter(Boolean).join('、');
-  const map=v5Card('o-c8','成長 × 估值地圖','橫軸單月營收年增 · 縱軸本益比 · 圓大小＝月營收 · 紫色為符合條件'+(edg?' · 超出範圍：'+edg:''),svg);
-  const side=`<section class="o-card o-c4" id="f7-side"><div class="o-cb">${v5Empty('載入中…','')}</div></section>`;
-  const tbl=v5Card('o-c12','篩選結果',(f7NA(_x7.fp,A)?'依綜合分數排序 · —':`依綜合分數排序 · 顯示前 ${Math.min(40,L.length)} / ${L.length} 檔`),L.length?`<div style="overflow-x:auto"><table class="r-t f7-t"><thead><tr><th>股票</th><th>月營收（億）</th><th>單月年增</th><th>月增</th><th>累計年增</th><th>本益比</th><th>淨值比</th><th>殖利率</th><th>分數</th><th class="own-only"></th></tr></thead><tbody>${L.slice(0,40).map((r,i)=>`<tr class="${r.code===_x7.sel?'sel':''}" onclick="f7Pick('${jsA(r.code)}')" style="cursor:pointer"><td><span style="display:inline-flex;align-items:center;gap:8px">${v4oAv(r.name,i)}<span style="font-weight:500;color:var(--ink)">${v5E(r.name)}<small style="display:block;font:400 11px var(--mono);color:var(--t3)">${v5E(r.code)} · ${v5E(secS(r.sector||''))}</small></span></span></td><td>${v5F(r.revenue_yi,1)}</td><td class="${v5C(r.yoy)}">${x6Pct(r.yoy)}</td><td class="${v5C(r.mom)}">${x6Pct(r.mom)}</td><td class="${v5C(r.cum_yoy)}">${x6Pct(r.cum_yoy)}</td><td>${r.pe?v5F(r.pe,1):'—'}</td><td>${r.pb?v5F(r.pb,2):'—'}</td><td>${r.yield==null?'—':r.yield_anomaly?`<span class="o-tag warn" title="殖利率 >15%，多為除權息基準/面額/拆分/幣別/單位等資料問題，待核對；不列為高殖利率">${v5FP(r.yield,1)} ⚠待核對</span>`:v5Yld(r.yield)}</td><td><span style="display:inline-flex;align-items:center;gap:8px"><span class="o-bar" style="width:56px;height:6px;background:var(--s3)"><i style="flex:${r.score||0};background:var(--ink)"></i><i style="flex:${100-(r.score||0)}"></i></span><b style="font-weight:500">${r.score??'—'}</b></span></td><td class="own-only">${r.has_signal?'<span class="o-tag solid-up">訊號</span>':''}</td></tr>`).join('')}</tbody></table></div>`:(_x7.fErr&&!A.length?v5Empty('基本面資料讀取失敗','稍後重新整理再試一次；這不代表沒有符合條件的股票。'):f7NA(_x7.fp,A)?v5Empty('估值資料暫時讀不到','本益比、殖利率這次讀不到，這個條件無法判斷；不代表沒有符合條件的股票。'):v5Empty('沒有符合條件的股票','')));
-  el.innerHTML=x6FailNote([['月營收與估值','/api/fundamentals_radar?kind=all']])+map+side+tbl;f7Side();
+  const A=_x7.f||[],P=F7_P.find(p=>p[0]===_x7.fp)||F7_P[0],L=f7Sort(f7Filt());_f7.L=L;
+  pr.innerHTML=F7_P.map(p=>`<button type="button" class="${p[0]===_x7.fp?'on':''}" aria-pressed="${p[0]===_x7.fp}" onclick="f7Set('${p[0]}')"><b>${p[1]}</b><small>${p[2]}</small><span class="n">${f7NA(p[0],A)?'—':A.filter(p[3]).length} 檔</span></button>`).join('');
+  f7Head(A);f7Tools(A);f7Rules(A,L,P);
+  if(!el.querySelector('.rd-grid')){
+    el.innerHTML=`<div id="f7-fail"></div><div class="rd-grid"><div class="rd-main"><section class="o-card rd-mapc" id="f7-mapc"></section><section class="o-card rd-listc" id="f7-listc"></section></div><aside class="o-card rd-side" id="f7-side" aria-label="個股基本面摘要"></aside></div><div class="rd-foot" id="f7-foot"></div><div class="rd-scrim" id="f7-scrim" onclick="f7Sheet(false)"></div>`;
+    f7Wire(el);
+  }
+  document.getElementById('f7-fail').innerHTML=x6FailNote([['月營收與估值','/api/fundamentals_radar?kind=all']]);
+  f7MapCard(A);f7List(L,A);
+  document.getElementById('f7-foot').innerHTML=`<div><b>資料日期</b>月營收 ${f7Period(A)} · 本益比／殖利率／淨值比 ${f7ValD(_x7.fvd)}${_x7.fga?` · 名單整理於 ${v5E(String(_x7.fga).slice(5).replace('-','/'))}（台北）`:''}${_x7.fc&&_x7.fc>A.length?' · 資料只取前 '+A.length+' 檔，可能不完整':''}</div>
+    <div><b>名單範圍</b>名單不含金融保險股與單月營收未滿 1 億的公司；去年同月營收未滿 0.8 億或年增逾 300% 多為一次性認列，也不列入。</div>
+    <div><b>來源</b>月營收：證交所、櫃買中心 OpenAPI（公開資訊觀測站補位）；本益比／殖利率／淨值比：證交所、櫃買中心每日公布值；個股財報、近一年估值區間與 13 個月營收：FinMind（彙整公開資訊觀測站與證交所）。抓不到的欄位一律顯示「—」，不補值。</div>`;
+  f7Side();
 }
 function f7Side(){
   const box=document.getElementById('f7-side');if(!box)return;
-  const r=(_x7.f||[]).find(x=>x.code===_x7.sel);if(!r){box.innerHTML=`<div class="o-cb">${v5Empty('請選擇股票','')}</div>`;return;}
+  const r=(_x7.f||[]).find(x=>x.code===_x7.sel);if(!r){box.innerHTML=`<div class="o-cb">${v5Empty('請選擇股票','點名單或地圖上的公司，這裡會顯示營收趨勢、獲利、估值區間與同業比較。')}</div>`;return;}
   const fm=_x7.fm[r.code],C=fm&&fm.indicators?v5Checks(fm,v5IsFin(fm,null,r.sector)):null;
-  let radar=fm?'':v5Empty('財報資料載入中…',''),vNote='100 − 本益比近一年百分位';
+  let radar=fm?'':f7Skel(),vNote='100 − 本益比近一年百分位',axes='';
   const lv=k=>{const a=(C&&C.M[k])||[];return a.length?a[a.length-1]:{};};
   if(C){const gs=C.G.map(g=>{const k=g[1].filter(c=>c.ok!=null);return k.length?Math.round(k.filter(c=>c.ok).length/k.length*100):null;}),roa=lv('roa').value,pp=(fm.valuation&&fm.valuation.per)||{};
     vNote=pp.pctile!=null?'100 − 本益比近一年百分位':'本益比門檻分（≤15 倍 80 分、其餘 40 分；沒有本益比顯示「—」、不計入；沒有近一年百分位）';
     const dims=[['獲利',gs[0]],['成長',gs[1]],['安全',gs[2]],['效率',roa!=null?Math.max(0,Math.min(100,Math.round(roa/(C.fin?0.3:4)*100))):null],['現金流',gs[3]],['估值',pp.pctile!=null?100-pp.pctile:(r.pe>0&&r.pe<=15?80:r.pe>0?40:null)]];
     const pt=(i,rr)=>{const a=-Math.PI/2+i*2*Math.PI/6;return [120+rr*Math.cos(a),110+rr*Math.sin(a)];},poly=f=>dims.map((_,i)=>pt(i,f(i)).map(v=>v.toFixed(1)).join(',')).join(' ');
     /* 2026-12-06：缺資料的面向不畫成 0、也不閉合面積（與研究頁財務體質雷達同一口徑）；有缺面向時不給綜合分 */const _na=i=>C.fin&&(i===2||i===4)&&dims[i][1]==null,_dk=dims.filter(x=>x[1]!=null),miss=dims.filter((x,i)=>x[1]==null&&!_na(i)).length,_pi=dims.map((_,i)=>i).filter(i=>!_na(i)),tot=_dk.length&&!miss?Math.round(_dk.reduce((a,x)=>a+x[1],0)/_dk.length):null;
-    radar=`<svg viewBox="-36 0 312 230" style="width:312px;max-width:100%;height:auto;aspect-ratio:312/230" role="img" aria-label="基本面雷達圖">${[.25,.5,.75,1].map(s=>`<polygon points="${poly(()=>82*s)}" fill="none" stroke="var(--line2)"/>`).join('')}${miss?'':`<polygon points="${_pi.map(i=>pt(i,82*dims[i][1]/100).map(v=>v.toFixed(1)).join(',')).join(' ')}" fill="rgba(111,85,224,.18)" stroke="var(--acc)" stroke-width="2"/>`}${dims.map((x,i)=>{if(x[1]==null)return '';const [cx,cy]=pt(i,82*x[1]/100);return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3" style="fill:var(--acc)"/>`;}).join('')}${dims.map((x,i)=>{const c=Math.cos(-Math.PI/2+i*2*Math.PI/6),an=c>.2?'start':c<-.2?'end':'middle',[px,py]=pt(i,an==='middle'?(i===0?96:100):90);return `<text x="${px.toFixed(1)}" y="${(py+4).toFixed(1)}" text-anchor="${an}" style="font:500 11px var(--sans);fill:var(--t2)">${x[0]} ${x[1]==null?(_na(i)?'不適用':'—'):x[1]}</text>`;}).join('')}</svg>
-      <div style="display:flex;gap:14px"><span class="o-leg"><i style="background:var(--acc)"></i>${v5E(r.name)} 綜合 ${tot==null?'—':tot}${miss?`（${miss} 個面向沒有資料，資料不齊時不計綜合分、不畫面積）`:''}${C.fin?'（金融業：安全、現金流不適用，不列入）':''}</span><span class="o-leg">財報 ${v5E(C.period||'')}</span></div>`;}
+    radar=`<div class="rd-hex"><svg viewBox="-36 0 312 230" role="img" aria-label="六面向基本面雷達圖：${dims.map((x,i)=>x[0]+' '+(x[1]==null?(_na(i)?'不適用':'沒有資料'):x[1])).join('、')}">${[.25,.5,.75,1].map(s=>`<polygon points="${poly(()=>82*s)}" fill="none" stroke="var(--line2)"/>`).join('')}${miss?'':`<polygon points="${_pi.map(i=>pt(i,82*dims[i][1]/100).map(v=>v.toFixed(1)).join(',')).join(' ')}" fill="var(--acc)" fill-opacity=".16" stroke="var(--acc)" stroke-width="2"/>`}${dims.map((x,i)=>{if(x[1]==null)return '';const [cx,cy]=pt(i,82*x[1]/100);return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3" style="fill:var(--acc)"/>`;}).join('')}${dims.map((x,i)=>{const c=Math.cos(-Math.PI/2+i*2*Math.PI/6),an=c>.2?'start':c<-.2?'end':'middle',[px,py]=pt(i,an==='middle'?(i===0?96:100):90);return `<text x="${px.toFixed(1)}" y="${(py+4).toFixed(1)}" text-anchor="${an}" style="font:500 11px var(--sans);fill:var(--t2)">${x[0]} ${x[1]==null?(_na(i)?'不適用':'—'):x[1]}</text>`;}).join('')}</svg>
+      <div class="rd-hexk"><span class="rd-tot"><small>綜合</small><b>${tot==null?'—':tot}</b></span><span>${miss?`${miss} 個面向沒有資料，資料不齊時不計綜合分、不畫面積`:'六面向平均（0–100）'}${C.fin?'。金融業：安全、現金流不適用，不列入':''}<br><small>財報 ${v5E(C.period||'—')}</small></span></div></div>`;
+    axes=f7Axes(C,dims,roa,pp,r,_na);}
+  else if(fm&&fm._err)radar=`<div class="rd-err">${v5Empty('個股財報暫時讀不到','這不代表數值為 0；可稍後再試。')}<button type="button" class="rd-btn" data-act="retry">重新載入</button></div>`;
   else if(fm)radar=v5Empty('財報指標不足','FinMind 沒有這檔的完整季報指標。');
-  const inc=(fm&&fm.income&&fm.income.latest)||{},bal=(fm&&fm.balance&&(fm.balance.latest||(fm.balance.quarters||[]).slice(-1)[0]))||{};
-  box.innerHTML=`<div class="o-ch"><div><h2>${v5E(r.name)} <span class="o-mono" style="font-size:12px;color:var(--t3);font-weight:500">${v5E(r.code)}</span></h2><span class="o-mt">${v5E(r.sector||'')} · 六面向 0–100</span></div><span class="o-lk" onclick="goToInstrument('${jsA(v5E(r.code))}')">個股研究 →</span></div>
-    <div class="o-cb" style="display:flex;flex-direction:column;align-items:center;gap:12px">${radar}
-    <div class="o-inset" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:100%"><div class="o-stat">本益比<b>${r.pe>0?v5F(r.pe,1)+' 倍':'—'}</b></div><div class="o-stat">營收年增<b class="${C&&C.fin?'':v5C(r.yoy)}">${C&&C.fin&&r.yoy!=null?x6Pct(r.yoy)+'<small style="display:block;font-weight:400;color:var(--t3)">金融業參考用</small>':x6Pct(r.yoy)}</b></div><div class="o-stat">ROE（季）<b>${lv('roe').value!=null?v5FP(lv('roe').value,2):'—'}</b></div><div class="o-stat">毛利率<b>${C&&C.fin?'不適用':inc.gm!=null?v5FP(inc.gm,1):'—'}</b></div><div class="o-stat">殖利率<b>${r.yield!=null?(r.yield_anomaly?`<span style="color:var(--warn)" title="殖利率 >15%，多為資料問題，待核對">${v5Yld(r.yield)} ⚠</span>`:v5Yld(r.yield)):'—'}</b></div><div class="o-stat">負債比<b>${bal.debt_ratio!=null?v5FP(bal.debt_ratio,1):'—'}${C&&C.fin&&bal.debt_ratio!=null?'<small style="display:block;font-weight:400;color:var(--t3)">金融業天生偏高</small>':''}</b></div><div class="o-stat">股價淨值比<b>${r.pb?v5F(r.pb,2)+' 倍':'—'}</b></div><div class="o-stat">累計營收年增<b class="${v5C(r.cum_yoy)}">${x6Pct(r.cum_yoy)}</b></div><div class="o-stat">月營收${r.period?`<small style="font-size:11px;color:var(--t3);margin-left:4px">${v5E(fmtMinguoYM(r.period))}</small>`:''}<b>${r.revenue_yi!=null?v5F(r.revenue_yi,1)+' 億':'—'}</b></div></div>
-    <div class="o-lbl" style="align-self:flex-start">獲利／成長／安全／現金流＝財報 12 項體檢各面向通過比例；效率以 ROA 換算；估值＝${v5E(vNote)}；「—」＝不適用或沒有資料，不計入綜合${C&&C.fin?'。金融保險業：毛利、負債比、現金流與營收年增不適用（營收含投資損益）':''}</div></div>`;
+  const inc=(fm&&fm.income&&fm.income.latest)||{},bal=(fm&&fm.balance&&(fm.balance.latest||(fm.balance.quarters||[]).slice(-1)[0]))||{},vd=_x7.fvd&&r.mk?_x7.fvd[r.mk]:null;
+  box.innerHTML=`<div class="o-ch rd-sh"><div class="rd-shn"><h2 tabindex="-1" id="f7-sname">${v5E(r.name)} <span class="o-mono">${v5E(r.code)}</span></h2><span class="o-mt">${v5E(r.sector||'產業 —')}${r.mk?' · '+f7MkName(r.mk):''}${r.has_signal?' <span class="o-tag solid-up own-only">近 7 天有訊號</span>':''}</span></div><div class="rd-sha"><button type="button" class="o-lk rd-lk" onclick="goToInstrument('${jsA(r.code)}')">個股研究 →</button><button type="button" class="rd-x" data-act="close" aria-label="關閉摘要">✕</button></div></div>
+    <div class="o-cb rd-sb">
+    <div class="rd-kp">${f7Kp('月營收',r.revenue_yi!=null?v5F(r.revenue_yi,1)+' 億':'—',r.period?v5E(fmtMinguoYM(r.period)):'期別 —')}${f7Kp('單月年增',`<span class="${v5C(r.yoy)}">${x6Pct(r.yoy)}</span>`,'與去年同月比')}${f7Kp('累計年增',`<span class="${v5C(r.cum_yoy)}">${x6Pct(r.cum_yoy)}</span>`,'今年以來')}${f7Kp('月增',`<span class="${v5C(r.mom)}">${x6Pct(r.mom)}</span>`,'與上月比')}</div>
+    ${f7Peer(r,vd)}
+    <h3 class="rd-h3">六面向體質</h3>${radar}${axes}
+    ${f7RevTrend(fm)}${f7QTrend(fm,C)}${f7ValRange(fm,r)}
+    <h3 class="rd-h3">其他重點</h3><div class="o-inset rd-stats"><div class="o-stat">ROE（季）<b>${lv('roe').value!=null?v5FP(lv('roe').value,2):'—'}</b></div><div class="o-stat">毛利率<b>${C&&C.fin?'不適用':inc.gm!=null?v5FP(inc.gm,1):'—'}</b></div><div class="o-stat">負債比<b>${bal.debt_ratio!=null?v5FP(bal.debt_ratio,1):'—'}${C&&C.fin&&bal.debt_ratio!=null?'<small>金融業天生偏高</small>':''}</b></div><div class="o-stat">營收年增<b class="${C&&C.fin?'':v5C(r.yoy)}">${C&&C.fin&&r.yoy!=null?x6Pct(r.yoy)+'<small>金融業參考用</small>':x6Pct(r.yoy)}</b></div><div class="o-stat">本益比<b>${r.pe>0?v5F(r.pe,1)+' 倍':'—'}</b></div><div class="o-stat">殖利率<b>${r.yield!=null?(r.yield_anomaly?`<span style="color:var(--warn)" title="殖利率 >15%，多為資料問題，待核對">${v5Yld(r.yield)} ⚠</span>`:v5Yld(r.yield)):'—'}</b></div></div>
+    <p class="o-lbl rd-method">獲利／成長／安全／現金流＝財報 12 項體檢各面向通過比例；效率以 ROA 換算；估值＝${v5E(vNote)}；「—」＝不適用或沒有資料，不計入綜合${C&&C.fin?'。金融保險業：毛利、負債比、現金流與營收年增不適用（營收含投資損益）':''}。點各面向可看逐項數字與門檻。</p></div>`;
 }
 
 // ---------- 績效回測（站主） ----------
