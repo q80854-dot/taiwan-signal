@@ -361,7 +361,8 @@ def _scrub_internal(resp):
 _KEEP_5XX_BODY = ("/api/public/heartbeat",)
 # 5xx 只保留這些固定的狀態代碼（不含例外內容），讓前端分辨「讀不到」與其他錯誤（2026-12-05 Codex 審查）
 _SAFE_5XX_CODES = frozenset({"positions_unreadable", "report_save_failed", "admin_logout_failed",
-                              "report_unreadable"})   # report_unreadable：UI5 審查 12/06，前端據此顯示「報告讀取失敗」
+                              "report_unreadable",    # report_unreadable：UI5 審查 12/06，前端據此顯示「報告讀取失敗」
+                              "load_pending"})        # load_pending：12/20 外部來源慢、背景仍在讀，前端顯示可重試狀態
 # 個人資料端點（自選股、本人公告、通知中心）：日誌只記路徑與狀態碼，不記回應內容（2026-12-03 自選股隱私）
 _PRIVATE_PREFIXES = ("/api/my/", "/api/news/watch", "/api/watchlist", "/api/events", "/api/admin/members",
                      "/api/diagnostics/proxy_headers")   # 12/06 SEC-02：代理標頭診斷含來源 IP，日誌不記內容
@@ -386,8 +387,12 @@ def after(resp):
                 _code = _j.get("code") if isinstance(_j, dict) else None
             except Exception:
                 pass
-            body = jsonify({"error": "伺服器暫時無法處理，請稍後再試",
-                            **({"code": _code} if _code in _SAFE_5XX_CODES else {})})
+            if _code == "load_pending":     # 固定文字與旗標（不含例外內容）
+                body = jsonify({"error": "外部資料來源回應較慢，背景繼續讀取中，請稍後重試",
+                                "code": _code, "load_failed": True, "pending": True})
+            else:
+                body = jsonify({"error": "伺服器暫時無法處理，請稍後再試",
+                                **({"code": _code} if _code in _SAFE_5XX_CODES else {})})
             resp.set_data(body.get_data())
             resp.headers["Content-Length"] = str(len(resp.get_data()))
         else:

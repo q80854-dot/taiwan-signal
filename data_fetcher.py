@@ -384,7 +384,55 @@ def twse_index_history(months: int = 12) -> list:
     with _sf_hold(ck):      # 同一個月數同時只抓一次（逐月抓、最多 24 個請求）
         if c := _index_hist_cached(ck):
             return c
-        return _twse_index_history_build(months, ck)
+        pts = _twse_index_history_build(months, ck)
+        if pts:
+            _INDEX_LAST_GOOD[months] = (time.time(), pts)
+        return pts
+
+
+# ★ 2026-12-20 載入效能：網頁請求等加權指數日線的上限。故障注入（證交所逾時）：/api/index/history 冷快取時逐月抓
+# 12 個月、缺月再各補抓兩次，網頁請求要等約 12 分鐘；未登入首頁 /api/public/summary 也卡在這裡。
+_INDEX_WEB_WAIT = 4.0
+_INDEX_LAST_GOOD: Dict[int, tuple] = {}      # 月數 -> (取得時間, 最近一次成功的日線)；快取過期後仍留著，給網頁沿用（照實標示）
+
+
+def twse_index_history_web(months: int = 12, budget: Optional[float] = None):
+    """網頁用的 twse_index_history：回傳 (日線, 沿用資訊)。
+    快取新鮮 → 直接回（沿用資訊 None）。否則背景抓（同一個月數同時只抓一次），最多等 budget 秒：
+    抓完回新資料；等不到而手上有上一次成功的日線 → 回那一份，沿用資訊 {"stale": True, "fetched_at": 取得時間}
+    （日線每一點都帶自己的日期，最後一點就是資料日期，不會被當成今天）；什麼都沒有 → 丟 req_budget.Pending。
+    不是網頁請求（排程、掃描）→ 照舊同步抓。"""
+    import req_budget as _rb
+    months = index_months_bucket(months)
+    if not _rb.in_request():
+        return twse_index_history(months), None
+    ck = f"twse_index_ohlc_{months}_{_index_recent_yms(1)[0]}"
+    if _index_hist_cached(ck):
+        return twse_index_history(months), None      # 快取新鮮：原函式第一步就回同一份快取（不進背景池）
+    lg = _index_last_good(months)
+    wait = _INDEX_WEB_WAIT if budget is None else budget
+    try:
+        # 手上有舊資料時，別人已排的背景抓取不再陪等（直接回舊資料）
+        return _rb.run(f"twse_index_history:{months}", lambda: twse_index_history(months), wait,
+                       join_budget=0.0 if lg else wait), None
+    except _rb.Pending:
+        if lg:
+            return lg[1], {"stale": True, "fetched_at": lg[0]}
+        raise
+
+
+def _index_last_good(months: int):
+    """最近一次成功的日線：同月數優先；沒有時用較長月數那份截取最近 months 個月（同一份官方日線）。"""
+    if (lg := _INDEX_LAST_GOOD.get(months)) and lg[1]:
+        return lg
+    first = _index_recent_yms(months)[-1]
+    first_iso = f"{first[:4]}-{first[4:]}"
+    for b in sorted(k for k in _INDEX_LAST_GOOD if k > months):
+        at, pts = _INDEX_LAST_GOOD[b]
+        sub = [p for p in (pts or []) if str(p[0])[:7] >= first_iso]
+        if sub:
+            return at, sub
+    return None
 
 
 def _index_hist_cached(ck: str):
@@ -416,6 +464,7 @@ def _index_hist_ttl(cached) -> int:
 
 
 _INDEX_MONTH_TTL = 12 * 3600
+_INDEX_BUILD_BUDGET = 90        # 2026-12-20：顯示用日線缺月補抓的總時間上限（秒，從開始組這份日線起算）
 
 
 def _index_recent_yms(months: int) -> list:
@@ -434,6 +483,7 @@ def _index_recent_yms(months: int) -> list:
 def _twse_index_history_build(months: int, ck: str) -> list:
     # ★ 2026-12-05（速度）：原本每 30 分鐘快取過期後，第一位使用者要等逐月抓 14 個月（每月一次官方請求，
     # 正式站實測 7～13 秒）。已結束的月份官方數字不會再變，逐月另存 12 小時；過去月份都有存時只重抓本月。
+    _t_build0 = time.time()
     yms = _index_recent_yms(months)
     past = {ym: _cache_get(f"twse_idx_m_{ym}", _INDEX_MONTH_TTL) for ym in yms[1:]}
     if all(past.values()):
@@ -451,6 +501,8 @@ def _twse_index_history_build(months: int, ck: str) -> list:
     if missing:
         have = {d: (o, h, l, c) for d, o, h, l, c in pts}
         for ym in list(missing):
+            if time.time() - _t_build0 > _INDEX_BUILD_BUDGET:
+                break                  # 12/20：補抓總時間上限（來源卡住時原本 12 個月×2 次×逾時，約 10 分鐘）；缺的月份照實標缺、2 分鐘後再補
             for _try in range(2):
                 time.sleep(1.0 + _try)
                 got = _twse_index_month(ym)
@@ -546,12 +598,39 @@ def twse_market_stats(months: int = 2) -> dict:
         if m == 0:
             m = 12; y -= 1
         time.sleep(0.25)
+    if out:
+        _STATS_LAST_GOOD[months] = (time.time(), out)       # 2026-12-20：網頁沿用（twse_market_stats_web）
     return _cache_set(ck, out) if out else {}
 
 
 def twse_market_value(months: int = 2) -> dict:
     """2026-10-28：總覽加權指數卡「成交金額／量比」用。回傳 {iso_date: 成交金額（元）}。"""
     return {k: v["value"] for k, v in twse_market_stats(months).items()}
+
+
+_STATS_WEB_WAIT = 4.0
+_STATS_LAST_GOOD: Dict[int, tuple] = {}      # 月數 -> (取得時間, 最近一次成功的 FMTQIK)
+
+
+def twse_market_stats_web(months: int = 2, budget: Optional[float] = None):
+    """★ 2026-12-20 載入效能：網頁用的 twse_market_stats，回傳 (資料, 沿用資訊)，規則同 twse_index_history_web。
+    故障注入：證交所逾時時 /api/market/turnover 冷快取要等約 40 秒（逐月 2 個月，每月 (5, 20) 秒逾時）。
+    每一列的鍵就是交易日，沿用時日期照實可見。"""
+    import req_budget as _rb
+    months = max(1, min(int(months), 3))
+    if not _rb.in_request():
+        return twse_market_stats(months), None
+    if _cache_get(f"twse_fmtqik_full_{months}", 1800):
+        return twse_market_stats(months), None       # 快取新鮮：原函式第一步就回同一份快取
+    lg = _STATS_LAST_GOOD.get(months)
+    wait = _STATS_WEB_WAIT if budget is None else budget
+
+    try:
+        return _rb.run(f"twse_market_stats:{months}", lambda: twse_market_stats(months), wait, join_budget=0.0 if lg else wait), None
+    except _rb.Pending:
+        if lg:
+            return lg[1], {"stale": True, "fetched_at": lg[0]}
+        raise
 
 
 def _twse_index_daily_points(months: int = 5, pause: float = 0.0) -> list:
@@ -1324,6 +1403,30 @@ def fetch_world_board(force: bool = False) -> Dict:
             out[grp].append(item)
     out["at"] = time.time()
     return _cache_set("world_board", out)
+
+
+_WORLD_WEB_WAIT = 5.0
+
+
+def fetch_world_board_web(budget: Optional[float] = None) -> Dict:
+    """★ 2026-12-20 載入效能：網頁用的 fetch_world_board()。
+    故障注入：Yahoo 逾時時 31 檔各自重試，冷快取下 /api/world 要等 150 秒以上（首頁全球看板、市場頁整頁 Promise.all 一起卡住）。
+    背景抓（同一時間只一份），網頁最多等 budget 秒；等不到 → 回上一次成功的整板（每項本來就帶自己的 asof，
+    另標 stale 與 fetched_at＝那次抓取時間），沒有就丟 req_budget.Pending（路由回 503 load_pending，不補假值）。"""
+    import req_budget as _rb
+    if not _rb.in_request():
+        return fetch_world_board()
+    if _cache_get("world_board", 600):
+        return fetch_world_board()                   # 快取還新鮮：原函式第一步就回同一份快取
+    wait = _WORLD_WEB_WAIT if budget is None else budget
+    try:
+        return _rb.run("world_board", lambda: fetch_world_board(force=True), wait)
+    except _rb.Pending:
+        e = _cache.get("world_board")
+        old = e.get("data") if isinstance(e, dict) else None
+        if isinstance(old, dict) and old.get("at"):
+            return dict(old, stale=True, fetched_at=old.get("at"))
+        raise
 
 
 # ════════════════════════════════════════════════
@@ -2191,6 +2294,46 @@ def fetch_institutional_flow(date_str=None, wait: Optional[float] = None) -> Dic
 
 _INST_LOCK_WAIT = 45
 _INST_LOCK_WAIT_STALE = 8
+_INST_WEB_WAIT = 4.0
+
+
+def fetch_institutional_flow_info_web(budget: Optional[float] = None):
+    """★ 2026-12-20 載入效能：網頁（三大法人排行）用的 fetch_institutional_flow_info()，最多等 budget 秒。
+    本機實測：證交所 T86 被擋（HTTP 307）時，兩台主機＋重試＋FinMind 備援，單一請求超過 2 分鐘才回 503。
+    改成：背景抓（同一時間只抓一次，抓取、冷卻、資料庫備援規則全照 fetch_institutional_flow_info），
+    網頁最多等 budget 秒；等不到 → 手上已存的法人資料（照實標原資料日期、stale）；都沒有 → ({}, 無日期)，端點回 503。
+    不是網頁請求 → 照舊同步呼叫。"""
+    import req_budget as _rb
+    if not _rb.in_request():
+        return fetch_institutional_flow_info()
+    if (hit := _inst_cache_pair("inst_today")) and hit[0]:
+        return fetch_institutional_flow_info()       # 快取還新鮮：原函式第一步就回同一份快取（不進背景池，池忙也不排隊）
+    wait = _INST_WEB_WAIT if budget is None else budget
+    try:
+        return _rb.run("inst_flow:today", fetch_institutional_flow_info, wait)
+    except _rb.Pending:
+        return _inst_web_nowait("inst_today")
+
+
+def _inst_web_nowait(cache_k: str):
+    """背景還在抓時，網頁先用手上已有的法人資料（不等鎖、不改模組狀態、不打外部來源）：
+    ① 已過期的同一份快取（資料與日期、來源出自同一個快取項目）② 網頁用的較早一天 ③ 資料庫最近一天。
+    一律標 stale（畫面註明「來源暫時取不到，沿用已存的資料」並顯示資料日期）；都沒有回 ({}, 無日期)。"""
+    e = _cache.get(cache_k)
+    if isinstance(e, dict) and e.get("data"):
+        inf = _inst_info_of(e, cache_k)
+        if inf.get("date"):
+            return e["data"], dict(inf, stale=True)
+    if (p := _inst_stale_pair(cache_k)) is not None:
+        return p
+    try:
+        nxt = (datetime.strptime(_inst_today_days()[0], "%Y%m%d") + timedelta(days=1)).strftime("%Y%m%d")
+        sd, sdata = _inst_db_latest_before(nxt)          # 含今天：資料庫最近一個有資料的交易日（只讀）
+        if sdata:
+            return sdata, {"date": str(sd), "stale": True, "source": "db"}
+    except Exception as ex:
+        logger.warning(f"_inst_web_nowait: {type(ex).__name__}")
+    return {}, dict(_INST_NONE)
 
 
 _inst_stale: Dict[str, tuple] = {}      # cache_k -> (存入時間, 資料, 原資料日 YYYYMMDD)；只給網頁，不進共用快取
@@ -2503,6 +2646,31 @@ def fetch_foreign_total_flow() -> Dict:
     v = out["net_buy_twd"]
     out["signal"] = "strong_buy" if v > 50e8 else "buy" if v > 0 else "strong_sell" if v < -50e8 else "sell"
     return _cache_set("foreign_total", out)
+
+
+_FOREIGN_WEB_WAIT = 3.0
+
+
+def fetch_foreign_total_flow_web(budget: Optional[float] = None) -> Dict:
+    """★ 2026-12-20 載入效能：網頁用的 fetch_foreign_total_flow()（法人資金流向頁的官方外資金額對照）。
+    故障注入：證交所逾時時 BFI82U 重試＋FinMind 備援，/api/market/inst-flow 要等約 77 秒。
+    背景抓（同一時間只一份），網頁最多等 budget 秒；等不到 → 手上最近一次成功的那份（帶它自己的 date，畫面照實標日期），
+    沒有就回 {}（下游標「取不到」，不當 0）。回傳的 dict 另帶 _pending=True 表示背景還在抓（呼叫端不要長快取）。"""
+    import req_budget as _rb
+    if not _rb.in_request():
+        return fetch_foreign_total_flow()
+    exp = _foreign_expected_date()
+    if (c := _cache_get("foreign_total", 3600)) and str(c.get("date", "")) == exp:
+        return fetch_foreign_total_flow()            # 快取還新鮮：原函式第一步就回同一份快取
+    wait = _FOREIGN_WEB_WAIT if budget is None else budget
+    try:
+        return _rb.run("foreign_total_flow", fetch_foreign_total_flow, wait)
+    except _rb.Pending:
+        e = _cache.get("foreign_total")
+        old = e.get("data") if isinstance(e, dict) else None
+        if isinstance(old, dict) and old.get("date") and old.get("net_buy_twd") is not None:
+            return dict(old, stale=True, _pending=True)
+        return {"_pending": True}
 
 
 def _fetch_foreign_bfi82u(exp: str) -> Optional[Dict]:
@@ -2942,6 +3110,7 @@ _HOLIDAY_API_CACHE_TTL_SEC = 1 * 3600  # 1小時重抓一次（原本6小時）�
 # 不重打不洗 log（假日判斷正確性由 config.TW_MARKET_HOLIDAYS 靜態清單保證）。
 _holiday_fail_until = 0.0
 _HOLIDAY_FAIL_TTL_SEC = 30 * 60
+_HOLIDAY_WEB_WAIT = 2.0             # 2026-12-20：網頁請求等休市表最多幾秒（見 _fetch_official_holiday_set）
 
 # ★ 新增：2026-10-23——使用者反映「今天放颱風假」，要系統「自行應對、知道放假所以休市，
 # 但掃描抓資料能力要繼續存在」，並選擇「全自動偵測」。颱風假當天才宣布、天生不可能進
@@ -3332,6 +3501,16 @@ def _fetch_official_holiday_set() -> Optional[set]:
         return None                      # 近期已失敗 → 直接退回靜態清單，不重打、不洗 log
     if not network_allowed():
         return None                      # 只讀快取模式（維運中心）：退回靜態清單，不連線、不記失敗
+    import req_budget as _rb
+    if _rb.in_request():
+        # ★ 2026-12-20 載入效能：休市表幾乎每個端點都會用到（交易日判斷）。快取未命中時網頁請求原本要陪等
+        # 證交所 OpenAPI 最多 10 秒（故障注入：/api/freshness、/api/intraday/series 各 10 秒）。改成背景抓
+        # （同一時間只抓一次），網頁最多等 2 秒；等不到這一次退回 config 靜態清單（與官方表查不到時同一條備援），
+        # 不記成抓取失敗，背景抓完寫入快取，下一個請求就用官方表（背景抓取期間其他請求不再等，直接用靜態清單）。
+        try:
+            return _rb.run("official_holidays", _fetch_official_holiday_set, _HOLIDAY_WEB_WAIT, join_budget=0.0)
+        except _rb.Pending:
+            return None
     try:
         r = requests.get("https://openapi.twse.com.tw/v1/holidaySchedule/holidaySchedule",
                           headers=HEADERS, timeout=10)

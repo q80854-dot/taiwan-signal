@@ -1,3 +1,33 @@
+/* ★ 2026-12-20 載入效能：全站 fetch 預設逾時。原本大多數 fetch 沒有逾時，外部來源卡住時畫面一直轉圈（本機實測單一請求 2 分鐘以上）。
+   後端已改成最多等數秒、等不到回「已存的舊資料（標日期）」或 503＋load_pending；這裡再保底：/api 的 GET 沒有自帶 signal 時，
+   20 秒（回測、學習、AI 報告、站主工具 120 秒）沒回應就中止，錯誤訊息是中文（各區塊既有的 catch 會顯示「讀取逾時，請稍後重試」，不顯示假值）。
+   自帶 signal 的呼叫（例如 _x6GetOnce 的 15 秒）照原樣。 */
+(function(){
+  if(window.__tsFetchTO||typeof window.fetch!=='function'||typeof AbortController!=='function')return;
+  window.__tsFetchTO=true;
+  const _f=window.fetch.bind(window);
+  const LONG=/^\/api\/(backtest|learning|admin|diagnostics|backfill|stock_report|report|explain|summary)/;   /* 回測、AI 產生報告等本來就可能較久 */
+  window.fetch=function(input,init){
+    try{
+      const o=init||{};
+      if(typeof input!=='string')return _f(input,init);              /* Request 物件（站內沒有用到）照原樣 */
+      const path=input.replace(/^https?:\/\/[^/]+/,'');
+      const method=String(o.method||'GET').toUpperCase();
+      if(method!=='GET'||o.signal||!/^\/api\//.test(path))return _f(input,init);
+      const ms=LONG.test(path)?120000:20000;
+      const ac=new AbortController();
+      const tm=setTimeout(()=>{try{ac.abort(new DOMException('讀取逾時（伺服器超過 '+(ms/1000)+' 秒沒有回應），請稍後重試','TimeoutError'));}catch(e){ac.abort();}},ms);
+      return _f(input,Object.assign({},o,{signal:ac.signal})).then(r=>{
+        /* 回應標頭已到：讀內文最多再給 10 秒，之後中止（讀完就清掉計時，不影響已完成的請求） */
+        clearTimeout(tm);
+        const t2=setTimeout(()=>{try{ac.abort(new DOMException('讀取逾時，請稍後重試','TimeoutError'));}catch(e){ac.abort();}},10000);
+        const done=()=>clearTimeout(t2);
+        ['json','text','blob','arrayBuffer'].forEach(k=>{const fn=r[k];if(typeof fn==='function')r[k]=function(){return fn.apply(r,arguments).finally(done);};});
+        return r;
+      },e=>{clearTimeout(tm);throw e;});
+    }catch(e){return _f(input,init);}
+  };
+})();
 /* 2026-12-03 資安稽核：行內 onclick 只放代號字元（防字串跳脫）；外部連結只接受 http/https */
 const jsA=v=>String(v==null?'':v).replace(/[^0-9A-Za-z._\-]/g,'');
 const safeU=u=>/^https?:\/\//i.test(String(u||'').trim())?String(u).trim():'#';

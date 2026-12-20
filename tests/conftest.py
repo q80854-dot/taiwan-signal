@@ -283,3 +283,25 @@ def pytest_terminal_summary(terminalreporter):
     if any(s.values()):
         terminalreporter.write_line(f"瀏覽器測試（node＋playwright）：通過 {s['passed']}、失敗 {s['failed']}、略過 {s['skipped']}"
                                     + ("（略過＝未驗證）" if s["skipped"] else ""))
+
+
+@pytest.fixture(autouse=True)
+def _req_budget_isolation():
+    """2026-12-20 載入效能（req_budget）：網頁等待上限與背景單一航班是模組層狀態。
+    · 既有功能測試照舊拿完整結果：等待上限放大（tests/test_perf_load_1220.py 自己設回 1 倍量測真實上限）。
+    · 每個測試前清掉「進行中」表與記住的結果，不讓前一個測試的背景工作（替身函式）被下一個測試接手。"""
+    try:
+        import req_budget
+        req_budget.SCALE = 1000.0
+        with req_budget._LOCK:
+            req_budget._INFLIGHT.clear()
+    except Exception:
+        req_budget = None
+    for name, attrs in (("app", ("_VIEW_LAST",)), ("data_fetcher", ("_INDEX_LAST_GOOD", "_STATS_LAST_GOOD"))):
+        m = sys.modules.get(name)
+        for a in attrs:
+            if m is not None and isinstance(getattr(m, a, None), dict):
+                getattr(m, a).clear()
+    yield
+    if req_budget is not None:
+        req_budget.SCALE = 1000.0

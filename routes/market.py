@@ -18,9 +18,15 @@ __all__ = ['api_world', 'api_econ_calendar', 'api_market', 'api_index_history', 
 @_core.app.route("/api/world")
 def api_world():
     """首頁全球市場看板（指數期貨／全球指數／商品／外匯／債券）。讀快取，由排程預熱。"""
+    import req_budget as _rb
     try:
-        from data_fetcher import fetch_world_board
-        return jsonify(fetch_world_board())
+        from data_fetcher import fetch_world_board_web
+        d = fetch_world_board_web()
+        if d.get("stale"):
+            _core._no_resp_cache()   # 舊整板（標 stale）不進回應快取，背景抓好後下一次請求就拿新的
+        return jsonify(d)
+    except _rb.Pending:
+        return _core._pending_response("國際行情")
     except Exception as e:
         _core.logger.warning(f"api_world: {e}")
         return jsonify({"error": str(e)}), 500
@@ -56,16 +62,34 @@ def api_index_history():
         months = 12
     from data_fetcher import index_months_bucket
     months = index_months_bucket(months)       # ★ 2026-12-03：只允許固定幾種月數
+    import req_budget as _rb
+    import time as _t
     try:
-        from data_fetcher import twse_index_history, twse_market_value
-        pts = twse_index_history(months)
+        from data_fetcher import twse_index_history_web, twse_market_stats_web, _INDEX_WEB_WAIT
+        # 12/20 載入效能：最多等 4 秒（背景繼續抓）；等不到用上一次成功的日線（stale＋取得時間；每點帶自己的日期）。
+        # 成交金額先在背景開抓、和日線同時進行，兩段等待不相加
+        _t0 = _t.time()
         try:
-            val = twse_market_value(2)   # 成交金額（元），只補近兩個月，其餘留 None
+            twse_market_stats_web(2, budget=0.0)
+        except Exception:
+            pass
+        try:
+            pts, lg = twse_index_history_web(months)
+        except _rb.Pending:
+            _core._no_resp_cache()
+            return jsonify({"ok": False, "load_failed": True, "pending": True, "months": max(1, min(months, 24)),
+                            "error": "加權指數日線向證交所讀取中，請稍後重試", "series": []})
+        try:
+            st, _ = twse_market_stats_web(2, budget=max(0.0, _INDEX_WEB_WAIT - (_t.time() - _t0)))
+            val = {k: v["value"] for k, v in (st or {}).items()}   # 成交金額（元），只補近兩個月，其餘留 None
         except Exception:
             val = {}
         import data_fetcher as _df
         _mm = _df._index_missing_months(pts, max(1, min(months, 24))) if pts else []   # 由同一份序列算，不會配錯
+        if lg:
+            _core._no_resp_cache()
         return jsonify({"ok": bool(pts), "months": max(1, min(months, 24)),
+                        **({"stale": True, "fetched_at": lg.get("fetched_at")} if lg else {}),
                         "missing_months": [f"{m[:4]}-{m[4:]}" for m in _mm],     # 官方暫時查不到的月份（前端斷線並註明）
                         "source": "臺灣證券交易所（加權指數每日開高低收、市場成交金額）",
                         "series": [{"d": d, "o": o, "h": h, "l": l, "c": c, "v": val.get(d)} for d, o, h, l, c in pts]})
@@ -77,10 +101,20 @@ def api_index_history():
 @_core._shared_cache(120)     # 2026-12-04：每日成交統計；同時進來的請求只算一次
 def api_market_turnover():
     """2026-10-28 市場總覽／市場環境（Design 定稿）：上市每日成交金額、股數、筆數（TWSE FMTQIK），近兩個月，舊到新。"""
+    import req_budget as _rb
     try:
-        from data_fetcher import twse_market_stats
-        st = twse_market_stats(2)
+        from data_fetcher import twse_market_stats_web
+        # 12/20 載入效能：最多等 4 秒（背景繼續抓）；等不到用上一次成功的資料（每列帶自己的交易日，另標 stale）
+        try:
+            st, lg = twse_market_stats_web(2)
+        except _rb.Pending:
+            _core._no_resp_cache()
+            return jsonify({"ok": False, "load_failed": True, "pending": True, "days": [],
+                            "error": "成交統計向證交所讀取中，請稍後重試"})
+        if lg:
+            _core._no_resp_cache()
         return jsonify({"ok": bool(st), "source": "臺灣證券交易所 FMTQIK（上市）",
+                        **({"stale": True, "fetched_at": lg.get("fetched_at")} if lg else {}),
                         "days": [{"d": k, **st[k]} for k in sorted(st)]})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e), "days": []}), 500
@@ -209,9 +243,10 @@ def api_market_inst_rank():
     備援來源照實標示；⑤法人資料讀不到回 503＋load_failed，不回空榜；錯誤訊息不回傳內部例外內容。"""
     import time as _t
     try:
-        from data_fetcher import fetch_institutional_flow_info
+        from data_fetcher import fetch_institutional_flow_info_web
         # 12/06 fetch5：資料與它的資料日／來源／stale 出自同一個快取項目一起回傳（不另外查最近一次抓取狀態）
-        flow, info = fetch_institutional_flow_info()
+        # 12/20 載入效能：最多等 5 秒（背景繼續抓），等不到先回已存的資料（標原資料日期與 stale），沒有就 503
+        flow, info = fetch_institutional_flow_info_web()
         flow, info = flow or {}, dict(info or {})
     except Exception as e:
         _core.logger.warning(f"api_market_inst_rank: {e}")
@@ -261,18 +296,24 @@ def api_market_inst_flow():
                         for k in ("foreign", "trust", "dealer", "total")}
             # 官方 BFI82U 三大法人買賣金額（最新一日，金額口徑；與上方張數並列顯示，供規模對照）
             foreign_amt = None
+            _ft_pending = False
             try:
-                from data_fetcher import fetch_foreign_total_flow
-                ft = fetch_foreign_total_flow() or {}
+                # 12/20 載入效能：最多等 3 秒（背景繼續抓）；等不到用最近一次成功的那份（帶它自己的日期）或留空
+                from data_fetcher import fetch_foreign_total_flow_web
+                ft = fetch_foreign_total_flow_web() or {}
+                _ft_pending = bool(ft.get("_pending"))
                 if ft.get("net_buy_twd") is not None:
                     foreign_amt = {"date": ft.get("date"), "net_buy_twd": ft.get("net_buy_twd"),
                                    "amounts": ft.get("amounts")}   # {foreign,trust,dealer,total} 元，官方非估算
+                    if ft.get("stale"):
+                        foreign_amt["stale"] = True
             except Exception:
                 pass
             resp = {"days": days, "headline": headline, "latest_date": days[0]["date"] if days else None,
                     "n_days": len(days), "foreign_amount": foreign_amt,
                     "source": "證交所 T86 全市場（上市）三大法人買賣超，依交易日加總（單位：張）。自營商含外資自營商（＝合計−外資−投信）"}
-            _c["v"] = resp; _c["t"] = _t.time()
+            # 外資金額還在背景抓：只快取 30 秒（不讓留空的對照欄位沿用 5 分鐘）
+            _c["v"] = resp; _c["t"] = _t.time() - (270 if _ft_pending else 0)
             return jsonify(resp)
         except Exception as e:
             return jsonify({"error": str(e)}), 500
@@ -420,8 +461,14 @@ def api_quote(code):
             return jsonify({"ok": False, "code": c, "error": "查無此代號"}), 404
         if not _core._QUOTE_SEM.acquire(timeout=_core._QUOTE_WAIT_SEC):
             return jsonify({"ok": False, "code": c, "error": "即時報價查詢忙碌，請稍後再試"}), 200
+        # ★ 2026-12-20 載入效能：MIS／備援逾時時這一頁原本超過 2 分鐘。背景查（同一檔同一時間只一份），最多等 5 秒，
+        # 等不到照實回「暫時抓不到」（pending，不拿舊價充數，與抓不到時同一處理）
+        import req_budget as _rb
         try:
-            q = realtime.get_quote(c, mk)
+            q = _rb.run(f"quote:{c}:{mk}", lambda: realtime.get_quote(c, mk), _core._QUOTE_WAIT)
+        except _rb.Pending:
+            _core._no_resp_cache()
+            return jsonify({"ok": False, "code": c, "pending": True, "error": "即時報價來源回應較慢，請稍後再試"}), 200
         finally:
             _core._QUOTE_SEM.release()
         if not q:
@@ -555,7 +602,20 @@ def api_intraday_kline():
                 mis = _l                                   # 只拿證交所 MIS 自己的值當比對基準（備援值不拿來驗備援）
         except Exception as _e:
             _core.logger.warning(f"api_intraday_kline index_last: {_e}")
-        d = ik.build(ymd, src, mis=mis, prev_ymd=(prev or "").replace("-", "") or None, now=now)
+        # ★ 2026-12-20 載入效能：故障注入（官方與備援來源逾時）時原本要等約 44 秒。背景組裝（同一天同一來源同時只一份），
+        # 最多等 5 秒；等不到 → 上一次成功的同一天 K 線（每根帶自己的時間，另標 stale＋取得時間），沒有就 503 可重試
+        import req_budget as _rb
+        _pv = (prev or "").replace("-", "") or None
+        try:
+            d, _lg = _core._bounded_payload(f"ik:{ymd}:{src}", lambda: ik.build(ymd, src, mis=mis, prev_ymd=_pv, now=now),
+                                            _core._IK_WAIT, fresh_ttl=10.0, stale_max=1800,
+                                            ok=lambda v: isinstance(v, dict) and bool(v.get("ok")))
+        except _rb.Pending:
+            return _core._pending_response("當日 K 線")
+        d = dict(d)
+        if _lg:
+            d.update(stale=True, stale_fetched_at=_lg.get("fetched_at"))
+            _core._no_resp_cache()
         d["is_today"] = ymd == now.strftime("%Y%m%d")
         d["trading_day"] = trading
         d["market_open"] = realtime.market_open()
@@ -600,8 +660,19 @@ def api_taifex():
 def api_market_extras():
     """交易限制旗標與借券／融券歷史的狀態（資料筆數、錯誤、最近日期）。"""
     import market_extras
+    import req_budget as _rb
     from state_store import store
-    f = market_extras.get_flags()
+    # ★ 2026-12-20 載入效能：故障注入（10 個官方來源逾時）時原本超過 2 分鐘。背景抓（同一時間只一份），最多等 5 秒；
+    # 等不到 → 記憶體裡上一份或資料庫最後一份全部成功的名單（帶它自己的 date，另標 pending），都沒有就 503 可重試
+    _pending = False
+    try:
+        f = _rb.run("market_extras_flags", market_extras.get_flags, _core._EXTRAS_WAIT)
+    except _rb.Pending:
+        f = market_extras._cache.get("v") or market_extras._load_last_good()
+        if not f:
+            return _core._pending_response("交易限制名單")
+        _pending = True
+        _core._no_resp_cache()
     h = store.get_meta("short_hist") or {}
     st = market_extras.status()
     errs = f.get("errors")
@@ -610,7 +681,7 @@ def api_market_extras():
         errs = ["部分官方來源暫時讀取失敗"] if errs else errs
         if isinstance(st, dict) and st.get("last_error"):
             st = dict(st, last_error="部分官方來源暫時讀取失敗")
-    return jsonify({"status": st, "date": f.get("date"), "errors": errs,
+    return jsonify({"status": st, "date": f.get("date"), "errors": errs, **({"pending": True, "stale": True} if _pending else {}),
                     "halt": f.get("halt"), "altered": f.get("altered"), "margin_stop": len(f.get("margin_stop") or {}),
                     "short_hist_days": sorted(h.keys())})
 
@@ -664,15 +735,23 @@ def api_analysis_foreign_flow():
 def api_calendar():
     """近期除權息＋處置／注意股，並標出與目前持倉／觀察清單重疊者。"""
     try:
-        from calendar_events import get_ex_dividend, get_listed_watch
+        from calendar_events import get_ex_dividend, get_listed_watch, stored_fallback
         from state_store import store
+        import req_budget as _rb
         # ★ 2026-12-03 冷快取時兩組官方來源原本依序抓（各最多 15 秒），實測 22:32 超過 15 秒、前端逾時拿不到日曆；
         # 兩組互不相依，改成同時抓：等待時間＝較慢的那組，而不是相加。快取與資料來源不變。
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=2) as _px:
-            _fe, _fw = _px.submit(get_ex_dividend), _px.submit(get_listed_watch)
-            ex = _fe.result() or {}
-            wt = _fw.result() or {}
+        def _both():
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=2) as _px:
+                _fe, _fw = _px.submit(get_ex_dividend), _px.submit(get_listed_watch)
+                return _fe.result() or {}, _fw.result() or {}
+        # ★ 2026-12-20 載入效能：故障注入（官方來源逾時）時這一頁超過 2 分鐘。改成背景抓（同一時間只一份），最多等 5 秒；
+        # 等不到 → 記憶體快取（過期也照用）或資料庫最後一份成功的名單（照實標沿用日期、pending），不回空名單冒充「沒有除權息」
+        try:
+            ex, wt = _rb.run("calendar_ex_watch", _both, _core._CAL_WAIT)
+        except _rb.Pending:
+            ex, wt = stored_fallback()
+            _core._no_resp_cache()
         # ★ 2026-12-07 Codex 第 2 輪 HIGH：calendar_events 回的是共用快取物件，原地寫 mine 會讓站主與會員並行請求
         #   互相污染（會員拿到站主的 mine=true）。每次請求先複製一份再標記。
         import copy as _copy

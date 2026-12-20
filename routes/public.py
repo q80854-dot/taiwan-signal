@@ -92,6 +92,13 @@ def api_public_summary():
     風控設定、下一次排程。多數讀快取；加權日線快取未命中時會向證交所取數。
     2026-12-02 起不回傳績效（使用者要求未登入頁移除規則追蹤結果）。"""
     out = {"ok": True}
+    import time as _time
+    _t_idx0 = _time.time()
+    try:   # 12/20 載入效能：加權日線先在背景開始抓（快取新鮮時直接回），下面讀清單、資料庫的時間一起算進它的等待上限
+        from data_fetcher import twse_index_history_web
+        twse_index_history_web(2, budget=0.0)
+    except Exception:
+        pass
     try:
         out["next_scan"] = _core._next_scan_info()
     except Exception:
@@ -144,8 +151,22 @@ def api_public_summary():
         out["listed"] = None
     # ★ 2026-12-02 使用者：未登入頁移除規則追蹤結果 → 公開摘要不再回傳績效（登入後的績效頁不受影響）
     try:
-        from data_fetcher import twse_index_history
-        out["index"] = [{"d": d, "o": o, "h": h, "l": l, "c": c} for d, o, h, l, c in twse_index_history(2)][-20:]
+        # 12/20 載入效能：最多等 4 秒（背景繼續抓）；等不到用上一次成功的日線（每點帶自己的日期，另標 index_stale），
+        # 什麼都沒有就留空並標 index_pending（前端顯示讀取中／稍後重試，不畫假的走勢）
+        import req_budget as _rb
+        import data_fetcher as _df
+        try:
+            _left = max(0.0, _df._INDEX_WEB_WAIT - (_time.time() - _t_idx0))
+            _pts, _lg = _df.twse_index_history_web(2, budget=_left)
+        except _rb.Pending:
+            _pts, _lg = [], None
+            out["index_pending"] = True
+            _core._no_resp_cache()
+        if _lg:
+            out["index_stale"] = True
+            out["index_fetched_at"] = _lg.get("fetched_at")
+            _core._no_resp_cache()
+        out["index"] = [{"d": d, "o": o, "h": h, "l": l, "c": c} for d, o, h, l, c in _pts][-20:]
     except Exception as e:
         out["index"] = []; _core.logger.warning(f"public summary index: {e}")
     try:
@@ -226,8 +247,13 @@ def api_public_pulse():
         price_type = "snapshot"                                   # 盤中或備援快照；官方收盤取到才改 official_close
         if not realtime.market_open() and name == "TAIEX":
             try:
-                from data_fetcher import twse_index_history
-                pts = twse_index_history(1) or []
+                # 12/20 載入效能：最多等 4 秒；等不到就維持上面的快照值（它自己的日期與 stale 照實回傳）
+                import req_budget as _rb
+                from data_fetcher import twse_index_history_web
+                try:
+                    pts = twse_index_history_web(1)[0] or []
+                except _rb.Pending:
+                    pts = []
                 # 比較基準含日線備援的資料日期（data_date）：昨天的官方收盤不可蓋掉今天的值（Codex 12/08 第 8 輪）
                 if pts and pts[-1][0] >= (vdate or v.get("data_date") or ""):
                     vdate, price = pts[-1][0], pts[-1][4]

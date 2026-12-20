@@ -82,6 +82,28 @@ def _args_key() -> tuple:
     return tuple((k, tuple(request.args.getlist(k))) for k in sorted(request.args.keys()))
 
 
+def _no_resp_cache():
+    """★ 2026-12-20 載入效能：這一次的回應是「背景還在抓、先回已存的舊資料」或「暫時讀不到」，
+    兩層回應快取（_shared_cache 與 protect）都不留，下一個請求就拿背景抓好的新資料。"""
+    try:
+        from flask import g as _g
+        _g._rc_nocache = True
+    except Exception:
+        pass
+    try:
+        protect.skip_shared_cache()
+    except Exception:
+        pass
+
+
+def _no_resp_cache_flag() -> bool:
+    try:
+        from flask import g as _g
+        return bool(getattr(_g, "_rc_nocache", False))
+    except Exception:
+        return False
+
+
 def _shared_cache(ttl: float):
     def deco(fn):
         name = (fn.__module__, fn.__qualname__)      # 不同模組的同名函式不共用（2026-12-06 V2 W04）
@@ -129,6 +151,7 @@ def _shared_cache(ttl: float):
                 return rv
             rv = app.make_response(fn(*a, **kw))
             if (rv.status_code == 200 and not rv.direct_passthrough and "Set-Cookie" not in rv.headers
+                    and not _no_resp_cache_flag()                 # 2026-12-20：沿用舊資料的回應不共用（見 _no_resp_cache）
                     and not (rv.is_json and isinstance(rv.get_json(silent=True), dict)
                              and rv.get_json(silent=True).get("ok") is False)):   # 2026-12-04：失敗結果不共用
                 if len(_RESP_CACHE) > 256:
@@ -747,10 +770,18 @@ import concurrent.futures as _cf
 _OV_POOL = _cf.ThreadPoolExecutor(max_workers=2, thread_name_prefix="ov")
 
 
-def _overview_with_timeout(fn, timeout: float = 20.0):
+def _overview_with_timeout(fn, timeout: float = 20.0, key: str = None):
     """★ 2026-11-29 資料源備援總檢查 A12：市場總覽冷快取時要連多個外部來源（部分沒有熔斷），來源卡住時
-    整個 /api/state 會被拖住。加總逾時：超時這一區標成資料錯誤，頁面其他區塊照常回應；背景仍會抓完並寫入快取。"""
+    整個 /api/state 會被拖住。加總逾時：超時這一區標成資料錯誤，頁面其他區塊照常回應；背景仍會抓完並寫入快取。
+    ★ 2026-12-20 載入效能：給 key 時改走 req_budget（同一份同一時間只抓一次）：原本每個逾時的請求都再排一個新的
+    fetch_market_overview，來源卡住時 2 條背景執行緒排滿、後面的請求一個疊一個。"""
     try:
+        if key:
+            import req_budget as _rb
+            try:
+                return _rb.run(key, fn, timeout)
+            except _rb.Pending:
+                raise _cf.TimeoutError()
         return _OV_POOL.submit(fn).result(timeout=timeout)
     except _cf.TimeoutError:
         logger.warning(f"api_state: 市場總覽超過 {timeout:.0f} 秒未回應，本次先回傳其餘欄位")
@@ -796,6 +827,54 @@ def _swr_refresh(key: str, fn) -> bool:
         return False
 
 
+# ★ 2026-12-20 載入效能稽核：多來源組裝的端點（個股研究、FinMind 補充、日曆…）由背景組裝，網頁最多等 budget 秒。
+# 同一份（key）同一時間只組裝一次；組裝成功的結果記住（最多 _VIEW_LAST_MAX 份）：
+#   · fresh_ttl 秒內直接回（前端逾時後重試時，背景剛組好的結果馬上拿得到）；
+#   · 背景超時時回上一次成功的結果，另標 stale＋fetched_at（各欄位仍帶自己的資料日期，不會被當成今天）；
+#   · 沒有可回的就丟 req_budget.Pending，端點回 503＋load_failed（明確的「暫時讀不到」，不回空殼或假值）。
+_VIEW_LAST: dict = {}
+_VIEW_LAST_LOCK = _threading.Lock()
+_VIEW_LAST_MAX = 40
+_VIEW_STALE_MAX = 6 * 3600
+
+
+def _bounded_payload(key: str, build, budget: float, fresh_ttl: float = 60.0, stale_max: float = _VIEW_STALE_MAX,
+                     ok=None):
+    """回傳 (payload, 沿用資訊或 None)。build() 在背景執行（帶網頁情境與 contextvars）；ok(payload) 為 False 的結果
+    照樣回給這一次請求，但不記住（例如帶 error 的回應）。"""
+    import req_budget as _rb
+    now = _time.time()
+    with _VIEW_LAST_LOCK:
+        lg = _VIEW_LAST.get(key)
+    if lg and now - lg[0] < fresh_ttl:
+        return lg[1], None
+    lg = lg if (lg and now - lg[0] < stale_max) else None
+    inner = _rb.web_job(build)
+
+    def _job():
+        v = inner()
+        if ok is None or ok(v):
+            with _VIEW_LAST_LOCK:
+                _VIEW_LAST[key] = (_time.time(), v)
+                while len(_VIEW_LAST) > _VIEW_LAST_MAX:
+                    _VIEW_LAST.pop(min(_VIEW_LAST, key=lambda k: _VIEW_LAST[k][0]), None)
+        return v
+    try:
+        return _rb.run(key, _job, budget, join_budget=0.0 if lg else budget), None
+    except _rb.Pending:
+        if lg:
+            return lg[1], {"stale": True, "fetched_at": lg[0]}
+        raise
+
+
+def _pending_response(what: str):
+    """背景還在抓、手上也沒有可沿用的資料：503＋load_failed＋pending（前端顯示「讀取中，稍後重試」）。
+    錯誤代碼 load_pending 列在 protect 的可回傳代碼中，5xx 換成固定訊息時仍保留，前端據此顯示可重試狀態。"""
+    _no_resp_cache()
+    return jsonify({"error": f"{what}暫時讀不到（外部來源回應慢，背景繼續讀取），請稍後重試",
+                    "load_failed": True, "pending": True, "code": "load_pending"}), 503
+
+
 def _overview_for_state():
     """/api/state 用的市場總覽：新鮮 → 直接回；過期但在 2 倍 TTL 內 → 回上一次的資料（加 stale_sec）並背景重抓；
     其餘 → 同步抓（_overview_with_timeout）。只給畫面用；掃描與風控仍直接呼叫 fetch_market_overview()。"""
@@ -809,7 +888,7 @@ def _overview_for_state():
     if age is not None and age < 2 * ttl and isinstance(e.get("data"), dict) and e["data"]:
         _swr_refresh("market_overview", _df.fetch_market_overview)
         return dict(e["data"], stale_sec=int(age))
-    return _overview_with_timeout(_df.fetch_market_overview)
+    return _overview_with_timeout(_df.fetch_market_overview, _OV_COLD_WAIT, key="market_overview_cold")
 
 
 def _material_news_for_state():
@@ -827,8 +906,43 @@ def _material_news_for_state():
         # 只有「最近一次抓取是成功的」才沿用；最近一次失敗就照舊走同步路徑（2 分鐘內不重打、回報失敗）
         _swr_refresh("material_news_risk_map", _fu.fetch_material_news_risk_map)
         return e["data"], True, int(age)
-    m = _fu.fetch_material_news_risk_map()
+    # ★ 2026-12-20 載入效能：冷快取時原本同步抓（故障注入：證交所／櫃買逾時，/api/state 要等數十秒）。
+    # 改成背景抓（同一時間只一份），最多等 3 秒（請求開頭已預先排入時只再等 0.5 秒）；等不到這次徽章回「讀取失敗」狀態（ok=False，與抓取失敗同一處理，
+    # 前端不顯示 0 則），背景抓完下一次 /api/state 就有數量。
+    import req_budget as _rb
+    try:
+        # 已由 _material_news_prefetch 在請求一開始排入（與市場總覽同時進行）時，這裡最多再等 0.5 秒，兩段等待不相加
+        m = _rb.run("material_news_risk_map", _fu.fetch_material_news_risk_map, _NEWS_STATE_WAIT, join_budget=0.5)
+    except _rb.Pending:
+        return {}, False, None
     return m, _fu.material_news_fetch_ok(), None
+
+
+_NEWS_STATE_WAIT = 3.0
+
+# ★ 2026-12-20 載入效能：routes/*.py 各端點等外部來源的上限（秒；路由模組只放函式，常數放這裡，呼叫當下以 _core.名稱 讀取）
+_QUOTE_WAIT = 5.0
+_IK_WAIT = 5.0
+_EXTRAS_WAIT = 5.0
+_CAL_WAIT = 5.0
+_FUND_WAIT = 5.0
+_NEWS_WAIT = 5.0
+_FMSTOCK_WAIT = 5.0
+_FMMARKET_WAIT = 5.0
+_INSTR_WAIT = 8.0       # 2026-12-20：個股研究頁最多等幾秒（冷快取正常約 3～5 秒；來源卡住時原本 2 分鐘以上）
+
+
+def _material_news_prefetch():
+    """/api/state 一開始呼叫：重大訊息快取完全沒有（冷啟動）時先排背景抓取（同一時間只一份），
+    等到後面 _material_news_for_state 要用時多半已抓完，兩段等待不相加。快取還在（含可沿用期間）就什麼都不做。"""
+    try:
+        import fundamentals as _fu
+        if _fu._cache.get("material_news_risk_map") is None:
+            import req_budget as _rb
+            _rb.kick("material_news_risk_map", _fu.fetch_material_news_risk_map)
+    except Exception:
+        pass
+_OV_COLD_WAIT = 5.0          # 2026-12-20：市場總覽冷快取（沒有可沿用的資料）時，網頁最多等幾秒（原本 20 秒）
 
 
 import time as _time   # 下方 1600 行附近也會 import；這裡先載入供計時使用
@@ -964,6 +1078,7 @@ def api_state():
         from state_store  import store
         from risk_manager import get_system_status
         _lap("import")
+        _material_news_prefetch()          # 12/20：重大訊息冷快取時先在背景開抓，和下面的市場總覽同時進行（不相加）
         market   = _overview_for_state()
         _lap("overview")
         session  = get_market_session()
@@ -1356,9 +1471,18 @@ def api_challenger_upload():
 
 @app.route("/api/health")
 def api_health():
+    import req_budget as _rb
     try:
         import health
-        return jsonify(health.run_health())
+        # ★ 2026-12-20 載入效能：健康檢查會實際連各來源；來源卡住時原本超過 2 分鐘。背景跑（同一時間只一份），最多等 8 秒，
+        # 等不到回上一次的結果（標 stale＋取得時間）或 503 可重試
+        try:
+            out, lg = _bounded_payload("health", health.run_health, _HEALTH_WAIT, fresh_ttl=30.0)
+        except _rb.Pending:
+            return _pending_response("健康檢查")
+        if lg and isinstance(out, dict):
+            out = dict(out, stale=True, stale_fetched_at=lg.get("fetched_at"))
+        return jsonify(out)
     except Exception as e:
         logger.error(f"api_health: {e}"); return jsonify({"error": str(e)}), 500
 
@@ -2344,13 +2468,28 @@ def api_strategy_shadow():
         logger.error(f"api_strategy_shadow: {e}", exc_info=True); return jsonify({"ok": False, "error": str(e)}), 500
 
 
+_REGIME_WAIT = 5.0
+_HEALTH_WAIT = 8.0
+
+
 @app.route("/api/regime")
 @_shared_cache(60)     # ★ 2026-12-03（SRE）：原本每次約 1 秒重算；內容與看的人無關
 def api_regime():
     """市場狀態 baseline（趨勢／波動／流動性，可解釋規則）。研究/顯示用，不接線上決策。"""
+    import req_budget as _rb
     try:
         import regime
-        return jsonify(regime.regime_snapshot())
+        # ★ 2026-12-20 載入效能：故障注入（Yahoo／證交所逾時）時原本超過 2 分鐘。背景計算（同一時間只一份），最多等 5 秒；
+        # 等不到回上一次成功的（標 stale＋取得時間）或 503 可重試
+        try:
+            out, lg = _bounded_payload("regime", regime.regime_snapshot, _REGIME_WAIT,
+                                       ok=lambda v: isinstance(v, dict) and v.get("ok") is not False)
+        except _rb.Pending:
+            return _pending_response("市場狀態")
+        if lg and isinstance(out, dict):
+            out = dict(out, stale=True, stale_fetched_at=lg.get("fetched_at"))
+            _no_resp_cache()
+        return jsonify(out)
     except Exception as e:
         logger.error(f"api_regime: {e}", exc_info=True); return jsonify({"ok": False, "error": str(e)}), 500
 
@@ -4085,13 +4224,30 @@ def _warm_caches():
     啟動後背景先抓一次，讓使用者打開網頁時已經是暖的。失敗不影響服務。"""
     import time as _t
     _t.sleep(5)
-    for name, fn in (("market_overview", lambda: __import__("data_fetcher").fetch_market_overview()),
-                     ("universe", lambda: __import__("stock_universe").build_full_universe()),
-                     ("calendar", lambda: __import__("calendar_events").get_ex_dividend())):
+    for name, fn in _WARM_STEPS:
+        t0 = _t.time()
         try:
-            fn(); logger.info(f"預熱完成：{name}")
+            fn(); logger.info(f"預熱完成：{name}（{_t.time() - t0:.1f}s）")
         except Exception as e:
             logger.warning(f"預熱失敗 {name}: {e}")
+        _t.sleep(0.5)            # 依序、間隔抓：不對證交所連發（證交所有頻率限制）
+
+
+# ★ 2026-12-20 載入效能：重啟後記憶體快取全空，首頁／總覽／市場總覽第一位訪客要等外部來源。開機背景依序預先填好
+# 最常用、與身分無關的快取（每一步都是原本端點會呼叫的同一個函式，失敗只記日誌）。
+# 不碰 MIS：盤中即時報價由既有排程負責（MIS 有節流與斷路器規則，見 CLAUDE.md），這裡只抓官方日資料。
+_WARM_STEPS = (
+    ("official_holidays", lambda: __import__("data_fetcher")._fetch_official_holiday_set()),   # 幾乎每個端點都會判斷交易日
+    ("market_overview", lambda: __import__("data_fetcher").fetch_market_overview()),
+    ("universe", lambda: __import__("stock_universe").build_full_universe()),
+    ("index_history_14", lambda: __import__("data_fetcher").twse_index_history(14)),      # 總覽／市場總覽加權指數走勢
+    ("index_history_2", lambda: __import__("data_fetcher").twse_index_history(2)),        # 未登入首頁（過去月份已在上一步快取）
+    ("index_history_1", lambda: __import__("data_fetcher").twse_index_history(1)),
+    ("market_stats", lambda: __import__("data_fetcher").twse_market_stats(2)),           # 成交金額／量比
+    ("material_news", lambda: __import__("fundamentals").fetch_material_news_risk_map()),  # /api/state 側欄徽章
+    ("calendar", lambda: __import__("calendar_events").get_ex_dividend()),
+    ("listed_watch", lambda: __import__("calendar_events").get_listed_watch()),
+)
 
 # ★ 2026-12-01：測試環境（pytest）不啟動開機背景工作，比照 setup_scheduler()。這些執行緒在 import 後
 # 5～90 秒才動作（預熱、法人回補、證交所備用主機測試），會在之後的測試執行中途打出請求，

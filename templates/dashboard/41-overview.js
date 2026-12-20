@@ -6,7 +6,7 @@ const v3Sgn=(v,d=2)=>{if(v==null||v==='')return '—';const n=Number(v);if(!isFi
 const v3Cls=v=>{if(v==null||v==='')return '';const n=Number(v);return !isFinite(n)||n===0?'':(n>0?'up':'down');};
 const v3Arr=v=>{if(v==null||v==='')return '';const n=Number(v);return !isFinite(n)||n===0?'':(n>0?'▲ ':'▼ ');};
 async function v3LoadHist(){
-  if(_v3Hist&&Date.now()-_v3HistT<(((_v3Hist.missing_months||[]).length)?120e3:10*60e3))return _v3Hist;   /* 有缺月時 2 分鐘後再問一次 */
+  if(_v3Hist&&Date.now()-_v3HistT<(_v3Hist.stale?60e3:((_v3Hist.missing_months||[]).length)?120e3:10*60e3))return _v3Hist;   /* 有缺月時 2 分鐘後再問一次；12/20：後端沿用舊日線（stale，來源慢）時 1 分鐘後再問 */
   try{const j=await(await fetch('/api/index/history?months=14',{cache:'no-store'})).json();
     if(j&&Array.isArray(j.series)&&j.series.length){_v3Hist=j;_v3HistT=Date.now();}else if(!_v3Hist)_v3Hist=j||{};}catch(e){}
   return _v3Hist;

@@ -4721,6 +4721,36 @@ html[data-theme] body .meter i{transition:width 240ms var(--mo-ease)}
 
 <div id="qc-modal" class="qc-modal" onclick="if(event.target===this)qcClose()"><div class="qc-box" id="qc-box"></div></div>
 <script>
+/* ★ 2026-12-20 載入效能：全站 fetch 預設逾時。原本大多數 fetch 沒有逾時，外部來源卡住時畫面一直轉圈（本機實測單一請求 2 分鐘以上）。
+   後端已改成最多等數秒、等不到回「已存的舊資料（標日期）」或 503＋load_pending；這裡再保底：/api 的 GET 沒有自帶 signal 時，
+   20 秒（回測、學習、AI 報告、站主工具 120 秒）沒回應就中止，錯誤訊息是中文（各區塊既有的 catch 會顯示「讀取逾時，請稍後重試」，不顯示假值）。
+   自帶 signal 的呼叫（例如 _x6GetOnce 的 15 秒）照原樣。 */
+(function(){
+  if(window.__tsFetchTO||typeof window.fetch!=='function'||typeof AbortController!=='function')return;
+  window.__tsFetchTO=true;
+  const _f=window.fetch.bind(window);
+  const LONG=/^\/api\/(backtest|learning|admin|diagnostics|backfill|stock_report|report|explain|summary)/;   /* 回測、AI 產生報告等本來就可能較久 */
+  window.fetch=function(input,init){
+    try{
+      const o=init||{};
+      if(typeof input!=='string')return _f(input,init);              /* Request 物件（站內沒有用到）照原樣 */
+      const path=input.replace(/^https?:\/\/[^/]+/,'');
+      const method=String(o.method||'GET').toUpperCase();
+      if(method!=='GET'||o.signal||!/^\/api\//.test(path))return _f(input,init);
+      const ms=LONG.test(path)?120000:20000;
+      const ac=new AbortController();
+      const tm=setTimeout(()=>{try{ac.abort(new DOMException('讀取逾時（伺服器超過 '+(ms/1000)+' 秒沒有回應），請稍後重試','TimeoutError'));}catch(e){ac.abort();}},ms);
+      return _f(input,Object.assign({},o,{signal:ac.signal})).then(r=>{
+        /* 回應標頭已到：讀內文最多再給 10 秒，之後中止（讀完就清掉計時，不影響已完成的請求） */
+        clearTimeout(tm);
+        const t2=setTimeout(()=>{try{ac.abort(new DOMException('讀取逾時，請稍後重試','TimeoutError'));}catch(e){ac.abort();}},10000);
+        const done=()=>clearTimeout(t2);
+        ['json','text','blob','arrayBuffer'].forEach(k=>{const fn=r[k];if(typeof fn==='function')r[k]=function(){return fn.apply(r,arguments).finally(done);};});
+        return r;
+      },e=>{clearTimeout(tm);throw e;});
+    }catch(e){return _f(input,init);}
+  };
+})();
 /* 2026-12-03 資安稽核：行內 onclick 只放代號字元（防字串跳脫）；外部連結只接受 http/https */
 const jsA=v=>String(v==null?'':v).replace(/[^0-9A-Za-z._\-]/g,'');
 const safeU=u=>/^https?:\/\//i.test(String(u||'').trim())?String(u).trim():'#';
@@ -5216,7 +5246,7 @@ function goToInstrument(ticker){
 // 直接印出來使用者看不懂。這裡只在前端顯示時轉成西元 YYYY-MM，不動後端資料。
 // Codex #285 第 3 輪：個股研究資料同一網址並行時只送一次（不做快取，只合併同時發出的請求）
 const _rsInflight={};
-function rsJson(u){const p=_rsInflight[u]||(_rsInflight[u]=(()=>{const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),125000);   // 比後端 gunicorn 逾時（120 秒）稍長：不讓原本會成功的慢查詢失敗；卡住時之後的呼叫能重新送出
+function rsJson(u){const p=_rsInflight[u]||(_rsInflight[u]=(()=>{const ac=new AbortController(),tm=setTimeout(()=>ac.abort(new DOMException('讀取逾時，請稍後重試','TimeoutError')),30000);   // 2026-12-20：後端研究端點已改成最多等約 8 秒（逾時回 pending），前端 30 秒保底即可（原本 125 秒）
     return fetch(u,{cache:'no-store',signal:ac.signal}).then(r=>r.json()).finally(()=>{clearTimeout(tm);delete _rsInflight[u];});})());
   return p.then(j=>typeof structuredClone==='function'?structuredClone(j):JSON.parse(JSON.stringify(j)));}   // 每個呼叫端各拿一份，彼此修改不互相影響
 /* 2026-12-03 外行人首測 #19：全站一律用西元年。官方／FinMind 的民國年期別（115Q3、115年第2季、115年、1151202、115/12/02）在顯示時換成西元 */
@@ -5275,7 +5305,15 @@ async function fetchInstrument(){
   el.innerHTML='<div class="empty ld"><i class="spin"></i>查詢中…<small id="ld-hint"></small></div>';
   setTimeout(()=>{const h=document.getElementById('ld-hint');if(h)h.textContent='首次查詢這檔股票需要下載歷史 K 線，約 10–30 秒，之後會很快。';},5000);
   try{
-    const d=await rsJson('/api/instruments/'+encodeURIComponent(ticker));
+    let d=await rsJson('/api/instruments/'+encodeURIComponent(ticker));
+    /* ★ 2026-12-20 載入效能：後端最多等約 8 秒，外部來源慢時回 pending（背景繼續組裝）；自動再查最多 3 次（間隔 4 秒），
+       仍讀不到才顯示可重試的訊息（不顯示空白或假值） */
+    for(let k=0;k<3&&d&&d.pending&&my===_instSeq;k++){
+      const h=document.getElementById('ld-hint');if(h)h.textContent='外部資料來源回應較慢，背景繼續讀取中，稍後自動再試（第 '+(k+1)+' 次）…';
+      await new Promise(r=>setTimeout(r,4000));
+      if(my!==_instSeq)return;
+      d=await rsJson('/api/instruments/'+encodeURIComponent(ticker));
+    }
     if(my!==_instSeq)return;            /* 使用者已改查別檔 */
     if(d.error){el.innerHTML=`<div class="empty">${esc2(d.error)}</div>`;return;}
     renderInstrument(d);
@@ -12189,7 +12227,7 @@ const v3Sgn=(v,d=2)=>{if(v==null||v==='')return '—';const n=Number(v);if(!isFi
 const v3Cls=v=>{if(v==null||v==='')return '';const n=Number(v);return !isFinite(n)||n===0?'':(n>0?'up':'down');};
 const v3Arr=v=>{if(v==null||v==='')return '';const n=Number(v);return !isFinite(n)||n===0?'':(n>0?'▲ ':'▼ ');};
 async function v3LoadHist(){
-  if(_v3Hist&&Date.now()-_v3HistT<(((_v3Hist.missing_months||[]).length)?120e3:10*60e3))return _v3Hist;   /* 有缺月時 2 分鐘後再問一次 */
+  if(_v3Hist&&Date.now()-_v3HistT<(_v3Hist.stale?60e3:((_v3Hist.missing_months||[]).length)?120e3:10*60e3))return _v3Hist;   /* 有缺月時 2 分鐘後再問一次；12/20：後端沿用舊日線（stale，來源慢）時 1 分鐘後再問 */
   try{const j=await(await fetch('/api/index/history?months=14',{cache:'no-store'})).json();
     if(j&&Array.isArray(j.series)&&j.series.length){_v3Hist=j;_v3HistT=Date.now();}else if(!_v3Hist)_v3Hist=j||{};}catch(e){}
   return _v3Hist;
