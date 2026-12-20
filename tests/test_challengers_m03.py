@@ -114,7 +114,7 @@ def test_promote_uses_sealed_once_metadata(monkeypatch):
     res = lm.run_challengers()
     assert res["gates_ok"] is True
     sel = res["m03"]["selected_id"]
-    out = lm.promote_champion(sel)
+    out = lm.promote_champion(sel, evaluation_id=res["evaluation_id"])   # 12/20 M05：採用要綁定看過的評估
     assert out["ok"] is True
     ch = out["champion"]
     assert ch["holdout_auc"] == res["m03"]["sealed_once"]["selected"]["auc"]   # sealed-once 數字
