@@ -17,9 +17,21 @@ __all__ = ['api_fundamentals', 'api_fundamentals_radar', 'api_news_watch', 'api_
 
 @_core.app.route("/api/fundamentals/<code>")
 def api_fundamentals(code: str):
+    import req_budget as _rb
     try:
         from fund_score import build_fundamental_profile
-        return jsonify(build_fundamental_profile(code.split(".")[0], deep=request.args.get("deep") == "1"))
+        # 12/20 載入效能：故障注入時原本超過 2 分鐘。背景組裝（同一檔同一時間只一份），最多等 5 秒；
+        # 等不到回上一次成功的（標 stale）或 503 可重試
+        c, deep = code.split(".")[0].upper(), request.args.get("deep") == "1"
+        try:
+            out, lg = _core._bounded_payload(f"fund:{c}:{int(deep)}", lambda: build_fundamental_profile(c, deep=deep),
+                                             _core._FUND_WAIT, ok=lambda v: isinstance(v, dict) and not v.get("error"))
+        except _rb.Pending:
+            return _core._pending_response("基本面資料")
+        if lg and isinstance(out, dict):
+            out = dict(out, stale=True, stale_fetched_at=lg.get("fetched_at"))
+            _core._no_resp_cache()
+        return jsonify(out)
     except Exception as e:
         _core.logger.error(f"api_fundamentals: {e}"); return jsonify({"error": str(e)}), 500
 
@@ -36,10 +48,23 @@ def api_fundamentals_radar():
     # 只用本端點自己的 120 秒快取（會比對底層資料是否換新）；保護層 300 秒共用快取不比對底層，
     # 估值換成沿用舊值後仍可能回舊結果，所以這個端點一律不進共用快取（UI5 第 6 輪審查）
     _core.protect.skip_shared_cache()
+    import req_budget as _rb
     try:
         from fundamentals import fetch_monthly_revenue_map, fetch_valuation_map_status
-        rev = fetch_monthly_revenue_map()
-        val, vfail = fetch_valuation_map_status()     # 估值表與「這份表抓取時失敗的市場」出自同一個快取項目（UI5 第 4 輪審查）
+
+        def _src():
+            return fetch_monthly_revenue_map(), fetch_valuation_map_status()
+        # 12/20 載入效能：重啟後第一次打開雷達，月營收＋估值要等外部來源（本機實測 40 秒），前端 15 秒就放棄、整頁空白。
+        # 改成背景抓（同一時間只一份），網頁最多等 _RADAR_WAIT 秒；等不到回上一次算好的名單（照原本整理時間標示、標 stale），
+        # 沒有就回 503 load_pending，前端自動再試
+        try:
+            rev, (val, vfail) = _rb.run("radar:src", _src, _core._RADAR_WAIT)   # 估值表與「這份表抓取時失敗的市場」出自同一個快取項目（UI5 第 4 輪審查）
+        except _rb.Pending:
+            h = _core._RADAR_CACHE.get(kind)
+            if h and _t.time() - h[0] < _core._VIEW_STALE_MAX:
+                _core._no_resp_cache()
+                return _core._radar_resp(dict(h[1], stale=True, stale_fetched_at=h[0]))
+            return _core._pending_response("月營收與估值")
     except Exception as e:
         _core.logger.error(f"api_fundamentals_radar: {e}")
         return jsonify({"error": "基本面資料暫時無法取得", "load_failed": True, "rows": []}), 503
@@ -51,11 +76,11 @@ def api_fundamentals_radar():
         return h[1] if h and h[2] is rev and h[3] is val and _t.time() - h[0] < 120 else None
     out = _hit()
     if out is not None:
-        return jsonify(out)
+        return _core._radar_resp(out)
     with _core._RADAR_LOCK:
         out = _hit()
         if out is not None:
-            return jsonify(out)
+            return _core._radar_resp(out)
         out, code = _core._radar_compute(kind, rev, val)
         if code == 200:
             # 這次抓取失敗、沿用較早估值的市場：照常顯示，但標出來，結果也不快取（底層 2 分鐘後重試）
@@ -65,8 +90,8 @@ def api_fundamentals_radar():
                                               if nm in (vfail or []) and mk not in _no_rows]
             if not out.get("valuation_missing") and not out["valuation_stale_markets"]:     # 估值缺漏或沿用舊值的結果不快取，下一個請求就重抓
                 _core._RADAR_CACHE[kind] = (_t.time(), out, rev, val)
-            return jsonify(out)
-        return jsonify(out), code
+            return _core._radar_resp(out)
+        return _core._radar_resp(out, code)
 
 
 @_core.app.route("/api/news/watch")
@@ -77,7 +102,14 @@ def api_news_watch():
         from fundamentals import fetch_all_news_rows_with_status
         # 2026-12-03 使用者：「自選股的部分，你要去偵測看誰的自選股是什麼，而去公告什麼」——會員只看自己的自選股
         codes = _core._watched_codes() if _core._viewer_is_owner() else _core._member_own_codes()
-        all_rows, source_ok = fetch_all_news_rows_with_status()
+        # ★ 2026-12-20 載入效能：背景抓（同一時間只一份），最多等 5 秒；等不到這次照實回「來源讀不到」（source_ok=False、pending），
+        # 不把讀取中說成「今天沒有公告」
+        import req_budget as _rb
+        try:
+            all_rows, source_ok = _rb.run("all_news_rows", fetch_all_news_rows_with_status, _core._NEWS_WAIT)
+        except _rb.Pending:
+            _core._no_resp_cache()
+            return jsonify({"codes": sorted(codes), "news": [], "source_ok": False, "pending": True})
         rows = [r for r in all_rows if r["code"] in codes]
         rows.sort(key=lambda r: (r.get("date", ""), r.get("time", "")), reverse=True)
         # ★ 2026-11-29 資料源備援總檢查 A8：回傳來源狀態，讓前端區分「來源讀不到」與「今天沒有公告」
@@ -98,8 +130,20 @@ def api_material_news():
     try:
         from fundamentals import fetch_material_news_risk_map, material_news_fetch_ok
         from stock_universe import build_universe
-        news_map = fetch_material_news_risk_map()
-        ok = material_news_fetch_ok()
+        import req_budget as _rb
+        # 12/20 載入效能：背景抓（與 /api/state 徽章同一份、同一時間只抓一次），最多等 5 秒；
+        # 等不到 → 上一次抓到的清單（每則帶自己的公告日期，另標 stale）；沒有就 503 可重試
+        _stale_at = None
+        try:
+            news_map = _rb.run("material_news_risk_map", fetch_material_news_risk_map, _core._NEWS_WAIT)
+            ok = material_news_fetch_ok()
+        except _rb.Pending:
+            import fundamentals as _fu
+            _e0 = _fu._cache.get("material_news_risk_map")
+            if not (isinstance(_e0, dict) and isinstance(_e0.get("data"), dict)):
+                return _core._pending_response("重大訊息")
+            news_map, ok, _stale_at = _e0["data"], (_fu._cache.get("material_news_fetch_ok") or {}).get("data") is True, _e0.get("ts")
+            _core._no_resp_cache()
         name_map = {}
         try:
             for s in build_universe():
@@ -120,6 +164,7 @@ def api_material_news():
         items.sort(key=lambda x: x.get("date", ""), reverse=True)
         return jsonify({
             "ok": ok,
+            **({"stale": True, "stale_fetched_at": _stale_at} if _stale_at else {}),
             "count": len(items),
             "items": items[:80],
             "source": "TWSE OpenAPI t187ap04_L · 僅上市公司，近期揭露（非全歷史）",
@@ -238,9 +283,19 @@ def api_stock_report(code):
 @_core._research_ctx
 def api_finmind_stock(code: str):
     """個股研究的 FinMind 補充資料：籌碼、融資券、借券、外資持股、估值位置、營收、三表、股利、新聞＋白話解讀。"""
+    import req_budget as _rb
     try:
         import finmind_data as finmind
-        out = finmind.stock_pack(code)
+        # 12/20 載入效能：背景組裝（同一檔同一時間只一份），最多等 5 秒；等不到回上一次成功的（標 stale）或 503 可重試
+        key = f"fmstock:{str(code).upper()}:{'co' if finmind._CACHE_ONLY.get() else 'full'}"
+        try:
+            out, lg = _core._bounded_payload(key, lambda: finmind.stock_pack(code), _core._FMSTOCK_WAIT,
+                                             ok=lambda v: isinstance(v, dict) and not v.get("error"))
+        except _rb.Pending:
+            return _core._pending_response("FinMind 補充資料")
+        if lg:
+            out = dict(out, stale=True, stale_fetched_at=lg.get("fetched_at"))
+            _core._no_resp_cache()
         return jsonify(out), (400 if out.get("error") else 200)
     except Exception as e:
         _core.logger.warning(f"api_finmind_stock {code}: {e}")
@@ -250,9 +305,19 @@ def api_finmind_stock(code: str):
 @_core.app.route("/api/finmind/market")
 def api_finmind_market():
     """大盤三大法人、融資融券、台指期（日盤／夜盤）、期貨三大法人。"""
+    import req_budget as _rb
     try:
         import finmind_data as finmind
-        return jsonify(finmind.market_pack())
+        # 12/20 載入效能：故障注入時原本要等約 60 秒。背景組裝，最多等 5 秒；等不到回上一次成功的（標 stale）或 503 可重試
+        try:
+            out, lg = _core._bounded_payload("fmmarket", finmind.market_pack, _core._FMMARKET_WAIT,
+                                             ok=lambda v: isinstance(v, dict) and not v.get("error"))
+        except _rb.Pending:
+            return _core._pending_response("大盤籌碼資料")
+        if lg:
+            out = dict(out, stale=True, stale_fetched_at=lg.get("fetched_at"))
+            _core._no_resp_cache()
+        return jsonify(out)
     except Exception as e:
         _core.logger.warning(f"api_finmind_market: {e}")
         return jsonify({"error": "資料暫時無法取得"}), 500
@@ -268,6 +333,27 @@ def api_finmind_status():
 @_core.app.route("/api/instruments/<ticker>")
 @_core._research_ctx
 def api_instrument(ticker: str):
+    """個股研究頁的主要資料（組裝見 _instrument_build）。
+    ★ 2026-12-20 載入效能：故障注入（外部來源逾時）時這一頁原本超過 2 分鐘才回。改由背景組裝（同一檔同一時間只組一次），
+    網頁最多等 _INSTR_WAIT 秒（app.py）；等不到 → 上一次成功組好的這一檔（標 stale＋fetched_at；報價、K 線各自帶資料日期），
+    沒有就 503＋load_failed（前端顯示可重試）。背景組好的結果 60 秒內重試直接拿到。"""
+    import finmind_data as _fmd
+    import req_budget as _rb
+    key = f"instrument:{ticker.upper()}:{'co' if _fmd._CACHE_ONLY.get() else 'full'}"
+    try:
+        out, lg = _core._bounded_payload(key, lambda: _instrument_build(ticker), _core._INSTR_WAIT)
+    except _rb.Pending:
+        return _core._pending_response("個股資料")
+    out = dict(out)                       # 共用的組裝結果：下面就地整理錯誤欄位前先複製（巢狀欄位由 _instrument_errors 自行複製）
+    if lg:
+        out.update(stale=True, stale_fetched_at=lg.get("fetched_at"))
+        _core._no_resp_cache()
+    _core._instrument_errors(out, _core._viewer_is_owner())
+    _core.logger.info(f"instrument timing {out.get('ticker')}: {out.get('timing')}")
+    return jsonify(out)
+
+
+def _instrument_build(ticker: str) -> dict:
     """★ 新增：2026-09-29——個股研究頁的主要資料來源，把已經存在、但分散在
     各個模組的資料聚合成一份回應：基本資料（stock_universe）、日線行情+
     技術指標（data_fetcher.fetch_ohlcv + indicators.calc_all_indicators，
@@ -759,6 +845,4 @@ def api_instrument(ticker: str):
     except Exception as e:
         out["data_sources_error"] = str(e)
     _tk("total")
-    _core._instrument_errors(out, _core._viewer_is_owner())
-    _core.logger.info(f"instrument timing {t}: {out['timing']}")
-    return jsonify(out)
+    return out

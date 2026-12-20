@@ -35,7 +35,15 @@ async function fetchInstrument(){
   el.innerHTML='<div class="empty ld"><i class="spin"></i>查詢中…<small id="ld-hint"></small></div>';
   setTimeout(()=>{const h=document.getElementById('ld-hint');if(h)h.textContent='首次查詢這檔股票需要下載歷史 K 線，約 10–30 秒，之後會很快。';},5000);
   try{
-    const d=await rsJson('/api/instruments/'+encodeURIComponent(ticker));
+    let d=await rsJson('/api/instruments/'+encodeURIComponent(ticker));
+    /* ★ 2026-12-20 載入效能：後端最多等約 8 秒，外部來源慢時回 pending（背景繼續組裝）；自動再查最多 3 次（間隔 4 秒），
+       仍讀不到才顯示可重試的訊息（不顯示空白或假值） */
+    for(let k=0;k<3&&d&&d.pending&&my===_instSeq;k++){
+      const h=document.getElementById('ld-hint');if(h)h.textContent='外部資料來源回應較慢，背景繼續讀取中，稍後自動再試（第 '+(k+1)+' 次）…';
+      await new Promise(r=>setTimeout(r,4000));
+      if(my!==_instSeq)return;
+      d=await rsJson('/api/instruments/'+encodeURIComponent(ticker));
+    }
     if(my!==_instSeq)return;            /* 使用者已改查別檔 */
     if(d.error){el.innerHTML=`<div class="empty">${esc2(d.error)}</div>`;return;}
     renderInstrument(d);
