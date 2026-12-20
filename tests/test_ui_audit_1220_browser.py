@@ -163,6 +163,42 @@ def ui(server):
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
+def test_u01_calculator_shows_notional_and_cash_cap(ui):
+    for vw in (1280, 390):
+        c = ui[f"calc{vw}"]
+        d = c["def"]   # 200,000／100／95 → 風險股數 800，名目 80,000（0.4 倍），現金上限 2,000 股，不提醒
+        assert d["sh"] == "800 股" and d["nv"] == "80,000 元" and "0.4 倍" in d["x"] and d["cash"] == "2,000 股", d
+        assert d["warn"] == "" and d["err"] == ""
+        n = c["narrow"]  # 審查重現值：停損 99.9 → 40,000 股、名目 400 萬（20 倍）、現金上限 2,000 股 → 明顯提醒
+        assert n["sh"] == "40,000 股" and n["lots"] == "40 張" and n["nv"] == "4,000,000 元" and "20 倍" in n["x"], n
+        assert n["cash"] == "2,000 股" and "超過" in n["warn"] and "2,000 股" in n["warn"] and "20 倍" in n["warn"], n
+        assert "可成交" not in n["warn"] + n["labels"] + n["note"]           # 現金上限不是可成交股數
+        assert "未計費用" in n["labels"] and "手續費" in n["note"]           # 費用尚未納入要寫清楚
+        assert n == c["kb"], (n, c["kb"])                                     # 鍵盤逐字輸入結果一致
+        for k, why in (("zero", "大於 0"), ("neg", "格式"), ("stop", "停損價需低於進場價"), ("nan", "格式")):
+            v = c[k]
+            assert v["sh"] == "—" and v["nv"] == "—" and v["cash"] in ("—",) and v["x"] == "" and v["warn"] == "", (k, v)
+            assert why in v["err"], (k, v)
+        assert c["overflow"]["sw"] <= c["overflow"]["cw"] and c["overflow"]["right"] <= c["overflow"]["vw"], c["overflow"]
+
+
+def test_u02_scan_card_states(ui):
+    n = ui["night"]   # 尚未定案（夜間複掃）：數字旁直接標「本批數量尚未確認」
+    assert n["sent"] == "未定案" and "本批數量尚未確認" in n["sentD"] and n["found"] == "—" and "本批數量尚未確認" in n["foundD"]
+    assert n["sig"] == "—" and "本批數量尚未確認" in n["sst"]
+    assert "資料交易日 12/18" in n["h"] and "下次排程" in n["barFirst"] and "清晨複掃" in n["barFirst"]   # 主標題先給資料交易日、下一場次
+    assert n["dq"].replace("\u00a0", " ").find("已取得日線 1,203/1,216") >= 0 and "上一次" not in n["dq"]
+    s = ui["stale"]   # 保留上一批：沿用並標示
+    assert "上一次讀到" in s["date"] and "上一次讀到" in s["dq"] and "已取得日線 1,203/1,216" in s["dq"] and "資料交易日 12/18" in s["h"]
+    u = ui["unknown"]  # 未確認
+    assert u["sent"] == "未確認" and "本批數量尚未確認" in u["sst"] and "定案狀態未確認" in u["sst"]
+    z = ui["zero"]     # 已確認 0：照實顯示 0，不加「尚未確認」
+    assert z["sig"] == "0" and z["sent"] == "0" and "尚未確認" not in z["sst"] + z["sentD"] + z["foundD"], z
+    assert "資料交易日 12/17" in z["h"]
+    e = ui["err"]      # 資料來源失敗：不顯示日線數字、不顯示資料交易日
+    assert "暫時讀不到" in e["date"] and e["dq"] == "" and "資料交易日" not in e["h"] and e["sig"] == "—"
+
+
 def test_u03_backtest_keyboard_and_single_job(ui):
     o = ui["bt"]
     assert o["chips"] == ["BUTTON:button"] * 4, o["chips"]
