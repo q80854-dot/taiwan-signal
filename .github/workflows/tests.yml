@@ -46,3 +46,4 @@ jobs:
           tests/test_research_browser.py
           tests/test_ui5_pages_1206.py
           tests/test_ui_audit_1220_browser.py
+          tests/test_ux_devices_1220_browser.py
