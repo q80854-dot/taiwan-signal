@@ -250,5 +250,16 @@ html[data-theme] .top-r>*{flex-shrink:0}
 [data-theme=dark] .o-av.b{background:rgba(37,99,184,.24);color:#9cc2f2}
 [data-theme=dark] .o-av.a{background:rgba(138,97,0,.3);color:#f2cd6b}
 @media(pointer:coarse){.hamburger,.bell,.top-r .btn{min-width:44px!important;min-height:44px!important}}
+/* 2026-12-20 多裝置檢查（iPhone／Android 手機、iPad）：登入後 29 頁逐頁量測——
+   ①個股研究、歷史紀錄等搜尋框字級 14px，iPhone 點進去會自動放大整頁 → 觸控裝置上輸入框一律 16px；
+   ②按鈕 38px、分頁籤 30～36px、代號晶片 30px、「重新整理」文字連結 17px、平板側欄 38px，低於觸控建議 44px → 補到 44px。
+   只在觸控裝置（pointer:coarse）生效，桌機滑鼠版面不變。 */
+@media(pointer:coarse){
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select,textarea{font-size:16px!important}
+  .content .btn,.content button,.content [role=tab],.content .bt-chip,.content .is9-chip,.content summary{min-height:44px!important}
+  html[data-theme] .content .is9-chip{height:auto;line-height:1.2;display:inline-flex;align-items:center}
+  .content .lnk{display:inline-flex;align-items:center;min-height:44px}
+  .side .nav{min-height:44px}
+}
 </style>
 </head>
