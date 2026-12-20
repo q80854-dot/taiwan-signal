@@ -275,6 +275,12 @@ function loginWall(){
   #login-wall .lp-cal-out div{background:var(--brand-2);padding:12px 12px 14px}
   #login-wall .lp-cal-out span{display:block;font:400 12.5px/1.4 var(--sans);color:#b9c8d8}
   #login-wall .lp-cal-out b{display:block;margin-top:4px;font:600 22px/1.15 var(--num);font-variant-numeric:tabular-nums;color:#fff}
+  #login-wall .lp-cal-out small{display:block;margin-top:4px;font:400 12.5px/1.4 var(--sans);color:#b9c8d8}
+  #login-wall .lp-cal-out small:empty{display:none}
+  #login-wall .lp-cal-out2{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:1px;border-radius:0 0 8px 8px}
+  #login-wall .lp-cal-out:has(+.lp-cal-out2){border-radius:8px 8px 0 0}
+  #login-wall .lp-cal-warn{margin:12px 0 0;padding:10px 12px;border-radius:6px;background:#fff6e3;color:#5f430c;font:500 13.5px/1.6 var(--sans);border-left:4px solid #d08a12}
+  #login-wall .lp-cal-warn[hidden]{display:none}
   #login-wall .lp-cal-err{margin:0;min-height:0;font:500 13px/1.5 var(--sans);color:#ffd9a8;text-align:right}
   #login-wall .lp-cal-err:empty{display:none}
   #login-wall .lp-cal-note{margin:12px 0 0;font:400 12.5px/1.6 var(--sans);color:#b9c8d8}
@@ -496,9 +502,14 @@ function loginWall(){
           <div class="lp-cal-out" aria-live="polite">
             <div><span>單筆風險預算</span><b id="lp-c-bud">—</b></div>
             <div><span>每股風險</span><b id="lp-c-ps">—</b></div>
-            <div><span>依停損距離試算股數</span><b id="lp-c-sh">—</b></div>
+            <div><span>依停損距離試算股數</span><b id="lp-c-sh">—</b><small id="lp-c-lots"></small></div>
           </div>
-          <p class="lp-cal-note" id="lp-c-note">股數＝單筆風險預算 ÷（進場價 − 停損價），無條件捨去。僅按風險預算估算，未檢查資金是否足以買入，也未含手續費、交易稅與滑價；實際虧損可能超過試算。</p>
+          <div class="lp-cal-out lp-cal-out2" id="lp-cal-out2" aria-live="polite">
+            <div><span>名目金額（股數 × 進場價）</span><b id="lp-c-nv">—</b><small id="lp-c-x"></small></div>
+            <div><span>未計費用的現金上限</span><b id="lp-c-cash">—</b><small>帳戶資金 ÷ 進場價，無條件捨去</small></div>
+          </div>
+          <p class="lp-cal-warn" id="lp-c-warn" role="status" hidden></p>
+          <p class="lp-cal-note" id="lp-c-note">股數＝單筆風險預算 ÷（進場價 − 停損價），無條件捨去；台股以「股」計，1 張＝1,000 股。這個股數只按風險預算估算，未檢查資金是否足以買入，請對照旁邊的現金上限。現金上限與名目金額都未含手續費、交易稅與滑價，也不是券商實際允許的股數；實際虧損可能超過試算。</p>
         </form>
       </div>
     </div></section>
@@ -727,7 +738,21 @@ function loginWall(){
     const yuan=(c,dp)=>fmt(Number(c)/100,dp);
     setT('lp-c-bud',budC!=null?yuan(budC,budC%100n===0n?0:2)+' 元':'—');
     setT('lp-c-ps',psC!=null?yuan(psC,2)+' 元':'—');
-    setT('lp-c-sh',budC!=null&&psC!=null?fmt(Number(budC/psC),0)+' 股':'—');   // 整數一次向下整除；上限內結果 < 2^53
+    const shN=budC!=null&&psC!=null?budC/psC:null;   // 整數一次向下整除；上限內結果 < 2^53
+    setT('lp-c-sh',shN!=null?fmt(Number(shN),0)+' 股':'—');
+    // ★ 2026-12-20 外部審查 U01：風險公式保留，旁邊並列名目金額（約為資金幾倍）與未計費用的現金上限；
+    //   風險股數超過現金上限時明顯提醒。現金上限不是「可成交股數」（未含費用、券商額度）。無效輸入一律「—」。
+    const lots=n=>{const L=n/1000n,r=n%1000n;return n<1000n?'不足 1 張（零股）':`${fmt(Number(L),0)} 張`+(r?`又 ${fmt(Number(r),0)} 股`:'');};
+    setT('lp-c-lots',shN!=null?lots(shN):'');
+    const nvC=shN!=null?shN*inC:null,cashN=capOk&&pxOk?capC/inC:null;
+    const mult=nvC!=null&&capOk?Number(nvC)/Number(capC):null;
+    const multT=mult==null?'':mult<0.1?'不到輸入資金的 0.1 倍':`約為輸入資金 ${mult<10?fmt(mult,1):fmt(mult,0)} 倍`;
+    setT('lp-c-nv',nvC!=null?yuan(nvC,nvC%100n===0n?0:2)+' 元':'—');
+    setT('lp-c-x',multT);
+    setT('lp-c-cash',cashN!=null?fmt(Number(cashN),0)+' 股':'—');
+    const wn=$('lp-c-warn');
+    if(wn){const over=shN!=null&&cashN!=null&&shN>cashN;wn.hidden=!over;
+      wn.textContent=over?`注意：依風險預算算出的 ${fmt(Number(shN),0)} 股，超過未計費用的現金上限 ${fmt(Number(cashN),0)} 股；名目金額${multT}。停損距離很窄時股數會放大，資金不足以買進這麼多股。`:'';}
   }
   ['lp-c-cap','lp-c-in','lp-c-sl'].forEach(id=>{const e=$(id);if(e)e.addEventListener('input',calc);});
   // 漲跌配色即時切換（只影響這一頁的預覽；登入後在「個人設定」可保存）

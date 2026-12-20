@@ -14,4 +14,21 @@ jobs:
           # 2026-12-03：與 Render 正式環境同一個 Python 版本（.python-version），測試環境與上線環境一致
           python-version-file: '.python-version'
       - run: pip install -r requirements.txt pytest
-      - run: python -m pytest -q
+      # 2026-12-20 外部審查 U05：-ra 在結尾列出每一項略過與原因（瀏覽器測試在這個工作會略過，由下方 browser 工作執行）
+      - run: python -m pytest -q -ra
+  # 2026-12-20 外部審查 U05：獨立的瀏覽器測試工作。裝 Playwright 與 Chromium 後執行瀏覽器測試；
+  # REQUIRE_BROWSER=1：找不到瀏覽器而略過的測試改判失敗（tests/conftest.py），不讓「未驗證」顯示成綠燈。
+  # Node 用 ubuntu-latest 內建版本（不多引入第三方 Action）；playwright 釘版本。
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: '.python-version'
+      - run: pip install -r requirements.txt pytest
+      - run: node --version && npm install --no-save --no-package-lock playwright@1.63.0
+      - run: npx playwright install --with-deps chromium
+      - run: python -m pytest -q -ra -p no:warnings tests/test_landing_browser.py tests/test_landing_requests_1206.py tests/test_research_browser.py tests/test_ui_audit_1220_browser.py tests/test_ui5_pages_1206.py
+        env:
+          REQUIRE_BROWSER: '1'
