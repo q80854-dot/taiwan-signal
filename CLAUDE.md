@@ -49,7 +49,8 @@ python scripts/build_dashboard.py           # --check 只檢查是否一致
 切點要落在最上層敘述之間（每段都要能單獨通過 `node --check`）。大檔接著切時序號後加一個小寫字母
 （例如 `35a-`、`35b-`，排在同號原檔之後）；測試要讀某段時用 `tests/_appsrc.py` 的 `dashboard_part()`（連同字母段一起讀）。分段檔一律 UTF-8（不帶 BOM）、LF 換行。
 `.html` 分段也照這個規則切（12/20：`11a`～`11c`、`13a`、`15a`～`15b`、`17a`、`20a`～`20e`），切點落在樣式規則之間或頁面區塊之間；
-樣式段可能接續上一段的 `<style>`。站主更新紀錄在 `20b`～`20d`（新的一條寫在 `20b` 最上面），
+樣式段可能接續上一段的 `<style>`。12/20 另新增：`15c`（基本面雷達專屬樣式，選擇器一律 `#page-radar` 開頭）、
+`16a`（全站質感層，只覆蓋不改舊層；`</head>` 在 16a 結尾）、`34a-radar.js`（雷達名單、摘要面板）。站主更新紀錄在 `20b`～`20d`（新的一條寫在 `20b` 最上面），
 `<!--owner-only:start` 在 `20b`、`end` 在 `20d`，中間這幾段整段都只送給站主。
 - 合併衝突：只解分段檔的衝突，`dashboard.html` 不要手動解，解完分段後重新產生。
 - 拆檔前開的分支（只改了 `dashboard.html`）：把它的 diff 移植到對應的分段檔再重新產生，不可直接覆蓋產物。
@@ -61,6 +62,7 @@ python scripts/build_dashboard.py           # --check 只檢查是否一致
 |---|---|
 | `app.py` | 共用小工具、會員與訊號等核心路由、排程接線 `setup_scheduler()`（哪個工作幾點跑） |
 | `routes/*.py` | 從 app.py 搬出的路由：`admin`（站主 API）、`learning`、`backtest`、`diagnostics`、`market`（行情／盤中）、`research`（個股研究／財報／AI 報告）、`public`（免登入端點）。全域名稱一律寫 `_core.名稱`（呼叫當下才查 app），模組層級只放函式；新增模組要登記到 app.py 匯入清單、`tests/_appsrc.py` 的 `_ROUTE_FILES` 與 `tests/test_routes_split_1205.py` 的 `ROUTE_MODULES` |
+| `req_budget.py` | 網頁請求等外部來源的時間上限（12/20）：`run(key, fn, budget)` 背景抓、同一份資料同時只抓一份，等不到丟 `Pending`；`kick()` 只排背景更新；`in_request()` 判斷是否網頁請求（排程、掃描照舊同步）。app.py 的 `_bounded_payload`／`_pending_response` 是端點用的外殼 |
 | `scheduled_jobs.py` | 排程工作本體（`job_*`）、排程器物件、站主告警小工具（`_notify_owner`／`_alert_once`／`_job_failed`）。app.py 以同名重新匯出；本模組不可 import app。測試要替換工作裡呼叫的函式時 monkeypatch `scheduled_jobs`；測試讀程式原始碼用 `tests/_appsrc.py` 的 `app_source()` |
 | `templates/dashboard/*` | 全部前端的**原始檔**，依段落分檔（`00` 頁首、`1x` 樣式、`20` 版面、`3x`～`4x` 主程式、`90` 結尾） |
 | `templates/dashboard.html` | 由上列分段檔串接產生的**產物**（會員頁、站主「系統工具」頁 `page-diag`）；正式環境與測試讀它 |
@@ -78,6 +80,9 @@ python scripts/build_dashboard.py           # --check 只檢查是否一致
 - **MIS（即時報價）**：全域節流 1.7 秒、3 個 worker、每批 50 檔；連續 2 批失敗跳斷路，
   盤中冷卻最多 5 分鐘。雲端開發環境的 IP 會被 MIS WAF 擋，**不能在沙箱做線上測試**，只能用單元測試。
 - 期交所、證交所資料有公布時間；提早試抓只用「指定日期、未公布回空」的端點，不誤存舊資料。
+- **網頁請求不陪外部來源久等（12/20）**：端點要抓外部資料時走 `req_budget`（或 `_bounded_payload`），等待上限約 4～8 秒；
+  等不到回上次成功的資料並標 `stale`＋取得時間（資料日期照實保留），沒有就回 503 `load_pending`（前端自動再試），不回空值或假值。
+  新的外部抓取若在請求路徑上，比照辦理並在 `_WARM_STEPS` 評估是否預熱；預熱不可碰 MIS。前端 `/api` GET 預設 20 秒逾時（`30-core.js`）。
 
 ## 治理文件
 
