@@ -1,0 +1,313 @@
+  <!-- Signals -->
+  <div class="page" id="page-signals">
+    <div class="pad">
+    <!-- 2026-10-28 v8：今日訊號依 Design 定稿（Signals.dc.html）；舊區塊保留給既有 JS，CSS 隱藏 -->
+    <div class="x6" id="s8"><div class="x6-bar" id="s8-bar"></div><div class="r-g" id="s8-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></div></div></div>
+    <div id="sig-fresh-banner" style="display:none;margin-bottom:14px"></div>
+    <div style="display:flex;gap:8px;margin-bottom:18px;align-items:center;flex-wrap:wrap">
+      <select id="sig-filter-dir" onchange="renderSignals()" style="padding:7px 10px;border:1px solid var(--line2);border-radius:0;background:var(--s1);color:var(--t2);font-size:11.5px">
+        <option value="">全部方向</option><option value="buy">做多</option><option value="sell">做空</option>
+      </select>
+      <select id="sig-filter-grade" onchange="renderSignals()" style="padding:7px 10px;border:1px solid var(--line2);border-radius:0;background:var(--s1);color:var(--t2);font-size:11.5px">
+        <option value="">全部等級</option><option value="A">A 級（85+）</option><option value="B">B 級（75+）</option><option value="C">C 級（65+）</option>
+      </select>
+      <span style="font-size:11px;color:var(--t3)" id="sig-filter-info"></span>
+      <span id="sig-chips" style="display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center"></span>
+      <span id="sig-ctx" style="font-size:11px;color:var(--t3);flex-basis:100%"></span>
+    </div>
+    <div id="signals-container"></div>
+    </div>
+  </div>
+
+  <!-- Positions -->
+  <div class="page" id="page-positions">
+    <div class="pad">
+    <!-- 2026-10-28 v8：持倉追蹤依 Design 定稿（Holdings.dc.html） -->
+    <div class="x6" id="h8"><div class="r-g" id="h8-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></div></div></div>
+    <div class="note-box" style="margin-bottom:16px">每筆訊號從發出那天起持續追蹤：<b>R</b> ＝ 進場到停損的距離。+1R 代表賺了一個風險單位，−1R 就是被停損。這裡不是你的實際持股，而是「如果照訊號進場」的帳。</div>
+    <div class="sec-label" id="pos-risk-label" style="margin-top:0;display:none"><div class="bar"></div><div class="tx">組合風險（最壞情況與壓力測試）</div></div>
+    <div id="pos-risk" style="display:none;margin-bottom:12px"></div>
+    <div class="sec-label" style="margin-top:0"><div class="bar"></div><div class="tx">進行中</div></div>
+    <div id="pos-open"><div class="empty">載入中…</div></div>
+    <div class="sec-label"><div class="bar"></div><div class="tx">已結案</div></div>
+    <div id="pos-closed"></div>
+    </div>
+  </div>
+  <!-- Autopsy -->
+  <div class="page" id="page-autopsy">
+    <div class="pad">
+    <div class="x6" id="au9"><div class="r-g" id="au9-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div></div></div>
+    <div id="autopsy-body"><div class="empty">載入中…</div></div>
+    </div>
+  </div>
+  <!-- Events -->
+  <div class="page" id="page-events">
+    <div class="pad">
+    <div class="x6" id="ev9"><div class="r-g" id="ev9-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div></div></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:10px"><div class="note-box" style="flex:1">通知會留在這裡，換裝置或系統重啟也不會消失。</div><button class="btn" onclick="markEventsRead()">全部標為已讀</button></div>
+    <div class="tl" id="events-body"><div class="empty">載入中…</div></div>
+    </div>
+  </div>
+
+  <!-- Watchlist -->
+  <div class="page" id="page-watchlist">
+    <div class="pad">
+    <!-- ★ 2026-11-30 自選股頁 v5（使用者選「左表右動態」）：清單分頁與搜尋在最上方、只留一張表（報價／走勢／基本／籌碼）、
+         每列標示近 7 天公告、點列展開詳情；右側「自選股動態」＝只篩自選股的官方重大訊息／訊號／到價提醒。手機以「清單｜動態」切換。 -->
+    <div class="wlx-sw" id="wlx-sw" role="tablist" aria-label="自選股檢視"><button role="tab" class="on" data-t="list" aria-selected="true" onclick="wlxTab('list')">清單</button><button role="tab" data-t="feed" aria-selected="false" onclick="wlxTab('feed')">動態<span class="wlx-swn" id="wlx-swn"></span></button></div>
+    <div class="wlx" id="wlx" data-tab="list">
+      <div class="wlx-main"><div id="watchlist-container"></div></div>
+      <aside class="wlx-side" aria-label="自選股動態"><section class="o-card wlx-fc">
+        <div class="o-ch"><div><h2>自選股動態</h2><span class="o-mt" id="wlx-fmt">只列你自選股的官方公告與到價提醒</span></div></div>
+        <div class="o-tabs wlx-ftabs" id="wlx-ft"><button class="tab on" data-f="news" onclick="wlxFeedTab('news')">公告</button><button class="tab own-only" data-f="sig" onclick="wlxFeedTab('sig')">訊號</button><button class="tab" data-f="alert" onclick="wlxFeedTab('alert')">提醒</button></div>
+        <div id="wlx-p-news"></div>
+        <div id="wlx-p-sig" class="own-only" hidden></div>
+        <div id="wlx-p-alert" hidden><div id="my-alerts-card"></div><div class="o-lbl" id="wlx-alert-hint" style="padding:8px 0">在清單任一檔按「到價提醒」就能設定上漲／下跌提醒價，盤中到價時站內通知。</div></div>
+      </section></aside>
+    </div>
+    </div>
+  </div>
+
+  <!-- History -->
+  <div class="page" id="page-history">
+    <div class="pad">
+    <div class="x6" id="hi9"><div class="r-g" id="hi9-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div></div></div>
+    <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">交易歷史記錄</span></div>
+      <div style="overflow-x:auto"><table class="tbl">
+        <thead><tr><th>日期</th><th>股票</th><th>產業</th><th>方向</th><th>進場</th><th>停損</th><th>目標 1</th><th>評分</th><th>ADX</th><th>RSI</th><th>量比</th><th>結果</th><th>損益(TWD)</th></tr></thead>
+        <tbody id="history-tbody"><tr><td colspan="13" style="text-align:center;padding:30px;color:var(--t3)">載入中...</td></tr></tbody>
+      </table></div>
+    </div>
+    </div>
+  </div>
+
+  <!-- Performance -->
+  <div class="page" id="page-perf">
+    <div class="pad">
+    <div class="x6" id="p9"><div class="r-g" id="p9-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div></div></div>
+    <div class="hero-row" style="grid-template-columns:repeat(5,1fr);margin-bottom:2px">
+      <div class="kpi" style="border-left:none"><div class="kpi-label">總交易</div><div class="kpi-val" id="p-total">—</div></div>
+      <div class="kpi"><div class="kpi-label">勝率</div><div class="kpi-val" id="p-wr">—%</div><div class="kpi-sub" id="p-wr-sub">—</div></div>
+      <div class="kpi"><div class="kpi-label">總損益</div><div class="kpi-val" id="p-pnl">—</div><div class="kpi-sub">TWD</div></div>
+      <div class="kpi"><div class="kpi-label">最大回撤</div><div class="kpi-val" id="p-dd">—%</div></div>
+      <div class="kpi" title="逐筆夏普：每筆已平倉損益÷當時帳戶資金的平均÷標準差，未年化、未扣除無風險利率；少於 10 筆不計算"><div class="kpi-label">夏普值</div><div class="kpi-val" id="p-sharpe">—</div><div class="kpi-sub">逐筆・未年化・未扣無風險利率</div></div>
+    </div>
+    <div class="sec-label" style="margin-top:24px"><div class="bar"></div><div class="tx">績效明細</div></div>
+    <div class="grid2">
+      <div class="panel"><div class="panel-head"><div class="bar"></div><span class="panel-title">資金曲線</span></div><div class="panel-body"><div style="position:relative;height:300px"><canvas id="equity-chart"></canvas></div></div></div>
+      <div class="panel"><div class="panel-head"><div class="bar"></div><span class="panel-title">近期交易</span></div>
+        <div id="recent-trades-note" style="font-size:10.5px;color:var(--t3);padding:0 12px"></div>
+        <div style="overflow-x:auto"><table class="tbl">
+          <thead><tr><th>股票</th><th>方向</th><th>進場</th><th>結果</th><th>損益</th></tr></thead>
+          <tbody id="recent-trades"></tbody>
+        </table></div>
+      </div>
+    </div>
+    </div>
+  </div>
+
+  <!-- Market -->
+  <div class="page" id="page-market">
+    <div class="pad">
+    <!-- 2026-10-28 v6：市場環境依 Design 定稿（Market.dc.html） -->
+    <div class="x6" id="e6">
+      <div class="x6-bar"><div class="o-tabs" id="e6-tabs"><button class="tab on" data-t="all" onclick="e6Tab('all')">總覽</button><button class="tab" data-t="sec" onclick="e6Tab('sec')">類股</button><button class="tab" data-t="flow" onclick="e6Tab('flow')">資金</button><button class="tab" data-t="mood" onclick="e6Tab('mood')">情緒</button></div><span class="o-mt" id="e6-at"></span></div>
+      <div class="r-g" id="e6-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div></div>
+    </div>
+    <div class="grid2">
+      <div class="panel"><div class="panel-head"><div class="bar"></div><span class="panel-title">環境評分</span></div><div class="panel-body" id="market-env-body"><div class="empty">載入中</div></div></div>
+      <div class="panel"><div class="panel-head"><div class="bar"></div><span class="panel-title">各類別建議</span></div><div class="panel-body" id="cat-advice-body"><div class="empty">載入中</div></div></div>
+    </div>
+    <div class="sec-label"><div class="bar"></div><div class="tx">掃描股票池</div></div>
+    <div class="panel card" style="margin-bottom:2px"><div class="panel-body" id="universe-body"><div class="empty">載入中</div></div></div>
+    </div>
+  </div>
+
+  <!-- Material News -->
+  <div class="page" id="page-feedback"><div class="pad">
+    <div class="ab9-hero o-card"><div><h2>看到問題，直接告訴我們</h2><p>畫面錯誤、數字和官方不一致、想要的新功能都可以回報；送出後可在右側追蹤處理進度。</p></div><div class="ab9-lk"><button type="button" onclick="go('freshness')">先看資料狀態<span>→</span></button><button type="button" onclick="go('guide')">使用說明<span>→</span></button></div></div>
+    <div class="fb-grid">
+      <div class="panel card"><div class="panel-head"><span class="panel-title">回報問題或建議</span></div><div class="panel-body">
+        <form id="fb-form" onsubmit="fbSubmit(event)">
+          <div class="fb-cats" role="radiogroup" aria-label="回報類別">
+            <label><input type="radio" name="fbcat" value="bug" checked><span>錯誤回報</span><small>畫面壞掉、按鈕沒反應</small></label>
+            <label><input type="radio" name="fbcat" value="data"><span>資料不正確</span><small>數字、日期和官方不一致</small></label>
+            <label><input type="radio" name="fbcat" value="idea"><span>功能建議</span><small>希望新增或改善的地方</small></label>
+            <label><input type="radio" name="fbcat" value="other"><span>其他</span><small>任何想告訴我們的事</small></label>
+          </div>
+          <label class="fb-lab" for="fb-msg">詳細說明</label>
+          <textarea id="fb-msg" maxlength="2000" rows="6" placeholder="例如：在「持倉追蹤」頁，千興（2025）的進場價顯示 13.90，但訊號通知是 13.80。&#10;如果是資料問題，請附上股票代號與日期。"></textarea>
+          <div class="fb-foot"><span class="mut" id="fb-cnt">0 / 2000</span><span class="mut">送出時會一併附上：目前頁面、瀏覽器、螢幕尺寸（不含其他個人資料）</span></div>
+          <div class="fb-act"><button class="btn primary" type="submit" id="fb-btn">送出回報</button><span id="fb-msg-st" class="mut"></span></div>
+        </form>
+      </div></div>
+      <div class="panel card"><div class="panel-head"><span class="panel-title">我的回報</span></div><div class="panel-body" id="fb-mine" style="padding:0"><div class="empty">載入中…</div></div></div>
+    </div>
+  </div></div>
+  <div class="page" id="page-fbadmin"><div class="pad">
+    <div class="fb-tabs" id="fb-adm-tabs"></div>
+    <div class="panel card"><div class="panel-body" id="fb-adm" style="padding:0"><div class="empty">載入中…</div></div></div>
+  </div></div>
+  <div class="page" id="page-freshness"><div class="pad">
+    <div class="x6" id="fr9"><div class="r-g" id="fr9-body"></div></div>
+    <div class="sec-label" style="margin-top:0"><div class="bar"></div><div class="tx">各項資料目前的日期</div></div>
+    <div class="panel card"><div class="x-sc"><table class="tbl"><thead><tr><th>資料</th><th>目前日期</th><th>應有日期</th><th>狀態</th><th class="fr-x">來源</th><th class="fr-x">官方約</th></tr></thead><tbody id="fr-tbody"><tr><td colspan="6" style="text-align:center;padding:20px;color:var(--t3)">載入中…</td></tr></tbody></table></div></div>
+    <div id="fr-note" style="font-size:12px;color:var(--t3);margin-top:10px;line-height:1.7"></div>
+    <div id="sh-wrap" hidden>
+    <div class="sec-label"><div class="bar"></div><div class="tx">資料來源連線檢測</div><div class="lnk" onclick="pollFreshness(true)">重新整理</div></div>
+    <div class="panel card"><div class="x-sc"><table class="tbl"><thead><tr><th>來源</th><th>狀態</th><th>近期成功率</th><th>延遲 (中位/最近)</th><th class="fr-x">最後成功</th><th class="fr-x">備註</th></tr></thead><tbody id="sh-tbody"><tr><td colspan="6" style="text-align:center;padding:20px;color:var(--t3)">載入中…</td></tr></tbody></table></div></div>
+    <div id="sh-note" style="font-size:12px;color:var(--t3);margin-top:10px;line-height:1.7">「連線檢測」看的是每個外部來源最近幾次請求「連不連得上、多快、成功率」；上面的「資料日期」看的是「抓到的是哪一天」。兩者互補：日期落後可能只是官方還沒公布，連線異常才是來源本身出問題。統計自本次服務啟動後累積，只保留每個來源最近 40 次請求。</div></div>
+  </div></div>
+  <div class="page" id="page-news">
+    <div class="pad">
+    <div class="note-box" style="border-left-color:var(--alert);margin-bottom:16px" id="news-source-note">資料來源：TWSE OpenAPI（上市公司重大訊息公告）· 載入中…</div>
+    <div class="panel card" style="margin-bottom:14px"><div class="panel-head"><div class="bar"></div><span class="panel-title">我的標的公告（你的自選股＋目前有效的訊號，每 15 分鐘更新）</span></div><div class="panel-body" id="news-watch"><div class="empty">載入中…</div></div></div>
+    <div class="panel card"><div class="panel-head"><div class="bar" style="background:var(--alert)"></div><span class="panel-title">重大訊息公告（風險關鍵字命中）</span></div>
+      <div style="overflow-x:auto"><table class="tbl">
+        <thead><tr><th>發言日期</th><th>股票</th><th>代號</th><th>公告主旨</th></tr></thead>
+        <tbody id="news-tbody"><tr><td colspan="4" style="text-align:center;padding:30px;color:var(--t3)">載入中...</td></tr></tbody>
+      </table></div>
+    </div>
+    </div>
+  </div>
+
+  <!-- Health -->
+  <div class="page" id="page-health">
+    <div class="pad">
+    <div class="panel card" style="margin-bottom:14px"><div class="panel-head"><span>一鍵系統健檢</span><button class="btn primary" id="hl-btn" onclick="fetchHealth(true)">立即健檢</button></div>
+      <div class="panel-body" id="hl-sum"><div class="empty">載入中…</div></div></div>
+    <div id="hl-body"></div>
+    <div class="sec-label"><div class="bar"></div><div class="tx">今天的關鍵排程（應執行／完成）</div><button type="button" class="lnk" style="background:none;border:0;padding:0" onclick="loadJobs()">重新整理</button></div>
+    <div id="jobs-panel" aria-live="polite"><div class="empty">載入中…</div></div>
+    <div class="sec-label" id="dl-anchor"><div class="bar"></div><div class="tx">推播投遞紀錄（每則訊號對每位收件人的結果）</div><button type="button" class="lnk" style="background:none;border:0;padding:0" onclick="loadDeliveries()">重新整理</button></div>
+    <div id="dl-panel" aria-live="polite"><div class="empty">載入中…</div></div>
+    <div class="sec-label"><div class="bar"></div><div class="tx">外部 API 用量（AI token、FinMind 額度、記憶體）</div><div class="lnk" onclick="loadUsagePanel()">重新整理</div></div>
+    <div id="usage-panel"><div class="empty">載入中…</div></div>
+    <div class="sec-label"><div class="bar"></div><div class="tx">目前生效的策略與風控設定（唯讀）</div></div>
+    <div id="st-body"><div class="empty">載入中…</div></div>
+    </div>
+  </div>
+
+  <!-- Learning（需登入） -->
+  <div class="page" id="page-learning">
+    <div class="pad">
+    <div id="ad-main" style="display:none">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+        <div style="font-size:11px;color:var(--t3)" id="ad-stamp"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" onclick="fetchLearning()">重新整理</button>
+          <button class="btn" onclick="adLogout()">登出</button>
+        </div>
+      </div>
+      <div id="ad-alerts"></div>
+      <details class="note-box" style="margin-bottom:14px"><summary style="cursor:pointer;font-weight:700;color:var(--t1)">系統怎麼學習？<span style="font-weight:400;color:var(--t3)">（點開看說明）</span></summary><div style="margin-top:8px">每次盤後掃描，同時記錄三種「假想單」並用和實盤<b>完全相同的停損停利規則</b>追蹤結果：<b>候選</b>（通過全部規則的標的，不論有沒有發出）、<b>被規則擋下的</b>（分數夠高卻被某條規則否決，用來檢驗規則有沒有擋錯）、<b>對照組</b>（沒有訊號、隨機抽樣）。累積足夠樣本後，用統計檢定列出哪些條件真的有效。樣本不足或交易日太少時只顯示、不下結論。</div></details>
+      <!-- ★ 2026-11-11 P1-D：策略學習分組導覽（brief §4 策略學習）——健康摘要/三組比較/因子/
+           模型與實驗/原始資料。只包版面與顯示分組，所有資料 id 與渲染函式不變；
+           自動刷新只重寫各 id 內容，分組與展開狀態不會被重置（鐵律 4）。 -->
+      <div class="o-tabs" id="lrn-nav" role="tablist" aria-label="研究分組" style="display:flex;gap:4px;flex-wrap:wrap;margin:2px 0 14px">
+        <button class="tab on" onclick="lrnNav('all',this)">全部</button>
+        <button class="tab" onclick="lrnNav('health',this)">健康摘要</button>
+        <button class="tab" onclick="lrnNav('compare',this)">三組比較</button>
+        <button class="tab" onclick="lrnNav('factor',this)">因子</button>
+        <button class="tab" onclick="lrnNav('model',this)">模型與實驗</button>
+        <button class="tab" onclick="lrnNav('shadow',this)">影子策略</button>
+        <button class="tab" onclick="lrnNav('raw',this)">原始資料</button>
+      </div>
+      <div id="lrn-ctx" style="font-size:11px;color:var(--t3);margin:-8px 0 12px"></div>
+
+      <div class="lrn-g" data-g="health">
+      <div id="lr-progress" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin-bottom:2px"></div>
+
+      <div class="sec-label"><div class="bar"></div><div class="tx">資料收集狀態</div></div>
+      <div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>每次掃描的收集紀錄</span></div><div class="lrn-clamp x-sc"><table class="tbl"><thead><tr><th>時間（台北）</th><th>資料日</th><th>候選</th><th>被擋下</th><th>對照</th><th>新結算</th><th>耗時</th><th>錯誤</th></tr></thead><tbody id="ad-runs"></tbody></table></div><button class="btn sm lrn-more" onclick="lrnMore(this)" hidden>展開全部列</button></div>
+      <div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>近 14 個資料日的累積量</span></div><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>資料日</th><th>候選</th><th>被擋下</th><th>對照</th></tr></thead><tbody id="ad-days"></tbody></table></div></div>
+      <div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>特徵欄位完整度（最近 600 筆）</span></div><div class="panel-body" id="ad-cov" style="max-height:260px;overflow:auto"></div></div>
+      <div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>最近寫入的樣本</span></div><div class="lrn-clamp" style="overflow-x:auto"><table class="tbl"><thead><tr><th>資料日</th><th>標的</th><th>類型</th><th>方向</th><th>分數</th><th>進場</th><th>停損</th><th>狀態</th></tr></thead><tbody id="ad-recent"></tbody></table></div><button class="btn sm lrn-more" onclick="lrnMore(this)" hidden>展開全部列</button></div>
+      </div>
+
+      <div class="lrn-g" data-g="factor">
+      <div class="sec-label"><div class="bar"></div><div class="tx">因子穩定度（每日橫斷面 ICIR）</div></div>
+      <div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>哪些因子有「穩定」的預測力？主表＝每個交易日在當日多檔間算 Rank IC、序列取 mean/std 得 ICIR（穩定度）；識別／決策衍生欄（絕對價位、部位、成本）另列、非 alpha 證據。合併樣本 IC 僅列為參考。</span></div>
+        <div class="panel-body" id="factor-ic" style="padding:12px"><div class="empty">載入中…</div></div></div>
+      </div>
+
+      <div class="lrn-g" data-g="shadow">
+      <!-- ★ 2026-11-11 P2-E §8.5 影子追蹤展示：正式 Champion 與影子策略並排、口徑不同明說不可比較、
+           每個假設有編號/預訂指標/驗收/證據/結論狀態、保留樣本不足與失敗、不授權切換正式策略。 -->
+      <div class="sec-label"><div class="bar"></div><div class="tx">影子策略 vs 正式 Champion（研究展示）</div></div>
+      <div id="lrn-shadow"><div class="empty">載入中…</div></div>
+      </div>
+
+      <div class="lrn-g" data-g="raw">
+      <div class="panel card"><div class="panel-head"><span>匯出原始資料（CSV，供離線分析）</span></div><div class="panel-body" style="display:flex;gap:8px;flex-wrap:wrap">
+        <a class="btn" href="/api/admin/shadow/export.csv">全部</a>
+        <a class="btn" href="/api/admin/shadow/export.csv?kind=candidate">只要候選</a>
+        <a class="btn" href="/api/admin/shadow/export.csv?kind=rejected">只要被擋下</a>
+        <a class="btn" href="/api/admin/shadow/export.csv?kind=control">只要對照</a>
+        <a class="btn" href="/api/admin/shadow/export.csv?status=closed">只要已結算</a>
+        <div style="font-size:11px;color:var(--t3);width:100%">每筆含進出場、結果、多時點 R 值（r1/r5/r10/r20）、最大浮盈/回撤與其到達第幾根、是否先到停利、勝敗旗標、持有天數、被擋原因，以及當時的 80＋ 個特徵欄位（前綴 f_，上限已放寬到 500）。</div></div></div>
+      </div>
+
+      <div class="lrn-g" data-g="compare">
+      <div class="sec-label"><div class="bar"></div><div class="tx">分數 ↔ 淨 R 校準</div></div>
+      <div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>規則分數提高，有沒有換到更好的淨 R？（Spearman 等級相關＋分桶，多空分開）</span></div>
+        <div class="panel-body" id="sc-calib" style="padding:12px"><div class="empty">載入中…</div></div></div>
+
+      <div class="sec-label"><div class="bar"></div><div class="tx">學習結果</div></div>
+      <div id="lr-note"></div>
+      <div class="panel card"><div class="panel-body" id="lr-edge"></div><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>組別</th><th>已結算</th><th title="出場標籤為停利（目標 1／2／3）的比例，不等於獲利比例">觸及停利率</th><th title="扣除成本後淨 R 大於 0 的比例">淨 R 為正</th><th>平均 R</th><th>獲利因子</th><th>盈虧比</th><th title="每筆 R 的平均÷標準差，不是年化的帳戶夏普值">每筆 R 穩定度</th><th>最長連敗</th><th>平均最大浮盈 R</th><th>平均最大回撤 R</th><th>平均持有天數</th><th>累積 R</th></tr></thead><tbody id="lr-groups"></tbody></table></div><div id="lr-exits" style="font-size:11px;color:var(--t3);padding:8px 14px"></div></div>
+      <div class="sec-label"><div class="bar"></div><div class="tx">蒙地卡羅模擬（本期經驗分布重抽樣）</div></div>
+      <div class="panel card"><div class="panel-body"><div id="lr-mc"></div>
+        <div style="font-size:12px;color:var(--t2);margin:12px 0 6px">累積淨 R（已成熟訊號按決策日歸因 · 非帳戶資金曲線 · 淨 R＝費後，估列滑價/手續費/證交稅、放空含借券費）</div>
+        <canvas id="lr-equity" height="150" style="width:100%;display:block"></canvas></div></div>
+      </div>
+
+      <div class="lrn-g" data-g="model">
+      <div class="sec-label"><div class="bar"></div><div class="tx">勝率模型實驗室</div></div>
+      <div class="panel card"><div class="panel-body">
+        <div style="font-size:12px;color:var(--t2);margin-bottom:10px">暖啟動勝率模型的離線評估與比較（時間序列 walk-forward，<b>只評估、不改動即時訊號</b>，也不會自動晉升任何模型）。</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <button class="btn" onclick="lmTrain()">訓練＋評估</button>
+          <button class="btn" onclick="lmCompete()">多模型競賽</button>
+          <button class="btn" onclick="lmChallengers()">挑戰者評估</button>
+          <button class="btn" onclick="lmModels()">版本排行</button>
+          <button class="btn" onclick="lmExplain()">解釋最新訊號</button>
+        </div>
+        <div id="lm-out" style="font-size:12px"></div>
+      </div></div>
+      </div>
+
+      <div class="lrn-g" data-g="compare">
+      <div class="sec-label"><div class="bar"></div><div class="tx">逐月績效</div></div>
+      <div class="panel card"><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>月份</th><th>已結算</th><th>勝率</th><th>平均 R</th><th>累積 R</th></tr></thead><tbody id="lr-monthly"></tbody></table></div></div>
+      <div class="sec-label"><div class="bar"></div><div class="tx">規則檢驗：被擋下的單後來怎麼了？</div></div>
+      <div class="panel card"><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>被擋下的原因</th><th>方向</th><th>已結算</th><th>勝率</th><th>平均 R</th><th>結論</th></tr></thead><tbody id="lr-rules"></tbody></table></div><div style="font-size:11px;color:var(--t3);padding:8px 14px">假想成交，已估列滑價、來回手續費＋證交稅與放空借券費（皆為估計值）；放空另有軋空與券源風險，實際結果可能更差。</div></div>
+      <div class="sec-label"><div class="bar"></div><div class="tx">統計上站得住腳的發現</div></div>
+      <div class="panel card"><div class="panel-body" id="lr-find"></div></div>
+      <div class="sec-label"><div class="bar"></div><div class="tx">各條件分組表現（已結算候選）</div></div>
+      <div id="lr-dims" class="lrn-clamp"></div>
+      <button class="btn sm lrn-more" onclick="lrnMore(this)" hidden style="margin-bottom:10px">展開全部分組</button>
+      </div>
+      <div class="note-box">名詞：<b>R</b>＝以「進場到停損的距離」為 1 單位的損益（+1.5R 代表賺到 1.5 倍停損距離）。勝＝觸及任一停利；敗＝停損；逾期＝超過有效天數未到價。<b>平均 R 才是期望值</b>，勝率高不等於賺錢。對照組不含支撐壓力調整，停損略寬鬆於正式訊號。顯著性以「交易日為叢集」的拔靴估計平均 R 差異與 95% 信賴區間，多組一起用 Benjamini-Hochberg 控制偽發現率。</div>
+    </div>
+    </div>
+  </div>
+
+  <!-- Audit -->
+  <div class="page" id="page-audit">
+    <div class="pad">
+    <div class="note-box" style="margin-bottom:14px">這一頁回答一個問題：<b>系統用的數據，和證交所／櫃買官方公布的對得上嗎？</b>下方會把我們資料庫裡的日 K 逐日對照官方個股日成交資料，並列出每一種資料的來源與已知限制。</div>
+    <div class="panel card" style="margin-bottom:14px"><div class="panel-head"><span>最近一次掃描的自我稽核</span></div><div class="panel-body" id="audit-scan"><div class="empty">載入中…</div></div></div>
+    <div class="panel card" style="margin-bottom:14px"><div class="panel-head"><span>價格對照官方（近 10 個交易日）</span><button class="btn" onclick="fetchAudit(true)">重新稽核</button></div>
+      <div class="panel-body" id="audit-sum"></div>
+      <div style="overflow-x:auto"><table class="tbl">
+        <thead><tr><th>股票</th><th>市場</th><th>比對天數</th><th>完全吻合</th><th>判定</th><th>量比(我們/官方)</th><th>說明</th></tr></thead>
+        <tbody id="audit-tbody"><tr><td colspan="7" style="text-align:center;padding:30px;color:var(--t3)">載入中…</td></tr></tbody>
+      </table></div></div>
+    <div class="panel card" style="margin-bottom:14px"><div class="panel-head"><span>資料來源與限制</span></div>
+      <div class="x-sc"><table class="tbl">
+        <thead><tr><th>資料</th><th>來源</th><th>更新</th><th>涵蓋</th><th>已知限制</th></tr></thead>
+        <tbody id="audit-src"></tbody></table></div></div>
+    </div>
+  </div>
+

@@ -22,8 +22,8 @@ def test_parts_cover_expected_sections():
     names = bd.part_names()                  # 與建置共用同一套檢查（命名、一般檔案、序號不重複、必要段落）
     assert names[0].startswith("00-") and any(n.startswith("90-") for n in names)
     assert len(names) == len(os.listdir(bd.PARTS_DIR))
-    body = [n for n in names if n.startswith("20-")]
-    assert open(os.path.join(bd.PARTS_DIR, body[0]), encoding="utf-8").read().rstrip().endswith("<script>")
+    body = [n for n in names if n[:2] == "20"]   # 12/20：20 版面可接續切成 20a～20e，<script> 在最後一段
+    assert open(os.path.join(bd.PARTS_DIR, body[-1]), encoding="utf-8").read().rstrip().endswith("<script>")
     tail = open(os.path.join(bd.PARTS_DIR, [n for n in names if n.startswith("90-")][0]), encoding="utf-8").read()
     assert tail.startswith("</script>")             # 90 關閉主程式；之後可再接 91～99
     # 主程式 = 20 版面結尾的 <script> 到 90 結尾的 </script> 之間，恰好是全部 .js 分段
@@ -33,7 +33,7 @@ def test_parts_cover_expected_sections():
     assert html[:a].rstrip().endswith("<script>")
     # 瀏覽器實際拿到的主程式：用 HTML 解析器取出最大的 <script> 內文（註解裡的不算），
     # 逐字等於「20 版面結尾 <script> 之後的換行＋全部 .js 分段」（Codex 12/05 第4、5輪）
-    tail20 = open(os.path.join(bd.PARTS_DIR, body[0]), encoding="utf-8").read()
+    tail20 = open(os.path.join(bd.PARTS_DIR, body[-1]), encoding="utf-8").read()
     lead = tail20[tail20.rindex("<script>") + len("<script>"):]
     assert _main_script_parsed(html) == lead + bd.main_script()
 
