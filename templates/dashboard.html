@@ -3154,6 +3154,12 @@ html[data-theme=dark] .s8-note{background:rgba(242,197,92,.12);color:#f2d38a}
   #page-radar .rd-t td[data-l]::before{content:attr(data-l);font:400 11px/14px var(--sans);color:var(--t3)}
   #page-radar .rd-t td.rd-stk{grid-column:1/-1;padding:0}
   #page-radar .rd-t td.own-only:empty{display:none}
+  /* 卡片：分數放到公司名右側，少一列，一屏多看幾檔（:has 不支援時維持原排法） */
+  #page-radar .rd-t tbody tr:has(td.rd-tsc) td.rd-stk{grid-column:1/3;grid-row:1}
+  #page-radar .rd-t td.rd-tsc{grid-column:3;grid-row:1;align-items:flex-end;justify-content:center}
+  #page-radar .rd-t td.rd-tsc::before{content:"綜合分數"}
+  #page-radar .rd-t td.rd-tsc .rd-sc{gap:6px}
+  #page-radar .rd-t td.rd-tsc .rd-sc b{font-size:17px;line-height:22px}
   #page-radar .rd-kp3{grid-template-columns:repeat(3,minmax(0,1fr))}
   #page-radar .rd-kp3 .rd-k{padding:8px 10px}
   #page-radar .rd-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -7456,7 +7462,7 @@ function f7List(L,A){const box=document.getElementById('f7-listc');if(!box)retur
     <details class="rd-colsel"><summary>欄位</summary><div class="rd-pop" role="group" aria-label="選擇名單顯示的欄位">${F7_COLS.map(c=>`<label><input type="checkbox" data-col="${c[0]}"${_f7.cols.includes(c[0])?' checked':''}>${c[1]}</label>`).join('')}</div></details></div></div>`;
   let body;
   if(L.length){const th=(k,t,tt)=>`<th scope="col" aria-sort="${k===sk?(sd<0?'descending':'ascending'):'none'}"><button type="button" class="rd-th" data-k="${k}"${tt?` title="${v5E(tt)}"`:''}>${t}<i aria-hidden="true">${k===sk?(sd<0?'↓':'↑'):''}</i></button></th>`;
-    body=`<div class="rd-tw"><table class="rd-t"><caption class="sr">基本面篩選結果（點欄位標題可排序，點公司看右側摘要）</caption><thead><tr>${th('code','股票','依代號排序')}${cols.map(c=>th(c[0],c[1],c[5])).join('')}<th class="own-only" scope="col"><span class="sr">訊號</span></th></tr></thead><tbody>${L.slice(0,n).map(r=>{const me=r.code===_x7.sel;return `<tr class="${me?'sel':''}" data-c="${jsA(r.code)}" tabindex="0"${me?' aria-current="true"':''}><td class="rd-stk"><b>${v5E(r.name)}</b><small>${v5E(r.code)} · ${v5E(secS(r.sector||'')||'產業 —')}${r.mk?' · '+f7MkName(r.mk):''}</small></td>${cols.map(c=>`<td data-l="${c[1]}">${c[3](r)}</td>`).join('')}<td class="own-only">${r.has_signal?'<span class="o-tag solid-up">訊號</span>':''}</td></tr>`;}).join('')}</tbody></table></div>${L.length>n?`<button type="button" class="rd-more" data-act="more">再顯示 ${Math.min(f7Pg(),L.length-n)} 檔（共 ${L.length} 檔）</button>`:''}`;}
+    body=`<div class="rd-tw"><table class="rd-t"><caption class="sr">基本面篩選結果（點欄位標題可排序，點公司看右側摘要）</caption><thead><tr>${th('code','股票','依代號排序')}${cols.map(c=>th(c[0],c[1],c[5])).join('')}<th class="own-only" scope="col"><span class="sr">訊號</span></th></tr></thead><tbody>${L.slice(0,n).map(r=>{const me=r.code===_x7.sel;return `<tr class="${me?'sel':''}" data-c="${jsA(r.code)}" tabindex="0"${me?' aria-current="true"':''}><td class="rd-stk"><b>${v5E(r.name)}</b><small>${v5E(r.code)} · ${v5E(secS(r.sector||'')||'產業 —')}${r.mk?' · '+f7MkName(r.mk):''}</small></td>${cols.map(c=>`<td data-l="${c[1]}"${c[0]==='score'?' class="rd-tsc"':''}>${c[3](r)}</td>`).join('')}<td class="own-only">${r.has_signal?'<span class="o-tag solid-up">訊號</span>':''}</td></tr>`;}).join('')}</tbody></table></div>${L.length>n?`<button type="button" class="rd-more" data-act="more">再顯示 ${Math.min(f7Pg(),L.length-n)} 檔（共 ${L.length} 檔）</button>`:''}`;}
   else body=_x7.fErr&&!A.length?v5Empty('基本面資料讀取失敗','稍後重新整理再試一次；這不代表沒有符合條件的股票。'):na?v5Empty('估值資料暫時讀不到','本益比、殖利率這次讀不到，這個條件無法判斷；不代表沒有符合條件的股票。'):v5Empty('沒有符合條件的股票',cust?'自訂條件可能太嚴，試著放寬或清除。':'');
   box.innerHTML=head+`<div class="o-cb">${body}</div>`;}
 function f7MarkSel(){const c=jsA(_x7.sel);document.querySelectorAll('#f7-listc tr[data-c]').forEach(t=>{const on=t.dataset.c===c;t.classList.toggle('sel',on);if(on)t.setAttribute('aria-current','true');else t.removeAttribute('aria-current');});f7MapDraw();}

@@ -215,6 +215,12 @@
   #page-radar .rd-t td[data-l]::before{content:attr(data-l);font:400 11px/14px var(--sans);color:var(--t3)}
   #page-radar .rd-t td.rd-stk{grid-column:1/-1;padding:0}
   #page-radar .rd-t td.own-only:empty{display:none}
+  /* 卡片：分數放到公司名右側，少一列，一屏多看幾檔（:has 不支援時維持原排法） */
+  #page-radar .rd-t tbody tr:has(td.rd-tsc) td.rd-stk{grid-column:1/3;grid-row:1}
+  #page-radar .rd-t td.rd-tsc{grid-column:3;grid-row:1;align-items:flex-end;justify-content:center}
+  #page-radar .rd-t td.rd-tsc::before{content:"綜合分數"}
+  #page-radar .rd-t td.rd-tsc .rd-sc{gap:6px}
+  #page-radar .rd-t td.rd-tsc .rd-sc b{font-size:17px;line-height:22px}
   #page-radar .rd-kp3{grid-template-columns:repeat(3,minmax(0,1fr))}
   #page-radar .rd-kp3 .rd-k{padding:8px 10px}
   #page-radar .rd-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
