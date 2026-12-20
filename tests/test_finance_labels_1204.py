@@ -195,11 +195,12 @@ def test_equity_curve_has_axis_ticks_and_dates():
 
 
 def test_radar_scatter_discloses_clamped_points_and_tick_not_clipped():
-    """設計觀察員 #11：成長×估值地圖超出範圍的公司數寫在說明、滑過標示；手機最右刻度靠右。"""
+    """設計觀察員 #11：成長×估值地圖超出範圍的公司數寫在說明、滑過標示；手機最右刻度靠右。
+    12/20 雷達改版：地圖改用 canvas 繪製（34a-radar.js f7MapDraw／f7Tip），同樣的規則換成對應寫法。"""
     assert "cl:r.yoy>150||r.yoy<-50||r.pe>45" in HTML
-    assert "${d.cl?'（超出圖表範圍，畫在邊緣）':''}" in HTML
-    assert "' · 超出範圍：'+edg" in HTML
-    assert "text-anchor=\"${X(v)>=R0-1?'end':'middle'}\"" in HTML
+    assert "${p.cl?'<br><small>超出圖表範圍，畫在邊緣</small>':''}" in HTML
+    assert "edg?'超出範圍：'+edg:''" in HTML
+    assert "g.textAlign=X(v)>=R0-1?'right':'center'" in HTML
 
 
 def test_signal_mini_chart_tags_are_html_and_spaced():

@@ -2,7 +2,8 @@
   <div class="page" id="page-radar">
     <div class="pad">
     <!-- 2026-10-28 v7：基本面雷達依 Design 定稿（Fundamentals.dc.html）；舊區塊保留給既有 JS，CSS 隱藏 -->
-    <div class="x6" id="f7"><nav class="f7-pr" id="f7-pr"></nav><div class="f7-rules" id="f7-rules"></div><div class="r-g" id="f7-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></div></div></div>
+    <!-- 2026-12-20 基本面雷達改版：頁首資料日期 → 預設條件 → 目前條件 → 自訂條件 → 地圖／名單＋個股摘要（樣式在 15c-style-radar.html，程式在 34／34a） -->
+    <div class="x6 rd" id="f7"><div class="rd-head" id="f7-head"></div><nav class="f7-pr" id="f7-pr" aria-label="預設篩選條件"></nav><div class="f7-rules" id="f7-rules"></div><div class="rd-tools" id="f7-tools" role="search" aria-label="自訂篩選"></div><div class="rd-body" id="f7-body"><div class="o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></div></div></div>
     <div class="note-box" style="margin-bottom:14px">不看 K 線，只看基本面：用最新月營收（單月、累計）與估值，在全市場找出轉強的公司。單月營收低於 1 億的不列入。標 <span class="dot-sig"></span> 的代表近 7 天也有技術面訊號，兩邊都過關。</div>
     <div class="tabs" id="radar-tabs">
       <button class="on" onclick="fetchRadar('growth',this)">營收動能</button>
