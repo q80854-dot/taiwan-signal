@@ -678,6 +678,10 @@ html.force-desktop #page-overview .hero-row{grid-template-columns:1fr!important}
 .iq-g{margin:18px 0}.iq-t{font-size:13px;color:var(--t3);margin-bottom:8px;font-weight:500}
 .bt-chips a,.bt-chip{cursor:pointer;border:1px solid var(--line2);padding:3px 12px;color:var(--ink);font-size:13px}
 .bt-chips a:hover{border-color:var(--ink);background:var(--wash)}
+/* 2026-12-20 外部審查 U03：快捷代號改用原生 button，外觀維持原樣，鍵盤焦點框要看得到 */
+button.bt-chip{background:none;font-family:inherit;line-height:inherit;border-radius:0;min-height:32px}
+.bt-chip:hover{border-color:var(--ink);background:var(--wash)}
+.bt-chip:focus-visible{outline:2px solid var(--focus,var(--brass));outline-offset:2px}
 .top-r{gap:10px;flex-wrap:nowrap;white-space:nowrap}
 .top-r .btn,.bell,.mkt-pill{white-space:nowrap;flex-shrink:0}
 .top-l{min-width:0;white-space:nowrap}
@@ -3767,15 +3771,17 @@ html[data-theme] .top-r>*{flex-shrink:0}
     <div class="x6" id="b7"><div class="r-g" id="b7-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></div></div></div>
     <div class="panel card" style="margin-bottom:2px"><div class="panel-head"><div class="bar"></div><span class="panel-title">單檔回測</span></div>
       <div class="panel-body">
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <input id="bt-ticker" placeholder="股票代號（如 2330）" style="padding:8px 10px;border:1px solid var(--line2);border-radius:0;background:var(--s1);color:var(--t1);font-size:12px;width:170px">
-          <button class="btn primary arrow" onclick="runBacktest()">執行回測</button>
+        <!-- 2026-12-20 外部審查 U03：表單＋看得到的標籤；Enter 送出；執行中再按（連點、Enter、快捷代號）不重複發工作 -->
+        <form id="bt-form" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0" onsubmit="event.preventDefault();if(this.dataset.busy)return;const f=this;f.dataset.busy='1';f.setAttribute('aria-busy','true');Promise.resolve().then(runBacktest).finally(()=>{delete f.dataset.busy;f.removeAttribute('aria-busy');})">
+          <label for="bt-ticker" style="font-size:13px;color:var(--t2)">股票代號</label>
+          <input id="bt-ticker" placeholder="如 2330" autocomplete="off" enterkeyhint="go" style="padding:8px 10px;border:1px solid var(--line2);border-radius:0;background:var(--s1);color:var(--t1);font-size:13px;width:150px;max-width:100%">
+          <button type="submit" class="btn primary arrow">執行回測</button>
           <span style="font-size:11px;color:var(--t3)">使用日線 1 年數據 + 台股成本計算</span>
-        </div>
+        </form>
       </div>
     </div>
-    <div id="bt-result" style="margin-top:20px"><div class="bt-hint"><div class="bt-hint-t">輸入股票代號，用過去一年日線檢驗這套訊號邏輯</div><div class="bt-hint-s">結果包含：勝率、平均 R、最大回撤、逐筆交易，成本已含手續費與證交稅。快速選擇：
-<span class="bt-chips"><a onclick="document.getElementById('bt-ticker').value='2330';runBacktest()">2330 台積電</a><a onclick="document.getElementById('bt-ticker').value='2317';runBacktest()">2317 鴻海</a><a onclick="document.getElementById('bt-ticker').value='2454';runBacktest()">2454 聯發科</a><a onclick="document.getElementById('bt-ticker').value='2881';runBacktest()">2881 富邦金</a></span></div></div></div>
+    <div id="bt-result" aria-live="polite" style="margin-top:20px"><div class="bt-hint"><div class="bt-hint-t">輸入股票代號，用過去一年日線檢驗這套訊號邏輯</div><div class="bt-hint-s">結果包含：勝率、平均 R、最大回撤、逐筆交易，成本已含手續費與證交稅。快速選擇：
+<span class="bt-chips"><button type="button" class="bt-chip" onclick="const f=document.getElementById('bt-form');if(f.dataset.busy)return;document.getElementById('bt-ticker').value='2330';f.querySelector('[type=submit]').click()">2330 台積電</button><button type="button" class="bt-chip" onclick="const f=document.getElementById('bt-form');if(f.dataset.busy)return;document.getElementById('bt-ticker').value='2317';f.querySelector('[type=submit]').click()">2317 鴻海</button><button type="button" class="bt-chip" onclick="const f=document.getElementById('bt-form');if(f.dataset.busy)return;document.getElementById('bt-ticker').value='2454';f.querySelector('[type=submit]').click()">2454 聯發科</button><button type="button" class="bt-chip" onclick="const f=document.getElementById('bt-form');if(f.dataset.busy)return;document.getElementById('bt-ticker').value='2881';f.querySelector('[type=submit]').click()">2881 富邦金</button></span></div></div></div>
     </div>
   </div>
 
