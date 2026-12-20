@@ -239,8 +239,25 @@ def test_index_history_hang_serves_last_good_marked_stale(cl, gates, monkeypatch
     assert [p["d"] for p in j["series"]] == ["2026-12-17", "2026-12-18"]     # 每點帶自己的日期
 
 
-def test_public_summary_index_hang_within_6s(gates, monkeypatch):
+def _seed_prev_universe(monkeypatch, tmp_path):
+    """資料庫有前幾天存的上市櫃清單、處置名單剛更新（正式環境的常態）。CI 沒有本機磁碟或資料庫裡的舊清單，
+    不放的話量到的是「完全冷啟動、等清單」的時間，而不是這個測試要量的項目（12/20 CI 實測 8.0 秒）。"""
+    import stock_universe as su
+    rows = [{"code": "2330", "name": "台積電", "market": "TSE", "close": 1000.0, "change": 5.0, "change_pct": 0.5,
+             "volume_lots": 30000.0, "is_etf": False, "quote_date": "2026-12-16"}]
+    prev = {"stocks": rows, "sector_map": {"2330": "半導體業"}, "fetched_at": time.time() - 3 * 86400,
+            "fetch_ok": True, "phase_marked": True, "tse_quote_date": "2026-12-16", "otc_quote_date": "2026-12-16",
+            "quote_trading_date": "2026-12-16"}
+    monkeypatch.setattr(su, "RAW_CACHE_PATH", str(tmp_path / "raw.json"))
+    monkeypatch.setattr(su, "_raw_mem_cache", None)
+    monkeypatch.setattr(su, "_load_raw_from_db", lambda: prev)
+    monkeypatch.setattr(su, "BLACKLIST_CODES", {"9999"})
+    monkeypatch.setattr(su, "_blacklist_refreshed_at", time.time())
+
+
+def test_public_summary_index_hang_within_6s(gates, monkeypatch, tmp_path):
     _hang_df_requests(monkeypatch, gates)
+    _seed_prev_universe(monkeypatch, tmp_path)
     df._cache_set("official_holidays", {"2026-01-01"})
     c = A.app.test_client()
     dt, r = timed_get(c, "/api/public/summary")
@@ -248,6 +265,20 @@ def test_public_summary_index_hang_within_6s(gates, monkeypatch):
     j = r.get_json()
     assert j["index"] == [] and j.get("index_pending") is True
 
+
+
+def test_public_summary_fully_cold_is_bounded(gates, monkeypatch, tmp_path):
+    """完全冷啟動（記憶體、磁碟、資料庫都沒有清單）且外部來源全卡住：照實釘住上限（清單 8 秒＋處置名單 1.5 秒＋
+    加權日線剩餘時間），不會像修正前卡到 150 秒。正式環境資料庫有上一份清單，不會走到這條。"""
+    import stock_universe as su
+    _hang_df_requests(monkeypatch, gates)
+    monkeypatch.setattr(su, "RAW_CACHE_PATH", str(tmp_path / "none.json"))
+    monkeypatch.setattr(su, "_raw_mem_cache", None)
+    monkeypatch.setattr(su, "_load_raw_from_db", lambda: None)
+    df._cache_set("official_holidays", {"2026-01-01"})
+    c = A.app.test_client()
+    dt, r = timed_get(c, "/api/public/summary")
+    assert r is not None and dt < 14.0, f"花了 {dt:.1f} 秒"
 
 def test_turnover_hang_within_6s(cl, gates, monkeypatch):
     _hang_df_requests(monkeypatch, gates)
