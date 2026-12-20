@@ -1732,6 +1732,28 @@ from config import YIELD_ANOMALY_PCT
 _RADAR_KINDS = ("growth", "accel", "value", "all")
 _RADAR_CACHE = {}
 _RADAR_LOCK = threading.Lock()
+# 12/20 基本面雷達改版：月營收來源（證交所／櫃買 OpenAPI、公開資訊觀測站上市／上櫃）與估值來源對應到市場別
+_RADAR_SRC_MK = {"twse_openapi": "TSE", "mops_sii": "TSE", "twse_web": "TSE",
+                 "tpex_openapi": "OTC", "mops_otc": "OTC"}
+
+
+def _radar_pct(x):
+    """雷達回應的百分比欄位：官方公告到小數 2 位，傳輸也只留 2 位（原本 15 位小數，整包 37 萬位元組有三成是尾數）。
+    缺值、NaN、無限大一律回 None（畫面顯示「—」，不補值）。"""
+    try:
+        if x is None:
+            return None
+        x = float(x)
+        return round(x, 2) if _math.isfinite(x) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _radar_resp(out, code=200):
+    """12/20 雷達改版：回應改成 UTF-8 直出、不留空白。原本中文逐字跳脫成 \\uXXXX（每字 6 位元組），
+    全市場名單 1,300 多檔的名稱與產業就佔掉一成多；內容與欄位完全相同，只是編碼較精簡。"""
+    import json as _json
+    return app.response_class(_json.dumps(out, ensure_ascii=False, separators=(",", ":")), status=code, mimetype="application/json")
 
 
 def _radar_compute(kind, rev, val):
@@ -1777,7 +1799,9 @@ def _radar_compute(kind, rev, val):
             g = _growth(r, []); vv = _valuation(dict(v, yield_pct=y) if v else v)   # 雷達分數用清理後的殖利率（只影響這個頁面，正式掃描不經過這裡）
             lite = round((g["got"] + (vv["got"] if vv else 0)) / (g["max"] + (vv["max"] if vv else 0)) * 100) if g else None
             rows.append({"code": code, "name": r.get("name"), "sector": r.get("sector_name"), "period": r.get("period"),
-                         "revenue_yi": round(amt / 100000, 1), "yoy": yoy, "mom": mom, "cum_yoy": cum,
+                         # 12/20：市場別取自月營收來源（沒有再看估值來源）；兩者都認不出來就是 None，畫面不標
+                         "mk": _RADAR_SRC_MK.get(r.get("source")) or _RADAR_SRC_MK.get(v.get("source")),
+                         "revenue_yi": round(amt / 100000, 1), "yoy": _radar_pct(yoy), "mom": _radar_pct(mom), "cum_yoy": _radar_pct(cum),
                          "pe": pe, "pb": pb, "yield": y, "yield_anomaly": y_anom, "score": lite, "has_signal": code in sig_codes})
         # ★ LIVE13：value 排序改用已隔離異常的 yield（異常值不得把自己排到高殖利率榜首）
         def _sort_key(x):
@@ -1787,6 +1811,8 @@ def _radar_compute(kind, rev, val):
         rows.sort(key=_sort_key, reverse=True)
         _resp = {"kind": kind, "count": len(rows), "rows": rows[:(3000 if kind == "all" else 60)],   # ★ 2026-12-02：all 原上限 400，前端各條件只能在前 400 檔裡篩，「符合 N 檔」失真
                  "yield_anomaly_pct": YIELD_ANOMALY_PCT,
+                 # 12/20：這份名單實際算出來的時間（台北），畫面標「名單整理於」；端點快取最多 120 秒
+                 "generated_at": (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y-%m-%d %H:%M"),
                  "valuation_dates": _valuation_dates(val), "valuation_missing_markets": _valuation_missing_markets(val)}
         # 上市或上櫃其中一個市場整批沒有估值（例如冷啟動時證交所抓不到）也算缺漏：估值條件顯示「—」，
         # 不把只剩一個市場的名單當成完整結果（UI5 合併審查 12/06，Claude 複審）

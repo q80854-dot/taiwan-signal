@@ -51,11 +51,11 @@ def api_fundamentals_radar():
         return h[1] if h and h[2] is rev and h[3] is val and _t.time() - h[0] < 120 else None
     out = _hit()
     if out is not None:
-        return jsonify(out)
+        return _core._radar_resp(out)
     with _core._RADAR_LOCK:
         out = _hit()
         if out is not None:
-            return jsonify(out)
+            return _core._radar_resp(out)
         out, code = _core._radar_compute(kind, rev, val)
         if code == 200:
             # 這次抓取失敗、沿用較早估值的市場：照常顯示，但標出來，結果也不快取（底層 2 分鐘後重試）
@@ -65,8 +65,8 @@ def api_fundamentals_radar():
                                               if nm in (vfail or []) and mk not in _no_rows]
             if not out.get("valuation_missing") and not out["valuation_stale_markets"]:     # 估值缺漏或沿用舊值的結果不快取，下一個請求就重抓
                 _core._RADAR_CACHE[kind] = (_t.time(), out, rev, val)
-            return jsonify(out)
-        return jsonify(out), code
+            return _core._radar_resp(out)
+        return _core._radar_resp(out, code)
 
 
 @_core.app.route("/api/news/watch")
