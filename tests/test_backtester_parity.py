@@ -123,7 +123,12 @@ def test_portfolio_short_charges_borrow_fee_by_days(monkeypatch):
     assert t["result"] == "expired" and t["hold_days"] >= 15
     no_borrow = bt.calc_tw_pnl(100.0, 100.0, "sell", 3000, days_held=0)
     assert t["pnl_twd"] < no_borrow                        # 借券費有被計入
-    assert t["pnl_twd"] == bt.calc_tw_pnl(100.0, 100.0, "sell", 3000, days_held=t["hold_days"])
+    # 2026-12-20（外部審查 S05）：借券費改自實際成交日（filled_at）起算，不再從訊號日（hold_days 的起點）起算
+    import datetime as _d
+    _bd = (_d.date.fromisoformat(t["bar_out"][:10]) - _d.date.fromisoformat(t["borrow_start"][:10])).days
+    assert t["borrow_start"] == t["filled_at"] and _bd == t["hold_days"] - (
+        _d.date.fromisoformat(t["filled_at"]) - _d.date.fromisoformat(t["signal_at"])).days
+    assert t["pnl_twd"] == bt.calc_tw_pnl(100.0, 100.0, "sell", 3000, days_held=_bd)
 
 
 def test_portfolio_discloses_universe_is_not_point_in_time(monkeypatch):
