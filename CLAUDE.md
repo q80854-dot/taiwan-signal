@@ -25,6 +25,10 @@
    部署前先確認維運中心顯示「休市」，否則照交易日規則避開。
    唯一要留意的是休市結束後第一個交易日：部署要在當天 06:00 掃描前完成（建議前一晚 24:00 前開始），
    06:00 起恢復交易日規則。
+   **自動部署（站主 12/10 核准）**：PR 加上 `auto-deploy` 標籤＝站主批准；`.github/workflows/auto-deploy.yml` 定時執行
+   `scripts/auto_deploy.py`，在 CI 全綠（pytest、pip-audit）、已跟上 main、部署時段內（交易日 14:20–15:45 開始，休市日任何時間）、
+   main 上次變更已過 10 分鐘時，一次合併 1 個。只有 repo 管理員加的標籤才算；加 `hold` 標籤可暫停；改到 `.github/workflows`
+   的 PR 不會自動合併。Agent 不得自己加 `auto-deploy` 標籤。
 7. **不碰 `taiwan-signal-pg-upgrade-clone-*` 這個資料庫**（不查詢、不刪除）。
 
 ## 常用指令
