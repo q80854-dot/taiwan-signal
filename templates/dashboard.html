@@ -9011,6 +9011,25 @@ function loginWall(){
     #login-wall .lp-fn-bar{display:none}
     #login-wall .lp-fn-row{grid-template-columns:minmax(0,1fr) 52px}
   }
+  /* 2026-12-20 多裝置檢查：觸控裝置（手機、平板）可點目標至少 44px 高（Apple HIG／Material 建議）；桌機滑鼠不受影響 */
+  @media (pointer:coarse){
+    #login-wall .lp-brand,#login-wall .lp-skip,#login-wall .lp-tl,#login-wall .lp-nav a,#login-wall .lp-foot nav a{display:inline-flex;align-items:center;min-height:44px}
+    #login-wall .lp-tl{padding-block:0}
+    #login-wall .lp-ud button{min-height:44px}
+    #login-wall .lp-foot nav{gap:0 24px}
+  }
+  /* 試算器本身變窄時（手機，或平板橫放時試算器只佔半個畫面）：結果改成一列一項，標籤在左、數字在右，
+     避免「4,000,000 元」「40,000 股」斷成兩行。依試算器寬度判斷（container query），不只看螢幕寬度 */
+  #login-wall .lp-cal{container-type:inline-size}
+  @container (max-width:470px){
+    #login-wall .lp-cal-out,#login-wall .lp-cal-out2{grid-template-columns:minmax(0,1fr)}
+    #login-wall .lp-cal-out div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:12px}
+    #login-wall .lp-cal-out b{margin-top:0;text-align:right;white-space:nowrap}
+    #login-wall .lp-cal-out small{grid-column:1/-1}
+  }
+  @media (max-width:420px){
+    #login-wall .lp-fn-cap{flex-direction:column;gap:2px}
+  }
   </style>
   <a class="lp-skip" href="#lp-main">跳到主要內容</a>
   <header class="lp-top"><div class="lp-wrap lp-top-in">
