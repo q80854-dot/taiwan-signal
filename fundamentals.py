@@ -651,6 +651,25 @@ def _fin_not_applicable() -> Dict:
             "note": "金融保險業月營收含投資損益、波動大，不適用月營收門檻"}
 
 
+# ★ 2026-12-20（外部審查 S12）月營收資訊時點規則：證交所規定每月 10 日前公告上月營收，以法定期限為準——
+# 次月 10 日（含）起才可用。資料表 monthly_revenue_history 沒有實際公布日欄位（updated_at 是回填時間，
+# 不是公告時間），所以一律用法定期限；回測以「決策日＝訊號日收盤後」查詢（見 backtester）。
+REVENUE_ASOF_RULE_VERSION = "rev-statutory-10th-2026-12-20"
+
+
+def revenue_max_period_asof(decision_date) -> Optional[str]:
+    """決策日（YYYY-MM-DD）當天收盤後依法定期限已可用的最新月營收期別（YYYY-MM）；日期無法解析回 None。
+    10 日（含）之後 → 上個月；10 日之前 → 上上個月。"""
+    try:
+        d = datetime.strptime(str(decision_date), "%Y-%m-%d")
+    except Exception:
+        return None
+    y, m = d.year, d.month - (1 if d.day >= 10 else 2)
+    while m <= 0:
+        m += 12; y -= 1
+    return f"{y}-{m:02d}"
+
+
 def check_fundamental_hard_filter_asof(code: str, asof_date: str, sector: Optional[str] = None) -> Dict:
     """回測專用的「事後」point-in-time 查詢版本，跟 check_fundamental_hard_filter()
     的差別：不是查「現在最新一期」，而是查「asof_date 這一天，系統實際上應該
@@ -661,24 +680,19 @@ def check_fundamental_hard_filter_asof(code: str, asof_date: str, sector: Option
     if is_financial_sector(sector):
         return _fin_not_applicable()
     from state_store import store
-    try:
-        d = datetime.strptime(asof_date, "%Y-%m-%d")
-    except Exception:
+    max_period = revenue_max_period_asof(asof_date)
+    if max_period is None:
         return {"blocked": False, "reason": None, "yoy_pct": None}
-    y, m = d.year, d.month
-    lag = 1 if d.day >= 10 else 2
-    m -= lag
-    while m <= 0:
-        m += 12; y -= 1
-    max_period = f"{y}-{m:02d}"
     info = store.get_revenue_asof(code, max_period)
+    _pt = {"asof_max_period": max_period, "asof_rule": REVENUE_ASOF_RULE_VERSION}
     if not info or info.get("yoy_pct") is None:
-        return {"blocked": False, "reason": None, "yoy_pct": None, "data_missing": True}
+        return {"blocked": False, "reason": None, "yoy_pct": None, "data_missing": True, **_pt}
     yoy = info["yoy_pct"]
+    _pt["period"] = info.get("period")
     if yoy <= REVENUE_YOY_HARD_FLOOR:
-        return {"blocked": True, "yoy_pct": yoy, "data_missing": False,
+        return {"blocked": True, "yoy_pct": yoy, "data_missing": False, **_pt,
                 "reason": f"月營收年增率 {yoy:+.1f}%（{info.get('period','')}，回測asof查詢），本業明顯衰退，不列入波段候選"}
-    return {"blocked": False, "reason": None, "yoy_pct": yoy, "data_missing": False}
+    return {"blocked": False, "reason": None, "yoy_pct": yoy, "data_missing": False, **_pt}
 
 
 # ★ 新增：2026-09-24——硬性過濾門檻。營收年增率 <= -30% 代表本業明顯衰退，

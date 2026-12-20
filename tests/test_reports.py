@@ -122,7 +122,9 @@ def test_llm_usage_tracking(monkeypatch):
     import llm, importlib, state_store
     importlib.reload(llm)
 
-    class _FS:
+    from _llm_usage_fake_1220 import FakeUsageEvents
+
+    class _FS(FakeUsageEvents):                 # 2026-12-20 D05：用量改為逐筆事件（記憶體替身）
         def __init__(self): self.m = {}
         def get_meta(self, k, d=None): return self.m.get(k, d)
         def read_meta(self, k): return ("ok", self.m[k]) if k in self.m else ("missing", None)

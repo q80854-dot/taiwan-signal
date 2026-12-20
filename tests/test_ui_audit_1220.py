@@ -30,6 +30,40 @@ def test_u05_pytest_job_prints_skip_summary():
     assert runs and all(" -ra" in r for r in runs), runs      # 每次都印出跳過原因摘要
 
 
+def test_u05_browser_job_requires_browser_and_covers_all_browser_tests():
+    """獨立瀏覽器工作：設 REQUIRE_BROWSER=1、在 repo 根目錄裝固定版本的 Playwright 與 chromium，
+    並列出所有以 _have_playwright 決定略過的測試檔（新增瀏覽器測試檔卻忘了加進 CI 時這裡會失敗）。"""
+    jobs = _jobs(_wf())
+    assert "browser" in jobs, list(jobs)
+    b = jobs["browser"]
+    assert re.search(r"\n    env:\n      REQUIRE_BROWSER: \"1\"\n", b), b    # 工作層級：每個步驟都看得到
+    assert "actions/setup-node@" in b and "- run: npm ci --ignore-scripts" in b
+    assert "- run: npx playwright install --with-deps chromium" in b
+    assert "python -m pytest -q -ra" in b
+    listed = set(re.findall(r"tests/[A-Za-z0-9_]+\.py", b))
+    need = set()
+    for fn in os.listdir(os.path.join(ROOT, "tests")):
+        if fn.startswith("test_") and fn.endswith(".py"):
+            with open(os.path.join(ROOT, "tests", fn), encoding="utf-8") as f:
+                if re.search(r"(skipif\(not |if not )_have_playwright\(\)", f.read()):   # 以 _have_playwright 決定略過的測試檔
+                    need.add("tests/" + fn)
+    assert "tests/test_landing_browser.py" in need and "tests/test_ui_audit_1220_browser.py" in need
+    assert need <= listed, f"瀏覽器工作漏列：{sorted(need - listed)}"
+    # 主 pytest 工作不裝瀏覽器（不拖慢）
+    steps = "\n".join(ln for ln in jobs["pytest"].splitlines() if not ln.lstrip().startswith("#"))
+    assert "playwright" not in steps and "npm" not in steps and "REQUIRE_BROWSER" not in steps
+    # 版本固定：package.json 寫確切版本、lock 檔一致；node_modules 不進版控
+    import json
+    with open(os.path.join(ROOT, "package.json"), encoding="utf-8") as f:
+        ver = json.load(f)["devDependencies"]["playwright"]
+    assert re.fullmatch(r"\d+\.\d+\.\d+", ver), ver
+    with open(os.path.join(ROOT, "package-lock.json"), encoding="utf-8") as f:
+        lock = json.load(f)["packages"]
+    assert lock["node_modules/playwright"]["version"] == ver == lock["node_modules/playwright-core"]["version"]
+    with open(os.path.join(ROOT, ".gitignore"), encoding="utf-8") as f:
+        assert "node_modules/" in f.read().split()
+
+
 def _run_landing_without_browser(extra_env):
     env = dict(os.environ)
     env.pop("REQUIRE_BROWSER", None)

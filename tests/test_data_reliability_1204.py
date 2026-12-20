@@ -8,7 +8,7 @@ import freshness
 
 def _now(h, m, day="2026-12-04"):
     d = datetime.strptime(day, "%Y-%m-%d")
-    return d.replace(hour=h, minute=m, tzinfo=timezone.utc)   # now_tpe() 的慣例：台北牆上時間、tzinfo=UTC
+    return d.replace(hour=h, minute=m, tzinfo=timezone.utc)   # 台北牆上時間；freshness 只取牆上時間（overdue 用 now.tzinfo 組公布時間），標籤不影響結果
 
 
 def _items(**st):

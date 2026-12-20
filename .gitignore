@@ -30,3 +30,6 @@ research/*.zip
 
 # 瀏覽器自動化工具的暫存紀錄（不進版控）
 .playwright-mcp/
+
+# 2026-12-20 外部審查 U05：CI 瀏覽器工作以 npm ci 安裝 Playwright（package.json／package-lock.json 進版控，node_modules 不進）
+node_modules/

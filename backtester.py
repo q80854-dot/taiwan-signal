@@ -25,8 +25,9 @@ MAX_STALE_TRADING_DAYS = 5
 MACRO_ASOF_RULE = ("總經調整（大盤漲跌、融資增減）只用決策日（成交日開盤）之前、且不早於訊號日（前一交易日）"
                    "那一筆已收盤資料；取資料序列的上一筆，不用日曆前一天。訊號日缺資料視為缺資料（不加減分），計入 missing_days。"
                    "來源只有交易日、沒有發布時間：以『前一交易日收盤後、決策日開盤前已公布』為保守假設。")
-FUNDAMENTALS_ASOF_NOTE = ("月營收硬性過濾以決策日查詢（fundamentals.check_fundamental_hard_filter_asof：10 日起視為上月已公告）；"
-                          "實際公告時點（盤中或盤後）未驗證，是否需改以訊號日查詢列為規格待定，本版未改。")
+FUNDAMENTALS_ASOF_NOTE = ("月營收硬性過濾以決策日＝訊號日（前一交易日）收盤後查詢，依法定期限判斷可用：次月 10 日（含）起才視為上月已公告"
+                          "（fundamentals.revenue_max_period_asof）。資料表沒有實際公布日欄位，一律用法定期限；成交日開盤前才到期的那一期不可用。"
+                          "回測只用月營收，沒有用季報／年報。")
 
 
 def _fin(v) -> bool:
@@ -69,6 +70,29 @@ def _macro_score_adj_asof(decision_day, signal_day, twii_chg_map, margin_chg_map
     elif m <= CB.get("margin_change_warning", -5.0):
         adj -= 8
     return adj
+
+
+def _fund_asof_count(stats, chk, fill_day):
+    """★ 2026-12-20（外部審查 S12）累計月營收時點統計：查詢次數、被擋、缺資料，以及「若以成交日查詢會看到、
+    但訊號日收盤後依法定期限尚未到期」而被排除的較新期別次數（n_excluded_by_timing）。"""
+    from fundamentals import revenue_max_period_asof
+    stats["n_checked"] = stats.get("n_checked", 0) + 1
+    stats["n_blocked"] = stats.get("n_blocked", 0) + (1 if chk.get("blocked") else 0)
+    stats["n_data_missing"] = stats.get("n_data_missing", 0) + (1 if chk.get("data_missing") else 0)
+    used, fill_p = chk.get("asof_max_period"), revenue_max_period_asof(fill_day)
+    if used and fill_p and fill_p > used:
+        stats["n_excluded_by_timing"] = stats.get("n_excluded_by_timing", 0) + 1
+
+
+def _fund_asof_report(stats, enabled):
+    if not enabled:
+        return None
+    from fundamentals import REVENUE_ASOF_RULE_VERSION
+    return {"rule_version": REVENUE_ASOF_RULE_VERSION, "basis": "statutory_deadline", "decision_day": "signal_day_close",
+            "n_checked": stats.get("n_checked", 0), "n_blocked": stats.get("n_blocked", 0),
+            "n_data_missing": stats.get("n_data_missing", 0),
+            "n_excluded_by_timing": stats.get("n_excluded_by_timing", 0),
+            "quarterly_used": False}
 
 
 def _macro_asof_report(stats, enabled):
@@ -959,7 +983,7 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
     # ★ 2026-12-20（外部審查 S01／S12）：總經加減分、放空大盤 regime 一律取決策日之前、不早於訊號日的已收盤資料
     _mkeys={"twii":sorted(twii_chg_map or {}),"margin":sorted(margin_chg_map or {})}; _mstats={}
     _regime_keys=sorted(twii_regime_map or {})
-    entry_rej={}; n_decision_days=0; last_px=None; last_px_i=None
+    entry_rej={}; n_decision_days=0; last_px=None; last_px_i=None; _fstats={}
     fund_code=ticker.split(".")[0] if use_fundamentals_filter else None
     if use_fundamentals_filter:
         from fundamentals import check_fundamental_hard_filter_asof
@@ -1028,8 +1052,10 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
             mtf=check_multi_timeframe_tw(tf_data_bt, disabled_factors=disabled_factors)
             direction=mtf.get("direction","none")
             fund_blocked=False
-            if direction!="none" and use_fundamentals_filter and day_date:
-                fund_chk=check_fundamental_hard_filter_asof(fund_code, day_date, sector=fund_sector)
+            if direction!="none" and use_fundamentals_filter and sig_date:
+                # ★ 2026-12-20（S12）：原本以成交日查詢；決策在訊號日收盤後，成交日才到期的那一期月營收不可用
+                fund_chk=check_fundamental_hard_filter_asof(fund_code, sig_date, sector=fund_sector)
+                _fund_asof_count(_fstats, fund_chk, day_date)
                 fund_blocked=fund_chk.get("blocked", False)
             # ★ 新增：2026-09-28——item 3：放空這條路徑套用跟實盤 generate_signal_tw()
             # 一致的 Layer1(大盤regime)/Layer2(週線硬性偏空+ADX方向確認) 硬性閘門，
@@ -1153,6 +1179,7 @@ def backtest_symbol_tw(ticker, initial_balance=None, min_score=None, use_macro_o
             "metrics_invalid_reason":None if metrics.get("valid") else metrics.get("reason"),
             "entry_rejections":entry_rej,"macro_asof":_macro_asof_report(_mstats,use_macro_overlay),
             "fundamentals_asof_note":FUNDAMENTALS_ASOF_NOTE if use_fundamentals_filter else None,
+            "fundamentals_asof":_fund_asof_report(_fstats,use_fundamentals_filter),
             "win_rate":round(len(wins)/max(len(wins)+len(losses),1)*100,1),
             "total_pnl_twd":round(sum(t["pnl_twd"] for t in trades),0),
             "initial_balance":init_bal,"final_balance":round(balance,0),
@@ -1205,8 +1232,26 @@ def _sum_net_stats(results):
     return tot
 
 
+def _agg_by_direction(results):
+    """各檔 by_direction 加總成多／空兩方向的總體統計（勝率分母＝有勝負的筆數，0 時記 0，沿用既有口徑）。"""
+    agg = {"buy": {"n_trades": 0, "n_wins": 0, "n_losses": 0, "total_pnl_twd": 0},
+           "sell": {"n_trades": 0, "n_wins": 0, "n_losses": 0, "total_pnl_twd": 0}}
+    for r in results:
+        bd = r.get("by_direction") or {}
+        for d in ("buy", "sell"):
+            s = bd.get(d) or {}
+            for k in ("n_trades", "n_wins", "n_losses", "total_pnl_twd"):
+                agg[d][k] += s.get(k, 0) or 0
+    for d in ("buy", "sell"):
+        wl = agg[d]["n_wins"] + agg[d]["n_losses"]
+        agg[d]["win_rate"] = round(agg[d]["n_wins"] / max(wl, 1) * 100, 1)
+        agg[d]["avg_pnl_twd"] = round(agg[d]["total_pnl_twd"] / max(agg[d]["n_trades"], 1), 0)
+    return agg
+
+
 def _common_sample(before, after, order=None):
-    """★ 2026-12-20（外部審查 S09）同組比較的共同樣本：兩側都有效的標的才相減；另列只有一側有效者與兩側原始覆蓋率。"""
+    """★ 2026-12-20（外部審查 S09）同組比較的共同樣本：兩側都有效的標的才相減；另列兩側可用集合、
+    只有一側有效者、缺失原因（取自 coverage）與兩側原始覆蓋率。多／空分方向（by_direction）也只用共同樣本。"""
     da = {r.get("ticker"): r for r in (before or {}).get("details") or []}
     db = {r.get("ticker"): r for r in (after or {}).get("details") or []}
     keys = [t for t in (order or sorted(set(da) | set(db))) if t in da and t in db]
@@ -1217,19 +1262,42 @@ def _common_sample(before, after, order=None):
         return {"avg_return_pct": round(sum(r.get("return_pct", 0) for r in rs) / len(rs), 2) if rs else None,
                 "overall_win_rate": round(nw / (nw + nl) * 100, 1) if (nw + nl) else None,
                 "avg_sharpe": round(sum(sd) / len(sd), 2) if sd else None,
-                "n_trades": sum(int(r.get("n_trades") or 0) for r in rs), **_sum_net_stats(rs)}
+                "n_trades": sum(int(r.get("n_trades") or 0) for r in rs), **_sum_net_stats(rs),
+                "by_direction": _agg_by_direction(rs)}
     a, b = _side(da), _side(db)
     def _d(k):
         return round(b[k] - a[k], 2) if a.get(k) is not None and b.get(k) is not None else None
+    def _decided(side, d):
+        x = side["by_direction"][d]
+        return x["n_wins"] + x["n_losses"]
+    def _dd(d, k):
+        """方向別差值；勝率差值要兩側都有勝負筆數才有定義（沒有就 None，畫面顯示「—」）。"""
+        if not keys or (k == "win_rate" and not (_decided(a, d) and _decided(b, d))):
+            return None
+        return round(b["by_direction"][d][k] - a["by_direction"][d][k], 2)
     def _cov(r):
         c = (r or {}).get("coverage") or {}
         return {k: c.get(k) for k in ("requested", "processed", "succeeded", "insufficient", "failed", "skipped")}
+    def _missing(r, side, have):
+        out = []
+        for it in ((r or {}).get("coverage") or {}).get("items") or []:
+            if it.get("ticker") not in have and it.get("status") not in ("ok", "no_signal"):
+                out.append({"ticker": it.get("ticker"), "side": side, "status": it.get("status"),
+                            "reason": it.get("reason") or "—"})
+        return out
+    sb, sa = a["by_direction"]["sell"], b["by_direction"]["sell"]
     return {"tickers": keys, "n": len(keys),
+            "available_before": [t for t in (order or sorted(da)) if t in da],
+            "available_after": [t for t in (order or sorted(db)) if t in db],
             "only_before": [t for t in (order or sorted(da)) if t in da and t not in db],
             "only_after": [t for t in (order or sorted(db)) if t in db and t not in da],
+            "missing": _missing(before, "before", da) + _missing(after, "after", db),
             "before": a, "after": b,
             "avg_return_pct_delta": _d("avg_return_pct"), "win_rate_delta": _d("overall_win_rate"),
             "avg_sharpe_delta": _d("avg_sharpe"), "net_win_rate_delta": _d("net_win_rate"),
+            "sell_n_trades_before": sb["n_trades"], "sell_n_trades_after": sa["n_trades"],
+            "sell_win_rate_delta": _dd("sell", "win_rate"), "sell_total_pnl_delta": _dd("sell", "total_pnl_twd"),
+            "buy_win_rate_delta": _dd("buy", "win_rate"),
             "coverage_before": _cov(before), "coverage_after": _cov(after),
             "note": "差值只用兩側都有效的共同標的；舊欄位（*_delta）為兩側各自全樣本平均相減，保留供歷史比對"}
 
@@ -1846,6 +1914,7 @@ def run_factor_ablation_tw(tickers=None, min_score=65.0, progress_cb=None) -> Di
         ablation_table.append({
             "factor":factor,"factor_zh":factor_zh.get(factor,factor),
             "n_common":_cs["n"],"win_rate_delta_common":_cs["win_rate_delta"],
+            "only_baseline":_cs["only_before"],"only_without":_cs["only_after"],"missing":_cs["missing"],
             "avg_return_pct_delta_common":_cs["avg_return_pct_delta"],"avg_sharpe_delta_common":_cs["avg_sharpe_delta"],
             "win_rate_without":wr,"win_rate_delta_if_removed":_delta(base_wr,wr),
             "avg_sharpe_without":sharpe,"avg_sharpe_delta_if_removed":_delta(base_sharpe,sharpe),
@@ -1857,6 +1926,7 @@ def run_factor_ablation_tw(tickers=None, min_score=65.0, progress_cb=None) -> Di
     ablation_table.sort(key=lambda x:x["win_rate_delta_if_removed"])
     return {"completed_at":datetime.now(timezone.utc).isoformat(),"min_score":min_score,"n_tickers":len(targets),
             "baseline":{"win_rate":base_wr,"avg_sharpe":base_sharpe,"avg_return_pct":base_ret,"n_trades_total":base_n},
+            "baseline_coverage":baseline.get("coverage"),
             "ablation_table":ablation_table,
             "note":("每一列代表「把這個因子關掉之後」重跑全市場回測的結果，win_rate_delta_if_removed 等"
                     "欄位＝baseline減去關閉後的數值，正值代表關掉後表現變差（該因子有貢獻），負值或接近0"
@@ -1924,7 +1994,7 @@ def backtest_symbol_tw_partial(ticker, initial_balance=None, min_score=None,
     margin_chg_map=_fetch_margin_chg_map() if use_macro_overlay else {}
     fund_code=ticker.split(".")[0] if use_fundamentals_filter else None
     _mkeys={"twii":sorted(twii_chg_map or {}),"margin":sorted(margin_chg_map or {})}; _mstats={}
-    entry_rej={}; last_px=None
+    entry_rej={}; last_px=None; _fstats={}
     if use_fundamentals_filter:
         from fundamentals import check_fundamental_hard_filter_asof
     logger.info(f"[BT-PARTIAL] {ticker} 開始分批出場回測，共 {n} 根日線，size_cat={size_cat}")
@@ -1961,6 +2031,7 @@ def backtest_symbol_tw_partial(ticker, initial_balance=None, min_score=None,
     for i in range(LOOKBACK,n):
         wd={"closes":closes[:i],"highs":highs[:i],"lows":lows[:i],"opens":opens[:i],"volumes":volumes[:i]}
         day_date=dates[i] if i<len(dates) else None
+        sig_date=dates[i-1] if 0<=i-1<len(dates) else None
         price=closes[i]
         plan_px,fill_px=_bt_entry_prices(closes,opens,i)
         just_exited=_step(i) if open_trade else False
@@ -1972,14 +2043,16 @@ def backtest_symbol_tw_partial(ticker, initial_balance=None, min_score=None,
             mtf=check_multi_timeframe_tw(tf_data_bt)
             direction=mtf.get("direction","none")
             fund_blocked=False
-            if direction!="none" and use_fundamentals_filter and day_date:
-                fund_chk=check_fundamental_hard_filter_asof(fund_code, day_date, sector=fund_sector)
+            if direction!="none" and use_fundamentals_filter and sig_date:
+                # 2026-12-20（S12）：以訊號日收盤後的法定期限判斷月營收可用（同單股版）
+                fund_chk=check_fundamental_hard_filter_asof(fund_code, sig_date, sector=fund_sector)
+                _fund_asof_count(_fstats, fund_chk, day_date)
                 fund_blocked=fund_chk.get("blocked", False)
             if direction!="none" and not fund_blocked:
                 score=mtf.get("score",0)
                 if use_macro_overlay:
                     # 2026-12-20（S01）：只用決策前已收盤（訊號日）的資料
-                    macro_adj=_macro_score_adj_asof(day_date, dates[i-1] if 0<=i-1<len(dates) else None, twii_chg_map, margin_chg_map, _mkeys, _mstats)
+                    macro_adj=_macro_score_adj_asof(day_date, sig_date, twii_chg_map, margin_chg_map, _mkeys, _mstats)
                     if macro_adj: score=max(0,score+macro_adj)
                 if not _champion_gate(direction, score, mtf):
                     score=-1                      # 不符現行 Champion 的方向層級規則：不進場
@@ -2046,6 +2119,8 @@ def backtest_symbol_tw_partial(ticker, initial_balance=None, min_score=None,
             "win_rate_basis":"舊口徑：整筆淨損益>0 為勝、分母含期末估值；扣費淨勝（不含期末估值）見 net_win_rate",
             "metrics_version":METRICS_VERSION,"result_schema":RESULT_SCHEMA,"entry_rejections":entry_rej,
             "macro_asof":_macro_asof_report(_mstats,use_macro_overlay),
+            "fundamentals_asof_note":FUNDAMENTALS_ASOF_NOTE if use_fundamentals_filter else None,
+            "fundamentals_asof":_fund_asof_report(_fstats,use_fundamentals_filter),
             "win_rate":round(len(wins)/max(len(trades),1)*100,1),
             "total_pnl_twd":round(sum(t["pnl_twd"] for t in trades),0),
             "initial_balance":init_bal,"final_balance":round(balance,0),
@@ -2162,6 +2237,9 @@ def run_short_gate_validation_tw(tickers=None, min_score=65.0, progress_cb=None)
             "(SHORT_MAX_SENTIMENT單日情緒)因為沒有歷史逐日情緒分數可回填，這裡誠實跳過未套用"
             "（不是假裝一直通過），理由跟 run_comparison_backtest_tw() 對外資買賣超的處理原則一致。"
         ),
+        # ★ 2026-12-20（外部審查 S09）：上面 sell_* 是兩輪各自的全樣本（一邊失敗的標的只少在那一邊）；
+        # 共同樣本只用兩側都有效的標的，另列兩側可用集合、缺失原因與原始覆蓋率
+        "common_sample":_common_sample(baseline,gated,list(targets)),
     }
     return {"completed_at":datetime.now(timezone.utc).isoformat(),"min_score":min_score,
             "n_tickers":len(targets),"baseline":baseline,"gated":gated,"comparison":comparison}
@@ -2191,6 +2269,19 @@ def run_short_gate_validation_tw_period(tickers=None, min_score=65.0, period_sta
     gated_results = []
     skipped = []
     total = len(targets)
+    # ★ 2026-12-20（外部審查 S09）：兩側各自記覆蓋率（狀態＋原因），共同樣本只用兩側都有效的標的
+    cov_b, cov_g = _cov_new(total), _cov_new(total)
+    ok_b, ok_g = [], []
+
+    def _side_add(cov, ok, ticker, r):
+        st, why = _single_status(r)
+        _cov_add(cov, ticker, st, why)
+        if st in ("ok", "no_signal"):
+            ok.append(r)
+
+    def _skip_both(ticker, reason, status="skipped"):
+        skipped.append({"ticker": ticker, "reason": reason})
+        _cov_add(cov_b, ticker, status, reason); _cov_add(cov_g, ticker, status, reason)
     for idx, ticker in enumerate(targets):
         try:
             daily_long = _fetch_long_history_tw(ticker, "daily", history_period)
@@ -2198,14 +2289,14 @@ def run_short_gate_validation_tw_period(tickers=None, min_score=65.0, period_sta
             daily_trunc = _truncate_ohlcv_to_date(daily_long, period_end)
             weekly_trunc = _truncate_ohlcv_to_date(weekly_long, period_end)
             if not daily_trunc or len(daily_trunc.get("closes", [])) < 60:
-                skipped.append({"ticker": ticker, "reason": "長期歷史資料不足（可能是2022年之後才掛牌，或yfinance抓不到）"})
+                _skip_both(ticker, "長期歷史資料不足（可能是2022年之後才掛牌，或yfinance抓不到）")
                 continue
             # 暖身期檢查：period_start 之前至少要有 LOOKBACK(130) 根日K可用，
             # 否則 period_start 一開始的進場判斷會用到不足130根的殘缺指標，
             # 跟 backtest_symbol_tw() 其他呼叫路徑的資料完整度不一致。
             dates_before_start = [d for d in daily_trunc.get("dates", []) if d < period_start]
             if len(dates_before_start) < 130:
-                skipped.append({"ticker": ticker, "reason": f"{period_start} 之前可用日K只有 {len(dates_before_start)} 根（需≥130根暖身），略過此檔避免指標失真"})
+                _skip_both(ticker, f"{period_start} 之前可用日K只有 {len(dates_before_start)} 根（需≥130根暖身），略過此檔避免指標失真")
                 continue
             r_base = backtest_symbol_tw(ticker, min_score=min_score, use_short_gates=False, short_research=True,
                                          daily_override=daily_trunc, weekly_override=weekly_trunc, date_start=period_start,
@@ -2215,33 +2306,17 @@ def run_short_gate_validation_tw_period(tickers=None, min_score=65.0, period_sta
                                          pit_universe=getattr(targets,"pit",None))
             if "error" not in r_base: baseline_results.append(r_base)
             if "error" not in r_gate: gated_results.append(r_gate)
+            _side_add(cov_b, ok_b, ticker, r_base); _side_add(cov_g, ok_g, ticker, r_gate)
         except Exception as e:
             logger.error(f"[BT-BEAR] {ticker} 失敗: {e}")
-            skipped.append({"ticker": ticker, "reason": f"執行失敗: {e}"})
+            _skip_both(ticker, f"執行失敗: {e}", status="failed")
         if progress_cb:
             try: progress_cb(idx + 1, total, ticker)
             except Exception: pass
         time.sleep(0.3)
 
-    def _agg(results):
-        agg = {"buy": {"n_trades": 0, "n_wins": 0, "n_losses": 0, "total_pnl_twd": 0},
-               "sell": {"n_trades": 0, "n_wins": 0, "n_losses": 0, "total_pnl_twd": 0}}
-        for r in results:
-            bd = r.get("by_direction", {})
-            for d in ("buy", "sell"):
-                s = bd.get(d, {})
-                agg[d]["n_trades"] += s.get("n_trades", 0)
-                agg[d]["n_wins"] += s.get("n_wins", 0)
-                agg[d]["n_losses"] += s.get("n_losses", 0)
-                agg[d]["total_pnl_twd"] += s.get("total_pnl_twd", 0)
-        for d in ("buy", "sell"):
-            wl = agg[d]["n_wins"] + agg[d]["n_losses"]
-            agg[d]["win_rate"] = round(agg[d]["n_wins"] / max(wl, 1) * 100, 1)
-            agg[d]["avg_pnl_twd"] = round(agg[d]["total_pnl_twd"] / max(agg[d]["n_trades"], 1), 0)
-        return agg
-
-    b_agg = _agg(baseline_results)
-    g_agg = _agg(gated_results)
+    b_agg = _agg_by_direction(baseline_results)
+    g_agg = _agg_by_direction(gated_results)
     b_sell = b_agg["sell"]; g_sell = g_agg["sell"]
     b_buy = b_agg["buy"]; g_buy = g_agg["buy"]
 
@@ -2266,8 +2341,12 @@ def run_short_gate_validation_tw_period(tickers=None, min_score=65.0, period_sta
             "放空訊號觸發就不多，需要換更長區間或更廣的股票池才能有足夠樣本下結論。"
         ),
         "sample_note": f"共 {len(targets)} 檔目標，{len(baseline_results)} 檔有效回測結果，{len(skipped)} 檔略過（見 skipped_tickers）。",
+        # ★ 2026-12-20（外部審查 S09）：sell_* 為兩側各自全樣本；共同樣本只用兩側都有效的標的
+        "common_sample": _common_sample({"details": ok_b, "coverage": cov_b}, {"details": ok_g, "coverage": cov_g},
+                                        list(targets)),
     }
     return {"completed_at": datetime.now(timezone.utc).isoformat(), "min_score": min_score,
             "period_start": period_start, "period_end": period_end, "history_period": history_period,
-            "n_tickers": len(targets), "n_valid": len(baseline_results), "skipped_tickers": skipped,
+            "n_tickers": len(targets), "n_valid": len(baseline_results), "n_valid_gated": len(gated_results),
+            "coverage_before": cov_b, "coverage_after": cov_g, "skipped_tickers": skipped,
             "baseline_aggregate": b_agg, "gated_aggregate": g_agg, "comparison": comparison}

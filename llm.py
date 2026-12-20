@@ -14,46 +14,239 @@ complete()，依環境變數自動挑一個「有金鑰」的供應商；全部�
 不寫入任何日誌或回應。
 """
 from __future__ import annotations
+import copy
+import json
 import os
 import logging
 import re
 import threading
+import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
 
 logger = logging.getLogger(__name__)
 
 
 # ── 用量統計（token）：各家 API 回傳的 usage 原本被丟掉，這裡累積起來供站主查看 ──
-# 存在 state_store meta（Postgres 持久化、不隨部署清空）；只記 token 數與呼叫次數，不存內容。
-# ★ 12/05 稽核 F-06（Codex 審查後）：
-#   - 原本用 get_meta，資料庫讀取失敗拿到 {} 後寫回只剩一筆 → 用量歷史被清掉、額度保護低估花費。
-#   - 現在每筆先依「發生時的台北日期＋供應商」彙總進暫存（不會因筆數上限丟帳，也不會被補記日改日期），
-#     再在鎖內讀-改-寫；讀不到、格式不對或寫入失敗都保留暫存，下次記帳或查額度時再補寫。
-#   - 暫存還沒寫進資料庫前，Claude 額度一律視為「無法確認」，不呼叫付費 Claude。
-_usage_lock = threading.Lock()      # 用量紀錄的讀-改-寫序列化，同時記帳不互相蓋掉
-_pending_usage: dict = {}           # {(台北日期, 供應商): {"calls", "in", "out"}}：尚未寫進資料庫的用量
-_pending_last: dict | None = None   # 尚未寫進資料庫的最後一筆明細（供站主頁「最近一次」顯示）
+# 只記 token 數、呼叫次數與估算成本，不存內容。
+# ★ 12/05 稽核 F-06（Codex 審查後）：讀不到、格式不對或寫入失敗都保留暫存，下次記帳或查額度時再補寫；
+#   暫存還沒寫進資料庫前，Claude 額度一律視為「無法確認」，不呼叫付費 Claude。（保留）
+# ★ 2026-12-20 工程審查 D05：原本整份用量存在 meta「llm_usage」、每次記帳讀-改-寫，鎖只在程序內；
+#   部署時新舊實例重疊（兩個程序）會互相覆蓋而少算（實測兩個程序各記 50 筆，合計只剩 50）。改為：
+#   - 每次 LLM 呼叫一筆唯一事件（event_id、供應商、模型、台北日期、用量來源、已確認／待補、token、成本），
+#     寫進資料庫 llm_usage_events（event_id 主鍵，重送 ON CONFLICT DO NOTHING 不重複計），每日總量以 SUM 取得。
+#   - token 或成本拿不到就存 NULL（未知），不補 0；只有 Claude 有價目可估成本，免費方案成本記未知。
+#   - 寫入失敗的事件留在記憶體待補佇列，同時寫一份本機暫存檔（JSON Lines），程序重啟後會重新載入再送；
+#     排程每 5 分鐘補寫一次。待補筆數可用 pending_usage_count()／usage_queue_status() 查（站主診斷）。
+#   - 舊的 meta「llm_usage」不再寫入、保留唯讀：改版前的歷史（與部署交接期舊版實例寫的）和事件加總合併顯示。
+#     新版只寫事件、舊版只寫 meta，同一次呼叫不會兩邊都記。
+_usage_lock = threading.Lock()      # 待補佇列與本機暫存檔的讀寫序列化（程序內）
+_pending_usage: dict = {}           # {event_id: 事件}：尚未確認寫進資料庫的用量事件（依發生順序）
+_spool_state = {"path": None, "error": None}    # 已載入過的本機暫存檔路徑；最近一次暫存檔錯誤（只記類型）
+_USAGE_SOURCES = ("provider", "estimate", "missing")   # 供應商回傳／保守估算（例如逾時）／回應沒附用量
+_USAGE_STATUSES = ("confirmed", "provisional")        # 已確認（供應商回傳）／待補（估算或缺用量）
+_FLUSH_CHUNK = 200
+_BY_DAY_KEEP = 400                  # 顯示用逐日明細最多保留的天數（總計不受影響）
 
 
-def _record_usage(provider: str, model: str, pin, pout) -> None:
+def _usage_store():
+    from state_store import store
+    return store
+
+
+def _origin() -> str:
+    """寫入來源（主機名:PID），只供對帳時分辨是哪個實例記的。"""
     try:
-        from state_store import store
-        pin, pout = int(pin or 0), int(pout or 0)
+        import socket
+        return f"{socket.gethostname()[:40]}:{os.getpid()}"
+    except Exception:
+        return f"?:{os.getpid()}"
+
+
+def _tok(v):
+    """token 數：非負整數才收，其餘（缺值、負數、布林、亂碼）回 None＝未知。"""
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    return n if n >= 0 else None
+
+
+def _event_cost_usd(provider: str, pin, pout):
+    """只有 Claude 有價目可估；免費方案（Gemini／Groq）實際是否計費無法確認 → None（未知），不補 0。"""
+    if provider != "anthropic" or pin is None or pout is None:
+        return None
+    return round(pin / 1e6 * _ANTHROPIC_PRICE_PER_MTOK["in"] + pout / 1e6 * _ANTHROPIC_PRICE_PER_MTOK["out"], 6)
+
+
+def _new_usage_event(now: datetime, provider: str, model, pin, pout, source: str = "provider") -> dict:
+    pin, pout = _tok(pin), _tok(pout)
+    if source not in _USAGE_SOURCES:
+        source = "provider"
+    if source == "provider" and (pin is None or pout is None):
+        source = "missing"
+    return {"event_id": uuid.uuid4().hex, "occurred_at": now.isoformat(),
+            "tpe_day": (now + timedelta(hours=8)).strftime("%Y-%m-%d"),          # 發生時的台北日期（補寫不改日期）
+            "provider": str(provider), "model": (str(model)[:120] if model else None), "usage_source": source,
+            "usage_status": "confirmed" if source == "provider" else "provisional",
+            "in_tokens": pin, "out_tokens": pout, "cost_usd": _event_cost_usd(provider, pin, pout), "origin": _origin()}
+
+
+def _valid_event(ev) -> bool:
+    """本機暫存檔讀回的事件要完整才收（半行、壞行略過）。"""
+    if not isinstance(ev, dict):
+        return False
+    eid = ev.get("event_id")
+    if not isinstance(eid, str) or not re.fullmatch(r"[0-9a-f]{32}", eid):
+        return False
+    if not isinstance(ev.get("occurred_at"), str) or not isinstance(ev.get("provider"), str) or not ev["provider"]:
+        return False
+    if not isinstance(ev.get("tpe_day"), str) or not _DAY_RE.fullmatch(ev["tpe_day"]):
+        return False
+    if ev.get("usage_source") not in _USAGE_SOURCES or ev.get("usage_status") not in _USAGE_STATUSES:
+        return False
+    for k in ("in_tokens", "out_tokens"):
+        v = ev.get(k)
+        if v is not None and (isinstance(v, bool) or not isinstance(v, int) or v < 0):
+            return False
+    c = ev.get("cost_usd")
+    return c is None or (isinstance(c, (int, float)) and not isinstance(c, bool))
+
+
+# ── 本機暫存檔：寫入資料庫失敗的事件，程序重啟後還能補送 ──
+# 路徑：LLM_USAGE_SPOOL（設 off 停用）；預設放在 SQLite 檔同一個資料夾（instance/，不進版控）。
+# 部署會換新容器，舊容器的暫存檔帶不過去；這裡涵蓋的是同一個容器內的程序重啟（例如 worker 逾時被重啟）。
+def _spool_path():
+    p = (os.environ.get("LLM_USAGE_SPOOL") or "").strip()
+    if p.lower() in ("off", "0", "none", "false"):
+        return None
+    if p:
+        return p
+    try:
+        import config
+        base = os.path.dirname(config.SYSTEM.get("db_path") or "") or "."
+    except Exception:
+        base = "."
+    return os.path.join(base, "llm_usage_spool.jsonl")
+
+
+@contextmanager
+def _spool_flock(path: str):
+    """跨程序互斥（同一台機器上的程序共用暫存檔時，不會互相蓋掉）。沒有 fcntl 的平台只靠程序內鎖。"""
+    try:
+        import fcntl
+    except ImportError:
+        fcntl = None
+    fh = None
+    try:
+        if fcntl is not None:
+            fh = open(path + ".lock", "a")
+            fcntl.flock(fh, fcntl.LOCK_EX)
+        yield
+    finally:
+        if fh is not None:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_UN)
+            finally:
+                fh.close()
+
+
+def _spool_read(path: str) -> list:
+    if not os.path.exists(path):
+        return []
+    out = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if _valid_event(ev):
+                out.append(ev)
+    return out
+
+
+def _spool_note_error(what: str, e: Exception) -> None:
+    _spool_state["error"] = f"{what}：{type(e).__name__}"
+    logger.warning(f"AI 用量本機暫存檔{what}失敗（不影響產生）：{type(e).__name__}: {str(e)[:120]}")
+
+
+def _spool_load_locked() -> None:
+    """（須持有 _usage_lock）每個程序第一次記帳／補寫／查詢時，把暫存檔裡還沒送出的事件載回待補佇列。"""
+    path = _spool_path()
+    if not path or _spool_state["path"] == path:
+        return
+    _spool_state["path"] = path
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with _spool_flock(path):
+            got = _spool_read(path)
+        for ev in got:
+            _pending_usage.setdefault(ev["event_id"], ev)
+        if got:
+            logger.info(f"AI 用量：從本機暫存檔載回 {len(got)} 筆待補事件")
+    except Exception as e:
+        _spool_note_error("讀取", e)
+
+
+def _spool_append_locked(events: list) -> None:
+    path = _spool_path()
+    if not path or not events:
+        return
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with _spool_flock(path):
+            with open(path, "a", encoding="utf-8") as f:
+                for ev in events:
+                    f.write(json.dumps(ev, ensure_ascii=False) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+        _spool_state["error"] = None
+    except Exception as e:
+        _spool_note_error("寫入", e)
+
+
+def _spool_drop_locked(done_ids: set) -> None:
+    """已確認寫進資料庫的事件從暫存檔移除（只移除這些 id；別的程序寫的列保留）。"""
+    path = _spool_path()
+    if not path or not done_ids or not os.path.exists(path):
+        return
+    try:
+        with _spool_flock(path):
+            keep = [ev for ev in _spool_read(path) if ev["event_id"] not in done_ids]
+            if keep:
+                tmp = f"{path}.{os.getpid()}.tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    for ev in keep:
+                        f.write(json.dumps(ev, ensure_ascii=False) + "\n")
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp, path)
+            else:
+                os.remove(path)
+    except Exception as e:
+        _spool_note_error("整理", e)
+
+
+def _record_usage(provider: str, model: str, pin, pout, source: str = "provider") -> None:
+    """記一筆 AI 用量事件並嘗試寫進資料庫；寫不進去就留在待補佇列（含本機暫存檔）。記帳出錯不往外丟例外。"""
+    try:
+        ev = _new_usage_event(datetime.now(timezone.utc), provider, model, pin, pout, source)
     except Exception as e:
         logger.warning(f"llm 用量記錄失敗（不影響產生）：{e}")
         return
-    now = datetime.now(timezone.utc)
     with _usage_lock:
-        _queue_usage(now, provider, model, pin, pout)
+        _spool_load_locked()
+        _pending_usage[ev["event_id"]] = ev
+        _spool_append_locked([ev])
+        try:
+            store = _usage_store()
+        except Exception as e:
+            logger.warning(f"llm 用量暫存待補（資料庫模組無法載入）：{e}")
+            return
         _flush_usage_locked(store)
-
-
-def _queue_usage(now: datetime, provider: str, model: str, pin: int, pout: int) -> None:
-    global _pending_last
-    day = (now + timedelta(hours=8)).strftime("%Y-%m-%d")       # 發生時的台北日期
-    pv = _pending_usage.setdefault((day, provider), {"calls": 0, "in": 0, "out": 0})
-    pv["calls"] += 1; pv["in"] += pin; pv["out"] += pout
-    _pending_last = {"at": now.isoformat(), "provider": provider, "model": model, "in": pin, "out": pout}
 
 
 _DAY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")   # 只收 ASCII 數字；用 fullmatch（不放行結尾換行）
@@ -71,7 +264,7 @@ def _valid_bucket(b) -> bool:
 
 
 def _valid_usage(u) -> bool:
-    """完整驗證用量紀錄格式（Codex 12/05）：外層、by_day／total、每個日期桶與供應商桶。
+    """完整驗證舊版用量紀錄（meta llm_usage）格式（Codex 12/05）：外層、by_day／total、每個日期桶與供應商桶。
     格式不對就當「無法確認」：不覆寫、不放行付費 Claude。"""
     if not isinstance(u, dict):
         return False
@@ -88,53 +281,64 @@ def _valid_usage(u) -> bool:
     return True
 
 
+def pending_usage_count() -> int:
+    """（站主診斷，唯讀）尚未確認寫進資料庫的 AI 用量事件筆數（含程序重啟後從本機暫存檔載回的）。"""
+    with _usage_lock:
+        _spool_load_locked()
+        return len(_pending_usage)
+
+
 def has_pending_usage() -> bool:
-    return bool(_pending_usage)
+    return pending_usage_count() > 0
+
+
+def usage_queue_status() -> dict:
+    """（站主診斷，唯讀）待補筆數、最早一筆發生時間（UTC ISO）、本機暫存檔最近錯誤。"""
+    with _usage_lock:
+        _spool_load_locked()
+        oldest = min((ev["occurred_at"] for ev in _pending_usage.values()), default=None)
+        return {"pending": len(_pending_usage), "oldest_at": oldest, "spool_error": _spool_state["error"]}
 
 
 def _flush_usage_locked(store) -> bool:
-    """把暫存用量寫進資料庫（呼叫端須持有 _usage_lock）。成功或沒有暫存回 True；記帳出錯不往外丟例外。"""
-    global _pending_last
+    """把待補事件寫進資料庫（呼叫端須持有 _usage_lock）。全部寫入或沒有待補回 True；出錯不往外丟例外。
+    同一個 event_id 重送不重複計（資料庫 ON CONFLICT DO NOTHING），所以「寫進去了但沒收到確認」時重送也安全。"""
+    _spool_load_locked()
     if not _pending_usage:
         return True
-    try:
-        st, u = store.read_meta("llm_usage")
-    except Exception as e:
-        st, u = "error", None
-        logger.warning(f"llm 用量讀取例外：{e}")
-    if st == "missing":
-        u = {}
-    elif st != "ok" or not _valid_usage(u):
-        logger.warning(f"llm 用量紀錄{'讀不到' if st != 'ok' else '格式不符'}，暫存 {len(_pending_usage)} 組，下次再寫（不覆寫原紀錄）")
-        return False
-    try:
-        for (day, provider), pv in _pending_usage.items():
-            _apply_usage(u, day, provider, pv)
-        if _pending_last:
-            u["last"] = dict(_pending_last)
-        ok = bool(store.set_meta("llm_usage", u))
-    except Exception as e:                       # 記帳出錯不可讓已拿到的 AI 回覆作廢
-        logger.warning(f"llm 用量寫入例外：{e}")
-        ok = False
-    if ok:
-        _pending_usage.clear()
-        _pending_last = None
-    else:
-        logger.warning("llm 用量紀錄寫入失敗，已保留在暫存，下次再寫")
+    evs = list(_pending_usage.values())
+    done = set()
+    ok = True
+    for i in range(0, len(evs), _FLUSH_CHUNK):
+        chunk = evs[i:i + _FLUSH_CHUNK]
+        try:
+            ok = bool(store.insert_llm_usage_events(chunk))
+        except Exception as e:                   # 記帳出錯不可讓已拿到的 AI 回覆作廢
+            logger.warning(f"llm 用量寫入例外：{e}")
+            ok = False
+        if not ok:
+            break
+        done.update(ev["event_id"] for ev in chunk)
+    for eid in done:
+        _pending_usage.pop(eid, None)
+    _spool_drop_locked(done)
+    if not ok:
+        logger.warning(f"AI 用量事件寫入失敗，{len(_pending_usage)} 筆保留待補，下次再寫")
     return ok
 
 
 def flush_pending_usage() -> bool:
-    """補寫暫存用量（查額度時也會呼叫）。回傳是否已沒有待寫入的用量。"""
+    """補寫待補用量（排程與查額度時呼叫）。回傳是否已沒有待寫入的用量。"""
     try:
-        from state_store import store
+        store = _usage_store()
     except Exception:
-        return not _pending_usage
+        return not has_pending_usage()
     with _usage_lock:
         return _flush_usage_locked(store)
 
 
 def _apply_usage(u: dict, day: str, provider: str, pv: dict) -> None:
+    """（舊版 meta 格式）把一組用量加進 by_day／total。新版不再寫 meta，只留給相容與測試使用。"""
     bd = u.setdefault("by_day", {})
     for bucket in (bd.setdefault(day, {}), u.setdefault("total", {})):
         cur = bucket.setdefault(provider, {"calls": 0, "in": 0, "out": 0})
@@ -145,14 +349,51 @@ def _apply_usage(u: dict, day: str, provider: str, pv: dict) -> None:
             bd.pop(k, None)
 
 
+def _merge_usage(legacy: dict, summ: dict) -> dict:
+    """舊版 meta 歷史＋事件加總 → 站主頁用的 {"by_day","total","last","events","quality"}。
+    by_day／total 的桶維持舊格式 {"calls","in","out"}（in/out 只含已知的 token）；
+    quality 另列事件的資料品質：tokens_unknown（token 未知筆數）、unconfirmed（估算或缺用量、待補筆數）、
+    cost_unknown（成本未知筆數）、cost_usd（已知成本合計；全部未知時為 None）。舊版歷史沒有這些資訊，不列。"""
+    u = {"by_day": copy.deepcopy(legacy.get("by_day") or {}), "total": copy.deepcopy(legacy.get("total") or {})}
+    q = {"by_day": {}, "total": {}}
+    last = legacy.get("last") if isinstance(legacy.get("last"), dict) else None
+    for r in summ.get("daily") or []:
+        day, prov = str(r.get("day")), str(r.get("provider"))
+        for bucket, qb in ((u["by_day"].setdefault(day, {}), q["by_day"].setdefault(day, {})), (u["total"], q["total"])):
+            cur = bucket.setdefault(prov, {"calls": 0, "in": 0, "out": 0})
+            cur["calls"] += int(r.get("calls") or 0)
+            cur["in"] += int(r.get("in") or 0)
+            cur["out"] += int(r.get("out") or 0)
+            qc = qb.setdefault(prov, {"events": 0, "tokens_unknown": 0, "unconfirmed": 0, "cost_unknown": 0, "cost_usd": None})
+            qc["events"] += int(r.get("calls") or 0)
+            for k in ("tokens_unknown", "unconfirmed", "cost_unknown"):
+                qc[k] += int(r.get(k) or 0)
+            if r.get("cost_usd") is not None:
+                qc["cost_usd"] = round(float(qc["cost_usd"] or 0) + float(r["cost_usd"]), 6)
+    ev_last = summ.get("last")
+    if isinstance(ev_last, dict) and (not last or str(ev_last.get("at") or "") >= str(last.get("at") or "")):
+        last = ev_last
+    if last:
+        u["last"] = dict(last)
+    for bd in (u["by_day"], q["by_day"]):
+        if len(bd) > _BY_DAY_KEEP:
+            for k in sorted(bd)[:-_BY_DAY_KEEP]:
+                bd.pop(k, None)
+    u["events"] = int(summ.get("events") or 0)
+    u["quality"] = q
+    return u
+
+
 def usage() -> dict:
-    """目前累積的 AI token 用量（供站主頁顯示）。"""
+    """目前累積的 AI token 用量（舊版歷史＋事件加總）。讀不到時回 unknown=True（不可當成 0）。"""
     try:
-        from state_store import store
-        u = store.get_meta("llm_usage") or {}
+        store = _usage_store()
     except Exception:
-        u = {}
-    u.setdefault("by_day", {}); u.setdefault("total", {})
+        return {"by_day": {}, "total": {}, "unknown": True}
+    with _usage_lock:
+        st, u = _usage_snapshot_locked(store)
+    if st != "ok":
+        return {"by_day": {}, "total": {}, "unknown": True}
     return u
 
 _DEFAULT_MODELS = {
@@ -565,9 +806,18 @@ def anthropic_credit_active() -> bool:
 
 
 def _usage_snapshot_locked(store) -> tuple[str, dict | None]:
-    """（須持有 _usage_lock）先補寫暫存，再讀一次。回 ("ok", 用量) 或 ("unknown", None)：讀不到、格式不符或仍有暫存。"""
-    if _pending_usage and not _flush_usage_locked(store):
+    """（須持有 _usage_lock）先補寫待補事件，再讀一次「事件加總＋舊版歷史」。
+    回 ("ok", 用量) 或 ("unknown", None)：仍有待補、事件表讀不到、舊版紀錄讀不到或格式不符。"""
+    if not _flush_usage_locked(store):
         logger.warning("AI 用量有尚未寫入的紀錄，額度無法確認")
+        return "unknown", None
+    try:
+        st_e, summ = store.read_llm_usage_summary()
+    except Exception as e:
+        logger.warning(f"讀取 AI 用量事件失敗：{e}")
+        return "unknown", None
+    if st_e != "ok" or not isinstance(summ, dict):
+        logger.warning("讀取 AI 用量事件失敗（資料庫），額度無法確認")
         return "unknown", None
     try:
         st, u = store.read_meta("llm_usage")
@@ -575,19 +825,23 @@ def _usage_snapshot_locked(store) -> tuple[str, dict | None]:
         logger.warning(f"讀取 AI 用量失敗：{e}")
         return "unknown", None
     if st == "missing":
-        return "ok", {"by_day": {}, "total": {}}
-    if st != "ok" or not _valid_usage(u):
-        logger.warning(f"讀取 AI 用量{'失敗（資料庫）' if st != 'ok' else '格式不符'}，額度無法確認")
+        u = {"by_day": {}, "total": {}}
+    elif st != "ok" or not _valid_usage(u):
+        logger.warning(f"讀取舊版 AI 用量{'失敗（資料庫）' if st != 'ok' else '格式不符'}，額度無法確認")
         return "unknown", None
-    return "ok", u
+    return "ok", _merge_usage(u, summ)
 
 
-def _claude_spend_from(u: dict) -> float:
+def _claude_spend_from(u: dict) -> float | None:
+    """額度期間內 Claude 估算花費；期間內有 token 未知的 Claude 呼叫 → None（無法確認，不放行付費 Claude）。"""
     start, expires = _anthropic_credit_window()
     tin = tout = 0
     for day, rec in (u.get("by_day") or {}).items():
         if start <= str(day) < expires:
             a = (rec or {}).get("anthropic") or {}
+            qa = (((u.get("quality") or {}).get("by_day") or {}).get(day) or {}).get("anthropic") or {}
+            if int(qa.get("tokens_unknown") or 0) > 0:
+                return None
             tin += int(a.get("in") or 0); tout += int(a.get("out") or 0)
     return round(tin / 1e6 * _ANTHROPIC_PRICE_PER_MTOK["in"] + tout / 1e6 * _ANTHROPIC_PRICE_PER_MTOK["out"], 4)
 
@@ -597,28 +851,29 @@ def anthropic_month_spend() -> float | None:
     讀不到用量紀錄、格式不符、或還有沒寫進資料庫的用量 → 回 None（呼叫端視為無法確認、不呼叫）。
     （名稱沿用 month；實際以贈送額度期間計算。）"""
     try:
-        from state_store import store
+        store = _usage_store()
     except Exception as e:
         logger.warning(f"讀取 AI 用量失敗：{e}")
         return None
-    with _usage_lock:                           # ★ 12/05 F-06：與記帳同一把鎖，讀到的是一致的資料庫＋暫存快照
+    with _usage_lock:                           # ★ 12/05 F-06：與記帳同一把鎖，讀到的是一致的資料庫＋待補快照
         st, u = _usage_snapshot_locked(store)
     return _claude_spend_from(u) if st == "ok" else None
 
 
 def usage_report() -> dict:
-    """站主頁用：同一把鎖內補寫＋讀一次，用量、Claude 花費、是否仍有暫存都出自同一份快照。
+    """站主頁用：同一把鎖內補寫＋讀一次，用量、Claude 花費、待補筆數都出自同一份快照。
     讀不到或格式不符時 usage／claude_usd 都回 None（未知），不另外重讀、不顯示成 0。"""
     try:
-        from state_store import store
+        store = _usage_store()
     except Exception:
-        return {"usage": None, "claude_usd": None, "pending": has_pending_usage()}
+        n = pending_usage_count()
+        return {"usage": None, "claude_usd": None, "pending": n > 0, "pending_count": n}
     with _usage_lock:
         st, u = _usage_snapshot_locked(store)
-        pending = bool(_pending_usage)
+        n = len(_pending_usage)
     if st != "ok":
-        return {"usage": None, "claude_usd": None, "pending": pending}
-    return {"usage": u, "claude_usd": _claude_spend_from(u), "pending": pending}
+        return {"usage": None, "claude_usd": None, "pending": n > 0, "pending_count": n}
+    return {"usage": u, "claude_usd": _claude_spend_from(u), "pending": n > 0, "pending_count": n}
 
 
 _claude_budget_lock = threading.Lock()
@@ -672,12 +927,16 @@ def _anthropic_call(anthropic, system: str, user: str, out_cap: int, in_max: int
                                       messages=[{"role": "user", "content": user}], output_config={"effort": effort})
     except (anthropic.APITimeoutError, anthropic.APIConnectionError):
         # 請求可能已送達並計費、卻拿不到 usage → 保守估算記帳（輸入取上界、輸出以上限計），額度保護寧可高估
-        _record_usage("anthropic", _model("anthropic") + "（逾時估算）", in_max, out_cap)
+        _record_usage("anthropic", _model("anthropic"), in_max, out_cap, "estimate")
         raise
     us = getattr(resp, "usage", None)
     # 有回應就記帳（被截斷、拒答也照樣計費），額度保護才準
-    _record_usage("anthropic", getattr(resp, "model", None) or _model("anthropic"),
-                  getattr(us, "input_tokens", 0), getattr(us, "output_tokens", 0))
+    model = getattr(resp, "model", None) or _model("anthropic")
+    tin, tout = _tok(getattr(us, "input_tokens", None)), _tok(getattr(us, "output_tokens", None))
+    if tin is None or tout is None:              # 2026-12-20 D05：回應沒附用量 → 以上界估算（待補），不當 0
+        _record_usage("anthropic", model, in_max, out_cap, "estimate")
+    else:
+        _record_usage("anthropic", model, tin, tout)
     stop = getattr(resp, "stop_reason", None)
     if stop in ("refusal", "max_tokens"):
         logger.warning(f"anthropic 沒有完整輸出（{stop}），視為失敗")   # ★ A11：截斷或拒答不當成完整報告
