@@ -1537,6 +1537,61 @@ class StateStore:
             logger.error(f"set_meta_many({','.join(items)}): {e}")
             return False
 
+    # ── 學習模型（影子）版本切換：2026-12-20 審查 M06 ──
+    _LM_TXN_LOCK = 7272026122001          # Postgres advisory lock 編號（只給學習模型版本切換用）
+
+    def write_metas_atomic(self, items: dict, expect: dict = None) -> str:
+        """同一筆交易寫入多個 meta 鍵（學習模型權重＋中繼資料一起切換，讀者只看得到完整舊版或完整新版）。
+        expect：{鍵: 期望的現值}（None＝必須不存在），在同一交易內先上鎖再比對，不符回 "conflict"、不寫入。
+        回傳 "ok"／"conflict"／"error"（失敗時整筆回滾）。"""
+        try:
+            payload = [(k, json.dumps(v, ensure_ascii=False)) for k, v in items.items()]
+        except Exception as e:
+            logger.error(f"write_metas_atomic 序列化: {e}")
+            return "error"
+        now = datetime.now(timezone.utc).isoformat()
+        if USE_PG:
+            sql = ("INSERT INTO meta(key,value,updated_at) VALUES(?,?,?) "
+                   "ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=EXCLUDED.updated_at")
+        else:
+            sql = "INSERT OR REPLACE INTO meta(key,value,updated_at) VALUES(?,?,?)"
+        try:
+            with self._conn() as conn:
+                if USE_PG:
+                    conn.execute("SELECT pg_advisory_xact_lock(?)", (self._LM_TXN_LOCK,))
+                else:
+                    conn.execute("BEGIN IMMEDIATE")
+                for k, want in (expect or {}).items():
+                    row = conn.execute("SELECT value FROM meta WHERE key=?", (k,)).fetchone()
+                    cur = json.loads(row["value"]) if row else None
+                    if cur != want:
+                        return "conflict"
+                for k, s in payload:
+                    conn.execute(sql, (k, s, now))
+            return "ok"
+        except Exception as e:
+            logger.error(f"write_metas_atomic: {e}")
+            return "error"
+
+    def read_metas(self, keys):
+        """一句 SELECT 讀多個 meta 鍵（同一快照）。回 ("ok", {鍵: 值})（不存在的鍵不列）或 ("error", {})。"""
+        keys = list(keys)
+        if not keys:
+            return ("ok", {})
+        try:
+            with self._conn() as conn:
+                rows = conn.execute("SELECT key, value FROM meta WHERE key IN (" + ",".join("?" * len(keys)) + ")",
+                                    tuple(keys)).fetchall()
+        except Exception as e:
+            self._read_failed()
+            logger.warning(f"read_metas: {e}")
+            return ("error", {})
+        try:
+            return ("ok", {r["key"]: json.loads(r["value"]) for r in rows})
+        except Exception as e:
+            logger.warning(f"read_metas 解析失敗: {e}")
+            return ("error", {})
+
     def set_meta_if_absent(self, key: str, value: Any) -> bool:
         """只在 key 不存在時寫入（兩個實例同時初始化時以先寫入者為準）。回傳是否執行成功（不代表是本次寫入的）。"""
         try:

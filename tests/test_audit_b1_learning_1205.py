@@ -43,13 +43,22 @@ def test_promote_rejects_config_that_is_not_recommended(monkeypatch):
     assert lm.META_KEY not in st.box and lm.CHAMPION_KEY not in st.box
 
 
+def _ok_eval(cid):
+    """12/20 M01/M05：可採用的評估要帶 promotable、evaluation_id、資料版本與現任指紋（與目前替身狀態一致）。"""
+    ds = lm.build_dataset()
+    return {"ok": True, "gates_ok": True, "promotable": True, "recommendation": {"promote": cid, "reason": "r"},
+            "entries": [{"id": cid}], "n_holdout": 50, "baseline_holdout_auc": 0.55, "m03": {},
+            "evaluation_id": "ev_t",
+            "evaluation": {"data_version": lm._data_version(ds),
+                           "incumbent_fingerprint": lm._read_incumbent()["fingerprint"]}}
+
+
 def test_promote_writes_both_when_recommended(monkeypatch):
     st = _Store()
     cid = _patch_promote(monkeypatch, st, recommended=None)
-    monkeypatch.setattr(lm, "run_challengers", lambda: {
-        "ok": True, "gates_ok": True, "recommendation": {"promote": cid, "reason": "r"},
-        "entries": [{"id": cid}], "n_holdout": 50, "baseline_holdout_auc": 0.55, "m03": {}})
-    out = lm.promote_champion(cid)
+    ev = _ok_eval(cid)
+    monkeypatch.setattr(lm, "run_challengers", lambda: ev)
+    out = lm.promote_champion(cid, evaluation_id="ev_t")
     assert out["ok"] is True and st.box[lm.CHAMPION_KEY]["config_id"] == cid and st.box[lm.META_KEY]["w"] == [0.5]
 
 
@@ -57,10 +66,9 @@ def test_promote_restores_model_when_champion_write_fails(monkeypatch):
     old = {"keys": ["old"], "w": [9.0]}
     st = _Store({lm.META_KEY: old}, fail_keys={lm.CHAMPION_KEY})
     cid = _patch_promote(monkeypatch, st, recommended=None)
-    monkeypatch.setattr(lm, "run_challengers", lambda: {
-        "ok": True, "gates_ok": True, "recommendation": {"promote": cid, "reason": "r"},
-        "entries": [{"id": cid}], "n_holdout": 50, "baseline_holdout_auc": 0.55, "m03": {}})
-    out = lm.promote_champion(cid)
+    ev = _ok_eval(cid)
+    monkeypatch.setattr(lm, "run_challengers", lambda: ev)
+    out = lm.promote_champion(cid, evaluation_id="ev_t")
     assert out["ok"] is False and "已還原" in out["reason"]
     assert st.box[lm.META_KEY] == old                               # 權重回到舊模型，和中繼資料一致
 

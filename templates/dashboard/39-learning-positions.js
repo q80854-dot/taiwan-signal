@@ -13,6 +13,7 @@ async function lmTrain(){
   if(!d.ok){el.innerHTML='<div class="empty">資料不足（'+lmFmt(d.n)+' 筆，需 '+lmFmt(d.min_samples)+' 筆）</div>';return;}
   el.innerHTML='<div>樣本 '+d.n+'（評估 '+lmFmt(d.n_eval)+'）・基準勝率 '+lmFmt(d.win_base_rate,'%')+'</div>'
     +'<div>模型 AUC <b>'+lmFmt(d.model_auc)+'</b>／規則基準 '+lmFmt(d.baseline_auc_rule_score)+'（提升 '+lmFmt(d.auc_lift)+'）・Brier '+lmFmt(d.brier)+'</div>'
+    +(d.auc_pairing?'<div style="color:var(--t3)">提升只在模型與規則都有值的樣本上算：配對 '+lmFmt(d.auc_pairing.n_paired)+' 筆（規則缺值 '+(d.auc_pairing.rule_missing_rate==null?'—':Math.round(d.auc_pairing.rule_missing_rate*1000)/10+'%')+'、勝 '+lmFmt(d.auc_pairing.paired_pos)+'／負 '+lmFmt(d.auc_pairing.paired_neg)+'）；只有單一類別時顯示「—」</div>':'')
     +'<div style="color:var(--t3);margin-top:4px">評估方式：'+(d.eval_method==='dated_purged_walkforward'?'日期感知 purged walk-forward（按決策日切分＋標籤成熟 purge，主口徑，2026-11-12 切換）':'時間序列 walk-forward（按筆數；dated 口徑不可用時的誠實退回）')+'</div>'
     +(d.legacy_count_based?'<div style="color:var(--t3)">舊按筆數口徑對照：AUC '+lmFmt(d.legacy_count_based.model_auc)+'・Brier '+lmFmt(d.legacy_count_based.brier)+'（審查 M01 指出的洩漏口徑，僅供對照）</div>':'')
     +(d.dated_note&&d.eval_method!=='dated_purged_walkforward'?'<div style="color:var(--t3)">'+safe(d.dated_note)+'</div>':'')
@@ -46,16 +47,16 @@ async function lmChallengers(){
     const sl=m.sealed_once||{};
     const srow=(nm,s)=>s?('<tr><td>'+nm+'</td><td><b>'+lmFmt(s.auc)+'</b></td><td>'+lmFmt(s.brier)+'</td><td>'+lmFmt(s.sel_net_r)+'（n='+lmFmt(s.sel_n)+'）</td><td>'+lmFmt(s.n_train)+'</td></tr>')
       :('<tr><td>'+nm+'</td><td colspan="4" style="color:var(--t3)">無（誠實缺值，不以舊期間數字冒充）</td></tr>');
-    html='<div style="margin-bottom:6px">挑戰者評估——M03 協定（內層 dev 折選模、封存段只評一次；樣本 '+d.n+'，dev '+lmFmt(d.dev_n)+' 筆／封存 '+lmFmt(d.n_holdout)+' 筆・'+lmFmt(d.holdout_days)+' 交易日）</div>'
+    html='<div style="margin-bottom:6px">挑戰者評估——M03 協定（內層 dev 折選模；樣本 '+d.n+'，dev '+lmFmt(d.dev_n)+' 筆／封存 '+lmFmt(d.n_holdout)+' 筆・'+lmFmt(d.holdout_days)+' 交易日）</div>'
       +'<div style="color:var(--t3);margin-bottom:6px">'+champ+'</div>'
       +'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>#</th><th>模型（dev 段選模）</th><th>dev AUC</th><th>dev Brier</th><th>評估數</th></tr></thead><tbody>'
       +d.entries.map(e=>'<tr><td>'+e.rank+'</td><td>'+safe(e.label||'')+(e.id===m.selected_id?' <b>（選中）</b>':'')+'</td><td><b>'+lmFmt(e.dev_auc)+'</b></td><td>'+lmFmt(e.dev_brier)+'</td><td>'+lmFmt(e.dev_n_eval)+'</td></tr>').join('')
       +'</tbody></table></div>'
-      +'<div style="margin:8px 0 4px">封存段一次性評估（只評選中者＋規則基準＋現任 champion 同批重評）</div>'
+      +'<div style="margin:8px 0 4px">封存段比較：本輪只比較入選者與對照（規則基準、現任同批重評），這段資料過去已查看，不是從未看過的資料</div>'
       +'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th></th><th>AUC</th><th>Brier</th><th>選中淨R</th><th>訓練數</th></tr></thead><tbody>'
       +srow('選中者',sl.selected)+srow('規則基準',sl.baseline_rule)+srow('現任 champion（同批）',sl.champion_same_batch)
       +'</tbody></table></div>'
-      +'<div style="color:var(--t3);margin-top:6px">'+safe(m.holdout_note||'')+'（本封存段查看次數 '+lmFmt(m.attempts)+'）</div>'
+      +'<div style="color:var(--t3);margin-top:6px">'+safe(m.holdout_note||'')+'（累計查看 '+lmFmt(m.attempts)+' 次'+(m.disclosure&&m.disclosure.recorded?'、涵蓋 '+lmFmt(m.disclosure.n_versions)+' 個資料版本、本版本第 '+lmFmt(m.disclosure.this_version_views)+' 次':'；本次查看紀錄未寫入'+(m.disclosure&&m.disclosure.reason?'：'+safe(m.disclosure.reason):''))+'）</div>'
       +(d.legacy_holdout_ranked&&d.legacy_holdout_ranked.entries&&d.legacy_holdout_ranked.entries.length?'<div style="color:var(--t3);margin-top:4px">舊口徑對照（holdout 排名＝選模與評估同批，審查 M03 指出的缺陷）：第一名 '+safe((d.legacy_holdout_ranked.entries[0]||{}).label||'')+'・holdout AUC '+lmFmt((d.legacy_holdout_ranked.entries[0]||{}).holdout_auc)+'</div>':'');
   }else{
     html='<div style="margin-bottom:6px">半自動挑戰者（M03 協定不可用'+(m.reason||m.error?('：'+safe(m.reason||m.error)):'')+'，誠實退回舊 holdout 排名口徑；樣本 '+d.n+'，holdout '+lmFmt(d.n_holdout)+' 筆／'+lmFmt(d.holdout_days)+' 交易日，規則基準 holdout AUC '+lmFmt(d.baseline_holdout_auc)+'）</div>'
@@ -65,24 +66,29 @@ async function lmChallengers(){
       +'</tbody></table></div>';
   }
   const rec=d.recommendation||{};
+  /* 12/20 審查 M01/M04/M05：只有主要協定成功、後端明說可採用、且帶評估編號時才給採用鍵；其他情況只顯示診斷與原因 */
+  const canPromote=d.protocol_default==='m03_inner_dev_sealed_once'&&m.ok&&d.promotable===true&&!!rec.promote&&!!d.evaluation_id;
+  const blocks=(d.block_reasons||[]).length?'<div style="margin-top:4px;color:var(--t3)">不可採用的原因：'+(d.block_reasons||[]).map(x=>safe(x)).join('；')+'</div>':'';
   if(!d.gates_ok){html+='<div class="empty" style="margin-top:8px">⚠️ '+safe(rec.reason||'資料不足')+'</div>';}
-  else if(rec.promote){const e=d.entries.find(x=>x.id===rec.promote)||{};html+='<div style="margin-top:8px">建議：'+safe(rec.reason||'')+'</div><button class="btn" style="margin-top:6px" onclick="lmPromote(\''+rec.promote+'\')">採用「'+safe(e.label||'')+'」為 champion</button>';}
-  else{html+='<div style="margin-top:8px;color:var(--t3)">'+safe(rec.reason||'')+'</div>';}
+  else if(canPromote){const e=d.entries.find(x=>x.id===rec.promote)||{};html+='<div style="margin-top:8px">建議：'+safe(rec.reason||'')+'</div><button class="btn" style="margin-top:6px" onclick="lmPromote(\''+safe(rec.promote)+'\',\''+safe(d.evaluation_id)+'\')">採用「'+safe(e.label||'')+'」為 champion</button>';}
+  else{html+='<div style="margin-top:8px;color:var(--t3)">'+safe(rec.reason||'')+'</div>'+blocks;}
   html+='<div style="color:var(--t3);margin-top:6px">champion 僅供 shadow 平行記錄（model_prob）與解釋，不影響即時訊號；採用與否由你決定。</div>';
   el.innerHTML=html;
 }
-async function lmPromote(cid){
+async function lmPromote(cid,evid){
   /* 12/20 UI 稽核：一鍵生效、可連點 → 加忙碌鎖 */
-  if(window._lmBusy)return;window._lmBusy=1;try{await lmPromote0(cid);}finally{window._lmBusy=0;}
+  if(window._lmBusy)return;window._lmBusy=1;try{await lmPromote0(cid,evid);}finally{window._lmBusy=0;}
 }
-async function lmPromote0(cid){
+async function lmPromote0(cid,evid){
   const el=document.getElementById('lm-out');
   try{
-    const r=await fetch('/api/learning/promote',{method:'POST',headers:{'X-TS':'1','Content-Type':'application/json'},body:JSON.stringify({config_id:cid})});
+    /* 12/20 審查 M05：帶上看過的那份評估編號；後端重算不一致回 409，要求重新評估、不靜默套用新樣本 */
+    const r=await fetch('/api/learning/promote',{method:'POST',headers:{'X-TS':'1','Content-Type':'application/json'},body:JSON.stringify({config_id:cid,evaluation_id:evid})});
     if(r.status===401){adAuthed=false;adGate('login','登入已逾時，請重新登入。');return;}
     const d=await r.json();
+    if(r.status===409){el.innerHTML='<div class="empty">'+(d.code==='busy'?'另一個採用動作正在進行，請稍候再按「挑戰者評估」看結果。':'評估之後資料或現任模型已變動，這份評估已過期；請重新按「挑戰者評估」再決定。')+'</div>';return;}
     if(!d.ok){el.innerHTML='<div class="empty">採用未成功：'+esc2(d.reason||d.error||'')+'</div>';return;}
-    el.innerHTML='<div style="color:var(--up)">✅ 已採用：'+safe(d.champion.label||'')+'（封存段一次評 AUC '+lmFmt(d.champion.holdout_auc)+(d.champion.metric_note?'・'+safe(d.champion.metric_note):'')+'）。此模型僅供 shadow 平行記錄與解釋，不影響即時訊號。</div>';
+    el.innerHTML='<div style="color:var(--up)">✅ 已採用：'+safe(d.champion.label||'')+'（封存段 AUC '+lmFmt(d.champion.holdout_auc)+(d.champion.metric_note?'・'+safe(d.champion.metric_note):'')+'）。此模型僅供 shadow 平行記錄與解釋，不影響即時訊號。</div>';
   }catch(e){el.innerHTML='<div class="empty">採用失敗：'+esc2(e.message)+'</div>';}
 }
 async function lmExplain(){
