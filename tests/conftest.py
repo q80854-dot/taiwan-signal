@@ -297,6 +297,16 @@ def _req_budget_isolation():
             req_budget._INFLIGHT.clear()
     except Exception:
         req_budget = None
+    # 12/20 整合：/api/freshness 判定資料落後時會在背景補抓（freshness.kick_background，真的連外部來源）。
+    # 載入效能改版後，前面測試留下的舊清單會被照實判定為落後；那條補抓在沙箱裡連期交所、重試中佔住 taifex 的刷新鎖，
+    # 之後寫回快取還會污染後面的期交所測試。比照「測試環境不啟動開機背景工作」：每個測試開始時把節流時間設為現在，
+    # 網頁端點不會在測試中觸發真的補抓；要測補抓本身的測試（test_freshness）會自己重設 _bg
+    try:
+        import freshness as _fr
+        if isinstance(getattr(_fr, "_bg", None), dict) and not _fr._bg.get("running"):
+            _fr._bg["last"] = __import__("time").time()
+    except Exception:
+        pass
     for name, attrs in (("app", ("_VIEW_LAST",)), ("data_fetcher", ("_INDEX_LAST_GOOD", "_STATS_LAST_GOOD"))):
         m = sys.modules.get(name)
         for a in attrs:
