@@ -908,9 +908,17 @@ def _fetch_vix(now_utc=None) -> Optional[Dict]:
     # 1) Yahoo（經熔斷器與來源健康監測）
     try:
         h = _yf_history("^VIX", period="5d", interval="1d", auto_adjust=True)
-        if h is not None and not h.empty and len(h) >= 2:
-            p, pv = float(h["Close"].iloc[-1]), float(h["Close"].iloc[-2])
-            asof = h.index[-1].date()
+        if h is not None and not h.empty:
+            # 12/21 外部審查 E04：美股盤中 Yahoo 日線會多一根「當天、尚未收盤」的 K 棒，原本 asof>=exp 會把它收下，
+            # 頁面標成「美股 12/21 收盤」、掃描的 VIX 風控也用到盤中值。依 B6 原核准語義（最近一個已收盤交易日）：
+            # 比應有收盤日新的 K 棒與空值一律不用。
+            cl = h["Close"].dropna()
+            cl = cl[[ix.date() <= exp for ix in cl.index]]
+        else:
+            cl = None
+        if cl is not None and len(cl) >= 2:
+            p, pv = float(cl.iloc[-1]), float(cl.iloc[-2])
+            asof = cl.index[-1].date()
             if 5 < p < 90 and asof >= exp:
                 return {"price": round(p, 2), "prev": round(pv, 2), "chg": round((p - pv) / pv * 100, 2),
                         "chg_pt": round(p - pv, 2), "source": "yfinance", "asof": asof.isoformat()}
@@ -926,6 +934,9 @@ def _fetch_vix(now_utc=None) -> Optional[Dict]:
                 def _dt(x):
                     mm, dd, yy = x.strip().split("/")
                     return _d(int(yy), int(mm), int(dd))
+                rows = [r_ for r_ in rows if _dt(r_[0]) <= exp]       # 不收比應有收盤日新的列（E04）
+                if len(rows) < 2:
+                    raise ValueError("CBOE 沒有應有收盤日以前的兩筆資料")
                 asof, p, pv = _dt(rows[-1][0]), float(rows[-1][4]), float(rows[-2][4])
                 if 5 < p < 90 and asof >= exp:
                     return {"price": round(p, 2), "prev": round(pv, 2), "chg": round((p - pv) / pv * 100, 2),
@@ -946,6 +957,8 @@ def _fetch_yf_single(sym: str, valid_range: tuple = None) -> Optional[Dict]:
     for period in ["5d", "1mo"]:
         try:
             h = yf.Ticker(sym).history(period=period, interval="1d", auto_adjust=True)
+            if h is not None and not h.empty:
+                h = h[h["Close"].notna()]               # E07：最後一根 NaN 時取前一根有值的，asof 照實
             if h is None or h.empty or len(h) < 2:
                 continue
             close = h["Close"]
@@ -1343,6 +1356,10 @@ def _fetch_yf_board(sym: str, valid_range: tuple = None) -> Optional[Dict]:
     except Exception as e:
         logger.warning(f"{sym} 1mo: {e}")
         h = None
+    if h is not None and not h.empty:
+        # 12/21 外部審查 E07：最後一根 Close 是 NaN（Yahoo 尚未補值）時原本整項失敗（KOSPI 缺值）；
+        # 改取最後一根有值的日線，asof 照實寫那一天，不假裝是今天。
+        h = h[h["Close"].notna()]
     if h is None or h.empty or len(h) < 2:
         return _fetch_yf_single(sym, valid_range)
     close = h["Close"]

@@ -56,15 +56,32 @@ _ROLE = ["董事長", "總經理", "執行長", "財務長", "財務主管", "�
 _CHANGE = ["辭任", "解任", "異動", "變動", "新任", "改選", "退休", "離職", "代理"]
 
 
+# 「處分」有兩個意思：出售資產（處分有價證券／不動產／股權…）與行政處分（被主管機關處分）。
+# 12/21 外部審查 E08：「處分有價證券」公告被歸成訴訟／裁罰。出售資產的寫法先挑出來，不當成裁罰。
+_DISPOSE_ASSET = re.compile(r"取得或處分|處分(?:[^，,。；;\s]{0,6}?)(?:有價證券|資產|股權|股份|股票|持股|不動產|土地|廠房|"
+                            r"機器|設備|使用權|子公司|投資|債券|基金|房地|廠房)")
+
+_PASSIVE_PENALTY = re.compile(r"(?:遭|受|被|予以|核處)[^，,。；;\s]{0,8}?處分")
+
+
 def classify(subject: str, detail: str = "") -> Tuple[str, str]:
     """只看主旨：說明欄常引用法條、股東會決議等字眼，拿來分類容易誤判（例如更名公告被當成股東會）。"""
     s = subject or ""
+    passive = bool(_PASSIVE_PENALTY.search(s))   # 「遭／受／被…處分」一律當裁罰
+    asset_dispose = bool(_DISPOSE_ASSET.search(s)) and not passive
+    s_penalty = s if passive else _DISPOSE_ASSET.sub("", s)        # 去掉出售資產的「處分」後再看有沒有裁罰字眼
     for cat, level, kws in _CATS:
         if cat == "經營層異動":
             if ("更換簽證會計師" in s or "會計師事務所" in s
                     or (any(r in s for r in _ROLE) and any(c in s for c in _CHANGE))):
                 return cat, level
             continue
+        if cat == "訴訟／裁罰":
+            if any(k in s_penalty for k in kws):
+                return cat, level
+            continue
+        if cat == "營運／資產" and asset_dispose:
+            return cat, level
         if any(k in s for k in kws):
             return cat, level
     return "其他", "low"

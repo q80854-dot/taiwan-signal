@@ -7,8 +7,13 @@ const v3Cls=v=>{if(v==null||v==='')return '';const n=Number(v);return !isFinite(
 const v3Arr=v=>{if(v==null||v==='')return '';const n=Number(v);return !isFinite(n)||n===0?'':(n>0?'▲ ':'▼ ');};
 async function v3LoadHist(){
   if(_v3Hist&&Date.now()-_v3HistT<(_v3Hist.stale?60e3:((_v3Hist.missing_months||[]).length)?120e3:10*60e3))return _v3Hist;   /* 有缺月時 2 分鐘後再問一次；12/20：後端沿用舊日線（stale，來源慢）時 1 分鐘後再問 */
-  try{const j=await(await fetch('/api/index/history?months=14',{cache:'no-store'})).json();
-    if(j&&Array.isArray(j.series)&&j.series.length){_v3Hist=j;_v3HistT=Date.now();}else if(!_v3Hist)_v3Hist=j||{};}catch(e){}
+  /* 12/21 E02：沒有日線時記下「為什麼沒有」（背景讀取中 pending／失敗原因），總覽指數卡據此說明，不再只剩一排「—」。
+     已有日線時照舊保留舊的（不被一次失敗蓋掉）。 */
+  const _noSer=()=>!(_v3Hist&&Array.isArray(_v3Hist.series)&&_v3Hist.series.length);
+  try{const r=await fetch('/api/index/history?months=14',{cache:'no-store'});let j=null;try{j=await r.json();}catch(e2){}
+    if(j&&Array.isArray(j.series)&&j.series.length){_v3Hist=j;_v3HistT=Date.now();}
+    else if(_noSer())_v3Hist=(j&&typeof j==='object')?(r.ok||j.error||j.pending?j:Object.assign({},j,{ok:false,error:'HTTP '+r.status})):{ok:false,series:[],error:'HTTP '+r.status+'（回應不是 JSON）'};}
+  catch(e){if(_noSer())_v3Hist={ok:false,series:[],error:'連線失敗：'+((e&&e.message)||'網路錯誤')};}
   return _v3Hist;
 }
 async function v3LoadBreadth(){
@@ -174,8 +179,35 @@ function v4oAv(name,i){/* 顏色依名稱固定（同一檔在各列表同色）
 function v4oPct(v){if(v==null||v==='')return '—';const n=Number(v);return isFinite(n)?`${v3Arr(n)}${v3Fmt(Math.abs(n))}%`:'—';}
 function v4oTag(v){return `<span class="o-tag ${v3Cls(v)}">${v4oPct(v)}</span>`;}
 
+/* 12/21 E02：日線還沒到時開／高／低／量比原本一排「—」且沒說明。分狀態：讀取中／向證交所讀取中（約 8 秒自動再讀，最多 10 次，
+   只在總覽頁）／讀取失敗（附原因）／沿用舊日線（標取得時間）。有日線時數字與原本完全相同。 */
+var _v4oIx={n:0,t:0};
+const V4O_IX_MAX=10,V4O_IX_MS=8000;
+function v4oIxState(){
+  const h=_v3Hist;
+  if(h&&Array.isArray(h.series)&&h.series.length)return h.stale?'stale':'ok';
+  if(!h)return 'loading';
+  if(h.pending||h.code==='load_pending')return 'pending';
+  return 'error';
+}
+function v4oIxRetry(){
+  if(_v4oIx.t||_v4oIx.n>=V4O_IX_MAX)return;
+  _v4oIx.n++;_v4oIx.t=1;
+  setTimeout(()=>{_v4oIx.t=0;
+    if(window._curPage&&window._curPage!=='overview')return;   /* 已離開總覽：不再讀（回總覽時 renderV3Overview 會重新讀） */
+    v3LoadHist().then(()=>{try{v3RenderHero(_v3State);v3DrawChart();}catch(e){}try{v4oIndex();}catch(e){}});},V4O_IX_MS);
+}
+const v4oIxHM=t=>{if(t==null||t==='')return '';const n=Number(t);return toTaipeiHM(isFinite(n)?(n<1e12?n*1e3:n):t)||'';};   /* 後端給 epoch 秒 */
 function v4oIndex(){
   const box=document.getElementById('v4o-ix');if(!box)return;
+  const _hSt=v4oIxState(),_wait=_hSt==='loading'||_hSt==='pending';
+  if(_hSt==='pending')v4oIxRetry();else if(_hSt==='ok'||_hSt==='stale')_v4oIx.n=0;
+  const _sv=t=>_wait?'<span style="color:var(--t3);font-weight:400">讀取中</span>':t;
+  const _hErr=String((_v3Hist&&(_v3Hist.error||_v3Hist.message))||'證交所暫時沒有回傳日線');
+  const _hNote=_hSt==='loading'?'開高低、成交、量比：官方日線讀取中…'
+    :_hSt==='pending'?('加權指數日線向證交所讀取中，'+(_v4oIx.n<V4O_IX_MAX||_v4oIx.t?`約 ${V4O_IX_MS/1000} 秒後自動再讀（第 ${_v4oIx.n}/${V4O_IX_MAX} 次）`:`已自動再讀 ${V4O_IX_MAX} 次仍未取得，稍後重新整理再試`))
+    :_hSt==='error'?'開高低、成交、量比讀取失敗：'+_hErr:'';
+  const _hStale=_hSt==='stale'?(v4oIxHM(_v3Hist.fetched_at)?`沿用 ${v4oIxHM(_v3Hist.fetched_at)} 取得的日線（證交所回應慢，背景更新中）`:'沿用先前取得的日線（證交所回應慢，背景更新中）'):'';
   const d=_v3State||{},mo=d.market_overview||{},ix=(mo.index||{}).twii||{},fg=mo.foreign||{};
   const ser=(_v3Hist&&_v3Hist.series)||[],k=ser.filter(p=>p.o!=null&&p.h!=null&&p.l!=null).slice(-20);
   const last=k[k.length-1]||{},prevBar=ser.length>1?ser[ser.length-2]:null;
@@ -219,9 +251,9 @@ function v4oIndex(){
       <div><div class="o-big" style="font-size:36px;line-height:42px">${v3Fmt(px)}</div><div class="${v3Cls(ch)}" style="margin-top:4px;font:500 13px/18px var(--sans);font-variant-numeric:tabular-nums">${cp!=null?v3Arr(cp)+v3Fmt(Math.abs(cp)):'—'}${tv?' · '+(ixLive&&ix.date!==last.d&&dt?dt+' ':'')+'成交 '+v3Fmt(tv/1e8,0)+' 億':''}</div></div>
       ${kSvg}
       <div class="o-inset" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
-        <div class="o-stat">開盤<b>${v3Fmt(last.o)}</b></div><div class="o-stat">最高<b class="${(prevBar&&last.h!=null)?v5C(last.h-prevBar.c):''}">${v3Fmt(last.h)}</b></div><div class="o-stat">最低<b class="${(prevBar&&last.l!=null)?v5C(last.l-prevBar.c):''}">${v3Fmt(last.l)}</b></div>
-        <div class="o-stat">昨收<b>${_prevShow!=null?v3Fmt(_prevShow):'—'}</b></div><div class="o-stat">量比 5 日<b>${vr?vr.toFixed(2)+'x':'—'}</b></div><div class="o-stat">外資<b class="${v3Cls(fn)}">${fy}</b></div>
-      </div>${dt?`<div class="o-lbl">開高低、成交、量比為 ${dt} 官方日線${ixLive&&ix.date!==(_bLast&&_bLast.d)?'；上方主數值是較新的即時報價':''}</div>`:''}${brd}
+        <div class="o-stat">開盤<b>${_sv(v3Fmt(last.o))}</b></div><div class="o-stat">最高<b class="${(prevBar&&last.h!=null)?v5C(last.h-prevBar.c):''}">${_sv(v3Fmt(last.h))}</b></div><div class="o-stat">最低<b class="${(prevBar&&last.l!=null)?v5C(last.l-prevBar.c):''}">${_sv(v3Fmt(last.l))}</b></div>
+        <div class="o-stat">昨收<b>${_prevShow!=null?v3Fmt(_prevShow):_sv('—')}</b></div><div class="o-stat">量比 5 日<b>${_sv(vr?vr.toFixed(2)+'x':'—')}</b></div><div class="o-stat">外資<b class="${v3Cls(fn)}">${fy}</b></div>
+      </div>${dt?`<div class="o-lbl">開高低、成交、量比為 ${dt} 官方日線${ixLive&&ix.date!==(_bLast&&_bLast.d)?'；上方主數值是較新的即時報價':''}${_hStale?'；'+escH(_hStale):''}</div>`:''}${_hNote?`<div class="o-lbl" role="status"${_hSt==='error'?' style="color:var(--warn,#d97706)"':''}>${escH(_hNote)}</div>`:''}${brd}
     </div>`;
 }
 

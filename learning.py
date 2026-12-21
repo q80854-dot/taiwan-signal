@@ -746,9 +746,22 @@ def build_report():
     sent = [r for r in cc if r.get("sent")]
     dates = sorted({r["bar_date"] for r in rows})
     closed_days = len({r["bar_date"] for r in cc})
+    # ★ 2026-12-21 計數口徑一致：所有計數出自同一次讀取的同一批列；by_kind_status＝kind × status 交叉表，
+    # 各 kind 加總＝total。rejected 是每原因抽樣後寫入的（見 shadow.flush_rejects），不是全部被擋樣本。
+    by_kind_status = {}
+    for r in rows:
+        ks = by_kind_status.setdefault(r.get("kind") or "unknown", {})
+        st = r.get("status") or "unknown"
+        ks[st] = ks.get(st, 0) + 1
+    _kind_n = lambda k: sum((by_kind_status.get(k) or {}).values())
     out = {
         "generated_at": (datetime.now(timezone(timedelta(hours=8)))).strftime("%Y-%m-%d %H:%M:%S"),
         "progress": {"days": len(dates), "first": dates[0] if dates else None, "last": dates[-1] if dates else None,
+                     "total": sum(sum(v.values()) for v in by_kind_status.values()),
+                     "matched": _kind_n("matched"),
+                     "distinct_tickers": len({r.get("ticker") for r in rows if r.get("ticker")}),
+                     "by_kind_status": by_kind_status,
+                     "rejected_is_sampled": True,
                      "candidates": len(cand), "controls": len(ctrl), "rejected": len(rej),
                      "closed_candidates": len(cc), "closed_controls": len(kc), "closed_rejected": len(rc),
                      "closed_days": closed_days,

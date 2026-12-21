@@ -122,7 +122,7 @@ function v4oCal(){
     ${de.length?de.slice(0,4).map(e=>`<div class="o-ev${e.importance==='高'?' hi':''}${x.iso<today?' past':''}"><div class="m"><span>${v4oE(e.time||'—')}</span><span class="o-cc">US</span>${e.importance==='高'?'<i class="c10-hi" style="--cc:var(--acc)">重要</i>':''}</div><div class="t">${v4oE(e.zh)}</div></div>`).join(''):'<div class="o-lbl" style="padding:4px 10px">—</div>'}</div>`;}).join('')}</div>`;
 }
 
-// 類股資金流向：/api/market/rankings 的產業平均漲跌（前 4＋後 4）
+// 類股漲跌（等權平均）：/api/market/rankings 的產業平均漲跌（前 4＋後 4）；不是資金流（12/21 E06 改名）
 function v4oSectors(heat,date){
   const el=document.getElementById('v4o-sec');if(!el)return;
   const h=heat||[];if(!h.length){el.innerHTML='<div class="o-lbl">暫無資料</div>';return;}
@@ -190,7 +190,7 @@ function tsCtxLine(extra,rid){
   const c=window._tsCtx||{};
   /* 2026-12-03 隱私觀察員：批次代號只給站主看 */
   const _own=document.documentElement.classList.contains('is-owner');
-  return `研究脈絡：策略版本 ${c.cfg?('champion-'+c.cfg):'未取得'}${c.eff?'（參數凍結日 '+esc2(String(c.eff))+'）':''}${extra||''}${_own?` · run_id：${rid?esc2(String(rid)):'逐筆見訊號紀錄（2026-11-12 起記錄，舊訊號無）'}`:''}`;
+  return `研究脈絡：策略版本 ${c.cfg?('champion-'+c.cfg):'未取得'}${c.eff?'（風控上限生效日 '+esc2(String(c.eff))+'）':''}${extra||''}${_own?` · run_id：${rid?esc2(String(rid)):'逐筆見訊號紀錄（2026-11-12 起記錄，舊訊號無）'}`:''}`;
 }
 // P2-B B03：移除單一篩選或重置全部（只動 select 值與重繪，不保存、不動資料）
 function sigClearFilter(k){
@@ -544,7 +544,7 @@ function updateStatusBar(){
   const holiday=/假日|休市/.test(side)||top.trim()==='休市';
   setEl('sb-mkt',holiday?'休市':open?'盤中交易':(wd>=1&&wd<=5&&h<540?'盤前':'已收盤'));
   const dot=document.getElementById('sb-dot');if(dot)dot.classList.toggle('open',open&&!holiday);
-  if(typeof _frLast!=='undefined'&&_frLast&&_frLast.items){const ok=_frLast.items.filter(i=>i.status==='ok').length;setEl('sb-fresh',`${ok}/${_frLast.items.length} 項最新`);}
+  if(typeof _frLast!=='undefined'&&_frLast&&_frLast.items){const ok=_frLast.items.filter(i=>i.status==='ok').length;setEl('sb-fresh',`資料日期 ${ok}/${_frLast.items.length} 到齊`);}   /* 12/21 E12：只代表資料日期，不代表來源健康 */
   if(_state&&_state.last_scan_time){setEl('sb-scan',toTaipeiStr(_state.last_scan_time)||'—');}
 }
 /* 2026-10-09 問題回報 */

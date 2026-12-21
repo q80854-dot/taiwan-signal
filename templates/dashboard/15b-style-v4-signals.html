@@ -124,7 +124,7 @@ html[data-theme=dark] .s8-note{background:rgba(242,197,92,.12);color:#f2d38a}
 .o-ev .m .o-cc{background:var(--s1);color:var(--t2)}
 .o-ev .m i{margin-left:auto;font-style:normal;font-size:11px;letter-spacing:1px;color:var(--ink)}
 .o-ev .t{margin-top:4px;font:500 12px/17px var(--sans)}
-/* 類股資金流向 */
+/* 類股漲跌（等權平均；12/21 外部審查 E06：原名「資金流向」不符，資料是產業平均漲跌） */
 .o-sb{display:grid;grid-template-columns:72px 1fr 1fr 54px;align-items:center;gap:6px;height:26px;font-size:12px;cursor:pointer}
 .o-sb>span:first-child{color:var(--t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .o-sb .l{display:flex;justify-content:flex-end}.o-sb i{display:block;height:10px;border-radius:3px}
@@ -142,7 +142,7 @@ html[data-theme=dark] .s8-note{background:rgba(242,197,92,.12);color:#f2d38a}
   html[data-theme]:not(.force-desktop) .o-wlr .mx{display:none}
   /* 手機依 MHome.dc.html：加權指數卡 → 全球市場橫滑 → 今日訊號 → 自選股 → 本週日曆 */
   html[data-theme]:not(.force-desktop) .v4o>[aria-label="加權指數走勢"],html[data-theme]:not(.force-desktop) .v4o>[aria-label="持倉追蹤"],
-  html[data-theme]:not(.force-desktop) .v4o>[aria-label="通知"],html[data-theme]:not(.force-desktop) .v4o>[aria-label="類股資金流向"]{display:none}
+  html[data-theme]:not(.force-desktop) .v4o>[aria-label="通知"],html[data-theme]:not(.force-desktop) .v4o>[aria-label="類股漲跌"]{display:none}
   html[data-theme]:not(.force-desktop) #v4o-ix{order:1}html[data-theme]:not(.force-desktop) .v4o>.o-dark{order:2}
   html[data-theme]:not(.force-desktop) .v4o>[aria-label="今日訊號"]{order:3}html[data-theme]:not(.force-desktop) .v4o>[aria-label="自選股"]{order:4}
   html[data-theme]:not(.force-desktop) .v4o>[aria-label="本週財經日曆"]{order:5}

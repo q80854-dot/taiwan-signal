@@ -144,7 +144,8 @@ def begin_run(note="", slot=None, bar_date=None):
         _run = {"t0": time.time(), "note": note, "slot": slot or "unknown",
                 "feats": {}, "rejects": [], "controls": [], "lock": threading.Lock(),
                 "pool": {}, "matched": {},
-                "fund": {}, "stats": {"rej_seen": 0, "cand_found": 0, "cand_saved": 0, "rej_saved": 0,
+                "fund": {}, "stats": {"rej_seen": 0, "rej_seen_by_reason": {}, "cand_found": 0, "cand_saved": 0,
+                                      "rej_saved": 0,
                                       "ctrl_made": 0, "ctrl_saved": 0, "res_updated": 0, "res_closed": 0,
                                       "secs_capture": 0.0, "secs_resolve": 0.0}, "errors": [], "bar_date": _bd,
                 "bar_date_prefilled": bool(_bd)}
@@ -182,7 +183,7 @@ def _ddl():
         id {pk}, run_at TEXT, bar_date TEXT, note TEXT, universe INTEGER, pre_skipped INTEGER, pre_passed INTEGER,
         cand_found INTEGER, cand_saved INTEGER, rej_seen INTEGER, rej_saved INTEGER, ctrl_made INTEGER,
         ctrl_saved INTEGER, res_updated INTEGER, res_closed INTEGER, secs_capture REAL, secs_resolve REAL,
-        secs_total REAL, errors TEXT, sample_slot TEXT
+        secs_total REAL, errors TEXT, sample_slot TEXT, rej_seen_by_reason TEXT
     );
     CREATE TABLE IF NOT EXISTS shadow_selection (
         id {pk}, run_id TEXT, scan_slot TEXT, target_session TEXT, bar_date TEXT, ticker TEXT, code TEXT,
@@ -277,6 +278,12 @@ def ensure_table():
                 store._migrate_add_column(tbl, "sample_slot", "TEXT")
             except Exception as e:
                 logger.debug(f"shadow migrate {tbl}.sample_slot: {e}")
+        # 2026-12-21：rej_seen_by_reason＝這次掃描候選前引擎關卡逐原因計數（JSON；逐原因加總＝rej_seen）。
+        # 可為空：此前的列沒有記錄（NULL＝未記錄，不回填）。PG 走 ADD COLUMN IF NOT EXISTS，SQLite 先查欄位。
+        try:
+            store._migrate_add_column("shadow_runs", "rej_seen_by_reason", "TEXT")
+        except Exception as e:
+            logger.debug(f"shadow migrate shadow_runs.rej_seen_by_reason: {e}")
         try:
             if not store.get_meta("shadow_sample_slot_backfill"):
                 with store._conn() as conn:
@@ -647,6 +654,11 @@ def _as_float(sl):
 
 STOPPED_CLASS_REASONS = ("short_off", "gate_weekly_long", "long_score")   # 2026-11-12 Champion 變更停發的三類
 PRIOR_BLOCKED_DAYS = 15                                                    # 回看的日曆天數（＝一筆訊號的有效天數）
+# ★ 2026-12-21：flush_rejects 全數保留（不受每原因／總數上限）的原因。STOPPED_CLASS_REASONS 另外定義
+# prior_blocked 特徵，不能直接擴充；這裡另列 E11 母體 gate_bearish_long（12/02 起大盤中期空頭停發做多）、
+# gate_regime_missing_long（12/03 起趨勢資料不全先擋）與 market_stop（E03），原本前兩者被截在每原因 50 筆。
+ALWAYS_KEEP_REASONS = tuple(dict.fromkeys(
+    STOPPED_CLASS_REASONS + ("gate_bearish_long", "gate_regime_missing_long", "market_stop")))
 
 
 def _add_prior_blocked(rows):
@@ -757,6 +769,10 @@ def note_reject(ticker, stock_info, daily, ind, mtf, direction, score, reason, m
     try:
         with r["lock"]:
             r["stats"]["rej_seen"] += 1
+            # ★ 2026-12-21：逐原因計數（候選前引擎關卡母體；逐原因加總＝rej_seen，含後面早退沒產生假想單的）
+            _by = r["stats"].setdefault("rej_seen_by_reason", {})
+            _k = str(reason) if reason is not None else "unknown"
+            _by[_k] = _by.get(_k, 0) + 1
         closes = daily.get("closes") or []
         px = closes[-1] if closes else 0
         atr = ((ind or {}).get("atr") or {}).get("value")
@@ -804,9 +820,10 @@ def flush_rejects():
         # 系統性偏向最高分的單，與候選基準的分數分布不一致，會放大「這條規則擋掉了賺錢單」的結論偏誤。
         # ★ 2026-11-12：被停發類別（與重挫日）的假想單全數保留、不受上限限制——它們就是「若沒停發會發出的
         # 訊號」，停發前本來是不設上限的候選；實驗 E03～E06 與特徵 prior_blocked 都需要完整紀錄。
+        # ★ 2026-12-21：改用 ALWAYS_KEEP_REASONS（另含 E11 的 gate_bearish_long、gate_regime_missing_long）。
         always = []
         for reason, lst in by.items():
-            if reason in STOPPED_CLASS_REASONS or reason == "market_stop":
+            if reason in ALWAYS_KEEP_REASONS:
                 always += lst
                 continue
             random.shuffle(lst)
@@ -1135,14 +1152,16 @@ def backfill_session_marks(tickers, bar_date, deliveries):
     """★ 2026-11-29：22:00 寫入候選列後，補標這個交易時段稍早（16:30／18:30）已推的訊號。當時還沒有同一資料日的
     候選列可標，所以在這裡補上推送（sent）與送達（delivered）。"""
     mark_sent(tickers, bar_date=bar_date)
-    mark_delivered(deliveries)
+    mark_delivered(deliveries, bar_date=bar_date)      # 2026-12-21 E11：同一資料日，不標到更早的舊列
 
 
-def mark_delivered(deliveries):
+def mark_delivered(deliveries, bar_date=None):
     """★ 2026-11-06（sent→delivered 對帳）：記錄每檔的 Telegram 實際送達結果。
     deliveries：{ticker: bool}，True＝provider 至少一個目標回 200。只有 True 才設 delivered=1；
     False 保持 delivered=0，使「sent=1 且 delivered=0」＝『排了推播但 TG 沒收下』可被查出。
-    對帳用、不影響訊號產生，吞例外不拖垮推播流程。"""
+    對帳用、不影響訊號產生，吞例外不拖垮推播流程。
+    ★ 2026-12-21（外部審查 E11／R01）：bar_date（YYYY-MM-DD）指定時只標同一資料日的候選列（與 mark_sent 相同）；
+    不指定時沿用舊行為（該檔最新一列 sent=1），既有呼叫端不受影響。"""
     try:
         if not deliveries:
             return
@@ -1158,9 +1177,14 @@ def mark_delivered(deliveries):
             logger.warning("shadow.mark_delivered: 讀不到偏好略過清單，本批不標送達")
             return
         now = datetime.now(timezone.utc).isoformat()
+        _bd = str(bar_date) if bar_date and len(str(bar_date)) == 10 else None
         with store._conn() as conn:
             for t, ok in deliveries.items():
                 if not ok or t in _skipped:
+                    continue
+                if _bd:
+                    conn.execute("UPDATE shadow_signals SET delivered=1, delivered_at=? WHERE ticker=? AND kind='candidate' "
+                                 "AND sent=1 AND bar_date=?", (now, t, _bd))
                     continue
                 conn.execute(
                     "UPDATE shadow_signals SET delivered=1, delivered_at=? WHERE ticker=? AND kind='candidate' AND sent=1 "
@@ -2062,16 +2086,24 @@ def finish_run(universe=None, pre_skipped=None, pre_passed=None):
         if r.get("bar_date") and r.get("bar_date_prefilled") and not (
                 s["cand_found"] or s["rej_seen"] or s["ctrl_made"]):
             r["bar_date"] = None
-        with store._conn() as conn:
-            conn.execute(
-                "INSERT INTO shadow_runs (run_at,bar_date,note,universe,pre_skipped,pre_passed,cand_found,cand_saved,"
-                "rej_seen,rej_saved,ctrl_made,ctrl_saved,res_updated,res_closed,secs_capture,secs_resolve,secs_total,errors,"
-                "sample_slot) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (datetime.now(timezone.utc).isoformat(), r["bar_date"], r["note"], universe, pre_skipped, pre_passed,
+        _cols = ("run_at,bar_date,note,universe,pre_skipped,pre_passed,cand_found,cand_saved,"
+                 "rej_seen,rej_saved,ctrl_made,ctrl_saved,res_updated,res_closed,secs_capture,secs_resolve,secs_total,errors,"
+                 "sample_slot")
+        _vals = (datetime.now(timezone.utc).isoformat(), r["bar_date"], r["note"], universe, pre_skipped, pre_passed,
                  s["cand_found"], s["cand_saved"], s["rej_seen"], s["rej_saved"], s["ctrl_made"], s["ctrl_saved"],
                  s["res_updated"], s["res_closed"], round(s["secs_capture"], 2), round(s["secs_resolve"], 2),
                  round(time.time() - r["t0"], 1), json.dumps(r["errors"], ensure_ascii=False) if r["errors"] else None,
-                 r.get("slot") or "unknown"))
+                 r.get("slot") or "unknown")
+        _by = json.dumps(s.get("rej_seen_by_reason") or {}, ensure_ascii=False, sort_keys=True)
+        try:
+            with store._conn() as conn:
+                conn.execute(f"INSERT INTO shadow_runs ({_cols},rej_seen_by_reason) VALUES ({','.join('?' * 20)})",
+                             _vals + (_by,))
+        except Exception as e:
+            # 2026-12-21：新欄遷移若還沒成功，不可因此整筆收集紀錄寫不進去（06:00 會誤判沒跑而重複代寫）
+            logger.warning(f"shadow.finish_run 逐原因計數寫入失敗，改寫不含該欄的紀錄: {e}")
+            with store._conn() as conn:
+                conn.execute(f"INSERT INTO shadow_runs ({_cols}) VALUES ({','.join('?' * 19)})", _vals)
     except Exception as e:
         logger.warning(f"shadow.finish_run 失敗: {e}")
 
@@ -2096,6 +2128,118 @@ def _delivery_summary(sent, delivered, no_field=None, unconfirmed=None) -> dict:
             "rate": round(d / recon * 100, 1) if recon else None,     # 保留相容欄位
             "note": "confirmed_rate＝可對帳母體中『平台至少一目標回200』的已確認比例，非真實送達率；"
                     "未確認(unknown)不等於失敗；no_field＝2026-11-06 前無對帳欄位的舊紀錄，不納入分母。"}
+
+
+# ★ 2026-12-21（外部審查 E11／R01）：影子表旗標 delivered=0 的列對照投遞帳本分類。
+# delivered=0 原本被當成「可能未送達」，實際混了：依通知偏好本來就不推（mark_sent 在偏好過濾前就標）、
+# 只送站主模式下非自選股沒有收件人、讀不到略過清單、mark_delivered 標錯資料日——只有一部分真的沒送到。
+LEDGER_CLASS_LABELS = {
+    "not_planned": "未排入推播（依通知偏好過濾、只送站主模式略過，或帳本寫入失敗）",
+    "ledger_accepted": "已送達但旗標漏標（帳本已記 Telegram 接受）",
+    "ledger_unknown": "結果不明（可能已送達，沒拿到確認）",
+    "ledger_rejected": "被 Telegram 拒收（確定未送達）",
+    "ledger_pending": "帳本仍待送（尚未到終局）",
+    "pre_ledger": "投遞帳本啟用前，無法對照",
+}
+_LEDGER_MATCH_MAX_DAYS = 14      # 資料日之後還沒有下一個資料日時，進場日最遠往後找 14 天（涵蓋春節長假）
+
+
+def _ymd(v):
+    s = str(v or "")[:10]
+    try:
+        datetime.strptime(s, "%Y-%m-%d")
+        return s
+    except Exception:
+        return None
+
+
+def ledger_reconcile(since=None) -> dict:
+    """影子表 sent=1、delivered=0 的候選列逐筆對照投遞帳本（message_kind='signal'）。
+    對應規則：帳本主題＝「ticker:方向」（補發子列去掉 #resendN 後同主題）；帳本場次鍵日期是進場日，
+    必定晚於資料日 bar_date，且不晚於下一個資料日（影子表下一個有候選的 bar_date；沒有就往後 14 天）——
+    同一檔隔天又推一次時，不會被下一場次的帳本列對上。
+    分類（同一筆對到多位收件人時取最好的結果）：任一 accepted → ledger_accepted；否則任一 unknown → ledger_unknown；
+    否則 rejected → ledger_rejected；否則 pending／retryable／sending → ledger_pending；完全沒有對應列 → not_planned；
+    進場日早於帳本第一筆訊號列 → pre_ledger（帳本還沒啟用，無法對照，不猜）。
+    回傳 {"counts": {分類: 筆數}, "rows": [...逐筆，只供站主／測試], "ledger_start": 帳本第一個場次日}。讀取失敗丟出例外。"""
+    import bisect
+    import delivery as _dl
+    ensure_table()
+    from state_store import store
+    since_d = _ymd(since)
+    counts = {k: 0 for k in LEDGER_CLASS_LABELS}
+    q = "SELECT ticker, direction, bar_date FROM shadow_signals WHERE kind='candidate' AND sent=1 AND delivered=0"
+    with store._conn() as conn:
+        flags = [dict(x) for x in conn.execute(q + (" AND bar_date>=?" if since_d else ""),
+                                               (since_d,) if since_d else ()).fetchall()]
+        flags = [f for f in flags if _ymd(f.get("bar_date"))]
+        if not flags:
+            return {"counts": counts, "rows": [], "ledger_start": None}
+        min_b = min(str(f["bar_date"])[:10] for f in flags)
+        days = sorted({str(dict(x)["bar_date"])[:10] for x in conn.execute(
+            "SELECT DISTINCT bar_date FROM shadow_signals WHERE kind='candidate' AND bar_date>?", (min_b,)).fetchall()
+            if _ymd(dict(x)["bar_date"])})
+    _dl.ensure_table()
+    with store._conn() as conn:
+        _st = conn.execute("SELECT MIN(substr(occurrence_key,1,10)) AS d FROM notification_deliveries "
+                           "WHERE message_kind='signal' AND substr(occurrence_key,5,1)='-'").fetchone()
+        ledger_start = _ymd(dict(_st).get("d")) if _st else None
+        led = [dict(x) for x in conn.execute(
+            "SELECT occurrence_key, subject_key, status FROM notification_deliveries WHERE message_kind='signal' "
+            "AND substr(occurrence_key,1,10)>?", (min_b,)).fetchall()]
+    idx = {}
+    for r in led:
+        d = _ymd(r.get("occurrence_key"))
+        if d:
+            idx.setdefault(str(r.get("subject_key") or "").split("#", 1)[0], []).append((d, r.get("status")))
+    out = []
+    for f in flags:
+        b = str(f["bar_date"])[:10]
+        i = bisect.bisect_right(days, b)
+        upper = days[i] if i < len(days) else (datetime.strptime(b, "%Y-%m-%d")
+                                              + timedelta(days=_LEDGER_MATCH_MAX_DAYS)).strftime("%Y-%m-%d")
+        if not ledger_start or upper < ledger_start:
+            cls = "pre_ledger"
+        else:
+            sts = {st for d, st in idx.get(f"{f.get('ticker')}:{f.get('direction') or ''}", []) if b < d <= upper}
+            if "accepted" in sts:
+                cls = "ledger_accepted"
+            elif "unknown" in sts:
+                cls = "ledger_unknown"
+            elif "rejected" in sts:
+                cls = "ledger_rejected"
+            elif sts:
+                cls = "ledger_pending"
+            else:
+                cls = "not_planned"
+        counts[cls] += 1
+        out.append({"ticker": f.get("ticker"), "direction": f.get("direction"), "bar_date": b, "class": cls})
+    return {"counts": counts, "rows": out, "ledger_start": ledger_start}
+
+
+def _delivery_alert(unconfirmed, breakdown, no_field=0):
+    """影子表旗標未標送達的告警文字（依帳本分類說明，不再一律寫「可能實際未送達」）。
+    只剩「未排入推播」「帳本啟用前」時不是系統異常（KPI 已分列），不發告警；帳本讀不到時照實說無法判斷。"""
+    unconfirmed = int(unconfirmed or 0)
+    if unconfirmed <= 0:
+        return None
+    nf = f"；另有 {int(no_field)} 筆舊紀錄無對帳欄位，不納入對帳" if no_field else ""
+    if breakdown is None:
+        return (f"推播對帳：影子表旗標有 {unconfirmed} 筆未標送達，投遞帳本暫時讀不到，無法判斷原因"
+                f"（未標送達不等於未送達，也可能是依通知偏好本來就沒推）" + nf)
+    b = breakdown or {}
+    if not any(b.get(k) for k in ("ledger_accepted", "ledger_unknown", "ledger_rejected", "ledger_pending")):
+        return None
+    parts = [f"{LEDGER_CLASS_LABELS[k]} {int(b[k])} 筆" for k in LEDGER_CLASS_LABELS if b.get(k)]
+    hint = []
+    if b.get("ledger_unknown"):
+        hint.append("結果不明的請到投遞紀錄確認後再決定是否補發")
+    if b.get("ledger_rejected"):
+        hint.append("被拒收的請檢查收件人設定")
+    if b.get("ledger_accepted"):
+        hint.append("旗標漏標是統計問題，不是沒送達")
+    return (f"推播對帳：影子表旗標有 {unconfirmed} 筆未標送達，對照投遞帳本：" + "、".join(parts)
+            + ("。" + "；".join(hint) if hint else "") + nf)
 
 
 def overview():
@@ -2197,12 +2341,26 @@ def overview():
     _sent = int(_dlv.get("sent") or 0); _deliv = int(_dlv.get("delivered") or 0)
     _unconf = int(_dlv.get("unconfirmed") or 0); _nofield = int(_dlv.get("no_field") or 0)
     delivery = _delivery_summary(_sent, _deliv, _nofield, _unconf)
-    # ★ 2026-11-12：只有「可對帳母體內未確認」才可能是真的沒送達；無對帳欄位的舊紀錄
-    # 結構上無法確認，不再混進告警（原本會長期誤報），改由 KPI 誠實分列。
-    if _unconf:
-        alerts.append(f"推播送達對帳：可對帳 {_deliv + _unconf} 筆中有 {_unconf} 筆未確認送達"
-                      f"（Telegram 未回報成功，可能實際未送達）"
-                      + (f"；另有 {_nofield} 筆舊紀錄無對帳欄位，不納入對帳" if _nofield else ""))
+    # ★ 2026-12-21（外部審查 E11／R01）：主 KPI 改用投遞帳本口徑（逐收件人的 Telegram 結果）；
+    # 上面的影子表旗標數字保留（相容欄位）但改名「影子表旗標」，未標送達的列對照帳本分類後再決定要不要告警。
+    try:
+        import delivery as _dl
+        _ledger, _ledger_err = _dl.ledger_summary(category="signal"), None
+    except Exception as e:
+        logger.warning(f"shadow.overview: 投遞帳本摘要讀取失敗: {e}")
+        _ledger, _ledger_err = None, "投遞帳本暫時讀不到"
+    try:
+        _breakdown = ledger_reconcile()["counts"] if _unconf else {k: 0 for k in LEDGER_CLASS_LABELS}
+    except Exception as e:
+        logger.warning(f"shadow.overview: 旗標對照帳本失敗: {e}")
+        _breakdown = None
+    delivery.update(basis="投遞帳本", ledger=_ledger, ledger_note=_ledger_err,
+                    flag_label="影子表旗標（舊口徑：排入推播的候選是否標了送達）",
+                    flag_breakdown=_breakdown, flag_class_labels=LEDGER_CLASS_LABELS)
+    # ★ 2026-11-12：無對帳欄位的舊紀錄結構上無法確認，不混進告警，改由 KPI 誠實分列。
+    _al = _delivery_alert(_unconf, _breakdown, _nofield)
+    if _al:
+        alerts.append(_al)
     champion_edge = [{"direction": c.get("direction"), "n": int(c.get("n") or 0),
                       "research_avg_r": round(c["research_avg_r"], 3) if c.get("research_avg_r") is not None else None,
                       "champion_avg_r": round(c["champion_avg_r"], 3) if c.get("champion_avg_r") is not None else None}

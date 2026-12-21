@@ -733,3 +733,74 @@ def counts_by_status(occurrence_key: Optional[str] = None, category: Optional[st
     with store._conn() as conn:
         rows = conn.execute(q, args).fetchall()
     return {dict(r)["status"]: int(dict(r)["n"]) for r in rows}
+
+
+_PENDING_STATES = ("pending", "retryable", "sending")
+
+
+def _valid_day(v) -> Optional[str]:
+    """YYYY-MM-DD 才當成時間窗邊界；其他（空值、格式不對）一律當成沒給。"""
+    s = str(v or "").strip()[:10]
+    try:
+        datetime.strptime(s, "%Y-%m-%d")
+        return s
+    except Exception:
+        return None
+
+
+def ledger_summary(category: Optional[str] = "signal", since: Optional[str] = None,
+                   until: Optional[str] = None) -> Dict:
+    """投遞帳本口徑的推播結果摘要（2026-12-21 外部審查 E11／R01）。
+    逐收件人計算（帳本一列＝一則訊息對一位收件人），只算原列；補發子列不另算，但原列沒有被接受、
+    其補發子列被 Telegram 接受時，這一列算 accepted（resolved_by_resend 另列筆數）。
+      accepted  Telegram 回 200（平台收下請求，不等於收件人已讀）
+      unknown   可能已送出但沒拿到確認
+      rejected  明確被拒（確定沒送達）
+      pending   pending／retryable／sending：還沒到終局，不納入分母、另列
+    接受率＝accepted ÷ (accepted＋unknown＋rejected)，分母為 0 回 None（畫面顯示「—」，不補 0% 或 100%）。
+    since／until：YYYY-MM-DD（含當天），比對帳本場次鍵的日期（台北交易日，訊號＝進場日）。
+    category：同 recent（"signal"＝報告以外，"report"＝站主報告，None＝全部）。讀取失敗丟出例外，由呼叫端降級。"""
+    ensure_table()
+    from state_store import store
+    since_d, until_d = _valid_day(since), _valid_day(until)
+    where, args = [], []
+    if category in _CATEGORY_WHERE:
+        where.append(_CATEGORY_WHERE[category])
+    if since_d:
+        where.append("substr(occurrence_key,1,10)>=?")
+        args.append(since_d)
+    if until_d:
+        where.append("substr(occurrence_key,1,10)<=?")
+        args.append(until_d)
+    has_resend = has_column("resend_of")
+    cols = "id, occurrence_key, status" + (", resend_of" if has_resend else "")
+    q = f"SELECT {cols} FROM notification_deliveries" + (" WHERE " + " AND ".join(where) if where else "")
+    with store._conn() as conn:
+        rows = [dict(r) for r in conn.execute(q, tuple(args)).fetchall()]
+    if since_d or until_d:
+        # 場次鍵開頭不是日期的列（測試、手動資料）沒有日期可比，有時間窗時不算
+        rows = [r for r in rows if _valid_day(str(r.get("occurrence_key") or "")[:10])]
+    originals = [r for r in rows if not r.get("resend_of")]
+    child_ok = {r.get("resend_of") for r in rows if r.get("resend_of") and r.get("status") == "accepted"}
+    counts = {"accepted": 0, "unknown": 0, "rejected": 0, "pending": 0, "other": 0}
+    detail: Dict[str, int] = {}
+    resolved = 0
+    for r in originals:
+        st = r.get("status")
+        if st != "accepted" and r.get("id") in child_ok:
+            st, resolved = "accepted", resolved + 1
+        detail[st] = detail.get(st, 0) + 1
+        if st in ("accepted", "unknown", "rejected"):
+            counts[st] += 1
+        elif st in _PENDING_STATES:
+            counts["pending"] += 1
+        else:
+            counts["other"] += 1
+    den = counts["accepted"] + counts["unknown"] + counts["rejected"]
+    return dict(counts, category=category, since=since_d, until=until_d, total=len(originals),
+                status_detail=detail, resolved_by_resend=resolved, resend_rows=len(rows) - len(originals),
+                denominator=den, accept_rate=round(counts["accepted"] / den * 100, 1) if den else None,
+                basis="投遞帳本（逐收件人）",
+                note="接受率＝Telegram 平台接受（accepted）÷（accepted＋結果不明＋被拒收）；平台接受不等於收件人已讀。"
+                     "pending（含 retryable、sending）還沒到終局，不納入分母、另列；分母為 0 時顯示「—」。"
+                     "依通知偏好或只送站主模式沒有排入推播的訊號不會出現在帳本裡。")

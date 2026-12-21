@@ -10,6 +10,19 @@ from datetime import datetime, timedelta, timezone
 logger = logging.getLogger(__name__)
 
 
+
+def _admin_layer():
+    """後台第二層（另設的後台管理密碼）實際狀態。12/21 外部審查 S03：原本只看「有沒有設密碼」，
+    沒看 ADMIN_AUTH_REQUIRED——沒啟用時後台其實是開放的（只靠站主 Google 登入），卻顯示「需登入」或「鎖死」。
+    未啟用是站主 2026-10-06 的決定，照實標出、不當成異常（不觸發告警）；啟用但密碼未設才是 fail。"""
+    import admin_auth
+    if not admin_auth.REQUIRED:
+        return "ok", ("後台第二層未啟用（站主 2026-10-06 決定）：學習／稽核等後台只靠站主 Google 登入保護；"
+                      "要啟用請在 Render 設 ADMIN_AUTH_REQUIRED=1 並設至少 8 碼的後台管理密碼")
+    if admin_auth.configured():
+        return "ok", "後台第二層已啟用：學習／稽核等後台需另外輸入後台管理密碼"
+    return "fail", "後台第二層已啟用，但後台管理密碼未設或少於 8 碼：後台頁面已鎖住（無法登入）"
+
 def _err_detail(name, e):
     """2026-12-04 審查：質檢項目抓資料出錯時，例外原文只寫 log；會員畫面只顯示固定中文（系統問題只有站主看得到）。"""
     logger.warning(f"signal check {name}: {e}")
@@ -182,9 +195,8 @@ def check_engine():
             out.append(_c("掃描耗時", "warn", f"最近一次 {durs[0]} 分鐘，是前幾次平均的 {round(durs[0] / (sum(durs[1:]) / len(durs[1:])), 1)} 倍，請留意資料來源是否變慢"))
     except Exception:
         pass
-    import admin_auth
-    out.append(_c("策略學習後台保護", "ok" if admin_auth.configured() else "fail",
-                  "已設定管理密碼，學習資料需登入才能查看" if admin_auth.configured() else "尚未設定後台管理密碼，後台目前鎖死（無法登入）"))
+    _al = _admin_layer()
+    out.append(_c("策略學習後台保護", _al[0], _al[1]))
     from config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
     # ★ 2026-11-29 資料源備援總檢查 A4：原本只檢查「有沒有填設定」，token 被撤銷或 API 掛掉時仍顯示正常。
     # 改成實際呼叫 getMe 確認 bot 可用；同時揭露 Email 備援管道是否已設定。
@@ -241,6 +253,56 @@ def _bot_info_refresh(_t) -> dict:
     return v
 
 
+def _wilson(k, n, z=1.96):
+    """Wilson 分數區間（比例的 95% 信賴區間，小樣本比常態近似穩）。n=0 回 (None, None)。"""
+    if not n:
+        return None, None
+    p = k / n
+    den = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / den
+    h = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / den
+    return max(0.0, c - h), min(1.0, c + h)
+
+
+def _stop_rate_context(rows, closed):
+    """★ 2026-12-21 停損率旁的口徑說明：期間（台北日期）、Wilson 95% CI、策略版本分組、逾期／未成交筆數。
+    只補說明，判定門檻不變。取不到的項目略過，不補假值。"""
+    import json as _json
+    tz = timezone(timedelta(hours=8))
+    days = []
+    for r in closed:
+        try:
+            d = datetime.fromisoformat(str(r.get("generated_at")).replace("Z", "+00:00"))
+            if d.tzinfo is None:
+                d = d.replace(tzinfo=timezone.utc)
+            days.append(d.astimezone(tz).strftime("%Y-%m-%d"))
+        except Exception:
+            pass
+    parts = []
+    if days:
+        parts.append(f"期間 {min(days)}～{max(days)}（訊號產生日，台北）")
+    k = sum(1 for r in closed if r.get("result") == "sl")
+    lo, hi = _wilson(k, len(closed))
+    if lo is not None:
+        parts.append(f"95% 信賴區間 {round(lo * 100)}%～{round(hi * 100)}%（Wilson）")
+    vers = {}
+    for r in closed:
+        try:
+            rj = r.get("raw_json")
+            rj = _json.loads(rj) if isinstance(rj, str) else (rj or {})
+            v = (rj or {}).get("strategy_version") or "未記錄"
+        except Exception:
+            v = "未記錄"
+        vers[v] = vers.get(v, 0) + 1
+    if vers:
+        parts.append("策略版本 " + "、".join(f"{v} {n}" for v, n in sorted(vers.items(), key=lambda x: -x[1])))
+    ex = sum(1 for r in rows if r.get("result") == "expired")
+    uf = sum(1 for r in rows if r.get("result") == "unfilled")
+    parts.append(f"另有逾期 {ex}、未成交 {uf} 筆不計入")
+    parts.append("停損不等於虧損（分批停利後停損仍計停利）")
+    return "；".join(parts)
+
+
 def check_strategy():
     out = []
     from state_store import store
@@ -255,7 +317,13 @@ def check_strategy():
     if len(closed) < 20:
         out.append(_c("策略樣本數", "warn", f"已結案 {len(closed)} 筆，少於 20 筆，勝率與停損率不具統計意義"))
     else:
-        out.append(_c("停損率", "warn" if len(sl) / len(closed) > .5 else "ok", f"{len(sl)}／{len(closed)}＝{round(len(sl) / len(closed) * 100)}%"))
+        _ctx = ""
+        try:
+            _ctx = "；" + _stop_rate_context(rows, closed)
+        except Exception as e:
+            logger.debug(f"停損率口徑說明: {e}")
+        out.append(_c("停損率", "warn" if len(sl) / len(closed) > .5 else "ok",
+                      f"{len(sl)}／{len(closed)}＝{round(len(sl) / len(closed) * 100)}%" + _ctx))
     try:
         import shadow
         shadow.ensure_table()
@@ -471,9 +539,8 @@ def check_security():
     # ★ 2026-12-20：說明文字不寫環境變數英文名（含 password 字樣），否則 protect 的外洩攔截會把整句換成「系統暫時無法取得資料」，
     #   站主健檢頁這一項看起來像讀不到（正式環境 12/20 19:30 實際發生）。
     try:
-        import admin_auth
-        out.append(_c("管理後台密碼", "ok" if admin_auth.configured() else "fail",
-                      "已設定後台管理密碼，學習／稽核等後台需登入" if admin_auth.configured() else "未設定，後台目前鎖死"))
+        _al = _admin_layer()
+        out.append(_c("管理後台密碼", _al[0], _al[1]))
     except Exception as e:
         out.append(_c("管理後台密碼", "unknown", str(e)))
     # 2 會員登入牆

@@ -41,6 +41,14 @@ def api_admin_deliveries():
         _core.logger.warning(f"api_admin_deliveries report_incomplete: {e}")
         # 欄位名不含 _error：前端只讀中文訊息欄位（tests/test_review_fix_1204b.py 的約定）
         out["report_incomplete"], out["report_incomplete_unavailable"] = [], "報告未完成段落暫時讀不到"
+    # 2026-12-21 外部審查 E11／R01：帳本口徑的推播結果摘要（接受／結果不明／拒收／待送、接受率）。
+    # ?since=／?until=（YYYY-MM-DD，台北交易日）可限定時間窗；讀不到只降級這一塊（不回假值、不讓整個查詢 503）
+    try:
+        out["ledger_summary"] = delivery.ledger_summary(category="signal", since=request.args.get("since"),
+                                                        until=request.args.get("until"))
+    except Exception as e:
+        _core.logger.warning(f"api_admin_deliveries ledger_summary: {e}")
+        out["ledger_summary"], out["ledger_summary_unavailable"] = None, "投遞帳本摘要暫時讀不到"
     return jsonify(out)
 
 
@@ -84,8 +92,28 @@ def api_admin_perf():
     rec = list(_core._STATE_TIMING["recent"])
     tot = sorted(r["total_ms"] for r in rec)
     p95 = tot[min(len(tot) - 1, int(0.95 * len(tot)))] if tot else None
-    return jsonify({"state_requests": _core._STATE_TIMING["n"], "state_slow": _core._STATE_TIMING["slow"], "state_p95_ms_recent": p95,
-                    "state_recent": rec[-20:], "uptime_s": int(_core._time.time() - _core._PROC_START), "resources": res})
+    out = {"state_requests": _core._STATE_TIMING["n"], "state_slow": _core._STATE_TIMING["slow"], "state_p95_ms_recent": p95,
+           "state_recent": rec[-20:], "uptime_s": int(_core._time.time() - _core._PROC_START), "resources": res}
+    # 12/21 外部審查 F01：伺服器端延遲分布（依路由模板，冷／暖分開，含狀態類別）。讀不到就給 None 與原因，不給空物件冒充「沒有請求」
+    try:
+        import mem_watch
+        sp = mem_watch.perf_snapshot()
+        out["routes"] = sp.pop("routes")
+        out["server_perf"] = sp
+    except Exception as e:
+        _core.logger.warning(f"api_admin_perf routes: {type(e).__name__}")
+        out["routes"], out["server_perf"] = None, {"error": "延遲分布暫時讀不到"}
+    try:
+        import req_budget
+        out["req_budget_stats"] = req_budget.status()      # 背景抓取：進行中的鍵、開始／合併／等不到次數
+    except Exception:
+        out["req_budget_stats"] = None
+    try:
+        import protect
+        out["protect_stats"] = dict(protect.STATS)         # 短快取命中、限流、忙碌、參數錯誤、封鎖次數
+    except Exception:
+        out["protect_stats"] = None
+    return jsonify(out)
 
 
 @_core.app.route("/api/admin/status")

@@ -123,30 +123,100 @@ function lrnClampSync(){
     b.hidden=!c.classList.contains('open')&&c.scrollHeight<=c.clientHeight+4;
   });
 }
-async function fetchLearning(){
-  try{
-    if(!await adGuard(fetchLearning))return;
-    const [rp,ov]=await Promise.all([fetch('/api/learning',{cache:'no-store'}),fetch('/api/admin/shadow',{cache:'no-store'})]);
-    if(rp.status===401||ov.status===401){adAuthed=false;adAfter=fetchLearning;adGate('login','登入已逾時，請重新登入。');return;}
-    const d=await rp.json(),o=await ov.json();
-    if(d.error)throw new Error(d.error);
-    if(o.error)throw new Error(o.error);
-    document.getElementById('ad-gate').style.display='none';
-    document.getElementById('ad-main').style.display='block';
-    adAuthed=true;
-    adRender(d,o);
-    loadScoreCalib();
-    loadFactorIC();
-    try{lrnClampSync();}catch(e2){}
-    // P2-C B04：研究脈絡（策略版本/凍結日一致；run_id 列缺口；各區塊評估口徑見其標示）
-    try{tsCtx().then(()=>{const e=document.getElementById('lrn-ctx');if(e)e.textContent=tsCtxLine();});}catch(e2){}
-    // P2-E §8.5：影子策略並排展示
-    try{loadShadowStrategies();}catch(e2){}
-  }catch(e){
-    document.getElementById('ad-gate').style.display='none';
-    document.getElementById('ad-main').style.display='block';
-    setHtml('lr-find','<div class="empty">載入失敗：'+esc2(e.message)+'</div>');
+/* 12/21 E13：策略學習頁原本用 Promise.all 等 /api/learning（完整重算約 40 秒）與 /api/admin/shadow 都回來才顯示 #ad-main，
+   首次只看到標題。改成：立刻顯示、各區先放「讀取中」，兩支 API 各自回來各自渲染；任一失敗只有該區顯示錯誤與重試鍵。
+   /api/learning 背景重算中（503 load_pending）每 5 秒自動再試，最多 12 次，只在目前仍是策略學習頁時（同 fetchHealth）。
+   進度 KPI 同時用到兩支的資料，兩支都到了才畫（不拿 0 或空值頂替）。 */
+var _lrn={d:null,o:null,dErr:'',oErr:'',gen:0};
+const LRN_D_IDS=[['lr-edge',0],['lr-groups',13],['lr-mc',0],['lr-monthly',5],['lr-rules',6],['lr-find',0],['lr-dims',0]];
+const LRN_O_IDS=[['ad-runs',8],['ad-days',4],['ad-cov',0],['ad-recent',8]];
+const LRN_RETRY_MAX=12,LRN_RETRY_MS=5000;
+function lrnFill(ids,first,rest){
+  ids.forEach(([id,n],i)=>{const e=document.getElementById(id);if(!e)return;const m=i?(rest==null?first:rest):first;
+    e.innerHTML=n?`<tr><td colspan="${n}" style="text-align:center;padding:16px;color:var(--t3);white-space:normal">${m}</td></tr>`:`<div class="empty" role="status">${m}</div>`;});
+}
+const lrnOnPage=()=>!window._curPage||window._curPage==='learning';
+function lrn401(){adAuthed=false;adAfter=fetchLearning;adGate('login','登入已逾時，請重新登入。');}
+function lrnBtn(w){return `<button class="btn sm" type="button" onclick="lrnRetry('${w}')">重試</button>`;}
+function lrnProgress(){
+  if(_lrn.d&&_lrn.o){try{adRenderProgress(_lrn.d,_lrn.o);}catch(e){setHtml('lr-progress','<div class="empty" style="grid-column:1/-1">進度統計顯示失敗：'+esc2(e.message)+'</div>');}return;}
+  const why=(!_lrn.d&&_lrn.dErr)?'策略學習統計':(!_lrn.o&&_lrn.oErr)?'收集紀錄':'';
+  setHtml('lr-progress',`<div class="empty" role="status" style="grid-column:1/-1">${why?`進度統計要等${why}讀到才能顯示（該區讀取失敗，見下方）`:'進度統計讀取中…'}</div>`);
+}
+async function lrnGet(url){   /* 回 {r,j} 或 {err}；401 由呼叫端處理 */
+  try{const r=await fetch(url,{cache:'no-store'});let j=null;try{j=await r.json();}catch(e){}return {r,j};}
+  catch(e){return {r:null,j:null,err:'連線失敗：'+((e&&e.message)||'網路錯誤')};}
+}
+function lrnErrOf(x){
+  if(x.err)return x.err;
+  const r=x.r,j=x.j;
+  if(!j)return `HTTP ${r?r.status:'?'}（回應不是 JSON）`;
+  if(j.code==='load_pending')return '背景仍在讀取，請稍後按重試';
+  if(j.error)return String(j.error);
+  return r&&!r.ok?'HTTP '+r.status:'';
+}
+async function lrnLoadLearning(rt,g){
+  rt=rt|0;if(g==null)g=_lrn.gen;
+  const x=await lrnGet('/api/learning');
+  if(g!==_lrn.gen)return;   // 期間又重新進入本頁：交給新的那一輪
+  if(x.r&&x.r.status===401){lrn401();return;}
+  if(x.j&&x.j.code==='load_pending'&&rt<LRN_RETRY_MAX){
+    const m=`策略學習統計背景計算中（完整重算約 40 秒），每 ${LRN_RETRY_MS/1000} 秒自動再試（第 ${rt+1}/${LRN_RETRY_MAX} 次）…`;
+    if(_lrn.d)setEl('ad-stamp','資料更新 '+_lrn.d.generated_at+'（台北）・'+m);
+    else{lrnFill(LRN_D_IDS,m,'讀取中…');setEl('ad-stamp','策略學習統計讀取中…');}
+    setTimeout(()=>{if(g===_lrn.gen&&lrnOnPage())lrnLoadLearning(rt+1,g);},LRN_RETRY_MS);
+    return;
   }
+  let e=lrnErrOf(x);
+  if(x.j&&x.j.code==='load_pending')e=`背景計算超過 ${LRN_RETRY_MAX*LRN_RETRY_MS/1000} 秒仍未完成，請稍後按重試`;
+  if(e){
+    _lrn.dErr=e;
+    if(_lrn.d)setHtml('ad-stamp',esc2('資料更新 '+_lrn.d.generated_at+'（台北）・本次更新失敗：'+e+'（以下為先前載入的結果）')+' '+lrnBtn('d'));
+    else{lrnFill(LRN_D_IDS,'策略學習統計載入失敗：'+esc2(e)+' '+lrnBtn('d'),'未取得（見上方錯誤）');setEl('ad-stamp','策略學習統計載入失敗');}
+    lrnProgress();return;
+  }
+  _lrn.d=x.j;_lrn.dErr='';adAuthed=true;
+  try{adRenderLearning(x.j);}catch(ex){setHtml('lr-find','<div class="empty">顯示失敗：'+esc2(ex.message)+'</div>');}
+  lrnProgress();
+  try{lrnClampSync();}catch(e2){}
+}
+async function lrnLoadShadow(g){
+  if(g==null)g=_lrn.gen;
+  const x=await lrnGet('/api/admin/shadow');
+  if(g!==_lrn.gen)return;
+  if(x.r&&x.r.status===401){lrn401();return;}
+  const e=lrnErrOf(x);
+  if(e){
+    _lrn.oErr=e;
+    if(_lrn.o)setHtml('ad-alerts',`<div class="note-box" style="margin-bottom:8px">收集紀錄本次更新失敗：${esc2(e)}（以下為先前載入的結果） ${lrnBtn('o')}</div>`);
+    else lrnFill(LRN_O_IDS,'收集紀錄載入失敗：'+esc2(e)+' '+lrnBtn('o'),'未取得（見上方錯誤）');
+    lrnProgress();return;
+  }
+  _lrn.o=x.j;_lrn.oErr='';adAuthed=true;
+  try{adRenderShadow(x.j);}catch(ex){setHtml('ad-runs','<tr><td colspan="8">顯示失敗：'+esc2(ex.message)+'</td></tr>');}
+  lrnProgress();
+  try{lrnClampSync();}catch(e2){}
+}
+function lrnRetry(w){
+  if(w==='d'){if(!_lrn.d)lrnFill(LRN_D_IDS,'策略學習統計讀取中…','讀取中…');lrnLoadLearning(0,_lrn.gen);}
+  else{if(!_lrn.o)lrnFill(LRN_O_IDS,'收集紀錄讀取中…','讀取中…');lrnLoadShadow(_lrn.gen);}
+}
+async function fetchLearning(){
+  try{if(!await adGuard(fetchLearning))return;}catch(e){}
+  const g=++_lrn.gen;
+  document.getElementById('ad-gate').style.display='none';
+  document.getElementById('ad-main').style.display='block';
+  if(!_lrn.d){lrnFill(LRN_D_IDS,'策略學習統計讀取中…（完整重算約需 40 秒，其他區塊先顯示）','讀取中…');setEl('ad-stamp','策略學習統計讀取中…');}
+  if(!_lrn.o)lrnFill(LRN_O_IDS,'收集紀錄讀取中…','讀取中…');
+  lrnProgress();
+  lrnLoadLearning(0,g);
+  lrnLoadShadow(g);
+  try{loadScoreCalib();}catch(e2){}
+  try{loadFactorIC();}catch(e2){}
+  // P2-C B04：研究脈絡（策略版本/凍結日一致；run_id 列缺口；各區塊評估口徑見其標示）
+  try{tsCtx().then(()=>{const e=document.getElementById('lrn-ctx');if(e)e.textContent=tsCtxLine();});}catch(e2){}
+  // P2-E §8.5：影子策略並排展示
+  try{loadShadowStrategies();}catch(e2){}
 }
 // ★ 2026-11-11 P2-E §8.5：影子策略並排展示（站主唯讀 /api/strategy/shadow）。
 //   正式 Champion 與影子策略並排、口徑不同明說不可比較；每個假設附編號/預訂指標/驗收/證據/結論狀態；
@@ -163,7 +233,8 @@ async function loadShadowStrategies(){
   const champHtml=`<div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>正式 Champion（線上運行中）</span></div>
     <div class="panel-body" style="font-size:13px;line-height:1.7">
       <div class="kv"><span>策略版本</span><span>${esc2(ch.strategy_version||'未取得')}</span></div>
-      <div class="kv"><span>參數凍結日</span><span>${esc2(ch.effective_at||'未取得')}</span></div>
+      <div class="kv"><span>參數凍結日</span><span>${esc2(ch.config_frozen_at||'未取得')}</span></div>
+      <div class="kv"><span>風控上限生效日</span><span>${esc2(ch.risk_limits_effective_at||ch.effective_at||'未取得')}</span></div>
       <div class="kv"><span>線上績效</span><span>見「績效」頁（口徑與下方影子不同，不可直接比較）</span></div>
     </div></div>`;
   // 影子策略表
@@ -299,15 +370,29 @@ function drawEquity(pts){
   g.strokeStyle=col;g.lineWidth=2;g.lineJoin='round';g.stroke();
   g.lineTo(X(pts.length-1),Y(0));g.lineTo(X(0),Y(0));g.closePath();g.globalAlpha=.12;g.fillStyle=col;g.fill();g.globalAlpha=1;
 }
-function adRender(d,o){
-  const p=d.progress,f=(v,u='')=>v===null||v===undefined?'—':v+u;
-  setEl('ad-stamp','資料更新 '+d.generated_at+'（台北）');
-  setHtml('ad-alerts',(o.alerts||[]).map(a=>`<div class="note-box" style="margin-bottom:8px;border-left-color:var(--alert)">⚠ ${safe(a)}</div>`).join(''));
+function adRender(d,o){adRenderLearning(d);adRenderShadow(o);adRenderProgress(d,o);}
+/* 12/21 E13：拆成三段各自渲染——adRenderLearning（/api/learning）、adRenderShadow（/api/admin/shadow）、
+   adRenderProgress（進度 KPI，兩支都要；fetchLearning 兩支都到了才呼叫）。各段內容與原本相同。 */
+function adRenderProgress(d,o){
+  const p=d.progress;
   // ★ 2026-11-11 SH04：無法結算的原因誠實拆分，不再一律寫「退市/停牌」（離線無法區分）。
   const _ub=p.unresolved_breakdown||{};
   const _ubDesc=(function(){const parts=[];if(_ub.nodata)parts.push(`無K棒 ${_ub.nodata}`);if(_ub.no_new_bars)parts.push(`訊號日後無新K棒 ${_ub.no_new_bars}`);if(_ub.no_fresh_price)parts.push(`到期前資料停更 ${_ub.no_fresh_price}`);if(_ub.unfilled_limit)parts.push(`漲跌停鎖死未成交 ${_ub.unfilled_limit}`);if(_ub.bad_risk)parts.push(`風險退化 ${_ub.bad_risk}`);const other=(p.unresolved||0)-(_ub.nodata||0)-(_ub.no_new_bars||0)-(_ub.no_fresh_price||0)-(_ub.unfilled_limit||0)-(_ub.bad_risk||0);if(other>0)parts.push(`其他 ${other}`);return parts.length?parts.join('／')+'（已排除）':'已排除';})();
-  const kp=[['累積資料日',p.days,p.first?`${p.first} 起`:'尚未開始'],['候選',p.candidates,`已結算 ${p.closed_candidates}`],['被擋下',p.rejected,`已結算 ${p.closed_rejected}`],['對照組',p.controls,`已結算 ${p.closed_controls}`],['追蹤中',p.pending,'尚未到價'],['無法結算',p.unresolved||0,_ubDesc],['推播已確認率',o.delivery&&o.delivery.confirmed_rate!=null?o.delivery.confirmed_rate+'%':'—',o.delivery?`已確認 ${o.delivery.delivered}/${o.delivery.reconcilable!=null?o.delivery.reconcilable:o.delivery.sent}（可對帳母體·平台至少一目標回200）· 未確認 ${o.delivery.unconfirmed!=null?o.delivery.unconfirmed:(o.delivery.sent-o.delivery.delivered)}（非一定失敗）${o.delivery.no_field?`· 舊紀錄無對帳欄位 ${o.delivery.no_field} 筆（不納入分母）`:''}`:'對帳中'],['資料量',o.meta&&o.meta.total?o.meta.total:0,o.meta&&o.meta.feat_bytes?Math.round(o.meta.feat_bytes/1024)+' KB 特徵':'']];
+  // ★ 2026-12-21 外部審查 E11／R01：推播 KPI 改用投遞帳本口徑（逐收件人的 Telegram 結果，分母＝接受＋結果不明＋被拒收）；
+  // 影子表旗標（舊口徑）的數字與分類收在「舊口徑」說明裡。沒有分母顯示「—」，不把未知當成功或失敗。
+  const _dlvKpi=(function(){const dv=o.delivery,lg=dv&&dv.ledger,fb=dv&&dv.flag_breakdown,n=v=>v===null||v===undefined?'—':v;
+    if(!dv)return ['推播平台接受率','—','對帳中'];
+    const head=lg?`帳本：接受 ${n(lg.accepted)}／${n(lg.denominator)}（結果不明 ${n(lg.unknown)}、被拒收 ${n(lg.rejected)}）· 待送 ${n(lg.pending)}`:safe(dv.ledger_note||'投遞帳本暫時讀不到');
+    const np=fb?` · 未排入推播 ${n(fb.not_planned)}（偏好過濾／只送站主略過）`:'';
+    const lb=dv.flag_class_labels||{};
+    const old=`影子表旗標（舊口徑）：已標送達 ${n(dv.delivered)}／${n(dv.reconcilable!=null?dv.reconcilable:dv.sent)}${dv.confirmed_rate!=null?`（${dv.confirmed_rate}%）`:''}，未標 ${n(dv.unconfirmed)}`+(fb?(Object.keys(lb).some(k=>fb[k])?'：'+Object.keys(lb).filter(k=>fb[k]).map(k=>`${safe(lb[k])} ${fb[k]}`).join('、'):''):'（對照帳本暫時讀不到）')+(dv.no_field?`；舊紀錄無對帳欄位 ${dv.no_field} 筆不納入`:'');
+    return ['推播平台接受率',lg&&lg.accept_rate!=null?lg.accept_rate+'%':'—',`${head}${np} · 平台接受不等於已讀<details style="margin-top:2px"><summary style="cursor:pointer">舊口徑</summary>${old}</details>`];})();
+  const kp=[['累積資料日',p.days,p.first?`${p.first} 起`:'尚未開始'],['候選',p.candidates,`已結算 ${p.closed_candidates}`],['被擋下',p.rejected,`已結算 ${p.closed_rejected}${p.rejected_is_sampled?'・抽樣保存（非全數）':''}`],['對照組',p.controls,`已結算 ${p.closed_controls}`],['追蹤中',p.pending,'尚未到價'],['無法結算',p.unresolved||0,_ubDesc],_dlvKpi,['資料量',o.meta&&o.meta.total?o.meta.total:0,o.meta&&o.meta.feat_bytes?Math.round(o.meta.feat_bytes/1024)+' KB 特徵':'']];
   setHtml('lr-progress',kp.map(([a,b,c])=>`<div class="kpi" style="border-left:none"><div class="kpi-label">${a}</div><div class="kpi-val">${b}</div><div class="kpi-sub">${c}</div></div>`).join(''));
+}
+function adRenderShadow(o){
+  const f=(v,u='')=>v===null||v===undefined?'—':v+u;
+  setHtml('ad-alerts',(o.alerts||[]).map(a=>`<div class="note-box" style="margin-bottom:8px;border-left-color:var(--alert)">⚠ ${safe(a)}</div>`).join(''));
   setHtml('ad-runs',(o.runs||[]).length?o.runs.map(r=>{let er='';try{er=r.errors?JSON.parse(r.errors).join('；'):'';}catch(e){er=r.errors||'';}
     return `<tr><td>${adAgo(r.run_at)}</td><td>${safe(r.bar_date||'—')}</td><td>${r.cand_saved}/${r.cand_found}</td><td>${r.rej_saved}／遇到 ${r.rej_seen}</td><td>${r.ctrl_saved}</td><td>${r.res_closed}（更新 ${r.res_updated}）</td><td>${f(r.secs_total,'s')}</td><td style="white-space:normal;min-width:120px;color:${er?'var(--alert)':'var(--t3)'}">${er?safe(er):'無'}</td></tr>`;}).join(''):'<tr><td colspan="8" style="text-align:left;white-space:normal;padding:24px;color:var(--t3)">尚無收集紀錄（本次部署後的第一次掃描完成才會出現）</td></tr>');
   const days={};(o.per_day||[]).forEach(x=>{(days[x.bar_date]=days[x.bar_date]||{})[x.kind]=x.n;});
@@ -317,6 +402,11 @@ function adRender(d,o){
   setHtml('ad-cov',(o.coverage||[]).length?`<div style="font-size:11px;color:var(--t3);margin-bottom:8px">樣本數：${Object.entries(cn).map(([k,v])=>(AD_KIND[k]||k)+' '+v).join('、')}。百分比＝該欄位有值的比例，偏低代表那個來源常缺資料。</div>`+o.coverage.map(c=>`<div class="kv"><span style="font-family:monospace;font-size:12px">${safe(c.key)}</span><span>${Object.entries(c.pct).map(([k,v])=>`${AD_KIND[k]||k} <b style="color:${v<60?'var(--warn)':'var(--t1)'}">${v}%</b>`).join('　')}</span></div>`).join(''):'<div class="empty">尚無資料</div>');
   setHtml('ad-recent',(o.recent||[]).length?o.recent.map(x=>`<tr><td>${x.bar_date}</td><td><b style="color:var(--t1)">${safe(x.name||'')}</b> ${safe(x.ticker)}</td><td>${AD_KIND[x.kind]||x.kind}${x.reject?`<br><small style="color:var(--t3)">${safe(x.reject)}</small>`:''}</td><td>${x.direction==='buy'?'多':'空'}</td><td>${f(x.score)}</td><td>${f(x.entry)}</td><td>${f(x.stop)}</td><td>${x.status==='closed'?`${({sl:'停損',tp1:'停利1',tp2:'停利2',tp3:'停利3',expired:'逾期'})[x.result]||x.result} ${f(x.r_multiple)}R`:'追蹤中'}</td></tr>`).join(''):'<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--t3)">尚無資料</td></tr>');
 
+}
+function adRenderLearning(d){
+  const p=d.progress,f=(v,u='')=>v===null||v===undefined?'—':v+u;
+  /* 12/21 E13：後端沿用上一份結果（背景重算中）時照實標出那一份的計算時間 */
+  setEl('ad-stamp','資料更新 '+d.generated_at+'（台北）'+(d.stale?'・沿用 '+String(d.computed_at||d.generated_at||'').slice(5,16)+' 計算的結果，背景重算中':''));
   setHtml('lr-note',d.note?`<div class="note-box" style="margin-bottom:10px">${escH(d.note)}</div>`:'');
   setHtml('lr-edge',`<div style="font-size:13.5px;line-height:1.8">${escH(d.edge.text||'')}</div>`);
   setHtml('lr-groups',Object.entries(d.groups).map(([k,g])=>g.n?`<tr><td><b style="color:var(--t1)">${k}</b></td><td>${g.n}${g.n_invalid?`<small style="color:var(--t3)">（其中 ${g.n_invalid} 筆無有效 R，不計入）</small>`:''}</td><td>${f(g.win_rate,'%')}</td><td>${f(g.net_positive_rate,'%')}</td><td>${f(g.avg_r)}${g.t_vs0!==null&&g.t_vs0!==undefined?`<small style="color:var(--t3)"> (t=${g.t_vs0})</small>`:''}</td><td>${f(g.profit_factor)}</td><td>${f(g.payoff)}</td><td>${f(g.sharpe)}</td><td>${g.max_consec_loss!=null?g.max_consec_loss:'—'}</td><td>${f(g.mfe)}</td><td>${f(g.mae)}</td><td>${f(g.avg_bars_held)}</td><td style="color:${(g.total_r||0)>=0?'var(--up)':'var(--down)'}">${f(g.total_r)}</td></tr>`:`<tr><td><b style="color:var(--t1)">${k}</b></td><td colspan="12" style="color:var(--t3)">尚無已結算樣本</td></tr>`).join(''));

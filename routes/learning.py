@@ -19,9 +19,28 @@ __all__ = ['api_learning', 'api_learning_factor_ic', 'api_learning_ablation', 'a
 @_core.admin_auth.admin_required
 @_core._shared_cache(60)     # 站主專用、內容與看的人無關；完整重算約 40 秒，1 分鐘內共用同一份（按重新整理最多晚 1 分鐘）
 def api_learning():
+    # ★ 2026-12-21 E13：完整重算約 40 秒，原本網頁執行緒一路陪等，策略學習頁首次只看到標題。改走 _bounded_payload：
+    # 背景重算（同一時間只一份），網頁最多等 5 秒；有上一份結果就回那一份並標 stale（computed_at＝那一份算好的時間），
+    # 沒有就回 503 load_pending（前端每 5 秒自動再試）。結果內容與計算方式不變。
+    import req_budget as _rb
+    from datetime import datetime, timedelta, timezone
     try:
         import learning
-        return jsonify(learning.build_report())
+
+        def _build():
+            out = learning.build_report()
+            if isinstance(out, dict):
+                out = dict(out, computed_at=datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S"))
+            return out
+        try:
+            out, lg = _core._bounded_payload("learning_report", _build, 5.0, fresh_ttl=60.0,
+                                             ok=lambda v: isinstance(v, dict) and not v.get("error"))
+        except _rb.Pending:
+            return _core._pending_response("策略學習統計")
+        if lg and isinstance(out, dict):
+            out = dict(out, stale=True)
+            _core._no_resp_cache()
+        return jsonify(out)
     except Exception as e:
         _core.logger.error(f"api_learning: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
 
