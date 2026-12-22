@@ -132,6 +132,7 @@ def test_public_pulse_member_gets_official_close_only(mk_client, monkeypatch):
     j = mk_client(False).get("/api/public/pulse").get_json()
     assert j["price"] == 29900.0 and j["price_type"] == "official_close" and j["date"] == "2031-03-04"
     assert j["series"] == [] and j["live_restricted"] is True
+    assert j["ok"] is True                                # 首頁只在 ok 時顯示指數（正式環境 12/22 14:36 回 ok:false）
 
 
 def test_frontend_handles_restricted():
