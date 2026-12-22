@@ -141,9 +141,12 @@ def before_request():
         _tls.v = (rss_mb(), time.time())
     except Exception:
         _tls.v = None
+    _tls.t0 = time.perf_counter()
+    _tls.cls = None
 
 
-def after_request(path: str):
+def after_request(path: str, exc=None):
+    """teardown：記憶體增量（≥ DELTA_LOG_MB 才記）＋伺服器端延遲分布（12/21 F01）。"""
     try:
         v = getattr(_tls, "v", None)
         _tls.v = None
@@ -151,6 +154,169 @@ def after_request(path: str):
             _record("request", path, v[0], rss_mb(), time.time() - v[1])
     except Exception:
         pass
+    try:
+        t0 = getattr(_tls, "t0", None)
+        cls = getattr(_tls, "cls", None)
+        _tls.t0 = _tls.cls = None
+        if t0 is not None:
+            rule = _route_rule()
+            if rule != "<no_request>":
+                # 未處理的例外＝伺服器錯誤；沒經過 note_response 又沒有例外＝不知道狀態，照實記 unknown
+                cls = "5xx" if exc is not None else (cls or "unknown")
+                _perf_add(rule, (time.perf_counter() - t0) * 1000, cls)
+    except Exception:
+        pass
+
+
+# ── 伺服器端延遲分布（12/21 外部審查 F01）──
+# 依路由「模板」（request.url_rule.rule，例如 /api/instrument/<code>）分開累計，不記實際路徑、查詢字串與使用者。
+# 每個路由只存固定 bucket 的次數（記憶體固定）；路由數有上限，超過的併入 <other>。百分位數回報 bucket 上界
+# （不超過實際最大值），是「不超過多少毫秒」的保守值。開機 COLD_SEC 秒內的請求算冷，另外分開統計。
+PERF_BOUNDS_MS = (2, 5, 10, 20, 35, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 4000,
+                  6000, 8000, 12000, 20000, 30000, 60000)
+PERF_CLASSES = ("2xx", "2xx_stale", "503_load_pending", "5xx", "4xx", "other", "unknown")
+PERF_ROUTE_MAX = 200
+COLD_SEC = 600
+STALE_SCAN_MAX_BYTES = 256 * 1024       # 只在這麼小的 JSON 回應裡找 stale 標記（位元組搜尋，不解析）
+_perf: Dict[str, Dict] = {}
+_perf_lock = threading.Lock()
+_perf_t0 = {"proc": time.time(), "since": time.time()}
+
+
+def set_proc_start(t: float) -> None:
+    _perf_t0["proc"] = float(t)
+
+
+def _route_rule() -> str:
+    try:
+        from flask import has_request_context, request
+        if not has_request_context():
+            return "<no_request>"
+        r = request.url_rule
+        return r.rule if r is not None else "<unmatched>"
+    except Exception:
+        return "<unknown>"
+
+
+def _classify(resp) -> str:
+    sc = int(getattr(resp, "status_code", 0) or 0)
+    if 200 <= sc < 300:
+        try:
+            if resp.headers.get("X-Data-Stale"):
+                return "2xx_stale"
+            if ((resp.mimetype or "") == "application/json" and not resp.direct_passthrough
+                    and not resp.is_streamed):
+                n = resp.calculate_content_length()
+                if n is not None and n <= STALE_SCAN_MAX_BYTES:
+                    b = resp.get_data()
+                    if b'"stale":true' in b or b'"stale": true' in b or b'"stale_fetched_at"' in b:
+                        return "2xx_stale"
+        except Exception:
+            pass
+        return "2xx"
+    if sc == 503:
+        try:
+            if (not resp.direct_passthrough and not resp.is_streamed
+                    and (resp.calculate_content_length() or 0) <= STALE_SCAN_MAX_BYTES
+                    and b'"load_pending"' in resp.get_data()):
+                return "503_load_pending"
+        except Exception:
+            pass
+        return "5xx"
+    if sc >= 500:
+        return "5xx"
+    if 400 <= sc < 500:
+        return "4xx"
+    return "other"
+
+
+def note_response(resp):
+    """after_request：只記這個回應的狀態類別（給 teardown 一起累計）。一定原樣回傳 resp。"""
+    try:
+        _tls.cls = _classify(resp)
+    except Exception:
+        pass
+    return resp
+
+
+def _bucket(ms: float) -> int:
+    for i, b in enumerate(PERF_BOUNDS_MS):
+        if ms <= b:
+            return i
+    return len(PERF_BOUNDS_MS)
+
+
+def _new_hist() -> Dict:
+    return {"n": 0, "b": [0] * (len(PERF_BOUNDS_MS) + 1), "max": 0.0, "sum": 0.0}
+
+
+def _perf_add(rule: str, ms: float, cls: str, now: Optional[float] = None) -> None:
+    phase = "cold" if (now if now is not None else time.time()) - _perf_t0["proc"] < COLD_SEC else "warm"
+    i = _bucket(ms)
+    with _perf_lock:
+        e = _perf.get(rule)
+        if e is None:
+            if len(_perf) >= PERF_ROUTE_MAX:
+                rule = "<other>"
+                e = _perf.get(rule)
+            if e is None:
+                e = _perf[rule] = {"cold": _new_hist(), "warm": _new_hist(), "cls": dict.fromkeys(PERF_CLASSES, 0)}
+        h = e[phase]
+        h["n"] += 1
+        h["b"][i] += 1
+        h["sum"] += ms
+        if ms > h["max"]:
+            h["max"] = ms
+        e["cls"][cls if cls in e["cls"] else "other"] += 1
+
+
+def _pct(b: List[int], n: int, mx: float, q: float) -> Optional[int]:
+    if n <= 0:
+        return None
+    k = max(1, int(-(-q * n // 1)))          # ceil(q*n)：第 k 筆落在哪個 bucket
+    acc = 0
+    for i, c in enumerate(b):
+        acc += c
+        if acc >= k:
+            ub = PERF_BOUNDS_MS[i] if i < len(PERF_BOUNDS_MS) else mx
+            return int(round(min(ub, mx)))
+    return int(round(mx))
+
+
+def _hist_out(h: Dict) -> Dict:
+    n = h["n"]
+    return {"n": n, "p50_ms": _pct(h["b"], n, h["max"], 0.50), "p95_ms": _pct(h["b"], n, h["max"], 0.95),
+            "p99_ms": _pct(h["b"], n, h["max"], 0.99), "max_ms": int(round(h["max"])) if n else None,
+            "avg_ms": int(round(h["sum"] / n)) if n else None}
+
+
+def perf_snapshot() -> Dict:
+    """站主 /api/admin/perf 用：每個路由模板的次數、p50/p95/p99（bucket 上界）、狀態類別、冷／暖分開。"""
+    with _perf_lock:
+        snap = {k: {"cold": {**v["cold"], "b": list(v["cold"]["b"])}, "warm": {**v["warm"], "b": list(v["warm"]["b"])},
+                    "cls": dict(v["cls"])} for k, v in _perf.items()}
+    routes = {}
+    for rule, v in snap.items():
+        tot = _new_hist()
+        for ph in ("cold", "warm"):
+            tot["n"] += v[ph]["n"]
+            tot["sum"] += v[ph]["sum"]
+            tot["max"] = max(tot["max"], v[ph]["max"])
+            tot["b"] = [a + c for a, c in zip(tot["b"], v[ph]["b"])]
+        routes[rule] = {**_hist_out(tot), "status": v["cls"], "cold": _hist_out(v["cold"]), "warm": _hist_out(v["warm"])}
+    return {"since": datetime.fromtimestamp(_perf_t0["since"], _TPE).strftime("%Y-%m-%d %H:%M:%S"),
+            "proc_start": datetime.fromtimestamp(_perf_t0["proc"], _TPE).strftime("%Y-%m-%d %H:%M:%S"),
+            "cold_sec": COLD_SEC, "route_max": PERF_ROUTE_MAX, "bounds_ms": list(PERF_BOUNDS_MS),
+            "percentile_note": "百分位數為 bucket 上界（不超過實際最大值），代表「不超過多少毫秒」",
+            "status_note": ("2xx_stale：回應帶 X-Data-Stale 標頭，或 256KB 以內的 JSON 含 stale:true／stale_fetched_at（任一層）；"
+                            "更大的回應不檢查、算 2xx。503_load_pending：外部來源慢、背景仍在讀"),
+            "routes": routes}
+
+
+def perf_reset() -> None:
+    with _perf_lock:
+        _perf.clear()
+    _perf_t0["since"] = time.time()
 
 
 def recent(n: int = 10) -> List[Dict]:

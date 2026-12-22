@@ -1155,8 +1155,11 @@ import admin_auth
 # ★ 2026-12-09 記憶體改善規劃第 0 步：記錄單一請求期間記憶體增加 ≥20 MB 的路徑（只記路徑，不記查詢字串與使用者）。
 # 放在最前面註冊＝最先執行；結束用 teardown（例外時也會跑），讀 /proc 一次約數十微秒。
 import mem_watch as _mem_watch
+_mem_watch.set_proc_start(_PROC_START)          # 12/21 F01：開機 10 分鐘內的請求算「冷」
 app.before_request(_mem_watch.before_request)
-app.teardown_request(lambda _exc: _mem_watch.after_request(request.path))
+# 12/21 F01：伺服器端延遲分布（依路由模板）。after_request 只記狀態類別；最先註冊＝最後執行，看到的是其他層改寫後的回應
+app.after_request(_mem_watch.note_response)
+app.teardown_request(lambda _exc: _mem_watch.after_request(request.path, _exc))
 app.before_request(admin_auth.guard)
 import members
 app.register_blueprint(members.bp)
@@ -1166,6 +1169,13 @@ try:
     members.ensure_tables()
 except Exception as _e:
     logger.warning(f"members.ensure_tables at startup: {type(_e).__name__}")
+# 12/21 外部審查 R07：記下這一版（commit）第一次開機的時間（meta deploy_seen:<commit>，已有就不覆寫）。
+# 取不到 commit（本機、測試）就不寫；失敗不擋啟動。
+try:
+    import ops_center as _ops_center_boot
+    _ops_center_boot.record_deploy_seen((os.environ.get("RENDER_GIT_COMMIT") or "")[:12] or None)
+except Exception as _e:
+    logger.warning(f"record_deploy_seen at startup: {type(_e).__name__}")
 import feedback
 app.register_blueprint(feedback.bp)   # 問題回報（會員送出、站主管理）
 app.before_request(members.gate)   # 登入牆：登入功能啟用後，/api/* 需登入（沒設 GOOGLE_CLIENT_ID／SECRET 時整個功能關閉）
@@ -2440,6 +2450,39 @@ def api_strategy_version():
         logger.error(f"api_strategy_version: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
 
 
+def _champion_frozen_at():
+    """CHAMPION_SNAPSHOT.json 的 frozen_at（策略常數凍結日）。讀不到回 None（不猜）。"""
+    import json as _json
+    try:
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs", "ai-governance", "CHAMPION_SNAPSHOT.json")
+        with open(p, encoding="utf-8") as fh:
+            v = (_json.load(fh) or {}).get("frozen_at")
+        return str(v)[:10] if v else None
+    except Exception as e:
+        logger.warning(f"_champion_frozen_at: {e}")
+        return None
+
+
+def _strategy_shadow_champion():
+    """影子策略展示端點的 Champion 區塊。★ 2026-12-21：原本把 risk_manager._RISK_EFFECTIVE_AT（2026-11-13，
+    風控上限生效日）當成「參數凍結日」顯示，但策略常數最後一次核准凍結是 CHAMPION_SNAPSHOT.frozen_at（2026-12-02）。
+    config_frozen_at 改讀快照；風控值另標 risk_limits_effective_at。effective_at 暫留相容（＝風控上限生效日），
+    前端改接 config_frozen_at 後可移除。"""
+    import strategy_version as _sv
+    champ = {"strategy_version": _sv.strategy_version(), "config_version": _sv.config_hash()[:12],
+             "config_frozen_at": _champion_frozen_at(),
+             "config_frozen_label": "策略參數凍結日（CHAMPION_SNAPSHOT）"}
+    try:
+        from risk_manager import risk_basis as _rb
+        _eff = (_rb() or {}).get("effective_at")
+    except Exception:
+        _eff = None
+    champ["risk_limits_effective_at"] = _eff
+    champ["risk_limits_effective_label"] = "風控上限生效日"
+    champ["effective_at"] = _eff
+    return champ
+
+
 @app.route("/api/strategy/shadow")
 @members.owner_required
 @admin_auth.admin_required
@@ -2450,14 +2493,8 @@ def api_strategy_shadow():
     **不授權切換正式策略、不碰 Champion、不改 config_hash。**"""
     try:
         import strategies.store as _ss
-        import strategy_version as _sv
         ov = _ss.overview()
-        champ = {"strategy_version": _sv.strategy_version(), "config_version": _sv.config_hash()[:12]}
-        try:
-            from risk_manager import risk_basis as _rb
-            champ["effective_at"] = (_rb() or {}).get("effective_at")
-        except Exception:
-            champ["effective_at"] = None
+        champ = _strategy_shadow_champion()
         # 12/05 拆分後審查：主機是 UTC，原本 time.strftime 會顯示成早 8 小時；一律用臺北時間
         return jsonify({"ok": True, "champion": champ, "shadow": ov,
                         "as_of": datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d %H:%M:%S"),

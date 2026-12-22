@@ -9,6 +9,8 @@ docs/research/codex/codex_20261202_impl_plan_v1_answer.md 第 2 章）。
 import logging
 import os
 import socket
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
@@ -24,8 +26,20 @@ EXPECTED = {
     "shadow_settle":     ("17:25", "18:10", "17:25 影子資料結算"),
     "postmarket_report": ("21:35", "22:20", "盤後市場報告"),
 }
-SLOT_JOB = {"0820": "final", "1630": "close_scan"}
+SLOT_JOB = {"0820": "final", "1630": "close_scan",
+            # 12/21 外部審查 R03：其餘掃描場次只登記追蹤（scanner 以 SLOT_JOB.get(slot) 取名，取到就記開始／結束）。
+            # 不放進 EXPECTED：這幾個場次不參與「逾時／沒執行」判斷與心跳告警（agents/snapshot 的 JOB_LABELS 也不必跟著改）。
+            "1830": "scan_1830", "2200": "scan_2200", "0600": "scan_0600"}
+TRACKED_ONLY = {
+    "scan_1830": ("18:30", "18:30 晚間掃描（三大法人公布後）"),
+    "scan_2200": ("22:00", "22:00 夜間掃描（融資公布後）"),
+    "scan_0600": ("06:00", "06:00 清晨掃描（美股收盤後）"),
+}
 _ready = False
+# 同一執行緒 start() 時記下的日期：finish() 沒帶日期時沿用（22:00 場次跨午夜才結束也記回原日期）。
+# 只沿用 12 小時內的（start 之後例外沒走到 finish 的殘留，不會被隔天的 finish 誤用）。
+_OCC_TLS = threading.local()
+_OCC_MAX_SEC = 12 * 3600
 
 
 def _actor() -> str:
@@ -46,7 +60,31 @@ def ensure_table():
             occ_date TEXT NOT NULL, job TEXT NOT NULL, started_at TEXT, finished_at TEXT, result TEXT,
             reason TEXT, attempts INTEGER DEFAULT 0, detail TEXT, actor TEXT, updated_at TEXT,
             PRIMARY KEY (occ_date, job))""")
+    # 12/21 R03：首次成功（ok／合法 zero）時間，寫入後不再覆寫。舊表補欄位；補失敗就不標記完成，下次再試。
+    from state_store import USE_PG
+    with store._conn() as conn:
+        if USE_PG:
+            conn.execute("ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS first_ok_at TEXT")
+        else:
+            cols = {dict(r)["name"] for r in conn.execute("PRAGMA table_info(job_runs)").fetchall()}
+            if "first_ok_at" not in cols:
+                conn.execute("ALTER TABLE job_runs ADD COLUMN first_ok_at TEXT")
     _ready = True
+
+
+def _remember_occ(job: str, d: str) -> None:
+    m = getattr(_OCC_TLS, "m", None)
+    if m is None:
+        m = _OCC_TLS.m = {}
+    m[job] = (d, time.time())
+
+
+def _recall_occ(job: str) -> Optional[str]:
+    m = getattr(_OCC_TLS, "m", None) or {}
+    v = m.pop(job, None)
+    if v and time.time() - v[1] < _OCC_MAX_SEC:
+        return v[0]
+    return None
 
 
 def start(job: str, occ_date: Optional[str] = None) -> None:
@@ -55,6 +93,7 @@ def start(job: str, occ_date: Optional[str] = None) -> None:
         ensure_table()
         from state_store import store
         d = occ_date or _now().strftime("%Y-%m-%d")
+        _remember_occ(job, d)
         ts = _now().isoformat(timespec="seconds")
         with store._conn() as conn:
             conn.execute("INSERT INTO job_runs (occ_date, job, started_at, result, attempts, actor, updated_at) "
@@ -69,22 +108,34 @@ def start(job: str, occ_date: Optional[str] = None) -> None:
 
 def finish(job: str, result: str, reason: Optional[str] = None, detail: Optional[str] = None,
            occ_date: Optional[str] = None) -> None:
-    """記結果。ok／zero（合法零筆）一旦寫入，之後同一天的 failed／skipped 不覆蓋（避免重複觸發把成功蓋掉）。"""
+    """記結果。ok／zero（合法零筆）一旦寫入，之後同一天的 failed／skipped 不覆蓋（避免重複觸發把成功蓋掉）。
+    12/21 R03：成功之後的非成功結果連 finished_at／reason／detail／actor 也不覆寫（原本只保住 result，
+    首次成功的時間與執行者會被後來的失敗蓋掉）；first_ok_at＝第一次成功的完成時間，寫入後永不覆寫。
+    成功之後再成功（重跑）照常更新 finished_at，first_ok_at 不變。
+    舊列（加欄前就已成功、first_ok_at 是空的）不補猜：首次成功時間未知就留空。"""
     if result not in RESULTS:
         result = "failed"
     try:
         ensure_table()
         from state_store import store
-        d = occ_date or _now().strftime("%Y-%m-%d")
+        rec = _recall_occ(job)              # 帶了日期也要取出，不留殘值給之後的 finish
+        d = occ_date or rec or _now().strftime("%Y-%m-%d")
         ts = _now().isoformat(timespec="seconds")
+        good = result in ("ok", "zero")
+        keep = "job_runs.result IN ('ok','zero') AND excluded.result NOT IN ('ok','zero')"
         with store._conn() as conn:
-            conn.execute("INSERT INTO job_runs (occ_date, job, finished_at, result, reason, detail, attempts, actor, updated_at) "
-                         "VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT (occ_date, job) DO UPDATE SET "
-                         "finished_at=excluded.finished_at, reason=excluded.reason, detail=excluded.detail, "
-                         "actor=excluded.actor, updated_at=excluded.updated_at, "
-                         "result=CASE WHEN job_runs.result IN ('ok','zero') AND excluded.result NOT IN ('ok','zero') "
-                         "THEN job_runs.result ELSE excluded.result END",
-                         (d, job, ts, result, (reason or "")[:200] or None, (detail or "")[:500] or None, 1, _actor(), ts))
+            conn.execute("INSERT INTO job_runs (occ_date, job, finished_at, result, reason, detail, attempts, actor, "
+                         "updated_at, first_ok_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT (occ_date, job) DO UPDATE SET "
+                         f"finished_at=CASE WHEN {keep} THEN job_runs.finished_at ELSE excluded.finished_at END, "
+                         f"reason=CASE WHEN {keep} THEN job_runs.reason ELSE excluded.reason END, "
+                         f"detail=CASE WHEN {keep} THEN job_runs.detail ELSE excluded.detail END, "
+                         f"actor=CASE WHEN {keep} THEN job_runs.actor ELSE excluded.actor END, "
+                         "updated_at=excluded.updated_at, "
+                         f"result=CASE WHEN {keep} THEN job_runs.result ELSE excluded.result END, "
+                         "first_ok_at=CASE WHEN job_runs.first_ok_at IS NOT NULL OR job_runs.result IN ('ok','zero') "
+                         "THEN job_runs.first_ok_at ELSE excluded.first_ok_at END",
+                         (d, job, ts, result, (reason or "")[:200] or None, (detail or "")[:500] or None, 1, _actor(), ts,
+                          ts if good else None))
     except Exception as e:
         logger.warning(f"jobrun.finish({job}): {e}")
 
@@ -136,8 +187,16 @@ def status(now: Optional[datetime] = None, ensure: bool = True) -> Dict:
         else:
             st = "late" if r else "missing"
         out.append({"job": job, "label": zh, "start": start_hm, "due": due_hm, "state": st, "result": res,
-                    "reason": r.get("reason"), "attempts": r.get("attempts"), "finished_at": r.get("finished_at")})
-    return {"date": d, "trading_day": trading, "db_ok": db_ok, "jobs": out,
+                    "reason": r.get("reason"), "attempts": r.get("attempts"), "finished_at": r.get("finished_at"),
+                    "first_ok_at": r.get("first_ok_at")})
+    # 12/21 R03：只登記追蹤的場次——照實列出紀錄，不判斷逾時、不列入 problems（沒有紀錄就是 None，不猜）
+    tracked = []
+    for job, (start_hm, zh) in TRACKED_ONLY.items():
+        r = got.get(job) or {}
+        tracked.append({"job": job, "label": zh, "start": start_hm, "result": r.get("result"),
+                        "reason": r.get("reason"), "attempts": r.get("attempts"), "started_at": r.get("started_at"),
+                        "finished_at": r.get("finished_at"), "first_ok_at": r.get("first_ok_at")})
+    return {"date": d, "trading_day": trading, "db_ok": db_ok, "jobs": out, "tracked": tracked,
             "problems": [j["job"] for j in out if j["state"] in ("late", "missing")]}
 
 

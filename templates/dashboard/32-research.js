@@ -32,7 +32,8 @@ async function fetchInstrument(){
     ticker=it[0].code;const inp=document.getElementById('inst-ticker');if(inp)inp.value=ticker;
     try{is9Remember(String(ticker).toUpperCase());}catch(e){}
   }
-  el.innerHTML='<div class="empty ld"><i class="spin"></i>查詢中…<small id="ld-hint"></small></div>';
+  /* 12/21 外部審查 E13：整區只有一行「查詢中」→ 加上代號價格列、K 線、分頁三段骨架，讓使用者知道版面會長怎樣 */
+  el.innerHTML='<div class="empty ld" role="status"><i class="spin"></i>查詢中…<small id="ld-hint"></small></div><div class="skel-wrap inst-skel" aria-hidden="true"><i class="skel"></i><i class="skel s2"></i></div><div class="skel-wrap inst-skel" aria-hidden="true" style="min-height:220px"><i class="skel"></i><i class="skel s2"></i><i class="skel"></i></div><div class="skel-wrap inst-skel" aria-hidden="true"><i class="skel s2"></i></div>';
   setTimeout(()=>{const h=document.getElementById('ld-hint');if(h)h.textContent='首次查詢這檔股票需要下載歷史 K 線，約 10–30 秒，之後會很快。';},5000);
   try{
     let d=await rsJson('/api/instruments/'+encodeURIComponent(ticker));

@@ -37,7 +37,7 @@ def _same_day(j, ymd: str) -> bool:
 
 
 def parse(j, ymd: str) -> Optional[List[Tuple[str, float]]]:
-    """官方 JSON → [(HH:MM, 加權指數)]，每分鐘取「HH:MM:00」那一筆。
+    """官方 JSON → [(HH:MM, 加權指數)]，每分鐘取「HH:MM:00」那一筆（09:00 取 09:00:05 起第一筆，09:00:00 是昨收）。
     回 [] 表示官方還沒有這天的資料；回 None 表示格式不對或不是這一天（不使用）。"""
     if not isinstance(j, dict):
         return None
@@ -51,17 +51,26 @@ def parse(j, ymd: str) -> Optional[List[Tuple[str, float]]]:
     except ValueError:
         return None
     out = []
+    first_0900 = None
     for row in j.get("data") or []:
         try:
             t, v = str(row[ti]).strip(), _num(row[vi])
         except (IndexError, TypeError):
             continue
+        if v is None:
+            continue
+        # 12/21 外部審查 E03：09:00:00 那一筆是開盤前（＝昨收，intraday_kline 同樣不算進 K 棒），
+        # 原本被當成 09:00 的點，分時圖的「最低」就變成昨收。09:00 改用 09:00:05 起的第一筆。
+        if t.startswith("09:00:") and t != "09:00:00" and first_0900 is None:
+            first_0900 = v
         m = re.match(r"^(\d{2}):(\d{2}):00$", t)
-        if not m or v is None:
+        if not m:
             continue
         hm = int(m.group(1)) * 60 + int(m.group(2))
-        if 9 * 60 <= hm <= 13 * 60 + 30:
+        if 9 * 60 < hm <= 13 * 60 + 30:
             out.append((t[:5], v))
+    if first_0900 is not None:
+        out.append(("09:00", first_0900))
     out.sort()
     return out
 

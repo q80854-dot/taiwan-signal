@@ -8,7 +8,7 @@ complete()，依環境變數自動挑一個「有金鑰」的供應商；全部�
   - gemini：Google Gemini 免費版（免費、免信用卡）。金鑰 GEMINI_API_KEY（或 GOOGLE_API_KEY）。
   - anthropic：Claude（付費）。金鑰 ANTHROPIC_API_KEY。2026-12-03 使用者：「AI 財報用 Gemini 一旦出現問題，
     改用 Anthropic 的 Claude」→ 排在 Gemini 之後第一順位。
-  - groq  ：Groq（Llama，免費、免信用卡、速度快）。金鑰 GROQ_API_KEY。
+  - groq  ：Groq（gpt-oss-120b，免費、免信用卡、速度快）。金鑰 GROQ_API_KEY。
 
 資料安全：送出的只有公開市場數據與公開新聞標題，不含機敏資料；金鑰只讀環境變數、
 不寫入任何日誌或回應。
@@ -398,7 +398,9 @@ def usage() -> dict:
 
 _DEFAULT_MODELS = {
     "gemini": "gemini-3.8-flash",
-    "groq": "llama-3.3-70b-versatile",
+    # 2026-12-22：Groq 已於 2026-08-16 下架 llama-3.3-70b-versatile（正式環境 12/21 每次都回 404 model_not_found，
+    # Gemini 503 時整條備援鏈斷掉）。官方下架頁列出的替代模型是 openai/gpt-oss-120b；可用 GROQ_MODEL 覆蓋。
+    "groq": "openai/gpt-oss-120b",
     "anthropic": "claude-opus-5-5",
 }
 # 依序偵測；第一個有金鑰的就用。免費的 Gemini 排第一（使用者「不想被付費金鑰綁住」），
@@ -743,18 +745,31 @@ def _gemini(system: str, user: str, max_tokens: int, timeout: int, quick: bool =
 
 
 # ── Groq（免費，OpenAI 相容）──────────────────────────
+def _groq_reasoning(model: str) -> bool:
+    """Groq 上的推理模型（gpt-oss 系列）：要設 reasoning_effort、輸出上限要含思考。"""
+    return (model or "").lower().startswith("openai/gpt-oss")
+
+
 def _groq(system: str, user: str, max_tokens: int, timeout: int) -> str | None:
     import requests
+    model = _model("groq")
+    body = {"model": model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "max_tokens": max_tokens, "temperature": 0.4}
+    if _groq_reasoning(model):
+        # gpt-oss 是推理模型：思考也算在輸出上限裡，給太少會被截斷而整份作廢 → 思考量設低、上限至少 8000
+        body["reasoning_effort"] = "low"
+        body["max_tokens"] = max(max_tokens, 8000)
     r = requests.post(
         "https://api.groq.com/openai/v1/chat/completions",
         headers={"Authorization": f"Bearer {_key('groq')}", "Content-Type": "application/json"},
-        json={"model": _model("groq"),
-              "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-              "max_tokens": max_tokens, "temperature": 0.4},
+        json=body,
         timeout=timeout,
     )
     if r.status_code != 200:
         logger.warning(f"groq HTTP {r.status_code}: {' '.join(r.text[:300].split())[:200]}")   # 一行（多行 JSON 會被日誌系統誤判成錯誤等級）
+        if r.status_code == 404 and "model_not_found" in r.text:
+            logger.warning(f"groq 模型 {model} 已下架或無權使用：請在 Render 設定 GROQ_MODEL 為 Groq 目前提供的模型")
         return None
     data = r.json()
     ch = data.get("choices") or []
@@ -766,7 +781,7 @@ def _groq(system: str, user: str, max_tokens: int, timeout: int) -> str | None:
     text = (ch[0].get("message") or {}).get("content", "").strip() or None
     if text:
         us = data.get("usage") or {}
-        _record_usage("groq", _model("groq"), us.get("prompt_tokens"), us.get("completion_tokens"))
+        _record_usage("groq", model, us.get("prompt_tokens"), us.get("completion_tokens"))
     return text
 
 

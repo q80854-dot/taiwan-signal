@@ -24,6 +24,8 @@ MIN_OOS_TRADES = 200            # 判定所需的最少 OOS 已定案筆數（�
 MIN_EFFECT_R = 0.05             # 最低經濟重要差異：留下組平均 R − 基準平均 R 的 95% CI 下界須超過
 N_BOOT = 2000
 BOOT_SEED = 20261112
+SCORE_SUBGROUP_MIN = 75         # 2026-12-21：被擋規則實驗的參考子群（＝現行做多門檻），只報告、不參與判定
+HOLM_ALPHA = 0.05               # 2026-12-21：Holm 校正參考區間的族系錯誤率
 
 
 def _keep_e01(f: dict) -> Optional[bool]:
@@ -311,6 +313,21 @@ def _blocked_window(exp: Dict, rows: List[Dict], oos: bool) -> Dict:
            "n_days": len(by_day), "avg_r": round(_mean(vals), 3) if vals else None, "avg_r_ci95": [lo, hi],
            "avg_r_ci95_twoway": [tlo, thi],
            "net_positive_rate": round(sum(1 for v in vals if v > 0) / len(vals) * 100, 1) if vals else None}
+    # ★ 2026-12-21：score ≥ 75（＝現行做多門檻）子群，只加欄位供參考；verdict 仍只看上面的全體。
+    # 分數缺漏的列不計入子群（不猜）。
+    s_by_day = {}
+    for r in final:
+        try:
+            ok = r.get("score") is not None and float(r["score"]) >= SCORE_SUBGROUP_MIN
+        except (TypeError, ValueError):
+            ok = False
+        if ok:
+            s_by_day.setdefault(r["bar_date"], []).append(r["champion_r"])
+    s_vals = [v for vs in s_by_day.values() for v in vs]
+    s_lo, s_hi = _boot_mean_ci(s_by_day) if s_vals else (None, None)
+    out["score75"] = {"min_score": SCORE_SUBGROUP_MIN, "n": len(s_vals), "n_days": len(s_by_day),
+                      "avg_r": round(_mean(s_vals), 3) if s_vals else None, "avg_r_ci95": [s_lo, s_hi],
+                      "note": "參考欄位：不參與 verdict；訊號日叢集拔靴 95% CI，叢集 < 5 日時不估。"}
     if not oos:
         out["verdict"] = "exploratory_only"
         out["verdict_note"] = "探索期：不得作為採用依據。"
@@ -351,7 +368,8 @@ def _load_rows() -> List[Dict]:
     shadow.ensure_table()
     with store._conn() as conn:
         rs = [dict(r) for r in conn.execute(
-            "SELECT bar_date, ticker, kind, direction, status, champion_r, champion_status, features, alt_exits, expire_days "
+            "SELECT bar_date, ticker, kind, direction, status, score, champion_r, champion_status, features, alt_exits, "
+            "expire_days "
             "FROM shadow_signals WHERE kind IN ('candidate','rejected') ORDER BY bar_date").fetchall()]
     for r in rs:
         try:
@@ -456,9 +474,80 @@ def evaluate(exp_id: str, rows: Optional[List[Dict]] = None) -> Dict:
     return {"ok": True, **meta, "exploratory": _window(exp, rows, oos=False), "oos": _window(exp, rows, oos=True)}
 
 
+def _holm_reference(estimates: List[Dict], alpha: float = HOLM_ALPHA) -> Dict[str, Dict]:
+    """★ 2026-12-21 Holm 校正後的參考區間（只報告，不參與任何 verdict）。
+
+    estimates：[{key, family, est, lo, hi}]，lo/hi 為原本的 95% 拔靴區間。同一 family 內：
+    - 以 95% 區間反推標準誤 se＝(hi−lo)/(2×1.96)，常態近似 p 值（H0：效果＝0，雙尾）；
+    - Holm 逐步：依 p 由小到大，第 i 名的 α_i＝α/(m−i+1)；第一個未拒絕之後的名次沿用該步的 α（不再放寬）；
+    - 校正後區間＝把原區間兩側各自依 z(1−α_i/2)/1.96 等比放寬（保留拔靴區間的不對稱）。
+    沒有估計值或區間的實驗仍計入 m（保守），p 視為 1、區間不估。"""
+    from statistics import NormalDist
+    nd = NormalDist()
+    z95 = nd.inv_cdf(0.975)
+    fams: Dict[str, List[Dict]] = {}
+    for e in estimates:
+        fams.setdefault(e.get("family") or FROZEN_AT, []).append(e)
+    out: Dict[str, Dict] = {}
+    for fam, items in fams.items():
+        m = len(items)
+        scored = []
+        for e in items:
+            est, lo, hi = e.get("est"), e.get("lo"), e.get("hi")
+            ok = None not in (est, lo, hi) and hi > lo
+            se = (hi - lo) / (2 * z95) if ok else None
+            p = (min(1.0, max(0.0, 2 * (1 - nd.cdf(abs(est) / se)))) if se else 1.0) if ok else 1.0
+            scored.append((p, e, ok))
+        scored.sort(key=lambda x: (x[0], str(x[1].get("key"))))
+        still, frozen_alpha = True, None
+        for i, (p, e, ok) in enumerate(scored, start=1):
+            a_i = alpha / (m - i + 1) if frozen_alpha is None else frozen_alpha
+            rej = still and p <= a_i
+            if still and not rej:
+                still, frozen_alpha = False, a_i
+            ci = [None, None]
+            if ok:
+                k = nd.inv_cdf(1 - a_i / 2) / z95
+                est, lo, hi = e["est"], e["lo"], e["hi"]
+                ci = [round(est - (est - lo) * k, 3), round(est + (hi - est) * k, 3)]
+            out[e["key"]] = {"family": fam, "m": m, "rank": i, "p_approx": round(p, 4) if ok else None,
+                             "alpha_adj": a_i, "reject": bool(rej) if ok else False,
+                             "estimate": e.get("est"), "ci95_raw": [e.get("lo"), e.get("hi")], "ci_adj": ci}
+    return out
+
+
+def _primary_oos(ev: Dict):
+    """各類實驗樣本外主要終點（估計值、95% 區間）；與 verdict 使用的是同一組數字。"""
+    o = ev.get("oos") or {}
+    if ev.get("type") == "blocked_rule":
+        est, ci = o.get("avg_r"), o.get("avg_r_ci95")
+    elif ev.get("type") == "alt_exit":
+        est, ci = o.get("diff"), o.get("diff_ci95")
+    else:
+        est, ci = o.get("diff_kept_minus_baseline"), o.get("diff_ci95")
+    ci = ci or [None, None]
+    return est, ci[0], ci[1]
+
+
 def report() -> Dict:
     rows = _load_rows()
+    exps = ([evaluate(e["id"], rows) for e in REGISTRY]
+            + [evaluate_blocked(e["id"], rows) for e in BLOCKED_REGISTRY]
+            + [evaluate_alt_exit(e["id"], rows) for e in ALT_EXIT_REGISTRY])
+    ests = []
+    for ev in exps:
+        if ev.get("id"):
+            est, lo, hi = _primary_oos(ev)
+            ests.append({"key": ev["id"], "family": ev.get("family") or FROZEN_AT, "est": est, "lo": lo, "hi": hi})
+    holm = _holm_reference(ests)
+    for ev in exps:
+        if ev.get("id") in holm:
+            ev["holm_ref"] = holm[ev["id"]]
     return {"ok": True, "frozen_at": FROZEN_AT, "oos_start": OOS_START,
+            "holm_reference": {"alpha": HOLM_ALPHA, "method": "Holm 逐步校正（同一 family 內；常態近似由 95% 拔靴區間反推）",
+                               "families": {f: sum(1 for v in holm.values() if v["family"] == f)
+                                            for f in sorted({v["family"] for v in holm.values()})},
+                               "note": "參考欄位：校正後區間只供判讀多重比較的影響，verdict 仍依 decision_rule 原規則，不因此改變。"},
             "primary_endpoint": "Champion 分批淨 R（僅已定案樣本）：留下組平均 − 基準平均，訊號日叢集拔靴 95% CI",
             "decision_rule": {"min_oos_days": MIN_OOS_DAYS, "min_oos_trades_kept": MIN_OOS_TRADES,
                               "min_effect_r": MIN_EFFECT_R,
@@ -467,9 +556,7 @@ def report() -> Dict:
                               "fragile": "日叢集 CI 下界 > min_effect_r，但二維拔靴（訊號日 × 股票）CI 下界 ≤ 0",
                               "robustness": "supported 須同時通過二維拔靴（2026-11-12 加入，早於任何樣本外資料）",
                               "family_size": len(REGISTRY) + len(BLOCKED_REGISTRY) + len(ALT_EXIT_REGISTRY)},
-            "experiments": [evaluate(e["id"], rows) for e in REGISTRY]
-                           + [evaluate_blocked(e["id"], rows) for e in BLOCKED_REGISTRY]
-                           + [evaluate_alt_exit(e["id"], rows) for e in ALT_EXIT_REGISTRY],
+            "experiments": exps,
             "note": "純影子評估：不改正式訊號、不寫設定、不自動升級。supported 也只代表『可以提案』，"
                     "仍須人工審查回撤、尾端風險與可成交性，並經使用者同意。同時評估多個實驗有多重比較問題，"
                     "新增實驗須另立編號並更新 family_size。"}

@@ -287,6 +287,49 @@ def _auc(scores, y):
     return float(auc)
 
 
+def _log_loss(p, y, eps=1e-15):
+    """★ 2026-12-21 二元 log loss（交叉熵，越低越好）；機率夾在 [eps, 1−eps] 避免無限大。只報告、不進晉升閘門。"""
+    p = np.asarray(p, dtype=float); y = np.asarray(y, dtype=float)
+    m = np.isfinite(p) & np.isfinite(y)
+    if not m.any():
+        return None
+    p = np.clip(p[m], eps, 1 - eps); y = y[m]
+    return float(-np.mean(y * np.log(p) + (1 - y) * np.log(1 - p)))
+
+
+def _pr_auc(scores, y):
+    """★ 2026-12-21 PR-AUC（平均精確度 AP＝Σ(R_k − R_{k−1})·P_k；同分視為同一門檻）。隨機基準＝正例比例。
+    沒有正例回 None。只報告、不進晉升閘門。"""
+    s = np.asarray(scores, dtype=float); y = np.asarray(y, dtype=float)
+    m = np.isfinite(s) & np.isfinite(y)
+    s, y = s[m], y[m]
+    n_pos = float((y == 1).sum())
+    if n_pos == 0 or len(s) == 0:
+        return None
+    order = np.argsort(-s, kind="mergesort")
+    s, y = s[order], y[order]
+    tp = np.cumsum(y == 1); k = np.arange(1, len(s) + 1)
+    last = np.r_[s[1:] != s[:-1], True]                 # 每個門檻（同分組）的最後一個位置
+    tp, k = tp[last], k[last]
+    prec = tp / k
+    rec = tp / n_pos
+    d_rec = np.diff(np.r_[0.0, rec])
+    return float(np.sum(d_rec * prec))
+
+
+def _prob_metrics(p, y, rule=None) -> dict:
+    """log loss、PR-AUC（模型），以及規則分數的 PR-AUC 與隨機基準（正例比例）。"""
+    p = np.asarray(p, dtype=float); y = np.asarray(y, dtype=float)
+    ll = _log_loss(p, y); pa = _pr_auc(p, y)
+    out = {"log_loss": round(ll, 4) if ll is not None else None,
+           "pr_auc": round(pa, 4) if pa is not None else None,
+           "pr_auc_base_rate": round(float(y.mean()), 4) if len(y) else None}
+    if rule is not None:
+        rp = _pr_auc(rule, y)
+        out["base_pr_auc"] = round(rp, 4) if rp is not None else None
+    return out
+
+
 def _paired_auc(model, rule, y) -> dict:
     """★ 2026-12-20 審查 M03：模型與規則基準的 AUC 要在「兩者都有值」的同一批樣本上比。
     auc_lift＝交集上的模型 AUC − 交集上的規則 AUC；另列模型全樣本 AUC、配對筆數、規則缺失率、交集類別分布。
@@ -392,7 +435,10 @@ def _walkforward_eval(parsed, y, scores, rmult, k: int = 5, l2: float = 1.0, mod
         w, b = _fit_logreg(Xs, y, l2=l2)
     else:
         mean = std = w = np.zeros(0); b = 0.0; prep = None
+    pm = _prob_metrics(oof[val], y[val], scores[val]) if val.any() else {}
     return {"n_eval": int(val.sum()), "model_auc": model_auc, "base_auc": base_auc, "brier": brier,
+            "log_loss": pm.get("log_loss"), "pr_auc": pm.get("pr_auc"), "base_pr_auc": pm.get("base_pr_auc"),
+            "pr_auc_base_rate": pm.get("pr_auc_base_rate"),
             "pairing": pairing, "prep": prep,
             "oos_sel_net_r": oos_sel_net_r, "oos_sel_n": oos_sel_n,
             "deciles": deciles, "cols": cols, "mean": mean, "std": std, "w": w, "b": b}
@@ -518,7 +564,9 @@ def _walkforward_eval_dated(parsed, y, scores, rmult, bar_dates, end_dates, end_
             "model_auc": round(model_auc, 4) if model_auc is not None else None,
             "base_auc": round(base_auc, 4) if base_auc is not None else None,
             "brier": brier, "oos_sel_net_r": oos_sel_net_r, "oos_sel_n": oos_sel_n,
-            "deciles": deciles, "protocol": protocol, "pairing": pairing}
+            "deciles": deciles, "protocol": protocol, "pairing": pairing,
+            **(_prob_metrics(oof[val], y[val], scores[val]) if val.any() else
+               {"log_loss": None, "pr_auc": None, "base_pr_auc": None, "pr_auc_base_rate": None})}
 
 
 def factor_ablation(direction: str = "buy", k: int = 5, l2: float = 1.0) -> dict:
@@ -597,7 +645,11 @@ def train_and_eval(k: int = 5, l2: float = 1.0, persist: bool = True, target: st
            "baseline_auc_rule_score": round(ba, 4) if ba is not None else None,
            "auc_lift": (_round_pairing(pri.get("pairing")) or {}).get("auc_lift"),   # ★ M03：交集上的差
            "auc_pairing": _round_pairing(pri.get("pairing")),
-           "brier": pri["brier"], "deciles": pri["deciles"], "top_features": coef[:15],
+           "brier": pri["brier"],
+           # ★ 2026-12-21：只報告，不進晉升閘門（PR-AUC 的隨機基準＝pr_auc_base_rate＝驗證段正例比例）
+           "log_loss": pri.get("log_loss"), "pr_auc": pri.get("pr_auc"), "base_pr_auc": pri.get("base_pr_auc"),
+           "pr_auc_base_rate": pri.get("pr_auc_base_rate"),
+           "deciles": pri["deciles"], "top_features": coef[:15],
            "n_features": len(cols), "trained_at": time.strftime("%Y-%m-%d %H:%M:%S")}
     out["target"] = target
     out["label_definition"] = TARGETS[target]
@@ -608,7 +660,8 @@ def train_and_eval(k: int = 5, l2: float = 1.0, persist: bool = True, target: st
             c = train_and_eval(k=k, l2=l2, persist=False, target="champion")
             out["champion_target"] = {kk: c.get(kk) for kk in (
                 "ok", "reason", "n", "min_samples", "n_eval", "eval_method", "win_base_rate", "model_auc",
-                "baseline_auc_rule_score", "auc_lift", "brier", "label_definition")}
+                "baseline_auc_rule_score", "auc_lift", "brier", "log_loss", "pr_auc", "pr_auc_base_rate",
+                "label_definition")}
         except Exception as _e:
             out["champion_target"] = {"ok": False, "reason": "error", "error": str(_e)}
     if dated_ok:
@@ -617,7 +670,7 @@ def train_and_eval(k: int = 5, l2: float = 1.0, persist: bool = True, target: st
             "n_eval": ev["n_eval"],
             "model_auc": round(lma, 4) if lma is not None else None,
             "base_auc": round(lba, 4) if lba is not None else None,
-            "brier": ev["brier"],
+            "brier": ev["brier"], "log_loss": ev.get("log_loss"), "pr_auc": ev.get("pr_auc"),
             "note": "按筆數 n//(k+1) 切分、無 purge（審查 M01 指出的洩漏口徑）——僅供對照，"
                     "與主數字差距大代表原評估受標籤成熟洩漏影響。"}
         out["dated_note"] = ("主口徑＝dated（按決策日切分＋purge：訓練標籤實現日須早於驗證首日"
@@ -1017,8 +1070,10 @@ def _challengers_m03(ds, k, embargo_days, incumbent):
         auc = _auc(ph, yh)
         selm = ph > 0.5
         sn = int(selm.sum())
+        _pm = _prob_metrics(ph, yh)          # ★ 2026-12-21：只報告，不進晉升閘門
         return {"auc": round(auc, 4) if auc is not None else None,
                 "brier": round(float(np.mean((ph - yh) ** 2)), 4),
+                "log_loss": _pm["log_loss"], "pr_auc": _pm["pr_auc"],
                 "sel_net_r": round(float(rh[selm].mean()), 3) if sn >= 1 else None, "sel_n": sn,
                 "n_train": len(tr), "n_purged": n_p, "n_quarantined": n_q}
 

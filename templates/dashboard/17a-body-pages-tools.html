@@ -196,7 +196,7 @@
         <div style="font-size:11px;color:var(--t3)" id="ad-stamp"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn" onclick="fetchLearning()">重新整理</button>
-          <button class="btn" onclick="adLogout()">登出</button>
+          <button class="btn" onclick="adLogout()" title="只結束後台管理登入（不會登出網站帳號）；離開本頁也會自動鎖定">鎖定後台</button>
         </div>
       </div>
       <div id="ad-alerts"></div>
@@ -255,7 +255,7 @@
 
       <div class="sec-label"><div class="bar"></div><div class="tx">學習結果</div></div>
       <div id="lr-note"></div>
-      <div class="panel card"><div class="panel-body" id="lr-edge"></div><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>組別</th><th>已結算</th><th title="出場標籤為停利（目標 1／2／3）的比例，不等於獲利比例">觸及停利率</th><th title="扣除成本後淨 R 大於 0 的比例">淨 R 為正</th><th>平均 R</th><th>獲利因子</th><th>盈虧比</th><th title="每筆 R 的平均÷標準差，不是年化的帳戶夏普值">每筆 R 穩定度</th><th>最長連敗</th><th>平均最大浮盈 R</th><th>平均最大回撤 R</th><th>平均持有天數</th><th>累積 R</th></tr></thead><tbody id="lr-groups"></tbody></table></div><div id="lr-exits" style="font-size:11px;color:var(--t3);padding:8px 14px"></div></div>
+      <div class="panel card"><div class="panel-body" id="lr-edge"></div><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>組別</th><th>已結算</th><th title="出場標籤為停利（目標 1／2／3）的比例，不等於獲利比例">觸及停利率</th><th title="扣除成本後淨 R 大於 0 的比例">淨 R 為正</th><th>平均 R（Research 單次出場）</th><th>獲利因子</th><th>盈虧比</th><th title="每筆 R 的平均÷標準差，不是年化的帳戶夏普值">每筆 R 穩定度</th><th>最長連敗</th><th>平均最大浮盈 R</th><th>平均最大回撤 R</th><th>平均持有天數</th><th>累積 R</th></tr></thead><tbody id="lr-groups"></tbody></table></div><div id="lr-exits" style="font-size:11px;color:var(--t3);padding:8px 14px"></div></div>
       <div class="sec-label"><div class="bar"></div><div class="tx">蒙地卡羅模擬（本期經驗分布重抽樣）</div></div>
       <div class="panel card"><div class="panel-body"><div id="lr-mc"></div>
         <div style="font-size:12px;color:var(--t2);margin:12px 0 6px">累積淨 R（已成熟訊號按決策日歸因 · 非帳戶資金曲線 · 淨 R＝費後，估列滑價/手續費/證交稅、放空含借券費）</div>

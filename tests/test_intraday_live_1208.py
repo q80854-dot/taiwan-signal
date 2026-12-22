@@ -363,8 +363,8 @@ def test_frontend_breaks_line_on_gaps_and_drops_bad_times():
     d = re.search(r'<path d="(M[^"]+)" fill="none"', out).group(1)
     assert d.count("M") == 2                           # 09:02→09:30 相隔 28 分鐘：斷開成兩段
     assert "1.00" not in out and "沒有取得資料" in out  # 09:75、14:10 不畫
-    # 最高／最低標實際取點（昨收 27000 不算進最低；2026-12-08 Codex 第 2 輪）
-    assert "最高 27110.00" in out and "最低 27060.00" in out and "昨收 27000.00" in out
+    # 取樣高／取樣低標實際取點（12/21 E03 改名，全天正式高低以官方日線為準）（昨收 27000 不算進最低；2026-12-08 Codex 第 2 輪）
+    assert "取樣高 27110.00" in out and "取樣低 27060.00" in out and "昨收 27000.00" in out
 
 
 def test_frontend_prev_close_must_be_previous_weekday():
@@ -388,7 +388,8 @@ def _mi5():
 def test_backfill_parse_real_official_response():
     import index_backfill
     pts = index_backfill.parse(_mi5(), "20261207")
-    assert len(pts) == 271 and pts[0] == ("09:00", 40963.46) and pts[-1] == ("13:30", 38886.28)
+    # 09:00:00 那一筆（40963.46）是開盤前的昨收，不能當 09:00 的點（12/21 外部審查 E03）；改用 09:00:05
+    assert len(pts) == 271 and pts[0] == ("09:00", 40456.67) and pts[-1] == ("13:30", 38886.28)
     assert all(t.endswith(tuple("0123456789")) and len(t) == 5 for t, _ in pts)
     assert index_backfill.parse({"stat": "很抱歉，沒有符合條件的資料!"}, "20261208") == []      # 還沒公布
     assert index_backfill.parse({"stat": "OK", "title": "115年12月08日 每5秒指數統計", "fields": ["x"], "data": []}, "20261208") is None
@@ -451,12 +452,12 @@ def test_round2_single_point_is_drawn_and_labels_do_not_overlap():
     ser = {"date": "2026-12-08", "series": {"TAIEX": [["09:01", 27060.0]]}, "prev": {"TAIEX": 27000.0}, "last": {}}
     out = _run("2026-12-08", HIST, ser)
     assert "今日分時尚未累積" not in out and 'stroke-linecap="round"' in out     # 唯一一點畫成小點
-    assert "取點 27060.00" in out and "最高" not in out.split("<div class=\"o-inset")[0]
+    assert "取點 27060.00" in out and "取樣高" not in out.split("<div class=\"o-inset")[0]
     # 昨收與最低點幾乎同高：昨收標籤改放左邊
     ser2 = {"date": "2026-12-08", "series": {"TAIEX": [["09:01", 27001.0], ["09:02", 27300.0]]},
             "prev": {"TAIEX": 27000.0}, "last": {}}
     out2 = _run("2026-12-08", HIST, ser2)
-    assert re.search(r'left:4px;top:[^"]*">昨收 27000.00', out2) and re.search(r'right:4px;top:[^"]*">最低 27001.00', out2)
+    assert re.search(r'left:4px;top:[^"]*">昨收 27000.00', out2) and re.search(r'right:4px;top:[^"]*">取樣低 27001.00', out2)
 
 
 def test_round2_today_daily_does_not_use_stale_prev_close():
@@ -638,7 +639,7 @@ def test_round3_close_hi_lo_merge_and_official_aria():
     ser = {"date": "2026-12-08", "series": {"TAIEX": [["09:01", 28000.0], ["09:02", 28001.0]]},
            "prev": {"TAIEX": 27000.0}, "last": {}, "official": {"TAIEX": {"n": 271}}}
     out = _run("2026-12-08", HIST, ser, open_=False)
-    assert "最高 28001.00／最低 28000.00" in out and "證交所官方每 5 秒指數統計，每分鐘一點" in out
+    assert "取樣高 28001.00／取樣低 28000.00" in out and "證交所官方每 5 秒指數統計，每分鐘一點" in out
 
 
 # ── 2026-12-08 Claude 子代理審查 ──

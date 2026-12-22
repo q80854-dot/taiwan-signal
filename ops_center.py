@@ -94,6 +94,59 @@ def _shadow_stats(ctx: Dict) -> Dict:
     return ctx["_shadow"]
 
 
+def _freshness_status(ctx: Dict) -> Dict:
+    """資料新鮮度兩張卡片共用（資料品質、部署管理的資料版本），一次 build 只算一次。"""
+    if "_fresh" not in ctx:
+        import freshness
+        try:
+            ctx["_fresh"] = freshness.status()
+        except Exception as e:
+            ctx["_fresh"] = e
+    if isinstance(ctx["_fresh"], Exception):
+        raise ctx["_fresh"]
+    return ctx["_fresh"]
+
+
+# ───────── 版本首次上線時間（12/21 外部審查 R07） ─────────
+DEPLOY_SEEN_PREFIX = "deploy_seen:"
+
+
+def deploy_seen_key(commit: str) -> str:
+    return f"{DEPLOY_SEEN_PREFIX}{commit}"
+
+
+def record_deploy_seen(commit: Optional[str], now: Optional[float] = None) -> Optional[bool]:
+    """開機時呼叫一次（app.py 啟動段）：meta `deploy_seen:<commit>`＝這一版第一次開機的時間。已有就不覆寫
+    （重啟、同版本多個實例都以最先寫入者為準）。這是本模組唯一的寫入，維運中心讀取路徑不會呼叫。
+    commit 取不到（本機、測試）就不寫，回 None——不拿空字串或猜的版本當鍵。回傳是否執行成功。"""
+    if not commit:
+        return None
+    try:
+        from state_store import store
+        t = float(now if now is not None else time.time())
+        return bool(store.set_meta_if_absent(deploy_seen_key(commit), {
+            "at": t, "at_tpe": datetime.fromtimestamp(t, tz=TZ_TPE).strftime("%Y-%m-%d %H:%M:%S")}))
+    except Exception as e:
+        logger.warning(f"record_deploy_seen: {type(e).__name__}")
+        return False
+
+
+def _deploy_first_seen(commit: Optional[str]) -> Optional[str]:
+    """這一版首次上線（台北時間）。沒有 commit → None（顯示「—」）；查無紀錄 → 「沒有紀錄」；資料庫讀不到 → 「讀不到」。"""
+    if not commit:
+        return None
+    from state_store import store
+    st, v = store.read_meta(deploy_seen_key(commit))
+    if st == "error":
+        return "讀不到"
+    if st != "ok" or not isinstance(v, dict) or not v.get("at"):
+        return "沒有紀錄（這一版開機時沒寫入）"
+    try:
+        return datetime.fromtimestamp(float(v["at"]), tz=TZ_TPE).strftime("%Y-%m-%d %H:%M")
+    except Exception:
+        return "讀不到"
+
+
 def _backup_result(last: Dict) -> Optional[str]:
     """相容舊格式（{ok, match}，2026-12-04 第一版）。"""
     if last.get("result"):
@@ -283,10 +336,9 @@ def card_model(c: Dict, ctx: Dict) -> None:
 
 # ───────── 6. 資料品質 ─────────
 def card_data(c: Dict, ctx: Dict) -> None:
-    import freshness
     import source_health
     import official_pack
-    fr = freshness.status()
+    fr = _freshness_status(ctx)
     items = fr.get("items", [])
     late = [i for i in items if i.get("status") == "late"]
     unknown = [i for i in items if i.get("status") == "unknown"]
@@ -362,6 +414,19 @@ def card_deploy(c: Dict, ctx: Dict) -> None:
     _fact(c, "目前版本（commit）", ctx.get("commit"))
     _fact(c, "策略設定版本", ctx.get("config_version"))
     _fact(c, "本次啟動", f"{_tpe(ctx.get('proc_start'))}（已運行 {_hours(ctx.get('uptime_s'))}）" if ctx.get("proc_start") else None)
+    # 12/21 R07：這一版第一次開機的時間（重啟不會改）與目前的資料版本（各資料集的資料日期）
+    try:
+        first = _deploy_first_seen(ctx.get("commit"))
+    except Exception as e:
+        logger.warning(f"ops_center deploy_seen: {type(e).__name__}")
+        first = "讀不到"
+    _fact(c, "此版首次上線", first)
+    try:
+        dv = _freshness_status(ctx).get("version")
+    except Exception as e:
+        logger.warning(f"ops_center data_version: {type(e).__name__}")
+        dv = "讀不到"
+    _fact(c, "資料版本", dv)
     c["state"] = "part"
     c["note"] = ("回滾：GitHub 對該次合併按 Revert，Render 會自動重新部署。"
                  "部署紀錄與一鍵回滾需要 Render API 金鑰（第二階段，由你在 Render 設定）")
