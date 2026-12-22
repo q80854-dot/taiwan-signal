@@ -91,6 +91,10 @@ async function fetchLiveStrip(){
     const [d,sr]=await Promise.all([
       fetch('/api/intraday/overview',{cache:'no-store'}).then(r=>r.json()),
       fetch('/api/intraday/series',{cache:'no-store'}).then(r=>r.ok?r.json():{_err:true}).catch(()=>({_err:true}))]);
+    if(!!(d&&d.restricted)){     /* 12/22 OWNER-1222-MIS-OWNER-ONLY：會員與訪客不輪詢、不顯示盤中值，只留說明與官方連結 */
+      if(_liveStripT){clearInterval(_liveStripT);_liveStripT=null;}
+      el.hidden=false;el.innerHTML=iaNoteHTML(true);
+      const w0=document.getElementById('ov-live-wrap');if(w0)w0.hidden=true;return;}
     const _hasIdx=!!(d.indices&&Object.keys(d.indices).length),_b0=d.breadth||{};
     /* 指數讀不到但廣度有資料（例如 Yahoo 補到個股）時，廣度照常顯示、指數區標「—」；盤中照常輪詢（Codex 12/08） */
     // 12/16 系統審查：原本收盤、週末也每 30 秒輪詢，離開頁面後仍持續。改為只在盤中、且停在會顯示它的頁面時更新

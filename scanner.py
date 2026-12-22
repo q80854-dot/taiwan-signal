@@ -3816,7 +3816,11 @@ class TWScanEngine:
                 time.sleep(0.5)
             try:    # sent→delivered 對帳：只有 Telegram 真收下才標 delivered
                 import shadow
-                shadow.mark_delivered(deliveries)
+                # ★ 2026-12-22 OWNER-1222-SCANNER-FLAGS：只標本次資料日的列（與 mark_sent 同一個值），不標到更早的舊列。
+                # 續做不重新掃描，self._exp_bar_date 可能是重啟後的 None 或更早掃描留下的值：依同一規則重算
+                # （續做只在定案時窗內執行，與原本 08:20 掃描算出的資料日相同）。
+                _bd = self._expected_bar_date() if resume else self._exp_bar_date
+                shadow.mark_delivered(deliveries, bar_date=_bd)
                 self._session_note_delivered(deliveries)
             except Exception as e:
                 logger.warning(f"_push_premarket: mark_delivered 失敗: {e}")
@@ -3967,7 +3971,9 @@ class TWScanEngine:
             time.sleep(0.5)
         try:    # sent→delivered 對帳：只有 Telegram 真收下才標 delivered
             import shadow
-            shadow.mark_delivered(deliveries)
+            # ★ 2026-12-22 OWNER-1222-SCANNER-FLAGS：只標本次資料日的列（與 mark_sent 同一個值）。16:30 當天還沒有
+            # 候選列（22:00 才寫入）→ 這裡不標任何列，由 22:00 shadow.backfill_session_marks 依同一資料日補標。
+            shadow.mark_delivered(deliveries, bar_date=self._exp_bar_date)
             self._session_note_delivered(deliveries)
         except Exception as e:
             logger.warning(f"_push_signals: mark_delivered 失敗: {e}")

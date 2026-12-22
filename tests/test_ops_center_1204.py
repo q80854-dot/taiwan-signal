@@ -12,7 +12,7 @@ import app as app_module
 import ops_center
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-KEYS = ["site", "research", "db", "security", "model", "data", "tests", "deploy"]
+KEYS = ["site", "research", "db", "security", "model", "data", "tests", "deploy", "slo"]   # 12/22 加服務水準目標
 STATES = {"ok", "warn", "fail", "part", "na", "unk"}
 
 
@@ -69,7 +69,7 @@ def test_owner_gets_eight_cards(owner):
         assert c["state"] in STATES and c["title"] and isinstance(c["facts"], list)
         for f in c["facts"]:
             assert len(f) == 2 and isinstance(f[1], str) and f[1] != "None"   # 缺值顯示「—」，不顯示 None
-    assert sum(j["counts"].values()) == 8
+    assert sum(j["counts"].values()) == len(KEYS)
     by = _by(j)   # 尚未接上的功能照實標示，不假裝正常
     assert by["tests"]["state"] == "na" and by["deploy"]["state"] == "part" and by["model"]["state"] == "part"
 
@@ -80,7 +80,7 @@ def test_one_broken_card_does_not_break_others(monkeypatch):
     monkeypatch.setattr(ops_center, "CARDS", [(k, t, s, boom if k == "db" else fn) for k, t, s, fn in ops_center.CARDS])
     j = ops_center.build({})
     by = _by(j)
-    assert len(j["cards"]) == 8 and by["db"]["state"] == "unk" and "讀不到" in by["db"]["note"]
+    assert len(j["cards"]) == len(KEYS) and by["db"]["state"] == "unk" and "讀不到" in by["db"]["note"]
     assert by["db"]["title"] == "資料庫" and by["tests"]["state"] == "na"
 
 
@@ -107,7 +107,7 @@ def test_no_ddl_from_ops(monkeypatch):
     # 直接呼叫（登入牆本身的既有建表檢查不在這次範圍）
     with app_module.app.test_request_context("/api/admin/ops"):
         j = ops_center.snapshot(app_module._ops_context)
-    assert len(j["cards"]) == 8
+    assert len(j["cards"]) == len(KEYS)
 
 
 def test_concurrent_refresh_builds_once(monkeypatch):

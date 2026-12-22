@@ -233,6 +233,7 @@ def cl(monkeypatch):
 
 
 def test_api_member_can_read_and_date_rules(cl, monkeypatch, fake):
+    monkeypatch.setattr(members, "viewer_is_owner", lambda: True)   # 12/22 OWNER-1222-MIS-OWNER-ONLY：盤中資料只給站主
     mk, calls = fake
     seen = []
 

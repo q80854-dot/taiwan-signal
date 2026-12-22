@@ -62,7 +62,7 @@ def api_fundamentals_radar():
         except _rb.Pending:
             h = _core._RADAR_CACHE.get(kind)
             if h and _t.time() - h[0] < _core._VIEW_STALE_MAX:
-                _core._no_resp_cache()
+                _core._mark_stale()        # 12/22：沿用上一份名單 → X-Data-Stale
                 return _core._radar_resp(dict(h[1], stale=True, stale_fetched_at=h[0]))
             return _core._pending_response("月營收與估值")
     except Exception as e:
@@ -143,7 +143,7 @@ def api_material_news():
             if not (isinstance(_e0, dict) and isinstance(_e0.get("data"), dict)):
                 return _core._pending_response("重大訊息")
             news_map, ok, _stale_at = _e0["data"], (_fu._cache.get("material_news_fetch_ok") or {}).get("data") is True, _e0.get("ts")
-            _core._no_resp_cache()
+            _core._mark_stale()            # 12/22：沿用上一份 → X-Data-Stale
         name_map = {}
         try:
             for s in build_universe():
@@ -339,7 +339,8 @@ def api_instrument(ticker: str):
     沒有就 503＋load_failed（前端顯示可重試）。背景組好的結果 60 秒內重試直接拿到。"""
     import finmind_data as _fmd
     import req_budget as _rb
-    key = f"instrument:{ticker.upper()}:{'co' if _fmd._CACHE_ONLY.get() else 'full'}"
+    # 12/22 OWNER-1222-MIS-OWNER-ONLY：會員版不含 MIS 盤中報價，與站主版分開存
+    key = f"instrument:{ticker.upper()}:{'co' if _fmd._CACHE_ONLY.get() else 'full'}:{_core.intraday_access.role_tag()}"
     try:
         out, lg = _core._bounded_payload(key, lambda: _instrument_build(ticker), _core._INSTR_WAIT)
     except _rb.Pending:
@@ -393,6 +394,11 @@ def _instrument_build(ticker: str) -> dict:
             if info2 is not None:
                 t = t2; info = info2
                 out["ticker"] = t
+        if info and not _core.intraday_access.allowed() and (
+                info.get("intraday_base") or info.get("phase_unknown") or info.get("live")):
+            # 12/22 OWNER-1222-MIS-OWNER-ONLY：底表這一列是 MIS 備援抓的盤中值 → 會員版價格留空，不拿來充數
+            info.update({k: None for k in ("close", "change", "change_pct", "open", "high", "low", "volume_lots")
+                         if k in info}, live_hidden=True)
         out["info"] = info
         if info is None:
             try:
@@ -426,7 +432,8 @@ def _instrument_build(ticker: str) -> dict:
     try:
         import realtime
         _inf = out.get("info") or {}
-        _q = realtime.get_quote(code, _inf.get("market"))
+        # 12/22 OWNER-1222-MIS-OWNER-ONLY：會員與訪客不查 MIS（頁首維持官方日行情與它的資料日期）
+        _q = realtime.get_quote(code, _inf.get("market")) if _core.intraday_access.allowed() else None
         if _inf.get("price_is_ref") and not _inf.get("no_trade_today") and not _inf.get("no_trade_date"):
             # 備援列沒有成交價、close 只是昨收，且不確定有沒有成交：頁首價格與漲跌留空（第 18 輪）
             _inf.update({"close": None, "change": None, "change_pct": None})
@@ -465,6 +472,8 @@ def _instrument_build(ticker: str) -> dict:
                          "volume_lots": _q.get("volume_lots"), "quote_applied": True,
                          "live": bool(_q.get("live")), "quote_time": _q.get("time"), "quote_source": _q.get("source")})
         out["quote"] = _q
+        if not _core.intraday_access.allowed():
+            out["quote_restricted"] = {"note": _core.intraday_access.NOTE, "link": _core.intraday_access.MIS_PAGE}
     except Exception as e:
         out["quote_error"] = str(e)
     try:

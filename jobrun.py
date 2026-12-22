@@ -150,6 +150,24 @@ def rows(occ_date: str, ensure: bool = True) -> Dict[str, Dict]:
     return {dict(r)["job"]: dict(r) for r in rs}
 
 
+def history(job: str, since: str, until: Optional[str] = None, ensure: bool = False) -> Dict:
+    """2026-12-22 SLO：某個排程在一段日期內每天的紀錄，與整張表最早的紀錄日（紀錄從哪天開始有）。
+    ensure=False（預設）：只讀，不建表；表不存在時拋例外，由呼叫端降級（維運中心顯示「讀不到」）。
+    回傳 {"rows": {occ_date: row}, "first_date": 最早 occ_date 或 None}。"""
+    if ensure:
+        ensure_table()
+    from state_store import store
+    q, args = "SELECT * FROM job_runs WHERE job=? AND occ_date>=?", [job, since]
+    if until:
+        q += " AND occ_date<=?"
+        args.append(until)
+    with store._conn() as conn:
+        rs = conn.execute(q, tuple(args)).fetchall()
+        first = conn.execute("SELECT MIN(occ_date) AS d FROM job_runs").fetchone()
+    first_date = dict(first).get("d") if first is not None else None
+    return {"rows": {dict(r)["occ_date"]: dict(r) for r in rs}, "first_date": first_date}
+
+
 def _is_trading(d: datetime) -> Optional[bool]:
     try:
         import freshness

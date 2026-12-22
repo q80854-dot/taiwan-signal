@@ -1,4 +1,4 @@
-"""站主維運中心（2026-12-04）：把分散在各站主 API 的狀態集中成 8 張卡片。
+"""站主維運中心（2026-12-04）：把分散在各站主 API 的狀態集中成 8 張卡片（2026-12-22 加第 9 張「服務水準目標」）。
 
 原則：
 - 只讀：只查記憶體與資料庫；整段在 data_fetcher.no_network() 下執行（休市表快取未命中也不連外，
@@ -432,6 +432,228 @@ def card_deploy(c: Dict, ctx: Dict) -> None:
                  "部署紀錄與一鍵回滾需要 Render API 金鑰（第二階段，由你在 Render 設定）")
 
 
+# ───────── 9. 服務水準目標（2026-12-22 站主核准，決策項 8；定義與量法限制見 docs/ops/SLO.md） ─────────
+# 每項回傳同一格式：目標、目前值、期間、樣本數、狀態（met 達成／missed 未達成／insufficient 資料不足／unavailable 讀不到）。
+# 資料不足一律不判為達成；讀不到值為 None、畫面顯示「—」並寫出原因，不補假值。
+SLO_FINAL_TARGET_PCT = 99.0       # ① 08:20 正式訊號定案成功率
+SLO_FINAL_WINDOW = 30             #    近 30 個交易日
+SLO_FINAL_MIN_DAYS = 20           #    至少 20 個交易日的紀錄才判定達成
+SLO_FINAL_LOOKBACK_DAYS = 75      #    往回找交易日的日曆天上限（過年長假也夠湊滿 30 個交易日）
+SLO_API_TARGET_MS = 3000          # ② 首頁主要 API p95
+SLO_API_MIN_N = 100               #    首頁 API 合計至少 100 次請求才判定達成
+SLO_API_ROUTE_MIN_N = 20          #    單一路由至少 20 次才拿它的 p95 判定（太少的 p95 不可靠）
+SLO_PUSH_TARGET_PCT = 98.0        # ③ 推播平台接受率
+SLO_PUSH_DAYS = 30                #    近 30 天（日曆天，含今天）
+SLO_PUSH_MIN_N = 30               #    分母（已到終局的推播）至少 30 則才判定
+# 首頁（總覽）一開就打的 API（路由模板）：42-today-history.js 開頁 fetchState()（39-learning-positions.js 的 /api/state，
+# 每 30 秒刷新）；41-overview.js 的 v9Pulse()（/api/market、/api/market/breadth、/api/taifex、/api/market/turnover、
+# /api/index/history）。不含會員自選股（因人而異）與盤中即時報價（只在盤中、依賴 MIS）。
+HOME_API_ROUTES = ("/api/state", "/api/market", "/api/market/breadth", "/api/taifex", "/api/market/turnover",
+                   "/api/index/history")
+_SLO_STATUS_ZH = {"met": "達成", "missed": "未達成", "insufficient": "資料不足", "unavailable": "讀不到"}
+
+
+def _slo(key: str, name: str, target, target_text: str) -> Dict:
+    return {"key": key, "name": name, "target": target, "target_text": target_text, "value": None, "value_text": "—",
+            "period": "—", "n": None, "n_text": "—", "status": "unavailable", "reason": None}
+
+
+def _strict_trading(d: datetime) -> bool:
+    """嚴格交易日判斷：休市表與颱風紀錄都無法確定時丟出例外（不當成交易日硬算）。"""
+    import freshness
+    return bool(freshness.is_trading_day(d, freshness._holiday_strict))
+
+
+def slo_final(now: Optional[datetime] = None, history_fn: Optional[Callable] = None,
+              trading_fn: Optional[Callable] = None) -> Dict:
+    """① 08:20 正式訊號定案成功率：近 30 個交易日中，job_runs 的 final 在當天 08:58（含 08:55 備援）前成功
+    （ok 或合法零訊號 zero）的比例。沒有紀錄、失敗、被擋、晚於 08:58 才成功都算未成功。
+    紀錄開始以前的日子不算（不是失敗，是沒有量）；交易日判斷不明的日子不算，另列天數。
+    first_ok_at 是 12/21 才加的欄位：更早的成功列沒有首次成功時間，只看結果，另列天數。"""
+    import jobrun
+    due = jobrun.EXPECTED["final"][1]
+    r = _slo("final", "08:20 正式訊號定案成功率", SLO_FINAL_TARGET_PCT,
+             f"≥ {SLO_FINAL_TARGET_PCT:g}%，近 {SLO_FINAL_WINDOW} 個交易日、{due} 前完成")
+    now = now or datetime.now(TZ_TPE)
+    today = now.date()
+    since = (today - timedelta(days=SLO_FINAL_LOOKBACK_DAYS)).isoformat()
+    try:
+        h = (history_fn or (lambda s, u: jobrun.history("final", s, u, ensure=False)))(since, today.isoformat())
+    except Exception as e:
+        logger.warning(f"ops_center slo_final: {type(e).__name__}")
+        r["reason"] = "排程紀錄讀不到（資料庫）"
+        return r
+    rows, first = h.get("rows") or {}, h.get("first_date")
+    if not first:
+        r["status"], r["n"], r["n_text"] = "insufficient", 0, "0 個交易日"
+        r["reason"] = "還沒有任何排程紀錄"
+        return r
+    trading_fn = trading_fn or _strict_trading
+    days, unsure = [], 0
+    d = today if now.strftime("%H:%M") >= due else today - timedelta(days=1)
+    for _ in range(SLO_FINAL_LOOKBACK_DAYS + 1):
+        if len(days) >= SLO_FINAL_WINDOW or d.isoformat() < first:
+            break
+        try:
+            if trading_fn(datetime(d.year, d.month, d.day, 12, 0, tzinfo=TZ_TPE)):
+                days.append(d.isoformat())
+        except Exception:
+            unsure += 1
+        d -= timedelta(days=1)
+    ok, no_time, failed = 0, 0, []
+    for ds in days:
+        row = rows.get(ds) or {}
+        t = row.get("first_ok_at")
+        good = row.get("result") in ("ok", "zero")
+        if good and t:
+            good = str(t)[:10] == ds and str(t)[11:16] <= due
+        elif good:
+            no_time += 1
+        if good:
+            ok += 1
+        else:
+            failed.append(ds)
+    n = len(days)
+    r["n"] = n
+    r["n_text"] = f"{n} 個交易日" + (f"（另 {unsure} 天交易日判斷不明，不計）" if unsure else "") + \
+        (f"（其中 {no_time} 天是舊紀錄，只有結果、沒有首次成功時間）" if no_time else "")
+    if not n:
+        r["status"] = "insufficient"
+        r["reason"] = f"排程紀錄自 {first} 起，期間內還沒有交易日"
+        return r
+    r["value"] = round(ok / n * 100, 1)
+    r["value_text"] = f"{r['value']:g}%（{ok}／{n}）" + (f"；未成功：{'、'.join(failed[:3])}" if failed else "")
+    r["period"] = f"{days[-1]}～{days[0]}"
+    best = (ok + SLO_FINAL_WINDOW - n) / SLO_FINAL_WINDOW * 100       # 剩下的交易日全部成功最多能到多少
+    if n >= SLO_FINAL_MIN_DAYS:
+        r["status"] = "met" if r["value"] >= SLO_FINAL_TARGET_PCT else "missed"
+    elif best < SLO_FINAL_TARGET_PCT:
+        r["status"] = "missed"
+        r["reason"] = f"樣本 {n} 個交易日，但已有未成功的日子，湊滿 {SLO_FINAL_WINDOW} 個交易日也達不到目標"
+    else:
+        r["status"] = "insufficient"
+        r["reason"] = f"排程紀錄自 {first} 起才有，目前只有 {n} 個交易日（至少 {SLO_FINAL_MIN_DAYS} 個才判定）"
+    return r
+
+
+def slo_home_api(perf: Optional[Dict] = None) -> Dict:
+    """② 首頁主要 API 伺服器端 p95：mem_watch.perf_snapshot() 的每路由統計（本次啟動後累計，不跨部署）。
+    判定看「樣本夠的路由中最慢的 p95」：任一路由 p95 超過 3 秒＝未達成；全部不超過且合計樣本夠＝達成。"""
+    r = _slo("home_api", "首頁主要 API p95", SLO_API_TARGET_MS, f"≤ {SLO_API_TARGET_MS / 1000:g} 秒，每支首頁 API 各自計算")
+    try:
+        if perf is None:
+            import mem_watch
+            perf = mem_watch.perf_snapshot()
+    except Exception as e:
+        logger.warning(f"ops_center slo_home_api: {type(e).__name__}")
+        r["reason"] = "延遲統計讀不到"
+        return r
+    routes = perf.get("routes") or {}
+    r["period"] = f"{perf.get('since') or '—'} 起（本次啟動後累計，重新部署會歸零）"
+    seen = [(k, routes[k]) for k in HOME_API_ROUTES if (routes.get(k) or {}).get("n")]
+    total = sum(int(v.get("n") or 0) for _, v in seen)
+    r["n"] = total
+    r["n_text"] = f"{total} 次請求（{len(seen)}／{len(HOME_API_ROUTES)} 支 API 有紀錄）"
+    if not seen:
+        r["status"] = "insufficient"
+        r["value_text"] = "—，部署後累積中"
+        r["reason"] = "本次啟動後首頁 API 還沒有請求紀錄"
+        return r
+    judged = [(k, v) for k, v in seen if int(v.get("n") or 0) >= SLO_API_ROUTE_MIN_N and v.get("p95_ms") is not None]
+    pool = judged or [(k, v) for k, v in seen if v.get("p95_ms") is not None]
+    if not pool:
+        r["status"] = "insufficient"
+        r["value_text"] = "—，部署後累積中"
+        r["reason"] = "首頁 API 還算不出 p95"
+        return r
+    wk, wv = max(pool, key=lambda kv: kv[1]["p95_ms"])
+    r["value"] = int(wv["p95_ms"])
+    r["value_text"] = f"最慢 {wk} p95 {r['value']} ms（{wv.get('n')} 次）"
+    if judged and r["value"] > SLO_API_TARGET_MS:
+        r["status"] = "missed"
+    elif judged and total >= SLO_API_MIN_N:
+        r["status"] = "met"
+    else:
+        r["status"] = "insufficient"
+        r["reason"] = (f"部署後累積中：合計 {total} 次（至少 {SLO_API_MIN_N} 次、且單支至少 {SLO_API_ROUTE_MIN_N} 次"
+                       "才判定）")
+    return r
+
+
+def slo_push(now: Optional[datetime] = None) -> Dict:
+    """③ 推播平台接受率：投遞帳本（逐收件人）近 30 天訊號類推播，Telegram 接受 ÷（接受＋結果不明＋被拒）。
+    pending／retryable／sending 還沒到終局，不算分母。"""
+    import delivery
+    r = _slo("push", "推播平台接受率", SLO_PUSH_TARGET_PCT, f"≥ {SLO_PUSH_TARGET_PCT:g}%，近 {SLO_PUSH_DAYS} 天訊號推播")
+    now = now or datetime.now(TZ_TPE)
+    until = now.date()
+    since = until - timedelta(days=SLO_PUSH_DAYS - 1)
+    r["period"] = f"{since.isoformat()}～{until.isoformat()}"
+    try:
+        s = delivery.ledger_summary(category="signal", since=since.isoformat(), until=until.isoformat(), ensure=False)
+    except Exception as e:
+        logger.warning(f"ops_center slo_push: {type(e).__name__}")
+        r["reason"] = "投遞帳本讀不到（資料庫）"
+        return r
+    den = int(s.get("denominator") or 0)
+    pend = int(s.get("pending") or 0)
+    r["n"] = den
+    r["n_text"] = f"{den} 則（逐收件人）" + (f"，另 {pend} 則還沒到終局，不計" if pend else "")
+    if not den:
+        r["status"] = "insufficient"
+        r["reason"] = "期間內沒有已到終局的訊號推播"
+        return r
+    rate = s.get("accept_rate")
+    r["value"] = rate
+    r["value_text"] = f"{rate:g}%（接受 {s.get('accepted', 0)}／{den}）" if rate is not None else "—"
+    if rate is None:
+        r["status"], r["reason"] = "unavailable", "接受率算不出來"
+    elif den < SLO_PUSH_MIN_N:
+        r["status"] = "insufficient"
+        r["reason"] = f"樣本 {den} 則（至少 {SLO_PUSH_MIN_N} 則才判定）"
+    else:
+        r["status"] = "met" if rate >= SLO_PUSH_TARGET_PCT else "missed"
+    return r
+
+
+def slo_items(ctx: Dict) -> List[Dict]:
+    """三個目標各自計算；一項出錯只影響那一項（標讀不到），不影響其他兩項。"""
+    out = []
+    for key, name, fn in (("final", "08:20 正式訊號定案成功率", slo_final), ("home_api", "首頁主要 API p95", slo_home_api),
+                          ("push", "推播平台接受率", slo_push)):
+        try:
+            out.append(fn())
+        except Exception as e:
+            logger.warning(f"ops_center slo {key}: {type(e).__name__}")
+            x = _slo(key, name, None, "—")
+            x["reason"] = "這一項暫時讀不到"
+            out.append(x)
+    return out
+
+
+def card_slo(c: Dict, ctx: Dict) -> None:
+    items = slo_items(ctx)
+    for it in items:
+        st = _SLO_STATUS_ZH.get(it.get("status"), "讀不到")
+        parts = [st, f"目前 {it.get('value_text') or '—'}", f"期間 {it.get('period') or '—'}",
+                 f"樣本 {it.get('n_text') or '—'}"]
+        if it.get("reason"):
+            parts.append(str(it["reason"]))
+        _fact(c, f"{it.get('name')}（目標 {it.get('target_text')}）", "｜".join(parts))
+    c["slo"] = items
+    sts = [it.get("status") for it in items]
+    if "missed" in sts:
+        c["state"] = "warn"
+        c["note"] = "有目標未達成：" + "、".join(it["name"] for it in items if it.get("status") == "missed") + \
+            "。定義與量法見 docs/ops/SLO.md"
+    elif sts and all(s == "met" for s in sts):
+        c["state"] = "ok"
+        c["note"] = "三項目標皆達成。定義與量法見 docs/ops/SLO.md"
+    else:
+        c["state"] = "unk"
+        c["note"] = "有目標資料不足或讀不到，不判為達成（不足的不會當成正常）。定義與量法見 docs/ops/SLO.md"
+
+
 # 卡片註冊表：(key, 標題, 範圍, 讀取函式)。標題與函式放一起，例外處理不必靠函式名稱反查。
 CARDS: List[Tuple[str, str, str, Callable[[Dict, Dict], None]]] = [
     ("site", "正式網站", "服務健康度", card_site),
@@ -442,6 +664,7 @@ CARDS: List[Tuple[str, str, str, Callable[[Dict, Dict], None]]] = [
     ("data", "資料品質", "來源、缺漏及時效", card_data),
     ("tests", "自動化測試", "測試通過與失敗", card_tests),
     ("deploy", "部署管理", "版本、紀錄及回滾", card_deploy),
+    ("slo", "服務水準目標", "定案、首頁速度及推播", card_slo),     # 2026-12-22 決策項 8
 ]
 
 

@@ -749,7 +749,7 @@ def _valid_day(v) -> Optional[str]:
 
 
 def ledger_summary(category: Optional[str] = "signal", since: Optional[str] = None,
-                   until: Optional[str] = None) -> Dict:
+                   until: Optional[str] = None, ensure: bool = True) -> Dict:
     """投遞帳本口徑的推播結果摘要（2026-12-21 外部審查 E11／R01）。
     逐收件人計算（帳本一列＝一則訊息對一位收件人），只算原列；補發子列不另算，但原列沒有被接受、
     其補發子列被 Telegram 接受時，這一列算 accepted（resolved_by_resend 另列筆數）。
@@ -759,8 +759,10 @@ def ledger_summary(category: Optional[str] = "signal", since: Optional[str] = No
       pending   pending／retryable／sending：還沒到終局，不納入分母、另列
     接受率＝accepted ÷ (accepted＋unknown＋rejected)，分母為 0 回 None（畫面顯示「—」，不補 0% 或 100%）。
     since／until：YYYY-MM-DD（含當天），比對帳本場次鍵的日期（台北交易日，訊號＝進場日）。
-    category：同 recent（"signal"＝報告以外，"report"＝站主報告，None＝全部）。讀取失敗丟出例外，由呼叫端降級。"""
-    ensure_table()
+    category：同 recent（"signal"＝報告以外，"report"＝站主報告，None＝全部）。讀取失敗丟出例外，由呼叫端降級。
+    ensure=False（2026-12-22 維運中心 SLO 用）：只讀、不建表不補欄位；表不存在時丟出例外。"""
+    if ensure:
+        ensure_table()
     from state_store import store
     since_d, until_d = _valid_day(since), _valid_day(until)
     where, args = [], []

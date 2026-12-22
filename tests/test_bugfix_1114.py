@@ -80,7 +80,7 @@ def test_second_scan_same_day_still_pushes_new_signals(monkeypatch):
     monkeypatch.setattr(tb, "send_alert", lambda *a, **k: None)
     monkeypatch.setattr(scanner_mod.time, "sleep", lambda s: None)
     import shadow
-    monkeypatch.setattr(shadow, "mark_delivered", lambda d: None)
+    monkeypatch.setattr(shadow, "mark_delivered", lambda d, bar_date=None: None)
     eng = TWScanEngine()
     monkeypatch.setattr(eng, "_apply_notify_prefs", lambda sigs: sigs)
     eng._push_signals([{"ticker": "2330.TW", "code": "2330", "name": "台積電"}], {}, {})

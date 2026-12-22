@@ -42,6 +42,7 @@ def _login(c, email):
 
 # ── Codex #8：盤中走勢 API 在資料庫讀取失敗時要回 503，不能回「今日成功、走勢為空」 ──
 def test_intraday_series_db_error_is_503(cl, monkeypatch):
+    monkeypatch.setattr(members, "viewer_is_owner", lambda: True)   # 12/22 OWNER-1222-MIS-OWNER-ONLY：盤中資料只給站主
     from state_store import store
     monkeypatch.setattr(store, "read_meta", lambda k: ("error", None))
     _login(cl, "someone@example.com")
@@ -49,6 +50,7 @@ def test_intraday_series_db_error_is_503(cl, monkeypatch):
 
 
 def test_intraday_series_missing_is_empty_ok(cl, monkeypatch):
+    monkeypatch.setattr(members, "viewer_is_owner", lambda: True)   # 12/22 OWNER-1222-MIS-OWNER-ONLY：盤中資料只給站主
     from state_store import store
     monkeypatch.setattr(store, "read_meta", lambda k: ("missing", None))
     _login(cl, "someone@example.com")

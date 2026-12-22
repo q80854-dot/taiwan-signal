@@ -268,10 +268,9 @@ def test_api_member_gets_pool_rows_only_and_nothing_registered(clock, monkeypatc
     rows0 = {k: dict(v) for k, v in realtime._hot_rows.items()}
     pool0 = list(realtime._hot_pool["pairs"])
     j = cl.get("/api/quotes/live", headers={"X-LQ-Codes": "2330,6488,9999,<x>,2330"}).get_json()
-    assert j["ok"] and j["market_open"] is True and set(j["quotes"]) == {"2330"}
-    q = j["quotes"]["2330"]
-    assert q["price"] == 101.0 and q["change"] == 2.0 and q["source"] == "證交所 MIS" and q["time"] == "10:15:03"
-    assert q["date"] == TODAY and 0 <= q["age_sec"] <= 10
+    # 12/22 OWNER-1222-MIS-OWNER-ONLY：取得授權前會員拿不到任何盤中報價，只拿說明與證交所連結
+    assert j["ok"] is False and j["restricted"] is True and j["quotes"] == {} and j["market_open"] is True
+    assert j["link"].startswith("https://mis.twse.com.tw/")
     assert realtime._hot_rows == rows0 and realtime._hot_pool["pairs"] == pool0   # 只讀：不登記、不改任何狀態
     assert cl.get("/api/quotes/live?codes=2330").get_json()["quotes"] == {}     # 代號只收標頭（不放網址）
 

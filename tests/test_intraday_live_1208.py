@@ -207,6 +207,7 @@ def cl(monkeypatch):
 
 
 def test_series_endpoint_returns_last(cl, monkeypatch):
+    monkeypatch.setattr(members, "viewer_is_owner", lambda: True)   # 12/22 OWNER-1222-MIS-OWNER-ONLY：盤中資料只給站主
     from state_store import store
     cur = {"date": _today(), "series": {"TAIEX": [["09:05", 27100.0]]}, "prev": {"TAIEX": 27000.0},
            "last": {"TAIEX": _ix(27100.0, "09:05:00")}}
@@ -264,7 +265,7 @@ def test_frontend_uses_today_live_ohlc_before_official_daily():
     st = dict(_stats(out))
     assert st["開盤"] == "27050.00" and st["最高"] == "27300.00" and st["最低"] == "26950.00"
     assert st["現價"] == "27250.00" and st["漲跌點"] == "+250.00" and st["振幅"] == "1.30%"
-    assert "今日證交所即時行情（11:00 取點，盤中約每分鐘更新）" in out and "12/7 證交所日線" not in out
+    assert "今日證交所盤中快照（11:00 取點，盤中約每分鐘更新）" in out and "12/7 證交所日線" not in out
     # 橫軸依時間：09:01 在最左附近，11:00 在 120/270 處（不是拉滿整張圖）
     d = re.search(r'<path d="(M[^"]+)" fill="none"', out).group(1)
     xs = [float(m) for m in re.findall(r"[ML]([\d.]+),", d)]
@@ -293,7 +294,7 @@ def test_frontend_without_live_shows_old_daily_marked_not_today():
     # last 不是今天的：不能當今天
     ser2 = dict(ser, last={"TAIEX": {"price": 1.0, "open": 1.0, "high": 1.0, "low": 1.0, "time": "11:00:00", "date": "2026-12-07"}})
     out2 = _run("2026-12-08", HIST, ser2)
-    assert "今日證交所即時行情" not in out2
+    assert "今日證交所盤中快照" not in out2
     # 缺值顯示「—」，不補
     ser3 = dict(ser, last={"TAIEX": {"price": 27100.0, "open": None, "high": None, "low": None, "time": "09:00:05", "date": "2026-12-08"}},
                 prev={"TAIEX": 27000.0})
@@ -632,7 +633,7 @@ def test_round3_frontend_prev_and_last_checks():
     # 盤外成交時間的 MIS 最新值不當今日收盤
     ser2 = dict(ser, last={"TAIEX": dict(ser["last"]["TAIEX"], time="13:30:59")})
     out = _run("2026-12-08", old, ser2, open_=False)
-    assert "今日證交所即時行情" not in out
+    assert "今日證交所盤中快照" not in out
 
 
 def test_round3_close_hi_lo_merge_and_official_aria():

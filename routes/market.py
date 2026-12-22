@@ -23,7 +23,7 @@ def api_world():
         from data_fetcher import fetch_world_board_web
         d = fetch_world_board_web()
         if d.get("stale"):
-            _core._no_resp_cache()   # 舊整板（標 stale）不進回應快取，背景抓好後下一次請求就拿新的
+            _core._mark_stale()   # 舊整板（標 stale）不進回應快取、加 X-Data-Stale（12/22），背景抓好後下一次請求就拿新的
         return jsonify(d)
     except _rb.Pending:
         return _core._pending_response("國際行情")
@@ -87,7 +87,7 @@ def api_index_history():
         import data_fetcher as _df
         _mm = _df._index_missing_months(pts, max(1, min(months, 24))) if pts else []   # 由同一份序列算，不會配錯
         if lg:
-            _core._no_resp_cache()
+            _core._mark_stale()            # 12/22：沿用上一份 → X-Data-Stale，不進回應快取
         return jsonify({"ok": bool(pts), "months": max(1, min(months, 24)),
                         **({"stale": True, "fetched_at": lg.get("fetched_at")} if lg else {}),
                         "missing_months": [f"{m[:4]}-{m[4:]}" for m in _mm],     # 官方暫時查不到的月份（前端斷線並註明）
@@ -112,7 +112,7 @@ def api_market_turnover():
             return jsonify({"ok": False, "load_failed": True, "pending": True, "days": [],
                             "error": "成交統計向證交所讀取中，請稍後重試"})
         if lg:
-            _core._no_resp_cache()
+            _core._mark_stale()            # 12/22：沿用上一份 → X-Data-Stale，不進回應快取
         return jsonify({"ok": bool(st), "source": "臺灣證券交易所 FMTQIK（上市）",
                         **({"stale": True, "fetched_at": lg.get("fetched_at")} if lg else {}),
                         "days": [{"d": k, **st[k]} for k in sorted(st)]})
@@ -254,7 +254,8 @@ def api_market_inst_rank():
     if not flow:
         return jsonify({"error": "法人資料暫時讀不到", "load_failed": True}), 503
     c = _core._INST_RANK_CACHE
-    mk = (info.get("date"), info.get("source"), bool(info.get("stale")))     # 同一份資料、同一組標示才算命中（UI5 合併審查 12/06）
+    mk = (info.get("date"), info.get("source"), bool(info.get("stale")),     # 同一份資料、同一組標示才算命中（UI5 合併審查 12/06）
+          _core.intraday_access.role_tag())          # 12/22：價格欄是否含盤中即時值依看的人不同，分開存
     if c["v"] is not None and c["k"] is flow and c.get("m") == mk and _t.time() - c["t"] < 60:
         return jsonify(c["v"])
     with _core._INST_RANK_LOCK:
@@ -411,6 +412,8 @@ def api_quotes_live():
     代號放在請求標頭 X-LQ-Codes（不放網址：平台的請求日誌可能記下網址參數，自選股內容不能進日誌）。
     不在盤中回 market_open=false。"""
     import realtime
+    if not _core.intraday_access.allowed():       # ★ 2026-12-22 OWNER-1222-MIS-OWNER-ONLY：盤中即時資料只給站主
+        return jsonify(_core.intraday_access.restricted_payload(quotes={}, market_open=realtime.market_open()))
     codes = []
     for x in (request.headers.get("X-LQ-Codes") or "")[:1000].split(",")[:60]:
         c = x.strip().split(".")[0].upper()
@@ -438,6 +441,8 @@ def api_quote(code):
         import realtime
         from stock_universe import build_full_universe
         c = code.split(".")[0].upper()
+        if not _core.intraday_access.allowed():       # ★ 2026-12-22 OWNER-1222-MIS-OWNER-ONLY：盤中即時資料只給站主
+            return jsonify(_core.intraday_access.restricted_payload(code=c))
         if not _core._re.fullmatch(r"[0-9A-Z]{4,6}", c):
             return jsonify({"ok": False, "code": c, "error": "代號格式不正確"}), 404
         mk = None
@@ -491,6 +496,8 @@ def api_intraday_overview():
     try:
         import realtime, time as _t
         from state_store import store
+        if not _core.intraday_access.allowed():       # ★ 2026-12-22 OWNER-1222-MIS-OWNER-ONLY：盤中即時資料只給站主
+            return jsonify(_core.intraday_access.restricted_payload(market_open=realtime.market_open()))
         snap = store.get_meta("intraday_snapshot") or {}
         at = snap.get("at")
         age = round(_t.time() - at) if at else None
@@ -550,6 +557,8 @@ def api_intraday_series():
     try:
         import realtime
         from state_store import store
+        if not _core.intraday_access.allowed():       # ★ 2026-12-22 OWNER-1222-MIS-OWNER-ONLY：盤中即時資料只給站主
+            return jsonify(_core.intraday_access.restricted_payload(market_open=realtime.market_open()))
         # 12/06 系統檢查：資料庫讀取失敗要回 503，不能當成「今天還沒有走勢」回空序列
         st, cur = store.read_meta("index_intraday")
         if st == "error":
@@ -572,6 +581,24 @@ def api_intraday_series():
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
+def _ik_notices(store, want):
+    """當日 K 線頁附帶的全站市場公告（kind='market'，會員與站主都看得到的公開通知）。"""
+    import realtime
+    notices = []
+    try:
+        for e in store.get_events(limit=30, public_only=True):
+            try:
+                t = _core.datetime.fromisoformat(str(e.get("ts"))).astimezone(realtime.TZ)
+            except (TypeError, ValueError):
+                continue
+            if e.get("kind") == "market" and t.strftime("%Y-%m-%d") == want:
+                notices.append({"time": t.strftime("%H:%M"), "title": str(e.get("title") or "")[:120],
+                                "body": str(e.get("body") or "")[:240]})
+    except Exception as _e:
+        _core.logger.warning(f"api_intraday_kline notices: {_e}")
+    return notices[:6]
+
+
 @_core.app.route("/api/intraday/kline")
 def api_intraday_kline():
     """加權指數當日 1 分 K（2026-12-08 站主：今日分時做成完整看盤的當日 K 線圖，官方與備援可即時切換）。
@@ -581,6 +608,8 @@ def api_intraday_kline():
         import intraday_kline as ik, realtime
         import data_fetcher as _dfm
         from state_store import store
+        # ★ 2026-12-22 OWNER-1222-MIS-OWNER-ONLY：K 線只給站主；會員仍拿得到下面的全站市場公告（公開通知，非行情資料）
+        _restricted = not _core.intraday_access.allowed()
         src = (request.args.get("source") or "auto").strip().lower()
         if src not in ("auto",) + ik.SOURCES:
             src = "auto"
@@ -595,6 +624,11 @@ def api_intraday_kline():
             ymd = prev_td.replace("-", "")
             prev = _dfm.prev_trading_day(_core.datetime.strptime(prev_td, "%Y-%m-%d").replace(tzinfo=realtime.TZ))
         want = f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}"
+        if _restricted:
+            d = _core.intraday_access.restricted_payload(market_open=realtime.market_open(), date=want,
+                                                         is_today=ymd == now.strftime("%Y%m%d"), trading_day=trading)
+            d["notices"] = _ik_notices(store, want)
+            return jsonify(d)
         mis = None
         try:
             _l = (store.get_meta("index_last") or {}).get("TAIEX")
@@ -619,19 +653,7 @@ def api_intraday_kline():
         d["is_today"] = ymd == now.strftime("%Y%m%d")
         d["trading_day"] = trading
         d["market_open"] = realtime.market_open()
-        notices = []
-        try:
-            for e in store.get_events(limit=30, public_only=True):
-                try:
-                    t = _core.datetime.fromisoformat(str(e.get("ts"))).astimezone(realtime.TZ)
-                except (TypeError, ValueError):
-                    continue
-                if e.get("kind") == "market" and t.strftime("%Y-%m-%d") == want:
-                    notices.append({"time": t.strftime("%H:%M"), "title": str(e.get("title") or "")[:120],
-                                    "body": str(e.get("body") or "")[:240]})
-        except Exception as _e:
-            _core.logger.warning(f"api_intraday_kline notices: {_e}")
-        d["notices"] = notices[:6]
+        d["notices"] = _ik_notices(store, want)
         return jsonify(d)
     except Exception as e:
         _core.logger.warning(f"api_intraday_kline: {e}")
@@ -672,7 +694,7 @@ def api_market_extras():
         if not f:
             return _core._pending_response("交易限制名單")
         _pending = True
-        _core._no_resp_cache()
+        _core._mark_stale()                # 12/22：沿用上一份名單 → X-Data-Stale
     h = store.get_meta("short_hist") or {}
     st = market_extras.status()
     errs = f.get("errors")
@@ -751,7 +773,7 @@ def api_calendar():
             ex, wt = _rb.run("calendar_ex_watch", _both, _core._CAL_WAIT)
         except _rb.Pending:
             ex, wt = stored_fallback()
-            _core._no_resp_cache()
+            _core._mark_stale()            # 12/22：沿用快取／資料庫最後一份 → X-Data-Stale
         # ★ 2026-12-07 Codex 第 2 輪 HIGH：calendar_events 回的是共用快取物件，原地寫 mine 會讓站主與會員並行請求
         #   互相污染（會員拿到站主的 mine=true）。每次請求先複製一份再標記。
         import copy as _copy
