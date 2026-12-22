@@ -1589,8 +1589,16 @@ def snap_is_final(snap, now_ts) -> bool:
 
 
 def _get_live_snapshot():
-    """最近一次盤中快照（記憶體快取 20 秒）；過期或不是今天的回 None。"""
+    """最近一次盤中快照（記憶體快取 20 秒）；過期或不是今天的回 None。
+    ★ 2026-12-22 OWNER-1222-MIS-OWNER-ONLY：會員與訪客的網頁請求一律回 None（排行、類股、篩選、廣度、同業改用官方日行情，
+    照實標資料日期）；排程與掃描照舊。"""
     import time as _t
+    try:
+        import intraday_access
+        if not intraday_access.allowed():
+            return None
+    except Exception:
+        return None
     now = _t.time()
     if now - _live_cache["ts"] > 20:
         try:
@@ -1639,6 +1647,17 @@ def build_live_universe(force_refresh=False, include_backup=False) -> List[Dict]
     include_backup：盤中畫面（排行、類股、篩選、廣度、同業）才傳 True，合併 MIS 限流時備援補的報價，
     該列標 live_source="cnyes"／"yahoo"／"fugle"；其他呼叫端預設只用 MIS 官方報價（2026-12-08）。"""
     uni = build_full_universe(force_refresh)
+    try:
+        import intraday_access
+        _live_ok = intraday_access.allowed()
+    except Exception:
+        _live_ok = False
+    if not _live_ok:
+        # ★ 2026-12-22 OWNER-1222-MIS-OWNER-ONLY：會員與訪客不給盤中即時值。底表若是 MIS 備援抓的盤中列
+        # （intraday_base／phase_unknown／live），價格與漲跌改留空（不上排行、畫面顯示「—」），不拿來充數
+        _ks = ("close", "change", "change_pct", "open", "high", "low", "volume_lots", "trade_value")
+        return [dict(r, **{k: None for k in _ks if k in r}, live_hidden=True)
+                if (r.get("intraday_base") or r.get("phase_unknown") or r.get("live")) else r for r in uni]
     snap = _get_live_snapshot()
     if not snap:
         return uni

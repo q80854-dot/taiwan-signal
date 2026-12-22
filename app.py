@@ -35,6 +35,7 @@ except Exception as _e:
 
 # ★ 2026-10-06：日誌一律遮蔽 Telegram Bot Token（原本 Webhook 網址會連 token 一起寫進日誌）
 import re as _re
+import intraday_access  # 2026-12-22 盤中即時資料只給站主
 class _RedactFilter(logging.Filter):
     _pat = _re.compile(r"\d{8,}:[A-Za-z0-9_-]{30,}")
     # 12/06 系統檢查：FRED／FMP 等以網址參數帶金鑰，requests 連線錯誤會把整段網址（含金鑰）寫進日誌
@@ -96,6 +97,28 @@ def _no_resp_cache():
         pass
 
 
+def _mark_stale():
+    """★ 2026-12-22：這一次回的是「沿用上一份成功的資料」（stale）。除了不進兩層回應快取（_no_resp_cache），
+    另由 _stale_header（after_request）在 2xx 回應加 X-Data-Stale: 1——mem_watch 的延遲統計據此分出 2xx_stale
+    （大於 256KB 的回應不掃內文，只能靠這個標頭），站外工具也不用解析 JSON 就知道是舊資料。"""
+    try:
+        from flask import g as _g
+        _g._data_stale = True
+    except Exception:
+        pass
+    _no_resp_cache()
+
+
+def _stale_header(resp):
+    try:
+        from flask import g as _g
+        if getattr(_g, "_data_stale", False) and 200 <= resp.status_code < 300:
+            resp.headers["X-Data-Stale"] = "1"
+    except Exception:
+        pass
+    return resp
+
+
 def _no_resp_cache_flag() -> bool:
     try:
         from flask import g as _g
@@ -121,7 +144,8 @@ def _shared_cache(ttl: float):
             # 2026-12-06 V2 W04（TS-001）：原本把參數串成 "k=v&k=v" 字串，值裡含 & 或 = 時
             # 不同請求會得到同一個鍵（?a=1&b=2 與 ?a=1%26b%3D2）。改成結構化 tuple，名稱與值各自是一個元素。
             # 只排序參數名稱；同名多值保留原始順序（端點多用 .get() 取第一個值，?a=2&a=1 與 ?a=1&a=2 結果不同）。
-            key = (name, repr(a), tuple((k, repr(v)) for k, v in sorted(kw.items())), _args_key())
+            # ★ 2026-12-22：盤中即時資料只給站主 → 內容可能依看的人不同，鍵加上「看不看得到」
+            key = (name, repr(a), tuple((k, repr(v)) for k, v in sorted(kw.items())), _args_key(), intraday_access.role_tag())
             rv = _hit(key, _t.time())
             if rv is not None:
                 return rv
@@ -163,7 +187,8 @@ def _shared_cache(ttl: float):
                     if len(_RESP_CACHE) > 256:
                         for _k, _ in sorted(list(_RESP_CACHE.items()), key=lambda kv: kv[1][0])[:128]:
                             _RESP_CACHE.pop(_k, None)
-                hdr = [(k, v) for k, v in rv.headers.items() if k.lower() not in ("content-length", "content-type", "set-cookie")]
+                hdr = [(k, v) for k, v in rv.headers.items()
+                       if k.lower() not in ("content-length", "content-type", "set-cookie", "x-data-stale")]   # 12/22：stale 標頭不隨快取重播
                 _RESP_CACHE[key] = (_t.time(), rv.get_data(), rv.mimetype, hdr)
             return rv
         return wrapper
@@ -863,6 +888,7 @@ def _bounded_payload(key: str, build, budget: float, fresh_ttl: float = 60.0, st
         return _rb.run(key, _job, budget, join_budget=0.0 if lg else budget), None
     except _rb.Pending:
         if lg:
+            _mark_stale()          # 12/22：回應加 X-Data-Stale: 1，且不進回應快取（呼叫端不必各自記得）
             return lg[1], {"stale": True, "fetched_at": lg[0]}
         raise
 
@@ -1159,6 +1185,8 @@ _mem_watch.set_proc_start(_PROC_START)          # 12/21 F01：開機 10 分鐘�
 app.before_request(_mem_watch.before_request)
 # 12/21 F01：伺服器端延遲分布（依路由模板）。after_request 只記狀態類別；最先註冊＝最後執行，看到的是其他層改寫後的回應
 app.after_request(_mem_watch.note_response)
+# 12/22：沿用舊資料的回應加 X-Data-Stale: 1。註冊在 note_response 之後＝比它先執行，延遲統計看得到這個標頭
+app.after_request(_stale_header)
 app.teardown_request(lambda _exc: _mem_watch.after_request(request.path, _exc))
 app.before_request(admin_auth.guard)
 import members
@@ -1179,6 +1207,23 @@ except Exception as _e:
 import feedback
 app.register_blueprint(feedback.bp)   # 問題回報（會員送出、站主管理）
 app.before_request(members.gate)   # 登入牆：登入功能啟用後，/api/* 需登入（沒設 GOOGLE_CLIENT_ID／SECRET 時整個功能關閉）
+
+
+def _intraday_bind():
+    """★ 2026-12-22 OWNER-1222-MIS-OWNER-ONLY：記下這個請求看不看得到盤中即時資料（背景組裝工作沿用同一個值）。"""
+    from flask import g as _g
+    _g._ia_token = intraday_access.bind_request()
+
+
+def _intraday_unbind(_exc):
+    from flask import g as _g
+    tok = getattr(_g, "_ia_token", None)
+    if tok is not None:
+        intraday_access.reset(tok)
+
+
+app.before_request(_intraday_bind)
+app.teardown_request(_intraday_unbind)
 app.after_request(admin_auth.after)
 import protect
 protect.install(app)   # 流量湧入防護：全域限流、參數檢查、短時間快取、重端點並行上限、5xx 不外洩內容

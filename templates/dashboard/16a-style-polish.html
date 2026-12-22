@@ -207,5 +207,33 @@ html.force-mobile[data-theme]{--card-px:16px}
 /* ── 11. 動態：只保留回應操作的過場，時間 150–250ms；長於此的改短；減少動態時一律關閉 ── */
 html[data-theme] body .meter i{transition:width 240ms var(--mo-ease)}
 @media(prefers-reduced-motion:reduce){html[data-theme] body *{transition-duration:0s!important;animation:none!important}}
+
+/* ── 12. 矮螢幕桌機側欄（2026-12-22 站主核准決策項 12：只精簡、不改版面結構）──
+   1366×768 時會員可見的 15 個選單項目只看得到 9 個（側欄捲動區 478px、內容 784px）。
+   只在桌機寬度（≥1025px、滑鼠操作）且視窗高度 ≤ 820px 時：選單項目 38→32px（可點區域仍 ≥ 32px）、項目間距 1→0、
+   分組標題與品牌列、搜尋鈕、資料狀態卡、使用者列的上下留白縮小；字級不變（選單 14px、說明 11～13px，都在字級階梯上）。
+   觸控裝置（pointer:coarse）不套用，不削弱 44px 觸控規則；手機版（force-mobile）不套用。 */
+@media (min-width:1025px) and (max-height:820px) and (pointer:fine){
+  html[data-theme]:not(.force-mobile) body .side{margin:8px 0 8px 12px!important;height:calc(100vh - 16px)!important;padding:3px 0!important}
+  html[data-theme]:not(.force-mobile) body .side .sb9-brand{padding:2px 12px 0 18px!important}
+  html[data-theme]:not(.force-mobile) body .side .sb9-search{height:32px;margin:0 12px 2px}
+  html[data-theme]:not(.force-mobile) body .side .side-scroll{padding:0!important}
+  html[data-theme]:not(.force-mobile) body .side .nav-g{padding:3px 22px 0!important}
+  html[data-theme]:not(.force-mobile) body .side .nav{height:32px!important;margin-top:0!important;margin-bottom:0!important}
+  html[data-theme]:not(.force-mobile) body .side .nav>svg{padding:4px!important}
+  html[data-theme]:not(.force-mobile) body .side .sb9-foot{margin:3px 12px 1px!important;padding:7px 14px!important}
+  html[data-theme]:not(.force-mobile) body .side .sb9-fl{margin-top:3px;line-height:1.3}
+  html[data-theme]:not(.force-mobile) body .side .sb9-user{margin:0 12px 2px;padding:4px 6px 0}
+  html[data-theme]:not(.force-mobile) body .side .sb9-me{width:28px;height:28px}
+}
+
+/* ── 13. 總覽「今日狀態」卡（2026-12-22 決策項 12）：上下留白縮小（左右內距維持 --card-px，與其他卡片一致）；
+   卡內列距、欄標題位置在 42-today-history.js 的 v4oAttn。修前桌機約 219～239px，把行情卡往下推。 */
+html[data-theme] body #v4o-attn-card>.o-ch{padding-top:12px}
+html[data-theme] body #v4o-attn-card>.o-cb{padding-top:8px;padding-bottom:14px}
+
+/* ── 14. 策略學習頁統計卡（2026-12-22）：桌機 4 欄、平板與手機 2 欄（17a 行內預設 4 欄，這裡只在較窄時改 2 欄） ── */
+@media(max-width:1024px){html[data-theme]:not(.force-desktop) body #lr-progress.lr-kpg{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:repeat(2,minmax(0,1fr))!important}
 </style>
 </head>

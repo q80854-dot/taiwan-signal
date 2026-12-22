@@ -478,7 +478,7 @@ def _close_env(monkeypatch, push_res, alert_res):
     monkeypatch.setattr(eng, "_apply_notify_prefs", lambda s: s)
     monkeypatch.setattr(eng, "_session_note_delivered", lambda d: None)
     import shadow
-    monkeypatch.setattr(shadow, "mark_delivered", lambda d: None)
+    monkeypatch.setattr(shadow, "mark_delivered", lambda d, bar_date=None: None)
     return eng, alerts
 
 

@@ -12,20 +12,25 @@ function v4oAttn(){
   });
   if(window._v4oUnread)need.push(['brand',`${window._v4oUnread} 則未讀通知`,'events']);
   const dot=t=>t==='alert'?'var(--c-alert,var(--alert))':t==='warn'?'var(--c-warn,var(--warn))':'var(--c-brand,var(--acc))';
-  const nd=need.length?need.slice(0,4).map(([t,x,pg])=>`<div class="o-row2" style="align-items:flex-start;cursor:pointer" onclick="go('${pg}')"><span style="flex:none;width:8px;height:8px;border-radius:50%;margin-top:5px;background:${dot(t)}"></span><span style="flex:1;font-size:13px;line-height:19px">${v4oE(x)}</span></div>`).join('')
-    :(op===undefined?'<div class="o-lbl" style="padding:2px 0">載入中…</div>':'<div class="o-row2" style="align-items:center"><span style="color:var(--c-ok,var(--ok))">✓</span><span style="font-size:13px;color:var(--t2)">'+(document.documentElement.classList.contains('is-owner')?'你的持倉與通知':'你的通知')+'目前沒有需要處理的事</span></div>');
+  /* 12/22 決策項 12：只縮間距（列距 12→2、去列間分隔線），文字不刪 */
+  const R2='class="o-row2" style="padding:2px 0;border:0;gap:8px;';
+  const nd=need.length?need.slice(0,4).map(([t,x,pg])=>`<div ${R2}align-items:flex-start;cursor:pointer" onclick="go('${pg}')"><span style="flex:none;width:8px;height:8px;border-radius:50%;margin-top:6px;background:${dot(t)}"></span><span style="flex:1;font-size:13px;line-height:20px">${v4oE(x)}</span></div>`).join('')
+    :(op===undefined?'<div class="o-lbl" style="line-height:20px;padding:2px 0">載入中…</div>':'<div '+R2+'align-items:center"><span style="color:var(--c-ok,var(--ok))">✓</span><span style="font-size:13px;line-height:20px;color:var(--t2)">'+(document.documentElement.classList.contains('is-owner')?'你的持倉與通知':'你的通知')+'目前沒有需要處理的事</span></div>');
   let fr=null;try{fr=_frLast;}catch(e){}
   const it=(fr&&fr.items)||[],late=it.filter(i=>i.status==='late'),okN=it.filter(i=>i.status==='ok').length,unkN=it.filter(i=>i.status==='unknown').length,abN=it.filter(i=>i.status==='abnormal').length;
   const scanT=window._v4oScanT;
-  const frB=!fr?'<div class="o-lbl" style="padding:2px 0">資料狀態載入中…</div>'
-    :fr._err?'<div class="o-lbl" style="padding:2px 0">資料狀態暫時讀不到，稍後會自動重試</div>'
-    :(!it.length?'<div class="o-lbl" style="padding:2px 0">資料狀態未取得</div>'
-    :`<div style="display:flex;flex-direction:column;gap:6px">
-      <div style="display:flex;align-items:center;gap:8px"><span class="fresh-dot ${late.length||unkN||abN?'warn':'ok'}"></span><span style="font-size:13px">${okN}/${it.length} 項資料已是最新</span></div>
+  const L0='<div class="o-lbl" style="line-height:20px;padding:2px 0">',iss=late.length||unkN||abN;
+  /* 12/22 決策項 12：沒有延遲／異常／讀不到的項目時，資料狀態收成一行（最新筆數＋最後掃描＋檢查時間同一行）；有狀況照舊逐行列出 */
+  const tmB=fr&&!fr._err?`<span style="font-size:12px;line-height:20px;color:var(--t3)">${scanT?'最後掃描 '+v4oE(scanT)+' · ':''}檢查時間 ${fr.now?v4oE(String(fr.now).slice(5,16)):'—'}</span>`:'';
+  const frB=!fr?L0+'資料狀態載入中…</div>'
+    :fr._err?L0+'資料狀態暫時讀不到，稍後會自動重試</div>'
+    :(!it.length?L0+'資料狀態未取得</div>'
+    :`<div style="display:flex;flex-direction:column;gap:2px;padding:2px 0">
+      <div style="display:flex;align-items:center;flex-wrap:wrap;gap:0 8px"><span class="fresh-dot ${iss?'warn':'ok'}"></span><span style="font-size:13px;line-height:20px">${okN}/${it.length} 項資料已是最新</span>${iss?'':tmB}</div>
       ${late.length?`<div style="font-size:12px;line-height:17px;color:var(--c-warn,var(--warn))">尚未更新：${late.slice(0,3).map(i=>v4oE(i.name)).join('、')}${late.length>3?' 等 '+late.length+' 項':''}（多為官方尚未公布）</div>`:''}
       ${abN?`<div style="font-size:12px;line-height:17px;color:var(--c-warn,var(--warn))">${abN} 項資料日期不合理（超過今天或格式不對），不當成最新資料，系統會重抓</div>`:''}
       ${unkN?`<div style="font-size:12px;line-height:17px;color:var(--t3)">另有 ${unkN} 項${fr.calendar==='uncertain'?'應有日期暫時無法判斷，先不判定是否已更新':'目前讀不到資料日期（剛重啟或來源暫時讀不到）'}；缺的資料不會拿舊的充當今天的，詳見資料狀態頁</div>`:''}
-      <div style="font-size:11px;color:var(--t3)">${scanT?'最後掃描 '+v4oE(scanT)+' · ':''}檢查時間 ${fr.now?v4oE(String(fr.now).slice(5,16)):'—'}</div></div>`);
+      ${iss?`<div>${tmB}</div>`:''}</div>`);
   /* ★ 2026-12-02 Codex 實作規劃 U2 [10]：第一行固定回答「今天正式訊號定案了沒、幾檔」——合法零筆、未定案、休市各有文字，不用跨卡片拼湊 */
   /* Codex 第 5 輪：快取的定案狀態不是今天的（跨日沒重新整理）就不用，不把昨日定案說成今日；
      改顯示「暫時讀不到」而不是整列消失（Claude 第 6 輪） */
@@ -38,12 +43,14 @@ function v4oAttn(){
     let tone,txt,act='';
     if(tf.state==='done'){tone='ok';txt=(tf.sent==null||tf.sent==='')?`今日已定案（訊號檔數暫時讀不到）${tfAt?'（'+tfAt+'）':''}`:tf.sent>0?`今日正式訊號已定案：${tf.sent} 檔${tfAt?'（'+tfAt+'）':''}`:`今日已定案：沒有發出新訊號${tfAt?'（'+tfAt+'）':''}`;   /* 2026-12-08 Codex：檔數讀不到不說成 0；只陳述發出結果 */
       if(tf.mode&&String(tf.mode).startsWith('fallback'))txt+='・備援定案';
-      if(tf.sent>0)act='<button type="button" class="btn" onclick="go(\'signals\')">查看訊號</button>';}
+      if(tf.sent>0)act='<button type="button" class="btn sm" onclick="go(\'signals\')">查看訊號</button>';}
     else{[tone,txt]=TF[tf.state]||TF.unknown;}
     const col=tone==='ok'?'var(--c-ok,var(--ok))':tone==='warn'?'var(--c-warn,var(--warn))':tone==='alert'?'var(--c-alert,var(--alert))':'var(--t3)';
-    tfRow=`<div class="o-row2" role="status" style="align-items:center;gap:10px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line)"><span style="flex:none;width:10px;height:10px;border-radius:50%;background:${col}"></span><span style="flex:1;font-size:14px;font-weight:600;line-height:20px">${v4oE(txt)}</span>${act}</div>`;
+    tfRow=`<div class="o-row2" role="status" style="align-items:center;gap:10px;margin-bottom:8px;padding:0 0 8px;border-bottom:1px solid var(--line)"><span style="flex:none;width:10px;height:10px;border-radius:50%;background:${col}"></span><span style="flex:1;font-size:14px;font-weight:600;line-height:20px">${v4oE(txt)}</span>${act}</div>`;
   }
-  el.innerHTML=tfRow+`<div style="display:flex;gap:24px;flex-wrap:wrap"><div style="flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:8px"><div class="o-lbl" style="margin-bottom:2px">你的待辦</div>${nd}</div><div style="flex:0 1 300px;min-width:240px"><div class="o-lbl" style="margin-bottom:8px">資料可信狀態</div>${frB}</div></div>`;
+  /* 12/22：欄標題從「上方一行」改到「左側一欄」（標題｜內容），兩欄並排；窄螢幕各自換行成整列 */
+  const colB=(lb,body,fb)=>`<div style="flex:1 1 ${fb}px;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 12px;align-items:start"><div class="o-lbl" style="line-height:20px;padding:2px 0;white-space:nowrap">${lb}</div><div style="min-width:0">${body}</div></div>`;
+  el.innerHTML=tfRow+`<div style="display:flex;gap:4px 28px;flex-wrap:wrap">${colB('你的待辦',nd,320)}${colB('資料可信狀態',frB,400)}</div>`;
   /* ★ 2026-12-02 外行人檢查：副標先講系統是否正常（與第一行同一件事），再講個人待辦，避免「無需處理」與「定案沒完成」互相矛盾 */
   const _tfBad=tf&&(tf.state==='missing'||tf.state==='unknown')&&document.documentElement.classList.contains('is-owner');   /* 方案 B：訊號定案狀態只給站主 */
   /* Codex 第 7 輪：讀不到（unknown）不能說成未完成；只有確認沒完成（missing）才說未完成 */

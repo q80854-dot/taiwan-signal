@@ -165,7 +165,7 @@ def api_public_summary():
         if _lg:
             out["index_stale"] = True
             out["index_fetched_at"] = _lg.get("fetched_at")
-            _core._no_resp_cache()
+            _core._mark_stale()            # 12/22：指數走勢沿用上一份 → X-Data-Stale
         out["index"] = [{"d": d, "o": o, "h": h, "l": l, "c": c} for d, o, h, l, c in _pts][-20:]
     except Exception as e:
         out["index"] = []; _core.logger.warning(f"public summary index: {e}")
@@ -239,13 +239,18 @@ def api_public_pulse():
             v, src, snap_time = lv, "index_last", None          # 備援時不沿用快照時間
         cur = store.get_meta("index_intraday") or {}
         series = (cur.get("series") or {}).get(name, []) if cur.get("date") == today else []
+        # ★ 2026-12-22 OWNER-1222-MIS-OWNER-ONLY：盤中即時資料（MIS 快照、分時）只給站主；訪客與會員只看官方收盤
+        # （證交所 MI_5MINS_HIST，照實標資料日期），盤中走勢不給
+        _live_ok = _core.intraday_access.allowed()
+        if not _live_ok:
+            v, src, snap_time, series, name = {}, None, None, [], "TAIEX"
         prev = v.get("prev_close")
         price = v.get("price")
         vdate = v.get("date") or v.get("data_date")   # 日線備援只帶 data_date：照實回傳資料日期（Claude 審查第 9 輪）
         # ★ 2026-10-28：收盤後以證交所官方當日收盤為準（盤中快照可能停在最後一次輪詢，例如 10:30），
         # 避免側欄／首頁顯示的加權指數與總覽 K 線的官方收盤不一致。
         price_type = "snapshot"                                   # 盤中或備援快照；官方收盤取到才改 official_close
-        if not realtime.market_open() and name == "TAIEX":
+        if (not realtime.market_open() or not _live_ok) and name == "TAIEX":
             try:
                 # 12/20 載入效能：最多等 4 秒；等不到就維持上面的快照值（它自己的日期與 stale 照實回傳）
                 import req_budget as _rb
@@ -278,6 +283,7 @@ def api_public_pulse():
                         "series": [p[:2] for p in (series if len(series) <= 80 else
                                                    [series[round(i * (len(series) - 1) / 79)] for i in range(80)])],
                         "market_open": realtime.market_open(),
+                        **({} if _live_ok else {"live_restricted": True, "link": _core.intraday_access.MIS_PAGE}),
                         "session": sess.get("session"), "session_zh": sess.get("session_zh")})
     except Exception:
         return jsonify({"ok": False})

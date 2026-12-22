@@ -1,5 +1,14 @@
 // ── 勝率模型實驗室（Phase 2，2026-11-04）：訓練/評估、多模型競賽、版本排行、決策解釋 ──
 function lmFmt(v,u){return v===null||v===undefined?'—':v+(u||'');}
+/* ★ 2026-12-22 研究欄位顯示（上一批後端新增的欄位）：缺值或欄位不存在一律「—」或不顯示該列，不補 0、不補假值 */
+function lmN(v){return v===null||v===undefined||v===''||!isFinite(+v)?'—':(+v).toLocaleString('zh-TW');}
+function lmCI(a){return Array.isArray(a)&&a.length===2&&a[0]!=null&&a[1]!=null?'['+a[0]+', '+a[1]+']':'—';}
+/* PR-AUC 只有和基準（驗證段正例比例＝隨機猜的水準）比較才有意義，所以一定並列基準 */
+function lmPR(o){return 'PR-AUC '+lmFmt(o&&o.pr_auc)+'（基準 '+lmFmt(o&&o.pr_auc_base_rate)+'）';}
+function lmProbRow(o,pre){
+  if(!o||!['log_loss','pr_auc','pr_auc_base_rate','base_pr_auc'].some(k=>k in o))return '';   /* 舊後端沒有這些欄位：整列不顯示 */
+  return '<div>'+(pre||'')+'Log loss '+lmFmt(o.log_loss)+'・'+lmPR(o)+('base_pr_auc' in o?'・規則分數 PR-AUC '+lmFmt(o.base_pr_auc):'')+'</div>';
+}
 async function lmCall(url){
   const el=document.getElementById('lm-out');if(el)el.innerHTML='<div class="empty">計算中…</div>';
   try{
@@ -14,11 +23,72 @@ async function lmTrain(){
   el.innerHTML='<div>樣本 '+d.n+'（評估 '+lmFmt(d.n_eval)+'）・基準勝率 '+lmFmt(d.win_base_rate,'%')+'</div>'
     +'<div>模型 AUC <b>'+lmFmt(d.model_auc)+'</b>／規則基準 '+lmFmt(d.baseline_auc_rule_score)+'（提升 '+lmFmt(d.auc_lift)+'）・Brier '+lmFmt(d.brier)+'</div>'
     +(d.auc_pairing?'<div style="color:var(--t3)">提升只在模型與規則都有值的樣本上算：配對 '+lmFmt(d.auc_pairing.n_paired)+' 筆（規則缺值 '+(d.auc_pairing.rule_missing_rate==null?'—':Math.round(d.auc_pairing.rule_missing_rate*1000)/10+'%')+'、勝 '+lmFmt(d.auc_pairing.paired_pos)+'／負 '+lmFmt(d.auc_pairing.paired_neg)+'）；只有單一類別時顯示「—」</div>':'')
+    +lmProbRow(d)
+    +(lmProbRow(d)?'<div style="color:var(--t3)">Log loss 越低越好；PR-AUC 高於基準才代表比隨機猜好。兩者只供參考，不進採用閘門。</div>':'')
+    +lmChampTarget(d.champion_target)
     +'<div style="color:var(--t3);margin-top:4px">評估方式：'+(d.eval_method==='dated_purged_walkforward'?'日期感知 purged walk-forward（按決策日切分＋標籤成熟 purge，主口徑，2026-11-12 切換）':'時間序列 walk-forward（按筆數；dated 口徑不可用時的誠實退回）')+'</div>'
     +(d.legacy_count_based?'<div style="color:var(--t3)">舊按筆數口徑對照：AUC '+lmFmt(d.legacy_count_based.model_auc)+'・Brier '+lmFmt(d.legacy_count_based.brier)+'（審查 M01 指出的洩漏口徑，僅供對照）</div>':'')
     +(d.dated_note&&d.eval_method!=='dated_purged_walkforward'?'<div style="color:var(--t3)">'+safe(d.dated_note)+'</div>':'')
     +(d.persist_skipped?'<div style="color:var(--t3)">'+safe(d.persist_skipped)+'</div>':d.persisted===false?'<div style="color:var(--t3)">模型沒有寫入（寫入失敗，詳見伺服器紀錄）</div>':'')
     +'<div style="margin-top:6px">重要特徵：'+(d.top_features||[]).slice(0,8).map(f=>safe(f.feature)+'('+f.weight+')').join('、')+'</div>';
+}
+/* champion_target：同一套評估協定、換成正式出場（Champion 分批淨 R）標籤的對照；樣本不足照實寫 */
+function lmChampTarget(c){
+  if(!c)return '';
+  const h='<div style="margin-top:6px"><b>Champion 目標對照</b>（正式出場規則的標籤，只評估、不落地）：';
+  if(!c.ok)return h+(c.reason==='error'?'計算失敗，詳見伺服器紀錄':'資料不足（'+lmN(c.n)+' 筆'+(c.min_samples!=null?'，需 '+lmN(c.min_samples)+' 筆':'')+'）')+'</div>';
+  return h+'樣本 '+lmN(c.n)+'（評估 '+lmN(c.n_eval)+'）・基準勝率 '+lmFmt(c.win_base_rate,'%')+'・模型 AUC '+lmFmt(c.model_auc)+'／規則基準 '+lmFmt(c.baseline_auc_rule_score)+'・Brier '+lmFmt(c.brier)+'</div>'
+    +lmProbRow(c,'Champion 目標：');
+}
+/* ★ 2026-12-22 預登錄實驗報告（/api/learning/experiments）：樣本外判定、Holm 校正、分數 ≥ 75 子群 */
+const LM_VERDICT={supported:['支持','var(--c-ok,var(--ok))'],not_supported:['不支持','var(--t2)'],inconclusive:['尚無法判定','var(--t2)'],
+  insufficient:['樣本不足','var(--t3)'],exploratory_only:['探索期','var(--t3)'],fragile:['不穩健（二維拔靴不成立）','var(--c-warn,var(--warn))'],
+  tail_dependent:['靠少數極端值','var(--c-warn,var(--warn))'],not_significant_after_holm:['Holm 校正後不顯著','var(--c-warn,var(--warn))']};
+/* 不認得的判定值照字面顯示、不上色（不猜意義） */
+function lmVText(v){return v==null||v===''?'—':LM_VERDICT[v]?LM_VERDICT[v][0]:safe(v);}
+function lmVerdict(o){
+  const v=o&&o.verdict;if(v==null||v==='')return '—';
+  const x=LM_VERDICT[v];let h=x?`<b style="color:${x[1]}">${x[0]}</b>`:`<b>${safe(v)}</b>`;
+  if(o.verdict_raw!=null&&o.verdict_raw!==''&&o.verdict_raw!==v)h+=`<div style="font-size:12px;color:var(--t3)">原判定：${lmVText(o.verdict_raw)}</div>`;
+  return h;
+}
+function lmExpPrimary(ev,o){   /* 各類實驗樣本外的主要終點（與後端 _primary_oos 同一組數字） */
+  if(ev.type==='blocked_rule')return {est:o.avg_r,ci:o.avg_r_ci95,n:o.n_final,days:o.n_days};
+  if(ev.type==='alt_exit')return {est:o.diff,ci:o.diff_ci95,n:o.n_pairs,days:o.n_days};
+  return {est:o.diff_kept_minus_baseline,ci:o.diff_ci95,n:o.n_kept,days:o.n_days_baseline};
+}
+function lmHolm(h){
+  if(!h)return ['—','—'];
+  const pass=h.p_approx==null?'未檢定（無估計值）':h.reject===true?'<b style="color:var(--c-ok,var(--ok))">通過</b>':h.reject===false?'未通過':'—';
+  return [lmCI(h.ci_adj),pass];
+}
+function lmS75(s){   /* n 很小時照實顯示、不判定；區間後端不估（叢集 < 5 日）時顯示「—」 */
+  if(!s)return '—';
+  return 'n '+lmN(s.n)+'（'+lmN(s.n_days)+' 日）・平均 R '+lmFmt(s.avg_r)+'・95% '+lmCI(s.avg_r_ci95);
+}
+function lmExpTable(d){
+  const ex=d.experiments||[];
+  if(!ex.length)return '<div class="empty">尚無登錄的實驗</div>';
+  const rows=ex.map(ev=>{
+    if(!ev.ok)return '<tr><td>'+safe(ev.id||'—')+'</td><td colspan="8" style="color:var(--t3)">無法評估（'+safe(ev.reason||'原因不明')+'）</td></tr>';
+    const o=ev.oos||{},pr=lmExpPrimary(ev,o),hm=lmHolm(ev.holm_ref);
+    return '<tr><td>'+safe(ev.id)+'</td><td style="white-space:normal;min-width:180px">'+safe(ev.name||'')
+      +(o.verdict_note?'<div style="font-size:12px;color:var(--t3)">'+safe(o.verdict_note)+'</div>':'')+'</td>'
+      +'<td style="white-space:normal;min-width:120px">'+lmVerdict(o)+'</td><td>'+lmN(pr.n)+'（'+lmN(pr.days)+' 日）</td>'
+      +'<td>'+lmFmt(pr.est)+'</td><td>'+lmCI(pr.ci)+'</td><td>'+hm[0]+'</td><td>'+hm[1]+'</td>'
+      +'<td style="white-space:normal;min-width:150px">'+(ev.type==='blocked_rule'?lmS75(o.score75):'—')+'</td></tr>';
+  }).join('');
+  const hr=d.holm_reference||{};
+  const s75=(ex.find(e=>e.oos&&e.oos.score75&&e.oos.score75.note)||{}).oos;
+  return '<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>編號</th><th>實驗</th><th>樣本外判定</th><th>樣本（日數）</th><th>估計值</th><th>95% 區間</th><th>Holm 校正後區間</th><th>Holm</th><th>分數 ≥ 75 子群</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+    +(hr.note?'<div style="color:var(--t3);margin-top:6px">Holm 校正：'+safe(hr.note)+(hr.method?'（'+safe(hr.method)+'）':'')+'</div>':'')
+    +(s75?'<div style="color:var(--t3);margin-top:4px">分數 ≥ 75 子群：'+safe(s75.score75.note)+'</div>':'')
+    +(d.note?'<div style="color:var(--t3);margin-top:4px">'+safe(d.note)+'</div>':'');
+}
+async function lmExperiments(){
+  const d=await lmCall('/api/learning/experiments');if(!d)return;const el=document.getElementById('lm-out');
+  if(!d.ok){el.innerHTML='<div class="empty">實驗報告暫時無法產生</div>';return;}
+  el.innerHTML='<div style="margin-bottom:6px">預登錄實驗（樣本外起點 '+safe(d.oos_start||'—')+'；只評估、不改正式訊號、不自動採用）</div>'+lmExpTable(d);
 }
 async function lmCompete(){
   const d=await lmCall('/api/learning/compete');if(!d)return;const el=document.getElementById('lm-out');
@@ -387,14 +457,30 @@ function adRenderProgress(d,o){
     const lb=dv.flag_class_labels||{};
     const old=`影子表旗標（舊口徑）：已標送達 ${n(dv.delivered)}／${n(dv.reconcilable!=null?dv.reconcilable:dv.sent)}${dv.confirmed_rate!=null?`（${dv.confirmed_rate}%）`:''}，未標 ${n(dv.unconfirmed)}`+(fb?(Object.keys(lb).some(k=>fb[k])?'：'+Object.keys(lb).filter(k=>fb[k]).map(k=>`${safe(lb[k])} ${fb[k]}`).join('、'):''):'（對照帳本暫時讀不到）')+(dv.no_field?`；舊紀錄無對帳欄位 ${dv.no_field} 筆不納入`:'');
     return ['推播平台接受率',lg&&lg.accept_rate!=null?lg.accept_rate+'%':'—',`${head}${np} · 平台接受不等於已讀<details style="margin-top:2px"><summary style="cursor:pointer">舊口徑</summary>${old}</details>`];})();
-  const kp=[['累積資料日',p.days,p.first?`${p.first} 起`:'尚未開始'],['候選',p.candidates,`已結算 ${p.closed_candidates}`],['被擋下',p.rejected,`已結算 ${p.closed_rejected}${p.rejected_is_sampled?'・抽樣保存（非全數）':''}`],['對照組',p.controls,`已結算 ${p.closed_controls}`],['追蹤中',p.pending,'尚未到價'],['無法結算',p.unresolved||0,_ubDesc],_dlvKpi,['資料量',o.meta&&o.meta.total?o.meta.total:0,o.meta&&o.meta.feat_bytes?Math.round(o.meta.feat_bytes/1024)+' KB 特徵':'']];
+  /* 12/22 決策項：數字加千分位；缺值（undefined／null）顯示「—」，不顯示成 0（資料量 o.meta.total 缺時原本顯示 0）。
+     推播平台接受率（_dlvKpi）的文字邏輯不動，只跟著排版。 */
+  const N=lmN,mt=o.meta||{};
+  const kp=[['累積資料日',N(p.days),p.first?`${p.first} 起`:'尚未開始'],['候選',N(p.candidates),`已結算 ${N(p.closed_candidates)}`],['被擋下',N(p.rejected),`已結算 ${N(p.closed_rejected)}${p.rejected_is_sampled?'・抽樣保存（非全數）':''}`],['對照組',N(p.controls),`已結算 ${N(p.closed_controls)}`],['追蹤中',N(p.pending),'尚未到價'],['無法結算',N(p.unresolved),_ubDesc],_dlvKpi,['資料量',N(mt.total),mt.feat_bytes!=null&&isFinite(+mt.feat_bytes)?N(Math.round(mt.feat_bytes/1024))+' KB 特徵':'']];
   setHtml('lr-progress',kp.map(([a,b,c])=>`<div class="kpi" style="border-left:none"><div class="kpi-label">${a}</div><div class="kpi-val">${b}</div><div class="kpi-sub">${c}</div></div>`).join(''));
+}
+/* ★ 2026-12-22 收集紀錄「被擋下」欄：候選前引擎關卡逐原因計數（shadow_runs.rej_seen_by_reason，JSON 字串或物件）。
+   欄位不存在（舊後端）→ 不顯示；舊列為 null（12/21 之前沒記錄）→「未記錄」；原因名稱照後端原文顯示。 */
+function adRejBy(r){
+  if(!r||!('rej_seen_by_reason' in r))return '';
+  let v=r.rej_seen_by_reason;
+  if(v==null||v==='')return '<div style="font-size:12px;color:var(--t3)">原因分布：未記錄</div>';
+  if(typeof v==='string'){try{v=JSON.parse(v);}catch(e){return '<div style="font-size:12px;color:var(--t3)">原因分布：無法解析</div>';}}
+  if(!v||typeof v!=='object'||Array.isArray(v))return '<div style="font-size:12px;color:var(--t3)">原因分布：無法解析</div>';
+  const ent=Object.entries(v).sort((a,b)=>(+b[1]||0)-(+a[1]||0));
+  if(!ent.length)return '<div style="font-size:12px;color:var(--t3)">原因分布：無</div>';
+  return `<details style="font-size:12px;white-space:normal"><summary style="cursor:pointer;color:var(--t2)">原因分布（${ent.length} 類）</summary>`
+    +ent.map(([k,n])=>`<div style="display:flex;justify-content:space-between;gap:8px"><span style="font-family:var(--mono,monospace)">${safe(k)}</span><b>${lmN(n)}</b></div>`).join('')+'</details>';
 }
 function adRenderShadow(o){
   const f=(v,u='')=>v===null||v===undefined?'—':v+u;
   setHtml('ad-alerts',(o.alerts||[]).map(a=>`<div class="note-box" style="margin-bottom:8px;border-left-color:var(--alert)">⚠ ${safe(a)}</div>`).join(''));
   setHtml('ad-runs',(o.runs||[]).length?o.runs.map(r=>{let er='';try{er=r.errors?JSON.parse(r.errors).join('；'):'';}catch(e){er=r.errors||'';}
-    return `<tr><td>${adAgo(r.run_at)}</td><td>${safe(r.bar_date||'—')}</td><td>${r.cand_saved}/${r.cand_found}</td><td>${r.rej_saved}／遇到 ${r.rej_seen}</td><td>${r.ctrl_saved}</td><td>${r.res_closed}（更新 ${r.res_updated}）</td><td>${f(r.secs_total,'s')}</td><td style="white-space:normal;min-width:120px;color:${er?'var(--alert)':'var(--t3)'}">${er?safe(er):'無'}</td></tr>`;}).join(''):'<tr><td colspan="8" style="text-align:left;white-space:normal;padding:24px;color:var(--t3)">尚無收集紀錄（本次部署後的第一次掃描完成才會出現）</td></tr>');
+    return `<tr><td>${adAgo(r.run_at)}</td><td>${safe(r.bar_date||'—')}</td><td>${r.cand_saved}/${r.cand_found}</td><td>${r.rej_saved}／遇到 ${r.rej_seen}${adRejBy(r)}</td><td>${r.ctrl_saved}</td><td>${r.res_closed}（更新 ${r.res_updated}）</td><td>${f(r.secs_total,'s')}</td><td style="white-space:normal;min-width:120px;color:${er?'var(--alert)':'var(--t3)'}">${er?safe(er):'無'}</td></tr>`;}).join(''):'<tr><td colspan="8" style="text-align:left;white-space:normal;padding:24px;color:var(--t3)">尚無收集紀錄（本次部署後的第一次掃描完成才會出現）</td></tr>');
   const days={};(o.per_day||[]).forEach(x=>{(days[x.bar_date]=days[x.bar_date]||{})[x.kind]=x.n;});
   const dk=Object.keys(days).sort().reverse().slice(0,14);
   setHtml('ad-days',dk.length?dk.map(k=>`<tr><td>${k}</td><td>${days[k].candidate||0}</td><td>${days[k].rejected||0}</td><td>${days[k].control||0}</td></tr>`).join(''):'<tr><td colspan="4" style="text-align:center;padding:24px;color:var(--t3)">尚無資料</td></tr>');

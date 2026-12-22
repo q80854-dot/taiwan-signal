@@ -425,7 +425,9 @@ async function lqTick(now){
   try{let q={},open=true;
     const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),12000);   // 12 秒沒回就放棄這一輪
     try{const r=await fetch('/api/quotes/live',{cache:'no-store',headers:{'X-LQ-Codes':cs.join(',')},signal:ac.signal});
-      if(r.ok){const j=await r.json();open=!!(j&&j.market_open);q=(open&&j.quotes)||{};}}catch(e){}finally{clearTimeout(tm);}
+      if(r.ok){const j=await r.json();
+        if(!!(j&&j.restricted)){clearInterval(_lq.t);_lq.t=null;return;}   // 12/22 OWNER-1222-MIS-OWNER-ONLY：會員不輪詢盤中報價
+        open=!!(j&&j.market_open);q=(open&&j.quotes)||{};}}catch(e){}finally{clearTimeout(tm);}
     if(!open||!lqOpen(lqClock()))return;   // 收盤集合競價：保留競價前最後一筆（已標報價時間），13:30 起換回收盤資料；13:30 前送出、之後才回來的回應不套用
     const x9w=typeof _x9!=='undefined'?_x9.wl:null;
     const nd=lqDrop(_v4o.wl,q)+lqDrop(x9w,q);

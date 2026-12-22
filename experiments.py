@@ -26,6 +26,10 @@ N_BOOT = 2000
 BOOT_SEED = 20261112
 SCORE_SUBGROUP_MIN = 75         # 2026-12-21：被擋規則實驗的參考子群（＝現行做多門檻），只報告、不參與判定
 HOLM_ALPHA = 0.05               # 2026-12-21：Holm 校正參考區間的族系錯誤率
+# 2026-12-22 站主核准（決策項 9）：樣本外原始判定為 supported 者，須在同一 family 內 Holm 校正後仍拒絕 H0
+# 才維持 supported；否則改判下列判定，原始判定保留在 oos.verdict_raw。只影響研究報告，不影響正式訊號。
+HOLM_FAIL_VERDICT = "not_significant_after_holm"
+HOLM_GATED_VERDICTS = ("supported",)   # 需要通過校正才算數的判定；其他判定（本來就不通過）不受影響
 
 
 def _keep_e01(f: dict) -> Optional[bool]:
@@ -475,7 +479,7 @@ def evaluate(exp_id: str, rows: Optional[List[Dict]] = None) -> Dict:
 
 
 def _holm_reference(estimates: List[Dict], alpha: float = HOLM_ALPHA) -> Dict[str, Dict]:
-    """★ 2026-12-21 Holm 校正後的參考區間（只報告，不參與任何 verdict）。
+    """★ 2026-12-21 Holm 校正後的參考區間；2026-12-22 起 reject 參與 supported 的判定（見 _apply_holm）。
 
     estimates：[{key, family, est, lo, hi}]，lo/hi 為原本的 95% 拔靴區間。同一 family 內：
     - 以 95% 區間反推標準誤 se＝(hi−lo)/(2×1.96)，常態近似 p 值（H0：效果＝0，雙尾）；
@@ -516,6 +520,37 @@ def _holm_reference(estimates: List[Dict], alpha: float = HOLM_ALPHA) -> Dict[st
     return out
 
 
+HOLM_RULE_NOTE = ("判定規則（2026-12-22 站主核准，決策項 9）：樣本外原始判定為 supported 者，須在同一 family 內"
+                  "經 Holm 逐步校正後仍拒絕 H0（效果＝0，reject＝true）才維持 supported；未拒絕者改判 "
+                  f"{HOLM_FAIL_VERDICT}（未通過多重比較校正），原始判定保留在 oos.verdict_raw、原說明在 oos.verdict_raw_note。"
+                  "其他判定（exploratory_only、insufficient、inconclusive、not_supported、fragile、tail_dependent）"
+                  "本來就不算通過，不受影響；校正只會降級、不會升級。校正後區間 ci_adj 仍供參考。"
+                  "只影響研究報告，不影響正式訊號，也不自動採用任何實驗。")
+
+
+def _apply_holm(exps: List[Dict], holm: Dict[str, Dict]) -> None:
+    """把 Holm 結果掛到各實驗（holm_ref），並依 2026-12-22 規則調整樣本外判定（就地修改）。
+    oos.verdict_raw＝原始判定（每個有判定的樣本外視窗都有，方便讀取端一律讀同一欄）。"""
+    for ev in exps:
+        ref = holm.get(ev.get("id"))
+        if ref is None:
+            continue
+        ev["holm_ref"] = ref
+        o = ev.get("oos")
+        if not isinstance(o, dict) or "verdict" not in o:
+            continue
+        raw = o["verdict"]
+        o["verdict_raw"] = raw
+        if raw in HOLM_GATED_VERDICTS and not ref.get("reject"):
+            p = ref.get("p_approx")
+            o["verdict"] = HOLM_FAIL_VERDICT
+            o["verdict_raw_note"] = o.get("verdict_note")
+            o["verdict_note"] = (f"未通過多重比較校正：原始判定為 {raw}，但同一 family（{ref.get('family')}，"
+                                 f"共 {ref.get('m')} 個實驗）Holm 校正後未拒絕 H0"
+                                 f"（p≈{'—' if p is None else p}，校正後 α＝{ref.get('alpha_adj'):.4f}），不視為通過；"
+                                 "繼續累積樣本外資料。")
+
+
 def _primary_oos(ev: Dict):
     """各類實驗樣本外主要終點（估計值、95% 區間）；與 verdict 使用的是同一組數字。"""
     o = ev.get("oos") or {}
@@ -540,14 +575,13 @@ def report() -> Dict:
             est, lo, hi = _primary_oos(ev)
             ests.append({"key": ev["id"], "family": ev.get("family") or FROZEN_AT, "est": est, "lo": lo, "hi": hi})
     holm = _holm_reference(ests)
-    for ev in exps:
-        if ev.get("id") in holm:
-            ev["holm_ref"] = holm[ev["id"]]
+    _apply_holm(exps, holm)
     return {"ok": True, "frozen_at": FROZEN_AT, "oos_start": OOS_START,
             "holm_reference": {"alpha": HOLM_ALPHA, "method": "Holm 逐步校正（同一 family 內；常態近似由 95% 拔靴區間反推）",
                                "families": {f: sum(1 for v in holm.values() if v["family"] == f)
                                             for f in sorted({v["family"] for v in holm.values()})},
-                               "note": "參考欄位：校正後區間只供判讀多重比較的影響，verdict 仍依 decision_rule 原規則，不因此改變。"},
+                               "rule_since": "2026-12-22", "fail_verdict": HOLM_FAIL_VERDICT,
+                               "note": HOLM_RULE_NOTE},
             "primary_endpoint": "Champion 分批淨 R（僅已定案樣本）：留下組平均 − 基準平均，訊號日叢集拔靴 95% CI",
             "decision_rule": {"min_oos_days": MIN_OOS_DAYS, "min_oos_trades_kept": MIN_OOS_TRADES,
                               "min_effect_r": MIN_EFFECT_R,
@@ -555,8 +589,11 @@ def report() -> Dict:
                               "not_supported": "OOS 差異 CI 上界 < min_effect_r",
                               "fragile": "日叢集 CI 下界 > min_effect_r，但二維拔靴（訊號日 × 股票）CI 下界 ≤ 0",
                               "robustness": "supported 須同時通過二維拔靴（2026-11-12 加入，早於任何樣本外資料）",
+                              HOLM_FAIL_VERDICT: ("原始判定 supported，但同一 family 內 Holm 校正後未拒絕 H0（效果＝0）："
+                                                  "未通過多重比較校正，不視為通過（2026-12-22 站主核准）"),
                               "family_size": len(REGISTRY) + len(BLOCKED_REGISTRY) + len(ALT_EXIT_REGISTRY)},
             "experiments": exps,
             "note": "純影子評估：不改正式訊號、不寫設定、不自動升級。supported 也只代表『可以提案』，"
                     "仍須人工審查回撤、尾端風險與可成交性，並經使用者同意。同時評估多個實驗有多重比較問題，"
-                    "新增實驗須另立編號並更新 family_size。"}
+                    "新增實驗須另立編號並更新 family_size；2026-12-22 起 supported 須通過 Holm 校正"
+                    "（見 holm_reference.note）。"}
