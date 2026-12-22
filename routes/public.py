@@ -270,7 +270,8 @@ def api_public_pulse():
         pct = round(chg / prev * 100, 2) if chg is not None and prev else None
         from data_fetcher import get_market_session
         sess = get_market_session()
-        return jsonify({"ok": bool(v), "name": name, "price": price, "prev": prev, "chg": chg, "pct": pct,
+        # 12/22：訪客版 v 為空、只有官方收盤（price_type=official_close）時也算有資料，否則首頁會略過整個指數
+        return jsonify({"ok": bool(v) or (price_type == "official_close" and price is not None), "name": name, "price": price, "prev": prev, "chg": chg, "pct": pct,
                         "date": vdate, "price_type": price_type, "source": src,
                         # 不是今天的即時值（官方日線備援、或最後成功值是前幾天的）：照實標示，畫面不可當成今天盤中
                         # 同日但成交時間落後 10 分鐘以上的盤中值也不算即時（Codex 12/08 第 12 輪）
