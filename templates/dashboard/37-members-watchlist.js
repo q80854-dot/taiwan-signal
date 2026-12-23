@@ -811,8 +811,17 @@ function loginWall(){
   Promise.allSettled([pPulse,pSum]).then(lwFin);
 }
 async function loadMembersPage(){
-  let d;try{const r=await fetch('/api/admin/members',{cache:'no-store'});if(!r.ok)throw 0;d=await r.json();}
-  catch(e){document.getElementById('mem-kpi').innerHTML='<div class="empty">會員統計載入失敗（需要站主身分登入）</div>';return;}
+  // 12/24：後台第二層密碼（ADMIN_AUTH_REQUIRED=1）開啟後 /api/admin/* 要先登入後台；原本 401 也顯示「需要站主身分登入」，
+  // 站主會誤以為自己沒被認成站主。改成先走後台登入檢查（未登入就跳密碼視窗，登入後自動重新載入），並分開顯示 401／403／其他錯誤。
+  const kpi=document.getElementById('mem-kpi');
+  if(!(await adGuard(loadMembersPage)))return;
+  let d,r;
+  try{r=await fetch('/api/admin/members',{cache:'no-store'});}
+  catch(e){kpi.innerHTML='<div class="empty">會員統計暫時讀不到（網路連線失敗），請稍後重新整理</div>';return;}
+  if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}
+  if(r.status===403){kpi.innerHTML='<div class="empty">這個 Google 帳號不是站主帳號（請確認 Render 的 OWNER_EMAILS）</div>';return;}
+  try{if(!r.ok)throw 0;d=await r.json();}
+  catch(e){kpi.innerHTML='<div class="empty">會員統計暫時讀不到（伺服器錯誤 '+r.status+'），請稍後重新整理</div>';return;}
   const k=(v,l,w)=>`<div class="mem-k${w?' warn':''}"><b>${v}</b><span>${l}</span></div>`;
   document.getElementById('mem-kpi').innerHTML=k(d.total,'會員總數')+k(d.new_today,'今日新增')+k(d.new_7d,'近 7 天新增')+k(d.new_30d,'近 30 天新增')+k(d.active_today,'今日登入人數')+k(d.active_7d,'7 天內活躍')+k(d.active_30d,'30 天內活躍')+k(d.fails_24h,'24 小時登入失敗',d.fails_24h>0)+k(d.disabled,'已停權');
   // 登入次數（堆疊）＋新增會員（折線）近 60 天
@@ -845,7 +854,7 @@ async function memberToggle(b){
   const dis=b.dataset.d==='1';
   if(dis&&!confirm('停權後這位會員無法登入，現有登入也會立刻失效。確定嗎？'))return;
   const r=await fetch('/api/admin/members/status',{method:'POST',headers:TS_H,body:JSON.stringify({sub:b.dataset.s,disabled:dis})});
-  const x=await r.json().catch(()=>({}));if(!r.ok){toast(x.error||'操作失敗');return;}
+  const x=await r.json().catch(()=>({}));if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){toast(x.error||'操作失敗');return;}
   toast(dis?'已停權':'已恢復');loadMembersPage();
 }
 async function memberSuspend(sub){
@@ -854,20 +863,20 @@ async function memberSuspend(sub){
   const days=parseInt(v,10);
   if(!(days>=1&&days<=365)){toast('請輸入 1～365 的天數');return;}
   const r=await fetch('/api/admin/members/suspend',{method:'POST',headers:TS_H,body:JSON.stringify({sub,days})});
-  const x=await r.json().catch(()=>({}));if(!r.ok){toast(x.error||'操作失敗');return;}
+  const x=await r.json().catch(()=>({}));if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){toast(x.error||'操作失敗');return;}
   toast('已暫時停權 '+days+' 天');loadMembersPage();
 }
 async function memberLogout(sub){
   if(!confirm('強制登出這位會員所有裝置？帳號仍可用，他需要重新登入。'))return;
   const r=await fetch('/api/admin/members/logout',{method:'POST',headers:TS_H,body:JSON.stringify({sub})});
-  const x=await r.json().catch(()=>({}));if(!r.ok){toast(x.error||'操作失敗');return;}
+  const x=await r.json().catch(()=>({}));if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){toast(x.error||'操作失敗');return;}
   toast('已強制登出');loadMembersPage();
 }
 async function memberDelete(sub,label){
   if(!confirm('永久刪除會員「'+label+'」？\n將一併刪除其自選股、分組與登入紀錄，不可復原。'))return;
   if(!confirm('再次確認：這個動作無法復原，確定要刪除嗎？'))return;
   const r=await fetch('/api/admin/members/delete',{method:'POST',headers:TS_H,body:JSON.stringify({sub})});
-  const x=await r.json().catch(()=>({}));if(!r.ok){toast(x.error||'操作失敗');return;}
+  const x=await r.json().catch(()=>({}));if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){toast(x.error||'操作失敗');return;}
   toast('已永久刪除');loadMembersPage();
 }
 async function logoutAll(){
