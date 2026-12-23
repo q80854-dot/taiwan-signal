@@ -554,16 +554,18 @@ def test_mis_close_done_batch_rule():
     assert realtime.mis_close_done(slim, TODAY)
 
 
-def test_mis_low_alert_uses_mis_coverage_even_if_backup_fills(monkeypatch):
+def test_mis_low_backup_fills_logs_no_alert_1224(monkeypatch, caplog):
+    """2026-12-24 站主指示：MIS 不足但備援補滿時不發通知，只記日誌（MIS 涵蓋率照實寫進日誌）。"""
     import scheduled_jobs
     sent = []
     monkeypatch.setattr(scheduled_jobs, "_alert_once", lambda key, msg, *a, **k: sent.append(msg))
     scheduled_jobs._MIS_LOW["streak"] = 0
     snap = {"n_req": 100, "n_ok": 100, "n_mis_today": 100, "coverage": 1.0, "coverage_mis": 0.2, "n_cnyes": 80}
     now = TZ.localize(datetime(2026, 12, 8, 11, 0))
-    scheduled_jobs._mis_low_check(snap, now)
-    scheduled_jobs._mis_low_check(snap, now)
-    assert sent and "MIS 股票涵蓋率 0.2" in sent[0]                          # 備援補滿不可掩蓋 MIS 有量缺價
+    with caplog.at_level("WARNING"):
+        scheduled_jobs._mis_low_check(snap, now)
+        scheduled_jobs._mis_low_check(snap, now)
+    assert sent == [] and "MIS 股票涵蓋率 0.2" in caplog.text and "備援已補上，不通知" in caplog.text
 
 
 def test_fugle_take_is_atomic_and_reserves(monkeypatch):

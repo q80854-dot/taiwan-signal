@@ -254,17 +254,19 @@ def test_final_bars_exclude_yahoo_rows(monkeypatch):
     assert set(st.meta["day_bars_mis"]["bars"]) == {"1101", "1102", "2330"}
 
 
-def test_low_alert_still_fires_when_yahoo_fills(monkeypatch):
+def test_no_alert_when_yahoo_fills_1224(monkeypatch, caplog):
+    """2026-12-24 站主指示：備援補到九成以上，使用者畫面正常，不發通知（12/22～12/23 每 30 分鐘誤發一次）。"""
     import scheduled_jobs
     sent = []
     monkeypatch.setattr(scheduled_jobs, "_alert_once", lambda key, msg, *a, **k: sent.append(msg))
     monkeypatch.setitem(scheduled_jobs._MIS_LOW, "streak", 0)
     snap = {"n_ok": 2300, "n_req": 2306, "coverage": 0.97, "n_mis": 0, "n_mis_today": 0, "n_yahoo": 2300, "mis_skipped": True}
     now = TZ.localize(datetime(2026, 12, 8, 11, 0))
-    scheduled_jobs._mis_low_check(snap, now)
-    scheduled_jobs._mis_low_check(snap, now)
-    assert sent and "備援補 2300 檔（鉅亨 0、Yahoo 2300、富果 0）" in sent[0] and "開始時 MIS 在暫停中" in sent[0]
-    assert "暫由備援來源顯示並標示來源" in sent[0]
+    with caplog.at_level("WARNING"):
+        scheduled_jobs._mis_low_check(snap, now)
+        scheduled_jobs._mis_low_check(snap, now)
+    assert sent == [] and "備援補 2300 檔" in caplog.text
+    assert scheduled_jobs._snapshot_users_ok(snap) == (True, "")
 
 
 def test_non_json_error_records_type_and_title_only(monkeypatch):

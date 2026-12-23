@@ -259,7 +259,7 @@ from scheduled_jobs import (  # noqa: F401
     job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, job_premarket_scan,
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
     job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
-    job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _MIS_LOW, _mis_low_check,
+    job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _MIS_LOW, _mis_low_check, _snapshot_users_ok, _hot_alerts_kick,
     job_intraday_snapshot, job_hot_quotes, _hot_base_pairs, _hot_base_refresh, _hot_base_pairs_read, _hot_base_pairs_status, _hot_site_watchlist, _hot_holiday, _hot_seed_pool, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
     _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
