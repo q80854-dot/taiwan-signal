@@ -2073,6 +2073,20 @@ def job_intraday_snapshot():
         logger.warning(f"job_intraday_snapshot: 會員到價提醒檢查失敗 {e}")
 
 
+def job_member_alerts_close():
+    """2026-12-24：會員到價提醒改在收盤後用官方日行情判斷（盤中 MIS 只給站主，OWNER-1222-MIS-OWNER-ONLY）。
+    15:05、17:05、19:05 各試一次；官方當天資料還沒出來就不判斷，同方向同一天最多通知一次。"""
+    try:
+        import freshness
+        import realtime
+        if not freshness.is_trading_day(realtime.now_tpe()):
+            return
+        import members
+        members.check_member_alerts_official()
+    except Exception as e:
+        logger.warning(f"job_member_alerts_close: {type(e).__name__}: {e}")
+
+
 def _final_bars_today(today: str) -> bool:
     """今天的定案日 K 已存且夠完整（≥ 要求檔數九成；正常日約 97～99%）。只存到一部分（MIS 限流時常見，
     例：12/01 13:40 只拿到 791/2335 檔、14:10 才補到 2286 檔）仍算未完成，繼續重抓合併。"""

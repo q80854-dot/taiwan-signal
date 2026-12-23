@@ -260,7 +260,7 @@ from scheduled_jobs import (  # noqa: F401
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
     job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
     job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _MIS_LOW, _mis_low_check,
-    job_intraday_snapshot, job_hot_quotes, _hot_base_pairs, _hot_base_refresh, _hot_base_pairs_read, _hot_base_pairs_status, _hot_site_watchlist, _hot_holiday, _hot_seed_pool, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
+    job_intraday_snapshot, job_member_alerts_close, job_hot_quotes, _hot_base_pairs, _hot_base_refresh, _hot_base_pairs_read, _hot_base_pairs_status, _hot_site_watchlist, _hot_holiday, _hot_seed_pool, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
     _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, job_econ_warm, job_market_overview_warm,
@@ -486,6 +486,15 @@ def setup_scheduler():
         # 2026-12-24 第一批：首頁 API 延遲分布每 10 分鐘寫進 meta（服務水準目標跨部署累計）
         scheduler.add_job(mem_watch.flush_daily, "interval", minutes=10, id="perf_daily_flush", replace_existing=True,
                           max_instances=1, coalesce=True)
+        # 2026-12-24：會員到價提醒收盤後用官方收盤價判斷（盤中 MIS 只給站主）
+        scheduler.add_job(job_member_alerts_close,
+                          CronTrigger(hour="15,17,19", minute=5, day_of_week="mon-fri", timezone=TZ_TAIPEI),
+                          id="member_alerts_close", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
+        # 2026-12-24 站主核准（OWNER-1224-C-DECISIONS ③）：市場狀態研究分類，交易日 19:10（只研究顯示，不影響訊號）
+        import regime_research
+        scheduler.add_job(regime_research.job_regime_research,
+                          CronTrigger(hour=19, minute=10, day_of_week="mon-fri", timezone=TZ_TAIPEI),
+                          id="regime_research", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
     except Exception as e:
         logger.warning(f"記憶體量測 listener 註冊失敗：{e}")
     scheduler.start()

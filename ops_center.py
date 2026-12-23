@@ -374,6 +374,30 @@ def card_model(c: Dict, ctx: Dict) -> None:
           f"{s['research_avg_r']:+.2f}（{s['research_n']} 筆）" if s.get("research_n") and s.get("research_avg_r") is not None else None)
     _fact(c, "平均 R（正式策略分批口徑）",
           f"{s['champion_avg_r']:+.2f}（{s['champion_n']} 筆）" if s.get("champion_n") and s.get("champion_avg_r") is not None else None)
+    # 2026-12-24 站主核准 ③：市場狀態研究分類（只展示，不影響訊號）
+    try:
+        import regime_research
+        rr = regime_research.latest()
+    except Exception as e:
+        logger.warning(f"ops_center model regime_research: {type(e).__name__}")
+        rr = None
+    if rr and rr.get("ok"):
+        cur = rr.get("current") or {}
+        hv = cur.get("high_vol")
+        _fact(c, "市場狀態研究分類（不影響訊號）",
+              f"{rr.get('current_label')}（資料日 {rr.get('data_date')}；廣度 "
+              f"{'—' if cur.get('breadth') is None else str(cur.get('breadth')) + '%'}；高波動 "
+              f"{'是' if hv else ('否' if hv is False else '—')}）")
+        parts = []
+        for k in ("bull", "bear", "range"):
+            e = (rr.get("classes") or {}).get(k) or {}
+            f20 = e.get("fwd20_avg_pct")
+            parts.append(f"{e.get('label', k)} {e.get('valid_days', 0)} 天"
+                         + (f"、未來 20 日平均 {f20:+.2f}%" if f20 is not None else "")
+                         + ("（少於 60 天，只展示）" if e.get("display_only") else ""))
+        _fact(c, "研究分類各類樣本", "；".join(parts) + f"；轉換 {rr.get('transitions', 0)} 次")
+    else:
+        _fact(c, "市場狀態研究分類（不影響訊號）", "尚未計算（交易日 19:10 計算）" if rr is None else rr.get("reason"))
     c["state"] = "part"
     c["note"] = "以訊號日計算；只顯示數字，還沒有自動警報。漂移與績效警報的門檻屬於策略判斷，會先提案請你核准"
 
