@@ -288,3 +288,65 @@ def test_security_all_controls_on_is_ok(monkeypatch):
     monkeypatch.setattr(oc, "security_controls", lambda: [{"key": "a", "name": "A", "status": "on", "how": ""}])
     c = _sec(monkeypatch, enabled=True, fails=0)
     assert c["state"] == "ok" and c["controls_ok"] is True
+
+
+# ───────────── 第二批：推播通道健康（參考）、資料品質小樣本與可否使用 ─────────────
+def test_channel_health_is_separate_and_does_not_change_card_state(monkeypatch):
+    import delivery
+    import ops_center as oc
+    seen = {}
+
+    def fake(category="signal", since=None, until=None, ensure=True):
+        seen["category"] = category
+        return {"accepted": 40, "denominator": 44, "accept_rate": 90.9}
+    monkeypatch.setattr(delivery, "ledger_summary", fake)
+    r = oc.slo_channel(datetime(2026, 12, 24, 10, 0, tzinfo=TPE))
+    assert seen["category"] == "report" and r["status"] == "missed" and r["value"] == 90.9
+    met = {"key": "a", "name": "A", "target_text": "t", "value": 1, "value_text": "1", "period": "p", "n": 1,
+           "n_text": "1", "status": "met", "reason": None}
+    monkeypatch.setattr(oc, "slo_items", lambda ctx: [met, met, met])
+    c = oc._card("slo", "服務水準目標", "x")
+    oc.card_slo(c, {})
+    assert c["state"] == "ok" and c["channel"]["status"] == "missed"     # 參考指標未達不影響三項目標的燈號
+    monkeypatch.setattr(delivery, "ledger_summary", lambda **k: {"accepted": 0, "denominator": 0})
+    r = oc.slo_channel()
+    assert r["status"] == "insufficient" and "REPORT_DELIVERY_LEDGER" in r["reason"] and r["value"] is None
+    monkeypatch.setattr(delivery, "ledger_summary", lambda **k: {"accepted": 10, "denominator": 10})
+    assert oc.slo_channel()["status"] == "insufficient"                   # 少於 20 則不判定
+
+
+def _data_card(monkeypatch, packs, missing, items=None, down=False):
+    import official_pack
+    import source_health
+    import ops_center as oc
+    monkeypatch.setattr(oc, "_freshness_status", lambda ctx: {"items": items or [{"name": "上市日行情", "status": "ok"}]})
+    srcs = [{"name": "證交所", "status": "ok"}]
+    monkeypatch.setattr(source_health, "snapshot", lambda: {"sources": srcs, "counts": {"ok": 1}})
+    monkeypatch.setattr(source_health, "classify_down",
+                        lambda sh: {"crit": [{"name": "證交所"}] if down else [], "off": [], "opt": [], "bak": []})
+    rate = round(missing / packs * 100, 1) if packs else None
+    monkeypatch.setattr(official_pack, "stats", lambda w: {"packs": packs, "packs_with_missing": missing,
+                                                           "missing_rate": rate})
+    c = oc._card("data", "資料品質", "")
+    oc.card_data(c, {})
+    return c, dict(c["facts"])
+
+
+def test_data_gap_small_sample_is_not_a_percentage(monkeypatch):
+    c, f = _data_card(monkeypatch, packs=1, missing=0)
+    assert f["個股研究資料缺漏"].startswith("0／1 次") and "%" not in f["個股研究資料缺漏"]
+    assert c["state"] == "ok"
+    c, f = _data_card(monkeypatch, packs=3, missing=2)              # 66% 但樣本太少 → 不亮黃燈
+    assert c["state"] == "ok" and "不判斷" in f["個股研究資料缺漏"]
+    c, f = _data_card(monkeypatch, packs=40, missing=20)            # 樣本夠、50% → 注意
+    assert c["state"] == "warn" and f["個股研究資料缺漏"].startswith("50.0%")
+
+
+def test_data_usable_summary(monkeypatch):
+    c, f = _data_card(monkeypatch, packs=0, missing=0)
+    assert f["可否使用"].startswith("可以使用")
+    late = [{"name": "上市日行情", "status": "late", "date": "2026-12-22", "expected": "2026-12-23"}]
+    c, f = _data_card(monkeypatch, packs=0, missing=0, items=late)
+    assert f["可否使用"] == "部分受影響：上市日行情落後"
+    c, f = _data_card(monkeypatch, packs=0, missing=0, down=True)
+    assert "證交所中斷" in f["可否使用"] and c["state"] == "fail"

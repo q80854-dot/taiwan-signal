@@ -231,7 +231,9 @@ def test_slo_card_never_green_on_insufficient(monkeypatch):
         c = oc._card("slo", "服務水準目標", "x")
         oc.card_slo(c, {})
         assert c["state"] == want, (items, c)
-        assert len(c["facts"]) == 3 and all(isinstance(f[1], str) for f in c["facts"])
+        # 12/24 第二批：第 4 列是參考用的推播通道健康（不影響卡片燈號）
+        assert len(c["facts"]) == 4 and all(isinstance(f[1], str) for f in c["facts"])
+        assert "參考" in c["facts"][3][0]
         assert c["slo"] == items
 
 

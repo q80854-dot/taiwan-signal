@@ -27,6 +27,7 @@ TZ_TPE = timezone(timedelta(hours=8))
 STATE_P95_WARN_MS = 3000          # 首頁資料（/api/state）最近 p95 超過 3 秒＝注意
 DB_PING_WARN_MS = 500             # 資料庫往返超過 0.5 秒＝注意
 LOGIN_FAIL_WARN_24H = 20          # 會員登入失敗 24 小時內 20 次以上＝注意（可能有人亂試）
+GAP_MIN_PACKS = 20                 # 2026-12-24 第二批：個股研究缺漏率至少這麼多次查詢才換算比例、參與燈號
 GAP_RATE_WARN_PCT = 20.0          # 個股研究資料缺漏比例超過兩成＝注意
 MODEL_WINDOW_DAYS = 30
 CACHE_TTL_SEC = 20
@@ -416,9 +417,30 @@ def card_data(c: Dict, ctx: Dict) -> None:
     if minor:
         _fact(c, "中斷但不影響資料", "、".join(str(x) for x in minor[:4]))
     gp = official_pack.stats(86400)
-    _fact(c, "個股研究資料缺漏",
-          f"{gp['missing_rate']}%（最近 {gp['packs']} 次查詢中 {gp['packs_with_missing']} 次，最多記 300 次）"
-          if gp.get("missing_rate") is not None else "24 小時內尚無查詢")
+    # 2026-12-24 第二批：樣本太少時只列「x／n 次」，不顯示百分比、不參與燈號（單次成功不代表全市場完整）
+    n_packs = int(gp.get("packs") or 0)
+    gap_judged = gp.get("missing_rate") is not None and n_packs >= GAP_MIN_PACKS
+    if gp.get("missing_rate") is None:
+        gap_txt = "24 小時內尚無查詢"
+    elif gap_judged:
+        gap_txt = f"{gp['missing_rate']}%（最近 {n_packs} 次查詢中 {gp['packs_with_missing']} 次，最多記 300 次）"
+    else:
+        gap_txt = (f"{gp['packs_with_missing']}／{n_packs} 次查詢有缺漏"
+                   f"（樣本少於 {GAP_MIN_PACKS} 次，不換算比例、不判斷）")
+    _fact(c, "個股研究資料缺漏", gap_txt)
+    gap_warn = gap_judged and (gp.get("missing_rate") or 0) > GAP_RATE_WARN_PCT
+    # 可否使用（2026-12-24 第二批）：日期、來源、缺漏分開看之後的結論，列出受影響項目，不用「已更新」概括
+    blockers = [f"{i.get('name')}落後" for i in late[:3]] + [f"{i.get('name')}日期異常" for i in abnormal[:3]] + \
+        [f"{x}中斷" for x in down[:3]]
+    if cal_unsure:
+        usable = "無法判斷（交易日曆暫時無法確認）"
+    elif blockers:
+        usable = "部分受影響：" + "、".join(str(b) for b in blockers)
+    elif unknown:
+        usable = "部分未知：" + "、".join(str(i.get("name")) for i in unknown[:3]) + " 日期尚未載入"
+    else:
+        usable = "可以使用（各資料已到應有日期、關鍵來源未中斷）"
+    _fact(c, "可否使用", usable)
     # 優先順序：已知中斷 > 證據不足 > 落後／不穩／部分未知 > 正常
     if down:
         c["state"] = "fail"
@@ -433,7 +455,7 @@ def card_data(c: Dict, ctx: Dict) -> None:
     elif abnormal:
         c["state"] = "warn"
         c["note"] = "有資料的日期不合理（超過今天或格式不對），已排程重抓；畫面不會把它當成最新資料"
-    elif late or unknown or cnt.get("warn") or cnt.get("limited") or (gp.get("missing_rate") or 0) > GAP_RATE_WARN_PCT:
+    elif late or unknown or cnt.get("warn") or cnt.get("limited") or gap_warn:
         c["state"] = "warn"
         c["note"] = "有資料落後、日期未載入或來源不穩；資料落後超過公布時間 90 分鐘會自動通知站主"
     elif minor:
@@ -723,6 +745,44 @@ def slo_push(now: Optional[datetime] = None) -> Dict:
     return r
 
 
+SLO_CHANNEL_MIN_N = 20            # 參考指標：站主報告推播至少 20 則已到終局才判定
+
+
+def slo_channel(now: Optional[datetime] = None) -> Dict:
+    """2026-12-24 第二批（參考，不計入三項目標）：推播通道健康＝站主盤前／盤後報告的平台接受率。
+    訊號推播在零候選期間可能長期沒有分母；報告每天固定發，可以看出 Telegram 通道本身是否正常。
+    不與訊號接受率混算；報告投遞帳本要 REPORT_DELIVERY_LEDGER=1 才會寫入，沒寫入時照實顯示沒有紀錄。"""
+    import delivery
+    r = _slo("channel", "推播通道健康（站主報告，參考）", SLO_PUSH_TARGET_PCT,
+             f"參考：≥ {SLO_PUSH_TARGET_PCT:g}%，近 {SLO_PUSH_DAYS} 天，不計入上面三項")
+    now = now or datetime.now(TZ_TPE)
+    until = now.date()
+    since = until - timedelta(days=SLO_PUSH_DAYS - 1)
+    r["period"] = f"{since.isoformat()}～{until.isoformat()}"
+    try:
+        s = delivery.ledger_summary(category="report", since=since.isoformat(), until=until.isoformat(), ensure=False)
+    except Exception as e:
+        logger.warning(f"ops_center slo_channel: {type(e).__name__}")
+        r["reason"] = "投遞帳本讀不到（資料庫）"
+        return r
+    den = int(s.get("denominator") or 0)
+    acc = int(s.get("accepted") or 0)
+    r["n"] = den
+    r["n_text"] = f"{den} 則（逐段）"
+    if not den:
+        r["status"] = "insufficient"
+        r["reason"] = "期間內帳本沒有已到終局的報告紀錄（報告要 REPORT_DELIVERY_LEDGER=1 才寫投遞帳本）"
+        return r
+    r["value"] = _pct_floor(acc, den)
+    r["value_text"] = f"{r['value']:g}%（接受 {acc}／{den}）"
+    if den < SLO_CHANNEL_MIN_N:
+        r["status"] = "insufficient"
+        r["reason"] = f"樣本 {den} 則（至少 {SLO_CHANNEL_MIN_N} 則才判定）"
+    else:
+        r["status"] = "met" if _ratio_meets(acc, den, SLO_PUSH_TARGET_PCT) else "missed"
+    return r
+
+
 def slo_items(ctx: Dict) -> List[Dict]:
     """三個目標各自計算；一項出錯只影響那一項（標讀不到），不影響其他兩項。"""
     out = []
@@ -748,6 +808,18 @@ def card_slo(c: Dict, ctx: Dict) -> None:
             parts.append(str(it["reason"]))
         _fact(c, f"{it.get('name')}（目標 {it.get('target_text')}）", "｜".join(parts))
     c["slo"] = items
+    try:
+        ch = slo_channel()
+    except Exception as e:                      # 參考指標出錯不影響三項目標
+        logger.warning(f"ops_center card_slo channel: {type(e).__name__}")
+        ch = None
+    if ch:
+        parts = [_SLO_STATUS_ZH.get(ch.get("status"), "讀不到"), f"目前 {ch.get('value_text') or '—'}",
+                 f"期間 {ch.get('period') or '—'}", f"樣本 {ch.get('n_text') or '—'}"]
+        if ch.get("reason"):
+            parts.append(str(ch["reason"]))
+        _fact(c, f"{ch.get('name')}（{ch.get('target_text')}）", "｜".join(parts))
+        c["channel"] = ch
     sts = [it.get("status") for it in items]
     if "missed" in sts:
         c["state"] = "warn"
