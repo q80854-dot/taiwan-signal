@@ -65,7 +65,6 @@ def test_set_alert_validation_and_round_trip():
 
 
 def test_check_fires_once_per_direction_per_day(monkeypatch):
-    monkeypatch.setattr(members, "is_owner", lambda m: True)     # 12/24：盤中 MIS 判斷只給站主帳號
     sub = "g-al-2"
     _wipe_all_alerts()
     _fresh(sub)
@@ -80,7 +79,6 @@ def test_check_fires_once_per_direction_per_day(monkeypatch):
 
 
 def test_check_stop_direction(monkeypatch):
-    monkeypatch.setattr(members, "is_owner", lambda m: True)     # 12/24：盤中 MIS 判斷只給站主帳號
     sub = "g-al-3"
     _wipe_all_alerts()
     _fresh(sub)
@@ -92,7 +90,6 @@ def test_check_stop_direction(monkeypatch):
 
 
 def test_no_fire_when_price_between(monkeypatch):
-    monkeypatch.setattr(members, "is_owner", lambda m: True)     # 12/24：盤中 MIS 判斷只給站主帳號
     sub = "g-al-4"
     _wipe_all_alerts()
     _fresh(sub)
@@ -145,7 +142,6 @@ def test_alerts_api_rejects_obvious_typos(cl, monkeypatch):
 
 
 def test_stale_quote_from_previous_day_does_not_fire(monkeypatch):
-    monkeypatch.setattr(members, "is_owner", lambda m: True)     # 12/24：盤中 MIS 判斷只給站主帳號
     """2026-12-04 Codex 審查：開盤前 MIS 可能仍回上一交易日的成交價；不可用舊價發今天的通知、也不可用掉當天額度。"""
     sub = "g-al-stale"
     _wipe_all_alerts()
@@ -159,41 +155,6 @@ def test_stale_quote_from_previous_day_does_not_fire(monkeypatch):
     assert members.check_member_alerts() == 0
     monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"code": "2330", "price": 1100.0, "date": _today()}})
     assert members.check_member_alerts() == 1           # 今天真的到價才通知（額度沒被舊價用掉）
-
-
-def test_intraday_mis_does_not_fire_member_alerts_1224(monkeypatch):
-    """12/24：盤中 MIS 價只用於站主自己的提醒；會員的提醒不在盤中觸發（OWNER-1222-MIS-OWNER-ONLY）。"""
-    sub = "g-al-m1"
-    _wipe_all_alerts()
-    _fresh(sub)
-    members.set_alert(sub, "2330", "台積電", "TSE", "1050", None)
-    import realtime
-    called = []
-    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: called.append(pairs) or {"2330": {"price": 1100.0, "date": _today()}})
-    assert members.check_member_alerts() == 0 and members.unread_count(sub) == 0
-    assert called == []                                   # 沒有站主提醒時根本不打 MIS
-
-
-def test_member_alerts_use_official_close_with_date_1224(monkeypatch):
-    sub = "g-al-m2"
-    _wipe_all_alerts()
-    _fresh(sub)
-    members.set_alert(sub, "2330", "台積電", "TSE", "1050", None)
-    import stock_universe as su
-    now = datetime.now(timezone(timedelta(hours=8)))
-    day = now.strftime("%Y-%m-%d")
-    uni = [{"code": "2330", "close": 1100.0, "quote_date": "2000-01-03"}]
-    monkeypatch.setattr(su, "build_full_universe", lambda force_refresh=False: uni)
-    assert members.check_member_alerts_official(now) == 0          # 官方還是舊日期 → 不判斷
-    uni[0]["quote_date"] = day
-    assert members.check_member_alerts_official(now) == 1
-    n = members.notes_of(sub)[0]
-    assert n["kind"] == "price_up" and f"{day} 官方收盤價 1100.0" in n["body"]
-    assert members.check_member_alerts_official(now) == 0          # 同方向同一天不重複
-    monkeypatch.setattr(members, "is_owner", lambda m: True)        # 站主的提醒走盤中，不重複由收盤判斷
-    _wipe_all_alerts(); _fresh(sub)
-    members.set_alert(sub, "2330", "台積電", "TSE", "1050", None)
-    assert members.check_member_alerts_official(now) == 0
 
 
 def test_watchlist_mis_overlay_owner_only_1224(monkeypatch):

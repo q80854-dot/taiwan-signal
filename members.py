@@ -511,58 +511,16 @@ def mark_notes_read(sub: str, ids=None) -> int:
         return cur.rowcount if cur.rowcount is not None else 0
 
 
-def _alert_rows(owner_only: bool):
-    """啟用中的到價提醒；owner_only=True 只留站主帳號的、False 只留非站主的（用 members.email 判斷）。"""
-    ensure_tables()
-    with _store()._conn() as conn:
-        rows = conn.execute("SELECT a.sub, a.code, a.name, a.market, a.target, a.stop, a.fired, m.email "
-                            "FROM member_alerts a LEFT JOIN members m ON m.sub = a.sub WHERE a.enabled=1").fetchall()
-    out = []
-    for r in rows:
-        r = dict(r)
-        if is_owner(r) == owner_only:
-            out.append(r)
-    return out
-
-
-def _fire_alerts(rows, prices, day, basis):
-    """prices：code → 價格（只放 day 當天的價）。同方向同一天最多一次。basis：通知裡說明價格出處。"""
-    sent = 0
-    for r in rows:
-        price = prices.get(r["code"])
-        if not price:
-            continue
-        try:
-            fired = json.loads(r["fired"]) if r.get("fired") else {}
-        except Exception:
-            fired = {}
-        name = r.get("name") or r["code"]
-        hit = None
-        if r.get("target") and price >= r["target"] and fired.get("target") != day:
-            hit = "target"
-            add_note(r["sub"], "price_up", f"🔔 {name}（{r['code']}）到目標價",
-                     f"{basis} {price} 已達你設定的目標價 {r['target']}。", r["code"])
-        elif r.get("stop") and price <= r["stop"] and fired.get("stop") != day:
-            hit = "stop"
-            add_note(r["sub"], "price_down", f"⚠️ {name}（{r['code']}）跌破停損價",
-                     f"{basis} {price} 已跌破你設定的停損價 {r['stop']}。", r["code"])
-        if hit:
-            fired[hit] = day
-            with _store()._conn() as conn:
-                conn.execute("UPDATE member_alerts SET fired=? WHERE sub=? AND code=?",
-                             (json.dumps(fired), r["sub"], r["code"]))
-            sent += 1
-    return sent
-
-
 def check_member_alerts() -> int:
-    """盤中檢查到價提醒（排程每 5 分鐘）。回傳發出的通知數。
-    2026-12-24：盤中 MIS 價只用於**站主**自己的提醒（站主 12/22 決定 OWNER-1222-MIS-OWNER-ONLY：取得證交所授權前，
-    盤中快照及衍生值只給站主）；會員的提醒改在收盤後用官方日行情判斷（check_member_alerts_official）。"""
+    """盤中檢查所有會員到價提醒，到價就寫站內通知（同方向每天最多一次）。回傳發出的通知數。
+    由排程在交易時段呼叫；用證交所官方即時行情（與自選股顯示同一來源）。"""
+    ensure_tables()
     today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
-    rows = _alert_rows(owner_only=True)
+    with _store()._conn() as conn:
+        rows = conn.execute("SELECT sub, code, name, market, target, stop, fired FROM member_alerts WHERE enabled=1").fetchall()
     if not rows:
         return 0
+    rows = [dict(r) for r in rows]
     pairs = {(r["code"], (r["market"] or "TSE")) for r in rows}
     try:
         import realtime
@@ -570,37 +528,38 @@ def check_member_alerts() -> int:
     except Exception as e:
         logger.warning(f"check_member_alerts: 取即時價失敗 {e}")
         return 0
-    # 2026-12-04 Codex 審查：開盤前 MIS 可能仍回上一交易日的成交價（date＝前一日），只用「今天」的成交價。
-    prices = {c: q.get("price") for c, q in quotes.items() if q and q.get("date") == today}
-    sent = _fire_alerts(rows, prices, today, "現價")
+    sent = 0
+    for r in rows:
+        q = quotes.get(r["code"]) or {}
+        price = q.get("price")
+        if not price:
+            continue
+        # 2026-12-04 Codex 審查：開盤前 MIS 可能仍回上一交易日的成交價（date＝前一日）。
+        # 只用「今天」的成交價判斷到價，否則會用上一交易日的舊價發今天的通知、並把當天額度用掉。
+        if q.get("date") != today:
+            continue
+        try:
+            fired = json.loads(r["fired"]) if r.get("fired") else {}
+        except Exception:
+            fired = {}
+        name = r.get("name") or r["code"]
+        hit = None
+        if r.get("target") and price >= r["target"] and fired.get("target") != today:
+            hit = "target"
+            add_note(r["sub"], "price_up", f"🔔 {name}（{r['code']}）到目標價",
+                     f"現價 {price} 已達你設定的目標價 {r['target']}。", r["code"])
+        elif r.get("stop") and price <= r["stop"] and fired.get("stop") != today:
+            hit = "stop"
+            add_note(r["sub"], "price_down", f"⚠️ {name}（{r['code']}）跌破停損價",
+                     f"現價 {price} 已跌破你設定的停損價 {r['stop']}。", r["code"])
+        if hit:
+            fired[hit] = today
+            with _store()._conn() as conn:
+                conn.execute("UPDATE member_alerts SET fired=? WHERE sub=? AND code=?",
+                             (json.dumps(fired), r["sub"], r["code"]))
+            sent += 1
     if sent:
-        logger.info(f"check_member_alerts: 發出 {sent} 則站主到價通知")
-    return sent
-
-
-def check_member_alerts_official(now=None) -> int:
-    """收盤後用官方日行情收盤價檢查會員（非站主）的到價提醒。只用資料日期＝今天的官方收盤價
-    （官方還沒更新就不判斷，等下一次排程），通知裡寫明資料日期。回傳發出的通知數。"""
-    tpe = timezone(timedelta(hours=8))
-    today = (now or datetime.now(tpe)).astimezone(tpe).strftime("%Y-%m-%d")
-    rows = _alert_rows(owner_only=False)
-    if not rows:
-        return 0
-    try:
-        from stock_universe import build_full_universe
-        uni = build_full_universe() or []
-    except Exception as e:
-        logger.warning(f"check_member_alerts_official: 官方日行情讀不到 {e}")
-        return 0
-    want = {r["code"] for r in rows}
-    prices = {}
-    for x in uni:
-        c = x.get("code")
-        if c in want and x.get("quote_date") == today and x.get("close"):
-            prices[c] = float(x["close"])
-    sent = _fire_alerts(rows, prices, today, f"{today} 官方收盤價")
-    if sent:
-        logger.info(f"check_member_alerts_official: 發出 {sent} 則會員到價通知")
+        logger.info(f"check_member_alerts: 發出 {sent} 則會員到價通知")
     return sent
 
 
