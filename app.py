@@ -483,6 +483,9 @@ def setup_scheduler():
         scheduler.add_listener(mem_watch.on_job_done, EVENT_JOB_EXECUTED | EVENT_JOB_ERROR)
         scheduler.add_job(mem_watch.log_summary, "interval", minutes=30, id="mem_summary", replace_existing=True,
                           max_instances=1, coalesce=True)
+        # 2026-12-24 第一批：首頁 API 延遲分布每 10 分鐘寫進 meta（服務水準目標跨部署累計）
+        scheduler.add_job(mem_watch.flush_daily, "interval", minutes=10, id="perf_daily_flush", replace_existing=True,
+                          max_instances=1, coalesce=True)
     except Exception as e:
         logger.warning(f"記憶體量測 listener 註冊失敗：{e}")
     scheduler.start()

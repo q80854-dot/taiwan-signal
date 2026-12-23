@@ -569,6 +569,43 @@ def test_S11_walk_forward_active_windows(env, monkeypatch):
     assert r["n_active_windows"] == 2 and r["active_window_ratio"] == 66.7
     assert r["active_window_pass_rate"] == 50.0
     assert "固定規則分窗檢驗" in r["stability_basis"]
+    assert [w["n_closed"] for w in r["window_results"]] == [0, 1, 1]
+    assert [w["closed_win_rate"] for w in r["window_results"]] == [None, 100.0, 0.0]
+    assert r["wf_metrics_version"] == env.bt.WF_METRICS_VERSION == "2026-12-24"
+
+
+def test_wf_only_terminal_valued_trade_is_not_active_1224(env, monkeypatch):
+    """2026-12-24 第一批（路線圖 02 節 P0 重現案例）：唯一一筆是期末浮盈、未成交平倉 → 活躍窗 0、勝率空值，
+    與 net_win_rate（無分母）一致；舊欄位 win_rate／stability／overall_win_rate 原值保留。"""
+    import signal_engine as se
+    n = 240
+    closes = [100 + k * 1e-4 for k in range(n)]
+    x = dict(dates=DAYS[:n], opens=[100.0] * n, highs=[c + .5 for c in closes], lows=[c - .5 for c in closes],
+             closes=closes, volumes=[1000] * n)
+    for k in range(231, n):                          # 第 3 窗末段小漲、不碰停損也不碰 TP1 → 期末估值浮盈
+        x["closes"][k] = x["closes"][k] + 1.0
+    env.feed["X"] = x
+
+    def sig(tf, **kw):
+        k = round((tf["daily"]["closes"][-1] - 100) / 1e-4)
+        if k == 225:
+            return dict(direction="buy", score=80, weekly_bias="bullish", adx_value=60, vol_ratio=3)
+        return {"direction": "none"}
+    monkeypatch.setattr(se, "check_multi_timeframe_tw", sig)
+    r = env.bt.walk_forward_backtest_tw("X")
+    w3 = r["window_results"][-1]
+    assert w3["n_trades"] == 1 and w3["n_valued"] == 1 and w3["n_closed"] == 0
+    assert w3["win_rate"] == 100.0 and w3["closed_win_rate"] is None          # 舊口徑原值保留；新口徑空值
+    assert r["n_active_windows"] == 0 and r["active_window_pass_rate"] is None
+    assert r["net_win_rate"] is None and r["n_terminal_valued"] == 1
+    assert r["overall_win_rate"] == 100.0                                       # 舊欄位不改
+
+
+def test_wf_stability_reads_old_cached_windows_1224():
+    import backtester as bt
+    old = [{"window": 1, "n_trades": 2, "win_rate": 50.0}, {"window": 2, "n_trades": 0, "win_rate": 0.0}]
+    s = bt._wf_stability(old)                       # 12/24 前的結果沒有 n_closed：照舊口徑算，不出錯
+    assert s["n_active_windows"] == 1 and s["active_window_pass_rate"] == 100.0
 
 
 # ───────────────────────── U04：分類來源由實際計算產生 ─────────────────────────

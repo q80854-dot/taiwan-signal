@@ -119,7 +119,7 @@ def test_slo_final_met_missed_and_insufficient():
     bad = dict(ok_rows)
     bad.pop(days[3].isoformat())
     r = oc.slo_final(now, history_fn=hist(bad, days[-1].isoformat()), trading_fn=_trading)
-    assert r["status"] == "missed" and r["value"] == round(29 / 30 * 100, 1)
+    assert r["status"] == "missed" and r["value"] == 96.6      # 29/30＝96.67%，顯示無條件捨去（12/24 第一批）
 
     # 定案晚於 08:58（開盤前沒好）不算成功
     late = dict(ok_rows)
@@ -177,9 +177,14 @@ def test_slo_home_api():
     assert "/api/state" in oc.HOME_API_ROUTES and "/api/market" in oc.HOME_API_ROUTES
     r = oc.slo_home_api(_perf({}))
     assert r["status"] == "insufficient" and r["value"] is None and "部署後累積中" in r["value_text"]
-    r = oc.slo_home_api(_perf({"/api/state": {"n": 300, "p95_ms": 1500}, "/api/market": {"n": 80, "p95_ms": 3000},
-                               "/api/instrument/<code>": {"n": 999, "p95_ms": 20000}}))     # 非首頁 API 不計
-    assert r["status"] == "met" and r["value"] == 3000 and r["n"] == 380
+    six = {k: {"n": 20, "p95_ms": 1000} for k in oc.HOME_API_ROUTES}
+    six.update({"/api/state": {"n": 300, "p95_ms": 1500}, "/api/market": {"n": 80, "p95_ms": 3000},
+                "/api/instrument/<code>": {"n": 999, "p95_ms": 20000}})                      # 非首頁 API 不計
+    r = oc.slo_home_api(_perf(six))
+    assert r["status"] == "met" and r["value"] == 3000 and r["n"] == 300 + 80 + 20 * 4
+    # 12/24 第一批：只有兩支夠樣本、其餘四支沒有 → 不可判達成
+    r = oc.slo_home_api(_perf({"/api/state": {"n": 300, "p95_ms": 1500}, "/api/market": {"n": 80, "p95_ms": 3000}}))
+    assert r["status"] == "insufficient" and r["routes_judged"] == 2 and "/api/taifex" in r["reason"]
     r = oc.slo_home_api(_perf({"/api/state": {"n": 300, "p95_ms": 1500}, "/api/taifex": {"n": 40, "p95_ms": 4000}}))
     assert r["status"] == "missed" and r["value"] == 4000 and "/api/taifex" in r["value_text"]
     r = oc.slo_home_api(_perf({"/api/state": {"n": 30, "p95_ms": 500}}))                     # 樣本太少

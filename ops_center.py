@@ -293,33 +293,76 @@ def card_db(c: Dict, ctx: Dict) -> None:
 
 
 # ───────── 4. 資安中心 ─────────
+# 2026-12-24 第一批：拆成兩欄判斷——「近期異常」（登入失敗、鎖定）與「必要控制」（是否啟用／能否在站內驗證）。
+# 近期沒有異常不代表控制都啟用：必要控制有任何一項未啟用或無法驗證時，卡片不顯示「正常」。
+def security_controls() -> List[Dict]:
+    """必要控制清單：status＝on（已啟用且站內可確認）／off（站內可確認未啟用）／unverified（站內無法確認）。"""
+    import admin_auth
+    fs = admin_auth.fail_summary()
+    return [
+        {"key": "admin_password", "name": "後台第二層密碼（ADMIN_AUTH_REQUIRED）",
+         "status": "on" if fs.get("enabled") else "off",
+         "how": "在 Render 環境變數設 ADMIN_AUTH_REQUIRED=1，並設 ADMIN_PASSWORD（至少 8 碼）"},
+        {"key": "google_2sv", "name": "站主 Google 帳號兩步驟驗證", "status": "unverified",
+         "how": "站內讀不到 Google 帳號設定；請在 Google 帳戶「安全性」確認已開啟"},
+        {"key": "ci_scan", "name": "套件漏洞與機密掃描結果", "status": "unverified",
+         "how": "CI 每次 PR、每週一自動跑（pip-audit、bandit、gitleaks）；結果還沒接進站內，要看 GitHub 的檢查結果"},
+    ]
+
+
 def card_security(c: Dict, ctx: Dict) -> None:
     import admin_auth
     import members
     fs = admin_auth.fail_summary()
+    # ① 近期異常
     if fs.get("enabled"):
         _fact(c, f"站主密碼登入失敗（{fs['window_min']} 分鐘內）", f"{fs['recent']} 次")
         _fact(c, "個別鎖定的來源", f"{fs['locked']} 個")
         if fs.get("global_locked"):
             _fact(c, "全域鎖定", "是（失敗次數過多，暫停所有密碼登入）")
-    else:
-        _fact(c, "站主密碼登入", "未啟用（後台只靠站主身分判斷）")
     n_fail = None
     try:
         n_fail = members.login_fail_count(24)
     except Exception as e:
         logger.warning(f"ops_center security login_events: {e}")
     _fact(c, "會員登入失敗（24 小時）", f"{n_fail} 次" if n_fail is not None else None)
-    _fact(c, "套件漏洞掃描", "CI 每次 PR、每週一自動跑")
-    if fs.get("global_locked") or fs.get("locked") or (n_fail is not None and n_fail >= LOGIN_FAIL_WARN_24H):
+    anomaly = bool(fs.get("global_locked") or fs.get("locked") or (n_fail is not None and n_fail >= LOGIN_FAIL_WARN_24H))
+    if anomaly:
+        c["anomaly"] = "warn"
+    elif n_fail is None:
+        c["anomaly"] = "unk"
+    else:
+        c["anomaly"] = "none"
+    _fact(c, "近期異常", {"warn": "有（見上方）", "unk": "會員登入紀錄讀不到，無法確認", "none": "近期沒有異常"}[c["anomaly"]])
+    # ② 必要控制
+    ctrls = security_controls()
+    c["controls"] = ctrls
+    st_zh = {"on": "已啟用", "off": "未啟用", "unverified": "站內無法確認"}
+    for x in ctrls:
+        _fact(c, x["name"], st_zh.get(x["status"], "—"))
+    off = [x for x in ctrls if x["status"] == "off"]
+    unv = [x for x in ctrls if x["status"] == "unverified"]
+    c["controls_ok"] = not off and not unv
+    _fact(c, "必要控制", "全部已啟用且已確認" if c["controls_ok"] else
+          f"{len(ctrls) - len(off) - len(unv)}／{len(ctrls)} 項已確認啟用")
+    notes = []
+    if anomaly:
+        notes.append("有來源被鎖定或登入失敗偏多；詳細原因見「會員」頁的登入紀錄")
+    elif n_fail is None:
+        notes.append("會員登入紀錄讀不到")
+    if off:
+        notes.append("未啟用：" + "；".join(f"{x['name']}（{x['how']}）" for x in off))
+    if unv:
+        notes.append("站內無法確認：" + "、".join(x["name"] for x in unv) + "，需要你自己確認")
+    if anomaly or off:
         c["state"] = "warn"
-        c["note"] = "有來源被鎖定或登入失敗偏多；詳細原因見「會員」頁的登入紀錄"
     elif n_fail is None:
         c["state"] = "unk"
-        c["note"] = "會員登入紀錄讀不到"
+    elif unv:
+        c["state"] = "part"
     else:
         c["state"] = "ok"
-        c["note"] = "漏洞掃描結果目前在 GitHub 的 security 檢查；要在這裡顯示，需要唯讀 GitHub token（第二階段）"
+    c["note"] = "。".join(notes) if notes else "近期沒有異常，必要控制都已啟用並確認"
 
 
 # ───────── 5. 模型監控 ─────────
@@ -453,6 +496,31 @@ HOME_API_ROUTES = ("/api/state", "/api/market", "/api/market/breadth", "/api/tai
 _SLO_STATUS_ZH = {"met": "達成", "missed": "未達成", "insufficient": "資料不足", "unavailable": "讀不到"}
 
 
+def _ratio_meets(num: int, den: int, target_pct: float) -> bool:
+    """2026-12-24 第一批：達標判定用整數比較（100×分子 ≥ 目標×分母），不先捨入成百分比再比。
+    例：48／49＝97.959% 先捨入成 98.0 會誤判達到 98%；這裡判為未達。"""
+    if not den:
+        return False
+    return 100 * int(num) * 1000 >= int(round(float(target_pct) * 1000)) * int(den)
+
+
+def _pct_floor(num: int, den: int) -> float:
+    """顯示用百分比：取到小數一位、無條件捨去（顯示值不會比實際高，不會出現「98.0% 卻未達成」以外的反向誤導）。"""
+    return (int(num) * 1000 // int(den)) / 10 if den else None
+
+
+def _on_time(t, ds: str, due: str) -> bool:
+    """首次成功時間是否在當天（台北時間）due 之前，精確到秒：due＝"08:58" 表示 08:57:59 準時、08:58:00 不準時。
+    （12/22 版只比到分鐘，08:58:59 也算準時，與 docs/ops/SLO.md「08:58 前」不一致。）"""
+    try:
+        dt = datetime.fromisoformat(str(t))
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(TZ_TPE)
+    except Exception:
+        return False
+    return dt.date().isoformat() == ds and dt.strftime("%H:%M:%S") < f"{due}:00"
+
+
 def _slo(key: str, name: str, target, target_text: str) -> Dict:
     return {"key": key, "name": name, "target": target, "target_text": target_text, "value": None, "value_text": "—",
             "period": "—", "n": None, "n_text": "—", "status": "unavailable", "reason": None}
@@ -506,9 +574,9 @@ def slo_final(now: Optional[datetime] = None, history_fn: Optional[Callable] = N
         t = row.get("first_ok_at")
         good = row.get("result") in ("ok", "zero")
         if good and t:
-            good = str(t)[:10] == ds and str(t)[11:16] <= due
+            good = _on_time(t, ds, due)
         elif good:
-            no_time += 1
+            no_time += 1                    # 結果成功、準時未知（12/21 加欄前的舊紀錄）
         if good:
             ok += 1
         else:
@@ -516,40 +584,65 @@ def slo_final(now: Optional[datetime] = None, history_fn: Optional[Callable] = N
     n = len(days)
     r["n"] = n
     r["n_text"] = f"{n} 個交易日" + (f"（另 {unsure} 天交易日判斷不明，不計）" if unsure else "") + \
-        (f"（其中 {no_time} 天是舊紀錄，只有結果、沒有首次成功時間）" if no_time else "")
+        (f"（其中 {no_time} 天結果成功、準時未知：舊紀錄沒有首次成功時間）" if no_time else "")
+    r["first_date"] = first
+    r["unknown_time_days"] = no_time
     if not n:
         r["status"] = "insufficient"
-        r["reason"] = f"排程紀錄自 {first} 起，期間內還沒有交易日"
+        r["reason"] = f"定案紀錄自 {first} 起，期間內還沒有交易日"
         return r
-    r["value"] = round(ok / n * 100, 1)
-    r["value_text"] = f"{r['value']:g}%（{ok}／{n}）" + (f"；未成功：{'、'.join(failed[:3])}" if failed else "")
+    r["value"] = _pct_floor(ok, n)
+    strict_ok = ok - no_time                # 嚴格口徑：準時未知的日子不算成功
+    r["strict_value"] = _pct_floor(strict_ok, n)
+    r["value_text"] = f"{r['value']:g}%（{ok}／{n}）" + \
+        (f"；嚴格口徑 {r['strict_value']:g}%（{strict_ok}／{n}，準時未知不算）" if no_time else "") + \
+        (f"；未成功：{'、'.join(failed[:3])}" if failed else "")
     r["period"] = f"{days[-1]}～{days[0]}"
-    best = (ok + SLO_FINAL_WINDOW - n) / SLO_FINAL_WINDOW * 100       # 剩下的交易日全部成功最多能到多少
+    # 剩下的交易日全部成功最多能到多少（整數比較，不先捨入）
+    can_reach = _ratio_meets(ok + SLO_FINAL_WINDOW - n, SLO_FINAL_WINDOW, SLO_FINAL_TARGET_PCT)
     if n >= SLO_FINAL_MIN_DAYS:
-        r["status"] = "met" if r["value"] >= SLO_FINAL_TARGET_PCT else "missed"
-    elif best < SLO_FINAL_TARGET_PCT:
+        if not _ratio_meets(ok, n, SLO_FINAL_TARGET_PCT):
+            r["status"] = "missed"
+        elif no_time and not _ratio_meets(strict_ok, n, SLO_FINAL_TARGET_PCT):
+            r["status"] = "insufficient"
+            r["reason"] = (f"現行口徑達標，但其中 {no_time} 天是舊紀錄、準時未知；"
+                           "這些日子滾出 30 個交易日視窗後才能判定達成")
+        else:
+            r["status"] = "met"
+    elif not can_reach:
         r["status"] = "missed"
         r["reason"] = f"樣本 {n} 個交易日，但已有未成功的日子，湊滿 {SLO_FINAL_WINDOW} 個交易日也達不到目標"
     else:
         r["status"] = "insufficient"
-        r["reason"] = f"排程紀錄自 {first} 起才有，目前只有 {n} 個交易日（至少 {SLO_FINAL_MIN_DAYS} 個才判定）"
+        r["reason"] = f"定案紀錄自 {first} 起才有，目前只有 {n} 個交易日（至少 {SLO_FINAL_MIN_DAYS} 個才判定）"
     return r
 
 
+SLO_API_DAYS = 30                 #    2026-12-24 第一批：近 30 天跨部署累計
+
+
 def slo_home_api(perf: Optional[Dict] = None) -> Dict:
-    """② 首頁主要 API 伺服器端 p95：mem_watch.perf_snapshot() 的每路由統計（本次啟動後累計，不跨部署）。
-    判定看「樣本夠的路由中最慢的 p95」：任一路由 p95 超過 3 秒＝未達成；全部不超過且合計樣本夠＝達成。"""
+    """② 首頁主要 API 伺服器端 p95。2026-12-24 第一批起讀 mem_watch.perf_history()：近 30 天、跨部署相加
+    （原本只有本次啟動後，重新部署就歸零）；資料庫讀不到時退回本次啟動後的統計並在期間欄註明。
+    判定：任一支樣本足夠（≥20 次）且 p95 超過 3 秒＝未達成；六支都樣本足夠且都不超過、合計 ≥100 次＝達成；其餘資料不足。"""
     r = _slo("home_api", "首頁主要 API p95", SLO_API_TARGET_MS, f"≤ {SLO_API_TARGET_MS / 1000:g} 秒，每支首頁 API 各自計算")
+    period = None
     try:
         if perf is None:
             import mem_watch
-            perf = mem_watch.perf_snapshot()
+            try:
+                perf = mem_watch.perf_history(SLO_API_DAYS)
+                period = f"近 {SLO_API_DAYS} 天，跨部署累計（{perf.get('since') or '—'} 起，{perf.get('n_days') or 0} 天有紀錄）"
+            except Exception as e:
+                logger.warning(f"ops_center slo_home_api history: {type(e).__name__}")
+                perf = mem_watch.perf_snapshot()
+                period = f"{perf.get('since') or '—'} 起（跨部署紀錄讀不到，只有本次啟動後）"
     except Exception as e:
         logger.warning(f"ops_center slo_home_api: {type(e).__name__}")
         r["reason"] = "延遲統計讀不到"
         return r
     routes = perf.get("routes") or {}
-    r["period"] = f"{perf.get('since') or '—'} 起（本次啟動後累計，重新部署會歸零）"
+    r["period"] = period or f"{perf.get('since') or '—'} 起"
     seen = [(k, routes[k]) for k in HOME_API_ROUTES if (routes.get(k) or {}).get("n")]
     total = sum(int(v.get("n") or 0) for _, v in seen)
     r["n"] = total
@@ -568,15 +661,25 @@ def slo_home_api(perf: Optional[Dict] = None) -> Dict:
         return r
     wk, wv = max(pool, key=lambda kv: kv[1]["p95_ms"])
     r["value"] = int(wv["p95_ms"])
-    r["value_text"] = f"最慢 {wk} p95 {r['value']} ms（{wv.get('n')} 次）"
-    if judged and r["value"] > SLO_API_TARGET_MS:
+    short = [k for k in HOME_API_ROUTES if k not in {jk for jk, _ in judged}]
+    r["routes_judged"] = len(judged)
+    r["routes_short"] = short
+    r["value_text"] = f"最慢 {wk} p95 {r['value']} ms（{wv.get('n')} 次）；{len(judged)}／{len(HOME_API_ROUTES)} 支樣本足夠"
+    # 2026-12-24 第一批：任一支樣本足夠且超標＝未達成；要判「達成」必須六支都各有 ≥20 次且都不超標
+    # （12/22 版只要一支夠樣本、合計 ≥100 次就判達成，其餘五支零樣本也會顯示達成）。
+    over = [(k, v) for k, v in judged if int(v["p95_ms"]) > SLO_API_TARGET_MS]
+    if over:
+        ok_, ov = max(over, key=lambda kv: kv[1]["p95_ms"])
+        r["value"] = int(ov["p95_ms"])
+        r["value_text"] = f"{ok_} p95 {r['value']} ms（{ov.get('n')} 次）超過目標；{len(judged)}／{len(HOME_API_ROUTES)} 支樣本足夠"
         r["status"] = "missed"
-    elif judged and total >= SLO_API_MIN_N:
+    elif not short and total >= SLO_API_MIN_N:
         r["status"] = "met"
     else:
         r["status"] = "insufficient"
-        r["reason"] = (f"部署後累積中：合計 {total} 次（至少 {SLO_API_MIN_N} 次、且單支至少 {SLO_API_ROUTE_MIN_N} 次"
-                       "才判定）")
+        r["reason"] = (f"累積中：{len(judged)}／{len(HOME_API_ROUTES)} 支達 {SLO_API_ROUTE_MIN_N} 次"
+                       + (f"（還不夠：{'、'.join(short)}）" if short else "")
+                       + f"；合計 {total} 次（至少 {SLO_API_MIN_N} 次）")
     return r
 
 
@@ -603,16 +706,20 @@ def slo_push(now: Optional[datetime] = None) -> Dict:
         r["status"] = "insufficient"
         r["reason"] = "期間內沒有已到終局的訊號推播"
         return r
-    rate = s.get("accept_rate")
+    acc = s.get("accepted")
+    if acc is None:
+        r["status"], r["reason"] = "unavailable", "接受數讀不到"
+        return r
+    acc = int(acc)
+    # 2026-12-24 第一批：判定用原始計數（100×接受 ≥ 98×分母），不用捨入後的百分比；顯示值無條件捨去到小數一位。
+    rate = _pct_floor(acc, den)
     r["value"] = rate
-    r["value_text"] = f"{rate:g}%（接受 {s.get('accepted', 0)}／{den}）" if rate is not None else "—"
-    if rate is None:
-        r["status"], r["reason"] = "unavailable", "接受率算不出來"
-    elif den < SLO_PUSH_MIN_N:
+    r["value_text"] = f"{rate:g}%（接受 {acc}／{den}）"
+    if den < SLO_PUSH_MIN_N:
         r["status"] = "insufficient"
         r["reason"] = f"樣本 {den} 則（至少 {SLO_PUSH_MIN_N} 則才判定）"
     else:
-        r["status"] = "met" if rate >= SLO_PUSH_TARGET_PCT else "missed"
+        r["status"] = "met" if _ratio_meets(acc, den, SLO_PUSH_TARGET_PCT) else "missed"
     return r
 
 
