@@ -282,10 +282,15 @@ def test_watch_since_shows_date_when_not_today(sent):
     assert "/" in sent[0][2].split("起")[0]
 
 
-def test_mis_success_needs_majority():
+def test_snapshot_watch_judges_what_users_get_1224():
+    """2026-12-24 站主指示：看使用者實際拿到的資料（MIS＋已核對備援的股票今日涵蓋率），不再只看 MIS。"""
     import scheduled_jobs as sj
-    src = __import__("inspect").getsource(sj._take_snapshot)
-    assert "_nm * 2 >= _nok" in src
+    assert 'outcome("mis_snapshot", _ok_users' in __import__("inspect").getsource(sj._take_snapshot)
+    # 12/23 10:30 實際一輪：MIS 少、備援補到 91%：不算失敗
+    assert sj._snapshot_users_ok({"n_ok": 2097, "coverage": 0.9138, "n_mis_today": 300, "n_yahoo": 1638})[0]
+    ok, why = sj._snapshot_users_ok({"n_ok": 400, "coverage": 0.17, "n_mis_today": 0, "n_yahoo": 400, "mis_skipped": True})
+    assert not ok and "17%" in why and "Yahoo 400" in why and "暫停中" in why
+    assert not sj._snapshot_users_ok({"n_ok": 0, "coverage": None})[0]
 
 
 def test_report_retry_give_up_paths_report_failure(monkeypatch):
