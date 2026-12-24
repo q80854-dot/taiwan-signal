@@ -1346,7 +1346,9 @@ def _security_headers(resp):
         h.setdefault("Content-Security-Policy", _CSP)
         # 應用殼（dashboard.html）每次都重新驗證，避免瀏覽器用 12 小時舊快取、部署後看不到新版
         # 12/20：首頁依身分不同（站主專屬段落只給站主），保留 index() 設的 private
-        h["Cache-Control"] = "private, no-cache" if "private" in h.get("Cache-Control", "") else "no-cache"
+        # 12/24 交易安全中心：本身設 no-store 的頁面（/trading）維持不快取
+        if "no-store" not in h.get("Cache-Control", ""):
+            h["Cache-Control"] = "private, no-cache" if "private" in h.get("Cache-Control", "") else "no-cache"
     return resp
 
 
@@ -4199,6 +4201,7 @@ import routes.diagnostics as _routes_diagnostics  # noqa: E402
 import routes.market as _routes_market  # noqa: E402
 import routes.research as _routes_research  # noqa: E402
 import routes.public as _routes_public  # noqa: E402
+import routes.trading as _routes_trading  # noqa: E402  （12/24 交易安全中心 S 階段）
 import importlib as _importlib
 for _rm in (_routes_admin, _routes_learning, _routes_backtest, _routes_diagnostics,
             _routes_market, _routes_research, _routes_public):   # 同名重新匯出，`app.api_xxx` 照舊可用

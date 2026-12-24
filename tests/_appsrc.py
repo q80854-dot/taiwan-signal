@@ -11,7 +11,7 @@ _FILES = ("app.py", "scheduled_jobs.py")
 # 2026-12-05 第 3 階段：路由搬到 routes/。搬移時唯一的改寫是在 app 全域名稱前加上 `_core.`，
 # 讀取時拿掉這個前綴，字串比對就與拆分前的 app.py 原文一致（例如 `@app.route(...)`、`@_shared_cache(`）。
 _ROUTE_FILES = ("routes/admin.py", "routes/learning.py", "routes/backtest.py", "routes/diagnostics.py",
-                "routes/market.py", "routes/research.py", "routes/public.py")   # 12/20 再拆三個
+                "routes/market.py", "routes/research.py", "routes/public.py", "routes/trading.py")   # 12/20 再拆三個
 
 
 def app_source() -> str:

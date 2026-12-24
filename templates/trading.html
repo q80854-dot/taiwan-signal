@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>交易安全中心｜Taiwan Signal</title>
+<style nonce="{{ nonce }}">
+:root{--bg:#f4f6f9;--card:#fff;--fg:#14202e;--mute:#5b6878;--line:#d9e0e8;--navy:#0b1f3a;--red:#c8323a;--ok:#1d7a46;--warn:#9a5b00;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0d141d;--card:#141e2a;--fg:#e4eaf1;--mute:#93a1b2;--line:#263445;--navy:#8fb3e6;--red:#ff6b72;--ok:#5fd393;--warn:#f0b44c;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.65 -apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif}
+main{max-width:560px;margin:0 auto;padding:32px 16px 64px;display:grid;gap:16px}
+h1{font-size:22px;margin:0;color:var(--navy)}
+.sub{color:var(--mute);margin:4px 0 0}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px;display:grid;gap:12px}
+h2{font-size:16px;margin:0}
+p{margin:0}
+.state{font-weight:600}
+.state.ok{color:var(--ok)}.state.warn{color:var(--warn)}.state.bad{color:var(--red)}
+label{display:grid;gap:6px;font-size:14px;color:var(--mute)}
+input{font:600 22px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.2em;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);width:100%}
+input.wide{font-size:17px;letter-spacing:.08em}
+button{font-family:inherit;font-weight:600;font-size:15px;line-height:1;padding:12px 16px;border-radius:8px;border:1px solid var(--navy);background:var(--navy);color:var(--card);cursor:pointer}
+button.ghost{background:transparent;color:var(--navy)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.secret{font:600 17px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;background:var(--bg);border:1px dashed var(--line);border-radius:8px;padding:10px 12px;user-select:all}
+ol.codes{margin:0;padding-left:1.6em;font:600 16px/1.9 ui-monospace,SFMono-Regular,Menlo,monospace;columns:2}
+.msg{min-height:1.4em;font-size:14px}
+.msg.bad{color:var(--red)}.msg.ok{color:var(--ok)}
+.note{font-size:13px;color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>交易安全中心</h1>
+    <p class="sub">只有站主本人看得到這一頁。目前還不能下單：這裡先完成手機驗證器（6 位數、每 30 秒更新）。</p>
+  </header>
+
+  <section aria-live="polite">
+    <h2>目前狀態</h2>
+    <p id="state" class="state">讀取中…</p>
+    <p id="detail" class="note"></p>
+  </section>
+
+  <section id="enroll" hidden>
+    <h2>綁定手機驗證器</h2>
+    <p class="note">用 Google Authenticator、Microsoft Authenticator 或 1Password 新增帳號，選「輸入設定金鑰」，類型選「依時間」。這把金鑰只會顯示這一次，綁好後任何地方都看不到。</p>
+    <div class="row"><button id="btn-start" type="button">產生設定金鑰</button></div>
+    <div id="enroll-key" hidden>
+      <p class="secret" id="secret"></p>
+      <label>輸入手機上顯示的 6 位數，完成綁定
+        <input id="enroll-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}">
+      </label>
+      <div class="row"><button id="btn-confirm" type="button">完成綁定</button></div>
+    </div>
+  </section>
+
+  <section id="codes" hidden>
+    <h2>備援碼（只顯示這一次）</h2>
+    <p class="note">手機遺失時，用一組備援碼重設驗證器。請抄在紙上收好，不要拍照上傳雲端、不要傳給任何人。每組只能用一次。</p>
+    <ol class="codes" id="code-list"></ol>
+    <div class="row"><button id="btn-codes-done" type="button">我已經抄好了</button></div>
+  </section>
+
+  <section id="unlock" hidden>
+    <h2>解鎖交易功能</h2>
+    <label>手機驗證器上的 6 位數
+      <input id="unlock-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}">
+    </label>
+    <div class="row"><button id="btn-unlock" type="button">解鎖</button></div>
+    <p class="note">解鎖後閒置 5 分鐘、最長 15 分鐘自動上鎖。同一組數字只能用一次。</p>
+  </section>
+
+  <section id="unlocked" hidden>
+    <h2>已解鎖</h2>
+    <p id="left" class="note"></p>
+    <div class="row"><button id="btn-lock" type="button" class="ghost">立即上鎖</button></div>
+  </section>
+
+  <section id="recover" hidden>
+    <h2>手機遺失：用備援碼重設</h2>
+    <p class="note">重設後舊的驗證器立刻失效，要重新綁定（需要在 Render 暫時開啟 TRADING_ENROLL=1）。</p>
+    <label>備援碼（例如 ABCDE-FGHIJ）
+      <input id="recover-code" class="wide" autocomplete="off" maxlength="20">
+    </label>
+    <div class="row"><button id="btn-recover" type="button" class="ghost">用備援碼重設</button></div>
+  </section>
+
+  <p id="msg" class="msg" role="status"></p>
+</main>
+<script nonce="{{ nonce }}">
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var timer = null;
+  function say(text, kind) { var m = $("msg"); m.textContent = text || ""; m.className = "msg" + (kind ? " " + kind : ""); }
+  function show(id, on) { $(id).hidden = !on; }
+  function post(path, body) {
+    return fetch(path, {method: "POST", credentials: "same-origin", cache: "no-store",
+      headers: {"Content-Type": "application/json", "X-TS": "1"}, body: JSON.stringify(body || {})})
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return {ok: r.ok, status: r.status, j: j}; }); });
+  }
+  function busy(btn, on) { $(btn).disabled = on; }
+  function render(s) {
+    var st = $("state"), dt = $("detail");
+    ["enroll", "unlock", "unlocked", "recover"].forEach(function (id) { show(id, false); });
+    if (s.hard_locked) { st.textContent = "已硬鎖：錯誤次數過多"; st.className = "state bad"; dt.textContent = "請用備援碼重設。"; show("recover", true); return; }
+    if (!s.enrolled) {
+      st.textContent = "尚未綁定手機驗證器"; st.className = "state warn";
+      dt.textContent = s.enroll_open ? "可以開始綁定。" : "綁定未開放：請到 Render 暫時設定 TRADING_ENROLL=1，綁好後刪掉。";
+      show("enroll", !!s.enroll_open); return;
+    }
+    show("recover", true);
+    if (s.locked) { st.textContent = "暫時鎖定"; st.className = "state bad"; dt.textContent = "請 " + (Math.floor(s.wait / 60) + 1) + " 分鐘後再試。"; return; }
+    if (s.unlocked) {
+      st.textContent = "已解鎖"; st.className = "state ok"; dt.textContent = "備援碼剩 " + s.recovery_left + " 組。";
+      show("unlocked", true); $("left").textContent = "閒置 " + Math.ceil(s.expires_in / 60) + " 分鐘內沒有操作會自動上鎖。"; return;
+    }
+    st.textContent = "已上鎖"; st.className = "state"; dt.textContent = "備援碼剩 " + s.recovery_left + " 組。"; show("unlock", true);
+  }
+  function refresh() {
+    return fetch("/api/trading/status", {credentials: "same-origin", cache: "no-store"})
+      .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+      .then(render)
+      .catch(function () { $("state").textContent = "身分驗證已失效，請重新整理或重新登入。"; $("state").className = "state bad"; });
+  }
+  function onResult(res, okText) {
+    if (res.ok) { say(okText, "ok"); } else { say((res.j && res.j.error) || "操作失敗（" + res.status + "）", "bad"); }
+    return refresh();
+  }
+  $("btn-start").addEventListener("click", function () {
+    busy("btn-start", true);
+    post("/api/trading/enroll/start").then(function (res) {
+      busy("btn-start", false);
+      if (!res.ok) { return onResult(res); }
+      $("secret").textContent = res.j.secret; show("enroll-key", true); say("請在 10 分鐘內完成綁定。", "");
+    });
+  });
+  $("btn-confirm").addEventListener("click", function () {
+    busy("btn-confirm", true);
+    post("/api/trading/enroll/confirm", {code: $("enroll-code").value}).then(function (res) {
+      busy("btn-confirm", false); $("enroll-code").value = "";
+      if (!res.ok) { return onResult(res); }
+      $("secret").textContent = ""; show("enroll-key", false);
+      var ol = $("code-list"); while (ol.firstChild) { ol.removeChild(ol.firstChild); }
+      (res.j.recovery_codes || []).forEach(function (c) { var li = document.createElement("li"); li.textContent = c; ol.appendChild(li); });
+      show("codes", true); say("綁定完成。", "ok"); refresh();
+    });
+  });
+  $("btn-codes-done").addEventListener("click", function () {
+    var ol = $("code-list"); while (ol.firstChild) { ol.removeChild(ol.firstChild); }
+    show("codes", false);
+  });
+  $("btn-unlock").addEventListener("click", function () {
+    busy("btn-unlock", true);
+    post("/api/trading/unlock", {code: $("unlock-code").value}).then(function (res) {
+      busy("btn-unlock", false); $("unlock-code").value = ""; onResult(res, "已解鎖。");
+    });
+  });
+  $("btn-lock").addEventListener("click", function () {
+    post("/api/trading/lock").then(function (res) { onResult(res, "已上鎖。"); });
+  });
+  $("btn-recover").addEventListener("click", function () {
+    busy("btn-recover", true);
+    post("/api/trading/recover", {code: $("recover-code").value}).then(function (res) {
+      busy("btn-recover", false); $("recover-code").value = ""; onResult(res, "已重設，舊的驗證器已失效。");
+    });
+  });
+  refresh();
+  timer = setInterval(refresh, 30000);
+  window.addEventListener("pagehide", function () { if (timer) { clearInterval(timer); } });
+})();
+</script>
+</body>
+</html>
