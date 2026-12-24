@@ -1,0 +1,181 @@
+"""交易安全中心（S 階段，2026-12-24）：/trading 頁面與 /api/trading/*。目前只有綁定驗證器、解鎖、上鎖、備援碼重設，
+不下單、不連券商。規則與威脅對照見 trading_auth.py 開頭。
+
+· 身分不符（未設定、不是 TRADING_OWNER_SUB、沒有後台登入……）一律回 404，不透露這個功能存在或缺哪一項。
+· 寫入一律要 X-TS 標頭、Origin 與本站完全相同（沒有 Origin 也拒絕）、JSON 內容。
+· 本模組由 app.py 在檔案後段匯入（匯入即註冊）。
+"""
+import sys as _sys
+if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半就回頭讀本模組而失敗，所以直接拒絕
+    raise ImportError("routes.* 只能由 app.py 載入：請先 import app")
+import app as _core  # noqa: E402
+from flask import jsonify, render_template, request  # noqa: E402
+
+__all__ = ['trading_page', 'api_trading_status', 'api_trading_enroll_start', 'api_trading_enroll_confirm',
+           'api_trading_unlock', 'api_trading_lock', 'api_trading_recover']
+
+
+def _ta():
+    import trading_auth
+    return trading_auth
+
+
+def _identity():
+    """回傳 (sub, 會員 cookie, 後台 session id)；任一條件不成立回 None。"""
+    import hmac as _hmac
+    ta = _ta()
+    try:
+        if not ta.enabled() or not ta.ensure_tables():
+            return None
+        import members
+        import admin_auth
+        if not members.enabled():
+            return None
+        m = members.current_member()
+        if not m or not m.get("sub") or not members.is_owner(m):
+            return None
+        if not _hmac.compare_digest(str(m["sub"]).encode(), ta._env("TRADING_OWNER_SUB").encode()):
+            return None
+        r = admin_auth._check_cached(request.cookies.get(admin_auth.COOKIE, ""))
+        if not r:
+            return None
+        ta.break_glass(str(m["sub"]))          # Render 設了 TRADING_RESET 才會動作（同一個值只執行一次）
+        return str(m["sub"]), request.cookies.get(members.COOKIE, ""), r[0]
+    except Exception as e:
+        _core.logger.warning(f"trading identity: {type(e).__name__}")
+        return None
+
+
+def _nf():
+    r = jsonify({"error": "not found"})
+    r.status_code = 404
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+def _post_ok() -> bool:
+    import urllib.parse as _up
+    if request.headers.get("X-TS") != "1" or not request.is_json:
+        return False
+    og = request.headers.get("Origin") or ""
+    u = _up.urlparse(og)
+    # 通訊協定也要對：交易 cookie 是 __Host-（只在 https 送出），來源一定是 https（Render 在前面終止 TLS，
+    # request.scheme 會是 http，所以直接要求 Origin 是 https）
+    if not og or u.scheme != "https" or u.netloc != request.host:
+        return False
+    sfs = request.headers.get("Sec-Fetch-Site")
+    return sfs in (None, "same-origin")
+
+
+def _deny(e):
+    body = {"error": e.msg, "code": e.code}
+    if "wait" in e.extra:
+        body["wait"] = e.extra["wait"]
+    r = jsonify(body)
+    r.status_code = e.status
+    return r
+
+
+def _code():
+    body = request.get_json(silent=True)
+    return str(body.get("code", ""))[:40] if isinstance(body, dict) else ""
+
+
+def _set_cookie(resp, sid):
+    resp.set_cookie(_ta().COOKIE, sid, httponly=True, secure=True, samesite="Strict", path="/",
+                    max_age=_ta().ABS_TTL)
+
+
+def _clear_cookie(resp):
+    resp.delete_cookie(_ta().COOKIE, path="/", secure=True, httponly=True, samesite="Strict")
+
+
+@_core.app.route("/trading")
+def trading_page():
+    if not _identity():
+        r = _core.app.response_class("Not Found", status=404, mimetype="text/plain")
+        r.headers["Cache-Control"] = "no-store"
+        return r
+    import secrets as _secrets
+    nonce = _secrets.token_urlsafe(18)
+    r = _core.app.response_class(render_template("trading.html", nonce=nonce), mimetype="text/html")
+    r.headers["Content-Security-Policy"] = _ta().PAGE_CSP.format(n=nonce)
+    r.headers["Cache-Control"] = "no-store"
+    r.headers["X-Frame-Options"] = "DENY"
+    r.headers["Referrer-Policy"] = "no-referrer"
+    r.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return r
+
+
+@_core.app.route("/api/trading/status")
+def api_trading_status():
+    idn = _identity()
+    if not idn:
+        return _nf()
+    ta = _ta()
+    sub, mtok, asid = idn
+    row = ta.mfa_row(sub)
+    ls = ta.lock_state(row)
+    sess = ta.check_session(request.cookies.get(ta.COOKIE, ""), sub, mtok, asid, touch=False)
+    enrolled = bool(row and row.get("state") == "active")
+    return jsonify({"enrolled": enrolled, "pending": bool(row and row.get("state") == "pending"),
+                    "enroll_open": ta.enroll_open(), "locked": ls["locked"], "hard_locked": ls["hard"],
+                    "wait": ls["wait"], "unlocked": bool(sess),
+                    "expires_in": (sess or {}).get("expires_in", 0),
+                    "recovery_left": ta.recovery_remaining(sub) if enrolled else 0,
+                    "audit_ok": bool(ta.audit_verify(cached=True).get("ok")), "audit_head": ta.head()})
+
+
+def _guarded(fn):
+    idn = _identity()
+    if not idn:
+        return _nf()
+    if not _post_ok():
+        return jsonify({"error": "請求來源不正確", "code": "bad_origin"}), 403
+    ta = _ta()
+    try:
+        return fn(ta, *idn)
+    except ta.Denied as e:
+        return _deny(e)
+
+
+@_core.app.route("/api/trading/enroll/start", methods=["POST"])
+def api_trading_enroll_start():
+    return _guarded(lambda ta, sub, mtok, asid: jsonify(ta.enroll_start(sub)))
+
+
+@_core.app.route("/api/trading/enroll/confirm", methods=["POST"])
+def api_trading_enroll_confirm():
+    return _guarded(lambda ta, sub, mtok, asid: jsonify({"ok": True, "recovery_codes": ta.enroll_confirm(sub, _code())}))
+
+
+@_core.app.route("/api/trading/unlock", methods=["POST"])
+def api_trading_unlock():
+    def run(ta, sub, mtok, asid):
+        ta.verify_code(sub, _code(), "unlock")
+        sid = ta.open_session(sub, mtok, asid)
+        resp = jsonify({"ok": True, "expires_in": ta.IDLE_TTL})
+        _set_cookie(resp, sid)
+        return resp
+    return _guarded(run)
+
+
+@_core.app.route("/api/trading/lock", methods=["POST"])
+def api_trading_lock():
+    def run(ta, sub, mtok, asid):
+        if ta.close_session(request.cookies.get(ta.COOKIE, "")):
+            ta.audit("lock", sub, result="ok")             # 真的關掉一個交易登入才寫稽核（避免被灌大）
+        resp = jsonify({"ok": True})
+        _clear_cookie(resp)
+        return resp
+    return _guarded(run)
+
+
+@_core.app.route("/api/trading/recover", methods=["POST"])
+def api_trading_recover():
+    def run(ta, sub, mtok, asid):
+        ta.recover(sub, _code())
+        resp = jsonify({"ok": True})
+        _clear_cookie(resp)
+        return resp
+    return _guarded(run)
