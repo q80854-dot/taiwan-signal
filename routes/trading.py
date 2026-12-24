@@ -58,7 +58,10 @@ def _post_ok() -> bool:
     if request.headers.get("X-TS") != "1" or not request.is_json:
         return False
     og = request.headers.get("Origin") or ""
-    if not og or _up.urlparse(og).netloc != request.host:
+    u = _up.urlparse(og)
+    # 通訊協定也要對：交易 cookie 是 __Host-（只在 https 送出），來源一定是 https（Render 在前面終止 TLS，
+    # request.scheme 會是 http，所以直接要求 Origin 是 https）
+    if not og or u.scheme != "https" or u.netloc != request.host:
         return False
     sfs = request.headers.get("Sec-Fetch-Site")
     return sfs in (None, "same-origin")
@@ -120,7 +123,7 @@ def api_trading_status():
                     "wait": ls["wait"], "unlocked": bool(sess),
                     "expires_in": (sess or {}).get("expires_in", 0),
                     "recovery_left": ta.recovery_remaining(sub) if enrolled else 0,
-                    "audit_ok": bool(ta.audit_verify().get("ok")), "audit_head": ta.head()})
+                    "audit_ok": bool(ta.audit_verify(cached=True).get("ok")), "audit_head": ta.head()})
 
 
 def _guarded(fn):

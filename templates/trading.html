@@ -103,8 +103,10 @@ ol.codes{margin:0;padding-left:1.6em;font:600 16px/1.9 ui-monospace,SFMono-Regul
   function post(path, body) {
     return fetch(path, {method: "POST", credentials: "same-origin", cache: "no-store",
       headers: {"Content-Type": "application/json", "X-TS": "1"}, body: JSON.stringify(body || {})})
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return {ok: r.ok, status: r.status, j: j}; }); });
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return {ok: r.ok, status: r.status, j: j}; }); })
+      .catch(function () { return {ok: false, status: 0, j: {code: "network"}}; });
   }
+  function mins(sec) { return Math.max(1, Math.ceil(sec / 60)); }
   function busy(btn, on) { $(btn).disabled = on; }
   function render(s) {
     var st = $("state"), dt = $("detail");
@@ -118,7 +120,7 @@ ol.codes{margin:0;padding-left:1.6em;font:600 16px/1.9 ui-monospace,SFMono-Regul
       show("enroll", !!s.enroll_open); return;
     }
     show("recover", true);
-    if (s.locked) { st.textContent = "暫時鎖定"; st.className = "state bad"; dt.textContent = "請 " + (Math.floor(s.wait / 60) + 1) + " 分鐘後再試。"; return; }
+    if (s.locked) { st.textContent = "暫時鎖定"; st.className = "state bad"; dt.textContent = "請 " + mins(s.wait) + " 分鐘後再試。"; return; }
     if (s.unlocked) {
       st.textContent = "已解鎖"; st.className = "state ok"; dt.textContent = "備援碼剩 " + s.recovery_left + " 組。";
       show("unlocked", true); $("left").textContent = "閒置 " + Math.ceil(s.expires_in / 60) + " 分鐘內沒有操作會自動上鎖。"; return;
@@ -133,7 +135,8 @@ ol.codes{margin:0;padding-left:1.6em;font:600 16px/1.9 ui-monospace,SFMono-Regul
   }
   function onResult(res, okText) {
     var hint = {seed_unreadable: "驗證器資料無法解密（金鑰可能更換過）。請在 Render 設定 TRADING_RESET 緊急重設後重新綁定。",
-                audit_failed: "稽核紀錄寫不進去，為了安全暫停這個操作，請稍後再試。"};
+                audit_failed: "稽核紀錄寫不進去，為了安全暫停這個操作，請稍後再試。",
+                network: "網路中斷，不確定伺服器有沒有收到。請重新整理頁面確認目前狀態。"};
     if (res.ok) { say(okText, "ok"); } else { say(hint[res.j && res.j.code] || (res.j && res.j.error) || "操作失敗（" + res.status + "）", "bad"); }
     return refresh();
   }
@@ -149,6 +152,10 @@ ol.codes{margin:0;padding-left:1.6em;font:600 16px/1.9 ui-monospace,SFMono-Regul
     busy("btn-confirm", true);
     post("/api/trading/enroll/confirm", {code: $("enroll-code").value}).then(function (res) {
       busy("btn-confirm", false); $("enroll-code").value = "";
+      if (!res.ok && res.status === 0) {
+        say("網路中斷，不確定有沒有綁定成功。請重新整理：若顯示「已上鎖」代表已綁定，但備援碼沒收到，請用 TRADING_RESET 重設後重新綁定。", "bad");
+        return refresh();
+      }
       if (!res.ok) { return onResult(res); }
       $("secret").textContent = ""; show("enroll-key", false);
       var ol = $("code-list"); while (ol.firstChild) { ol.removeChild(ol.firstChild); }

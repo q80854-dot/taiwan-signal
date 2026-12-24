@@ -66,7 +66,7 @@ _TPE = timezone(timedelta(hours=8))
 PAGE_CSP = ("default-src 'none'; script-src 'nonce-{n}'; style-src 'nonce-{n}'; connect-src 'self'; img-src 'self' data:; "
             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 _LOCK = threading.Lock()
-_ready = {"ok": False}
+_ready = {"ok": False, "ro": False, "ro_try": 0.0}
 
 
 # ───────── 設定與金鑰 ─────────
@@ -129,6 +129,16 @@ def _actor(sub: str) -> str:
     return hashlib.sha256(("actor|" + (sub or "")).encode()).hexdigest()[:12]
 
 
+def _t(now=None) -> int:
+    """測試可傳入時間；None 才用現在（0 也是合法的時間，不能用 `now or time.time()`）。"""
+    return int(time.time() if now is None else now)
+
+
+def _mins(sec) -> int:
+    """剩餘秒數換成「幾分鐘後」：無條件進位，至少 1（剛好 15 分鐘顯示 15，不是 16）。"""
+    return max(1, -(-int(sec) // 60))
+
+
 def _now_iso() -> str:
     return datetime.now(_TPE).isoformat(timespec="seconds")
 
@@ -153,6 +163,7 @@ _DDL = """
         sid_hash TEXT PRIMARY KEY, sub TEXT, member_bind TEXT, admin_bind TEXT,
         created_at BIGINT, last_at BIGINT, abs_exp BIGINT
     );
+    CREATE UNIQUE INDEX IF NOT EXISTS trading_sessions_one_per_sub ON trading_sessions (sub);
     CREATE TABLE IF NOT EXISTS trading_audit (
         n BIGINT PRIMARY KEY, at TEXT, action TEXT, actor TEXT, detail TEXT, prev TEXT, h TEXT
     );
@@ -178,23 +189,25 @@ _RO_PG = """
 
 
 def ensure_tables() -> bool:
-    if _ready["ok"]:
-        return True
-    try:
-        with _store()._conn() as conn:
-            conn.executescript(_DDL)
-        _ready["ok"] = True
-    except Exception as e:
-        logger.error(f"trading_auth 建表失敗：{type(e).__name__}")
-        return False
-    # 稽核表只能新增：資料庫層再擋一次 UPDATE／DELETE（Postgres 另擋 TRUNCATE）。失敗只記錯誤，不影響建表結果；
-    # 雜湊鏈＋外部錨點仍能發現竄改。
-    try:
-        from state_store import USE_PG
-        with _store()._conn() as conn:
-            conn.executescript(_RO_PG if USE_PG else _RO_SQLITE)
-    except Exception as e:
-        logger.error(f"trading_audit 只能新增的保護建立失敗：{type(e).__name__}")
+    if not _ready["ok"]:
+        try:
+            with _store()._conn() as conn:
+                conn.executescript(_DDL)
+            _ready["ok"] = True
+        except Exception as e:
+            logger.error(f"trading_auth 建表失敗：{type(e).__name__}")
+            return False
+    # 稽核表只能新增：資料庫層再擋一次 UPDATE／DELETE（Postgres 另擋 TRUNCATE）。失敗只記錯誤，不影響建表結果
+    # （雜湊鏈＋外部錨點仍能發現竄改），但不放棄：最多每 5 分鐘再試一次，直到建好。
+    if not _ready["ro"] and time.time() - _ready["ro_try"] >= 300:
+        _ready["ro_try"] = time.time()
+        try:
+            from state_store import USE_PG
+            with _store()._conn() as conn:
+                conn.executescript(_RO_PG if USE_PG else _RO_SQLITE)
+            _ready["ro"] = True
+        except Exception as e:
+            logger.error(f"trading_audit 只能新增的保護建立失敗：{type(e).__name__}")
     return True
 
 
@@ -237,6 +250,7 @@ def audit(action: str, sub: str = "", **detail) -> bool:
             _exec("INSERT INTO trading_audit (n, at, action, actor, detail, prev, h) VALUES (?, ?, ?, ?, ?, ?, ?)",
                   (n, at, action, actor, d, prev, h))
             _anchor(n, h)
+            _VERIFY_CACHE.clear()
             return True
         except Exception as e:      # 另一個執行緒／實例搶先寫了同一個序號：重讀再試
             logger.info(f"trading audit retry: {type(e).__name__}")
@@ -246,12 +260,18 @@ def audit(action: str, sub: str = "", **detail) -> bool:
 
 
 _HEAD_KEY = "trading_audit_head"
+_VERIFY_CACHE: dict = {}
+VERIFY_TTL = 60
 
 
 def _anchor(n: int, h: str):
     """記下目前最後一列（序號＋雜湊）。刪掉尾巴或整表清空時，剩下的列彼此仍連得起來，要靠這個錨點才看得出來。
     錨點和稽核表在同一個資料庫，所以安全通知（Telegram）另外附上 head()，站主手上也有一份。"""
     try:
+        # 只往前：兩個寫入同時進行時，慢的那個不能把錨點蓋回較舊的序號（否則刪掉最後一列會看不出來）
+        st, cur = _store().read_meta(_HEAD_KEY)
+        if st == "ok" and isinstance(cur, dict) and int(cur.get("n") or 0) >= int(n):
+            return
         _store().set_meta(_HEAD_KEY, {"n": int(n), "h": h})
     except Exception as e:
         logger.warning(f"trading audit anchor: {type(e).__name__}")
@@ -267,9 +287,17 @@ def head() -> str:
     return "#?"
 
 
-def audit_verify() -> dict:
+def audit_verify(cached: bool = False) -> dict:
     """逐列重算簽章與鏈結，並和錨點比對最後一列。回傳 {ok, rows, broken_at}；broken_at 是第一個出問題的序號
-    （尾巴被刪時是錨點記的序號）。"""
+    （尾巴被刪時是錨點記的序號）。cached=True（狀態頁輪詢用）時 60 秒內重用上次結果，本程序寫入稽核就重算。"""
+    if cached and _VERIFY_CACHE.get("at", 0) > time.time() - VERIFY_TTL:
+        return dict(_VERIFY_CACHE["r"])
+    r = _audit_verify()
+    _VERIFY_CACHE.update(at=time.time(), r=dict(r))
+    return r
+
+
+def _audit_verify() -> dict:
     if not _secret() or not ensure_tables():
         return {"ok": False, "rows": 0, "broken_at": None, "error": "not_configured"}
     with _store()._conn() as conn:
@@ -328,7 +356,7 @@ def hotp(key: bytes, counter: int, digits: int = DIGITS) -> str:
 
 
 def totp_now(seed_b32: str, now=None) -> str:
-    return hotp(_seed_bytes(seed_b32), int((now or time.time()) // STEP))
+    return hotp(_seed_bytes(seed_b32), int((time.time() if now is None else now) // STEP))
 
 
 def match_step(seed_b32: str, code: str, now=None):
@@ -337,7 +365,7 @@ def match_step(seed_b32: str, code: str, now=None):
     if not re.fullmatch(r"[0-9]{6}", code):
         return None
     key = _seed_bytes(seed_b32)
-    cur = int((now or time.time()) // STEP)
+    cur = int((time.time() if now is None else now) // STEP)
     hit = None
     for st in (cur - 1, cur, cur + 1):
         if hmac.compare_digest(hotp(key, st), code):
@@ -378,7 +406,7 @@ def mfa_row(sub: str):
 
 
 def lock_state(row, now=None) -> dict:
-    now = int(now or time.time())
+    now = _t(now)
     if not row:
         return {"locked": False, "hard": False, "wait": 0}
     if int(row.get("hard_locked") or 0):
@@ -388,36 +416,48 @@ def lock_state(row, now=None) -> dict:
 
 
 def _register_fail(sub: str, kind: str, now=None) -> dict:
-    now = int(now or time.time())
+    now = _t(now)
     day = 1 if kind == "totp" else 0
-    # 錯誤次數與鎖定等級只隨時間（24 小時）歸零，成功解鎖不歸零：否則攻擊者可以每猜幾次就等站主正常登入一次，永遠碰不到鎖。
-    _exec("UPDATE trading_mfa SET fails = fails + 1, "
-          "fails_day = CASE WHEN ? - day_start > 86400 THEN ? ELSE fails_day + ? END, "
-          "lock_level = CASE WHEN ? - day_start > 86400 THEN 0 ELSE lock_level END, "
-          "day_start = CASE WHEN ? - day_start > 86400 THEN ? ELSE day_start END WHERE sub=?",
-          (now, day, day, now, now, now, sub))
-    row = mfa_row(sub) or {}
     out = {"locked_sec": 0, "hard": False}
+    lock = None
+    # 計數、讀回、鎖定、作廢交易登入放在同一筆資料庫交易（Postgres 的 UPDATE 會鎖住這一列到交易結束，
+    # 兩個程序同時答錯也不會少算或晚鎖）。
+    # 錯誤次數與鎖定等級只隨時間（滿 24 小時）歸零，成功解鎖不歸零：否則攻擊者可以每猜幾次就等站主正常登入一次，永遠碰不到鎖。
+    # 綁定中（pending）的錯誤不算進當天次數：種子還沒啟用、保護不到任何東西，帶進啟用後只會讓站主自己被硬鎖（計時鎖照樣有效）。
+    with _store()._conn() as conn:
+        conn.execute("UPDATE trading_mfa SET fails = fails + 1, "
+                     "fails_day = (CASE WHEN ? - day_start >= 86400 THEN 0 ELSE fails_day END) "
+                     "+ (CASE WHEN state = 'active' THEN ? ELSE 0 END), "
+                     "lock_level = CASE WHEN ? - day_start >= 86400 THEN 0 ELSE lock_level END, "
+                     "day_start = CASE WHEN ? - day_start >= 86400 THEN ? ELSE day_start END WHERE sub=?",
+                     (now, day, now, now, now, sub))
+        r = conn.execute("SELECT * FROM trading_mfa WHERE sub=?", (sub,)).fetchone()
+        row = dict(r) if r else {}
+        if int(row.get("fails") or 0) >= LOCK_AFTER:
+            lvl = int(row.get("lock_level") or 0)
+            sec = min(LOCK_BASE * (2 ** lvl), LOCK_MAX)
+            cur = conn.execute("UPDATE trading_mfa SET fails=0, lock_level=lock_level+1, locked_until=? "
+                               "WHERE sub=? AND fails>=?", (now + sec, sub, LOCK_AFTER))
+            if int(getattr(cur, "rowcount", 0) or 0):
+                lock = (sec, lvl + 1)
+                conn.execute("DELETE FROM trading_sessions WHERE sub=?", (sub,))   # 鎖定時已發出的交易登入一起作廢
+        if kind == "totp" and row.get("state") == "active" and int(row.get("fails_day") or 0) >= HARD_LOCK_AFTER \
+                and not int(row.get("hard_locked") or 0):
+            cur = conn.execute("UPDATE trading_mfa SET hard_locked=1 WHERE sub=? AND hard_locked=0", (sub,))
+            if int(getattr(cur, "rowcount", 0) or 0):
+                out["hard"] = True
+                conn.execute("DELETE FROM trading_sessions WHERE sub=?", (sub,))
     # 能送出驗證碼的人一定已經有站主的 Google 登入＋後台密碼登入，所以每一次錯誤都通知（不等累積到鎖定）。
-    _notify(("驗證碼" if kind == "totp" else "備援碼") + f"輸入錯誤（今天第 {int(row.get('fails_day') or 0)} 次）。"
+    nth = f"今天第 {int(row.get('fails_day') or 0)} 次" if row.get("state") == "active" else "綁定中"
+    _notify(("驗證碼" if kind == "totp" else "備援碼") + f"輸入錯誤（{nth}）。"
             "不是你本人的話，代表 Google 登入與後台密碼都可能外洩：請立刻更換後台密碼並登出所有裝置。")
-    if int(row.get("fails") or 0) >= LOCK_AFTER:
-        lvl = int(row.get("lock_level") or 0)
-        sec = min(LOCK_BASE * (2 ** lvl), LOCK_MAX)
-        if _exec("UPDATE trading_mfa SET fails=0, lock_level=lock_level+1, locked_until=? WHERE sub=? AND fails>=?",
-                 (now + sec, sub, LOCK_AFTER)):
-            out["locked_sec"] = sec
-            _exec("DELETE FROM trading_sessions WHERE sub=?", (sub,))      # 鎖定時已發出的交易登入一起作廢
-            audit("lockout", sub, lock_sec=sec, level=lvl + 1)
-            _notify(f"驗證碼連續錯誤 {LOCK_AFTER} 次，已鎖定 {sec // 60} 分鐘。不是你本人操作的話，請立刻更換後台密碼並登出所有裝置。")
-    # 綁定中（pending）不硬鎖：種子還沒啟用、保護不到任何東西，硬鎖只會讓站主自己綁不起來（計時鎖照樣有效）
-    if kind == "totp" and row.get("state") == "active" and int(row.get("fails_day") or 0) >= HARD_LOCK_AFTER \
-            and not int(row.get("hard_locked") or 0):
-        if _exec("UPDATE trading_mfa SET hard_locked=1 WHERE sub=? AND hard_locked=0", (sub,)):
-            out["hard"] = True
-            _exec("DELETE FROM trading_sessions WHERE sub=?", (sub,))
-            audit("hard_lock", sub)
-            _notify(f"24 小時內驗證碼錯誤達 {HARD_LOCK_AFTER} 次，交易驗證已硬鎖，只能用備援碼重設。")
+    if lock:
+        out["locked_sec"] = lock[0]
+        audit("lockout", sub, lock_sec=lock[0], level=lock[1])
+        _notify(f"驗證碼連續錯誤 {LOCK_AFTER} 次，已鎖定 {_mins(lock[0])} 分鐘。不是你本人操作的話，請立刻更換後台密碼並登出所有裝置。")
+    if out["hard"]:
+        audit("hard_lock", sub)
+        _notify(f"24 小時內驗證碼錯誤達 {HARD_LOCK_AFTER} 次，交易驗證已硬鎖，只能用備援碼重設。")
     return out
 
 
@@ -430,19 +470,24 @@ class Denied(Exception):
 
 
 def enroll_start(sub: str, now=None) -> dict:
-    now = int(now or time.time())
+    now = _t(now)
     if not enroll_open():
         raise Denied("enroll_closed", "目前沒有開放綁定。請到 Render 暫時設定 TRADING_ENROLL=1，綁好後再刪掉。", 403)
-    row = mfa_row(sub)
-    if row and row.get("state") == "active":
-        raise Denied("already_enrolled", "已經綁定過驗證器。要更換手機，請先用備援碼重設。", 409)
-    if not audit("enroll_start", sub):
-        raise Denied("audit_failed", "稽核紀錄寫不進去，暫停綁定。", 503)
-    seed = new_seed()
-    _exec("INSERT INTO trading_mfa (sub, seed_enc, state, created_at, last_step, fails, fails_day, day_start, "
-          "locked_until, lock_level, hard_locked) VALUES (?, ?, 'pending', ?, 0, 0, 0, ?, 0, 0, 0) "
-          "ON CONFLICT (sub) DO UPDATE SET seed_enc=excluded.seed_enc, state='pending', created_at=excluded.created_at, "
-          "last_step=0", (sub, _enc(seed, sub), now, now))
+    already = Denied("already_enrolled", "已經綁定過驗證器。要更換手機，請先用備援碼重設。", 409)
+    with _LOCK:
+        row = mfa_row(sub)
+        if row and row.get("state") == "active":
+            raise already
+        if not audit("enroll_start", sub):
+            raise Denied("audit_failed", "稽核紀錄寫不進去，暫停綁定。", 503)
+        seed = new_seed()
+        # 「不是已啟用才寫」放在同一句 SQL：另一個程序剛好在讀取與寫入之間完成啟用，也不會被換成新種子
+        if not _exec("INSERT INTO trading_mfa (sub, seed_enc, state, created_at, last_step, fails, fails_day, day_start, "
+                     "locked_until, lock_level, hard_locked) VALUES (?, ?, 'pending', ?, 0, 0, 0, ?, 0, 0, 0) "
+                     "ON CONFLICT (sub) DO UPDATE SET seed_enc=excluded.seed_enc, state='pending', "
+                     "created_at=excluded.created_at, last_step=0 WHERE trading_mfa.state <> 'active'",
+                     (sub, _enc(seed, sub), now, now)):
+            raise already
     _notify("有人開始綁定交易驗證器（需要你的 Google 登入＋後台密碼）。不是你本人的話，請立刻刪掉 Render 的 TRADING_ENROLL。")
     label = urllib.parse.quote("Taiwan Signal:交易")
     uri = (f"otpauth://totp/{label}?secret={seed}&issuer={urllib.parse.quote('Taiwan Signal')}"
@@ -456,16 +501,16 @@ def _check_lock(sub: str, row, now):
     if ls["hard"]:
         raise Denied("hard_locked", "錯誤次數過多，交易驗證已硬鎖。請用備援碼重設。", 423)
     if ls["locked"]:
-        raise Denied("locked", f"錯誤次數過多，請 {ls['wait'] // 60 + 1} 分鐘後再試。", 429, wait=ls["wait"])
+        raise Denied("locked", f"錯誤次數過多，請 {_mins(ls['wait'])} 分鐘後再試。", 429, wait=ls["wait"])
 
 
 def enroll_confirm(sub: str, code: str, now=None) -> list:
-    now = int(now or time.time())
+    now = _t(now)
     with _LOCK:
         row = mfa_row(sub)
         if not row or row.get("state") != "pending":
             raise Denied("no_pending", "沒有進行中的綁定，請重新開始。", 409)
-        if now - int(row.get("created_at") or 0) > ENROLL_TTL:
+        if now - int(row.get("created_at") or 0) >= ENROLL_TTL:
             raise Denied("enroll_expired", "綁定逾時（10 分鐘），請重新開始。", 409)
         _check_lock(sub, row, now)
         st = match_step(_dec(row["seed_enc"], sub), code, now)
@@ -479,8 +524,8 @@ def enroll_confirm(sub: str, code: str, now=None) -> list:
         # 啟用與 10 組備援碼放在同一筆資料庫交易：中途失敗就整筆不生效，不會出現「已啟用但備援碼不齊」
         with _store()._conn() as conn:
             cur = conn.execute("UPDATE trading_mfa SET state='active', confirmed_at=?, last_step=?, fails=0 "
-                               "WHERE sub=? AND state='pending' AND created_at=?",
-                               (now, st, sub, int(row["created_at"])))
+                               "WHERE sub=? AND state='pending' AND created_at=? AND seed_enc=?",
+                               (now, st, sub, int(row["created_at"]), row["seed_enc"]))
             if not int(getattr(cur, "rowcount", 0) or 0):
                 raise Denied("no_pending", "綁定狀態已改變，請重新開始。", 409)
             conn.execute("DELETE FROM trading_recovery WHERE sub=?", (sub,))
@@ -493,7 +538,7 @@ def enroll_confirm(sub: str, code: str, now=None) -> list:
 
 def verify_code(sub: str, code: str, purpose: str = "unlock", now=None) -> int:
     """驗證一組滾動碼並「用掉」它（同一個時間步只能用一次）。成功回時間步；失敗丟 Denied。"""
-    now = int(now or time.time())
+    now = _t(now)
     with _LOCK:
         row = mfa_row(sub)
         if not row or row.get("state") != "active":
@@ -521,14 +566,14 @@ def recovery_remaining(sub: str) -> int:
 
 def recover(sub: str, code: str, now=None):
     """用一組備援碼重設驗證器：舊種子、所有交易登入、其餘備援碼全部作廢。之後要重新綁定（需要 TRADING_ENROLL=1）。"""
-    now = int(now or time.time())
+    now = _t(now)
     with _LOCK:
         row = mfa_row(sub)
         if not row or row.get("state") != "active":
             raise Denied("not_enrolled", "尚未綁定驗證器，不需要重設。", 409)
         wait = int(row.get("locked_until") or 0) - now      # 硬鎖時也要套計時鎖（備援碼不能無限次猜）
         if wait > 0:
-            raise Denied("locked", f"錯誤次數過多，請 {wait // 60 + 1} 分鐘後再試。", 429, wait=wait)
+            raise Denied("locked", f"錯誤次數過多，請 {_mins(wait)} 分鐘後再試。", 429, wait=wait)
         if not audit("recover", sub, result="attempt"):
             raise Denied("audit_failed", "稽核紀錄寫不進去，暫停重設。", 503)
         # 用掉備援碼與作廢舊驗證器、其餘備援碼、所有交易登入放在同一筆資料庫交易
@@ -551,19 +596,30 @@ def recover(sub: str, code: str, now=None):
 # ───────── 交易登入（伺服器端、可撤銷、綁定本次會員與後台登入） ─────────
 
 def open_session(sub: str, member_tok: str, admin_sid: str, now=None) -> str:
-    now = int(now or time.time())
+    now = _t(now)
     if not audit("unlock", sub, result="ok"):
         raise Denied("audit_failed", "稽核紀錄寫不進去，暫停交易登入。", 503)
     sid = secrets.token_urlsafe(32)
-    _exec("DELETE FROM trading_sessions WHERE sub=? OR abs_exp < ?", (sub, now))      # 同時只允許一個交易登入
-    _exec("INSERT INTO trading_sessions (sid_hash, sub, member_bind, admin_bind, created_at, last_at, abs_exp) "
-          "VALUES (?, ?, ?, ?, ?, ?, ?)", (_h(sid), sub, _h(member_tok), _h(admin_sid), now, now, now + ABS_TTL))
+    # 同時只允許一個交易登入（資料庫唯一索引＋同一筆交易）；寫入當下再確認驗證器仍是啟用、沒被鎖
+    # （驗證碼通過到這裡之間，別的請求可能剛把它鎖住或重設）。
+    with _store()._conn() as conn:
+        conn.execute("DELETE FROM trading_sessions WHERE sub=? OR abs_exp < ?", (sub, now))
+        cur = conn.execute(
+            "INSERT INTO trading_sessions (sid_hash, sub, member_bind, admin_bind, created_at, last_at, abs_exp) "
+            "SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM trading_mfa WHERE sub=? AND state='active' "
+            "AND hard_locked=0 AND locked_until <= ?) "
+            "ON CONFLICT (sub) DO UPDATE SET sid_hash=excluded.sid_hash, member_bind=excluded.member_bind, "
+            "admin_bind=excluded.admin_bind, created_at=excluded.created_at, last_at=excluded.last_at, "
+            "abs_exp=excluded.abs_exp",
+            (_h(sid), sub, _h(member_tok), _h(admin_sid), now, now, now + ABS_TTL, sub, now))
+        if not int(getattr(cur, "rowcount", 0) or 0):
+            raise Denied("state_changed", "驗證器狀態剛改變（鎖定或重設），請重新整理。", 409)
     return sid
 
 
 def check_session(tok: str, sub: str, member_tok: str, admin_sid: str, touch: bool = True, now=None):
     """有效回 {expires_in}；無效回 None。"""
-    now = int(now or time.time())
+    now = _t(now)
     if not tok or len(tok) > 100:
         return None
     try:
@@ -578,25 +634,29 @@ def check_session(tok: str, sub: str, member_tok: str, admin_sid: str, touch: bo
             and hmac.compare_digest(str(row.get("member_bind") or ""), _h(member_tok))
             and hmac.compare_digest(str(row.get("admin_bind") or ""), _h(admin_sid))):
         return None
-    if now - int(row.get("last_at") or 0) > IDLE_TTL or now >= int(row.get("abs_exp") or 0):
+    idle = now - int(row.get("last_at") or 0)
+    if idle >= IDLE_TTL or now >= int(row.get("abs_exp") or 0):
         return None
     if touch:
         _exec("UPDATE trading_sessions SET last_at=? WHERE sid_hash=?", (now, _h(tok)))
-    return {"expires_in": min(IDLE_TTL, int(row["abs_exp"]) - now), "abs_left": int(row["abs_exp"]) - now}
+        idle = 0
+    return {"expires_in": min(IDLE_TTL - idle, int(row["abs_exp"]) - now), "abs_left": int(row["abs_exp"]) - now}
 
 
 def close_session(tok: str) -> bool:
+    """回傳有沒有關掉一個交易登入。資料庫出錯丟 Denied（503）：不能在沒刪掉的情況下回報「已上鎖」。"""
     if not tok or len(tok) > 100:
         return False
     try:
         return _exec("DELETE FROM trading_sessions WHERE sid_hash=?", (_h(tok),)) > 0
-    except Exception:
-        return False
+    except Exception as e:
+        logger.error(f"trading close_session: {type(e).__name__}")
+        raise Denied("revoke_failed", "上鎖失敗（資料庫暫時無法寫入），交易登入可能仍有效，請稍後再按一次。", 503)
 
 
 def revoke_member_bind(member_tok: str):
     """會員登出時呼叫：綁在這次會員登入上的交易登入一起作廢（不靠瀏覽器刪 cookie）。"""
-    if not member_tok:
+    if not member_tok or not enabled():      # 功能沒開就不碰資料庫（也不在登出時建表）
         return
     try:
         if ensure_tables():
@@ -615,14 +675,15 @@ def break_glass(sub: str) -> bool:
     if not word or not hmac.compare_digest(want.strip().encode(), sub.encode()):
         return False
     key = "trading_reset_done:" + hmac.new(_subkey("reset"), raw.encode(), hashlib.sha256).hexdigest()[:24]
-    try:
-        # insert_meta_if_absent：True＝這次寫入；False＝已用過；None＝資料庫錯誤（都不重設）。
-        # 不能用 set_meta_if_absent（它只回報「有沒有出錯」，鍵已存在也回 True，會變成每個請求都重設）。
-        if _store().insert_meta_if_absent(key, {"at": _now_iso()}) is not True:
-            return False
-    except Exception:
-        return False
+    from state_store import USE_PG
+    ins = ("INSERT INTO meta(key,value,updated_at) VALUES(?,?,?) ON CONFLICT (key) DO NOTHING" if USE_PG
+           else "INSERT OR IGNORE INTO meta(key,value,updated_at) VALUES(?,?,?)")
+    # 「這個值已用過」的標記和刪除放在同一筆資料庫交易：刪除失敗就一起回滾，下次請求再試，不會白白用掉這個值。
+    # 標記已存在（rowcount 0）＝用過了，不重設（不能每個請求都重設）。
     with _store()._conn() as conn:
+        cur = conn.execute(ins, (key, json.dumps({"at": _now_iso()}), datetime.now(_TPE).isoformat()))
+        if not int(getattr(cur, "rowcount", 0) or 0):
+            return False
         conn.execute("DELETE FROM trading_mfa WHERE sub=?", (sub,))
         conn.execute("DELETE FROM trading_recovery WHERE sub=?", (sub,))
         conn.execute("DELETE FROM trading_sessions WHERE sub=?", (sub,))

@@ -38,7 +38,8 @@ def env(monkeypatch):
 
 
 def _wipe():
-    ta._ready["ok"] = False
+    ta._ready.update(ok=False, ro=False, ro_try=0.0)
+    ta._VERIFY_CACHE.clear()
     assert ta.ensure_tables()
     with ta._store()._conn() as conn:
         conn.execute("DROP TRIGGER IF EXISTS trading_audit_no_update")
@@ -46,7 +47,7 @@ def _wipe():
         for t in ("trading_mfa", "trading_recovery", "trading_sessions", "trading_audit"):
             conn.execute(f"DELETE FROM {t}")
     ta._store().delete_meta(ta._HEAD_KEY)
-    ta._ready["ok"] = False
+    ta._ready.update(ok=False, ro=False, ro_try=0.0)
     assert ta.ensure_tables()
 
 
@@ -511,3 +512,192 @@ def test_non_object_json_and_lock_spam(env):
     for _ in range(5):
         assert _post(c, "/api/trading/lock").status_code == 200
     assert ta.audit_verify()["rows"] == n0                  # 沒有交易登入可關 → 不寫稽核
+
+
+# ── 第二輪審查（代理＋Codex，12/24）：競態、邊界、出錯時的處理 ──
+
+def test_status_poll_does_not_extend_admin_login(env):
+    """交易頁每 30 秒查一次狀態：不可順延後台登入（否則開著頁面沒人操作，後台登入永遠不過期）。"""
+    c = _client()
+    r = _get(c, "/api/trading/status")
+    assert r.status_code == 200
+    assert not any(admin_auth.COOKIE in h for h in r.headers.getlist("Set-Cookie"))
+    r = _post(c, "/api/trading/lock")                  # 按鈕操作（POST）照樣順延
+    assert any(admin_auth.COOKIE in h for h in r.headers.getlist("Set-Cookie"))
+
+
+def test_enroll_start_cannot_overwrite_active_even_with_stale_read(env, monkeypatch):
+    """讀到「還沒啟用」之後、寫入之前，另一個請求剛好完成啟用：寫入那一句 SQL 自己會擋。"""
+    c = _client()
+    _enroll(c)
+    before = ta.mfa_row(OWNER_SUB)
+    real = ta.mfa_row
+    monkeypatch.setattr(ta, "mfa_row", lambda sub: {**real(sub), "state": "pending"})
+    with pytest.raises(ta.Denied) as e:
+        ta.enroll_start(OWNER_SUB)
+    assert e.value.code == "already_enrolled"
+    after = real(OWNER_SUB)
+    assert after["state"] == "active" and after["seed_enc"] == before["seed_enc"]
+
+
+def test_confirm_rejects_seed_replaced_in_same_second(env, monkeypatch):
+    """同一秒內重新開始綁定（created_at 一樣、種子不同）：確認不可啟用新種子。"""
+    now = int(time.time())
+    first = ta.enroll_start(OWNER_SUB, now=now)["secret"].replace(" ", "")
+    stale = ta.mfa_row(OWNER_SUB)
+    ta.enroll_start(OWNER_SUB, now=now)                 # 換成新種子
+    monkeypatch.setattr(ta, "mfa_row", lambda sub: dict(stale))
+    with pytest.raises(ta.Denied) as e:
+        ta.enroll_confirm(OWNER_SUB, ta.totp_now(first, now), now=now)
+    assert e.value.code == "no_pending"
+
+
+def test_pending_failures_do_not_count_toward_hard_lock(env):
+    c = _client()
+    _post(c, "/api/trading/enroll/start")
+    for _ in range(3):
+        assert _post(c, "/api/trading/enroll/confirm", {"code": "000000"}).status_code == 401
+    row = ta.mfa_row(OWNER_SUB)
+    assert int(row["fails_day"]) == 0 and int(row["fails"]) == 3
+
+
+def test_day_window_resets_at_exactly_24h(env):
+    c = _client()
+    _enroll(c)
+    now = int(time.time())
+    ta._exec("UPDATE trading_mfa SET fails_day=10, lock_level=2, day_start=? WHERE sub=?", (now - 86400, OWNER_SUB))
+    ta._register_fail(OWNER_SUB, "totp", now)
+    row = ta.mfa_row(OWNER_SUB)
+    assert int(row["fails_day"]) == 1 and int(row["lock_level"]) == 0 and int(row["day_start"]) == now
+
+
+def test_concurrent_failures_lock_exactly_once(env):
+    c = _client()
+    _enroll(c)
+    out, errs = [], []
+
+    def worker():
+        try:
+            out.append(ta._register_fail(OWNER_SUB, "totp"))
+        except Exception as e:          # pragma: no cover
+            errs.append(e)
+    ts = [threading.Thread(target=worker) for _ in range(ta.LOCK_AFTER)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert not errs
+    assert sum(1 for o in out if o["locked_sec"]) == 1
+    assert ta.lock_state(ta.mfa_row(OWNER_SUB))["locked"]
+
+
+def test_open_session_rechecks_lock_and_keeps_one_per_sub(env):
+    c = _client()
+    _enroll(c)
+    a = ta.open_session(OWNER_SUB, "m1", "a1")
+    b = ta.open_session(OWNER_SUB, "m2", "a2")
+    assert a != b
+    r = ta._one("SELECT COUNT(*) AS n FROM trading_sessions WHERE sub=?", (OWNER_SUB,))
+    assert int(r["n"]) == 1
+    assert ta.check_session(a, OWNER_SUB, "m1", "a1") is None and ta.check_session(b, OWNER_SUB, "m2", "a2")
+    # 驗證碼通過後、建立交易登入前被鎖住：不可發出交易登入
+    ta._exec("UPDATE trading_mfa SET locked_until=? WHERE sub=?", (int(time.time()) + 600, OWNER_SUB))
+    with pytest.raises(ta.Denied) as e:
+        ta.open_session(OWNER_SUB, "m3", "a3")
+    assert e.value.code == "state_changed"
+
+
+def test_idle_boundary_and_remaining_idle(env):
+    c = _client()
+    _enroll(c)
+    now = int(time.time())
+    sid = ta.open_session(OWNER_SUB, "m", "a", now=now)
+    left = ta.check_session(sid, OWNER_SUB, "m", "a", touch=False, now=now + 100)
+    assert left["expires_in"] == ta.IDLE_TTL - 100          # 狀態查詢顯示「還剩多少」，不是固定 5 分鐘
+    assert ta.check_session(sid, OWNER_SUB, "m", "a", touch=False, now=now + ta.IDLE_TTL) is None   # 剛好滿 5 分鐘就失效
+
+
+def test_lock_button_reports_failure_when_db_write_fails(env, monkeypatch):
+    c = _client()
+    seed, _ = _enroll(c)
+    _post(c, "/api/trading/unlock", {"code": _next_code(seed)})
+    real = ta._exec
+
+    def boom(sql, params=()):
+        if sql.startswith("DELETE FROM trading_sessions WHERE sid_hash"):
+            raise RuntimeError("db down")
+        return real(sql, params)
+    monkeypatch.setattr(ta, "_exec", boom)
+    r = _post(c, "/api/trading/lock")
+    assert r.status_code == 503 and r.get_json()["code"] == "revoke_failed"
+
+
+def test_break_glass_marker_rolls_back_when_delete_fails(env, monkeypatch):
+    """緊急重設刪除失敗：「已用過」標記要一起回滾，下次請求再試，不能白白用掉這個值。"""
+    import contextlib
+    c = _client()
+    _enroll(c)
+    monkeypatch.setenv("TRADING_RESET", f"{OWNER_SUB}:rollback-{uuid.uuid4().hex[:6]}")
+    st = ta._store()
+    real = st._conn
+
+    @contextlib.contextmanager
+    def flaky():
+        with real() as conn:
+            class W:
+                def execute(self, sql, params=()):
+                    if sql.startswith("DELETE FROM trading_recovery"):
+                        raise RuntimeError("db down")
+                    return conn.execute(sql, params)
+            yield W()
+    monkeypatch.setattr(st, "_conn", flaky)
+    with pytest.raises(RuntimeError):
+        ta.break_glass(OWNER_SUB)
+    monkeypatch.setattr(st, "_conn", real)
+    assert ta.mfa_row(OWNER_SUB)["state"] == "active"
+    assert ta.break_glass(OWNER_SUB) is True                 # 同一個值仍可用
+    assert ta.mfa_row(OWNER_SUB) is None
+    assert ta.break_glass(OWNER_SUB) is False                # 用過就不再重設
+
+
+def test_logout_does_not_touch_db_when_disabled(env, monkeypatch):
+    monkeypatch.delenv("TRADING_ENABLED")
+    called = []
+    monkeypatch.setattr(ta, "ensure_tables", lambda: called.append(1) or True)
+    ta.revoke_member_bind("some-member-token")
+    assert not called
+
+
+def test_post_requires_https_origin(env):
+    c = _client()
+    r = _post(c, "/api/trading/enroll/start", headers={"X-TS": "1", "Origin": "http://localhost"})
+    assert r.status_code == 403 and r.get_json()["code"] == "bad_origin"
+
+
+def test_anchor_never_moves_backwards(env):
+    ta._anchor(5, "h5")
+    ta._anchor(3, "h3")
+    assert ta.head().startswith("#5-")
+
+
+def test_time_zero_and_minute_rounding():
+    assert ta._t(0) == 0
+    assert ta.lock_state({"locked_until": 100, "hard_locked": 0}, now=0) == {"locked": True, "hard": False, "wait": 100}
+    assert ta._mins(900) == 15 and ta._mins(1) == 1 and ta._mins(61) == 2
+
+
+def test_readonly_triggers_retried_after_failure(env, monkeypatch):
+    ta._ready.update(ro=False, ro_try=0.0)
+    calls = []
+    real = ta._store()._conn
+    import contextlib
+
+    @contextlib.contextmanager
+    def fail_once():
+        if not calls:
+            calls.append(1)
+            raise RuntimeError("busy")
+        with real() as conn:
+            yield conn
+    monkeypatch.setattr(ta._store(), "_conn", fail_once)
+    assert ta.ensure_tables() and not ta._ready["ro"]
+    ta._ready["ro_try"] = 0.0                           # 模擬 5 分鐘後
+    assert ta.ensure_tables() and ta._ready["ro"]

@@ -360,7 +360,7 @@ def _scrub_internal(resp):
 
 _KEEP_5XX_BODY = ("/api/public/heartbeat",)
 # 5xx 只保留這些固定的狀態代碼（不含例外內容），讓前端分辨「讀不到」與其他錯誤（2026-12-05 Codex 審查）
-_SAFE_5XX_CODES = frozenset({"positions_unreadable", "report_save_failed", "admin_logout_failed",
+_SAFE_5XX_CODES = frozenset({"revoke_failed", "positions_unreadable", "report_save_failed", "admin_logout_failed",
                               "report_unreadable",    # report_unreadable：UI5 審查 12/06，前端據此顯示「報告讀取失敗」
                               "load_pending",         # load_pending：12/20 外部來源慢、背景仍在讀，前端顯示可重試狀態
                               "seed_unreadable", "audit_failed"})   # 12/24 交易安全中心：固定代碼，前端顯示對應處理方式
