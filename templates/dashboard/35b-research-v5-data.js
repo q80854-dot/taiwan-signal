@@ -71,6 +71,13 @@ function v5Score(){
   const lab=tot==null?'資料不足':tot>=70?'偏多':tot>=55?'中性偏多':tot>=45?'中性':tot>=30?'中性偏空':'偏空';
   return {tech,chip,fund,tot,lab};
 }
+/* 2026-12-24 P0-2：頁首評分——總分＋技術／籌碼／基本面三條，不捲動就看得到；計算沿用 v5Score（方法不變），缺的子項寫「—」 */
+function v5HdScore(sc){
+  if(!sc||sc.tot==null)return '';
+  const b=(n,v)=>`<span class="r-hsc-i"><span>${n}</span><i><b style="width:${v==null?0:Math.max(0,Math.min(100,v))}%"></b></i><em>${v??'—'}</em></span>`;
+  return `<span class="r-hsc-t"><small>系統評分</small> <strong>${sc.tot}</strong><span>${v5E(sc.lab)}</span></span>`
+    +`<span class="r-hsc-p">${b('技術',sc.tech)}${b('籌碼',sc.chip)}${b('基本面',sc.fund)}</span>`;
+}
 function v5Levels(){
   const d=_v5.d||{},sr=((d.indicators||{}).support_resistance)||{},px=(d.info||{}).close,sg=d.active_signal,ema=(d.indicators||{}).ema||{};
   const uq=a=>a.filter((v,i)=>!i||Math.abs(v-a[i-1])/a[i-1]>0.002);   // 來源偶有重複或幾乎相同的價位，合併
@@ -141,7 +148,7 @@ function v5Draw(){
   const chart=`<section class="o-card o-c8"><div class="o-ch" style="align-items:flex-start"><div><h2>技術線圖</h2><span class="o-mt" id="v5-chart-mt"></span></div><div class="v5-ctl r-ctl"></div></div><div class="o-cb" id="v5-chart"></div></section>`;
   const html={ov:v5TabOv,tech:v5TabTech,chip:v5TabChip,fin:v5TabFin,co:v5TabCo}[t]();
   /* 2026-12-02（第三方審查／Codex 根因 7）：FinMind 資料晚到會改變評分；頁首與評分卡用同一次計算，避免 36 vs 53 */
-  try{const hs=document.getElementById('v5-hd-score'),sc2=v5Score();if(hs){const ok=!!(sc2&&sc2.tot!=null);hs.hidden=!ok;hs.textContent=ok?'系統評分 '+sc2.tot:'';}}catch(e){}
+  try{const hs=document.getElementById('v5-hd-score'),sc2=v5Score();if(hs){const ok=!!(sc2&&sc2.tot!=null);hs.hidden=!ok;hs.innerHTML=ok?v5HdScore(sc2):'';}}catch(e){}
   el.innerHTML=`${v5ErrNote()}<div class="r-g">${t==='ov'||t==='tech'?chart:''}${html}</div>`;
   if(t==='ov'||t==='tech')v5Chart();
   const ai=document.getElementById('v5-ai-host');if(ai&&_v5.aiNode)ai.appendChild(_v5.aiNode);
@@ -609,7 +616,7 @@ function v5Render(el,d){
   /* 2026-12-06：不再截斷到 16 字（會把停資停券的結束日與原因切掉）；過長才截並以 title 顯示全文 */fl.slice(0,2).forEach(f=>{const t=String(f.text||'');tags.push(`<span class="o-tag o-tag-wrap ${f.level==='fail'?'alert':'warn'}" title="${v5E(t)}">${v5E(t.length>34?t.slice(0,33)+'…':t)}</span>`);});
   /* Codex #295：頁首的外資連買／連賣與總覽、合計用同一份合併明細（v5Inst）；FinMind 載入後由 v5StfTag 更新 */
   tags.push(`<span id="v5-stf">${v5StfTag()}</span>`);
-  tags.push(`<span class="o-tag r-dk" id="v5-hd-score"${sc.tot!=null?'':' hidden'}>系統評分 ${sc.tot!=null?sc.tot:''}</span>`);   /* 節點固定保留，晚到的資料可更新／清除 */
+  tags.push(`<span class="r-hsc" id="v5-hd-score"${sc.tot!=null?'':' hidden'}>${v5HdScore(sc)}</span>`);   /* 節點固定保留，晚到的資料可更新／清除 */
   const val=d.valuation||{},pos=(hi52!=null&&lo52!=null&&hi52>lo52&&_kc!=null)?Math.max(0,Math.min(100,(_kc-lo52)/(hi52-lo52)*100)):null,dg=info.close>=1000?0:2;
   el.innerHTML=`<div class="r-wrap">
     <header class="r-ph"><div><div class="r-eb">個股研究 · ${v5E((info.quote_date||'').slice(5).replace('-','/'))} ${info.from_master?'官方日行情':info.no_trade_today?'尚無成交':info.no_trade_date?'無成交':info.live?'盤中':'收盤'}${info.quote_source?' · '+v5E(info.quote_source):''}</div>${info.from_master?`<div class="o-lbl" style="margin-top:4px">${info.traded_on_quote_date?`這檔今天不在本站即時清單（冷門標的常見），價格是官方 ${v5E(info.quote_date||'')} 日行情的收盤價。`:(info.quote_date?`官方 ${v5E(info.quote_date)} 日行情顯示這檔當日沒有成交，所以沒有當日收盤價；K 線為過去有成交的日子。`:'目前取不到這檔的行情（只有公司基本資料），價格留空。')}</div>`:''}<h1>${v5E(info.name)} <span>${v5E(info.code)}</span></h1></div>

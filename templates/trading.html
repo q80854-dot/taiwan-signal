@@ -31,6 +31,8 @@ ol.codes{margin:0;padding-left:1.6em;font:600 16px/1.9 ui-monospace,SFMono-Regul
 .msg{min-height:1.4em;font-size:14px}
 .msg.bad{color:var(--red)}.msg.ok{color:var(--ok)}
 .note{font-size:13px;color:var(--mute)}
+.fraud{margin:0;padding:12px 14px;border-left:3px solid var(--warn);background:var(--card);border-radius:0 8px 8px 0;font-size:14px}
+.fraud b{display:block;color:var(--warn)}
 </style>
 </head>
 <body>
@@ -39,6 +41,8 @@ ol.codes{margin:0;padding-left:1.6em;font:600 16px/1.9 ui-monospace,SFMono-Regul
     <h1>交易安全中心</h1>
     <p class="sub">只有站主本人看得到這一頁。目前還不能下單：這裡先完成手機驗證器（6 位數、每 30 秒更新）。</p>
   </header>
+
+  <p class="fraud" role="note"><b>只在這一頁輸入驗證碼。</b>Taiwan Signal 不會用電話、簡訊、LINE、電子郵件或 Telegram 向你要 6 位數驗證碼、備援碼或券商帳密；任何人跟你要，都是詐騙。網址列必須是本站網域、而且是 https。</p>
 
   <section aria-live="polite">
     <h2>目前狀態</h2>
