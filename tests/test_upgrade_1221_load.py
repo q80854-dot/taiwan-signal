@@ -135,7 +135,9 @@ def test_e12_no_more_items_latest_wording():
     s42 = dashboard_part("42-today-history.js")
     i = s42.index("function updateStatusBar(")
     body = s42[i:s42.index("\n}", i)]
-    assert "setEl('sb-fresh',`資料日期 ${ok}/${_frLast.items.length} 到齊`)" in body
+    # 12/24 P0-3：「資料日期 9/9 到齊」會被讀成 9 月 9 日，改寫成「資料 9 項中 9 項已更新」（語意不變：只代表資料日期）
+    assert "setEl('sb-fresh',`資料 ${_frLast.items.length} 項中 ${ok} 項已更新`)" in body
+    assert "到齊" not in body
 
 
 @needs_node
@@ -148,8 +150,8 @@ def test_e12_sidebar_text_is_data_date_only():
             "sb9Fresh(1,{items:[{status:'ok'},{status:'late'}]});r.push(T['sb9-fresh']);"
             "process.stdout.write(JSON.stringify(r));")
     r = _node(code)
-    assert r[0] == "資料日期 2/3 到齊"
-    assert r[1] == "資料日期 2/2 到齊"          # 不再寫「資料正常」（那是來源健康的語意）
+    assert r[0] == "資料 3 項中 2 項已更新"
+    assert r[1] == "資料 2 項中 2 項已更新"          # 不再寫「資料正常」（那是來源健康的語意）
     assert r[2] == "1 項延遲"
 
 
