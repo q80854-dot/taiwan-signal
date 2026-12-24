@@ -247,6 +247,26 @@ def _record_fail(ip):
         _gfails.append(now)
 
 
+def _notify_fail():
+    """2026-12-24 資安 PR-B（黑帽審查）：後台密碼輸錯原本只在維運中心顯示數字，站主不會即時知道。
+    能送出後台密碼的人一定已經有站主的 Google 登入，所以輸錯就值得通知；10 分鐘內只發一次（附近 15 分鐘次數），
+    背景送出，不拖慢請求、不洩漏 IP 或輸入的內容。"""
+    def run():
+        try:
+            import scheduled_jobs
+            n = fail_summary().get("recent", 0)
+            scheduled_jobs._alert_once("admin_login_fail", f"🔐 後台密碼輸入錯誤（近 15 分鐘 {n} 次）。"
+                                       "不是你本人的話，代表你的 Google 登入可能外洩：請到 Google 帳號登出所有裝置，並更換後台密碼。",
+                                       "warning", ttl_sec=600, private=True)
+        except Exception:
+            pass
+    _bg(run)
+
+
+def _bg(fn):
+    threading.Thread(target=fn, daemon=True, name="admin-fail-alert").start()
+
+
 def status():
     return jsonify({"configured": configured() or not REQUIRED, "authed": authed(), "required": REQUIRED})
 
@@ -266,6 +286,7 @@ def login():
     ok = hmac.compare_digest(hashlib.sha256(given.encode()).digest(), hashlib.sha256(_pw().encode()).digest())
     if not ok:
         _record_fail(ip)
+        _notify_fail()
         time.sleep(0.6)
         return jsonify({"error": "密碼不正確"}), 401
     with _lock:

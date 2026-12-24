@@ -168,6 +168,9 @@ def ensure_tables():
         CREATE TABLE IF NOT EXISTS member_consent (
             sub TEXT, ver TEXT, at TEXT, PRIMARY KEY (sub, ver)
         );
+        CREATE TABLE IF NOT EXISTS member_revoked (
+            h TEXT PRIMARY KEY, exp BIGINT
+        );
     """
     with _store()._conn() as conn:
         conn.executescript(ddl)
@@ -617,10 +620,57 @@ def effective_disabled(st: dict) -> bool:
     return bool(st.get("disabled")) or _suspended(st)
 
 
+_REVOKED = {"loaded": False, "h": {}, "try": 0.0}     # 單次登出作廢的 cookie（雜湊 → 到期時間）；單一 worker
+
+
+def _cookie_h(tok: str) -> str:
+    return hmac.new(_key(), ("revoked|" + (tok or "")).encode(), hashlib.sha256).hexdigest()
+
+
+def _is_revoked(tok: str) -> bool:
+    """2026-12-24 資安 PR-B：單次登出後，這張 cookie 在伺服器端也作廢（原本只刪瀏覽器裡的，複製出去的副本還能用 30 天）。
+    名單啟動後第一次用到時從資料庫載入一次（之後登出直接加進記憶體）；載入失敗不擋登入（下一次請求再載），
+    其餘的身分檢查（簽章、期限、停權、登出全部裝置）照常有效。"""
+    now = time.time()
+    if not _REVOKED["loaded"] and now - _REVOKED["try"] >= 30:
+        _REVOKED["try"] = now
+        try:
+            with _store()._conn() as conn:
+                rows = conn.execute("SELECT h, exp FROM member_revoked WHERE exp > ?", (int(now),)).fetchall()
+            _REVOKED["h"].update({dict(r)["h"]: int(dict(r)["exp"]) for r in rows})
+            _REVOKED["loaded"] = True
+        except Exception as e:
+            logger.warning(f"member_revoked 載入失敗，稍後再試: {type(e).__name__}")
+    return _cookie_h(tok) in _REVOKED["h"]
+
+
+def revoke_cookie(tok: str) -> bool:
+    """把這張登入 cookie 加進作廢名單（記憶體立即生效、資料庫保存到 cookie 本身到期）。回傳資料庫是否寫入成功。"""
+    p = unsign(tok)
+    if not p:
+        return True                      # 本來就無效，不用記
+    h, exp = _cookie_h(tok), int(p.get("exp") or 0)
+    _REVOKED["h"][h] = exp
+    now = int(time.time())
+    for k in [k for k, e in list(_REVOKED["h"].items()) if e <= now]:
+        _REVOKED["h"].pop(k, None)
+    try:
+        with _store()._conn() as conn:
+            conn.execute("DELETE FROM member_revoked WHERE exp <= ?", (now,))
+            conn.execute("INSERT INTO member_revoked (h, exp) VALUES (?, ?) ON CONFLICT (h) DO NOTHING", (h, exp))
+        return True
+    except Exception as e:
+        logger.error(f"member_revoked 寫入失敗（本程序內仍已作廢，重新部署後會恢復有效）: {type(e).__name__}")
+        return False
+
+
 def current_member():
     """登入中的會員；cookie 簽名不對、已過期、被停權、或已被「登出全部裝置」作廢，都視為未登入。"""
-    p = unsign(request.cookies.get(COOKIE, ""))
+    tok = request.cookies.get(COOKIE, "")
+    p = unsign(tok)
     if not p or not p.get("sub"):
+        return None
+    if _is_revoked(tok):
         return None
     m, st = _member_cached(p["sub"])
     if not m:
@@ -1357,7 +1407,8 @@ def auth_callback():
             record_login(sub, claims.get("email", ""), False, "disabled")
             return redirect("/?login=banned")
         tok = sign({"sub": sub, "exp": int(time.time()) + SESSION_TTL, "iat": int(time.time()),
-                    "v": int(st.get("sess_ver") or 0), "g": _gen(m)}) if m else None
+                    "v": int(st.get("sess_ver") or 0), "g": _gen(m),
+                    "j": secrets.token_hex(8)}) if m else None     # 12/24 PR-B：每次登入的 cookie 都不同（單次登出作廢不會誤傷新登入）
     except Exception as e:
         logger.warning(f"auth_callback sign: {type(e).__name__}")
         tok = None
@@ -1386,6 +1437,7 @@ def auth_logout():
         trading_auth.revoke_member_bind(request.cookies.get(COOKIE, ""))
     except Exception as e:
         logger.warning(f"auth_logout trading revoke: {type(e).__name__}")
+    revoke_cookie(request.cookies.get(COOKIE, ""))
     resp = jsonify({"ok": True})
     resp.delete_cookie(COOKIE, path="/")
     return resp
