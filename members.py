@@ -511,9 +511,43 @@ def mark_notes_read(sub: str, ids=None) -> int:
         return cur.rowcount if cur.rowcount is not None else 0
 
 
-def check_member_alerts() -> int:
+_SRC_ZH = {"mis": "證交所", "fugle": "富果", "cnyes": "鉅亨", "yahoo": "Yahoo"}
+
+
+def _alert_prices(pairs, snap=None, network=True, today=None):
+    """到價提醒用的盤中價：code → (價格, 來源代號)。只收「今天」的成交價（開盤前 MIS 可能回上一交易日的價，Codex 12/04）。
+    2026-12-24 站主指示：到價提醒要用盤中價判斷，MIS 從新加坡抓不到時改用備援。依序：
+    ① 30 秒熱報價（MIS 或已通過核對的備援，45 秒內）；② 這一輪 5 分鐘全市場快照（MIS → 富果 → 鉅亨 → Yahoo，備援已逐檔核對）；
+    ③ 前兩者都沒有的代號才直接問 MIS（network=False 時不對外抓）。"""
+    codes = {c for c, _ in pairs}
+    out = {}
+    try:
+        import realtime
+        for c, q in (realtime.hot_get(codes) or {}).items():
+            if q.get("price") and q.get("date") == today:
+                out[c] = (float(q["price"]), q.get("hot_src") or "mis")
+    except Exception as e:
+        logger.warning(f"check_member_alerts: 熱報價讀取失敗 {type(e).__name__}")
+    if snap:
+        for key, src in (("quotes", "mis"), ("quotes_fugle", "fugle"), ("quotes_cnyes", "cnyes"), ("quotes_yahoo", "yahoo")):
+            for c, row in (snap.get(key) or {}).items():
+                if c in codes and c not in out and row and row[0] and len(row) > 4 and row[4] == today:
+                    out[c] = (float(row[0]), src)
+    need = [(c, m) for c, m in pairs if c not in out]
+    if need and network:
+        try:
+            import realtime
+            for c, q in (realtime.fetch_mis(need) or {}).items():
+                if q and q.get("price") and q.get("date") == today:
+                    out[c] = (float(q["price"]), "mis")
+        except Exception as e:
+            logger.warning(f"check_member_alerts: 取即時價失敗 {type(e).__name__}")
+    return out
+
+
+def check_member_alerts(snap=None, network=True) -> int:
     """盤中檢查所有會員到價提醒，到價就寫站內通知（同方向每天最多一次）。回傳發出的通知數。
-    由排程在交易時段呼叫；用證交所官方即時行情（與自選股顯示同一來源）。"""
+    排程：每 5 分鐘全市場快照之後（帶 snap）、以及每 30 秒熱報價之後（network=False，只用已取得的報價，不多打外部來源）。"""
     ensure_tables()
     today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
     with _store()._conn() as conn:
@@ -522,36 +556,28 @@ def check_member_alerts() -> int:
         return 0
     rows = [dict(r) for r in rows]
     pairs = {(r["code"], (r["market"] or "TSE")) for r in rows}
-    try:
-        import realtime
-        quotes = realtime.fetch_mis(list(pairs)) or {}
-    except Exception as e:
-        logger.warning(f"check_member_alerts: 取即時價失敗 {e}")
-        return 0
+    prices = _alert_prices(pairs, snap=snap, network=network, today=today)
     sent = 0
     for r in rows:
-        q = quotes.get(r["code"]) or {}
-        price = q.get("price")
-        if not price:
+        got = prices.get(r["code"])
+        if not got:
             continue
-        # 2026-12-04 Codex 審查：開盤前 MIS 可能仍回上一交易日的成交價（date＝前一日）。
-        # 只用「今天」的成交價判斷到價，否則會用上一交易日的舊價發今天的通知、並把當天額度用掉。
-        if q.get("date") != today:
-            continue
+        price, src = got
         try:
             fired = json.loads(r["fired"]) if r.get("fired") else {}
         except Exception:
             fired = {}
         name = r.get("name") or r["code"]
+        basis = f"現價 {price:g}（{_SRC_ZH.get(src, src)}盤中報價）"
         hit = None
         if r.get("target") and price >= r["target"] and fired.get("target") != today:
             hit = "target"
             add_note(r["sub"], "price_up", f"🔔 {name}（{r['code']}）到目標價",
-                     f"現價 {price} 已達你設定的目標價 {r['target']}。", r["code"])
+                     f"{basis}已達你設定的目標價 {r['target']}。", r["code"])
         elif r.get("stop") and price <= r["stop"] and fired.get("stop") != today:
             hit = "stop"
             add_note(r["sub"], "price_down", f"⚠️ {name}（{r['code']}）跌破停損價",
-                     f"現價 {price} 已跌破你設定的停損價 {r['stop']}。", r["code"])
+                     f"{basis}已跌破你設定的停損價 {r['stop']}。", r["code"])
         if hit:
             fired[hit] = today
             with _store()._conn() as conn:
