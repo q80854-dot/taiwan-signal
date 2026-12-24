@@ -4,7 +4,7 @@
 > shares/lots/現金/價格/% 的混淆。不變量由 `tests/test_unit_contracts.py` 硬性鎖住——
 > 破壞任一關係 CI 即紅。相關：`SYSTEM_BASELINE.md`、`docs/UNIT_AUDIT_2026-11-06.md`。
 
-最後更新：2026-12-20
+最後更新：2026-12-23
 
 ---
 
@@ -56,21 +56,51 @@
   例：外資賣超暫停門檻 `foreign_sell_stop = -1800e8`（−1,800 億）。
 - 顯示給使用者時以「億」為單位（`abs(nb)/1e8`）。
 
-## 5. 讀取狀態旗標（API 回應，2026-12-20 載入效能）
+## 5. 讀取狀態旗標與標頭（API 回應，2026-12-20 載入效能；12/22 補 X-Data-Stale）
 
-外部來源慢時，網頁請求不陪著等（`req_budget`）。回應用下列旗標照實說明資料狀態，前端不得把它們當成「今天的新資料」或補值：
+外部來源慢時，網頁請求不陪著等（`req_budget`，約 4～8 秒上限）。回應用下列旗標照實說明資料狀態，前端不得把它們當成「今天的新資料」或補值。
+旗標跟著回應走：看得到該端點的人就看得到（`/api/*` 需登入；`/api/public/*` 免登入）。
 
-| 欄位 | 型別 | 意義 | 前端處理 |
+| 欄位／標頭 | 型別 | 意義 | 出現在哪 | 前端處理 |
+|---|---|---|---|---|
+| `stale` | bool | 這次回的是上次成功的結果（外部來源還在背景更新） | `_bounded_payload` 的端點：`/api/health`、`/api/regime`、`/api/learning`、`/api/intraday/kline`、`/api/fundamentals/<code>`、`/api/finmind/stock/<code>`、`/api/finmind/market`、`/api/instruments/<ticker>`；各自沿用上一份的：`/api/world`、`/api/index/history`、`/api/market/turnover`、`/api/market_extras`、`/api/calendar`、`/api/fundamentals_radar`、`/api/material_news`、`/api/public/summary` | 照常顯示，日期以資料本身的日期欄位為準 |
+| `stale_fetched_at` / `fetched_at` | epoch 秒 | 沿用的那份資料是什麼時候抓到／算好的 | 同上（`_bounded_payload` 系列回 `stale_fetched_at`） | 需要時顯示「幾點載入的資料」 |
+| `stale_sec` | int 秒 | `/api/state` 的市場總覽過期但在 2 倍 TTL 內，回上一次資料，值為資料年齡 | `/api/state`（`_overview_for_state`） | 同 `stale` |
+| `X-Data-Stale: 1`（HTTP 標頭） | 字串 | 同 `stale`：本次 2xx 回應沿用舊資料。由 `_mark_stale()` 設旗標、`_stale_header`（after_request）加標頭；同時不寫入共用回應快取 | 上列所有呼叫 `_mark_stale()` 的端點 | 前端不必依賴；`mem_watch` 延遲統計據此分出 `2xx_stale`，站外工具不解析 JSON 也能判斷 |
+| `pending` | bool | 背景仍在抓，這次沒有可用資料 | 503 `load_pending` 回應 | 顯示讀取中並自動再試，不顯示空名單或 0 |
+| `code: "load_pending"`（HTTP 503） | str | 同上，且手上沒有任何舊資料可回；一併帶 `load_failed: true`、`pending: true` 與固定錯誤文字（`_pending_response`）。`protect` 把它列為可回傳代碼，5xx 換固定訊息時仍保留 | 上列 `_bounded_payload` 端點，另有 `/api/world`、`/api/market_extras`（交易限制名單）、`/api/fundamentals_radar`、`/api/material_news` | 同上（前端 `/api` GET 預設 20 秒逾時，回測、學習、站主、報告類 120 秒，見 `30-core.js`） |
+| `index_pending` | bool | 首頁摘要的加權日線還在抓 | `/api/public/summary` | 該區塊顯示讀取中 |
+
+## 6. 盤中即時資料權限欄位（2026-12-22，`intraday_access.py`，DECISION_LOG OWNER-1222-MIS-OWNER-ONLY）
+
+取得證交所授權前，盤中即時資料（MIS 快照與其衍生值）只給**站主**的網頁請求；會員與訪客拿到下列欄位。
+排程、掃描不是網頁請求，不受影響。判斷失敗一律當成看不到。內容依身分不同的快取鍵加 `role_tag()`（站主 `o`／其他 `m`）。
+
+| 欄位 | 型別 | 意義 | 出現在哪 | 誰看得到 |
+|---|---|---|---|---|
+| `restricted` | bool（`true`） | 這次回應不含任何盤中即時數值。`restricted_payload()` 固定帶 `ok: false`、`error`（「盤中即時行情目前僅站主可見；請至證交所『基本市況報導』網站查看。」）、`link`（`https://mis.twse.com.tw/stock/index.jsp`），再加各端點的附帶欄位 | `/api/quotes/live`（附 `quotes: {}`、`market_open`）、`/api/quote/<code>`（附 `code`）、`/api/intraday/overview`、`/api/intraday/series`（附 `market_open`）、`/api/intraday/kline`（附 `market_open`、`date`、`is_today`、`trading_day`，另附全站市場公告 `notices`） | 會員；訪客在登入牆啟用時本來就拿不到 `/api/*` |
+| `live_restricted` | bool（`true`） | 首頁加權指數不含盤中快照與分時（`series` 為空、`name` 固定 `TAIEX`），只用官方收盤；同時附 `link` | `/api/public/pulse` | 會員與訪客（站主回應沒有這個欄位） |
+| `price_type` | `"snapshot"` \| `"official_close"` | 價格來源類型：`snapshot`＝盤中快照或備援快照；`official_close`＝證交所 MI_5MINS_HIST 官方收盤（`source: "twse_MI_5MINS_HIST"`，`date` 為收盤資料日）。收盤後，或看的人不是站主時，才去取官方收盤 | `/api/public/pulse` | 所有人 |
+| `ok`（pulse 規則） | bool | `ok = 有快照值 or (price_type == "official_close" and price 不是 null)`。#388 修正：會員版快照值為空、只有官方收盤時原本回 `false`，首頁會略過整個指數 | `/api/public/pulse` | 所有人 |
+| `stale`（pulse） | bool | 只對 `price_type="snapshot"`：值不是今天、或標 stale、或成交時間落後（`index_fresh` 不成立）。`official_close` 一律 `false` | `/api/public/pulse` | 所有人 |
+| `feed`／`as_of` | str／時間 | 快照的來源與時間；`official_close` 時為 null | `/api/public/pulse` | 所有人 |
+| `quote_restricted` | object `{note, link}` | 個股研究頁首不查 MIS（`quote` 為 null），維持官方日行情與它的資料日期 | `/api/instruments/<ticker>` | 會員 |
+| `live_hidden` | bool（`true`） | 這一列是 MIS 備援抓的盤中值（`intraday_base`／`phase_unknown`／`live`），會員版的價格與漲跌欄（`close`、`change`、`change_pct`、`open`、`high`、`low`、`volume_lots`，全市場清單另含 `trade_value`）改為 null，不上排行、畫面顯示「—」 | `stock_universe.build_live_universe()` 的列（排行、法人排行、同業比較等），`/api/instruments/<ticker>` 的 `info` | 會員（站主看到即時覆蓋值） |
+
+## 7. 研究與維運欄位（2026-12-22）
+
+| 欄位 | 意義 | 出現在哪 | 誰看得到 |
 |---|---|---|---|
-| `stale` | bool | 這次回的是上次成功的結果（外部來源還在背景更新） | 照常顯示，日期以資料本身的日期欄位為準 |
-| `stale_fetched_at` / `fetched_at` | epoch 秒 | 沿用的那份資料是什麼時候抓到／算好的 | 需要時顯示「幾點載入的資料」 |
-| `pending` | bool | 背景仍在抓，這次沒有可用資料 | 顯示讀取中並自動再試，不顯示空名單或 0 |
-| `code: "load_pending"`（HTTP 503） | str | 同上，且手上沒有任何舊資料可回 | 同上；`load_failed: true` 一併帶出 |
-| `index_pending` | bool | 首頁摘要的加權日線還在抓 | 該區塊顯示讀取中 |
+| `oos.verdict` | 樣本外判定。原始判定為 `supported` 者，須在同一 family 內 Holm 校正後仍拒絕 H0 才維持；否則改為 `not_significant_after_holm` | `/api/learning/experiments`（`experiments.report()`） | 站主（`owner_required`＋`admin_required`） |
+| `oos.verdict_raw` | 校正前的原始判定；每個有判定的樣本外視窗都有，讀取端一律讀這一欄比對 | 同上 | 站主 |
+| `oos.verdict_raw_note` | 被改判時保留的原說明（`verdict_note` 改寫為未通過校正的說明） | 同上 | 站主 |
+| `holm_ref` | 各實驗的 Holm 結果（family、m、p_approx、alpha_adj、reject 等） | 同上，每個實驗 | 站主 |
+| `holm_reference` | 整份報告的校正說明（`alpha`＝0.05、method、各 family 實驗數、note） | 同上 | 站主 |
+| `ledger_summary` | 投遞帳本口徑的訊號推播摘要：`accepted`／`unknown`／`rejected`／`pending`／`other`、`denominator`（接受＋結果不明＋被拒）、`accept_rate`（%，分母 0 為 null）、`basis`、`note`。平台接受不等於收件人已讀 | `/api/admin/deliveries`；讀不到時 `ledger_summary: null`＋`ledger_summary_unavailable` | 站主 |
+| `slo`（SLO 卡） | 每項 `key`、`name`、`target`、`target_text`、`value`、`value_text`、`period`、`n`、`n_text`、`status`、`reason`；`status` 為 `met`（達成）／`missed`（未達成）／`insufficient`（資料不足，不判為達成）／`unavailable`（讀不到，值顯示「—」） | `/api/admin/ops` 第 9 張卡；定義見 `docs/ops/SLO.md` | 站主 |
+| `shadow_signals.delivered` | 12/22 起 `mark_delivered(..., bar_date)` 只標同一資料日的候選列（不標到更早的舊列）；`sent` 標記不動 | 資料表 | 站主（研究） |
 
-沿用舊資料的回應不寫入共用回應快取（`_no_resp_cache()`），避免把舊資料快取成新的。
-
-## 6. 未落地（待後續，Phase 2 剩餘）
+## 8. 未落地（待後續，Phase 2 剩餘）
 
 - **Point-in-time 欄位**（`available_time`/`event_time`/`data_version`/`quality_status` 等）
   尚未全面落地；目前訊號 provenance 已有 `config_hash`/`strategy_version`（TS-GOV-001）。
