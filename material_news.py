@@ -127,12 +127,28 @@ def parse_row(row: Dict, market: str) -> Optional[Dict]:
             "detail": detail, "category": cat, "level": level}
 
 
+# ★ 2026-12-24 穩定度：櫃買中心主機（www.tpex.org.tw）12/24 晚間多次讀取逾時、被對方重置連線（Render 日誌
+# 20:30、21:45、22:00），同一輪只試一次就算失敗，連兩輪就發「重大訊息來源連續失敗」告警。改成：連線錯誤或逾時時
+# 等 RETRY_WAIT 秒再試一次（同一個官方網址，不換來源、不補資料）；兩次都失敗才算這一輪失敗。
+RETRY_WAIT = 8.0
+_TIMEOUT = (6, 20)          # (連線, 讀取) 秒
+
+
+def _get(url: str, market: str):
+    try:
+        return requests.get(url, headers=HEADERS, timeout=_TIMEOUT)
+    except (requests.ConnectionError, requests.Timeout) as e:
+        logger.info(f"重大訊息（{market}）第 1 次連線失敗（{str(e)[:80]}），{RETRY_WAIT:.0f} 秒後再試一次")
+        time.sleep(RETRY_WAIT)
+        return requests.get(url, headers=HEADERS, timeout=_TIMEOUT)
+
+
 def fetch_feed(market: str) -> Tuple[List[Dict], bool]:
     """回傳 (rows, ok)。ok=False＝這次抓取失敗（與「今天沒有公告」區分）。"""
     url = TWSE_URL if market == "上市" else TPEX_URL
     t0 = time.time()
     try:
-        r = requests.get(url, headers=HEADERS, timeout=20)
+        r = _get(url, market)
         if r.status_code != 200:
             logger.warning(f"重大訊息（{market}）HTTP {r.status_code}")
             return [], False
