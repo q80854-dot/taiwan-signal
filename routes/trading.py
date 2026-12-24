@@ -154,6 +154,8 @@ def api_trading_unlock():
     def run(ta, sub, mtok, asid):
         ta.verify_code(sub, _code(), "unlock")
         sid = ta.open_session(sub, mtok, asid)
+        ta._notify(f"交易已解鎖（閒置 {ta.IDLE_TTL // 60} 分鐘、最長 {ta.ABS_TTL // 60} 分鐘自動上鎖）。"
+                   "不是你本人操作的話，請立刻按交易頁的「上鎖」或更換後台密碼並登出所有裝置。")
         resp = jsonify({"ok": True, "expires_in": ta.IDLE_TTL})
         _set_cookie(resp, sid)
         return resp

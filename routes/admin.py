@@ -128,11 +128,16 @@ def api_admin_login():
 
 @_core.app.route("/api/admin/ping", methods=["POST"])
 def api_admin_ping():
+    # 2026-12-24 資安 PR-B：會順延／結束後台登入的請求也要求自訂標頭（跨站表單帶不了），與其他站主動作一致
+    if _core.request.headers.get("X-TS") != "1":
+        return _core.jsonify({"error": "請求來源不正確"}), 403
     return _core.admin_auth.ping()
 
 
 @_core.app.route("/api/admin/logout", methods=["POST"])
 def api_admin_logout():
+    if _core.request.headers.get("X-TS") != "1":
+        return _core.jsonify({"error": "請求來源不正確"}), 403
     return _core.admin_auth.logout()
 
 
