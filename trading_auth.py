@@ -62,6 +62,9 @@ LOCK_MAX = 24 * 3600
 HARD_LOCK_AFTER = 20
 RECOVERY_CODES = 10
 _TPE = timezone(timedelta(hours=8))
+# /trading 頁面的 CSP：只跑帶本次 nonce 的程式碼，不能被嵌進任何網頁，不能送表單到別處
+PAGE_CSP = ("default-src 'none'; script-src 'nonce-{n}'; style-src 'nonce-{n}'; connect-src 'self'; img-src 'self' data:; "
+            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 _LOCK = threading.Lock()
 _ready = {"ok": False}
 

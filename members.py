@@ -1262,7 +1262,12 @@ def api_me():
         m = current_member()
     except Exception as e:
         logger.warning(f"/api/me: {e}")
-    return jsonify({"login_enabled": True, "user": ({"name": m.get("name") or m.get("email"), "email": m.get("email"), "owner": is_owner(m)} if m else None)})
+    u = None
+    if m:
+        u = {"name": m.get("name") or m.get("email"), "email": m.get("email"), "owner": is_owner(m)}
+        if u["owner"]:
+            u["sub"] = m.get("sub")      # 12/24：站主設定 TRADING_OWNER_SUB 用（自己的 Google 帳號編號，只回給站主本人）
+    return jsonify({"login_enabled": True, "user": u})
 
 
 @bp.route("/auth/google")

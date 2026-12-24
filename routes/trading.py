@@ -9,9 +9,6 @@ import sys as _sys
 if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半就回頭讀本模組而失敗，所以直接拒絕
     raise ImportError("routes.* 只能由 app.py 載入：請先 import app")
 import app as _core  # noqa: E402
-import hmac as _hmac  # noqa: E402
-import secrets as _secrets  # noqa: E402
-import urllib.parse as _up  # noqa: E402
 from flask import jsonify, render_template, request  # noqa: E402
 
 __all__ = ['trading_page', 'api_trading_status', 'api_trading_enroll_start', 'api_trading_enroll_confirm',
@@ -25,6 +22,7 @@ def _ta():
 
 def _identity():
     """回傳 (sub, 會員 cookie, 後台 session id)；任一條件不成立回 None。"""
+    import hmac as _hmac
     ta = _ta()
     try:
         if not ta.enabled() or not ta.ensure_tables():
@@ -56,6 +54,7 @@ def _nf():
 
 
 def _post_ok() -> bool:
+    import urllib.parse as _up
     if request.headers.get("X-TS") != "1" or not request.is_json:
         return False
     og = request.headers.get("Origin") or ""
@@ -88,19 +87,16 @@ def _clear_cookie(resp):
     resp.delete_cookie(_ta().COOKIE, path="/", secure=True, httponly=True, samesite="Strict")
 
 
-_CSP = ("default-src 'none'; script-src 'nonce-{n}'; style-src 'nonce-{n}'; connect-src 'self'; img-src 'self' data:; "
-        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-
-
 @_core.app.route("/trading")
 def trading_page():
     if not _identity():
         r = _core.app.response_class("Not Found", status=404, mimetype="text/plain")
         r.headers["Cache-Control"] = "no-store"
         return r
+    import secrets as _secrets
     nonce = _secrets.token_urlsafe(18)
     r = _core.app.response_class(render_template("trading.html", nonce=nonce), mimetype="text/html")
-    r.headers["Content-Security-Policy"] = _CSP.format(n=nonce)
+    r.headers["Content-Security-Policy"] = _ta().PAGE_CSP.format(n=nonce)
     r.headers["Cache-Control"] = "no-store"
     r.headers["X-Frame-Options"] = "DENY"
     r.headers["Referrer-Policy"] = "no-referrer"
