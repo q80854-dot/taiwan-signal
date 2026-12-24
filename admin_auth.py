@@ -314,9 +314,13 @@ def guard():
 def after(resp):
     """after_request：後台 API 回應一律不快取；已登入的請求順延 5 分鐘無動作期限。"""
     try:
-        if request.path.startswith(PROTECTED_PREFIXES) or request.path.startswith("/api/admin/"):
+        # 12/24：交易安全中心（/api/trading/*）的「按鈕操作」（POST）也算後台操作、順延閒置期限；
+        # 狀態查詢（GET，頁面每 30 秒自動輪詢）不順延，否則開著交易頁沒人操作，後台登入也永遠不會過期。
+        trading = request.path.startswith("/api/trading/")
+        if request.path.startswith(PROTECTED_PREFIXES) or request.path.startswith("/api/admin/") or trading:
             resp.headers["Cache-Control"] = "no-store"
             if REQUIRED and request.path not in ("/api/admin/logout", "/api/admin/login") \
+                    and not (trading and request.method != "POST") \
                     and COOKIE not in _cookies_set(resp):
                 nt = refresh(request.cookies.get(COOKIE, ""))
                 if nt:

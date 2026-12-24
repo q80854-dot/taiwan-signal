@@ -233,7 +233,17 @@ def _in_mis_session(n=None) -> bool:
     return n.weekday() < 5 and 9 * 60 <= hm <= 13 * 60 + 35
 
 
-def _mis_breaker_open() -> bool:
+# ★ 2026-12-23 半開試探（正式環境 12/18～12/23 日誌：盤中 MIS 只有約 4～5% 的時間取得到資料；每次 5 分鐘冷卻一結束，
+# 快照 3 條並行批次、熱報價、指數取點同時各送一個請求，全部等滿 10 秒讀取逾時才再跳閘，一天 46～60 次跳閘、300 多筆逾時）。
+# 冷卻結束後先只放「一個」請求試探：試探成功才恢復全部；試探失敗直接重新冷卻，不再等第二批、也不做第二次重試。
+# 試探期間其他呼叫照斷路處理（回空、走既有備援），所以這段期間的行為與冷卻中相同。
+_probe_lock = threading.Lock()
+_probe = {"tid": None, "at": 0.0}
+_PROBE_STALE = 45.0           # 試探的執行緒超過這麼久沒回報（理論上不會：請求本身有逾時），就讓別人再試
+
+
+def _mis_cooling() -> bool:
+    """跳閘後的冷卻期間（還沒到試探時間）。"""
     u = _stats.get("mis_breaker_until")
     if not u:
         return False
@@ -246,6 +256,38 @@ def _mis_breaker_open() -> bool:
     if lt and t >= lt + _MIS_COOLDOWN_MAX_SESSION and _in_mis_session():
         return False
     return True
+
+
+def _mis_breaker_open() -> bool:
+    """True＝不要送 MIS。冷卻中一律 True；冷卻結束但還沒有成功過（半開）時，只讓第一個來的執行緒送一個試探請求。"""
+    if not _stats.get("mis_breaker_until"):
+        return False
+    if _mis_cooling():
+        return True
+    me, t = threading.get_ident(), time.time()
+    with _probe_lock:
+        tid = _probe["tid"]
+        if tid == me:
+            return False                             # 自己就是試探者（同一個請求流程裡會檢查好幾次）
+        if tid is None or t - _probe["at"] > _PROBE_STALE:
+            _probe.update(tid=me, at=t)
+            _stats["mis_probes"] = _stats.get("mis_probes", 0) + 1
+            return False
+    _stats["mis_probe_wait"] = _stats.get("mis_probe_wait", 0) + 1
+    return True
+
+
+def _mis_is_prober() -> bool:
+    return _probe["tid"] == threading.get_ident()
+
+
+def _mis_probe_release():
+    """試探者結束（成功、失敗或沒送出）：放掉試探權。成功時斷路已在成功分支解除；失敗時已重新冷卻。"""
+    if _probe["tid"] != threading.get_ident():
+        return
+    with _probe_lock:
+        if _probe["tid"] == threading.get_ident():
+            _probe.update(tid=None, at=0.0)
 
 
 def _mis_health(ok, t0, code=None, err=None):
@@ -334,6 +376,13 @@ def _redact(e) -> str:
 def _fetch_batch(part: List[str], deadline: Optional[float] = None, raw: Optional[Dict] = None) -> Dict[str, Dict]:
     """raw：傳入 dict 時存這一批的原始時間欄位（診斷用，見 _diag_fields）。
     deadline（絕對時間）：到期就不再送（含第二次重試）；每個請求的連線、讀取都不超過剩餘時間（Codex 12/08 第 7 輪）。"""
+    try:
+        return _fetch_batch_inner(part, deadline, raw)
+    finally:
+        _mis_probe_release()
+
+
+def _fetch_batch_inner(part: List[str], deadline: Optional[float] = None, raw: Optional[Dict] = None) -> Dict[str, Dict]:
     global _session
     out: Dict[str, Dict] = {}
     if _mis_breaker_open():
@@ -434,6 +483,8 @@ def _fetch_batch(part: List[str], deadline: Optional[float] = None, raw: Optiona
             # 不經節流；改為同一個 session 用了 5 分鐘以上才重建
             if time.time() - _session_at > _SESSION_REBUILD_MIN_AGE:
                 _session = None
+            if _mis_is_prober():
+                break                                # 試探只送一次：失敗就直接重新冷卻（2026-12-23）
             if attempt == 1 and not _past(deadline, 2.0):
                 time.sleep(0.5)
     if tried == 0 or not real_fail:
@@ -448,7 +499,9 @@ def _mis_note_batch_failure():
     """一批（或一個指數）兩次都失敗：累計連續失敗，達門檻就跳斷路。個股批次與指數取點共用（2026-12-08 Codex：
     每分鐘指數取點遇到限流或逾時也要算進斷路，不能在 WAF 擋人時每分鐘繼續敲門）。"""
     _stats["mis_consec_fail"] += 1
-    if _stats["mis_consec_fail"] >= _MIS_TRIP_AFTER and not _mis_breaker_open():
+    if _mis_is_prober():
+        _stats["mis_probe_fail"] = _stats.get("mis_probe_fail", 0) + 1
+    if (_stats["mis_consec_fail"] >= _MIS_TRIP_AFTER or _mis_is_prober()) and not _mis_breaker_open():
         trips = _stats.get("mis_trips", 0)
         _cap = _MIS_COOLDOWN_MAX_SESSION if _in_mis_session() else _MIS_COOLDOWN_MAX
         cool = min(_MIS_COOLDOWN_SEC * (2 ** trips), _cap)   # 盤外 5→10→20→30 分鐘；盤中封頂 5 分鐘
@@ -771,12 +824,19 @@ def fetch_indices(fallback: bool = True, deadline: Optional[float] = None) -> Di
     挑選順序（Codex 12/08 第 7 輪）：MIS 今天的值 → 鉅亨今天的值 → MIS 前一交易日的值（照實帶日期）→ 官方日線（stale）。
     deadline（絕對時間，可省略）：到期就不再送請求，回傳已取得的部分（快照整輪硬期限）。
     fallback=False：只要 MIS 值（每分鐘的分時取點用；不問鉅亨、不用日線值充數，取不到就不記）。"""
+    try:
+        return _fetch_indices_inner(fallback, deadline)
+    finally:
+        _mis_probe_release()
+
+
+def _fetch_indices_inner(fallback: bool = True, deadline: Optional[float] = None) -> Dict[str, Dict]:
     out, older = {}, {}
     today = now_tpe().strftime("%Y-%m-%d")
     # 2026-12-08 今日分時：加權與櫃買合併成一次 MIS 請求（ex_ch 以 | 分隔），每輪只打 1 次；
     # 只有連線失敗、非 200、非 JSON（限流／WAF）才重試一次；200 但尚無成交（開盤前）不重試、不算失敗。
     want = {"t00": ("TAIEX", "加權指數"), "o00": ("OTC", "櫃買指數")}
-    n_try = 0 if _mis_breaker_open() else 2      # 斷路中直接走下方備援
+    n_try = 0 if _mis_breaker_open() else (1 if _mis_is_prober() else 2)   # 斷路中直接走下方備援；試探只送一次
     n_bad = 0
     aborted = False
     saw_ok = False                               # 有一次 200 且是 JSON（即使尚無成交）就代表連線正常
@@ -833,8 +893,8 @@ def fetch_indices(fallback: bool = True, deadline: Optional[float] = None) -> Di
         _stats["idx_consec_fail"] = 0
     elif not aborted and n_try and n_bad >= n_try:
         _stats["idx_consec_fail"] = _stats.get("idx_consec_fail", 0) + 1
-        if _stats["idx_consec_fail"] >= 2:
-            _mis_note_batch_failure()
+        if _stats["idx_consec_fail"] >= 2 or _mis_is_prober():
+            _mis_note_batch_failure()                # 試探失敗：直接重新冷卻（2026-12-23）
     # 第一備援（2026-12-08 站主核准）：鉅亨網今天的盤中指數（只收資料日期是今天、成交時段內的值，標來源；不是舊值）。
     # MIS 回的是前一交易日的值時也先試鉅亨（不讓昨天的值卡住今天的備援；Codex 12/08 第 7 輪）
     # MIS 今天的值若已落後 2 分鐘以上（例如還停在 09:01），也問鉅亨，兩者取成交時間較新的（Codex 12/08 第 8 輪）

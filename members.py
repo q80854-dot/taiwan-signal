@@ -802,7 +802,8 @@ _OWNER_ONLY_GET = ("/api/health", "/api/settings", "/api/audit", "/api/diagnosti
                    "/api/watchlist",  # 2026-11-28 資安稽核：單人模式站主自選股（含 note），非站主不應讀；會員用 /api/my/watchlist
                    # 2026-12-03 上線前隱私／資安稽核：資料來源額度與錯誤狀態屬系統內部資訊，只給站主
                    # （/api/finmind/status 原本只掛 admin_required，ADMIN_AUTH_REQUIRED=0 時等於沒保護）
-                   "/api/finmind/status", "/api/source_health")
+                   "/api/finmind/status", "/api/source_health",
+                   "/api/trading")    # 2026-12-24 交易安全中心：縱深防禦（本身另有 sub＋後台＋TOTP 檢查，不符回 404）
 # 2026-12-06 NEW-10（站主核准）：原始碼不再寫死站主 email，站主名單只讀環境變數 OWNER_EMAILS（逗號分隔）。
 # 沒設定時沒有任何人是站主（fail-closed），並由正式環境自檢（health._check_prod_config）標為失敗、記錯誤日誌。
 DEFAULT_OWNER = ""
@@ -1261,7 +1262,12 @@ def api_me():
         m = current_member()
     except Exception as e:
         logger.warning(f"/api/me: {e}")
-    return jsonify({"login_enabled": True, "user": ({"name": m.get("name") or m.get("email"), "email": m.get("email"), "owner": is_owner(m)} if m else None)})
+    u = None
+    if m:
+        u = {"name": m.get("name") or m.get("email"), "email": m.get("email"), "owner": is_owner(m)}
+        if u["owner"]:
+            u["sub"] = m.get("sub")      # 12/24：站主設定 TRADING_OWNER_SUB 用（自己的 Google 帳號編號，只回給站主本人）
+    return jsonify({"login_enabled": True, "user": u})
 
 
 @bp.route("/auth/google")
@@ -1370,6 +1376,12 @@ def auth_callback():
 def auth_logout():
     if request.headers.get("X-TS") != "1":
         return jsonify({"error": "請求來源不正確"}), 403
+    # 2026-12-24 交易安全中心：綁在這一次會員登入上的交易登入一起在伺服器端作廢（不只刪瀏覽器 cookie）
+    try:
+        import trading_auth
+        trading_auth.revoke_member_bind(request.cookies.get(COOKIE, ""))
+    except Exception as e:
+        logger.warning(f"auth_logout trading revoke: {type(e).__name__}")
     resp = jsonify({"ok": True})
     resp.delete_cookie(COOKIE, path="/")
     return resp
