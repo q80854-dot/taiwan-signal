@@ -33,11 +33,21 @@ def env(monkeypatch):
     members._ready["ok"] = False
     app_module.app.config["TESTING"] = True
     app_module._RATE.clear()
+    _wipe()
+    return sent
+
+
+def _wipe():
+    ta._ready["ok"] = False
     assert ta.ensure_tables()
     with ta._store()._conn() as conn:
+        conn.execute("DROP TRIGGER IF EXISTS trading_audit_no_update")
+        conn.execute("DROP TRIGGER IF EXISTS trading_audit_no_delete")
         for t in ("trading_mfa", "trading_recovery", "trading_sessions", "trading_audit"):
             conn.execute(f"DELETE FROM {t}")
-    return sent
+    ta._store().delete_meta(ta._HEAD_KEY)
+    ta._ready["ok"] = False
+    assert ta.ensure_tables()
 
 
 def _client(sub=OWNER_SUB, email="owner@example.com", admin=True):
@@ -302,6 +312,8 @@ def test_admin_logout_and_member_logout_kill_trading(env):
 
 
 def test_idle_and_absolute_expiry(env):
+    ta._exec("INSERT INTO trading_mfa (sub, seed_enc, state, created_at, last_step, fails, fails_day, day_start, "
+             "locked_until, lock_level, hard_locked) VALUES (?, 'x', 'active', 0, 0, 0, 0, 0, 0, 0, 0)", (OWNER_SUB,))
     sid = ta.open_session(OWNER_SUB, "m", "a", now=1000)
     assert ta.check_session(sid, OWNER_SUB, "m", "a", now=1000 + ta.IDLE_TTL - 1)
     assert ta.check_session(sid, OWNER_SUB, "m", "a", now=1000 + 2 * ta.IDLE_TTL - 2)
@@ -358,9 +370,31 @@ def test_audit_chain_detects_tampering_and_holds_no_secrets(env):
         rows = [dict(r) for r in conn.execute("SELECT * FROM trading_audit").fetchall()]
     blob = str(rows)
     assert code not in blob and seed not in blob and codes[0] not in blob and OWNER_SUB not in blob
-    with ta._store()._conn() as conn:
+    for sql in ("UPDATE trading_audit SET detail='x' WHERE n=2", "DELETE FROM trading_audit WHERE n=2"):
+        with pytest.raises(Exception):                 # 資料庫層：只能新增
+            with ta._store()._conn() as conn:
+                conn.execute(sql)
+    with ta._store()._conn() as conn:                  # 假設攻擊者能拆掉觸發器：竄改仍被雜湊鏈抓到
+        conn.execute("DROP TRIGGER trading_audit_no_update")
+        conn.execute("DROP TRIGGER trading_audit_no_delete")
         conn.execute("UPDATE trading_audit SET detail=? WHERE n=2", ('{"result":"tampered"}',))
     assert ta.audit_verify() == {"ok": False, "rows": len(rows), "broken_at": 2}
+    assert _get(c, "/api/trading/status").get_json()["audit_ok"] is False
+
+
+def test_audit_tail_truncation_detected(env):
+    """攻擊：刪掉最後幾列（或整表清空）掩蓋痕跡，剩下的列彼此仍連得起來。"""
+    for i in range(4):
+        assert ta.audit("lock", OWNER_SUB, result="ok")
+    assert ta.audit_verify()["ok"]
+    with ta._store()._conn() as conn:
+        conn.execute("DROP TRIGGER trading_audit_no_delete")
+        conn.execute("DELETE FROM trading_audit WHERE n >= 3")
+    v = ta.audit_verify()
+    assert not v["ok"] and v["broken_at"] == 3
+    with ta._store()._conn() as conn:
+        conn.execute("DELETE FROM trading_audit")
+    assert not ta.audit_verify()["ok"]
 
 
 def test_audit_failure_blocks_unlock(env, monkeypatch):
@@ -369,3 +403,111 @@ def test_audit_failure_blocks_unlock(env, monkeypatch):
     monkeypatch.setattr(ta, "audit", lambda *a, **k: False)
     r = _post(c, "/api/trading/unlock", {"code": _next_code(seed)})
     assert r.status_code == 503 and ta.COOKIE not in r.headers.get("Set-Cookie", "")
+
+
+# ── 白帽審查（12/24）補的情境 ──
+
+def test_pending_enrollment_never_hard_locks(env):
+    """站主手機時間不準、綁定時一直輸錯：不能把自己永久鎖死（計時鎖仍有效）。"""
+    c = _client()
+    _post(c, "/api/trading/enroll/start")
+    now = int(time.time())
+    for i in range(ta.HARD_LOCK_AFTER + 5):
+        row = ta.mfa_row(OWNER_SUB)
+        now = max(now, int(row["locked_until"]) + 1)
+        with pytest.raises(ta.Denied):
+            ta.enroll_confirm(OWNER_SUB, "000000", now=now) if ta.mfa_row(OWNER_SUB)["created_at"] else None
+        ta._exec("UPDATE trading_mfa SET created_at=? WHERE sub=?", (now, OWNER_SUB))
+    assert int(ta.mfa_row(OWNER_SUB)["hard_locked"]) == 0
+
+
+def test_break_glass_reset_once_per_value(env, monkeypatch):
+    c = _client()
+    seed, _ = _enroll(c)
+    _post(c, "/api/trading/unlock", {"code": _next_code(seed)})
+    monkeypatch.setenv("TRADING_RESET", "999:x")                       # 別人的 sub → 不動作
+    assert _get(c, "/api/trading/status").get_json()["enrolled"]
+    monkeypatch.setenv("TRADING_RESET", OWNER_SUB + ":first")
+    s = _get(c, "/api/trading/status").get_json()
+    assert not s["enrolled"] and not s["unlocked"]
+    _enroll(c)
+    assert _get(c, "/api/trading/status").get_json()["enrolled"]        # 同一個值不會再重設一次
+    assert any("TRADING_RESET" in m for m in env)
+
+
+def test_rotated_secret_key_is_503_not_500(env, monkeypatch):
+    c = _client()
+    seed, _ = _enroll(c)
+    monkeypatch.setenv("TRADING_SECRET_KEY", "z" * 48)
+    c.set_cookie(admin_auth.COOKIE, admin_auth.issue(), domain="localhost")
+    r = _post(c, "/api/trading/unlock", {"code": _next_code(seed)})
+    assert r.status_code == 503 and r.get_json().get("code") == "seed_unreadable", r.get_json()
+
+
+def test_every_wrong_code_notifies_and_success_does_not_reset_day_count(env):
+    c = _client()
+    seed, _ = _enroll(c)
+    env.clear()
+    _post(c, "/api/trading/unlock", {"code": "000000" if ta.totp_now(seed) != "000000" else "111111"})
+    assert any("輸入錯誤" in m for m in env)
+    assert _post(c, "/api/trading/unlock", {"code": _next_code(seed)}).status_code == 200
+    row = ta.mfa_row(OWNER_SUB)
+    assert int(row["fails"]) == 0 and int(row["fails_day"]) == 1
+
+
+def test_lockout_revokes_open_trading_session(env):
+    c = _client()
+    seed, _ = _enroll(c)
+    _post(c, "/api/trading/unlock", {"code": _next_code(seed)})
+    assert _get(c, "/api/trading/status").get_json()["unlocked"]
+    for _ in range(ta.LOCK_AFTER):
+        try:
+            ta.verify_code(OWNER_SUB, "000000" if ta.totp_now(seed) != "000000" else "111111")
+        except ta.Denied:
+            pass
+    assert not _get(c, "/api/trading/status").get_json()["unlocked"]
+
+
+def test_db_only_attacker_cannot_mint_session(env):
+    """攻擊：只能寫資料庫（沒有 TRADING_SECRET_KEY），自己插一列交易登入。"""
+    import hashlib
+    c = _client()
+    _enroll(c)
+    mtok = c.get_cookie(members.COOKIE, domain="localhost").value
+    asid = admin_auth._parse(c.get_cookie(admin_auth.COOKIE, domain="localhost").value)[0]
+    plain = lambda v: hashlib.sha256(("ts-trade|" + v).encode()).hexdigest()
+    now = int(time.time())
+    ta._exec("INSERT INTO trading_sessions VALUES (?, ?, ?, ?, ?, ?, ?)",
+             (plain("forged"), OWNER_SUB, plain(mtok), plain(asid), now, now, now + 900))
+    c.set_cookie(ta.COOKIE, "forged", domain="localhost")
+    assert not _get(c, "/api/trading/status").get_json()["unlocked"]
+
+
+def test_recovery_reset_kills_session_even_if_cookie_kept(env):
+    c = _client()
+    seed, codes = _enroll(c)
+    _post(c, "/api/trading/unlock", {"code": _next_code(seed)})
+    tok = c.get_cookie(ta.COOKIE, domain="localhost").value
+    assert _post(c, "/api/trading/recover", {"code": codes[0]}).status_code == 200
+    c.set_cookie(ta.COOKIE, tok, domain="localhost")
+    assert not _get(c, "/api/trading/status").get_json()["unlocked"]
+
+
+def test_recovery_guessing_is_rate_limited_even_when_hard_locked(env):
+    c = _client()
+    _enroll(c)
+    ta._exec("UPDATE trading_mfa SET hard_locked=1 WHERE sub=?", (OWNER_SUB,))
+    for _ in range(ta.LOCK_AFTER):
+        assert _post(c, "/api/trading/recover", {"code": "AAAAA-AAAAA"}).status_code == 401
+    assert _post(c, "/api/trading/recover", {"code": "AAAAA-AAAAA"}).status_code == 429
+
+
+def test_non_object_json_and_lock_spam(env):
+    c = _client()
+    seed, _ = _enroll(c)
+    r = c.post("/api/trading/unlock", json=[1, 2], headers=H, base_url="https://localhost")
+    assert r.status_code == 401
+    n0 = ta.audit_verify()["rows"]
+    for _ in range(5):
+        assert _post(c, "/api/trading/lock").status_code == 200
+    assert ta.audit_verify()["rows"] == n0                  # 沒有交易登入可關 → 不寫稽核

@@ -41,6 +41,7 @@ def _identity():
         r = admin_auth._check_cached(request.cookies.get(admin_auth.COOKIE, ""))
         if not r:
             return None
+        ta.break_glass(str(m["sub"]))          # Render 設了 TRADING_RESET 才會動作（同一個值只執行一次）
         return str(m["sub"]), request.cookies.get(members.COOKIE, ""), r[0]
     except Exception as e:
         _core.logger.warning(f"trading identity: {type(e).__name__}")
@@ -74,7 +75,8 @@ def _deny(e):
 
 
 def _code():
-    return str((request.get_json(silent=True) or {}).get("code", ""))[:40]
+    body = request.get_json(silent=True)
+    return str(body.get("code", ""))[:40] if isinstance(body, dict) else ""
 
 
 def _set_cookie(resp, sid):
@@ -121,7 +123,8 @@ def api_trading_status():
                     "enroll_open": ta.enroll_open(), "locked": ls["locked"], "hard_locked": ls["hard"],
                     "wait": ls["wait"], "unlocked": bool(sess),
                     "expires_in": (sess or {}).get("expires_in", 0),
-                    "recovery_left": ta.recovery_remaining(sub) if enrolled else 0})
+                    "recovery_left": ta.recovery_remaining(sub) if enrolled else 0,
+                    "audit_ok": bool(ta.audit_verify().get("ok")), "audit_head": ta.head()})
 
 
 def _guarded(fn):
@@ -161,8 +164,8 @@ def api_trading_unlock():
 @_core.app.route("/api/trading/lock", methods=["POST"])
 def api_trading_lock():
     def run(ta, sub, mtok, asid):
-        ta.close_session(request.cookies.get(ta.COOKIE, ""))
-        ta.audit("lock", sub, result="ok")
+        if ta.close_session(request.cookies.get(ta.COOKIE, "")):
+            ta.audit("lock", sub, result="ok")             # 真的關掉一個交易登入才寫稽核（避免被灌大）
         resp = jsonify({"ok": True})
         _clear_cookie(resp)
         return resp

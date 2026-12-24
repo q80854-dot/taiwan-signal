@@ -21,13 +21,17 @@
 | 設定漏設、資料庫故障 | 任一條件不成立就整個關閉（fail-closed）；稽核寫不進去就不發交易登入 |
 
 **刻意不防、要在之後階段處理的**：主網站（dashboard）若被 XSS，攻擊者的程式碼與交易頁同源，可以假冒頁面騙站主輸入滾動碼。
+（同源腳本也能 window.open('/trading') 後直接操作那一頁，nonce CSP 擋不住。）
 所以 T 階段交易頁要搬到獨立網域／獨立服務，每一筆下單都要重新輸入綁定訂單內容的滾動碼，之後再加 passkey（綁網域、不怕釣魚）。
+另外，能直接寫資料庫的人可以改鎖定欄位；這要靠 T 階段的資料庫角色分離處理（交易表只給交易服務寫）。
 
 環境變數（全部由站主在 Render 設定，程式只讀）：
 - TRADING_ENABLED=1：總開關（不是 1 就全部 404）。
 - TRADING_OWNER_SUB：站主 Google 帳號的 sub（數字字串）。
 - TRADING_SECRET_KEY：至少 32 字元的隨機字串（種子加密、備援碼雜湊、稽核簽章都由它衍生）。換掉＝所有綁定作廢。
 - TRADING_ENROLL=1：只在綁定手機時暫時打開，綁好就刪掉。
+- TRADING_RESET=<sub>:<任意一個新字>：緊急重設（手機和備援碼都沒了、被硬鎖、或換過 TRADING_SECRET_KEY）。
+  能改 Render 環境變數＝站主本人，所以這是最後的自救管道。同一個字只生效一次，重設後要重新綁定，用完就刪掉。
 - 另外必須 ADMIN_AUTH_REQUIRED=1 且 ADMIN_PASSWORD 已設定（後台密碼是交易身分的一部分）。
 """
 import base64
@@ -114,7 +118,8 @@ def enroll_open() -> bool:
 
 
 def _h(v: str) -> str:
-    return hashlib.sha256(("ts-trade|" + (v or "")).encode()).hexdigest()
+    """交易登入相關的雜湊帶金鑰（HMAC）：只能寫資料庫、沒有金鑰的人無法自己插一列有效的交易登入。"""
+    return hmac.new(_subkey("session"), ("ts-trade|" + (v or "")).encode(), hashlib.sha256).hexdigest()
 
 
 def _actor(sub: str) -> str:
@@ -151,6 +156,24 @@ _DDL = """
 """
 
 
+_RO_SQLITE = """
+    CREATE TRIGGER IF NOT EXISTS trading_audit_no_update BEFORE UPDATE ON trading_audit
+        BEGIN SELECT RAISE(ABORT, 'trading_audit is append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS trading_audit_no_delete BEFORE DELETE ON trading_audit
+        BEGIN SELECT RAISE(ABORT, 'trading_audit is append-only'); END;
+"""
+_RO_PG = """
+    CREATE OR REPLACE FUNCTION trading_audit_append_only() RETURNS trigger AS $$
+    BEGIN RAISE EXCEPTION 'trading_audit is append-only'; END $$ LANGUAGE plpgsql;
+    DROP TRIGGER IF EXISTS trading_audit_no_change ON trading_audit;
+    CREATE TRIGGER trading_audit_no_change BEFORE UPDATE OR DELETE ON trading_audit
+        FOR EACH ROW EXECUTE FUNCTION trading_audit_append_only();
+    DROP TRIGGER IF EXISTS trading_audit_no_truncate ON trading_audit;
+    CREATE TRIGGER trading_audit_no_truncate BEFORE TRUNCATE ON trading_audit
+        FOR EACH STATEMENT EXECUTE FUNCTION trading_audit_append_only();
+"""
+
+
 def ensure_tables() -> bool:
     if _ready["ok"]:
         return True
@@ -160,7 +183,16 @@ def ensure_tables() -> bool:
         _ready["ok"] = True
     except Exception as e:
         logger.error(f"trading_auth 建表失敗：{type(e).__name__}")
-    return _ready["ok"]
+        return False
+    # 稽核表只能新增：資料庫層再擋一次 UPDATE／DELETE（Postgres 另擋 TRUNCATE）。失敗只記錯誤，不影響建表結果；
+    # 雜湊鏈＋外部錨點仍能發現竄改。
+    try:
+        from state_store import USE_PG
+        with _store()._conn() as conn:
+            conn.executescript(_RO_PG if USE_PG else _RO_SQLITE)
+    except Exception as e:
+        logger.error(f"trading_audit 只能新增的保護建立失敗：{type(e).__name__}")
+    return True
 
 
 def _one(sql: str, params=()):
@@ -201,6 +233,7 @@ def audit(action: str, sub: str = "", **detail) -> bool:
             h = _audit_mac(n, at, action, actor, d, prev)
             _exec("INSERT INTO trading_audit (n, at, action, actor, detail, prev, h) VALUES (?, ?, ?, ?, ?, ?, ?)",
                   (n, at, action, actor, d, prev, h))
+            _anchor(n, h)
             return True
         except Exception as e:      # 另一個執行緒／實例搶先寫了同一個序號：重讀再試
             logger.info(f"trading audit retry: {type(e).__name__}")
@@ -209,8 +242,31 @@ def audit(action: str, sub: str = "", **detail) -> bool:
     return False
 
 
+_HEAD_KEY = "trading_audit_head"
+
+
+def _anchor(n: int, h: str):
+    """記下目前最後一列（序號＋雜湊）。刪掉尾巴或整表清空時，剩下的列彼此仍連得起來，要靠這個錨點才看得出來。
+    錨點和稽核表在同一個資料庫，所以安全通知（Telegram）另外附上 head()，站主手上也有一份。"""
+    try:
+        _store().set_meta(_HEAD_KEY, {"n": int(n), "h": h})
+    except Exception as e:
+        logger.warning(f"trading audit anchor: {type(e).__name__}")
+
+
+def head() -> str:
+    try:
+        st, v = _store().read_meta(_HEAD_KEY)
+        if st == "ok" and isinstance(v, dict):
+            return f"#{int(v.get('n') or 0)}-{str(v.get('h') or '')[:8]}"
+    except Exception:
+        pass
+    return "#?"
+
+
 def audit_verify() -> dict:
-    """逐列重算簽章與鏈結。回傳 {ok, rows, broken_at}；broken_at 是第一個出問題的序號。"""
+    """逐列重算簽章與鏈結，並和錨點比對最後一列。回傳 {ok, rows, broken_at}；broken_at 是第一個出問題的序號
+    （尾巴被刪時是錨點記的序號）。"""
     if not _secret() or not ensure_tables():
         return {"ok": False, "rows": 0, "broken_at": None, "error": "not_configured"}
     with _store()._conn() as conn:
@@ -223,6 +279,19 @@ def audit_verify() -> dict:
                 str(r["h"] or ""), _audit_mac(n, r["at"], r["action"], r["actor"], r["detail"], r["prev"] or "")):
             return {"ok": False, "rows": len(rows), "broken_at": n}
         prev, want = r["h"], n + 1
+    try:
+        st, hv = _store().read_meta(_HEAD_KEY)
+    except Exception:
+        st, hv = "error", None
+    if st == "error":
+        return {"ok": False, "rows": len(rows), "broken_at": None, "error": "anchor_unreadable"}
+    if isinstance(hv, dict):
+        an, ah = int(hv.get("n") or 0), str(hv.get("h") or "")
+        last_n = int(rows[-1]["n"]) if rows else 0
+        if an > last_n or (an == last_n and an and not hmac.compare_digest(ah, str(rows[-1]["h"]))):
+            return {"ok": False, "rows": len(rows), "broken_at": last_n + 1 if an > last_n else an}
+    elif rows:
+        return {"ok": False, "rows": len(rows), "broken_at": None, "error": "anchor_missing"}
     return {"ok": True, "rows": len(rows), "broken_at": None}
 
 
@@ -231,7 +300,7 @@ def _notify(msg: str):
     def run():
         try:
             import scheduled_jobs
-            scheduled_jobs._notify_owner("🔐 交易安全：" + msg, "warning", private=True)
+            scheduled_jobs._notify_owner(f"🔐 交易安全：{msg}\n（稽核紀錄 {head()}）", "warning", private=True)
         except Exception as e:
             logger.warning(f"trading notify: {type(e).__name__}")
     threading.Thread(target=run, daemon=True).start()
@@ -280,8 +349,13 @@ def _enc(seed: str, sub: str) -> str:
 
 
 def _dec(blob: str, sub: str) -> str:
-    raw = base64.b64decode(str(blob or "")[3:])
-    return _aesgcm()(_subkey("totp-enc")).decrypt(raw[:12], raw[12:], ("totp|" + sub).encode()).decode()
+    """解不開（換過 TRADING_SECRET_KEY、資料被改）一律丟 Denied（503），不回 500 也不放行。"""
+    try:
+        raw = base64.b64decode(str(blob or "")[3:])
+        return _aesgcm()(_subkey("totp-enc")).decrypt(raw[:12], raw[12:], ("totp|" + sub).encode()).decode()
+    except Exception:
+        logger.error("trading seed 無法解密（金鑰可能更換過）")
+        raise Denied("seed_unreadable", "驗證器資料無法解密（金鑰可能更換過）。請用 TRADING_RESET 緊急重設後重新綁定。", 503)
 
 
 def _rec_hash(code: str) -> str:
@@ -313,23 +387,32 @@ def lock_state(row, now=None) -> dict:
 def _register_fail(sub: str, kind: str, now=None) -> dict:
     now = int(now or time.time())
     day = 1 if kind == "totp" else 0
+    # 錯誤次數與鎖定等級只隨時間（24 小時）歸零，成功解鎖不歸零：否則攻擊者可以每猜幾次就等站主正常登入一次，永遠碰不到鎖。
     _exec("UPDATE trading_mfa SET fails = fails + 1, "
           "fails_day = CASE WHEN ? - day_start > 86400 THEN ? ELSE fails_day + ? END, "
+          "lock_level = CASE WHEN ? - day_start > 86400 THEN 0 ELSE lock_level END, "
           "day_start = CASE WHEN ? - day_start > 86400 THEN ? ELSE day_start END WHERE sub=?",
-          (now, day, day, now, now, sub))
+          (now, day, day, now, now, now, sub))
     row = mfa_row(sub) or {}
     out = {"locked_sec": 0, "hard": False}
+    # 能送出驗證碼的人一定已經有站主的 Google 登入＋後台密碼登入，所以每一次錯誤都通知（不等累積到鎖定）。
+    _notify(("驗證碼" if kind == "totp" else "備援碼") + f"輸入錯誤（今天第 {int(row.get('fails_day') or 0)} 次）。"
+            "不是你本人的話，代表 Google 登入與後台密碼都可能外洩：請立刻更換後台密碼並登出所有裝置。")
     if int(row.get("fails") or 0) >= LOCK_AFTER:
         lvl = int(row.get("lock_level") or 0)
         sec = min(LOCK_BASE * (2 ** lvl), LOCK_MAX)
         if _exec("UPDATE trading_mfa SET fails=0, lock_level=lock_level+1, locked_until=? WHERE sub=? AND fails>=?",
                  (now + sec, sub, LOCK_AFTER)):
             out["locked_sec"] = sec
+            _exec("DELETE FROM trading_sessions WHERE sub=?", (sub,))      # 鎖定時已發出的交易登入一起作廢
             audit("lockout", sub, lock_sec=sec, level=lvl + 1)
             _notify(f"驗證碼連續錯誤 {LOCK_AFTER} 次，已鎖定 {sec // 60} 分鐘。不是你本人操作的話，請立刻更換後台密碼並登出所有裝置。")
-    if kind == "totp" and int(row.get("fails_day") or 0) >= HARD_LOCK_AFTER and not int(row.get("hard_locked") or 0):
+    # 綁定中（pending）不硬鎖：種子還沒啟用、保護不到任何東西，硬鎖只會讓站主自己綁不起來（計時鎖照樣有效）
+    if kind == "totp" and row.get("state") == "active" and int(row.get("fails_day") or 0) >= HARD_LOCK_AFTER \
+            and not int(row.get("hard_locked") or 0):
         if _exec("UPDATE trading_mfa SET hard_locked=1 WHERE sub=? AND hard_locked=0", (sub,)):
             out["hard"] = True
+            _exec("DELETE FROM trading_sessions WHERE sub=?", (sub,))
             audit("hard_lock", sub)
             _notify(f"24 小時內驗證碼錯誤達 {HARD_LOCK_AFTER} 次，交易驗證已硬鎖，只能用備援碼重設。")
     return out
@@ -389,14 +472,18 @@ def enroll_confirm(sub: str, code: str, now=None) -> list:
             raise Denied("bad_code", "驗證碼不正確。", 401)
         if not audit("enroll_confirm", sub, result="ok"):
             raise Denied("audit_failed", "稽核紀錄寫不進去，暫停綁定。", 503)
-        if not _exec("UPDATE trading_mfa SET state='active', confirmed_at=?, last_step=?, fails=0, lock_level=0, "
-                     "fails_day=0 WHERE sub=? AND state='pending' AND created_at=?",
-                     (now, st, sub, int(row["created_at"]))):
-            raise Denied("no_pending", "綁定狀態已改變，請重新開始。", 409)
         codes = [_new_recovery() for _ in range(RECOVERY_CODES)]
-        _exec("DELETE FROM trading_recovery WHERE sub=?", (sub,))
-        for c in codes:
-            _exec("INSERT INTO trading_recovery (sub, code_hash, used_at) VALUES (?, ?, NULL)", (sub, _rec_hash(c)))
+        # 啟用與 10 組備援碼放在同一筆資料庫交易：中途失敗就整筆不生效，不會出現「已啟用但備援碼不齊」
+        with _store()._conn() as conn:
+            cur = conn.execute("UPDATE trading_mfa SET state='active', confirmed_at=?, last_step=?, fails=0 "
+                               "WHERE sub=? AND state='pending' AND created_at=?",
+                               (now, st, sub, int(row["created_at"])))
+            if not int(getattr(cur, "rowcount", 0) or 0):
+                raise Denied("no_pending", "綁定狀態已改變，請重新開始。", 409)
+            conn.execute("DELETE FROM trading_recovery WHERE sub=?", (sub,))
+            for c in codes:
+                conn.execute("INSERT INTO trading_recovery (sub, code_hash, used_at) VALUES (?, ?, NULL)",
+                             (sub, _rec_hash(c)))
     _notify("交易驗證器綁定完成。請把備援碼抄在紙上收好，並刪掉 Render 的 TRADING_ENROLL。")
     return codes
 
@@ -415,7 +502,7 @@ def verify_code(sub: str, code: str, purpose: str = "unlock", now=None) -> int:
             audit(purpose, sub, result="fail", reason="bad_code")
             raise Denied("bad_code", "驗證碼不正確。", 401)
         # 原子用掉：只有「比上次接受的時間步更新」才更新得到（兩個請求同時送同一組碼，只有一個成功）
-        if not _exec("UPDATE trading_mfa SET last_step=?, fails=0, lock_level=0, fails_day=0 "
+        if not _exec("UPDATE trading_mfa SET last_step=?, fails=0 "
                      "WHERE sub=? AND state='active' AND last_step < ? AND hard_locked=0 AND locked_until <= ?",
                      (st, sub, st, now)):
             _register_fail(sub, "totp", now)
@@ -436,18 +523,25 @@ def recover(sub: str, code: str, now=None):
         row = mfa_row(sub)
         if not row or row.get("state") != "active":
             raise Denied("not_enrolled", "尚未綁定驗證器，不需要重設。", 409)
-        ls = lock_state(row, now)
-        if ls["locked"] and not ls["hard"]:
-            raise Denied("locked", f"錯誤次數過多，請 {ls['wait'] // 60 + 1} 分鐘後再試。", 429, wait=ls["wait"])
-        if not _exec("UPDATE trading_recovery SET used_at=? WHERE sub=? AND code_hash=? AND used_at IS NULL",
-                     (now, sub, _rec_hash(code))):
+        wait = int(row.get("locked_until") or 0) - now      # 硬鎖時也要套計時鎖（備援碼不能無限次猜）
+        if wait > 0:
+            raise Denied("locked", f"錯誤次數過多，請 {wait // 60 + 1} 分鐘後再試。", 429, wait=wait)
+        if not audit("recover", sub, result="attempt"):
+            raise Denied("audit_failed", "稽核紀錄寫不進去，暫停重設。", 503)
+        # 用掉備援碼與作廢舊驗證器、其餘備援碼、所有交易登入放在同一筆資料庫交易
+        with _store()._conn() as conn:
+            cur = conn.execute("UPDATE trading_recovery SET used_at=? WHERE sub=? AND code_hash=? AND used_at IS NULL",
+                               (now, sub, _rec_hash(code)))
+            ok = bool(int(getattr(cur, "rowcount", 0) or 0))
+            if ok:
+                conn.execute("DELETE FROM trading_mfa WHERE sub=?", (sub,))
+                conn.execute("DELETE FROM trading_recovery WHERE sub=?", (sub,))
+                conn.execute("DELETE FROM trading_sessions WHERE sub=?", (sub,))
+        if not ok:
             _register_fail(sub, "recovery", now)
             audit("recover", sub, result="fail")
             raise Denied("bad_code", "備援碼不正確或已經用過。", 401)
         audit("recover", sub, result="ok")
-        _exec("DELETE FROM trading_mfa WHERE sub=?", (sub,))
-        _exec("DELETE FROM trading_recovery WHERE sub=?", (sub,))
-        _exec("DELETE FROM trading_sessions WHERE sub=?", (sub,))
     _notify("已用備援碼重設交易驗證器，舊的驗證器與所有交易登入都已失效。不是你本人操作的話，請立刻更換後台密碼並登出所有裝置。")
 
 
@@ -470,10 +564,12 @@ def check_session(tok: str, sub: str, member_tok: str, admin_sid: str, touch: bo
     if not tok or len(tok) > 100:
         return None
     try:
-        row = _one("SELECT * FROM trading_sessions WHERE sid_hash=?", (_h(tok),))
+        row = _one("SELECT s.*, m.state AS mfa_state, m.hard_locked AS mfa_hard, m.locked_until AS mfa_locked "
+                   "FROM trading_sessions s JOIN trading_mfa m ON m.sub = s.sub WHERE s.sid_hash=?", (_h(tok),))
     except Exception:
         return None
-    if not row:
+    if not row or row.get("mfa_state") != "active" or int(row.get("mfa_hard") or 0) \
+            or int(row.get("mfa_locked") or 0) > now:
         return None
     if not (hmac.compare_digest(str(row.get("sub") or ""), sub)
             and hmac.compare_digest(str(row.get("member_bind") or ""), _h(member_tok))
@@ -504,3 +600,29 @@ def revoke_member_bind(member_tok: str):
             _exec("DELETE FROM trading_sessions WHERE member_bind=?", (_h(member_tok),))
     except Exception as e:
         logger.warning(f"trading revoke_member_bind: {type(e).__name__}")
+
+
+def break_glass(sub: str) -> bool:
+    """TRADING_RESET=<sub>:<字>：站主在 Render 設定的緊急重設。同一個值只執行一次（記在 meta），之後重新綁定。
+    回傳這次有沒有執行重設。"""
+    raw = _env("TRADING_RESET")
+    if not raw or ":" not in raw:
+        return False
+    want, word = raw.split(":", 1)
+    if not word or not hmac.compare_digest(want.strip().encode(), sub.encode()):
+        return False
+    key = "trading_reset_done:" + hmac.new(_subkey("reset"), raw.encode(), hashlib.sha256).hexdigest()[:24]
+    try:
+        # insert_meta_if_absent：True＝這次寫入；False＝已用過；None＝資料庫錯誤（都不重設）。
+        # 不能用 set_meta_if_absent（它只回報「有沒有出錯」，鍵已存在也回 True，會變成每個請求都重設）。
+        if _store().insert_meta_if_absent(key, {"at": _now_iso()}) is not True:
+            return False
+    except Exception:
+        return False
+    with _store()._conn() as conn:
+        conn.execute("DELETE FROM trading_mfa WHERE sub=?", (sub,))
+        conn.execute("DELETE FROM trading_recovery WHERE sub=?", (sub,))
+        conn.execute("DELETE FROM trading_sessions WHERE sub=?", (sub,))
+    audit("break_glass", sub, result="ok")
+    _notify("已依 Render 的 TRADING_RESET 緊急重設交易驗證器，舊驗證器、備援碼與交易登入全部失效。請重新綁定後刪掉 TRADING_RESET。")
+    return True

@@ -44,6 +44,7 @@ ol.codes{margin:0;padding-left:1.6em;font:600 16px/1.9 ui-monospace,SFMono-Regul
     <h2>目前狀態</h2>
     <p id="state" class="state">讀取中…</p>
     <p id="detail" class="note"></p>
+    <p id="audit" class="note"></p>
   </section>
 
   <section id="enroll" hidden>
@@ -107,6 +108,8 @@ ol.codes{margin:0;padding-left:1.6em;font:600 16px/1.9 ui-monospace,SFMono-Regul
   function busy(btn, on) { $(btn).disabled = on; }
   function render(s) {
     var st = $("state"), dt = $("detail");
+    $("audit").textContent = s.audit_ok ? "稽核紀錄完整（" + s.audit_head + "）" : "稽核紀錄驗證不通過（" + s.audit_head + "）：可能被改動，請先不要使用交易功能。";
+    $("audit").className = s.audit_ok ? "note" : "msg bad";
     ["enroll", "unlock", "unlocked", "recover"].forEach(function (id) { show(id, false); });
     if (s.hard_locked) { st.textContent = "已硬鎖：錯誤次數過多"; st.className = "state bad"; dt.textContent = "請用備援碼重設。"; show("recover", true); return; }
     if (!s.enrolled) {
@@ -129,7 +132,9 @@ ol.codes{margin:0;padding-left:1.6em;font:600 16px/1.9 ui-monospace,SFMono-Regul
       .catch(function () { $("state").textContent = "身分驗證已失效，請重新整理或重新登入。"; $("state").className = "state bad"; });
   }
   function onResult(res, okText) {
-    if (res.ok) { say(okText, "ok"); } else { say((res.j && res.j.error) || "操作失敗（" + res.status + "）", "bad"); }
+    var hint = {seed_unreadable: "驗證器資料無法解密（金鑰可能更換過）。請在 Render 設定 TRADING_RESET 緊急重設後重新綁定。",
+                audit_failed: "稽核紀錄寫不進去，為了安全暫停這個操作，請稍後再試。"};
+    if (res.ok) { say(okText, "ok"); } else { say(hint[res.j && res.j.code] || (res.j && res.j.error) || "操作失敗（" + res.status + "）", "bad"); }
     return refresh();
   }
   $("btn-start").addEventListener("click", function () {
