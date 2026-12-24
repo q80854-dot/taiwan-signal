@@ -562,7 +562,7 @@ async function adLogin(ev){
   const pw=document.getElementById('ad-pw').value,btn=document.getElementById('ad-btn'),er=document.getElementById('ad-err');
   if(!pw)return;btn.disabled=true;btn.textContent='驗證中…';er.textContent='';
   try{
-    const r=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pw})});
+    const r=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json','X-TS':'1'},body:JSON.stringify({password:pw})});
     const d=await r.json();
     if(r.ok){document.getElementById('ad-pw').value='';adLogoutP=null;adLogoutBad=false;adAuthed=true;adLast=Date.now();document.getElementById('ad-gate').style.display='none';const f=adAfter||fetchLearning;adAfter=null;f();return;}
     er.textContent=d.error||'登入失敗';
@@ -599,12 +599,12 @@ setInterval(async()=>{
   if(now-adLast>AD_IDLE){adLock('超過 5 分鐘沒有動作，已自動鎖定。');return;}
   if(now-adPing>60000&&now-adLast<60000){
     adPing=now;
-    try{const r=await fetch('/api/admin/ping',{method:'POST',cache:'no-store'});if(r.status===401)adLock('登入已逾時，請重新登入。');}catch(e){}
+    try{const r=await fetch('/api/admin/ping',{method:'POST',cache:'no-store',headers:{'X-TS':'1'}});if(r.status===401)adLock('登入已逾時，請重新登入。');}catch(e){}
   }
 },5000);
 var adLogoutP=null;
 // 12/06 OD-1205-08：登出改成伺服器端撤銷；伺服器回非 2xx（例如資料庫寫不進去）就當作「沒登出」，不假裝成功
-async function adDoLogout(keep){try{const r=await fetch('/api/admin/logout',{method:'POST',keepalive:!!keep,cache:'no-store'});return r.ok;}catch(e){return false;}}
+async function adDoLogout(keep){try{const r=await fetch('/api/admin/logout',{method:'POST',keepalive:!!keep,cache:'no-store',headers:{'X-TS':'1'}});return r.ok;}catch(e){return false;}}
 function adLogoutQuiet(){adAuthed=false;adLogoutP=adDoLogout(true);}
 // 登出失敗的狀態保留到「重試成功」或「重新輸入密碼登入」為止；所有 adGuard 共用同一個登出／重試 Promise
 var adLogoutBad=false,adRetryP=null;
@@ -614,5 +614,5 @@ async function adSettleLogout(){
   if(!adRetryP)adRetryP=adDoLogout(false).finally(()=>{adRetryP=null;});
   const ok=await adRetryP;if(ok)adLogoutBad=false;return ok;
 }
-addEventListener('pagehide',()=>{if(adAuthed){try{navigator.sendBeacon('/api/admin/logout');}catch(e){}}});
+addEventListener('pagehide',()=>{if(adAuthed){try{fetch('/api/admin/logout',{method:'POST',keepalive:true,cache:'no-store',headers:{'X-TS':'1'}}).catch(()=>{});}catch(e){}}});
 async function adLogout(){adAuthed=false;if(!(await adDoLogout(false))){adAuthed=true;alert('鎖定後台未完成（伺服器暫時無法寫入），後台目前仍是登入狀態，請稍後再按一次「鎖定後台」。');return;}fetchLearning();}

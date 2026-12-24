@@ -307,9 +307,12 @@ def test_admin_logout_and_member_logout_kill_trading(env):
     with ta._store()._conn() as conn:
         assert conn.execute("SELECT COUNT(*) AS n FROM trading_sessions").fetchone()["n"] == 0
     c.set_cookie(members.COOKIE, mtok, domain="localhost")       # 攻擊者留了一份舊會員 cookie
-    assert not _get(c, "/api/trading/status").get_json()["unlocked"]
+    r = _get(c, "/api/trading/status")
+    # 12/24 PR-B：單次登出後舊會員 cookie 在伺服器端也作廢 → 連會員身分都不成立（不再只是交易沒解鎖）
+    assert r.status_code in (401, 403, 404) or not r.get_json()["unlocked"]
+    assert members._is_revoked(mtok)
     admin_auth.revoke(c.get_cookie(admin_auth.COOKIE, domain="localhost").value)
-    assert _get(c, "/api/trading/status").status_code == 404
+    assert _get(c, "/api/trading/status").status_code in (401, 403, 404)
 
 
 def test_idle_and_absolute_expiry(env):
