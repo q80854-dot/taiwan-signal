@@ -28,18 +28,58 @@ FDR_Q = 0.10        # Benjamini-Hochberg 偽發現率門檻（標示「較可靠
 BOOT_SEED = 20261009  # 固定種子，使同一批資料的報告結果可重現、不會每次刷新就跳動
 
 
-def _rows():
+# ★ 2026-12-24 穩定度（站主：「先把穩定度做好」）：12/24 17:48 站主開策略學習頁，策略學習報告、分數校準、因子 IC
+# 三支同時各自 SELECT * 整張 shadow_signals 並解析 features，常駐記憶體 384→1511 MB（mem_watch 日誌），之後停在約 1.27 GB
+# （glibc 不把碎片還給系統），觸發 ≥60% 告警。改成：同一時間只讀一份（其他呼叫等它讀完共用同一批），
+# 讀完 _ROWS_TTL 秒內重用；解析完 features 就丟掉原始 JSON 字串（全專案只讀 r["f"]），不在記憶體留兩份。
+# 呼叫端只讀不改（只做篩選、建新清單），所以共用同一批列是安全的；測試在 tests/test_stability_1224.py。
+import threading as _threading
+import time as _time
+_ROWS_TTL = 120.0
+_rows_lock = _threading.Lock()
+_rows_cache = {}          # "all" -> (讀取時間, rows)
+
+
+def _load():
     from state_store import store
     import shadow
     shadow.ensure_table()
     with store._conn() as conn:
-        rs = [dict(r) for r in conn.execute("SELECT * FROM shadow_signals ORDER BY bar_date").fetchall()]
+        rs = [dict(r) for r in conn.execute(
+            "SELECT * FROM shadow_signals ORDER BY bar_date").fetchall()]
     for r in rs:
         try:
             r["f"] = json.loads(r.get("features") or "{}")
         except Exception:
             r["f"] = {}
+        r.pop("features", None)      # 原始 JSON 字串解析後不再使用（全專案只讀 r["f"]），不留兩份
     return rs
+
+
+def _rows():
+    with _rows_lock:                 # 同一時間只讀一份；等鎖的呼叫拿到剛讀好的那一批
+        hit = _rows_cache.get("all")
+        if hit and _time.time() - hit[0] < _ROWS_TTL:
+            return hit[1]
+        _rows_cache.pop("all", None)  # 先放掉舊的一批再讀新的，不同時留兩份
+        rs = _load()
+        _rows_cache["all"] = (_time.time(), rs)
+    t = _threading.Timer(_ROWS_TTL + 1, _drop_rows)   # 過期就放掉，不讓一整份列一直佔著記憶體
+    t.daemon = True
+    t.start()
+    return rs
+
+
+def _drop_rows():
+    with _rows_lock:
+        hit = _rows_cache.get("all")
+        if hit and _time.time() - hit[0] >= _ROWS_TTL:
+            _rows_cache.pop("all", None)
+    try:
+        import mem_watch
+        mem_watch.trim()
+    except Exception:
+        pass
 
 
 def _rl(rows):
