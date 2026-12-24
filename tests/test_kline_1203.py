@@ -35,7 +35,8 @@ def test_prefs_whitelist_rejects_bad_values():
     out = members._sanitize_prefs({"marketPalette": "<script>", "kline": "<img onerror=1>|MACD"})
     assert "marketPalette" not in out                      # 只收 tw／intl／acc
     assert out["kline"] == "imgonerror1|"                   # 只留數字、小寫字母、逗號、直線（<、>、=、空白、大寫都去掉）
-    assert len(members._sanitize_prefs({"kline": "5," * 100})["kline"]) <= 40
+    # 2026-12-24 K1：多了參數段，上限 40 → members._KLINE_MAX（400）；仍有上限
+    assert len(members._sanitize_prefs({"kline": "5," * 1000})["kline"]) <= members._KLINE_MAX == 400
 
 
 # ── 原始碼層級 ──────────────────────────────────────────────
@@ -43,7 +44,8 @@ def test_prefs_whitelist_rejects_bad_values():
 def test_every_sub_indicator_has_a_drawing_branch():
     s = _dash()
     subs = re.findall(r"\['(\w+)','[^']+'\]", s[s.index("const KL_SUBS="):s.index("\n", s.index("const KL_SUBS="))])
-    assert set(subs) == {"macd", "kd", "rsi", "dmi", "wr", "bias", "cci", "psy", "atr", "obv", "vol"}
+    assert set(subs) == {"macd", "kd", "rsi", "dmi", "wr", "bias", "cci", "psy", "atr", "obv", "vol",
+                         "srsi", "mfi", "roc", "trix", "aroon", "pb", "bbw"}          # 2026-12-24 K1 新增 7 個
     chart = _fn(s, "function v5Chart(){")
     for k in subs:
         if k != "vol":                                      # 成交量是最後的 else
@@ -314,7 +316,8 @@ def test_ma_list_deduped_and_sorted():
     assert r.returncode == 0, r.stderr
     old, multi, empty, dflt, back = json.loads(r.stdout)
     assert old["mas"] == [5, 20, 60] and old["subs"] == ["kd"] and old["ovs"] == ["boll"] and old["log"] is True   # 舊格式照樣讀
-    assert multi["subs"] == ["vol", "macd", "kd"] and multi["ovs"] == ["ma", "boll"]   # 副圖最多 3 個；不認得的疊圖丟掉
+    # 2026-12-24 K1：設定最多存 4 個副圖（桌機 4 個、手機畫前 3 個）；不認得的疊圖丟掉
+    assert multi["subs"] == ["vol", "macd", "kd", "rsi"] and multi["ovs"] == ["ma", "boll"]
     assert empty["subs"] == [] and empty["ovs"] == []                                 # 使用者可以全部關掉
     assert dflt["subs"] == ["vol", "macd"] and dflt["ovs"] == ["ma"]                   # 預設：成交量＋MACD 兩個副圖
     assert back == "5,20|vol+macd|boll+ma|1"

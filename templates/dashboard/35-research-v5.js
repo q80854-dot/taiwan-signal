@@ -196,27 +196,71 @@ function v5Calc(b){
 }
 /* 2026-12-03 K 線個人設定：均線週期、預設疊圖／副圖、對數座標；存在這台瀏覽器，登入後同步到帳號（一段短字串） */
 const KL_MA_ALL=[5,10,20,60,120,240],KL_MA_COL={5:'var(--acc)',10:'#3d8fd1',20:'var(--amber)',60:'var(--t3)',120:'#2f8f83',240:'#b5651d'};
-const KL_SUBS=[['macd','MACD'],['kd','KD'],['rsi','RSI'],['dmi','DMI'],['wr','威廉'],['bias','乖離'],['cci','CCI'],['psy','PSY'],['atr','ATR'],['obv','OBV'],['vol','成交量']];
+const KL_SUBS=[['macd','MACD'],['kd','KD'],['rsi','RSI'],['dmi','DMI'],['wr','威廉'],['bias','乖離'],['cci','CCI'],['psy','PSY'],['atr','ATR'],['obv','OBV'],['vol','成交量'],['srsi','StochRSI'],['mfi','MFI'],['roc','ROC'],['trix','TRIX'],['aroon','Aroon'],['pb','布林%B'],['bbw','布林帶寬']];
 /* 2026-12-03 使用者：「TradingView 一次可以套用 2 個以上…例如成交量加 MACD、布林通道搭配 MACD」
    → 主圖疊圖可複選（均線／EMA／布林／SAR），副圖最多 3 個、可新增／移除／上下移動（操作參考 TradingView 的 pane buttons，外觀自己的）。
-   設定字串：均線|副圖(+分隔)|疊圖(+分隔)|對數；舊格式（單一副圖、單一疊圖、none）照樣讀得懂 */
-const KL_SUB_MAX=3,KL_OVS=[['ma','均線'],['ema','EMA'],['boll','布林'],['sar','SAR']];
+   設定字串：均線|副圖(+分隔)|疊圖(+分隔)|對數；舊格式（單一副圖、單一疊圖、none）照樣讀得懂
+   2026-12-24 K1（站主：「像 TradingView 一樣可以選擇很多技術分析」）：
+   · 疊圖加一目均衡表、唐奇安、肯特納、包絡線；副圖加 StochRSI、MFI、ROC、TRIX、Aroon、布林 %B、布林帶寬。
+   · 副圖上限：手機 3 個（KL_SUB_MAX）、桌機 4 個（KL_SUB_MAX_D）；設定最多存 4 個，手機只畫前 3 個。
+   · 均線週期改成任意 2～400（最多 6 條）；每個指標的參數可調，存在第 5 段「參數」（只存跟預設不同的）：
+     均線|副圖|疊圖|對數|參數，參數＝「代號＋數值（逗號分隔）」以 + 串接，例如 5,20,60|vol+macd|ma|0|boll20,2.5+kd9,3,3。
+     沒改參數就沒有第 5 段，字串和舊格式一模一樣；舊版程式讀到第 5 段會略過（只拆前 4 段），互相相容。 */
+const KL_SUB_MAX=3,KL_SUB_MAX_D=4,KL_MA_MAX=6,KL_STR_MAX=400,KL_OVS=[['ma','均線'],['ema','EMA'],['boll','布林'],['sar','SAR'],['ichi','一目'],['dc','唐奇安'],['kc','肯特納'],['env','包絡線']];
 const KlPrefs={
-  DEF:{mas:[5,20,60],ovs:['ma'],subs:['vol','macd'],log:false},
-  parse(s){const D=KlPrefs.DEF;try{if(!s)throw 0;const [m,sub,ov,lg]=String(s).split('|');const mas=(m||'').split(',').map(Number).filter(n=>KL_MA_ALL.includes(n));
-    const um=[...new Set(mas)].sort((a,b)=>a-b);
+  DEF:{mas:[5,20,60],ovs:['ma'],subs:['vol','macd'],log:false,prm:{}},
+  parse(s){const D=KlPrefs.DEF;try{if(!s)throw 0;const [m,sub,ov,lg,pr]=String(s).split('|');const mas=(m||'').split(',').map(Number).filter(n=>Number.isInteger(n)&&n>=2&&n<=400);
+    const um=[...new Set(mas)].sort((a,b)=>a-b).slice(0,KL_MA_MAX);
     const list=(v,ok,dflt)=>{if(v==null||v==='')return dflt.slice();if(v==='none')return [];const a=[...new Set(String(v).split('+').filter(x=>ok.includes(x)))];return a.length?a:dflt.slice();};
-    return {mas:um.length?um:D.mas.slice(),subs:list(sub,KL_SUBS.map(x=>x[0]),D.subs).slice(0,KL_SUB_MAX),ovs:list(ov,KL_OVS.map(x=>x[0]),D.ovs),log:lg==='1'};}
-    catch(e){return {mas:D.mas.slice(),subs:D.subs.slice(),ovs:D.ovs.slice(),log:false};}},
-  str(p){return `${p.mas.join(',')}|${p.subs.join('+')||'none'}|${p.ovs.join('+')||'none'}|${p.log?1:0}`;},
+    return {mas:um.length?um:D.mas.slice(),subs:list(sub,KL_SUBS.map(x=>x[0]),D.subs).slice(0,KL_SUB_MAX_D),ovs:list(ov,KL_OVS.map(x=>x[0]),D.ovs),log:lg==='1',prm:KlPrefs.prmParse(pr)};}
+    catch(e){return {mas:D.mas.slice(),subs:D.subs.slice(),ovs:D.ovs.slice(),log:false,prm:{}};}},
+  /* 第 5 段：每一項「代號＋數值」，不認得的代號、數量不對、超出範圍的整項丟掉（用預設），不猜 */
+  prmParse(s){const o={};String(s||'').split('+').forEach(t=>{const m=/^([a-z]+)([0-9.,]+)$/.exec(t);if(!m||!KL_PRM[m[1]]||o[m[1]])return;
+    const v=m[2].split(',').map(x=>/^\d+(\.\d+)?$/.test(x)?Number(x):NaN);if(!KlPrefs.chk(m[1],v)&&!KlPrefs.isDef(m[1],v))o[m[1]]=v;});return o;},
+  /* 參數驗證：回傳錯誤說明（空字串＝合法）。整數欄位不收小數；有級距的欄位要剛好落在級距上 */
+  chk(k,v){const S=KL_PRM[k];if(!S)return '沒有這個指標';if(!Array.isArray(v)||v.length!==S.p.length)return '參數數量不對';
+    for(let i=0;i<S.p.length;i++){const [lab,lo,hi,st]=S.p[i],x=v[i];
+      if(typeof x!=='number'||!isFinite(x)||x<lo||x>hi||Math.abs(x/st-Math.round(x/st))>1e-6)return `${lab}要在 ${lo}～${hi} 之間${st>=1?'的整數':`（每格 ${st}）`}`;}
+    return S.x?S.x(v):'';},
+  isDef(k,v){const d=KL_PRM[k].d;return v.length===d.length&&v.every((x,i)=>Math.abs(x-d[i])<1e-9);},
+  prmStr(prm){return Object.keys(KL_PRM).filter(k=>prm&&prm[k]&&!KlPrefs.chk(k,prm[k])&&!KlPrefs.isDef(k,prm[k])).map(k=>k+prm[k].map(x=>String(Number(x.toFixed(4)))).join(',')).join('+');},
+  str(p){const base=`${p.mas.join(',')}|${p.subs.join('+')||'none'}|${p.ovs.join('+')||'none'}|${p.log?1:0}`,ps=KlPrefs.prmStr(p.prm);
+    return ps&&base.length+1+ps.length<=KL_STR_MAX?base+'|'+ps:base;},   /* 超過後端上限（不會發生，保險）就不存參數段，其他設定照存 */
   get(){let s=null;try{s=localStorage.getItem('dashKline');}catch(e){}return KlPrefs.parse(s);},
   set(p,fromServer){const s=KlPrefs.str(p);try{localStorage.setItem('dashKline',s);}catch(e){}
     if(!fromServer){try{if(MyPrefs._server&&MyPrefs._server.kline!==s)MyPrefs.set({kline:s});}catch(e){}}}
 };
-function v5KlInit(){const p=KlPrefs.get();_v5.ovs=p.ovs;_v5.subs=p.subs;_v5.log=p.log;_v5.mas=p.mas;_v5.zn=null;_v5.zend=0;_v5._calc=null;}
-function v5KlSave(){const p=KlPrefs.get();p.subs=(_v5.subs||[]).slice();p.ovs=(_v5.ovs||[]).slice();p.log=!!_v5.log;KlPrefs.set(p);}
+/* 各指標可調參數：d＝預設、p＝[名稱, 最小, 最大, 級距]（級距 1＝整數）、x＝跨欄位檢查。均線週期在第 1 段，不在這裡 */
+const KL_PRM={
+  ema:{d:[12,26],p:[['短週期',2,400,1],['長週期',2,400,1]]},
+  boll:{d:[20,2],p:[['週期',2,400,1],['倍數',0.5,5,0.1]]},
+  sar:{d:[0.02,0.2],p:[['加速因子',0.01,0.1,0.01],['上限',0.1,0.5,0.01]],x:v=>v[1]>=v[0]?'':'上限不可小於加速因子'},
+  ichi:{d:[9,26,52,26],p:[['轉換線',2,100,1],['基準線',2,200,1],['先行帶 B',2,400,1],['位移',1,100,1]]},
+  dc:{d:[20],p:[['週期',2,400,1]]},
+  kc:{d:[20,10,2],p:[['EMA 週期',2,400,1],['ATR 週期',2,100,1],['倍數',0.5,5,0.1]]},
+  env:{d:[20,5],p:[['均線週期',2,400,1],['幅度 %',0.1,50,0.1]]},
+  macd:{d:[12,26,9],p:[['快線',2,100,1],['慢線',3,200,1],['訊號',2,100,1]],x:v=>v[1]>v[0]?'':'慢線週期要大於快線'},
+  kd:{d:[9,3,3],p:[['週期',2,100,1],['K 平滑',1,20,1],['D 平滑',1,20,1]]},
+  rsi:{d:[6,14],p:[['短週期',2,100,1],['長週期',2,100,1]]},
+  dmi:{d:[14],p:[['週期',2,100,1]]},
+  wr:{d:[14],p:[['週期',2,100,1]]},
+  bias:{d:[20],p:[['均線週期',2,400,1]]},
+  cci:{d:[14],p:[['週期',2,100,1]]},
+  psy:{d:[12],p:[['週期',2,100,1]]},
+  atr:{d:[14],p:[['週期',2,100,1]]},
+  srsi:{d:[14,14,3,3],p:[['RSI 週期',2,100,1],['隨機週期',2,100,1],['K 平滑',1,20,1],['D 平滑',1,20,1]]},
+  mfi:{d:[14],p:[['週期',2,100,1]]},
+  roc:{d:[12],p:[['週期',1,400,1]]},
+  trix:{d:[15,9],p:[['週期',2,100,1],['訊號',2,50,1]]},
+  aroon:{d:[25],p:[['週期',2,200,1]]},
+  pb:{d:[20,2],p:[['週期',2,400,1],['倍數',0.5,5,0.1]]},
+  bbw:{d:[20,2],p:[['週期',2,400,1],['倍數',0.5,5,0.1]]}
+};
+function v5KlInit(){const p=KlPrefs.get();_v5.ovs=p.ovs;_v5.subs=p.subs;_v5.log=p.log;_v5.mas=p.mas;_v5.prm=Object.assign({},p.prm);_v5.zn=null;_v5.zend=0;_v5._calc=null;}
+function v5KlSave(){const p=KlPrefs.get();p.subs=(_v5.subs||[]).slice();p.ovs=(_v5.ovs||[]).slice();p.log=!!_v5.log;if(_v5.prm)p.prm=Object.assign({},_v5.prm);KlPrefs.set(p);}   /* 均線週期由選單另外寫入（v5KliMa），這裡保留設定頁改過的值 */
 /* 疊圖切換（可複選）；副圖新增／移除／上下移動 */
 function v5OvToggle(k){const a=(_v5.ovs||[]).slice(),i=a.indexOf(k);if(i>=0)a.splice(i,1);else a.push(k);_v5.ovs=KL_OVS.map(x=>x[0]).filter(x=>a.includes(x));v5KlSave();v5Chart();}
-function v5SubAdd(k){const a=(_v5.subs||[]).slice();if(!k||a.includes(k))return;if(a.length>=KL_SUB_MAX){try{toast(`副圖最多 ${KL_SUB_MAX} 個，請先移除一個`)}catch(e){}return;}a.push(k);_v5.subs=a;v5KlSave();v5Chart();}
+/* 副圖上限依目前畫面：手機（K 線寬度 < 600）3 個、桌機 4 個（_v5._subMax 由 v5Chart 依實際寬度設定） */
+function v5SubAdd(k){const a=(_v5.subs||[]).slice(),mx=_v5._subMax||KL_SUB_MAX;if(!k||a.includes(k))return;if(a.length>=mx){try{toast(`副圖最多 ${mx} 個${mx<KL_SUB_MAX_D?'（手機）':''}，請先移除一個`)}catch(e){}return;}a.push(k);_v5.subs=a;v5KlSave();v5Chart();}
 function v5SubDel(j){const a=(_v5.subs||[]).slice();a.splice(j,1);_v5.subs=a;v5KlSave();v5Chart();}
 function v5SubMove(j,d){const a=(_v5.subs||[]).slice(),t=j+d;if(t<0||t>=a.length)return;[a[j],a[t]]=[a[t],a[j]];_v5.subs=a;v5KlSave();v5Chart();}

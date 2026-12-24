@@ -351,8 +351,12 @@ def remove_group(sub: str, name: str) -> str:
 # 時寫回（未登入仍用 localStorage）。只收白名單鍵、值做型別與長度清洗，避免被塞任意資料。
 # 2026-12-03：marketPalette（漲跌配色，前端早就會送但白名單漏列，所以一直沒真的存到帳號）、
 # kline（K 線個人設定短字串「均線|副圖|疊圖|對數」，例如 "5,20,60|macd|ma|0"）
+# 2026-12-24 K1：多了第 5 段「參數」（只存跟預設不同的，例如 "5,20,60|vol+macd|ma+boll|0|boll20,2.5+kd9,3,3"），
+# 字元多收 "+"（副圖／疊圖分隔；之前會被濾掉，多選的副圖同步到帳號後會整串失效）與 "."（倍數、加速因子的小數）；
+# 長度上限 40 → 400（前端 KL_STR_MAX＝400，全部指標都改參數、疊圖全開、4 個副圖、6 條均線約 300 字）。
 _PREF_KEYS = {"view", "sort", "sort_dir", "theme", "default_grp", "mobile", "density", "marketPalette", "kline"}
 _PREF_MAX_BYTES = 4000
+_KLINE_MAX = 400
 
 
 def _sanitize_prefs(raw: dict) -> dict:
@@ -366,7 +370,7 @@ def _sanitize_prefs(raw: dict) -> dict:
             if col:
                 out["sort"] = {"k": col, "d": -1 if v.get("d") in (-1, "-1", "desc") else 1}
         elif k == "kline":
-            kv = re.sub(r"[^0-9a-z,|]", "", str(v))[:40]   # 只留數字、小寫字母、逗號、直線
+            kv = re.sub(r"[^0-9a-z,|+.]", "", str(v))[:_KLINE_MAX]   # 只留數字、小寫字母、逗號、直線、加號、小數點
             if kv:
                 out["kline"] = kv
         elif k == "marketPalette":
