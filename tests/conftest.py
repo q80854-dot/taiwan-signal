@@ -61,7 +61,8 @@ def _reset_member_revoked():
     """單次登出作廢名單（members._REVOKED，12/24 PR-B）是模組層狀態：前一個測試作廢的 cookie 不可影響後面的測試。"""
     m = sys.modules.get("members")
     if m is not None and hasattr(m, "_REVOKED"):
-        m._REVOKED.update(loaded=False, h={}, **{"try": 0.0})
+        # loaded=True：不從（測試間共用的）資料庫載回別的測試作廢的 cookie；要驗證資料庫保存的測試自己改回 False
+        m._REVOKED.update(loaded=True, h={}, **{"try": 0.0})
     yield
 
 
