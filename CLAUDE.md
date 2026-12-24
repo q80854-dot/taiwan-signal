@@ -29,6 +29,8 @@
    `scripts/auto_deploy.py`，在 CI 全綠（pytest、pip-audit）、已跟上 main、部署時段內（交易日 14:20–15:45 開始，休市日任何時間）、
    main 上次變更已過 10 分鐘時，一次合併 1 個。只有 repo 管理員加的標籤才算；加 `hold` 標籤可暫停；改到 `.github/workflows`
    的 PR 不會自動合併。Agent 不得自己加 `auto-deploy` 標籤。
+   **批准綁定版本（12/24）**：標籤必須加在該分支最後一次推送之後（以 GitHub 推送事件時間判斷）；加標籤後再有推送
+   （含 Update branch、Dependabot rebase）就要重新加標籤；fork 來的 PR 一律不自動部署。
 7. **不碰 `taiwan-signal-pg-upgrade-clone-*` 這個資料庫**（不查詢、不刪除）。
 
 ## 常用指令

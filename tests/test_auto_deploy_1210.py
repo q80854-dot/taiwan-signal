@@ -23,12 +23,18 @@ def ok_runs():
 
 
 class FakeGH:
-    def __init__(self, prs=None, runs=None, behind=0, admin=True, last_main="2026-12-11T05:00:00Z", files=None, mergeable=True):
+    def __init__(self, prs=None, runs=None, behind=0, admin=True, last_main="2026-12-11T05:00:00Z", files=None, mergeable=True,
+                 label_at="2026-12-10T01:00:00Z", pushes=None):
         self.prs = prs if prs is not None else [pr(363)]
         self.runs, self.behind, self.admin, self.last_main = runs or ok_runs(), behind, admin, last_main
         self.files = files or [{"filename": "app.py"}]
         self.mergeable = mergeable
         self.merged, self.comments = [], []
+        self.label_at = label_at
+        # 預設：每個 PR 的分支在加標籤前（00:00Z）推送過一次，推送的版本就是 head
+        self.pushes = pushes if pushes is not None else [
+            {"type": "PushEvent", "created_at": "2026-12-10T00:00:00Z",
+             "payload": {"ref": f"refs/heads/b{p['number']}", "head": p["head"]["sha"]}} for p in self.prs]
 
     def call(self, method, path, body=None):
         if path == "/commits/main":
@@ -50,8 +56,11 @@ class FakeGH:
     def pages(self, path):
         if path.startswith("/pulls?"):
             return self.prs
+        if path == "/events":
+            return self.pushes
         if path.endswith("/events"):
-            return [{"event": "labeled", "label": {"name": "auto-deploy"}, "actor": {"login": "owner"}}]
+            return [{"event": "labeled", "label": {"name": "auto-deploy"}, "actor": {"login": "owner"},
+                     "created_at": self.label_at}]
         if path.endswith("/check-runs"):
             return self.runs
         if path.endswith("/comments"):
@@ -61,8 +70,11 @@ class FakeGH:
         raise AssertionError(path)
 
 
-def pr(n, labels=("auto-deploy",), user="owner", draft=False):
-    return {"number": n, "head": {"sha": f"sha{n}"}, "labels": [{"name": l} for l in labels], "user": {"login": user}, "draft": draft}
+def pr(n, labels=("auto-deploy",), user="owner", draft=False, fork=False):
+    return {"number": n, "head": {"sha": f"sha{n}", "ref": f"b{n}",
+                                  "repo": {"full_name": "evil/taiwan-signal" if fork else "q/taiwan-signal"}},
+            "base": {"repo": {"full_name": "q/taiwan-signal"}},
+            "labels": [{"name": l} for l in labels], "user": {"login": user}, "draft": draft}
 
 
 HOL = {2026: {"2026-12-25"}}
@@ -162,3 +174,56 @@ def test_no_labeled_pr():
 def test_dry_run_never_merges():
     g = FakeGH()
     assert A.run(g, tpe(2026, 12, 11, 14, 30), HOL, dry=True) == "would_merge:363" and not g.merged and not g.comments
+
+
+# ── 2026-12-24 黑帽審查：批准要綁定程式碼版本 ──
+NOW = None
+
+
+def _now():
+    return tpe(2026, 12, 11, 14, 30)
+
+
+def test_push_after_label_is_not_merged():
+    """攻擊：站主看過加標籤後，有人在部署時段前再推一個新提交。"""
+    g = FakeGH(pushes=[
+        {"type": "PushEvent", "created_at": "2026-12-10T00:00:00Z", "payload": {"ref": "refs/heads/b363", "head": "old"}},
+        {"type": "PushEvent", "created_at": "2026-12-10T02:00:00Z", "payload": {"ref": "refs/heads/b363", "head": "sha363"}}])
+    assert A.run(g, _now(), HOL) == "none_ready"
+    assert not g.merged and "重新加上" in g.comments[0][1]
+
+
+def test_label_after_last_push_is_merged():
+    g = FakeGH()
+    assert A.run(g, _now(), HOL) == "merged:363"
+
+
+def test_old_ci_commit_pushed_after_label_still_blocked():
+    """攻擊：把別處早就跑過 CI 的提交推上來（CI 時間比標籤早），推送事件的時間仍在標籤之後。"""
+    g = FakeGH(runs=[dict(r, started_at="2026-12-09T00:00:00Z") for r in ok_runs()], pushes=[
+        {"type": "PushEvent", "created_at": "2026-12-10T03:00:00Z", "payload": {"ref": "refs/heads/b363", "head": "sha363"}}])
+    assert A.run(g, _now(), HOL) == "none_ready" and not g.merged
+
+
+def test_missing_or_lagging_push_event_fails_closed():
+    assert A.run(FakeGH(pushes=[]), _now(), HOL) == "none_ready"
+    lag = FakeGH(pushes=[{"type": "PushEvent", "created_at": "2026-12-10T00:00:00Z",
+                          "payload": {"ref": "refs/heads/b363", "head": "something-else"}}])
+    assert A.run(lag, _now(), HOL) == "none_ready" and not lag.merged
+    other = FakeGH(pushes=[{"type": "PushEvent", "created_at": "2026-12-10T00:00:00Z",
+                            "payload": {"ref": "refs/heads/other", "head": "sha363"}}])
+    assert A.run(other, _now(), HOL) == "none_ready"
+
+
+def test_fork_pr_never_auto_deploys():
+    g = FakeGH(prs=[pr(363, fork=True)])
+    assert A.run(g, _now(), HOL) == "none_ready"
+    assert not g.merged and "fork" in g.comments[0][1]
+
+
+def test_commit_date_is_ignored():
+    """提交上的日期可以偽造：只看 GitHub 伺服器的推送事件時間。"""
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "auto_deploy.py"),
+               encoding="utf-8").read()
+    body = src.split("def label_binds_head")[1].split("\ndef ")[0]
+    assert "PushEvent" in body and "committer" not in body and "started_at" not in body

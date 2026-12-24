@@ -13,6 +13,11 @@
 5. 間隔：main 上一次變更至少 10 分鐘前（上一次部署有時間完成、健檢跑過）。
 6. 不是草稿、沒有 `hold` 標籤、目標分支是 main。
 7. 沒有改到 .github/workflows（GitHub 不允許自動流程的權杖改 workflow；這類 PR 留言請站主手動合併）。
+8. 批准綁定程式碼版本（2026-12-24 黑帽審查）：標籤必須是在「這個分支最後一次推送」**之後**加的，而且那次推送的版本
+   就是現在要合併的版本。原本只看「誰加的標籤」：站主看過後加標籤，有人在部署時段前再推一個新提交，照樣會被合併。
+   推送時間取 GitHub 伺服器的推送事件（PushEvent 的 created_at），不用提交上的日期（那可以偽造），也不用 CI 開始時間
+   （攻擊者可以把別處早就跑過 CI 的提交推上來）。找不到推送事件時一律不合併（事件可能延遲；請站主手動合併）。
+   從 fork 開的 PR 一律不自動部署。按「Update branch」或 Dependabot rebase 也算新推送，要重新加標籤。
 
 只用 Python 標準函式庫；權杖只從環境變數 GITHUB_TOKEN 讀，不印出。
 """
@@ -103,12 +108,39 @@ class GH:
 
 
 def labeled_by_admin(gh, n):
+    """回傳 (是否管理員, 說明, 最後一次加標籤的時間字串)。"""
     events = [e for e in gh.pages(f"/issues/{n}/events") if e.get("event") == "labeled" and e.get("label", {}).get("name") == LABEL]
     if not events:
-        return False, "找不到加標籤的紀錄"
+        return False, "找不到加標籤的紀錄", None
     who = (events[-1].get("actor") or {}).get("login", "")
     perm = gh.call("GET", f"/collaborators/{who}/permission").get("permission")
-    return perm == "admin", f"標籤由 {who}（{perm}）加上"
+    return perm == "admin", f"標籤由 {who}（{perm}）加上", events[-1].get("created_at")
+
+
+def _ts(s):
+    return dt.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+
+
+def label_binds_head(gh, p, label_at):
+    """條件 8：標籤必須加在這個分支最後一次推送之後，而且那次推送的版本＝目前的 head。回傳 (ok, 原因代碼, 說明)。"""
+    head = p["head"]["sha"]
+    hrepo = ((p["head"].get("repo") or {}).get("full_name") or "")
+    brepo = ((p.get("base") or {}).get("repo") or {}).get("full_name") or ""
+    if not hrepo or hrepo != brepo:
+        return False, "fork", "從 fork 開的 PR 不自動部署，請站主看過後手動合併"
+    if not label_at:
+        return False, "nolabeltime", "讀不到加標籤的時間"
+    ref = "refs/heads/" + str(p["head"].get("ref") or "")
+    pushes = [e for e in gh.pages("/events")
+              if e.get("type") == "PushEvent" and (e.get("payload") or {}).get("ref") == ref and e.get("created_at")]
+    if not pushes:
+        return False, "nopush", "找不到這個分支的推送紀錄（GitHub 事件可能延遲或已過保存期限）"
+    last = max(pushes, key=lambda e: _ts(e["created_at"]))
+    if (last.get("payload") or {}).get("head") != head:
+        return False, "pushlag", "最新的推送還沒出現在 GitHub 事件紀錄，稍後再判斷"
+    if _ts(label_at) <= _ts(last["created_at"]):
+        return False, "stale", "加標籤之後這個分支又有新的推送"
+    return True, "ok", "標籤加在最後一次推送之後"
 
 
 def commented(gh, n, key):
@@ -144,9 +176,20 @@ def run(gh, now, hol, dry=False):
         if any(l["name"] == HOLD for l in p["labels"]):
             print(f"{tag} 有 hold 標籤，略過")
             continue
-        admin, who = labeled_by_admin(gh, n)
+        admin, who, label_at = labeled_by_admin(gh, n)
         if not admin:
             print(f"{tag} 不合併：{who}，只有站主加的標籤才算批准")
+            continue
+        bound, code, why_b = label_binds_head(gh, p, label_at)
+        if not bound:
+            print(f"{tag} 不合併：{why_b}")
+            if not dry and code in ("stale", "fork", "nopush"):
+                msg = {"stale": "自動部署暫停：加上 `auto-deploy` 標籤之後，這個分支又有新的推送。請看過新內容，"
+                                "確認沒問題再把標籤拿掉、重新加上（批准只對你看過的那個版本有效）。",
+                       "fork": "自動部署略過：這個 PR 來自 fork，不走自動部署，請站主看過後手動合併。",
+                       "nopush": "自動部署暫停：GitHub 事件紀錄裡找不到這個分支的推送時間，無法確認標籤是在最後一次推送之後加的。"
+                                 "請重新加一次標籤；仍不行就請站主手動合併。"}[code]
+                comment_once(gh, n, f"{code}-{head}", msg)
             continue
         behind = gh.call("GET", f"/compare/main...{head}").get("behind_by", 0)
         if behind:
@@ -156,7 +199,8 @@ def run(gh, now, hol, dry=False):
                     comment_once(gh, n, f"rebase-{head}", "@dependabot rebase")
                 else:
                     comment_once(gh, n, f"behind-{head}",
-                                 f"自動部署暫停：這個 PR 落後 main {behind} 個提交。請按「Update branch」，等 CI 重跑全綠後會自動部署。")
+                                 f"自動部署暫停：這個 PR 落後 main {behind} 個提交。請按「Update branch」，等 CI 重跑全綠後"
+                                 f"重新加一次 `auto-deploy` 標籤（更新分支也算新推送，批准要重新給）。")
             continue
         ok, why = checks_ok(gh.pages(f"/commits/{head}/check-runs"))
         if not ok:
