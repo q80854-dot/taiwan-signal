@@ -16,4 +16,4 @@ APScheduler==3.11.3
 # 退回規則式摘要，不呼叫此套件；列在這裡是為了在有金鑰時可用。
 anthropic==2.17.0
 # 2026-12-24 交易安全中心（S 階段）：TOTP 種子以 AES-GCM 加密保存（trading_auth.py）。
-cryptography==50.0.1
+cryptography==51.0.1
