@@ -33,6 +33,30 @@ class NoData(RuntimeError):
     """來源回的是「尚無資料」（假日／尚未公布：只有標題列的 CSV、或網站的 HTML 提示頁），不是真的故障。"""
 
 
+class Blocked(RuntimeError):
+    """期交所前面的 Cloudflare 對程式請求回「安全驗證」頁（HTTP 403＋cf-mitigated: challenge）。
+    ★ 2026-12-25：期交所網站（www.taifex.com.tw）開始用 Cloudflare 驗證擋自動程式，網站 CSV 備援從 12/25 15:50 起
+    每次 403。這是站方明確的存取管制：不嘗試繞過（不模擬瀏覽器、不解驗證），改走官方開放資料 OpenAPI
+    （openapi.taifex.com.tw，目前未被驗證擋）與 FinMind；網站這條進入冷卻，不每輪重打。"""
+
+
+WEB_BLOCK_COOLDOWN = 6 * 3600     # 網站被驗證擋下後多久再試一次（秒）
+_web_block = {"until": 0.0, "since": None, "n": 0}
+
+
+def _is_challenge(r) -> bool:
+    """Cloudflare 安全驗證頁：403／503 且帶 cf-mitigated: challenge，或內文是「Just a moment...」驗證頁。"""
+    try:
+        if r.status_code not in (403, 429, 503):
+            return False
+        if str(r.headers.get("cf-mitigated", "")).lower() == "challenge":
+            return True
+        head = r.content[:2000].decode("utf-8", "ignore")
+        return "Just a moment" in head or "challenge-platform" in head or "cf-chl" in head
+    except Exception:
+        return False
+
+
 def _num(x) -> Optional[float]:
     try:
         v = float(str(x).replace(",", "").replace("%", "").strip())
@@ -73,6 +97,8 @@ def _get(path: str, tries: int = 3):
     for i in range(tries):
         try:
             r = requests.get(BASE + path, headers=HEADERS, timeout=20)
+            if _is_challenge(r):
+                raise Blocked(f"期交所 OpenAPI 回安全驗證頁（HTTP {r.status_code}，Cloudflare），不嘗試繞過")
             if r.status_code != 200:
                 raise RuntimeError(f"HTTP {r.status_code}")
             if not r.content.strip():
@@ -92,8 +118,8 @@ def _get(path: str, tries: int = 3):
                 raise RuntimeError(f"非 JSON 回應（{r.headers.get('Content-Type', '?')}，開頭：{text[:60]!r}）")
         except Exception as e:
             last = e
-            if isinstance(e, NoData):
-                break                            # 確定是「沒資料」就不必重試
+            if isinstance(e, (NoData, Blocked)):
+                break                            # 確定是「沒資料」或被驗證擋下就不必重試
             if i < tries - 1:
                 time.sleep(2 * (i + 1))
     raise last
@@ -291,9 +317,21 @@ def parse_futures_csv(text: str) -> Dict:
 
 
 def fetch_futures_web(day: Optional[datetime] = None) -> Dict:
+    now = time.time()
+    if now < _web_block["until"]:
+        raise Blocked("期交所網站仍在安全驗證冷卻中（Cloudflare），本輪不打網站")
     d = (day or _expected_dt()).strftime("%Y/%m/%d")
     r = requests.post(WEB, data={"queryStartDate": d, "queryEndDate": d, "commodityId": ""},
                       headers={"User-Agent": HEADERS["User-Agent"]}, timeout=20)
+    if _is_challenge(r):
+        first = not _web_block["since"]
+        _web_block["until"] = now + WEB_BLOCK_COOLDOWN
+        _web_block["n"] += 1
+        if first:
+            _web_block["since"] = now
+        raise Blocked(f"期交所網站回安全驗證頁（HTTP {r.status_code}，Cloudflare），{WEB_BLOCK_COOLDOWN // 3600} 小時後再試；"
+                      f"期貨籌碼改用 OpenAPI／FinMind")
+    _web_block["since"] = None              # 網站恢復正常回應：清掉被擋紀錄
     if r.status_code != 200 or not r.content.strip():
         raise RuntimeError(f"期交所網站 HTTP {r.status_code}")
     for enc in ("utf-8-sig", "cp950", "big5"):
@@ -374,6 +412,12 @@ def fetch_taifex() -> Dict:
                     break
                 if web.get("items"):
                     break                       # 有資料但不比現有新：不用再往前找
+            except Blocked as e:
+                out["errors"].append(f"futures_web: {e}")
+                # 第一次被擋記一則警告，冷卻期間只記 info（不每小時洗版）；不往前一天再打
+                (logger.warning if _web_block["n"] <= 1 and "冷卻中" not in str(e) else logger.info)(
+                    f"taifex futures_web({day:%Y-%m-%d}): {e}")
+                break
             except Exception as e:
                 out["errors"].append(f"futures_web: {e}")
                 (logger.info if isinstance(e, NoData) else logger.warning)(f"taifex futures_web({day:%Y-%m-%d}): {e}")
@@ -420,23 +464,30 @@ def get_taifex(force: bool = False) -> Dict:
                     return _cache["v"]
         f = fetch_taifex()
         f["fetched_at"] = time.time()
-        try:                                       # 2026-12-17：期貨籌碼 OpenAPI 與網站 CSV 都失敗時計入連續失敗
-            import source_watch
-            _okf = bool((f.get("futures") or {}).get("items"))
-            source_watch.outcome("taifex", _okf, "" if _okf else "期貨三大法人：OpenAPI 與網站 CSV 都沒有資料")
-        except Exception:
-            pass
         for _ in range(3):
             base = _cache["v"]
             v = apply_finmind(merge_keep_last(dict(f), base))
             with _lock:
                 if _cache["v"] is base:            # 合併期間快取沒被換過（例如網頁冷啟動載入資料庫值）才寫回
                     _cache["v"], _cache["ts"] = v, time.time()
-                    return v
-        with _lock:                                # 連續被換：以當下快取為基準直接合併（純計算，不再連網）
-            v = merge_keep_last(dict(f), _cache["v"])
-            _cache["v"], _cache["ts"] = v, time.time()
+                    break
+        else:
+            with _lock:                            # 連續被換：以當下快取為基準直接合併（純計算，不再連網）
+                v = merge_keep_last(dict(f), _cache["v"])
+                _cache["v"], _cache["ts"] = v, time.time()
+        _watch_outcome(f, v)
         return v
+
+
+def _watch_outcome(f: Dict, v: Dict) -> None:
+    """2026-12-17：期貨籌碼 OpenAPI 與網站 CSV 都失敗時計入連續失敗。
+    ★ 2026-12-25：改在 FinMind 補位之後才判定——FinMind 已補上比官方新的日期時不算失敗（原本先記失敗再補位，會誤報）。"""
+    try:
+        import source_watch
+        ok = bool((f.get("futures") or {}).get("items")) or (v.get("futures") or {}).get("source") == "finmind"
+        source_watch.outcome("taifex", ok, "" if ok else "期貨三大法人：OpenAPI、網站 CSV、FinMind 都沒有新資料")
+    except Exception:
+        pass
 
 
 def apply_finmind(v: Dict) -> Dict:
