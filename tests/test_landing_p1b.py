@@ -206,6 +206,7 @@ def test_public_summary_read_failure_is_error_not_none(monkeypatch):
     import app as A
     from state_store import store
     monkeypatch.setattr(store, "read_meta", lambda k: ("error", None))
+    A._RESP_CACHE.clear()                             # 12/26：前面的測試 30 秒內可能已快取公開摘要，先清掉（不受執行順序影響）
     j = A.app.test_client().get("/api/public/summary").get_json()
     assert j["scan"] == {"error": True} and j["final"] == {"error": True}
     # 稽核讀得到、掃描紀錄讀不到：同樣是 error，不公開只有一半的漏斗
@@ -223,6 +224,7 @@ def test_public_summary_hist_read_failure_without_audit(monkeypatch):
     from state_store import store
     monkeypatch.setattr(store, "read_meta", lambda k: ("missing", None))
     monkeypatch.setattr(store, "read_scan_history", lambda n=5: ("error", []))
+    A._RESP_CACHE.clear()
     j = A.app.test_client().get("/api/public/summary").get_json()
     assert j["scan"] == {"error": True}
 
