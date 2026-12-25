@@ -407,6 +407,17 @@ def job_poll() -> Dict:
     """公布時段每 10 分鐘：只重抓還沒到應有日期的那幾種資料（同一來源至少隔 _RETRY_COOLDOWN_SEC）。"""
     now = now_tpe()
     _st_all = status(now)
+    try:
+        # 抓取模組（12/25）：記下今天每項資料第一次到齊的時間，學實際公布時間（只寫 meta，影子模式不改試抓時程）
+        from crawler import planner as _planner
+        _planner.learn_from_freshness(_st_all, now)
+        from crawler import ledger as _ledger, validate as _validate
+        # 跨來源對帳可能要問 FinMind（一天最多 3 次）：放背景執行緒，不拖慢這一輪的補抓（Codex 12/25）
+        threading.Thread(target=_validate.daily_cross, args=(now,), daemon=True, name="crawler-cross").start()
+        _validate.record()
+        _ledger.flush()
+    except Exception:
+        pass
     st = {i["key"]: i for i in _st_all["items"]}
     # 12/20 整合審查：日曆不確定時所有項目都是 unknown，不因此每輪全部重打外部來源（休市日也會）；只重抓確定落後或日期異常的
     _cal_unc = _st_all.get("calendar") == "uncertain"

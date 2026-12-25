@@ -143,27 +143,69 @@ def _get(url: str, market: str):
         return requests.get(url, headers=HEADERS, timeout=_TIMEOUT)
 
 
+def _note(market: str, status: str, t0: float, err=None, r=None, detail: str = "") -> None:
+    """抓取模組紀錄（12/25）：結果寫進 crawler.ledger，內容不對時另存診斷包。紀錄失敗不影響抓取。"""
+    try:
+        import crawler
+        item, src = ("news_tse", "twse_openapi_news") if market == "上市" else ("news_otc", "tpex_news")
+        crawler.note(item, src, status, ms=(time.time() - t0) * 1000.0, err=err)
+        if status in ("bad", "blocked") and r is not None:
+            crawler.diagnose(item, src, status, sample=getattr(r, "content", b"")[:2048],
+                             code=getattr(r, "status_code", None),
+                             ctype=(getattr(r, "headers", {}) or {}).get("Content-Type"), detail=detail or str(err or ""))
+    except Exception:
+        pass
+
+
+def _challenge(r) -> bool:
+    try:
+        import taifex
+        return taifex._is_challenge(r)
+    except Exception:
+        return False
+
+
 def fetch_feed(market: str) -> Tuple[List[Dict], bool]:
     """回傳 (rows, ok)。ok=False＝這次抓取失敗（與「今天沒有公告」區分）。"""
     url = TWSE_URL if market == "上市" else TPEX_URL
     t0 = time.time()
+    r = None
     try:
         r = _get(url, market)
         if r.status_code != 200:
             logger.warning(f"重大訊息（{market}）HTTP {r.status_code}")
+            _note(market, "blocked" if _challenge(r) else "error", t0, f"HTTP {r.status_code}", r)
             return [], False
-        data = r.json()
+        try:
+            data = r.json()
+        except ValueError:
+            # HTTP 200 但不是 JSON（驗證頁、維護頁）：不能當成「沒有公告」，也不能記成功
+            logger.warning(f"重大訊息（{market}）回應不是 JSON（{r.headers.get('Content-Type', '?')}）")
+            _note(market, "bad", t0, "HTTP 200 但不是 JSON", r, "預期 JSON 陣列")
+            return [], False
         if not isinstance(data, list):
+            _note(market, "bad", t0, "回應不是陣列", r, f"型別 {type(data).__name__}")
             return [], False
         rows = [x for x in (parse_row(d, market) for d in data) if x]
         if data and not rows:
             # 有資料卻一筆都解析不出來＝格式變了，不能當成「沒有公告」
-            logger.error(f"重大訊息（{market}）回傳 {len(data)} 筆但全部無法解析，欄位：{list(_norm(data[0]).keys())[:12]}")
+            cols = list(_norm(data[0]).keys())[:12]
+            logger.error(f"重大訊息（{market}）回傳 {len(data)} 筆但全部無法解析，欄位：{cols}")
+            _note(market, "bad", t0, "欄位對不上（格式可能改了）", r, f"欄位：{cols}")
             return [], False
-        logger.info(f"重大訊息（{market}）：{len(rows)} 筆，{time.time() - t0:.1f}s")
+        rej = len(data) - len(rows)
+        logger.info(f"重大訊息（{market}）：{len(rows)} 筆" + (f"（{rej} 筆解析不出來）" if rej else "") + f"，{time.time() - t0:.1f}s")
+        if rej and rej * 5 > len(data):
+            # 一部分解析得出、但超過兩成解析不出來：照常使用解析得出的公告，抓取模組記「內容不對」並存樣本（Codex 12/25：
+            # 不能因為有幾筆成功就顯示正常，站主可能漏收重大訊息）
+            cols = list(_norm(data[0]).keys())[:12] if data else []
+            _note(market, "bad", t0, f"{len(data)} 筆中 {rej} 筆解析不出來（格式可能部分改了）", r, f"欄位：{cols}")
+            return rows, True
+        _note(market, "ok", t0)
         return rows, True
     except Exception as e:
         logger.warning(f"重大訊息（{market}）抓取失敗：{str(e)[:150]}")
+        _note(market, "error", t0, str(e)[:150])
         return [], False
 
 

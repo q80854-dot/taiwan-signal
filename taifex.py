@@ -368,34 +368,97 @@ def _need_newer(date: Optional[str], now: Optional[datetime] = None) -> bool:
     return (date or "") < _expected_date(now)
 
 
+_CRAWL_ITEM = {"futures": "taifex_futures", "options": "taifex_options", "pcr": "taifex_pcr", "large": "taifex_large"}
+
+
+def _item_date(key: str, out: Dict) -> Optional[str]:
+    try:
+        if key == "futures":
+            return (out.get("futures") or {}).get("date")
+        if key == "options":
+            return out.get("options_date")
+        if key == "pcr":
+            return _pcr_date(out.get("pcr"))
+        if key == "large":
+            return (out.get("large") or {}).get("date")
+    except Exception:
+        return None
+    return None
+
+
+def _remember_fut(src: str, fut: Dict) -> None:
+    """跨來源比對用（12/25）：記下這個來源某天各法人的大台等效淨未平倉。只記數字、不影響採用哪份資料。"""
+    try:
+        from crawler import validate
+        for day in [fut] + list((fut or {}).get("history") or [])[-5:]:
+            its = (day or {}).get("items") or {}
+            vals = {w: it.get("equiv_net_oi") for w, it in its.items() if isinstance(it.get("equiv_net_oi"), (int, float))}
+            validate.remember("taifex_futures", src, (day or {}).get("date"), vals)
+    except Exception:
+        pass
+
+
+def _crawl(key: str, src: str, t0: float, out: Optional[Dict] = None, err: Optional[Exception] = None) -> None:
+    """抓取模組紀錄（12/25）：成功時依資料日期分「正常／只拿到舊日期」；失敗依原因分「尚未公布／被驗證擋下／內容不對／失敗」。"""
+    try:
+        import crawler
+        item = _CRAWL_ITEM.get(key, key)
+        ms = (time.time() - t0) * 1000.0
+        if err is None:
+            d = _item_date(key, out or {})
+            crawler.note(item, src, "stale" if (d and _need_newer(d)) else ("ok" if d else "bad"), as_of=d, ms=ms,
+                         err=None if d else "解析後沒有資料日期")
+            return
+        st = ("empty" if isinstance(err, NoData) else "blocked" if isinstance(err, Blocked)
+              else "bad" if "對不上" in str(err) or "非 JSON" in str(err) or "無法辨識" in str(err) else "error")
+        crawler.note(item, src, st, ms=ms, err=str(err))
+    except Exception:
+        pass
+
+
+def _track(key: str, src: str):
+    try:
+        import crawler
+        return crawler.track(_CRAWL_ITEM.get(key, key), src)
+    except Exception:
+        import contextlib
+        return contextlib.nullcontext()
+
+
 def fetch_taifex() -> Dict:
     out = {"at": time.time(), "errors": []}
     for key, path, fn in (("futures", "/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate", parse_futures),
                           ("options", "/MarketDataOfMajorInstitutionalTradersDetailsOfCallsAndPutsBytheDate", parse_options),
                           ("pcr", "/PutCallRatio", parse_pcr), ("large", "/OpenInterestOfLargeTradersFutures", parse_large)):
+        t0 = time.time()
         try:
-            raw = _get(path)
-            if isinstance(raw, CsvText):
-                if key == "futures":
-                    out[key] = parse_futures_csv(raw)
-                    out["futures_source"] = "期交所 OpenAPI（CSV 格式）"
-                    continue
-                rows = csv_rows(raw, key)
-                got = fn(rows)
-                if not got:
-                    sample = rows[0] if rows else {}
-                    raise RuntimeError(f"OpenAPI 回 CSV 格式，{key} 內容對不上預期（{len(rows)} 列，首列：{str(sample)[:160]}），本次略過、不以舊值冒充")
-                out[key] = got
-                if key == "options":
-                    out["options_date"] = options_date(rows)
-                out[f"{key}_source"] = "期交所 OpenAPI（CSV 格式）"
-            else:
-                out[key] = fn(raw)
-                if key == "options":
-                    out["options_date"] = options_date(raw)
+            with _track(key, "taifex_openapi"):
+                raw = _get(path)
+                if isinstance(raw, CsvText):
+                    if key == "futures":
+                        out[key] = parse_futures_csv(raw)
+                        out["futures_source"] = "期交所 OpenAPI（CSV 格式）"
+                    else:
+                        rows = csv_rows(raw, key)
+                        got = fn(rows)
+                        if not got:
+                            sample = rows[0] if rows else {}
+                            raise RuntimeError(f"OpenAPI 回 CSV 格式，{key} 內容對不上預期（{len(rows)} 列，首列：{str(sample)[:160]}），本次略過、不以舊值冒充")
+                        out[key] = got
+                        if key == "options":
+                            out["options_date"] = options_date(rows)
+                        out[f"{key}_source"] = "期交所 OpenAPI（CSV 格式）"
+                else:
+                    out[key] = fn(raw)
+                    if key == "options":
+                        out["options_date"] = options_date(raw)
+            _crawl(key, "taifex_openapi", t0, out)
+            if key == "futures":
+                _remember_fut("taifex_openapi", out.get("futures") or {})
         except Exception as e:
             out["errors"].append(f"{key}: {e}")
             (logger.info if isinstance(e, NoData) else logger.warning)(f"taifex {key}: {e}")
+            _crawl(key, "taifex_openapi", t0, err=e)
     fut = out.get("futures") or {}
     if not fut.get("items") or _need_newer(fut.get("date")):
         # OpenAPI 失敗或還停在前一天：改抓期交所網站 CSV。查「應有的交易日」而非今天，
@@ -403,8 +466,12 @@ def fetch_taifex() -> Dict:
         from datetime import timedelta
         day = _expected_dt()
         for _ in range(2):
+            t0 = time.time()
             try:
-                web = fetch_futures_web(day)
+                with _track("futures", "taifex_web"):
+                    web = fetch_futures_web(day)
+                _crawl("futures", "taifex_web", t0, {"futures": web})
+                _remember_fut("taifex_web", web)
                 if web.get("items") and (web.get("date") or "") > (fut.get("date") or ""):
                     out["futures"] = web
                     out["futures_source"] = "期交所網站 CSV"
@@ -414,12 +481,14 @@ def fetch_taifex() -> Dict:
                     break                       # 有資料但不比現有新：不用再往前找
             except Blocked as e:
                 out["errors"].append(f"futures_web: {e}")
+                _crawl("futures", "taifex_web", t0, err=e)
                 # 第一次被擋記一則警告，冷卻期間只記 info（不每小時洗版）；不往前一天再打
                 (logger.warning if _web_block["n"] <= 1 and "冷卻中" not in str(e) else logger.info)(
                     f"taifex futures_web({day:%Y-%m-%d}): {e}")
                 break
             except Exception as e:
                 out["errors"].append(f"futures_web: {e}")
+                _crawl("futures", "taifex_web", t0, err=e)
                 (logger.info if isinstance(e, NoData) else logger.warning)(f"taifex futures_web({day:%Y-%m-%d}): {e}")
             day -= timedelta(days=1)
             while day.weekday() > 4:
@@ -498,7 +567,19 @@ def apply_finmind(v: Dict) -> Dict:
         if cur and not _need_newer(cur):
             return v          # ★ 2026-12-04（Codex #4）：官方已是應有的最新日，不必再用 FinMind 額度
         import finmind_data as finmind
-        fm = finmind.futures_inst()
+        t0 = time.time()
+        with _track("futures", "finmind_fut"):
+            fm = finmind.futures_inst()
+        try:
+            import crawler
+            _d = fm.get("date") if fm.get("ok") and fm.get("items") else None
+            crawler.note("taifex_futures", "finmind_fut",
+                         ("stale" if (fm.get("stale") or _need_newer(_d)) else "ok") if _d else "error",
+                         as_of=_d, ms=(time.time() - t0) * 1000.0, err=None if _d else str(fm.get("error") or "沒有資料")[:120])
+        except Exception:
+            pass
+        if fm.get("ok"):
+            _remember_fut("finmind_fut", fm)
         if fm.get("ok") and fm.get("items") and fm["date"] > cur:
             v["futures"] = {"date": fm["date"], "items": fm["items"], "source": "finmind", "v": FUT_V}
             v["stale"] = [k for k in v.get("stale", []) if k != "futures"]

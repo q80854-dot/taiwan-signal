@@ -242,6 +242,26 @@ def record(url, ok, ms, code=None, err=None):
             _new_incident(h, now)
 
 
+# ★ 12/25 抓取模組第 1 階段：HTTP 200 卻是站方的驗證頁／攔截頁（Cloudflare「Just a moment」、
+# 公開資訊觀測站「因為安全性考量」），原本被記成成功。只看 HTML 回應的前 4 KB，不讀串流回應、不多下載。
+_BLOCK_MARKS = ("Just a moment", "challenge-platform", "cf-chl", "因為安全性考量", "Request Rejected")
+
+
+def block_page(r):
+    """回傳攔截原因（中文）或 None。只認 text/html；JSON、CSV 不檢查（避免資料內容剛好含這些字被誤判）。"""
+    try:
+        ct = str((getattr(r, "headers", None) or {}).get("Content-Type") or "").lower()
+        if "html" not in ct:
+            return None
+        head = (getattr(r, "content", b"") or b"")[:4096].decode("utf-8", "replace")
+        for m in _BLOCK_MARKS:
+            if m in head:
+                return f"HTTP 200 但回的是站方驗證／攔截頁（{m}），不算成功"
+    except Exception:
+        return None
+    return None
+
+
 def mark_bad_content(url, err):
     """★ 2026-12-03 資料來源稽核：HTTP 200 但內容不能用（例如被限流時回 HTML 而不是 JSON）。
     requests.get 包裝只看狀態碼，已把這次記成「成功」；這裡把同一主機最後一筆成功改記為失敗，
@@ -448,6 +468,10 @@ def install():
                     # 12/08（Codex 審查 #5）：requests 預設會跟著轉址，最後還停在 3xx＝沒有轉址目標的回應
                     # （例如證交所 wwwc 的 307 安全阻擋頁），不算連線成功
                     ok = False
+                if ok and not k.get("stream"):
+                    blk = block_page(r)
+                    if blk:
+                        ok, err = False, blk
                 return r
             except Exception as e:
                 err = e
