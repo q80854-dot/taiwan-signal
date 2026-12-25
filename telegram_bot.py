@@ -1164,8 +1164,12 @@ def handle_update(update: Dict) -> Optional[str]:
         # ★ 2026-12-03 資安稽核（Codex 高嚴重度）：成交價寫在全站共用的訊號紀錄上，原本任何能跟 Bot 對話的人
         # 都能改寫（還能重複覆蓋）。改為只接受站主本人（TELEGRAM_CHAT_ID）與管理員；代號要完全相同、價格要是有限正數。
         _admins = {str(a) for a in (_load_subscribers().get("admin") or [])}
-        if chat_id not in _admins:
-            return "這個指令目前只開放站主回報成交價。"
+        # 2026-12-24 資安 PR-B：只看 chat.id 時，站主所在的群組裡任何成員都能下這個指令；改成只收私訊、
+        # 而且發訊人（from.id）就是這個對話本人
+        _chat = msg.get("chat") or {}
+        _from = str((msg.get("from") or {}).get("id", ""))
+        if chat_id not in _admins or _chat.get("type") != "private" or _from != chat_id:
+            return "這個指令目前只開放站主在私訊裡回報成交價。"
         parts = text.split()
         if len(parts) < 3:
             return "用法：/fill 股票代號 實際成交價\n例如：/fill 2330 985.5\n（會記錄在你目前該檔最新一筆未平倉訊號上，用來幫助未來校正系統的滑價估計）"

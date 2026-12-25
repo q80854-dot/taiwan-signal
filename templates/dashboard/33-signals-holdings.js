@@ -399,9 +399,9 @@ function ev9Draw(){
   const el=document.getElementById('ev9-body');if(!el)return;
   const seen=evLastSeen(),K={result:['結算','up'],news:['重大訊息','alert'],revenue:['月營收','warn'],system:['系統',''],signal:['訊號','solid-up'],risk:['風險','alert'],market:['市場公告','alert'],watch:['自選股異動','warn']};
   const own=document.documentElement.classList.contains('is-owner');   /* 會員：只有市場公告與自己的自選股，沒有 Telegram 推播 */
-  const kinds=[...new Set(_events.map(e=>e.kind||'system'))],f=_x9.ef,unread=_events.filter(e=>e.ts>seen).length;
-  const rows=_events.filter(e=>f==='all'?true:f==='unread'?e.ts>seen:(e.kind||'system')===f);
-  const tabs=`<div class="o-tabs">${[['all','全部 '+_events.length],['unread','未讀 '+unread],...kinds.map(k=>[k,(K[k]||[k])[0]])].map(([k,n])=>`<button class="tab${k===f?' on':''}" onclick="_x9.ef='${k}';ev9Draw()">${n}</button>`).join('')}</div>`;
+  const kinds=[...new Set(_events.map(e=>e.kind||'system'))],f=_x9.ef,unread=evUnreadMkt(seen),sysN=_events.filter(e=>e.ts>seen&&evIsSys(e)).length;   /* 12/24 P0-4：「未讀」只算非系統類，系統類另標 */
+  const rows=_events.filter(e=>f==='all'?true:f==='unread'?(e.ts>seen&&!evIsSys(e)):(e.kind||'system')===f);
+  const tabs=`<div class="o-tabs">${[['all','全部 '+_events.length],['unread','未讀 '+unread],...kinds.map(k=>[k,(K[k]||[k])[0]+(k==='system'&&sysN?` ${sysN}`:'')])].map(([k,n])=>`<button class="tab${k===f?' on':''}" onclick="_x9.ef='${k}';ev9Draw()">${n}</button>`).join('')}</div>`;
   const day=e=>x8Date(e.ts);let last='';
   const list=rows.length?rows.map(e=>{const d=day(e),hd=d!==last?(last=d,`<div class="x9-day">${d?d.replace(/-/g,'/')+'（'+x7Wk(d)+'）':''}</div>`):'',k=K[e.kind]||[e.kind||'通知',''],c=String(e.ticker||'').split('.')[0];
     return hd+`<div class="x9-ev${e.ts>seen?' new':''}"><span class="o-tag ${k[1]}">${v5E(k[0])}</span><div style="flex:1;min-width:0"><b>${escH(String(e.title||'').replace(/^[ℹ⚠️\s]+/,''))}</b>${e.body?`<p>${escH(e.body).replace(/追高風險 (low|mid|high)/g,(m,x)=>'追高風險 '+({low:'低',mid:'中',high:'高'})[x])}</p>`:''}</div><span class="x9-evm">${toTaipeiHM(e.ts)||''}${c?`<a class="o-lk" onclick="goToInstrument('${jsA(v5E(c))}')">看個股 →</a>`:''}</span></div>`;}).join(''):v5Empty(f==='unread'?'沒有未讀通知':'目前沒有通知',own?'訊號、結算、重大訊息與系統狀態會依時間排在這裡，換裝置也不會消失。':'全球市場重大波動公告，以及你的自選股重大訊息、收盤大漲大跌，會依時間排在這裡。');

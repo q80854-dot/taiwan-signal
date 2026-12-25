@@ -93,6 +93,12 @@ def describe() -> Dict:
 
 
 def _record(kind: str, name: str, before: Optional[float], after: Optional[float], secs: float):
+    if before is not None and after is not None and after - before >= TRIM_MB:
+        threading.Thread(target=trim, daemon=True, name="mem-trim").start()
+    _record_log(kind, name, before, after, secs)
+
+
+def _record_log(kind: str, name: str, before: Optional[float], after: Optional[float], secs: float):
     if before is None or after is None:
         return
     d = after - before
@@ -107,6 +113,46 @@ def _record(kind: str, name: str, before: Optional[float], after: Optional[float
 
 
 # ── 排程工作 ──
+# ★ 2026-12-24 穩定度：大量物件釋放後 glibc 常把空出來的記憶體留在行程裡（12/24 策略學習頁一次 +1.1 GB，之後一直停在
+# 約 1.27 GB、觸發 ≥60% 告警）。malloc_trim(0) 請 glibc 把可釋放的部分還給作業系統；不是 glibc（例如 macOS）就什麼都不做。
+# 只在單一工作／請求增量 ≥ TRIM_MB 後呼叫，且最多每 TRIM_GAP 秒一次（呼叫本身約數十毫秒）。
+TRIM_MB = 150
+TRIM_GAP = 60.0
+_trim = {"fn": None, "tried": False, "last": 0.0, "n": 0, "freed_mb": 0.0}
+
+
+def trim(force: bool = False) -> Optional[float]:
+    """請 glibc 歸還可釋放的記憶體。回傳釋放的 MB（量不到回 None）。"""
+    try:
+        if not _trim["tried"]:
+            _trim["tried"] = True
+            import ctypes
+            import ctypes.util
+            name = ctypes.util.find_library("c")
+            lib = ctypes.CDLL(name) if name else None
+            _trim["fn"] = getattr(lib, "malloc_trim", None) if lib else None
+        fn = _trim["fn"]
+        if fn is None:
+            return None
+        now = time.time()
+        with _lock:
+            if not force and now - _trim["last"] < TRIM_GAP:
+                return None
+            _trim["last"] = now
+        before = rss_mb()
+        fn(0)
+        after = rss_mb()
+        freed = (before - after) if (before is not None and after is not None) else None
+        _trim["n"] += 1
+        if freed is not None and freed > 0:
+            _trim["freed_mb"] += freed
+            if freed >= 20:
+                logger.info(f"記憶體歸還：malloc_trim 釋放 {freed:.0f} MB（{before:.0f}→{after:.0f} MB）")
+        return freed
+    except Exception:
+        return None
+
+
 def on_job_submitted(event):
     try:
         key = (getattr(event, "job_id", "?"), str(getattr(event, "scheduled_run_times", "") or ""))

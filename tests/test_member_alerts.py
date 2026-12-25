@@ -170,3 +170,78 @@ def test_watchlist_mis_overlay_owner_only_1224(monkeypatch):
     members._overlay_fresh_quotes(rows)
     assert rows[0]["price"] == 1111.0 and rows[0]["quote_source"] == "MIS"
     members._MIS_CACHE.clear()
+
+
+def _no_mis(monkeypatch, calls=None):
+    import realtime
+    monkeypatch.setattr(realtime, "hot_get", lambda codes=None, **k: {})
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: (calls.append(pairs) if calls is not None else None) or {})
+
+
+def test_alert_uses_snapshot_backup_when_mis_blocked_1224(monkeypatch):
+    """2026-12-24 站主指示：到價提醒用盤中價，MIS（新加坡）抓不到時改用快照裡已核對的備援價（富果／鉅亨／Yahoo）。"""
+    sub = "g-al-bk"
+    _wipe_all_alerts()
+    _fresh(sub)
+    members.set_alert(sub, "2330", "台積電", "TSE", "1050", None)
+    calls = []
+    _no_mis(monkeypatch, calls)
+    snap = {"quotes": {}, "quotes_cnyes": {"2330": [1080.0, 1000.0, 5, "10:31:00", _today()]}}
+    assert members.check_member_alerts(snap=snap) == 1
+    note = members.notes_of(sub)[0]
+    assert "現價 1080（鉅亨盤中報價）" in note["body"]
+    assert calls == []                      # 快照已有價：不再多打 MIS
+
+
+def test_alert_snapshot_rejects_old_day_and_prefers_mis_1224(monkeypatch):
+    sub = "g-al-bk2"
+    _wipe_all_alerts()
+    _fresh(sub)
+    members.set_alert(sub, "2330", "台積電", "TSE", "1050", None)
+    _no_mis(monkeypatch)
+    old = {"quotes_yahoo": {"2330": [1080.0, 1000.0, 5, "13:30:00", "2000-01-02"]}}
+    assert members.check_member_alerts(snap=old) == 0          # 舊日期的備援價不判斷
+    both = {"quotes": {"2330": [1000.0, 990.0, 5, "10:31:00", _today()]},
+            "quotes_yahoo": {"2330": [1080.0, 1000.0, 5, "10:31:00", _today()]}}
+    assert members.check_member_alerts(snap=both) == 0          # 官方 MIS 有今天的價時以官方為準
+
+
+def test_alert_hot_check_does_not_fetch_1224(monkeypatch):
+    """每 30 秒熱報價之後的檢查（network=False）只用已取得的報價，不多打外部來源。"""
+    import realtime
+    sub = "g-al-hot"
+    _wipe_all_alerts()
+    _fresh(sub)
+    members.set_alert(sub, "2330", "台積電", "TSE", None, "960")
+    calls = []
+    _no_mis(monkeypatch, calls)
+    assert members.check_member_alerts(network=False) == 0 and calls == []
+    monkeypatch.setattr(realtime, "hot_get", lambda codes=None, **k: {"2330": {"price": 950.0, "date": _today(), "hot_src": "fugle"}})
+    assert members.check_member_alerts(network=False) == 1 and calls == []
+    assert "現價 950（富果盤中報價）" in members.notes_of(sub)[0]["body"]
+
+
+def test_snapshot_job_passes_snapshot_to_alerts_1224(monkeypatch):
+    import scheduled_jobs, realtime, members as M, data_fetcher
+    got = {}
+    monkeypatch.setattr(realtime, "market_open", lambda: True)
+    monkeypatch.setattr(data_fetcher, "get_market_session", lambda: {"session": "open"})
+    monkeypatch.setattr(scheduled_jobs, "_take_snapshot", lambda **k: {"n_ok": 1, "tag": "S"})
+    monkeypatch.setattr(M, "check_member_alerts", lambda snap=None, network=True: got.setdefault("snap", snap) and 0)
+    scheduled_jobs.job_intraday_snapshot()
+    assert got["snap"] == {"n_ok": 1, "tag": "S"}
+
+
+def test_hot_alert_kick_single_flight_1224(monkeypatch):
+    import threading, scheduled_jobs, members as M
+    gate, ran = threading.Event(), []
+    monkeypatch.setattr(M, "check_member_alerts", lambda snap=None, network=True: ran.append(network) or gate.wait(2) and 0)
+    monkeypatch.setitem(scheduled_jobs._HOT_ALERT, "busy", False)
+    assert scheduled_jobs._hot_alerts_kick() is True
+    assert scheduled_jobs._hot_alerts_kick() is False        # 上一個還在跑：略過
+    gate.set()
+    for _ in range(100):
+        if not scheduled_jobs._HOT_ALERT["busy"]:
+            break
+        time.sleep(0.01)
+    assert ran == [False] and scheduled_jobs._HOT_ALERT["busy"] is False

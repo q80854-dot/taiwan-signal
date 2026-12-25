@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics", "market", "research", "public")
+ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics", "market", "research", "public", "trading")
 # 拆分之後才新增的路由（明確列出，其餘必須與拆分前快照完全相同）
 ADDED_AFTER_SPLIT = [
     ["/apple-touch-icon-precomposed.png", ["GET", "HEAD", "OPTIONS"], "apple_touch_icon"],   # 12/06 iOS 主畫面圖示
@@ -22,6 +22,18 @@ ADDED_AFTER_SPLIT = [
     ["/api/admin/scan_funnel", ["GET", "HEAD", "OPTIONS"], "api_admin_scan_funnel"],   # 12/08 篩選漏斗站主檢查
     ["/api/intraday/kline", ["GET", "HEAD", "OPTIONS"], "api_intraday_kline"],   # 12/08 加權指數當日 K 線
     ["/api/quotes/live", ["GET", "HEAD", "OPTIONS"], "api_quotes_live"],   # 12/09 重點清單 30 秒報價
+    # 12/24 交易安全中心（S 階段：TOTP、交易登入；不下單）
+    ["/trading", ["GET", "HEAD", "OPTIONS"], "trading_page"],
+    ["/api/trading/status", ["GET", "HEAD", "OPTIONS"], "api_trading_status"],
+    ["/api/trading/enroll/start", ["OPTIONS", "POST"], "api_trading_enroll_start"],
+    ["/api/trading/enroll/confirm", ["OPTIONS", "POST"], "api_trading_enroll_confirm"],
+    ["/api/trading/unlock", ["OPTIONS", "POST"], "api_trading_unlock"],
+    ["/api/trading/lock", ["OPTIONS", "POST"], "api_trading_lock"],
+    ["/api/trading/recover", ["OPTIONS", "POST"], "api_trading_recover"],
+    ["/api/admin/crawler", ["GET", "HEAD", "OPTIONS"], "api_admin_crawler"],   # 12/25 抓取模組站主監控
+    ["/api/admin/crawler/decide", ["OPTIONS", "POST"], "api_admin_crawler_decide"],        # 12/25 v2 學習提議決定
+    ["/api/admin/crawler/diag/<int:at_ms>", ["GET", "HEAD", "OPTIONS"], "api_admin_crawler_diag"],  # 12/25 v2 診斷包樣本
+    ["/api/admin/crawler/feedback", ["OPTIONS", "POST"], "api_admin_crawler_feedback"],    # 12/25 v2 事件回饋
 ]
 
 

@@ -661,8 +661,12 @@ async function fetchAutopsy(){
 // ===== 通知中心 =====
 let _events=[];
 function evLastSeen(){try{return localStorage.getItem('dashEvSeen')||'';}catch(e){return '';}}
+/* 2026-12-24 P0-4：鈴鐺、首頁的未讀數只算市場與自選股等通知；系統類（只有站主收得到）另計，不灌高首頁數字。
+   只排除明確標為 system 的；沒有分類的照舊算進去（寧可多算，不漏掉會員的通知）。 */
+function evIsSys(e){return !!e&&e.kind==='system';}
+function evUnreadMkt(seen){return _events.filter(e=>e.ts>seen&&!evIsSys(e)).length;}
 function updateEvBadge(){
-  const seen=evLastSeen();const n=_events.filter(e=>e.ts>seen).length;
+  const seen=evLastSeen();const n=evUnreadMkt(seen);
   const c=document.getElementById('bell-cnt');if(c){c.textContent=n>99?'99+':n;c.classList.toggle('on',n>0);}
   const b=document.getElementById('ev-count-badge');if(b){b.textContent=n||'';b.classList.toggle('hot',n>0);}
 }

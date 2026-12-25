@@ -147,18 +147,21 @@ def test_final_bars_retries_and_alerts_after_1600(monkeypatch):
     assert calls == []
 
 
-def test_mis_low_needs_two_runs_and_resets(monkeypatch):
+def test_mis_low_check_logs_only_never_alerts_1224(monkeypatch, caplog):
+    """2026-12-24 站主指示「要真的有問題再發通知」：_mis_low_check 只記日誌，不再發 Telegram（通知交給 source_watch）。"""
     import app as A
     import scheduled_jobs
     sent = []
-    monkeypatch.setattr(scheduled_jobs, "_alert_once", lambda key, msg, level="error", ttl_sec=0: sent.append(key) or True)
+    monkeypatch.setattr(scheduled_jobs, "_alert_once", lambda *a, **k: sent.append(a) or True)
     monkeypatch.setitem(A._MIS_LOW, "streak", 0)
     bad, good, t = {"n_ok": 300, "n_req": 2000, "coverage": 0.15}, {"n_ok": 1900, "n_req": 2000, "coverage": 0.97}, _Clock(10, 0)
-    A._mis_low_check(bad, t); assert sent == []
-    A._mis_low_check(good, t); A._mis_low_check(bad, t); assert sent == []
-    A._mis_low_check(bad, t); assert sent == ["mis_snapshot_low"]
+    with caplog.at_level("WARNING"):
+        A._mis_low_check(bad, t); A._mis_low_check(good, t); A._mis_low_check(bad, t)
+        assert A._MIS_LOW["streak"] == 1 and "連續" not in caplog.text
+        A._mis_low_check(bad, t)
+    assert sent == [] and "連續 2 輪 MIS 不足" in caplog.text and "使用者缺資料" in caplog.text
     monkeypatch.setitem(A._MIS_LOW, "streak", 5)
-    A._mis_low_check(bad, _Clock(13, 45)); assert sent == ["mis_snapshot_low"]   # 收盤後不判斷
+    A._mis_low_check(bad, _Clock(13, 45)); assert A._MIS_LOW["streak"] == 0      # 收盤後歸零
 
 
 def test_inst_lock_wait_is_bounded(monkeypatch):

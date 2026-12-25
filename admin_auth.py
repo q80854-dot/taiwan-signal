@@ -247,6 +247,26 @@ def _record_fail(ip):
         _gfails.append(now)
 
 
+def _notify_fail():
+    """2026-12-24 資安 PR-B（黑帽審查）：後台密碼輸錯原本只在維運中心顯示數字，站主不會即時知道。
+    能送出後台密碼的人一定已經有站主的 Google 登入，所以輸錯就值得通知；10 分鐘內只發一次（附近 15 分鐘次數），
+    背景送出，不拖慢請求、不洩漏 IP 或輸入的內容。"""
+    def run():
+        try:
+            import scheduled_jobs
+            n = fail_summary().get("recent", 0)
+            scheduled_jobs._alert_once("admin_login_fail", f"🔐 後台密碼輸入錯誤（近 15 分鐘 {n} 次）。"
+                                       "不是你本人的話，代表你的 Google 登入可能外洩：請到 Google 帳號登出所有裝置，並更換後台密碼。",
+                                       "warning", ttl_sec=600, private=True)
+        except Exception:
+            pass
+    _bg(run)
+
+
+def _bg(fn):
+    threading.Thread(target=fn, daemon=True, name="admin-fail-alert").start()
+
+
 def status():
     return jsonify({"configured": configured() or not REQUIRED, "authed": authed(), "required": REQUIRED})
 
@@ -266,6 +286,7 @@ def login():
     ok = hmac.compare_digest(hashlib.sha256(given.encode()).digest(), hashlib.sha256(_pw().encode()).digest())
     if not ok:
         _record_fail(ip)
+        _notify_fail()
         time.sleep(0.6)
         return jsonify({"error": "密碼不正確"}), 401
     with _lock:
@@ -314,9 +335,13 @@ def guard():
 def after(resp):
     """after_request：後台 API 回應一律不快取；已登入的請求順延 5 分鐘無動作期限。"""
     try:
-        if request.path.startswith(PROTECTED_PREFIXES) or request.path.startswith("/api/admin/"):
+        # 12/24：交易安全中心（/api/trading/*）的「按鈕操作」（POST）也算後台操作、順延閒置期限；
+        # 狀態查詢（GET，頁面每 30 秒自動輪詢）不順延，否則開著交易頁沒人操作，後台登入也永遠不會過期。
+        trading = request.path.startswith("/api/trading/")
+        if request.path.startswith(PROTECTED_PREFIXES) or request.path.startswith("/api/admin/") or trading:
             resp.headers["Cache-Control"] = "no-store"
             if REQUIRED and request.path not in ("/api/admin/logout", "/api/admin/login") \
+                    and not (trading and request.method != "POST") \
                     and COOKIE not in _cookies_set(resp):
                 nt = refresh(request.cookies.get(COOKIE, ""))
                 if nt:

@@ -373,12 +373,12 @@ def test_admin_logout_revokes_server_side(adm):
     tok = _cookie(c, adm.COOKIE)
     assert tok.startswith("v2.") and len(tok.split(".")[1]) >= 22      # 128-bit 隨機 session id
     assert adm.valid(tok)
-    assert c.post("/api/admin/ping").status_code == 200
-    assert c.post("/api/admin/logout").status_code == 200
+    assert c.post("/api/admin/ping", headers={"X-TS": "1"}).status_code == 200
+    assert c.post("/api/admin/logout", headers={"X-TS": "1"}).status_code == 200
     assert not adm.valid(tok), "登出後，被複製走的舊 cookie 也必須失效"
     c2 = A.app.test_client()
     c2.set_cookie(adm.COOKIE, tok)
-    assert c2.post("/api/admin/ping").status_code == 401
+    assert c2.post("/api/admin/ping", headers={"X-TS": "1"}).status_code == 401
 
 
 def test_admin_revoke_all_and_password_change(adm, monkeypatch):
@@ -458,14 +458,14 @@ def test_admin_logout_db_failure_keeps_cookie_and_reports(adm, monkeypatch):
     assert _admin_login(c).status_code == 200
     tok = _cookie(c, adm.COOKIE)
     monkeypatch.setattr(store, "delete_meta", lambda k: False)
-    r = c.post("/api/admin/logout")
+    r = c.post("/api/admin/logout", headers={"X-TS": "1"})
     assert r.status_code == 503 and not (r.get_json() or {}).get("ok")     # 不回報成功（5xx 內文由 protect 統一改寫）
     assert r.get_json().get("code") == "admin_logout_failed"                 # 固定代碼穿過 5xx 改寫，前端可辨識
     assert _cookie(c, adm.COOKIE) == tok and adm.valid(tok)
     monkeypatch.undo()
     monkeypatch.setattr(adm, "REQUIRED", True)
     monkeypatch.setenv("ADMIN_PASSWORD", "p2sec-strong-password")
-    assert c.post("/api/admin/logout").status_code == 200 and not adm.valid(tok)
+    assert c.post("/api/admin/logout", headers={"X-TS": "1"}).status_code == 200 and not adm.valid(tok)
 
 
 def test_admin_refresh_racing_revoke_all_stays_revoked(adm, monkeypatch):
@@ -561,7 +561,7 @@ def test_admin_relogin_revokes_previous_session(adm, monkeypatch):
     old = _cookie(c, adm.COOKIE)
     real_del = store.delete_meta
     monkeypatch.setattr(store, "delete_meta", lambda k: False)
-    assert c.post("/api/admin/logout").status_code == 503 and adm.valid(old)
+    assert c.post("/api/admin/logout", headers={"X-TS": "1"}).status_code == 503 and adm.valid(old)
     r = _admin_login(c)
     assert r.status_code == 503 and _cookie(c, adm.COOKIE) == old             # 撤銷不了：不發新的
     monkeypatch.setattr(store, "delete_meta", real_del)

@@ -430,7 +430,7 @@ def card_data(c: Dict, ctx: Dict) -> None:
     cnt = sh.get("counts") or {}
     kd = source_health.classify_down(sh) if srcs else {"crit": [], "off": [], "opt": [], "bak": []}
     down = [r.get("name") or r.get("host") for r in kd["crit"]]
-    minor = [r.get("name") or r.get("host") for r in kd["opt"] + kd["off"] + kd["bak"]]
+    minor = [r.get("name") or r.get("host") for r in kd["opt"] + kd["off"] + kd["bak"] + kd.get("sec", [])]
     if srcs:
         _fact(c, "外部來源", f"正常 {cnt.get('ok', 0)}、注意 {cnt.get('warn', 0) + cnt.get('limited', 0)}、"
                              f"中斷 {cnt.get('down', 0)}、未知 {cnt.get('unknown', 0)}")

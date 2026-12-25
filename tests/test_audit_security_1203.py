@@ -37,10 +37,10 @@ def test_fill_admin_exact_code_and_finite_price(monkeypatch):
     monkeypatch.setattr(state_store.store, "record_actual_fill", lambda i, p: wrote.append((i, p)) or True)
     monkeypatch.setattr(state_store.store, "get_pending_signals",
                         lambda: [{"id": 7, "code": "23301", "ticker": "23301.TW", "entry_price": 50, "direction": "buy"}])
-    assert "找不到" in tb.handle_update({"message": {"chat": {"id": 111}, "text": "/fill 2330 101"}})   # 不再用前綴比對
-    assert "合理" in tb.handle_update({"message": {"chat": {"id": 111}, "text": "/fill 23301 nan"}})
-    assert "合理" in tb.handle_update({"message": {"chat": {"id": 111}, "text": "/fill 23301 inf"}})
-    assert "已記錄" in tb.handle_update({"message": {"chat": {"id": 111}, "text": "/fill 23301 51"}})
+    assert "找不到" in tb.handle_update({"message": {"chat": {"id": 111, "type": "private"}, "from": {"id": 111}, "text": "/fill 2330 101"}})   # 不再用前綴比對
+    assert "合理" in tb.handle_update({"message": {"chat": {"id": 111, "type": "private"}, "from": {"id": 111}, "text": "/fill 23301 nan"}})
+    assert "合理" in tb.handle_update({"message": {"chat": {"id": 111, "type": "private"}, "from": {"id": 111}, "text": "/fill 23301 inf"}})
+    assert "已記錄" in tb.handle_update({"message": {"chat": {"id": 111, "type": "private"}, "from": {"id": 111}, "text": "/fill 23301 51"}})
     assert wrote == [(7, 51.0)]
 
 
