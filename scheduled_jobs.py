@@ -1752,11 +1752,11 @@ def _take_snapshot(save_live=True, save_bars=False):
         _nw = realtime.now_tpe()
         if realtime.hot_window(_nw) and _nw.hour * 60 + _nw.minute >= 9 * 60 + 5:
             import source_watch
-            _nm = snap.get("n_mis_today") or 0
-            _nok = snap.get("n_ok") or 0
-            _mis_ok = _nm > 0 and _nm * 2 >= _nok        # 12/17 審查：MIS 只回零星幾檔不算恢復，至少要佔成功檔數一半
-            source_watch.outcome("mis_snapshot", _mis_ok,
-                                 "" if _mis_ok else f"MIS 這一輪只有 {_nm} 檔今日報價（共 {_nok} 檔，其餘由備援補上）")
+            # 2026-12-24 站主指示「要真的有問題再發通知」：改看使用者實際拿到的資料（MIS＋已核對的備援合計），
+            # 不再看 MIS 本身。12/22～12/23 從新加坡 MIS 只拿到約一成多，鉅亨／Yahoo 補到九成以上，畫面正常，
+            # 卻每 30 分鐘發一次「MIS 不足」。MIS 單獨不足只記日誌、維運中心照實顯示，不發 Telegram。
+            _ok_users, _detail = _snapshot_users_ok(snap)
+            source_watch.outcome("mis_snapshot", _ok_users, _detail)
     except Exception as _e:
         logger.warning(f"source_watch(mis): {type(_e).__name__}")
     if save_live and snap["n_ok"] > 0:
@@ -1855,11 +1855,25 @@ def _take_snapshot(save_live=True, save_bars=False):
 
 
 _MIS_LOW = {"streak": 0}
+SNAP_USER_MIN_COVERAGE = 0.5      # 股票今日涵蓋率（含已核對的備援）低於五成才算使用者真的缺資料
+
+
+def _snapshot_users_ok(snap):
+    """這一輪快照使用者拿到的資料夠不夠：回 (夠不夠, 不夠時的說明)。涵蓋率含 MIS 與已逐檔核對的備援。"""
+    nok = snap.get("n_ok") or 0
+    cv = snap.get("coverage")
+    ok = nok > 0 and (cv is None or cv >= SNAP_USER_MIN_COVERAGE)
+    if ok:
+        return True, ""
+    _skip = "，這一輪開始時 MIS 在暫停中" if snap.get("mis_skipped") else ""
+    return False, (f"股票今日涵蓋率 {('—' if cv is None else f'{cv:.0%}')}（MIS {snap.get('n_mis_today') or 0} 檔、"
+                   f"富果 {snap.get('n_fugle') or 0}、鉅亨 {snap.get('n_cnyes') or 0}、Yahoo {snap.get('n_yahoo') or 0} 檔{_skip}）")
 
 
 def _mis_low_check(snap, now):
-    """2026-12-04 稽核 B10：盤中（09:05～13:30）連續兩輪（約 10 分鐘）股票涵蓋率低於五成或全部抓不到，
-    立即通知站主（原本只靠每小時健檢才會發現）。恢復後歸零；30 分鐘內同一狀況只通知一次。"""
+    """2026-12-04 稽核 B10：盤中（09:05～13:30）連續兩輪 MIS 不足或股票涵蓋率低於五成時記錄。
+    2026-12-24 站主指示「要真的有問題再發通知」：本函式只記日誌（約每 30 分鐘一次），不再發 Telegram；
+    使用者真的缺資料（含備援仍不到五成）由 source_watch 的 mis_snapshot 通知一次、恢復再通知一次。"""
     hm = now.hour * 60 + now.minute
     if hm < 9 * 60 + 5 or hm > 13 * 60 + 30:
         _MIS_LOW["streak"] = 0          # 時段外歸零，前一天收盤前的不足不會延續到隔天
@@ -1875,21 +1889,12 @@ def _mis_low_check(snap, now):
     else:
         mis_low = "n_mis_today" in snap and _nr and snap["n_mis_today"] * 2 < _nr
     _MIS_LOW["streak"] = _MIS_LOW["streak"] + 1 if (low or mis_low) else 0
-    if _MIS_LOW["streak"] >= 2:
+    if _MIS_LOW["streak"] >= 2 and _MIS_LOW["streak"] % 6 == 2:      # 約每 30 分鐘記一次日誌，不發通知
         _ny = (snap.get("n_cnyes") or 0) + (snap.get("n_yahoo") or 0) + (snap.get("n_fugle") or 0)
-        _skip = "（這一輪開始時 MIS 在暫停中）" if snap.get("mis_skipped") else ""
-        _alert_once("mis_snapshot_low",
-                    f"盤中即時報價連續 {_MIS_LOW['streak']} 輪 MIS 不足{_skip}（MIS 今日 {snap.get('n_mis_today', snap.get('n_ok', 0))}/{_nr} 檔"
-                    + (f"、MIS 股票涵蓋率 {_cvm}" if _cvm is not None else "")
-                    + (f"，備援補 {_ny} 檔（鉅亨 {snap.get('n_cnyes') or 0}、Yahoo {snap.get('n_yahoo') or 0}、富果 {snap.get('n_fugle') or 0}）"
-                       if _ny else ("，備援沒有補到（官方昨收底表不可用，備援無法逐檔核對而停用）"
-                                    if (snap.get("backup_check") or {}).get("off_prev") else "，備援沒有補到")) +
-                    f"，股票今日涵蓋率 {cv if cv is not None else '—'}）。\n"
-                    + ("影響：盤中報價暫由備援來源顯示並標示來源（只供畫面，不寫入收盤日 K）。\n" if (_ny and not low) else
-                       "影響：會員看到的盤中報價標示為「部分資料」，盤中檢查與到價提醒可能延遲。\n") +
-                    "系統處置：每 5 分鐘自動重抓，MIS 斷路器會自動降速重試。\n"
-                    "建議：看 Render log「盤中快照」字樣與證交所 MIS 是否限流。",
-                    "warning", ttl_sec=1800)
+        logger.warning(f"盤中即時報價連續 {_MIS_LOW['streak']} 輪 MIS 不足（MIS 今日 {snap.get('n_mis_today', snap.get('n_ok', 0))}/{_nr} 檔"
+                       + (f"、MIS 股票涵蓋率 {_cvm}" if _cvm is not None else "")
+                       + f"，備援補 {_ny} 檔，股票今日涵蓋率 {cv if cv is not None else '—'}）"
+                       + ("；使用者缺資料，通知由 source_watch 發" if low else "；備援已補上，不通知"))
 
 
 _HOT_LOG = {"n": 0, "zero": 0}
@@ -2026,6 +2031,33 @@ def _hot_holiday() -> bool:
     return _HOT_HOL["hol"]
 
 
+_HOT_ALERT = {"busy": False}
+
+
+def _hot_alerts_kick() -> bool:
+    """背景檢查到價提醒（只用熱報價，不對外抓）。熱報價排程本身不同步讀資料庫（讀取卡住會錯過下一輪），
+    所以放背景執行緒，同時只跑一個；上一個還沒結束就略過這一輪。"""
+    if _HOT_ALERT["busy"]:
+        return False
+    _HOT_ALERT["busy"] = True
+
+    def _run():
+        try:
+            import members
+            members.check_member_alerts(network=False)
+        except Exception as e:
+            logger.warning(f"熱報價：到價提醒檢查失敗 {type(e).__name__}")
+        finally:
+            _HOT_ALERT["busy"] = False
+    try:
+        threading.Thread(target=_run, daemon=True, name="hot-alerts").start()
+        return True
+    except Exception as e:
+        _HOT_ALERT["busy"] = False
+        logger.warning(f"熱報價：到價提醒背景檢查無法啟動 {type(e).__name__}")
+        return False
+
+
 def job_hot_quotes():
     """2026-12-09 站主核准：重點清單每 30 秒更新盤中即時報價（只供畫面顯示；見 realtime.hot_refresh）。
     公開清單（今日成交值前 100 檔）與基本清單（進行中訊號、站主自選股）分開抓；會員的要求不影響抓什麼。"""
@@ -2041,6 +2073,8 @@ def job_hot_quotes():
     if r.get("skipped"):
         return
     _HOT_LOG["n"] += 1
+    if _HOT_LOG["n"] % 2 == 0:              # 2026-12-24：約每分鐘用熱報價檢查一次到價提醒（不多打外部來源），降低延遲
+        _hot_alerts_kick()
     _HOT_LOG["zero"] = _HOT_LOG["zero"] + 1 if not ((r.get("pub_ok") or 0) + (r.get("base_ok") or 0)) else 0
     _msg = (f"公開清單 {r.get('pub_ok')}/{r.get('pool')} 檔、基本清單 {r.get('base_ok')}/{r.get('base')} 檔、"
             f"鉅亨補 {r.get('cnyes')} 檔、耗時 {r.get('secs')}s"
@@ -2060,15 +2094,17 @@ def job_intraday_snapshot():
     from data_fetcher import get_market_session
     if get_market_session().get("session") == "holiday":
         return
+    _snap = None
     try:
         _n = realtime.now_tpe()
-        _take_snapshot(save_live=True, save_bars=(_n.hour * 60 + _n.minute >= 13 * 60 + 33))
+        _snap = _take_snapshot(save_live=True, save_bars=(_n.hour * 60 + _n.minute >= 13 * 60 + 33))
     except Exception as e:
         logger.error(f"job_intraday_snapshot: {e}", exc_info=True)
     # 會員到價提醒：盤中（本工作每 5 分鐘、已排除假日）順便檢查一次，到價就寫會員站內通知。
+    # 2026-12-24：用這一輪快照的價（MIS 抓不到的由富果／鉅亨／Yahoo 補，已逐檔核對），不再只靠 MIS。
     try:
         import members
-        members.check_member_alerts()
+        members.check_member_alerts(snap=_snap)
     except Exception as e:
         logger.warning(f"job_intraday_snapshot: 會員到價提醒檢查失敗 {e}")
 

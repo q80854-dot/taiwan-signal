@@ -260,7 +260,7 @@ async function loadWatchlist(){
     let old=[];try{old=JSON.parse(localStorage.getItem('dashWatchlist')||'[]');}catch(e){}
     const have=new Set(_wl.map(w=>w.ticker));
     for(const w of old){if(w&&w.ticker&&!have.has(w.ticker)){
-      await fetch('/api/watchlist',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticker:w.ticker,code:w.code,name:w.name})});}}
+      await fetch('/api/watchlist',{method:'POST',headers:{'Content-Type':'application/json','X-TS':'1'},body:JSON.stringify({ticker:w.ticker,code:w.code,name:w.name})});}}
     if(old.length){const d2=await(await fetch('/api/watchlist',{cache:'no-store'})).json();_wl=d2.watchlist||[];try{localStorage.removeItem('dashWatchlist');}catch(e){}}
     setEl('wl-count-badge',_wl.length);
     renderLatestSignals(_signals||[]);renderSignals();
@@ -272,12 +272,12 @@ function toggleWatchlistByTicker(ticker){
   let list=getWatchlist();
   if(list.some(w=>w.ticker===ticker)){
     list=list.filter(w=>w.ticker!==ticker);
-    fetch('/api/watchlist?ticker='+encodeURIComponent(ticker),{method:'DELETE'}).catch(()=>{});
+    fetch('/api/watchlist?ticker='+encodeURIComponent(ticker),{method:'DELETE',headers:{'X-TS':'1'}}).catch(()=>{});
   }else{
     const sig=(_signals||[]).find(s=>s.ticker===ticker);
     const it={ticker,code:sig?.code||ticker.split('.')[0],name:sig?.name||ticker,added_at:new Date().toISOString()};
     list.push(it);
-    fetch('/api/watchlist',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(it)}).catch(()=>{});
+    fetch('/api/watchlist',{method:'POST',headers:{'Content-Type':'application/json','X-TS':'1'},body:JSON.stringify(it)}).catch(()=>{});
   }
   saveWatchlist(list);
   renderLatestSignals(_signals||[]);renderSignals();

@@ -180,6 +180,9 @@ function loginWall(){
   #login-wall .lp-tl:hover{text-decoration-thickness:2px}
   #login-wall .lp-tl b{font-family:var(--num);font-weight:600}
   #login-wall .lp-note{margin:16px 0 0;font:400 14px/1.6 var(--sans);color:var(--faint)}
+  /* 2026-12-24 防詐提醒（富途做法）：登入頁第一屏常駐，用既有的提醒底色，不用紅色警告 */
+  #login-wall .lp-safe{margin:14px 0 0;padding:10px 14px;border-left:3px solid var(--rule);background:var(--notice);color:var(--notice-ink);font:400 14px/1.6 var(--sans);max-width:62ch}
+  #login-wall .lp-safe b{display:block;font-weight:600;margin-bottom:2px}
   /* 研究簡報（首屏右側，本頁唯一的重點視覺） */
   #login-wall .lp-brief-wrap{position:relative}
   #login-wall .lp-brief-wrap::before{content:"";position:absolute;inset:-40px -30px -30px;z-index:0;pointer-events:none;background:radial-gradient(60% 55% at 60% 20%,rgba(18,59,102,.13),transparent 70%)}
@@ -443,6 +446,7 @@ function loginWall(){
         <p class="lp-dq num" id="lp-dq" hidden></p>
         <div class="lp-cta">${gBtn('')}<a class="lp-tl" href="#lp-brief" id="lp-mini">查看掃描摘要</a><a class="lp-tl" href="#lp-rspec">風控規格</a></div>
         <p class="lp-note">免費使用。登入會前往 Google 驗證身分，本站不保存你的密碼。登入即表示你同意<a href="/terms">服務條款</a>與<a href="/privacy">隱私說明</a>。</p>
+        <p class="lp-safe" role="note"><b>防詐提醒</b>Taiwan Signal 只用 Google 登入，不會用電話、簡訊、LINE 或電子郵件向你索取密碼、驗證碼或券商帳號，也不會邀你加入投資群組或要求轉帳匯款。收到這類訊息請直接忽略，可撥 165 反詐騙專線查證。</p>
       </div>
       <div>
         <div class="lp-brief-wrap"><aside class="lp-brief" id="lp-brief" tabindex="-1" aria-labelledby="lp-brief-h">

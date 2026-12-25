@@ -147,12 +147,18 @@ function v5Chart(){
     +(subs.length<KL_SUB_MAX?`<label class="r-sel"><span>＋副圖</span><select onchange="v5SubAdd(this.value)" aria-label="新增副圖指標"><option value="">選擇指標</option>${KL_SUBS.filter(([k])=>!subs.includes(k)).map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select></label>`:`<span class="kl-note">副圖最多 ${KL_SUB_MAX} 個</span>`)+`</div>`;
   const subSel=subChips;
   /* 窄螢幕：區間、疊圖改下拉選單，控制列從 5 行壓到 3 行，不把 K 線推出第一個畫面 */
-  const _rgItems=RG.some(([n])=>n===rgCur)?RG:[[rgCur,`${N} 根`],...RG];
+  /* 2026-12-24 P0-1：區間按鈕直接印該區間的漲跌（同一份還原價，最新一根對 n 根之前；「全部」對第一根）。
+     算不出（缺價、基準為 0）就不印，不補值。 */
+  const _rgRet=n=>{const L=all.length,a=all[L-1]&&all[L-1].c,b0=n?all[L-1-n]:all[0],b=b0&&b0.c;
+    return (a!=null&&b!=null&&isFinite(a)&&isFinite(b)&&b>0&&L>1)?(a/b-1)*100:null;};
+  const _rgLab=(n,t)=>{const r=_rgRet(n);return r==null?t:`${t}<span class="rg-r ${v5C(r)}">${v5SP(r,1)}</span>`;};
+  const _rgOpt=(n,t)=>{const r=_rgRet(n);return r==null?t:`${t}（${v5SP(r,1)}）`;};
+  const _rgItems=(RG.some(([n])=>n===rgCur)?RG:[[rgCur,`${N} 根`],...RG]).map(([n,t])=>[n,RG.some(([m])=>m===n)?_rgOpt(n,t):t]);
   const ctl=_nar
     ?v5Tl('per',[['d','日'],['w','週'],['m','月']],per)+sel('區間','顯示區間','v5Rng(+this.value)',_rgItems,rgCur)
       +zoom+ovTg+subSel
     :v5Tl('per',[['d','日'],['w','週'],['m','月']],per)
-      +`<div class="r-tl">${RG.map(([n,t])=>btn(rgCur===n,t,`v5Rng(${n})`)).join('')}</div>`
+      +`<div class="r-tl" title="括號內為該區間漲跌（還原價，含除權息）">${RG.map(([n,t])=>btn(rgCur===n,_rgLab(n,t),`v5Rng(${n})`)).join('')}</div>`
       +zoom+ovTg+subSel;
   document.querySelectorAll('.v5-ctl').forEach(c=>c.innerHTML=ctl);
   const more=N<all.length,hint=more?(_nar?'左右滑動平移・兩指縮放・點一下看數值':'拖曳平移・雙擊回預設・Ctrl／⌘＋滾輪縮放・方向鍵也可以'):'';

@@ -57,6 +57,29 @@ def _isolate_llm_usage_spool(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _reset_learning_rows():
+    """策略學習共用的影子訊號列（learning._rows_cache，12/24 穩定度）是模組層快取：每個測試從空的開始，
+    避免前一個測試寫入／讀到的列被下一個測試重用。"""
+    m = sys.modules.get("learning")
+    if m is not None and hasattr(m, "_rows_cache"):
+        m._rows_cache.clear()
+    yield
+    m = sys.modules.get("learning")
+    if m is not None and hasattr(m, "_rows_cache"):
+        m._rows_cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def _reset_member_revoked():
+    """單次登出作廢名單（members._REVOKED，12/24 PR-B）是模組層狀態：前一個測試作廢的 cookie 不可影響後面的測試。"""
+    m = sys.modules.get("members")
+    if m is not None and hasattr(m, "_REVOKED"):
+        # loaded=True：不從（測試間共用的）資料庫載回別的測試作廢的 cookie；要驗證資料庫保存的測試自己改回 False
+        m._REVOKED.update(loaded=True, h={}, **{"try": 0.0})
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _reset_source_watch():
     """資料來源連續失敗計數（source_watch，2026-12-17）是模組層狀態：前一個測試累積的失敗／已告警，
     會讓後面測試多出一則「已恢復」通知。每個測試前歸零。"""

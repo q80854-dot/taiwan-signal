@@ -135,7 +135,7 @@ def test_bull_reasons_exclude_negative_tags_and_zero_chips():
 
 def test_header_score_synced_on_redraw():
     s = _dash()
-    assert 'id="v5-hd-score"' in s and "hs.textContent=ok?'系統評分 '+sc2.tot:''" in s
+    assert 'id="v5-hd-score"' in s and "hs.innerHTML=ok?v5HdScore(sc2):''" in s and '<small>系統評分</small> <strong>' in s
 
 
 # ── 其他 ──

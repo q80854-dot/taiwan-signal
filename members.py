@@ -168,6 +168,9 @@ def ensure_tables():
         CREATE TABLE IF NOT EXISTS member_consent (
             sub TEXT, ver TEXT, at TEXT, PRIMARY KEY (sub, ver)
         );
+        CREATE TABLE IF NOT EXISTS member_revoked (
+            h TEXT PRIMARY KEY, exp BIGINT
+        );
     """
     with _store()._conn() as conn:
         conn.executescript(ddl)
@@ -511,9 +514,43 @@ def mark_notes_read(sub: str, ids=None) -> int:
         return cur.rowcount if cur.rowcount is not None else 0
 
 
-def check_member_alerts() -> int:
+_SRC_ZH = {"mis": "證交所", "fugle": "富果", "cnyes": "鉅亨", "yahoo": "Yahoo"}
+
+
+def _alert_prices(pairs, snap=None, network=True, today=None):
+    """到價提醒用的盤中價：code → (價格, 來源代號)。只收「今天」的成交價（開盤前 MIS 可能回上一交易日的價，Codex 12/04）。
+    2026-12-24 站主指示：到價提醒要用盤中價判斷，MIS 從新加坡抓不到時改用備援。依序：
+    ① 30 秒熱報價（MIS 或已通過核對的備援，45 秒內）；② 這一輪 5 分鐘全市場快照（MIS → 富果 → 鉅亨 → Yahoo，備援已逐檔核對）；
+    ③ 前兩者都沒有的代號才直接問 MIS（network=False 時不對外抓）。"""
+    codes = {c for c, _ in pairs}
+    out = {}
+    try:
+        import realtime
+        for c, q in (realtime.hot_get(codes) or {}).items():
+            if q.get("price") and q.get("date") == today:
+                out[c] = (float(q["price"]), q.get("hot_src") or "mis")
+    except Exception as e:
+        logger.warning(f"check_member_alerts: 熱報價讀取失敗 {type(e).__name__}")
+    if snap:
+        for key, src in (("quotes", "mis"), ("quotes_fugle", "fugle"), ("quotes_cnyes", "cnyes"), ("quotes_yahoo", "yahoo")):
+            for c, row in (snap.get(key) or {}).items():
+                if c in codes and c not in out and row and row[0] and len(row) > 4 and row[4] == today:
+                    out[c] = (float(row[0]), src)
+    need = [(c, m) for c, m in pairs if c not in out]
+    if need and network:
+        try:
+            import realtime
+            for c, q in (realtime.fetch_mis(need) or {}).items():
+                if q and q.get("price") and q.get("date") == today:
+                    out[c] = (float(q["price"]), "mis")
+        except Exception as e:
+            logger.warning(f"check_member_alerts: 取即時價失敗 {type(e).__name__}")
+    return out
+
+
+def check_member_alerts(snap=None, network=True) -> int:
     """盤中檢查所有會員到價提醒，到價就寫站內通知（同方向每天最多一次）。回傳發出的通知數。
-    由排程在交易時段呼叫；用證交所官方即時行情（與自選股顯示同一來源）。"""
+    排程：每 5 分鐘全市場快照之後（帶 snap）、以及每 30 秒熱報價之後（network=False，只用已取得的報價，不多打外部來源）。"""
     ensure_tables()
     today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
     with _store()._conn() as conn:
@@ -522,36 +559,28 @@ def check_member_alerts() -> int:
         return 0
     rows = [dict(r) for r in rows]
     pairs = {(r["code"], (r["market"] or "TSE")) for r in rows}
-    try:
-        import realtime
-        quotes = realtime.fetch_mis(list(pairs)) or {}
-    except Exception as e:
-        logger.warning(f"check_member_alerts: 取即時價失敗 {e}")
-        return 0
+    prices = _alert_prices(pairs, snap=snap, network=network, today=today)
     sent = 0
     for r in rows:
-        q = quotes.get(r["code"]) or {}
-        price = q.get("price")
-        if not price:
+        got = prices.get(r["code"])
+        if not got:
             continue
-        # 2026-12-04 Codex 審查：開盤前 MIS 可能仍回上一交易日的成交價（date＝前一日）。
-        # 只用「今天」的成交價判斷到價，否則會用上一交易日的舊價發今天的通知、並把當天額度用掉。
-        if q.get("date") != today:
-            continue
+        price, src = got
         try:
             fired = json.loads(r["fired"]) if r.get("fired") else {}
         except Exception:
             fired = {}
         name = r.get("name") or r["code"]
+        basis = f"現價 {price:g}（{_SRC_ZH.get(src, src)}盤中報價）"
         hit = None
         if r.get("target") and price >= r["target"] and fired.get("target") != today:
             hit = "target"
             add_note(r["sub"], "price_up", f"🔔 {name}（{r['code']}）到目標價",
-                     f"現價 {price} 已達你設定的目標價 {r['target']}。", r["code"])
+                     f"{basis}已達你設定的目標價 {r['target']}。", r["code"])
         elif r.get("stop") and price <= r["stop"] and fired.get("stop") != today:
             hit = "stop"
             add_note(r["sub"], "price_down", f"⚠️ {name}（{r['code']}）跌破停損價",
-                     f"現價 {price} 已跌破你設定的停損價 {r['stop']}。", r["code"])
+                     f"{basis}已跌破你設定的停損價 {r['stop']}。", r["code"])
         if hit:
             fired[hit] = today
             with _store()._conn() as conn:
@@ -587,10 +616,57 @@ def effective_disabled(st: dict) -> bool:
     return bool(st.get("disabled")) or _suspended(st)
 
 
+_REVOKED = {"loaded": False, "h": {}, "try": 0.0}     # 單次登出作廢的 cookie（雜湊 → 到期時間）；單一 worker
+
+
+def _cookie_h(tok: str) -> str:
+    return hmac.new(_key(), ("revoked|" + (tok or "")).encode(), hashlib.sha256).hexdigest()
+
+
+def _is_revoked(tok: str) -> bool:
+    """2026-12-24 資安 PR-B：單次登出後，這張 cookie 在伺服器端也作廢（原本只刪瀏覽器裡的，複製出去的副本還能用 30 天）。
+    名單啟動後第一次用到時從資料庫載入一次（之後登出直接加進記憶體）；載入失敗不擋登入（下一次請求再載），
+    其餘的身分檢查（簽章、期限、停權、登出全部裝置）照常有效。"""
+    now = time.time()
+    if not _REVOKED["loaded"] and now - _REVOKED["try"] >= 30:
+        _REVOKED["try"] = now
+        try:
+            with _store()._conn() as conn:
+                rows = conn.execute("SELECT h, exp FROM member_revoked WHERE exp > ?", (int(now),)).fetchall()
+            _REVOKED["h"].update({dict(r)["h"]: int(dict(r)["exp"]) for r in rows})
+            _REVOKED["loaded"] = True
+        except Exception as e:
+            logger.warning(f"member_revoked 載入失敗，稍後再試: {type(e).__name__}")
+    return _cookie_h(tok) in _REVOKED["h"]
+
+
+def revoke_cookie(tok: str) -> bool:
+    """把這張登入 cookie 加進作廢名單（記憶體立即生效、資料庫保存到 cookie 本身到期）。回傳資料庫是否寫入成功。"""
+    p = unsign(tok)
+    if not p:
+        return True                      # 本來就無效，不用記
+    h, exp = _cookie_h(tok), int(p.get("exp") or 0)
+    _REVOKED["h"][h] = exp
+    now = int(time.time())
+    for k in [k for k, e in list(_REVOKED["h"].items()) if e <= now]:
+        _REVOKED["h"].pop(k, None)
+    try:
+        with _store()._conn() as conn:
+            conn.execute("DELETE FROM member_revoked WHERE exp <= ?", (now,))
+            conn.execute("INSERT INTO member_revoked (h, exp) VALUES (?, ?) ON CONFLICT (h) DO NOTHING", (h, exp))
+        return True
+    except Exception as e:
+        logger.error(f"member_revoked 寫入失敗（本程序內仍已作廢，重新部署後會恢復有效）: {type(e).__name__}")
+        return False
+
+
 def current_member():
     """登入中的會員；cookie 簽名不對、已過期、被停權、或已被「登出全部裝置」作廢，都視為未登入。"""
-    p = unsign(request.cookies.get(COOKIE, ""))
+    tok = request.cookies.get(COOKIE, "")
+    p = unsign(tok)
     if not p or not p.get("sub"):
+        return None
+    if _is_revoked(tok):
         return None
     m, st = _member_cached(p["sub"])
     if not m:
@@ -776,7 +852,8 @@ _OWNER_ONLY_GET = ("/api/health", "/api/settings", "/api/audit", "/api/diagnosti
                    "/api/watchlist",  # 2026-11-28 資安稽核：單人模式站主自選股（含 note），非站主不應讀；會員用 /api/my/watchlist
                    # 2026-12-03 上線前隱私／資安稽核：資料來源額度與錯誤狀態屬系統內部資訊，只給站主
                    # （/api/finmind/status 原本只掛 admin_required，ADMIN_AUTH_REQUIRED=0 時等於沒保護）
-                   "/api/finmind/status", "/api/source_health")
+                   "/api/finmind/status", "/api/source_health",
+                   "/api/trading")    # 2026-12-24 交易安全中心：縱深防禦（本身另有 sub＋後台＋TOTP 檢查，不符回 404）
 # 2026-12-06 NEW-10（站主核准）：原始碼不再寫死站主 email，站主名單只讀環境變數 OWNER_EMAILS（逗號分隔）。
 # 沒設定時沒有任何人是站主（fail-closed），並由正式環境自檢（health._check_prod_config）標為失敗、記錯誤日誌。
 DEFAULT_OWNER = ""
@@ -1235,7 +1312,12 @@ def api_me():
         m = current_member()
     except Exception as e:
         logger.warning(f"/api/me: {e}")
-    return jsonify({"login_enabled": True, "user": ({"name": m.get("name") or m.get("email"), "email": m.get("email"), "owner": is_owner(m)} if m else None)})
+    u = None
+    if m:
+        u = {"name": m.get("name") or m.get("email"), "email": m.get("email"), "owner": is_owner(m)}
+        if u["owner"]:
+            u["sub"] = m.get("sub")      # 12/24：站主設定 TRADING_OWNER_SUB 用（自己的 Google 帳號編號，只回給站主本人）
+    return jsonify({"login_enabled": True, "user": u})
 
 
 @bp.route("/auth/google")
@@ -1321,7 +1403,8 @@ def auth_callback():
             record_login(sub, claims.get("email", ""), False, "disabled")
             return redirect("/?login=banned")
         tok = sign({"sub": sub, "exp": int(time.time()) + SESSION_TTL, "iat": int(time.time()),
-                    "v": int(st.get("sess_ver") or 0), "g": _gen(m)}) if m else None
+                    "v": int(st.get("sess_ver") or 0), "g": _gen(m),
+                    "j": secrets.token_hex(8)}) if m else None     # 12/24 PR-B：每次登入的 cookie 都不同（單次登出作廢不會誤傷新登入）
     except Exception as e:
         logger.warning(f"auth_callback sign: {type(e).__name__}")
         tok = None
@@ -1344,6 +1427,13 @@ def auth_callback():
 def auth_logout():
     if request.headers.get("X-TS") != "1":
         return jsonify({"error": "請求來源不正確"}), 403
+    # 2026-12-24 交易安全中心：綁在這一次會員登入上的交易登入一起在伺服器端作廢（不只刪瀏覽器 cookie）
+    try:
+        import trading_auth
+        trading_auth.revoke_member_bind(request.cookies.get(COOKIE, ""))
+    except Exception as e:
+        logger.warning(f"auth_logout trading revoke: {type(e).__name__}")
+    revoke_cookie(request.cookies.get(COOKIE, ""))
     resp = jsonify({"ok": True})
     resp.delete_cookie(COOKIE, path="/")
     return resp

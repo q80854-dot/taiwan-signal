@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402  由 app.py 後段匯入；app 已在 sys.modules（見 app.py 的 setdefault）
 from flask import jsonify, request
 
-__all__ = ['api_admin_deliveries', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend']
+__all__ = ['api_admin_deliveries', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_diag']
 
 @_core.app.route("/api/admin/deliveries")
 def api_admin_deliveries():
@@ -128,11 +128,16 @@ def api_admin_login():
 
 @_core.app.route("/api/admin/ping", methods=["POST"])
 def api_admin_ping():
+    # 2026-12-24 資安 PR-B：會順延／結束後台登入的請求也要求自訂標頭（跨站表單帶不了），與其他站主動作一致
+    if _core.request.headers.get("X-TS") != "1":
+        return _core.jsonify({"error": "請求來源不正確"}), 403
     return _core.admin_auth.ping()
 
 
 @_core.app.route("/api/admin/logout", methods=["POST"])
 def api_admin_logout():
+    if _core.request.headers.get("X-TS") != "1":
+        return _core.jsonify({"error": "請求來源不正確"}), 403
     return _core.admin_auth.logout()
 
 
@@ -407,6 +412,100 @@ def api_admin_data_gaps():
     """站主：個股研究資料缺漏自動偵測統計（近 1 小時／24 小時）：主來源失敗、官方補上、仍缺。"""
     import official_pack
     return jsonify({"h1": official_pack.stats(3600), "h24": official_pack.stats(86400)})
+
+
+@_core.app.route("/api/admin/crawler")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_crawler():
+    """2026-12-25 抓取模組監控（站主專用）：每項資料的日期與應有日期、目前用哪個來源、是否在用備援、單一來源、
+    處理中的抓取、學到的公布時間、來源排名建議、診斷包。只讀記憶體與資料庫，不對外連線；等待上限 5 秒，
+    等不到回上一份（標 stale），都沒有回 503 load_pending。"""
+    try:
+        import crawler.monitor as _cm
+        out, lg = _core._bounded_payload("admin_crawler", _cm.snapshot, 5.0, fresh_ttl=15.0)
+        if lg:
+            out = dict(out, stale=True, fetched_at=lg.get("fetched_at"))
+        return jsonify(out)
+    except Exception as e:
+        if type(e).__name__ == "Pending":
+            return _core._pending_response("抓取監控")
+        _core.logger.warning(f"api_admin_crawler: {e}")
+        return jsonify({"error": "抓取監控暫時讀不到"}), 503
+
+
+def _crawler_view_expire():
+    """站主按了回饋／決定後，監控頁下一次讀取要看到新狀態：把 15 秒內的暫存標成過期（仍保留當沿用備份）。"""
+    try:
+        with _core._VIEW_LAST_LOCK:
+            lg = _core._VIEW_LAST.get("admin_crawler")
+            if lg:
+                _core._VIEW_LAST["admin_crawler"] = (lg[0] - 3600.0 if lg[0] > 3600 else 0.0, lg[1])
+    except Exception:
+        pass
+
+
+@_core.app.route("/api/admin/crawler/feedback", methods=["POST"])
+@_core.owner_action("crawler_feedback")
+def api_admin_crawler_feedback():
+    """站主對抓取事件的回饋（已知道／預期內／誤報／真問題）。只影響監控頁之後怎麼顯示與提議，不改正式抓取與資料。"""
+    try:
+        from crawler import incidents
+        b = request.get_json(silent=True) or {}
+        iid, label = str(b.get("id") or "")[:16], str(b.get("label") or "")
+        if not iid.isalnum() or label not in incidents.LABELS:
+            return jsonify({"error": "參數不正確"}), 400
+        r = incidents.set_feedback(iid, label, str(b.get("note") or ""))
+        _crawler_view_expire()
+        return jsonify({"ok": True, "label_zh": incidents.LABELS[label], "at": r["at"]})
+    except Exception as e:
+        _core.logger.warning(f"api_admin_crawler_feedback: {e}")
+        return jsonify({"error": "回饋沒有存成功"}), 503
+
+
+@_core.app.route("/api/admin/crawler/decide", methods=["POST"])
+@_core.owner_action("crawler_decide")
+def api_admin_crawler_decide():
+    """站主對學習提議的決定（同意／不採用／改回待決定）。只記錄決定；正式改動要經 PR、測試、部署。"""
+    try:
+        import crawler.monitor as _cm
+        from crawler import proposals
+        b = request.get_json(silent=True) or {}
+        pid, st = str(b.get("id") or "")[:16], str(b.get("status") or "")
+        if not pid.isalnum() or st not in ("approved", "rejected", "pending"):
+            return jsonify({"error": "參數不正確"}), 400
+        pr = b.get("pr")
+        pr = int(pr) if isinstance(pr, (int, str)) and str(pr).isdigit() and 0 < int(pr) < 10 ** 6 else None
+        snap = _cm.snapshot()
+        p = proposals.find(pid, snap["items"], snap["incidents"])
+        if not p:
+            return jsonify({"error": "找不到這則提議（條件可能已消失）"}), 404
+        r = proposals.decide(pid, st, str(b.get("note") or ""), pr, p)
+        _crawler_view_expire()
+        return jsonify({"ok": True, "status_zh": proposals.STATUS_ZH[st], "at": r["at"]})
+    except Exception as e:
+        _core.logger.warning(f"api_admin_crawler_decide: {e}")
+        return jsonify({"error": "決定沒有存成功"}), 503
+
+
+@_core.app.route("/api/admin/crawler/diag/<int:at_ms>")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_crawler_diag(at_ms):
+    """診斷包的失敗樣本（已去除金鑰、信箱、權杖等敏感字樣，最多 2 KB）。只給站主。"""
+    try:
+        from state_store import store
+        import crawler.registry as _reg
+        for d in reversed(list(store.get_meta("crawler_diag") or [])):
+            if int(round(float(d.get("at") or 0) * 1000)) == at_ms:
+                return jsonify({"at": d.get("at"), "kind": d.get("kind"), "code": d.get("code"), "ctype": d.get("ctype"),
+                                "detail": d.get("detail"), "sample": d.get("sample") or "",
+                                "item": _reg.get(d.get("item") or "").get("name", d.get("item")),
+                                "source": _reg.source_name(d.get("item") or "", d.get("source") or "")})
+        return jsonify({"error": "找不到這份診斷包（可能已被較新的取代）"}), 404
+    except Exception as e:
+        _core.logger.warning(f"api_admin_crawler_diag: {e}")
+        return jsonify({"error": "診斷包暫時讀不到"}), 503
 
 
 @_core.app.route("/api/admin/deliveries/<int:row_id>/resend", methods=["POST"])

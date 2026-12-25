@@ -259,7 +259,7 @@ from scheduled_jobs import (  # noqa: F401
     job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, job_premarket_scan,
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
     job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
-    job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _MIS_LOW, _mis_low_check,
+    job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _MIS_LOW, _mis_low_check, _snapshot_users_ok, _hot_alerts_kick,
     job_intraday_snapshot, job_hot_quotes, _hot_base_pairs, _hot_base_refresh, _hot_base_pairs_read, _hot_base_pairs_status, _hot_site_watchlist, _hot_holiday, _hot_seed_pool, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
     _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
@@ -1346,7 +1346,9 @@ def _security_headers(resp):
         h.setdefault("Content-Security-Policy", _CSP)
         # 應用殼（dashboard.html）每次都重新驗證，避免瀏覽器用 12 小時舊快取、部署後看不到新版
         # 12/20：首頁依身分不同（站主專屬段落只給站主），保留 index() 設的 private
-        h["Cache-Control"] = "private, no-cache" if "private" in h.get("Cache-Control", "") else "no-cache"
+        # 12/24 交易安全中心：本身設 no-store 的頁面（/trading）維持不快取
+        if "no-store" not in h.get("Cache-Control", ""):
+            h["Cache-Control"] = "private, no-cache" if "private" in h.get("Cache-Control", "") else "no-cache"
     return resp
 
 
@@ -1460,6 +1462,23 @@ _APPLE_ICON_B64 = (
     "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")
 
 
+_SECRET_ENV_HINTS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASS", "DATABASE_URL", "DSN", "CREDENTIAL")
+
+
+def _redact(text: str) -> str:
+    """2026-12-24 資安 PR-B：送到 Telegram 的錯誤訊息先遮蔽金鑰。例外字串可能夾帶連線字串、權杖或密碼
+    （例如資料庫連線失敗時的 URL），Telegram 不是存放金鑰的地方。"""
+    import re as _re
+    s = str(text or "")
+    for k, v in os.environ.items():
+        if v and len(v) >= 8 and any(h in k.upper() for h in _SECRET_ENV_HINTS) and v in s:
+            s = s.replace(v, "***")
+    s = _re.sub(r"(://[^/\s:@]+):[^@\s/]+@", r"\1:***@", s)                       # 網址裡的帳號密碼
+    s = _re.sub(r"(?i)\b(token|key|secret|password|passwd|pwd|apikey|api_key)=([^&\s]+)", r"\1=***", s)
+    s = _re.sub(r"\b\d{6,}:[A-Za-z0-9_-]{30,}\b", "***", s)                          # Telegram Bot token 格式
+    return s
+
+
 @app.errorhandler(Exception)
 def _unhandled(e):
     from werkzeug.exceptions import HTTPException
@@ -1473,7 +1492,7 @@ def _unhandled(e):
         now = _time.time()
         rule = getattr(request.url_rule, "rule", None) or request.path
         key = f"{request.method} {rule} {type(e).__name__}"
-        msg = f"網站發生未預期錯誤\n{request.method} {request.path}\n{type(e).__name__}: {str(e)[:160]}"
+        msg = f"網站發生未預期錯誤\n{request.method} {request.path}\n{type(e).__name__}: {_redact(str(e))[:160]}"
         send = False
         with _ERR_ALERT_LOCK:
             for k in [k for k, t in _ERR_ALERT.items() if now - t > 3600]:
@@ -1687,6 +1706,8 @@ def api_watchlist():
     from state_store import store
     if request.method == "GET":
         return jsonify({"watchlist": store.watchlist_get()})
+    if request.headers.get("X-TS") != "1":     # 2026-12-24 資安 PR-B：寫入也要求自訂標頭（擋跨站觸發），與其他寫入一致
+        return jsonify({"error": "請求來源不正確"}), 403
     j = request.get_json(silent=True) or {}
     t = (j.get("ticker") or request.args.get("ticker") or "").strip()
     if not t: return jsonify({"error": "ticker required"}), 400
@@ -4199,9 +4220,10 @@ import routes.diagnostics as _routes_diagnostics  # noqa: E402
 import routes.market as _routes_market  # noqa: E402
 import routes.research as _routes_research  # noqa: E402
 import routes.public as _routes_public  # noqa: E402
+import routes.trading as _routes_trading  # noqa: E402  （12/24 交易安全中心 S 階段）
 import importlib as _importlib
 for _rm in (_routes_admin, _routes_learning, _routes_backtest, _routes_diagnostics,
-            _routes_market, _routes_research, _routes_public):   # 同名重新匯出，`app.api_xxx` 照舊可用
+            _routes_market, _routes_research, _routes_public, _routes_trading):   # 同名重新匯出，`app.api_xxx` 照舊可用
     if not all(_rn in app.view_functions for _rn in _rm.__all__):
         # importlib.reload(app) 會建立新的 Flask app，但已快取的路由模組不會重跑裝飾器 → 重新載入讓路由掛到新 app 上（Codex 12/05）
         _importlib.reload(_rm)

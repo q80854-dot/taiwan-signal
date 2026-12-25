@@ -64,7 +64,7 @@ function sb9User(){const u=_me&&_me.user;const nm=u?String(u.name||u.email||'會
   setEl('sb9-name',nm);setEl('sb9-plan',u?(u.owner?'站主':'會員'):(_me&&_me.login_enabled?'未登入':'本機模式'));
   setEl('sb9-me',(nm.charAt(0)||'訪').toUpperCase());}
 function sb9Fresh(late,d){const it=(d&&d.items)||[],ok=it.filter(i=>i.status==='ok').length,unk=it.length-ok-late;   /* 12/17 稽核：側欄和總覽用同一個口徑——有「無資料」的項目時不寫「資料正常」 */
-  const dt=document.getElementById('sb9-dot');if(dt)dt.classList.toggle('late',late>0||unk>0);setEl('sb9-fresh',late?late+' 項延遲':`資料日期 ${ok}/${it.length} 到齊`);}   /* 12/21 E12：只代表各資料的日期到了，不代表來源連線健康（來源狀態見資料更新狀態頁）；舊寫法容易被讀成來源連線正常 */
+  const dt=document.getElementById('sb9-dot');if(dt)dt.classList.toggle('late',late>0||unk>0);setEl('sb9-fresh',late?late+' 項延遲':`資料 ${it.length} 項中 ${ok} 項已更新`);}   /* 12/21 E12：只代表各資料的日期到了，不代表來源連線健康（來源狀態見資料更新狀態頁）；舊寫法容易被讀成來源連線正常 */
 function is9Remember(code){if(!code)return;let a=[];try{a=JSON.parse(localStorage.getItem('is9-recent')||'[]');}catch(e){}
   a=[code].concat(a.filter(x=>x!==code)).slice(0,6);try{localStorage.setItem('is9-recent',JSON.stringify(a));}catch(e){}is9Hot();}
 function is9Forget(code){if(!code)return;let a=[];try{a=JSON.parse(localStorage.getItem('is9-recent')||'[]');}catch(e){}
@@ -562,7 +562,7 @@ async function adLogin(ev){
   const pw=document.getElementById('ad-pw').value,btn=document.getElementById('ad-btn'),er=document.getElementById('ad-err');
   if(!pw)return;btn.disabled=true;btn.textContent='驗證中…';er.textContent='';
   try{
-    const r=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pw})});
+    const r=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json','X-TS':'1'},body:JSON.stringify({password:pw})});
     const d=await r.json();
     if(r.ok){document.getElementById('ad-pw').value='';adLogoutP=null;adLogoutBad=false;adAuthed=true;adLast=Date.now();document.getElementById('ad-gate').style.display='none';const f=adAfter||fetchLearning;adAfter=null;f();return;}
     er.textContent=d.error||'登入失敗';
@@ -599,12 +599,12 @@ setInterval(async()=>{
   if(now-adLast>AD_IDLE){adLock('超過 5 分鐘沒有動作，已自動鎖定。');return;}
   if(now-adPing>60000&&now-adLast<60000){
     adPing=now;
-    try{const r=await fetch('/api/admin/ping',{method:'POST',cache:'no-store'});if(r.status===401)adLock('登入已逾時，請重新登入。');}catch(e){}
+    try{const r=await fetch('/api/admin/ping',{method:'POST',cache:'no-store',headers:{'X-TS':'1'}});if(r.status===401)adLock('登入已逾時，請重新登入。');}catch(e){}
   }
 },5000);
 var adLogoutP=null;
 // 12/06 OD-1205-08：登出改成伺服器端撤銷；伺服器回非 2xx（例如資料庫寫不進去）就當作「沒登出」，不假裝成功
-async function adDoLogout(keep){try{const r=await fetch('/api/admin/logout',{method:'POST',keepalive:!!keep,cache:'no-store'});return r.ok;}catch(e){return false;}}
+async function adDoLogout(keep){try{const r=await fetch('/api/admin/logout',{method:'POST',keepalive:!!keep,cache:'no-store',headers:{'X-TS':'1'}});return r.ok;}catch(e){return false;}}
 function adLogoutQuiet(){adAuthed=false;adLogoutP=adDoLogout(true);}
 // 登出失敗的狀態保留到「重試成功」或「重新輸入密碼登入」為止；所有 adGuard 共用同一個登出／重試 Promise
 var adLogoutBad=false,adRetryP=null;
@@ -614,5 +614,5 @@ async function adSettleLogout(){
   if(!adRetryP)adRetryP=adDoLogout(false).finally(()=>{adRetryP=null;});
   const ok=await adRetryP;if(ok)adLogoutBad=false;return ok;
 }
-addEventListener('pagehide',()=>{if(adAuthed){try{navigator.sendBeacon('/api/admin/logout');}catch(e){}}});
+addEventListener('pagehide',()=>{if(adAuthed){try{fetch('/api/admin/logout',{method:'POST',keepalive:true,cache:'no-store',headers:{'X-TS':'1'}}).catch(()=>{});}catch(e){}}});
 async function adLogout(){adAuthed=false;if(!(await adDoLogout(false))){adAuthed=true;alert('鎖定後台未完成（伺服器暫時無法寫入），後台目前仍是登入狀態，請稍後再按一次「鎖定後台」。');return;}fetchLearning();}
