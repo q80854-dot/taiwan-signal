@@ -157,6 +157,21 @@ def test_stale_quote_from_previous_day_does_not_fire(monkeypatch):
     assert members.check_member_alerts() == 1           # 今天真的到價才通知（額度沒被舊價用掉）
 
 
+def test_watchlist_mis_overlay_owner_only_1224(monkeypatch):
+    """12/24：自選股的 MIS 覆蓋只給站主；會員維持官方日行情（照實標日期）。"""
+    import intraday_access, realtime
+    monkeypatch.setattr(realtime, "fetch_mis", lambda pairs: {"2330": {"price": 1111.0, "date": "2099-01-01", "source": "MIS"}})
+    members._MIS_CACHE.clear()
+    rows = [{"code": "2330", "market": "TSE", "price": 1000.0, "quote_date": "2026-12-23"}]
+    monkeypatch.setattr(intraday_access, "allowed", lambda: False)
+    members._overlay_fresh_quotes(rows)
+    assert rows[0]["price"] == 1000.0 and rows[0]["quote_date"] == "2026-12-23" and "quote_source" not in rows[0]
+    monkeypatch.setattr(intraday_access, "allowed", lambda: True)
+    members._overlay_fresh_quotes(rows)
+    assert rows[0]["price"] == 1111.0 and rows[0]["quote_source"] == "MIS"
+    members._MIS_CACHE.clear()
+
+
 def _no_mis(monkeypatch, calls=None):
     import realtime
     monkeypatch.setattr(realtime, "hot_get", lambda codes=None, **k: {})

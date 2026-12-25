@@ -483,6 +483,14 @@ def setup_scheduler():
         scheduler.add_listener(mem_watch.on_job_done, EVENT_JOB_EXECUTED | EVENT_JOB_ERROR)
         scheduler.add_job(mem_watch.log_summary, "interval", minutes=30, id="mem_summary", replace_existing=True,
                           max_instances=1, coalesce=True)
+        # 2026-12-24 第一批：首頁 API 延遲分布每 10 分鐘寫進 meta（服務水準目標跨部署累計）
+        scheduler.add_job(mem_watch.flush_daily, "interval", minutes=10, id="perf_daily_flush", replace_existing=True,
+                          max_instances=1, coalesce=True)
+        # 2026-12-24 站主核准（OWNER-1224-C-DECISIONS ③）：市場狀態研究分類，交易日 19:10（只研究顯示，不影響訊號）
+        import regime_research
+        scheduler.add_job(regime_research.job_regime_research,
+                          CronTrigger(hour=19, minute=10, day_of_week="mon-fri", timezone=TZ_TAIPEI),
+                          id="regime_research", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
     except Exception as e:
         logger.warning(f"記憶體量測 listener 註冊失敗：{e}")
     scheduler.start()
