@@ -193,7 +193,7 @@ function go(id){
   if(id==='events')fetchEvents();
   if(id==='marketoverview'&&!_marketOverviewLoaded){_marketOverviewLoaded=true;fetchLiveStrip();fetchTaifexStrip();fetchMarketBreadth();fetchSectorPerf();fetchCalendar();loadRegime();}
   if(id==='marketoverview'&&!window._moTimer){window._moTimer=setInterval(()=>{if(document.hidden||window._curPage!=='marketoverview')return;fetchTaifexStrip();fetchMarketBreadth();fetchSectorPerf();},300000);}
-  if(id==='diag'){fetchOps();fetchCrawler();fetchDiag();fetchAdminTools();loadNotifyPrefs();}
+  if(id==='diag'){fetchOps();fetchDiag();fetchAdminTools();loadNotifyPrefs();}
   if(id==='freshness')pollFreshness(true);
   if(id==='feedback')fbLoadMine();
   if(id==='fbadmin')fbLoadAdmin();

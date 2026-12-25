@@ -62,6 +62,25 @@ def test_research_full_backtest_can_be_reenabled(cl, monkeypatch):
     assert r.status_code == 200 and r.get_json()["status"] == "started" and started
 
 
+def test_offhours_skip_official_holiday_1226(monkeypatch):
+    """12/26 健檢：官方休市日（平日白天）比照週末；休市表讀不到（拋例外）時照舊當白天。"""
+    when = datetime(2026, 12, 25, 10, 0)
+    class _DT(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return app_module.TZ_TAIPEI.localize(when) if hasattr(app_module.TZ_TAIPEI, "localize") else when.replace(tzinfo=tz)
+    monkeypatch.setattr(scheduled_jobs, "datetime", _DT)
+    import data_fetcher
+    monkeypatch.setattr(data_fetcher, "market_closed_strict", lambda now: True)
+    app_module._OFFHOURS_LAST.clear()
+    assert app_module._offhours_skip("h", 1800) is False and app_module._offhours_skip("h", 1800) is True
+    def _boom(now):
+        raise RuntimeError("休市表讀不到")
+    monkeypatch.setattr(data_fetcher, "market_closed_strict", _boom)
+    app_module._OFFHOURS_LAST.clear()
+    assert app_module._offhours_skip("h", 1800) is False and app_module._offhours_skip("h", 1800) is False
+
+
 @pytest.mark.parametrize("when,skipped_second", [
     (datetime(2026, 11, 14, 12, 0), True),    # 週六 → 非交易時段，第二次在間隔內略過
     (datetime(2026, 11, 16, 23, 0), True),    # 週一深夜
@@ -75,6 +94,8 @@ def test_offhours_skip(monkeypatch, when, skipped_second):
         def now(cls, tz=None):
             return app_module.TZ_TAIPEI.localize(when) if hasattr(app_module.TZ_TAIPEI, "localize") else when.replace(tzinfo=tz)
     monkeypatch.setattr(scheduled_jobs, "datetime", _DT)     # _offhours_skip 在 scheduled_jobs（2026-12-05 拆分）
+    import data_fetcher
+    monkeypatch.setattr(data_fetcher, "market_closed_strict", lambda now: False)   # 12/26：平日要查休市表，測試不連網
     app_module._OFFHOURS_LAST.clear()
     assert app_module._offhours_skip("k", 1800) is False          # 第一次一定跑
     assert app_module._offhours_skip("k", 1800) is skipped_second

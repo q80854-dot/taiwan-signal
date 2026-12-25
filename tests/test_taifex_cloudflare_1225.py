@@ -18,9 +18,32 @@ CHALLENGE = _R(403, {"cf-mitigated": "challenge", "Content-Type": "text/html"},
 
 @pytest.fixture(autouse=True)
 def _reset_block():
-    T._web_block.update({"until": 0.0, "since": None, "n": 0})
+    T._web_block.update({"until": 0.0, "since": None, "n": 0, "loaded": True})
     yield
-    T._web_block.update({"until": 0.0, "since": None, "n": 0})
+    T._web_block.update({"until": 0.0, "since": None, "n": 0, "loaded": True})
+
+
+def test_web_block_survives_restart_1226(monkeypatch):
+    """12/26 健檢：冷卻寫進 meta，重啟後讀回；過期或超過一次冷卻長度的紀錄不採用。"""
+    import time as _t
+    saved = {}
+    class _S:
+        def get_meta(self, k, d=None):
+            return saved.get(k, d)
+        def set_meta(self, k, v):
+            saved[k] = v
+    import state_store
+    monkeypatch.setattr(state_store, "store", _S())
+    T._web_block.update(until=_t.time() + 600, since=_t.time(), n=2)
+    T._web_block_save()
+    T._web_block.update({"until": 0.0, "since": None, "n": 0, "loaded": False})     # 模擬重啟
+    T._web_block_load()
+    assert T._web_block["until"] > _t.time() and T._web_block["n"] == 2
+    for bad in (_t.time() - 5, _t.time() + T.WEB_BLOCK_COOLDOWN + 3600):
+        saved[T._WEB_BLOCK_META] = {"until": bad, "since": None, "n": 1}
+        T._web_block.update({"until": 0.0, "since": None, "n": 0, "loaded": False})
+        T._web_block_load()
+        assert T._web_block["until"] == 0.0
 
 
 def test_is_challenge_detects_cloudflare_page():

@@ -149,9 +149,24 @@ def test_market_flags_partial_failure_unions_previous():
            "margin_stop": {}, "errors": ["上櫃處置注意: timeout", "停資停券: timeout"]}
     out = me._merge_prev(now, prev)
     assert "3333" in out["otc_disposal"] and "5555" in out["otc_attention"]
-    assert "1111" in out["halt"] and "2222" in out["altered"]
+    # 12/26：暫停交易、變更交易的來源這次都成功 → 以這次為準（已解除的不再留在名單上）
+    assert "1111" not in out["halt"] and "2222" not in out["altered"]
     assert "4444" in out["margin_stop"]                       # 失敗來源的資訊欄位沿用上一份
     assert out["stale_sources"]
+
+
+def test_market_flags_merge_only_failed_source_fields_1226():
+    import market_extras as me
+    prev = {"halt": {"1111": {}}, "altered": ["2222"], "otc_disposal": {"3333": {}}, "otc_attention": {"6666": {}},
+            "twse_disposal": {"7777": {}}, "twse_attention": {}, "errors": []}
+    now = {"halt": {"9999": {}}, "altered": [], "otc_disposal": {}, "otc_attention": {}, "twse_disposal": {},
+           "twse_attention": {}, "errors": ["上櫃變更交易: timeout"]}
+    out = me._merge_prev(now, prev)
+    assert set(out["halt"]) == {"1111", "9999"} and out["altered"] == ["2222"]   # 上櫃變更交易也寫 halt、altered
+    assert out["otc_disposal"] == {} and out["twse_disposal"] == {}               # 處置注意來源成功：已解除的移除
+    out = me._merge_prev(dict(now, errors=["上市處置注意: HTTP 500"]), prev)
+    assert "7777" in out["twse_disposal"] and "1111" not in out["halt"]
+    assert me._failed_names({"errors": ["上櫃變更交易: x"]}) == {"上櫃變更交易"}
 
 
 def test_twse_disposal_list_uses_last_good(monkeypatch):

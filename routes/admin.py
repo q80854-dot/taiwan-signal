@@ -468,6 +468,7 @@ def api_admin_crawler_feedback():
 def api_admin_crawler_decide():
     """站主對學習提議的決定（同意／不採用／改回待決定）。只記錄決定；正式改動要經 PR、測試、部署。"""
     try:
+        import time as _time
         import crawler.monitor as _cm
         from crawler import proposals
         b = request.get_json(silent=True) or {}
@@ -476,8 +477,18 @@ def api_admin_crawler_decide():
             return jsonify({"error": "參數不正確"}), 400
         pr = b.get("pr")
         pr = int(pr) if isinstance(pr, (int, str)) and str(pr).isdigit() and 0 < int(pr) < 10 ** 6 else None
-        snap = _cm.snapshot()
-        p = proposals.find(pid, snap["items"], snap["incidents"])
+        # ★ 12/26 健檢：原本每按一次就在請求執行緒裡重跑整份監控快照（讀資料庫、休市表），改為先用監控頁剛拿到的那份
+        p = None
+        with _core._VIEW_LAST_LOCK:
+            lg = _core._VIEW_LAST.get("admin_crawler")
+        # 只用 10 分鐘內的暫存（站主按完決定後暫存會被標成過期，下一次就重新算）
+        cached = lg[1] if lg and isinstance(lg[1], dict) and _time.time() - lg[0] < 600 else None
+        if cached:
+            pr_ = cached.get("proposals") or {}
+            p = next((x for x in (pr_.get("open") or []) + (pr_.get("decided") or []) if x.get("id") == pid), None)
+        if not p:
+            snap = _cm.snapshot()
+            p = proposals.find(pid, snap["items"], snap["incidents"])
         if not p:
             return jsonify({"error": "找不到這則提議（條件可能已消失）"}), 404
         r = proposals.decide(pid, st, str(b.get("note") or ""), pr, p)

@@ -27,17 +27,19 @@ async function _crwPost(path,body){
   let j={};try{j=await r.json();}catch(e){}
   if(!r.ok)throw new Error(j.error||(r.status===401||r.status===403?'沒有權限（請用站主帳號登入）':'沒有存成功'));return j;}
 
+function _crwClear(){_crwLast=null;try{_crwDrawerClose();}catch(e){}
+  ['crw-slo','crw-inc','crw-prop','crw-cross','crw-hosts','crw-p-infl','crw-p-ev','crw-p-diag','crw-body'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+  const v=document.getElementById('crw-verdict');if(v)v.innerHTML='';}
 async function fetchCrawler(manual){
   const v=document.getElementById('crw-verdict');if(!v||_crwBusy)return;_crwBusy=true;
   if(manual){_crwRetry=0;v.setAttribute('aria-busy','true');}
   try{
     const r=await fetch('/api/admin/crawler',{cache:'no-store'});
-    if(r.status===401||r.status===403){_crwLast=null;_crwDrawerClose();
-      ['crw-slo','crw-inc','crw-prop','crw-cross','crw-hosts','crw-p-infl','crw-p-ev','crw-p-diag'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
-      const tb=document.getElementById('crw-body');if(tb)tb.innerHTML='';
-      v.innerHTML='<p class="crw-load">只有站主帳號看得到這一區（請用站主帳號登入，並完成後台第二層驗證）。</p>';return;}
+    if(r.status===401){_crwClear();if(typeof adLock==='function'){adLock('登入已逾時，請重新登入。');}
+      v.innerHTML='<p class="crw-load">後台登入已逾時，請重新輸入後台密碼。</p>';return;}
+    if(r.status===403){_crwClear();v.innerHTML='<p class="crw-load">只有站主帳號看得到這一區（請用站主帳號登入）。</p>';return;}
     const d=await r.json().catch(()=>({}));
-    if(r.status===503&&d.status==='load_pending'&&_crwRetry<3){_crwRetry++;
+    if(r.status===503&&(d.code==='load_pending'||d.pending)&&_crwRetry<3){_crwRetry++;
       v.innerHTML='<p class="crw-load">監控資料整理中，10 秒後自動再讀一次…</p>';setTimeout(()=>fetchCrawler(false),10000);return;}
     if(!r.ok||d.error){v.innerHTML=`<p class="crw-load">${escH(d.error||'監控資料暫時讀不到')}，請稍後按「重新整理」。${_crwLast?'下方是 '+escH(_crwTime(_crwLast.at))+' 的舊資料。':''}</p>`;return;}
     _crwRetry=0;_crwLast=d;_crwRenderAll();
