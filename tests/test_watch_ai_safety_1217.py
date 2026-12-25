@@ -190,7 +190,9 @@ def test_hooks_present_in_sources():
     assert 'outcome("vix"' in inspect.getsource(data_fetcher)
     assert '_dgpa_watch(False' in inspect.getsource(data_fetcher._dgpa_check)
     assert 'outcome("econ_us"' in inspect.getsource(econ_calendar)
-    assert 'outcome("taifex"' in inspect.getsource(taifex.get_taifex)
+    # 12/25：判定移到 FinMind 補位之後（taifex._watch_outcome），get_taifex 每次刷新都會呼叫它
+    assert '_watch_outcome(f, v)' in inspect.getsource(taifex.get_taifex)
+    assert 'outcome("taifex"' in inspect.getsource(taifex._watch_outcome)
     assert 'outcome("mis_snapshot"' in inspect.getsource(scheduled_jobs._take_snapshot)
 
 

@@ -1,0 +1,177 @@
+"""資料項目登錄表：每項資料的來源順序（第一個是主來源）、故障域、公布時間。
+
+- tier：official（官方）／third（權威第三方）。排名建議只在同一等級內調換，第三方永遠排不到官方前面。
+- domain：故障域。同一機構的不同主機（例如證交所 www 與 wwwc）算同一個故障域；
+  至少要有兩個不同故障域才算「有獨立備援」，否則監控頁標「單一來源」。
+- freshness：對應 freshness.DATASETS 的 key（有就用新鮮度面板的日期與應有日期）。
+- 依據：2026-12-25 子代理逐項盤點程式碼（docs/design/CRAWLER_DESIGN_1225.md 第 1 節）。
+"""
+from typing import Dict, List
+
+TWSE, TPEX, TAIFEX, MOPS, FINMIND, YAHOO = "twse", "tpex", "taifex", "mops", "finmind", "yahoo"
+
+
+def _s(sid: str, name: str, host: str, domain: str, tier: str = "official", note: str = "") -> Dict:
+    return {"id": sid, "name": name, "host": host, "domain": domain, "tier": tier, "note": note}
+
+
+ITEMS: List[Dict] = [
+    {"key": "tse_quote", "name": "上市日行情", "cadence": "daily", "publish": "18:00", "freshness": "tse_quote",
+     "sources": [_s("twse_openapi", "證交所 OpenAPI", "openapi.twse.com.tw", TWSE),
+                 _s("twse_report", "證交所報表（www／wwwc）", "www.twse.com.tw", TWSE),
+                 _s("twse_mis", "證交所 MIS 補價", "mis.twse.com.tw", TWSE)],
+     "on_fail": "沿用前一份清單並標示過期"},
+    {"key": "otc_quote", "name": "上櫃日行情", "cadence": "daily", "publish": "15:30", "freshness": "otc_quote",
+     "sources": [_s("tpex_openapi", "櫃買中心 OpenAPI", "www.tpex.org.tw", TPEX)],
+     "on_fail": "沿用前一份清單並標示過期"},
+    {"key": "inst", "name": "三大法人個股買賣超", "cadence": "daily", "publish": "16:30", "freshness": "inst",
+     "sources": [_s("twse_t86", "證交所 T86（www／wwwc）", "www.twse.com.tw", TWSE),
+                 _s("finmind_inst", "FinMind", "api.finmindtrade.com", FINMIND, "third", "免費方案額度有限")],
+     "on_fail": "掃描用資料庫內最近一份，畫面標日期"},
+    {"key": "foreign", "name": "外資買賣超金額", "cadence": "daily", "publish": "15:30", "freshness": "foreign",
+     "sources": [_s("twse_bfi82u", "證交所 BFI82U（www／wwwc）", "www.twse.com.tw", TWSE),
+                 _s("finmind_foreign", "FinMind", "api.finmindtrade.com", FINMIND, "third")],
+     "on_fail": "顯示「取不到」"},
+    {"key": "margin", "name": "融資餘額", "cadence": "daily", "publish": "21:30", "freshness": "margin",
+     "sources": [_s("twse_margn", "證交所 MI_MARGN（www／wwwc）", "www.twse.com.tw", TWSE),
+                 _s("finmind_margin", "FinMind", "api.finmindtrade.com", FINMIND, "third")],
+     "on_fail": "變化率顯示「—」"},
+    {"key": "foreign_holding", "name": "外資持股比率（上市）", "cadence": "daily", "publish": "21:15",
+     "freshness": "foreign_holding",
+     "sources": [_s("twse_qfiis", "證交所 MI_QFIIS（www／wwwc）", "www.twse.com.tw", TWSE),
+                 _s("finmind_qfiis", "FinMind", "api.finmindtrade.com", FINMIND, "third")],
+     "on_fail": "沿用舊值並標示過期"},
+    {"key": "taifex_futures", "name": "期貨三大法人", "cadence": "daily", "publish": "15:30", "freshness": "taifex",
+     "sources": [_s("taifex_openapi", "期交所 OpenAPI", "openapi.taifex.com.tw", TAIFEX),
+                 _s("taifex_web", "期交所網站 CSV", "www.taifex.com.tw", TAIFEX,
+                    note="2026-12-25 起 Cloudflare 驗證擋程式，被擋時冷卻 6 小時、不繞過"),
+                 _s("finmind_fut", "FinMind", "api.finmindtrade.com", FINMIND, "third")],
+     "on_fail": "沿用前一天並標資料日期"},
+    {"key": "taifex_options", "name": "選擇權三大法人", "cadence": "daily", "publish": "15:30",
+     "sources": [_s("taifex_openapi", "期交所 OpenAPI", "openapi.taifex.com.tw", TAIFEX)],
+     "on_fail": "沿用前一天並標資料日期"},
+    {"key": "taifex_pcr", "name": "Put/Call 比", "cadence": "daily", "publish": "15:30",
+     "sources": [_s("taifex_openapi", "期交所 OpenAPI", "openapi.taifex.com.tw", TAIFEX)],
+     "on_fail": "沿用前一天並標資料日期"},
+    {"key": "taifex_large", "name": "大額交易人未沖銷", "cadence": "daily", "publish": "15:30",
+     "sources": [_s("taifex_openapi", "期交所 OpenAPI", "openapi.taifex.com.tw", TAIFEX)],
+     "on_fail": "沿用前一天並標資料日期"},
+    {"key": "news_tse", "name": "重大訊息（上市）", "cadence": "intraday", "publish": "",
+     "sources": [_s("twse_openapi_news", "證交所 OpenAPI t187ap04_L", "openapi.twse.com.tw", TWSE)],
+     "on_fail": "只顯示已存檔的訊息"},
+    {"key": "news_otc", "name": "重大訊息（上櫃）", "cadence": "intraday", "publish": "",
+     "sources": [_s("tpex_news", "櫃買中心 OpenAPI", "www.tpex.org.tw", TPEX)],
+     "on_fail": "只顯示已存檔的訊息"},
+    {"key": "monthly_revenue", "name": "月營收", "cadence": "monthly", "publish": "",
+     "sources": [_s("official_openapi", "證交所／櫃買 OpenAPI", "openapi.twse.com.tw", TWSE),
+                 _s("mops", "公開資訊觀測站", "mopsov.twse.com.tw", MOPS)],
+     "on_fail": "沿用快取"},
+    {"key": "financials", "name": "財報／獲利品質", "cadence": "quarterly", "publish": "",
+     "sources": [_s("official_openapi_fin", "證交所／櫃買 OpenAPI", "openapi.twse.com.tw", TWSE)],
+     "on_fail": "沿用記憶體內上一份"},
+    {"key": "taiex", "name": "加權指數", "cadence": "intraday", "publish": "",
+     "sources": [_s("fugle", "富果", "api.fugle.tw", "fugle", "third"),
+                 _s("twse_index", "證交所指數報表（www／wwwc）", "www.twse.com.tw", TWSE),
+                 _s("yahoo_index", "Yahoo Finance", "query1.finance.yahoo.com", YAHOO, "third")],
+     "on_fail": "不開新倉並標資料錯誤"},
+    {"key": "intraday", "name": "盤中即時報價", "cadence": "intraday", "publish": "09:05", "freshness": "intraday",
+     "sources": [_s("mis", "證交所 MIS", "mis.twse.com.tw", TWSE),
+                 _s("cnyes", "鉅亨", "ws.api.cnyes.com", "cnyes", "third"),
+                 _s("yahoo_tw", "Yahoo 奇摩股市", "tw.stock.yahoo.com", YAHOO, "third"),
+                 _s("fugle_rt", "富果", "api.fugle.tw", "fugle", "third")],
+     "on_fail": "不判斷、不以舊價替代"},
+    {"key": "vix", "name": "VIX", "cadence": "daily", "publish": "",
+     "sources": [_s("yahoo_vix", "Yahoo Finance", "query1.finance.yahoo.com", YAHOO, "third"),
+                 _s("cboe", "CBOE 官方", "cdn.cboe.com", "cboe")],
+     "on_fail": "停開新倉"},
+    {"key": "ohlcv", "name": "日 K 歷史", "cadence": "daily", "publish": "",
+     "sources": [_s("yahoo_ohlcv", "Yahoo Finance", "query1.finance.yahoo.com", YAHOO, "third"),
+                 _s("db_cache", "資料庫快取＋官方收盤核對", "(本機資料庫)", "local")],
+     "on_fail": "沿用資料庫快取"},
+    {"key": "holidays", "name": "休市表", "cadence": "yearly", "publish": "",
+     "sources": [_s("twse_holiday", "證交所 OpenAPI holidaySchedule", "openapi.twse.com.tw", TWSE),
+                 _s("static_holiday", "程式內建休市表", "(程式內建)", "local")],
+     "on_fail": "用內建休市表"},
+    {"key": "typhoon", "name": "颱風停班停課", "cadence": "event", "publish": "",
+     "sources": [_s("dgpa", "人事行政總處", "www.dgpa.gov.tw", "dgpa")],
+     "on_fail": "不自動判定休市"},
+    {"key": "dividend", "name": "除權息", "cadence": "event", "publish": "",
+     "sources": [_s("official_div", "證交所／櫃買 OpenAPI", "openapi.twse.com.tw", TWSE)],
+     "on_fail": "資料庫內 7 天內最後一份"},
+    {"key": "tdcc", "name": "集保股權分散", "cadence": "weekly", "publish": "",
+     "sources": [_s("tdcc", "集保結算所", "opendata.tdcc.com.tw", "tdcc")],
+     "on_fail": "資料庫內最後一份並標示過期"},
+]
+
+# 合法第二來源候選（2026-12-25 實測查證；尚未接上，接上要另開 PR 並寫進上面的 sources）。
+# 原則：官方開放資料或有公開 API 條款的第三方；data.gov.tw 只是目錄、下載連結指回原單位，不算第二故障域。
+CANDIDATES: Dict[str, List[str]] = {
+    "taifex_options": ["FinMind TaiwanOptionInstitutionalInvestors（12/24 實測有資料）"],
+    "taifex_large": ["FinMind TaiwanFuturesOpenInterestLargeTraders（12/24 實測有資料）"],
+    "taifex_pcr": ["FinMind TaiwanOptionDaily 自行計算（要對齊官方口徑、剔除夜盤，並標「推算」）"],
+    "news_tse": ["公開資訊觀測站開放資料 mopsfin t187ap04_L.csv（不同主機；會間歇回攔截頁，須當失敗）"],
+    "financials": ["公開資訊觀測站開放資料 t187ap06_L_ci／_O_ci.csv", "FinMind 財報三表"],
+    "dividend": ["證交所報表 TWT49U／TWT48U（不同主機）", "FinMind TaiwanStockDividendResult"],
+    "tdcc": ["集保 openapi.tdcc.com.tw 1-5（實測比 opendata 慢一週，日期要照實標）"],
+    "otc_quote": ["FinMind TaiwanStockPrice（不同公司；櫃買 OpenAPI 與網頁同一台主機，防不了主機故障）"],
+    "news_otc": ["目前沒有找到不同主機的官方來源"],
+    "typhoon": ["國家災防中心 CAP 示警（需會員登入，能否程式介接未驗證）"],
+}
+
+# 這份資料在網站上用在哪裡（給站主看，判斷缺了會影響什麼）
+USES: Dict[str, str] = {'tse_quote': '全市場掃描的收盤價、成交量、漲跌；選股與風控的基礎', 'otc_quote': '上櫃股票的收盤價、成交量、漲跌', 'inst': '個股籌碼分數（外資、投信、自營商買賣超）', 'foreign': '大盤頁外資金額、市場氣氛判斷', 'margin': '融資餘額變化（市場過熱／斷頭風險觀察）', 'foreign_holding': '個股外資持股比率', 'taifex_futures': '期貨籌碼：外資、投信、自營商台指期淨部位', 'taifex_options': '選擇權籌碼：三大法人買權、賣權淨部位', 'taifex_pcr': 'Put/Call 比（市場避險情緒）', 'taifex_large': '大額交易人前五／前十大淨部位', 'news_tse': '重大訊息通知（上市）', 'news_otc': '重大訊息通知（上櫃）', 'monthly_revenue': '基本面：月營收年增、月增', 'financials': '基本面：獲利品質、毛利率等', 'taiex': '加權指數，判斷大盤狀態與是否開新倉', 'intraday': '盤中即時報價、警示（站主）', 'vix': '美股恐慌指數，過高時停開新倉', 'ohlcv': '日 K 歷史，技術指標與回測', 'holidays': '判斷今天是否交易日、排程是否執行', 'typhoon': '颱風臨時休市判斷', 'dividend': '除權息日與還原價', 'tdcc': '集保股權分散（大戶、散戶持股）'}
+
+_BY_KEY = {it["key"]: it for it in ITEMS}
+
+
+def get(key: str) -> Dict:
+    return _BY_KEY.get(key) or {}
+
+
+def keys() -> List[str]:
+    return [it["key"] for it in ITEMS]
+
+
+def domains(item: Dict) -> List[str]:
+    """不同故障域（本機快取、程式內建不算外部備援，但算「抓不到時有東西可用」）。"""
+    out: List[str] = []
+    for s in item.get("sources") or []:
+        if s["domain"] not in out:
+            out.append(s["domain"])
+    return out
+
+
+def independent_backup(item: Dict) -> bool:
+    ext = [d for d in domains(item) if d != "local"]
+    return len(ext) >= 2
+
+
+def source_name(item_key: str, sid: str) -> str:
+    if sid == "_validate":
+        return "資料校驗"
+    if sid == "_reconcile":
+        return "跨來源對帳"
+    for s in get(item_key).get("sources") or []:
+        if s["id"] == sid:
+            return s["name"]
+    return sid
+
+
+# ── 2026-12-25 v2：分類與重要性（監控頁分組、健康分數加權；不影響抓取）──
+CATEGORY: Dict[str, str] = {
+    "tse_quote": "行情", "otc_quote": "行情", "taiex": "行情", "intraday": "行情", "ohlcv": "行情", "vix": "行情",
+    "inst": "籌碼", "foreign": "籌碼", "margin": "籌碼", "foreign_holding": "籌碼", "tdcc": "籌碼",
+    "taifex_futures": "期貨與選擇權", "taifex_options": "期貨與選擇權", "taifex_pcr": "期貨與選擇權", "taifex_large": "期貨與選擇權",
+    "monthly_revenue": "基本面", "financials": "基本面", "dividend": "基本面",
+    "news_tse": "事件與日曆", "news_otc": "事件與日曆", "holidays": "事件與日曆", "typhoon": "事件與日曆",
+}
+CATEGORY_ORDER = ["行情", "籌碼", "期貨與選擇權", "基本面", "事件與日曆"]
+CRITICAL = {"tse_quote", "otc_quote", "inst", "taiex", "ohlcv", "holidays", "taifex_futures"}
+
+
+def category(key: str) -> str:
+    return CATEGORY.get(key, "其他")
+
+
+def importance(key: str) -> str:
+    return "critical" if key in CRITICAL else "normal"

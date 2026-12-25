@@ -298,7 +298,7 @@ def test_menu_keyboard_and_dialog_semantics():
     assert "r.focus()" in menu                                         # 關閉後焦點回到原本的按鈕
     lst = _between(C35C, "function v5KliList(", "function v5KliForm(")
     assert 'aria-pressed="${on}"' in lst and "aria-disabled" in lst and "副圖已滿" in lst
-    css = dashboard_part("15d-style-kline-ind.html")
+    css = dashboard_part("15e-style-kline-ind.html")
     assert "@media (max-width:640px)" in css and ".kli-dlg{top:auto;bottom:0;left:0;right:0;transform:none;width:100%" in css
 
 
