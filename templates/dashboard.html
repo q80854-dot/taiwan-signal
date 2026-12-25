@@ -4458,6 +4458,8 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-25（期交所網站改用 Cloudflare 驗證）</b></p>
+          <p>・期交所網站從 12/25 起用 Cloudflare 安全驗證擋自動程式，期貨三大法人的「網站 CSV」備援每次被擋（HTTP 403）。這是期交所的存取管制，系統不繞過；認出驗證頁就暫停打網站 6 小時，期貨籌碼改用期交所官方 OpenAPI（未被擋）與 FinMind。收盤當晚的期貨籌碼可能要等 OpenAPI 隔天早上更新，畫面照實標資料日期。</p>
           <p><b>2026-12-24（穩定度：策略學習頁記憶體、櫃買中心連線）</b></p>
           <p>・記憶體：17:48 打開策略學習頁時，三項統計同時各讀一整份影子訊號，常駐記憶體從 384 MB 衝到 1511 MB，之後停在約 1270 MB（62%，觸發告警）。改成同一時間只讀一份、大家共用，用完 2 分鐘後放掉；單次請求或工作用掉 150 MB 以上時，請系統把空出來的記憶體收回。統計結果不變。</p>
           <p>・櫃買中心：主機晚間常逾時或中斷連線，重大訊息（上櫃）、處置／注意股以前試一次就算失敗。改成隔幾秒再試一次同一個官方網址，兩次都失敗才算失敗（不改用其他來源、不補資料）。</p>

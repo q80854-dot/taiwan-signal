@@ -33,6 +33,7 @@ _FRIENDLY = {
     "www.tpex.org.tw": "櫃買中心 TPEX",
     "openapi.tpex.org.tw": "櫃買中心 OpenAPI",
     "www.taifex.com.tw": "期交所 TAIFEX",
+    "openapi.taifex.com.tw": "期交所 OpenAPI",
     "query1.finance.yahoo.com": "Yahoo Finance",
     "query2.finance.yahoo.com": "Yahoo Finance",
     "api.coingecko.com": "CoinGecko（BTC／黃金）",
@@ -79,6 +80,18 @@ _PLAN_LIMITED_HOSTS = {"financialmodelingprep.com"}   # 財經日曆，改用 FR
 # 主站同時故障時，主站本身已會列為異常。
 _BACKUP_HOSTS = {"wwwc.twse.com.tw"}
 
+# ★ 2026-12-25：只當備援、且主來源另有一台主機的來源（備援主機 → 主來源主機）。期交所網站（www.taifex.com.tw）
+# 12/25 起用 Cloudflare 驗證擋自動程式（HTTP 403），系統不繞過、改走官方 OpenAPI。主來源連線正常時，
+# 備援網站連不上只在面板照實顯示「中斷」，健檢不發紅色異常、也不列留意（站主 12/25 收到 fail 1 告警）。
+# 主來源本身也中斷時照舊列為異常；資料真的沒更新另有「資料新鮮度」逾時告警把關。
+_SECONDARY_OF = {"www.taifex.com.tw": "openapi.taifex.com.tw"}
+
+
+def _secondary_covered(rows) -> set:
+    """主來源近期連線正常（ok／warn）的備援主機集合。主來源沒有紀錄（unknown）或中斷時不算有人頂著。"""
+    st = {r.get("host"): r.get("state") for r in rows}
+    return {h for h, p in _SECONDARY_OF.items() if st.get(p) in ("ok", "warn")}
+
 
 # ★ 2026-12-02 使用者要求「監測的詳細程度可以即時通報讓我們可以做即時修正」：每個關鍵來源異常時，
 # 通知裡一併說明「影響什麼、系統已自動做了什麼、需不需要人處理」。只寫已實作的備援，不誇大。
@@ -104,7 +117,9 @@ _PLAYBOOK = {
     "query2.finance.yahoo.com": ("日 K 歷史資料", "沿用資料庫快取並以官方收盤核對", "通常不用"),
     "api.finmindtrade.com": ("外資金額與融資的備援、期貨籌碼、個股財報頁", "改用快取；外資與融資以證交所為主",
                              "通常不用"),
-    "www.taifex.com.tw": ("期交所三大法人期貨／選擇權", "OpenAPI 與網站 CSV 互為備援、下一輪重試", "通常不用"),
+    "www.taifex.com.tw": ("期交所三大法人期貨（網站 CSV 備援）",
+                          "主來源是期交所 OpenAPI；網站自 2026-12-25 起以 Cloudflare 驗證擋程式，被擋時冷卻 6 小時、改用 OpenAPI／FinMind",
+                          "通常不用；收盤後當天的期貨籌碼可能要等 OpenAPI 隔天早上更新（畫面標資料日期）"),
 }
 
 
@@ -329,13 +344,16 @@ def classify_down(snap=None) -> dict:
     crit：關鍵來源（會影響資料）；off：只在盤中用、現在非交易時段（例如證交所 MIS）；
     opt：可選 AI 報告來源（報告自動退回規則式）；bak：證交所備用主機（主站正常時不影響資料）。"""
     snap = snap or snapshot()
-    down_src = [r for r in snap["sources"] if r.get("state") == "down"]
+    covered = _secondary_covered(snap["sources"])
+    sec = [r for r in snap["sources"] if r.get("state") == "down" and r.get("host") in covered]
+    down_src = [r for r in snap["sources"] if r.get("state") == "down" and r not in sec]
     crit = [r for r in down_src if r.get("host") not in _OPTIONAL_HOSTS and r.get("host") not in _BACKUP_HOSTS]
     off = [] if _in_trading_window() else [r for r in crit if r.get("host") in _SESSION_ONLY_HOSTS]
     crit = [r for r in crit if r not in off]
     return {"crit": crit, "off": off,
             "opt": [r for r in down_src if r.get("host") in _OPTIONAL_HOSTS],
-            "bak": [r for r in down_src if r.get("host") in _BACKUP_HOSTS]}
+            "bak": [r for r in down_src if r.get("host") in _BACKUP_HOSTS],
+            "sec": sec}
 
 
 def summary():
@@ -351,8 +369,10 @@ def summary():
     total = sum(c.values())
     if total == 0:
         return "info", "本次啟動後尚未對外抓取任何來源"
-    if c["down"]:
-        k = classify_down(snap)
+    k = classify_down(snap)
+    sec_note = ("；" + "、".join(f"{r['name']}（備援）連不上，主來源正常、資料不受影響" for r in k["sec"])
+                if k["sec"] else "")
+    if c["down"] and (k["crit"] or k["off"] or k["opt"] or k["bak"]):    # 只剩「主來源正常的備援」中斷時往下走
         crit, off, opt, bak = k["crit"], k["off"], k["opt"], k["bak"]
         off_note = (f"；{'、'.join(r['name'] for r in off)}連線異常，但目前非交易時段（盤中報價與到價檢查此時不運作，"
                     f"不影響訊號與風控；開盤時段仍異常會改發異常告警）" if off else "")
@@ -382,7 +402,8 @@ def summary():
         # 只發生過 1 次失敗（同一輪連續失敗算 1 次）的來源不列入留意（面板仍照實顯示）；連續或多次失敗照舊告警。
         # 資料真的沒拿到時，另有「資料新鮮度」逾時告警把關（freshness.overdue），不靠這裡。
         warn_rows = [r for r in snap["sources"] if r["state"] == "warn"]
-        real = [r for r in warn_rows if (r.get("fail_incidents") or 0) >= 2]
+        covered = _secondary_covered(snap["sources"])
+        real = [r for r in warn_rows if (r.get("fail_incidents") or 0) >= 2 and r.get("host") not in covered]
         if real:
             warns = [r["name"] for r in real][:4]
             # ★ 2026-12-08 使用者回報「證交所 TWSE 成功率偏低」：主站 www 逾時時，證交所報表會自動改由備用主機 wwwc 取得。
@@ -392,9 +413,11 @@ def summary():
             note = ("；主站逾時時會自動改用證交所備用主機，備用主機近期連線正常"
                     if alt_ok and any(r["host"] == "www.twse.com.tw" for r in real) else "")
             return "warn", f"{len(real)} 個來源成功率偏低：{'、'.join(warns)}（共監測 {total} 個來源）{note}"
-        blips = "、".join(r["name"] for r in warn_rows[:4])
-        return "ok", f"{c['ok']}／{total} 個來源連線正常（{blips} 偶發 1 次連線失敗，持續觀察）"
-    return "ok", f"{c['ok']}／{total} 個來源連線正常"
+        blips = "、".join(r["name"] for r in warn_rows[:4] if r.get("host") not in covered)
+        if not blips:
+            return "ok", f"{c['ok']}／{total} 個來源連線正常{sec_note}"
+        return "ok", f"{c['ok']}／{total} 個來源連線正常（{blips} 偶發 1 次連線失敗，持續觀察）{sec_note}"
+    return "ok", f"{c['ok']}／{total} 個來源連線正常{sec_note}"
 
 
 def install():
