@@ -3421,6 +3421,73 @@ html[data-theme=dark] .s8-note{background:rgba(242,197,92,.12);color:#f2d38a}
 @media(prefers-reduced-motion:reduce){#crw-drawer .crw-sheet{animation:none}}
 </style>
 <!--owner-only:end-->
+<style id="kl-ind">
+/* ===== 2026-12-24 K1：K 線「指標」選單與新指標線色（選單掛在 body 底下，不受 .content 的規則影響；全部用站內 CSS 變數，深淺色都跟著換） ===== */
+html[data-theme=light],html:not([data-theme=dark]){--kl-c1:#2563eb;--kl-c2:#a0522d;--kl-c3:#8e44ad;--kl-c4:#138d75;--kl-c5:#5d6d7e;--kl-c6:#7b8d00;--kl-err:#c0392b}
+html[data-theme=dark]{--kl-c1:#7aa7ff;--kl-c2:#e39a6a;--kl-c3:#c39bff;--kl-c4:#4fd1b5;--kl-c5:#aab7c4;--kl-c6:#c5d250;--kl-err:#ff7b72}
+.r-tl button.kli-open{display:inline-flex;align-items:center;gap:5px;color:var(--ink);font-weight:600}
+.kli-fx{font:italic 600 13px/1 Georgia,'Times New Roman',serif;color:var(--acc)}
+body.kli-on{overflow:hidden}body.kli-on #view-auto-btn{display:none}
+.kli-back{position:fixed;inset:0;z-index:1300;background:rgba(10,10,14,.38)}
+.kli-dlg{position:fixed;z-index:1301;top:7vh;left:50%;transform:translateX(-50%);width:min(640px,calc(100vw - 32px));max-height:86vh;display:flex;flex-direction:column;background:var(--s1);color:var(--ink);border:1px solid var(--line2);border-radius:16px;box-shadow:0 18px 48px rgba(0,0,0,.24);overflow:hidden;font-family:var(--sans);text-align:left}
+.kli-hd,.kli-sr,.kli-cat,.kli-ft{flex:none}
+.kli-hd{display:flex;align-items:center;gap:10px;padding:14px 12px 8px 16px}
+.kli-hd h3{margin:0;font:600 16px/1.3 var(--sans);color:var(--ink);letter-spacing:0}
+.kli-cnt{font:500 12px/1 var(--sans);color:var(--t3);font-variant-numeric:tabular-nums}
+.kli-x{margin-left:auto;width:34px;height:34px;border:0;border-radius:8px;background:none;color:var(--t2);font:400 22px/1 var(--sans);cursor:pointer}
+.kli-x:hover{background:var(--s2);color:var(--ink)}
+.kli-sr{padding:0 16px 10px}
+.kli-sr input{display:block;width:100%;box-sizing:border-box;height:38px;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--s2);color:var(--ink);font:400 14px/1 var(--sans)}
+.kli-sr input::placeholder{color:var(--t3)}
+.kli-sr input:focus{outline:2px solid var(--acc);outline-offset:-1px}
+.kli-cat{display:flex;gap:6px;padding:0 16px 10px;flex-wrap:wrap}
+.kli-cat button{height:28px;padding:0 12px;border:1px solid var(--line2);border-radius:999px;background:none;color:var(--t2);font:500 12px/1 var(--sans);cursor:pointer;white-space:nowrap}
+.kli-cat button:hover{color:var(--ink)}
+.kli-cat button.on{background:var(--ink);border-color:var(--ink);color:var(--s1)}
+.kli-list{flex:1;min-height:0;overflow-y:auto;border-top:1px solid var(--line);padding:4px 8px;overscroll-behavior:contain}
+.kli-row{display:flex;flex-wrap:wrap;align-items:stretch}
+.kli-row+.kli-row{border-top:1px solid var(--line)}
+.kli-tg{flex:1;min-width:0;display:flex;align-items:center;gap:10px;margin:3px 0;padding:8px;border:0;background:none;text-align:left;cursor:pointer;color:var(--ink);border-radius:10px;font:inherit}
+.kli-tg:hover{background:var(--s2)}
+.kli-ck{flex:none;width:22px;height:22px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);color:var(--t2);font:600 13px/1 var(--sans)}
+.kli-row.on .kli-ck{background:var(--acc);border-color:var(--acc);color:var(--s1)}
+.kli-tx{flex:1;min-width:0;display:grid;grid-template-columns:auto 1fr;column-gap:8px;row-gap:3px;align-items:baseline}
+.kli-tx b{font:600 14px/1.3 var(--sans);color:var(--ink)}
+.kli-tx em{font:500 12px/1.3 var(--mono);font-style:normal;color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kli-tx small{grid-column:1/-1;font:400 12.5px/1.45 var(--sans);color:var(--t2)}
+.kli-wh{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px;font:500 11.5px/1 var(--sans);color:var(--t3);white-space:nowrap}
+.kli-wh i{font-style:normal;color:var(--acc);font-weight:600}
+.kli-row.dis .kli-tg{opacity:.5;cursor:not-allowed}
+.kli-gear{flex:none;width:40px;margin:3px 0;border:0;background:none;color:var(--t2);cursor:pointer;border-radius:10px;display:inline-flex;align-items:center;justify-content:center}.kli-gap{flex:none;width:40px}
+.kli-gear .kl-ico{width:16px;height:16px}.kl-chip .kl-ico{display:block}
+.kli-gear:hover,.kli-gear.on{background:var(--s2);color:var(--ink)}
+.kli-pf{flex-basis:100%;box-sizing:border-box;margin:0 4px 10px 40px;padding:10px 12px;border-radius:10px;background:var(--s2)}
+.kli-in{display:flex;flex-wrap:wrap;gap:8px 12px}
+.kli-in label{display:flex;flex-direction:column;gap:4px;font:500 12px/1.2 var(--sans);color:var(--t2)}
+.kli-in input{width:84px;height:32px;box-sizing:border-box;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--ink);font:500 13px/1 var(--mono)}
+.kli-in input:focus{outline:2px solid var(--acc);outline-offset:-1px}
+.kli-hint{margin:8px 0 0;font:400 12px/1.5 var(--sans);color:var(--t3)}
+.kli-err{margin:6px 0 0;font:600 12.5px/1.5 var(--sans);color:var(--kl-err)}
+.kli-act{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.kli-act button{height:32px;padding:0 14px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--ink);font:500 13px/1 var(--sans);cursor:pointer}
+.kli-act .kli-ok{background:var(--ink);border-color:var(--ink);color:var(--s1)}
+.kli-none{padding:24px 12px;margin:0;text-align:center;font:400 13px/1.6 var(--sans);color:var(--t3)}
+.kli-ft{display:flex;gap:10px;align-items:center;padding:10px 16px;border-top:1px solid var(--line);font:400 12px/1.5 var(--sans);color:var(--t3)}
+.kli-ft b{margin-left:auto;font-weight:600;color:var(--acc);white-space:nowrap}
+.kli-dlg button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+@media (max-width:640px){
+  .kli-dlg{top:auto;bottom:0;left:0;right:0;transform:none;width:100%;max-height:90vh;border-radius:16px 16px 0 0;border-width:1px 0 0;padding-bottom:env(safe-area-inset-bottom,0px)}
+  .kli-sr input{font-size:16px;height:42px}
+  .kli-cat{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.kli-cat::-webkit-scrollbar{display:none}
+  .kli-cat button{flex:none;height:34px}
+  .kli-tg{padding:10px 4px;gap:8px}.kli-gear,.kli-gap{width:44px}
+  .kli-pf{margin-left:4px}
+  .kli-in input{font-size:16px;height:40px;width:92px}
+  .kli-act button{height:40px}
+}
+@media (prefers-reduced-motion:no-preference){.kli-dlg{animation:kliIn .14s ease-out}}
+@keyframes kliIn{from{opacity:0}to{opacity:1}}
+</style>
 <style id="ts-tokens">
 /* ===== ts-tokens (2026-11-11) 美編 P1-A：設計系統 token 層 =====
    依 docs/ai-governance/VISUAL_DESIGN_PLAN.md §2（使用者核准 D1：inline 收斂為單一具名樣式區，
@@ -4720,6 +4787,12 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
           <p>・維運中心的服務水準目標改得更嚴：推播接受率用實際筆數比較，不再先四捨五入（48／49 原本顯示 98.0% 達成，現在是 97.9% 未達成）；首頁 6 支 API 要每支都有至少 20 次紀錄才判達成，只要一支超過 3 秒就判未達成；延遲統計改成近 30 天、重新部署不再歸零。</p>
           <p>・08:20 定案準時改成精確到秒（08:58:00 起算遲到）；12/21 以前的舊紀錄沒有成功時間，另列「準時未知」和嚴格口徑，還有這種日子時不判達成。起算日改看定案自己的第一筆紀錄。</p>
           <p>・回測的樣本外分窗：勝率只算已經成交平倉的交易，期末還沒平倉、只用收盤價估值的那筆不算進去；舊數字保留在說明裡。資安卡分成「近期異常」和「必要控制」兩欄，後台第二層密碼沒開、或兩步驟驗證站內確認不了時，不會再顯示「正常」。策略、選股、評分、門檻、風控都沒有改。</p>
+          <p><b>2026-12-24（後台密碼開啟後的站主頁面）</b></p>
+          <p>・後台第二層密碼開啟後，會員統計與回報管理頁沒有先要求輸入後台密碼，伺服器回「需要登入」時卻顯示「需要站主身分」，看起來像站主帳號沒被認出來。現在打開這兩頁會先跳出後台密碼視窗，登入後自動載入；逾時會重新要求密碼；真的不是站主帳號時才顯示「不是站主帳號」。排程與投遞紀錄面板同樣改正。</p>
+          <p><b>2026-12-24（K 線指標選單 K1：像 TradingView 一樣挑指標、改參數）</b></p>
+          <p>・個股 K 線控制列多一顆「ƒx 指標」：打開後可搜尋（中英文、縮寫都行，例如 布林／boll／BB）、依趨勢／動能／波動／成交量分類，點一下加入或移除；每個指標旁的參數鈕可改週期、倍數，不合法不套用並說明原因，有「恢復預設」。</p>
+          <p>・新增一目均衡表（雲帶往未來推 26 根）、唐奇安、肯特納、包絡線、StochRSI、MFI、ROC、TRIX、Aroon、布林 %B、布林帶寬；均線週期可自訂 2～400（最多 6 條）。副圖桌機最多 4 個、手機 3 個。全部在瀏覽器用同一份 K 線計算，沒有增加伺服器請求；評分與策略沒改。</p>
+          <p>・順手修正：K 線設定同步到帳號時「+」會被濾掉，多選的副圖、疊圖換裝置後會變回預設；後端白名單改收「+」「.」，長度上限 40 → 400。</p>
           <p><b>2026-12-24（穩定度：策略學習頁記憶體、櫃買中心連線）</b></p>
           <p>・記憶體：17:48 打開策略學習頁時，三項統計同時各讀一整份影子訊號，常駐記憶體從 384 MB 衝到 1511 MB，之後停在約 1270 MB（62%，觸發告警）。改成同一時間只讀一份、大家共用，用完 2 分鐘後放掉；單次請求或工作用掉 150 MB 以上時，請系統把空出來的記憶體收回。統計結果不變。</p>
           <p>・櫃買中心：主機晚間常逾時或中斷連線，重大訊息（上櫃）、處置／注意股以前試一次就算失敗。改成隔幾秒再試一次同一個官方網址，兩次都失敗才算失敗（不改用其他來源、不補資料）。</p>
@@ -8490,52 +8563,111 @@ function v5Calc(b){
 }
 /* 2026-12-03 K 線個人設定：均線週期、預設疊圖／副圖、對數座標；存在這台瀏覽器，登入後同步到帳號（一段短字串） */
 const KL_MA_ALL=[5,10,20,60,120,240],KL_MA_COL={5:'var(--acc)',10:'#3d8fd1',20:'var(--amber)',60:'var(--t3)',120:'#2f8f83',240:'#b5651d'};
-const KL_SUBS=[['macd','MACD'],['kd','KD'],['rsi','RSI'],['dmi','DMI'],['wr','威廉'],['bias','乖離'],['cci','CCI'],['psy','PSY'],['atr','ATR'],['obv','OBV'],['vol','成交量']];
+const KL_SUBS=[['macd','MACD'],['kd','KD'],['rsi','RSI'],['dmi','DMI'],['wr','威廉'],['bias','乖離'],['cci','CCI'],['psy','PSY'],['atr','ATR'],['obv','OBV'],['vol','成交量'],['srsi','StochRSI'],['mfi','MFI'],['roc','ROC'],['trix','TRIX'],['aroon','Aroon'],['pb','布林%B'],['bbw','布林帶寬']];
 /* 2026-12-03 使用者：「TradingView 一次可以套用 2 個以上…例如成交量加 MACD、布林通道搭配 MACD」
    → 主圖疊圖可複選（均線／EMA／布林／SAR），副圖最多 3 個、可新增／移除／上下移動（操作參考 TradingView 的 pane buttons，外觀自己的）。
-   設定字串：均線|副圖(+分隔)|疊圖(+分隔)|對數；舊格式（單一副圖、單一疊圖、none）照樣讀得懂 */
-const KL_SUB_MAX=3,KL_OVS=[['ma','均線'],['ema','EMA'],['boll','布林'],['sar','SAR']];
+   設定字串：均線|副圖(+分隔)|疊圖(+分隔)|對數；舊格式（單一副圖、單一疊圖、none）照樣讀得懂
+   2026-12-24 K1（站主：「像 TradingView 一樣可以選擇很多技術分析」）：
+   · 疊圖加一目均衡表、唐奇安、肯特納、包絡線；副圖加 StochRSI、MFI、ROC、TRIX、Aroon、布林 %B、布林帶寬。
+   · 副圖上限：手機 3 個（KL_SUB_MAX）、桌機 4 個（KL_SUB_MAX_D）；設定最多存 4 個，手機只畫前 3 個。
+   · 均線週期改成任意 2～400（最多 6 條）；每個指標的參數可調，存在第 5 段「參數」（只存跟預設不同的）：
+     均線|副圖|疊圖|對數|參數，參數＝「代號＋數值（逗號分隔）」以 + 串接，例如 5,20,60|vol+macd|ma|0|boll20,2.5+kd9,3,3。
+     沒改參數就沒有第 5 段，字串和舊格式一模一樣；舊版程式讀到第 5 段會略過（只拆前 4 段），互相相容。 */
+const KL_SUB_MAX=3,KL_SUB_MAX_D=4,KL_MA_MAX=6,KL_STR_MAX=400,KL_OVS=[['ma','均線'],['ema','EMA'],['boll','布林'],['sar','SAR'],['ichi','一目'],['dc','唐奇安'],['kc','肯特納'],['env','包絡線']];
 const KlPrefs={
-  DEF:{mas:[5,20,60],ovs:['ma'],subs:['vol','macd'],log:false},
-  parse(s){const D=KlPrefs.DEF;try{if(!s)throw 0;const [m,sub,ov,lg]=String(s).split('|');const mas=(m||'').split(',').map(Number).filter(n=>KL_MA_ALL.includes(n));
-    const um=[...new Set(mas)].sort((a,b)=>a-b);
+  DEF:{mas:[5,20,60],ovs:['ma'],subs:['vol','macd'],log:false,prm:{}},
+  parse(s){const D=KlPrefs.DEF;try{if(!s)throw 0;const [m,sub,ov,lg,pr]=String(s).split('|');const mas=(m||'').split(',').map(Number).filter(n=>Number.isInteger(n)&&n>=2&&n<=400);
+    const um=[...new Set(mas)].sort((a,b)=>a-b).slice(0,KL_MA_MAX);
     const list=(v,ok,dflt)=>{if(v==null||v==='')return dflt.slice();if(v==='none')return [];const a=[...new Set(String(v).split('+').filter(x=>ok.includes(x)))];return a.length?a:dflt.slice();};
-    return {mas:um.length?um:D.mas.slice(),subs:list(sub,KL_SUBS.map(x=>x[0]),D.subs).slice(0,KL_SUB_MAX),ovs:list(ov,KL_OVS.map(x=>x[0]),D.ovs),log:lg==='1'};}
-    catch(e){return {mas:D.mas.slice(),subs:D.subs.slice(),ovs:D.ovs.slice(),log:false};}},
-  str(p){return `${p.mas.join(',')}|${p.subs.join('+')||'none'}|${p.ovs.join('+')||'none'}|${p.log?1:0}`;},
+    return {mas:um.length?um:D.mas.slice(),subs:list(sub,KL_SUBS.map(x=>x[0]),D.subs).slice(0,KL_SUB_MAX_D),ovs:list(ov,KL_OVS.map(x=>x[0]),D.ovs),log:lg==='1',prm:KlPrefs.prmParse(pr)};}
+    catch(e){return {mas:D.mas.slice(),subs:D.subs.slice(),ovs:D.ovs.slice(),log:false,prm:{}};}},
+  /* 第 5 段：每一項「代號＋數值」，不認得的代號、數量不對、超出範圍的整項丟掉（用預設），不猜 */
+  prmParse(s){const o={};String(s||'').split('+').forEach(t=>{const m=/^([a-z]+)([0-9.,]+)$/.exec(t);if(!m||!KL_PRM[m[1]]||o[m[1]])return;
+    const v=m[2].split(',').map(x=>/^\d+(\.\d+)?$/.test(x)?Number(x):NaN);if(!KlPrefs.chk(m[1],v)&&!KlPrefs.isDef(m[1],v))o[m[1]]=v;});return o;},
+  /* 參數驗證：回傳錯誤說明（空字串＝合法）。整數欄位不收小數；有級距的欄位要剛好落在級距上 */
+  chk(k,v){const S=KL_PRM[k];if(!S)return '沒有這個指標';if(!Array.isArray(v)||v.length!==S.p.length)return '參數數量不對';
+    for(let i=0;i<S.p.length;i++){const [lab,lo,hi,st]=S.p[i],x=v[i];
+      if(typeof x!=='number'||!isFinite(x)||x<lo||x>hi||Math.abs(x/st-Math.round(x/st))>1e-6)return `${lab}要在 ${lo}～${hi} 之間${st>=1?'的整數':`（每格 ${st}）`}`;}
+    return S.x?S.x(v):'';},
+  isDef(k,v){const d=KL_PRM[k].d;return v.length===d.length&&v.every((x,i)=>Math.abs(x-d[i])<1e-9);},
+  prmStr(prm){return Object.keys(KL_PRM).filter(k=>prm&&prm[k]&&!KlPrefs.chk(k,prm[k])&&!KlPrefs.isDef(k,prm[k])).map(k=>k+prm[k].map(x=>String(Number(x.toFixed(4)))).join(',')).join('+');},
+  str(p){const base=`${p.mas.join(',')}|${p.subs.join('+')||'none'}|${p.ovs.join('+')||'none'}|${p.log?1:0}`,ps=KlPrefs.prmStr(p.prm);
+    return ps&&base.length+1+ps.length<=KL_STR_MAX?base+'|'+ps:base;},   /* 超過後端上限（不會發生，保險）就不存參數段，其他設定照存 */
   get(){let s=null;try{s=localStorage.getItem('dashKline');}catch(e){}return KlPrefs.parse(s);},
   set(p,fromServer){const s=KlPrefs.str(p);try{localStorage.setItem('dashKline',s);}catch(e){}
     if(!fromServer){try{if(MyPrefs._server&&MyPrefs._server.kline!==s)MyPrefs.set({kline:s});}catch(e){}}}
 };
-function v5KlInit(){const p=KlPrefs.get();_v5.ovs=p.ovs;_v5.subs=p.subs;_v5.log=p.log;_v5.mas=p.mas;_v5.zn=null;_v5.zend=0;_v5._calc=null;}
-function v5KlSave(){const p=KlPrefs.get();p.subs=(_v5.subs||[]).slice();p.ovs=(_v5.ovs||[]).slice();p.log=!!_v5.log;KlPrefs.set(p);}
+/* 各指標可調參數：d＝預設、p＝[名稱, 最小, 最大, 級距]（級距 1＝整數）、x＝跨欄位檢查。均線週期在第 1 段，不在這裡 */
+const KL_PRM={
+  ema:{d:[12,26],p:[['短週期',2,400,1],['長週期',2,400,1]]},
+  boll:{d:[20,2],p:[['週期',2,400,1],['倍數',0.5,5,0.1]]},
+  sar:{d:[0.02,0.2],p:[['加速因子',0.01,0.1,0.01],['上限',0.1,0.5,0.01]],x:v=>v[1]>=v[0]?'':'上限不可小於加速因子'},
+  ichi:{d:[9,26,52,26],p:[['轉換線',2,100,1],['基準線',2,200,1],['先行帶 B',2,400,1],['位移',1,100,1]]},
+  dc:{d:[20],p:[['週期',2,400,1]]},
+  kc:{d:[20,10,2],p:[['EMA 週期',2,400,1],['ATR 週期',2,100,1],['倍數',0.5,5,0.1]]},
+  env:{d:[20,5],p:[['均線週期',2,400,1],['幅度 %',0.1,50,0.1]]},
+  macd:{d:[12,26,9],p:[['快線',2,100,1],['慢線',3,200,1],['訊號',2,100,1]],x:v=>v[1]>v[0]?'':'慢線週期要大於快線'},
+  kd:{d:[9,3,3],p:[['週期',2,100,1],['K 平滑',1,20,1],['D 平滑',1,20,1]]},
+  rsi:{d:[6,14],p:[['短週期',2,100,1],['長週期',2,100,1]]},
+  dmi:{d:[14],p:[['週期',2,100,1]]},
+  wr:{d:[14],p:[['週期',2,100,1]]},
+  bias:{d:[20],p:[['均線週期',2,400,1]]},
+  cci:{d:[14],p:[['週期',2,100,1]]},
+  psy:{d:[12],p:[['週期',2,100,1]]},
+  atr:{d:[14],p:[['週期',2,100,1]]},
+  srsi:{d:[14,14,3,3],p:[['RSI 週期',2,100,1],['隨機週期',2,100,1],['K 平滑',1,20,1],['D 平滑',1,20,1]]},
+  mfi:{d:[14],p:[['週期',2,100,1]]},
+  roc:{d:[12],p:[['週期',1,400,1]]},
+  trix:{d:[15,9],p:[['週期',2,100,1],['訊號',2,50,1]]},
+  aroon:{d:[25],p:[['週期',2,200,1]]},
+  pb:{d:[20,2],p:[['週期',2,400,1],['倍數',0.5,5,0.1]]},
+  bbw:{d:[20,2],p:[['週期',2,400,1],['倍數',0.5,5,0.1]]}
+};
+function v5KlInit(){const p=KlPrefs.get();_v5.ovs=p.ovs;_v5.subs=p.subs;_v5.log=p.log;_v5.mas=p.mas;_v5.prm=Object.assign({},p.prm);_v5.zn=null;_v5.zend=0;_v5._calc=null;}
+function v5KlSave(){const p=KlPrefs.get();p.subs=(_v5.subs||[]).slice();p.ovs=(_v5.ovs||[]).slice();p.log=!!_v5.log;if(_v5.prm)p.prm=Object.assign({},_v5.prm);KlPrefs.set(p);}   /* 均線週期由選單另外寫入（v5KliMa），這裡保留設定頁改過的值 */
 /* 疊圖切換（可複選）；副圖新增／移除／上下移動 */
 function v5OvToggle(k){const a=(_v5.ovs||[]).slice(),i=a.indexOf(k);if(i>=0)a.splice(i,1);else a.push(k);_v5.ovs=KL_OVS.map(x=>x[0]).filter(x=>a.includes(x));v5KlSave();v5Chart();}
-function v5SubAdd(k){const a=(_v5.subs||[]).slice();if(!k||a.includes(k))return;if(a.length>=KL_SUB_MAX){try{toast(`副圖最多 ${KL_SUB_MAX} 個，請先移除一個`)}catch(e){}return;}a.push(k);_v5.subs=a;v5KlSave();v5Chart();}
+/* 副圖上限依目前畫面：手機（K 線寬度 < 600）3 個、桌機 4 個（_v5._subMax 由 v5Chart 依實際寬度設定） */
+function v5SubAdd(k){const a=(_v5.subs||[]).slice(),mx=_v5._subMax||KL_SUB_MAX;if(!k||a.includes(k))return;if(a.length>=mx){try{toast(`副圖最多 ${mx} 個${mx<KL_SUB_MAX_D?'（手機）':''}，請先移除一個`)}catch(e){}return;}a.push(k);_v5.subs=a;v5KlSave();v5Chart();}
 function v5SubDel(j){const a=(_v5.subs||[]).slice();a.splice(j,1);_v5.subs=a;v5KlSave();v5Chart();}
 function v5SubMove(j,d){const a=(_v5.subs||[]).slice(),t=j+d;if(t<0||t>=a.length)return;[a[j],a[t]]=[a[t],a[j]];_v5.subs=a;v5KlSave();v5Chart();}
 function v5Chart(){
   const box=document.getElementById('v5-chart');if(!box)return;
-  const per=_v5.per,ovs=_v5.ovs||[],subs=(_v5.subs||[]).slice(0,KL_SUB_MAX),all=v5Bars(per);
+  const per=_v5.per,ovs=_v5.ovs||[],all=v5Bars(per);
   if(all.length<10){box.innerHTML=v5Empty('K 線資料不足','這檔股票的歷史日線不足，無法繪製。');return;}
   /* 2026-12-02（第三方審查：手機上 K 線座標文字縮到約 5px、右側「壓」標籤被切）：窄螢幕改用實際寬度當畫布寬度（1:1，不再縮小），
      K 棒改 40 根、右側標籤區 58px；電腦 66 根、右側 100px。
      2026-12-03：畫布寬度一律＝容器實際內寬（扣內距），高度固定 450，縮放比例 1:1，文字不再被拉寬或壓扁；手機不再硬塞進 320 高 */
   const _bs=getComputedStyle(box),_cw=(box.clientWidth-(parseFloat(_bs.paddingLeft)||0)-(parseFloat(_bs.paddingRight)||0))||800,_nar=_cw<600;
+  /* 2026-12-24 K1：副圖上限手機 3 個、桌機 4 個；設定裡多存的（桌機加的第 4 個）手機上不畫，控制列註明 */
+  const subMax=_nar?KL_SUB_MAX:KL_SUB_MAX_D,subs=(_v5.subs||[]).slice(0,subMax),subHid=(_v5.subs||[]).slice(subMax);_v5._subMax=subMax;
   /* 2026-12-03：可縮放／拖曳／選區間。_v5.zn＝畫面上幾根（null＝預設 60，窄螢幕 40），_v5.zend＝從最新往回捲了幾根。
      指標用全部 K 棒算一次後快取（同一檔、同一週期不重算），拖曳時只重畫看得到的部分 */
   const _lb=all.length?all[all.length-1]:{};
   const ck=((_v5.d||{}).code||'')+':'+per+':'+all.length+':'+[_lb.d,_lb.o,_lb.h,_lb.l,_lb.c,_lb.v].join(',');
-  if(!_v5._calc||_v5._calc.k!==ck)_v5._calc={k:ck,I:v5Calc(all)};
-  const I=_v5._calc.I,defN=_nar?40:66;
+  /* 2026-12-24 K1：指標改由 35c 的 KLI 依個人參數計算（預設參數下與 v5Calc 逐根一致），每個「指標＋參數」各自快取 */
+  if(!_v5._calc||_v5._calc.k!==ck)_v5._calc={k:ck,X:{}};
+  const XS=(k,P)=>v5KlX(all,k,P),defN=_nar?40:66;
   const N=Math.max(Math.min(10,all.length),Math.min(_v5.zn||defN,all.length));
   _v5.zend=Math.max(0,Math.min(all.length-N,_v5.zend||0));
-  const off=all.length-N-_v5.zend,bars=all.slice(off,off+N),sl=a=>a.slice(off,off+N);
-  const W=Math.max(300,Math.round(_cw)),PX=_nar?W-58:W-100,cx=i=>i*PX/N+PX/N/2,bw=Math.max(N>300?0.8:2,PX/N*0.6);
+  /* 一目均衡表的先行帶往未來推 dp 根：看最新一段時，在最新一根右邊留 dp 個空位畫雲帶（NS＝畫面格數＝K 棒＋未來空位） */
+  const fut=ovs.includes('ichi')&&!_v5.zend?klP('ichi')[3]:0,NS=N+fut;
+  const off=all.length-N-_v5.zend,bars=all.slice(off,off+N),sl=a=>a.slice(off,off+NS);
+  const W=Math.max(300,Math.round(_cw)),PX=_nar?W-58:W-100,cx=i=>i*PX/NS+PX/NS/2,bw=Math.max(NS>300?0.8:2,PX/NS*0.6);
   const _mas=(_v5.mas&&_v5.mas.length?_v5.mas:KlPrefs.DEF.mas).slice().sort((a,b)=>a-b);
-  const ovSets={sar:[['SAR',sl(I.sar),'var(--t2)']],ma:_mas.map(n=>['MA'+n,sl(I.ma[n]),KL_MA_COL[n]]),ema:[['EMA12',sl(I.e12),'#7a4fa0'],['EMA26',sl(I.e26),'#2f8f83']],boll:[['BB上',sl(I.bu),'var(--kl-bb)'],['BB中',sl(I.m20),'var(--kl-bb)',1],['BB下',sl(I.bd),'var(--kl-bb)']]};
-  /* 多個疊圖同時畫：線型（均線、EMA、布林）與點狀（SAR）分開；圖例依序列出全部 */
-  const ovl=ovs.filter(k=>k!=='sar').flatMap(k=>ovSets[k]||[]),sarL=ovs.includes('sar')?ovSets.sar:[],legL=ovl.concat(sarL);
+  const _mc=klMaCols(_mas);
+  /* 疊圖線：[名稱, 可見段數值, 顏色, 虛線, 細線]；只算有開的疊圖 */
+  const ovSet=k=>{const p=KL_PRM[k]?klP(k):null,r=k==='ma'?null:XS(k);switch(k){
+    case 'sar':return [['SAR',sl(r),'var(--t2)']];
+    case 'ma':return _mas.map((n,j)=>['MA'+n,sl(XS('ma',[n])),_mc[j]]);
+    case 'ema':return [['EMA'+p[0],sl(r.a),'#7a4fa0'],['EMA'+p[1],sl(r.b),'#2f8f83']];
+    case 'boll':return [['BB上',sl(r.u),'var(--kl-bb)'],['BB中',sl(r.m),'var(--kl-bb)',1],['BB下',sl(r.d),'var(--kl-bb)']];
+    case 'ichi':return [['轉換',sl(r.t),'var(--kl-c1)'],['基準',sl(r.k),'var(--kl-c2)'],['先行A',sl(r.a),'var(--chart-up)',0,1],['先行B',sl(r.b),'var(--chart-down)',0,1],['遲行',sl(r.c),'var(--kl-c3)',1]];
+    case 'dc':return [['DC上',sl(r.u),'var(--kl-c4)'],['DC中',sl(r.m),'var(--kl-c4)',1],['DC下',sl(r.d),'var(--kl-c4)']];
+    case 'kc':return [['KC上',sl(r.u),'var(--kl-c5)'],['KC中',sl(r.m),'var(--kl-c5)',1],['KC下',sl(r.d),'var(--kl-c5)']];
+    case 'env':return [['ENV上',sl(r.u),'var(--kl-c6)'],['ENV中',sl(r.m),'var(--kl-c6)',1],['ENV下',sl(r.d),'var(--kl-c6)']];}return [];};
+  /* 多個疊圖同時畫：線型（均線、EMA、布林、通道、一目）與點狀（SAR）分開；圖例依序列出全部 */
+  const ovl=ovs.filter(k=>k!=='sar').flatMap(ovSet),sarL=ovs.includes('sar')?ovSet('sar'):[],legL=ovl.concat(sarL);
   const volMain=!subs.includes('vol');   /* 下方已有成交量窗格時，主圖底部不再重複畫淡色量柱 */
   const sr=((_v5.d||{}).indicators||{}).support_resistance||{},sg=(_v5.d||{}).active_signal;
   const lv=per==='d'?[[sr.nearest_resistance,'壓','var(--chart-up)'],[sr.nearest_support,'撐','var(--ok)'],[sg&&sg.stop_loss,'損','var(--chart-down)']].filter(x=>x[0]!=null&&isFinite(x[0])):[];
@@ -8548,7 +8680,10 @@ function v5Chart(){
   const pd=(a,f)=>{let s='',pen=false;a.forEach((v,i)=>{if(v==null||!isFinite(v)){pen=false;return;}s+=(pen?'L':'M')+cx(i).toFixed(1)+','+f(v).toFixed(1);pen=true;});return s;};
   const vmax=Math.max(...bars.map(x=>x.v))||1;
   let svg=`<path d="M0 12H${PX} M0 92H${PX} M0 172H${PX} M0 252H${PX}" class="gl"/>`;
-  if(ovs.includes('boll')){const u=sl(I.bu),dn=sl(I.bd),ix=u.map((v,i)=>v!=null&&dn[i]!=null?i:-1).filter(i=>i>=0);if(ix.length>1)svg+=`<path d="${ix.map((i,j)=>(j?'L':'M')+cx(i).toFixed(1)+','+y(u[i]).toFixed(1)).join(' ')} ${ix.slice().reverse().map(i=>'L'+cx(i).toFixed(1)+','+y(dn[i]).toFixed(1)).join(' ')} Z" style="fill:var(--kl-bb);opacity:.08"/>`;}
+  if(ovs.includes('boll')){const r=XS('boll');svg+=klBand(sl(r.u),sl(r.d),cx,y,'var(--kl-bb)',.08);}
+  /* 通道底色（唐奇安、肯特納）與一目雲帶（先行帶 A 在上＝上漲色、B 在上＝下跌色，半透明） */
+  [['dc','var(--kl-c4)'],['kc','var(--kl-c5)']].forEach(([k,col])=>{if(ovs.includes(k)){const r=XS(k);svg+=klBand(sl(r.u),sl(r.d),cx,y,col,.06);}});
+  if(ovs.includes('ichi')){const r=XS('ichi');svg+=klCloud(sl(r.a),sl(r.b),cx,y);}
   /* 最新價橫線：價格軸上標出最新收盤（顏色依與前一根比漲跌，TradingView 式）；和壓力／支撐／停損一起排，不互相重疊 */
   const _lc=all[all.length-1].c,_pc=all.length>1?all[all.length-2].c:null;
   const lv2=[...lv.map(([v,t,c])=>[v,t,c,v5F(v,v>=100?0:1),'5 4']),[_lc,'',_pc==null||_lc===_pc?'var(--t2)':_lc>_pc?'var(--chart-up)':'var(--chart-down)',v5F(_lc,_lc>=1000?0:_lc>=100?1:2),'2 3']];
@@ -8564,7 +8699,7 @@ function v5Chart(){
     [['u','var(--chart-up)'],['d','var(--chart-down)']].forEach(([k,col])=>{svg+=`<path d="${P[k][2]}" style="fill:${col};opacity:.28"/><path d="${P[k][0]}" style="stroke:${col}" class="nv"/><path d="${P[k][1]}" style="fill:${col}"/>`;});}
   else svg+=bars.map((x,i)=>{const col=x.c>=x.o?'var(--chart-up)':'var(--chart-down)',t=y(Math.max(x.o,x.c)),b=y(Math.min(x.o,x.c)),vh=x.v/vmax*44;
     return `<path d="M${cx(i).toFixed(1)} ${y(x.h).toFixed(1)}V${y(x.l).toFixed(1)}" style="stroke:${col}" class="nv"/><rect x="${(cx(i)-bw/2).toFixed(1)}" y="${t.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,b-t).toFixed(1)}" style="fill:${col}"/>${volMain?`<rect x="${(cx(i)-bw/2).toFixed(1)}" y="${(314-vh).toFixed(1)}" width="${bw.toFixed(1)}" height="${vh.toFixed(1)}" style="fill:${col};opacity:.28"/>`:''}`;}).join('');
-  svg+=ovl.map(([n,a,c,dash])=>`<path d="${pd(a,y)}" style="fill:none;stroke:${c};stroke-width:1.5${dash?';stroke-dasharray:4 3':''}" class="nv"/>`).join('')
+  svg+=ovl.map(([n,a,c,dash,thin])=>`<path d="${pd(a,y)}" style="fill:none;stroke:${c};stroke-width:${thin?1:1.5}${dash?';stroke-dasharray:4 3':''}" class="nv"/>`).join('')
     +sarL.map(([n,a,c])=>`<path d="${a.map((v,i)=>v==null?'':`M${(cx(i)-1.6).toFixed(1)} ${y(v).toFixed(1)}a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0`).join('')}" style="fill:${c}"/>`).join('');
   // ★ 2026-11-11 P2-D B06（事件定位）：日 K 標本檔訊號事件（全為真實紀錄，無資料即不畫）。
   //   ▲/▼＝訊號日（多/空；價格＝訊號日收盤，來源：系統訊號紀錄）；◆＝結案日（依結算規則）。
@@ -8617,19 +8752,29 @@ function v5Chart(){
   const last=a=>{for(let i=a.length-1;i>=0;i--)if(a[i]!=null)return a[i];return null;};
   const ln=(a,f,c)=>`<path d="${pd(a,f)}" style="fill:none;stroke:${c};stroke-width:1.3" class="nv"/>`;
   const nn=a=>a.filter(v=>v!=null&&isFinite(v));
-  const F2=v=>v5F(v),F1=v=>v5F(v,1),F0=v=>v5F(v,0);
-  const pane=(sub,s0,s1)=>{const sh=s1-s0,mid=(s0+s1)/2;let sb='',sname='',sleg=[];
-    if(sub==='macd'){const a=sl(I.dif),b=sl(I.dea),o=sl(I.osc),mm=Math.max(...nn(a).map(Math.abs),...nn(o).map(Math.abs))||1,f=v=>mid-v/mm*(sh/2-4);sb=guide(mid,'0')+barsAt(o,f,mid)+ln(a,f,'var(--ink)')+ln(b,f,'var(--amber)');sname='MACD (12,26,9)';sleg=[['DIF',a,'var(--ink)',F2],['DEA',b,'var(--amber)',F2],['OSC',o,'var(--chart-up)',F2]];}
-    else if(sub==='kd'){const a=sl(I.K),b=sl(I.D),f=v=>s1-v/100*sh;sb=guide(f(80),'80')+guide(f(20),'20')+ln(a,f,'var(--ink)')+ln(b,f,'var(--amber)');sname='KD (9,3,3)';sleg=[['K',a,'var(--ink)',F1],['D',b,'var(--amber)',F1]];}
-    else if(sub==='rsi'){const a=sl(I.r6),b=sl(I.r14),f=v=>s1-v/100*sh;sb=guide(f(70),'70')+guide(f(30),'30')+ln(a,f,'var(--ink)')+ln(b,f,'var(--acc)');sname='RSI';sleg=[['RSI6',a,'var(--ink)',F1],['RSI14',b,'var(--acc)',F1]];}
-    else if(sub==='dmi'){const p=sl(I.pdi),n=sl(I.ndi),a=sl(I.adx),mm=Math.max(40,...nn(p),...nn(n),...nn(a)),f=v=>s1-2-v/mm*(sh-6);sb=guide(f(20),'20')+guide(f(40),'40')+ln(p,f,'var(--chart-up)')+ln(n,f,'var(--chart-down)')+ln(a,f,'var(--ink)');sname='DMI (14)';sleg=[['+DI',p,'var(--chart-up)',F1],['−DI',n,'var(--chart-down)',F1],['ADX',a,'var(--ink)',F1]];}
-    else if(sub==='wr'){const a=sl(I.wr),f=v=>s0+2+(-v)/100*(sh-4);sb=guide(f(-20),'−20')+guide(f(-80),'−80')+ln(a,f,'var(--ink)');sname='威廉指標 %R (14)';sleg=[['%R',a,'var(--ink)',F1]];}
-    else if(sub==='bias'){const a=sl(I.bias),mm=Math.max(...nn(a).map(Math.abs))||1,f=v=>mid-v/mm*(sh/2-4);sb=guide(mid,'0%')+barsAt(a,f,mid);sname='乖離率 (20)';sleg=[['BIAS20',a,'var(--chart-up)',v=>v5FP(v)]];}
-    else if(sub==='cci'){const a=sl(I.cci),mm=Math.max(150,...nn(a).map(Math.abs)),f=v=>mid-v/mm*(sh/2-4);sb=guide(f(100),'100')+guide(mid,'0')+guide(f(-100),'−100')+ln(a,f,'var(--ink)');sname='CCI (14)';sleg=[['CCI',a,'var(--ink)',F1]];}
-    else if(sub==='psy'){const a=sl(I.psy),f=v=>s1-2-v/100*(sh-4);sb=guide(f(75),'75')+guide(f(25),'25')+ln(a,f,'var(--ink)');sname='心理線 PSY (12)';sleg=[['PSY',a,'var(--ink)',F1]];}
-    else if(sub==='atr'){const a=sl(I.atr),v=nn(a),lo1=Math.min(...v),hi1=Math.max(...v),rg=(hi1-lo1)||1,f=x=>s1-4-(x-lo1)/rg*(sh-8);sb=v.length?ln(a,f,'var(--ink)'):'';sname='真實波幅 ATR (14)';sleg=[['ATR',a,'var(--ink)',F2],['佔收盤',a.map((x,i)=>x!=null&&bars[i].c?x/bars[i].c*100:null),'var(--t3)',x=>v5FP(x,2)]];}
-    else if(sub==='obv'){const a=sl(I.obv),v=nn(a),lo1=Math.min(...v),hi1=Math.max(...v),rg=(hi1-lo1)||1,f=x=>s1-4-(x-lo1)/rg*(sh-8);sb=v.length?ln(a,f,'var(--ink)'):'';sname='能量潮 OBV（張，從 K 線資料第一天起累計）';sleg=[['OBV',a,'var(--ink)',F0]];}
-    else{const vv=bars.map(x=>x.v),mv=sl(I.mv5),f=v=>s1-v/vmax*(sh-4);sb=bars.map((x,i)=>`<rect x="${(cx(i)-bw/2).toFixed(1)}" y="${f(x.v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(s1-f(x.v)).toFixed(1)}" style="fill:${x.c>=x.o?'var(--chart-up)':'var(--chart-down)'};opacity:.75"/>`).join('')+ln(mv,f,'var(--acc)');sname='成交量（張）';sleg=[['量',vv,'var(--chart-up)',F0],['MV5',mv,'var(--acc)',F0]];}
+  const F2=v=>v5F(v),F1=v=>v5F(v,1),F0=v=>v5F(v,0),F3=v=>v5F(v,3);
+  const pane=(sub,s0,s1)=>{const sh=s1-s0,mid=(s0+s1)/2,p=KL_PRM[sub]?klP(sub):[],pj=p.join(',');let sb='',sname='',sleg=[];
+    /* 以 0 為中線、依可見範圍最大絕對值縮放；0～100 類指標固定刻度 */
+    const zc=(...arr)=>{const mm=Math.max(...arr.flatMap(a=>nn(a).map(Math.abs)))||1;return v=>mid-v/mm*(sh/2-4);},f100=v=>s1-v/100*sh;
+    if(sub==='macd'){const M=XS('macd'),a=sl(M.dif),b=sl(M.dea),o=sl(M.osc),f=zc(a,o);sb=guide(mid,'0')+barsAt(o,f,mid)+ln(a,f,'var(--ink)')+ln(b,f,'var(--amber)');sname=`MACD (${pj})`;sleg=[['DIF',a,'var(--ink)',F2],['DEA',b,'var(--amber)',F2],['OSC',o,'var(--chart-up)',F2]];}
+    else if(sub==='kd'){const M=XS('kd'),a=sl(M.K),b=sl(M.D),f=f100;sb=guide(f(80),'80')+guide(f(20),'20')+ln(a,f,'var(--ink)')+ln(b,f,'var(--amber)');sname=`KD (${pj})`;sleg=[['K',a,'var(--ink)',F1],['D',b,'var(--amber)',F1]];}
+    else if(sub==='rsi'){const M=XS('rsi'),a=sl(M.a),b=sl(M.b),f=f100;sb=guide(f(70),'70')+guide(f(30),'30')+ln(a,f,'var(--ink)')+ln(b,f,'var(--acc)');sname='RSI';sleg=[['RSI'+p[0],a,'var(--ink)',F1],['RSI'+p[1],b,'var(--acc)',F1]];}
+    else if(sub==='dmi'){const M=XS('dmi'),q=sl(M.p),n=sl(M.n),a=sl(M.a),mm=Math.max(40,...nn(q),...nn(n),...nn(a)),f=v=>s1-2-v/mm*(sh-6);sb=guide(f(20),'20')+guide(f(40),'40')+ln(q,f,'var(--chart-up)')+ln(n,f,'var(--chart-down)')+ln(a,f,'var(--ink)');sname=`DMI (${pj})`;sleg=[['+DI',q,'var(--chart-up)',F1],['−DI',n,'var(--chart-down)',F1],['ADX',a,'var(--ink)',F1]];}
+    else if(sub==='wr'){const a=sl(XS('wr')),f=v=>s0+2+(-v)/100*(sh-4);sb=guide(f(-20),'−20')+guide(f(-80),'−80')+ln(a,f,'var(--ink)');sname=`威廉指標 %R (${pj})`;sleg=[['%R',a,'var(--ink)',F1]];}
+    else if(sub==='bias'){const a=sl(XS('bias')),f=zc(a);sb=guide(mid,'0%')+barsAt(a,f,mid);sname=`乖離率 (${pj})`;sleg=[['BIAS'+p[0],a,'var(--chart-up)',v=>v5FP(v)]];}
+    else if(sub==='cci'){const a=sl(XS('cci')),mm=Math.max(150,...nn(a).map(Math.abs)),f=v=>mid-v/mm*(sh/2-4);sb=guide(f(100),'100')+guide(mid,'0')+guide(f(-100),'−100')+ln(a,f,'var(--ink)');sname=`CCI (${pj})`;sleg=[['CCI',a,'var(--ink)',F1]];}
+    else if(sub==='psy'){const a=sl(XS('psy')),f=v=>s1-2-v/100*(sh-4);sb=guide(f(75),'75')+guide(f(25),'25')+ln(a,f,'var(--ink)');sname=`心理線 PSY (${pj})`;sleg=[['PSY',a,'var(--ink)',F1]];}
+    else if(sub==='atr'){const a=sl(XS('atr')),v=nn(a),lo1=Math.min(...v),hi1=Math.max(...v),rg=(hi1-lo1)||1,f=x=>s1-4-(x-lo1)/rg*(sh-8);sb=v.length?ln(a,f,'var(--ink)'):'';sname=`真實波幅 ATR (${pj})`;sleg=[['ATR',a,'var(--ink)',F2],['佔收盤',a.map((x,i)=>x!=null&&bars[i]&&bars[i].c?x/bars[i].c*100:null),'var(--t3)',x=>v5FP(x,2)]];}
+    else if(sub==='obv'){const a=sl(XS('obv')),v=nn(a),lo1=Math.min(...v),hi1=Math.max(...v),rg=(hi1-lo1)||1,f=x=>s1-4-(x-lo1)/rg*(sh-8);sb=v.length?ln(a,f,'var(--ink)'):'';sname='能量潮 OBV（張，從 K 線資料第一天起累計）';sleg=[['OBV',a,'var(--ink)',F0]];}
+    /* 2026-12-24 K1 新副圖 */
+    else if(sub==='srsi'){const M=XS('srsi'),a=sl(M.K),b=sl(M.D),f=f100;sb=guide(f(80),'80')+guide(f(20),'20')+ln(a,f,'var(--ink)')+ln(b,f,'var(--amber)');sname=`StochRSI (${pj})`;sleg=[['K',a,'var(--ink)',F1],['D',b,'var(--amber)',F1]];}
+    else if(sub==='mfi'){const a=sl(XS('mfi')),f=f100;sb=guide(f(80),'80')+guide(f(20),'20')+ln(a,f,'var(--ink)');sname=`資金流量 MFI (${pj})`;sleg=[['MFI',a,'var(--ink)',F1]];}
+    else if(sub==='roc'){const a=sl(XS('roc')),f=zc(a);sb=guide(mid,'0%')+ln(a,f,'var(--ink)');sname=`變動率 ROC (${pj})`;sleg=[['ROC',a,'var(--ink)',v=>v5FP(v)]];}
+    else if(sub==='trix'){const M=XS('trix'),a=sl(M.t),b=sl(M.s),f=zc(a,b);sb=guide(mid,'0')+ln(a,f,'var(--ink)')+ln(b,f,'var(--amber)');sname=`TRIX (${pj})`;sleg=[['TRIX',a,'var(--ink)',F3],['訊號',b,'var(--amber)',F3]];}
+    else if(sub==='aroon'){const M=XS('aroon'),u=sl(M.u),d=sl(M.d),f=v=>s1-2-v/100*(sh-4);sb=guide(f(70),'70')+guide(f(30),'30')+ln(u,f,'var(--chart-up)')+ln(d,f,'var(--chart-down)');sname=`Aroon (${pj})`;sleg=[['上',u,'var(--chart-up)',F1],['下',d,'var(--chart-down)',F1]];}
+    else if(sub==='pb'){const a=sl(XS('pb')),v=nn(a),lo1=Math.min(0,...v),hi1=Math.max(1,...v),f=x=>s1-4-(x-lo1)/(hi1-lo1)*(sh-8);sb=guide(f(1),'1')+guide(f(0),'0')+ln(a,f,'var(--ink)');sname=`布林 %B (${pj})`;sleg=[['%B',a,'var(--ink)',F2]];}
+    else if(sub==='bbw'){const a=sl(XS('bbw')),v=nn(a),lo1=Math.min(...v),hi1=Math.max(...v),rg=(hi1-lo1)||1,f=x=>s1-4-(x-lo1)/rg*(sh-8);sb=v.length?ln(a,f,'var(--ink)'):'';sname=`布林帶寬 BBW (${pj})`;sleg=[['BBW',a,'var(--ink)',v=>v5FP(v)]];}
+    else{const vv=bars.map(x=>x.v),mv=sl(XS('mv5')),f=v=>s1-v/vmax*(sh-4);sb=bars.map((x,i)=>`<rect x="${(cx(i)-bw/2).toFixed(1)}" y="${f(x.v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(s1-f(x.v)).toFixed(1)}" style="fill:${x.c>=x.o?'var(--chart-up)':'var(--chart-down)'};opacity:.75"/>`).join('')+ln(mv,f,'var(--acc)');sname='成交量（張）';sleg=[['量',vv,'var(--chart-up)',F0],['MV5',mv,'var(--acc)',F0]];}
     return {sb,sname,sleg};};
   /* 版面：主圖價格 12–252；主圖量柱 270–314（副圖有成交量時不畫，副圖往上提）；每個副圖＝標題列 20＋圖 92＋間隔 6 */
   const D0=volMain?318:276,PH=92,ST=PH+26,panes=subs.map((k,j)=>{const yd=D0+j*ST,s0=yd+20,s1=s0+PH;return Object.assign({k,yd,s0,s1},pane(k,s0,s1));});
@@ -8658,9 +8803,12 @@ function v5Chart(){
   const zoom=`<div class="r-tl">${btn(0,'－','v5Zoom(1.5)','拉遠（多看幾根）',N>=all.length)}${btn(0,'＋','v5Zoom(1/1.5)','拉近（少看幾根）',N<=10)}${btn(0,'‹','v5Pan(1)','往前（較舊）',off<=0)}${btn(0,'›','v5Pan(-1)','往後（較新）',!_v5.zend)}${btn(0,'»','v5Latest()','回到最新一根',!_v5.zend)}${btn(_lg,'對數','v5Log()','對數座標：用漲跌比例看長期走勢')}</div>`;
   /* 疊圖：可複選的切換鈕；副圖：每個副圖一個標籤（上移／下移／移除），再加一個「＋ 副圖」選單（最多 3 個） */
   const SUBN=Object.fromEntries(KL_SUBS);
-  const ovTg=`<div class="r-tl" role="group" aria-label="主圖疊加指標（可複選）">${KL_OVS.map(([k,n])=>`<button type="button" class="${ovs.includes(k)?'on':''}" aria-pressed="${ovs.includes(k)}" onclick="v5OvToggle('${k}')">${n}</button>`).join('')}</div>`;
-  const subChips=`<div class="r-tl kl-subs" role="group" aria-label="副圖（最多 ${KL_SUB_MAX} 個）">${subs.map((k,j)=>`<span class="kl-chip"><b>${SUBN[k]||k}</b>${btn(0,'↑',`v5SubMove(${j},-1)`,`${SUBN[k]} 副圖往上移`,j===0)}${btn(0,'↓',`v5SubMove(${j},1)`,`${SUBN[k]} 副圖往下移`,j===subs.length-1)}${btn(0,'×',`v5SubDel(${j})`,`移除 ${SUBN[k]} 副圖`)}</span>`).join('')}`
-    +(subs.length<KL_SUB_MAX?`<label class="r-sel"><span>＋副圖</span><select onchange="v5SubAdd(this.value)" aria-label="新增副圖指標"><option value="">選擇指標</option>${KL_SUBS.filter(([k])=>!subs.includes(k)).map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select></label>`:`<span class="kl-note">副圖最多 ${KL_SUB_MAX} 個</span>`)+`</div>`;
+  /* 2026-12-24 K1：「指標」按鈕開啟搜尋選單（全部指標＋參數）；快速切換鈕保留原本 4 個，另列出目前有開的新疊圖 */
+  const kliBtn=`<div class="r-tl"><button type="button" class="kli-open" onclick="v5KliOpen()" aria-haspopup="dialog" title="搜尋、加入技術指標，調整參數"><span class="kli-fx" aria-hidden="true">ƒx</span>指標</button></div>`;
+  const ovTg=`<div class="r-tl" role="group" aria-label="主圖疊加指標（可複選）">${KL_OVS.filter(([k])=>['ma','ema','boll','sar'].includes(k)||ovs.includes(k)).map(([k,n])=>`<button type="button" class="${ovs.includes(k)?'on':''}" aria-pressed="${ovs.includes(k)}" onclick="v5OvToggle('${k}')">${n}</button>`).join('')}</div>`;
+  const subChips=`<div class="r-tl kl-subs" role="group" aria-label="副圖（最多 ${subMax} 個）">${subs.map((k,j)=>`<span class="kl-chip"><b>${SUBN[k]||k}</b>${KL_PRM[k]?btn(0,KL_TUNE,`v5KliOpen('${k}')`,`${SUBN[k]} 參數設定`):''}${btn(0,'↑',`v5SubMove(${j},-1)`,`${SUBN[k]} 副圖往上移`,j===0)}${btn(0,'↓',`v5SubMove(${j},1)`,`${SUBN[k]} 副圖往下移`,j===subs.length-1)}${btn(0,'×',`v5SubDel(${j})`,`移除 ${SUBN[k]} 副圖`)}</span>`).join('')}`
+    +(subs.length<subMax?`<label class="r-sel"><span>＋副圖</span><select onchange="v5SubAdd(this.value)" aria-label="新增副圖指標"><option value="">選擇指標</option>${KL_SUBS.filter(([k])=>!(_v5.subs||[]).includes(k)).map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select></label>`:`<span class="kl-note">副圖最多 ${subMax} 個${_nar?'（手機）':''}</span>`)
+    +(subHid.length?`<span class="kl-note">${subHid.map(k=>SUBN[k]||k).join('、')} 只在桌機顯示</span>`:'')+`</div>`;
   const subSel=subChips;
   /* 窄螢幕：區間、疊圖改下拉選單，控制列從 5 行壓到 3 行，不把 K 線推出第一個畫面 */
   /* 2026-12-24 P0-1：區間按鈕直接印該區間的漲跌（同一份還原價，最新一根對 n 根之前；「全部」對第一根）。
@@ -8672,16 +8820,16 @@ function v5Chart(){
   const _rgItems=(RG.some(([n])=>n===rgCur)?RG:[[rgCur,`${N} 根`],...RG]).map(([n,t])=>[n,RG.some(([m])=>m===n)?_rgOpt(n,t):t]);
   const ctl=_nar
     ?v5Tl('per',[['d','日'],['w','週'],['m','月']],per)+sel('區間','顯示區間','v5Rng(+this.value)',_rgItems,rgCur)
-      +zoom+ovTg+subSel
+      +zoom+kliBtn+ovTg+subSel
     :v5Tl('per',[['d','日'],['w','週'],['m','月']],per)
       +`<div class="r-tl" title="括號內為該區間漲跌（還原價，含除權息）">${RG.map(([n,t])=>btn(rgCur===n,_rgLab(n,t),`v5Rng(${n})`)).join('')}</div>`
-      +zoom+ovTg+subSel;
+      +zoom+kliBtn+ovTg+subSel;
   document.querySelectorAll('.v5-ctl').forEach(c=>c.innerHTML=ctl);
   const more=N<all.length,hint=more?(_nar?'左右滑動平移・兩指縮放・點一下看數值':'拖曳平移・雙擊回預設・Ctrl／⌘＋滾輪縮放・方向鍵也可以'):'';
   const top=`<span id="v5-ibx" style="display:contents">${ib(N-1)}</span><span style="flex:1"></span>${evn?'<span style="color:var(--t3)">▲▼ 訊號日 · ◆ 結案日（滑過看定義）</span>':''}${dvSvg?`<span style="color:var(--t3)">息／權＝除息／除權日（近 ${dvN} 次股利紀錄）</span>`:''}<span id="v5-ovl" style="display:contents">${legAt(N-1)}</span>`;
   const bot=hint?`<span style="flex:1"></span><span style="color:var(--t3)">${hint}</span>`:'';
   const pf=v=>v5F(v,hi>1000?0:hi>100?1:2);
-  _v5._r={N,W,PX,cx,ib,legAt,slegAt,dlab,bars,yinv,pf,more,tot:all.length,Ht,panes:panes.map(P=>[P.s0,P.s1])};
+  _v5._r={N,NS,W,PX,cx,ib,legAt,slegAt,dlab,bars,yinv,pf,more,tot:all.length,Ht,panes:panes.map(P=>[P.s0,P.s1])};
   /* 2026-12-03（參考 TradingView 的操作）：圖已存在且寬度沒變時，只換圖形內容；操作層（滑鼠／觸控／鍵盤）保留，
      拖曳與兩指縮放途中不會因為重畫而中斷，也不必每次重掛監聽 */
   let sv=box.querySelector('svg.r-kx');
@@ -8703,7 +8851,7 @@ function v5Chart(){
 }
 /* 十字線：直線＋橫線，價格軸浮出價格、時間軸浮出日期，圖例同步顯示那一根（TradingView 式）；只改幾個屬性，不重畫整張圖 */
 function v5XAt(sv,cxp,cyp){const R=_v5._r;if(!R)return;const r=sv.getBoundingClientRect();if(!r.width)return;
-  const px=(cxp-r.left)/r.width*R.W,py=(cyp-r.top)/r.height*R.Ht,i=Math.max(0,Math.min(R.N-1,Math.floor(px/(R.PX/R.N)))),x=R.cx(i);
+  const px=(cxp-r.left)/r.width*R.W,py=(cyp-r.top)/r.height*R.Ht,i=Math.max(0,Math.min(R.N-1,Math.floor(px/(R.PX/(R.NS||R.N))))),x=R.cx(i);
   const g=id=>document.getElementById(id);g('v5-cross').setAttribute('d',`M${x.toFixed(1)} 12V${R.Ht-20}`);
   const inP=py>=12&&py<=252,inS=R.panes.some(([a,b])=>py>=a&&py<=b);g('v5-crossh').setAttribute('d',inP||inS?`M0 ${py.toFixed(1)}H${R.PX}`:'');
   const xp=g('v5-xp');if(inP){xp.setAttribute('visibility','visible');xp.firstChild.setAttribute('y',(py-8).toFixed(1));const t=xp.lastChild;t.setAttribute('y',(py+3.5).toFixed(1));t.textContent=R.pf(R.yinv(py));if(t.textContent.length*6.3>52)t.setAttribute('textLength','52');else t.removeAttribute('textLength');}else xp.setAttribute('visibility','hidden');
@@ -8727,14 +8875,14 @@ function v5KlBind(sv,box){
   hit.addEventListener('dblclick',()=>{if(fromTouch())return;_v5.zn=null;_v5.zend=0;v5Chart();});
   /* 滑鼠拖曳平移：只在按住時於 document 上監聽，放開即移除；下一幀合併重畫一次 */
   hit.addEventListener('mousedown',e=>{const R=_v5._r;if(e.button!==0||!R.more||fromTouch())return;e.preventDefault();v5XHide();
-    const r=sv.getBoundingClientRect(),ppb=r.width*(R.PX/R.W)/R.N,st={x:e.clientX,z:_v5.zend||0};_v5._drag=true;hit.style.cursor='grabbing';
+    const r=sv.getBoundingClientRect(),ppb=r.width*(R.PX/R.W)/(R.NS||R.N),st={x:e.clientX,z:_v5.zend||0};_v5._drag=true;hit.style.cursor='grabbing';
     const onMv=ev=>setZ(st.z+Math.round((ev.clientX-st.x)/ppb));
     const onUp=()=>{_v5._drag=false;hit.style.cursor=_v5._r.more?'grab':'crosshair';document.removeEventListener('mousemove',onMv);document.removeEventListener('mouseup',onUp);};
     document.addEventListener('mousemove',onMv);document.addEventListener('mouseup',onUp);});
   /* 觸控：左右滑＝平移、兩指＝縮放、點一下＝十字線；上下滑交給瀏覽器捲動頁面（CSS touch-action:pan-y） */
   let T=null;const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
   hit.addEventListener('touchstart',e=>{const R=_v5._r;_v5._lt=Date.now();if(e.touches.length===2){T={m:'pinch',d0:dist(e.touches)||1,n0:R.N};}
-    else if(e.touches.length===1){const t=e.touches[0];T={m:null,x0:t.clientX,y0:t.clientY,z0:_v5.zend||0,ppb:sv.getBoundingClientRect().width*(R.PX/R.W)/R.N};}},{passive:true});
+    else if(e.touches.length===1){const t=e.touches[0];T={m:null,x0:t.clientX,y0:t.clientY,z0:_v5.zend||0,ppb:sv.getBoundingClientRect().width*(R.PX/R.W)/(R.NS||R.N)};}},{passive:true});
   hit.addEventListener('touchmove',e=>{if(!T)return;const R=_v5._r;
     if(T.m==='pinch'&&e.touches.length===2){e.preventDefault();const n=Math.max(10,Math.min(R.tot,Math.round(T.n0*T.d0/(dist(e.touches)||1))));if(n!==R.N){_v5.zn=n;_v5.zend=Math.max(0,Math.min(R.tot-n,_v5.zend||0));redraw();}return;}
     if(e.touches.length!==1)return;const t=e.touches[0],dx=t.clientX-T.x0,dy=t.clientY-T.y0;
@@ -9493,6 +9641,237 @@ function v4InstSummary(d){
     <div class="v4i-act"><div class="v4i-lbl">目前狀態</div><p>${act}</p></div></div></div></section>`;
 }
 
+/* ===== 2026-12-24 K1：K 線技術指標庫與「指標」選單（站主：「像 TradingView 一樣可以選擇很多技術分析」） =====
+   · 全部用畫面上那一份 K 棒（v5Bars）在瀏覽器計算，不增加任何伺服器請求。
+   · 資料不可造假：計算期不足、分母為 0、視窗內有缺值（例如缺量）的那一根一律 null，圖上不畫、圖例顯示「—」，不補中性值。
+   · 既有指標（MA、EMA、布林、SAR、MACD、KD、RSI、DMI、威廉、乖離、CCI、PSY、ATR、OBV）的遞推方式與 v5Calc 相同，
+     預設參數下數值逐根一致（tests/test_kline_indicators_1224.py 比對）；差別只在計算期不足的前幾根改顯示「—」。
+   · 這裡的指標只用來畫圖，不進 v5Score（評分照舊讀 indicator_reading 與 v5Calc）。 */
+const KLI={
+  ok:v=>v!=null&&isFinite(v),
+  /* 視窗最高／最低（含當根，共 n 根）；計算期不足或視窗內有缺值 → null */
+  hh(a,n){return a.map((_,i)=>{if(i<n-1)return null;let m=-Infinity;for(let j=i-n+1;j<=i;j++){if(!KLI.ok(a[j]))return null;if(a[j]>m)m=a[j];}return m;});},
+  ll(a,n){return a.map((_,i)=>{if(i<n-1)return null;let m=Infinity;for(let j=i-n+1;j<=i;j++){if(!KLI.ok(a[j]))return null;if(a[j]<m)m=a[j];}return m;});},
+  sma:(a,n)=>v5Sma(a,n),
+  /* 母體標準差（÷n，布林通道 John Bollinger 原始定義，與 v5Calc 相同） */
+  sd(a,n,m){return a.map((_,i)=>{if(m[i]==null)return null;let s=0;for(let j=i-n+1;j<=i;j++)s+=(a[j]-m[i])*(a[j]-m[i]);return Math.sqrt(s/n);});},
+  /* EMA 遞推：k＝2/(n+1)，以第一筆有效值為起始值（與本站 v5Ema 相同）；raw 從起點起每根都有值，供 MACD、TRIX 再遞推 */
+  emaRaw(a,n){const k=2/(n+1),o=new Array(a.length).fill(null);let e=null;for(let i=0;i<a.length;i++){const v=a[i];if(!KLI.ok(v)){e=null;continue;}e=e==null?v:v*k+e*(1-k);o[i]=e;}return o;},
+  /* 對外的 EMA：從起點起第 n 根才顯示（前 n−1 根計算期不足 → null）；中途遇到缺值就重新起算 */
+  ema(a,n){const k=2/(n+1),o=new Array(a.length).fill(null);let e=null,cnt=0;for(let i=0;i<a.length;i++){const v=a[i];if(!KLI.ok(v)){e=null;cnt=0;continue;}e=e==null?v:v*k+e*(1-k);cnt++;if(cnt>=n)o[i]=e;}return o;},
+  mask(a,from){return a.map((v,i)=>i<from||!KLI.ok(v)?null:v);},
+  /* Wilder 平滑（RMA）：前 n 筆有效值的平均為起點，之後 (前值×(n−1)+本值)/n（與 v5Calc 的 wild 相同） */
+  wild(a,n){const o=new Array(a.length).fill(null);let s=0,cnt=0,prev=null;for(let i=0;i<a.length;i++){const v=a[i];if(v==null)continue;if(prev==null){s+=v;cnt++;if(cnt===n){prev=s/n;o[i]=prev;}}else{prev=(prev*(n-1)+v)/n;o[i]=prev;}}return o;},
+  tr(C,H,L){return C.map((x,i)=>i?Math.max(H[i]-L[i],Math.abs(H[i]-C[i-1]),Math.abs(L[i]-C[i-1])):null);},
+  /* RSI（Wilder 1978）：前 n 根平均漲幅／跌幅為起點，之後 Wilder 平滑；全平盤（漲跌都 0）無定義 → null（與 v5Calc 相同） */
+  rsi(c,n){let ag=0,al=0;return c.map((x,i)=>{if(!i)return null;const ch=x-c[i-1],g=Math.max(ch,0),l=Math.max(-ch,0);if(i<=n){ag+=g/n;al+=l/n;return i<n?null:(al?100-100/(1+ag/al):ag?100:null);}ag=(ag*(n-1)+g)/n;al=(al*(n-1)+l)/n;return al?100-100/(1+ag/al):ag?100:null;});},
+  boll(c,n,k){const m=KLI.sma(c,n),s=KLI.sd(c,n,m);return {m,u:m.map((v,i)=>v==null?null:v+k*s[i]),d:m.map((v,i)=>v==null?null:v-k*s[i])};},
+  /* MACD（Appel）：DIF＝EMA快−EMA慢，DEA＝DIF 的 EMA（訊號），OSC＝DIF−DEA。遞推與 v5Calc 相同（從第一根起算），
+     DIF 在慢線計算期滿（第 慢 根）前、DEA／OSC 在再加訊號期滿前顯示「—」 */
+  macd(c,f,s,g){const ef=KLI.emaRaw(c,f),es=KLI.emaRaw(c,s),dif=c.map((_,i)=>ef[i]-es[i]),dea=KLI.emaRaw(dif,g),osc=dif.map((v,i)=>v-dea[i]),a=s-1,b=s+g-2;
+    return {dif:KLI.mask(dif,a),dea:KLI.mask(dea,b),osc:KLI.mask(osc,b)};},
+  /* KD（台灣常用的 Lane 隨機指標）：RSV＝(收−n 日最低)/(n 日最高−n 日最低)×100，K＝前 K×(平滑−1)/平滑＋RSV/平滑、D 同理，起始 50。
+     n 日最高＝最低（分母 0）那根 RSV 無定義 → K、D 為 null，遞推沿用前值；前 n−1 根計算期不足 → null */
+  kd(c,H,L,n,ks,ds){let k=50,d=50;const K=[],D=[];c.forEach((x,i)=>{const h=Math.max(...H.slice(Math.max(0,i-n+1),i+1)),l=Math.min(...L.slice(Math.max(0,i-n+1),i+1));
+      if(!(h>l)){K.push(null);D.push(null);return;}const rsv=(x-l)/(h-l)*100;k=k*(ks-1)/ks+rsv/ks;d=d*(ds-1)/ds+k/ds;K.push(k);D.push(d);});
+    return {K:KLI.mask(K,n-1),D:KLI.mask(D,n-1)};},
+  /* DMI／ADX（Wilder 1978）：+DM、−DM、TR 以 Wilder 平滑，+DI＝+DM/TR×100，DX＝|+DI−−DI|/(+DI+−DI)×100，ADX＝DX 的 Wilder 平滑 */
+  dmi(C,H,L,n){const tr=KLI.tr(C,H,L),pdm=C.map((_,i)=>{if(!i)return null;const u=H[i]-H[i-1],d=L[i-1]-L[i];return u>d&&u>0?u:0;}),ndm=C.map((_,i)=>{if(!i)return null;const u=H[i]-H[i-1],d=L[i-1]-L[i];return d>u&&d>0?d:0;});
+    const atr=KLI.wild(tr,n),sp=KLI.wild(pdm,n),sn=KLI.wild(ndm,n);
+    const p=atr.map((a,i)=>a&&sp[i]!=null?sp[i]/a*100:null),m=atr.map((a,i)=>a&&sn[i]!=null?sn[i]/a*100:null);
+    const dx=p.map((x,i)=>x==null||m[i]==null||(x+m[i])===0?null:Math.abs(x-m[i])/(x+m[i])*100);return {p,n:m,a:KLI.wild(dx,n)};},
+  /* 威廉 %R（Larry Williams）：(n 日最高−收)/(n 日最高−n 日最低)×−100；分母 0 → null */
+  wr(C,H,L,n){const h=KLI.hh(H,n),l=KLI.ll(L,n);return C.map((x,i)=>h[i]!=null&&l[i]!=null&&h[i]>l[i]?(h[i]-x)/(h[i]-l[i])*-100:null);},
+  bias(c,n){const m=KLI.sma(c,n);return c.map((x,i)=>m[i]?(x-m[i])/m[i]*100:null);},
+  /* CCI（Lambert 1980）：典型價 TP＝(高+低+收)/3，(TP−TP 的 n 日均)/(0.015×平均絕對離差)；離差 0 → null */
+  cci(C,H,L,n){const tp=C.map((x,i)=>(H[i]+L[i]+x)/3),m=KLI.sma(tp,n);return tp.map((x,i)=>{if(m[i]==null)return null;let md=0;for(let j=i-n+1;j<=i;j++)md+=Math.abs(tp[j]-m[i]);md/=n;return md?(x-m[i])/(0.015*md):null;});},
+  /* 心理線 PSY：近 n 根裡收盤比前一根高的根數 ÷ n × 100 */
+  psy(c,n){return c.map((x,i)=>{if(i<n)return null;let u=0;for(let j=i-n+1;j<=i;j++)if(c[j]>c[j-1])u++;return u/n*100;});},
+  /* OBV（Granville）：收漲加當根量、收跌減、平盤不變；遇到缺量那根起無法累計 → 之後都 null（與 v5Calc 相同） */
+  obv(c,V){let ob=0,bad=false;return c.map((x,i)=>{if(V[i]==null)bad=true;if(bad)return null;if(i){if(x>c[i-1])ob+=V[i];else if(x<c[i-1])ob-=V[i];}return ob;});},
+  /* 拋物線 SAR（Wilder 1978）：加速因子從 step 起、每創新高／低加 step、上限 mx（與 v5Calc 相同，預設 0.02／0.2） */
+  sar(c,H,L,step,mx){const o=new Array(c.length).fill(null);if(c.length>2){let up=c[1]>=c[0],af=step,ep=up?H[0]:L[0],s=up?L[0]:H[0];
+    for(let i=1;i<c.length;i++){s=s+af*(ep-s);if(up){s=Math.min(s,L[i-1],i>1?L[i-2]:L[i-1]);if(L[i]<s){up=false;s=Math.max(ep,H[i],H[i-1]);ep=L[i];af=step;}else if(H[i]>ep){ep=H[i];af=Math.min(mx,af+step);}}
+      else{s=Math.max(s,H[i-1],i>1?H[i-2]:H[i-1]);if(H[i]>s){up=true;s=Math.min(ep,L[i],L[i-1]);ep=H[i];af=step;}else if(L[i]<ep){ep=L[i];af=Math.min(mx,af+step);}}o[i]=s;}}return o;},
+  /* ── 新指標 ── */
+  /* 一目均衡表（細田悟一）：轉換線＝(t 日最高+t 日最低)/2、基準線＝(k 日)/2、先行帶 A＝(轉換+基準)/2、先行帶 B＝(b 日最高+最低)/2，
+     先行帶 A、B 往未來推 dp 根（陣列長度＝K 棒數＋dp，多出來的是未來位置）；遲行帶＝收盤往過去推 dp 根（最後 dp 根沒有值） */
+  ichi(C,H,L,t,k,b,dp){const mid=n=>{const h=KLI.hh(H,n),l=KLI.ll(L,n);return h.map((v,i)=>v!=null&&l[i]!=null?(v+l[i])/2:null);};
+    const tk=mid(t),kj=mid(k),sb=mid(b),sa=tk.map((v,i)=>v!=null&&kj[i]!=null?(v+kj[i])/2:null),N=C.length,sh=a=>Array.from({length:N+dp},(_,i)=>i-dp>=0&&i-dp<N?a[i-dp]:null);
+    return {t:tk,k:kj,a:sh(sa),b:sh(sb),c:C.map((_,i)=>i+dp<N?C[i+dp]:null)};},
+  /* 唐奇安通道（Richard Donchian）：上緣＝n 日最高、下緣＝n 日最低、中線＝兩者平均 */
+  dc(H,L,n){const u=KLI.hh(H,n),d=KLI.ll(L,n);return {u,d,m:u.map((v,i)=>v!=null&&d[i]!=null?(v+d[i])/2:null)};},
+  /* 肯特納通道（Linda Raschke 修訂版，StockCharts／TradingView 預設）：中線＝收盤 EMA(n)、上下緣＝中線 ± 倍數 × ATR(m)（ATR 用 Wilder 平滑） */
+  kc(C,H,L,n,m,x){const e=KLI.ema(C,n),a=KLI.wild(KLI.tr(C,H,L),m);return {m:e,u:e.map((v,i)=>v!=null&&a[i]!=null?v+x*a[i]:null),d:e.map((v,i)=>v!=null&&a[i]!=null?v-x*a[i]:null)};},
+  /* 包絡線（Moving Average Envelope）：中線＝收盤 SMA(n)、上下緣＝中線 ×(1 ± p%) */
+  env(c,n,p){const m=KLI.sma(c,n);return {m,u:m.map(v=>v==null?null:v*(1+p/100)),d:m.map(v=>v==null?null:v*(1-p/100))};},
+  /* StochRSI（Chande & Kroll 1994；TradingView 版加 K、D 平滑）：
+     st＝(RSI−s 日 RSI 最低)/(s 日 RSI 最高−最低)×100（分母 0 → null），K＝st 的 SMA(k)、D＝K 的 SMA(d) */
+  srsi(c,r,s,k,d){const R=KLI.rsi(c,r),h=KLI.hh(R,s),l=KLI.ll(R,s),st=R.map((v,i)=>v!=null&&h[i]!=null&&l[i]!=null&&h[i]>l[i]?(v-l[i])/(h[i]-l[i])*100:null),K=KLI.sma(st,k);return {K,D:KLI.sma(K,d)};},
+  /* MFI 資金流量指標（Quong & Soudack）：TP＝(高+低+收)/3、資金流＝TP×量；TP 比前一根高算正流、低算負流、相等不計；
+     MFI＝100×正流合計/(正流+負流)（n 根）。視窗內缺量 → null；正負流都 0 → null */
+  mfi(C,H,L,V,n){const tp=C.map((x,i)=>(H[i]+L[i]+x)/3);return C.map((_,i)=>{if(i<n)return null;let p=0,q=0;for(let j=i-n+1;j<=i;j++){if(!KLI.ok(V[j]))return null;const f=tp[j]*V[j];if(tp[j]>tp[j-1])p+=f;else if(tp[j]<tp[j-1])q+=f;}return p+q>0?p/(p+q)*100:null;});},
+  /* ROC 變動率：(收−n 根前收)/n 根前收×100；基準 ≤ 0 → null */
+  roc(c,n){return c.map((x,i)=>i>=n&&c[i-n]>0?(x-c[i-n])/c[i-n]*100:null);},
+  /* TRIX（Jack Hutson）：收盤連做三次 EMA(n)，TRIX＝三重 EMA 的單根變化率 %；訊號線＝TRIX 的 EMA(g)（StockCharts 定義）。
+     三次 EMA 計算期 3(n−1) 根＋前一根，之前 → null */
+  trix(c,n,g){const e=KLI.emaRaw(KLI.emaRaw(KLI.emaRaw(c,n),n),n),t=KLI.mask(c.map((_,i)=>i&&e[i-1]?(e[i]-e[i-1])/e[i-1]*100:null),3*(n-1)+1);return {t,s:KLI.ema(t,g)};},
+  /* Aroon（Tushar Chande 1995）：看最近 n+1 根（含當根），上＝(n−距最高價幾根)/n×100、下＝(n−距最低價幾根)/n×100；
+     同價取最近的那一根（TradingView ta.highestbars 同義） */
+  aroon(H,L,n){const up=[],dn=[];H.forEach((_,i)=>{if(i<n){up.push(null);dn.push(null);return;}let hi=i,lo=i;for(let j=i;j>=i-n;j--){if(H[j]>H[hi])hi=j;if(L[j]<L[lo])lo=j;}up.push((n-(i-hi))/n*100);dn.push((n-(i-lo))/n*100);});return {u:up,d:dn};},
+  /* 布林 %B（Bollinger）：(收−下緣)/(上緣−下緣)；上下緣相同 → null。1＝在上緣、0＝在下緣 */
+  pb(c,n,k){const B=KLI.boll(c,n,k);return c.map((x,i)=>B.u[i]!=null&&B.u[i]>B.d[i]?(x-B.d[i])/(B.u[i]-B.d[i]):null);},
+  /* 布林帶寬 BandWidth（Bollinger）：(上緣−下緣)/中線×100（%）；中線 0 → null */
+  bbw(c,n,k){const B=KLI.boll(c,n,k);return c.map((_,i)=>B.m[i]?(B.u[i]-B.d[i])/B.m[i]*100:null);}
+};
+/* 目前生效的參數（沒改過就是預設） */
+function klP(k){const o=(_v5.prm||{})[k];return o&&KL_PRM[k]&&o.length===KL_PRM[k].d.length?o:KL_PRM[k].d;}
+/* 依代號算一個指標，結果快取在 _v5._calc.X（換股票、換週期、K 棒變動時 _v5._calc 整個重建） */
+function v5KlX(all,k,P){const c=_v5._calc,X=c.X||(c.X={}),p=P||(KL_PRM[k]?klP(k):[]),key=k+':'+p.join(',');if(X[key])return X[key];
+  const A=c.A||(c.A={C:all.map(x=>x.c),H:all.map(x=>x.h),L:all.map(x=>x.l),V:all.map(x=>x.v)}),{C,H,L,V}=A;let r;
+  switch(k){
+    case 'ma':r=KLI.sma(C,p[0]);break;
+    case 'ema':r={a:KLI.ema(C,p[0]),b:KLI.ema(C,p[1])};break;
+    case 'boll':r=KLI.boll(C,p[0],p[1]);break;
+    case 'sar':r=KLI.sar(C,H,L,p[0],p[1]);break;
+    case 'ichi':r=KLI.ichi(C,H,L,p[0],p[1],p[2],p[3]);break;
+    case 'dc':r=KLI.dc(H,L,p[0]);break;
+    case 'kc':r=KLI.kc(C,H,L,p[0],p[1],p[2]);break;
+    case 'env':r=KLI.env(C,p[0],p[1]);break;
+    case 'macd':r=KLI.macd(C,p[0],p[1],p[2]);break;
+    case 'kd':r=KLI.kd(C,H,L,p[0],p[1],p[2]);break;
+    case 'rsi':r={a:KLI.rsi(C,p[0]),b:KLI.rsi(C,p[1])};break;
+    case 'dmi':r=KLI.dmi(C,H,L,p[0]);break;
+    case 'wr':r=KLI.wr(C,H,L,p[0]);break;
+    case 'bias':r=KLI.bias(C,p[0]);break;
+    case 'cci':r=KLI.cci(C,H,L,p[0]);break;
+    case 'psy':r=KLI.psy(C,p[0]);break;
+    case 'atr':r=KLI.wild(KLI.tr(C,H,L),p[0]);break;
+    case 'obv':r=KLI.obv(C,V);break;
+    case 'mv5':r=KLI.sma(V,5);break;
+    case 'srsi':r=KLI.srsi(C,p[0],p[1],p[2],p[3]);break;
+    case 'mfi':r=KLI.mfi(C,H,L,V,p[0]);break;
+    case 'roc':r=KLI.roc(C,p[0]);break;
+    case 'trix':r=KLI.trix(C,p[0],p[1]);break;
+    case 'aroon':r=KLI.aroon(H,L,p[0]);break;
+    case 'pb':r=KLI.pb(C,p[0],p[1]);break;
+    case 'bbw':r=KLI.bbw(C,p[0],p[1]);break;
+    default:r=[];}
+  return X[key]=r;}
+/* 均線顏色：常用週期沿用原本的顏色；自訂週期依序用沒被占用的顏色 */
+function klMaCols(mas){const pal=['var(--acc)','#3d8fd1','var(--amber)','var(--t3)','#2f8f83','#b5651d'],used=new Set(mas.map(n=>KL_MA_COL[n]).filter(Boolean)),free=pal.filter(c=>!used.has(c));let j=0;
+  return mas.map(n=>KL_MA_COL[n]||free[j++%Math.max(1,free.length)]||pal[0]);}
+/* 「指標」選單的清單：w＝ov（主圖疊加）／sub（副圖）；c＝分類；kw＝搜尋關鍵字（中英文名稱、縮寫）；d＝一句白話說明 */
+const KL_CAT=[['all','全部'],['on','已加入'],['trend','趨勢'],['mom','動能'],['vola','波動'],['vol','成交量']];
+const KL_DEF=[
+  {k:'ma',w:'ov',c:'trend',n:'移動平均線',ab:'MA',kw:'均線 移動平均 sma ma moving average 月線 季線 年線',d:'一段期間收盤價的平均，看趨勢方向與支撐壓力。'},
+  {k:'ema',w:'ov',c:'trend',n:'指數移動平均',ab:'EMA',kw:'ema 指數平均 exponential moving average 均線',d:'越近的價格權重越大，比一般均線更快反應轉折。'},
+  {k:'ichi',w:'ov',c:'trend',n:'一目均衡表',ab:'Ichimoku',kw:'一目 均衡表 ichimoku 雲 雲帶 cloud 轉換線 基準線 先行帶 遲行帶',d:'轉換線、基準線與往後推的雲帶，一張圖看趨勢、支撐與壓力。'},
+  {k:'sar',w:'ov',c:'trend',n:'拋物線轉向',ab:'SAR',kw:'sar parabolic 拋物線 停損 轉向',d:'點在價格下方＝多頭、上方＝空頭，常拿來設移動停損。'},
+  {k:'env',w:'ov',c:'trend',n:'包絡線',ab:'ENV',kw:'包絡 envelope env 通道 百分比',d:'均線上下固定百分比的通道，看價格偏離均線多遠。'},
+  {k:'boll',w:'ov',c:'vola',n:'布林通道',ab:'BB',kw:'布林 通道 boll bollinger bands bb',d:'均線上下加減幾倍標準差，通道變寬代表波動變大。'},
+  {k:'dc',w:'ov',c:'vola',n:'唐奇安通道',ab:'DC',kw:'唐奇安 donchian channel dc 通道 海龜 突破',d:'過去 N 根的最高價與最低價，突破上緣常被當成突破訊號。'},
+  {k:'kc',w:'ov',c:'vola',n:'肯特納通道',ab:'KC',kw:'肯特納 keltner channel kc 通道 atr',d:'EMA 上下加減幾倍 ATR，用真實波幅畫出的通道。'},
+  {k:'vol',w:'sub',c:'vol',n:'成交量',ab:'VOL',kw:'成交量 量 volume vol 均量',d:'每根 K 棒的成交張數與 5 日均量。'},
+  {k:'obv',w:'sub',c:'vol',n:'能量潮',ab:'OBV',kw:'obv 能量潮 on balance volume 量能',d:'上漲那根加量、下跌那根減量的累計，看資金進出。'},
+  {k:'mfi',w:'sub',c:'vol',n:'資金流量指標',ab:'MFI',kw:'mfi money flow index 資金流量 量價',d:'把成交量納入的 RSI，80 以上偏熱、20 以下偏冷。'},
+  {k:'macd',w:'sub',c:'mom',n:'指數平滑異同',ab:'MACD',kw:'macd 指數平滑異同 dif dea osc 柱狀體',d:'快慢兩條 EMA 的差與其訊號線，看動能強弱與交叉。'},
+  {k:'kd',w:'sub',c:'mom',n:'KD 隨機指標',ab:'KD',kw:'kd stochastic 隨機指標 stoch kdj',d:'收盤在近期高低區間的位置，80 以上偏熱、20 以下偏冷。'},
+  {k:'rsi',w:'sub',c:'mom',n:'相對強弱指標',ab:'RSI',kw:'rsi relative strength 相對強弱',d:'一段期間漲幅占總漲跌的比例，70 以上偏熱、30 以下偏冷。'},
+  {k:'srsi',w:'sub',c:'mom',n:'隨機 RSI',ab:'StochRSI',kw:'stochrsi stoch rsi 隨機rsi 隨機 rsi srsi',d:'把 RSI 再做一次隨機指標，對轉折反應更快。'},
+  {k:'wr',w:'sub',c:'mom',n:'威廉指標',ab:'%R',kw:'威廉 williams wr %r 威廉指標',d:'收盤離近期最高價多遠，−20 以上偏熱、−80 以下偏冷。'},
+  {k:'cci',w:'sub',c:'mom',n:'順勢指標',ab:'CCI',kw:'cci commodity channel index 順勢',d:'典型價偏離平均的程度，超過 ±100 代表走勢偏強或偏弱。'},
+  {k:'roc',w:'sub',c:'mom',n:'變動率',ab:'ROC',kw:'roc rate of change 變動率 動量',d:'收盤和 N 根前相比漲跌了幾 %。'},
+  {k:'trix',w:'sub',c:'mom',n:'三重指數平滑',ab:'TRIX',kw:'trix 三重指數 三重 指數平滑',d:'連做三次 EMA 後的變化率，濾掉小波動，看較長的動能。'},
+  {k:'bias',w:'sub',c:'mom',n:'乖離率',ab:'BIAS',kw:'乖離 乖離率 bias',d:'收盤偏離均線的百分比，偏離太大常會拉回。'},
+  {k:'psy',w:'sub',c:'mom',n:'心理線',ab:'PSY',kw:'心理線 psy psychological line 情緒',d:'近 N 根裡收盤上漲的比例，看市場情緒。'},
+  {k:'dmi',w:'sub',c:'trend',n:'趨向指標',ab:'DMI／ADX',kw:'dmi adx di 趨向 趨勢強度 +di -di',d:'+DI、−DI 看多空哪邊強，ADX 看趨勢夠不夠明確。'},
+  {k:'aroon',w:'sub',c:'trend',n:'阿隆指標',ab:'Aroon',kw:'aroon 阿隆',d:'距離近期最高價、最低價各過了幾根，看新趨勢是否開始。'},
+  {k:'atr',w:'sub',c:'vola',n:'真實波幅',ab:'ATR',kw:'atr average true range 真實波幅 波動 停損',d:'每根平均的真實波動幅度，常用來設停損距離。'},
+  {k:'pb',w:'sub',c:'vola',n:'布林 %B',ab:'%B',kw:'布林 %b percent b pb bb boll bollinger 位置',d:'收盤在布林通道裡的位置，1＝上緣、0＝下緣。'},
+  {k:'bbw',w:'sub',c:'vola',n:'布林帶寬',ab:'BBW',kw:'布林 帶寬 bandwidth bbw bb boll bollinger 壓縮',d:'布林通道上下緣距離占中線的 %，越窄代表波動越壓縮。'}
+];
+/* 搜尋：名稱、縮寫、關鍵字都比對（不分大小寫、忽略空白）；空字串回傳全部 */
+function klSearch(q,cat){const t=String(q||'').toLowerCase().replace(/\s+/g,'');
+  return KL_DEF.filter(o=>(cat==='all'||!cat||(cat==='on'?klIsOn(o):o.c===cat))&&(!t||(o.n+o.ab+' '+o.kw).toLowerCase().replace(/\s+/g,'').includes(t)));}
+function klIsOn(o){return o.w==='ov'?(_v5.ovs||[]).includes(o.k):(_v5.subs||[]).includes(o.k);}
+/* ── 「指標」選單（參考 TradingView 的 Indicators 對話框：搜尋＋分類＋一鍵加入；外觀用本站設計語言） ── */
+/* 「參數」圖示（三條滑桿）：控制列副圖標籤與選單共用 */
+const KL_TUNE='<svg class="kl-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M2 4h6.7M12.3 4H14M2 8h1.7M7.3 8H14M2 12h8.5M14 12h0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10.5" cy="4" r="1.8"/><circle cx="5.5" cy="8" r="1.8"/><circle cx="12.3" cy="12" r="1.8"/></g></svg>';
+var _kli={q:'',cat:'all',open:'',ret:null,err:{},msg:''};
+function v5KliOpen(k){
+  let dlg=document.getElementById('kli-dlg');_kli.ret=document.activeElement;_kli.err={};_kli.msg='';
+  if(k){_kli.open=k;_kli.q='';_kli.cat='all';}
+  if(!dlg){const bk=document.createElement('div');bk.id='kli-back';bk.className='kli-back';bk.onclick=v5KliClose;
+    dlg=document.createElement('div');dlg.id='kli-dlg';dlg.className='kli-dlg';dlg.setAttribute('role','dialog');dlg.setAttribute('aria-modal','true');dlg.setAttribute('aria-labelledby','kli-h');
+    dlg.addEventListener('keydown',v5KliKey);document.body.appendChild(bk);document.body.appendChild(dlg);}
+  dlg.innerHTML=`<div class="kli-hd"><h3 id="kli-h">技術指標</h3><span class="kli-cnt" id="kli-cnt"></span><button type="button" class="kli-x" onclick="v5KliClose()" aria-label="關閉指標選單">×</button></div>
+    <div class="kli-sr"><input id="kli-q" type="search" autocomplete="off" spellcheck="false" placeholder="${_v5._subMax===KL_SUB_MAX?'搜尋：布林、BB、KD…':'搜尋：名稱或縮寫，例如 布林、BB、KD、一目'}" aria-label="搜尋技術指標" aria-controls="kli-list" value="${v5E(_kli.q)}" oninput="_kli.q=this.value;v5KliList()"></div>
+    <div class="kli-cat" role="group" aria-label="指標分類">${KL_CAT.map(([c,n])=>`<button type="button" data-cat="${c}" aria-pressed="${_kli.cat===c}" class="${_kli.cat===c?'on':''}" onclick="v5KliCat('${c}')">${n}</button>`).join('')}</div>
+    <div class="kli-list" id="kli-list" role="list"></div>
+    <div class="kli-ft" id="kli-ft"></div>`;
+  document.body.classList.add('kli-on');v5KliList();
+  const f=k?dlg.querySelector(`[data-k="${k}"] .kli-pf input`):null;(f||document.getElementById('kli-q')).focus();}
+function v5KliClose(){const d=document.getElementById('kli-dlg'),b=document.getElementById('kli-back');if(d)d.remove();if(b)b.remove();document.body.classList.remove('kli-on');
+  _kli.open='';const r=_kli.ret;_kli.ret=null;try{if(r&&r.isConnected)r.focus();else{const o=document.querySelector('.v5-ctl .kli-open');if(o)o.focus();}}catch(e){}}
+function v5KliCat(c){_kli.cat=c;document.querySelectorAll('#kli-dlg .kli-cat button').forEach(b=>{const on=b.dataset.cat===c;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);});v5KliList();}
+/* Esc 關閉；Tab／Shift+Tab 只在對話框內循環 */
+function v5KliKey(e){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();v5KliClose();return;}
+  if(e.key!=='Tab')return;const fs=[...document.querySelectorAll('#kli-dlg button:not([disabled]),#kli-dlg input:not([disabled])')].filter(x=>x.offsetParent!==null);if(!fs.length)return;
+  const a=fs[0],z=fs[fs.length-1];if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus();}else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus();}}
+function klSubMaxNow(){return _v5._subMax||KL_SUB_MAX;}
+/* 清單：每列＝名稱＋縮寫＋白話說明＋位置（主圖／副圖）＋狀態；主按鈕切換加入／移除，齒輪展開參數 */
+function v5KliList(){const box=document.getElementById('kli-list');if(!box)return;const L=klSearch(_kli.q,_kli.cat),subs=_v5.subs||[],mx=klSubMaxNow(),full=subs.length>=mx;
+  const nOv=(_v5.ovs||[]).length,cnt=document.getElementById('kli-cnt');if(cnt)cnt.textContent=`主圖 ${nOv} 個 · 副圖 ${Math.min(subs.length,mx)}／${mx}`;
+  box.innerHTML=L.length?L.map(o=>{const on=klIsOn(o),dis=!on&&o.w==='sub'&&full,hasP=o.k==='ma'||!!KL_PRM[o.k],op=_kli.open===o.k;
+    return `<div class="kli-row${on?' on':''}${dis?' dis':''}" role="listitem" data-k="${o.k}">
+      <button type="button" class="kli-tg" aria-pressed="${on}"${dis?' aria-disabled="true"':''} onclick="v5KliTg('${o.k}')" aria-label="${v5E(o.n)}（${v5E(o.ab)}）：${on?'已加入，按一下移除':dis?`副圖已滿 ${mx} 個，請先移除一個`:'按一下加入'}${o.w==='ov'?'主圖':'副圖'}">
+        <span class="kli-ck" aria-hidden="true">${on?'✓':'＋'}</span><span class="kli-tx"><b>${v5E(o.n)}</b><em>${v5E(o.ab)}</em><small>${v5E(o.d)}</small></span>
+        <span class="kli-wh">${o.w==='ov'?'主圖':'副圖'}${on?'<i>已加入</i>':''}</span></button>
+      ${hasP?`<button type="button" class="kli-gear${op?' on':''}" aria-expanded="${op}" aria-controls="kli-pf-${o.k}" onclick="v5KliGear('${o.k}')" aria-label="${v5E(o.n)} 參數設定" title="參數設定">${KL_TUNE}</button>`:'<span class="kli-gap" aria-hidden="true"></span>'}
+      ${op?v5KliForm(o):''}</div>`;}).join(''):`<p class="kli-none">找不到「${v5E(_kli.q)}」。試試中文名稱（布林、威廉）或縮寫（BB、KD、RSI）。</p>`;
+  const ft=document.getElementById('kli-ft'),msg=_kli.msg?`<b role="status">${v5E(_kli.msg)}</b>`:'';if(ft)ft.innerHTML=(full?`<span>副圖已滿：${mx<KL_SUB_MAX_D?`手機最多 ${mx} 個（桌機可到 ${KL_SUB_MAX_D} 個）`:`最多 ${mx} 個`}，要加別的副圖請先移除一個。</span>`:`<span>主圖疊加不限數量；副圖最多 ${mx} 個${mx<KL_SUB_MAX_D?`（手機；桌機 ${KL_SUB_MAX_D} 個）`:''}。全部在瀏覽器用同一份 K 線計算。</span>`)+msg;}
+function v5KliForm(o){const er=_kli.err[o.k]||'';
+  if(o.k==='ma'){const m=(_v5.mas&&_v5.mas.length?_v5.mas:KlPrefs.DEF.mas);
+    return `<div class="kli-pf" id="kli-pf-ma"><div class="kli-in">${Array.from({length:KL_MA_MAX},(_,i)=>`<label><span>第 ${i+1} 條</span><input type="number" inputmode="numeric" min="2" max="400" step="1" value="${m[i]!=null?m[i]:''}" placeholder="—" aria-label="第 ${i+1} 條均線週期（2～400，留空＝不畫）"></label>`).join('')}</div>
+      <p class="kli-hint">週期 2～400 的整數，最多 ${KL_MA_MAX} 條、至少 1 條；留空＝不畫。</p>${er?`<p class="kli-err" role="alert">${v5E(er)}</p>`:''}
+      <div class="kli-act"><button type="button" class="kli-ok" onclick="v5KliApply('ma')">套用</button><button type="button" onclick="v5KliReset('ma')">恢復預設（${KlPrefs.DEF.mas.join('／')}）</button></div></div>`;}
+  const S=KL_PRM[o.k],v=klP(o.k);
+  return `<div class="kli-pf" id="kli-pf-${o.k}"><div class="kli-in">${S.p.map(([lab,lo,hi,st],i)=>`<label><span>${v5E(lab)}</span><input type="number" inputmode="decimal" min="${lo}" max="${hi}" step="${st}" value="${v[i]}" aria-label="${v5E(o.n)} ${v5E(lab)}（${lo}～${hi}）"></label>`).join('')}</div>
+    <p class="kli-hint">範圍：${S.p.map(([lab,lo,hi])=>`${v5E(lab)} ${lo}～${hi}`).join('、')}。</p>${er?`<p class="kli-err" role="alert">${v5E(er)}</p>`:''}
+    <div class="kli-act"><button type="button" class="kli-ok" onclick="v5KliApply('${o.k}')">套用</button><button type="button" onclick="v5KliReset('${o.k}')">恢復預設（${S.d.join('、')}）</button></div></div>`;}
+/* 重畫清單後把焦點放回同一個按鈕（鍵盤使用者不會跳回開頭） */
+function v5KliRefocus(k,sel){const el=document.querySelector(`#kli-dlg [data-k="${k}"] ${sel}`);if(el)el.focus();}
+function v5KliTg(k){const o=KL_DEF.find(x=>x.k===k);if(!o)return;
+  if(o.w==='ov')v5OvToggle(k);
+  else{const a=_v5.subs||[],i=a.indexOf(k);if(i>=0)v5SubDel(i);else{if(a.length>=klSubMaxNow()){_kli.msg=`副圖已滿 ${klSubMaxNow()} 個`;v5KliList();v5KliRefocus(k,'.kli-tg');return;}v5SubAdd(k);}}
+  _kli.msg='';v5KliList();v5KliRefocus(k,'.kli-tg');}
+function v5KliGear(k){_kli.open=_kli.open===k?'':k;_kli.err={};v5KliList();const f=document.querySelector(`#kli-dlg [data-k="${k}"] .kli-pf input`);(f||document.querySelector(`#kli-dlg [data-k="${k}"] .kli-gear`)||{focus(){}}).focus();}
+/* 套用：先驗證，不合法就不套用、在欄位下方說明原因；合法才存設定並重畫 K 線 */
+function v5KliApply(k){const row=document.querySelector(`#kli-dlg [data-k="${k}"]`);if(!row)return;const ins=[...row.querySelectorAll('.kli-pf input')];
+  const raw=ins.map(x=>String(x.value).trim());let err='';
+  if(k==='ma'){const vs=raw.filter(x=>x!=='');const v=vs.map(Number);
+    if(!v.length)err='至少要有 1 條均線';else if(v.some(n=>!Number.isInteger(n)||n<2||n>400))err='均線週期要在 2～400 之間的整數';else if(new Set(v).size!==v.length)err='均線週期不可重複';
+    if(err){_kli.err={ma:err};v5KliList();v5KliRefocus('ma','.kli-pf input');return;}
+    v5KliMa(v);}
+  else{const v=raw.map(x=>/^\d+(\.\d+)?$/.test(x)?Number(x):NaN);err=KlPrefs.chk(k,v);
+    if(err){_kli.err={[k]:err};v5KliList();v5KliRefocus(k,'.kli-pf input');return;}
+    const p=Object.assign({},_v5.prm||{});if(KlPrefs.isDef(k,v))delete p[k];else p[k]=v;_v5.prm=p;v5KlSave();v5Chart();}
+  _kli.err={};_kli.msg='已套用參數';v5KliList();v5KliRefocus(k,'.kli-ok');}
+function v5KliReset(k){_kli.err={};_kli.msg='已恢復預設';if(k==='ma')v5KliMa(KlPrefs.DEF.mas.slice());else{const p=Object.assign({},_v5.prm||{});delete p[k];_v5.prm=p;v5KlSave();v5Chart();}
+  v5KliList();v5KliRefocus(k,'.kli-ok');}
+/* 均線週期：寫進設定第 1 段（設定頁的均線按鈕讀同一份） */
+function v5KliMa(v){const m=[...new Set(v)].sort((a,b)=>a-b).slice(0,KL_MA_MAX);_v5.mas=m;const p=KlPrefs.get();p.mas=m.slice();KlPrefs.set(p);v5Chart();}
+/* 通道底色：上下緣都有值的那幾根圍成一塊；X＝根序→座標、Y＝價格→座標 */
+function klBand(u,d,X,Y,col,op){const ix=u.map((v,i)=>KLI.ok(v)&&KLI.ok(d[i])?i:-1).filter(i=>i>=0);if(ix.length<2)return '';
+  return `<path d="${ix.map((i,j)=>(j?'L':'M')+X(i).toFixed(1)+','+Y(u[i]).toFixed(1)).join(' ')} ${ix.slice().reverse().map(i=>'L'+X(i).toFixed(1)+','+Y(d[i]).toFixed(1)).join(' ')} Z" style="fill:${col};opacity:${op}"/>`;}
+/* 一目雲帶：每兩根之間畫一塊，A 在上＝上漲色、B 在上＝下跌色；A、B 交叉的那一段在交點切開，不畫錯顏色。任一端缺值那段不畫 */
+function klCloud(a,b,X,Y){let up='',dn='';const P=(xs,ys)=>'M'+xs.map((x,j)=>x.toFixed(1)+','+ys[j].toFixed(1)).join('L')+'Z';
+  for(let i=0;i+1<a.length;i++){const a0=a[i],a1=a[i+1],b0=b[i],b1=b[i+1];if(![a0,a1,b0,b1].every(KLI.ok))continue;
+    const x0=X(i),x1=X(i+1),d0=a0-b0,d1=a1-b1;
+    if(d0*d1>=0){const q=P([x0,x1,x1,x0],[Y(a0),Y(a1),Y(b1),Y(b0)]);if(d0+d1>=0)up+=q;else dn+=q;}
+    else{const t=d0/(d0-d1),xm=x0+(x1-x0)*t,ym=Y(a0+(a1-a0)*t),q1=P([x0,xm,x0],[Y(a0),ym,Y(b0)]),q2=P([xm,x1,x1],[ym,Y(a1),Y(b1)]);if(d0>0){up+=q1;dn+=q2;}else{dn+=q1;up+=q2;}}}
+  return (up?`<path d="${up}" style="fill:var(--chart-up);opacity:.13"/>`:'')+(dn?`<path d="${dn}" style="fill:var(--chart-down);opacity:.13"/>`:'');}
 /* 2026-12-08：盤中備援來源（鉅亨網、Yahoo 股市、富果）補了幾檔、其中算進漲跌家數幾檔；只列有補到的來源 */
 function _bkAny(d){return !!(d&&(d.n_cnyes||d.n_yahoo||d.n_fugle));}
 function _bkList(d){return [d.n_cnyes?`${+d.n_cnyes} 檔由鉅亨網`:'',d.n_yahoo?`${+d.n_yahoo} 檔由 Yahoo 股市`:'',d.n_fugle?`${+d.n_fugle} 檔由富果`:''].filter(Boolean).join('、');}
@@ -10631,8 +11010,17 @@ function loginWall(){
   Promise.allSettled([pPulse,pSum]).then(lwFin);
 }
 async function loadMembersPage(){
-  let d;try{const r=await fetch('/api/admin/members',{cache:'no-store'});if(!r.ok)throw 0;d=await r.json();}
-  catch(e){document.getElementById('mem-kpi').innerHTML='<div class="empty">會員統計載入失敗（需要站主身分登入）</div>';return;}
+  // 12/24：後台第二層密碼（ADMIN_AUTH_REQUIRED=1）開啟後 /api/admin/* 要先登入後台；原本 401 也顯示「需要站主身分登入」，
+  // 站主會誤以為自己沒被認成站主。改成先走後台登入檢查（未登入就跳密碼視窗，登入後自動重新載入），並分開顯示 401／403／其他錯誤。
+  const kpi=document.getElementById('mem-kpi');
+  if(!(await adGuard(loadMembersPage)))return;
+  let d,r;
+  try{r=await fetch('/api/admin/members',{cache:'no-store'});}
+  catch(e){kpi.innerHTML='<div class="empty">會員統計暫時讀不到（網路連線失敗），請稍後重新整理</div>';return;}
+  if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}
+  if(r.status===403){kpi.innerHTML='<div class="empty">這個 Google 帳號不是站主帳號（請確認 Render 的 OWNER_EMAILS）</div>';return;}
+  try{if(!r.ok)throw 0;d=await r.json();}
+  catch(e){kpi.innerHTML='<div class="empty">會員統計暫時讀不到（伺服器錯誤 '+r.status+'），請稍後重新整理</div>';return;}
   const k=(v,l,w)=>`<div class="mem-k${w?' warn':''}"><b>${v}</b><span>${l}</span></div>`;
   document.getElementById('mem-kpi').innerHTML=k(d.total,'會員總數')+k(d.new_today,'今日新增')+k(d.new_7d,'近 7 天新增')+k(d.new_30d,'近 30 天新增')+k(d.active_today,'今日登入人數')+k(d.active_7d,'7 天內活躍')+k(d.active_30d,'30 天內活躍')+k(d.fails_24h,'24 小時登入失敗',d.fails_24h>0)+k(d.disabled,'已停權');
   // 登入次數（堆疊）＋新增會員（折線）近 60 天
@@ -10665,7 +11053,7 @@ async function memberToggle(b){
   const dis=b.dataset.d==='1';
   if(dis&&!confirm('停權後這位會員無法登入，現有登入也會立刻失效。確定嗎？'))return;
   const r=await fetch('/api/admin/members/status',{method:'POST',headers:TS_H,body:JSON.stringify({sub:b.dataset.s,disabled:dis})});
-  const x=await r.json().catch(()=>({}));if(!r.ok){toast(x.error||'操作失敗');return;}
+  const x=await r.json().catch(()=>({}));if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){toast(x.error||'操作失敗');return;}
   toast(dis?'已停權':'已恢復');loadMembersPage();
 }
 async function memberSuspend(sub){
@@ -10674,20 +11062,20 @@ async function memberSuspend(sub){
   const days=parseInt(v,10);
   if(!(days>=1&&days<=365)){toast('請輸入 1～365 的天數');return;}
   const r=await fetch('/api/admin/members/suspend',{method:'POST',headers:TS_H,body:JSON.stringify({sub,days})});
-  const x=await r.json().catch(()=>({}));if(!r.ok){toast(x.error||'操作失敗');return;}
+  const x=await r.json().catch(()=>({}));if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){toast(x.error||'操作失敗');return;}
   toast('已暫時停權 '+days+' 天');loadMembersPage();
 }
 async function memberLogout(sub){
   if(!confirm('強制登出這位會員所有裝置？帳號仍可用，他需要重新登入。'))return;
   const r=await fetch('/api/admin/members/logout',{method:'POST',headers:TS_H,body:JSON.stringify({sub})});
-  const x=await r.json().catch(()=>({}));if(!r.ok){toast(x.error||'操作失敗');return;}
+  const x=await r.json().catch(()=>({}));if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){toast(x.error||'操作失敗');return;}
   toast('已強制登出');loadMembersPage();
 }
 async function memberDelete(sub,label){
   if(!confirm('永久刪除會員「'+label+'」？\n將一併刪除其自選股、分組與登入紀錄，不可復原。'))return;
   if(!confirm('再次確認：這個動作無法復原，確定要刪除嗎？'))return;
   const r=await fetch('/api/admin/members/delete',{method:'POST',headers:TS_H,body:JSON.stringify({sub})});
-  const x=await r.json().catch(()=>({}));if(!r.ok){toast(x.error||'操作失敗');return;}
+  const x=await r.json().catch(()=>({}));if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){toast(x.error||'操作失敗');return;}
   toast('已永久刪除');loadMembersPage();
 }
 async function logoutAll(){
@@ -11348,9 +11736,9 @@ function stRender(){
   <section class="st-card"><h3>行情與圖表</h3>
     ${row('漲跌配色','K 線、報價、漲跌家數、熱力圖、成交量柱一起換色。台股慣例是紅漲綠跌。',opt('漲跌配色',P.mp,[['tw','紅漲綠跌','台股慣例'],['intl','綠漲紅跌','海外慣例'],['acc','橘漲藍跌','色弱友善']],'UiPrefs.setMp'),sync)}
     ${prev}
-    ${(()=>{const K=KlPrefs.get();return row('K 線均線','個股 K 線要畫哪幾條均線（可複選，至少一條）。120／240 日約等於半年線、年線。',`<div class="st-opts" role="group" aria-label="K 線均線">${KL_MA_ALL.map(n=>`<button type="button" class="st-opt${K.mas.includes(n)?' on':''}" aria-pressed="${K.mas.includes(n)}" onclick="stKlMa(${n})"><b>MA${n}</b></button>`).join('')}</div>`,sync)
-      +row('K 線預設副圖',`打開個股時，K 線下方要顯示哪些指標（可複選，最多 ${KL_SUB_MAX} 個，依點選順序由上往下排）。看圖時也可以隨時新增、移除、上下移動，會記住。`,`<div class="st-opts" role="group" aria-label="K 線預設副圖">${KL_SUBS.map(([v,l])=>`<button type="button" class="st-opt${K.subs.includes(v)?' on':''}" aria-pressed="${K.subs.includes(v)}" onclick="stKlSub('${v}')"><b>${escH(l)}</b></button>`).join('')}</div>`,sync)
-      +row('K 線預設疊圖','主圖上預設疊加哪些指標（可複選，也可以都不選）：均線、EMA、布林通道、SAR。',`<div class="st-opts" role="group" aria-label="K 線預設疊圖">${KL_OVS.map(([v,l])=>`<button type="button" class="st-opt${K.ovs.includes(v)?' on':''}" aria-pressed="${K.ovs.includes(v)}" onclick="stKlOv('${v}')"><b>${escH(l)}</b></button>`).join('')}</div>`,sync)
+    ${(()=>{const K=KlPrefs.get();return row('K 線均線',`個股 K 線要畫哪幾條均線（可複選，至少一條、最多 ${KL_MA_MAX} 條）。120／240 日約等於半年線、年線。其他週期（2～400）可在 K 線的「指標」選單裡設定。`,`<div class="st-opts" role="group" aria-label="K 線均線">${[...new Set([...KL_MA_ALL,...K.mas])].sort((a,b)=>a-b).map(n=>`<button type="button" class="st-opt${K.mas.includes(n)?' on':''}" aria-pressed="${K.mas.includes(n)}" onclick="stKlMa(${n})"><b>MA${n}</b></button>`).join('')}</div>`,sync)
+      +row('K 線預設副圖',`打開個股時，K 線下方要顯示哪些指標（可複選，最多 ${KL_SUB_MAX_D} 個、手機只顯示前 ${KL_SUB_MAX} 個，依點選順序由上往下排）。看圖時也可以隨時新增、移除、上下移動，會記住。`,`<div class="st-opts" role="group" aria-label="K 線預設副圖">${KL_SUBS.map(([v,l])=>`<button type="button" class="st-opt${K.subs.includes(v)?' on':''}" aria-pressed="${K.subs.includes(v)}" onclick="stKlSub('${v}')"><b>${escH(l)}</b></button>`).join('')}</div>`,sync)
+      +row('K 線預設疊圖','主圖上預設疊加哪些指標（可複選，也可以都不選）：均線、EMA、布林通道、SAR、一目均衡表、唐奇安、肯特納、包絡線。參數在 K 線的「指標」選單裡調整。',`<div class="st-opts" role="group" aria-label="K 線預設疊圖">${KL_OVS.map(([v,l])=>`<button type="button" class="st-opt${K.ovs.includes(v)?' on':''}" aria-pressed="${K.ovs.includes(v)}" onclick="stKlOv('${v}')"><b>${escH(l)}</b></button>`).join('')}</div>`,sync)
       +row('K 線價格座標','一般座標看價差；對數座標看漲跌比例，拉長到 3 年、5 年時比較不失真。',opt('K 線價格座標',K.log?'log':'lin',[['lin','一般'],['log','對數']],'stKlLog'),sync);})()}
     ${row('行情更新閃動','報價更新時，該格底色短暫閃一下。覺得干擾可以關掉（系統設定「減少動態效果」時本來就不會閃）。',opt('行情更新閃動',P.qflash,[['on','開啟'],['off','關閉']],'UiPrefs.setQflash'),local)}
   </section>
@@ -11381,9 +11769,9 @@ async function stDelAcct(){const i=document.getElementById('st-del-in'),m=docume
   }catch(e){m.textContent='連線失敗，帳號尚未刪除，請稍後再試。';}}
 function stKl(k,v){const p=KlPrefs.get();p[k]=v;KlPrefs.set(p);stRender();}
 function stKlOv(v){const p=KlPrefs.get(),i=p.ovs.indexOf(v);if(i>=0)p.ovs.splice(i,1);else p.ovs.push(v);p.ovs=KL_OVS.map(x=>x[0]).filter(x=>p.ovs.includes(x));KlPrefs.set(p);stRender();}
-function stKlSub(v){const p=KlPrefs.get(),i=p.subs.indexOf(v);if(i>=0)p.subs.splice(i,1);else{if(p.subs.length>=KL_SUB_MAX){try{toast(`副圖最多 ${KL_SUB_MAX} 個，請先取消一個`)}catch(e){}return;}p.subs.push(v);}KlPrefs.set(p);stRender();}
+function stKlSub(v){const p=KlPrefs.get(),i=p.subs.indexOf(v);if(i>=0)p.subs.splice(i,1);else{if(p.subs.length>=KL_SUB_MAX_D){try{toast(`副圖最多 ${KL_SUB_MAX_D} 個，請先取消一個`)}catch(e){}return;}p.subs.push(v);}KlPrefs.set(p);stRender();}
 function stKlLog(v){stKl('log',v==='log');}
-function stKlMa(n){const p=KlPrefs.get(),i=p.mas.indexOf(n);if(i>=0){if(p.mas.length<=1){try{toast('至少保留一條均線')}catch(e){}return;}p.mas.splice(i,1);}else p.mas.push(n);p.mas.sort((a,b)=>a-b);KlPrefs.set(p);stRender();}
+function stKlMa(n){const p=KlPrefs.get(),i=p.mas.indexOf(n);if(i>=0){if(p.mas.length<=1){try{toast('至少保留一條均線')}catch(e){}return;}p.mas.splice(i,1);}else{if(p.mas.length>=KL_MA_MAX){try{toast(`均線最多 ${KL_MA_MAX} 條，請先取消一條`)}catch(e){}return;}p.mas.push(n);}p.mas.sort((a,b)=>a-b);KlPrefs.set(p);stRender();}
 function stDir(v){UiPrefs.setWlSort(UiPrefs.get().wlSort,+v===-1?-1:1);}
 // ── 無障礙：所有只有 onclick 的 div／span 補上按鈕角色與鍵盤操作（Enter／空白鍵）──
 (function a11yClickables(){
@@ -11532,7 +11920,7 @@ const DL_ZH={accepted:'已送達 Telegram',rejected:'被拒收',retryable:'待�
 const JOB_ZH={done:'✅ 已完成',zero:'✅ 已完成（零筆）',running:'⏳ 執行中',pending:'… 尚未到時間',late:'🚨 逾時未完成',missing:'🚨 沒有開始',not_applicable:'— 休市不適用',failed:'🚨 失敗',blocked:'⚠️ 被擋下'};
 async function loadJobs(){
   const el=document.getElementById('jobs-panel');if(!el)return;
-  let d;try{const r=await fetch('/api/admin/jobs',{cache:'no-store'});if(!r.ok){el.innerHTML='<div class="empty">'+(r.status===403||r.status===401?'僅站主可查看':'暫時讀不到排程紀錄')+'</div>';return;}d=await r.json();}catch(e){el.innerHTML='<div class="empty">暫時讀不到排程紀錄</div>';return;}
+  let d;try{const r=await fetch('/api/admin/jobs',{cache:'no-store'});if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){el.innerHTML='<div class="empty">'+(r.status===403?'僅站主可查看':'暫時讀不到排程紀錄')+'</div>';return;}d=await r.json();}catch(e){el.innerHTML='<div class="empty">暫時讀不到排程紀錄</div>';return;}
   const tk=d.scheduler_tick_min_ago;
   const head='<div class="note-box" style="margin-bottom:8px">'+escH(d.date||'')+(d.trading_day===false?'（休市）':'')+'・排程器心跳：'+(tk==null?'尚無紀錄':(tk>5?'🚨 '+escH(tk)+' 分鐘前（排程器可能停了）':escH(tk)+' 分鐘前'))+'</div>';
   const tr=(d.jobs||[]).map(j=>'<tr><td>'+escH(j.label)+'</td><td>'+escH(j.start)+'～'+escH(j.due)+'</td><td>'+escH(JOB_ZH[j.state]||j.state)+(j.reason?'<br><span style="color:var(--t3);font-size:11px">'+escH(j.reason)+'</span>':'')+'</td><td>'+escH(j.attempts==null?'—':j.attempts)+'</td></tr>').join('');
@@ -11540,7 +11928,7 @@ async function loadJobs(){
 }
 async function loadDeliveries(){
   const el=document.getElementById('dl-panel');if(!el)return;
-  let d;try{const r=await fetch('/api/admin/deliveries?limit=60',{cache:'no-store'});if(!r.ok){el.innerHTML='<div class="empty">'+(r.status===403||r.status===401?'僅站主可查看':'暫時讀不到投遞紀錄')+'</div>';return;}d=await r.json();}catch(e){el.innerHTML='<div class="empty">暫時讀不到投遞紀錄</div>';return;}
+  let d;try{const r=await fetch('/api/admin/deliveries?limit=60',{cache:'no-store'});if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){el.innerHTML='<div class="empty">'+(r.status===403?'僅站主可查看':'暫時讀不到投遞紀錄')+'</div>';return;}d=await r.json();}catch(e){el.innerHTML='<div class="empty">暫時讀不到投遞紀錄</div>';return;}
   const c=d.counts||{},rows=d.rows||[];
   const sum=Object.keys(DL_ZH).filter(k=>c[k]).map(k=>escH(DL_ZH[k])+' '+c[k]).join('・')||'尚無紀錄';
   const warn=(c.unknown||0)+(c.rejected||0);
@@ -11683,7 +12071,7 @@ function adLock(msg){
   if(!adAuthed&&document.getElementById('ad-gate').style.display==='block')return;
   adAuthed=false;adLogoutP=adDoLogout(true);
   const pg=window._curPage;
-  adAfter=pg==='health'?()=>fetchHealth():pg==='audit'?()=>fetchAudit():pg==='diag'?()=>fetchDiag():()=>fetchLearning();
+  adAfter=pg==='health'?()=>fetchHealth():pg==='audit'?()=>fetchAudit():pg==='diag'?()=>fetchDiag():pg==='members'?()=>loadMembersPage():pg==='fbadmin'?()=>fbLoadAdmin():()=>fetchLearning();
   ['ad-main'].forEach(i=>{const e=document.getElementById(i);if(e)e.style.display='none';});
   ['hl-sum','diag-body'].forEach(i=>{const e=document.getElementById(i);if(e)e.innerHTML='';});
   adGate('login',msg||'已鎖定，請重新輸入密碼。');
@@ -14365,12 +14753,16 @@ async function fbSubmit(ev){
 let _fbFilter='';
 async function fbLoadAdmin(){
   const el=document.getElementById('fb-adm');if(!el)return;
-  try{const r=await fetch('/api/admin/feedback'+(_fbFilter?'?status='+_fbFilter:''),{cache:'no-store'});if(!r.ok)throw 0;const d=await r.json();
+  if(!(await adGuard(fbLoadAdmin)))return;   // 12/24：後台第二層密碼開啟時先登入後台（原本 401 顯示「需要站主身分」）
+  try{const r=await fetch('/api/admin/feedback'+(_fbFilter?'?status='+_fbFilter:''),{cache:'no-store'});
+    if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}
+    if(r.status===403){el.innerHTML='<div class="empty">這個帳號不是站主帳號</div>';return;}
+    if(!r.ok)throw 0;const d=await r.json();
     window._fbStatuses=d.statuses||{};
     const c=d.counts||{};setEl('fb-open-badge',c.open?String(c.open):'');
     setHtml('fb-adm-tabs',[['','全部'],...Object.entries(d.statuses||{})].map(([k,v])=>`<button class="${k===_fbFilter?'on':''}" onclick="_fbFilter='${k}';fbLoadAdmin()">${v}${k&&c[k]!=null?' '+c[k]:''}</button>`).join(''));
     el.innerHTML=(d.items||[]).length?d.items.map(x=>fbItemHtml(x,true)).join(''):'<div class="empty"><div class="empty-label">沒有回報</div>目前沒有符合條件的回報</div>';
-  }catch(e){el.innerHTML='<div class="empty">載入失敗（需要站主身分）</div>';}
+  }catch(e){el.innerHTML='<div class="empty">暫時讀不到回報，請稍後重新整理</div>';}
 }
 async function fbSave(id){
   const sel=document.querySelector(`.fb-sel[data-id="${id}"]`),note=document.querySelector(`.fb-note[data-id="${id}"]`);

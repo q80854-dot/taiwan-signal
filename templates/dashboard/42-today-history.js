@@ -587,12 +587,16 @@ async function fbSubmit(ev){
 let _fbFilter='';
 async function fbLoadAdmin(){
   const el=document.getElementById('fb-adm');if(!el)return;
-  try{const r=await fetch('/api/admin/feedback'+(_fbFilter?'?status='+_fbFilter:''),{cache:'no-store'});if(!r.ok)throw 0;const d=await r.json();
+  if(!(await adGuard(fbLoadAdmin)))return;   // 12/24：後台第二層密碼開啟時先登入後台（原本 401 顯示「需要站主身分」）
+  try{const r=await fetch('/api/admin/feedback'+(_fbFilter?'?status='+_fbFilter:''),{cache:'no-store'});
+    if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}
+    if(r.status===403){el.innerHTML='<div class="empty">這個帳號不是站主帳號</div>';return;}
+    if(!r.ok)throw 0;const d=await r.json();
     window._fbStatuses=d.statuses||{};
     const c=d.counts||{};setEl('fb-open-badge',c.open?String(c.open):'');
     setHtml('fb-adm-tabs',[['','全部'],...Object.entries(d.statuses||{})].map(([k,v])=>`<button class="${k===_fbFilter?'on':''}" onclick="_fbFilter='${k}';fbLoadAdmin()">${v}${k&&c[k]!=null?' '+c[k]:''}</button>`).join(''));
     el.innerHTML=(d.items||[]).length?d.items.map(x=>fbItemHtml(x,true)).join(''):'<div class="empty"><div class="empty-label">沒有回報</div>目前沒有符合條件的回報</div>';
-  }catch(e){el.innerHTML='<div class="empty">載入失敗（需要站主身分）</div>';}
+  }catch(e){el.innerHTML='<div class="empty">暫時讀不到回報，請稍後重新整理</div>';}
 }
 async function fbSave(id){
   const sel=document.querySelector(`.fb-sel[data-id="${id}"]`),note=document.querySelector(`.fb-note[data-id="${id}"]`);
