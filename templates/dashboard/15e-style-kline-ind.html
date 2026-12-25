@@ -1,0 +1,67 @@
+<style id="kl-ind">
+/* ===== 2026-12-24 K1：K 線「指標」選單與新指標線色（選單掛在 body 底下，不受 .content 的規則影響；全部用站內 CSS 變數，深淺色都跟著換） ===== */
+html[data-theme=light],html:not([data-theme=dark]){--kl-c1:#2563eb;--kl-c2:#a0522d;--kl-c3:#8e44ad;--kl-c4:#138d75;--kl-c5:#5d6d7e;--kl-c6:#7b8d00;--kl-err:#c0392b}
+html[data-theme=dark]{--kl-c1:#7aa7ff;--kl-c2:#e39a6a;--kl-c3:#c39bff;--kl-c4:#4fd1b5;--kl-c5:#aab7c4;--kl-c6:#c5d250;--kl-err:#ff7b72}
+.r-tl button.kli-open{display:inline-flex;align-items:center;gap:5px;color:var(--ink);font-weight:600}
+.kli-fx{font:italic 600 13px/1 Georgia,'Times New Roman',serif;color:var(--acc)}
+body.kli-on{overflow:hidden}body.kli-on #view-auto-btn{display:none}
+.kli-back{position:fixed;inset:0;z-index:1300;background:rgba(10,10,14,.38)}
+.kli-dlg{position:fixed;z-index:1301;top:7vh;left:50%;transform:translateX(-50%);width:min(640px,calc(100vw - 32px));max-height:86vh;display:flex;flex-direction:column;background:var(--s1);color:var(--ink);border:1px solid var(--line2);border-radius:16px;box-shadow:0 18px 48px rgba(0,0,0,.24);overflow:hidden;font-family:var(--sans);text-align:left}
+.kli-hd,.kli-sr,.kli-cat,.kli-ft{flex:none}
+.kli-hd{display:flex;align-items:center;gap:10px;padding:14px 12px 8px 16px}
+.kli-hd h3{margin:0;font:600 16px/1.3 var(--sans);color:var(--ink);letter-spacing:0}
+.kli-cnt{font:500 12px/1 var(--sans);color:var(--t3);font-variant-numeric:tabular-nums}
+.kli-x{margin-left:auto;width:34px;height:34px;border:0;border-radius:8px;background:none;color:var(--t2);font:400 22px/1 var(--sans);cursor:pointer}
+.kli-x:hover{background:var(--s2);color:var(--ink)}
+.kli-sr{padding:0 16px 10px}
+.kli-sr input{display:block;width:100%;box-sizing:border-box;height:38px;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--s2);color:var(--ink);font:400 14px/1 var(--sans)}
+.kli-sr input::placeholder{color:var(--t3)}
+.kli-sr input:focus{outline:2px solid var(--acc);outline-offset:-1px}
+.kli-cat{display:flex;gap:6px;padding:0 16px 10px;flex-wrap:wrap}
+.kli-cat button{height:28px;padding:0 12px;border:1px solid var(--line2);border-radius:999px;background:none;color:var(--t2);font:500 12px/1 var(--sans);cursor:pointer;white-space:nowrap}
+.kli-cat button:hover{color:var(--ink)}
+.kli-cat button.on{background:var(--ink);border-color:var(--ink);color:var(--s1)}
+.kli-list{flex:1;min-height:0;overflow-y:auto;border-top:1px solid var(--line);padding:4px 8px;overscroll-behavior:contain}
+.kli-row{display:flex;flex-wrap:wrap;align-items:stretch}
+.kli-row+.kli-row{border-top:1px solid var(--line)}
+.kli-tg{flex:1;min-width:0;display:flex;align-items:center;gap:10px;margin:3px 0;padding:8px;border:0;background:none;text-align:left;cursor:pointer;color:var(--ink);border-radius:10px;font:inherit}
+.kli-tg:hover{background:var(--s2)}
+.kli-ck{flex:none;width:22px;height:22px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);color:var(--t2);font:600 13px/1 var(--sans)}
+.kli-row.on .kli-ck{background:var(--acc);border-color:var(--acc);color:var(--s1)}
+.kli-tx{flex:1;min-width:0;display:grid;grid-template-columns:auto 1fr;column-gap:8px;row-gap:3px;align-items:baseline}
+.kli-tx b{font:600 14px/1.3 var(--sans);color:var(--ink)}
+.kli-tx em{font:500 12px/1.3 var(--mono);font-style:normal;color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kli-tx small{grid-column:1/-1;font:400 12.5px/1.45 var(--sans);color:var(--t2)}
+.kli-wh{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px;font:500 11.5px/1 var(--sans);color:var(--t3);white-space:nowrap}
+.kli-wh i{font-style:normal;color:var(--acc);font-weight:600}
+.kli-row.dis .kli-tg{opacity:.5;cursor:not-allowed}
+.kli-gear{flex:none;width:40px;margin:3px 0;border:0;background:none;color:var(--t2);cursor:pointer;border-radius:10px;display:inline-flex;align-items:center;justify-content:center}.kli-gap{flex:none;width:40px}
+.kli-gear .kl-ico{width:16px;height:16px}.kl-chip .kl-ico{display:block}
+.kli-gear:hover,.kli-gear.on{background:var(--s2);color:var(--ink)}
+.kli-pf{flex-basis:100%;box-sizing:border-box;margin:0 4px 10px 40px;padding:10px 12px;border-radius:10px;background:var(--s2)}
+.kli-in{display:flex;flex-wrap:wrap;gap:8px 12px}
+.kli-in label{display:flex;flex-direction:column;gap:4px;font:500 12px/1.2 var(--sans);color:var(--t2)}
+.kli-in input{width:84px;height:32px;box-sizing:border-box;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--ink);font:500 13px/1 var(--mono)}
+.kli-in input:focus{outline:2px solid var(--acc);outline-offset:-1px}
+.kli-hint{margin:8px 0 0;font:400 12px/1.5 var(--sans);color:var(--t3)}
+.kli-err{margin:6px 0 0;font:600 12.5px/1.5 var(--sans);color:var(--kl-err)}
+.kli-act{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.kli-act button{height:32px;padding:0 14px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--ink);font:500 13px/1 var(--sans);cursor:pointer}
+.kli-act .kli-ok{background:var(--ink);border-color:var(--ink);color:var(--s1)}
+.kli-none{padding:24px 12px;margin:0;text-align:center;font:400 13px/1.6 var(--sans);color:var(--t3)}
+.kli-ft{display:flex;gap:10px;align-items:center;padding:10px 16px;border-top:1px solid var(--line);font:400 12px/1.5 var(--sans);color:var(--t3)}
+.kli-ft b{margin-left:auto;font-weight:600;color:var(--acc);white-space:nowrap}
+.kli-dlg button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+@media (max-width:640px){
+  .kli-dlg{top:auto;bottom:0;left:0;right:0;transform:none;width:100%;max-height:90vh;border-radius:16px 16px 0 0;border-width:1px 0 0;padding-bottom:env(safe-area-inset-bottom,0px)}
+  .kli-sr input{font-size:16px;height:42px}
+  .kli-cat{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.kli-cat::-webkit-scrollbar{display:none}
+  .kli-cat button{flex:none;height:34px}
+  .kli-tg{padding:10px 4px;gap:8px}.kli-gear,.kli-gap{width:44px}
+  .kli-pf{margin-left:4px}
+  .kli-in input{font-size:16px;height:40px;width:92px}
+  .kli-act button{height:40px}
+}
+@media (prefers-reduced-motion:no-preference){.kli-dlg{animation:kliIn .14s ease-out}}
+@keyframes kliIn{from{opacity:0}to{opacity:1}}
+</style>
