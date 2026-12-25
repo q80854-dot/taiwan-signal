@@ -4776,6 +4776,8 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
           <p>・HTTP 200 但其實是站方驗證頁或「因為安全性考量」攔截頁，以前會被健檢記成成功，現在記成失敗。原則不變：不偽裝、不繞過站方的存取管制；被擋就換合法來源，都沒有就照實顯示「—」。</p>
           <p><b>2026-12-25（期交所網站改用 Cloudflare 驗證）</b></p>
           <p>・期交所網站從 12/25 起用 Cloudflare 安全驗證擋自動程式，期貨三大法人的「網站 CSV」備援每次被擋（HTTP 403）。這是期交所的存取管制，系統不繞過；認出驗證頁就暫停打網站 6 小時，期貨籌碼改用期交所官方 OpenAPI（未被擋）與 FinMind。收盤當晚的期貨籌碼可能要等 OpenAPI 隔天早上更新，畫面照實標資料日期。</p>
+          <p><b>2026-12-24（後台密碼開啟後的站主頁面）</b></p>
+          <p>・後台第二層密碼開啟後，會員統計與回報管理頁沒有先要求輸入後台密碼，伺服器回「需要登入」時卻顯示「需要站主身分」，看起來像站主帳號沒被認出來。現在打開這兩頁會先跳出後台密碼視窗，登入後自動載入；逾時會重新要求密碼；真的不是站主帳號時才顯示「不是站主帳號」。排程與投遞紀錄面板同樣改正。</p>
           <p><b>2026-12-24（K 線指標選單 K1：像 TradingView 一樣挑指標、改參數）</b></p>
           <p>・個股 K 線控制列多一顆「ƒx 指標」：打開後可搜尋（中英文、縮寫都行，例如 布林／boll／BB）、依趨勢／動能／波動／成交量分類，點一下加入或移除；每個指標旁的參數鈕可改週期、倍數，不合法不套用並說明原因，有「恢復預設」。</p>
           <p>・新增一目均衡表（雲帶往未來推 26 根）、唐奇安、肯特納、包絡線、StochRSI、MFI、ROC、TRIX、Aroon、布林 %B、布林帶寬；均線週期可自訂 2～400（最多 6 條）。副圖桌機最多 4 個、手機 3 個。全部在瀏覽器用同一份 K 線計算，沒有增加伺服器請求；評分與策略沒改。</p>
@@ -10997,8 +10999,17 @@ function loginWall(){
   Promise.allSettled([pPulse,pSum]).then(lwFin);
 }
 async function loadMembersPage(){
-  let d;try{const r=await fetch('/api/admin/members',{cache:'no-store'});if(!r.ok)throw 0;d=await r.json();}
-  catch(e){document.getElementById('mem-kpi').innerHTML='<div class="empty">會員統計載入失敗（需要站主身分登入）</div>';return;}
+  // 12/24：後台第二層密碼（ADMIN_AUTH_REQUIRED=1）開啟後 /api/admin/* 要先登入後台；原本 401 也顯示「需要站主身分登入」，
+  // 站主會誤以為自己沒被認成站主。改成先走後台登入檢查（未登入就跳密碼視窗，登入後自動重新載入），並分開顯示 401／403／其他錯誤。
+  const kpi=document.getElementById('mem-kpi');
+  if(!(await adGuard(loadMembersPage)))return;
+  let d,r;
+  try{r=await fetch('/api/admin/members',{cache:'no-store'});}
+  catch(e){kpi.innerHTML='<div class="empty">會員統計暫時讀不到（網路連線失敗），請稍後重新整理</div>';return;}
+  if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}
+  if(r.status===403){kpi.innerHTML='<div class="empty">這個 Google 帳號不是站主帳號（請確認 Render 的 OWNER_EMAILS）</div>';return;}
+  try{if(!r.ok)throw 0;d=await r.json();}
+  catch(e){kpi.innerHTML='<div class="empty">會員統計暫時讀不到（伺服器錯誤 '+r.status+'），請稍後重新整理</div>';return;}
   const k=(v,l,w)=>`<div class="mem-k${w?' warn':''}"><b>${v}</b><span>${l}</span></div>`;
   document.getElementById('mem-kpi').innerHTML=k(d.total,'會員總數')+k(d.new_today,'今日新增')+k(d.new_7d,'近 7 天新增')+k(d.new_30d,'近 30 天新增')+k(d.active_today,'今日登入人數')+k(d.active_7d,'7 天內活躍')+k(d.active_30d,'30 天內活躍')+k(d.fails_24h,'24 小時登入失敗',d.fails_24h>0)+k(d.disabled,'已停權');
   // 登入次數（堆疊）＋新增會員（折線）近 60 天
@@ -11031,7 +11042,7 @@ async function memberToggle(b){
   const dis=b.dataset.d==='1';
   if(dis&&!confirm('停權後這位會員無法登入，現有登入也會立刻失效。確定嗎？'))return;
   const r=await fetch('/api/admin/members/status',{method:'POST',headers:TS_H,body:JSON.stringify({sub:b.dataset.s,disabled:dis})});
-  const x=await r.json().catch(()=>({}));if(!r.ok){toast(x.error||'操作失敗');return;}
+  const x=await r.json().catch(()=>({}));if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){toast(x.error||'操作失敗');return;}
   toast(dis?'已停權':'已恢復');loadMembersPage();
 }
 async function memberSuspend(sub){
@@ -11040,20 +11051,20 @@ async function memberSuspend(sub){
   const days=parseInt(v,10);
   if(!(days>=1&&days<=365)){toast('請輸入 1～365 的天數');return;}
   const r=await fetch('/api/admin/members/suspend',{method:'POST',headers:TS_H,body:JSON.stringify({sub,days})});
-  const x=await r.json().catch(()=>({}));if(!r.ok){toast(x.error||'操作失敗');return;}
+  const x=await r.json().catch(()=>({}));if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){toast(x.error||'操作失敗');return;}
   toast('已暫時停權 '+days+' 天');loadMembersPage();
 }
 async function memberLogout(sub){
   if(!confirm('強制登出這位會員所有裝置？帳號仍可用，他需要重新登入。'))return;
   const r=await fetch('/api/admin/members/logout',{method:'POST',headers:TS_H,body:JSON.stringify({sub})});
-  const x=await r.json().catch(()=>({}));if(!r.ok){toast(x.error||'操作失敗');return;}
+  const x=await r.json().catch(()=>({}));if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){toast(x.error||'操作失敗');return;}
   toast('已強制登出');loadMembersPage();
 }
 async function memberDelete(sub,label){
   if(!confirm('永久刪除會員「'+label+'」？\n將一併刪除其自選股、分組與登入紀錄，不可復原。'))return;
   if(!confirm('再次確認：這個動作無法復原，確定要刪除嗎？'))return;
   const r=await fetch('/api/admin/members/delete',{method:'POST',headers:TS_H,body:JSON.stringify({sub})});
-  const x=await r.json().catch(()=>({}));if(!r.ok){toast(x.error||'操作失敗');return;}
+  const x=await r.json().catch(()=>({}));if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){toast(x.error||'操作失敗');return;}
   toast('已永久刪除');loadMembersPage();
 }
 async function logoutAll(){
@@ -11898,7 +11909,7 @@ const DL_ZH={accepted:'已送達 Telegram',rejected:'被拒收',retryable:'待�
 const JOB_ZH={done:'✅ 已完成',zero:'✅ 已完成（零筆）',running:'⏳ 執行中',pending:'… 尚未到時間',late:'🚨 逾時未完成',missing:'🚨 沒有開始',not_applicable:'— 休市不適用',failed:'🚨 失敗',blocked:'⚠️ 被擋下'};
 async function loadJobs(){
   const el=document.getElementById('jobs-panel');if(!el)return;
-  let d;try{const r=await fetch('/api/admin/jobs',{cache:'no-store'});if(!r.ok){el.innerHTML='<div class="empty">'+(r.status===403||r.status===401?'僅站主可查看':'暫時讀不到排程紀錄')+'</div>';return;}d=await r.json();}catch(e){el.innerHTML='<div class="empty">暫時讀不到排程紀錄</div>';return;}
+  let d;try{const r=await fetch('/api/admin/jobs',{cache:'no-store'});if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){el.innerHTML='<div class="empty">'+(r.status===403?'僅站主可查看':'暫時讀不到排程紀錄')+'</div>';return;}d=await r.json();}catch(e){el.innerHTML='<div class="empty">暫時讀不到排程紀錄</div>';return;}
   const tk=d.scheduler_tick_min_ago;
   const head='<div class="note-box" style="margin-bottom:8px">'+escH(d.date||'')+(d.trading_day===false?'（休市）':'')+'・排程器心跳：'+(tk==null?'尚無紀錄':(tk>5?'🚨 '+escH(tk)+' 分鐘前（排程器可能停了）':escH(tk)+' 分鐘前'))+'</div>';
   const tr=(d.jobs||[]).map(j=>'<tr><td>'+escH(j.label)+'</td><td>'+escH(j.start)+'～'+escH(j.due)+'</td><td>'+escH(JOB_ZH[j.state]||j.state)+(j.reason?'<br><span style="color:var(--t3);font-size:11px">'+escH(j.reason)+'</span>':'')+'</td><td>'+escH(j.attempts==null?'—':j.attempts)+'</td></tr>').join('');
@@ -11906,7 +11917,7 @@ async function loadJobs(){
 }
 async function loadDeliveries(){
   const el=document.getElementById('dl-panel');if(!el)return;
-  let d;try{const r=await fetch('/api/admin/deliveries?limit=60',{cache:'no-store'});if(!r.ok){el.innerHTML='<div class="empty">'+(r.status===403||r.status===401?'僅站主可查看':'暫時讀不到投遞紀錄')+'</div>';return;}d=await r.json();}catch(e){el.innerHTML='<div class="empty">暫時讀不到投遞紀錄</div>';return;}
+  let d;try{const r=await fetch('/api/admin/deliveries?limit=60',{cache:'no-store'});if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){el.innerHTML='<div class="empty">'+(r.status===403?'僅站主可查看':'暫時讀不到投遞紀錄')+'</div>';return;}d=await r.json();}catch(e){el.innerHTML='<div class="empty">暫時讀不到投遞紀錄</div>';return;}
   const c=d.counts||{},rows=d.rows||[];
   const sum=Object.keys(DL_ZH).filter(k=>c[k]).map(k=>escH(DL_ZH[k])+' '+c[k]).join('・')||'尚無紀錄';
   const warn=(c.unknown||0)+(c.rejected||0);
@@ -12049,7 +12060,7 @@ function adLock(msg){
   if(!adAuthed&&document.getElementById('ad-gate').style.display==='block')return;
   adAuthed=false;adLogoutP=adDoLogout(true);
   const pg=window._curPage;
-  adAfter=pg==='health'?()=>fetchHealth():pg==='audit'?()=>fetchAudit():pg==='diag'?()=>fetchDiag():()=>fetchLearning();
+  adAfter=pg==='health'?()=>fetchHealth():pg==='audit'?()=>fetchAudit():pg==='diag'?()=>fetchDiag():pg==='members'?()=>loadMembersPage():pg==='fbadmin'?()=>fbLoadAdmin():()=>fetchLearning();
   ['ad-main'].forEach(i=>{const e=document.getElementById(i);if(e)e.style.display='none';});
   ['hl-sum','diag-body'].forEach(i=>{const e=document.getElementById(i);if(e)e.innerHTML='';});
   adGate('login',msg||'已鎖定，請重新輸入密碼。');
@@ -14719,12 +14730,16 @@ async function fbSubmit(ev){
 let _fbFilter='';
 async function fbLoadAdmin(){
   const el=document.getElementById('fb-adm');if(!el)return;
-  try{const r=await fetch('/api/admin/feedback'+(_fbFilter?'?status='+_fbFilter:''),{cache:'no-store'});if(!r.ok)throw 0;const d=await r.json();
+  if(!(await adGuard(fbLoadAdmin)))return;   // 12/24：後台第二層密碼開啟時先登入後台（原本 401 顯示「需要站主身分」）
+  try{const r=await fetch('/api/admin/feedback'+(_fbFilter?'?status='+_fbFilter:''),{cache:'no-store'});
+    if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}
+    if(r.status===403){el.innerHTML='<div class="empty">這個帳號不是站主帳號</div>';return;}
+    if(!r.ok)throw 0;const d=await r.json();
     window._fbStatuses=d.statuses||{};
     const c=d.counts||{};setEl('fb-open-badge',c.open?String(c.open):'');
     setHtml('fb-adm-tabs',[['','全部'],...Object.entries(d.statuses||{})].map(([k,v])=>`<button class="${k===_fbFilter?'on':''}" onclick="_fbFilter='${k}';fbLoadAdmin()">${v}${k&&c[k]!=null?' '+c[k]:''}</button>`).join(''));
     el.innerHTML=(d.items||[]).length?d.items.map(x=>fbItemHtml(x,true)).join(''):'<div class="empty"><div class="empty-label">沒有回報</div>目前沒有符合條件的回報</div>';
-  }catch(e){el.innerHTML='<div class="empty">載入失敗（需要站主身分）</div>';}
+  }catch(e){el.innerHTML='<div class="empty">暫時讀不到回報，請稍後重新整理</div>';}
 }
 async function fbSave(id){
   const sel=document.querySelector(`.fb-sel[data-id="${id}"]`),note=document.querySelector(`.fb-note[data-id="${id}"]`);
