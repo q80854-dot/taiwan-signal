@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 #   舊欄位一律保留原名原值；新口徑放在新欄位，結果以 metrics_version 標示。
 RESULT_SCHEMA = "2026-12-20"
 METRICS_VERSION = RESULT_SCHEMA
+# 2026-12-24 第一批：walk-forward 分窗勝率／活躍窗改用已平倉集合（舊欄位原值保留），以這個版本號標示新口徑。
+WF_METRICS_VERSION = "2026-12-24"
 EMPTY_UNIVERSE_ERROR = "來源無資料：股票清單是空的"
 # 期末／缺價估值政策（站主待定，先採保守預設）：缺價沿用最近一次有效收盤；連續缺價超過這個交易日數標「不可評估」。
 MAX_STALE_TRADING_DAYS = 5
@@ -1403,8 +1405,14 @@ def walk_forward_backtest_tw(ticker, train_bars=150, test_bars=30, min_score=Non
             test_trades.append(t); all_test_trades.append(t); open_trade=None
         # 勝率改以「淨損益>0」計（對既有 tp1/sl 等價：tp1→正、sl→負；另可正確涵蓋 eow 強制平倉）
         wins_w=len([t for t in test_trades if t["pnl_twd"]>0])
+        # 2026-12-24 第一批：另以「已成交平倉」集合算勝率（期末估值 terminal_valued 不進分母，與 net_win_rate 同口徑）。
+        # win_rate 舊欄位原名原值保留（含期末估值）；沒有已平倉交易時 closed_win_rate＝None（顯示「—」）。
+        _cl=[t for t in test_trades if not t.get("terminal_valued")]
+        _clw=sum(1 for t in _cl if t["pnl_twd"]>0)
         window_results.append({"window":win_idx+1,"n_trades":len(test_trades),
                                 "win_rate":round(wins_w/max(len(test_trades),1)*100,1),
+                                "n_closed":len(_cl),"n_valued":len(test_trades)-len(_cl),
+                                "closed_win_rate":round(_clw/len(_cl)*100,1) if _cl else None,
                                 "total_pnl":round(sum(t["pnl_twd"] for t in test_trades),0)})
     all_wins=len([t for t in all_test_trades if t["pnl_twd"]>0])
     return {"ticker":ticker,"method":"walk_forward","n_windows":len(windows),"train_bars":train_bars,"test_bars":test_bars,
@@ -1415,19 +1423,27 @@ def walk_forward_backtest_tw(ticker, train_bars=150, test_bars=30, min_score=Non
             **_wf_stability(window_results),
             **_net_outcome_stats(all_test_trades),**_target_hit_stats(all_test_trades,_hit_by_result),
             "entry_rejections":entry_rej,"metrics_version":METRICS_VERSION,"result_schema":RESULT_SCHEMA,
+            "wf_metrics_version":WF_METRICS_VERSION,
             "completed_at":datetime.now(timezone.utc).isoformat()}
 
 
 def _wf_stability(window_results):
     """★ 2026-12-20（外部審查 S11）固定規則分窗檢驗：舊 stability 以『全部視窗』為分母、無交易窗勝率 0 算落敗。
-    另列：有成交窗數與占比、活躍窗（有成交）裡勝率 ≥50% 的比例。沒有活躍窗時比例為 None（顯示「—」）。"""
+    另列：有成交窗數與占比、活躍窗（有成交）裡勝率 ≥50% 的比例。沒有活躍窗時比例為 None（顯示「—」）。
+    ★ 2026-12-24 第一批（WF_METRICS_VERSION）：活躍窗改以「有已成交平倉交易」判定、勝率用 closed_win_rate，
+    與 net_win_rate 同一集合。只有期末估值（未成交平倉）的視窗不算活躍窗。舊欄位 stability／win_rate 原值保留。"""
     n = len(window_results or [])
-    act = [w for w in (window_results or []) if w.get("n_trades", 0) > 0]
+    act = [w for w in (window_results or []) if w.get("n_closed", w.get("n_trades", 0)) > 0]
+
+    def _wr(w):
+        v = w.get("closed_win_rate", w.get("win_rate")) if "n_closed" in w else w.get("win_rate")
+        return v if v is not None else 0
     return {"n_active_windows": len(act),
             "active_window_ratio": round(len(act) / n * 100, 1) if n else None,
-            "active_window_pass_rate": round(sum(1 for w in act if w.get("win_rate", 0) >= 50) / len(act) * 100, 1) if act else None,
+            "active_window_pass_rate": round(sum(1 for w in act if _wr(w) >= 50) / len(act) * 100, 1) if act else None,
             "stability_basis": ("固定規則分窗檢驗（每窗重設資金、規則不重新擬合）。stability＝全部視窗中勝率≥50% 的比例"
-                                "（舊指標，無交易窗算未達標）；active_window_pass_rate 只看有成交的視窗。")}
+                                "（舊指標，無交易窗算未達標，勝率含期末估值）；active_window_pass_rate 只看有已成交平倉交易的視窗、"
+                                "勝率只算已平倉交易（期末估值不進分母，與 net_win_rate 同口徑）。")}
 
 def run_full_backtest_tw(tickers=None, min_score=65.0, progress_cb=None, use_macro_overlay=False, use_fundamentals_filter=False, disabled_factors=None, use_short_gates=True, short_research=False) -> Dict:
     from stock_universe import get_tw50_components

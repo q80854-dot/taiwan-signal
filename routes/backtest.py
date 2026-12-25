@@ -20,6 +20,7 @@ def _busy(run_id):
 
 
 @_core.app.route("/api/backtest/<ticker>")
+@_core.members.owner_required     # 12/24 站主決定：會員不可使用回測（路徑前綴已擋，這裡再擋一層）
 def api_backtest(ticker: str):
     if not _core._SINGLE_BT_SEM.acquire(blocking=False):
         return jsonify(_core._SINGLE_BT_BUSY), 503
@@ -35,6 +36,7 @@ def api_backtest(ticker: str):
 
 
 @_core.app.route("/api/backtest/<ticker>/walkforward")
+@_core.members.owner_required     # 12/24 站主決定：會員不可使用回測（路徑前綴已擋，這裡再擋一層）
 def api_walkforward(ticker: str):
     if not _core._SINGLE_BT_SEM.acquire(blocking=False):
         return jsonify(_core._SINGLE_BT_BUSY), 503
@@ -65,6 +67,7 @@ def api_backtest_full_run():
 
 
 @_core.app.route("/api/backtest/config")
+@_core.members.owner_required     # 12/24 站主決定：會員不可使用回測（路徑前綴已擋，這裡再擋一層）
 def api_backtest_config():
     """2026-10-28 績效回測頁（Design 定稿）左側「回測設定」：顯示回測實際使用的參數（站主，路徑前綴已限站主）。"""
     import config as C
@@ -84,6 +87,7 @@ def api_backtest_config():
 
 
 @_core.app.route("/api/backtest/full/result")
+@_core.members.owner_required     # 12/24 站主決定：會員不可使用回測（路徑前綴已擋，這裡再擋一層）
 def api_backtest_full_result():
     return jsonify(_core._bt_read("full"))
 
@@ -104,6 +108,7 @@ def api_backtest_portfolio_run():
 
 
 @_core.app.route("/api/backtest/portfolio/result")
+@_core.members.owner_required     # 12/24 站主決定：會員不可使用回測（路徑前綴已擋，這裡再擋一層）
 def api_backtest_portfolio_result():
     return jsonify(_core._bt_read("portfolio"))
 
@@ -123,6 +128,7 @@ def api_backtest_compare_run():
 
 
 @_core.app.route("/api/backtest/compare/result")
+@_core.members.owner_required     # 12/24 站主決定：會員不可使用回測（路徑前綴已擋，這裡再擋一層）
 def api_backtest_compare_result():
     return jsonify(_core._bt_read("compare"))
 
@@ -142,6 +148,7 @@ def api_backtest_short_gate_validation_run():
 
 
 @_core.app.route("/api/backtest/short_gate_validation/result")
+@_core.members.owner_required     # 12/24 站主決定：會員不可使用回測（路徑前綴已擋，這裡再擋一層）
 def api_backtest_short_gate_validation_result():
     return jsonify(_core._bt_read("short_gate_validation"))
 
@@ -164,6 +171,7 @@ def api_backtest_short_gate_validation_bear_run():
 
 
 @_core.app.route("/api/backtest/short_gate_validation_bear/result")
+@_core.members.owner_required     # 12/24 站主決定：會員不可使用回測（路徑前綴已擋，這裡再擋一層）
 def api_backtest_short_gate_validation_bear_result():
     return jsonify(_core._bt_read("short_gate_validation_bear"))
 
@@ -184,6 +192,7 @@ def api_backtest_partial_exit_run():
 
 
 @_core.app.route("/api/backtest/partial_exit/result")
+@_core.members.owner_required     # 12/24 站主決定：會員不可使用回測（路徑前綴已擋，這裡再擋一層）
 def api_backtest_partial_exit_result():
     return jsonify(_core._bt_read("partial_exit"))
 
@@ -205,5 +214,6 @@ def api_backtest_ablation_run():
 
 
 @_core.app.route("/api/backtest/ablation/result")
+@_core.members.owner_required     # 12/24 站主決定：會員不可使用回測（路徑前綴已擋，這裡再擋一層）
 def api_backtest_ablation_result():
     return jsonify(_core._bt_read("ablation"))

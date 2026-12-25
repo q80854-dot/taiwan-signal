@@ -151,9 +151,9 @@ def rows(occ_date: str, ensure: bool = True) -> Dict[str, Dict]:
 
 
 def history(job: str, since: str, until: Optional[str] = None, ensure: bool = False) -> Dict:
-    """2026-12-22 SLO：某個排程在一段日期內每天的紀錄，與整張表最早的紀錄日（紀錄從哪天開始有）。
+    """2026-12-22 SLO：某個排程在一段日期內每天的紀錄，與該排程最早的紀錄日（紀錄從哪天開始有）。
     ensure=False（預設）：只讀，不建表；表不存在時拋例外，由呼叫端降級（維運中心顯示「讀不到」）。
-    回傳 {"rows": {occ_date: row}, "first_date": 最早 occ_date 或 None}。"""
+    回傳 {"rows": {occ_date: row}, "first_date": 這個排程最早的 occ_date 或 None}。"""
     if ensure:
         ensure_table()
     from state_store import store
@@ -163,7 +163,9 @@ def history(job: str, since: str, until: Optional[str] = None, ensure: bool = Fa
         args.append(until)
     with store._conn() as conn:
         rs = conn.execute(q, tuple(args)).fetchall()
-        first = conn.execute("SELECT MIN(occ_date) AS d FROM job_runs").fetchone()
+        # 2026-12-24 第一批：起算日取「這個排程自己」最早的紀錄日（原本取整張表，別的排程較早寫入的列
+        # 會讓定案的起算日提早，把定案還沒開始追蹤的日子算成未成功）。
+        first = conn.execute("SELECT MIN(occ_date) AS d FROM job_runs WHERE job=?", (job,)).fetchone()
     first_date = dict(first).get("d") if first is not None else None
     return {"rows": {dict(r)["occ_date"]: dict(r) for r in rs}, "first_date": first_date}
 

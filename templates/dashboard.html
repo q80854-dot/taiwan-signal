@@ -4776,6 +4776,17 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
           <p>・HTTP 200 但其實是站方驗證頁或「因為安全性考量」攔截頁，以前會被健檢記成成功，現在記成失敗。原則不變：不偽裝、不繞過站方的存取管制；被擋就換合法來源，都沒有就照實顯示「—」。</p>
           <p><b>2026-12-25（期交所網站改用 Cloudflare 驗證）</b></p>
           <p>・期交所網站從 12/25 起用 Cloudflare 安全驗證擋自動程式，期貨三大法人的「網站 CSV」備援每次被擋（HTTP 403）。這是期交所的存取管制，系統不繞過；認出驗證頁就暫停打網站 6 小時，期貨籌碼改用期交所官方 OpenAPI（未被擋）與 FinMind。收盤當晚的期貨籌碼可能要等 OpenAPI 隔天早上更新，畫面照實標資料日期。</p>
+          <p><b>2026-12-24（第三批：站主決定、市場狀態研究分類、會員資料權限）</b></p>
+          <p>・依你的決定：定案目標維持 99%／30 個交易日、08:58:00 起算遲到；核准市場狀態辨識升級與策略淘汰／配置規則（先建研究層，正式權重與閘門都沒有改，config_hash 不變）。</p>
+          <p>・新增「市場狀態研究分類」：每個交易日 19:10 用加權指數 20／60 日均線加臺灣 50 成分股站上 20 日均線的比例，分成多頭、空頭、盤整（資料不足列未知），連兩天相同才換類別，另標高波動；模型監控卡列出目前分類、各類天數與未來 20 日平均報酬，少於 60 天的類別只展示。只供研究，不影響訊號。</p>
+          <p>・會員權限：回測與資料匯出（研究用官方資料快照下載）只有你能用；會員自選股原本仍會被盤中 MIS 價覆蓋，已改成看官方日行情（照實標日期）。到價提醒照你的指示維持盤中判斷。</p>
+          <p><b>2026-12-24（第二批：推播通道健康、資料品質卡）</b></p>
+          <p>・服務水準卡最後多一列「推播通道健康」：用每天固定發的盤前／盤後報告看 Telegram 通道是否正常，只供參考，不算進三項目標、也不影響燈號（訊號零候選時，訊號推播的接受率會一直沒有樣本）。</p>
+          <p>・資料品質卡：個股研究缺漏查詢少於 20 次時只寫「幾次中有幾次」，不換算成百分比、不亮燈；新增「可否使用」一列，直接寫出哪些資料落後、哪個來源中斷。策略、選股、評分、門檻、風控都沒有改。</p>
+          <p><b>2026-12-24（第一批：服務水準判定、回測分窗勝率、資安卡）</b></p>
+          <p>・維運中心的服務水準目標改得更嚴：推播接受率用實際筆數比較，不再先四捨五入（48／49 原本顯示 98.0% 達成，現在是 97.9% 未達成）；首頁 6 支 API 要每支都有至少 20 次紀錄才判達成，只要一支超過 3 秒就判未達成；延遲統計改成近 30 天、重新部署不再歸零。</p>
+          <p>・08:20 定案準時改成精確到秒（08:58:00 起算遲到）；12/21 以前的舊紀錄沒有成功時間，另列「準時未知」和嚴格口徑，還有這種日子時不判達成。起算日改看定案自己的第一筆紀錄。</p>
+          <p>・回測的樣本外分窗：勝率只算已經成交平倉的交易，期末還沒平倉、只用收盤價估值的那筆不算進去；舊數字保留在說明裡。資安卡分成「近期異常」和「必要控制」兩欄，後台第二層密碼沒開、或兩步驟驗證站內確認不了時，不會再顯示「正常」。策略、選股、評分、門檻、風控都沒有改。</p>
           <p><b>2026-12-24（後台密碼開啟後的站主頁面）</b></p>
           <p>・後台第二層密碼開啟後，會員統計與回報管理頁沒有先要求輸入後台密碼，伺服器回「需要登入」時卻顯示「需要站主身分」，看起來像站主帳號沒被認出來。現在打開這兩頁會先跳出後台密碼視窗，登入後自動載入；逾時會重新要求密碼；真的不是站主帳號時才顯示「不是站主帳號」。排程與投遞紀錄面板同樣改正。</p>
           <p><b>2026-12-24（K 線指標選單 K1：像 TradingView 一樣挑指標、改參數）</b></p>
@@ -13148,12 +13159,24 @@ async function runWalkForward(){
   try{
     const d=await(await fetch('/api/backtest/'+_btTicker+'/walkforward')).json();
     if(d.error){el.innerHTML=`<div class="empty">${esc2(d.error)}</div>`;return;}
-    const windows=(d.window_results||[]).map(w=>`<div class="kv"><span>第 ${w.window} 期（訓練後測試）</span><span>${w.n_trades} 筆　勝率 ${w.win_rate}%　${(w.total_pnl||0)>=0?'+':''}${(w.total_pnl||0).toLocaleString()} TWD</span></div>`).join('');
-    el.innerHTML=`
-      <div class="kv"><span>整體樣本外勝率</span><span>${d.overall_win_rate}%（${d.total_trades} 筆）</span></div>
-      <div class="kv"><span>穩定度</span><span>${d.stability}%（${d.n_windows} 期中勝率 ≥50% 的比例）</span></div>
+    // 2026-12-24 第一批：勝率只算已成交平倉的交易（期末估值不進分母）；沒有已平倉交易顯示「—」。舊結果沒有新欄位時照舊顯示。
+    const pct=v=>(v===null||v===undefined||!isFinite(v))?'—':`${v}%`;
+    const isNew=!!d.wf_metrics_version;
+    const windows=(d.window_results||[]).map(w=>{
+      const nc=(w.n_closed!=null)?w.n_closed:w.n_trades;
+      const wr=isNew?pct(w.closed_win_rate):pct(w.win_rate);
+      const val=(w.n_valued>0)?`（另 ${w.n_valued} 筆期末估值）`:'';
+      return `<div class="kv"><span>第 ${w.window} 期（訓練後測試）</span><span>已平倉 ${nc} 筆${val}　勝率 ${wr}　${(w.total_pnl||0)>=0?'+':''}${(w.total_pnl||0).toLocaleString()} TWD</span></div>`;}).join('');
+    const nClosed=(d.n_filled_trades!=null)?d.n_filled_trades:d.total_trades;
+    el.innerHTML=isNew?`
+      <div class="kv"><span>整體樣本外勝率</span><span>${pct(d.net_win_rate)}（已平倉 ${nClosed} 筆${d.n_terminal_valued?`，另 ${d.n_terminal_valued} 筆期末估值不計`:''}）</span></div>
+      <div class="kv"><span>活躍窗通過率</span><span>${pct(d.active_window_pass_rate)}（${d.n_active_windows||0}／${d.n_windows} 期有已平倉交易，其中勝率 ≥50% 的比例）</span></div>
       ${windows}
-      <div style="font-size:10.5px;color:var(--t3);margin-top:8px">訓練期 ${d.train_bars} 根K棒、測試期 ${d.test_bars} 根K棒，逐期往前滾動。</div>`;
+      <div style="font-size:10.5px;color:var(--t3);margin-top:8px">訓練期 ${d.train_bars} 根K棒、測試期 ${d.test_bars} 根K棒，逐期往前滾動。勝率＝扣費後淨損益為正的已平倉交易占比。舊指標「穩定度」${pct(d.stability)}（全部視窗為分母、含期末估值）。</div>`:`
+      <div class="kv"><span>整體樣本外勝率</span><span>${pct(d.overall_win_rate)}（${d.total_trades} 筆）</span></div>
+      <div class="kv"><span>穩定度</span><span>${pct(d.stability)}（${d.n_windows} 期中勝率 ≥50% 的比例）</span></div>
+      ${windows}
+      <div style="font-size:10.5px;color:var(--t3);margin-top:8px">訓練期 ${d.train_bars} 根K棒、測試期 ${d.test_bars} 根K棒，逐期往前滾動。舊版結果：勝率含期末估值。</div>`;
   }catch(e){el.innerHTML=`<div class="empty">${esc2(e.message)}</div>`;}
 }
 

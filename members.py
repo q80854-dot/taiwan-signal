@@ -1982,6 +1982,14 @@ def _overlay_fresh_quotes(rows):
     抓不到就維持官方數字，不估算。"""
     if not rows:
         return
+    # 2026-12-24（站主 12/22 決定 OWNER-1222-MIS-OWNER-ONLY 的漏網路徑）：MIS 報價只給站主；
+    # 會員與訪客維持官方日行情（照實標資料日期），判斷失敗當成看不到。
+    try:
+        import intraday_access
+        if not intraday_access.allowed():
+            return
+    except Exception:
+        return
     try:
         import realtime
         got = _mis_cached([(r["code"], r.get("market")) for r in rows if r.get("code")])

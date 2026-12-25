@@ -188,6 +188,8 @@ def api_public_summary():
 def api_public_research_snapshots():
     """2026-11-13：研究用官方資料快照清單（只列中繼資料）。內容全為證交所／櫃買中心／集保的公開資料
     （政府資料開放授權），不含任何使用者或訊號資訊。"""
+    if not _core._viewer_is_owner():      # 12/24 站主決定：會員與訪客不可匯出／下載資料（只有站主）
+        return jsonify({"ok": False, "error": "owner_only"}), 403
     try:
         import research_archive
         lim = max(1, min(int(request.args.get("limit", 500)), 2000))
@@ -205,6 +207,8 @@ def api_public_research_snapshots():
 @_core.app.route("/api/public/research-snapshots/<int:snap_id>")
 def api_public_research_snapshot(snap_id):
     """單一快照的原始內容（與來源抓到的位元組完全相同）。"""
+    if not _core._viewer_is_owner():      # 12/24 站主決定：會員與訪客不可匯出／下載資料（只有站主）
+        return jsonify({"ok": False, "error": "owner_only"}), 403
     try:
         import research_archive
         body, src = research_archive.content(snap_id)

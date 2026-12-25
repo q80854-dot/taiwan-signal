@@ -57,8 +57,10 @@ def test_public_snapshots_hide_errors(cl, monkeypatch):
     monkeypatch.setattr(research_archive, "index", lambda lim: [
         {"id": 1, "source": "twse", "status": "ok", "error": None},
         {"id": 2, "source": "tpex", "status": "error", "error": "Expecting value: line 1 column 1 (char 0)"}])
-    j = cl.get("/api/public/research-snapshots").get_json()
-    assert [r["id"] for r in j["snapshots"]] == [1] and "error" not in j["snapshots"][0]
+    # 12/24 站主決定：會員與訪客不可匯出／下載資料 → 清單與內容都只給站主（站主看得到失敗列）
+    r = cl.get("/api/public/research-snapshots")
+    assert r.status_code == 403 and "snapshots" not in r.get_json()
+    assert cl.get("/api/public/research-snapshots/1").status_code == 403
 
 
 def test_watchlist_delete_accepts_json_body(cl, monkeypatch):

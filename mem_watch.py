@@ -7,6 +7,8 @@
 4. cache_inventory()：本專案模組層級的字典／清單快取筆數與估計大小（會員模組不列入）。
 
 只讀 /proc 與 cgroup、只記日誌，不改任何資料與行為。本模組不可 import app。
+例外（2026-12-24 第一批）：首頁 6 支 API 的延遲分布每天一份寫進 meta（perf_day:日期:程序），只存 bucket 次數，
+不存路徑、查詢字串與使用者；給服務水準目標跨部署累計（原本重新部署就歸零）。
 """
 import logging
 import os
@@ -296,10 +298,108 @@ def _new_hist() -> Dict:
     return {"n": 0, "b": [0] * (len(PERF_BOUNDS_MS) + 1), "max": 0.0, "sum": 0.0}
 
 
+# ── 2026-12-24 第一批：首頁 API 延遲跨部署累計 ──
+# 每個程序把首頁 6 支 API 的延遲分布按台北日期累計，排程每 10 分鐘寫一份到 meta（key 含程序識別，彼此不覆蓋、不必鎖）。
+# 讀的時候把近 N 天所有程序的 bucket 次數相加（直方圖可直接相加），自己這個程序用記憶體裡的最新值。
+# 程序結束前最後不到 10 分鐘的請求可能沒寫到（少算，不會多算）。
+PERSIST_ROUTES = ("/api/state", "/api/market", "/api/market/breadth", "/api/taifex", "/api/market/turnover",
+                  "/api/index/history")
+PERSIST_PREFIX = "perf_day:"
+PERSIST_KEEP_DAYS = 40
+_daily: Dict[str, Dict[str, Dict]] = {}
+_PROC_ID = f"{os.getpid()}-{int(time.time())}"
+
+
+def _daily_add(rule: str, i: int, ms: float, now: Optional[float]) -> None:
+    """呼叫端已持有 _perf_lock。"""
+    d = datetime.fromtimestamp(now if now is not None else time.time(), _TPE).strftime("%Y-%m-%d")
+    day = _daily.get(d)
+    if day is None:
+        day = _daily[d] = {}
+        for old in sorted(_daily)[:-2]:              # 記憶體只留最近兩天
+            _daily.pop(old, None)
+    h = day.get(rule)
+    if h is None:
+        h = day[rule] = _new_hist()
+    h["n"] += 1
+    h["b"][i] += 1
+    h["sum"] += ms
+    if ms > h["max"]:
+        h["max"] = ms
+
+
+def flush_daily(store=None) -> int:
+    """排程呼叫：把這個程序的每日分布寫進 meta；回傳寫入份數。失敗只記日誌。"""
+    try:
+        if store is None:
+            from state_store import store
+        with _perf_lock:
+            snap = {d: {r: {**h, "b": list(h["b"])} for r, h in day.items()} for d, day in _daily.items()}
+        n = 0
+        for d, routes in snap.items():
+            if routes and store.set_meta(f"{PERSIST_PREFIX}{d}:{_PROC_ID}",
+                                         {"date": d, "proc": _PROC_ID, "bounds_ms": list(PERF_BOUNDS_MS), "routes": routes}):
+                n += 1
+        try:
+            store.prune_meta_prefix(PERSIST_PREFIX, PERSIST_KEEP_DAYS)
+        except Exception:
+            pass
+        return n
+    except Exception as e:
+        logger.warning(f"mem_watch.flush_daily: {type(e).__name__}: {e}")
+        return 0
+
+
+def perf_history(days: int = 30, now: Optional[datetime] = None, store=None) -> Dict:
+    """近 days 天（台北日期，含今天）首頁 API 的延遲分布，跨部署相加。格式同 perf_snapshot()["routes"]。
+    資料庫讀不到時丟例外（呼叫端改用本次啟動後的統計並註明）。"""
+    if store is None:
+        from state_store import store
+    now = now or datetime.now(_TPE)
+    cutoff = (now.date() - timedelta(days=days - 1)).isoformat()
+    st, rows = store.list_meta_prefix(PERSIST_PREFIX)
+    if st != "ok":
+        raise RuntimeError("perf_day 讀不到")
+    with _perf_lock:
+        mine = {d: {r: {**h, "b": list(h["b"])} for r, h in day.items()} for d, day in _daily.items()}
+    parts = []
+    for k, v in rows.items():
+        if not isinstance(v, dict) or v.get("proc") == _PROC_ID:
+            continue                                    # 自己這個程序用記憶體裡的最新值，不重複算
+        if list(v.get("bounds_ms") or []) != list(PERF_BOUNDS_MS):
+            continue                                    # bucket 定義不同的舊資料不能相加
+        parts.append((str(v.get("date") or ""), v.get("routes") or {}))
+    parts += [(d, r) for d, r in mine.items()]
+    merged: Dict[str, Dict] = {}
+    dates = set()
+    for d, routes in parts:
+        if d < cutoff:
+            continue
+        for rule, h in routes.items():
+            if rule not in PERSIST_ROUTES:
+                continue
+            try:
+                b = [int(x) for x in h["b"]]
+                if len(b) != len(PERF_BOUNDS_MS) + 1:
+                    continue
+                t = merged.setdefault(rule, _new_hist())
+                t["n"] += int(h["n"])
+                t["sum"] += float(h["sum"])
+                t["max"] = max(t["max"], float(h["max"]))
+                t["b"] = [a + c for a, c in zip(t["b"], b)]
+                dates.add(d)
+            except Exception:
+                continue
+    return {"since": min(dates) if dates else None, "days": days, "n_days": len(dates),
+            "routes": {r: _hist_out(h) for r, h in merged.items()}}
+
+
 def _perf_add(rule: str, ms: float, cls: str, now: Optional[float] = None) -> None:
     phase = "cold" if (now if now is not None else time.time()) - _perf_t0["proc"] < COLD_SEC else "warm"
     i = _bucket(ms)
     with _perf_lock:
+        if rule in PERSIST_ROUTES:
+            _daily_add(rule, i, ms, now)
         e = _perf.get(rule)
         if e is None:
             if len(_perf) >= PERF_ROUTE_MAX:
