@@ -1105,7 +1105,7 @@ def _fetch_btc() -> Optional[Dict]:
 # ════════════════════════════════════════════════
 def _fetch_gold() -> Optional[Dict]:
     # GC=F（COMEX 黃金期貨，最可靠）
-    result = _fetch_yf_single("GC=F", (1500, 5000))
+    result = _fetch_yf_single("GC=F", (1000, 10000))   # 12/26 健檢：與全球行情、市場提醒同一個值域（原本 5000 以上會被丟掉）
     if result:
         result["source"] = "yfinance_GC=F"
         return result

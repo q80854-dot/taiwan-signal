@@ -47,9 +47,14 @@ def set_feedback(iid: str, label: str, note: str = "") -> Dict:
         raise ValueError("label")
     iid = str(iid)[:16]
     rec = {"label": label, "note": str(note or "")[:200], "at": time.time()}
-    with _lock:
-        if not _fb_mem["loaded"]:
-            pass
+    with _wlock:                       # 讀-改-寫整段排隊，快速連點兩次不互相覆蓋（12/26 健檢）
+        return _set_feedback(iid, label, rec)
+
+
+_wlock = threading.Lock()
+
+
+def _set_feedback(iid: str, label: str, rec: Dict) -> Dict:
     fb = _feedback()
     hist = list((fb.get(iid) or {}).get("hist") or [])[-9:] + [{"label": label, "at": rec["at"]}]
     rec["hist"] = hist

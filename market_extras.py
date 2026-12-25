@@ -267,21 +267,39 @@ _INFO_KEYS = {"停資停券": ("margin_stop",), "首五日無漲跌幅": ("no_li
               "可借券": ("sbl_avail",)}
 
 
+# ★ 12/26 健檢：排除類名單原本只要 10 個來源有任一個失敗，就整份和上一份取聯集；上一份本身又是聯集過的，
+# 已解除處置／注意／暫停的股票會一直留在名單上（要等某一輪 10 個來源全部成功才清掉）。
+# 改為只有「負責該欄位的來源」這次失敗時才沿用上一份該欄位；成功的來源以這次結果為準。
+_EXCLUDE_SOURCES = {"halt": ("暫停交易", "上櫃變更交易", "上櫃暫停交易"),
+                    "altered": ("變更交易", "上櫃變更交易"),
+                    "otc_disposal": ("上櫃處置注意",), "otc_attention": ("上櫃處置注意",),
+                    "twse_disposal": ("上市處置注意",), "twse_attention": ("上市處置注意",)}
+
+
+def _failed_names(v: Dict) -> set:
+    return {str(e).split(":", 1)[0].strip() for e in (v.get("errors") or [])}
+
+
 def _merge_prev(v: Dict, prev: Dict) -> Dict:
     out = dict(v)
+    bad = _failed_names(v)
     for k in _EXCLUDE_DICT_KEYS:
+        if not bad & set(_EXCLUDE_SOURCES.get(k, ())):
+            continue                              # 負責這個欄位的來源都成功：以這次為準
         merged = dict(prev.get(k) or {})
         merged.update(v.get(k) or {})
         out[k] = merged
     for k in _EXCLUDE_LIST_KEYS:
+        if not bad & set(_EXCLUDE_SOURCES.get(k, ())):
+            continue
         out[k] = sorted(set(prev.get(k) or []) | set(v.get(k) or []))
-    failed = " ".join(v.get("errors") or [])
+    failed = bad
     # 12/16 系統審查：沿用上一份的資訊類欄位原本只換內容、整份仍標今天日期 → 昨天的當沖資格、可借券被當成今天。
     # 改為逐欄記下沿用資料的原始日期（key_dates），個股彙整時一併帶出。
     kd = dict(v.get("key_dates") or {})
     pkd = prev.get("key_dates") or {}
     for name, keys in _INFO_KEYS.items():
-        if name in failed:
+        if name in failed:                      # 名稱完全相符（不用子字串，避免「變更交易」誤配「上櫃變更交易」）
             for k in keys:
                 if k in prev:
                     out[k] = prev[k]

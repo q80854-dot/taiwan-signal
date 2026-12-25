@@ -81,6 +81,31 @@ def _tpe_day(t: float) -> str:
     return time.strftime("%Y-%m-%d", time.gmtime(t + 8 * 3600))
 
 
+_fb_load_lock = threading.Lock()
+
+
+def _fb_ensure() -> None:
+    """第一次讀資料庫放在共用鎖外（12/26 健檢：避免資料庫慢時卡住所有抓取紀錄）。"""
+    if _fb["loaded"]:
+        return
+    with _fb_load_lock:
+        if _fb["loaded"]:
+            return
+        try:
+            from state_store import store
+            v = store.get_meta("crawler_failbook") or {}
+            v = dict(v) if isinstance(v, dict) else {}
+            err = False
+        except Exception:
+            v, err = {}, True
+        with _lock:
+            if not _fb["loaded"]:
+                _fb["v"] = v
+                if err:
+                    _fb["load_err"] = True
+                _fb["loaded"] = True
+
+
 def _fb_load() -> Dict:
     if not _fb["loaded"]:
         try:
@@ -96,13 +121,16 @@ def _fb_load() -> Dict:
 
 def _fail(item: str, source: str, kind: str, rec: Dict) -> None:
     try:
+        _fb_ensure()
         with _lock:
             book = _fb_load()
             k = f"{item}|{source}|{kind}"
             e = book.get(k)
             if e is None:
                 if len(book) >= FAILBOOK_MAX:
-                    return
+                    # ★ 12/26 健檢：滿了原本直接不記，新類型的故障永遠不會變成事件；改為淘汰最久沒再發生的一筆
+                    old = min(book, key=lambda x: float((book[x] or {}).get("last") or 0))
+                    book.pop(old, None)
                 e = book[k] = {"n": 0, "first": rec["at"], "days": []}
             e["n"] = int(e.get("n") or 0) + 1
             e["last"] = rec["at"]
@@ -122,6 +150,7 @@ def _fail(item: str, source: str, kind: str, rec: Dict) -> None:
 def note_failure_only(item: str, source: str, kind: str, err: str = "") -> None:
     """只記進失敗學習簿、不進抓取紀錄（例：排程校驗發現數字對不上）。同一筆一小時內只累計一次，避免每 10 分鐘的檢查灌次數。"""
     try:
+        _fb_ensure()
         with _lock:
             e = _fb_load().get(f"{item}|{source}|{kind}")
             if e and _now() - float(e.get("last") or 0) < 3600:
@@ -163,6 +192,7 @@ def flush(force: bool = False) -> None:
 
 
 def failbook() -> Dict:
+    _fb_ensure()
     with _lock:
         return {k: dict(v) for k, v in _fb_load().items()}
 
@@ -206,6 +236,10 @@ def _scrub(s) -> str:
         return str(s)
 
 
+_diag_seen: Dict = {}
+_diag_lock = threading.Lock()
+
+
 def diagnose(item: str, source: str, kind: str, sample=None, code=None, ctype=None, detail: str = "") -> None:
     """失敗樣本（去敏前 2 KB）＋狀態碼＋內容型別＋說明，存起來給站主／AI 代理寫修正 PR 用。同一項目×來源×類型 6 小時只存一份。"""
     try:
@@ -215,10 +249,17 @@ def diagnose(item: str, source: str, kind: str, sample=None, code=None, ctype=No
         rec = {"at": _now(), "item": item, "source": source, "kind": kind, "code": code,
                "ctype": (str(ctype)[:60] if ctype else None), "detail": _scrub(detail)[:300],
                "sample": _scrub(sample or "")[:2048]}
+        key = (item, source, kind)
+        # ★ 12/26 健檢：原本拿著共用鎖讀寫資料庫，資料庫慢時所有被監控的抓取都卡在等鎖。
+        # 改為先查記憶體的 6 小時去重，資料庫讀寫在鎖外、由另一把只給診斷包用的鎖排隊。
         with _lock:
+            if rec["at"] - _diag_seen.get(key, 0.0) < 6 * 3600:
+                return
+            _diag_seen[key] = rec["at"]
+        with _diag_lock:
             lst = list(store.get_meta("crawler_diag") or [])
             for d in lst[-10:]:
-                if (d.get("item"), d.get("source"), d.get("kind")) == (item, source, kind) and rec["at"] - (d.get("at") or 0) < 6 * 3600:
+                if (d.get("item"), d.get("source"), d.get("kind")) == key and rec["at"] - (d.get("at") or 0) < 6 * 3600:
                     return
             lst.append(rec)
             store.set_meta("crawler_diag", lst[-DIAG_MAX:])
@@ -243,4 +284,5 @@ def reset() -> None:
         _last.clear()
         _inflight.clear()
         _events.clear()
+        _diag_seen.clear()
         _fb.update({"loaded": True, "v": {}, "dirty": False, "flushed": 0.0})

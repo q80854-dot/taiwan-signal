@@ -4759,6 +4759,12 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-26（上線後系統健檢：資料正確性與穩定度修正）</b></p>
+          <p>・處置／注意／暫停／變更交易名單：原本 10 個官方來源只要有一個失敗，就和上一份整份取聯集，已解除的股票會一直留在名單上（直到某一輪全部成功）；改為只有負責那一欄的來源失敗時才沿用上一份。</p>
+          <p>・FinMind：官方回 200 但內容不是 JSON（維護頁）原本當成「成功、沒有資料」，改算失敗；個股三張財報有一張沒抓到時，不再把不完整的結果寫進資料庫、蓋掉上一份完整的。</p>
+          <p>・黃金價格合理範圍與全球行情、市場提醒一致（1000～10000 美元），避免金價超過 5000 時首頁顯示「—」。</p>
+          <p>・期交所網站被 Cloudflare 驗證擋下後的冷卻改存資料庫，部署重啟後不再馬上重打一次、再被擋一次。官方國定假日的預熱比照週末（每小時一次），盤中安全網假日只記一行。</p>
+          <p>・資料抓取監控：寫診斷包時不再拿著共用鎖讀寫資料庫（資料庫慢時不會拖慢抓取）；失敗學習簿滿了淘汰最久沒再發生的；「整理中」自動重試修正；後台登入逾時時跳出後台密碼視窗、自動鎖定時一併清掉監控畫面與失敗樣本。</p>
           <p><b>2026-12-25 晚（資料抓取監控第二版：參考業界資料可觀測性產品重做）</b></p>
           <p>・最上面一眼看懂：健康分數（每項資料取「新鮮度、抓取、校驗」三者最差的；重要資料加權三倍；沒紀錄的算「未評估」，不推定正常）＋四個服務目標：準時率（公布後 60 分鐘內拿到，目標 95%）、抓取成功率（98%）、校驗通過率（99%）、備援覆蓋（多少項有獨立的第二來源）。</p>
           <p>・「需要你處理」：同一份資料、同一來源、同一原因的失敗併成一件事件，寫出影響誰、下一步怎麼做、全部抓不到時會員看到什麼；你可以按「已知道／預期內／誤報／真問題」回饋。成功抓到後自動變「已恢復」。標「誤報」兩次以上，系統自動把該項的學習門檻放寬一級（最多到 6 倍離散度）。</p>
@@ -5743,7 +5749,7 @@ function go(id){
   if(id==='events')fetchEvents();
   if(id==='marketoverview'&&!_marketOverviewLoaded){_marketOverviewLoaded=true;fetchLiveStrip();fetchTaifexStrip();fetchMarketBreadth();fetchSectorPerf();fetchCalendar();loadRegime();}
   if(id==='marketoverview'&&!window._moTimer){window._moTimer=setInterval(()=>{if(document.hidden||window._curPage!=='marketoverview')return;fetchTaifexStrip();fetchMarketBreadth();fetchSectorPerf();},300000);}
-  if(id==='diag'){fetchOps();fetchCrawler();fetchDiag();fetchAdminTools();loadNotifyPrefs();}
+  if(id==='diag'){fetchOps();fetchDiag();fetchAdminTools();loadNotifyPrefs();}
   if(id==='freshness')pollFreshness(true);
   if(id==='feedback')fbLoadMine();
   if(id==='fbadmin')fbLoadAdmin();
@@ -12074,6 +12080,7 @@ function adLock(msg){
   adAfter=pg==='health'?()=>fetchHealth():pg==='audit'?()=>fetchAudit():pg==='diag'?()=>fetchDiag():pg==='members'?()=>loadMembersPage():pg==='fbadmin'?()=>fbLoadAdmin():()=>fetchLearning();
   ['ad-main'].forEach(i=>{const e=document.getElementById(i);if(e)e.style.display='none';});
   ['hl-sum','diag-body'].forEach(i=>{const e=document.getElementById(i);if(e)e.innerHTML='';});
+  if(typeof _crwClear==='function')_crwClear();           // 12/26：鎖定時一併清掉抓取監控（含失敗樣本抽屜）
   adGate('login',msg||'已鎖定，請重新輸入密碼。');
 }
 ['mousemove','keydown','touchstart','click','scroll','wheel'].forEach(ev=>addEventListener(ev,()=>{adLast=Date.now();},{passive:true,capture:true}));
@@ -12899,6 +12906,7 @@ function diagRiskHtml(r){if(!r)return '';const st=_RK_ST[r.state]||_RK_ST.unknow
     +`<div style="font-size:11px;color:var(--t3)">檢查時間 ${safe(r.checked_at||'—')}（台北）；${safe(r.rule||'')}</div>${src}${days}</div></span></div>`;}
 async function fetchDiag(){
   if(!await adGuard(fetchDiag))return;
+  if(typeof fetchCrawler==='function')fetchCrawler();      // 12/26：後台登入通過後才讀抓取監控（登入後 adAfter 只重跑 fetchDiag）
   try{
     const r0=await fetch('/api/diagnostics');if(r0.status===401){adLock('登入已逾時，請重新登入。');return;}
     const d=await r0.json();const rk=d.risk_daily_loss;delete d.risk_daily_loss;
@@ -13311,17 +13319,19 @@ async function _crwPost(path,body){
   let j={};try{j=await r.json();}catch(e){}
   if(!r.ok)throw new Error(j.error||(r.status===401||r.status===403?'沒有權限（請用站主帳號登入）':'沒有存成功'));return j;}
 
+function _crwClear(){_crwLast=null;try{_crwDrawerClose();}catch(e){}
+  ['crw-slo','crw-inc','crw-prop','crw-cross','crw-hosts','crw-p-infl','crw-p-ev','crw-p-diag','crw-body'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+  const v=document.getElementById('crw-verdict');if(v)v.innerHTML='';}
 async function fetchCrawler(manual){
   const v=document.getElementById('crw-verdict');if(!v||_crwBusy)return;_crwBusy=true;
   if(manual){_crwRetry=0;v.setAttribute('aria-busy','true');}
   try{
     const r=await fetch('/api/admin/crawler',{cache:'no-store'});
-    if(r.status===401||r.status===403){_crwLast=null;_crwDrawerClose();
-      ['crw-slo','crw-inc','crw-prop','crw-cross','crw-hosts','crw-p-infl','crw-p-ev','crw-p-diag'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
-      const tb=document.getElementById('crw-body');if(tb)tb.innerHTML='';
-      v.innerHTML='<p class="crw-load">只有站主帳號看得到這一區（請用站主帳號登入，並完成後台第二層驗證）。</p>';return;}
+    if(r.status===401){_crwClear();if(typeof adLock==='function'){adLock('登入已逾時，請重新登入。');}
+      v.innerHTML='<p class="crw-load">後台登入已逾時，請重新輸入後台密碼。</p>';return;}
+    if(r.status===403){_crwClear();v.innerHTML='<p class="crw-load">只有站主帳號看得到這一區（請用站主帳號登入）。</p>';return;}
     const d=await r.json().catch(()=>({}));
-    if(r.status===503&&d.status==='load_pending'&&_crwRetry<3){_crwRetry++;
+    if(r.status===503&&(d.code==='load_pending'||d.pending)&&_crwRetry<3){_crwRetry++;
       v.innerHTML='<p class="crw-load">監控資料整理中，10 秒後自動再讀一次…</p>';setTimeout(()=>fetchCrawler(false),10000);return;}
     if(!r.ok||d.error){v.innerHTML=`<p class="crw-load">${escH(d.error||'監控資料暫時讀不到')}，請稍後按「重新整理」。${_crwLast?'下方是 '+escH(_crwTime(_crwLast.at))+' 的舊資料。':''}</p>`;return;}
     _crwRetry=0;_crwLast=d;_crwRenderAll();

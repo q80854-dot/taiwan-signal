@@ -44,6 +44,14 @@ def _decisions() -> Dict:
 def decide(prop_id: str, status: str, note: str = "", pr: Optional[int] = None, snapshot: Optional[Dict] = None) -> Dict:
     if status not in ("approved", "rejected", "pending"):
         raise ValueError("status")
+    with _wlock:                       # 讀-改-寫整段排隊（12/26 健檢）
+        return _decide(prop_id, status, note, pr, snapshot)
+
+
+_wlock = threading.Lock()
+
+
+def _decide(prop_id: str, status: str, note: str, pr: Optional[int], snapshot: Optional[Dict]) -> Dict:
     d = _decisions()
     rec = dict(d.get(prop_id) or {})
     rec.update({"status": status, "note": str(note or "")[:300], "at": time.time()})

@@ -199,7 +199,9 @@ def snapshot() -> Dict:
     return {
         "at": now, "boot_at": history.BOOT_AT,
         "health": health, "slo": slo, "days": days,
-        "groups": [g for g in registry.CATEGORY_ORDER if any(i["category"] == g for i in items)],
+        # 沒登記在分類表的項目放到最後一組，不會整列消失（12/26 健檢）
+        "groups": [g for g in registry.CATEGORY_ORDER if any(i["category"] == g for i in items)]
+                  + sorted({i["category"] for i in items} - set(registry.CATEGORY_ORDER)),
         "summary": {"items": len(items), "late": sum(1 for i in items if i["status"] == "late"),
                     "using_backup": sum(1 for i in items if i["using_backup"]), "single_source": len(single),
                     "inflight": len(infl), "memory_kb": _size_kb(snap),

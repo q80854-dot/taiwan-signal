@@ -425,7 +425,20 @@ CROSS_TRIES = 3
 CROSS_GAP = 1800.0
 
 
+_cross_lock = threading.Lock()
+
+
 def daily_cross(now: Optional[datetime] = None) -> Optional[str]:
+    """背景執行緒呼叫；FinMind 慢時前一輪還沒結束，這一輪直接略過（12/26 健檢：避免兩條重疊）。"""
+    if not _cross_lock.acquire(blocking=False):
+        return None
+    try:
+        return _daily_cross(now)
+    finally:
+        _cross_lock.release()
+
+
+def _daily_cross(now: Optional[datetime] = None) -> Optional[str]:
     """每天一次（freshness.job_poll 呼叫）：官方期貨三大法人到齊後，用 FinMind 同一天的數字對一次帳。
     FinMind 本來就是補位來源、有自己的快取與額度保護；一天只多 1 輪查詢。回傳對帳的日期（沒做回 None）。"""
     try:

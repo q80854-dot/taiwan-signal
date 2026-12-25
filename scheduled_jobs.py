@@ -1497,6 +1497,9 @@ def job_final_boot_catchup():
         logger.error(f"job_final_boot_catchup: {e}", exc_info=True)
 
 
+_HOLIDAY_SKIP_LOGGED: dict = {}
+
+
 def job_intraday_check():
     # ★ 新增：2026-09-16——使用者質疑「盤中完全沒有掃描」，稽核後認為「盤中不找
     # 新訊號」本身沒錯（波段策略本來就該用收盤後定案的日K找新進場點，盤中日K還
@@ -1510,7 +1513,11 @@ def job_intraday_check():
     from data_fetcher import get_market_session
     session = get_market_session()
     if session.get("session") == "holiday":
-        logger.info(f"⏰ 盤中安全網檢查：今天是國定假日休市，跳過本次檢查")
+        # ★ 12/26 健檢：每分鐘都記一則，休市日整天約 300 行；改成每天只記第一次
+        _d = datetime.now(TZ_TAIPEI).strftime("%Y-%m-%d")
+        if _HOLIDAY_SKIP_LOGGED.get("intraday_check") != _d:
+            _HOLIDAY_SKIP_LOGGED["intraday_check"] = _d
+            logger.info("⏰ 盤中安全網檢查：今天是國定假日休市，今天都跳過（之後不再逐分鐘記錄）")
         return
     import realtime
     if not realtime.market_open():
@@ -2266,9 +2273,16 @@ _OFFHOURS_LAST = {}
 def _offhours_skip(key: str, min_gap_s: int) -> bool:
     """2026-11-14（使用者同意第一批清理）：預熱工作在週末與台北 22:00～07:30 仍照白天頻率打外部 API，
     沒有使用者也在跑。非交易時段改成同一工作至少隔 min_gap_s 秒才跑一次；平日白天照原頻率不變
-    （國定假日平日仍當白天處理，寧可多跑）。回傳 True＝這次略過。"""
+    ★ 12/26 健檢：國定假日原本當白天處理（寧可多跑），12/25 休市整天每 20 分鐘打證交所／櫃買；改為官方休市表
+    確定是休市日時比照週末（仍每 min_gap_s 跑一次，資料不會斷）。休市表讀不到或不確定時照舊當白天。回傳 True＝這次略過。"""
     now = datetime.now(TZ_TAIPEI)
     off = now.weekday() >= 5 or now.hour >= 22 or (now.hour * 60 + now.minute) < 7 * 60 + 30
+    if not off:
+        try:
+            from data_fetcher import market_closed_strict
+            off = bool(market_closed_strict(now))
+        except Exception:
+            off = False
     if not off:
         return False
     import time as _tm

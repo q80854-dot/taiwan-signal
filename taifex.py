@@ -42,6 +42,32 @@ class Blocked(RuntimeError):
 
 WEB_BLOCK_COOLDOWN = 6 * 3600     # 網站被驗證擋下後多久再試一次（秒）
 _web_block = {"until": 0.0, "since": None, "n": 0}
+_WEB_BLOCK_META = "taifex_web_block"
+
+
+def _web_block_load() -> None:
+    """★ 12/26 健檢：冷卻原本只在記憶體，每次重啟（部署）都重打一次網站、再被擋一次、再發一則 warning。
+    改為被擋時寫進 meta，重啟後第一次用到時讀回；讀不到就照舊從 0 開始（只是多試一次，不影響資料）。"""
+    if _web_block.get("loaded"):
+        return
+    _web_block["loaded"] = True
+    try:
+        from state_store import store
+        v = store.get_meta(_WEB_BLOCK_META)
+        if isinstance(v, dict) and isinstance(v.get("until"), (int, float)):
+            now = time.time()
+            if now < v["until"] <= now + WEB_BLOCK_COOLDOWN:          # 只採用還沒過期、且不超過一次冷卻長度的紀錄
+                _web_block.update(until=float(v["until"]), since=v.get("since"), n=int(v.get("n") or 1))
+    except Exception:
+        pass
+
+
+def _web_block_save() -> None:
+    try:
+        from state_store import store
+        store.set_meta(_WEB_BLOCK_META, {"until": _web_block["until"], "since": _web_block["since"], "n": _web_block["n"]})
+    except Exception:
+        pass
 
 
 def _is_challenge(r) -> bool:
@@ -318,6 +344,7 @@ def parse_futures_csv(text: str) -> Dict:
 
 def fetch_futures_web(day: Optional[datetime] = None) -> Dict:
     now = time.time()
+    _web_block_load()
     if now < _web_block["until"]:
         raise Blocked("期交所網站仍在安全驗證冷卻中（Cloudflare），本輪不打網站")
     d = (day or _expected_dt()).strftime("%Y/%m/%d")
@@ -329,9 +356,13 @@ def fetch_futures_web(day: Optional[datetime] = None) -> Dict:
         _web_block["n"] += 1
         if first:
             _web_block["since"] = now
+        _web_block_save()
         raise Blocked(f"期交所網站回安全驗證頁（HTTP {r.status_code}，Cloudflare），{WEB_BLOCK_COOLDOWN // 3600} 小時後再試；"
                       f"期貨籌碼改用 OpenAPI／FinMind")
-    _web_block["since"] = None              # 網站恢復正常回應：清掉被擋紀錄
+    if _web_block["since"] is not None or _web_block["until"]:
+        _web_block.update(since=None, until=0.0)
+        _web_block_save()                    # 網站恢復正常回應：清掉被擋紀錄（含資料庫裡的）
+    _web_block["since"] = None
     if r.status_code != 200 or not r.content.strip():
         raise RuntimeError(f"期交所網站 HTTP {r.status_code}")
     for enc in ("utf-8-sig", "cp950", "big5"):

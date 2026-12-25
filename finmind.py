@@ -138,8 +138,12 @@ def _fetch_ok(dataset: str, data_id: str, start: str):
             try:
                 j = r.json()
             except Exception:
-                j = {}
-            if r.ok and j.get("status", 200) == 200:
+                j = None
+            if not isinstance(j, dict):
+                # ★ 12/26 健檢：HTTP 200 但不是 JSON（維護頁／驗證頁）原本被當成「成功、0 筆」；改為失敗
+                logger.warning(f"finmind {dataset} {data_id}: HTTP {r.status_code} 回應不是 JSON")
+                return [], False
+            if r.ok and j.get("status", 200) == 200 and isinstance(j.get("data", []), list):
                 return (j.get("data") or []), True
             if _is_quota_err(r.status_code, j):      # 額度上限 → 開熔斷、停止後續嘗試
                 try:
@@ -237,10 +241,21 @@ def financial_indicators(code: str) -> Optional[dict]:
             return ent["data"]
     dbkey = f"finmind_fin_{code}"
     start = time.strftime("%Y-%m-%d", time.localtime(time.time() - 5 * 365 * 86400))
-    inc = _pivot(_fetch("TaiwanStockFinancialStatements", code, start))
-    bs = _pivot(_fetch("TaiwanStockBalanceSheet", code, start))
-    cf = _pivot(_fetch("TaiwanStockCashFlowsStatement", code, start))
-    data = _build(inc, bs, cf)
+    r_inc, ok1 = _fetch_ok("TaiwanStockFinancialStatements", code, start)
+    r_bs, ok2 = _fetch_ok("TaiwanStockBalanceSheet", code, start)
+    r_cf, ok3 = _fetch_ok("TaiwanStockCashFlowsStatement", code, start)
+    data = _build(_pivot(r_inc), _pivot(r_bs), _pivot(r_cf))
+    if data and not (ok1 and ok2 and ok3):
+        # ★ 12/26 健檢：三張表有一張失敗時，原本把不完整的結果快取 24 小時並寫進資料庫，蓋掉上一份完整的。
+        # 改為：資料庫有上一份完整結果就用它；沒有才用這次不完整的（只放記憶體 1 小時，不寫資料庫）。
+        cached = _db_get(dbkey)
+        if cached and cached.get("data"):
+            with _lock:
+                _put(code, {"at": time.time(), "data": cached["data"], "fallback": True})
+            return cached["data"]
+        with _lock:
+            _put(code, {"at": time.time(), "data": data, "fallback": True, "partial": True})   # 1 小時後重抓
+        return data
     if data:
         with _lock:
             _put(code, {"at": time.time(), "data": data})
