@@ -412,7 +412,8 @@ def job_poll() -> Dict:
         from crawler import planner as _planner
         _planner.learn_from_freshness(_st_all, now)
         from crawler import ledger as _ledger, validate as _validate
-        _validate.daily_cross(now)
+        # 跨來源對帳可能要問 FinMind（一天最多 3 次）：放背景執行緒，不拖慢這一輪的補抓（Codex 12/25）
+        threading.Thread(target=_validate.daily_cross, args=(now,), daemon=True, name="crawler-cross").start()
         _validate.record()
         _ledger.flush()
     except Exception:

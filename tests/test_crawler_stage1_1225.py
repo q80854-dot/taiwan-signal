@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 import crawler
-from crawler import ledger, planner, registry, monitor
+from crawler import history, incidents, ledger, monitor, planner, proposals, registry
 
 
 class _Store:
@@ -25,11 +25,11 @@ def mem(monkeypatch):
     import state_store
     st = _Store()
     monkeypatch.setattr(state_store, "store", st)
-    ledger.reset()
-    planner.reset()
+    for m in (ledger, planner, history, incidents, proposals):
+        m.reset()
     yield st
-    ledger.reset()
-    planner.reset()
+    for m in (ledger, planner, history, incidents, proposals):
+        m.reset()
 
 
 def test_registry_sane():
@@ -302,7 +302,7 @@ def test_admin_crawler_member_403_anon_401(monkeypatch):
 def test_dashboard_panel_present():
     from tests._appsrc import dashboard_part
     html = dashboard_part("20e-body-diag-members.html")
-    assert 'id="crw-panel"' in html and 'id="crw-imp"' in html
+    assert 'id="crw-panel"' in html and 'id="crw-inc"' in html and 'id="crw-prop"' in html and 'id="crw-drawer"' in html
     js = dashboard_part("40a-crawler-monitor.js")
     assert "/api/admin/crawler" in js and "escH(" in js
     assert "innerHTML=d." not in js
@@ -341,7 +341,7 @@ def test_validate_taifex_identity_and_range():
     v = _fut()
     v["pcr"] = [{"date": "2026-12-24", "oi_ratio": 900}, {"date": "2026-12-24", "oi_ratio": 100}]
     st = {c["check"]: c["status"] for c in validate.check_taifex(v)["taifex_pcr"]}
-    assert st["日期連續不重複"] == validate.FAIL
+    assert st["日期排序不重複"] == validate.FAIL
     v["large"]["top10_net_pct"] = 130
     assert validate.worst(validate.check_taifex(v)["taifex_large"]) == validate.FAIL
 
@@ -391,7 +391,10 @@ def test_cross_source_agree_and_disagree(vmem):
     r = validate.cross_results()["taifex_futures"]
     assert r["status"] == validate.FAIL and "外資及陸資" in r["diffs"][0]
     assert any("不一致" in e["text"] for e in ledger.snapshot()["events"])
-    assert any(k.endswith("|invalid") for k in ledger.failbook())     # 記進失敗學習簿
+    assert "taifex_futures|_reconcile|invalid" in ledger.failbook()   # 記成「跨來源對帳」事件
+    assert not any(k.startswith("taifex_futures|finmind_fut|") or k.startswith("taifex_futures|taifex_openapi|")
+                   for k in ledger.failbook())                          # 不歸責任何一方
+    assert r["a"] == "taifex_openapi"                                   # 官方排前面
     imp = planner.improvements()
     assert any(x["kind"] == "invalid" and "以官方為準" in x["advice"] for x in imp)
 
@@ -452,5 +455,221 @@ def test_crawler_panel_owner_only_stripped():
     seg = html.split('id="crw-panel"')[0].rsplit("<!--owner-only:start", 1)
     assert len(seg) == 2 and "<!--owner-only:end-->" not in seg[1]      # 面板在 owner-only 區塊裡
     pub = assets.strip_owner_only(html)
-    assert 'id="crw-panel"' not in pub and "crw-kpi" not in pub
+    assert 'id="crw-panel"' not in pub and "crw-kpi" not in pub and 'id="crw-drawer"' not in pub
+    css = dashboard_part("15d-style-crawler.html")
+    assert "#crw-panel" in css and "#crw-panel" not in assets.strip_owner_only(css)
     assert 'id="ops-grid"' in pub                                       # 只拿掉這一塊
+
+
+# ── 12/25 v2：每日紀錄、事件、學門檻、健康分數、提議、Codex 審查修正 ──
+from crawler import baseline, scoring
+
+
+def test_history_daily_cells_and_flush_retry(mem, monkeypatch):
+    ledger.note("taifex_futures", "taifex_web", "blocked", err="403")
+    ledger.note("taifex_futures", "finmind_fut", "ok", as_of="2026-12-24", ms=900)
+    day = history._day(time.time())
+    c = history.daily("taifex_futures")[day]
+    assert c["n"] == 2 and c["ok"] == 1 and c["blocked"] == 1 and c["backup"] is True and c["first_ok"] is not None
+    assert history.day_status(c) == "ok" and history.recent("taifex_futures")[-1]["src"] == "finmind_fut"
+    calls = {"n": 0}
+    real = mem.set_meta
+
+    def boom(k, v):
+        if k == "crawler_daily" and calls["n"] == 0:
+            calls["n"] += 1
+            raise RuntimeError("db down")
+        real(k, v)
+    monkeypatch.setattr(mem, "set_meta", boom)
+    ledger.flush(force=True)
+    assert "crawler_daily" not in mem.meta and history._st["dirty"]   # 沒寫成功，保留待寫
+    ledger.flush(force=True)
+    assert day in mem.meta["crawler_daily"]["taifex_futures"]
+
+
+def test_history_load_failure_merges_not_overwrites(mem, monkeypatch):
+    mem.meta["crawler_daily"] = {"inst": {"2026-12-20": {"n": 5, "ok": 1}}}
+    history._st.update({"loaded": False})
+    real = mem.get_meta
+    monkeypatch.setattr(mem, "get_meta", lambda k, d=None: (_ for _ in ()).throw(RuntimeError("x")))
+    ledger.note("inst", "twse_t86", "ok", as_of="2026-12-24")
+    monkeypatch.setattr(mem, "get_meta", real)
+    history.flush(force=True)
+    assert "2026-12-20" in mem.meta["crawler_daily"]["inst"]           # 舊紀錄沒被空資料蓋掉
+
+
+def test_baseline_band_and_not_evaluated():
+    assert baseline.judge("檔數", 1000, [1000, 1001]) ["status"] == "skip"   # 不到 5 天不判斷
+    ser = [1000, 1003, 998, 1001, 1002, 999, 1000]
+    assert baseline.judge("檔數", 1001, ser)["status"] == "pass"
+    j = baseline.judge("檔數", 700, ser)
+    assert j["status"] == "warn" and "超出範圍" in j["detail"]            # 只提醒，不判不通過
+    assert baseline.k_for(0) == 3 and baseline.k_for(2) == 5 and baseline.k_for(9) == 6
+
+
+def test_scoring_health_worst_of_parts_and_unknown():
+    h = scoring.item_health({"status": "ok"}, [{"st": "error"}] * 3, [{"check": "x", "status": "pass"}])
+    assert h["st"] == "fail" and "連續 3 次" in h["why"]
+    assert scoring.item_health(None, [], [])["st"] == "unknown"        # 不推定正常
+    items = [{"key": "a", "name": "A", "importance": "critical", "health": {"st": "ok", "why": ""}},
+             {"key": "b", "name": "B", "importance": "normal", "health": {"st": "fail", "why": "壞了"}},
+             {"key": "c", "name": "C", "importance": "normal", "health": {"st": "unknown", "why": ""}}]
+    r = scoring.health_score(items)
+    assert r["score"] == 75 and r["unknown_n"] == 1 and r["verdict"] == "warn" and r["drivers"][0]["key"] == "b"
+    assert scoring.health_score([items[2]])["score"] is None
+
+
+def test_scoring_cell_late_and_holiday():
+    it = {"cadence": "daily", "publish": "15:30"}
+    c = scoring.cell({"n": 1, "ok": 1, "first_ok": 15 * 60 + 30 + 61}, it, "trade")
+    assert c["st"] == "late" and c["late_min"] == 61
+    assert scoring.cell(None, it, "holiday")["st"] == "none"
+
+
+def test_incident_lifecycle_and_feedback(mem):
+    ledger.note("otc_quote", "tpex_openapi", "error", err="timeout")
+    inc = incidents.build()
+    x = next(i for i in inc if i["item"] == "otc_quote")
+    assert x["state"] == "open" and not x["hidden"] and x["impact"]
+    incidents.set_feedback(x["id"], "expected", "颱風")
+    y = next(i for i in incidents.build() if i["id"] == x["id"])
+    assert y["state"] == "ack" and y["hidden"] and y["feedback"]["label_zh"] == "預期內"
+    time.sleep(0.01)
+    ledger.note("otc_quote", "tpex_openapi", "ok", as_of="2026-12-24")
+    z = next(i for i in incidents.build() if i["id"] == x["id"])
+    assert z["state"] == "resolved" and z["resolved_at"]
+    with pytest.raises(ValueError):
+        incidents.set_feedback(x["id"], "hack")
+
+
+def test_false_alarm_loosens_learned_band(vmem):
+    iid = incidents.inc_id("tse_quote|_validate|invalid")
+    incidents.set_feedback(iid, "false")
+    incidents.set_feedback(iid, "false")
+    assert validate._k("tse_quote") == 5
+
+
+def test_proposals_from_learned_window_and_decide(mem):
+    data = {"inst": [[f"2026-12-{d:02d}", 15 * 60 + 50] for d in range(10, 20)]}
+    planner._learn_mem.update({"loaded": True, "v": data})
+    items = [{"key": "inst", "name": "三大法人個股買賣超", "publish": "16:30", "learned": planner.window("inst"), "ranking": {}}]
+    b = proposals.build(items, [])
+    p = b["open"][0]
+    assert p["type"] == "window" and "15:50" in p["text"] and p["status"] == "pending"
+    proposals.decide(p["id"], "approved", "下週處理", 412, p)
+    b = proposals.build(items, [])
+    assert not b["open"] and b["decided"][0]["status"] == "approved" and b["decided"][0]["pr"] == 412
+    assert mem.meta["crawler_proposals"][p["id"]]["note"] == "下週處理"
+
+
+def test_cross_no_common_fields_is_not_pass(vmem):
+    validate.remember("taifex_futures", "taifex_openapi", "2026-12-24", {"外資及陸資": 1})
+    validate.remember("taifex_futures", "finmind_fut", "2026-12-24", {"投信": 2})
+    r = validate.cross_results()["taifex_futures"]
+    assert r["status"] == validate.SKIP and r["keys"] == 0
+    validate.remember("taifex_futures", "finmind_fut", "2026-12-24", {"外資及陸資": 1, "投信": 2})
+    assert validate.cross_results()["taifex_futures"]["status"] == validate.WARN   # 只有一邊有投信：不完整
+
+
+def test_identity_with_missing_numbers_is_not_pass():
+    v = _fut()
+    for it in v["futures"]["items"].values():
+        it["tx_long"] = None
+    st = {c["check"]: c["status"] for c in validate.check_taifex(v)["taifex_futures"]}
+    assert st["多空相減＝淨部位"] == validate.SKIP
+    v = _fut()
+    v["options"]["投信"] = {"call_net_oi": None, "put_net_oi": 2}
+    st = {c["check"]: c["status"] for c in validate.check_taifex(v)["taifex_options"]}
+    assert st["買權賣權齊全"] == validate.WARN
+
+
+def test_daily_cross_retries_until_compared(vmem, monkeypatch):
+    import taifex
+    import finmind_data
+    its = {w: {"equiv_net_oi": n} for w, n in (("外資及陸資", 7), ("投信", 1), ("自營商", 2))}
+    monkeypatch.setitem(taifex._cache, "v", {"futures": {"date": "2026-12-24", "items": its}, "futures_source": "期交所 OpenAPI"})
+    monkeypatch.setattr(taifex, "_need_newer", lambda d: False)
+    calls = []
+    monkeypatch.setattr(finmind_data, "futures_inst", lambda: calls.append(1) or {"ok": True, "date": "2026-12-23", "items": its})
+    assert validate.daily_cross() is None and len(calls) == 1          # FinMind 還沒更新：不算做完
+    assert validate.daily_cross() is None and len(calls) == 1          # 30 分鐘內不重試
+    validate._daily["next"] = 0
+    monkeypatch.setattr(finmind_data, "futures_inst", lambda: calls.append(1) or {"ok": True, "date": "2026-12-24", "items": its})
+    assert validate.daily_cross() == "2026-12-24" and len(calls) == 2
+    assert validate.daily_cross() is None and len(calls) == 2          # 今天做完了
+    monkeypatch.setitem(taifex._cache, "v", {"futures": {"date": "2026-12-25", "items": its}})
+    assert validate.daily_cross() is None                              # 不知道官方來源：不推定
+
+
+def test_material_news_partial_parse_is_flagged(mem, monkeypatch):
+    import material_news as mn
+    good = {"公司代號": "2330", "主旨": "董事會決議", "發言日期": "1151224", "說明": "x"}
+    data = [good] + [{"欄位": i} for i in range(9)]
+    r = SimpleNamespace(status_code=200, json=lambda: data, headers={"Content-Type": "application/json"}, content=b"[]")
+    monkeypatch.setattr(mn, "_get", lambda url, m: r)
+    rows, ok = mn.fetch_feed("上市")
+    assert ok and len(rows) == 1                                       # 解析得出的照常用
+    assert ledger.snapshot()["last"]["news_tse"]["status"] == "bad"     # 但不顯示正常
+
+
+def test_monitor_v2_shape(mem, monkeypatch):
+    import freshness
+    monkeypatch.setattr(freshness, "status", lambda *a, **k: {"items": []})
+    d = monitor.snapshot()
+    for k in ("health", "slo", "days", "groups", "incidents", "proposals", "hosts", "boot_at"):
+        assert k in d, k
+    assert len(d["days"]) == 14 and {s["key"] for s in d["slo"]} == {"on_time", "success", "checks", "backup"}
+    it = d["items"][0]
+    for k in ("health", "history", "attempts", "latency", "category", "importance"):
+        assert k in it, k
+    assert len(it["history"]) == 14 and "_daily" not in it
+    json.dumps(d, ensure_ascii=False)
+
+
+def _client(monkeypatch):
+    import app as A
+    import members
+    import protect
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "cid.apps.googleusercontent.com")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "secret-for-test")
+    monkeypatch.setenv("OWNER_EMAILS", "boss@example.com")
+    monkeypatch.setenv("REQUIRE_LOGIN", "1")
+    monkeypatch.setitem(members._ready, "ok", False)
+    monkeypatch.setitem(A.app.config, "TESTING", True)
+    A._RATE.clear()
+    monkeypatch.setattr(protect, "RATE_LIMIT", 10 ** 6)
+    protect.clear_cache()
+    return A.app.test_client(), members
+
+
+def test_crawler_write_endpoints_owner_only(monkeypatch):
+    import protect
+    c, members = _client(monkeypatch)
+    h = {"X-TS": "1"}
+    for path in ("/api/admin/crawler/feedback", "/api/admin/crawler/decide"):
+        assert c.post(path, json={"id": "abc", "label": "ack"}, headers=h).status_code == 401
+    assert c.get("/api/admin/crawler/diag/123").status_code == 401
+    members.upsert_member("m-crawler-1225b", "m-crawler-1225b@example.com", "測試者")
+    c.set_cookie(members.COOKIE, members.sign({"sub": "m-crawler-1225b", "exp": int(time.time()) + 3600}))
+    for path in ("/api/admin/crawler/feedback", "/api/admin/crawler/decide"):
+        assert c.post(path, json={"id": "abc", "label": "ack"}, headers=h).status_code == 403
+    assert c.get("/api/admin/crawler/diag/123").status_code == 403
+    protect.clear_cache()
+
+
+def test_crawler_write_endpoints_validate_input(monkeypatch, mem):
+    import app as A
+    monkeypatch.setitem(A.app.config, "TESTING", True)
+    c = A.app.test_client()
+    h = {"X-TS": "1"}
+    assert c.post("/api/admin/crawler/feedback", json={"id": "abc"}).status_code == 403      # 沒有 X-TS
+    assert c.post("/api/admin/crawler/feedback", json={"id": "a b", "label": "ack"}, headers=h).status_code == 400
+    assert c.post("/api/admin/crawler/feedback", json={"id": "abc", "label": "drop"}, headers=h).status_code == 400
+    r = c.post("/api/admin/crawler/feedback", json={"id": "abc123", "label": "ack", "note": "x"}, headers=h)
+    assert r.status_code == 200 and mem.meta["crawler_feedback"]["abc123"]["label"] == "ack"
+    assert c.post("/api/admin/crawler/decide", json={"id": "zzz", "status": "approved"}, headers=h).status_code == 404
+    assert c.post("/api/admin/crawler/decide", json={"id": "zzz", "status": "merge"}, headers=h).status_code == 400
+    mem.meta["crawler_diag"] = [{"at": 1.5, "item": "taifex_futures", "source": "taifex_web", "kind": "blocked", "sample": "<html>"}]
+    j = c.get("/api/admin/crawler/diag/1500").get_json()
+    assert j["sample"] == "<html>" and j["source"]
+    assert c.get("/api/admin/crawler/diag/9").status_code == 404

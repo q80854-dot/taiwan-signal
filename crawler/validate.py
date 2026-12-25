@@ -28,6 +28,12 @@ def _today() -> str:
     return datetime.now(TZ).strftime("%Y-%m-%d")
 
 
+def _num(x) -> bool:
+    """有效數字：排除 None、布林、NaN、無限大（Codex 12/25：缺值不能被當成通過）。"""
+    import math
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
 def _chk(name: str, status: str, detail: str) -> Dict:
     return {"check": name, "status": status, "detail": detail}
 
@@ -71,16 +77,29 @@ def check_taifex(v: Dict) -> Dict[str, List[Dict]]:
     if items:
         miss = [w for w in _WHO if w not in items]
         c.append(_chk("三大法人齊全", WARN if miss else PASS, f"缺 {'、'.join(miss)}" if miss else "外資、投信、自營商都有"))
-        big = [f"{w} {it.get('equiv_net_oi'):,} 口" for w, it in items.items()
-               if isinstance(it.get("equiv_net_oi"), (int, float)) and abs(it["equiv_net_oi"]) > 300000]
-        c.append(_chk("淨部位範圍", WARN if big else PASS,
-                      ("超過 30 萬口（歷史上少見）：" + "、".join(big)) if big else "各法人大台等效淨未平倉都在 30 萬口內"))
-        bad = []
+        nums = {w: it.get("equiv_net_oi") for w, it in items.items()}
+        nmiss = [w for w, x in nums.items() if not _num(x)]
+        big = [f"{w} {x:,} 口" for w, x in nums.items() if _num(x) and abs(x) > 300000]
+        if len(nmiss) == len(nums):
+            c.append(_chk("淨部位範圍", SKIP, "淨未平倉欄位都是空的，無法檢查"))
+        else:
+            c.append(_chk("淨部位範圍", WARN if big or nmiss else PASS,
+                          ("超過 30 萬口（歷史上少見）：" + "、".join(big) if big else f"{len(nums) - len(nmiss)} 個法人在 30 萬口內")
+                          + (f"；{'、'.join(nmiss)} 缺值" if nmiss else "")))
+        bad, done, miss2 = [], 0, []
         for w, it in items.items():
             lo, sh, net = it.get("tx_long"), it.get("tx_short"), it.get("tx_net_oi")
-            if None not in (lo, sh, net) and abs((lo - sh) - net) > 1:
+            if not (_num(lo) and _num(sh) and _num(net)):
+                miss2.append(w)
+                continue
+            done += 1
+            if abs((lo - sh) - net) > 0.5:          # 官方是整數口數，應完全相等（容許浮點誤差）
                 bad.append(f"{w}：多 {lo:,}－空 {sh:,}≠淨 {net:,}")
-        c.append(_chk("多空相減＝淨部位", FAIL if bad else PASS, "；".join(bad) if bad else "臺股期貨多方－空方＝淨未平倉（每個法人都對得上）"))
+        if not done:
+            c.append(_chk("多空相減＝淨部位", SKIP, "多方、空方或淨未平倉欄位缺值，無法檢查"))
+        else:
+            c.append(_chk("多空相減＝淨部位", FAIL if bad else (WARN if miss2 else PASS),
+                          "；".join(bad) if bad else (f"檢查 {done} 個法人都對得上" + (f"；{'、'.join(miss2)} 缺欄位沒檢查" if miss2 else "（臺股期貨多方－空方＝淨未平倉）"))))
     else:
         c.append(_chk("有資料", SKIP, "記憶體內還沒有期貨三大法人資料"))
     out["taifex_futures"] = c
@@ -88,7 +107,7 @@ def check_taifex(v: Dict) -> Dict[str, List[Dict]]:
     opt = (v or {}).get("options") or {}
     c = [_date_ok((v or {}).get("options_date"))]
     if opt:
-        miss = [w for w in _WHO if not ({"call_net_oi", "put_net_oi"} <= set((opt.get(w) or {}).keys()))]
+        miss = [w for w in _WHO if not all(_num((opt.get(w) or {}).get(k)) for k in ("call_net_oi", "put_net_oi"))]
         c.append(_chk("買權賣權齊全", WARN if miss else PASS, f"{'、'.join(miss)} 缺買權或賣權" if miss else "三大法人買權、賣權淨未平倉都有"))
     else:
         c.append(_chk("有資料", SKIP, "記憶體內還沒有選擇權資料"))
@@ -103,8 +122,8 @@ def check_taifex(v: Dict) -> Dict[str, List[Dict]]:
         c.append(_chk("P/C 比範圍", PASS if isinstance(oi, (int, float)) and 20 <= oi <= 400 else WARN,
                       f"未平倉 P/C 比 {oi}%（合理範圍 20%～400%）"))
         ds = [x.get("date") for x in pcr]
-        c.append(_chk("日期連續不重複", PASS if ds == sorted(set(ds)) else FAIL,
-                      f"{len(ds)} 個交易日，由舊到新、沒有重複" if ds == sorted(set(ds)) else "日期重複或順序錯亂"))
+        c.append(_chk("日期排序不重複", PASS if ds == sorted(set(ds)) else FAIL,
+                      f"{len(ds)} 個交易日，由舊到新、沒有重複（不檢查中間是否缺交易日）" if ds == sorted(set(ds)) else "日期重複或順序錯亂"))
     else:
         c.append(_chk("有資料", SKIP, "記憶體內還沒有 P/C 比"))
     out["taifex_pcr"] = c
@@ -154,7 +173,7 @@ def check_margin(hist: List[Dict]) -> List[Dict]:
         c.append(_chk("單日變動", PASS if ok else WARN, f"比 {_iso(hist[-2]['date']) or hist[-2]['date']} 變動 {ch:+.2f}%"
                       + ("（在 ±8% 內）" if ok else "（超過 ±8%，請到證交所網頁人工核對）")))
     ds = [_iso(h["date"]) or str(h["date"]) for h in hist]
-    c.append(_chk("日期連續不重複", PASS if ds == sorted(set(ds)) else FAIL, f"{len(ds)} 筆歷史" if ds == sorted(set(ds)) else "日期重複或順序錯亂"))
+    c.append(_chk("日期排序不重複", PASS if ds == sorted(set(ds)) else FAIL, f"{len(ds)} 筆歷史，由舊到新、沒有重複" if ds == sorted(set(ds)) else "日期重複或順序錯亂"))
     return c
 
 
@@ -173,7 +192,7 @@ def check_quotes(raw: Dict, market: str) -> List[Dict]:
     bad, jump, n = 0, [], 0
     for s in rows:
         o, h, l, cl = s.get("open"), s.get("high"), s.get("low"), s.get("close")
-        if None in (o, h, l, cl) or not cl:
+        if not all(_num(x) for x in (o, h, l, cl)) or not cl:
             continue
         n += 1
         if not (l <= min(o, cl) and max(o, cl) <= h):
@@ -181,6 +200,10 @@ def check_quotes(raw: Dict, market: str) -> List[Dict]:
         p = s.get("change_pct")
         if isinstance(p, (int, float)) and abs(p) > 10.5 and not s.get("is_etf"):
             jump.append(s.get("code"))
+    if rows:
+        cov = 100.0 * n / len(rows)
+        c.append(_chk("開高低收齊全", PASS if cov >= 90 else WARN,
+                      f"{len(rows)} 檔中 {n} 檔有完整開高低收（{cov:.1f}%；暫停交易、整天沒成交的股票會缺，正常約 95% 以上）"))
     if n:
         c.append(_chk("高低價包住開收", PASS if bad <= max(1, n // 500) else FAIL,
                       f"{n} 檔中 {bad} 檔最低價／最高價沒包住開盤或收盤價"))
@@ -209,12 +232,12 @@ def _compare(item: str) -> None:
         srcs = {s: lst for (i, s), lst in _seen.items() if i == item}
     if len(srcs) < 2:
         return
-    names = sorted(srcs)
+    from . import registry
+    tier = {s["id"]: (0 if s.get("tier") == "official" else 1) for s in registry.get(item).get("sources") or []}
+    names = sorted(srcs, key=lambda s: (tier.get(s, 1), s))      # 官方排前面（a＝官方）
     best = None
-    for a in names:
-        for b in names:
-            if a >= b:
-                continue
+    for ia, a in enumerate(names):
+        for b in names[ia + 1:]:
             da = {x["date"]: x for x in srcs[a]}
             for x in srcs[b]:
                 y = da.get(x["date"])
@@ -223,13 +246,28 @@ def _compare(item: str) -> None:
     if not best:
         return
     date, a, va, b, vb = best
-    diffs = []
+    diffs, fields = [], []
     for k in sorted(set(va) & set(vb)):
         x, y = va[k], vb[k]
-        if isinstance(x, (int, float)) and isinstance(y, (int, float)) and abs(x - y) > max(1, abs(x) * 0.001):
+        if not (isinstance(x, (int, float)) and isinstance(y, (int, float))):
+            continue
+        tol = max(1, abs(x) * 0.001)
+        ok = abs(x - y) <= tol
+        fields.append({"k": k, "a": x, "b": y, "diff": y - x, "pct": (round(100.0 * (y - x) / abs(x), 3) if x else None),
+                       "tol": tol, "ok": ok})
+        if not ok:
             diffs.append(f"{k}：{x:,} 對 {y:,}")
-    res = {"date": date, "a": a, "b": b, "keys": len(set(va) & set(vb)), "diffs": diffs, "at": time.time(),
-           "status": FAIL if diffs else PASS}
+    only_a = sorted(set(va) - set(vb))
+    only_b = sorted(set(vb) - set(va))
+    # 沒有共同欄位＝無法比對（不是一致）；有欄位只在一邊＝比對不完整，最多算「需留意」（Codex 12/25）
+    st = FAIL if diffs else SKIP if not fields else WARN if (only_a or only_b) else PASS
+    res = {"date": date, "a": a, "b": b, "keys": len(fields), "diffs": diffs, "fields": fields, "at": time.time(),
+           "only_a": only_a, "only_b": only_b, "tolerance": "差距不超過 1 口或 0.1%（取大者）", "status": st}
+    try:
+        from . import history
+        history.on_cross(item, res["status"])
+    except Exception:
+        pass
     with _lock:
         prev = _cross.get(item)
         _cross[item] = res
@@ -238,7 +276,9 @@ def _compare(item: str) -> None:
         nm = registry.get(item).get("name", item)
         ledger.event("cross", f"{nm} {date} 跨來源比對：" + ("一致" if not diffs else "不一致（" + "；".join(diffs[:3]) + "）"))
         if diffs:
-            ledger.note(item, b, "invalid", as_of=date, err="跨來源比對不一致：" + "；".join(diffs[:3]))
+            # 不一致時不歸責任何一方（無法判定誰錯）：另立「跨來源對帳」事件，等人工核對官方網頁
+            ledger.note_failure_only(item, "_reconcile", "invalid",
+                                     f"{date} {registry.source_name(item, a)} 對 {registry.source_name(item, b)}：" + "；".join(diffs[:3]))
 
 
 def cross_results() -> Dict[str, Dict]:
@@ -279,11 +319,81 @@ def run_all() -> Dict[str, List[Dict]]:
         out["otc_quote"] = check_quotes(raw, "OTC")
     except Exception as e:
         logger.debug(f"validate quotes: {e}")
+    try:
+        _learned(out)
+    except Exception as e:
+        logger.debug(f"validate learned: {e}")
     for item, r in cross_results().items():
         out.setdefault(item, []).append(_chk(
             "跨來源比對", r["status"],
-            f"{r['date']} {r['a_name']} 對 {r['b_name']}：{r['keys']} 個數字" + ("全部一致" if not r["diffs"] else "，不一致：" + "；".join(r["diffs"][:4]))))
+            f"{r['date']} {r['a_name']} 對 {r['b_name']}："
+            + ("沒有共同欄位，無法比對" if not r["keys"] else
+               f"{r['keys']} 個數字" + ("全部一致" if not r["diffs"] else "，不一致：" + "；".join(r["diffs"][:4]))
+               + ("；有欄位只在一邊，比對不完整" if (r.get("only_a") or r.get("only_b")) else ""))))
     return out
+
+
+# ── 依歷史學出來的範圍（baseline.py）──
+_metrics: Dict[str, Dict[str, float]] = {}      # 本輪各項資料的觀測值，record() 時存進每日紀錄
+
+
+def _past(item: str, key: str) -> List[float]:
+    from . import history
+    today = _today()
+    return [float((c.get("m") or {})[key]) for d, c in sorted(history.daily(item).items())
+            if d != today and isinstance((c.get("m") or {}).get(key), (int, float))]
+
+
+def _k(item: str) -> float:
+    from . import baseline, incidents
+    fa = incidents.false_alarm_rules().get(incidents.inc_id(f"{item}|_validate|invalid"), 0)
+    return baseline.k_for(fa)
+
+
+def _learned(out: Dict[str, List[Dict]]) -> None:
+    from . import baseline, history, registry
+    m: Dict[str, Dict[str, float]] = {}
+    try:
+        import stock_universe as su
+        raw = su._raw_mem_cache or {}
+        for item, mk in (("tse_quote", "TSE"), ("otc_quote", "OTC")):
+            n = sum(1 for x in raw.get("stocks") or [] if x.get("market") == mk)
+            if n:
+                m.setdefault(item, {})["rows"] = n
+                out.setdefault(item, []).append(baseline.judge("檔數（和過去比）", n, _past(item, "rows"), " 檔",
+                                                               k=_k(item), min_abs=15))
+    except Exception:
+        pass
+    try:
+        import taifex
+        rows = (taifex._cache.get("v") or {}).get("pcr") or []
+        last = rows[-1] if isinstance(rows, list) and rows else {}
+        r = last.get("oi_ratio") if isinstance(last, dict) else None
+        if isinstance(r, (int, float)):
+            m.setdefault("taifex_pcr", {})["pcr"] = float(r)
+            out.setdefault("taifex_pcr", []).append(baseline.judge("P/C 比（和過去比）", float(r), _past("taifex_pcr", "pcr"),
+                                                                   "%", k=_k("taifex_pcr"), min_abs=8, fmt="{:,.1f}"))
+    except Exception:
+        pass
+    today = _today()
+    for it in registry.ITEMS:
+        days = history.daily(it["key"])
+        cur = sorted((days.get(today) or {}).get("ms") or [])
+        if len(cur) < 1:
+            continue
+        p50 = cur[len(cur) // 2]
+        past = []
+        for d, c in sorted(days.items()):
+            ms = sorted(c.get("ms") or [])
+            if d != today and ms:
+                past.append(ms[len(ms) // 2])
+        j = baseline.judge("抓取耗時（和過去比）", p50, past, " 毫秒", k=_k(it["key"]), min_abs=500)
+        if j["status"] == "warn" and p50 < (j.get("learned") or {}).get("median", 0):
+            j["status"] = "pass"                     # 比平常快不是問題
+        out.setdefault(it["key"], []).append(j)
+    with _lock:
+        _metrics.clear()
+        _metrics.update(m)
 
 
 def worst(checks: List[Dict]) -> str:
@@ -295,6 +405,14 @@ def record(results: Optional[Dict[str, List[Dict]]] = None) -> None:
     """排程（freshness.job_poll，每 10 分鐘）呼叫：不通過的記進失敗學習簿（原因 invalid），站主監控頁看得到。"""
     from . import ledger
     results = results if results is not None else run_all()
+    try:
+        from . import history
+        with _lock:
+            mets = {k: dict(v) for k, v in _metrics.items()}
+        for item, checks in results.items():
+            history.on_check(item, worst(checks), mets.get(item))
+    except Exception:
+        pass
     for item, checks in results.items():
         bad = [c for c in checks if c["status"] == FAIL]
         if bad:
@@ -302,7 +420,9 @@ def record(results: Optional[Dict[str, List[Dict]]] = None) -> None:
             ledger.note_failure_only(item, "_validate", "invalid", "；".join(c["detail"] for c in bad[:2]))
 
 
-_daily = {"date": None}
+_daily = {"date": None, "tries": 0, "next": 0.0}
+CROSS_TRIES = 3
+CROSS_GAP = 1800.0
 
 
 def daily_cross(now: Optional[datetime] = None) -> Optional[str]:
@@ -316,15 +436,33 @@ def daily_cross(now: Optional[datetime] = None) -> Optional[str]:
             return None
         if taifex._need_newer(d):
             return None                          # 官方還沒到應有日期，先不對帳
-        _daily["date"] = d
+        src_lbl = str((taifex._cache.get("v") or {}).get("futures_source") or "")
+        if "OpenAPI" in src_lbl:
+            off = "taifex_openapi"
+        elif src_lbl:
+            off = "taifex_web"
+        else:
+            return None                          # 不知道官方資料是哪個來源抓的，不推定（Codex 12/25）
+        taifex._remember_fut(off, fut)
         with _lock:
             have = any(x["date"] == d for x in _seen.get(("taifex_futures", "finmind_fut"), []))
         if not have:
+            # 只在真的比到同一天才算今天做完；FinMind 還沒更新、額度不足或失敗時，30 分鐘後再試，一天最多 3 次
+            if _daily.get("tried_for") != d:
+                _daily.update({"tried_for": d, "tries": 0, "next": 0.0})
+            if _daily["tries"] >= CROSS_TRIES or time.time() < _daily["next"]:
+                return None
+            _daily["tries"] += 1
+            _daily["next"] = time.time() + CROSS_GAP
             import finmind_data as finmind
             fm = finmind.futures_inst()
             if fm.get("ok"):
                 taifex._remember_fut("finmind_fut", fm)
-        taifex._remember_fut("taifex_openapi" if "OpenAPI" in str((taifex._cache.get("v") or {}).get("futures_source") or "OpenAPI") else "taifex_web", fut)
+            with _lock:
+                have = any(x["date"] == d for x in _seen.get(("taifex_futures", "finmind_fut"), []))
+            if not have:
+                return None
+        _daily["date"] = d
         return d
     except Exception as e:
         logger.debug(f"validate daily_cross: {e}")
@@ -335,4 +473,5 @@ def reset() -> None:
     with _lock:
         _seen.clear()
         _cross.clear()
-    _daily["date"] = None
+        _metrics.clear()
+    _daily.update({"date": None, "tries": 0, "next": 0.0, "tried_for": None})

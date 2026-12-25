@@ -193,7 +193,14 @@ def fetch_feed(market: str) -> Tuple[List[Dict], bool]:
             logger.error(f"重大訊息（{market}）回傳 {len(data)} 筆但全部無法解析，欄位：{cols}")
             _note(market, "bad", t0, "欄位對不上（格式可能改了）", r, f"欄位：{cols}")
             return [], False
-        logger.info(f"重大訊息（{market}）：{len(rows)} 筆，{time.time() - t0:.1f}s")
+        rej = len(data) - len(rows)
+        logger.info(f"重大訊息（{market}）：{len(rows)} 筆" + (f"（{rej} 筆解析不出來）" if rej else "") + f"，{time.time() - t0:.1f}s")
+        if rej and rej * 5 > len(data):
+            # 一部分解析得出、但超過兩成解析不出來：照常使用解析得出的公告，抓取模組記「內容不對」並存樣本（Codex 12/25：
+            # 不能因為有幾筆成功就顯示正常，站主可能漏收重大訊息）
+            cols = list(_norm(data[0]).keys())[:12] if data else []
+            _note(market, "bad", t0, f"{len(data)} 筆中 {rej} 筆解析不出來（格式可能部分改了）", r, f"欄位：{cols}")
+            return rows, True
         _note(market, "ok", t0)
         return rows, True
     except Exception as e:

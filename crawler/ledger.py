@@ -62,6 +62,13 @@ def note(item: str, source: str, status: str, as_of: Optional[str] = None, ms: O
             _last[str(item)] = dict(rec, source=str(source))
         if status in FAIL_KINDS:
             _fail(str(item), str(source), status, rec)
+        try:
+            from . import history, registry
+            srcs = registry.get(item).get("sources") or []
+            history.on_note(str(item), str(source), status, rec, srcs[0]["id"] if srcs else None,
+                            registry.source_name(item, source))
+        except Exception:
+            pass
         if prev is not None and prev != status and (status in ("blocked", "bad") or prev in ("blocked", "bad")):
             from . import registry
             event("source", f"{registry.get(item).get('name', item)}／{registry.source_name(item, source)}："
@@ -82,6 +89,7 @@ def _fb_load() -> Dict:
             _fb["v"] = dict(v) if isinstance(v, dict) else {}
         except Exception:
             _fb["v"] = {}
+            _fb["load_err"] = True            # 讀不到：寫回前先合併舊紀錄，不讓空資料蓋掉（Codex 12/25）
         _fb["loaded"] = True
     return _fb["v"]
 
@@ -124,17 +132,34 @@ def note_failure_only(item: str, source: str, kind: str, err: str = "") -> None:
 
 
 def flush(force: bool = False) -> None:
-    """把失敗學習簿寫回資料庫（有變動、且距上次超過 2 分鐘；force 時不等）。"""
+    """把失敗學習簿與每日紀錄寫回資料庫（各自有變動、且距上次超過 2 分鐘；force 時不等）。"""
+    data = None
     try:
         with _lock:
-            if not _fb["dirty"] or (not force and _now() - _fb["flushed"] < _FLUSH_GAP):
-                return
-            data = {k: dict(v) for k, v in _fb["v"].items()}
-            _fb["dirty"], _fb["flushed"] = False, _now()
-        from state_store import store
-        store.set_meta("crawler_failbook", data)
+            if _fb["dirty"] and (force or _now() - _fb["flushed"] >= _FLUSH_GAP):
+                data = {k: dict(v) for k, v in _fb["v"].items()}
+                _fb["dirty"], _fb["flushed"] = False, _now()
+        if data is not None:
+            from state_store import store
+            if _fb.get("load_err"):
+                old = store.get_meta("crawler_failbook")
+                for k, v in (old if isinstance(old, dict) else {}).items():
+                    data.setdefault(k, v)
+                with _lock:
+                    _fb["load_err"] = False
+                    for k, v in data.items():
+                        _fb["v"].setdefault(k, v)
+            store.set_meta("crawler_failbook", data)
     except Exception as e:
+        if data is not None:
+            with _lock:
+                _fb["dirty"] = True              # 沒寫成功：下一輪再寫，不丟紀錄（Codex 12/25）
         logger.debug(f"crawler failbook flush: {e}")
+    try:
+        from . import history
+        history.flush(force)
+    except Exception as e:
+        logger.debug(f"crawler history flush: {e}")
 
 
 def failbook() -> Dict:

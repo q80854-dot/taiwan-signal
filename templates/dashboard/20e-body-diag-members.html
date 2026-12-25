@@ -7,43 +7,103 @@
       <button class="btn" style="margin-left:auto" onclick="fetchOps()">重新整理</button></div>
       <div class="panel-body"><div id="ops-sum" class="ops-sum" aria-live="polite">載入中…</div><div id="ops-grid" class="ops-grid"></div></div></div>
     <!--owner-only:start（資料抓取監控：伺服器只送給站主；資料由 /api/admin/crawler 提供，也只給站主）-->
-    <div class="panel card" id="crw-panel"><div class="panel-head"><div class="bar"></div><span class="panel-title">資料抓取監控</span>
-      <span class="crw-own">站主專用</span>
-      <button class="btn" style="margin-left:auto" onclick="fetchCrawler(true)">重新整理</button></div>
+    <section class="panel card" id="crw-panel" aria-labelledby="crw-title">
+      <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="crw-title">資料抓取監控</h2>
+        <span class="crw-own">站主專用</span>
+        <span class="crw-at" id="crw-at"></span>
+        <button class="btn" type="button" style="margin-left:auto" onclick="fetchCrawler(true)">重新整理</button></div>
       <div class="panel-body">
-        <p class="crw-intro">網站用到的每一份外部資料都在這裡：拿到的是哪一天、該拿到哪一天、從哪個來源抓、抓回來的數字有沒有通過校驗、失敗時系統學到什麼。
-          數字一律以官方為準；系統只標出問題與建議，不會自己改數字或拿別的來源填補。</p>
-        <div id="crw-kpi" class="crw-kpi" aria-live="polite">載入中…</div>
-        <div class="crw-bar">
-          <div class="crw-filter" role="group" aria-label="篩選資料項目">
-            <button type="button" class="crw-chip" data-f="all" aria-pressed="true">全部</button>
-            <button type="button" class="crw-chip" data-f="issue" aria-pressed="false">有問題</button>
-            <button type="button" class="crw-chip" data-f="check" aria-pressed="false">校驗未通過</button>
-            <button type="button" class="crw-chip" data-f="single" aria-pressed="false">單一來源</button>
-            <button type="button" class="crw-chip" data-f="backup" aria-pressed="false">用備援中</button>
+        <p class="crw-intro">網站用的 22 份外部資料全部在這裡：每天有沒有準時拿到、從哪個來源拿、數字有沒有通過校驗、壞掉時系統學到什麼、提議怎麼改。
+          數字都是實際紀錄；沒有紀錄的地方顯示「—」，不補值。正式資料一律以官方為準，這裡只監控與提議，不會自己改資料或改程式。</p>
+
+        <div class="crw-verdict" id="crw-verdict" aria-live="polite"><p class="crw-load">載入中…</p></div>
+        <div class="crw-slo" id="crw-slo"></div>
+
+        <div class="crw-split">
+          <section class="crw-box" aria-labelledby="crw-inc-h">
+            <header><h3 id="crw-inc-h">需要你處理</h3><span class="crw-sub" id="crw-inc-n"></span></header>
+            <p class="crw-help">同一份資料、同一個來源、同一種原因的失敗合併成一件，用次數累計。之後抓成功會自動標「已恢復」。
+              你按的回饋只影響之後怎麼提醒與提議，不會改資料。</p>
+            <div id="crw-inc"></div>
+          </section>
+          <section class="crw-box" aria-labelledby="crw-prop-h">
+            <header><h3 id="crw-prop-h">學習與升級</h3><span class="crw-sub" id="crw-prop-n"></span></header>
+            <p class="crw-help">系統從每天的紀錄學公布時間、來源快慢、正常範圍，再提出具體提議。按「同意」只是記下你的決定；
+              真正修改要開 PR、跑完測試、在部署時段合併後才會生效，效果不好可以整個退回。</p>
+            <div id="crw-prop"></div>
+          </section>
+        </div>
+
+        <section class="crw-box crw-grid-box" aria-labelledby="crw-grid-h">
+          <header><h3 id="crw-grid-h">每份資料・近 14 天</h3>
+            <div class="crw-filter" role="group" aria-label="篩選資料">
+              <button type="button" class="crw-chip" data-f="all" aria-pressed="true">全部</button>
+              <button type="button" class="crw-chip" data-f="issue" aria-pressed="false">有問題</button>
+              <button type="button" class="crw-chip" data-f="check" aria-pressed="false">校驗要看</button>
+              <button type="button" class="crw-chip" data-f="single" aria-pressed="false">單一來源</button>
+              <button type="button" class="crw-chip" data-f="backup" aria-pressed="false">最近由備援</button>
+            </div></header>
+          <div class="crw-key" aria-hidden="true">
+            <span><i class="crw-dot" data-st="ok"></i>正常</span><span><i class="crw-dot" data-st="late"></i>晚到或只拿到舊日期</span>
+            <span><i class="crw-dot" data-st="fail"></i>失敗或校驗不通過</span><span><i class="crw-dot" data-st="empty"></i>只試抓到「尚未公布」</span>
+            <span><i class="crw-dot" data-st="none"></i>沒有紀錄</span><span><i class="crw-dot" data-st="off"></i>休市</span>
           </div>
-          <span id="crw-at" class="crw-at"></span>
+          <div class="crw-tbl-wrap"><table class="crw-tbl" id="crw-tbl">
+            <caption>每份資料的目前狀態與近 14 天每日結果；點一列看完整細節</caption>
+            <thead id="crw-thead"></thead><tbody id="crw-body"><tr><td class="crw-empty">載入中…</td></tr></tbody></table></div>
+          <p class="crw-help">格子是每天最後的結果：當天有一次成功就算正常；晚於設定公布時間 60 分鐘以上才拿到算晚到。
+            每日紀錄從 12/25 開始累積，之前的日子顯示空格，不補值。</p>
+        </section>
+
+        <div class="crw-split crw-split-even">
+          <section class="crw-box" aria-labelledby="crw-x-h">
+            <header><h3 id="crw-x-h">跨來源對帳</h3></header>
+            <p class="crw-help">同一天兩個來源都有資料時逐欄比對；容許誤差 1 口或 0.1%（取大者）。不一致時正式資料仍以官方為準，請到官方網頁人工核對。</p>
+            <div id="crw-cross"></div>
+          </section>
+          <section class="crw-box" aria-labelledby="crw-h-h">
+            <header><h3 id="crw-h-h">來源主機</h3></header>
+            <p class="crw-help">每個網站最近的連線成功率與回應。被站方驗證擋下時只會退讓、改用備援，不會繞過。</p>
+            <div id="crw-hosts"></div>
+          </section>
         </div>
-        <div class="crw-tbl-wrap"><table class="crw-tbl" id="crw-tbl"><caption class="sr-only">各項外部資料的抓取與校驗狀態，點一列看細節</caption>
-          <thead><tr><th scope="col">資料與用途</th><th scope="col">資料日期／應有</th><th scope="col">新鮮度</th><th scope="col">校驗</th><th scope="col">最近一次抓取</th><th scope="col">最後成功</th><th scope="col">備援</th></tr></thead><tbody></tbody></table></div>
-        <p class="crw-hint">點任一列可展開：各來源連線狀況與成績、每一項校驗的細節、學到的公布時間、可接上的合法第二來源。</p>
-        <div class="crw-two">
-          <section class="crw-imp"><h4>從失敗學到的改善建議</h4><ol id="crw-imp" class="crw-imp-list"></ol></section>
-          <section class="crw-imp"><h4>跨來源比對（同一天兩個來源都有時）</h4><ul id="crw-cross" class="crw-imp-list"></ul></section>
-        </div>
-        <div class="crw-cols">
-          <section><h4>處理中</h4><ul id="crw-infl" class="crw-list"></ul></section>
-          <section><h4>變化與學習紀錄</h4><ul id="crw-ev" class="crw-list"></ul></section>
-          <section><h4>診斷包（失敗樣本）</h4><ul id="crw-diag" class="crw-list"></ul></section>
-        </div>
-        <dl class="crw-legend" aria-label="狀態說明">
-          <div><dt><span class="crw-st" data-st="ok">正常</span></dt><dd>日期符合應有日期／抓取成功</dd></div>
-          <div><dt><span class="crw-st" data-st="late">落後</span></dt><dd>還沒拿到應有日期；官方尚未公布或只拿到舊資料也標這個顏色</dd></div>
-          <div><dt><span class="crw-st" data-st="fail">異常</span></dt><dd>被站方驗證擋下、內容不對、校驗不通過或日期異常</dd></div>
-          <div><dt><span class="crw-st" data-st="skip">未檢查</span></dt><dd>記憶體內還沒有這份資料，或這項沒有校驗規則</dd></div>
-        </dl>
-        <p class="mut crw-foot" id="crw-mode"></p>
-      </div></div>
+
+        <section class="crw-box" aria-labelledby="crw-live-h">
+          <header><h3 id="crw-live-h">即時動態</h3>
+            <div class="crw-tabs" role="tablist" aria-label="即時動態">
+              <button type="button" role="tab" id="crw-t-infl" aria-controls="crw-p-infl" aria-selected="true">處理中</button>
+              <button type="button" role="tab" id="crw-t-ev" aria-controls="crw-p-ev" aria-selected="false" tabindex="-1">系統紀錄</button>
+              <button type="button" role="tab" id="crw-t-diag" aria-controls="crw-p-diag" aria-selected="false" tabindex="-1">診斷包</button>
+            </div></header>
+          <div role="tabpanel" id="crw-p-infl" aria-labelledby="crw-t-infl"></div>
+          <div role="tabpanel" id="crw-p-ev" aria-labelledby="crw-t-ev" hidden></div>
+          <div role="tabpanel" id="crw-p-diag" aria-labelledby="crw-t-diag" hidden></div>
+        </section>
+
+        <details class="crw-about">
+          <summary>怎麼看這一頁（判斷方式、名詞、限制）</summary>
+          <div class="crw-about-body">
+            <dl>
+              <dt>健康分數</dt><dd>每份資料取「新鮮度、最近抓取、校驗」三面中最差的一面：正常 100、需留意 50、異常 0，關鍵資料（上市／上櫃日行情、三大法人、加權指數、日 K、休市表、期貨三大法人）權重 3 倍。三面都不知道的算「未評估」，不計分、也不推定正常。</dd>
+              <dt>新鮮度</dt><dd>資料日期是否等於「現在應該已經有」的最新交易日（依官方休市表）。休市表讀不到時顯示未知，不猜。</dd>
+              <dt>校驗</dt><dd>四類：範圍（數字在合理範圍）、恆等式（官方資料自己要對得上，例如淨未平倉＝多方－空方）、連續性（和前一日比沒有離譜跳動）、跨來源（兩個來源同一天逐欄比）。另有「和過去比」：用近 21 個交易日的中位數與中位數絕對偏差算正常範圍，滿 5 天才判斷，只會提醒、不會判不通過。</dd>
+              <dt>學習</dt><dd>記下每天實際到齊的時間、每個來源的成功率與耗時、每天的觀測值。你標「誤報」一次，那份資料「和過去比」的範圍自動放寬一級（最多放寬 3 級）。</dd>
+              <dt>服務指標</dt><dd>只算交易日。準時率目標 95%、抓取成功率 98%、校驗通過率 99%、備援覆蓋目標全部有備援。</dd>
+              <dt>不做的事</dt><dd>不繞過任何網站的驗證或封鎖、不模擬瀏覽器、不換 IP；不拿別的來源去填官方的數字；不自動改程式或抓取順序。</dd>
+            </dl>
+            <p class="crw-mode" id="crw-mode"></p>
+          </div>
+        </details>
+      </div>
+    </section>
+    <div class="crw-drawer" id="crw-drawer" hidden>
+      <div class="crw-scrim" data-close="1"></div>
+      <div class="crw-sheet" role="dialog" aria-modal="true" aria-labelledby="crw-d-title">
+        <header class="crw-d-head"><h3 id="crw-d-title" tabindex="-1">—</h3>
+          <button type="button" class="crw-x" data-close="1" aria-label="關閉細節">關閉</button></header>
+        <div class="crw-d-body" id="crw-d-body"></div>
+      </div>
+    </div>
     <!--owner-only:end-->
     <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">系統工具（站主維運）</span></div>
       <div class="panel-body">

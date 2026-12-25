@@ -40,7 +40,7 @@ def score(ring: List[Dict]) -> Optional[Dict]:
     fresh = len(ok) / (len(ok) + stale) if (ok or stale) else 0.0   # 拿到的資料有多少是應有日期
     ms = sorted(r["ms"] for r in ok if r.get("ms") is not None)
     p50 = ms[len(ms) // 2] if ms else None
-    speed = 1.0 if p50 is None else max(0.0, min(1.0, 1.0 - (p50 - 500.0) / 9500.0))
+    speed = 0.5 if p50 is None else max(0.0, min(1.0, 1.0 - (p50 - 500.0) / 9500.0))   # 沒有耗時資料給中間值，不當成最快（Codex 12/25）
     return {"n": len(rs), "success": round(succ, 3), "fresh": round(fresh, 3), "p50_ms": p50,
             "score": round(0.5 * succ + 0.35 * fresh + 0.15 * speed, 3)}
 
@@ -163,7 +163,7 @@ def improvements(book: Optional[Dict] = None, now: Optional[float] = None) -> Li
             continue                       # 偶爾太早抓是正常的（假日、提早試抓），連 3 天以上才算該調
         alts = [s["name"] for s in registry.get(item).get("sources") or [] if s["id"] != src]
         cands = registry.CANDIDATES.get(item) or []
-        alt = (f"已改用備援：{'、'.join(alts)}" if alts else
+        alt = (f"備援來源：{'、'.join(alts)}（實際有沒有接手，看細節裡的最近抓取紀錄）" if alts else
                (f"可接上的合法第二來源：{cands[0]}" if cands else "目前沒有已查證的第二來源，抓不到時照實顯示「—」"))
         lvl = "high" if (kind in ("blocked", "bad", "invalid") and days >= 2) or days >= 5 else "mid" if (days >= 2 or kind == "invalid") else "low"
         out.append({"item": item, "item_name": registry.get(item).get("name", item),

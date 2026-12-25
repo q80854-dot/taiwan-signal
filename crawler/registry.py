@@ -149,7 +149,29 @@ def independent_backup(item: Dict) -> bool:
 def source_name(item_key: str, sid: str) -> str:
     if sid == "_validate":
         return "資料校驗"
+    if sid == "_reconcile":
+        return "跨來源對帳"
     for s in get(item_key).get("sources") or []:
         if s["id"] == sid:
             return s["name"]
     return sid
+
+
+# ── 2026-12-25 v2：分類與重要性（監控頁分組、健康分數加權；不影響抓取）──
+CATEGORY: Dict[str, str] = {
+    "tse_quote": "行情", "otc_quote": "行情", "taiex": "行情", "intraday": "行情", "ohlcv": "行情", "vix": "行情",
+    "inst": "籌碼", "foreign": "籌碼", "margin": "籌碼", "foreign_holding": "籌碼", "tdcc": "籌碼",
+    "taifex_futures": "期貨與選擇權", "taifex_options": "期貨與選擇權", "taifex_pcr": "期貨與選擇權", "taifex_large": "期貨與選擇權",
+    "monthly_revenue": "基本面", "financials": "基本面", "dividend": "基本面",
+    "news_tse": "事件與日曆", "news_otc": "事件與日曆", "holidays": "事件與日曆", "typhoon": "事件與日曆",
+}
+CATEGORY_ORDER = ["行情", "籌碼", "期貨與選擇權", "基本面", "事件與日曆"]
+CRITICAL = {"tse_quote", "otc_quote", "inst", "taiex", "ohlcv", "holidays", "taifex_futures"}
+
+
+def category(key: str) -> str:
+    return CATEGORY.get(key, "其他")
+
+
+def importance(key: str) -> str:
+    return "critical" if key in CRITICAL else "normal"

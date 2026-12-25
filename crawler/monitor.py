@@ -2,9 +2,9 @@
 import logging
 import sys
 import time
-from typing import Dict, List
+from typing import Dict, List, Optional
 
-from . import ledger, planner, registry, validate
+from . import history, incidents, ledger, planner, proposals, registry, scoring, validate
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +35,8 @@ def _diags(n: int = 10) -> List[Dict]:
         out = []
         for d in reversed(lst):
             r = {k: d.get(k) for k in ("at", "kind", "code", "ctype", "detail")}
+            r["id"] = int(round(float(d.get("at") or 0) * 1000))
+            r["has_sample"] = bool(d.get("sample"))
             r["item"] = registry.get(d.get("item") or "").get("name", d.get("item"))
             r["source"] = registry.source_name(d.get("item") or "", d.get("source") or "")
             out.append(r)
@@ -66,6 +68,62 @@ def _last_ok(snap: Dict, key: str) -> Dict:
     return best
 
 
+def _recent(key: str, snap: Dict) -> List[Dict]:
+    """這項資料最近的抓取（跨來源、依時間）：資料庫存的最近 40 筆＋本次開機後記憶體裡的，去重。"""
+    seen, out = set(), []
+    rows = list(history.recent(key))
+    for k, ring in snap["rings"].items():
+        if k.split("|", 1)[0] == key:
+            src = k.split("|", 1)[1]
+            rows += [{"at": r["at"], "src": src, "st": r.get("status"), "ms": r.get("ms"), "as_of": r.get("as_of"),
+                      "err": r.get("err")} for r in ring]
+    for r in sorted(rows, key=lambda r: r.get("at") or 0):
+        sig = (round(r.get("at") or 0, 2), r.get("src"), r.get("st"))
+        if sig in seen:
+            continue
+        seen.add(sig)
+        out.append(r)
+    return out[-40:]
+
+
+def _pct(xs: List[float], q: float) -> Optional[float]:
+    if not xs:
+        return None
+    s = sorted(xs)
+    return s[min(len(s) - 1, max(0, int(round(q * (len(s) - 1)))))]
+
+
+def _latency(key: str, recent: List[Dict]) -> List[Dict]:
+    out = []
+    for s in registry.get(key).get("sources") or []:
+        ms = [r["ms"] for r in recent if r.get("src") == s["id"] and r.get("ms") is not None and r.get("st") in ("ok", "stale")]
+        if ms:
+            out.append({"name": s["name"], "n": len(ms), "p50": round(_pct(ms, .5)), "p90": round(_pct(ms, .9)),
+                        "series": [round(x) for x in ms[-20:]]})
+    return out
+
+
+def _host_rows(hosts: Dict[str, Dict]) -> List[Dict]:
+    used: Dict[str, List[str]] = {}
+    for it in registry.ITEMS:
+        for s in it["sources"]:
+            if s["host"] not in ("local", "builtin") and "." in s["host"]:
+                used.setdefault(s["host"], [])
+                if it["name"] not in used[s["host"]]:
+                    used[s["host"]].append(it["name"])
+    out = []
+    for h, names in used.items():
+        r = hosts.get(h) or {}
+        out.append({"host": h, "name": r.get("name") or h, "state": r.get("state") or "unknown",
+                    "rate": r.get("success_rate"), "attempts": r.get("attempts"), "fails": r.get("fails"),
+                    "last_code": r.get("last_code"), "last_ms": r.get("last_ms"),
+                    "last_ok_ago": r.get("last_success_ago"), "last_try_ago": r.get("last_attempt_ago"),
+                    "err": r.get("last_err"), "items": names})
+    rank = {"down": 0, "limited": 1, "warn": 2, "unknown": 3, "ok": 4}
+    out.sort(key=lambda x: (rank.get(x["state"], 3), x["host"]))
+    return out
+
+
 def snapshot() -> Dict:
     snap = ledger.snapshot()
     fresh = _fresh()
@@ -74,6 +132,12 @@ def snapshot() -> Dict:
         checks = validate.run_all()
     except Exception:
         checks = {}
+    days = scoring.day_list(14)
+    learn = {}
+    try:
+        learn = planner._load()
+    except Exception:
+        pass
     items = []
     for it in registry.ITEMS:
         f = fresh.get(it.get("freshness") or "") or {}
@@ -83,24 +147,39 @@ def snapshot() -> Dict:
         srcs = []
         for s in it["sources"]:
             h = hosts.get(s["host"]) or {}
-            srcs.append({"id": s["id"], "name": s["name"], "tier": s["tier"], "note": s.get("note") or "",
+            srcs.append({"id": s["id"], "name": s["name"], "tier": s["tier"], "note": s.get("note") or "", "host": s["host"],
                          "host_state": h.get("state"), "host_rate": h.get("success_rate"), "host_err": h.get("last_err")})
         first = it["sources"][0]["id"] if it["sources"] else None
         using_backup = bool(last.get("source") and last.get("status") == "ok" and last["source"] != first)
-        items.append({
+        recent = _recent(it["key"], snap)
+        ck = checks.get(it["key"]) or []
+        daily = history.daily(it["key"])
+        row = {
             "key": it["key"], "name": it["name"], "cadence": it["cadence"], "publish": it.get("publish") or "",
+            "category": registry.category(it["key"]), "importance": registry.importance(it["key"]),
             "date": f.get("date") if f else last.get("as_of"), "expected": f.get("expected") if f else None,
             "status": f.get("status") if f else None, "status_zh": _ST_ZH.get(f.get("status")) if f else None,
             "last": ({"source": registry.source_name(it["key"], last.get("source")), "status": last.get("status"),
                       "at": last.get("at"), "as_of": last.get("as_of"), "err": last.get("err")} if last else None),
             "using_backup": using_backup, "independent_backup": registry.independent_backup(it),
             "sources": srcs, "ranking": rk, "learned": win, "on_fail": it.get("on_fail") or "",
+            "learn_samples": [h for h in (learn.get(it["key"]) or []) if isinstance(h, list) and len(h) == 2][-20:],
             "candidates": registry.CANDIDATES.get(it["key"], []),
             "use": registry.USES.get(it["key"], ""),
             "last_ok": _last_ok(snap, it["key"]) or None,
-            "checks": checks.get(it["key"]) or [],
-            "check_status": validate.worst(checks.get(it["key"]) or []) if checks.get(it["key"]) else None,
-        })
+            "checks": ck,
+            "check_status": validate.worst(ck) if ck else None,
+            "health": scoring.item_health(f if it.get("freshness") else None, recent, ck),
+            "history": [scoring.cell(daily.get(d["d"]), it, d["kind"]) for d in days],
+            "attempts": [{"at": r.get("at"), "source": registry.source_name(it["key"], r.get("src") or ""), "st": r.get("st"),
+                          "ms": r.get("ms"), "as_of": r.get("as_of"), "err": r.get("err")} for r in reversed(recent)][:25],
+            "latency": _latency(it["key"], recent),
+            "_daily": daily,
+        }
+        ok_days = [c for c, d in zip(row["history"], days) if d["kind"] == "trade" and c["st"] != "none"]
+        row["ok_rate14"] = (round(100.0 * sum(1 for c in ok_days if c["st"] in ("ok", "warn")) / len(ok_days))
+                            if ok_days else None)
+        items.append(row)
     now = time.time()
     infl = [{"item": registry.get(x["item"]).get("name", x["item"]), "source": registry.source_name(x["item"], x["source"]),
              "secs": round(now - x["started"], 1)} for x in snap["inflight"]]
@@ -110,21 +189,32 @@ def snapshot() -> Dict:
         tb = dict(taifex._web_block)
     except Exception:
         tb = {}
+    incs = incidents.build(now, snap, checks)
+    props = proposals.build(items, incs)
+    slo = scoring.slo(items, days)
+    health = scoring.health_score(items)
+    for i in items:
+        i.pop("_daily", None)
+    open_inc = [x for x in incs if not x["hidden"]]
     return {
-        "at": now,
+        "at": now, "boot_at": history.BOOT_AT,
+        "health": health, "slo": slo, "days": days,
+        "groups": [g for g in registry.CATEGORY_ORDER if any(i["category"] == g for i in items)],
         "summary": {"items": len(items), "late": sum(1 for i in items if i["status"] == "late"),
                     "using_backup": sum(1 for i in items if i["using_backup"]), "single_source": len(single),
                     "inflight": len(infl), "memory_kb": _size_kb(snap),
-                    "suggestions": sum(1 for i in items if (i["ranking"] or {}).get("suggest") or (i["learned"] or {}).get("suggest")),
+                    "suggestions": len(props["open"]),
                     "failures": len(ledger.failbook()),
+                    "incidents_open": len(open_inc),
                     "checked": sum(1 for i in items if i["check_status"] in ("pass", "warn", "fail")),
                     "check_fail": sum(1 for i in items if i["check_status"] == "fail"),
                     "check_warn": sum(1 for i in items if i["check_status"] == "warn")},
+        "incidents": incs, "proposals": props, "hosts": _host_rows(hosts),
         "cross": validate.cross_results(),
         "items": items, "single_source": single, "inflight": infl,
         "events": list(reversed(snap["events"]))[:30], "diagnoses": _diags(),
         "improvements": planner.improvements(),
         "blocks": {"taifex_web": {"blocked": bool(tb.get("since")) and now < (tb.get("until") or 0),
                                   "since": tb.get("since"), "retry_at": tb.get("until") or None}},
-        "mode": "影子模式：排名與試抓時間只提出建議，不改正式抓取（第 5 階段經站主核准後才套用）",
+        "mode": "影子模式：排名與試抓時間只提出建議，不改正式抓取；站主同意的提議由開發者開 PR、測試、部署後才生效",
     }
