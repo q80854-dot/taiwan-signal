@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402  由 app.py 後段匯入；app 已在 sys.modules（見 app.py 的 setdefault）
 from flask import jsonify, request
 
-__all__ = ['api_admin_deliveries', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend']
+__all__ = ['api_admin_deliveries', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler']
 
 @_core.app.route("/api/admin/deliveries")
 def api_admin_deliveries():
@@ -412,6 +412,26 @@ def api_admin_data_gaps():
     """站主：個股研究資料缺漏自動偵測統計（近 1 小時／24 小時）：主來源失敗、官方補上、仍缺。"""
     import official_pack
     return jsonify({"h1": official_pack.stats(3600), "h24": official_pack.stats(86400)})
+
+
+@_core.app.route("/api/admin/crawler")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_crawler():
+    """2026-12-25 抓取模組監控（站主專用）：每項資料的日期與應有日期、目前用哪個來源、是否在用備援、單一來源、
+    處理中的抓取、學到的公布時間、來源排名建議、診斷包。只讀記憶體與資料庫，不對外連線；等待上限 5 秒，
+    等不到回上一份（標 stale），都沒有回 503 load_pending。"""
+    try:
+        import crawler.monitor as _cm
+        out, lg = _core._bounded_payload("admin_crawler", _cm.snapshot, 5.0, fresh_ttl=15.0)
+        if lg:
+            out = dict(out, stale=True, fetched_at=lg.get("fetched_at"))
+        return jsonify(out)
+    except Exception as e:
+        if type(e).__name__ == "Pending":
+            return _core._pending_response("抓取監控")
+        _core.logger.warning(f"api_admin_crawler: {e}")
+        return jsonify({"error": "抓取監控暫時讀不到"}), 503
 
 
 @_core.app.route("/api/admin/deliveries/<int:row_id>/resend", methods=["POST"])

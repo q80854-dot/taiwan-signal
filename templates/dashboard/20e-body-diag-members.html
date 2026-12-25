@@ -6,6 +6,19 @@
     <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">維運中心</span>
       <button class="btn" style="margin-left:auto" onclick="fetchOps()">重新整理</button></div>
       <div class="panel-body"><div id="ops-sum" class="ops-sum" aria-live="polite">載入中…</div><div id="ops-grid" class="ops-grid"></div></div></div>
+    <div class="panel card" id="crw-panel"><div class="panel-head"><div class="bar"></div><span class="panel-title">資料抓取監控</span>
+      <button class="btn" style="margin-left:auto" onclick="fetchCrawler()">重新整理</button></div>
+      <div class="panel-body">
+        <div id="crw-kpi" class="crw-kpi" aria-live="polite">載入中…</div>
+        <div class="crw-tbl-wrap"><table class="crw-tbl" id="crw-tbl"><thead><tr><th scope="col">資料</th><th scope="col">資料日期／應有</th><th scope="col">狀態</th><th scope="col">最近一次抓取</th><th scope="col">備援</th><th scope="col">學到的公布時間</th></tr></thead><tbody></tbody></table></div>
+        <section class="crw-imp"><h4>從失敗學到的改善建議</h4><ol id="crw-imp" class="crw-imp-list"></ol></section>
+        <div class="crw-cols">
+          <section><h4>處理中</h4><ul id="crw-infl" class="crw-list"></ul></section>
+          <section><h4>變化與學習紀錄</h4><ul id="crw-ev" class="crw-list"></ul></section>
+          <section><h4>診斷包（失敗樣本）</h4><ul id="crw-diag" class="crw-list"></ul></section>
+        </div>
+        <p class="mut crw-foot" id="crw-mode"></p>
+      </div></div>
     <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">系統工具（站主維運）</span></div>
       <div class="panel-body">
         <div id="tools-status" class="mut" style="font-size:13px;line-height:1.9">載入中…</div>

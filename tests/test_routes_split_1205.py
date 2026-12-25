@@ -30,6 +30,7 @@ ADDED_AFTER_SPLIT = [
     ["/api/trading/unlock", ["OPTIONS", "POST"], "api_trading_unlock"],
     ["/api/trading/lock", ["OPTIONS", "POST"], "api_trading_lock"],
     ["/api/trading/recover", ["OPTIONS", "POST"], "api_trading_recover"],
+    ["/api/admin/crawler", ["GET", "HEAD", "OPTIONS"], "api_admin_crawler"],   # 12/25 抓取模組站主監控
 ]
 
 

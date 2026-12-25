@@ -128,6 +128,45 @@ html[data-theme=dark] .mw-add input{background:var(--s2)}
 .ops-card .ops-note{font-size:11.5px;color:var(--t2);margin-top:8px;line-height:1.6}
 .ops-sum{font-size:12.5px;color:var(--t2);margin-bottom:10px}
 .ops-grid.ops-old{opacity:.55}
+/* 2026-12-25 資料抓取監控（站主）：狀態用文字＋形狀標記，不只靠顏色；表格在手機上自己橫向捲動 */
+.crw-kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:10px;margin-bottom:12px}
+.crw-k{border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--s1)}
+.crw-k b{display:block;font-size:20px;font-variant-numeric:tabular-nums;line-height:1.2}
+.crw-k span{font-size:11.5px;color:var(--t2)}
+.crw-k[data-hot="1"] b{color:var(--warn)}
+.crw-tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+.crw-tbl{width:100%;border-collapse:collapse;font-size:12.5px;min-width:720px}
+.crw-tbl th{text-align:left;font-weight:600;color:var(--t2);background:var(--s2);padding:7px 10px;white-space:nowrap;font-size:12px}
+.crw-tbl td{padding:7px 10px;border-top:1px solid var(--line);vertical-align:top;font-variant-numeric:tabular-nums}
+.crw-tbl td small{display:block;color:var(--t3);font-size:11px;margin-top:2px;overflow-wrap:anywhere}
+.crw-tbl td:nth-child(2),.crw-tbl td:nth-child(2) small{white-space:nowrap}
+.crw-tbl tr.crw-row{cursor:pointer}.crw-tbl tr.crw-row:hover td{background:var(--s2)}
+.crw-tbl tr.crw-row:focus-visible{outline:2px solid var(--navy);outline-offset:-2px}
+.crw-tbl tr.crw-more td{background:var(--s2);font-size:12px;line-height:1.7;color:var(--t2)}
+.crw-st{display:inline-flex;align-items:center;gap:5px;font-weight:600;white-space:nowrap}
+.crw-st::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--t3)}
+.crw-st[data-st="ok"]{color:var(--ok)}.crw-st[data-st="ok"]::before{background:var(--ok)}
+.crw-st[data-st="late"],.crw-st[data-st="stale"],.crw-st[data-st="empty"]{color:var(--warn)}
+.crw-st[data-st="late"]::before,.crw-st[data-st="stale"]::before,.crw-st[data-st="empty"]::before{background:var(--warn);border-radius:1px;transform:rotate(45deg)}
+.crw-st[data-st="abnormal"],.crw-st[data-st="blocked"],.crw-st[data-st="bad"],.crw-st[data-st="error"]{color:var(--alert)}
+.crw-st[data-st="abnormal"]::before,.crw-st[data-st="blocked"]::before,.crw-st[data-st="bad"]::before,.crw-st[data-st="error"]::before{background:var(--alert);border-radius:0}
+.crw-tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:4px;border:1px solid var(--line2);color:var(--t2);white-space:nowrap}
+.crw-tag[data-k="single"]{border-color:var(--warn);color:var(--warn)}
+.crw-tag[data-k="backup"]{border-color:var(--t2);color:var(--t1);font-weight:600}
+.crw-imp{margin-top:14px}.crw-imp h4{margin:0 0 6px;font-size:13px}
+.crw-imp-list{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.crw-imp-list li{border:1px solid var(--line);border-left:4px solid var(--line2);border-radius:8px;padding:8px 12px;font-size:12.5px;line-height:1.65;background:var(--s1);overflow-wrap:anywhere}
+.crw-imp-list li[data-lv="high"]{border-left-color:var(--alert)}.crw-imp-list li[data-lv="mid"]{border-left-color:var(--warn)}
+.crw-imp-list li b{font-size:13px}.crw-imp-list li .crw-lv{float:right;font-size:11px;font-weight:600;color:var(--t2)}
+.crw-imp-list li[data-lv="high"] .crw-lv{color:var(--alert)}.crw-imp-list li[data-lv="mid"] .crw-lv{color:var(--warn)}
+.crw-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:14px}
+.crw-cols h4{margin:0 0 6px;font-size:13px}
+.crw-list{list-style:none;margin:0;padding:0;font-size:12px;line-height:1.6;max-height:220px;overflow-y:auto}
+.crw-list li{padding:4px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.crw-list li:first-child{border-top:0}
+.crw-list time{color:var(--t3);font-variant-numeric:tabular-nums;margin-right:6px}
+.crw-foot{font-size:11.5px;margin-top:10px}
+@media(max-width:860px){.crw-cols{grid-template-columns:1fr}}
 @media(max-width:760px){.mem-2col{grid-template-columns:1fr}}
 .mem-hours{display:flex;align-items:flex-end;gap:3px;height:110px;padding:4px 0}
 .mem-hours .mh-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}

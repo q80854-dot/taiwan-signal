@@ -877,6 +877,45 @@ html[data-theme=dark] .mw-add input{background:var(--s2)}
 .ops-card .ops-note{font-size:11.5px;color:var(--t2);margin-top:8px;line-height:1.6}
 .ops-sum{font-size:12.5px;color:var(--t2);margin-bottom:10px}
 .ops-grid.ops-old{opacity:.55}
+/* 2026-12-25 資料抓取監控（站主）：狀態用文字＋形狀標記，不只靠顏色；表格在手機上自己橫向捲動 */
+.crw-kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:10px;margin-bottom:12px}
+.crw-k{border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--s1)}
+.crw-k b{display:block;font-size:20px;font-variant-numeric:tabular-nums;line-height:1.2}
+.crw-k span{font-size:11.5px;color:var(--t2)}
+.crw-k[data-hot="1"] b{color:var(--warn)}
+.crw-tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+.crw-tbl{width:100%;border-collapse:collapse;font-size:12.5px;min-width:720px}
+.crw-tbl th{text-align:left;font-weight:600;color:var(--t2);background:var(--s2);padding:7px 10px;white-space:nowrap;font-size:12px}
+.crw-tbl td{padding:7px 10px;border-top:1px solid var(--line);vertical-align:top;font-variant-numeric:tabular-nums}
+.crw-tbl td small{display:block;color:var(--t3);font-size:11px;margin-top:2px;overflow-wrap:anywhere}
+.crw-tbl td:nth-child(2),.crw-tbl td:nth-child(2) small{white-space:nowrap}
+.crw-tbl tr.crw-row{cursor:pointer}.crw-tbl tr.crw-row:hover td{background:var(--s2)}
+.crw-tbl tr.crw-row:focus-visible{outline:2px solid var(--navy);outline-offset:-2px}
+.crw-tbl tr.crw-more td{background:var(--s2);font-size:12px;line-height:1.7;color:var(--t2)}
+.crw-st{display:inline-flex;align-items:center;gap:5px;font-weight:600;white-space:nowrap}
+.crw-st::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--t3)}
+.crw-st[data-st="ok"]{color:var(--ok)}.crw-st[data-st="ok"]::before{background:var(--ok)}
+.crw-st[data-st="late"],.crw-st[data-st="stale"],.crw-st[data-st="empty"]{color:var(--warn)}
+.crw-st[data-st="late"]::before,.crw-st[data-st="stale"]::before,.crw-st[data-st="empty"]::before{background:var(--warn);border-radius:1px;transform:rotate(45deg)}
+.crw-st[data-st="abnormal"],.crw-st[data-st="blocked"],.crw-st[data-st="bad"],.crw-st[data-st="error"]{color:var(--alert)}
+.crw-st[data-st="abnormal"]::before,.crw-st[data-st="blocked"]::before,.crw-st[data-st="bad"]::before,.crw-st[data-st="error"]::before{background:var(--alert);border-radius:0}
+.crw-tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:4px;border:1px solid var(--line2);color:var(--t2);white-space:nowrap}
+.crw-tag[data-k="single"]{border-color:var(--warn);color:var(--warn)}
+.crw-tag[data-k="backup"]{border-color:var(--t2);color:var(--t1);font-weight:600}
+.crw-imp{margin-top:14px}.crw-imp h4{margin:0 0 6px;font-size:13px}
+.crw-imp-list{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.crw-imp-list li{border:1px solid var(--line);border-left:4px solid var(--line2);border-radius:8px;padding:8px 12px;font-size:12.5px;line-height:1.65;background:var(--s1);overflow-wrap:anywhere}
+.crw-imp-list li[data-lv="high"]{border-left-color:var(--alert)}.crw-imp-list li[data-lv="mid"]{border-left-color:var(--warn)}
+.crw-imp-list li b{font-size:13px}.crw-imp-list li .crw-lv{float:right;font-size:11px;font-weight:600;color:var(--t2)}
+.crw-imp-list li[data-lv="high"] .crw-lv{color:var(--alert)}.crw-imp-list li[data-lv="mid"] .crw-lv{color:var(--warn)}
+.crw-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:14px}
+.crw-cols h4{margin:0 0 6px;font-size:13px}
+.crw-list{list-style:none;margin:0;padding:0;font-size:12px;line-height:1.6;max-height:220px;overflow-y:auto}
+.crw-list li{padding:4px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.crw-list li:first-child{border-top:0}
+.crw-list time{color:var(--t3);font-variant-numeric:tabular-nums;margin-right:6px}
+.crw-foot{font-size:11.5px;margin-top:10px}
+@media(max-width:860px){.crw-cols{grid-template-columns:1fr}}
 @media(max-width:760px){.mem-2col{grid-template-columns:1fr}}
 .mem-hours{display:flex;align-items:flex-end;gap:3px;height:110px;padding:4px 0}
 .mem-hours .mh-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
@@ -4458,6 +4497,11 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-25（資料抓取模組第 1 階段：看得見、學得到、從失敗改善）</b></p>
+          <p>・系統工具頁新增「資料抓取監控」：22 項外部資料逐項列出資料日期與應有日期、最近一次用哪個來源、是否在用備援、是不是只有單一來源；點一列可看各來源連線狀態、成績、已查證可接上的合法第二來源，以及全部抓不到時的處理方式。</p>
+          <p>・失敗學習簿：每次失敗依「資料×來源×原因」（被站方驗證擋下、內容格式不對、逾時、官方還沒公布、只拿到舊日期）記下次數與發生的日子，存在資料庫、重開機不會忘；系統依原因提出下一步建議（改用哪個備援、試抓往後調、依失敗樣本更新解析程式），標「優先處理／留意／觀察中」。內容不對或被擋時另存去敏後的失敗樣本（診斷包），修程式時直接用。</p>
+          <p>・學公布時間：每項資料每天第一次到齊的時間記下來（最近 20 個交易日），算出通常幾點到；和程式設定差超過 30 分鐘就提出調整建議。來源排名也會依成功率、新鮮度、速度提出調換建議。這一版都只「建議」，不自動改正式抓取，經站主核准後再開啟。</p>
+          <p>・HTTP 200 但其實是站方驗證頁或「因為安全性考量」攔截頁，以前會被健檢記成成功，現在記成失敗。原則不變：不偽裝、不繞過站方的存取管制；被擋就換合法來源，都沒有就照實顯示「—」。</p>
           <p><b>2026-12-25（期交所網站改用 Cloudflare 驗證）</b></p>
           <p>・期交所網站從 12/25 起用 Cloudflare 安全驗證擋自動程式，期貨三大法人的「網站 CSV」備援每次被擋（HTTP 403）。這是期交所的存取管制，系統不繞過；認出驗證頁就暫停打網站 6 小時，期貨籌碼改用期交所官方 OpenAPI（未被擋）與 FinMind。收盤當晚的期貨籌碼可能要等 OpenAPI 隔天早上更新，畫面照實標資料日期。</p>
           <p><b>2026-12-24（穩定度：策略學習頁記憶體、櫃買中心連線）</b></p>
@@ -4743,6 +4787,19 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
     <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">維運中心</span>
       <button class="btn" style="margin-left:auto" onclick="fetchOps()">重新整理</button></div>
       <div class="panel-body"><div id="ops-sum" class="ops-sum" aria-live="polite">載入中…</div><div id="ops-grid" class="ops-grid"></div></div></div>
+    <div class="panel card" id="crw-panel"><div class="panel-head"><div class="bar"></div><span class="panel-title">資料抓取監控</span>
+      <button class="btn" style="margin-left:auto" onclick="fetchCrawler()">重新整理</button></div>
+      <div class="panel-body">
+        <div id="crw-kpi" class="crw-kpi" aria-live="polite">載入中…</div>
+        <div class="crw-tbl-wrap"><table class="crw-tbl" id="crw-tbl"><thead><tr><th scope="col">資料</th><th scope="col">資料日期／應有</th><th scope="col">狀態</th><th scope="col">最近一次抓取</th><th scope="col">備援</th><th scope="col">學到的公布時間</th></tr></thead><tbody></tbody></table></div>
+        <section class="crw-imp"><h4>從失敗學到的改善建議</h4><ol id="crw-imp" class="crw-imp-list"></ol></section>
+        <div class="crw-cols">
+          <section><h4>處理中</h4><ul id="crw-infl" class="crw-list"></ul></section>
+          <section><h4>變化與學習紀錄</h4><ul id="crw-ev" class="crw-list"></ul></section>
+          <section><h4>診斷包（失敗樣本）</h4><ul id="crw-diag" class="crw-list"></ul></section>
+        </div>
+        <p class="mut crw-foot" id="crw-mode"></p>
+      </div></div>
     <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">系統工具（站主維運）</span></div>
       <div class="panel-body">
         <div id="tools-status" class="mut" style="font-size:13px;line-height:1.9">載入中…</div>
@@ -5311,7 +5368,7 @@ function go(id){
   if(id==='events')fetchEvents();
   if(id==='marketoverview'&&!_marketOverviewLoaded){_marketOverviewLoaded=true;fetchLiveStrip();fetchTaifexStrip();fetchMarketBreadth();fetchSectorPerf();fetchCalendar();loadRegime();}
   if(id==='marketoverview'&&!window._moTimer){window._moTimer=setInterval(()=>{if(document.hidden||window._curPage!=='marketoverview')return;fetchTaifexStrip();fetchMarketBreadth();fetchSectorPerf();},300000);}
-  if(id==='diag'){fetchOps();fetchDiag();fetchAdminTools();loadNotifyPrefs();}
+  if(id==='diag'){fetchOps();fetchCrawler();fetchDiag();fetchAdminTools();loadNotifyPrefs();}
   if(id==='freshness')pollFreshness(true);
   if(id==='feedback')fbLoadMine();
   if(id==='fbadmin')fbLoadAdmin();
@@ -12523,6 +12580,76 @@ function chaseHtml(s){
   if(s.sl_atr!==undefined&&s.sl_atr!==null)bits.push('停損 '+safeN(s.sl_atr,1)+' ATR');
   return `<div class="chase ${lv}"><span class="k">追高風險</span><span class="m"><u></u><u></u><u></u></span><span class="tx ${lv}">${zh}</span><span style="color:var(--t3)">${bits.join('　')}</span></div>`;
 }
+// 2026-12-25 資料抓取監控（站主，系統工具頁）：/api/admin/crawler。只顯示伺服器給的事實，缺的顯示「—」。
+const _CRW_ST={ok:'正常',late:'落後',unknown:'未知',abnormal:'日期異常',stale:'只拿到舊日期',empty:'尚未公布',blocked:'被站方驗證擋下',bad:'內容不對',error:'失敗'};
+const _CRW_HOST={ok:'正常',warn:'留意',down:'中斷',limited:'額度已滿',unknown:'未知'};
+const _CRW_CAD={daily:'每日',intraday:'盤中',monthly:'每月',quarterly:'每季',weekly:'每週',yearly:'每年',event:'事件'};
+let _crwBusy=false,_crwOpen=new Set(),_crwLast=null;
+function _crwTime(t){if(!t)return '—';const d=new Date(Number(t)*1000);if(isNaN(d))return '—';
+  return d.toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});}
+function _crwSt(st,label){const k=String(st||'unknown').replace(/[^a-z]/g,'');return `<span class="crw-st" data-st="${k}">${escH(label||_CRW_ST[k]||'未知')}</span>`;}
+function _crwRow(i){
+  const last=i.last||{},lrn=i.learned||{},rk=i.ranking||{};
+  const st=i.status||(last.status==='ok'?'ok':last.status)||'unknown';
+  const tags=[];
+  if(i.using_backup)tags.push('<span class="crw-tag" data-k="backup">用備援中</span>');
+  if(!i.independent_backup)tags.push('<span class="crw-tag" data-k="single">單一來源</span>');
+  else tags.push('<span class="crw-tag">有獨立備援</span>');
+  const learnTxt=lrn.days?`${escH(lrn.p10)}～${escH(lrn.p90)}<small>中位 ${escH(lrn.p50)}，近 ${lrn.days} 個交易日</small>`:`—<small>${i.publish?'程式設定 '+escH(i.publish):'不適用'}</small>`;
+  const sug=[rk.suggest,lrn.suggest].filter(Boolean);
+  return `<tr class="crw-row" tabindex="0" data-k="${escH(i.key)}" aria-expanded="${_crwOpen.has(i.key)}">`
+    +`<td><b>${escH(i.name)}</b><small>${escH(_CRW_CAD[i.cadence]||i.cadence||'')}${sug.length?'・有建議':''}</small></td>`
+    +`<td>${escH(i.date||'—')}<small>應有 ${escH(i.expected||'—')}</small></td>`
+    +`<td>${_crwSt(st,i.status_zh)}</td>`
+    +`<td>${last.source?escH(last.source):'—'}<small>${last.status?escH(_CRW_ST[last.status]||last.status)+'・'+_crwTime(last.at):'本次開機後還沒有紀錄'}</small></td>`
+    +`<td>${tags.join(' ')}</td><td>${learnTxt}</td></tr>`
+    +(_crwOpen.has(i.key)?_crwMore(i,sug):'');
+}
+function _crwMore(i,sug){
+  const src=(i.sources||[]).map((s,n)=>`${n===0?'主來源':'備援 '+n}：${escH(s.name)}${s.tier==='third'?'（第三方）':''}`
+    +(s.host_state?`　連線${escH(_CRW_HOST[s.host_state]||s.host_state)}${s.host_rate!=null?'・成功率 '+escH(s.host_rate)+'%':''}`:'')
+    +(s.note?`<br><span class="mut">　${escH(s.note)}</span>`:'')).join('<br>');
+  const rows=((i.ranking||{}).rows||[]).filter(r=>r.stats).map(r=>`${escH(r.name)} ${escH(r.stats.score)} 分（成功 ${Math.round(r.stats.success*100)}%、新鮮 ${Math.round(r.stats.fresh*100)}%、${r.stats.n} 次）`);
+  const cand=(i.candidates||[]).map(c=>'・'+escH(c)).join('<br>');
+  return `<tr class="crw-more"><td colspan="6">${src||'—'}`
+    +(rows.length?`<br><b>來源成績</b>：${rows.join('；')}`:'')
+    +(sug.length?`<br><b>建議（待站主核准，不自動套用）</b>：${sug.map(escH).join('；')}`:'')
+    +(cand?`<br><b>可接上的合法第二來源（已查證、尚未接上）</b><br>${cand}`:'')
+    +(i.last&&i.last.err?`<br><b>最近錯誤</b>：${escH(i.last.err)}`:'')
+    +`<br><b>都抓不到時</b>：${escH(i.on_fail||'—')}</td></tr>`;
+}
+function _crwRender(){const tb=document.querySelector('#crw-tbl tbody');if(tb&&_crwLast)tb.innerHTML=(_crwLast.items||[]).map(_crwRow).join('');}
+function _crwList(el,arr,fn,empty){if(!el)return;el.innerHTML=arr&&arr.length?arr.map(fn).join(''):`<li class="mut">${empty}</li>`;}
+async function fetchCrawler(){
+  const kpi=document.getElementById('crw-kpi'),tb=document.querySelector('#crw-tbl tbody');if(!kpi||!tb||_crwBusy)return;
+  _crwBusy=true;
+  try{
+    const r=await fetch('/api/admin/crawler',{cache:'no-store'});
+    if(r.status===401||r.status===403){kpi.textContent='登入已逾時，請重新登入。';return;}
+    if(r.status===503){const j=await r.json().catch(()=>({}));if(j.pending){kpi.textContent='資料整理中，10 秒後自動再試…';setTimeout(()=>{_crwBusy=false;fetchCrawler();},10000);return;}}
+    if(!r.ok)throw new Error('http '+r.status);
+    const d=await r.json(),s=d.summary||{};
+    const k=(v,l,hot)=>`<div class="crw-k" data-hot="${hot&&v>0?1:0}"><b>${v==null?'—':escH(v)}</b><span>${l}</span></div>`;
+    kpi.innerHTML=k(s.items,'監控項目')+k(s.late,'落後',1)+k(s.using_backup,'用備援中',1)+k(s.single_source,'單一來源',1)
+      +k(s.inflight,'處理中')+k(s.suggestions,'待核准建議',1)+k(s.failures,'失敗紀錄（類）',1)+k(s.memory_kb!=null?s.memory_kb+' KB':null,'紀錄占用記憶體');
+    _crwLast=d;_crwRender();
+    _crwList(document.getElementById('crw-infl'),d.inflight,x=>`<li>${escH(x.item)}／${escH(x.source)}<span class="mut">　已 ${escH(x.secs)} 秒</span></li>`,'目前沒有進行中的抓取');
+    _crwList(document.getElementById('crw-ev'),d.events,x=>`<li><time>${_crwTime(x.at)}</time>${escH(x.text)}</li>`,'本次開機後還沒有變化');
+    _crwList(document.getElementById('crw-diag'),d.diagnoses,x=>`<li><time>${_crwTime(x.at)}</time>${escH(x.item)}／${escH(x.source)}：${escH(_CRW_ST[x.kind]||x.kind)}${x.code?'（HTTP '+escH(x.code)+'）':''}<br><span class="mut">${escH(x.detail||'')}</span></li>`,'沒有失敗樣本');
+    const LV={high:'優先處理',mid:'留意',low:'觀察中'};
+    _crwList(document.getElementById('crw-imp'),d.improvements,x=>`<li data-lv="${escH(x.level)}"><span class="crw-lv">${LV[x.level]||''}</span>`
+      +`<b>${escH(x.item_name)}／${escH(x.source_name)}：${escH(_CRW_ST[x.kind]||x.kind)}</b>`
+      +`<br><span class="mut">近 14 天有 ${escH(x.days)} 天發生、累計 ${escH(x.count)} 次，最近 ${_crwTime(x.last)}${x.err?'：'+escH(x.err):''}</span>`
+      +`<br>下一步：${escH(x.advice)}</li>`,'近 3 天沒有失敗紀錄');
+    const tw=(d.blocks||{}).taifex_web||{};
+    document.getElementById('crw-mode').textContent=(d.mode||'')+(tw.blocked?`。期交所網站 CSV 被 Cloudflare 驗證擋下，${_crwTime(tw.retry_at)} 後再試；期間改用 OpenAPI／FinMind（不繞過驗證）。`:'')+(d.stale?'（顯示上一份結果）':'');
+  }catch(e){kpi.textContent='抓取監控暫時讀不到，稍後再試。';}
+  finally{_crwBusy=false;}
+}
+document.addEventListener('click',e=>{const tr=e.target.closest&&e.target.closest('#crw-tbl tr.crw-row');if(!tr)return;
+  const k=tr.dataset.k;_crwOpen.has(k)?_crwOpen.delete(k):_crwOpen.add(k);_crwRender();
+  const again=document.querySelector(`#crw-tbl tr.crw-row[data-k="${CSS.escape(k)}"]`);if(again)again.focus();});
+document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;const tr=e.target.closest&&e.target.closest('#crw-tbl tr.crw-row');if(!tr)return;e.preventDefault();tr.click();});
 // ===== v3 總覽頁（2026-10-23）：加權指數走勢圖（TWSE 官方每日收盤）＋焦點卡＋自選股＋快速前往＋最新訊號卡 =====
 let _v3Hist=null,_v3HistT=0,_v3Rng=12,_v3Brd=null,_v3BrdT=0,_v3State=null;
 /* 12/06 前端檢查：null／空字串原本經 Number() 變成 0，缺資料會顯示成「0.00」「持平」；一律顯示「—」 */
