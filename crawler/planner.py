@@ -141,6 +141,8 @@ _ADVICE = {
     "error": "連線逾時或錯誤：先看是否集中在固定時段（主機忙），再考慮拉長退避；{alt}",
     "empty": "抓的時候官方還沒公布：試抓時間可能太早，參考「學到的公布時間」往後調",
     "stale": "只拿到舊日期：官方發布比預期晚，或這個來源本來就慢一天；{alt}",
+    "invalid": "校驗不通過（數字超出合理範圍、加總對不上，或兩個來源同一天不一致）：先到官方網頁人工核對；"
+               "確認是來源錯就向發布單位回報並改用備援，確認是我們解析錯就依診斷包修程式。正式資料仍以官方為準，系統不自動改數字",
 }
 
 
@@ -163,7 +165,7 @@ def improvements(book: Optional[Dict] = None, now: Optional[float] = None) -> Li
         cands = registry.CANDIDATES.get(item) or []
         alt = (f"已改用備援：{'、'.join(alts)}" if alts else
                (f"可接上的合法第二來源：{cands[0]}" if cands else "目前沒有已查證的第二來源，抓不到時照實顯示「—」"))
-        lvl = "high" if (kind in ("blocked", "bad") and days >= 2) or days >= 5 else "mid" if days >= 2 else "low"
+        lvl = "high" if (kind in ("blocked", "bad", "invalid") and days >= 2) or days >= 5 else "mid" if (days >= 2 or kind == "invalid") else "low"
         out.append({"item": item, "item_name": registry.get(item).get("name", item),
                     "source": src, "source_name": registry.source_name(item, src), "kind": kind,
                     "count": int(e.get("n") or 0), "days": days, "first": e.get("first"), "last": e.get("last"),

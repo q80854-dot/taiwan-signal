@@ -306,3 +306,151 @@ def test_dashboard_panel_present():
     js = dashboard_part("40a-crawler-monitor.js")
     assert "/api/admin/crawler" in js and "escH(" in js
     assert "innerHTML=d." not in js
+
+
+# ── 12/25 晚：資料校驗與跨來源比對、站主鎖定 ──
+from crawler import validate
+
+
+@pytest.fixture
+def vmem(mem):
+    validate.reset()
+    yield mem
+    validate.reset()
+
+
+def _fut(net_f=1000, lo=50000, sh=49000, net=1000):
+    it = lambda n: {"equiv_net_oi": n, "tx_net_oi": net, "tx_long": lo, "tx_short": sh}   # noqa: E731
+    return {"futures": {"date": "2026-12-24", "items": {"外資及陸資": it(net_f), "投信": it(10), "自營商": it(-5)}},
+            "options": {w: {"call_net_oi": 1, "put_net_oi": 2} for w in ("外資及陸資", "投信", "自營商")},
+            "options_date": "2026-12-24",
+            "pcr": [{"date": "2026-12-23", "oi_ratio": 110.0}, {"date": "2026-12-24", "oi_ratio": 120.5}],
+            "large": {"date": "2026-12-24", "market_oi": 90000, "top10_net_pct": -12.3}}
+
+
+def test_validate_taifex_pass():
+    r = validate.check_taifex(_fut())
+    for k in ("taifex_futures", "taifex_options", "taifex_pcr", "taifex_large"):
+        assert validate.worst(r[k]) == validate.PASS, (k, r[k])
+
+
+def test_validate_taifex_identity_and_range():
+    r = validate.check_taifex(_fut(net_f=400000, lo=50000, sh=40000, net=1000))
+    st = {c["check"]: c["status"] for c in r["taifex_futures"]}
+    assert st["多空相減＝淨部位"] == validate.FAIL and st["淨部位範圍"] == validate.WARN
+    v = _fut()
+    v["pcr"] = [{"date": "2026-12-24", "oi_ratio": 900}, {"date": "2026-12-24", "oi_ratio": 100}]
+    st = {c["check"]: c["status"] for c in validate.check_taifex(v)["taifex_pcr"]}
+    assert st["日期連續不重複"] == validate.FAIL
+    v["large"]["top10_net_pct"] = 130
+    assert validate.worst(validate.check_taifex(v)["taifex_large"]) == validate.FAIL
+
+
+def test_validate_dates():
+    assert validate._date_ok("2099-01-02")["status"] == validate.FAIL          # 未來
+    assert validate._date_ok("2026-12-26")["status"] in (validate.WARN, validate.FAIL)   # 週六（或未來）
+    assert validate._date_ok("20261224")["status"] == validate.PASS            # 證交所寫法也認
+    assert validate._date_ok("12/24")["status"] == validate.FAIL
+    assert validate._date_ok(None)["status"] == validate.SKIP
+
+
+def test_validate_foreign_sum():
+    d = {"date": "2026-12-24", "net_buy_twd": 50e8,
+         "amounts": {"foreign": 50e8, "trust": 10e8, "dealer": -5e8, "total": 55e8}}
+    assert validate.worst(validate.check_foreign(d)) == validate.PASS
+    d["amounts"]["total"] = 60e8
+    assert validate.worst(validate.check_foreign(d)) == validate.FAIL
+    assert validate.worst(validate.check_foreign({})) == validate.SKIP
+
+
+def test_validate_margin_jump():
+    h = [{"date": "20261223", "balance": 400e6}, {"date": "20261224", "balance": 360e6}]
+    st = {c["check"]: c for c in validate.check_margin(h)}
+    assert st["單日變動"]["status"] == validate.WARN and "人工核對" in st["單日變動"]["detail"]
+    h[-1]["balance"] = 402e6
+    assert validate.worst(validate.check_margin(h)) == validate.PASS
+
+
+def test_validate_quotes():
+    ok = {"code": "2330", "market": "TSE", "open": 100, "high": 105, "low": 99, "close": 104, "change_pct": 2}
+    bad = dict(ok, code="1101", high=101, close=104)                  # 收盤高於最高價
+    raw = {"tse_quote_date": "2026-12-24", "stocks": [dict(ok, code=str(i)) for i in range(900)] + [bad] * 10}
+    st = {c["check"]: c["status"] for c in validate.check_quotes(raw, "TSE")}
+    assert st["檔數"] == validate.PASS and st["高低價包住開收"] == validate.FAIL
+    st = {c["check"]: c["status"] for c in validate.check_quotes(raw, "OTC")}
+    assert st["檔數"] == validate.WARN                                   # 上櫃 0 檔
+
+
+def test_cross_source_agree_and_disagree(vmem):
+    validate.remember("taifex_futures", "taifex_openapi", "2026-12-24", {"外資及陸資": 1000, "投信": 10})
+    assert validate.cross_results() == {}                               # 只有一個來源
+    validate.remember("taifex_futures", "finmind_fut", "2026-12-24", {"外資及陸資": 1000, "投信": 10})
+    r = validate.cross_results()["taifex_futures"]
+    assert r["status"] == validate.PASS and r["keys"] == 2 and r["b_name"]
+    validate.remember("taifex_futures", "finmind_fut", "2026-12-24", {"外資及陸資": 1500, "投信": 10})
+    r = validate.cross_results()["taifex_futures"]
+    assert r["status"] == validate.FAIL and "外資及陸資" in r["diffs"][0]
+    assert any("不一致" in e["text"] for e in ledger.snapshot()["events"])
+    assert any(k.endswith("|invalid") for k in ledger.failbook())     # 記進失敗學習簿
+    imp = planner.improvements()
+    assert any(x["kind"] == "invalid" and "以官方為準" in x["advice"] for x in imp)
+
+
+def test_cross_uses_latest_common_date(vmem):
+    validate.remember("taifex_futures", "a_src", "2026-12-23", {"x": 1})
+    validate.remember("taifex_futures", "a_src", "2026-12-24", {"x": 2})
+    validate.remember("taifex_futures", "b_src", "2026-12-23", {"x": 1})
+    assert validate.cross_results()["taifex_futures"]["date"] == "2026-12-23"
+
+
+def test_taifex_fetch_remembers_finmind_history(vmem, monkeypatch):
+    import taifex
+    import finmind_data
+    its = {w: {"equiv_net_oi": n} for w, n in (("外資及陸資", 7), ("投信", 1), ("自營商", 2))}
+    monkeypatch.setattr(finmind_data, "futures_inst", lambda: {"ok": True, "date": "2026-12-24", "items": its,
+                                                               "history": [{"date": "2026-12-23", "items": its}]})
+    taifex._remember_fut("taifex_openapi", {"date": "2026-12-23", "items": its})
+    taifex.apply_finmind({"futures": {"date": "2026-12-22", "items": its}})
+    r = validate.cross_results()["taifex_futures"]
+    assert r["date"] == "2026-12-23" and r["status"] == validate.PASS
+
+
+def test_validate_record_throttled(vmem):
+    res = {"foreign": [validate._chk("三者相加＝合計", validate.FAIL, "對不上")]}
+    validate.record(res)
+    validate.record(res)
+    e = ledger.failbook()["foreign|_validate|invalid"]
+    assert e["n"] == 1                                                  # 一小時內只累計一次
+    assert registry.source_name("foreign", "_validate") == "資料校驗"
+
+
+def test_validate_never_changes_data(vmem, monkeypatch):
+    import taifex
+    v = _fut(net_f=999999)
+    monkeypatch.setitem(taifex._cache, "v", v)
+    before = json.dumps(v, sort_keys=True, ensure_ascii=False)
+    validate.run_all()
+    validate.record()
+    assert json.dumps(taifex._cache["v"], sort_keys=True, ensure_ascii=False) == before
+
+
+def test_monitor_includes_checks_and_cross(vmem, monkeypatch):
+    import freshness
+    import taifex
+    monkeypatch.setattr(freshness, "status", lambda *a, **k: {"items": []})
+    monkeypatch.setitem(taifex._cache, "v", _fut())
+    d = monitor.snapshot()
+    it = next(i for i in d["items"] if i["key"] == "taifex_futures")
+    assert it["check_status"] == "pass" and it["use"] and it["checks"]
+    assert d["summary"]["checked"] >= 4 and "cross" in d
+
+
+def test_crawler_panel_owner_only_stripped():
+    import assets
+    from tests._appsrc import dashboard_part
+    html = dashboard_part("20e-body-diag-members.html")
+    seg = html.split('id="crw-panel"')[0].rsplit("<!--owner-only:start", 1)
+    assert len(seg) == 2 and "<!--owner-only:end-->" not in seg[1]      # 面板在 owner-only 區塊裡
+    pub = assets.strip_owner_only(html)
+    assert 'id="crw-panel"' not in pub and "crw-kpi" not in pub
+    assert 'id="ops-grid"' in pub                                       # 只拿掉這一塊

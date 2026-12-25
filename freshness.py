@@ -411,7 +411,9 @@ def job_poll() -> Dict:
         # 抓取模組（12/25）：記下今天每項資料第一次到齊的時間，學實際公布時間（只寫 meta，影子模式不改試抓時程）
         from crawler import planner as _planner
         _planner.learn_from_freshness(_st_all, now)
-        from crawler import ledger as _ledger
+        from crawler import ledger as _ledger, validate as _validate
+        _validate.daily_cross(now)
+        _validate.record()
         _ledger.flush()
     except Exception:
         pass

@@ -21,7 +21,7 @@ RING = 30            # 每個「資料×來源」保留最近 30 次
 MAX_PAIRS = 120      # 最多記 120 組（登錄表約 23 項×最多 4 來源；超過就不再新增，防止記憶體無上限）
 EVENTS = 60          # 學習／狀態變化紀錄最多 60 則
 DIAG_MAX = 50        # 診斷包最多 50 份（存資料庫）
-STATUSES = ("ok", "empty", "blocked", "bad", "error", "stale")
+STATUSES = ("ok", "empty", "blocked", "bad", "error", "stale", "invalid")
 
 _lock = threading.Lock()
 _rings: Dict[tuple, deque] = {}
@@ -32,7 +32,7 @@ _seq = itertools.count(1)
 
 # 失敗學習簿（12/25 站主：「每一次的失敗都是優化的關鍵」）：每個「資料×來源×原因」累計次數、出現的日期（最近 14 天）、
 # 第一次與最近一次的時間與錯誤。存資料庫 meta「crawler_failbook」，重開機不會忘；最多 200 筆、每 2 分鐘最多寫一次。
-FAIL_KINDS = ("blocked", "bad", "error", "empty", "stale")
+FAIL_KINDS = ("blocked", "bad", "error", "empty", "stale", "invalid")
 FAILBOOK_MAX = 200
 FAIL_DAYS = 14
 _FLUSH_GAP = 120.0
@@ -111,6 +111,18 @@ def _fail(item: str, source: str, kind: str, rec: Dict) -> None:
         pass
 
 
+def note_failure_only(item: str, source: str, kind: str, err: str = "") -> None:
+    """只記進失敗學習簿、不進抓取紀錄（例：排程校驗發現數字對不上）。同一筆一小時內只累計一次，避免每 10 分鐘的檢查灌次數。"""
+    try:
+        with _lock:
+            e = _fb_load().get(f"{item}|{source}|{kind}")
+            if e and _now() - float(e.get("last") or 0) < 3600:
+                return
+        _fail(str(item), str(source), kind, {"at": _now(), "err": _scrub(err)[:160] if err else None})
+    except Exception:
+        pass
+
+
 def flush(force: bool = False) -> None:
     """把失敗學習簿寫回資料庫（有變動、且距上次超過 2 分鐘；force 時不等）。"""
     try:
@@ -130,7 +142,8 @@ def failbook() -> Dict:
         return {k: dict(v) for k, v in _fb_load().items()}
 
 
-_ZH = {"ok": "正常", "empty": "尚未公布", "blocked": "被站方驗證擋下", "bad": "內容不對", "error": "失敗", "stale": "只拿到舊資料"}
+_ZH = {"ok": "正常", "empty": "尚未公布", "blocked": "被站方驗證擋下", "bad": "內容不對", "error": "失敗", "stale": "只拿到舊資料",
+       "invalid": "校驗不通過"}
 
 
 @contextlib.contextmanager

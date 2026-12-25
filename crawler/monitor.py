@@ -4,7 +4,7 @@ import sys
 import time
 from typing import Dict, List
 
-from . import ledger, planner, registry
+from . import ledger, planner, registry, validate
 
 logger = logging.getLogger(__name__)
 
@@ -53,10 +53,27 @@ def _size_kb(snap: Dict) -> int:
         return 0
 
 
+def _last_ok(snap: Dict, key: str) -> Dict:
+    best = {}
+    for k, ring in snap["rings"].items():
+        if not k.startswith(key + "|"):
+            continue
+        for r in reversed(ring):
+            if r.get("status") == "ok":
+                if not best or r["at"] > best["at"]:
+                    best = {"at": r["at"], "source": registry.source_name(key, k.split("|", 1)[1]), "as_of": r.get("as_of")}
+                break
+    return best
+
+
 def snapshot() -> Dict:
     snap = ledger.snapshot()
     fresh = _fresh()
     hosts = _hosts()
+    try:
+        checks = validate.run_all()
+    except Exception:
+        checks = {}
     items = []
     for it in registry.ITEMS:
         f = fresh.get(it.get("freshness") or "") or {}
@@ -79,6 +96,10 @@ def snapshot() -> Dict:
             "using_backup": using_backup, "independent_backup": registry.independent_backup(it),
             "sources": srcs, "ranking": rk, "learned": win, "on_fail": it.get("on_fail") or "",
             "candidates": registry.CANDIDATES.get(it["key"], []),
+            "use": registry.USES.get(it["key"], ""),
+            "last_ok": _last_ok(snap, it["key"]) or None,
+            "checks": checks.get(it["key"]) or [],
+            "check_status": validate.worst(checks.get(it["key"]) or []) if checks.get(it["key"]) else None,
         })
     now = time.time()
     infl = [{"item": registry.get(x["item"]).get("name", x["item"]), "source": registry.source_name(x["item"], x["source"]),
@@ -95,7 +116,11 @@ def snapshot() -> Dict:
                     "using_backup": sum(1 for i in items if i["using_backup"]), "single_source": len(single),
                     "inflight": len(infl), "memory_kb": _size_kb(snap),
                     "suggestions": sum(1 for i in items if (i["ranking"] or {}).get("suggest") or (i["learned"] or {}).get("suggest")),
-                    "failures": len(ledger.failbook())},
+                    "failures": len(ledger.failbook()),
+                    "checked": sum(1 for i in items if i["check_status"] in ("pass", "warn", "fail")),
+                    "check_fail": sum(1 for i in items if i["check_status"] == "fail"),
+                    "check_warn": sum(1 for i in items if i["check_status"] == "warn")},
+        "cross": validate.cross_results(),
         "items": items, "single_source": single, "inflight": infl,
         "events": list(reversed(snap["events"]))[:30], "diagnoses": _diags(),
         "improvements": planner.improvements(),

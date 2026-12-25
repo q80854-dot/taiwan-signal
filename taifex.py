@@ -386,6 +386,18 @@ def _item_date(key: str, out: Dict) -> Optional[str]:
     return None
 
 
+def _remember_fut(src: str, fut: Dict) -> None:
+    """跨來源比對用（12/25）：記下這個來源某天各法人的大台等效淨未平倉。只記數字、不影響採用哪份資料。"""
+    try:
+        from crawler import validate
+        for day in [fut] + list((fut or {}).get("history") or [])[-5:]:
+            its = (day or {}).get("items") or {}
+            vals = {w: it.get("equiv_net_oi") for w, it in its.items() if isinstance(it.get("equiv_net_oi"), (int, float))}
+            validate.remember("taifex_futures", src, (day or {}).get("date"), vals)
+    except Exception:
+        pass
+
+
 def _crawl(key: str, src: str, t0: float, out: Optional[Dict] = None, err: Optional[Exception] = None) -> None:
     """抓取模組紀錄（12/25）：成功時依資料日期分「正常／只拿到舊日期」；失敗依原因分「尚未公布／被驗證擋下／內容不對／失敗」。"""
     try:
@@ -441,6 +453,8 @@ def fetch_taifex() -> Dict:
                     if key == "options":
                         out["options_date"] = options_date(raw)
             _crawl(key, "taifex_openapi", t0, out)
+            if key == "futures":
+                _remember_fut("taifex_openapi", out.get("futures") or {})
         except Exception as e:
             out["errors"].append(f"{key}: {e}")
             (logger.info if isinstance(e, NoData) else logger.warning)(f"taifex {key}: {e}")
@@ -457,6 +471,7 @@ def fetch_taifex() -> Dict:
                 with _track("futures", "taifex_web"):
                     web = fetch_futures_web(day)
                 _crawl("futures", "taifex_web", t0, {"futures": web})
+                _remember_fut("taifex_web", web)
                 if web.get("items") and (web.get("date") or "") > (fut.get("date") or ""):
                     out["futures"] = web
                     out["futures_source"] = "期交所網站 CSV"
@@ -563,6 +578,8 @@ def apply_finmind(v: Dict) -> Dict:
                          as_of=_d, ms=(time.time() - t0) * 1000.0, err=None if _d else str(fm.get("error") or "沒有資料")[:120])
         except Exception:
             pass
+        if fm.get("ok"):
+            _remember_fut("finmind_fut", fm)
         if fm.get("ok") and fm.get("items") and fm["date"] > cur:
             v["futures"] = {"date": fm["date"], "items": fm["items"], "source": "finmind", "v": FUT_V}
             v["stale"] = [k for k in v.get("stale", []) if k != "futures"]

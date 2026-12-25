@@ -6,6 +6,7 @@
  "GET /": "public",
  "GET /api/admin/challenger": "owner",
  "GET /api/admin/challenger/export.csv": "owner",
+ "GET /api/admin/crawler": "owner",
  "GET /api/admin/data_gaps": "owner",
  "GET /api/admin/deliveries": "owner",
  "GET /api/admin/feedback": "owner",

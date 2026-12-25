@@ -6,19 +6,45 @@
     <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">維運中心</span>
       <button class="btn" style="margin-left:auto" onclick="fetchOps()">重新整理</button></div>
       <div class="panel-body"><div id="ops-sum" class="ops-sum" aria-live="polite">載入中…</div><div id="ops-grid" class="ops-grid"></div></div></div>
+    <!--owner-only:start（資料抓取監控：伺服器只送給站主；資料由 /api/admin/crawler 提供，也只給站主）-->
     <div class="panel card" id="crw-panel"><div class="panel-head"><div class="bar"></div><span class="panel-title">資料抓取監控</span>
-      <button class="btn" style="margin-left:auto" onclick="fetchCrawler()">重新整理</button></div>
+      <span class="crw-own">站主專用</span>
+      <button class="btn" style="margin-left:auto" onclick="fetchCrawler(true)">重新整理</button></div>
       <div class="panel-body">
+        <p class="crw-intro">網站用到的每一份外部資料都在這裡：拿到的是哪一天、該拿到哪一天、從哪個來源抓、抓回來的數字有沒有通過校驗、失敗時系統學到什麼。
+          數字一律以官方為準；系統只標出問題與建議，不會自己改數字或拿別的來源填補。</p>
         <div id="crw-kpi" class="crw-kpi" aria-live="polite">載入中…</div>
-        <div class="crw-tbl-wrap"><table class="crw-tbl" id="crw-tbl"><thead><tr><th scope="col">資料</th><th scope="col">資料日期／應有</th><th scope="col">狀態</th><th scope="col">最近一次抓取</th><th scope="col">備援</th><th scope="col">學到的公布時間</th></tr></thead><tbody></tbody></table></div>
-        <section class="crw-imp"><h4>從失敗學到的改善建議</h4><ol id="crw-imp" class="crw-imp-list"></ol></section>
+        <div class="crw-bar">
+          <div class="crw-filter" role="group" aria-label="篩選資料項目">
+            <button type="button" class="crw-chip" data-f="all" aria-pressed="true">全部</button>
+            <button type="button" class="crw-chip" data-f="issue" aria-pressed="false">有問題</button>
+            <button type="button" class="crw-chip" data-f="check" aria-pressed="false">校驗未通過</button>
+            <button type="button" class="crw-chip" data-f="single" aria-pressed="false">單一來源</button>
+            <button type="button" class="crw-chip" data-f="backup" aria-pressed="false">用備援中</button>
+          </div>
+          <span id="crw-at" class="crw-at"></span>
+        </div>
+        <div class="crw-tbl-wrap"><table class="crw-tbl" id="crw-tbl"><caption class="sr-only">各項外部資料的抓取與校驗狀態，點一列看細節</caption>
+          <thead><tr><th scope="col">資料與用途</th><th scope="col">資料日期／應有</th><th scope="col">新鮮度</th><th scope="col">校驗</th><th scope="col">最近一次抓取</th><th scope="col">最後成功</th><th scope="col">備援</th></tr></thead><tbody></tbody></table></div>
+        <p class="crw-hint">點任一列可展開：各來源連線狀況與成績、每一項校驗的細節、學到的公布時間、可接上的合法第二來源。</p>
+        <div class="crw-two">
+          <section class="crw-imp"><h4>從失敗學到的改善建議</h4><ol id="crw-imp" class="crw-imp-list"></ol></section>
+          <section class="crw-imp"><h4>跨來源比對（同一天兩個來源都有時）</h4><ul id="crw-cross" class="crw-imp-list"></ul></section>
+        </div>
         <div class="crw-cols">
           <section><h4>處理中</h4><ul id="crw-infl" class="crw-list"></ul></section>
           <section><h4>變化與學習紀錄</h4><ul id="crw-ev" class="crw-list"></ul></section>
           <section><h4>診斷包（失敗樣本）</h4><ul id="crw-diag" class="crw-list"></ul></section>
         </div>
+        <dl class="crw-legend" aria-label="狀態說明">
+          <div><dt><span class="crw-st" data-st="ok">正常</span></dt><dd>日期符合應有日期／抓取成功</dd></div>
+          <div><dt><span class="crw-st" data-st="late">落後</span></dt><dd>還沒拿到應有日期；官方尚未公布或只拿到舊資料也標這個顏色</dd></div>
+          <div><dt><span class="crw-st" data-st="fail">異常</span></dt><dd>被站方驗證擋下、內容不對、校驗不通過或日期異常</dd></div>
+          <div><dt><span class="crw-st" data-st="skip">未檢查</span></dt><dd>記憶體內還沒有這份資料，或這項沒有校驗規則</dd></div>
+        </dl>
         <p class="mut crw-foot" id="crw-mode"></p>
       </div></div>
+    <!--owner-only:end-->
     <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">系統工具（站主維運）</span></div>
       <div class="panel-body">
         <div id="tools-status" class="mut" style="font-size:13px;line-height:1.9">載入中…</div>

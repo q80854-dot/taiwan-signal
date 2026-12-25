@@ -118,6 +118,9 @@ CANDIDATES: Dict[str, List[str]] = {
     "typhoon": ["國家災防中心 CAP 示警（需會員登入，能否程式介接未驗證）"],
 }
 
+# 這份資料在網站上用在哪裡（給站主看，判斷缺了會影響什麼）
+USES: Dict[str, str] = {'tse_quote': '全市場掃描的收盤價、成交量、漲跌；選股與風控的基礎', 'otc_quote': '上櫃股票的收盤價、成交量、漲跌', 'inst': '個股籌碼分數（外資、投信、自營商買賣超）', 'foreign': '大盤頁外資金額、市場氣氛判斷', 'margin': '融資餘額變化（市場過熱／斷頭風險觀察）', 'foreign_holding': '個股外資持股比率', 'taifex_futures': '期貨籌碼：外資、投信、自營商台指期淨部位', 'taifex_options': '選擇權籌碼：三大法人買權、賣權淨部位', 'taifex_pcr': 'Put/Call 比（市場避險情緒）', 'taifex_large': '大額交易人前五／前十大淨部位', 'news_tse': '重大訊息通知（上市）', 'news_otc': '重大訊息通知（上櫃）', 'monthly_revenue': '基本面：月營收年增、月增', 'financials': '基本面：獲利品質、毛利率等', 'taiex': '加權指數，判斷大盤狀態與是否開新倉', 'intraday': '盤中即時報價、警示（站主）', 'vix': '美股恐慌指數，過高時停開新倉', 'ohlcv': '日 K 歷史，技術指標與回測', 'holidays': '判斷今天是否交易日、排程是否執行', 'typhoon': '颱風臨時休市判斷', 'dividend': '除權息日與還原價', 'tdcc': '集保股權分散（大戶、散戶持股）'}
+
 _BY_KEY = {it["key"]: it for it in ITEMS}
 
 
@@ -144,6 +147,8 @@ def independent_backup(item: Dict) -> bool:
 
 
 def source_name(item_key: str, sid: str) -> str:
+    if sid == "_validate":
+        return "資料校驗"
     for s in get(item_key).get("sources") or []:
         if s["id"] == sid:
             return s["name"]
