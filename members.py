@@ -172,6 +172,9 @@ def ensure_tables():
             id TEXT PRIMARY KEY, sub TEXT, at TEXT, kind TEXT, title TEXT, body TEXT, code TEXT, read INTEGER DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS idx_member_notes_sub ON member_notes(sub, at);
+        CREATE TABLE IF NOT EXISTS member_drawings (
+            sub TEXT, code TEXT, data TEXT, rev INTEGER, updated_at TEXT, PRIMARY KEY (sub, code)
+        );
         CREATE TABLE IF NOT EXISTS member_consent (
             sub TEXT, ver TEXT, at TEXT, PRIMARY KEY (sub, ver)
         );
@@ -1793,7 +1796,7 @@ def admin_member_delete():
 # ★ 2026-12-03（全站檢視：使用者不能自己刪帳號；站主刪除時漏掉意見回饋）：一個函式刪完這個人的所有資料，
 # 站主刪除與本人刪除共用，之後新增個人資料表只要加進這份清單。
 MEMBER_TABLES = ("member_watch", "member_groups", "member_status", "member_prefs", "member_alerts",
-                 "member_notes", "member_consent", "login_events", "members")
+                 "member_drawings", "member_notes", "member_consent", "login_events", "members")
 
 
 def _ensure_feedback_table():
@@ -2319,6 +2322,50 @@ def my_alerts_remove():
         return jsonify({"error": "代號格式不正確"}), 400
     remove_alert(request.member["sub"], code)
     return jsonify({"ok": True})
+
+
+@bp.route("/api/my/drawings", methods=["GET"])
+@login_required
+def my_drawings_get():
+    """K 線畫線（12/26）：只回登入者自己的，沒有任何讀別人畫線的路徑。"""
+    import drawings
+    code = str(request.args.get("code", "")).strip().upper()
+    if not _CODE_RE.match(code):
+        return jsonify({"error": "代號格式不正確"}), 400
+    try:
+        ensure_tables()
+        with _store()._conn() as conn:
+            return jsonify(drawings.load(conn, request.member["sub"], code))
+    except Exception as e:
+        logger.warning(f"my_drawings_get: {type(e).__name__}")       # 不印內容
+        return jsonify({"error": "畫線暫時讀不到"}), 503
+
+
+@bp.route("/api/my/drawings", methods=["PUT"])
+@login_required
+def my_drawings_put():
+    import drawings
+    j = request.get_json(silent=True)
+    j = j if isinstance(j, dict) else {}
+    code, rev = str(j.get("code") or "").strip().upper(), j.get("rev")
+    if not _CODE_RE.match(code) or isinstance(rev, bool) or not isinstance(rev, int) or rev < 0:
+        return jsonify({"error": "格式不正確"}), 400
+    try:
+        items = drawings.clean(j.get("items"))
+    except drawings.Bad as e:
+        return jsonify({"error": str(e)}), 400
+    try:
+        ensure_tables()
+        with _store()._conn() as conn:
+            st, r = drawings.save(conn, request.member["sub"], code, rev, items, _now())
+    except Exception as e:
+        logger.warning(f"my_drawings_put: {type(e).__name__}")
+        return jsonify({"error": "畫線沒有存成功，請稍後再試"}), 503
+    if st == "full":
+        return jsonify({"error": f"最多儲存 {drawings.MAX_CODES} 檔股票的畫線"}), 400
+    if st == "conflict":
+        return jsonify(dict(r, error="另一台裝置改過這檔的畫線", conflict=True)), 409
+    return jsonify(dict(r, ok=True))
 
 
 @bp.route("/api/my/notifications", methods=["GET"])

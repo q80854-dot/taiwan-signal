@@ -24,6 +24,8 @@ ADDED_AFTER_SPLIT = [
     ["/api/admin/recon", ["GET", "HEAD", "OPTIONS"], "api_admin_recon"],   # 12/26 數字對照（站主唯讀）
     ["/api/admin/scan_funnel/stocks", ["GET", "HEAD", "OPTIONS"], "api_admin_scan_funnel_stocks"],   # 12/26 漏斗逐檔（站主唯讀）
     ["/api/admin/scan_funnel", ["GET", "HEAD", "OPTIONS"], "api_admin_scan_funnel"],   # 12/08 篩選漏斗站主檢查
+    ["/api/my/drawings", ["GET", "HEAD", "OPTIONS"], "members.my_drawings_get"],   # 12/26 K 線畫線（本人）
+    ["/api/my/drawings", ["OPTIONS", "PUT"], "members.my_drawings_put"],
     ["/api/intraday/kline", ["GET", "HEAD", "OPTIONS"], "api_intraday_kline"],   # 12/08 加權指數當日 K 線
     ["/api/quotes/live", ["GET", "HEAD", "OPTIONS"], "api_quotes_live"],   # 12/09 重點清單 30 秒報價
     # 12/24 交易安全中心（S 階段：TOTP、交易登入；不下單）

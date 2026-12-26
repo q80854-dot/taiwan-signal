@@ -1,0 +1,37 @@
+<style id="kl-draw">
+/* 2026-12-26 K 線第 2 階段：畫線工具列與圖上感應區 */
+#v5-dr .dr-hit{fill:none;stroke:transparent;stroke-width:22;pointer-events:stroke;cursor:move;touch-action:none}
+#v5-dr .dr-hf{fill:transparent;stroke:none;pointer-events:all}
+#v5-dr rect[data-new]{cursor:crosshair}
+#v5-dr .dr-hd{fill:var(--s1);stroke-width:2}
+#v5-drbar{padding:0 20px}
+#v5-drs{pointer-events:none}
+#v5-dr text.dr-lb{font:500 11px/1 var(--mono);paint-order:stroke;stroke:var(--s1);stroke-width:3px;stroke-linejoin:round}
+#v5-dr text.dr-tx{font:600 12.5px/1 var(--sans);paint-order:stroke;stroke:var(--s1);stroke-width:3px;stroke-linejoin:round}
+#v5-drbar .dr-t{display:flex;flex-wrap:wrap;gap:2px;padding:6px 0}
+#v5-drbar .dr-t button{min-width:52px;height:48px;padding:4px 6px;border:1px solid transparent;border-radius:8px;background:none;color:var(--t2);font:500 12px/1.2 var(--sans);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
+#v5-drbar .dr-t svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+#v5-drbar .dr-t button:hover{background:var(--s2);color:var(--ink)}
+#v5-drbar .dr-t button.on{border-color:var(--ink);background:var(--s2);color:var(--ink)}
+#v5-drbar button:disabled{opacity:.4;cursor:not-allowed}
+#v5-drbar button:focus-visible,#v5-drtx:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+#v5-drbar .dr-m{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-height:44px;padding:4px 0;font:400 13px/1.5 var(--sans);color:var(--t2)}
+#v5-drbar .dr-m b{color:var(--ink);font-weight:600}
+#v5-drbar .dr-a{height:36px;padding:0 14px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--ink);font:500 13px/1 var(--sans);cursor:pointer}
+#v5-drbar .dr-ok{background:var(--ink);border-color:var(--ink);color:var(--s1)}
+#v5-drbar .dr-x{color:var(--kl-err)}
+#v5-drbar .dr-sw{display:flex;flex-wrap:wrap}
+#v5-drbar .dr-sw button{min-width:34px;height:36px;padding:0 6px;border:1px solid transparent;border-radius:8px;background:none;color:var(--t2);font:500 13px/1 var(--sans);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+#v5-drbar .dr-sw i{width:16px;height:16px;border-radius:50%}
+#v5-drbar .dr-sw button.on{border-color:var(--ink);color:var(--ink)}
+#v5-drtx{flex:1 1 200px;min-width:0;height:36px;box-sizing:border-box;padding:0 10px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--ink);font:400 14px/1 var(--sans)}
+#v5-drbar .dr-note{margin:4px 0;font:400 12.5px/1.6 var(--sans);color:var(--amber)}
+#v5-drbar .dr-note button{border:0;background:none;padding:6px;color:var(--ink);text-decoration:underline;font:inherit;cursor:pointer}
+@media (max-width:640px){
+  #v5-drbar{scroll-margin-top:170px;padding:0 16px}
+  #v5-drbar .dr-t{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+  #v5-drbar .dr-t button{min-width:0;padding:4px 0}
+  #v5-drbar .dr-a{height:44px}#v5-drtx{font-size:16px;height:44px}
+  #v5-drbar .dr-sw button{height:44px}
+}
+</style>

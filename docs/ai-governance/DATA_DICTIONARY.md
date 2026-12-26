@@ -119,3 +119,19 @@
 - **Point-in-time 欄位**（`available_time`/`event_time`/`data_version`/`quality_status` 等）
   尚未全面落地；目前訊號 provenance 已有 `config_hash`/`strategy_version`（TS-GOV-001）。
 - 全球市場的多市場單位適配（`SHARES_PER_LOT`、幣別、合約乘數）尚未抽象化（Phase 6）。
+
+## 會員 K 線畫線（2026-12-26，`member_drawings`）
+
+每人每檔一列，主鍵 `sub`＋`code`；`GET`／`PUT /api/my/drawings`，只讀寫登入者自己的，沒有站主讀取端點；刪除帳號時一起刪。
+
+| 欄位 | 型別 | 意義 |
+|---|---|---|
+| `sub`、`code` | TEXT | 會員識別碼、股票代號 |
+| `data` | TEXT（JSON 陣列） | 圖形清單，最多 50 個、16 KB |
+| `rev` | INTEGER | 版本號，從 1 起每次存檔加 1；`PUT` 帶的版本和資料庫不同時回 409，不覆蓋 |
+| `updated_at` | TEXT | 最後存檔時間 |
+
+每個圖形：`t` 種類（`tl` 趨勢線、`ray` 射線、`h` 水平線、`v` 垂直線、`ch` 平行通道、`rect` 矩形、`fib` 斐波那契、`txt` 文字）、
+`p` 錨點 `[[日期, 價格], …]`、`c` 顏色編號 0～8、`w` 粗細 1～3、`x` 文字（只有 `txt`，最多 80 字）、
+`r` 畫的當下第一個錨點那天的收盤（圖上那一份還原價；錨點在最新一根時不存）。之後同一天的收盤和 `r` 差超過 0.2%，
+代表還原價因除權息重算過，前端只提醒，不自動移動使用者畫的線。

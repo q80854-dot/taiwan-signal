@@ -91,6 +91,7 @@
  "GET /api/material_news": "member",
  "GET /api/me": "public",
  "GET /api/my/alerts": "member",
+ "GET /api/my/drawings": "member",
  "GET /api/my/feedback": "member",
  "GET /api/my/notifications": "member",
  "GET /api/my/prefs": "member",
@@ -192,5 +193,6 @@
  "POST /auth/logout_all": "public",
  "POST /webhook/telegram": "closed",
  "PUT /api/my/alerts": "member",
+ "PUT /api/my/drawings": "member",
  "PUT /api/my/prefs": "member"
 }
