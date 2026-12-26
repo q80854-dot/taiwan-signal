@@ -160,7 +160,8 @@ def snapshot() -> Dict:
         for s in it["sources"]:
             h = hosts.get(s["host"]) or {}
             srcs.append({"id": s["id"], "name": s["name"], "tier": s["tier"], "note": s.get("note") or "", "host": s["host"],
-                         "host_state": h.get("state"), "host_rate": h.get("success_rate"), "host_err": h.get("last_err")})
+                         "host_state": h.get("state"), "host_rate": h.get("success_rate"), "host_err": h.get("last_err"),
+                         "licence": registry.licence(s["id"])})
         first = it["sources"][0]["id"] if it["sources"] else None
         using_backup = bool(last.get("source") and last.get("status") == "ok" and last["source"] != first)
         recent = _recent(it["key"], snap)
@@ -193,6 +194,7 @@ def snapshot() -> Dict:
                             if ok_days else None)
         row["quality"] = quality.item(daily, days)
         row["audience"] = registry.audience(it["key"])
+        row["member_c"] = registry.member_c(it["key"])
         items.append(row)
     now = time.time()
     infl = [{"item": registry.get(x["item"]).get("name", x["item"]), "source": registry.source_name(x["item"], x["source"]),
@@ -229,6 +231,8 @@ def snapshot() -> Dict:
         "incidents": incs, "proposals": props, "hosts": _host_rows(hosts),
         "quality": qsum, "site_guard": _site_guard(),
         "audience_note": registry.AUDIENCE_NOTE,
+        "licence_note": registry.LICENCE_NOTE,
+        "member_c_other": list(registry.MEMBER_C_OTHER),
         "cross": validate.cross_results(),
         "items": items, "single_source": single, "inflight": infl,
         "events": list(reversed(snap["events"]))[:30], "diagnoses": _diags(),

@@ -26,6 +26,7 @@ function _crwCells(i,days){const today=days.length-1;
       return `<span class="crw-c" data-st="${off?'off':escH(c.st||'none')}" data-kind="${escH(dd.kind||'')}"${k===today?' data-today="1"':''} title="${escH(_crwCellTip(i,c,dd))}"></span>`;}).join('')+'</div>';}
 function _crwRow(i,days){const h=i.health||{},last=i.last||{},lok=i.last_ok||{};
   const tags=[];if(i.using_backup)tags.push('<span class="crw-tag" data-k="backup">最近由備援取得</span>');
+  if((i.member_c||{}).state==='primary')tags.push('<span class="crw-tag" data-k="lic" title="'+escH(i.member_c.why||'')+'">會員看得到研究級來源</span>');
   tags.push(i.independent_backup?'<span class="crw-tag">有獨立備援</span>':(i.sources||[]).length>1?'<span class="crw-tag" data-k="single">只有同機構備援</span>':'<span class="crw-tag" data-k="single">單一來源</span>');
   const cur=i.using_backup?last.source:(lok.source||((i.sources||[])[0]||{}).name||'—');
   const late=i.status==='late'&&i.date&&i.expected?'落後':'';

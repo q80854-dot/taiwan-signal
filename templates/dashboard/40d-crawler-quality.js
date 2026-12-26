@@ -34,6 +34,17 @@ function _crwAudDetail(i){const a=i.audience;if(!a)return '<p class="mut">還沒
   return '<div class="crw-tw"><table class="crw-audt"><tbody>'+['visitor','member','owner'].map(w=>{const x=a[w]||{};const on=x.on===1||x.on===true?'1':x.on==='i'?'i':'0';
     return `<tr><td>${_CRW_WHO[w]}</td><td><span class="crw-aud"><span data-on="${on}">${on==='1'?'✓ 看得到':on==='i'?'△ 只看得到結果':'✕ 看不到'}</span></span></td><td>${escH(x.where||'—')}</td></tr>`;}).join('')
     +'</tbody></table></div>';}
+// 12/26 使用範圍：A 可給會員、B 改管道後可給會員、C 只做站主研究（站主指示：沒有對外授權的來源只做研究與訓練、不轉傳、不做商業用途、要驗證）
+function _crwLicOther(d){const el=document.getElementById('crw-lic-other');if(!el)return;const o=(d||{}).member_c_other||[];
+  el.innerHTML=o.length?'<p class="crw-help">不在上表、會員也看得到的研究級內容（等你決定）：</p><ul class="crw-lic-list">'+o.map(t=>`<li>${escH(t)}</li>`).join('')+'</ul>':'';}
+const _CRW_MC={primary:'會員現在看得到的內容，來自「只做站主研究」的來源',fallback:'主來源失敗時，會員會看到來自「只做站主研究」來源的內容',guarded:'已擋住'};
+function _crwLicDetail(i){const ss=i.sources||[];if(!ss.length)return '<p class="mut">—</p>';
+  const mc=i.member_c;
+  return '<div class="crw-tw"><table class="crw-audt"><tbody>'+ss.map(s=>{const l=s.licence||{};
+    return `<tr><td>${escH(s.name)}</td><td><span class="crw-lic" data-g="${escH(l.grade||'')}">${escH(l.grade?l.grade+'　'+l.label:'未登記')}</span></td><td>${escH(l.basis||'—')}</td></tr>`;}).join('')
+    +'</tbody></table></div>'
+    +(mc?`<p class="crw-lic-note" data-s="${escH(mc.state)}"><b>${escH(_CRW_MC[mc.state]||mc.state)}：</b>${escH(mc.why||'')}${mc.state==='guarded'?'':'。怎麼處理等你決定（見 12/26 交給你的分析文件）。'}</p>`
+        :'<p class="crw-none">會員看到的內容都來自可給會員的來源，或要改管道的官方來源。</p>');}
 function _crwQDetail(i){const q=i.quality;if(!q)return '<p class="mut">—</p>';
   return `<dl class="crw-kv"><dt>正確率</dt><dd>${_crwP(q.accuracy_pct)}${q.checked_days?`（校驗 ${q.checked_days} 天：需人工確認 ${q.warn_days||0}、失敗 ${q.fail_days||0}）`:'（還沒有校驗紀錄）'}</dd>`
     +`<dt>完整度</dt><dd>${_crwP(q.complete_pct)}${q.trade_days?`（${q.got_days}／${q.trade_days} 個交易日）`:''}</dd>`

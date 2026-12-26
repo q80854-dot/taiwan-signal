@@ -1220,6 +1220,8 @@ html[data-theme=dark] .wtabs button.on{background:var(--navy2);border-color:var(
 .econ-day{font-size:12.5px;font-weight:700;color:var(--t2);background:var(--wash);padding:6px 14px}
 .econ-row{display:grid;grid-template-columns:50px 1fr;gap:10px;align-items:start;padding:9px 14px;border-bottom:1px solid var(--line)}
 .econ-row:last-child{border-bottom:none}
+.econ-src{margin:0;padding:10px 14px;border-top:1px solid var(--line);font-size:11.5px;line-height:1.6;color:var(--t3)}
+.econ-src a,.c11-src a{color:inherit;text-decoration:underline}
 .econ-tm{font-size:12px;color:var(--t3);font-variant-numeric:tabular-nums;padding-top:1px}
 .econ-ev{min-width:0}
 .econ-ev .nm{font-size:13.5px;line-height:1.35}
@@ -3377,6 +3379,16 @@ html[data-theme=dark] .s8-note{background:rgba(242,197,92,.12);color:#f2d38a}
 #crw-panel .crw-aud span[data-on="i"],#crw-drawer .crw-aud span[data-on="i"]{color:var(--t2);border-style:dotted}
 #crw-panel .crw-own-note{display:flex;gap:8px;align-items:flex-start;font-size:12px;color:var(--t2);background:var(--s2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:0 0 12px}
 #crw-drawer .crw-audt td:first-child{white-space:nowrap;font-weight:600}
+/* 12/26：使用範圍（A 可給會員／B 改管道後可給會員／C 只做站主研究）；用字母與文字區分，不只靠顏色 */
+#crw-drawer .crw-lic{display:inline-flex;font-size:11px;line-height:1.6;padding:0 6px;border-radius:4px;border:1px solid var(--line2);white-space:nowrap;color:var(--t2)}
+#crw-drawer .crw-lic[data-g="A"]{color:var(--t1);background:var(--s2);font-weight:600}
+#crw-drawer .crw-lic[data-g="B"]{border-style:dotted}
+#crw-drawer .crw-lic[data-g="C"]{border-style:dashed;border-color:var(--warn);color:var(--warn)}
+#crw-drawer .crw-lic-note{font-size:12px;line-height:1.6;color:var(--t2);margin:8px 0 0;padding:6px 10px;border-left:2px solid var(--line2)}
+#crw-drawer .crw-lic-note[data-s="primary"]{border-left-color:var(--warn);color:var(--t1)}
+#crw-panel .crw-tag[data-k="lic"]{border-color:var(--warn);color:var(--warn);border-style:dashed}
+#crw-panel .crw-lic-list{margin:2px 0 10px;padding-left:1.5em;list-style:disc;font-size:12px;line-height:1.8;color:var(--t2)}
+#crw-panel .crw-lic-list li{list-style:disc;margin:0;padding:0}
 /* 12/26：資料品質與效率 */
 #crw-panel .crw-qk-row{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-bottom:12px}
 #crw-panel .crw-qk{border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:2px;min-width:0;border-top:3px solid var(--line2)}
@@ -5019,6 +5031,11 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-26（資料來源的使用範圍、出處標示）</b></p>
+          <p>・<b>依你的指示訂了一條規則</b>：沒有對外授權的來源，只做站主研究與訓練，不轉傳、不做商業用途，用之前要先和官方資料比對。每個來源分成三級：A 可給會員、B 改用開放資料管道後可給會員、C 只做站主研究。逐項依據在我交給你的分析文件（沒有放進程式庫）。</p>
+          <p>・<b>抓取監控</b>：點開每份資料，新增「使用範圍」一段，列出每個來源的分級；會員現在還看得到研究級來源的項目，表格上會標「會員看得到研究級來源」，表格下方另列不在表內的幾項（國際行情看板、分析師共識、每日報告的國際行情、全球市場重大波動公告等）。<b>這次只做標示，會員看到的內容沒有改</b>，怎麼收要等你決定。</p>
+          <p>・<b>補上出處標示</b>：財經日曆加上 FRED 規定的聲明與條款連結；每日報告用到 CoinGecko 報價時標示出處；個股研究的集保資料寫明「集保結算所」；服務條款新增「資料來源與授權」。</p>
+          <p>・<b>防回退</b>：新增自動測試，之後如果有人把研究級來源接到會員看得到的資料上，測試會先擋下來。</p>
           <p><b>2026-12-26（只能用 Google 登入、登入前先同意、防止資料被抓去訓練 AI）</b></p>
           <p>・<b>登入只有 Google 一條路</b>：以前沒有 Google 登入、但後台密碼還有效時也能通過登入牆（Google 登出後還能繼續用到後台登入過期），現在拿掉；Google 登出時，這個瀏覽器的後台登入一起作廢，你按「登出所有裝置」則所有後台登入都作廢。正式環境不再接受 REQUIRE_LOGIN=0（關掉登入牆）與 OWNER_FAIL_OPEN=1（人人都是站主）這兩個開關，設了也沒用，健檢會提醒你刪掉。</p>
           <p>・<b>站主可以再綁 Google 帳號編號（選用）</b>：在 Render 設 OWNER_SUBS（純數字編號，可在「我的帳號」看到），之後要信箱和編號都對才算站主。沒設定就維持只比對信箱。填錯格式時沒有人會被認成站主，健檢與資安風控面板會標紅。</p>
@@ -5454,6 +5471,9 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
             <thead id="crw-thead"></thead><tbody id="crw-body"><tr><td class="crw-empty">載入中…</td></tr></tbody></table></div>
           <p class="crw-help">「誰看得到」：✓ 看得到這份資料、△ 只看得到用它算出來的結果（例如掃描名單），✕ 看不到；滑過或點開細節看是哪些頁面。
             會員之間的自選股內容彼此看不到（站主也不看）。</p>
+          <p class="crw-help">「使用範圍」（點開一列看每個來源）：A 有明確的開放授權，可以給會員看；B 是官方公開資料，但目前從網站報表取得，改用開放資料管道（或取得同意）後可以給會員；
+            C 沒有對外顯示或商業使用的授權，只做站主研究與訓練，用之前先和官方資料比對。標「會員看得到研究級來源」的項目，等你決定怎麼處理。</p>
+          <div id="crw-lic-other"></div>
           <p class="crw-help">格子是每天最後的結果：當天有一次成功就算正常；晚於設定公布時間 60 分鐘以上才拿到算晚到。
             每日紀錄從 12/25 開始累積，之前的日子顯示空格，不補值。</p>
         </section>
@@ -6488,7 +6508,7 @@ function _ownershipHtml(d){
   const cards=[];
   if(FH&&FH.ratio!=null)cards.push(['外資及陸資持股比率',FH.ratio+'%',(FH.date?String(FH.date).replace(/^(\d{4})(\d{2})(\d{2})$/,'$2/$3')+' ':'')+(FH.ceiling!=null?'投資上限 '+FH.ceiling+'%':'')+(FH.stale?'（沿用前次資料）':'')]);
   if(BD&&BD.ratio!=null)cards.push(['董監事持股比率',BD.ratio+'%',BD.pledge_pct!=null?'設質 '+BD.pledge_pct+'%':'內部人']);
-  if(DP&&DP.big_pct!=null)cards.push(['集保大戶持股（≥400 張）',DP.big_pct+'%',(DP.date?DP.date+' 集保':'')+(DP.stale?'（沿用前次資料）':'')]);
+  if(DP&&DP.big_pct!=null)cards.push(['集保大戶持股（≥400 張）',DP.big_pct+'%',(DP.date?DP.date+' 集保結算所':'資料來源：集保結算所')+(DP.stale?'（沿用前次資料）':'')]);
   if(DP&&DP.small_pct!=null)cards.push(['散戶持股（≤10 張）',DP.small_pct+'%',DP.holders?_fmtN(DP.holders,0)+' 股東人數':'']);
   if(!cards.length)return '';
   const cols=cards.length;
@@ -7964,7 +7984,7 @@ function r7Draw(){
     ${r9Hero(R,tw,ix,twClosed,twDD)}</div>
     ${S.map(s=>`<section id="${s.id}"><span class="r7-no">${s.no} · ${s.t}</span><h3>${s.h}</h3>${s.body}</section>`).join('')}
     ${isToday?'':'<div class="o-lbl">歷史報告只顯示當日存檔的內容（市場摘要、系統解讀、國際盤勢、重大訊息）。</div>'}
-    <div class="o-foot" style="background:var(--s2);margin-top:0"><b>i</b><span>${note.length?v5E(note.join(' '))+' ':''}本報告由系統依產生當時可取得的資料自動產生（下方資金、類股、技術面區塊為開啟頁面時的最新資料）${(R.missing||[]).length?'；暫缺：'+v5E(R.missing.join('、')):''}，不構成投資建議。</span></div></article>`;
+    <div class="o-foot" style="background:var(--s2);margin-top:0"><b>i</b><span>${note.length?v5E(note.join(' '))+' ':''}本報告由系統依產生當時可取得的資料自動產生（下方資金、類股、技術面區塊為開啟頁面時的最新資料）${(R.missing||[]).length?'；暫缺：'+v5E(R.missing.join('、')):''}${(F.sections||[]).some(s=>(s.items||[]).some(it=>it.source==='coingecko'))?'；加密貨幣報價 Powered by <a href="https://www.coingecko.com/" target="_blank" rel="noopener noreferrer">CoinGecko</a>':''}，不構成投資建議。</span></div></article>`;
   const sg=((L.s||{}).active_signals)||[],am=((L.inf||{}).foreign_amount||{}).amounts||{};
   const hl=`<section class="o-card o-dark"><div class="o-ch"><div><h2>重點</h2><span class="o-mt">${v5E(R.date.slice(5).replace('-','/'))} ${post?'收盤':'盤前'}</span></div></div><div class="o-cb">
     <div class="o-row2" style="align-items:center"><span style="flex:1;color:#a1a1a8;font-size:13px">加權指數</span><b style="font-weight:500" class="${v5C(ix.raw_chg)}">${v5E(ix.value||'—')} ${v5E(ix.chg||'')}</b></div>
@@ -8042,8 +8062,10 @@ function c10N(v,u){const n=Number(v);if(v==null||!isFinite(n))return '—';u=u||
   if(u==='人'&&Math.abs(n)>=1e4)return v5F(n/1e4,1)+' 萬人';
   if(u.startsWith('%'))return v5FP(n,2);
   return (Number.isInteger(n)?v5F(n,0):v5F(n,2))+(u?' '+u:'');}
+// 12/26 FRED API 使用條款要求：顯眼處放這句指定聲明、附條款連結（服務條款頁另載明使用者受其拘束）。ADP 數列依其標籤標示出處
+const _FRED_NOTE='<span lang="en">This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.</span> <a href="https://fred.stlouisfed.org/docs/api/terms_of_use.html" target="_blank" rel="noopener noreferrer">FRED® API 使用條款</a>；ADP 民間就業：Source: Automatic Data Processing, Inc. via FRED®';
 function c11Src(){const ec=(_x7.c||{}).ec||{},src=ec.sources||{};
-  return `美國總經數據：${src.fmp?'FMP 財經日曆（含市場預測值）':src.fred?'FRED 聯準會經濟資料庫（提供前值與公布值，不含市場預測值）':ec.status==='fetch_failed'?'資料來源這次抓不到，稍後自動重試':'暫不提供'}${ec.stale&&ec.at?` · 來源這次抓不到，沿用 ${v5E(new Date(ec.at*1e3+8*3600e3).toISOString().slice(5,16).replace('T',' ').replace('-','/'))} 的資料`:''}${Object.entries(ec.stale_sources||{}).map(([k,t])=>` · ${k==='fmp'?'FMP':'FRED'} 本次未取得，沿用 ${v5E(new Date(t*1e3+8*3600e3).toISOString().slice(5,16).replace('T',' ').replace('-','/'))} 的資料`).join('')} · 期權結算依期交所規則推算（遇休市順延） · FOMC 依聯準會公布日程 · 台灣央行依央行新聞稿 · 休市：證交所開休市日期（美股依交易所規則推算） · 除權息、營收：證交所／櫃買中心`;}
+  return `美國總經數據：${src.fmp?'FMP 財經日曆（含市場預測值）':src.fred?'FRED 聯準會經濟資料庫（提供前值與公布值，不含市場預測值）':ec.status==='fetch_failed'?'資料來源這次抓不到，稍後自動重試':'暫不提供'}${ec.stale&&ec.at?` · 來源這次抓不到，沿用 ${v5E(new Date(ec.at*1e3+8*3600e3).toISOString().slice(5,16).replace('T',' ').replace('-','/'))} 的資料`:''}${Object.entries(ec.stale_sources||{}).map(([k,t])=>` · ${k==='fmp'?'FMP':'FRED'} 本次未取得，沿用 ${v5E(new Date(t*1e3+8*3600e3).toISOString().slice(5,16).replace('T',' ').replace('-','/'))} 的資料`).join('')} · 期權結算依期交所規則推算（遇休市順延） · FOMC 依聯準會公布日程 · 台灣央行依央行新聞稿 · 休市：證交所開休市日期（美股依交易所規則推算） · 除權息、營收：證交所／櫃買中心${src.fred?' · '+_FRED_NOTE:''}`;}
 // 這一週超出美國總經資料的時間窗時明講（不是沒有數據公布）
 function c16Out(mon,sun){const w=(((_x7.c||{}).ec)||{}).window;if(!w||!w.from||!w.to||(mon>=w.from&&sun<=w.to))return '';return `<b>美國總經數據目前只提供 ${c16Md(w.from)} – ${c16Md(w.to)}，這週${mon>w.to||sun<w.from?'不在':'部分不在'}範圍內。</b> `;}
 function c7Set(k,v){_x7[k]=v;c7Draw();}
@@ -9591,7 +9613,7 @@ function v5TabChip(){
       <div style="overflow-x:auto"><table class="r-t"><thead><tr><th>日期</th><th>融資</th><th>增減</th><th>融券</th><th>增減</th></tr></thead><tbody>${rows}</tbody></table></div></div>`);})():'';
   const mg=(fm&&fm.margin&&fm.margin.latest)||{},m0=d.margin||{},dp=d.dispersion||{};
   const mgOff=fm&&fm.margin&&fm.margin.fallback==='official';
-  const mgC=v5Card('o-c4','信用交易與股權分散',`${mgOff?(mg.date?'融資券 官方 '+v5E(mg.date.slice(5).replace('-','/')):'融資券 官方最新一期（未附日期）'):v5E((mg.date||'').slice(5).replace('-','/'))}${dp.date?' · 集保 '+v5E(String(dp.date).slice(4,6)+'/'+String(dp.date).slice(6,8))+(dp.stale?'（沿用前次）':''):''}`,`<div style="display:flex;flex-direction:column;gap:14px"><div class="o-inset" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+  const mgC=v5Card('o-c4','信用交易與股權分散',`${mgOff?(mg.date?'融資券 官方 '+v5E(mg.date.slice(5).replace('-','/')):'融資券 官方最新一期（未附日期）'):v5E((mg.date||'').slice(5).replace('-','/'))}${dp.date?' · 集保結算所 '+v5E(String(dp.date).slice(4,6)+'/'+String(dp.date).slice(6,8))+(dp.stale?'（沿用前次）':''):''}`,`<div style="display:flex;flex-direction:column;gap:14px"><div class="o-inset" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
     <div class="o-stat">融資餘額<b>${v5F(mg.margin??m0.margin_balance,0)}</b></div><div class="o-stat">融資增減<b class="${v5C(mg.margin_chg)}">${v5S(mg.margin_chg)}</b></div><div class="o-stat">使用率<b>${v5FP(fm&&fm.margin?fm.margin.margin_use_pct:null,1)}</b></div>
     <div class="o-stat">融券餘額<b>${v5F(mg.short??m0.short_balance,0)}</b></div><div class="o-stat">券資比<b>${v5Num(mg.short)!=null&&v5Num(mg.margin)>0?v5FP(mg.short/mg.margin*100,2):'—'}</b></div><div class="o-stat">股東人數<b>${dp.holders?v5F(dp.holders/1e4,1)+' 萬':'—'}</b></div></div>
     ${dp.big_pct!=null&&dp.small_pct!=null?`<div><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--t3);margin-bottom:8px"><span>持股分級</span><span>400 張以上 ${v5FP(dp.big_pct,1)}${dp.k1000_pct!=null?'（其中千張以上 '+v5FP(dp.k1000_pct,1)+'）':''}</span></div><div class="o-bar" style="height:12px"><i style="flex:${dp.big_pct};background:var(--ink)"></i><i style="flex:${Math.max(0,100-dp.big_pct-dp.small_pct)};background:var(--t3)"></i><i style="flex:${dp.small_pct};background:var(--s3)"></i></div><div style="display:flex;justify-content:space-between;margin-top:8px;font-size:11px;color:var(--t3)"><span>≥400 張</span><span>10–400 張</span><span>散戶 ${v5FP(dp.small_pct,1)}</span></div></div>`:''}</div>`);
@@ -13815,7 +13837,7 @@ async function _crwPost(path,body){
   if(!r.ok)throw new Error(j.error||(r.status===401||r.status===403?'沒有權限（請用站主帳號登入）':'沒有存成功'));return j;}
 
 function _crwClear(){_crwLast=null;try{_crwDrawerClose();}catch(e){}
-  ['crw-slo','crw-inc','crw-prop','crw-cross','crw-hosts','crw-p-infl','crw-p-ev','crw-p-diag','crw-body'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+  ['crw-slo','crw-inc','crw-prop','crw-cross','crw-hosts','crw-p-infl','crw-p-ev','crw-p-diag','crw-body','crw-lic-other'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
   const v=document.getElementById('crw-verdict');if(v)v.innerHTML='';}
 async function fetchCrawler(manual){
   const v=document.getElementById('crw-verdict');if(!v||_crwBusy)return;_crwBusy=true;
@@ -13836,7 +13858,7 @@ async function fetchCrawler(manual){
 function _crwRenderAll(){const d=_crwLast;if(!d)return;
   const at=document.getElementById('crw-at');
   if(at)at.textContent='更新於 '+_crwTime(d.at)+(d.stale?'（沿用 '+_crwTime(d.fetched_at)+' 的資料）':'')+'・系統 '+_crwTime(d.boot_at)+' 啟動';
-  _crwVerdict(d);_crwSlo(d);_crwIncidents(d);_crwProposals(d);_crwTable(d);if(typeof _crwQuality==='function')_crwQuality(d);_crwCross(d);_crwHosts(d);_crwLive(d);
+  _crwVerdict(d);_crwSlo(d);_crwIncidents(d);_crwProposals(d);_crwTable(d);if(typeof _crwLicOther==='function')_crwLicOther(d);if(typeof _crwQuality==='function')_crwQuality(d);_crwCross(d);_crwHosts(d);_crwLive(d);
   const m=document.getElementById('crw-mode');if(m)m.textContent=d.mode||'';
   if(typeof dgBadge==='function'){const op=(d.incidents||[]).filter(x=>x.state==='open').length,pr=((d.proposals||{}).open||[]).length;
     dgBadge('crw',op+pr,(d.incidents||[]).some(x=>x.state==='open'&&x.level==='high')?'alert':'warn');}
@@ -13954,6 +13976,7 @@ function _crwCells(i,days){const today=days.length-1;
       return `<span class="crw-c" data-st="${off?'off':escH(c.st||'none')}" data-kind="${escH(dd.kind||'')}"${k===today?' data-today="1"':''} title="${escH(_crwCellTip(i,c,dd))}"></span>`;}).join('')+'</div>';}
 function _crwRow(i,days){const h=i.health||{},last=i.last||{},lok=i.last_ok||{};
   const tags=[];if(i.using_backup)tags.push('<span class="crw-tag" data-k="backup">最近由備援取得</span>');
+  if((i.member_c||{}).state==='primary')tags.push('<span class="crw-tag" data-k="lic" title="'+escH(i.member_c.why||'')+'">會員看得到研究級來源</span>');
   tags.push(i.independent_backup?'<span class="crw-tag">有獨立備援</span>':(i.sources||[]).length>1?'<span class="crw-tag" data-k="single">只有同機構備援</span>':'<span class="crw-tag" data-k="single">單一來源</span>');
   const cur=i.using_backup?last.source:(lok.source||((i.sources||[])[0]||{}).name||'—');
   const late=i.status==='late'&&i.date&&i.expected?'落後':'';
@@ -14080,6 +14103,7 @@ function _crwDrawerFill(k){const i=_crwItem(k),body=document.getElementById('crw
       +`<dt>備援</dt><dd>${i.independent_backup?'有不同主機或不同公司的備援':(i.sources||[]).length>1?'有 '+i.sources.length+' 個來源，但都屬於同一個機構（主機壞掉時會一起受影響）':'只有一個來源'}${i.using_backup?'；最近一次成功的抓取來自備援（正式頁面採用哪一份，以資料日期較新的為準）':''}</dd>`
       +`<dt>抓不到時</dt><dd>${escH(i.on_fail||'—')}</dd><dt>重要性</dt><dd>${i.importance==='critical'?'關鍵（健康分數權重 3 倍）':'一般'}</dd></dl></section>`
     +`<section><h4>誰看得到</h4>${typeof _crwAudDetail==='function'?_crwAudDetail(i):''}</section>`
+    +`<section><h4>使用範圍（依各來源的條款）</h4>${typeof _crwLicDetail==='function'?_crwLicDetail(i):''}</section>`
     +`<section><h4>品質與效率（近 14 天）</h4>${typeof _crwQDetail==='function'?_crwQDetail(i):''}</section>`
     +`<section><h4>健康（三面取最差）</h4><div class="crw-parts">${part('新鮮度',P.fresh)}${part('最近抓取',P.fetch)}${part('校驗',P.check)}</div></section>`
     +`<section><h4>公布時間（學到的）</h4>${_crwPubChart(i)}</section>`
@@ -14147,6 +14171,17 @@ function _crwAudDetail(i){const a=i.audience;if(!a)return '<p class="mut">還沒
   return '<div class="crw-tw"><table class="crw-audt"><tbody>'+['visitor','member','owner'].map(w=>{const x=a[w]||{};const on=x.on===1||x.on===true?'1':x.on==='i'?'i':'0';
     return `<tr><td>${_CRW_WHO[w]}</td><td><span class="crw-aud"><span data-on="${on}">${on==='1'?'✓ 看得到':on==='i'?'△ 只看得到結果':'✕ 看不到'}</span></span></td><td>${escH(x.where||'—')}</td></tr>`;}).join('')
     +'</tbody></table></div>';}
+// 12/26 使用範圍：A 可給會員、B 改管道後可給會員、C 只做站主研究（站主指示：沒有對外授權的來源只做研究與訓練、不轉傳、不做商業用途、要驗證）
+function _crwLicOther(d){const el=document.getElementById('crw-lic-other');if(!el)return;const o=(d||{}).member_c_other||[];
+  el.innerHTML=o.length?'<p class="crw-help">不在上表、會員也看得到的研究級內容（等你決定）：</p><ul class="crw-lic-list">'+o.map(t=>`<li>${escH(t)}</li>`).join('')+'</ul>':'';}
+const _CRW_MC={primary:'會員現在看得到的內容，來自「只做站主研究」的來源',fallback:'主來源失敗時，會員會看到來自「只做站主研究」來源的內容',guarded:'已擋住'};
+function _crwLicDetail(i){const ss=i.sources||[];if(!ss.length)return '<p class="mut">—</p>';
+  const mc=i.member_c;
+  return '<div class="crw-tw"><table class="crw-audt"><tbody>'+ss.map(s=>{const l=s.licence||{};
+    return `<tr><td>${escH(s.name)}</td><td><span class="crw-lic" data-g="${escH(l.grade||'')}">${escH(l.grade?l.grade+'　'+l.label:'未登記')}</span></td><td>${escH(l.basis||'—')}</td></tr>`;}).join('')
+    +'</tbody></table></div>'
+    +(mc?`<p class="crw-lic-note" data-s="${escH(mc.state)}"><b>${escH(_CRW_MC[mc.state]||mc.state)}：</b>${escH(mc.why||'')}${mc.state==='guarded'?'':'。怎麼處理等你決定（見 12/26 交給你的分析文件）。'}</p>`
+        :'<p class="crw-none">會員看到的內容都來自可給會員的來源，或要改管道的官方來源。</p>');}
 function _crwQDetail(i){const q=i.quality;if(!q)return '<p class="mut">—</p>';
   return `<dl class="crw-kv"><dt>正確率</dt><dd>${_crwP(q.accuracy_pct)}${q.checked_days?`（校驗 ${q.checked_days} 天：需人工確認 ${q.warn_days||0}、失敗 ${q.fail_days||0}）`:'（還沒有校驗紀錄）'}</dd>`
     +`<dt>完整度</dt><dd>${_crwP(q.complete_pct)}${q.trade_days?`（${q.got_days}／${q.trade_days} 個交易日）`:''}</dd>`
@@ -15406,6 +15441,7 @@ function econDraw(){
       +`<div class="econ-ev"><div class="nm">${dot(e.importance)}${escH(e.zh)}</div>`
       +`<div class="mt">前值 ${uv(e.prev)}　預測 ${fmt(e.estimate)}${actual}</div></div></div>`;
   });
+  if((d.sources||{}).fred&&typeof _FRED_NOTE!=='undefined')html+=`<p class="econ-src">${_FRED_NOTE}</p>`;   // 12/26 FRED 指定聲明
   el.innerHTML=html;
 }
 function updateStatusBar(){
