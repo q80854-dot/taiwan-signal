@@ -559,6 +559,19 @@ def _short_gate_pass(day_date: Optional[str], mtf: Dict, twii_regime_map: Dict[s
 # 用完即丟（只快取在這個模組內的記憶體字典，跟 _twii_regime_cache 等既有
 # 作法一致）。
 _long_hist_cache: Dict = {}
+# 12/26 資料引擎階段 1：原本沒有上限（"max" 期間一檔約數千根，連續驗證很多檔會一直累積）。超過就丟最早放進來的；
+# 被丟掉的下次再抓，結果不變。
+_LONG_HIST_MAX = 60
+
+
+def _long_hist_put(k, v):
+    while len(_long_hist_cache) >= _LONG_HIST_MAX and k not in _long_hist_cache:
+        try:
+            _long_hist_cache.pop(next(iter(_long_hist_cache)), None)
+        except (StopIteration, RuntimeError):      # 同時有別的執行緒在改：下次放入時再清
+            break
+    _long_hist_cache[k] = v
+
 
 def _fetch_long_history_tw(ticker: str, tf_key: str, period: str = "max") -> Optional[Dict]:
     """回傳跟 data_fetcher.fetch_ohlcv() 同樣形狀（dates/opens/highs/lows/closes/
@@ -569,19 +582,21 @@ def _fetch_long_history_tw(ticker: str, tf_key: str, period: str = "max") -> Opt
     但不經過 state_store 持久化快取，只在本模組記憶體內快取（避免同一次
     驗證跑批時對同一檔重複發出 yfinance 請求）。"""
     cache_k = f"{ticker}|{tf_key}|{period}"
-    if cache_k in _long_hist_cache:
-        return _long_hist_cache[cache_k]
+    try:
+        return _long_hist_cache[cache_k]          # 一次查到就回，不分「先看有沒有、再取」兩步（中間可能被上限清掉）
+    except KeyError:
+        pass
     try:
         import yfinance as yf
         from data_fetcher import _yf_rows_to_bars
         interval = "1wk" if tf_key == "weekly" else "1d"
         h = yf.Ticker(ticker).history(period=period, interval=interval, auto_adjust=True)
         if h is None or h.empty:
-            _long_hist_cache[cache_k] = None
+            _long_hist_put(cache_k, None)
             return None
         bars = _yf_rows_to_bars(h, tf_key)
         if not bars:
-            _long_hist_cache[cache_k] = None
+            _long_hist_put(cache_k, None)
             return None
         result = {
             "closes":  [b["close"]  for b in bars],
@@ -591,11 +606,11 @@ def _fetch_long_history_tw(ticker: str, tf_key: str, period: str = "max") -> Opt
             "volumes": [b["volume"] for b in bars],
             "dates":   [b["date"]   for b in bars],
         }
-        _long_hist_cache[cache_k] = result
+        _long_hist_put(cache_k, result)
         return result
     except Exception as e:
         logger.warning(f"_fetch_long_history_tw {ticker}/{tf_key}: {e}")
-        _long_hist_cache[cache_k] = None
+        _long_hist_put(cache_k, None)
         return None
 
 

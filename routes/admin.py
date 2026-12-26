@@ -175,6 +175,7 @@ def api_admin_tools():
         _m = mem_watch.describe()
         out["memory_mb"] = _m["rss_mb"]
         out["memory"] = _m
+        out["memory_relief"] = mem_watch.relief_history(5)  # 記憶體處置紀錄：處置前後與是否有效（12/26 階段 1）
         out["memory_recent"] = mem_watch.recent(8)          # 單一排程工作／請求期間增加 ≥20 MB 的紀錄
         out["memory_caches"] = mem_watch.cache_inventory(8)  # 前 8 大記憶體快取（會員模組不列入）
     except Exception: pass

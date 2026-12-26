@@ -480,6 +480,8 @@ def setup_scheduler():
     try:
         import mem_watch
         from apscheduler.events import EVENT_JOB_SUBMITTED, EVENT_JOB_EXECUTED
+        import scheduled_jobs as _sj
+        _sj.wire_memory_relief()                      # 12/26 資料引擎階段 1：記憶體處置要驗證是否有效
         scheduler.add_listener(mem_watch.on_job_submitted, EVENT_JOB_SUBMITTED)
         scheduler.add_listener(mem_watch.on_job_done, EVENT_JOB_EXECUTED | EVENT_JOB_ERROR)
         scheduler.add_job(mem_watch.log_summary, "interval", minutes=30, id="mem_summary", replace_existing=True,

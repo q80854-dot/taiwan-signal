@@ -11,6 +11,7 @@
 import os
 import re
 import signal
+import sys
 import logging
 import threading
 import time as _time
@@ -2293,9 +2294,45 @@ def _offhours_skip(key: str, min_gap_s: int) -> bool:
     return False
 
 
+def _mem_hold(name: str) -> bool:
+    """記憶體處置無效時（mem_watch.relieve），預熱這類低優先工作先不跑；使用者開頁面時仍會自己抓。"""
+    try:
+        import mem_watch
+        if mem_watch.hold_low_priority():
+            logger.info(f"記憶體偏高，本次略過低優先工作：{name}")
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _reclaim_loaded(mod: str, attr: str):
+    """清掉某模組的快取；模組還沒載入就不為了清快取而載入它。"""
+    m = sys.modules.get(mod)
+    c = getattr(m, attr, None) if m is not None else None
+    if c is not None:
+        c.clear()
+
+
+def _mem_relief_failed(rec: dict):
+    _alert_once("mem_relief_ineffective",
+                f"⚠️ 記憶體處置無效：{rec.get('before_mb')}→{rec.get('after_mb')} MB（上限 {rec.get('limit_mb')} MB，"
+                f"起因：{rec.get('reason')}）。已暫停預熱類工作最多 1 小時；系統不會自動重啟，請到維運中心查看。",
+                "warning", ttl_sec=6 * 3600)
+
+
+def wire_memory_relief():
+    """登記可隨時重建的快取與無效時的通知（app.setup_scheduler 呼叫一次）。
+    只登記研究用、下次用到會自己重讀的快取；行情、掃描、會員資料不在內。"""
+    import mem_watch
+    mem_watch.register_reclaimer("策略學習共用列", lambda: _reclaim_loaded("learning", "_rows_cache"))
+    mem_watch.register_reclaimer("回測長期歷史", lambda: _reclaim_loaded("backtester", "_long_hist_cache"))
+    mem_watch.on_ineffective(_mem_relief_failed)
+
+
 def job_warm_instrument():
     """預熱個股研究頁會用到的資料（估值、月營收、重大訊息、掃描池），避免部署或重啟後第一位使用者等一兩分鐘。"""
-    if _offhours_skip("warm_instrument", 3600):
+    if _mem_hold("個股頁預熱") or _offhours_skip("warm_instrument", 3600):
         return
     import time as _t
     t0 = _t.time()
@@ -2625,7 +2662,7 @@ def _job_failed(name: str, e: Exception):
 
 def job_econ_warm():
     """預熱首頁美國財經日曆（FMP＋FRED），讓訪客開首頁直接命中快取；未設金鑰時直接略過。"""
-    if _offhours_skip("econ_warm", 7200):
+    if _mem_hold("財經日曆預熱") or _offhours_skip("econ_warm", 7200):
         return
     try:
         import econ_calendar
@@ -2964,10 +3001,16 @@ def _scan_lease_busy(today: str, slot: str) -> bool:
 
 def _autoretry_run(today: str):
     """自動補跑的執行體：被另一台的執行權擋下（它正在跑這個場次）時退回這次補跑額度（SYS-02／Codex R1#10）。"""
-    job_daily_scan()
+    err = None
+    try:
+        job_daily_scan()
+    except Exception as e:
+        err = e
+        logger.error(f"_autoretry_run: 補跑拋出例外：{e}", exc_info=True)
     try:
         from scanner import scanner
-        if getattr(scanner, "last_skip_reason", None) != "lease_held":
+        if err is not None or getattr(scanner, "last_skip_reason", None) != "lease_held":
+            _autoretry_verify(today, err)
             return
         from state_store import store
         st = store.get_meta("scan_autoretry", {}) or {}
@@ -2976,6 +3019,30 @@ def _autoretry_run(today: str):
             logger.info("_try_autoretry_scan: 另一個實例正在執行盤後掃描，本次不算補跑次數")
     except Exception as e:
         logger.warning(f"_autoretry_run: 退回補跑次數失敗: {e}")
+
+
+def _autoretry_verify(today: str, err=None) -> bool:
+    """★ 2026-12-26 資料引擎階段 1：補跑結束後再查一次完成標記。原本補跑一啟動就告訴站主「已自動補跑」，
+    之後失敗、被跳過或中斷都沒有人知道。沒完成就告警（同一天只發一次；送不出去時釋放，下次還能再發）。"""
+    done = _close_scan_done(today)
+    try:
+        from state_store import store
+        st = store.get_meta("scan_autoretry", {}) or {}
+        if st.get("date") == today:
+            store.set_meta("scan_autoretry", dict(st, verified=bool(done),
+                                                  verified_at=datetime.now(TZ_TAIPEI).isoformat(timespec="seconds")))
+    except Exception as e:
+        logger.warning(f"_autoretry_verify: 記錄補跑結果失敗: {e}")
+    if done:
+        logger.info(f"_autoretry_verify: 今日（{today}）盤後掃描補跑後已確認完成")
+        return True
+    logger.error(f"_autoretry_verify: 今日（{today}）盤後掃描補跑結束後仍未完成")
+    _alert_once(f"scan_autoretry_failed:{today}",
+                f"🚨 盤後 16:30 掃描今天（{today}）自動補跑後仍未完成"
+                + (f"（{type(err).__name__}）" if err is not None else "")
+                + "，今日訊號、影子紀錄與結算可能不完整；請到維運中心確認，或手動「立即掃描」", "error",
+                ttl_sec=12 * 3600, release_on_fail=True)
+    return False
 
 
 def _try_autoretry_scan(today: str, reason: str) -> bool:

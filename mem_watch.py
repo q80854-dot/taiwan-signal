@@ -94,7 +94,7 @@ def describe() -> Dict:
 
 def _record(kind: str, name: str, before: Optional[float], after: Optional[float], secs: float):
     if before is not None and after is not None and after - before >= TRIM_MB:
-        threading.Thread(target=trim, daemon=True, name="mem-trim").start()
+        threading.Thread(target=_trim_then_check, args=(name,), daemon=True, name="mem-trim").start()
     _record_log(kind, name, before, after, secs)
 
 
@@ -151,6 +151,89 @@ def trim(force: bool = False) -> Optional[float]:
         return freed
     except Exception:
         return None
+
+
+# ── 處置與驗證（12/26 資料引擎階段 1）──
+# 原本只有 trim()，做完沒有再確認占比有沒有降下來。改成：占比 ≥ WARN_PCT 時 ① 放掉已登記、可隨時重建的快取
+# ② trim ③ RELIEF_WAIT 秒後重量一次，低於 WARN_PCT 才算有效；無效時暫停低優先工作並通知站主。不會自動重啟。
+RELIEF_WAIT = 60.0
+RELIEF_GAP = 1800.0            # 兩次處置至少隔 30 分鐘
+RELIEF_HOLD = 3600.0           # 無效時，低優先工作最多暫停這麼久（占比降回來就提早解除）
+_relief = {"last": 0.0, "hold_until": 0.0, "busy": False}
+_reclaimers: Dict[str, object] = {}
+_relief_log: deque = deque(maxlen=30)
+_on_ineffective = []           # 由排程模組登記通知函式（本模組不可 import app／scheduled_jobs）
+
+
+def register_reclaimer(name: str, fn) -> None:
+    """登記一個「可以隨時丟、需要時會自己重建」的快取清除函式。同名覆蓋。"""
+    _reclaimers[name] = fn
+
+
+def on_ineffective(fn) -> None:
+    if fn not in _on_ineffective:
+        _on_ineffective.append(fn)
+
+
+def hold_low_priority() -> bool:
+    """低優先工作（預熱、研究彙整）開始前問一次：上次處置無效、且占比仍高時回 True。量不到就不擋。"""
+    if time.time() >= _relief["hold_until"]:
+        return False
+    if level(rss_mb(), container_limit_mb()) in ("warn", "fail"):
+        return True
+    _relief["hold_until"] = 0.0
+    return False
+
+
+def relieve(reason: str = "", wait: Optional[float] = None) -> Optional[Dict]:
+    """執行一次處置並驗證。占比不高、量不到、間隔未到或已有人在做時回 None。會睡 wait 秒，只能在背景執行緒呼叫。"""
+    lim = container_limit_mb()
+    before = rss_mb()
+    if level(before, lim) not in ("warn", "fail"):
+        return None
+    with _lock:
+        if _relief["busy"] or time.time() - _relief["last"] < RELIEF_GAP:
+            return None
+        _relief.update(busy=True, last=time.time())
+    try:
+        steps = []
+        for name, fn in list(_reclaimers.items()):
+            try:
+                fn()
+                steps.append(name)
+            except Exception as e:
+                logger.warning(f"記憶體處置：清除 {name} 失敗：{e}")
+        trim(force=True)
+        time.sleep(RELIEF_WAIT if wait is None else wait)
+        after = rss_mb()
+        ok = level(after, lim) == "ok"
+        rec = {"at": datetime.now(_TPE).strftime("%m/%d %H:%M:%S"), "reason": str(reason)[:80], "steps": steps,
+               "before_mb": round(before), "after_mb": round(after) if after is not None else None,
+               "limit_mb": round(lim), "effective": ok}
+        _relief_log.append(rec)
+        logger.log(logging.INFO if ok else logging.WARNING,
+                   f"記憶體處置（{rec['reason']}）：{rec['before_mb']}→{rec['after_mb']} MB／上限 {rec['limit_mb']} MB，"
+                   f"{'有效' if ok else '無效，暫停低優先工作'}")
+        _relief["hold_until"] = 0.0 if ok else time.time() + RELIEF_HOLD
+        if not ok:
+            for fn in list(_on_ineffective):
+                try:
+                    fn(rec)
+                except Exception as e:
+                    logger.warning(f"記憶體處置：通知失敗：{e}")
+        return rec
+    finally:
+        with _lock:
+            _relief["busy"] = False
+
+
+def relief_history(n: int = 10) -> List[Dict]:
+    return list(_relief_log)[-n:][::-1]
+
+
+def _trim_then_check(name: str) -> None:
+    trim()
+    relieve(name)
 
 
 def on_job_submitted(event):
@@ -590,6 +673,8 @@ def log_summary():
     """排程每 30 分鐘呼叫：記一行記憶體概況＋前五大快取，供事後比對記憶體曲線。"""
     try:
         d = describe()
+        if d["level"] in ("warn", "fail"):          # 沒有單次大增量、慢慢爬上來的情況也要處置（間隔由 relieve 控制）
+            threading.Thread(target=relieve, args=("定時檢查",), daemon=True, name="mem-relief").start()
         inv = cache_inventory(top=5, max_age=0)
         tops = "、".join(f"{r['name']} {r['n']} 筆約 {r['mb']} MB" for r in inv) or "—"
         logger.info(f"記憶體概況 rss={d['rss_mb']} MB 上限={d['limit_mb']} MB 占比={d['pct']}% "

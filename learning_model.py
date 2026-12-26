@@ -69,26 +69,46 @@ def _rows(direction="buy", target="research"):
     rejected/control——它們的選擇機制不同，混入會污染標籤），且依 direction 分開（多方與空方
     報酬分布、動態相反，不可共用同一模型）。預設做多；空方樣本目前太少、不足以單獨建模。
     direction=None 時回全部方向（僅供研究檢視，不建議用於訓練）。"""
-    from state_store import store
     import shadow
-    shadow.ensure_table()
-    where = "WHERE status='closed' AND r_multiple IS NOT NULL AND kind='candidate'"
-    cols = "bar_date, exit_date, score, r_multiple, kind, direction, features"
+    where = "status='closed' AND r_multiple IS NOT NULL AND kind='candidate'"
+    cols = "id, created_at, bar_date, exit_date, score, r_multiple, kind, direction, features"
     if target == "champion":
         # ★ S-P0-06：標籤改用 Champion 分批淨 R，且只取已定案樣本；標籤實現日＝Champion 軌
         # 最後一腿出場日（不是 Research 的 exit_date，否則 purge 會低估標籤成熟時間）。
-        where = ("WHERE status='closed' AND kind='candidate' AND champion_status='final' "
+        where = ("status='closed' AND kind='candidate' AND champion_status='final' "
                  "AND champion_r IS NOT NULL")
-        cols = ("bar_date, champion_exit_date AS exit_date, score, champion_r AS r_multiple, "
+        cols = ("id, created_at, bar_date, champion_exit_date AS exit_date, score, champion_r AS r_multiple, "
                 "kind, direction, features")
     params = []
     if direction:
         where += " AND direction=?"
         params.append(direction)
-    with store._conn() as conn:
-        return [dict(r) for r in conn.execute(
-            "SELECT " + cols + " FROM shadow_signals "
-            + where + " ORDER BY bar_date ASC, created_at ASC", tuple(params)).fetchall()]
+    # 12/26 階段 1：分批讀，每列當場把 features 縮成 build_dataset 會用的數值欄（鍵字串共用），不留原始 JSON
+    out = []
+    for r in shadow.iter_rows(cols, where, tuple(params)):
+        r["fnum"] = _feat_nums(r.pop("features", None))
+        out.append(r)
+    out.sort(key=lambda r: (r.get("bar_date") or "", r.get("created_at") or ""))
+    return out
+
+
+def _feat_nums(raw):
+    """features（JSON 字串或 dict）→ 可用的數值特徵；解析失敗回空。"""
+    import sys as _sys
+    try:
+        feats = json.loads(raw or "{}") if not isinstance(raw, dict) else raw
+    except Exception:
+        feats = {}
+    if not isinstance(feats, dict):
+        return {}
+    fnum = {}
+    for k, v in feats.items():
+        if k in _EXCLUDE_KEYS:
+            continue
+        nv = _num(v)
+        if nv is not None:
+            fnum[_sys.intern(k)] = nv
+    return fnum
 
 
 def _num(v):
@@ -116,19 +136,7 @@ def build_dataset(direction="buy", target="research"):
         rm = _num(r.get("r_multiple"))
         if rm is None:
             continue
-        try:
-            feats = json.loads(r.get("features") or "{}")
-        except Exception:
-            feats = {}
-        if not isinstance(feats, dict):
-            feats = {}
-        fnum = {}
-        for k, v in feats.items():
-            if k in _EXCLUDE_KEYS:
-                continue
-            nv = _num(v)
-            if nv is not None:
-                fnum[k] = nv
+        fnum = r["fnum"] if "fnum" in r else _feat_nums(r.get("features"))
         sc = _num(r.get("score"))
         parsed.append((fnum, sc))
         ys.append(1 if rm > 0 else 0)

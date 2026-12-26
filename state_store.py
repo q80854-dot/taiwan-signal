@@ -2334,7 +2334,9 @@ class StateStore:
                                        int(v.get("trust_net", 0)), int(v.get("total_net", 0))))
                     n += 1
         except Exception as e:
-            logger.warning(f"upsert_inst_daily {trade_date}: {e}")
+            # 12/26 階段 1：同一筆交易，中途失敗會整批回復，實際寫入 0 列；原本回傳「失敗前跑到第幾列」，呼叫端會當成成功
+            logger.warning(f"upsert_inst_daily {trade_date}: 寫入失敗，已全部回復（處理到第 {n} 列）：{e}")
+            return 0
         return n
 
     def get_inst_dates(self, limit: int = 60) -> List[str]:
