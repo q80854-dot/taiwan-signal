@@ -89,3 +89,11 @@ def test_navigation_list_is_cleared_on_sign_out():
 
 def test_rank_headers_are_buttons_with_sort_state():
     assert re.search(r'aria-sort="\$\{', RANK) and 'class="k6-h"' in RANK
+
+
+def test_query_card_only_hidden_while_a_stock_is_shown():
+    css, js = dashboard_part("15i-style-compare.html"), dashboard_part("32-research.js")
+    assert '.is9:has(+#inst-result[data-code]:not([data-code=""]))' in css and ".is9:has(+#inst-result .inst-skel)" in css
+    assert "el.dataset.code=''" in js                       # 換股票時先清空；失敗就會是空的，查詢卡回來
+    body = dashboard_part("20-body.html")
+    assert re.search(r'id="is9-hot">.*?</div>\s*</div>\s*<div id="inst-result"', body, re.S)   # 兩者必須相鄰，選擇器才有效

@@ -3973,6 +3973,8 @@ html[data-theme] body #ad-recon .rc-t :is(tbody th,tfoot th,tfoot td){color:var(
 #cp .cp-t .cp-g th{padding:20px 22px 6px;text-align:left;font-weight:600;color:var(--ink)}#cp .cp-t .cp-g span{position:sticky;left:22px}
 @media(max-width:640px){#cp .o-ch{padding:16px 16px 0}#cp .o-cb{padding:14px 16px 16px}#cp .o-tabs{width:100%}#cp .o-tabs .tab{flex:1;height:40px;padding:0 4px}
   #cp .cp-sc{margin:0 -16px}#cp .cp-t th[scope=row],#cp .cp-t thead th:first-child,#cp .cp-t .cp-g th{padding-left:16px}#cp .cp-t .cp-g span{left:16px}#cp .cp-t th:last-child,#cp .cp-t td:last-child{padding-right:16px}#cp .cp-chips{display:grid;grid-template-columns:1fr 1fr}#cp .cp-chip{min-width:0;padding-left:10px;gap:6px}#cp .cp-chip .cp-go{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;font-size:13px}#cp .cp-go small{display:block;margin-top:4px}#cp .cp-chip .cp-x{flex:none;width:36px}#cp .cp-t{font-size:13px}#cp .cp-b{min-height:44px}}
+/* 2026-12-27 已經在看個股（或正在載入）時收起查詢卡：頂列搜尋有同樣功能；沒選股票、查不到時照常出現 */
+html[data-theme] .is9:has(+#inst-result[data-code]:not([data-code=""])),html[data-theme] .is9:has(+#inst-result .inst-skel){display:none!important}
 /* 2026-12-27 權值股熱力圖 */
 .ic-tm{position:relative;border-radius:12px;overflow:hidden}
 .ic-tc{position:absolute;display:block;box-sizing:border-box;min-width:0;min-height:0;margin:0;padding:0;border:0;background:none;color:var(--ink);text-align:left}
@@ -5267,7 +5269,7 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
           <p><b>2026-12-27（少點幾下）</b></p>
-          <p>搜尋框還沒打字就列出最近查過與自選股；個股頁上方可直接切到同一張清單的上一檔、下一檔；到價提醒可一鍵帶入 ±3%、±5%、±10%（取到升降單位）；排行榜點表頭可重新排序，名次維持原榜；基本面雷達可把常用篩選存成最多 8 組，跟著帳號走；總覽的權值股卡片多了「熱力圖」，面積看權重、顏色看漲跌。</p>
+          <p>搜尋框還沒打字就列出最近查過與自選股；個股頁上方可直接切到同一張清單的上一檔、下一檔；到價提醒可一鍵帶入 ±3%、±5%、±10%（取到升降單位）；排行榜點表頭可重新排序，名次維持原榜；基本面雷達可把常用篩選存成最多 8 組，跟著帳號走；總覽的權值股卡片多了「熱力圖」，面積看權重、顏色看漲跌；看個股時收起上方的查詢卡，要換股票用頂端搜尋。</p>
           <p><b>2026-12-27（個股比較）</b></p>
           <p>左側選單「市場」新增「個股比較」：2 到 4 檔並排，看同一段期間的漲跌（還原價，只用各檔都有的交易日）、期間最大跌幅、本益比、淨值比、殖利率、月營收年增與法人近 5 日買賣超。網址帶代號，可直接分享。</p>
           <p><b>2026-12-26（K 線比較與範本）</b></p>

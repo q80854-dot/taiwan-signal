@@ -29,6 +29,8 @@
 #cp .cp-t .cp-g th{padding:20px 22px 6px;text-align:left;font-weight:600;color:var(--ink)}#cp .cp-t .cp-g span{position:sticky;left:22px}
 @media(max-width:640px){#cp .o-ch{padding:16px 16px 0}#cp .o-cb{padding:14px 16px 16px}#cp .o-tabs{width:100%}#cp .o-tabs .tab{flex:1;height:40px;padding:0 4px}
   #cp .cp-sc{margin:0 -16px}#cp .cp-t th[scope=row],#cp .cp-t thead th:first-child,#cp .cp-t .cp-g th{padding-left:16px}#cp .cp-t .cp-g span{left:16px}#cp .cp-t th:last-child,#cp .cp-t td:last-child{padding-right:16px}#cp .cp-chips{display:grid;grid-template-columns:1fr 1fr}#cp .cp-chip{min-width:0;padding-left:10px;gap:6px}#cp .cp-chip .cp-go{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;font-size:13px}#cp .cp-go small{display:block;margin-top:4px}#cp .cp-chip .cp-x{flex:none;width:36px}#cp .cp-t{font-size:13px}#cp .cp-b{min-height:44px}}
+/* 2026-12-27 已經在看個股（或正在載入）時收起查詢卡：頂列搜尋有同樣功能；沒選股票、查不到時照常出現 */
+html[data-theme] .is9:has(+#inst-result[data-code]:not([data-code=""])),html[data-theme] .is9:has(+#inst-result .inst-skel){display:none!important}
 /* 2026-12-27 權值股熱力圖 */
 .ic-tm{position:relative;border-radius:12px;overflow:hidden}
 .ic-tc{position:absolute;display:block;box-sizing:border-box;min-width:0;min-height:0;margin:0;padding:0;border:0;background:none;color:var(--ink);text-align:left}

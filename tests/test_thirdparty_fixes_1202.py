@@ -50,6 +50,7 @@ def test_rankings_per_market_date(monkeypatch):
     rows = [_row("2330", "TSE", "2026-12-01", 0.0, 2280, 30000), _row("1802", "TSE", "2026-12-01", 10.0, 30, 900),
             _row("5536", "OTC", "2026-12-02", -2.6, 674, 800)]
     monkeypatch.setattr(su, "build_live_universe", lambda *a, **k: rows)
+    app_module._RESP_CACHE.clear()                                     # 前面的測試可能留下 30 秒共用快取
     monkeypatch.setenv("REQUIRE_LOGIN", "0")
     j = app_module.app.test_client().get("/api/market/rankings").get_json()
     assert j["dates"] == {"TSE": "2026-12-01", "OTC": "2026-12-02"} and j["dates_mismatch"] is True
