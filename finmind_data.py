@@ -409,6 +409,7 @@ def fm_get(dataset: str, data_id: Optional[str] = None, start: Optional[str] = N
         c = _persist_load(key)
         if c:
             _cache[key] = c
+            _prune()          # 12/27：從資料庫載回也要守筆數上限（FinMind 被擋時原本只進不出）
     if c and not force and time.time() - c["ts"] < ttl:
         _stats["cache_hits"] += 1
         return {"rows": c["rows"], "ok": True, "stale": False, "fetched_at": c["ts"], "error": None}

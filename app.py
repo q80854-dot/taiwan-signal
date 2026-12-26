@@ -129,6 +129,22 @@ def _no_resp_cache_flag() -> bool:
         return False
 
 
+_RESP_CACHE_MAX_BYTES = 40 * 1024 * 1024      # 12/27：原本只限筆數；帶大量不同參數時記憶體會一直長
+
+
+def _resp_cache_trim():
+    """共用回應快取的總大小上限：超過就從最舊的開始丟，直到剩一半。"""
+    items = list(_RESP_CACHE.items())
+    total = sum(len(v[1]) for _, v in items)
+    if total <= _RESP_CACHE_MAX_BYTES:
+        return
+    for k, v in sorted(items, key=lambda kv: kv[1][0]):
+        _RESP_CACHE.pop(k, None)
+        total -= len(v[1])
+        if total <= _RESP_CACHE_MAX_BYTES // 2:
+            return
+
+
 def _shared_cache(ttl: float):
     def deco(fn):
         name = (fn.__module__, fn.__qualname__)      # 不同模組的同名函式不共用（2026-12-06 V2 W04）
@@ -192,6 +208,7 @@ def _shared_cache(ttl: float):
                 hdr = [(k, v) for k, v in rv.headers.items()
                        if k.lower() not in ("content-length", "content-type", "set-cookie", "x-data-stale")]   # 12/22：stale 標頭不隨快取重播
                 _RESP_CACHE[key] = (_t.time(), rv.get_data(), rv.mimetype, hdr)
+                _resp_cache_trim()
             return rv
         return wrapper
     return deco
@@ -268,6 +285,7 @@ from scheduled_jobs import (  # noqa: F401
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, _job_failed_repeat, job_econ_warm, job_market_overview_warm,
     job_llm_usage_flush, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
     job_refresh_universe_if_stale, job_typhoon_watch, job_freshness_poll, _alert_overdue,
+    _other_jobs_running, _drain_jobs,
     job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_member_events, job_collect_inst, job_refresh_universe,
     _last_scan_tpe_date, _close_scan_done, _SCAN_AUTORETRY_MAX, _try_autoretry_scan, job_unpushed_boot_check,
     job_scan_boot_catchup, job_shadow_resolve, job_scan_watchdog, job_pre_scan_restart, _HEALTH_WATCH_KEY,
@@ -371,7 +389,7 @@ def setup_scheduler():
     if _eng.enabled():
         from engine.catalog import SLOTS as _slots
         for _s in _slots:
-            scheduler.add_job(job_data_engine, CronTrigger(hour=int(_s[:2]), minute=int(_s[2:]), day_of_week="mon-sat", timezone=TZ_TAIPEI), args=[_s], id=f"data_engine_{_s}", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
+            scheduler.add_job(job_data_engine, CronTrigger(hour=int(_s[:2]), minute=57 if _s == "2250" else int(_s[2:]), day_of_week="mon-sat", timezone=TZ_TAIPEI), args=[_s], id=f"data_engine_{_s}", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
         scheduler.add_job(job_data_engine_audit, CronTrigger(hour="0-5", minute="11,41", timezone=TZ_TAIPEI), id="data_engine_audit", replace_existing=True, max_instances=1, coalesce=True)
     if _prof.enabled():
         logging.getLogger("apscheduler.executors.default").addFilter(_prof.quiet)      # 每 10 秒一次的「開始／完成」不寫日誌
@@ -446,7 +464,7 @@ def setup_scheduler():
     # job_poll 只有在某項真的落後時才會打官方 API，沒落後時只讀快取／資料庫，成本極低，所以放寬排程很安全。
     # 颱風／天災臨時休市：平日 05:00–21:45 每 15 分鐘自動偵測一次（11:00 前看人事行政總處停班公告，之後看官方行情；內部節流＋判定後整天沿用），
     # 另開機後 60 秒先探一次，讓剛啟動的 worker 也盡快知道今天是否休市。
-    scheduler.add_job(job_typhoon_watch, CronTrigger(hour="5-21", minute="*/15", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="typhoon_watch", replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(job_typhoon_watch, CronTrigger(hour="5-21", minute="3,18,33,48", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="typhoon_watch", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_typhoon_watch, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=60), id="typhoon_watch_boot", replace_existing=True)
     scheduler.add_job(job_freshness_poll, CronTrigger(hour="14-23", minute="*/5", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="freshness_poll", replace_existing=True, max_instances=1, coalesce=True)
     # 12/06 系統檢查：週五深夜才公布的資料（融資、外資持股、日行情常拖到 23:55 後）原本整個週末都不會再抓，改含週六上午
@@ -455,7 +473,7 @@ def setup_scheduler():
                       run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=150), id="freshness_boot_log", replace_existing=True)
     scheduler.add_job(job_revenue_watch, CronTrigger(day="1-15", hour="8-23", minute="*/10", timezone=TZ_TAIPEI), id="revenue_watch", replace_existing=True, misfire_grace_time=600, coalesce=True, max_instances=1)
     # ★ 2026-11-30：公告全天、週末都會發（官方 API 只留最新一批），改為每天 24 小時每 15 分鐘巡一次並存檔
-    scheduler.add_job(job_news_watch, CronTrigger(minute="*/15", timezone=TZ_TAIPEI), id="news_watch", replace_existing=True,
+    scheduler.add_job(job_news_watch, CronTrigger(minute="8,23,38,53", timezone=TZ_TAIPEI), id="news_watch", replace_existing=True,
                       max_instances=1, coalesce=True, misfire_grace_time=600)
     scheduler.add_job(job_news_watch, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=100),
                       id="news_watch_boot", replace_existing=True)
@@ -575,7 +593,11 @@ def static_asset(name):
         r.headers["Cache-Control"] = "no-store"
         return r
     body, ctype = v
-    r = Response(body, content_type=ctype)
+    br = assets.brotli_of(name) if "br" in request.accept_encodings else None      # 12/27：預先壓好的版本（內容相同，傳輸約少 3 成）
+    r = Response(br or body, content_type=ctype)
+    if br:
+        r.headers["Content-Encoding"] = "br"
+    r.headers["Vary"] = "Accept-Encoding"
     r.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return r
 
@@ -4294,6 +4316,9 @@ def create_app():
     try:   # ★ 2026-12-02 P2：本版首頁資產先寫進資料庫，部署交接時另一台也拿得到
         import assets
         assets.persist()
+        _pc = threading.Timer(20, assets.precompress)      # 開機工作先跑完再壓（約 3 秒 CPU）
+        _pc.daemon = True
+        _pc.start()
     except Exception as e:
         logger.warning(f"assets.persist 失敗（不影響服務）: {e}")
     setup_scheduler()
