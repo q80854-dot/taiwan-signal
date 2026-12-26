@@ -84,7 +84,7 @@ def clean_layouts(items, kline) -> List[dict]:
         zn, cmp_ = it.get("zn"), it.get("cmp")
         if not n or len(n) > 20 or n in names:
             raise Bad("範本名稱要 1～20 個字，而且不能重複")
-        if not k or k != it["k"] or it.get("per") not in ("d", "w", "m"):
+        if not k or k != it["k"] or it.get("per") not in ("d", "w", "m", "q"):
             raise Bad("範本格式不正確")
         if zn is not None and (isinstance(zn, bool) or not isinstance(zn, int) or not (zn == 0 or 10 <= zn <= 5000)):
             raise Bad("範本格式不正確")

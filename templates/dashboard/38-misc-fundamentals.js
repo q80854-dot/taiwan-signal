@@ -273,7 +273,7 @@ function stRender(){
     ${prev}
     ${(()=>{const K=KlPrefs.get();return row('K 線均線',`個股 K 線要畫哪幾條均線（可複選，至少一條、最多 ${KL_MA_MAX} 條）。120／240 日約等於半年線、年線。其他週期（2～400）可在 K 線的「指標」選單裡設定。`,`<div class="st-opts" role="group" aria-label="K 線均線">${[...new Set([...KL_MA_ALL,...K.mas])].sort((a,b)=>a-b).map(n=>`<button type="button" class="st-opt${K.mas.includes(n)?' on':''}" aria-pressed="${K.mas.includes(n)}" onclick="stKlMa(${n})"><b>MA${n}</b></button>`).join('')}</div>`,sync)
       +row('K 線預設副圖',`打開個股時，K 線下方要顯示哪些指標（可複選，最多 ${KL_SUB_MAX_D} 個、手機只顯示前 ${KL_SUB_MAX} 個，依點選順序由上往下排）。看圖時也可以隨時新增、移除、上下移動，會記住。`,`<div class="st-opts" role="group" aria-label="K 線預設副圖">${KL_SUBS.map(([v,l])=>`<button type="button" class="st-opt${K.subs.includes(v)?' on':''}" aria-pressed="${K.subs.includes(v)}" onclick="stKlSub('${v}')"><b>${escH(l)}</b></button>`).join('')}</div>`,sync)
-      +row('K 線預設疊圖','主圖上預設疊加哪些指標（可複選，也可以都不選）：均線、EMA、布林通道、SAR、一目均衡表、唐奇安、肯特納、包絡線。參數在 K 線的「指標」選單裡調整。',`<div class="st-opts" role="group" aria-label="K 線預設疊圖">${KL_OVS.map(([v,l])=>`<button type="button" class="st-opt${K.ovs.includes(v)?' on':''}" aria-pressed="${K.ovs.includes(v)}" onclick="stKlOv('${v}')"><b>${escH(l)}</b></button>`).join('')}</div>`,sync)
+      +row('K 線預設疊圖','主圖上預設疊加哪些指標（可複選，也可以都不選）：均線、EMA、布林通道、SAR、一目均衡表、唐奇安、肯特納、包絡線、超級趨勢等。參數在 K 線的「指標」選單裡調整。',`<div class="st-opts" role="group" aria-label="K 線預設疊圖">${KL_OVS.map(([v,l])=>`<button type="button" class="st-opt${K.ovs.includes(v)?' on':''}" aria-pressed="${K.ovs.includes(v)}" onclick="stKlOv('${v}')"><b>${escH(l)}</b></button>`).join('')}</div>`,sync)
       +row('K 線價格座標','一般座標看價差；對數座標看漲跌比例，拉長到 3 年、5 年時比較不失真。',opt('K 線價格座標',K.log?'log':'lin',[['lin','一般'],['log','對數']],'stKlLog'),sync);})()}
     ${row('行情更新閃動','報價更新時，該格底色短暫閃一下。覺得干擾可以關掉（系統設定「減少動態效果」時本來就不會閃）。',opt('行情更新閃動',P.qflash,[['on','開啟'],['off','關閉']],'UiPrefs.setQflash'),local)}
   </section>
@@ -290,7 +290,7 @@ function stRender(){
     <p class="st-note">永久刪除帳號，以及自選股、分組、到價提醒、個人設定、K 線畫線、站內通知、問題回報、登入與同意紀錄，刪除後無法復原。詳見<a href="/privacy" target="_blank" rel="noopener">隱私說明</a>。</p>
     <div class="st-del"><input id="st-del-in" aria-label="輸入「刪除」兩個字確認" placeholder="輸入「刪除」兩個字確認" autocomplete="off"><button type="button" class="btn" onclick="stDelAcct()">永久刪除帳號</button></div>
     <p id="st-del-msg" class="st-note" role="status" aria-live="polite"></p></section>`:''}
-  <div class="st-foot"><button type="button" class="btn" onclick="UiPrefs.reset();KlPrefs.set(Object.assign({},KlPrefs.DEF,{mas:KlPrefs.DEF.mas.slice()}));stRender();try{toast('已恢復預設：紅漲綠跌、淺色、自動版型、舒適密度、行情閃動開啟、自選股報價／代號排序、K 線 MA5／20／60＋成交量、MACD 副圖')}catch(e){}">恢復全部預設</button>
+  <div class="st-foot"><button type="button" class="btn" onclick="UiPrefs.reset();KlPrefs.set(Object.assign({},KlPrefs.DEF,{mas:KlPrefs.DEF.mas.slice(),vo:Object.assign({},KlPrefs.DEF.vo)}));stRender();try{toast('已恢復預設：紅漲綠跌、淺色、自動版型、舒適密度、行情閃動開啟、自選股報價／代號排序、K 線 MA5／20／60＋成交量、MACD 副圖')}catch(e){}">恢復全部預設</button>
     <span class="st-note">這些設定只改變你自己的畫面，不會影響任何訊號、評分、風控、推播或掃描結果。</span></div>
   </div>`;
 }

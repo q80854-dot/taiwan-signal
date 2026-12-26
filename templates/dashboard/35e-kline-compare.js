@@ -35,14 +35,14 @@ async function laySave(items,ok){if(_lay.busy)return;if(_lay.local){try{localSto
     else if(r.status===409){_lay.items=j.items||[];_lay.rev=j.rev;_lay.msg='另一台裝置剛改過範本，已換成最新內容，請再操作一次';}
     else _lay.msg=j.error||'沒有存成功，請稍後再試';}catch(e){_lay.msg='沒有存成功，請確認網路';}
   _lay.busy=false;layDraw();}
-function v5LayNow(n){return {n,k:KlPrefs.str(Object.assign(KlPrefs.get(),{mas:_v5.mas,ovs:_v5.ovs,subs:_v5.subs,log:!!_v5.log,prm:_v5.prm,sty:_v5.sty})),per:_v5.per,zn:_v5.zn==null?null:_v5.zn>=1e8?0:_v5.zn,cmp:_v5.cmp?{id:_v5.cmp.id,n:_v5.cmp.n}:null};}
+function v5LayNow(n){return {n,k:KlPrefs.str(Object.assign(KlPrefs.get(),{mas:_v5.mas,ovs:_v5.ovs,subs:_v5.subs,log:!!_v5.log,prm:_v5.prm,sty:_v5.sty,vo:_v5.vo})),per:_v5.per,zn:_v5.zn==null?null:_v5.zn>=1e8?0:_v5.zn,cmp:_v5.cmp?{id:_v5.cmp.id,n:_v5.cmp.n}:null};}
 function v5LayAdd(){const e=document.getElementById('lay-n'),n=((e||{}).value||'').trim().slice(0,20);if(!n){if(e)e.focus();return;}
   const i=_lay.items.findIndex(x=>x.n===n),a=_lay.items.slice();if(i>=0)a[i]=v5LayNow(n);else{if(a.length>=LAY_MAX){_lay.msg=`最多 ${LAY_MAX} 組，請先刪掉一組`;layDraw();return;}a.push(v5LayNow(n));}
   laySave(a,i>=0?`已更新「${n}」`:`已存成「${n}」`);}
 function v5LayDel(i){const x=_lay.items[i];if(x)laySave(_lay.items.filter((_,j)=>j!==i),`已刪除「${x.n}」`);}
-function v5LayUse(i){const x=_lay.items[i];if(!x)return;KlPrefs.set(KlPrefs.parse(x.k));_v5.per=['d','w','m'].includes(x.per)?x.per:'d';_v5._vw=null;v5KlInit();_v5.zn=x.zn==null?null:x.zn===0?1e9:x.zn;_v5.cmp=x.cmp||null;v5KliClose();v5Chart();toast(`已套用「${x.n}」`);}
+function v5LayUse(i){const x=_lay.items[i];if(!x)return;KlPrefs.set(KlPrefs.parse(x.k));_v5.per=KL_PER.some(q=>q[0]===x.per)?x.per:'d';_v5._vw=null;v5KlInit();_v5.zn=x.zn==null?null:x.zn===0?1e9:x.zn;_v5.cmp=x.cmp||null;v5KliClose();v5Chart();toast(`已套用「${x.n}」`);}
 function layDesc(x){const p=KlPrefs.parse(x.k),nm=(L,a)=>a.map(k=>(L.find(z=>z[0]===klB(k))||[])[1]).filter(Boolean).join('、')||'無';
-  return `${{d:'日',w:'週',m:'月'}[x.per]||'日'} K，主圖 ${nm(KL_OVS,p.ovs)}，副圖 ${nm(KL_SUBS,p.subs)}${x.cmp?`，比較 ${x.cmp.n}`:''}`;}
+  return `${{d:'日',w:'週',m:'月',q:'季'}[x.per]||'日'} K，主圖 ${nm(KL_OVS,p.ovs)}，副圖 ${nm(KL_SUBS,p.subs)}${p.vo.t!=='k'?'，'+(KL_TYPES.find(t=>t[0]===p.vo.t)||[])[1]:''}${x.cmp?`，比較 ${x.cmp.n}`:''}`;}
 function v5LayOpen(){_kli.ret=document.activeElement;_lay.msg='';let dlg=document.getElementById('kli-dlg');
   if(!dlg){const bk=document.createElement('div');bk.id='kli-back';bk.className='kli-back';bk.onclick=v5KliClose;dlg=document.createElement('div');dlg.id='kli-dlg';dlg.className='kli-dlg';
     dlg.setAttribute('role','dialog');dlg.setAttribute('aria-modal','true');dlg.setAttribute('aria-labelledby','kli-h');dlg.addEventListener('keydown',v5KliKey);document.body.appendChild(bk);document.body.appendChild(dlg);}

@@ -117,13 +117,15 @@ function v5KlX(all,k,P){const c=_v5._calc,X=c.X||(c.X={}),b=klB(k),p=P||(KL_PRM[
     case 'aroon':r=KLI.aroon(H,L,p[0]);break;
     case 'pb':r=KLI.pb(C,p[0],p[1]);break;
     case 'bbw':r=KLI.bbw(C,p[0],p[1]);break;
-    default:r=[];}
+    default:r=klX2(b,p,A,all);}   /* 第二批指標在 35g */
   return X[key]=r;}
 /* 均線顏色：常用週期沿用原本的顏色；自訂週期依序用沒被占用的顏色 */
 function klMaCols(mas){const pal=['var(--acc)','#3d8fd1','var(--amber)','var(--t3)','#2f8f83','#b5651d'],used=new Set(mas.map(n=>KL_MA_COL[n]).filter(Boolean)),free=pal.filter(c=>!used.has(c));let j=0;
   return mas.map(n=>KL_MA_COL[n]||free[j++%Math.max(1,free.length)]||pal[0]);}
 /* 「指標」選單的清單：w＝ov（主圖疊加）／sub（副圖）；c＝分類；kw＝搜尋關鍵字（中英文名稱、縮寫）；d＝一句白話說明 */
-const KL_CAT=[['all','全部'],['on','已加入'],['trend','趨勢'],['mom','動能'],['vola','波動'],['vol','成交量']];
+/* 12/27 站主：「有需要的話再去新增」→ 打開先看常用的和已加入的，其他依分類找 */
+const KL_FAV=['ma','boll','vol','kd','macd','rsi','inst'];
+const KL_CAT=[['fav','常用'],['on','已加入'],['trend','趨勢'],['mom','動能'],['vola','波動'],['vol','成交量'],['chip','籌碼'],['all','全部']];
 const KL_DEF=[
   {k:'ma',w:'ov',c:'trend',n:'移動平均線',ab:'MA',kw:'均線 移動平均 sma ma moving average 月線 季線 年線',d:'一段期間收盤價的平均，看趨勢方向與支撐壓力。'},
   {k:'ema',w:'ov',c:'trend',n:'指數移動平均',ab:'EMA',kw:'ema 指數平均 exponential moving average 均線',d:'越近的價格權重越大，比一般均線更快反應轉折。'},
@@ -134,7 +136,7 @@ const KL_DEF=[
   {k:'dc',w:'ov',c:'vola',n:'唐奇安通道',ab:'DC',kw:'唐奇安 donchian channel dc 通道 海龜 突破',d:'過去 N 根的最高價與最低價，突破上緣常被當成突破訊號。'},
   {k:'kc',w:'ov',c:'vola',n:'肯特納通道',ab:'KC',kw:'肯特納 keltner channel kc 通道 atr',d:'EMA 上下加減幾倍 ATR，用真實波幅畫出的通道。'},
   {k:'vol',w:'sub',c:'vol',n:'成交量',ab:'VOL',kw:'成交量 量 volume vol 均量',d:'每根 K 棒的成交張數與 5 日均量。'},
-  {k:'obv',w:'sub',c:'vol',n:'能量潮',ab:'OBV',kw:'obv 能量潮 on balance volume 量能',d:'上漲那根加量、下跌那根減量的累計，看資金進出。'},
+  {k:'obv',w:'sub',c:'vol',n:'能量潮',ab:'OBV',kw:'obv 能量潮 on balance volume 量能',d:'上漲那根加量、下跌那根減量的累計，看資金進出。從 K 線資料第一天起累計。'},
   {k:'mfi',w:'sub',c:'vol',n:'資金流量指標',ab:'MFI',kw:'mfi money flow index 資金流量 量價',d:'把成交量納入的 RSI，80 以上偏熱、20 以下偏冷。'},
   {k:'macd',w:'sub',c:'mom',n:'指數平滑異同',ab:'MACD',kw:'macd 指數平滑異同 dif dea osc 柱狀體',d:'快慢兩條 EMA 的差與其訊號線，看動能強弱與交叉。'},
   {k:'kd',w:'sub',c:'mom',n:'KD 隨機指標',ab:'KD',kw:'kd stochastic 隨機指標 stoch kdj',d:'收盤在近期高低區間的位置，80 以上偏熱、20 以下偏冷。'},
@@ -154,15 +156,15 @@ const KL_DEF=[
 ];
 /* 搜尋：名稱、縮寫、關鍵字都比對（不分大小寫、忽略空白）；空字串回傳全部 */
 function klSearch(q,cat){const t=String(q||'').toLowerCase().replace(/\s+/g,'');
-  return KL_DEF.filter(o=>(cat==='all'||!cat||(cat==='on'?klIsOn(o):o.c===cat))&&(!t||(o.n+o.ab+' '+o.kw).toLowerCase().replace(/\s+/g,'').includes(t)));}
+  return KL_DEF.filter(o=>(cat==='all'||!cat||(cat==='fav'?!!t||KL_FAV.includes(o.k)||klIsOn(o):cat==='on'?klIsOn(o):o.c===cat))&&(!t||(o.n+o.ab+' '+o.kw).toLowerCase().replace(/\s+/g,'').includes(t)));}
 function klIsOn(o){return o.w==='ov'?(_v5.ovs||[]).includes(o.k):(_v5.subs||[]).includes(o.k);}
 /* ── 「指標」選單（參考 TradingView 的 Indicators 對話框：搜尋＋分類＋一鍵加入；外觀用本站設計語言） ── */
 /* 「參數」圖示（三條滑桿）：控制列副圖標籤與選單共用 */
 const KL_TUNE='<svg class="kl-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M2 4h6.7M12.3 4H14M2 8h1.7M7.3 8H14M2 12h8.5M14 12h0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10.5" cy="4" r="1.8"/><circle cx="5.5" cy="8" r="1.8"/><circle cx="12.3" cy="12" r="1.8"/></g></svg>';
-var _kli={q:'',cat:'all',open:'',ret:null,err:{},msg:''};
+var _kli={q:'',cat:'fav',open:'',ret:null,err:{},msg:''};
 function v5KliOpen(k){
   let dlg=document.getElementById('kli-dlg');_kli.ret=document.activeElement;_kli.err={};_kli.msg='';
-  if(k){_kli.open=k;_kli.q='';_kli.cat='all';}
+  _kli.q='';_kli.cat='fav';if(k)_kli.open=k;
   if(!dlg){const bk=document.createElement('div');bk.id='kli-back';bk.className='kli-back';bk.onclick=v5KliClose;
     dlg=document.createElement('div');dlg.id='kli-dlg';dlg.className='kli-dlg';dlg.setAttribute('role','dialog');dlg.setAttribute('aria-modal','true');dlg.setAttribute('aria-labelledby','kli-h');
     dlg.addEventListener('keydown',v5KliKey);document.body.appendChild(bk);document.body.appendChild(dlg);}
@@ -214,11 +216,13 @@ function v5KliForm(o){const er=_kli.err[o.k]||'';
     return `<div class="kli-pf" id="kli-pf-ma"><div class="kli-in">${Array.from({length:KL_MA_MAX},(_,i)=>`<label><span>第 ${i+1} 條</span><input type="number" inputmode="numeric" min="2" max="400" step="1" value="${m[i]!=null?m[i]:''}" placeholder="—" aria-label="第 ${i+1} 條均線週期（2～400，留空＝不畫）"></label>`).join('')}</div>
       <p class="kli-hint">週期 2～400 的整數，最多 ${KL_MA_MAX} 條、至少 1 條；留空＝不畫。</p>${er?`<p class="kli-err" role="alert">${v5E(er)}</p>`:''}
       <div class="kli-act"><button type="button" class="kli-ok" onclick="v5KliApply('ma')">套用</button><button type="button" onclick="v5KliReset('ma')">恢復預設（${KlPrefs.DEF.mas.join('／')}）</button></div>${v5KliStyBox(o)}</div>`;}
-  if(!KL_PRM[klB(o.k)])return `<div class="kli-pf" id="kli-pf-${o.k}">${v5KliStyBox(o)}</div>`;
+  /* 副圖的上下順序在這裡調 */
+  const sj=o.w==='sub'?(_v5.subs||[]).indexOf(o.k):-1,mv=sj>=0&&_v5.subs.length>1?[[-1,'往上移',sj===0],[1,'往下移',sj===_v5.subs.length-1]].map(([d,n,x])=>`<button type="button" onclick="v5SubMove(${sj},${d});v5KliList()"${x?' disabled':''}>${n}</button>`).join(''):'';
+  if(!KL_PRM[klB(o.k)])return `<div class="kli-pf" id="kli-pf-${o.k}">${mv?`<div class="kli-act" style="margin-top:0">${mv}</div>`:''}${v5KliStyBox(o)}</div>`;
   const b=klB(o.k),S=KL_PRM[b],v=klP(o.k),dup=klMulti(b)&&klIsOn(o)&&klNextId(b);
   return `<div class="kli-pf" id="kli-pf-${o.k}"><div class="kli-in">${S.p.map(([lab,lo,hi,st],i)=>`<label><span>${v5E(lab)}</span><input type="number" inputmode="decimal" min="${lo}" max="${hi}" step="${st}" value="${v[i]}" aria-label="${v5E(o.n)} ${v5E(lab)}（${lo}～${hi}）"></label>`).join('')}</div>
     <p class="kli-hint">範圍：${S.p.map(([lab,lo,hi])=>`${v5E(lab)} ${lo}～${hi}`).join('、')}。</p>${er?`<p class="kli-err" role="alert">${v5E(er)}</p>`:''}
-    <div class="kli-act"><button type="button" class="kli-ok" onclick="v5KliApply('${o.k}')">套用</button><button type="button" onclick="v5KliReset('${o.k}')">恢復預設（${S.d.join('、')}）</button>${dup?`<button type="button" onclick="v5KliDup('${b}')">＋再加一組</button>`:''}</div>${v5KliStyBox(o)}</div>`;}
+    <div class="kli-act"><button type="button" class="kli-ok" onclick="v5KliApply('${o.k}')">套用</button><button type="button" onclick="v5KliReset('${o.k}')">恢復預設（${S.d.join('、')}）</button>${dup?`<button type="button" onclick="v5KliDup('${b}')">＋再加一組</button>`:''}${mv}</div>${v5KliStyBox(o)}</div>`;}
 /* 重畫清單後把焦點放回同一個按鈕（鍵盤使用者不會跳回開頭） */
 function v5KliRefocus(k,sel){const el=document.querySelector(`#kli-dlg [data-k="${k}"] ${sel}`);if(el)el.focus();}
 function v5KliTg(k){const o=KL_DEF.find(x=>x.k===klB(k));if(!o)return;

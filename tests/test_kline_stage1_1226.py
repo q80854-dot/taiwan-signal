@@ -33,7 +33,7 @@ def test_worst_case_with_instances_within_limit():
       KL_OVS.forEach(([k])=>{ovs.push(k);if(klMulti(k))ovs.push(k+'.2',k+'.3');});
       Object.entries(KL_PRM).forEach(([k,S])=>{prm[k]=S.p.map(([l,lo,hi,st])=>st>=1?hi-1:Number((hi-st).toFixed(4)));if(KlPrefs.chk(k,prm[k]))delete prm[k];});
       [...subs,...ovs].filter(klIdOk).forEach(k=>{if(prm[klB(k)])prm[k]=prm[klB(k)];});
-      [395,396,397,398,399,400].forEach(n=>sty['ma'+n+'/0']=[8,3]);[...subs,...ovs].forEach(k=>{if(k!=='ma')KL_LN[klB(k)].forEach((_,i)=>sty[k+'/'+i]=[8,3]);});
+      [395,396,397,398,399,400].forEach(n=>sty['ma'+n+'/0']=[8,3]);[...subs,...ovs].forEach(k=>{if(k!=='ma')(KL_LN[klB(k)]||[]).forEach((_,i)=>sty[k+'/'+i]=[8,3]);});
       const p={mas:[395,396,397,398,399,400],subs,ovs,log:true,prm,sty},s=KlPrefs.str(p),q=KlPrefs.parse(s);
       process.stdout.write(JSON.stringify([s,Object.keys(sty).length,Object.keys(q.sty).length,q.ovs.length===ovs.length,KL_STR_MAX]));""")
     s, want, got, ovs_ok, mx = r
@@ -58,7 +58,7 @@ def test_every_indicator_has_line_names_and_settings_keep_groups():
 
 
 def test_fullscreen_scales_main_chart_and_can_always_exit():
-    assert "const MH=fs?v5FsH(box,subs.length):240,YB=12+MH" in CHART
+    assert "MH=fs?v5FsH(box,subs.length*ST):_nar?Math.min(360,vo.m||240):vo.m||340,YB=12+MH" in CHART   # 12/27：桌機加高，可拖曳調整
     for old in ("*240", "py<=252", "318:276", 'y="255"', "(314-vh)"):
         assert old not in CHART, old
     assert "e.key==='Escape'&&_v5._fs" in CHART and "addEventListener('popstate',()=>{if(_v5._fs)" in CHART

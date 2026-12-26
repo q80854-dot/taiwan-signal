@@ -76,7 +76,7 @@ function drAdd(st,it){const d=drDay(),r=d[it.p[0][0]];
   if(r&&it.p[0][0]!==d._last)it.r=r;   /* 最新一根的收盤可能還會變，不拿來當基準 */
   _dr.tool=null;_dr.tmp=[];_dr.cur=null;_dr.sel=st.items.length;drChange(st,[...st.items,it]);}
 /* 每日收盤對照（日期 → 收盤），同一份個股資料只建一次 */
-function drDay(){if(_dr._d!==_v5.d){_dr._d=_v5.d;const m={};let l='';v5Bars('d').forEach(b=>{m[b.d]=b.c;l=b.d;});m._last=l;_dr._m=m;}return _dr._m;}
+function drDay(){if(_dr._d!==_v5.d){_dr._d=_v5.d;const m={};let l='';klvFull('d').forEach(b=>{m[b.d]=b.c;l=b.d;});m._last=l;_dr._m=m;}return _dr._m;}
 function drPut(a){const st=drSt(),t=_dr.tool;if(!st||!t)return;const n=DR_N[t],p=_dr.tmp;
   if(p.length===1&&!DR.ok2(t,p[0],a)){toast(t==='ch'?'第二點請選不同日期':'第二點和第一點太近，請換個位置');_dr.cur=null;v5DrDraw();return;}
   p.push(a);_dr.cur=null;if(p.length<n){v5DrDraw();return;}
