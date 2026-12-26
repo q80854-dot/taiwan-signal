@@ -4430,6 +4430,7 @@ _WARM_STEPS = (
     # 基本面雷達：月營收＋估值（全市場）。冷抓本機實測 40 秒，不預熱的話部署後第一位打開雷達的人要等（12/20）
     ("radar_revenue", lambda: __import__("fundamentals").fetch_monthly_revenue_map()),
     ("radar_valuation", lambda: __import__("fundamentals").fetch_valuation_map_status()),
+    ("official_pack", lambda: __import__("official_pack").warm()),       # 會員個股頁的官方資料包（12/27）
 )
 
 # ★ 2026-12-01：測試環境（pytest）不啟動開機背景工作，比照 setup_scheduler()。這些執行緒在 import 後
