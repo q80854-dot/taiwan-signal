@@ -116,7 +116,7 @@ def test_material_news_two_failures_still_fail(monkeypatch):
     n = [0]
 
     def fake_get(url, headers=None, timeout=None):
-        n[0] += 1
+        n[0] += url == mn.TPEX_URL      # requests.get 是全程序共用，別的測試留下的背景執行緒抓其他網址不能算進來
         raise requests.ReadTimeout("Read timed out")
 
     monkeypatch.setattr(mn.requests, "get", fake_get)
@@ -133,7 +133,7 @@ def test_material_news_http_error_not_retried(monkeypatch):
         status_code = 503
 
     def fake_get(url, headers=None, timeout=None):
-        n[0] += 1
+        n[0] += url == mn.TPEX_URL      # requests.get 是全程序共用，別的測試留下的背景執行緒抓其他網址不能算進來
         return _Bad()
 
     monkeypatch.setattr(mn.requests, "get", fake_get)
