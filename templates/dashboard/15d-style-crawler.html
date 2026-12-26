@@ -230,37 +230,100 @@
   #crw-panel .crw-counts{grid-column:1/-1;grid-template-columns:repeat(4,auto);justify-content:start}
   #crw-drawer .crw-parts{grid-template-columns:1fr}
 }
-/* 手機：資料表改成一份一張卡片；14 天格子放在名稱下方 */
+/* 桌機：開場說明固定展開（摘要列只給手機用） */
+#crw-panel .crw-introd>summary{display:none}
+/* 手機（12/26 重排）：先結論 → 要處理的事 → 指標 → 資料清單，其餘收合；每份資料一列兩行，點開看細節 */
 @media(max-width:640px){
   #crw-panel{--crw-cell:13px;--crw-gap:2px}
+  #crw-panel>.panel-body{display:flex;flex-direction:column;gap:12px}
+  #crw-panel>.panel-body>*{margin:0!important;order:3}
+  #crw-panel>.panel-body>.crw-verdict{order:0}
+  #crw-panel>.panel-body>.crw-split{order:1}
+  #crw-panel>.panel-body>.crw-slo{order:2}
+  #crw-panel>.panel-body>.crw-split.crw-split-even{order:3}
+  #crw-panel>.panel-body>.crw-introd{order:4}
+  #crw-panel>.panel-body>.crw-about{order:5}
+  #crw-panel .crw-split{gap:12px}
+  #crw-panel .crw-introd{border:1px dashed var(--line2);border-radius:10px;padding:0 12px}
+  #crw-panel .crw-introd>summary{display:block;cursor:pointer;font-size:12.5px;font-weight:600;color:var(--t2);padding:11px 0}
+  #crw-panel .crw-introd[open]>summary{margin-bottom:4px}
+  #crw-panel .crw-own-note{flex-direction:column;gap:2px}
   #crw-panel .crw-verdict{grid-template-columns:64px minmax(0,1fr);gap:10px 14px}
   #crw-panel .crw-ring{width:64px;height:64px}
   #crw-panel .crw-v-main{grid-column:1/-1;grid-row:2}
   #crw-panel .crw-v-main strong{font-size:15px}
   #crw-panel .crw-counts{grid-column:2;grid-row:1;grid-template-columns:repeat(2,auto);align-self:center}
   #crw-panel .crw-box{padding:12px}
+  #crw-panel .crw-box>header{gap:6px 10px}
+  #crw-panel .crw-box>header>h3{order:0}
+  #crw-panel .crw-box>header>.crw-sub{order:1}
+  #crw-panel .crw-box>header>.dg-hbtn{order:2}
+  #crw-panel .crw-box>header>.crw-filter,#crw-panel .crw-box>header>.crw-tabs{order:3;flex:1 1 100%}
   #crw-panel .crw-slo{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   #crw-panel .crw-kpi{padding:10px}#crw-panel .crw-kpi .crw-big{font-size:22px}#crw-panel .crw-kpi .crw-kh{display:none}
+  #crw-panel .crw-acts button{min-height:36px;padding:0 13px;font-size:12.5px}
+  #crw-panel .crw-filter{flex-wrap:nowrap;overflow-x:auto;margin-left:0;scrollbar-width:none;padding:2px 0}
+  #crw-panel .crw-filter::-webkit-scrollbar{display:none}
+  #crw-panel .crw-filter .crw-chip{flex:none;min-height:32px;padding:0 12px}
+  #crw-panel .crw-tabs{margin-left:0}
+  #crw-panel .crw-tabs [role="tab"]{min-height:34px}
+  /* 每份資料：一列兩行（名稱＋狀態／14 天＋準時率），有問題的多一行原因；點一列開細節 */
   #crw-panel .crw-tbl-wrap{border:0;overflow:visible}
   #crw-panel .crw-tbl{min-width:0}#crw-panel .crw-tbl thead{display:none}
-  #crw-panel .crw-tbl,#crw-panel .crw-tbl tbody,#crw-panel .crw-tbl tr,#crw-panel .crw-tbl td,#crw-panel .crw-tbl th{display:block;width:100%;box-sizing:border-box}
-  #crw-panel .crw-tbl tr.crw-grp th{padding:12px 2px 6px;border:0;background:transparent}
-  #crw-panel .crw-tbl tr.crw-row{border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:var(--s1);padding:6px 0}
-  #crw-panel .crw-tbl tr.crw-row td{border-top:0;padding:3px 12px;display:grid;grid-template-columns:5em minmax(0,1fr);column-gap:8px}
-  #crw-panel .crw-tbl tr.crw-row td::before{content:attr(data-l);font-size:11px;color:var(--t3);padding-top:2px}
-  #crw-panel .crw-tbl tr.crw-row td.crw-nm{display:block;max-width:none;padding-top:6px}
-  #crw-panel .crw-tbl tr.crw-row td.crw-nm::before{content:none}
-  #crw-panel .crw-tbl td small{grid-column:2}
-  #crw-panel .crw-tbl td.crw-nw,#crw-panel .crw-tbl td.crw-nw small{white-space:normal}
-  #crw-panel .crw-aud{flex-wrap:wrap}
-  /* 12/26：14 天格子跟著卡片寬度縮（原本固定寬度在 390px 手機上超出卡片） */
+  #crw-panel .crw-tbl,#crw-panel .crw-tbl tbody,#crw-panel .crw-tbl tr,#crw-panel .crw-tbl th{display:block;width:100%;box-sizing:border-box}
+  #crw-panel .crw-tbl tr.crw-grp th{padding:10px 2px 4px!important;border:0!important;background:transparent!important}
+  #crw-panel .crw-v-main li{line-height:1.6}
+  /* 句子裡的文字連結不適用全站「觸控按鈕至少 44px」（16-style-tokens），否則每行被撐開成三倍行距 */
+  html[data-theme] body #content .page #crw-panel .crw-v-main li button{display:inline!important;min-height:0!important;line-height:inherit}
+  #crw-panel .crw-tbl tr.crw-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px 10px;position:relative;
+    border:1px solid var(--line);border-radius:10px;margin-bottom:6px;background:var(--s1);padding:10px 30px 10px 12px;cursor:pointer}
+  #crw-panel .crw-tbl tr.crw-row::after{content:"";position:absolute;right:13px;top:50%;width:7px;height:7px;border-right:2px solid var(--t3);border-top:2px solid var(--t3);transform:translateY(-50%) rotate(45deg)}
+  #crw-panel .crw-tbl tr.crw-row[data-h="fail"]{border-left:3px solid var(--alert)}
+  #crw-panel .crw-tbl tr.crw-row[data-h="warn"]{border-left:3px solid var(--warn)}
+  #crw-panel .crw-tbl tr.crw-row td{display:block;width:auto;padding:0!important;border:0!important;max-width:none}   /* 全站 .panel table td 有 12px!important 的內距，這裡要蓋掉 */
+  #crw-panel .crw-tbl tr.crw-row td.crw-audc,#crw-panel .crw-tbl tr.crw-row td[data-l="資料日期"],
+  #crw-panel .crw-tbl tr.crw-row td[data-l="來源"],#crw-panel .crw-tbl tr.crw-row td[data-l="最後成功"]{display:none}
+  #crw-panel .crw-tbl tr.crw-row td.crw-nm{grid-column:1;grid-row:1;font-size:14px;line-height:1.35}
+  #crw-panel .crw-tbl tr.crw-row td.crw-nm small{display:none}
+  #crw-panel .crw-tbl tr.crw-row td[data-l="狀態"]{display:contents}
+  #crw-panel .crw-tbl tr.crw-row td[data-l="狀態"]>.crw-st{grid-column:2;grid-row:1;justify-self:end;font-size:12px}
+  #crw-panel .crw-tbl tr.crw-row td[data-l="狀態"]>small{display:none;grid-column:1/-1;grid-row:2;font-size:12px;line-height:1.5;color:var(--t2);white-space:normal}
+  #crw-panel .crw-tbl tr.crw-row[data-h="warn"] td[data-l="狀態"]>small,#crw-panel .crw-tbl tr.crw-row[data-h="fail"] td[data-l="狀態"]>small{display:block}
+  #crw-panel .crw-tbl tr.crw-row td[data-l="近 14 天"]{grid-column:1;grid-row:3}
+  #crw-panel .crw-tbl tr.crw-row td[data-l="準時"]{grid-column:2;grid-row:3;justify-self:end;font-size:12px;white-space:nowrap}
+  #crw-panel .crw-tbl tr.crw-row td[data-l="準時"]::before{content:"準時 ";color:var(--t3);font-size:11px}
+  #crw-panel .crw-tbl tr.crw-row td[data-l="準時"] small{display:none}
   #crw-panel .crw-days{grid-template-columns:repeat(14,minmax(0,13px));gap:2px;max-width:100%}
   #crw-panel .crw-c{width:100%;height:auto;aspect-ratio:1/1}
   #crw-panel .crw-c::before{width:6px;height:6px}
+  /* 小表格：改成一筆一段，不再擠成直排或被切掉 */
+  #crw-panel .crw-qr{min-width:0}
+  #crw-panel .crw-qr,#crw-panel .crw-qr tbody,#crw-hosts .crw-mini,#crw-hosts .crw-mini tbody{display:block;width:100%}
+  #crw-panel .crw-qr thead,#crw-hosts .crw-mini thead{display:none}
+  #crw-panel .crw-qr tr,#crw-hosts .crw-mini tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 12px;padding:10px 0;border-bottom:1px solid var(--line)}
+  #crw-panel .crw-qr td,#crw-hosts .crw-mini td{display:block;border:0!important;padding:0!important;white-space:normal;text-align:left}
+  #crw-panel .crw-qr td:nth-child(1){flex:1 1 auto}
+  #crw-panel .crw-qr td:nth-child(2)::after{content:" 次"}
+  #crw-panel .crw-qr td:nth-child(3)::before{content:"占 ";color:var(--t3)}
+  #crw-panel .crw-qr td:nth-child(3) .crw-qbar{display:none}
+  #crw-panel .crw-qr td:nth-child(4),#crw-panel .crw-qr td:nth-child(5){flex:1 1 100%;font-size:12px;line-height:1.6;color:var(--t2)}
+  #crw-panel .crw-qr td:nth-child(4)::before{content:"可能原因：";color:var(--t3)}
+  #crw-panel .crw-qr td:nth-child(5)::before{content:"系統處理：";color:var(--t3)}
+  #crw-hosts .crw-mini td:nth-child(1){flex:1 1 calc(100% - 8.5em);min-width:0;overflow-wrap:anywhere}
+  #crw-hosts .crw-mini td:nth-child(2){flex:0 0 auto;margin-left:auto;text-align:right}
+  #crw-hosts .crw-mini td:nth-child(n+3){flex:0 0 auto;font-size:11.5px;color:var(--t2)}
+  #crw-hosts .crw-mini td:nth-child(n+3) small{display:inline;margin-left:4px}
+  #crw-hosts .crw-mini td:nth-child(3)::before{content:"成功率 ";color:var(--t3)}
+  #crw-hosts .crw-mini td:nth-child(4)::before{content:"最近回應 ";color:var(--t3)}
+  #crw-hosts .crw-mini td:nth-child(5)::before{content:"最後成功 ";color:var(--t3)}
+  #crw-cross .crw-mini{font-size:11.5px}
+  #crw-cross .crw-mini th,#crw-cross .crw-mini td{padding:5px 4px!important}
+  #crw-cross .crw-mini th{white-space:normal}
+  #crw-cross .crw-xhead{flex-wrap:wrap}
+  #crw-panel .crw-aud{flex-wrap:wrap}
   #crw-panel .crw-log li{grid-template-columns:1fr;gap:0}
   #crw-panel .crw-about-body dl{grid-template-columns:1fr;gap:2px}
   #crw-panel .crw-about-body dd{margin-bottom:8px}
-  #crw-panel .crw-tabs{margin-left:0}
   #crw-drawer .crw-sheet{width:100%;border-left:0;animation:crwUp .2s ease-out}
   @keyframes crwUp{from{transform:translateY(24px);opacity:.4}to{transform:none;opacity:1}}
 }

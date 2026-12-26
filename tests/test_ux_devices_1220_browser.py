@@ -152,3 +152,85 @@ def test_logged_in_pages_touch_friendly(dev_in, name):
         if issues:
             bad[pid] = issues
     assert bad == {}, (name, bad)
+
+
+# ── 2026-12-26 站主回報：手機上「系統工具」頁很難讀（實測約 42 個畫面長，維運中心的值被擠成一個字一行）。
+# 重排後的行為：分區切換一次只顯示一區、長的值換到標題下方、抓取監控每份資料一列、次要區塊預設收合。
+JS_DIAG = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [base] = process.argv.slice(2);
+  const b = await chromium.launch(); const out = {};
+  const LONG = '讀不到｜目前 —｜期間 —｜樣本 —｜排程紀錄讀不到（資料庫）；這是一段很長的說明文字，用來確認手機上不會被擠成一個字一行';
+  const ops = { at: '2026-12-26 14:00:00', age_s: 1, counts: { ok: 1, fail: 1 }, cards: [
+    { title: '正式網站', state: 'fail', scope: '服務健康度', facts: [['站內心跳檢查', '需要處理'], ['08:20 正式訊號定案成功率（目標 ≥ 99%，近 30 個交易日、08:58 前完成）', LONG]] },
+    { title: '資料庫', state: 'ok', scope: '容量與連線', facts: [['往返時間', '1 ms']] }] };
+  const day = (k) => ({ d: '2026-12-' + String(13 + k).padStart(2, '0'), md: '12/' + (13 + k), wd: '一', kind: 'trade' });
+  const item = (key, name, st) => ({ key, name, category: '行情', importance: 'critical', use: '用途說明', cadence: 'daily', publish: '16:30',
+    health: { st, why: st === 'warn' ? '最近 1 次抓取失敗，之前成功過' : '' }, history: Array.from({ length: 14 }, () => ({ st: 'ok' })), ok_rate14: 83,
+    sources: [{ id: 'a', name: '官方' }], audience: {}, last: {}, last_ok: {} });
+  const crw = { at: 1798264800, boot_at: 1798264000, health: { score: 55, counts: {}, verdict: '大致正常' }, slo: [], incidents: [], proposals: {}, groups: ['行情'],
+    days: Array.from({ length: 14 }, (_, k) => day(k)), items: [item('tse_quote', '上市日行情', 'warn'), item('otc_quote', '上櫃日行情', 'ok')], hosts: [], cross: {} };
+  for (const [name, w] of [['phone', 390], ['desktop', 1280]]) {
+    const ctx = await b.newContext({ viewport: { width: w, height: 844 }, isMobile: w < 700, hasTouch: w < 700 });
+    const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(String(e).slice(0, 160)));
+    await p.route('**/api/admin/ops', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(ops) }));
+    await p.route('**/api/admin/crawler', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(crw) }));
+    await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
+    await p.waitForFunction(() => typeof go === 'function' && typeof dgView === 'function');
+    await p.evaluate(() => { go('diag'); fetchCrawler(true); });
+    await p.waitForSelector('#ops-grid .ops-card'); await p.waitForSelector('#crw-panel tr.crw-row', { state: 'attached' });
+    const vis = () => p.evaluate(() => [...new Set([...document.querySelectorAll('#page-diag [data-dg]')].filter(e => e.getClientRects().length).map(e => e.dataset.dg))]);
+    const r = { nav: await p.evaluate(() => { const n = document.getElementById('dg-nav'); return { shown: !!n.getClientRects().length, keys: [...n.querySelectorAll('button')].map(x => x.dataset.dgv) }; }) };
+    r.visFirst = await vis();
+    r.ops = await p.evaluate(() => { const cs = [...document.querySelectorAll('#ops-grid .ops-card')]; const dd = cs[0].querySelectorAll('dd')[1];
+      return { ddW: Math.round(dd.getBoundingClientRect().width), ddH: Math.round(dd.getBoundingClientRect().height), card0Body: !!cs[0].querySelector('dl').getClientRects().length,
+               card1Body: !!cs[1].querySelector('dl').getClientRects().length }; });
+    if (r.nav.shown) {
+      await p.click('#ops-grid .ops-card:nth-child(2) h4');
+      r.card1Open = await p.evaluate(() => !!document.querySelectorAll('#ops-grid .ops-card')[1].querySelector('dl').getClientRects().length);
+      await p.click('#dg-nav button[data-dgv="crw"]');
+      r.visCrw = await vis();
+      r.crw = await p.evaluate(() => { const rows = [...document.querySelectorAll('#crw-panel tr.crw-row')]; const box = document.getElementById('crw-q-h').closest('.crw-box');
+        const grid = document.getElementById('crw-grid-h').closest('.crw-box'); const intro = document.getElementById('crw-introd');
+        return { rowH: rows.map(x => Math.round(x.getBoundingClientRect().height)), hidden: !rows[0].querySelector('td[data-l="來源"]').getClientRects().length,
+                 why: [!!rows[0].querySelector('td[data-l="狀態"] small').getClientRects().length, !!rows[1].querySelector('td[data-l="狀態"] small').getClientRects().length],
+                 qFold: box.dataset.fold, qBody: !!document.getElementById('crw-q').getClientRects().length, gridFold: grid.dataset.fold,
+                 help: !!grid.querySelector('.crw-help').getClientRects().length, hbtn: !!grid.querySelector('.dg-hbtn'), introOpen: intro.open, sw: document.documentElement.scrollWidth }; });
+      await p.click('#crw-q-h');
+      r.qOpen = await p.evaluate(() => !!document.getElementById('crw-q').getClientRects().length);
+      await p.click('#crw-grid-h ~ .dg-hbtn');
+      r.helpOpen = await p.evaluate(() => !!document.getElementById('crw-grid-h').closest('.crw-box').querySelector('.crw-help').getClientRects().length);
+      await p.click('#crw-panel tr.crw-row');
+      r.drawer = await p.evaluate(() => !document.getElementById('crw-drawer').hidden);
+    } else {
+      r.crw = await p.evaluate(() => ({ introOpen: document.getElementById('crw-introd').open, src: !!document.querySelector('#crw-panel tr.crw-row td[data-l="來源"]').getClientRects().length,
+        qBody: !!document.getElementById('crw-q').getClientRects().length, help: !!document.querySelector('#crw-panel .crw-box > .crw-help').getClientRects().length }));
+    }
+    r.errs = errs; out[name] = r; await ctx.close();
+  }
+  console.log(JSON.stringify(out)); await b.close();
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+
+
+def test_diag_page_mobile_sections_and_folding_1226(server):
+    r = _node(JS_DIAG, server)
+    assert r.returncode == 0, r.stderr[-3000:]
+    o = json.loads(r.stdout.strip().splitlines()[-1])
+    ph, dk = o["phone"], o["desktop"]
+    assert ph["errs"] == [] and dk["errs"] == []
+    # 手機：分區切換出現，一次只顯示一區（預設第一區＝總覽）
+    assert ph["nav"]["shown"] and ph["nav"]["keys"][:3] == ["ops", "sec", "crw"] and {"tools", "diag"} <= set(ph["nav"]["keys"])
+    assert ph["visFirst"] == ["ops"] and ph["visCrw"] == ["crw"]
+    # 維運中心：長的值換到標題下方、佔滿整行（原本寬度只剩一個字、高度上千像素）；正常的卡片先收起、點標題展開
+    assert ph["ops"]["ddW"] > 200 and ph["ops"]["ddH"] < 160
+    assert ph["ops"]["card0Body"] is True and ph["ops"]["card1Body"] is False and ph["card1Open"] is True
+    # 抓取監控：每份資料一列（來源等細節收進抽屜）、只有有問題的列顯示原因、次要區塊預設收合、說明收進按鈕
+    assert max(ph["crw"]["rowH"]) <= 120 and ph["crw"]["hidden"] is True and ph["crw"]["why"] == [True, False]
+    assert ph["crw"]["qFold"] == "1" and ph["crw"]["qBody"] is False and ph["qOpen"] is True
+    assert ph["crw"]["gridFold"] == "0" and ph["crw"]["help"] is False and ph["crw"]["hbtn"] is True and ph["helpOpen"] is True
+    assert ph["crw"]["introOpen"] is False and ph["crw"]["sw"] <= 390 and ph["drawer"] is True
+    # 桌機：版面不變（沒有分區切換、全部區塊都在、說明照常顯示、表格欄位都在）
+    assert dk["nav"]["shown"] is False and set(dk["visFirst"]) >= {"ops", "sec", "crw", "tools", "diag"}
+    assert dk["ops"]["card1Body"] is True and dk["crw"] == {"introOpen": True, "src": True, "qBody": True, "help": True}

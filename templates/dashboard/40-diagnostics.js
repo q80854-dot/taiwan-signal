@@ -54,6 +54,9 @@ function _opsAgeText(){
   sum.dataset.age=`資料時間 ${_opsAt.at}（${age}${old?'，請按重新整理':''}）`;
   sum.textContent=(_opsStale?_opsStale+'　':'')+sum.dataset.age+'　'+(sum.dataset.counts||'');
 }
+const _opsFoldUser={};
+document.addEventListener('click',e=>{const h=e.target.closest('#ops-grid .ops-card h4');if(!h||!window.matchMedia('(max-width:640px)').matches)return;
+  const c=h.parentElement,f=c.dataset.fold!=='1';c.dataset.fold=f?'1':'0';_opsFoldUser[c.dataset.t||'']=f;});
 async function fetchOps(){
   const sum=document.getElementById('ops-sum'),grid=document.getElementById('ops-grid');if(!sum||!grid)return;
   if(_opsBusy){_opsAgain=true;return;}   // 上一次還沒回來：等它回來後再補一次（不並行送出）
@@ -71,8 +74,9 @@ async function fetchOps(){
     sum.dataset.counts=`正常 ${c.ok||0}、注意 ${c.warn||0}、異常 ${c.fail||0}、部分接上 ${c.part||0}、尚未接上 ${c.na||0}`+(c.unk?`、讀不到 ${c.unk}`:'');
     grid.innerHTML=(d.cards||[]).map(k=>{
       const st=String(k.state||'unk').replace(/[^a-z]/g,'');
-      const facts=(k.facts||[]).map(f=>`<dt>${escH(f[0])}</dt><dd>${escH(f[1])}</dd>`).join('');
-      return `<section class="ops-card" data-st="${st}"><h4><span>${escH(k.title||'')}</span><span class="ops-st" data-st="${st}">${_OPS_ST[st]||'讀不到'}</span></h4>`
+      const facts=(k.facts||[]).map(f=>`<div class="ops-kv"><dt>${escH(f[0])}</dt><dd>${escH(f[1])}</dd></div>`).join('');   // 12/26：每組包一層，手機上值太長時整行換到標題下方（原本被擠成一個字一行）
+      const fold=(k.title in _opsFoldUser)?_opsFoldUser[k.title]:!(st==='warn'||st==='fail');   // 手機：有事的攤開，其餘只留標題與狀態
+      return `<section class="ops-card" data-st="${st}" data-fold="${fold?1:0}" data-t="${escH(k.title||'')}"><h4><span>${escH(k.title||'')}</span><span class="ops-st" data-st="${st}">${_OPS_ST[st]||'讀不到'}</span></h4>`
         +`<div class="ops-scope">${escH(k.scope||'')}</div><dl>${facts}</dl>`
         +(k.note?`<div class="ops-note">${escH(k.note)}</div>`:'')+`</section>`;
     }).join('');
@@ -411,3 +415,46 @@ function chaseHtml(s){
   if(s.sl_atr!==undefined&&s.sl_atr!==null)bits.push('停損 '+safeN(s.sl_atr,1)+' ATR');
   return `<div class="chase ${lv}"><span class="k">追高風險</span><span class="m"><u></u><u></u><u></u></span><span class="tx ${lv}">${zh}</span><span style="color:var(--t3)">${bits.join('　')}</span></div>`;
 }
+
+// 2026-12-26 手機版：系統工具頁原本六大塊直排，手機上約 40 個畫面長。改成「分區切換」（一次只看一區）、
+// 區塊可收合（先看結論與要處理的事，其餘點開再看）、長說明收到「說明」按鈕裡。桌機版面不變。
+const _DG_MQ=window.matchMedia('(max-width:760px)');
+const _DG_KEY='ts_dg_view';
+function dgNavInit(){const nav=document.getElementById('dg-nav'),pg=document.getElementById('page-diag');if(!nav||!pg||nav.dataset.ready)return;
+  const secs=[];pg.querySelectorAll('[data-dg]').forEach(e=>{if(!secs.some(x=>x.k===e.dataset.dg))secs.push({k:e.dataset.dg,n:e.dataset.dgn||e.dataset.dg});});
+  if(secs.length<2)return;
+  nav.innerHTML=secs.map(x=>`<button type="button" data-dgv="${escH(x.k)}" aria-pressed="false">${escH(x.n)}<i class="dg-badge" data-for="${escH(x.k)}" hidden></i></button>`).join('');
+  nav.dataset.ready='1';
+  let v='';try{v=localStorage.getItem(_DG_KEY)||'';}catch(e){}
+  dgView(secs.some(x=>x.k===v)?v:secs[0].k,true);}
+function dgView(k,quiet){const pg=document.getElementById('page-diag');if(!pg)return;pg.dataset.dgv=k;
+  document.querySelectorAll('#dg-nav button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.dgv===k)));
+  if(quiet)return;
+  try{localStorage.setItem(_DG_KEY,k);}catch(e){}
+  if(_DG_MQ.matches){const sc=pg.closest('.content');if(sc)sc.scrollTop=0;}}
+// 分區按鈕上的小標記：n＝件數（0 或空＝不顯示），lv＝alert／warn
+function dgBadge(k,n,lv){const b=document.querySelector(`#dg-nav .dg-badge[data-for="${k}"]`);if(!b)return;
+  if(!n){b.hidden=true;b.textContent='';return;}b.hidden=false;b.textContent=String(n);b.dataset.lv=lv||'warn';}
+function _dgFoldSet(box,fold){box.dataset.fold=fold?'1':'0';const h=box.querySelector(':scope>header h3,:scope>h3');if(h)h.setAttribute('aria-expanded',String(!fold));}
+function dgFoldInit(){document.querySelectorAll('#page-diag .crw-box,#page-diag .sec-box').forEach(box=>{
+    const h=box.querySelector(':scope>header h3,:scope>h3');if(!h)return;
+    if(!_DG_MQ.matches){delete box.dataset.fold;h.removeAttribute('role');h.removeAttribute('tabindex');h.removeAttribute('aria-expanded');return;}
+    if(box.dataset.fold==null){h.setAttribute('role','button');h.tabIndex=0;_dgFoldSet(box,box.hasAttribute('data-fold0'));}
+    if(!box.querySelector(':scope .dg-hbtn')&&box.querySelector(':scope>.crw-help,:scope>.sec-help,:scope>.crw-key')){
+      const b=document.createElement('button');b.type='button';b.className='dg-hbtn';b.textContent='說明';b.setAttribute('aria-expanded','false');
+      (box.querySelector(':scope>header')||h).appendChild(b);}});
+  const d=document.getElementById('crw-introd');if(d&&d.dataset.mq!==String(_DG_MQ.matches)){d.dataset.mq=String(_DG_MQ.matches);d.open=!_DG_MQ.matches;}}
+function dgOpen(box){if(box&&box.dataset.fold==='1')_dgFoldSet(box,false);}
+document.addEventListener('click',e=>{
+  const nb=e.target.closest('#dg-nav button[data-dgv]');if(nb){dgView(nb.dataset.dgv);return;}
+  const hb=e.target.closest('#page-diag .dg-hbtn');
+  if(hb){const box=hb.closest('.crw-box,.sec-box');const on=box.dataset.help!=='1';box.dataset.help=on?'1':'0';hb.setAttribute('aria-expanded',String(on));if(on)dgOpen(box);e.stopPropagation();return;}
+  const h=e.target.closest('#page-diag .crw-box>header h3,#page-diag .sec-box>h3');
+  if(h&&_DG_MQ.matches&&h.getAttribute('role')==='button'){const box=h.closest('.crw-box,.sec-box');_dgFoldSet(box,box.dataset.fold!=='1');}
+});
+document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;
+  const h=e.target.closest&&e.target.closest('#page-diag h3[role="button"]');
+  if(h&&_DG_MQ.matches){e.preventDefault();const box=h.closest('.crw-box,.sec-box');_dgFoldSet(box,box.dataset.fold!=='1');}});
+try{_DG_MQ.addEventListener('change',dgFoldInit);}catch(e){}
+dgNavInit();dgFoldInit();
+

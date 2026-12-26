@@ -29,7 +29,7 @@ function _crwRow(i,days){const h=i.health||{},last=i.last||{},lok=i.last_ok||{};
   tags.push(i.independent_backup?'<span class="crw-tag">有獨立備援</span>':(i.sources||[]).length>1?'<span class="crw-tag" data-k="single">只有同機構備援</span>':'<span class="crw-tag" data-k="single">單一來源</span>');
   const cur=i.using_backup?last.source:(lok.source||((i.sources||[])[0]||{}).name||'—');
   const late=i.status==='late'&&i.date&&i.expected?'落後':'';
-  return `<tr class="crw-row" tabindex="0" data-k="${escH(i.key)}" aria-label="${escH(i.name)}：${escH(_CRW_H[h.st]||'未評估')}，按 Enter 看細節">`
+  return `<tr class="crw-row" tabindex="0" data-k="${escH(i.key)}" data-h="${escH(h.st||'unknown')}" aria-label="${escH(i.name)}：${escH(_CRW_H[h.st]||'未評估')}，按 Enter 看細節">`
     +`<td data-l="狀態">${_crwSt(h.st==='fail'?'fail':h.st==='warn'?'warn':h.st==='ok'?'ok':'unknown',_CRW_H[h.st]||'未評估')}<small>${escH(h.why||'')}</small></td>`
     +`<td class="crw-nm" data-l="資料"><b>${escH(i.name)}</b>${i.importance==='critical'?'<span class="crw-crit">關鍵</span>':''}<small>${escH(i.use||'')}</small></td>`
     +`<td class="crw-audc" data-l="誰看得到">${_crwAud(i)}</td>`

@@ -3,11 +3,12 @@
 
   <div class="page" id="page-diag">
     <div class="pad">
-    <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">維運中心</span>
+    <nav class="dg-nav" id="dg-nav" aria-label="系統工具分區"></nav>
+    <div class="panel card" data-dg="ops" data-dgn="總覽"><div class="panel-head"><div class="bar"></div><span class="panel-title">維運中心</span>
       <button class="btn" style="margin-left:auto" onclick="fetchOps()">重新整理</button></div>
       <div class="panel-body"><div id="ops-sum" class="ops-sum" aria-live="polite">載入中…</div><div id="ops-grid" class="ops-grid"></div></div></div>
     <!--owner-only:start（資安風控面板：伺服器只送給站主；資料由 /api/admin/security 提供，也只給站主）-->
-    <section class="panel card" id="sec-panel" aria-labelledby="sec-title">
+    <section class="panel card" id="sec-panel" data-dg="sec" data-dgn="資安" aria-labelledby="sec-title">
       <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="sec-title">資安風控</h2>
         <span class="sec-own">站主專用</span><span class="sec-at" id="sec-at"></span>
         <button class="btn" type="button" style="margin-left:auto" onclick="fetchSecurity(true)">重新整理</button></div>
@@ -16,7 +17,7 @@
           每一個處置都會記下來，並用 Telegram 通知你；收到通知但不是你按的，代表後台登入可能外洩，請立刻「登出所有後台登入」並到 Render 更換後台密碼。</p>
         <div class="sec-verdict" id="sec-verdict" aria-live="polite"><p class="sec-load">載入中…</p></div>
         <div class="sec-tiles" id="sec-tiles"></div>
-        <section class="sec-box sec-lw" aria-labelledby="sec-lw-h">
+        <section class="sec-box sec-lw" data-fold0 aria-labelledby="sec-lw-h">
           <h3 id="sec-lw-h">登入偵測與分析</h3>
           <p class="sec-help">每次登入都比對：常用裝置、網段（只存雜湊，不存 IP）、瀏覽器與作業系統、平常登入的時段、登入前的失敗次數。
             0～1 分是「常用」、2～3 分是「新環境」、4 分以上是「可疑」；帳號第一次登入只「建立基準」。
@@ -29,13 +30,13 @@
             <div class="sec-acts" id="sec-acts"></div>
             <p class="sec-msg" id="sec-msg" role="status" aria-live="polite"></p>
           </section>
-          <section class="sec-box" aria-labelledby="sec-ctl-h">
+          <section class="sec-box" data-fold0 aria-labelledby="sec-ctl-h">
             <h3 id="sec-ctl-h">必要控制</h3>
             <p class="sec-help">「站內無法確認」的項目要你自己到該服務確認；不推定已啟用。</p>
             <div class="sec-tw" id="sec-ctl"></div>
           </section>
         </div>
-        <section class="sec-box" aria-labelledby="sec-log-h">
+        <section class="sec-box" data-fold0 aria-labelledby="sec-log-h">
           <h3 id="sec-log-h">處置紀錄</h3>
           <ul class="sec-log" id="sec-log"></ul>
         </section>
@@ -43,15 +44,17 @@
     </section>
 <!--owner-only:end-->
     <!--owner-only:start（資料抓取監控：伺服器只送給站主；資料由 /api/admin/crawler 提供，也只給站主）-->
-    <section class="panel card" id="crw-panel" aria-labelledby="crw-title">
+    <section class="panel card" id="crw-panel" data-dg="crw" data-dgn="抓取" aria-labelledby="crw-title">
       <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="crw-title">資料抓取監控</h2>
         <span class="crw-own">站主專用</span>
         <span class="crw-at" id="crw-at"></span>
         <button class="btn" type="button" style="margin-left:auto" onclick="fetchCrawler(true)">重新整理</button></div>
       <div class="panel-body">
+        <details class="crw-introd" id="crw-introd" open><summary>這一頁在看什麼、誰看得到</summary>
         <p class="crw-intro">網站用的 22 份外部資料全部在這裡：每天有沒有準時拿到、從哪個來源拿、數字有沒有通過校驗、壞掉時系統學到什麼、提議怎麼改。
           數字都是實際紀錄；沒有紀錄的地方顯示「—」，不補值。正式資料一律以官方為準，這裡只監控與提議，不會自己改資料或改程式。</p>
         <p class="crw-own-note" id="crw-own-note"><b>這一頁誰看得到：</b><span>只有站主帳號、而且通過後台第二層驗證才看得到。伺服器送給會員與訪客的網頁裡沒有這一段，資料端點也只回應站主；會員、訪客直接呼叫會被拒絕。</span></p>
+        </details>
 
         <div class="crw-verdict" id="crw-verdict" aria-live="polite"><p class="crw-load">載入中…</p></div>
         <div class="crw-slo" id="crw-slo"></div>
@@ -96,7 +99,7 @@
             每日紀錄從 12/25 開始累積，之前的日子顯示空格，不補值。</p>
         </section>
 
-        <section class="crw-box" aria-labelledby="crw-q-h">
+        <section class="crw-box" data-fold0 aria-labelledby="crw-q-h">
           <header><h3 id="crw-q-h">資料品質與效率・近 14 天</h3><span class="crw-sub" id="crw-q-n"></span></header>
           <p class="crw-help">正確率＝有校驗的日子裡校驗沒有失敗的比例；「白抓」＝沒拿到新資料的請求（尚未公布、只拿到舊日期、失敗）。
             白抓越少越省資源、也越不打擾對方網站。這裡只計算與建議，不會自己改抓取。</p>
@@ -104,19 +107,19 @@
         </section>
 
         <div class="crw-split crw-split-even">
-          <section class="crw-box" aria-labelledby="crw-x-h">
+          <section class="crw-box" data-fold0 aria-labelledby="crw-x-h">
             <header><h3 id="crw-x-h">跨來源對帳</h3></header>
             <p class="crw-help">同一天兩個來源都有資料時逐欄比對；容許誤差 1 口或 0.1%（取大者）。不一致時正式資料仍以官方為準，請到官方網頁人工核對。</p>
             <div id="crw-cross"></div>
           </section>
-          <section class="crw-box" aria-labelledby="crw-h-h">
+          <section class="crw-box" data-fold0 aria-labelledby="crw-h-h">
             <header><h3 id="crw-h-h">來源主機</h3></header>
             <p class="crw-help">每個網站最近的連線成功率與回應。被站方驗證擋下時只會退讓、改用備援，不會繞過。</p>
             <div id="crw-hosts"></div>
           </section>
         </div>
 
-        <section class="crw-box" aria-labelledby="crw-live-h">
+        <section class="crw-box" data-fold0 aria-labelledby="crw-live-h">
           <header><h3 id="crw-live-h">即時動態</h3>
             <div class="crw-tabs" role="tablist" aria-label="即時動態">
               <button type="button" role="tab" id="crw-t-infl" aria-controls="crw-p-infl" aria-selected="true">處理中</button>
@@ -153,7 +156,7 @@
       </div>
     </div>
     <!--owner-only:end-->
-    <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">系統工具（站主維運）</span></div>
+    <div class="panel card" data-dg="tools" data-dgn="工具"><div class="panel-head"><div class="bar"></div><span class="panel-title">系統工具（站主維運）</span></div>
       <div class="panel-body">
         <div id="tools-status" class="mut" style="font-size:13px;line-height:1.9">載入中…</div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">
@@ -171,7 +174,7 @@
         <div id="ops-out" style="font-size:12.5px;margin-top:10px"></div>
         <p class="mut" style="font-size:12px;margin-top:10px">這些都是對既有功能的安全包裝，可重複執行、不會刪資料；遇到資料過期或卡住時可自行處理。「立即結算影子追蹤」只用資料庫既有日K快取重跑結算（不對外連線、盤中可執行），用於讓逾期卡住的追蹤紀錄立刻離開佇列，不必等盤後掃描。「登出所有後台登入」會讓所有裝置上的後台密碼登入立即失效（懷疑登入被盜用或換裝置時使用）。「備份還原驗證」會把備份匯出並試著還原、確認筆數一致；「測試健檢告警」立即跑一次健檢，異常時依節流規則發 Telegram（平時每交易日 09:17／13:17／17:17 自動執行）。</p>
       </div></div>
-    <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">通知偏好（Telegram 逐檔訊號）</span></div>
+    <div class="panel card" data-dg="tools" data-dgn="工具"><div class="panel-head"><div class="bar"></div><span class="panel-title">通知偏好（Telegram 逐檔訊號）</span></div>
       <div class="panel-body" id="notify-prefs-body">
         <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:13px">
           <label>最低等級
@@ -188,7 +191,7 @@
         </div>
         <p class="mut" style="font-size:12px;margin-top:10px">只影響「逐檔訊號卡」的 Telegram 推播；每日總結報告仍照完整掃描結果送出。未設定＝全部推播。</p>
       </div></div>
-    <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">系統診斷</span></div><div class="panel-body" id="diag-body"><div class="skel-wrap" role="status" aria-label="載入中"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div>
+    <div class="panel card" data-dg="diag" data-dgn="診斷"><div class="panel-head"><div class="bar"></div><span class="panel-title">系統診斷</span></div><div class="panel-body" id="diag-body"><div class="skel-wrap" role="status" aria-label="載入中"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div>
     </div>
   </div>
 
