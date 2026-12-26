@@ -55,6 +55,8 @@ def _build(monkeypatch, rings, label=None):
     now = time.time()
     book = {"taifex_futures|taifex_web|blocked": {"n": 1, "first": now - 9000, "last": now - 7200, "days": ["2026-12-25"]}}
     monkeypatch.setattr(inc.ledger, "failbook", lambda: book)
+    from crawler import history
+    monkeypatch.setattr(history, "recent", lambda *a, **k: [])      # 不受別的測試留下的抓取歷史影響
     iid = inc.inc_id(next(iter(book)))
     monkeypatch.setattr(inc, "_feedback", lambda: {iid: {"label": label, "at": now - 9000}} if label else {})
     return inc.build(now, {"rings": rings(now)}, {})[0]
