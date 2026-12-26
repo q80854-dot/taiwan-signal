@@ -997,6 +997,22 @@ def job_weekly_review():
         _job_failed("job_weekly_review", e)
 
 
+def job_fallback_recon():
+    """12/27 備援事後對帳：FinMind 備援用過的數字，拿已存下的官方原始檔比對；只有不一致才通知站主。不打外部請求、不改資料。"""
+    try:
+        import fallback_recon
+        r = fallback_recon.run()
+        logger.info(f"job_fallback_recon: 對帳 {r['checked']} 筆，日 K {sum(x['same'] for x in r['bars'])} 根一致、"
+                    f"{sum(x['diff'] for x in r['bars'])} 根不同、{sum(x['wait'] for x in r['bars'])} 根等官方檔")
+        if r["fails"]:
+            more = f"\n還有 {len(r['fails']) - 8} 筆，見抓取監控。" if len(r["fails"]) > 8 else ""
+            _notify_owner("備援資料和官方不一致：\n" + "\n".join("・" + x for x in r["fails"][:8]) + more
+                          + "\n資料沒有自動改寫，兩邊的數字都留著。", "warning", private=True)
+    except Exception as e:
+        logger.error(f"job_fallback_recon: {e}", exc_info=True)
+        _job_failed("job_fallback_recon", e)
+
+
 def job_prune_finmind_persist():
     """每週清理 meta 表裡 finmind_data 持久快取（fm:<雜湊>）中 40 天以上沒更新的鍵。
     鍵含查詢起日：短 TTL 每天換新鍵、長 TTL 每月換新鍵，舊鍵只佔資料庫空間、永遠不會再被讀。"""

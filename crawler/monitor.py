@@ -150,6 +150,15 @@ def _scan_recon() -> Optional[Dict]:
         return None
 
 
+def _fallback() -> Dict:
+    """備援事後對帳（fallback_recon）；讀不到標 error，畫面寫「暫時讀不到」，不當成沒用過備援。"""
+    try:
+        import fallback_recon
+        return fallback_recon.snapshot()
+    except Exception:
+        return {"error": True}
+
+
 def _verify(key: str, recon: Optional[Dict], cross: Dict[str, Dict]) -> Optional[Dict]:
     v = registry.verify(key)
     if not v:
@@ -268,7 +277,7 @@ def snapshot() -> Dict:
         "audience_note": registry.AUDIENCE_NOTE,
         "licence_note": registry.LICENCE_NOTE,
         "member_c_other": list(registry.MEMBER_C_OTHER),
-        "cross": validate.cross_results(),
+        "cross": validate.cross_results(), "fallback": _fallback(),
         "items": items, "single_source": single, "inflight": infl,
         "events": list(reversed(snap["events"]))[:30], "diagnoses": _diags(),
         "improvements": planner.improvements(),
