@@ -322,7 +322,7 @@ function r7Draw(){
     ${r9Hero(R,tw,ix,twClosed,twDD)}</div>
     ${S.map(s=>`<section id="${s.id}"><span class="r7-no">${s.no} · ${s.t}</span><h3>${s.h}</h3>${s.body}</section>`).join('')}
     ${isToday?'':'<div class="o-lbl">歷史報告只顯示當日存檔的內容（市場摘要、系統解讀、國際盤勢、重大訊息）。</div>'}
-    <div class="o-foot" style="background:var(--s2);margin-top:0"><b>i</b><span>${note.length?v5E(note.join(' '))+' ':''}本報告由系統依產生當時可取得的資料自動產生（下方資金、類股、技術面區塊為開啟頁面時的最新資料）${(R.missing||[]).length?'；暫缺：'+v5E(R.missing.join('、')):''}，不構成投資建議。</span></div></article>`;
+    <div class="o-foot" style="background:var(--s2);margin-top:0"><b>i</b><span>${note.length?v5E(note.join(' '))+' ':''}本報告由系統依產生當時可取得的資料自動產生（下方資金、類股、技術面區塊為開啟頁面時的最新資料）${(R.missing||[]).length?'；暫缺：'+v5E(R.missing.join('、')):''}${(F.sections||[]).some(s=>(s.items||[]).some(it=>it.source==='coingecko'))?'；加密貨幣報價 Powered by <a href="https://www.coingecko.com/" target="_blank" rel="noopener noreferrer">CoinGecko</a>':''}，不構成投資建議。</span></div></article>`;
   const sg=((L.s||{}).active_signals)||[],am=((L.inf||{}).foreign_amount||{}).amounts||{};
   const hl=`<section class="o-card o-dark"><div class="o-ch"><div><h2>重點</h2><span class="o-mt">${v5E(R.date.slice(5).replace('-','/'))} ${post?'收盤':'盤前'}</span></div></div><div class="o-cb">
     <div class="o-row2" style="align-items:center"><span style="flex:1;color:#a1a1a8;font-size:13px">加權指數</span><b style="font-weight:500" class="${v5C(ix.raw_chg)}">${v5E(ix.value||'—')} ${v5E(ix.chg||'')}</b></div>
@@ -400,8 +400,10 @@ function c10N(v,u){const n=Number(v);if(v==null||!isFinite(n))return '—';u=u||
   if(u==='人'&&Math.abs(n)>=1e4)return v5F(n/1e4,1)+' 萬人';
   if(u.startsWith('%'))return v5FP(n,2);
   return (Number.isInteger(n)?v5F(n,0):v5F(n,2))+(u?' '+u:'');}
+// 12/26 FRED API 使用條款要求：顯眼處放這句指定聲明、附條款連結（服務條款頁另載明使用者受其拘束）。ADP 數列依其標籤標示出處
+const _FRED_NOTE='<span lang="en">This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.</span> <a href="https://fred.stlouisfed.org/docs/api/terms_of_use.html" target="_blank" rel="noopener noreferrer">FRED® API 使用條款</a>；ADP 民間就業：Source: Automatic Data Processing, Inc. via FRED®';
 function c11Src(){const ec=(_x7.c||{}).ec||{},src=ec.sources||{};
-  return `美國總經數據：${src.fmp?'FMP 財經日曆（含市場預測值）':src.fred?'FRED 聯準會經濟資料庫（提供前值與公布值，不含市場預測值）':ec.status==='fetch_failed'?'資料來源這次抓不到，稍後自動重試':'暫不提供'}${ec.stale&&ec.at?` · 來源這次抓不到，沿用 ${v5E(new Date(ec.at*1e3+8*3600e3).toISOString().slice(5,16).replace('T',' ').replace('-','/'))} 的資料`:''}${Object.entries(ec.stale_sources||{}).map(([k,t])=>` · ${k==='fmp'?'FMP':'FRED'} 本次未取得，沿用 ${v5E(new Date(t*1e3+8*3600e3).toISOString().slice(5,16).replace('T',' ').replace('-','/'))} 的資料`).join('')} · 期權結算依期交所規則推算（遇休市順延） · FOMC 依聯準會公布日程 · 台灣央行依央行新聞稿 · 休市：證交所開休市日期（美股依交易所規則推算） · 除權息、營收：證交所／櫃買中心`;}
+  return `美國總經數據：${src.fmp?'FMP 財經日曆（含市場預測值）':src.fred?'FRED 聯準會經濟資料庫（提供前值與公布值，不含市場預測值）':ec.status==='fetch_failed'?'資料來源這次抓不到，稍後自動重試':'暫不提供'}${ec.stale&&ec.at?` · 來源這次抓不到，沿用 ${v5E(new Date(ec.at*1e3+8*3600e3).toISOString().slice(5,16).replace('T',' ').replace('-','/'))} 的資料`:''}${Object.entries(ec.stale_sources||{}).map(([k,t])=>` · ${k==='fmp'?'FMP':'FRED'} 本次未取得，沿用 ${v5E(new Date(t*1e3+8*3600e3).toISOString().slice(5,16).replace('T',' ').replace('-','/'))} 的資料`).join('')} · 期權結算依期交所規則推算（遇休市順延） · FOMC 依聯準會公布日程 · 台灣央行依央行新聞稿 · 休市：證交所開休市日期（美股依交易所規則推算） · 除權息、營收：證交所／櫃買中心${src.fred?' · '+_FRED_NOTE:''}`;}
 // 這一週超出美國總經資料的時間窗時明講（不是沒有數據公布）
 function c16Out(mon,sun){const w=(((_x7.c||{}).ec)||{}).window;if(!w||!w.from||!w.to||(mon>=w.from&&sun<=w.to))return '';return `<b>美國總經數據目前只提供 ${c16Md(w.from)} – ${c16Md(w.to)}，這週${mon>w.to||sun<w.from?'不在':'部分不在'}範圍內。</b> `;}
 function c7Set(k,v){_x7[k]=v;c7Draw();}

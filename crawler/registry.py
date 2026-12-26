@@ -220,6 +220,104 @@ _AUD = {
 }
 
 
+# ── 2026-12-26 使用範圍（站主指示：沒有對外授權的來源只做站主研究與訓練，不轉傳、不做商業用途，
+#    而且用之前要驗證資料正確性）─────────────────────────────────────────────
+#   A 有明確的開放授權：可以給會員看，做到標示出處。
+#   B 官方公開資料，但目前從網站報表取得：改用開放資料管道（或取得同意）後可以給會員。
+#   C 沒有對外顯示或商業使用的授權：只做站主研究與訓練，用之前先和官方資料比對，不出現在會員看得到的地方。
+# 逐項依據在站主手上的分析文件（不放進程式庫）；這裡只記分級與處理方式。
+LICENCE_GRADES: Dict[str, str] = {"A": "可給會員", "B": "改管道後可給會員", "C": "只做站主研究"}
+LICENCE_NOTE = ("A＝有明確的開放授權，可以給會員看；B＝官方公開資料，但目前從網站報表取得，"
+                "改用開放資料管道（或取得同意）後可以給會員；C＝沒有對外顯示或商業使用的授權，只做站主研究與訓練，"
+                "用之前先和官方資料比對。")
+_OPEN = "政府資料開放授權條款第 1 版"
+_WEB = "網站報表；開放資料管道有同一份資料，待改用"
+_ASK = "網站報表；開放資料管道沒有這一份，待向證交所詢問"
+_NOLIC = "沒有對外顯示或商業使用的授權"
+LICENCE: Dict[str, tuple] = {
+    "twse_openapi": ("A", _OPEN), "tpex_openapi": ("A", _OPEN), "taifex_openapi": ("A", _OPEN),
+    "twse_openapi_news": ("A", _OPEN), "tpex_news": ("A", _OPEN), "official_openapi": ("A", _OPEN),
+    "official_openapi_fin": ("A", _OPEN), "official_div": ("A", _OPEN), "twse_holiday": ("A", _OPEN),
+    "tdcc": ("A", _OPEN + "（要標示集保結算所）"),
+    "static_holiday": ("A", "依官方公告整理的內建表"),
+    "twse_report": ("B", _WEB), "twse_margn": ("B", _WEB), "twse_index": ("B", _WEB),
+    "twse_t86": ("B", _ASK), "twse_bfi82u": ("B", _ASK), "twse_qfiis": ("B", _ASK),
+    "taifex_web": ("B", "網站下載；OpenAPI 與開放資料登記網址有同一份資料，待改用"),
+    "mops": ("B", "網頁；開放資料檔與 OpenAPI 有同一份資料，待改用"),
+    "dgpa": ("B", "內容可用（註明出處）；官方的程式介接管道是民生示警平台，待申請"),
+    "finmind_inst": ("C", _NOLIC), "finmind_foreign": ("C", _NOLIC), "finmind_margin": ("C", _NOLIC),
+    "finmind_qfiis": ("C", _NOLIC), "finmind_fut": ("C", _NOLIC),
+    "twse_mis": ("C", "即時資訊對外顯示要和證交所簽約"), "mis": ("C", "即時資訊對外顯示要和證交所簽約"),
+    "fugle": ("C", "券商介面限帳戶本人使用"), "fugle_rt": ("C", "券商介面限帳戶本人使用"),
+    "cnyes": ("C", _NOLIC),
+    "yahoo_index": ("C", _NOLIC), "yahoo_tw": ("C", _NOLIC), "yahoo_vix": ("C", _NOLIC), "yahoo_ohlcv": ("C", _NOLIC),
+    "cboe": ("C", "限個人非商業使用"),
+    "db_cache": ("C", "內容是 Yahoo 日 K 的快取"),
+}
+# 目前會員看得到、但資料來自 C 級來源的項目（12/26 盤點；怎麼收等站主決定）。
+# primary＝主來源就是 C 級；fallback＝主來源失敗、改用 C 級備援的那幾次；guarded＝已擋住（寫明怎麼擋）。
+# 這張表只能變少：新增來源或開放會員頁面時，tests/test_source_licence_1226.py 會要求先在這裡登記。
+MEMBER_C: Dict[str, tuple] = {
+    "vix": ("primary", "總覽、市場環境的 VIX"),
+    "ohlcv": ("primary", "個股研究的日 K 圖與技術指標"),
+    "intraday": ("primary", "畫面已只給站主；會員到價提醒的通知文字仍寫出盤中價與來源"),
+    "tse_quote": ("fallback", "OpenAPI 與報表都失敗時用 MIS 補價"),
+    "inst": ("fallback", "證交所報表失敗時改用 FinMind"),
+    "foreign": ("fallback", "證交所報表失敗時改用 FinMind"),
+    "margin": ("fallback", "證交所報表失敗時改用 FinMind"),
+    "foreign_holding": ("fallback", "證交所報表失敗時改用 FinMind"),
+    "taifex_futures": ("fallback", "期交所兩個來源都失敗時改用 FinMind"),
+    "taiex": ("guarded", "會員與訪客只拿到證交所官方收盤（intraday_access，12/22）；盤中來源只給站主"),
+}
+# 登錄表以外、會員也看得到的 C 級內容（沒有對應的抓取項目，列在這裡讓監控頁一起顯示）
+MEMBER_C_OTHER: List[str] = [
+    "國際行情看板（指數期貨、全球指數、商品、外匯、債券、黃金、比特幣）",
+    "個股研究的分析師共識",
+    "個股研究的 FinMind 欄位（官方沒有的部分）",
+    "每日報告的國際行情段落",
+    "全球市場重大波動公告（寫進會員通知中心）",
+]
+
+
+# 正確性驗證（站主 12/26：研究級來源用之前要和官方資料比對）。這裡只登記「拿什麼來比」，
+# 結果由 monitor 讀系統現成的紀錄；沒有紀錄就照實寫「還沒有比對紀錄」，不推定為正確。
+#   scan ＝每場掃描把最後一根日 K 的收盤價和官方收盤逐檔核對（scanner 既有機制，結果在掃描稽核）
+#   cross＝官方資料到齊後，每天和備援來源同一天的數字對一次（validate.daily_cross）
+#   none ＝目前沒有比對
+VERIFY: Dict[str, tuple] = {
+    "ohlcv": ("scan", "每場掃描把最後一根日 K 的收盤價，和證交所／櫃買中心的官方收盤逐檔核對；差超過 0.3% 就改用官方收盤價"),
+    "taifex_futures": ("cross", "官方資料到齊後，每天和 FinMind 同一天的數字對一次"),
+    "vix": ("none", "沒有可以拿來比對的開放官方資料"),
+    "intraday": ("none", "盤中沒有官方對照可以比"),
+    "taiex": ("none", "盤中沒有官方對照可以比；會員與訪客看到的是證交所官方收盤"),
+    "tse_quote": ("none", "改用備援時，是因為官方來源當下失敗，沒有同一天的官方數字可以比"),
+    "inst": ("none", "改用備援時，是因為官方來源當下失敗，沒有同一天的官方數字可以比"),
+    "foreign": ("none", "改用備援時，是因為官方來源當下失敗，沒有同一天的官方數字可以比"),
+    "margin": ("none", "改用備援時，是因為官方來源當下失敗，沒有同一天的官方數字可以比"),
+    "foreign_holding": ("none", "改用備援時，是因為官方來源當下失敗，沒有同一天的官方數字可以比"),
+}
+
+
+def verify(key: str) -> Optional[Dict]:
+    """有研究級（C）來源的項目怎麼驗證；沒有研究級來源的項目回 None。"""
+    v = VERIFY.get(key)
+    return {"method": v[0], "how": v[1]} if v else None
+
+
+def licence(sid: str) -> Dict:
+    """這個來源的使用範圍；沒登記回 grade=None（介面顯示「未登記」，測試會擋）。"""
+    g = LICENCE.get(sid)
+    if not g:
+        return {"grade": None, "label": "未登記", "basis": ""}
+    return {"grade": g[0], "label": LICENCE_GRADES[g[0]], "basis": g[1]}
+
+
+def member_c(key: str) -> Optional[Dict]:
+    """這份資料有沒有 C 級來源的內容會到會員手上；沒有回 None。"""
+    m = MEMBER_C.get(key)
+    return {"state": m[0], "why": m[1]} if m else None
+
+
 def audience(key: str) -> Optional[Dict]:
     """這份資料訪客／會員／站主各看得到什麼；沒登記回 None（介面顯示「未登記」）。"""
     a = _AUD.get(key)

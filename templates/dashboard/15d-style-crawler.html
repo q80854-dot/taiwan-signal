@@ -139,6 +139,23 @@
 #crw-panel .crw-aud span[data-on="i"],#crw-drawer .crw-aud span[data-on="i"]{color:var(--t2);border-style:dotted}
 #crw-panel .crw-own-note{display:flex;gap:8px;align-items:flex-start;font-size:12px;color:var(--t2);background:var(--s2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:0 0 12px}
 #crw-drawer .crw-audt td:first-child{white-space:nowrap;font-weight:600}
+/* 12/26：使用範圍（A 可給會員／B 改管道後可給會員／C 只做站主研究）；用字母與文字區分，不只靠顏色 */
+#crw-drawer .crw-lic{display:inline-flex;font-size:11px;line-height:1.6;padding:0 6px;border-radius:4px;border:1px solid var(--line2);white-space:nowrap;color:var(--t2)}
+#crw-drawer .crw-lic[data-g="A"]{color:var(--t1);background:var(--s2);font-weight:600}
+#crw-drawer .crw-lic[data-g="B"]{border-style:dotted}
+#crw-drawer .crw-lic[data-g="C"]{border-style:dashed;border-color:var(--warn);color:var(--warn)}
+#crw-drawer .crw-lic-note{font-size:12px;line-height:1.6;color:var(--t2);margin:8px 0 0;padding:6px 10px;border-left:2px solid var(--line2)}
+#crw-drawer .crw-lic-note[data-s="primary"]{border-left-color:var(--warn);color:var(--t1)}
+#crw-panel .crw-tag[data-k="lic"]{border-color:var(--warn);color:var(--warn);border-style:dashed}
+#crw-drawer .crw-licl{list-style:none;margin:0;padding:0}
+#crw-drawer .crw-licl li{list-style:none;margin:0;padding:7px 0;border-bottom:1px solid var(--line2)}
+#crw-drawer .crw-licl li:last-child{border-bottom:0}
+#crw-drawer .crw-licl-h{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+#crw-drawer .crw-licl-h b{font-size:13px;font-weight:600;min-width:0;overflow-wrap:anywhere}
+#crw-drawer .crw-licl p{margin:2px 0 0;font-size:12px;line-height:1.6;color:var(--t2);overflow-wrap:anywhere}
+#crw-drawer .crw-lic-vf{margin:8px 0 0;font-size:12px;line-height:1.75;color:var(--t2)}
+#crw-panel .crw-lic-list{margin:2px 0 10px;padding-left:1.5em;list-style:disc;font-size:12px;line-height:1.8;color:var(--t2)}
+#crw-panel .crw-lic-list li{list-style:disc;margin:0;padding:0}
 /* 12/26：資料品質與效率 */
 #crw-panel .crw-qk-row{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-bottom:12px}
 #crw-panel .crw-qk{border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:2px;min-width:0;border-top:3px solid var(--line2)}

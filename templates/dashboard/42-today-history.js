@@ -540,6 +540,7 @@ function econDraw(){
       +`<div class="econ-ev"><div class="nm">${dot(e.importance)}${escH(e.zh)}</div>`
       +`<div class="mt">前值 ${uv(e.prev)}　預測 ${fmt(e.estimate)}${actual}</div></div></div>`;
   });
+  if((d.sources||{}).fred&&typeof _FRED_NOTE!=='undefined')html+=`<p class="econ-src">${_FRED_NOTE}</p>`;   // 12/26 FRED 指定聲明
   el.innerHTML=html;
 }
 function updateStatusBar(){
