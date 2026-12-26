@@ -50,8 +50,9 @@ def test_rankings_per_market_date(monkeypatch):
     rows = [_row("2330", "TSE", "2026-12-01", 0.0, 2280, 30000), _row("1802", "TSE", "2026-12-01", 10.0, 30, 900),
             _row("5536", "OTC", "2026-12-02", -2.6, 674, 800)]
     monkeypatch.setattr(su, "build_live_universe", lambda *a, **k: rows)
+    # 帶自己的參數＝自己的快取鍵：前面瀏覽器測試開的頁面可能還在算同一個端點，沒帶參數會排隊拿到它的結果
     monkeypatch.setenv("REQUIRE_LOGIN", "0")
-    j = app_module.app.test_client().get("/api/market/rankings").get_json()
+    j = app_module.app.test_client().get("/api/market/rankings?t=per_market_date").get_json()
     assert j["dates"] == {"TSE": "2026-12-01", "OTC": "2026-12-02"} and j["dates_mismatch"] is True
     assert j["date"] is None and j["heat"] == []                       # 不再貼一個全市場最大日期當標題
     assert j["markets"]["TSE"]["date"] == "2026-12-01"
