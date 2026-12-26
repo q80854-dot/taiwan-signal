@@ -4,7 +4,6 @@
 版本號 rev 的用法和 drawings.py 相同：兩台裝置同時改同一檔時，後存的那台收到衝突，不默默蓋掉另一台。
 """
 import json
-import math
 import re
 from typing import Dict, List, Optional, Tuple
 
@@ -31,7 +30,7 @@ def clean(j: dict) -> dict:
     if q is not None:
         if isinstance(q, bool) or not isinstance(q, int) or not 0 < q <= MAX_Q:
             raise Bad("股數要是大於 0 的整數")
-        if isinstance(p, bool) or not isinstance(p, (int, float)) or not math.isfinite(p) or not 0 < p < MAX_P or round(p, 4) <= 0:
+        if isinstance(p, bool) or not isinstance(p, (int, float)) or not 0 < p < MAX_P or round(p, 4) <= 0:
             raise Bad("平均成本不正確")
         out.update({"q": q, "p": round(float(p), 4)})
     return out

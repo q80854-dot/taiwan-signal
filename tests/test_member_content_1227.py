@@ -130,3 +130,13 @@ def test_privacy_matches_what_we_store(cl):
     ms = (d / "37-members-watchlist.js").read_text(encoding="utf-8")
     assert re.search(r"if\(pk\)\['v5-recent','is9-recent','tsCompare'\]", ms)
     assert "tsCompare" not in ms.split("function clearPrivateState")[1].split("\n}")[0]      # 暫時查不到身分時不清
+
+
+def test_huge_numbers_are_rejected_not_500():
+    import drawings
+    import records
+    for v in (10 ** 400, float("inf"), float("nan")):
+        with pytest.raises(drawings.Bad):
+            drawings.clean([{"t": "h", "p": [["2026-12-24", v]]}])
+        with pytest.raises(records.Bad):
+            records.clean({"q": 1000, "p": v})

@@ -5,7 +5,6 @@
 格式不對就整份拒收並說明，不默默丟掉其中幾個圖形。
 """
 import json
-import math
 import re
 from datetime import date
 from typing import List, Optional, Tuple
@@ -23,7 +22,7 @@ class Bad(ValueError):
 
 
 def _price(v) -> float:
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not 0 < v < 1e7:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v < 1e7:
         raise Bad("畫線的價格不正確")
     return round(float(v), 4)
 

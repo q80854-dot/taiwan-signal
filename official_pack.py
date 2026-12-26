@@ -704,17 +704,19 @@ _STATS_LOCK = threading.Lock()
 def absent(code: str, fund_like: bool = False) -> Dict[str, str]:
     """官方整張表都讀到了、但裡面沒有這一檔 → {區塊: 原因}。表還沒讀到的不列（那才是真的讀取失敗，要再試）。"""
     out: Dict[str, str] = {}
-    fin = _cache.get("income") or {}
+    now = time.time()
+    fin, dv = _cache.get("income") or {}, _cache.get("dividend") or {}
     row = (fin.get("data") or {}).get(code)
     if fund_like:
         out["dividend"] = "證交所、櫃買中心沒有提供基金類商品的配息彙總表"
-    elif (_cache.get("dividend") or {}).get("data"):
+    elif dv.get("data") and not dv.get("retry_at"):       # retry_at＝這次重抓失敗、沿用舊表：舊表沒有不代表現在沒有
         otc = (row or {}).get("_market") == "O" or code in ((_MARGIN_CACHE.get("OTC") or {}).get("data") or {})
         out["dividend"] = "櫃買中心沒有提供可用的股利彙總表" if otc else "官方的今年股利分派表沒有這一檔"
     if not fund_like and len(code) != 4:            # 特別股、存託憑證：官方公司財報與月營收表只列普通股
         for k, n in (("income", "財報"), ("balance", "資產負債表"), ("revenue", "月營收"), ("valuation", "本益比")):
             out[k] = f"官方{n}表只列普通股，沒有這一檔"
-    ok = [(_MARGIN_CACHE.get(m) or {}).get("data") for m in ("TSE", "OTC")]
+    ok = [c.get("data") if now - (c.get("at") or 0) < _LATEST_TTL else None
+          for c in (_MARGIN_CACHE.get("TSE") or {}, _MARGIN_CACHE.get("OTC") or {})]
     if all(ok) and not any(code in m for m in ok):
         out["margin"] = "官方融資融券餘額表沒有這一檔"
     return out

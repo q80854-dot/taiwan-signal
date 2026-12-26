@@ -30,6 +30,7 @@ def raw(monkeypatch):
     def go(black, other=()):
         monkeypatch.setattr(su, "BLACKLIST_CODES", set(black))
         monkeypatch.setattr(su, "_BLK_OTHER_ONLY", set(other))
+        monkeypatch.setattr(su, "_WATCH_COMPLETE", bool(black))
         p = su._download_raw_universe()
         monkeypatch.setattr(su, "_get_raw_universe", lambda force_refresh=False: p)
         return p
@@ -44,13 +45,35 @@ def test_restricted_stocks_stay_in_full_list_but_not_in_scan_pool(raw, monkeypat
     assert full["5555"]["is_disposal_or_attention"] is False       # 只列變更交易，不是處置／注意股
     assert all("blk_at_fetch" not in s for s in full.values())
     assert {s["code"] for s in su.build_universe()} == {"1111", "3333"}
+    assert {c for c, s in full.items() if s["in_scan_universe"]} == {"1111", "3333"}      # 個股頁的「掃描池」跟著實際情況
     # 名單當天解除：這份清單用到底仍不進掃描池（與修正前相同），下一次下載才恢復
     monkeypatch.setattr(su, "BLACKLIST_CODES", {"9999"})
     assert {s["code"] for s in su.build_universe()} == {"1111", "3333"}
 
 
+def test_scan_pool_same_as_before_when_same_day_cache_exists(raw, monkeypatch):
+    """原本：下載時在名單內的不收，但同日已存那份有它 → 補回；解除後會在掃描池。現在要一模一樣，且名單內的仍查得到。"""
+    p = raw(set())
+    monkeypatch.setattr(su, "_raw_mem_cache", p)
+    q = raw({"2222"})
+    assert {s["code"] for s in su.build_universe()} == {"1111", "3333", "4444", "5555"}
+    monkeypatch.setattr(su, "BLACKLIST_CODES", {"9999"})
+    assert "2222" in {s["code"] for s in su.build_universe()}
+    # 一開始就在名單內：兩個市場都抓失敗、沿用上一份時仍留在全站清單，也仍不進掃描池
+    monkeypatch.setattr(su, "_raw_mem_cache", None)
+    monkeypatch.setattr(su, "_raw_mem_cache", raw({"2222"}))
+    monkeypatch.setattr(su, "_fetch_twse_list", lambda: [])
+    monkeypatch.setattr(su, "_alert_market_fetch_fail", lambda *a: None)
+    raw(set())
+    assert "2222" in {s["code"] for s in su.build_full_universe()} and "2222" not in {s["code"] for s in su.build_universe()}
+    monkeypatch.setattr(su, "_fetch_tpex_list", lambda: [])
+    raw(set())
+    assert "2222" in {s["code"] for s in su.build_full_universe()}
+
+
 def test_unknown_list_is_not_reported_as_clear(raw, monkeypatch):
     raw(set())
+    monkeypatch.setattr(su, "BLACKLIST_CODES", {"9999"})           # 只讀到變更交易、處置與注意名單都讀不到：仍是「不知道」
     assert all(s["is_disposal_or_attention"] is None for s in su.build_full_universe())
     monkeypatch.setattr(su, "listing_master", lambda: {"2222.TW": {"code": "2222"}})
     assert su.listed_not_in_today("2222.TW")["is_disposal_or_attention"] is None
@@ -76,7 +99,20 @@ def test_altered_only_codes_are_separated(monkeypatch):
     codes = su._fetch_disposal_and_attention_codes()
     assert codes == {"1001", "1002", "2001", "3001"}               # 掃描排除範圍不變
     monkeypatch.setattr(su, "BLACKLIST_CODES", codes)
-    assert su.watch_codes() == {"1001", "1002", "3001"}
+    assert su.watch_codes() == {"1001", "1002", "3001"} and su._WATCH_COMPLETE is True
+    # 下一次全部讀不到：沿用舊名單，分類也要沿用（不能把變更交易說成處置股）
+    monkeypatch.setattr(twse_http, "get", lambda url, **k: (_ for _ in ()).throw(OSError()))
+    monkeypatch.setattr(su, "_blk_load", lambda *a, **k: set())
+    monkeypatch.setattr(su, "_fetch_watch_codes_openapi", lambda *a, **k: None)
+    monkeypatch.setattr(mx, "otc_watch_codes", lambda: set())
+    monkeypatch.setattr(mx, "hard_exclude_codes", lambda: set())
+    monkeypatch.setattr(mx, "get_flags", lambda force=False: {"errors": ["上櫃處置注意: x"]})
+    su._blacklist_do_refresh()
+    assert su.watch_codes() == {"1001", "1002", "3001"} and su._watch_flag("2001") is False
+    # 只剩暫停交易讀得到：其他代號要說不知道
+    monkeypatch.setattr(mx, "hard_exclude_codes", lambda: {"2001"})
+    su._blacklist_do_refresh()
+    assert su._watch_flag("2330") is None
 
 
 # ───────── 財報與融資 ─────────
@@ -111,7 +147,7 @@ def test_margin_row_without_short_balance_is_kept(monkeypatch):
 def test_member_pack_absent_is_not_failure(monkeypatch):
     import finmind_data as fd
     op = _off(monkeypatch, income={"6488": _fin("ci", _market="O", 營業收入="5")}, dividend={"2330": [{}]})
-    monkeypatch.setattr(op, "_MARGIN_CACHE", {"TSE": {"data": {"2330": 1}}, "OTC": {"data": {"6488": 1}}})
+    monkeypatch.setattr(op, "_MARGIN_CACHE", {"TSE": {"at": 9e12, "data": {"2330": 1}}, "OTC": {"at": 9e12, "data": {"6488": 1}}})
     monkeypatch.setattr(op, "fill", lambda code, out, market=None: [out.__setitem__(k, {"ok": True}) for k in ("chips", "foreign_hold", "valuation", "revenue", "income", "balance", "margin")
                                                                      if code == "6488"] and [])
     monkeypatch.setattr(fd, "insights", lambda p: [])
@@ -119,6 +155,12 @@ def test_member_pack_absent_is_not_failure(monkeypatch):
     assert p["failed"] == [] and p["retry_after"] is None and "櫃買中心" in p["dividend"]["none"]
     q = fd.public_pack("2881A")
     assert not {"income", "balance", "revenue", "valuation", "dividend", "margin"} & set(q["failed"])
+    # 股利表這次重抓失敗、只剩舊表：舊表沒有不代表現在沒有
+    op._cache["dividend"]["retry_at"] = 9e12
+    assert "dividend" in fd.public_pack("6488")["failed"]
+    # 融資表過期、這次沒抓到新的：同上
+    op._MARGIN_CACHE["TSE"]["at"] = 0
+    assert "margin" in fd.public_pack("2881A")["failed"]
     # 股利表根本沒讀到：是失敗，要再試
     op._cache.pop("dividend")
     assert "dividend" in fd.public_pack("6488")["failed"] and fd.public_pack("6488")["retry_after"] == 60
@@ -184,6 +226,11 @@ def test_partial_inst_day_is_refetched(monkeypatch):
     assert len(calls) == 4 and s.m["inst_partial"] == {}           # 補齊後移除，不再重抓
     df.backfill_inst_daily(s, want_days=2)
     assert len(calls) == 4
+    # 一直只有一部分：最多抓 6 次就停，不會每天無限重抓；結果要說出來
+    s.days.clear(); calls.clear(); size["n"] = 800
+    for _ in range(9):
+        r = df.backfill_inst_daily(s, want_days=2)
+    assert len(calls) == 12 and r["partial"] == 2
 
 
 def test_foreign_currency_etf_value_not_ranked():
