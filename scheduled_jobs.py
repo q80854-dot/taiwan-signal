@@ -3585,7 +3585,7 @@ def _on_job_error(event):
 
 
 # 每分鐘／每幾分鐘的暖快取工作漏一次下一輪就補上，不需要通知站主
-_MISSED_QUIET = {"hot_quotes", "intraday_check", "heartbeat", "market_overview_warm", "world_warm", "warm_instrument", "econ_warm", "positions_warm", "watch_ohlcv_warm",
+_MISSED_QUIET = {"hot_quotes", "intraday_check", "market_overview_warm", "world_warm", "warm_instrument", "econ_warm", "positions_warm", "watch_ohlcv_warm",
                  # 高頻、下一輪就會再跑，且另有資料落後／MIS 不足告警把關的工作：漏一輪不通知（避免主機忙時洗版）
                  "scheduler_tick", "intraday_snapshot", "final_bars", "freshness_poll", "freshness_poll_offhours",
                  "typhoon_watch", "news_watch", "revenue_watch",

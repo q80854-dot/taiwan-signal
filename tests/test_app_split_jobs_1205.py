@@ -145,7 +145,7 @@ _BASELINE_JOB_IDS = set("""qty_audit_boot mem_summary perf_daily_flush regime_re
     addon_watchdog_1830 addon_watchdog_2200 boot_restart_notice collect_inst consensus_fallback
     daily_health_report daily_scan econ_warm econ_warm_boot final_bars finmind_warm
     finmind_warm_boot freshness_boot_log freshness_poll freshness_poll_offhours health_watch
-    heartbeat intraday_check intraday_snapshot learning_backup learning_backup_boot llm_usage_flush
+    intraday_check intraday_snapshot learning_backup learning_backup_boot llm_usage_flush
     market_extras market_extras_boot market_overview_warm market_overview_warm_boot morning_brief
     news_watch news_watch_boot positions_warm postmarket_report pre_scan_restart
     premarket_cache_refresh premarket_report premarket_scan privacy_purge prune_finmind_persist
@@ -165,7 +165,7 @@ def test_setup_scheduler_first_load_registers_all_jobs(monkeypatch):
     calls = _run_setup(monkeypatch, running=False)
     ids = sorted(c for c in calls if c not in ("start", "add_listener") and c)
     assert "start" in calls
-    assert len(_BASELINE_JOB_IDS) == 74   # 12/08 +qty_audit_boot（股數契約唯讀對帳）；12/09 +mem_summary（記憶體概況）、+warm_research_maps（個股頁全市場表預熱）、+hot_quotes（重點清單 30 秒報價）；12/24 +perf_daily_flush（首頁 API 延遲跨部署累計）、+regime_research（市場狀態研究分類）
+    assert len(_BASELINE_JOB_IDS) == 73   # 12/26 −heartbeat（只寫除錯日誌，清掉）；12/08 +qty_audit_boot（股數契約唯讀對帳）；12/09 +mem_summary（記憶體概況）、+warm_research_maps（個股頁全市場表預熱）、+hot_quotes（重點清單 30 秒報價）；12/24 +perf_daily_flush（首頁 API 延遲跨部署累計）、+regime_research（市場狀態研究分類）
     assert len(ids) == len(set(ids)), "排程 id 重複"
     assert set(ids) == _BASELINE_JOB_IDS, (sorted(set(ids) - _BASELINE_JOB_IDS), sorted(_BASELINE_JOB_IDS - set(ids)))
 
@@ -175,7 +175,7 @@ def test_setup_scheduler_registers_report_retry_only_when_ledger_on(monkeypatch)
     monkeypatch.setenv("REPORT_DELIVERY_LEDGER", "1")
     calls = _run_setup(monkeypatch, running=False)
     ids = sorted(c for c in calls if c not in ("start", "add_listener") and c)
-    assert len(ids) == len(set(ids)) == len(_BASELINE_JOB_IDS) + 1 == 75
+    assert len(ids) == len(set(ids)) == len(_BASELINE_JOB_IDS) + 1 == 74
     assert set(ids) == _BASELINE_JOB_IDS | {"report_delivery_retry"}
 
 
