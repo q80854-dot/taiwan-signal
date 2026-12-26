@@ -186,8 +186,8 @@ html[data-theme=dark] .o-foot{background:var(--s1)}
 @media(max-width:760px){.r-g .o-c4{grid-column:span 12}}
 /* 12/06 UI5：平板（761–1100px）上單獨一張或三張中最後一張的 o-c4 改滿版，不留半排空白（市場總覽成交統計、基本面雷達側欄、排行榜側卡） */
 @media(min-width:761px) and (max-width:1100px){.r-g>.o-c4:not(:has(+ .o-c4)):not(.o-c4 + .o-c4),.r-g>.o-c4+.o-c4+.o-c4:not(:has(+ .o-c4)){grid-column:span 12}}
-.r-ph{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;min-height:56px;padding:0 4px}
-.r-eb{font:500 11px/16px var(--mono);letter-spacing:.08em;color:var(--t3)}
+.r-ph{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;padding:0 4px}.r-id{flex:1 1 220px;min-width:0}.r-nm{display:flex;align-items:center;gap:6px}.r-act{display:flex;gap:8px}#v5-stk0{margin-bottom:-16px}
+.r-eb{font:400 12px/16px var(--sans);color:var(--t3)}
 .r-ph h1{margin:2px 0 0;font:600 22px/28px var(--sans);letter-spacing:-.02em;color:var(--ink)}
 .r-ph h1 span{font:500 16px var(--mono);color:var(--t3)}
 .r-recent{display:flex;gap:6px;flex-wrap:wrap}
@@ -218,7 +218,7 @@ html[data-theme=dark] .o-foot{background:var(--s1)}
 .r-hsc-i i{display:inline-block;width:44px;height:5px;border-radius:3px;background:var(--line2,rgba(127,127,127,.22));overflow:hidden}
 .r-hsc-i i b{display:block;height:100%;background:var(--ink)}
 .r-hsc-i em{font-style:normal;color:var(--ink);min-width:2ch;text-align:right}
-@media (max-width:640px){.r-hsc{gap:8px 14px}.r-hsc-p{gap:10px}.r-hsc-i i{width:26px}}
+@media (max-width:640px){.r-hsc{padding:0 10px;min-height:24px;border-radius:999px}.r-hsc-p{display:none}.r-hsc-t strong{font-size:14px}.r-hsc-t span{font-size:12px}}
 .r-tl button .rg-r{margin-left:5px;font-weight:500;font-variant-numeric:tabular-nums}
 .r-tl button.on .rg-r{color:inherit;opacity:.85}
 .r-sel{display:flex;align-items:center;gap:6px;padding:3px 3px 3px 11px;border-radius:999px;background:var(--s2);font:500 12px/1 var(--sans);color:var(--t2)}
@@ -296,12 +296,13 @@ html[data-theme=dark] .o-foot{background:var(--s1)}
 .r-star .wl-star,.r-star button{font-size:18px}
 @media(max-width:1100px){.r-ohlc{min-width:0;flex:1 1 320px;grid-template-columns:repeat(3,minmax(0,1fr))}.r-qd{grid-template-columns:repeat(4,minmax(0,1fr));row-gap:12px}.r-qd .o-stat:nth-child(5){border-left:0;padding-left:0}.r-8{grid-template-columns:repeat(4,minmax(0,1fr))}.r-4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){html[data-theme]:not(.force-desktop) .r-g{gap:12px}
-  html[data-theme]:not(.force-desktop) .r-ph{min-height:0}
+  html[data-theme]:not(.force-desktop) .r-ph{gap:6px 8px;padding:0}html[data-theme]:not(.force-desktop) .r-id{flex:1 1 0}
+  html[data-theme]:not(.force-desktop) .r-act{flex:1 1 100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:6px}html[data-theme]:not(.force-desktop) .r-act .btn{padding:0 4px;min-height:44px;justify-content:center}html[data-theme]:not(.force-desktop) #v5-stk0{margin-bottom:-10px}
+  html[data-theme]:not(.force-desktop) .r-wrap{gap:10px}html[data-theme]:not(.force-desktop) .kl-ch h2{display:none}html[data-theme]:not(.force-desktop) .kl-ch{padding-top:10px;gap:4px}
   html[data-theme]:not(.force-desktop) .r-recent{display:none}
-  html[data-theme]:not(.force-desktop) .r-hd{padding:16px}
+  html[data-theme]:not(.force-desktop) .r-hd{padding:10px 16px 12px}
   html[data-theme]:not(.force-desktop) .r-hd1 .r-av56{display:none}
-  html[data-theme]:not(.force-desktop) .r-ohlc{flex:1 1 100%;min-width:0;grid-template-columns:repeat(4,minmax(0,1fr))}
-  html[data-theme]:not(.force-desktop) .r-ohlc .o-stat:nth-child(n+5){display:none}
+  html[data-theme]:not(.force-desktop) .r-ohlc{display:none}   /* 開高低收量就在下方 K 線的讀值列 */
   html[data-theme]:not(.force-desktop) .r-qd{display:none}
   html[data-theme]:not(.force-desktop) .r-tabs{align-self:stretch;margin:0 -12px;padding:6px 12px;border-radius:0;box-shadow:none;background:var(--bg)}
   html[data-theme]:not(.force-desktop) .r-tabs button{flex:1;padding:0 12px;background:var(--s1);box-shadow:var(--card-sh)}

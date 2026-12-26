@@ -68,8 +68,15 @@ def cl(monkeypatch):
     import threading
     # 會員身分會實際執行端點；測試環境外網瞬間失敗，端點的重試退避（time.sleep）會讓整份測試從約 12 秒拖到近 4 分鐘。
     # 只略過本測試執行緒的等待；背景執行緒（排程等）照常 sleep，避免它們空轉。
+    # 12/27：12/20 起端點改在背景執行緒抓資料（req_budget「rb…」、總覽「ov…」、執行緒池），這些也縮短等待，否則又變成約 100 秒。
     real_sleep, me = time.sleep, threading.current_thread()
-    monkeypatch.setattr(time, "sleep", lambda *a, **k: None if threading.current_thread() is me else real_sleep(*a, **k))
+
+    def _sleep(sec=0, *a):
+        t = threading.current_thread()
+        if t is me:
+            return
+        real_sleep(min(sec, 0.01) if t.name.startswith(("rb", "ov", "ThreadPoolExecutor")) else sec)
+    monkeypatch.setattr(time, "sleep", _sleep)
     monkeypatch.setattr(protect, "RATE_LIMIT", 10 ** 6)
     monkeypatch.setattr(protect, "HEAVY_LIMIT", 10 ** 6)
     monkeypatch.setattr(protect, "BAN_DENIES", 10 ** 6)

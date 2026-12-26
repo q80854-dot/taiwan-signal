@@ -2377,6 +2377,20 @@ class StateStore:
             logger.warning(f"get_inst_day {trade_date}: {e}")
             return None
 
+    def get_inst_sums(self, days: List[str]) -> List[Dict]:
+        """指定交易日的逐股三大法人累計（張）：f 外資、t 投信、a 合計、n 有資料的天數。在資料庫加總，不把明細讀進記憶體。"""
+        if not days:
+            return []
+        try:
+            with self._conn() as conn:
+                rows = conn.execute(
+                    "SELECT code, SUM(foreign_net) AS f, SUM(trust_net) AS t, SUM(total_net) AS a, COUNT(*) AS n "
+                    f"FROM inst_daily WHERE trade_date IN ({','.join('?' * len(days))}) GROUP BY code", tuple(days)).fetchall()
+            return [dict(r) for r in rows]
+        except Exception as e:
+            logger.warning(f"get_inst_sums: {type(e).__name__}")
+            return []
+
     def get_inst_since(self, min_date: str, code: Optional[str] = None) -> List[Dict]:
         """code 有給時只讀那一檔（2026-11-14 記憶體稽核：個股頁原本每次讀全市場 20 天約 2.6 萬列、約 13MB 再於 Python 篩選）。"""
         try:

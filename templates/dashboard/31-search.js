@@ -156,6 +156,7 @@ function go(id){
   if(id==='feedback'&&window._curPage&&window._curPage!=='feedback')window._fbFrom=window._curPage;
   if((window._ownerOnly||[]).includes(id)){if(typeof toast==='function')toast('此頁僅限站主使用');return;}
   try{if(id!==window._curPage&&window.v5FitRelease)window.v5FitRelease();}catch(e){}   /* 離開個股研究頁：釋放文字防遮擋的監看（重新進入時 v5Render 會再掛上） */
+  {const q=document.querySelector('.gs.m-open');if(q)q.classList.remove('m-open');}   /* 手機搜尋列：換頁就收起 */
   try{document.getElementById('content').scrollTop=0;}catch(e){}try{document.body.scrollTop=0;document.documentElement.scrollTop=0;window.scrollTo(0,0);}catch(e){}
   {const P=['learning','health','audit','diag'],prev=window._curPage;
    if(typeof adAuthed!=='undefined'&&adAuthed&&(!P.includes(id)||(id==='learning'&&prev!=='learning')))adLogoutQuiet();
@@ -167,7 +168,8 @@ function go(id){
   document.querySelectorAll('.nav').forEach(n=>{if(n.getAttribute('onclick')&&n.getAttribute('onclick').includes("'"+id+"'")){n.classList.add('on');n.setAttribute('aria-current','page');}else n.removeAttribute('aria-current');});
   /* 首測 #26：手機頂列寬度有限，七個字的標題會被截成「方法論與風險…」；窄螢幕改用短標題 */
   document.getElementById('page-title').textContent=(window.innerWidth<=640&&({method:'方法論與風險'})[id])||TITLES[id]||id;
-  {const m=PAGE_META[id],h=document.getElementById('phd');if(h){h.hidden=!m;if(m){setEl('phd-crumb',m[0]);setEl('phd-t',TITLES[id]||id);setEl('phd-d',m[1]);setHtml('phd-r',`<span class="phd-ts" title="這是你打開這一頁的時間；各項資料的實際日期見各卡片標示">開啟於 ${new Date(Date.now()+8*3600e3).toISOString().slice(11,16)}（台北）</span>`);}}}
+  {const m=PAGE_META[id],h=document.getElementById('phd');if(h){h.hidden=!m||id==='instrument';   /* 12/27：個股頁自己有名稱與報價列，頁首說明省下來讓 K 線往上 */
+   if(m){setEl('phd-crumb',m[0]);setEl('phd-t',TITLES[id]||id);setEl('phd-d',m[1]);setHtml('phd-r',`<span class="phd-ts" title="這是你打開這一頁的時間；各項資料的實際日期見各卡片標示">開啟於 ${new Date(Date.now()+8*3600e3).toISOString().slice(11,16)}（台北）</span>`);}}}
   if(id==='history'&&_state)renderHistory(_state);
   if(id==='perf'&&_state)renderPerf(_state.win_rate||{});
   if(id==='market'&&_state){renderMarket(_state);fetchUniverse();}
@@ -215,8 +217,8 @@ function insNavFrom(code){const e=window.event,t=e&&e.target&&e.target.closest?e
   if(b&&!t.closest('#page-instrument')){b.querySelectorAll('[onclick*="goToInstrument("]').forEach(x=>{const m=/goToInstrument\('([0-9A-Z]{4,7})(?:\.TWO?)?'\)/.exec(x.getAttribute('onclick')||'');if(m&&!a.includes(m[1]))a.push(m[1]);});}
   const pg=window._curPage;_insNav=a.length>1&&a.includes(code)?{a,n:pg==='watchlist'?'自選股':(TITLES[pg]||'清單')}:null;}
 function insNavHtml(code){const w=(_wl||[]).map(x=>x.code),v=_insNav&&_insNav.a.includes(code)?_insNav:w.length>1&&w.includes(code)?{a:w,n:'自選股'}:null;if(!v)return '';
-  const i=v.a.indexOf(code),nm=c=>((_wl||[]).find(x=>x.code===c)||{}).name||'',bt=(c,t,d)=>c?`<button type="button" class="btn" onclick="goToInstrument('${jsA(c)}')" aria-label="${t} ${esc2(nm(c))} ${esc2(c)}">${d<0?'‹ ':''}${esc2(nm(c)||c)}${d>0?' ›':''}</button>`:`<span></span>`;
-  return `<nav id="ins-nav" aria-label="切換股票">${bt(v.a[i-1],'上一檔',-1)}<small>${esc2(v.n)} ${i+1}／${v.a.length}</small>${bt(v.a[i+1],'下一檔',1)}</nav>`;}
+  const i=v.a.indexOf(code),nm=c=>((_wl||[]).find(x=>x.code===c)||{}).name||'',bt=(c,t,d)=>c?`<button type="button" class="btn" onclick="goToInstrument('${jsA(c)}')" aria-label="${t} ${esc2(nm(c))} ${esc2(c)}">${d<0?'‹ ':''}<span>${esc2(nm(c)||c)}</span>${d>0?' ›':''}</button>`:`<span></span>`;
+  return `<nav id="ins-nav" aria-label="切換股票">${bt(v.a[i-1],'上一檔',-1)}<small>${esc2(v.n)} <b>${i+1}／${v.a.length}</b></small>${bt(v.a[i+1],'下一檔',1)}</nav>`;}
 function goToInstrument(ticker){
   if(!ticker)return;
   try{insNavFrom(String(ticker).split('.')[0].toUpperCase());}catch(e){}

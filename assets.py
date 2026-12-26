@@ -170,6 +170,28 @@ def persist() -> int:
 
 
 _db_cache: Dict[str, Tuple[bytes, str]] = {}
+_br: Dict[str, bytes] = {}
+
+
+def precompress() -> int:
+    """12/27：本版資產用最高級 brotli 壓一次放記憶體（檔名含雜湊、內容不變，壓一次就夠）。開機時在背景執行緒跑；
+    還沒壓好或沒有套件時照送原檔，由邊緣壓縮。回傳壓好的檔數。"""
+    try:
+        import brotli
+    except ImportError:
+        return 0
+    want = _load().get("assets") or {}
+    for k in [k for k in _br if k not in want]:
+        _br.pop(k, None)
+    for name, (body, _c) in want.items():
+        if name not in _br:
+            _br[name] = brotli.compress(body, mode=brotli.MODE_TEXT, quality=11)
+            time.sleep(0.05)
+    return len(_br)
+
+
+def brotli_of(name: str) -> Optional[bytes]:
+    return _br.get(name)
 
 
 def get(name: str) -> Optional[Tuple[bytes, str]]:

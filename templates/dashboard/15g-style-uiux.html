@@ -29,7 +29,7 @@ html[data-theme] #page-watchlist .mw-tab.on small{color:inherit!important;opacit
 .s8-cd[open]>summary::after{transform:rotate(-135deg)}
 /* 總覽順序：會員沒有訊號與持倉卡，加權指數補到第一列，通知收成整列（桌機） */
 @media(min-width:1101px){
-  html:not(.is-owner) #v4o-attn-card{order:-6}html:not(.is-owner) #v4o-ix{order:-5}html:not(.is-owner) #v4o-tr-card{order:-4}
+  html:not(.is-owner) #v4o-ix{order:-6}html:not(.is-owner) #v4o-tr-card{order:-5}html:not(.is-owner) #v4o-attn-card{order:-4}
   html:not(.is-owner) #v4o-nt-card{order:-3;grid-column:span 12}
 }
 @media(max-width:640px){
@@ -63,7 +63,11 @@ html[data-theme] #page-watchlist .mw-tab.on small{color:inherit!important;opacit
   html[data-theme]:not(.force-desktop) .m6-sec td::before{content:none!important}
   html[data-theme]:not(.force-desktop) .m6-sec th:nth-child(2),html[data-theme]:not(.force-desktop) .m6-sec td:nth-child(2),html[data-theme]:not(.force-desktop) .m6-sec td .o-bar{display:none!important}
   html[data-theme]:not(.force-desktop) .k6-t th:last-child,html[data-theme]:not(.force-desktop) .k6-t td:last-child{display:table-cell;width:44px;padding-left:0;padding-right:0}
-  html[data-theme]:not(.force-desktop) .k6-px{display:block;font:500 12px/18px var(--mono);color:var(--t2)}
+  html[data-theme]:not(.force-desktop) .k6-nm{display:grid;grid-template-columns:auto 1fr;gap:0 8px;align-items:baseline}html[data-theme]:not(.force-desktop) .k6-nm>small{grid-column:1/-1;grid-row:2}
+  html[data-theme]:not(.force-desktop) .k6-t th.c,html[data-theme]:not(.force-desktop) .k6-t td.c{display:table-cell}html[data-theme]:not(.force-desktop) .k6-t :is(th,td):is(.k,.c){min-width:0;padding-left:8px!important;padding-right:8px!important}html[data-theme]:not(.force-desktop) .k6-nm>small:not(.k6-px){white-space:normal}
+  html[data-theme]:not(.force-desktop) .k6-nm>.k6-px{display:block;grid-column:2;grid-row:1;font:500 12px/18px var(--mono);color:var(--t2);white-space:nowrap}
+  html[data-theme]:not(.force-desktop) .etf-t .rec-a{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 6px}html[data-theme]:not(.force-desktop) .etf-t .rec-a :is(b,.etf-x){grid-column:1/-1}html[data-theme]:not(.force-desktop) .etf-t .etf-i{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}html[data-theme]:not(.force-desktop) .etf-t .rec-a:has(.etf-i) .etf-c{display:none}
+  html[data-theme]:not(.force-desktop) #f7-mapc{order:2}html[data-theme]:not(.force-desktop) #f7-listc{order:1}
   html[data-theme]:not(.force-desktop) .r-stick{margin:0 -12px;padding:4px 12px}
   html[data-theme]:not(.force-desktop) .r-stick .r-tabs{margin:0;padding:4px 0}
   html[data-theme]:not(.force-desktop) .x6-fail .btn{min-height:44px}
@@ -98,4 +102,8 @@ html[data-theme] body #ad-recon .rc-t :is(tbody th,tfoot th,tfoot td){color:var(
 #s8-why input{width:120px;min-height:44px;font-size:16px;padding:0 12px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--t1)}#s8-why .btn{min-height:44px}
 #s8-why ul{list-style:none;margin:8px 0;padding:0}#s8-why li{padding:8px 0;border-bottom:1px solid var(--line)}#s8-why li b{color:var(--t1)}#s8-why li small{display:block;font-size:12px;color:var(--t3)}
 #s8-why details>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px;color:var(--t1)}#s8-why details details{margin-left:14px}#s8-why p{margin:4px 0;max-width:68em}
+.tn-bar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:12px;padding:10px 14px;border:1px solid var(--line2);border-radius:12px;background:var(--s1);color:var(--t2);font-size:13px;line-height:1.6}.tn-bar span{flex:1 1 240px}.tn-bar a{color:var(--t1);padding:12px 0}.tn-bar .btn{min-height:44px}
+/* 12/27 一次貼上多個代號 */
+.wl-sug.bk .wl-chip.on:not(:disabled){color:var(--ink);background:var(--acc-soft,var(--s2));border-style:solid;border-color:var(--acc)}.wl-sug.bk .wl-chip.on:not(:disabled) i{color:var(--acc)}
+.bk-un{font-size:12px;margin:0;padding:0 16px 12px}.bk-ft{padding:0 16px 16px}.bk-ft .btn{width:100%;height:44px}
 </style>

@@ -21,6 +21,10 @@ class _FakeStore:
         self._have = list(have)
     def get_inst_dates(self, limit=180):
         return list(self._have)
+    def get_meta(self, key, default=None):
+        return default
+    def set_meta(self, key, value):
+        return True
 
 
 def test_backfill_fills_interior_gap(monkeypatch):

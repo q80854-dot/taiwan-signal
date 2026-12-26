@@ -7,6 +7,7 @@ data_fetcher.py v2.2
 ★ yfinance download 格式修正
 ★ 快取 5 分鐘更新
 """
+import math
 import time, gc, logging, requests, warnings, threading
 from datetime import datetime, timezone, timedelta
 from typing import Optional, Dict, List, Any
@@ -1530,7 +1531,7 @@ def _yf_rows_to_bars(h, tf_key: str = "daily") -> List[Dict]:
             o,hi,lo,c,v = float(row["Open"]),float(row["High"]),float(row["Low"]),float(row["Close"]),float(row["Volume"])
         except Exception:
             continue
-        if c <= 0:
+        if c <= 0 or not all(math.isfinite(x) for x in (o, hi, lo, c, v)):   # 12/27：空值（NaN）躲得過 c<=0，會存成壞 K 棒
             continue
         date_str = d.strftime("%Y-%m-%d %H:%M") if use_time else str(d.date())
         # ★ 2026-11-12 逐棒資料契約階段 1：每棒帶 is_final/session/source/source_time（血緣）
@@ -2123,6 +2124,7 @@ def _inst_day(date_str: str):
 # 那一輪訊號就沒有法人加減分。這裡記住的是同一份證交所 T86（來源仍標 twse_t86），不是資料庫或其他來源。
 _inst_day_memo: Dict[str, Dict] = {}
 _INST_MEMO_DAYS = 6
+_INST_PART_TRIES = 6
 _INST_MEMO_MIN = 1000      # 上市 T86（排除權證）平常約 1,350 筆；筆數明顯偏少的回應照用但不記住，下次重抓（Claude 審查）
 
 
@@ -2486,11 +2488,23 @@ def collect_inst_daily(date_str: str, store):
     if st != "ok" or not res:
         return 0, st
     iso = f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:]}"
+    # 12/27：筆數明顯偏少（只拿到一部分）照樣存，但先記下來，下次回補再抓一次（原本有任何一筆就永遠算補齊）；
+    # 先記再寫：寫到一半中斷時寧可多抓一次，也不把殘缺的當成完整。同一天最多再抓 6 次，仍不足就停
+    _part, few = {}, len(res) < _INST_MEMO_MIN
+    try:
+        _part = dict(store.get_meta("inst_partial", None) or {})
+        if few:
+            _part[iso] = {"n": len(res), "tries": (_part.get(iso) or {}).get("tries", 0) + 1}
+            store.set_meta("inst_partial", _part)
+    except Exception as e:
+        logger.warning(f"inst_partial {iso}: {type(e).__name__}")
     n = store.upsert_inst_daily(iso, res)
     if not n:      # 12/26 階段 1：有抓到資料但寫不進資料庫＝失敗，不記成功來源
         return 0, "error"
     try:   # 記下這一天是哪個來源寫進資料庫的（日後查錯、交叉核對用）
         store.set_meta(f"inst_source:{iso}", {"source": src, "n": n, "at": time.time()})
+        if not few and _part.pop(iso, None):
+            store.set_meta("inst_partial", _part)
     except Exception:
         pass
     return n, "ok"
@@ -2555,7 +2569,8 @@ def backfill_inst_daily(store, want_days: int = 30, include_today: bool = True) 
     會留下永久缺口。改成：掃過最近 want_days 個『交易日』（跳過週末與國定假日），凡是資料庫裡沒有的
     那一天就補抓，不再因為總數夠了就提早停止。已存在的日期略過；每次對外請求間隔 3 秒避免被限流。
     回傳 {added, have, tried, gaps}（gaps＝視窗內過去交易日補抓後仍無資料的天數，供觀察）。"""
-    have = set(store.get_inst_dates(limit=180))
+    have = set(store.get_inst_dates(limit=180)) - {k for k, v in (store.get_meta("inst_partial", None) or {}).items()
+                                                   if v["tries"] < _INST_PART_TRIES}
     now_tpe = datetime.now(timezone.utc) + timedelta(hours=8)
     today = now_tpe.date()
     d = now_tpe
@@ -2583,6 +2598,9 @@ def backfill_inst_daily(store, want_days: int = 30, include_today: bool = True) 
         d -= timedelta(days=1)
     inst_crosscheck(store)
     got = len(set(store.get_inst_dates(limit=180)))
+    part = store.get_meta("inst_partial", None) or {}
+    if part:
+        logger.warning("三大法人回補：這些日子只拿到一部分 " + "、".join(f"{k}（{v['n']} 筆，試過 {v['tries']} 次）" for k, v in sorted(part.items())[-5:]))
     logger.info(f"三大法人回補：新增 {added} 天（檢查 {examined} 個交易日、嘗試 {tried}、仍缺 {gaps}、"
                 f"其中連線/解析失敗 {errors}，目前共 {got}）")
     # 過去交易日多天抓取失敗（非假日）→ 主動告警，避免像以前一樣「無聲地」缺資料。
@@ -2593,7 +2611,8 @@ def backfill_inst_daily(store, want_days: int = 30, include_today: bool = True) 
                        f"可能 TWSE 擋 Render IP 或端點改版，請留意資料缺口。")
         except Exception as _e:
             logger.warning(f"backfill_inst_daily 告警失敗: {_e}")
-    return {"added": added, "have": got, "tried": tried, "gaps": gaps, "errors": errors}
+    return {"added": added, "have": got, "tried": tried, "gaps": gaps, "errors": errors,
+            "partial": len(part)}
 
 
 def _foreign_expected_date() -> str:

@@ -11,3 +11,12 @@ graceful_timeout = 30
 keepalive = 5
 backlog = 512          # 瞬間湧入時，先排隊而不是直接拒絕連線
 max_requests = 0
+
+
+def worker_exit(server, worker):
+    """12/27：worker 結束前先暫停排程。原本執行緒池已關、排程執行緒還在送工作，每次部署都會在錯誤日誌
+    留下一串「cannot schedule new futures after shutdown」假錯誤。正在跑的工作不受影響，照常做完。"""
+    import sys
+    s = getattr(sys.modules.get("scheduled_jobs"), "scheduler", None)
+    if s is not None and getattr(s, "running", False):
+        s.pause()

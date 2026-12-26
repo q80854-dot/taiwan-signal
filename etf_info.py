@@ -92,7 +92,8 @@ def rows(universe: List[dict], info: Dict, ex_items: List[dict]) -> List[dict]:
             cash = None
         out.append({"code": code, "name": s.get("name") or "", "market": s.get("market"), "price": px if px and px > 0 else None,
                     "change_pct": s.get("change_pct"), "volume_lots": None if s.get("volume_unknown") else s.get("volume_lots"),
-                    "value": s.get("trade_value"), "quote_date": s.get("quote_date"),
+                    # 外幣計價 ETF 的官方成交金額是外幣，不能和台幣金額一起排序（12/27）
+                    "value": None if fx else s.get("trade_value"), "quote_date": s.get("quote_date"),
                     "cat": category(code, f.get("kind", "")), "kind": f.get("kind") or None, "index": f.get("index") or None,
                     "listed": f.get("listed"), "fx": fx,
                     "size": round(f["units"] * px) if f.get("units") and px and px > 0 and not fx else None,

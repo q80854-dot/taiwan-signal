@@ -63,7 +63,7 @@ async function _loadMeImpl(force){
   /* 身分鍵含登入模式：單人模式↔登入模式、登出、換帳號都算改變。改變時先清畫面，再整頁重新載入——
      所有記憶體狀態、畫面與上一個身分尚未回來的請求一併作廢，不靠逐一清理（避免漏網）。 */
   if(!_me._err){const k=_idHash(JSON.stringify([!!_me.login_enabled,_me.user||null]));
-    try{if(localStorage.getItem('tsIdent')!==k)localStorage.setItem('tsIdent',k);}catch(e){}   /* 通知同一瀏覽器的其他分頁 */
+    try{const pk=localStorage.getItem('tsIdent');if(pk!==k){if(pk)['v5-recent','is9-recent','tsCompare'].forEach(x=>localStorage.removeItem(x));localStorage.setItem('tsIdent',k);}}catch(e){}   /* 確認登出或換了人：查過的股票、比較清單不留給下一位（暫時查不到身分時不清）；同時通知同一瀏覽器的其他分頁 */
     try{if(_me.login_enabled&&!_me.user)localStorage.setItem('tsOut','1');else localStorage.removeItem('tsOut');}catch(e){}   /* 首測 #29：下次載入時先等身分再決定要不要打會員 API */
     if(_meKey!==null&&k!==_meKey){clearPrivateState();_meKey=k;location.reload();return _me;}_meKey=k;}
   else if(_meKey!==null)clearPrivateState();   /* 查不到身分：先把私人資料從畫面拿掉，等下次確認 */
@@ -73,6 +73,7 @@ async function _loadMeImpl(force){
     if(_me.user){const nm=document.createElement('span');nm.className='lb-nm';nm.textContent='　'+String(_me.user.name||'').slice(0,8);b.appendChild(nm);}}
   loginWall();applyRoleUI();renderAcct();try{sb9User();}catch(e){}
   try{MyNotif.start();}catch(e){}   // 會員站內到價通知輪詢
+  try{termsNews();}catch(e){}
   const q=new URLSearchParams(location.search).get('login');
   if(q){history.replaceState(null,'',location.pathname+location.hash);
     toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',banned:'此帳號已被停用，如有疑問請聯絡站主',consent:'登入前請先確認並勾選同意服務條款與隱私說明'})[q]||'尚未啟用會員登入');
@@ -1241,14 +1242,14 @@ function mwDraw(keep){
   const cols=COLS[_mw.view]||COLS.quote;
   const headCols=cols.map(c=>th(c[0],c[1],c[2])).join('');
   const bodyCols=r=>cols.map(c=>`<td class="num ${c[2]||''}">${c[3](r)}</td>`).join('');
-  const tailTh=_mw.view==='quote'?'<th>訊號</th><th>狀態</th>':'<th>訊號</th>';
-  const tailTd=r=>_mw.view==='quote'?`<td>${badge(r)||'<span class="mut">—</span>'}</td><td>${flags(r)}</td>`:`<td>${badge(r)||'<span class="mut">—</span>'}</td>`;
+  const _ow=document.documentElement.classList.contains('is-owner'),sTh=_ow?'<th>訊號</th>':'',tailTh=sTh+(_mw.view==='quote'?'<th>狀態</th>':'');
+  const tailTd=r=>(_ow?`<td>${badge(r)||'<span class="mut">—</span>'}</td>`:'')+(_mw.view==='quote'?`<td>${flags(r)}</td>`:'');
   // ★ 2026-11-11 P3-B 行情更新底色提示（§4）：僅當報價「確有新值」才 flash（紅漲/綠跌，約 500ms），
   //   不輪播虛構值；比較前次快照、相等不閃；reduce-motion 時 keyframes 被全域關閉開關停用。
   const _pp=window._mwPrevPx||{};
   const pxFlash=r=>{const p=_pp[r.code];return (p!=null&&r.price!=null&&r.price!==p)?(r.price>p?' ts-flash-up':' ts-flash-down'):'';};
-  const _ncol=3+cols.length+(_mw.view==='quote'?2:1)+1;
-  const body=rows.map(r=>`<tr class="${_wlx.row===r.code?'wlx-open':''}" onclick="wlxRow('${jsA(esc2(r.code))}')" style="cursor:pointer" aria-expanded="${_wlx.row===r.code}">
+  const _ncol=3+cols.length+(_ow?1:0)+(_mw.view==='quote'?1:0)+1;
+  const body=rows.map(r=>`<tr class="${_wlx.row===r.code?'wlx-open':''}" onclick="wlxRow('${jsA(esc2(r.code))}')" tabindex="0" onkeydown="rowKey(event)" style="cursor:pointer" aria-expanded="${_wlx.row===r.code}">
       <td class="num"><b>${esc2(r.code)}</b></td><td>${esc2(r.name||'—')}<span class="mut"> ${r.market==='OTC'?'櫃':'市'}</span>${wlxBadge(r.code)}${wlxFlagTags(r)}</td>
       <td class="num r${pxFlash(r)}" style="color:${mwCol(r.change_pct)};font-weight:600">${r.price!=null?_fmtN(r.price,2):'—'}</td>
       ${bodyCols(r)}${tailTd(r)}
@@ -1280,13 +1281,13 @@ function mwDraw(keep){
       <label class="mw-sortsel">排序 <select onchange="mwSortSel(this.value)">${sortOpts}</select>
       <button class="mw-dir" title="切換升冪/降冪" onclick="mwSortDir()">${dir>0?'▲ 升':'▼ 降'}</button></label></div>`:'';
   el.innerHTML=`<div class="wl-bar"><div class="mw-tabs">${tabs}<button class="mw-tab add" onclick="mwNewGroup()">＋ 新清單</button></div>${d.items.length?`<button class="wl-edit" onclick="mwEdit()">${_mw.edit?'完成':'編輯'}</button>`:''}</div>${ng}
-    <div class="wl-search${typed?' has':''}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/></svg><input id="mw-in" type="search" inputmode="search" enterkeyhint="search" placeholder="搜尋代號或名稱，加入「${escA(d.grp)}」" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="mwSearch()" onfocus="mwOpen(true)" onkeydown="if(event.key==='Enter')mwEnter()" value="${escA(typed)}"><button class="wl-clr" aria-label="清除" onclick="mwClear()">×</button></div>
+    <div class="wl-search${typed?' has':''}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/></svg><input id="mw-in" aria-label="搜尋代號或名稱，加入自選股" type="search" inputmode="search" enterkeyhint="search" placeholder="搜尋代號或名稱，加入「${escA(d.grp)}」" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="mwSearch()" onpaste="mwPaste(event)" onfocus="mwOpen(true)" onkeydown="if(event.key==='Enter')mwEnter()" value="${escA(typed)}"><button class="wl-clr" aria-label="清除" onclick="mwClear()">×</button></div>
     <div id="mw-res" onmousedown="event.preventDefault()"></div>
     ${d.items.length?wlxSummary(d.items):''}
     ${toolbar}
     ${rows.length?`<div class="wl-tblw panel card"><div style="overflow-x:auto"><table class="tbl mw-tbl"><thead><tr>${th('code','代號')}${th('name','名稱')}${th('price','成交價','r')}${headCols}${tailTh}<th></th></tr></thead><tbody>${body}</tbody></table></div></div><div class="wl-cards">${cards}</div>`
       :'<div class="empty" style="margin-top:14px"><div class="empty-label">這個清單還是空的</div>在上面搜尋代號或名稱，點「加入」就會出現在這裡。</div>'}
-    <div class="wl-foot">${live?'報價為證交所官方即時快照（約 5 分鐘更新）':'報價為最近一個交易日收盤資料'}；每 60 秒自動更新${_mw.at?'，最後成功更新 '+_mw.at.toLocaleTimeString('zh-TW',{hour12:false,timeZone:'Asia/Taipei'}):''}。${_mw.view==='chips'?(()=>{const d=(rows.find(r=>r.inst_date)||{}).inst_date;return d?`「籌碼」欄為 ${x6Md(d)}${d===x7Today()?'（今日）':''} 三大法人買賣超（張，證交所 T86；當天官方公布前顯示前一個交易日）；`:'「籌碼」欄為三大法人買賣超（張，證交所 T86）；';})():_mw.view==='basic'?'「基本」欄本益比／殖利率／淨值比為官方每日收盤後估值；':''}每個清單上限 100 檔，存在伺服器，換手機也看得到。在訊號卡按 ☆ 也會加進來。${d.groups.length>1?`　<a href="#" onclick="mwDelGroup();return false" style="white-space:nowrap">${_mw.delArm?'再按一次確定刪除「'+esc2(d.grp)+'」':'刪除此清單'}</a>`:''}</div>`;   /* #24：「登出所有裝置」只放在帳號選單，不和「刪除此清單」擠在自選股頁尾 */
+    <div class="wl-foot">${live?'報價為證交所官方即時快照（約 5 分鐘更新）':'報價為最近一個交易日收盤資料'}；每 60 秒自動更新${_mw.at?'，最後成功更新 '+_mw.at.toLocaleTimeString('zh-TW',{hour12:false,timeZone:'Asia/Taipei'}):''}。${_mw.view==='chips'?(()=>{const d=(rows.find(r=>r.inst_date)||{}).inst_date;return d?`「籌碼」欄為 ${x6Md(d)}${d===x7Today()?'（今日）':''} 三大法人買賣超（張，證交所 T86；當天官方公布前顯示前一個交易日）；`:'「籌碼」欄為三大法人買賣超（張，證交所 T86）；';})():_mw.view==='basic'?'「基本」欄本益比／殖利率／淨值比為官方每日收盤後估值；':''}每個清單上限 100 檔，存在伺服器，換手機也看得到。${_ow?'在訊號卡按 ☆ 也會加進來。':'在個股頁按 ☆ 也會加進來。'}${d.groups.length>1?`　<a href="#" onclick="mwDelGroup();return false" style="white-space:nowrap">${_mw.delArm?'再按一次確定刪除「'+esc2(d.grp)+'」':'刪除此清單'}</a>`:''}</div>`;   /* #24：「登出所有裝置」只放在帳號選單，不和「刪除此清單」擠在自選股頁尾 */
   const ni=document.getElementById('mw-in');
   if(ni&&had){ni.focus();try{ni.setSelectionRange(ni.value.length,ni.value.length);}catch(e){}}
   if(_mw.newg){const g=document.getElementById('mw-gn');if(g&&!keep)g.focus();}
@@ -1302,10 +1303,11 @@ function mwSortDir(){_mw.sort={k:_mw.sort.k,d:-_mw.sort.d};mwSavePref();mwDraw(t
 async function mwView(v){if(_mw.view===v)return;_mw.view=v;mwSavePref();_mw.data=null;if(await mwFetch())mwDraw();}
 function mwEdit(){_mw.edit=!_mw.edit;mwDraw(true);}
 function mwOpen(v){_mw.open=v;mwRenderRes();}
-function mwClear(){const i=document.getElementById('mw-in');if(i){i.value='';i.focus();}_mw.q='';_mw.res=null;_mw.resQ=null;document.querySelector('.wl-search')?.classList.remove('has');mwRenderRes();}
+function mwClear(){const i=document.getElementById('mw-in');if(i){i.value='';i.focus();}_mw.q='';_mw.res=null;_mw.resQ=null;_mw.bk=null;document.querySelector('.wl-search')?.classList.remove('has');mwRenderRes();}
 async function mwEnter(){
   const q=(document.getElementById('mw-in').value||'').trim(),g0=_mw.grp;
   if(!q)return;
+  if(mwCodes(q).length>1){_mw.bk&&_mw.bk.items&&_mw.bk.q===q?mwBkAdd():mwBkCheck(q);return;}
   /* 12/05 會員審查：打字後馬上按 Enter 時，_mw.res 可能還是上一個關鍵字的結果（150ms 防抖＋請求中），會加錯股票。
      結果不屬於目前關鍵字就先當場查一次，查完輸入框已改就不動作。 */
   if(_mw.resQ!==q||!_mw.res){
@@ -1343,7 +1345,10 @@ var _mwT=null;
 function mwSearch(){
   clearTimeout(_mwT);const i=document.getElementById('mw-in');const q=(i.value||'').trim();_mw.q=q;_mw.open=true;_mw.resErr=false;
   i.parentElement.classList.toggle('has',!!q);
-  if(!q){_mw.res=null;_mw.resQ=null;mwRenderRes();return;}
+  if(!q){_mw.res=null;_mw.resQ=null;_mw.bk=null;mwRenderRes();return;}
+  if(_mw.bk&&_mw.bk.q!==q){_mw.bk=null;mwRenderRes();}   /* 改了內容，上一批核對結果就作廢 */
+  if(mwCodes(q).length>1){_mwT=setTimeout(()=>mwBkCheck(q),400);return;}
+  _mw.bk=null;
   _mwT=setTimeout(async()=>{
     try{
       const rr=await fetch('/api/screener?limit=12&q='+encodeURIComponent(q));
@@ -1360,6 +1365,7 @@ const WL_HOT=[['2330','台積電'],['2317','鴻海'],['2454','聯發科'],['2308
 function mwRenderRes(){
   const box=document.getElementById('mw-res');if(!box)return;
   if(!_mw.open){box.innerHTML='';return;}
+  if(_mw.bk){mwBkDraw(box);return;}
   const have=new Set((_mw.data?_mw.data.items:[]).map(i=>i.code));
   if(!_mw.q){
     const seen=new Set(),sug=[];
@@ -1367,7 +1373,7 @@ function mwRenderRes(){
     WL_HOT.forEach(([c,n])=>{if(!seen.has(c)){seen.add(c);sug.push([c,n,false]);}});
     const chip=s=>`<button class="wl-chip${have.has(s[0])?' on':''}" ${have.has(s[0])?'disabled':`onclick="mwAdd('${esc2(s[0])}','${esc2(s[1])}')"`}><i>${have.has(s[0])?'✓':'＋'}</i>${esc2(s[1])}<span class="mut"> ${esc2(s[0])}</span></button>`;
     const a=sug.filter(s=>s[2]),b=sug.filter(s=>!s[2]);
-    box.innerHTML=`<div class="wl-res"><div class="wl-res-h"><span>點一下即可加入，可連續加入多檔</span><button onclick="mwOpen(false)">收起</button></div>
+    box.innerHTML=`<div class="wl-res"><div class="wl-res-h"><span>點一下即可加入；也可以一次貼上多個代號</span><button onclick="mwOpen(false)">收起</button></div>
       ${a.length?`<div class="wl-sec">今日訊號</div><div class="wl-sug">${a.map(chip).join('')}</div>`:''}
       <div class="wl-sec">常看標的</div><div class="wl-sug">${b.map(chip).join('')}</div></div>`;
     return;

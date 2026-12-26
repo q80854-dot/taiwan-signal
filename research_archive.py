@@ -16,6 +16,7 @@ import hashlib
 import json
 import logging
 import time
+from typing import Optional
 from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
@@ -89,6 +90,25 @@ def _fetch(url: str) -> bytes:
     return r.content
 
 
+# 每次出表都會變、但不是內容的欄位；只有這幾欄不同就不重存一份（公司基本資料每天約 0.56 MB）
+_NOISE = {"twse_company": ("出表日期",), "tpex_company": ("Date",)}
+
+
+def _same_content(name: str, body: bytes, old_b64: Optional[str]) -> bool:
+    """去掉出表日欄位後，內容和上一份是否完全相同。任何一邊讀不出來就當成不同（照樣存檔）。"""
+    noise = _NOISE.get(name)
+    if not noise or not old_b64:
+        return False
+    try:
+        def rows(b):
+            d = json.loads(b.decode("utf-8-sig"))
+            return [{k: v for k, v in r.items() if k not in noise} for r in d] if isinstance(d, list) else None
+        a = rows(body)
+        return a is not None and a == rows(gzip.decompress(base64.b64decode(old_b64)))
+    except Exception:
+        return False
+
+
 def snapshot(now=None, fetch=None) -> dict:
     """抓一輪所有來源並存檔。回傳 {saved, unchanged, errors, sources}。fetch 可注入（測試用）。"""
     ensure_table()
@@ -111,9 +131,14 @@ def snapshot(now=None, fetch=None) -> dict:
             sha = hashlib.sha256(body).hexdigest()
             with store._conn() as conn:
                 last = conn.execute(
-                    "SELECT sha256 FROM research_snapshots WHERE source=? AND status='ok' ORDER BY id DESC LIMIT 1",
+                    "SELECT id, sha256 FROM research_snapshots WHERE source=? AND status='ok' ORDER BY id DESC LIMIT 1",
                     (name,)).fetchone()
-            if last and last["sha256"] == sha:
+            same = bool(last and last["sha256"] == sha)
+            if last and not same and name in _NOISE:
+                with store._conn() as conn:
+                    old = conn.execute("SELECT content_gz_b64 FROM research_snapshots WHERE id=?", (last["id"],)).fetchone()
+                same = _same_content(name, body, old["content_gz_b64"] if old else None)
+            if same:
                 out["unchanged"] += 1
                 out["sources"][name] = "unchanged"
                 continue

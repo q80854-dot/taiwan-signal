@@ -2830,6 +2830,8 @@ def job_research_snapshot(reason="排程"):
         import research_archive
         r = research_archive.snapshot()
         logger.info(f"⏰ 研究資料快照（{reason}）：新存 {r['saved']}、未變 {r['unchanged']}、失敗 {r['errors']}｜{r['sources']}")
+        import company_info
+        company_info.refresh_dispersion_history()          # 12/27 大戶持股每週變化
     except Exception as e:
         logger.error(f"job_research_snapshot: {e}", exc_info=True)
         _job_failed("job_research_snapshot", e)
@@ -2857,6 +2859,11 @@ def job_data_engine(slot):
             return
         from engine import observe
         observe.run_slot(slot)
+        from engine import store as _es
+        used, cap = _es.raw_usage_mb(), float(os.environ.get("ENGINE_RAW_MAX_MB") or _es.RAW_MAX_MB_DEFAULT)
+        if used >= cap * 0.8:          # 到上限會停止保存原始檔（不自動刪舊檔），先提醒站主決定保留多久；30 天一次
+            _alert_once("engine_raw_80", f"資料引擎的原始檔已用 {used:.0f} MB，上限 {cap:.0f} MB。到上限後會停止保存新的原始檔，舊檔不會自動刪除。",
+                        "warning", ttl_sec=30 * 86400)
     except Exception as e:
         logger.error(f"job_data_engine {slot}: {e}", exc_info=True)
         _job_failed("data_engine", e)
@@ -2869,7 +2876,12 @@ def job_data_engine_audit():
         if _mem_hold("資料盤點") or scanner.is_scanning:
             return
         from engine import audit
-        audit.step()
+        from state_store import store
+        if store.get_meta("engine_audit_closed", None):      # 做完就不再每次讀整份明細（好幾 MB）
+            return
+        s = audit.step()
+        if s.get("done") and s.get("inst_brief"):
+            store.set_meta("engine_audit_closed", s["done"])
     except Exception as e:
         logger.error(f"job_data_engine_audit: {e}", exc_info=True)
         _job_failed("data_engine_audit", e)
@@ -3440,6 +3452,26 @@ def job_scan_watchdog(recheck: int = 0):
         logger.error(f"job_scan_watchdog: {e}", exc_info=True)
         _job_failed("job_scan_watchdog", e)
 
+_RESTART_DRAIN_SEC = 45
+
+
+def _other_jobs_running() -> int:
+    """目前還在執行的排程工作數（不含呼叫者自己）。執行器做完工作會留下數值 0 的鍵，所以要看數值、不能看鍵。"""
+    try:
+        ex = scheduler._executors.get("default")
+        return max(0, sum(v for v in dict(ex._instances).values() if v > 0) - 1)
+    except Exception:
+        return 0
+
+
+def _drain_jobs(limit: float = _RESTART_DRAIN_SEC, step: float = 0.5) -> float:
+    """等其他排程工作做完，最多 limit 秒；回傳實際等了幾秒。等待期間網站照常服務。"""
+    t0 = _time.monotonic()
+    while _other_jobs_running() and _time.monotonic() - t0 < limit:
+        _time.sleep(step)
+    return _time.monotonic() - t0
+
+
 def job_pre_scan_restart():
     # ★ 新增：2026-09-18——2026-09-03 已發生過一次、2026-09-18 又重演的同一種
     # 故障：本服務是 Render 0.5c/512MB 方案，即使 data_fetcher._cache 已經加了
@@ -3488,13 +3520,22 @@ def job_pre_scan_restart():
         # 2026-12-20：先暫停排程再結束 worker。原本 worker 關閉執行緒池時排程器還在送工作，
         # 每天 16:15 在錯誤日誌留下「cannot schedule new futures after shutdown」兩筆假錯誤。
         # 保險：60 秒後 worker 若還在（重啟沒發生），自動恢復排程，不會永久停擺。
+        # 12/27：暫停後先等同時在跑的工作做完（最多 45 秒）再結束。舊 worker 要等工作做完才會退出、新 worker
+        # 才會啟動，直接送訊號的話這段時間網站沒有回應（本機重現 9.3 秒；先等待則為 0.05 秒）。
         try:
             scheduler.pause()
+            _w = _drain_jobs()
+            if _w >= 1:
+                logger.info(f"job_pre_scan_restart: 等其他工作結束 {_w:.0f} 秒")
             _rt = threading.Timer(60, scheduler.resume)
             _rt.daemon = True
             _rt.start()
         except Exception as _e:
             logger.warning(f"job_pre_scan_restart: 暫停排程失敗（不影響重啟）：{type(_e).__name__}")
+        if scanner.is_scanning:                     # 等待期間有人從網站按了立即掃描
+            logger.warning("job_pre_scan_restart: 等待期間開始了掃描，取消本次重啟")
+            scheduler.resume()
+            return
         os.kill(os.getpid(), signal.SIGTERM)
     except Exception as e:
         logger.error(f"job_pre_scan_restart: {e}", exc_info=True)

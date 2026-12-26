@@ -8,6 +8,7 @@ anyio==4.16.0
 APScheduler==3.11.4
 beautifulsoup4==4.15.0
 blinker==1.9.0
+Brotli==1.2.1
 certifi==2026.11.20
 cffi==2.1.1
 charset_normalizer==3.5.3

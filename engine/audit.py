@@ -230,6 +230,23 @@ def official_inst(limit: int = 10, before: Optional[str] = None, fetch=transport
             "scope": scope(aff) if aff else None, "detail": res, "next": days[-1] if days and not stop else None}
 
 
+def rev_differs(a, b) -> bool:
+    """a＝資料庫、b＝公開資訊觀測站網頁。網頁把百分比捨去到小數兩位（10.5399 → 10.53），OpenAPI 給完整小數；
+    資料庫的值照樣捨去後和網頁相同就是同一個數字（負數兩種捨去方向都算），10.54 對 10.53 仍算不同。"""
+    from decimal import ROUND_DOWN, ROUND_FLOOR, Decimal
+    if a is None or b is None:
+        return (a is None) != (b is None)
+    if abs(float(a) - float(b)) < 0.005:
+        return False
+    x, y = Decimal(str(a)), Decimal(str(b))
+    return y not in (x.quantize(Decimal("0.01"), ROUND_DOWN), x.quantize(Decimal("0.01"), ROUND_FLOOR))
+
+
+def rev_changed(rows: Optional[List[Dict]]) -> List[Dict]:
+    """只留真的不同的。12/27 以前存下的進度用 0.005 比，把捨去差也算進去，讀取時一併濾掉。"""
+    return [c for c in rows or [] if any(rev_differs(a, b) for a, b in zip(c["db"], c["official"]))]
+
+
 def official_revenue(period: str, fetch_month=None) -> Dict:
     """公開資訊觀測站目前公布的某月營收，與資料庫逐檔比年增、月增。"""
     if fetch_month is None:
@@ -245,9 +262,9 @@ def official_revenue(period: str, fetch_month=None) -> Dict:
         off.update({r["ticker"]: r for r in rows})
     if failed:
         return {"period": period, "error": f"官方頁面抓不到：{failed}"}
-    ne = lambda a, b: (a is None) != (b is None) or (a is not None and abs(float(a) - float(b)) > 0.005)
     ch = [{"code": t, "db": [mine[t]["yoy_pct"], mine[t]["mom_pct"]], "official": [off[t]["yoy_pct"], off[t]["mom_pct"]]}
-          for t in sorted(set(off) & set(mine)) if ne(mine[t]["yoy_pct"], off[t]["yoy_pct"]) or ne(mine[t]["mom_pct"], off[t]["mom_pct"])]
+          for t in sorted(set(off) & set(mine))]
+    ch = rev_changed(ch)
     return {"period": period, "official": len(off), "db": len(mine), "missing": sorted(set(off) - set(mine)),
             "extra": sorted(set(mine) - set(off)), "changed": ch}
 
@@ -297,7 +314,8 @@ def step(fetch=transport.fetch, gap: float = observe.GAP_SEC, inst_per_run: int 
                         f"官方 {r['official']}、資料庫 {r['db']}、缺 {len(r['missing'])}、多 {len(r['extra'])}、不同 {len(r['changed'])}"))
         else:
             s["done"] = observe._now().isoformat(timespec="seconds")
-            logger.info("資料盤點：全部完成")
+            logger.info("資料盤點：全部完成；月營收真的不同："
+                        + "、".join(f"{r['period']} {len(rev_changed(r.get('changed')))} 檔" for r in s.get("revenue") or [] if "error" not in r))
     if not st.set_meta(META, s):
         logger.error("資料盤點：進度存檔失敗，下次會重做這一段")
     return s

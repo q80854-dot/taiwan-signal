@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from flask import Blueprint, jsonify, request
 
 import members
+import owner_audit
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("feedback", __name__)
@@ -156,6 +157,7 @@ def admin_list():
 
 
 @bp.route("/api/admin/feedback/status", methods=["POST"])
+@owner_audit.kept("feedback_status")
 def admin_status():
     if (r := _owner_only()) is not None:
         return r

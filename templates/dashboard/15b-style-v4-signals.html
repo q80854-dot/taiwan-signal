@@ -57,7 +57,7 @@ html[data-theme=dark] .s8-note{background:rgba(242,197,92,.12);color:#f2d38a}
   html[data-theme]:not(.force-desktop) .h8-ks>div:nth-child(-n+2){border-top:0}
   html[data-theme]:not(.force-desktop) .h8-t th:nth-child(2),html[data-theme]:not(.force-desktop) .h8-t td:nth-child(2),html[data-theme]:not(.force-desktop) .h8-t th:nth-child(3),html[data-theme]:not(.force-desktop) .h8-t td:nth-child(3),html[data-theme]:not(.force-desktop) .h8-t th:nth-child(7),html[data-theme]:not(.force-desktop) .h8-t td:nth-child(7){display:none}}
 /* 加權指數走勢卡沿用 v3 面積圖，只調高度 */
-.v4o .v3-area{min-height:300px}
+.v4o .v3-area{min-height:300px}@media(min-width:1101px){#v4o-tr-card{display:flex;flex-direction:column}#v4o-tr-card>.o-cb{flex:1;display:flex;flex-direction:column}#v4o-tr-card .v3-area{flex:1}}
 /* 加權指數卡 */
 .o-k{display:block;width:100%;height:150px}
 .o-k path.u{stroke:var(--o-cu)}.o-k path.d{stroke:var(--o-cd)}.o-k rect.u{fill:var(--o-cu)}.o-k rect.d{fill:var(--o-cd)}

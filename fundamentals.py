@@ -1799,6 +1799,9 @@ def get_profitability_quality(code: str, include_otc: bool = False, strategy: bo
     if not include_otc and str(info.get("source", "")).startswith("tpex_openapi"):
         return None
     info = dict(info)  # 複製一份，避免修改到共用快取裡的物件
+    # 12/27：保險業（IFRS 17）的營收、成本欄位不是傳統定義，累計比率早已設為不適用；下面用累計金額反推的單季比率
+    # 同樣沒有意義（會出現 −267%、440%）。顯示用不給；評分與掃描（strategy=True）維持原行為，改動要站主核准。
+    _ratio_na = info.get("industry_type") == "ins" and not strategy
     period = info.get("period", "")
     if not period or "Q" not in period:
         return info
@@ -1822,6 +1825,8 @@ def get_profitability_quality(code: str, include_otc: bool = False, strategy: bo
         _ni_yoy = net_income_yoy(info.get("net_income"),
                                  store.get_quarterly_margin_snapshot(code, f"{year - 1}Q{quarter}"))
         info.update(_ni_yoy)
+        if _ratio_na:
+            return info
 
         prev1 = None if quarter == 1 else store.get_quarterly_margin_snapshot(code, f"{year}Q{quarter - 1}")
         if prev1 is None:

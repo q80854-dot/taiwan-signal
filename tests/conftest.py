@@ -25,6 +25,9 @@ def _reset_protect():
         protect.clear_cache(); protect._rate.clear(); protect._heavy_rate.clear(); protect._denies.clear(); protect._banned.clear()
     except Exception:
         pass
+    _ss = sys.modules.get("state_store")       # 舊版 pytest（<9.2）還原 store._conn 時會留在實例上，蓋掉之後對類別的替換
+    if _ss is not None:
+        _ss.store.__dict__.pop("_conn", None)
     _app = sys.modules.get("app")              # 公開 API 共用結果（2026-12-03 稽核）：測試間不共用
     if _app is not None and hasattr(_app, "_RESP_CACHE"):
         _app._RESP_CACHE.clear()
@@ -148,6 +151,13 @@ def _hermetic_network_and_caches(monkeypatch):
         def _blocked_send(self, *a, **k):
             raise requests.exceptions.ConnectionError("outbound network disabled in tests")
         monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", _blocked_send, raising=False)
+    except Exception:
+        pass
+    try:                                    # 12/27：yfinance 走 curl_cffi，不經過 requests
+        import curl_cffi.requests as _cr
+        def _blocked_cffi(self, *a, **k):
+            raise _cr.exceptions.ConnectionError("outbound network disabled in tests")
+        monkeypatch.setattr(_cr.Session, "request", _blocked_cffi)
     except Exception:
         pass
     try:

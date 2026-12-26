@@ -31,10 +31,9 @@ function recBox(){
   const c=el.dataset.code,r=_rec.m[c];
   if(_rec.st!=='ok'||!r||!(r.note||r.q)){el.innerHTML='';return;}
   const px=el.dataset.px===''?null:+el.dataset.px,x=recPL(r,px),d=recMd(el.dataset.d);
-  el.innerHTML=`<section class="o-card rec-c" aria-label="我的紀錄"><div class="o-ch"><h2>我的紀錄</h2><button type="button" class="btn sm" onclick="recOpen('${jsA(c)}')">編輯</button></div><div class="o-cb">
-    ${r.q?`<div class="rec-k"><div class="o-stat">股數<b>${v3Fmt(r.q,0)}</b></div><div class="o-stat">平均成本<b>${v3Fmt(r.p)}</b></div><div class="o-stat">市值${d?`<small>（${escH(d)}）</small>`:''}<b>${x?v3Fmt(x.mv,0):'—'}</b></div><div class="o-stat">未實現損益<b class="${x?v3Cls(x.pl):''}">${x?recAmt(x.pl)+recPc(x.pc):'—'}</b></div></div>`:''}
-    ${r.note?`<p class="rec-n">${escH(r.note)}</p>`:''}
-    <small class="rec-f">${r.q?'損益未含手續費、交易稅與股利。':''}只有你登入後看得到。</small></div></section>`;
+  el.innerHTML=`<section class="o-card rec-c" aria-label="我的紀錄（只有你登入後看得到）"><h2>我的紀錄</h2>
+    ${r.q?`<span>${v3Fmt(r.q,0)} 股 · 均價 ${v3Fmt(r.p)}</span><span class="rec-w">市值${d?`（${escH(d)}）`:''} <b>${x?v3Fmt(x.mv,0):'—'}</b></span><span title="未含手續費、交易稅與股利">損益 <b class="${x?v3Cls(x.pl):''}">${x?recAmt(x.pl)+recPc(x.pc):'—'}</b></span>`:''}
+    ${r.note?`<p class="rec-n" title="${escA(r.note)}">${escH(r.note)}</p>`:''}<button type="button" class="btn sm" onclick="recOpen('${jsA(c)}')">${r.note?'查看／編輯':'編輯'}</button></section>`;
 }
 function recMount(info){
   const el=document.getElementById('rec-box');if(!el)return;
