@@ -254,11 +254,38 @@ function loginWall(){
   #login-wall .lp-tline .lp-t.sm{font:500 15px/1.6 var(--sans)}
   #login-wall .lp-tline h3{font:600 17px/1.45 var(--sans);margin:0 0 6px}
   #login-wall .lp-tline p{font:400 15px/1.7 var(--sans);color:var(--muted);margin:0;max-width:36em}
+  /* 圖表試用（本頁唯一可操作的主視覺，資料是加權指數官方日線） */
+  #login-wall .lp-see-g{display:grid;grid-template-columns:minmax(0,8fr) minmax(0,4fr);border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
+  #login-wall .lp-see-hd{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:12px 20px;border-bottom:1px solid var(--line2);background:#fafbfd}
+  #login-wall .lp-see-hd b{font:600 17px/1.4 var(--sans);margin-right:auto}
+  #login-wall .lp-see-t{display:inline-flex;gap:8px}
+  #login-wall .lp-see-t button{min-height:40px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font:500 14px/1 var(--sans);color:var(--faint);cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+  #login-wall .lp-see-t button::before{content:"";width:14px;height:3px;border-radius:2px;background:var(--line)}
+  #login-wall .lp-see-t button[aria-pressed=true]{color:var(--ink);border-color:#9fb1c4}
+  #login-wall .lp-see-t button[data-ma="5"][aria-pressed=true]::before{background:#a77d2f}
+  #login-wall .lp-see-t button[data-ma="20"][aria-pressed=true]::before{background:#1762b0}
+  #login-wall #lp-see-c{min-height:320px;margin:12px 0 12px 16px;cursor:crosshair;touch-action:pan-y;-webkit-user-select:none;user-select:none}
+  #login-wall #lp-see-c svg{display:block}
+  #login-wall #lp-see-c text{font:400 12.5px var(--num);fill:var(--faint);font-variant-numeric:tabular-nums}
+  #login-wall #lp-see-c .lp-see-x text{fill:#fff;font-weight:500}
+  #login-wall .lp-see-s{border-left:1px solid var(--line2);padding:18px 20px;display:flex;flex-direction:column;gap:16px}
+  #login-wall .lp-see-dt{font-weight:600;font-size:16px;margin-bottom:6px}
+  #login-wall .lp-see-s dl{margin:0}
+  #login-wall .lp-see-s dl div{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line2);font-size:15px;line-height:1.5}
+  #login-wall .lp-see-s dt{color:var(--faint);font-family:var(--sans)}
+  #login-wall .lp-see-s dd{margin:0;font-weight:500}
+  #login-wall .lp-see-s p{margin:10px 0 0;font-size:14px;line-height:1.7;color:var(--muted)}
+  #login-wall .lp-see-m{display:block}#login-wall .lp-see-m b{font-weight:500;color:var(--ink)}
+  #login-wall #lp-see-r{min-height:224px}
+  #login-wall .lp-see-e{margin:0;padding:120px 16px 0;text-align:center;color:var(--faint);font-size:15px}
+  #login-wall .lp-see-f{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 24px;padding:12px 20px;border-top:1px solid var(--line2);font:400 14px/1.6 var(--sans);color:var(--faint)}
+  #login-wall .lp-see-f .lp-ud{margin:0}
   /* 登入後可用 */
-  #login-wall .lp-feat{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 48px;margin:0;padding:0}
-  #login-wall .lp-feat div{padding:20px 0;border-top:1px solid var(--line)}
-  #login-wall .lp-feat dt{font:600 17px/1.45 var(--sans);margin:0 0 6px}
-  #login-wall .lp-feat dd{font:400 15px/1.7 var(--sans);color:var(--muted);margin:0}
+  #login-wall .lp-feat{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 48px}
+  #login-wall .lp-feat h3{font:600 17px/1.45 var(--sans);margin:0;padding-bottom:10px;border-bottom:2px solid var(--ink)}
+  #login-wall .lp-feat ul{list-style:none;margin:0;padding:0}
+  #login-wall .lp-feat li{padding:10px 0;border-bottom:1px solid var(--line2);font:400 15px/1.6 var(--sans);color:var(--muted)}
+  #login-wall .lp-feat li b{font-weight:600;color:var(--ink);margin-right:8px}
   /* 關卡矩陣 */
   #login-wall .lp-chk{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--ink);margin:0;padding:0;list-style:none}
   #login-wall .lp-chk li{padding:20px 20px 22px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
@@ -268,6 +295,7 @@ function loginWall(){
   #login-wall .lp-chk b{font:600 17px/1.4 var(--sans)}
   #login-wall .lp-chk span{font:400 14px/1.65 var(--sans);color:var(--muted)}
   #login-wall .lp-chk em{font:400 12.5px/1.5 var(--sans);font-style:normal;color:var(--faint);margin-top:auto;padding-top:6px}
+  #login-wall .lp-chk-b{display:none;width:100%;min-height:44px;margin-top:12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--brand);font:500 15px/1 var(--sans);cursor:pointer}
   /* 風控規格＋試算器 */
   #login-wall .lp-rk{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:40px;align-items:start}
   #login-wall .lp-spec{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
@@ -296,12 +324,11 @@ function loginWall(){
   #login-wall .lp-cal-err:empty{display:none}
   #login-wall .lp-cal-note{margin:12px 0 0;font:400 12.5px/1.6 var(--sans);color:#b9c8d8}
   /* 漲跌配色即時切換 */
-  #login-wall .lp-ud{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin-top:8px}
+  #login-wall .lp-ud{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px}
   #login-wall .lp-ud [role=radiogroup]{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface)}
   #login-wall .lp-ud button{min-height:40px;padding:0 14px;border:0;background:none;font:500 14px/1 var(--sans);color:var(--muted);cursor:pointer}
   #login-wall .lp-ud button+button{border-left:1px solid var(--line)}
   #login-wall .lp-ud button[aria-checked=true]{background:var(--brand);color:#fff}
-  #login-wall .lp-ud-q{display:inline-flex;gap:14px;font:500 15px/1 var(--num);font-variant-numeric:tabular-nums}
   #login-wall[data-ud=intl]{--up:#17643f;--down:#b42318}
   #login-wall[data-ud=acc]{--up:#b45309;--down:#1d4ed8}
   /* 我們不做的事 */
@@ -365,7 +392,10 @@ function loginWall(){
     #login-wall .lp-chk li:nth-child(even){padding-left:20px;border-left:1px solid var(--line2)}
     #login-wall .lp-no li:nth-child(3){border-left:none}
     #login-wall .lp-no li:nth-child(n+3){border-top:1px solid var(--line2)}
-    #login-wall .lp-rk{grid-template-columns:minmax(0,1fr)}
+    #login-wall .lp-rk,#login-wall .lp-see-g{grid-template-columns:minmax(0,1fr)}
+    #login-wall .lp-see-s{border-left:0;border-top:1px solid var(--line2)}
+    #login-wall #lp-see-r{min-height:0}
+    #login-wall #lp-see-c{margin-inline:16px 0}
     #login-wall .lp-nav{gap:20px}
     #login-wall .lp-sec{padding-block:56px}
   }
@@ -384,7 +414,7 @@ function loginWall(){
     #login-wall h1{font-size:32px;line-height:1.2;margin-bottom:14px}
     #login-wall .lp-lede{font-size:16px;line-height:1.6;margin-bottom:20px}
     #login-wall .lp-lede-l{display:none}#login-wall .lp-lede-s{display:inline}
-    #login-wall #lp-rspec .lp-sh,#login-wall #lp-checks .lp-sh{gap:12px}#login-wall #lp-rspec .lp-h2,#login-wall #lp-checks .lp-h2{margin-bottom:0}
+    #login-wall :is(#lp-rspec,#lp-checks,#lp-see) .lp-sh{gap:12px;margin-bottom:20px!important}#login-wall :is(#lp-rspec,#lp-checks,#lp-see) .lp-h2{margin-bottom:0}
     #login-wall .lp-cta{gap:4px 24px;flex-direction:row;align-items:center}
     #login-wall .lp-cta>.lp-gbtn{flex:1 0 100%}   /* 手機：登入鈕整行，兩個文字連結並排 */
     #login-wall .lp-gbtn{justify-content:center}
@@ -404,7 +434,17 @@ function loginWall(){
     #login-wall .lp-feat,#login-wall .lp-risk{grid-template-columns:minmax(0,1fr)}
     #login-wall .lp-trust{grid-template-columns:minmax(0,1fr);gap:20px}#login-wall .lp-trust dt{padding-top:12px;margin-bottom:6px}#login-wall .lp-trust-lede{margin-bottom:20px;font-size:15px}
     #login-wall .lp-chk,#login-wall .lp-no{grid-template-columns:minmax(0,1fr)}
-    #login-wall .lp-chk li:nth-child(n){padding:16px 0;border-left:none}
+    #login-wall .lp-chk li:nth-child(n){display:grid;grid-template-columns:28px minmax(0,1fr);gap:2px 8px;padding:13px 0;border-left:none}
+    #login-wall .lp-chk .k{padding-top:6px}#login-wall .lp-chk li>span:not(.k){grid-column:2}#login-wall .lp-chk em{display:none}
+    #login-wall .lp-chk:not(.open) li>span:not(.k){display:none}#login-wall .lp-chk-b{display:block}
+    #login-wall #lp-see-c{min-height:250px;margin-inline:8px 0}
+    #login-wall .lp-see-hd,#login-wall .lp-see-s,#login-wall .lp-see-f{padding-inline:16px}
+    #login-wall .lp-see-hd b{width:100%}
+    #login-wall .lp-see-s{padding-block:14px}
+    #login-wall .lp-see-s dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px}
+    #login-wall .lp-see-s dl div:last-child{grid-column:1/-1}
+    #login-wall .lp-ud [role=radiogroup]{width:100%}#login-wall .lp-ud button{flex:1;padding:0 8px}
+    #login-wall .lp-ud{width:100%}
     #login-wall .lp-no li{border-left:none;border-top:1px solid var(--line2)}
     #login-wall .lp-no li:first-child{border-top:none}
     #login-wall .lp-rk{grid-template-columns:minmax(0,1fr);gap:24px}
@@ -428,7 +468,7 @@ function loginWall(){
   @media (pointer:coarse){
     #login-wall .lp-brand,#login-wall .lp-skip,#login-wall .lp-tl,#login-wall .lp-nav a,#login-wall .lp-foot nav a{display:inline-flex;align-items:center;min-height:44px}
     #login-wall .lp-tl{padding-block:0}
-    #login-wall .lp-ud button{min-height:44px}
+    #login-wall .lp-ud button,#login-wall .lp-see-t button{min-height:44px}
     #login-wall .lp-foot nav{gap:0 24px}
   }
   /* 試算器本身變窄時（手機，或平板橫放時試算器只佔半個畫面）：結果改成一列一項，標籤在左、數字在右，
@@ -447,7 +487,7 @@ function loginWall(){
   <a class="lp-skip" href="#lp-main">跳到主要內容</a>
   <header class="lp-top"><div class="lp-wrap lp-top-in">
     <a class="lp-brand" href="#lp-main"><b>台股波段</b><span>盤前研究</span></a>
-    <nav class="lp-nav" aria-label="頁內導覽"><a href="#lp-brief">掃描摘要</a><a href="#lp-method">研究流程</a><a href="#lp-checks">8 項檢查</a><a href="#lp-rspec">風控規格</a><a href="#lp-faq">常見問題</a></nav>
+    <nav class="lp-nav" aria-label="頁內導覽"><a href="#lp-brief">掃描摘要</a><a href="#lp-see">圖表試用</a><a href="#lp-method">研究流程</a><a href="#lp-rspec">風控規格</a><a href="#lp-faq">常見問題</a></nav>
     <a class="lp-in lw-lk" href="/auth/google" onclick="return lwGo(this,event)">${G}<span>Google 登入</span></a>
   </div></header>
   <main id="lp-main" tabindex="-1">
@@ -457,7 +497,7 @@ function loginWall(){
         <h1 id="lp-h1">台股盤前波段研究</h1>
         <p class="lp-lede"><span class="lp-lede-l">每個交易日盤前整理台股研究結果。會員可查看個股研究、管理自選股與到價提醒，並瀏覽已結案績效彙總。當日正式訊號與持倉限站主查看。</span><span class="lp-lede-s">每個交易日盤前整理台股研究結果。會員可看個股研究、自選股與到價提醒；當日正式訊號限站主查看。</span></p>
         <p class="lp-dq num" id="lp-dq" hidden></p>
-        <div class="lp-cta">${gBtn('')}<a class="lp-tl" href="#lp-brief" id="lp-mini">查看掃描摘要</a><a class="lp-tl" href="#lp-rspec">風控規格</a></div>
+        <div class="lp-cta">${gBtn('')}<a class="lp-tl" href="#lp-brief" id="lp-mini">查看掃描摘要</a><a class="lp-tl" href="#lp-see">先試用圖表</a></div>
         <p class="lp-note">免費使用，只用 Google 帳號登入，本站不保存你的密碼。按下登入後會先請你確認<a href="/terms">服務條款</a>與<a href="/privacy">隱私說明</a>（含 cookie 的使用），勾選同意才會前往 Google。</p>
         <p class="lp-safe" role="note"><b>防詐提醒</b>Taiwan Signal 只用 Google 登入，不會用電話、簡訊、LINE 或電子郵件向你索取密碼、驗證碼或券商帳號，也不會邀你加入投資群組或要求轉帳匯款。收到這類訊息請直接忽略，可撥 165 反詐騙專線查證。</p>
       </div>
@@ -483,6 +523,41 @@ function loginWall(){
       </div>
     </div></section>
 
+    <section class="lp-sec" id="lp-see" tabindex="-1" aria-labelledby="lp-h-see"><div class="lp-wrap">
+      <div class="lp-sh" style="margin-bottom:28px"><div><h2 class="lp-h2" id="lp-h-see">圖表先給你試</h2></div>
+        <p class="lp-sub" style="align-self:end">滑過或點一下 K 棒看當天價格。會員頁的個股 K 線也是這樣：預設只有 K 棒和均線，其他指標需要時再加。</p></div>
+      <div class="lp-see-g">
+        <div class="lp-see-hd"><b>加權指數日 K</b><span class="lp-see-t" role="group" aria-label="均線"><button type="button" data-ma="5" aria-pressed="true">5 日均線</button><button type="button" data-ma="20" aria-pressed="true">20 日均線</button></span></div>
+        <div id="lp-see-c" tabindex="0" role="group" aria-label="加權指數日 K 圖，可用左右方向鍵逐日查看"><p class="lp-see-e">${LD}</p></div>
+        <div class="lp-see-s"><div id="lp-see-r" aria-live="polite"></div></div>
+        <div class="lp-see-f"><span id="lp-see-d"></span><span class="lp-ud"><span role="radiogroup" aria-label="漲跌配色"><button type="button" role="radio" aria-checked="true" data-ud="tw">紅漲綠跌</button><button type="button" role="radio" aria-checked="false" data-ud="intl">綠漲紅跌</button><button type="button" role="radio" aria-checked="false" data-ud="acc">橘漲藍跌</button></span></span></div>
+      </div>
+    </div></section>
+
+    <section class="lp-sec lp-white" id="lp-feat" aria-labelledby="lp-h-feat"><div class="lp-wrap lp-sh">
+      <div><h2 class="lp-h2" id="lp-h-feat">登入後可查看的研究與工具</h2><p class="lp-sub">以 Google 帳號登入即可使用，不需另外註冊。欄位依官方來源的公布狀況而定。</p></div>
+      <div class="lp-feat">
+        <div><h3>個股研究</h3><ul>
+          <li><b>K 線</b>日、週、月、季切換，技術指標自己加，可畫線並存成圖表範本</li>
+          <li><b>籌碼</b>三大法人買賣超、融資融券增減</li>
+          <li><b>財務</b>月營收、財報與基本面雷達</li>
+          <li><b>比較</b>最多 4 檔放在一起看</li></ul></div>
+        <div><h3>市場</h3><ul>
+          <li><b>市場總覽</b>大盤、類股漲跌與資金流向</li>
+          <li><b>排行榜</b>上市、上櫃分開看</li>
+          <li><b>ETF 專區</b>依類別整理與篩選</li>
+          <li><b>財經日曆</b>重要經濟數據、法說會與除權息</li></ul></div>
+        <div><h3>自選股與提醒</h3><ul>
+          <li><b>自選股</b>跨裝置同步，只有你自己看得到</li>
+          <li><b>到價提醒</b>價位到了在站內通知</li>
+          <li><b>事件提醒</b>自選股有法說會或除權息，前一個交易日先告訴你</li></ul></div>
+        <div><h3>報告與紀錄</h3><ul>
+          <li><b>盤前與盤後報告</b>大盤、資金與類股整理，各一份</li>
+          <li><b>重大訊息</b>上市櫃公司公告</li>
+          <li><b>已結案績效彙總</b>全部來自已結案的紀錄；當日正式訊號與持倉限站主查看</li></ul></div>
+      </div>
+    </div></section>
+
     <section class="lp-sec" id="lp-method" tabindex="-1" aria-labelledby="lp-h-method"><div class="lp-wrap lp-sh">
       <div><h2 class="lp-h2" id="lp-h-method">每個交易日的研究流程</h2><p class="lp-sub">收盤資料更新後開始篩選，晚間與清晨再確認，於次一交易日開盤前定案正式訊號；盤中不臨時追加。</p></div>
       <ol class="lp-tline">
@@ -493,23 +568,10 @@ function loginWall(){
       </ol>
     </div></section>
 
-    <section class="lp-sec lp-white" id="lp-feat" aria-labelledby="lp-h-feat"><div class="lp-wrap lp-sh">
-      <div><h2 class="lp-h2" id="lp-h-feat">登入後可查看的研究與工具</h2><p class="lp-sub">以 Google 帳號登入即可使用，不需另外註冊。</p></div>
-      <dl class="lp-feat">
-        <div><dt>已結案績效彙總</dt><dd>彙總結果與統計口徑，全部來自已結案的紀錄。當日正式訊號與持倉限站主查看，不對會員公開。</dd></div>
-        <div><dt>上市櫃個股研究</dt><dd>技術、三大法人、融資融券、月營收與財報、公司資料與公告；欄位依官方來源的公布狀況而定。</dd></div>
-        <div><dt>自選股與到價提醒</dt><dd>建立自己的觀察清單，價位到了在站內通知；清單與個人設定可跨裝置同步。</dd></div>
-        <div><dt>盤前與盤後報告</dt><dd>大盤、資金流向與類股整理成報告，盤前一份、盤後一份。</dd></div>
-        <div style="grid-column:1/-1"><dt>依你的習慣調整畫面</dt><dd>漲跌配色、深淺色主題、版型與資訊密度都能自己選。現在就可以試：
-          <div class="lp-ud"><span role="radiogroup" aria-label="漲跌配色"><button type="button" role="radio" aria-checked="true" data-ud="tw">紅漲綠跌</button><button type="button" role="radio" aria-checked="false" data-ud="intl">綠漲紅跌</button><button type="button" role="radio" aria-checked="false" data-ud="acc">橘漲藍跌</button></span>
-            <span class="lp-ud-q" aria-label="配色預覽"><span class="up">▲ 上漲 +1.25%</span><span class="down">▼ 下跌 −0.80%</span></span></div></dd></div>
-      </dl>
-    </div></section>
-
     <section class="lp-sec lp-white" id="lp-checks" tabindex="-1" aria-labelledby="lp-h-checks"><div class="lp-wrap">
       <div class="lp-sh" style="margin-bottom:28px"><div><h2 class="lp-h2" id="lp-h-checks">盤前定案的 8 項檢查</h2></div>
         <p class="lp-sub" style="align-self:end">系統先檢查日線是否為最新交易日與交易資格，再綜合技術、籌碼、基本面與多場次結果評估，發訊前另外檢查風險上限。</p></div>
-      <ol class="lp-chk">
+      <ol class="lp-chk" id="lp-chk">
         <li><span class="k num">01</span><b>流動性門檻</b><span>成交量太小、容易被少數人影響價格的股票，不進入掃描池。</span><em>資料：證交所、櫃買中心日成交</em></li>
         <li><span class="k num">02</span><b>最新日線</b><span>最後一根日 K 必須是應有的最新交易日；資料過期或盤中未收盤，一律略過。</span><em>資料：官方日行情</em></li>
         <li><span class="k num">03</span><b>多週期技術面</b><span>日線與週線的趨勢、均線排列與動能一起確認，不只看單一指標。</span><em>資料：日 K、週 K</em></li>
@@ -519,6 +581,7 @@ function loginWall(){
         <li><span class="k num">07</span><b>多場次一致性</b><span>綜合前一晚到清晨的多場掃描，依一致性規則篩選，降低一次性的雜訊。</span><em>16:30、18:30、22:00、06:00、08:20</em></li>
         <li><span class="k num">08</span><b>風險上限</b><span>單筆與整體的停損風險都在上限內，才依停損距離算出股數並發出。</span><em>規格見下方</em></li>
       </ol>
+      <button type="button" class="lp-chk-b" id="lp-chk-b" aria-expanded="false" aria-controls="lp-chk">看每一項怎麼檢查</button>
     </div></section>
 
     <section class="lp-sec" id="lp-rspec" tabindex="-1" aria-labelledby="lp-h-rspec"><div class="lp-wrap">
@@ -601,7 +664,7 @@ function loginWall(){
     </div></section>
   </main>
   <footer class="lp-foot"><div class="lp-wrap">
-    <nav aria-label="頁尾連結"><a href="#lp-brief">掃描摘要</a><a href="#lp-method">研究流程</a><a href="#lp-checks">8 項檢查</a><a href="#lp-rspec">風控規格</a><a href="#lp-faq">常見問題</a><a href="#lp-risk">資料來源與投資風險</a><a href="/privacy">隱私說明</a><a href="/terms">服務條款</a></nav>
+    <nav aria-label="頁尾連結"><a href="#lp-brief">掃描摘要</a><a href="#lp-see">圖表試用</a><a href="#lp-method">研究流程</a><a href="#lp-checks">8 項檢查</a><a href="#lp-rspec">風控規格</a><a href="#lp-faq">常見問題</a><a href="#lp-risk">資料來源與投資風險</a><a href="/privacy">隱私說明</a><a href="/terms">服務條款</a></nav>
     <details class="lp-priv" id="lp-privacy" tabindex="-1"><summary>個資告知摘要</summary>
       <dl>
         <div><dt>蒐集的資料</dt><dd>使用 Google 登入時，Google 提供的帳號識別碼、名稱與電子郵件；以及你在站內建立的自選股、到價提醒與個人設定。本站不會取得或保存你的 Google 密碼。</dd></div>
@@ -647,7 +710,9 @@ function loginWall(){
     const off=d.price_type==='official_close',tm=(!off&&/^\d{2}:\d{2}/.test(String(d.as_of||'')))?String(d.as_of).slice(0,5):'';
     ixShow(d.price,num(d.chg),num(d.pct),d.date,off?'收盤':`最近可用快照${tm?' '+tm:''}`,off);
   }).catch(()=>{});
+  const seeDraw=lpChart(w);
   const renderSum=s=>{
+    try{seeDraw(s);}catch(e){}
     // 加權近期走勢（收盤價折線，標起訖日）
     const k=(s.index||[]).filter(x=>x&&num(x.c)!=null&&isoD(x.d)).slice(-30);
     if(k.length>=5){const W=320,H=60,cs=k.map(x=>x.c),lo=Math.min(...cs),hi=Math.max(...cs),rg=(hi-lo)||1,
@@ -780,7 +845,7 @@ function loginWall(){
           renderSum(g);const d=$('lp-scan-date');
           if(d&&sOk)d.textContent+='（最新摘要暫時讀不到，這是上一次讀到的結果）';
           w.dataset.rv=String((+w.dataset.rv||0)+1);return;}
-        setT('lp-scan-date','掃描摘要暫時讀不到');setT('lp-fn-note','最近一次掃描的資料暫時讀不到，稍後會自動再試。');})
+        setT('lp-scan-date','掃描摘要暫時讀不到');setT('lp-fn-note','最近一次掃描的資料暫時讀不到，稍後會自動再試。');seeDraw(null);})
       .finally(()=>{_inflight=null;});
     return _inflight;
   };
@@ -825,6 +890,8 @@ function loginWall(){
       wn.textContent=over?`注意：依風險預算算出的 ${fmt(Number(shN),0)} 股，超過未計費用的現金上限 ${fmt(Number(cashN),0)} 股；名目金額${multT}。停損距離很窄時股數會放大，資金不足以買進這麼多股。`:'';}
   }
   ['lp-c-cap','lp-c-in','lp-c-sl'].forEach(id=>{const e=$(id);if(e)e.addEventListener('input',calc);});
+  // 手機：8 項檢查先列名稱，要看說明再展開
+  {const b=$('lp-chk-b'),l=$('lp-chk');if(b&&l)b.addEventListener('click',()=>{const o=l.classList.toggle('open');b.setAttribute('aria-expanded',String(o));b.textContent=o?'收起說明':'看每一項怎麼檢查';});}
   // 漲跌配色即時切換（只影響這一頁的預覽；登入後在「個人設定」可保存）
   w.querySelectorAll('.lp-ud button').forEach(b=>b.addEventListener('click',()=>{
     w.setAttribute('data-ud',b.dataset.ud);w.querySelectorAll('.lp-ud button').forEach(x=>x.setAttribute('aria-checked',String(x===b)));}));
