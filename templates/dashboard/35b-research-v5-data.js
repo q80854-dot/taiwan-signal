@@ -618,7 +618,7 @@ function v5Render(el,d){
   tags.push(`<span id="v5-stf">${v5StfTag()}</span>`);
   tags.push(`<span class="r-hsc" id="v5-hd-score"${sc.tot!=null?'':' hidden'}>${v5HdScore(sc)}</span>`);   /* 節點固定保留，晚到的資料可更新／清除 */
   const val=d.valuation||{},pos=(hi52!=null&&lo52!=null&&hi52>lo52&&_kc!=null)?Math.max(0,Math.min(100,(_kc-lo52)/(hi52-lo52)*100)):null,dg=info.close>=1000?0:2;
-  el.innerHTML=`<div class="r-wrap">
+  el.innerHTML=`<div class="r-wrap">${insNavHtml(info.code)}
     <header class="r-ph"><div><div class="r-eb">個股研究 · ${v5E((info.quote_date||'').slice(5).replace('-','/'))} ${info.from_master?'官方日行情':info.no_trade_today?'尚無成交':info.no_trade_date?'無成交':info.live?'盤中':'收盤'}${info.quote_source?' · '+v5E(info.quote_source):''}</div>${info.from_master?`<div class="o-lbl" style="margin-top:4px">${info.traded_on_quote_date?`這檔今天不在本站即時清單（冷門標的常見），價格是官方 ${v5E(info.quote_date||'')} 日行情的收盤價。`:(info.quote_date?`官方 ${v5E(info.quote_date)} 日行情顯示這檔當日沒有成交，所以沒有當日收盤價；K 線為過去有成交的日子。`:'目前取不到這檔的行情（只有公司基本資料），價格留空。')}</div>`:''}<h1>${v5E(info.name)} <span>${v5E(info.code)}</span></h1></div>
       <span style="flex:1"></span>
       ${_me&&_me.user?`<button class="btn" onclick="mwAlertOpen('${jsA(info.code)}','${escA(info.name||'')}',${info.close??"''"})">到價提醒</button>`:''}<button class="btn r-cmp" onclick="cpFrom('${jsA(info.code)}')">比較</button><button class="btn r-share" onclick="instShare('${jsA(v5E(info.name||''))}','${jsA(info.code)}')">分享</button><span class="r-star">${wlStar(d.ticker)}</span></header>${d.stale?`<div class="r-stale" role="status">資料來源這次回應較慢，以下沿用${d.stale_fetched_at?` ${v5E(staleAt(d.stale_fetched_at))} `:'先前'}取得的內容；各項資料日期照原本標示。<button type="button" class="btn sm" onclick="fetchInstrument()">重新讀取</button></div>`:''}

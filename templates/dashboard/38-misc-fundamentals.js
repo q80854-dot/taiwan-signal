@@ -32,7 +32,7 @@ document.addEventListener('click',e=>{
 function mSearch(){
   const g=document.querySelector('.gs');if(!g)return;
   const on=!g.classList.contains('m-open');g.classList.toggle('m-open',on);
-  if(on){const i=document.getElementById('gs-in');if(i)setTimeout(()=>i.focus(),50);}
+  if(on){const i=document.getElementById('gs-in');if(i){i.placeholder='搜尋代號或名稱';setTimeout(()=>i.focus(),50);}}
 }
 function renderAcct(){
   const a=document.getElementById('acct');if(!a)return;

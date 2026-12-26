@@ -36,7 +36,7 @@ async function _gsFetch(q){
 }
 function gsQuery(){
   clearTimeout(_gsT);const q=(document.getElementById('gs-in').value||'').trim(),dd=document.getElementById('gs-dd');
-  if(!q){++_gsSeq;_gsItems=[];_gsSel=-1;_gsState='';dd.classList.remove('on');return;}   /* 清空輸入也讓進行中的舊查詢失效 */
+  if(!q){++_gsSeq;_gsItems=[];_gsSel=-1;_gsState='';gsIdle(dd);return;}   /* 清空輸入也讓進行中的舊查詢失效 */
   const seq=++_gsSeq;_gsItems=[];_gsSel=-1;_gsState='';   // 新的輸入：清掉上一次的結果，避免 Enter 選到舊的股票
   _gsT=setTimeout(async()=>{
     const pages=gsPages(q);
@@ -60,6 +60,12 @@ function gsQuery(){
     dd.classList.add('on');
   },160);
 }
+/* 12/27：還沒打字時列出最近查過與自選股，點一下或按 Enter 就開 */
+function gsIdle(dd){let r=[];try{r=JSON.parse(localStorage.getItem('v5-recent')||'[]').map(x=>({code:x.c,name:x.n}));}catch(e){}
+  const ok=x=>x&&/^[0-9A-Z]{4,7}$/.test(x.code||''),seen=new Set(),pick=(a,n)=>a.filter(x=>ok(x)&&!seen.has(x.code)&&seen.add(x.code)).slice(0,n),A=pick(r,5),B=pick(_wl||[],8);
+  _gsItems=[...A,...B];_gsSel=_gsItems.length?0:-1;_gsState=_gsItems.length?'ok':'';if(!_gsItems.length){dd.classList.remove('on');return;}
+  const g=(t,L,k)=>L.length?`<div class="gs-grp">${t}</div>`+L.map((x,i)=>`<div class="gs-i${i+k===0?' sel':''}" onmousedown="gsPick('${jsA(x.code)}')"><b>${esc2(x.code)}</b><span class="n">${esc2(x.name||'')}</span></div>`).join(''):'';
+  dd.innerHTML=g('最近查過',A,0)+g('自選股',B,A.length);dd.classList.add('on');}
 function gsPick(code){const i=document.getElementById('gs-in');i.value='';i.blur();document.getElementById('gs-dd').classList.remove('on');goToInstrument(code);}
 function gsKey(e){
   const dd=document.getElementById('gs-dd'),rows=dd.querySelectorAll('.gs-i');
@@ -202,8 +208,17 @@ function go(id){
   syncTabbar(id);
   closeSide();
 }
+/* 12/27 上一檔／下一檔：從哪張清單點進來就照那張清單的順序走；直接搜尋的，如果在自選股裡就照自選股 */
+var _insNav=null;
+function insNavFrom(code){const e=window.event,t=e&&e.target&&e.target.closest?e.target:null;if(t&&t.closest('#ins-nav'))return;const b=t&&t.closest('#content table,#content .o-card,#content .wl9,#content .page');let a=[];
+  if(b&&!t.closest('#page-instrument')){b.querySelectorAll('[onclick*="goToInstrument("]').forEach(x=>{const m=/goToInstrument\('([0-9A-Z]{4,7})(?:\.TWO?)?'\)/.exec(x.getAttribute('onclick')||'');if(m&&!a.includes(m[1]))a.push(m[1]);});}
+  const pg=window._curPage;_insNav=a.length>1&&a.includes(code)?{a,n:pg==='watchlist'?'自選股':(TITLES[pg]||'清單')}:null;}
+function insNavHtml(code){const w=(_wl||[]).map(x=>x.code),v=_insNav&&_insNav.a.includes(code)?_insNav:w.length>1&&w.includes(code)?{a:w,n:'自選股'}:null;if(!v)return '';
+  const i=v.a.indexOf(code),nm=c=>((_wl||[]).find(x=>x.code===c)||{}).name||'',bt=(c,t,d)=>c?`<button type="button" class="btn" onclick="goToInstrument('${jsA(c)}')" aria-label="${t} ${esc2(nm(c))} ${esc2(c)}">${d<0?'‹ ':''}${esc2(nm(c)||c)}${d>0?' ›':''}</button>`:`<span></span>`;
+  return `<nav id="ins-nav" aria-label="切換股票">${bt(v.a[i-1],'上一檔',-1)}<small>${esc2(v.n)} ${i+1}／${v.a.length}</small>${bt(v.a[i+1],'下一檔',1)}</nav>`;}
 function goToInstrument(ticker){
   if(!ticker)return;
+  try{insNavFrom(String(ticker).split('.')[0].toUpperCase());}catch(e){}
   window._noQuick=true;
   go('instrument');
   const input=document.getElementById('inst-ticker');

@@ -85,8 +85,8 @@
       <h3 id="am-title">到價提醒</h3>
       <p class="am-cur" id="am-cur"></p>
       <p class="hint">設定後，盤中股價漲到或跌到你設的價位，右上角鬧鐘圖示「到價提醒」會通知你（同方向每天最多一次）。可以只填其中一個。</p>
-      <div class="fld"><label for="am-target">上漲提醒價（漲到此價提醒）</label><input id="am-target" type="number" inputmode="decimal" step="any" min="0" placeholder=""></div>
-      <div class="fld"><label for="am-stop">下跌提醒價（跌到此價提醒）</label><input id="am-stop" type="number" inputmode="decimal" step="any" min="0" placeholder=""></div>
+      <div class="fld"><label for="am-target">上漲提醒價（漲到此價提醒）</label><input id="am-target" type="number" inputmode="decimal" step="any" min="0" placeholder=""><div class="am-q" id="am-qt"></div></div>
+      <div class="fld"><label for="am-stop">下跌提醒價（跌到此價提醒）</label><input id="am-stop" type="number" inputmode="decimal" step="any" min="0" placeholder=""><div class="am-q" id="am-qs"></div></div>
       <div class="act">
         <button class="btn" id="am-del" onclick="mwAlertDelete()" style="display:none">移除提醒</button>
         <button class="btn" onclick="mwAlertClose()">取消</button>
