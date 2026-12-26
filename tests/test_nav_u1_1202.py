@@ -13,8 +13,8 @@ def test_hamburger_is_native_button_with_state():
 
 
 def test_hash_routing_and_history():
-    # 12/26：個股頁的網址多帶股票代號，其餘頁面照舊；上一頁／下一頁觸發的切換不再推一筆紀錄
-    assert "const h=id==='instrument'?instHashOf(instShown()):'#'+id;" in SRC
+    # 12/26：個股頁的網址多帶股票代號（12/27 個股比較頁帶 2～4 檔），其餘頁面照舊；上一頁／下一頁觸發的切換不再推一筆紀錄
+    assert "const h=id==='instrument'?instHashOf(instShown()):id==='compare'?cpHash():'#'+id;" in SRC
     assert "if(!fromHist&&location.hash!==h)history.pushState({p:id},'',h);" in SRC
     assert "window.addEventListener('popstate',fromHash)" in SRC
     assert "/^[a-z0-9]+$/.test(id)&&document.getElementById('page-'+id)" in SRC     # 只接受存在的頁面 id

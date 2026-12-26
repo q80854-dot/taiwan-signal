@@ -110,7 +110,7 @@ async function instShare(name,code){
     const r=_go.apply(this,arguments);
     try{
       if(valid(id)&&window._curPage===id){
-        const h=id==='instrument'?instHashOf(instShown()):'#'+id;
+        const h=id==='instrument'?instHashOf(instShown()):id==='compare'?cpHash():'#'+id;
         if(!fromHist&&location.hash!==h)history.pushState({p:id},'',h);
         if(byNav){const t=document.getElementById('page-title');if(t){t.setAttribute('tabindex','-1');t.focus({preventScroll:true});}}
       }
@@ -121,6 +121,7 @@ async function instShare(name,code){
   const fromHash=()=>{const [id0,arg]=location.hash.slice(1).split('/'),id=id0||'overview';if(!valid(id))return;
     fromHist=true;try{
       if(id==='instrument'&&INST_CODE.test(arg||'')){if(arg.toUpperCase()!==instShown()||window._curPage!==id)goToInstrument(arg.toUpperCase());}
+      else if(id==='compare'&&arg){cpSet(arg.split(','));if(window._curPage!==id)window.go(id);}
       else if(id!==window._curPage)window.go(id);
     }finally{fromHist=false;}};
   window.addEventListener('popstate',fromHash);
