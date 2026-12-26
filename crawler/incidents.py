@@ -5,6 +5,8 @@
   open      開啟中：最近一次仍失敗，或還沒成功過
   ack       已知道：站主按了「已知道」，之後沒有新的失敗
   resolved  已恢復：在最後一次失敗之後，同一資料×來源有成功紀錄（自動判定）
+  covered   其他來源已供應（12/26）：這個來源還沒恢復，但最後一次失敗之後，同一份資料已由別的來源拿到應有日期的
+            正式資料，會員看到的是最新的 → 不列入「需要你處理」；站主標「真問題」的照樣列出
 站主回饋（存 meta crawler_feedback，只有站主能寫）：
   expected  預期內（例：假日沒資料、官方本來就晚）→ 這件不再列入「需要你處理」，直到下次新的失敗
   false     誤報（檢查規則太嚴）→ 同上，另記進「學習」：同一規則被標誤報 2 次以上，提議放寬門檻（待核准）
@@ -87,6 +89,19 @@ def _last_ok_after(snap: Dict, item: str, source: str, t: float) -> Optional[flo
     return None
 
 
+def _covered_by(snap: Dict, item: str, source: str, t: float) -> Optional[str]:
+    """最後一次失敗之後，同一份資料是否已由別的來源成功拿到（且那個來源最近一次仍是成功）。回傳來源代號。"""
+    best = None
+    for k, ring in (snap.get("rings") or {}).items():
+        it, _, src = k.partition("|")
+        if it != item or src == source or src.startswith("_") or not ring:
+            continue
+        r = ring[-1]
+        if r.get("status") == "ok" and r["at"] >= t and (best is None or r["at"] > best[0]):
+            best = (r["at"], src)
+    return best[1] if best else None
+
+
 def build(now: Optional[float] = None, snap: Optional[Dict] = None, checks: Optional[Dict] = None) -> List[Dict]:
     now = now or time.time()
     snap = snap or ledger.snapshot()
@@ -112,8 +127,11 @@ def build(now: Optional[float] = None, snap: Optional[Dict] = None, checks: Opti
             rec_at = None if (still or checks is None) else max(last, now - 1)
         else:
             rec_at = _last_ok_after(snap, item, src, last)
+        cov = None if (rec_at or src in ("_validate", "_reconcile") or f.get("label") == "real") else _covered_by(snap, item, src, last)
         if rec_at:
             state = "resolved"
+        elif cov:
+            state = "covered"
         elif f.get("label") and float(f.get("at") or 0) >= last:
             state = "ack"
         else:
@@ -126,12 +144,13 @@ def build(now: Optional[float] = None, snap: Optional[Dict] = None, checks: Opti
             "source_name": registry.source_name(item, src), "kind": kind, "state": state, "level": level,
             "opened_at": e.get("first"), "last_at": last, "resolved_at": rec_at, "count": int(e.get("n") or 0),
             "days": len(e.get("days") or []), "day_list": list(e.get("days") or []), "err": e.get("err"),
+            "covered_by": registry.source_name(item, cov) if cov else None,
             "advice": x.get("advice") or "", "impact": it.get("on_fail") or "",
             "feedback": ({"label": f.get("label"), "label_zh": LABELS.get(f.get("label")), "note": f.get("note"),
                           "at": f.get("at")} if f else None),
             "hidden": state != "open" or (f.get("label") in ("expected", "false") and float(f.get("at") or 0) >= last),
         })
-    rank = {"open": 0, "ack": 1, "resolved": 2}
+    rank = {"open": 0, "covered": 1, "ack": 2, "resolved": 3}
     lv = {"high": 0, "mid": 1, "low": 2}
     out.sort(key=lambda x: (rank[x["state"]], lv.get(x["level"], 3), -(x["last_at"] or 0)))
     return out[:40]

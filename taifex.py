@@ -40,6 +40,10 @@ class Blocked(RuntimeError):
     （openapi.taifex.com.tw，目前未被驗證擋）與 FinMind；網站這條進入冷卻，不每輪重打。"""
 
 
+class Cooling(Blocked):
+    """還在安全驗證冷卻期：這一輪沒有連線（和「實際被擋一次」分開，監控才不會把沒打的次數算成失敗）。"""
+
+
 WEB_BLOCK_COOLDOWN = 6 * 3600     # 網站被驗證擋下後多久再試一次（秒）
 _web_block = {"until": 0.0, "since": None, "n": 0}
 _WEB_BLOCK_META = "taifex_web_block"
@@ -346,7 +350,7 @@ def fetch_futures_web(day: Optional[datetime] = None) -> Dict:
     now = time.time()
     _web_block_load()
     if now < _web_block["until"]:
-        raise Blocked("期交所網站仍在安全驗證冷卻中（Cloudflare），本輪不打網站")
+        raise Cooling("期交所網站仍在安全驗證冷卻中（Cloudflare），本輪不打網站")
     d = (day or _expected_dt()).strftime("%Y/%m/%d")
     r = requests.post(WEB, data={"queryStartDate": d, "queryEndDate": d, "commodityId": ""},
                       headers={"User-Agent": HEADERS["User-Agent"]}, timeout=20)
@@ -377,14 +381,28 @@ def fetch_futures_web(day: Optional[datetime] = None) -> Dict:
 
 
 def _expected_dt(now: Optional[datetime] = None) -> datetime:
-    """三大法人「現在應該至少有哪一天」的交易日：平日 15:00 後＝今天，否則上一個平日。
-    （不判斷國定假日；假日時官方沒有資料，頂多多查幾次、成本很低。）"""
-    from datetime import timedelta
+    """三大法人「現在應該至少有哪一天」的交易日：交易日 15:00 後＝今天，否則上一個交易日。
+    ★ 2026-12-26：原本只排除週末、不判斷國定假日，12/25（行憲紀念日）休市後一直在等不存在的 12/25 資料，
+    抓取監控把正確的 12/24 記成「只拿到舊日期」，還每輪多打網站 CSV 與 FinMind。改用 freshness 的同一份官方休市判斷
+    （含颱風臨時休市）；休市表讀不到時比照原本當成開市。"""
     d = now or _tpe_now()
-    if not (d.weekday() <= 4 and d.hour >= 15):
+    return d if _trading(d) and d.hour >= 15 else _prev_trading(d)
+
+
+def _trading(d: datetime) -> bool:
+    try:
+        import freshness
+        return freshness.is_trading_day(d)
+    except Exception:
+        return d.weekday() <= 4
+
+
+def _prev_trading(d: datetime) -> datetime:
+    from datetime import timedelta
+    for _ in range(20):
         d = d - timedelta(days=1)
-        while d.weekday() > 4:
-            d -= timedelta(days=1)
+        if _trading(d):
+            break
     return d
 
 
@@ -493,8 +511,7 @@ def fetch_taifex() -> Dict:
     fut = out.get("futures") or {}
     if not fut.get("items") or _need_newer(fut.get("date")):
         # OpenAPI 失敗或還停在前一天：改抓期交所網站 CSV。查「應有的交易日」而非今天，
-        # 並在該日無資料（例如假日）時往前退一個平日再試一次，避免過了午夜後查到空的今天。
-        from datetime import timedelta
+        # 並在該日無資料（例如臨時休市）時往前退一個交易日再試一次，避免過了午夜後查到空的今天。
         day = _expected_dt()
         for _ in range(2):
             t0 = time.time()
@@ -512,7 +529,8 @@ def fetch_taifex() -> Dict:
                     break                       # 有資料但不比現有新：不用再往前找
             except Blocked as e:
                 out["errors"].append(f"futures_web: {e}")
-                _crawl("futures", "taifex_web", t0, err=e)
+                if not isinstance(e, Cooling):       # 冷卻中沒有連線：不算一次抓取，也不累計失敗次數（12/26）
+                    _crawl("futures", "taifex_web", t0, err=e)
                 # 第一次被擋記一則警告，冷卻期間只記 info（不每小時洗版）；不往前一天再打
                 (logger.warning if _web_block["n"] <= 1 and "冷卻中" not in str(e) else logger.info)(
                     f"taifex futures_web({day:%Y-%m-%d}): {e}")
@@ -521,9 +539,7 @@ def fetch_taifex() -> Dict:
                 out["errors"].append(f"futures_web: {e}")
                 _crawl("futures", "taifex_web", t0, err=e)
                 (logger.info if isinstance(e, NoData) else logger.warning)(f"taifex futures_web({day:%Y-%m-%d}): {e}")
-            day -= timedelta(days=1)
-            while day.weekday() > 4:
-                day -= timedelta(days=1)
+            day = _prev_trading(day)
     return out
 
 
