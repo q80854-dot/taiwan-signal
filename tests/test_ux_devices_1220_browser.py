@@ -177,7 +177,8 @@ const { chromium } = require('playwright');
     await p.route('**/api/admin/ops', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(ops) }));
     await p.route('**/api/admin/crawler', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(crw) }));
     await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
-    await p.waitForFunction(() => typeof go === 'function' && typeof dgView === 'function');
+    // 身分確認（/api/me）前一律視為會員，站主頁會被擋下；慢的機器上不等就會永遠停在原頁
+    await p.waitForFunction(() => typeof go === 'function' && typeof dgView === 'function' && !(window._ownerOnly || []).includes('diag'));
     await p.evaluate(() => { go('diag'); fetchCrawler(true); });
     await p.waitForSelector('#ops-grid .ops-card'); await p.waitForSelector('#crw-panel tr.crw-row', { state: 'attached' });
     const vis = () => p.evaluate(() => [...new Set([...document.querySelectorAll('#page-diag [data-dg]')].filter(e => e.getClientRects().length).map(e => e.dataset.dg))]);
