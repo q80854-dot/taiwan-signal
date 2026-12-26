@@ -15,6 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics", "market", "research", "public", "trading")
 # 拆分之後才新增的路由（明確列出，其餘必須與拆分前快照完全相同）
 ADDED_AFTER_SPLIT = [
+    ["/.well-known/tdmrep.json", ["GET", "HEAD", "OPTIONS"], "tdmrep_json"],   # 12/26 文字與資料探勘權利保留宣告
     ["/apple-touch-icon-precomposed.png", ["GET", "HEAD", "OPTIONS"], "apple_touch_icon"],   # 12/06 iOS 主畫面圖示
     ["/apple-touch-icon.png", ["GET", "HEAD", "OPTIONS"], "apple_touch_icon"],
     ["/api/diagnostics/proxy_headers", ["GET", "HEAD", "OPTIONS"], "diagnostics_proxy_headers"],   # 12/06 SEC-02 站主唯讀診斷

@@ -58,17 +58,24 @@ def enabled() -> bool:
 
 
 def _in_production() -> bool:
-    """是否跑在 Render 正式環境（平台會注入 RENDER／RENDER_SERVICE_ID）。本機／單人研究環境沒有這些變數。"""
-    return bool(os.environ.get("RENDER") or os.environ.get("RENDER_SERVICE_ID"))
+    """是否跑在正式環境：Render 會注入 RENDER／RENDER_SERVICE_ID；搬到別的平台時設 APP_ENV=production（12/26，
+    原本只看 RENDER，換平台就會被當成本機單人模式）。本機／單人研究環境沒有這些變數。"""
+    return bool(os.environ.get("RENDER") or os.environ.get("RENDER_SERVICE_ID")
+                or os.environ.get("APP_ENV", "").strip().lower() == "production")
+
+
+def login_wall_off() -> bool:
+    """REQUIRE_LOGIN=0（關掉登入牆）現在是否生效。
+    ★ 12/26 站主要求「一定要用 Google 帳號登入，不能從別的管道繞過」：正式環境不再接受這個開關，
+    設了也照樣要登入（健檢會提醒把它刪掉）。本機與測試環境照舊。"""
+    return os.environ.get("REQUIRE_LOGIN", "1").strip() == "0" and not _in_production()
 
 
 def login_misconfigured_in_prod() -> bool:
-    """★ 資安（2026-11-28 全站稽核）：正式環境本應啟用 Google 登入，卻偵測不到設定，
-    且操作者並未明確以 REQUIRE_LOGIN=0 關閉登入 → 判定為「登入設定意外遺失」。
+    """★ 資安（2026-11-28 全站稽核）：正式環境本應啟用 Google 登入，卻偵測不到設定 → 判定為「登入設定遺失」。
     此情況一律 fail-closed（擋下、非全開），避免環境變數誤刪／金鑰失效時後台對外全開。
-    本機（無 RENDER）、正常正式站（enabled()=True）、刻意關登入（REQUIRE_LOGIN=0）皆不受影響。"""
-    return (_in_production() and not enabled()
-            and os.environ.get("REQUIRE_LOGIN", "1").strip() != "0")
+    ★ 12/26：正式環境不再有「刻意關登入」這個例外（REQUIRE_LOGIN=0 不生效）；本機（無 RENDER）不受影響。"""
+    return _in_production() and not enabled()
 
 
 def _key() -> bytes:
@@ -878,8 +885,24 @@ def owner_emails() -> set:
     return out
 
 
+def owner_subs():
+    """★ 12/26 站主綁定 Google 帳號編號（選用）：OWNER_SUBS 是逗號分隔的純數字編號。
+    回傳 None＝沒設定（只比對 email，維持原本行為）；set＝要同時符合 email 與編號。
+    有設定但格式全錯時回空集合（沒有人是站主），不退回只比對 email——設定寫錯要看得出來，不能悄悄放寬。"""
+    raw = os.environ.get("OWNER_SUBS", "").strip()
+    if not raw:
+        return None
+    return {x for x in re.split(r"[,\s]+", raw) if re.fullmatch(r"[0-9]{6,64}", x)}
+
+
 def is_owner(m) -> bool:
-    return bool(m) and (m.get("email") or "").strip().lower() in owner_emails()
+    if not (bool(m) and (m.get("email") or "").strip().lower() in owner_emails()):
+        return False
+    subs = owner_subs()
+    if subs is None:
+        return True
+    # email 每次登入都會照 Google 回傳的值覆寫；編號（sub）是 Google 帳號永久不變的識別，綁定後換了 email 也不會認錯人
+    return str(m.get("sub") or "") in subs
 
 
 def owner_watch_codes() -> set:
@@ -921,9 +944,33 @@ def _login_off_guard(p):
     return None
 
 
+def _usage_gate(m, p):
+    """★ 12/26 每個帳號的用量偵測（見 usage_watch）：會員查個股的讀取才算「查了一檔」；自己的自選股操作（/api/my/）不算、也不看。
+    回 None＝放行；今天已達上限又要查新的個股才回 429。偵測本身出錯一律放行。"""
+    try:
+        import usage_watch
+        code = None
+        if request.method == "GET" and not p.startswith("/api/my/"):
+            va = request.view_args or {}
+            code = va.get("code") or va.get("ticker")
+            if code is not None:
+                code = str(code).split(".")[0][:8]       # 2330.TW 與 2330 算同一檔
+        if usage_watch.note(m.get("sub") or "", code):
+            return None
+        r = jsonify({"error": "這個帳號今天查詢的個股數量已達上限，明天恢復；已查過的個股照常可看。如果是正常使用，請用「問題回報」告訴站主。",
+                     "usage_limited": True})
+        r.status_code = 429
+        r.headers["Cache-Control"] = "no-store"
+        return r
+    except Exception as e:
+        logger.warning(f"usage_gate: {type(e).__name__}")
+        return None
+
+
 def gate():
     """before_request：登入功能已啟用時，/api/* 需 Google 登入（或後台管理員已登入）才能存取。
-    登入功能未設定時完全不鎖；環境變數 REQUIRE_LOGIN=0 可暫時關閉登入牆。"""
+    登入功能未設定時完全不鎖（本機）；REQUIRE_LOGIN=0 只在本機與測試環境有效（12/26 起正式環境不接受）。
+    通過登入牆的唯一方式是有效的 Google 會員登入；後台密碼、其他金鑰都不算。"""
     try:
         if not enabled():
             # ★ 資安（2026-11-28）：正式環境登入設定意外遺失 → 受保護的 /api/ 一律擋下（503），
@@ -943,7 +990,7 @@ def gate():
             og = request.headers.get("Origin")
             if og and urllib.parse.urlparse(og).netloc != request.host:
                 return _forbid()
-        if os.environ.get("REQUIRE_LOGIN", "1").strip() == "0":
+        if login_wall_off():
             return _login_off_guard(p)
         if not p.startswith("/api/") or p.startswith(_OPEN_PATHS):
             return None
@@ -958,13 +1005,9 @@ def gate():
                     return _forbid()
             elif p.startswith(_OWNER_ONLY_GET):
                 return _forbid()
-            return None
-        try:
-            import admin_auth
-            if admin_auth.REQUIRED and admin_auth.authed():   # 後台密碼有設定、且已登入後台才放行
-                return None
-        except Exception:
-            pass
+            return _usage_gate(m, p)
+        # ★ 12/26 站主要求「只能用 Google 登入」：原本沒有會員登入、但後台 cookie 還有效時也放行
+        #   （Google 登出後最長還能用到後台登入過期）。後台密碼是站主登入之後的第二層，本身不是登入方式——拿掉這個例外。
         r = jsonify({"error": "請先使用 Google 登入", "login_required": True})
         r.status_code = 401
         r.headers["Cache-Control"] = "no-store"
@@ -992,7 +1035,7 @@ def viewer_is_owner() -> bool:
     正式環境可設環境變數 OWNER_FAIL_OPEN=0 改為 fail-closed（未登入即非站主，owner 端點一律 403），
     避免「沒設定登入」被當成「所有人都是站主」。預設值保持現狀、不會把既有單人使用者鎖在門外。"""
     try:
-        if not enabled() or os.environ.get("REQUIRE_LOGIN", "1").strip() == "0":
+        if not enabled() or login_wall_off():
             # ★ 資安（2026-11-28）：正式環境登入設定意外遺失時 fail-closed（不把「沒設定」當成「所有人都是站主」）。
             if login_misconfigured_in_prod():
                 return False
@@ -1002,8 +1045,10 @@ def viewer_is_owner() -> bool:
                 return True
             # ★ 2026-12-02 Codex 審查 [27]：正式環境（Render）預設改為 fail-closed——刻意關登入（REQUIRE_LOGIN=0）時
             # 不再把所有訪客當站主；要單人模式必須明確設 OWNER_FAIL_OPEN=1。本機研究環境維持原本預設（視為站主）。
-            default = "0" if _in_production() else "1"
-            return os.environ.get("OWNER_FAIL_OPEN", default).strip() != "0"
+            # ★ 12/26：正式環境不再接受 OWNER_FAIL_OPEN（原本設成 1 就人人都是站主）；本機研究環境維持預設（視為站主）。
+            if _in_production():
+                return False
+            return os.environ.get("OWNER_FAIL_OPEN", "1").strip() != "0"
         return is_owner(current_member())
     except Exception:
         return False
@@ -1321,7 +1366,7 @@ def api_me():
         u = {"name": m.get("name") or m.get("email"), "email": m.get("email"), "owner": is_owner(m)}
         if u["owner"]:
             u["sub"] = m.get("sub")      # 12/24：站主設定 TRADING_OWNER_SUB 用（自己的 Google 帳號編號，只回給站主本人）
-    return jsonify({"login_enabled": True, "user": u})
+    return jsonify({"login_enabled": True, "user": u, "terms_version": TERMS_VERSION})
 
 
 @bp.route("/auth/google")
@@ -1330,12 +1375,16 @@ def auth_google():
         return redirect("/?login=disabled")
     if not auth_rate_ok():
         return redirect("/?login=busy")
+    # ★ 12/26 站主要求「登入前要先知道隱私與 cookie 的使用方式」：未登入頁勾選同意後，連結會帶上目前的條款版本；
+    #   沒帶或版本不對（直接開這個網址、條款改版前留下的舊連結）一律送回未登入頁，不前往 Google。
+    if (request.args.get("consent") or "") != TERMS_VERSION:
+        return redirect("/?login=consent")
     state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
     q = urllib.parse.urlencode({
         "client_id": client_id(), "redirect_uri": _redirect_uri(), "response_type": "code",
         "scope": "openid email profile", "state": state, "nonce": nonce, "prompt": "select_account"})
     resp = redirect(GOOGLE_AUTH + "?" + q)
-    _set_cookie(resp, OAUTH_COOKIE, sign({"s": state, "n": nonce, "exp": int(time.time()) + OAUTH_TTL}), OAUTH_TTL)
+    _set_cookie(resp, OAUTH_COOKIE, sign({"s": state, "n": nonce, "c": TERMS_VERSION, "exp": int(time.time()) + OAUTH_TTL}), OAUTH_TTL)
     return resp
 
 
@@ -1369,6 +1418,9 @@ def auth_callback():
     if request.args.get("error") or not ck or not code or not hmac.compare_digest(str(ck.get("s", "")), state):
         record_login("", "", False, "state_or_error")
         return redirect("/?login=failed")
+    if ck.get("c") != TERMS_VERSION:      # 12/26：這次登入不是從「已勾選同意目前版本」開始的（含登入途中條款改版）
+        record_login("", "", False, "no_consent")
+        return redirect("/?login=consent")
     try:
         r = requests.post(GOOGLE_TOKEN, data={
             "code": code, "client_id": client_id(), "client_secret": _client_secret(),
@@ -1427,10 +1479,26 @@ def auth_callback():
     try:   # 12/26 登入偵測：比對這個帳號的常用裝置／網段，新環境或可疑就寄信提醒本人（失敗不影響登入）
         import login_watch
         _em = claims.get("email", "")
-        login_watch.on_login("google", resp, request, owner=is_owner({"email": _em}), sub=sub, email=_em)
+        login_watch.on_login("google", resp, request, owner=is_owner({"email": _em, "sub": sub}), sub=sub, email=_em)
     except Exception as e:
         logger.debug(f"login_watch: {type(e).__name__}")
     return resp
+
+
+def _end_admin_login(resp, everywhere: bool = False):
+    """★ 12/26：後台登入是掛在 Google 登入上的第二層，Google 登出時一起在伺服器端作廢（原本會留到自己過期）。
+    everywhere=True（站主按「登出所有裝置」）＝所有後台登入都作廢。失敗只記錄，不擋登出。"""
+    try:
+        import admin_auth
+        if not admin_auth.REQUIRED:
+            return
+        if everywhere:
+            admin_auth.revoke_all()
+        else:
+            admin_auth.revoke(request.cookies.get(admin_auth.COOKIE, ""))
+        resp.delete_cookie(admin_auth.COOKIE, path="/")
+    except Exception as e:
+        logger.warning(f"end_admin_login: {type(e).__name__}")
 
 
 @bp.route("/auth/logout", methods=["POST"])
@@ -1446,6 +1514,7 @@ def auth_logout():
     revoke_cookie(request.cookies.get(COOKIE, ""))
     resp = jsonify({"ok": True})
     resp.delete_cookie(COOKIE, path="/")
+    _end_admin_login(resp)
     return resp
 
 
@@ -1467,6 +1536,8 @@ def auth_logout_all():
             pass
     resp = jsonify({"ok": True})
     resp.delete_cookie(COOKIE, path="/")
+    if m:
+        _end_admin_login(resp, everywhere=is_owner(m))
     return resp
 
 
@@ -1726,7 +1797,7 @@ def my_account_delete():
 
 
 # ★ 2026-12-03：服務條款與隱私說明的同意紀錄。登入頁寫明「登入即表示同意」並附連結；每次登入記下目前版本（同版本只記一次）。
-TERMS_VERSION = "2026-12-03"
+TERMS_VERSION = "2026-12-26"      # 12/26：隱私說明補上登入安全資料與 cookie 清單、條款補上禁止 AI 訓練與轉售；登入前要先勾選同意
 
 
 def record_consent(sub: str):

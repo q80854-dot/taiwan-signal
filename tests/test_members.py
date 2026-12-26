@@ -44,7 +44,13 @@ def test_disabled_without_env(monkeypatch):
 
 def test_me_and_login_redirect(cl):
     assert cl.get("/api/me").get_json()["user"] is None
-    r = cl.get("/auth/google")
+    # 12/26：要先在未登入頁勾選同意（連結帶目前的條款版本）才會前往 Google；沒帶、帶舊版本都送回未登入頁
+    for bad in ("/auth/google", "/auth/google?consent=1", "/auth/google?consent=2026-12-03"):
+        r = cl.get(bad)
+        assert r.status_code == 302 and r.headers["Location"].endswith("/?login=consent"), bad
+        assert "ts_oauth" not in r.headers.get("Set-Cookie", ""), bad
+    assert cl.get("/api/me").get_json()["terms_version"] == members.TERMS_VERSION
+    r = cl.get("/auth/google?consent=" + members.TERMS_VERSION)
     loc = r.headers["Location"]
     assert loc.startswith("https://accounts.google.com/") and "client_id=cid" in loc and "state=" in loc
     assert "ts_oauth" in r.headers.get("Set-Cookie", "")

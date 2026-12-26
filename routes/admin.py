@@ -545,7 +545,7 @@ def api_admin_security_act():
     b = request.get_json(silent=True) or {}
     action = str(b.get("action") or "")
     try:
-        r = security_center.act(action, b.get("hours"), who=b.get("who"), mode=b.get("mode"))
+        r = security_center.act(action, b.get("hours"), who=b.get("who"), mode=b.get("mode"), target=b.get("target"))
     except ValueError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
     except Exception as e:

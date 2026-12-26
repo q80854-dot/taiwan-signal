@@ -98,18 +98,41 @@ def test_local_single_user_unchanged(monkeypatch):
         assert members.gate() is None
 
 
-def test_prod_deliberate_login_off_unchanged(monkeypatch):
-    # 正式環境但操作者「刻意」以 REQUIRE_LOGIN=0 關閉登入 → 不視為意外，不整站 503
+def test_prod_login_off_switch_no_longer_honoured(monkeypatch):
+    """12/26 站主要求「一定要用 Google 登入，不能從別的管道繞過」：正式環境不再有「刻意關登入」這個例外。
+    原本：REQUIRE_LOGIN=0 在正式環境會關掉登入牆（一般讀取全開），再加 OWNER_FAIL_OPEN=1 就人人都是站主。
+    現在：正式環境沒有登入設定＝設定遺失，受保護的 API 一律 503；兩個開關都不生效。"""
     _clear_login(monkeypatch)
     monkeypatch.setenv("RENDER", "true")
     monkeypatch.setenv("REQUIRE_LOGIN", "0")
-    assert members.login_misconfigured_in_prod() is False
-    with app_module.app.test_request_context("/api/market", method="GET"):
-        assert members.gate() is None                       # 一般讀取照常
-    # ★ 12/05 稽核 SEC-03：站主專屬讀取不再對所有人開放——正式環境預設不是站主（OWNER_FAIL_OPEN 未設）→ 403；
-    #   要單人模式須明確設 OWNER_FAIL_OPEN=1（與 viewer_is_owner／owner_required 的既有規則一致）
-    with app_module.app.test_request_context("/api/learning/models", method="GET"):
-        assert members.gate().status_code == 403
     monkeypatch.setenv("OWNER_FAIL_OPEN", "1")
-    with app_module.app.test_request_context("/api/learning/models", method="GET"):
+    assert members.login_wall_off() is False
+    assert members.login_misconfigured_in_prod() is True
+    for path in ("/api/market", "/api/learning/models"):
+        with app_module.app.test_request_context(path, method="GET"):
+            assert members.gate().status_code == 503, path
+            assert members.viewer_is_owner() is False
+
+
+def test_app_env_production_counts_as_production(monkeypatch):
+    """12/26：搬到 Render 以外的平台時，設 APP_ENV=production 就比照正式環境（原本只看 RENDER，換平台會被當成本機單人模式、全開）。"""
+    _clear_login(monkeypatch)
+    monkeypatch.delenv("RENDER", raising=False)
+    monkeypatch.delenv("RENDER_SERVICE_ID", raising=False)
+    assert members._in_production() is False
+    monkeypatch.setenv("APP_ENV", "production")
+    assert members._in_production() is True and members.login_misconfigured_in_prod() is True
+    with app_module.app.test_request_context("/api/market", method="GET"):
+        assert members.gate().status_code == 503
+
+
+def test_local_login_off_switch_still_works(monkeypatch):
+    """本機與測試環境照舊：REQUIRE_LOGIN=0 可以關掉登入牆（單人研究用）。"""
+    _clear_login(monkeypatch)
+    monkeypatch.delenv("RENDER", raising=False)
+    monkeypatch.delenv("RENDER_SERVICE_ID", raising=False)
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.setenv("REQUIRE_LOGIN", "0")
+    assert members.login_wall_off() is True
+    with app_module.app.test_request_context("/api/market", method="GET"):
         assert members.gate() is None

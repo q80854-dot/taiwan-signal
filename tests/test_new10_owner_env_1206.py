@@ -39,7 +39,8 @@ def test_prod_selfcheck_fails_without_owner_env(monkeypatch):
 
 
 def test_selfcheck_keeps_login_wall_warning_when_owner_env_missing(monkeypatch):
-    """Codex 審查：缺 OWNER_EMAILS 的失敗不可蓋掉「登入牆關閉／OWNER_FAIL_OPEN」警告。"""
+    """Codex 審查：缺 OWNER_EMAILS 的失敗不可蓋掉登入牆開關的警告。
+    12/26 起這兩個開關在正式環境不生效，警告改成「已不生效，請刪除」；兩則訊息仍要同時出現。"""
     import health
     monkeypatch.setenv("RENDER", "1")
     monkeypatch.setenv("REQUIRE_LOGIN", "0")
@@ -47,4 +48,6 @@ def test_selfcheck_keeps_login_wall_warning_when_owner_env_missing(monkeypatch):
     for val in ("boss@example.com", ""):
         monkeypatch.setenv("OWNER_EMAILS", val)
         s = str(health._check_prod_config())
-        assert "REQUIRE_LOGIN=0" in s and "所有訪客都是站主" in s, (val, s)
+        assert "REQUIRE_LOGIN=0" in s and "OWNER_FAIL_OPEN=1" in s and "已不生效" in s, (val, s)
+        assert "所有訪客都是站主" not in s, (val, s)      # 這件事已經不會發生，不能再這樣寫
+        assert ("沒有設定 OWNER_EMAILS" in s) == (val == ""), (val, s)

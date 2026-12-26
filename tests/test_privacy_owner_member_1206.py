@@ -143,7 +143,7 @@ def _fake_callback(monkeypatch, sub):
     monkeypatch.setattr(members, "auth_rate_ok", lambda: True)
     monkeypatch.setattr(members.requests, "post", lambda *a, **k: _R())
     monkeypatch.setattr(members, "verify_id_token", lambda tok, n: {"sub": sub, "name": "己"})
-    ck = members.sign({"s": "st1", "n": "nn", "exp": int(time.time()) + 600})
+    ck = members.sign({"s": "st1", "n": "nn", "c": members.TERMS_VERSION, "exp": int(time.time()) + 600})   # 12/26：已勾選同意
     with app_module.app.test_request_context(
             "/auth/callback?state=st1&code=c1", headers={"Cookie": f"{members.OAUTH_COOKIE}={ck}"}):
         resp = members.auth_callback()

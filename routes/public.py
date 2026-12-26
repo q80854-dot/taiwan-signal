@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402
 from flask import Response, jsonify, request
 
-__all__ = ['public_heartbeat', 'manifest', 'robots_txt', 'legal_page', 'sitemap_xml', 'favicon_ico', 'apple_touch_icon', 'api_public_summary', 'api_public_research_snapshots', 'api_public_research_snapshot', 'api_public_pulse']
+__all__ = ['public_heartbeat', 'manifest', 'robots_txt', 'tdmrep_json', 'legal_page', 'sitemap_xml', 'favicon_ico', 'apple_touch_icon', 'api_public_summary', 'api_public_research_snapshots', 'api_public_research_snapshot', 'api_public_pulse']
 
 
 @_core.app.route("/api/public/heartbeat")
@@ -45,7 +45,21 @@ def manifest():
 
 @_core.app.route("/robots.txt")
 def robots_txt():
-    return ("User-agent: *\nDisallow: /api/\nAllow: /\nSitemap: " + request.url_root.rstrip("/") + "/sitemap.xml\n", 200, {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400"})
+    """12/26：明列不允許的 AI 訓練／AI 搜尋爬蟲（名單與 protect.AI_BOTS 同一份，伺服器端也會擋）；一般搜尋引擎只收錄公開頁。"""
+    import protect as _p
+    ai = "".join(f"User-agent: {n}\n" for n in (*_p.AI_BOTS, *_p.AI_ROBOTS_ONLY)) + "Disallow: /\n\n"
+    body = (ai + "User-agent: *\nDisallow: /api/\nDisallow: /auth/\nAllow: /\n"
+            + "Sitemap: " + request.url_root.rstrip("/") + "/sitemap.xml\n")
+    return (body, 200, {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400"})
+
+
+@_core.app.route("/.well-known/tdmrep.json")
+def tdmrep_json():
+    """12/26 文字與資料探勘（TDM）權利保留宣告（W3C TDM Reservation Protocol）：全站內容保留，不同意拿去做資料探勘或 AI 訓練。
+    回應標頭另有 tdm-reservation: 1（見 app._security_headers）。"""
+    import json as _j
+    return (_j.dumps([{"location": "/", "tdm-reservation": 1}]), 200,
+            {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=86400"})
 
 
 @_core.app.route("/privacy")

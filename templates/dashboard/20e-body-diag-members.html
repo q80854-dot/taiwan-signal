@@ -13,7 +13,7 @@
         <span class="sec-own">站主專用</span><span class="sec-at" id="sec-at"></span>
         <button class="btn" type="button" style="margin-left:auto" onclick="fetchSecurity(true)">重新整理</button></div>
       <div class="panel-body">
-        <p class="sec-intro">集中看網站現在安不安全，必要時直接處置。這裡只顯示數字與狀態，不列 IP、不列帳號。
+        <p class="sec-intro">集中看網站現在安不安全，必要時直接處置。這裡只顯示數字與狀態，不列 IP；帳號只有在一天查詢量超過門檻時才會列出（只有數量）。
           每一個處置都會記下來，並用 Telegram 通知你；收到通知但不是你按的，代表後台登入可能外洩，請立刻「登出所有後台登入」並到 Render 更換後台密碼。</p>
         <div class="sec-verdict" id="sec-verdict" aria-live="polite"><p class="sec-load">載入中…</p></div>
         <div class="sec-tiles" id="sec-tiles"></div>
@@ -23,6 +23,13 @@
             0～1 分是「常用」、2～3 分是「新環境」、4 分以上是「可疑」；帳號第一次登入只「建立基準」。
             新環境與可疑會寄信提醒該帳號本人。站主看得到自己帳號的明細；會員只有次數，看不到是誰。</p>
           <div id="sec-lw"></div>
+        </section>
+        <section class="sec-box sec-pr" data-fold0 aria-labelledby="sec-pr-h">
+          <h3 id="sec-pr-h">內容保護</h3>
+          <p class="sec-help">防止資料被整批抓走、轉載或拿去訓練 AI。自己報上名字的 AI 爬蟲全站擋下（robots.txt 也已宣告不允許）。
+            登入的帳號看「一天查了幾檔不同的個股」：超過提醒門檻會通知你，超過上限當天不能再查新的個股，已查過的照常。
+            只有超過門檻的帳號才會出現在這裡，而且只有數量，看不到它查了哪些股票。</p>
+          <div id="sec-pr"></div>
         </section>
         <div class="sec-split">
           <section class="sec-box" aria-labelledby="sec-act-h">

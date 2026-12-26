@@ -137,6 +137,7 @@
  "GET /manifest.webmanifest": "public",
  "GET /privacy": "public",
  "GET /robots.txt": "public",
+ "GET /.well-known/tdmrep.json": "public",
  "GET /sitemap.xml": "public",
  "GET /terms": "public",
  "GET /trading": "public",

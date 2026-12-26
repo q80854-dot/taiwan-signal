@@ -3725,7 +3725,14 @@ body.kli-on{overflow:hidden}body.kli-on #view-auto-btn{display:none}
 #sec-panel .sec-lctl{display:flex;flex-wrap:wrap;gap:10px 18px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 #sec-panel .sec-lctl .sec-ctl{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:var(--t2)}
 #sec-panel .sec-lctl select{font:inherit;font-size:12.5px;padding:4px 6px;border:1px solid var(--line2);border-radius:6px;background:var(--s1);color:var(--t1)}
+#sec-panel .sec-lks.sec-lks3{grid-template-columns:repeat(3,minmax(0,1fr))}
+#sec-panel .sec-ulog{list-style:none;margin:0;padding:0;font-size:12.5px}
+#sec-panel .sec-ulog li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 0;border-top:1px solid var(--line)}
+#sec-panel .sec-ulog li>span:first-child{flex:1 1 180px;min-width:0;display:flex;flex-direction:column;overflow-wrap:anywhere}
+#sec-panel .sec-ulog small{color:var(--t3);font-size:11.5px}
+#sec-panel .sec-ulog .sec-un{color:var(--t2);font-variant-numeric:tabular-nums;white-space:nowrap}
 @media(max-width:1000px){#sec-panel .sec-lks{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){#sec-panel .sec-lks.sec-lks3{grid-template-columns:1fr}}
 @media(max-width:640px){#sec-panel .sec-lks{grid-template-columns:repeat(2,minmax(0,1fr))}
   #sec-panel .sec-llog li{grid-template-columns:auto minmax(0,1fr)}#sec-panel .sec-llog time{grid-column:1/span 2}
   #sec-panel .sec-llog .sec-lsub{grid-column:1/span 2}#sec-panel .sec-lbars{gap:2px}}
@@ -5012,6 +5019,12 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-26（只能用 Google 登入、登入前先同意、防止資料被抓去訓練 AI）</b></p>
+          <p>・<b>登入只有 Google 一條路</b>：以前沒有 Google 登入、但後台密碼還有效時也能通過登入牆（Google 登出後還能繼續用到後台登入過期），現在拿掉；Google 登出時，這個瀏覽器的後台登入一起作廢，你按「登出所有裝置」則所有後台登入都作廢。正式環境不再接受 REQUIRE_LOGIN=0（關掉登入牆）與 OWNER_FAIL_OPEN=1（人人都是站主）這兩個開關，設了也沒用，健檢會提醒你刪掉。</p>
+          <p>・<b>站主可以再綁 Google 帳號編號（選用）</b>：在 Render 設 OWNER_SUBS（純數字編號，可在「我的帳號」看到），之後要信箱和編號都對才算站主。沒設定就維持只比對信箱。填錯格式時沒有人會被認成站主，健檢與資安風控面板會標紅。</p>
+          <p>・<b>登入前先同意</b>：按任何一個「Google 登入」都會先跳出確認視窗，列出取得的資料、三種 cookie、誰看得到、使用規範，勾選同意才會前往 Google；直接開登入網址會被送回首頁。條款與隱私說明改版為 2026-12-26（新增禁止 AI 訓練與轉售、用量統計）；未登入頁新增「帳號、隱私與 cookie」一區。</p>
+          <p>・<b>防 AI 訓練與整批擷取</b>：自己報上名字的 AI 爬蟲（GPTBot、ClaudeBot、CCBot、PerplexityBot、Bytespider 等 28 個）全站直接擋下，robots.txt 與回應標頭也宣告不允許；一般搜尋引擎不受影響。假裝成瀏覽器的程式擋不到，靠登入牆和下面這一項。</p>
+          <p>・<b>每個帳號的用量偵測</b>：會員一天查超過 400 檔不同的個股會用 Telegram 通知你，超過 1,000 檔（約全市場一半）當天不能再查新的個股、已查過的照常；你自己不受限制。資安風控面板新增「內容保護」一區，只列出超過門檻的帳號和數量，看不到對方查了哪些股票，可以按「解除今日上限」。門檻可用 USAGE_WARN_CODES、USAGE_LIMIT_CODES 調整（設 0＝只提醒不限制）。計數只在記憶體，重新部署會歸零。</p>
           <p><b>2026-12-26 晚（移除偽裝瀏覽器、資料品質分析、誰看得到）</b></p>
           <p>・所有對外抓取改用誠實的程式識別（TaiwanSignal/1.0），不再假裝成 Chrome／Safari；移除 curl_cffi 瀏覽器指紋模擬與「憑證錯誤就關掉驗證重試」。櫃買月營收改成老實等 5 秒再試一次；公開資訊觀測站回安全性頁面時當作被擋，冷卻 6 小時，不繞過。<b>還沒處理的例外</b>：Yahoo Finance 的資料（日 K、國際行情、VIX）是透過 yfinance 套件取得，這個套件自己內建瀏覽器模擬（仍會安裝 curl_cffi），這次沒有動到；它牽涉掃描用的日 K 來源，要換成官方收盤資料需要你決定，已列為待處理。</p>
           <p>・資料抓取監控新增「資料品質與效率」：正確率（有校驗的日子沒失敗的比例）、完整度（開始記錄後的交易日有拿到的比例）、抓取成功率、白抓（沒拿到新資料的請求）、速度變化（後 7 天對前 7 天）、跨來源一致率；錯誤依原因分開算（被擋、逾時、格式不對、數字不合理、舊日期、尚未公布），每種寫出可能原因與系統怎麼處理；列出最該省的資料與缺漏最多的資料，並顯示本站自己的防爬保護（每 IP 限流、封鎖）次數。沒有紀錄一律「—」。</p>
@@ -5352,7 +5365,7 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
         <span class="sec-own">站主專用</span><span class="sec-at" id="sec-at"></span>
         <button class="btn" type="button" style="margin-left:auto" onclick="fetchSecurity(true)">重新整理</button></div>
       <div class="panel-body">
-        <p class="sec-intro">集中看網站現在安不安全，必要時直接處置。這裡只顯示數字與狀態，不列 IP、不列帳號。
+        <p class="sec-intro">集中看網站現在安不安全，必要時直接處置。這裡只顯示數字與狀態，不列 IP；帳號只有在一天查詢量超過門檻時才會列出（只有數量）。
           每一個處置都會記下來，並用 Telegram 通知你；收到通知但不是你按的，代表後台登入可能外洩，請立刻「登出所有後台登入」並到 Render 更換後台密碼。</p>
         <div class="sec-verdict" id="sec-verdict" aria-live="polite"><p class="sec-load">載入中…</p></div>
         <div class="sec-tiles" id="sec-tiles"></div>
@@ -5362,6 +5375,13 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
             0～1 分是「常用」、2～3 分是「新環境」、4 分以上是「可疑」；帳號第一次登入只「建立基準」。
             新環境與可疑會寄信提醒該帳號本人。站主看得到自己帳號的明細；會員只有次數，看不到是誰。</p>
           <div id="sec-lw"></div>
+        </section>
+        <section class="sec-box sec-pr" data-fold0 aria-labelledby="sec-pr-h">
+          <h3 id="sec-pr-h">內容保護</h3>
+          <p class="sec-help">防止資料被整批抓走、轉載或拿去訓練 AI。自己報上名字的 AI 爬蟲全站擋下（robots.txt 也已宣告不允許）。
+            登入的帳號看「一天查了幾檔不同的個股」：超過提醒門檻會通知你，超過上限當天不能再查新的個股，已查過的照常。
+            只有超過門檻的帳號才會出現在這裡，而且只有數量，看不到它查了哪些股票。</p>
+          <div id="sec-pr"></div>
         </section>
         <div class="sec-split">
           <section class="sec-box" aria-labelledby="sec-act-h">
@@ -10587,7 +10607,8 @@ async function _loadMeImpl(force){
   try{MyNotif.start();}catch(e){}   // 會員站內到價通知輪詢
   const q=new URLSearchParams(location.search).get('login');
   if(q){history.replaceState(null,'',location.pathname+location.hash);
-    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',banned:'此帳號已被停用，如有疑問請聯絡站主'})[q]||'尚未啟用會員登入');}
+    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',banned:'此帳號已被停用，如有疑問請聯絡站主',consent:'登入前請先確認並勾選同意服務條款與隱私說明'})[q]||'尚未啟用會員登入');
+    if(q==='consent'&&_me.login_enabled&&!_me.user){try{loginConsent();}catch(e){}}}   /* 12/26：直接開登入網址或條款改版後的舊連結會被送回這裡 */
   return _me;
 }
 var _meRetry={t:null,n:0};   // var：loadMe 可能在本行執行前就被呼叫（避免 TDZ）
@@ -10608,7 +10629,7 @@ function loginWall(){
      深藍＋紙白的研究報告語彙、Noto Serif TC 標題＋Noto Sans TC 內文＋IBM Plex Sans 數字。
      依據：docs/research/codex/codex_20261202_landing_answer.md（改版規格）、codex_20261202_landing_review_answer.md（截圖審查第 2 輪）。
      數字只用真實資料：/api/public/pulse（加權）、/api/public/summary（同一批掃描的漏斗、加權日 K、風控設定、下一次排程）；不公開個股、不放績效。
-     登入流程不變（Google，/auth/google）。 */
+     登入只有 Google 一種（/auth/google）；12/26 起按登入會先跳出同意視窗（37a-login-consent.js），勾選後才前往 Google。 */
   if(_me._err)return;   /* 查不到身分 ≠ 未登入：登入牆維持原狀（不新增也不移除），交給 meRetryUI 重試 */
   let w=document.getElementById('login-wall');
   const need=_me.login_enabled&&!_me.user;
@@ -10625,6 +10646,7 @@ function loginWall(){
   window.lwGo=window.lwGo||function(b,ev){
     if(ev&&(ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.button===1))return true;      // 保留新分頁等原生行為
     if(window._lwPending)return false;
+    if(!window._lwAgreed){loginConsent(()=>window.lwGo(b,null));return false;}   /* 12/26：先確認隱私與 cookie 的使用方式，勾選同意後才往下走 */
     window._lwPending=true;
     try{
       document.querySelectorAll('#login-wall .lw-btn,#login-wall .lw-lk').forEach(x=>{x.classList.add('busy');x.setAttribute('aria-disabled','true');});
@@ -10633,7 +10655,7 @@ function loginWall(){
     }catch(e){}
     setTimeout(()=>{window._lwPending=false;try{document.querySelectorAll('#login-wall .busy').forEach(x=>{x.classList.remove('busy');x.removeAttribute('aria-disabled');});
       document.querySelectorAll('#login-wall [data-txt]').forEach(b=>{const t=b.querySelector('.lp-gt');if(t)t.textContent=b.dataset.txt;delete b.dataset.txt;});}catch(e){}},15000);   // 導轉沒成功時 15 秒後可再按
-    location.href='/auth/google';
+    location.href=loginUrl();
     return false;
   };
   if(!window._lwPageshow){window._lwPageshow=1;
@@ -10835,6 +10857,12 @@ function loginWall(){
   #login-wall .lp-risk p{font:400 15px/1.75 var(--sans);color:var(--muted);margin:0}
   #login-wall .lp-risk p+p{margin-top:10px}
   #login-wall .lp-risk .num{color:var(--ink);font-weight:500}
+  #login-wall .lp-trust-lede{font:400 16px/1.75 var(--sans);color:var(--muted);margin:0 0 28px;max-width:62ch}
+  #login-wall .lp-trust{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:32px;margin:0}
+  #login-wall .lp-trust dt{font:600 17px/1.45 var(--sans);margin:0 0 10px;padding-top:16px;border-top:2px solid var(--ink)}
+  #login-wall .lp-trust dd{font:400 15px/1.75 var(--sans);color:var(--muted);margin:0}
+  #login-wall .lp-trust-more{margin:28px 0 0;font:400 14px/1.6 var(--sans);color:var(--faint)}
+  #login-wall .lp-trust-more a{color:var(--brand);text-underline-offset:3px}
   #login-wall .lp-calc{display:block;margin-top:10px;padding:10px 14px;background:var(--paper);border-radius:6px;font:500 15px/1.5 var(--num);color:var(--ink)}
   /* 結尾 */
   #login-wall .lp-end{background:var(--brand-2);color:#fff;padding-block:64px}
@@ -10863,6 +10891,7 @@ function loginWall(){
     #login-wall .lp-hero-g,#login-wall .lp-sh{grid-template-columns:minmax(0,1fr);gap:32px}
     #login-wall .lp-hero-copy{padding-top:0}
     #login-wall .lp-risk{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 32px}
+    #login-wall .lp-trust{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 32px}
     #login-wall .lp-chk,#login-wall .lp-no{grid-template-columns:repeat(2,minmax(0,1fr))}
     #login-wall .lp-chk li:nth-child(odd){padding-left:0;border-left:none}
     #login-wall .lp-chk li:nth-child(even){padding-left:20px;border-left:1px solid var(--line2)}
@@ -10905,6 +10934,7 @@ function loginWall(){
     #login-wall .lp-tline .lp-t{font-size:15px}
     #login-wall .lp-tline .lp-t.sm{font-size:14px}
     #login-wall .lp-feat,#login-wall .lp-risk{grid-template-columns:minmax(0,1fr)}
+    #login-wall .lp-trust{grid-template-columns:minmax(0,1fr);gap:20px}#login-wall .lp-trust dt{padding-top:12px;margin-bottom:6px}#login-wall .lp-trust-lede{margin-bottom:20px;font-size:15px}
     #login-wall .lp-chk,#login-wall .lp-no{grid-template-columns:minmax(0,1fr)}
     #login-wall .lp-chk li:nth-child(n){padding:16px 0;border-left:none}
     #login-wall .lp-no li{border-left:none;border-top:1px solid var(--line2)}
@@ -10960,7 +10990,7 @@ function loginWall(){
         <p class="lp-lede"><span class="lp-lede-l">用同一套規則掃描上市櫃股票，開盤前定案台股波段研究結果。登入後可查看個股研究、價位區間與部位試算。</span><span class="lp-lede-s">每個交易日盤前，以同一套規則篩選上市櫃股票。登入可看個股研究與部位試算。</span></p>
         <p class="lp-dq num" id="lp-dq" hidden></p>
         <div class="lp-cta">${gBtn('')}<a class="lp-tl" href="#lp-brief" id="lp-mini">查看掃描摘要</a><a class="lp-tl" href="#lp-rspec">風控規格</a></div>
-        <p class="lp-note">免費使用。登入會前往 Google 驗證身分，本站不保存你的密碼。登入即表示你同意<a href="/terms">服務條款</a>與<a href="/privacy">隱私說明</a>。</p>
+        <p class="lp-note">免費使用，只用 Google 帳號登入，本站不保存你的密碼。按下登入後會先請你確認<a href="/terms">服務條款</a>與<a href="/privacy">隱私說明</a>（含 cookie 的使用），勾選同意才會前往 Google。</p>
         <p class="lp-safe" role="note"><b>防詐提醒</b>Taiwan Signal 只用 Google 登入，不會用電話、簡訊、LINE 或電子郵件向你索取密碼、驗證碼或券商帳號，也不會邀你加入投資群組或要求轉帳匯款。收到這類訊息請直接忽略，可撥 165 反詐騙專線查證。</p>
       </div>
       <div>
@@ -11064,6 +11094,18 @@ function loginWall(){
       </div>
     </div></section>
 
+    <section class="lp-sec" id="lp-trust" tabindex="-1" aria-labelledby="lp-h-trust"><div class="lp-wrap">
+      <h2 class="lp-h2" id="lp-h-trust">帳號、隱私與 cookie</h2>
+      <p class="lp-trust-lede">登入前先講清楚：本站拿什麼資料、放哪些 cookie、誰看得到。按下登入時會再請你確認一次，勾選同意才會前往 Google。</p>
+      <dl class="lp-trust">
+        <div><dt>只用 Google 登入</dt><dd>沒有另外的帳號密碼，也沒有其他登入方式。本站只取得 Google 提供的帳號識別碼、名稱與電子郵件，拿不到、也不保存你的 Google 密碼。</dd></div>
+        <div><dt>cookie 只有三種</dt><dd>登入用（30 天，登出即刪除）、裝置代號（約 13 個月，用來發現有人冒用你的帳號）、登入過程的暫時 cookie。沒有廣告或追蹤用的 cookie。</dd></div>
+        <div><dt>自選股只有你看得到</dt><dd>每個人的自選股彼此不可見，站主在管理頁面也看不到你加了哪些股票。本站不出售個人資料，也不提供給廣告業者。</dd></div>
+        <div><dt>內容不提供 AI 訓練</dt><dd>本站內容不得用於訓練 AI 模型，也不得轉載或轉售；自己報上名字的 AI 爬蟲在伺服器端直接擋下。登入後可在「設定」頁自行刪除帳號與站內資料。</dd></div>
+      </dl>
+      <p class="lp-trust-more">完整內容：<a href="/privacy">隱私說明</a>　<a href="/terms">服務條款</a></p>
+    </div></section>
+
     <section class="lp-sec" id="lp-faq" tabindex="-1" aria-labelledby="lp-h-faq"><div class="lp-wrap">
       <h2 class="lp-h2" style="margin-bottom:20px">我們不做的事</h2>
       <ul class="lp-no" aria-label="我們不做的事">
@@ -11079,14 +11121,14 @@ function loginWall(){
           <details><summary>正式訊號是怎麼產生的？</summary><p>16:30、18:30、22:00、06:00 四場預覽掃描產生候選；08:20 定案掃描綜合多場結果，發訊前再檢查風險上限並算出股數（未完成時 08:55 嘗試備援定案）。沒有符合條件的股票，當天就沒有訊號。</p></details>
           <details><summary>資料從哪裡來？多久更新？</summary><p>以臺灣證券交易所、證券櫃檯買賣中心的公開資料為主，收盤資料於當天更新，三大法人與融資融券依官方公布時間更新。每個數字旁都標示資料日期。</p></details>
           <details><summary>沒有登入可以看到什麼？</summary><p>可以看最近一次掃描每一關剩幾檔、加權指數、研究流程與風控規格。個股、價位與個股的部位試算需要登入；本頁的試算器只示範公式。</p></details>
-          <details><summary>我的帳號資料怎麼處理？</summary><p>只用 Google 驗證身分，本站不保存你的密碼。詳細內容請看<a href="/privacy">隱私說明</a>；登入後可在「設定」頁自行刪除帳號與所有站內資料。</p></details>
+          <details><summary>我的帳號資料怎麼處理？</summary><p>只用 Google 驗證身分，本站不保存你的密碼；登入前會先請你確認隱私說明與 cookie 的使用。重點整理在上面的<a href="#lp-trust">帳號、隱私與 cookie</a>，完整內容請看<a href="/privacy">隱私說明</a>。</p></details>
         </div>
       </div>
     </div></section>
 
     <section class="lp-end" aria-labelledby="lp-h-end"><div class="lp-wrap lp-end-g">
       <div><h2 id="lp-h-end">登入查看盤前篩選與個股研究</h2><p>登入後可以看到正式訊號的價位與部位試算、上市櫃個股研究，以及你的自選股與提醒。</p></div>
-      <div>${gBtn('')}<p class="lp-note">登入會前往 Google 驗證身分。登入即表示你同意<a href="/terms">服務條款</a>與<a href="/privacy">隱私說明</a>。</p></div>
+      <div>${gBtn('')}<p class="lp-note">按下登入後會先請你確認<a href="/terms">服務條款</a>與<a href="/privacy">隱私說明</a>，勾選同意才會前往 Google。</p></div>
     </div></section>
   </main>
   <footer class="lp-foot"><div class="lp-wrap">
@@ -11414,7 +11456,7 @@ function applyRoleUI(){
   if(owner&&_me.login_enabled)fetch('/api/admin/feedback?status=open',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.counts)setEl('fb-open-badge',d.counts.open?String(d.counts.open):'');}).catch(()=>{});
 }
 async function memberBtn(){
-  if(!_me.user){location.href='/auth/google';return;}
+  if(!_me.user){loginConsent();return;}
   try{await fetch('/auth/logout',{method:'POST',headers:TS_H});}catch(e){}
   clearPrivateState();location.reload();   /* 整頁重新載入：上一位的資料與進行中的請求全部作廢 */
 }
@@ -11585,7 +11627,7 @@ async function mwFetch(){
 async function renderMyWatch(){
   const el=document.getElementById('watchlist-container');if(!el)return;
   if(!_me.user){
-    el.innerHTML='<div class="empty"><div class="empty-label">自選股</div>用 Google 登入後，就能建立自己的自選股清單（多組分類、即時報價、訊號與處置注意提示）。<div style="margin-top:14px"><button class="btn primary" onclick="location.href=\'/auth/google\'">Google 登入</button></div></div>';
+    el.innerHTML='<div class="empty"><div class="empty-label">自選股</div>用 Google 登入後，就能建立自己的自選股清單（多組分類、即時報價、訊號與處置注意提示）。<div style="margin-top:14px"><button class="btn primary" onclick="loginConsent()">Google 登入</button></div></div>';
     return;
   }
   if(!_mw.data)el.innerHTML='<div class="skel-wrap" role="status" aria-label="載入中"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div>';
@@ -11802,6 +11844,87 @@ function tickerHint(){const t=document.getElementById('idx-row');if(!t)return;t.
 loadWatchlist();
 fetchLiveStrip();
 
+// 2026-12-26 登入前同意（站主要求：登入前要先知道隱私與 cookie 的使用方式，確認後才登入）。
+// 所有「Google 登入」入口都走 loginConsent()：跳出確認視窗，勾選同意後才帶著目前的條款版本前往 /auth/google。
+// 伺服器端另外檢查（沒帶版本、版本不對一律送回未登入頁，見 members.auth_google），所以這裡被繞過也登不進去。
+// 勾選過的版本記在這台裝置的瀏覽器（localStorage，不是 cookie、不會傳到伺服器）；條款改版後要重新勾選。
+function loginUrl(){const v=(typeof _me!=='undefined'&&_me&&_me.terms_version)||'';return '/auth/google'+(v?'?consent='+encodeURIComponent(v):'');}
+function loginConsent(onOk){
+  const ver=(typeof _me!=='undefined'&&_me&&_me.terms_version)||'';
+  if(!ver){location.href='/auth/google';return;}   /* 讀不到條款版本：交給伺服器決定（會送回未登入頁並提示） */
+  let d=document.getElementById('lg-consent');
+  if(!d){
+    d=document.createElement('dialog');d.id='lg-consent';d.setAttribute('aria-labelledby','lgc-h');d.setAttribute('aria-describedby','lgc-sub');
+    d.innerHTML=`<style>
+  #lg-consent{position:fixed;inset:0;margin:auto;height:fit-content;border:0;padding:0;border-radius:14px;width:100%;max-width:min(580px,calc(100vw - 24px));max-height:calc(100dvh - 24px);background:#fff;color:#0d1f33;
+    box-shadow:0 24px 64px rgba(9,25,45,.35);font:400 15px/1.7 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;overflow:hidden}
+  #lg-consent[open]{display:flex;flex-direction:column}
+  #lg-consent::backdrop{background:rgba(9,25,45,.58)}
+  #lg-consent .lgc-body{padding:26px 28px 6px;overflow-y:auto;overscroll-behavior:contain}
+  #lg-consent h2{font:700 22px/1.35 "Noto Serif TC","Songti TC",serif;margin:0 0 6px;color:#0b2b4d;letter-spacing:.01em;text-wrap:balance}
+  #lg-consent .lgc-sub{margin:0 0 16px;color:#45576a;font-size:14px;line-height:1.65}
+  #lg-consent dl{margin:0;border-top:2px solid #0b2b4d}
+  #lg-consent dl>div{display:grid;grid-template-columns:7.2em minmax(0,1fr);gap:2px 16px;padding:11px 0;border-bottom:1px solid #e1e7ee}
+  #lg-consent dt{font-weight:600;color:#0b2b4d;font-size:14px;line-height:1.65}
+  #lg-consent dd{margin:0;font-size:14px;color:#2b3d51;line-height:1.7}
+  #lg-consent a{color:#123b66;text-underline-offset:3px;white-space:nowrap}
+  #lg-consent .lgc-foot{padding:14px 28px 22px;border-top:1px solid #e1e7ee;background:#fff}
+  #lg-consent .lgc-agree{display:flex;gap:11px;align-items:flex-start;margin:0;padding:12px 14px;background:#f4f6f9;border:1px solid #c9d4e0;border-radius:10px;cursor:pointer;font-size:14.5px;line-height:1.6;color:#0d1f33}
+  #lg-consent .lgc-agree:has(input:checked){border-color:#123b66;background:#e8eef5}
+  #lg-consent .lgc-agree input{width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:#123b66;cursor:pointer}
+  #lg-consent .lgc-act{display:flex;gap:10px;justify-content:flex-end;align-items:center;flex-wrap:wrap;margin-top:14px}
+  #lg-consent .lgc-ver{margin:0 auto 0 0;font-size:12.5px;color:#53667c;font-variant-numeric:tabular-nums}
+  #lg-consent button{font:600 15px/1 "Noto Sans TC",system-ui,sans-serif;min-height:46px;padding:0 20px;border-radius:8px;cursor:pointer;margin:0;box-shadow:none;text-transform:none;letter-spacing:0;width:auto}
+  #lg-consent .lgc-x{background:transparent;border:1px solid transparent;color:#45576a}
+  #lg-consent .lgc-x:hover{background:#f4f6f9}
+  #lg-consent .lgc-go{background:#123b66;border:1px solid #123b66;color:#fff}
+  #lg-consent .lgc-go:hover:not(:disabled){background:#0b2b4d}
+  #lg-consent .lgc-go:disabled{background:#c5cfdb;border-color:#c5cfdb;color:#fff;cursor:not-allowed}
+  #lg-consent :is(button,a,input):focus-visible{outline:3px solid #1762b0;outline-offset:2px}
+  @media(max-width:520px){
+    #lg-consent .lgc-body{padding:20px 18px 4px}#lg-consent .lgc-foot{padding:12px 18px calc(16px + env(safe-area-inset-bottom,0px))}
+    #lg-consent h2{font-size:20px}
+    #lg-consent dl>div{grid-template-columns:1fr;padding:10px 0}
+    #lg-consent .lgc-act{flex-direction:column-reverse;align-items:stretch}#lg-consent .lgc-act button{width:100%}
+    #lg-consent .lgc-ver{margin:0;text-align:center}
+  }
+  @media(prefers-reduced-motion:no-preference){#lg-consent[open]{animation:lgcIn .16s ease-out}@keyframes lgcIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}}
+</style>
+<div class="lgc-body">
+  <h2 id="lgc-h">登入前請先確認</h2>
+  <p class="lgc-sub" id="lgc-sub">本站只用 Google 帳號登入。下面是登入後會發生的事；完整內容在<a href="/privacy" target="_blank" rel="noopener">隱私說明</a>與<a href="/terms" target="_blank" rel="noopener">服務條款</a>。</p>
+  <dl>
+    <div><dt>取得的資料</dt><dd>Google 提供的帳號識別碼、名稱與電子郵件。本站拿不到、也不保存你的 Google 密碼。</dd></div>
+    <div><dt>使用的 cookie</dt><dd>只有維持登入與安全所必需的三種：登入用（30 天，登出即刪除）、裝置代號（約 13 個月，只用來發現有人冒用你的帳號並寄信提醒你）、登入過程的暫時 cookie（完成即刪除）。沒有廣告或追蹤用的 cookie。</dd></div>
+    <div><dt>誰看得到</dt><dd>你的自選股只有你自己看得到，站主也看不到。本站不出售個人資料，也不提供給廣告業者。登入後可在「設定」頁自行刪除帳號與站內資料。</dd></div>
+    <div><dt>使用規範</dt><dd>內容僅供研究參考，不構成投資建議。不得用程式大量擷取，不得用於訓練 AI 模型，也不得轉載或轉售。系統會統計每個帳號一天查了幾檔個股（只記數量）來發現大量擷取。</dd></div>
+  </dl>
+</div>
+<div class="lgc-foot">
+  <label class="lgc-agree"><input type="checkbox" id="lgc-ck"><span>我已閱讀並同意服務條款與隱私說明（含上述 cookie 的使用）。</span></label>
+  <div class="lgc-act"><p class="lgc-ver">條款版本 <span id="lgc-ver"></span></p>
+    <button type="button" class="lgc-x" id="lgc-x">先不登入</button>
+    <button type="button" class="lgc-go" id="lgc-go" disabled>同意並前往 Google 登入</button></div>
+</div>`;
+    document.body.appendChild(d);
+    const ck=d.querySelector('#lgc-ck'),go=d.querySelector('#lgc-go');
+    ck.addEventListener('change',()=>{go.disabled=!ck.checked;});
+    d.querySelector('#lgc-x').addEventListener('click',()=>d.close());
+    d.addEventListener('click',e=>{if(e.target===d)d.close();});          /* 點視窗外的暗色區域＝關閉 */
+    go.addEventListener('click',()=>{if(!ck.checked)return;
+      const v=d.dataset.ver||'';try{localStorage.setItem('tsConsent',v);}catch(e){}
+      window._lwAgreed=true;const cb=d._onOk;d._onOk=null;
+      if(cb){d.close();cb();return;}
+      go.disabled=true;go.textContent='前往 Google 登入…';location.href=loginUrl();});
+  }
+  d._onOk=typeof onOk==='function'?onOk:null;d.dataset.ver=ver;
+  const ck=d.querySelector('#lgc-ck'),go=d.querySelector('#lgc-go');
+  let seen=false;try{seen=localStorage.getItem('tsConsent')===ver;}catch(e){}   /* 這台裝置已同意過同一版：直接帶出勾選 */
+  ck.checked=seen;go.disabled=!seen;go.textContent='同意並前往 Google 登入';
+  d.querySelector('#lgc-ver').textContent=ver;
+  if(typeof d.showModal==='function'){if(!d.open)d.showModal();}else d.setAttribute('open','');
+  try{(seen?go:ck).focus();}catch(e){}
+}
 // ★ 新增：2026-09-29——首頁定位說明只需要看過一次，記在 localStorage，不用
 // 每次載入都佔畫面空間。
 function dismissPositioningNote(){
@@ -11863,7 +11986,7 @@ function sb9Collapse(){if(sb9Mobile()){closeSide();return;}const mini=document.d
 // 桌機預設為圖示列（使用者要求）；按過「固定展開」才記住展開
 /* 外行人首測 #27：沒自己選過時，寬度 ≥1280 預設展開（有文字標籤），較窄才只顯示圖示；按收合鈕後記住選擇 */try{const _v=localStorage.getItem('sb9-pin');if(!(_v==='1'||(_v===null&&window.innerWidth>=1280)))document.documentElement.classList.add('sb9-mini');}catch(e){document.documentElement.classList.add('sb9-mini');}
 document.addEventListener('DOMContentLoaded',sb9PinUI);
-function sb9Settings(e){const u=_me&&_me.user;if(u){if(e)e.stopPropagation();closeSide();acctToggle(e);return;}if(_me&&_me.login_enabled){location.href='/auth/google';return;}closeSide();go('settings');}   /* 2026-12-02：個人化調整集中到設定頁 */
+function sb9Settings(e){const u=_me&&_me.user;if(u){if(e)e.stopPropagation();closeSide();acctToggle(e);return;}if(_me&&_me.login_enabled){loginConsent();return;}closeSide();go('settings');}   /* 2026-12-02：個人化調整集中到設定頁 */
 function sb9User(){const u=_me&&_me.user;const nm=u?String(u.name||u.email||'會員').trim():'訪客';
   setEl('sb9-name',nm);setEl('sb9-plan',u?(u.owner?'站主':'會員'):(_me&&_me.login_enabled?'未登入':'本機模式'));
   setEl('sb9-me',(nm.charAt(0)||'訪').toUpperCase());}
@@ -14037,7 +14160,7 @@ let _secLast=null,_secBusy=false,_secRetry=0;
 const _SEC_ST={on:'已啟用',off:'未啟用',unverified:'站內無法確認'};
 function _secT(t){if(!t)return '—';const d=new Date(Number(t)*1000);if(isNaN(d))return '—';
   return d.toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});}
-function _secClear(){_secLast=null;['sec-tiles','sec-lw','sec-acts','sec-ctl','sec-log','sec-msg'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+function _secClear(){_secLast=null;['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-msg'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
   const v=document.getElementById('sec-verdict');if(v){v.removeAttribute('data-lv');v.innerHTML='';}}
 async function fetchSecurity(manual){
   const v=document.getElementById('sec-verdict');if(!v||_secBusy)return;_secBusy=true;if(manual)_secRetry=0;
@@ -14070,6 +14193,7 @@ function _secRender(d){
     +tile('被限流',escH(String(g.limited??'—'))+' 次',`系統這次啟動後；每 IP 每分鐘 ${escH(String(lim.rate||'—'))} 次、重查詢 ${escH(String(lim.heavy||'—'))} 次`,'')
     +_secLwTile(d.logins,tile);
   document.getElementById('sec-lw').innerHTML=_secLw(d.logins);
+  {const pr=document.getElementById('sec-pr');if(pr)pr.innerHTML=_secPr(d);}
   if(typeof dgBadge==='function')dgBadge('sec',d.level==='alert'||d.level==='warn'?is.length:0,d.level==='alert'?'alert':'warn');
   if(typeof dgFoldInit==='function'){dgFoldInit();if((d.logins||{}).pending_trust&&typeof dgOpen==='function')dgOpen(document.querySelector('#sec-panel .sec-lw'));}   // 有待確認的可疑登入：手機上直接攤開
   const st=lim.strict,sn=(g.strict||{}),nm=(g.normal||{});
@@ -14133,13 +14257,29 @@ function _secLw(L){
     +`<div class="sec-ctl"><button type="button" class="sec-btn" data-sec="trust_login"${L.pending_trust?'':' disabled'}>這次是我</button>`
     +'<button type="button" class="sec-btn" data-sec="forget_devices" data-danger="1">重設常用裝置</button></div></div>';
   return h;}
+// 12/26 內容保護：AI 爬蟲擋下次數、每個帳號的用量偵測（usage_watch.summary）、站主帳號綁定。缺的一律「—」
+function _secPr(d){
+  const u=d.usage,ab=d.ai_bots,ob=d.owner_bind,F=(u&&u.flagged)||[],nl=F.filter(x=>x.limited).length;
+  const k=(lab,val,sub,lv)=>`<div class="sec-lk"${lv?` data-lv="${lv}"`:''}><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`;
+  let h='<div class="sec-lks sec-lks3">'
+    +k('擋下的 AI 爬蟲',ab?_secN(ab.blocked)+' 次':'—',ab?`系統這次啟動後；名單 ${_secN(ab.names)} 個`:'讀不到','')
+    +k('今天用量偏高的帳號',u?_secN(F.length)+' 個':'—',u?`提醒 ${_secN(u.warn)} 檔・`+(u.limit?`上限 ${_secN(u.limit)} 檔`:'不自動限制')+(nl?`・已限制 ${_secN(nl)} 個`:''):'用量偵測讀不到',F.length?'warn':'')
+    +k('站主帳號綁定',!ob?'—':ob.bound?(ob.valid?'已綁定':'格式錯誤'):'只比對信箱',
+       !ob?'讀不到':ob.bound?(ob.valid?'信箱與 Google 帳號編號都要符合':'OWNER_SUBS 要填純數字的帳號編號'):'可在 Render 設 OWNER_SUBS，再綁定 Google 帳號編號',ob&&ob.bound&&!ob.valid?'alert':'')
+    +'</div>';
+  return h+(F.length?'<ul class="sec-ulog">'+F.map(x=>`<li><span><b>${escH(x.name||'（沒有名稱）')}</b><small>${escH(x.email||'—')}</small></span>`
+      +`<span class="sec-un">${_secN(x.codes)} 檔・${_secN(x.req)} 次請求</span>`
+      +`<span class="sec-lchip" data-lv="${x.limited?'suspicious':x.released?'normal':'notice'}">${x.limited?'已達上限':x.released?'已解除':'超過提醒門檻'}</span>`
+      +(x.limited?`<button type="button" class="sec-btn" data-sec="usage_release" data-target="${escH(x.id)}">解除今日上限</button>`:'')+'</li>').join('')+'</ul>'
+    :'<p class="sec-none">'+(u?'今天沒有帳號超過提醒門檻。':'—')+'</p>');}
 const _secArm={};
-async function _secDo(btn){const act=btn.dataset.sec,ak=act+(btn.dataset.who||''),msg=document.getElementById('sec-msg');
+async function _secDo(btn){const act=btn.dataset.sec,ak=act+(btn.dataset.who||'')+(btn.dataset.target||''),msg=document.getElementById('sec-msg');
   if(!_secArm[ak]){Object.keys(_secArm).forEach(k=>{clearTimeout(_secArm[k].t);if(_secArm[k].b){_secArm[k].b.removeAttribute('data-armed');_secArm[k].b.textContent=_secArm[k].lab;}delete _secArm[k];});
     _secArm[ak]={b:btn,lab:btn.textContent,t:setTimeout(()=>{btn.removeAttribute('data-armed');btn.textContent=_secArm[ak]?_secArm[ak].lab:btn.textContent;delete _secArm[ak];},5000)};
     btn.setAttribute('data-armed','1');btn.textContent='再按一次確認';if(msg){msg.removeAttribute('data-k');msg.textContent='5 秒內再按一次才會執行。';}return;}
   clearTimeout(_secArm[ak].t);delete _secArm[ak];btn.disabled=true;btn.removeAttribute('data-armed');btn.textContent='處理中…';
   const body={action:act};if(act==='strict_on'){const s=document.getElementById('sec-hours');body.hours=Number(s?s.value:3);}
+  if(act==='usage_release')body.target=btn.dataset.target||'';
   if(act==='mail_mode'){body.who=btn.dataset.who;const s=document.getElementById('sec-mm-'+body.who);body.mode=s?s.value:'';}
   try{const r=await fetch('/api/admin/security/act',{method:'POST',headers:{'Content-Type':'application/json','X-TS':'1'},body:JSON.stringify(body)});
     let j={};try{j=await r.json();}catch(e){}

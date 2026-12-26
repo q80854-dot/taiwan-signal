@@ -4,7 +4,7 @@ let _secLast=null,_secBusy=false,_secRetry=0;
 const _SEC_ST={on:'已啟用',off:'未啟用',unverified:'站內無法確認'};
 function _secT(t){if(!t)return '—';const d=new Date(Number(t)*1000);if(isNaN(d))return '—';
   return d.toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});}
-function _secClear(){_secLast=null;['sec-tiles','sec-lw','sec-acts','sec-ctl','sec-log','sec-msg'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+function _secClear(){_secLast=null;['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-msg'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
   const v=document.getElementById('sec-verdict');if(v){v.removeAttribute('data-lv');v.innerHTML='';}}
 async function fetchSecurity(manual){
   const v=document.getElementById('sec-verdict');if(!v||_secBusy)return;_secBusy=true;if(manual)_secRetry=0;
@@ -37,6 +37,7 @@ function _secRender(d){
     +tile('被限流',escH(String(g.limited??'—'))+' 次',`系統這次啟動後；每 IP 每分鐘 ${escH(String(lim.rate||'—'))} 次、重查詢 ${escH(String(lim.heavy||'—'))} 次`,'')
     +_secLwTile(d.logins,tile);
   document.getElementById('sec-lw').innerHTML=_secLw(d.logins);
+  {const pr=document.getElementById('sec-pr');if(pr)pr.innerHTML=_secPr(d);}
   if(typeof dgBadge==='function')dgBadge('sec',d.level==='alert'||d.level==='warn'?is.length:0,d.level==='alert'?'alert':'warn');
   if(typeof dgFoldInit==='function'){dgFoldInit();if((d.logins||{}).pending_trust&&typeof dgOpen==='function')dgOpen(document.querySelector('#sec-panel .sec-lw'));}   // 有待確認的可疑登入：手機上直接攤開
   const st=lim.strict,sn=(g.strict||{}),nm=(g.normal||{});
@@ -100,13 +101,29 @@ function _secLw(L){
     +`<div class="sec-ctl"><button type="button" class="sec-btn" data-sec="trust_login"${L.pending_trust?'':' disabled'}>這次是我</button>`
     +'<button type="button" class="sec-btn" data-sec="forget_devices" data-danger="1">重設常用裝置</button></div></div>';
   return h;}
+// 12/26 內容保護：AI 爬蟲擋下次數、每個帳號的用量偵測（usage_watch.summary）、站主帳號綁定。缺的一律「—」
+function _secPr(d){
+  const u=d.usage,ab=d.ai_bots,ob=d.owner_bind,F=(u&&u.flagged)||[],nl=F.filter(x=>x.limited).length;
+  const k=(lab,val,sub,lv)=>`<div class="sec-lk"${lv?` data-lv="${lv}"`:''}><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`;
+  let h='<div class="sec-lks sec-lks3">'
+    +k('擋下的 AI 爬蟲',ab?_secN(ab.blocked)+' 次':'—',ab?`系統這次啟動後；名單 ${_secN(ab.names)} 個`:'讀不到','')
+    +k('今天用量偏高的帳號',u?_secN(F.length)+' 個':'—',u?`提醒 ${_secN(u.warn)} 檔・`+(u.limit?`上限 ${_secN(u.limit)} 檔`:'不自動限制')+(nl?`・已限制 ${_secN(nl)} 個`:''):'用量偵測讀不到',F.length?'warn':'')
+    +k('站主帳號綁定',!ob?'—':ob.bound?(ob.valid?'已綁定':'格式錯誤'):'只比對信箱',
+       !ob?'讀不到':ob.bound?(ob.valid?'信箱與 Google 帳號編號都要符合':'OWNER_SUBS 要填純數字的帳號編號'):'可在 Render 設 OWNER_SUBS，再綁定 Google 帳號編號',ob&&ob.bound&&!ob.valid?'alert':'')
+    +'</div>';
+  return h+(F.length?'<ul class="sec-ulog">'+F.map(x=>`<li><span><b>${escH(x.name||'（沒有名稱）')}</b><small>${escH(x.email||'—')}</small></span>`
+      +`<span class="sec-un">${_secN(x.codes)} 檔・${_secN(x.req)} 次請求</span>`
+      +`<span class="sec-lchip" data-lv="${x.limited?'suspicious':x.released?'normal':'notice'}">${x.limited?'已達上限':x.released?'已解除':'超過提醒門檻'}</span>`
+      +(x.limited?`<button type="button" class="sec-btn" data-sec="usage_release" data-target="${escH(x.id)}">解除今日上限</button>`:'')+'</li>').join('')+'</ul>'
+    :'<p class="sec-none">'+(u?'今天沒有帳號超過提醒門檻。':'—')+'</p>');}
 const _secArm={};
-async function _secDo(btn){const act=btn.dataset.sec,ak=act+(btn.dataset.who||''),msg=document.getElementById('sec-msg');
+async function _secDo(btn){const act=btn.dataset.sec,ak=act+(btn.dataset.who||'')+(btn.dataset.target||''),msg=document.getElementById('sec-msg');
   if(!_secArm[ak]){Object.keys(_secArm).forEach(k=>{clearTimeout(_secArm[k].t);if(_secArm[k].b){_secArm[k].b.removeAttribute('data-armed');_secArm[k].b.textContent=_secArm[k].lab;}delete _secArm[k];});
     _secArm[ak]={b:btn,lab:btn.textContent,t:setTimeout(()=>{btn.removeAttribute('data-armed');btn.textContent=_secArm[ak]?_secArm[ak].lab:btn.textContent;delete _secArm[ak];},5000)};
     btn.setAttribute('data-armed','1');btn.textContent='再按一次確認';if(msg){msg.removeAttribute('data-k');msg.textContent='5 秒內再按一次才會執行。';}return;}
   clearTimeout(_secArm[ak].t);delete _secArm[ak];btn.disabled=true;btn.removeAttribute('data-armed');btn.textContent='處理中…';
   const body={action:act};if(act==='strict_on'){const s=document.getElementById('sec-hours');body.hours=Number(s?s.value:3);}
+  if(act==='usage_release')body.target=btn.dataset.target||'';
   if(act==='mail_mode'){body.who=btn.dataset.who;const s=document.getElementById('sec-mm-'+body.who);body.mode=s?s.value:'';}
   try{const r=await fetch('/api/admin/security/act',{method:'POST',headers:{'Content-Type':'application/json','X-TS':'1'},body:JSON.stringify(body)});
     let j={};try{j=await r.json();}catch(e){}
