@@ -282,7 +282,10 @@ def save(target: str, mode: str, records: List[Dict], summary: Dict, selected: L
                     (target, now, mode, r["ticker"], r["k"], summary.get("m"), r["mean"], r["sd"], r["se"], r["t"],
                      r["lcb"], r["slope"], int(bool(r["final_ok"])), int(bool(r["eligible"])), r["reason"],
                      r.get("max_corr"), r.get("max_corr_with"), int(r["ticker"] in sel), int(r["ticker"] in snt),
-                     json.dumps(r["per_scan"], ensure_ascii=False), None))
+                     json.dumps(r["per_scan"], ensure_ascii=False),
+                     # 12/26 S09：相關性涵蓋率與無法比較的原因逐檔留存（只供查核，不影響挑選）
+                     json.dumps({k: r[k] for k in ("corr_pairs", "corr_checked", "corr_unknown")}, ensure_ascii=False)
+                     if r.get("corr_pairs") is not None else None))
             conn.execute("INSERT INTO session_consensus (target_session,decided_at,mode,ticker,m,extra) VALUES (?,?,?,?,?,?)",
                          (target, now, mode, "__summary__", summary.get("m"), json.dumps(summary, ensure_ascii=False)))
     except Exception as e:

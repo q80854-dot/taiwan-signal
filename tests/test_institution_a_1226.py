@@ -315,3 +315,18 @@ def test_s17_failure_and_recovery_are_resent_until_received(monkeypatch):
     tr.report_health("ok", False, False, [])                                 # 補送
     tr.report_health("ok", False, False, [])
     assert box[2]["resolved"] and box[3]["resolved"] and box[4] == {"heartbeat": True}
+
+
+def test_s09_unknown_reasons_are_stored_per_ticker():
+    import json
+    import consensus
+    base = dict(k=3, mean=80, sd=1, se=1, t=1, lcb=79, slope=0, final_ok=True, eligible=True, reason=None, per_scan={})
+    recs = [dict(base, ticker="S09A.TW", corr_pairs=2, corr_checked=1, corr_unknown=[["S09B.TW", "short_overlap"]]),
+            dict(base, ticker="S09C.TW")]                                    # 沒有走到相關性檢查的：留空，不補 0
+    tgt = "2099-01-02"
+    consensus.save(tgt, "test", recs, {"m": 3}, [], [])
+    with store._conn() as conn:
+        rows = {dict(r)["ticker"]: dict(r)["extra"] for r in
+                conn.execute("SELECT ticker, extra FROM session_consensus WHERE target_session=?", (tgt,)).fetchall()}
+        conn.execute("DELETE FROM session_consensus WHERE target_session=?", (tgt,))
+    assert json.loads(rows["S09A.TW"])["corr_unknown"][0][1] == "short_overlap" and rows["S09C.TW"] is None
