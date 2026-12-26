@@ -43,6 +43,8 @@ function _crwDrawerFill(k){const i=_crwItem(k),body=document.getElementById('crw
       +`<dt>最近一次</dt><dd>${last.at?escH(_crwTime(last.at))+'・'+escH(last.source||'')+'・'+escH(_CRW_ST[last.status]||last.status||'')+(last.err?'：'+escH(last.err):''):'—'}</dd>`
       +`<dt>備援</dt><dd>${i.independent_backup?'有不同主機或不同公司的備援':(i.sources||[]).length>1?'有 '+i.sources.length+' 個來源，但都屬於同一個機構（主機壞掉時會一起受影響）':'只有一個來源'}${i.using_backup?'；最近一次成功的抓取來自備援（正式頁面採用哪一份，以資料日期較新的為準）':''}</dd>`
       +`<dt>抓不到時</dt><dd>${escH(i.on_fail||'—')}</dd><dt>重要性</dt><dd>${i.importance==='critical'?'關鍵（健康分數權重 3 倍）':'一般'}</dd></dl></section>`
+    +`<section><h4>誰看得到</h4>${typeof _crwAudDetail==='function'?_crwAudDetail(i):''}</section>`
+    +`<section><h4>品質與效率（近 14 天）</h4>${typeof _crwQDetail==='function'?_crwQDetail(i):''}</section>`
     +`<section><h4>健康（三面取最差）</h4><div class="crw-parts">${part('新鮮度',P.fresh)}${part('最近抓取',P.fetch)}${part('校驗',P.check)}</div></section>`
     +`<section><h4>公布時間（學到的）</h4>${_crwPubChart(i)}</section>`
     +`<section><h4>來源排名（本次啟動後的紀錄）</h4><div class="crw-tw"><table><thead><tr><th>順位</th><th>來源</th><th class="crw-r">次數</th><th class="crw-r">成功</th><th class="crw-r">拿到新日期</th><th class="crw-r">耗時中位數</th><th class="crw-r">分數</th><th>主機</th></tr></thead><tbody>${rows||'<tr><td colspan="8" class="mut">—</td></tr>'}</tbody></table></div>`

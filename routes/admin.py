@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402  由 app.py 後段匯入；app 已在 sys.modules（見 app.py 的 setdefault）
 from flask import jsonify, request
 
-__all__ = ['api_admin_deliveries', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_diag']
+__all__ = ['api_admin_deliveries', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_diag', 'api_admin_security', 'api_admin_security_act']
 
 @_core.app.route("/api/admin/deliveries")
 def api_admin_deliveries():
@@ -517,6 +517,50 @@ def api_admin_crawler_diag(at_ms):
     except Exception as e:
         _core.logger.warning(f"api_admin_crawler_diag: {e}")
         return jsonify({"error": "診斷包暫時讀不到"}), 503
+
+
+@_core.app.route("/api/admin/security")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_security():
+    """2026-12-26 資安風控面板（站主專用）：必要控制、近期異常、本站防護狀態、處置紀錄。只回數字與狀態，不回 IP。"""
+    try:
+        import security_center
+        out, lg = _core._bounded_payload("admin_security", security_center.snapshot, 5.0, fresh_ttl=5.0)
+        if lg:
+            out = dict(out, stale=True, fetched_at=lg.get("fetched_at"))
+        return jsonify(out)
+    except Exception as e:
+        if type(e).__name__ == "Pending":
+            return _core._pending_response("資安風控")
+        _core.logger.warning(f"api_admin_security: {e}")
+        return jsonify({"error": "資安風控暫時讀不到"}), 503
+
+
+@_core.app.route("/api/admin/security/act", methods=["POST"])
+@_core.owner_action("security_act")
+def api_admin_security_act():
+    """站主處置：嚴格防護開關、解除封鎖、解除後台鎖定、登出所有後台。每次都記稽核並通知站主本人。"""
+    import security_center
+    b = request.get_json(silent=True) or {}
+    action = str(b.get("action") or "")
+    try:
+        r = security_center.act(action, b.get("hours"), who=b.get("who"), mode=b.get("mode"))
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        _core.logger.warning(f"api_admin_security_act {action[:20]}: {e}")
+        return jsonify({"ok": False, "error": "處置沒有完成，請稍後再試"}), 503
+    _core._audit("security_" + action)
+    try:
+        with _core._VIEW_LAST_LOCK:
+            _core._VIEW_LAST.pop("admin_security", None)
+    except Exception:
+        pass
+    resp = jsonify(r)
+    if action == "revoke_admin" and r.get("ok"):
+        resp.delete_cookie(_core.admin_auth.COOKIE, path="/")
+    return resp, (200 if r.get("ok") else 503)
 
 
 @_core.app.route("/api/admin/deliveries/<int:row_id>/resend", methods=["POST"])

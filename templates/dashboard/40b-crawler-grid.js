@@ -1,7 +1,16 @@
 // 2026-12-25 v2 資料抓取監控 40b：每份資料表格（含近 14 天格子）、跨來源對帳、來源主機、即時動態。
 function _crwIssue(i){const h=(i.health||{}).st;return h==='warn'||h==='fail';}
 function _crwPass(i){return _crwF==='all'||(_crwF==='issue'&&_crwIssue(i))||(_crwF==='check'&&(i.check_status==='fail'||i.check_status==='warn'))
-  ||(_crwF==='single'&&!i.independent_backup)||(_crwF==='backup'&&i.using_backup);}
+  ||(_crwF==='single'&&!i.independent_backup)||(_crwF==='backup'&&i.using_backup)
+  ||(_crwF==='member'&&_crwAudOn(i,'member'))||(_crwF==='owner'&&_crwAudOnly(i));}
+// 12/26：誰看得到（訪客／會員／站主）。on=1 看得到、i=只看得到間接結果（例如掃描結果）、0 看不到
+function _crwAudOn(i,who){const a=(i.audience||{})[who]||{};return a.on===1||a.on===true;}
+function _crwAudOnly(i){const a=i.audience||{};return !_crwAudOn(i,'member')&&!_crwAudOn(i,'visitor');}
+const _CRW_WHO={visitor:'訪客',member:'會員',owner:'站主'};
+function _crwAud(i){const a=i.audience;if(!a)return '<span class="mut">未登記</span>';
+  return '<div class="crw-aud">'+['visitor','member','owner'].map(w=>{const x=a[w]||{};const on=x.on===1||x.on===true?'1':x.on==='i'?'i':'0';
+    const sym=on==='1'?'✓':on==='i'?'△':'✕';
+    return `<span data-on="${on}" title="${escH(_CRW_WHO[w]+'：'+(x.where||(on==='0'?'看不到':'')))}">${sym} ${_CRW_WHO[w]}</span>`;}).join('')+'</div>';}
 function _crwCellTip(i,c,dd){
   if(dd.kind==='weekend'||dd.kind==='holiday')return `${dd.md}（${dd.wd}）休市`;
   if(!c||c.st==='none')return `${dd.md}（${dd.wd}）沒有紀錄`;
@@ -20,28 +29,30 @@ function _crwRow(i,days){const h=i.health||{},last=i.last||{},lok=i.last_ok||{};
   tags.push(i.independent_backup?'<span class="crw-tag">有獨立備援</span>':(i.sources||[]).length>1?'<span class="crw-tag" data-k="single">只有同機構備援</span>':'<span class="crw-tag" data-k="single">單一來源</span>');
   const cur=i.using_backup?last.source:(lok.source||((i.sources||[])[0]||{}).name||'—');
   const late=i.status==='late'&&i.date&&i.expected?'落後':'';
-  return `<tr class="crw-row" tabindex="0" data-k="${escH(i.key)}" aria-label="${escH(i.name)}：${escH(_CRW_H[h.st]||'未評估')}，按 Enter 看細節">`
+  return `<tr class="crw-row" tabindex="0" data-k="${escH(i.key)}" data-h="${escH(h.st||'unknown')}" aria-label="${escH(i.name)}：${escH(_CRW_H[h.st]||'未評估')}，按 Enter 看細節">`
     +`<td data-l="狀態">${_crwSt(h.st==='fail'?'fail':h.st==='warn'?'warn':h.st==='ok'?'ok':'unknown',_CRW_H[h.st]||'未評估')}<small>${escH(h.why||'')}</small></td>`
     +`<td class="crw-nm" data-l="資料"><b>${escH(i.name)}</b>${i.importance==='critical'?'<span class="crw-crit">關鍵</span>':''}<small>${escH(i.use||'')}</small></td>`
-    +`<td data-l="資料日期">${escH(i.date||'—')}<small>${i.expected?(late?'應有 '+escH(i.expected):'應有日期 '+escH(i.expected)):escH(_CRW_CAD[i.cadence]||'不定期')+(i.publish?'・約 '+escH(i.publish)+' 公布':'')}</small></td>`
+    +`<td class="crw-audc" data-l="誰看得到">${_crwAud(i)}</td>`
+    +`<td class="crw-nw" data-l="資料日期">${escH(i.date||'—')}<small>${i.expected?(late?'應有 '+escH(i.expected):'應有日期 '+escH(i.expected)):escH(_CRW_CAD[i.cadence]||'不定期')+(i.publish?'・約 '+escH(i.publish)+' 公布':'')}</small></td>`
     +`<td data-l="來源">${escH(cur||'—')}<small>${tags.join('')}</small></td>`
     +`<td data-l="近 14 天">${_crwCells(i,days)}</td>`
-    +`<td data-l="準時">${i.ok_rate14==null?'<span class="mut">—</span>':'<span class="crw-pct">'+escH(String(i.ok_rate14))+'%</span>'}<small>交易日正常</small></td>`
+    +`<td class="crw-nw" data-l="準時">${i.ok_rate14==null?'<span class="mut">—</span>':'<span class="crw-pct">'+escH(String(i.ok_rate14))+'%</span>'}<small>交易日正常</small></td>`
     +`<td data-l="最後成功">${lok.at?escH(_crwAgo(lok.at)):'—'}<small>${lok.at?escH(_crwTime(lok.at))+(lok.as_of?'・資料 '+escH(lok.as_of):''):(h.parts&&h.parts.fetch&&h.parts.fetch.st==='unknown'?'系統這次啟動後還沒抓過':'')}</small></td></tr>`;}
 function _crwTable(d){const body=document.getElementById('crw-body'),head=document.getElementById('crw-thead');if(!body)return;
   const days=d.days||[],items=d.items||[];
-  head.innerHTML='<tr><th>狀態</th><th>資料與用途</th><th>資料日期</th><th>目前來源</th><th class="crw-dh"><div class="crw-days-h">'
+  head.innerHTML='<tr><th>狀態</th><th>資料與用途</th><th title="✓ 看得到、△ 只看得到間接結果、✕ 看不到">誰看得到</th><th>資料日期</th><th>目前來源</th><th class="crw-dh"><div class="crw-days-h">'
     +days.map((dd,k)=>`<span data-k="${k===days.length-1?'today':(dd.kind!=='trade'?'off':'')}" title="${escH(dd.d)}">${escH(dd.wd)}<br>${escH(String(dd.md).split('/')[1])}</span>`).join('')
     +'</div></th><th>14 天準時</th><th>最後成功</th></tr>';
   const cnt={all:items.length,issue:items.filter(_crwIssue).length,check:items.filter(i=>i.check_status==='fail'||i.check_status==='warn').length,
-    single:items.filter(i=>!i.independent_backup).length,backup:items.filter(i=>i.using_backup).length};
+    single:items.filter(i=>!i.independent_backup).length,backup:items.filter(i=>i.using_backup).length,
+    member:items.filter(i=>_crwAudOn(i,'member')).length,owner:items.filter(_crwAudOnly).length};
   document.querySelectorAll('#crw-panel .crw-chip').forEach(b=>{const f=b.dataset.f;b.setAttribute('aria-pressed',String(f===_crwF));
-    const lab={all:'全部',issue:'有問題',check:'校驗要看',single:'單一來源',backup:'最近由備援'}[f];b.innerHTML=escH(lab)+'<b>'+(cnt[f]||0)+'</b>';});
+    const lab={all:'全部',issue:'有問題',check:'校驗要看',single:'單一來源',backup:'最近由備援',member:'會員看得到',owner:'只有站主'}[f];b.innerHTML=escH(lab)+'<b>'+(cnt[f]||0)+'</b>';});
   const show=items.filter(_crwPass);
-  if(!show.length){body.innerHTML='<tr><td class="crw-empty" colspan="7">這個篩選目前沒有資料。</td></tr>';return;}
+  if(!show.length){body.innerHTML='<tr><td class="crw-empty" colspan="8">這個篩選目前沒有資料。</td></tr>';return;}
   const rank=i=>({fail:0,warn:1,unknown:2,ok:3}[(i.health||{}).st]??2);
   body.innerHTML=(d.groups||[]).map(g=>{const rows=show.filter(i=>i.category===g).sort((a,b)=>rank(a)-rank(b));
-    return rows.length?`<tr class="crw-grp"><th colspan="7" scope="colgroup">${escH(g)}（${rows.length}）</th></tr>`+rows.map(i=>_crwRow(i,days)).join(''):'';}).join('');}
+    return rows.length?`<tr class="crw-grp"><th colspan="8" scope="colgroup">${escH(g)}（${rows.length}）</th></tr>`+rows.map(i=>_crwRow(i,days)).join(''):'';}).join('');}
 
 function _crwCross(d){const el=document.getElementById('crw-cross');if(!el)return;const cx=d.cross||{};const ks=Object.keys(cx);
   if(!ks.length){el.innerHTML='<p class="crw-none">還沒有可以對帳的資料。目前只有期貨三大法人有第二來源（FinMind），每天官方到齊後自動比對一次；其他項目接上合法的第二來源後會加進來。</p>';return;}

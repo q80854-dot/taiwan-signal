@@ -4,7 +4,7 @@ import re, time, logging, datetime as dt
 import requests
 
 logger = logging.getLogger(__name__)
-HEADERS = {"User-Agent": "Mozilla/5.0"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)"}
 TWSE_EX = "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
 TPEX_EX = "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
 _cache = {}

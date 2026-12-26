@@ -10,7 +10,6 @@ pytz==2026.6
 python-dotenv==1.2.4
 psycopg2-binary==2.9.13
 yfinance==1.8.0
-curl_cffi==0.17.0
 APScheduler==3.11.4
 # 每日盤前／盤後報告的 AI 分析（混合模式）。沒設 ANTHROPIC_API_KEY 時報告會自動
 # 退回規則式摘要，不呼叫此套件；列在這裡是為了在有金鑰時可用。

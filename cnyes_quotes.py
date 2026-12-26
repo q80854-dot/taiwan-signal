@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 URL = "https://ws.api.cnyes.com/ws/api/v1/quote/quotes/"
 _BATCH = 60                 # 每次幾檔（12/08 實測 60 檔約 0.5 秒）
 _WORKERS = 2                # 同時幾條連線（不密集打對方）
-_HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)",
             "Accept": "application/json"}
 _TIMEOUT = (3, 8)
 _FAIL_STOP = 3              # 一輪連續幾批失敗就停（可能被擋）

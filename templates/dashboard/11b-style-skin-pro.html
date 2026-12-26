@@ -123,11 +123,60 @@ html[data-theme=dark] .mw-add input{background:var(--s2)}
 .ops-st{font-size:11.5px;font-weight:600;white-space:nowrap}
 .ops-st[data-st="ok"]{color:var(--ok)}.ops-st[data-st="warn"]{color:var(--warn)}.ops-st[data-st="fail"]{color:var(--alert)}
 .ops-st[data-st="part"],.ops-st[data-st="na"],.ops-st[data-st="unk"]{color:var(--t3)}
-.ops-card dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:12.5px}
-.ops-card dt{color:var(--t2)}.ops-card dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+/* 12/26：原本整張卡是「標題欄 auto＋數值欄 1fr」的格線，一個很長的標題就把所有數值擠成一個字一行（服務水準目標那張在任何螢幕寬度都會發生）。
+   改成一列一組：短的左右並排（標題最多佔 68%，數值至少 32%）；標題很長或數值有好幾段的，數值換到標題下方、靠左、一段一行。 */
+.ops-card dl{margin:0;font-size:12.5px}
+.ops-card .ops-kv{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:1.5px 0}
+.ops-card .ops-kv>dt{flex:0 1 auto;max-width:68%;color:var(--t2)}
+.ops-card .ops-kv>dd{flex:1 1 0;min-width:32%;margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ops-card .ops-kv.long{display:block;padding:8px 0 7px}
+.ops-card .ops-kv.long+.ops-kv,.ops-card .ops-kv+.ops-kv.long{border-top:1px solid var(--line);margin-top:4px}
+.ops-card .ops-kv.long>dd{min-width:0}
+.ops-card .ops-kv.long>dt{max-width:none;color:var(--t1);font-weight:600;line-height:1.5}
+.ops-card .ops-kv.long>dd{text-align:left;margin-top:4px;color:var(--t2);line-height:1.65}
+.ops-card .ops-seg{display:block}
+.ops-card .ops-seg0{display:inline-block;margin:0 0 3px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--t1);font-size:11.5px;font-weight:600}
 .ops-card .ops-note{font-size:11.5px;color:var(--t2);margin-top:8px;line-height:1.6}
 .ops-sum{font-size:12.5px;color:var(--t2);margin-bottom:10px}
 .ops-grid.ops-old{opacity:.55}
+/* 12/26 手機版：系統工具頁分區切換、卡片與區塊收合（桌機版面不變） */
+.dg-nav,.dg-hbtn{display:none}
+@media(max-width:640px){
+  .ops-card .ops-kv{padding:6px 0;border-top:1px solid var(--line);margin-top:0}
+  .ops-card .ops-kv:first-child{border-top:0}
+  .ops-card h4{cursor:pointer;min-height:28px;align-items:center;-webkit-tap-highlight-color:transparent}
+  .ops-card h4>span:first-child{display:inline-flex;align-items:center;gap:8px}
+  .ops-card h4>span:first-child::before{content:"";width:6px;height:6px;border-right:2px solid var(--t3);border-bottom:2px solid var(--t3);transform:rotate(45deg);flex:none;margin:-3px 2px 0}
+  .ops-card[data-fold="1"] h4>span:first-child::before{transform:rotate(-45deg);margin-top:0}
+  .ops-card[data-fold="1"]>*:not(h4){display:none}
+  .ops-card[data-fold="1"]{padding-top:9px;padding-bottom:9px}
+  .ops-grid{gap:8px}
+}
+@media(max-width:760px){
+  .dg-nav{display:flex;gap:6px;overflow-x:auto;position:sticky;top:0;z-index:6;padding:8px 0;margin:0 0 4px;background:var(--desk,var(--bg));scrollbar-width:none}
+  .dg-nav::-webkit-scrollbar{display:none}
+  .dg-nav button{flex:1 0 auto;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line2);background:var(--s1);color:var(--t2);font:inherit;font-size:13.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+  .dg-nav button[aria-pressed="true"]{background:var(--t1);border-color:var(--t1);color:var(--s1)}
+  .dg-nav button:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
+  .dg-nav .dg-badge{font-style:normal;font-size:11px;min-width:18px;height:18px;line-height:18px;border-radius:9px;padding:0 5px;background:var(--warn);color:#fff;font-variant-numeric:tabular-nums;box-sizing:border-box;text-align:center}
+  .dg-nav .dg-badge[data-lv="alert"]{background:var(--alert)}
+  #page-diag[data-dgv] [data-dg]{display:none}
+  #page-diag[data-dgv="ops"] [data-dg="ops"],#page-diag[data-dgv="sec"] [data-dg="sec"],#page-diag[data-dgv="crw"] [data-dg="crw"],#page-diag[data-dgv="tools"] [data-dg="tools"],#page-diag[data-dgv="diag"] [data-dg="diag"]{display:block}
+  #page-diag [data-dg]+[data-dg]{margin-top:12px}
+  /* 區塊收合：點標題開合 */
+  #page-diag h3[role="button"]{cursor:pointer;display:flex;align-items:center;gap:8px;min-height:30px;-webkit-tap-highlight-color:transparent}
+  #page-diag h3[role="button"]::before{content:"";width:6px;height:6px;border-right:2px solid var(--t3);border-bottom:2px solid var(--t3);transform:rotate(45deg);flex:none;margin:-3px 2px 0}
+  #page-diag [data-fold="1"]>header h3[role="button"]::before,#page-diag [data-fold="1"]>h3[role="button"]::before{transform:rotate(-45deg);margin-top:0}
+  #page-diag h3[role="button"]:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
+  #page-diag .crw-box[data-fold="1"]>*:not(header),#page-diag .sec-box[data-fold="1"]>*:not(h3){display:none!important}
+  #page-diag .crw-box[data-fold="1"]>header>*:not(h3):not(.crw-sub){display:none}
+  #page-diag .crw-box[data-fold="1"]>header,#page-diag .sec-box[data-fold="1"]>h3{margin-bottom:0}
+  /* 長說明收進「說明」按鈕 */
+  #page-diag .dg-hbtn{display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--line2);background:transparent;color:var(--t3);font:inherit;font-size:11.5px;font-weight:400;margin-left:auto;cursor:pointer}
+  #page-diag .dg-hbtn[aria-expanded="true"]{background:var(--s2);color:var(--t1)}
+  #page-diag [data-fold="1"] .dg-hbtn{display:none}
+  #page-diag .crw-box:not([data-help="1"])>.crw-help,#page-diag .crw-box:not([data-help="1"])>.crw-key,#page-diag .sec-box:not([data-help="1"])>.sec-help{display:none}
+}
 @media(max-width:760px){.mem-2col{grid-template-columns:1fr}}
 .mem-hours{display:flex;align-items:flex-end;gap:3px;height:110px;padding:4px 0}
 .mem-hours .mh-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}

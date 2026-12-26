@@ -4274,7 +4274,7 @@ def _backfill_official_volume(code, is_otc, months=4):
     rows = []
     now = _dt.now(_tz.utc).replace(tzinfo=None) + _td(hours=8)
     y, m = now.year, now.month
-    hdr = {"User-Agent": "Mozilla/5.0"}
+    hdr = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)"}
     for _ in range(months):
         try:
             if not is_otc:
@@ -4350,6 +4350,7 @@ def _warm_caches():
 # 最常用、與身分無關的快取（每一步都是原本端點會呼叫的同一個函式，失敗只記日誌）。
 # 不碰 MIS：盤中即時報價由既有排程負責（MIS 有節流與斷路器規則，見 CLAUDE.md），這裡只抓官方日資料。
 _WARM_STEPS = (
+    ("security_strict", lambda: __import__("security_center").restore()),   # 12/26 重啟後還原未到期的嚴格防護（只讀資料庫一次）
     ("official_holidays", lambda: __import__("data_fetcher")._fetch_official_holiday_set()),   # 幾乎每個端點都會判斷交易日
     ("market_overview", lambda: __import__("data_fetcher").fetch_market_overview()),
     ("universe", lambda: __import__("stock_universe").build_full_universe()),

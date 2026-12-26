@@ -34,6 +34,8 @@ ADDED_AFTER_SPLIT = [
     ["/api/admin/crawler/decide", ["OPTIONS", "POST"], "api_admin_crawler_decide"],        # 12/25 v2 學習提議決定
     ["/api/admin/crawler/diag/<int:at_ms>", ["GET", "HEAD", "OPTIONS"], "api_admin_crawler_diag"],  # 12/25 v2 診斷包樣本
     ["/api/admin/crawler/feedback", ["OPTIONS", "POST"], "api_admin_crawler_feedback"],    # 12/25 v2 事件回饋
+    ["/api/admin/security", ["GET", "HEAD", "OPTIONS"], "api_admin_security"],                # 12/26 資安風控面板
+    ["/api/admin/security/act", ["OPTIONS", "POST"], "api_admin_security_act"],             # 12/26 資安處置
 ]
 
 

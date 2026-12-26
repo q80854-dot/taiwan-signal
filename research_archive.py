@@ -84,7 +84,7 @@ def _count_rows(body: bytes, fmt: str):
 
 def _fetch(url: str) -> bytes:
     import requests
-    r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=60)
+    r = requests.get(url, headers={"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)"}, timeout=60)
     r.raise_for_status()
     return r.content
 

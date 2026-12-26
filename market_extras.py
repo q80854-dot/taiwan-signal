@@ -25,7 +25,7 @@ import requests
 
 logger = logging.getLogger(__name__)
 
-HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)", "Accept": "application/json"}
 OPENAPI = "https://openapi.twse.com.tw/v1/"
 TPEX = "https://www.tpex.org.tw/openapi/v1/"
 TWT93U = "https://www.twse.com.tw/rwd/zh/marginTrading/TWT93U?response=json&date={d}"

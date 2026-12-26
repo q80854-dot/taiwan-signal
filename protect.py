@@ -81,6 +81,37 @@ _fill_locks: "dict[tuple, list]" = {}
 FILL_WAIT = 8.0
 _sem = threading.BoundedSemaphore(HEAVY_CONCURRENCY)
 STATS = {"cache_hit": 0, "cache_miss": 0, "limited": 0, "busy": 0, "bad_param": 0, "banned": 0}
+# 2026-12-26 資安風控面板：站主可開「嚴格防護」一段時間（被攻擊、被大量掃描時用）。只存在記憶體裡判斷，
+# 不碰資料庫（security_center 負責寫入資料庫並在重啟後還原）；到期自動回到一般值。
+STRICT = {"until": 0.0}
+STRICT_RATE, STRICT_HEAVY, STRICT_BAN_DENIES, STRICT_BAN_SECS = 120, 15, 15, 3600
+
+
+def strict_on() -> bool:
+    return time.time() < float(STRICT.get("until") or 0)
+
+
+def limits() -> dict:
+    """目前實際生效的上限（嚴格防護時取較小者，測試改小的值照樣生效）。"""
+    if strict_on():
+        return {"rate": min(RATE_LIMIT, STRICT_RATE), "heavy": min(HEAVY_LIMIT, STRICT_HEAVY),
+                "ban_denies": min(BAN_DENIES, STRICT_BAN_DENIES), "ban_secs": max(BAN_SECS, STRICT_BAN_SECS), "strict": True}
+    return {"rate": RATE_LIMIT, "heavy": HEAVY_LIMIT, "ban_denies": BAN_DENIES, "ban_secs": BAN_SECS, "strict": False}
+
+
+def guard_stats() -> dict:
+    """面板用：目前封鎖中的來源數、被拒計數中的來源數（只回數字，不回 IP）。"""
+    now = time.time()
+    return {"banned_now": sum(1 for u in list(_banned.values()) if u > now), "watching": len(_denies)}
+
+
+def clear_bans() -> int:
+    """站主手動解除所有暫時封鎖（誤擋自己或合作夥伴時用）。回傳解除幾個。"""
+    now = time.time()
+    n = sum(1 for u in list(_banned.values()) if u > now)
+    _banned.clear()
+    _denies.clear()
+    return n
 
 
 def _ip() -> str:
@@ -189,10 +220,11 @@ def first_guard():
             STATS["banned"] += 1
             return _reject(429, "此來源暫時被限制存取，請稍後再試", int(until - time.time()) + 1)
         _banned.pop(ip, None)
-    if not _hit(_rate, ip, RATE_LIMIT):
+    lim = limits()
+    if not _hit(_rate, ip, lim["rate"]):
         STATS["limited"] += 1
         return _reject(429, "請求過於頻繁，請稍後再試", 30)
-    if request.method == "GET" and _is_heavy(p) and not _hit(_heavy_rate, ip, HEAVY_LIMIT):
+    if request.method == "GET" and _is_heavy(p) and not _hit(_heavy_rate, ip, lim["heavy"]):
         STATS["limited"] += 1
         return _reject(429, "查詢過於頻繁，請稍後再試", 30)
     for pre in _TICKER_PATHS:
@@ -284,12 +316,21 @@ def _note_denied(status: int):
     if not (p.startswith("/api/") or p.startswith("/auth/") or p.startswith("/webhook")):
         return
     ip = _ip()
-    if not _hit(_denies, ip, BAN_DENIES, BAN_WINDOW):
+    lim = limits()
+    if not _hit(_denies, ip, lim["ban_denies"], BAN_WINDOW):
         if len(_banned) > 5000:
-            _banned.clear()
-        _banned[ip] = time.time() + BAN_SECS
+            # 12/26：原本整張清空——等於灌入大量來源就能讓既有封鎖一起解除。改成先清已到期的，
+            # 還太多才清掉最快到期的一半；剛被封鎖的這個來源一定會留下。
+            _now = time.time()
+            for _k in [k for k, u in list(_banned.items()) if u <= _now]:
+                _banned.pop(_k, None)
+            if len(_banned) > 5000:
+                for _k, _ in sorted(list(_banned.items()), key=lambda kv: kv[1])[:len(_banned) // 2]:
+                    _banned.pop(_k, None)
+        _banned[ip] = time.time() + lim["ban_secs"]
         _denies.pop(ip, None)
-        logger.warning(f"protect: 來源 {ip[:7]}… {BAN_WINDOW // 60} 分鐘內被拒絕超過 {BAN_DENIES} 次，封鎖 {BAN_SECS // 60} 分鐘")
+        logger.warning(f"protect: 來源 {ip[:7]}… {BAN_WINDOW // 60} 分鐘內被拒絕超過 {lim['ban_denies']} 次，"
+                       f"封鎖 {lim['ban_secs'] // 60} 分鐘{'（嚴格防護）' if lim['strict'] else ''}")
 
 
 # 任何回應裡只要出現這些片段，就代表是程式內部細節（連線字串、驅動程式錯誤、

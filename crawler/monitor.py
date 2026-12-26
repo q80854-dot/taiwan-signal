@@ -4,7 +4,7 @@ import sys
 import time
 from typing import Dict, List, Optional
 
-from . import history, incidents, ledger, planner, proposals, registry, scoring, validate
+from . import history, incidents, ledger, planner, proposals, quality, registry, scoring, validate
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +124,18 @@ def _host_rows(hosts: Dict[str, Dict]) -> List[Dict]:
     return out
 
 
+def _site_guard() -> Dict:
+    """本站自己的防爬保護（protect.py）：每 IP 頻率上限、重查詢限流、反覆被拒暫時封鎖。只讀計數。"""
+    try:
+        import protect
+        st = dict(protect.STATS)
+        return {"rate_limit": getattr(protect, "RATE_LIMIT", None), "heavy_limit": getattr(protect, "HEAVY_LIMIT", None),
+                "limited": st.get("limited", 0), "banned": st.get("banned", 0), "bad_param": st.get("bad_param", 0),
+                "busy": st.get("busy", 0)}
+    except Exception:
+        return {}
+
+
 def snapshot() -> Dict:
     snap = ledger.snapshot()
     fresh = _fresh()
@@ -179,6 +191,8 @@ def snapshot() -> Dict:
         ok_days = [c for c, d in zip(row["history"], days) if d["kind"] == "trade" and c["st"] != "none"]
         row["ok_rate14"] = (round(100.0 * sum(1 for c in ok_days if c["st"] in ("ok", "warn")) / len(ok_days))
                             if ok_days else None)
+        row["quality"] = quality.item(daily, days)
+        row["audience"] = registry.audience(it["key"])
         items.append(row)
     now = time.time()
     infl = [{"item": registry.get(x["item"]).get("name", x["item"]), "source": registry.source_name(x["item"], x["source"]),
@@ -193,6 +207,7 @@ def snapshot() -> Dict:
     props = proposals.build(items, incs)
     slo = scoring.slo(items, days)
     health = scoring.health_score(items)
+    qsum = quality.summary(items, {i["key"]: i.get("_daily") or {} for i in items}, days)
     for i in items:
         i.pop("_daily", None)
     open_inc = [x for x in incs if not x["hidden"]]
@@ -212,6 +227,8 @@ def snapshot() -> Dict:
                     "check_fail": sum(1 for i in items if i["check_status"] == "fail"),
                     "check_warn": sum(1 for i in items if i["check_status"] == "warn")},
         "incidents": incs, "proposals": props, "hosts": _host_rows(hosts),
+        "quality": qsum, "site_guard": _site_guard(),
+        "audience_note": registry.AUDIENCE_NOTE,
         "cross": validate.cross_results(),
         "items": items, "single_source": single, "inflight": infl,
         "events": list(reversed(snap["events"]))[:30], "diagnoses": _diags(),

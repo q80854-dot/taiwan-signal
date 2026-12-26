@@ -1,0 +1,43 @@
+// 2026-12-26 資料抓取監控 40d：資料品質與效率（正確率、完整度、錯誤原因、速度變化、白抓與節能建議、本站防爬）。
+function _crwP(v){return v==null?'—':escH(String(v))+'%';}
+function _crwQReasons(rs,total){if(!(rs||[]).length)return '<p class="crw-none">這段期間沒有失敗或白抓。</p>';
+  return '<div class="crw-mini-wrap"><table class="crw-mini crw-qr"><thead><tr><th>原因</th><th class="crw-r">次數</th><th class="crw-r">占沒拿到的</th><th>可能原因</th><th>系統怎麼處理</th></tr></thead><tbody>'
+    +rs.map(r=>`<tr><td><b>${escH(r.name)}</b></td><td class="crw-r">${escH(String(r.n))}</td><td class="crw-r">${_crwP(r.pct)}<span class="crw-qbar" aria-hidden="true"><i style="width:${Math.max(2,Math.min(100,Number(r.pct)||0))}%"></i></span></td><td>${escH(r.why)}</td><td>${escH(r.action)}</td></tr>`).join('')
+    +'</tbody></table></div>'+(total?`<p class="crw-help">沒拿到新資料的請求共 ${escH(String(total))} 次，依原因分開算。</p>`:'');}
+function _crwQuality(d){const el=document.getElementById('crw-q'),n=document.getElementById('crw-q-n');if(!el)return;const q=d.quality;
+  if(!q){el.innerHTML='<p class="crw-none">—</p>';return;}
+  if(n)n.textContent=`近 ${q.days||14} 天・${q.attempts||0} 次請求`;
+  const sp=q.speed_change_pct;
+  const spTxt=sp==null?'—':(sp<0?'快了 '+escH(String(-sp))+'%':sp>0?'慢了 '+escH(String(sp))+'%':'持平');
+  const k=(lab,val,sub,lv)=>`<div class="crw-qk"${lv?` data-lv="${lv}"`:''}><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`;
+  const lv=(v,good,warn)=>v==null?'':v>=good?'ok':v>=warn?'warn':'fail';
+  const sg=d.site_guard||{};
+  el.innerHTML='<div class="crw-qk-row">'
+    +k('正確率',_crwP(q.accuracy_pct),q.checked_days?`有校驗的 ${q.checked_days} 天裡沒有失敗的比例；全部通過 ${_crwP(q.pass_pct)}，需人工確認 ${q.warn_days||0} 天、失敗 ${q.fail_days||0} 天`:'還沒有校驗紀錄，不推定正確',lv(q.accuracy_pct,99,95))
+    +k('完整度',_crwP(q.complete_pct),q.complete_items?`${q.complete_items} 份資料的平均：開始記錄後的交易日裡有拿到資料的比例`:'還沒有紀錄',lv(q.complete_pct,98,90))
+    +k('抓取成功率',_crwP(q.success_pct),`${q.ok||0}／${q.attempts||0} 次請求拿到資料`,'')
+    +k('白抓',_crwP(q.wasted_pct),`${q.wasted||0} 次沒拿到新資料（越低越省資源、越不打擾對方網站）`,q.wasted_pct==null?'':q.wasted_pct<=20?'ok':q.wasted_pct<=40?'warn':'fail')
+    +k('速度變化',spTxt,q.speed_items?`${q.speed_items} 份資料耗時中位數，後 7 天對前 7 天`:'紀錄不足 14 天，還不能比',sp==null?'':sp<=5?'ok':sp<=30?'warn':'fail')
+    +k('跨來源一致',_crwP(q.cross_pct),q.cross_days?`比對過 ${q.cross_days} 天`:'還沒有可比對的第二來源','')
+    +'</div>'
+    +'<div class="crw-split crw-split-even crw-q-split"><div><h4 class="crw-h4">錯在哪、為什麼</h4>'+_crwQReasons(q.reasons,q.wasted)+'</div>'
+    +'<div><h4 class="crw-h4">可以省的地方</h4>'
+    +((q.save_tips||[]).length?'<ul class="crw-log">'+q.save_tips.map(t=>`<li><time>${_crwP(t.wasted_pct)} 白抓</time><span><b>${escH(t.name)}</b>：${escH(String(t.attempts))} 次請求，最多是「${escH(t.reason||'—')}」。${escH(t.action||'')}</span></li>`).join('')+'</ul>'
+      :'<p class="crw-none">沒有白抓超過 30% 的資料（請求少於 10 次的不算）。</p>')
+    +'<h4 class="crw-h4">資料缺漏最多</h4>'
+    +((q.incomplete||[]).length?'<ul class="crw-log">'+q.incomplete.map(t=>`<li><time>${_crwP(t.complete_pct)}</time><span><b>${escH(t.name)}</b>：缺 ${escH(String(t.missing_days))} 個交易日</span></li>`).join('')+'</ul>'
+      :'<p class="crw-none">開始記錄後的交易日都有拿到。</p>')
+    +'<h4 class="crw-h4">本站自己的防爬保護</h4>'
+    +(sg.rate_limit?`<p class="crw-help">每個 IP 每分鐘最多 ${escH(String(sg.rate_limit))} 次、重查詢 ${escH(String(sg.heavy_limit))} 次，超過回 429；反覆被拒的來源暫時封鎖。這次啟動後：限流 ${escH(String(sg.limited||0))} 次、封鎖 ${escH(String(sg.banned||0))} 次、參數不合格 ${escH(String(sg.bad_param||0))} 次。</p>`:'<p class="crw-none">—</p>')
+    +'</div></div>';}
+function _crwAudDetail(i){const a=i.audience;if(!a)return '<p class="mut">還沒登記。</p>';
+  return '<div class="crw-tw"><table class="crw-audt"><tbody>'+['visitor','member','owner'].map(w=>{const x=a[w]||{};const on=x.on===1||x.on===true?'1':x.on==='i'?'i':'0';
+    return `<tr><td>${_CRW_WHO[w]}</td><td><span class="crw-aud"><span data-on="${on}">${on==='1'?'✓ 看得到':on==='i'?'△ 只看得到結果':'✕ 看不到'}</span></span></td><td>${escH(x.where||'—')}</td></tr>`;}).join('')
+    +'</tbody></table></div>';}
+function _crwQDetail(i){const q=i.quality;if(!q)return '<p class="mut">—</p>';
+  return `<dl class="crw-kv"><dt>正確率</dt><dd>${_crwP(q.accuracy_pct)}${q.checked_days?`（校驗 ${q.checked_days} 天：需人工確認 ${q.warn_days||0}、失敗 ${q.fail_days||0}）`:'（還沒有校驗紀錄）'}</dd>`
+    +`<dt>完整度</dt><dd>${_crwP(q.complete_pct)}${q.trade_days?`（${q.got_days}／${q.trade_days} 個交易日）`:''}</dd>`
+    +`<dt>請求</dt><dd>${escH(String(q.attempts||0))} 次，成功 ${_crwP(q.success_pct)}；平均 ${q.per_ok==null?'—':escH(String(q.per_ok))} 次請求拿到一次</dd>`
+    +`<dt>白抓</dt><dd>${_crwP(q.wasted_pct)}（尚未公布 ${_crwP(q.empty_pct)}）</dd>`
+    +`<dt>耗時中位數</dt><dd>${escH(_crwMs(q.ms_p50))}${q.ms_p50_prev!=null?'，前 7 天 '+escH(_crwMs(q.ms_p50_prev)):''}${q.speed_change_pct!=null?'（'+(q.speed_change_pct<0?'快了 '+escH(String(-q.speed_change_pct)):'慢了 '+escH(String(q.speed_change_pct)))+'%）':''}</dd></dl>`
+    +_crwQReasons(q.reasons,q.wasted);}

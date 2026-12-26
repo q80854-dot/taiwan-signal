@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 
 logger = logging.getLogger(__name__)
-HEADERS = {"User-Agent": "Mozilla/5.0"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)"}
 _lock = threading.Lock()
 _state = {"running": False, "started": None, "progress": "", "error": None}
 

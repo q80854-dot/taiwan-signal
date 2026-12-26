@@ -38,7 +38,7 @@ URL_STAT = "https://www.twse.com.tw/exchangeReport/MI_5MINS?response=json&date={
 URL_CNYES = ("https://ws.api.cnyes.com/ws/api/v1/charting/history?resolution=1&symbol=TWS:TSE01:INDEX"
              "&from={end}&to={start}")
 URL_YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?interval=1m&range=1d"
-_HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)",
             "Accept": "application/json"}
 
 SOURCES = ("official", "cnyes", "yahoo")

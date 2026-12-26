@@ -230,6 +230,16 @@ def fail_summary():
             "global_locked": recent >= GLOBAL_MAX, "window_min": WINDOW // 60}
 
 
+def clear_locks() -> int:
+    """2026-12-26 資安風控面板：站主手動解除後台密碼的鎖定（例如自己在別台裝置輸錯被鎖）。回傳清掉幾個來源。
+    只有已經通過後台密碼的站主呼叫得到；清掉後失敗計數重新開始，上限規則不變。"""
+    with _lock:
+        n = len(_fails)
+        _fails.clear()
+        _gfails.clear()
+    return n
+
+
 def _record_fail(ip):
     now = time.time()
     with _lock:
@@ -287,8 +297,18 @@ def login():
     if not ok:
         _record_fail(ip)
         _notify_fail()
+        try:   # 12/26 登入偵測：同一網段連續輸錯 → 寄信給站主（背景寄、1 小時 1 封）
+            import login_watch
+            login_watch.on_admin_fail(ip)
+        except Exception:
+            pass
         time.sleep(0.6)
         return jsonify({"error": "密碼不正確"}), 401
+    try:   # 12/26 登入偵測：成功後失敗紀錄會清掉，先記下「登入前失敗幾次」
+        import login_watch
+        _fails_before = login_watch.admin_fails_before(ip)
+    except Exception:
+        _fails_before = 0
     with _lock:
         _fails.pop(ip, None)
     # Codex 12/06 第 3 輪：瀏覽器還帶著上一次的登入（例如上次登出沒成功）→ 先撤銷舊的，撤銷不了就不發新的，
@@ -305,6 +325,11 @@ def login():
     resp = jsonify({"ok": True})
     _set(resp, tok)
     resp.headers["Cache-Control"] = "no-store"
+    try:   # 12/26 登入偵測：比對常用裝置／網段，必要時寄信與 Telegram 通知站主（失敗不影響登入）
+        import login_watch
+        login_watch.on_login("admin", resp, request, owner=True, fails=_fails_before)
+    except Exception:
+        pass
     return resp
 
 
