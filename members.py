@@ -175,6 +175,9 @@ def ensure_tables():
         CREATE TABLE IF NOT EXISTS member_drawings (
             sub TEXT, code TEXT, data TEXT, rev INTEGER, updated_at TEXT, PRIMARY KEY (sub, code)
         );
+        CREATE TABLE IF NOT EXISTS member_records (
+            sub TEXT, code TEXT, data TEXT, rev INTEGER, updated_at TEXT, PRIMARY KEY (sub, code)
+        );
         CREATE TABLE IF NOT EXISTS member_consent (
             sub TEXT, ver TEXT, at TEXT, PRIMARY KEY (sub, ver)
         );
@@ -1824,7 +1827,7 @@ def admin_member_delete():
 # ★ 2026-12-03（全站檢視：使用者不能自己刪帳號；站主刪除時漏掉意見回饋）：一個函式刪完這個人的所有資料，
 # 站主刪除與本人刪除共用，之後新增個人資料表只要加進這份清單。
 MEMBER_TABLES = ("member_watch", "member_groups", "member_status", "member_prefs", "member_alerts",
-                 "member_drawings", "member_notes", "member_consent", "login_events", "members")
+                 "member_drawings", "member_records", "member_notes", "member_consent", "login_events", "members")
 
 
 def _ensure_feedback_table():
@@ -2433,6 +2436,55 @@ def my_layouts_put():
     if st != "ok":
         return jsonify(dict(r or {}, error="另一台裝置改過範本", conflict=True)), 409
     return jsonify(dict(r, ok=True))
+
+
+@bp.route("/api/my/records", methods=["GET"])
+@login_required
+def my_records_get():
+    """個股筆記與持股成本（12/27）：只回登入者自己的。有填股數的附上報價（和自選股同一份、同樣的盤中權限）。"""
+    import records
+    try:
+        ensure_tables()
+        with _store()._conn() as conn:
+            items = records.load_all(conn, request.member["sub"])
+    except Exception as e:
+        logger.warning(f"my_records_get: {type(e).__name__}")       # 不印內容
+        return jsonify({"error": "紀錄暫時讀不到"}), 503
+    quotes, held, bad = {}, [r for r in items if r.get("q")], False
+    if held:
+        try:
+            quotes = {r["code"]: {k: r.get(k) for k in ("name", "price", "change", "quote_date", "live")} for r in build_rows(held)}
+        except Exception as e:
+            logger.warning(f"my_records_get quotes: {type(e).__name__}")
+            bad = True
+    return jsonify({"items": items, "quotes": quotes, "quotes_failed": bad})
+
+
+@bp.route("/api/my/records", methods=["PUT"])
+@login_required
+def my_records_put():
+    import records
+    j = request.get_json(silent=True)
+    j = j if isinstance(j, dict) else {}
+    code, rev = str(j.get("code") or "").strip().upper(), j.get("rev")
+    if not _CODE_RE.match(code) or isinstance(rev, bool) or not isinstance(rev, int) or rev < 0:
+        return jsonify({"error": "格式不正確"}), 400
+    try:
+        rec = records.clean(j)
+    except records.Bad as e:
+        return jsonify({"error": str(e)}), 400
+    try:
+        ensure_tables()
+        with _store()._conn() as conn:
+            st, r = records.save(conn, request.member["sub"], code, rev, rec, _now())
+    except Exception as e:
+        logger.warning(f"my_records_put: {type(e).__name__}")
+        return jsonify({"error": "沒有存成功，請稍後再試"}), 503
+    if st == "full":
+        return jsonify({"error": f"最多儲存 {records.MAX_CODES} 檔股票的紀錄"}), 400
+    if st == "conflict":
+        return jsonify({"item": r, "error": "另一台裝置改過這檔的紀錄", "conflict": True}), 409
+    return jsonify({"ok": True, "item": r})
 
 
 @bp.route("/api/my/notifications", methods=["GET"])

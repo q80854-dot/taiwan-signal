@@ -28,6 +28,8 @@ ADDED_AFTER_SPLIT = [
     ["/api/my/drawings", ["OPTIONS", "PUT"], "members.my_drawings_put"],
     ["/api/my/layouts", ["GET", "HEAD", "OPTIONS"], "members.my_layouts_get"],   # 12/26 圖表範本（本人）
     ["/api/my/layouts", ["OPTIONS", "PUT"], "members.my_layouts_put"],
+    ["/api/my/records", ["GET", "HEAD", "OPTIONS"], "members.my_records_get"],   # 12/27 個股筆記與持股成本（本人）
+    ["/api/my/records", ["OPTIONS", "PUT"], "members.my_records_put"],
     ["/api/intraday/kline", ["GET", "HEAD", "OPTIONS"], "api_intraday_kline"],   # 12/08 加權指數當日 K 線
     ["/api/quotes/live", ["GET", "HEAD", "OPTIONS"], "api_quotes_live"],   # 12/09 重點清單 30 秒報價
     # 12/24 交易安全中心（S 階段：TOTP、交易登入；不下單）

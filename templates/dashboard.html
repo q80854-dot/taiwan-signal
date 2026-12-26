@@ -4004,6 +4004,20 @@ button.ic-tc{cursor:pointer}button.ic-tc:hover{filter:brightness(.94)}button.ic-
 .mkb span{color:var(--t2)}.mkb b{font-weight:600}.mkb em{font-style:normal;font-weight:500}.mkb small{font-size:12px;color:var(--t3)}
 .mkb .up{color:var(--up)}.mkb .down{color:var(--down)}
 @media(max-width:640px){html:not(.force-desktop) .mkb{padding:0}html:not(.force-desktop) .mkb button{min-height:44px;padding:13px 8px;gap:5px}html:not(.force-desktop) .mkb .mkb-d{padding:0 2px 0 12px}}
+/* 2026-12-27 我的紀錄（筆記、持股成本） */
+.rec-k{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}.rec-k small{color:var(--t3)}
+.rec-n{margin:0 0 10px;font:400 14px/22px var(--sans);white-space:pre-wrap;overflow-wrap:anywhere}
+.rec-f{display:block;margin:0;font:400 12px/18px var(--sans);color:var(--t3)}
+#rec-list:not(:empty){margin-bottom:14px}#rec-box:not(:empty){margin:12px 0}
+.rec-l>summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding:14px 18px;min-height:44px;cursor:pointer;font:600 14px/20px var(--sans);list-style:none}
+.rec-l>summary::-webkit-details-marker{display:none}.rec-l>summary:after{content:'';width:7px;height:7px;margin-left:auto;align-self:center;border:solid var(--t3);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}.rec-l[open]>summary:after{transform:rotate(225deg)}
+.rec-l>summary small,.rec-l td small{font:400 12px/16px var(--sans);color:var(--t3)}.rec-l td small{display:block}.rec-l b,.rec-l td{font-variant-numeric:tabular-nums}
+.rec-s{overflow-x:auto;padding:0 18px}.rec-l .rec-f{padding:10px 18px 16px}.rec-l td.r,.rec-l th.r{text-align:right;white-space:nowrap}
+.rec-a{display:block;min-height:44px;padding:4px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;white-space:nowrap}
+.rec-l .up,.rec-c .up{color:var(--up)}.rec-l .down,.rec-c .down{color:var(--down)}
+#rec-modal textarea{width:100%;box-sizing:border-box;min-height:120px;padding:10px 12px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--ink);font:400 16px/24px var(--sans);resize:vertical}
+#rec-modal label small{float:right;color:var(--t3);font-weight:400}.rec-2{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}.rec-m{margin:8px 0;font:500 13px/20px var(--sans);color:var(--alert)}
+@media(max-width:640px){.rec-k{grid-template-columns:1fr 1fr}.rec-s{padding:0 12px}.rec-2{grid-template-columns:1fr}}
 </style>
 <style id="ts-tokens">
 /* ===== ts-tokens (2026-11-11) 美編 P1-A：設計系統 token 層 =====
@@ -4609,6 +4623,18 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       </div>
     </div>
   </div>
+  <div class="amodal" id="rec-modal" hidden onclick="if(event.target===this)recClose()">
+    <div class="box" role="dialog" aria-modal="true" aria-labelledby="rec-t" onkeydown="if(event.key==='Escape')recClose()">
+      <button class="amx" onclick="recClose()" aria-label="關閉">×</button>
+      <h3 id="rec-t">我的紀錄</h3>
+      <div class="fld"><label for="rec-note">筆記<small id="rec-cnt"></small></label><textarea id="rec-note" maxlength="1000" rows="5" placeholder="買進理由、想觀察的事…" oninput="recCnt()"></textarea></div>
+      <div class="rec-2"><div class="fld"><label for="rec-q">股數（選填，1 張＝1000 股）</label><input id="rec-q" inputmode="numeric" autocomplete="off"></div>
+      <div class="fld"><label for="rec-p">平均成本（元）</label><input id="rec-p" type="number" inputmode="decimal" step="any" min="0" autocomplete="off"></div></div>
+      <p class="rec-m" id="rec-msg" role="alert" hidden></p>
+      <p class="hint">填了股數和成本，就會用最新價格算未實現損益（未含手續費、交易稅與股利）。只有你登入後看得到，會員之間互相看不到。</p>
+      <div class="act"><button class="btn" onclick="recSave(true)">清除</button><button class="btn" onclick="recClose()">取消</button><button class="btn primary" id="rec-ok" onclick="recSave()">儲存</button></div>
+    </div>
+  </div>
   <div class="mkb" id="mkb" role="navigation" aria-label="市場行情" hidden></div>
   <div class="content" id="content" role="main" tabindex="-1">
   <div class="phd" id="phd" hidden><div class="phd-l"><div class="phd-crumb" id="phd-crumb"></div><h1 id="phd-t"></h1><p id="phd-d"></p></div><div class="phd-r" id="phd-r"></div></div>
@@ -4743,6 +4769,7 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
     <div class="pad">
     <!-- ★ 2026-11-30 自選股頁 v5（使用者選「左表右動態」）：清單分頁與搜尋在最上方、只留一張表（報價／走勢／基本／籌碼）、
          每列標示近 7 天公告、點列展開詳情；右側「自選股動態」＝只篩自選股的官方重大訊息／訊號／到價提醒。手機以「清單｜動態」切換。 -->
+    <div id="rec-list"></div>
     <div class="wlx-sw" id="wlx-sw" role="tablist" aria-label="自選股檢視"><button role="tab" class="on" data-t="list" aria-selected="true" onclick="wlxTab('list')">清單</button><button role="tab" data-t="feed" aria-selected="false" onclick="wlxTab('feed')">動態<span class="wlx-swn" id="wlx-swn"></span></button></div>
     <div class="wlx" id="wlx" data-tab="list">
       <div class="wlx-main"><div id="watchlist-container"></div></div>
@@ -5279,6 +5306,8 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-27（個股筆記與持股損益）</b></p>
+          <p>個股頁多了「筆記」：可以寫買進理由，也可以填股數和平均成本，系統用最新價格算未實現損益（未含手續費、交易稅與股利）。自選股頁最上方會列出所有填過的持股與合計，沒有價格的不計入並註明。每個人只看得到自己的，站上沒有任何頁面能看別人的紀錄。</p>
           <p><b>2026-12-27（頂部市場列）</b></p>
           <p>每一頁上方都看得到加權指數、上櫃指數、外資買賣超，最前面是資料日期，日期不同的項目另外標；你的帳號另有 VIX、標普 500、美元指數，會員看不到。點一下進市場環境或籌碼頁；手機往下捲就收起。總覽頁本來就有這些數字，不重複顯示。</p>
           <p><b>2026-12-27（少點幾下）</b></p>
@@ -6409,7 +6438,7 @@ function go(id){
   if(id==='perf'&&_state)renderPerf(_state.win_rate||{});
   if(id==='market'&&_state){renderMarket(_state);fetchUniverse();}
   if(id==='news'){renderMaterialNewsPage();fetchNewsWatch();}
-  if(id==='watchlist'){renderWatchlistPage();try{wlnLoad();}catch(e){console.error(e);}try{wlxFeedTab(_wlx.tab||'news');}catch(e){}}
+  if(id==='watchlist'){renderWatchlistPage();try{recWatch();}catch(e){}try{wlnLoad();}catch(e){console.error(e);}try{wlxFeedTab(_wlx.tab||'news');}catch(e){}}
   if(id==='instrument')instQuick();
   if(id==='settings'){try{stRender();}catch(e){console.error(e);}}
   if(id==='rank'){fetchRank();try{k6Load();}catch(e){console.error(e);}}
@@ -10364,7 +10393,7 @@ function v5Render(el,d){
   el.innerHTML=`<div class="r-wrap">${insNavHtml(info.code)}
     <header class="r-ph"><div><div class="r-eb">個股研究 · ${v5E((info.quote_date||'').slice(5).replace('-','/'))} ${info.from_master?'官方日行情':info.no_trade_today?'尚無成交':info.no_trade_date?'無成交':info.live?'盤中':'收盤'}${info.quote_source?' · '+v5E(info.quote_source):''}</div>${info.from_master?`<div class="o-lbl" style="margin-top:4px">${info.traded_on_quote_date?`這檔今天不在本站即時清單（冷門標的常見），價格是官方 ${v5E(info.quote_date||'')} 日行情的收盤價。`:(info.quote_date?`官方 ${v5E(info.quote_date)} 日行情顯示這檔當日沒有成交，所以沒有當日收盤價；K 線為過去有成交的日子。`:'目前取不到這檔的行情（只有公司基本資料），價格留空。')}</div>`:''}<h1>${v5E(info.name)} <span>${v5E(info.code)}</span></h1></div>
       <span style="flex:1"></span>
-      ${_me&&_me.user?`<button class="btn" onclick="mwAlertOpen('${jsA(info.code)}','${escA(info.name||'')}',${info.close??"''"})">到價提醒</button>`:''}<button class="btn r-cmp" onclick="cpFrom('${jsA(info.code)}')">比較</button><button class="btn r-share" onclick="instShare('${jsA(v5E(info.name||''))}','${jsA(info.code)}')">分享</button><span class="r-star">${wlStar(d.ticker)}</span></header>${d.stale?`<div class="r-stale" role="status">資料來源這次回應較慢，以下沿用${d.stale_fetched_at?` ${v5E(staleAt(d.stale_fetched_at))} `:'先前'}取得的內容；各項資料日期照原本標示。<button type="button" class="btn sm" onclick="fetchInstrument()">重新讀取</button></div>`:''}
+      ${_me&&_me.user?`<button class="btn" onclick="mwAlertOpen('${jsA(info.code)}','${escA(info.name||'')}',${info.close??"''"})">到價提醒</button><button class="btn" onclick="recOpen('${jsA(info.code)}')">筆記</button>`:''}<button class="btn r-cmp" onclick="cpFrom('${jsA(info.code)}')">比較</button><button class="btn r-share" onclick="instShare('${jsA(v5E(info.name||''))}','${jsA(info.code)}')">分享</button><span class="r-star">${wlStar(d.ticker)}</span></header>${d.stale?`<div class="r-stale" role="status">資料來源這次回應較慢，以下沿用${d.stale_fetched_at?` ${v5E(staleAt(d.stale_fetched_at))} `:'先前'}取得的內容；各項資料日期照原本標示。<button type="button" class="btn sm" onclick="fetchInstrument()">重新讀取</button></div>`:''}
     <section class="o-card r-hd"><div class="r-hd1">
       <div style="display:flex;align-items:center;gap:14px;min-width:0">${v4oAv(info.name,0).replace('o-av','o-av r-av56')}<div style="min-width:0"><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="o-big" style="font-size:36px;line-height:42px">${v5F(info.close)}</span>${info.no_trade_today||info.no_trade_date||info.close==null?`<span class="o-tag" style="height:26px;font-size:13px">${info.no_trade_today?(info.close!=null?'今日尚無成交 · 參考價（昨收）':'今日尚無成交'):info.no_trade_date?`${v5E(String(info.no_trade_date).slice(5).replace('-','/'))} 無成交${info.close!=null?' · 參考價':''}`:info.from_master&&!info.traded_on_quote_date&&info.quote_date?'當日無成交':'行情暫缺'}</span>`:`<span class="o-tag ${v5C(info.change_pct)}" style="height:26px;font-size:13px">${v3Arr(info.change_pct)}${v5F(ch==null?null:Math.abs(ch),2)} · ${v5FP(info.change_pct==null?null:Math.abs(info.change_pct),2)}</span>`}</div><div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">${tags.join('')}</div></div></div>
       <div class="r-ohlc"><div class="o-stat">開盤<b class="${prev>0&&OP!=null?v5C(OP-prev):''}">${v5F(OP)}</b></div><div class="o-stat">最高<b class="${prev>0&&HI!=null?v5C(HI-prev):''}">${v5F(HI)}</b></div><div class="o-stat">最低<b class="${prev>0&&LO!=null?v5C(LO-prev):''}">${v5F(LO)}</b></div><div class="o-stat" title="漲跌的計算基準：前一交易日收盤；除權息日為交易所公告的除權息參考價">參考價<b>${v5F(prev)}</b></div><div class="o-stat">成交量<b>${v5U(info.volume_lots,0,'張')}</b></div>${(()=>{/* 2026-12-06（Codex F）：有官方成交金額（且頁首價量沒被即時快照或另一組日行情換掉）才標「成交值」；
@@ -10375,11 +10404,12 @@ function v5Render(el,d){
       return `<div class="o-stat">${offi?'成交值':'成交值<small style="font-weight:400;color:var(--t3)">（估算）</small>'}<b${offi?'':' title="收盤價 × 成交張數 × 1000 估算，非官方成交金額"'}>${v==null?'—':f(v)}</b></div>`;})()}</div></div>
       <div class="r-qd"><div class="o-stat">漲停／跌停${q.date&&info.quote_date&&q.date!==info.quote_date&&(q.limit_up!=null||q.limit_down!=null)?`<small style="color:var(--t3);font-weight:400">（${v5E(String(q.date).slice(5).replace('-','/'))} 盤）</small>`:''}<b>${q.no_price_limit?'<span style="color:var(--t3)">無漲跌幅限制</span>':q.limit_up==null&&q.limit_down==null?'<span style="color:var(--t3)" title="交易所即時報價沒有提供漲跌停價">—</span>':`<span class="up">${v5F(q.limit_up,dg)}</span> / <span class="down">${v5F(q.limit_down,dg)}</span>`}</b></div><div class="o-stat">振幅<b>${amp!=null?v5FP(amp,2):'—'}</b></div><div class="o-stat">本益比<b>${v5F(val.pe,1)}</b></div><div class="o-stat">股價淨值比<b>${v5F(val.pb,2)}</b></div><div class="o-stat">殖利率<b>${v5Yld(val.yield_pct)}</b></div><div class="o-stat">規模<b>${v5E(info.size_cat||'—')}</b></div><div class="o-stat">掃描池<b>${info.in_scan_universe?'在內':'未達門檻'}</b></div>
         <div class="o-stat" title="K 線為還原價（含除權息調整）；位置以同一份 K 線最新收盤計算">${_rgLab}<b>${v5F(lo52,dg)} – ${v5F(hi52,dg)}</b>${pos!=null?`<div class="o-pos" style="margin-top:7px;height:4px"><i style="left:${pos.toFixed(0)}%;width:10px;height:10px;margin-left:-5px;top:-3px"></i></div>`:''}</div></div>${info.live?`<div style="font-size:11px;color:var(--t3);padding:0 2px 6px">⏱ 價格為盤中即時；本益比／淨值比／殖利率為官方收盤後估值（非盤中同一時點），成交量為暫定值、收盤後以官方日線為準。</div>`:''}</section>
-    <div id="v5-stk0"></div><div class="r-stick"><div class="r-mini" aria-hidden="true"><b>${v5E(info.name)}</b><span class="o-mono">${v5E(info.code)}</span><i></i><b class="o-mono">${v5F(info.close)}</b><span class="o-mono ${v5C(info.change_pct)}">${info.close==null||info.no_trade_today||info.no_trade_date?'—':x6Pct(info.change_pct)}</span></div>
+    <div id="rec-box"></div><div id="v5-stk0"></div><div class="r-stick"><div class="r-mini" aria-hidden="true"><b>${v5E(info.name)}</b><span class="o-mono">${v5E(info.code)}</span><i></i><b class="o-mono">${v5F(info.close)}</b><span class="o-mono ${v5C(info.change_pct)}">${info.close==null||info.no_trade_today||info.no_trade_date?'—':x6Pct(info.change_pct)}</span></div>
     <nav class="r-tabs" id="v5-tabs" aria-label="個股研究分頁">${[['ov','總覽'],['tech','技術'],['chip','籌碼'],['fin','財務'],['co','公司']].map(([k,n2])=>`<button data-t="${k}" onclick="v5Set('tab','${k}')">${n2}</button>`).join('')}</nav></div>
     <div id="v5-body"></div>
     <div class="o-foot"><b>i</b><span>評分與研究摘要為本頁依技術、籌碼、財報規則計算，不構成投資建議。資料來源：證交所、櫃買中心、FinMind；財報為最新公告季度。</span></div>
     <div id="v5-ai" hidden></div></div>`;
+  try{recMount(info);}catch(e){}
   v5Stick();v5Draw();
   /* 2026-12-02 自動偵測缺漏：有區塊暫時抓不到（後端回 retry_after）→ 1 分鐘後自動重抓，最多 3 次；補到就更新畫面 */
   const _fmLoad=(n)=>fetch('/api/finmind/stock/'+encodeURIComponent(d.code)+(n?'?r='+n+'_'+Date.now():''),{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}).then(fm=>{
@@ -11383,6 +11413,7 @@ function clearPrivateState(){
   _sessGen++;
   try{_mw.data=null;}catch(e){}try{_cp.s={};_cp.hit=[];_insNav=null;setHtml('gs-dd','');document.getElementById('gs-dd').classList.remove('on');}catch(e){}try{v5DrClear();_lay={st:'',items:[],rev:0,local:false,msg:'',busy:false};}catch(e){}
   try{clearTimeout(MyPrefs._t);MyPrefs._ok=false;MyPrefs._server=null;MyPrefs._dirty=null;f7SvDraw();}catch(e){}
+  try{recClear();}catch(e){}
   try{mkbDraw(null);}catch(e){}   /* 市場列：站主才有的指數不留給下一個登入的人 */
   _wl=[];setEl('wl-count-badge',0);
   try{clearInterval(_wlx.t);Object.assign(_wlx,{row:null,news:null,newsAt:0,code:null});}catch(e){}
@@ -16920,6 +16951,96 @@ function mkbHtml(L){
   return (d0?`<small class="mkb-d">${escH(d0)}</small>`:'')+L.map(x=>`<button type="button" onclick="go('${x.to}')"><span>${escH(x.n)}</span><b class="${x.k==='foreign'?v3Cls(x.s):''}">${escH(x.v)}</b>${x.c?`<em class="${v3Cls(x.s)}">${escH(x.c)}</em>`:''}${x.d&&x.d!==d0?`<small>${escH(x.d)}</small>`:''}</button>`).join('');
 }
 window.addEventListener('resize',mkbPlace);
+/* ===== 2026-12-27 我的紀錄：每檔股票的筆記，與選填的股數、平均成本（/api/my/records，只存取自己的）。
+   未實現損益＝（現價−平均成本）×股數，不含手續費、交易稅、股利；現價標資料日期，沒有現價就不算、也不計入合計。
+   讀不到既有紀錄時不開放編輯，避免用空白蓋掉。 */
+var _rec={st:'',m:{},q:{},qf:false};
+function recLoad(force){
+  if(!(_me&&_me.user))return Promise.resolve(false);
+  if(_rec.p)return _rec.p;
+  if(_rec.st==='ok'&&!force)return Promise.resolve(true);
+  const g=_sessGen;
+  const p=fetch('/api/my/records',{cache:'no-store'}).then(async r=>{if(!r.ok)throw 0;const j=await r.json();if(g!==_sessGen)return false;
+    _rec.m={};(j.items||[]).forEach(x=>{_rec.m[x.code]=x;});_rec.q=j.quotes||{};_rec.qf=!!j.quotes_failed;_rec.st='ok';return true;})
+    .catch(()=>{if(g===_sessGen&&_rec.st!=='ok')_rec.st='err';return false;}).then(v=>{if(_rec.p===p)_rec.p=null;return v;});
+  _rec.p=p;return p;
+}
+function recPL(r,px){   /* 沒有現價或成本就回 null，不當成 0 */
+  if(!r||!r.q||!r.p||typeof px!=='number'||!(px>0))return null;
+  return {mv:px*r.q,pl:(px-r.p)*r.q,pc:(px/r.p-1)*100};
+}
+function recSum(rows){   /* 合計只算有現價的；回報幾檔沒算進去、最舊的報價日期 */
+  let mv=0,cost=0,n=0,miss=0;const ds=new Set();
+  rows.forEach(({r,q})=>{const x=recPL(r,q&&q.price);if(!x){miss++;return;}n++;mv+=x.mv;cost+=r.p*r.q;if(q.quote_date)ds.add(q.quote_date);});
+  return {n,miss,mv,pl:n?mv-cost:null,pc:cost>0?(mv/cost-1)*100:null,ds:[...ds].sort()};
+}
+const recMd=s=>String(s||'').slice(5,10).replace('-','/');
+const recAmt=v=>v==null?'—':(v>0?'+':v<0?'−':'')+v3Fmt(Math.abs(v),0);
+const recPc=v=>v==null?'':'（'+(v>0?'+':v<0?'−':'')+v3Fmt(Math.abs(v),2)+'%）';
+
+/* 個股頁：有紀錄才出現的一張卡 */
+function recBox(){
+  const el=document.getElementById('rec-box');if(!el)return;
+  const c=el.dataset.code,r=_rec.m[c];
+  if(_rec.st!=='ok'||!r||!(r.note||r.q)){el.innerHTML='';return;}
+  const px=el.dataset.px===''?null:+el.dataset.px,x=recPL(r,px),d=recMd(el.dataset.d);
+  el.innerHTML=`<section class="o-card rec-c" aria-label="我的紀錄"><div class="o-ch"><h2>我的紀錄</h2><button type="button" class="btn sm" onclick="recOpen('${jsA(c)}')">編輯</button></div><div class="o-cb">
+    ${r.q?`<div class="rec-k"><div class="o-stat">股數<b>${v3Fmt(r.q,0)}</b></div><div class="o-stat">平均成本<b>${v3Fmt(r.p)}</b></div><div class="o-stat">市值${d?`<small>（${escH(d)}）</small>`:''}<b>${x?v3Fmt(x.mv,0):'—'}</b></div><div class="o-stat">未實現損益<b class="${x?v3Cls(x.pl):''}">${x?recAmt(x.pl)+recPc(x.pc):'—'}</b></div></div>`:''}
+    ${r.note?`<p class="rec-n">${escH(r.note)}</p>`:''}
+    <small class="rec-f">${r.q?'損益未含手續費、交易稅與股利。':''}只有你登入後看得到。</small></div></section>`;
+}
+function recMount(info){
+  const el=document.getElementById('rec-box');if(!el)return;
+  el.dataset.code=info.code;el.dataset.px=info.close>0?info.close:'';el.dataset.d=info.quote_date||'';el.dataset.n=info.name||'';
+  recBox();recLoad().then(ok=>{if(ok)recBox();});
+}
+
+/* 編輯視窗 */
+async function recOpen(code){
+  if(!(_me&&_me.user)){toast('請先用 Google 登入，才能寫筆記');return;}
+  const g=_sessGen;
+  if(!await recLoad(_rec.st!=='ok')&&_rec.st!=='ok'){if(g===_sessGen)toast('暫時讀不到你原本的紀錄，為了不蓋掉它，請稍後再試');return;}
+  if(g!==_sessGen)return;
+  const m=document.getElementById('rec-modal'),r=_rec.m[code]||{},b=document.getElementById('rec-box'),n=(b&&b.dataset.code===code&&b.dataset.n)||(_rec.q[code]||{}).name||'';
+  m.dataset.code=code;m.dataset.rev=r.rev||0;
+  setEl('rec-t',`我的紀錄：${n?n+'（'+code+'）':code}`);
+  document.getElementById('rec-note').value=r.note||'';document.getElementById('rec-q').value=r.q||'';document.getElementById('rec-p').value=r.p||'';
+  recMsg('');recCnt();m.hidden=false;document.getElementById('rec-note').focus();
+}
+function recMsg(t){const e=document.getElementById('rec-msg');e.textContent=t;e.hidden=!t;}
+function recCnt(){setEl('rec-cnt',document.getElementById('rec-note').value.length+'／1000');}
+function recClose(){const m=document.getElementById('rec-modal');m.hidden=true;m.dataset.code='';['rec-note','rec-q','rec-p'].forEach(i=>{document.getElementById(i).value='';});}
+async function recSave(clear){
+  const m=document.getElementById('rec-modal'),b=document.getElementById('rec-ok'),code=m.dataset.code;if(!code||b.disabled)return;
+  const V=i=>document.getElementById(i).value.trim(),q=clear?'':V('rec-q'),p=clear?'':V('rec-p');
+  if(q&&!/^\d+$/.test(q)){recMsg('股數要是整數（1 張是 1000 股）');return;}
+  if(!q!==!p){recMsg('股數和平均成本要一起填');return;}
+  const g=_sessGen;b.disabled=true;recMsg('');
+  try{
+    const r=await fetch('/api/my/records',{method:'PUT',headers:TS_H,body:JSON.stringify({code,rev:+m.dataset.rev,note:clear?'':V('rec-note'),q:q?+q:null,p:p?+p:null})});
+    const j=await r.json().catch(()=>({}));if(g!==_sessGen)return;
+    if(r.status===409&&j.item){m.dataset.rev=j.item.rev;_rec.m[code]=j.item;recBox();recMsg('另一台裝置剛改過這檔。再按一次會用這裡的內容取代；按「取消」就保留另一台的。');return;}
+    if(!r.ok){recMsg(j.error||'沒有存成功，請稍後再試');return;}
+    _rec.m[code]=j.item;recClose();recBox();toast(clear?'已清除這檔的紀錄':'已儲存');
+    if(j.item.q&&!_rec.q[code]||window._curPage==='watchlist')recLoad(true).then(recList);
+  }catch(e){if(g===_sessGen)recMsg('連不上伺服器，沒有存成功，請再試一次');}
+  finally{b.disabled=false;}
+}
+
+/* 自選股頁：我的持股（收合的一行摘要，點開看每一檔） */
+function recList(){
+  const el=document.getElementById('rec-list');if(!el)return;
+  const L=_rec.st==='ok'?Object.values(_rec.m).filter(r=>r.q).map(r=>({r,q:_rec.q[r.code]||{}})):[];
+  if(!L.length){el.innerHTML='';return;}
+  const s=recSum(L),was=el.querySelector('details'),open=!!(was&&was.open),d1=s.ds[s.ds.length-1]||'',old=s.ds.length>1;
+  L.sort((a,b)=>((recPL(b.r,b.q.price)||{mv:-1}).mv)-((recPL(a.r,a.q.price)||{mv:-1}).mv));
+  el.innerHTML=`<details class="o-card rec-l"${open?' open':''}><summary><span>我的持股 ${L.length} 檔</span><b class="${v3Cls(s.pl)}">${s.pl==null?'—':recAmt(s.pl)+' 元'+recPc(s.pc)}</b><small>${d1?escH(recMd(d1))+' 價格':''}</small></summary>
+    <div class="rec-s"><table class="tbl"><thead><tr><th>股票</th><th class="r">現價</th><th class="r">股數</th><th class="r">平均成本</th><th class="r">市值</th><th class="r">未實現損益</th></tr></thead><tbody>${L.map(({r,q})=>{const x=recPL(r,q.price);
+      return `<tr><td><button type="button" class="rec-a" onclick="goToInstrument('${jsA(r.code)}')"><b>${escH(q.name||r.code)}</b><small>${escH(r.code)}</small></button></td><td class="r">${v3Fmt(q.price)}${q.price&&(q.quote_date!==d1)?`<small>${escH(recMd(q.quote_date)||'日期不明')}</small>`:''}</td><td class="r">${v3Fmt(r.q,0)}</td><td class="r">${v3Fmt(r.p)}</td><td class="r">${x?v3Fmt(x.mv,0):'—'}</td><td class="r ${x?v3Cls(x.pl):''}">${x?recAmt(x.pl)+`<small>${recPc(x.pc).slice(1,-1)}</small>`:'—'}</td></tr>`;}).join('')}</tbody></table></div>
+    <p class="rec-f">未含手續費、交易稅與股利。${s.miss?`有 ${s.miss} 檔${_rec.qf?'暫時讀不到價格':'沒有價格'}，未計入合計。`:''}${old?'部分股票的價格日期較舊，已標在價格下方。':''}要修改請點進個股頁。只有你登入後看得到。</p></details>`;
+}
+function recWatch(){recList();recLoad(true).then(ok=>{if(ok)recList();});}
+function recClear(){_rec={st:'',m:{},q:{},qf:false};['rec-box','rec-list'].forEach(i=>{const e=document.getElementById(i);if(e)e.innerHTML='';});recClose();}
 </script>
 <div id="ad-gate" style="display:none;position:fixed;inset:0;z-index:9999;background:var(--paper,#fff);overflow:auto;padding:16px">
   <div class="panel card" style="max-width:420px;margin:12vh auto 0">
