@@ -264,7 +264,7 @@ def _sec(monkeypatch, enabled, fails):
 def test_security_no_anomaly_but_control_off_is_not_ok(monkeypatch):
     c = _sec(monkeypatch, enabled=False, fails=0)
     assert c["anomaly"] == "none" and c["controls_ok"] is False
-    assert c["state"] == "warn" and "ADMIN_AUTH_REQUIRED=1" in c["note"]
+    assert c["state"] == "warn" and "ADMIN_AUTH_REQUIRED 設成 1" in c["note"]
     assert ["近期異常", "近期沒有異常"] in c["facts"]
     assert ["後台第二層密碼（ADMIN_AUTH_REQUIRED）", "未啟用"] in c["facts"]
 
