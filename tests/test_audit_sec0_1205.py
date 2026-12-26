@@ -131,7 +131,7 @@ def test_degraded_member_research_response_not_shared_cached(cl, monkeypatch):
     import finmind_data
     _member(cl)
     monkeypatch.setattr(app_module, "_member_fm_cache_only", lambda code: True)
-    monkeypatch.setattr(finmind_data, "stock_pack", lambda code: {"code": code, "degraded": True})
+    monkeypatch.setattr(finmind_data, "public_pack", lambda code: {"code": code, "degraded": True})   # 12/27：會員版只用官方資料
     r = cl.get("/api/finmind/stock/2330")
     assert r.status_code == 200
     import protect

@@ -439,6 +439,8 @@ def test_aggregate_endpoints_hang_answer_503_pending_within_6s(cl, gates, monkey
     monkeypatch.setattr(m, attr, g.fn)
     if mod == "market_extras":
         monkeypatch.setattr(m, "_load_last_good", lambda *a, **k: None)
+    if url.startswith("/api/finmind/"):      # 12/27：FinMind 內容只給站主（會員版走官方資料，見 test_member_official_pack_1227）
+        monkeypatch.setattr(importlib.import_module("research_access"), "allowed", lambda: True)
     dt, r = timed_get(cl, url)
     assert r is not None and dt < 6.0, f"{url} 花了 {dt:.1f} 秒"
     assert r.status_code == 503 and r.get_json().get("pending") is True

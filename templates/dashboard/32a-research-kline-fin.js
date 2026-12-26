@@ -597,7 +597,7 @@ async function loadFmStock(code){
 async function fmMarketAppend(el,hasTaifex){
   try{
     const m=await(await fetch('/api/finmind/market')).json();
-    if(!m||m.error)return;
+    if(!m||m.error||roOnly(m))return;   /* 12/27：會員版沒有這一段（只供站主研究），下方期交所籌碼照常顯示 */
     const f=m.futures,fi=m.inst,mg=m.margin;let h='';
     if(f&&f.ok&&f.latest){const l=f.latest,n=f.night;
       h+=`<div><dt>台指期近月・日盤</dt><dd class="num" style="color:${_col(l.chg)}">${_fmtN(l.close)} <small>${l.chg==null?'—':(l.chg>0?'▲':l.chg<0?'▼':'')+_fmtN(Math.abs(l.chg))}</small></dd><em>${fmE(l.date)}　量 ${_fmtN(l.volume)}　未平倉 ${_fmtN(l.oi)}</em></div>`;
