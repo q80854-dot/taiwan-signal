@@ -246,6 +246,7 @@ async function lrnLoadLearning(rt,g){
     lrnProgress();return;
   }
   _lrn.d=x.j;_lrn.dErr='';adAuthed=true;
+  try{_rcDraw();}catch(e3){}
   try{adRenderLearning(x.j);}catch(ex){setHtml('lr-find','<div class="empty">顯示失敗：'+esc2(ex.message)+'</div>');}
   lrnProgress();
   try{lrnClampSync();}catch(e2){}
@@ -281,6 +282,7 @@ async function fetchLearning(){
   lrnProgress();
   lrnLoadLearning(0,g);
   lrnLoadShadow(g);
+  try{loadRecon();}catch(e2){}
   try{loadScoreCalib();}catch(e2){}
   try{loadFactorIC();}catch(e2){}
   // P2-C B04：研究脈絡（策略版本/凍結日一致；run_id 列缺口；各區塊評估口徑見其標示）

@@ -152,7 +152,7 @@ function s8Draw(){
     ?(F.drops.length?`<details class="s8-fd"${window._s8FdOpen?' open':''} ontoggle="window._s8FdOpen=this.open"><summary>候選訊號在哪一關被篩掉（${F.drops.length} 關，共 ${v5F(_fdSum,0)} 檔）</summary><div class="s8-fdl">${F.drops.map(d=>`<div class="s8-fdr"><div class="t"><b>${v5E(d.label)}</b><small>${v5E(d.note||'')}</small></div><span>${v5F(d.n,0)} 檔</span><i style="width:${Math.max(2,Math.round((Number(d.n)||0)/_fdMx*100))}%"></i></div>`).join('')}</div></details>`
       :(_fCand>0?'<div class="s8-fdn">候選訊號全部通過後續關卡</div>':''))
     :`<div class="s8-fdn">各關卡明細：—${_own&&F.breakdown_note?'（'+v5E(F.breakdown_note)+'）':''}</div>`;   /* 審查 12/08：對不上一律顯示「—」；原因只給站主 */
-  const fnC=v5Card('o-c12','篩選漏斗',a.date?`${v5E(a.date)} 掃描${aRid&&_own?' · run '+v5E(aRid):''}${_fRole?' · '+_fRole:''} · 全市場依序通過各道條件`:'最近一次盤後掃描',((F||_fNew)?fn[0][1]!=null:fn.every(f=>f[1]!=null))?`<div class="s8-fn">${fn.map(_fBar).join('')}</div>${_fd}${_own&&F?'<div id="s8-fops" class="s8-fops"></div>':''}`:v5Empty('還沒有掃描紀錄','每個交易日從前一晚 16:30 到當天 08:20 共掃描 5 次，完成後顯示各階段檔數。'),
+  const fnC=v5Card('o-c12','篩選漏斗',a.date?`${v5E(a.date)} 掃描${aRid&&_own?' · run '+v5E(aRid):''}${_fRole?' · '+_fRole:''} · 全市場依序通過各道條件`:'最近一次盤後掃描',((F||_fNew)?fn[0][1]!=null:fn.every(f=>f[1]!=null))?`<div class="s8-fn">${fn.map(_fBar).join('')}</div>${_fd}${_own&&F?'<div id="s8-fops" class="s8-fops"></div><div id="s8-why-at"></div>':''}`:v5Empty('還沒有掃描紀錄','每個交易日從前一晚 16:30 到當天 08:20 共掃描 5 次，完成後顯示各階段檔數。'),
     `<div class="o-row" style="gap:8px;flex-wrap:wrap"><span class="o-tag up">多 ${nb}</span><span class="o-tag">空 ${dayList.length-nb}</span>${avg!=null?`<span class="o-tag">近期平均 ${v5F(avg,1)} 檔／日</span>`:''}</div>${batchNotes.length?`<div style="font-size:11px;color:var(--warn);margin-top:6px">${batchNotes.map(n=>'⚠ '+n).join('<br>')}</div>`:''}`);
   // 主訊號卡
   const s=dayList[Math.min(_x8.si,dayList.length-1)];
@@ -212,6 +212,7 @@ function s8Draw(){
     ${ms.length?`<div><div class="o-lbl" style="margin-bottom:8px">月勝率</div><div style="display:flex;gap:6px;height:100px;align-items:flex-end">${ms.map(m=>{const r=mon[m].w/mon[m].n*100;return `<div style="flex:1;max-width:40px;display:flex;flex-direction:column;align-items:center;gap:4px" title="${m} ${mon[m].w}/${mon[m].n}"><i style="display:block;width:100%;height:${Math.max(3,r*.7).toFixed(0)}px;border-radius:4px 4px 2px 2px;background:${r>=60?'var(--ink)':'var(--s3)'}"></i><span style="font-size:9px;color:var(--t3)">${+m.slice(5)}月</span></div>`;}).join('')}</div><div style="font-size:11px;color:var(--t3);margin-top:8px">實色為勝率 ≥ 60% 的月份（依近期已平倉紀錄）</div></div>`:''}</div>`:v5Empty('樣本累積中',`目前追蹤中 ${P.total||0} 筆、尚無已平倉訊號。`),`<span class="o-lk" onclick="go('perf')">績效分析 →</span>`);
   el.innerHTML=(s?main+calc+s8SumCard()+fnC:s8SumCard()+fnC+main+calc)+recC+pfC;   /* 12/26 UX-9：有訊號時訊號卡排最前面 */
   if(_own&&F)s8FunnelOps();
+  if(_own)s8WhyMount();
 }
 
 // ---------- 持倉追蹤 ----------

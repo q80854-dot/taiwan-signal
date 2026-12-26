@@ -202,3 +202,85 @@ def build(audit: Optional[Dict], history: Optional[List[Dict]], owner: bool,
             "mismatch": _int(a.get("mismatch")),
         }
     return out
+
+
+# ───────── 逐檔查原因（2026-12-26，站主專用，唯讀）─────────
+_LABEL = {**{k: (label, note) for k, label, note in DROP_STAGES},
+          "sent": ("正式訊號", "通過全部關卡並發出"),
+          "preview_ok": ("觀察名單候選", "通過技術、基本面與籌碼關卡；08:20 才決定是否發出")}
+_KIND = {"candidate": ("成為候選", "日、週、小時線完整評分達門檻"),
+         "control": ("沒有成為候選", "日線初判或完整評分沒過，被抽中當對照組"),
+         "matched": ("沒有成為候選", "被選為某檔候選的配對對照")}
+
+
+def _status_text(status):
+    return _LABEL.get(status) or ("狀態無法辨識", str(status or "沒有記錄狀態"))
+
+
+def _slot_zh(s):
+    s = str(s or "")
+    if len(s) == 4 and s.isdigit():
+        return f"{s[:2]}:{s[2:]}"
+    return {"0600_fallback": "06:00（代替前一晚 22:00）"}.get(s, "—")
+
+
+def stocks(run_id: str) -> Dict:
+    """同一次掃描的候選逐檔：依被篩掉的關卡分組，順序與漏斗相同。讀取失敗拋例外。"""
+    from state_store import store
+    with store._conn() as conn:
+        rows = [dict(x) for x in conn.execute(
+            "SELECT code, ticker, name, direction, raw_score, final_score, status FROM shadow_selection WHERE run_id=? "
+            "ORDER BY final_score DESC", (run_id,)).fetchall()]
+    order = ["sent", "preview_ok"] + [k for k, _, _ in DROP_STAGES]
+    by: Dict[str, List[Dict]] = {}
+    for r in rows:
+        by.setdefault(str(r.get("status") or ""), []).append(
+            {"code": r.get("code") or r.get("ticker"), "name": r.get("name"), "side": "空" if r.get("direction") == "sell" else "多",
+             "raw": r.get("raw_score"), "final": r.get("final_score")})
+    keys = sorted(by, key=lambda k: order.index(k) if k in order else 99)
+    return {"run_id": run_id, "total": len(rows),
+            "groups": [{"key": k, "label": _status_text(k)[0], "note": _status_text(k)[1], "rows": by[k]} for k in keys]}
+
+
+def why(code: str, days: int = 10) -> Dict:
+    """一檔股票最近幾個資料日各停在哪一關。只回系統真的記過的：日線初判沒過的股票沒有逐檔紀錄，查不到時照實說。"""
+    import json
+
+    import shadow
+    from state_store import store
+    with store._conn() as conn:
+        dates = [dict(x)["d"] for x in conn.execute(
+            "SELECT DISTINCT bar_date AS d FROM shadow_runs WHERE bar_date IS NOT NULL ORDER BY bar_date DESC LIMIT ?",
+            (days,)).fetchall()]
+        out: Dict = {"code": code, "days": len(dates), "since": dates[-1] if dates else None, "name": None, "rows": []}
+        if not dates:
+            return out
+        sel = [dict(x) for x in conn.execute(
+            "SELECT bar_date, scan_slot, name, direction, raw_score, final_score, status FROM shadow_selection "
+            "WHERE code=? AND bar_date>=? ORDER BY id DESC", (code, dates[-1])).fetchall()]
+        sh = [dict(x) for x in conn.execute(
+            "SELECT bar_date, sample_slot, name, kind, direction, score, features FROM shadow_signals "
+            "WHERE code=? AND bar_date>=? ORDER BY bar_date DESC", (code, dates[-1])).fetchall()]
+    for r in sel:
+        t = _status_text(r.get("status"))
+        out["rows"].append({"date": r["bar_date"], "slot": _slot_zh(r.get("scan_slot")), "side": "空" if r["direction"] == "sell" else "多",
+                            "raw": r.get("raw_score"), "final": r.get("final_score"), "stage": t[0], "note": t[1]})
+    has = {r["bar_date"] for r in sel}
+    for r in sh:
+        if r["bar_date"] in has and r.get("kind") == "candidate":
+            continue                               # 同一天已有逐關紀錄，不重複列「成為候選」
+        if r.get("kind") == "rejected":
+            try:
+                k = (json.loads(r.get("features") or "{}") or {}).get("reject")
+            except (ValueError, AttributeError):
+                k = None
+            t = ("分數達標但被規則擋下", shadow.REASONS.get(k, str(k)) if k else "原因沒有記錄")
+        else:
+            t = _KIND.get(r.get("kind"), ("狀態無法辨識", str(r.get("kind"))))
+        # 對照組的方向是假設值（一律假設做多），不當成系統判斷的方向
+        side = ("空" if r["direction"] == "sell" else "多") if r.get("kind") in ("candidate", "rejected") else None
+        out["rows"].append({"date": r["bar_date"], "slot": _slot_zh(r.get("sample_slot")), "side": side,
+                            "raw": r.get("score") if side else None, "final": None, "stage": t[0], "note": t[1]})
+    out["rows"].sort(key=lambda x: x["date"], reverse=True)
+    out["name"] = next((r.get("name") for r in sel + sh if r.get("name")), None)
+    return out
