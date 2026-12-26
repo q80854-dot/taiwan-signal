@@ -152,6 +152,19 @@ def api_admin_shadow():
         _core.logger.error(f"api_admin_shadow: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
 
 
+@_core.app.route("/api/admin/recon")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_recon():
+    """2026-12-26 數字對照（站主專用，只讀）：掃描場次、待結算、兩種 R 值口徑各自算的是什麼。"""
+    try:
+        import recon
+        return jsonify(recon.build())
+    except Exception as e:
+        _core.logger.warning(f"api_admin_recon: {e}")
+        return jsonify({"error": "數字對照暫時讀不到"}), 503
+
+
 @_core.app.route("/api/admin/tools", methods=["GET"])
 @_core.members.owner_required
 @_core.admin_auth.admin_required

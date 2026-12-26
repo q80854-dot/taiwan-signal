@@ -216,6 +216,8 @@
       <!-- 12/22 決策項：統計卡原本 auto-fit 一列 8 張（每張 133～142px 太窄）→ 桌機 4 欄、平板與手機 2 欄（欄數在 16a-style-polish 第 14 節） -->
       <div id="lr-progress" class="lr-kpg" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin-bottom:2px"></div>
       <div id="lr-progress-note" style="font-size:12px;line-height:18px;color:var(--t3);margin:6px 0 12px">各數字計數範圍不同（候選、被擋下、對照、追蹤中），不可直接相加</div>
+      <div class="sec-label"><div class="bar"></div><div class="tx">數字對照</div></div>
+      <div class="panel card" style="margin-bottom:10px"><div class="panel-body rc-box" id="ad-recon"><div class="empty">讀取中…</div></div></div>
 
       <div class="sec-label"><div class="bar"></div><div class="tx">資料收集狀態</div></div>
       <div class="panel card" style="margin-bottom:10px"><div class="panel-head"><span>每次掃描的收集紀錄</span></div><div class="lrn-clamp x-sc"><table class="tbl"><thead><tr><th>時間（台北）</th><th>資料日</th><th>候選</th><th>被擋下</th><th>對照</th><th>新結算</th><th>耗時</th><th>錯誤</th></tr></thead><tbody id="ad-runs"></tbody></table></div><button class="btn sm lrn-more" onclick="lrnMore(this)" hidden>展開全部列</button></div>
