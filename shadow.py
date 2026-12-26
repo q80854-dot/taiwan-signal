@@ -196,6 +196,43 @@ def _ddl():
     """
 
 
+ROWS_CHUNK = 2000        # 一批最多讀幾列
+
+
+def intern_keys(d):
+    """features 每列都有同樣幾十個鍵；json.loads 每次都會各自建一份鍵字串，3 萬列就是 3 萬份。共用同一份。"""
+    import sys as _sys
+    return {_sys.intern(k): v for k, v in d.items()} if isinstance(d, dict) else {}
+
+
+def iter_rows(columns, where="", params=(), chunk=None):
+    """分批讀 shadow_signals（12/26 資料引擎階段 1）。依 id 由小到大逐列產出 dict，記憶體裡最多只有一批原始列。
+
+    原本各研究功能整張 fetchall：psycopg2 會把整個結果（含每列一段 features JSON）一次放進記憶體，再各自解析一份。
+    用 id 接續（不用 OFFSET），讀取途中有新列寫入也不會重複或漏掉已存在的列；同一列只讀一次。
+    順序由呼叫端自己排（原本的 ORDER BY bar_date 同日內沒有指定順序；改在 Python 以穩定排序處理，同日依 id）。"""
+    ensure_table()
+    from state_store import store
+    chunk = int(chunk or ROWS_CHUNK)
+    cols = columns if columns.split(",", 1)[0].strip() == "id" else "id, " + columns
+    cond = f"({where}) AND " if where else ""
+    last = -1
+    with store._conn() as conn:
+        while True:
+            rows = conn.execute(f"SELECT {cols} FROM shadow_signals WHERE {cond}id>? ORDER BY id LIMIT ?",
+                                tuple(params) + (last, chunk)).fetchall()
+            if not rows:
+                return
+            last = rows[-1]["id"]
+            n = len(rows)
+            for i in range(n):
+                r = dict(rows[i])
+                rows[i] = None                 # 用完就放掉，不等整批結束
+                yield r
+            if n < chunk:
+                return
+
+
 def ensure_table():
     global _ready
     if _ready:
@@ -1961,12 +1998,9 @@ def matched_control_report(rows=None, horizon="r20") -> dict:
     的平均，與「− 同日隨機對照平均」並列。訊號日 × 股票二維拔靴 95% 區間（S-P1-05）。只用影子資料、只評估。
     只有樣本外（2026-11-13 起）才產生配對對照，之前的列沒有，不回填。"""
     if rows is None:
-        ensure_table()
-        from state_store import store
-        with store._conn() as conn:
-            rows = [dict(x) for x in conn.execute(
-                "SELECT bar_date, ticker, kind, direction, entry, stop, gap_pct, r10, r20, features FROM shadow_signals "
-                "WHERE kind IN ('candidate','control','matched') AND bar_date>=?", ("2026-11-13",)).fetchall()]
+        # 12/26 階段 1：逐列處理，不整張放進記憶體（下面只累計 (日期, 代號, 報酬)，不留 features）
+        rows = iter_rows("bar_date, ticker, kind, direction, entry, stop, gap_pct, r10, r20, features",
+                         "kind IN ('candidate','control','matched') AND bar_date>=?", ("2026-11-13",))
     import experiments as _ex
     cands, ctrl_by_day, match_of = [], {}, {}
     for r in rows:

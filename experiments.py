@@ -367,25 +367,18 @@ def evaluate_blocked(exp_id: str, rows: Optional[List[Dict]] = None) -> Dict:
 
 
 def _load_rows() -> List[Dict]:
-    from state_store import store
     import shadow
-    shadow.ensure_table()
-    with store._conn() as conn:
-        rs = [dict(r) for r in conn.execute(
-            "SELECT bar_date, ticker, kind, direction, status, score, champion_r, champion_status, features, alt_exits, "
-            "expire_days "
-            "FROM shadow_signals WHERE kind IN ('candidate','rejected') ORDER BY bar_date").fetchall()]
-    for r in rs:
-        try:
-            f = json.loads(r.get("features") or "{}")
-            r["f"] = f if isinstance(f, dict) else {}
-        except Exception:
-            r["f"] = {}
-        try:
-            a = json.loads(r.get("alt_exits") or "{}")
-            r["alt"] = a if isinstance(a, dict) else {}
-        except Exception:
-            r["alt"] = {}
+    rs = []
+    for r in shadow.iter_rows("bar_date, ticker, kind, direction, status, score, champion_r, champion_status, features, "
+                              "alt_exits, expire_days", "kind IN ('candidate','rejected')"):
+        for src, dst in (("features", "f"), ("alt_exits", "alt")):
+            try:
+                r[dst] = shadow.intern_keys(json.loads(r.get(src) or "{}"))
+            except Exception:
+                r[dst] = {}
+            r.pop(src, None)          # 12/26 階段 1：解析後不留原始字串
+        rs.append(r)
+    rs.sort(key=lambda r: r.get("bar_date") or "")
     return rs
 
 

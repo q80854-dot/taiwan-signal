@@ -40,19 +40,30 @@ _rows_lock = _threading.Lock()
 _rows_cache = {}          # "all" -> (讀取時間, rows)
 
 
+# 學習報告實際用到的欄位（12/26 階段 1：原本 SELECT * 連價位、時間、說明等 40 多欄都留在記憶體）。
+# 新增分組或統計要用到其他欄位時加在這裡；tests/test_engine_s1_1226.py 會檢查「讀了沒列在這裡的欄位」。
+_LOAD_COLS = ("id, ticker, bar_date, kind, status, direction, score, r_multiple, result, r10, champion_r, sent, "
+              "size_cat, bars_held, mae_r, mfe_r, tp1_before_sl, "
+              # features 只有「已結算的候選」會完整用到、「已結算的被擋樣本」只用 reject；其他列不從資料庫搬
+              "CASE WHEN status='closed' AND kind IN ('candidate','rejected') THEN features END AS features")
+
+
 def _load():
-    from state_store import store
     import shadow
-    shadow.ensure_table()
-    with store._conn() as conn:
-        rs = [dict(r) for r in conn.execute(
-            "SELECT * FROM shadow_signals ORDER BY bar_date").fetchall()]
-    for r in rs:
+    from sys import intern
+    rs = []
+    for r in shadow.iter_rows(_LOAD_COLS):
+        for k in ("ticker", "bar_date", "kind", "status", "direction", "result", "size_cat"):
+            if type(r.get(k)) is str:       # 這幾欄只有少數幾種值，資料庫驅動卻每列各給一份字串：共用同一份
+                r[k] = intern(r[k])
         try:
-            r["f"] = json.loads(r.get("features") or "{}")
+            f = shadow.intern_keys(json.loads(r.get("features") or "{}"))
         except Exception:
-            r["f"] = {}
+            f = {}
+        r["f"] = f if r.get("kind") == "candidate" else ({"reject": f["reject"]} if "reject" in f else {})
         r.pop("features", None)      # 原始 JSON 字串解析後不再使用（全專案只讀 r["f"]），不留兩份
+        rs.append(r)
+    rs.sort(key=lambda r: r.get("bar_date") or "")      # 穩定排序：同一天內依 id
     return rs
 
 

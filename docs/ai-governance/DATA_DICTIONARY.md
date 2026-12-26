@@ -100,7 +100,16 @@
 | `slo`（SLO 卡） | 每項 `key`、`name`、`target`、`target_text`、`value`、`value_text`、`period`、`n`、`n_text`、`status`、`reason`；`status` 為 `met`（達成）／`missed`（未達成）／`insufficient`（資料不足，不判為達成）／`unavailable`（讀不到，值顯示「—」） | `/api/admin/ops` 第 9 張卡；定義見 `docs/ops/SLO.md` | 站主 |
 | `shadow_signals.delivered` | 12/22 起 `mark_delivered(..., bar_date)` 只標同一資料日的候選列（不標到更早的舊列）；`sent` 標記不動 | 資料表 | 站主（研究） |
 
-## 8. 未落地（待後續，Phase 2 剩餘）
+## 8. 資料引擎紀錄表（2026-12-26，`engine/store.py`；只記錄，預設關閉）
+
+| 表／欄位 | 意義 |
+|---|---|
+| `engine_raw` | 官方原始檔（gzip），主鍵為內容 SHA-256；不覆寫、不自動刪除，達上限（`ENGINE_RAW_MAX_MB`，預設 400）就停止新增 |
+| `engine_capture` | 每次擷取一列，只新增；`raw_sha`＝當次收到的位元組，`body_sha`＝保存的那一份（內容相同時指向先前那份；因上限沒存為 NULL）。以 `captured_at` 篩選即可重建某時間點看得到的版本 |
+| `engine_day.status` | `complete` 該有的都有／`gaps` 有說不出原因的缺漏（`detail.missing` 新出現、`detail.persistent` 前次也缺）／`partial` 筆數與官方宣告不符／`provisional` 尚未通過隔天複查／`collecting` 申報期限未到／`unverified` 沒有對照清單或規則／`not_published`／`error` |
+| `engine_change` | 同一資料日兩次擷取之間，逐檔逐欄的舊值與新值 |
+
+## 9. 未落地（待後續，Phase 2 剩餘）
 
 - **Point-in-time 欄位**（`available_time`/`event_time`/`data_version`/`quality_status` 等）
   尚未全面落地；目前訊號 provenance 已有 `config_hash`/`strategy_version`（TS-GOV-001）。

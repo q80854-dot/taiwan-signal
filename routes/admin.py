@@ -175,6 +175,7 @@ def api_admin_tools():
         _m = mem_watch.describe()
         out["memory_mb"] = _m["rss_mb"]
         out["memory"] = _m
+        out["memory_relief"] = mem_watch.relief_history(5)  # 記憶體處置紀錄：處置前後與是否有效（12/26 階段 1）
         out["memory_recent"] = mem_watch.recent(8)          # 單一排程工作／請求期間增加 ≥20 MB 的紀錄
         out["memory_caches"] = mem_watch.cache_inventory(8)  # 前 8 大記憶體快取（會員模組不列入）
     except Exception: pass
@@ -432,6 +433,24 @@ def api_admin_crawler():
             return _core._pending_response("抓取監控")
         _core.logger.warning(f"api_admin_crawler: {e}")
         return jsonify({"error": "抓取監控暫時讀不到"}), 503
+
+
+@_core.app.route("/api/admin/engine")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_engine():
+    """2026-12-26 資料引擎（站主專用，只讀）：各資料日的完整性、官方前後版本差異、資料盤點結果、掃描剖析。"""
+    try:
+        from engine import observe, prof, store as es
+        from state_store import store
+        if not (observe.enabled() or prof.enabled()):         # 未啟用時不建表、不讀寫任何東西
+            return jsonify({"enabled": False, "profile_enabled": False})
+        return jsonify({"enabled": observe.enabled(), "profile_enabled": prof.enabled(), "raw_mb": round(es.raw_usage_mb(), 1),
+                        "days": es.days(120), "changes": es.changes(100), "audit": store.get_meta("engine_audit", None),
+                        "scan_profile": store.get_meta("engine_scan_profile", None)})
+    except Exception as e:
+        _core.logger.warning(f"api_admin_engine: {e}")
+        return jsonify({"error": "資料引擎紀錄暫時讀不到"}), 503
 
 
 def _crawler_view_expire():

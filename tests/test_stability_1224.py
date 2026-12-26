@@ -48,21 +48,11 @@ def test_rows_cache_expires_and_is_dropped(monkeypatch):
 
 
 def test_load_parses_features_and_drops_raw_json(monkeypatch):
-    import contextlib
     import learning
     import shadow
-    import state_store
-
-    class _C:
-        def execute(self, sql, *a):
-            assert sql.startswith("SELECT * FROM shadow_signals")
-            class _R:
-                def fetchall(self):
-                    return [{"kind": "candidate", "features": '{"mom20": 1.5}'}, {"kind": "rejected", "features": "壞掉"}]
-            return _R()
-
-    monkeypatch.setattr(shadow, "ensure_table", lambda: None)
-    monkeypatch.setattr(state_store.store, "_conn", lambda: contextlib.nullcontext(_C()))
+    # 12/26 階段 1：改由 shadow.iter_rows 分批讀
+    monkeypatch.setattr(shadow, "iter_rows", lambda *a, **k: iter(
+        [{"kind": "candidate", "features": '{"mom20": 1.5}'}, {"kind": "rejected", "features": "壞掉"}]))
     rs = learning._load()
     assert rs[0]["f"] == {"mom20": 1.5} and "features" not in rs[0]
     assert rs[1]["f"] == {} and "features" not in rs[1], "解析失敗照舊給空 dict"

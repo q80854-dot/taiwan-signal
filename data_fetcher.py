@@ -2495,6 +2495,8 @@ def collect_inst_daily(date_str: str, store):
         return 0, st
     iso = f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:]}"
     n = store.upsert_inst_daily(iso, res)
+    if not n:      # 12/26 階段 1：有抓到資料但寫不進資料庫＝失敗，不記成功來源
+        return 0, "error"
     try:   # 記下這一天是哪個來源寫進資料庫的（日後查錯、交叉核對用）
         store.set_meta(f"inst_source:{iso}", {"source": src, "n": n, "at": time.time()})
     except Exception:
@@ -2595,7 +2597,7 @@ def backfill_inst_daily(store, want_days: int = 30, include_today: bool = True) 
     if errors >= 2:
         try:
             from telegram_bot import send_alert
-            send_alert(f"⚠️ 三大法人(T86)回補：過去 {errors} 個交易日連線/解析失敗（{'、'.join(error_days[:5])}），"
+            send_alert(f"⚠️ 三大法人(T86)回補：過去 {errors} 個交易日連線/解析/寫入失敗（{'、'.join(error_days[:5])}），"
                        f"可能 TWSE 擋 Render IP 或端點改版，請留意資料缺口。")
         except Exception as _e:
             logger.warning(f"backfill_inst_daily 告警失敗: {_e}")

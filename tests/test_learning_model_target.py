@@ -34,10 +34,10 @@ def test_champion_target_uses_only_final_rows_and_champion_exit_date():
         _insert("2026-10-02", 0.9, None, "provisional", None, prov=0.7)   # 仍有部位在場：暫估不得入訓練
         _insert("2026-10-05", 0.9, None, "no_fresh_price", None)          # 無法定案
         mine = [r for r in lm._rows("buy", "champion") if r["bar_date"] in ("2026-10-01", "2026-10-02", "2026-10-05")
-                and r.get("features") == "{}"]
+                and r.get("fnum") == {}]
         assert [(r["bar_date"], r["r_multiple"], r["exit_date"]) for r in mine] == [("2026-10-01", 1.8, "2026-10-09")]
         # research 目標不變：三筆都在，標籤是單次出場 R、實現日是 Research 的 exit_date
-        res = [r for r in lm._rows("buy") if r.get("features") == "{}"
+        res = [r for r in lm._rows("buy") if r.get("fnum") == {}
                and r["bar_date"] in ("2026-10-01", "2026-10-02", "2026-10-05")]
         assert len(res) == 3 and all(r["r_multiple"] == 0.9 and r["exit_date"] == "2026-10-03" for r in res)
     finally:
