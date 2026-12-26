@@ -1,0 +1,163 @@
+"""2026-12-27 站主操作紀錄（總帳 19）：掃描、補發、重建報告、資安處置、後台登入等動作，誰在什麼時候做、結果如何。
+
+只能新增：資料庫觸發器擋掉修改與刪除；每一列用伺服器金鑰（只在環境變數）簽章並串接上一列，
+被改、被刪、被插入都驗得出來。只記動作名稱、路由樣板與結果，不記參數、代號、IP、密碼或信箱。
+寫入失敗不擋站主的操作（只記錯誤日誌）；交易相關的稽核另在 trading_auth，兩者互不影響。
+"""
+import hashlib
+import hmac
+import json
+import logging
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Dict, List
+
+logger = logging.getLogger(__name__)
+_HEAD = "owner_audit_head"
+_ready = {"ok": False, "ro": False}
+_lock = threading.Lock()
+_DDL = """CREATE TABLE IF NOT EXISTS owner_audit (
+    n BIGINT PRIMARY KEY, at TEXT, action TEXT, route TEXT, result TEXT, kid TEXT, prev TEXT, h TEXT
+);"""
+_RO_SQLITE = """
+CREATE TRIGGER IF NOT EXISTS owner_audit_no_update BEFORE UPDATE ON owner_audit
+    BEGIN SELECT RAISE(ABORT, 'owner_audit is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS owner_audit_no_delete BEFORE DELETE ON owner_audit
+    BEGIN SELECT RAISE(ABORT, 'owner_audit is append-only'); END;
+"""
+_RO_PG = """
+CREATE OR REPLACE FUNCTION owner_audit_append_only() RETURNS trigger AS $$
+BEGIN RAISE EXCEPTION 'owner_audit is append-only'; END $$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS owner_audit_no_change ON owner_audit;
+CREATE TRIGGER owner_audit_no_change BEFORE UPDATE OR DELETE ON owner_audit
+    FOR EACH ROW EXECUTE FUNCTION owner_audit_append_only();
+DROP TRIGGER IF EXISTS owner_audit_no_truncate ON owner_audit;
+CREATE TRIGGER owner_audit_no_truncate BEFORE TRUNCATE ON owner_audit
+    FOR EACH STATEMENT EXECUTE FUNCTION owner_audit_append_only();
+"""
+
+
+def _store():
+    from state_store import store
+    return store
+
+
+def _key() -> bytes:
+    import members
+    return hmac.new(members._key(), b"owner-audit-v1", hashlib.sha256).digest()
+
+
+def _kid() -> str:
+    """金鑰代號：換過登入金鑰後，舊列的簽章驗不了，要能分辨「換過金鑰」和「被改動」。"""
+    return hashlib.sha256(b"kid|" + _key()).hexdigest()[:8]
+
+
+def _mac(*row) -> str:
+    return hmac.new(_key(), json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode(), hashlib.sha256).hexdigest()
+
+
+def _ensure() -> None:
+    if not _ready["ok"]:
+        with _store()._conn() as conn:
+            conn.executescript(_DDL)
+        _ready["ok"] = True
+    if not _ready["ro"]:
+        from state_store import USE_PG
+        try:
+            with _store()._conn() as conn:
+                conn.executescript(_RO_PG if USE_PG else _RO_SQLITE)
+            _ready["ro"] = True
+        except Exception as e:                    # 觸發器建不起來仍有簽章與鏈結可驗；下次再試
+            logger.error(f"owner_audit 只能新增的保護建立失敗：{type(e).__name__}")
+
+
+def write(action: str, route: str = "", result: str = "ok") -> bool:
+    """記一筆。寫不進去回 False，不拋例外。"""
+    try:
+        _ensure()
+        with _lock:                               # 同程序排隊；部署重疊時另一個實例搶到同一個序號 → 主鍵衝突，重讀再試
+            for i in range(5):
+                try:
+                    with _store()._conn() as conn:
+                        r = conn.execute("SELECT n, h FROM owner_audit ORDER BY n DESC LIMIT 1").fetchone()
+                        n, prev = (int(r["n"]) + 1, r["h"]) if r else (1, "")
+                        at = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
+                        row = (n, at, str(action)[:40], str(route)[:80], str(result)[:20], _kid(), prev)
+                        h = _mac(*row)
+                        conn.execute("INSERT INTO owner_audit (n, at, action, route, result, kid, prev, h) "
+                                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (*row, h))
+                    break
+                except Exception:
+                    if i == 4:
+                        raise
+                    time.sleep(0.03)
+            st, cur = _store().read_meta(_HEAD)   # 最後一列的錨點：刪掉尾巴時剩下的列仍連得起來，要靠它才看得出來
+            if st == "ok" and isinstance(cur, dict) and int(cur.get("n") or 0) >= n:
+                pass
+            else:
+                _store().set_meta(_HEAD, {"n": n, "h": h})
+        logger.info(f"[AUDIT] #{n}-{h[:8]} action={action} result={result}")      # 日誌另存一份編號，資料庫外也有對照
+        return True
+    except Exception as e:
+        logger.error(f"owner_audit 寫入失敗：{type(e).__name__}")
+        return False
+
+
+def verify() -> Dict:
+    """整條驗證：{ok, rows, old_key, broken_at}。old_key＝換過登入金鑰以前、無法驗簽章的筆數（鏈結仍會檢查）。"""
+    _ensure()
+    with _store()._conn() as conn:
+        rows = [dict(r) for r in conn.execute(
+            "SELECT n, at, action, route, result, kid, prev, h FROM owner_audit ORDER BY n").fetchall()]
+    kid, prev, old, newest = _kid(), "", 0, False
+    for i, r in enumerate(rows, 1):
+        same = r["kid"] == kid
+        newest = newest or same
+        bad = int(r["n"]) != i or (r["prev"] or "") != prev or (newest and not same)   # 舊金鑰的列不可能出現在新金鑰之後
+        if not bad and same:
+            bad = not hmac.compare_digest(str(r["h"]), _mac(i, r["at"], r["action"], r["route"], r["result"], r["kid"], r["prev"] or ""))
+        if bad:
+            return {"ok": False, "rows": len(rows), "old_key": old, "broken_at": i}
+        old += 0 if same else 1
+        prev = r["h"]
+    st, hv = _store().read_meta(_HEAD)
+    if st == "error":
+        return {"ok": None, "rows": len(rows), "old_key": old, "broken_at": None}      # 這次無法確認，不當成被改
+    if isinstance(hv, dict):
+        an = int(hv.get("n") or 0)
+        if an > len(rows) or (an and str(hv.get("h")) != str(rows[an - 1]["h"])):
+            return {"ok": False, "rows": len(rows), "old_key": old, "broken_at": min(an, len(rows) + 1)}
+    elif rows:
+        return {"ok": None, "rows": len(rows), "old_key": old, "broken_at": None}      # 錨點不見：鏈結完整，但無法確認尾端
+    return {"ok": True, "rows": len(rows), "old_key": old, "broken_at": None}
+
+
+NAMES = {"admin_login": "登入後台", "admin_login_fail": "後台密碼輸錯", "admin_logout": "登出後台", "force_scan": "手動掃描",
+         "backfill_run": "回填歷史資料", "test_telegram": "測試通知", "revenue_refresh": "更新月營收", "report_rebuild": "重建報告",
+         "delivery_resend": "補發通知", "crawler_feedback": "抓取事件回饋", "crawler_decide": "抓取學習提議決定",
+         "notify_prefs_update": "變更通知設定", "revoke_admin_sessions": "登出所有後台登入", "backfill_champion_r": "回填 R 值",
+         "tools": "維運動作（未知）", "tools_clear_cache": "清除快取", "tools_refresh_universe": "更新股票清單",
+         "tools_warm_finmind": "預熱 FinMind 資料", "tools_recheck_holiday": "重新判斷休市", "tools_resolve_shadow": "結算影子訊號",
+         "tools_scan": "手動掃描", "backup_verify": "驗證備份", "learning_promote": "採用學習模型",
+         "security_strict_on": "開啟嚴格防護", "security_strict_off": "關閉嚴格防護", "security_clear_bans": "解除所有暫時封鎖",
+         "security_clear_admin_locks": "解除後台密碼鎖定", "security_revoke_admin": "登出所有後台登入",
+         "security_trust_login": "確認可疑登入是自己", "security_forget_devices": "重設站主常用裝置",
+         "security_mail_mode": "變更登入通知寄信時機", "security_usage_release": "解除帳號的當日查詢上限"}
+_vc = {"at": 0.0, "r": None}
+
+
+def panel() -> Dict:
+    """資安風控面板用：最近 20 筆＋整條驗證結果（驗證 5 分鐘內共用一次）。"""
+    if _vc["r"] is None or time.monotonic() - _vc["at"] > 300:
+        _vc.update(r=verify(), at=time.monotonic())
+    return {"audit": dict(_vc["r"]),
+            "recent": [dict(r, name=NAMES.get(r["action"]) or ("執行回測" if r["action"].startswith("backtest_") else r["action"]))
+                       for r in recent(20)]}
+
+
+def recent(limit: int = 20) -> List[Dict]:
+    _ensure()
+    with _store()._conn() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT n, at, action, result FROM owner_audit ORDER BY n DESC LIMIT ?", (int(limit),)).fetchall()]

@@ -17,6 +17,7 @@ except Exception:
 warnings.filterwarnings("ignore", message=r"The inplace keyword in DataFrame\.\w+ is deprecated",
                         module=r"yfinance")
 from flask import Flask, Response, jsonify, request, send_from_directory
+from flask import g as _flask_g
 from config import SYSTEM, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_FREE_CHANNEL, TELEGRAM_PAID_CHANNEL
 
 logging.basicConfig(
@@ -1309,16 +1310,45 @@ def _audit(action: str):
         pass
 
 
+def _audit_keep(action: str, resp=None):
+    """站主操作做完後存一筆只能新增的紀錄（owner_audit）；只記動作、路由樣板與結果。"""
+    try:
+        import owner_audit
+        code = resp[1] if isinstance(resp, tuple) and len(resp) > 1 and isinstance(resp[1], int) else getattr(resp, "status_code", 200)
+        rule = request.url_rule.rule if request.url_rule else ""
+        owner_audit.write(action, rule, "error" if resp is None else "ok" if int(code) < 400 else f"http {code}")
+    except Exception as e:
+        logger.warning(f"_audit_keep: {type(e).__name__}")
+
+
+def audit_kept(name: str):
+    """做完（或中途出錯）後把結果存進站主操作紀錄；端點可用 g.audit_name 換成更具體的動作名稱。只記寫入（非 GET）。"""
+    def deco(f):
+        @_wraps(f)
+        def inner(*a, **k):
+            resp = None
+            try:
+                resp = f(*a, **k)
+                return resp
+            finally:
+                if request.method != "GET":
+                    _audit_keep(getattr(_flask_g, "audit_name", None) or name, resp)
+        return inner
+    return deco
+
+
 def owner_action(name: str):
     """機主專屬敏感寫入：owner_required（非機主 403）＋審計 log。"""
     def deco(f):
+        kept = audit_kept(name)(f)
+
         @_wraps(f)
         def inner(*a, **k):
             # ★ 12/05 稽核 SEC-11：站主寫入動作也要求自訂標頭 X-TS（跨站表單／圖片無法帶），與會員寫入一致
             if request.headers.get("X-TS") != "1":
                 return jsonify({"error": "缺少必要的請求標頭"}), 403
             _audit(name)
-            return f(*a, **k)
+            return kept(*a, **k)
         # 2026-12-20 資安稽核：站主敏感寫入（強制掃描、補發、回測、重建報告）也要過後台第二層密碼
         # （ADMIN_AUTH_REQUIRED=1 時生效；沒開時 admin_required 直接放行，行為不變）
         return members.owner_required(admin_auth.admin_required(inner))
@@ -1333,7 +1363,7 @@ import time as _time
 from collections import deque as _deque
 
 _CSP = ("default-src 'self'; "
-        "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
+        "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src https://fonts.gstatic.com data:; "
         "img-src 'self' data: blob:; connect-src 'self'; "

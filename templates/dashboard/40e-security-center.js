@@ -4,7 +4,7 @@ let _secLast=null,_secBusy=false,_secRetry=0;
 const _SEC_ST={on:'已啟用',off:'未啟用',unverified:'站內無法確認'};
 function _secT(t){if(!t)return '—';const d=new Date(Number(t)*1000);if(isNaN(d))return '—';
   return d.toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});}
-function _secClear(){_secLast=null;['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-msg'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+function _secClear(){_secLast=null;['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-opsv','sec-ops','sec-msg'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
   const v=document.getElementById('sec-verdict');if(v){v.removeAttribute('data-lv');v.innerHTML='';}}
 async function fetchSecurity(manual){
   const v=document.getElementById('sec-verdict');if(!v||_secBusy)return;_secBusy=true;if(manual)_secRetry=0;
@@ -56,7 +56,17 @@ function _secRender(d){
     +'</tbody></table>':'<p class="sec-none">—</p>';
   const L=d.log||[];
   document.getElementById('sec-log').innerHTML=L.length?L.map(x=>`<li><time>${escH(_secT(x.at))}</time><span><b>${escH(x.name||x.action||'')}</b>：${escH(x.note||'')}${x.ok===false?'（沒有完成）':''}</span></li>`).join('')
-    :'<li class="sec-none">還沒有處置紀錄。</li>';}
+    :'<li class="sec-none">還沒有處置紀錄。</li>';
+  _secOps(d.ops);}
+// 12/27 站主操作紀錄（owner_audit）：每一筆都簽章串接，改動或刪除都驗得出來
+function _secOps(o){
+  const v=document.getElementById('sec-opsv'),u=document.getElementById('sec-ops');if(!v||!u)return;
+  if(!o){v.textContent='操作紀錄暫時讀不到。';u.innerHTML='';return;}
+  const a=o.audit||{},R=o.recent||[];
+  v.textContent=(a.ok===true?`完整：${a.rows} 筆都沒有被改動或刪除`:a.ok===false?`驗證不通過：第 ${a.broken_at??'—'} 筆起對不上`:'這次無法確認完整性，稍後再看')
+    +(a.old_key?`（其中 ${a.old_key} 筆是更換登入金鑰以前的，只能驗證順序）`:'')+'。登入、掃描、補發、處置都會記，不能修改或刪除。';
+  u.innerHTML=R.length?R.map(x=>`<li><time>${escH(String(x.at||'—').slice(5,16))}</time><span><b>${escH(x.name||x.action||'')}</b>${x.result&&x.result!=='ok'?'：沒有成功':''}</span></li>`).join('')
+    :'<li class="sec-none">還沒有操作紀錄。</li>';}
 // 12/26 登入偵測與分析（login_watch.summary）：缺的一律「—」，不補 0
 const _SEC_MAIL={queued:'已寄通知信',skip_mode:'依設定不寄',skip_gap:'剛寄過，間隔內不重寄',skip_cap:'今天寄信已達上限',
   no_mail:'沒有寄件設定',no_addr:'沒有信箱',baseline_skip:'建立基準，不寄'};

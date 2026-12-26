@@ -3751,6 +3751,8 @@ html[data-theme] .o-card.kl-fs{position:fixed;inset:0;z-index:1200;margin:0;bord
 #sec-panel .sec-log li:first-child{border-top:0}
 #sec-panel .sec-log time{color:var(--t3);font-variant-numeric:tabular-nums}
 #sec-panel .sec-none{margin:0;font-size:12.5px;color:var(--t3)}
+#sec-panel #sec-ops-h{margin:20px 0 0;padding-top:16px;border-top:1px solid var(--line)}
+#sec-panel .sec-opsv{margin:6px 0 8px;font-size:12.5px;line-height:1.7;color:var(--t2)}
 #sec-panel .sec-load{margin:0;color:var(--t3);font-size:13px}
 /* 12/26 登入偵測與分析 */
 #sec-panel .sec-lw{margin-bottom:12px}
@@ -5338,6 +5340,9 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-27（站主操作紀錄與後台鎖定）</b></p>
+          <p>資安風控多了「操作紀錄」：登入後台、輸錯密碼、掃描、補發、重建報告、資安處置等動作，做完就留一筆（時間、動作、有沒有成功），不記 IP、不記密碼。每一筆都簽章並串接上一筆，資料庫也擋掉修改與刪除；被改動、被刪掉會在資安風控顯示緊急。</p>
+          <p>後台密碼輸錯的鎖定改為重啟或部署後照舊，不會因為重啟就歸零；你自己被鎖住時，仍可在資安風控解除。網站可載入的外部程式縮小到只剩圖表程式庫那一個檔案。</p>
           <p><b>2026-12-27（自選股事件提醒）</b></p>
           <p>交易日開盤前，會員的自選股隔天要除權息、或近日有法說會時，站內鈴鐺會有一則彙整通知，每天最多一則，可在個人設定關閉。除權息用官方預告表，法說會用公司公告裡寫明的日期；讀不到官方資料時不發，並通知站主。</p>
           <p><b>2026-12-27（K 線圖重新整理）</b></p>
@@ -5793,6 +5798,9 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
         <section class="sec-box" data-fold0 aria-labelledby="sec-log-h">
           <h3 id="sec-log-h">處置紀錄</h3>
           <ul class="sec-log" id="sec-log"></ul>
+          <h3 id="sec-ops-h">操作紀錄</h3>
+          <p class="sec-opsv" id="sec-opsv"></p>
+          <ul class="sec-log" id="sec-ops" aria-labelledby="sec-ops-h"></ul>
         </section>
       </div>
     </section>
@@ -15373,7 +15381,7 @@ let _secLast=null,_secBusy=false,_secRetry=0;
 const _SEC_ST={on:'已啟用',off:'未啟用',unverified:'站內無法確認'};
 function _secT(t){if(!t)return '—';const d=new Date(Number(t)*1000);if(isNaN(d))return '—';
   return d.toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});}
-function _secClear(){_secLast=null;['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-msg'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+function _secClear(){_secLast=null;['sec-tiles','sec-lw','sec-pr','sec-acts','sec-ctl','sec-log','sec-opsv','sec-ops','sec-msg'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
   const v=document.getElementById('sec-verdict');if(v){v.removeAttribute('data-lv');v.innerHTML='';}}
 async function fetchSecurity(manual){
   const v=document.getElementById('sec-verdict');if(!v||_secBusy)return;_secBusy=true;if(manual)_secRetry=0;
@@ -15425,7 +15433,17 @@ function _secRender(d){
     +'</tbody></table>':'<p class="sec-none">—</p>';
   const L=d.log||[];
   document.getElementById('sec-log').innerHTML=L.length?L.map(x=>`<li><time>${escH(_secT(x.at))}</time><span><b>${escH(x.name||x.action||'')}</b>：${escH(x.note||'')}${x.ok===false?'（沒有完成）':''}</span></li>`).join('')
-    :'<li class="sec-none">還沒有處置紀錄。</li>';}
+    :'<li class="sec-none">還沒有處置紀錄。</li>';
+  _secOps(d.ops);}
+// 12/27 站主操作紀錄（owner_audit）：每一筆都簽章串接，改動或刪除都驗得出來
+function _secOps(o){
+  const v=document.getElementById('sec-opsv'),u=document.getElementById('sec-ops');if(!v||!u)return;
+  if(!o){v.textContent='操作紀錄暫時讀不到。';u.innerHTML='';return;}
+  const a=o.audit||{},R=o.recent||[];
+  v.textContent=(a.ok===true?`完整：${a.rows} 筆都沒有被改動或刪除`:a.ok===false?`驗證不通過：第 ${a.broken_at??'—'} 筆起對不上`:'這次無法確認完整性，稍後再看')
+    +(a.old_key?`（其中 ${a.old_key} 筆是更換登入金鑰以前的，只能驗證順序）`:'')+'。登入、掃描、補發、處置都會記，不能修改或刪除。';
+  u.innerHTML=R.length?R.map(x=>`<li><time>${escH(String(x.at||'—').slice(5,16))}</time><span><b>${escH(x.name||x.action||'')}</b>${x.result&&x.result!=='ok'?'：沒有成功':''}</span></li>`).join('')
+    :'<li class="sec-none">還沒有操作紀錄。</li>';}
 // 12/26 登入偵測與分析（login_watch.summary）：缺的一律「—」，不補 0
 const _SEC_MAIL={queued:'已寄通知信',skip_mode:'依設定不寄',skip_gap:'剛寄過，間隔內不重寄',skip_cap:'今天寄信已達上限',
   no_mail:'沒有寄件設定',no_addr:'沒有信箱',baseline_skip:'建立基準，不寄'};

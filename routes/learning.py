@@ -213,6 +213,7 @@ def api_learning_challengers():
 @_core.app.route("/api/learning/promote", methods=["POST"])
 @_core.members.owner_required
 @_core.admin_auth.admin_required
+@_core.audit_kept("learning_promote")
 def api_learning_promote():
     """站主手動採用某挑戰者為新 champion（方案 B）。需通過資料關卡才會寫入；champion 僅供 shadow
     平行記錄與解釋，不影響即時訊號。CSRF：需 X-TS 標頭。"""

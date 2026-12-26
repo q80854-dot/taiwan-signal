@@ -237,6 +237,14 @@ def snapshot() -> Dict:
             issues.append({"lv": "warn", "text": f"{len(usage['flagged'])} 個帳號今天查詢的個股數量超過提醒門檻（{usage['warn']} 檔）"})
     except Exception as e:
         logger.warning(f"security_center usage: {e}")
+    ops = None
+    try:
+        import owner_audit
+        ops = owner_audit.panel()
+        if ops["audit"].get("ok") is False:
+            issues.append({"lv": "alert", "text": f"站主操作紀錄驗證不通過（第 {ops['audit'].get('broken_at')} 筆起對不上，可能被改動或刪除）"})
+    except Exception as e:
+        logger.warning(f"security_center owner_audit: {type(e).__name__}")
     owner_bind = None
     try:
         import members
@@ -263,6 +271,7 @@ def snapshot() -> Dict:
         "logins": logins,
         "usage": usage,
         "owner_bind": owner_bind,
+        "ops": ops,
         "ai_bots": {"blocked": st.get("ai_bot", 0), "names": len(protect.AI_BOTS)},
         "log": [{"at": r.get("at"), "action": r.get("action"), "name": ACTIONS.get(r.get("action"), r.get("action")),
                  "ok": r.get("ok"), "note": r.get("note")} for r in log if isinstance(r, dict)],

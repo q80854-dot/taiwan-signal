@@ -175,7 +175,7 @@ def test_setup_scheduler_registers_report_retry_only_when_ledger_on(monkeypatch)
     monkeypatch.setenv("REPORT_DELIVERY_LEDGER", "1")
     calls = _run_setup(monkeypatch, running=False)
     ids = sorted(c for c in calls if c not in ("start", "add_listener") and c)
-    assert len(ids) == len(set(ids)) == len(_BASELINE_JOB_IDS) + 1 == 74
+    assert len(ids) == len(set(ids)) == len(_BASELINE_JOB_IDS) + 1 == 76
     assert set(ids) == _BASELINE_JOB_IDS | {"report_delivery_retry"}
 
 

@@ -10,7 +10,7 @@ import sys as _sys
 if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半就回頭讀本模組而失敗，所以直接拒絕（Codex 12/05）
     raise ImportError("routes.* 只能由 app.py 載入：請先 import app")
 import app as _core  # noqa: E402  由 app.py 後段匯入；app 已在 sys.modules（見 app.py 的 setdefault）
-from flask import jsonify, request
+from flask import g, jsonify, request
 
 __all__ = ['api_admin_deliveries', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_diag', 'api_admin_security', 'api_admin_security_act']
 
@@ -223,12 +223,15 @@ def api_admin_tools():
 @_core.app.route("/api/admin/tools", methods=["POST"])
 @_core.members.owner_required
 @_core.admin_auth.admin_required
+@_core.audit_kept("tools")
 def api_admin_tools_run():
     """站主一鍵維運動作。都是對既有功能的包裝，不改資料、可重複執行。"""
     if request.headers.get("X-TS") != "1":
         return jsonify({"error": "請求來源不正確"}), 403
     _body = request.get_json(silent=True)
     action = str((_body if isinstance(_body, dict) else {}).get("action") or "")
+    if action in ("clear_cache", "refresh_universe", "warm_finmind", "recheck_holiday", "resolve_shadow", "revoke_admin_sessions", "scan"):
+        g.audit_name = "revoke_admin_sessions" if action == "revoke_admin_sessions" else "tools_" + action
     import data_fetcher as _df
     try:
         if action == "clear_cache":
@@ -378,6 +381,7 @@ def api_admin_health_watch():
 @_core.app.route("/api/admin/notify_prefs", methods=["GET", "POST"])
 @_core.members.owner_required
 @_core.admin_auth.admin_required
+@_core.audit_kept("notify_prefs_update")
 def api_admin_notify_prefs():
     """站主：通知偏好細化（只影響逐檔訊號推播，不影響每日總結報告）。
     GET 回目前設定；POST（需 X-TS）更新 {min_grade:A/B/C, direction:all/buy/sell, watchlist_only:bool}。"""
@@ -402,6 +406,7 @@ def api_admin_notify_prefs():
 @_core.app.route("/api/admin/backup/verify", methods=["POST"])
 @_core.members.owner_required
 @_core.admin_auth.admin_required
+@_core.audit_kept("backup_verify")
 def api_admin_backup_verify():
     """站主：備份還原驗證——匯出備份 CSV→解析→載入臨時 SQLite，確認筆數一致、可還原。不動正式資料。
     2026-12-04 維運中心：改為 POST＋X-TS（只能由網站按鈕觸發；重新整理網址、預抓不會重跑），並記下這次結果
@@ -604,7 +609,7 @@ def api_admin_security_act():
     except Exception as e:
         _core.logger.warning(f"api_admin_security_act {action[:20]}: {e}")
         return jsonify({"ok": False, "error": "處置沒有完成，請稍後再試"}), 503
-    _core._audit("security_" + action)
+    g.audit_name = "security_" + action
     try:
         with _core._VIEW_LAST_LOCK:
             _core._VIEW_LAST.pop("admin_security", None)

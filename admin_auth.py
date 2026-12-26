@@ -7,7 +7,7 @@
   所以改密碼會讓所有舊登入立刻失效。cookie 為 HttpOnly（網頁腳本讀不到）、Secure、SameSite=Strict。
 - 防暴力破解：同一來源 15 分鐘內錯 5 次、或全站 15 分鐘內錯 30 次就暫時鎖住；每次錯誤另延遲 0.6 秒。
 - 密碼比對使用固定時間比較，避免從回應時間猜密碼。
-注意：限流記在各 worker 記憶體內（重啟會清空），所以請使用夠長的密碼，不要只靠限流。
+注意：限流記在記憶體並存一份到資料庫（12/27 起重啟後鎖定照舊）；仍請使用夠長的密碼，不要只靠限流。
 ★ 2026-12-06 OD-1205-08（TS-005，站主核准）：登入改成「伺服器端可撤銷」的工作階段：
 - cookie 內容 v2.<session id（128-bit 隨機）>.<閒置到期>.<絕對到期>.<簽章>；伺服器資料庫記一列 admin_sess:<id 雜湊>（不存原始 id）。
 - 登出＝刪除該列，舊 cookie 立刻失效（即使被複製到別處也一樣）；站主工具「登出所有後台登入」＝更換撤銷世代，全部失效。
@@ -202,9 +202,60 @@ def _secure():
     return request.headers.get("X-Forwarded-Proto", request.scheme) == "https"
 
 
-def _retry_after(ip):
+# ★ 2026-12-27：失敗紀錄另存一份到資料庫（來源只存雜湊），重啟或部署後鎖定照舊；原本重啟就歸零，等於多送 5 次機會。
+_FAIL_KEY = "admin_fail_state"
+_fail_load = {"ok": False, "try": 0.0}
+_restored = {}                     # 來源雜湊 → 失敗時間（重啟前留下、還沒對應到這次的來源）
+
+
+def _fh(ip):
+    return hmac.new(_key(), ("fail|" + str(ip)).encode(), hashlib.sha256).hexdigest()[:20]
+
+
+def _load_fails():
+    """啟動後第一次用到時載入一次；資料庫讀不到就先用記憶體的（不擋站主登入），30 秒後再試。"""
+    now = time.time()
+    if _fail_load["ok"] or now - _fail_load["try"] < 30:
+        return
+    _fail_load["try"] = now
+    try:
+        st, v = _store().read_meta(_FAIL_KEY)
+        if st == "error":
+            return
+        v = v if isinstance(v, dict) else {}
+        live = lambda ts: [float(t) for t in ts or [] if 0 <= now - float(t) < WINDOW]
+        with _lock:
+            _gfails[:] = sorted(live(v.get("g")) + _gfails)
+            _restored.update({str(h): live(ts) for h, ts in (v.get("ip") or {}).items() if live(ts)})
+            _fail_load["ok"] = True
+    except Exception:
+        pass
+
+
+def _save_fails():
     now = time.time()
     with _lock:
+        ips = {h: list(ts) for h, ts in _restored.items()}
+        for ip, ts in list(_fails.items())[-300:]:
+            h = _fh(ip)
+            ips[h] = ips.get(h, []) + ts
+        doc = {"g": [round(t, 1) for t in _gfails if now - t < WINDOW][-200:],
+               "ip": {h: [round(t, 1) for t in ts if now - t < WINDOW][-20:] for h, ts in ips.items()}}
+        doc["ip"] = {h: ts for h, ts in doc["ip"].items() if ts}
+    try:
+        _store().set_meta(_FAIL_KEY, doc)
+    except Exception:
+        pass
+
+
+def _retry_after(ip):
+    _load_fails()
+    now = time.time()
+    with _lock:
+        if _restored:
+            old = _restored.pop(_fh(ip), None)
+            if old:
+                _fails[ip] = sorted(old + _fails.get(ip, []))
         _gfails[:] = [t for t in _gfails if now - t < WINDOW]
         lst = [t for t in _fails.get(ip, []) if now - t < WINDOW]
         # ★ 2026-11-12（承接 security/hardening-auth-rate-limits 分支）：沒有失敗紀錄的來源不留空殼，
@@ -221,11 +272,16 @@ def _retry_after(ip):
 
 
 def fail_summary():
+    _load_fails()
+    return _fail_summary()
+
+
+def _fail_summary():
     """2026-12-04 維運中心：近 15 分鐘站主密碼登入失敗次數、目前被鎖定的來源數（只回數字，不回 IP）。唯讀。"""
     now = time.time()
     with _lock:
         recent = sum(1 for t in _gfails if now - t < WINDOW)
-        locked = sum(1 for times in _fails.values() if sum(1 for t in times if now - t < WINDOW) >= PER_IP_MAX)
+        locked = sum(1 for times in list(_fails.values()) + list(_restored.values()) if sum(1 for t in times if now - t < WINDOW) >= PER_IP_MAX)
     return {"enabled": bool(REQUIRED and configured()), "recent": recent, "locked": locked,
             "global_locked": recent >= GLOBAL_MAX, "window_min": WINDOW // 60}
 
@@ -234,9 +290,11 @@ def clear_locks() -> int:
     """2026-12-26 資安風控面板：站主手動解除後台密碼的鎖定（例如自己在別台裝置輸錯被鎖）。回傳清掉幾個來源。
     只有已經通過後台密碼的站主呼叫得到；清掉後失敗計數重新開始，上限規則不變。"""
     with _lock:
-        n = len(_fails)
+        n = len(_fails) + len(_restored)
         _fails.clear()
+        _restored.clear()
         _gfails.clear()
+    _save_fails()
     return n
 
 
@@ -277,6 +335,14 @@ def _bg(fn):
     threading.Thread(target=fn, daemon=True, name="admin-fail-alert").start()
 
 
+def _owner_audit(action, result):
+    try:
+        import owner_audit
+        owner_audit.write(action, "/api/admin/" + ("logout" if action == "admin_logout" else "login"), result)
+    except Exception:
+        pass
+
+
 def status():
     return jsonify({"configured": configured() or not REQUIRED, "authed": authed(), "required": REQUIRED})
 
@@ -296,6 +362,8 @@ def login():
     ok = hmac.compare_digest(hashlib.sha256(given.encode()).digest(), hashlib.sha256(_pw().encode()).digest())
     if not ok:
         _record_fail(ip)
+        _save_fails()
+        _owner_audit("admin_login_fail", "http 401")
         _notify_fail()
         try:   # 12/26 登入偵測：同一網段連續輸錯 → 寄信給站主（背景寄、1 小時 1 封）
             import login_watch
@@ -311,6 +379,7 @@ def login():
         _fails_before = 0
     with _lock:
         _fails.pop(ip, None)
+    _save_fails()
     # Codex 12/06 第 3 輪：瀏覽器還帶著上一次的登入（例如上次登出沒成功）→ 先撤銷舊的，撤銷不了就不發新的，
     # 避免舊 cookie 的副本在重新登入後仍然有效。
     if revoke(request.cookies.get(COOKIE, "")) == "unknown":
@@ -322,6 +391,7 @@ def login():
         _store().prune_meta_prefix(_SESS_PREFIX, 7)        # 清掉一週前的舊工作階段紀錄（12 小時絕對期限早已過）
     except Exception:
         pass
+    _owner_audit("admin_login", "ok")
     resp = jsonify({"ok": True})
     _set(resp, tok)
     resp.headers["Cache-Control"] = "no-store"
@@ -404,6 +474,8 @@ def logout():
             resp.status_code = 503
             resp.headers["Cache-Control"] = "no-store"
             return resp
+        if r == "done":
+            _owner_audit("admin_logout", "ok")
     resp = jsonify({"ok": True})
     resp.delete_cookie(COOKIE, path="/")
     return resp
