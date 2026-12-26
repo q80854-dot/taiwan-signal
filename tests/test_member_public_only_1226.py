@@ -139,7 +139,7 @@ def test_instrument_build_skips_analyst_consensus_for_members():
     with open(os.path.join(ROOT, "routes", "research.py"), encoding="utf-8") as f:
         src = f.read()
     body = src[src.index("def _instrument_build("):]
-    gate = body.index('_ro = [] if _core.research_access.allowed() else ["analyst_consensus"]')
+    gate = body.index('_ro = [] if _core.research_access.allowed() else ["analyst_consensus", "news_items", "efficiency_days"]')
     submit = body.index("_futs = {k: _core._rsubmit(fn) for k, fn in _jobs.items()}")
     pop = body.index("_jobs.pop(_k, None)")
     assert gate < pop < submit                        # 身分在送進執行緒池之前就決定（池裡的執行緒沒有請求身分）

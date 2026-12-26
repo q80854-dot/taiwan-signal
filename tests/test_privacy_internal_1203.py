@@ -49,7 +49,7 @@ def test_member_finmind_market_has_no_budget(cl, monkeypatch):
     monkeypatch.setattr(finmind_data, "market_pack", lambda: {"budget_left": 99, "inst": [], "errors": ["x: Expecting value"]})
     _as(cl, "m2@example.com")
     j = cl.get("/api/finmind/market").get_json()
-    assert "budget_left" not in j and j["errors"] == [members._GENERIC_ERR]
+    assert j["research_only"] is True and set(j) == {"ok", "research_only", "error"}   # 12/27：整包只給站主，額度與錯誤原文自然也不外流
 
 
 def test_public_snapshots_hide_errors(cl, monkeypatch):

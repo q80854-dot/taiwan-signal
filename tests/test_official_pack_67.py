@@ -1,6 +1,10 @@
 """#67（2026-12-02）：FinMind 額度不足時，估值／融資融券／外資持股改用證交所、櫃買官方資料補位。
 原則：只用官方、只給最新一期（recent_only）、沒有日期就不猜、不產生近一年區間或 5 日變化。"""
+import pytest
+
 import official_pack as op
+
+pytestmark = pytest.mark.usefixtures("settled_pack")
 
 
 def _fake_lists(monkeypatch, table):

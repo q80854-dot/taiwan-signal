@@ -1548,6 +1548,33 @@ def _official_revenue_overlay(code: str, out: Dict) -> None:
     sec["latest_official"] = True
 
 
+def public_pack(code: str) -> Dict:
+    """會員與訪客的個股補充資料（OWNER-1226-DATA-SCOPE：會員只看公開資料）。完全不查 FinMind，只用證交所、櫃買中心的官方資料。
+    官方有的區塊給最新一期；官方沒有逐股資料的（借券逐日、當沖比、現金流、新聞、逐季指標）列在 research_only，畫面說明原因。"""
+    code = _clean_code(code)
+    if not code:
+        return {"error": "股票代號格式不正確"}
+    import official_pack
+    fund_like = code.startswith("00") or (len(code) == 6 and code.startswith("02"))
+    na = set(_ETF_NA) if fund_like else set()
+    have = set(official_pack.FALLBACKS) | {"margin", "chips"}
+    out: Dict = {"code": code, "source": "證交所、櫃買中心", "at": time.time(), "is_fund": fund_like, "public_only": True}
+    for name in list(SECTIONS) + ["indicators"]:
+        out[name] = {"ok": False, "error": None, **({"na": True} if name in na or (fund_like and name == "indicators") else {})}
+    filled = official_pack.fill(code, out)
+    out["filled_official"] = filled
+    out["research_only"] = [n for n in list(SECTIONS) + ["indicators"] if n not in have and not out[n].get("na")]
+    for n in out["research_only"]:
+        out[n]["research_only"] = True
+    out["insights"] = insights(out)
+    dates = [out[k].get("date") for k in ("chips", "margin", "valuation") if out[k].get("date")]
+    out["latest_date"] = max(dates) if dates else None
+    out["any_stale"] = any(isinstance(v, dict) and v.get("stale") for v in out.values())
+    out["failed"] = [k for k in SECTIONS if k in have and not out[k].get("ok") and not out[k].get("na")]
+    out["retry_after"] = 60 if out["failed"] else None
+    return out
+
+
 def stock_pack(code: str) -> Dict:
     code = _clean_code(code)
     if not code:

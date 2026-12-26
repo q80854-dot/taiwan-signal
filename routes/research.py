@@ -287,12 +287,15 @@ def api_finmind_stock(code: str):
     try:
         import finmind_data as finmind
         # 12/20 載入效能：背景組裝（同一檔同一時間只一份），最多等 5 秒；等不到回上一次成功的（標 stale）或 503 可重試
-        key = f"fmstock:{str(code).upper()}:{'co' if finmind._CACHE_ONLY.get() else 'full'}"
+        # 12/27 OWNER-1226-DATA-SCOPE：會員與訪客只給官方公開資料（不查 FinMind），和站主版分開存
+        _own = _core.research_access.allowed()
+        key = (f"fmstock:{str(code).upper()}:{'co' if finmind._CACHE_ONLY.get() else 'full'}" if _own
+               else f"fmstock-public:{str(code).upper()}")
         try:
-            out, lg = _core._bounded_payload(key, lambda: finmind.stock_pack(code), _core._FMSTOCK_WAIT,
+            out, lg = _core._bounded_payload(key, lambda: (finmind.stock_pack if _own else finmind.public_pack)(code), _core._FMSTOCK_WAIT,
                                              ok=lambda v: isinstance(v, dict) and not v.get("error"))
         except _rb.Pending:
-            return _core._pending_response("FinMind 補充資料")
+            return _core._pending_response("個股補充資料")
         if lg:
             out = dict(out, stale=True, stale_fetched_at=lg.get("fetched_at"))
             _core._no_resp_cache()
@@ -304,7 +307,10 @@ def api_finmind_stock(code: str):
 
 @_core.app.route("/api/finmind/market")
 def api_finmind_market():
-    """大盤三大法人、融資融券、台指期（日盤／夜盤）、期貨三大法人。"""
+    """大盤三大法人、融資融券、台指期（日盤／夜盤）、期貨三大法人。
+    12/27 OWNER-1226-DATA-SCOPE：整包都是 FinMind，只給站主；會員的期貨與選擇權籌碼看 /api/taifex（期交所）。"""
+    if not _core.research_access.allowed():
+        return jsonify(_core.research_access.restricted_payload())
     import req_budget as _rb
     try:
         import finmind_data as finmind
@@ -655,7 +661,7 @@ def _instrument_build(ticker: str) -> dict:
     # FinMind 同時涵蓋上市與上櫃；嚴格對應機構名稱，認不出就不輸出，確保不顯示錯誤數字。市場級「全體法人資金流向」
     # 仍只用證交所 T86 加總（口徑單一），這裡只補「個股」研究頁的逐日買賣超。
     try:
-        if not (out.get("inst") or {}).get("days"):
+        if not (out.get("inst") or {}).get("days") and _core.research_access.allowed():   # 12/27：會員版不用轉載資料；上櫃由官方資料補（public_pack）
             import finmind
             from finmind_data import _valid_raw_date as _vrd2
             fdays = [x for x in (finmind.institutional(code, days=20) or []) if _vrd2(x.get("date"))]
@@ -708,7 +714,8 @@ def _instrument_build(ticker: str) -> dict:
     # ★ 2026-12-26 OWNER-1226-DATA-SCOPE：分析師共識的來源只供站主研究。會員與訪客不查、不回數值，
     # 另在 research_only 列出這一項，畫面據此寫明原因（不顯示成「這檔沒有分析師覆蓋」）。
     # 在這裡（組裝執行緒，帶著請求的身分）先判斷好；子工作跑在執行緒池，拿不到請求的身分。
-    _ro = [] if _core.research_access.allowed() else ["analyst_consensus"]
+    # 12/27：個股新聞與經營效率天數取自 FinMind，同一條規則處理。
+    _ro = [] if _core.research_access.allowed() else ["analyst_consensus", "news_items", "efficiency_days"]
     for _k in _ro:
         _jobs.pop(_k, None)
     out["research_only"] = list(_ro)
