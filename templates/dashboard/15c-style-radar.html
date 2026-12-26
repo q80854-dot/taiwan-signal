@@ -31,6 +31,16 @@
 /* 自訂條件 */
 #page-radar .rd-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 #page-radar .rd-tools:empty{display:none}
+#page-radar .rd-sv{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#page-radar .rd-sv:empty{display:none}
+#page-radar .rd-svc{display:inline-flex;align-items:stretch;min-height:36px;border-radius:12px;background:var(--s1);box-shadow:inset 0 0 0 1px var(--line2)}
+#page-radar .rd-svc.on{box-shadow:inset 0 0 0 2px var(--ink)}
+#page-radar .rd-svc button{border:0;background:none;color:var(--ink);font:600 13px/1.2 var(--sans);padding:0 4px 0 14px;cursor:pointer;border-radius:12px}
+#page-radar .rd-svc small{margin-left:6px;font:400 12px/1 var(--sans);color:var(--t2);font-variant-numeric:tabular-nums}
+#page-radar .rd-svc .x{min-width:36px;padding:0;color:var(--t3);font-size:11px}
+#page-radar .rd-svf{display:flex;flex-wrap:wrap;gap:8px}
+#page-radar .rd-svf input{height:40px;width:180px;padding:0 12px;border:0;border-radius:12px;background:var(--s1);box-shadow:inset 0 0 0 1px var(--line2);color:var(--ink);font:400 16px/1 var(--sans)}
+@media(max-width:1099px){#page-radar .rd-svc,#page-radar .rd-svf input,#page-radar .rd-sv .rd-btn{min-height:44px}#page-radar .rd-svc .x{min-width:44px}}
 #page-radar .rd-search{flex:1 1 240px;display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;border-radius:12px;background:var(--s1);box-shadow:inset 0 0 0 1px var(--line)}
 #page-radar .rd-search:focus-within{box-shadow:inset 0 0 0 2px var(--acc)}
 #page-radar .rd-search svg{flex:none;width:16px;height:16px;fill:none;stroke:var(--t3);stroke-width:2;stroke-linecap:round}

@@ -368,9 +368,35 @@ def remove_group(sub: str, name: str) -> str:
 # 字元多收 "+"（副圖／疊圖分隔；之前會被濾掉，多選的副圖同步到帳號後會整串失效）與 "."（倍數、加速因子的小數）；
 # 長度上限 40 → 400（前端 KL_STR_MAX＝400，全部指標都改參數、疊圖全開、4 個副圖、6 條均線約 300 字）。
 # 2026-12-26 K 線第 1 階段：多了第 6 段（同一指標第 2、3 組的參數）與第 7 段（線的顏色、粗細），上限 400 → 1600（仍受 _PREF_MAX_BYTES 限制）。
-_PREF_KEYS = {"view", "sort", "sort_dir", "theme", "default_grp", "mobile", "density", "marketPalette", "kline"}
+_PREF_KEYS = {"view", "sort", "sort_dir", "theme", "default_grp", "mobile", "density", "marketPalette", "kline", "radar"}
 _PREF_MAX_BYTES = 4000
 _KLINE_MAX = 1600
+_RADAR_MAX = 8            # 基本面雷達存下的篩選條件（12/27）：最多 8 組，加上最長的 kline 仍小於 _PREF_MAX_BYTES
+
+
+def _clean_radar(v) -> list:
+    """基本面雷達的已存條件：逐欄白名單，看不懂的欄位丟掉，沒有名稱的整組丟掉。"""
+    out = []
+    for x in (v if isinstance(v, list) else [])[:_RADAR_MAX]:
+        if not isinstance(x, dict):
+            continue
+        txt = {k: re.sub(r"[\x00-\x1f<>\"'&\\\\]", "", str(x.get(k) or "")).strip()[:12] for k in ("n", "s")}
+        if not txt["n"]:
+            continue
+        row = {"n": txt["n"], "p": re.sub(r"[^a-z]", "", str(x.get("p") or ""))[:10] or "all"}
+        if txt["s"]:
+            row["s"] = txt["s"]
+        if x.get("m") in ("TSE", "OTC"):
+            row["m"] = x["m"]
+        for k in ("y", "e", "d"):              # 年增下限、本益比上限、殖利率下限
+            n = x.get(k)
+            if isinstance(n, (int, float)) and not isinstance(n, bool) and abs(n) <= 1e5:   # NaN／無限大比較必為 False
+                row[k] = round(n, 2)
+        col = re.sub(r"[^a-z]", "", str(x.get("k") or ""))[:8]
+        if col:
+            row["k"], row["o"] = col, 1 if x.get("o") == 1 else -1
+        out.append(row)
+    return out
 
 
 def _sanitize_prefs(raw: dict) -> dict:
@@ -387,6 +413,8 @@ def _sanitize_prefs(raw: dict) -> dict:
             kv = re.sub(r"[^0-9a-z,|+.]", "", str(v))[:_KLINE_MAX]   # 只留數字、小寫字母、逗號、直線、加號、小數點
             if kv:
                 out["kline"] = kv
+        elif k == "radar":
+            out["radar"] = _clean_radar(v)               # 空清單要保留：代表使用者全部刪掉了
         elif k == "marketPalette":
             if v in ("tw", "intl", "acc"):
                 out["marketPalette"] = v

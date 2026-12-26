@@ -30,6 +30,7 @@ addEventListener('pageshow',e=>{if(e.persisted&&_meKey!==null){clearPrivateState
 function clearPrivateState(){
   _sessGen++;
   try{_mw.data=null;}catch(e){}try{_cp.s={};_cp.hit=[];_insNav=null;setHtml('gs-dd','');document.getElementById('gs-dd').classList.remove('on');}catch(e){}try{v5DrClear();_lay={st:'',items:[],rev:0,local:false,msg:'',busy:false};}catch(e){}
+  try{clearTimeout(MyPrefs._t);MyPrefs._ok=false;MyPrefs._server=null;MyPrefs._dirty=null;f7SvDraw();}catch(e){}
   _wl=[];setEl('wl-count-badge',0);
   try{clearInterval(_wlx.t);Object.assign(_wlx,{row:null,news:null,newsAt:0,code:null});}catch(e){}
   try{_events=[];updateEvBadge();}catch(e){}
@@ -969,10 +970,10 @@ var _mw={grp:null,star:null,data:null,sort:{k:'code',d:1},view:'quote',t:null,ed
 function mwSavePref(){try{localStorage.setItem('mwPref',JSON.stringify({view:_mw.view,sort:_mw.sort}));}catch(e){}
   try{MyPrefs.set({view:_mw.view,sort:_mw.sort});}catch(e){}}
 // 會員個人偏好雲端化：登入後把看盤樣式／排序／主題存進帳號，換手機/電腦都一致（未登入仍只用瀏覽器）。
-const MyPrefs={_server:null,_loaded:false,_t:null,
+const MyPrefs={_ok:false,_server:null,_loaded:false,_t:null,
   async load(){try{const r=await fetch('/api/my/prefs',{cache:'no-store'});
     if(r.status===401){this._server=null;this._loaded=true;return;}            // 未登入：維持 localStorage
-    if(r.ok){this._server=(await r.json()).prefs||{};this._loaded=true;this.loadErr=false;this.apply();}
+    if(r.ok){this._server=(await r.json()).prefs||{};this._loaded=true;this._ok=true;this.loadErr=false;this.apply();try{f7SvDraw();}catch(e){}}
     else{this._loaded=true;this.loadErr=true;try{if(window._curPage==='settings')stRender();}catch(e){}}   /* 12/05 會員審查：讀取失敗不能在設定頁顯示「已同步」 */
   }catch(e){this._loaded=true;this.loadErr=true;try{if(window._curPage==='settings')stRender();}catch(e2){}}},
   apply(){const p=this._server||{};
@@ -984,11 +985,13 @@ const MyPrefs={_server:null,_loaded:false,_t:null,
     if(['tw','intl','acc'].includes(p.marketPalette)&&document.documentElement.getAttribute('data-mp')!==p.marketPalette){try{UiPrefs.setMp(p.marketPalette,true);}catch(e){}}
     /* 2026-12-03：K 線設定（均線週期、預設疊圖／副圖、對數座標）跟帳號同步 */
     if(typeof p.kline==='string'&&p.kline){try{KlPrefs.set(KlPrefs.parse(p.kline),true);}catch(e){}}},
-  set(patch){this._server=Object.assign({},this._server||{},patch);               // 合併＋防抖寫回
+  set(patch){this._server=Object.assign({},this._server||{},patch);this._dirty=Object.assign(this._dirty||{},patch);               // 合併＋防抖寫回
     if(this._t)clearTimeout(this._t);this._t=setTimeout(()=>this._flush(),600);},
   /* Codex #285 第 2 輪：寫回帳號失敗不再無聲——提示「已先存在這台瀏覽器」，設定頁也標示未同步（未登入 401 不提示） */
-  async _flush(){let ok=false,quiet=false;const seq=(this._seq=(this._seq||0)+1);   // 只讓最新送出的請求決定同步狀態
-    try{const r=await fetch('/api/my/prefs',{method:'PUT',headers:TS_H,body:JSON.stringify({prefs:this._server})});ok=r.ok;quiet=r.status===401;}catch(e){}
+  /* 12/27：只送這台改過的項目（伺服器會合併），不然舊分頁換個主題會把別台剛存的條件蓋掉；失敗的留著下次一起送 */
+  async _flush(){let ok=false,quiet=false;const send=this._dirty||{};this._dirty=null;const seq=(this._seq=(this._seq||0)+1);   // 只讓最新送出的請求決定同步狀態
+    try{const r=await fetch('/api/my/prefs',{method:'PUT',headers:TS_H,body:JSON.stringify({prefs:send})});ok=r.ok;quiet=r.status===401;}catch(e){}
+    if(!ok&&!quiet)this._dirty=Object.assign({},send,this._dirty||{});
     if(seq!==this._seq)return;
     this.syncErr=!ok&&!quiet;if(ok)this.loadErr=false;
     if(this.syncErr){try{toast('設定沒能同步到帳號，已先存在這台瀏覽器；稍後再調整一次即可重新同步');}catch(e){}}

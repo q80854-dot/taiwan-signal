@@ -32,6 +32,7 @@ async function f7Load(rt){
   rt=rt|0;if(!j&&!(_x7.f||[]).length&&rt<12){if(window._curPage==='radar'){const sk=document.querySelector('#f7-body .skel-wrap');if(sk&&!document.getElementById('f7-wait'))sk.insertAdjacentHTML('afterend','<p id="f7-wait" class="o-lbl" role="status" style="margin-top:12px">正在讀取全市場月營收與估值（重新啟動後第一次較久），稍候自動顯示…</p>');setTimeout(()=>{if(window._curPage==='radar')f7Load(rt+1);},5000);}return;}if(j&&(j.stale||j.valuation_missing||(j.valuation_stale_markets||[]).length))_x6.t['/api/fundamentals_radar?kind=all']=0;   /* 估值缺漏的結果不在瀏覽器留 10 分鐘，下次切回就重抓 */_x7.f=(j&&j.rows)||[];_x7.fc=(j&&j.count)||null;_x7.fvd=(j&&j.valuation_dates)||null;_x7.fvm=!!(j&&j.valuation_missing);_x7.fvmk=(j&&j.valuation_missing_markets)||[];_x7.fvf=(j&&j.valuation_missing_fields)||null;_x7.fvs=(j&&j.valuation_stale_markets)||[];_x7.fErr=!j||!!j.error;
   _x7.fga=(j&&j.generated_at)||null;
   if(!_x7.sel&&_x7.f.length)_x7.sel=_x7.f[0].code;
+  if(f7SvMem()&&MyPrefs._loaded&&!MyPrefs._ok)MyPrefs.load();
   f7Draw();if(!f7Mob())f7Pick(_x7.sel,true);
 }
 function f7Set(k){_x7.fp=k;_f7.lim=f7Pg();const L=f7Sort(f7Filt());if(L.length&&!L.some(r=>r.code===_x7.sel))_x7.sel=L[0].code;f7Draw();if(!f7Mob())f7Pick(_x7.sel,true);}
@@ -57,7 +58,7 @@ function f7Draw(){
   const pr=document.getElementById('f7-pr'),ru=document.getElementById('f7-rules'),el=document.getElementById('f7-body');if(!el)return;
   const A=_x7.f||[],P=F7_P.find(p=>p[0]===_x7.fp)||F7_P[0],L=f7Sort(f7Filt());_f7.L=L;
   pr.innerHTML=F7_P.map(p=>`<button type="button" class="${p[0]===_x7.fp?'on':''}" aria-pressed="${p[0]===_x7.fp}" onclick="f7Set('${p[0]}')"><b>${p[1]}</b><small>${p[2]}</small><span class="n">${f7NA(p[0],A)?'—':A.filter(p[3]).length} 檔</span></button>`).join('');
-  f7Head(A);f7Tools(A);f7Rules(A,L,P);
+  f7Head(A);f7Tools(A);f7Rules(A,L,P);f7SvDraw();
   if(!el.querySelector('.rd-grid')){
     el.innerHTML=`<div id="f7-fail"></div><div class="rd-grid"><div class="rd-main"><section class="o-card rd-mapc" id="f7-mapc"></section><section class="o-card rd-listc" id="f7-listc"></section></div><aside class="o-card rd-side" id="f7-side" aria-label="個股基本面摘要"></aside></div><div class="rd-foot" id="f7-foot"></div><div class="rd-scrim" id="f7-scrim" onclick="f7Sheet(false)"></div>`;
     f7Wire(el);

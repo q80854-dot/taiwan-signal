@@ -37,7 +37,7 @@ const F7_OFF=['mom','pb'];   /* 預設不顯示的欄位（可從「欄位」打
 function f7Cols(){if(!_f7.cols){let v=null;try{v=JSON.parse(localStorage.getItem('f7Cols')||'null');}catch(e){}_f7.cols=Array.isArray(v)?v.filter(k=>F7_COLS.some(c=>c[0]===k)):F7_COLS.map(c=>c[0]).filter(k=>!F7_OFF.includes(k));}
   return F7_COLS.filter(c=>_f7.cols.includes(c[0]));}
 /* 自訂條件（疊在預設條件上）：搜尋、產業、市場、單月年增下限、本益比上限、殖利率下限；沒資料的公司不算符合數值條件 */
-function f7Filt(){const P=F7_P.find(p=>p[0]===_x7.fp)||F7_P[0],q=String(_f7.q||'').trim().toLowerCase(),sec=_f7.sec,mk=_f7.mk,c=_f7.c||{};
+function f7Filt(o){o=o||{fp:_x7.fp,q:_f7.q,sec:_f7.sec,mk:_f7.mk,c:_f7.c};const P=F7_P.find(p=>p[0]===o.fp)||F7_P[0],q=String(o.q||'').trim().toLowerCase(),sec=o.sec,mk=o.mk,c=o.c||{};
   return (_x7.f||[]).filter(r=>P[3](r)&&(!sec||r.sector===sec)&&(!mk||r.mk===mk)&&(!q||String(r.code).toLowerCase().includes(q)||String(r.name||'').toLowerCase().includes(q))
     &&(c.yoy==null||(r.yoy!=null&&r.yoy>=c.yoy))&&(c.pe==null||(r.pe>0&&r.pe<=c.pe))&&(c.yld==null||(r.yield!=null&&!r.yield_anomaly&&r.yield>=c.yld)));}
 function f7Custom(){const o=[],c=_f7.c||{};if(_f7.q)o.push(['q','搜尋：'+_f7.q]);if(_f7.sec)o.push(['sec','產業：'+_f7.sec]);if(_f7.mk)o.push(['mk',f7MkName(_f7.mk)]);
@@ -47,7 +47,28 @@ const f7Tie=(a,b)=>(b.score||0)-(a.score||0)||(b.yoy||0)-(a.yoy||0);
 function f7Sort(L){const k=_f7.sk||'score',d=_f7.sd||-1,col=F7_COLS.find(c=>c[0]===k),g=k==='code'?(r=>String(r.code)):col?col[2]:(r=>r.score);
   return L.map(r=>[g(r),r]).sort((a,b)=>{const x=a[0],y=b[0],xn=x==null||(typeof x==='number'&&!isFinite(x)),yn=y==null||(typeof y==='number'&&!isFinite(y));
     if(xn||yn)return xn&&yn?f7Tie(a[1],b[1]):xn?1:-1;const c=typeof x==='string'?x.localeCompare(y,'zh-Hant'):x-y;return c?c*d:f7Tie(a[1],b[1]);}).map(p=>p[1]);}
-function f7Refresh(){const A=_x7.f||[],P=F7_P.find(p=>p[0]===_x7.fp)||F7_P[0],L=f7Sort(f7Filt());_f7.L=L;f7Rules(A,L,P);f7List(L,A);f7MapDraw();}
+function f7Refresh(){const A=_x7.f||[],P=F7_P.find(p=>p[0]===_x7.fp)||F7_P[0],L=f7Sort(f7Filt());_f7.L=L;f7Rules(A,L,P);f7SvDraw();f7List(L,A);f7MapDraw();}
+// ---------- 我存的條件（12/27）：預設條件＋產業＋市場＋三個數值＋排序存成一組，最多 8 組；會員跟帳號同步，沒登入會員存在這台瀏覽器 ----------
+const F7_SV=8;
+const f7SvMem=()=>!!(_me&&_me.user);
+function f7SvGet(){let a=null;if(f7SvMem())a=(MyPrefs._server||{}).radar;else try{a=JSON.parse(localStorage.getItem('tsRadar')||'[]');}catch(e){}return Array.isArray(a)?a.filter(x=>x&&x.n&&F7_P.some(p=>p[0]===x.p)):[];}
+function f7SvPut(a){if(f7SvMem()){if(!MyPrefs._ok){MyPrefs.load();toast('帳號裡存的條件還沒讀到，請過幾秒再按一次');return false;}MyPrefs.set({radar:a});}
+  else try{localStorage.setItem('tsRadar',JSON.stringify(a));}catch(e){toast('這台瀏覽器不能儲存');return false;}return true;}
+function f7SvNow(n){const c=_f7.c||{},o={n,p:_x7.fp||'all'};if(_f7.sec)o.s=_f7.sec;if(_f7.mk)o.m=_f7.mk;if(c.yoy!=null)o.y=c.yoy;if(c.pe!=null)o.e=c.pe;if(c.yld!=null)o.d=c.yld;o.k=_f7.sk||'score';o.o=_f7.sd===1?1:-1;return o;}
+const f7SvSt=x=>({fp:x.p,sec:x.s||'',mk:x.m||'',c:{yoy:x.y??null,pe:x.e??null,yld:x.d??null}});
+const f7SvKey=x=>JSON.stringify(['p','s','m','y','e','d'].map(k=>x[k]??null));
+function f7SvName(){const c=_f7.c||{},P=F7_P.find(p=>p[0]===_x7.fp);return ([_f7.sec?secS(_f7.sec):'',_x7.fp!=='all'&&P?P[1]:'',c.yoy!=null?'年增'+c.yoy:'',c.pe!=null?'本益比'+c.pe:'',c.yld!=null?'殖利率'+c.yld:'',_f7.mk?f7MkName(_f7.mk):''].filter(Boolean).join(' ')||'我的條件').slice(0,12).trim();}
+function f7SvDraw(){const el=document.getElementById('f7-sv');if(!el)return;const A=_x7.f||[];if(!A.length){el.innerHTML='';return;}
+  const L=f7SvGet(),cur=f7SvKey(f7SvNow('')),on=L.findIndex(x=>f7SvKey(x)===cur),can=on<0&&cur!==f7SvKey({p:'all'});
+  const n=x=>f7NA(x.p,A)||((x.e!=null||x.d!=null)&&_x7.fvm)?'—':f7Filt(f7SvSt(x)).length;
+  const old=document.getElementById('f7-svn');if(_f7.svo&&old&&can&&document.activeElement===old)return;if(!can)_f7.svo=false;
+  el.innerHTML=(L.length?'<span class="rd-cl">我存的條件</span>':f7SvMem()&&MyPrefs._loaded&&!MyPrefs._ok?'<span class="rd-cl">存在帳號裡的條件這次讀不到</span>':'')+L.map((x,i)=>`<span class="rd-svc${i===on?' on':''}"><button type="button" onclick="f7SvUse(${i})" aria-pressed="${i===on}">${v5E(x.n)}<small>${n(x)} 檔</small></button><button type="button" class="x" onclick="f7SvDel(${i})" aria-label="刪除「${v5E(x.n)}」">✕</button></span>`).join('')
+    +(can?_f7.svo?`<form class="rd-svf" onsubmit="event.preventDefault();f7SvAdd()"><input id="f7-svn" maxlength="12" value="${v5E(f7SvName())}" aria-label="條件名稱"><button type="submit" class="rd-btn">儲存</button><button type="button" class="rd-btn" onclick="_f7.svo=false;f7SvDraw()">取消</button></form>`:`<button type="button" class="rd-btn" onclick="_f7.svo=true;f7SvDraw();const i=document.getElementById('f7-svn');i.focus();i.select()">儲存目前條件</button>`:'');}
+function f7SvAdd(){const e=document.getElementById('f7-svn'),n=((e||{}).value||'').replace(/[<>"'&\\]/g,'').trim().slice(0,12);if(!n){if(e)e.focus();return;}
+  const a=f7SvGet(),i=a.findIndex(x=>x.n===n);if(i>=0)a[i]=f7SvNow(n);else{if(a.length>=F7_SV){toast(`最多存 ${F7_SV} 組，請先刪掉一組`);return;}a.push(f7SvNow(n));}
+  if(f7SvPut(a)){_f7.svo=false;if(e)e.blur();toast(_f7.q?`已儲存「${n}」（搜尋文字不會一起存）`:`已儲存「${n}」`);f7SvDraw();}}
+function f7SvDel(i){const a=f7SvGet(),x=a[i];if(x&&f7SvPut(a.filter((_,j)=>j!==i))){toast(`已刪除「${x.n}」`);f7SvDraw();}}
+function f7SvUse(i){const x=f7SvGet()[i];if(!x)return;const s=f7SvSt(x);if(s.sec&&!(_x7.f||[]).some(r=>r.sector===s.sec)){toast(`名單裡目前沒有「${s.sec}」的公司`);return;}Object.assign(_f7,{q:'',sec:s.sec,mk:s.mk,c:s.c,sk:F7_COLS.some(c=>c[0]===x.k)?x.k:'score',sd:x.o===1?1:-1,toolsA:null,svo:false});f7Set(x.p);}
 // ---------- 頁首：一句話說明＋資料日期 ----------
 function f7Head(A){const el=document.getElementById('f7-head');if(!el)return;
   const c={};A.forEach(r=>{if(r.period)c[r.period]=(c[r.period]||0)+1;});const pk=Object.keys(c).sort((a,b)=>c[b]-c[a])[0],v=_x7.fvd||{},vd=v.TSE&&v.TSE===v.OTC?x6Md(v.TSE):[v.TSE&&'上市 '+x6Md(v.TSE),v.OTC&&'上櫃 '+x6Md(v.OTC)].filter(Boolean).join('・')||'—';
