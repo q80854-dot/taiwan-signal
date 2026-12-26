@@ -16,6 +16,13 @@
           每一個處置都會記下來，並用 Telegram 通知你；收到通知但不是你按的，代表後台登入可能外洩，請立刻「登出所有後台登入」並到 Render 更換後台密碼。</p>
         <div class="sec-verdict" id="sec-verdict" aria-live="polite"><p class="sec-load">載入中…</p></div>
         <div class="sec-tiles" id="sec-tiles"></div>
+        <section class="sec-box sec-lw" aria-labelledby="sec-lw-h">
+          <h3 id="sec-lw-h">登入偵測與分析</h3>
+          <p class="sec-help">每次登入都比對：常用裝置、網段（只存雜湊，不存 IP）、瀏覽器與作業系統、平常登入的時段、登入前的失敗次數。
+            0～1 分是「常用」、2～3 分是「新環境」、4 分以上是「可疑」；帳號第一次登入只「建立基準」。
+            新環境與可疑會寄信提醒該帳號本人。站主看得到自己帳號的明細；會員只有次數，看不到是誰。</p>
+          <div id="sec-lw"></div>
+        </section>
         <div class="sec-split">
           <section class="sec-box" aria-labelledby="sec-act-h">
             <h3 id="sec-act-h">處置</h3>

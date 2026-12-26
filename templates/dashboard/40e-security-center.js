@@ -4,7 +4,7 @@ let _secLast=null,_secBusy=false,_secRetry=0;
 const _SEC_ST={on:'已啟用',off:'未啟用',unverified:'站內無法確認'};
 function _secT(t){if(!t)return '—';const d=new Date(Number(t)*1000);if(isNaN(d))return '—';
   return d.toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});}
-function _secClear(){_secLast=null;['sec-tiles','sec-acts','sec-ctl','sec-log','sec-msg'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+function _secClear(){_secLast=null;['sec-tiles','sec-lw','sec-acts','sec-ctl','sec-log','sec-msg'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
   const v=document.getElementById('sec-verdict');if(v){v.removeAttribute('data-lv');v.innerHTML='';}}
 async function fetchSecurity(manual){
   const v=document.getElementById('sec-verdict');if(!v||_secBusy)return;_secBusy=true;if(manual)_secRetry=0;
@@ -34,7 +34,9 @@ function _secRender(d){
     tile('後台密碼輸錯',a.enabled?escH(String(a.recent??'—'))+' 次':'—',a.enabled?`近 ${escH(String(a.window_min||15))} 分鐘；鎖定中的來源 ${escH(String(a.locked||0))} 個`+(a.global_locked?'；全域鎖定中':''):'後台第二層密碼沒有開啟',a.global_locked?'alert':a.locked?'warn':'')
     +tile('會員登入失敗',mf==null?'—':escH(String(mf))+' 次',mf==null?'登入紀錄讀不到':`近 24 小時（${escH(String(d.member_fail_warn||20))} 次以上要留意）`,mf!=null&&mf>=(d.member_fail_warn||20)?'warn':'')
     +tile('封鎖中的來源',escH(String(g.banned_now??'—'))+' 個',`5 分鐘內被拒超過 ${escH(String(lim.ban_denies||'—'))} 次就封鎖 ${escH(String(Math.round((lim.ban_secs||0)/60)))} 分鐘`,g.banned_now?'warn':'')
-    +tile('被限流',escH(String(g.limited??'—'))+' 次',`系統這次啟動後；每 IP 每分鐘 ${escH(String(lim.rate||'—'))} 次、重查詢 ${escH(String(lim.heavy||'—'))} 次`,'');
+    +tile('被限流',escH(String(g.limited??'—'))+' 次',`系統這次啟動後；每 IP 每分鐘 ${escH(String(lim.rate||'—'))} 次、重查詢 ${escH(String(lim.heavy||'—'))} 次`,'')
+    +_secLwTile(d.logins,tile);
+  document.getElementById('sec-lw').innerHTML=_secLw(d.logins);
   const st=lim.strict,sn=(g.strict||{}),nm=(g.normal||{});
   document.getElementById('sec-acts').innerHTML=
     `<div class="sec-act"><b>嚴格防護</b><p>被大量掃描或攻擊時開啟：每 IP 每分鐘 ${escH(String(nm.rate))} → ${escH(String(sn.rate))} 次、重查詢 ${escH(String(nm.heavy))} → ${escH(String(sn.heavy))} 次、被拒 ${escH(String(sn.ban_denies))} 次就封鎖 ${escH(String(Math.round((sn.ban_secs||0)/60)))} 分鐘。到時間自動恢復；一般使用者正常瀏覽不受影響。</p>`
@@ -52,13 +54,58 @@ function _secRender(d){
   const L=d.log||[];
   document.getElementById('sec-log').innerHTML=L.length?L.map(x=>`<li><time>${escH(_secT(x.at))}</time><span><b>${escH(x.name||x.action||'')}</b>：${escH(x.note||'')}${x.ok===false?'（沒有完成）':''}</span></li>`).join('')
     :'<li class="sec-none">還沒有處置紀錄。</li>';}
+// 12/26 登入偵測與分析（login_watch.summary）：缺的一律「—」，不補 0
+const _SEC_MAIL={queued:'已寄通知信',skip_mode:'依設定不寄',skip_gap:'剛寄過，間隔內不重寄',skip_cap:'今天寄信已達上限',
+  no_mail:'沒有寄件設定',no_addr:'沒有信箱',baseline_skip:'建立基準，不寄'};
+const _SEC_LV={normal:'常用',notice:'新環境',suspicious:'可疑',baseline:'建立基準'};
+function _secN(v){return v==null?'—':escH(String(v));}
+function _secLwTile(L,tile){if(!L)return tile('可疑登入','—','登入偵測資料讀不到','');
+  const o=(L.today||{}).owner||{},m=(L.today||{}).member||{};const os=L.owner_susp_24h||0;
+  return tile('可疑登入',`${_secN(os)}／${_secN(m.suspicious)}`,'站主近 24 小時（未確認）／會員今天',os?'alert':(m.suspicious||0)>=3?'warn':'');}
+function _secLw(L){
+  if(!L)return '<p class="sec-none">登入偵測資料讀不到。</p>';
+  const T=L.today||{},Wk=L.week||{},to=T.owner||{},tm=T.member||{},wo=Wk.owner||{},wm=Wk.member||{};
+  const k=(lab,val,sub,lv)=>`<div class="sec-lk"${lv?` data-lv="${lv}"`:''}><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`;
+  const pct=v=>v==null?'—':escH(String(v))+'%';
+  let h='<div class="sec-lks">'
+    +k('站主今天登入',_secN(to.total)+' 次',`新環境 ${_secN(to.notice)}・可疑 ${_secN(to.suspicious)}`,(to.suspicious||0)?'alert':(to.notice||0)?'warn':'')
+    +k('會員今天登入',_secN(tm.total)+' 次',`新環境 ${_secN(tm.notice)}・可疑 ${_secN(tm.suspicious)}`,(tm.suspicious||0)>=3?'warn':'')
+    +k('近 7 天非常用比例',pct(wm.risky_pct)+'／'+pct(wo.risky_pct),'會員／站主（新環境＋可疑 ÷ 已判定）','')
+    +k('近 7 天通知信',_secN(((wo.mail_sent||0)+(wm.mail_sent||0)))+' 封',`失敗 ${_secN((wo.mail_fail||0)+(wm.mail_fail||0))}・`+(L.mail_ready?'寄件已設定':'<em>尚未設定寄件</em>'),L.mail_ready?((wo.mail_fail||0)+(wm.mail_fail||0)?'warn':''):'warn')
+    +k('站主常用環境',L.known?_secN(L.known.devices)+' 台':'—',L.known?`網段 ${_secN(L.known.nets)} 個・累積 ${_secN(L.known.logins)} 次登入`:'讀不到','')
+    +'</div>';
+  const D=L.days||[];
+  if(D.length){const mx=Math.max(1,...D.map(x=>(x.owner||0)+(x.member||0)));
+    h+='<figure class="sec-lbar" aria-label="近 14 天每日登入次數"><figcaption>近 14 天每日登入（深色＝新環境或可疑）</figcaption><div class="sec-lbars">'
+      +D.map(x=>{const t=(x.owner||0)+(x.member||0),r=Math.min(t,x.risky||0);
+        return `<div class="sec-lb" title="${escH(x.d)}：${t} 次，非常用 ${r} 次"><i style="height:${Math.round(t/mx*100)}%"><u style="height:${t?Math.round(r/t*100):0}%"></u></i><small>${escH(x.d.slice(8))}</small></div>`;}).join('')
+      +'</div></figure>';}
+  const S=wo.signals||{},SM=wm.signals||{},WT=L.weights||{};
+  h+='<div class="sec-tw"><table class="sec-lsig"><thead><tr><th>訊號（近 7 天）</th><th>權重</th><th>站主</th><th>會員</th></tr></thead><tbody>'
+    +Object.keys(WT).map(n=>`<tr><td>${escH(n)}</td><td>${escH(String(WT[n]))}</td><td>${_secN(S[n])}</td><td>${_secN(SM[n])}</td></tr>`).join('')
+    +'</tbody></table></div>';
+  const R=L.recent||[];
+  h+='<h4>站主帳號最近的登入</h4>'+(R.length?'<ul class="sec-llog">'+R.map(r=>`<li data-lv="${escH(r.level||'')}"><time>${escH(_secT(r.at))}</time>`
+      +`<span class="sec-lchip" data-lv="${escH(r.level||'')}">${escH(r.level_name||_SEC_LV[r.level]||'—')}${r.trusted?'（已確認是你）':''}</span>`
+      +`<span>${escH(r.via==='admin'?'後台密碼':'Google')}・${escH(r.kind||'—')}</span>`
+      +`<span class="sec-lsub">${r.signals&&r.signals.length?escH(r.signals.join('、')):'沒有異常訊號'}・裝置代號 ${escH(r.dev_code||'—')}・網段代號 ${escH(r.net_code||'—')}・${escH(_SEC_MAIL[r.mail]||'—')}</span></li>`).join('')+'</ul>'
+    :'<p class="sec-none">還沒有站主登入紀錄（這個功能上線後的登入才會記錄）。</p>');
+  const mm=L.mail_mode||{},MM=L.mail_modes||{};
+  const sel=(who)=>`<select id="sec-mm-${who}" aria-label="${who==='owner'?'站主':'會員'}登入通知寄信時機">`+Object.keys(MM).map(x=>`<option value="${escH(x)}"${mm[who]===x?' selected':''}>${escH(MM[x])}</option>`).join('')+'</select>';
+  h+='<div class="sec-lctl">'
+    +`<div class="sec-ctl"><span>站主登入通知</span>${sel('owner')}<button type="button" class="sec-btn" data-sec="mail_mode" data-who="owner">儲存</button></div>`
+    +`<div class="sec-ctl"><span>會員登入通知</span>${sel('member')}<button type="button" class="sec-btn" data-sec="mail_mode" data-who="member">儲存</button></div>`
+    +`<div class="sec-ctl"><button type="button" class="sec-btn" data-sec="trust_login"${L.pending_trust?'':' disabled'}>這次是我</button>`
+    +'<button type="button" class="sec-btn" data-sec="forget_devices" data-danger="1">重設常用裝置</button></div></div>';
+  return h;}
 const _secArm={};
-async function _secDo(btn){const act=btn.dataset.sec,msg=document.getElementById('sec-msg');
-  if(!_secArm[act]){Object.keys(_secArm).forEach(k=>{clearTimeout(_secArm[k].t);if(_secArm[k].b){_secArm[k].b.removeAttribute('data-armed');_secArm[k].b.textContent=_secArm[k].lab;}delete _secArm[k];});
-    _secArm[act]={b:btn,lab:btn.textContent,t:setTimeout(()=>{btn.removeAttribute('data-armed');btn.textContent=_secArm[act]?_secArm[act].lab:btn.textContent;delete _secArm[act];},5000)};
+async function _secDo(btn){const act=btn.dataset.sec,ak=act+(btn.dataset.who||''),msg=document.getElementById('sec-msg');
+  if(!_secArm[ak]){Object.keys(_secArm).forEach(k=>{clearTimeout(_secArm[k].t);if(_secArm[k].b){_secArm[k].b.removeAttribute('data-armed');_secArm[k].b.textContent=_secArm[k].lab;}delete _secArm[k];});
+    _secArm[ak]={b:btn,lab:btn.textContent,t:setTimeout(()=>{btn.removeAttribute('data-armed');btn.textContent=_secArm[ak]?_secArm[ak].lab:btn.textContent;delete _secArm[ak];},5000)};
     btn.setAttribute('data-armed','1');btn.textContent='再按一次確認';if(msg){msg.removeAttribute('data-k');msg.textContent='5 秒內再按一次才會執行。';}return;}
-  clearTimeout(_secArm[act].t);delete _secArm[act];btn.disabled=true;btn.removeAttribute('data-armed');btn.textContent='處理中…';
+  clearTimeout(_secArm[ak].t);delete _secArm[ak];btn.disabled=true;btn.removeAttribute('data-armed');btn.textContent='處理中…';
   const body={action:act};if(act==='strict_on'){const s=document.getElementById('sec-hours');body.hours=Number(s?s.value:3);}
+  if(act==='mail_mode'){body.who=btn.dataset.who;const s=document.getElementById('sec-mm-'+body.who);body.mode=s?s.value:'';}
   try{const r=await fetch('/api/admin/security/act',{method:'POST',headers:{'Content-Type':'application/json','X-TS':'1'},body:JSON.stringify(body)});
     let j={};try{j=await r.json();}catch(e){}
     if(r.status===401){_secClear();if(typeof adLock==='function')adLock(act==='revoke_admin'?'已登出所有後台登入，請重新輸入後台密碼。':'登入已逾時，請重新登入。');return;}

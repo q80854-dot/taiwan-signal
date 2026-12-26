@@ -11,6 +11,9 @@
 - clear_bans：解除所有暫時封鎖（誤擋自己時用）
 - clear_admin_locks：解除後台密碼鎖定
 - revoke_admin：登出所有後台登入（含自己）
+- trust_login：最近一次站主「可疑」登入是自己 → 加入常用裝置（login_watch）
+- forget_devices：清除站主常用裝置紀錄，重新建立基準
+- mail_mode：登入通知寄信時機（站主／會員各自：新環境與可疑才寄、每次登入都寄、不寄）
 
 這裡只顯示數字與狀態，不列出弱點、攻擊路徑或任何 IP。
 """
@@ -30,6 +33,9 @@ ACTIONS = {
     "clear_bans": "解除所有暫時封鎖",
     "clear_admin_locks": "解除後台密碼鎖定",
     "revoke_admin": "登出所有後台登入",
+    "trust_login": "確認可疑登入是自己",
+    "forget_devices": "重設站主常用裝置",
+    "mail_mode": "變更登入通知寄信時機",
 }
 _restored = {"done": False}
 
@@ -74,7 +80,7 @@ def _notify(text: str) -> None:
         logger.debug(f"security_center notify: {e}")
 
 
-def act(action: str, hours: Optional[float] = None) -> Dict:
+def act(action: str, hours: Optional[float] = None, who: Optional[str] = None, mode: Optional[str] = None) -> Dict:
     """執行處置；回傳 {ok, msg}。參數不對丟 ValueError。"""
     if action not in ACTIONS:
         raise ValueError("未知的動作")
@@ -106,6 +112,19 @@ def act(action: str, hours: Optional[float] = None) -> Dict:
     elif action == "revoke_admin":
         ok = bool(admin_auth.revoke_all())
         msg = "已登出所有後台登入（含這個瀏覽器），下次要重新輸入後台密碼" if ok else "撤銷失敗（資料庫無法寫入），請稍後再試"
+    elif action in ("trust_login", "forget_devices", "mail_mode"):
+        import login_watch
+        if action == "trust_login":
+            r = login_watch.trust_recent()
+        elif action == "forget_devices":
+            r = login_watch.forget_owner()
+        else:
+            if who not in ("owner", "member") or mode not in login_watch.MAIL_MODES:
+                raise ValueError("設定值不正確")
+            saved = login_watch.set_mode(who, mode)
+            r = {"ok": saved, "msg": (f"{'站主' if who == 'owner' else '會員'}登入通知改為「{login_watch.MAIL_MODES[mode]}」"
+                                      if saved else "設定沒有存成功（資料庫無法寫入）")}
+        ok, msg = bool(r.get("ok")), r.get("msg", "")
     _log(action, ok, msg)
     _notify(f"🛡 資安風控：{ACTIONS[action]}（{msg}）。不是你本人操作的話，請立刻登出所有後台登入並更換後台密碼。")
     return {"ok": ok, "msg": msg}
@@ -185,6 +204,20 @@ def snapshot() -> Dict:
     for c in ctrls:
         if c["status"] == "off" and c["key"] not in ("trading",):
             issues.append({"lv": "warn", "text": f"未啟用：{c['name']}"})
+    logins = None
+    try:
+        import login_watch
+        logins = login_watch.summary()
+    except Exception as e:
+        logger.warning(f"security_center logins: {e}")
+    if logins:
+        if logins.get("owner_susp_24h"):
+            issues.append({"lv": "alert", "text": f"24 小時內有 {logins['owner_susp_24h']} 次站主帳號可疑登入：是你就按「這次是我」，不是你就立刻登出所有後台登入"})
+        mw = ((logins.get("today") or {}).get("member") or {})
+        if (mw.get("suspicious") or 0) >= 3:
+            issues.append({"lv": "warn", "text": f"今天有 {mw['suspicious']} 次會員可疑登入（已寄信提醒本人）"})
+        if not logins.get("mail_ready"):
+            issues.append({"lv": "warn", "text": "登入通知信沒有寄件設定（Render 的 BACKUP_SMTP_USER／BACKUP_SMTP_PASS），目前只能用 Telegram 通知你"})
     lv = "alert" if any(i["lv"] == "alert" for i in issues) else "warn" if issues else "ok"
     return {
         "at": now, "level": lv, "issues": issues,
@@ -199,6 +232,7 @@ def snapshot() -> Dict:
                   "strict": {"rate": protect.STRICT_RATE, "heavy": protect.STRICT_HEAVY,
                              "ban_denies": protect.STRICT_BAN_DENIES, "ban_secs": protect.STRICT_BAN_SECS}},
         "trading": trading,
+        "logins": logins,
         "log": [{"at": r.get("at"), "action": r.get("action"), "name": ACTIONS.get(r.get("action"), r.get("action")),
                  "ok": r.get("ok"), "note": r.get("note")} for r in log if isinstance(r, dict)],
         "actions": ACTIONS,

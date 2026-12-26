@@ -3540,7 +3540,7 @@ body.kli-on{overflow:hidden}body.kli-on #view-auto-btn{display:none}
 #sec-panel .sec-verdict[data-lv="alert"] .sec-mark{background:var(--alert);border-radius:2px}
 #sec-panel .sec-verdict strong{font-size:16px;color:var(--t1);line-height:1.4}
 #sec-panel .sec-verdict ul{grid-column:2;margin:2px 0 0;padding-left:1.1em;font-size:12.5px;color:var(--t2);line-height:1.7}
-#sec-panel .sec-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
+#sec-panel .sec-tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:12px}
 #sec-panel .sec-tile{border:1px solid var(--line);border-radius:8px;padding:9px 11px;display:flex;flex-direction:column;gap:2px;min-width:0}
 #sec-panel .sec-tile small{font-size:11.5px;color:var(--t2)}
 #sec-panel .sec-tile b{font-size:20px;font-weight:650;color:var(--t1);font-variant-numeric:tabular-nums;line-height:1.25}
@@ -3582,11 +3582,47 @@ body.kli-on{overflow:hidden}body.kli-on #view-auto-btn{display:none}
 #sec-panel .sec-log time{color:var(--t3);font-variant-numeric:tabular-nums}
 #sec-panel .sec-none{margin:0;font-size:12.5px;color:var(--t3)}
 #sec-panel .sec-load{margin:0;color:var(--t3);font-size:13px}
-@media(max-width:1000px){#sec-panel .sec-split{grid-template-columns:1fr}#sec-panel .sec-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* 12/26 登入偵測與分析 */
+#sec-panel .sec-lw{margin-bottom:12px}
+#sec-panel .sec-lw h4{margin:14px 0 6px;font-size:12.5px;color:var(--t1)}
+#sec-panel .sec-lks{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:12px}
+#sec-panel .sec-lk{background:var(--s2);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:1px;min-width:0}
+#sec-panel .sec-lk small{font-size:11px;color:var(--t2)}
+#sec-panel .sec-lk b{font-size:17px;font-weight:650;color:var(--t1);font-variant-numeric:tabular-nums}
+#sec-panel .sec-lk span{font-size:11px;color:var(--t3);line-height:1.45}
+#sec-panel .sec-lk em{font-style:normal;color:var(--warn);font-weight:600}
+#sec-panel .sec-lk[data-lv="warn"] b{color:var(--warn)}#sec-panel .sec-lk[data-lv="alert"] b{color:var(--alert)}
+#sec-panel .sec-lbar{margin:0 0 12px}
+#sec-panel .sec-lbar figcaption{font-size:11.5px;color:var(--t2);margin-bottom:6px}
+#sec-panel .sec-lbars{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:4px;align-items:end;height:72px}
+#sec-panel .sec-lb{display:flex;flex-direction:column;align-items:stretch;height:100%;min-width:0}
+#sec-panel .sec-lb i{display:flex;flex-direction:column;justify-content:flex-end;margin-top:auto;background:var(--line2);border-radius:3px 3px 0 0;min-height:2px;overflow:hidden}
+#sec-panel .sec-lb u{display:block;background:var(--warn)}
+#sec-panel .sec-lb small{font-size:10px;color:var(--t3);text-align:center;font-variant-numeric:tabular-nums;margin-top:3px}
+#sec-panel .sec-lsig td:not(:first-child),#sec-panel .sec-lsig th:not(:first-child){text-align:right;font-variant-numeric:tabular-nums;width:5em}
+#sec-panel .sec-llog{list-style:none;margin:0;padding:0;font-size:12.5px}
+#sec-panel .sec-llog li{display:grid;grid-template-columns:7.5em auto minmax(0,1fr);gap:2px 10px;align-items:baseline;padding:7px 0;border-top:1px solid var(--line)}
+#sec-panel .sec-llog li:first-child{border-top:0}
+#sec-panel .sec-llog time{color:var(--t3);font-variant-numeric:tabular-nums}
+#sec-panel .sec-llog .sec-lsub{grid-column:2/span 2;font-size:11.5px;color:var(--t3);line-height:1.55;overflow-wrap:anywhere}
+#sec-panel .sec-lchip{display:inline-flex;align-items:center;gap:5px;font-weight:600;white-space:nowrap;color:var(--t2)}
+#sec-panel .sec-lchip::before{content:"";width:8px;height:8px;box-sizing:border-box;flex:none;border:1.5px solid var(--t3);border-radius:50%}
+#sec-panel .sec-lchip[data-lv="normal"]{color:var(--ok)}#sec-panel .sec-lchip[data-lv="normal"]::before{background:var(--ok);border:0}
+#sec-panel .sec-lchip[data-lv="notice"]{color:var(--warn)}#sec-panel .sec-lchip[data-lv="notice"]::before{background:var(--warn);border:0;transform:rotate(45deg);border-radius:1px}
+#sec-panel .sec-lchip[data-lv="suspicious"]{color:var(--alert)}#sec-panel .sec-lchip[data-lv="suspicious"]::before{background:var(--alert);border:0;border-radius:1px}
+#sec-panel .sec-lctl{display:flex;flex-wrap:wrap;gap:10px 18px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+#sec-panel .sec-lctl .sec-ctl{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:var(--t2)}
+#sec-panel .sec-lctl select{font:inherit;font-size:12.5px;padding:4px 6px;border:1px solid var(--line2);border-radius:6px;background:var(--s1);color:var(--t1)}
+@media(max-width:1000px){#sec-panel .sec-lks{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){#sec-panel .sec-lks{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #sec-panel .sec-llog li{grid-template-columns:auto minmax(0,1fr)}#sec-panel .sec-llog time{grid-column:1/span 2}
+  #sec-panel .sec-llog .sec-lsub{grid-column:1/span 2}#sec-panel .sec-lbars{gap:2px}}
+@media(max-width:1000px){#sec-panel .sec-split{grid-template-columns:1fr}#sec-panel .sec-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:640px){
   #sec-panel .sec-act{grid-template-columns:1fr}
   #sec-panel .sec-act .sec-ctl{grid-column:1;grid-row:auto;justify-content:flex-start}
   #sec-panel .sec-tile b{font-size:17px}
+  #sec-panel .sec-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
   #sec-panel .sec-log li{grid-template-columns:1fr;gap:0}
   #sec-panel .sec-tw td:first-child{overflow-wrap:anywhere}
   #sec-panel .sec-tw th,#sec-panel .sec-tw td{padding-left:4px;padding-right:4px}
@@ -4871,6 +4907,8 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
           <p>・畫面：手機上 14 天格子不再超出卡片、細節抽屜不再左右超出畫面；資料日期不再被切成兩行。</p>
           <p>・新增「資安風控」面板（系統工具頁最上方，只有站主看得到）：一句話總評＋要留意的事項；後台密碼輸錯次數、會員登入失敗、封鎖中的來源、被限流次數；必要控制是否啟用（站內無法確認的照實標出）；處置紀錄。只顯示數字與狀態，不列 IP、不列帳號。</p>
           <p>・可以直接處置：開啟「嚴格防護」1～24 小時（被大量掃描或攻擊時用：每 IP 每分鐘上限 240→120、重查詢 40→15、被拒 15 次就封鎖 1 小時，到時間自動恢復，重新部署也會接續）、解除所有暫時封鎖、解除後台密碼鎖定、登出所有後台登入。每個按鈕都要按兩次確認，都要站主帳號＋後台密碼，執行後記錄並用 Telegram 通知你；收到通知但不是你按的，請立刻全部登出並更換後台密碼。</p>
+          <p>・登入偵測：每次登入比對這個帳號的常用裝置（隨機裝置代號，只存雜湊）、網段（IP 前段的雜湊，不存 IP）、瀏覽器與作業系統、平常登入時段、登入前的失敗次數，打分數判定「常用／新環境／可疑」（第一次登入只建立基準）。新環境與可疑會寄信到該帳號的 Google 信箱提醒本人（信中不含 IP、提醒不會要你給密碼）；站主帳號預設每次登入都寄，可疑另送 Telegram；後台密碼 15 分鐘內連續輸錯 3 次也會寄信給你。寄件沿用每月備份的 Gmail 設定，沒設定時面板照實標出。</p>
+          <p>・資安風控面板新增「登入偵測與分析」：今天與近 7 天的登入次數、非常用比例、通知信寄出與失敗、14 天每日走勢、各訊號出現次數；站主帳號最近 12 次登入的判定與原因。會員只顯示次數，看不到是誰。可以調整站主／會員的寄信時機、按「這次是我」把可疑登入加入常用、或重設常用裝置。站主的可疑登入不會自動學成常用；會員按「登出所有裝置」或刪除帳號時會清掉他的登入安全紀錄。隱私說明同步寫明新的裝置代號 cookie 與提醒信。</p>
           <p><b>2026-12-26（上線後系統健檢：資料正確性與穩定度修正）</b></p>
           <p>・處置／注意／暫停／變更交易名單：原本 10 個官方來源只要有一個失敗，就和上一份整份取聯集，已解除的股票會一直留在名單上（直到某一輪全部成功）；改為只有負責那一欄的來源失敗時才沿用上一份。</p>
           <p>・FinMind：官方回 200 但內容不是 JSON（維護頁）原本當成「成功、沒有資料」，改算失敗；個股三張財報有一張沒抓到時，不再把不完整的結果寫進資料庫、蓋掉上一份完整的。</p>
@@ -5204,6 +5242,13 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
           每一個處置都會記下來，並用 Telegram 通知你；收到通知但不是你按的，代表後台登入可能外洩，請立刻「登出所有後台登入」並到 Render 更換後台密碼。</p>
         <div class="sec-verdict" id="sec-verdict" aria-live="polite"><p class="sec-load">載入中…</p></div>
         <div class="sec-tiles" id="sec-tiles"></div>
+        <section class="sec-box sec-lw" aria-labelledby="sec-lw-h">
+          <h3 id="sec-lw-h">登入偵測與分析</h3>
+          <p class="sec-help">每次登入都比對：常用裝置、網段（只存雜湊，不存 IP）、瀏覽器與作業系統、平常登入的時段、登入前的失敗次數。
+            0～1 分是「常用」、2～3 分是「新環境」、4 分以上是「可疑」；帳號第一次登入只「建立基準」。
+            新環境與可疑會寄信提醒該帳號本人。站主看得到自己帳號的明細；會員只有次數，看不到是誰。</p>
+          <div id="sec-lw"></div>
+        </section>
         <div class="sec-split">
           <section class="sec-box" aria-labelledby="sec-act-h">
             <h3 id="sec-act-h">處置</h3>
@@ -13817,7 +13862,7 @@ let _secLast=null,_secBusy=false,_secRetry=0;
 const _SEC_ST={on:'已啟用',off:'未啟用',unverified:'站內無法確認'};
 function _secT(t){if(!t)return '—';const d=new Date(Number(t)*1000);if(isNaN(d))return '—';
   return d.toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});}
-function _secClear(){_secLast=null;['sec-tiles','sec-acts','sec-ctl','sec-log','sec-msg'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+function _secClear(){_secLast=null;['sec-tiles','sec-lw','sec-acts','sec-ctl','sec-log','sec-msg'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
   const v=document.getElementById('sec-verdict');if(v){v.removeAttribute('data-lv');v.innerHTML='';}}
 async function fetchSecurity(manual){
   const v=document.getElementById('sec-verdict');if(!v||_secBusy)return;_secBusy=true;if(manual)_secRetry=0;
@@ -13847,7 +13892,9 @@ function _secRender(d){
     tile('後台密碼輸錯',a.enabled?escH(String(a.recent??'—'))+' 次':'—',a.enabled?`近 ${escH(String(a.window_min||15))} 分鐘；鎖定中的來源 ${escH(String(a.locked||0))} 個`+(a.global_locked?'；全域鎖定中':''):'後台第二層密碼沒有開啟',a.global_locked?'alert':a.locked?'warn':'')
     +tile('會員登入失敗',mf==null?'—':escH(String(mf))+' 次',mf==null?'登入紀錄讀不到':`近 24 小時（${escH(String(d.member_fail_warn||20))} 次以上要留意）`,mf!=null&&mf>=(d.member_fail_warn||20)?'warn':'')
     +tile('封鎖中的來源',escH(String(g.banned_now??'—'))+' 個',`5 分鐘內被拒超過 ${escH(String(lim.ban_denies||'—'))} 次就封鎖 ${escH(String(Math.round((lim.ban_secs||0)/60)))} 分鐘`,g.banned_now?'warn':'')
-    +tile('被限流',escH(String(g.limited??'—'))+' 次',`系統這次啟動後；每 IP 每分鐘 ${escH(String(lim.rate||'—'))} 次、重查詢 ${escH(String(lim.heavy||'—'))} 次`,'');
+    +tile('被限流',escH(String(g.limited??'—'))+' 次',`系統這次啟動後；每 IP 每分鐘 ${escH(String(lim.rate||'—'))} 次、重查詢 ${escH(String(lim.heavy||'—'))} 次`,'')
+    +_secLwTile(d.logins,tile);
+  document.getElementById('sec-lw').innerHTML=_secLw(d.logins);
   const st=lim.strict,sn=(g.strict||{}),nm=(g.normal||{});
   document.getElementById('sec-acts').innerHTML=
     `<div class="sec-act"><b>嚴格防護</b><p>被大量掃描或攻擊時開啟：每 IP 每分鐘 ${escH(String(nm.rate))} → ${escH(String(sn.rate))} 次、重查詢 ${escH(String(nm.heavy))} → ${escH(String(sn.heavy))} 次、被拒 ${escH(String(sn.ban_denies))} 次就封鎖 ${escH(String(Math.round((sn.ban_secs||0)/60)))} 分鐘。到時間自動恢復；一般使用者正常瀏覽不受影響。</p>`
@@ -13865,13 +13912,58 @@ function _secRender(d){
   const L=d.log||[];
   document.getElementById('sec-log').innerHTML=L.length?L.map(x=>`<li><time>${escH(_secT(x.at))}</time><span><b>${escH(x.name||x.action||'')}</b>：${escH(x.note||'')}${x.ok===false?'（沒有完成）':''}</span></li>`).join('')
     :'<li class="sec-none">還沒有處置紀錄。</li>';}
+// 12/26 登入偵測與分析（login_watch.summary）：缺的一律「—」，不補 0
+const _SEC_MAIL={queued:'已寄通知信',skip_mode:'依設定不寄',skip_gap:'剛寄過，間隔內不重寄',skip_cap:'今天寄信已達上限',
+  no_mail:'沒有寄件設定',no_addr:'沒有信箱',baseline_skip:'建立基準，不寄'};
+const _SEC_LV={normal:'常用',notice:'新環境',suspicious:'可疑',baseline:'建立基準'};
+function _secN(v){return v==null?'—':escH(String(v));}
+function _secLwTile(L,tile){if(!L)return tile('可疑登入','—','登入偵測資料讀不到','');
+  const o=(L.today||{}).owner||{},m=(L.today||{}).member||{};const os=L.owner_susp_24h||0;
+  return tile('可疑登入',`${_secN(os)}／${_secN(m.suspicious)}`,'站主近 24 小時（未確認）／會員今天',os?'alert':(m.suspicious||0)>=3?'warn':'');}
+function _secLw(L){
+  if(!L)return '<p class="sec-none">登入偵測資料讀不到。</p>';
+  const T=L.today||{},Wk=L.week||{},to=T.owner||{},tm=T.member||{},wo=Wk.owner||{},wm=Wk.member||{};
+  const k=(lab,val,sub,lv)=>`<div class="sec-lk"${lv?` data-lv="${lv}"`:''}><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`;
+  const pct=v=>v==null?'—':escH(String(v))+'%';
+  let h='<div class="sec-lks">'
+    +k('站主今天登入',_secN(to.total)+' 次',`新環境 ${_secN(to.notice)}・可疑 ${_secN(to.suspicious)}`,(to.suspicious||0)?'alert':(to.notice||0)?'warn':'')
+    +k('會員今天登入',_secN(tm.total)+' 次',`新環境 ${_secN(tm.notice)}・可疑 ${_secN(tm.suspicious)}`,(tm.suspicious||0)>=3?'warn':'')
+    +k('近 7 天非常用比例',pct(wm.risky_pct)+'／'+pct(wo.risky_pct),'會員／站主（新環境＋可疑 ÷ 已判定）','')
+    +k('近 7 天通知信',_secN(((wo.mail_sent||0)+(wm.mail_sent||0)))+' 封',`失敗 ${_secN((wo.mail_fail||0)+(wm.mail_fail||0))}・`+(L.mail_ready?'寄件已設定':'<em>尚未設定寄件</em>'),L.mail_ready?((wo.mail_fail||0)+(wm.mail_fail||0)?'warn':''):'warn')
+    +k('站主常用環境',L.known?_secN(L.known.devices)+' 台':'—',L.known?`網段 ${_secN(L.known.nets)} 個・累積 ${_secN(L.known.logins)} 次登入`:'讀不到','')
+    +'</div>';
+  const D=L.days||[];
+  if(D.length){const mx=Math.max(1,...D.map(x=>(x.owner||0)+(x.member||0)));
+    h+='<figure class="sec-lbar" aria-label="近 14 天每日登入次數"><figcaption>近 14 天每日登入（深色＝新環境或可疑）</figcaption><div class="sec-lbars">'
+      +D.map(x=>{const t=(x.owner||0)+(x.member||0),r=Math.min(t,x.risky||0);
+        return `<div class="sec-lb" title="${escH(x.d)}：${t} 次，非常用 ${r} 次"><i style="height:${Math.round(t/mx*100)}%"><u style="height:${t?Math.round(r/t*100):0}%"></u></i><small>${escH(x.d.slice(8))}</small></div>`;}).join('')
+      +'</div></figure>';}
+  const S=wo.signals||{},SM=wm.signals||{},WT=L.weights||{};
+  h+='<div class="sec-tw"><table class="sec-lsig"><thead><tr><th>訊號（近 7 天）</th><th>權重</th><th>站主</th><th>會員</th></tr></thead><tbody>'
+    +Object.keys(WT).map(n=>`<tr><td>${escH(n)}</td><td>${escH(String(WT[n]))}</td><td>${_secN(S[n])}</td><td>${_secN(SM[n])}</td></tr>`).join('')
+    +'</tbody></table></div>';
+  const R=L.recent||[];
+  h+='<h4>站主帳號最近的登入</h4>'+(R.length?'<ul class="sec-llog">'+R.map(r=>`<li data-lv="${escH(r.level||'')}"><time>${escH(_secT(r.at))}</time>`
+      +`<span class="sec-lchip" data-lv="${escH(r.level||'')}">${escH(r.level_name||_SEC_LV[r.level]||'—')}${r.trusted?'（已確認是你）':''}</span>`
+      +`<span>${escH(r.via==='admin'?'後台密碼':'Google')}・${escH(r.kind||'—')}</span>`
+      +`<span class="sec-lsub">${r.signals&&r.signals.length?escH(r.signals.join('、')):'沒有異常訊號'}・裝置代號 ${escH(r.dev_code||'—')}・網段代號 ${escH(r.net_code||'—')}・${escH(_SEC_MAIL[r.mail]||'—')}</span></li>`).join('')+'</ul>'
+    :'<p class="sec-none">還沒有站主登入紀錄（這個功能上線後的登入才會記錄）。</p>');
+  const mm=L.mail_mode||{},MM=L.mail_modes||{};
+  const sel=(who)=>`<select id="sec-mm-${who}" aria-label="${who==='owner'?'站主':'會員'}登入通知寄信時機">`+Object.keys(MM).map(x=>`<option value="${escH(x)}"${mm[who]===x?' selected':''}>${escH(MM[x])}</option>`).join('')+'</select>';
+  h+='<div class="sec-lctl">'
+    +`<div class="sec-ctl"><span>站主登入通知</span>${sel('owner')}<button type="button" class="sec-btn" data-sec="mail_mode" data-who="owner">儲存</button></div>`
+    +`<div class="sec-ctl"><span>會員登入通知</span>${sel('member')}<button type="button" class="sec-btn" data-sec="mail_mode" data-who="member">儲存</button></div>`
+    +`<div class="sec-ctl"><button type="button" class="sec-btn" data-sec="trust_login"${L.pending_trust?'':' disabled'}>這次是我</button>`
+    +'<button type="button" class="sec-btn" data-sec="forget_devices" data-danger="1">重設常用裝置</button></div></div>';
+  return h;}
 const _secArm={};
-async function _secDo(btn){const act=btn.dataset.sec,msg=document.getElementById('sec-msg');
-  if(!_secArm[act]){Object.keys(_secArm).forEach(k=>{clearTimeout(_secArm[k].t);if(_secArm[k].b){_secArm[k].b.removeAttribute('data-armed');_secArm[k].b.textContent=_secArm[k].lab;}delete _secArm[k];});
-    _secArm[act]={b:btn,lab:btn.textContent,t:setTimeout(()=>{btn.removeAttribute('data-armed');btn.textContent=_secArm[act]?_secArm[act].lab:btn.textContent;delete _secArm[act];},5000)};
+async function _secDo(btn){const act=btn.dataset.sec,ak=act+(btn.dataset.who||''),msg=document.getElementById('sec-msg');
+  if(!_secArm[ak]){Object.keys(_secArm).forEach(k=>{clearTimeout(_secArm[k].t);if(_secArm[k].b){_secArm[k].b.removeAttribute('data-armed');_secArm[k].b.textContent=_secArm[k].lab;}delete _secArm[k];});
+    _secArm[ak]={b:btn,lab:btn.textContent,t:setTimeout(()=>{btn.removeAttribute('data-armed');btn.textContent=_secArm[ak]?_secArm[ak].lab:btn.textContent;delete _secArm[ak];},5000)};
     btn.setAttribute('data-armed','1');btn.textContent='再按一次確認';if(msg){msg.removeAttribute('data-k');msg.textContent='5 秒內再按一次才會執行。';}return;}
-  clearTimeout(_secArm[act].t);delete _secArm[act];btn.disabled=true;btn.removeAttribute('data-armed');btn.textContent='處理中…';
+  clearTimeout(_secArm[ak].t);delete _secArm[ak];btn.disabled=true;btn.removeAttribute('data-armed');btn.textContent='處理中…';
   const body={action:act};if(act==='strict_on'){const s=document.getElementById('sec-hours');body.hours=Number(s?s.value:3);}
+  if(act==='mail_mode'){body.who=btn.dataset.who;const s=document.getElementById('sec-mm-'+body.who);body.mode=s?s.value:'';}
   try{const r=await fetch('/api/admin/security/act',{method:'POST',headers:{'Content-Type':'application/json','X-TS':'1'},body:JSON.stringify(body)});
     let j={};try{j=await r.json();}catch(e){}
     if(r.status===401){_secClear();if(typeof adLock==='function')adLock(act==='revoke_admin'?'已登出所有後台登入，請重新輸入後台密碼。':'登入已逾時，請重新登入。');return;}

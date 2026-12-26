@@ -1424,6 +1424,12 @@ def auth_callback():
     resp = redirect("/?login=ok")
     _set_cookie(resp, COOKIE, tok, SESSION_TTL)
     resp.delete_cookie(OAUTH_COOKIE, path="/")
+    try:   # 12/26 登入偵測：比對這個帳號的常用裝置／網段，新環境或可疑就寄信提醒本人（失敗不影響登入）
+        import login_watch
+        _em = claims.get("email", "")
+        login_watch.on_login("google", resp, request, owner=is_owner({"email": _em}), sub=sub, email=_em)
+    except Exception as e:
+        logger.debug(f"login_watch: {type(e).__name__}")
     return resp
 
 
@@ -1454,6 +1460,11 @@ def auth_logout_all():
             conn.execute("INSERT INTO member_status (sub, disabled, sess_ver, login_count) VALUES (?, 0, 1, 0) "
                          "ON CONFLICT (sub) DO UPDATE SET sess_ver=member_status.sess_ver+1", (m["sub"],))
         invalidate_member(m["sub"])
+        try:   # 12/26 登入偵測：登出所有裝置＝懷疑被冒用 → 常用裝置紀錄清空、重新學習
+            import login_watch
+            login_watch.forget_member(m["sub"])
+        except Exception:
+            pass
     resp = jsonify({"ok": True})
     resp.delete_cookie(COOKIE, path="/")
     return resp
@@ -1684,6 +1695,11 @@ def delete_member_data(sub: str):
         logger.error(f"delete_member_data failed: {type(e).__name__}: {e}")
         raise
     invalidate_member(sub)
+    try:   # 12/26 登入偵測：刪除帳號時一併刪掉這個帳號的常用裝置／網段雜湊紀錄
+        import login_watch
+        login_watch.forget_member(sub)
+    except Exception:
+        pass
 
 
 @bp.route("/api/my/account/delete", methods=["POST"])
