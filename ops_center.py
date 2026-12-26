@@ -301,7 +301,7 @@ def security_controls() -> List[Dict]:
     import admin_auth
     fs = admin_auth.fail_summary()
     return [
-        {"key": "admin_pw", "name": "後台第二層密碼",
+        {"key": "admin_pw", "name": "後台第二層密碼（ADMIN_AUTH_REQUIRED）",
          "status": "on" if fs.get("enabled") else "off",
          "how": "在 Render 環境變數把 ADMIN_AUTH_REQUIRED 設成 1，並設好管理密碼變數（至少 8 碼；變數名稱見 docs/ops/TRADING_SECURITY_SETUP.md）"},
         {"key": "google_2sv", "name": "站主 Google 帳號兩步驟驗證", "status": "unverified",
