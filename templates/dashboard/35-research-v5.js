@@ -57,6 +57,9 @@ const v5TkF=t=>{const st=t.length>1?Math.abs(t[1]-t[0]):1,e=Math.floor(Math.log1
 const v5YAx=(t,yPx,f)=>{const L=t.map(f);return t.map((v,i)=>`<span class="v5-yt" style="top:${yPx(v).toFixed(1)}px">${L[i]}</span>`).join('')+`<span class="v5-ysz">${L.reduce((a,x)=>x.length>a.length?x:a,'')}</span>`;};   /* 隱形量尺：軸欄寬度跟著最長刻度，長的負數刻度不會凸出（Codex 第 7 輪 #11） */
 const v5YGr=(t,yPx)=>t.map(v=>`<span class="v5-yg${v===0?' z':''}" style="top:${yPx(v).toFixed(1)}px"></span>`).join('');
 const v5Empty=(t,m)=>`<div class="o-empty" style="min-height:120px"><b>${t}</b><p>${m}</p></div>`;
+/* 12/26 UX-12：讀取失敗一律給「重新讀取」按鈕，act 是固定的函式呼叫字串，不放外部資料 */
+const staleAt=t=>{const n=Number(t);return isFinite(n)&&n>1e9?new Date((n+8*3600)*1000).toISOString().slice(5,16).replace('-','/').replace('T',' '):String(t||'');};
+const failBox=(t,m,act)=>`<div class="o-empty fail-box" role="alert"><b>${t}</b><p>${m}</p><button type="button" class="btn" onclick="${act}">重新讀取</button></div>`;
 const v5NA=m=>v5Empty('資料尚未接上',m);
 /* 官方補位這次重抓失敗、沿用前次資料時的標示（含原本取得時間，台北時間；Codex 第 7 輪 #5） */
 const v5Stale=o=>{if(!o||!o.stale)return '';const t=v5Num(o.fetched_at);let w='';if(t!=null&&t>0){try{w=new Date(t*1000).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});}catch(e){w='';}}return ' · 沿用前次取得'+(w?'（'+v5E(w)+'）':'');};
@@ -143,7 +146,11 @@ function v5Card(cls,title,mt,body,right,extra){return `<section class="o-card ${
   window.v5FixSvgText=(root)=>scan(root,true);window.v5FitWatch=watch;window.v5FitRelease=release;
 })();
 function v5Tl(group,opts,cur){return `<div class="r-tl">${opts.map(([k,n])=>`<button class="${k===cur?'on':''}" onclick="v5Set('${group}','${k}')">${n}</button>`).join('')}</div>`;}
-function v5Set(g,k){_v5[g]=k;if(g==='per'){_v5.zn=null;_v5.zend=0;}if(g==='ov'||g==='sub')v5KlSave();if(g==='tab'){v5Draw();try{window.scrollTo({top:Math.max(0,(document.getElementById('v5-tabs')||{}).offsetTop-70||0),behavior:'smooth'});}catch(e){}}else if(g==='cflow')v5Draw();else v5Chart();}
+/* 12/26 UX-5：分頁列固定在頂端；捲過報價後多一行名稱與價格，換分頁時回到該分頁開頭 */
+let _v5Io=null;
+function v5Stick(){if(_v5Io)_v5Io.disconnect();const t=document.getElementById('v5-top'),b=document.querySelector('.r-stick');if(!t||!b||!window.IntersectionObserver)return;
+  _v5Io=new IntersectionObserver(es=>{const e=es[es.length-1],r=e.rootBounds;b.classList.toggle('stuck',!e.isIntersecting&&!!r&&e.boundingClientRect.top<=r.top);},{root:document.getElementById('content')});_v5Io.observe(t);}
+function v5Set(g,k){_v5[g]=k;if(g==='per'){_v5.zn=null;_v5.zend=0;}if(g==='ov'||g==='sub')v5KlSave();if(g==='tab'){v5Draw();try{if(document.querySelector('.r-stick.stuck'))document.getElementById('v5-top').scrollIntoView({block:'start'});}catch(e){}}else if(g==='cflow')v5Draw();else v5Chart();}
 // 日線 → 週／月 K
 function v5Bars(per){
   /* 2026-12-03：日 K 也改用較長的那份（5 年還原日線，約 1,200 根），才能拉長區間、算 120／240 日均線；沒有長資料就用 1 年 */

@@ -516,8 +516,8 @@ async function fetchNewsWatch(){
     if(!d.codes||!d.codes.length){el.innerHTML='<div class="empty">還沒有自選股。加入自選股後，這裡會顯示它們的最新公告。</div>';return;}
     const _nd=n=>{const a=String(n.date||''),t=String(n.time||'');   /* 官方原始格式 1151202／142320 → 115/12/02 14:23 */
       const dd=rocP(a),tt=/^\d{6}$/.test(t)?`${t.slice(0,2)}:${t.slice(2,4)}`:t;return (dd+' '+tt).trim();};
-    el.innerHTML=d.news.length?d.news.map(n=>`<div class="kv"><span style="color:var(--t3);min-width:112px;flex:none">${escH(_nd(n))}</span><span style="text-align:left;flex:1;font-weight:500;${n.negative?'color:var(--alert)':''}">${n.negative?'⚠ ':''}${escH(n.name||'')}（${escH(n.code||'')}）${escH(n.subject||'')}</span></div>`).join(''):(d.source_ok===false?`<div class="empty">⚠️ 證交所重大訊息來源暫時無法讀取，無法確認追蹤的 ${d.codes.length} 檔今天是否有新公告；恢復後會自動更新。</div>`:`<div class="empty">追蹤的 ${d.codes.length} 檔標的今天都沒有新公告。</div>`);
-  }catch(e){el.innerHTML='<div class="empty">載入失敗</div>';}
+    el.innerHTML=d.news.length?d.news.map(n=>`<button type="button" class="nw-it" onclick="goToInstrument('${jsA(escH(n.code||''))}')"><time title="${escH(_nd(n))}">${escH(newsMd(n.date))}</time><span><b>${escH(n.name||'')} <small>${escH(n.code||'')}</small>${n.negative?' <i class="o-tag alert">留意</i>':''}</b><em>${escH(n.subject||'')}</em></span></button>`).join(''):(d.source_ok===false?`<div class="empty">⚠️ 證交所重大訊息來源暫時無法讀取，無法確認追蹤的 ${d.codes.length} 檔今天是否有新公告；恢復後會自動更新。</div>`:`<div class="empty">追蹤的 ${d.codes.length} 檔標的今天都沒有新公告。</div>`);
+  }catch(e){el.innerHTML=failBox('自選股公告暫時讀不到','連線或伺服器這次沒有回應。','fetchNewsWatch()');}
 }
 // ===== 今日戰報 =====
 function renderMast(d){

@@ -1107,7 +1107,7 @@ async function renderMyWatch(){
   if(!_mw.data)el.innerHTML='<div class="skel-wrap" role="status" aria-label="載入中"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div>';
   const _ok=await mwFetch();
   if(_ok===null)return;                 /* 有更新的請求在路上，由它負責畫面 */
-  if(!_ok){el.innerHTML='<div class="empty">自選股載入失敗，請稍後再試</div>';return;}
+  if(!_ok&&!_mw.data){el.innerHTML=failBox('自選股暫時讀不到','清單還在，只是這次沒有讀到。','renderMyWatch()');return;}   /* 有上一份就照舊畫（頁尾標更新時間），一分鐘後自動再讀 */
   if(!_mw.data.items.length)_mw.open=true;
   mwDraw();
   clearInterval(_mw.t);

@@ -1,0 +1,25 @@
+<style>
+/* 2026-12-26 UI／UX 12 項：個股固定分頁列、公告清單、排行榜手機價格、讀取失敗的重試按鈕 */
+.r-stick{position:sticky;top:0;z-index:30;display:flex;flex-direction:column;background:var(--bg);align-self:stretch;padding-block:6px}
+.r-mini{display:none;align-items:baseline;gap:8px;padding:2px 4px 6px;font-size:14px;line-height:20px;color:var(--ink);white-space:nowrap}
+.r-mini>b:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0}.r-mini i{flex:1}.r-mini span:nth-child(2){color:var(--t3);font-size:12px}
+.r-stick.stuck .r-mini{display:flex}.r-stick.stuck{box-shadow:0 1px 0 var(--line2)}
+.r-stale{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 14px;border-radius:12px;background:var(--s2);font-size:13px;line-height:1.55;color:var(--t2)}
+.fail-box .btn{margin-top:12px;min-height:44px}
+.x6-fail .btn{min-height:32px}
+.nw-it{display:flex;gap:14px;width:100%;padding:12px 4px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.nw-it:last-child{border-bottom:0}.nw-it:hover b{text-decoration:underline}
+.nw-it time{flex:none;width:44px;font:500 13px/20px var(--mono);color:var(--t3)}
+.nw-it>span{min-width:0;flex:1}.nw-it b{display:block;font-weight:600;font-size:14px;line-height:20px;color:var(--ink)}
+.nw-it b small{font:400 12px var(--mono);color:var(--t3)}.nw-it b i{font-style:normal;margin-left:4px}
+.nw-it em{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-style:normal;font-size:13px;line-height:1.55;color:var(--t2);margin-top:2px}
+#news-filter{margin-bottom:6px}
+.k6-px{display:none}
+@media(max-width:640px){
+  html[data-theme]:not(.force-desktop) .k6-t th:last-child,html[data-theme]:not(.force-desktop) .k6-t td:last-child{display:table-cell;width:44px;padding-left:0;padding-right:0}
+  html[data-theme]:not(.force-desktop) .k6-px{display:block;font:500 12px/18px var(--mono);color:var(--t2)}
+  html[data-theme]:not(.force-desktop) .r-stick{margin:0 -12px;padding:4px 12px}
+  html[data-theme]:not(.force-desktop) .r-stick .r-tabs{margin:0;padding:4px 0}
+  html[data-theme]:not(.force-desktop) .x6-fail .btn{min-height:44px}
+}
+</style>
