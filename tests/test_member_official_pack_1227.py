@@ -75,3 +75,23 @@ def test_member_page_does_not_blame_finmind():
     js = dashboard_part("35b-research-v5-data.js")
     assert "const V5_PUB=" in js and "if(fm.public_only){" in js
     assert "roOnly(m)" in dashboard_part("32a-research-kline-fin.js")
+
+
+def test_tpex_blank_table_means_no_company_not_failure(monkeypatch):
+    """12/27：上櫃沒有銀行、金控、保險，櫃買回「只有日期的一列」；不可當成失敗（會讓整份財報表每 10 分鐘重抓）。"""
+    import official_pack as op
+    blank = [{"Date": "1151226", "Year": "", "Season": "", "SecuritiesCompanyCode": "", "CompanyName": ""}]
+    good = [{"Date": "1151226", "Year": "115", "Season": "3", "SecuritiesCompanyCode": "1240", "CompanyName": "X"}]
+    monkeypatch.setattr(op, "_get_list", lambda url, **k: good if url.endswith("_ci") else blank)
+    assert op._fin_rows("basi", "t187ap06", "O") == []
+    m = op._fin_map("t_blank", "t187ap06")
+    assert not m.partial and set(m) == {"1240"}
+    # 有公司代號卻缺年季、多列空白、沒有日期：仍然是格式異常
+    for bad in ([dict(blank[0], SecuritiesCompanyCode="5864")], blank * 2, [dict(blank[0], Date="")]):
+        monkeypatch.setattr(op, "_get_list", lambda url, _b=bad, **k: _b)
+        assert op._fin_rows("basi", "t187ap06", "O") is None
+
+
+def test_boot_warms_member_pack():
+    import app
+    assert "official_pack" in [n for n, _ in app._WARM_STEPS]

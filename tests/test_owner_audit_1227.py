@@ -148,7 +148,7 @@ def test_admin_lock_survives_restart(adm):
 
 
 def test_login_still_works_when_fail_state_unreadable(adm, monkeypatch):
-    monkeypatch.setattr(type(AA._store()), "read_meta", lambda self, k: ("error", None))   # 有測試會換掉 store 物件，以實際使用的為準
+    monkeypatch.setattr(AA._store(), "read_meta", lambda k: ("error", None))   # 有測試會換掉 store 物件或留下實例層的方法，直接換實際使用的那一個
     monkeypatch.setitem(AA._fail_load, "ok", False); monkeypatch.setitem(AA._fail_load, "try", 0.0)   # 其他測試可能已成功讀過
     AA._load_fails()
     assert AA._fail_load["ok"] is False and AA._retry_after("192.0.2.1") == 0

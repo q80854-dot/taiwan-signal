@@ -153,6 +153,16 @@ def _fin_row_ok(r) -> bool:
     return q in ("1", "2", "3", "4") and bool(_qend(r.get("年度") or r.get("Year"), q))
 
 
+def _blank_table(rows) -> bool:
+    """櫃買中心某分區沒有公司時，回的是「只有出表日期、其他全空」的一列（12/27 實測：上櫃銀行、金控、保險、其他）。
+    等同官方空清單；之前當成格式異常，整份財報表只保留 10 分鐘就全部重抓。"""
+    if len(rows) != 1 or not isinstance(rows[0], dict):
+        return False
+    r = rows[0]
+    dated = any(str(r.get(k) or "").strip() for k in ("Date", "出表日期"))
+    return dated and len(r) > 3 and not any(str(v if v is not None else "").strip() for k, v in r.items() if k not in ("Date", "出表日期"))
+
+
 def _fin_rows(kind: str, table: str, market: str) -> Optional[List[Dict]]:
     """回傳該分區的列；抓取失敗回 None（與「官方本來就沒有資料」的空清單區分）。"""
     if market == "L":
@@ -164,6 +174,8 @@ def _fin_rows(kind: str, table: str, market: str) -> Optional[List[Dict]]:
     except Exception as e:
         logger.warning(f"official_pack {table} {market} {kind}: {e}")
         return None
+    if _blank_table(rows):
+        return []
     if not all(_fin_row_ok(r) for r in rows):   # 有任何畸形列就整個分區當失敗（沿用舊列、短效期；Codex 第 7 輪 #4、第 8 輪 #1）
         logger.warning(f"official_pack {table} {market} {kind}: 回應格式異常")
         return None
@@ -712,3 +724,11 @@ def stats(window_sec: int = 3600) -> Dict:
             "missing_rate": round(sum(1 for e in ev if e["missing"]) / n * 100, 1) if n else None,
             "worst_section": worst[0], "worst_missing": worst[1],
             "recent_missing": [{"code": e["code"], "missing": e["missing"]} for e in ev if e["missing"]][-10:]}
+
+
+def warm() -> None:
+    """開機預熱：把會員個股頁用到的全市場官方表先抓好（每份只抓一次，之後照各自時效）。第一位打開的人不用等約一分鐘。"""
+    for f in (income, balance, dividend, valuation):
+        f("2330")
+    margin("2330", "TSE"); margin("6488", "OTC")
+    chips("6488", "OTC")
