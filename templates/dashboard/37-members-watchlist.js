@@ -1000,7 +1000,7 @@ const MyPrefs={_ok:false,_server:null,_loaded:false,_t:null,
     try{if(window._curPage==='settings')stRender();}catch(e){}}};
 try{MyPrefs.load();}catch(e){}
 
-// 會員站內通知（到價提醒）：登入後每分鐘查一次未讀，🔔 下拉顯示；打開即標為已讀。
+// 會員站內通知（到價、自選股除權息與法說會）：登入後每分鐘查一次未讀，🔔 下拉顯示；打開即標為已讀。
 const MyNotif={_t:null,
   async refresh(withAlerts){if(!(_me&&_me.user))return;
     try{const r=await fetch('/api/my/notifications?limit=50',{cache:'no-store'});if(!r.ok)return;const d=await r.json();
@@ -1010,8 +1010,8 @@ const MyNotif={_t:null,
   _render(d){const b=document.getElementById('mnotif');if(b)b.hidden=false;
     const n=d.unread||0,c=document.getElementById('mnotif-cnt');if(c){c.textContent=n>99?'99+':String(n);c.hidden=!n;}
     const m=document.getElementById('mnotif-menu');if(m)m.innerHTML=(d.notes&&d.notes.length)
-      ?d.notes.map(x=>`<div class="mnotif-item${x.read?'':' unread'}" onclick="MyNotif.click('${escA(x.code||'')}')"><div style="font-weight:600;font-size:13px">${escH(x.title||'')}</div><div class="mut" style="font-size:12px">${escH(x.body||'')}</div><div class="mut" style="font-size:11px">${escH(_fbTime(x.at))}</div></div>`).join('')
-      :'<div class="mnotif-empty">還沒有觸發的到價通知</div>';
+      ?d.notes.map(x=>`<div class="mnotif-item${x.read?'':' unread'}" onclick="MyNotif.click('${escA(x.code||'')}','${x.kind==='events'?'calendar':''}')"><div style="font-weight:600;font-size:13px">${escH(x.title||'')}</div><div class="mut" style="font-size:12px">${escH(x.body||'')}</div><div class="mut" style="font-size:11px">${escH(_fbTime(x.at))}</div></div>`).join('')
+      :'<div class="mnotif-empty">還沒有通知</div>';
     const al=this._alerts;if(m&&Array.isArray(al))m.innerHTML+=`<div class="mnotif-set"><div class="mnotif-sh">已設定的提醒（${al.length}）</div>${al.length?al.slice(0,6).map(x=>`<div class="mnotif-item" onclick="MyNotif.click('${escA(x.code||'')}')"><div style="font-size:13px"><b>${escH(x.name||x.code||'')}</b> <span class="mut">${escH(x.code||'')}</span></div><div class="mut" style="font-size:12px">${[x.target!=null?'漲到 '+_fmtN(x.target,2):'',x.stop!=null?'跌到 '+_fmtN(x.stop,2):''].filter(Boolean).join('　')||'—'}</div></div>`).join('')+(al.length>6?`<div class="mnotif-sh" style="text-align:right">還有 ${al.length-6} 個</div>`:''):'<div class="mnotif-empty" style="padding:12px 14px">在自選股任一檔按「到價提醒」設定提醒價</div>'}<button class="mnotif-mg" onclick="MyNotif.manage()">管理到價提醒</button></div>`;},
   manage(){const m=document.getElementById('mnotif-menu');if(m)m.classList.remove('on');go('watchlist');setTimeout(()=>{try{wlxFeedTab('alert');wlxTab('feed');}catch(e){}},300);},/* 12/05 會員審查：手機預設顯示「清單」，要一併切到「動態」才看得到提醒 */
   async toggle(e){if(e)e.stopPropagation();const m=document.getElementById('mnotif-menu');if(!m)return;
@@ -1019,7 +1019,7 @@ const MyNotif={_t:null,
     if(open){m.classList.add('on');await this.refresh(true);this.markRead();}},
   async markRead(){try{await fetch('/api/my/notifications/read',{method:'POST',headers:TS_H,body:'{}'});
     const c=document.getElementById('mnotif-cnt');if(c)c.hidden=true;setTimeout(()=>this.refresh(),500);}catch(e){}},
-  click(code){const m=document.getElementById('mnotif-menu');if(m)m.classList.remove('on');if(code)goToInstrument(code);},
+  click(code,pg){const m=document.getElementById('mnotif-menu');if(m)m.classList.remove('on');if(code)goToInstrument(code);else if(pg)go(pg);},
   start(){if(!(_me&&_me.user))return;this.refresh();if(this._t)clearInterval(this._t);
     this._t=setInterval(()=>{if(!document.hidden)this.refresh();},60000);}};
 document.addEventListener('click',e=>{if(!e.target.closest('#mnotif')){const m=document.getElementById('mnotif-menu');if(m)m.classList.remove('on');}});

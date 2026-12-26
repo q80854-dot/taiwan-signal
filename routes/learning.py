@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402  由 app.py 後段匯入；app 已在 sys.modules（見 app.py 的 setdefault）
 from flask import jsonify, request
 
-__all__ = ['api_learning', 'api_learning_factor_ic', 'api_learning_ablation', 'api_learning_experiments', 'api_learning_backfill_champion_r', 'api_learning_score_calibration', 'api_learning_train', 'api_learning_backup_now', 'api_learning_compete', 'api_learning_models', 'api_learning_explain', 'api_learning_challengers', 'api_learning_promote']
+__all__ = ['api_learning', 'api_learning_factor_ic', 'api_learning_ablation', 'api_learning_experiments', 'api_learning_backfill_champion_r', 'api_learning_score_calibration', 'api_learning_train', 'api_learning_backup_now', 'api_learning_compete', 'api_learning_models', 'api_learning_explain', 'api_learning_challengers', 'api_learning_promote', 'api_learning_weekly', 'api_learning_weekly_decide']
 
 @_core.app.route("/api/learning")
 @_core.members.owner_required
@@ -210,9 +210,39 @@ def api_learning_challengers():
         _core.logger.error(f"api_learning_challengers: {e}", exc_info=True); return jsonify({"error": str(e)}), 500
 
 
+@_core.app.route("/api/learning/weekly")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_learning_weekly():
+    """站主：每週學習摘要與提案卡（只讀，排程每週六產生）。"""
+    try:
+        import weekly_review
+        return jsonify(weekly_review.snapshot())
+    except Exception as e:
+        _core.logger.warning(f"api_learning_weekly: {e}")
+        return jsonify({"error": "每週學習摘要暫時讀不到"}), 503
+
+
+@_core.app.route("/api/learning/weekly/decide", methods=["POST"])
+@_core.owner_action("weekly_decide")
+def api_learning_weekly_decide():
+    """站主對提案卡的決定（同意研究／不採用／改回待決定）。只記錄，不改任何策略設定。"""
+    import weekly_review
+    b = request.get_json(silent=True)
+    b = b if isinstance(b, dict) else {}
+    try:
+        return jsonify(weekly_review.decide(str(b.get("id") or "")[:20], str(b.get("status") or "")))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        _core.logger.warning(f"api_learning_weekly_decide: {e}")
+        return jsonify({"error": "決定沒有存成功，請再按一次"}), 503
+
+
 @_core.app.route("/api/learning/promote", methods=["POST"])
 @_core.members.owner_required
 @_core.admin_auth.admin_required
+@_core.audit_kept("learning_promote")
 def api_learning_promote():
     """站主手動採用某挑戰者為新 champion（方案 B）。需通過資料關卡才會寫入；champion 僅供 shadow
     平行記錄與解釋，不影響即時訊號。CSRF：需 X-TS 標頭。"""

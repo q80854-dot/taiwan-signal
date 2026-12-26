@@ -17,6 +17,7 @@ except Exception:
 warnings.filterwarnings("ignore", message=r"The inplace keyword in DataFrame\.\w+ is deprecated",
                         module=r"yfinance")
 from flask import Flask, Response, jsonify, request, send_from_directory
+from flask import g as _flask_g
 from config import SYSTEM, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_FREE_CHANNEL, TELEGRAM_PAID_CHANNEL
 
 logging.basicConfig(
@@ -257,7 +258,7 @@ from scheduled_jobs import (  # noqa: F401
     BackgroundScheduler, CronTrigger, EVENT_JOB_ERROR, EVENT_JOB_MISSED, pytz, TZ_TAIPEI, scheduler, SCHEDULER_OK,
     job_morning_brief, _REPORT_AI_RETRY_MIN, _REPORT_LABEL, _REPORT_PART_LIMIT, _tg_len, _clusters, _split_report, _push_report_tg, _schedule_report_ai_retry, _schedule_report_ai_retry_inner,
     _report_ai_retry, _report_ai_gave_up, _tw_market_closed_today, job_premarket_report, job_postmarket_report, job_report_boot_catchup, job_prune_ohlcv_hourly,
-    job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, job_premarket_scan,
+    job_weekly_review, job_prune_finmind_persist, job_rescale_open_once, job_premarket_cache_refresh, job_daily_scan, job_premarket_scan,
     _ADDON_RETRY_MAX, job_addon_scan, job_addon_watchdog, _ADDON_SLOTS, _addon_catchup_slots, job_addon_boot_catchup,
     job_consensus_fallback, job_final_boot_catchup, _final_catchup_action, _final_recheck_needed, _scan_lease_busy, _autoretry_run, _autoretry_verify, _mem_hold, _reclaim_loaded, _mem_relief_failed, wire_memory_relief, _final_window_end_dt, _schedule_notice_retry, job_notice_retry, _consensus_enabled, _schedule_done_reread, job_consensus_done_reread,
     job_intraday_check, _append_index_series, _merge_index_last, _INDEX_LAST_LOCK, job_index_tick, job_index_backfill, read_index_intraday, _INDEX_SERIES_LOCK, _take_snapshot, _MIS_LOW, _mis_low_check, _snapshot_users_ok, _hot_alerts_kick,
@@ -267,7 +268,7 @@ from scheduled_jobs import (  # noqa: F401
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, _job_failed_repeat, job_econ_warm, job_market_overview_warm,
     job_llm_usage_flush, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
     job_refresh_universe_if_stale, job_typhoon_watch, job_freshness_poll, _alert_overdue,
-    job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_collect_inst, job_refresh_universe,
+    job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_member_events, job_collect_inst, job_refresh_universe,
     _last_scan_tpe_date, _close_scan_done, _SCAN_AUTORETRY_MAX, _try_autoretry_scan, job_unpushed_boot_check,
     job_scan_boot_catchup, job_shadow_resolve, job_scan_watchdog, job_pre_scan_restart, _HEALTH_WATCH_KEY,
     _HEALTH_ALERT_THROTTLE_SEC, _HEALTH_WARN_RENOTIFY_SEC, _notify_owner, _alert_once, _on_job_error, _MISSED_QUIET,
@@ -470,10 +471,16 @@ def setup_scheduler():
     scheduler.add_job(job_daily_scan,       CronTrigger(hour=16, minute=30, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="daily_scan",       replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     scheduler.add_job(job_scan_watchdog,    CronTrigger(hour=17, minute=0,  day_of_week="mon-fri", timezone=TZ_TAIPEI), id="scan_watchdog",   replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     scheduler.add_job(job_twse_alt_probe, CronTrigger(hour=8, minute=5, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="twse_alt_probe", replace_existing=True, misfire_grace_time=1800, coalesce=True, max_instances=1)
+    # 12/27：會員自選股的除權息、法說會提醒（站內通知，每人每天最多一則）；第二次是補第一次讀不到官方資料的情況
+    scheduler.add_job(job_member_events, CronTrigger(hour=7, minute=38, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="member_events", replace_existing=True, misfire_grace_time=1500, coalesce=True, max_instances=1)
+    scheduler.add_job(job_member_events, CronTrigger(hour=8, minute=12, day_of_week="mon-fri", timezone=TZ_TAIPEI), args=[True], id="member_events_retry", replace_existing=True, misfire_grace_time=2700, coalesce=True, max_instances=1)
     scheduler.add_job(job_collect_inst, CronTrigger(hour="17,19", minute=40, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="collect_inst", replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     # 2026-11-14 記憶體／磁碟稽核：每週清一次 FinMind 持久快取中 40 天以上沒更新的鍵（之後不可能再被讀到）
     scheduler.add_job(job_prune_ohlcv_hourly, CronTrigger(day_of_week="sun", hour=3, minute=47, timezone=TZ_TAIPEI),
                       id="prune_ohlcv_hourly", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
+    # 12/27：每週學習摘要與提案卡（站主）；週六算，週日只補沒算完的
+    scheduler.add_job(job_weekly_review, CronTrigger(day_of_week="sat,sun", hour=10, minute=18, timezone=TZ_TAIPEI),
+                      id="weekly_review", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
     scheduler.add_job(job_prune_finmind_persist, CronTrigger(day_of_week="sun", hour=3, minute=23, timezone=TZ_TAIPEI),
                       id="prune_finmind_persist", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
     # ★ 2026-11-05：全域排程錯誤告警——任何排程工作拋出未捕捉例外都主動 Telegram 通知站主
@@ -1306,16 +1313,45 @@ def _audit(action: str):
         pass
 
 
+def _audit_keep(action: str, resp=None):
+    """站主操作做完後存一筆只能新增的紀錄（owner_audit）；只記動作、路由樣板與結果。"""
+    try:
+        import owner_audit
+        code = resp[1] if isinstance(resp, tuple) and len(resp) > 1 and isinstance(resp[1], int) else getattr(resp, "status_code", 200)
+        rule = request.url_rule.rule if request.url_rule else ""
+        owner_audit.write(action, rule, "error" if resp is None else "ok" if int(code) < 400 else f"http {code}")
+    except Exception as e:
+        logger.warning(f"_audit_keep: {type(e).__name__}")
+
+
+def audit_kept(name: str):
+    """做完（或中途出錯）後把結果存進站主操作紀錄；端點可用 g.audit_name 換成更具體的動作名稱。只記寫入（非 GET）。"""
+    def deco(f):
+        @_wraps(f)
+        def inner(*a, **k):
+            resp = None
+            try:
+                resp = f(*a, **k)
+                return resp
+            finally:
+                if request.method != "GET":
+                    _audit_keep(getattr(_flask_g, "audit_name", None) or name, resp)
+        return inner
+    return deco
+
+
 def owner_action(name: str):
     """機主專屬敏感寫入：owner_required（非機主 403）＋審計 log。"""
     def deco(f):
+        kept = audit_kept(name)(f)
+
         @_wraps(f)
         def inner(*a, **k):
             # ★ 12/05 稽核 SEC-11：站主寫入動作也要求自訂標頭 X-TS（跨站表單／圖片無法帶），與會員寫入一致
             if request.headers.get("X-TS") != "1":
                 return jsonify({"error": "缺少必要的請求標頭"}), 403
             _audit(name)
-            return f(*a, **k)
+            return kept(*a, **k)
         # 2026-12-20 資安稽核：站主敏感寫入（強制掃描、補發、回測、重建報告）也要過後台第二層密碼
         # （ADMIN_AUTH_REQUIRED=1 時生效；沒開時 admin_required 直接放行，行為不變）
         return members.owner_required(admin_auth.admin_required(inner))
@@ -1330,7 +1366,7 @@ import time as _time
 from collections import deque as _deque
 
 _CSP = ("default-src 'self'; "
-        "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
+        "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src https://fonts.gstatic.com data:; "
         "img-src 'self' data: blob:; connect-src 'self'; "

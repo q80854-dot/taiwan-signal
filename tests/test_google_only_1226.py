@@ -242,7 +242,8 @@ def test_usage_watch_keeps_no_readable_codes_and_resets_daily(monkeypatch):
     usage_watch.note("u1", "2330.TW".split(".")[0])
     st = usage_watch._state
     assert len(st["subs"]["u1"]["codes"]) == 1
-    assert all(isinstance(x, int) for x in st["subs"]["u1"]["codes"]) and "2330" not in repr(st["subs"])   # 只留雜湊值
+    # 只留雜湊值；逐一比對值，不用子字串（64 位元雜湊的數字裡偶爾會剛好出現 2330）
+    assert all(isinstance(x, int) and x != 2330 for x in st["subs"]["u1"]["codes"]) and "'2330'" not in repr(st["subs"])
     assert "2330" not in repr(usage_watch.summary()) and "2330" not in repr(usage_watch.flagged())
     k0 = st["key"]
     monkeypatch.setattr(usage_watch, "_today", lambda: "2099-01-01")

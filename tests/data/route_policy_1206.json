@@ -199,5 +199,7 @@
  "PUT /api/my/drawings": "member",
  "PUT /api/my/layouts": "member",
  "PUT /api/my/records": "member",
- "PUT /api/my/prefs": "member"
+ "PUT /api/my/prefs": "member",
+ "GET /api/learning/weekly": "owner",
+ "POST /api/learning/weekly/decide": "owner"
 }
