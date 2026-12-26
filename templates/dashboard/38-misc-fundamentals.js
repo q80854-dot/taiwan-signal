@@ -59,7 +59,7 @@ function sb9Collapse(){if(sb9Mobile()){closeSide();return;}const mini=document.d
 // 桌機預設為圖示列（使用者要求）；按過「固定展開」才記住展開
 /* 外行人首測 #27：沒自己選過時，寬度 ≥1280 預設展開（有文字標籤），較窄才只顯示圖示；按收合鈕後記住選擇 */try{const _v=localStorage.getItem('sb9-pin');if(!(_v==='1'||(_v===null&&window.innerWidth>=1280)))document.documentElement.classList.add('sb9-mini');}catch(e){document.documentElement.classList.add('sb9-mini');}
 document.addEventListener('DOMContentLoaded',sb9PinUI);
-function sb9Settings(e){const u=_me&&_me.user;if(u){if(e)e.stopPropagation();closeSide();acctToggle(e);return;}if(_me&&_me.login_enabled){location.href='/auth/google';return;}closeSide();go('settings');}   /* 2026-12-02：個人化調整集中到設定頁 */
+function sb9Settings(e){const u=_me&&_me.user;if(u){if(e)e.stopPropagation();closeSide();acctToggle(e);return;}if(_me&&_me.login_enabled){loginConsent();return;}closeSide();go('settings');}   /* 2026-12-02：個人化調整集中到設定頁 */
 function sb9User(){const u=_me&&_me.user;const nm=u?String(u.name||u.email||'會員').trim():'訪客';
   setEl('sb9-name',nm);setEl('sb9-plan',u?(u.owner?'站主':'會員'):(_me&&_me.login_enabled?'未登入':'本機模式'));
   setEl('sb9-me',(nm.charAt(0)||'訪').toUpperCase());}

@@ -1347,9 +1347,15 @@ def _security_headers(resp):
     h.setdefault("Cross-Origin-Opener-Policy", "same-origin")
     h.setdefault("Cross-Origin-Resource-Policy", "same-origin")
     h.setdefault("X-Permitted-Cross-Domain-Policies", "none")
+    # 12/26 站主要求「防止資料被抓去做 AI 訓練或被其他平台轉載」：全站宣告保留文字與資料探勘權利（TDM Reservation Protocol），
+    # 並請遵守 X-Robots-Tag 的爬蟲不要把內容拿去訓練；資料端點另外不收錄、不留存。公開頁仍可被搜尋引擎收錄。
+    h.setdefault("tdm-reservation", "1")
     if request.path.startswith(("/api/", "/auth/")):
+        h.setdefault("X-Robots-Tag", "noindex, nofollow, noarchive, noai, noimageai")
         h["Cache-Control"] = "no-store"          # 帶登入狀態的回應不讓瀏覽器或中間代理快取
         h.pop("Server", None)
+    else:
+        h.setdefault("X-Robots-Tag", "noai, noimageai")
     if "text/html" in (resp.content_type or ""):
         h.setdefault("Content-Security-Policy", _CSP)
         # 應用殼（dashboard.html）每次都重新驗證，避免瀏覽器用 12 小時舊快取、部署後看不到新版

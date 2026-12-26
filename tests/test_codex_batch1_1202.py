@@ -101,7 +101,7 @@ def test_owner_fail_open_defaults_closed_in_prod(monkeypatch):
         monkeypatch.setenv("RENDER", "true")
         assert m.viewer_is_owner() is False                             # 正式環境：關登入不等於人人是站主
         monkeypatch.setenv("OWNER_FAIL_OPEN", "1")
-        assert m.viewer_is_owner() is True                              # 明確設定才開
+        assert m.viewer_is_owner() is False                             # 12/26：正式環境設了也沒用（站主只認登入的帳號）
         monkeypatch.delenv("OWNER_FAIL_OPEN")
         monkeypatch.delenv("RENDER")
         monkeypatch.delenv("RENDER_SERVICE_ID", raising=False)

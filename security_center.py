@@ -36,6 +36,7 @@ ACTIONS = {
     "trust_login": "確認可疑登入是自己",
     "forget_devices": "重設站主常用裝置",
     "mail_mode": "變更登入通知寄信時機",
+    "usage_release": "解除帳號的當日查詢上限",
 }
 _restored = {"done": False}
 
@@ -80,7 +81,8 @@ def _notify(text: str) -> None:
         logger.debug(f"security_center notify: {e}")
 
 
-def act(action: str, hours: Optional[float] = None, who: Optional[str] = None, mode: Optional[str] = None) -> Dict:
+def act(action: str, hours: Optional[float] = None, who: Optional[str] = None, mode: Optional[str] = None,
+        target: Optional[str] = None) -> Dict:
     """執行處置；回傳 {ok, msg}。參數不對丟 ValueError。"""
     if action not in ACTIONS:
         raise ValueError("未知的動作")
@@ -125,6 +127,12 @@ def act(action: str, hours: Optional[float] = None, who: Optional[str] = None, m
             r = {"ok": saved, "msg": (f"{'站主' if who == 'owner' else '會員'}登入通知改為「{login_watch.MAIL_MODES[mode]}」"
                                       if saved else "設定沒有存成功（資料庫無法寫入）")}
         ok, msg = bool(r.get("ok")), r.get("msg", "")
+    elif action == "usage_release":
+        import usage_watch
+        if not target or not isinstance(target, str) or len(target) > 64:
+            raise ValueError("沒有指定帳號")
+        ok = usage_watch.release(target)
+        msg = "已解除這個帳號今天的查詢上限（今天不再自動限制，明天重新計算）" if ok else "找不到這個帳號今天的用量紀錄（可能已換日或重新部署）"
     _log(action, ok, msg)
     _notify(f"🛡 資安風控：{ACTIONS[action]}（{msg}）。不是你本人操作的話，請立刻登出所有後台登入並更換後台密碼。")
     return {"ok": ok, "msg": msg}
@@ -218,6 +226,26 @@ def snapshot() -> Dict:
             issues.append({"lv": "warn", "text": f"今天有 {mw['suspicious']} 次會員可疑登入（已寄信提醒本人）"})
         if not logins.get("mail_ready"):
             issues.append({"lv": "warn", "text": "登入通知信沒有寄件設定（Render 的 BACKUP_SMTP_USER／BACKUP_SMTP_PASS），目前只能用 Telegram 通知你"})
+    usage = None
+    try:
+        import usage_watch
+        usage = usage_watch.summary()
+        _lim = [r for r in usage["flagged"] if r["limited"]]
+        if _lim:
+            issues.append({"lv": "warn", "text": f"{len(_lim)} 個帳號今天查詢的個股數量達到上限（疑似整批擷取），已暫停它查新的個股"})
+        elif usage["flagged"]:
+            issues.append({"lv": "warn", "text": f"{len(usage['flagged'])} 個帳號今天查詢的個股數量超過提醒門檻（{usage['warn']} 檔）"})
+    except Exception as e:
+        logger.warning(f"security_center usage: {e}")
+    owner_bind = None
+    try:
+        import members
+        _subs = members.owner_subs()
+        owner_bind = {"bound": _subs is not None, "valid": bool(_subs) if _subs is not None else None}
+        if _subs is not None and not _subs:
+            issues.append({"lv": "alert", "text": "OWNER_SUBS 格式不正確：目前沒有任何帳號會被認成站主（要填純數字的 Google 帳號編號）"})
+    except Exception as e:
+        logger.warning(f"security_center owner_bind: {e}")
     lv = "alert" if any(i["lv"] == "alert" for i in issues) else "warn" if issues else "ok"
     return {
         "at": now, "level": lv, "issues": issues,
@@ -233,6 +261,9 @@ def snapshot() -> Dict:
                              "ban_denies": protect.STRICT_BAN_DENIES, "ban_secs": protect.STRICT_BAN_SECS}},
         "trading": trading,
         "logins": logins,
+        "usage": usage,
+        "owner_bind": owner_bind,
+        "ai_bots": {"blocked": st.get("ai_bot", 0), "names": len(protect.AI_BOTS)},
         "log": [{"at": r.get("at"), "action": r.get("action"), "name": ACTIONS.get(r.get("action"), r.get("action")),
                  "ok": r.get("ok"), "note": r.get("note")} for r in log if isinstance(r, dict)],
         "actions": ACTIONS,

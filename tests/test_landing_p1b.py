@@ -29,7 +29,9 @@ def test_headline_and_schedule_factual():
 def test_login_cta_debounce_keeps_oauth_contract():
     w = _lw()
     assert "window.lwGo" in w and "lwGo(this,event)" in w
-    assert "location.href='/auth/google'" in w and 'href="/auth/google"' in w
+    # 12/26：按下登入先過同意視窗（37a-login-consent.js），勾選後才帶條款版本前往；連結本身仍是 /auth/google（沒有 JS 時由伺服器送回首頁）
+    assert "location.href=loginUrl()" in w and 'href="/auth/google"' in w and "location.href='/auth/google'" not in w
+    assert "if(!window._lwAgreed){loginConsent(" in w
     assert "if(window._lwPending)return false" in w                       # 鍵盤 Enter 也不會重送
     assert "pageshow" in w
     assert "使用 Google 帳號登入" in w

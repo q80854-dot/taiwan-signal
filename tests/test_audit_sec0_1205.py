@@ -89,15 +89,19 @@ def test_member_state_has_no_breakeven_pct():
 
 
 def test_login_off_in_production_keeps_owner_paths_closed(cl, monkeypatch):
+    """12/26 起正式環境不接受 REQUIRE_LOGIN=0／OWNER_FAIL_OPEN=1：設了也照樣要用 Google 登入。
+    （12/05 當時：登入牆關閉、一般讀取全開，只擋站主專屬路徑。）"""
     monkeypatch.setenv("RENDER", "true")
     monkeypatch.setenv("REQUIRE_LOGIN", "0")
-    monkeypatch.delenv("OWNER_FAIL_OPEN", raising=False)
-    assert cl.get("/api/settings").status_code == 403                          # 原本：任何人都讀得到（含本金）
-    assert cl.get("/api/watchlist").status_code == 403
-    assert cl.post("/api/scan/force", headers={"X-TS": "1"}).status_code == 403
+    monkeypatch.setenv("OWNER_FAIL_OPEN", "1")
+    for path in ("/api/settings", "/api/watchlist"):
+        r = cl.get(path)
+        assert r.status_code == 401 and r.get_json().get("login_required") is True, path
+    assert cl.post("/api/scan/force", headers={"X-TS": "1"}).status_code == 401
     with app_module.app.test_request_context("/api/market", method="GET"):
-        assert members.gate() is None                                          # 一般讀取不受影響
-    _as(cl, "boss", "boss@example.com")                                        # 以 Google 登入的站主不會被鎖在外面
+        assert members.gate().status_code == 401                               # 一般讀取也要先登入
+        assert members.viewer_is_owner() is False                              # 沒登入就不是站主，開關救不了
+    _as(cl, "boss", "boss@example.com")                                        # 以 Google 登入的站主照常使用
     assert cl.get("/api/watchlist").status_code != 403
     assert cl.get("/api/settings").status_code == 200                          # 登入牆與 owner_required 同一判定
     ran = []

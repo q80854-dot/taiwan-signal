@@ -303,6 +303,7 @@ def test_admin_logout_and_member_logout_kill_trading(env):
     seed, _ = _enroll(c)
     _post(c, "/api/trading/unlock", {"code": _next_code(seed)})
     mtok = c.get_cookie(members.COOKIE, domain="localhost").value
+    atok = c.get_cookie(admin_auth.COOKIE, domain="localhost").value
     c.post("/auth/logout", headers={"X-TS": "1"}, base_url="https://localhost")
     with ta._store()._conn() as conn:
         assert conn.execute("SELECT COUNT(*) AS n FROM trading_sessions").fetchone()["n"] == 0
@@ -311,7 +312,9 @@ def test_admin_logout_and_member_logout_kill_trading(env):
     # 12/24 PR-B：單次登出後舊會員 cookie 在伺服器端也作廢 → 連會員身分都不成立（不再只是交易沒解鎖）
     assert r.status_code in (401, 403, 404) or not r.get_json()["unlocked"]
     assert members._is_revoked(mtok)
-    admin_auth.revoke(c.get_cookie(admin_auth.COOKIE, domain="localhost").value)
+    # 12/26：Google 登出時這個瀏覽器的後台登入一起作廢（cookie 刪掉、伺服器端撤銷），不必另外登出後台
+    assert c.get_cookie(admin_auth.COOKIE, domain="localhost") is None
+    c.set_cookie(admin_auth.COOKIE, atok, domain="localhost")    # 攻擊者也留了一份舊的後台 cookie
     assert _get(c, "/api/trading/status").status_code in (401, 403, 404)
 
 

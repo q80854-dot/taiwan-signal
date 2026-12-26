@@ -411,7 +411,8 @@ def _check_twse_alt():
 def _check_prod_config():
     """★ 2026-12-02 Codex 審查 [04][27]：正式環境關鍵設定自檢（只看「有沒有設」，不讀出任何祕密的值）。"""
     import os as _os
-    in_prod = bool(_os.environ.get("RENDER") or _os.environ.get("RENDER_SERVICE_ID"))
+    in_prod = bool(_os.environ.get("RENDER") or _os.environ.get("RENDER_SERVICE_ID")
+                   or _os.environ.get("APP_ENV", "").strip().lower() == "production")   # 與 members._in_production 同一判定
     name = "正式環境設定"
     if not in_prod:
         return _c(name, "ok", "非正式環境（本機／測試），不檢查")
@@ -426,15 +427,18 @@ def _check_prod_config():
         import members as _m
         if _m.login_misconfigured_in_prod():
             fails.append("Google 登入設定遺失（受保護的 API 已全部擋下）")
-        elif _os.environ.get("REQUIRE_LOGIN", "1").strip() == "0":
-            warns.append("REQUIRE_LOGIN=0：登入牆已關閉" + ("，且 OWNER_FAIL_OPEN=1＝所有訪客都是站主"
-                                                       if _os.environ.get("OWNER_FAIL_OPEN", "0").strip() == "1" else ""))
+        # 12/26：正式環境不再接受這兩個開關（一定要用 Google 登入、站主只認登入的帳號）；還留著就提醒刪掉，
+        # 免得有人以為它還有用。（原本：REQUIRE_LOGIN=0 會關掉登入牆，再加 OWNER_FAIL_OPEN=1 就人人都是站主）
+        # 與上面的「登入設定遺失」分開判斷：兩件事同時發生時兩則都要看得到。
+        _dead = [f"{k}={v}" for k, v in (("REQUIRE_LOGIN", "0"), ("OWNER_FAIL_OPEN", "1"))
+                 if _os.environ.get(k, "").strip() == v]
+        if _dead:
+            warns.append("、".join(_dead) + " 在正式環境已不生效（一定要用 Google 登入、站主只認登入的帳號），請到 Render 刪除")
+        _subs = _m.owner_subs()
+        if _subs is not None and not _subs:
+            fails.append("OWNER_SUBS 格式不正確（要填純數字的 Google 帳號編號，多個用逗號分隔）：目前沒有任何帳號會被認成站主")
         if not _m.owner_emails():   # 2026-12-06 NEW-10：站主名單只讀環境變數（獨立檢查，不影響上面的登入牆警告）
-            fails.append("沒有設定 OWNER_EMAILS（登入帳號都不會被認成站主"
-                         + ("；但上面 OWNER_FAIL_OPEN=1 仍讓所有訪客都是站主" if (
-                             _os.environ.get("REQUIRE_LOGIN", "1").strip() == "0"
-                             and _os.environ.get("OWNER_FAIL_OPEN", "0").strip() == "1") else "")
-                         + "）")
+            fails.append("沒有設定 OWNER_EMAILS（登入帳號都不會被認成站主）")
     except Exception as e:
         warns.append(f"登入設定無法檢查（{e}）")
     if not (_os.environ.get("SESSION_SECRET") or "").strip():

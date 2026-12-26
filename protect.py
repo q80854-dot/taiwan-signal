@@ -80,7 +80,23 @@ _cache_lock = threading.Lock()
 _fill_locks: "dict[tuple, list]" = {}
 FILL_WAIT = 8.0
 _sem = threading.BoundedSemaphore(HEAVY_CONCURRENCY)
-STATS = {"cache_hit": 0, "cache_miss": 0, "limited": 0, "busy": 0, "bad_param": 0, "banned": 0}
+STATS = {"cache_hit": 0, "cache_miss": 0, "limited": 0, "busy": 0, "bad_param": 0, "banned": 0, "ai_bot": 0}
+# ★ 2026-12-26 站主要求「防止資料被抓去做 AI 訓練，或被其他 AI／資訊平台當成資料來源轉載」。
+# 這些是各家公開的 AI 訓練爬蟲與 AI 搜尋／助理代抓程式的名稱：User-Agent 自己報上這些名字的，全站不給內容
+# （robots.txt 與 TDM 保留宣告除外，讓它們讀得到「不允許」）。只比對名稱，一般瀏覽器與搜尋引擎不受影響。
+# 不報名字、假裝成瀏覽器的程式這裡擋不到，靠登入牆、頻率限制與每個帳號的用量偵測。
+AI_BOTS = ("GPTBot", "ChatGPT-User", "OAI-SearchBot", "ClaudeBot", "Claude-User", "Claude-SearchBot", "Claude-Web", "anthropic-ai",
+           "CCBot", "PerplexityBot", "Perplexity-User", "Bytespider", "Amazonbot", "meta-externalagent", "meta-externalfetcher",
+           "FacebookBot", "Diffbot", "cohere-ai", "cohere-training-data-crawler", "AI2Bot", "Omgilibot", "ImagesiftBot", "YouBot",
+           "Timpibot", "PanguBot", "DuckAssistBot", "MistralAI-User", "Google-CloudVertexBot")
+# robots.txt 另外要列的「訓練用途代號」：不是 User-Agent，只是讓 Google／Apple 的搜尋爬蟲知道內容不可拿去訓練（搜尋收錄不受影響）
+AI_ROBOTS_ONLY = ("Google-Extended", "Applebot-Extended")
+_AI_BOT_RE = re.compile("|".join(re.escape(x) for x in AI_BOTS), re.I)
+_AI_OPEN_PATHS = ("/robots.txt", "/.well-known/tdmrep.json")
+
+
+def is_ai_bot(ua: str) -> bool:
+    return bool(ua) and bool(_AI_BOT_RE.search(ua[:400]))
 # 2026-12-26 資安風控面板：站主可開「嚴格防護」一段時間（被攻擊、被大量掃描時用）。只存在記憶體裡判斷，
 # 不碰資料庫（security_center 負責寫入資料庫並在重啟後還原）；到期自動回到一般值。
 STRICT = {"until": 0.0}
@@ -211,6 +227,9 @@ def _reject(status: int, msg: str, retry: int = 0):
 def first_guard():
     """最先執行：頻率限制＋參數檢查（不碰資料庫，所以灌再多請求也很便宜）。"""
     p = request.path
+    if p not in _AI_OPEN_PATHS and is_ai_bot(request.headers.get("User-Agent", "")):
+        STATS["ai_bot"] += 1
+        return _reject(403, "本站內容不提供 AI 訓練或 AI 服務擷取")
     if not (p.startswith("/api/") or p.startswith("/auth/")):
         return None
     ip = _ip()
