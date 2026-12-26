@@ -4576,10 +4576,10 @@ html[data-theme] body #v4o-attn-card>.o-cb{padding-top:8px;padding-bottom:14px}
 html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:repeat(2,minmax(0,1fr))!important}
 /* ── 15. 卡片分級（2026-12-27）：每頁只有一張主卡（標題較大、保留陰影），其餘是次卡（標題較小、只留細框），先看哪裡一眼可辨。不改內容與順序 ── */
 html[data-theme] body :is(#page-overview,#page-market,#page-marketoverview,#page-radar,#page-perf) .o-card{--card-sh:0 0 0 1px var(--line)}
-html[data-theme] body :is(#page-overview,#page-market,#page-marketoverview,#page-radar,#page-perf) .o-card .o-ch h2{font-size:15px!important;font-weight:600!important}
+html[data-theme] body :is(#page-overview,#page-market,#page-marketoverview,#page-radar,#page-perf) .o-card .o-ch h2{font-size:16px!important;font-weight:600!important}
 html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8){--card-sh:0 0 0 1px var(--line-2,var(--line)),0 10px 28px -18px rgba(16,24,40,.35)}
-html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8) .o-ch h2{font-size:21px!important;font-weight:700!important;letter-spacing:-.01em}
-@media(max-width:760px){html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8) .o-ch h2{font-size:19px!important}}
+html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8) .o-ch h2{font-size:20px!important;font-weight:700!important;letter-spacing:-.01em}
+@media(max-width:760px){html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8) .o-ch h2{font-size:18px!important}}
 </style>
 </head>
 <body>
@@ -5371,7 +5371,7 @@ html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#p
           <p><b>2026-12-27（同畫面多圖）</b></p>
           <p>「個股比較」頁新增 K 線並排：2 到 4 檔同時看，可切日、週、月 K；移到任一張圖，其他圖標出同一天的價格。只選一檔時，改成同一檔的日、週、月一起看。</p>
           <p><b>2026-12-27（卡片分級）</b></p>
-          <p>總覽、市場環境、市場總覽、基本面雷達、績效五頁，各只留一張主卡（標題較大、有陰影），其他卡片標題縮小、只留細框，進頁面就知道先看哪裡。內容與順序沒有改。</p>
+          <p>總覽、市場環境、市場總覽、基本面雷達、績效五頁，各只留一張主卡（標題較大、有陰影），其他卡片只留細框，進頁面就知道先看哪裡。內容與順序沒有改。</p>
           <p><b>2026-12-27（不合理 K 棒的即時記錄）</b></p>
           <p>K 棒寫進資料庫的當下就檢查：最高低於最低、收盤在高低之外、價格為 0、缺值、成交量為負。發現就記下股票、日期、來源和當時的數字，在「資料引擎」查看。只記錄，不擋寫入也不改數字。</p>
           <p><b>2026-12-27（備援事後對帳）</b></p>
