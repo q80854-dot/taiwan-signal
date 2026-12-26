@@ -57,7 +57,9 @@ def job_morning_brief():
         from data_fetcher import fetch_market_overview
         from telegram_bot import send_morning_brief
         send_morning_brief(fetch_market_overview())
-    except Exception as e: logger.error(f"job_morning_brief: {e}")
+    except Exception as e:
+        logger.error(f"job_morning_brief: {e}")
+        _job_failed("job_morning_brief", e)
 
 # ★ 新增：2026-10-16——使用者要求每日盤前（08:45 前發佈）／盤後（21:30 後發佈）
 # 的詳細市場報告，含美股、原油、匯率、利率等國際數據＋台股盤後，發佈在網頁上。
@@ -977,6 +979,7 @@ def job_prune_ohlcv_hourly():
         logger.info(f"job_prune_ohlcv_hourly: 清除 {n} 筆 180 天以前的小時 K")
     except Exception as e:
         logger.warning(f"job_prune_ohlcv_hourly: {e}")
+        _job_failed("job_prune_ohlcv_hourly", e)
 
 
 def job_prune_finmind_persist():
@@ -990,6 +993,7 @@ def job_prune_finmind_persist():
         logger.info(f"job_prune_finmind_persist: 清除 {n2} 筆 40 天以前的通知去重紀錄（notice_log）")
     except Exception as e:
         logger.warning(f"job_prune_finmind_persist: {e}")
+        _job_failed("job_prune_finmind_persist", e)
 
 
 def job_rescale_open_once():
@@ -1015,6 +1019,7 @@ def job_rescale_open_once():
         logger.info(f"job_rescale_open_once: 調整 {len(done)} 檔 {done}")
     except Exception as e:
         logger.error(f"job_rescale_open_once: {e}", exc_info=True)
+        _job_failed("job_rescale_open_once", e)
 
 def job_premarket_cache_refresh():
     # ★ 新增：2026-09-24——見 data_fetcher.premarket_cache_refresh() 說明。
@@ -1048,6 +1053,7 @@ def job_premarket_cache_refresh():
         send_alert(msg, "warning" if (stats["mismatches"] or yahoo_bad) else "info")
     except Exception as e:
         logger.error(f"job_premarket_cache_refresh: {e}", exc_info=True)
+        _job_failed("job_premarket_cache_refresh", e)
 
 def job_daily_scan(force=False):
     # ★ 新增：2026-09-25——使用者反映「今天（中秋節）沒開盤」，稽核發現排程
@@ -1090,7 +1096,9 @@ def job_daily_scan(force=False):
             logger.info(f"掃描完成｜官方日 K 套用統計：{_df._obar_stats}")
         except Exception:
             pass
-    except Exception as e: logger.error(f"job_daily_scan: {e}", exc_info=True)
+    except Exception as e:
+        logger.error(f"job_daily_scan: {e}", exc_info=True)
+        _job_failed("job_daily_scan", e)
 
 def job_premarket_scan():
     """盤前全市場掃描（平日 08:20）：與盤後 16:30 掃描互補——納入隔夜資訊與最新處置／暫停名單，並補抓前一晚失敗的標的。"""
@@ -1106,6 +1114,7 @@ def job_premarket_scan():
         scanner.run_daily_scan(mode="premarket")
     except Exception as e:
         logger.error(f"job_premarket_scan: {e}", exc_info=True)
+        _job_failed("job_premarket_scan", e)
 
 _ADDON_RETRY_MAX = 3
 
@@ -1135,6 +1144,7 @@ def job_addon_scan(slot: str, attempt: int = 0, reason: str = "排程"):
         scanner.run_daily_scan(mode="addon", slot=slot)
     except Exception as e:
         logger.error(f"job_addon_scan({slot}): {e}", exc_info=True)
+        _job_failed("job_addon_scan", e)
 
 
 def job_addon_watchdog(slot: str, attempt: int = 0):
@@ -1175,6 +1185,7 @@ def job_addon_watchdog(slot: str, attempt: int = 0):
                                   id=f"addon_watchdog_recheck_{slot}", replace_existing=True)
     except Exception as e:
         logger.error(f"job_addon_watchdog({slot}): {e}", exc_info=True)
+        _job_failed("job_addon_watchdog", e)
 
 
 # 補發掃描時段：（時段、開始時、分、開機補跑截止時、分）。截止時間避開下一個正式場次（0600→08:20 定案前；1830→22:00 前）。
@@ -1214,6 +1225,7 @@ def job_addon_boot_catchup():
             break       # 一次只補一個時段；其餘由各自的看門狗或下次開機處理
     except Exception as e:
         logger.error(f"job_addon_boot_catchup: {e}", exc_info=True)
+        _job_failed("job_addon_boot_catchup", e)
 
 
 # ★ 2026-12-06 NEW-05（站主核准）：08:55 備援遇到原掃描還在跑（或資料庫故障取不到執行權、定案狀態待續做）時，
@@ -1355,6 +1367,7 @@ def job_consensus_fallback(recheck: int = 0):
     except Exception as e:
         # 市場時段查詢暫時失敗：不跑備援（無法確認是交易日），但不放棄，時窗內照樣複查（Codex R2#6）
         logger.error(f"job_consensus_fallback: 市場時段查詢失敗: {e}")
+        _job_failed("job_consensus_fallback", e)
         _sess = None
     if _sess in ("holiday", "weekend"):
         return
@@ -1435,6 +1448,7 @@ def job_consensus_fallback(recheck: int = 0):
                     ttl_sec=12 * 3600, private=True)
     except Exception as e:
         logger.error(f"job_consensus_fallback: {e}", exc_info=True)
+        _job_failed("job_consensus_fallback", e)
 
 
 def _final_catchup_action(now, slot_done: bool, state_exists: bool, done: bool):
@@ -1496,6 +1510,7 @@ def job_final_boot_catchup():
             job_consensus_fallback()
     except Exception as e:
         logger.error(f"job_final_boot_catchup: {e}", exc_info=True)
+        _job_failed("job_final_boot_catchup", e)
 
 
 _HOLIDAY_SKIP_LOGGED: dict = {}
@@ -1527,7 +1542,9 @@ def job_intraday_check():
     try:
         from scanner import scanner
         scanner.check_intraday_price_alerts()
-    except Exception as e: logger.error(f"job_intraday_check: {e}", exc_info=True)
+    except Exception as e:
+        logger.error(f"job_intraday_check: {e}", exc_info=True)
+        _job_failed_repeat("job_intraday_check", e, within=600)
 
 _INDEX_LAST_LOCK = threading.Lock()     # 5 分鐘快照與每分鐘指數取點都會改 index_last，讀改寫要串行
 
@@ -1716,6 +1733,7 @@ def job_index_tick():
         _merge_index_last(store, _ix)
     except Exception as e:
         logger.warning(f"job_index_tick: {e}")
+        _job_failed_repeat("job_index_tick", e, within=600)
 
 
 def job_index_backfill():
@@ -1740,6 +1758,7 @@ def job_index_backfill():
             logger.info(f"job_index_backfill: 今日分時已換成證交所官方每 5 秒指數（{len(pts)} 個整分）")
     except Exception as e:
         logger.warning(f"job_index_backfill: {e}")
+        _job_failed_repeat("job_index_backfill", e, within=3000)
 
 
 def _take_snapshot(save_live=True, save_bars=False):
@@ -2077,6 +2096,7 @@ def job_hot_quotes():
         r = realtime.hot_refresh(_hot_base_pairs)          # 傳函式：公開清單發布之後才讀基本清單
     except Exception as e:
         logger.warning(f"熱報價更新失敗：{type(e).__name__}")
+        _job_failed_repeat("job_hot_quotes", e, within=600)
         return
     if r.get("skipped"):
         return
@@ -2108,6 +2128,7 @@ def job_intraday_snapshot():
         _snap = _take_snapshot(save_live=True, save_bars=(_n.hour * 60 + _n.minute >= 13 * 60 + 33))
     except Exception as e:
         logger.error(f"job_intraday_snapshot: {e}", exc_info=True)
+        _job_failed_repeat("job_intraday_snapshot", e, within=1500)
     # 會員到價提醒：盤中（本工作每 5 分鐘、已排除假日）順便檢查一次，到價就寫會員站內通知。
     # 2026-12-24：用這一輪快照的價（MIS 抓不到的由富果／鉅亨／Yahoo 補，已逐檔核對），不再只靠 MIS。
     try:
@@ -2115,6 +2136,7 @@ def job_intraday_snapshot():
         members.check_member_alerts(snap=_snap)
     except Exception as e:
         logger.warning(f"job_intraday_snapshot: 會員到價提醒檢查失敗 {e}")
+        _job_failed_repeat("member_price_alerts", e, within=1500)
 
 
 def _final_bars_today(today: str) -> bool:
@@ -2247,6 +2269,7 @@ def job_final_bars():
             _take_snapshot(save_live=True, save_bars=True)
     except Exception as e:
         logger.error(f"job_final_bars: {e}", exc_info=True)
+        _job_failed_repeat("job_final_bars", e, within=3000)
     if hm >= 16 * 60 and not _final_bars_today(today):
         _alert_once(f"final_bars_missing:{today}",
                     f"今日（{today}）收盤定案日 K 到 {n.strftime('%H:%M')} 仍未存齊（證交所 MIS 盤後快照取得不足九成）。\n"
@@ -2266,6 +2289,7 @@ def job_finmind_warm():
         logger.info(f"FinMind 預抓：{r}；期貨籌碼歷史日期 {_d}；剩餘額度 {finmind.budget_left()}")
     except Exception as e:
         logger.error(f"job_finmind_warm: {e}", exc_info=True)
+        _job_failed_repeat("job_finmind_warm", e, within=14400)
 
 
 _OFFHOURS_LAST = {}
@@ -2376,6 +2400,7 @@ def job_warm_research_maps():
             done.append(f"除權息:{_t.time() - t0:.1f}s")
     except Exception as e:
         logger.warning(f"job_warm_research_maps 除權息: {e}")
+        _job_failed_repeat("job_warm_research_maps:除權息", e, within=3000)
     try:
         import fundamentals as _fu
         age, ttl = _fu.cache_age("margin_short_map_disp")
@@ -2384,6 +2409,7 @@ def job_warm_research_maps():
             done.append(f"融資融券:{_t.time() - t0:.1f}s")
     except Exception as e:
         logger.warning(f"job_warm_research_maps 融資融券: {e}")
+        _job_failed_repeat("job_warm_research_maps:融資融券", e, within=3000)
     if done:
         logger.info("個股頁全市場表預熱：" + "，".join(done))
 
@@ -2419,6 +2445,7 @@ def job_watch_ohlcv_warm_offhours():
         members.warm_watch_ohlcv(80, refresh_older_than=0 if closed_day else 1800)
     except Exception as e:
         logger.warning(f"job_watch_ohlcv_warm_offhours: {e}")
+        _job_failed_repeat("job_watch_ohlcv_warm_offhours", e, within=4800)
 
 
 # 2026-12-04：12/1 的每月備份寄 Gmail 時在傳送途中被斷線（Server not connected）——未壓縮的 CSV 約 18～26MB，
@@ -2641,23 +2668,44 @@ def job_learning_backup_boot():
             return job_learning_backup(send=True)
     except Exception as e:
         logger.warning(f"job_learning_backup_boot: {e}")
+        _job_failed("job_learning_backup_boot", e)
     return job_learning_backup(send=False)
 
 
 # 處理站主私人自選股的排程：失敗通知只寫錯誤型別，不帶例外內容（可能夾帶股票代號或公告主旨；2026-12-03 自選股隱私）
-_PRIVATE_JOBS = {"job_news_watch", "job_revenue_watch"}
+_PRIVATE_JOBS = {"job_news_watch", "job_revenue_watch",
+                 "member_price_alerts", "job_watch_ohlcv_warm_offhours"}      # 12/26：碰會員自選股的工作也不列例外內容
 
 
-def _job_failed(name: str, e: Exception):
+def _job_failed(name: str, e: Exception, ttl_sec: int = 1800, note: str = ""):
     """★ 2026-11-29 資料源備援總檢查 A5：各排程自己 try/except 吞掉例外時，全域監聽器 _on_job_error 收不到，
     站主就不會知道。這裡統一補告警（同工作＋同錯誤型別 30 分鐘一則）。"""
     try:
         _detail = "（處理自選股的工作，不列例外內容）" if name in _PRIVATE_JOBS else str(e)[:200]
         _alert_once(f"joberr:{name}:{type(e).__name__}",
-                    f"排程工作「{name}」執行失敗\n{type(e).__name__}：{_detail}\n（30 分鐘內同類錯誤只通知一次；完整堆疊見 Render log）",
-                    "error", ttl_sec=1800)
+                    f"排程工作「{name}」{note or '執行失敗'}\n{type(e).__name__}：{_detail}\n"
+                    f"（{ttl_sec // 60} 分鐘內同類錯誤只通知一次；完整堆疊見 Render log）",
+                    "error", ttl_sec=ttl_sec)
     except Exception:
         pass
+
+
+_JOB_FAIL_AT: dict = {}
+_JOB_FAIL_LOCK = threading.Lock()
+
+
+def _job_failed_repeat(name: str, e: Exception, within: int, times: int = 3):
+    """12/26：每分鐘～每半小時跑一次的工作，偶爾失敗一輪下一輪就會補上，不值得打擾站主；
+    within 秒內累計失敗 times 次才通知，之後同類錯誤 6 小時一則。次數只記在記憶體（重啟後重新累計）。"""
+    try:
+        now = _time.monotonic()
+        with _JOB_FAIL_LOCK:
+            seen = [x for x in _JOB_FAIL_AT.get(name, []) if now - x < within] + [now]
+            _JOB_FAIL_AT[name] = seen[-times:]
+        if len(seen) >= times:
+            _job_failed(name, e, ttl_sec=21600, note=f"{max(1, within // 60)} 分鐘內失敗 {len(seen)} 次以上")
+    except Exception as x:
+        logger.warning(f"_job_failed_repeat({name}): {type(x).__name__}")
 
 
 def job_econ_warm():
@@ -2672,6 +2720,7 @@ def job_econ_warm():
         logger.info(f"財經日曆已預熱：{len(d.get('events', []))} 筆（來源 {d.get('sources')}）")
     except Exception as e:
         logger.warning(f"job_econ_warm: {e}")
+        _job_failed_repeat("job_econ_warm", e, within=7200)
 
 
 def job_market_overview_warm():
@@ -2688,6 +2737,7 @@ def job_market_overview_warm():
         fetch_market_overview(max_age=max(60, _overview_ttl() - 90))
     except Exception as e:
         logger.warning(f"job_market_overview_warm: {e}")
+        _job_failed_repeat("job_market_overview_warm", e, within=1500)
 
 
 def job_llm_usage_flush():
@@ -2697,6 +2747,7 @@ def job_llm_usage_flush():
             logger.info("AI 用量暫存已補寫進資料庫")
     except Exception as e:
         logger.warning(f"AI 用量補寫失敗（下次再試）：{e}")
+        _job_failed_repeat("job_llm_usage_flush", e, within=1800)
 
 
 def job_world_warm():
@@ -2708,6 +2759,7 @@ def job_world_warm():
         logger.info(f"全球市場看板已預熱：{ok} 個標的有資料")
     except Exception as e:
         logger.warning(f"job_world_warm: {e}")
+        _job_failed_repeat("job_world_warm", e, within=3000)
         b = None
     # 2026-12-03 使用者：全球／台股／加密貨幣重大波動 → 站主與會員都看得到的市場公告（見 market_alerts.py）
     try:
@@ -2717,6 +2769,7 @@ def job_world_warm():
             logger.info(f"全球市場重大波動公告：{n} 則")
     except Exception as e:
         logger.warning(f"market_alerts: {type(e).__name__}")
+        _job_failed_repeat("market_alerts", e, within=3000)
 
 
 def job_market_extras():
@@ -2732,6 +2785,7 @@ def job_market_extras():
         logger.info(f"期交所籌碼已更新：{_d}")
     except Exception as e:
         logger.error(f"job_market_extras: {e}", exc_info=True)
+        _job_failed("job_market_extras", e)
 
 
 def job_research_snapshot(reason="排程"):
@@ -2743,6 +2797,7 @@ def job_research_snapshot(reason="排程"):
         logger.info(f"⏰ 研究資料快照（{reason}）：新存 {r['saved']}、未變 {r['unchanged']}、失敗 {r['errors']}｜{r['sources']}")
     except Exception as e:
         logger.error(f"job_research_snapshot: {e}", exc_info=True)
+        _job_failed("job_research_snapshot", e)
 
 
 def job_research_snapshot_boot():
@@ -2754,6 +2809,7 @@ def job_research_snapshot_boot():
             job_research_snapshot("啟動補做")
     except Exception as e:
         logger.error(f"job_research_snapshot_boot: {e}", exc_info=True)
+        _job_failed("job_research_snapshot_boot", e)
 
 
 def job_data_engine(slot):
@@ -2792,6 +2848,7 @@ def job_refresh_universe_if_stale():
             logger.info("官方日行情日期過期，已重新下載")
     except Exception as e:
         logger.error(f"job_refresh_universe_if_stale: {e}")
+        _job_failed("job_refresh_universe_if_stale", e)
 
 
 def job_typhoon_watch():
@@ -2803,6 +2860,7 @@ def job_typhoon_watch():
         refresh_typhoon_state()
     except Exception as e:
         logger.warning(f"job_typhoon_watch: {e}")
+        _job_failed_repeat("job_typhoon_watch", e, within=3600)
 
 
 def job_freshness_poll():
@@ -2817,6 +2875,7 @@ def job_freshness_poll():
         _alert_overdue(res.get("overdue") or [])
     except Exception as e:
         logger.warning(f"job_freshness_poll: {e}")
+        _job_failed_repeat("job_freshness_poll", e, within=4800)
 
 
 _overdue_prev = set()
@@ -2850,6 +2909,7 @@ def job_privacy_purge():
         members.purge_expired(force=True)
     except Exception as e:
         logger.warning(f"privacy purge: {type(e).__name__}")
+        _job_failed("job_privacy_purge", e)
 
 
 _HOLIDAY_CAL_ALERT_TTL = 7 * 86400     # 同一年度最多每週通知一次（跨實例以資料庫去重）
@@ -2965,6 +3025,7 @@ def job_twse_alt_probe():
         store.set_meta("twse_alt_probe_state", {"ok": r["ok"], "at": r["at"]})
     except Exception as e:
         logger.warning(f"job_twse_alt_probe: {e}")
+        _job_failed("job_twse_alt_probe", e)
 
 
 def job_collect_inst():
@@ -2975,6 +3036,7 @@ def job_collect_inst():
         backfill_inst_daily(store, want_days=30)
     except Exception as e:
         logger.warning(f"job_collect_inst: {e}")
+        _job_failed("job_collect_inst", e)
 
 
 def job_refresh_universe():
@@ -2982,7 +3044,9 @@ def job_refresh_universe():
     try:
         from stock_universe import refresh_universe_daily
         refresh_universe_daily()
-    except Exception as e: logger.error(f"job_refresh_universe: {e}")
+    except Exception as e:
+        logger.error(f"job_refresh_universe: {e}")
+        _job_failed("job_refresh_universe", e)
 
 def _last_scan_tpe_date() -> str:
     """最近一次「完成」的盤後掃描日（台北時間 YYYY-MM-DD）。last_scan_at 存 UTC ISO，
@@ -3118,6 +3182,7 @@ def job_unpushed_boot_check(attempt: int = 0, soon_used: int = 0):
                           replace_existing=True)
     except Exception as e:
         logger.error(f"job_unpushed_boot_check: {e}", exc_info=True)
+        _job_failed("job_unpushed_boot_check", e)
 
 
 def job_scan_boot_catchup():
@@ -3149,6 +3214,7 @@ def job_scan_boot_catchup():
                 pass
     except Exception as e:
         logger.error(f"job_scan_boot_catchup: {e}", exc_info=True)
+        _job_failed("job_scan_boot_catchup", e)
 
 
 def job_shadow_resolve(reason: str = "排程"):
@@ -3223,6 +3289,7 @@ def job_shadow_resolve(reason: str = "排程"):
             logger.warning(f"job_shadow_resolve strategies: {e}")
     except Exception as e:
         logger.error(f"job_shadow_resolve: {e}", exc_info=True)
+        _job_failed("job_shadow_resolve", e)
 
 
 _WATCHDOG_RECHECK_MAX = 3      # 17:00 看門狗遇到「有掃描在跑」時，每 20 分鐘重查一次，最多 3 次
@@ -3305,6 +3372,7 @@ def job_scan_watchdog(recheck: int = 0):
             logger.info(f"job_scan_watchdog: 今日掃描已正常執行 last_scan_at={scanner.last_scan_at}")
     except Exception as e:
         logger.error(f"job_scan_watchdog: {e}", exc_info=True)
+        _job_failed("job_scan_watchdog", e)
 
 def job_pre_scan_restart():
     # ★ 新增：2026-09-18——2026-09-03 已發生過一次、2026-09-18 又重演的同一種
@@ -3338,6 +3406,7 @@ def job_pre_scan_restart():
             return
     except Exception as e:
         logger.warning(f"job_pre_scan_restart: 休市判斷失敗（{e}），照常執行")
+        _job_failed("job_pre_scan_restart", e)
     try:
         from scanner import scanner
         if scanner.is_scanning:
@@ -3363,6 +3432,7 @@ def job_pre_scan_restart():
         os.kill(os.getpid(), signal.SIGTERM)
     except Exception as e:
         logger.error(f"job_pre_scan_restart: {e}", exc_info=True)
+        _job_failed("job_pre_scan_restart", e)
 
 # ★ 2026-11-04（Phase 1 維運：錯誤監控與告警）——run_health() 已是完整的資料品質/系統健檢，
 # 但只是「頁面要你去看」。這裡加主動監控：排程定時跑健檢，verdict=fail 時主動 Telegram 通知站主
@@ -3589,6 +3659,7 @@ def job_boot_restart_notice():
                         "warning", ttl_sec=600)
     except Exception as e:
         logger.warning(f"job_boot_restart_notice: {e}")
+        _job_failed("job_boot_restart_notice", e)
 
 
 _HEALTH_WATCH_LAST: dict = {}    # 上一次健檢狀態（DB 讀不到時的備援，避免節流歸零）
@@ -3669,6 +3740,7 @@ def job_health_watch():
                 "new_warns": new_warns}
     except Exception as e:
         logger.error(f"job_health_watch: {e}", exc_info=True)
+        _job_failed("job_health_watch", e)
         return {"ok": False, "error": str(e)}
 
 
@@ -3678,3 +3750,4 @@ def _scheduler_tick():
         jobrun.tick()
     except Exception as e:
         logger.warning(f"_scheduler_tick: {e}")
+        _job_failed_repeat("scheduler_tick", e, within=600)
