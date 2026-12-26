@@ -183,7 +183,7 @@ def check_engine():
         import app as A
         if A.SCHEDULER_OK and A.scheduler.running:
             jobs = A.scheduler.get_jobs()
-            nxt = sorted([(j.next_run_time, j.id) for j in jobs if j.next_run_time and j.id != "heartbeat"])
+            nxt = sorted([(j.next_run_time, j.id) for j in jobs if j.next_run_time])
             out.append(_c("排程器", "ok", f"運作中，{len(jobs)} 個任務；下一個：{nxt[0][1]} @ {nxt[0][0].strftime('%m-%d %H:%M')}" if nxt else f"運作中，{len(jobs)} 個任務"))
         else:
             out.append(_c("排程器", "fail", "未運作"))

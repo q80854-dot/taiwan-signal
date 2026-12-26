@@ -212,27 +212,39 @@ const KL_SUBS=[['macd','MACD'],['kd','KD'],['rsi','RSI'],['dmi','DMI'],['wr','�
    · 副圖上限：手機 3 個（KL_SUB_MAX）、桌機 4 個（KL_SUB_MAX_D）；設定最多存 4 個，手機只畫前 3 個。
    · 均線週期改成任意 2～400（最多 6 條）；每個指標的參數可調，存在第 5 段「參數」（只存跟預設不同的）：
      均線|副圖|疊圖|對數|參數，參數＝「代號＋數值（逗號分隔）」以 + 串接，例如 5,20,60|vol+macd|ma|0|boll20,2.5+kd9,3,3。
-     沒改參數就沒有第 5 段，字串和舊格式一模一樣；舊版程式讀到第 5 段會略過（只拆前 4 段），互相相容。 */
-const KL_SUB_MAX=3,KL_SUB_MAX_D=4,KL_MA_MAX=6,KL_STR_MAX=400,KL_OVS=[['ma','均線'],['ema','EMA'],['boll','布林'],['sar','SAR'],['ichi','一目'],['dc','唐奇安'],['kc','肯特納'],['env','包絡線']];
+     沒改參數就沒有第 5 段，字串和舊格式一模一樣；舊版程式讀到第 5 段會略過（只拆前 4 段），互相相容。
+   2026-12-26 K 線第 1 階段：同一個指標可放最多 3 組，第 2、3 組的代號是 rsi.2、rsi.3（和第 1 組一樣寫在副圖／疊圖段）；
+     第 6 段＝第 2、3 組的參數「rsi.2,5,10」、第 7 段＝線的顏色與粗細「代號,第幾條線,顏色 0～8,粗細 0～3」（0＝預設；均線用 ma20 當代號）。沒用到就不寫。 */
+const KL_SUB_MAX=3,KL_SUB_MAX_D=4,KL_MA_MAX=6,KL_STR_MAX=1600,KL_OVS=[['ma','均線'],['ema','EMA'],['boll','布林'],['sar','SAR'],['ichi','一目'],['dc','唐奇安'],['kc','肯特納'],['env','包絡線']];
 const KlPrefs={
-  DEF:{mas:[5,20,60],ovs:['ma'],subs:['vol','macd'],log:false,prm:{}},
-  parse(s){const D=KlPrefs.DEF;try{if(!s)throw 0;const [m,sub,ov,lg,pr]=String(s).split('|');const mas=(m||'').split(',').map(Number).filter(n=>Number.isInteger(n)&&n>=2&&n<=400);
+  DEF:{mas:[5,20,60],ovs:['ma'],subs:['vol','macd'],log:false,prm:{},sty:{}},
+  parse(s){const D=KlPrefs.DEF;try{if(!s)throw 0;const [m,sub,ov,lg,pr,xp,st]=String(s).split('|');const mas=(m||'').split(',').map(Number).filter(n=>Number.isInteger(n)&&n>=2&&n<=400);
     const um=[...new Set(mas)].sort((a,b)=>a-b).slice(0,KL_MA_MAX);
-    const list=(v,ok,dflt)=>{if(v==null||v==='')return dflt.slice();if(v==='none')return [];const a=[...new Set(String(v).split('+').filter(x=>ok.includes(x)))];return a.length?a:dflt.slice();};
-    return {mas:um.length?um:D.mas.slice(),subs:list(sub,KL_SUBS.map(x=>x[0]),D.subs).slice(0,KL_SUB_MAX_D),ovs:list(ov,KL_OVS.map(x=>x[0]),D.ovs),log:lg==='1',prm:KlPrefs.prmParse(pr)};}
-    catch(e){return {mas:D.mas.slice(),subs:D.subs.slice(),ovs:D.ovs.slice(),log:false,prm:{}};}},
+    const list=(v,ok,dflt)=>{if(v==null||v==='')return dflt.slice();if(v==='none')return [];const a=[...new Set(String(v).split('+').filter(x=>ok.includes(x)||(klIdOk(x)&&ok.includes(klB(x)))))];return a.length?a:dflt.slice();};
+    return {mas:um.length?um:D.mas.slice(),subs:list(sub,KL_SUBS.map(x=>x[0]),D.subs).slice(0,KL_SUB_MAX_D),ovs:list(ov,KL_OVS.map(x=>x[0]),D.ovs),log:lg==='1',prm:Object.assign(KlPrefs.prmParse(pr),KlPrefs.xParse(xp)),sty:KlPrefs.styParse(st)};}
+    catch(e){return {mas:D.mas.slice(),subs:D.subs.slice(),ovs:D.ovs.slice(),log:false,prm:{},sty:{}};}},
   /* 第 5 段：每一項「代號＋數值」，不認得的代號、數量不對、超出範圍的整項丟掉（用預設），不猜 */
   prmParse(s){const o={};String(s||'').split('+').forEach(t=>{const m=/^([a-z]+)([0-9.,]+)$/.exec(t);if(!m||!KL_PRM[m[1]]||o[m[1]])return;
     const v=m[2].split(',').map(x=>/^\d+(\.\d+)?$/.test(x)?Number(x):NaN);if(!KlPrefs.chk(m[1],v)&&!KlPrefs.isDef(m[1],v))o[m[1]]=v;});return o;},
+  /* 第 6 段：第 2、3 組的參數，規則同上 */
+  xParse(s){const o={};String(s||'').split('+').forEach(t=>{const a=t.split(','),id=a.shift();if(!klIdOk(id)||o[id])return;
+    const v=a.map(x=>/^\d+(\.\d+)?$/.test(x)?Number(x):NaN);if(!KlPrefs.chk(id,v)&&!KlPrefs.isDef(id,v))o[id]=v;});return o;},
+  /* 第 7 段：線的樣式，不認得的整項丟掉 */
+  styParse(s){const o={};String(s||'').split('+').forEach(t=>{const m=/^(ma\d{1,3}|[a-z]+(?:\.[23])?),([0-4]),([0-8]),([0-3])$/.exec(t);if(!m)return;
+    const b=/^ma\d/.test(m[1])?'ma':klB(m[1]);if(!KL_LN[b]||+m[2]>=KL_LN[b].length||(m[3]==='0'&&m[4]==='0'))return;o[m[1]+'/'+m[2]]=[+m[3],+m[4]];});return o;},
+  /* 只存目前還在用的組別（移除一組，它的參數和樣式跟著清掉） */
+  xStr(p){const on=[...p.subs,...p.ovs];return Object.keys(p.prm||{}).filter(k=>klIdOk(k)&&on.includes(k)&&!KlPrefs.chk(k,p.prm[k])&&!KlPrefs.isDef(k,p.prm[k])).sort().map(k=>k+','+p.prm[k].map(x=>String(Number(x.toFixed(4)))).join(',')).join('+');},
+  styStr(p){const on=[...p.subs,...p.ovs];return Object.keys(p.sty||{}).filter(k=>{const id=k.split('/')[0],v=p.sty[k];return v&&(v[0]||v[1])&&(/^ma\d/.test(id)?p.mas.includes(+id.slice(2)):!klIdOk(id)||on.includes(id));}).sort().map(k=>k.replace('/',',')+','+p.sty[k].join(',')).join('+');},
   /* 參數驗證：回傳錯誤說明（空字串＝合法）。整數欄位不收小數；有級距的欄位要剛好落在級距上 */
-  chk(k,v){const S=KL_PRM[k];if(!S)return '沒有這個指標';if(!Array.isArray(v)||v.length!==S.p.length)return '參數數量不對';
+  chk(k,v){const S=KL_PRM[klB(k)];if(!S)return '沒有這個指標';if(!Array.isArray(v)||v.length!==S.p.length)return '參數數量不對';
     for(let i=0;i<S.p.length;i++){const [lab,lo,hi,st]=S.p[i],x=v[i];
       if(typeof x!=='number'||!isFinite(x)||x<lo||x>hi||Math.abs(x/st-Math.round(x/st))>1e-6)return `${lab}要在 ${lo}～${hi} 之間${st>=1?'的整數':`（每格 ${st}）`}`;}
     return S.x?S.x(v):'';},
-  isDef(k,v){const d=KL_PRM[k].d;return v.length===d.length&&v.every((x,i)=>Math.abs(x-d[i])<1e-9);},
+  isDef(k,v){const d=KL_PRM[klB(k)].d;return v.length===d.length&&v.every((x,i)=>Math.abs(x-d[i])<1e-9);},
   prmStr(prm){return Object.keys(KL_PRM).filter(k=>prm&&prm[k]&&!KlPrefs.chk(k,prm[k])&&!KlPrefs.isDef(k,prm[k])).map(k=>k+prm[k].map(x=>String(Number(x.toFixed(4)))).join(',')).join('+');},
-  str(p){const base=`${p.mas.join(',')}|${p.subs.join('+')||'none'}|${p.ovs.join('+')||'none'}|${p.log?1:0}`,ps=KlPrefs.prmStr(p.prm);
-    return ps&&base.length+1+ps.length<=KL_STR_MAX?base+'|'+ps:base;},   /* 超過後端上限（不會發生，保險）就不存參數段，其他設定照存 */
+  str(p){const base=`${p.mas.join(',')}|${p.subs.join('+')||'none'}|${p.ovs.join('+')||'none'}|${p.log?1:0}`,seg=[KlPrefs.prmStr(p.prm),KlPrefs.xStr(p),KlPrefs.styStr(p)];
+    /* 超過後端上限（不會發生，保險）就從最後一段開始不存，其他設定照存 */
+    for(;;){while(seg.length&&!seg[seg.length-1])seg.pop();const s=[base,...seg].join('|');if(s.length<=KL_STR_MAX||!seg.length)return s;seg.pop();}},
   get(){let s=null;try{s=localStorage.getItem('dashKline');}catch(e){}return KlPrefs.parse(s);},
   set(p,fromServer){const s=KlPrefs.str(p);try{localStorage.setItem('dashKline',s);}catch(e){}
     if(!fromServer){try{if(MyPrefs._server&&MyPrefs._server.kline!==s)MyPrefs.set({kline:s});}catch(e){}}}
@@ -263,10 +275,21 @@ const KL_PRM={
   pb:{d:[20,2],p:[['週期',2,400,1],['倍數',0.5,5,0.1]]},
   bbw:{d:[20,2],p:[['週期',2,400,1],['倍數',0.5,5,0.1]]}
 };
-function v5KlInit(){const p=KlPrefs.get();_v5.ovs=p.ovs;_v5.subs=p.subs;_v5.log=p.log;_v5.mas=p.mas;_v5.prm=Object.assign({},p.prm);_v5.zn=null;_v5.zend=0;_v5._calc=null;}
-function v5KlSave(){const p=KlPrefs.get();p.subs=(_v5.subs||[]).slice();p.ovs=(_v5.ovs||[]).slice();p.log=!!_v5.log;if(_v5.prm)p.prm=Object.assign({},_v5.prm);KlPrefs.set(p);}   /* 均線週期由選單另外寫入（v5KliMa），這裡保留設定頁改過的值 */
+/* 同一指標多組：代號＝基本代號（第 1 組）或「基本代號.2／.3」；有可調參數、且不是一目（雲帶疊在一起看不清楚）的才能加組 */
+const KL_INST_MAX=3;
+function klB(id){return String(id).split('.')[0];}
+function klN(id){return +String(id).split('.')[1]||1;}
+function klMulti(b){return !!KL_PRM[b]&&b!=='ichi';}
+function klIdOk(id){return /^[a-z]+\.[23]$/.test(id)&&klMulti(klB(id));}
+function klOvSort(a){const o=KL_OVS.map(x=>x[0]);return [...new Set(a)].filter(x=>o.includes(klB(x))).sort((x,y)=>o.indexOf(klB(x))-o.indexOf(klB(y))||klN(x)-klN(y));}
+/* 可以改顏色、粗細的線（順序＝畫線順序）；成交量只有均量線、乖離是柱狀沒有線 */
+const KL_LN={ma:['均線'],ema:['短週期','長週期'],boll:['上下緣','中線'],sar:['點'],ichi:['轉換線','基準線','先行帶 A','先行帶 B','遲行線'],dc:['上下緣','中線'],kc:['上下緣','中線'],env:['上下緣','中線'],
+  macd:['DIF','DEA'],kd:['K','D'],rsi:['短週期','長週期'],dmi:['+DI','−DI','ADX'],wr:['%R'],cci:['CCI'],psy:['PSY'],atr:['ATR'],obv:['OBV'],vol:['均量'],srsi:['K','D'],mfi:['MFI'],roc:['ROC'],trix:['TRIX','訊號'],aroon:['上','下'],pb:['%B'],bbw:['BBW']};
+const KL_PAL=[['','預設'],['var(--kl-c1)','藍'],['var(--kl-c2)','棕'],['var(--kl-c3)','紫'],['var(--kl-c4)','綠'],['var(--kl-c5)','灰'],['var(--kl-c6)','橄欖'],['var(--amber)','琥珀'],['var(--ink)','黑白']];
+function v5KlInit(){const p=KlPrefs.get();_v5.ovs=p.ovs;_v5.subs=p.subs;_v5.log=p.log;_v5.mas=p.mas;_v5.prm=Object.assign({},p.prm);_v5.sty=Object.assign({},p.sty);_v5.zn=null;_v5.zend=0;_v5._calc=null;}
+function v5KlSave(){const p=KlPrefs.get();p.subs=(_v5.subs||[]).slice();p.ovs=(_v5.ovs||[]).slice();p.log=!!_v5.log;if(_v5.prm)p.prm=Object.assign({},_v5.prm);if(_v5.sty)p.sty=Object.assign({},_v5.sty);KlPrefs.set(p);}   /* 均線週期由選單另外寫入（v5KliMa），這裡保留設定頁改過的值 */
 /* 疊圖切換（可複選）；副圖新增／移除／上下移動 */
-function v5OvToggle(k){const a=(_v5.ovs||[]).slice(),i=a.indexOf(k);if(i>=0)a.splice(i,1);else a.push(k);_v5.ovs=KL_OVS.map(x=>x[0]).filter(x=>a.includes(x));v5KlSave();v5Chart();}
+function v5OvToggle(k){const a=(_v5.ovs||[]).slice(),i=a.indexOf(k);if(i>=0)a.splice(i,1);else a.push(k);_v5.ovs=klOvSort(a);v5KlSave();v5Chart();}
 /* 副圖上限依目前畫面：手機（K 線寬度 < 600）3 個、桌機 4 個（_v5._subMax 由 v5Chart 依實際寬度設定） */
 function v5SubAdd(k){const a=(_v5.subs||[]).slice(),mx=_v5._subMax||KL_SUB_MAX;if(!k||a.includes(k))return;if(a.length>=mx){try{toast(`副圖最多 ${mx} 個${mx<KL_SUB_MAX_D?'（手機）':''}，請先移除一個`)}catch(e){}return;}a.push(k);_v5.subs=a;v5KlSave();v5Chart();}
 function v5SubDel(j){const a=(_v5.subs||[]).slice();a.splice(j,1);_v5.subs=a;v5KlSave();v5Chart();}

@@ -188,16 +188,6 @@ def day_status(c: Optional[Dict]) -> str:
     return "none"
 
 
-def metric_series(item: str, key: str, days: int = 21) -> List[float]:
-    """學門檻用：過去每天的觀測值（只取有值的交易日，由舊到新）。"""
-    out = []
-    for d, c in sorted(daily(item).items())[-days:]:
-        v = (c.get("m") or {}).get(key)
-        if isinstance(v, (int, float)):
-            out.append(float(v))
-    return out
-
-
 def reset() -> None:
     with _lock:
         _st.update({"loaded": True, "daily": {}, "recent": {}, "dirty": False, "flushed": 0.0})

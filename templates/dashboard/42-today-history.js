@@ -507,13 +507,11 @@ function worldDraw(){
   el.innerHTML=html||'<div class="empty" style="padding:18px">暫無資料</div>';
   try{setEl('world-at',d.at?('更新 '+(toTaipeiStr(new Date(d.at*1000).toISOString())||'')):'');}catch(e){}
 }
-function worldTab(t){_world.tab=t;document.querySelectorAll('#world-tabs button').forEach(b=>b.classList.toggle('on',b.dataset.wt===t));worldDraw();}
 // 美國財經日曆（FMP＋FRED，兩者結合）——/api/econ-calendar（排程預熱）。時間為台北時間。
 var _econ={data:null,filter:'key'};
 async function loadEcon(){
   try{const r=await fetch('/api/econ-calendar',{cache:'no-store'});if(!r.ok)return;_econ.data=await r.json();econDraw();}catch(e){}
 }
-function econFilter(f){_econ.filter=f;document.querySelectorAll('#econ-tabs button').forEach(b=>b.classList.toggle('on',b.dataset.ef===f));econDraw();}
 function econDraw(){
   try{v4oCal();}catch(e){}
   const el=document.getElementById('econ-body');if(!el||!_econ.data)return;

@@ -1,9 +1,5 @@
 // ★ 新增：2026-09-29——首頁定位說明只需要看過一次，記在 localStorage，不用
 // 每次載入都佔畫面空間。
-function dismissPositioningNote(){
-  const el=document.getElementById('positioning-note');if(el)el.style.display='none';
-  try{localStorage.setItem('dashPositioningNoteDismissed','1');}catch(e){}
-}
 (function initPositioningNote(){
   let dismissed=null;
   try{dismissed=localStorage.getItem('dashPositioningNoteDismissed');}catch(e){}
@@ -306,7 +302,7 @@ async function stDelAcct(){const i=document.getElementById('st-del-in'),m=docume
     try{clearPrivateState();}catch(e){}m.textContent='帳號與所有站內資料已刪除，即將回到首頁。';setTimeout(()=>{location.href='/';},1500);
   }catch(e){m.textContent='連線失敗，帳號尚未刪除，請稍後再試。';}}
 function stKl(k,v){const p=KlPrefs.get();p[k]=v;KlPrefs.set(p);stRender();}
-function stKlOv(v){const p=KlPrefs.get(),i=p.ovs.indexOf(v);if(i>=0)p.ovs.splice(i,1);else p.ovs.push(v);p.ovs=KL_OVS.map(x=>x[0]).filter(x=>p.ovs.includes(x));KlPrefs.set(p);stRender();}
+function stKlOv(v){const p=KlPrefs.get(),i=p.ovs.indexOf(v);if(i>=0)p.ovs.splice(i,1);else p.ovs.push(v);p.ovs=klOvSort(p.ovs);KlPrefs.set(p);stRender();}
 function stKlSub(v){const p=KlPrefs.get(),i=p.subs.indexOf(v);if(i>=0)p.subs.splice(i,1);else{if(p.subs.length>=KL_SUB_MAX_D){try{toast(`副圖最多 ${KL_SUB_MAX_D} 個，請先取消一個`)}catch(e){}return;}p.subs.push(v);}KlPrefs.set(p);stRender();}
 function stKlLog(v){stKl('log',v==='log');}
 function stKlMa(n){const p=KlPrefs.get(),i=p.mas.indexOf(n);if(i>=0){if(p.mas.length<=1){try{toast('至少保留一條均線')}catch(e){}return;}p.mas.splice(i,1);}else{if(p.mas.length>=KL_MA_MAX){try{toast(`均線最多 ${KL_MA_MAX} 條，請先取消一條`)}catch(e){}return;}p.mas.push(n);}p.mas.sort((a,b)=>a-b);KlPrefs.set(p);stRender();}

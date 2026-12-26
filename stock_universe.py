@@ -1892,9 +1892,6 @@ def get_stock_info_any(ticker: str, include_inactive: bool = False) -> Optional[
 
 _ANY_IDX = None
 
-def get_sector_stocks(sector: str) -> List[str]:
-    return [s["ticker"] for s in build_universe() if s.get("sector") == sector]
-
 def get_etf_list() -> List[str]:
     return [s["ticker"] for s in build_universe() if s.get("is_etf")]
 

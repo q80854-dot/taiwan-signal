@@ -134,6 +134,9 @@ const { chromium } = require('playwright');
       // 注意：正式畫面上這塊舊版單檔回測區被 15-style-v4.html 的 v7 規則整塊隱藏（#page-backtest>.pad>*:not(.x6)），
       // 實際看得到的是 34 段 b7 卡片；這裡只在測試中把舊版區塊顯示出來，驗證 20-body.html 的語意與行為。
       const st = document.createElement('style'); st.textContent = 'html body #page-backtest>.pad>*:not(.x6){display:block!important}#page-backtest #bt-form{display:flex!important}'; document.head.appendChild(st); });
+    // 開頁時 b7Load 會自動回測一次 2330（quiet）；先等它送出並結束，否則慢機器上會被算進下面「按一下」的次數
+    for (let i = 0; i < 200 && !(bt.n >= 1 && bt.active === 0); i++) await q.waitForTimeout(50);
+    if (bt.n !== 1 || bt.active) throw new Error('開頁的自動回測沒有剛好完成一次：' + JSON.stringify(bt));
     const o = {};
     o.chips = await q.evaluate(() => [...document.querySelectorAll('#bt-result .bt-chips > *')].map(e => e.tagName + ':' + e.getAttribute('type')));
     o.label = await q.evaluate(() => { const i = document.getElementById('bt-ticker'), l = i && i.labels && i.labels[0];
