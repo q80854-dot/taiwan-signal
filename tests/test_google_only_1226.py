@@ -159,10 +159,10 @@ def test_frontend_login_entries_all_go_through_consent():
 
 
 def test_terms_and_privacy_updated(cl):
-    assert members.TERMS_VERSION == "2026-12-26"
+    assert members.TERMS_VERSION == "2026-12-27"
     t = cl.get("/terms").get_data(as_text=True)
     p = cl.get("/privacy").get_data(as_text=True)
-    assert "2026-12-26" in t and "2026-12-26" in p
+    assert "2026-12-27" in t and "2026-12-27" in p
     assert "訓練、微調或評測人工智慧模型" in t and "不得轉載、轉售" in t and "沒有其他登入方式" in t
     assert "用量統計" in p and "不記你看了哪些股票" in p
     # 資料來源與授權：開放資料授權條款要求顯名、FRED API 條款要求指定聲明＋條款連結＋在自家條款載明使用者受其拘束

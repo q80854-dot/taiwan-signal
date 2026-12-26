@@ -1316,31 +1316,10 @@ def _audit(action: str):
         pass
 
 
-def _audit_keep(action: str, resp=None):
-    """站主操作做完後存一筆只能新增的紀錄（owner_audit）；只記動作、路由樣板與結果。"""
-    try:
-        import owner_audit
-        code = resp[1] if isinstance(resp, tuple) and len(resp) > 1 and isinstance(resp[1], int) else getattr(resp, "status_code", 200)
-        rule = request.url_rule.rule if request.url_rule else ""
-        owner_audit.write(action, rule, "error" if resp is None else "ok" if int(code) < 400 else f"http {code}")
-    except Exception as e:
-        logger.warning(f"_audit_keep: {type(e).__name__}")
-
-
 def audit_kept(name: str):
-    """做完（或中途出錯）後把結果存進站主操作紀錄；端點可用 g.audit_name 換成更具體的動作名稱。只記寫入（非 GET）。"""
-    def deco(f):
-        @_wraps(f)
-        def inner(*a, **k):
-            resp = None
-            try:
-                resp = f(*a, **k)
-                return resp
-            finally:
-                if request.method != "GET":
-                    _audit_keep(getattr(_flask_g, "audit_name", None) or name, resp)
-        return inner
-    return deco
+    """站主操作紀錄（本體在 owner_audit.kept）。"""
+    import owner_audit
+    return owner_audit.kept(name)
 
 
 def owner_action(name: str):
@@ -2355,7 +2334,7 @@ def _watch_flag_alerts(codes, fx=None):
     try:
         import market_extras
         import members as _mb
-        from stock_universe import BLACKLIST_CODES
+        from stock_universe import watch_codes
         from state_store import store
         # 呼叫端已先讀好就沿用；否則照常讀取（不論清單是否為空，共用旗標更新時間不可透露站主清單是否為空）
         if fx is None:
@@ -2370,8 +2349,9 @@ def _watch_flag_alerts(codes, fx=None):
             for c, v in (fx.get(k) or {}).items():
                 names.setdefault(c, v.get("name") or "")
         fresh = []
+        _watch = watch_codes()
         for c in sorted(codes):
-            for f in _mb.flag_details(c, fx, BLACKLIST_CODES):
+            for f in _mb.flag_details(c, fx, _watch):
                 key = f"{c}|{f['key']}|{f.get('period', '')}"
                 active.add(key)
                 if key not in seen:
@@ -4230,6 +4210,7 @@ def _webhook_url_ok(url: str) -> bool:
 
 
 @app.route("/api/webhook/set", methods=["POST"])
+@audit_kept("webhook_set")
 def set_webhook():
     # ★ 修正：2026-09-03——這個路由原本任何人都能呼叫，可以把機器人的 webhook
     # 重新指向任意網址，等於能劫持所有使用者傳給 bot 的訊息（包含 /start 訂閱、

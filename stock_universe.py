@@ -43,6 +43,21 @@ BLACKLIST_KEYWORDS = ["全額交割", "處置股票", "注意股票", "下市", 
 # ★ 修正：這個集合原本宣告了但從沒有任何地方寫入過，等於形同虛設。
 #   現在由 _fetch_disposal_and_attention_codes() 在 build_universe() 時真正填入。
 BLACKLIST_CODES = set()
+# 12/27：名單裡「只有暫停交易／變更交易」、不在任何處置／注意名單的代號。掃描一樣排除，但畫面不能說它是處置或注意股
+_BLK_OTHER_ONLY = set()
+_WATCH_COMPLETE = False      # 處置、注意、上櫃名單這次是不是都有讀到（含沿用上一份）
+
+
+def watch_codes() -> set:
+    """目前列入處置或注意的代號（上市＋上櫃）；不含只列變更交易、暫停交易的。"""
+    return BLACKLIST_CODES - _BLK_OTHER_ONLY
+
+
+def _watch_flag(code):
+    """True／False；名單沒讀齊時，不在已知名單裡的回 None（畫面顯示「—」，不能說成「未列入」）。"""
+    return True if code in watch_codes() else (False if _WATCH_COMPLETE else None)
+
+
 
 # ★ 新增：2026-09-16——處置/注意股黑名單原本只有在「整份全市場清單」被完整重新
 # 下載時才會刷新（24小時 CACHE_TTL，或 refresh_universe_daily() 的每日 16:00
@@ -174,7 +189,8 @@ def _fetch_disposal_and_attention_codes() -> set:
     上櫃(TPEX)的處置／注意股由 market_extras 從 TPEx OpenAPI（tpex_disposal_information、
     tpex_trading_warning_information）取得，併入同一份排除名單（2026-10-07 起）。
     """
-    codes = set()
+    global _BLK_OTHER_ONLY, _WATCH_COMPLETE
+    codes, other, complete = set(), set(), True
     for url, label, alt in [(TWSE_PUNISH_URL, "處置", TWSE_PUNISH_OPENAPI), (TWSE_NOTICE_URL, "注意", TWSE_NOTICE_OPENAPI)]:
         got = None
         try:
@@ -218,6 +234,7 @@ def _fetch_disposal_and_attention_codes() -> set:
                                f"＋上一份 {len(prev)} 檔（聯集 {len(got)} 檔）")
             elif got:
                 logger.warning(f"{label}股票清單本次失敗，沿用上一份 {len(got)} 檔")
+            complete = complete and (alt_got is not None or bool(prev))
         codes |= got or set()
     # 暫停交易中、分盤／變更交易的標的買不到或流動性極差，一併排除（market_extras；失敗不影響原清單）
     try:
@@ -225,14 +242,19 @@ def _fetch_disposal_and_attention_codes() -> set:
         _hx = market_extras.hard_exclude_codes()
         if _hx:
             logger.info(f"暫停交易／變更交易排除：{len(_hx)} 檔")
-            codes |= _hx
+            other = set(_hx)
         _ow = market_extras.otc_watch_codes()
         if _ow:
             logger.info(f"上櫃處置／注意股排除：{len(_ow)} 檔")
             codes |= _ow
+        elif any(str(x).startswith("上櫃") for x in (market_extras.get_flags().get("errors") or [])):
+            complete = False                     # 上櫃名單讀不到、也沒有上一份：不能說成「沒有」
     except Exception as e:
+        complete = False
         logger.warning(f"market_extras 排除清單失敗：{e}")
-    return codes
+    if codes or other:                           # 全部讀不到時呼叫端會沿用舊名單，這裡也一起沿用
+        _BLK_OTHER_ONLY, _WATCH_COMPLETE = other - codes, complete
+    return codes | other
 
 # ★ 修正：2026-09-29——這裡原本的 key（"半導體"、"電子零組件"…不帶「業」/
 # 「工業」字尾）是對著「產業分類完全沒作用」那個 bug 修好之前、sector 欄位
@@ -386,8 +408,6 @@ def _twse_codes_from_valuation() -> Dict[str, str]:
             name = str(row.get("Name") or "").strip()
             if not code or not _is_valid_code(code):
                 continue
-            if code in BLACKLIST_CODES:
-                continue
             if name and any(kw in name for kw in BLACKLIST_KEYWORDS):
                 continue
             out[code] = name or code
@@ -509,7 +529,6 @@ def _twse_list_from_report() -> List[Dict]:
         for row in rows:
             code = str(cell(row, ci_code) or "").strip(); name = str(cell(row, ci_name) or "").strip()
             if not code or not name or not _is_valid_code(code): continue
-            if code in BLACKLIST_CODES: continue
             if any(kw in name for kw in BLACKLIST_KEYWORDS): continue
             close = _pf(cell(row, ci_close))
             if close is None: continue
@@ -566,7 +585,6 @@ def _parse_stock_day_all_csv(text: str) -> List[Dict]:
             continue
         code = row[ix["證券代號"]].strip(); name = row[ix["證券名稱"]].strip()
         if not code or not name or not _is_valid_code(code): continue
-        if code in BLACKLIST_CODES: continue
         if any(kw in name for kw in BLACKLIST_KEYWORDS): continue
         close = _pf(row[ix["收盤價"]])
         if close is None: continue
@@ -601,7 +619,6 @@ def _twse_list_openapi() -> List[Dict]:
             name = item.get("Name","").strip()
             if not code or not name: continue
             if not _is_valid_code(code): continue
-            if code in BLACKLIST_CODES: continue
             if any(kw in name for kw in BLACKLIST_KEYWORDS): continue
             try:
                 vol   = float(item.get("TradeVolume","0").replace(",","") or 0)
@@ -656,7 +673,6 @@ def _fetch_tpex_list() -> List[Dict]:
             #   帶字母後綴的 ETF/受益證券代碼也濾掉；`is_etf` 原本更是直接寫死 False，
             #   代表就算上櫃真的掛牌 ETF，這裡也永遠不會被標成 ETF。改成跟 TWSE 共用同一套判斷。
             if not code or not name or not _is_valid_code(code): continue
-            if code in BLACKLIST_CODES: continue
             try:
                 close = float(str(item.get("Close","0")).replace(",","") or 0)
                 vol   = float(str(item.get("TradingShares","0")).replace(",","") or 0)
@@ -1224,6 +1240,10 @@ def _download_raw_universe() -> Dict:
     logger.info("下載全市場原始品種清單（含上市+上櫃，未過濾）...")
     tse  = _fetch_twse_list()
     tpex = _fetch_tpex_list()
+    # 12/27：原本解析時就把名單內的代號整列丟掉，全站清單、漲跌家數、個股頁都查不到處置股。改為照收，
+    # 但先分開放、最後才併入並標記，由 build_universe（掃描池）排除 → 中間的合併與沿用邏輯、掃描範圍都與原本相同。
+    _blk_rows = [s for s in tse + tpex if s["code"] in BLACKLIST_CODES]
+    tse, tpex = ([s for s in x if s["code"] not in BLACKLIST_CODES] for x in (tse, tpex))
 
     # ★ 2026-10-16 根因修復：上市（STOCK_DAY_ALL）或上櫃任一支抓失敗回空時，原本
     # `all_stocks = [] + 另一市場` 仍非空，程式就「默默只用另一個市場」繼續跑，還把這份
@@ -1242,6 +1262,8 @@ def _download_raw_universe() -> Dict:
     if tse or tpex:
         # 記憶體、硬碟、資料庫都看：多實例時這台記憶體裡的可能比別台剛存進資料庫的舊（Codex 第 3 輪）
         _cands = [_mark_intraday_base(c) for c in (_raw_mem_cache, _read_raw_from_disk(), _load_raw_from_db()) if c]
+        _blk_rows += [s for c in _cands for s in c.get("stocks") or [] if s.get("blk_at_fetch")]
+        _cands = [dict(c, stocks=[s for s in c.get("stocks") or [] if not s.get("blk_at_fetch")]) for c in _cands]
         _prior_raw = _best_prior_by_market(_cands)
         if _prior_raw:
             _pst = _prior_raw.get("stocks") or []
@@ -1252,7 +1274,8 @@ def _download_raw_universe() -> Dict:
     if not tse or not tpex:
         # 沿用的舊列先補標行情階段與未知量，再併入新清單（新清單會帶 phase_marked，之後不再補標；Codex 第 6 輪）
         prior = _mark_intraday_base(_prior_raw or _raw_mem_cache or _read_raw_from_disk() or _load_raw_from_db())
-        prior_stocks = (prior or {}).get("stocks") or []
+        _blk_rows += [s for s in (prior or {}).get("stocks") or [] if s.get("blk_at_fetch")]
+        prior_stocks = [s for s in (prior or {}).get("stocks") or [] if not s.get("blk_at_fetch")]
         if not tse:
             kept = [s for s in prior_stocks if s.get("market") == "TSE"]
             if kept:
@@ -1267,6 +1290,15 @@ def _download_raw_universe() -> Dict:
                 _alert_market_fetch_fail("上櫃", len(kept))
 
     all_stocks = tse + tpex
+    # 排除名單內的列：每檔取行情日最新的那一列；比該市場代表日還舊的不帶（避免帶回早已下市的舊列）
+    _have, _blk_best = {s.get("code") for s in all_stocks}, {}
+    for s in _blk_rows:
+        c, q = s["code"], str(s.get("quote_date") or "")
+        if c not in _have and (c not in _blk_best or q > str(_blk_best[c].get("quote_date") or "")):
+            _blk_best[c] = s
+    _dd = {"TSE": dominant_quote_date(tse) or "", "OTC": dominant_quote_date(tpex) or ""}
+    all_stocks += [dict(s, blk_at_fetch=True) for s in _blk_best.values()
+                   if str(s.get("quote_date") or "") >= _dd.get(s.get("market"), "")] if all_stocks else []
 
     if not all_stocks:
         logger.error("_get_raw_universe: 無法下載品種清單")
@@ -1346,6 +1378,7 @@ def build_universe(force_refresh=False) -> List[Dict]:
     result = []
     for orig in all_stocks:
         s = dict(orig)  # 複製一份，不要動到 _get_raw_universe 快取裡的原始 dict
+        if s.pop("blk_at_fetch", None): continue      # 下載當時在排除名單內：這份清單用到底都不進掃描池（同原本行為）
         if s["close"] <= 5: continue
         if s["volume_lots"] < THRESH["min_avg_volume"]: continue
         s["sector"] = sector_map.get(s["code"], "其他")
@@ -1373,10 +1406,11 @@ def build_full_universe(force_refresh=False) -> List[Dict]:
     for orig in all_stocks:
         if orig["close"] <= 0: continue
         s = dict(orig)
+        _blk = s.pop("blk_at_fetch", None) or s["code"] in BLACKLIST_CODES
         s["sector"] = sector_map.get(s["code"], "其他")
         s["size_cat"] = "ETF" if s["is_etf"] else _classify_size(s["close"], s["volume_lots"])
-        s["in_scan_universe"] = s["close"] > 5 and s["volume_lots"] >= THRESH["min_avg_volume"]
-        s["is_disposal_or_attention"] = s["code"] in BLACKLIST_CODES
+        s["in_scan_universe"] = not _blk and s["close"] > 5 and s["volume_lots"] >= THRESH["min_avg_volume"]
+        s["is_disposal_or_attention"] = _watch_flag(s["code"])
         result.append(s)
     result.sort(key=lambda x: x["code"])
     _persist_official_volumes(result)
@@ -1544,7 +1578,7 @@ def listing_master() -> Dict[str, Dict]:
 def listed_not_in_today(ticker: str) -> Optional[Dict]:
     """官方掛牌總表裡有、但今天研究清單裡沒有的標的（多半是今天沒成交的冷門 ETF／ETN／股票）。"""
     v = listing_master().get(ticker)
-    return dict(v, sector=v.get("sector") or "其他") if v else None
+    return dict(v, sector=v.get("sector") or "其他", is_disposal_or_attention=_watch_flag(v.get("code"))) if v else None
 
 
 def _listing_search(q: str, exclude: set, limit: int = 10) -> List[Dict]:

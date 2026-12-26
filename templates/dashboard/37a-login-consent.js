@@ -50,7 +50,7 @@ function loginConsent(onOk){
   <dl>
     <div><dt>取得的資料</dt><dd>Google 提供的帳號識別碼、名稱與電子郵件。本站拿不到、也不保存你的 Google 密碼。</dd></div>
     <div><dt>使用的 cookie</dt><dd>只有維持登入與安全所必需的三種：登入用（30 天，登出即刪除）、裝置代號（約 13 個月，只用來發現有人冒用你的帳號並寄信提醒你）、登入過程的暫時 cookie（完成即刪除）。沒有廣告或追蹤用的 cookie。</dd></div>
-    <div><dt>誰看得到</dt><dd>你的自選股只有你自己看得到，站主也看不到。本站不出售個人資料，也不提供給廣告業者。登入後可在「設定」頁自行刪除帳號與站內資料。</dd></div>
+    <div><dt>誰看得到</dt><dd>你的自選股、畫線、個股筆記與持股成本只有你自己看得到，站主也看不到。本站不出售個人資料，也不提供給廣告業者。登入後可在「設定」頁自行刪除帳號與站內資料。</dd></div>
     <div><dt>使用規範</dt><dd>內容僅供研究參考，不構成投資建議。不得用程式大量擷取，不得用於訓練 AI 模型，也不得轉載或轉售。系統會統計每個帳號一天查了幾檔個股（只記數量）來發現大量擷取。</dd></div>
   </dl>
 </div>
@@ -78,4 +78,15 @@ function loginConsent(onOk){
   d.querySelector('#lgc-ver').textContent=ver;
   if(typeof d.showModal==='function'){if(!d.open)d.showModal();}else d.setAttribute('open','');
   try{(seen?go:ck).focus();}catch(e){}
+}
+/* 12/27：條款改版後，已經登入的會員不會再經過上面的視窗 → 在頁面上方說一次改了什麼，按「知道了」後這台裝置不再出現 */
+function termsNews(){
+  const v=(_me&&_me.user&&!_me.user.owner&&_me.terms_version)||'',old=document.getElementById('terms-news');let ok=!v;
+  try{ok=ok||localStorage.getItem('tsConsent')===v||localStorage.getItem('tsTermsSeen')===v;}catch(e){}
+  if(ok){if(old)old.remove();return;}
+  if(old)return;
+  const b=document.createElement('div');b.id='terms-news';b.className='tn-bar';b.setAttribute('role','status');
+  b.innerHTML='<span>隱私說明已更新（'+escH(v)+'）：補上個股筆記、持股成本與圖表範本的說明，並更正畫面偏好存放的位置。</span><a href="/privacy" target="_blank" rel="noopener">查看</a><button type="button" class="btn sm">知道了</button>';
+  b.querySelector('button').onclick=()=>{try{localStorage.setItem('tsTermsSeen',v);}catch(e){}b.remove();};
+  const c=document.querySelector('.page')?.parentNode;if(c)c.insertBefore(b,c.firstChild);
 }

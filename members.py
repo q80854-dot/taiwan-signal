@@ -25,7 +25,9 @@ from functools import wraps
 from typing import Optional
 
 import requests
-from flask import Blueprint, jsonify, redirect, request
+from flask import Blueprint, g, jsonify, redirect, request
+
+import owner_audit
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("members", __name__)
@@ -1471,6 +1473,9 @@ def _scrub_raw_errors(resp):
     if (resp.status_code >= 500 or not request.path.startswith("/api/") or resp.direct_passthrough
             or not (resp.content_type or "").startswith("application/json")):
         return
+    import protect
+    if protect.own_content(resp):
+        return
     raw = resp.get_data(as_text=True)
     if not ("error" in raw or any(h in raw for h in _RAW_HINTS)) or viewer_is_owner():
         return
@@ -1809,6 +1814,7 @@ def admin_members():
 
 
 @bp.route("/api/admin/members/status", methods=["POST"])
+@owner_audit.kept("member_disable")
 def admin_member_status():
     m = current_member()
     if not is_owner(m):
@@ -1817,6 +1823,8 @@ def admin_member_status():
         return jsonify({"error": "請求來源不正確"}), 403
     d = request.get_json(silent=True) or {}
     sub, dis = str(d.get("sub") or ""), 1 if d.get("disabled") else 0
+    if not dis:
+        g.audit_name = "member_enable"
     target = get_member(sub)
     if not target:
         return jsonify({"error": "找不到會員"}), 404
@@ -1833,6 +1841,7 @@ def admin_member_status():
 
 
 @bp.route("/api/admin/members/suspend", methods=["POST"])
+@owner_audit.kept("member_suspend")
 def admin_member_suspend():
     """暫時停權：設定天數，到期自動恢復（不需手動解除）。期間內無法登入、現有登入立即失效。"""
     m = current_member()
@@ -1863,6 +1872,7 @@ def admin_member_suspend():
 
 
 @bp.route("/api/admin/members/logout", methods=["POST"])
+@owner_audit.kept("member_logout")
 def admin_member_logout():
     """強制登出（不封鎖）：把該會員所有裝置踢出、需重新登入，但帳號仍可用。"""
     m = current_member()
@@ -1881,6 +1891,7 @@ def admin_member_logout():
 
 
 @bp.route("/api/admin/members/delete", methods=["POST"])
+@owner_audit.kept("member_delete")
 def admin_member_delete():
     """永久刪除會員：清除會員身分、自選股、分組與其登入紀錄（不可復原）。站主帳號不可刪。"""
     m = current_member()
@@ -1969,7 +1980,7 @@ def my_account_delete():
 
 
 # ★ 2026-12-03：服務條款與隱私說明的同意紀錄。登入頁寫明「登入即表示同意」並附連結；每次登入記下目前版本（同版本只記一次）。
-TERMS_VERSION = "2026-12-26"      # 12/26：隱私說明補上登入安全資料與 cookie 清單、條款補上禁止 AI 訓練與轉售；登入前要先勾選同意
+TERMS_VERSION = "2026-12-27"      # 12/27：補上個股筆記、持股成本、圖表範本，並更正「畫面偏好存在哪裡」；legal.html 內容有改就要換版本（有測試）。12/26：隱私說明補上登入安全資料與 cookie 清單、條款補上禁止 AI 訓練與轉售；登入前要先勾選同意
 
 
 def record_consent(sub: str):
@@ -1992,7 +2003,7 @@ def flag_details(code, fx, black=None):
     來源都是官方名單（market_extras.build_flags）：上市處置／注意＝證交所 announcement/punish、notice；
     上櫃處置／注意＝櫃買 tpex_disposal_information、tpex_trading_warning_information；暫停交易、變更交易、停資停券同 market_extras。
     level：fail＝無法正常交易或高風險（暫停交易、變更交易、處置）；warn＝注意股、停資停券。
-    在掃描排除名單（BLACKLIST_CODES）裡、但官方明細表查不到原因時，標「原因待官方明細」，不自行編造原因。"""
+    在處置／注意名單（stock_universe.watch_codes）裡、但官方明細表查不到原因時，標「原因待官方明細」，不自行編造原因。"""
     out = []
     h = (fx.get("halt") or {}).get(code)
     if h:
@@ -2011,7 +2022,7 @@ def flag_details(code, fx, black=None):
                     "reason": a.get("reason", "")})
     if not d and not a and black and code in black:
         out.append({"key": "disposal_or_attention", "level": "warn", "label": "處置／注意",
-                    "reason": "在證交所公布的處置或注意名單中（原因待官方明細）"})
+                    "reason": "在證交所或櫃買中心公布的處置或注意名單中（原因待官方明細）"})
     m = (fx.get("margin_stop") or {}).get(code)
     if m:
         out.append({"key": "margin_stop", "level": "warn", "label": "停資停券",
@@ -2042,8 +2053,9 @@ def build_rows(items, view="quote"):
       - chips：加「今日三大法人買賣超（張）」，取自 fetch_institutional_flow()（全市場一次、已快取）。
     兩個額外來源都是整個市場一張快取表、每檔只做字典查詢，不逐檔對外抓取，所以切換樣式不會變慢；
     抓不到就留 None（前端顯示「—」），不以推估或舊值充數。"""
-    from stock_universe import build_live_universe, BLACKLIST_CODES
+    from stock_universe import build_live_universe, watch_codes
     uni = {s["code"]: s for s in build_live_universe()}
+    _watch = watch_codes()
     try:
         import market_extras
         fx = market_extras.get_flags()
@@ -2100,8 +2112,8 @@ def build_rows(items, view="quote"):
                        else round(price - prev, 2) if prev else None), "change_pct": chg,
             "volume_lots": u.get("volume_lots"), "live": bool(u.get("live")), "quote_date": u.get("quote_date"),
             "signal": ({"direction": sg.get("direction"), "score": sg.get("score")} if sg else None),
-            "flags": _flags_for(c, u.get("market"), fx, BLACKLIST_CODES),
-            "flag_details": flag_details(c, fx, BLACKLIST_CODES),
+            "flags": _flags_for(c, u.get("market"), fx, _watch),
+            "flag_details": flag_details(c, fx, _watch),
             "listed": bool(u),
         }
         if view == "basic":
@@ -2456,7 +2468,7 @@ def my_drawings_put():
     j = request.get_json(silent=True)
     j = j if isinstance(j, dict) else {}
     code, rev = str(j.get("code") or "").strip().upper(), j.get("rev")
-    if not _CODE_RE.match(code) or isinstance(rev, bool) or not isinstance(rev, int) or rev < 0:
+    if not _CODE_RE.match(code) or isinstance(rev, bool) or not isinstance(rev, int) or not 0 <= rev < 2 ** 31:
         return jsonify({"error": "格式不正確"}), 400
     try:
         items = drawings.clean(j.get("items"))
@@ -2497,7 +2509,7 @@ def my_layouts_put():
     j = request.get_json(silent=True)
     j = j if isinstance(j, dict) else {}
     rev = j.get("rev")
-    if isinstance(rev, bool) or not isinstance(rev, int) or rev < 0:
+    if isinstance(rev, bool) or not isinstance(rev, int) or not 0 <= rev < 2 ** 31:
         return jsonify({"error": "格式不正確"}), 400
     try:
         items = drawings.clean_layouts(j.get("items"), lambda s: _sanitize_prefs({"kline": s}).get("kline"))
@@ -2544,7 +2556,7 @@ def my_records_put():
     j = request.get_json(silent=True)
     j = j if isinstance(j, dict) else {}
     code, rev = str(j.get("code") or "").strip().upper(), j.get("rev")
-    if not _CODE_RE.match(code) or isinstance(rev, bool) or not isinstance(rev, int) or rev < 0:
+    if not _CODE_RE.match(code) or isinstance(rev, bool) or not isinstance(rev, int) or not 0 <= rev < 2 ** 31:
         return jsonify({"error": "格式不正確"}), 400
     try:
         rec = records.clean(j)
