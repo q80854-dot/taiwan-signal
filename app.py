@@ -2355,7 +2355,7 @@ def _watch_flag_alerts(codes, fx=None):
     try:
         import market_extras
         import members as _mb
-        from stock_universe import BLACKLIST_CODES
+        from stock_universe import watch_codes
         from state_store import store
         # 呼叫端已先讀好就沿用；否則照常讀取（不論清單是否為空，共用旗標更新時間不可透露站主清單是否為空）
         if fx is None:
@@ -2370,8 +2370,9 @@ def _watch_flag_alerts(codes, fx=None):
             for c, v in (fx.get(k) or {}).items():
                 names.setdefault(c, v.get("name") or "")
         fresh = []
+        _watch = watch_codes()
         for c in sorted(codes):
-            for f in _mb.flag_details(c, fx, BLACKLIST_CODES):
+            for f in _mb.flag_details(c, fx, _watch):
                 key = f"{c}|{f['key']}|{f.get('period', '')}"
                 active.add(key)
                 if key not in seen:

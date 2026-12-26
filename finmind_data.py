@@ -1419,7 +1419,9 @@ def insights(p: Dict) -> List[Dict]:
         out.append({"level": level, "text": text})
     # ★ 2026-12-03 STRAT-1203-FINGROWTH 顯示：金融保險業營收含投資損益、負債以存款／保單為主、現金流含存放款進出，
     # 一般公司的好壞門檻不適用——改成中性描述（info），不列為多方理由或警示。
-    _fin = any(k in str(((p.get("indicators") or {}).get("industry")) or "") for k in ("金融", "保險"))
+    # 會員版沒有 FinMind 產業別，改看官方財報的業別（12/27：之前一律當成一般公司，金融股營收下滑被列成警示）
+    _fin = any(k in str(((p.get("indicators") or {}).get("industry")) or "") for k in ("金融", "保險")) \
+        or (p.get("income") or {}).get("kind") in ("basi", "fh", "ins", "bd") or (p.get("balance") or {}).get("kind") in ("basi", "fh", "ins", "bd")
     c = p.get("chips") or {}
     if c.get("ok"):
         s5, st = c.get("sum5") or {}, c.get("streak") or {}     # 官方補位天數不足時為 None（不湊近 5 日）
@@ -1511,7 +1513,7 @@ def insights(p: Dict) -> List[Dict]:
             add("good", f"連續 {cc} 年配發現金股利，股利政策穩定{avg_txt}，適合存股／長線參考。")
         elif cc >= 1:
             add("info", f"連續 {cc} 年配發現金股利{avg_txt}。")
-        elif ls > 0:
+        elif (ls or 0) > 0:
             add("info", "最近配發年度以股票股利為主、未配現金股利。")
         else:
             add("warn", "最近配發年度未配發現金股利。")
@@ -1570,7 +1572,12 @@ def public_pack(code: str) -> Dict:
     dates = [out[k].get("date") for k in ("chips", "margin", "valuation") if out[k].get("date")]
     out["latest_date"] = max(dates) if dates else None
     out["any_stale"] = any(isinstance(v, dict) and v.get("stale") for v in out.values())
-    out["failed"] = [k for k in SECTIONS if k in have and not out[k].get("ok") and not out[k].get("na")]
+    # 12/27：官方本來就沒有這一檔的資料（上櫃與 ETF 的股利、不能信用交易的融資、特別股的財報）不是讀取失敗，
+    # 標 none 並寫原因，不叫前端反覆重抓
+    for n, why in official_pack.absent(code, fund_like).items():
+        if n in out and not out[n].get("ok") and not out[n].get("na"):
+            out[n]["none"] = why
+    out["failed"] = [k for k in SECTIONS if k in have and not out[k].get("ok") and not out[k].get("na") and not out[k].get("none")]
     out["retry_after"] = 60 if out["failed"] else None
     return out
 

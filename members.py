@@ -1992,7 +1992,7 @@ def flag_details(code, fx, black=None):
     來源都是官方名單（market_extras.build_flags）：上市處置／注意＝證交所 announcement/punish、notice；
     上櫃處置／注意＝櫃買 tpex_disposal_information、tpex_trading_warning_information；暫停交易、變更交易、停資停券同 market_extras。
     level：fail＝無法正常交易或高風險（暫停交易、變更交易、處置）；warn＝注意股、停資停券。
-    在掃描排除名單（BLACKLIST_CODES）裡、但官方明細表查不到原因時，標「原因待官方明細」，不自行編造原因。"""
+    在處置／注意名單（stock_universe.watch_codes）裡、但官方明細表查不到原因時，標「原因待官方明細」，不自行編造原因。"""
     out = []
     h = (fx.get("halt") or {}).get(code)
     if h:
@@ -2011,7 +2011,7 @@ def flag_details(code, fx, black=None):
                     "reason": a.get("reason", "")})
     if not d and not a and black and code in black:
         out.append({"key": "disposal_or_attention", "level": "warn", "label": "處置／注意",
-                    "reason": "在證交所公布的處置或注意名單中（原因待官方明細）"})
+                    "reason": "在證交所或櫃買中心公布的處置或注意名單中（原因待官方明細）"})
     m = (fx.get("margin_stop") or {}).get(code)
     if m:
         out.append({"key": "margin_stop", "level": "warn", "label": "停資停券",
@@ -2042,8 +2042,9 @@ def build_rows(items, view="quote"):
       - chips：加「今日三大法人買賣超（張）」，取自 fetch_institutional_flow()（全市場一次、已快取）。
     兩個額外來源都是整個市場一張快取表、每檔只做字典查詢，不逐檔對外抓取，所以切換樣式不會變慢；
     抓不到就留 None（前端顯示「—」），不以推估或舊值充數。"""
-    from stock_universe import build_live_universe, BLACKLIST_CODES
+    from stock_universe import build_live_universe, watch_codes
     uni = {s["code"]: s for s in build_live_universe()}
+    _watch = watch_codes()
     try:
         import market_extras
         fx = market_extras.get_flags()
@@ -2100,8 +2101,8 @@ def build_rows(items, view="quote"):
                        else round(price - prev, 2) if prev else None), "change_pct": chg,
             "volume_lots": u.get("volume_lots"), "live": bool(u.get("live")), "quote_date": u.get("quote_date"),
             "signal": ({"direction": sg.get("direction"), "score": sg.get("score")} if sg else None),
-            "flags": _flags_for(c, u.get("market"), fx, BLACKLIST_CODES),
-            "flag_details": flag_details(c, fx, BLACKLIST_CODES),
+            "flags": _flags_for(c, u.get("market"), fx, _watch),
+            "flag_details": flag_details(c, fx, _watch),
             "listed": bool(u),
         }
         if view == "basic":

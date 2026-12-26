@@ -790,7 +790,9 @@ def _instrument_build(ticker: str) -> dict:
         except Exception:
             pass
         out["fin_series"] = {"revenue": rev,
-                             "margin": _stfs.get_quarterly_margin_series(code, 12)}
+                             # 保險業比率不適用；上櫃的季度快照另存在「代號@OTC」（12/27）
+                             "margin": [] if (out.get("profitability_quality") or {}).get("industry_type") == "ins"
+                             else _stfs.get_quarterly_margin_series(code, 12) or _stfs.get_quarterly_margin_series(f"{code}@OTC", 12)}
     except Exception as e:
         out["fin_series"] = None; out["fin_series_error"] = str(e)
     _resolve("news_items")   # 個股新聞（FinMind，選用）；已於前面並行送出

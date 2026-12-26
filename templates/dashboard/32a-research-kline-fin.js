@@ -676,7 +676,7 @@ function renderInstrument(d){
       html+=`<div style="font-size:11px;color:var(--t3);margin-top:6px">價格、漲跌與成交量為官方 <b>${safe(info.quote_date)}</b> 收盤；K 線已有 ${safe(info._kline_newer)} 的資料，官方行情更新後會自動顯示最新數字。</div>`;
     }
     if(info.is_disposal_or_attention){
-      html+=`<div style="font-size:11px;color:var(--alert);margin-top:6px">⚠ 這檔目前被 TWSE 列為處置或注意股票，波動可能極端，請留意</div>`;
+      html+=`<div style="font-size:11px;color:var(--alert);margin-top:6px">⚠ 這檔目前被證交所或櫃買中心列為處置或注意股票，波動可能極端，請留意</div>`;
     }
     const fl=d.flags||{};
     (fl.flags||[]).forEach(f=>{html+=`<div style="font-size:11px;color:${f.level==='fail'?'var(--alert)':f.level==='warn'?'var(--warn,#c80)':'var(--t3)'};margin-top:6px">${f.level==='fail'?'⛔':f.level==='warn'?'⚠':'ℹ'} ${safe(f.text)}</div>`});

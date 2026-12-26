@@ -7,6 +7,7 @@ data_fetcher.py v2.2
 ★ yfinance download 格式修正
 ★ 快取 5 分鐘更新
 """
+import math
 import time, gc, logging, requests, warnings, threading
 from datetime import datetime, timezone, timedelta
 from typing import Optional, Dict, List, Any
@@ -1530,7 +1531,7 @@ def _yf_rows_to_bars(h, tf_key: str = "daily") -> List[Dict]:
             o,hi,lo,c,v = float(row["Open"]),float(row["High"]),float(row["Low"]),float(row["Close"]),float(row["Volume"])
         except Exception:
             continue
-        if c <= 0:
+        if c <= 0 or not all(math.isfinite(x) for x in (o, hi, lo, c, v)):   # 12/27：空值（NaN）躲得過 c<=0，會存成壞 K 棒
             continue
         date_str = d.strftime("%Y-%m-%d %H:%M") if use_time else str(d.date())
         # ★ 2026-11-12 逐棒資料契約階段 1：每棒帶 is_final/session/source/source_time（血緣）
@@ -2491,6 +2492,13 @@ def collect_inst_daily(date_str: str, store):
         return 0, "error"
     try:   # 記下這一天是哪個來源寫進資料庫的（日後查錯、交叉核對用）
         store.set_meta(f"inst_source:{iso}", {"source": src, "n": n, "at": time.time()})
+        # 12/27：筆數明顯偏少（只拿到一部分）照樣存，但記下來，下次回補再抓一次；原本有任何一筆就永遠算補齊
+        _part = dict(store.get_meta("inst_partial", None) or {})
+        if (n < _INST_MEMO_MIN) != (iso in _part):
+            _part.pop(iso, None)
+            if n < _INST_MEMO_MIN:
+                _part[iso] = n
+            store.set_meta("inst_partial", _part)
     except Exception:
         pass
     return n, "ok"
@@ -2555,7 +2563,7 @@ def backfill_inst_daily(store, want_days: int = 30, include_today: bool = True) 
     會留下永久缺口。改成：掃過最近 want_days 個『交易日』（跳過週末與國定假日），凡是資料庫裡沒有的
     那一天就補抓，不再因為總數夠了就提早停止。已存在的日期略過；每次對外請求間隔 3 秒避免被限流。
     回傳 {added, have, tried, gaps}（gaps＝視窗內過去交易日補抓後仍無資料的天數，供觀察）。"""
-    have = set(store.get_inst_dates(limit=180))
+    have = set(store.get_inst_dates(limit=180)) - set(store.get_meta("inst_partial", None) or {})
     now_tpe = datetime.now(timezone.utc) + timedelta(hours=8)
     today = now_tpe.date()
     d = now_tpe

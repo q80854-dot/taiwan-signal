@@ -246,11 +246,13 @@ def income(code: str) -> Optional[Dict]:
         _fh = fh_income_fields(r)
         rev, label = (_fh["revenue"], "淨收益") if _fh else (None, None)
     elif kind == "bd":
-        rev = k("收益")
+        rev, label = k("收益"), "收益"
+    elif kind == "mim":
+        rev, label = k("收入", "營業收入"), "收入"
     else:
         rev = k("營業收入")
     gross = k("營業毛利（毛損）淨額", "營業毛利（毛損）")
-    op = k("營業利益（損失）")
+    op = k("營業利益（損失）", "營業利益")
     if kind == "ins":                 # ★ 2026-12-03：IFRS 17 後保險業營收／營業利益欄位不具傳統意義，比率不算
         rev, gross, op = None, None, None
     net = k("本期淨利（淨損）", "本期稅後淨利（淨損）")
@@ -267,7 +269,7 @@ def income(code: str) -> Optional[Dict]:
            "om": round(op / rev * 100, 1) if pos and op is not None else None,
            "nm": round(net / rev * 100, 1) if pos and net is not None else None}
     return {"ok": True, "fallback": "official", "cumulative": True, "quarters_in_ytd": int(q) if q.isdigit() else None,
-            "date": end, "ytd": ytd, "quarters": [], "latest": None, "eps_ttm": None,
+            "date": end, "kind": kind, "ytd": ytd, "quarters": [], "latest": None, "eps_ttm": None,
             "revenue_label": label, "source": ("證交所" if r["_market"] == "L" else "櫃買中心") + " OpenAPI 綜合損益表（今年累計）",
             **_row_st(r, st), "error": None}
 
@@ -290,7 +292,7 @@ def balance(code: str) -> Optional[Dict]:
            "debt_ratio": round(tl / ta * 100, 1) if tl is not None else None,
            "current_ratio": round(ca / cl * 100, 1) if ca is not None and cl else None, "quick_ratio": None,
            "bvps": _num(r.get("每股參考淨值"))}
-    return {"ok": True, "fallback": "official", "date": end, "latest": row, "quarters": [row],
+    return {"ok": True, "fallback": "official", "date": end, "kind": r.get("_kind"), "latest": row, "quarters": [row],
             "source": ("證交所" if r["_market"] == "L" else "櫃買中心") + " OpenAPI 資產負債表", **_row_st(r, st), "error": None}
 
 
@@ -585,7 +587,7 @@ def _margin_fetch(market: str) -> Dict[str, Dict]:
                 code = str(r.get("股票代號") or "").strip()
                 mb, mp = _num(r.get("融資今日餘額")), _num(r.get("融資前日餘額"))
                 sb, sp = _num(r.get("融券今日餘額")), _num(r.get("融券前日餘額"))
-                if code and mb is not None and sb is not None:
+                if code and (mb is not None or sb is not None):      # 12/27：只有融資、沒有融券（多為 ETF）也收，缺的留空
                     out[code] = {"date": None, "mb": mb, "mp": mp, "sb": sb, "sp": sp, "lim": _num(r.get("融資限額")),
                                  "source": "證交所 OpenAPI MI_MARGN（最新一期，官方未附日期）"}
         else:
@@ -594,7 +596,7 @@ def _margin_fetch(market: str) -> Dict[str, Dict]:
                 mb, mp = _num(r.get("MarginPurchaseBalance")), _num(r.get("MarginPurchaseBalancePreviousDay"))
                 sb, sp = _num(r.get("ShortSaleBalance")), _num(r.get("ShortSaleBalancePreviousDay"))
                 d = _roc_iso(r.get("Date"))
-                if code and d and mb is not None and sb is not None:
+                if code and d and (mb is not None or sb is not None):
                     out[code] = {"date": d, "mb": mb, "mp": mp, "sb": sb, "sp": sp, "lim": _num(r.get("MarginPurchaseQuota")),
                                  "source": "櫃買中心 OpenAPI 融資融券餘額（最新一期）"}
     except Exception as e:
@@ -614,15 +616,15 @@ def margin(code: str, market: Optional[str] = None) -> Optional[Dict]:
             break
     if not x:
         return None
-    mb, sb = int(x["mb"]), int(x["sb"])
+    mb, sb = (None if x[k] is None else int(x[k]) for k in ("mb", "sb"))
     last = {"date": x["date"], "margin": mb, "short": sb,
-            "margin_chg": int(mb - x["mp"]) if x["mp"] is not None else None,
-            "short_chg": int(sb - x["sp"]) if x["sp"] is not None else None,
-            "ratio": round(sb / mb * 100, 1) if mb else None,
+            "margin_chg": int(mb - x["mp"]) if mb is not None and x["mp"] is not None else None,
+            "short_chg": int(sb - x["sp"]) if sb is not None and x["sp"] is not None else None,
+            "ratio": round(sb / mb * 100, 1) if mb and sb is not None else None,
             "margin_limit": int(x["lim"]) if x["lim"] else None}
     out = {"ok": True, "fallback": "official", "recent_only": True, "date": x["date"], "days": [last], "latest": last,
            "source": x["source"], "stale": False, "error": None}
-    if last["margin_limit"]:
+    if last["margin_limit"] and mb is not None:
         out["margin_use_pct"] = round(mb / last["margin_limit"] * 100, 1)
     return out
 
@@ -697,6 +699,25 @@ def fill(code: str, out: Dict, market: Optional[str] = None) -> List[str]:
 _STATS: Dict[str, Dict] = {}        # section -> {"primary_fail": n, "filled": n, "still_missing": n}
 _EVENTS: List[Dict] = []
 _STATS_LOCK = threading.Lock()
+
+
+def absent(code: str, fund_like: bool = False) -> Dict[str, str]:
+    """官方整張表都讀到了、但裡面沒有這一檔 → {區塊: 原因}。表還沒讀到的不列（那才是真的讀取失敗，要再試）。"""
+    out: Dict[str, str] = {}
+    fin = _cache.get("income") or {}
+    row = (fin.get("data") or {}).get(code)
+    if fund_like:
+        out["dividend"] = "證交所、櫃買中心沒有提供基金類商品的配息彙總表"
+    elif (_cache.get("dividend") or {}).get("data"):
+        otc = (row or {}).get("_market") == "O" or code in ((_MARGIN_CACHE.get("OTC") or {}).get("data") or {})
+        out["dividend"] = "櫃買中心沒有提供可用的股利彙總表" if otc else "官方的今年股利分派表沒有這一檔"
+    if not fund_like and len(code) != 4:            # 特別股、存託憑證：官方公司財報與月營收表只列普通股
+        for k, n in (("income", "財報"), ("balance", "資產負債表"), ("revenue", "月營收"), ("valuation", "本益比")):
+            out[k] = f"官方{n}表只列普通股，沒有這一檔"
+    ok = [(_MARGIN_CACHE.get(m) or {}).get("data") for m in ("TSE", "OTC")]
+    if all(ok) and not any(code in m for m in ok):
+        out["margin"] = "官方融資融券餘額表沒有這一檔"
+    return out
 
 
 def record(code: str, primary_failed: List[str], filled: List[str], still_missing: List[str]):
