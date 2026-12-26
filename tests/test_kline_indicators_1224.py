@@ -18,6 +18,7 @@ needs_node = pytest.mark.skipif(not shutil.which("node"), reason="需要 node")
 S = dashboard_part("35-research-v5.js")          # 連同 35a、35b、35c 一起讀
 C35C = dashboard_part("35c-kline-indicators.js")
 CHART = dashboard_part("35a-research-v5-chart.js")
+C35G = dashboard_part("35g-kline-indicators2.js")
 
 
 def _node(code):
@@ -235,7 +236,7 @@ def test_prefs_backward_compatible_and_roundtrip():
     assert dflt == "5|vol|ma|0"                                                  # 跟預設一樣的參數不存
     assert mas["mas"] == [8]                                                     # 均線 2～400 的整數
     assert mas8["mas"] == [2, 3, 4, 5, 6, 7]                                     # 最多 6 條
-    assert none_["subs"] == ["vol", "macd"] and junk["mas"] == [5, 20, 60]
+    assert none_["subs"] == ["vol"] and junk["mas"] == [5, 20, 60]
     assert rt.split("|")[:4] == ["5,7,20,60,120,400", "vol+macd+srsi+mfi", "ma+ichi+kc", "1"]   # 舊版只讀前 4 段，照樣讀得懂
 
 
@@ -280,7 +281,7 @@ def test_menu_lists_every_indicator_and_every_param_spec():
     import re
     subs = re.findall(r"\['(\w+)','[^']+'\]", _line(S, "const KL_SUBS="))
     ovs = re.findall(r"\['(\w+)','[^']+'\]", _line(S, "const KL_SUB_MAX=").split("KL_OVS=")[1])
-    defs = re.findall(r"\{k:'(\w+)',w:'(ov|sub)'", C35C)
+    defs = re.findall(r"\{k:'(\w+)',w:'(ov|sub)'", C35C + C35G)
     assert {k for k, w in defs if w == "sub"} == set(subs) and {k for k, w in defs if w == "ov"} == set(ovs)
     prm = re.findall(r"^  (\w+):\{d:\[", _between(S, "const KL_PRM={", "\n};"), re.M)
     assert set(prm) <= set(subs) | set(ovs)
@@ -288,7 +289,7 @@ def test_menu_lists_every_indicator_and_every_param_spec():
         assert k in prm, k
     for k in subs:
         if k != "vol":
-            assert f"sub==='{k}'" in CHART, k                 # 每個副圖都有畫法
+            assert f"sub==='{k}'" in CHART + C35G, k                 # 每個副圖都有畫法
 
 
 def test_menu_keyboard_and_dialog_semantics():
@@ -361,6 +362,9 @@ const { chromium } = require('playwright');
     await p.fill('#kli-q', 'BB');
     r.bb = await p.evaluate(() => [...document.querySelectorAll('#kli-list .kli-row')].map(x => x.dataset.k));
     await p.fill('#kli-q', '');
+    await p.click('#kli-dlg [data-k="macd"] .kli-tg');                   // 「常用」分頁就有
+    await p.click('#kli-dlg .kli-cat [data-cat="all"]');
+    r.all = await p.evaluate(() => document.querySelectorAll('#kli-list .kli-row').length);
     await p.click('#kli-dlg [data-k="ichi"] .kli-tg');
     await p.focus('#kli-dlg [data-k="srsi"] .kli-tg'); await p.keyboard.press('Enter');
     await p.click('#kli-dlg [data-k="mfi"] .kli-tg', { force: true });   // 手機上副圖已滿（aria-disabled），硬按也加不進去
@@ -403,7 +407,7 @@ def test_indicator_menu_in_browser(server):
     out = json.loads(r.stdout.strip().splitlines()[-1])
     for tag, x in out.items():
         assert x["errs"] == [], (tag, x["errs"])
-        assert x["open"]["rows"] == 26 and x["open"]["focus"] == "kli-q", tag
+        assert x["open"]["rows"] == 7 and x["all"] == 32 and x["open"]["focus"] == "kli-q", tag
         assert set(x["bb"]) == {"boll", "pb", "bbw"}, tag
         assert "ichi" in x["added"]["ovs"] and x["added"]["ns"] == 26, tag          # 雲帶往未來推 26 根
         assert "倍數" in x["bad"][0] and x["bad"][1] == "{}", tag                    # 不合法不套用

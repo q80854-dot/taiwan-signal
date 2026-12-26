@@ -28,8 +28,7 @@ def _fn(src, name):
 def test_range_buttons_show_period_return_from_same_bars():
     s = dashboard_part("35a-research-v5-chart.js")
     assert "const _rgRet=n=>" in s and "all[L-1-n]" in s and "b>0" in s     # 同一份 K 線、基準為 0 不算
-    assert "btn(rgCur===n,_rgLab(n,t)" in s                                  # 桌面按鈕
-    assert "_rgOpt(n,t)" in s                                                # 窄螢幕下拉
+    assert "btn(rgCur===n,rgCur===n&&!_nar?_rgLab(n,t):t," in s              # 12/27：只在選到的區間印漲跌（手機不印），畫面不擠
     css = dashboard_part("15-style-v4.html")
     assert ".r-tl button .rg-r{" in css and ".r-tl button.on .rg-r{color:inherit" in css
 

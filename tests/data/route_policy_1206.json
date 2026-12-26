@@ -52,6 +52,7 @@
  "GET /api/diagnostics/quality_and_news": "owner",
  "GET /api/diagnostics/universe_thresholds": "owner",
  "GET /api/econ-calendar": "member",
+ "GET /api/etf": "member",
  "GET /api/events": "member",
  "GET /api/explain/signal": "owner",
  "GET /api/finmind/market": "member",

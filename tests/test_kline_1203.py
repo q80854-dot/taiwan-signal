@@ -36,7 +36,7 @@ def test_prefs_whitelist_rejects_bad_values():
     assert "marketPalette" not in out                      # 只收 tw／intl／acc
     assert out["kline"] == "imgonerror1|"                   # 只留數字、小寫字母、逗號、直線（<、>、=、空白、大寫都去掉）
     # 2026-12-24 K1：多了參數段，上限 40 → members._KLINE_MAX（400）；仍有上限
-    assert len(members._sanitize_prefs({"kline": "5," * 1000})["kline"]) <= members._KLINE_MAX == 1600
+    assert len(members._sanitize_prefs({"kline": "5," * 1000})["kline"]) <= members._KLINE_MAX == 1900
 
 
 # ── 原始碼層級 ──────────────────────────────────────────────
@@ -45,11 +45,12 @@ def test_every_sub_indicator_has_a_drawing_branch():
     s = _dash()
     subs = re.findall(r"\['(\w+)','[^']+'\]", s[s.index("const KL_SUBS="):s.index("\n", s.index("const KL_SUBS="))])
     assert set(subs) == {"macd", "kd", "rsi", "dmi", "wr", "bias", "cci", "psy", "atr", "obv", "vol",
-                         "srsi", "mfi", "roc", "trix", "aroon", "pb", "bbw"}          # 2026-12-24 K1 新增 7 個
+                         "srsi", "mfi", "roc", "trix", "aroon", "pb", "bbw",          # 2026-12-24 K1 新增 7 個
+                         "inst", "hv", "cmf", "vr"}                                  # 12/27 新增 4 個（畫法在 35g）
     chart = _fn(s, "function v5Chart(){")
     for k in subs:
         if k != "vol":                                      # 成交量是最後的 else
-            assert f"sub==='{k}'" in chart, k
+            assert f"sub==='{k}'" in chart + _fn(s, "function klPane2(sub,c){"), k
 
 
 def test_chart_adds_no_network_requests():
@@ -103,7 +104,7 @@ def test_new_stock_keeps_dates_and_uses_prefs():     # 12/26 站主：換股換�
     render = s[s.index("function v5Render(el,d){"):s.index("function v5Render(el,d){") + 400]
     assert "v5KlInit();" in render
     init = _fn(s, "function v5KlInit(){", "}\n")
-    assert "v5Keep();" in init and "if(g==='per')v5Keep();" in s
+    assert "v5Keep();" in init and "if(g==='per'){_v5.ys=null;v5Keep();}" in s     # 12/27：換週期時價格軸恢復自動
 
 
 def test_kline_prefs_synced_and_reset():
@@ -296,7 +297,7 @@ def test_prefs_only_synced_for_logged_in_and_merged():
 
 def test_weekly_monthly_drop_partial_first_bucket():
     s = _dash()
-    bars = s[s.index("function v5Bars(per,dd){"):s.index("function v5Bars(per,dd){") + 1500]
+    bars = _fn(s, "function v5Bars(per,dd){")
     assert "if(out.length>1)out.shift();" in bars                # 第一根週／月 K 資料不完整，不畫
 
 
@@ -319,7 +320,7 @@ def test_ma_list_deduped_and_sorted():
     # 2026-12-24 K1：設定最多存 4 個副圖（桌機 4 個、手機畫前 3 個）；不認得的疊圖丟掉
     assert multi["subs"] == ["vol", "macd", "kd", "rsi"] and multi["ovs"] == ["ma", "boll"]
     assert empty["subs"] == [] and empty["ovs"] == []                                 # 使用者可以全部關掉
-    assert dflt["subs"] == ["vol", "macd"] and dflt["ovs"] == ["ma"]                   # 預設：成交量＋MACD 兩個副圖
+    assert dflt["subs"] == ["vol"] and dflt["ovs"] == ["ma"]                           # 12/27 站主：預設乾淨，只有均線＋成交量
     assert back == "5,20|vol+macd|boll+ma|1"
 
 
@@ -329,8 +330,9 @@ def test_multi_pane_layout_and_controls():
     chart = _fn(s, "function v5Chart(){")
     assert "panes=subs.map(" in chart and "pane(k,s0,s1)" in chart           # 每個副圖各自一塊
     assert 'viewBox="0 0 ${W} ${Ht}"' in chart and "height:${Ht}px" in chart   # 高度依副圖數量
-    assert "v5SubAdd(this.value)" in chart and "v5SubDel(" in chart and "v5SubMove(" in chart
-    assert "v5OvToggle(" in chart and "aria-pressed" in chart
+    # 12/27：加入、移動在指標視窗；副圖標題右邊只留調整與移除（可用鍵盤）
+    assert "v5SubDel(${j})" in chart and "v5KliOpen('${P.k}')" in chart and 'role="button" tabindex="0"' in chart
+    assert "往上移" in s and "往下移" in s and "v5SubMove(${sj},${d})" in s
     xat = _fn(s, "function v5XAt(sv,cxp,cyp){", "}}\n")
     assert "R.panes.some(" in xat and "R.Ht" in xat                         # 十字線涵蓋每個副圖
     assert "function v5SubAdd(k)" in s and "KL_SUB_MAX" in s

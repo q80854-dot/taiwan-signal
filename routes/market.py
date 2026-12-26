@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402
 from flask import jsonify, request
 
-__all__ = ['api_world', 'api_econ_calendar', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener']
+__all__ = ['api_etf', 'api_world', 'api_econ_calendar', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener']
 
 
 @_core.app.route("/api/world")
@@ -818,6 +818,34 @@ def api_calendar():
         return jsonify({"ex": ex, "watch": wt, "revenue": rv, "holidays": hol, "conferences": conf})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/etf")
+@_core._shared_cache(30)
+def api_etf():
+    """ETF 專區（12/27）：價格與成交沿用全站同一份官方行情，基本資料取自證交所開放資料，近期除息取自財經日曆同一份名單。"""
+    try:
+        import calendar_events
+        import etf_info
+        import req_budget as _rb
+        from stock_universe import build_live_universe
+        uni = build_live_universe(include_backup=True)
+        try:
+            info = _rb.run("etf_info", etf_info.get_info, 5.0)
+        except _rb.Pending:                      # 等不到就先給行情，分類與規模下次補上；前端照實說明
+            info = {"date": None, "funds": {}, "stale": True, "pending": True}
+        try:
+            ex = _rb.run("calendar_ex", calendar_events.get_ex_dividend, 4.0)
+        except Exception:
+            ex = None
+        if ex is None or info.get("stale"):
+            _core._no_resp_cache()
+        return jsonify({"items": etf_info.rows(uni, info, (ex or {}).get("items") or []), "cats": etf_info.CATS,
+                        "info_date": info.get("date"), "info_stale": bool(info.get("stale")), "info_pending": bool(info.get("pending")),
+                        "ex_missing": ["上市", "上櫃"] if ex is None else ex.get("unavailable_markets") or []})
+    except Exception as e:
+        _core.logger.warning(f"api_etf: {type(e).__name__}: {str(e)[:150]}")
+        return jsonify({"error": "ETF 資料暫時讀不到，請稍後再試", "load_failed": True}), 500
 
 
 @_core.app.route("/api/screener")
