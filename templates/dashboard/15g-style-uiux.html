@@ -29,7 +29,7 @@ html[data-theme] #page-watchlist .mw-tab.on small{color:inherit!important;opacit
 .s8-cd[open]>summary::after{transform:rotate(-135deg)}
 /* 總覽順序：會員沒有訊號與持倉卡，加權指數補到第一列，通知收成整列（桌機） */
 @media(min-width:1101px){
-  html:not(.is-owner) #v4o-attn-card{order:-6}html:not(.is-owner) #v4o-ix{order:-5}html:not(.is-owner) #v4o-tr-card{order:-4}
+  html:not(.is-owner) #v4o-ix{order:-6}html:not(.is-owner) #v4o-tr-card{order:-5}html:not(.is-owner) #v4o-attn-card{order:-4}
   html:not(.is-owner) #v4o-nt-card{order:-3;grid-column:span 12}
 }
 @media(max-width:640px){
@@ -63,7 +63,10 @@ html[data-theme] #page-watchlist .mw-tab.on small{color:inherit!important;opacit
   html[data-theme]:not(.force-desktop) .m6-sec td::before{content:none!important}
   html[data-theme]:not(.force-desktop) .m6-sec th:nth-child(2),html[data-theme]:not(.force-desktop) .m6-sec td:nth-child(2),html[data-theme]:not(.force-desktop) .m6-sec td .o-bar{display:none!important}
   html[data-theme]:not(.force-desktop) .k6-t th:last-child,html[data-theme]:not(.force-desktop) .k6-t td:last-child{display:table-cell;width:44px;padding-left:0;padding-right:0}
-  html[data-theme]:not(.force-desktop) .k6-px{display:block;font:500 12px/18px var(--mono);color:var(--t2)}
+  html[data-theme]:not(.force-desktop) .k6-nm{display:grid;grid-template-columns:auto 1fr;gap:0 8px;align-items:baseline}html[data-theme]:not(.force-desktop) .k6-nm>small{grid-column:1/-1;grid-row:2}
+  html[data-theme]:not(.force-desktop) .k6-nm>.k6-px{display:block;grid-column:2;grid-row:1;font:500 12px/18px var(--mono);color:var(--t2);white-space:nowrap}
+  html[data-theme]:not(.force-desktop) .etf-t .rec-a{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 6px}html[data-theme]:not(.force-desktop) .etf-t .rec-a :is(b,.etf-x){grid-column:1/-1}html[data-theme]:not(.force-desktop) .etf-t .etf-i{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}html[data-theme]:not(.force-desktop) .etf-t .rec-a:has(.etf-i) .etf-c{display:none}
+  html[data-theme]:not(.force-desktop) #f7-mapc{order:2}html[data-theme]:not(.force-desktop) #f7-listc{order:1}
   html[data-theme]:not(.force-desktop) .r-stick{margin:0 -12px;padding:4px 12px}
   html[data-theme]:not(.force-desktop) .r-stick .r-tabs{margin:0;padding:4px 0}
   html[data-theme]:not(.force-desktop) .x6-fail .btn{min-height:44px}

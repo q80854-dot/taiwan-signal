@@ -258,7 +258,7 @@ function renderSignals(){
       </div>
       <div style="font-size:11px;margin-bottom:10px;display:flex;gap:14px;flex-wrap:wrap;color:var(--t2)">
         <span>ADX <b style="color:var(--t1)">${safeN(s.adx_value,0)}</b></span><span>RSI <b style="color:var(--t1)">${safeN(s.rsi_value,0)}</b></span>
-        <span>量比 <b style="color:var(--t1)">${safeN(s.vol_ratio,1)}x</b></span><span>週線 <b style="color:var(--t1)">${safe(s.weekly_bias,'—')}</b></span>
+        <span>量比 <b style="color:var(--t1)">${safeN(s.vol_ratio,1)}x</b></span><span>週線 <b style="color:var(--t1)">${safe({strong_bullish:'強烈偏多',bullish:'偏多',neutral:'中性',bearish:'偏空',strong_bearish:'強烈偏空'}[s.weekly_bias]||s.weekly_bias,'—')}</b></span>
         ${s.inst_signal?`<span style="color:var(--accent)">${s.inst_signal}</span>`:''}
       </div>
       <div style="font-size:11px;margin-bottom:10px;display:flex;gap:14px;flex-wrap:wrap">${qnBadge(s.quality_check,'獲利品質')}${qnBadge(s.news_check,'重大訊息')}</div>

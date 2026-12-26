@@ -257,10 +257,10 @@ function stRender(){
   const opt=(name,cur,items,fn)=>`<div class="st-opts" role="radiogroup" aria-label="${escA(name)}">${items.map(([v,l,sub])=>`<button type="button" class="st-opt${cur===v?' on':''}" role="radio" aria-checked="${cur===v}" onclick="${fn}('${v}');stRender()"><b>${escH(l)}</b>${sub?`<small>${escH(sub)}</small>`:''}</button>`).join('')}</div>`;
   const row=(t,d,ctl,scope)=>`<div class="st-row"><div class="st-l"><div class="st-t">${escH(t)}</div><div class="st-d">${escH(d)}</div><div class="st-sc">${escH(scope)}</div></div><div class="st-c">${ctl}</div></div>`;
   const sync=login?(MyPrefs.syncErr?'上次同步到帳號失敗，目前只存在這台瀏覽器':MyPrefs.loadErr?'帳號設定暫時讀不到，目前使用這台瀏覽器的設定':'已同步到你的帳號'):'存在這台瀏覽器（登入後可同步到帳號）',local='只存在這台裝置';
-  const prev=`<div class="st-prev" aria-label="配色預覽">
-    <div class="st-pq"><span>台積電</span><b class="up">▲ +12.50（+1.15%）</b></div>
-    <div class="st-pq"><span>鴻海</span><b class="down">▼ −2.00（−0.95%）</b></div>
-    <div class="st-pq"><span>中華電</span><b style="color:var(--t3)">— 0.00（0.00%）</b></div>
+  const prev=`<div class="st-prev" aria-label="配色預覽"><div class="st-pn">配色範例，不是真實行情</div>
+    <div class="st-pq"><span>範例股 A</span><b class="up">▲ +12.50（+1.15%）</b></div>
+    <div class="st-pq"><span>範例股 B</span><b class="down">▼ −2.00（−0.95%）</b></div>
+    <div class="st-pq"><span>範例股 C</span><b style="color:var(--t3)">— 0.00（0.00%）</b></div>
     <svg viewBox="0 0 120 64" class="st-k" role="img" aria-label="K 線與成交量預覽"><line x1="22" y1="6" x2="22" y2="40" style="stroke:var(--chart-up)"/><rect x="15" y="12" width="14" height="20" style="fill:var(--chart-up)"/>
       <line x1="52" y1="10" x2="52" y2="44" style="stroke:var(--chart-down)"/><rect x="45" y="18" width="14" height="20" style="fill:var(--chart-down)"/>
       <line x1="82" y1="4" x2="82" y2="34" style="stroke:var(--chart-up)"/><rect x="75" y="8" width="14" height="16" style="fill:var(--chart-up)"/>
@@ -311,6 +311,7 @@ function stKlMa(n){const p=KlPrefs.get(),i=p.mas.indexOf(n);if(i>=0){if(p.mas.le
 function stEvents(v){MyPrefs.set({events:v==='on'});}
 function stDir(v){UiPrefs.setWlSort(UiPrefs.get().wlSort,+v===-1?-1:1);}
 // ── 無障礙：所有只有 onclick 的 div／span 補上按鈕角色與鍵盤操作（Enter／空白鍵）──
+function rowKey(e){if(e.target===e.currentTarget&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.currentTarget.click();}}   /* 可點的表格列：Enter／空白鍵等同點擊 */
 (function a11yClickables(){
   const SEL='[onclick]:not(button):not(a):not(input):not(select):not(textarea):not(summary):not(tr):not(td):not([role])';
   function fix(root){

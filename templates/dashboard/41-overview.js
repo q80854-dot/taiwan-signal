@@ -473,7 +473,7 @@ function wlxSummary(items){
   const sig=items.filter(r=>r.signal).length,fl=items.filter(r=>(r.flags||[]).length).length;
   const nw=((_wlx.news||{}).news||[]).filter(x=>_wlxDaysAgo(x.date)<=7&&items.some(r=>r.code===x.code));
   const hi=nw.filter(x=>x.level==='high').length;
-  return `<div class="wlx-sum" aria-label="清單摘要"><span>共 <b>${items.length}</b> 檔</span><span>上漲 <b class="up">${up}</b></span><span>下跌 <b class="dn">${dn}</b></span>${na?`<span>無報價 <b>${na}</b></span>`:''}<span>有效訊號 <b>${sig}</b></span>${fl?`<span>交易警示 <b style="color:var(--alert)">${fl}</b></span>`:''}<span>近 7 天公告 <b>${nw.length}</b>${hi?`（高風險 <b style="color:var(--alert)">${hi}</b>）`:''}</span></div>`;}
+  return `<div class="wlx-sum" aria-label="清單摘要"><span>共 <b>${items.length}</b> 檔</span><span>上漲 <b class="up">${up}</b></span><span>下跌 <b class="dn">${dn}</b></span>${na?`<span>無報價 <b>${na}</b></span>`:''}${document.documentElement.classList.contains('is-owner')?`<span>有效訊號 <b>${sig}</b></span>`:''}${fl?`<span>交易警示 <b style="color:var(--alert)">${fl}</b></span>`:''}<span>近 7 天公告 <b>${nw.length}</b>${hi?`（高風險 <b style="color:var(--alert)">${hi}</b>）`:''}</span></div>`;}
 function wlxDetail(r){
   const nw=_wlxRecent(r.code,30).slice(0,3);
   const nl=nw.length?nw.map(x=>`<div class="nw"><span class="dt">${escH(x.date.slice(5))}</span><span class="wlx-nb ${WLX_LV[x.level]?WLX_LV[x.level][1]:'low'}" style="margin:0">${escH(x.category)}</span><span>${escH(x.subject)}</span></div>`).join('')
