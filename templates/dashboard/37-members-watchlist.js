@@ -832,7 +832,7 @@ function loginWall(){
         if(_good){
           if(s.scan&&s.scan.error&&_good.scan&&!_good.scan.error&&!_good.scan.none){s.scan=_good.scan;stale=true;s._scanStale=true;}                      // 掃描區塊只管掃描，不動定案
           if(!s.risk||!Object.keys(s.risk).length)s.risk=_good.risk;
-          if(!Array.isArray(s.index)||!s.index.length)s.index=_good.index;
+          if((!Array.isArray(s.index)||!s.index.length)&&_good.index){s.index=_good.index;s.index_stale=true;}   // 沿用上一份就標示
         }
         renderSum(s);_good=s;w.dataset.rv=String((+w.dataset.rv||0)+1);
         if(stale){const d=$('lp-scan-date');if(d)d.textContent+='（最新摘要暫時讀不到，這是上一次讀到的結果）';}
@@ -841,7 +841,7 @@ function loginWall(){
         if(_good){   // 整筆更新失敗：用上一份重畫，但所有文字改標「上一次讀到」（不稱本次／最近一次）
           const sOk=!!(_good.scan&&!_good.scan.error&&!_good.scan.none);
           // 上一份是「尚無紀錄」時不能沿用（之後可能已掃描過）：改成「讀不到掃描摘要」
-          const g=Object.assign({},_good,{scan:sOk?_good.scan:{error:true},_scanStale:sOk,_finalStale:_good.final!=null,_finalErr:false});
+          const g=Object.assign({},_good,{scan:sOk?_good.scan:{error:true},_scanStale:sOk,_finalStale:_good.final!=null,_finalErr:false,index_stale:true});
           renderSum(g);const d=$('lp-scan-date');
           if(d&&sOk)d.textContent+='（最新摘要暫時讀不到，這是上一次讀到的結果）';
           w.dataset.rv=String((+w.dataset.rv||0)+1);return;}
