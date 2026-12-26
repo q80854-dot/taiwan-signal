@@ -1803,10 +1803,6 @@ def fetch_all_timeframes(ticker: str) -> Optional[Dict]:
 _price_src: Dict = {"fugle": 0, "yahoo": 0, "diff": [], "at": None}
 
 
-def price_source_status() -> Dict:
-    return dict(_price_src)
-
-
 def _fugle_last_price(code: str):
     """富果（Fugle）即時報價：lastPrice（盤中即時成交價），盤後退回 closePrice。失敗回 None。"""
     if not FUGLE_API_KEY:
@@ -1908,10 +1904,6 @@ import twse_http
 
 def _twse_www_down() -> bool:
     return twse_http.www_down()
-
-
-def _twse_www_mark_down(why: str):
-    twse_http.mark_down(why)
 
 
 _T86_BUSY = ("忙碌", "稍候", "稍後", "過多")

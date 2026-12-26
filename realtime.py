@@ -593,12 +593,6 @@ def fugle_take(reserve: int = 0) -> bool:
         return True
 
 
-def fugle_note() -> None:
-    """記一次（不查額度）。新程式請用 fugle_take：先查額度再送（Codex 12/08 第 8 輪）。"""
-    with _fugle_lock:
-        _fugle_calls.append(time.time())
-
-
 def _fugle_bad(why: str) -> None:
     """富果 HTTP 200 但內容不能用：健康監測記失敗（requests 包裝只看到 200，會記成成功；Codex 12/08 第 8 輪）。"""
     _stats["last_error"] = f"Fugle: {why}"

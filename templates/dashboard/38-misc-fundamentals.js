@@ -1,9 +1,5 @@
 // ★ 新增：2026-09-29——首頁定位說明只需要看過一次，記在 localStorage，不用
 // 每次載入都佔畫面空間。
-function dismissPositioningNote(){
-  const el=document.getElementById('positioning-note');if(el)el.style.display='none';
-  try{localStorage.setItem('dashPositioningNoteDismissed','1');}catch(e){}
-}
 (function initPositioningNote(){
   let dismissed=null;
   try{dismissed=localStorage.getItem('dashPositioningNoteDismissed');}catch(e){}

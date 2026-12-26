@@ -174,14 +174,6 @@ def _stats(rows):
             "tp1_before_sl_rate": round(sum(tbs) / len(tbs) * 100, 1) if tbs else None}
 
 
-def _z(w1, n1, w2, n2):
-    if n1 < 1 or n2 < 1:
-        return 0.0
-    p = (w1 + w2) / (n1 + n2)
-    se = math.sqrt(p * (1 - p) * (1 / n1 + 1 / n2)) or 1e-9
-    return (w1 / n1 - w2 / n2) / se
-
-
 def _zr(a, b):
     """兩組平均 R 的 Welch z。"""
     if len(a) < 2 or len(b) < 2:

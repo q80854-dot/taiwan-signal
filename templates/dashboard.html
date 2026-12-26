@@ -12205,10 +12205,6 @@ function loginConsent(onOk){
 }
 // ★ 新增：2026-09-29——首頁定位說明只需要看過一次，記在 localStorage，不用
 // 每次載入都佔畫面空間。
-function dismissPositioningNote(){
-  const el=document.getElementById('positioning-note');if(el)el.style.display='none';
-  try{localStorage.setItem('dashPositioningNoteDismissed','1');}catch(e){}
-}
 (function initPositioningNote(){
   let dismissed=null;
   try{dismissed=localStorage.getItem('dashPositioningNoteDismissed');}catch(e){}
@@ -14816,16 +14812,6 @@ function v3RenderHero(d){
   if(pe)pe.textContent=v3Fmt(px);
   if(ce){ce.className='v3-tag '+v3Cls(ch);ce.textContent=ch==null?'—':`${v3Arr(ch)}${v3Fmt(Math.abs(ch))}%`;   /* ★ 2026-12-03：null 不再經 Math.abs 變成 0.00 */}
 }
-async function v3RenderWatch(){
-  const el=document.getElementById('v3-wl');if(!el)return;
-  try{
-    const r=await fetch('/api/my/watchlist',{cache:'no-store'});
-    if(r.status===401||r.status===403){el.innerHTML=`<div class="empty"><div class="empty-label">自選股</div>登入後即可建立自己的自選股清單<div style="margin-top:10px"><button class="btn sm" onclick="memberBtn()">Google 登入</button></div></div>`;return;}
-    const j=await r.json();const it=(j.items||[]).slice(0,5);
-    if(!it.length){el.innerHTML=`<div class="empty"><div class="empty-label">自選股</div>還沒有自選股，到個股頁按 ☆ 加入</div>`;return;}
-    el.innerHTML=it.map(s=>`<div class="v3-wrow" onclick="go('watchlist')"><span class="v3-av">${safe((s.name||'').slice(0,1),'?')}</span><span class="nm">${safe(s.name)}<small>${safe(s.code)}${s.quote_date?' · '+safe(String(s.quote_date).slice(5).replace('-','/')):''}</small></span><span class="px">${v3Fmt(s.price)}<small class="${v3Cls(s.change_pct)}">${s.change_pct==null||s.change_pct===''?'—':`${v3Arr(s.change_pct)}${v3Fmt(Math.abs(s.change_pct))}%`}</small></span></div>`).join('');
-  }catch(e){el.innerHTML='<div class="empty">自選股載入失敗</div>';}
-}
 function v3RenderChips(d){
   const el=document.getElementById('v3-chips');if(!el)return;
   const I={bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',bag:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5h6v2"/>',bars:'<path d="M4 20V10M10 20V4M16 20v-7"/>',flow:'<path d="M4 17l5-5 4 3 7-8"/>',news:'<path d="M3 10v4h4l6 4V6L7 10z"/>',radar:'<circle cx="12" cy="12" r="8"/><path d="M12 12l5-5"/>',fresh:'<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>',star:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.5 2.9 1-6.1L3.2 9.5l6.1-.9z"/>'};
@@ -15211,7 +15197,6 @@ function wlxSigDraw(){
   const it=document.documentElement.classList.contains('is-owner')?((_mw.data||{}).items||[]).filter(r=>r.signal):[];   /* 2026-12-07 隱私方案 B：訊號只給站主 */
   el.innerHTML=it.length?it.map(r=>`<div class="wlx-it" style="cursor:pointer" onclick="goToInstrument('${jsA(esc2(r.code))}')"><div class="wlx-ib"><div class="hd"><b style="font-size:13px">${esc2(r.name||r.code)}</b><span class="mut" style="font-size:12px">${esc2(r.code)}</span><span class="sig-badge ${esc2(r.signal.direction)}">${r.signal.direction==='buy'?'做多':'做空'} ${esc2(r.signal.score)}</span></div><div class="sj mut">目前有效訊號，點開看進場、停損與停利</div></div></div>`).join('')+`<a href="#" onclick="go('signals');return false" style="font-size:13px">今日訊號 →</a>`
     :'<div class="o-lbl" style="padding:8px 0">這個清單目前沒有有效訊號</div>';}
-function wl9View(v){_x9.wv=v;document.querySelectorAll('#wl9-v .tab').forEach(b=>b.classList.toggle('on',b.dataset.v===v));wl9Draw();}
 
 
 // ===== 2026-10-28 v9：總覽「市場脈動」=====
@@ -15778,13 +15763,11 @@ function worldDraw(){
   el.innerHTML=html||'<div class="empty" style="padding:18px">暫無資料</div>';
   try{setEl('world-at',d.at?('更新 '+(toTaipeiStr(new Date(d.at*1000).toISOString())||'')):'');}catch(e){}
 }
-function worldTab(t){_world.tab=t;document.querySelectorAll('#world-tabs button').forEach(b=>b.classList.toggle('on',b.dataset.wt===t));worldDraw();}
 // 美國財經日曆（FMP＋FRED，兩者結合）——/api/econ-calendar（排程預熱）。時間為台北時間。
 var _econ={data:null,filter:'key'};
 async function loadEcon(){
   try{const r=await fetch('/api/econ-calendar',{cache:'no-store'});if(!r.ok)return;_econ.data=await r.json();econDraw();}catch(e){}
 }
-function econFilter(f){_econ.filter=f;document.querySelectorAll('#econ-tabs button').forEach(b=>b.classList.toggle('on',b.dataset.ef===f));econDraw();}
 function econDraw(){
   try{v4oCal();}catch(e){}
   const el=document.getElementById('econ-body');if(!el||!_econ.data)return;
