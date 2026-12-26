@@ -2830,6 +2830,8 @@ def job_research_snapshot(reason="排程"):
         import research_archive
         r = research_archive.snapshot()
         logger.info(f"⏰ 研究資料快照（{reason}）：新存 {r['saved']}、未變 {r['unchanged']}、失敗 {r['errors']}｜{r['sources']}")
+        import company_info
+        company_info.refresh_dispersion_history()          # 12/27 大戶持股每週變化
     except Exception as e:
         logger.error(f"job_research_snapshot: {e}", exc_info=True)
         _job_failed("job_research_snapshot", e)
