@@ -57,7 +57,8 @@ def audit(s: Optional[Dict]) -> Optional[Dict]:
             "extra": sum(len(r["extra"]) for r in ok),
             "scope": {k: sum(x.get(k) or 0 for x in scopes) for k in ("shadow_rows", "shadow_closed", "signals")} if scopes else None},
         "revenue": [{"period": r["period"], "error": r.get("error"), "official": r.get("official"), "db": r.get("db"),
-                     **{k: (len(r[k]) if k in r else None) for k in ("missing", "extra", "changed")}} for r in s.get("revenue") or []]}
+                     **{k: (len(r[k]) if k in r else None) for k in ("missing", "extra")},
+                     "changed": len(_audit.rev_changed(r["changed"])) if "changed" in r else None} for r in s.get("revenue") or []]}
 
 
 def profile(rows: Optional[List[Dict]]) -> Optional[Dict]:

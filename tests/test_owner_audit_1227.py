@@ -166,6 +166,7 @@ def test_panel_flags_broken_chain(log, monkeypatch):
 
 def test_csp_only_allows_the_one_external_script_we_use():
     from tests._appsrc import dashboard_part
-    urls = re.findall(r'<script[^>]+src="(https://[^"]+)"', dashboard_part("00-head.html"))
+    assert not re.findall(r'<script[^>]+src="https://', dashboard_part("00-head.html"))      # 12/27：圖表套件改成用到才載入
+    urls = re.findall(r"e\.src='(https://[^']+)'", dashboard_part("42-today-history.js"))
     script = next(d for d in A._CSP.split("; ") if d.startswith("script-src "))
     assert urls and [x for x in script.split() if x.startswith("https:")] == urls

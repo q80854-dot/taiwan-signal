@@ -149,3 +149,13 @@ def test_engine_raw_store_warns_at_80_percent(monkeypatch):
         monkeypatch.setattr(es, "raw_usage_mb", lambda mb=mb: mb)
         sj.job_data_engine("1750")
     assert got == ["engine_raw_80"]
+
+
+def test_revenue_audit_ignores_two_decimal_truncation():
+    from engine import audit, report
+    rows = [{"code": "1102", "db": [10.539883934588234, 19.796293455717343], "official": [10.53, 19.79]},
+            {"code": "1103", "db": [-9.759, -3.85], "official": [-9.75, -3.85]},
+            {"code": "9999", "db": [10.55, 1.0], "official": [10.53, 1.0]},
+            {"code": "8888", "db": [None, 1.0], "official": [10.53, 1.0]}]
+    assert [c["code"] for c in audit.rev_changed(rows)] == ["9999", "8888"]
+    assert report.audit({"revenue": [{"period": "2026-11", "changed": rows, "missing": [], "extra": []}]})["revenue"][0]["changed"] == 2
