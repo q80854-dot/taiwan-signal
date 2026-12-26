@@ -165,6 +165,11 @@ def test_terms_and_privacy_updated(cl):
     assert "2026-12-26" in t and "2026-12-26" in p
     assert "訓練、微調或評測人工智慧模型" in t and "不得轉載、轉售" in t and "沒有其他登入方式" in t
     assert "用量統計" in p and "不記你看了哪些股票" in p
+    # 資料來源與授權：開放資料授權條款要求顯名、FRED API 條款要求指定聲明＋條款連結＋在自家條款載明使用者受其拘束
+    for must in ("政府資料開放授權條款", "臺灣集中保管結算所", "行政院人事行政總處",
+                 "This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.",
+                 "fred.stlouisfed.org/docs/api/terms_of_use.html", "同意受", "Powered by", "CoinGecko"):
+        assert must in t, must
 
 
 # ── 四、AI 爬蟲與資料探勘保留宣告 ───────────────────────────────────
