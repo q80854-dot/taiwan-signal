@@ -28,7 +28,7 @@ async function _crwPost(path,body){
   if(!r.ok)throw new Error(j.error||(r.status===401||r.status===403?'沒有權限（請用站主帳號登入）':'沒有存成功'));return j;}
 
 function _crwClear(){_crwLast=null;try{_crwDrawerClose();}catch(e){}
-  ['crw-slo','crw-inc','crw-prop','crw-cross','crw-hosts','crw-p-infl','crw-p-ev','crw-p-diag','crw-body','crw-lic-other'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+  ['crw-slo','crw-inc','crw-prop','crw-cross','crw-hosts','crw-p-infl','crw-p-ev','crw-p-diag','crw-body','crw-lic-other','eng-body','eng-n'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
   const v=document.getElementById('crw-verdict');if(v)v.innerHTML='';}
 async function fetchCrawler(manual){
   const v=document.getElementById('crw-verdict');if(!v||_crwBusy)return;_crwBusy=true;

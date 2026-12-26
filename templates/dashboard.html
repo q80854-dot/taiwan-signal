@@ -3585,6 +3585,19 @@ html[data-theme=dark] .s8-note{background:rgba(242,197,92,.12);color:#f2d38a}
   @keyframes crwUp{from{transform:translateY(24px);opacity:.4}to{transform:none;opacity:1}}
 }
 @media(prefers-reduced-motion:reduce){#crw-drawer .crw-sheet{animation:none}}
+/* 12/26 官方原始資料把關 */
+#crw-panel .eng-list{list-style:none;margin:0 0 10px;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:0 24px}
+#crw-panel .eng-row{border-top:1px solid var(--line);padding:10px 0;min-width:0}
+#crw-panel .eng-row summary{cursor:pointer;list-style:none;display:block;min-height:44px}
+#crw-panel .eng-row summary::-webkit-details-marker{display:none}
+#crw-panel .eng-row summary:focus-visible{outline:2px solid var(--navy);outline-offset:2px;border-radius:6px}
+#crw-panel .eng-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;font-size:13px}
+#crw-panel .eng-line b{font-weight:600;color:var(--t1)}
+#crw-panel .eng-sub{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;margin-top:4px;color:var(--t2);font-size:12px;font-variant-numeric:tabular-nums}
+#crw-panel .eng-hist{display:inline-flex;gap:3px}
+#crw-panel .eng-more{padding-top:6px;font-size:12.5px;line-height:1.7;color:var(--t2);overflow-wrap:anywhere}
+#crw-panel .eng-more p{margin:0 0 4px}
+#crw-panel .eng-ul{margin:4px 0 10px;padding-left:1.2em;font-size:12.5px;line-height:1.8;color:var(--t2);overflow-wrap:anywhere}
 </style>
 <!--owner-only:end-->
 <style id="kl-ind">
@@ -5038,6 +5051,10 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-26（失敗通知、錯誤訊息、原始資料把關頁）</b></p>
+          <p>・<b>排程失敗會通知你</b>：原本多數工作失敗只寫在主機日誌。現在每天跑幾次的工作失敗就通知；每分鐘到每半小時跑一次的，短時間內累計 3 次才通知，同類錯誤 6 小時一則。碰到會員自選股的工作只寫錯誤類型，不寫內容。</p>
+          <p>・<b>會員看不到程式錯誤原文</b>：會員與訪客的所有資料回應都多一層檢查，像程式錯誤的文字一律換成通用說明；你看到的不變。</p>
+          <p>・<b>官方原始資料把關</b>：系統工具的「抓取」新增一區，看 13 項官方資料每天有沒有到齊、缺哪些、官方事後改了什麼，以及資料庫盤點與掃描耗時。原本 8 項沒有判定規則，這次全部補上；沒有官方名冊的融資融券只能和前 5 天比。</p>
           <p><b>2026-12-26（資料引擎階段 1、2：只記錄版本）</b></p>
           <p>・<b>研究頁</b>：改成分批讀資料，記憶體用量較低，計算結果不變。</p>
           <p>・<b>記憶體過高</b>：整理後 60 秒會再量一次；沒有效果就暫停低優先的預熱工作並通知你。</p>
@@ -5462,7 +5479,7 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="crw-title">資料抓取監控</h2>
         <span class="crw-own">站主專用</span>
         <span class="crw-at" id="crw-at"></span>
-        <button class="btn" type="button" style="margin-left:auto" onclick="fetchCrawler(true)">重新整理</button></div>
+        <button class="btn" type="button" style="margin-left:auto" onclick="fetchCrawler(true);fetchEngine()">重新整理</button></div>
       <div class="panel-body">
         <details class="crw-introd" id="crw-introd" open><summary>這一頁在看什麼、誰看得到</summary>
         <p class="crw-intro">網站用的 22 份外部資料全部在這裡：每天有沒有準時拿到、從哪個來源拿、數字有沒有通過校驗、壞掉時系統學到什麼、提議怎麼改。
@@ -5514,6 +5531,13 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
           <div id="crw-lic-other"></div>
           <p class="crw-help">格子是每天最後的結果：當天有一次成功就算正常；晚於設定公布時間 60 分鐘以上才拿到算晚到。
             每日紀錄從 12/25 開始累積，之前的日子顯示空格，不補值。</p>
+        </section>
+
+        <section class="crw-box" id="eng-box" data-fold0 aria-labelledby="eng-h">
+          <header><h3 id="eng-h">官方原始資料把關</h3><span class="crw-sub" id="eng-n"></span></header>
+          <p class="crw-help">每天把官方原始檔原樣保存，逐檔核對該有的有沒有到、缺的是停牌還是真的漏掉，隔天早上再核對一次官方有沒有改。
+            這裡只記錄，掃描、訊號、會員看到的內容都不讀這份結果。</p>
+          <div id="eng-body"><p class="crw-none">載入中…</p></div>
         </section>
 
         <section class="crw-box" data-fold0 aria-labelledby="crw-q-h">
@@ -13422,6 +13446,7 @@ function diagRiskHtml(r){if(!r)return '';const st=_RK_ST[r.state]||_RK_ST.unknow
 async function fetchDiag(){
   if(!await adGuard(fetchDiag))return;
   if(typeof fetchCrawler==='function')fetchCrawler();      // 12/26：後台登入通過後才讀抓取監控（登入後 adAfter 只重跑 fetchDiag）
+  if(typeof fetchEngine==='function')fetchEngine();
   if(typeof fetchSecurity==='function')fetchSecurity();    // 12/26：資安風控面板（同樣在後台登入通過後才讀）
   try{
     const r0=await fetch('/api/diagnostics');if(r0.status===401){adLock('登入已逾時，請重新登入。');return;}
@@ -13892,7 +13917,7 @@ async function _crwPost(path,body){
   if(!r.ok)throw new Error(j.error||(r.status===401||r.status===403?'沒有權限（請用站主帳號登入）':'沒有存成功'));return j;}
 
 function _crwClear(){_crwLast=null;try{_crwDrawerClose();}catch(e){}
-  ['crw-slo','crw-inc','crw-prop','crw-cross','crw-hosts','crw-p-infl','crw-p-ev','crw-p-diag','crw-body','crw-lic-other'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+  ['crw-slo','crw-inc','crw-prop','crw-cross','crw-hosts','crw-p-infl','crw-p-ev','crw-p-diag','crw-body','crw-lic-other','eng-body','eng-n'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
   const v=document.getElementById('crw-verdict');if(v)v.innerHTML='';}
 async function fetchCrawler(manual){
   const v=document.getElementById('crw-verdict');if(!v||_crwBusy)return;_crwBusy=true;
@@ -14388,6 +14413,55 @@ async function _secDo(btn){const act=btn.dataset.sec,ak=act+(btn.dataset.who||''
   }catch(e){if(msg){msg.setAttribute('data-k','err');msg.textContent='連線不穩，處置可能沒有送出；請重新整理確認。';}}
   _secBusy=false;fetchSecurity(true);}
 document.addEventListener('click',e=>{const b=e.target.closest('#sec-panel [data-sec]');if(b&&!b.disabled)_secDo(b);});
+// 2026-12-26 資料引擎（只記錄）40f：每份官方資料有沒有到齊、官方事後改了什麼、資料庫盤點、掃描時間花在哪。只給站主。
+const _ENG_ST={complete:['齊全','ok'],gaps:['有缺漏','warn'],partial:['不完整','fail'],provisional:['待隔天複查','empty'],collecting:['還在申報期','empty'],
+  unverified:['還無法判定','unknown'],not_published:['官方還沒公布','empty'],error:['抓取失敗','fail']};
+const _engN=v=>v==null?'—':Number(v).toLocaleString();
+function _engRow(d){const l=d.last;
+  if(!l)return `<li class="eng-row"><div class="eng-line"><span class="crw-st" data-st="none">還沒有紀錄</span><b>${escH(d.name)}</b></div></li>`;
+  const st=_ENG_ST[l.status]||[l.status,'unknown'],ex=Object.entries(l.explained||{});
+  const cnt=l.n_rows==null?'—':l.n_expected!=null?`${_engN(l.n_rows)} 筆・應有 ${_engN(l.n_expected)}・缺 ${_engN(l.n_missing)}`:`${_engN(l.n_rows)} 筆`;
+  const body=[(l.missing||[]).length?`<p><b>說不出原因的缺漏：</b>${l.missing.map(escH).join('、')}${l.n_missing>l.missing.length?` 等 ${_engN(l.n_missing)} 項`:''}</p>`:'',
+    ex.length?`<p><b>有官方原因：</b>${ex.map(([k,n])=>`${escH(k)} ${_engN(n)} 項`).join('、')}</p>`:'',
+    (l.notes||[]).length?`<p>${l.notes.map(escH).join('；')}</p>`:'',l.raw_skipped?`<p><b>原始檔沒有保存：</b>${escH(l.raw_skipped)}</p>`:'',
+    l.last_error?`<p><b>最近一次沒拿到：</b>${escH(l.last_error)}</p>`:'',
+    `<p>最後檢查 ${escH(String(l.checked_at||'—').slice(5,16).replace('T',' '))}；官方版本 ${_engN(l.versions)} 個；${l.settled?'隔天複查相同，視為定案':'還沒通過隔天複查'}。</p>`].join('');
+  const hist=(d.recent||[]).map(r=>{const s=_ENG_ST[r.status]||[r.status,'unknown'];return `<i class="crw-dot" data-st="${{warn:'late',unknown:'none'}[s[1]]||s[1]}" title="${escH(r.date)} ${escH(s[0])}"></i>`;}).join('');
+  return `<li class="eng-row"><details><summary><span class="eng-line"><span class="crw-st" data-st="${st[1]}">${escH(st[0])}</span><b>${escH(d.name)}</b></span>`
+    +`<span class="eng-sub"><span>${escH(l.date)}　${cnt}</span><span class="eng-hist" role="img" aria-label="近 ${(d.recent||[]).length} 個資料日的狀態">${hist}</span></span></summary><div class="eng-more">${body}</div></details></li>`;}
+function _engAudit(a){if(!a)return '<p class="crw-none">還沒開始。每天 00:11～05:41 分段執行，只讀不改資料。</p>';
+  const k=(lab,val,sub)=>`<div class="crw-qk"><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`;
+  const b=a.bars||{},c=a.close||{},i=a.inst,rl=Object.entries(b.rules||{}).filter(x=>x[1]).map(([n,v])=>`${escH(n)} ${_engN(v)}`).join('、');
+  const rv=(a.revenue||[]).map(r=>r.error?`<li>${escH(r.period)}：${escH(r.error)}</li>`:`<li>${escH(r.period)}：官方 ${_engN(r.official)} 筆，資料庫缺 ${_engN(r.missing)}、多 ${_engN(r.extra)}、數字不同 ${_engN(r.changed)}</li>`).join('');
+  return `<p class="crw-help">${a.done?'全部完成。':'分段執行中，沒跑到的顯示「—」。'}只列出差異，沒有修改任何資料。</p><div class="crw-qk-row">`
+    +k('不合理的日 K',b.error?'讀取失敗':_engN(b.distinct_bad),`共 ${_engN(b.total)} 根、${_engN(b.tickers)} 檔${rl?'；'+rl:''}`)
+    +k('非交易日的日 K',b.error?'讀取失敗':_engN(b.non_trading_rows),'依官方休市表判斷')
+    +k('缺少的日 K',c.error?'讀取失敗':_engN(c.missing_total),`近 ${_engN(c.days)} 個交易日，官方有成交、系統卻沒有`)
+    +k('三大法人有差異',i?`${_engN(i.days_affected)} 天`:'—',i?`已比對 ${_engN(i.compared)} 天：缺 ${_engN(i.missing)}、不同 ${_engN(i.changed)}、多 ${_engN(i.extra)}${i.failed?`；${_engN(i.failed)} 天沒比到`:''}${i.stopped?'；官方拒絕，已停手，下次再接著跑':''}`:'還沒跑到')
+    +'</div>'+(i&&i.scope?`<p class="crw-help">有差異的股票與日期，對到影子紀錄 ${_engN(i.scope.shadow_rows)} 筆（已結案 ${_engN(i.scope.shadow_closed)}）、正式訊號 ${_engN(i.scope.signals)} 筆。</p>`:'')
+    +(rv?`<h4 class="crw-h4">月營收</h4><ul class="eng-ul">${rv}</ul>`:'');}
+function _engChanges(cs){if(!cs.length)return '<p class="crw-none">目前沒有記錄到官方事後更改。</p>';
+  const kd={added:'新增',removed:'移除',changed:'修改'};
+  return '<ul class="eng-ul">'+cs.map(c=>{const f=Object.entries(c.fields||{}),x=c.kind==='changed'?f.slice(0,3).map(([n,v])=>`${escH(n.replace(/^\d+ /,''))} ${escH(String(v[0]??'—'))} → ${escH(String(v[1]??'—'))}`).join('；')+(f.length>3?`；另 ${f.length-3} 欄`:''):'';
+    return `<li><b>${escH(c.date)}　${escH(c.name)}　${escH(c.item)}</b>：${escH(kd[c.kind]||c.kind)}${x?'，'+x:''}</li>`;}).join('')+'</ul>';}
+function _engProfile(p,on){if(!p)return `<p class="crw-none">${on?'下一次掃描時開始量，掃描後才有數字。':'沒有啟用。'}</p>`;
+  return `<p class="crw-help">最近一次 ${escH(p.at||'—')}：掃描 ${escH(String(p.wall_sec))} 秒，其中運算 ${escH(String(p.cpu_sec))} 秒，其餘是等待（網路、資料庫、排隊）。</p>`
+    +`<ul class="eng-ul">${p.threads.map(t=>`<li>${escH(t.name)}：運算 ${escH(String(t.cpu_sec))} 秒</li>`).join('')}</ul>`
+    +(p.top.length?`<h4 class="crw-h4">停留最久的地方</h4><ul class="eng-ul">${p.top.map(t=>`<li>${escH(t.where)}（${escH(t.thread)}）：${escH(String(t.thread_sec))} 秒</li>`).join('')}</ul>`:'');}
+async function fetchEngine(){const el=document.getElementById('eng-body'),n=document.getElementById('eng-n');if(!el)return;
+  try{const r=await fetch('/api/admin/engine',{cache:'no-store'});
+    if(r.status===401||r.status===403){el.innerHTML='';if(n)n.textContent='';return;}
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok||d.error){el.innerHTML='<p class="crw-none">資料引擎紀錄暫時讀不到，請稍後按「重新整理」。</p>';return;}
+    if(!d.enabled&&!d.profile_enabled){if(n)n.textContent='未啟用';el.innerHTML='<p class="crw-none">還沒啟用。啟用後會從下一個排程時段開始記錄。</p>';return;}
+    const ds=d.datasets||[],bad=ds.filter(x=>x.last&&['gaps','partial','error'].includes(x.last.status)).length,rec=ds.filter(x=>x.last).length;
+    if(n)n.textContent=rec?`${ds.length} 份資料・${bad?bad+' 份要看':'目前沒有要看的'}`:'等第一次記錄';
+    el.innerHTML=`<ul class="eng-list">${ds.map(_engRow).join('')}</ul><p class="crw-help">原始檔用了 ${escH(String(d.raw_mb))} MB（上限 ${escH(String(d.raw_max_mb))} MB，到上限就停止新增，不刪舊檔）。</p>`
+      +`<details class="crw-more"><summary>資料庫盤點</summary>${_engAudit(d.audit)}</details>`
+      +`<details class="crw-more"><summary>官方事後更改（最近 ${(d.changes||[]).length} 筆）</summary>${_engChanges(d.changes||[])}</details>`
+      +`<details class="crw-more"><summary>掃描時間花在哪</summary>${_engProfile(d.profile,d.profile_enabled)}</details>`;
+  }catch(e){el.innerHTML='<p class="crw-none">資料引擎紀錄暫時讀不到（網路或伺服器忙），請稍後按「重新整理」。</p>';}
+  finally{if(typeof dgFoldInit==='function')dgFoldInit();}}
 // ===== v3 總覽頁（2026-10-23）：加權指數走勢圖（TWSE 官方每日收盤）＋焦點卡＋自選股＋快速前往＋最新訊號卡 =====
 let _v3Hist=null,_v3HistT=0,_v3Rng=12,_v3Brd=null,_v3BrdT=0,_v3State=null;
 /* 12/06 前端檢查：null／空字串原本經 Number() 變成 0，缺資料會顯示成「0.00」「持平」；一律顯示「—」 */

@@ -109,6 +109,8 @@
 | `engine_day.status` | `complete` 該有的都有／`gaps` 有說不出原因的缺漏（`detail.missing` 新出現、`detail.persistent` 前次也缺）／`partial` 筆數與官方宣告不符／`provisional` 尚未通過隔天複查／`collecting` 申報期限未到／`unverified` 沒有對照清單或規則／`not_published`／`error` |
 | `engine_change` | 同一資料日兩次擷取之間，逐檔逐欄的舊值與新值 |
 
+判定規則（`engine/catalog.py` 的 `rule`）：`universe` 上市櫃公司名冊（日行情、外資持股）／`subset` 官方宣告筆數＋隔天複查（三大法人）／`filing` 申報期限（月營收）／`roster` 和前 5 個資料日比（融資融券，無官方名冊）／`grid` 每個商品的固定項目（期貨、選擇權、大額交易人）／`sum` 各項相加等於官方合計（買賣金額）。
+
 ## 9. 未落地（待後續，Phase 2 剩餘）
 
 - **Point-in-time 欄位**（`available_time`/`event_time`/`data_version`/`quality_status` 等）

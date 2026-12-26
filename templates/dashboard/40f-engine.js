@@ -1,0 +1,49 @@
+// 2026-12-26 資料引擎（只記錄）40f：每份官方資料有沒有到齊、官方事後改了什麼、資料庫盤點、掃描時間花在哪。只給站主。
+const _ENG_ST={complete:['齊全','ok'],gaps:['有缺漏','warn'],partial:['不完整','fail'],provisional:['待隔天複查','empty'],collecting:['還在申報期','empty'],
+  unverified:['還無法判定','unknown'],not_published:['官方還沒公布','empty'],error:['抓取失敗','fail']};
+const _engN=v=>v==null?'—':Number(v).toLocaleString();
+function _engRow(d){const l=d.last;
+  if(!l)return `<li class="eng-row"><div class="eng-line"><span class="crw-st" data-st="none">還沒有紀錄</span><b>${escH(d.name)}</b></div></li>`;
+  const st=_ENG_ST[l.status]||[l.status,'unknown'],ex=Object.entries(l.explained||{});
+  const cnt=l.n_rows==null?'—':l.n_expected!=null?`${_engN(l.n_rows)} 筆・應有 ${_engN(l.n_expected)}・缺 ${_engN(l.n_missing)}`:`${_engN(l.n_rows)} 筆`;
+  const body=[(l.missing||[]).length?`<p><b>說不出原因的缺漏：</b>${l.missing.map(escH).join('、')}${l.n_missing>l.missing.length?` 等 ${_engN(l.n_missing)} 項`:''}</p>`:'',
+    ex.length?`<p><b>有官方原因：</b>${ex.map(([k,n])=>`${escH(k)} ${_engN(n)} 項`).join('、')}</p>`:'',
+    (l.notes||[]).length?`<p>${l.notes.map(escH).join('；')}</p>`:'',l.raw_skipped?`<p><b>原始檔沒有保存：</b>${escH(l.raw_skipped)}</p>`:'',
+    l.last_error?`<p><b>最近一次沒拿到：</b>${escH(l.last_error)}</p>`:'',
+    `<p>最後檢查 ${escH(String(l.checked_at||'—').slice(5,16).replace('T',' '))}；官方版本 ${_engN(l.versions)} 個；${l.settled?'隔天複查相同，視為定案':'還沒通過隔天複查'}。</p>`].join('');
+  const hist=(d.recent||[]).map(r=>{const s=_ENG_ST[r.status]||[r.status,'unknown'];return `<i class="crw-dot" data-st="${{warn:'late',unknown:'none'}[s[1]]||s[1]}" title="${escH(r.date)} ${escH(s[0])}"></i>`;}).join('');
+  return `<li class="eng-row"><details><summary><span class="eng-line"><span class="crw-st" data-st="${st[1]}">${escH(st[0])}</span><b>${escH(d.name)}</b></span>`
+    +`<span class="eng-sub"><span>${escH(l.date)}　${cnt}</span><span class="eng-hist" role="img" aria-label="近 ${(d.recent||[]).length} 個資料日的狀態">${hist}</span></span></summary><div class="eng-more">${body}</div></details></li>`;}
+function _engAudit(a){if(!a)return '<p class="crw-none">還沒開始。每天 00:11～05:41 分段執行，只讀不改資料。</p>';
+  const k=(lab,val,sub)=>`<div class="crw-qk"><small>${lab}</small><b>${val}</b><span>${sub}</span></div>`;
+  const b=a.bars||{},c=a.close||{},i=a.inst,rl=Object.entries(b.rules||{}).filter(x=>x[1]).map(([n,v])=>`${escH(n)} ${_engN(v)}`).join('、');
+  const rv=(a.revenue||[]).map(r=>r.error?`<li>${escH(r.period)}：${escH(r.error)}</li>`:`<li>${escH(r.period)}：官方 ${_engN(r.official)} 筆，資料庫缺 ${_engN(r.missing)}、多 ${_engN(r.extra)}、數字不同 ${_engN(r.changed)}</li>`).join('');
+  return `<p class="crw-help">${a.done?'全部完成。':'分段執行中，沒跑到的顯示「—」。'}只列出差異，沒有修改任何資料。</p><div class="crw-qk-row">`
+    +k('不合理的日 K',b.error?'讀取失敗':_engN(b.distinct_bad),`共 ${_engN(b.total)} 根、${_engN(b.tickers)} 檔${rl?'；'+rl:''}`)
+    +k('非交易日的日 K',b.error?'讀取失敗':_engN(b.non_trading_rows),'依官方休市表判斷')
+    +k('缺少的日 K',c.error?'讀取失敗':_engN(c.missing_total),`近 ${_engN(c.days)} 個交易日，官方有成交、系統卻沒有`)
+    +k('三大法人有差異',i?`${_engN(i.days_affected)} 天`:'—',i?`已比對 ${_engN(i.compared)} 天：缺 ${_engN(i.missing)}、不同 ${_engN(i.changed)}、多 ${_engN(i.extra)}${i.failed?`；${_engN(i.failed)} 天沒比到`:''}${i.stopped?'；官方拒絕，已停手，下次再接著跑':''}`:'還沒跑到')
+    +'</div>'+(i&&i.scope?`<p class="crw-help">有差異的股票與日期，對到影子紀錄 ${_engN(i.scope.shadow_rows)} 筆（已結案 ${_engN(i.scope.shadow_closed)}）、正式訊號 ${_engN(i.scope.signals)} 筆。</p>`:'')
+    +(rv?`<h4 class="crw-h4">月營收</h4><ul class="eng-ul">${rv}</ul>`:'');}
+function _engChanges(cs){if(!cs.length)return '<p class="crw-none">目前沒有記錄到官方事後更改。</p>';
+  const kd={added:'新增',removed:'移除',changed:'修改'};
+  return '<ul class="eng-ul">'+cs.map(c=>{const f=Object.entries(c.fields||{}),x=c.kind==='changed'?f.slice(0,3).map(([n,v])=>`${escH(n.replace(/^\d+ /,''))} ${escH(String(v[0]??'—'))} → ${escH(String(v[1]??'—'))}`).join('；')+(f.length>3?`；另 ${f.length-3} 欄`:''):'';
+    return `<li><b>${escH(c.date)}　${escH(c.name)}　${escH(c.item)}</b>：${escH(kd[c.kind]||c.kind)}${x?'，'+x:''}</li>`;}).join('')+'</ul>';}
+function _engProfile(p,on){if(!p)return `<p class="crw-none">${on?'下一次掃描時開始量，掃描後才有數字。':'沒有啟用。'}</p>`;
+  return `<p class="crw-help">最近一次 ${escH(p.at||'—')}：掃描 ${escH(String(p.wall_sec))} 秒，其中運算 ${escH(String(p.cpu_sec))} 秒，其餘是等待（網路、資料庫、排隊）。</p>`
+    +`<ul class="eng-ul">${p.threads.map(t=>`<li>${escH(t.name)}：運算 ${escH(String(t.cpu_sec))} 秒</li>`).join('')}</ul>`
+    +(p.top.length?`<h4 class="crw-h4">停留最久的地方</h4><ul class="eng-ul">${p.top.map(t=>`<li>${escH(t.where)}（${escH(t.thread)}）：${escH(String(t.thread_sec))} 秒</li>`).join('')}</ul>`:'');}
+async function fetchEngine(){const el=document.getElementById('eng-body'),n=document.getElementById('eng-n');if(!el)return;
+  try{const r=await fetch('/api/admin/engine',{cache:'no-store'});
+    if(r.status===401||r.status===403){el.innerHTML='';if(n)n.textContent='';return;}
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok||d.error){el.innerHTML='<p class="crw-none">資料引擎紀錄暫時讀不到，請稍後按「重新整理」。</p>';return;}
+    if(!d.enabled&&!d.profile_enabled){if(n)n.textContent='未啟用';el.innerHTML='<p class="crw-none">還沒啟用。啟用後會從下一個排程時段開始記錄。</p>';return;}
+    const ds=d.datasets||[],bad=ds.filter(x=>x.last&&['gaps','partial','error'].includes(x.last.status)).length,rec=ds.filter(x=>x.last).length;
+    if(n)n.textContent=rec?`${ds.length} 份資料・${bad?bad+' 份要看':'目前沒有要看的'}`:'等第一次記錄';
+    el.innerHTML=`<ul class="eng-list">${ds.map(_engRow).join('')}</ul><p class="crw-help">原始檔用了 ${escH(String(d.raw_mb))} MB（上限 ${escH(String(d.raw_max_mb))} MB，到上限就停止新增，不刪舊檔）。</p>`
+      +`<details class="crw-more"><summary>資料庫盤點</summary>${_engAudit(d.audit)}</details>`
+      +`<details class="crw-more"><summary>官方事後更改（最近 ${(d.changes||[]).length} 筆）</summary>${_engChanges(d.changes||[])}</details>`
+      +`<details class="crw-more"><summary>掃描時間花在哪</summary>${_engProfile(d.profile,d.profile_enabled)}</details>`;
+  }catch(e){el.innerHTML='<p class="crw-none">資料引擎紀錄暫時讀不到（網路或伺服器忙），請稍後按「重新整理」。</p>';}
+  finally{if(typeof dgFoldInit==='function')dgFoldInit();}}
