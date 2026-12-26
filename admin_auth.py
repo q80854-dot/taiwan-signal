@@ -233,6 +233,10 @@ def _load_fails():
 
 
 def _save_fails():
+    if not _fail_load["ok"]:
+        _load_fails()
+    if not _fail_load["ok"]:           # 還沒讀到重啟前的紀錄：先不寫回，免得用這次的幾筆蓋掉資料庫裡的鎖定（讀到之後會一起寫）
+        return
     now = time.time()
     with _lock:
         ips = {h: list(ts) for h, ts in _restored.items()}

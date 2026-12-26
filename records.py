@@ -8,7 +8,7 @@ import math
 import re
 from typing import Dict, List, Optional, Tuple
 
-MAX_NOTE, MAX_CODES = 1000, 300
+MAX_NOTE, MAX_CODES, MAX_ROWS = 1000, 300, 600    # MAX_ROWS 含已清空的列
 MAX_Q, MAX_P = 10 ** 9, 10 ** 6
 _CTRL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]")    # 保留換行
 
@@ -57,9 +57,10 @@ def save(conn, sub: str, code: str, rev: int, rec: dict, now: str) -> Tuple[str,
     """回傳 (ok／conflict／full, 內容)。rev 必須等於資料庫目前的版本。"""
     data = json.dumps(rec, ensure_ascii=False, separators=(",", ":"))
     old = conn.execute("SELECT data FROM member_records WHERE sub=? AND code=?", (sub, code)).fetchone()
-    if rec and (not old or dict(old)["data"] == "{}"):
-        n = dict(conn.execute("SELECT COUNT(*) AS n FROM member_records WHERE sub=? AND data<>'{}'", (sub,)).fetchone())["n"]
-        if n >= MAX_CODES:
+    if not old or (rec and dict(old)["data"] == "{}"):
+        r = dict(conn.execute("SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN data<>'{}' THEN 1 ELSE 0 END), 0) AS used "
+                              "FROM member_records WHERE sub=?", (sub,)).fetchone())
+        if (rec and int(r["used"]) >= MAX_CODES) or (not old and int(r["n"]) >= MAX_ROWS):
             return "full", None
     if rev > 0:
         cur = conn.execute("UPDATE member_records SET data=?, rev=rev+1, updated_at=? WHERE sub=? AND code=? AND rev=?",

@@ -11,6 +11,7 @@ import logging
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from functools import wraps
 from typing import Dict, List
 
 logger = logging.getLogger(__name__)
@@ -104,6 +105,36 @@ def write(action: str, route: str = "", result: str = "ok") -> bool:
         return False
 
 
+def keep(action: str, resp=None) -> None:
+    """站主操作做完後存一筆；只記動作、路由樣板與結果（不記對象是誰）。"""
+    try:
+        from flask import request
+        code = resp[1] if isinstance(resp, tuple) and len(resp) > 1 and isinstance(resp[1], int) else getattr(resp, "status_code", 200)
+        rule = request.url_rule.rule if request.url_rule else ""
+        write(action, rule, "error" if resp is None else "ok" if int(code) < 400 else f"http {code}")
+    except Exception as e:
+        logger.warning(f"owner_audit.keep: {type(e).__name__}")
+
+
+def kept(name: str):
+    """做完（或中途出錯）後把結果存進站主操作紀錄；端點可用 g.audit_name 換成更具體的動作名稱。只記寫入（非 GET）。
+    401／403＝不是站主或請求來源不對，沒有做任何事，不記（否則任何人都能塞滿紀錄）。"""
+    def deco(f):
+        @wraps(f)
+        def inner(*a, **k):
+            from flask import g, request
+            resp = None
+            try:
+                resp = f(*a, **k)
+                return resp
+            finally:
+                denied = isinstance(resp, tuple) and len(resp) > 1 and resp[1] in (401, 403) or getattr(resp, "status_code", 0) in (401, 403)
+                if request.method != "GET" and not denied:
+                    keep(getattr(g, "audit_name", None) or name, resp)
+        return inner
+    return deco
+
+
 def verify() -> Dict:
     """整條驗證：{ok, rows, old_key, broken_at}。old_key＝換過登入金鑰以前、無法驗簽章的筆數（鏈結仍會檢查）。"""
     _ensure()
@@ -143,7 +174,9 @@ NAMES = {"admin_login": "登入後台", "admin_login_fail": "後台密碼輸錯"
          "security_strict_on": "開啟嚴格防護", "security_strict_off": "關閉嚴格防護", "security_clear_bans": "解除所有暫時封鎖",
          "security_clear_admin_locks": "解除後台密碼鎖定", "security_revoke_admin": "登出所有後台登入",
          "security_trust_login": "確認可疑登入是自己", "security_forget_devices": "重設站主常用裝置",
-         "security_mail_mode": "變更登入通知寄信時機", "security_usage_release": "解除帳號的當日查詢上限"}
+         "security_mail_mode": "變更登入通知寄信時機", "security_usage_release": "解除帳號的當日查詢上限",
+         "member_disable": "停用會員", "member_enable": "恢復會員", "member_suspend": "暫停會員", "member_logout": "強制會員登出",
+         "member_delete": "永久刪除會員", "feedback_status": "更新問題回報狀態", "webhook_set": "變更通知接收網址"}
 _vc = {"at": 0.0, "r": None}
 
 

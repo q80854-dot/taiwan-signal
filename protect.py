@@ -394,12 +394,21 @@ def _redact(o):
     return o
 
 
+# 會員讀寫「自己寫的內容」：內容只來自本人的列，例外在各端點已換成固定訊息。這裡再過濾會把使用者寫的字（例如 timed out）
+# 換成系統訊息，使用者照著畫面再存一次，原文就被蓋掉（12/27）。409＝另一台裝置改過，會附上那一份內容。
+_OWN_CONTENT = frozenset({"/api/my/records", "/api/my/drawings", "/api/my/layouts", "/api/my/prefs"})
+
+
+def own_content(resp) -> bool:
+    return request.path in _OWN_CONTENT and (200 <= resp.status_code < 300 or resp.status_code == 409)
+
+
 def _scrub_internal(resp):
     """2xx 的 /api JSON 若夾帶內部細節就就地淨化（5xx 另有整段取代）。
     先做一次便宜的子字串掃描，命中才解析、淨化、重新序列化。"""
     if not (request.path.startswith("/api/") and (resp.content_type or "").startswith("application/json")):
         return
-    if resp.direct_passthrough or resp.status_code >= 500:
+    if resp.direct_passthrough or resp.status_code >= 500 or own_content(resp):
         return
     try:
         raw = resp.get_data(as_text=True)
