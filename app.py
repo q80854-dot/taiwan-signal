@@ -267,7 +267,7 @@ from scheduled_jobs import (  # noqa: F401
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, _job_failed_repeat, job_econ_warm, job_market_overview_warm,
     job_llm_usage_flush, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
     job_refresh_universe_if_stale, job_typhoon_watch, job_freshness_poll, _alert_overdue,
-    job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_collect_inst, job_refresh_universe,
+    job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_member_events, job_collect_inst, job_refresh_universe,
     _last_scan_tpe_date, _close_scan_done, _SCAN_AUTORETRY_MAX, _try_autoretry_scan, job_unpushed_boot_check,
     job_scan_boot_catchup, job_shadow_resolve, job_scan_watchdog, job_pre_scan_restart, _HEALTH_WATCH_KEY,
     _HEALTH_ALERT_THROTTLE_SEC, _HEALTH_WARN_RENOTIFY_SEC, _notify_owner, _alert_once, _on_job_error, _MISSED_QUIET,
@@ -470,6 +470,9 @@ def setup_scheduler():
     scheduler.add_job(job_daily_scan,       CronTrigger(hour=16, minute=30, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="daily_scan",       replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     scheduler.add_job(job_scan_watchdog,    CronTrigger(hour=17, minute=0,  day_of_week="mon-fri", timezone=TZ_TAIPEI), id="scan_watchdog",   replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     scheduler.add_job(job_twse_alt_probe, CronTrigger(hour=8, minute=5, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="twse_alt_probe", replace_existing=True, misfire_grace_time=1800, coalesce=True, max_instances=1)
+    # 12/27：會員自選股的除權息、法說會提醒（站內通知，每人每天最多一則）；第二次是補第一次讀不到官方資料的情況
+    scheduler.add_job(job_member_events, CronTrigger(hour=7, minute=38, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="member_events", replace_existing=True, misfire_grace_time=1500, coalesce=True, max_instances=1)
+    scheduler.add_job(job_member_events, CronTrigger(hour=8, minute=12, day_of_week="mon-fri", timezone=TZ_TAIPEI), args=[True], id="member_events_retry", replace_existing=True, misfire_grace_time=2700, coalesce=True, max_instances=1)
     scheduler.add_job(job_collect_inst, CronTrigger(hour="17,19", minute=40, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="collect_inst", replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)
     # 2026-11-14 記憶體／磁碟稽核：每週清一次 FinMind 持久快取中 40 天以上沒更新的鍵（之後不可能再被讀到）
     scheduler.add_job(job_prune_ohlcv_hourly, CronTrigger(day_of_week="sun", hour=3, minute=47, timezone=TZ_TAIPEI),

@@ -285,6 +285,7 @@ function stRender(){
   <section class="st-card"><h3>自選股</h3>
     ${row('預設樣式','打開自選股時先顯示哪一種欄位組合。',opt('自選股預設樣式',P.wlView,[['quote','報價'],['basic','基本面'],['chips','籌碼']],'UiPrefs.setWlView'),sync)}
     ${row('預設排序','自選清單預設的排列方式。',`<div class="st-sort"><select aria-label="自選股排序欄位" onchange="UiPrefs.setWlSort(this.value,UiPrefs.get().wlDir);stRender()">${[['code','代號'],['name','名稱'],['price','成交價'],['change_pct','漲跌幅'],['volume_lots','成交量']].map(([v,l])=>`<option value="${v}"${P.wlSort===v?' selected':''}>${l}</option>`).join('')}</select>${opt('排序方向',String(P.wlDir),[['1','由小到大'],['-1','由大到小']],'stDir')}</div>`,sync)}
+    ${login?row('事件提醒','交易日開盤前，自選股隔天要除權息、或這幾天有法說會時，在右上角鈴鐺放一則通知；每天最多一則，沒有事件就不通知。',opt('事件提醒',(MyPrefs._server||{}).events===false?'off':'on',[['on','開啟'],['off','關閉']],'stEvents'),sync):''}
   </section>
   ${(typeof _me!=='undefined'&&_me&&_me.login_enabled&&_me.user&&!_me.user.owner)?`<section class="st-card"><h3>刪除我的帳號</h3>
     <p class="st-note">永久刪除帳號，以及自選股、分組、到價提醒、個人設定、K 線畫線、站內通知、問題回報、登入與同意紀錄，刪除後無法復原。詳見<a href="/privacy" target="_blank" rel="noopener">隱私說明</a>。</p>
@@ -307,6 +308,7 @@ function stKlOv(v){const p=KlPrefs.get(),i=p.ovs.indexOf(v);if(i>=0)p.ovs.splice
 function stKlSub(v){const p=KlPrefs.get(),i=p.subs.indexOf(v);if(i>=0)p.subs.splice(i,1);else{if(p.subs.length>=KL_SUB_MAX_D){try{toast(`副圖最多 ${KL_SUB_MAX_D} 個，請先取消一個`)}catch(e){}return;}p.subs.push(v);}KlPrefs.set(p);stRender();}
 function stKlLog(v){stKl('log',v==='log');}
 function stKlMa(n){const p=KlPrefs.get(),i=p.mas.indexOf(n);if(i>=0){if(p.mas.length<=1){try{toast('至少保留一條均線')}catch(e){}return;}p.mas.splice(i,1);}else{if(p.mas.length>=KL_MA_MAX){try{toast(`均線最多 ${KL_MA_MAX} 條，請先取消一條`)}catch(e){}return;}p.mas.push(n);}p.mas.sort((a,b)=>a-b);KlPrefs.set(p);stRender();}
+function stEvents(v){MyPrefs.set({events:v==='on'});}
 function stDir(v){UiPrefs.setWlSort(UiPrefs.get().wlSort,+v===-1?-1:1);}
 // ── 無障礙：所有只有 onclick 的 div／span 補上按鈕角色與鍵盤操作（Enter／空白鍵）──
 (function a11yClickables(){

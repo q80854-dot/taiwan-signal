@@ -140,7 +140,7 @@ def _run_setup(monkeypatch, running):
 
 
 # 拆分前（adf8e67 的父提交）實際註冊的 64 個排程 id；新增或移除排程時要同步更新這份清單
-_BASELINE_JOB_IDS = set("""qty_audit_boot mem_summary perf_daily_flush regime_research warm_research_maps hot_quotes 
+_BASELINE_JOB_IDS = set("""qty_audit_boot member_events member_events_retry mem_summary perf_daily_flush regime_research warm_research_maps hot_quotes 
     addon_boot_catchup addon_scan_0600 addon_scan_1830 addon_scan_2200 addon_watchdog_0600
     addon_watchdog_1830 addon_watchdog_2200 boot_restart_notice collect_inst consensus_fallback
     daily_health_report daily_scan econ_warm econ_warm_boot final_bars finmind_warm
@@ -165,7 +165,7 @@ def test_setup_scheduler_first_load_registers_all_jobs(monkeypatch):
     calls = _run_setup(monkeypatch, running=False)
     ids = sorted(c for c in calls if c not in ("start", "add_listener") and c)
     assert "start" in calls
-    assert len(_BASELINE_JOB_IDS) == 73   # 12/26 −heartbeat（只寫除錯日誌，清掉）；12/08 +qty_audit_boot（股數契約唯讀對帳）；12/09 +mem_summary（記憶體概況）、+warm_research_maps（個股頁全市場表預熱）、+hot_quotes（重點清單 30 秒報價）；12/24 +perf_daily_flush（首頁 API 延遲跨部署累計）、+regime_research（市場狀態研究分類）
+    assert len(_BASELINE_JOB_IDS) == 75   # 12/27 +member_events×2（自選股事件提醒）；12/26 −heartbeat（只寫除錯日誌，清掉）；12/08 +qty_audit_boot（股數契約唯讀對帳）；12/09 +mem_summary（記憶體概況）、+warm_research_maps（個股頁全市場表預熱）、+hot_quotes（重點清單 30 秒報價）；12/24 +perf_daily_flush（首頁 API 延遲跨部署累計）、+regime_research（市場狀態研究分類）
     assert len(ids) == len(set(ids)), "排程 id 重複"
     assert set(ids) == _BASELINE_JOB_IDS, (sorted(set(ids) - _BASELINE_JOB_IDS), sorted(_BASELINE_JOB_IDS - set(ids)))
 

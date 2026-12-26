@@ -5338,6 +5338,8 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-27（自選股事件提醒）</b></p>
+          <p>交易日開盤前，會員的自選股隔天要除權息、或近日有法說會時，站內鈴鐺會有一則彙整通知，每天最多一則，可在個人設定關閉。除權息用官方預告表，法說會用公司公告裡寫明的日期；讀不到官方資料時不發，並通知站主。</p>
           <p><b>2026-12-27（K 線圖重新整理）</b></p>
           <p>預設只留 K 棒、均線、成交量。上面一列是週期、圖形、指標、畫線、設定，區間與縮放移到圖的下面；其他指標要用再加，加入後在副圖標題右邊就能調整或移除。指標視窗先列常用的 7 個，其餘依分類找。</p>
           <p>新功能都收在「設定」裡、預設不開：平均 K 等 7 種圖形、季 K、漲跌幅座標、成交量分布、跳空缺口、K 棒型態、從過去某天往後逐根回放、跳到日期；價格軸可以拖曳拉高或壓扁，圖的高度可以拖曳。新增 6 個指標：超級趨勢、樞紐點、三大法人、歷史波動率、蔡金資金流量、容量比率。已經存過的個人設定不會被改掉。</p>
@@ -12623,7 +12625,7 @@ const MyPrefs={_ok:false,_server:null,_loaded:false,_t:null,
     try{if(window._curPage==='settings')stRender();}catch(e){}}};
 try{MyPrefs.load();}catch(e){}
 
-// 會員站內通知（到價提醒）：登入後每分鐘查一次未讀，🔔 下拉顯示；打開即標為已讀。
+// 會員站內通知（到價、自選股除權息與法說會）：登入後每分鐘查一次未讀，🔔 下拉顯示；打開即標為已讀。
 const MyNotif={_t:null,
   async refresh(withAlerts){if(!(_me&&_me.user))return;
     try{const r=await fetch('/api/my/notifications?limit=50',{cache:'no-store'});if(!r.ok)return;const d=await r.json();
@@ -12633,8 +12635,8 @@ const MyNotif={_t:null,
   _render(d){const b=document.getElementById('mnotif');if(b)b.hidden=false;
     const n=d.unread||0,c=document.getElementById('mnotif-cnt');if(c){c.textContent=n>99?'99+':String(n);c.hidden=!n;}
     const m=document.getElementById('mnotif-menu');if(m)m.innerHTML=(d.notes&&d.notes.length)
-      ?d.notes.map(x=>`<div class="mnotif-item${x.read?'':' unread'}" onclick="MyNotif.click('${escA(x.code||'')}')"><div style="font-weight:600;font-size:13px">${escH(x.title||'')}</div><div class="mut" style="font-size:12px">${escH(x.body||'')}</div><div class="mut" style="font-size:11px">${escH(_fbTime(x.at))}</div></div>`).join('')
-      :'<div class="mnotif-empty">還沒有觸發的到價通知</div>';
+      ?d.notes.map(x=>`<div class="mnotif-item${x.read?'':' unread'}" onclick="MyNotif.click('${escA(x.code||'')}','${x.kind==='events'?'calendar':''}')"><div style="font-weight:600;font-size:13px">${escH(x.title||'')}</div><div class="mut" style="font-size:12px">${escH(x.body||'')}</div><div class="mut" style="font-size:11px">${escH(_fbTime(x.at))}</div></div>`).join('')
+      :'<div class="mnotif-empty">還沒有通知</div>';
     const al=this._alerts;if(m&&Array.isArray(al))m.innerHTML+=`<div class="mnotif-set"><div class="mnotif-sh">已設定的提醒（${al.length}）</div>${al.length?al.slice(0,6).map(x=>`<div class="mnotif-item" onclick="MyNotif.click('${escA(x.code||'')}')"><div style="font-size:13px"><b>${escH(x.name||x.code||'')}</b> <span class="mut">${escH(x.code||'')}</span></div><div class="mut" style="font-size:12px">${[x.target!=null?'漲到 '+_fmtN(x.target,2):'',x.stop!=null?'跌到 '+_fmtN(x.stop,2):''].filter(Boolean).join('　')||'—'}</div></div>`).join('')+(al.length>6?`<div class="mnotif-sh" style="text-align:right">還有 ${al.length-6} 個</div>`:''):'<div class="mnotif-empty" style="padding:12px 14px">在自選股任一檔按「到價提醒」設定提醒價</div>'}<button class="mnotif-mg" onclick="MyNotif.manage()">管理到價提醒</button></div>`;},
   manage(){const m=document.getElementById('mnotif-menu');if(m)m.classList.remove('on');go('watchlist');setTimeout(()=>{try{wlxFeedTab('alert');wlxTab('feed');}catch(e){}},300);},/* 12/05 會員審查：手機預設顯示「清單」，要一併切到「動態」才看得到提醒 */
   async toggle(e){if(e)e.stopPropagation();const m=document.getElementById('mnotif-menu');if(!m)return;
@@ -12642,7 +12644,7 @@ const MyNotif={_t:null,
     if(open){m.classList.add('on');await this.refresh(true);this.markRead();}},
   async markRead(){try{await fetch('/api/my/notifications/read',{method:'POST',headers:TS_H,body:'{}'});
     const c=document.getElementById('mnotif-cnt');if(c)c.hidden=true;setTimeout(()=>this.refresh(),500);}catch(e){}},
-  click(code){const m=document.getElementById('mnotif-menu');if(m)m.classList.remove('on');if(code)goToInstrument(code);},
+  click(code,pg){const m=document.getElementById('mnotif-menu');if(m)m.classList.remove('on');if(code)goToInstrument(code);else if(pg)go(pg);},
   start(){if(!(_me&&_me.user))return;this.refresh();if(this._t)clearInterval(this._t);
     this._t=setInterval(()=>{if(!document.hidden)this.refresh();},60000);}};
 document.addEventListener('click',e=>{if(!e.target.closest('#mnotif')){const m=document.getElementById('mnotif-menu');if(m)m.classList.remove('on');}});
@@ -13317,6 +13319,7 @@ function stRender(){
   <section class="st-card"><h3>自選股</h3>
     ${row('預設樣式','打開自選股時先顯示哪一種欄位組合。',opt('自選股預設樣式',P.wlView,[['quote','報價'],['basic','基本面'],['chips','籌碼']],'UiPrefs.setWlView'),sync)}
     ${row('預設排序','自選清單預設的排列方式。',`<div class="st-sort"><select aria-label="自選股排序欄位" onchange="UiPrefs.setWlSort(this.value,UiPrefs.get().wlDir);stRender()">${[['code','代號'],['name','名稱'],['price','成交價'],['change_pct','漲跌幅'],['volume_lots','成交量']].map(([v,l])=>`<option value="${v}"${P.wlSort===v?' selected':''}>${l}</option>`).join('')}</select>${opt('排序方向',String(P.wlDir),[['1','由小到大'],['-1','由大到小']],'stDir')}</div>`,sync)}
+    ${login?row('事件提醒','交易日開盤前，自選股隔天要除權息、或這幾天有法說會時，在右上角鈴鐺放一則通知；每天最多一則，沒有事件就不通知。',opt('事件提醒',(MyPrefs._server||{}).events===false?'off':'on',[['on','開啟'],['off','關閉']],'stEvents'),sync):''}
   </section>
   ${(typeof _me!=='undefined'&&_me&&_me.login_enabled&&_me.user&&!_me.user.owner)?`<section class="st-card"><h3>刪除我的帳號</h3>
     <p class="st-note">永久刪除帳號，以及自選股、分組、到價提醒、個人設定、K 線畫線、站內通知、問題回報、登入與同意紀錄，刪除後無法復原。詳見<a href="/privacy" target="_blank" rel="noopener">隱私說明</a>。</p>
@@ -13339,6 +13342,7 @@ function stKlOv(v){const p=KlPrefs.get(),i=p.ovs.indexOf(v);if(i>=0)p.ovs.splice
 function stKlSub(v){const p=KlPrefs.get(),i=p.subs.indexOf(v);if(i>=0)p.subs.splice(i,1);else{if(p.subs.length>=KL_SUB_MAX_D){try{toast(`副圖最多 ${KL_SUB_MAX_D} 個，請先取消一個`)}catch(e){}return;}p.subs.push(v);}KlPrefs.set(p);stRender();}
 function stKlLog(v){stKl('log',v==='log');}
 function stKlMa(n){const p=KlPrefs.get(),i=p.mas.indexOf(n);if(i>=0){if(p.mas.length<=1){try{toast('至少保留一條均線')}catch(e){}return;}p.mas.splice(i,1);}else{if(p.mas.length>=KL_MA_MAX){try{toast(`均線最多 ${KL_MA_MAX} 條，請先取消一條`)}catch(e){}return;}p.mas.push(n);}p.mas.sort((a,b)=>a-b);KlPrefs.set(p);stRender();}
+function stEvents(v){MyPrefs.set({events:v==='on'});}
 function stDir(v){UiPrefs.setWlSort(UiPrefs.get().wlSort,+v===-1?-1:1);}
 // ── 無障礙：所有只有 onclick 的 div／span 補上按鈕角色與鍵盤操作（Enter／空白鍵）──
 (function a11yClickables(){

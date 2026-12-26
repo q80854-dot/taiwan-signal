@@ -22,6 +22,7 @@ import time
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 from functools import wraps
+from typing import Optional
 
 import requests
 from flask import Blueprint, jsonify, redirect, request
@@ -371,7 +372,7 @@ def remove_group(sub: str, name: str) -> str:
 # 字元多收 "+"（副圖／疊圖分隔；之前會被濾掉，多選的副圖同步到帳號後會整串失效）與 "."（倍數、加速因子的小數）；
 # 長度上限 40 → 400（前端 KL_STR_MAX＝400，全部指標都改參數、疊圖全開、4 個副圖、6 條均線約 300 字）。
 # 2026-12-26 K 線第 1 階段：多了第 6 段（同一指標第 2、3 組的參數）與第 7 段（線的顏色、粗細），上限 400 → 1600；12/27 加 6 個指標，放寬到 1900（仍受 _PREF_MAX_BYTES 限制）。
-_PREF_KEYS = {"view", "sort", "sort_dir", "theme", "default_grp", "mobile", "density", "marketPalette", "kline", "radar"}
+_PREF_KEYS = {"view", "sort", "sort_dir", "theme", "default_grp", "mobile", "density", "marketPalette", "kline", "radar", "events"}
 _PREF_MAX_BYTES = 4000
 _KLINE_MAX = 1900
 _RADAR_MAX = 8            # 基本面雷達存下的篩選條件（12/27）：最多 8 組，加上最長的 kline 仍小於 _PREF_MAX_BYTES
@@ -418,6 +419,8 @@ def _sanitize_prefs(raw: dict) -> dict:
                 out["kline"] = kv
         elif k == "radar":
             out["radar"] = _clean_radar(v)               # 空清單要保留：代表使用者全部刪掉了
+        elif k == "events":
+            out["events"] = v is not False and v != "off"  # 自選股事件提醒；沒設定過＝開啟
         elif k == "marketPalette":
             if v in ("tw", "intl", "acc"):
                 out["marketPalette"] = v
@@ -519,9 +522,9 @@ def add_note(sub: str, kind: str, title: str, body: str, code: str = "") -> str:
         return _insert_note(conn, sub, kind, title, body, code)
 
 
-def _insert_note(conn, sub: str, kind: str, title: str, body: str, code: str = "") -> str:
+def _insert_note(conn, sub: str, kind: str, title: str, body: str, code: str = "", nid: str = "") -> str:
     """在呼叫端的交易內寫通知（和觸發紀錄同進退，2026-12-26 S12）。"""
-    nid = secrets.token_hex(8)
+    nid = nid or secrets.token_hex(8)
     conn.execute("INSERT INTO member_notes (id, sub, at, kind, title, body, code, read) VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
                  (nid, sub, _now(), str(kind)[:20], str(title)[:120], str(body)[:400], str(code)[:12]))
     conn.execute("DELETE FROM member_notes WHERE sub=? AND id NOT IN "
@@ -649,6 +652,80 @@ def check_member_alerts(snap=None, network=True) -> int:
                 logger.warning(f"check_member_alerts: 通知寫入失敗，下一輪再試 {type(e).__name__}")
     if sent:
         logger.info(f"check_member_alerts: 發出 {sent} 則會員到價通知")
+    return sent
+
+
+# ───────── 自選股事件提醒（除權息、法說會）─────────
+_EVENT_MAX = 6                                           # 一則通知最多列幾檔，其餘寫「另有 N 檔」
+
+
+def _md(iso: str) -> str:
+    return f"{int(iso[5:7])}/{int(iso[8:10])}"
+
+
+def event_note(codes: dict, today: str, next_day: str, ex_items: list, conf_items: list) -> Optional[tuple]:
+    """一位會員今天的事件彙整成一則：(標題, 內文, 代號)；沒有事件回 None。codes＝{代號: 名稱}。
+    除權息：下一個交易日除權息的（今天是最後一個可參加的交易日）。法說會：今天到下一個交易日前一天（週五會含週末）。"""
+    kinds = {"息": "除息", "權": "除權", "權息": "除權息", "除息": "除息", "除權": "除權", "除權息": "除權息"}
+    ex, conf, seen = [], [], set()
+    for x in ex_items or []:
+        c = str(x.get("code") or "")
+        if x.get("date") == next_day and c in codes and c not in seen:
+            seen.add(c)
+            ex.append((c, f"{codes[c] or x.get('name') or c}（{c}）{kinds.get(str(x.get('type') or '').strip(), '除權息')}"))
+    for x in conf_items or []:
+        c = str(x.get("code") or "")
+        if c in codes and today <= str(x.get("date") or "") < next_day:
+            when = ("今天" if x["date"] == today else _md(x["date"])) + (f" {x['time']}" if x.get("time") else "")
+            conf.append((c, f"{codes[c] or x.get('name') or c}（{c}）{when}" + ("，公司另有更正公告" if x.get("changed") else "")))
+    if not ex and not conf:
+        return None
+
+    def part(head, items, tail=""):
+        more = f"，另有 {len(items) - _EVENT_MAX} 檔" if len(items) > _EVENT_MAX else ""
+        return f"{head}：" + "、".join(t for _, t in items[:_EVENT_MAX]) + more + "。" + tail
+
+    body = []
+    if ex:
+        body.append(part(f"{_md(next_day)} 除權息", ex, "今天收盤仍持有才能參加。"))
+    if conf:
+        body.append(part("法說會", conf))
+    title = "自選股：" + "、".join(x for x in (f"{len(ex)} 檔將除權息" if ex else "", f"{len(conf)} 場法說會" if conf else "") if x)
+    only = {c for c, _ in ex + conf}
+    return title, "".join(body), (only.pop() if len(only) == 1 else "")
+
+
+def send_event_notes(today: str, next_day: str, ex_items: list, conf_items: list) -> int:
+    """每位會員每天最多一則（通知編號由會員與日期算出，重跑、重啟不會重發）；在個人設定關掉的不發。回傳新發出的則數。"""
+    ensure_tables()
+    hot = {str(x.get("code")) for x in ex_items or [] if x.get("date") == next_day}
+    hot |= {str(x.get("code")) for x in conf_items or [] if today <= str(x.get("date") or "") < next_day}
+    if not hot:
+        return 0
+    watch: dict = {}
+    with _store()._conn() as conn:
+        for r in conn.execute("SELECT sub, code, name FROM member_watch").fetchall():
+            if r["code"] in hot:
+                watch.setdefault(r["sub"], {})[r["code"]] = r["name"] or ""
+    sent = failed = 0
+    for sub, codes in watch.items():
+        try:
+            if get_prefs(sub).get("events") is False:
+                continue
+            note = event_note(codes, today, next_day, ex_items, conf_items)
+            if not note:
+                continue
+            nid = "ev" + hashlib.sha256(f"events|{today}|{sub}".encode()).hexdigest()[:14]
+            with _store()._conn() as conn:
+                if conn.execute("SELECT 1 AS x FROM member_notes WHERE id=?", (nid,)).fetchone():
+                    continue
+                _insert_note(conn, sub, "events", *note, nid=nid)
+            sent += 1
+        except Exception as e:                           # 一個人失敗不影響其他人；不記代號與會員
+            failed += 1
+            logger.warning(f"send_event_notes: 一則寫入失敗 {type(e).__name__}")
+    if failed:
+        raise RuntimeError(f"{failed} 則寫入失敗")
     return sent
 
 

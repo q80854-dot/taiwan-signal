@@ -2673,7 +2673,7 @@ def job_learning_backup_boot():
 
 
 # 處理站主私人自選股的排程：失敗通知只寫錯誤型別，不帶例外內容（可能夾帶股票代號或公告主旨；2026-12-03 自選股隱私）
-_PRIVATE_JOBS = {"job_news_watch", "job_revenue_watch",
+_PRIVATE_JOBS = {"job_news_watch", "job_revenue_watch", "job_member_events",
                  "member_price_alerts", "job_watch_ohlcv_warm_offhours"}      # 12/26：碰會員自選股的工作也不列例外內容
 
 
@@ -3026,6 +3026,37 @@ def job_twse_alt_probe():
     except Exception as e:
         logger.warning(f"job_twse_alt_probe: {e}")
         _job_failed("job_twse_alt_probe", e)
+
+
+def job_member_events(last: bool = False):
+    """交易日開盤前：把會員自選股「下一個交易日除權息、今天起的法說會」彙整成一則站內通知。
+    第一次讀不到官方預告表就先不發，等第二次（last）再試；到時仍讀不到的市場不列，並通知站主。"""
+    if _tw_market_closed_today():
+        return
+    try:
+        import calendar_events
+        import material_news
+        import members
+        from freshness import is_trading_day
+        now = datetime.now(TZ_TAIPEI)
+        nxt = now + timedelta(days=1)
+        while not is_trading_day(nxt):
+            nxt += timedelta(days=1)
+            if (nxt - now).days > 20:
+                raise RuntimeError("找不到下一個交易日")
+        ex = calendar_events.get_ex_dividend(days=60)
+        miss = ex.get("unavailable_markets") or []
+        if miss and not last:
+            logger.info("job_member_events: 除權息預告表暫時讀不到，稍後再試")
+            return
+        n = members.send_event_notes(now.strftime("%Y-%m-%d"), nxt.strftime("%Y-%m-%d"),
+                                     ex.get("items") or [], material_news.conferences_cached().get("items") or [])
+        logger.info(f"job_member_events: 發出 {n} 則自選股事件通知")
+        if miss:
+            raise RuntimeError(f"{'、'.join(miss)}除權息預告表讀不到")
+    except Exception as e:
+        logger.warning(f"job_member_events: {type(e).__name__}")
+        _job_failed("job_member_events", e)
 
 
 def job_collect_inst():
