@@ -107,6 +107,7 @@ def test_api_state_survives_overview_exception(monkeypatch):
     def boom(*a, **k):
         raise ValueError("bad json")
     monkeypatch.setattr(data_fetcher, "fetch_market_overview", boom)
+    monkeypatch.setattr(data_fetcher, "_cache", {k: v for k, v in data_fetcher._cache.items() if k != "market_overview"})   # 別的測試留下的總覽
     r = app_module.app.test_client().get("/api/state")
     assert r.status_code == 200
     assert r.get_json()["market_overview"]["market_status"] == "data_error"
