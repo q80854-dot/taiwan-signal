@@ -249,7 +249,13 @@ def test_frontend_panel_escapes_and_loads_on_diag():
     i = html.index("async function fetchOps(){")
     body = html[i:i + 3000]
     assert "fetch('/api/admin/ops'" in body and "if(_opsBusy){_opsAgain=true;return;}" in body
-    assert "escH(f[0])" in body and "escH(f[1])" in body and "escH(k.note)" in body and "escH(k.title" in body
+    assert "escH(k.note)" in body and "escH(k.title" in body
+    # 12/26：每組「標題：數值」改由 _opsFact 產生（長內容換到標題下方）；標題、數值與每一段都要跳脫
+    assert "(k.facts||[]).map(_opsFact)" in body
+    j = html.index("function _opsFact(f){")
+    fact = html[j:html.index("async function fetchOps(){")]
+    assert "escH(k)" in fact and "escH(v)" in fact and "escH(segs[0])" in fact and "escH(x)" in fact
+    assert "${k}" not in fact and "${v}" not in fact and "${x}" not in fact      # 沒有未跳脫的插值
     assert "fetch('/api/admin/backup/verify',{method:'POST',cache:'no-store',headers:TS_H})" in html
 
 
