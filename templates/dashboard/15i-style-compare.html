@@ -50,4 +50,14 @@ button.ic-tc{cursor:pointer}button.ic-tc:hover{filter:brightness(.94)}button.ic-
 .k6-t .k6-h{display:inline-flex;align-items:center;justify-content:flex-end;gap:3px;min-height:32px;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer;white-space:nowrap}
 .k6-t .k6-h i{width:9px;font-size:9px;font-style:normal}
 @media(max-width:640px){#ins-nav .btn,.k6-t .k6-h{min-height:44px}}
+/* 2026-12-27 頂部市場列 */
+.mkb{flex-shrink:0;display:flex;align-items:stretch;gap:0;padding:0 16px;background:var(--s1);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.mkb[hidden],.body:has(#page-overview.on) .mkb{display:none}.mkb::-webkit-scrollbar{display:none}
+.mkb button{flex:none;display:inline-flex;align-items:baseline;gap:7px;min-height:34px;padding:8px 12px;border:0;background:none;color:var(--ink);font:400 12.5px/18px var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer}
+.mkb button+button{position:relative}.mkb button+button:before{content:'';position:absolute;left:0;top:11px;bottom:11px;border-left:1px solid var(--line)}
+.mkb .mkb-d{flex:none;align-self:center;padding:0 4px 0 12px;font:400 12px/18px var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap}
+.mkb button:hover{background:var(--s2)}.mkb button:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.mkb span{color:var(--t2)}.mkb b{font-weight:600}.mkb em{font-style:normal;font-weight:500}.mkb small{font-size:12px;color:var(--t3)}
+.mkb .up{color:var(--up)}.mkb .down{color:var(--down)}
+@media(max-width:640px){html:not(.force-desktop) .mkb{padding:0}html:not(.force-desktop) .mkb button{min-height:44px;padding:13px 8px;gap:5px}html:not(.force-desktop) .mkb .mkb-d{padding:0 2px 0 12px}}
 </style>

@@ -332,6 +332,7 @@ function renderAll(d){
   renderMast(d);try{renderV3Overview(d);}catch(e){console.warn(e)}renderLatestSignals(d.active_signals||[]);renderSignals();renderMarketSummary(d.market_overview||{});
   renderSidebar(d);document.getElementById('version').textContent='v'+(d.version||'1.0.0');
   updateFreshBadge(d.market_overview?.fetched_at,d);
+  try{mkbDraw(d);}catch(e){console.warn(e)}
   const sh=(d.scan_history||[])[0];if(sh)setEl('scan-dur-side','上次掃描 '+(sh.scan_date||'')+'　耗時 '+(sh.duration_min!=null?Number(sh.duration_min).toFixed(1)+' 分':'—'));
 }
 

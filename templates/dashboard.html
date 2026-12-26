@@ -3994,6 +3994,16 @@ button.ic-tc{cursor:pointer}button.ic-tc:hover{filter:brightness(.94)}button.ic-
 .k6-t .k6-h{display:inline-flex;align-items:center;justify-content:flex-end;gap:3px;min-height:32px;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer;white-space:nowrap}
 .k6-t .k6-h i{width:9px;font-size:9px;font-style:normal}
 @media(max-width:640px){#ins-nav .btn,.k6-t .k6-h{min-height:44px}}
+/* 2026-12-27 頂部市場列 */
+.mkb{flex-shrink:0;display:flex;align-items:stretch;gap:0;padding:0 16px;background:var(--s1);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.mkb[hidden],.body:has(#page-overview.on) .mkb{display:none}.mkb::-webkit-scrollbar{display:none}
+.mkb button{flex:none;display:inline-flex;align-items:baseline;gap:7px;min-height:34px;padding:8px 12px;border:0;background:none;color:var(--ink);font:400 12.5px/18px var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer}
+.mkb button+button{position:relative}.mkb button+button:before{content:'';position:absolute;left:0;top:11px;bottom:11px;border-left:1px solid var(--line)}
+.mkb .mkb-d{flex:none;align-self:center;padding:0 4px 0 12px;font:400 12px/18px var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap}
+.mkb button:hover{background:var(--s2)}.mkb button:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.mkb span{color:var(--t2)}.mkb b{font-weight:600}.mkb em{font-style:normal;font-weight:500}.mkb small{font-size:12px;color:var(--t3)}
+.mkb .up{color:var(--up)}.mkb .down{color:var(--down)}
+@media(max-width:640px){html:not(.force-desktop) .mkb{padding:0}html:not(.force-desktop) .mkb button{min-height:44px;padding:13px 8px;gap:5px}html:not(.force-desktop) .mkb .mkb-d{padding:0 2px 0 12px}}
 </style>
 <style id="ts-tokens">
 /* ===== ts-tokens (2026-11-11) 美編 P1-A：設計系統 token 層 =====
@@ -4599,6 +4609,7 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       </div>
     </div>
   </div>
+  <div class="mkb" id="mkb" role="navigation" aria-label="市場行情" hidden></div>
   <div class="content" id="content" role="main" tabindex="-1">
   <div class="phd" id="phd" hidden><div class="phd-l"><div class="phd-crumb" id="phd-crumb"></div><h1 id="phd-t"></h1><p id="phd-d"></p></div><div class="phd-r" id="phd-r"></div></div>
 
@@ -5268,6 +5279,8 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-27（頂部市場列）</b></p>
+          <p>每一頁上方都看得到加權指數、上櫃指數、外資買賣超，最前面是資料日期，日期不同的項目另外標；你的帳號另有 VIX、標普 500、美元指數，會員看不到。點一下進市場環境或籌碼頁；手機往下捲就收起。總覽頁本來就有這些數字，不重複顯示。</p>
           <p><b>2026-12-27（少點幾下）</b></p>
           <p>搜尋框還沒打字就列出最近查過與自選股；個股頁上方可直接切到同一張清單的上一檔、下一檔；到價提醒可一鍵帶入 ±3%、±5%、±10%（取到升降單位）；排行榜點表頭可重新排序，名次維持原榜；基本面雷達可把常用篩選存成最多 8 組，跟著帳號走；總覽的權值股卡片多了「熱力圖」，面積看權重、顏色看漲跌；看個股時收起上方的查詢卡，要換股票用頂端搜尋。</p>
           <p><b>2026-12-27（個股比較）</b></p>
@@ -11370,6 +11383,7 @@ function clearPrivateState(){
   _sessGen++;
   try{_mw.data=null;}catch(e){}try{_cp.s={};_cp.hit=[];_insNav=null;setHtml('gs-dd','');document.getElementById('gs-dd').classList.remove('on');}catch(e){}try{v5DrClear();_lay={st:'',items:[],rev:0,local:false,msg:'',busy:false};}catch(e){}
   try{clearTimeout(MyPrefs._t);MyPrefs._ok=false;MyPrefs._server=null;MyPrefs._dirty=null;f7SvDraw();}catch(e){}
+  try{mkbDraw(null);}catch(e){}   /* 市場列：站主才有的指數不留給下一個登入的人 */
   _wl=[];setEl('wl-count-badge',0);
   try{clearInterval(_wlx.t);Object.assign(_wlx,{row:null,news:null,newsAt:0,code:null});}catch(e){}
   try{_events=[];updateEvBadge();}catch(e){}
@@ -14534,6 +14548,7 @@ function renderAll(d){
   renderMast(d);try{renderV3Overview(d);}catch(e){console.warn(e)}renderLatestSignals(d.active_signals||[]);renderSignals();renderMarketSummary(d.market_overview||{});
   renderSidebar(d);document.getElementById('version').textContent='v'+(d.version||'1.0.0');
   updateFreshBadge(d.market_overview?.fetched_at,d);
+  try{mkbDraw(d);}catch(e){console.warn(e)}
   const sh=(d.scan_history||[])[0];if(sh)setEl('scan-dur-side','上次掃描 '+(sh.scan_date||'')+'　耗時 '+(sh.duration_min!=null?Number(sh.duration_min).toFixed(1)+' 分':'—'));
 }
 
@@ -16865,6 +16880,46 @@ function k8Timer(){if(_k8.tm)return;_k8.tm=setInterval(()=>{if(_k8.rs||window._c
   const m=m6TpeMin(),d=_k8.d;if(m==null)return;
   if(_mktOpenNow()){if(_k8.k%3===0)k8Load(true);return;}
   if(m>=810&&m<=960&&d&&k8Today(d)&&!(d.source==='official'&&d.fresh&&(d.sources.official||{}).last==='13:30')&&_k8.k%15===0)k8Load(true);},20e3);}
+/* ===== 2026-12-27 頂部市場列：加權、上櫃、外資（站主另有 VIX、標普 500、美元指數）。
+   資料就是每頁都在更新的 /api/state，不另外抓；會員拿不到的項目後端已拿掉，這裡沒有就不畫。
+   最前面標加權指數的資料日期，日期不同的項目另外標自己的；沒有數字顯示「—」，沒有日期寫「日期不明」。總覽頁本來就有同樣數字，不重複顯示。 */
+const MKB=[['twii','加權'],['tpex','上櫃'],['vix','VIX'],['sp500','標普 500'],['dxy','美元指數']];
+function mkbDay(x){
+  let s=String((x&&(x.date||x.asof))||'');
+  if(/^\d{8}$/.test(s))s=s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6);
+  if(/T\d/.test(s)){const t=new Date(s);if(isNaN(t))return '';s=t.toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});}
+  return /^\d{4}-\d{2}-\d{2}/.test(s)?s.slice(5,7)+'/'+s.slice(8,10):'';
+}
+function mkbItems(mo){
+  const ix=(mo&&mo.index)||{},out=[],num=v=>typeof v==='number'&&isFinite(v);
+  MKB.forEach(([k,n])=>{
+    const x=ix[k];if(!x&&k!=='twii'&&k!=='tpex')return;
+    const ok=!!x&&num(x.price)&&x.price>0,c=ok&&num(x.chg)?x.chg:null;
+    out.push({k,n,v:ok?v3Fmt(x.price):'—',c:c==null?'':v3Arr(c)+v3Fmt(Math.abs(c))+'%',s:c,d:ok?(mkbDay(x)||'日期不明'):'',to:'market'});
+    if(k==='tpex'){const f=(mo&&mo.foreign)||{},a=num(f.net_buy_twd)?f.net_buy_twd/1e8:null;
+      out.push({k:'foreign',n:'外資',v:a==null?'—':(a>0?'買超 ':a<0?'賣超 ':'')+v3Fmt(Math.abs(a),1)+' 億',c:'',s:a,d:a==null?'':(mkbDay(f)||'日期不明'),to:'marketoverview'});}
+  });
+  return out;
+}
+function mkbPlace(){   /* 桌機固定在頂列下方；手機放進內容最上面，往下捲就讓出畫面 */
+  const el=document.getElementById('mkb'),c=document.getElementById('content');if(!el||!c)return;
+  const m=sb9Mobile();
+  if(m&&el.parentNode!==c)c.insertBefore(el,c.firstChild);
+  else if(!m&&el.parentNode===c)c.parentNode.insertBefore(el,c);
+}
+function mkbDraw(d){
+  const el=document.getElementById('mkb');if(!el)return;
+  const mo=d&&d.market_overview;if(!mo){el.hidden=true;el.textContent='';return;}
+  mkbPlace();
+  const L=mkbItems(mo),h=mkbHtml(L);
+  if(el._h!==h){el._h=h;el.innerHTML=h;}
+  el.hidden=false;
+}
+function mkbHtml(L){
+  const d0=L[0].d;
+  return (d0?`<small class="mkb-d">${escH(d0)}</small>`:'')+L.map(x=>`<button type="button" onclick="go('${x.to}')"><span>${escH(x.n)}</span><b class="${x.k==='foreign'?v3Cls(x.s):''}">${escH(x.v)}</b>${x.c?`<em class="${v3Cls(x.s)}">${escH(x.c)}</em>`:''}${x.d&&x.d!==d0?`<small>${escH(x.d)}</small>`:''}</button>`).join('');
+}
+window.addEventListener('resize',mkbPlace);
 </script>
 <div id="ad-gate" style="display:none;position:fixed;inset:0;z-index:9999;background:var(--paper,#fff);overflow:auto;padding:16px">
   <div class="panel card" style="max-width:420px;margin:12vh auto 0">
