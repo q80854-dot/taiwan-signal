@@ -39,7 +39,7 @@ def _route(url, **k):
 
 
 @pytest.fixture(autouse=True)
-def _fresh(monkeypatch):
+def _fresh(settled_pack, monkeypatch):
     import official_pack as op
     op._cache.clear()
     monkeypatch.setattr(op.requests, "get", _route)

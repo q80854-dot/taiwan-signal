@@ -338,3 +338,16 @@ def _req_budget_isolation():
     yield
     if req_budget is not None:
         req_budget.SCALE = 1000.0
+
+
+@pytest.fixture
+def settled_pack():
+    """等前面測試（多半是瀏覽器測試）留在背景的個股資料包抓完再開始：它會寫同一份 official_pack 快取，
+    中途寫入會讓後面的測試讀到別人的結果（12/27）。"""
+    rb = sys.modules.get("req_budget")
+    if rb is not None:
+        import concurrent.futures as cf
+        with rb._LOCK:
+            left = [f for k, f in rb._INFLIGHT.items() if k.startswith("fmstock")]
+        cf.wait(left, timeout=120)
+    yield
