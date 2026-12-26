@@ -82,3 +82,13 @@ def test_mobile_kline_tools_collapsed_and_tabbar_has_instrument():
     assert "+zoom+kliBtn+ovTg+subSel;" in js                      # 桌機照舊全部攤開
     bar = body[body.index('id="tabbar"'):body.index("</nav>")]
     assert [p.split('"')[0] for p in bar.split('data-p="')[1:]] == ["overview", "signals", "marketoverview", "instrument", "watchlist", "more"]
+
+
+def test_kline_legend_and_sticky_anchor_use_different_ids():
+    """分頁列的定位點曾和 K 線數值列同名（v5-top），縮放 K 線時數值寫到分頁列上方。"""
+    import re
+    src = "".join(dashboard_part(f) for f in ("35-research-v5.js",))
+    ids = re.findall(r'id="(v5-[a-z0-9-]+)"', src)
+    dup = sorted({i for i in ids if ids.count(i) > 1})
+    assert "v5-top" not in dup and "v5-stk0" in ids and "v5-stk0" not in dup, dup
+    assert "getElementById('v5-stk0')" in src
