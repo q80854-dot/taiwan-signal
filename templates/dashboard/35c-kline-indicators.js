@@ -82,11 +82,15 @@ const KLI={
   bbw(c,n,k){const B=KLI.boll(c,n,k);return c.map((_,i)=>B.m[i]?(B.u[i]-B.d[i])/B.m[i]*100:null);}
 };
 /* 目前生效的參數（沒改過就是預設） */
-function klP(k){const o=(_v5.prm||{})[k];return o&&KL_PRM[k]&&o.length===KL_PRM[k].d.length?o:KL_PRM[k].d;}
+function klP(k){const o=(_v5.prm||{})[k],S=KL_PRM[klB(k)];return o&&S&&o.length===S.d.length?o:S.d;}
+/* 線的樣式：id＝指標代號（均線用 ma20）、i＝第幾條線；沒改過回傳空的，畫線的地方用原本的顏色和粗細。
+   第 2、3 組沒指定顏色時各用一個不同的顏色，和第 1 組分得開 */
+function klSt(id,i){const v=(_v5.sty||{})[id+'/'+i]||[0,0],n=klN(id);
+  return {c:v[0]?KL_PAL[v[0]][0]:n>1?KL_PAL[((n-2)*2+(['boll','dc','kc','env'].includes(klB(id))?0:i))%8+1][0]:'',w:v[1]?[0,1,2,3][v[1]]:0};}
 /* 依代號算一個指標，結果快取在 _v5._calc.X（換股票、換週期、K 棒變動時 _v5._calc 整個重建） */
-function v5KlX(all,k,P){const c=_v5._calc,X=c.X||(c.X={}),p=P||(KL_PRM[k]?klP(k):[]),key=k+':'+p.join(',');if(X[key])return X[key];
+function v5KlX(all,k,P){const c=_v5._calc,X=c.X||(c.X={}),b=klB(k),p=P||(KL_PRM[b]?klP(k):[]),key=b+':'+p.join(',');if(X[key])return X[key];
   const A=c.A||(c.A={C:all.map(x=>x.c),H:all.map(x=>x.h),L:all.map(x=>x.l),V:all.map(x=>x.v)}),{C,H,L,V}=A;let r;
-  switch(k){
+  switch(b){
     case 'ma':r=KLI.sma(C,p[0]);break;
     case 'ema':r={a:KLI.ema(C,p[0]),b:KLI.ema(C,p[1])};break;
     case 'boll':r=KLI.boll(C,p[0],p[1]);break;
@@ -179,27 +183,45 @@ function v5KliKey(e){if(e.key==='Escape'){e.preventDefault();e.stopPropagation()
 function klSubMaxNow(){return _v5._subMax||KL_SUB_MAX;}
 /* 清單：每列＝名稱＋縮寫＋白話說明＋位置（主圖／副圖）＋狀態；主按鈕切換加入／移除，齒輪展開參數 */
 function v5KliList(){const box=document.getElementById('kli-list');if(!box)return;const L=klSearch(_kli.q,_kli.cat),subs=_v5.subs||[],mx=klSubMaxNow(),full=subs.length>=mx;
+  /* 同一指標的第 2、3 組各自一列，接在第 1 組下面 */
+  const rows=L.flatMap(o=>[o,...[2,3].map(n=>o.k+'.'+n).filter(id=>klIsOn({k:id,w:o.w})).map(id=>Object.assign({},o,{k:id,n:`${o.n} 第 ${klN(id)} 組`,x:1}))]);
   const nOv=(_v5.ovs||[]).length,cnt=document.getElementById('kli-cnt');if(cnt)cnt.textContent=`主圖 ${nOv} 個 · 副圖 ${Math.min(subs.length,mx)}／${mx}`;
-  box.innerHTML=L.length?L.map(o=>{const on=klIsOn(o),dis=!on&&o.w==='sub'&&full,hasP=o.k==='ma'||!!KL_PRM[o.k],op=_kli.open===o.k;
+  box.innerHTML=rows.length?rows.map(o=>{const on=klIsOn(o),dis=!on&&o.w==='sub'&&full,hasP=!!KL_LN[klB(o.k)]&&(on||o.k==='ma'||!!KL_PRM[klB(o.k)]),op=_kli.open===o.k;
     return `<div class="kli-row${on?' on':''}${dis?' dis':''}" role="listitem" data-k="${o.k}">
       <button type="button" class="kli-tg" aria-pressed="${on}"${dis?' aria-disabled="true"':''} onclick="v5KliTg('${o.k}')" aria-label="${v5E(o.n)}（${v5E(o.ab)}）：${on?'已加入，按一下移除':dis?`副圖已滿 ${mx} 個，請先移除一個`:'按一下加入'}${o.w==='ov'?'主圖':'副圖'}">
-        <span class="kli-ck" aria-hidden="true">${on?'✓':'＋'}</span><span class="kli-tx"><b>${v5E(o.n)}</b><em>${v5E(o.ab)}</em><small>${v5E(o.d)}</small></span>
+        <span class="kli-ck" aria-hidden="true">${on?'✓':'＋'}</span><span class="kli-tx"><b>${v5E(o.n)}</b><em>${v5E(o.ab)}</em><small>${o.x?`參數 ${v5E(klP(o.k).join('、'))}`:v5E(o.d)}</small></span>
         <span class="kli-wh">${o.w==='ov'?'主圖':'副圖'}${on?'<i>已加入</i>':''}</span></button>
-      ${hasP?`<button type="button" class="kli-gear${op?' on':''}" aria-expanded="${op}" aria-controls="kli-pf-${o.k}" onclick="v5KliGear('${o.k}')" aria-label="${v5E(o.n)} 參數設定" title="參數設定">${KL_TUNE}</button>`:'<span class="kli-gap" aria-hidden="true"></span>'}
+      ${hasP?`<button type="button" class="kli-gear${op?' on':''}" aria-expanded="${op}" aria-controls="kli-pf-${o.k}" onclick="v5KliGear('${o.k}')" aria-label="${v5E(o.n)} 參數、顏色與粗細" title="參數、顏色與粗細">${KL_TUNE}</button>`:'<span class="kli-gap" aria-hidden="true"></span>'}
       ${op?v5KliForm(o):''}</div>`;}).join(''):`<p class="kli-none">找不到「${v5E(_kli.q)}」。試試中文名稱（布林、威廉）或縮寫（BB、KD、RSI）。</p>`;
   const ft=document.getElementById('kli-ft'),msg=_kli.msg?`<b role="status">${v5E(_kli.msg)}</b>`:'';if(ft)ft.innerHTML=(full?`<span>副圖已滿：${mx<KL_SUB_MAX_D?`手機最多 ${mx} 個（桌機可到 ${KL_SUB_MAX_D} 個）`:`最多 ${mx} 個`}，要加別的副圖請先移除一個。</span>`:`<span>主圖疊加不限數量；副圖最多 ${mx} 個${mx<KL_SUB_MAX_D?`（手機；桌機 ${KL_SUB_MAX_D} 個）`:''}。全部在瀏覽器用同一份 K 線計算。</span>`)+msg;}
+/* 顏色與粗細：每條線一列，點了立刻套用 */
+function v5KliStyRow(id,i,lab){const v=(_v5.sty||{})[id+'/'+i]||[0,0],nm=v5E(lab);
+  return `<div class="kli-ln"><span>${nm}</span><div class="kli-sw" role="group" aria-label="${nm} 顏色">${KL_PAL.map(([c,n],j)=>`<button type="button" class="${v[0]===j?'on':''}${j?'':' df'}" aria-pressed="${v[0]===j}" aria-label="${n}" title="${n}" onclick="v5KliSty('${id}',${i},${j},${v[1]})">${j?`<i style="background:${c}"></i>`:'預設'}</button>`).join('')}</div>
+    <div class="kli-wd" role="group" aria-label="${nm} 粗細">${['預設','細','中','粗'].map((n,j)=>`<button type="button" class="${v[1]===j?'on':''}" aria-pressed="${v[1]===j}" onclick="v5KliSty('${id}',${i},${v[0]},${j})">${n}</button>`).join('')}</div></div>`;}
+function v5KliStyBox(o){if(!klIsOn(o))return '';const b=klB(o.k),L=KL_LN[b];if(!L)return '';
+  const rows=b==='ma'?(_v5.mas&&_v5.mas.length?_v5.mas:KlPrefs.DEF.mas).map(n=>v5KliStyRow('ma'+n,0,'MA'+n)):L.map((n,i)=>v5KliStyRow(o.k,i,n));
+  return `<div class="kli-sty"><h4>顏色與粗細</h4>${rows.join('')}</div>`;}
+function v5KliSty(id,i,c,w){const s=Object.assign({},_v5.sty||{}),k=id+'/'+i,a=document.activeElement,lab=a&&a.closest&&a.closest('[role=group]')?a.closest('[role=group]').getAttribute('aria-label'):'',tx=a?a.getAttribute('aria-label')||a.textContent:'';
+  if(c||w)s[k]=[c,w];else delete s[k];_v5.sty=s;v5KlSave();v5Chart();_kli.msg='已套用';v5KliList();
+  const g=[...document.querySelectorAll('#kli-dlg .kli-ln [role=group]')].find(x=>x.getAttribute('aria-label')===lab),f=g&&[...g.querySelectorAll('button')].find(x=>(x.getAttribute('aria-label')||x.textContent)===tx);if(f)f.focus();}
+/* 再加一組同樣的指標（最多 3 組），加好直接打開參數 */
+function klNextId(b){return [2,3].map(n=>b+'.'+n).find(id=>!(_v5.ovs||[]).includes(id)&&!(_v5.subs||[]).includes(id));}
+function v5KliDup(b){const o=KL_DEF.find(x=>x.k===b),id=klMulti(b)?klNextId(b):null;if(!o||!id)return;
+  if(o.w==='ov')v5OvToggle(id);else{if((_v5.subs||[]).length>=klSubMaxNow()){_kli.msg=`副圖已滿 ${klSubMaxNow()} 個`;v5KliList();return;}v5SubAdd(id);}
+  _kli.open=id;_kli.err={};_kli.msg=`已加入第 ${klN(id)} 組，請改成不同的參數`;v5KliList();v5KliRefocus(id,'.kli-pf input');}
 function v5KliForm(o){const er=_kli.err[o.k]||'';
   if(o.k==='ma'){const m=(_v5.mas&&_v5.mas.length?_v5.mas:KlPrefs.DEF.mas);
     return `<div class="kli-pf" id="kli-pf-ma"><div class="kli-in">${Array.from({length:KL_MA_MAX},(_,i)=>`<label><span>第 ${i+1} 條</span><input type="number" inputmode="numeric" min="2" max="400" step="1" value="${m[i]!=null?m[i]:''}" placeholder="—" aria-label="第 ${i+1} 條均線週期（2～400，留空＝不畫）"></label>`).join('')}</div>
       <p class="kli-hint">週期 2～400 的整數，最多 ${KL_MA_MAX} 條、至少 1 條；留空＝不畫。</p>${er?`<p class="kli-err" role="alert">${v5E(er)}</p>`:''}
-      <div class="kli-act"><button type="button" class="kli-ok" onclick="v5KliApply('ma')">套用</button><button type="button" onclick="v5KliReset('ma')">恢復預設（${KlPrefs.DEF.mas.join('／')}）</button></div></div>`;}
-  const S=KL_PRM[o.k],v=klP(o.k);
+      <div class="kli-act"><button type="button" class="kli-ok" onclick="v5KliApply('ma')">套用</button><button type="button" onclick="v5KliReset('ma')">恢復預設（${KlPrefs.DEF.mas.join('／')}）</button></div>${v5KliStyBox(o)}</div>`;}
+  if(!KL_PRM[klB(o.k)])return `<div class="kli-pf" id="kli-pf-${o.k}">${v5KliStyBox(o)}</div>`;
+  const b=klB(o.k),S=KL_PRM[b],v=klP(o.k),dup=klMulti(b)&&klIsOn(o)&&klNextId(b);
   return `<div class="kli-pf" id="kli-pf-${o.k}"><div class="kli-in">${S.p.map(([lab,lo,hi,st],i)=>`<label><span>${v5E(lab)}</span><input type="number" inputmode="decimal" min="${lo}" max="${hi}" step="${st}" value="${v[i]}" aria-label="${v5E(o.n)} ${v5E(lab)}（${lo}～${hi}）"></label>`).join('')}</div>
     <p class="kli-hint">範圍：${S.p.map(([lab,lo,hi])=>`${v5E(lab)} ${lo}～${hi}`).join('、')}。</p>${er?`<p class="kli-err" role="alert">${v5E(er)}</p>`:''}
-    <div class="kli-act"><button type="button" class="kli-ok" onclick="v5KliApply('${o.k}')">套用</button><button type="button" onclick="v5KliReset('${o.k}')">恢復預設（${S.d.join('、')}）</button></div></div>`;}
+    <div class="kli-act"><button type="button" class="kli-ok" onclick="v5KliApply('${o.k}')">套用</button><button type="button" onclick="v5KliReset('${o.k}')">恢復預設（${S.d.join('、')}）</button>${dup?`<button type="button" onclick="v5KliDup('${b}')">＋再加一組</button>`:''}</div>${v5KliStyBox(o)}</div>`;}
 /* 重畫清單後把焦點放回同一個按鈕（鍵盤使用者不會跳回開頭） */
 function v5KliRefocus(k,sel){const el=document.querySelector(`#kli-dlg [data-k="${k}"] ${sel}`);if(el)el.focus();}
-function v5KliTg(k){const o=KL_DEF.find(x=>x.k===k);if(!o)return;
+function v5KliTg(k){const o=KL_DEF.find(x=>x.k===klB(k));if(!o)return;
   if(o.w==='ov')v5OvToggle(k);
   else{const a=_v5.subs||[],i=a.indexOf(k);if(i>=0)v5SubDel(i);else{if(a.length>=klSubMaxNow()){_kli.msg=`副圖已滿 ${klSubMaxNow()} 個`;v5KliList();v5KliRefocus(k,'.kli-tg');return;}v5SubAdd(k);}}
   _kli.msg='';v5KliList();v5KliRefocus(k,'.kli-tg');}

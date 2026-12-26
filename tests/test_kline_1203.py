@@ -36,7 +36,7 @@ def test_prefs_whitelist_rejects_bad_values():
     assert "marketPalette" not in out                      # 只收 tw／intl／acc
     assert out["kline"] == "imgonerror1|"                   # 只留數字、小寫字母、逗號、直線（<、>、=、空白、大寫都去掉）
     # 2026-12-24 K1：多了參數段，上限 40 → members._KLINE_MAX（400）；仍有上限
-    assert len(members._sanitize_prefs({"kline": "5," * 1000})["kline"]) <= members._KLINE_MAX == 400
+    assert len(members._sanitize_prefs({"kline": "5," * 1000})["kline"]) <= members._KLINE_MAX == 1000
 
 
 # ── 原始碼層級 ──────────────────────────────────────────────

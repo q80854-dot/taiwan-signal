@@ -364,9 +364,10 @@ def remove_group(sub: str, name: str) -> str:
 # 2026-12-24 K1：多了第 5 段「參數」（只存跟預設不同的，例如 "5,20,60|vol+macd|ma+boll|0|boll20,2.5+kd9,3,3"），
 # 字元多收 "+"（副圖／疊圖分隔；之前會被濾掉，多選的副圖同步到帳號後會整串失效）與 "."（倍數、加速因子的小數）；
 # 長度上限 40 → 400（前端 KL_STR_MAX＝400，全部指標都改參數、疊圖全開、4 個副圖、6 條均線約 300 字）。
+# 2026-12-26 K 線第 1 階段：多了第 6 段（同一指標第 2、3 組的參數）與第 7 段（線的顏色、粗細），上限 400 → 1000（仍受 _PREF_MAX_BYTES 限制）。
 _PREF_KEYS = {"view", "sort", "sort_dir", "theme", "default_grp", "mobile", "density", "marketPalette", "kline"}
 _PREF_MAX_BYTES = 4000
-_KLINE_MAX = 400
+_KLINE_MAX = 1000
 
 
 def _sanitize_prefs(raw: dict) -> dict:
