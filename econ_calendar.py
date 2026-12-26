@@ -28,7 +28,7 @@ import pytz
 import requests
 
 logger = logging.getLogger(__name__)
-_HEADERS = {"User-Agent": "Mozilla/5.0"}
+_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)"}
 _TPE = timezone(timedelta(hours=8))
 _UTC = timezone.utc
 # ★ 2026-11-04：財經日曆改以「實際公佈時刻」為準，而非整日。美國官方數據的固定發布時間以

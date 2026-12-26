@@ -36,7 +36,7 @@ CLASS_URL = "https://tw.stock.yahoo.com/class"
 QUOTES_URL = "https://tw.stock.yahoo.com/_td-stock/api/resource/StockServices.getClassQuotes"
 LIST_URL = "https://tw.stock.yahoo.com/_td-stock/api/resource/StockServices.stockList;symbols="
 _BATCH = 50                # 指定代號查詢每次幾檔（實測 70 可、80 回 400）
-_HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)",
             "Accept": "application/json, text/plain, */*"}
 _GAP = 0.6                 # 兩次請求最少間隔（秒）
 _BUDGET_SEC = 240          # 一輪最多花多少秒（快照每 5 分鐘一次，要留時間給下一輪）

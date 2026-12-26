@@ -10,20 +10,9 @@ from config import SIGNAL_THRESHOLDS as THRESH, SYSTEM
 
 logger = logging.getLogger(__name__)
 
-# ★ 修正：2026-09-03——www.tpex.org.tw 的伺服器憑證缺少標準 X.509
-# 「Subject Key Identifier」欄位，較新版 OpenSSL/urllib3 在憑證鏈驗證時會直接
-# 判定失敗（SSLCertVerificationError: Missing Subject Key Identifier），這跟
-# 連線本身、跟資料是否正確完全無關，是 TPEx 官網憑證設定本身的已知瑕疵
-# （data_fetcher.py 抓 TPEx 指數時，同一個網域也遇過一連串 SSL/憑證/
-# Cloudflare 問題，最後同樣是放寬憑證驗證處理，見該檔 _fetch_tpex() 的說明）。
-# 這裡只在遇到這個特定 SSL 錯誤時才退回不驗證憑證重試一次；這支 API 只讀取
-# 公開的上櫃股票報價清單，不是登入、不是交易，沒有機敏資料會經過這條連線，
-# 關閉憑證驗證的風險可接受——總比每天全市場掃描直接漏掉全部上櫃股票好
-# （原本例外會被外層 try/except 吃掉、回傳空清單，代表當天所有上櫃股票
-# 都不會被掃描，且完全沒有清楚提示是「這個原因」造成的，只在 log 留一行
-# error）。
-import urllib3
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+# 2026-09-03 曾因 www.tpex.org.tw 憑證缺少「Subject Key Identifier」而加了「不驗證憑證重試」的退路。
+# ★ 12/26 站主核准移除：同一網域的其他官方端點（月營收、櫃買指數 OpenAPI）一直正常驗證憑證，
+# 正式環境日誌 12/10 起沒有任何憑證錯誤；憑證錯誤改照一般失敗處理（重試、仍失敗就沿用前次清單並標出）。
 
 CACHE_TTL  = 86400
 # ★ 新增：2026-09-29——使用者要求個股研究頁要能查全部上市櫃股票，不能只限
@@ -44,7 +33,7 @@ TWSE_NOTICE_URL = "https://www.twse.com.tw/announcement/notice?response=json"   
 TWSE_PUNISH_OPENAPI = "https://openapi.twse.com.tw/v1/announcement/punish"
 TWSE_NOTICE_OPENAPI = "https://openapi.twse.com.tw/v1/announcement/notice"
 
-HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)", "Accept": "application/json"}   # 12/26：誠實標示身分
 
 # ★ 修正：原本用股票「名稱」比對這些關鍵字來排除注意股/處置股/全額交割股，
 #   但 TWSE STOCK_DAY_ALL 的 Name 欄位只是單純的公司名稱，不會帶這類註記，
@@ -644,11 +633,9 @@ def _fetch_tpex_list() -> List[Dict]:
     r = None
     for attempt in range(3):
         try:
-            try:
-                r = requests.get(TPEX_LIST_URL, headers=HEADERS, timeout=15)
-            except requests.exceptions.SSLError as e:
-                logger.warning(f"_fetch_tpex_list: SSL 憑證驗證失敗（{e}），改用不驗證憑證重試一次")
-                r = requests.get(TPEX_LIST_URL, headers=HEADERS, timeout=15, verify=False)
+            # ★ 12/26 站主核准：移除「憑證驗證失敗就改用不驗證憑證」的退路（12/10 起正式環境日誌沒有再發生過憑證錯誤）；
+            # 憑證錯誤照一般失敗處理：重試、仍失敗就沿用前次上櫃清單並標出
+            r = requests.get(TPEX_LIST_URL, headers=HEADERS, timeout=15)
             if r.status_code == 200:
                 break
             logger.warning(f"_fetch_tpex_list: HTTP {r.status_code}（第 {attempt + 1}/3 次）- {r.text[:160]}")

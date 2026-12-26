@@ -18,7 +18,7 @@ from typing import Dict, List, Optional, Tuple
 import requests
 
 logger = logging.getLogger(__name__)
-HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)", "Accept": "application/json"}
 _cache: Dict[str, Dict] = {}
 _lock = threading.Lock()
 _FIN_TTL = 6 * 3600

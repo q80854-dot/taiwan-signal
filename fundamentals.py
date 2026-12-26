@@ -6,7 +6,7 @@ fundamentals.py — 個股基本面資料（月營收）v1.0
 這裡先做風險最低、資料結構最穩定的一塊：TWSE OpenAPI 的上市公司月營收
 （已用 WebFetch 實際查證過欄位名稱，見開發過程紀錄），上櫃(TPEx)月營收因為
 這個專案已經證實 tpex.org.tw 網域整體架在 Cloudflare 之後（見 data_fetcher.py
-_fetch_tpex() 的詳細除錯記錄），採用同一套 curl_cffi 偽裝瀏覽器的作法嘗試，
+_fetch_tpex() 的詳細除錯記錄）；12/26 起一律用一般 requests、誠實標示身分、正常驗證憑證（不偽裝瀏覽器），
 抓不到就優雅降級（那些個股不套用基本面過濾，不會因為抓不到資料就誤傷）。
 
 「重大訊息公告」（地雷公告）的部分，使用者已表示之後再評估要不要加新聞來源，
@@ -19,7 +19,7 @@ from html.parser import HTMLParser
 from typing import Dict, List, Optional
 
 logger = logging.getLogger(__name__)
-HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)", "Accept": "application/json"}   # 12/26：誠實標示身分，不偽裝瀏覽器
 
 _cache: Dict = {}
 _CACHE_TTL_SEC = 3600 * 12  # 月營收一個月才更新一次，12小時已經很保守
@@ -105,9 +105,8 @@ def _fetch_tpex_monthly_revenue() -> Dict[str, Dict]:
     curl_cffi 偽裝瀏覽器 TLS 指紋才能繞過」的結論（同樣的錯誤判斷也出現在
     data_fetcher._fetch_tpex()，已在該處修正並記錄完整除錯過程）。實測從
     Render 伺服器直接用 requests.get() 打 www.tpex.org.tw/openapi/v1/...
-    是通的，403 只出現在 WebFetch 工具自己的請求特徵上。這裡改成 requests
-    優先，curl_cffi 降為次要備援（萬一哪天 requests 這個路徑真的被擋，還有
-    一層保底，不會整個功能一次失效）。"""
+    是通的，403 只出現在 WebFetch 工具自己的請求特徵上。
+    ★ 12/26 站主核准：移除原本的 curl_cffi 偽裝瀏覽器備援，改為同樣誠實的請求逾時後再試一次。"""
     url = "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O"
 
     def _parse(rows) -> Dict[str, Dict]:
@@ -125,21 +124,25 @@ def _fetch_tpex_monthly_revenue() -> Dict[str, Dict]:
             result = _parse(r.json())
             logger.info(f"月營收（上櫃）：{len(result)} 檔")
             return result
-        logger.warning(f"_fetch_tpex_monthly_revenue: requests HTTP {r.status_code}，改試 curl_cffi 備援")
+        logger.warning(f"_fetch_tpex_monthly_revenue: HTTP {r.status_code}，5 秒後再試一次")
+        if r.status_code in (403, 429):
+            return {}                  # 被站方拒絕或限流：不重打（12/26 移除偽裝瀏覽器的備援）
     except Exception as e:
-        logger.warning(f"_fetch_tpex_monthly_revenue requests: {e}，改試 curl_cffi 備援")
+        logger.warning(f"_fetch_tpex_monthly_revenue: {type(e).__name__}，5 秒後再試一次")
 
+    # ★ 12/26：原本第二次改用 curl_cffi 偽裝瀏覽器＋關閉憑證檢查。正式環境日誌顯示它救回資料的原因是「逾時後重試」
+    # （檔案約 500 KB、櫃買偶發很慢），不是偽裝；改為同樣誠實的請求、等久一點再試一次。
+    time.sleep(5)
     try:
-        from curl_cffi import requests as cffi_requests
-        r = cffi_requests.get(url, headers=HEADERS, timeout=15, impersonate="chrome", verify=False)
+        r = requests.get(url, headers=HEADERS, timeout=(10, 40))
         if r.status_code != 200:
-            logger.warning(f"_fetch_tpex_monthly_revenue: curl_cffi 也失敗 HTTP {r.status_code}（上櫃個股本次不套用基本面過濾）")
+            logger.warning(f"_fetch_tpex_monthly_revenue: 重試也失敗 HTTP {r.status_code}（上櫃個股本次不套用基本面過濾）")
             return {}
         result = _parse(r.json())
-        logger.info(f"月營收（上櫃，curl_cffi 備援）：{len(result)} 檔")
+        logger.info(f"月營收（上櫃，重試成功）：{len(result)} 檔")
         return result
     except Exception as e:
-        logger.warning(f"_fetch_tpex_monthly_revenue curl_cffi: {e}（上櫃個股本次不套用基本面過濾）")
+        logger.warning(f"_fetch_tpex_monthly_revenue 重試: {type(e).__name__}（上櫃個股本次不套用基本面過濾）")
         return {}
 
 
@@ -264,15 +267,44 @@ def _parse_mops_full(html_text: str) -> List[Dict]:
     return out
 
 
+_MOPS_BLOCK = {"until": 0.0}
+_MOPS_COOLDOWN = 6 * 3600
+
+
+def _mops_get(url: str):
+    """公開資訊觀測站彙總表：誠實標示身分、正常驗證憑證、不跟隨轉址。
+    ★ 12/26 站主核准移除偽裝瀏覽器（curl_cffi impersonate）與關閉憑證檢查。若觀測站回「因為安全性考量，
+    您所執行的頁面無法呈現」的安全頁，照實當成「被站方擋下」：6 小時內不再打（不換身分、不重試繞過），
+    月營收照舊以官方 OpenAPI 為主。回 None＝被擋或冷卻中。"""
+    now = time.time()
+    if now < _MOPS_BLOCK["until"]:
+        return None
+    hdr = {"User-Agent": HEADERS["User-Agent"], "Accept": "text/html,*/*;q=0.5"}
+    r = requests.get(url, headers=hdr, timeout=20, allow_redirects=False)
+    head = r.content[:3000].decode("utf-8", "ignore")
+    if r.status_code in (302, 303, 307, 403, 429) or "FOR SECURITY REASONS" in head or "因為安全性考量" in head:
+        _MOPS_BLOCK["until"] = now + _MOPS_COOLDOWN
+        logger.warning(f"公開資訊觀測站回安全頁或拒絕（HTTP {r.status_code}），6 小時內不再試；月營收以官方 OpenAPI 為準")
+        try:
+            from crawler import ledger
+            ledger.diagnose("monthly_revenue", "mops", "blocked", sample=r.content[:2048], code=r.status_code,
+                            ctype=r.headers.get("Content-Type"), detail="觀測站安全頁（不偽裝、不繞過，冷卻 6 小時）")
+        except Exception:
+            pass
+        return None
+    return r
+
+
 def _fetch_mops_period(period_roc: str) -> Dict[str, Dict]:
     """從 MOPS 抓某一期（如 '11509'）全市場月營收；任何失敗回傳空 dict（OpenAPI 仍是主要來源）。"""
     roc, mm = int(period_roc[:-2]), int(period_roc[-2:])
     res = {}
     for market in ("sii", "otc"):
         try:
-            from curl_cffi import requests as cffi_requests
             url = _REV_HIST_URL_TMPL.format(market=market, roc_year=roc, month=mm)
-            r = cffi_requests.get(url, headers=HEADERS, timeout=20, impersonate="chrome", verify=False)
+            r = _mops_get(url)
+            if r is None:
+                break                      # 被站方擋下或冷卻中：這一輪不再打另一個市場
             if r.status_code != 200:
                 logger.info(f"MOPS 月營收 {period_roc}/{market}: HTTP {r.status_code}（可能尚未產生）")
                 continue
@@ -435,9 +467,8 @@ def revenue_status(code: str = "") -> Dict:
 # 這是台股量化圈長期公開使用、多篇教學文件（finlab.tw等）都採用的官方歷史
 # 資料來源，不是未授權爬蟲。本專案的 WebFetch 工具本身的 robots.txt 政策
 # 擋掉了直接讀取，但這是 WebFetch 工具自己的限制，不代表 TWSE 伺服器拒絕
-# 存取——用跟下面 _fetch_tpex_monthly_revenue() 同一套 curl_cffi 偽裝瀏覽器
-# TLS 指紋的方式直接向正式站請求（正式站在 Render，跟這裡的 WebFetch 是
-# 完全不同的網路路徑）。
+# 存取。★ 12/26 起改用 _mops_get()：誠實標示身分、正常驗證憑證；觀測站若回安全頁就照實當成被擋、
+# 冷卻 6 小時，不偽裝瀏覽器、不繞過（原本用 curl_cffi 偽裝瀏覽器 TLS 指紋，站主核准移除）。
 # ★ 修正：2026-09-25——部署後實測回填15個月×2個市場全部回傳HTTP 404
 # （production log 全部命中，不是「部分月份尚未公告」那種零星404，是
 # 100%命中，代表網址本身就錯）。用WebFetch直接測試 mops.twse.com.tw
@@ -450,13 +481,13 @@ def revenue_status(code: str = "") -> Dict:
 # 先前查證時的判斷錯誤。mopsov.twse.com.tw本身會被WebFetch工具自己的
 # robots.txt政策擋掉（見上方說明，這是WebFetch工具限制，不代表伺服器端
 # 真的拒絕），所以沒辦法用WebFetch直接驗證回應內容，改成部署後直接用正式站
-# 的curl_cffi實測（走完全不同的網路路徑）驗證是否真的能拿到資料。
+# 的實測（走完全不同的網路路徑）驗證是否真的能拿到資料。
 _REV_HIST_URL_TMPL = "https://mopsov.twse.com.tw/nas/t21/{market}/t21sc03_{roc_year}_{month}_0.html"
 
 
 class _RevenueTableParser(HTMLParser):
     """輕量 HTML 表格解析器（沒有另外引入 pandas/lxml/bs4，跟這個專案其他地方
-    一樣只用標準庫＋requests/curl_cffi），把頁面裡每個 <table> 拆成
+    一樣只用標準庫＋requests），把頁面裡每個 <table> 拆成
     list[list[儲存格文字]]，交給下面 _parse_revenue_tables() 找欄位、抓資料。"""
     def __init__(self):
         super().__init__()
@@ -548,8 +579,9 @@ def fetch_historical_monthly_revenue_month(west_year: int, month: int, market: s
     period = f"{west_year}-{month:02d}"
     url = _REV_HIST_URL_TMPL.format(market=market, roc_year=roc_year, month=month)
     try:
-        from curl_cffi import requests as cffi_requests
-        r = cffi_requests.get(url, headers=HEADERS, timeout=20, impersonate="chrome", verify=False)
+        r = _mops_get(url)
+        if r is None:
+            return []
         if r.status_code != 200:
             logger.warning(f"fetch_historical_monthly_revenue_month {period}/{market}: HTTP {r.status_code}")
             return []

@@ -6,7 +6,7 @@
 - freshness：對應 freshness.DATASETS 的 key（有就用新鮮度面板的日期與應有日期）。
 - 依據：2026-12-25 子代理逐項盤點程式碼（docs/design/CRAWLER_DESIGN_1225.md 第 1 節）。
 """
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 TWSE, TPEX, TAIFEX, MOPS, FINMIND, YAHOO = "twse", "tpex", "taifex", "mops", "finmind", "yahoo"
 
@@ -175,3 +175,56 @@ def category(key: str) -> str:
 
 def importance(key: str) -> str:
     return "critical" if key in CRITICAL else "normal"
+
+
+# ── 2026-12-26 誰看得到（站主要求）───────────────────────────────────────────
+# 依程式碼查證（members.py 的 _OPEN_PATHS／_OWNER_ONLY_GET、protect.MEMBER_GET_RULES、routes/public.py、
+# intraday_access.py）。on：1＝看得到這份資料、"i"＝只看得到用它算出來的結果、0＝看不到。
+# 查不到證據的地方寫「未確認」，不猜。站主一律看得到全部；這裡另外寫站主才有的用途。
+AUDIENCE_NOTE = ("訪客只拿得到 /api/public（首頁加權指數、掃描漏斗檔數、休市狀態）；會員只能讀白名單端點，"
+                 "訊號、持倉、回測、站主工具一律擋；盤中即時報價只給站主。會員之間的自選股彼此看不到（站主也不看）。")
+_V0 = {"on": 0, "where": "看不到（前台 /api 未登入一律擋）"}
+_FUNNEL = {"on": "i", "where": "只看得到首頁掃描漏斗的檔數與上市櫃檔數，不含個股"}
+_AUD = {
+    "tse_quote": (_FUNNEL, {"on": 1, "where": "市場總覽、排行榜、市場環境（廣度、類股、權值股貢獻）、股票篩選、自選股、每日報告"},
+                  "盤中即時覆蓋的排行／類股／廣度；今日訊號（掃描用到，細節未逐項確認）"),
+    "otc_quote": (_FUNNEL, {"on": 1, "where": "同上市日行情（上櫃部分）"}, "同上市日行情"),
+    "inst": (_FUNNEL, {"on": 1, "where": "排行榜（法人排行）、市場環境（法人流向、連買）、個股研究（法人買賣超）"},
+             "今日訊號評分（未逐項確認）"),
+    "foreign": (_V0, {"on": 1, "where": "市場環境（外資買賣超金額、情緒分數）、每日報告"}, "外資門檻研究"),
+    "margin": (_V0, {"on": 1, "where": "市場環境情緒（融資變化）、個股研究（融資融券）"}, "未確認"),
+    "foreign_holding": (_V0, {"on": 1, "where": "個股研究（外資持股）"}, "沒有另外的用途"),
+    "taifex_futures": (_V0, {"on": 1, "where": "市場環境、總覽的「期貨與選擇權」卡（不含抓取錯誤細節）"}, "抓取錯誤的原始內容"),
+    "taifex_options": (_V0, {"on": 1, "where": "同期貨三大法人"}, "抓取錯誤的原始內容"),
+    "taifex_pcr": (_V0, {"on": 1, "where": "P/C 未平倉比（期貨與選擇權卡、情緒儀表）"}, "抓取錯誤的原始內容"),
+    "taifex_large": (_V0, {"on": 1, "where": "前十大交易人淨部位、全市場未平倉"}, "抓取錯誤的原始內容"),
+    "news_tse": (_V0, {"on": 1, "where": "重大訊息、個股研究（公告）、自己的自選股新聞"}, "單人模式自選股新聞"),
+    "news_otc": (_V0, {"on": 1, "where": "同上市重大訊息（上櫃部分）"}, "單人模式自選股新聞"),
+    "monthly_revenue": (_V0, {"on": 1, "where": "基本面雷達（營收動能）、個股研究、財經日曆（營收公布進度）"}, "手動重抓"),
+    "financials": (_V0, {"on": 1, "where": "個股研究（獲利品質、財報）；基本面雷達有沒有用到未確認"}, "未確認"),
+    "taiex": ({"on": 1, "where": "首頁加權指數官方收盤、近 20 日 K"},
+              {"on": 1, "where": "總覽、市場環境、指數走勢、權值股貢獻、每日報告（盤中顯示的是不是即時值未確認）"},
+              "盤中即時指數與分時走勢"),
+    "intraday": ({"on": 0, "where": "看不到（改顯示證交所連結）"},
+                 {"on": 0, "where": "看不到；到價提醒在背景用盤中價判斷，價格只出現在會員自己的通知裡"},
+                 "即時報價、盤中總覽／分時／分 K、個股即時價"),
+    "vix": (_V0, {"on": 1, "where": "總覽、市場環境（全球看板、情緒儀表）、市場狀態"}, "沒有另外的用途"),
+    "ohlcv": (_FUNNEL, {"on": 1, "where": "個股研究（K 線、技術指標）"}, "今日訊號、回測（未逐項確認）"),
+    "holidays": ({"on": "i", "where": "只看得到首頁的休市狀態文字"}, {"on": 1, "where": "財經日曆（休市日）、個股研究（交易日曆）"},
+                 "沒有另外的用途"),
+    "typhoon": ({"on": 1, "where": "首頁顯示「臨時休市（颱風／天災）」"}, {"on": 1, "where": "同一個休市狀態，總覽也會顯示"},
+                "沒有另外的用途"),
+    "dividend": ({"on": 0, "where": "看不到（首頁只有風控設定的天數，不是這份資料）"},
+                 {"on": 1, "where": "財經日曆（除權息）、個股研究"}, "日曆的「與持倉重疊」標記"),
+    "tdcc": (_V0, {"on": 1, "where": "個股研究（集保股權分散）"}, "研究快照匯出"),
+}
+
+
+def audience(key: str) -> Optional[Dict]:
+    """這份資料訪客／會員／站主各看得到什麼；沒登記回 None（介面顯示「未登記」）。"""
+    a = _AUD.get(key)
+    if not a:
+        return None
+    v, m, o = a
+    return {"visitor": dict(v), "member": dict(m),
+            "owner": {"on": 1, "where": "全部" + ("" if o in ("沒有另外的用途",) else "；站主才有：" + o)}}

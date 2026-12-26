@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 
 logger = logging.getLogger(__name__)
-HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)", "Accept": "application/json"}
 _TOL = 0.011
 _cache = {"ts": 0, "data": None}
 _lock = threading.Lock()

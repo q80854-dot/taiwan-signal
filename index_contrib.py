@@ -50,7 +50,7 @@ EXRIGHT_REPORT = "https://www.twse.com.tw/rwd/zh/exRight/TWT49U?startDate={d}&en
 CHANGED_OPENAPI = "https://openapi.twse.com.tw/v1/exchangeReport/TWT85U"
 EXDIV_OPENAPI = "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"   # 除權除息預告表：現金股利、無償配股率、現增
 INDEX_NAME = "發行量加權股價指數"
-HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; taiwan-signal/1.0)", "Accept": "application/json,text/csv,*/*"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)", "Accept": "application/json,text/csv,*/*"}
 TIMEOUT = (5, 15)
 
 SRC_LABEL = {

@@ -2,7 +2,7 @@
 data_fetcher.py v2.2
 修正：
 ★ TWII 改用 TWSE 官方 API（不依賴 yfinance ticker）
-★ TPEX 加 SSL verify=False
+★ TPEX 官方網頁備援（12/26 起正常驗證憑證、不偽裝瀏覽器）
 ★ 黃金改用 GC=F + CoinGecko 備援
 ★ yfinance download 格式修正
 ★ 快取 5 分鐘更新
@@ -93,7 +93,7 @@ from config import TIMEFRAMES, SYSTEM, CIRCUIT_BREAKER as CB, TW_MARKET_HOLIDAYS
 FUBON_API_KEY = os.getenv("FUBON_API_KEY", "")
 FUGLE_API_KEY = os.getenv("FUGLE_API_KEY", "")
 FUBON_PUBLIC_BASE = "https://api.fugle.tw/marketdata/v1.0"
-HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)", "Accept": "application/json"}   # 12/26：誠實標示身分
 
 # ★ 新增：2026-08-31——富果（富邦子公司）行情 API，用來取代常被雲端主機 IP
 # 擋掉的 TWSE/TPEX 官方網頁爬蟲。這是需要金鑰的商用 API，走的是完全不同的
@@ -822,12 +822,12 @@ def _fetch_tpex_uncached() -> Optional[Dict]:
         return None
 
     try:
-        from curl_cffi import requests as cffi_requests
-        r = cffi_requests.get(json_url, headers=tpex_headers, timeout=10, impersonate="chrome", verify=False)
+        # ★ 12/26 站主核准：原本用 curl_cffi 偽裝瀏覽器＋關閉憑證檢查，改為一般請求、誠實標示身分、正常驗證憑證
+        r = requests.get(json_url, headers=tpex_headers, timeout=10)
         body = r.text.strip()
         if r.status_code == 200 and body:
             try:
-                result = _parse_tpex_json(body, "tpex_official_cffi")
+                result = _parse_tpex_json(body, "tpex_official_web")
                 if result:
                     logger.info(f"TPEX 官方: {result['price']}")
                     return result
@@ -3286,7 +3286,7 @@ def _market_probe_today(now) -> Optional[bool]:
 _DGPA_URL = "https://www.dgpa.gov.tw/typh/daily/nds.html"
 # 2026-12-17：這是 HTML 頁面，原本共用 HEADERS（Accept: application/json）在正式環境回 HTTP 406（Not Acceptable），
 # 12/15、12/17 盤前兩次停班查詢都失敗＝颱風臨時休市判定實際失效。改送瀏覽器的 Accept。
-_DGPA_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+_DGPA_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)",   # 12/26：不再假裝成 Chrome（406 是 Accept 造成的，與身分無關）
                  "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                  "Accept-Language": "zh-TW,zh;q=0.9"}
 _DGPA_REPROBE_SEC = 10 * 60

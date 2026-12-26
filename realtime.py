@@ -27,7 +27,7 @@ TZ = pytz.timezone("Asia/Taipei")
 MIS_URL = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
 MIS_HOME = "https://mis.twse.com.tw/stock/index.jsp"
 FUGLE_BASE = "https://api.fugle.tw/marketdata/v1.0"
-_HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)",
             "Referer": MIS_HOME, "Accept": "application/json, text/plain, */*"}
 BATCH = 50
 

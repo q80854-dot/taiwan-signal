@@ -4274,7 +4274,7 @@ def _backfill_official_volume(code, is_otc, months=4):
     rows = []
     now = _dt.now(_tz.utc).replace(tzinfo=None) + _td(hours=8)
     y, m = now.year, now.month
-    hdr = {"User-Agent": "Mozilla/5.0"}
+    hdr = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)"}
     for _ in range(months):
         try:
             if not is_otc:

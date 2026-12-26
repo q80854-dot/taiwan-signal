@@ -83,6 +83,9 @@ def on_note(item: str, source: str, status: str, rec: Dict, primary: Optional[st
                 c["fail"] += 1
                 if status == "blocked":
                     c["blocked"] += 1
+                k = c.get("k") if isinstance(c.get("k"), dict) else {}
+                k[status] = int(k.get(status) or 0) + 1         # 12/26：失敗依原因分開計數（品質分析用）
+                c["k"] = k
             r = _st["recent"].setdefault(item, [])
             r.append({"at": t, "src": source, "st": status, "ms": rec.get("ms"), "as_of": rec.get("as_of"),
                       "err": rec.get("err")})

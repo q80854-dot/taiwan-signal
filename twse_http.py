@@ -189,7 +189,7 @@ def probe(timeout: int = 20) -> dict:
         t0 = time.time()
         it = {"name": name, "url": alt, "ok": False}
         try:
-            r = requests.get(alt, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"}, timeout=timeout)
+            r = requests.get(alt, headers={"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)", "Accept": "application/json"}, timeout=timeout)
             it["http"] = r.status_code
             j = r.json() if r.status_code == 200 else {}
             it["stat"] = j.get("stat")

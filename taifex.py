@@ -18,7 +18,7 @@ import requests
 
 logger = logging.getLogger(__name__)
 BASE = "https://openapi.taifex.com.tw/v1"
-HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)", "Accept": "application/json"}
 _cache = {"ts": 0.0, "v": None}
 _lock = threading.Lock()
 _hist_lock = threading.Lock()

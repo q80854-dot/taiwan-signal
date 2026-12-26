@@ -15,6 +15,7 @@
       <div class="panel-body">
         <p class="crw-intro">網站用的 22 份外部資料全部在這裡：每天有沒有準時拿到、從哪個來源拿、數字有沒有通過校驗、壞掉時系統學到什麼、提議怎麼改。
           數字都是實際紀錄；沒有紀錄的地方顯示「—」，不補值。正式資料一律以官方為準，這裡只監控與提議，不會自己改資料或改程式。</p>
+        <p class="crw-own-note" id="crw-own-note"><b>這一頁誰看得到：</b><span>只有站主帳號、而且通過後台第二層驗證才看得到。伺服器送給會員與訪客的網頁裡沒有這一段，資料端點也只回應站主；會員、訪客直接呼叫會被拒絕。</span></p>
 
         <div class="crw-verdict" id="crw-verdict" aria-live="polite"><p class="crw-load">載入中…</p></div>
         <div class="crw-slo" id="crw-slo"></div>
@@ -42,6 +43,8 @@
               <button type="button" class="crw-chip" data-f="check" aria-pressed="false">校驗要看</button>
               <button type="button" class="crw-chip" data-f="single" aria-pressed="false">單一來源</button>
               <button type="button" class="crw-chip" data-f="backup" aria-pressed="false">最近由備援</button>
+              <button type="button" class="crw-chip" data-f="member" aria-pressed="false">會員看得到</button>
+              <button type="button" class="crw-chip" data-f="owner" aria-pressed="false">只有站主</button>
             </div></header>
           <div class="crw-key" aria-hidden="true">
             <span><i class="crw-dot" data-st="ok"></i>正常</span><span><i class="crw-dot" data-st="late"></i>晚到或只拿到舊日期</span>
@@ -51,8 +54,17 @@
           <div class="crw-tbl-wrap"><table class="crw-tbl" id="crw-tbl">
             <caption>每份資料的目前狀態與近 14 天每日結果；點一列看完整細節</caption>
             <thead id="crw-thead"></thead><tbody id="crw-body"><tr><td class="crw-empty">載入中…</td></tr></tbody></table></div>
+          <p class="crw-help">「誰看得到」：✓ 看得到這份資料、△ 只看得到用它算出來的結果（例如掃描名單），✕ 看不到；滑過或點開細節看是哪些頁面。
+            會員之間的自選股內容彼此看不到（站主也不看）。</p>
           <p class="crw-help">格子是每天最後的結果：當天有一次成功就算正常；晚於設定公布時間 60 分鐘以上才拿到算晚到。
             每日紀錄從 12/25 開始累積，之前的日子顯示空格，不補值。</p>
+        </section>
+
+        <section class="crw-box" aria-labelledby="crw-q-h">
+          <header><h3 id="crw-q-h">資料品質與效率・近 14 天</h3><span class="crw-sub" id="crw-q-n"></span></header>
+          <p class="crw-help">正確率＝有校驗的日子裡校驗沒有失敗的比例；「白抓」＝沒拿到新資料的請求（尚未公布、只拿到舊日期、失敗）。
+            白抓越少越省資源、也越不打擾對方網站。這裡只計算與建議，不會自己改抓取。</p>
+          <div id="crw-q"><p class="crw-none">載入中…</p></div>
         </section>
 
         <div class="crw-split crw-split-even">
