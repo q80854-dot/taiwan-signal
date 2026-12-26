@@ -4022,6 +4022,15 @@ button.ic-tc{cursor:pointer}button.ic-tc:hover{filter:brightness(.94)}button.ic-
 .toast{background:var(--ink);color:var(--s1)}
 /* 2026-12-27 財經日曆：法說會 */
 .c7-ev[data-c="conf"]{--cc:#0e8f8a}.c27-a{display:block;padding:0;border:0;background:none;color:inherit;font:500 14px/22px var(--sans);text-align:left;cursor:pointer}.c27-a .o-mono{font-size:12px;color:var(--t3)}
+/* 2026-12-27 ETF 專區 */
+#etf{display:block}
+#etf-q{width:100%;box-sizing:border-box;min-height:44px;padding:0 14px;border:1px solid var(--line2);border-radius:10px;background:var(--s1);color:var(--ink);font:400 16px/1 var(--sans)}
+.etf-f{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.etf-f button{min-height:40px;padding:0 14px;border:1px solid var(--line2);border-radius:20px;background:none;color:var(--t2);font:500 13px/1 var(--sans);cursor:pointer}.etf-f button.on{background:var(--ink);border-color:var(--ink);color:var(--s1)}.etf-f b{font-weight:400;opacity:.7}
+.etf-m{display:flex;align-items:center;padding:4px 20px 8px;font:400 13px/20px var(--sans);color:var(--t3)}.etf-s{display:none;margin-left:auto}
+.etf-t{table-layout:fixed}.etf-t th:first-child{width:36%}.etf-t td.r,.etf-t th.r{text-align:right;font-variant-numeric:tabular-nums}.etf-t th button{min-height:36px;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}.etf-t td small{display:block;font:400 12px/17px var(--sans);color:var(--t3);white-space:normal;overflow-wrap:anywhere}
+.etf-t .rec-a{width:100%;white-space:normal}#etf .etf-t td.up{color:var(--up)}#etf .etf-t td.down{color:var(--down)}#etf .etf-t th{padding-block:6px}.etf-t .etf-x{display:none}
+.etf-n,.etf-no{margin:0;padding:14px 20px 18px;font:400 12px/19px var(--sans);color:var(--t3)}.etf-no{font-size:14px}.etf-more{padding:14px 20px 0;text-align:center}
+@media(max-width:760px){.etf-t th.etf-value,.etf-t td.etf-value,.etf-t .etf-size,.etf-t .etf-ex{display:none}.etf-t .etf-x{display:block;color:var(--t2)}.etf-t th:first-child{width:52%}.etf-s{display:flex;align-items:center;gap:8px}.etf-s select{min-height:40px;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--ink);font:400 16px/1 var(--sans)}.etf-m{padding:4px 16px 8px}}
 </style>
 <style id="ts-tokens">
 /* ===== ts-tokens (2026-11-11) 美編 P1-A：設計系統 token 層 =====
@@ -4559,6 +4568,7 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
   <div class="nav" onclick="go('rank')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span class="nl">排行榜</span></div>
   <div class="nav" onclick="go('instrument')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v4M7 17v4M17 6v3M17 15v4"/><rect x="5" y="7" width="4" height="10" rx="1"/><rect x="15" y="9" width="4" height="6" rx="1"/></svg><span class="nl">個股研究</span></div>
   <div class="nav" onclick="go('compare')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 3 8-9"/><path d="M3 20l6-3 5 1 7-5"/></svg><span class="nl">個股比較</span></div>
+  <div class="nav" onclick="go('etf')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4M4 17l8 4 8-4"/></svg><span class="nl">ETF 專區</span></div>
   <div class="nav" onclick="go('radar')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8.5 6.2-3.2 10H6.7L3.5 9.2z"/><path d="M12 8l4 3-1.5 4.5h-5L8 11z"/></svg><span class="nl">基本面雷達</span></div>
   <div class="nav" onclick="go('calendar')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span class="nl">財經日曆</span></div>
   <div class="nav-g">報告</div>
@@ -5171,6 +5181,7 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
   </div></div>
 
   <!-- 2026-10-28 v7：財經日曆（Design 定稿 Calendar.dc.html） -->
+  <div class="page" id="page-etf"><div class="pad"><div id="etf"></div></div></div>
   <div class="page" id="page-compare"><div class="pad"><div id="cp"></div></div></div>
 
   <div class="page" id="page-calendar"><div class="pad">
@@ -5310,6 +5321,8 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-27（ETF 專區）</b></p>
+          <p>「市場」多了 ETF 專區：可依國內股票、國外股票、債券、主動式、槓桿／反向、期貨分類，用成交金額、漲跌幅、規模排序，也能搜尋追蹤指數。基本資料用證交所開放資料，規模是「發行單位數 × 市價」的估算。上櫃 ETF 沒有官方彙總表，折溢價與內扣費用也沒有合適的公開來源，都照實不列。</p>
           <p><b>2026-12-27（法說會行事曆）</b></p>
           <p>財經日曆多了「法說會」：從證交所、櫃買中心的重大訊息整理會議日期與時間，自選股的排在前面。日期只取公告內文明確寫出的，讀不出來的會列出公司名稱、請看公告；公司之後另有更正或取消公告也會標明。只包含本站開始存公告（11 月底）以後公告的場次。</p>
           <p><b>2026-12-27（個股筆記與持股損益）</b></p>
@@ -6139,8 +6152,8 @@ refreshMktStatus();setInterval(()=>{if(!document.hidden&&!document.getElementByI
 
 // Nav
 /* 2026-12-04 設計觀察員 #30：麵包屑分組與左側選單一致（報告、市場、站主工具） */
-const PAGE_META={"compare":["市場","2 到 4 檔股票並排，看同期漲跌、估值、營收與法人買賣"],"settings":["關於","調整畫面顯示方式：配色、版型、密度、自選股預設；只影響你的畫面，不影響訊號與推播"],"feedback":["關於","回報錯誤、資料問題或功能建議，處理進度會顯示在這裡"],"fbadmin":["站主工具","會員回報的問題與處理狀態（站主）"],"signals": ["交易", "每日盤後掃描產生的多空訊號，附進場、停損、停利與追高風險"], "positions": ["交易", "追蹤中的訊號部位：R 倍數、離停損距離、持有天數與移動停損建議"], "watchlist": ["交易", "你的自選股清單與報價，訊號與風險狀態一併標示"], "events": ["交易", "訊號、風險事件與系統通知"], "marketoverview": ["市場", "大盤指數、市場廣度、期交所籌碼、漲跌家數與產業排行"], "rank": ["市場", "漲跌幅、成交金額、三大法人買賣超排行與產業熱度"], "market": ["市場", "大盤環境評分、各類股建議與掃描股票池概況"], "instrument": ["市場", "個股 K 線、技術指標、籌碼、基本面與同產業比較"], "report": ["報告", "每日盤後重點整理"], "news": ["報告", "上市公司重大訊息公告，命中風險關鍵字者特別標示"], "freshness": ["報告", "每一項資料目前的日期、應有日期與來源"], "risk": ["風控與績效", "持倉風險、產業集中度與總風險金額"], "autopsy": ["風控與績效", "逐筆檢討停損出場的原因，找出可改善的條件"], "history": ["風控與績效", "所有已發出訊號的完整紀錄與結果"], "perf": ["風控與績效", "勝率、損益、最大回撤與資金曲線"], "radar": ["市場", "用月營收與估值找出基本面轉強的公司"], "calendar": ["市場", "總經數據、除權息、法說會、月營收與處置注意股，台北時間"], "learning": ["站主工具", "策略參數學習與影子追蹤（站主）"], "audit": ["站主工具", "資料來源稽核與品質檢查（站主）"], "backtest": ["站主工具", "單檔與全市場歷史回測（站主）"], "health": ["站主工具", "系統健康狀態與設定（站主）"], "diag": ["站主工具", "系統診斷資訊（站主）"], "members": ["站主工具", "會員數、登入紀錄與帳號管理（站主）"], "guide": ["關於", "系統功能與操作說明"], "method": ["關於", "訊號方法論、資料來源與風險聲明"]};
-const TITLES={settings:'個人設定',feedback:'問題回報',fbadmin:'回報管理',freshness:'資料更新狀態',learning:'策略學習',health:'系統檢查與設定',audit:'資料稽核',radar:'基本面雷達',compare:'個股比較',calendar:'財經日曆',positions:'持倉追蹤',autopsy:'停損解剖',events:'通知中心',overview:'總覽',signals:'今日訊號',watchlist:'自選股',history:'交易歷史',perf:'績效分析',market:'市場環境',news:'重大訊息公告',instrument:'個股研究',marketoverview:'市場總覽',rank:'排行榜',method:'方法論與風險聲明',guide:'使用說明',risk:'風險管理',report:'每日報告',backtest:'績效回測',diag:'系統診斷',members:'會員統計'};
+const PAGE_META={"etf":["市場","依類型、成交金額、規模找 ETF，附追蹤指數與近期除息"],"compare":["市場","2 到 4 檔股票並排，看同期漲跌、估值、營收與法人買賣"],"settings":["關於","調整畫面顯示方式：配色、版型、密度、自選股預設；只影響你的畫面，不影響訊號與推播"],"feedback":["關於","回報錯誤、資料問題或功能建議，處理進度會顯示在這裡"],"fbadmin":["站主工具","會員回報的問題與處理狀態（站主）"],"signals": ["交易", "每日盤後掃描產生的多空訊號，附進場、停損、停利與追高風險"], "positions": ["交易", "追蹤中的訊號部位：R 倍數、離停損距離、持有天數與移動停損建議"], "watchlist": ["交易", "你的自選股清單與報價，訊號與風險狀態一併標示"], "events": ["交易", "訊號、風險事件與系統通知"], "marketoverview": ["市場", "大盤指數、市場廣度、期交所籌碼、漲跌家數與產業排行"], "rank": ["市場", "漲跌幅、成交金額、三大法人買賣超排行與產業熱度"], "market": ["市場", "大盤環境評分、各類股建議與掃描股票池概況"], "instrument": ["市場", "個股 K 線、技術指標、籌碼、基本面與同產業比較"], "report": ["報告", "每日盤後重點整理"], "news": ["報告", "上市公司重大訊息公告，命中風險關鍵字者特別標示"], "freshness": ["報告", "每一項資料目前的日期、應有日期與來源"], "risk": ["風控與績效", "持倉風險、產業集中度與總風險金額"], "autopsy": ["風控與績效", "逐筆檢討停損出場的原因，找出可改善的條件"], "history": ["風控與績效", "所有已發出訊號的完整紀錄與結果"], "perf": ["風控與績效", "勝率、損益、最大回撤與資金曲線"], "radar": ["市場", "用月營收與估值找出基本面轉強的公司"], "calendar": ["市場", "總經數據、除權息、法說會、月營收與處置注意股，台北時間"], "learning": ["站主工具", "策略參數學習與影子追蹤（站主）"], "audit": ["站主工具", "資料來源稽核與品質檢查（站主）"], "backtest": ["站主工具", "單檔與全市場歷史回測（站主）"], "health": ["站主工具", "系統健康狀態與設定（站主）"], "diag": ["站主工具", "系統診斷資訊（站主）"], "members": ["站主工具", "會員數、登入紀錄與帳號管理（站主）"], "guide": ["關於", "系統功能與操作說明"], "method": ["關於", "訊號方法論、資料來源與風險聲明"]};
+const TITLES={settings:'個人設定',feedback:'問題回報',fbadmin:'回報管理',freshness:'資料更新狀態',learning:'策略學習',health:'系統檢查與設定',audit:'資料稽核',radar:'基本面雷達',compare:'個股比較',etf:'ETF 專區',calendar:'財經日曆',positions:'持倉追蹤',autopsy:'停損解剖',events:'通知中心',overview:'總覽',signals:'今日訊號',watchlist:'自選股',history:'交易歷史',perf:'績效分析',market:'市場環境',news:'重大訊息公告',instrument:'個股研究',marketoverview:'市場總覽',rank:'排行榜',method:'方法論與風險聲明',guide:'使用說明',risk:'風險管理',report:'每日報告',backtest:'績效回測',diag:'系統診斷',members:'會員統計'};
 let _marketOverviewLoaded=false;
 async function fetchCalendar(){
   const esc=x=>escH(x==null?'':x);  /* 2026-11-28 資安稽核：完整 HTML 實體轉義 */
@@ -6277,7 +6290,7 @@ const GS_PAGES=[
   ['overview','總覽',''],['signals','今日訊號','訊號 signal',1],['positions','持倉追蹤','部位 holdings',1],
   ['watchlist','自選股','觀察 watchlist'],['events','系統通知','通知'],['marketoverview','市場總覽','大盤'],
   ['market','市場環境','regime'],['rank','排行榜','熱度 ranking'],['instrument','個股研究','個股'],
-  ['compare','個股比較','並排 對照 同業'],['radar','基本面雷達','營收 財報'],['settings','個人設定','設定 配色 紅漲綠跌 深色 版型 偏好'],['calendar','財經日曆','行事曆'],['report','每日報告','盤前 盤後'],
+  ['compare','個股比較','並排 對照 同業'],['etf','ETF 專區','基金 高股息 債券 槓桿 主動式 0050'],['radar','基本面雷達','營收 財報'],['settings','個人設定','設定 配色 紅漲綠跌 深色 版型 偏好'],['calendar','財經日曆','行事曆'],['report','每日報告','盤前 盤後'],
   ['news','重大訊息公告','公告'],['freshness','資料更新狀態','新鮮度 資料'],['risk','風險管理','風控',1],
   ['perf','績效分析','績效 performance'],['history','交易歷史','歷史',1],['autopsy','停損解剖','停損',1],
   ['method','方法論與風險聲明','方法 聲明'],['guide','使用說明','新手 help'],['feedback','問題回報','回報 bug'],
@@ -6455,6 +6468,7 @@ function go(id){
   if(id==='radar'){try{f7Load();}catch(e){console.error(e);}}
   if(id==='backtest'){try{b7Load();}catch(e){console.error(e);}}
   if(id==='report'){try{r7Load();}catch(e){console.error(e);}}
+  if(id==='etf'){try{etfLoad();}catch(e){console.error(e);}}
   if(id==='compare'){try{cpLoadPage();}catch(e){console.error(e);}}
   if(id==='calendar'){try{c7Load();}catch(e){console.error(e);}}
   if(id==='audit')fetchAudit();
@@ -17051,6 +17065,44 @@ function recList(){
 }
 function recWatch(){recList();recLoad(true).then(ok=>{if(ok)recList();});}
 function recClear(){_rec={st:'',m:{},q:{},qf:false};['rec-box','rec-list'].forEach(i=>{const e=document.getElementById(i);if(e)e.innerHTML='';});recClose();}
+/* ===== 2026-12-27 ETF 專區：官方行情＋證交所基金基本資料（/api/etf）。上櫃沒有官方彙總表，指數與規模顯示「—」。 */
+var _etf={st:'',d:null,cat:'all',q:'',k:'value',dir:-1,n:40};
+const ETF_COL=[['value','成交金額'],['price','價格'],['change_pct','漲跌幅'],['size','規模估算']];
+async function etfLoad(force){
+  if(_etf.st==='load'||(!force&&_etf.st==='ok'&&Date.now()-_etf.t<12e4)){etfDraw();return;}
+  const g=_sessGen;_etf.st='load';etfDraw();
+  const d=await rsJson('/api/etf').catch(()=>null);if(g!==_sessGen)return;
+  if(d&&Array.isArray(d.items)){_etf.d=d;_etf.st='ok';_etf.t=Date.now();if(d.info_pending&&!_etf.again){_etf.again=1;setTimeout(()=>{if(window._curPage==='etf')etfLoad(1);},8000);}}
+  else _etf.st='err';
+  etfDraw();
+}
+/* 篩選與排序：缺值一律排最後，不當成 0 */
+function etfPick(L,o){
+  const q=o.q.trim().toUpperCase().replace(/台/g,'臺'),nq=s=>String(s||'').toUpperCase().replace(/台/g,'臺');
+  return L.filter(r=>(o.cat==='all'||r.cat===o.cat)&&(!q||nq(r.code).startsWith(q)||nq(r.name).includes(q)||nq(r.index).includes(q)))
+    .sort((a,b)=>{const x=a[o.k],y=b[o.k];if(x==null||y==null)return x==null&&y==null?(a.code<b.code?-1:1):x==null?1:-1;return (x-y)*o.dir||(a.code<b.code?-1:1);});
+}
+const etfAmt=v=>v==null?'—':v>=1e12?v3Fmt(v/1e12,2)+' 兆':v>=1e8?v3Fmt(v/1e8,v>=1e10?0:1)+' 億':v3Fmt(v/1e4,0)+' 萬';
+function etfSet(k,v){_etf[k]=v;_etf.n=40;etfList();}
+function etfSort(k){if(_etf.k===k)_etf.dir*=-1;else{_etf.k=k;_etf.dir=-1;}_etf.n=40;etfList();}
+function etfDraw(){
+  const el=document.getElementById('etf');if(!el)return;el.className='v4o';
+  if(!_etf.d){el.innerHTML=`<section class="o-card"><div class="o-cb"><p class="etf-no">${_etf.st==='err'?'ETF 資料暫時讀不到。<button type="button" class="btn sm" onclick="etfLoad(1)">重新讀取</button>':'讀取中…'}</p></div></section>`;return;}
+  if(!document.getElementById('etf-q'))el.innerHTML=`<section class="o-card etf-c"><div class="o-cb"><input id="etf-q" type="search" autocomplete="off" aria-label="搜尋 ETF" placeholder="輸入代號、名稱或追蹤指數" oninput="etfSet('q',this.value)"><div class="etf-f" id="etf-f" role="group" aria-label="ETF 類型"></div></div><div id="etf-b"></div></section>`;
+  document.getElementById('etf-q').value=_etf.q;etfList();
+}
+function etfList(){
+  const b=document.getElementById('etf-b'),f=document.getElementById('etf-f'),d=_etf.d;if(!b||!f||!d)return;
+  const cnt={};d.items.forEach(r=>{cnt[r.cat]=(cnt[r.cat]||0)+1;});
+  f.innerHTML=[['all','全部',d.items.length],...Object.entries(d.cats||{}).filter(([k])=>cnt[k]).map(([k,n])=>[k,n,cnt[k]])].map(([k,n,c])=>`<button type="button" class="${_etf.cat===k?'on':''}" aria-pressed="${_etf.cat===k}" onclick="etfSet('cat','${k}')">${v5E(n)} <b>${c}</b></button>`).join('');
+  const L=etfPick(d.items,_etf),dates=L.map(r=>r.quote_date).filter(Boolean).sort(),day=dates[dates.length-1]||'',md=x=>x?x.slice(5,10).replace('-','/'):'日期不明';
+  const th=ETF_COL.map(([k,n])=>`<th class="r etf-${k}" aria-sort="${_etf.k===k?(_etf.dir<0?'descending':'ascending'):'none'}"><button type="button" onclick="etfSort('${k}')">${n}${_etf.k===k?(_etf.dir<0?' ▼':' ▲'):''}</button></th>`).join('');
+  b.innerHTML=`<div class="etf-m">${L.length} 檔${day?` · ${v5E(md(day))} 價格`:''}<label class="etf-s">排序<select onchange="etfSort2(this.value)">${ETF_COL.map(([k,n])=>`<option value="${k}"${_etf.k===k?' selected':''}>${n}</option>`).join('')}</select></label></div>`+(L.length?`<table class="tbl etf-t"><thead><tr><th>ETF</th>${th}<th class="r etf-ex">近期除息</th></tr></thead><tbody>${L.slice(0,_etf.n).map(r=>`<tr>
+    <td><button type="button" class="rec-a" onclick="goToInstrument('${jsA(r.code)}')"><b>${v5E(r.name||r.code)}</b><small>${v5E(r.code)}${_etf.cat==='all'?' · '+v5E((d.cats||{})[r.cat]||''):''}${r.fx?' · 外幣計價':''}</small>${r.index?`<small class="etf-i">${v5E(r.index)}</small>`:''}${r.ex_date?`<small class="etf-x">${v5E(md(r.ex_date))} 除息${r.ex_cash!=null?` ${v3Fmt(r.ex_cash)} 元`:''}</small>`:''}</button></td>
+    <td class="r etf-value">${etfAmt(r.value)}</td><td class="r etf-price">${v3Fmt(r.price)}${r.price!=null&&r.quote_date!==day?`<small>${v5E(md(r.quote_date))}</small>`:''}</td><td class="r etf-change_pct ${r.change_pct==null?'':v3Cls(r.change_pct)}">${r.change_pct==null?'—':(r.change_pct>0?'+':r.change_pct<0?'−':'')+v3Fmt(Math.abs(r.change_pct))+'%'}</td><td class="r etf-size">${etfAmt(r.size)}</td><td class="r etf-ex">${r.ex_date?`${v5E(md(r.ex_date))}${r.ex_cash!=null?`<small>${v3Fmt(r.ex_cash)} 元</small>`:''}`:'—'}</td></tr>`).join('')}</tbody></table>${L.length>_etf.n?`<div class="etf-more"><button type="button" class="btn" onclick="_etf.n+=40;etfList()">再顯示 ${Math.min(40,L.length-_etf.n)} 檔（還有 ${L.length-_etf.n} 檔）</button></div>`:''}`:'<p class="etf-no">沒有符合的 ETF，換個關鍵字或類型試試。</p>')
+    +`<p class="etf-n">${d.info_pending?'基本資料還在讀取，分類與規模稍後補上。':d.info_date?`基本資料：證交所 ${v5E(d.info_date.replace(/-/g,'/'))} 出表${d.info_stale?'（這次讀不到新的，沿用這一份）':''}，只有上市 ETF；上櫃 ETF 的追蹤指數與規模沒有官方彙總表，顯示「—」。`:'基本資料這次讀不到，追蹤指數與規模顯示「—」。'}規模估算＝發行單位數 × 市價，不是官方淨資產。${(d.ex_missing||[]).length?`除息：${v5E(d.ex_missing.join('、'))}名單這次讀不到。`:'近期除息為公告中的未來三週。'}折溢價與內扣費用目前沒有合適的公開資料來源，不列出。</p>`;
+}
+function etfSort2(k){_etf.k=k;_etf.dir=-1;_etf.n=40;etfList();}
 </script>
 <div id="ad-gate" style="display:none;position:fixed;inset:0;z-index:9999;background:var(--paper,#fff);overflow:auto;padding:16px">
   <div class="panel card" style="max-width:420px;margin:12vh auto 0">
