@@ -319,7 +319,14 @@ def _note_denied(status: int):
     lim = limits()
     if not _hit(_denies, ip, lim["ban_denies"], BAN_WINDOW):
         if len(_banned) > 5000:
-            _banned.clear()
+            # 12/26：原本整張清空——等於灌入大量來源就能讓既有封鎖一起解除。改成先清已到期的，
+            # 還太多才清掉最快到期的一半；剛被封鎖的這個來源一定會留下。
+            _now = time.time()
+            for _k in [k for k, u in list(_banned.items()) if u <= _now]:
+                _banned.pop(_k, None)
+            if len(_banned) > 5000:
+                for _k, _ in sorted(list(_banned.items()), key=lambda kv: kv[1])[:len(_banned) // 2]:
+                    _banned.pop(_k, None)
         _banned[ip] = time.time() + lim["ban_secs"]
         _denies.pop(ip, None)
         logger.warning(f"protect: 來源 {ip[:7]}… {BAN_WINDOW // 60} 分鐘內被拒絕超過 {lim['ban_denies']} 次，"

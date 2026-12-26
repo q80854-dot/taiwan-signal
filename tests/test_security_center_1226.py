@@ -169,3 +169,25 @@ def test_dashboard_panel_owner_only_and_safe():
     assert "/api/admin/security/act" in js and "innerHTML=d." not in js
     assert "fetchSecurity" in dashboard_part("40-diagnostics.js")
     assert "_secClear" in dashboard_part("38-misc-fundamentals.js")
+
+
+def test_ban_table_overflow_keeps_live_bans_not_cleared():
+    """12/26：封鎖表過大時不可整張清空（否則灌入大量來源就能解除既有封鎖）；先清到期，再清最快到期的一半。"""
+    import time
+    import protect
+    protect.clear_bans()
+    now = time.time()
+    try:
+        for i in range(5001):
+            protect._banned[f"x{i}"] = now - 1          # 已到期
+        protect._banned["live"] = now + 3600            # 還在封鎖中
+        app = __import__("app").app
+        with app.test_request_context("/api/nope", environ_base={"REMOTE_ADDR": "203.0.113.9"}):
+            lim = protect.limits()
+            for _ in range(lim["ban_denies"] + 1):
+                protect._note_denied(404)
+        assert "live" in protect._banned                # 既有封鎖沒有被一起清掉
+        assert not any(k.startswith("x") for k in protect._banned)   # 到期的清掉了
+        assert len(protect._banned) <= 5001
+    finally:
+        protect.clear_bans()

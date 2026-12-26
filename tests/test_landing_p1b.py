@@ -206,9 +206,14 @@ def test_public_summary_read_failure_is_error_not_none(monkeypatch):
     import app as A
     from state_store import store
     monkeypatch.setattr(store, "read_meta", lambda k: ("error", None))
-    A._RESP_CACHE.clear()                             # 12/26：前面的測試 30 秒內可能已快取公開摘要，先清掉（不受執行順序影響）
-    import protect
-    protect.clear_cache()                             # protect 的共用回應快取同樣先清掉
+    # 12/26：前面的測試可能還有背景請求正在算公開摘要（持有同一把鎖，算完會寫進快取，且是用真的資料庫算的）。
+    # 先等那些在途的計算結束，再清掉兩層共用快取，讓這次一定用上面替換過的讀取函式重算（不受執行順序影響）。
+    import time as _t, protect
+    _end = _t.time() + 30
+    while _t.time() < _end and any(k[0][1] == "api_public_summary" for k in list(A._RESP_LOCKS)):
+        _t.sleep(0.05)
+    A._RESP_CACHE.clear()
+    protect.clear_cache()
     j = A.app.test_client().get("/api/public/summary").get_json()
     assert j["scan"] == {"error": True} and j["final"] == {"error": True}
     # 稽核讀得到、掃描紀錄讀不到：同樣是 error，不公開只有一半的漏斗
