@@ -4009,15 +4009,17 @@ button.ic-tc{cursor:pointer}button.ic-tc:hover{filter:brightness(.94)}button.ic-
 .rec-n{margin:0 0 10px;font:400 14px/22px var(--sans);white-space:pre-wrap;overflow-wrap:anywhere}
 .rec-f{display:block;margin:0;font:400 12px/18px var(--sans);color:var(--t3)}
 #rec-list:not(:empty){margin-bottom:14px}#rec-box:not(:empty){margin:12px 0}
-.rec-l>summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding:14px 18px;min-height:44px;cursor:pointer;font:600 14px/20px var(--sans);list-style:none}
-.rec-l>summary::-webkit-details-marker{display:none}.rec-l>summary:after{content:'';width:7px;height:7px;margin-left:auto;align-self:center;border:solid var(--t3);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}.rec-l[open]>summary:after{transform:rotate(225deg)}
+.rec-l>summary{position:relative;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding:14px 44px 14px 18px;min-height:44px;cursor:pointer;font:600 14px/20px var(--sans);list-style:none}
+.rec-l>summary::-webkit-details-marker{display:none}.rec-l>summary:after{content:'';width:7px;height:7px;position:absolute;right:20px;top:20px;border:solid var(--t3);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}.rec-l[open]>summary:after{transform:rotate(225deg)}
 .rec-l>summary small,.rec-l td small{font:400 12px/16px var(--sans);color:var(--t3)}.rec-l td small{display:block}.rec-l b,.rec-l td{font-variant-numeric:tabular-nums}
 .rec-s{overflow-x:auto;padding:0 18px}.rec-l .rec-f{padding:10px 18px 16px}.rec-l td.r,.rec-l th.r{text-align:right;white-space:nowrap}
 .rec-a{display:block;min-height:44px;padding:4px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;white-space:nowrap}
-.rec-l .up,.rec-c .up{color:var(--up)}.rec-l .down,.rec-c .down{color:var(--down)}
+.rec-l .up,.rec-c .up,.rec-l td.rec-pl.up,.rec-l td.rec-pl.up small{color:var(--up)}.rec-l .down,.rec-c .down,.rec-l td.rec-pl.down,.rec-l td.rec-pl.down small{color:var(--down)}.rec-l .rec-s2{display:none}
 #rec-modal textarea{width:100%;box-sizing:border-box;min-height:120px;padding:10px 12px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--ink);font:400 16px/24px var(--sans);resize:vertical}
 #rec-modal label small{float:right;color:var(--t3);font-weight:400}.rec-2{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}.rec-m{margin:8px 0;font:500 13px/20px var(--sans);color:var(--alert)}
-@media(max-width:640px){.rec-k{grid-template-columns:1fr 1fr}.rec-s{padding:0 12px}.rec-2{grid-template-columns:1fr}}
+@media(max-width:640px){.rec-l .rec-w{display:none}.rec-l .rec-s2{display:block}.rec-k{grid-template-columns:1fr 1fr}.rec-s{padding:0 12px}.rec-2{grid-template-columns:1fr}}
+/* 2026-12-27：深色模式的 --navy 是淺色，提示訊息原本變成白底白字；文字與底色固定用相反的一對 */
+.toast{background:var(--ink);color:var(--s1)}
 </style>
 <style id="ts-tokens">
 /* ===== ts-tokens (2026-11-11) 美編 P1-A：設計系統 token 層 =====
@@ -4627,9 +4629,9 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
     <div class="box" role="dialog" aria-modal="true" aria-labelledby="rec-t" onkeydown="if(event.key==='Escape')recClose()">
       <button class="amx" onclick="recClose()" aria-label="關閉">×</button>
       <h3 id="rec-t">我的紀錄</h3>
-      <div class="fld"><label for="rec-note">筆記<small id="rec-cnt"></small></label><textarea id="rec-note" maxlength="1000" rows="5" placeholder="買進理由、想觀察的事…" oninput="recCnt()"></textarea></div>
-      <div class="rec-2"><div class="fld"><label for="rec-q">股數（選填，1 張＝1000 股）</label><input id="rec-q" inputmode="numeric" autocomplete="off"></div>
-      <div class="fld"><label for="rec-p">平均成本（元）</label><input id="rec-p" type="number" inputmode="decimal" step="any" min="0" autocomplete="off"></div></div>
+      <div class="fld"><label for="rec-note">筆記<small id="rec-cnt"></small></label><textarea id="rec-note" maxlength="1000" rows="5" placeholder="買進理由、想觀察的事…" oninput="recCnt();recMsg('')"></textarea></div>
+      <div class="rec-2"><div class="fld"><label for="rec-q">股數（選填，1 張＝1000 股）</label><input id="rec-q" inputmode="numeric" autocomplete="off" oninput="recMsg('')"></div>
+      <div class="fld"><label for="rec-p">平均成本（元）</label><input id="rec-p" type="number" inputmode="decimal" step="any" min="0" autocomplete="off" oninput="recMsg('')"></div></div>
       <p class="rec-m" id="rec-msg" role="alert" hidden></p>
       <p class="hint">填了股數和成本，就會用最新價格算未實現損益（未含手續費、交易稅與股利）。只有你登入後看得到，會員之間互相看不到。</p>
       <div class="act"><button class="btn" onclick="recSave(true)">清除</button><button class="btn" onclick="recClose()">取消</button><button class="btn primary" id="rec-ok" onclick="recSave()">儲存</button></div>
@@ -5307,7 +5309,7 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
           <p><b>2026-12-27（個股筆記與持股損益）</b></p>
-          <p>個股頁多了「筆記」：可以寫買進理由，也可以填股數和平均成本，系統用最新價格算未實現損益（未含手續費、交易稅與股利）。自選股頁最上方會列出所有填過的持股與合計，沒有價格的不計入並註明。每個人只看得到自己的，站上沒有任何頁面能看別人的紀錄。</p>
+          <p>個股頁多了「筆記」：可以寫買進理由，也可以填股數和平均成本，系統用最新價格算未實現損益（未含手續費、交易稅與股利）。自選股頁最上方會列出所有填過的持股與合計，沒有價格的不計入並註明。每個人只看得到自己的，站上沒有任何頁面能看別人的紀錄。另外修正深色模式下提示訊息白底白字、看不到的問題。</p>
           <p><b>2026-12-27（頂部市場列）</b></p>
           <p>每一頁上方都看得到加權指數、上櫃指數、外資買賣超，最前面是資料日期，日期不同的項目另外標；你的帳號另有 VIX、標普 500、美元指數，會員看不到。點一下進市場環境或籌碼頁；手機往下捲就收起。總覽頁本來就有這些數字，不重複顯示。</p>
           <p><b>2026-12-27（少點幾下）</b></p>
@@ -17035,8 +17037,8 @@ function recList(){
   const s=recSum(L),was=el.querySelector('details'),open=!!(was&&was.open),d1=s.ds[s.ds.length-1]||'',old=s.ds.length>1;
   L.sort((a,b)=>((recPL(b.r,b.q.price)||{mv:-1}).mv)-((recPL(a.r,a.q.price)||{mv:-1}).mv));
   el.innerHTML=`<details class="o-card rec-l"${open?' open':''}><summary><span>我的持股 ${L.length} 檔</span><b class="${v3Cls(s.pl)}">${s.pl==null?'—':recAmt(s.pl)+' 元'+recPc(s.pc)}</b><small>${d1?escH(recMd(d1))+' 價格':''}</small></summary>
-    <div class="rec-s"><table class="tbl"><thead><tr><th>股票</th><th class="r">現價</th><th class="r">股數</th><th class="r">平均成本</th><th class="r">市值</th><th class="r">未實現損益</th></tr></thead><tbody>${L.map(({r,q})=>{const x=recPL(r,q.price);
-      return `<tr><td><button type="button" class="rec-a" onclick="goToInstrument('${jsA(r.code)}')"><b>${escH(q.name||r.code)}</b><small>${escH(r.code)}</small></button></td><td class="r">${v3Fmt(q.price)}${q.price&&(q.quote_date!==d1)?`<small>${escH(recMd(q.quote_date)||'日期不明')}</small>`:''}</td><td class="r">${v3Fmt(r.q,0)}</td><td class="r">${v3Fmt(r.p)}</td><td class="r">${x?v3Fmt(x.mv,0):'—'}</td><td class="r ${x?v3Cls(x.pl):''}">${x?recAmt(x.pl)+`<small>${recPc(x.pc).slice(1,-1)}</small>`:'—'}</td></tr>`;}).join('')}</tbody></table></div>
+    <div class="rec-s"><table class="tbl"><thead><tr><th>股票</th><th class="r">現價</th><th class="r rec-w">股數</th><th class="r rec-w">平均成本</th><th class="r rec-w">市值</th><th class="r">未實現損益</th></tr></thead><tbody>${L.map(({r,q})=>{const x=recPL(r,q.price);
+      return `<tr><td><button type="button" class="rec-a" onclick="goToInstrument('${jsA(r.code)}')"><b>${escH(q.name||r.code)}</b><small>${escH(r.code)}</small><small class="rec-s2">${v3Fmt(r.q,0)} 股・成本 ${v3Fmt(r.p)}</small></button></td><td class="r">${v3Fmt(q.price)}${q.price&&(q.quote_date!==d1)?`<small>${escH(recMd(q.quote_date)||'日期不明')}</small>`:''}</td><td class="r rec-w">${v3Fmt(r.q,0)}</td><td class="r rec-w">${v3Fmt(r.p)}</td><td class="r rec-w">${x?v3Fmt(x.mv,0):'—'}</td><td class="r rec-pl ${x?v3Cls(x.pl):''}">${x?recAmt(x.pl)+`<small>${recPc(x.pc).slice(1,-1)}</small>`:'—'}</td></tr>`;}).join('')}</tbody></table></div>
     <p class="rec-f">未含手續費、交易稅與股利。${s.miss?`有 ${s.miss} 檔${_rec.qf?'暫時讀不到價格':'沒有價格'}，未計入合計。`:''}${old?'部分股票的價格日期較舊，已標在價格下方。':''}要修改請點進個股頁。只有你登入後看得到。</p></details>`;
 }
 function recWatch(){recList();recLoad(true).then(ok=>{if(ok)recList();});}

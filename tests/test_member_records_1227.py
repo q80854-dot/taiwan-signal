@@ -100,3 +100,8 @@ def test_js_never_treats_missing_price_as_zero():
     assert a[0] is None and a[1] is None and a[2]["mv"] == 110000 and a[2]["pl"] == 10000 and abs(a[2]["pc"] - 10) < 1e-9
     assert (a[3]["n"], a[3]["miss"], a[3]["pl"], a[3]["ds"]) == (1, 1, 10000, ["2026-12-24"])
     assert a[4]["pl"] is None and a[4]["pc"] is None
+
+
+def test_toast_text_contrasts_with_background_in_both_themes():
+    css = dashboard_part("15i-style-compare.html")
+    assert ".toast{background:var(--ink);color:var(--s1)}" in css        # 深色模式的 --navy 是淺色，配固定白字會看不到

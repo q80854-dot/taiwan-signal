@@ -98,9 +98,9 @@
     <div class="box" role="dialog" aria-modal="true" aria-labelledby="rec-t" onkeydown="if(event.key==='Escape')recClose()">
       <button class="amx" onclick="recClose()" aria-label="關閉">×</button>
       <h3 id="rec-t">我的紀錄</h3>
-      <div class="fld"><label for="rec-note">筆記<small id="rec-cnt"></small></label><textarea id="rec-note" maxlength="1000" rows="5" placeholder="買進理由、想觀察的事…" oninput="recCnt()"></textarea></div>
-      <div class="rec-2"><div class="fld"><label for="rec-q">股數（選填，1 張＝1000 股）</label><input id="rec-q" inputmode="numeric" autocomplete="off"></div>
-      <div class="fld"><label for="rec-p">平均成本（元）</label><input id="rec-p" type="number" inputmode="decimal" step="any" min="0" autocomplete="off"></div></div>
+      <div class="fld"><label for="rec-note">筆記<small id="rec-cnt"></small></label><textarea id="rec-note" maxlength="1000" rows="5" placeholder="買進理由、想觀察的事…" oninput="recCnt();recMsg('')"></textarea></div>
+      <div class="rec-2"><div class="fld"><label for="rec-q">股數（選填，1 張＝1000 股）</label><input id="rec-q" inputmode="numeric" autocomplete="off" oninput="recMsg('')"></div>
+      <div class="fld"><label for="rec-p">平均成本（元）</label><input id="rec-p" type="number" inputmode="decimal" step="any" min="0" autocomplete="off" oninput="recMsg('')"></div></div>
       <p class="rec-m" id="rec-msg" role="alert" hidden></p>
       <p class="hint">填了股數和成本，就會用最新價格算未實現損益（未含手續費、交易稅與股利）。只有你登入後看得到，會員之間互相看不到。</p>
       <div class="act"><button class="btn" onclick="recSave(true)">清除</button><button class="btn" onclick="recClose()">取消</button><button class="btn primary" id="rec-ok" onclick="recSave()">儲存</button></div>
