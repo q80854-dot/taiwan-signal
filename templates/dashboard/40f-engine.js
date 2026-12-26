@@ -25,6 +25,10 @@ function _engAudit(a){if(!a)return '<p class="crw-none">還沒開始。每天 00
     +k('三大法人有差異',i?`${_engN(i.days_affected)} 天`:'—',i?`已比對 ${_engN(i.compared)} 天：缺 ${_engN(i.missing)}、不同 ${_engN(i.changed)}、多 ${_engN(i.extra)}${i.failed?`；${_engN(i.failed)} 天沒比到`:''}${i.stopped?'；官方拒絕，已停手，下次再接著跑':''}`:'還沒跑到')
     +'</div>'+(i&&i.scope?`<p class="crw-help">有差異的股票與日期，對到影子紀錄 ${_engN(i.scope.shadow_rows)} 筆（已結案 ${_engN(i.scope.shadow_closed)}）、正式訊號 ${_engN(i.scope.signals)} 筆。</p>`:'')
     +(rv?`<h4 class="crw-h4">月營收</h4><ul class="eng-ul">${rv}</ul>`:'');}
+function _engBars(w){if(!w||w.error)return '<p class="crw-none">紀錄暫時讀不到。</p>';
+  if(!w.total)return '<p class="crw-none">開始記錄後，還沒有寫入過不合理的 K 棒。</p>';
+  return `<p class="crw-help">近 30 天 ${_engN(w.total)} 根，來源：${(w.by_source||[]).map(([s,n])=>`${escH(s)} ${_engN(n)}`).join('、')}。只記錄，資料照常寫入、沒有修改。</p><ul class="eng-ul">`
+    +(w.items||[]).map(x=>`<li><b>${escH(x.code)}　${escH(x.date)}</b>：${(x.why||[]).map(escH).join('、')}（開 ${_engN(x.v[0])}、高 ${_engN(x.v[1])}、低 ${_engN(x.v[2])}、收 ${_engN(x.v[3])}、量 ${_engN(x.v[4])}；${escH(x.source)}）</li>`).join('')+'</ul>';}
 function _engChanges(cs){if(!cs.length)return '<p class="crw-none">目前沒有記錄到官方事後更改。</p>';
   const kd={added:'新增',removed:'移除',changed:'修改'};
   return '<ul class="eng-ul">'+cs.map(c=>{const f=Object.entries(c.fields||{}),x=c.kind==='changed'?f.slice(0,3).map(([n,v])=>`${escH(n.replace(/^\d+ /,''))} ${escH(String(v[0]??'—'))} → ${escH(String(v[1]??'—'))}`).join('；')+(f.length>3?`；另 ${f.length-3} 欄`:''):'';
@@ -43,6 +47,7 @@ async function fetchEngine(){const el=document.getElementById('eng-body'),n=docu
     if(n)n.textContent=rec?`${ds.length} 份資料・${bad?bad+' 份要看':'目前沒有要看的'}`:'等第一次記錄';
     el.innerHTML=`<ul class="eng-list">${ds.map(_engRow).join('')}</ul><p class="crw-help">原始檔用了 ${escH(String(d.raw_mb))} MB（上限 ${escH(String(d.raw_max_mb))} MB，到上限就停止新增，不刪舊檔）。</p>`
       +`<details class="crw-more"><summary>資料庫盤點</summary>${_engAudit(d.audit)}</details>`
+      +`<details class="crw-more"><summary>寫入時發現的不合理 K 棒${d.bar_watch&&d.bar_watch.total?`（${_engN(d.bar_watch.total)} 根）`:''}</summary>${_engBars(d.bar_watch)}</details>`
       +`<details class="crw-more"><summary>官方事後更改（最近 ${(d.changes||[]).length} 筆）</summary>${_engChanges(d.changes||[])}</details>`
       +`<details class="crw-more"><summary>掃描時間花在哪</summary>${_engProfile(d.profile,d.profile_enabled)}</details>`;
   }catch(e){el.innerHTML='<p class="crw-none">資料引擎紀錄暫時讀不到（網路或伺服器忙），請稍後按「重新整理」。</p>';}

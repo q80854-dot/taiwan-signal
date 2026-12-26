@@ -5,7 +5,7 @@
 import os
 from typing import Dict, List, Optional
 
-from . import catalog, observe, prof, store
+from . import barwatch, catalog, observe, prof, store
 
 RECENT = 10
 
@@ -76,4 +76,5 @@ def summary() -> Dict:
             "datasets": datasets(),
             "changes": [{"name": names.get(c["dataset"], c["dataset"]), "date": c["data_date"], "item": c["item"], "kind": c["kind"],
                          "fields": c["fields"], "seen_at": c["seen_at"]} for c in ch],
+            "bar_watch": barwatch.snapshot(st),
             "audit": audit(st.get_meta("engine_audit", None)), "profile": profile(st.get_meta("engine_scan_profile", None))}

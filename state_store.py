@@ -2164,6 +2164,8 @@ class StateStore:
         慢執行緒，原本會把定案收盤換回盤中價。定案換定案（官方更正、還原價重抓）與沒有標記的寫入維持原行為。"""
         if not bars:
             return
+        from engine import barwatch                     # 12/27：不合理的棒當下記一筆（只記錄，照常寫入）
+        barwatch.check(ticker, tf_key, bars)
         try:
             now = datetime.now(timezone.utc).isoformat()
             sql = ("INSERT INTO ohlcv_bars(ticker,tf_key,bar_date,open,high,low,close,volume,updated_at,"
