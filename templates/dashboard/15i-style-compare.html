@@ -1,0 +1,32 @@
+<style id="cp-style">
+/* 2026-12-27 個股比較頁 */
+#cp{display:flex;flex-direction:column;gap:16px}
+#cp-body{display:flex;flex-direction:column;gap:16px;min-width:0}
+#cp .cp-add{display:flex;align-items:center;gap:12px}
+#cp .cp-add label{font:600 14px/20px var(--sans);white-space:nowrap}
+#cp .cp-add input{flex:1;min-width:0;max-width:360px;height:44px;padding:0 14px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--ink);font:400 16px/1 var(--sans)}
+#cp .cp-hit{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#cp .cp-hit:empty{display:none}
+#cp .cp-hit p{flex:1 0 100%;margin:0;font:400 12px/16px var(--sans);color:var(--t3)}
+#cp .cp-b{min-height:40px;padding:0 12px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--ink);font:500 13px/1 var(--sans);cursor:pointer}
+#cp .cp-b span{color:var(--t3);font-family:var(--mono);font-weight:400}
+#cp .cp-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+#cp .cp-chip{display:inline-flex;align-items:center;gap:8px;padding-left:12px;border-radius:8px;background:var(--s2)}
+#cp .cp-chip button{height:44px;border:0;background:none;color:var(--ink);font:600 14px/1 var(--sans);cursor:pointer}
+#cp .cp-chip .cp-go{padding:0}#cp .cp-go small{font:400 12px/1 var(--mono);color:var(--t2)}#cp .cp-chip .cp-x{width:40px;font-size:20px;font-weight:400;color:var(--t2)}
+#cp .cp-key{flex:none;vertical-align:middle}
+#cp .cp-none{margin:0;padding:20px 0;color:var(--t2);font:400 14px/22px var(--sans)}
+#cp .cp-err{padding:12px 16px;border-radius:12px;background:var(--s2);color:var(--ink);font:400 13px/20px var(--sans)}
+#cp .cp-leg{display:flex;flex-wrap:wrap;gap:4px 18px;min-height:22px;margin-bottom:10px;font:400 13px/22px var(--sans);font-variant-numeric:tabular-nums}
+#cp .cp-leg>span{display:inline-flex;align-items:center;gap:6px}
+#cp #cp-svg{display:block}#cp .cp-ax{font:400 11px/1 var(--mono);fill:var(--t3)}
+#cp .cp-sc{overflow-x:auto;margin:0 -22px}#cp .cp-t th:last-child,#cp .cp-t td:last-child{padding-right:22px}
+#cp .cp-t{width:100%;border-collapse:separate;border-spacing:0;font:400 14px/20px var(--sans);font-variant-numeric:tabular-nums}
+#cp .cp-t th,#cp .cp-t td{padding:9px 0 9px 16px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;vertical-align:top;background:none}
+#cp .cp-t th[scope=row],#cp .cp-t thead th:first-child{position:sticky;left:0;z-index:1;padding:9px 12px 9px 22px;background:var(--s1);text-align:left;font-weight:400;color:var(--t2)}
+#cp .cp-t thead th{font-weight:400;color:var(--t2)}#cp .cp-t thead b{display:block;margin-top:4px;color:var(--ink);font-weight:600}
+#cp .cp-t small{display:block;font:400 11px/14px var(--mono);color:var(--t3)}
+#cp .cp-t .cp-g th{padding:20px 22px 6px;text-align:left;font-weight:600;color:var(--ink)}#cp .cp-t .cp-g span{position:sticky;left:22px}
+@media(max-width:640px){#cp .o-ch{padding:16px 16px 0}#cp .o-cb{padding:14px 16px 16px}#cp .o-tabs{width:100%}#cp .o-tabs .tab{flex:1;height:40px;padding:0 4px}
+  #cp .cp-sc{margin:0 -16px}#cp .cp-t th[scope=row],#cp .cp-t thead th:first-child,#cp .cp-t .cp-g th{padding-left:16px}#cp .cp-t .cp-g span{left:16px}#cp .cp-t th:last-child,#cp .cp-t td:last-child{padding-right:16px}#cp .cp-chips{display:grid;grid-template-columns:1fr 1fr}#cp .cp-chip{min-width:0;padding-left:10px;gap:6px}#cp .cp-chip .cp-go{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;font-size:13px}#cp .cp-go small{display:block;margin-top:4px}#cp .cp-chip .cp-x{flex:none;width:36px}#cp .cp-t{font-size:13px}#cp .cp-b{min-height:44px}}
+</style>
