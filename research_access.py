@@ -30,6 +30,19 @@ def restricted_payload(**extra) -> dict:
     return {"ok": False, "research_only": True, "error": NOTE, **extra}
 
 
+# 官方來源讀不到時，抓取端會改用研究級來源補位；補位的數字只給站主，會員端留空（畫面顯示「—」）
+_FALLBACK_SRC = ("yfinance", "yahoo", "finmind", "cboe", "coingecko")
+
+
+def _from_fallback(d) -> bool:
+    return isinstance(d, dict) and str(d.get("source") or "").lower().startswith(_FALLBACK_SRC)
+
+
+def _blank(d) -> dict:
+    """只留非數值的說明欄位，數值與日期一律 None。"""
+    return {k: None for k in d if k != "source"} | {"source": "research_only"}
+
+
 def strip_market(market):
     """市場總覽給會員與訪客的版本：拿掉 index 裡的研究級報價，並列出拿掉了哪幾項（畫面據此顯示說明，不顯示成缺值）。
     回傳新的 dict，不改傳入的物件。"""
@@ -41,7 +54,14 @@ def strip_market(market):
     for k in gone:
         ix.pop(k, None)
     ix.pop("vix_unavailable", None)
+    back = [k for k in ("twii", "tpex") if _from_fallback(ix.get(k))]
+    for k in back:
+        ix[k] = _blank(ix[k])
+    for k in ("margin", "foreign"):
+        if _from_fallback(m.get(k)):
+            m[k] = _blank(m[k])
+            back.append(k)
     m["index"] = ix
-    m["research_only"] = list(INDEX_KEYS)
+    m["research_only"] = list(INDEX_KEYS) + back
     m["research_only_note"] = NOTE
     return m

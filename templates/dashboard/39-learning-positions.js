@@ -514,7 +514,7 @@ function adRenderLearning(d){
 async function fetchNewsWatch(){
   const el=document.getElementById('news-watch');if(!el)return;
   try{
-    const g=_sessGen,d=await(await fetch('/api/news/watch',{cache:'no-store'})).json();
+    const g=_sessGen,r=await fetch('/api/news/watch',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const d=await r.json();
     if(g!==_sessGen)return;
     if(!d.codes||!d.codes.length){el.innerHTML='<div class="empty">還沒有自選股。加入自選股後，這裡會顯示它們的最新公告。</div>';return;}
     const _nd=n=>{const a=String(n.date||''),t=String(n.time||'');   /* 官方原始格式 1151202／142320 → 115/12/02 14:23 */

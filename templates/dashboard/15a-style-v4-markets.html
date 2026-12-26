@@ -133,7 +133,7 @@ html[data-theme] #page-freshness .panel>.x-sc{padding:4px 22px 18px}
 .c7-cl button{height:34px;padding:0 14px;border:0;border-radius:999px;background:var(--s1);box-shadow:var(--card-sh);font:500 13px/1 var(--sans);color:var(--t2);cursor:pointer}
 .c7-cl button.on{background:var(--ink);color:var(--s1)}.c7-cl b{font-weight:500;color:var(--t3);margin-left:2px}.c7-cl button.on b{color:#a1a1a8}
 .c7-leg{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--t3)}.c7-leg i{font-style:normal;font-size:11px;letter-spacing:1px}.c7-leg .sq{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--acc-soft);vertical-align:-1px}
-.c7-wrap{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.c7-wrap>.o-card:only-child{flex:1 1 100%}.c7-wrap{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
 .c7-week{flex:3 1 760px;min-width:0;overflow-x:auto}
 .c7-grid{display:grid;grid-template-columns:repeat(5,minmax(132px,1fr)) 104px;gap:10px;min-width:780px}
 .c7-col{display:flex;flex-direction:column;gap:8px;min-width:0}
@@ -171,7 +171,7 @@ html[data-theme] #page-freshness .panel>.x-sc{padding:4px 22px 18px}
   html[data-theme]:not(.force-desktop) .r7-kf{grid-template-columns:repeat(2,minmax(0,1fr))}
   html[data-theme]:not(.force-desktop) .r7-dts{overflow-x:auto;max-width:100%}
   html[data-theme]:not(.force-desktop) .r7-aside>section:nth-child(2){display:none}
-  html[data-theme]:not(.force-desktop) .r7-aside{order:-1}
+  html[data-theme]:not(.force-desktop) .r7-aside{display:contents}html[data-theme]:not(.force-desktop) .r7-aside>section{grid-column:span 12}html[data-theme]:not(.force-desktop) .r7-aside>section:first-child{order:-1}
   html[data-theme]:not(.force-desktop) .b7-rg{grid-template-columns:52px 44px 1fr 1fr}
   html[data-theme]:not(.force-desktop) .c7-week{flex-basis:100%}
   html[data-theme]:not(.force-desktop) .c7-leg{display:none}

@@ -62,8 +62,8 @@ NAV = ("var _wl=[{code:'2330',name:'台積電'},{code:'2317',name:'鴻海'},{cod
 def test_prev_next_follows_source_list_then_watchlist():
     r = _run(NAV + "_insNav={a:['1101','2330','9999'],n:'排行榜'};const a=insNavHtml('2330');_insNav=null;"
                    "console.log(JSON.stringify([a,insNavHtml('2317'),insNavHtml('2330'),insNavHtml('5555')]))")
-    assert "goToInstrument('1101')" in r[0] and "goToInstrument('9999')" in r[0] and "排行榜 2／3" in r[0]
-    assert "goToInstrument('2330')" in r[1] and "自選股 2／3" in r[1] and "&lt;b>" in r[1]   # 名稱有跳脫
+    assert "goToInstrument('1101')" in r[0] and "goToInstrument('9999')" in r[0] and "排行榜 <b>2／3</b>" in r[0]
+    assert "goToInstrument('2330')" in r[1] and "自選股 <b>2／3</b>" in r[1] and "&lt;b>" in r[1]   # 名稱有跳脫
     assert "上一檔" not in r[2] and "下一檔" in r[2]                                          # 第一檔沒有上一檔
     assert r[3] == ""                                                                       # 不在任何清單就不顯示
 
