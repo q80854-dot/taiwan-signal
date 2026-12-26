@@ -3805,6 +3805,10 @@ body.kli-on{overflow:hidden}body.kli-on #view-auto-btn{display:none}
 #news-filter{margin-bottom:6px}
 .k6-px{display:none}
 html[data-theme] #page-watchlist .mw-tab.on small{color:inherit!important;opacity:.7}
+.kl-more{flex:1 1 auto;min-width:0}.kl-more>summary{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:14px;background:var(--s2);font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;list-style:none}
+.kl-more>summary::-webkit-details-marker{display:none}.kl-more>summary::after{content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+.kl-more[open]{flex-basis:100%}.kl-more[open]>summary::after{transform:translateY(1px) rotate(-135deg)}
+.kl-more>div{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 /* 今日訊號：價位四格、條件清單預設收合 */
 .s8-plan{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;border-radius:14px;overflow:hidden;background:var(--line)}
 .s8-plan>div{background:var(--s2);padding:12px 14px;min-width:0}.s8-plan span{display:block;font-size:12px;line-height:17px;color:var(--t3)}
@@ -4365,7 +4369,7 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
 <body>
 <div class="shell">
 <div class="side-backdrop" id="side-backdrop" onclick="closeSide()"></div>
-<nav class="tabbar" id="tabbar" aria-label="主要分頁"><button class="tab" data-p="overview" onclick="go('overview')" aria-label="總覽"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>總覽</button><button class="tab own-only" data-p="signals" onclick="go('signals')" aria-label="訊號"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16"/><path d="M8 15l4-5 3 3 5-6"/></svg>訊號</button><button class="tab" data-p="marketoverview" onclick="go('marketoverview')" aria-label="市場"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>市場</button><button class="tab" data-p="watchlist" onclick="go('watchlist')" aria-label="自選股"><svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.5 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>自選股</button><button class="tab" data-p="more" onclick="toggleSide()" aria-label="更多" aria-expanded="false" aria-controls="side"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>更多</button></nav>
+<nav class="tabbar" id="tabbar" aria-label="主要分頁"><button class="tab" data-p="overview" onclick="go('overview')" aria-label="總覽"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>總覽</button><button class="tab own-only" data-p="signals" onclick="go('signals')" aria-label="訊號"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16"/><path d="M8 15l4-5 3 3 5-6"/></svg>訊號</button><button class="tab" data-p="marketoverview" onclick="go('marketoverview')" aria-label="市場"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>市場</button><button class="tab" data-p="instrument" onclick="go('instrument')" aria-label="個股"><svg viewBox="0 0 24 24"><path d="M7 4v3M7 14v4M5 7h4v7H5zM17 6v3M17 16v3M15 9h4v7h-4z"/></svg>個股</button><button class="tab" data-p="watchlist" onclick="go('watchlist')" aria-label="自選股"><svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.5 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>自選股</button><button class="tab" data-p="more" onclick="toggleSide()" aria-label="更多" aria-expanded="false" aria-controls="side"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>更多</button></nav>
 <!-- Sidebar -->
 <a class="skip-link" href="#content">跳到主要內容</a>
 <div class="side" id="side" role="navigation" aria-label="主選單">
@@ -5129,6 +5133,7 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
           <p>・<b>讀不到資料</b>：個股、排行、自選股改成說明原因並附「重試」按鈕，自選股會保留上一次成功的報價。</p>
           <p>・<b>總覽（手機）</b>：先看加權指數，再看自選股與市場脈動；貢獻點數先列 5 檔，可展開。</p>
           <p>・<b>自選股（手機）</b>：一列一檔，同一畫面看得到更多股票；到價提醒收進展開後的內容。</p>
+          <p>・<b>K 線（手機）</b>：上方只留週期、區間、指標；縮放、疊圖、副圖收進「圖表工具」，圖往上移到第一屏。底部選單多了「個股」。</p>
           <p>・<b>今日訊號</b>：訊號卡排最前面，進場、停損、目標、股數放在最上面；觸發條件改成可展開。計算方式不變。</p>
           <p>・<b>排行與公告</b>：手機排行看得到價格、可直接加自選；公告點了會到那檔股票，可只看自選股。</p>
           <p><b>2026-12-26（失敗通知、錯誤訊息、原始資料把關頁）</b></p>
@@ -9350,7 +9355,8 @@ function v5Chart(){
   const _rgItems=(RG.some(([n])=>n===rgCur)?RG:[[rgCur,`${N} 根`],...RG]).map(([n,t])=>[n,RG.some(([m])=>m===n)?_rgOpt(n,t):t]);
   const ctl=_nar
     ?v5Tl('per',[['d','日'],['w','週'],['m','月']],per)+sel('區間','顯示區間','v5Rng(+this.value)',_rgItems,rgCur)
-      +zoom+kliBtn+ovTg+subSel
+      /* 12/26 UX-6：手機只留週期、區間、指標；縮放、疊圖、副圖收進「圖表工具」，K 線往上移到第一屏 */
+      +kliBtn+`<details class="kl-more"${window._v5Tools?' open':''} ontoggle="window._v5Tools=this.open"><summary>圖表工具</summary><div>${zoom}${ovTg}${subSel}</div></details>`
     :v5Tl('per',[['d','日'],['w','週'],['m','月']],per)
       +`<div class="r-tl" title="括號內為該區間漲跌（還原價，含除權息）">${RG.map(([n,t])=>btn(rgCur===n,_rgLab(n,t),`v5Rng(${n})`)).join('')}</div>`
       +zoom+kliBtn+ovTg+subSel;

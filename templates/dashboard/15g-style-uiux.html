@@ -16,6 +16,10 @@
 #news-filter{margin-bottom:6px}
 .k6-px{display:none}
 html[data-theme] #page-watchlist .mw-tab.on small{color:inherit!important;opacity:.7}
+.kl-more{flex:1 1 auto;min-width:0}.kl-more>summary{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:14px;background:var(--s2);font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;list-style:none}
+.kl-more>summary::-webkit-details-marker{display:none}.kl-more>summary::after{content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+.kl-more[open]{flex-basis:100%}.kl-more[open]>summary::after{transform:translateY(1px) rotate(-135deg)}
+.kl-more>div{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 /* 今日訊號：價位四格、條件清單預設收合 */
 .s8-plan{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;border-radius:14px;overflow:hidden;background:var(--line)}
 .s8-plan>div{background:var(--s2);padding:12px 14px;min-width:0}.s8-plan span{display:block;font-size:12px;line-height:17px;color:var(--t3)}

@@ -187,7 +187,8 @@ function v5Chart(){
   const _rgItems=(RG.some(([n])=>n===rgCur)?RG:[[rgCur,`${N} 根`],...RG]).map(([n,t])=>[n,RG.some(([m])=>m===n)?_rgOpt(n,t):t]);
   const ctl=_nar
     ?v5Tl('per',[['d','日'],['w','週'],['m','月']],per)+sel('區間','顯示區間','v5Rng(+this.value)',_rgItems,rgCur)
-      +zoom+kliBtn+ovTg+subSel
+      /* 12/26 UX-6：手機只留週期、區間、指標；縮放、疊圖、副圖收進「圖表工具」，K 線往上移到第一屏 */
+      +kliBtn+`<details class="kl-more"${window._v5Tools?' open':''} ontoggle="window._v5Tools=this.open"><summary>圖表工具</summary><div>${zoom}${ovTg}${subSel}</div></details>`
     :v5Tl('per',[['d','日'],['w','週'],['m','月']],per)
       +`<div class="r-tl" title="括號內為該區間漲跌（還原價，含除權息）">${RG.map(([n,t])=>btn(rgCur===n,_rgLab(n,t),`v5Rng(${n})`)).join('')}</div>`
       +zoom+kliBtn+ovTg+subSel;
