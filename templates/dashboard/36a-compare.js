@@ -37,12 +37,13 @@ function cpSug(){if(_cp.q||_cp.codes.length>1)return '';let r=[];try{r=JSON.pars
   const seen=new Set(_cp.codes),L=[...r,...(_wl||[])].filter(x=>CP_CODE.test(x.code||'')&&!seen.has(x.code)&&seen.add(x.code)).slice(0,8);return L.length?`<p>最近查過與自選股</p>${L.map(cpBtn).join('')}`:'';}
 function cpBody(){const b=document.getElementById('cp-body'),ch=document.getElementById('cp-chips');if(!b||!ch)return;cpHit();const C=_cp.codes;
   ch.innerHTML=C.length?`<div class="cp-chips">${C.map((c,i)=>`<span class="cp-chip">${cpKey(i)}<button type="button" class="cp-go" onclick="goToInstrument('${jsA(c)}')">${v5E(cpNm(c)||c)} <small>${c}</small></button><button type="button" class="cp-x" onclick="cpDel('${jsA(c)}')" aria-label="移除 ${v5E(cpNm(c))} ${c}">×</button></span>`).join('')}</div>`:'';
-  if(C.length<2){b.innerHTML=`<section class="o-card"><div class="o-cb"><p class="cp-none">${C.length?'再加入一檔就能開始比較。':'選 2 到 4 檔股票，並排看同一段期間的漲跌、估值、營收與法人買賣。'}</p></div></section>`;return;}
+  if(C.length<2){b.innerHTML=`<section class="o-card"><div class="o-cb"><p class="cp-none">${C.length?'再加入一檔就能開始比較。':'選 2 到 4 檔股票，並排看同一段期間的漲跌、估值、營收與法人買賣。'}</p></div></section>`+(C.length?mcHtml(C):'');if(C.length)mcDraw(C);return;}
   const st=C.map(c=>_cp.s[c]||{st:'load'}),bad=C.filter((c,i)=>st[i].st==='err'),ok=C.filter((c,i)=>st[i].st==='ok');
   b.innerHTML=(bad.length?`<div class="cp-err" role="status">${bad.map(c=>`${c} ${v5E(_cp.s[c].m||'暫時讀不到')}`).join('；')} <button type="button" class="btn sm" onclick="_cp.codes.forEach(c=>{if((_cp.s[c]||{}).st==='err')cpLoad(c,1)});cpBody()">重新讀取</button></div>`:'')
     +`<section class="o-card"><div class="o-ch"><div><h2>同期漲跌</h2><span class="o-mt" id="cp-mt"></span></div><div class="o-tabs" role="group" aria-label="比較區間">${CP_RNG.map(([k,n])=>`<button type="button" class="tab${k===_cp.rng?' on':''}" aria-pressed="${k===_cp.rng}" onclick="_cp.rng=${k};_cp.ix=null;cpBody()">${n}</button>`).join('')}</div></div><div class="o-cb"><div id="cp-leg" class="cp-leg"></div><div id="cp-ch"></div></div></section>
+    ${mcHtml(C)}
     <section class="o-card"><div class="o-ch"><div><h2>數字並排</h2><span class="o-mt">沒有資料的欄位顯示「—」</span></div></div><div class="o-cb"><div class="cp-sc" tabindex="0" role="region" aria-label="個股數字比較表，可左右捲動">${cpTable(C,st)}</div></div></section>`;
-  cpChart(C,st,ok);}
+  cpChart(C,st,ok);mcDraw(C);}
 const cpKey=i=>`<svg class="cp-key" width="22" height="8" aria-hidden="true"><line x1="1" x2="21" y1="4" y2="4" stroke="${CP_COL[i]}" stroke-width="2.5" stroke-dasharray="${CP_DASH[i]}"/></svg>`;
 function cpNow(C,st){const ix=C.map((c,i)=>i).filter(i=>st[i].st==='ok'&&st[i].bars.length>1);return ix.length<2?null:{ix,r:cpSeries(ix.map(i=>st[i]),_cp.rng)};}
 function cpChart(C,st){const el=document.getElementById('cp-ch'),mt=document.getElementById('cp-mt'),q=cpNow(C,st);if(!el)return;
