@@ -170,4 +170,4 @@ def test_member_news_endpoint_only_own_codes(cl, clean):
 def test_schedule_covers_all_day():
     import inspect
     src = inspect.getsource(app_module.setup_scheduler)
-    assert 'CronTrigger(minute="*/15", timezone=TZ_TAIPEI), id="news_watch"' in src
+    assert 'CronTrigger(minute="8,23,38,53", timezone=TZ_TAIPEI), id="news_watch"' in src

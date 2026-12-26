@@ -52,7 +52,6 @@ try{if(window.visualViewport)visualViewport.addEventListener('resize',sched);}ca
 ['(pointer:coarse)','(display-mode: standalone)','(display-mode: fullscreen)'].forEach(function(qs){try{var m=matchMedia(qs);(m.addEventListener?m.addEventListener('change',sched):m.addListener(sched));}catch(e){}});
 })();</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b1f3a'/%3E%3Cpath d='M6 22l6-8 5 5 9-12' stroke='%23e5484d' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js" integrity="sha512-ZwR1/gSZM3ai6vCdI+LVF1zSq/5HznD3ZSTk7kajkaj4D292NLuduDCO1c/NT8Id+jE58KYLKT7hXnbtryGmMg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{
@@ -5394,6 +5393,10 @@ html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#p
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-27（穩定與速度）</b></p>
+          <p>每天 16:15 的例行重啟，會先等同時在跑的工作做完（最多 45 秒）再重啟，縮短網站沒有回應的時間；部署時的排程錯誤訊息也不再出現。</p>
+          <p>首頁的程式與樣式預先壓縮，下載量約少三成；資金曲線用的圖表套件改成要看時才下載。共用快取加上 40 MB 上限，FinMind 快取從資料庫載回時也守筆數上限。</p>
+          <p>上市櫃公司基本資料如果只有出表日期不同，就不重存一份。資料引擎的原始檔用到上限八成時會提醒你一次。颱風假偵測與新聞檢查的時間各錯開幾分鐘，避開每 5 分鐘一次的行情工作。</p>
           <p><b>2026-12-27（介面整理：先看到重點）</b></p>
           <p>個股頁把名稱、價格和持股摘要收短，手機打開第一屏就看得到 K 線。會員的總覽先看加權指數與走勢，再看資料狀態；市場總覽改放 20 日 K 線，盤中說明只留一則。</p>
           <p>會員頁不再出現空的「訊號」欄位與卡片；使用說明另寫會員版五個步驟，名詞說明補 15 個詞（還原價、KD、MACD、本益比、券資比、未平倉等）。</p>
@@ -16860,12 +16863,21 @@ function renderPerf(wr){
   const curve=(wr.equity_curve||[]).map(p=>typeof p==='object'?p.balance:p).filter(Boolean);
   {const cv=document.getElementById('equity-chart'),ph=document.getElementById('eq-empty');if(cv){cv.style.display=curve.length>1?'':'none';}
    if(!ph&&cv&&curve.length<=1){const d=document.createElement('div');d.id='eq-empty';d.className='eq-empty';d.textContent='已平倉交易累積到足夠筆數後，這裡會顯示資金曲線。';cv.parentNode.appendChild(d);}else if(ph&&curve.length>1){ph.remove();}}
-  if(curve.length>1&&typeof Chart!=='undefined'){   /* ★ 2026-12-03：圖表套件改 defer；外部 CDN 被擋時頁面其餘照常 */
+  if(curve.length>1)eqChartLib().then(ok=>{if(!ok||!document.getElementById('equity-chart'))return;   /* 12/27：圖表套件用到才下載；外部 CDN 被擋時頁面其餘照常 */
     const ctx=document.getElementById('equity-chart').getContext('2d');
     if(_eqChart)_eqChart.destroy();
     _eqChart=new Chart(ctx,{type:'line',data:{labels:(wr.equity_curve||[]).map((p,i)=>(p.date||'').slice(5)||'起始'),datasets:[{data:curve,borderColor:_cv('--ink'),backgroundColor:_cv('--ink')+'12',borderWidth:1.5,pointRadius:0,fill:true,tension:0.25}]},
       options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>'資金 TWD '+Math.round(c.parsed.y).toLocaleString()}}},scales:{x:{display:true,ticks:{color:_cv('--t3'),font:{size:12},maxTicksLimit:6},grid:{display:false}},y:{ticks:{color:_cv('--t3'),font:{size:12},callback:v=>v.toLocaleString()},grid:{color:_cv('--line')}}}}});
-  }
+  });
+}
+
+/* 資金曲線用的圖表套件（60 KB）：只有這張圖用到，第一次要畫時才載入；載入失敗下次再試 */
+let _eqLib=null;
+function eqChartLib(){
+  if(typeof Chart!=='undefined')return Promise.resolve(true);
+  return _eqLib||(_eqLib=new Promise(ok=>{const e=document.createElement('script');e.src='https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js';
+    e.integrity='sha512-ZwR1/gSZM3ai6vCdI+LVF1zSq/5HznD3ZSTk7kajkaj4D292NLuduDCO1c/NT8Id+jE58KYLKT7hXnbtryGmMg==';e.crossOrigin='anonymous';e.referrerPolicy='no-referrer';
+    e.onload=()=>ok(true);e.onerror=()=>{_eqLib=null;e.remove();ok(false);};document.head.appendChild(e);}));
 }
 
 function renderSidebar(d){

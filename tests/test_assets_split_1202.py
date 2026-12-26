@@ -20,9 +20,9 @@ def test_split_keeps_order_and_content():
     st = [b for b in blocks if b[0] == "style" and b[1] < head_end][1:]
     assert files[css][0].decode() == "\n".join(html[b[2]:b[3]] for b in st)
     assert shell[:shell.find("</head>")].count("<style") == 1                # head 只剩最前面的小樣式
-    # 主題初始化腳本、Chart.js（含 SRI）、尾端小腳本都保留在殼裡且順序不變
-    assert "chart.umd.js" in shell and "integrity=" in shell
-    assert shell.find("chart.umd.js") < shell.find(f"/assets/{css}") < shell.find("</head>") < shell.find(f"/assets/{js}")
+    # 主題初始化腳本、尾端小腳本都保留在殼裡且順序不變；Chart.js 12/27 起用到才載入（含 SRI），不在殼裡
+    assert "chart.umd.js" not in shell and "chart.umd.js" in files[js][0].decode() and "e.integrity='sha512-" in files[js][0].decode()
+    assert shell.find(f"/assets/{css}") < shell.find("</head>") < shell.find(f"/assets/{js}")
     assert re.fullmatch(r"dash\.[0-9a-f]{12}\.js", js)
 
 

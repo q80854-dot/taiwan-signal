@@ -16,3 +16,5 @@ APScheduler==3.11.4
 anthropic==2.24.0
 # 2026-12-24 交易安全中心（S 階段）：TOTP 種子以 AES-GCM 加密保存（trading_auth.py）。
 cryptography==51.0.1
+# 2026-12-27：首頁主程式與樣式預先壓縮（assets.py）；沒裝時照送原檔，不影響功能。
+Brotli==1.2.1
