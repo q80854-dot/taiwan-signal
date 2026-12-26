@@ -319,6 +319,15 @@ def test_profiler_tick_returns_at_once_and_runs_one_at_a_time(monkeypatch):
     assert prof.tick() is False                                   # 沒有掃描就不取樣
 
 
+def test_profiler_ticks_do_not_flood_the_log():
+    import logging
+    job = lambda i: type("Job", (), {"id": i})()
+    rec = lambda lv, j: logging.LogRecord("apscheduler.executors.default", lv, "", 0, 'Job "%s"', (j,), None)
+    assert prof.quiet(rec(logging.INFO, job("data_engine_prof"))) is False
+    assert prof.quiet(rec(logging.ERROR, job("data_engine_prof"))) is True
+    assert prof.quiet(rec(logging.INFO, job("daily_scan"))) is True
+
+
 # ── 站主頁面彙整 ──
 def test_owner_report_summarises_without_inventing(monkeypatch):
     from engine import report

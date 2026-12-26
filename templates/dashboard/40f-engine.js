@@ -9,7 +9,7 @@ function _engRow(d){const l=d.last;
   const body=[(l.missing||[]).length?`<p><b>說不出原因的缺漏：</b>${l.missing.map(escH).join('、')}${l.n_missing>l.missing.length?` 等 ${_engN(l.n_missing)} 項`:''}</p>`:'',
     ex.length?`<p><b>有官方原因：</b>${ex.map(([k,n])=>`${escH(k)} ${_engN(n)} 項`).join('、')}</p>`:'',
     (l.notes||[]).length?`<p>${l.notes.map(escH).join('；')}</p>`:'',l.raw_skipped?`<p><b>原始檔沒有保存：</b>${escH(l.raw_skipped)}</p>`:'',
-    l.last_error?`<p><b>最近一次沒拿到：</b>${escH(l.last_error)}</p>`:'',
+    l.last_miss?`<p><b>最近一次沒拿到：</b>${escH(l.last_miss)}</p>`:'',
     `<p>最後檢查 ${escH(String(l.checked_at||'—').slice(5,16).replace('T',' '))}；官方版本 ${_engN(l.versions)} 個；${l.settled?'隔天複查相同，視為定案':'還沒通過隔天複查'}。</p>`].join('');
   const hist=(d.recent||[]).map(r=>{const s=_ENG_ST[r.status]||[r.status,'unknown'];return `<i class="crw-dot" data-st="${{warn:'late',unknown:'none'}[s[1]]||s[1]}" title="${escH(r.date)} ${escH(s[0])}"></i>`;}).join('');
   return `<li class="eng-row"><details><summary><span class="eng-line"><span class="crw-st" data-st="${st[1]}">${escH(st[0])}</span><b>${escH(d.name)}</b></span>`

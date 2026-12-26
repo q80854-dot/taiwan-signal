@@ -17,7 +17,7 @@ def _day(r: Dict) -> Dict:
             "n_missing": r["n_missing"], "missing": (miss + old)[:20],
             "explained": {k: v.get("n") for k, v in (d.get("explained") or {}).items()}, "notes": d.get("notes") or [],
             "versions": r["versions"], "checked_at": r["checked_at"], "settled": bool(r["settled_at"]),
-            "last_error": r["last_error"], "raw_skipped": d.get("raw_skipped")}
+            "last_miss": r["last_error"], "raw_skipped": d.get("raw_skipped")}
 
 
 def datasets() -> List[Dict]:

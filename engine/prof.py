@@ -103,6 +103,12 @@ def _run() -> Optional[Dict]:
         _busy.release()
 
 
+def quiet(record) -> bool:
+    """日誌過濾：取樣排程每 10 秒的「開始／完成」（INFO）不寫，警告與錯誤照寫。"""
+    a = record.args
+    return not (record.levelno < logging.WARNING and isinstance(a, tuple) and a and getattr(a[0], "id", None) == "data_engine_prof")
+
+
 def tick() -> bool:
     """排程每 10 秒叫一次，立刻返回：有掃描在跑、還沒有人在取樣，就另開一條執行緒取樣。
     不可在排程工作裡直接取樣——會占住排程執行緒整場掃描，並觸發「上一輪還沒結束」告警。"""

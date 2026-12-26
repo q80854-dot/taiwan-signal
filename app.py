@@ -373,6 +373,7 @@ def setup_scheduler():
             scheduler.add_job(job_data_engine, CronTrigger(hour=int(_s[:2]), minute=int(_s[2:]), day_of_week="mon-sat", timezone=TZ_TAIPEI), args=[_s], id=f"data_engine_{_s}", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
         scheduler.add_job(job_data_engine_audit, CronTrigger(hour="0-5", minute="11,41", timezone=TZ_TAIPEI), id="data_engine_audit", replace_existing=True, max_instances=1, coalesce=True)
     if _prof.enabled():
+        logging.getLogger("apscheduler.executors.default").addFilter(_prof.quiet)      # 每 10 秒一次的「開始／完成」不寫日誌
         scheduler.add_job(_prof.tick, "interval", seconds=10, id="data_engine_prof", replace_existing=True, max_instances=1, coalesce=True)
     # 全球市場看板：全球/美股在台灣晚上到清晨才交易，所以不分平日假日、全天每 10 分鐘預熱一次；開機後 75 秒先暖一次。
     scheduler.add_job(job_world_warm, "interval", minutes=10, id="world_warm", replace_existing=True, max_instances=1, coalesce=True)
