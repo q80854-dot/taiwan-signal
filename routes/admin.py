@@ -435,6 +435,24 @@ def api_admin_crawler():
         return jsonify({"error": "抓取監控暫時讀不到"}), 503
 
 
+@_core.app.route("/api/admin/engine")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_engine():
+    """2026-12-26 資料引擎（站主專用，只讀）：各資料日的完整性、官方前後版本差異、資料盤點結果、掃描剖析。"""
+    try:
+        from engine import observe, prof, store as es
+        from state_store import store
+        if not (observe.enabled() or prof.enabled()):         # 未啟用時不建表、不讀寫任何東西
+            return jsonify({"enabled": False, "profile_enabled": False})
+        return jsonify({"enabled": observe.enabled(), "profile_enabled": prof.enabled(), "raw_mb": round(es.raw_usage_mb(), 1),
+                        "days": es.days(120), "changes": es.changes(100), "audit": store.get_meta("engine_audit", None),
+                        "scan_profile": store.get_meta("engine_scan_profile", None)})
+    except Exception as e:
+        _core.logger.warning(f"api_admin_engine: {e}")
+        return jsonify({"error": "資料引擎紀錄暫時讀不到"}), 503
+
+
 def _crawler_view_expire():
     """站主按了回饋／決定後，監控頁下一次讀取要看到新狀態：把 15 秒內的暫存標成過期（仍保留當沿用備份）。"""
     try:

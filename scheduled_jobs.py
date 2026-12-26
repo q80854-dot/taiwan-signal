@@ -2756,6 +2756,32 @@ def job_research_snapshot_boot():
         logger.error(f"job_research_snapshot_boot: {e}", exc_info=True)
 
 
+def job_data_engine(slot):
+    """12/26 資料引擎（只記錄）：抓官方原始檔、記錄版本差異與完整性；不寫正式資料表。環境變數 DATA_ENGINE_OBSERVE=1 才會排程。
+    記憶體吃緊或掃描進行中就跳過本輪（下一個時段會再抓）。"""
+    try:
+        from scanner import scanner
+        if _mem_hold("資料引擎") or scanner.is_scanning:
+            logger.info(f"資料引擎 {slot}：記憶體吃緊或掃描中，跳過本輪")
+            return
+        from engine import observe
+        observe.run_slot(slot)
+    except Exception as e:
+        logger.error(f"job_data_engine {slot}: {e}", exc_info=True)
+
+
+def job_data_engine_audit():
+    """12/26 正式資料唯讀盤點，分次執行；全部完成後每次只讀一筆進度就結束。"""
+    try:
+        from scanner import scanner
+        if _mem_hold("資料盤點") or scanner.is_scanning:
+            return
+        from engine import audit
+        audit.step()
+    except Exception as e:
+        logger.error(f"job_data_engine_audit: {e}", exc_info=True)
+
+
 def job_refresh_universe_if_stale():
     """官方日行情的日期若落後（例如 16:00 抓到時證交所還沒更新），收盤後每小時補抓。"""
     try:
