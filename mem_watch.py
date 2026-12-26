@@ -414,6 +414,9 @@ def _daily_add(rule: str, i: int, ms: float, now: Optional[float], cls: str = "u
 
 def flush_daily(store=None) -> int:
     """排程呼叫：把這個程序的每日分布寫進 meta；回傳寫入份數。失敗只記日誌。"""
+    if store is None:                                   # 12/27：順便寫入「不合理 K 棒」的暫存（barwatch 自己不丟例外）
+        from engine import barwatch
+        barwatch.flush()
     try:
         if store is None:
             from state_store import store

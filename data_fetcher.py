@@ -2651,6 +2651,8 @@ def fetch_foreign_total_flow() -> Dict:
         out = _foreign_from_finmind(exp)
         if out:
             logger.warning(f"外資金額：證交所 BFI82U 取不到 {exp}，改用 FinMind 同日資料")
+            import fallback_recon
+            fallback_recon.note("foreign", exp, out.get("amounts") or {})      # 12/27：記一筆，等官方原始檔到了再對帳
     if not out:
         logger.error(f"外資金額：BFI82U 與 FinMind 皆取不到 {exp} 的資料，本次標為取不到")
         return {}
@@ -2890,6 +2892,8 @@ def fetch_margin_change() -> Dict:
             if parsed:
                 src = "finmind"
                 logger.warning(f"margin_change：證交所 MI_MARGN 取不到（{www_err or last_reason}），改用 FinMind {parsed[2]} 資料")
+                import fallback_recon
+                fallback_recon.note("margin", parsed[2], {"prev": parsed[0], "today": parsed[1]})
             elif www_err:
                 return _cache_set("margin_change_fail", _margin_fail(www_err))
         if not parsed:

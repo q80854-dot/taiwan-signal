@@ -181,7 +181,7 @@ def api_public_summary():
             out["index_stale"] = True
             out["index_fetched_at"] = _lg.get("fetched_at")
             _core._mark_stale()            # 12/22：指數走勢沿用上一份 → X-Data-Stale
-        out["index"] = [{"d": d, "o": o, "h": h, "l": l, "c": c} for d, o, h, l, c in _pts][-20:]
+        out["index"] = [{"d": d, "o": o, "h": h, "l": l, "c": c} for d, o, h, l, c in _pts][-40:]   # 12/27：未登入頁的可操作 K 線要 20 日均線，給近兩個月
     except Exception as e:
         out["index"] = []; _core.logger.warning(f"public summary index: {e}")
     try:

@@ -16,6 +16,13 @@ function _crwSpeed(d){const el=document.getElementById('crw-speed'),n=document.g
   const no=rs.filter(x=>!x[1].n);
   el.innerHTML=`<ul class="crw-spd">${has.map(x=>_crwSpeedRow(x[0],x[1])).join('')}</ul>`
     +(no.length?`<details class="crw-help"><summary>還沒有紀錄的來源（${no.length}）</summary>${no.map(x=>escH(x[0]+'：'+x[1].name)).join('、')}。備援只有主來源失敗時才會用到。</details>`:'');}
+/* 12/27 備援事後對帳：官方抓不到而改用 FinMind 的數字，事後和官方原始檔比；沒有官方檔就寫等待，不寫一致 */
+const _CRW_FB={wait:'等官方檔',pass:'一致',fail:'不一致',no_official:'沒有官方檔可對'};
+function _crwFb(f){
+  if(!f||f.error)return '<p class="crw-none">對帳紀錄暫時讀不到。</p>';
+  const a=(f.items||[]).map(x=>`<li><time>${escH(_CRW_FB[x.status]||x.status)}</time><span><b>${escH(x.name)}</b> ${escH(x.date)}${x.text?'：'+escH(x.text):''}</span></li>`)
+    .concat((f.bars||[]).map(x=>`<li><time>${x.diff?'不一致':x.same?'一致':'等官方檔'}</time><span><b>個股日 K</b> ${escH(x.date)}：用備援補的 ${escH(String(x.n))} 根，${escH(String(x.same))} 根一致、${escH(String(x.diff))} 根不同${x.wait?`、${escH(String(x.wait))} 根等官方檔`:''}${(x.bad||[]).length?'（'+x.bad.map(b=>escH(b.code)).join('、')+'）':''}</span></li>`));
+  return a.length?`<ul class="crw-log">${a.join('')}</ul>`:'<p class="crw-none">近期沒有用到需要對帳的備援資料。</p>';}
 function _crwQuality(d){const el=document.getElementById('crw-q'),n=document.getElementById('crw-q-n');if(!el)return;const q=d.quality;
   if(!q){el.innerHTML='<p class="crw-none">—</p>';return;}
   if(n)n.textContent=`近 ${q.days||14} 天・${q.attempts||0} 次請求`;
@@ -39,6 +46,7 @@ function _crwQuality(d){const el=document.getElementById('crw-q'),n=document.get
     +'<h4 class="crw-h4">資料缺漏最多</h4>'
     +((q.incomplete||[]).length?'<ul class="crw-log">'+q.incomplete.map(t=>`<li><time>${_crwP(t.complete_pct)}</time><span><b>${escH(t.name)}</b>：缺 ${escH(String(t.missing_days))} 個交易日</span></li>`).join('')+'</ul>'
       :'<p class="crw-none">開始記錄後的交易日都有拿到。</p>')
+    +'<h4 class="crw-h4">備援事後對帳</h4>'+_crwFb(d.fallback)
     +'<h4 class="crw-h4">本站自己的防爬保護</h4>'
     +(sg.rate_limit?`<p class="crw-help">每個 IP 每分鐘最多 ${escH(String(sg.rate_limit))} 次、重查詢 ${escH(String(sg.heavy_limit))} 次，超過回 429；反覆被拒的來源暫時封鎖。這次啟動後：限流 ${escH(String(sg.limited||0))} 次、封鎖 ${escH(String(sg.banned||0))} 次、參數不合格 ${escH(String(sg.bad_param||0))} 次。</p>`:'<p class="crw-none">—</p>')
     +'</div></div>';}

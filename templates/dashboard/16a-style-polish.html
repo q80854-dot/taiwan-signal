@@ -235,5 +235,11 @@ html[data-theme] body #v4o-attn-card>.o-cb{padding-top:8px;padding-bottom:14px}
 /* ── 14. 策略學習頁統計卡（2026-12-22）：桌機 4 欄、平板與手機 2 欄（17a 行內預設 4 欄，這裡只在較窄時改 2 欄） ── */
 @media(max-width:1024px){html[data-theme]:not(.force-desktop) body #lr-progress.lr-kpg{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
 html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+/* ── 15. 卡片分級（2026-12-27）：每頁只有一張主卡（標題較大、保留陰影），其餘是次卡（標題較小、只留細框），先看哪裡一眼可辨。不改內容與順序 ── */
+html[data-theme] body :is(#page-overview,#page-market,#page-marketoverview,#page-radar,#page-perf) .o-card{--card-sh:0 0 0 1px var(--line)}
+html[data-theme] body :is(#page-overview,#page-market,#page-marketoverview,#page-radar,#page-perf) .o-card .o-ch h2{font-size:16px!important;font-weight:600!important}
+html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8){--card-sh:0 0 0 1px var(--line-2,var(--line)),0 10px 28px -18px rgba(16,24,40,.35)}
+html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8) .o-ch h2{font-size:20px!important;font-weight:700!important;letter-spacing:-.01em}
+@media(max-width:760px){html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8) .o-ch h2{font-size:18px!important}}
 </style>
 </head>
