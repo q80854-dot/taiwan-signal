@@ -590,7 +590,7 @@ function v5Recent(code,name){
 }
 function v5Render(el,d){
   if(!d.info)throw new Error('no info');
-  _v5.d=d;_v5.fm=null;_v5.tab=_v5.tab||'ov';_v5.aiNode=null;v5KlInit();   /* 換股票：K 線縮放歸位、疊圖／副圖用個人設定 */
+  _v5.d=d;_v5.fm=null;_v5.tab=_v5.tab||'ov';_v5.aiNode=null;v5KlInit();   /* 換股票：沿用原本看的區間與日期、疊圖／副圖用個人設定 */
   const info=d.info,q=d.quote||{},o=d.ohlcv||{},n=(o.closes||[]).length;
   /* 2026-12-02（第三方審查：2891 昨收顯示成現價／Codex 根因 4）：昨收必須和頁首報價是「同一天」的基準。
      ① 單檔報價與頁首同日 → 用它的昨收；② 官方有「漲跌」→ 收盤 − 漲跌；③ K 線裡找到頁首那一天 → 用前一根；

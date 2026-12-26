@@ -27,7 +27,16 @@
 #v5-drtx{flex:1 1 200px;min-width:0;height:36px;box-sizing:border-box;padding:0 10px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--ink);font:400 14px/1 var(--sans)}
 #v5-drbar .dr-note{margin:4px 0;font:400 12.5px/1.6 var(--sans);color:var(--amber)}
 #v5-drbar .dr-note button{border:0;background:none;padding:6px;color:var(--ink);text-decoration:underline;font:inherit;cursor:pointer}
+/* 圖表範本與比較 */
+.kl-re{border:0;background:none;padding:4px;color:var(--ink);text-decoration:underline;font:inherit;cursor:pointer}
+.lay-add{display:flex;gap:8px;padding:0 16px 10px}
+.lay-add input{flex:1;min-width:0;height:40px;box-sizing:border-box;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--s2);color:var(--ink);font:400 14px/1 var(--sans)}
+#kli-dlg .dr-a{flex:none;height:40px;padding:0 14px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--ink);font:500 13px/1 var(--sans);cursor:pointer}
+#kli-dlg .dr-a:disabled{opacity:.5}#kli-dlg .dr-ok{background:var(--ink);border-color:var(--ink);color:var(--s1)}#kli-dlg .dr-x{color:var(--kl-err)}
+.lay-row{display:flex;align-items:center;gap:8px;padding:10px 4px;border-bottom:1px solid var(--line)}
+.lay-row>div{flex:1;min-width:0}.lay-row b{display:block;font:600 14px/1.4 var(--sans);color:var(--ink);overflow-wrap:anywhere}.lay-row small{display:block;font:400 12px/1.5 var(--sans);color:var(--t3)}
 @media (max-width:640px){
+  .lay-add input{font-size:16px;height:44px}#kli-dlg .dr-a{height:44px}
   #v5-drbar{scroll-margin-top:170px;padding:0 16px}
   #v5-drbar .dr-t{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
   #v5-drbar .dr-t button{min-width:0;padding:4px 0}

@@ -71,10 +71,11 @@ def test_fin_map_all_fail_keeps_whole_old_cache_stale(monkeypatch):
 def test_partial_stale_uses_short_ttl(monkeypatch):
     monkeypatch.setattr(op, "_cache", {})
     data = {"2330": {"a": 1}, "6488": {"a": 2, "_stale_at": 1.0}}
-    op._cached_meta("income", 86400, lambda: data)
-    assert op._cache["income"]["ttl"] == op._PARTIAL_TTL
-    op._cached_meta("balance", 86400, lambda: {"2330": {"a": 1}})
-    assert "ttl" not in op._cache["balance"]
+    # 12/26：用測試專屬的鍵。別的測試留下的背景抓取會寫 income／balance，整套一起跑時偶爾蓋掉這裡的內容
+    op._cached_meta("t_partial", 86400, lambda: data)
+    assert op._cache["t_partial"]["ttl"] == op._PARTIAL_TTL
+    op._cached_meta("t_full", 86400, lambda: {"2330": {"a": 1}})
+    assert "ttl" not in op._cache["t_full"]
 
 
 def test_margin_narrative_requires_contiguous_dates(monkeypatch):

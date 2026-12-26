@@ -39,10 +39,11 @@ function v5Chart(){
     return ovRaw(k).map(([n,a,c,dash,thin],j)=>{const st=b==='ma'?klSt('ma'+_mas[j],0):klSt(k,['boll','dc','kc','env'].includes(b)?(j===1?1:0):j);return [n+tag,a,st.c||c,dash,thin,st.w];});};
   /* 多個疊圖同時畫：線型（均線、EMA、布林、通道、一目）與點狀（SAR）分開；圖例依序列出全部 */
   const ovl=ovs.filter(k=>klB(k)!=='sar').flatMap(ovSet),sarL=ovs.filter(k=>klB(k)==='sar').flatMap(ovSet),legL=ovl.concat(sarL);
+  const cmpD=v5CmpNow(bars);   /* 疊加比較（35e） */
   const volMain=!subs.includes('vol');   /* 下方已有成交量窗格時，主圖底部不再重複畫淡色量柱 */
   const sr=((_v5.d||{}).indicators||{}).support_resistance||{},sg=(_v5.d||{}).active_signal;
   const lv=per==='d'?[[sr.nearest_resistance,'壓','var(--chart-up)'],[sr.nearest_support,'撐','var(--ok)'],[sg&&sg.stop_loss,'損','var(--chart-down)']].filter(x=>x[0]!=null&&isFinite(x[0])):[];
-  const vals=[...bars.map(x=>x.h),...bars.map(x=>x.l),...legL.flatMap(o=>o[1].filter(v=>v!=null))];
+  const vals=[...bars.map(x=>x.h),...bars.map(x=>x.l),...legL.flatMap(o=>o[1].filter(v=>v!=null)),...(cmpD.a||[]).filter(v=>v!=null)];
   const lo0=Math.min(...vals),hi0=Math.max(...vals),pad=(hi0-lo0)*.04||1,lo=Math.max(lo0-pad,lo0>0?lo0*0.5:lo0-pad),hi=hi0+pad;
   /* 對數座標：長區間（例如 5 年）漲幅大時，用比例看比較不失真；價格須為正 */
   /* 主圖高度 MH（一般 240；全螢幕時把剩下的高度都給主圖），YB＝主圖底部座標 */
@@ -75,6 +76,7 @@ function v5Chart(){
   else svg+=bars.map((x,i)=>{const col=x.c>=x.o?'var(--chart-up)':'var(--chart-down)',t=y(Math.max(x.o,x.c)),b=y(Math.min(x.o,x.c)),vh=x.v/vmax*44;
     return `<path d="M${cx(i).toFixed(1)} ${y(x.h).toFixed(1)}V${y(x.l).toFixed(1)}" style="stroke:${col}" class="nv"/><rect x="${(cx(i)-bw/2).toFixed(1)}" y="${t.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,b-t).toFixed(1)}" style="fill:${col}"/>${volMain?`<rect x="${(cx(i)-bw/2).toFixed(1)}" y="${(YB+62-vh).toFixed(1)}" width="${bw.toFixed(1)}" height="${vh.toFixed(1)}" style="fill:${col};opacity:.28"/>`:''}`;}).join('');
   svg+=ovl.map(([n,a,c,dash,thin,w])=>`<path d="${pd(a,y)}" style="fill:none;stroke:${c};stroke-width:${w||(thin?1:1.5)}${dash?';stroke-dasharray:4 3':''}" class="nv"/>`).join('')
+    +(cmpD.a?`<path d="${pd(cmpD.a,y)}" style="fill:none;stroke:var(--ink);stroke-width:1.6;stroke-dasharray:6 3" class="nv"/>`:'')
     +sarL.map(([n,a,c])=>`<path d="${a.map((v,i)=>v==null?'':`M${(cx(i)-1.6).toFixed(1)} ${y(v).toFixed(1)}a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0`).join('')}" style="fill:${c}"/>`).join('');
   // ★ 2026-11-11 P2-D B06（事件定位）：日 K 標本檔訊號事件（全為真實紀錄，無資料即不畫）。
   //   ▲/▼＝訊號日（多/空；價格＝訊號日收盤，來源：系統訊號紀錄）；◆＝結案日（依結算規則）。
@@ -166,7 +168,7 @@ function v5Chart(){
   svg+=dts.map((j,k)=>{const dd=bars[j].d;return `<text data-kx="${k?cx(j).toFixed(1):'14'}" x="${k?cx(j).toFixed(1):'2'}" y="446" text-anchor="${k?'middle':'start'}">${v5E(per==='m'||(_yr&&N>130)?dd.slice(0,7).replace('-','/'):dd.slice(5,10).replace('-','/'))}</text>`;}).join('').replace(/ y="446"/g,` y="${yDate}"`);
   // 圖例：預設顯示畫面最右一根；十字線移動時改顯示游標那一根（開高低收、漲跌、各指標同一天）
   const dlab=d=>per==='m'?d.slice(0,7).replace('-','/'):(N>130||_yr?d.replace(/-/g,'/'):d.slice(5).replace('-','/'));
-  const legAt=i=>legL.map(([n,a,c])=>`<span><i style="background:${c}"></i>${n} <b>${v5F(a[i])}</b></span>`).join('');
+  const legAt=i=>legL.map(([n,a,c])=>`<span><i style="background:${c}"></i>${n} <b>${v5F(a[i])}</b></span>`).join('')+cmpD.leg(i);
   const slegAt=i=>{panes.forEach((P,j)=>{const el=document.getElementById('v5-sl'+j);if(el)el.innerHTML=paneLegAt(P,i);});return '';};
   const ib=i=>{const x=bars[i],pv=off+i>0?all[off+i-1].c:null,ch=pv!=null?x.c-pv:null,cc=ch==null||ch===0?'':ch>0?'up':'down';
     return `<span>${v5E(dlab(x.d))}</span><span>開 <b>${v5F(x.o)}</b></span><span>高 <b class="up">${v5F(x.h)}</b></span><span>低 <b class="down">${v5F(x.l)}</b></span><span>收 <b>${v5F(x.c)}</b></span>${ch==null?'':`<span>漲跌 <b class="${cc}">${v5S(ch,2)}（${v5SP(ch/pv*100,2)}）</b></span>`}<span>量 <b>${v5F(x.v,0)}</b> 張</span>`;};
@@ -188,6 +190,7 @@ function v5Chart(){
     +(subs.length<subMax?`<label class="r-sel"><span>＋副圖</span><select onchange="v5SubAdd(this.value)" aria-label="新增副圖指標"><option value="">選擇指標</option>${KL_SUBS.filter(([k])=>!(_v5.subs||[]).includes(k)).map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select></label>`:`<span class="kl-note">副圖最多 ${subMax} 個${_nar?'（手機）':''}</span>`)
     +(subHid.length?`<span class="kl-note">${subHid.map(k=>SUBN[k]||k).join('、')} 只在桌機顯示</span>`:'')+`</div>`;
   const subSel=subChips;
+  const cmpSel=sel('比較','疊加比較','v5CmpSet(this.value)',v5CmpOpts(),_v5.cmp&&_v5.cmp.id!==(_v5.d||{}).code?_v5.cmp.id:'')+`<div class="r-tl">${btn(0,'範本','v5LayOpen()','圖表範本：存下或套用一組圖表設定')}</div>`;
   /* 窄螢幕：區間、疊圖改下拉選單，控制列從 5 行壓到 3 行，不把 K 線推出第一個畫面 */
   /* 2026-12-24 P0-1：區間按鈕直接印該區間的漲跌（同一份還原價，最新一根對 n 根之前；「全部」對第一根）。
      算不出（缺價、基準為 0）就不印，不補值。 */
@@ -199,10 +202,10 @@ function v5Chart(){
   const ctl=_nar
     ?v5Tl('per',[['d','日'],['w','週'],['m','月']],per)+sel('區間','顯示區間','v5Rng(+this.value)',_rgItems,rgCur)
       /* 12/26 UX-6：手機只留週期、區間、指標；縮放、疊圖、副圖收進「圖表工具」，K 線往上移到第一屏 */
-      +kliBtn+`<details class="kl-more"${window._v5Tools?' open':''} ontoggle="window._v5Tools=this.open"><summary>圖表工具</summary><div>${zoom}${ovTg}${subSel}</div></details>`
+      +kliBtn+`<details class="kl-more"${window._v5Tools?' open':''} ontoggle="window._v5Tools=this.open"><summary>圖表工具</summary><div>${cmpSel}${zoom}${ovTg}${subSel}</div></details>`
     :v5Tl('per',[['d','日'],['w','週'],['m','月']],per)
       +`<div class="r-tl" title="括號內為該區間漲跌（還原價，含除權息）">${RG.map(([n,t])=>btn(rgCur===n,_rgLab(n,t),`v5Rng(${n})`)).join('')}</div>`
-      +zoom+kliBtn+ovTg+subSel;
+      +zoom+kliBtn+cmpSel+ovTg+subSel;
   document.querySelectorAll('.v5-ctl').forEach(c=>c.innerHTML=ctl);
   const more=N<all.length,hint=more?(_nar?'左右滑動平移・兩指縮放・點一下看數值':'拖曳平移・雙擊回預設・Ctrl／⌘＋滾輪縮放・方向鍵也可以'):'';
   const top=`<span id="v5-ibx" style="display:contents">${ib(N-1)}</span><span style="flex:1"></span>${evn?'<span style="color:var(--t3)">▲▼ 訊號日 · ◆ 結案日（滑過看定義）</span>':''}${dvSvg?`<span style="color:var(--t3)">息／權＝除息／除權日（近 ${dvN} 次股利紀錄）</span>`:''}<span id="v5-ovl" style="display:contents">${legAt(N-1)}</span>`;
@@ -227,6 +230,7 @@ function v5Chart(){
   }
   sv.querySelector('#v5-hit').style.cursor=more?'grab':'crosshair';
   v5XHide();v5DrDraw();
+  _v5._vw={per,zn:_v5.zn,a:bars[0].d,b:_v5.zend?bars[N-1].d:null};
 }
 /* 十字線：直線＋橫線，價格軸浮出價格、時間軸浮出日期，圖例同步顯示那一根（TradingView 式）；只改幾個屬性，不重畫整張圖 */
 function v5XAt(sv,cxp,cyp){const R=_v5._r;if(!R)return;const r=sv.getBoundingClientRect();if(!r.width)return;

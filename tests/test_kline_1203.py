@@ -98,12 +98,12 @@ def test_crosshair_updates_legends_without_redraw():
     assert "a[i]==null?'—'" in chart                        # 那一根沒有數值就顯示「—」，不補值
 
 
-def test_new_stock_resets_zoom_and_uses_prefs():
+def test_new_stock_keeps_dates_and_uses_prefs():     # 12/26 站主：換股換週期保留所選日期（原本是縮放歸位）
     s = _dash()
     render = s[s.index("function v5Render(el,d){"):s.index("function v5Render(el,d){") + 400]
     assert "v5KlInit();" in render
     init = _fn(s, "function v5KlInit(){", "}\n")
-    assert "_v5.zn=null" in init and "_v5.zend=0" in init
+    assert "v5Keep();" in init and "if(g==='per')v5Keep();" in s
 
 
 def test_kline_prefs_synced_and_reset():
@@ -296,7 +296,7 @@ def test_prefs_only_synced_for_logged_in_and_merged():
 
 def test_weekly_monthly_drop_partial_first_bucket():
     s = _dash()
-    bars = s[s.index("function v5Bars(per){"):s.index("function v5Bars(per){") + 1500]
+    bars = s[s.index("function v5Bars(per,dd){"):s.index("function v5Bars(per,dd){") + 1500]
     assert "if(out.length>1)out.shift();" in bars                # 第一根週／月 K 資料不完整，不畫
 
 

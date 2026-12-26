@@ -12,6 +12,7 @@ from typing import List, Optional, Tuple
 
 POINTS = {"tl": 2, "ray": 2, "h": 1, "v": 1, "ch": 3, "rect": 2, "fib": 2, "txt": 1}   # 圖形 → 錨點數
 MAX_ITEMS, MAX_BYTES, MAX_CODES, MAX_TEXT = 50, 16 * 1024, 300, 80
+LAYOUTS, MAX_LAYOUTS = "__LAYOUTS", 10    # 圖表範本借用同一張表，代號用不可能是股票的固定字串
 COLORS, WIDTHS = 9, 3                      # 顏色編號 0～8（前端 KL_PAL）、粗細 1～3
 _CTRL = re.compile(r"[\x00-\x1f\x7f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]")
 
@@ -70,6 +71,32 @@ def clean(items) -> List[dict]:
     return out
 
 
+def clean_layouts(items, kline) -> List[dict]:
+    """圖表範本（最多 10 組）。kline(s)＝會員偏好用的同一個清洗函式，指標設定字串前後端規則一致。"""
+    if not isinstance(items, list) or len(items) > MAX_LAYOUTS:
+        raise Bad(f"範本最多 {MAX_LAYOUTS} 組")
+    out, names = [], set()
+    for it in items:
+        if not isinstance(it, dict):
+            raise Bad("範本格式不正確")
+        n = _CTRL.sub("", str(it.get("n") or "")).strip()
+        k = kline(it.get("k")) if isinstance(it.get("k"), str) else ""
+        zn, cmp_ = it.get("zn"), it.get("cmp")
+        if not n or len(n) > 20 or n in names:
+            raise Bad("範本名稱要 1～20 個字，而且不能重複")
+        if not k or k != it["k"] or it.get("per") not in ("d", "w", "m"):
+            raise Bad("範本格式不正確")
+        if zn is not None and (isinstance(zn, bool) or not isinstance(zn, int) or not (zn == 0 or 10 <= zn <= 5000)):
+            raise Bad("範本格式不正確")
+        if cmp_ is not None:
+            if not isinstance(cmp_, dict) or not re.fullmatch(r"[0-9A-Z]{4,7}", str(cmp_.get("id") or "")):
+                raise Bad("範本格式不正確")
+            cmp_ = {"id": cmp_["id"], "n": (_CTRL.sub("", str(cmp_.get("n") or "")).strip() or cmp_["id"])[:20]}
+        names.add(n)
+        out.append({"n": n, "k": k, "per": it["per"], "zn": zn, "cmp": cmp_})
+    return out
+
+
 def load(conn, sub: str, code: str) -> dict:
     r = conn.execute("SELECT data, rev FROM member_drawings WHERE sub=? AND code=?", (sub, code)).fetchone()
     if not r:
@@ -88,7 +115,7 @@ def save(conn, sub: str, code: str, rev: int, items: List[dict], now: str) -> Tu
             return "ok", {"rev": rev + 1}
         return "conflict", load(conn, sub, code)
     if not conn.execute("SELECT 1 FROM member_drawings WHERE sub=? AND code=?", (sub, code)).fetchone():
-        n = dict(conn.execute("SELECT COUNT(*) AS n FROM member_drawings WHERE sub=? AND data<>'[]'", (sub,)).fetchone())["n"]
+        n = dict(conn.execute("SELECT COUNT(*) AS n FROM member_drawings WHERE sub=? AND data<>'[]' AND code<>?", (sub, LAYOUTS)).fetchone())["n"]
         if n >= MAX_CODES:
             return "full", None
     cur = conn.execute("INSERT INTO member_drawings (sub, code, data, rev, updated_at) VALUES (?, ?, ?, 1, ?) "

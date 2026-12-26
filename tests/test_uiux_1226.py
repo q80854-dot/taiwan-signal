@@ -78,8 +78,8 @@ def test_news_page_is_a_clickable_list():
 
 def test_mobile_kline_tools_collapsed_and_tabbar_has_instrument():
     js, body = dashboard_part("35a-research-v5-chart.js"), dashboard_part("17-body-pages.html")
-    assert '<details class="kl-more"' in js and "${zoom}${ovTg}${subSel}</div></details>" in js
-    assert "+zoom+kliBtn+ovTg+subSel;" in js                      # 桌機照舊全部攤開
+    assert '<details class="kl-more"' in js and "${cmpSel}${zoom}${ovTg}${subSel}</div></details>" in js
+    assert "+zoom+kliBtn+cmpSel+ovTg+subSel;" in js                      # 桌機照舊全部攤開
     bar = body[body.index('id="tabbar"'):body.index("</nav>")]
     assert [p.split('"')[0] for p in bar.split('data-p="')[1:]] == ["overview", "signals", "marketoverview", "instrument", "watchlist", "more"]
 

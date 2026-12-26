@@ -97,6 +97,24 @@ def test_account_delete_removes_drawings_and_read_failure_is_503(two, monkeypatc
         assert c.execute("SELECT 1 FROM member_drawings WHERE sub=?", (sub,)).fetchone() is None
 
 
+LAY = {"n": "短線", "k": "5,20|vol|ma|0", "per": "d", "zn": 66, "cmp": {"id": "TAIEX", "n": "加權"}}
+
+
+def test_layouts_isolated_limited_and_not_counted_as_stock(two, monkeypatch):
+    (_, ca), (_, cb) = two
+    lay = lambda c, rev, items: c.put("/api/my/layouts", json={"rev": rev, "items": items}, headers=H)
+    monkeypatch.setattr(drawings, "MAX_CODES", 1)
+    assert lay(ca, 0, [LAY]).get_json() == {"ok": True, "rev": 1}
+    assert put(ca, "2330", 0, [TL]).status_code == 200                     # 範本不佔畫線的檔數上限
+    assert ca.get("/api/my/layouts").get_json() == {"rev": 1, "items": [LAY]} and cb.get("/api/my/layouts").get_json()["items"] == []
+    assert lay(ca, 0, []).status_code == 409 and lay(ca, 1, [LAY, LAY]).status_code == 400
+    for bad in ({"k": "<b>"}, {"k": None}, {"per": "x"}, {"zn": 5}, {"zn": True}, {"cmp": {"id": "<x>"}}, {"n": ""}, {"n": "字" * 21}):
+        assert lay(ca, 1, [dict(LAY, **bad)]).status_code == 400, bad
+    assert lay(ca, 1, [dict(LAY, n=str(i)) for i in range(11)]).status_code == 400
+    assert lay(ca, 1, [dict(LAY, zn=0, cmp=None)]).get_json()["rev"] == 2
+    assert ca.get("/api/my/drawings?code=__LAYOUTS").status_code == 400
+
+
 def test_no_owner_read_path():
     assert "member_drawings" not in app_source() and "drawings" not in app_source().replace("member_drawings", "")
 
@@ -134,3 +152,26 @@ def test_front_never_overwrites_unread_or_conflicting_copy_and_escapes_text():
     assert "if(!st.dirty||st.busy||st.conf)return;" in D35                       # 衝突沒決定前不存
     assert ">${v5E(t[2])}</text>" in D35 and 'value="${v5E(_dr.ask.x' in D35
     assert "v5DrClear()" in dashboard_part("37-members-watchlist.js")            # 換帳號時清掉畫面上的內容
+
+
+D35E = dashboard_part("35e-kline-compare.js")
+
+
+@needs_node
+def test_compare_line_uses_only_common_days():
+    out = _node(_between(D35E, "function cmpLine(", "function v5CmpNow(") + """const b=[['a',50],['b',100],['c',110],['d',120]].map(([d,c])=>({d,c}));
+      const r=cmpLine(b,{b:200,d:220});process.stdout.write(JSON.stringify([r.d,r.a.map(x=>x&&+x.toFixed(6)),r.pc(3),r.pc(2),r.own(3),r.own(0),cmpLine(b,{z:1})]));""")
+    assert out[0] == "b" and out[1] == [None, 100, None, 110] and out[2] == pytest.approx(10) and out[3] is None
+    assert out[4] == pytest.approx(20) and out[5] is None and out[6] is None
+
+
+@needs_node
+def test_keep_dates_across_period_and_stock():
+    code = (GEO + "var _v5={},BY={};const v5Bars=p=>BY[p];" + _between(D35E, "function v5Keep(){", "/* ── 疊加比較")
+            + """const D=[],W=[];for(let i=0;i<200;i++){const d=new Date(Date.UTC(2026,0,5)+i*864e5),w=d.getUTCDay();if(w===0||w===6)continue;const s=d.toISOString().slice(0,10);D.push({d:s});
+        if(w===1)W.push({k:s,d:s});W[W.length-1].d=s;}BY={d:D,w:W};const out=[];
+      const run=(vw,per)=>{_v5={per,_vw:vw};v5Keep();return [_v5.zn,_v5.zend];};
+      out.push(run({per:'d',zn:null,a:'2026-03-02',b:null},'w'),run({per:'d',zn:1e9,a:'2026-01-05',b:null},'w'),run({per:'d',zn:60,a:'2026-02-02',b:'2026-04-24'},'w'),run({per:'d',zn:60,a:'2026-02-02',b:'2026-04-24'},'d'),run({per:'d',zn:60,a:'2020-01-01',b:'2020-04-24'},'d'),run(null,'d'));
+      const i=DR.idx(W,'2026-04-24');out.push([i-DR.idx(W,'2026-02-02')+1,W.length-1-i,D.length-1-DR.idx(D,'2026-04-24'),D.length-1]);process.stdout.write(JSON.stringify(out));""")
+    a, b, c, d, e, f, want = _node(code)
+    assert a == [None, 0] and b == [1e9, 0] and c == want[:2] and d == [60, want[2]] and e == [60, want[3]] and f == [None, 0]

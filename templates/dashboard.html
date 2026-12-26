@@ -3915,7 +3915,16 @@ html[data-theme] body #ad-recon .rc-t :is(tbody th,tfoot th,tfoot td){color:var(
 #v5-drtx{flex:1 1 200px;min-width:0;height:36px;box-sizing:border-box;padding:0 10px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--ink);font:400 14px/1 var(--sans)}
 #v5-drbar .dr-note{margin:4px 0;font:400 12.5px/1.6 var(--sans);color:var(--amber)}
 #v5-drbar .dr-note button{border:0;background:none;padding:6px;color:var(--ink);text-decoration:underline;font:inherit;cursor:pointer}
+/* 圖表範本與比較 */
+.kl-re{border:0;background:none;padding:4px;color:var(--ink);text-decoration:underline;font:inherit;cursor:pointer}
+.lay-add{display:flex;gap:8px;padding:0 16px 10px}
+.lay-add input{flex:1;min-width:0;height:40px;box-sizing:border-box;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--s2);color:var(--ink);font:400 14px/1 var(--sans)}
+#kli-dlg .dr-a{flex:none;height:40px;padding:0 14px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--ink);font:500 13px/1 var(--sans);cursor:pointer}
+#kli-dlg .dr-a:disabled{opacity:.5}#kli-dlg .dr-ok{background:var(--ink);border-color:var(--ink);color:var(--s1)}#kli-dlg .dr-x{color:var(--kl-err)}
+.lay-row{display:flex;align-items:center;gap:8px;padding:10px 4px;border-bottom:1px solid var(--line)}
+.lay-row>div{flex:1;min-width:0}.lay-row b{display:block;font:600 14px/1.4 var(--sans);color:var(--ink);overflow-wrap:anywhere}.lay-row small{display:block;font:400 12px/1.5 var(--sans);color:var(--t3)}
 @media (max-width:640px){
+  .lay-add input{font-size:16px;height:44px}#kli-dlg .dr-a{height:44px}
   #v5-drbar{scroll-margin-top:170px;padding:0 16px}
   #v5-drbar .dr-t{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
   #v5-drbar .dr-t button{min-width:0;padding:4px 0}
@@ -5193,6 +5202,8 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-26（K 線比較與範本）</b></p>
+          <p>技術線圖可疊加加權指數或另一檔股票，看同一段期間誰漲得多；可把週期、指標、顏色與比較對象存成範本，最多 10 組。換股票或換日／週／月時，保留原本看的日期區間。</p>
           <p><b>2026-12-26（K 線畫線）</b></p>
           <p>技術線圖新增「畫線」：趨勢線、射線、水平線、垂直線、平行通道、矩形、斐波那契、文字、量尺，可吸附高低點、復原與重做。每人每檔各存一份，換裝置也看得到，別人（包含站主）看不到。除權息讓還原價重算時只提醒，不自動移動。</p>
           <p><b>2026-12-26（漏斗逐檔查原因）</b></p>
@@ -9161,11 +9172,11 @@ function v5Tl(group,opts,cur){return `<div class="r-tl">${opts.map(([k,n])=>`<bu
 let _v5Io=null;
 function v5Stick(){if(_v5Io)_v5Io.disconnect();const t=document.getElementById('v5-stk0'),b=document.querySelector('.r-stick');if(!t||!b||!window.IntersectionObserver)return;
   _v5Io=new IntersectionObserver(es=>{const e=es[es.length-1],r=e.rootBounds;b.classList.toggle('stuck',!e.isIntersecting&&!!r&&e.boundingClientRect.top<=r.top);},{root:document.getElementById('content')});_v5Io.observe(t);}
-function v5Set(g,k){_v5[g]=k;if(g==='per'){_v5.zn=null;_v5.zend=0;}if(g==='ov'||g==='sub')v5KlSave();if(g==='tab'){v5Draw();try{if(document.querySelector('.r-stick.stuck'))document.getElementById('v5-stk0').scrollIntoView({block:'start'});}catch(e){}}else if(g==='cflow')v5Draw();else v5Chart();}
+function v5Set(g,k){_v5[g]=k;if(g==='per')v5Keep();if(g==='ov'||g==='sub')v5KlSave();if(g==='tab'){v5Draw();try{if(document.querySelector('.r-stick.stuck'))document.getElementById('v5-stk0').scrollIntoView({block:'start'});}catch(e){}}else if(g==='cflow')v5Draw();else v5Chart();}
 // 日線 → 週／月 K
-function v5Bars(per){
+function v5Bars(per,dd){
   /* 2026-12-03：日 K 也改用較長的那份（5 年還原日線，約 1,200 根），才能拉長區間、算 120／240 日均線；沒有長資料就用 1 年 */
-  const d=_v5.d||{},_nL=(d.ohlcv_long&&d.ohlcv_long.closes&&d.ohlcv_long.closes.length)||0,_nS=(d.ohlcv&&d.ohlcv.closes&&d.ohlcv.closes.length)||0;
+  const d=dd||_v5.d||{},_nL=(d.ohlcv_long&&d.ohlcv_long.closes&&d.ohlcv_long.closes.length)||0,_nS=(d.ohlcv&&d.ohlcv.closes&&d.ohlcv.closes.length)||0;
   const src=per==='d'?(_nL>=_nS&&_nL?d.ohlcv_long:d.ohlcv):(_nL?d.ohlcv_long:d.ohlcv);
   if(!src||!src.closes)return [];
   /* 2026-12-06：開高低收任一缺值（或 ≤ 0）的 K 棒不畫（原本缺值變 0，影線拉到 0、整張圖比例壞掉）；缺量保留為 null（不當 0 進入量均線／OBV） */
@@ -9297,7 +9308,7 @@ function klOvSort(a){const o=KL_OVS.map(x=>x[0]);return [...new Set(a)].filter(x
 const KL_LN={ma:['均線'],ema:['短週期','長週期'],boll:['上下緣','中線'],sar:['點'],ichi:['轉換線','基準線','先行帶 A','先行帶 B','遲行線'],dc:['上下緣','中線'],kc:['上下緣','中線'],env:['上下緣','中線'],
   macd:['DIF','DEA'],kd:['K','D'],rsi:['短週期','長週期'],dmi:['+DI','−DI','ADX'],wr:['%R'],cci:['CCI'],psy:['PSY'],atr:['ATR'],obv:['OBV'],vol:['均量'],srsi:['K','D'],mfi:['MFI'],roc:['ROC'],trix:['TRIX','訊號'],aroon:['上','下'],pb:['%B'],bbw:['BBW']};
 const KL_PAL=[['','預設'],['var(--kl-c1)','藍'],['var(--kl-c2)','棕'],['var(--kl-c3)','紫'],['var(--kl-c4)','綠'],['var(--kl-c5)','灰'],['var(--kl-c6)','橄欖'],['var(--amber)','琥珀'],['var(--ink)','黑白']];
-function v5KlInit(){const p=KlPrefs.get();_v5.ovs=p.ovs;_v5.subs=p.subs;_v5.log=p.log;_v5.mas=p.mas;_v5.prm=Object.assign({},p.prm);_v5.sty=Object.assign({},p.sty);_v5.zn=null;_v5.zend=0;_v5._calc=null;}
+function v5KlInit(){const p=KlPrefs.get();_v5.ovs=p.ovs;_v5.subs=p.subs;_v5.log=p.log;_v5.mas=p.mas;_v5.prm=Object.assign({},p.prm);_v5.sty=Object.assign({},p.sty);_v5._calc=null;v5Keep();}
 function v5KlSave(){const p=KlPrefs.get();p.subs=(_v5.subs||[]).slice();p.ovs=(_v5.ovs||[]).slice();p.log=!!_v5.log;if(_v5.prm)p.prm=Object.assign({},_v5.prm);if(_v5.sty)p.sty=Object.assign({},_v5.sty);KlPrefs.set(p);}   /* 均線週期由選單另外寫入（v5KliMa），這裡保留設定頁改過的值 */
 /* 疊圖切換（可複選）；副圖新增／移除／上下移動 */
 function v5OvToggle(k){const a=(_v5.ovs||[]).slice(),i=a.indexOf(k);if(i>=0)a.splice(i,1);else a.push(k);_v5.ovs=klOvSort(a);v5KlSave();v5Chart();}
@@ -9346,10 +9357,11 @@ function v5Chart(){
     return ovRaw(k).map(([n,a,c,dash,thin],j)=>{const st=b==='ma'?klSt('ma'+_mas[j],0):klSt(k,['boll','dc','kc','env'].includes(b)?(j===1?1:0):j);return [n+tag,a,st.c||c,dash,thin,st.w];});};
   /* 多個疊圖同時畫：線型（均線、EMA、布林、通道、一目）與點狀（SAR）分開；圖例依序列出全部 */
   const ovl=ovs.filter(k=>klB(k)!=='sar').flatMap(ovSet),sarL=ovs.filter(k=>klB(k)==='sar').flatMap(ovSet),legL=ovl.concat(sarL);
+  const cmpD=v5CmpNow(bars);   /* 疊加比較（35e） */
   const volMain=!subs.includes('vol');   /* 下方已有成交量窗格時，主圖底部不再重複畫淡色量柱 */
   const sr=((_v5.d||{}).indicators||{}).support_resistance||{},sg=(_v5.d||{}).active_signal;
   const lv=per==='d'?[[sr.nearest_resistance,'壓','var(--chart-up)'],[sr.nearest_support,'撐','var(--ok)'],[sg&&sg.stop_loss,'損','var(--chart-down)']].filter(x=>x[0]!=null&&isFinite(x[0])):[];
-  const vals=[...bars.map(x=>x.h),...bars.map(x=>x.l),...legL.flatMap(o=>o[1].filter(v=>v!=null))];
+  const vals=[...bars.map(x=>x.h),...bars.map(x=>x.l),...legL.flatMap(o=>o[1].filter(v=>v!=null)),...(cmpD.a||[]).filter(v=>v!=null)];
   const lo0=Math.min(...vals),hi0=Math.max(...vals),pad=(hi0-lo0)*.04||1,lo=Math.max(lo0-pad,lo0>0?lo0*0.5:lo0-pad),hi=hi0+pad;
   /* 對數座標：長區間（例如 5 年）漲幅大時，用比例看比較不失真；價格須為正 */
   /* 主圖高度 MH（一般 240；全螢幕時把剩下的高度都給主圖），YB＝主圖底部座標 */
@@ -9382,6 +9394,7 @@ function v5Chart(){
   else svg+=bars.map((x,i)=>{const col=x.c>=x.o?'var(--chart-up)':'var(--chart-down)',t=y(Math.max(x.o,x.c)),b=y(Math.min(x.o,x.c)),vh=x.v/vmax*44;
     return `<path d="M${cx(i).toFixed(1)} ${y(x.h).toFixed(1)}V${y(x.l).toFixed(1)}" style="stroke:${col}" class="nv"/><rect x="${(cx(i)-bw/2).toFixed(1)}" y="${t.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,b-t).toFixed(1)}" style="fill:${col}"/>${volMain?`<rect x="${(cx(i)-bw/2).toFixed(1)}" y="${(YB+62-vh).toFixed(1)}" width="${bw.toFixed(1)}" height="${vh.toFixed(1)}" style="fill:${col};opacity:.28"/>`:''}`;}).join('');
   svg+=ovl.map(([n,a,c,dash,thin,w])=>`<path d="${pd(a,y)}" style="fill:none;stroke:${c};stroke-width:${w||(thin?1:1.5)}${dash?';stroke-dasharray:4 3':''}" class="nv"/>`).join('')
+    +(cmpD.a?`<path d="${pd(cmpD.a,y)}" style="fill:none;stroke:var(--ink);stroke-width:1.6;stroke-dasharray:6 3" class="nv"/>`:'')
     +sarL.map(([n,a,c])=>`<path d="${a.map((v,i)=>v==null?'':`M${(cx(i)-1.6).toFixed(1)} ${y(v).toFixed(1)}a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0`).join('')}" style="fill:${c}"/>`).join('');
   // ★ 2026-11-11 P2-D B06（事件定位）：日 K 標本檔訊號事件（全為真實紀錄，無資料即不畫）。
   //   ▲/▼＝訊號日（多/空；價格＝訊號日收盤，來源：系統訊號紀錄）；◆＝結案日（依結算規則）。
@@ -9473,7 +9486,7 @@ function v5Chart(){
   svg+=dts.map((j,k)=>{const dd=bars[j].d;return `<text data-kx="${k?cx(j).toFixed(1):'14'}" x="${k?cx(j).toFixed(1):'2'}" y="446" text-anchor="${k?'middle':'start'}">${v5E(per==='m'||(_yr&&N>130)?dd.slice(0,7).replace('-','/'):dd.slice(5,10).replace('-','/'))}</text>`;}).join('').replace(/ y="446"/g,` y="${yDate}"`);
   // 圖例：預設顯示畫面最右一根；十字線移動時改顯示游標那一根（開高低收、漲跌、各指標同一天）
   const dlab=d=>per==='m'?d.slice(0,7).replace('-','/'):(N>130||_yr?d.replace(/-/g,'/'):d.slice(5).replace('-','/'));
-  const legAt=i=>legL.map(([n,a,c])=>`<span><i style="background:${c}"></i>${n} <b>${v5F(a[i])}</b></span>`).join('');
+  const legAt=i=>legL.map(([n,a,c])=>`<span><i style="background:${c}"></i>${n} <b>${v5F(a[i])}</b></span>`).join('')+cmpD.leg(i);
   const slegAt=i=>{panes.forEach((P,j)=>{const el=document.getElementById('v5-sl'+j);if(el)el.innerHTML=paneLegAt(P,i);});return '';};
   const ib=i=>{const x=bars[i],pv=off+i>0?all[off+i-1].c:null,ch=pv!=null?x.c-pv:null,cc=ch==null||ch===0?'':ch>0?'up':'down';
     return `<span>${v5E(dlab(x.d))}</span><span>開 <b>${v5F(x.o)}</b></span><span>高 <b class="up">${v5F(x.h)}</b></span><span>低 <b class="down">${v5F(x.l)}</b></span><span>收 <b>${v5F(x.c)}</b></span>${ch==null?'':`<span>漲跌 <b class="${cc}">${v5S(ch,2)}（${v5SP(ch/pv*100,2)}）</b></span>`}<span>量 <b>${v5F(x.v,0)}</b> 張</span>`;};
@@ -9495,6 +9508,7 @@ function v5Chart(){
     +(subs.length<subMax?`<label class="r-sel"><span>＋副圖</span><select onchange="v5SubAdd(this.value)" aria-label="新增副圖指標"><option value="">選擇指標</option>${KL_SUBS.filter(([k])=>!(_v5.subs||[]).includes(k)).map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select></label>`:`<span class="kl-note">副圖最多 ${subMax} 個${_nar?'（手機）':''}</span>`)
     +(subHid.length?`<span class="kl-note">${subHid.map(k=>SUBN[k]||k).join('、')} 只在桌機顯示</span>`:'')+`</div>`;
   const subSel=subChips;
+  const cmpSel=sel('比較','疊加比較','v5CmpSet(this.value)',v5CmpOpts(),_v5.cmp&&_v5.cmp.id!==(_v5.d||{}).code?_v5.cmp.id:'')+`<div class="r-tl">${btn(0,'範本','v5LayOpen()','圖表範本：存下或套用一組圖表設定')}</div>`;
   /* 窄螢幕：區間、疊圖改下拉選單，控制列從 5 行壓到 3 行，不把 K 線推出第一個畫面 */
   /* 2026-12-24 P0-1：區間按鈕直接印該區間的漲跌（同一份還原價，最新一根對 n 根之前；「全部」對第一根）。
      算不出（缺價、基準為 0）就不印，不補值。 */
@@ -9506,10 +9520,10 @@ function v5Chart(){
   const ctl=_nar
     ?v5Tl('per',[['d','日'],['w','週'],['m','月']],per)+sel('區間','顯示區間','v5Rng(+this.value)',_rgItems,rgCur)
       /* 12/26 UX-6：手機只留週期、區間、指標；縮放、疊圖、副圖收進「圖表工具」，K 線往上移到第一屏 */
-      +kliBtn+`<details class="kl-more"${window._v5Tools?' open':''} ontoggle="window._v5Tools=this.open"><summary>圖表工具</summary><div>${zoom}${ovTg}${subSel}</div></details>`
+      +kliBtn+`<details class="kl-more"${window._v5Tools?' open':''} ontoggle="window._v5Tools=this.open"><summary>圖表工具</summary><div>${cmpSel}${zoom}${ovTg}${subSel}</div></details>`
     :v5Tl('per',[['d','日'],['w','週'],['m','月']],per)
       +`<div class="r-tl" title="括號內為該區間漲跌（還原價，含除權息）">${RG.map(([n,t])=>btn(rgCur===n,_rgLab(n,t),`v5Rng(${n})`)).join('')}</div>`
-      +zoom+kliBtn+ovTg+subSel;
+      +zoom+kliBtn+cmpSel+ovTg+subSel;
   document.querySelectorAll('.v5-ctl').forEach(c=>c.innerHTML=ctl);
   const more=N<all.length,hint=more?(_nar?'左右滑動平移・兩指縮放・點一下看數值':'拖曳平移・雙擊回預設・Ctrl／⌘＋滾輪縮放・方向鍵也可以'):'';
   const top=`<span id="v5-ibx" style="display:contents">${ib(N-1)}</span><span style="flex:1"></span>${evn?'<span style="color:var(--t3)">▲▼ 訊號日 · ◆ 結案日（滑過看定義）</span>':''}${dvSvg?`<span style="color:var(--t3)">息／權＝除息／除權日（近 ${dvN} 次股利紀錄）</span>`:''}<span id="v5-ovl" style="display:contents">${legAt(N-1)}</span>`;
@@ -9534,6 +9548,7 @@ function v5Chart(){
   }
   sv.querySelector('#v5-hit').style.cursor=more?'grab':'crosshair';
   v5XHide();v5DrDraw();
+  _v5._vw={per,zn:_v5.zn,a:bars[0].d,b:_v5.zend?bars[N-1].d:null};
 }
 /* 十字線：直線＋橫線，價格軸浮出價格、時間軸浮出日期，圖例同步顯示那一根（TradingView 式）；只改幾個屬性，不重畫整張圖 */
 function v5XAt(sv,cxp,cyp){const R=_v5._r;if(!R)return;const r=sv.getBoundingClientRect();if(!r.width)return;
@@ -10193,7 +10208,7 @@ function v5Recent(code,name){
 }
 function v5Render(el,d){
   if(!d.info)throw new Error('no info');
-  _v5.d=d;_v5.fm=null;_v5.tab=_v5.tab||'ov';_v5.aiNode=null;v5KlInit();   /* 換股票：K 線縮放歸位、疊圖／副圖用個人設定 */
+  _v5.d=d;_v5.fm=null;_v5.tab=_v5.tab||'ov';_v5.aiNode=null;v5KlInit();   /* 換股票：沿用原本看的區間與日期、疊圖／副圖用個人設定 */
   const info=d.info,q=d.quote||{},o=d.ohlcv||{},n=(o.closes||[]).length;
   /* 2026-12-02（第三方審查：2891 昨收顯示成現價／Codex 根因 4）：昨收必須和頁首報價是「同一天」的基準。
      ① 單檔報價與頁首同日 → 用它的昨收；② 官方有「漲跌」→ 收盤 − 漲跌；③ K 線裡找到頁首那一天 → 用前一根；
@@ -10761,6 +10776,64 @@ document.addEventListener('keydown',e=>{if(!_dr.open||!document.getElementById('
   else if(inp)return;else if((k==='Delete'||k==='Backspace')&&_dr.sel>=0)v5DrDel();
   else if(mod&&(k==='z'||k==='Z'))v5DrUndo(e.shiftKey?1:0);else if(mod&&(k==='y'||k==='Y'))v5DrUndo(1);else return;
   e.preventDefault();e.stopImmediatePropagation();},true);
+/* 2026-12-26 K 線第 3 階段：疊加比較、圖表範本、換股換週期保留所選日期 */
+/* 換週期或換股票：沿用原本看的區間與右緣日期。用「全部」或預設根數時照舊；新的那檔沒有那天的資料，就落在離它最近的一端 */
+function v5Keep(){const w=_v5._vw;_v5.zn=null;_v5.zend=0;if(!w)return;const all=v5Bars(_v5.per),L=all.length-1;if(L<9)return;
+  const pos=d=>{const i=DR.idx(all,d);return i>=0?i:d>all[L].d?L:0;},e=w.b?pos(w.b):L;
+  if(w.zn!=null)_v5.zn=w.per===_v5.per||w.zn>=1e8?w.zn:Math.max(10,e-pos(w.a)+1);
+  _v5.zend=Math.max(0,L-e);}
+/* ── 疊加比較：另一檔股票或加權指數，換算成「從畫面上第一個共同日期起，漲跌幅相同時本檔會在的價位」，直接畫在主圖。
+   只用兩邊同一天都有的收盤；沒有的日子留空，不補值。 */
+const _cmpS={};
+function cmpLoad(id,force){const c=_cmpS[id];if(c&&!force&&(c.st!=='err'))return c;const s=_cmpS[id]={st:'load',m:null},g=_sessGen;
+  const go_=id==='TAIEX'?v3LoadHist().then(h=>((h&&h.series)||[]).map(x=>({d:x.d,c:v5Num(x.c)})))
+    :fetch('/api/instruments/'+encodeURIComponent(id)).then(r=>{if(!r.ok)throw 0;return r.json();}).then(d=>v5Bars('d',d));
+  go_.then(a=>{const m={};a.forEach(x=>{if(x.c>0)m[x.d]=x.c;});if(!Object.keys(m).length)throw 0;s.m=m;s.st='ok';}).catch(()=>{s.st='err';}).then(()=>{if(g===_sessGen&&_v5.cmp&&_v5.cmp.id===id&&_cmpS[id]===s)v5Chart();});
+  return s;}
+function cmpLine(bars,m){const b=bars.findIndex(x=>m[x.d]>0);if(b<0)return null;const c0=bars[b].c,k0=m[bars[b].d];
+  return {b,d:bars[b].d,a:bars.map((x,i)=>i>=b&&m[x.d]>0?c0*m[x.d]/k0:null),pc:i=>i>=b&&m[bars[i].d]>0?(m[bars[i].d]/k0-1)*100:null,own:i=>i>=b?(bars[i].c/c0-1)*100:null};}
+function v5CmpNow(bars){const q=_v5.cmp;if(!q||q.id===(_v5.d||{}).code)return {leg:()=>''};const s=cmpLoad(q.id),n=v5E(q.n);
+  if(s.st==='load')return {leg:()=>`<span>比較 ${n}：讀取中…</span>`};
+  if(s.st==='err')return {leg:()=>`<span>比較 ${n}：暫時讀不到 <button type="button" class="kl-re" onclick="cmpLoad('${v5E(q.id)}',1);v5Chart()">重試</button></span>`};
+  const r=cmpLine(bars,s.m);if(!r)return {leg:()=>`<span>比較 ${n}：這段期間沒有共同的交易日</span>`};
+  return {a:r.a,leg:i=>`<span title="${q.id==='TAIEX'?'本檔為還原價（含除權息），加權指數不含息':'兩檔都用還原價（含除權息）'}"><i style="background:var(--ink)"></i>${n} <b>${v5SP(r.pc(i),1)}</b>　本檔 <b>${v5SP(r.own(i),1)}</b>（自 ${r.d.slice(2).replace(/-/g,'/')}）</span>`};}
+function v5CmpOpts(){const me=(_v5.d||{}).code,seen=new Set([me]),L=[['','不比較'],['TAIEX','加權指數']];let rc=[];try{rc=JSON.parse(localStorage.getItem('v5-recent')||'[]').map(x=>({code:x.c,name:x.n}));}catch(e){}
+  const q=_v5.cmp;[...(q&&q.id!=='TAIEX'?[{code:q.id,name:q.n}]:[]),...rc,...(_wl||[])].forEach(x=>{if(/^[0-9A-Z]{4,7}$/.test(x.code||'')&&!seen.has(x.code)&&L.length<42){seen.add(x.code);L.push([x.code,v5E(`${x.name||''} ${x.code}`.trim())]);}});return L;}
+function v5CmpSet(id){const o=v5CmpOpts().find(x=>x[0]===id);if(!id||!o)_v5.cmp=null;else{let n=id==='TAIEX'?'加權':null;if(!n){const w=(_wl||[]).find(x=>x.code===id);n=w?w.name:null;try{n=n||(JSON.parse(localStorage.getItem('v5-recent')||'[]').find(x=>x.c===id)||{}).n;}catch(e){}}_v5.cmp={id,n:n||id};}v5Chart();}
+/* ── 圖表範本：把週期、區間、均線、疊圖、副圖、參數、顏色、比較對象存成一組，最多 10 組；存在自己的帳號 ── */
+var _lay={st:'',items:[],rev:0,local:false,msg:'',busy:false};const LAY_MAX=10;
+function layLoad(){_lay.st='load';const g=_sessGen;return Promise.resolve(loadMe()).then(async me=>{if(!me||me._err)throw 0;
+    if(!me.user){_lay.local=true;let a=[];try{a=JSON.parse(localStorage.getItem('tsLayouts')||'[]');}catch(e){}_lay.items=Array.isArray(a)?a:[];}
+    else{const r=await fetch('/api/my/layouts',{cache:'no-store'});if(!r.ok)throw 0;const j=await r.json();if(g!==_sessGen)return;_lay.local=false;_lay.items=j.items||[];_lay.rev=j.rev||0;}
+    _lay.st='ok';}).catch(()=>{_lay.st='err';}).then(layDraw);}
+async function laySave(items,ok){if(_lay.busy)return;if(_lay.local){try{localStorage.setItem('tsLayouts',JSON.stringify(items));_lay.items=items;_lay.msg=ok;}catch(e){_lay.msg='這台瀏覽器不能儲存';}layDraw();return;}
+  _lay.busy=true;const g=_sessGen;layDraw();
+  try{const r=await fetch('/api/my/layouts',{method:'PUT',headers:TS_H,body:JSON.stringify({rev:_lay.rev,items})}),j=await r.json().catch(()=>({}));if(g!==_sessGen)return;
+    if(r.ok){_lay.items=items;_lay.rev=j.rev;_lay.msg=ok;}
+    else if(r.status===409){_lay.items=j.items||[];_lay.rev=j.rev;_lay.msg='另一台裝置剛改過範本，已換成最新內容，請再操作一次';}
+    else _lay.msg=j.error||'沒有存成功，請稍後再試';}catch(e){_lay.msg='沒有存成功，請確認網路';}
+  _lay.busy=false;layDraw();}
+function v5LayNow(n){return {n,k:KlPrefs.str(Object.assign(KlPrefs.get(),{mas:_v5.mas,ovs:_v5.ovs,subs:_v5.subs,log:!!_v5.log,prm:_v5.prm,sty:_v5.sty})),per:_v5.per,zn:_v5.zn==null?null:_v5.zn>=1e8?0:_v5.zn,cmp:_v5.cmp?{id:_v5.cmp.id,n:_v5.cmp.n}:null};}
+function v5LayAdd(){const e=document.getElementById('lay-n'),n=((e||{}).value||'').trim().slice(0,20);if(!n){if(e)e.focus();return;}
+  const i=_lay.items.findIndex(x=>x.n===n),a=_lay.items.slice();if(i>=0)a[i]=v5LayNow(n);else{if(a.length>=LAY_MAX){_lay.msg=`最多 ${LAY_MAX} 組，請先刪掉一組`;layDraw();return;}a.push(v5LayNow(n));}
+  laySave(a,i>=0?`已更新「${n}」`:`已存成「${n}」`);}
+function v5LayDel(i){const x=_lay.items[i];if(x)laySave(_lay.items.filter((_,j)=>j!==i),`已刪除「${x.n}」`);}
+function v5LayUse(i){const x=_lay.items[i];if(!x)return;KlPrefs.set(KlPrefs.parse(x.k));_v5.per=['d','w','m'].includes(x.per)?x.per:'d';_v5._vw=null;v5KlInit();_v5.zn=x.zn==null?null:x.zn===0?1e9:x.zn;_v5.cmp=x.cmp||null;v5KliClose();v5Chart();toast(`已套用「${x.n}」`);}
+function layDesc(x){const p=KlPrefs.parse(x.k),nm=(L,a)=>a.map(k=>(L.find(z=>z[0]===klB(k))||[])[1]).filter(Boolean).join('、')||'無';
+  return `${{d:'日',w:'週',m:'月'}[x.per]||'日'} K，主圖 ${nm(KL_OVS,p.ovs)}，副圖 ${nm(KL_SUBS,p.subs)}${x.cmp?`，比較 ${x.cmp.n}`:''}`;}
+function v5LayOpen(){_kli.ret=document.activeElement;_lay.msg='';let dlg=document.getElementById('kli-dlg');
+  if(!dlg){const bk=document.createElement('div');bk.id='kli-back';bk.className='kli-back';bk.onclick=v5KliClose;dlg=document.createElement('div');dlg.id='kli-dlg';dlg.className='kli-dlg';
+    dlg.setAttribute('role','dialog');dlg.setAttribute('aria-modal','true');dlg.setAttribute('aria-labelledby','kli-h');dlg.addEventListener('keydown',v5KliKey);document.body.appendChild(bk);document.body.appendChild(dlg);}
+  dlg.innerHTML=`<div class="kli-hd"><h3 id="kli-h">圖表範本</h3><button type="button" class="kli-x" onclick="v5KliClose()" aria-label="關閉圖表範本">×</button></div>
+    <div class="lay-add"><input id="lay-n" maxlength="20" placeholder="範本名稱，例如 短線、長期" aria-label="範本名稱" onkeydown="if(event.key==='Enter'&&!event.isComposing)v5LayAdd()"><button type="button" class="dr-a dr-ok" onclick="v5LayAdd()">存目前設定</button></div>
+    <div class="kli-list" id="lay-list" role="list"></div><div class="kli-ft" id="lay-ft"></div>`;
+  document.body.classList.add('kli-on');layDraw();document.getElementById('lay-n').focus();layLoad();}
+function layDraw(){const b=document.getElementById('lay-list'),f=document.getElementById('lay-ft');if(!b||!f)return;const L=_lay.items;
+  b.innerHTML=_lay.st==='err'?`<p class="kli-none">讀不到你的範本。<button type="button" class="dr-a" onclick="layLoad()">重新讀取</button></p>`:_lay.st!=='ok'?'<p class="kli-none">讀取中…</p>'
+    :L.length?L.map((x,i)=>`<div class="lay-row" role="listitem"><div><b>${v5E(x.n)}</b><small>${v5E(layDesc(x))}</small></div><button type="button" class="dr-a" onclick="v5LayUse(${i})">套用</button><button type="button" class="dr-a dr-x" onclick="v5LayDel(${i})" aria-label="刪除範本 ${v5E(x.n)}">刪除</button></div>`).join('')
+    :'<p class="kli-none">還沒有範本。把圖調成你習慣的樣子，取個名字存起來，之後換任何股票都能一鍵套用。</p>';
+  document.querySelectorAll('#kli-dlg .lay-add button,#lay-list button').forEach(e=>{e.disabled=_lay.busy||_lay.st==='load';});if(_lay.st==='err'){const a=document.querySelector('#kli-dlg .lay-add button');if(a)a.disabled=true;}
+  f.innerHTML=`<span>存週期、區間、指標、參數、顏色與比較對象；最多 ${LAY_MAX} 組，同名會更新。${_lay.local?'只存在這台裝置。':''}</span>${_lay.msg?`<b role="status">${v5E(_lay.msg)}</b>`:''}`;}
 /* 2026-12-08：盤中備援來源（鉅亨網、Yahoo 股市、富果）補了幾檔、其中算進漲跌家數幾檔；只列有補到的來源 */
 function _bkAny(d){return !!(d&&(d.n_cnyes||d.n_yahoo||d.n_fugle));}
 function _bkList(d){return [d.n_cnyes?`${+d.n_cnyes} 檔由鉅亨網`:'',d.n_yahoo?`${+d.n_yahoo} 檔由 Yahoo 股市`:'',d.n_fugle?`${+d.n_fugle} 檔由富果`:''].filter(Boolean).join('、');}
@@ -11113,7 +11186,7 @@ addEventListener('storage',e=>{if(e.key==='tsIdent'&&_meKey!==null&&e.newValue&&
 addEventListener('pageshow',e=>{if(e.persisted&&_meKey!==null){clearPrivateState();location.reload();}});
 function clearPrivateState(){
   _sessGen++;
-  try{_mw.data=null;}catch(e){}try{v5DrClear();}catch(e){}
+  try{_mw.data=null;}catch(e){}try{v5DrClear();_lay={st:'',items:[],rev:0,local:false,msg:'',busy:false};}catch(e){}
   _wl=[];setEl('wl-count-badge',0);
   try{clearInterval(_wlx.t);Object.assign(_wlx,{row:null,news:null,newsAt:0,code:null});}catch(e){}
   try{_events=[];updateEvBadge();}catch(e){}

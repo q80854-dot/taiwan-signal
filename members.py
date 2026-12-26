@@ -2368,6 +2368,45 @@ def my_drawings_put():
     return jsonify(dict(r, ok=True))
 
 
+@bp.route("/api/my/layouts", methods=["GET"])
+@login_required
+def my_layouts_get():
+    """圖表範本（12/26）：只回登入者自己的。"""
+    import drawings
+    try:
+        ensure_tables()
+        with _store()._conn() as conn:
+            return jsonify(drawings.load(conn, request.member["sub"], drawings.LAYOUTS))
+    except Exception as e:
+        logger.warning(f"my_layouts_get: {type(e).__name__}")
+        return jsonify({"error": "範本暫時讀不到"}), 503
+
+
+@bp.route("/api/my/layouts", methods=["PUT"])
+@login_required
+def my_layouts_put():
+    import drawings
+    j = request.get_json(silent=True)
+    j = j if isinstance(j, dict) else {}
+    rev = j.get("rev")
+    if isinstance(rev, bool) or not isinstance(rev, int) or rev < 0:
+        return jsonify({"error": "格式不正確"}), 400
+    try:
+        items = drawings.clean_layouts(j.get("items"), lambda s: _sanitize_prefs({"kline": s}).get("kline"))
+    except drawings.Bad as e:
+        return jsonify({"error": str(e)}), 400
+    try:
+        ensure_tables()
+        with _store()._conn() as conn:
+            st, r = drawings.save(conn, request.member["sub"], drawings.LAYOUTS, rev, items, _now())
+    except Exception as e:
+        logger.warning(f"my_layouts_put: {type(e).__name__}")
+        return jsonify({"error": "範本沒有存成功，請稍後再試"}), 503
+    if st != "ok":
+        return jsonify(dict(r or {}, error="另一台裝置改過範本", conflict=True)), 409
+    return jsonify(dict(r, ok=True))
+
+
 @bp.route("/api/my/notifications", methods=["GET"])
 @login_required
 def my_notes_get():

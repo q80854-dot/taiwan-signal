@@ -93,6 +93,7 @@
  "GET /api/my/alerts": "member",
  "GET /api/my/drawings": "member",
  "GET /api/my/feedback": "member",
+ "GET /api/my/layouts": "member",
  "GET /api/my/notifications": "member",
  "GET /api/my/prefs": "member",
  "GET /api/my/watchlist": "member",
@@ -194,5 +195,6 @@
  "POST /webhook/telegram": "closed",
  "PUT /api/my/alerts": "member",
  "PUT /api/my/drawings": "member",
+ "PUT /api/my/layouts": "member",
  "PUT /api/my/prefs": "member"
 }
