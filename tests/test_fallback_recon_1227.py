@@ -47,7 +47,9 @@ def test_match_mismatch_and_waiting(mem, monkeypatch):
     fr.note("foreign", "20261228", {"foreign": 9900000, "trust": -8000})
     r = fr.run(NOW)
     assert len(r["fails"]) == 1 and "投信 備援 -8,000／官方 8,000元" in r["fails"][0]
-    assert fr.run(NOW)["fails"] == []                                     # 只通知一次
+    assert fr.run(NOW)["fails"] == r["fails"]                             # 還沒送出去：下次再送，不漏報
+    fr.mark_told(r["keys"])
+    assert fr.run(NOW)["fails"] == []                                     # 送出後只通知一次
     assert mem.meta[fr.KEY][0]["values"]["trust"] == -8000               # 不改寫備援的數字
 
 
@@ -96,3 +98,21 @@ def test_snapshot_error_is_visible(mem, monkeypatch):
     assert fr.snapshot() == {"items": [], "bars": [], "bars_at": None}
     monkeypatch.setattr(type(mem), "read_meta", lambda s, k: ("error", None))
     assert fr.snapshot() == {"error": True}
+
+
+def _job(monkeypatch, n, ok):
+    import scheduled_jobs as sj
+    sent, told = [], []
+    r = {"checked": n, "bars": [], "keys": [f"bar:2026-12-28:{1000 + i}" for i in range(n)], "fails": [f"日 K {1000 + i} 2026-12-28：x" for i in range(n)]}
+    monkeypatch.setattr(fr, "run", lambda: r)
+    monkeypatch.setattr(fr, "mark_told", told.append)
+    monkeypatch.setattr(sj, "_notify_owner", lambda m, *a, **k: sent.append(m) or ok)
+    sj.job_fallback_recon()
+    return sent[0], told, r
+
+
+def test_job_marks_only_after_delivery_and_lists_every_code(monkeypatch):
+    msg, told, r = _job(monkeypatch, 12, True)
+    assert told == [r["keys"]] and all(str(1000 + i) in msg for i in range(12)) and "另外 4 筆" in msg
+    _, told, _ = _job(monkeypatch, 2, False)
+    assert told == []

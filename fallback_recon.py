@@ -15,6 +15,7 @@ _TPE = timezone(timedelta(hours=8))
 KEY = "fallback_used"
 KEY_BARS = "fallback_bars"
 KEEP = 60                  # 最多留幾筆
+BAD_MAX = 200              # 每天最多列幾檔不一致的個股
 WAIT_DAYS = 14             # 等官方檔幾個日曆天
 NAMES = {"foreign": "三大法人買賣金額", "margin": "融資餘額（上市）", "bars": "個股日 K"}
 UNITS = {"foreign": "元", "margin": "仟元"}
@@ -167,7 +168,7 @@ def bars(now: Optional[datetime] = None) -> List[Dict]:
                 x["bad"].append({"code": t.split(".")[0], "diffs": df})
             else:
                 x["same"] += 1
-        x["bad"] = x["bad"][:20]
+        x["bad"] = x["bad"][:BAD_MAX]
         out.append(x)
     return out
 
@@ -181,7 +182,7 @@ def run(now: Optional[datetime] = None) -> Dict:
     """每天早上跑一次：把還沒對過的補對。回傳 {checked, fails:[文字], bars}。"""
     from state_store import store
     now = now or _today()
-    out = {"checked": 0, "fails": [], "bars": []}
+    out = {"checked": 0, "fails": [], "keys": [], "bars": []}
     with _lock:
         st, rows = store.read_meta(KEY)
         if st == "error":
@@ -201,11 +202,13 @@ def run(now: Optional[datetime] = None) -> Dict:
                 if (now.date() - datetime.strptime(r["date"], "%Y-%m-%d").date()).days <= WAIT_DAYS:
                     continue
                 res = {"status": "no_official", "diffs": []}
-            r.update(status=res["status"], diffs=res["diffs"], checked_at=now.isoformat(timespec="seconds"))
+            r.update(status=res["status"], diffs=res["diffs"], checked_at=now.isoformat(timespec="seconds"), told=False)
             dirty = True
             out["checked"] += 1
-            if res["status"] == "fail":
-                out["fails"].append(f"{NAMES.get(r['item'], r['item'])} {r['date']}：{_txt(res['diffs'], UNITS.get(r['item'], ''))}")
+        for r in rows:                       # 通知送出後才由 mark_told 標記；上次沒送成功的這次再送
+            if r.get("status") == "fail" and r.get("told") is False:
+                out["keys"].append(f"{r['item']}:{r['date']}")
+                out["fails"].append(f"{NAMES.get(r['item'], r['item'])} {r['date']}：{_txt(r.get('diffs') or [], UNITS.get(r['item'], ''))}")
         if dirty and not store.set_meta(KEY, rows[-KEEP:]):
             raise RuntimeError("備援對帳結果寫入失敗")
     bs = bars(now)
@@ -215,13 +218,36 @@ def run(now: Optional[datetime] = None) -> Dict:
         for b in x["bad"]:
             k = f"{x['date']}:{b['code']}"
             if told is not None and k not in told:
-                told.add(k)
+                out["keys"].append(f"bar:{k}")
                 out["fails"].append(f"日 K {b['code']} {x['date']}：{_txt(b['diffs'])}")
     if told is not None:
         keep = {f"{x['date']}:{b['code']}" for x in bs for b in x["bad"]}
         store.set_meta(KEY_BARS, {"at": now.isoformat(timespec="seconds"), "days": bs, "told": sorted(told & keep)})
     out["bars"] = bs
     return out
+
+
+def brief(key: str) -> str:
+    """通知裡放不下明細時的一行簡稱。"""
+    p = key.split(":")
+    return f"{p[2]}（{p[1][5:]}）" if p[0] == "bar" else f"{NAMES.get(p[0], p[0])}（{p[1][5:]}）"
+
+
+def mark_told(keys: List[str]) -> None:
+    """通知真的送出去之後才標記，下次不再重複通知。"""
+    from state_store import store
+    ks = set(keys)
+    with _lock:
+        st, rows = store.read_meta(KEY)
+        if st != "error" and isinstance(rows, list):
+            hit = [r for r in rows if isinstance(r, dict) and f"{r.get('item')}:{r.get('date')}" in ks]
+            for r in hit:
+                r["told"] = True
+            if hit:
+                store.set_meta(KEY, rows)
+        st, b = store.read_meta(KEY_BARS)
+        if st != "error" and isinstance(b, dict):
+            store.set_meta(KEY_BARS, dict(b, told=sorted(set(b.get("told") or []) | {k[4:] for k in ks if k.startswith("bar:")})))
 
 
 def snapshot() -> Dict:
