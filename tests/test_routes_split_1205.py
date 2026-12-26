@@ -21,6 +21,8 @@ ADDED_AFTER_SPLIT = [
     ["/api/diagnostics/proxy_headers", ["GET", "HEAD", "OPTIONS"], "diagnostics_proxy_headers"],   # 12/06 SEC-02 站主唯讀診斷
     ["/api/market/index-contrib", ["GET", "HEAD", "OPTIONS"], "api_market_index_contrib"],   # 12/06 權值股貢獻點數
     ["/api/admin/engine", ["GET", "HEAD", "OPTIONS"], "api_admin_engine"],   # 12/26 資料引擎（站主唯讀）
+    ["/api/learning/weekly", ["GET", "HEAD", "OPTIONS"], "api_learning_weekly"],   # 12/27 每週學習摘要（站主）
+    ["/api/learning/weekly/decide", ["OPTIONS", "POST"], "api_learning_weekly_decide"],
     ["/api/admin/recon", ["GET", "HEAD", "OPTIONS"], "api_admin_recon"],   # 12/26 數字對照（站主唯讀）
     ["/api/admin/scan_funnel/stocks", ["GET", "HEAD", "OPTIONS"], "api_admin_scan_funnel_stocks"],   # 12/26 漏斗逐檔（站主唯讀）
     ["/api/admin/scan_funnel", ["GET", "HEAD", "OPTIONS"], "api_admin_scan_funnel"],   # 12/08 篩選漏斗站主檢查

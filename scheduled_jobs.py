@@ -982,6 +982,21 @@ def job_prune_ohlcv_hourly():
         _job_failed("job_prune_ohlcv_hourly", e)
 
 
+def job_weekly_review():
+    """12/27 每週學習摘要（站主）：週六整理，週日補沒算完的；只整理與提案，不改任何策略設定。"""
+    if _mem_hold("每週學習摘要"):
+        return
+    try:
+        import weekly_review
+        r = weekly_review.run()
+        if r and not r["again"]:
+            _notify_owner(weekly_review.message(r), "info", private=True)
+        logger.info(f"job_weekly_review: {'本週已完成' if r is None else r['week'] + ' 提案 ' + str(len(r['cards'])) + ' 張'}")
+    except Exception as e:
+        logger.error(f"job_weekly_review: {e}", exc_info=True)
+        _job_failed("job_weekly_review", e)
+
+
 def job_prune_finmind_persist():
     """每週清理 meta 表裡 finmind_data 持久快取（fm:<雜湊>）中 40 天以上沒更新的鍵。
     鍵含查詢起日：短 TTL 每天換新鍵、長 TTL 每月換新鍵，舊鍵只佔資料庫空間、永遠不會再被讀。"""

@@ -3879,15 +3879,26 @@ html[data-theme] #page-watchlist .mw-tab.on small{color:inherit!important;opacit
   html[data-theme]:not(.force-desktop) .x6-fail .btn{min-height:44px}
 }
 /* 12/26 策略學習：數字對照 */
+#ad-weekly{font-size:13px;line-height:1.7;color:var(--t2)}#ad-weekly p{margin:4px 0;max-width:68em}#ad-weekly b{color:var(--t1)}
+#ad-weekly h4{margin:18px 0 2px;font-size:14px;color:var(--t1)}#ad-weekly .wk-n{font-size:12px;color:var(--t3)}
+#ad-weekly .wk-l{list-style:none;margin:12px 0 6px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
+#ad-weekly .wk-c{border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:2px}
+#ad-weekly .wk-c>small{font-size:12px;color:var(--t3)}#ad-weekly .wk-c>b{font-size:14px}#ad-weekly .wk-c[data-st]{background:var(--bg2,transparent)}
+#ad-weekly .wk-act{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:8px}#ad-weekly .wk-act .btn{min-height:44px}
+#ad-weekly .wk-ch{margin:4px 0;padding-left:18px}#ad-weekly details{margin-top:8px}#ad-weekly summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px;color:var(--t1)}
+#ad-weekly summary::before{content:"";width:6px;height:6px;border:solid var(--t3);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);flex:none}#ad-weekly details[open]>summary::before{transform:rotate(45deg)}
+#ad-weekly .wk-sc{overflow-x:auto}#ad-weekly .wk-tb{width:100%;max-width:760px;border-collapse:collapse;font-variant-numeric:tabular-nums}
+html[data-theme] body #ad-weekly .wk-tb :is(th,td){position:static;background:none!important;padding:8px 8px 8px 0!important;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;font-weight:400;font-size:13px;white-space:normal;color:var(--t2)}
+html[data-theme] body #ad-weekly .wk-tb thead th{color:var(--t3);font-size:12px;white-space:nowrap}html[data-theme] body #ad-weekly .wk-tb .r{text-align:right;white-space:nowrap;padding-right:0!important;padding-left:8px!important}
 #ad-recon{font-size:13px;line-height:1.7;color:var(--t2)}
 #ad-recon h4{margin:18px 0 6px;font-size:14px;color:var(--t1)}#ad-recon h5{margin:12px 0 4px;font-size:13px;color:var(--t1)}
 #ad-recon p{margin:4px 0 8px;max-width:68em}#ad-recon .rc-why{font-size:12px;color:var(--t3)}
 #ad-recon .rc-k{list-style:none;margin:0;padding:0}#ad-recon .rc-k li{padding:8px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:1px}
 #ad-recon .rc-k b{color:var(--t1)}#ad-recon .rc-k small{font-size:12px;color:var(--t3)}
 #ad-recon .rc-sc{max-width:640px;overflow-x:auto}#ad-recon .rc-t{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
-html[data-theme] body #ad-recon .rc-t :is(th,td){position:static;background:none;padding:8px 0;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;font-weight:400;font-size:13px;white-space:nowrap;color:var(--t2);min-width:0}
+html[data-theme] body #ad-recon .rc-t :is(th,td){position:static;background:none!important;padding:8px 0!important;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;font-weight:400;font-size:13px;white-space:nowrap;color:var(--t2);min-width:0}
 html[data-theme] body #ad-recon .rc-t :is(tbody th,tfoot th,tfoot td){color:var(--t1);font-weight:600}html[data-theme] body #ad-recon .rc-t thead th{color:var(--t3);font-size:12px}
-#ad-recon .rc-t small{display:block;font-weight:400;font-size:12px;color:var(--t3)}html[data-theme] body #ad-recon .rc-t .r{text-align:right;padding-left:8px}
+#ad-recon .rc-t small{display:block;font-weight:400;font-size:12px;color:var(--t3)}html[data-theme] body #ad-recon .rc-t .r{text-align:right;padding-left:8px!important}
 #ad-recon details{margin:4px 0}#ad-recon summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px;color:var(--t1)}
 :is(#ad-recon,#s8-why) summary::before{content:"";width:6px;height:6px;border:solid var(--t3);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);flex:none}:is(#ad-recon,#s8-why) details[open]>summary::before{transform:rotate(45deg)}
 #ad-recon .rc-l{margin:0 0 8px;padding-left:18px}
@@ -4946,6 +4957,8 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
         </div>
       </div>
       <div id="ad-alerts"></div>
+      <div class="sec-label"><div class="bar"></div><div class="tx">每週學習摘要</div></div>
+      <div class="panel card" style="margin-bottom:14px"><div class="panel-body" id="ad-weekly"><div class="empty">讀取中…</div></div></div>
       <details class="note-box" style="margin-bottom:14px"><summary style="cursor:pointer;font-weight:700;color:var(--t1)">系統怎麼學習？<span style="font-weight:400;color:var(--t3)">（點開看說明）</span></summary><div style="margin-top:8px">每次盤後掃描，同時記錄三種「假想單」並用和實盤<b>完全相同的停損停利規則</b>追蹤結果：<b>候選</b>（通過全部規則的標的，不論有沒有發出）、<b>被規則擋下的</b>（分數夠高卻被某條規則否決，用來檢驗規則有沒有擋錯）、<b>對照組</b>（沒有訊號、隨機抽樣）。累積足夠樣本後，用統計檢定列出哪些條件真的有效。樣本不足或交易日太少時只顯示、不下結論。</div></details>
       <!-- ★ 2026-11-11 P1-D：策略學習分組導覽（brief §4 策略學習）——健康摘要/三組比較/因子/
            模型與實驗/原始資料。只包版面與顯示分組，所有資料 id 與渲染函式不變；
@@ -5340,6 +5353,9 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-27（每週學習摘要與提案卡）</b></p>
+          <p>策略學習頁最上面多了「每週學習摘要」，每週六上午 10:18 自動整理：預先登錄的實驗走到哪、近期表現有沒有偏離長期、分數有沒有用、因子有沒有變化，以及和上週不同的地方。近期表現只算已結算完整的訊號日，剛發出、還沒走完的不算進去，避免只看到先停損的。</p>
+          <p>通過既有研究規則的才會變成提案卡，等你按「同意研究」或「不採用」。按鈕只記下決定，不會改門檻、評分或風控；真的要改仍照核准流程走。有結果時會傳一則 Telegram 給你。</p>
           <p><b>2026-12-27（站主操作紀錄與後台鎖定）</b></p>
           <p>資安風控多了「操作紀錄」：登入後台、輸錯密碼、掃描、補發、重建報告、資安處置等動作，做完就留一筆（時間、動作、有沒有成功），不記 IP、不記密碼。每一筆都簽章並串接上一筆，資料庫也擋掉修改與刪除；被改動、被刪掉會在資安風控顯示緊急。</p>
           <p>後台密碼輸錯的鎖定改為重啟或部署後照舊，不會因為重啟就歸零；你自己被鎖住時，仍可在資安風控解除。網站可載入的外部程式縮小到只剩圖表程式庫那一個檔案。</p>
@@ -13965,6 +13981,7 @@ async function fetchLearning(){
   lrnProgress();
   lrnLoadLearning(0,g);
   lrnLoadShadow(g);
+  try{loadWeekly();}catch(e2){}
   try{loadRecon();}catch(e2){}
   try{loadScoreCalib();}catch(e2){}
   try{loadFactorIC();}catch(e2){}
@@ -14498,6 +14515,53 @@ function _rcDraw(){
     +`<h4>兩種 R 值差在哪裡</h4><p>「一次出場」是碰到第一個價位就全部賣出（研究用）；「分三批出場」和正式訊號相同。兩者的成本算法一樣，差距只來自出場方式。「影響」是這種結束方式讓全部平均差了多少。</p>`
     +_rcRsec(j.r_recent,`近 ${j.days} 天的訊號`)+_rcRsec(j.r_all,'全部訊號');
 }
+// 2026-12-27 每週學習摘要與提案卡（站主，/api/learning/weekly）。按鈕只記下決定，不會改任何策略設定。
+var _wkLast=null;
+const _wkR=v=>v==null?'—':(v>0?'+':'')+Number(v).toFixed(3)+' R';
+const _WK_ST={approved:'同意研究',rejected:'不採用',pending:'待決定'};
+async function loadWeekly(){
+  const el=document.getElementById('ad-weekly');if(!el)return;
+  const x=await lrnGet('/api/learning/weekly');
+  if(x.r&&x.r.status===401)return;   /* 登入逾時由學習頁主要請求處理 */
+  const e=lrnErrOf(x);
+  if(e){el.innerHTML=`<div class="empty">每週學習摘要載入失敗：${esc2(e)} <button class="btn sm" type="button" onclick="loadWeekly()">重試</button></div>`;return;}
+  _wkLast=x.j;_wkDraw();}
+function _wkCard(c){
+  const st=c.status&&c.status!=='pending'?c.status:'',id=escH(jsA(c.id));
+  return `<li class="wk-c"${st?` data-st="${st}"`:''}><small>${escH(c.kind)}</small><b>${escH(c.title)}</b><p>${escH(c.evidence)}</p><p class="wk-ask">${escH(c.ask)}</p><div class="wk-act">`
+    +(st?`<span>${_WK_ST[st]}　${escH(String(c.decided_at||'').slice(5))}</span><button class="btn sm" type="button" onclick="wkDecide('${id}','pending',this)">改回待決定</button>`
+        :`<button class="btn sm" type="button" onclick="wkDecide('${id}','approved',this)">同意研究</button><button class="btn sm" type="button" onclick="wkDecide('${id}','rejected',this)">不採用</button>`)
+    +'</div></li>';}
+function _wkDraw(){
+  const el=document.getElementById('ad-weekly'),j=_wkLast;if(!el||!j)return;
+  const d=j.latest;
+  if(!d){el.innerHTML='<p class="wk-t">第一份摘要會在週六上午 10:18 產生。</p>';return;}
+  const p=d.performance,s=d.score,E=d.experiments,C=d.cards||[],wait=C.filter(c=>!c.status||c.status==='pending').length;
+  const cmp=!p||p.recent_avg_r==null?'還沒有足夠的已結算樣本。'
+    :`最近 ${escH(p.recent_from.slice(5))}～${escH(p.recent_to.slice(5))} 已結算完整的訊號日，做多平均 <b>${_wkR(p.recent_avg_r)}</b>（${p.recent_n} 筆）`
+      +(p.older_avg_r==null?'，更早的還不夠比較。':`；更早平均 ${_wkR(p.older_avg_r)}（${p.older_n} 筆）。`
+        +(p.p==null?'天數還不夠判定差異。':p.p<0.05?`差 ${_wkR(p.diff)}，差異明顯。`:'差異在正常波動範圍內。'))
+      +(p.waiting_days?`另有 ${p.waiting_days} 個訊號日還沒結算完，沒有算進來。`:'');
+  const row=e=>`<tr><th scope="row">${escH(e.id)} ${escH(e.name)}</th><td>${escH(e.verdict_zh)}</td><td class="r">${e.n??'—'}／${e.need_n}</td><td class="r">${e.days??'—'}／${e.need_days}</td></tr>`;
+  el.innerHTML=`<p class="wk-t">${escH(d.week)}，${escH(d.at.slice(5))} 產生。${C.length?(wait?`<b>${wait} 張提案等你決定。</b>`:'提案都決定了。'):'<b>這週沒有需要你決定的提案。</b>'}</p>`
+    +(C.length?`<ul class="wk-l">${C.map(_wkCard).join('')}</ul><p class="wk-n">按鈕只記下決定，不會改門檻、評分或風控。</p>`:'')
+    +`<h4>近期表現</h4><p>${cmp}</p>`
+    +`<h4>分數有沒有用</h4><p>${s&&s.spearman!=null?`做多 ${s.n} 筆：${escH(s.verdict||'')}`:s?escH(s.note||'樣本還不夠判定'):'這週沒算出來。'}</p>`
+    +(d.prev_week?`<h4>和 ${escH(d.prev_week)} 不同的地方</h4>`+((d.changes||[]).length?`<ul class="wk-ch">${d.changes.map(x=>`<li>${escH(x)}</li>`).join('')}</ul>`:'<p>沒有變化。</p>'):'')
+    +(E&&E.length?`<details><summary>${E.length} 個實驗的進度</summary><div class="wk-sc"><table class="wk-tb"><thead><tr><th>實驗</th><th>判定</th><th class="r">樣本</th><th class="r">訊號日</th></tr></thead><tbody>${E.map(row).join('')}</tbody></table></div></details>`:'')
+    +(d.factors&&d.factors.length?`<details><summary>${d.factors.length} 個穩定的因子</summary><p>${d.factors.map(f=>`${escH(f.factor)}（ICIR ${f.icir==null?'—':Number(f.icir).toFixed(2)}，${f.days} 天）`).join('、')}</p></details>`:'')
+    +((d.failed||[]).length?`<p class="wk-n">這週沒算出來：${d.failed.map(escH).join('、')}。週日會再算一次。</p>`:'')
+    +((j.history||[]).length?`<details><summary>前 ${j.history.length} 週</summary><ul class="wk-ch">${j.history.map(h=>`<li>${escH(h.week)}：提案 ${h.cards} 張，變化 ${(h.changes||[]).length} 項</li>`).join('')}</ul></details>`:'');}
+async function wkDecide(id,st,btn){
+  const c=((_wkLast&&_wkLast.latest||{}).cards||[]).find(x=>x.id===id);if(!c)return;
+  btn.disabled=true;
+  try{
+    const r=await fetch('/api/learning/weekly/decide',{method:'POST',headers:Object.assign({'Content-Type':'application/json'},TS_H),body:JSON.stringify({id,status:st})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok){toast(j.error||'決定沒有存成功，請再按一次');return;}
+    c.status=j.status;c.decided_at=j.decided_at;_wkDraw();
+  }catch(e){toast('沒有連上伺服器，請再按一次');}
+  finally{btn.disabled=false;}}
 // ★ 新增：2026-09-29——使用者回報系統診斷頁「好幾個欄位顯示成[object Object]」。
 // 根因：/api/diagnostics 有幾個欄位本身就是巢狀物件（例如 ohlcv_cache、
 // macro_backfill、telegram subscribers 統計），前端原本直接把值塞進樣板字串

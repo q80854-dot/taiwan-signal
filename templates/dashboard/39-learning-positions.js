@@ -282,6 +282,7 @@ async function fetchLearning(){
   lrnProgress();
   lrnLoadLearning(0,g);
   lrnLoadShadow(g);
+  try{loadWeekly();}catch(e2){}
   try{loadRecon();}catch(e2){}
   try{loadScoreCalib();}catch(e2){}
   try{loadFactorIC();}catch(e2){}
