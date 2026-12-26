@@ -90,6 +90,22 @@ function closeSide(){
 }
 /* ★ 2026-12-02 Codex 實作規劃 U1 [09]：可分享網址（/#頁面）、瀏覽器上一頁／下一頁、
    使用者從選單換頁後焦點移到頁標題、Esc 關閉側欄選單並把焦點還給開關按鈕。 */
+const INST_CODE=/^[0-9]{4,6}[A-Za-z]?$/;
+const instShown=()=>{const e=document.getElementById('inst-result');return (e&&e.dataset.code)||'';};
+const instHashOf=c=>'#instrument'+(c?'/'+c:'');
+/* 個股資料畫好後呼叫：剛從「#instrument」進來就取代那一格紀錄，直接在頁內改查別檔才新增一格 */
+function instSetHash(code){
+  const e=document.getElementById('inst-result');if(e)e.dataset.code=code||'';
+  if(window._curPage!=='instrument'||!code)return;
+  const h=instHashOf(code);if(location.hash===h)return;
+  try{history[location.hash.includes('/')?'pushState':'replaceState']({p:'instrument'},'',h);}catch(x){}
+}
+async function instShare(name,code){
+  const url=location.origin+location.pathname+instHashOf(code);
+  try{if(navigator.share&&matchMedia('(pointer:coarse)').matches){await navigator.share({title:name+' '+code,url});return;}}
+  catch(e){if(e&&e.name==='AbortError')return;}
+  try{await navigator.clipboard.writeText(url);toast('已複製連結');}catch(e){toast(url);}
+}
 (function(){
   const valid=id=>!!(id&&/^[a-z0-9]+$/.test(id)&&document.getElementById('page-'+id));
   const _go=go;let fromHist=false;
@@ -98,13 +114,19 @@ function closeSide(){
     const r=_go.apply(this,arguments);
     try{
       if(valid(id)&&window._curPage===id){
-        if(!fromHist&&location.hash!=='#'+id)history.pushState({p:id},'','#'+id);
+        const h=id==='instrument'?instHashOf(instShown()):'#'+id;
+        if(!fromHist&&location.hash!==h)history.pushState({p:id},'',h);
         if(byNav){const t=document.getElementById('page-title');if(t){t.setAttribute('tabindex','-1');t.focus({preventScroll:true});}}
       }
     }catch(e){}
     return r;
   };
-  const fromHash=()=>{const id=location.hash.slice(1)||'overview';if(valid(id)&&id!==window._curPage){fromHist=true;try{window.go(id);}finally{fromHist=false;}}};
+  /* 12/26 UX-1：個股網址帶代號（#instrument/2330），重新整理、分享、上一頁都回到同一檔；代號格式不對就當成沒有代號 */
+  const fromHash=()=>{const [id0,arg]=location.hash.slice(1).split('/'),id=id0||'overview';if(!valid(id))return;
+    fromHist=true;try{
+      if(id==='instrument'&&INST_CODE.test(arg||'')){if(arg.toUpperCase()!==instShown()||window._curPage!==id)goToInstrument(arg.toUpperCase());}
+      else if(id!==window._curPage)window.go(id);
+    }finally{fromHist=false;}};
   window.addEventListener('popstate',fromHash);
   document.addEventListener('DOMContentLoaded',()=>{if(location.hash.length>1)fromHash();});
   document.addEventListener('keydown',e=>{

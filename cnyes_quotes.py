@@ -27,6 +27,8 @@ from typing import Dict, List, Optional
 
 import requests
 
+from crawler import speed as _speed
+
 logger = logging.getLogger(__name__)
 
 URL = "https://ws.api.cnyes.com/ws/api/v1/quote/quotes/"
@@ -208,12 +210,15 @@ def fetch(want, today: str, deadline: float, record_stats: bool = True) -> Dict[
     def one(part):
         if st["stop"] or time.time() > deadline - 3 or _blocked():
             return {}
+        t1 = time.time()
         try:
             rows = _get(sess, [f"TWS:{c}:STOCK" for c in part], end=deadline - 1)
+            _speed.note(URL, True, (time.time() - t1) * 1000.0)            # 每個請求的耗時（12/26）
             with _lock:
                 st["fail"] = 0
                 st["rows"] += len(rows)
         except Exception as e:
+            _speed.note(URL, False, (time.time() - t1) * 1000.0, e)
             with _lock:
                 st["fail"] += 1
                 _st["last_error"] = str(e)[:160]

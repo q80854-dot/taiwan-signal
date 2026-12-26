@@ -345,5 +345,25 @@
   @keyframes crwUp{from{transform:translateY(24px);opacity:.4}to{transform:none;opacity:1}}
 }
 @media(prefers-reduced-motion:reduce){#crw-drawer .crw-sheet{animation:none}}
+/* 12/26 官方原始資料把關 */
+#crw-panel .eng-list{list-style:none;margin:0 0 10px;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:0 24px}
+#crw-panel .eng-row{border-top:1px solid var(--line);padding:10px 0;min-width:0}
+#crw-panel .eng-row summary{cursor:pointer;list-style:none;display:block;min-height:44px}
+#crw-panel .eng-row summary::-webkit-details-marker{display:none}
+#crw-panel .eng-row summary:focus-visible{outline:2px solid var(--navy);outline-offset:2px;border-radius:6px}
+#crw-panel .eng-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;font-size:13px}
+#crw-panel .eng-line b{font-weight:600;color:var(--t1)}
+#crw-panel .eng-sub{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;margin-top:4px;color:var(--t2);font-size:12px;font-variant-numeric:tabular-nums}
+#crw-panel .eng-hist{display:inline-flex;gap:3px}
+#crw-panel .eng-more{padding-top:6px;font-size:12.5px;line-height:1.7;color:var(--t2);overflow-wrap:anywhere}
+#crw-panel .eng-more p{margin:0 0 4px}
+#crw-panel .eng-ul{margin:4px 0 10px;padding-left:1.2em;font-size:12.5px;line-height:1.8;color:var(--t2);overflow-wrap:anywhere}
+/* 12/26 抓取速度：一列一個來源（手機、桌機同一種排法） */
+.crw-spd{list-style:none;margin:0;padding:0}
+.crw-spd li{display:grid;grid-template-columns:minmax(0,1fr) auto 76px;gap:2px 12px;align-items:baseline;padding:10px 0;border-top:1px solid var(--line)}
+.crw-spd li:first-child{border-top:0}
+.crw-spd-n b{font-size:14px;font-weight:600;color:var(--t1)}.crw-spd-n span{font-size:12px;color:var(--t3);margin-left:8px}
+.crw-spd strong{font-size:15px;font-weight:600;color:var(--t1);font-variant-numeric:tabular-nums;text-align:right}
+.crw-spd small{grid-column:1/-1;font-size:12px;line-height:18px;color:var(--t3);font-variant-numeric:tabular-nums}
 </style>
 <!--owner-only:end-->

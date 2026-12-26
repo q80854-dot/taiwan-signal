@@ -62,7 +62,7 @@ def test_yahoo_recorded_in_source_health(monkeypatch):
     import data_fetcher as df
     import source_health as sh
     got = []
-    monkeypatch.setattr(sh, "record", lambda url, ok, ms, code=None, err=None: got.append((url, ok)))
+    monkeypatch.setattr(sh, "record", lambda url, ok, ms, code=None, err=None, hint=None: got.append((url, ok)))
     monkeypatch.setattr(df, "YFINANCE_OK", True)
     monkeypatch.setattr(df, "yahoo_circuit_open", lambda: False)
 

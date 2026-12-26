@@ -264,7 +264,7 @@ from scheduled_jobs import (  # noqa: F401
     job_intraday_snapshot, job_hot_quotes, _hot_base_pairs, _hot_base_refresh, _hot_base_pairs_read, _hot_base_pairs_status, _hot_site_watchlist, _hot_holiday, _hot_seed_pool, _final_bars_today, _close_seen_update, _backfill_final_bars, job_final_bars, job_finmind_warm, _OFFHOURS_LAST,
     _offhours_skip, job_warm_instrument, job_warm_research_maps, job_watch_ohlcv_warm_offhours, _BACKUP_GMAIL_MAX_BYTES, _BACKUP_MAX_TRIES,
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
-    _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, job_econ_warm, job_market_overview_warm,
+    _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, _job_failed_repeat, job_econ_warm, job_market_overview_warm,
     job_llm_usage_flush, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
     job_refresh_universe_if_stale, job_typhoon_watch, job_freshness_poll, _alert_overdue,
     job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_collect_inst, job_refresh_universe,
@@ -373,6 +373,7 @@ def setup_scheduler():
             scheduler.add_job(job_data_engine, CronTrigger(hour=int(_s[:2]), minute=int(_s[2:]), day_of_week="mon-sat", timezone=TZ_TAIPEI), args=[_s], id=f"data_engine_{_s}", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=1800)
         scheduler.add_job(job_data_engine_audit, CronTrigger(hour="0-5", minute="11,41", timezone=TZ_TAIPEI), id="data_engine_audit", replace_existing=True, max_instances=1, coalesce=True)
     if _prof.enabled():
+        logging.getLogger("apscheduler.executors.default").addFilter(_prof.quiet)      # 每 10 秒一次的「開始／完成」不寫日誌
         scheduler.add_job(_prof.tick, "interval", seconds=10, id="data_engine_prof", replace_existing=True, max_instances=1, coalesce=True)
     # 全球市場看板：全球/美股在台灣晚上到清晨才交易，所以不分平日假日、全天每 10 分鐘預熱一次；開機後 75 秒先暖一次。
     scheduler.add_job(job_world_warm, "interval", minutes=10, id="world_warm", replace_existing=True, max_instances=1, coalesce=True)

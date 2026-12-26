@@ -49,13 +49,13 @@ _YF_STATS = {"ok": 0, "down": 0}     # 本程序累計：Yahoo 實際連線成�
 _OHLCV_MODE = {"full": 0, "incr": 0, "redo": 0, "skip": 0}   # ★ 2026-12-04：K 線抓取走整段／增量／漂移重抓／重抓失敗不寫 的次數（觀測用）
 
 
-def _yf_health(ok, t0, err=None):
+def _yf_health(ok, t0, err=None, sym=None):
     """★ 2026-11-29 資料源備援總檢查 A1：yfinance 走自己的連線（不經 requests.get），原本來源健康監測看不到
     Yahoo；這裡手動記錄，讓 Yahoo 掛掉時健檢會轉紅並告警。"""
     _YF_STATS["ok" if ok else "down"] += 1
     try:
         import source_health
-        source_health.record("https://query1.finance.yahoo.com/", ok, (_time_mod.time() - t0) * 1000.0, None, err)
+        source_health.record("https://query1.finance.yahoo.com/", ok, (_time_mod.time() - t0) * 1000.0, None, err, sym)
     except Exception:
         pass
 
@@ -73,11 +73,11 @@ def _yf_history(sym, **kwargs):
         if h is not None and not h.empty:
             with _YF_CB["lock"]:
                 _YF_CB["fails"] = 0
-        _yf_health(True, _t0)
+        _yf_health(True, _t0, None, sym)
         return h
     except Exception as e:
         # 只把「連線類」錯誤記為連不上；個股無資料等不代表 Yahoo 掛掉，記為可達，避免誤報
-        _yf_health(not _yf_is_down_err(e), _t0, e)
+        _yf_health(not _yf_is_down_err(e), _t0, e, sym)
         if _yf_is_down_err(e):
             with _YF_CB["lock"]:
                 _YF_CB["fails"] += 1

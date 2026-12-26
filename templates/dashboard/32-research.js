@@ -20,7 +20,7 @@ async function fetchInstrument(){
   // 資料」，即使該股票的資料其實存在、也正確。修正：前端不再自己猜後綴，
   // 原始輸入（只 trim 不加「.TW」）直接交給後端做完整的上市/上櫃自動判斷。
   let ticker=raw;
-  const el=document.getElementById('inst-result');
+  const el=document.getElementById('inst-result');el.dataset.code='';
   /* ★ 2026-12-02：輸入的是名稱（例：安泰銀、台積電）而不是代號時，先用搜尋換成代號，不再直接拿名稱去查而「查無資料」 */
   const _codeLike=/^[0-9A-Za-z]{4,6}(\.TWO?)?$/i.test(raw);
   if(!_codeLike){
@@ -46,10 +46,11 @@ async function fetchInstrument(){
       d=await rsJson('/api/instruments/'+encodeURIComponent(ticker));
     }
     if(my!==_instSeq)return;            /* 使用者已改查別檔 */
-    if(d.error){el.innerHTML=`<div class="empty">${esc2(d.error)}</div>`;return;}
+    if(d.error){el.innerHTML=d.pending||d.load_failed||d._srv?failBox('這檔股票暫時讀不到',esc2(d.error),'fetchInstrument()'):`<div class="empty">${esc2(d.error)}</div>`;return;}
     renderInstrument(d);
+    instSetHash(d.code);
     mountStockAIReport(d.code);
-  }catch(e){if(my===_instSeq)el.innerHTML='<div class="empty">查詢失敗，請稍後再試</div>';}
+  }catch(e){console.error(e);if(my===_instSeq)el.innerHTML=failBox('這檔股票暫時讀不到','連線或伺服器這次沒有回應，不代表沒有這檔資料。','fetchInstrument()');}
 }
 // ★ 2026-10-16：個股 AI 財報／基本面整理
 function _rpNarrHtml(text){

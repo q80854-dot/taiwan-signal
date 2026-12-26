@@ -50,6 +50,7 @@ function _crwDrawerFill(k){const i=_crwItem(k),body=document.getElementById('crw
     +`<section><h4>公布時間（學到的）</h4>${_crwPubChart(i)}</section>`
     +`<section><h4>來源排名（本次啟動後的紀錄）</h4><div class="crw-tw"><table><thead><tr><th>順位</th><th>來源</th><th class="crw-r">次數</th><th class="crw-r">成功</th><th class="crw-r">拿到新日期</th><th class="crw-r">耗時中位數</th><th class="crw-r">分數</th><th>主機</th></tr></thead><tbody>${rows||'<tr><td colspan="8" class="mut">—</td></tr>'}</tbody></table></div>`
       +`<p class="mut">分數＝0.5×成功率＋0.35×拿到應有日期的比例＋0.15×速度；同為官方或同為第三方、各有 5 次以上、差距超過 0.2 才提議換順序。</p>${rk.suggest?'<p><b>提議：</b>'+escH(rk.suggest)+'</p>':''}</section>`
+    +`<section><h4>抓取速度（每個請求）</h4>${(i.speed||[]).length?`<ul class="crw-spd">${i.speed.map(r=>_crwSpeedRow(null,r)).join('')}</ul>`:'<p class="mut">只用本機資料，沒有對外抓取。</p>'}</section>`
     +`<section><h4>耗時</h4>${lat?`<div class="crw-tw"><table><thead><tr><th>來源</th><th class="crw-r">成功次數</th><th class="crw-r">中位數</th><th class="crw-r">P90</th><th>最近走勢</th></tr></thead><tbody>${lat}</tbody></table></div>`:'<p class="mut">還沒有成功的抓取可以算耗時。</p>'}</section>`
     +`<section><h4>校驗</h4>${ck?`<div class="crw-tw"><table><thead><tr><th>項目</th><th>結果</th><th>實測與依據</th></tr></thead><tbody>${ck}</tbody></table></div>`:'<p class="mut">這份資料還沒有校驗規則，或記憶體裡還沒有資料可以驗。</p>'}</section>`
     +`<section><h4>近 14 天每日結果</h4><ul class="crw-dlist">${hist||'<li class="mut">—</li>'}</ul></section>`

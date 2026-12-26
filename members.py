@@ -1324,6 +1324,51 @@ def _planb_member_view(o):
     return o
 
 
+# 12/26：不在 _INTERNAL_PATHS 的路徑，成功回應裡也可能夾帶 Python 例外原文（分項查詢失敗時寫進 error 欄位）。
+# 系統問題只有站主看得到：非站主的所有 /api 回應都過這一關。判斷只看「像不像程式錯誤」，中文提示與狀態代碼不動。
+_ERR_KEY = re.compile(r"(?:^|_)errors?$")
+_CODE = re.compile(r"[a-z0-9_:.\-]{1,60}\Z")          # 狀態代碼（如 login_required）
+_RAW_HINTS = ("ConnectionPool", "Max retries exceeded", "timed out", "[Errno ", "Error:", "Exception:",
+              "NoneType", "has no attribute", "index out of range", "invalid literal for", "unsupported operand")
+_CJK = re.compile(r"[\u4e00-\u9fff]")
+
+
+def _raw_err(s: str, err_key: bool) -> bool:
+    if any(h in s for h in _RAW_HINTS):
+        return True
+    return err_key and bool(s) and not _CJK.search(s) and not _CODE.match(s)
+
+
+def _strip_raw_errors(o, err_key: bool = False):
+    """把例外原文換成通用說明；沒有命中的內容原樣保留。回傳 (新物件, 是否有改)。"""
+    if isinstance(o, dict):
+        out, hit = {}, False
+        for k, v in o.items():
+            out[k], h = _strip_raw_errors(v, isinstance(k, str) and bool(_ERR_KEY.search(k)))
+            hit = hit or h
+        return out, hit
+    if isinstance(o, list):
+        pairs = [_strip_raw_errors(v, err_key) for v in o]
+        return [p[0] for p in pairs], any(p[1] for p in pairs)
+    if isinstance(o, str) and _raw_err(o, err_key):
+        return _GENERIC_ERR, True
+    return o, False
+
+
+def _scrub_raw_errors(resp):
+    if (resp.status_code >= 500 or not request.path.startswith("/api/") or resp.direct_passthrough
+            or not (resp.content_type or "").startswith("application/json")):
+        return
+    raw = resp.get_data(as_text=True)
+    if not ("error" in raw or any(h in raw for h in _RAW_HINTS)) or viewer_is_owner():
+        return
+    data, hit = _strip_raw_errors(json.loads(raw))
+    if hit:
+        logger.warning(f"會員回應夾帶錯誤原文，已換成通用說明：{request.method} {request.path}")
+        resp.set_data(json.dumps(data, ensure_ascii=False))
+        resp.headers["Content-Length"] = str(len(resp.get_data()))
+
+
 def scrub_private(resp):
     """after_request：非站主的回應移除本金相關欄位。須在 protect.install 之後註冊（先於快取寫入執行）。"""
     try:
@@ -1341,6 +1386,7 @@ def scrub_private(resp):
                 data = _strip_internal(data, errs=resp.status_code == 200)
             resp.set_data(json.dumps(data, ensure_ascii=False))
             resp.headers["Content-Length"] = str(len(resp.get_data()))
+        _scrub_raw_errors(resp)
     except Exception as e:
         logger.warning(f"scrub_private: {e}")
         # ★ 12/05 稽核 NEW-02：過濾失敗時原本直接回傳未過濾的站主資料（之後還會以會員身分寫進快取）。

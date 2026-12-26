@@ -4,6 +4,9 @@ rule（完整性規則，見 expect.py）：
   universe  全市場清單型：應有清單＝已上市（櫃）公司 − 官方公告停止交易；另比對前一次有、這次消失的代號
   subset    只列「有交易」的清單型（三大法人）：缺某檔不代表漏抓，只能用官方宣告筆數、代號合理性與「隔天複查是否還在變」判定
   filing    申報型（月營收）：到期前只算收件中，到期後才列缺漏
+  roster    有清單但沒有官方名冊（融資融券）：和前 5 個資料日的代號比，抓突然消失的；第一次保存沒得比，標「未判定」
+  grid      固定組合型（期貨、選擇權三大法人、大額交易人）：每個商品（月份）底下的 members 都要在；另比對突然消失的商品
+  sum       固定列加合計（三大法人買賣金額）：members 都要在，而且各項相加等於合計
   present   只保存原始檔，不判定齊不齊（照實標「未判定」）
 slots：在哪幾個時段抓。早上那次是隔天定案複查，資料日是前一個交易日。
 """
@@ -34,6 +37,7 @@ class Dataset:
     transport: str = "http"
     parser_ver: str = "1"
     noise: Tuple[str, ...] = field(default=())   # 不算內容變動的欄位（例如出表日期）
+    members: Tuple[str, ...] = field(default=())   # grid／sum：每組必有的項目
 
     @property
     def dated(self) -> bool:
@@ -42,6 +46,7 @@ class Dataset:
 
 _ALL3 = (SLOT_EVENING, SLOT_NIGHT, SLOT_SETTLE)
 _D = Dataset
+_INV = ("自營商", "投信", "外資及陸資")
 _LIST = [
     _D("tse_quote", "上市日行情", "tse_quote", "TSE", _TWO + "exchangeReport/STOCK_DAY_ALL", "Code", "Date", rule="universe"),
     _D("otc_quote", "上櫃日行情", "otc_quote", "OTC", _TPX + "tpex_mainboard_quotes", "SecuritiesCompanyCode", "Date",
@@ -54,17 +59,22 @@ _LIST = [
        period="month", rule="filing", noise=("出表日期",)),
     _D("revenue_otc", "月營收（上櫃）", "monthly_revenue", "OTC", _TPX + "mopsfin_t187ap05_O", "公司代號", "資料年月",
        period="month", rule="filing", noise=("出表日期",)),
-    _D("inst_amount", "三大法人買賣金額", "foreign", "TSE", _TWW + "fund/BFI82U?dayDate={ymd}&type=day&response=json", "0"),
-    _D("margin_tse", "融資融券（上市）", "margin", "TSE", _TWW + "marginTrading/MI_MARGN?date={ymd}&selectType=ALL&response=json", "0"),
-    _D("margin_otc", "融資融券（上櫃）", "margin", "OTC", _TPX + "tpex_mainboard_margin_balance", "SecuritiesCompanyCode", "Date"),
+    _D("inst_amount", "三大法人買賣金額", "foreign", "TSE", _TWW + "fund/BFI82U?dayDate={ymd}&type=day&response=json", "0",
+       rule="sum", members=("自營商(自行買賣)", "自營商(避險)", "投信", "外資及陸資(不含外資自營商)", "合計")),
+    _D("margin_tse", "融資融券（上市）", "margin", "TSE", _TWW + "marginTrading/MI_MARGN?date={ymd}&selectType=ALL&response=json", "0",
+       rule="roster"),
+    _D("margin_otc", "融資融券（上櫃）", "margin", "OTC", _TPX + "tpex_mainboard_margin_balance", "SecuritiesCompanyCode", "Date",
+       rule="roster"),
     _D("foreign_holding", "外資持股（上市）", "foreign_holding", "TSE",
-       _TWW + "fund/MI_QFIIS?date={ymd}&selectType=ALLBUT0999&response=json", "0"),
+       _TWW + "fund/MI_QFIIS?date={ymd}&selectType=ALLBUT0999&response=json", "0", rule="universe"),
     _D("taifex_futures", "期貨三大法人", "taifex_futures", "TAIFEX",
-       _FUT + "MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate", "ContractCode+Item", "Date"),
+       _FUT + "MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate", "ContractCode+Item", "Date",
+       rule="grid", members=_INV),
     _D("taifex_options", "選擇權三大法人", "taifex_options", "TAIFEX",
-       _FUT + "MarketDataOfMajorInstitutionalTradersDetailsOfOptionsContractsBytheDate", "ContractCode+Item", "Date"),
+       _FUT + "MarketDataOfMajorInstitutionalTradersDetailsOfOptionsContractsBytheDate", "ContractCode+Item", "Date",
+       rule="grid", members=_INV),
     _D("taifex_large", "大額交易人未沖銷", "taifex_large", "TAIFEX", _FUT + "OpenInterestOfLargeTradersFutures",
-       "Contract+SettlementMonth+TypeOfTraders", "Date"),
+       "Contract+SettlementMonth+TypeOfTraders", "Date", rule="grid", members=("0", "1")),
 ]
 DATASETS: Dict[str, Dataset] = {d.key: d for d in _LIST}
 

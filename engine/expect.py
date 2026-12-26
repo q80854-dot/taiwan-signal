@@ -16,7 +16,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Set
 
 from .parse import Parsed
 
-RULE_VERSION = "1"
+RULE_VERSION = "2"
 _DR = re.compile(r"^91\d{2,4}$")            # 台灣存託憑證：發行人依註冊地規定申報，不在本國月營收彙總表
 
 
@@ -85,6 +85,65 @@ def judge_subset(p: Parsed, quote_codes: Optional[Set[str]], settled: bool) -> V
     if not settled and not bad:
         v.notes.append("尚未通過隔天複查")
     return v
+
+
+def judge_roster(p: Parsed, prev_codes: Optional[Set[str]], prev_missing: Optional[Set[str]],
+                 quote_codes: Optional[Set[str]]) -> Verdict:
+    """沒有官方名冊的清單：前幾個資料日有、這次沒有的列出來。官方停止某檔信用交易也會這樣，所以是「要看」，不等於漏抓。"""
+    bad = structural(p)
+    if bad:
+        return Verdict("partial", notes=bad)
+    if not prev_codes:
+        return Verdict("unverified", notes=["第一次保存，沒有前幾天可比"])
+    gone = set(prev_codes) - set(p.rows)
+    off = sorted(gone - quote_codes) if quote_codes else []
+    gone -= set(off)
+    old = sorted(gone & (prev_missing or set()))
+    v = Verdict("gaps" if gone else "complete", None, sorted(gone - set(old)), old, {"當天沒有行情（停牌或下市）": off} if off else {})
+    if gone:
+        v.notes.append("前幾天在清單內、這次不在；可能是停止信用交易，也可能是漏抓，請對照官方公告")
+    if not quote_codes:
+        v.notes.append("沒有同日行情可對照")
+    return v
+
+
+def judge_grid(p: Parsed, members: Iterable[str], prev_codes: Optional[Set[str]] = None) -> Verdict:
+    """鍵＝「群組|項目」：每一組的 members 都要在。大額交易人的到期月份會自然下架，只比對商品（鍵的第一段）有沒有整個消失。"""
+    bad = structural(p)
+    if bad:
+        return Verdict("partial", notes=bad)
+    groups = {k.rsplit("|", 1)[0] for k in p.rows}
+    exp = {f"{g}|{m}" for g in groups for m in members}
+    lack = sorted(exp - set(p.rows))
+    top = lambda ks: {k.split("|", 1)[0] for k in ks}
+    lack += sorted(top(prev_codes or ()) - top(p.rows))
+    return Verdict("gaps" if lack else "complete", len(exp), lack, extra=sorted(set(p.rows) - exp),
+                   notes=[] if prev_codes else ["沒有前幾天可比，只確認每個商品的項目齊全"])
+
+
+def _int(s: str) -> Optional[int]:
+    try:
+        return int(str(s).replace(",", "").strip())
+    except ValueError:
+        return None
+
+
+def judge_sum(p: Parsed, members: Iterable[str]) -> Verdict:
+    """最後一個 member 是合計：每個數字欄各自驗算。"""
+    bad = structural(p)
+    if bad:
+        return Verdict("partial", notes=bad)
+    *parts, total = members
+    lack = [m for m in (*parts, total) if m not in p.rows]
+    if lack:
+        return Verdict("gaps", len(parts) + 1, lack)
+    col = lambda k: [_int(x) for x in list(p.rows[k].values())[1:]]
+    cols, tot = [col(k) for k in parts], col(total)
+    if None in tot or any(None in c for c in cols):
+        return Verdict("partial", len(parts) + 1, notes=["有看不懂的數字"])
+    if [sum(x) for x in zip(*cols)] != tot:
+        return Verdict("partial", len(parts) + 1, notes=["各項相加不等於官方合計"])
+    return Verdict("complete", len(parts) + 1)
 
 
 def filing_deadline(period: str, is_trading: Callable[[date], bool]) -> date:

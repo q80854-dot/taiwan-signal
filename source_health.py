@@ -206,7 +206,16 @@ def _host_of(url):
         return "?"
 
 
-def record(url, ok, ms, code=None, err=None):
+def _speed(fn, *a, **k):
+    """每份資料的耗時紀錄（crawler/speed.py，12/26）；紀錄失敗不影響抓取。"""
+    try:
+        from crawler import speed
+        getattr(speed, fn)(*a, **k)
+    except Exception:
+        pass
+
+
+def record(url, ok, ms, code=None, err=None, hint=None):
     """記一次請求結果。ms 為毫秒。ok=True 代表連得上且 HTTP < 400。
 
     特例：HTTP 402／429＝免費額度／頻率達上限（例如 FinMind）。這代表「連線是通的、
@@ -216,6 +225,7 @@ def record(url, ok, ms, code=None, err=None):
     host = _host_of(url)
     if host in ("?", "127.0.0.1", "localhost"):
         return
+    _speed("note", url, ok, ms, err, hint)            # hint：FinMind 資料集名稱、Yahoo 代號
     limited = code in (402, 429)
     now = time.time()
     with _LOCK:
@@ -267,6 +277,7 @@ def mark_bad_content(url, err):
     requests.get 包裝只看狀態碼，已把這次記成「成功」；這裡把同一主機最後一筆成功改記為失敗，
     讓健檢能如實轉黃／轉紅，而不是一直顯示正常。"""
     host = _host_of(url)
+    _speed("mark_bad", url)
     with _LOCK:
         h = _hosts.get(host)
         if not h or not h["ring"]:
@@ -478,7 +489,9 @@ def install():
                 raise
             finally:
                 try:
-                    record(url, ok, (time.time() - t0) * 1000.0, code, err)
+                    prm = k.get("params")
+                    record(url, ok, (time.time() - t0) * 1000.0, code, err,
+                           prm.get("dataset") if isinstance(prm, dict) else None)
                 except Exception:
                     pass
         return inner

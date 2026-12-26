@@ -36,6 +36,7 @@ def clean(monkeypatch):
         for t in ("engine_raw", "engine_capture", "engine_day", "engine_change", "inst_daily", "ohlcv_bars", "monthly_revenue_history"):
             c.execute(f"DELETE FROM {t}")
     store.set_meta(audit.META, {})
+    store.set_meta("engine_scan_profile", [])
     monkeypatch.setattr(observe, "is_trading", lambda d: d.weekday() < 5 and d != date(2026, 12, 25))
 
 
@@ -220,7 +221,7 @@ def test_catalog_is_consistent_with_crawler_registry():
     for d in catalog.DATASETS.values():
         assert d.item in items, d.key
         assert d.transport in transport.TRANSPORTS and set(d.slots) <= set(catalog.SLOTS)
-        assert d.rule in ("universe", "subset", "filing", "present") and d.url.startswith("https://")
+        assert d.rule in ("universe", "subset", "filing", "roster", "grid", "sum", "present") and d.url.startswith("https://")
 
 
 # ── 唯讀盤點 ──
@@ -316,3 +317,93 @@ def test_profiler_tick_returns_at_once_and_runs_one_at_a_time(monkeypatch):
         time.sleep(0.05)
     assert store.get_meta("engine_scan_profile")[0]["samples"] >= 1
     assert prof.tick() is False                                   # 沒有掃描就不取樣
+
+
+def test_profiler_ticks_do_not_flood_the_log():
+    import logging
+    job = lambda i: type("Job", (), {"id": i})()
+    rec = lambda lv, j: logging.LogRecord("apscheduler.executors.default", lv, "", 0, 'Job "%s"', (j,), None)
+    assert prof.quiet(rec(logging.INFO, job("data_engine_prof"))) is False
+    assert prof.quiet(rec(logging.ERROR, job("data_engine_prof"))) is True
+    assert prof.quiet(rec(logging.INFO, job("daily_scan"))) is True
+
+
+# ── 站主頁面彙整 ──
+def test_owner_report_summarises_without_inventing(monkeypatch):
+    from engine import report
+    monkeypatch.setattr(observe, "companies", lambda m, d: [expect.Company(c, "2000-01-01") for c in ("2330", "2317", "6674")])
+    monkeypatch.setattr(observe, "suspended", lambda m, d: {"2317"})
+    observe.capture(catalog.get("tse_quote"), D, "2250", NIGHT, resp(quotes(["2330", "0050"])))
+    observe.capture(catalog.get("inst_tse"), D, "2250", NIGHT, resp(t86([("2330", "台積電", "1000", "0", "1000")])))
+    observe.capture(catalog.get("inst_tse"), D, "0720", NEXT, resp(t86([("2330", "台積電", "9000", "0", "9000")])))
+    s = report.summary()
+    by = {d["key"]: d for d in s["datasets"]}
+    q = by["tse_quote"]["last"]
+    assert q["status"] == "gaps" and q["missing"] == ["6674"] and q["n_missing"] == 1 and q["explained"] == {"停止交易": 1}
+    assert by["inst_tse"]["last"]["versions"] == 2 and by["margin_tse"]["last"] is None
+    assert [c["item"] for c in s["changes"]] == ["2330"] and s["changes"][0]["name"] == "三大法人買賣超（上市）"
+    assert s["audit"] is None and s["profile"] is None              # 還沒跑就是空的，不給 0
+    json.dumps(s)
+
+
+def test_owner_report_audit_counts_and_unknown_parts():
+    from engine import report
+    store.set_meta(audit.META, {"local": {"bars": {"total": 10, "distinct_bad": 2, "rules": {"a": 2}}, "close": {"error": "X"}}})
+    a = report.audit(store.get_meta(audit.META, None))
+    assert a["bars"]["distinct_bad"] == 2 and a["close"]["missing_total"] is None and a["close"]["error"] == "X" and a["inst"] is None
+    s = {"local": {}, "inst": [{"date": "2026-12-23", "error": "timeout"}, {"date": "2026-12-23", "missing": ["1"], "extra": [], "changed": []},
+                               {"date": "2026-12-22", "error": "timeout"}, {"date": "2026-12-21", "missing": [], "extra": [], "changed": []}],
+         "inst_scope": [None, {"shadow_rows": 3, "shadow_closed": 1, "signals": 0}]}
+    i = report.audit(s)["inst"]
+    assert (i["compared"], i["failed"], i["days_affected"], i["missing"]) == (2, 1, 1, 1)     # 後來補比到的那天不算失敗
+    assert i["scope"] == {"shadow_rows": 3, "shadow_closed": 1, "signals": 0} and report.audit(s)["bars"] is None
+
+
+def test_owner_panel_is_owner_only():
+    import assets
+    from tests._appsrc import dashboard_part
+    html = dashboard_part("20e-body-diag-members.html")
+    assert 'id="eng-box"' in html and 'id="eng-box"' not in assets.strip_owner_only(html)
+
+
+# ── 沒有公司名冊的資料：前幾天、固定組合、合計 ──
+def _P(rows, **kw):
+    return parse.Parsed("2026-12-24", rows, kw.pop("n_raw", len(rows)), 0, kw.pop("declared", None))
+
+
+def test_roster_lists_disappeared_codes_and_explains_no_quote():
+    j = expect.judge_roster
+    p = _P({"2330": {}, "2317": {}})
+    assert j(p, None, None, None).status == "unverified"                                # 第一次沒得比，不當成齊
+    assert j(p, {"2330", "2317"}, set(), {"2330", "2317"}).status == "complete"
+    v = j(p, {"2330", "2317", "1101", "9999", "6674"}, {"6674"}, {"2330", "2317", "1101", "6674"})
+    assert v.status == "gaps" and v.missing == ["1101"] and v.persistent == ["6674"] and list(v.explained.values()) == [["9999"]]
+    assert j(_P({"2330": {}}, declared=2), {"2330"}, set(), None).status == "partial"
+
+
+def test_grid_needs_every_member_and_ignores_expired_months():
+    j, m = expect.judge_grid, ("0", "1")
+    full = _P({"TX|202701|0": {}, "TX|202701|1": {}})
+    assert j(full, m, {"TX|202612|0", "TX|202612|1"}).status == "complete"               # 到期月份下架不算缺
+    v = j(_P({"TX|202701|0": {}}), m, {"TX|202701|0", "TE|202701|0"})
+    assert v.status == "gaps" and v.missing == ["TX|202701|1", "TE"]
+
+
+def test_sum_checks_official_total():
+    m = ("甲", "乙", "合計")
+    r = lambda a, b, t: _P({k: {"0": k, "1": v} for k, v in zip(m, (a, b, t))})
+    assert expect.judge_sum(r("1,000", "-200", "800"), m).status == "complete"
+    assert expect.judge_sum(r("1,000", "-200", "801"), m).status == "partial"
+    assert expect.judge_sum(r("1,000", "--", "800"), m).status == "partial"
+    assert expect.judge_sum(_P({"甲": {"0": "甲", "1": "1"}}), m).missing == ["乙", "合計"]
+
+
+def test_roster_uses_last_five_days(monkeypatch):
+    monkeypatch.setattr(observe, "_quote_codes", lambda m, d: None)
+    ds = catalog.get("margin_otc")
+    b = lambda codes, d: json.dumps([{"Date": f"11512{d}", "SecuritiesCompanyCode": c, "CompanyName": c} for c in codes]).encode()
+    got = []
+    for d, codes in ((21, ["1", "2"]), (22, ["1"]), (23, ["1"]), (24, ["1", "2"])):
+        got.append(observe.capture(ds, date(2026, 12, d), "2250", datetime(2026, 12, d, 22, 50, tzinfo=observe._TPE), resp(b(codes, d), ds.key))["status"])
+    assert got == ["unverified", "gaps", "gaps", "complete"]
+    assert es.day(ds.key, "2026-12-23")["detail"]["persistent"] == ["2"]

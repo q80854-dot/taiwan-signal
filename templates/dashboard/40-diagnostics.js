@@ -27,6 +27,7 @@ function diagRiskHtml(r){if(!r)return '';const st=_RK_ST[r.state]||_RK_ST.unknow
 async function fetchDiag(){
   if(!await adGuard(fetchDiag))return;
   if(typeof fetchCrawler==='function')fetchCrawler();      // 12/26：後台登入通過後才讀抓取監控（登入後 adAfter 只重跑 fetchDiag）
+  if(typeof fetchEngine==='function')fetchEngine();
   if(typeof fetchSecurity==='function')fetchSecurity();    // 12/26：資安風控面板（同樣在後台登入通過後才讀）
   try{
     const r0=await fetch('/api/diagnostics');if(r0.status===401){adLock('登入已逾時，請重新登入。');return;}
@@ -192,7 +193,8 @@ async function fetchMaterialNews(){
     renderMaterialNewsPreview();
     if(document.getElementById('page-news').classList.contains('on'))renderMaterialNewsPage();
   }catch(e){
-    setEl('news-count-badge','—');
+    setEl('news-count-badge','—');if(!_materialNews.length)_materialNewsOk=false;
+    if(document.getElementById('page-news').classList.contains('on'))renderMaterialNewsPage();
     const el=document.getElementById('news-preview');
     if(el)el.innerHTML='<div class="empty">重大訊息公告載入失敗</div>';
   }
@@ -209,17 +211,19 @@ function renderMaterialNewsPreview(){
         <div style="font-size:11.5px;color:var(--t2);margin-top:2px">${safe(n.subject)}</div></div>
     </div>`).join('');
 }
+/* 官方日期是民國格式（1151224 或 115/12/24）→ 12/24；認不得就照原文 */
+const newsMd=d=>{const m=String(d||'').match(/^(?:\d{3,4})[\/-]?(\d{2})[\/-]?(\d{2})$/);return m?m[1]+'/'+m[2]:String(d||'—');};
 function renderMaterialNewsPage(){
   const note=document.getElementById('news-source-note');
   if(note)note.textContent='資料來源：證交所公開資料（上市公司重大訊息，只列近期公告）。上櫃公司的公告（櫃買中心）會出現在自選股頁，只列你清單裡的股票。'+
     (_materialNewsOk===false?'　⚠ 本次抓取失敗，以下可能非最新':_materialNewsOk===true?'　✓ 本次抓取正常':'');
-  const tbody=document.getElementById('news-tbody');if(!tbody)return;
-  if(!_materialNews.length){
-    tbody.innerHTML=`<tr><td colspan="4" style="text-align:center;padding:30px;color:var(--t3)">${_materialNewsOk===false?'資料源本次抓取失敗':'目前無命中風險關鍵字的公告'}</td></tr>`;return;
-  }
-  tbody.innerHTML=_materialNews.map(n=>`
-    <tr><td>${safe(n.date)}</td><td><b>${safe(n.name)}</b></td><td style="color:var(--t3)">${safe(n.code)}</td>
-      <td style="white-space:normal;color:var(--alert)">${safe(n.subject)}</td></tr>`).join('');
+  const box=document.getElementById('news-list');if(!box)return;
+  const mine=new Set((getWatchlist()||[]).map(w=>String(w.code||w.ticker||'').split('.')[0])),f=window._newsF==='mine'?'mine':'all';
+  const rows=f==='mine'?_materialNews.filter(n=>mine.has(String(n.code))):_materialNews;
+  setHtml('news-filter',[['all','全部',_materialNews.length],['mine','我的自選',_materialNews.filter(n=>mine.has(String(n.code))).length]].map(([k,l,c])=>`<button type="button" class="tab${f===k?' on':''}" aria-pressed="${f===k}" onclick="_newsF='${k}';renderMaterialNewsPage()">${l} ${c}</button>`).join(''));
+  if(!_materialNews.length&&_materialNewsOk!==true){box.innerHTML=_materialNewsOk===false?failBox('重大訊息暫時讀不到','來源這次沒有回應，不代表沒有公告。','fetchMaterialNews()'):'<div class="empty">載入中…</div>';return;}
+  if(!rows.length){box.innerHTML=`<div class="empty">${f==='mine'?'自選股近期沒有命中風險關鍵字的公告':'目前沒有命中風險關鍵字的公告'}</div>`;return;}
+  box.innerHTML=rows.map(n=>`<button type="button" class="nw-it" onclick="goToInstrument('${jsA(escH(n.code||''))}')"><time>${escH(newsMd(n.date))}</time><span><b>${escH(n.name||'')} <small>${escH(n.code||'')}</small></b><em>${escH(n.subject||'')}</em></span></button>`).join('');
 }
 
 // ★ 新增：2026-09-29——掃描股票池概況（真實資料，見 stock_universe.py

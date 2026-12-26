@@ -100,15 +100,26 @@ def rows_as_of(ds_key: str, data_date: str, as_of: Optional[str] = None) -> Opti
     return None
 
 
-def _prev_codes(ds, day: str):
-    """同一資料集前一個有原始檔的資料日：代號集合，以及當時說不出原因的缺漏。"""
-    for d in store.days(20, ds.key):
+def _prev_codes(ds, day: str, n: int = 1):
+    """同一資料集前 n 個有原始檔的資料日：代號聯集，以及最近一天說不出原因的缺漏。"""
+    codes, missing, left = set(), None, n
+    for d in store.days(20 + n, ds.key):
         if d["data_date"] < day and d["content_hash"]:
             rows = rows_as_of(ds.key, d["data_date"])
             if rows:
                 det = d["detail"]
-                return set(rows), set(det.get("missing") or []) | set(det.get("persistent") or [])
-    return None, None
+                codes |= set(rows)
+                if missing is None:
+                    missing = set(det.get("missing") or []) | set(det.get("persistent") or [])
+                left -= 1
+                if not left:
+                    break
+    return (codes or None), missing
+
+
+def _quote_codes(market: str, day: str) -> Optional[set]:
+    q = rows_as_of("tse_quote" if market == "TSE" else "otc_quote", day)
+    return set(q) if q else None
 
 
 def judge(ds: catalog.Dataset, p: parse.Parsed, now: datetime, settled: bool) -> expect.Verdict:
@@ -117,8 +128,14 @@ def judge(ds: catalog.Dataset, p: parse.Parsed, now: datetime, settled: bool) ->
         prev, prev_missing = _prev_codes(ds, d)
         return expect.judge_universe(p, d, companies(ds.market, d), suspended(ds.market, d), prev, prev_missing)
     if ds.rule == "subset":
-        q = rows_as_of("tse_quote" if ds.market == "TSE" else "otc_quote", d)
-        return expect.judge_subset(p, set(q) if q else None, settled)
+        return expect.judge_subset(p, _quote_codes(ds.market, d), settled)
+    if ds.rule == "roster":
+        prev, prev_missing = _prev_codes(ds, d, 5)
+        return expect.judge_roster(p, prev, prev_missing, _quote_codes(ds.market, d))
+    if ds.rule == "grid":
+        return expect.judge_grid(p, ds.members, _prev_codes(ds, d, 5)[0])
+    if ds.rule == "sum":
+        return expect.judge_sum(p, ds.members)
     if ds.rule == "filing":
         return expect.judge_filing(p, d, companies(ds.market, now.date().isoformat()), now.date(),
                                    expect.filing_deadline(d, is_trading))

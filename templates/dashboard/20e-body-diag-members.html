@@ -55,7 +55,7 @@
       <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="crw-title">資料抓取監控</h2>
         <span class="crw-own">站主專用</span>
         <span class="crw-at" id="crw-at"></span>
-        <button class="btn" type="button" style="margin-left:auto" onclick="fetchCrawler(true)">重新整理</button></div>
+        <button class="btn" type="button" style="margin-left:auto" onclick="fetchCrawler(true);fetchEngine()">重新整理</button></div>
       <div class="panel-body">
         <details class="crw-introd" id="crw-introd" open><summary>這一頁在看什麼、誰看得到</summary>
         <p class="crw-intro">網站用的 22 份外部資料全部在這裡：每天有沒有準時拿到、從哪個來源拿、數字有沒有通過校驗、壞掉時系統學到什麼、提議怎麼改。
@@ -107,6 +107,20 @@
           <div id="crw-lic-other"></div>
           <p class="crw-help">格子是每天最後的結果：當天有一次成功就算正常；晚於設定公布時間 60 分鐘以上才拿到算晚到。
             每日紀錄從 12/25 開始累積，之前的日子顯示空格，不補值。</p>
+        </section>
+
+        <section class="crw-box" id="eng-box" data-fold0 aria-labelledby="eng-h">
+          <header><h3 id="eng-h">官方原始資料把關</h3><span class="crw-sub" id="eng-n"></span></header>
+          <p class="crw-help">每天把官方原始檔原樣保存，逐檔核對該有的有沒有到、缺的是停牌還是真的漏掉，隔天早上再核對一次官方有沒有改。
+            這裡只記錄，掃描、訊號、會員看到的內容都不讀這份結果。</p>
+          <div id="eng-body"><p class="crw-none">載入中…</p></div>
+        </section>
+
+        <section class="crw-box" data-fold0 aria-labelledby="crw-s-h">
+          <header><h3 id="crw-s-h">抓取速度</h3><span class="crw-sub" id="crw-s-n"></span></header>
+          <p class="crw-help">右邊的數字是最近一天每個請求花多久（中位數）。「平常」是前 7 個有紀錄的日子的中位數；達到平常的 2 倍而且多出 1 秒以上才標「變慢」。
+            成功只代表連得上、回應可讀，數字對不對看上面的校驗。</p>
+          <div id="crw-speed"><p class="crw-none">載入中…</p></div>
         </section>
 
         <section class="crw-box" data-fold0 aria-labelledby="crw-q-h">

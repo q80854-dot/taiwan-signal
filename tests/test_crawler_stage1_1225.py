@@ -208,7 +208,7 @@ def test_install_wrapper_marks_block_page_failed(monkeypatch):
     import requests
     import source_health as sh
     calls = []
-    monkeypatch.setattr(sh, "record", lambda url, ok, ms, code=None, err=None: calls.append((ok, code, err)))
+    monkeypatch.setattr(sh, "record", lambda url, ok, ms, code=None, err=None, hint=None: calls.append((ok, code, err)))
     fake = lambda url, *a, **k: _resp(body=b"<title>Just a moment...</title>")   # noqa: E731
     monkeypatch.setattr(requests, "get", fake)
     monkeypatch.setattr(requests, "post", fake)
