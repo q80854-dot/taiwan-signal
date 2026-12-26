@@ -493,7 +493,7 @@ function loginWall(){
     <section class="lp-sec lp-white" id="lp-feat" aria-labelledby="lp-h-feat"><div class="lp-wrap lp-sh">
       <div><h2 class="lp-h2" id="lp-h-feat">登入後可查看的研究與工具</h2><p class="lp-sub">以 Google 帳號登入即可使用，不需另外註冊。</p></div>
       <dl class="lp-feat">
-        <div><dt>已結案績效彙總</dt><dd>勝率、權益曲線與統計口徑，全部來自已結案的紀錄。當日正式訊號與持倉限站主查看，不對會員公開。</dd></div>
+        <div><dt>已結案績效彙總</dt><dd>彙總結果與統計口徑，全部來自已結案的紀錄。當日正式訊號與持倉限站主查看，不對會員公開。</dd></div>
         <div><dt>上市櫃個股研究</dt><dd>技術、三大法人、融資融券、月營收與財報、公司資料與公告；欄位依官方來源的公布狀況而定。</dd></div>
         <div><dt>自選股與到價提醒</dt><dd>建立自己的觀察清單，價位到了在站內通知；清單與個人設定可跨裝置同步。</dd></div>
         <div><dt>盤前與盤後報告</dt><dd>大盤、資金流向與類股整理成報告，盤前一份、盤後一份。</dd></div>
@@ -547,7 +547,7 @@ function loginWall(){
             <div><span>未計費用的現金上限</span><b id="lp-c-cash">—</b><small>帳戶資金 ÷ 進場價，無條件捨去</small></div>
           </div>
           <p class="lp-cal-warn" id="lp-c-warn" role="status" hidden></p>
-          <p class="lp-cal-note" id="lp-c-note">試算股數＝單筆風險預算 ÷（進場價 − 停損價），無條件捨去；台股以「股」計，1 張＝1,000 股。它只按風險預算估算，所以上方的「可參考股數」再與現金上限取較小的一個。現金上限與名目金額都未含手續費、交易稅與滑價，也不是券商實際允許的股數；實際虧損可能超過試算。</p>
+          <p class="lp-cal-note" id="lp-c-note">試算股數＝單筆風險預算 ÷（進場價 − 停損價），無條件捨去；台股以「股」計，1 張＝1,000 股。它只按風險預算估算，未檢查資金是否足以買入，所以上方的「可參考股數」再與現金上限取較小的一個。現金上限與名目金額都未含手續費、交易稅與滑價，也不是券商實際允許的股數；實際虧損可能超過試算。</p>
         </form>
       </div>
     </div></section>
