@@ -136,8 +136,40 @@ def _site_guard() -> Dict:
         return {}
 
 
+def _scan_recon() -> Optional[Dict]:
+    """最近一場掃描的「日 K 收盤對官方收盤」核對結果（scanner 寫的掃描稽核）；讀不到或還沒掃描回 None。"""
+    try:
+        import state_store
+        a = state_store.store.get_meta("last_scan_audit")
+        if not isinstance(a, dict) or a.get("recon_checked") is None:
+            return None
+        return {"at": a.get("date"), "checked": int(a.get("recon_checked") or 0), "diff": int(a.get("recon_fixed") or 0),
+                "samples": [{"ticker": x.get("ticker"), "research": x.get("yahoo"), "official": x.get("official"), "date": x.get("date")}
+                            for x in (a.get("recon_samples") or [])[:5] if isinstance(x, dict)]}
+    except Exception:
+        return None
+
+
+def _verify(key: str, recon: Optional[Dict], cross: Dict[str, Dict]) -> Optional[Dict]:
+    v = registry.verify(key)
+    if not v:
+        return None
+    out = dict(v, result=None)
+    if v["method"] == "scan" and recon:
+        out["result"] = recon
+    elif v["method"] == "cross" and cross.get(key):
+        c = cross[key]
+        out["result"] = {"at": c.get("date"), "status": c.get("status"), "keys": c.get("keys"), "diffs": list(c.get("diffs") or [])[:3]}
+    return out
+
+
 def snapshot() -> Dict:
     snap = ledger.snapshot()
+    recon = _scan_recon()
+    try:
+        cross_now = validate.cross_results()
+    except Exception:
+        cross_now = {}
     fresh = _fresh()
     hosts = _hosts()
     try:
@@ -195,6 +227,7 @@ def snapshot() -> Dict:
         row["quality"] = quality.item(daily, days)
         row["audience"] = registry.audience(it["key"])
         row["member_c"] = registry.member_c(it["key"])
+        row["verify"] = _verify(it["key"], recon, cross_now)
         items.append(row)
     now = time.time()
     infl = [{"item": registry.get(x["item"]).get("name", x["item"]), "source": registry.source_name(x["item"], x["source"]),

@@ -279,6 +279,31 @@ MEMBER_C_OTHER: List[str] = [
 ]
 
 
+# 正確性驗證（站主 12/26：研究級來源用之前要和官方資料比對）。這裡只登記「拿什麼來比」，
+# 結果由 monitor 讀系統現成的紀錄；沒有紀錄就照實寫「還沒有比對紀錄」，不推定為正確。
+#   scan ＝每場掃描把最後一根日 K 的收盤價和官方收盤逐檔核對（scanner 既有機制，結果在掃描稽核）
+#   cross＝官方資料到齊後，每天和備援來源同一天的數字對一次（validate.daily_cross）
+#   none ＝目前沒有比對
+VERIFY: Dict[str, tuple] = {
+    "ohlcv": ("scan", "每場掃描把最後一根日 K 的收盤價，和證交所／櫃買中心的官方收盤逐檔核對；差超過 0.3% 就改用官方收盤價"),
+    "taifex_futures": ("cross", "官方資料到齊後，每天和 FinMind 同一天的數字對一次"),
+    "vix": ("none", "沒有可以拿來比對的開放官方資料"),
+    "intraday": ("none", "盤中沒有官方對照可以比"),
+    "taiex": ("none", "盤中沒有官方對照可以比；會員與訪客看到的是證交所官方收盤"),
+    "tse_quote": ("none", "改用備援時，是因為官方來源當下失敗，沒有同一天的官方數字可以比"),
+    "inst": ("none", "改用備援時，是因為官方來源當下失敗，沒有同一天的官方數字可以比"),
+    "foreign": ("none", "改用備援時，是因為官方來源當下失敗，沒有同一天的官方數字可以比"),
+    "margin": ("none", "改用備援時，是因為官方來源當下失敗，沒有同一天的官方數字可以比"),
+    "foreign_holding": ("none", "改用備援時，是因為官方來源當下失敗，沒有同一天的官方數字可以比"),
+}
+
+
+def verify(key: str) -> Optional[Dict]:
+    """有研究級（C）來源的項目怎麼驗證；沒有研究級來源的項目回 None。"""
+    v = VERIFY.get(key)
+    return {"method": v[0], "how": v[1]} if v else None
+
+
 def licence(sid: str) -> Dict:
     """這個來源的使用範圍；沒登記回 grade=None（介面顯示「未登記」，測試會擋）。"""
     g = LICENCE.get(sid)

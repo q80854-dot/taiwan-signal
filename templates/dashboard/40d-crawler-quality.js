@@ -38,13 +38,20 @@ function _crwAudDetail(i){const a=i.audience;if(!a)return '<p class="mut">還沒
 function _crwLicOther(d){const el=document.getElementById('crw-lic-other');if(!el)return;const o=(d||{}).member_c_other||[];
   el.innerHTML=o.length?'<p class="crw-help">不在上表、會員也看得到的研究級內容（等你決定）：</p><ul class="crw-lic-list">'+o.map(t=>`<li>${escH(t)}</li>`).join('')+'</ul>':'';}
 const _CRW_MC={primary:'會員現在看得到的內容，來自「只做站主研究」的來源',fallback:'主來源失敗時，會員會看到來自「只做站主研究」來源的內容',guarded:'已擋住'};
+function _crwVerify(v){if(!v)return '';const r=v.result;let res;
+  if(v.method==='none')res='目前沒有比對。';
+  else if(!r)res='還沒有比對紀錄。';
+  else if(v.method==='scan')res=`最近一場掃描（${escH(String(r.at||'—'))}）核對 ${escH(String(r.checked))} 檔，${r.diff?`${escH(String(r.diff))} 檔差超過 0.3%，已改用官方收盤價`:'沒有差超過 0.3% 的'}。`
+    +((r.samples||[]).length?'例：'+r.samples.map(x=>`${escH(String(x.ticker))} 研究來源 ${escH(String(x.research))}、官方 ${escH(String(x.official))}`).join('；')+'。':'');
+  else res=`${escH(String(r.at||'—'))}：`+({pass:'一致',warn:'比對不完整，需人工確認',fail:'不一致',skip:'沒有共同欄位，無法比對'}[r.status]||'—')+((r.diffs||[]).length?'（'+r.diffs.map(escH).join('；')+'）':'')+'。';
+  return `<p class="crw-lic-vf" data-m="${escH(v.method)}"><b>正確性驗證：</b>${escH(v.how||'')}。${res}</p>`;}
 function _crwLicDetail(i){const ss=i.sources||[];if(!ss.length)return '<p class="mut">—</p>';
   const mc=i.member_c;
-  return '<div class="crw-tw"><table class="crw-audt"><tbody>'+ss.map(s=>{const l=s.licence||{};
-    return `<tr><td>${escH(s.name)}</td><td><span class="crw-lic" data-g="${escH(l.grade||'')}">${escH(l.grade?l.grade+'　'+l.label:'未登記')}</span></td><td>${escH(l.basis||'—')}</td></tr>`;}).join('')
-    +'</tbody></table></div>'
+  return '<ul class="crw-licl">'+ss.map(s=>{const l=s.licence||{};
+    return `<li><div class="crw-licl-h"><b>${escH(s.name)}</b><span class="crw-lic" data-g="${escH(l.grade||'')}">${escH(l.grade?l.grade+'　'+l.label:'未登記')}</span></div><p>${escH(l.basis||'—')}</p></li>`;}).join('')
+    +'</ul>'
     +(mc?`<p class="crw-lic-note" data-s="${escH(mc.state)}"><b>${escH(_CRW_MC[mc.state]||mc.state)}：</b>${escH(mc.why||'')}${mc.state==='guarded'?'':'。怎麼處理等你決定（見 12/26 交給你的分析文件）。'}</p>`
-        :'<p class="crw-none">會員看到的內容都來自可給會員的來源，或要改管道的官方來源。</p>');}
+        :'<p class="crw-none">會員看到的內容都來自可給會員的來源，或要改管道的官方來源。</p>')+_crwVerify(i.verify);}
 function _crwQDetail(i){const q=i.quality;if(!q)return '<p class="mut">—</p>';
   return `<dl class="crw-kv"><dt>正確率</dt><dd>${_crwP(q.accuracy_pct)}${q.checked_days?`（校驗 ${q.checked_days} 天：需人工確認 ${q.warn_days||0}、失敗 ${q.fail_days||0}）`:'（還沒有校驗紀錄）'}</dd>`
     +`<dt>完整度</dt><dd>${_crwP(q.complete_pct)}${q.trade_days?`（${q.got_days}／${q.trade_days} 個交易日）`:''}</dd>`

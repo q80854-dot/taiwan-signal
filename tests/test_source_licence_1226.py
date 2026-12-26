@@ -114,6 +114,36 @@ def test_snapshot_carries_licence(mem, monkeypatch):
     json.dumps(d)
 
 
+def test_every_research_only_item_says_how_it_is_verified():
+    """站主規則：研究級來源用之前要和官方資料比對。有 C 級來源的項目都要登記怎麼驗證（沒有比對就照實寫沒有）。"""
+    for it in registry.ITEMS:
+        has_c = any(registry.licence(s["id"])["grade"] == "C" for s in it["sources"])
+        v = registry.verify(it["key"])
+        assert bool(v) == has_c, it["key"]
+        if v:
+            assert v["method"] in ("scan", "cross", "none") and v["how"]
+    assert registry.verify("ohlcv")["method"] == "scan" and registry.verify("taifex_futures")["method"] == "cross"
+
+
+def test_verify_result_comes_from_real_records_only(mem, monkeypatch):
+    import freshness
+    monkeypatch.setattr(freshness, "status", lambda *a, **k: {"items": []})
+    by = {i["key"]: i for i in monitor.snapshot()["items"]}
+    # 還沒有掃描稽核：結果是 None（畫面寫「還沒有比對紀錄」），不推定為正確
+    assert by["ohlcv"]["verify"]["result"] is None and by["vix"]["verify"]["result"] is None
+    assert by["tdcc"]["verify"] is None
+    mem.set_meta("last_scan_audit", {"date": "2026-12-24 18:30", "recon_checked": 1800, "recon_fixed": 2,
+                                     "recon_samples": [{"ticker": "1101.TW", "yahoo": 30.1, "official": 30.3, "date": "2026-12-24"}]})
+    by = {i["key"]: i for i in monitor.snapshot()["items"]}
+    r = by["ohlcv"]["verify"]["result"]
+    assert r == {"at": "2026-12-24 18:30", "checked": 1800, "diff": 2,
+                 "samples": [{"ticker": "1101.TW", "research": 30.1, "official": 30.3, "date": "2026-12-24"}]}
+    assert by["vix"]["verify"]["method"] == "none" and by["vix"]["verify"]["result"] is None
+    # 稽核裡沒有核對欄位（舊紀錄）：一樣當成沒有紀錄
+    mem.set_meta("last_scan_audit", {"date": "2026-12-24 18:30"})
+    assert {i["key"]: i for i in monitor.snapshot()["items"]}["ohlcv"]["verify"]["result"] is None
+
+
 def test_monitor_page_shows_usage_scope():
     drawer, qual, grid, mon = (_part("40c-crawler-drawer.js"), _part("40d-crawler-quality.js"),
                                _part("40b-crawler-grid.js"), _part("40a-crawler-monitor.js"))
@@ -126,6 +156,7 @@ def test_monitor_page_shows_usage_scope():
     assert '.crw-lic[data-g="C"]' in css
     # 分級用字母＋文字標示，不只靠顏色
     assert "l.grade+'　'+l.label" in qual
+    assert "function _crwVerify(" in qual and "_crwVerify(i.verify)" in qual and "還沒有比對紀錄" in qual
 
 
 def test_attribution_is_on_member_pages():
