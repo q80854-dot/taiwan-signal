@@ -2768,6 +2768,7 @@ def job_data_engine(slot):
         observe.run_slot(slot)
     except Exception as e:
         logger.error(f"job_data_engine {slot}: {e}", exc_info=True)
+        _job_failed("data_engine", e)
 
 
 def job_data_engine_audit():
@@ -2780,6 +2781,7 @@ def job_data_engine_audit():
         audit.step()
     except Exception as e:
         logger.error(f"job_data_engine_audit: {e}", exc_info=True)
+        _job_failed("data_engine_audit", e)
 
 
 def job_refresh_universe_if_stale():

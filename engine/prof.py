@@ -85,11 +85,9 @@ def sample(running: Callable[[], bool], every: float = EVERY, max_sec: float = M
             "own_functions": top(hits, 25), "innermost": top(inner_hits, 25)}
 
 
-def tick() -> Optional[Dict]:
-    """排程每 10 秒叫一次：有掃描在跑、還沒有人在取樣，就取樣到掃描結束並存下結果。"""
+def _run() -> Optional[Dict]:
+    """取樣到掃描結束並存下結果；同時只有一份。"""
     from scanner import scanner
-    if not enabled() or not scanner.is_scanning or not _busy.acquire(blocking=False):
-        return None
     try:
         at = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() + 8 * 3600))
         r = dict(sample(lambda: bool(scanner.is_scanning)), at=at)
@@ -98,5 +96,22 @@ def tick() -> Optional[Dict]:
         store.set_meta("engine_scan_profile", ([r] + old)[:10])
         logger.info(f"掃描剖析：{r['wall_sec']} 秒、CPU {r['cpu_sec']} 秒、各執行緒 {r['cpu_by_thread']}")
         return r
+    except Exception as e:
+        logger.warning(f"掃描剖析失敗：{e}")
+        return None
     finally:
         _busy.release()
+
+
+def tick() -> bool:
+    """排程每 10 秒叫一次，立刻返回：有掃描在跑、還沒有人在取樣，就另開一條執行緒取樣。
+    不可在排程工作裡直接取樣——會占住排程執行緒整場掃描，並觸發「上一輪還沒結束」告警。"""
+    from scanner import scanner
+    if not enabled() or not scanner.is_scanning or not _busy.acquire(blocking=False):
+        return False
+    try:
+        threading.Thread(target=_run, name="ScanProfiler", daemon=True).start()
+        return True
+    except Exception:
+        _busy.release()
+        raise

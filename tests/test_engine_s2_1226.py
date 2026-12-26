@@ -295,3 +295,24 @@ def test_engine_is_off_by_default_and_isolated(monkeypatch):
     for f in ("scanner.py", "signal_engine.py", "risk_manager.py", "data_fetcher.py", "realtime.py"):
         src = open(os.path.join(root, f), encoding="utf-8").read()
         assert "from engine" not in src and "import engine" not in src
+
+
+def test_profiler_tick_returns_at_once_and_runs_one_at_a_time(monkeypatch):
+    import scanner as sc
+
+    class Fake:
+        is_scanning = True
+    monkeypatch.setattr(sc, "scanner", Fake)
+    monkeypatch.setenv("DATA_ENGINE_PROFILE", "1")
+    store.set_meta("engine_scan_profile", [])
+    t0 = time.monotonic()
+    assert prof.tick() is True and prof.tick() is False           # 掃描中只有一份在取樣，排程工作不等它
+    assert time.monotonic() - t0 < 0.5
+    time.sleep(0.3)
+    Fake.is_scanning = False
+    for _ in range(50):
+        if store.get_meta("engine_scan_profile"):
+            break
+        time.sleep(0.05)
+    assert store.get_meta("engine_scan_profile")[0]["samples"] >= 1
+    assert prof.tick() is False                                   # 沒有掃描就不取樣
