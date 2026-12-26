@@ -5142,6 +5142,7 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
           <p>・<b>讀不到資料</b>：個股、排行、自選股改成說明原因並附「重試」按鈕，自選股會保留上一次成功的報價。</p>
           <p>・<b>總覽（手機）</b>：先看加權指數，再看自選股與市場脈動；貢獻點數先列 5 檔，可展開。</p>
           <p>・<b>自選股（手機）</b>：一列一檔，同一畫面看得到更多股票；到價提醒收進展開後的內容。</p>
+          <p>・<b>K 線指標</b>：同一個指標最多可放 3 組（例如 RSI 6／14 加 RSI 21／50），每條線可改顏色與粗細，會記住並同步到帳號；新增「全螢幕」。</p>
           <p>・<b>K 線（手機）</b>：上方只留週期、區間、指標；縮放、疊圖、副圖收進「圖表工具」，圖往上移到第一屏。底部選單多了「個股」。</p>
           <p>・<b>今日訊號</b>：訊號卡排最前面，進場、停損、目標、股數放在最上面；觸發條件改成可展開。計算方式不變。</p>
           <p>・<b>排行與公告</b>：手機排行看得到價格、可直接加自選；公告點了會到那檔股票，可只看自選股。</p>
@@ -9119,7 +9120,7 @@ const KL_SUBS=[['macd','MACD'],['kd','KD'],['rsi','RSI'],['dmi','DMI'],['wr','�
      沒改參數就沒有第 5 段，字串和舊格式一模一樣；舊版程式讀到第 5 段會略過（只拆前 4 段），互相相容。
    2026-12-26 K 線第 1 階段：同一個指標可放最多 3 組，第 2、3 組的代號是 rsi.2、rsi.3（和第 1 組一樣寫在副圖／疊圖段）；
      第 6 段＝第 2、3 組的參數「rsi.2,5,10」、第 7 段＝線的顏色與粗細「代號,第幾條線,顏色 0～8,粗細 0～3」（0＝預設；均線用 ma20 當代號）。沒用到就不寫。 */
-const KL_SUB_MAX=3,KL_SUB_MAX_D=4,KL_MA_MAX=6,KL_STR_MAX=1000,KL_OVS=[['ma','均線'],['ema','EMA'],['boll','布林'],['sar','SAR'],['ichi','一目'],['dc','唐奇安'],['kc','肯特納'],['env','包絡線']];
+const KL_SUB_MAX=3,KL_SUB_MAX_D=4,KL_MA_MAX=6,KL_STR_MAX=1600,KL_OVS=[['ma','均線'],['ema','EMA'],['boll','布林'],['sar','SAR'],['ichi','一目'],['dc','唐奇安'],['kc','肯特納'],['env','包絡線']];
 const KlPrefs={
   DEF:{mas:[5,20,60],ovs:['ma'],subs:['vol','macd'],log:false,prm:{},sty:{}},
   parse(s){const D=KlPrefs.DEF;try{if(!s)throw 0;const [m,sub,ov,lg,pr,xp,st]=String(s).split('|');const mas=(m||'').split(',').map(Number).filter(n=>Number.isInteger(n)&&n>=2&&n<=400);
