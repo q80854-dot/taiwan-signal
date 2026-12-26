@@ -44,6 +44,17 @@ def test_no_browser_user_agent():
     assert not bad, bad
 
 
+def test_known_exception_yfinance_is_documented():
+    """12/26 查證：yfinance 相依 curl_cffi、內部固定 impersonate="chrome"。這不是本站程式碼，上面的掃描看不到；
+    在換掉 Yahoo 這條路之前，更新紀錄必須照實寫出這個例外（不可以再寫成「全站都不偽裝」）。
+    哪天 yfinance 從 requirements 拿掉，這個測試就可以刪。"""
+    req = open(os.path.join(ROOT, "requirements.txt"), encoding="utf-8").read()
+    if "yfinance" not in req:
+        return
+    log = open(os.path.join(ROOT, "templates", "dashboard", "20b-guide-log-1220-1206.html"), encoding="utf-8").read()
+    assert "yfinance 套件" in log and "內建瀏覽器模擬" in log and "還沒處理的例外" in log
+
+
 def test_curl_cffi_not_in_requirements():
     for f in ("requirements.txt", "constraints.txt"):
         assert "curl_cffi" not in open(os.path.join(ROOT, f), encoding="utf-8").read()
