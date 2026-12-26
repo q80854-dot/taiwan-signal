@@ -61,6 +61,8 @@ def cons(env, monkeypatch):
     stats_seen = []
     monkeypatch.setattr(eng, "_push_signals", lambda sigs, mo, st: (env["reports"].append([s["ticker"] for s in sigs]),
                                                                      stats_seen.append(st)))
+    import shadow
+    shadow.ensure_table()                  # 單獨或分批執行時表還沒建（12/26：原本要靠前面的測試先建好）
     with store._conn() as conn:
         conn.execute("DELETE FROM shadow_selection WHERE ticker LIKE ?", (_PFX + "%",))
     consensus.ensure_table()
@@ -68,6 +70,8 @@ def cons(env, monkeypatch):
         conn.execute("DELETE FROM session_consensus WHERE target_session=?", (_TARGET,))
     env["stats"] = stats_seen
     yield env
+    import shadow
+    shadow.ensure_table()                  # 單獨或分批執行時表還沒建（12/26：原本要靠前面的測試先建好）
     with store._conn() as conn:
         conn.execute("DELETE FROM shadow_selection WHERE ticker LIKE ?", (_PFX + "%",))
         conn.execute("DELETE FROM session_consensus WHERE target_session=?", (_TARGET,))

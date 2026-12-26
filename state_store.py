@@ -1032,16 +1032,22 @@ class StateStore:
     # 這裡補一個明確只回傳「已平倉」交易、依平倉時間排序的函式，讓績效頁的
     # KPI（closed 筆數）跟底下列表用同一個母體，交易歷史頁也改抓這裡（見
     # app.py /api/performance 的呼叫端與 dashboard.html renderHistory()）。
-    def get_closed_trades(self, limit: int = 100) -> List[Dict]:
+    def read_closed_trades(self, limit: int = 100):
+        """★ 2026-12-26 S05：回傳 (status, rows)，status 為 "ok" 或 "error"。「讀不到」不可當成「沒有已平倉交易」
+        （模擬帳戶原本因此顯示 0 筆、0% 報酬、0% 回撤）。"""
         try:
             with self._conn() as conn:
                 rows = conn.execute(
                     "SELECT * FROM signals WHERE status='closed' ORDER BY closed_at DESC LIMIT ?",
                     (limit,)
                 ).fetchall()
-            return [with_share_units(normalize_legacy_inst_signal(dict(r))) for r in rows]
+            return "ok", [with_share_units(normalize_legacy_inst_signal(dict(r))) for r in rows]
         except Exception as e:
-            logger.error(f"get_closed_trades: {e}"); return []
+            logger.error(f"get_closed_trades: {e}")
+            return "error", []
+
+    def get_closed_trades(self, limit: int = 100) -> List[Dict]:
+        return self.read_closed_trades(limit)[1]
 
     def closed_losses_by_tpe_day(self, since_date: str):
         """★ 2026-12-06 F-03（每日虧損熔斷第二來源）：自 since_date（台北日期 YYYY-MM-DD）台北午夜起「已結案」
@@ -2153,23 +2159,20 @@ class StateStore:
         會直接覆蓋掉舊值，不會產生重複列。
         ★ 2026-11-12 逐棒資料契約階段 1：選帶 is_final/session/source/source_time 四欄；
         未帶＝NULL（誠實「無紀錄」）。覆蓋語意＝整列以最後寫入者為準（官方棒覆蓋 Yahoo
-        同日棒時血緣欄位一併更新），設計取捨已記於 DECISION_LOG。"""
+        同日棒時血緣欄位一併更新），設計取捨已記於 DECISION_LOG。
+        ★ 2026-12-26 S03：唯一例外——已定案（is_final=1）的棒不被暫定棒（is_final=0）蓋掉。盤中先抓、收盤後才寫入的
+        慢執行緒，原本會把定案收盤換回盤中價。定案換定案（官方更正、還原價重抓）與沒有標記的寫入維持原行為。"""
         if not bars:
             return
         try:
             now = datetime.now(timezone.utc).isoformat()
-            if USE_PG:
-                sql = ("INSERT INTO ohlcv_bars(ticker,tf_key,bar_date,open,high,low,close,volume,updated_at,"
-                       "is_final,session,source,source_time) "
-                       "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (ticker,tf_key,bar_date) DO UPDATE SET "
-                       "open=EXCLUDED.open,high=EXCLUDED.high,low=EXCLUDED.low,close=EXCLUDED.close,"
-                       "volume=EXCLUDED.volume,updated_at=EXCLUDED.updated_at,is_final=EXCLUDED.is_final,"
-                       "session=EXCLUDED.session,source=EXCLUDED.source,source_time=EXCLUDED.source_time")
-            else:
-                sql = ("INSERT OR REPLACE INTO ohlcv_bars"
-                       "(ticker,tf_key,bar_date,open,high,low,close,volume,updated_at,"
-                       "is_final,session,source,source_time) "
-                       "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+            sql = ("INSERT INTO ohlcv_bars(ticker,tf_key,bar_date,open,high,low,close,volume,updated_at,"
+                   "is_final,session,source,source_time) "
+                   "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (ticker,tf_key,bar_date) DO UPDATE SET "
+                   "open=EXCLUDED.open,high=EXCLUDED.high,low=EXCLUDED.low,close=EXCLUDED.close,"
+                   "volume=EXCLUDED.volume,updated_at=EXCLUDED.updated_at,is_final=EXCLUDED.is_final,"
+                   "session=EXCLUDED.session,source=EXCLUDED.source,source_time=EXCLUDED.source_time "
+                   "WHERE NOT (COALESCE(ohlcv_bars.is_final,-1)=1 AND COALESCE(EXCLUDED.is_final,-1)=0)")
             with self._conn() as conn:
                 for b in bars:
                     conn.execute(sql, (ticker, tf_key, b["date"], b["open"], b["high"],

@@ -5038,6 +5038,17 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-26（機構級檢查清單：第一批修正）</b></p>
+          <p>・<b>日 K</b>：收盤定案的價格不會再被較慢寫入的盤中暫定價蓋掉；官方更正照常更新。</p>
+          <p>・<b>到價提醒</b>：兩條檢查同時執行時只會留一則通知（原本會重複兩則）；通知寫出這個價是幾點成交的。</p>
+          <p>・<b>讀不到不再顯示成 0</b>：模擬帳戶（Paper）在資料庫讀不到時回「讀不到」，不回 0 筆、0% 報酬、0% 回撤；暫停、處置等官方名單 10 個來源全部失敗時標成未知，2 分鐘後再試，不記成「剛更新成功」。</p>
+          <p>・<b>模擬帳戶</b>：逐日權益改用每天的收盤價估值；沒有收盤價時只畫示意線，不再給最大回撤。還沒平倉的部位也占名額，同一段歷史重算結果不會變。</p>
+          <p>・<b>定案的相關性檢查</b>：多記「有幾對沒辦法比、為什麼」（共同天數不足、沒有載入等）。只多記錄，挑選結果不變。</p>
+          <p>・<b>維運中心</b>：首頁 API 除了速度，也要有效回應率 95% 以上才算達成；推播卡住超過 30 分鐘會標出來。異常期間每小時都會把現況回報 TARC，漏送的「已恢復」會補送。</p>
+          <p>・<b>未登入頁</b>：文案改成會員實際看得到的內容，正式訊號寫明限站主查看；「不公開」「未定案」「讀不到」分開顯示。試算器的主數字改成風險股數與現金上限取較小的一個。</p>
+          <p>・<b>市場脈動</b>：五個來源各自顯示，一個慢不再擋住整塊。</p>
+          <p>・<b>問題回報</b>：Telegram 只送類別與案件編號，不再附會員姓名與內容；請到「回報管理」看內容。隱私說明已同步。</p>
+          <p>・<b>自動部署</b>：瀏覽器測試缺少或被略過時也不會放行。</p>
           <p><b>2026-12-26（抓取監控：假日誤報）</b></p>
           <p>・<b>期交所四項資料</b>：「應有日期」改看官方休市表（含颱風休市）。原本只排除週末，12/25 休市後一直等不存在的 12/25 資料，把正確的 12/24 列成「只拿到舊日期」。</p>
           <p>・<b>需要你處理</b>：某個來源失敗，但別的來源已拿到應有日期的資料時，改列到下方「其他來源已供應」，不再要你處理；被站方擋下後的冷卻期沒有連線，不再累計次數。</p>
@@ -10867,7 +10878,7 @@ function loginWall(){
   #login-wall .lp-cal-out b{display:block;margin-top:4px;font:600 22px/1.15 var(--num);font-variant-numeric:tabular-nums;color:#fff}
   #login-wall .lp-cal-out small{display:block;margin-top:4px;font:400 12.5px/1.4 var(--sans);color:#b9c8d8}
   #login-wall .lp-cal-out small:empty{display:none}
-  #login-wall .lp-cal-out2{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:1px;border-radius:0 0 8px 8px}
+  #login-wall .lp-cal-out2{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:1px;border-radius:0 0 8px 8px}
   #login-wall .lp-cal-out:has(+.lp-cal-out2){border-radius:8px 8px 0 0}
   #login-wall .lp-cal>p.lp-cal-warn{margin:12px 0;padding:10px 12px;border-radius:6px;background:#fff6e3;color:#5f430c;font:500 13.5px/1.6 var(--sans);border-left:4px solid #d08a12}
   #login-wall .lp-cal-warn[hidden]{display:none}
@@ -11034,7 +11045,7 @@ function loginWall(){
       <div class="lp-hero-copy">
         <p class="lp-kick">例行定案時間：每個交易日 08:20（台北時間）</p>
         <h1 id="lp-h1">台股盤前波段研究</h1>
-        <p class="lp-lede"><span class="lp-lede-l">用同一套規則掃描上市櫃股票，開盤前定案台股波段研究結果。登入後可查看個股研究、價位區間與部位試算。</span><span class="lp-lede-s">每個交易日盤前，以同一套規則篩選上市櫃股票。登入可看個股研究與部位試算。</span></p>
+        <p class="lp-lede"><span class="lp-lede-l">每個交易日盤前整理台股研究結果。會員可查看個股研究、管理自選股與到價提醒，並瀏覽已結案績效彙總。當日正式訊號與持倉限站主查看。</span><span class="lp-lede-s">每個交易日盤前整理台股研究結果。會員可看個股研究、自選股與到價提醒；當日正式訊號限站主查看。</span></p>
         <p class="lp-dq num" id="lp-dq" hidden></p>
         <div class="lp-cta">${gBtn('')}<a class="lp-tl" href="#lp-brief" id="lp-mini">查看掃描摘要</a><a class="lp-tl" href="#lp-rspec">風控規格</a></div>
         <p class="lp-note">免費使用，只用 Google 帳號登入，本站不保存你的密碼。按下登入後會先請你確認<a href="/terms">服務條款</a>與<a href="/privacy">隱私說明</a>（含 cookie 的使用），勾選同意才會前往 Google。</p>
@@ -11043,7 +11054,7 @@ function loginWall(){
       <div>
         <div class="lp-brief-wrap"><aside class="lp-brief" id="lp-brief" tabindex="-1" aria-labelledby="lp-brief-h">
           <div class="lp-bar"><span class="lp-pulse"><i aria-hidden="true"></i><b id="lp-next">下一次掃描：載入中…</b></span><span>盤前研究主控台</span></div>
-          <div class="lp-brief-hd"><div><h2 id="lp-brief-h"><span id="lp-brief-t">最近一次掃描</span><span class="lp-batch" id="lp-batch" hidden></span></h2><p id="lp-scan-date">${LD}</p></div><div class="lp-brief-sig"><span id="lp-sig-k">正式訊號</span><b class="num" id="lp-sig-n">—</b>檔<small id="lp-sig-st"></small></div></div>
+          <div class="lp-brief-hd"><div><h2 id="lp-brief-h"><span id="lp-brief-t">最近一次掃描</span><span class="lp-batch" id="lp-batch" hidden></span></h2><p id="lp-scan-date">${LD}</p></div><div class="lp-brief-sig"><span id="lp-sig-k">正式訊號</span><b class="num" id="lp-sig-n">—</b><span id="lp-sig-u">檔</span><small id="lp-sig-st"></small></div></div>
           <p class="lp-fn-cap"><span>篩選階段</span><span>檔數；長條以納入掃描的檔數為 100%</span></p>
           <ol class="lp-fn" id="lp-fn">
             ${stage('universe','納入掃描','流動性達門檻的上市櫃股票')}
@@ -11067,18 +11078,18 @@ function loginWall(){
       <ol class="lp-tline">
         <li><time class="lp-t" datetime="16:30">16:30</time><div><h3>收盤資料更新後，第一次掃描</h3><p>彙整證交所、櫃買中心的價量、三大法人與融資融券，對每一檔套用相同的波段規則。</p></div></li>
         <li><time class="lp-t" datetime="18:30">18:30</time><div><h3>晚間至清晨複掃 3 次</h3><p>18:30、22:00、06:00 各掃描一次，納入晚間公布的資料；結果先列為觀察名單，不提前發出正式訊號。</p></div></li>
-        <li class="key"><time class="lp-t" datetime="08:20">08:20</time><div><h3>開盤前定案</h3><p>綜合多場掃描結果，排除處置股與暫停交易標的，並檢查風險上限後，發出當天的正式訊號。08:20 是例行定案時間；未完成時，08:55 會依已存的候選資料嘗試備援定案。</p></div></li>
-        <li><span class="lp-t sm">交易時段</span><div><h3>追蹤每一筆訊號</h3><p>依訊號原本的停損與目標價追蹤到出場；登入後可查看每一筆的追蹤紀錄。</p></div></li>
+        <li class="key"><time class="lp-t" datetime="08:20">08:20</time><div><h3>開盤前定案</h3><p>綜合多場掃描結果，排除處置股與暫停交易標的，並檢查風險上限後，定案當天的正式訊號（限站主查看）。08:20 是例行定案時間；未完成時，08:55 會依已存的候選資料嘗試備援定案。</p></div></li>
+        <li><span class="lp-t sm">交易時段</span><div><h3>追蹤每一筆訊號</h3><p>依訊號原本的停損與目標價追蹤到出場；會員可瀏覽已結案的績效彙總，持倉與逐筆紀錄限站主查看。</p></div></li>
       </ol>
     </div></section>
 
     <section class="lp-sec lp-white" id="lp-feat" aria-labelledby="lp-h-feat"><div class="lp-wrap lp-sh">
       <div><h2 class="lp-h2" id="lp-h-feat">登入後可查看的研究與工具</h2><p class="lp-sub">以 Google 帳號登入即可使用，不需另外註冊。</p></div>
       <dl class="lp-feat">
-        <div><dt>當天正式訊號</dt><dd>每檔附進場區間、停損、三段目標價，以及依你的資金與風險上限試算的股數。</dd></div>
+        <div><dt>已結案績效彙總</dt><dd>彙總結果與統計口徑，全部來自已結案的紀錄。當日正式訊號與持倉限站主查看，不對會員公開。</dd></div>
         <div><dt>上市櫃個股研究</dt><dd>技術、三大法人、融資融券、月營收與財報、公司資料與公告；欄位依官方來源的公布狀況而定。</dd></div>
         <div><dt>自選股與到價提醒</dt><dd>建立自己的觀察清單，價位到了在站內通知；清單與個人設定可跨裝置同步。</dd></div>
-        <div><dt>盤前與盤後報告</dt><dd>大盤、資金流向、類股與訊號整理成報告，盤前一份、盤後一份。</dd></div>
+        <div><dt>盤前與盤後報告</dt><dd>大盤、資金流向與類股整理成報告，盤前一份、盤後一份。</dd></div>
         <div style="grid-column:1/-1"><dt>依你的習慣調整畫面</dt><dd>漲跌配色、深淺色主題、版型與資訊密度都能自己選。現在就可以試：
           <div class="lp-ud"><span role="radiogroup" aria-label="漲跌配色"><button type="button" role="radio" aria-checked="true" data-ud="tw">紅漲綠跌</button><button type="button" role="radio" aria-checked="false" data-ud="intl">綠漲紅跌</button><button type="button" role="radio" aria-checked="false" data-ud="acc">橘漲藍跌</button></span>
             <span class="lp-ud-q" aria-label="配色預覽"><span class="up">▲ 上漲 +1.25%</span><span class="down">▼ 下跌 −0.80%</span></span></div></dd></div>
@@ -11121,14 +11132,15 @@ function loginWall(){
           <div class="lp-cal-out" aria-live="polite">
             <div><span>單筆風險預算</span><b id="lp-c-bud">—</b></div>
             <div><span>每股風險</span><b id="lp-c-ps">—</b></div>
-            <div><span>依停損距離試算股數</span><b id="lp-c-sh">—</b><small id="lp-c-lots"></small></div>
+            <div><span>可參考股數（取兩者較小）</span><b id="lp-c-fit">—</b><small>風險股數與現金上限，取較小的一個</small></div>
           </div>
           <div class="lp-cal-out lp-cal-out2" id="lp-cal-out2" aria-live="polite">
-            <div><span>名目金額（股數 × 進場價）</span><b id="lp-c-nv">—</b><small id="lp-c-x"></small></div>
+            <div><span>依停損距離試算股數</span><b id="lp-c-sh">—</b><small id="lp-c-lots"></small></div>
+            <div><span>名目金額（試算股數 × 進場價）</span><b id="lp-c-nv">—</b><small id="lp-c-x"></small></div>
             <div><span>未計費用的現金上限</span><b id="lp-c-cash">—</b><small>帳戶資金 ÷ 進場價，無條件捨去</small></div>
           </div>
           <p class="lp-cal-warn" id="lp-c-warn" role="status" hidden></p>
-          <p class="lp-cal-note" id="lp-c-note">股數＝單筆風險預算 ÷（進場價 − 停損價），無條件捨去；台股以「股」計，1 張＝1,000 股。這個股數只按風險預算估算，未檢查資金是否足以買入，請對照旁邊的現金上限。現金上限與名目金額都未含手續費、交易稅與滑價，也不是券商實際允許的股數；實際虧損可能超過試算。</p>
+          <p class="lp-cal-note" id="lp-c-note">試算股數＝單筆風險預算 ÷（進場價 − 停損價），無條件捨去；台股以「股」計，1 張＝1,000 股。它只按風險預算估算，未檢查資金是否足以買入，所以上方的「可參考股數」再與現金上限取較小的一個。現金上限與名目金額都未含手續費、交易稅與滑價，也不是券商實際允許的股數；實際虧損可能超過試算。</p>
         </form>
       </div>
     </div></section>
@@ -11165,16 +11177,16 @@ function loginWall(){
         <div><h2 class="lp-h2" id="lp-h-faq">常見問題</h2></div>
         <div class="lp-faq">
           <details><summary>需要付費嗎？</summary><p>目前免費使用，只要用 Google 帳號登入。</p></details>
-          <details><summary>正式訊號是怎麼產生的？</summary><p>16:30、18:30、22:00、06:00 四場預覽掃描產生候選；08:20 定案掃描綜合多場結果，發訊前再檢查風險上限並算出股數（未完成時 08:55 嘗試備援定案）。沒有符合條件的股票，當天就沒有訊號。</p></details>
+          <details><summary>正式訊號是怎麼產生的？</summary><p>16:30、18:30、22:00、06:00 四場預覽掃描產生候選；08:20 定案掃描綜合多場結果，發訊前再檢查風險上限並算出股數（未完成時 08:55 嘗試備援定案）。沒有符合條件的股票，當天就沒有訊號。正式訊號目前只供站主查看。</p></details>
           <details><summary>資料從哪裡來？多久更新？</summary><p>以臺灣證券交易所、證券櫃檯買賣中心的公開資料為主，收盤資料於當天更新，三大法人與融資融券依官方公布時間更新。每個數字旁都標示資料日期。</p></details>
-          <details><summary>沒有登入可以看到什麼？</summary><p>可以看最近一次掃描每一關剩幾檔、加權指數、研究流程與風控規格。個股、價位與個股的部位試算需要登入；本頁的試算器只示範公式。</p></details>
+          <details><summary>沒有登入可以看到什麼？</summary><p>可以看最近一次掃描前三關剩幾檔、加權指數、研究流程與風控規格。個股研究、自選股與到價提醒需要登入；初步候選與正式訊號的檔數不公開。本頁的試算器只示範公式。</p></details>
           <details><summary>我的帳號資料怎麼處理？</summary><p>只用 Google 驗證身分，本站不保存你的密碼；登入前會先請你確認隱私說明與 cookie 的使用。重點整理在上面的<a href="#lp-trust">帳號、隱私與 cookie</a>，完整內容請看<a href="/privacy">隱私說明</a>。</p></details>
         </div>
       </div>
     </div></section>
 
     <section class="lp-end" aria-labelledby="lp-h-end"><div class="lp-wrap lp-end-g">
-      <div><h2 id="lp-h-end">登入查看盤前篩選與個股研究</h2><p>登入後可以看到正式訊號的價位與部位試算、上市櫃個股研究，以及你的自選股與提醒。</p></div>
+      <div><h2 id="lp-h-end">登入查看盤前篩選與個股研究</h2><p>登入後可以看上市櫃個股研究、已結案績效彙總，以及你的自選股與到價提醒。</p></div>
       <div>${gBtn('')}<p class="lp-note">按下登入後會先請你確認<a href="/terms">服務條款</a>與<a href="/privacy">隱私說明</a>，勾選同意才會前往 Google。</p></div>
     </div></section>
   </main>
@@ -11251,6 +11263,9 @@ function loginWall(){
     const scStale=!!s._scanStale;                // 掃描這次讀取失敗、沿用上一次讀到的漏斗
     const bkLbl=bk&&bk.name?(finPend?`${bk.name.replace('盤前定案','08:20 掃描')}（${fc===false?'定案尚未完成':fc==='fallback'?'未完成定案；備援結果暫時讀不到':'定案狀態未確認'}）`
       :bk.name+(bk.inferred?'（推定）':'')):'定案狀態未確認的掃描';   // 頁首、說明共用同一個場次標籤
+    // 12/26 S19：公開摘要依權限不給檔數時，狀態仍要分清楚：未定案／尚未完成／讀不到／備援定案／已定案
+    const hid=Array.isArray(sc.withheld)&&sc.withheld.includes('sent')&&num(sc.sent)==null;
+    const hidSt=!finSlot?(pre?'未定案':'未確認'):fc===false?'尚未完成':fc===null?'讀不到':fc==='fallback'?'備援定案':'已定案';
     const fnSess=fin&&/^\d{4}-\d{2}-\d{2}/.test(String(sc.date||''))?String(sc.date).slice(0,10):null;    // 漏斗這批若是定案，它的場次日
     const flStale=!!s._finalStale,flErr=!!s._finalErr;   // 定案摘要這次讀取失敗：沿用上一次讀到的／完全沒有可沿用的
     // 定案結果比漏斗那批新（同日 08:55 備援＝08:20 綜合定案未完成）就以它為準。這次讀取失敗而沿用上一次確認的結果時，
@@ -11262,10 +11277,10 @@ function loginWall(){
     // 每次重畫先清回初始狀態（避免新舊批次混在一起）
     const bb=$('lp-batch'),fsn=$('lp-fn-sent'),sr=w.querySelector('.lp-fn-row[data-k="sent"] .lp-fn-l span'),mini=$('lp-mini');
     if(bb){bb.hidden=true;bb.textContent='';bb.classList.remove('final');}
-    if(fsn)fsn.classList.remove('txt');
+    if(fsn)fsn.classList.remove('txt');{const fd0=$('lp-fn-found');if(fd0)fd0.classList.remove('txt');}
     if(sr)sr.textContent='再通過單筆與整體風險上限';
     keys.forEach(x=>{setT('lp-fn-'+x,'—');const bar=w.querySelector(`.lp-fn-row[data-k="${x}"] .lp-fn-bar i`);if(bar)bar.style.width='0%';});
-    setT('lp-sig-k','正式訊號');setT('lp-sig-n','—');setT('lp-sig-st','');
+    setT('lp-sig-k','正式訊號');setT('lp-sig-n','—');setT('lp-sig-u','檔');setT('lp-sig-st','');
     if(mini)mini.textContent='查看掃描摘要';
     // ★ 2026-12-20 外部審查 U02：主標題先給資料交易日；首屏一行實際取得的日線數；數字讀不到時直接在數字旁標「本批數量尚未確認」
     const fdE=w.querySelector('.lp-fn-row[data-k="found"] .lp-fn-l span'),dq=$('lp-dq');
@@ -11276,7 +11291,7 @@ function loginWall(){
     if(head){
       const dm=String(sc.date||'').match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/);
       setT('lp-scan-date',(dm?`完成 ${dm[1]}/${+dm[2]}/${+dm[3]} ${dm[4]}（台北時間）`:'完成時間未提供')+(bk&&bk.inferred?'；場次依完成時間判斷':''));
-      if(bb&&bk&&bk.name){bb.textContent=sameDayFb?'08:20 掃描（未完成定案）':bkLbl;bb.hidden=false;bb.classList.toggle('final',fin&&!sameDayFb);}
+      if(bb&&bk&&bk.name){bb.textContent=hid?bk.name+(bk.inferred?'（推定）':''):sameDayFb?'08:20 掃描（未完成定案）':bkLbl;bb.hidden=false;bb.classList.toggle('final',fin&&!sameDayFb);}
       keys.forEach(x=>{let v=num(sc[x]);if(x==='sent'&&!fin)v=null;
         setT('lp-fn-'+x,v==null?'—':fmt(v,0));
         const bar=w.querySelector(`.lp-fn-row[data-k="${x}"] .lp-fn-bar i`);if(bar)bar.style.width=v==null?'0%':Math.min(100,v/sc.universe*100).toFixed(1)+'%';});
@@ -11287,11 +11302,15 @@ function loginWall(){
       const sent=num(sc.sent),found=num(sc.found);
       setT('lp-sig-k',fin?'正式訊號':'本批初步候選');setT('lp-sig-n',(fin?sent:found)==null?'—':fmt(fin?sent:found,0));
       setT('lp-sig-st',fin?'':(pre?'正式訊號待盤前定案':finPend&&fc===false?'綜合定案尚未完成':finPend&&fc==='fallback'?'備援定案結果暫時讀不到':'定案狀態未確認'));
+      if(hid){                                     // 12/26 S19：依權限不公開，不說成「讀不到」或「未確認」
+        if(fdE)fdE.textContent='檔數限站主查看';if(sr)sr.textContent='檔數限站主查看';if(fsn)fsn.classList.add('txt');
+        setT('lp-fn-found','不公開');setT('lp-fn-sent','不公開');const fdn=$('lp-fn-found');if(fdn)fdn.classList.add('txt');
+        setT('lp-sig-k','定案狀態');setT('lp-sig-n',hidSt);setT('lp-sig-u','');setT('lp-sig-st',pre?'08:20 盤前定案後更新':'');}
       if(sameDayFb){if(sr)sr.textContent='這一批的綜合定案沒有完成';if(fsn)fsn.classList.add('txt');setT('lp-fn-sent','未完成');
         const _b=w.querySelector('.lp-fn-row[data-k="sent"] .lp-fn-bar i');if(_b)_b.style.width='0%';}   // 不把這批的 0 說成正式定案結果
       if(fin&&flNew){setT('lp-sig-n',fmt(flN,0));setT('lp-sig-st',`${md(fl.session)} ${fl.mode==='fallback'?'08:55 備援定案':'盤前定案'}`+(flStale?'（上一次讀到）':''));}   // 頁首以較新的定案為準
-      {const sn=$('lp-sig-n'),ss=$('lp-sig-st');if(sn&&ss&&sn.textContent==='—')ss.textContent='本批數量尚未確認'+(ss.textContent?'；'+ss.textContent:'');}
-      setT('lp-fn-note',found==null||(fin&&sent==null)?'本批初步候選及正式訊號數暫未確認，先不顯示，避免和另一批掃描混用。'+flTxt
+      if(!hid){const sn=$('lp-sig-n'),ss=$('lp-sig-st');if(sn&&ss&&sn.textContent==='—')ss.textContent='本批數量尚未確認'+(ss.textContent?'；'+ss.textContent:'');}
+      setT('lp-fn-note',hid?`這是${bk&&bk.name?bk.name:'定案狀態未確認的掃描'}（${hidSt}）。初步候選與正式訊號的檔數限站主查看，這裡不公開。`:found==null||(fin&&sent==null)?'本批初步候選及正式訊號數暫未確認，先不顯示，避免和另一批掃描混用。'+flTxt
         :!fin?`這是${bkLbl}：初步候選 ${fmt(found,0)} 檔（尚未排名與檢查風險上限）。正式訊號在盤前定案時，綜合多場掃描產生。`+flTxt
         :(sameDayFb?(flStale?`依上一次讀到的定案摘要，${md(fnSess)} 08:20 掃描的綜合定案沒有完成、當時改以 08:55 備援定案。`
                              :`${md(fnSess)} 08:20 掃描的綜合定案沒有完成，正式訊號以 08:55 備援定案為準。`)
@@ -11390,6 +11409,7 @@ function loginWall(){
     setT('lp-c-nv',nvC!=null?yuan(nvC,nvC%100n===0n?0:2)+' 元':'—');
     setT('lp-c-x',multT);
     setT('lp-c-cash',cashN!=null?fmt(Number(cashN),0)+' 股':'—');
+    setT('lp-c-fit',shN!=null&&cashN!=null?fmt(Number(shN<cashN?shN:cashN),0)+' 股':'—');   // 12/26 S15：主數字先給買得起的股數，公式不變
     const wn=$('lp-c-warn');
     if(wn){const over=shN!=null&&cashN!=null&&shN>cashN;wn.hidden=!over;
       wn.textContent=over?`注意：依風險預算算出的 ${fmt(Number(shN),0)} 股，超過未計費用的現金上限 ${fmt(Number(cashN),0)} 股；名目金額${multT}。停損距離很窄時股數會放大，資金不足以買進這麼多股。`:'';}
@@ -14897,9 +14917,19 @@ function wl9View(v){_x9.wv=v;document.querySelectorAll('#wl9-v .tab').forEach(b=
 
 // ===== 2026-10-28 v9：總覽「市場脈動」=====
 // 只用站內已抓的免費官方資料；每個數字都附日期，日期不同就分開標示，不混算。
+/* 12/26 S15：五個來源各自到、各自畫，一個慢的不再擋住整塊；重新整理時等齊了才換，避免閃回「載入中」。
+   較早一輪晚到的結果（序號對不上）不蓋掉較新的畫面 */
+let _v9pSeq=0;
 async function v9Pulse(){
   const el=document.getElementById('v9p-b');if(!el)return;
-  const [mk,br,tf,to,ih]=await Promise.all([x6Get('/api/market',60e3),x6Get('/api/market/breadth',120e3),x6Get('/api/taifex',600e3),x6Get('/api/market/turnover',600e3),x6Get('/api/index/history?months=1',600e3)]);
+  const my=++_v9pSeq,first=!el.querySelector('.v9p-grid'),R=[null,null,null,null,null],pend=new Set([0,1,2,3,4]);
+  const draw=()=>{if(my===_v9pSeq&&el.isConnected)v9PulseDraw(el,R,pend);};
+  await Promise.all([['/api/market',60e3],['/api/market/breadth',120e3],['/api/taifex',600e3],['/api/market/turnover',600e3],['/api/index/history?months=1',600e3]]
+    .map(([u,t],i)=>x6Get(u,t).catch(()=>null).then(v=>{R[i]=v;pend.delete(i);if(first&&pend.size)draw();})));
+  draw();
+}
+function v9PulseDraw(el,[mk,br,tf,to,ih],pend){
+  const LD='<div class="v9p-sub">載入中…</div>',nov=i=>pend.has(i)?'…':'—';
   const md=d=>d?String(d).replace(/^(\d{4})-?(\d{2})-?(\d{2}).*/,'$2/$3'):'';
   const I=(mk&&mk.index)||{},tw=I.twii||{},tp=I.tpex||{},fg=(mk&&mk.foreign)||{},am=fg.amounts||{},mg=(mk&&mk.margin)||{},rg=(mk&&mk.regime)||{};
   const H=((ih&&ih.series)||[]),hl=H[H.length-1]||{},hp=H[H.length-2]||{};
@@ -14917,20 +14947,20 @@ async function v9Pulse(){
   const arc=(a0,a1)=>`M${(cx+R*Math.cos(a0)).toFixed(1)},${(cy-R*Math.sin(a0)).toFixed(1)} A${R},${R} 0 0 1 ${(cx+R*Math.cos(a1)).toFixed(1)},${(cy-R*Math.sin(a1)).toFixed(1)}`;
   const _P3=_pal(),gz=[[Math.PI,Math.PI*.8,_P3.d],[Math.PI*.8,Math.PI*.6,_P3.dm],[Math.PI*.6,Math.PI*.4,'#c9c9c4'],[Math.PI*.4,Math.PI*.2,_P3.um],[Math.PI*.2,0,_P3.u]];
   const gauge=`<svg viewBox="0 0 160 92" class="v9p-g" role="img" aria-label="市場情緒 ${sc??'—'}">${gz.map(([a,b,c])=>`<path d="${arc(a,b)}" stroke="${c}"/>`).join('')}${ang!=null?`<line x1="${cx}" y1="${cy}" x2="${(cx+(R-14)*Math.cos(ang)).toFixed(1)}" y2="${(cy-(R-14)*Math.sin(ang)).toFixed(1)}" class="nd"/><circle cx="${cx}" cy="${cy}" r="4.5" class="nd"/>`:''}</svg>`;
-  const c1=`<div class="v9p-c"><div class="o-lbl">市場情緒（0 恐慌～100 樂觀）</div>${gauge}<div class="v9p-gv"><b>${sc??'—'}</b><span>${v5E(sz)||'—'}</span></div><div class="v9p-sub">${rg.available?`${rg.trend==='bullish'?'多頭':'空頭'}排列 · 20MA ${v5F(rg.ma20,0)} / 60MA ${v5F(rg.ma60,0)}`:'均線資料暫缺'}</div></div>`;
+  const c1=pend.has(0)?`<div class="v9p-c"><div class="o-lbl">市場情緒（0 恐慌～100 樂觀）</div>${LD}</div>`:`<div class="v9p-c"><div class="o-lbl">市場情緒（0 恐慌～100 樂觀）</div>${gauge}<div class="v9p-gv"><b>${sc??'—'}</b><span>${v5E(sz)||'—'}</span></div><div class="v9p-sub">${rg.available?`${rg.trend==='bullish'?'多頭':'空頭'}排列 · 20MA ${v5F(rg.ma20,0)} / 60MA ${v5F(rg.ma60,0)}`:'均線資料暫缺'}</div></div>`;
   // 2. 漲跌家數（上市、上櫃各自標日期）
   const bd=(n,o)=>{if(o.advancers==null)return `<div class="v9p-br"><div class="v9p-bh"><span>${n}</span><span>資料更新中</span></div><div class="o-bar" style="height:10px;background:var(--s2)"></div></div>`;const t=(o.advancers||0)+(o.unchanged||0)+(o.decliners||0)||1;
     return `<div class="v9p-br"><div class="v9p-bh"><span>${n} <small>${md(o.quote_date)}</small></span><span><span class="up">漲停 ${o.limit_up??0}</span> · <span class="down">跌停 ${o.limit_down??0}</span></span></div><div class="o-bar" style="height:10px"><i style="flex:${o.advancers};background:var(--o-cu)"></i><i style="flex:${o.unchanged||0};background:var(--s3)"></i><i style="flex:${o.decliners};background:var(--o-cd)"></i></div><div class="v9p-bn"><span class="up">漲 ${o.advancers}</span><span>平 ${o.unchanged||0}</span><span class="down">跌 ${o.decliners}</span><span>${v5FP(o.advancers/t*100,0)} 上漲</span></div></div>`;};
-  const c2=`<div class="v9p-c"><div class="o-lbl">漲跌家數</div>${bd('上市',tse)}${bd('上櫃',otc)}</div>`;
+  const c2=`<div class="v9p-c"><div class="o-lbl">漲跌家數</div>${pend.has(1)?LD:bd('上市',tse)+bd('上櫃',otc)}</div>`;
   // 3. 三大法人（金額，億元）
   const rows=[['外資',am.foreign],['投信',am.trust],['自營商',am.dealer]].map(([n,v])=>[n,yi(v)]),mx=Math.max(1,...rows.map(r=>Math.abs(r[1]||0)));
-  const c3=`<div class="v9p-c"><div class="o-lbl">三大法人買賣超 <small>${md(fg.date)} · 億元</small></div>${am.foreign==null?'<div class="v9p-sub">資料暫缺</div>':rows.map(([n,v])=>`<div class="v9p-fl"><span>${n}</span><div class="v9p-dv"><i class="${v>=0?'p':'n'}" style="width:${(Math.abs(v||0)/mx*50).toFixed(1)}%"></i></div><b class="${v5C(v)}">${v5S(v,1)}</b></div>`).join('')+`<div class="v9p-tot"><span>合計</span><b class="${v5C(yi(am.total))}">${v5S(yi(am.total),1)} 億</b></div>`}</div>`;
+  const c3=`<div class="v9p-c"><div class="o-lbl">三大法人買賣超 <small>${md(fg.date)} · 億元</small></div>${pend.has(0)?LD:am.foreign==null?'<div class="v9p-sub">資料暫缺</div>':rows.map(([n,v])=>`<div class="v9p-fl"><span>${n}</span><div class="v9p-dv"><i class="${v>=0?'p':'n'}" style="width:${(Math.abs(v||0)/mx*50).toFixed(1)}%"></i></div><b class="${v5C(v)}">${v5S(v,1)}</b></div>`).join('')+`<div class="v9p-tot"><span>合計</span><b class="${v5C(yi(am.total))}">${v5S(yi(am.total),1)} 億</b></div>`}</div>`;
   // 4. 期貨與資金
   const it=(tf&&tf.items)||{},ft=it['外資及陸資']||{},tr=it['投信']||{},pcr=(tf&&tf.pcr)||{};
   /* 2026-12-06（Codex）：前 5 日均要 5 天都有值才算；缺值不當 0、天數不足顯示「—」 */const tv=((to&&to.days)||[]),tl=tv[tv.length-1],t5=tv.slice(-6,-1),avg5=t5.length===5&&t5.every(x=>x&&v5Num(x.value)!=null)?t5.reduce((a,x)=>a+v5Num(x.value),0)/5:null;
   const kv=(l,v,s2,c)=>`<div class="v9p-kv"><span>${l}</span><b class="${c||''}">${v}</b><small>${s2||''}</small></div>`;
-  const c4=`<div class="v9p-c"><div class="o-lbl">期貨與資金</div><div class="v9p-kvs">${kv('外資台指淨未平倉',tf&&tf.foreign_equiv_net_oi!=null?v5S(tf.foreign_equiv_net_oi,0)+' 口':'—',md(tf&&tf.date),v5C(tf&&tf.foreign_equiv_net_oi))}${kv('投信台指淨未平倉',tr.equiv_net_oi!=null?v5S(tr.equiv_net_oi,0)+' 口':'—',md(tf&&tf.date),v5C(tr.equiv_net_oi))}${kv('選擇權 P/C（未平倉）',pcr.oi_ratio!=null?v5FP(pcr.oi_ratio,1):'—',md(pcr.date))}${kv('融資餘額（上市）',mg.balance?v5F(mg.balance/1e5,0)+' 億':'—',mg.chg_pct!=null&&mg.balance?'日 '+v5SP(mg.chg_pct,2):'',v5C(mg.chg_pct))}${kv('成交金額（上市）',tl&&v5Num(tl.value)!=null?v5F(v5Num(tl.value)/1e8,0)+' 億':'—',(tl&&v5Num(tl.value)!=null?md(tl.d)+' · ':'')+'5 日均 '+(avg5!=null?v5F(avg5/1e8,0)+' 億':'—'))}</div></div>`;
-  const mt=document.getElementById('v9p-mt');if(mt)mt.textContent=x6SrcNote(mk);
+  const c4=`<div class="v9p-c"><div class="o-lbl">期貨與資金</div><div class="v9p-kvs">${kv('外資台指淨未平倉',tf&&tf.foreign_equiv_net_oi!=null?v5S(tf.foreign_equiv_net_oi,0)+' 口':nov(2),md(tf&&tf.date),v5C(tf&&tf.foreign_equiv_net_oi))}${kv('投信台指淨未平倉',tr.equiv_net_oi!=null?v5S(tr.equiv_net_oi,0)+' 口':nov(2),md(tf&&tf.date),v5C(tr.equiv_net_oi))}${kv('選擇權 P/C（未平倉）',pcr.oi_ratio!=null?v5FP(pcr.oi_ratio,1):nov(2),md(pcr.date))}${kv('融資餘額（上市）',mg.balance?v5F(mg.balance/1e5,0)+' 億':nov(0),mg.chg_pct!=null&&mg.balance?'日 '+v5SP(mg.chg_pct,2):'',v5C(mg.chg_pct))}${kv('成交金額（上市）',tl&&v5Num(tl.value)!=null?v5F(v5Num(tl.value)/1e8,0)+' 億':nov(3),(tl&&v5Num(tl.value)!=null?md(tl.d)+' · ':'')+'5 日均 '+(avg5!=null?v5F(avg5/1e8,0)+' 億':'—'))}</div></div>`;
+  const mt=document.getElementById('v9p-mt');if(mt&&!pend.has(0))mt.textContent=x6SrcNote(mk);
   el.innerHTML=(bits.length?`<div class="v9p-sum"><span class="o-tag solid-${(ixCh||0)>=0?'up':'dn'}">今日重點</span><p>${bits.join('，')}。</p></div>`:'')+`<div class="v9p-grid">${c1}${c2}${c3}${c4}</div>`;
 }
 /* 2026-12-04 設計觀察員 #25：左側選單捲動提示（只在確實有被遮住的項目時加淡出） */

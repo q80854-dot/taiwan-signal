@@ -67,11 +67,12 @@ def _count_recent(sub: str) -> int:
     return int((dict(r) if r else {}).get("n") or 0)
 
 
-def _notify(cat: str, name: str, page: str, msg: str):
+def _notify(cat: str, fid: str):
+    """★ 2026-12-26 S24：Telegram 只送類別與案件編號。原本附會員姓名、頁面與內容前 200 字——那份副本不會隨刪帳號清掉。"""
     def run():
         try:
             from telegram_bot import send_alert
-            send_alert(f"📝 新的問題回報（{CATEGORIES.get(cat, cat)}）\n來自：{name or '會員'}　頁面：{page or '—'}\n{msg[:200]}", "info",
+            send_alert(f"📝 新的問題回報（{CATEGORIES.get(cat, cat)}）\n案件編號 {fid[:8]}，內容請到「回報管理」頁查看", "info",
                        web_event=False)   # 2026-12-03 隱私稽核：不再把會員姓名與內容另存一份到通知表（刪帳號時清不到、也不受 365 天保存期管理）；站主在「回報管理」頁看
         except Exception as e:
             logger.warning(f"feedback notify: {e}")
@@ -103,7 +104,7 @@ def submit():
                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                      (fid, _now(), m["sub"], m.get("email", ""), m.get("name", ""), cat, msg, page,
                       _clean_ctx(j.get("ctx")), "open", "", _now()))
-    _notify(cat, m.get("name", ""), page, msg)
+    _notify(cat, fid)
     return jsonify({"ok": True, "id": fid})
 
 

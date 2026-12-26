@@ -136,7 +136,8 @@ def api_public_summary():
                        "batch": _core._scan_batch_kind(a), "data_date": a.get("expected_bar_date"),
                        "universe": _ok(a.get("universe")), "examined": _ok(a.get("examined")), "passed": _ok(a.get("passed")),
                        # ★ 2026-12-07 隱私方案 B（Codex 審查）：候選／正式訊號檔數只給站主，公開摘要不再回傳（前端顯示「—」）
-                       "found": None, "sent": None,
+                       # 12/26 S19：withheld 告訴前端「依權限不公開」，和「未定案」「讀取失敗」分開顯示
+                       "found": None, "sent": None, "withheld": ["found", "sent"],
                        "duration_min": (h or {}).get("duration_min")} if a else {"none": True}   # none＝確實還沒有掃描紀錄
         # ★ 2026-12-02（Codex 首頁複審第 9 輪）：08:20 這批的綜合定案是否真的完成（consensus_done:場次日）。
         #   綜合計算失敗時掃描仍會寫稽核，前端不能只憑場次名稱就宣稱「已定案、正式訊號 N 檔」。

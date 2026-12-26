@@ -33,7 +33,8 @@ TWT93U = "https://www.twse.com.tw/rwd/zh/marginTrading/TWT93U?response=json&date
 _TTL = 900
 _cache = {"ts": 0.0, "v": None}
 _lock = threading.Lock()
-_status = {"last_ok": None, "last_error": None, "counts": {}}
+_status = {"last_ok": None, "last_error": None, "counts": {}, "last_try": None, "sources": {}}
+_ALL_FAIL_RETRY = 120       # 2026-12-26 S06：10 個來源全失敗且沒有上一份名單時，隔幾秒可再試（不等滿 15 分鐘）
 
 
 def _roc(s) -> Optional[str]:
@@ -89,9 +90,13 @@ def build_flags(now: Optional[datetime] = None) -> Dict:
            "otc_disposal": {}, "otc_attention": {}, "twse_disposal": {}, "twse_attention": {}, "errors": []}
 
     def run(name, fn):
+        src = _status["sources"].setdefault(name, {"last_ok": None, "last_error": None})
+        src["last_try"] = time.time()
         try:
             fn()
+            src["last_ok"], src["last_error"] = time.time(), None
         except Exception as e:
+            src["last_error"] = type(e).__name__
             out["errors"].append(f"{name}: {e}")
             logger.warning(f"market_extras {name}: {e}")
 
@@ -231,12 +236,22 @@ def get_flags(force: bool = False) -> Dict:
 
 def _get_flags_build() -> Dict:
     try:
+        _status["last_try"] = time.time()
         v = build_flags()
         n_ok = 10 - len(v["errors"])
         prev = _cache["v"] or _load_last_good()
         if n_ok <= 0 and prev:
             _status["last_error"] = "; ".join(v["errors"])[:200]
             return prev
+        if n_ok <= 0:
+            # ★ 2026-12-26 S06：全失敗又沒有上一份——空清單是「不知道」，不是「沒有暫停／處置股」。
+            # 不更新成功時間、標 unavailable，並讓快取很快過期（原本記成剛更新成功，15 分鐘內不再試）。
+            v["unavailable"] = True
+            with _lock:
+                _cache["v"], _cache["ts"] = v, time.time() - _TTL + _ALL_FAIL_RETRY
+            _status["last_error"] = "; ".join(v["errors"])[:200]
+            logger.error("market_extras：10 個官方名單來源全部失敗且沒有上一份名單，資格狀態未知")
+            return v
         if v["errors"] and prev:
             # ★ 2026-11-29 資料源備援 B12：原本只要 9 個來源有 1 個成功就整份覆蓋，失敗來源的名單（例如上櫃處置股）
             # 被清空、處置股被放回掃描池。改為：排除類名單與上一份成功結果取聯集（寧可多擋一天也不漏擋），

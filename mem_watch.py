@@ -310,8 +310,8 @@ _daily: Dict[str, Dict[str, Dict]] = {}
 _PROC_ID = f"{os.getpid()}-{int(time.time())}"
 
 
-def _daily_add(rule: str, i: int, ms: float, now: Optional[float]) -> None:
-    """呼叫端已持有 _perf_lock。"""
+def _daily_add(rule: str, i: int, ms: float, now: Optional[float], cls: str = "unknown") -> None:
+    """呼叫端已持有 _perf_lock。cls（2026-12-26 S16）：回應類別也按日累計，延遲很快但全是錯誤或舊資料時看得出來。"""
     d = datetime.fromtimestamp(now if now is not None else time.time(), _TPE).strftime("%Y-%m-%d")
     day = _daily.get(d)
     if day is None:
@@ -320,8 +320,9 @@ def _daily_add(rule: str, i: int, ms: float, now: Optional[float]) -> None:
             _daily.pop(old, None)
     h = day.get(rule)
     if h is None:
-        h = day[rule] = _new_hist()
+        h = day[rule] = {**_new_hist(), "cls": {}}
     h["n"] += 1
+    h["cls"][cls] = h["cls"].get(cls, 0) + 1
     h["b"][i] += 1
     h["sum"] += ms
     if ms > h["max"]:
@@ -334,7 +335,8 @@ def flush_daily(store=None) -> int:
         if store is None:
             from state_store import store
         with _perf_lock:
-            snap = {d: {r: {**h, "b": list(h["b"])} for r, h in day.items()} for d, day in _daily.items()}
+            snap = {d: {r: {**h, "b": list(h["b"]), "cls": dict(h.get("cls") or {})} for r, h in day.items()}
+                    for d, day in _daily.items()}
         n = 0
         for d, routes in snap.items():
             if routes and store.set_meta(f"{PERSIST_PREFIX}{d}:{_PROC_ID}",
@@ -361,7 +363,8 @@ def perf_history(days: int = 30, now: Optional[datetime] = None, store=None) -> 
     if st != "ok":
         raise RuntimeError("perf_day 讀不到")
     with _perf_lock:
-        mine = {d: {r: {**h, "b": list(h["b"])} for r, h in day.items()} for d, day in _daily.items()}
+        mine = {d: {r: {**h, "b": list(h["b"]), "cls": dict(h.get("cls") or {})} for r, h in day.items()}
+                for d, day in _daily.items()}
     parts = []
     for k, v in rows.items():
         if not isinstance(v, dict) or v.get("proc") == _PROC_ID:
@@ -371,6 +374,7 @@ def perf_history(days: int = 30, now: Optional[datetime] = None, store=None) -> 
         parts.append((str(v.get("date") or ""), v.get("routes") or {}))
     parts += [(d, r) for d, r in mine.items()]
     merged: Dict[str, Dict] = {}
+    status: Dict[str, Dict[str, int]] = {}              # 12/26 S16：舊紀錄沒有類別，不補猜（分母只算有記類別的請求）
     dates = set()
     for d, routes in parts:
         if d < cutoff:
@@ -388,10 +392,13 @@ def perf_history(days: int = 30, now: Optional[datetime] = None, store=None) -> 
                 t["max"] = max(t["max"], float(h["max"]))
                 t["b"] = [a + c for a, c in zip(t["b"], b)]
                 dates.add(d)
+                for k, v in (h.get("cls") or {}).items():
+                    s = status.setdefault(rule, {})
+                    s[k] = s.get(k, 0) + int(v)
             except Exception:
                 continue
     return {"since": min(dates) if dates else None, "days": days, "n_days": len(dates),
-            "routes": {r: _hist_out(h) for r, h in merged.items()}}
+            "routes": {r: {**_hist_out(h), "status": status.get(r, {})} for r, h in merged.items()}}
 
 
 def _perf_add(rule: str, ms: float, cls: str, now: Optional[float] = None) -> None:
@@ -399,7 +406,7 @@ def _perf_add(rule: str, ms: float, cls: str, now: Optional[float] = None) -> No
     i = _bucket(ms)
     with _perf_lock:
         if rule in PERSIST_ROUTES:
-            _daily_add(rule, i, ms, now)
+            _daily_add(rule, i, ms, now, cls)
         e = _perf.get(rule)
         if e is None:
             if len(_perf) >= PERF_ROUTE_MAX:

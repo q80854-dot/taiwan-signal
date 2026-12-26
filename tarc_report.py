@@ -6,7 +6,8 @@
 
 送出內容：
 - 新的異常（should_alert）→ fin_data P1，指紋 health-fail（TARC 會合併成同一件事）
-- 異常解除 → health-fail 已恢復
+- 異常持續中 → 每小時照送同一個指紋（12/26 S17：原本只送心跳，第一則沒送到的話 TARC 會一直以為正常）
+- 異常解除 → health-fail 已恢復；沒送成功就記著，下一次健檢補送
 - 其他 → 心跳（TARC 用來判斷「Signal 排程還在跑」；超過 3 小時沒心跳會提醒站主）
 """
 from __future__ import annotations
@@ -20,6 +21,8 @@ import urllib.request
 from typing import Dict, Iterable
 
 logger = logging.getLogger(__name__)
+
+_OPEN_KEY = "tarc_health_open"     # 已對 TARC 開過 health-fail、還沒確認「已恢復」送達
 
 SOURCE = "taiwan-signal"
 TIMEOUT = 5
@@ -35,7 +38,7 @@ def _config():
 
 def build_event(verdict, should_alert: bool, recovered: bool, fail_names: Iterable[str]) -> Dict:
     """純函式：依健檢結果決定送什麼。"""
-    if verdict == "fail" and should_alert:
+    if verdict == "fail":
         names = [re.sub(r"[\x00-\x1f]", " ", str(n))[:30] for n in fail_names][:6]
         return {"category": "fin_data", "severity": "P1", "fingerprint": "health-fail",
                 "title": f"系統健檢異常（{len(names)} 項）：" + "、".join(names),
@@ -65,9 +68,30 @@ def send(event: Dict) -> Dict:
         return {"sent": False, "reason": type(e).__name__}
 
 
+def _open_flag(value=None) -> bool:
+    """讀／寫「TARC 上還有未解除的異常」。資料庫讀不到時當成沒有（照原規則送），不影響健檢。"""
+    try:
+        from state_store import store
+        if value is None:
+            return bool((store.get_meta(_OPEN_KEY) or {}).get("open"))
+        store.set_meta(_OPEN_KEY, {"open": bool(value)})
+        return bool(value)
+    except Exception as e:
+        logger.warning(f"tarc_report: 狀態讀寫失敗 {type(e).__name__}")
+        return bool(value)
+
+
 def report_health(verdict, should_alert: bool, recovered: bool, fail_names: Iterable[str]) -> Dict:
     try:
-        res = send(build_event(verdict, should_alert, recovered, fail_names))
+        if _config() is None:
+            return {"sent": False, "reason": "未設定"}
+        opened = _open_flag()
+        ev = build_event(verdict, should_alert, recovered or (opened and verdict != "fail"), fail_names)
+        if verdict == "fail" and not opened:
+            _open_flag(True)                    # 先記再送：送出後程序中斷，恢復時仍會補送「已恢復」
+        res = send(ev)
+        if ev.get("resolved"):
+            _open_flag(not res.get("sent"))
         if res.get("sent") is False and res.get("reason") != "未設定":
             logger.warning(f"tarc_report: 回報 TARC 失敗 {res}")
         return res

@@ -27,6 +27,14 @@ SC = {
              "final": {"session": "2026-12-18", "mode": "final", "sent": 0, "at": "x"},
              "scan": dict(_FUN, date="2026-12-18 08:36", data_date="2026-12-17", found=5, sent=0, final_confirmed=True,
                           batch={"name": "盤前定案", "final": True})},
+    # 12/26 S19：依權限不公開檔數（公開端點現在的樣子）
+    "hidden_pre": {"ok": True, "next_scan": _NEXT, "index": [], "risk": _RISK, "final": None,
+                   "scan": dict(_FUN, date="2026-12-18 22:05", data_date="2026-12-18", found=None, sent=None,
+                                withheld=["found", "sent"], batch={"name": "夜間複掃", "final": False})},
+    "hidden_fb": {"ok": True, "next_scan": _NEXT, "index": [], "risk": _RISK,
+                  "final": {"session": "2026-12-18", "mode": "fallback", "sent": None, "at": "x"},
+                  "scan": dict(_FUN, date="2026-12-18 08:36", data_date="2026-12-17", found=None, sent=None, final_confirmed="fallback",
+                               withheld=["found", "sent"], batch={"name": "盤前定案", "final": True})},
     "scan_err": {"ok": True, "next_scan": _NEXT, "index": [], "risk": _RISK, "final": None, "scan": {"error": True}},
 }
 
@@ -63,6 +71,8 @@ const { chromium } = require('playwright');
   let [p, st, ctx] = await open(1280, 'night'); out.night = await card(p);
   await next(p, st, 'scan_err'); out.stale = await card(p); await ctx.close();
   [p, st, ctx] = await open(1280, 'unknown'); out.unknown = await card(p); await ctx.close();
+  [p, st, ctx] = await open(1280, 'hidden_pre'); out.hiddenPre = await card(p); await ctx.close();
+  [p, st, ctx] = await open(1280, 'hidden_fb'); out.hiddenFb = await card(p); await ctx.close();
   [p, st, ctx] = await open(1280, 'zero'); out.zero = await card(p); await ctx.close();
   [p, st, ctx] = await open(1280, 'scan_err'); out.err = await card(p); await ctx.close();
   // ---------- U01：部位試算器（桌機與手機寬度） ----------
@@ -72,7 +82,7 @@ const { chromium } = require('playwright');
     const read = () => p.evaluate(() => {
       const t = id => { const e = document.getElementById(id); return e ? e.textContent : null; };
       const w = document.getElementById('lp-c-warn');
-      return { sh: t('lp-c-sh'), lots: t('lp-c-lots'), nv: t('lp-c-nv'), x: t('lp-c-x'), cash: t('lp-c-cash'), err: t('lp-c-err'),
+      return { fit: t('lp-c-fit'), sh: t('lp-c-sh'), lots: t('lp-c-lots'), nv: t('lp-c-nv'), x: t('lp-c-x'), cash: t('lp-c-cash'), err: t('lp-c-err'),
                warn: w && !w.hidden && w.getClientRects().length ? w.textContent : '', note: t('lp-c-note'),
                labels: [...document.querySelectorAll('#lp-cal-out2 span, #lp-cal .lp-cal-out span')].map(e => e.textContent).join('｜') };
     });
@@ -90,6 +100,20 @@ const { chromium } = require('playwright');
     res.overflow = await p.evaluate(() => { const w = document.getElementById('login-wall'), c = document.getElementById('lp-cal').getBoundingClientRect();
       return { sw: w.scrollWidth, cw: w.clientWidth, right: c.right, vw: innerWidth }; });
     out['calc' + vw] = res; await ctx.close();
+  }
+  // ---------- 12/26 S15：市場脈動五個來源各自顯示，期交所不回應時其他卡片照常出現 ----------
+  {
+    const ctx3 = await b.newContext({ viewport: { width: 1280, height: 900 } }); const q = await ctx3.newPage(); let free;
+    const hold = new Promise(r => { free = r; });
+    const J = { '/api/me': { login_enabled: false, user: null }, '/api/market/breadth': { tse: { covered: 1000, advancers: 600, decliners: 300, unchanged: 100, quote_date: '2026-12-18' }, otc: {} },
+      '/api/market': { index: {}, foreign: { date: '20261218', amounts: { foreign: 1e10, trust: 1e9, dealer: -1e9, total: 1e10 } }, margin: {}, regime: {}, sentiment_score: 55, sentiment_zh: '中性' } };
+    await q.route('**/api/**', async r => { const u = new URL(r.request().url()).pathname;
+      if (u === '/api/taifex') { await hold; return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ date: '2026-12-18', foreign_equiv_net_oi: -12345, items: {}, pcr: {} }) }).catch(() => {}); }
+      return r.fulfill({ contentType: 'application/json', body: JSON.stringify(J[u] || {}) }).catch(() => {}); });
+    await q.goto(base + '/', { waitUntil: 'domcontentloaded' }); await q.waitForFunction(() => typeof v9Pulse === 'function' && document.getElementById('v9p-b'));
+    const txt = () => q.evaluate(() => document.getElementById('v9p-b').textContent);
+    await q.evaluate(() => { _x6.c = {}; _x6.t = {}; document.getElementById('v9p-b').innerHTML = ''; v9Pulse(); }); await q.waitForTimeout(1200);
+    out.pulse = { early: await txt() }; free(); await q.waitForTimeout(800); out.pulse.done = await txt(); await ctx3.close();
   }
   // ---------- U03：回測頁（站主工具；測試直接打開頁面，API 全部攔截） ----------
   {
@@ -168,16 +192,17 @@ def test_u01_calculator_shows_notional_and_cash_cap(ui):
         c = ui[f"calc{vw}"]
         d = c["def"]   # 200,000／100／95 → 風險股數 800，名目 80,000（0.4 倍），現金上限 2,000 股，不提醒
         assert d["sh"] == "800 股" and d["nv"] == "80,000 元" and "0.4 倍" in d["x"] and d["cash"] == "2,000 股", d
-        assert d["warn"] == "" and d["err"] == ""
+        assert d["warn"] == "" and d["err"] == "" and d["fit"] == "800 股"
         n = c["narrow"]  # 審查重現值：停損 99.9 → 40,000 股、名目 400 萬（20 倍）、現金上限 2,000 股 → 明顯提醒
         assert n["sh"] == "40,000 股" and n["lots"] == "40 張" and n["nv"] == "4,000,000 元" and "20 倍" in n["x"], n
+        assert n["fit"] == "2,000 股", n                                    # 12/26 S15：主數字取風險股數與現金上限較小者
         assert n["cash"] == "2,000 股" and "超過" in n["warn"] and "2,000 股" in n["warn"] and "20 倍" in n["warn"], n
         assert "可成交" not in n["warn"] + n["labels"] + n["note"]           # 現金上限不是可成交股數
         assert "未計費用" in n["labels"] and "手續費" in n["note"]           # 費用尚未納入要寫清楚
         assert n == c["kb"], (n, c["kb"])                                     # 鍵盤逐字輸入結果一致
         for k, why in (("zero", "大於 0"), ("neg", "格式"), ("stop", "停損價需低於進場價"), ("nan", "格式")):
             v = c[k]
-            assert v["sh"] == "—" and v["nv"] == "—" and v["cash"] in ("—",) and v["x"] == "" and v["warn"] == "", (k, v)
+            assert v["fit"] == "—" and v["sh"] == "—" and v["nv"] == "—" and v["cash"] in ("—",) and v["x"] == "" and v["warn"] == "", (k, v)
             assert why in v["err"], (k, v)
         assert c["overflow"]["sw"] <= c["overflow"]["cw"] and c["overflow"]["right"] <= c["overflow"]["vw"], c["overflow"]
 
@@ -197,6 +222,19 @@ def test_u02_scan_card_states(ui):
     assert "資料交易日 12/17" in z["h"]
     e = ui["err"]      # 資料來源失敗：不顯示日線數字、不顯示資料交易日
     assert "暫時讀不到" in e["date"] and e["dq"] == "" and "資料交易日" not in e["h"] and e["sig"] == "—"
+
+
+def test_s15_pulse_cards_do_not_wait_for_slow_source(ui):
+    e, d = ui["pulse"]["early"], ui["pulse"]["done"]
+    assert "漲 600" in e and "100.0" in e and "55" in e and "外資台指淨未平倉…" in e, e      # 期交所還沒回應，其他已顯示
+    assert "12,345 口" in d and "…" not in d, d
+
+
+def test_s19_hidden_counts_are_not_called_unavailable(ui):
+    for k, st in (("hiddenPre", "未定案"), ("hiddenFb", "備援定案")):
+        c = ui[k]
+        assert c["sig"] == st and c["found"] == c["sent"] == "不公開" and "限站主查看" in c["sentD"] + c["foundD"], c
+        assert not any(w in c["sst"] + c["sentD"] + c["foundD"] for w in ("讀不到", "尚未確認")), c
 
 
 def test_u03_backtest_keyboard_and_single_job(ui):
