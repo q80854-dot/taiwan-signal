@@ -1281,7 +1281,7 @@ function mwDraw(keep){
       <label class="mw-sortsel">排序 <select onchange="mwSortSel(this.value)">${sortOpts}</select>
       <button class="mw-dir" title="切換升冪/降冪" onclick="mwSortDir()">${dir>0?'▲ 升':'▼ 降'}</button></label></div>`:'';
   el.innerHTML=`<div class="wl-bar"><div class="mw-tabs">${tabs}<button class="mw-tab add" onclick="mwNewGroup()">＋ 新清單</button></div>${d.items.length?`<button class="wl-edit" onclick="mwEdit()">${_mw.edit?'完成':'編輯'}</button>`:''}</div>${ng}
-    <div class="wl-search${typed?' has':''}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/></svg><input id="mw-in" aria-label="搜尋代號或名稱，加入自選股" type="search" inputmode="search" enterkeyhint="search" placeholder="搜尋代號或名稱，加入「${escA(d.grp)}」" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="mwSearch()" onfocus="mwOpen(true)" onkeydown="if(event.key==='Enter')mwEnter()" value="${escA(typed)}"><button class="wl-clr" aria-label="清除" onclick="mwClear()">×</button></div>
+    <div class="wl-search${typed?' has':''}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/></svg><input id="mw-in" aria-label="搜尋代號或名稱，加入自選股" type="search" inputmode="search" enterkeyhint="search" placeholder="搜尋代號或名稱，加入「${escA(d.grp)}」" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="mwSearch()" onpaste="mwPaste(event)" onfocus="mwOpen(true)" onkeydown="if(event.key==='Enter')mwEnter()" value="${escA(typed)}"><button class="wl-clr" aria-label="清除" onclick="mwClear()">×</button></div>
     <div id="mw-res" onmousedown="event.preventDefault()"></div>
     ${d.items.length?wlxSummary(d.items):''}
     ${toolbar}
@@ -1303,10 +1303,11 @@ function mwSortDir(){_mw.sort={k:_mw.sort.k,d:-_mw.sort.d};mwSavePref();mwDraw(t
 async function mwView(v){if(_mw.view===v)return;_mw.view=v;mwSavePref();_mw.data=null;if(await mwFetch())mwDraw();}
 function mwEdit(){_mw.edit=!_mw.edit;mwDraw(true);}
 function mwOpen(v){_mw.open=v;mwRenderRes();}
-function mwClear(){const i=document.getElementById('mw-in');if(i){i.value='';i.focus();}_mw.q='';_mw.res=null;_mw.resQ=null;document.querySelector('.wl-search')?.classList.remove('has');mwRenderRes();}
+function mwClear(){const i=document.getElementById('mw-in');if(i){i.value='';i.focus();}_mw.q='';_mw.res=null;_mw.resQ=null;_mw.bk=null;document.querySelector('.wl-search')?.classList.remove('has');mwRenderRes();}
 async function mwEnter(){
   const q=(document.getElementById('mw-in').value||'').trim(),g0=_mw.grp;
   if(!q)return;
+  if(mwCodes(q).length>1){_mw.bk&&_mw.bk.items&&_mw.bk.q===q?mwBkAdd():mwBkCheck(q);return;}
   /* 12/05 會員審查：打字後馬上按 Enter 時，_mw.res 可能還是上一個關鍵字的結果（150ms 防抖＋請求中），會加錯股票。
      結果不屬於目前關鍵字就先當場查一次，查完輸入框已改就不動作。 */
   if(_mw.resQ!==q||!_mw.res){
@@ -1344,7 +1345,10 @@ var _mwT=null;
 function mwSearch(){
   clearTimeout(_mwT);const i=document.getElementById('mw-in');const q=(i.value||'').trim();_mw.q=q;_mw.open=true;_mw.resErr=false;
   i.parentElement.classList.toggle('has',!!q);
-  if(!q){_mw.res=null;_mw.resQ=null;mwRenderRes();return;}
+  if(!q){_mw.res=null;_mw.resQ=null;_mw.bk=null;mwRenderRes();return;}
+  if(_mw.bk&&_mw.bk.q!==q){_mw.bk=null;mwRenderRes();}   /* 改了內容，上一批核對結果就作廢 */
+  if(mwCodes(q).length>1){_mwT=setTimeout(()=>mwBkCheck(q),400);return;}
+  _mw.bk=null;
   _mwT=setTimeout(async()=>{
     try{
       const rr=await fetch('/api/screener?limit=12&q='+encodeURIComponent(q));
@@ -1361,6 +1365,7 @@ const WL_HOT=[['2330','台積電'],['2317','鴻海'],['2454','聯發科'],['2308
 function mwRenderRes(){
   const box=document.getElementById('mw-res');if(!box)return;
   if(!_mw.open){box.innerHTML='';return;}
+  if(_mw.bk){mwBkDraw(box);return;}
   const have=new Set((_mw.data?_mw.data.items:[]).map(i=>i.code));
   if(!_mw.q){
     const seen=new Set(),sug=[];
@@ -1368,7 +1373,7 @@ function mwRenderRes(){
     WL_HOT.forEach(([c,n])=>{if(!seen.has(c)){seen.add(c);sug.push([c,n,false]);}});
     const chip=s=>`<button class="wl-chip${have.has(s[0])?' on':''}" ${have.has(s[0])?'disabled':`onclick="mwAdd('${esc2(s[0])}','${esc2(s[1])}')"`}><i>${have.has(s[0])?'✓':'＋'}</i>${esc2(s[1])}<span class="mut"> ${esc2(s[0])}</span></button>`;
     const a=sug.filter(s=>s[2]),b=sug.filter(s=>!s[2]);
-    box.innerHTML=`<div class="wl-res"><div class="wl-res-h"><span>點一下即可加入，可連續加入多檔</span><button onclick="mwOpen(false)">收起</button></div>
+    box.innerHTML=`<div class="wl-res"><div class="wl-res-h"><span>點一下即可加入；也可以一次貼上多個代號</span><button onclick="mwOpen(false)">收起</button></div>
       ${a.length?`<div class="wl-sec">今日訊號</div><div class="wl-sug">${a.map(chip).join('')}</div>`:''}
       <div class="wl-sec">常看標的</div><div class="wl-sug">${b.map(chip).join('')}</div></div>`;
     return;

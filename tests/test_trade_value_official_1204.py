@@ -104,4 +104,4 @@ def test_market_env_score_contrast_and_statusbar_fit():
     assert "--c:${E9t(score)}" in s
     assert ".statusbar>span{white-space:nowrap;flex:none}" in s
     assert ".statusbar>.sb-r{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}" in s
-    assert '<span class="sb-r" title="台股資料來源' in s
+    assert '<span class="sb-r own-only" title="台股資料來源' in s
