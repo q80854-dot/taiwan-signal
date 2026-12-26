@@ -230,6 +230,16 @@ def fail_summary():
             "global_locked": recent >= GLOBAL_MAX, "window_min": WINDOW // 60}
 
 
+def clear_locks() -> int:
+    """2026-12-26 資安風控面板：站主手動解除後台密碼的鎖定（例如自己在別台裝置輸錯被鎖）。回傳清掉幾個來源。
+    只有已經通過後台密碼的站主呼叫得到；清掉後失敗計數重新開始，上限規則不變。"""
+    with _lock:
+        n = len(_fails)
+        _fails.clear()
+        _gfails.clear()
+    return n
+
+
 def _record_fail(ip):
     now = time.time()
     with _lock:

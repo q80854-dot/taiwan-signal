@@ -1,0 +1,206 @@
+"""2026-12-26 資安風控面板（站主專用）：集中看「現在安不安全」並且可以直接處置。
+
+只讀：
+- 必要控制是否啟用（沿用 ops_center.security_controls，再加交易安全中心、會員登入）
+- 近期異常：後台密碼失敗與鎖定、會員登入失敗、目前封鎖中的來源數、限流次數
+- 交易安全中心稽核鏈是否完整
+- 站主最近的處置紀錄（只記動作、時間、結果，不記 IP、不記密碼）
+
+可處置（每一個都要站主＋後台密碼＋X-TS 標頭，記稽核並用 Telegram 通知站主本人；不是你按的就代表帳號外洩）：
+- strict_on／strict_off：嚴格防護 N 小時（每 IP 每分鐘 120 次、重查詢 15 次、被拒 15 次就封鎖 1 小時）；到期自動恢復
+- clear_bans：解除所有暫時封鎖（誤擋自己時用）
+- clear_admin_locks：解除後台密碼鎖定
+- revoke_admin：登出所有後台登入（含自己）
+
+這裡只顯示數字與狀態，不列出弱點、攻擊路徑或任何 IP。
+"""
+import logging
+import time
+from typing import Dict, List, Optional
+
+logger = logging.getLogger(__name__)
+
+_META_STRICT = "security_strict"
+_META_LOG = "security_actions"
+LOG_MAX = 30
+STRICT_MAX_H = 24
+ACTIONS = {
+    "strict_on": "開啟嚴格防護",
+    "strict_off": "關閉嚴格防護",
+    "clear_bans": "解除所有暫時封鎖",
+    "clear_admin_locks": "解除後台密碼鎖定",
+    "revoke_admin": "登出所有後台登入",
+}
+_restored = {"done": False}
+
+
+def _store():
+    import state_store
+    return state_store.store
+
+
+def restore() -> None:
+    """重啟後把還沒到期的嚴格防護放回記憶體（protect 判斷時不碰資料庫）。只做一次。"""
+    if _restored["done"]:
+        return
+    _restored["done"] = True
+    try:
+        import protect
+        v = _store().get_meta(_META_STRICT, None) or {}
+        until = float(v.get("until") or 0) if isinstance(v, dict) else 0.0
+        if until > time.time():
+            protect.STRICT["until"] = until
+    except Exception as e:
+        logger.debug(f"security_center restore: {e}")
+
+
+def _log(action: str, ok: bool, note: str = "") -> None:
+    try:
+        st = _store()
+        rows = st.get_meta(_META_LOG, None) or []
+        if not isinstance(rows, list):
+            rows = []
+        rows.append({"at": time.time(), "action": action, "ok": bool(ok), "note": str(note)[:120]})
+        st.set_meta(_META_LOG, rows[-LOG_MAX:])
+    except Exception as e:
+        logger.warning(f"security_center log: {e}")
+
+
+def _notify(text: str) -> None:
+    try:
+        import scheduled_jobs
+        scheduled_jobs._notify_owner(text, "warning", private=True)
+    except Exception as e:
+        logger.debug(f"security_center notify: {e}")
+
+
+def act(action: str, hours: Optional[float] = None) -> Dict:
+    """執行處置；回傳 {ok, msg}。參數不對丟 ValueError。"""
+    if action not in ACTIONS:
+        raise ValueError("未知的動作")
+    import admin_auth
+    import protect
+    restore()
+    ok, msg = True, ""
+    if action == "strict_on":
+        try:
+            h = float(hours)
+        except (TypeError, ValueError):
+            raise ValueError("時數要是 1～24")
+        if not (1 <= h <= STRICT_MAX_H):
+            raise ValueError("時數要是 1～24")
+        until = time.time() + h * 3600
+        protect.STRICT["until"] = until
+        saved = bool(_store().set_meta(_META_STRICT, {"until": until, "hours": h}))
+        msg = f"已開啟嚴格防護 {h:g} 小時" + ("" if saved else "（資料庫沒寫成功：重新部署後會回到一般防護）")
+    elif action == "strict_off":
+        protect.STRICT["until"] = 0.0
+        _store().set_meta(_META_STRICT, {"until": 0})
+        msg = "已關閉嚴格防護，回到一般上限"
+    elif action == "clear_bans":
+        n = protect.clear_bans()
+        msg = f"已解除 {n} 個暫時封鎖的來源"
+    elif action == "clear_admin_locks":
+        n = admin_auth.clear_locks()
+        msg = f"已解除後台密碼鎖定（清掉 {n} 個來源的失敗紀錄）"
+    elif action == "revoke_admin":
+        ok = bool(admin_auth.revoke_all())
+        msg = "已登出所有後台登入（含這個瀏覽器），下次要重新輸入後台密碼" if ok else "撤銷失敗（資料庫無法寫入），請稍後再試"
+    _log(action, ok, msg)
+    _notify(f"🛡 資安風控：{ACTIONS[action]}（{msg}）。不是你本人操作的話，請立刻登出所有後台登入並更換後台密碼。")
+    return {"ok": ok, "msg": msg}
+
+
+def _controls() -> List[Dict]:
+    out = []
+    try:
+        import ops_center
+        out = [dict(x) for x in ops_center.security_controls()]
+    except Exception as e:
+        logger.warning(f"security_center controls: {e}")
+    try:
+        import members
+        out.append({"key": "member_login", "name": "會員 Google 登入",
+                    "status": "on" if members.enabled() else "off",
+                    "how": "在 Render 設定 Google 登入的用戶端編號與密鑰"})
+    except Exception:
+        out.append({"key": "member_login", "name": "會員 Google 登入", "status": "unverified", "how": "讀不到設定"})
+    try:
+        import trading_auth
+        probs = trading_auth.config_problems()
+        out.append({"key": "trading", "name": "交易安全中心（四重驗證）",
+                    "status": "on" if not probs else "off",
+                    "how": "未開放下單；需要時依交易安全中心說明在 Render 設定" if probs else "已設定齊全"})
+    except Exception:
+        out.append({"key": "trading", "name": "交易安全中心（四重驗證）", "status": "unverified", "how": "讀不到設定"})
+    return out
+
+
+def snapshot() -> Dict:
+    import admin_auth
+    import protect
+    restore()
+    now = time.time()
+    fs = admin_auth.fail_summary()
+    mfail = None
+    try:
+        import members
+        mfail = members.login_fail_count(24)
+    except Exception as e:
+        logger.warning(f"security_center login_fail_count: {e}")
+    warn_n = 20
+    try:
+        import ops_center
+        warn_n = int(getattr(ops_center, "LOGIN_FAIL_WARN_24H", 20))
+    except Exception:
+        pass
+    lim = protect.limits()
+    gs = protect.guard_stats()
+    st = dict(protect.STATS)
+    trading = {"enabled": False, "audit": None}
+    try:
+        import trading_auth
+        trading["enabled"] = trading_auth.enabled()
+        if trading["enabled"]:
+            v = trading_auth.audit_verify(cached=True)
+            trading["audit"] = {"ok": bool(v.get("ok")), "rows": v.get("rows")}
+    except Exception as e:
+        logger.debug(f"security_center trading: {e}")
+    ctrls = _controls()
+    try:
+        log = list(reversed(_store().get_meta(_META_LOG, None) or []))[:LOG_MAX]
+    except Exception:
+        log = []
+    issues = []
+    if fs.get("global_locked"):
+        issues.append({"lv": "alert", "text": "後台密碼失敗太多次，所有密碼登入暫停中"})
+    if trading["audit"] and not trading["audit"]["ok"]:
+        issues.append({"lv": "alert", "text": "交易安全中心的稽核紀錄驗證不通過（可能被改動），請看交易安全中心"})
+    if fs.get("locked"):
+        issues.append({"lv": "warn", "text": f"{fs['locked']} 個來源因後台密碼輸錯被鎖定"})
+    if mfail is not None and mfail >= warn_n:
+        issues.append({"lv": "warn", "text": f"會員登入失敗 24 小時內 {mfail} 次（{warn_n} 次以上要留意）"})
+    if gs["banned_now"]:
+        issues.append({"lv": "warn", "text": f"{gs['banned_now']} 個來源因大量被拒（疑似掃描）暫時封鎖中"})
+    for c in ctrls:
+        if c["status"] == "off" and c["key"] not in ("trading",):
+            issues.append({"lv": "warn", "text": f"未啟用：{c['name']}"})
+    lv = "alert" if any(i["lv"] == "alert" for i in issues) else "warn" if issues else "ok"
+    return {
+        "at": now, "level": lv, "issues": issues,
+        "controls": ctrls,
+        "admin": fs, "member_fail_24h": mfail, "member_fail_warn": warn_n,
+        "guard": {"limits": lim, "strict_until": protect.STRICT.get("until") if lim["strict"] else None,
+                  "banned_now": gs["banned_now"], "watching": gs["watching"],
+                  "limited": st.get("limited", 0), "banned_hits": st.get("banned", 0),
+                  "bad_param": st.get("bad_param", 0), "busy": st.get("busy", 0),
+                  "normal": {"rate": protect.RATE_LIMIT, "heavy": protect.HEAVY_LIMIT, "ban_denies": protect.BAN_DENIES,
+                             "ban_secs": protect.BAN_SECS},
+                  "strict": {"rate": protect.STRICT_RATE, "heavy": protect.STRICT_HEAVY,
+                             "ban_denies": protect.STRICT_BAN_DENIES, "ban_secs": protect.STRICT_BAN_SECS}},
+        "trading": trading,
+        "log": [{"at": r.get("at"), "action": r.get("action"), "name": ACTIONS.get(r.get("action"), r.get("action")),
+                 "ok": r.get("ok"), "note": r.get("note")} for r in log if isinstance(r, dict)],
+        "actions": ACTIONS,
+        "since_boot": True,
+    }

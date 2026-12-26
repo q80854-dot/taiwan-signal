@@ -6,6 +6,35 @@
     <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">維運中心</span>
       <button class="btn" style="margin-left:auto" onclick="fetchOps()">重新整理</button></div>
       <div class="panel-body"><div id="ops-sum" class="ops-sum" aria-live="polite">載入中…</div><div id="ops-grid" class="ops-grid"></div></div></div>
+    <!--owner-only:start（資安風控面板：伺服器只送給站主；資料由 /api/admin/security 提供，也只給站主）-->
+    <section class="panel card" id="sec-panel" aria-labelledby="sec-title">
+      <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="sec-title">資安風控</h2>
+        <span class="sec-own">站主專用</span><span class="sec-at" id="sec-at"></span>
+        <button class="btn" type="button" style="margin-left:auto" onclick="fetchSecurity(true)">重新整理</button></div>
+      <div class="panel-body">
+        <p class="sec-intro">集中看網站現在安不安全，必要時直接處置。這裡只顯示數字與狀態，不列 IP、不列帳號。
+          每一個處置都會記下來，並用 Telegram 通知你；收到通知但不是你按的，代表後台登入可能外洩，請立刻「登出所有後台登入」並到 Render 更換後台密碼。</p>
+        <div class="sec-verdict" id="sec-verdict" aria-live="polite"><p class="sec-load">載入中…</p></div>
+        <div class="sec-tiles" id="sec-tiles"></div>
+        <div class="sec-split">
+          <section class="sec-box" aria-labelledby="sec-act-h">
+            <h3 id="sec-act-h">處置</h3>
+            <div class="sec-acts" id="sec-acts"></div>
+            <p class="sec-msg" id="sec-msg" role="status" aria-live="polite"></p>
+          </section>
+          <section class="sec-box" aria-labelledby="sec-ctl-h">
+            <h3 id="sec-ctl-h">必要控制</h3>
+            <p class="sec-help">「站內無法確認」的項目要你自己到該服務確認；不推定已啟用。</p>
+            <div class="sec-tw" id="sec-ctl"></div>
+          </section>
+        </div>
+        <section class="sec-box" aria-labelledby="sec-log-h">
+          <h3 id="sec-log-h">處置紀錄</h3>
+          <ul class="sec-log" id="sec-log"></ul>
+        </section>
+      </div>
+    </section>
+<!--owner-only:end-->
     <!--owner-only:start（資料抓取監控：伺服器只送給站主；資料由 /api/admin/crawler 提供，也只給站主）-->
     <section class="panel card" id="crw-panel" aria-labelledby="crw-title">
       <div class="panel-head"><div class="bar"></div><h2 class="panel-title" id="crw-title">資料抓取監控</h2>

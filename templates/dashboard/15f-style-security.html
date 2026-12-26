@@ -1,0 +1,70 @@
+<!--owner-only:start（資安風控面板樣式：只送給站主）-->
+<style id="sec-style">
+/* ===== 2026-12-26 資安風控面板（站主）：每條規則以 #sec-panel 開頭；只用共用色票，深淺色自動切換。
+   狀態一律「形狀＋文字」（沿用抓取監控的 .crw-st 形狀語彙的同一套色），處置按鈕兩段式確認。 */
+#sec-panel .panel-head{gap:10px;flex-wrap:wrap}
+#sec-panel h2.panel-title{margin:0;font-size:inherit}
+#sec-panel .sec-own{font-size:11px;font-weight:600;color:var(--t2);border:1px solid var(--line2);border-radius:999px;padding:1px 8px}
+#sec-panel .sec-at{font-size:11.5px;color:var(--t3);font-variant-numeric:tabular-nums}
+#sec-panel .sec-intro{margin:0 0 14px;font-size:13px;line-height:1.75;color:var(--t2);max-width:70em}
+#sec-panel .sec-verdict{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;align-items:start;border:1px solid var(--line);border-left:4px solid var(--line2);border-radius:10px;padding:14px 16px;margin-bottom:12px}
+#sec-panel .sec-verdict[data-lv="ok"]{border-left-color:var(--ok)}#sec-panel .sec-verdict[data-lv="warn"]{border-left-color:var(--warn)}#sec-panel .sec-verdict[data-lv="alert"]{border-left-color:var(--alert)}
+#sec-panel .sec-mark{width:14px;height:14px;margin-top:4px;box-sizing:border-box}
+#sec-panel .sec-verdict[data-lv="ok"] .sec-mark{background:var(--ok);border-radius:50%}
+#sec-panel .sec-verdict[data-lv="warn"] .sec-mark{background:var(--warn);transform:rotate(45deg);border-radius:2px;width:12px;height:12px}
+#sec-panel .sec-verdict[data-lv="alert"] .sec-mark{background:var(--alert);border-radius:2px}
+#sec-panel .sec-verdict strong{font-size:16px;color:var(--t1);line-height:1.4}
+#sec-panel .sec-verdict ul{grid-column:2;margin:2px 0 0;padding-left:1.1em;font-size:12.5px;color:var(--t2);line-height:1.7}
+#sec-panel .sec-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
+#sec-panel .sec-tile{border:1px solid var(--line);border-radius:8px;padding:9px 11px;display:flex;flex-direction:column;gap:2px;min-width:0}
+#sec-panel .sec-tile small{font-size:11.5px;color:var(--t2)}
+#sec-panel .sec-tile b{font-size:20px;font-weight:650;color:var(--t1);font-variant-numeric:tabular-nums;line-height:1.25}
+#sec-panel .sec-tile span{font-size:11px;color:var(--t3);line-height:1.45}
+#sec-panel .sec-tile[data-lv="warn"] b{color:var(--warn)}#sec-panel .sec-tile[data-lv="alert"] b{color:var(--alert)}
+#sec-panel .sec-split{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:12px;margin-bottom:12px}
+#sec-panel .sec-box{border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
+#sec-panel .sec-box h3{margin:0 0 8px;font-size:13.5px;color:var(--t1)}
+#sec-panel .sec-help{margin:0 0 8px;font-size:12px;color:var(--t3);line-height:1.65}
+#sec-panel table{width:100%;border-collapse:collapse;font-size:12.5px}
+#sec-panel th{text-align:left;font-weight:600;color:var(--t2);font-size:11.5px;padding:5px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+#sec-panel td{padding:7px 8px;border-top:1px solid var(--line);vertical-align:top;line-height:1.55}
+#sec-panel td small{display:block;color:var(--t3);font-size:11px}
+#sec-panel .sec-st{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-weight:600}
+#sec-panel .sec-st::before{content:"";width:8px;height:8px;box-sizing:border-box;flex:none}
+#sec-panel .sec-st[data-s="on"]{color:var(--ok)}#sec-panel .sec-st[data-s="on"]::before{background:var(--ok);border-radius:50%}
+#sec-panel .sec-st[data-s="off"]{color:var(--warn)}#sec-panel .sec-st[data-s="off"]::before{background:var(--warn);transform:rotate(45deg);border-radius:1px}
+#sec-panel .sec-st[data-s="unverified"]{color:var(--t2)}#sec-panel .sec-st[data-s="unverified"]::before{border:1.5px solid var(--t3);border-radius:50%}
+#sec-panel .sec-acts{display:grid;gap:10px}
+#sec-panel .sec-act{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+#sec-panel .sec-act:first-child{border-top:0;padding-top:2px}
+#sec-panel .sec-act b{font-size:13px;color:var(--t1)}
+#sec-panel .sec-act p{grid-column:1;margin:0;font-size:12px;color:var(--t3);line-height:1.6}
+#sec-panel .sec-act .sec-ctl{grid-column:2;grid-row:1/span 2;display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+#sec-panel .sec-act select{font:inherit;font-size:12.5px;padding:4px 6px;border:1px solid var(--line2);border-radius:6px;background:var(--s1);color:var(--t1)}
+#sec-panel .sec-btn{font:inherit;font-size:12.5px;font-weight:600;padding:5px 12px;border-radius:7px;border:1px solid var(--line2);background:var(--s1);color:var(--t1);cursor:pointer;white-space:nowrap}
+#sec-panel .sec-btn:hover{background:var(--s2)}
+#sec-panel .sec-btn:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
+#sec-panel .sec-btn[data-danger="1"]{border-color:var(--alert);color:var(--alert)}
+#sec-panel .sec-btn[data-armed="1"]{background:var(--alert);border-color:var(--alert);color:#fff}
+#sec-panel .sec-btn:disabled{opacity:.55;cursor:default}
+#sec-panel .sec-state{font-size:12px;color:var(--t2);font-variant-numeric:tabular-nums}
+#sec-panel .sec-state[data-on="1"]{color:var(--warn);font-weight:600}
+#sec-panel .sec-msg{min-height:1.4em;margin:8px 0 0;font-size:12.5px;color:var(--t2)}
+#sec-panel .sec-msg[data-k="err"]{color:var(--alert)}
+#sec-panel .sec-log{list-style:none;margin:0;padding:0;font-size:12.5px}
+#sec-panel .sec-log li{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid var(--line)}
+#sec-panel .sec-log li:first-child{border-top:0}
+#sec-panel .sec-log time{color:var(--t3);font-variant-numeric:tabular-nums}
+#sec-panel .sec-none{margin:0;font-size:12.5px;color:var(--t3)}
+#sec-panel .sec-load{margin:0;color:var(--t3);font-size:13px}
+@media(max-width:1000px){#sec-panel .sec-split{grid-template-columns:1fr}#sec-panel .sec-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){
+  #sec-panel .sec-act{grid-template-columns:1fr}
+  #sec-panel .sec-act .sec-ctl{grid-column:1;grid-row:auto;justify-content:flex-start}
+  #sec-panel .sec-tile b{font-size:17px}
+  #sec-panel .sec-log li{grid-template-columns:1fr;gap:0}
+  #sec-panel .sec-tw td:first-child{overflow-wrap:anywhere}
+  #sec-panel .sec-tw th,#sec-panel .sec-tw td{padding-left:4px;padding-right:4px}
+}
+</style>
+<!--owner-only:end-->
