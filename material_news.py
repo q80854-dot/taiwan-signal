@@ -16,6 +16,7 @@
 import hashlib
 import logging
 import re
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
@@ -304,6 +305,70 @@ def query(codes, days: int = 30, level: Optional[str] = None, limit: int = 300) 
     args.append(int(limit))
     with store._conn() as conn:
         return [dict(r) for r in conn.execute(sql, tuple(args)).fetchall()]
+
+
+# ───────── 法說會行事曆（2026-12-27）─────────
+# 日期只取自公告內文「召開法人說明會之日期：115/01/15」這一行；整行對不上格式就不猜，改列在 unparsed，由前端請使用者看公告。
+_ROC = r"(\d{2,3})/(\d{1,2})/(\d{1,2})"
+_CONF_DAY = re.compile(r"召開法人說明會之日期\s*[:：]\s*" + _ROC + r"(?:\s*[~～\-–至]\s*" + _ROC + r")?\s*$", re.M)
+_CONF_TIME = re.compile(r"召開法人說明會之時間\s*[:：]\s*(\d{1,2})\s*時\s*(\d{1,2})\s*分\s*$", re.M)
+_CONF_FIX = re.compile(r"取消|更正|延期|變更|改期|補充")
+
+
+def parse_conference(detail: str, announced: str) -> Optional[Dict]:
+    """回傳 {date, end, time}；讀不出來或日期不合理（公告日前 31 天以前、或一年以後）回 None。"""
+    m = _CONF_DAY.search(detail or "")
+    if not m:
+        return None
+    try:
+        a = datetime(int(m[1]) + 1911, int(m[2]), int(m[3]))
+        b = datetime(int(m[4]) + 1911, int(m[5]), int(m[6])) if m[4] else a
+        ann = datetime.strptime(announced, "%Y-%m-%d")
+    except ValueError:
+        return None
+    if not (ann - timedelta(days=31) <= a <= b <= ann + timedelta(days=370)) or (b - a).days > 31:
+        return None
+    t = _CONF_TIME.search(detail)
+    ok = t and int(t[1]) < 24 and int(t[2]) < 60 and (int(t[1]) or int(t[2]))      # 0 時 0 分＝沒填
+    return {"date": a.strftime("%Y-%m-%d"), "end": b.strftime("%Y-%m-%d") if b != a else None,
+            "time": f"{int(t[1]):02d}:{int(t[2]):02d}" if ok else ""}
+
+
+def conferences(days: int = 130) -> Dict:
+    """從已存檔的官方重大訊息整理法說會。同一家公司之後又發了更正／取消類公告時，較早那筆標 changed，不自行判斷哪筆作廢。"""
+    ensure_table()
+    from state_store import store
+    since = (datetime.now(_TPE) - timedelta(days=days)).strftime("%Y-%m-%d")
+    with store._conn() as conn:
+        rows = [dict(r) for r in conn.execute(
+            "SELECT code,name,market,date,time,subject,detail FROM material_news WHERE date>=? AND "
+            "(subject LIKE ? OR subject LIKE ? OR detail LIKE ?) ORDER BY date DESC, time DESC",
+            (since, "%法人說明會%", "%法說會%", "%召開法人說明會之日期%")).fetchall()]
+    items, unparsed, seen, fixed = [], [], set(), set()
+    for r in rows:                                   # 新到舊
+        code, fix = r["code"], bool(_CONF_FIX.search(r["subject"] or ""))
+        c = None if "取消" in (r["subject"] or "") else parse_conference(r["detail"], r["date"])
+        base = {"code": code, "name": r["name"], "market": r["market"], "announced": r["date"]}
+        if c:
+            if (code, c["date"]) not in seen:
+                seen.add((code, c["date"]))
+                items.append(dict(base, **c, changed=code in fixed))
+        else:
+            unparsed.append(dict(base, subject=(r["subject"] or "")[:60]))
+        if fix:
+            fixed.add(code)
+    return {"items": sorted(items, key=lambda x: (x["date"], x["time"], x["code"])), "unparsed": unparsed[:30], "since": since}
+
+
+_conf_lock, _conf_memo = threading.Lock(), {}
+
+
+def conferences_cached(ttl: float = 600) -> Dict:
+    """給網頁用：10 分鐘內共用同一份（公告每 15 分鐘才巡一次），同時只有一個請求在掃存檔。失敗會往上拋，不留空結果。"""
+    with _conf_lock:
+        if not _conf_memo or time.monotonic() - _conf_memo["at"] >= ttl:
+            _conf_memo.update(data=conferences(), at=time.monotonic())
+        return _conf_memo["data"]
 
 
 def status() -> Dict:
