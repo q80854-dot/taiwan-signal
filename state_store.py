@@ -2557,13 +2557,26 @@ class StateStore:
             return []
 
     def get_quarterly_margin_series(self, code: str, limit: int = 12) -> List[Dict]:
-        """某檔近 limit 季的毛利率／營業利益率時間序列，依期別由舊到新（period '115Q1'）。"""
+        """某檔近 limit 季的「單季」毛利率／營業利益率，依期別由舊到新（period '115Q1'）。
+        ★ 2026-12-27：官方季報是年初累計，資料表存的比率也是累計；原本直接當單季顯示（Q2～Q4 都不對）。
+        改用累計金額相減反推；缺同年度上一季就留空（None），不拿累計冒充單季。"""
         try:
+            from fundamentals import _derive_single_quarter, _otc_margin
             with self._conn() as conn:
-                rows = conn.execute(
-                    "SELECT period,gross_margin_pct,operating_margin_pct FROM quarterly_margin_snapshot "
-                    "WHERE code=? ORDER BY period DESC LIMIT ?", (str(code), int(limit))).fetchall()
-            return [dict(r) for r in rows][::-1]
+                rows = [dict(r) for r in conn.execute(
+                    "SELECT period,cum_revenue,cum_gross_profit,cum_operating_income FROM quarterly_margin_snapshot "
+                    "WHERE code=? ORDER BY period DESC LIMIT ?", (str(code), int(limit) + 3)).fetchall()]
+            cum = {r["period"]: {"revenue": r["cum_revenue"], "gross_profit": r["cum_gross_profit"],
+                                 "operating_income": r["cum_operating_income"]} for r in rows}
+            out = []
+            for r in rows[:int(limit)][::-1]:
+                y, _, q = str(r["period"]).partition("Q")
+                prev = cum.get(f"{y}Q{int(q) - 1}") if q in ("2", "3", "4") else None
+                gm = om = None
+                if q == "1" or prev:
+                    gm, om = _otc_margin(_derive_single_quarter(cum[r["period"]], prev, int(q)))
+                out.append({"period": r["period"], "gross_margin_pct": gm, "operating_margin_pct": om})
+            return out
         except Exception as e:
             logger.warning(f"get_quarterly_margin_series {code}: {e}")
             return []

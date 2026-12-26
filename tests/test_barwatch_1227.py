@@ -63,3 +63,17 @@ def test_never_raises_and_does_not_block_writes():
     finally:
         with store._conn() as c:
             c.execute("DELETE FROM ohlcv_bars WHERE ticker='ZZ9.TW'")
+
+
+def test_hourly_bars_are_counted_separately():
+    a, b = dict(OK, high=9, date="2026-12-28 09:00"), dict(OK, high=9, date="2026-12-28 10:00")
+    assert bw.check("2330.TW", "hourly", [a, b]) == 2 and bw.check("2330.TW", "hourly", [b]) == 0
+    assert {x["date"] for x in bw.snapshot(_S())["items"]} == {"2026-12-28 09:00", "2026-12-28 10:00"}
+
+
+def test_old_days_are_dropped_by_date():
+    from datetime import datetime, timedelta
+    day = lambda n: (datetime.now(bw._TPE) - timedelta(days=n)).strftime("%Y-%m-%d")
+    st = _S()
+    st.set_meta(bw.KEY, {"items": [], "days": {day(95): {"yahoo": 7}, day(5): {"yahoo": 2}}})
+    assert bw.snapshot(st)["total"] == 2

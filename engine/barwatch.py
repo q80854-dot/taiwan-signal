@@ -58,7 +58,7 @@ def check(ticker: str, tf_key: str, bars: List[Dict]) -> int:
             p = problems(b)
             if not p:
                 continue
-            key = (ticker, tf_key, str(b.get("date"))[:10], "|".join(p))
+            key = (ticker, tf_key, str(b.get("date"))[:10 if tf_key == "daily" else 16], "|".join(p))   # 小時 K 同一天有好幾根
             now = datetime.now(_TPE)
             with _lock:
                 if key in _seen:
@@ -100,7 +100,8 @@ def _merge(old: Dict, new: List[Dict], cnt: Dict[str, Dict[str, int]]) -> Dict:
         for s, n in v.items():
             if n:
                 t[s] = t.get(s, 0) + n
-    days = {d: days[d] for d in sorted(days)[-KEEP_DAYS:] if days[d]}
+    lo = (datetime.now(_TPE) - timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%d")      # 照日期淘汰，不是留最近 30 個有紀錄的日子
+    days = {d: days[d] for d in sorted(days) if d > lo and days[d]}
     return {"items": sorted(items, key=lambda x: x["at"])[-KEEP:], "days": days}
 
 
@@ -140,11 +141,12 @@ def snapshot(store=None) -> Dict:
     """已寫入的加上還在記憶體的；讀不到標 error。"""
     if store is None:
         from state_store import store
-    st, old = store.read_meta(KEY)
-    if st == "error":
-        return {"error": True}
-    with _lock:
-        new, cnt = list(_new), {d: dict(v) for d, v in _cnt.items()}
+    with _flush_lock:                                         # 不和 flush 交錯：它清空記憶體、還沒寫完時讀會少一批
+        st, old = store.read_meta(KEY)
+        if st == "error":
+            return {"error": True}
+        with _lock:
+            new, cnt = list(_new), {d: dict(v) for d, v in _cnt.items()}
     m = _merge(old or {}, new, cnt)
     by: Dict[str, int] = {}
     for v in m["days"].values():

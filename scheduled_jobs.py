@@ -1005,9 +1005,13 @@ def job_fallback_recon():
         logger.info(f"job_fallback_recon: 對帳 {r['checked']} 筆，日 K {sum(x['same'] for x in r['bars'])} 根一致、"
                     f"{sum(x['diff'] for x in r['bars'])} 根不同、{sum(x['wait'] for x in r['bars'])} 根等官方檔")
         if r["fails"]:
-            more = f"\n還有 {len(r['fails']) - 8} 筆，見抓取監控。" if len(r["fails"]) > 8 else ""
-            _notify_owner("備援資料和官方不一致：\n" + "\n".join("・" + x for x in r["fails"][:8]) + more
+            rest = r["keys"][8:]
+            more = (f"\n另外 {len(rest)} 筆：" + "、".join(fallback_recon.brief(k) for k in rest[:80])
+                    + ("…" if len(rest) > 80 else "")) if rest else ""
+            ok = _notify_owner("備援資料和官方不一致：\n" + "\n".join("・" + x for x in r["fails"][:8]) + more
                           + "\n資料沒有自動改寫，兩邊的數字都留著。", "warning", private=True)
+            if ok:
+                fallback_recon.mark_told(r["keys"])           # 沒送出去就不標記，明天早上再送
     except Exception as e:
         logger.error(f"job_fallback_recon: {e}", exc_info=True)
         _job_failed("job_fallback_recon", e)

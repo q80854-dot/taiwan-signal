@@ -21,7 +21,7 @@ const _CRW_FB={wait:'等官方檔',pass:'一致',fail:'不一致',no_official:'�
 function _crwFb(f){
   if(!f||f.error)return '<p class="crw-none">對帳紀錄暫時讀不到。</p>';
   const a=(f.items||[]).map(x=>`<li><time>${escH(_CRW_FB[x.status]||x.status)}</time><span><b>${escH(x.name)}</b> ${escH(x.date)}${x.text?'：'+escH(x.text):''}</span></li>`)
-    .concat((f.bars||[]).map(x=>`<li><time>${x.diff?'不一致':x.same?'一致':'等官方檔'}</time><span><b>個股日 K</b> ${escH(x.date)}：用備援補的 ${escH(String(x.n))} 根，${escH(String(x.same))} 根一致、${escH(String(x.diff))} 根不同${x.wait?`、${escH(String(x.wait))} 根等官方檔`:''}${(x.bad||[]).length?'（'+x.bad.slice(0,6).map(b=>escH(b.code)).join('、')+'）':''}</span></li>`));
+    .concat((f.bars||[]).map(x=>`<li><time>${x.diff?'不一致':x.same?'一致':'等官方檔'}</time><span><b>個股日 K</b> ${escH(x.date)}：用備援補的 ${escH(String(x.n))} 根，${escH(String(x.same))} 根一致、${escH(String(x.diff))} 根不同${x.wait?`、${escH(String(x.wait))} 根等官方檔`:''}${(x.bad||[]).length?'（'+x.bad.map(b=>escH(b.code)).join('、')+'）':''}</span></li>`));
   return a.length?`<ul class="crw-log">${a.join('')}</ul>`:'<p class="crw-none">近期沒有用到需要對帳的備援資料。</p>';}
 function _crwQuality(d){const el=document.getElementById('crw-q'),n=document.getElementById('crw-q-n');if(!el)return;const q=d.quality;
   if(!q){el.innerHTML='<p class="crw-none">—</p>';return;}
