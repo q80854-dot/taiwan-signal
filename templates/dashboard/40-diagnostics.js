@@ -57,6 +57,15 @@ function _opsAgeText(){
 const _opsFoldUser={};
 document.addEventListener('click',e=>{const h=e.target.closest('#ops-grid .ops-card h4');if(!h||!window.matchMedia('(max-width:640px)').matches)return;
   const c=h.parentElement,f=c.dataset.fold!=='1';c.dataset.fold=f?'1':'0';_opsFoldUser[c.dataset.t||'']=f;});
+/* 12/26：維運中心一組「標題：數值」。原本整張卡共用一個兩欄格線，一個長標題就把所有數值擠成一個字一行。
+   改成一列一組：數值用「｜」分成 3 段以上（服務水準目標：狀態｜目前｜期間｜樣本）、標題與數值都長、或數值是一整段話時，
+   數值換到標題下方、靠左、一段一行；其餘左右並排。 */
+function _opsFact(f){
+  const k=String((f&&f[0])??''),v=String((f&&f[1])??''),segs=v.split('｜');
+  if(!(segs.length>=3||(k.length>=16&&v.length>=14)||v.length>=60))return `<div class="ops-kv"><dt>${escH(k)}</dt><dd>${escH(v)}</dd></div>`;
+  const body=segs.length>=3?`<b class="ops-seg0">${escH(segs[0])}</b>`+segs.slice(1).map(x=>`<span class="ops-seg">${escH(x)}</span>`).join(''):escH(v);
+  return `<div class="ops-kv long"><dt>${escH(k)}</dt><dd>${body}</dd></div>`;
+}
 async function fetchOps(){
   const sum=document.getElementById('ops-sum'),grid=document.getElementById('ops-grid');if(!sum||!grid)return;
   if(_opsBusy){_opsAgain=true;return;}   // 上一次還沒回來：等它回來後再補一次（不並行送出）
@@ -74,7 +83,7 @@ async function fetchOps(){
     sum.dataset.counts=`正常 ${c.ok||0}、注意 ${c.warn||0}、異常 ${c.fail||0}、部分接上 ${c.part||0}、尚未接上 ${c.na||0}`+(c.unk?`、讀不到 ${c.unk}`:'');
     grid.innerHTML=(d.cards||[]).map(k=>{
       const st=String(k.state||'unk').replace(/[^a-z]/g,'');
-      const facts=(k.facts||[]).map(f=>`<div class="ops-kv"><dt>${escH(f[0])}</dt><dd>${escH(f[1])}</dd></div>`).join('');   // 12/26：每組包一層，手機上值太長時整行換到標題下方（原本被擠成一個字一行）
+      const facts=(k.facts||[]).map(_opsFact).join('');
       const fold=(k.title in _opsFoldUser)?_opsFoldUser[k.title]:!(st==='warn'||st==='fail');   // 手機：有事的攤開，其餘只留標題與狀態
       return `<section class="ops-card" data-st="${st}" data-fold="${fold?1:0}" data-t="${escH(k.title||'')}"><h4><span>${escH(k.title||'')}</span><span class="ops-st" data-st="${st}">${_OPS_ST[st]||'讀不到'}</span></h4>`
         +`<div class="ops-scope">${escH(k.scope||'')}</div><dl>${facts}</dl>`

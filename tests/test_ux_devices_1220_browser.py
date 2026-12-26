@@ -171,7 +171,7 @@ const { chromium } = require('playwright');
     sources: [{ id: 'a', name: '官方' }], audience: {}, last: {}, last_ok: {} });
   const crw = { at: 1798264800, boot_at: 1798264000, health: { score: 55, counts: {}, verdict: '大致正常' }, slo: [], incidents: [], proposals: {}, groups: ['行情'],
     days: Array.from({ length: 14 }, (_, k) => day(k)), items: [item('tse_quote', '上市日行情', 'warn'), item('otc_quote', '上櫃日行情', 'ok')], hosts: [], cross: {} };
-  for (const [name, w] of [['phone', 390], ['desktop', 1280]]) {
+  for (const [name, w] of [['phone', 390], ['tablet', 820], ['desktop', 1280]]) {
     const ctx = await b.newContext({ viewport: { width: w, height: 844 }, isMobile: w < 700, hasTouch: w < 700 });
     const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(String(e).slice(0, 160)));
     await p.route('**/api/admin/ops', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(ops) }));
@@ -184,7 +184,9 @@ const { chromium } = require('playwright');
     const r = { nav: await p.evaluate(() => { const n = document.getElementById('dg-nav'); return { shown: !!n.getClientRects().length, keys: [...n.querySelectorAll('button')].map(x => x.dataset.dgv) }; }) };
     r.visFirst = await vis();
     r.ops = await p.evaluate(() => { const cs = [...document.querySelectorAll('#ops-grid .ops-card')]; const dd = cs[0].querySelectorAll('dd')[1];
-      return { ddW: Math.round(dd.getBoundingClientRect().width), ddH: Math.round(dd.getBoundingClientRect().height), card0Body: !!cs[0].querySelector('dl').getClientRects().length,
+      const narrow = [...document.querySelectorAll('#ops-grid dd')].filter(e => e.getClientRects().length && e.textContent.length > 6 && e.getBoundingClientRect().width < 70).length;
+      return { narrow, long: cs[0].querySelectorAll('.ops-kv.long').length, segs: cs[0].querySelectorAll('.ops-kv.long .ops-seg').length,
+               ddW: Math.round(dd.getBoundingClientRect().width), ddH: Math.round(dd.getBoundingClientRect().height), card0Body: !!cs[0].querySelector('dl').getClientRects().length,
                card1Body: !!cs[1].querySelector('dl').getClientRects().length }; });
     if (r.nav.shown) {
       await p.click('#ops-grid .ops-card:nth-child(2) h4');
@@ -234,3 +236,8 @@ def test_diag_page_mobile_sections_and_folding_1226(server):
     # 桌機：版面不變（沒有分區切換、全部區塊都在、說明照常顯示、表格欄位都在）
     assert dk["nav"]["shown"] is False and set(dk["visFirst"]) >= {"ops", "sec", "crw", "tools", "diag"}
     assert dk["ops"]["card1Body"] is True and dk["crw"] == {"introOpen": True, "src": True, "qBody": True, "help": True}
+    # 站主 12/26 截圖：桌機與平板寬度同樣會被擠成一個字一行（原本只修了手機）。任何寬度都不可以有超過 6 個字、寬度卻不到 70px 的數值；
+    # 用「｜」分段的長數值換到標題下方、一段一行
+    for name in ("phone", "tablet", "desktop"):
+        assert o[name]["ops"]["narrow"] == 0 and o[name]["ops"]["ddW"] > 200 and o[name]["ops"]["ddH"] < 160, name
+        assert o[name]["ops"]["long"] == 1 and o[name]["ops"]["segs"] == 4, name
