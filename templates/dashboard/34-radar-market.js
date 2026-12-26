@@ -482,7 +482,7 @@ function c7Draw(){
 var _x6={c:{},t:{},mk:'TSE',etab:'all',k:'gain',kmk:'ALL',ksec:'',kval:0,kmine:false};
 async function x6Get(u,ttl=120e3){const n=Date.now();if(_x6.c[u]&&n-_x6.t[u]<ttl)return _x6.c[u];_x6.p=_x6.p||{};if(_x6.p[u])return _x6.p[u];   /* Codex #285 第 3 輪：同鍵請求合併，並行時只送一次 */
   return (_x6.p[u]=_x6GetOnce(u,n).finally(()=>{delete _x6.p[u];}));}
-async function _x6GetOnce(u,n){const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),15000);/* 2026-11-28 資安稽核：加逾時，後端慢或無回應時不讓畫面永遠卡在骨架；逾時走既有 catch 回傳快取或 null */try{const r=await fetch(u,{cache:'no-store',signal:ac.signal});if(!r.ok)throw new Error('HTTP '+r.status);/* 2026-12-03 稽核：錯誤回應不寫進快取，改用上一份成功資料 */const j=await r.json();_x6.fl=_x6.fl||{};if(j&&j.restricted){delete _x6.fl[u];return j;}   /* 12/22 OWNER-1222-MIS-OWNER-ONLY：僅站主可見不是讀取失敗 */if(j&&(j.load_failed||j.ok===false))_x6.fl[u]={at:Date.now(),cachedAt:null};else delete _x6.fl[u];   /* HTTP 200 但 ok:false（來源沒資料）也標出來 */if(j&&j.ok===false&&!j.load_failed){if(_x6.c[u])_x6.fl[u].cachedAt=_x6.t[u];return _x6.c[u]||j;}   /* 不寫進快取、不蓋掉上一份成功資料 */if(!(j&&(j.load_failed||j.equity_curve_basis==='unavailable'))){_x6.c[u]=j;_x6.t[u]=n;}return j;}   /* 12/09：資金曲線讀不到的績效回應也不快取，下次重抓 */   /* 後端標示讀取失敗（load_failed）的回應也不寫進共用快取，任何頁面下次讀取都重抓 */catch(e){_x6.fl=_x6.fl||{};_x6.fl[u]={at:Date.now(),cachedAt:_x6.c[u]?_x6.t[u]:null};return _x6.c[u]||null;}finally{clearTimeout(tm);}}
+async function _x6GetOnce(u,n){const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),15000);/* 2026-11-28 資安稽核：加逾時，後端慢或無回應時不讓畫面永遠卡在骨架；逾時走既有 catch 回傳快取或 null */try{const r=await fetch(u,{cache:'no-store',signal:ac.signal});if(!r.ok)throw new Error('HTTP '+r.status);/* 2026-12-03 稽核：錯誤回應不寫進快取，改用上一份成功資料 */const j=await r.json();_x6.fl=_x6.fl||{};if(j&&(j.restricted||j.research_only===true)){delete _x6.fl[u];return j;}   /* 12/22 OWNER-1222-MIS-OWNER-ONLY、12/26 OWNER-1226-DATA-SCOPE：僅站主可見不是讀取失敗 */if(j&&(j.load_failed||j.ok===false))_x6.fl[u]={at:Date.now(),cachedAt:null};else delete _x6.fl[u];   /* HTTP 200 但 ok:false（來源沒資料）也標出來 */if(j&&j.ok===false&&!j.load_failed){if(_x6.c[u])_x6.fl[u].cachedAt=_x6.t[u];return _x6.c[u]||j;}   /* 不寫進快取、不蓋掉上一份成功資料 */if(!(j&&(j.load_failed||j.equity_curve_basis==='unavailable'))){_x6.c[u]=j;_x6.t[u]=n;}return j;}   /* 12/09：資金曲線讀不到的績效回應也不快取，下次重抓 */   /* 後端標示讀取失敗（load_failed）的回應也不寫進共用快取，任何頁面下次讀取都重抓 */catch(e){_x6.fl=_x6.fl||{};_x6.fl[u]={at:Date.now(),cachedAt:_x6.c[u]?_x6.t[u]:null};return _x6.c[u]||null;}finally{clearTimeout(tm);}}
 /* 12/06 UI-11：讀取失敗不再靜默沿用舊資料——頁面上方列出哪幾項這次讀不到，沿用的標出「幾點載入的資料」，沒有可沿用的標「讀取失敗」 */
 function x6FailNote(list){const F=_x6.fl||{},a=(list||[]).filter(x=>x&&F[x[1]]);if(!a.length)return '';
   const hm=t=>new Date(t+8*3600e3).toISOString().slice(11,16);
@@ -627,7 +627,8 @@ function m6Draw(){
   const tpexAsof=((I.tpex||{}).price!=null)?(_open?('報價 '+(_moHM||'最新')):(_ixD(I.tpex)?x6Md(_ixD(I.tpex))+' 收盤':'收盤')):null;
   const strip=[['加權指數','TW',twiiV,twiiChg,x6Sp(H.slice(-24).map(p=>p.c)),2,twiiAsof],['櫃買指數','TW',(I.tpex||{}).price,(I.tpex||{}).chg,'',2,tpexAsof],
     /* 2026-12-04 財經觀察員 #8：國際行情每格標資料日期（Yahoo 延遲報價，美股盤中時為當日盤中值） */
-    ...[['費城半導體','US','indices','sox'],['S&P 500','US','indices','sp500'],['日經 225','JP','indices','n225'],['美元／台幣','FX','fx','usdtwd',3],['美國 VIX','US','futures','vix']]
+    /* 12/26 OWNER-1226-DATA-SCOPE：國際行情只供站主研究；會員與訪客這一列只有官方的加權、櫃買 */
+    ...(roOnly(W)?[]:[['費城半導體','US','indices','sox'],['S&P 500','US','indices','sp500'],['日經 225','JP','indices','n225'],['美元／台幣','FX','fx','usdtwd',3],['美國 VIX','US','futures','vix']])
       .map(([n,t,g,k,dg])=>{const x=wf(g,k);return [n,t,x.price,x.chg,x6Sp(x.spark),dg||2,x.asof?x6Md(x.asof)+' · 延遲':null];})];
   const stripC=`<section class="o-card o-c12 x6-ix" aria-label="主要指數">${strip.map(x=>x6Mini(...x)).join('')}</section>`;
   // 今日分時（2026-12-08 即時化：內容由 m6IntraBody 產生，盤中每 20 秒只重畫這一塊）
@@ -668,7 +669,7 @@ function m6Draw(){
   const wMode=(()=>{const c={};['indices','fx','commodities'].forEach(g=>(W[g]||[]).forEach(x=>{if(x&&x.asof)c[x.asof]=(c[x.asof]||0)+1;}));return Object.keys(c).sort((a,b)=>c[b]-c[a])[0]||null;})();
   const wr=(g,k,n,dg=2)=>{const x=wf(g,k);return `<tr><td>${n}${x.asof&&x.asof!==wMode?` <small style="color:var(--t3);font-size:11px">${v5E(x6Md(x.asof))}</small>`:''}</td><td>${v5F(x.price,dg)}</td><td class="${v5C(x.chg)}">${x6Pct(x.chg)}</td></tr>`;};
   const grp=[['美洲',[['indices','dow','道瓊工業'],['indices','sp500','S&P 500'],['indices','nasdaq','那斯達克綜合'],['indices','sox','費城半導體']]],['亞洲',[['indices','n225','日經 225'],['indices','kospi','韓國 KOSPI'],['indices','hsi','香港恆生'],['indices','sse','上證綜合']]],['歐洲',[['indices','dax','德國 DAX'],['indices','ftse','英國 FTSE'],['indices','cac','法國 CAC'],['indices','sti','新加坡 STI']]],['匯率與商品',[['fx','usdtwd','美元／台幣',3],['fx','dxy','美元指數'],['commodities','gold','黃金'],['commodities','wti','WTI 原油']]]];
-  const wC=v5Card('o-c12','國際市場',W.at?`更新 ${v5E(toTaipeiHM(new Date(W.at*1000).toISOString())||'')} · 延遲報價${wMode?' · 資料日 '+v5E(x6Md(wMode))+'（另標日期者為該市場最近交易日）':''}`:'',`<div class="x6-4">${grp.map(([n,rows])=>`<div><div class="o-lbl" style="margin-bottom:4px">${n}</div><table class="r-t"><tbody>${rows.map(r=>wr(...r)).join('')}</tbody></table></div>`).join('')}</div>`,`<span class="o-lk" onclick="go('overview')">交易時段 →</span>`);
+  const wC=roOnly(W)?v5Card('o-c12','國際市場','',roNoteHTML('國際行情（美股、亞股、歐股、匯率、商品）')):v5Card('o-c12','國際市場',W.at?`更新 ${v5E(toTaipeiHM(new Date(W.at*1000).toISOString())||'')} · 延遲報價${wMode?' · 資料日 '+v5E(x6Md(wMode))+'（另標日期者為該市場最近交易日）':''}`:'',`<div class="x6-4">${grp.map(([n,rows])=>`<div><div class="o-lbl" style="margin-bottom:4px">${n}</div><table class="r-t"><tbody>${rows.map(r=>wr(...r)).join('')}</tbody></table></div>`).join('')}</div>`,`<span class="o-lk" onclick="go('overview')">交易時段 →</span>`);
   el.innerHTML=x6FailNote(M6_SRC)+stripC+intraC+volC+topC+secC+instC+txC+wC;
   setEl('m6-at',`${x6Md(last.d)} 收盤 · ${mk==='TSE'?'上市':mk==='OTC'?'上櫃':'上市＋上櫃'}`);
 }
@@ -690,6 +691,7 @@ function e6Factors(){
   const b=brd||{};if(b.advancers!=null&&((b.advancers||0)+(b.decliners||0))>0){const r=b.advancers/((b.advancers+b.decliners)||1)*100;out.push(['廣度',cl(r),`上漲 ${b.advancers}、下跌 ${b.decliners}（上市＋上櫃，不含 ETF）`]);}
   if(n>=21){const r=(c[n-1]/c[n-21]-1)*100;out.push(['動能',cl(50+r*5),`加權指數近 20 日 ${x6Pct(r)}`]);}
   const hd=(inf&&inf.headline)||{},f5=(hd.foreign||{}).sum5,t5=(hd.total||{}).sum5;if(f5!=null){out.push(['資金',cl(50+(f5>0?20:-20)+(t5==null?0:t5>0?15:-15)),`外資 5 日 ${v5S(f5)} 張、三大法人合計 ${t5==null?'不足 5 個交易日、不計':v5S(t5)+' 張'}（上市）`]);}
+  /* 12/26 OWNER-1226-DATA-SCOPE：VIX 只供站主研究；會員與訪客沒有這一項（下方另有說明），不是資料缺漏 */
   const vix=((mo.index||{}).vix||{}).price;if(vix!=null)out.push(['波動',cl((35-vix)/25*100),`VIX ${v5F(vix,1)}${((mo.index||{}).vix||{}).asof?'（美股 '+v5E(String(mo.index.vix.asof).slice(5).replace('-','/'))+' 收盤）':''}，${vix<20?'低於 20，波動平穩':vix<30?'20–30，波動偏高':'高於 30，恐慌'}`]);
   return out;
 }
@@ -744,7 +746,8 @@ function e6Draw(){
   const nC=c.length,pxL=c[nC-1],m20L=sma(20,nC-1),m60L=sma(60,nC-1),c20=c.slice(-20),hi20=c20.length?Math.max(...c20):null,lo20=c20.length?Math.min(...c20):null;
   const d20=m20L?(pxL/m20L-1)*100:null,d60=m60L?(pxL/m60L-1)*100:null,p20=hi20!=null&&hi20>lo20?(pxL-lo20)/(hi20-lo20)*100:null;
   const kp=`<div class="e9-kp"><div><span>距 20 日線</span><b class="${v5C(d20)}">${d20==null?'—':v5SP(d20,2)}</b></div><div><span>距 60 日線</span><b class="${v5C(d60)}">${d60==null?'—':v5SP(d60,2)}</b></div><div><span>20 日區間位置</span><b>${p20==null?'—':v5FP(p20,0)}</b></div></div>`;
-  const bodyC=`<section class="o-card o-dark o-c12 e9" data-e="mood"><div class="o-ch"><div><h2>市場體質</h2><span class="o-mt">${fac.length===5?'趨勢、廣度、動能、資金、波動 5 項綜合':fac.length+'/5 項綜合（缺：'+v5E(['趨勢','廣度','動能','資金','波動'].filter(k=>!fac.some(f=>f[0]===k)).join('、'))+'，只用取得的項目平均）'} · 0–100，越高越健康 · 看當下，不是 30 日型態</span></div><span class="e9-pill" style="--c:${E9t(score)}">${lab}</span></div><div class="o-cb e9-b">
+  const bodyC=`<section class="o-card o-dark o-c12 e9" data-e="mood"><div class="o-ch"><div><h2>市場體質</h2><span class="o-mt">${(()=>{const ro=roHas(mo,'vix'),all=ro?['趨勢','廣度','動能','資金']:['趨勢','廣度','動能','資金','波動'],miss=all.filter(k=>!fac.some(f=>f[0]===k));   /* 12/26 OWNER-1226-DATA-SCOPE：波動一項用 VIX，只供站主研究 */
+      return (miss.length?fac.length+'/'+all.length+' 項綜合（缺：'+v5E(miss.join('、'))+'，只用取得的項目平均）':all.join('、')+' '+all.length+' 項綜合')+(ro?'（波動一項的資料僅供站主研究，不計入）':'');})()} · 0–100，越高越健康 · 看當下，不是 30 日型態</span></div><span class="e9-pill" style="--c:${E9t(score)}">${lab}</span></div><div class="o-cb e9-b">
     <div class="e9-l">${gauge}<div class="e9-sc"><b>${score??'—'}</b><span style="color:${E9(score)}">${lab}</span></div>${kp}<div class="e9-sys"><i style="background:${sys.stop_buy||sys.can_trade===false?'#d29a14':'#1c7a5e'}"></i>訊號閘門（決定是否允許產生新訊號）：${sys.stop_buy||sys.can_trade===false?'暫停新訊號':sys.can_trade===true||sys.stop_buy===false?'允許新訊號':'—'}${sys.env_score!=null?' · 進場風控檢核 '+sys.env_score+'/100':''}${sys.env_status?`（風控判讀「${v5E(sys.env_status)}」，與上方體質分數的計算方式不同；不是投資建議）`:''}</div></div>
     <div class="e9-fx">${fac.map(([n,v,m])=>`<div class="e9-f"><span class="e9-fn">${n}</span><div class="e9-fb"><div class="e9-tr"><i style="width:${v}%;background:${E9(v)}"></i><em style="left:50%"></em></div><small>${v5E(m)}</small></div><b style="color:${E9t(v)}">${v}</b></div>`).join('')||'<div class="o-lbl">資料不足</div>'}</div>
     <div class="e9-r"><div class="e9-rh"><span>近 ${reg2.length} 個交易日</span><span>多頭 ${cnt('bull')} · 站上季線 ${cnt('up')} · 盤整 ${cnt('flat')} · 空頭 ${cnt('bear')}</span></div>${ribbon||'<div class="o-lbl">日 K 資料不足</div>'}
@@ -757,7 +760,7 @@ function e6Draw(){
   // 情緒指標（位置依各自常見區間標示）
   const vix=((mo.index||{}).vix||{}).price,pcr=tx&&tx.pcr?tx.pcr.oi_ratio:null,mg=(mo.margin||{}).chg_pct,ss=mo.sentiment_score,fe=tx?tx.foreign_equiv_net_oi:null;
   const pos=(v,a,z)=>v==null?null:Math.max(0,Math.min(100,(v-a)/(z-a)*100));
-  const sent=[[((mo.index||{}).vix||{}).asof?`VIX 波動率（美股 ${v5E(String(mo.index.vix.asof).slice(5).replace('-','/'))} 收盤）`:'美國 VIX 波動率',vix!=null?v5F(vix,1):'—',vix==null?['—','']:vix<20?['平穩','']:vix<30?['偏高','warn']:['恐慌','alert'],pos(vix,10,40),'10–40'],
+  const sent=[...(roHas(mo,'vix')?[]:[[((mo.index||{}).vix||{}).asof?`VIX 波動率（美股 ${v5E(String(mo.index.vix.asof).slice(5).replace('-','/'))} 收盤）`:'美國 VIX 波動率',vix!=null?v5F(vix,1):'—',vix==null?['—','']:vix<20?['平穩','']:vix<30?['偏高','warn']:['恐慌','alert'],pos(vix,10,40),'10–40']]),
     ['P/C 未平倉比',pcr!=null?v5FP(pcr,1):'—',pcr==null?['—','']:pcr>=120?['偏多避險','warn']:pcr<=70?['偏空','warn']:['中性',''],pos(pcr,40,160),'40–160%'],
     [`上市融資金額日增減${(mo.margin||{}).date?'（'+v5E(x6Md(mo.margin.date))+'）':''}`,mg!=null?v5SP(mg,2):'—',mg==null?['—','']:mg>1?['擴張','warn']:mg<-1?['去槓桿','']:['持平',''],pos(mg,-3,3),'−3%–+3%'],
     ['外資期貨等效部位',fe!=null?v5S(fe):'—',fe==null?['—','']:fe<-30000?['偏空','warn']:fe>30000?['偏多','']:['中性',''],pos(fe,-120000,120000),'±12 萬口'],

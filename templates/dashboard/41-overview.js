@@ -302,7 +302,12 @@ function v4oWorld(){
   const tp={n:'上櫃指數',tag:'TW',price:(I.tpex||{}).price,chg:(I.tpex||{}).chg};
   const fg=mo.foreign||{},fn=fg.net_buy_twd,fd=fg.date?String(fg.date).slice(4,6)+'/'+String(fg.date).slice(6,8):'';
   const fo={n:'外資動向',tag:fd||'TW',vtxt:(typeof fn==='number')?(fn>=0?'買超 ':'賣超 ')+v3Fmt(Math.abs(fn)/1e8,0)+' 億':'暫無',ctxt:'外資及陸資現貨',ccls:v3Cls(fn),note:'上市'};
-  const sets={
+  const _ro=roOnly(W);   /* 12/26 OWNER-1226-DATA-SCOPE：國際行情只供站主研究；會員與訪客這張卡只留台股官方資料 */
+  const _sec=el.closest('section'),_h2=_sec&&_sec.querySelector('h2'),_tabs=document.getElementById('v4o-wtabs');
+  if(_h2)_h2.textContent=_ro?'市場概況':'全球市場';
+  if(_sec)_sec.setAttribute('aria-label',_ro?'市場概況':'全球市場');
+  if(_tabs)_tabs.hidden=_ro;
+  const sets=_ro?{all:[tw,tp,fo]}:{
     all:[tw,tp,wv('indices','sp500','S&P 500','US'),wv('futures','vix','VIX','US'),wv('fx','dxy','美元指數','DXY'),wv('commodities','gold','黃金','XAU',1),wv('crypto','btc','比特幣','BTC',0),fo],
     idx:[tw,tp,...(W.indices||[]).map(x=>({n:x.name,tag:'',price:x.price,chg:x.chg,spark:x.spark,lo:x.lo,hi:x.hi,note:_wN(x,'日線')})),...(W.futures||[]).map(x=>({n:x.name,tag:'期',price:x.price,chg:x.chg,spark:x.spark,lo:x.lo,hi:x.hi,note:_wN(x,'日線')}))],
     fx:[...(W.fx||[]).map(x=>({n:x.name,tag:'FX',price:x.price,chg:x.chg,spark:x.spark,lo:x.lo,hi:x.hi,dg:x.key==='dxy'?2:3,note:_wN(x,'日線')})),...(W.commodities||[]).map(x=>({n:x.name,tag:'商品',price:x.price,chg:x.chg,spark:x.spark,lo:x.lo,hi:x.hi,note:_wN(x,'日線')})),...(W.bonds||[]).map(x=>({n:x.name,tag:'%',price:x.price,chg:x.chg,spark:x.spark,lo:x.lo,hi:x.hi,dg:3,note:_wN(x,'日線')}))],
@@ -310,6 +315,9 @@ function v4oWorld(){
   };
   const list=sets[_v4o.wtab]||sets.all;
   el.innerHTML=list.length?list.map(v4oMk).join(''):'<div class="o-lbl" style="padding:12px 0">暫無資料</div>';
+  /* 說明放在格線外面：手機版這排是橫向捲動，放進去會變成一格很窄很高的欄 */
+  let _rn=document.getElementById('v4o-ro');if(_ro&&!_rn){_rn=document.createElement('div');_rn.id='v4o-ro';el.after(_rn);}
+  if(_rn){_rn.hidden=!_ro;_rn.innerHTML=_ro?roNoteHTML('國際行情（美股、匯率、商品、加密貨幣）',1):'';}
   const at=document.getElementById('v4o-wat');
   if(at){const tw2=new Date(Date.now()+8*3600e3),p=n=>String(n).padStart(2,'0');at.textContent=`台北 ${p(tw2.getUTCHours())}:${p(tw2.getUTCMinutes())}`+(W.at?` · 國際行情 ${toTaipeiHM(new Date(W.at*1000).toISOString())||''} 更新（延遲）`:'');}
 }

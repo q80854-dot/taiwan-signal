@@ -36,6 +36,7 @@ except Exception as _e:
 # ★ 2026-10-06：日誌一律遮蔽 Telegram Bot Token（原本 Webhook 網址會連 token 一起寫進日誌）
 import re as _re
 import intraday_access  # 2026-12-22 盤中即時資料只給站主
+import research_access  # 2026-12-26 研究級來源只給站主（OWNER-1226-DATA-SCOPE）
 class _RedactFilter(logging.Filter):
     _pat = _re.compile(r"\d{8,}:[A-Za-z0-9_-]{30,}")
     # 12/06 系統檢查：FRED／FMP 等以網址參數帶金鑰，requests 連線錯誤會把整段網址（含金鑰）寫進日誌
@@ -1092,9 +1093,17 @@ def _market_for_display(market):
         if (m.get("margin") or {}).get("chg_pct") is None:
             miss.append("融資餘額變化")
         m["sentiment_missing"] = miss
+        # ★ 2026-12-26 OWNER-1226-DATA-SCOPE：會員與訪客不拿研究級來源的報價（VIX、美股、美元指數、黃金、比特幣）；
+        # 缺值清單在拿掉之前先算好，所以會員不會看到「缺 VIX」這種不實的說明。情緒分數是合成後的 0–100，不含原始報價。
+        if not research_access.allowed():
+            m = research_access.strip_market(m)
         return m
     except Exception:
-        return market
+        # 整理失敗時不能把原始物件（含研究級報價）原樣交給會員
+        try:
+            return market if research_access.allowed() else research_access.strip_market(market)
+        except Exception:
+            return {}
 
 @app.route("/api/state")
 @_shared_cache(5)       # 2026-12-04：內容與看的人無關（會員欄位由 after_request 移除）；同時進來的請求只算一次（實測一次載入重算 4 次）

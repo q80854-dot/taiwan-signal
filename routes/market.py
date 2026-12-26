@@ -19,6 +19,8 @@ __all__ = ['api_world', 'api_econ_calendar', 'api_market', 'api_index_history', 
 def api_world():
     """首頁全球市場看板（指數期貨／全球指數／商品／外匯／債券）。讀快取，由排程預熱。"""
     import req_budget as _rb
+    if not _core.research_access.allowed():       # ★ 2026-12-26 OWNER-1226-DATA-SCOPE：國際行情來源只供站主研究
+        return jsonify(_core.research_access.restricted_payload())
     try:
         from data_fetcher import fetch_world_board_web
         d = fetch_world_board_web()

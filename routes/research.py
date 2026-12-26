@@ -705,12 +705,22 @@ def _instrument_build(ticker: str) -> dict:
     _jobs = {"ex_dividend": _ex_div, "company_profile": _profile, "foreign_holding": _foreign,
              "dispersion": _disp, "board_holding": _board, "news_items": _news,
              "efficiency_days": _efficiency, "analyst_consensus": _analyst}
+    # ★ 2026-12-26 OWNER-1226-DATA-SCOPE：分析師共識的來源只供站主研究。會員與訪客不查、不回數值，
+    # 另在 research_only 列出這一項，畫面據此寫明原因（不顯示成「這檔沒有分析師覆蓋」）。
+    # 在這裡（組裝執行緒，帶著請求的身分）先判斷好；子工作跑在執行緒池，拿不到請求的身分。
+    _ro = [] if _core.research_access.allowed() else ["analyst_consensus"]
+    for _k in _ro:
+        _jobs.pop(_k, None)
+    out["research_only"] = list(_ro)
     _futs = {k: _core._rsubmit(fn) for k, fn in _jobs.items()}
     # ★ 2026-10-16 加速：每個子區塊最多等 _SECT 秒就先回，不讓最慢的一塊（集保分散／
     # 董監持股／外資持股這些較慢的官方端點）把整頁拖到 20 幾秒（手機 4G 常在載完前就逾時、
     # 整頁空白）。逾時的區塊這次先留空，但背景執行緒會跑完並寫入快取，使用者下次打開就有了，
     # 不會永久遺失資料（符合「不要錯誤資訊」：寧可這次先空、下次補上，也不顯示錯的）。
     def _resolve(key, default=None, timeout=12):
+        if key in _ro:                      # 只供站主研究的項目：沒有送出查詢，值留空（不是錯誤）
+            out[key] = default
+            return
         try:
             out[key] = _futs[key].result(timeout=timeout)
         except Exception as e:

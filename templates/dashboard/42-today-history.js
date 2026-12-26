@@ -276,7 +276,7 @@ function renderMarketSummary(mo){
     <div>
       <div class="kv"><span>市場狀態</span><span style="color:${mo.market_status==='stop'?'var(--alert)':mo.market_status==='caution'?'var(--warn)':'var(--t1)'}">${{stop:'重挫，暫停多單',caution:'偏弱，謹慎',normal:'正常'}[mo.market_status]||'—'}</span></div>
       <div class="kv"><span>情緒分數</span><span style="color:var(--accent)">${safeN(mo.sentiment_score,0)} / 100（${safe(mo.sentiment_zh)}）</span></div>
-      <div class="kv"><span>VIX</span><span style="color:${(mo.index?.vix?.price||20)>30?'var(--alert)':(mo.index?.vix?.price||20)>20?'var(--warn)':'var(--t1)'}">${safeN(mo.index?.vix?.price,1)}</span></div>
+      ${roHas(mo,'vix')?'':`<div class="kv"><span>VIX</span><span style="color:${(mo.index?.vix?.price||20)>30?'var(--alert)':(mo.index?.vix?.price||20)>20?'var(--warn)':'var(--t1)'}">${safeN(mo.index?.vix?.price,1)}</span></div>`}
       <div class="kv"><span>外資動向</span><span style="color:${!fnOk?'var(--t3)':fn>=0?'var(--up)':'var(--down)'}">${!fnOk?'—':(fn>=0?'買超':'賣超')+' '+Math.abs(fn/1e8).toFixed(0)+' 億'}</span></div>
       <div class="kv"><span>數據更新</span><span style="color:var(--t3);font-weight:400">${toTaipeiHM(mo.fetched_at)||'—'} 台北（${ageLabel(ageMinutes(mo.fetched_at))}）</span></div>
     </div>`;
@@ -500,6 +500,7 @@ function worldDraw(){
   try{v4oWorld();}catch(e){}
   const el=document.getElementById('world-body');if(!el||!_world.data)return;
   const d=_world.data;let html='';
+  if(roOnly(d)){el.innerHTML=roNoteHTML('國際行情');return;}   /* 12/26 OWNER-1226-DATA-SCOPE */
   if(_world.tab==='futures')html=_wgrid(d.futures);
   else if(_world.tab==='indices')html=_wgrid(d.indices);
   else html=`<div class="wsub">商品</div>${_wgrid(d.commodities)}<div class="wsub">外匯</div>${_wgrid(d.fx)}<div class="wsub">債券殖利率（%）</div>${_wgrid(d.bonds)}`;
