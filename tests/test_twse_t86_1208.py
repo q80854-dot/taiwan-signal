@@ -255,7 +255,7 @@ def test_first_finmind_denial_still_keeps_twse_reason(monkeypatch):
 def test_source_health_counts_final_3xx_as_failure(monkeypatch):
     import source_health as sh
     rec = []
-    monkeypatch.setattr(sh, "record", lambda url, ok, ms, code=None, err=None: rec.append((ok, code)))
+    monkeypatch.setattr(sh, "record", lambda url, ok, ms, code=None, err=None, hint=None: rec.append((ok, code)))
     inner = None
     import requests as rq
     orig, orig_post = rq.get, rq.post

@@ -150,7 +150,7 @@ def test_job_final_bars_uses_backfill_first(monkeypatch):
 def test_mis_empty_big_batch_recorded_as_failure_without_tripping(monkeypatch):
     import realtime as rt, source_health
     rec = []
-    monkeypatch.setattr(source_health, "record", lambda url, ok, ms, code=None, err=None: rec.append(ok))
+    monkeypatch.setattr(source_health, "record", lambda url, ok, ms, code=None, err=None, hint=None: rec.append(ok))
     monkeypatch.setattr(rt, "_mis_throttle", lambda: None)
 
     class R:
