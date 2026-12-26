@@ -1,0 +1,76 @@
+"""2026-12-26 手機操作與版面：個股網址、失敗重試、總覽順序、自選股一列一檔、訊號卡、公告清單。"""
+import json
+import shutil
+import subprocess
+
+import pytest
+
+from tests._appsrc import dashboard_part
+
+needs_node = pytest.mark.skipif(not shutil.which("node"), reason="需要 node")
+
+
+def _node(code):
+    r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_instrument_hash_only_accepts_safe_codes():
+    s = dashboard_part("38-misc-fundamentals.js")
+    i = s.index("INST_CODE=")
+    rx = s[i + len("INST_CODE="):]
+    rx = rx[:rx.index("/", 1) + 1]
+    if not shutil.which("node"):
+        pytest.skip("需要 node")
+    got = _node(f"const r={rx};console.log(JSON.stringify(['2330','00878','00632R','../x','<b>','2330\\n','',\"1');alert(1)//\"].map(x=>r.test(x))))")
+    assert got == [True, True, True, False, False, False, False, False]
+
+
+@needs_node
+def test_stale_note_prints_quote_time_in_taipei():
+    s = dashboard_part("35-research-v5.js")
+    line = next(x for x in s.split("\n") if x.startswith("const staleAt="))
+    got = _node(line + "console.log(JSON.stringify([staleAt(1798093800),staleAt('12/24 13:30'),staleAt(null)]))")
+    assert got[0] == "12/24 14:30" and got[1] == "12/24 13:30" and got[2] == ""
+
+
+def test_failures_offer_retry():
+    assert "failBox(" in dashboard_part("32-research.js")
+    assert "failBox(" in dashboard_part("37-members-watchlist.js")
+    assert "重試" in dashboard_part("34-radar-market.js")
+    assert "_srv" in dashboard_part("31-search.js") and "_srv" in dashboard_part("32-research.js")
+
+
+def test_overview_mobile_order_targets_existing_cards():
+    css, body = dashboard_part("15g-style-uiux.html"), dashboard_part("17-body-pages.html")
+    for cid in ("v4o-ix", "v4o-wl-card", "v9p", "v4o-tr-card", "v4o-attn-card", "v4o-nt-card"):
+        assert body.count(f'id="{cid}"') == 1, cid
+        assert f"html[data-theme]:not(.force-desktop)" in css and f"#{cid}{{order:-" in css, cid
+
+
+def test_watchlist_card_has_volume_once_and_bell_in_expanded_area():
+    s, css = dashboard_part("37-members-watchlist.js"), dashboard_part("15g-style-uiux.html")
+    assert s.count("${cardSub(r)}") == 1
+    assert ".wl-card .wl-bell{display:none}" in css and "[aria-expanded=true] .wl-bell{display:block" in css
+
+
+def test_signal_card_first_and_numbers_from_same_variables():
+    s = dashboard_part("33-signals-holdings.js")
+    assert "(s?main+calc+s8SumCard()+fnC:s8SumCard()+fnC+main+calc)+recC+pfC" in s
+    plan = s[s.index("const plan="):]
+    plan = plan[:plan.index("\n")]
+    # 和部位計算卡同一組變數；缺值顯示「—」，不補數字
+    assert "v5F(px)" in plan and "v5F(stp)" in plan and "sh!=null?v5F(sh,0):'—'" in plan and "s.tp1?v5F(s.tp1):'—'" in plan
+    assert s.index("<div data-plan></div>") < s.index("${s8K(s,")
+
+
+def test_contribution_list_can_be_expanded():
+    s = dashboard_part("43-index-contrib.js")
+    assert "_ic.full=true;icDrawList()" in s and "顯示全部 ${rows.length} 檔" in s
+
+
+def test_news_page_is_a_clickable_list():
+    html, js = dashboard_part("17a-body-pages-tools.html"), dashboard_part("40-diagnostics.js")
+    assert 'id="news-filter"' in html and 'id="news-list"' in html
+    assert "news-list" in js

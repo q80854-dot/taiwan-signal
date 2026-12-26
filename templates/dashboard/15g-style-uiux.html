@@ -15,7 +15,49 @@
 .nw-it em{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-style:normal;font-size:13px;line-height:1.55;color:var(--t2);margin-top:2px}
 #news-filter{margin-bottom:6px}
 .k6-px{display:none}
+html[data-theme] #page-watchlist .mw-tab.on small{color:inherit!important;opacity:.7}
+/* 今日訊號：價位四格、條件清單預設收合 */
+.s8-plan{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;border-radius:14px;overflow:hidden;background:var(--line)}
+.s8-plan>div{background:var(--s2);padding:12px 14px;min-width:0}.s8-plan span{display:block;font-size:12px;line-height:17px;color:var(--t3)}
+.s8-plan b{display:block;margin-top:2px;font:600 16px/22px var(--sans);color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.s8-cd>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--t2);list-style:none}
+.s8-cd>summary::-webkit-details-marker{display:none}.s8-cd>summary::after{content:'';width:7px;height:7px;border:solid var(--t3);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin-left:auto;margin-right:6px}
+.s8-cd[open]>summary::after{transform:rotate(-135deg)}
+/* 總覽順序：會員沒有訊號與持倉卡，加權指數補到第一列，通知收成整列（桌機） */
+@media(min-width:1101px){
+  html:not(.is-owner) #v4o-attn-card{order:-6}html:not(.is-owner) #v4o-ix{order:-5}html:not(.is-owner) #v4o-tr-card{order:-4}
+  html:not(.is-owner) #v4o-nt-card{order:-3;grid-column:span 12}
+}
 @media(max-width:640px){
+  /* 手機總覽：先看大盤，再看自選股、市場脈動；站主的訊號與持倉排在今日狀態後面 */
+  html[data-theme]:not(.force-desktop) #v4o-ix{order:-9}
+  html[data-theme]:not(.force-desktop):not(.is-owner) #v4o-wl-card{order:-8}
+  html[data-theme]:not(.force-desktop):not(.is-owner) #v9p{order:-7}html[data-theme]:not(.force-desktop):not(.is-owner) #v4o-tr-card{order:-6}
+  html[data-theme]:not(.force-desktop):not(.is-owner) #v4o-attn-card{order:-5}html[data-theme]:not(.force-desktop):not(.is-owner) #v4o-nt-card{order:-4}
+  html[data-theme]:not(.force-desktop).is-owner #v4o-attn-card{order:-8}html[data-theme]:not(.force-desktop).is-owner #v4o>.own-only{order:-7}
+  html[data-theme]:not(.force-desktop).is-owner #v4o-wl-card{order:-6}html[data-theme]:not(.force-desktop).is-owner #v9p{order:-5}
+  /* 自選股：一列一檔，到價提醒收進展開區 */
+  html:not(.force-desktop) .wl-cards{background:var(--s1);border-radius:16px;box-shadow:var(--card-sh);overflow:hidden}
+  html[data-theme]:not(.force-desktop) .wl-card{margin:0!important;border:0!important;border-bottom:1px solid var(--line)!important;border-radius:0!important;box-shadow:none!important;padding:8px 14px!important;min-height:58px;gap:2px 10px;align-items:center}
+  html:not(.force-desktop) .wl-card:last-child{border-bottom:0!important}
+  html:not(.force-desktop) .wl-card .nm{font-size:15px;line-height:21px}html:not(.force-desktop) .wl-card .cd{margin-top:0;line-height:18px}
+  html:not(.force-desktop) .wl-card .tg{margin-top:3px}
+  html[data-theme]:not(.force-desktop) body #content .page .wl-card .wlx-nb{min-height:24px!important;min-width:0!important;height:24px!important;padding:0 8px!important}
+  html:not(.force-desktop) .wl-card .r{display:grid;gap:2px;justify-items:end}
+  html:not(.force-desktop) .wl-card .cd .vs{margin-left:8px;font-size:11.5px;font-variant-numeric:tabular-nums}
+  html:not(.force-desktop) .wl-card .px{font-size:16.5px;line-height:20px}html:not(.force-desktop) .wl-card .ch{margin-top:0;font-size:12px;line-height:16px;padding:1px 7px}
+  html:not(.force-desktop) .wl-card .wl-bell{display:none}
+  html:not(.force-desktop) .wl-card[aria-expanded=true] .wl-bell{display:block;min-height:44px;margin-top:6px}
+  .s8-plan{grid-template-columns:repeat(2,minmax(0,1fr))}
+  /* 市場總覽：休市或沒資料的空框縮小；類股一列一個 */
+  html:not(.force-desktop) #page-marketoverview .o-empty{min-height:88px!important}
+  html[data-theme]:not(.force-desktop) .m6-sec thead{display:block!important}
+  html[data-theme]:not(.force-desktop) .m6-sec tr{grid-template-columns:minmax(0,1fr) 66px 74px 52px!important;gap:0 8px!important;padding:9px 0!important;align-items:center}
+  html[data-theme]:not(.force-desktop) .m6-sec th{padding:0!important;font-size:11px;text-align:right}html[data-theme]:not(.force-desktop) .m6-sec th:first-child{text-align:left}
+  html[data-theme]:not(.force-desktop) .m6-sec td{grid-column:auto!important;order:0!important;flex-direction:row!important;gap:4px!important;justify-content:flex-end;white-space:nowrap!important}
+  html[data-theme]:not(.force-desktop) .m6-sec td:first-child{justify-content:flex-start;overflow:hidden;text-overflow:ellipsis}
+  html[data-theme]:not(.force-desktop) .m6-sec td::before{content:none!important}
+  html[data-theme]:not(.force-desktop) .m6-sec th:nth-child(2),html[data-theme]:not(.force-desktop) .m6-sec td:nth-child(2),html[data-theme]:not(.force-desktop) .m6-sec td .o-bar{display:none!important}
   html[data-theme]:not(.force-desktop) .k6-t th:last-child,html[data-theme]:not(.force-desktop) .k6-t td:last-child{display:table-cell;width:44px;padding-left:0;padding-right:0}
   html[data-theme]:not(.force-desktop) .k6-px{display:block;font:500 12px/18px var(--mono);color:var(--t2)}
   html[data-theme]:not(.force-desktop) .r-stick{margin:0 -12px;padding:4px 12px}
