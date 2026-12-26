@@ -1,0 +1,221 @@
+"""每份資料、每個來源的抓取耗時（站主 12/26：「資料的抓取速度要去做紀錄」）。
+
+- 在 source_health 的共用計時點記錄，不改任何抓取流程；對照表把「網址／資料集」換成「資料×來源」。
+- 這裡的成功只代表「連得上、回應可讀」，資料對不對由校驗（validate.py）與新鮮度負責。
+- 今天留原始毫秒數（成功最近 60 筆、失敗最近 20 筆），過去的日子收成中位數／P90／最慢，保留 30 天，
+  存資料庫 meta「crawler_speed」。每個函式都吞掉自己的錯誤，紀錄失敗不影響抓取。
+"""
+import logging
+import re
+import threading
+import time
+from typing import Dict, List, Optional
+from urllib.parse import urlsplit
+
+logger = logging.getLogger(__name__)
+
+KEEP_DAYS = 30
+OK_KEEP, BAD_KEEP = 60, 20
+FLUSH_GAP = 120.0
+META = "crawler_speed"
+
+_TW, _OA, _TP = r"wwwc?\.twse\.com\.tw", r"openapi\.twse\.com\.tw", r"(www|openapi)\.tpex\.org\.tw"
+# (主機, 路徑, 資料, 來源)；資料與來源代號要在 registry 裡（tests/test_crawler_speed_1226.py 逐條核對）
+_RULES = [(re.compile(h), re.compile(p), i, s) for h, p, i, s in (
+    (_OA, r"/STOCK_DAY_ALL$", "tse_quote", "twse_openapi"),
+    (_TW, r"/STOCK_DAY_ALL$", "tse_quote", "twse_report"),
+    (_TP, r"/tpex_mainboard_quotes$", "otc_quote", "tpex_openapi"),
+    (_TW, r"/fund/T86$", "inst", "twse_t86"),
+    (_TW, r"/fund/BFI82U$", "foreign", "twse_bfi82u"),
+    (_TW, r"/MI_MARGN$", "margin", "twse_margn"),
+    (_TW, r"/fund/MI_QFIIS$", "foreign_holding", "twse_qfiis"),
+    (r"openapi\.taifex\.com\.tw", r"DetailsOfFuturesContracts", "taifex_futures", "taifex_openapi"),
+    (r"openapi\.taifex\.com\.tw", r"DetailsOfCallsAndPuts", "taifex_options", "taifex_openapi"),
+    (r"openapi\.taifex\.com\.tw", r"/PutCallRatio$", "taifex_pcr", "taifex_openapi"),
+    (r"openapi\.taifex\.com\.tw", r"/OpenInterestOfLargeTraders", "taifex_large", "taifex_openapi"),
+    (r"www\.taifex\.com\.tw", r"/futContractsDateDown$", "taifex_futures", "taifex_web"),
+    (_OA, r"/t187ap04_L$", "news_tse", "twse_openapi_news"),
+    (_TP, r"/mopsfin_t187ap04_O$", "news_otc", "tpex_news"),
+    (_OA, r"/t187ap05_L$", "monthly_revenue", "official_openapi"),
+    (_TP, r"/mopsfin_t187ap05_O$", "monthly_revenue", "official_openapi"),
+    (r"mopsov\.twse\.com\.tw", r"/t21/", "monthly_revenue", "mops"),
+    (_OA, r"/t187ap06_L_", "financials", "official_openapi_fin"),
+    (_TP, r"/mopsfin_t187ap06_O_", "financials", "official_openapi_fin"),
+    (r"api\.fugle\.tw", r"/quote/IX0001$", "taiex", "fugle"),
+    (_TW, r"/(MI_5MINS_HIST|FMTQIK)$", "taiex", "twse_index"),
+    (r"mis\.twse\.com\.tw", r"/getStockInfo\.jsp$", "intraday", "mis"),
+    (r"ws\.api\.cnyes\.com", r"/quote/quotes", "intraday", "cnyes"),
+    (r"tw\.stock\.yahoo\.com", r"/StockServices\.", "intraday", "yahoo_tw"),
+    (r"api\.fugle\.tw", r"/quote/[0-9A-Z]{4,6}$", "intraday", "fugle_rt"),
+    (r"cdn\.cboe\.com", r"/VIX_History\.csv$", "vix", "cboe"),
+    (_OA, r"/holidaySchedule$", "holidays", "twse_holiday"),
+    (r"www\.dgpa\.gov\.tw", r"/typh/", "typhoon", "dgpa"),
+    (_OA, r"/TWT48U_ALL$", "dividend", "official_div"),
+    (_TP, r"/tpex_exright_prepost$", "dividend", "official_div"),
+    (r"opendata\.tdcc\.com\.tw", r"/getOD\.ashx$", "tdcc", "tdcc"),
+)]
+_FINMIND = {
+    "TaiwanStockInstitutionalInvestorsBuySell": ("inst", "finmind_inst"),
+    "TaiwanStockTotalInstitutionalInvestors": ("foreign", "finmind_foreign"),
+    "TaiwanStockTotalMarginPurchaseShortSale": ("margin", "finmind_margin"),
+    "TaiwanStockShareholding": ("foreign_holding", "finmind_qfiis"),
+    "TaiwanFuturesInstitutionalInvestors": ("taifex_futures", "finmind_fut"),
+}
+_YAHOO = {"^VIX": ("vix", "yahoo_vix"), "^TWII": ("taiex", "yahoo_index")}
+
+_lock = threading.Lock()
+_cur: Dict[str, Dict[str, Dict]] = {}          # 日期 → "資料|來源" → 還沒寫進資料庫的部分
+_st = {"flushed": 0.0}
+
+
+def _day(t: Optional[float] = None) -> str:
+    return time.strftime("%Y-%m-%d", time.gmtime((time.time() if t is None else t) + 8 * 3600))
+
+
+def classify(url: str, hint: Optional[str] = None) -> Optional[tuple]:
+    """網址（FinMind 用資料集名稱、Yahoo 用代號當 hint）→（資料, 來源）；不在對照表回 None。"""
+    p = urlsplit(str(url))
+    host, path = (p.hostname or "").lower(), p.path.rstrip("/")
+    if host == "api.finmindtrade.com":
+        return _FINMIND.get(hint or "")
+    if host.endswith("finance.yahoo.com"):
+        if not hint:
+            return None
+        return _YAHOO.get(hint) or (("ohlcv", "yahoo_ohlcv") if re.fullmatch(r"[0-9A-Z]{4,6}\.TWO?", hint) else None)
+    for h, r, item, src in _RULES:
+        if h.fullmatch(host) and r.search(path):
+            return item, src
+    return None
+
+
+def _new() -> Dict:
+    return {"n": 0, "ok": 0, "bad": 0, "to": 0, "ms": [], "bms": []}
+
+
+def note(url: str, ok: bool, ms: Optional[float], err=None, hint: Optional[str] = None) -> None:
+    try:
+        k = classify(url, hint)
+        if not k or ms is None or ms <= 0:
+            return
+        slow = not ok and any(w in str(err or "").lower() for w in ("timed out", "timeout", "逾時", "期限"))
+        with _lock:
+            c = _cur.setdefault(_day(), {}).setdefault("|".join(k), _new())
+            c["n"] += 1
+            c["ok" if ok else "bad"] += 1
+            c["to"] += 1 if slow else 0
+            a, keep = (c["ms"], OK_KEEP) if ok else (c["bms"], BAD_KEEP)
+            a.append(round(float(ms)))
+            del a[:-keep]
+    except Exception:
+        pass
+
+
+def mark_bad(url: str) -> None:
+    """HTTP 200 但內容不能用：把這個來源最後一筆成功改記成失敗。"""
+    try:
+        k = classify(url)
+        with _lock:
+            c = (_cur.get(_day()) or {}).get("|".join(k)) if k else None
+            if c and c["ok"] and c["ms"]:
+                c["ok"] -= 1
+                c["bad"] += 1
+                c["bms"] = (c["bms"] + [c["ms"].pop()])[-BAD_KEEP:]
+    except Exception:
+        pass
+
+
+def _pct(xs: List[float], q: float) -> Optional[int]:
+    s = sorted(xs)
+    return round(s[min(len(s) - 1, int(round(q * (len(s) - 1))))]) if s else None
+
+
+def _merge(a: Dict, b: Dict) -> Dict:
+    out = {k: (a.get(k) or 0) + (b.get(k) or 0) for k in ("n", "ok", "bad", "to")}
+    out["ms"] = ((a.get("ms") or []) + (b.get("ms") or []))[-OK_KEEP:]
+    out["bms"] = ((a.get("bms") or []) + (b.get("bms") or []))[-BAD_KEEP:]
+    return out
+
+
+def _close(c: Dict) -> Dict:
+    """過去的日子：原始毫秒數收成統計值。"""
+    if "ms" not in c:
+        return c
+    ms = c["ms"]
+    return {**{k: c.get(k) or 0 for k in ("n", "ok", "bad", "to")},
+            "p50": _pct(ms, .5), "p90": _pct(ms, .9), "max": round(max(ms)) if ms else None}
+
+
+def _combine(old, cur: Dict, today: str) -> Dict:
+    days = {d: dict(v) for d, v in (old if isinstance(old, dict) else {}).items() if isinstance(v, dict)}
+    for d, pairs in cur.items():
+        for k, c in pairs.items():
+            prev = days.setdefault(d, {}).get(k)
+            if prev and "ms" not in prev:       # 那天已經收成統計值：只補次數，不拿少數幾筆重算分位數
+                days[d][k] = {**prev, **{x: (prev.get(x) or 0) + c[x] for x in ("n", "ok", "bad", "to")}}
+            else:
+                days[d][k] = _merge(prev or {}, c)
+    return {d: {k: (c if d >= today else _close(c)) for k, c in days[d].items()} for d in sorted(days)[-KEEP_DAYS:]}
+
+
+def flush(force: bool = False) -> None:
+    """每次先讀資料庫最新內容再合併（部署時新舊兩個程序會重疊，不互相蓋掉）；讀寫失敗就把這批放回去等下一輪。"""
+    global _cur
+    with _lock:
+        if not _cur or (not force and time.time() - _st["flushed"] < FLUSH_GAP):
+            return
+        take, _cur = _cur, {}
+        _st["flushed"] = time.time()
+    try:
+        from state_store import store
+        store.set_meta(META, _combine(store.get_meta(META), take, _day()))
+    except Exception as e:
+        with _lock:
+            for d, pairs in take.items():
+                for k, c in pairs.items():
+                    _cur.setdefault(d, {})[k] = _merge(c, _cur.get(d, {}).get(k) or {})
+        logger.debug(f"crawler speed flush: {e}")
+
+
+def table() -> Dict[str, Dict[str, Dict]]:
+    """日期 → "資料|來源" → 統計值（資料庫＋還沒寫入的）。資料庫讀不到時只回本次啟動後的。"""
+    try:
+        from state_store import store
+        old = store.get_meta(META)
+    except Exception:
+        old = None
+    with _lock:
+        cur = {d: {k: {**c, "ms": list(c["ms"]), "bms": list(c["bms"])} for k, c in v.items()} for d, v in _cur.items()}
+    t = _combine(old, cur, _day())
+    return {d: {k: _close(c) for k, c in v.items()} for d, v in t.items()}
+
+
+def rows(item: str, tab: Dict, days: int = 14) -> List[Dict]:
+    """一份資料每個來源：最近一天、前 7 個有紀錄的日子的中位數、是否變慢、每日走勢。沒有紀錄的來源照樣列出（數字為 None）。"""
+    from . import registry
+    out = []
+    for s in registry.get(item).get("sources") or []:
+        if s.get("domain") == "local":
+            continue
+        k = f"{item}|{s['id']}"
+        hist = [(d, tab[d][k]) for d in sorted(tab) if k in tab[d]][-days:]
+        row = {"id": s["id"], "name": s["name"], "day": None, "n": 0, "ok": 0, "bad": 0, "to": 0,
+               "p50": None, "p90": None, "max": None, "base": None, "slow": False,
+               "series": [[d, c["p50"]] for d, c in hist if c.get("p50") is not None]}
+        if hist:
+            d, c = hist[-1]
+            row.update({x: c.get(x) for x in ("n", "ok", "bad", "to", "p50", "p90", "max")}, day=d)
+            prev = [x["p50"] for _, x in hist[:-1] if x.get("p50") is not None][-7:]
+            if len(prev) >= 3:
+                row["base"] = _pct(prev, .5)
+                # 變慢：至少 3 次成功、是平常的 2 倍以上，而且多出 1 秒以上（差幾十毫秒不算）
+                row["slow"] = bool(row["ok"] and row["ok"] >= 3 and row["p50"] is not None
+                                   and row["p50"] >= 2 * row["base"] and row["p50"] - row["base"] >= 1000)
+        out.append(row)
+    return out
+
+
+def reset() -> None:
+    global _cur
+    with _lock:
+        _cur = {}
+        _st["flushed"] = 0.0

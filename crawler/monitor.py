@@ -4,7 +4,7 @@ import sys
 import time
 from typing import Dict, List, Optional
 
-from . import history, incidents, ledger, planner, proposals, quality, registry, scoring, validate
+from . import history, incidents, ledger, planner, proposals, quality, registry, scoring, speed, validate
 
 logger = logging.getLogger(__name__)
 
@@ -182,6 +182,7 @@ def snapshot() -> Dict:
         learn = planner._load()
     except Exception:
         pass
+    sp = speed.table()
     items = []
     for it in registry.ITEMS:
         f = fresh.get(it.get("freshness") or "") or {}
@@ -219,6 +220,7 @@ def snapshot() -> Dict:
             "attempts": [{"at": r.get("at"), "source": registry.source_name(it["key"], r.get("src") or ""), "st": r.get("st"),
                           "ms": r.get("ms"), "as_of": r.get("as_of"), "err": r.get("err")} for r in reversed(recent)][:25],
             "latency": _latency(it["key"], recent),
+            "speed": speed.rows(it["key"], sp),
             "_daily": daily,
         }
         ok_days = [c for c, d in zip(row["history"], days) if d["kind"] == "trade" and c["st"] != "none"]

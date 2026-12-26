@@ -111,6 +111,9 @@
 
 判定規則（`engine/catalog.py` 的 `rule`）：`universe` 上市櫃公司名冊（日行情、外資持股）／`subset` 官方宣告筆數＋隔天複查（三大法人）／`filing` 申報期限（月營收）／`roster` 和前 5 個資料日比（融資融券，無官方名冊）／`grid` 每個商品的固定項目（期貨、選擇權、大額交易人）／`sum` 各項相加等於官方合計（買賣金額）。
 
+抓取耗時（`crawler/speed.py`，meta `crawler_speed`，站主專用）：日期 → `資料|來源` → `n` 次數／`ok` 成功（連得上、回應可讀，不代表資料正確）／`bad` 失敗／`to` 逾時；
+當天留毫秒原始值（成功 60 筆、失敗 20 筆），過去的日子收成 `p50`／`p90`／`max`（毫秒，只算成功的），保留 30 天。
+
 ## 9. 未落地（待後續，Phase 2 剩餘）
 
 - **Point-in-time 欄位**（`available_time`/`event_time`/`data_version`/`quality_status` 等）

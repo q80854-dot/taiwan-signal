@@ -3598,6 +3598,13 @@ html[data-theme=dark] .s8-note{background:rgba(242,197,92,.12);color:#f2d38a}
 #crw-panel .eng-more{padding-top:6px;font-size:12.5px;line-height:1.7;color:var(--t2);overflow-wrap:anywhere}
 #crw-panel .eng-more p{margin:0 0 4px}
 #crw-panel .eng-ul{margin:4px 0 10px;padding-left:1.2em;font-size:12.5px;line-height:1.8;color:var(--t2);overflow-wrap:anywhere}
+/* 12/26 抓取速度：一列一個來源（手機、桌機同一種排法） */
+.crw-spd{list-style:none;margin:0;padding:0}
+.crw-spd li{display:grid;grid-template-columns:minmax(0,1fr) auto 76px;gap:2px 12px;align-items:baseline;padding:10px 0;border-top:1px solid var(--line)}
+.crw-spd li:first-child{border-top:0}
+.crw-spd-n b{font-size:14px;font-weight:600;color:var(--t1)}.crw-spd-n span{font-size:12px;color:var(--t3);margin-left:8px}
+.crw-spd strong{font-size:15px;font-weight:600;color:var(--t1);font-variant-numeric:tabular-nums;text-align:right}
+.crw-spd small{grid-column:1/-1;font-size:12px;line-height:18px;color:var(--t3);font-variant-numeric:tabular-nums}
 </style>
 <!--owner-only:end-->
 <style id="kl-ind">
@@ -5115,6 +5122,8 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+          <p><b>2026-12-26（抓取速度紀錄）</b></p>
+          <p>・<b>22 份資料都有耗時紀錄</b>：原本只有 6 份。系統工具的「抓取」新增「抓取速度」，列出每個來源的中位數、P90、最慢、逾時次數，並和平常比；保留 30 天，重新部署不會歸零。只記錄，不改抓取方式。</p>
           <p><b>2026-12-26（手機操作與版面）</b></p>
           <p>・<b>個股頁</b>：網址帶股票代號，重新整理、按上一頁、分享給別人都停在同一檔；往下捲時分頁列與現價固定在上方；報價不是今天的會標出日期。</p>
           <p>・<b>讀不到資料</b>：個股、排行、自選股改成說明原因並附「重試」按鈕，自選股會保留上一次成功的報價。</p>
@@ -5609,6 +5618,13 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
           <p class="crw-help">每天把官方原始檔原樣保存，逐檔核對該有的有沒有到、缺的是停牌還是真的漏掉，隔天早上再核對一次官方有沒有改。
             這裡只記錄，掃描、訊號、會員看到的內容都不讀這份結果。</p>
           <div id="eng-body"><p class="crw-none">載入中…</p></div>
+        </section>
+
+        <section class="crw-box" data-fold0 aria-labelledby="crw-s-h">
+          <header><h3 id="crw-s-h">抓取速度</h3><span class="crw-sub" id="crw-s-n"></span></header>
+          <p class="crw-help">右邊的數字是最近一天每個請求花多久（中位數）。「平常」是前 7 個有紀錄的日子的中位數；達到平常的 2 倍而且多出 1 秒以上才標「變慢」。
+            成功只代表連得上、回應可讀，數字對不對看上面的校驗。</p>
+          <div id="crw-speed"><p class="crw-none">載入中…</p></div>
         </section>
 
         <section class="crw-box" data-fold0 aria-labelledby="crw-q-h">
@@ -14045,7 +14061,7 @@ async function fetchCrawler(manual){
 function _crwRenderAll(){const d=_crwLast;if(!d)return;
   const at=document.getElementById('crw-at');
   if(at)at.textContent='更新於 '+_crwTime(d.at)+(d.stale?'（沿用 '+_crwTime(d.fetched_at)+' 的資料）':'')+'・系統 '+_crwTime(d.boot_at)+' 啟動';
-  _crwVerdict(d);_crwSlo(d);_crwIncidents(d);_crwProposals(d);_crwTable(d);if(typeof _crwLicOther==='function')_crwLicOther(d);if(typeof _crwQuality==='function')_crwQuality(d);_crwCross(d);_crwHosts(d);_crwLive(d);
+  _crwVerdict(d);_crwSlo(d);_crwIncidents(d);_crwProposals(d);_crwTable(d);if(typeof _crwLicOther==='function')_crwLicOther(d);if(typeof _crwQuality==='function')_crwQuality(d);if(typeof _crwSpeed==='function')_crwSpeed(d);_crwCross(d);_crwHosts(d);_crwLive(d);
   const m=document.getElementById('crw-mode');if(m)m.textContent=d.mode||'';
   if(typeof dgBadge==='function'){const op=(d.incidents||[]).filter(x=>x.state==='open').length,pr=((d.proposals||{}).open||[]).length;
     dgBadge('crw',op+pr,(d.incidents||[]).some(x=>x.state==='open'&&x.level==='high')?'alert':'warn');}
@@ -14297,6 +14313,7 @@ function _crwDrawerFill(k){const i=_crwItem(k),body=document.getElementById('crw
     +`<section><h4>公布時間（學到的）</h4>${_crwPubChart(i)}</section>`
     +`<section><h4>來源排名（本次啟動後的紀錄）</h4><div class="crw-tw"><table><thead><tr><th>順位</th><th>來源</th><th class="crw-r">次數</th><th class="crw-r">成功</th><th class="crw-r">拿到新日期</th><th class="crw-r">耗時中位數</th><th class="crw-r">分數</th><th>主機</th></tr></thead><tbody>${rows||'<tr><td colspan="8" class="mut">—</td></tr>'}</tbody></table></div>`
       +`<p class="mut">分數＝0.5×成功率＋0.35×拿到應有日期的比例＋0.15×速度；同為官方或同為第三方、各有 5 次以上、差距超過 0.2 才提議換順序。</p>${rk.suggest?'<p><b>提議：</b>'+escH(rk.suggest)+'</p>':''}</section>`
+    +`<section><h4>抓取速度（每個請求）</h4>${(i.speed||[]).length?`<ul class="crw-spd">${i.speed.map(r=>_crwSpeedRow(null,r)).join('')}</ul>`:'<p class="mut">只用本機資料，沒有對外抓取。</p>'}</section>`
     +`<section><h4>耗時</h4>${lat?`<div class="crw-tw"><table><thead><tr><th>來源</th><th class="crw-r">成功次數</th><th class="crw-r">中位數</th><th class="crw-r">P90</th><th>最近走勢</th></tr></thead><tbody>${lat}</tbody></table></div>`:'<p class="mut">還沒有成功的抓取可以算耗時。</p>'}</section>`
     +`<section><h4>校驗</h4>${ck?`<div class="crw-tw"><table><thead><tr><th>項目</th><th>結果</th><th>實測與依據</th></tr></thead><tbody>${ck}</tbody></table></div>`:'<p class="mut">這份資料還沒有校驗規則，或記憶體裡還沒有資料可以驗。</p>'}</section>`
     +`<section><h4>近 14 天每日結果</h4><ul class="crw-dlist">${hist||'<li class="mut">—</li>'}</ul></section>`
@@ -14329,6 +14346,18 @@ function _crwQReasons(rs,total){if(!(rs||[]).length)return '<p class="crw-none">
   return '<div class="crw-mini-wrap"><table class="crw-mini crw-qr"><thead><tr><th>原因</th><th class="crw-r">次數</th><th class="crw-r">占沒拿到的</th><th>可能原因</th><th>系統怎麼處理</th></tr></thead><tbody>'
     +rs.map(r=>`<tr><td><b>${escH(r.name)}</b></td><td class="crw-r">${escH(String(r.n))}</td><td class="crw-r">${_crwP(r.pct)}<span class="crw-qbar" aria-hidden="true"><i style="width:${Math.max(2,Math.min(100,Number(r.pct)||0))}%"></i></span></td><td>${escH(r.why)}</td><td>${escH(r.action)}</td></tr>`).join('')
     +'</tbody></table></div>'+(total?`<p class="crw-help">沒拿到新資料的請求共 ${escH(String(total))} 次，依原因分開算。</p>`:'');}
+// 12/26 抓取速度：每份資料×來源最近一天的耗時、和平常比、逾時次數；沒有紀錄顯示「—」
+function _crwSpeedRow(name,r){const st=!r.n?_crwSt('none','還沒有紀錄'):r.slow?_crwSt('warn','變慢'):r.ok?_crwSt('ok','正常'):_crwSt('fail','沒有成功');
+  const sub=r.n?[`平常 ${_crwMs(r.base)}`,`P90 ${_crwMs(r.p90)}`,`最慢 ${_crwMs(r.max)}`,`成功 ${r.ok}／${r.n} 次`,r.to?`逾時 ${r.to} 次`:'',r.day?String(r.day).slice(5).replace('-','/'):''].filter(Boolean).join('・'):'';
+  return `<li><div class="crw-spd-n">${name==null?`<b>${escH(r.name)}</b>`:`<b>${escH(name)}</b><span>${escH(r.name)}</span>`}</div><strong>${r.p50==null?'—':escH(_crwMs(r.p50))}</strong>${st}${sub?`<small>${escH(sub)}</small>`:''}</li>`;}
+function _crwSpeed(d){const el=document.getElementById('crw-speed'),n=document.getElementById('crw-s-n');if(!el)return;
+  const rs=(d.items||[]).flatMap(i=>(i.speed||[]).map(r=>[i.name,r])),has=rs.filter(x=>x[1].n),slow=has.filter(x=>x[1].slow).length;
+  if(n)n.textContent=has.length?`有紀錄 ${has.length}／${rs.length} 個來源・變慢 ${slow}`:'';
+  if(!has.length){el.innerHTML='<p class="crw-none">還沒有紀錄；下一次抓取後就會出現。</p>';return;}
+  has.sort((a,b)=>(b[1].slow-a[1].slow)||((b[1].p50??-1)-(a[1].p50??-1)));
+  const no=rs.filter(x=>!x[1].n);
+  el.innerHTML=`<ul class="crw-spd">${has.map(x=>_crwSpeedRow(x[0],x[1])).join('')}</ul>`
+    +(no.length?`<details class="crw-help"><summary>還沒有紀錄的來源（${no.length}）</summary>${no.map(x=>escH(x[0]+'：'+x[1].name)).join('、')}。備援只有主來源失敗時才會用到。</details>`:'');}
 function _crwQuality(d){const el=document.getElementById('crw-q'),n=document.getElementById('crw-q-n');if(!el)return;const q=d.quality;
   if(!q){el.innerHTML='<p class="crw-none">—</p>';return;}
   if(n)n.textContent=`近 ${q.days||14} 天・${q.attempts||0} 次請求`;

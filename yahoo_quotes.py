@@ -30,6 +30,8 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 import requests
 
+from crawler import speed as _speed
+
 logger = logging.getLogger(__name__)
 
 CLASS_URL = "https://tw.stock.yahoo.com/class"
@@ -240,9 +242,17 @@ class Blocked(RuntimeError):
 
 
 def _read(sess, url: str, end: float):
+    t0, err = time.time(), "未完成"
     try:
-        return _read0(sess, url, end)
+        r = _read0(sess, url, end)
+        code = getattr(r, "status_code", 200)
+        err = None if code == 200 else f"HTTP {code}"
+        return r
+    except Exception as e:
+        err = e
+        raise
     finally:
+        _speed.note(url, err is None, (time.time() - t0) * 1000.0, err)     # 每個請求的耗時（12/26）
         with _lock:
             _inflight["n"] -= 1
 

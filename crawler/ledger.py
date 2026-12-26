@@ -189,6 +189,11 @@ def flush(force: bool = False) -> None:
         history.flush(force)
     except Exception as e:
         logger.debug(f"crawler history flush: {e}")
+    try:
+        from . import speed
+        speed.flush(force)
+    except Exception as e:
+        logger.debug(f"crawler speed flush: {e}")
 
 
 def failbook() -> Dict:

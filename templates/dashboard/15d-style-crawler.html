@@ -358,5 +358,12 @@
 #crw-panel .eng-more{padding-top:6px;font-size:12.5px;line-height:1.7;color:var(--t2);overflow-wrap:anywhere}
 #crw-panel .eng-more p{margin:0 0 4px}
 #crw-panel .eng-ul{margin:4px 0 10px;padding-left:1.2em;font-size:12.5px;line-height:1.8;color:var(--t2);overflow-wrap:anywhere}
+/* 12/26 抓取速度：一列一個來源（手機、桌機同一種排法） */
+.crw-spd{list-style:none;margin:0;padding:0}
+.crw-spd li{display:grid;grid-template-columns:minmax(0,1fr) auto 76px;gap:2px 12px;align-items:baseline;padding:10px 0;border-top:1px solid var(--line)}
+.crw-spd li:first-child{border-top:0}
+.crw-spd-n b{font-size:14px;font-weight:600;color:var(--t1)}.crw-spd-n span{font-size:12px;color:var(--t3);margin-left:8px}
+.crw-spd strong{font-size:15px;font-weight:600;color:var(--t1);font-variant-numeric:tabular-nums;text-align:right}
+.crw-spd small{grid-column:1/-1;font-size:12px;line-height:18px;color:var(--t3);font-variant-numeric:tabular-nums}
 </style>
 <!--owner-only:end-->
