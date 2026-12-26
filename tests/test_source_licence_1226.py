@@ -19,7 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # 12/26 盤點當下的狀態。要從這裡拿掉項目：把來源換成可給會員的、或把會員端擋住之後，同時改登錄表與這裡。
 # 要新增項目：不行。先讓站主決定（這就是這個測試存在的原因）。
-PRIMARY_1226 = {"vix", "ohlcv", "intraday"}
+PRIMARY_1226 = {"ohlcv", "intraday"}      # 12/26 第一批收掉 vix（OWNER-1226-DATA-SCOPE）
 FALLBACK_1226 = {"tse_quote", "inst", "foreign", "margin", "foreign_holding", "taifex_futures"}
 
 
@@ -78,7 +78,7 @@ def test_member_exposure_can_only_shrink():
     for it in registry.ITEMS:
         if registry.licence(it["sources"][0]["id"])["grade"] == "C" and it["key"] in registry.MEMBER_C:
             assert registry.MEMBER_C[it["key"]][0] in ("primary", "guarded"), it["key"]
-    assert len(registry.MEMBER_C_OTHER) <= 5
+    assert len(registry.MEMBER_C_OTHER) <= 4
 
 
 def test_intraday_stays_owner_only_for_members_and_visitors():
@@ -108,7 +108,7 @@ def test_snapshot_carries_licence(mem, monkeypatch):
     d = monitor.snapshot()
     by = {i["key"]: i for i in d["items"]}
     assert all(s["licence"]["grade"] in ("A", "B", "C") for i in d["items"] for s in i["sources"])
-    assert by["vix"]["member_c"]["state"] == "primary" and by["taiex"]["member_c"]["state"] == "guarded"
+    assert by["vix"]["member_c"]["state"] == "guarded" and by["taiex"]["member_c"]["state"] == "guarded"
     assert by["tdcc"]["member_c"] is None and by["otc_quote"]["member_c"] is None
     assert d["licence_note"] and d["member_c_other"] == registry.MEMBER_C_OTHER
     json.dumps(d)
