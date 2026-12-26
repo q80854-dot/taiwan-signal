@@ -95,3 +95,19 @@ def test_tpex_blank_table_means_no_company_not_failure(monkeypatch):
 def test_boot_warms_member_pack():
     import app
     assert "official_pack" in [n for n, _ in app._WARM_STEPS]
+
+
+def test_margin_history_is_single_quarter_not_cumulative():
+    """官方季報是年初累計；「單季毛利率」要用相減反推，缺上一季就留空。"""
+    from state_store import store
+    code = "ZQ27"
+    try:
+        for p, rev, gp, oi in (("114Q4", 400, 100, 40), ("115Q1", 100, 20, 10), ("115Q2", 300, 100, 50), ("115Q3", 600, 190, 80)):
+            store.save_quarterly_margin(code, p, round(gp / rev * 100, 2), round(oi / rev * 100, 2), rev, gp, oi)
+        got = [(x["period"], x["gross_margin_pct"], x["operating_margin_pct"]) for x in store.get_quarterly_margin_series(code)]
+        assert got == [("114Q4", None, None), ("115Q1", 20.0, 10.0), ("115Q2", 40.0, 20.0), ("115Q3", 30.0, 10.0)]
+        assert [x["period"] for x in store.get_quarterly_margin_series(code, 1)] == ["115Q3"]
+        assert store.get_quarterly_margin_series(code, 1)[0]["gross_margin_pct"] == 30.0      # 取一季時也找得到上一季
+    finally:
+        with store._conn() as c:
+            c.execute("DELETE FROM quarterly_margin_snapshot WHERE code=?", (code,))
