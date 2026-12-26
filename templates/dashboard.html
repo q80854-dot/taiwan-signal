@@ -11241,7 +11241,7 @@ function klStep(a,cx,f){let s='';const hw=a.length>1?(cx(1)-cx(0))/2:3;for(let i
 function klPane2(sub,c){const {XS,sl,s0,s1,mid,sh,ln,barsAt,guide,zc,nn,p,pj,bars}=c,F1=v=>v5F(v,1),F3=v=>v5F(v,3),F0=v=>v5F(v,0),I='var(--ink)',U='var(--chart-up)',
     fit=(...a)=>{const v=a.flatMap(nn),lo=Math.min(...v),hi=Math.max(...v),g=(hi-lo)||1;return v.length?x=>s1-4-(x-lo)/g*(sh-8):()=>mid;};
   if(sub==='cmf'){const a=sl(XS('cmf')),m=Math.max(.25,...nn(a).map(Math.abs)),f=v=>mid-v/m*(sh/2-4);return {sb:guide(mid,'0')+ln(a,f,I),sname:`蔡金資金流量 CMF (${pj})`,sleg:[['CMF',a,I,F3]]};}
-  if(sub==='hv'){const a=sl(XS('hv'));return {sb:ln(a,fit(a),I),sname:`歷史波動率 (${pj})`,sleg:[['年化',a,I,v=>v5F(v,1)+'%']]};}
+  if(sub==='hv'){const a=sl(XS('hv'));return {sb:ln(a,fit(a),I),sname:`歷史波動率 (${pj})`,sleg:[['年化',a,I,v=>v5FP(v,1)]]};}
   if(sub==='vr'){const a=sl(XS('vr')),v=[...nn(a),70,160],lo=Math.min(...v),hi=Math.max(...v),f=x=>s1-4-(x-lo)/(hi-lo)*(sh-8);return {sb:guide(f(160),'160')+guide(f(70),'70')+ln(a,f,I),sname:`容量比率 VR (${pj})`,sleg:[['VR',a,I,F0]]};}
   /* 三大法人：官方資料只有近 20 個交易日左右，沒有資料的日子留空；只有日 K 對得上日期 */
   if(sub==='inst'){if(_v5.per!=='d')return {sb:`<text x="${c.PX/2}" y="${mid}" text-anchor="middle">三大法人只有日 K 可以看</text>`,sname:'三大法人（張）',sleg:[]};

@@ -45,8 +45,8 @@ def test_no_trade_header_and_limit_date():
 def test_colors_follow_preference_and_tags_stay_in_chart():
     assert ".r-lv b.u{color:var(--up)}.r-lv b.d{color:var(--down)}" in SRC
     assert "rgba(200,16,46" not in SRC and "rgba(14,159,110" not in SRC
-    # 12/26：主圖高度可變（全螢幕），上限改成圖底 YB＋4；一般高度 240 時 YB＝252，和原本的 256 相同
-    assert "for(let i=tg.length-1,mx=YB+4;i>=0;i--)" in SRC and "240,YB=12+MH" in SRC
+    # 12/26：主圖高度可變（全螢幕），上限改成圖底 YB＋4；12/27 桌機預設高度改 340（手機最多 360），YB 一律跟著高度算
+    assert "for(let i=tg.length-1,mx=YB+4;i>=0;i--)" in SRC and "vo.m||340,YB=12+MH" in SRC
 
 
 def test_no_trade_clears_change():
