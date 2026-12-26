@@ -81,6 +81,25 @@ def api_admin_scan_funnel():
         return jsonify({"error": "篩選漏斗暫時讀不到"}), 503
 
 
+@_core.app.route("/api/admin/scan_funnel/stocks")
+@_core.members.owner_required
+def api_admin_scan_funnel_stocks():
+    """2026-12-26 漏斗逐檔（站主專用，只讀）：?run_id= 這批每一關的股票；?code= 一檔股票近 10 個資料日停在哪一關。"""
+    import re
+    code = (request.args.get("code") or "").strip().upper()
+    rid = (request.args.get("run_id") or "").strip()
+    if code and not re.fullmatch(r"[0-9]{4,6}[A-Z]?", code):
+        return jsonify({"error": "請輸入 4 到 6 碼的股票代號"}), 400
+    if not code and not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", rid):
+        return jsonify({"error": "缺少掃描批次"}), 400
+    try:
+        import scan_funnel
+        return jsonify(scan_funnel.why(code) if code else scan_funnel.stocks(rid))
+    except Exception as e:
+        _core.logger.warning(f"api_admin_scan_funnel_stocks: {e}")
+        return jsonify({"error": "逐檔紀錄暫時讀不到"}), 503
+
+
 @_core.app.route("/api/admin/perf")
 def api_admin_perf():
     """★ 2026-12-02 Codex 實作規劃 P1：站主看 /api/state 分段耗時（最近 50 筆）與掃描資源觀測。/api/admin/ 為站主專屬讀取路徑。"""
