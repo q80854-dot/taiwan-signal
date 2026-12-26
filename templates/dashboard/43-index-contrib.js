@@ -25,7 +25,7 @@ async function icLoad(force){
   if(changed)icDraw();
   if(_ic.again){_ic.again=0;icLoad(true);}
 }
-const IC_TABS=[['w','權值前 30',0],['up','拉抬最多',1],['dn','拖累最多',1],['sec','產業',0],['all','全部',0]];
+const IC_TABS=[['w','權值前 30',0],['map','熱力圖',0],['up','拉抬最多',1],['dn','拖累最多',1],['sec','產業',0],['all','全部',0]];
 function icTabsAvail(){const ok=icPtsOk(_ic.d);return IC_TABS.filter(t=>ok||!t[2]);}
 function icTab(t,focus){
   if(!icTabsAvail().some(x=>x[0]===t))t='w';
@@ -71,9 +71,36 @@ function icSecRow(x,mx,showPts){
     ${icBar(p,w,showPts,cut)}
     <span class="ic-pt ${showPts?v3Cls(p):''}">${showPts?icS(p):'—'}<small>點</small></span></div>`;
 }
+/* 12/27 權值股熱力圖：面積＝權重、顏色＝漲跌幅。版面用 squarified treemap（盡量接近正方形），座標以百分比輸出，改變寬度不用重算 */
+function icTree(vals,W,H){
+  const out=[],sum=vals.reduce((a,b)=>a+b,0);if(!(sum>0)||!(W>0)||!(H>0))return out;
+  const A=vals.map(v=>v/sum*W*H);let x=0,y=0,w=W,h=H,i=0;
+  const worst=(row,s,side)=>Math.max(...row.map(a=>Math.max(side*side*a/(s*s),s*s/(side*side*a))));
+  while(i<A.length){
+    const side=Math.min(w,h);let row=[A[i]],s=A[i];
+    while(i+row.length<A.length){const n=A[i+row.length];if(worst([...row,n],s+n,side)>worst(row,s,side))break;row.push(n);s+=n;}
+    const t=s/side;let p=0;
+    row.forEach(a=>{const L=a/t;out.push(w>=h?{x,y:y+p,w:t,h:L}:{x:x+p,y,w:L,h:t});p+=L;});
+    if(w>=h){x+=t;w-=t;}else{y+=t;h-=t;}
+    i+=row.length;}
+  return out;}
+const IC_HOT=4;   /* 漲跌幅到 ±4% 顏色就到最深（漲跌停 10%，但權值股多半在 4% 內，用 10% 會整片看不出差別） */
+function icMap(el,d){
+  const mob=matchMedia('(max-width:640px)').matches,N=mob?18:40,W=el.clientWidth||340,H=mob?420:460;
+  const all=(d.all||[]).filter(a=>icN(a[2])>0),top=all.slice(0,N),tw=top.reduce((s,a)=>s+a[2],0);
+  if(!top.length){el.innerHTML='<div class="o-lbl" style="padding:12px 6px">這次沒有權重資料</div>';return;}
+  const cells=top.map(a=>({c:a[0],n:a[1],w:a[2],p:icN(a[3])})).sort((a,b)=>b.w-a.w);
+  const T=icTree(cells.map(c=>c.w),W,H),q=v=>v.toFixed(3)+'%';
+  el.innerHTML=`<div class="o-lbl" style="margin-bottom:8px">面積是占加權指數的權重，顏色是當日漲跌幅；點一下看個股。圖上是權重前 ${top.length} 檔，合計占指數 ${v3Fmt(tw,1)}%。</div>
+    <div class="ic-tm" style="height:${H}px">${T.map((t,i)=>{const c=cells[i],k=c.p==null||c.p===0?0:Math.round(12+38*Math.min(1,Math.abs(c.p)/IC_HOT)),big=t.w>=52&&t.h>=38,sm=!big&&t.w>=40&&t.h>=20,fs=Math.max(12,Math.min(22,Math.sqrt(t.w*t.h)/9));
+      const st=`left:${q(t.x/W*100)};top:${q(t.y/H*100)};width:${q(t.w/W*100)};height:${q(t.h/H*100)};font-size:${fs.toFixed(0)}px${k?`;background:color-mix(in srgb,var(${c.p>0?'--o-cu':'--o-cd'}) ${k}%,var(--s2))`:''}`;
+      const tx=big?`<b>${v4oE(c.n)}</b><small>${icS(c.p)}${c.p==null?'':'%'}</small>`:sm?`<b>${v4oE(c.n)}</b>`:'';
+      return `<button type="button" class="ic-tc" style="${st}" onclick="goToInstrument('${jsA(v4oE(c.c))}')" title="${v4oE(c.n)} ${v4oE(c.c)}　權重 ${v3Fmt(c.w,2)}%　漲跌 ${icS(c.p)}${c.p==null?'':'%'}" aria-label="${v4oE(c.n)} ${v4oE(c.c)}，權重 ${v3Fmt(c.w,2)}%，漲跌 ${c.p==null?'無資料':icS(c.p)+'%'}"><span>${tx}</span></button>`;}).join('')}</div>
+    <div class="ic-lg" aria-hidden="true"><span>跌 ${IC_HOT}% 以上</span><i style="background:linear-gradient(90deg,color-mix(in srgb,var(--o-cd) 50%,var(--s2)),color-mix(in srgb,var(--o-cd) 12%,var(--s2)) 49%,var(--s2) 49% 51%,color-mix(in srgb,var(--o-cu) 12%,var(--s2)) 51%,color-mix(in srgb,var(--o-cu) 50%,var(--s2)))"></i><span>漲 ${IC_HOT}% 以上</span></div>`;}
 function icDrawList(){
   const el=document.getElementById('ic-list');const d=_ic.d;if(!el||!d)return;
   const ok=icPtsOk(d);
+  if(_ic.tab==='map'){icMap(el,d);return;}
   let rows=[],note='';
   if(_ic.tab==='w'){rows=d.top_weight||[];note=`依前一日市值權重排序的前 ${rows.length} 檔，合計權重 ${v3Fmt((d.summary||{}).top_weight_sum,2)}%、合計貢獻 ${ok?icS((d.summary||{}).top_points_sum)+' 點':'—'}。`;}
   else if(_ic.tab==='up'){rows=d.gainers||[];note='本交易日把指數往上拉最多的個股（貢獻點數由大到小；左側數字是權重排名）';}
