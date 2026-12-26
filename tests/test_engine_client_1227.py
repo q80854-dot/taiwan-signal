@@ -61,6 +61,25 @@ def srv(monkeypatch):
                     self.send_response(200); self.end_headers()
                     for _ in range(100):
                         self.wfile.write(b"x" * 70000); self.wfile.flush(); time.sleep(0.1)
+                elif p == "/trickle":                      # 每次只吐一點點：湊不滿一塊也要停得下來
+                    self.send_response(200); self.end_headers()
+                    for _ in range(60):
+                        self.wfile.write(b"x" * 10); self.wfile.flush(); time.sleep(0.05)
+                elif p == "/cut":
+                    self._send(200, b'[{"Code":')
+                elif p == "/empty":
+                    self._send(200, b"[]")
+                elif p == "/short":
+                    self.send_response(200); self.send_header("Content-Length", "100"); self.end_headers()
+                    self.wfile.write(b"[1]")
+                elif p == "/429-hang":
+                    self.send_response(429); self.send_header("Retry-After", "30"); self.send_header("Content-Length", "9")
+                    self.end_headers(); self.wfile.flush(); threading.Event().wait(1)
+                elif p == "/gzip":
+                    import gzip
+                    self._send(200, gzip.compress(BODY), Content_Encoding="gzip")
+                elif p == "/slow-fail":
+                    time.sleep(0.5); self._send(500)
                 elif p == "/hang":
                     self.send_response(200); self.send_header("Content-Length", "10"); self.end_headers()
                     self.wfile.write(b"[1"); self.wfile.flush(); threading.Event().wait(2)
@@ -150,6 +169,54 @@ def test_read_timeout_is_not_retried_but_connect_failure_is(srv, monkeypatch):
     with pytest.raises(requests.ConnectionError):
         client.get("http://127.0.0.1:9/x", timeout=1)
     assert waits == []                                     # 預設不重試，請求數和原本一樣
+
+
+def test_tiny_drips_still_stop_on_time(srv):
+    u, _ = srv
+    t0 = time.monotonic()
+    with pytest.raises(client.Stopped):
+        client.get(u + "/trickle", timeout=5, total=0.4)
+    assert time.monotonic() - t0 < 1
+
+
+def test_gzip_and_short_body(srv):
+    u, _ = srv
+    assert client.get(u + "/gzip", timeout=5).json() == ROWS
+    with pytest.raises(requests.exceptions.ChunkedEncodingError):       # 說好 100 個位元組只來 3 個：和 requests 一樣算失敗
+        client.get(u + "/short", timeout=5)
+
+
+def test_rate_limit_is_kept_even_if_body_fails(srv):
+    u, hits = srv
+    with pytest.raises(requests.ReadTimeout):
+        client.get(u + "/429-hang", timeout=(2, 0.2))
+    with pytest.raises(client.Stopped) as e:
+        client.get(u + "/ok", timeout=5)
+    assert e.value.kind == "limited" and "/ok" not in hits
+
+
+@pytest.mark.parametrize("path", ["/cut", "/empty"])
+def test_broken_or_empty_json_is_not_shared(srv, path):
+    u, hits = srv
+    for _ in range(2):
+        client.get(u + path, timeout=5, share=60)
+    assert hits.count(path) == 2
+
+
+def test_waiting_for_same_file_counts_in_total(srv):
+    u, _ = srv
+    out = []
+
+    def go():
+        t = time.monotonic()
+        try:
+            client.get(u + "/slow-fail", timeout=5, share=60, total=0.7)
+        except client.Stopped:
+            pass
+        out.append(time.monotonic() - t)
+    ts = [threading.Thread(target=go) for _ in range(4)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    assert len(out) == 4 and max(out) < 1.5                # 不會一個接一個各自重新計時
 
 
 def test_garbage_is_left_to_the_parser(srv):

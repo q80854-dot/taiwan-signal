@@ -18,6 +18,7 @@ from typing import Dict, Optional, Tuple
 from urllib.parse import urlsplit
 
 import requests
+from urllib3 import exceptions as _u3
 
 TOTAL = 90.0                      # 整次最多幾秒（目前最慢的官方大檔約 40 秒）
 MAX_BYTES = 40_000_000            # 目前最大的官方大檔約 6 MB
@@ -42,6 +43,29 @@ class Stopped(requests.RequestException):
         self.kind = kind
 
 
+def _chunks(r):
+    """有多少收多少（read1），不等湊滿一塊：對方慢慢吐資料時才量得到總時間。錯誤換成 requests 的類別，
+    讀到一半逾時是 ReadTimeout（不當成連不上而重試）。"""
+    raw = r.raw
+    if not hasattr(raw, "read1"):
+        yield from r.iter_content(4096)
+        return
+    try:
+        while True:
+            b = raw.read1(65536, decode_content=True)
+            if not b:
+                if getattr(raw, "length_remaining", 0):       # 說好的長度沒收滿
+                    raise requests.exceptions.ChunkedEncodingError("回應不完整")
+                return
+            yield b
+    except _u3.ReadTimeoutError as e:
+        raise requests.ReadTimeout(e, request=r.request)
+    except _u3.DecodeError as e:
+        raise requests.exceptions.ContentDecodingError(e)
+    except _u3.HTTPError as e:
+        raise requests.exceptions.ChunkedEncodingError(e)
+
+
 def bounded(orig, url, a, k):
     """實際送出請求。有設上限時改成邊收邊檢查，收完再把內容放回同一個回應物件。source_health 的包裝也呼叫這裡。"""
     lim = _limits.get()
@@ -52,17 +76,16 @@ def bounded(orig, url, a, k):
     r = orig(url, *a, **{**k, "stream": True})
     if not isinstance(r, requests.Response):
         return r
+    _mark_status(url, r)                           # 看到狀態碼就記，不等內容收完（收到一半失敗也不會再打）
     parts, n = [], 0
     try:
-        for chunk in r.iter_content(65536):
+        for chunk in _chunks(r):
             n += len(chunk)
             if n > cap:
                 raise Stopped("too_large", f"超過 {cap // 1_000_000} MB")
             if time.monotonic() > end:
                 raise Stopped("deadline", f"超過 {total:.0f} 秒")
             parts.append(chunk)
-    except requests.ConnectionError as e:          # requests 把「讀到一半逾時」也包成 ConnectionError；分開才不會被當成連不上而重試
-        raise requests.ReadTimeout(e, request=getattr(r, "request", None))
     finally:
         r.close()
     r._content, r._content_consumed = b"".join(parts), True
@@ -91,19 +114,25 @@ def _retry_after(r) -> float:
     return max(1.0, min(LIMIT_MAX, s)) if s == s else LIMIT_WAIT
 
 
-def _note(url: str, r) -> None:
-    """看回應決定之後要不要停手。"""
-    if not isinstance(r, requests.Response):       # 測試替身
-        return
-    import source_health
-    code, now = getattr(r, "status_code", None), time.monotonic()
-    hd = getattr(r, "headers", None) or {}
+def _mark_status(url: str, r) -> None:
+    """只看狀態碼與標頭決定要不要停手。"""
+    code, now = r.status_code, time.monotonic()
     with _lock:
-        if code == 429 or (code == 503 and hd.get("Retry-After")):
+        if code == 429 or (code == 503 and r.headers.get("Retry-After")):
             h = urlsplit(url).hostname or ""
             _host_until[h] = max(_host_until.get(h, 0), now + _retry_after(r))
-        elif code in _REFUSED or (code == 200 and source_health.block_page(r)):
+        elif code in _REFUSED:
             _url_until[url] = now + REFUSED_WAIT
+
+
+def _mark_page(url: str, r) -> None:
+    """200 但內容是驗證頁。"""
+    if not isinstance(r, requests.Response) or r.status_code != 200:       # 測試替身也略過
+        return
+    import source_health
+    if source_health.block_page(r):
+        with _lock:
+            _url_until[url] = time.monotonic() + REFUSED_WAIT
 
 
 def _gate(url: str) -> None:
@@ -128,9 +157,14 @@ def _take(url: str) -> Optional[requests.Response]:
 
 
 def _keep(url: str, r, share: float) -> None:
-    """只共用真的抓回來、狀態正常、看起來是 JSON 的回應；合計超過上限時先丟最早到期的，到期就清掉不佔記憶體。"""
-    if not isinstance(r, requests.Response) or r.status_code != 200 or len(r.content) > SHARE_BYTES \
-            or r.content.lstrip()[:1] not in (b"[", b"{"):
+    """只共用真的抓回來、狀態正常、解析得開又不是空的 JSON（壞掉或空的要讓呼叫端重試時真的重抓）；
+    合計超過上限時先丟最早到期的，到期就清掉不佔記憶體。"""
+    if not isinstance(r, requests.Response) or r.status_code != 200 or len(r.content) > SHARE_BYTES:
+        return
+    try:
+        if not r.json():
+            return
+    except ValueError:
         return
     with _lock:
         if url in _url_until:                     # 200 但內容是驗證頁
@@ -149,13 +183,18 @@ def get(url: str, *, total: float = TOTAL, max_bytes: int = MAX_BYTES, tries: in
         return _get(url, total, max_bytes, tries, k)
     with _lock:
         lk = _flight.setdefault(url, threading.Lock())
-    with lk:                                       # 同一份同時只抓一次，後到的等前一個的結果
+    t0 = time.monotonic()
+    if not lk.acquire(timeout=total):              # 同一份同時只抓一次，後到的等前一個的結果；等的時間也算在總時間內
+        raise Stopped("deadline", f"等同一份資料超過 {total:.0f} 秒")
+    try:
         hit = _take(url)
         if hit is not None:
             return hit
-        r = _get(url, total, max_bytes, tries, k)
+        r = _get(url, total - (time.monotonic() - t0), max_bytes, tries, k)
         _keep(url, r, share)
         return r
+    finally:
+        lk.release()
 
 
 def _get(url, total, max_bytes, tries, k):
@@ -175,7 +214,7 @@ def _get(url, total, max_bytes, tries, k):
             continue
         finally:
             _limits.reset(tok)
-        _note(url, r)
+        _mark_page(url, r)
         return r
 
 
