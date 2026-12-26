@@ -461,16 +461,22 @@ def _build_dispersion_map() -> dict:
     r = requests.get(TDCC_DISPERSION_URL, headers=HEADERS, timeout=30)
     if not r.ok:          # 2026-12-03：回 {}（空）才會被 _cached 當成失敗、沿用舊資料；原本回非空 dict 會把好資料洗掉 12 小時
         raise RuntimeError(f"TDCC HTTP {r.status_code}")
-    text = r.content.decode("utf-8-sig", errors="replace")
+    return _parse_dispersion(r.content.decode("utf-8-sig", errors="replace"))
+
+
+def _parse_dispersion(text: str) -> dict:
+    """集保週表（CSV 文字）→ {date, map}。現抓的與研究快照留存的原始檔都走這裡，算法才會一致。"""
     reader = csv.DictReader(io.StringIO(text))
     agg: Dict[str, dict] = {}
     data_date = None
-    for row in reader:
-        kd = _find_key(row, "資料日期", "date")
-        kc = _find_key(row, "證券代號", "代號", "code")
-        kl = _find_key(row, "持股分級", "分級", "level")
-        kp = _find_key(row, "占集保庫存數比例", "比例", "percent", "占")
-        kh = _find_key(row, "人數", "holder", "people")
+    kd = kc = kl = kp = kh = None
+    for n, row in enumerate(reader):
+        if n == 0:                       # 欄位名稱整份檔案都一樣，只認一次（約七萬列）
+            kd = _find_key(row, "資料日期", "date")
+            kc = _find_key(row, "證券代號", "代號", "code")
+            kl = _find_key(row, "持股分級", "分級", "level")
+            kp = _find_key(row, "占集保庫存數比例", "比例", "percent", "占")
+            kh = _find_key(row, "人數", "holder", "people")
         if not (kc and kl and kp):
             break
         code = str(row.get(kc, "")).strip()
@@ -526,15 +532,113 @@ def _build_dispersion_map_lg() -> dict:
     return d
 
 
+# ★ 2026-12-27 每週變化：官方只給最新一週，歷史取自 research_archive 每天留存的原始檔（11/13 起，內容沒變不重存）。
+# 整理成一份精簡表存 meta：{"ids": [已處理的快照], "dates": [資料日…舊到新], "m": {代號: {資料日: [大戶, 千張, 散戶, 人數]}}}。
+_HIST_KEY, _HIST_WEEKS = "tdcc_hist", 26
+_HIST: Dict = {"at": 0.0, "v": None}
+_HIST_LOCK, _HIST_WRITE = threading.Lock(), threading.Lock()
+
+
+def _coalesce(new, old):
+    """同一資料日有兩份時，新的缺值不蓋掉原本有的數字。"""
+    return [n if n is not None else o for n, o in zip(new, old or [None] * len(new))]
+
+
+def refresh_dispersion_history() -> int:
+    """把還沒處理的集保快照併入每週表，回傳新增幾份（一次最多 12 份）；寫不進資料庫就丟例外。只讀寫資料庫，不對外連線。"""
+    with _HIST_WRITE:                    # 開機預熱與排程可能重疊：整段讀、併、寫一次只跑一個
+        return _refresh_dispersion_history()
+
+
+def _refresh_dispersion_history() -> int:
+    import research_archive
+    from state_store import store
+    research_archive.ensure_table()
+    st, h = store.read_meta(_HIST_KEY)
+    if st == "error":                    # 讀不到不可當成空表重建後覆蓋
+        return 0
+    h = h if isinstance(h, dict) and isinstance(h.get("m"), dict) else {"ids": [], "dates": [], "m": {}}
+    with store._conn() as conn:
+        rows = conn.execute("SELECT id FROM research_snapshots WHERE source='tdcc_holding_dist' AND status='ok' "
+                            "ORDER BY id DESC LIMIT ?", (_HIST_WEEKS * 2,)).fetchall()
+    todo, n = [r["id"] for r in reversed(rows) if r["id"] not in set(h["ids"])][-12:], 0
+    for sid in todo:
+        body, _src = research_archive.content(sid)
+        try:
+            d = _parse_dispersion((body or b"").decode("utf-8-sig", errors="replace"))
+        except RuntimeError as e:
+            logger.warning(f"集保每週表：快照 {sid} 無法解析（{e}）")
+            h["ids"].append(sid)
+            continue
+        day = str(d.get("date") or "")
+        h["ids"].append(sid)
+        if not (len(day) == 8 and day.isdigit()):
+            continue
+        for code, a in d["map"].items():
+            w = h["m"].setdefault(code, {})
+            w[day] = _coalesce([a["big"], a["k1000"], a["small"], a["holders"]], w.get(day))
+        h["dates"] = sorted(set(h["dates"]) | {day})
+        n += 1
+    if todo:
+        keep = set(h["dates"][-_HIST_WEEKS:])
+        h["dates"] = sorted(keep)
+        h["ids"] = h["ids"][-_HIST_WEEKS * 4:]
+        h["m"] = {c: v for c, v in ((c, {d: x for d, x in w.items() if d in keep}) for c, w in h["m"].items()) if v}
+        if not store.set_meta(_HIST_KEY, h):
+            raise RuntimeError("集保每週表寫入失敗")
+        with _HIST_LOCK:
+            _HIST["v"] = None
+        logger.info(f"集保每週表：新增 {n} 份，現有 {len(h['dates'])} 週（{h['dates'][0]}～{h['dates'][-1]}）" if h["dates"]
+                    else "集保每週表：沒有可用的快照")
+    return n
+
+
+def _dispersion_history() -> dict:
+    """{代號: '日期:大戶,千張,散戶,人數;…'}（舊到新）。用字串存，全市場 26 週也只佔幾 MB。"""
+    with _HIST_LOCK:
+        if _HIST["v"] is None or time.time() - _HIST["at"] > 6 * 3600:
+            from state_store import store
+            st, h = store.read_meta(_HIST_KEY)
+            if st == "error":            # 暫時讀不到：沿用手上的，1 分鐘後再試
+                _HIST.update(v=_HIST["v"] or {}, at=time.time() - 6 * 3600 + 60)
+                return _HIST["v"]
+            h = h or {}
+            _HIST["v"] = {c: ";".join(d + ":" + ",".join("" if x is None else format(x, "g") if i < 3 else str(int(x)) for i, x in enumerate(w[d]))
+                                      for d in sorted(w)) for c, w in (h.get("m") or {}).items()}
+            _HIST["at"] = time.time()
+        return _HIST["v"]
+
+
+def dispersion_weeks(code: str, latest: Optional[dict] = None, n: int = 9) -> list:
+    """個股最近 n 週 [{date, big, k1000, small, holders}]（舊到新）。只列真的有原始檔的週，中間缺週就是缺，不內插。"""
+    out = {}
+    for part in filter(None, (_dispersion_history().get(str(code).strip()) or "").split(";")):
+        d, v = part.split(":")
+        b, k, s, p = [None if x == "" else float(x) for x in v.split(",")]
+        out[d] = {"date": d, "big": b, "k1000": k, "small": s, "holders": p}
+    if latest and latest.get("date"):
+        k, day = ("big", "k1000", "small", "holders"), str(latest["date"])
+        v = _coalesce([latest.get("big_pct"), latest.get("k1000_pct"), latest.get("small_pct"), latest.get("holders")],
+                      [out[day][x] for x in k] if day in out else None)
+        out[day] = {"date": day, **dict(zip(k, v))}
+    return [out[d] for d in sorted(out)][-n:]
+
+
 def get_dispersion(code: str) -> Optional[dict]:
     d = _cached("tdcc", _build_dispersion_map_lg) or {}
     row = (d.get("map") or {}).get(str(code).strip())
     if not row:
         return None
     # 沿用舊快取時 _cached 把標記寫在 map 裡（map["stale"]）；資料庫備援寫在最上層
-    return {"date": d.get("date"), "stale": d.get("stale") is True or (d.get("map") or {}).get("stale") is True, "big_pct": row.get("big"), "k1000_pct": row.get("k1000"),
+    res = {"date": d.get("date"), "stale": d.get("stale") is True or (d.get("map") or {}).get("stale") is True, "big_pct": row.get("big"), "k1000_pct": row.get("k1000"),
             "small_pct": row.get("small"), "holders": row.get("holders"),
             "levels": "大戶＝400 張以上（集保分級 12–15）；千張大戶＝1,000 張以上（分級 15）；散戶＝10 張以下（分級 1–3）"}
+    try:
+        res["weeks"] = dispersion_weeks(code, res)
+    except Exception as e:               # 每週變化是附加資訊：算不出來就不列，不影響最新一週
+        logger.warning(f"dispersion_weeks {code}: {type(e).__name__}")
+        res["weeks"] = []
+    return res
 
 
 # ──────────────────── 董監事持股（內部人持股） ────────────────────
