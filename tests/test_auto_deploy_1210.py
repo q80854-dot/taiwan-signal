@@ -19,7 +19,7 @@ def tpe(y, m, d, h, mi):
 
 def ok_runs():
     return [{"name": n, "status": "completed", "conclusion": "success", "started_at": "2026-12-10T01:00:00Z"}
-            for n in ("pytest", "pip-audit", "bandit", "gitleaks")]
+            for n in ("pytest", "pip-audit", "browser", "bandit", "gitleaks")]
 
 
 class FakeGH:

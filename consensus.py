@@ -122,6 +122,19 @@ def return_corr(ra: Dict[str, float], rb: Dict[str, float], min_overlap: int = 4
     return pearson([ra[d] for d in common], [rb[d] for d in common])
 
 
+def corr_check(ra: Optional[Dict], rb: Optional[Dict], min_overlap: int = 40) -> Tuple[Optional[float], Optional[str], int]:
+    """★ 2026-12-26 S09：回傳 (相關係數, 無法評估的原因, 共同天數)。係數與 return_corr 完全相同；原因只供揭露，不影響挑選。
+    not_loaded＝沒有載入報酬（例如候選排在 60 檔之後）；no_data＝載入了但沒有日線；short_overlap＝共同天數不足；
+    zero_variance＝其中一檔報酬沒有變動。"""
+    if ra is None or rb is None:
+        return None, "not_loaded", 0
+    if not ra or not rb:
+        return None, "no_data", 0
+    n = len(set(ra) & set(rb))
+    c = return_corr(ra, rb, min_overlap)
+    return c, (None if c is not None else "short_overlap" if n < min_overlap else "zero_variance"), n
+
+
 def effective_n(n: int, mean_rho: Optional[float]) -> Optional[float]:
     """有效獨立部位數 n ／ [1 ＋ (n − 1)·ρ̄]：由等權組合變異數 σ²[1/n ＋ (1 − 1/n)ρ̄] 推得
     （Elton, Gruber, Brown & Goetzmann, Modern Portfolio Theory and Investment Analysis）。"""
@@ -178,12 +191,17 @@ def decide(slot_rows: Dict[str, Dict[str, Dict]], slots_done: List[str], final_s
     for r in elig:
         tk = r["ticker"]
         worst, worst_with = None, None
-        for other, ro in list(held_returns.items()) + [(p, returns.get(p) or {}) for p in picked]:
-            c = return_corr(returns.get(tk) or {}, ro, min_ov)
+        unknown, n_pairs = [], 0
+        for other, ro in list(held_returns.items()) + [(p, returns.get(p)) for p in picked]:
+            c, why, n_common = corr_check(returns.get(tk), ro, min_ov)
+            n_pairs += 1
+            if why:
+                unknown.append({"with": other, "reason": why, "n": n_common})
             if c is not None and (worst is None or c > worst):
                 worst, worst_with = c, other
         r["max_corr"] = round(worst, 3) if worst is not None else None
         r["max_corr_with"] = worst_with
+        r["corr_pairs"], r["corr_checked"], r["corr_unknown"] = n_pairs, n_pairs - len(unknown), unknown
         if worst is not None and worst > corr_max:
             r["eligible"] = False
             r["reason"] = "corr_high"
@@ -218,6 +236,9 @@ def decide(slot_rows: Dict[str, Dict[str, Dict]], slots_done: List[str], final_s
                "candidates": len(records), "eligible": len(elig), "picked": len(picked),
                "kendall_w": kendall_w(matrix) if len(common) >= 3 else None, "w_n": len(common),
                "adjacent_spearman": adj,
+               "corr_coverage": {"pairs": sum(r.get("corr_pairs") or 0 for r in elig),
+                                 "checked": sum(r.get("corr_checked") or 0 for r in elig),
+                                 "unknown": sum(len(r.get("corr_unknown") or []) for r in elig)},
                "mean_pair_corr": round(mean_rho, 3) if mean_rho is not None else None,
                "effective_n": effective_n(len(picked), mean_rho) if picked else None}
     return out, records, summary

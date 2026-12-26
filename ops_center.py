@@ -529,6 +529,7 @@ SLO_FINAL_WINDOW = 30             #    近 30 個交易日
 SLO_FINAL_MIN_DAYS = 20           #    至少 20 個交易日的紀錄才判定達成
 SLO_FINAL_LOOKBACK_DAYS = 75      #    往回找交易日的日曆天上限（過年長假也夠湊滿 30 個交易日）
 SLO_API_TARGET_MS = 3000          # ② 首頁主要 API p95
+SLO_API_VALID_PCT = 95.0          #    12/26 S16：有效回應率下限（只看延遲時，全部 5xx 或全部舊資料也會「達標」）
 SLO_API_MIN_N = 100               #    首頁 API 合計至少 100 次請求才判定達成
 SLO_API_ROUTE_MIN_N = 20          #    單一路由至少 20 次才拿它的 p95 判定（太少的 p95 不可靠）
 SLO_PUSH_TARGET_PCT = 98.0        # ③ 推播平台接受率
@@ -667,11 +668,21 @@ def slo_final(now: Optional[datetime] = None, history_fn: Optional[Callable] = N
 SLO_API_DAYS = 30                 #    2026-12-24 第一批：近 30 天跨部署累計
 
 
+def _valid_rates(status: Optional[Dict]) -> Optional[Dict]:
+    """12/26 S16：一支 API 的有效回應率。分母＝2xx＋沿用舊資料＋暫時沒有資料（503）＋5xx；4xx（未登入等）不算。
+    沒有分類紀錄回 None（不猜）。"""
+    s = status or {}
+    ok, stale = int(s.get("2xx") or 0), int(s.get("2xx_stale") or 0)
+    bad = int(s.get("5xx") or 0) + int(s.get("503_load_pending") or 0)
+    den = ok + stale + bad
+    return {"den": den, "ok": ok, "stale": stale, "bad": bad} if den else None
+
+
 def slo_home_api(perf: Optional[Dict] = None) -> Dict:
     """② 首頁主要 API 伺服器端 p95。2026-12-24 第一批起讀 mem_watch.perf_history()：近 30 天、跨部署相加
     （原本只有本次啟動後，重新部署就歸零）；資料庫讀不到時退回本次啟動後的統計並在期間欄註明。
     判定：任一支樣本足夠（≥20 次）且 p95 超過 3 秒＝未達成；六支都樣本足夠且都不超過、合計 ≥100 次＝達成；其餘資料不足。"""
-    r = _slo("home_api", "首頁主要 API p95", SLO_API_TARGET_MS, f"≤ {SLO_API_TARGET_MS / 1000:g} 秒，每支首頁 API 各自計算")
+    r = _slo("home_api", "首頁主要 API p95", SLO_API_TARGET_MS, f"≤ {SLO_API_TARGET_MS / 1000:g} 秒且有效回應率 ≥ {SLO_API_VALID_PCT:g}%，每支首頁 API 各自計算")
     period = None
     try:
         if perf is None:
@@ -726,6 +737,20 @@ def slo_home_api(perf: Optional[Dict] = None) -> Dict:
         r["reason"] = (f"累積中：{len(judged)}／{len(HOME_API_ROUTES)} 支達 {SLO_API_ROUTE_MIN_N} 次"
                        + (f"（還不夠：{'、'.join(short)}）" if short else "")
                        + f"；合計 {total} 次（至少 {SLO_API_MIN_N} 次）")
+    # ★ 2026-12-26 S16：延遲要和「回的是不是有效的新資料」一起看。任一支樣本足夠（≥20 次有分類）且有效率不到 95%＝未達成。
+    rates = {k: v for k, v in ((k, _valid_rates(x.get("status"))) for k, x in seen) if v}
+    if rates:
+        den = sum(v["den"] for v in rates.values())
+        r["valid_pct"] = _pct_floor(sum(v["ok"] for v in rates.values()), den)
+        r["stale_pct"] = _pct_floor(sum(v["stale"] for v in rates.values()), den)
+        r["error_pct"] = _pct_floor(sum(v["bad"] for v in rates.values()), den)
+        r["value_text"] += (f"；有效回應率 {r['valid_pct']:g}%（沿用舊資料 {r['stale_pct']:g}%、"
+                            f"錯誤或暫無資料 {r['error_pct']:g}%，{den} 次有分類）")
+        low = [k for k, v in rates.items()
+               if v["den"] >= SLO_API_ROUTE_MIN_N and not _ratio_meets(v["ok"], v["den"], SLO_API_VALID_PCT)]
+        if low:
+            r["status"] = "missed"
+            r["reason"] = f"有效回應率低於 {SLO_API_VALID_PCT:g}%：{'、'.join(low)}（延遲再快，回的不是有效的新資料就不算達成）"
     return r
 
 
@@ -746,8 +771,10 @@ def slo_push(now: Optional[datetime] = None) -> Dict:
         return r
     den = int(s.get("denominator") or 0)
     pend = int(s.get("pending") or 0)
-    r["n"] = den
-    r["n_text"] = f"{den} 則（逐收件人）" + (f"，另 {pend} 則還沒到終局，不計" if pend else "")
+    late = int(s.get("overdue_pending") or 0)      # 12/26 S16：卡住的推播不能只因「不算分母」就看不見
+    r["n"], r["overdue_pending"] = den, late
+    r["n_text"] = f"{den} 則（逐收件人）" + (f"，另 {pend} 則還沒到終局，不計" if pend else "") + \
+        (f"（其中 {late} 則已超過 30 分鐘）" if late else "")
     if not den:
         r["status"] = "insufficient"
         r["reason"] = "期間內沒有已到終局的訊號推播"
@@ -766,6 +793,9 @@ def slo_push(now: Optional[datetime] = None) -> Dict:
         r["reason"] = f"樣本 {den} 則（至少 {SLO_PUSH_MIN_N} 則才判定）"
     else:
         r["status"] = "met" if _ratio_meets(acc, den, SLO_PUSH_TARGET_PCT) else "missed"
+        if r["status"] == "met" and late and not _ratio_meets(acc, den + late, SLO_PUSH_TARGET_PCT):
+            r["status"] = "missed"
+            r["reason"] = f"有 {late} 則推播超過 30 分鐘沒有結果，把它們算成未送達就達不到目標"
     return r
 
 

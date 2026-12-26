@@ -748,6 +748,20 @@ def _valid_day(v) -> Optional[str]:
         return None
 
 
+PENDING_OVERDUE_MIN = 30
+
+
+def _is_overdue(created_at) -> bool:
+    """未到終局超過 30 分鐘＝逾時（推播正常在幾分鐘內有結果）。時間讀不懂也算逾時，不當成正常等待。"""
+    try:
+        t = datetime.fromisoformat(str(created_at))
+        if t.tzinfo is None:
+            t = t.replace(tzinfo=timezone.utc)
+        return (datetime.now(timezone.utc) - t).total_seconds() > PENDING_OVERDUE_MIN * 60
+    except Exception:
+        return True
+
+
 def ledger_summary(category: Optional[str] = "signal", since: Optional[str] = None,
                    until: Optional[str] = None, ensure: bool = True) -> Dict:
     """投遞帳本口徑的推播結果摘要（2026-12-21 外部審查 E11／R01）。
@@ -775,7 +789,7 @@ def ledger_summary(category: Optional[str] = "signal", since: Optional[str] = No
         where.append("substr(occurrence_key,1,10)<=?")
         args.append(until_d)
     has_resend = has_column("resend_of")
-    cols = "id, occurrence_key, status" + (", resend_of" if has_resend else "")
+    cols = "id, occurrence_key, status, created_at" + (", resend_of" if has_resend else "")
     q = f"SELECT {cols} FROM notification_deliveries" + (" WHERE " + " AND ".join(where) if where else "")
     with store._conn() as conn:
         rows = [dict(r) for r in conn.execute(q, tuple(args)).fetchall()]
@@ -786,7 +800,7 @@ def ledger_summary(category: Optional[str] = "signal", since: Optional[str] = No
     child_ok = {r.get("resend_of") for r in rows if r.get("resend_of") and r.get("status") == "accepted"}
     counts = {"accepted": 0, "unknown": 0, "rejected": 0, "pending": 0, "other": 0}
     detail: Dict[str, int] = {}
-    resolved = 0
+    resolved = overdue = 0
     for r in originals:
         st = r.get("status")
         if st != "accepted" and r.get("id") in child_ok:
@@ -796,10 +810,11 @@ def ledger_summary(category: Optional[str] = "signal", since: Optional[str] = No
             counts[st] += 1
         elif st in _PENDING_STATES:
             counts["pending"] += 1
+            overdue += _is_overdue(r.get("created_at"))     # 12/26 S16
         else:
             counts["other"] += 1
     den = counts["accepted"] + counts["unknown"] + counts["rejected"]
-    return dict(counts, category=category, since=since_d, until=until_d, total=len(originals),
+    return dict(counts, overdue_pending=overdue, category=category, since=since_d, until=until_d, total=len(originals),
                 status_detail=detail, resolved_by_resend=resolved, resend_rows=len(rows) - len(originals),
                 denominator=den, accept_rate=round(counts["accepted"] / den * 100, 1) if den else None,
                 basis="投遞帳本（逐收件人）",

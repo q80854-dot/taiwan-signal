@@ -1904,7 +1904,8 @@ def api_paper():
     會計，修正既有 realized 曲線高估的問題。純模擬、非實盤、需樣本累積。因含帳戶本金，限機主。"""
     try:
         import paper
-        return jsonify(paper.paper_report(limit=500))
+        r = paper.paper_report(limit=500)
+        return jsonify(r), (503 if r.get("unavailable") else 200)
     except Exception as e:
         logger.error(f"api_paper: {e}", exc_info=True)
         return jsonify({"error": "無法計算 Paper 帳戶"}), 500

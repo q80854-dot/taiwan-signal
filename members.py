@@ -480,13 +480,18 @@ def remove_alert(sub: str, code: str):
 def add_note(sub: str, kind: str, title: str, body: str, code: str = "") -> str:
     """寫一則會員站內通知，並把該會員超過 MAX_NOTES 的最舊通知清掉。回傳 note id。"""
     ensure_tables()
-    nid = secrets.token_hex(8)
     with _store()._conn() as conn:
-        conn.execute("INSERT INTO member_notes (id, sub, at, kind, title, body, code, read) VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
-                     (nid, sub, _now(), str(kind)[:20], str(title)[:120], str(body)[:400], str(code)[:12]))
-        conn.execute("DELETE FROM member_notes WHERE sub=? AND id NOT IN "
-                     "(SELECT id FROM member_notes WHERE sub=? ORDER BY at DESC LIMIT ?)",
-                     (sub, sub, MAX_NOTES))
+        return _insert_note(conn, sub, kind, title, body, code)
+
+
+def _insert_note(conn, sub: str, kind: str, title: str, body: str, code: str = "") -> str:
+    """在呼叫端的交易內寫通知（和觸發紀錄同進退，2026-12-26 S12）。"""
+    nid = secrets.token_hex(8)
+    conn.execute("INSERT INTO member_notes (id, sub, at, kind, title, body, code, read) VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
+                 (nid, sub, _now(), str(kind)[:20], str(title)[:120], str(body)[:400], str(code)[:12]))
+    conn.execute("DELETE FROM member_notes WHERE sub=? AND id NOT IN "
+                 "(SELECT id FROM member_notes WHERE sub=? ORDER BY at DESC LIMIT ?)",
+                 (sub, sub, MAX_NOTES))
     return nid
 
 
@@ -529,7 +534,7 @@ _SRC_ZH = {"mis": "證交所", "fugle": "富果", "cnyes": "鉅亨", "yahoo": "Y
 
 
 def _alert_prices(pairs, snap=None, network=True, today=None):
-    """到價提醒用的盤中價：code → (價格, 來源代號)。只收「今天」的成交價（開盤前 MIS 可能回上一交易日的價，Codex 12/04）。
+    """到價提醒用的盤中價：code → (價格, 來源代號, 成交時間或 None)。只收「今天」的成交價（開盤前 MIS 可能回上一交易日的價，Codex 12/04）。
     2026-12-24 站主指示：到價提醒要用盤中價判斷，MIS 從新加坡抓不到時改用備援。依序：
     ① 30 秒熱報價（MIS 或已通過核對的備援，45 秒內）；② 這一輪 5 分鐘全市場快照（MIS → 富果 → 鉅亨 → Yahoo，備援已逐檔核對）；
     ③ 前兩者都沒有的代號才直接問 MIS（network=False 時不對外抓）。"""
@@ -539,21 +544,21 @@ def _alert_prices(pairs, snap=None, network=True, today=None):
         import realtime
         for c, q in (realtime.hot_get(codes) or {}).items():
             if q.get("price") and q.get("date") == today:
-                out[c] = (float(q["price"]), q.get("hot_src") or "mis")
+                out[c] = (float(q["price"]), q.get("hot_src") or "mis", q.get("time"))
     except Exception as e:
         logger.warning(f"check_member_alerts: 熱報價讀取失敗 {type(e).__name__}")
     if snap:
         for key, src in (("quotes", "mis"), ("quotes_fugle", "fugle"), ("quotes_cnyes", "cnyes"), ("quotes_yahoo", "yahoo")):
             for c, row in (snap.get(key) or {}).items():
                 if c in codes and c not in out and row and row[0] and len(row) > 4 and row[4] == today:
-                    out[c] = (float(row[0]), src)
+                    out[c] = (float(row[0]), src, row[3])
     need = [(c, m) for c, m in pairs if c not in out]
     if need and network:
         try:
             import realtime
             for c, q in (realtime.fetch_mis(need) or {}).items():
                 if q and q.get("price") and q.get("date") == today:
-                    out[c] = (float(q["price"]), "mis")
+                    out[c] = (float(q["price"]), "mis", q.get("time"))
         except Exception as e:
             logger.warning(f"check_member_alerts: 取即時價失敗 {type(e).__name__}")
     return out
@@ -576,28 +581,37 @@ def check_member_alerts(snap=None, network=True) -> int:
         got = prices.get(r["code"])
         if not got:
             continue
-        price, src = got
+        price, src, traded_at = got
         try:
             fired = json.loads(r["fired"]) if r.get("fired") else {}
         except Exception:
             fired = {}
         name = r.get("name") or r["code"]
-        basis = f"現價 {price:g}（{_SRC_ZH.get(src, src)}盤中報價）"
+        # 2026-12-26 S13：寫出這個價是幾點成交的（冷門股的「現價」可能是很早以前的最後一筆）；來源沒給就照實說
+        basis = (f"現價 {price:g}（{_SRC_ZH.get(src, src)}盤中報價）"
+                 + (f"，成交時間 {traded_at}，" if traded_at else "，來源未提供成交時間，"))
         hit = None
         if r.get("target") and price >= r["target"] and fired.get("target") != today:
             hit = "target"
-            add_note(r["sub"], "price_up", f"🔔 {name}（{r['code']}）到目標價",
-                     f"{basis}已達你設定的目標價 {r['target']}。", r["code"])
+            note = ("price_up", f"🔔 {name}（{r['code']}）到目標價", f"{basis}已達你設定的目標價 {r['target']}。")
         elif r.get("stop") and price <= r["stop"] and fired.get("stop") != today:
             hit = "stop"
-            add_note(r["sub"], "price_down", f"⚠️ {name}（{r['code']}）跌破停損價",
-                     f"{basis}已跌破你設定的停損價 {r['stop']}。", r["code"])
+            note = ("price_down", f"⚠️ {name}（{r['code']}）跌破停損價", f"{basis}已跌破你設定的停損價 {r['stop']}。")
         if hit:
+            # ★ 2026-12-26 S12：先搶到「今天這個方向」的觸發權才寫通知，兩者同一個交易。熱報價（約每分鐘）與快照
+            # （每 5 分鐘）兩條路徑可能同時檢查，原本兩邊都讀到「還沒觸發」就各發一則。條件更新只有一邊會成功；
+            # 通知寫失敗時觸發紀錄一起回復，下一輪補發。會員剛改過設定（fired 已重設）時也不成立，下一輪用新門檻判斷。
             fired[hit] = today
-            with _store()._conn() as conn:
-                conn.execute("UPDATE member_alerts SET fired=? WHERE sub=? AND code=?",
-                             (json.dumps(fired), r["sub"], r["code"]))
-            sent += 1
+            try:
+                with _store()._conn() as conn:
+                    cur = conn.execute("UPDATE member_alerts SET fired=? WHERE sub=? AND code=? AND COALESCE(fired,'')=?",
+                                       (json.dumps(fired), r["sub"], r["code"], r.get("fired") or ""))
+                    if (cur.rowcount or 0) != 1:
+                        continue
+                    _insert_note(conn, r["sub"], *note, r["code"])
+                sent += 1
+            except Exception as e:
+                logger.warning(f"check_member_alerts: 通知寫入失敗，下一輪再試 {type(e).__name__}")
     if sent:
         logger.info(f"check_member_alerts: 發出 {sent} 則會員到價通知")
     return sent

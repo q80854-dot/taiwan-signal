@@ -42,7 +42,8 @@ def test_build_event_cases():
     assert "資料庫" in e["title"] and "對外資料來源連線" in e["title"]
     assert tarc_report.build_event("ok", False, True, []) == {"category": "fin_data", "fingerprint": "health-fail",
                                                               "resolved": True}
-    assert tarc_report.build_event("fail", False, False, ["x"]) == {"heartbeat": True}  # 持續異常、已通知過
+    # 12/26 S17：持續異常時每小時照送同一個指紋（原本只送心跳，第一則遺失 TARC 就一直以為正常）
+    assert tarc_report.build_event("fail", False, False, ["x"])["fingerprint"] == "health-fail"
     assert tarc_report.build_event("warn", False, False, []) == {"heartbeat": True}
 
 
@@ -84,7 +85,7 @@ def test_health_watch_reports_fail_then_recovery(monkeypatch, configured, sent):
     assert body["fingerprint"] == "health-fail" and "資料庫" in body["title"]
     assert "內部明細不送出" not in json.dumps(body, ensure_ascii=False)  # 只送名稱、不送明細
     app.job_health_watch()
-    assert sent[-1]["body"] == {"heartbeat": True}           # 已通知過的持續異常只送心跳
+    assert sent[-1]["body"]["fingerprint"] == "health-fail" and len(alerts) == 1   # 12/26 S17：持續異常照送現況；Telegram 不重複
     monkeypatch.setattr(health, "run_health", lambda: _h([], "ok"))
     app.job_health_watch()
     assert sent[-1]["body"].get("resolved") is True
