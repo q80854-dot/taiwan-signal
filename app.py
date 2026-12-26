@@ -593,7 +593,7 @@ def static_asset(name):
         r.headers["Cache-Control"] = "no-store"
         return r
     body, ctype = v
-    br = assets.brotli_of(name) if "br" in request.accept_encodings else None      # 12/27：預先壓好的版本（內容相同，傳輸約少 3 成）
+    br = assets.brotli_of(name) if request.accept_encodings.quality("br") > 0 else None      # 12/27：預先壓好的版本（內容相同，傳輸約少 3 成）
     r = Response(br or body, content_type=ctype)
     if br:
         r.headers["Content-Encoding"] = "br"
@@ -2840,6 +2840,54 @@ def _inst_rank_compute(flow, info=None):
             "dealer_missing": any(r["dealer"] is None for r in rows),
             "dealer_missing_codes": {r["code"]: r["sector"] for r in rows if r["dealer"] is None},
             "_meta_ok": meta_ok}
+
+
+INST_CUM_DAYS = (3, 5, 10, 20)
+_INST_CUM_CACHE = {}          # 天數 → (到期時間, 結果)；只存成功結果，每種身分 4 筆
+
+
+def _inst_cum_compute(n: int):
+    """最近 n 個連續交易日的法人買賣超累計（張，僅上市、不含 ETF）。中間缺任何一天就不湊合計，回報實際連續幾天。
+    資料庫只存有法人進出的股票；某檔在區間內少幾天，照實標出有資料的天數，不補 0。"""
+    from state_store import store
+    from stock_universe import build_live_universe
+    raw = store.get_inst_dates(limit=n + 1)
+    st_, meta = store.read_metas(["inst_partial"] + [f"inst_source:{d}" for d in raw])
+    if not raw or st_ != "ok":
+        return {"error": "法人資料暫時讀不到", "load_failed": True}
+    # 只抓到一部分的日子不算完整；轉載來源（FinMind）寫進來的日子只有站主可以用——兩種都當成缺那一天，不湊合計
+    bad = set(meta.get("inst_partial") or {})
+    if not research_access.allowed():
+        bad |= {d for d in raw if (meta.get(f"inst_source:{d}") or {}).get("source") == "finmind"}
+    dates = [d for d in raw if d not in bad]
+    if not dates:
+        return {"days": n, "date": None, "have": 0, "insufficient": True, "missing_day": raw[0]}
+    chain, gap = _inst_trading_chain(dates)
+    if len(chain) < n:
+        return {"days": n, "date": chain[0], "have": len(chain), "insufficient": True, "missing_day": gap}
+    chain = chain[:n]
+    tot = store.get_inst_sums(chain)
+    if not tot:
+        return {"error": "法人資料暫時讀不到", "load_failed": True}
+    px = {s.get("code"): s for s in build_live_universe(include_backup=True)}
+    rows = []
+    for r in tot:
+        u = px.get(r["code"]) or {}
+        if u.get("is_etf") or not u.get("close"):
+            continue
+        f, t, a = int(r["f"] or 0), int(r["t"] or 0), int(r["a"] or 0)
+        rows.append({"code": r["code"], "name": u.get("name"), "sector": u.get("sector") or "", "close": u.get("close"),
+                     "change_pct": u.get("change_pct"), "backup": bool(u.get("live_source")),
+                     "backup_src": _BK_SRC.get(u.get("live_source")),
+                     "foreign": f, "trust": t, "dealer": a - f - t, "total": a, "n_days": int(r["n"])})
+    from collections import Counter
+    pd_ = Counter((px.get(r["code"]) or {}).get("quote_date") for r in rows if (px.get(r["code"]) or {}).get("quote_date"))
+    out = {"days": n, "date": chain[0], "from": chain[-1], "px_date": pd_.most_common(1)[0][0] if pd_ else None,
+           "n": len(rows), "source": "證交所三大法人買賣超日報，逐日累加（僅上市，單位：張）"}
+    for k in ("foreign", "trust", "dealer", "total"):
+        out[k + "_buy"] = sorted((r for r in rows if r[k] > 0), key=lambda r: -r[k])[:20]
+        out[k + "_sell"] = sorted((r for r in rows if r[k] < 0), key=lambda r: r[k])[:20]
+    return out
 
 
 import threading as _th

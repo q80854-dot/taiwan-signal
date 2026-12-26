@@ -245,6 +245,25 @@ def api_market_inst_rank():
     備援來源照實標示；⑤法人資料讀不到回 503＋load_failed，不回空榜；錯誤訊息不回傳內部例外內容。"""
     import time as _t
     try:
+        nd = int(request.args.get("days") or 1)
+    except ValueError:
+        nd = 1
+    if nd in _core.INST_CUM_DAYS:                # 12/27：多日累計（其他值一律當單日）
+        key = (nd, _core.intraday_access.role_tag(), _core.research_access.allowed())          # 價格欄是否含盤中值依看的人不同
+        with _core._INST_RANK_LOCK:
+            hit = _core._INST_CUM_CACHE.get(key)
+            if hit and _t.time() < hit[0]:
+                return jsonify(hit[1])
+            try:
+                resp = _core._inst_cum_compute(nd)
+            except Exception as e:
+                _core.logger.warning(f"api_market_inst_rank days={nd}: {type(e).__name__}")
+                resp = {"load_failed": True}
+            if resp.get("load_failed"):
+                return jsonify({"error": "法人排行暫時無法取得", "load_failed": True}), 503
+            _core._INST_CUM_CACHE[key] = (_t.time() + 60, resp)
+            return jsonify(resp)
+    try:
         from data_fetcher import fetch_institutional_flow_info_web
         # 12/06 fetch5：資料與它的資料日／來源／stale 出自同一個快取項目一起回傳（不另外查最近一次抓取狀態）
         # 12/20 載入效能：最多等 5 秒（背景繼續抓），等不到先回已存的資料（標原資料日期與 stale），沒有就 503
@@ -255,6 +274,9 @@ def api_market_inst_rank():
         flow = {}
     if not flow:
         return jsonify({"error": "法人資料暫時讀不到", "load_failed": True}), 503
+    if info.get("source") == "finmind" and not _core.research_access.allowed():      # 12/27：轉載備援只供站主，會員等官方資料
+        _core.protect.skip_shared_cache()
+        return jsonify({"error": "官方法人資料暫時讀不到", "load_failed": True}), 503
     c = _core._INST_RANK_CACHE
     mk = (info.get("date"), info.get("source"), bool(info.get("stale")),     # 同一份資料、同一組標示才算命中（UI5 合併審查 12/06）
           _core.intraday_access.role_tag())          # 12/22：價格欄是否含盤中即時值依看的人不同，分開存

@@ -231,8 +231,15 @@ def official_inst(limit: int = 10, before: Optional[str] = None, fetch=transport
 
 
 def rev_differs(a, b) -> bool:
-    """公開資訊觀測站的網頁把百分比無條件捨去到小數兩位（10.5399 → 10.53），OpenAPI 給完整小數；差不到 0.01 是同一個數字。"""
-    return (a is None) != (b is None) or (a is not None and abs(float(a) - float(b)) >= 0.0101)
+    """a＝資料庫、b＝公開資訊觀測站網頁。網頁把百分比捨去到小數兩位（10.5399 → 10.53），OpenAPI 給完整小數；
+    資料庫的值照樣捨去後和網頁相同就是同一個數字（負數兩種捨去方向都算），10.54 對 10.53 仍算不同。"""
+    from decimal import ROUND_DOWN, ROUND_FLOOR, Decimal
+    if a is None or b is None:
+        return (a is None) != (b is None)
+    if abs(float(a) - float(b)) < 0.005:
+        return False
+    x, y = Decimal(str(a)), Decimal(str(b))
+    return y not in (x.quantize(Decimal("0.01"), ROUND_DOWN), x.quantize(Decimal("0.01"), ROUND_FLOOR))
 
 
 def rev_changed(rows: Optional[List[Dict]]) -> List[Dict]:

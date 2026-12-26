@@ -22,7 +22,7 @@ import time
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 from functools import wraps
-from typing import Optional
+from typing import Dict, List, Optional
 
 import requests
 from flask import Blueprint, g, jsonify, redirect, request
@@ -320,11 +320,16 @@ def items_of(sub: str, grp: str):
     return [dict(r) for r in rows]
 
 
+def _lock_group(conn, sub: str, grp: str) -> bool:
+    """鎖住這個清單到交易結束（兩個分頁同時加股票時，100 檔上限才算得準）；清單不存在回 False。"""
+    return (conn.execute("UPDATE member_groups SET sub=sub WHERE sub=? AND grp=?", (sub, grp)).rowcount or 0) > 0
+
+
 def add_item(sub: str, grp: str, code: str, name: str, market: str) -> str:
     """回傳 ok／group_missing／full。"""
     ensure_tables()
     with _store()._conn() as conn:
-        if not conn.execute("SELECT 1 FROM member_groups WHERE sub=? AND grp=?", (sub, grp)).fetchone():
+        if not _lock_group(conn, sub, grp):
             return "group_missing"
         n = conn.execute("SELECT COUNT(*) AS n FROM member_watch WHERE sub=? AND grp=?", (sub, grp)).fetchone()["n"]
         have = conn.execute("SELECT 1 FROM member_watch WHERE sub=? AND grp=? AND code=?", (sub, grp, code)).fetchone()
@@ -333,6 +338,28 @@ def add_item(sub: str, grp: str, code: str, name: str, market: str) -> str:
         conn.execute("INSERT INTO member_watch (sub, grp, code, name, market, added_at) VALUES (?, ?, ?, ?, ?, ?) "
                      "ON CONFLICT (sub, grp, code) DO NOTHING", (sub, grp, code, name, market, _now()))
     return "ok"
+
+
+def add_items(sub: str, grp: str, stocks: List[Dict]) -> Optional[Dict]:
+    """一次加入多檔（同一筆交易）。回傳 {added, already, full}（代號清單）；清單不存在回 None。順序照傳入的，滿了就停。"""
+    ensure_tables()
+    out = {"added": [], "already": [], "full": []}
+    with _store()._conn() as conn:
+        if not _lock_group(conn, sub, grp):
+            return None
+        have = {r["code"] for r in conn.execute("SELECT code FROM member_watch WHERE sub=? AND grp=?", (sub, grp)).fetchall()}
+        for s in stocks:
+            c = s["code"]
+            if c in have:
+                out["already"].append(c)
+            elif len(have) >= MAX_PER_GROUP:
+                out["full"].append(c)
+            else:
+                conn.execute("INSERT INTO member_watch (sub, grp, code, name, market, added_at) VALUES (?, ?, ?, ?, ?, ?) "
+                             "ON CONFLICT (sub, grp, code) DO NOTHING", (sub, grp, c, s.get("name", ""), s.get("market", ""), _now()))
+                have.add(c)
+                out["added"].append(c)
+    return out
 
 
 def remove_item(sub: str, grp: str, code: str):
@@ -2323,6 +2350,20 @@ def my_watch_add():
     j = request.get_json(silent=True) or {}
     code = str(j.get("code", "")).strip().upper()
     grp = _clean_group(j.get("grp")) or DEFAULT_GROUP
+    if isinstance(j.get("codes"), list):          # 12/27：一次貼上多個代號；check=true 只查名稱、不寫入
+        want = list(dict.fromkeys(str(c).strip().upper() for c in j["codes"][:300] if isinstance(c, (str, int))))
+        want = [c for c in want if _CODE_RE.match(c)]
+        uni = {x.get("code"): x for x in build_full_universe()}
+        ok = [{"code": c, "name": uni[c].get("name", ""), "market": uni[c].get("market", "")} for c in want if c in uni]
+        if j.get("check"):
+            return jsonify({"items": [{"code": s["code"], "name": s["name"]} for s in ok],
+                            "unknown": sum(1 for c in want if c not in uni)})
+        if not ok:
+            return jsonify({"error": "沒有找到可以加入的股票代號"}), 400
+        r = add_items(request.member["sub"], grp, ok)
+        if r is None:
+            return jsonify({"error": "找不到這個清單"}), 404
+        return jsonify({"ok": True, **r})
     if not _CODE_RE.match(code):
         return jsonify({"error": "代號格式不正確"}), 400
     s = next((x for x in build_full_universe() if x.get("code") == code), None)
