@@ -31,6 +31,8 @@ function clearPrivateState(){
   _sessGen++;
   try{_mw.data=null;}catch(e){}try{_cp.s={};_cp.hit=[];_insNav=null;setHtml('gs-dd','');document.getElementById('gs-dd').classList.remove('on');}catch(e){}try{v5DrClear();_lay={st:'',items:[],rev:0,local:false,msg:'',busy:false};}catch(e){}
   try{clearTimeout(MyPrefs._t);MyPrefs._ok=false;MyPrefs._server=null;MyPrefs._dirty=null;f7SvDraw();}catch(e){}
+  try{recClear();}catch(e){}
+  try{mkbDraw(null);}catch(e){}   /* 市場列：站主才有的指數不留給下一個登入的人 */
   _wl=[];setEl('wl-count-badge',0);
   try{clearInterval(_wlx.t);Object.assign(_wlx,{row:null,news:null,newsAt:0,code:null});}catch(e){}
   try{_events=[];updateEvBadge();}catch(e){}

@@ -809,7 +809,13 @@ def api_calendar():
             hol = tw_holiday_calendar()
         except Exception:
             hol = None
-        return jsonify({"ex": ex, "watch": wt, "revenue": rv, "holidays": hol})
+        try:   # 2026-12-27 法說會：取自本站已存檔的官方重大訊息；讀不到回 None，前端照實說明
+            import material_news as _mn
+            conf = _mn.conferences_cached()
+        except Exception as e:
+            _core.logger.warning(f"calendar conferences: {type(e).__name__}")
+            conf = None
+        return jsonify({"ex": ex, "watch": wt, "revenue": rv, "holidays": hol, "conferences": conf})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 

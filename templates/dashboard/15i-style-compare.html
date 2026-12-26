@@ -50,4 +50,32 @@ button.ic-tc{cursor:pointer}button.ic-tc:hover{filter:brightness(.94)}button.ic-
 .k6-t .k6-h{display:inline-flex;align-items:center;justify-content:flex-end;gap:3px;min-height:32px;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer;white-space:nowrap}
 .k6-t .k6-h i{width:9px;font-size:9px;font-style:normal}
 @media(max-width:640px){#ins-nav .btn,.k6-t .k6-h{min-height:44px}}
+/* 2026-12-27 頂部市場列 */
+.mkb{flex-shrink:0;display:flex;align-items:stretch;gap:0;padding:0 16px;background:var(--s1);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.mkb[hidden],.body:has(#page-overview.on) .mkb{display:none}.mkb::-webkit-scrollbar{display:none}
+.mkb button{flex:none;display:inline-flex;align-items:baseline;gap:7px;min-height:34px;padding:8px 12px;border:0;background:none;color:var(--ink);font:400 12.5px/18px var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer}
+.mkb button+button{position:relative}.mkb button+button:before{content:'';position:absolute;left:0;top:11px;bottom:11px;border-left:1px solid var(--line)}
+.mkb .mkb-d{flex:none;align-self:center;padding:0 4px 0 12px;font:400 12px/18px var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap}
+.mkb button:hover{background:var(--s2)}.mkb button:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.mkb span{color:var(--t2)}.mkb b{font-weight:600}.mkb em{font-style:normal;font-weight:500}.mkb small{font-size:12px;color:var(--t3)}
+.mkb .up{color:var(--up)}.mkb .down{color:var(--down)}
+@media(max-width:640px){html:not(.force-desktop) .mkb{padding:0}html:not(.force-desktop) .mkb button{min-height:44px;padding:13px 8px;gap:5px}html:not(.force-desktop) .mkb .mkb-d{padding:0 2px 0 12px}}
+/* 2026-12-27 我的紀錄（筆記、持股成本） */
+.rec-k{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}.rec-k small{color:var(--t3)}
+.rec-n{margin:0 0 10px;font:400 14px/22px var(--sans);white-space:pre-wrap;overflow-wrap:anywhere}
+.rec-f{display:block;margin:0;font:400 12px/18px var(--sans);color:var(--t3)}
+#rec-list:not(:empty){margin-bottom:14px}#rec-box:not(:empty){margin:12px 0}
+.rec-l>summary{position:relative;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding:14px 44px 14px 18px;min-height:44px;cursor:pointer;font:600 14px/20px var(--sans);list-style:none}
+.rec-l>summary::-webkit-details-marker{display:none}.rec-l>summary:after{content:'';width:7px;height:7px;position:absolute;right:20px;top:20px;border:solid var(--t3);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}.rec-l[open]>summary:after{transform:rotate(225deg)}
+.rec-l>summary small,.rec-l td small{font:400 12px/16px var(--sans);color:var(--t3)}.rec-l td small{display:block}.rec-l b,.rec-l td{font-variant-numeric:tabular-nums}
+.rec-s{overflow-x:auto;padding:0 18px}.rec-l .rec-f{padding:10px 18px 16px}.rec-l td.r,.rec-l th.r{text-align:right;white-space:nowrap}
+.rec-a{display:block;min-height:44px;padding:4px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;white-space:nowrap}
+.rec-l .up,.rec-c .up,.rec-l td.rec-pl.up,.rec-l td.rec-pl.up small{color:var(--up)}.rec-l .down,.rec-c .down,.rec-l td.rec-pl.down,.rec-l td.rec-pl.down small{color:var(--down)}.rec-l .rec-s2{display:none}
+#rec-modal textarea{width:100%;box-sizing:border-box;min-height:120px;padding:10px 12px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--ink);font:400 16px/24px var(--sans);resize:vertical}
+#rec-modal label small{float:right;color:var(--t3);font-weight:400}.rec-2{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}.rec-m{margin:8px 0;font:500 13px/20px var(--sans);color:var(--alert)}
+@media(max-width:640px){.rec-l .rec-w{display:none}.rec-l .rec-s2{display:block}.rec-k{grid-template-columns:1fr 1fr}.rec-s{padding:0 12px}.rec-2{grid-template-columns:1fr}}
+/* 2026-12-27：深色模式的 --navy 是淺色，提示訊息原本變成白底白字；文字與底色固定用相反的一對 */
+.toast{background:var(--ink);color:var(--s1)}
+/* 2026-12-27 財經日曆：法說會 */
+.c7-ev[data-c="conf"]{--cc:#0e8f8a}.c27-a{display:block;padding:0;border:0;background:none;color:inherit;font:500 14px/22px var(--sans);text-align:left;cursor:pointer}.c27-a .o-mono{font-size:12px;color:var(--t3)}
 </style>
