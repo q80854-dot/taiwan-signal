@@ -5049,6 +5049,10 @@ html.force-mobile[data-theme] body #lr-progress.lr-kpg{grid-template-columns:rep
           <p>・<b>市場脈動</b>：五個來源各自顯示，一個慢不再擋住整塊。</p>
           <p>・<b>問題回報</b>：Telegram 只送類別與案件編號，不再附會員姓名與內容；請到「回報管理」看內容。隱私說明已同步。</p>
           <p>・<b>自動部署</b>：瀏覽器測試缺少或被略過時也不會放行。</p>
+          <p><b>2026-12-26（抓取監控：假日誤報）</b></p>
+          <p>・<b>期交所四項資料</b>：「應有日期」改看官方休市表（含颱風休市）。原本只排除週末，12/25 休市後一直等不存在的 12/25 資料，把正確的 12/24 列成「只拿到舊日期」。</p>
+          <p>・<b>需要你處理</b>：某個來源失敗，但別的來源已拿到應有日期的資料時，改列到下方「其他來源已供應」，不再要你處理；被站方擋下後的冷卻期沒有連線，不再累計次數。</p>
+          <p>・<b>維運中心</b>：管理密碼的設定說明不再被保護機制整段換成「系統暫時無法取得資料」。</p>
           <p><b>2026-12-26（會員只看公開資料：第一批）</b></p>
           <p>・<b>依你的規則</b>：資料收集的部分你可以全部拿來分析、訓練；會員只看得到公開資料與有開放授權的資料。這次先收掉三處直接顯示研究級來源的內容。</p>
           <p>・<b>會員與訪客不再看到</b>：①首頁「全球市場」卡的美股、VIX、美元指數、黃金、比特幣（卡片改名「市場概況」，只留加權、上櫃、外資動向）；②「市場」頁的國際指數列與「國際市場」卡；③「市場環境」頁的 VIX 數值；④個股研究的分析師共識。原位置顯示「來源條款不開放對外提供，目前只供站主研究使用」，不會顯示成缺值或讀取失敗。</p>
@@ -13857,7 +13861,7 @@ const _CRW_H={ok:'正常',warn:'需留意',fail:'異常',unknown:'未評估'};
 const _CRW_HOST={ok:'正常',warn:'不穩',down:'中斷',limited:'額度已滿',unknown:'還沒連過'};
 const _CRW_CAD={daily:'每日',intraday:'盤中',monthly:'每月',quarterly:'每季',weekly:'每週',yearly:'每年',event:'有事件時'};
 const _CRW_LV={high:'優先處理',mid:'留意',low:'觀察中'};
-const _CRW_INC={open:'處理中',ack:'已知道',resolved:'已恢復'};
+const _CRW_INC={open:'處理中',ack:'已知道',resolved:'已恢復',covered:'其他來源已供應'};
 const _CRW_KIND={blocked:'被站方驗證擋下',bad:'內容格式不對',error:'連線失敗或逾時',empty:'試抓時還沒公布',stale:'只拿到舊日期',invalid:'校驗不通過'};
 let _crwBusy=false,_crwLast=null,_crwF='all',_crwRetry=0,_crwTab='infl',_crwDrawerKey=null,_crwDrawerFrom=null;
 function _crwTime(t,withDate){if(!t)return '—';const d=new Date(Number(t)*1000);if(isNaN(d))return '—';
@@ -13939,10 +13943,11 @@ function _crwSlo(d){const el=document.getElementById('crw-slo');if(!el)return;
 
 function _crwIncCard(x){const done=x.state!=='open';const fb=x.feedback;
   const facts=[`${x.days} 天、累計 ${x.count} 次`,`第一次 ${_crwTime(x.opened_at)}`,`最近 ${_crwTime(x.last_at)}（${_crwAgo(x.last_at)}）`];
+  if(x.covered_by)facts.push(`目前由 ${x.covered_by} 供應，資料是最新的`);
   if(x.resolved_at)facts.push(`${_crwTime(x.resolved_at)} 恢復`);
   return `<li class="crw-card" data-lv="${done?'done':escH(x.level)}">`
     +`<div class="crw-ct"><b>${escH(x.item_name)}</b><span class="mut">${escH(x.source_name)}・${escH(_CRW_KIND[x.kind]||x.kind)}</span>`
-    +`<span class="crw-lvl">${done?_crwSt(x.state==='resolved'?'resolved':'ack',_CRW_INC[x.state]):escH(_CRW_LV[x.level]||'')}</span></div>`
+    +`<span class="crw-lvl">${done?_crwSt(x.state==='ack'?'ack':'resolved',_CRW_INC[x.state]||x.state):escH(_CRW_LV[x.level]||'')}</span></div>`
     +`<div class="crw-facts">${facts.map(f=>'<span>'+escH(f)+'</span>').join('')}</div>`
     +(x.err?`<div class="crw-err">最近錯誤：${escH(x.err)}</div>`:'')
     +(x.advice?`<div class="crw-nx">下一步：${escH(x.advice)}</div>`:'')
@@ -13956,8 +13961,8 @@ function _crwIncidents(d){const el=document.getElementById('crw-inc');if(!el)ret
   const open=all.filter(x=>!x.hidden),rest=all.filter(x=>x.hidden);
   document.getElementById('crw-inc-n').textContent=open.length?`${open.length} 件待處理`:'';
   let h=open.length?'<ul class="crw-cards">'+open.map(_crwIncCard).join('')+'</ul>'
-    :'<p class="crw-none">目前沒有需要處理的事。'+(rest.length?'最近的異常都已恢復或你已確認過，在下方可以看到。':'近 3 天沒有失敗紀錄。')+'</p>';
-  if(rest.length)h+=`<details class="crw-more"><summary>已恢復或已確認的（${rest.length}）</summary><ul class="crw-cards">${rest.map(_crwIncCard).join('')}</ul></details>`;
+    :'<p class="crw-none">目前沒有需要處理的事。'+(rest.length?'最近的異常都已恢復、已有其他來源供應，或你已確認過，在下方可以看到。':'近 3 天沒有失敗紀錄。')+'</p>';
+  if(rest.length)h+=`<details class="crw-more"><summary>已恢復、其他來源已供應或已確認的（${rest.length}）</summary><ul class="crw-cards">${rest.map(_crwIncCard).join('')}</ul></details>`;
   el.innerHTML=h;}
 
 function _crwPropCard(p,done){

@@ -7,7 +7,7 @@ const _CRW_H={ok:'正常',warn:'需留意',fail:'異常',unknown:'未評估'};
 const _CRW_HOST={ok:'正常',warn:'不穩',down:'中斷',limited:'額度已滿',unknown:'還沒連過'};
 const _CRW_CAD={daily:'每日',intraday:'盤中',monthly:'每月',quarterly:'每季',weekly:'每週',yearly:'每年',event:'有事件時'};
 const _CRW_LV={high:'優先處理',mid:'留意',low:'觀察中'};
-const _CRW_INC={open:'處理中',ack:'已知道',resolved:'已恢復'};
+const _CRW_INC={open:'處理中',ack:'已知道',resolved:'已恢復',covered:'其他來源已供應'};
 const _CRW_KIND={blocked:'被站方驗證擋下',bad:'內容格式不對',error:'連線失敗或逾時',empty:'試抓時還沒公布',stale:'只拿到舊日期',invalid:'校驗不通過'};
 let _crwBusy=false,_crwLast=null,_crwF='all',_crwRetry=0,_crwTab='infl',_crwDrawerKey=null,_crwDrawerFrom=null;
 function _crwTime(t,withDate){if(!t)return '—';const d=new Date(Number(t)*1000);if(isNaN(d))return '—';
@@ -89,10 +89,11 @@ function _crwSlo(d){const el=document.getElementById('crw-slo');if(!el)return;
 
 function _crwIncCard(x){const done=x.state!=='open';const fb=x.feedback;
   const facts=[`${x.days} 天、累計 ${x.count} 次`,`第一次 ${_crwTime(x.opened_at)}`,`最近 ${_crwTime(x.last_at)}（${_crwAgo(x.last_at)}）`];
+  if(x.covered_by)facts.push(`目前由 ${x.covered_by} 供應，資料是最新的`);
   if(x.resolved_at)facts.push(`${_crwTime(x.resolved_at)} 恢復`);
   return `<li class="crw-card" data-lv="${done?'done':escH(x.level)}">`
     +`<div class="crw-ct"><b>${escH(x.item_name)}</b><span class="mut">${escH(x.source_name)}・${escH(_CRW_KIND[x.kind]||x.kind)}</span>`
-    +`<span class="crw-lvl">${done?_crwSt(x.state==='resolved'?'resolved':'ack',_CRW_INC[x.state]):escH(_CRW_LV[x.level]||'')}</span></div>`
+    +`<span class="crw-lvl">${done?_crwSt(x.state==='ack'?'ack':'resolved',_CRW_INC[x.state]||x.state):escH(_CRW_LV[x.level]||'')}</span></div>`
     +`<div class="crw-facts">${facts.map(f=>'<span>'+escH(f)+'</span>').join('')}</div>`
     +(x.err?`<div class="crw-err">最近錯誤：${escH(x.err)}</div>`:'')
     +(x.advice?`<div class="crw-nx">下一步：${escH(x.advice)}</div>`:'')
@@ -106,8 +107,8 @@ function _crwIncidents(d){const el=document.getElementById('crw-inc');if(!el)ret
   const open=all.filter(x=>!x.hidden),rest=all.filter(x=>x.hidden);
   document.getElementById('crw-inc-n').textContent=open.length?`${open.length} 件待處理`:'';
   let h=open.length?'<ul class="crw-cards">'+open.map(_crwIncCard).join('')+'</ul>'
-    :'<p class="crw-none">目前沒有需要處理的事。'+(rest.length?'最近的異常都已恢復或你已確認過，在下方可以看到。':'近 3 天沒有失敗紀錄。')+'</p>';
-  if(rest.length)h+=`<details class="crw-more"><summary>已恢復或已確認的（${rest.length}）</summary><ul class="crw-cards">${rest.map(_crwIncCard).join('')}</ul></details>`;
+    :'<p class="crw-none">目前沒有需要處理的事。'+(rest.length?'最近的異常都已恢復、已有其他來源供應，或你已確認過，在下方可以看到。':'近 3 天沒有失敗紀錄。')+'</p>';
+  if(rest.length)h+=`<details class="crw-more"><summary>已恢復、其他來源已供應或已確認的（${rest.length}）</summary><ul class="crw-cards">${rest.map(_crwIncCard).join('')}</ul></details>`;
   el.innerHTML=h;}
 
 function _crwPropCard(p,done){
