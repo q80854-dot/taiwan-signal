@@ -6,6 +6,8 @@ import members
 import official_pack
 from tests._appsrc import dashboard_part
 
+pytestmark = pytest.mark.usefixtures("settled_pack")
+
 
 @pytest.fixture
 def no_finmind(monkeypatch):

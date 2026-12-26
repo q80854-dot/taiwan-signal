@@ -308,6 +308,9 @@ def pytest_terminal_summary(terminalreporter):
                                     + ("（略過＝未驗證）" if s["skipped"] else ""))
 
 
+_LEFT_PACKS = []          # 前面測試留在背景、還沒抓完的個股資料包（見 settled_pack）
+
+
 @pytest.fixture(autouse=True)
 def _req_budget_isolation():
     """2026-12-20 載入效能（req_budget）：網頁等待上限與背景單一航班是模組層狀態。
@@ -317,6 +320,7 @@ def _req_budget_isolation():
         import req_budget
         req_budget.SCALE = 1000.0
         with req_budget._LOCK:
+            _LEFT_PACKS[:] = [f for f in _LEFT_PACKS + [f for k, f in req_budget._INFLIGHT.items() if k.startswith("fmstock")] if not f.done()]
             req_budget._INFLIGHT.clear()
     except Exception:
         req_budget = None
@@ -338,3 +342,12 @@ def _req_budget_isolation():
     yield
     if req_budget is not None:
         req_budget.SCALE = 1000.0
+
+
+@pytest.fixture
+def settled_pack(_req_budget_isolation):
+    """等前面測試（多半是瀏覽器測試）留在背景的個股資料包抓完再開始：它會寫同一份 official_pack 快取，
+    中途寫入會讓後面的測試讀到別人的結果（12/27）。"""
+    import concurrent.futures as cf
+    cf.wait(_LEFT_PACKS, timeout=120)
+    yield

@@ -5,7 +5,7 @@
 import os
 from typing import Dict, List, Optional
 
-from . import barwatch, catalog, observe, prof, store
+from . import audit as _audit, barwatch, catalog, observe, prof, store
 
 RECENT = 10
 
@@ -40,6 +40,7 @@ def audit(s: Optional[Dict]) -> Optional[Dict]:
     bars, close = loc.get("bars") or {}, loc.get("close") or {}
     inst = s.get("inst")
     ok = [r for r in inst or [] if "error" not in r]
+    brief = _audit.inst_brief(ok)
     scopes = [x for x in s.get("inst_scope") or [] if x]
     return {
         "done": s.get("done"), "local_at": s.get("local_at"),
@@ -52,6 +53,7 @@ def audit(s: Optional[Dict]) -> Optional[Dict]:
             "compared": len(ok), "failed": len({r["date"] for r in inst if "error" in r} - {r["date"] for r in ok}),
             "days_affected": sum(1 for r in ok if r["missing"] or r["extra"] or r["changed"]),
             "missing": sum(len(r["missing"]) for r in ok), "changed": sum(len(r["changed"]) for r in ok),
+            "real": brief["real"], "near": brief["near"], "top": [{k: d[k] for k in ("date", "missing", "real")} for d in brief["top"]],
             "extra": sum(len(r["extra"]) for r in ok),
             "scope": {k: sum(x.get(k) or 0 for x in scopes) for k in ("shadow_rows", "shadow_closed", "signals")} if scopes else None},
         "revenue": [{"period": r["period"], "error": r.get("error"), "official": r.get("official"), "db": r.get("db"),

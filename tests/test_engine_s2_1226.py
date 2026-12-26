@@ -359,6 +359,19 @@ def test_owner_report_audit_counts_and_unknown_parts():
     assert i["scope"] == {"shadow_rows": 3, "shadow_closed": 1, "signals": 0} and report.audit(s)["bars"] is None
 
 
+def test_audit_separates_rounding_from_real_differences(caplog):
+    from engine import report
+    ch = lambda c, a, b: {"code": c, "db": a, "official": b}
+    det = [{"date": "2026-10-01", "missing": [], "extra": [], "changed": [ch("1", [1, 0, -1], [2, 0, -2]), ch("2", [5, 0, 5], [9, 0, 9])]},
+           {"date": "2026-11-02", "missing": ["7", "8", "9"], "extra": [], "changed": []}, {"date": "2026-11-03", "error": "timeout"}]
+    i = report.audit({"local": {}, "inst": det})["inst"]
+    assert (i["changed"], i["near"], i["real"]) == (2, 1, 1)
+    assert i["top"] == [{"date": "2026-11-02", "missing": 3, "real": 0}, {"date": "2026-10-01", "missing": 0, "real": 1}]
+    store.set_meta(audit.META, {"local": {"x": 1}, "inst": det, "inst_done": True, "done": "t"})       # 已完成的也補整理一次
+    assert audit.step()["inst_brief"]["near"] == 1 and store.get_meta(audit.META, None)["inst_brief"]["real"] == 1
+    store.set_meta(audit.META, {})
+
+
 def test_owner_panel_is_owner_only():
     import assets
     from tests._appsrc import dashboard_part
