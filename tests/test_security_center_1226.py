@@ -94,7 +94,7 @@ def test_snapshot_has_no_ip_and_flags_issues(mem, monkeypatch):
     assert d["guard"]["banned_now"] == 1 and d["member_fail_24h"] == 99
     assert d["level"] in ("warn", "alert") and any("封鎖" in i["text"] for i in d["issues"])
     keys = {c["key"] for c in d["controls"]}
-    assert {"admin_password", "member_login", "trading"} <= keys
+    assert {"admin_pw", "member_login", "trading"} <= keys
 
 
 def test_snapshot_db_failure_is_dash_not_zero(mem, monkeypatch):
