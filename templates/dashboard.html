@@ -3870,11 +3870,14 @@ html[data-theme] #page-watchlist .mw-tab.on small{color:inherit!important;opacit
 #ad-recon{font-size:13px;line-height:1.7;color:var(--t2)}
 #ad-recon h4{margin:18px 0 6px;font-size:14px;color:var(--t1)}#ad-recon h5{margin:12px 0 4px;font-size:13px;color:var(--t1)}
 #ad-recon p{margin:4px 0 8px;max-width:68em}#ad-recon .rc-why{font-size:12px;color:var(--t3)}
-#ad-recon .rc-sc{overflow-x:auto}#ad-recon .rc-t{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
-#ad-recon .rc-t :is(th,td){padding:7px 10px 7px 0;text-align:left;border-bottom:1px solid var(--line);font-weight:400;white-space:nowrap;color:var(--t2)}
-#ad-recon .rc-t tbody th,#ad-recon .rc-t tfoot :is(th,td){color:var(--t1);font-weight:600}#ad-recon .rc-t thead th{color:var(--t3);font-size:12px}
-#ad-recon .rc-t .r{text-align:right;padding-right:0;padding-left:12px}#ad-recon .rc-t td.rc-why{white-space:normal;min-width:180px}
-#ad-recon details{margin:4px 0}#ad-recon summary{cursor:pointer;min-height:32px;display:flex;align-items:center;color:var(--t1)}
+#ad-recon .rc-k{list-style:none;margin:0;padding:0}#ad-recon .rc-k li{padding:8px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:1px}
+#ad-recon .rc-k b{color:var(--t1)}#ad-recon .rc-k small{font-size:12px;color:var(--t3)}
+#ad-recon .rc-sc{max-width:640px;overflow-x:auto}#ad-recon .rc-t{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+html[data-theme] body #ad-recon .rc-t :is(th,td){position:static;background:none;padding:8px 0;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;font-weight:400;font-size:13px;white-space:nowrap;color:var(--t2);min-width:0}
+html[data-theme] body #ad-recon .rc-t :is(tbody th,tfoot th,tfoot td){color:var(--t1);font-weight:600}html[data-theme] body #ad-recon .rc-t thead th{color:var(--t3);font-size:12px}
+#ad-recon .rc-t small{display:block;font-weight:400;font-size:12px;color:var(--t3)}html[data-theme] body #ad-recon .rc-t .r{text-align:right;padding-left:8px}
+#ad-recon details{margin:4px 0}#ad-recon summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px;color:var(--t1)}
+#ad-recon summary::before{content:"";width:6px;height:6px;border:solid var(--t3);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);flex:none}#ad-recon details[open]>summary::before{transform:rotate(45deg)}
 #ad-recon .rc-l{margin:0 0 8px;padding-left:18px}
 </style>
 <style id="ts-tokens">
@@ -13633,11 +13636,11 @@ const _rcN=v=>v==null?'—':Number(v).toLocaleString();
 const _rcR=v=>v==null?'—':(v>0?'+':'')+Number(v).toFixed(3)+' R';
 const _rcD=s=>s?escH(String(s).slice(5,16).replace('-','/')):'—';
 function _rcScan(s){
-  const row=(lab,x,why)=>`<tr><th scope="row">${lab}</th><td>${x?escH(x.slot):'還沒有紀錄'}</td><td>${x?_rcD(x.bar_date):'—'}</td><td>${x?_rcD(x.finished_at):'—'}</td><td class="rc-why">${why}</td></tr>`;
+  const row=(lab,x,why)=>`<li><b>${lab}</b><span>${x?`${escH(x.slot)}，資料日 ${_rcD(x.bar_date)}，${_rcD(x.finished_at)} 完成`:'還沒有紀錄'}</span><small>${why}</small></li>`;
   const rec=(s.recent||[]).map(h=>`<li>${_rcD(h.finished_at)}　${escH(h.slot)}　掃描 ${_rcN(h.scanned)} 檔、候選 ${_rcN(h.found)} 檔</li>`).join('');
-  return `<h4>最後掃描是哪一場</h4><div class="rc-sc"><table class="rc-t"><thead><tr><th>用在哪裡</th><th>場次</th><th>資料日</th><th>完成時間</th><th>說明</th></tr></thead><tbody>`
-    +row('網站「最後掃描」',s.site,'每一場掃描完成都會更新')+row('學習資料',s.learning,'一天只寫一場，預設夜間 22:00；那一場沒完成才由隔天 06:00 代替')
-    +`</tbody></table></div>${rec?`<details><summary>最近 ${s.recent.length} 場掃描</summary><ul class="rc-l">${rec}</ul></details>`:''}`;}
+  return `<h4>最後掃描是哪一場</h4><ul class="rc-k">`
+    +row('網站「最後掃描」',s.site,'每一場掃描完成都會更新。')+row('學習資料',s.learning,'一天只寫一場，預設夜間 22:00；那一場沒完成，才由隔天 06:00 代替。')
+    +`</ul>${rec?`<details><summary>最近 ${s.recent.length} 場掃描</summary><ul class="rc-l">${rec}</ul></details>`:''}`;}
 function _rcPend(p,at){
   const rep=_lrn.d&&_lrn.d.progress,li=(t,a,f)=>a&&a.length?`<details><summary>${t}：${a.length} 檔</summary><ul class="rc-l">${a.map(x=>`<li>${escH(x.name||'')} ${escH(x.code||'')}（訊號日 ${_rcD(x.date)}）${f?f(x):''}</li>`).join('')}</ul></details>`:'';
   const rz={sl:'停損',tp1:'目標 1',tp2:'目標 2',tp3:'目標 3',expired:'到期'};
@@ -13651,9 +13654,9 @@ function _rcPend(p,at){
     +(p.no_shadow&&p.no_shadow.length?'<p class="rc-why">找不到只代表沒有對應紀錄，可能是那天的學習資料沒有寫入，不代表訊號遺失。</p>':'');}
 function _rcRsec(r,t){
   if(!r||!r.paired)return `<h5>${t}</h5><p class="rc-why">還沒有兩種算法都定案的訊號${r&&r.closed?`（已結束 ${_rcN(r.closed)} 筆）`:''}。</p>`;
-  return `<h5>${t}：同一批 ${_rcN(r.paired)} 筆</h5><div class="rc-sc"><table class="rc-t"><thead><tr><th>結束方式</th><th class="r">筆數</th><th class="r">一次出場</th><th class="r">分三批出場</th><th class="r">對總差距的影響</th></tr></thead><tbody>`
-    +r.by_result.map(x=>`<tr><th scope="row">${escH(x.result)}</th><td class="r">${_rcN(x.n)}</td><td class="r">${_rcR(x.research_avg_r)}</td><td class="r">${_rcR(x.staged_avg_r)}</td><td class="r">${_rcR(x.contrib)}</td></tr>`).join('')
-    +`</tbody><tfoot><tr><th scope="row">全部</th><td class="r">${_rcN(r.paired)}</td><td class="r">${_rcR(r.research_avg_r)}</td><td class="r">${_rcR(r.staged_avg_r)}</td><td class="r">${_rcR(r.diff)}</td></tr></tfoot></table></div>`
+  return `<h5>${t}：同一批 ${_rcN(r.paired)} 筆</h5><div class="rc-sc"><table class="rc-t"><thead><tr><th>結束方式</th><th class="r">一次出場</th><th class="r">分三批</th><th class="r">影響</th></tr></thead><tbody>`
+    +r.by_result.map(x=>`<tr><th scope="row">${escH(x.result)}<small>${_rcN(x.n)} 筆</small></th><td class="r">${_rcR(x.research_avg_r)}</td><td class="r">${_rcR(x.staged_avg_r)}</td><td class="r">${_rcR(x.contrib)}</td></tr>`).join('')
+    +`</tbody><tfoot><tr><th scope="row">全部<small>${_rcN(r.paired)} 筆</small></th><td class="r">${_rcR(r.research_avg_r)}</td><td class="r">${_rcR(r.staged_avg_r)}</td><td class="r">${_rcR(r.diff)}</td></tr></tfoot></table></div>`
     +(r.unpaired.length?`<p class="rc-why">沒有放進比較：${r.unpaired.map(u=>`${escH(u.reason)} ${_rcN(u.n)} 筆`).join('、')}。連這些一起算，一次出場的平均是 ${_rcR(r.all_research_avg_r)}。</p>`:'');}
 async function loadRecon(){
   const el=document.getElementById('ad-recon');if(!el)return;
@@ -13669,7 +13672,7 @@ function _rcDraw(){
   const el=document.getElementById('ad-recon'),j=_rcLast;if(!el||!j)return;
   el.dataset.ok='1';
   el.innerHTML=`<p class="rc-why">${escH(String(j.at).slice(5,16))} 讀取。只做對照，不會改動任何資料。</p>${_rcScan(j.scans||{})}${_rcPend(j.pending||{},j.at)}`
-    +`<h4>兩種 R 值差在哪裡</h4><p>「一次出場」是碰到第一個價位就全部賣出（研究用）；「分三批出場」和正式訊號相同。兩者的成本算法一樣，差距只來自出場方式。</p>`
+    +`<h4>兩種 R 值差在哪裡</h4><p>「一次出場」是碰到第一個價位就全部賣出（研究用）；「分三批出場」和正式訊號相同。兩者的成本算法一樣，差距只來自出場方式。「影響」是這種結束方式讓全部平均差了多少。</p>`
     +_rcRsec(j.r_recent,`近 ${j.days} 天的訊號`)+_rcRsec(j.r_all,'全部訊號');
 }
 // ★ 新增：2026-09-29——使用者回報系統診斷頁「好幾個欄位顯示成[object Object]」。
