@@ -232,6 +232,17 @@ class _CursorShim:
             return self._raw
         return self._raw.execute(sql, params)
 
+    def executemany(self, sql: str, rows):
+        """同一句寫入很多列：Postgres 把多句併成一次來回（逐句執行、順序與結果和一句一句送相同），SQLite 用內建的。"""
+        rows = list(rows)
+        if not rows:
+            return
+        if self._pg:
+            self._same_process()
+            psycopg2.extras.execute_batch(self._raw, sql.replace("?", "%s"), rows, page_size=200)
+        else:
+            self._raw.executemany(sql, rows)
+
     def executescript(self, sql: str):
         # psycopg2 cursor.execute 可以一次送出多個以 ; 分隔的 DDL 陳述句，不需要 executescript
         if self._pg:
@@ -2176,11 +2187,10 @@ class StateStore:
                    "session=EXCLUDED.session,source=EXCLUDED.source,source_time=EXCLUDED.source_time "
                    "WHERE NOT (COALESCE(ohlcv_bars.is_final,-1)=1 AND COALESCE(EXCLUDED.is_final,-1)=0)")
             with self._conn() as conn:
-                for b in bars:
-                    conn.execute(sql, (ticker, tf_key, b["date"], b["open"], b["high"],
+                conn.executemany(sql, [(ticker, tf_key, b["date"], b["open"], b["high"],
                                         b["low"], b["close"], b["volume"], now,
                                         b.get("is_final"), b.get("session"),
-                                        b.get("source"), b.get("source_time")))
+                                        b.get("source"), b.get("source_time")) for b in bars])
         except Exception as e:
             logger.warning(f"upsert_ohlcv_bars {ticker}/{tf_key}: {e}")
 

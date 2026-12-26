@@ -1967,7 +1967,7 @@ def _inst_try(date_str: str):
         try:
             # 12/08：兩台主機都試（www 冷卻中也會在 wwwc 失敗後再試 www），見 twse_http.get_both
             r = twse_http.get_both(url, headers=HEADERS, timeout=(5, 40), deadline=deadline,
-                                  usable=_t86_usable_for(date_str))
+                                  usable=_t86_usable_for(date_str), first_read=20)
             if r.status_code != 200:
                 last_err = f"HTTP {r.status_code}"; continue
             data = r.json()

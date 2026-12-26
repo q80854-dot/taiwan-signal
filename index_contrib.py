@@ -38,6 +38,7 @@ from datetime import date as _date
 from typing import Dict, List, Optional, Tuple
 
 import requests
+from engine import client as source_client
 
 logger = logging.getLogger(__name__)
 
@@ -399,7 +400,7 @@ def _get_quiet(url, timeout=TIMEOUT):
 
 def _fetch_day(kind: str) -> List[Dict]:
     try:
-        r = requests.get(DAY_ALL_OPENAPI, headers=HEADERS, timeout=TIMEOUT) if kind == "openapi" else _get_quiet(DAY_ALL_REPORT)
+        r = source_client.get(DAY_ALL_OPENAPI, headers=HEADERS, timeout=TIMEOUT, share=60) if kind == "openapi" else _get_quiet(DAY_ALL_REPORT)
         if r is None or r.status_code != 200:
             return []
         if kind == "openapi":

@@ -3,6 +3,7 @@ stock_universe.py — 台股全市場品種管理 v1.1（無 pandas 版）
 移除 pandas 依賴，改用純 Python list/dict
 """
 import os, time, logging, requests, json, threading
+from engine import client as source_client
 from typing import List, Dict, Optional
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_FLOOR, ROUND_CEILING
@@ -150,7 +151,7 @@ def _fetch_watch_codes_openapi(url: str, label: str):
     """證交所 OpenAPI 版處置／注意名單 → 代號集合；失敗回 None（不是空集合）。
     OpenAPI 沒有資料時回一列全空白的占位列（Code=""），這種情況回空集合（代表官方目前沒有名單）。"""
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
+        r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
         if r.status_code != 200:
             logger.warning(f"{label}股票清單 OpenAPI HTTP {r.status_code}")
             return None
@@ -375,8 +376,8 @@ def _twse_codes_from_valuation() -> Dict[str, str]:
     """上市代號→名稱，來源 BWIBBU_ALL（與估值面同端點，線上實測從 Render 可達）。
     用於 STOCK_DAY_ALL／www 報表都失效時，仍能取得完整上市代號清單。"""
     try:
-        r = requests.get("https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL",
-                         headers=HEADERS, timeout=(5, 12))
+        r = source_client.get("https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL",
+                         headers=HEADERS, timeout=(5, 12), share=60)
         if r.status_code != 200:
             logger.warning(f"_twse_codes_from_valuation: HTTP {r.status_code}")
             return {}
@@ -591,7 +592,7 @@ def _parse_stock_day_all_csv(text: str) -> List[Dict]:
 def _twse_list_openapi() -> List[Dict]:
     try:
         # 連線 5s／讀取 8s：openapi 這台從 Render 常逾時，縮短等待讓 www 備援更快接手
-        r = requests.get(TWSE_LIST_URL, headers=HEADERS, timeout=(5, 8))
+        r = source_client.get(TWSE_LIST_URL, headers=HEADERS, timeout=(5, 8), share=60)
         if r.status_code != 200:
             logger.warning(f"_twse_list_openapi: HTTP {r.status_code} - {r.text[:200]}")
             return []
@@ -635,7 +636,7 @@ def _fetch_tpex_list() -> List[Dict]:
         try:
             # ★ 12/26 站主核准：移除「憑證驗證失敗就改用不驗證憑證」的退路（12/10 起正式環境日誌沒有再發生過憑證錯誤）；
             # 憑證錯誤照一般失敗處理：重試、仍失敗就沿用前次上櫃清單並標出
-            r = requests.get(TPEX_LIST_URL, headers=HEADERS, timeout=15)
+            r = source_client.get(TPEX_LIST_URL, headers=HEADERS, timeout=15, share=60)
             if r.status_code == 200:
                 break
             logger.warning(f"_fetch_tpex_list: HTTP {r.status_code}（第 {attempt + 1}/3 次）- {r.text[:160]}")
@@ -741,7 +742,7 @@ def _fetch_sector_info() -> Dict[str, str]:
     _SECTOR_FAILED.clear()
     result = {}
     try:
-        r = requests.get(TWSE_INFO_URL, headers=HEADERS, timeout=15)
+        r = source_client.get(TWSE_INFO_URL, headers=HEADERS, timeout=15, share=60)
         if r.status_code != 200:
             logger.warning(f"_fetch_sector_info: HTTP {r.status_code} - {r.text[:200]}")
             raise RuntimeError(f"TWSE HTTP {r.status_code}")
@@ -773,7 +774,7 @@ def _fetch_sector_info() -> Dict[str, str]:
         # 抓不到就留下實際欄位名的 log，不讓它安靜失敗。
         n0 = len(result)
         try:
-            r2 = requests.get(TPEX_INFO_URL, headers=HEADERS, timeout=20)
+            r2 = source_client.get(TPEX_INFO_URL, headers=HEADERS, timeout=20, share=60)
             if r2.status_code == 200:
                 rows = r2.json()
                 if rows:
@@ -1422,7 +1423,7 @@ def _master_fetch() -> Dict[str, Dict]:
     out: Dict[str, Dict] = {}
     ok_markets = set()
     try:
-        r = requests.get(TWSE_DAYALL_OPENAPI, headers=HEADERS, timeout=(5, 25))
+        r = source_client.get(TWSE_DAYALL_OPENAPI, headers=HEADERS, timeout=(5, 25), share=60)
         rows = r.json() if r.status_code == 200 else None
         if isinstance(rows, list) and rows:
             for it in rows:
@@ -1441,7 +1442,7 @@ def _master_fetch() -> Dict[str, Dict]:
     except Exception as ex:
         logger.warning(f"掛牌總表（上市）失敗：{type(ex).__name__}")
     try:
-        r = requests.get(TPEX_QUOTES_OPENAPI, headers=HEADERS, timeout=(5, 25))
+        r = source_client.get(TPEX_QUOTES_OPENAPI, headers=HEADERS, timeout=(5, 25), share=60)
         rows = r.json() if r.status_code == 200 else None
         if isinstance(rows, list) and rows:
             for it in rows:

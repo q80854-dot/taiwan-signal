@@ -14,6 +14,7 @@ _fetch_tpex() 的詳細除錯記錄）；12/26 起一律用一般 requests、誠
 TODO 說明，避免以後有人以為這塊已經做了。
 """
 import time, re, logging, requests, math
+from engine import client as source_client
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from typing import Dict, List, Optional
@@ -81,7 +82,7 @@ def _fetch_twse_monthly_revenue() -> Dict[str, Dict]:
     """上市公司月營收，TWSE OpenAPI（已實際查證欄位名稱）。"""
     url = "https://openapi.twse.com.tw/v1/opendata/t187ap05_L"
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
+        r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
         if r.status_code != 200:
             logger.warning(f"_fetch_twse_monthly_revenue: HTTP {r.status_code}")
             return {}
@@ -119,7 +120,7 @@ def _fetch_tpex_monthly_revenue() -> Dict[str, Dict]:
         return result
 
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
+        r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
         if r.status_code == 200:
             result = _parse(r.json())
             logger.info(f"月營收（上櫃）：{len(result)} 檔")
@@ -134,7 +135,7 @@ def _fetch_tpex_monthly_revenue() -> Dict[str, Dict]:
     # （檔案約 500 KB、櫃買偶發很慢），不是偽裝；改為同樣誠實的請求、等久一點再試一次。
     time.sleep(5)
     try:
-        r = requests.get(url, headers=HEADERS, timeout=(10, 40))
+        r = source_client.get(url, headers=HEADERS, timeout=(10, 40), share=60)
         if r.status_code != 200:
             logger.warning(f"_fetch_tpex_monthly_revenue: 重試也失敗 HTTP {r.status_code}（上櫃個股本次不套用基本面過濾）")
             return {}
@@ -884,7 +885,7 @@ def _fetch_twse_valuation() -> Dict[str, Dict]:
     """上市個股本益比/殖利率/股價淨值比，TWSE OpenAPI（依代碼查詢，全市場一次回傳）。"""
     url = "https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL"
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
+        r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
         if r.status_code != 200:
             logger.warning(f"_fetch_twse_valuation: HTTP {r.status_code}")
             return {}
@@ -911,7 +912,7 @@ def _fetch_tpex_valuation() -> Dict[str, Dict]:
     """上櫃個股本益比/殖利率/股價淨值比，TPEx OpenAPI。"""
     url = "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_peratio_analysis"
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
+        r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
         if r.status_code != 200:
             logger.warning(f"_fetch_tpex_valuation: HTTP {r.status_code}")
             return {}
@@ -1026,7 +1027,7 @@ def _fetch_twse_margin_short() -> Dict[str, Dict]:
     """上市個股融資融券餘額，TWSE OpenAPI。"""
     url = "https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN"
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
+        r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
         if r.status_code != 200:
             logger.warning(f"_fetch_twse_margin_short: HTTP {r.status_code}")
             return {}
@@ -1097,7 +1098,7 @@ def _fetch_tpex_margin_short(tries: int = 1) -> Dict[str, Dict]:
         rows = None
         for i in range(max(1, tries)):     # ★ 2026-12-02：顯示用時 TPEx 偶爾回非 JSON（防爬蟲頁）／中斷 → 重試
             try:
-                r = requests.get(url, headers=HEADERS, timeout=15)
+                r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
                 if r.status_code == 200:
                     j = r.json()
                     if isinstance(j, list) and j and isinstance(j[0], dict):
@@ -1196,7 +1197,7 @@ def fetch_market_daytrading_overlay() -> Dict:
         return c
     url = "https://www.tpex.org.tw/openapi/v1/tpex_intraday_trading_statistics"
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
+        r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
         if r.status_code == 200:
             rows = r.json()
             if rows:
@@ -1263,7 +1264,7 @@ def _income_rows(url: str, tries: int = 1):
     其餘科目欄位兩邊同名（2026-12-02 實測 mopsfin_t187ap06_O_ci 與 t187ap06_L_ci 對照）。"""
     for i in range(max(1, tries)):
         try:
-            r = requests.get(url, headers=HEADERS, timeout=15)
+            r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
             if r.status_code == 200:
                 rows = r.json()
                 if isinstance(rows, list) and rows and isinstance(rows[0], dict):
@@ -1890,7 +1891,7 @@ def _fetch_material_news_map() -> tuple:
     不能讓兩者在下游看起來一樣（都是「這檔不在 result 裡」）。"""
     url = "https://openapi.twse.com.tw/v1/opendata/t187ap04_L"
     try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
+        r = source_client.get(url, headers=HEADERS, timeout=15, share=60)
         if r.status_code != 200:
             logger.warning(f"_fetch_material_news_map: HTTP {r.status_code}")
             return {}, False
@@ -1928,7 +1929,7 @@ def fetch_all_news_rows_with_status() -> tuple:
         return cached, bool(_cache_get("all_news_rows_ok"))
     rows = []; ok = False
     try:
-        r = requests.get("https://openapi.twse.com.tw/v1/opendata/t187ap04_L", headers=HEADERS, timeout=15)
+        r = source_client.get("https://openapi.twse.com.tw/v1/opendata/t187ap04_L", headers=HEADERS, timeout=15, share=60)
         if r.status_code == 200:
             ok = True
             for row in r.json():

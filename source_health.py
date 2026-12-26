@@ -464,6 +464,7 @@ def install():
     if getattr(requests, "_sh_installed", False):
         _installed = True
         return
+    from engine.client import bounded as _bounded
     orig_get, orig_post = requests.get, requests.post
 
     def _wrap(orig):
@@ -472,7 +473,7 @@ def install():
             code = err = None
             ok = False
             try:
-                r = orig(url, *a, **k)
+                r = _bounded(orig, url, a, k)       # 12/27：共用抓取入口設了上限時邊收邊檢查，沒設就是原本的呼叫
                 code = getattr(r, "status_code", None)
                 ok = bool(getattr(r, "ok", code and code < 400))
                 if code and 300 <= code < 400:

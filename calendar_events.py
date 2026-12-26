@@ -2,6 +2,7 @@
 來源皆為官方公開 API；欄位名稱用關鍵字比對，格式變動時回傳 error 與實際欄位，不安靜失敗。"""
 import re, time, logging, datetime as dt
 import requests
+from engine import client as source_client
 
 logger = logging.getLogger(__name__)
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)"}
@@ -76,7 +77,7 @@ def _pick(keys, *needles, avoid=()):
 def _fetch_ex(url, market, meta=None):
     """meta（可省略）：填入這個市場官方回幾列、幾列無法解析日期或代號（2026-12-09：盤中備援確認無漲跌幅 ETF 參考價用；
     只多記錄，回傳的名單與原本相同）。"""
-    r = requests.get(url, headers=HEADERS, timeout=20)
+    r = source_client.get(url, headers=HEADERS, timeout=20, share=60)
     if r.status_code != 200:
         return [], f"{market} HTTP {r.status_code}"
     rows = r.json()

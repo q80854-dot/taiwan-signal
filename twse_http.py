@@ -105,7 +105,7 @@ def _why(r=None, e=None) -> str:
     return f"HTTP {r.status_code}" if r.status_code != 200 else "回應不是 JSON"
 
 
-def get_both(url: str, deadline: Optional[float] = None, usable=None, **kw):
+def get_both(url: str, deadline: Optional[float] = None, usable=None, first_read: Optional[float] = None, **kw):
     """★ 2026-12-08：重要報表（三大法人 T86）用。和 get() 一樣先試「目前該先試」的主機
     （www 冷卻中先試 wwwc，否則先試 www），但先試的那台失敗時，一定再試另一台——
     get() 在 www 冷卻期間只會試 wwwc，wwwc 剛好也失敗就整個放棄。
@@ -116,6 +116,7 @@ def get_both(url: str, deadline: Optional[float] = None, usable=None, **kw):
     兩台都失敗丟 HostsFailed。不是證交所主站網址就直接 requests.get。
     deadline：超過這個時間點就不再開始下一台的請求。usable(json)：回應內容能否直接採用，不能用就改試另一台；
     兩台都不能用時交回最後一份 JSON 回應，由呼叫端判斷（12/08 Codex 審查 #4：例如 stat 是「系統忙碌」）。
+    first_read：先試的那台最多等幾秒沒回應就換另一台（12/27 階段 3：曾白等 40 秒）；另一台維持原本的讀取逾時。
     冷卻中 www 補試失敗不延長冷卻；補試成功就結束冷卻（www 已恢復，其他報表也改回 www；12/08 審查）。"""
     alt = alt_url(url)
     if alt is None:
@@ -125,8 +126,10 @@ def get_both(url: str, deadline: Optional[float] = None, usable=None, **kw):
     was_down = time.time() < seen_until
     order = [(alt, False), (url, True)] if was_down else [(url, True), (alt, False)]
     whys, fallback = [], None
-    for u, is_www in order:
+    for i, (u, is_www) in enumerate(order):
         kk = dict(kw)
+        if first_read and i == 0 and isinstance(kk.get("timeout"), tuple):
+            kk["timeout"] = (kk["timeout"][0], min(kk["timeout"][1], first_read))
         if deadline is not None:
             left = deadline - time.time()
             if left <= 6:                       # 剩不到一次連線＋讀取的最短時間，不再開始新請求

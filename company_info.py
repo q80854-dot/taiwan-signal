@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional
 
 import requests
+from engine import client as source_client
 import twse_http
 
 logger = logging.getLogger(__name__)
@@ -61,7 +62,7 @@ def _get_json(url: str, timeout=30, tries: int = 3):
     last = None
     for i in range(tries):
         try:
-            r = requests.get(url, headers=HEADERS, timeout=timeout)
+            r = source_client.get(url, headers=HEADERS, timeout=timeout, share=60)
             if r.ok:
                 j = r.json()
                 if isinstance(j, list):
@@ -458,7 +459,7 @@ _SMALL_LEVELS = {"1", "2", "3"}
 
 
 def _build_dispersion_map() -> dict:
-    r = requests.get(TDCC_DISPERSION_URL, headers=HEADERS, timeout=30)
+    r = source_client.get(TDCC_DISPERSION_URL, headers=HEADERS, timeout=30)
     if not r.ok:          # 2026-12-03：回 {}（空）才會被 _cached 當成失敗、沿用舊資料；原本回非空 dict 會把好資料洗掉 12 小時
         raise RuntimeError(f"TDCC HTTP {r.status_code}")
     text = r.content.decode("utf-8-sig", errors="replace")
