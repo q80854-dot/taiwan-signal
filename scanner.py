@@ -176,6 +176,22 @@ def _alert_unresolvable(sig: Dict) -> None:
         logger.warning(f"_alert_unresolvable: {e}")
 
 
+def _alert_no_entry_price(sig: Dict, gen_date: str, limit_days: int) -> None:
+    """S01：超過到期日＋寬限仍沒有任何有效開盤價 → 無法確認進場，也就無法結算。每筆只通知站主一次（30 天內）。"""
+    try:
+        age = (datetime.now(timezone(timedelta(hours=8))).date() - datetime.strptime(gen_date, "%Y-%m-%d").date()).days
+        if age < limit_days:
+            return
+        from state_store import store
+        sid = sig.get("id") or f"{sig.get('ticker')}:{sig.get('generated_at')}"
+        if store.claim_notice(f"alert:no_entry_price:{sid}", 30 * 86400):
+            from telegram_bot import send_alert
+            send_alert(f"⚠️ 進行中訊號 {sig.get('name') or ''}（{sig.get('code') or sig.get('ticker') or sid}）從 {gen_date} 起"
+                       f"沒有任何有效開盤價，無法確認進場，系統不結算、仍占一個持倉名額。請到網站確認並手動處理。", "warning", private=True)
+    except Exception as e:
+        logger.warning(f"_alert_no_entry_price: {e}")
+
+
 # 一批一個鍵 signal_push_pending:{run_id}。各批只寫、只刪自己的鍵，部署交接時新舊實例同時寫入也不會互相覆寫
 # （原本單一鍵／單一字典要「讀出、合併、整包寫回」，兩台交錯時後寫者會蓋掉先寫者）。
 PUSH_PENDING_PREFIX = "signal_push_pending:"
@@ -687,8 +703,13 @@ class TWScanEngine:
                 raise
             if job:
                 sent = (res or {}).get("signals_sent") if isinstance(res, dict) else None
-                jobrun.finish(job, ("zero" if sent == 0 else "ok") if res else "failed",
-                              reason=None if res else "no_result", detail=f"sent={sent}" if sent is not None else None)
+                _rs, _why = ("zero" if sent == 0 else "ok") if res else "failed", None if res else "no_result"
+                if res and sent == 0:                    # S04：停發原因與正常零檔分開
+                    if slot_r == "0820" and getattr(self, "_cons_calc_failed", False):
+                        _rs, _why = "failed", "consensus_calc_error"
+                    elif getattr(self, "_stop_reason", None):
+                        _rs, _why = self._stop_reason
+                jobrun.finish(job, _rs, reason=_why, detail=f"sent={sent}" if sent is not None else None)
             return res
         finally:
             self._mode = "close"
@@ -704,6 +725,22 @@ class TWScanEngine:
                         lease.release()        # 還原固定日期出錯也照樣釋放執行權（第 10 輪 LOW）
             finally:
                 self._scan_lock.release()      # 清理出錯也一定釋放掃描鎖（第 9 輪 HIGH-2）
+
+    @staticmethod
+    def _market_stop_reason(market_overview):
+        """S04：大盤資料讓新訊號停發的原因（只供排程紀錄）。讀不到或缺關鍵欄位＝blocked；熔斷正常觸發＝zero。"""
+        try:
+            from risk_manager import check_market_circuit_breaker
+            mo = market_overview if isinstance(market_overview, dict) else {}
+            if mo.get("market_status") == "data_error":
+                return ("blocked", "market_data")
+            mc = check_market_circuit_breaker(mo)
+            if mc.get("action") == "stop_buy":
+                return ("zero", "market_stop_buy")
+            return None if mc.get("data_available") is True else ("blocked", "market_data")
+        except Exception as e:
+            logger.warning(f"_market_stop_reason: {type(e).__name__}")
+            return ("blocked", "market_data")
 
     @staticmethod
     def _jobrun_final(result, reason=None, detail=None):
@@ -812,10 +849,14 @@ class TWScanEngine:
     @staticmethod
     def _session_state(store, target: str) -> Dict:
         try:
-            st = store.get_meta(f"session_sent:{target}") or {}
+            # ★ 2026-12-26 S04：get_meta 會把資料庫錯誤吞成「沒有值」，讀不到的旗標永遠不會亮 → 改用會回報錯誤的 read_meta
+            _rs, st = store.read_meta(f"session_sent:{target}")
         except Exception as e:
+            _rs, st = "error", None
             logger.warning(f"讀取交易時段已推清單失敗（{e}），視為讀不到")
+        if _rs == "error":
             return {"tickers": {}, "reminded": [], "_read_error": True}
+        st = st if isinstance(st, dict) else {}
         st.setdefault("tickers", {})
         st.setdefault("reminded", [])
         return st
@@ -1431,7 +1472,11 @@ class TWScanEngine:
                 if _sh > 0 and not (_px > 0):
                     raise ValueError(f"部位 {p.get('id') or p.get('ticker')} 進場價無效（{p.get('entry_price')!r}），占用現金未知")
                 _cash -= _px * _sh
-                _used_risk += _fin(p.get("risk_twd"))       # 上面已確認每一筆都有有限的 risk_twd
+                _rk = _fin(p.get("risk_twd"))               # 上面已確認每一筆都有有限的 risk_twd
+                # ★ 2026-12-26 S02：負的停損風險會把額度「加回來」；風險 0 又沒有停損價＝風險未知。兩者都拒絕計算
+                if _rk < 0 or (_rk == 0 and "stop_loss" in p and not (_fin(p.get("stop_loss")) or 0) > 0):
+                    raise ValueError(f"部位 {p.get('id') or p.get('ticker')} 停損風險金額無效（{p.get('risk_twd')!r}），剩餘風險額度未知")
+                _used_risk += _rk
             # 全部未平倉＋新單的停損風險合計上限：扣掉既有部位的停損風險後才是新單可用的額度
             _risk_left = ACCOUNT_BALANCE_TWD * open_risk_cap() - _used_risk
             _kept = []
@@ -1444,7 +1489,12 @@ class TWScanEngine:
                 if _s2.get("suggested_shares") != _before:
                     logger.info(f"[{_s.get('ticker')}] 建議股數依剩餘現金由 {_before} 下修為 {_s2.get('suggested_shares')}")
                 _cash -= (_s2.get("entry_price") or _s2.get("current_price") or 0) * (_s2.get("suggested_shares") or 0)
-                _risk_left -= float(_s2.get("risk_twd") or 0)
+                # ★ 2026-12-26 S02：以最後股數 × 價差扣額度（不取整、不信任欄位）；算不出來就整批不發
+                _px2 = _fin(_s2.get("entry_price") or _s2.get("current_price")); _sl2 = _fin(_s2.get("stop_loss"))
+                _n2 = _fin(_s2.get("suggested_shares"))
+                if not _px2 or not _sl2 or not _n2 or _n2 <= 0 or _px2 == _sl2:
+                    raise ValueError(f"新訊號 {_s2.get('ticker')} 的停損風險無法計算")
+                _risk_left -= _n2 * abs(_px2 - _sl2)
                 _kept.append(_s2)
             return _kept, None
         except Exception as e:
@@ -1515,6 +1565,13 @@ class TWScanEngine:
         # ★ 2026-11-12（Q-P0-06）：風控閘門抽成 _risk_gate()，狀態未知一律 fail-closed（見該函式）。
         gate = self._risk_gate(store)
         skip_new_signals = gate["skip"]
+        # ★ 2026-12-26 S04：這一輪「為什麼沒有新訊號」。(結果, 原因)；結果 blocked＝資料或系統無法確認而停發，
+        # zero＋原因＝規則正常執行後主動停發。都沒有＝正常零檔。只供排程紀錄，不影響任何判斷。
+        self._stop_reason = None
+        if skip_new_signals:
+            self._stop_reason = ("blocked", "risk_unknown") if gate.get("risk_unknown") else ("zero", "risk_limit")
+        else:
+            self._stop_reason = self._market_stop_reason(market_overview)
         hc_mode = gate["hc_mode"]       # 僅因「持倉滿額」被擋時，允許極高信心例外（見 risk_manager.high_conf_ok）
         hc_record = gate["hc_record"]
         block_msgs = gate["msgs"]
@@ -1852,7 +1909,10 @@ class TWScanEngine:
         # ★ 2026-11-13（外部審查 P0）fail-closed：見 _cash_risk_fit()。這道檢查出錯時不得照常發訊號。
         final_signals, _fit_err = self._cash_risk_fit(final_signals, active_positions)
         self._sel_mark(final_signals, "cash_risk")
+        if _sess.get("_read_error") and not (self._stop_reason or ("",))[0] == "blocked":
+            self._stop_reason = ("blocked", "session_state_read_error")
         if _fit_err:
+            self._stop_reason = ("blocked", "risk_check_error")
             try:
                 store.add_event("risk", "資金／風險上限檢查失敗，本次不發新訊號",
                                 f"原因：{_fit_err}。為安全起見本次掃描的新訊號全部不發（既有部位照常結算、影子追蹤照常記錄）。")
@@ -2217,6 +2277,7 @@ class TWScanEngine:
                 return {"ok": False, "reason": "risk_gate"}
             held = {p.get("ticker") for p in pending}
             qualified = [x for x in (cands.get("signals") or []) if x.get("ticker") not in held]
+            _stop = None                              # S04：(結果, 原因)，見 _run_daily_scan_impl
             # ★ 2026-12-06 W08：備援名單可能來自較早的場次，用現在的大盤／VIX 重驗多單硬閘門；無法確認就不發多單
             if any(x.get("direction") == "buy" for x in qualified):
                 try:
@@ -2228,6 +2289,7 @@ class TWScanEngine:
                 if _mc.get("action") == "stop_buy" or _mc.get("data_available") is not True:
                     _nb = sum(1 for x in qualified if x.get("direction") == "buy")
                     qualified = [x for x in qualified if x.get("direction") != "buy"]
+                    _stop = ("zero", "market_stop_buy") if _mc.get("action") == "stop_buy" else ("blocked", "market_data")
                     send_alert(f"⚠️ 08:55 備援定案：大盤／VIX {'觸發熔斷' if _mc.get('action') == 'stop_buy' else '資料不完整'}，"
                                f"排除 {_nb} 檔做多候選（{_mc.get('message') or ''}）", "warning", private=True)
             self._exp_bar_date = cands.get("bar_date")
@@ -2250,6 +2312,10 @@ class TWScanEngine:
                                                               MAX_SIMULTANEOUS_POSITIONS - len(pending)))
             final, err = self._cash_risk_fit(picked[:cap], pending)
             final = [] if err else final
+            if sess.get("_read_error"):
+                _stop = ("blocked", "session_state_read_error")
+            if err:
+                _stop = ("blocked", "risk_check_error")
             if err:   # 2026-12-06：備援路徑原本只記 log，比照正式路徑通知站主
                 try:
                     from telegram_bot import send_alert
@@ -2305,7 +2371,10 @@ class TWScanEngine:
                                      resume_note=_RESUME_NOTE_RECHECK, guard=self._lease_guard)
             _fs = self._cstate_after_push(target, f"fallback_{src}", _push_st, [x.get("ticker") for x in final],
                                           getattr(self, "_cons_summary", None))
-            self._jobrun_final(("ok" if final else "zero") if _fs == "done" else "failed", f"fallback_{src}",
+            _res, _why = ("ok" if final else "zero") if _fs == "done" else "failed", f"fallback_{src}"
+            if _res == "zero" and _stop:              # S04：資料不足或檢查失敗而停發，不記成正常零檔
+                _res, _why = _stop[0], f"{_stop[1]}（fallback_{src}）"
+            self._jobrun_final(_res, _why,
                                f"final={len(final)} push={_push_st} state={_fs}")
             return {"ok": True, "source": src, "sent": len(final), "push": _push_st, "final_state": _fs}
         except Exception as e:
@@ -2442,6 +2511,37 @@ class TWScanEngine:
         except Exception:
             return LEGACY_SIGNAL_EXPIRE_DAYS
 
+    @staticmethod
+    def _entry_bars(bars, sig_close, today=None):
+        """S01：找出進場日，回傳 (進場日起的 K 棒, 進場前一根收盤, 順延說明, 不結算原因)。
+        · 進場日＝訊號日後第一根有有效開盤價的 K 棒（10/07 規則不變）
+        · 訊號日後第一根有成交（最高／最低／收盤有效）卻缺開盤價＝資料缺漏，不是沒開盤：先等來源補齊；
+          7 個日曆天內沒補，才順延到下一根有效開盤，並留下說明
+        · 整根無效（停牌、無成交）照原規則往後找，不算缺漏
+        · 沒有任何有效開盤價：不結算"""
+        import execution as _ex
+        from risk_manager import _finite
+        def _op(b):
+            v = _finite(b.get("open"))
+            return v if v and v > 0 else None
+        if not bars:
+            return [], sig_close, None, None
+        k = next((i for i, b in enumerate(bars) if _op(b) and _ex.bar_ok(b)), None)
+        gap = next((b for b in (bars if k is None else bars[:k]) if _ex.bar_ok(b)), None)
+        if gap is not None:
+            today = today or datetime.now(timezone(timedelta(hours=8))).date()
+            try:
+                age = (today - datetime.strptime(str(gap["bar_date"])[:10], "%Y-%m-%d").date()).days
+            except ValueError:
+                age = 0
+            if k is not None and age < TWScanEngine._STALE_PRICE_GRACE_DAYS:
+                return [], sig_close, None, f"{gap['bar_date']} 有成交但缺開盤價，等來源補齊"
+        if k is None:
+            return [], sig_close, None, "沒有任何有效開盤價"
+        prev = next((b["close"] for b in reversed(bars[:k]) if _ex.bar_ok(b)), sig_close)
+        note = f"{gap['bar_date']} 缺開盤價，進場順延至 {bars[k]['bar_date']}" if gap is not None else None
+        return bars[k:], prev, note, None
+
     _STALE_PRICE_GRACE_DAYS = 7   # 到期後等待「到期日當天或之後」K 棒的寬限（日曆天）
 
     @staticmethod
@@ -2546,8 +2646,17 @@ class TWScanEngine:
                                 for b in bars]
                         _sig_close = _ref_close
                         logger.info(f"_resolve_pending_signals: {ticker} 還原價比例 {_s:.4f}（除權息），K 棒已換回訊號當時價格單位")
-                sim_entry = next((b["open"] for b in bars if b.get("open")), None)
-                entry  = sim_entry or sig.get("entry_price") or sig.get("current_price") or 0
+                # ★ 2026-12-26 S01：先確認進場，才判斷出場。原本找到第一個有開盤價的交易日後，仍把更早的 K 棒一起送進
+                # 模擬器（進場前就出場）；完全沒有開盤價時更以計畫價結案。改為只送進場日（含）之後的 K 棒，沒有有效開盤價就不結算。
+                bars, _prev_close, _entry_note, _wait = self._entry_bars(bars, _sig_close)
+                if _wait:
+                    logger.warning(f"_resolve_pending_signals: {ticker} {_wait}，本次不結算")
+                    if _wait == "沒有任何有效開盤價":
+                        _alert_no_entry_price(sig, gen_date, self._signal_expire_days(sig) + self._STALE_PRICE_GRACE_DAYS)
+                    continue
+                if _entry_note:
+                    logger.warning(f"_resolve_pending_signals: {ticker} {_entry_note}")
+                sim_entry = entry = bars[0]["open"] if bars else None
                 # ★ 2026-11-27（週報 P1-1）：原本缺股數時以 `or 1` 捏造 1 股結算。改依 schema 解析；
                 # 無法可信解析者隔離（不結算、記錄原因），由下次掃描的資金檢查 fail closed 提示人工處理。
                 from quantity import resolve_shares as _resolve_shares
@@ -2562,11 +2671,11 @@ class TWScanEngine:
                 # ★ 2026-12-03（使用者核准 STRAT-1203-UNFILLED）：進場當日買不到（鎖漲停）或開盤已越過目標 1／
                 # 已穿過停損＝計畫失效，記為「未成交」、不計績效。規則與回測 backtester._bt_fill_valid 相同。
                 if sim_entry:
-                    _fb = next((b for b in bars if b.get("open")), None)
+                    _fb = bars[0]
                     from backtester import _bt_fill_valid
                     import execution as _ex0
-                    if _fb is not None and tp1 and sl and not _bt_fill_valid(direction, sim_entry, sl, tp1, _fb, _sig_close):
-                        if _ex0.entry_blocked_by_limit(direction, _fb, _sig_close):
+                    if _fb is not None and tp1 and sl and not _bt_fill_valid(direction, sim_entry, sl, tp1, _fb, _prev_close):
+                        if _ex0.entry_blocked_by_limit(direction, _fb, _prev_close):
                             _why = "進場當日一價鎖" + ("漲停，買不到" if direction == "buy" else "跌停，空不到")
                         elif (direction == "buy" and sim_entry >= tp1) or (direction != "buy" and sim_entry <= tp1):
                             _why = f"開盤價 {sim_entry:.2f} 已越過目標 1（{tp1:.2f}），計畫失效"
@@ -2587,7 +2696,7 @@ class TWScanEngine:
                 # （look-ahead 修正）；仍由下方 aged_out 閘門決定「尚未到期、未出場」者留 pending。
                 # prev_close：鎖跌停賣不掉／鎖漲停補不回的日子不成交、出場順延（Q-P0-07，execution v3）
                 sim = simulate_staged_exit(bars, entry, sl, tp1, tp2, tp3, direction, shares, gen_date,
-                                           expire_days=expire_days, prev_close=_sig_close,
+                                           expire_days=expire_days, prev_close=_prev_close,
                                            code=ticker)   # 2026-11-14 BUG-5：ETF 證交稅 0.1%（原本未傳 code，一律套 0.3%）
                 if not sim:
                     continue
@@ -2638,6 +2747,8 @@ class TWScanEngine:
                 resolved += 1
                 # 目標之後的停損段＝保本／移動停損，不寫成「停損」；觸發價與成交價分開寫（使用者 12/02、Codex 第 3 輪）
                 _legs_zh = _ex.leg_labels(sim["legs"], entry=entry, sl=sl, tp1=sig.get("tp1"))
+                if _entry_note:
+                    _legs_zh += f"（{_entry_note}）"
                 if result == "sl" and pnl > 0:
                     _legs_zh += "（費後淨獲利）"            # 例如一價鎖死、隔日以高於進場價成交
                 if stale_price == "locked":

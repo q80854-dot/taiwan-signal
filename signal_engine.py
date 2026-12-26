@@ -155,12 +155,22 @@ def fit_to_cash(sig, cash, risk_left=None):
     if price <= 0 or shares <= 0:
         logger.warning(f"fit_to_cash：[{sig.get('ticker')}] 價格 {price}／數量 {_qr.status} {_qr.reason} 無效，不發")
         return None
-    rps = abs(price - (sig.get("stop_loss") or price))
-    lim = math.floor(max(0.0, cash) / price)
-    if risk_left is not None and rps > 0:
-        lim = min(lim, math.floor(max(0.0, risk_left) / rps))
     is_short = sig.get("direction") == "sell"
+    # ★ 2026-12-26 S02：停損缺值、0、等於進場價或在錯的一邊時，每股風險無法定義（原本算成 0，等於不受風險上限限制）→ 不發。
+    try:
+        price, _sl = float(price), float(sig.get("stop_loss") or 0)
+    except (TypeError, ValueError):
+        _sl = 0.0
+    rps = (_sl - price) if is_short else (price - _sl)
+    if not (math.isfinite(price) and math.isfinite(_sl) and _sl > 0 and rps > 0):
+        logger.warning(f"fit_to_cash：[{sig.get('ticker')}] 停損 {sig.get('stop_loss')!r}／進場 {price} 無法定義每股風險，不發")
+        return None
+    lim = math.floor(max(0.0, cash) / price)
+    if risk_left is not None:
+        lim = min(lim, math.floor(max(0.0, risk_left) / rps))
     if shares <= lim and not (is_short and shares % SHARES_PER_LOT):
+        # ★ 2026-12-26 S02：不需縮股時也以最後股數重算停損風險（原本沿用傳入值，漏填就沒有扣到額度）
+        sig.update({"risk_twd": round(shares * rps, 0), "risk_pct": round(shares * rps / ACCOUNT_BALANCE_TWD * 100, 2)})
         return sig
     new = min(shares, lim)
     if is_short:

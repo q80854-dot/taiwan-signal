@@ -195,13 +195,13 @@ def test_premarket_0820_keeps_daily_summary(env):
 def test_session_state_unreadable_fails_closed(env, monkeypatch):
     eng, plan, store = env["eng"], env["plan"], env["store"]
     plan.update({_tk("A"): _sig("A", 90)})
-    _orig = store.get_meta
+    _orig = store.read_meta
 
-    def _gm(k, d=None):
+    def _gm(k):
         if str(k).startswith("session_sent:"):
-            raise RuntimeError("db down")
-        return _orig(k, d)
-    monkeypatch.setattr(store, "get_meta", _gm)
+            return ("error", None)          # 12/26 S04：真實的資料庫錯誤由 read_meta 回報，get_meta 只會吞掉
+        return _orig(k)
+    monkeypatch.setattr(store, "read_meta", _gm)
     eng.run_daily_scan(mode="addon", slot="1830")
     assert env["pushed"] == []
 

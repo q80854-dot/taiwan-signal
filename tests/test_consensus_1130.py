@@ -70,8 +70,6 @@ def cons(env, monkeypatch):
         conn.execute("DELETE FROM session_consensus WHERE target_session=?", (_TARGET,))
     env["stats"] = stats_seen
     yield env
-    import shadow
-    shadow.ensure_table()                  # 單獨或分批執行時表還沒建（12/26：原本要靠前面的測試先建好）
     with store._conn() as conn:
         conn.execute("DELETE FROM shadow_selection WHERE ticker LIKE ?", (_PFX + "%",))
         conn.execute("DELETE FROM session_consensus WHERE target_session=?", (_TARGET,))
@@ -177,3 +175,47 @@ def test_fallback_drops_longs_when_macro_data_missing(cons, monkeypatch):
     r = cons["eng"].run_consensus_fallback()
     assert all(s.get("direction") != "buy" for rep in cons["pushed"] for s in (rep if isinstance(rep, list) else []))
     assert any("排除" in m and "做多" in m for m in cons["alerts"])
+
+
+# ── 12/26 S04：08:55 備援的停發原因不記成正常零檔（清單的兩個重現案例＋對照）──
+def _final_row():
+    import jobrun
+    return jobrun.rows(jobrun._now().strftime("%Y-%m-%d"), ensure=False).get("final") or {}
+
+
+def _clear_final():
+    import jobrun
+    from state_store import store
+    jobrun.ensure_table()
+    with store._conn() as conn:
+        conn.execute("DELETE FROM job_runs WHERE job='final'")
+
+
+@pytest.mark.parametrize("case,want", [("normal", "ok"), ("risk", "blocked"), ("market", "blocked"), ("session", "blocked"), ("fuse", "zero")])
+def test_fallback_records_why_nothing_was_sent(cons, monkeypatch, case, want):
+    import data_fetcher
+    from state_store import store
+    for i in range(4):
+        _run(cons, i)
+    _clear_final()
+    orig = data_fetcher.fetch_market_overview
+    if case == "risk":
+        monkeypatch.setattr(cons["eng"], "_cash_risk_fit", lambda a, b: ([], "既有部位缺停損風險金額"))
+    if case == "market":
+        monkeypatch.setattr(data_fetcher, "fetch_market_overview", lambda: dict(orig(), index={}))
+    if case == "fuse":
+        monkeypatch.setattr(data_fetcher, "fetch_market_overview",
+                            lambda: dict(orig(), index={"twii": {"chg": -9.0, "source": "t"}, "vix": {"price": 15, "source": "t"}}))
+    if case == "session":
+        real = store.read_meta
+        monkeypatch.setattr(store, "read_meta", lambda k: ("error", None) if k.startswith("session_sent:") else real(k))
+    r = cons["eng"].run_consensus_fallback()
+    row = _final_row()
+    assert (r["sent"] > 0) == (case == "normal")
+    assert row["result"] == want
+    if want == "blocked":
+        assert row["first_ok_at"] is None                    # 定案成功率不會把它算成準時成功
+    if case != "normal":
+        assert {"risk": "risk_check_error", "market": "market_data", "session": "session_state_read_error",
+                "fuse": "market_stop_buy"}[case] in row["reason"]
+    _clear_final()
