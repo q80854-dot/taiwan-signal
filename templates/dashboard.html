@@ -15819,8 +15819,10 @@ function _engAudit(a){if(!a)return '<p class="crw-none">還沒開始。每天 00
     +k('不合理的日 K',b.error?'讀取失敗':_engN(b.distinct_bad),`共 ${_engN(b.total)} 根、${_engN(b.tickers)} 檔${rl?'；'+rl:''}`)
     +k('非交易日的日 K',b.error?'讀取失敗':_engN(b.non_trading_rows),'依官方休市表判斷')
     +k('缺少的日 K',c.error?'讀取失敗':_engN(c.missing_total),`近 ${_engN(c.days)} 個交易日，官方有成交、系統卻沒有`)
-    +k('三大法人有差異',i?`${_engN(i.days_affected)} 天`:'—',i?`已比對 ${_engN(i.compared)} 天：缺 ${_engN(i.missing)}、不同 ${_engN(i.changed)}、多 ${_engN(i.extra)}${i.failed?`；${_engN(i.failed)} 天沒比到`:''}${i.stopped?'；官方拒絕，已停手，下次再接著跑':''}`:'還沒跑到')
+    +k('三大法人有差異',i?`${_engN(i.days_affected)} 天`:'—',i?`已比對 ${_engN(i.compared)} 天：缺 ${_engN(i.missing)}、差超過 1 張 ${_engN(i.real)}、只差 1 張 ${_engN(i.near)}、多 ${_engN(i.extra)}${i.failed?`；${_engN(i.failed)} 天沒比到`:''}${i.stopped?'；官方拒絕，已停手，下次再接著跑':''}`:'還沒跑到')
     +'</div>'+(i&&i.scope?`<p class="crw-help">有差異的股票與日期，對到影子紀錄 ${_engN(i.scope.shadow_rows)} 筆（已結案 ${_engN(i.scope.shadow_closed)}）、正式訊號 ${_engN(i.scope.signals)} 筆。</p>`:'')
+    +(i&&i.near?'<p class="crw-help">只差 1 張多半是換算方式不同：10/08 以前把股換算成張時直接捨去小數，之後改為四捨五入。</p>':'')
+    +(i&&(i.top||[]).length?`<p class="crw-help">差最多的日子：${i.top.map(x=>`${escH(x.date)}（缺 ${_engN(x.missing)}、不同 ${_engN(x.real)}）`).join('、')}</p>`:'')
     +(rv?`<h4 class="crw-h4">月營收</h4><ul class="eng-ul">${rv}</ul>`:'');}
 function _engBars(w){if(!w||w.error)return '<p class="crw-none">紀錄暫時讀不到。</p>';
   if(!w.total)return '<p class="crw-none">開始記錄後，還沒有寫入過不合理的 K 棒。</p>';

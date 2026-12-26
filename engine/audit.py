@@ -164,6 +164,21 @@ def compare_inst(day: str, official: Dict[str, Dict[str, str]], mine: Dict[str, 
             "extra": sorted(set(mine) - set(off)), "changed": changed}
 
 
+def inst_brief(detail: List[Dict]) -> Dict:
+    """把「只差 1 張」（10/08 以前換算成張是直接捨去小數，現在是四捨五入）和真的不同分開；另列缺漏與不同最多的日子。"""
+    far = lambda c: max(abs((a or 0) - (b or 0)) for a, b in zip(c["db"], c["official"])) > 1
+    days = []
+    for r in detail or []:
+        if "error" in r:
+            continue
+        real = [c for c in r["changed"] if far(c)]
+        days.append({"date": r["date"], "missing": len(r["missing"]), "real": len(real), "near": len(r["changed"]) - len(real),
+                     "sample": real[:3]})
+    top = sorted((d for d in days if d["missing"] or d["real"]), key=lambda d: -(d["missing"] + d["real"]))[:6]
+    return {"real": sum(d["real"] for d in days), "near": sum(d["near"] for d in days),
+            "near_days": sorted(d["date"] for d in days if d["near"] > 100)[-1:], "top": top}
+
+
 def scope(affected: Dict[str, List[str]]) -> Dict:
     """受影響的（日期 → 代號）在研究資料裡對到多少筆：影子紀錄與正式訊號。"""
     out = {"shadow_rows": 0, "shadow_closed": 0, "shadow_rows_same_days": 0, "signals": 0}
@@ -246,6 +261,11 @@ def step(fetch=transport.fetch, gap: float = observe.GAP_SEC, inst_per_run: int 
     """跑一段就存檔，下次接著跑：先做 local（只做一次）→ 法人逐日 → 最近 REV_MONTHS 個月營收。全部做完後不再執行。"""
     from state_store import store as st
     s = st.get_meta(META, {}) or {}
+    if s.get("inst_done") and not s.get("inst_brief"):       # 整理一次就好；逐檔明細不變
+        b = s["inst_brief"] = inst_brief(s.get("inst"))
+        logger.info(f"資料盤點（法人彙整）：只差 1 張 {b['near']} 筆（最晚 {b['near_days']}）、差超過 1 張 {b['real']} 筆；最多的日子 {b['top']}")
+        if s.get("done"):
+            st.set_meta(META, s)
     if s.get("done"):
         return s
     if not s.get("local"):
