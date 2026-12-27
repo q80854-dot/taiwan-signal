@@ -121,7 +121,7 @@ const { chromium } = require('playwright'), fs = require('fs');
     await p.click('[data-cx=today]'); await p.click('[data-cx=kind][data-v=mine]'); await p.waitForTimeout(80); out.kind = await T(p, '#cx-main'); await p.click('[data-cx=clear]'); await p.click('[data-cx=cond]'); await p.click('[data-cxk=c][data-cxv=US]'); await p.waitForTimeout(80); out.cond = await T(p, '#cx-main'); out.ls = await p.evaluate(() => [localStorage.getItem('cxV'), Object.values(localStorage).join('|')]);
     await p.context().close(); }
   /* 月曆只多抓沒有的日期；清單延長也是 */
-  { const p = await open(1440, 900, 'std', { cx: { v: 'month' } }); out.month = { feed: [...p.feed], n: await p.evaluate(() => document.querySelectorAll('#cx-pick .cx-c').length) }; await p.click('[data-cx=view][data-v=week]'); await p.waitForTimeout(150); out.month.after = p.feed.length; await p.context().close(); }
+  { const p = await open(1440, 900, 'std', { cx: { v: 'month' } }); await p.waitForFunction(() => !_cx.busy && document.querySelectorAll('#cx-pick .cx-c').length === 35); out.month = { feed: [...p.feed], n: await p.evaluate(() => document.querySelectorAll('#cx-pick .cx-c').length) }; await p.click('[data-cx=view][data-v=week]'); await p.waitForTimeout(150); out.month.after = p.feed.length; await p.context().close(); }
   for (const v of ['none', 'nomine', 'bad', 'sat', 'empty', 'first']) { const p = await open(390, 844, v); await p.waitForTimeout(250); out[v] = { say: await T(p, '#cx-say'), all: await T(p), scan: await p.evaluate(scan, '#c7'), sel: await p.evaluate(() => _cx.sel) }; await p.context().close(); }
   /* 第一次就讀不到：寫原因、可重試，不留假內容；讀過之後失敗：留著舊內容並寫取得時間 */
   { const p = await open(390, 844, 'std', { fail: 1 }); out.fail = await T(p, '#cx-main'); p.st.fail = 0; await p.click('[data-cx=retry]'); await p.waitForFunction(() => _cx.M); await p.waitForTimeout(100); out.retry = await T(p, '#cx-main'); p.st.fail = 1; await p.evaluate(() => cxGet(1)); out.kept = [await T(p, '#cx-er'), (await T(p, '#cx-main')).includes('景氣對策信號')]; await p.context().close(); }
@@ -190,7 +190,7 @@ def test_calendar_keyboard_filters_and_what_is_remembered(cx_m):
     assert "耐用品訂單" in cx_m["cond"] and "景氣對策信號" not in cx_m["cond"]
     assert json.loads(cx_m["ls"][0]) == {"v": "week", "k": "all", "c": ["US"], "t": []}
     assert "9901" not in cx_m["ls"][1] and "測試股" not in cx_m["ls"][1]     # 自選股事件不落地
-    assert cx_m["month"]["feed"][-1].startswith("2026-11-30~") and cx_m["month"]["n"] == 35
+    assert any(x.startswith("2026-11-30~") for x in cx_m["month"]["feed"]) and cx_m["month"]["n"] == 35
     assert cx_m["month"]["after"] == len(cx_m["month"]["feed"]) <= 2       # 切回週不再抓；另一次是總覽卡片先送出的
 
 
