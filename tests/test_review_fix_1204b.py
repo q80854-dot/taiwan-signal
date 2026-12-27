@@ -235,12 +235,11 @@ def test_positions_frontend_treats_non_ok_as_failure():
     import os
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html"),
                encoding="utf-8").read()
-    fp = src[src.index("async function fetchPositions"):src.index("async function renderPortfolioRisk")]
-    assert "if(!r.ok)throw" in fp
     v4 = src[src.index("async function v4oPositions"):]
     assert "if(!r.ok)throw" in v4[:700]   # 12/07 方案 B 加了身分晚到重試的註解，視窗放寬
-    fr = src[src.index("async function fetchRisk"):]
-    assert "if(!r.ok)throw" in fr[:500]
+    for fn in ("rk9Load", "h8Draw"):                       # 12/28：舊表格移除後，持倉與風險頁各只剩一份畫面
+        body = src[src.index("function " + fn + "("):][:1400]
+        assert "持倉資料暫時讀不到" in body, fn
     assert "L.pos?'目前沒有追蹤中的部位':'持倉資料暫時讀不到'" in src
     assert ("fetch('/api/positions').then(r=>{if(!r.ok)throw new Error(r.status);return r.json();})"
             ".then(d=>setEl('pos-count-badge'") in src
@@ -331,38 +330,3 @@ def test_worst_case_all_unknown_shows_unknown_not_zero():
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html"),
                encoding="utf-8").read()
     assert "(d.worst_case_incomplete&&!d.worst_case_loss)?'未知'" in src
-
-
-def test_risk_page_503_after_success_clears_old_tables():
-    """Codex 12/05 第 3 輪：先成功載入（有持倉或零持倉），再遇 503 時，兩張表不可留著上次的內容。
-    實際用 Node 執行 fetchRisk（不是只比對字串）。"""
-    import json
-    import os
-    import re
-    import shutil
-    import subprocess
-    if not shutil.which("node"):
-        if os.environ.get("CI"):
-            raise AssertionError("CI 需要 node")
-        import pytest
-        pytest.skip("沒有 node")
-    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "dashboard.html"),
-               encoding="utf-8").read()
-    esc = re.search(r"const escH=.*?;\n", src).group(0)
-    fr = src[src.index("async function fetchRisk"):src.index("async function addInstEvents")]
-    js = esc + fr + """
-    const els={};const document={getElementById:id=>(els[id]=els[id]||{innerHTML:''})};
-    let resp;globalThis.fetch=async()=>resp;
-    (async()=>{const out=[];
-      for(const open of [[{code:'2330',name:'台積電',sector:'半導體',risk_twd:1000,r_now:0.5,last:1,stop:0.9}],[]]){
-        resp={ok:true,json:async()=>({open})};await fetchRisk();
-        const before=[els['risk-sec'].innerHTML,els['risk-pos'].innerHTML];
-        resp={ok:false,status:503,json:async()=>({error:'x'})};await fetchRisk();
-        out.push({before,kpi:els['risk-kpi'].innerHTML,sec:els['risk-sec'].innerHTML,pos:els['risk-pos'].innerHTML});}
-      console.log(JSON.stringify(out));})();"""
-    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
-    assert "台積電" in out[0]["before"][1] and "目前沒有持倉" in out[1]["before"][1]
-    for o in out:
-        assert "載入失敗" in o["kpi"]
-        assert "持倉資料暫時讀不到" in o["sec"] and "持倉資料暫時讀不到" in o["pos"]
-        assert "台積電" not in o["pos"] and "目前沒有持倉" not in o["sec"] + o["pos"]

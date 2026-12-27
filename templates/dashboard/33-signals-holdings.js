@@ -210,7 +210,8 @@ function s8Draw(){
   const ms=Object.keys(mon).sort().slice(-12);
   const pfC=v5Card('o-c5','策略績效',`實際追蹤 · 已平倉 ${P.closed||0} 筆`,(P.closed||0)>0?`<div style="display:flex;flex-direction:column;gap:16px"><div class="s8-k6"><div class="o-inset"><div class="o-stat">勝率<b>${v5FP(P.win_rate,1)}</b></div></div><div class="o-inset"><div class="o-stat">勝／負<b>${P.wins||0} / ${P.losses||0}</b></div></div><div class="o-inset"><div class="o-stat">盈虧比<b>${P.avg_loss?v5F(Math.abs(P.avg_win/P.avg_loss),2):(P.pl_ratio!=null?v5F(P.pl_ratio,2):'—')}</b></div></div>${P.total_pnl!=null?`<div class="o-inset"><div class="o-stat">總損益<b class="${v5C(P.total_pnl)}">${v5S(P.total_pnl)}</b></div></div>`:`<div class="o-inset"><div class="o-stat">累計報酬<b class="${v5C(v5EqRet(P))}">${v5EqRet(P)==null?'—':v5SP(v5EqRet(P),1)}</b></div></div>`}<div class="o-inset"><div class="o-stat">最大回撤<b class="down">${P.max_drawdown?'−'+v5FP(Math.abs(P.max_drawdown),1):'—'}</b></div></div><div class="o-inset"><div class="o-stat" title="逐筆夏普：每筆已平倉損益÷當時帳戶資金的平均÷標準差，未年化、未扣除無風險利率；少於 10 筆不計算">夏普值（逐筆、未年化）<b>${P.sharpe==null?'樣本不足':v5F(P.sharpe,2)}</b></div></div></div>
     ${ms.length?`<div><div class="o-lbl" style="margin-bottom:8px">月勝率</div><div style="display:flex;gap:6px;height:100px;align-items:flex-end">${ms.map(m=>{const r=mon[m].w/mon[m].n*100;return `<div style="flex:1;max-width:40px;display:flex;flex-direction:column;align-items:center;gap:4px" title="${m} ${mon[m].w}/${mon[m].n}"><i style="display:block;width:100%;height:${Math.max(3,r*.7).toFixed(0)}px;border-radius:4px 4px 2px 2px;background:${r>=60?'var(--ink)':'var(--s3)'}"></i><span style="font-size:9px;color:var(--t3)">${+m.slice(5)}月</span></div>`;}).join('')}</div><div style="font-size:11px;color:var(--t3);margin-top:8px">實色為勝率 ≥ 60% 的月份（依近期已平倉紀錄）</div></div>`:''}</div>`:v5Empty('樣本累積中',`目前追蹤中 ${P.total||0} 筆、尚無已平倉訊號。`),`<span class="o-lk" onclick="go('perf')">績效分析 →</span>`);
-  el.innerHTML=(s?main+calc+s8SumCard()+fnC:s8SumCard()+fnC+main+calc)+recC+pfC;   /* 12/26 UX-9：有訊號時訊號卡排最前面 */
+  el.innerHTML=(s?main+calc+s8SumCard()+fnC:s8SumCard()+fnC+main+calc)+recC+pfC+'<p class="rs-no o-c12" id="sig-ctx"></p>';   /* 12/26 UX-9：有訊號時訊號卡排最前面 */
+  tsCtx().then(()=>setEl('sig-ctx',tsCtxLine(` · 批次 ${v5E(_x8.sd||'—')}`,sigRid))).catch(()=>{});   /* 研究脈絡：策略版本、生效日、批次 */
   if(_own&&F)s8FunnelOps();
   if(_own)s8WhyMount();
 }
@@ -281,7 +282,7 @@ const x9Res={tp1:['目標 1','up'],tp2:['目標 2','up'],tp3:['目標 3','up'],s
 /* ★ LIVE06：出場事件標籤依『實際淨損益』上色（達目標≠淨獲利），非依事件型別；pnl 省略或 0/空時中性。 */
 function x9ResTag(r,pnl){const x=x9Res[r],lab=r==='sl'&&pnl>0?'停損觸發出場（費後淨獲利）':x?x[0]:'追蹤中';const c=(pnl==null||pnl===0)?'':(pnl>0?'up':'down');return `<span class="o-tag ${c}">${lab}</span>`;}
 const x9Kpi=(l,v,s,c)=>`<div><div class="o-lbl">${l}</div><div class="h8-v ${c||''}">${v}</div><div class="h8-s">${s||''}</div></div>`;
-const x9Dt=s=>{const d=x8Date(s);return d?d.slice(5).replace('-','/'):'—';};
+const x9Dt=s=>{const d=x8Date(s);return d?(d.slice(0,4)===x7Today().slice(0,4)?d.slice(5):d).replace(/-/g,'/'):'—';};   /* 不是今年的帶年份 */
 function x9Pnl(t){return +(t.pnl_twd!=null?t.pnl_twd:(t.pnl||0))||0;}
 /* 2026-12-03 外行人首測 #9：會員的回應不含金額（pnl_twd 已移除），原本用金額判斷獲利／虧損，會員看到「獲利 0 · 虧損 0」。
    正負改用金額，沒有金額就用報酬率；金額加總只在有金額時顯示。 */

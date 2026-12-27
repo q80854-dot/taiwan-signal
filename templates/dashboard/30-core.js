@@ -187,25 +187,6 @@ refreshMktStatus();setInterval(()=>{if(!document.hidden&&!document.getElementByI
 /* 2026-12-04 設計觀察員 #30：麵包屑分組與左側選單一致（報告、市場、站主工具） */
 const PAGE_META={"etf":["市場","依類型、成交金額、規模找 ETF，附追蹤指數與近期除息"],"compare":["市場","2 到 4 檔股票並排，看同期漲跌、估值、營收與法人買賣"],"settings":["關於","調整畫面顯示方式：配色、版型、密度、自選股預設；只影響你的畫面，不影響訊號與推播"],"feedback":["關於","回報錯誤、資料問題或功能建議，處理進度會顯示在這裡"],"fbadmin":["站主工具","會員回報的問題與處理狀態（站主）"],"signals": ["交易", "每日盤後掃描產生的多空訊號，附進場、停損、停利與追高風險"], "positions": ["交易", "追蹤中的訊號部位：R 倍數、離停損距離、持有天數與移動停損建議"], "watchlist": ["交易", "你的自選股清單、報價、交易警示與到價提醒"], "events": ["交易", "訊號、風險事件與系統通知"], "marketoverview": ["市場", "大盤走勢、類股強弱、成交排行、法人與期權，都是官方盤後資料"], "rank": ["市場", "漲跌幅、成交金額、三大法人買賣超排行，也能自己設條件篩選"], "market": ["市場", "利率、通膨、匯率與台股現況，一頁看完"], "instrument": ["市場", "個股 K 線、技術指標、籌碼、基本面與同產業比較"], "report": ["報告", "每日盤後重點整理"], "news": ["報告", "上市公司重大訊息公告，命中風險關鍵字者特別標示"], "freshness": ["報告", "每一項資料目前的日期、應有日期與來源"], "risk": ["風控與績效", "持倉風險、產業集中度與總風險金額"], "autopsy": ["風控與績效", "逐筆檢討停損出場的原因，找出可改善的條件"], "history": ["風控與績效", "所有已發出訊號的完整紀錄與結果"], "perf": ["風控與績效", "勝率、損益、最大回撤與資金曲線"], "radar": ["市場", "用月營收與估值找出基本面轉強的公司"], "calendar": ["市場", "總經數據、除權息、法說會、月營收與處置注意股，台北時間"], "learning": ["站主工具", "策略參數學習與影子追蹤（站主）"], "audit": ["站主工具", "資料來源稽核與品質檢查（站主）"], "backtest": ["站主工具", "單檔與全市場歷史回測（站主）"], "health": ["站主工具", "系統健康狀態與設定（站主）"], "diag": ["站主工具", "系統診斷資訊（站主）"], "members": ["站主工具", "會員數、登入紀錄與帳號管理（站主）"], "guide": ["關於", "系統功能與操作說明"], "method": ["關於", "訊號方法論、資料來源與風險聲明"]};
 const TITLES={settings:'個人設定',feedback:'問題回報',fbadmin:'回報管理',freshness:'資料更新狀態',learning:'策略學習',health:'系統檢查與設定',audit:'資料稽核',radar:'基本面雷達',compare:'個股比較',etf:'ETF 專區',calendar:'財經日曆',positions:'持倉追蹤',autopsy:'停損解剖',events:'通知中心',overview:'總覽',signals:'今日訊號',watchlist:'自選股',history:'交易歷史',perf:'績效分析',market:'市場環境',news:'重大訊息公告',instrument:'個股研究',marketoverview:'市場總覽',rank:'排行榜',method:'方法論與風險聲明',guide:'使用說明',risk:'風險管理',report:'每日報告',backtest:'績效回測',diag:'系統診斷',members:'會員統計'};
-async function fetchRisk(){
-  const esc=x=>escH(x==null?'':x),f0=n=>Math.round(n||0).toLocaleString();  /* 2026-11-28 資安稽核：完整 HTML 實體轉義 */
-  try{
-    const r=await fetch('/api/positions');if(!r.ok)throw new Error(r.status);   /* 12/05：讀不到不可顯示成 0 檔 */
-    const d=await r.json(),ps=d.open||[];
-    const tot=ps.reduce((a,p)=>a+(+p.risk_twd||0),0),by={};
-    ps.forEach(p=>{const k=p.sector||'未分類';(by[k]=by[k]||{n:0,r:0});by[k].n++;by[k].r+=(+p.risk_twd||0);});
-    const rows=Object.entries(by).sort((a,b)=>b[1].r-a[1].r),top=rows[0];
-    const rn=ps.map(p=>p.r_now).filter(x=>x!=null),avgR=rn.length?rn.reduce((a,b)=>a+b,0)/rn.length:null;
-    document.getElementById('risk-kpi').innerHTML=[
-      ['持倉檔數',ps.length,'最多 5 檔'],['總風險金額','TWD '+f0(tot),'若全數從進場價觸及停損的估計損失（未含費用/跳空）'],
-      ['最大產業占比',top&&tot?Math.round(top[1].r/tot*100)+'%':'—',top?esc(top[0]):''],['平均 R',avgR==null?'—':(avgR>=0?'+':'')+avgR.toFixed(2),'目前未實現']
-    ].map(k=>`<div class="kpi"><div class="kpi-label">${k[0]}</div><div class="kpi-val">${k[1]}</div><div class="kpi-sub">${k[2]}</div></div>`).join('');
-    document.getElementById('risk-sec').innerHTML=rows.length?rows.map(([k,v])=>{const pc=tot?v.r/tot*100:0;return `<tr><td>${esc(k)}</td><td>${v.n}</td><td>${f0(v.r)}</td><td>${pc.toFixed(0)}%</td><td><div style="height:8px;background:var(--s3);border-radius:4px"><div style="height:100%;width:${pc}%;background:${pc>50?'var(--alert)':'var(--accent)'};border-radius:4px"></div></div></td></tr>`}).join(''):'<tr><td colspan="5" style="text-align:center;padding:20px;color:var(--t3)">目前沒有持倉</td></tr>';
-    document.getElementById('risk-pos').innerHTML=ps.length?ps.map(p=>{const r=p.r_now;return `<tr><td>${esc(p.code)} ${esc(p.name)}</td><td>${esc(p.sector)||'—'}</td><td>${p.last!=null?(+p.last).toFixed(2):'—'}</td><td>${p.stop!=null?(+p.stop).toFixed(2):'—'}</td><td>${p.cushion_pct!=null?p.cushion_pct.toFixed(1)+'%':'—'}</td><td style="color:${r>=0?'var(--up)':'var(--down)'};font-weight:700">${r==null?'—':(r>=0?'+':'')+r.toFixed(2)+'R'}</td><td>${f0(p.risk_twd)}</td></tr>`}).join(''):'<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--t3)">目前沒有持倉</td></tr>';
-  }catch(e){document.getElementById('risk-kpi').innerHTML='<div class="empty">載入失敗</div>';   /* 12/05：不留上次的表格 */
-    const fl=n=>`<tr><td colspan="${n}" style="text-align:center;padding:20px;color:var(--t3)">持倉資料暫時讀不到</td></tr>`;
-    document.getElementById('risk-sec').innerHTML=fl(5);document.getElementById('risk-pos').innerHTML=fl(7);}
-}
 /* 12/06 Codex 審查：新版報告頁的按鈕要重建「目前這一區」的場次（傳入 kind），並依回應告知成功或失敗 */
 /* 12/20 UI 稽核：重建會呼叫 AI，連點會送出多個重建請求 → 產生中再按只提示 */
 async function rpRebuild(kind){

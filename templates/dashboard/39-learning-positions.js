@@ -502,64 +502,28 @@ async function fetchNewsWatch(){
   catch(e){if(g!==_sessGen)return;if(!_newsW||_newsW.err)_newsW={codes:[],news:[],err:true};}
   renderMaterialNewsPage();
 }
-// ===== 持倉追蹤 =====
-const rr=(v,d=2)=>v===null||v===undefined?'—':(v>=0?'+':'')+Number(v).toFixed(d);
-function posCard(p,closed){
-  const buy=p.direction==='buy',c=buy?'var(--up)':'var(--down)';
-  const rn=p.r_now,rc=rn>0?'var(--up)':rn<0?'var(--down)':'var(--t1)';
-  const res={sl:'停損出場',tp1:'停利一',tp2:'停利二',tp3:'停利三',expired:'逾期平倉'}[p.result];
-  let ruler='';
-  if(p.progress!==undefined&&p.progress!==null){
-    ruler=`<div class="ruler" style="--sc:${c}"><div class="trk"></div><div class="fill" style="width:${p.progress*100}%"></div>
-      <div class="ent" style="left:${(p.entry_mark||0)*100}%"></div>
-      <div class="pin start" style="left:0">停損 ${safeN(p.stop,2)}</div>
-      <div class="pin lo" style="left:${(p.entry_mark||0)*100}%">進場 ${safeN(p.entry,2)}</div>
-      <div class="pin end" style="left:100%">目標 1 ${safeN(p.tp1,2)}</div>
-      <div class="now" style="left:${p.progress*100}%"></div></div>`;
-  }
-  const big=closed?`<div class="pos-r" style="color:${(p.pnl_pct||0)>=0?'var(--up)':'var(--down)'}">${rr(p.pnl_pct,1)}%</div>`:`<div class="pos-r" style="color:${rc}">${rr(rn,2)}<span style="font-size:15px">R</span></div>`;
-  return `<div class="pos"><div class="pos-h"><div><span class="sig-name" style="cursor:pointer" onclick="goToInstrument('${jsA(p.ticker)}')">${escH(p.name||'')}${p.code?'（'+escH(p.code)+'）':''}</span><span class="sig-badge ${p.direction}" style="margin-left:9px;color:#fff;background:${c}">${buy?'做多':'做空'}</span>${closed&&res?`<span class="chip ${p.result==='sl'?'':'fine'}" style="margin-left:9px;margin-bottom:0">${res}</span>`:''}</div>${big}</div>
-    ${closed?'':ruler}
-    <div class="pos-stats"><div>持有<b>${safe(p.days_held,0)} 個交易日</b></div><div>現價<b>${safeN(p.last,2)}</b></div>
-      <div>離停損<b>${p.cushion_pct!==undefined&&p.cushion_pct!==null?safeN(p.cushion_pct,1)+'%':'—'}</b></div>
-      <div>最大浮盈${p.mfe_r!=null?`<b style="color:var(--up)">${rr(p.mfe_r)}R</b>`:'<b class="na">—</b>'}</div>
-      <div>最大浮虧${p.mae_r!=null?`<b style="color:var(--down)">${rr(p.mae_r)}R</b>`:'<b class="na">—</b>'}</div></div>
-    ${p.stop_suggest?`<div class="sugg"><b>停損建議上移至 ${safeN(p.stop_suggest,2)}</b>　${escH(p.stop_suggest_why)}</div>`:''}</div>`;
-}
-async function fetchPositions(){
-  try{
-    const r=await fetch('/api/positions',{cache:'no-store'});if(!r.ok)throw new Error(r.status);   /* 12/05：讀不到不可顯示成 0 檔 */
-    const d=await r.json();
-    setEl('pos-count-badge',(d.open||[]).length);
-    document.getElementById('pos-open').innerHTML=(d.open||[]).length?d.open.map(p=>posCard(p,false)).join(''):'<div class="empty"><div class="empty-label">持倉</div>目前沒有進行中的訊號</div>';
-    document.getElementById('pos-closed').innerHTML=(d.closed||[]).length?d.closed.map(p=>posCard(p,true)).join(''):'<div class="empty">還沒有結案的訊號</div>';
-  }catch(e){document.getElementById('pos-open').innerHTML='<div class="empty">載入失敗，請稍後重新整理</div>';
-    document.getElementById('pos-closed').innerHTML='';setEl('pos-count-badge','—');}   /* 12/05：不留舊數字或 0 */
-  renderPortfolioRisk();
-}
 // 組合風險儀表板（站主；第三方 brief §4#3）：最壞同時停損、曝險、集中度、方向、情境壓力測試
 async function renderPortfolioRisk(){
-  const lab=document.getElementById('pos-risk-label'),box=document.getElementById('pos-risk');
-  if(!lab||!box)return;
-  const hide=()=>{lab.style.display='none';box.style.display='none';};
+  const box=document.getElementById('pos-risk');if(!box)return;
+  const hide=()=>{box.hidden=true;};
   if(!(await _ownerNow())){hide();return;}   // 一般會員不發站主專用請求（避免 403）
   try{
     const r=await fetch('/api/risk/portfolio',{cache:'no-store'});
     let _e=null;if(r.status===503){try{_e=await r.clone().json();}catch(_){}}
     if(_e&&_e.code==='positions_unreadable'){   // 讀不到持倉：照實說，不顯示成「沒有開倉」（登入牆等其他 503 照舊隱藏）
       box.innerHTML='<div class="panel card"><div class="panel-body"><div class="empty" style="margin:0">持倉資料暫時讀不到，稍後重新整理再看。</div></div></div>';
-      lab.style.display='';box.style.display='';return;
+      box.hidden=false;return;
     }
     if(!r.ok){hide();return;}                 // 非機主(403)/未登入(401)→ 不顯示
     const d=await r.json();
     if(!d||!d.ok){hide();return;}              // 非機主/計算失敗→ 不顯示
     if(!d.n&&((d.unpriced||[]).length||(d.qty_unresolved||[]).length)){   // 有開倉但缺股數／進場價或股數單位不明：不可說成沒有開倉（12/08 #233 審查 MEDIUM-1）
       box.innerHTML='<div class="panel card"><div class="panel-body"><div class="empty" style="margin:0">'+safe(d.message||'有開倉部位缺資料，無法計算組合風險')+'</div></div></div>';
-      lab.style.display='';box.style.display='';return;
+      box.hidden=false;return;
     }
     if(!d.n){                                   // 無開倉部位→ 仍顯示面板與空狀態說明（讓站主知道此功能存在）
       box.innerHTML='<div class="panel card"><div class="panel-body"><div class="empty" style="margin:0">目前無開倉部位，暫無組合風險可計算。有進行中訊號時，這裡會顯示最壞同時停損、曝險、產業集中度與大盤 −3/−5/−10% 壓力測試。</div></div></div>';
-      lab.style.display='';box.style.display='';return;
+      box.hidden=false;return;
     }
     const f=(v,u)=>v===null||v===undefined?'—':v+(u||'');
     const col=v=>(v||0)>=0?'var(--up)':'var(--down)';
@@ -586,30 +550,8 @@ async function renderPortfolioRisk(){
       html+='<div style="margin-top:10px">'+d.flags.map(x=>`<div style="color:var(--down);font-size:13px">${safe(x)}</div>`).join('')+'</div>';
     }
     html+=`<div style="font-size:11px;color:var(--t3);margin-top:8px">${safe(d.note||'')}</div></div></div>`;
-    box.innerHTML=html; lab.style.display=''; box.style.display='';
+    box.innerHTML=html; box.hidden=false;
   }catch(e){hide();}
-}
-// ===== 停損解剖 =====
-async function fetchAutopsy(){
-  const el=document.getElementById('autopsy-body');
-  try{
-    const d=await(await fetch('/api/autopsy',{cache:'no-store'})).json();
-    const tc=Object.entries(d.tag_counts||{}).sort((a,b)=>b[1]-a[1]);
-    const mx=Math.max(1,...tc.map(x=>x[1]));
-    let h=`<div class="hero-row" style="grid-template-columns:1fr 1fr 1fr;margin-bottom:18px">
-      <div class="kpi" style="border-left:none"><div class="kpi-label">停損筆數</div><div class="kpi-val">${d.stop_count}</div></div>
-      <div class="kpi"><div class="kpi-label">已結案</div><div class="kpi-val">${d.closed_count}</div></div>
-      <div class="kpi"><div class="kpi-label">近 60 天訊號</div><div class="kpi-val">${d.total_signals}</div></div></div>
-      <div class="note-box" style="margin-bottom:16px">${escH(d.note)}</div>`;
-    if(!d.cases.length){el.innerHTML=h+'<div class="empty"><div class="empty-label">停損解剖</div>近期沒有停損紀錄</div>';return;}
-    h+=`<div class="sec-label" style="margin-top:0"><div class="bar"></div><div class="tx">被洗出去的原因</div></div><div class="panel card"><div class="panel-body bars">${tc.map(([k,v])=>`<div class="r"><span>${k}</span><div class="t"><i style="width:${v/mx*100}%"></i></div><b>${v}</b></div>`).join('')}</div></div>
-      <div class="sec-label"><div class="bar"></div><div class="tx">逐筆解剖</div></div>`;
-    h+=d.cases.map(c=>`<div class="autop"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><span class="sig-name">${escH(c.name||'')}${c.code?'（'+escH(c.code)+'）':''}</span><b style="color:var(--down);font-family:var(--serif);font-size:18px">${rr(c.pnl_pct,1)}%</b></div>
-      <div style="font-size:11px;color:var(--t3);margin:3px 0 8px">${toTaipeiStr(c.generated_at)||''}　進場 ${safeN(c.entry,2)}　停損 ${safeN(c.stop,2)}　出場 ${safeN(c.close_price,2)}　評分 ${safe(c.score)}</div>
-      ${c.tags.map(t=>`<span class="chip ${t.tag==='正常停損'?'fine':''}">${t.tag}</span>`).join('')}
-      <ul>${c.tags.map(t=>`<li>${escH(t.why)}</li>`).join('')}</ul></div>`).join('');
-    el.innerHTML=h;
-  }catch(e){el.innerHTML='<div class="empty">載入失敗，請稍後重新整理</div>';}
 }
 // ===== 通知中心 =====
 let _events=[];

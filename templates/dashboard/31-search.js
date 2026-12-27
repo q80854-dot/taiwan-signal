@@ -134,7 +134,6 @@ function go(id){
   document.getElementById('page-title').textContent=(window.innerWidth<=640&&({method:'方法論與風險'})[id])||TITLES[id]||id;
   {const m=PAGE_META[id],h=document.getElementById('phd');if(h){h.hidden=!m||id==='instrument';   /* 12/27：個股頁自己有名稱與報價列，頁首說明省下來讓 K 線往上 */
    if(m){setEl('phd-crumb',m[0]);setEl('phd-t',TITLES[id]||id);setEl('phd-d',m[1]);pgSayDraw(id);}}}
-  if(id==='history'&&_state)renderHistory(_state);
   if(id==='news'){renderMaterialNewsPage();fetchNewsWatch();}
   if(id==='watchlist'){renderWatchlistPage();try{recWatch();}catch(e){}try{wlnLoad();}catch(e){console.error(e);}try{wlxFeedTab(_wlx.tab||'news');}catch(e){}}
   if(id==='instrument')instQuick();
@@ -142,7 +141,7 @@ function go(id){
   if(id==='rank'){try{k6Load();}catch(e){console.error(e);}}   /* 12/28：舊版榜單區塊早已隱藏，不再多抓一份 */
   if(id==='marketoverview'){try{m6Load();icLoad();}catch(e){console.error(e);}}
   if(id==='market'){try{e6Load();}catch(e){console.error(e);}}
-  if(id==='signals'){renderSignals();try{s8Load();}catch(e){console.error(e);}}
+  if(id==='signals'){try{s8Load();}catch(e){console.error(e);}}
   /* 12/20 雷達改版：舊版榜單區塊早已隱藏（15a），不再每次進頁就多抓一份 kind=growth（冷啟動時會和 kind=all 搶同一把鎖） */
   if(id==='radar'){try{f7Load();}catch(e){console.error(e);}}
   if(id==='backtest'){try{b7Load();}catch(e){console.error(e);}}
@@ -153,14 +152,12 @@ function go(id){
   if(id==='audit')fetchAudit();
   if(id==='health'){fetchHealth();loadJobs();loadDeliveries();}
   if(id==='learning')fetchLearning();
-  if(id==='positions'){fetchPositions();try{h8Load();}catch(e){console.error(e);}}
-  if(id==='risk')fetchRisk();
-  if(id==='risk')try{rk9Load();}catch(e){console.error(e);}
+  if(id==='positions')try{h8Load();}catch(e){console.error(e);}
+  if(id==='risk')try{rk9Load();renderPortfolioRisk();}catch(e){console.error(e);}
   if(id==='perf')try{p9Load();}catch(e){console.error(e);}
   if(id==='history')try{hi9Draw();}catch(e){console.error(e);}
   if(id==='autopsy')try{au9Load();}catch(e){console.error(e);}
   if(id==='events')try{ev9Load();}catch(e){console.error(e);}
-  if(id==='autopsy')fetchAutopsy();
   if(id==='diag'){fetchOps();fetchDiag();fetchAdminTools();loadNotifyPrefs();}
   if(id==='freshness')pollFreshness(true);
   if(id==='feedback')fbLoadMine();

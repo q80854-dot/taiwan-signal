@@ -364,7 +364,8 @@ def test_report_switch_ignores_stale_response():
 
 def test_history_year_from_taipei():
     assert "year:'numeric'" in _js("30-core.js")
-    assert "genP.year" in _js("42-today-history.js") and "getFullYear()}/${genP.month}" not in _js("42-today-history.js")
+    js = _js("33-signals-holdings.js")                                # 12/28：交易紀錄只剩 hi9／x9Tbl 一份，日期用 x8Date（台北時間），跨年帶年份
+    assert "x9Dt(" in js[js.index("function x9Tbl"):][:900] and "const x9Dt=s=>{const d=x8Date(s);" in js and "getFullYear" not in js
 
 
 # ══ 第二批（後端代理＋Codex 第 1 輪審查）══

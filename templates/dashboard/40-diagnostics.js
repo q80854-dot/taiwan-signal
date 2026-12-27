@@ -308,7 +308,7 @@ async function runWalkForward(){
 // Render
 function renderAll(d){
   setEl('sig-count-badge',safe(d.signal_count,0));
-  try{renderV3Overview(d);}catch(e){console.warn(e)}renderSignals();
+  try{renderV3Overview(d);}catch(e){console.warn(e)}
   renderSidebar(d);document.getElementById('version').textContent='v'+(d.version||'1.0.0');
   updateFreshBadge(d.market_overview?.fetched_at,d);
   try{mkbDraw(d);}catch(e){console.warn(e)}

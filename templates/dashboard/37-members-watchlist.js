@@ -1024,14 +1024,14 @@ async function memberBtn(){
   if(m){clearPrivateState();alert(m.error);}clearPrivateState();location.reload();   /* 整頁重新載入：上一位的資料與進行中的請求全部作廢 */
 }
 async function loadMyStarList(){
-  if(!_me.user){_wl=[];setEl('wl-count-badge',0);renderSignals();return;}
+  if(!_me.user){_wl=[];setEl('wl-count-badge',0);return;}
   try{
     const r=await fetch('/api/my/watchlist',{cache:'no-store'});
     if(r.ok){const d=await r.json();_mw.star=d.grp;
       _wl=(d.items||[]).map(i=>({ticker:i.code+(i.market==='OTC'?'.TWO':'.TW'),code:i.code,name:i.name}));
       setEl('wl-count-badge',_wl.length);}
   }catch(e){}
-  renderSignals();
+  
 }
 async function toggleMyStar(ticker){
   if(!_me.user){toast('請先用 Google 登入，才能使用自選股');return;}

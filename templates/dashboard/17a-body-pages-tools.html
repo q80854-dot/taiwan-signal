@@ -1,21 +1,8 @@
   <!-- Signals -->
   <div class="page" id="page-signals">
     <div class="pad">
-    <!-- 2026-10-28 v8：今日訊號依 Design 定稿（Signals.dc.html）；舊區塊保留給既有 JS，CSS 隱藏 -->
+    <!-- 2026-10-28 v8：今日訊號依 Design 定稿（Signals.dc.html） -->
     <div class="x6" id="s8"><div class="x6-bar" id="s8-bar"></div><div class="r-g" id="s8-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></div></div></div>
-    <div id="sig-fresh-banner" style="display:none;margin-bottom:14px"></div>
-    <div style="display:flex;gap:8px;margin-bottom:18px;align-items:center;flex-wrap:wrap">
-      <select id="sig-filter-dir" onchange="renderSignals()" style="padding:7px 10px;border:1px solid var(--line2);border-radius:0;background:var(--s1);color:var(--t2);font-size:11.5px">
-        <option value="">全部方向</option><option value="buy">做多</option><option value="sell">做空</option>
-      </select>
-      <select id="sig-filter-grade" onchange="renderSignals()" style="padding:7px 10px;border:1px solid var(--line2);border-radius:0;background:var(--s1);color:var(--t2);font-size:11.5px">
-        <option value="">全部等級</option><option value="A">A 級（85+）</option><option value="B">B 級（75+）</option><option value="C">C 級（65+）</option>
-      </select>
-      <span style="font-size:11px;color:var(--t3)" id="sig-filter-info"></span>
-      <span id="sig-chips" style="display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center"></span>
-      <span id="sig-ctx" style="font-size:11px;color:var(--t3);flex-basis:100%"></span>
-    </div>
-    <div id="signals-container"></div>
     </div>
   </div>
 
@@ -24,20 +11,12 @@
     <div class="pad">
     <!-- 2026-10-28 v8：持倉追蹤依 Design 定稿（Holdings.dc.html） -->
     <div class="x6" id="h8"><div class="r-g" id="h8-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></div></div></div></div>
-    <div class="note-box" style="margin-bottom:16px">每筆訊號從發出那天起持續追蹤：<b>R</b> ＝ 進場到停損的距離。+1R 代表賺了一個風險單位，−1R 就是被停損。這裡不是你的實際持股，而是「如果照訊號進場」的帳。</div>
-    <div class="sec-label" id="pos-risk-label" style="margin-top:0;display:none"><div class="bar"></div><div class="tx">組合風險（最壞情況與壓力測試）</div></div>
-    <div id="pos-risk" style="display:none;margin-bottom:12px"></div>
-    <div class="sec-label" style="margin-top:0"><div class="bar"></div><div class="tx">進行中</div></div>
-    <div id="pos-open"><div class="empty">載入中…</div></div>
-    <div class="sec-label"><div class="bar"></div><div class="tx">已結案</div></div>
-    <div id="pos-closed"></div>
     </div>
   </div>
   <!-- Autopsy -->
   <div class="page" id="page-autopsy">
     <div class="pad">
     <div class="x6" id="au9"><div class="r-g" id="au9-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div></div></div>
-    <div id="autopsy-body"><div class="empty">載入中…</div></div>
     </div>
   </div>
   <!-- Events -->
@@ -66,12 +45,6 @@
   <div class="page" id="page-history">
     <div class="pad">
     <div class="x6" id="hi9"><div class="r-g" id="hi9-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div></div></div>
-    <div class="panel card"><div class="panel-head"><div class="bar"></div><span class="panel-title">交易歷史記錄</span></div>
-      <div style="overflow-x:auto"><table class="tbl">
-        <thead><tr><th>日期</th><th>股票</th><th>產業</th><th>方向</th><th>進場</th><th>停損</th><th>目標 1</th><th>評分</th><th>ADX</th><th>RSI</th><th>量比</th><th>結果</th><th>損益(TWD)</th></tr></thead>
-        <tbody id="history-tbody"><tr><td colspan="13" style="text-align:center;padding:30px;color:var(--t3)">載入中...</td></tr></tbody>
-      </table></div>
-    </div>
     </div>
   </div>
 
