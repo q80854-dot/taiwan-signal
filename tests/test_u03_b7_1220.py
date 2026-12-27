@@ -189,6 +189,9 @@ const pw = require('playwright');
     });
     // 觸控點快捷代號 → 一個回測
     const n0 = st.n;
+    // 觸控裝置沒有滑鼠；無頭瀏覽器的游標若停在左側圖示列，側欄會展開蓋住按鈕，先移到內容區並等側欄收合
+    { const v = p.viewportSize(); await p.mouse.move(v.width - 20, 300); }
+    await p.waitForTimeout(450);
     if (await has(p, '#b7-q-2317')) { await p.locator('#b7-q-2317').tap(); await idle(p); out[name].tap = st.n - n0; } else out[name].tap = null;
     await ctx.close();
   }
