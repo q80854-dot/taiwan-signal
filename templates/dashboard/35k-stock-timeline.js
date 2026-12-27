@@ -127,7 +127,7 @@ function stDraw(T,W){
     <i class="st-fog" style="top:${P0}px;height:${RE-P0}px;right:${GR}px"></i>${hasP?`<i class="st-hl" style="left:${GL}px;width:${stF(PW)}px"></i>`:''}<div class="st-rd" style="top:${P0}px;height:${RE-P0}px"><i></i><i></i></div>${hasP?`<b class="st-pt" style="left:${stF(GL+PW+1)}px"></b>`:''}<b class="st-dt" style="top:${XY+(M?1:6)}px"></b>
     ${hasP?`<dl class="st-oh"${M?'':` style="width:${GL-18}px;top:${P0+8}px"`}>${oh}</dl>`:''}${L.filter(([a])=>ST_G[a]&&!(fund&&a==='r')).map(([a])=>row(a)).join('')}${fund?`<div class="st-ln" style="top:${Y.r[0]+(M?4:0)}px;${M?'':`height:${Y.r[1]}px`}"><span>營收、獲利</span></div>`:''}</div>
     <div class="st-ft"><p>${src}、公開資訊觀測站，資料到 ${stDt(x.dates[x.T],1)}。${own?'價格為還原價（含除權息調整）。':'價格為官方原始價，未還原除權息；期間漲跌跨過除權息的標「未還原」。'}<span><i class="st-k ex"></i>除權息日</span><span><i class="st-k an"></i>股利公告</span>${Object.values(x.ev).some(E=>E.some(e=>e.kind==='adj'))?'<span><i class="st-k aj"></i>參考價調整</span>':''}</p>
-      <p>${fund?'':'月營收與每股盈餘畫在所屬的月份與季度。「未公布」依法定公布期限判斷，公司可能提早公布。'}供研究參考，不是投資建議。</p><button type="button" class="btn sm" onclick="v5Set('tab','tech')">K 線、指標與畫線</button></div>`;
+      <p>${fund?'':'月營收與每股盈餘畫在所屬的月份與季度。「未公布」依法定公布期限判斷，公司可能提早公布。'}供研究參考，不是投資建議。</p></div>`;
   /* ── 讀取線 ── */
   const el=T.el,ch=el.querySelector('#st-ch'),q=s=>ch.querySelector(s),qa=s=>[...ch.querySelectorAll(s)],K={};qa('[data-k]').forEach(e=>K[e.dataset.k]=e);
   const say=el.querySelector('#st-say'),TT=qa('text[data-t]').map(t=>[t,+t.dataset.t]),MT=qa('.st-mt').map(t=>[t,+t.dataset.x]),HX=qa('.st-hx').map(t=>[t,+t.dataset.x]),GQ=qa('.st-pq'),rd=q('.st-rd'),fog=q('.st-fog'),hl=q('.st-hl'),pt=q('.st-pt'),dt=q('.st-dt'),ur=q('[data-u=r]'),uq=q('[data-u=q]');
@@ -179,12 +179,10 @@ function stEvC(){const T=_v5.tl||{},x=T.d,E=x?(x.events||[]).slice().sort((a,b)=
   return v5Card('o-c12','股利公告與除權息','近一年 · 官方公告',b,'',' data-stc="ev"');}
 const v5TabNews=()=>rsEventC()+stEvC();
 /* 每股盈餘：每一季一格；官方只有累計時照寫累計，不拆成單季；還沒公布的寫法定期限 */
-function stEpsC(mini){const T=_v5.tl||{},x=T.d,E=(x&&x.EP||[]).slice(mini?-4:-5),lk=mini?`<span class="o-lk" onclick="v5Set('tab','fin')">財報 →</span>`:'',yr=p=>`${String(p.k).slice(0,4)} ${p.lab}`;
-  const M=(((_v5.d||{}).fin_series||{}).margin||[]).filter(r=>/^\d{2,3}Q[1-4]$/.test(r.period)&&v5Num(r.gross_margin_pct)!=null).sort((a,b)=>parseInt(a.period)*4+ +a.period.slice(-1)-parseInt(b.period)*4-b.period.slice(-1)),L=M[M.length-1],P=M[M.length-2];
+function stEpsC(){const T=_v5.tl||{},x=T.d,E=(x&&x.EP||[]).slice(-5),yr=p=>`${String(p.k).slice(0,4)} ${p.lab}`;
   const cell=p=>{const n=+String(p.k).slice(-1),v=p.v!=null?p.v:p.y,u=p.v==null&&p.y!=null;return `<div class="o-stat">${yr(p)}<b class="${v!=null&&v<0?'down':''}">${v!=null?v5F(v,2).replace('-','−')+' 元':p.st==='unpublished'?'未公布':'—'}</b><small>${u?(n===1?'單季':n===4?'全年':`前 ${n} 季累計`):v!=null?'單季':p.st==='unpublished'&&p.pub?`法定期限 ${stDt(p.pub,1)}`:'沒有取得官方數字'}</small></div>`;};
   const b=T.st==='load'?'<div class="o-lbl">讀取中…</div>':!x?'<div class="o-lbl">這次讀不到，稍後重新整理會再試。</div>':(E.length?`<div class="o-inset rs-g4 st-ep">${E.map(cell).join('')}</div>`:'<div class="o-lbl">目前沒有這檔的官方每股盈餘。</div>')
-    +(E.some(p=>p.v==null&&p.y!=null)?'<div class="o-lbl">官方開放資料是當年累計，不是單季。</div>':'')
-    +(mini&&L?`<p class="rs-say">${+L.period.slice(0,-2)+1911} 第 ${L.period.slice(-1)} 季毛利率 <b>${v5FP(L.gross_margin_pct,1)}</b>${P?`，前一次 ${v5FP(P.gross_margin_pct,1)}`:''}${v5Num(L.operating_margin_pct)!=null?` · 營業利益率 <b>${v5FP(L.operating_margin_pct,1)}</b>`:''}</p>`:'');
-  return v5Card(mini?'o-c6':'o-c12',mini&&L?'每股盈餘與毛利率':'每股盈餘','官方季報',`<div class="rs-col">${b}</div>`,lk,` data-stc="ep${mini?1:0}"`);}
-/* 走勢資料晚到時，只換掉要用到它的那兩張卡，不重畫整頁 */
-function stFill(){const F={ev:stEvC,ep0:()=>stEpsC(),ep1:()=>stEpsC(1)};document.querySelectorAll('[data-stc]').forEach(e=>{const f=F[e.dataset.stc];if(f)e.outerHTML=f();});}
+    +(E.some(p=>p.v==null&&p.y!=null)?'<div class="o-lbl">官方開放資料是當年累計，不是單季。</div>':'');
+  return v5Card('o-c12','每股盈餘','官方季報',`<div class="rs-col">${b}</div>`,'',' data-stc="ep"');}
+/* 走勢資料晚到時，只換掉要用到它的那張卡，不重畫整頁 */
+function stFill(){const F={ev:stEvC,ep:stEpsC};document.querySelectorAll('[data-stc]').forEach(e=>{const f=F[e.dataset.stc];if(f)e.outerHTML=f();});}

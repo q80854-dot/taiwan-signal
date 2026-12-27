@@ -78,8 +78,9 @@ def _inst(t):
             "ohlcv": {"dates": D, "opens": t["open"], "highs": t["high"], "lows": t["low"], "closes": c, "volumes": t["volume"], "adjusted": False},
             "inst": {"days": [{"date": D[-i], "foreign": t["foreign"][-i], "trust": t["trust"][-i], "dealer": 0, "total": 0} for i in range(1, 61)]},
             "valuation": {"pe": 21.6, "pb": 7.9, "yield_pct": 1.0, "date": D[-1]}, "monthly_revenue": {"period": "11511", "revenue": 561910000, "revenue_ly": 343610000, "yoy_pct": 63.5, "mom_pct": -4.3},
-            "fin_series": {"revenue": [], "margin": [{"period": "115Q2", "gross_margin_pct": 63.4, "operating_margin_pct": 55.8}, {"period": "115Q3", "gross_margin_pct": 64.2, "operating_margin_pct": 57.0}]},
-            "announcements": {"ok": True, "days": 130, "market": "上市", "items": [{"date": D[-2], "subject": "測試公告", "time": "17:02:11"}]}, "ex_dividend": [], "signal_history": []}
+            "fin_series": {"revenue": [{"period": "2026-%02d" % x, "yoy_pct": 20 + x, "mom_pct": 1.0} for x in range(1, 12)], "margin": [{"period": "115Q2", "gross_margin_pct": 63.4, "operating_margin_pct": 55.8}, {"period": "115Q3", "gross_margin_pct": 64.2, "operating_margin_pct": 57.0}]},
+            "announcements": {"ok": True, "days": 130, "market": "上市", "items": [{"date": D[-2], "subject": "測試公告", "time": "17:02:11"}]}, "ex_dividend": [], "signal_history": [],
+            "peers": {"sector": "半導體業", "n": 90, "median_pe": 24.6, "pe_q": [5, 14, 24.6, 38, 80, 400], "yield_q": [0, 1, 2, 3, 6, 9], "rank_by_pe": [34, 80], "rank_by_yield": [66, 90], "quote_date": D[-1], "rows": []}}
 
 
 JS = r"""
@@ -129,6 +130,12 @@ const { chromium } = require('playwright'), fs = require('fs');
     await T('touchStart', 200, y2); await p.waitForTimeout(260); await T('touchMove', 150, y2 + 4); await p.waitForTimeout(40); await T('touchMove', 110, y2 + 6); await p.waitForTimeout(60); const s2 = await S(); await T('touchEnd'); out.touch = [a, s1, s2]; await p.context().close(); }
   /* 既有工具入口（登入會員） */
   { const p = await open(1280, 800, 'full', { user: 1 }); out.acts = await p.evaluate(() => document.querySelector('.r-act').innerText.replace(/\s+/g, ' ')); await p.evaluate(() => v5Set('tab', 'tech')); await p.waitForTimeout(300); out.tech = await p.evaluate(() => document.querySelector('.st-wrap2').innerText.replace(/\s+/g, ' ').slice(0, 900)); await p.context().close(); }
+  /* 走勢下面：會員與站主各看到什麼；手機先給一行、點開才有內容；「中位」的字對準刻度 */
+  out.who = {}; for (const [k, w, h, u] of [['member', 1280, 800, 1], ['owner', 1280, 800, 0], ['phone', 390, 844, 1]]) { const p = await open(w, h, 'full', { user: u });
+    out.who[k] = await p.evaluate(() => ({ t: document.body.innerText, h: document.getElementById('content').scrollHeight, f: [...document.querySelectorAll('.st-fold')].map(d => [d.open, d.querySelector('summary span').innerText]) }));
+    if (k === 'phone') { await p.evaluate(() => document.querySelectorAll('.st-fold').forEach(d => { d.open = true; })); await p.waitForTimeout(200); out.scan['full 390 展開'] = await p.evaluate(scan); out.who.open = await p.evaluate(() => document.querySelector('.st-wrap2').innerText); }
+    out.who[k].mid = await p.evaluate(() => [...document.querySelectorAll('.rm-sl')].map(e => { const a = e.querySelector('span').getBoundingClientRect(), t = e.parentElement.querySelector('u').getBoundingClientRect(); return Math.abs((a.left + a.right) / 2 - (t.left + t.right) / 2); }));
+    await p.context().close(); }
   out.errs = errs; await b.close(); console.log(JSON.stringify(out));
   function N(F) { return F.tl.full.dates.length - 1; }
 })().catch(e => { console.error(e); process.exit(1); });
@@ -201,3 +208,34 @@ def test_existing_tools_stay_reachable(m):
         assert w in o["acts"]
     for w in ("技術線圖", "指標", "畫線", "設定"):
         assert w in o["tech"]
+
+
+def test_sections_below_the_chart_by_role(m):
+    """訊號、掃描池與國際行情來源只有站主看得到；沒有資料的段落只留一行。"""
+    w = m[0]["who"]
+    for x in ("掃描池", "本檔歷史訊號", "尚未觸發訊號", "VIX", "國際行情"):
+        assert x not in w["member"]["t"] and x not in w["phone"]["t"] and x in w["owner"]["t"], x
+    assert "近 180 天沒有訊號" in w["owner"]["t"]
+    for x in ("行情與估值", "重點整理", "月營收年增率", "每季利潤率", "估值在同業的位置", "事件與公告"):
+        assert x in w["member"]["t"] and x in w["owner"]["t"], x
+
+
+def test_one_number_per_fact(m):
+    """同一個月的月增、同業中位在整頁只有一個值；歷史表的舊值（+1.0%）不會出現在最新一期。"""
+    t = m[0]["who"]["member"]["t"]
+    assert "月增 −4.3%" in t and "月增 +1.0%" not in t
+    assert "同業中位 24.6" in t and "中位 24.6" in t.replace("同業中位 24.6", "")
+
+
+def test_median_label_sits_on_its_tick(m):
+    for k in ("member", "phone"):
+        g = m[0]["who"][k]["mid"]
+        assert len(g) == 2 and max(g) < 2, (k, g)
+
+
+def test_phone_sections_start_as_one_line(m):
+    w = m[0]["who"]
+    f = w["phone"]["f"]
+    assert len(f) >= 6 and not any(o for o, _ in f) and all(s.strip() for _, s in f)      # 都收合，而且都寫了一行重點
+    assert w["phone"]["h"] < 2600 and not w["member"]["f"]
+    assert "今年 1～11 月" not in w["phone"]["t"] and "股價淨值比" in w["open"]
