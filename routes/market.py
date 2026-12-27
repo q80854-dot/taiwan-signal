@@ -970,7 +970,7 @@ def api_screener():
     者篩到成交量很低或列管中的股票時，能清楚知道這點、不會誤以為是一般股票。"""
     import req_budget as _rb
     try:
-        from stock_universe import kick_listing, listing_ready, screen_universe, get_universe_data_meta
+        from stock_universe import kick_listing, listing_ready, raw_known_failed, screen_universe, get_universe_data_meta
         from scanner import scanner
         filters = {
             "q": request.args.get("q"),
@@ -1015,8 +1015,7 @@ def api_screener():
         for s in results:
             s["has_signal"] = s.get("ticker") in signal_tickers
         extra = {}
-        if (filters.get("q") and not results and get_universe_data_meta().get("fetch_ok") is not False
-                and not listing_ready()):          # 整份行情都沒抓到時照舊走下面的 no_universe_data
+        if filters.get("q") and not results and not raw_known_failed() and not listing_ready():          # 整份行情都沒抓到時照舊走下面的 no_universe_data
             # 12/27：掛牌總表還沒讀到（今天沒成交的標的都在這張表）→ 不能說「查無此股」，回讀取中讓前端再試
             return _core._pending_response("股票名單")
         if filters.get("q") and not results:

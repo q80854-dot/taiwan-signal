@@ -281,8 +281,9 @@ def test_backfill_near_to_far_quota_gap_and_resume(bf):
 
 def test_backfill_stops_after_two_failures_and_when_blocked(bf, caplog):
     bf["reply"] = lambda u: requests.ConnectTimeout("x")
-    assert bf["step"]()["state"] == "error" and bf["step"]()["stop"]
-    assert "www.twse.com.tw" in bf["urls"][0] and "wwwc.twse.com.tw" in bf["urls"][1]          # 沿用既有冷卻，下一次才換備用主機
+    assert bf["step"]()["state"] == "error" and bf["step"]()["state"] == "cooldown" and len(bf["urls"]) == 1
+    assert bf["step"](twse_http.COOLDOWN)["stop"]                                              # 冷卻過後再失敗一次＝當晚停
+    assert all("www.twse.com.tw" in u for u in bf["urls"])                                     # 回補不走備用主機
     assert bf["step"]()["state"] == "stopped" and len(bf["urls"]) == 2
     ob._reset_for_test()                                                                       # 重啟也不會重新計次
     assert bf["step"]()["state"] == "stopped" and len(bf["urls"]) == 2

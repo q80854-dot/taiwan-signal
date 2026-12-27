@@ -1940,10 +1940,19 @@ def _persist_official_volumes(universe):
         logger.warning(f"_persist_official_volumes: {e}")
 
 
+def raw_known_failed() -> bool:
+    """整份行情是否已知抓不到（12/28）：只看手上的結果，不下載。還沒試過＝False。"""
+    raw = _raw_mem_cache or _RAW_LAST_TRY.get("result")
+    return raw is not None and raw.get("fetch_ok") is False
+
+
 def get_universe_data_meta() -> Dict:
     """給前端標示資料來源／更新時間／產業分類資料本次是否真的抓到，避免使用者
     誤把抓取失敗時的退回值「其他」當成真正的產業分類結果。"""
-    raw = _get_raw_universe()
+    import req_budget
+    # 12/28：完全沒有清單又斷線時，同一個請求剛剛才試過下載就沿用那次的結果，不再等第二輪（前端 8 秒就放棄）
+    recent = _raw_mem_cache is None and req_budget.in_request() and time.time() - _RAW_LAST_TRY.get("done_at", 0) < 10
+    raw = (_RAW_LAST_TRY.get("result") if recent else None) or _get_raw_universe()
     return {
         "fetched_at": raw.get("fetched_at"),
         "fetch_ok": raw.get("fetch_ok", False),

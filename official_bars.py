@@ -431,13 +431,12 @@ def backfill_markets() -> List[str]:
 
 
 def _fetch(url: str) -> dict:
-    """一次只送一個請求。證交所主站在冷卻中就改用它自己的備用主機；連線失敗會登記冷卻，但這裡不立刻換主機再試。"""
+    """一次只送一個請求；連線失敗會登記冷卻，不換主機再試。"""
     import requests
     import twse_http
-    twse = twse_http.alt_url(url)
-    www = bool(twse) and not twse_http.www_down()
+    www = bool(twse_http.alt_url(url))
     try:
-        r = requests.get(url if www or not twse else twse, headers=UA, timeout=(8, 40), allow_redirects=False)
+        r = requests.get(url, headers=UA, timeout=(8, 40), allow_redirects=False)
     except requests.RequestException as e:
         if www:
             twse_http.mark_down(type(e).__name__)
@@ -502,6 +501,9 @@ def backfill_step() -> Dict:
         m = {"night": night, "used": 0, "fails": 0, "stop": None, "tried": [], "at": m.get("at") or 0, "skip": m.get("skip") or {}, "saved": 0}
     if m["stop"] or m["used"] >= NIGHT_MAX:
         return {"state": "stopped" if m["stop"] else "quota", "why": m["stop"]}
+    import twse_http
+    if twse_http.www_down():
+        return {"state": "cooldown"}           # 證交所主站冷卻中：回補不急，不走備用主機，等冷卻過了再說
     if 0 <= time.time() - float(m["at"] or 0) < GAP_S:
         return {"state": "gap"}
     t = _next_target(markets, _stored_days(), m["skip"], m["tried"])
