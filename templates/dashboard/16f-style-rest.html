@@ -169,4 +169,7 @@ html[data-theme] body #content :is(.rec-l,.rec-c) .up,.rec-l .rec-pl.up small{co
 .ma-row{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;padding:8px 0;border-bottom:1px solid var(--line);font:400 13px/20px var(--sans);color:var(--t2);font-variant-numeric:tabular-nums}.ma-nm{flex:1 1 100%;min-height:32px;padding:0;border:0;background:none;color:var(--ink);font:500 15px/24px var(--sans);text-align:left;cursor:pointer}.ma-nm small{margin-left:8px;font:400 13px/20px var(--sans);color:var(--t2)}.ma-px{flex:1}.ma-act{display:flex;gap:16px}
 @media(max-width:640px){.amodal{align-items:flex-end;padding:0}.amodal .box{max-width:none;max-height:92dvh;padding:20px 20px calc(24px + env(safe-area-inset-bottom,0px));border-radius:0}.amodal .amx{top:12px;right:8px}.rec-l .rec-w{display:none}.rec-l .rec-s2{display:block}html[data-theme] body #content .rec-c{gap:0 16px;padding-top:8px}.rec-c :is(h2,.rec-w){display:none}.rec-c .rec-n{flex:1 1 calc(100% - 90px);order:8}.rec-c .tx-b{order:9}}
 @media(prefers-reduced-motion:no-preference){.amodal .box{animation:am-in .18s ease-out}@keyframes am-in{from{opacity:0;transform:translateY(8px)}}}
+/* 最窄的手機（320～374）：數字字型較寬時也不超出畫面 */
+@media(max-width:374px){html[data-theme] body #content .rec-l :is(th,td){padding-left:0;padding-right:6px;font-size:13px}html[data-theme] body #content .rec-l :is(th,td):last-child{padding-right:0}.r-lv{grid-template-columns:auto minmax(0,1fr) auto;gap:8px}
+  html[data-theme] body #content #page-radar .rd-t td[data-l="殖利率"]:not(.rd-tsc){grid-column:1/-1}}
 </style>
