@@ -193,6 +193,7 @@ def _ddl():
     );
     CREATE INDEX IF NOT EXISTS idx_shadow_sel_date ON shadow_selection(bar_date, ticker);
     CREATE INDEX IF NOT EXISTS idx_shadow_sel_run ON shadow_selection(run_id, status);
+    CREATE INDEX IF NOT EXISTS idx_shadow_sel_target ON shadow_selection(target_session);
     """
 
 
