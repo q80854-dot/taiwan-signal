@@ -4560,7 +4560,7 @@ html[data-theme] body #content .rs:not(#_) .st-opt{border:0;border-radius:0;box-
 html[data-theme] body #content .rs:not(#_) .st-opt.on{color:var(--ink);font-weight:600;background:linear-gradient(var(--gold) 0 0) 0 0/8px 2px,linear-gradient(var(--gold) 0 0) 0 0/2px 8px,linear-gradient(var(--gold) 0 0) 100% 100%/8px 2px,linear-gradient(var(--gold) 0 0) 100% 100%/2px 8px;background-repeat:no-repeat}
 @media(hover:hover){html[data-theme] body #content .rs:not(#_) .st-opt:not(.on):hover{color:var(--ink);background:var(--sel)}}
 .st-mu>summary{justify-content:flex-start}.rs .st-mu>summary b{font:600 15px/24px var(--sans)}.rs .st-mu>summary span{margin-left:auto;font:400 13px/20px var(--sans);color:var(--t2)}.rs .st-mu .st-opts{padding:8px 0}
-.st-prev{display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center;margin:16px 0 0;padding:0 14px}.st-prev svg{width:132px;height:72px}.st-prev p{margin:0;display:grid;font:400 13px/20px var(--sans);color:var(--t2)}.st-prev b{font:600 15px/24px var(--sans);font-variant-numeric:tabular-nums}.st-prev .up{color:var(--up)}.st-prev .down{color:var(--down)}
+.st-prev{margin:24px 0 0;max-width:560px}.st-prev svg{display:block;width:100%;height:auto;aspect-ratio:474/218}.st-prev figcaption{display:flex;flex-wrap:wrap;gap:4px 24px;align-items:baseline;margin:12px 0 0;font:400 13px/20px var(--sans);color:var(--t2)}.st-prev b{font:600 15px/24px var(--sans);font-variant-numeric:tabular-nums}.st-prev .up{color:var(--up)}.st-prev .down{color:var(--down)}
 .st-sort{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}html[data-theme] body #content .rs:not(#_) :is(.st-sort select,.st-del input){height:44px;padding:0 12px;border:1px solid var(--line2);border-radius:2px;background:var(--bg);color:var(--ink);font:400 16px/1 var(--sans)}.st-del{display:flex;flex-wrap:wrap;gap:8px}.st-del input{flex:1 1 200px;min-width:0;max-width:320px}
 
 /* ── 個股比較 ── */
@@ -4708,7 +4708,7 @@ html[data-theme] body #content .ow:not(#_) .crw-card{padding:16px 0;border:0;bor
 html[data-theme] body #content .ow:not(#_) .crw-tbl :is(th,.crw-grp td,.crw-g td){background:none}html[data-theme] body #content .ow:not(#_) .crw-tbl-wrap{border:0;border-radius:0}html[data-theme] body #content .ow:not(#_) .crw-about{border:0;border-top:1px solid var(--line);border-radius:0;padding:14px 0;background:none}
 html.touch-ui[data-theme] body #content .ow:not(#_) :is(.crw-chip,.crw-acts button,.sec-btn){min-height:44px}
 /* 會員管理 */
-html[data-theme] body #content .ow:not(#_) .mem-kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:24px;margin:0 0 56px}
+html[data-theme] body #content .ow:not(#_) .mem-kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:24px;margin:0 0 56px}html[data-theme] body #content .ow:not(#_) .mem-k b{display:block;font:600 32px/40px var(--sans);font-variant-numeric:tabular-nums;color:var(--ink)}html[data-theme] body #content .ow:not(#_) .mem-k span{font:400 13px/20px var(--sans);color:var(--t2)}html[data-theme] body #content .ow:not(#_) .mem-k.warn b{color:var(--alert)}
 .mem-hours{display:flex;align-items:flex-end;gap:3px;height:110px;padding:4px 0}.mem-hours .mh-col{flex:1;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-end}.mem-hours .mh-bar{width:100%;max-width:14px;min-height:2px;background:var(--navy)}.mem-hours .mh-col span{height:16px;margin-top:4px;font:400 11px/16px var(--sans);color:var(--t2)}
 .mem-acts{display:flex;flex-wrap:wrap;gap:8px}html[data-theme] body #content .ow:not(#_) .mem-acts .btn.danger{border-color:var(--alert)!important;color:var(--alert)!important}
 /* 策略學習、回測、回報管理 */
@@ -4728,7 +4728,7 @@ html[data-theme] body #content .ow:not(#_) .fb-adm-act{display:flex;flex-wrap:wr
 @media(min-width:641px){.ow .ow-t td::before{content:none}}
 @media(max-width:640px){
 html[data-theme] body #content .ow:not(#_) .ow-td li{grid-template-columns:32px minmax(0,1fr) auto;gap:0 12px}
-html[data-theme] body #content .ow:not(#_) .kv{gap:16px}html[data-theme] body #content .ow:not(#_) .mem-kpi{grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 16px}
+html[data-theme] body #content .ow:not(#_) .kv{gap:16px}html[data-theme] body #content .ow:not(#_) .mem-kpi{grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 16px}html[data-theme] body #content .ow:not(#_) .mem-k b{font-size:20px;line-height:28px}
 /* 表格：每列一塊，第一欄當標題，其餘欄名在值前面 */
 html[data-theme] body #content .ow:not(#_) .ow-t{display:block;width:auto}html[data-theme] body #content .ow:not(#_) .ow-t thead{display:none}html[data-theme] body #content .ow:not(#_) .ow-t tbody{display:block}html[data-theme] body #content .ow:not(#_) .ow-t tr{display:flex;flex-wrap:wrap;gap:2px 16px;padding:12px 0;border-bottom:1px solid var(--line)}
 html[data-theme] body #content .ow:not(#_) .ow-t td{display:block;padding:0!important;border:0!important;white-space:normal!important;min-width:0!important;overflow-wrap:anywhere;color:var(--ink)}html[data-theme] body #content .ow:not(#_) .ow-t td[data-l]:not(:first-child)::before{content:attr(data-l) " ";color:var(--t2)}html[data-theme] body #content .ow:not(#_) .ow-t td:first-child{flex:1 0 100%;font-weight:600}html[data-theme] body #content .ow:not(#_) .ow-t td:has(.btn)::before{content:none!important}html[data-theme] body #content .ow:not(#_) .ow-t td:has(.btn){flex:1 0 100%;margin-top:4px}html[data-theme] body #content .ow:not(#_) .ow-t td:empty{display:none}
@@ -14169,7 +14169,9 @@ function setPgDraw(el){
   const row=(t,d,ctl,scope)=>`<div class="st-row"><div class="st-l"><h3 class="st-t">${escH(t)}</h3><p class="st-d">${escH(d)}${scope===local?'只存在這台裝置。':''}</p></div><div class="st-c">${ctl}</div></div>`;
   const sec=(t,h)=>`<section class="st-sec"><h2>${t}</h2><div>${h}</div></section>`;
   const sync=login?(MyPrefs.syncErr?'上次同步到帳號失敗，目前只存在這台瀏覽器':MyPrefs.loadErr?'帳號設定暫時讀不到，目前使用這台瀏覽器的設定':'已同步到你的帳號'):'存在這台瀏覽器（登入後可同步到帳號）';
-  const prev=`<figure class="st-prev" aria-label="配色預覽，不是真實行情"><svg viewBox="0 0 132 72" aria-hidden="true">${[[8,30,14,40],[30,16,8,34],[52,18,12,38],[74,26,20,46],[96,12,6,32],[118,20,10,30]].map(([x,a,h,l],i)=>{const u=i%3!==2,c=`var(--chart-${u?'up':'down'})`;return `<path d="M${x} ${h}V${l+8}" stroke="${c}"/><rect x="${x-6}" y="${a}" width="12" height="${u?14:18}" fill="${c}"/>`;}).join('')}</svg><p><b class="up">+12.50（+1.15%）</b><b class="down">−2.00（−0.95%）</b><span>配色預覽，不是真實行情</span></p></figure>`;
+  /* 預覽圖：固定的示意形狀（收盤相對位置），不是行情；漲跌色跟著設定走 */
+  const pvC=[62,70,66,78,90,84,98,110,102,94,104,118,112,126,138,130,144,156],pvK=pvC.map((c,i)=>{const o=i?pvC[i-1]:54,up=c>=o,k=`var(--chart-${up?'up':'down'})`,x=16+i*26,y=v=>172-v,t=Math.max(o,c),b=Math.min(o,c),v=12+(i*7)%5*5+(up?4:0);return `<path d="M${x} ${y(t+7)}V${y(b-7)}" stroke="${k}" stroke-width="1.5"/><rect x="${x-8}" y="${y(t)}" width="16" height="${t-b}" fill="${k}"/><rect x="${x-8}" y="${216-v}" width="16" height="${v}" fill="${k}" opacity=".4"/>`;}).join('');
+  const prev=`<figure class="st-prev" aria-label="配色預覽，不是真實行情"><svg viewBox="0 0 474 218" aria-hidden="true"><path d="M0 217.5H474" stroke="var(--line)"/>${pvK}</svg><figcaption><b class="up">+12.50（+1.15%）</b><b class="down">−2.00（−0.95%）</b><span>配色預覽，不是真實行情</span></figcaption></figure>`;
   const K=KlPrefs.get(),mas=[...new Set([...KL_MA_ALL,...K.mas])].sort((a,b)=>a-b);
   pgSay('settings',`${escH(sync)}。只改變你自己的畫面，不影響任何訊號、評分、風控、推播或掃描結果。`);
   el.innerHTML=sec('外觀',row('主題','淺色、深色，或跟著這台裝置的系統設定自動切換。',opt('主題',P.theme,[['light','淺色'],['dark','深色'],['system','跟隨系統']],'UiPrefs.setTheme'),sync)

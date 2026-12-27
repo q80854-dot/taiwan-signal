@@ -209,7 +209,9 @@ function setPgDraw(el){
   const row=(t,d,ctl,scope)=>`<div class="st-row"><div class="st-l"><h3 class="st-t">${escH(t)}</h3><p class="st-d">${escH(d)}${scope===local?'只存在這台裝置。':''}</p></div><div class="st-c">${ctl}</div></div>`;
   const sec=(t,h)=>`<section class="st-sec"><h2>${t}</h2><div>${h}</div></section>`;
   const sync=login?(MyPrefs.syncErr?'上次同步到帳號失敗，目前只存在這台瀏覽器':MyPrefs.loadErr?'帳號設定暫時讀不到，目前使用這台瀏覽器的設定':'已同步到你的帳號'):'存在這台瀏覽器（登入後可同步到帳號）';
-  const prev=`<figure class="st-prev" aria-label="配色預覽，不是真實行情"><svg viewBox="0 0 132 72" aria-hidden="true">${[[8,30,14,40],[30,16,8,34],[52,18,12,38],[74,26,20,46],[96,12,6,32],[118,20,10,30]].map(([x,a,h,l],i)=>{const u=i%3!==2,c=`var(--chart-${u?'up':'down'})`;return `<path d="M${x} ${h}V${l+8}" stroke="${c}"/><rect x="${x-6}" y="${a}" width="12" height="${u?14:18}" fill="${c}"/>`;}).join('')}</svg><p><b class="up">+12.50（+1.15%）</b><b class="down">−2.00（−0.95%）</b><span>配色預覽，不是真實行情</span></p></figure>`;
+  /* 預覽圖：固定的示意形狀（收盤相對位置），不是行情；漲跌色跟著設定走 */
+  const pvC=[62,70,66,78,90,84,98,110,102,94,104,118,112,126,138,130,144,156],pvK=pvC.map((c,i)=>{const o=i?pvC[i-1]:54,up=c>=o,k=`var(--chart-${up?'up':'down'})`,x=16+i*26,y=v=>172-v,t=Math.max(o,c),b=Math.min(o,c),v=12+(i*7)%5*5+(up?4:0);return `<path d="M${x} ${y(t+7)}V${y(b-7)}" stroke="${k}" stroke-width="1.5"/><rect x="${x-8}" y="${y(t)}" width="16" height="${t-b}" fill="${k}"/><rect x="${x-8}" y="${216-v}" width="16" height="${v}" fill="${k}" opacity=".4"/>`;}).join('');
+  const prev=`<figure class="st-prev" aria-label="配色預覽，不是真實行情"><svg viewBox="0 0 474 218" aria-hidden="true"><path d="M0 217.5H474" stroke="var(--line)"/>${pvK}</svg><figcaption><b class="up">+12.50（+1.15%）</b><b class="down">−2.00（−0.95%）</b><span>配色預覽，不是真實行情</span></figcaption></figure>`;
   const K=KlPrefs.get(),mas=[...new Set([...KL_MA_ALL,...K.mas])].sort((a,b)=>a-b);
   pgSay('settings',`${escH(sync)}。只改變你自己的畫面，不影響任何訊號、評分、風控、推播或掃描結果。`);
   el.innerHTML=sec('外觀',row('主題','淺色、深色，或跟著這台裝置的系統設定自動切換。',opt('主題',P.theme,[['light','淺色'],['dark','深色'],['system','跟隨系統']],'UiPrefs.setTheme'),sync)
