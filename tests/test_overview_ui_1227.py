@@ -165,7 +165,7 @@ def test_overview_sentence_watchlist_states():
 
 def test_overview_page_has_one_chart_and_no_score():
     body = _seg("17-body-pages.html")
-    v = body[body.index('id="v4o"'):body.index('id="v4o-legacy"')]
+    v = body[body.index('id="v4o"'):body.index('id="positioning-note"')]
     v = re.sub(r"<!--.*?-->", "", v, flags=re.S)
     assert v.count('id="v3-area"') == 1 and "全球市場" not in v and "情緒" not in v
     for m in (1, 3, 6, 12):

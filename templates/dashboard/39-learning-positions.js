@@ -502,36 +502,6 @@ async function fetchNewsWatch(){
   catch(e){if(g!==_sessGen)return;if(!_newsW||_newsW.err)_newsW={codes:[],news:[],err:true};}
   renderMaterialNewsPage();
 }
-// ===== 今日戰報 =====
-function renderMast(d){
-  const el=document.getElementById('mast');if(!el)return;
-  const now=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Taipei'}));
-  const wk='日一二三四五六'[now.getDay()];
-  const roc=now.getFullYear()-1911;
-  const sc=d.sentiment_score, sigs=(d.active_signals||[]);
-  const buys=sigs.filter(s=>s.direction==='buy').length;
-  const tone=sc==null?'資料不全':sc<40?'偏弱':sc<60?'中性':'偏強';
-  const hot=sigs.filter(s=>s.chase_level==='high').length;
-  let line=`大盤情緒 <em>${sc==null?'—':sc}</em>（${tone}）。`;
-  // ② 2026-10-11 資訊量加強：一句話同時帶出「環境分＋可否操作」與「外資現貨買賣超」，
-  // 皆取自 /api/state 既有欄位，不額外抓資料。
-  const sys=d.system_status||{};
-  if(sys.env_score!=null){
-    const canTxt=sys.can_trade===false?'環境保守、暫緩進場':(sys.env_status||'可操作');
-    line+=`環境分 <em>${safeN(sys.env_score,0)}</em>（${safe(canTxt)}）。`;
-  }
-  const fn=((d.market_overview||{}).foreign||{}).net_buy_twd;
-  if(typeof fn==='number'&&isFinite(fn)){
-    const yi=Math.abs(fn/1e8);
-    line+=`外資現貨${fn>=0?'買超':'賣超'} <em>${yi>=1?yi.toFixed(0):yi.toFixed(1)}</em> 億。`;
-  }
-  if(document.documentElement.classList.contains('is-owner'))line+=sigs.length?`最新一批有 <em>${sigs.length}</em> 檔訊號${buys?`，其中 ${buys} 檔做多`:''}${hot?`，<em>${hot}</em> 檔屬追高位置`:''}。`:'目前沒有新訊號。';
-  const sub=sc<40&&sigs.length?'大盤偏弱時系統會自動限縮訊號數量，寧可少做。':'訊號每個交易日 08:20 開盤前定案；此處綜合大盤情緒、環境分與外資籌碼。';
-  const cls=sc<40?'sell':'';
-  el.innerHTML=`<div class="dt"><b>${now.getMonth()+1}月${now.getDate()}日</b><span>民國${roc}年 週${wk}</span></div>
-    <div class="say">${line}<small>${sub}</small></div>`;
-}
-
 // ===== 持倉追蹤 =====
 const rr=(v,d=2)=>v===null||v===undefined?'—':(v>=0?'+':'')+Number(v).toFixed(d);
 function posCard(p,closed){

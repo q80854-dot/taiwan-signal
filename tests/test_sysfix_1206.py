@@ -362,12 +362,6 @@ def test_report_switch_ignores_stale_response():
     assert body.count("if(seq!==_x7.r7seq)return;") == 2
 
 
-def test_foreign_missing_shows_dash():
-    src = _js("42-today-history.js")
-    body = src[src.index("function renderMarketSummary"):src.index("交易歷史", src.index("function renderMarketSummary"))]
-    assert "||0" not in body.split("const fnRaw")[1].split(";")[0] and "'—'" in body
-
-
 def test_history_year_from_taipei():
     assert "year:'numeric'" in _js("30-core.js")
     assert "genP.year" in _js("42-today-history.js") and "getFullYear()}/${genP.month}" not in _js("42-today-history.js")

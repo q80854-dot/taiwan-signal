@@ -888,12 +888,6 @@ def test_r5_all_yield_missing_only_marks_missing_and_not_cached(monkeypatch):
         assert n["sig"] == 2 and "all" not in A._RADAR_CACHE
 
 
-def test_r5_frontend_stale_note_in_old_radar():
-    import pathlib
-    src = pathlib.Path("templates/dashboard/38-misc-fundamentals.js").read_text(encoding="utf-8")
-    assert "valuation_stale_markets" in src and "沿用較早的資料" in src
-
-
 def test_r5_health_warns_when_valuation_market_failed(monkeypatch):
     """第 5、6 輪：估值某市場抓壞（沿用舊值或缺漏）時健檢給 warn；兩個市場都抓不到、表是空的也要列出市場。"""
     import fundamentals as fd

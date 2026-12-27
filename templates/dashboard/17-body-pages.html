@@ -67,7 +67,7 @@
   <!-- Overview -->
   <div class="page on" id="page-overview">
     <div class="pad">
-    <!-- 2026-10-28 v4：總覽依 Design 定稿（Overview.dc.html）重排：12 欄格線、白卡＋一張深色全球市場卡。舊區塊移到 #v4o-legacy（隱藏，保留給既有 JS 寫入與載入資料）。 -->
+    <!-- 2026-10-28 v4：總覽依 Design 定稿（Overview.dc.html）重排：12 欄格線、白卡＋一張深色全球市場卡。 -->
     <div class="v4o" id="v4o">
       <!-- 12/28 新版：指數 → 類股熱力圖 → 法人 → 與你有關 → 自選股 → 誰在帶盤 → 日曆；盤後資料由 41b 的 /api/market/daily 一次拿 -->
       <section class="ovk" id="v4o-tr-card" aria-label="加權指數">
@@ -99,22 +99,6 @@
     <p class="ovk-src" id="v9p-mt"></p>
     <div class="o-foot"><b>i</b><span id="positioning-note">訊號為技術面統計結果，僅供研究參考，不構成投資建議、不保證獲利。<a href="#" onclick="go('guide');return false">新手？看使用說明</a></span></div>
 
-    <div id="v4o-legacy" hidden>
-    <div class="ticker" id="idx-row">
-      <div id="twii-val"></div><div id="twii-chg"></div><div id="tpex-val"></div><div id="tpex-chg"></div><div id="vix-val"></div><div id="vix-chg"></div>
-      <div id="sp500-val"></div><div id="sp500-chg"></div><div id="foreign-val"></div><div id="foreign-date"></div><div id="dxy-val"></div><div id="dxy-chg"></div>
-      <div id="gold-val"></div><div id="gold-chg"></div><div id="btc-val"></div><div id="btc-chg"></div>
-    </div>
-    <div class="kpis">
-      <div id="env-score"></div><div id="env-status"></div><div class="meter"><i id="env-bar"></i></div>
-      <div id="sentiment-score"></div><div id="sentiment-zh"></div><div id="signal-count">0</div><div id="win-rate"></div><div id="wr-sub"></div><div id="scan-count">0</div><div id="last-scan-top"></div>
-    </div>
-    <div id="latest-signals"></div>
-    <div id="econ-tabs"></div><div id="econ-body"></div>
-    <div class="mast" id="mast"></div>
-    <div id="market-summary"></div>
-    <div id="news-preview"></div>
-    </div>
     </div>
   </div>
 

@@ -193,26 +193,11 @@ async function fetchMaterialNews(){
     if(d.error)throw new Error(d.error);
     _materialNews=d.items||[];_materialNewsOk=d.ok;
     setEl('news-count-badge',_materialNews.length);
-    renderMaterialNewsPreview();
     if(document.getElementById('page-news').classList.contains('on'))renderMaterialNewsPage();
   }catch(e){
     setEl('news-count-badge','—');if(!_materialNews.length)_materialNewsOk=false;
     if(document.getElementById('page-news').classList.contains('on'))renderMaterialNewsPage();
-    const el=document.getElementById('news-preview');
-    if(el)el.innerHTML='<div class="empty">重大訊息公告載入失敗</div>';
   }
-}
-function renderMaterialNewsPreview(){
-  const el=document.getElementById('news-preview');if(!el)return;
-  if(!_materialNews.length){
-    el.innerHTML=`<div class="empty"><div class="empty-label">重大訊息</div>${_materialNewsOk===false?'資料源本次抓取失敗（非「已確認無異常」）':'目前無命中風險關鍵字的公告'}</div>`;return;
-  }
-  el.innerHTML=_materialNews.slice(0,5).map(n=>`
-    <div style="padding:13px 20px;border-bottom:1px solid var(--line);display:flex;gap:14px;align-items:flex-start">
-      <span style="font-size:10px;color:var(--t3);white-space:nowrap;padding-top:2px">${safe(n.date)}</span>
-      <div style="min-width:0"><span style="font-weight:800;color:var(--t1);font-size:12px">${safe(n.name)}${n.code?'（'+safe(n.code)+'）':''}</span>
-        <div style="font-size:11.5px;color:var(--t2);margin-top:2px">${safe(n.subject)}</div></div>
-    </div>`).join('');
 }
 /* 官方日期是民國格式（1151224 或 115/12/24）→ 12/24；認不得就照原文 */
 const newsMd=d=>{const m=String(d||'').match(/^(?:\d{3,4})[\/-]?(\d{2})[\/-]?(\d{2})$/);return m?m[1]+'/'+m[2]:String(d||'—');};
@@ -322,84 +307,12 @@ async function runWalkForward(){
 
 // Render
 function renderAll(d){
-  renderIndex(d.market_overview?.index||{});renderKPIs(d);
-  renderMast(d);try{renderV3Overview(d);}catch(e){console.warn(e)}renderLatestSignals(d.active_signals||[]);renderSignals();renderMarketSummary(d.market_overview||{});
+  setEl('sig-count-badge',safe(d.signal_count,0));
+  try{renderV3Overview(d);}catch(e){console.warn(e)}renderSignals();
   renderSidebar(d);document.getElementById('version').textContent='v'+(d.version||'1.0.0');
   updateFreshBadge(d.market_overview?.fetched_at,d);
   try{mkbDraw(d);}catch(e){console.warn(e)}
   const sh=(d.scan_history||[])[0];if(sh)setEl('scan-dur-side','上次掃描 '+(sh.scan_date||'')+'　耗時 '+(sh.duration_min!=null?Number(sh.duration_min).toFixed(1)+' 分':'—'));
-}
-
-// ★ 修正：2026-09-26（稽核發現）——原本這裡用同一個「是不是 fugle 或
-// twse_official」的條件套用在全部 7 個指標上，判斷是否顯示「備援來源」。
-// 但 VIX/DXY/S&P500/黃金/比特幣本來就只可能來自國際資料源（yfinance/
-// coingecko），從來沒有機會、也不應該去用 fugle/twse_official，結果這幾個
-// 指標無論抓取正常與否都被永久標成「備援來源」，等於這個警示標籤對這 5 個
-// 指標完全沒有鑑別度、只會誤導使用者以為它們一直在用降級來源。改成每個
-// 指標各自定義「正常（非備援）來源」清單，只有真的落到清單以外的來源
-// （例如 twii 從 fugle/twse_official 降到 yfinance_*，或 tpex 從
-// tpex_official_cffi 降到 yfinance_^TWOII_approx）才標「備援來源」。
-const IDX_PRIMARY_SOURCES={
-  twii:['fugle','twse_official'],
-  tpex:['tpex_official_cffi','tpex_openapi'],
-  vix:['yfinance'],
-  sp500:['yfinance'],
-  dxy:['yfinance'],
-  gold:['yfinance_GC=F'],
-  btc:['coingecko','yfinance'],
-};
-function renderIndex(idx){
-  [['twii','twii-val','twii-chg'],['tpex','tpex-val','tpex-chg'],['vix','vix-val','vix-chg'],['sp500','sp500-val','sp500-chg'],['dxy','dxy-val','dxy-chg'],['gold','gold-val','gold-chg'],['btc','btc-val','btc-chg']].forEach(([key,valId,chgId])=>{
-    const d=idx[key]||{};const p=d.price;
-    setEl(valId,p?parseFloat(p).toLocaleString('zh-TW',{maximumFractionDigits:2}):'—');
-    if(chgId){const el=document.getElementById(chgId);if(el&&!p){el.textContent='—';el.style.color='var(--t3)';}else if(el&&d.chg!==undefined&&d.chg!==null){el.textContent=chgStr(d.chg);el.style.color=clr(d.chg);}else if(el){el.textContent='—';el.style.color='var(--t3)';}}
-    // ★ 新增：2026-09-19——每個指數實際上有多個資料來源（富果/TWSE官方/yfinance
-    // 各期間 fallback，見 data_fetcher.py），來源字串本身早就存在後端回傳的
-    // json裡（d.source），但前端從來沒有顯示過，使用者完全看不出眼前這個數字
-    // 是主要來源正常抓到、還是已經 fallback 到備援來源、甚至是抓取失敗的預設值
-    // （source==="error"）。這裡在數值下方補一行小字標示，抓取失敗時額外標紅。
-    const chipEl=document.getElementById(valId)?.closest('.ticker-item');
-    if(chipEl){
-      let srcEl=chipEl.querySelector('.idx-src');
-      const isErr=d.source==='error'||!p;
-      const primaries=IDX_PRIMARY_SOURCES[key]||[];
-      if(isErr||( d.source && !primaries.includes(d.source))){
-        if(!srcEl){srcEl=document.createElement('div');srcEl.className='idx-src';chipEl.appendChild(srcEl);}
-        srcEl.className='idx-src'+(isErr?' err':'');
-        srcEl.textContent=isErr?'來源異常':'備援來源';
-      }else if(srcEl){srcEl.remove();}
-    }
-  });
-  // 外資資料抓不到時不再顯示「買超0億」（看起來像真的是 0）
-  const fnRaw=_state?.market_overview?.foreign?.net_buy_twd;const fnOk=typeof fnRaw==='number'&&isFinite(fnRaw);const fn=fnOk?fnRaw:0;
-  setEl('foreign-val',fnOk?(fn>=0?'買超':'賣超')+Math.abs(fn/1e8).toFixed(fn!==0&&Math.abs(fn)<1e9?1:0)+'億':'—');
-  setColor('foreign-val',!fnOk?'var(--t3)':fn>=0?'var(--up)':'var(--down)');
-  const fd=String(_state?.market_overview?.foreign?.date||'');
-  setEl('foreign-date',fd.length===8?fd.slice(4,6)+'/'+fd.slice(6)+' 外資及陸資':'資料日期未知');
-}
-
-function renderKPIs(d){
-  const sys=d.system_status||{};const wr=d.win_rate||{};
-  // 大盤資料異常時後端回 env_score=null：顯示「—」，不再拿情緒分數或 50 頂替
-  const envNA0=('env_score' in sys)&&sys.env_score==null;const env=envNA0?null:(sys.env_score??d.sentiment_score??null);const envNA=envNA0||env==null;
-  setEl('env-score',envNA?'—':safeN(env,0));setEl('env-status',safe(sys.env_status||'—'));
-  setColor('env-score',envNA?'var(--t3)':env>=70?'var(--up)':env>=40?'var(--warn)':'var(--alert)');
-  {const eb=document.getElementById('env-bar');if(eb){eb.style.width=envNA?'0%':Math.max(0,Math.min(100,Number(env)||0))+'%';eb.style.background=envNA?'var(--t3)':env>=70?'var(--up)':env>=40?'var(--warn)':'var(--alert)';}}
-  setEl('sentiment-score',safeN(d.sentiment_score,0));setEl('sentiment-zh',safe(d.sentiment_zh));
-  setEl('signal-count',safe(d.signal_count,0));setEl('sig-count-badge',safe(d.signal_count,0));
-  // ★ 修正：2026-09-29——使用者回報「已經0勝4負，勝率卻顯示—%」。根因：
-  // `wrPct?...: '—%'` 用真假值判斷要不要顯示百分比，但 JS 裡 0 是 falsy，
-  // 0.0% 的合法勝率（真的有已平倉交易、只是全輸）跟「根本還沒有任何已平倉
-  // 交易、算不出勝率」这兩種情況被這個判斷式混為一談，全部顯示「—%」。
-  // 改成看 wr.closed（已平倉筆數）有沒有資料來決定，不是看勝率數值本身
-  // 是不是 0。
-  const wrPct=v5Num(wr.win_rate); const hasClosedTrades=(wr.closed||0)>0&&wrPct!=null;   /* 2026-12-06：有結案但勝率缺值時顯示「—」，不當 0% */
-  setEl('win-rate',hasClosedTrades?safeN(wrPct,1)+'%':'—');
-  setColor('win-rate',hasClosedTrades?clr(wrPct-50):'var(--t1)');
-  setEl('wr-sub',wr.wins!==undefined?`${wr.wins}勝/${wr.losses}負`:'尚無記錄');
-  setEl('scan-count',safe(d.scan_count,0));
-  const scanHM=toTaipeiHM(d.last_scan_time);
-  setEl('last-scan-top',scanHM?'最後：'+scanHM+'（'+ageLabel(ageMinutes(d.last_scan_time))+'）':'尚未掃描');
 }
 
 // ★ 新增：2026-09-29——scanner.py 早就有幫每筆訊號標「獲利品質(quality_check)」

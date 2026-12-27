@@ -1024,14 +1024,14 @@ async function memberBtn(){
   if(m){clearPrivateState();alert(m.error);}clearPrivateState();location.reload();   /* 整頁重新載入：上一位的資料與進行中的請求全部作廢 */
 }
 async function loadMyStarList(){
-  if(!_me.user){_wl=[];setEl('wl-count-badge',0);renderLatestSignals(_signals||[]);renderSignals();return;}
+  if(!_me.user){_wl=[];setEl('wl-count-badge',0);renderSignals();return;}
   try{
     const r=await fetch('/api/my/watchlist',{cache:'no-store'});
     if(r.ok){const d=await r.json();_mw.star=d.grp;
       _wl=(d.items||[]).map(i=>({ticker:i.code+(i.market==='OTC'?'.TWO':'.TW'),code:i.code,name:i.name}));
       setEl('wl-count-badge',_wl.length);}
   }catch(e){}
-  renderLatestSignals(_signals||[]);renderSignals();
+  renderSignals();
 }
 async function toggleMyStar(ticker){
   if(!_me.user){toast('請先用 Google 登入，才能使用自選股');return;}
@@ -1334,8 +1334,5 @@ async function mwAdd(code,name){
   await mwFetch();mwDraw(true);loadMyStarList();
 }
 document.addEventListener('click',e=>{if(_mw.open&&!e.target.closest('.wl-search')&&!e.target.closest('#mw-res')&&_mw.data&&_mw.data.items.length){_mw.open=false;mwRenderRes();}});
-function tickerHint(){const t=document.getElementById('idx-row');if(!t)return;t.classList.toggle('more',t.scrollWidth-t.clientWidth>4&&t.scrollLeft+t.clientWidth<t.scrollWidth-4);}
-(function(){const t=document.getElementById('idx-row');if(t)t.addEventListener('scroll',tickerHint,{passive:true});window.addEventListener('resize',tickerHint);setInterval(tickerHint,1500);setTimeout(tickerHint,400);})();
-
 loadWatchlist();
 
