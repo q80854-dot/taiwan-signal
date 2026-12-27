@@ -2812,6 +2812,25 @@ def job_econ_warm():
         _job_failed_repeat("job_econ_warm", e, within=7200)
 
 
+def job_macro_official(region: str = "", boot: bool = False):
+    """12/27 官方總經資料（利率、殖利率、通膨、失業率、匯率、景氣燈號）。每天早上抓美國、傍晚抓台灣；
+    開機後只補「從沒抓過或超過 26 小時」的來源。不碰 MIS、不用金鑰。單一來源失敗沿用上次的值，連續拿不到才通知站主。"""
+    if _mem_hold("官方總經資料"):
+        return
+    try:
+        import macro_official
+        r = macro_official.refresh(region or None, max_age_h=26 if boot else 0)
+        if r:
+            logger.info(f"官方總經資料：{r}")
+        p = macro_official.problems()
+        if p:
+            _alert_once("macro_official:" + "|".join(x.split("（")[0][:40] for x in p)[:150],
+                        "總經資料需要處理：\n" + "\n".join("・" + x for x in p), "warning", ttl_sec=3 * 86400)
+    except Exception as e:
+        logger.warning(f"job_macro_official: {type(e).__name__}: {e}")
+        _job_failed_repeat("job_macro_official", e, within=3 * 86400)
+
+
 def job_market_overview_warm():
     """★ 2026-11-06（載入加速）：背景預熱大盤總覽快取。
     fetch_market_overview() 快取僅 300 秒，冷掉時 /api/state（每頁每 30 秒輪詢）會同步打 4 個外部

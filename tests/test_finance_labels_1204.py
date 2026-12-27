@@ -74,7 +74,7 @@ def test_overview_index_tiles_label_close_after_hours_and_prefer_newer_official(
 
 def test_sector_average_and_inst_scope_labelled():
     """財經 #19 類股漲跌為等權平均；#7 法人張數為全部上市證券加總（含 ETF）。"""
-    assert "成分股等權平均漲跌幅" in HTML and "'今日等權平均漲跌幅'" in HTML
+    assert "成分股等權平均漲跌幅" in HTML and "nm,`成分股等權平均漲跌幅 · ${" in HTML      # 12/27：強勢／弱勢類股卡
     assert "上市 · 近 ${dd.length||0} 個交易日 · 張（全部證券加總，含 ETF）" in HTML
     # 個股研究的法人卡是本檔 T86 逐檔資料（不是全市場加總），2026-12-06 改正標示
     assert "單位：張 · 資料到 ${v5Md(IV.latest)}" in HTML

@@ -53,6 +53,14 @@ _RULES = [(re.compile(h), re.compile(p), i, s) for h, p, i, s in (
     (_OA, r"/TWT48U_ALL$", "dividend", "official_div"),
     (_TP, r"/tpex_exright_prepost$", "dividend", "official_div"),
     (r"opendata\.tdcc\.com\.tw", r"/getOD\.ashx$", "tdcc", "tdcc"),
+    (r"home\.treasury\.gov", r"/interest-rates/pages/xml$", "macro_ust", "us_treasury"),
+    (r"markets\.newyorkfed\.org", r"/effr/", "macro_fed", "nyfed"),
+    (r"api\.bls\.gov", r"/timeseries/data", "macro_us_labor", "bls"),
+    (r"cpx\.cbc\.gov\.tw", r"/FTDOpenData_Day$", "macro_usdtwd", "cbc_fx"),
+    (r"www\.cbc\.gov\.tw", r"/webF1\.csv$", "macro_cbc_rate", "cbc_rate"),
+    (r"ws\.dgbas\.gov\.tw", r"/pr0101a1m\.xml$", "macro_tw_cpi", "dgbas_cpi"),
+    (r"ws\.dgbas\.gov\.tw", r"/mp0101a07\.xml$", "macro_tw_unemp", "dgbas_unemp"),
+    (r"ws\.ndc\.gov\.tw", r"/Download\.ashx$", "macro_tw_signal", "ndc"),
 )]
 _FINMIND = {
     "TaiwanStockInstitutionalInvestorsBuySell": ("inst", "finmind_inst"),

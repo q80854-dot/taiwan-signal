@@ -282,20 +282,6 @@ function renderMarketSummary(mo){
     </div>`;
 }
 
-function renderMarket(d){
-  const sys=d.system_status||{};
-  document.getElementById('market-env-body').innerHTML=`
-    <div>
-      <div class="kv"><span>環境評分</span><span style="color:${sys.env_score==null?'var(--t3)':sys.env_score>=70?'var(--up)':sys.env_score>=40?'var(--warn)':'var(--alert)'}">${sys.env_score==null?'—':sys.env_score}/100</span></div>
-      <div class="kv"><span>大盤狀態</span><span>${safe(sys.env_status)}</span></div>
-      <div class="kv"><span>可交易</span><span style="color:${sys.can_trade?'var(--ok)':'var(--alert)'}">${sys.can_trade?'是':'否'}</span></div>
-      <div class="kv"><span>外資訊號</span><span>${safe(sys.foreign_signal)}</span></div>
-    </div>`;
-  document.getElementById('cat-advice-body').innerHTML=Object.entries(sys.category_advice||{}).map(([cat,adv])=>
-    `<div class="kv"><span>${cat}</span><span>${adv}</span></div>`
-  ).join('');
-}
-
 // ★ 新增：2026-09-29——「交易歷史」跟「績效分析」兩頁的結果欄原本各自寫一份
 // tp1/tp2/sl 才有對應標籤，其餘（尤其是到期強制平倉的 'expired'，見
 // scanner.py _resolve_pending_signals 的說明）一律落到看不出意義的「—」，
