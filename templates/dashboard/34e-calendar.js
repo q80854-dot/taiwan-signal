@@ -149,7 +149,7 @@ function cxRows(ds,f,ov){let lw='';const R=[];
   return R.length?`<ul class="cx-rs">${R.join('')}</ul>`:'';}
 const cxDays=(a,b)=>{const o=[];for(let d=a;d<=b;d=x7Add(d,1))o.push(d);return o;};
 function cxRest(){if(!stM()||_cx.v!=='week'||_cx.k==='mine')return '';const t=cxToday(),h=cxRows(cxDays(...cxSpan()).filter(d=>d!==_cx.sel&&d>=t),d=>cxEv(d).filter(e=>!e.mine));
-  return h?`<section class="cx-day"><header class="cx-h"><h2>這週其他天</h2><p>重要的</p></header>${h}</section>`:'';}
+  return h?`<section class="cx-day"><header class="cx-h"><h2>${cxMon(_cx.sel)===cxMon(t)?'這週':'同一週'}其他天</h2><p>重要的</p></header>${h}</section>`:'';}
 function cxMain(){if(!_cx.M)return _cx.err?`<p class="cx-0">財經日曆這次讀不到，稍後會自動再試。<button type="button" data-cx="retry">現在重試</button></p>`:'<div class="cx-sk"><i class="skel"></i><i class="skel"></i><i class="skel"></i><i class="skel"></i></div>';
   if(_cx.v!=='list')return cxDayH(_cx.sel)+cxRest();
   const [a,b]=cxClamp(...cxSpan());let H='',n=0;for(let d=a;d<=b;d=x7Add(d,1)){const h=cxDayH(d,{skip:1,th:n?0:1});if(h){H+=h;n++;}}
@@ -165,8 +165,8 @@ function cxMore(e){const D=e.detail||{},num=e.cat==='macro'||e.cat==='cb',S=e.so
   if(e.cat==='conf'&&D.place&&D.online)ad('地點',v5E(D.place));if(D.changed)ad('異動','日期或時間改過，以最新公告為準');if(e.cat==='disp'&&D.reason)ad('原因',v5E(D.reason));if(D.moved_from)ad('原訂',`${cxMd(D.moved_from)}，遇休市順延`);
   if(D.next&&D.next.date)ad('下次',`${cxMd(D.next.date)}（${x7Wk(D.next.date)}）${D.next.time?' '+D.next.time:''}`);
   ad('核對',v5E([ck.label,ck.note].filter(Boolean).join('：')));if(D.note&&D.note!==ck.note&&e.cat!=='ipo')ad('備註',v5E(D.note));
-  const u=/^https:\/\//.test(S.url||'')?S.url:'',mu=/^https:\/\//.test(D.url||'')?D.url:'';ad('來源',`${u?`<a href="${v5E(u)}" target="_blank" rel="noopener noreferrer">${v5E(S.name)}</a>`:v5E(S.name||'—')}${S.as_of?`，${cxAt(S.as_of)} 取得`:''}`);
-  return `${e.hist_key?`<div class="cx-hi" data-h="${v5E(e.hist_key)}">${cxHist(e.hist_key)}</div>`:''}<div class="cx-i">${D.what?`<p>${v5E(D.what)}</p>`:''}<dl>${R.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${e.code||mu?`<p class="cx-go">${e.code?`<button type="button" class="btn" data-stk="${v5E(e.code)}">看${v5E(e.name||e.code)}</button>`:''}${mu?`<a class="btn" href="${v5E(mu)}" target="_blank" rel="noopener noreferrer">公告原文</a>`:''}</p>`:''}</div>`;}
+  const u=/^https:\/\//.test(S.url||'')?S.url:'',mu=/^https:\/\//.test(D.url||'')?D.url:'';ad('來源',`${u?`<a href="${v5E(safeU(u))}" target="_blank" rel="noopener noreferrer">${v5E(S.name)}</a>`:v5E(S.name||'—')}${S.as_of?`，${cxAt(S.as_of)} 取得`:''}`);
+  return `${e.hist_key?`<div class="cx-hi" data-h="${v5E(e.hist_key)}">${cxHist(e.hist_key)}</div>`:''}<div class="cx-i">${D.what?`<p>${v5E(D.what)}</p>`:''}<dl>${R.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${e.code||mu?`<p class="cx-go">${e.code?`<button type="button" class="btn" data-stk="${v5E(e.code)}">看${v5E(e.name||e.code)}</button>`:''}${mu?`<a class="btn" href="${v5E(safeU(mu))}" target="_blank" rel="noopener noreferrer">公告原文</a>`:''}</p>`:''}</div>`;}
 const cxPer=p=>{const s=String(p||'');return /^\d{4}Q\d$/.test(s)?`${s.slice(2,4)}Q${s[5]}`:/^\d{4}-\d\d$/.test(s)?`${s.slice(2,4)}/${+s.slice(5)}`:/^\d{4}-\d\d-\d\d$/.test(s)?cxMd(s):s;};
 function cxHist(k){const h=_cx.h[k];if(!h)return '<h3>歷史走勢</h3><div class="cx-sk"><i class="skel"></i></div>';if(h.err)return `<h3>歷史走勢</h3><p class="cx-0">${h.err===404?'還沒有存到歷史數值。':'歷史數值這次讀不到。<button type="button" data-cx="hist" data-k="'+v5E(k)+'">重試</button>'}</p>`;
   const P=h.points,n=P.length,E={digits:h.digits,unit:h.unit};

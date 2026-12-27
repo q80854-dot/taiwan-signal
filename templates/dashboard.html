@@ -6217,6 +6217,7 @@ html[data-theme] body #content .r-tabs button{white-space:nowrap}
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+<p><b>2026-12-28（登入後第 4 批新設計：財經日曆）</b></p><p>・打開日曆先看到一句話：這週先看哪一到三件、幾點，以及你的自選股有幾件、最近是哪一件。<br>・中間改成一週七天，每天一條 0 到 24 時的刻度，直線越高代表越重要；選一天，下面依時間列出時刻、國家、事件、前次（有修正會寫修正前）、實際、比前次高或低、來源，今天那天會畫出「現在」。點開看近 24 期走勢、說明、下次公布與官方連結。另有月曆與清單兩種看法，條件收進一個按鈕。<br>・「與你有關」依登入的帳號查自己的自選股，列未來 45 天的除權息、法說會、股東會、處置與掛牌；瀏覽器只記住看法與條件，不存股票。<br>・時刻已過但數字還沒來寫「等待數字」；來源沒更新寫「沿用」與日期；讀不到會說明並自動再試。沒有授權清楚的市場預估來源，所以不列預估。日本央行與中國 LPR 維持關閉。<br>・各公司的月營收公布日沒有官方預告，只列申報期限。總覽的「本週財經日曆」改讀同一份資料，進日曆頁不用再抓一次。</p>
 <p><b>2026-12-28（登入後第 2 批新設計：個股頁）</b></p><p>・打開個股先看到一張走勢圖：價格、除權息與股利公告、成交量、外資、投信、融資、月營收、每股盈餘排在同一條日期軸。游標移到哪天，左邊全部換成那天的數字，上方有一句話說明當天發生什麼。手機按住圖可以讀值，輕滑照常捲動；鍵盤用左右鍵。<br>・價格是官方原始價、沒有還原除權息，跨過除權息的期間漲跌會標「未還原」。官方日線剛開始累積，還沒有資料的列會寫原因，不補值。<br>・下面各段拿掉外框，也不再重複圖上已有的數字；手機每段先給一行重點，點開才看內容。K 線、指標、畫線在「K 線」分頁，筆記、提醒、比較都還在。<br>・同一個月的營收月增、同業本益比中位，全頁各只用一個來源；同業位置圖的「中位」字樣對準刻度。</p>
 <p><b>2026-12-28（登入後第 1 批新設計：外框與總覽）</b></p><p>・左側選單改成頂列：總覽、自選股、個股、市場、日曆、更多；手機在下方。原本每一頁都還在，網址與書籤照舊，站主工具在「更多」。<br>・選到的項目一律用標誌的金色角框標示；全站改成黑白底、方角，顏色留給漲跌。<br>・總覽重排：加權指數與走勢、上市與上櫃漲跌家數、類股熱力圖（面積是成交金額）、三大法人與外資期貨，再來是你的自選股、訊號與持倉。每一塊標自己的資料日，抓不到就寫未取得。<br>・新快捷鍵：/ 或 Ctrl+K 搜尋、1～5 換頁、? 看全部。<br>・中文字改用裝置內建黑體，不再下載中文字型檔，第一次打開比較快。</p>
 <p><b>2026-12-28（未登入頁文字重疊）</b></p><p>iPad 直式與較矮的螢幕，指數標籤會疊到登入說明的第二行。現在直式畫面的指數固定排在說明文字下面，任何高度都不會重疊；視窗再矮，下面的文字也不會擠在一起。另外加了自動檢查，之後每次改版都會用 21 種螢幕尺寸確認首屏文字沒有互相疊到。</p>
@@ -10630,7 +10631,7 @@ function cxRows(ds,f,ov){let lw='';const R=[];
   return R.length?`<ul class="cx-rs">${R.join('')}</ul>`:'';}
 const cxDays=(a,b)=>{const o=[];for(let d=a;d<=b;d=x7Add(d,1))o.push(d);return o;};
 function cxRest(){if(!stM()||_cx.v!=='week'||_cx.k==='mine')return '';const t=cxToday(),h=cxRows(cxDays(...cxSpan()).filter(d=>d!==_cx.sel&&d>=t),d=>cxEv(d).filter(e=>!e.mine));
-  return h?`<section class="cx-day"><header class="cx-h"><h2>這週其他天</h2><p>重要的</p></header>${h}</section>`:'';}
+  return h?`<section class="cx-day"><header class="cx-h"><h2>${cxMon(_cx.sel)===cxMon(t)?'這週':'同一週'}其他天</h2><p>重要的</p></header>${h}</section>`:'';}
 function cxMain(){if(!_cx.M)return _cx.err?`<p class="cx-0">財經日曆這次讀不到，稍後會自動再試。<button type="button" data-cx="retry">現在重試</button></p>`:'<div class="cx-sk"><i class="skel"></i><i class="skel"></i><i class="skel"></i><i class="skel"></i></div>';
   if(_cx.v!=='list')return cxDayH(_cx.sel)+cxRest();
   const [a,b]=cxClamp(...cxSpan());let H='',n=0;for(let d=a;d<=b;d=x7Add(d,1)){const h=cxDayH(d,{skip:1,th:n?0:1});if(h){H+=h;n++;}}
@@ -10646,8 +10647,8 @@ function cxMore(e){const D=e.detail||{},num=e.cat==='macro'||e.cat==='cb',S=e.so
   if(e.cat==='conf'&&D.place&&D.online)ad('地點',v5E(D.place));if(D.changed)ad('異動','日期或時間改過，以最新公告為準');if(e.cat==='disp'&&D.reason)ad('原因',v5E(D.reason));if(D.moved_from)ad('原訂',`${cxMd(D.moved_from)}，遇休市順延`);
   if(D.next&&D.next.date)ad('下次',`${cxMd(D.next.date)}（${x7Wk(D.next.date)}）${D.next.time?' '+D.next.time:''}`);
   ad('核對',v5E([ck.label,ck.note].filter(Boolean).join('：')));if(D.note&&D.note!==ck.note&&e.cat!=='ipo')ad('備註',v5E(D.note));
-  const u=/^https:\/\//.test(S.url||'')?S.url:'',mu=/^https:\/\//.test(D.url||'')?D.url:'';ad('來源',`${u?`<a href="${v5E(u)}" target="_blank" rel="noopener noreferrer">${v5E(S.name)}</a>`:v5E(S.name||'—')}${S.as_of?`，${cxAt(S.as_of)} 取得`:''}`);
-  return `${e.hist_key?`<div class="cx-hi" data-h="${v5E(e.hist_key)}">${cxHist(e.hist_key)}</div>`:''}<div class="cx-i">${D.what?`<p>${v5E(D.what)}</p>`:''}<dl>${R.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${e.code||mu?`<p class="cx-go">${e.code?`<button type="button" class="btn" data-stk="${v5E(e.code)}">看${v5E(e.name||e.code)}</button>`:''}${mu?`<a class="btn" href="${v5E(mu)}" target="_blank" rel="noopener noreferrer">公告原文</a>`:''}</p>`:''}</div>`;}
+  const u=/^https:\/\//.test(S.url||'')?S.url:'',mu=/^https:\/\//.test(D.url||'')?D.url:'';ad('來源',`${u?`<a href="${v5E(safeU(u))}" target="_blank" rel="noopener noreferrer">${v5E(S.name)}</a>`:v5E(S.name||'—')}${S.as_of?`，${cxAt(S.as_of)} 取得`:''}`);
+  return `${e.hist_key?`<div class="cx-hi" data-h="${v5E(e.hist_key)}">${cxHist(e.hist_key)}</div>`:''}<div class="cx-i">${D.what?`<p>${v5E(D.what)}</p>`:''}<dl>${R.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${e.code||mu?`<p class="cx-go">${e.code?`<button type="button" class="btn" data-stk="${v5E(e.code)}">看${v5E(e.name||e.code)}</button>`:''}${mu?`<a class="btn" href="${v5E(safeU(mu))}" target="_blank" rel="noopener noreferrer">公告原文</a>`:''}</p>`:''}</div>`;}
 const cxPer=p=>{const s=String(p||'');return /^\d{4}Q\d$/.test(s)?`${s.slice(2,4)}Q${s[5]}`:/^\d{4}-\d\d$/.test(s)?`${s.slice(2,4)}/${+s.slice(5)}`:/^\d{4}-\d\d-\d\d$/.test(s)?cxMd(s):s;};
 function cxHist(k){const h=_cx.h[k];if(!h)return '<h3>歷史走勢</h3><div class="cx-sk"><i class="skel"></i></div>';if(h.err)return `<h3>歷史走勢</h3><p class="cx-0">${h.err===404?'還沒有存到歷史數值。':'歷史數值這次讀不到。<button type="button" data-cx="hist" data-k="'+v5E(k)+'">重試</button>'}</p>`;
   const P=h.points,n=P.length,E={digits:h.digits,unit:h.unit};

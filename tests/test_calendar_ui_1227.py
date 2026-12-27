@@ -19,7 +19,7 @@ def _run(expr, ev=(), store=None, now="2026-12-28T14:32:00", mobile=False):
     if not shutil.which("node"):
         pytest.skip("no node")
     v5 = "\n".join(x for x in V5.splitlines() if re.match(r"const v5(E|F|S|SP|FP|Num|C|Empty)=|function v5(Card|Num)\(", x))
-    v5 = next(x for x in (DASH / "30-core.js").read_text(encoding="utf-8").splitlines() if x.startswith("const escH=")) + "\n" + v5
+    v5 = next(x for x in (DASH / "30-core.js").read_text(encoding="utf-8").splitlines() if x.startswith("const escH=")) + "\n" + next(x for x in (DASH / "30-core.js").read_text(encoding="utf-8").splitlines() if x.startswith("const safeU=")) + "\n" + v5
     head = "\n".join(x for x in SRC.splitlines()[:10] if x.startswith(("const x7Wk", "const x7Today", "const x7Add")))
     d = {"from": "2026-12-21", "to": "2027-01-10", "today": now[:10], "now": now + "+08:00", "events": list(ev), "mine_next": [], "sources": []}
     js = (f"const window={{}},S={json.dumps(store or {})};const localStorage={{getItem:k=>k in S?S[k]:null,setItem:(k,v)=>{{S[k]=v}}}};"
