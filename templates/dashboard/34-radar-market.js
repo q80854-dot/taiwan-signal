@@ -692,9 +692,10 @@ function m6Draw(){
 // ---------- 市場環境 ----------
 function e6Tab(t){_x6.etab=t;document.querySelectorAll('#e6-tabs .tab').forEach(b=>b.classList.toggle('on',b.dataset.t===t));e6Draw();}
 async function e6Load(){
-  const [st,hist,brd,rk,inf,tx,w,to,ifs,mc,ec]=await Promise.all([x6Get('/api/state',30e3),x6Get('/api/index/history?months=14',600e3),x6Get('/api/market/breadth'),x6Get('/api/market/rankings'),x6Get('/api/market/inst-flow'),x6Get('/api/taifex'),x6Get('/api/world',300e3),x6Get('/api/market/turnover',600e3),x6Get('/api/market/inst-flow-sectors?days=5',600e3),x6Get('/api/macro',600e3),x6Get('/api/econ-calendar',600e3)]);
+  macLoad();
+  const [st,hist,brd,rk,inf,tx,w,to,ifs]=await Promise.all([x6Get('/api/state',30e3),x6Get('/api/index/history?months=14',600e3),x6Get('/api/market/breadth'),x6Get('/api/market/rankings'),x6Get('/api/market/inst-flow'),x6Get('/api/taifex'),x6Get('/api/world',300e3),x6Get('/api/market/turnover',600e3),x6Get('/api/market/inst-flow-sectors?days=5',600e3)]);
   if(ifs&&!(ifs.dates||[]).length)_x6.t['/api/market/inst-flow-sectors?days=5']=0;   /* 空板塊（可能是讀取失敗）不在瀏覽器留 10 分鐘 */
-  _mac.d=mc;_mac.ec=ec;_x6.e={st,hist,brd,rk,inf,tx,w,to,ifs};e6Draw();
+  _x6.e={st,hist,brd,rk,inf,tx,w,to,ifs};e6Draw();
 }
 // 五項因子（本頁規則，0–100）：趨勢＝指數相對 20／60 日均線與 60 日線斜率；廣度＝上漲家數占比；動能＝20 日報酬；資金＝外資與三大法人 5 日方向；波動＝VIX
 function e6Factors(){
@@ -710,7 +711,7 @@ function e6Factors(){
   const vix=((mo.index||{}).vix||{}).price;if(vix!=null)out.push(['波動',cl((35-vix)/25*100),`VIX ${v5F(vix,1)}${((mo.index||{}).vix||{}).asof?'（美股 '+v5E(String(mo.index.vix.asof).slice(5).replace('-','/'))+' 收盤）':''}，${vix<20?'低於 20，波動平穩':vix<30?'20–30，波動偏高':'高於 30，恐慌'}`]);
   return out;
 }
-const E6_SRC=[['市場資料','/api/state'],['加權指數日線','/api/index/history?months=14'],['漲跌家數','/api/market/breadth'],['類股與權值股','/api/market/rankings'],['三大法人','/api/market/inst-flow'],['期貨籌碼','/api/taifex'],['國際行情','/api/world'],['成交統計','/api/market/turnover'],['法人板塊','/api/market/inst-flow-sectors?days=5'],['總經資料','/api/macro']];
+const E6_SRC=[['市場資料','/api/state'],['加權指數日線','/api/index/history?months=14'],['漲跌家數','/api/market/breadth'],['類股與權值股','/api/market/rankings'],['三大法人','/api/market/inst-flow'],['期貨籌碼','/api/taifex'],['國際行情','/api/world'],['成交統計','/api/market/turnover'],['法人板塊','/api/market/inst-flow-sectors?days=5']];
 /* 上市融資餘額（證交所 MI_MARGN 信用交易統計「融資金額」，單位仟元 → 億元）；沒有資料就不顯示這列 */
 function x6MarginRow(m){m=m||{};const b=Number(m.balance);if(m.balance==null||!isFinite(b)||b<=0)return '';
   return `<div class="o-row2" style="padding:9px 0;align-items:center"><span style="flex:1;color:var(--t2);font-size:13px">上市融資餘額${m.date?'（'+v5E(x6Md(m.date))+'）':''}</span><b style="font-weight:500;font-variant-numeric:tabular-nums">${v5F(b/1e5,1)} 億</b></div>`;}
@@ -815,9 +816,9 @@ function e6Draw(){
   const maC=v5Card('o-c6','加權指數均線',`證交所日線收盤 · ${v5E(x6Md((H[H.length-1]||{}).d))}`,e6MaHtml(hist),'',' data-e="mood"');
   // 12/06 UI5：法人資金流向板塊（證交所 T86 逐股買賣超依產業加總，系統已累積的資料）
   const ifC=v5Card('o-c6','法人資金流向板塊',e6IfsMeta(_x6.e.ifs,hist),e6IfsHtml(_x6.e.ifs),'',' data-e="flow"');
-  el.innerHTML=x6FailNote(E6_SRC)+bodyC+macCards()+macCurve()+brC+seC+flC+hmC+rkC+ctC+txC+maC+ifC;
+  el.innerHTML=x6FailNote(E6_SRC)+macEnvCard()+bodyC+macCards()+macCurve()+macFx()+brC+seC+flC+hmC+rkC+ctC+txC+maC+ifC;
   if(t!=='all')el.querySelectorAll('.o-card').forEach(c=>{if(c.dataset.e!==t)c.style.display='none';});
-  macCurveDraw();
+  macDraw();
   setEl('e6-at',`${x6Md((H[H.length-1]||{}).d)} 收盤`);
 }
 

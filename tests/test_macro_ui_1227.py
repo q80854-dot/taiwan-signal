@@ -99,3 +99,70 @@ def test_panel_accessibility_and_no_forecast():
 def test_no_prediction_or_advice_words():
     for w in ("預期", "可望", "將會", "適合買", "適合進場", "看好", "看壞", "優於"):
         assert w not in MAC, w
+
+
+# ---------- 現在的環境 ----------
+def _env(series=None, spread=None, vol=None, vix="void 0"):
+    d = {"series": series or {}, "curve": {"spread": spread} if spread else None}
+    rg = {"components": {"volatility": vol}} if vol else None
+    return _js(f"(()=>{{const r=macEnv(_mac.d,{json.dumps(rg)},{vix});return {{r:Object.fromEntries(r.map(x=>[x.n,x])),say:macEnvSay(r)}}}})()", d)
+
+
+def _ust(now, before):
+    return {"ust_10y": _e(freq="D", period="2026-12-24", value=now, d20=["2026-11-25", before])}
+
+
+@pytest.mark.parametrize("before,tag", [(4.89, "上升"), (4.90, "持平"), (5.18, "持平"), (5.19, "下降")])
+def test_env_rate_boundaries(before, tag):
+    got = _env(_ust(5.04, before))["r"]["資金成本"]
+    assert got["tag"] == tag and got["at"] == "2026-12-24"
+
+
+@pytest.mark.parametrize("latest,tag,lv", [(2.2, "升溫", "高於 2%"), (2.19, "持平", "高於 2%"), (1.81, "持平", "低於 2%"), (1.8, "降溫", "低於 2%"), (2.0, "持平", "正好 2%")])
+def test_env_inflation_boundaries(latest, tag, lv):
+    sp = [["2026-08", 2.0], ["2026-09", 2.0], ["2026-10", 2.0], ["2026-11", latest]]
+    r = _env({"tw_cpi_yoy": _e(value=latest, spark=sp)})["r"]
+    assert r["台灣通膨"]["tag"] == tag and lv in r["台灣通膨"]["why"]
+    assert r["美國通膨"]["tag"] is None
+
+
+def test_env_inflation_crosses_year_and_refuses_gaps():
+    ok = [["2025-10", 3.0], ["2025-11", 3.0], ["2025-12", 3.0], ["2026-01", 3.5]]
+    assert _env({"us_cpi_yoy": _e(value=3.5, period="2026-01", spark=ok)})["r"]["美國通膨"]["tag"] == "升溫"
+    r = _env({"us_cpi_yoy": _e(value=3.5, period="2026-01", spark=ok[:1] + ok[2:])})["r"]["美國通膨"]
+    assert r["tag"] == "高於 2%" and "前 3 個月資料不全" in r["why"]
+
+
+@pytest.mark.parametrize("now,tag", [(32.32, "走貶"), (32.31, "穩定"), (31.69, "穩定"), (31.68, "走升")])
+def test_env_twd_boundaries(now, tag):
+    y1 = {"lo": ["2026-02-26", 31.0], "hi": ["2026-11-25", 33.0]}
+    r = _env({"usdtwd": _e(unit="元", digits=3, freq="D", period="2026-12-24", value=now, d20=["2026-11-25", 32.0], y1=y1)})["r"]["新台幣"]
+    assert r["tag"] == tag and "一年區間" in r["why"]
+
+
+def test_env_curve_volatility_and_owner_vix():
+    v = {"state": "normal", "label": "正常波動", "annualized_pct": 18.4, "asof": "2026-12-24"}
+    m = _env(spread=["2026-12-24", -0.01], vol=v)
+    assert m["r"]["殖利率曲線"]["tag"] == "倒掛" and m["r"]["台股波動"]["tag"] == "正常波動" and m["r"]["台股波動"]["at"] == "2026-12-24"
+    assert "美國 VIX" not in m["r"]                                                            # 會員沒有這一列
+    for p, t in ((19.9, "平穩"), (20, "偏高"), (30, "恐慌")):
+        assert _env(vix=json.dumps({"price": p, "asof": "2026-12-23"}))["r"]["美國 VIX"]["tag"] == t
+    h = _js("[macEnvCard(),(globalThis.OWN=true,macEnvCard())]", None, "var _x6={e:{st:{market_overview:{index:{vix:{price:18}}}}}};")
+    assert "VIX" not in h[0] and "VIX" in h[1]
+
+
+def test_env_sentence_needs_three_and_names_missing():
+    assert _env()["say"] == "資料不足，先看下方各項。"
+    two = _env(_ust(5.04, 4.9), ["2026-12-24", 0.58])["say"]
+    assert two == "資料不足，先看下方各項。"
+    s = dict(_ust(5.04, 4.9), tw_cpi_yoy=_e(spark=[["2026-08", 2.5], ["2026-09", 2.5], ["2026-10", 2.5], ["2026-11", 2.53]]))
+    say = _env(s, ["2026-12-24", 0.58])["say"]
+    assert say.startswith("美債殖利率近一個月大致持平；殖利率曲線正斜率；台灣通膨持平、高於 2%。")
+    assert "美國通膨、新台幣、台股波動：資料未取得。" in say
+
+
+def test_env_not_wired_to_decisions():
+    fac = MKT[MKT.index("function e6Factors()"):MKT.index("const E6_SRC=")]
+    assert "_mac" not in fac and "macEnv" not in fac
+    for f in ("scanner.py", "signal_engine.py", "risk_manager.py", "strategy_version.py"):
+        assert "macro_official" not in (ROOT / f).read_text(encoding="utf-8"), f
