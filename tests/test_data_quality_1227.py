@@ -122,3 +122,96 @@ def test_yahoo_trip_on_empty_only_when_switched_on(yahoo, monkeypatch):
     monkeypatch.setenv("YF_TRIP_ON_EMPTY", "1")
     out, _ = yahoo(TimeoutError("Operation timed out"))
     assert df.yahoo_circuit_open() and out[-1] is None
+
+
+# ── 1. 官方末棒 vs 覆蓋它的來源 ──
+NOW = datetime(2026, 12, 25, 7, 27, tzinfo=TPE)
+
+
+def _quote(code, o, h, lo, c, shares, day="1151224"):
+    return {"Date": day, "Code": code, "Name": code, "TradeVolume": str(shares), "OpeningPrice": str(o), "HighestPrice": str(h),
+            "LowestPrice": str(lo), "ClosingPrice": str(c), "Change": "0", "Transaction": "1"}
+
+
+def _bar(o, h, lo, c, v, src="yfinance", day="2026-12-24"):
+    return {"date": day, "open": o, "high": h, "low": lo, "close": c, "volume": v, "is_final": 1, "session": "regular",
+            "source": src, "source_time": "2026-12-25T06:01:00+08:00"}
+
+
+@pytest.fixture
+def engine_db():
+    from engine import bardiff, store as es
+    es.ensure()
+
+    def wipe():
+        with store._conn() as c:
+            for t in ("engine_raw", "engine_capture", "engine_day", "engine_change", "engine_bar_diff", "ohlcv_bars"):
+                c.execute(f"DELETE FROM {t}")
+        store.set_meta(bardiff.KEY, [])
+    wipe()
+    yield es
+    wipe()
+
+
+def _save_quotes(rows, monkeypatch, at=datetime(2026, 12, 24, 22, 50, tzinfo=TPE)):
+    from engine import catalog, observe, transport
+    monkeypatch.setattr(observe, "is_trading", lambda d: d.weekday() < 5)
+    body = json.dumps(rows, ensure_ascii=False).encode()
+    return observe.capture(catalog.get("tse_quote"), date(2026, 12, 24), "2250", at,
+                           lambda name, url: transport.Response(body, 200, url, 5, name, {}))
+
+
+def test_bar_diff_records_what_replaced_the_official_bar(engine_db, monkeypatch):
+    from engine import bardiff, report
+    monkeypatch.setattr(bardiff, "_ex_codes", lambda d, t: {"9999"})
+    _save_quotes([_quote("1101", 105, 106, 104, 105.8, 5_001_000), _quote("1102", 50, 51, 49, 50, 1_000_000),
+                  _quote("1103", 100, 102, 99, 101, 1_000_000), _quote("9999", 10, 10, 10, 10, 1000),
+                  _quote("1104", 20, 21, 19, 20, 3_000_000), _quote("1105", 30, 30, 30, 30, 9000)], monkeypatch)
+    before = {"1101.TW": _bar(105, 106, 104, 105.91, 5000), "1102.TW": _bar(50, 51, 49, 50, 900),
+              "1103.TW": _bar(95, 96.9, 94.05, 95.95, 1000), "9999.TW": _bar(9, 9, 9, 9, 1),
+              "1104.TW": _bar(20, 21, 19, 20, 3000, "TWSE_OPENAPI"), "1105.TW": _bar(30, 30, 30, 30, 9), "1106.TW": _bar(1, 1, 1, 1, 1)}
+    for t, b in before.items():
+        store.upsert_ohlcv_bars(t, "daily", [b])
+    bars0 = {t: store.get_cached_ohlcv_bars(t, "daily") for t in before}
+    y = bardiff.run(NOW)[0]["by_source"]["yfinance"]
+    assert {k: y[k] for k in ("n", "same", "price", "volume", "scaled", "ex", "no_official")} == \
+        {"n": 6, "same": 1, "price": 1, "volume": 1, "scaled": 1, "ex": 1, "no_official": 1}
+    assert y["close_max_pct"] == round(0.11 / 105.8 * 100, 3)
+    assert {t: store.get_cached_ohlcv_bars(t, "daily") for t in before} == bars0          # 只記錄，K 線不變
+    s = report.summary()["bar_diff"]
+    assert [(r["ticker"], r["official_close"], r["stored_close"], r["official_volume"], r["stored_volume"]) for r in s["top"]] == \
+        [("1101.TW", 105.8, 105.91, 5001, 5000)]
+    assert s["days"][0]["by_source"]["TWSE_OPENAPI"]["same"] == 1
+    bardiff.run(NOW + timedelta(hours=1))                                                 # 重跑不重複、保留第一次看到的時間
+    with store._conn() as c:
+        r = [dict(x) for x in c.execute("SELECT * FROM engine_bar_diff ORDER BY ticker").fetchall()]
+    assert [x["ticker"] for x in r] == ["1101.TW", "1102.TW", "1103.TW"] and r[0]["first_seen"] < r[0]["last_seen"]
+    bardiff.run(NOW + timedelta(days=bardiff.KEEP_DAYS + 5))                              # 過保留期限就清掉
+    with store._conn() as c:
+        assert c.execute("SELECT COUNT(*) AS n FROM engine_bar_diff").fetchone()["n"] == 0
+
+
+def test_bar_diff_without_official_file_does_nothing(engine_db):
+    from engine import bardiff
+    store.upsert_ohlcv_bars("1101.TW", "daily", [_bar(1, 1, 1, 1, 1)])
+    assert bardiff.run(NOW) == [] and bardiff.snapshot()["days"] == []
+
+
+def test_bar_diff_reads_ex_dates_from_archive():
+    import base64
+    import gzip
+    import research_archive as ra
+    from engine import bardiff
+    ra.ensure_table()
+    body = json.dumps([{"Date": "1151225", "Code": "1101"}, {"Date": "1160107", "Code": "1102"}, {"Date": "1151224", "Code": "1103"}])
+    with store._conn() as c:
+        c.execute("DELETE FROM research_snapshots WHERE source='twse_exright_preview'")
+    assert bardiff._ex_codes("2026-12-24", "2026-12-26") == set()
+    with store._conn() as c:
+        c.execute("INSERT INTO research_snapshots(snap_date,source,status,content_gz_b64,fetched_at) VALUES(?,?,?,?,?)",
+                  ("2026-12-23", "twse_exright_preview", "ok", base64.b64encode(gzip.compress(body.encode())).decode(), "2026-12-23T18:40:00"))
+    try:
+        assert bardiff._ex_codes("2026-12-24", "2026-12-26") == {"1101"}      # 只算資料日之後、到今天為止已除權息的
+    finally:
+        with store._conn() as c:
+            c.execute("DELETE FROM research_snapshots WHERE source='twse_exright_preview'")

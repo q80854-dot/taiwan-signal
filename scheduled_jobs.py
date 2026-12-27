@@ -1063,6 +1063,14 @@ def job_fallback_recon():
     except Exception as e:
         logger.error(f"job_fallback_recon: {e}", exc_info=True)
         _job_failed("job_fallback_recon", e)
+    try:                                                      # 官方末棒與後來覆蓋它的來源差多少：只記錄
+        from engine import bardiff
+        for x in bardiff.run():
+            logger.info(f"日 K 覆蓋差異 {x['date']}：" + "、".join(
+                f"{s} {v['n']} 根（價差 {v['price']}、量差 {v['volume']}、疑似還原 {v['scaled']}）" for s, v in x["by_source"].items()))
+    except Exception as e:
+        logger.error(f"job_fallback_recon bardiff: {e}", exc_info=True)
+        _job_failed("job_bar_diff", e)
 
 
 def job_prune_finmind_persist():
