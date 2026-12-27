@@ -23,17 +23,17 @@ function v9PulseDraw(el,[mk,br,to,inf],pend){
   const cell=(to2,n,d,big,cls,mid,sub,aria)=>`<button type="button" class="v9p-c" onclick="moGo('${to2}')" aria-label="${v5E(n+(d?' '+d:'')+'，'+aria+'。到市場總覽看細節')}"><span class="v9p-l">${n}${d?`<small>${v5E(d)}</small>`:''}</span><b class="${cls}">${big}</b>${mid}<span class="v9p-s">${sub}</span></button>`;
   const LD=(id,n)=>cell(id,n,'','…','','<i class="v9p-x"></i>','載入中…','載入中');
   const NA=(id,n)=>cell(id,n,'','—','','<i class="v9p-x"></i>','暫時讀不到','資料暫時讀不到');
-  /* 漲跌：上市、上櫃同一天才合計；不同天只算上市並寫明 */
+  /* 漲跌：上市、上櫃都有、而且同一天才合計；否則只算上市並寫明 */
   let c1;if(pend.has(1))c1=LD('mo-brd','漲跌');else{
-    const both=br&&br.advancers!=null&&!br.dates_mismatch,o=both?br:ovBrd(br&&br.tse)?br.tse:null,t=o?(o.advancers||0)+(o.unchanged||0)+(o.decliners||0):0;
+    const tw=!!ovBrd(br&&br.tse),ot=!!ovBrd(br&&br.otc),both=!!br&&br.advancers!=null&&!br.dates_mismatch&&tw&&ot,o=both?br:tw?br.tse:null,t=o?(o.advancers||0)+(o.unchanged||0)+(o.decliners||0):0;
     c1=!t?NA('mo-brd','漲跌'):cell('mo-brd',both?'漲跌':'漲跌（上市）',ovMd(both?br.date:o.quote_date),v5FP(o.advancers/t*100,0)+'<em>上漲</em>','',
       `<span class="o-bar" aria-hidden="true"><i style="flex:${o.advancers};background:var(--o-cu)"></i><i style="flex:${o.unchanged||0};background:var(--s3)"></i><i style="flex:${o.decliners};background:var(--o-cd)"></i></span>`,
       `<span class="up">漲 ${v5F(o.advancers,0)}</span> <span class="down">跌 ${v5F(o.decliners,0)}</span><span class="v9p-w">平 ${v5F(o.unchanged,0)} · 漲停 ${v5F(o.limit_up,0)}／跌停 ${v5F(o.limit_down,0)} · ${both?'上市＋上櫃':'只算上市'}</span>`,
       `上漲 ${o.advancers} 檔、下跌 ${o.decliners} 檔，${both?'上市加上櫃':'只算上市'}`);}
   /* 外資：金額是最新一日（億元）；小柱是近 5 日買賣超（張），兩個單位分開標 */
-  const f=ovForeign(mk),D=((inf&&inf.days)||[]).slice(0,5).map(x=>v5Num(x.foreign)).reverse(),mx=Math.max(1,...D.map(v=>Math.abs(v||0)));
+  const f=ovForeign(mk),I=((inf&&inf.days)||[]).slice(0,5),D=I.map(x=>v5Num(x.foreign)).reverse(),nD=D.filter(v=>v!=null).length,iD=I[0]?ovIso(I[0].date):'',mx=Math.max(1,...D.map(v=>Math.abs(v||0)));
   const bars=D.length>1?`<span class="v9p-bars" aria-hidden="true">${D.map(v=>`<i class="${v==null?'':v>=0?'p':'n'}" style="--h:${v==null?0:Math.max(6,Math.abs(v)/mx*100).toFixed(0)}%"></i>`).join('')}</span>`:'<i class="v9p-x"></i>';
-  const c2=pend.has(0)?LD('mo-inst','外資'):!f?NA('mo-inst','外資'):cell('mo-inst','外資',ovMd(f.d),v5S(f.v,0)+'<em>億</em>',v5C(f.v),bars,pend.has(3)?'近 5 日載入中…':D.length>1?`近 ${D.length} 日<span class="v9p-w">買賣超張數（柱）· 金額為上市外資及陸資</span>`:'近 5 日暫缺',`${f.v>=0?'買超':'賣超'} ${v5F(Math.abs(f.v),0)} 億元`);
+  const c2=pend.has(0)?LD('mo-inst','外資'):!f?NA('mo-inst','外資'):cell('mo-inst','外資',ovMd(f.d),v5S(f.v,0)+'<em>億</em>',v5C(f.v),bars,pend.has(3)?'近 5 日載入中…':D.length>1?`近 ${D.length} 日張數${nD<D.length?`，缺 ${D.length-nD} 日`:''}${iD&&f.d&&iD!==f.d?`，到 ${ovMd(iD)}`:''}<span class="v9p-w"> · 金額為上市外資及陸資</span>`:'近 5 日暫缺',`${f.v>=0?'買超':'賣超'} ${v5F(Math.abs(f.v),0)} 億元`);
   const t=ovTurn(to);
   const c3=pend.has(2)?LD('mo-brd','成交'):!t?NA('mo-brd','成交'):cell('mo-brd','成交',ovMd(t.d),v5F(t.v,0)+'<em>億</em>','',
     t.a?`<span class="v9p-t" aria-hidden="true"><i style="width:${Math.min(100,t.v/Math.max(t.v,t.a)*100).toFixed(0)}%"></i><u style="left:${Math.min(100,t.a/Math.max(t.v,t.a)*100).toFixed(0)}%"></u></span>`:'<i class="v9p-x"></i>',

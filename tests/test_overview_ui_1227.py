@@ -170,3 +170,37 @@ def test_overview_page_has_one_chart_and_no_score():
     assert v.count('id="v3-area"') == 1 and "全球市場" not in v and "情緒" not in v
     for m in (1, 3, 6, 12):
         assert re.search(r'data-m="%d" aria-pressed="(true|false)"' % m, v), m
+
+
+# ── 三張小卡：缺資料時不冒充完整 ──
+def _pulse(mk, br, inf):
+    s = _seg("41a-overview-top.js")
+    ln = [x for x in s.split("\n") if x.startswith(("const ovBrd=", "const ovIso=", "function ovIso", "const ovMd=", "function ovMd"))]
+    fn = s[s.index("function ovForeign("):s.index("/* 2026-12-04 財經觀察員 #16")]
+    return _node("const document={getElementById:()=>null};" + _v5_helpers().replace("escH", "String") + "\n" + "\n".join(ln) + "\n" + fn
+                 + f"\nconst el={{}};v9PulseDraw(el,[{json.dumps(mk)},{json.dumps(br)},null,{json.dumps(inf)}],new Set());console.log(JSON.stringify(el.innerHTML));")
+
+
+_TSE = {"covered": 10, "total": 10, "advancers": 6, "decliners": 3, "unchanged": 1, "limit_up": 0, "limit_down": 0, "quote_date": "2026-12-24"}
+
+
+def test_pulse_does_not_call_listed_only_numbers_both_markets():
+    none = {"covered": 0, "total": 0, "advancers": 0, "decliners": 0, "unchanged": 0, "limit_up": 0, "limit_down": 0, "quote_date": None}
+    h = _pulse(None, {**_TSE, "date": "2026-12-24", "dates_mismatch": False, "tse": _TSE, "otc": none}, None)
+    assert "只算上市" in h and "上市＋上櫃" not in h and "漲跌（上市）" in h
+    h = _pulse(None, {**_TSE, "date": "2026-12-24", "dates_mismatch": False, "tse": _TSE, "otc": _TSE}, None)
+    assert "上市＋上櫃" in h
+
+
+def test_pulse_foreign_bars_say_unit_gap_and_date():
+    mk = {"foreign": {"amounts": {"foreign": 12.3e9}, "date": "2026-12-24"}}
+    day = lambda d, v: {"date": d, "foreign": v}
+    full = [day(f"2026-12-{n}", 100) for n in (24, 23, 22, 21, 18)]
+    assert "近 5 日張數<span" in _pulse(mk, None, {"days": full})              # 單位在手機也看得到（不放在 .v9p-w 裡）
+    assert "近 5 日張數，缺 1 日<span" in _pulse(mk, None, {"days": [day("2026-12-24", None)] + full[1:]})
+    assert "近 4 日張數，到 12/23<span" in _pulse(mk, None, {"days": full[1:]})
+
+
+def test_calendar_watch_list_not_loaded_is_not_zero():
+    s = dashboard_part("34-radar-market.js")
+    assert "wNo=!(_x7.c.cal||{}).watch" in s and "wEk=k=>wNo||" in s
