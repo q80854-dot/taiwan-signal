@@ -506,6 +506,19 @@ def api_admin_engine():
         return jsonify({"error": "資料引擎紀錄暫時讀不到"}), 503
 
 
+@_core.app.route("/api/admin/engine/bars")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_engine_bars():
+    """2026-12-27 異常日 K 明細（站主專用，只讀、按下才查）：不合理的逐根列出，非交易日的依日期彙總。不修改任何資料。"""
+    try:
+        from engine import audit
+        return jsonify(audit.bar_detail())
+    except Exception as e:
+        _core.logger.warning(f"api_admin_engine_bars: {type(e).__name__}: {e}")
+        return jsonify({"error": "明細暫時查不到，請稍後再試"}), 503
+
+
 def _crawler_view_expire():
     """站主按了回饋／決定後，監控頁下一次讀取要看到新狀態：把 15 秒內的暫存標成過期（仍保留當沿用備份）。"""
     try:

@@ -242,6 +242,46 @@ def test_audit_bars_counts_each_bad_row_once():
     assert r["non_trading_rows"] == 1 and r["non_trading_days"][0]["date"] == "2026-12-26"
 
 
+def test_bar_detail_lists_bad_bars_and_explains_non_trading_days():
+    def put(t, d, o, h, l, cl, v, src="yahoo"):
+        c.execute("INSERT INTO ohlcv_bars(ticker,tf_key,bar_date,open,high,low,close,volume,source) VALUES(?,'daily',?,?,?,?,?,?,?)",
+                  (t, d, o, h, l, cl, v, src))
+    with store._conn() as c:
+        for t in ("1101.TW", "1102.TW", "1103.TW", "1104.TWO"):
+            put(t, "2026-12-24", 10, 11, 9, 10, 500)
+        put("1101.TW", "2026-12-26", 10, 11, 9, 10, 500)          # 週六：和前一個交易日完全相同
+        put("1102.TW", "2026-12-26", 10, 10, 10, 10, 0)           # 沒有成交量
+        put("1103.TW", "2026-12-26", 12, 13, 11, 12, 900)         # 都不同
+        put("1105.TW", "2026-12-23", 10, 9, 11, None, -1)
+    before = _dump_bars()
+    r = audit.bar_detail()
+    x, = r["off"]
+    assert (x["date"], x["weekday"], x["n"]) == ("2026-12-26", 5, 3) and r["off_total"] == 3 and r["off_days"] == 1
+    assert x["kinds"] == {"same_prev": 1, "same_next": 0, "flat": 1, "other": 1} == r["kinds"] and x["examples"] == ["1103"]
+    b, = r["bad"]
+    assert b["code"] == "1105" and set(b["why"]) == {"最高價低於最低價", "開盤價在高低價之外", "價格缺值", "成交量為負或缺值"}
+    assert not r["bad_more"] and audit.bar_detail(limit=0)["bad_more"]
+    assert _dump_bars() == before                                 # 只讀
+
+
+def _dump_bars():
+    with store._conn() as c:
+        return [tuple(r) for r in c.execute("SELECT * FROM ohlcv_bars ORDER BY ticker, bar_date").fetchall()]
+
+
+def test_bad_why_agrees_with_sql():
+    """逐根說明的判斷要和計數用的 SQL 完全一致，否則站主看到的明細和總數對不起來。"""
+    import itertools
+    vals = [(o, h, l, cl, v) for o, h, l, cl in itertools.product((None, 0, 5, 10), repeat=4) for v in (None, -1, 0)]
+    with store._conn() as c:
+        for i, x in enumerate(vals):
+            c.execute("INSERT INTO ohlcv_bars(ticker,tf_key,bar_date,open,high,low,close,volume) VALUES(?,'daily','2026-12-24',?,?,?,?,?)", (f"T{i:04d}", *x))
+        for name, w in audit.BAR_RULES.items():
+            sql = {r["ticker"] for r in c.execute(f"SELECT ticker FROM ohlcv_bars WHERE {w}").fetchall()}
+            mine = {f"T{i:04d}" for i, x in enumerate(vals) if name in audit._bad_why(dict(zip(("open", "high", "low", "close", "volume"), x)))}
+            assert sql == mine, name
+
+
 def test_audit_close_coverage():
     store.upsert_official_volumes([("1101", "2026-12-23", 5), ("1101", "2026-12-24", 5), ("1101", "2026-12-22", 5), ("9999", "2026-12-23", 5)])
     with store._conn() as c:
