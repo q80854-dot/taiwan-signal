@@ -676,3 +676,12 @@ def test_otc_inst_latest_uses_date_index():
         for q in ("SELECT MAX(trade_date) AS d FROM inst_daily_otc", "SELECT code FROM inst_daily_otc WHERE trade_date='2026-12-24'"):
             plan = " ".join(str(dict(x)) for x in c.execute("EXPLAIN QUERY PLAN " + q).fetchall())
             assert "idx_inst_daily_otc_date" in plan, plan
+
+
+def test_rank_row_unknown_volume_is_blank_not_zero():
+    import app
+    base = {"code": "2330", "name": "台積電", "close": 100.0, "change_pct": 1.0, "market": "TSE"}
+    r = app._rk_row({**base, "volume_lots": 0, "volume_unknown": True})
+    assert r["volume_lots"] is None and r["value_yi"] is None
+    r = app._rk_row({**base, "volume_lots": 0})
+    assert r["volume_lots"] == 0 and r["value_yi"] == 0

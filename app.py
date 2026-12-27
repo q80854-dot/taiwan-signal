@@ -2767,9 +2767,10 @@ def _rk_value(s):
 def _rk_row(s):
     c, v = s.get("close") or 0, s.get("volume_lots") or 0
     val, est = _rk_value(s)
+    na = bool(s.get("volume_unknown"))     # 12/27：備援列沒有成交量時留空，不顯示成 0 張、0 億
     return {"code": s.get("code"), "name": s.get("name"), "sector": s.get("sector") or "", "market": s.get("market"),
-            "close": c, "change_pct": s.get("change_pct"), "volume_lots": int(v),
-            "value_yi": round(val / 1e8, 2), "value_est": est, "is_etf": bool(s.get("is_etf")),
+            "close": c, "change_pct": s.get("change_pct"), "volume_lots": None if na else int(v),
+            "value_yi": None if na and not s.get("trade_value") else round(val / 1e8, 2), "value_est": est, "is_etf": bool(s.get("is_etf")),
             "backup": bool(s.get("live_source")), "backup_src": _BK_SRC.get(s.get("live_source"))}   # 價量來自備援（MIS 報價不足時），畫面標示來源
 
 
