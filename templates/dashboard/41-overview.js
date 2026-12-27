@@ -313,6 +313,13 @@ function v4oWorld(){
 }
 setInterval(()=>{if(window._curPage==='overview'){const s=document.getElementById('v4o-sess');if(s)s.innerHTML=v4oSessions();}},60e3);
 
+/* 12/27 總覽只放變動最大的幾檔：先看完整份清單再挑（原本先截前 8 檔才排序，第 9 檔之後跌再多也看不到）。
+   手機 5 檔、桌機 8 檔；沒有漲跌資料的排最後。_v4o.wl 就是畫面上這幾檔，盤中報價也只問這幾檔 */
+const v4oWlAbs=s=>{const v=v5Num(s&&s.change_pct);return v==null?-1:Math.abs(v);};
+const v4oWlN=()=>window.innerWidth<640?5:8;
+function v4oWlPick(){const full=_v4o.wlFull||[],top=[...full].sort((a,b)=>v4oWlAbs(b)-v4oWlAbs(a)).slice(0,v4oWlN());
+  if(_v4o.wl)lqDrop(full.filter(s=>!top.includes(s)),{},1);   /* 換下去的先還原成原本的卡片資料，不留盤中價 */
+  _v4o.wl=top;_v4o.wlN=v4oWlN();}
 // 自選股卡：近 20 日走勢＋20MA、52 週位置、量比、外資、RSI（/api/my/watchlist?view=cards；登入功能關閉時讀 /api/watchlist/cards）
 async function v4oWatch(){
   const el=document.getElementById('v4o-wl'),mt=document.getElementById('v4o-wl-mt');if(!el)return;
@@ -322,7 +329,7 @@ async function v4oWatch(){
     if(r.status===503&&!(window._me&&_me.user))r=await fetch('/api/watchlist/cards',{cache:'no-store'});
     if(r.status===401||r.status===403){el.innerHTML=`<div class="o-empty"><b>登入後建立自己的自選股</b><p>自選股卡會顯示近 20 日走勢、52 週位置與量比。</p><button class="btn sm" onclick="memberBtn()">Google 登入</button></div>`;return;}
     if(!r.ok)throw new Error('http '+r.status);
-    const j=await r.json();_v4o.wlAll=(j.items||[]).map(x=>x.code).filter(Boolean);_v4o.wlAllAt=Date.now();_v4o.wl=(j.items||[]).slice(0,8);_v4o.wlErr=false;
+    const j=await r.json();_v4o.wlAll=(j.items||[]).map(x=>x.code).filter(Boolean);_v4o.wlAllAt=Date.now();_v4o.wlFull=j.items||[];v4oWlPick();_v4o.wlErr=false;
   }catch(e){el.innerHTML='<div class="o-lbl">自選股載入失敗，稍後自動重試</div>';_v4o.wlErr=true;
     if(!_v4o.wlRt)_v4o.wlRt=setTimeout(()=>{_v4o.wlRt=null;if(window._curPage==='overview')v4oWatch();},60e3);return;}
   v4oWlDraw();lqTick(true);
@@ -341,9 +348,9 @@ function v4oWlDraw(elId,mtId,items,view){
   const el=document.getElementById(elId||'v4o-wl'),mt=document.getElementById(mtId||'v4o-wl-mt');if(!el)return;
   const it=[...(items||_v4o.wl||[])];view=view||_v4o.wlView;
   if(!it.length){el.innerHTML=`<div class="o-empty"><b>還沒有自選股</b><p>到個股研究頁按 ☆ 加入，這裡會顯示走勢與指標。</p><button class="btn sm" onclick="go('instrument')">前往個股研究</button></div>`;if(mt)mt.textContent='';return;}
-  it.sort((a,b)=>Math.abs(b.change_pct||0)-Math.abs(a.change_pct||0));
-  const moved=it.filter(s=>s.signal||(s.flags||[]).length||Math.abs(s.change_pct||0)>=2).length;
-  if(mt)mt.textContent=`${it.length} 檔${moved?' · '+moved+' 檔有異動':''} · 依今日變動排序`;
+  it.sort((a,b)=>v4oWlAbs(b)-v4oWlAbs(a));
+  const all=items?it:(_v4o.wlFull||it),moved=all.filter(s=>s.signal||(s.flags||[]).length||Math.abs(s.change_pct||0)>=2).length;
+  if(mt)mt.textContent=`${all.length>it.length?`${all.length} 檔中變動最大的 ${it.length} 檔`:`${it.length} 檔`}${moved?' · '+moved+' 檔有異動':''}${all.length>it.length?'':' · 依今日變動排序'}`;
   const mobile=window.innerWidth<640;
   const fi=v=>v==null?'—':(v>0?'+':v<0?'−':'')+Math.abs(Math.round(v)).toLocaleString();
   if(view==='list'||mobile){
@@ -367,8 +374,8 @@ function v4oWlDraw(elId,mtId,items,view){
       <div class="o-wm"><div>量比<b>${s.vol_ratio!=null?s.vol_ratio.toFixed(1)+'x':'—'}</b></div><div>外資<b class="${v3Cls(s.inst_foreign)}">${fi(s.inst_foreign)}</b></div><div>RSI<b>${s.rsi14??'—'}</b></div></div>
     </article>`;}).join('')}</div>`;
 }
-window.addEventListener('resize',()=>{if(_v4o.wl)v4oWlDraw();if(_x9.wl&&window._curPage==='watchlist')wl9Draw();});
-// 自選股頁：全部自選股的走勢卡（與總覽同一支 API，不截前 8 檔）
+window.addEventListener('resize',()=>{if(_v4o.wl){if(_v4o.wlFull&&_v4o.wlN!==v4oWlN())v4oWlPick();v4oWlDraw();}if(_x9.wl&&window._curPage==='watchlist')wl9Draw();});
+// 自選股頁：全部自選股的走勢卡（與總覽同一支 API，整份清單）
 async function wl9Load(){
   const el=document.getElementById('wl9-cards');if(!el)return;
   try{let r=await fetch('/api/my/watchlist?view=cards',{cache:'no-store'});if(r.status===503&&!(window._me&&_me.user))r=await fetch('/api/watchlist/cards',{cache:'no-store'});
@@ -415,7 +422,7 @@ async function lqTick(now){
     return;}
   if(_lq.busy)return;   // 盤中請求還沒回來：這一輪不再送（收盤換回與補讀在上面，不被卡住）
   if(!_v4o.wlAllAt||Date.now()-_v4o.wlAllAt>300000){if(!now&&!_v4o.wlLoading){_v4o.wlLoading=1;try{await v4oWatch();}finally{_v4o.wlLoading=0;}}return;}   // 清單每 5 分鐘重讀一次（失敗、未登入也是 5 分鐘後才再試）
-  // 只要求畫面上看得到的：總覽頁是 8 張卡，自選股頁是整份清單（最多 60 檔）
+  // 只要求畫面上看得到的：總覽頁是變動最大的 5～8 檔，自選股頁是整份清單（最多 60 檔）
   const wlp=pg==='watchlist'&&typeof _x9!=='undefined'&&(_x9.wl||[]).length,items=wlp?_x9.wl:(_v4o.wl||[]);
   const cs=items.map(s=>s.code).filter(Boolean).slice(0,60);
   if(!cs.length)return;
