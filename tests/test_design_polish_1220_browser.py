@@ -148,3 +148,9 @@ def test_polish_layer_rules_present():
     for token in ("--ty-11:11px", "--ty-44:44px", "--rad-card:8px", "--rad-inset:6px", "--rad-sm:4px", "--card-px:16px"):
         assert token in css
     assert "prefers-reduced-motion:reduce" in css
+
+
+# 2026-12-27 不超出邊框的量測寫在 _overflow_1227.py；從這裡帶進來跑，CI 的瀏覽器工作清單不用改
+from tests._overflow_1227 import (  # noqa: E402,F401
+    of_m, test_heatmap_drops_text_but_keeps_full_label, test_missing_movers_collapse_to_one_line_with_reason,
+    test_nothing_leaves_its_box, test_selected_rank_tab_scrolls_into_view, test_week_calendar_is_a_list_on_phones)

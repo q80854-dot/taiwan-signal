@@ -84,41 +84,41 @@ const measure = id => {
 
 
 @pytest.fixture(scope="module")
-def m(server):  # noqa: F811
+def of_m(server):  # noqa: F811
     r = _node(JS, server, str(DATA), json.dumps(WIDTHS), json.dumps(PAGES))
     assert r.returncode == 0, r.stderr[-3000:]
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
 @pytest.mark.parametrize("w", WIDTHS)
-def test_nothing_leaves_its_box(m, w):
-    d = {p: m[str(w)][p] for p in PAGES}
+def test_nothing_leaves_its_box(of_m, w):
+    d = {p: of_m[str(w)][p] for p in PAGES}
     assert not [p for p, v in d.items() if v.get("missing")]
     assert not {p: v["n"] for p, v in d.items() if v["n"] < 25}, "頁面沒有畫出內容，量測不算數"
     assert {p: v["bad"] for p, v in d.items() if v["bad"]} == {}, w
 
 
 @pytest.mark.parametrize("w", WIDTHS)
-def test_selected_rank_tab_scrolls_into_view(m, w):
-    r = m[str(w)]["rt"]
+def test_selected_rank_tab_scrolls_into_view(of_m, w):
+    r = of_m[str(w)]["rt"]
     assert r["sl"] > 0 and r["l"] >= 0 and r["r"] >= 0, r
 
 
 @pytest.mark.parametrize("w", WIDTHS)
-def test_week_calendar_is_a_list_on_phones(m, w):
-    d = m[str(w)]["week"]
+def test_week_calendar_is_a_list_on_phones(of_m, w):
+    d = of_m[str(w)]["week"]
     assert d["n"] >= 2 and d["tops"] == d["n"] and d["over"] <= 1, d
 
 
 @pytest.mark.parametrize("w", WIDTHS)
-def test_heatmap_drops_text_but_keeps_full_label(m, w):
-    d = m[str(w)]["map"]
+def test_heatmap_drops_text_but_keeps_full_label(of_m, w):
+    d = of_m[str(w)]["map"]
     assert d["n"] > 10 and d["txt"] > 3 and d["title"], d
 
 
-def test_missing_movers_collapse_to_one_line_with_reason(m):
-    d = m["nil"]
+def test_missing_movers_collapse_to_one_line_with_reason(of_m):
+    d = of_m["nil"]
     assert "ov-slim" in d["cls"] and d["h"] < 130 and d["w"] > d["pw"] * .9, d
     for t in (d["ic"], d["sec"]):
         assert t.strip() and "0" not in t, d
-    assert m["half"]["slim"] is False and m["half"]["rows"] > 6, m["half"]
+    assert of_m["half"]["slim"] is False and of_m["half"]["rows"] > 6, of_m["half"]
