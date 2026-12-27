@@ -82,7 +82,7 @@ const macGe=(v,m)=>Math.abs(v)>=m-1e-9;
 const macDg=(v,m,dg)=>!macGe(v,m)&&Number(Math.abs(v).toFixed(dg))>=m?dg+1:dg;
 function macFx(){const e=((_mac.d||{}).series||{}).usdtwd,ok=e&&e.value!=null,c=macPct20(e),p=macPos(e);
   return v5Card('o-c4 mac-card','美元兌新台幣',`數字上升＝台幣貶值${ok?' · '+v5E(macP(e.period))+(e.stale?' · 沿用':''):''}`,ok?`<div class="mac-cl"><div class="mac-top"><b>${macBig('usdtwd',e)}</b><span>20 個交易日 ${c==null?'—':v5SP(c,macDg(c,1,2))}</span></div><p class="mac-hv" id="mac-fxg-hv" aria-hidden="true">近一年，每週一點</p><div id="mac-fxg"></div>
-    ${p==null?'':`<div><div class="o-pos"><i style="left:${p.toFixed(0)}%"></i></div><div class="mac-f" style="margin-top:8px"><span>一年最低 ${macN(e,e.y1.lo[1])}（${macP(e.y1.lo[0])}）</span><span>最高 ${macN(e,e.y1.hi[1])}（${macP(e.y1.hi[0])}）</span></div></div>`}<button type="button" class="mac-more" data-k="usdtwd" onclick="macOpen('usdtwd')" aria-haspopup="dialog">看完整走勢</button></div>`:v5Empty(_mac.d===void 0?'資料讀取中':'匯率資料尚未取得',''),'',' id="mac-fx"');}
+    ${p==null?'':`<div><div class="o-pos"><i style="${oDot(p)}"></i></div><div class="mac-f" style="margin-top:8px"><span>一年最低 ${macN(e,e.y1.lo[1])}（${macP(e.y1.lo[0])}）</span><span>最高 ${macN(e,e.y1.hi[1])}（${macP(e.y1.hi[0])}）</span></div></div>`}<button type="button" class="mac-more" data-k="usdtwd" onclick="macOpen('usdtwd')" aria-haspopup="dialog">看完整走勢</button></div>`:v5Empty(_mac.d===void 0?'資料讀取中':'匯率資料尚未取得',''),'',' id="mac-fx"');}
 function macDraw(){macCurveDraw();const e=((_mac.d||{}).series||{}).usdtwd;if(e&&e.value!=null&&document.getElementById('mac-fxg'))macBigDraw('usdtwd',e,(e.spark||[]).filter(p=>p[1]!=null),'mac-fxg');}
 
 // ---------- 現在的環境：全部由數字算出；門檻只影響這裡的文字，不接訊號、風控與大盤判斷 ----------

@@ -74,13 +74,12 @@ function v4oSignal(d){
   const pts=[s.stop_loss,s.entry_zone_low,s.entry_zone_high,s.tp1,s.tp2,s.current_price].map(Number).filter(isFinite);
   const lo=Math.min(...pts),hi=Math.max(...pts),rg=(hi-lo)||1,P=v=>((Number(v)-lo)/rg*100).toFixed(1)+'%';
   const zl=Math.min(s.entry_zone_low,s.entry_zone_high),zh=Math.max(s.entry_zone_low,s.entry_zone_high);
-  const lab=[['停損',s.stop_loss],['進場',(zl+zh)/2],['目標 1',s.tp1],['目標 2',s.tp2]].filter(x=>isFinite(Number(x[1])));
   el.innerHTML=`<div style="display:flex;flex-direction:column;gap:14px">
-    <div style="display:flex;align-items:center;gap:10px;cursor:pointer" onclick="goToInstrument('${jsA(v4oE(cd))}')">${v4oAv(s.name,0)}<span class="o-nm">${v4oE(s.name)}<small>${v4oE(cd)} · ${v4oE(s.sector||'未分類')}</small></span><span class="o-tag solid-${buy?'up':'dn'}">${buy?'多':'空'} · ${v4oE(s.score)}</span></div>
+    <div style="display:flex;align-items:center;gap:10px;cursor:pointer" onclick="goToInstrument('${jsA(v4oE(cd))}')">${v4oAv(s.name,0)}<span class="o-nm">${nm2(s.name)}<small>${v4oE(cd)} · ${v4oE(s.sector||'未分類')}</small></span><span class="o-tag solid-${buy?'up':'dn'}">${buy?'多':'空'} · ${v4oE(s.score)}</span></div>
     <div style="display:flex;align-items:baseline;gap:8px"><span class="o-big">${v3Fmt(s.current_price)}</span>${v4oTag(s.change_pct)}</div>
     ${s.reason_brief?`<div style="font-size:12px;line-height:18px;color:var(--t2)">${v4oE(s.reason_brief)}</div>`:''}
-    <div><div class="o-lad"><div class="tk"></div><div class="zn" style="left:${P(zl)};width:${((zh-zl)/rg*100).toFixed(1)}%"></div>${lab.map(([k,v])=>{const f=(Number(v)-lo)/rg;return `<span class="lb" style="left:${P(v)};transform:translateX(${f<.08?'0':f>.92?'-100%':'-50%'})">${k}</span>`;}).join('')}<div class="pt" style="left:${P(s.current_price)}"></div></div>
-      <div style="display:flex;justify-content:space-between;font:500 11px/14px var(--mono)"><span class="down">${v3Fmt(s.stop_loss)}</span><span style="color:var(--acc)">${v3Fmt(zl)}–${v3Fmt(zh)}</span><span class="up">${v3Fmt(s.tp1)}</span><span class="up">${v3Fmt(s.tp2)}</span></div></div>
+    <div><div class="o-lad"><div class="tk"></div><div class="zn" style="left:${P(zl)};width:${((zh-zl)/rg*100).toFixed(1)}%"></div><div class="pt" style="${oDot((Number(s.current_price)-lo)/rg*100)}"></div></div>
+      <div class="o-ladn"><span class="down"><i>停損</i>${v3Fmt(s.stop_loss)}</span><span style="color:var(--acc)"><i>進場</i>${v3Fmt(zl)}–${v3Fmt(zh)}</span><span class="up"><i>目標 1</i>${v3Fmt(s.tp1)}</span><span class="up"><i>目標 2</i>${v3Fmt(s.tp2)}</span></div></div>
     <div class="o-inset" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="o-stat">規則試算股數<b>${s.suggested_shares>0?Number(s.suggested_shares).toLocaleString()+' 股':'—'}</b></div><div class="o-stat">單筆風險<b>${s.risk_pct!=null?safeN(s.risk_pct,2)+'%':'—'}</b></div></div>
     ${sigs.length>1?`<span class="o-lk" onclick="go('signals')">另有 ${sigs.length-1} 檔訊號 →</span>`:''}</div>`;
 }
@@ -113,7 +112,7 @@ async function v4oNotes(){
   {const c=document.getElementById('v4o-nt-card');if(c)c.hidden=!unread;}   /* 12/27：沒有未讀就不占位；讀取失敗時照樣顯示說明 */
   if(mt)mt.textContent=`${unread} 則未讀${sysN?` · 系統 ${sysN}`:''}`;
   if(!rows.length){el.innerHTML='<div class="o-lbl" style="padding:12px 0">目前沒有通知</div>';return;}
-  el.innerHTML=rows.map(n=>`<div class="o-row2"><i style="width:8px;height:8px;border-radius:50%;margin-top:6px;flex:none;background:${n.c}"></i><span style="flex:1;min-width:0"><span style="display:block;font:500 13px/18px var(--sans)">${v4oE(n.t)}</span><span style="display:block;font-size:12px;line-height:17px;color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${v4oE(n.m)}</span></span><span style="font:400 11px/18px var(--mono);color:var(--t3)">${n.at?toTaipeiHM(n.at)||'':''}</span></div>`).join('');
+  el.innerHTML=rows.map(n=>`<div class="o-row2"><i style="width:8px;height:8px;border-radius:50%;margin-top:6px;flex:none;background:${n.c}"></i><span style="flex:1;min-width:0"><span style="display:block;font:500 13px/18px var(--sans)">${v4oE(n.t)}</span><span class="nm2" title="${v4oE(n.m)}" style="font-size:12px;line-height:17px;color:var(--t3)">${v4oE(n.m)}</span></span><span style="font:400 11px/18px var(--mono);color:var(--t3)">${n.at?toTaipeiHM(n.at)||'':''}</span></div>`).join('');
 }
 
 // 本週財經日曆：週一到週五，依日期分欄；高重要度加框
@@ -128,15 +127,17 @@ function v4oCal(){
   const evs=(d.events||[]).filter(e=>e.date>=days[0].iso&&e.date<=days[4].iso&&e.importance!=='低');
   const hi=evs.filter(e=>e.importance==='高').length;
   if(mt)mt.textContent=`${wd>=5?'下週 ':''}${days[0].iso.slice(5).replace('-','/')} – ${days[4].iso.slice(5).replace('-','/')} · 高重要度 ${hi} 則 · 時間為台北時間`;
-  el.innerHTML=`<div class="o-week">${days.map(x=>{const de=evs.filter(e=>e.date===x.iso);return `<div class="o-day"><div class="o-dh${x.iso===today?' today':''}"><span>${x.wk}</span><b>${x.n}</b></div>
-    ${de.length?de.slice(0,4).map(e=>`<div class="o-ev${e.importance==='高'?' hi':''}${x.iso<today?' past':''}"><div class="m"><span>${v4oE(e.time||'—')}</span><span class="o-cc">US</span>${e.importance==='高'?'<i class="o-tag">重要</i>':''}</div><div class="t">${v4oE(e.zh)}</div></div>`).join(''):'<div class="o-lbl" style="padding:4px 10px">—</div>'}</div>`;}).join('')}</div>`;
+  if(!evs.length){el.innerHTML=`<div class="o-lbl" style="padding:4px 0">${wd>=5?'下週':'本週'}沒有中、高重要度的美國數據；台股除權息、營收公布與期權結算請見「財經日曆」頁</div>`;return;}
+  el.innerHTML=`<div class="o-week">${days.map(x=>{const de=evs.filter(e=>e.date===x.iso);return `<div class="o-day${de.length?'':' none'}"><div class="o-dh${x.iso===today?' today':''}"><span>${x.wk}</span><b>${x.n}</b></div>
+    ${de.length?de.slice(0,4).map(e=>`<div class="o-ev${e.importance==='高'?' hi':''}${x.iso<today?' past':''}"><div class="m"><span>${v4oE(e.time||'—')}</span><span class="o-cc">US</span>${e.importance==='高'?'<i class="o-tag">重要</i>':''}</div><div class="t">${v4oE(e.zh)}</div></div>`).join('')+(de.length>4?`<button type="button" class="ov-lk" onclick="go('calendar')">另有 ${de.length-4} 則 →</button>`:''):'<div class="o-lbl" style="padding:4px 10px">—</div>'}</div>`;}).join('')}</div>`;
 }
 
 // 類股強弱（等權平均）：/api/market/rankings 的產業平均漲跌，最強 3、最弱 3；不是資金流（12/21 E06 改名）
-function v4oSectors(heat,date){
-  const el=document.getElementById('v4o-sec');if(!el)return;
-  const h=[...(heat||[])].filter(x=>v5Num(x.avg)!=null).sort((a,b)=>b.avg-a.avg);if(!h.length){el.innerHTML='<div class="o-lbl">暫無資料</div>';return;}
-  const hs=h.length>6?[...h.slice(0,3),...h.slice(-3)]:h,mx=Math.max(1e-9,...hs.map(x=>Math.abs(x.avg)));
+function v4oSectors(heat,date,err){
+  const el=document.getElementById('v4o-sec');if(!el)return;if(err&&_mv.a&&_mv.a[0]&&_mv.a[0].length)return;_mv.a=[heat,date,err];   /* 這次讀取失敗就沿用畫面上已有的內容 */
+  const h=[...(heat||[])].filter(x=>v5Num(x.avg)!=null).sort((a,b)=>b.avg-a.avg);if(!h.length){mvNil('sec',el,err||'排行資料裡沒有可計算的類股漲跌');return;}
+  mvNil('sec',el,'');
+  const k=_mv.ic?6:3,hs=h.length>k*2?[...h.slice(0,k),...h.slice(-k)]:h,mx=Math.max(1e-9,...hs.map(x=>Math.abs(x.avg)));
   const mt=document.getElementById('v4o-sec-mt');if(mt)mt.textContent=(date?date.slice(5).replace('-','/')+' · ':'')+'成分股等權平均漲跌';
   el.innerHTML=hs.map(x=>ovRow(secS(x.sector),x.avg,mx,v5SP(x.avg,2),'moSec(this.dataset.s)',`${x.sector} 平均 ${v5SP(x.avg,2)}`,x.sector)).join('');
 }
@@ -460,7 +461,7 @@ async function fetchOverviewDash(){
     const _xo=x6Sec(d),h=_xo.heat,hs=[...h.slice(0,4),...h.slice(-4).reverse()];
     try{v4oSectors(h,d.date||(_xo.only&&((d.sectors_by_market||{})[_xo.only]||{}).date));}catch(e){}
     setHtml('ovd-heat',hs.length?`<div class="ovd-heat">${hs.map(x=>`<div class="hr" onclick="goToInstrument('${jsA(escH(x.leader.code))}')" title="領漲：${escH(x.leader.name)}"><span>${safe(x.sector)}</span><b style="color:${_col(x.avg)}">${_ovdPct(x.avg)}</b></div>`).join('')}</div>`:'<div class="empty" style="padding:18px">暫無資料</div>');
-  }catch(e){['ovd-gain','ovd-loss','ovd-value','ovd-heat'].forEach(id=>setHtml(id,'<div class="empty" style="padding:18px">載入失敗，稍後自動重試</div>'));}
+  }catch(e){try{v4oSectors(null,null,'排行資料讀取失敗，稍後自動重試');}catch(_){}['ovd-gain','ovd-loss','ovd-value','ovd-heat'].forEach(id=>setHtml(id,'<div class="empty" style="padding:18px">載入失敗，稍後自動重試</div>'));}
   try{
     const t=await(await fetch('/api/taifex',{cache:'no-store'})).json();
     const it=t.items||{},_tx=w=>{const x=it[w]||{};return x.tx_net_oi!=null?x.tx_net_oi:(x.equiv_net_oi!=null?x.equiv_net_oi:null);},f=_tx('外資及陸資'),tr=_tx('投信'),dl=_tx('自營商');

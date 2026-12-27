@@ -22,6 +22,7 @@ def _run(body, *, mobile=False, member=False):
     i = ic.index("function icTree(")
     world = "{research_only:true}" if member else json.dumps(_W)
     js = "\n".join([
+        "const tmFit=(n,v)=>({f:12,cls:'',h:`<b>${n}</b><small>${v}</small>`});",   # 量字寬的取捨規則由 test_index_heatmap_1227 驗證
         "var window={},_x6={mk:'TSE',t:{}};const escH=String,jsA=String,roOnly=j=>!!(j&&j.research_only===true),sb9Mobile=()=>%s;" % json.dumps(mobile),
         _v5_helpers(), line(v5, "function secS("), v5[v5.index("function x6Sec(rk){"):v5.index("\n}\n", v5.index("function x6Sec(rk){")) + 3],
         line(v5, "function v5Card("), line(v5, "const v5Empty=") if "\nconst v5Empty=" in v5 else line(v5, "function v5Empty("),
