@@ -61,6 +61,49 @@ def _yf_health(ok, t0, err=None, sym=None):
         pass
 
 
+class _YfWatch:
+    """包住單一 Ticker 的連線物件，記下最後一次連線類失敗後原樣交還（12/27）。
+    yfinance 1.8 預設把逾時、斷線、401 吞掉只回空表，外面看起來像「這檔沒有資料」，健康紀錄因此記成連得上。
+    只包這一個 Ticker，不改 yfinance 全域設定；回傳值與例外都不變。404（查無代號）視為連得上。"""
+
+    def __init__(self, inner):
+        self._inner, self.err = inner, None
+
+    def _call(self, name, a, k):
+        try:
+            r = getattr(self._inner, name)(*a, **k)
+        except Exception as e:
+            self.err = e
+            raise
+        code = getattr(r, "status_code", None)
+        self.err = f"HTTP {code}" if isinstance(code, int) and (code in (401, 403, 429) or code >= 500) else None
+        return r
+
+    def get(self, *a, **k):
+        return self._call("get", a, k)
+
+    def cache_get(self, *a, **k):
+        return self._call("cache_get", a, k)
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+def _yf_trip_on_empty() -> bool:
+    """「空表其實是連線失敗」要不要也計入熔斷。預設關：跳閘後 3 分鐘內其餘股票會改用快取，會改變掃描讀到的 K 線，
+    要站主核准才打開（環境變數 YF_TRIP_ON_EMPTY=1）。"""
+    return os.environ.get("YF_TRIP_ON_EMPTY", "0") == "1"
+
+
+def _yf_count_fail(e) -> None:
+    with _YF_CB["lock"]:
+        _YF_CB["fails"] += 1
+        if _YF_CB["fails"] >= _YF_FAIL_THRESHOLD:
+            _YF_CB["until"] = _time_mod.time() + _YF_COOLDOWN
+            _YF_CB["fails"] = 0
+            logger.warning(f"Yahoo 連續失敗，熔斷 {_YF_COOLDOWN}s（改用資料庫日K快取）：{str(e)[:120]}")
+
+
 def _yf_history(sym, **kwargs):
     """包一層 yfinance history：熔斷開啟時直接回 None（呼叫端退回快取），
     失敗達門檻即跳閘冷卻；成功則清零。回傳 DataFrame 或 None。"""
@@ -70,22 +113,29 @@ def _yf_history(sym, **kwargs):
         return None
     _t0 = _time_mod.time()
     try:
-        h = yf.Ticker(sym).history(**kwargs)
+        t = yf.Ticker(sym)
+        watch = None
+        try:
+            if getattr(t, "_data", None) is not None:
+                watch = t._data = _YfWatch(t._data)
+        except Exception:
+            watch = None                 # 觀察用的包裝裝不上去就照原樣抓，不影響資料
+        h = t.history(**kwargs)
         if h is not None and not h.empty:
             with _YF_CB["lock"]:
                 _YF_CB["fails"] = 0
-        _yf_health(True, _t0, None, sym)
+            _yf_health(True, _t0, None, sym)
+            return h
+        err = watch.err if watch is not None else None     # 空表：看最後一次連線是不是失敗
+        _yf_health(err is None, _t0, err, sym)
+        if err is not None and _yf_trip_on_empty():
+            _yf_count_fail(err)
         return h
     except Exception as e:
         # 只把「連線類」錯誤記為連不上；個股無資料等不代表 Yahoo 掛掉，記為可達，避免誤報
         _yf_health(not _yf_is_down_err(e), _t0, e, sym)
         if _yf_is_down_err(e):
-            with _YF_CB["lock"]:
-                _YF_CB["fails"] += 1
-                if _YF_CB["fails"] >= _YF_FAIL_THRESHOLD:
-                    _YF_CB["until"] = _time_mod.time() + _YF_COOLDOWN
-                    _YF_CB["fails"] = 0
-                    logger.warning(f"Yahoo 連續失敗，熔斷 {_YF_COOLDOWN}s（改用資料庫日K快取）：{str(e)[:120]}")
+            _yf_count_fail(e)
         raise
 
 import os
