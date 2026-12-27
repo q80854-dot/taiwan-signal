@@ -931,7 +931,7 @@ async function loadMembersPage(){
   const k=(v,l,w)=>`<div class="mem-k${w?' warn':''}"><b>${v}</b><span>${l}</span></div>`;
   document.getElementById('mem-kpi').innerHTML=k(d.total,'會員總數')+k(d.new_today,'今日新增')+k(d.new_7d,'近 7 天新增')+k(d.new_30d,'近 30 天新增')+k(d.active_today,'今日登入人數')+k(d.active_7d,'7 天內活躍')+k(d.active_30d,'30 天內活躍')+k(d.fails_24h,'24 小時登入失敗',d.fails_24h>0)+k(d.disabled,'已停權');
   // 登入次數（堆疊）＋新增會員（折線）近 60 天
-  const S=d.series,mx=Math.max(1,...S.map(x=>x.ok+x.fail)),nmx=Math.max(1,...S.map(x=>x.new||0)),W=720,H=140,bw=W/S.length;
+  const S=d.series,mx=Math.max(1,...S.map(x=>x.ok+x.fail)),nmx=Math.max(1,...S.map(x=>x.new||0)),W=Math.max(280,Math.min(720,document.getElementById('mem-chart').clientWidth||720)),H=140,bw=W/S.length;
   const nl=S.map((x,i)=>`${i?'L':'M'}${(i*bw+bw/2).toFixed(1)} ${(H-(x.new||0)/nmx*H).toFixed(1)}`).join(' ');
   document.getElementById('mem-chart').innerHTML=`<svg viewBox="0 0 ${W} ${H+22}" width="100%" role="img" aria-label="近60天登入與新增">${S.map((x,i)=>{const h=x.ok/mx*H,f=x.fail/mx*H;return `<rect x="${(i*bw+1).toFixed(1)}" y="${(H-h).toFixed(1)}" width="${(bw-2).toFixed(1)}" height="${h.toFixed(1)}" fill="var(--navy)" opacity=".85"><title>${x.d}：成功 ${x.ok}、失敗 ${x.fail}、新增 ${x.new||0}</title></rect>`+(f?`<rect x="${(i*bw+1).toFixed(1)}" y="${(H-h-f).toFixed(1)}" width="${(bw-2).toFixed(1)}" height="${f.toFixed(1)}" fill="var(--up)"/>`:'');}).join('')}<path d="${nl}" fill="none" stroke="var(--accent)" stroke-width="1.8"/><text x="0" y="${H+16}" font-size="11" fill="var(--t3)">${S[0].d}</text><text x="${W}" y="${H+16}" font-size="11" fill="var(--t3)" text-anchor="end">${S[S.length-1].d}</text></svg><div class="mut">深色＝成功登入、紅色＝失敗（最高一天 ${mx} 次）；<span style="color:var(--accent)">藍線＝當日新增會員</span>（最高 ${nmx} 人）。</div>`;
   // 熱門自選股
@@ -1231,7 +1231,7 @@ function mwDraw(keep){
     trend:[['change_pct','漲跌幅','r',r=>`<span style="color:${mwCol(r.change_pct)}">${r.change_pct!=null?_sg(r.change_pct,2)+'%':'—'}</span>`],
            ['spark','近 20 日','',r=>wlxSpark(r)],
            ['ma20_gap','距 20MA','r',r=>r.ma20_gap!=null?`<span style="color:${mwCol(r.ma20_gap)}">${_sg(r.ma20_gap,1)}%</span>`:'—'],
-           ['pos52','52 週位置','r',r=>r.pos52!=null?`<span class="wlx-pos" title="52 週 ${_fmtN(r.lo52,2)}～${_fmtN(r.hi52,2)}"><i style="left:${Math.max(0,Math.min(100,r.pos52))}%"></i></span> ${_fmtN(r.pos52,0)}%`:'—'],
+           ['pos52','52 週位置','r',r=>r.pos52!=null?`<span class="wlx-pos" title="52 週 ${_fmtN(r.lo52,2)}～${_fmtN(r.hi52,2)}"><i style="${oDot(r.pos52)}"></i></span> ${_fmtN(r.pos52,0)}%`:'—'],
            ['vol_ratio','量比','r',r=>r.vol_ratio!=null?_fmtN(r.vol_ratio,1)+'x':'—'],
            ['rsi14','RSI','r',r=>r.rsi14!=null?_fmtN(r.rsi14,1):'—']],
     chips:[['change_pct','漲跌幅','r',r=>`<span style="color:${mwCol(r.change_pct)}">${r.change_pct!=null?_sg(r.change_pct,2)+'%':'—'}</span>`],
@@ -1263,7 +1263,7 @@ function mwDraw(keep){
       ?`距 20MA ${r.ma20_gap!=null?_sg(r.ma20_gap,1)+'%':'—'}　量比 ${r.vol_ratio!=null?_fmtN(r.vol_ratio,1)+'x':'—'}`
       :(r.volume_lots!=null?'量 '+_fmtN(r.volume_lots)+' 張':'');
   const cards=rows.map(r=>`<div class="wl-card" onclick="wlxRow('${jsA(esc2(r.code))}')" aria-expanded="${_wlx.row===r.code}">
-      <div class="l"><div class="nm">${esc2(r.name||r.code)}${wlxBadge(r.code)}${wlxFlagTags(r)}</div><div class="cd">${esc2(r.code)}<i>${r.market==='OTC'?'櫃':'市'}</i><span class="vs">${cardSub(r)}</span></div>${(r.signal||((r.flags||[]).length&&!(r.flag_details||[]).length))?`<div class="tg">${badge(r)}${(r.flag_details||[]).length?'':flags(r)}</div>`:''}</div>
+      <div class="l"><div class="nm">${nm2(r.name||r.code)}${wlxBadge(r.code)}${wlxFlagTags(r)}</div><div class="cd">${esc2(r.code)}<i>${r.market==='OTC'?'櫃':'市'}</i><span class="vs">${cardSub(r)}</span></div>${(r.signal||((r.flags||[]).length&&!(r.flag_details||[]).length))?`<div class="tg">${badge(r)}${(r.flag_details||[]).length?'':flags(r)}</div>`:''}</div>
       <div class="r"><div class="px" style="color:${mwCol(r.change_pct)}">${r.price!=null?_fmtN(r.price,2):'—'}</div>
         <div class="ch" style="color:${mwCol(r.change_pct)};background:${mwBg(r.change_pct)}">${r.change_pct!=null?mwArrow(r.change_pct)+' '+_fmtN(Math.abs(r.change||0),2)+'（'+_sg(r.change_pct,2)+'%）':'—'}</div>
         <button class="wl-bell" onclick="event.stopPropagation();mwAlertOpen('${esc2(r.code)}','${escA(r.name||'')}',${r.price!=null?r.price:"''"})" title="到價提醒" aria-label="設定到價提醒">到價提醒</button></div>
@@ -1281,7 +1281,7 @@ function mwDraw(keep){
       <label class="mw-sortsel">排序 <select onchange="mwSortSel(this.value)">${sortOpts}</select>
       <button class="mw-dir" title="切換升冪/降冪" onclick="mwSortDir()">${dir>0?'▲ 升':'▼ 降'}</button></label></div>`:'';
   el.innerHTML=`<div class="wl-bar"><div class="mw-tabs">${tabs}<button class="mw-tab add" onclick="mwNewGroup()">＋ 新清單</button></div>${d.items.length?`<button class="wl-edit" onclick="mwEdit()">${_mw.edit?'完成':'編輯'}</button>`:''}</div>${ng}
-    <div class="wl-search${typed?' has':''}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/></svg><input id="mw-in" aria-label="搜尋代號或名稱，加入自選股" type="search" inputmode="search" enterkeyhint="search" placeholder="搜尋代號或名稱，加入「${escA(d.grp)}」" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="mwSearch()" onpaste="mwPaste(event)" onfocus="mwOpen(true)" onkeydown="if(event.key==='Enter')mwEnter()" value="${escA(typed)}"><button class="wl-clr" aria-label="清除" onclick="mwClear()">×</button></div>
+    <div class="wl-search${typed?' has':''}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/></svg><input id="mw-in" aria-label="搜尋代號或名稱，加入自選股" type="search" inputmode="search" enterkeyhint="search" placeholder="${window.innerWidth<=640?'代號或名稱':`搜尋代號或名稱，加入「${escA(d.grp)}」`}" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="mwSearch()" onpaste="mwPaste(event)" onfocus="mwOpen(true)" onkeydown="if(event.key==='Enter')mwEnter()" value="${escA(typed)}"><button class="wl-clr" aria-label="清除" onclick="mwClear()">×</button></div>
     <div id="mw-res" onmousedown="event.preventDefault()"></div>
     ${d.items.length?wlxSummary(d.items):''}
     ${toolbar}

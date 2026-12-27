@@ -106,7 +106,7 @@ async function fetchAdminTools(){
     const d=await r.json();
     const m=d.market||{},jobs=(d.jobs||[]).slice().sort((a,b)=>String(a.next||'').localeCompare(String(b.next||''))).slice(0,6);
     el.innerHTML=
-      `市場狀態：<b>${escH(m.session_zh||'—')}</b>　｜　記憶體：<b>${d.memory_mb!=null?d.memory_mb+' MB':'—'}</b>　｜　記憶體快取：<b>${d.cache_entries!=null?d.cache_entries+' 筆':'—'}</b><br>`
+      `市場狀態：<b>${escH(m.session_zh||'—')}</b> · 記憶體：<b>${d.memory_mb!=null?d.memory_mb+' MB':'—'}</b> · 記憶體快取：<b>${d.cache_entries!=null?d.cache_entries+' 筆':'—'}</b><br>`
       +`最後掃描：<b>${d.last_scan?escH(toTaipeiStr(d.last_scan)||d.last_scan):'尚無'}</b>${d.scanning?'　<span style="color:var(--warn)">（掃描進行中）</span>':''}<br>`
       +`接下來的排程：${jobs.length?jobs.map(j=>`${escH(j.id)}＠${escH(j.next||'—')}`).join('、'):'—'}`
       +_memDetail(d);

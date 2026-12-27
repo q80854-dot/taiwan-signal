@@ -65,14 +65,14 @@ function m6SecPaint(){const el=document.getElementById('m6-sec-b'),mt=document.g
   const _xs=x6Sec(rk),ss=_xs.sectors.slice().sort((a,b)=>(b.share??-1)-(a.share??-1));
   if(mt)mt.innerHTML=`${_xs.only?v5E(_xs.lbl):'上市＋上櫃合計'}${mk!=='ALL'?'（不隨上方市場切換）':''}${!_xs.only&&rk&&rk.date?' · '+v5E(x6RkLbl(rk,'ALL')):''}`;
   if(!ss.length){el.innerHTML=rk&&rk.dates_mismatch?v5Empty('上市與上櫃行情時間不同，暫不合併計算',v5E(x6RkLbl(rk,'ALL'))):v5Empty('暫無資料','');return;}
-  el.innerHTML=t==='bar'?m6SecBars(_xs,ss):m6SecMap(_xs,ss,el.clientWidth||340);}
+  el.innerHTML=t==='bar'?m6SecBars(_xs,ss):m6SecMap(_xs,ss,tmBox(el)||340);if(t!=='bar')tmWatch(el,m6SecPaint);}
 async function m6IfsLoad(){const f=await x6Get(M6_IFS,600e3);if(!f||!(f.dates||[]).length)_x6.t[M6_IFS]=0;_x6.ifs=f||null;if((_x6.sect||'map')==='inst')m6SecPaint();}
 /* 熱力圖：面積＝成交比重（只畫已知的，加總就是已知比重的 100%），顏色＝成分股等權平均漲跌幅 */
 function m6SecMap(xs,ss,W){
   const mob=sb9Mobile(),H=mob?420:460,L=ss.filter(s=>s.share>0),un=ss.filter(s=>s.share==null).length,sm=ss.filter(s=>s.share===0).length,T=icTree(L.map(s=>s.share),W,H),q=v=>v.toFixed(3)+'%';
   if(!L.length)return v5Empty('成交比重暫時算不出來','可改看「強弱」。');
-  const cell=(t,s)=>{const c=v5Num(s.avg_change_pct),k=!c?0:Math.round(12+38*Math.min(1,Math.abs(c)/M6_HOT)),nm=secS(s.sector),fit=(t.w-16)/Math.max(1,nm.length),big=t.w>=52&&t.h>=38&&(fit>=12||t.w>=72),two=t.h>=46&&t.w>=62,fs=Math.max(12,Math.min(22,Math.sqrt(t.w*t.h)/9,fit)),n=v5E(nm);
-    return `<button type="button" class="ic-tc" data-s="${v5E(s.sector)}" aria-pressed="${_x6.secSel===s.sector}" onclick="m6SecPick(this.dataset.s)" style="left:${q(t.x/W*100)};top:${q(t.y/H*100)};width:${q(t.w/W*100)};height:${q(t.h/H*100)};font-size:${fs.toFixed(0)}px${k?`;background:color-mix(in srgb,var(${c>0?'--o-cu':'--o-cd'}) ${k}%,var(--s2))`:''}" title="${n}　平均漲跌 ${x6Pct(c)}　成交比重 ${v5FP(s.share,1)}" aria-label="${n}，平均漲跌 ${c==null?'無資料':x6Pct(c)}，成交比重 ${v5FP(s.share,1)}"><span>${big?`<b>${n}</b>${two?`<small>${x6Pct(c)}</small>`:''}`:''}</span></button>`;};
+  const cell=(t,s)=>{const c=v5Num(s.avg_change_pct),k=!c?0:Math.round(12+38*Math.min(1,Math.abs(c)/M6_HOT)),nm=secS(s.sector),ft=tmFit(nm,x6Pct(c),t.w,t.h),n=v5E(nm);
+    return `<button type="button" class="ic-tc${ft.cls}" data-s="${v5E(s.sector)}" aria-pressed="${_x6.secSel===s.sector}" onclick="m6SecPick(this.dataset.s)" style="left:${q(t.x/W*100)};top:${q(t.y/H*100)};width:${q(t.w/W*100)};height:${q(t.h/H*100)};--f:${ft.f}px${k?`;background:color-mix(in srgb,var(${c>0?'--o-cu':'--o-cd'}) ${k}%,var(--s2))`:''}" title="${n}　平均漲跌 ${x6Pct(c)}　成交比重 ${v5FP(s.share,1)}" aria-label="${n}，平均漲跌 ${c==null?'無資料':x6Pct(c)}，成交比重 ${v5FP(s.share,1)}"><span>${ft.h}</span></button>`;};
   const nt=[un?`成交量未知：${un} 類，不畫`:'',sm?`成交比重不到 0.05%：${sm} 類，不畫`:'',xs.vu?`比重不含 ${xs.vu} 檔成交量未知的股票`:''].filter(Boolean);
   return `<div class="o-lbl" style="margin-bottom:8px">面積是成交金額占比，顏色是成分股等權平均漲跌幅；點一下看這一類。</div><div class="ic-tm" style="height:${H}px">${T.map((t,i)=>cell(t,L[i])).join('')}</div>
     <div class="ic-lg" aria-hidden="true"><span>跌 ${M6_HOT}% 以上</span><i style="background:linear-gradient(90deg,color-mix(in srgb,var(--o-cd) 50%,var(--s2)),color-mix(in srgb,var(--o-cd) 12%,var(--s2)) 49%,var(--s2) 49% 51%,color-mix(in srgb,var(--o-cu) 12%,var(--s2)) 51%,color-mix(in srgb,var(--o-cu) 50%,var(--s2)))"></i><span>漲 ${M6_HOT}% 以上</span></div>${nt.length?`<div class="o-lbl" style="margin-top:6px">${nt.join('；')}。</div>`:''}${m6SecInfo(xs)}`;}
