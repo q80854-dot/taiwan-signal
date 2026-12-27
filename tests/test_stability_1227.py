@@ -196,6 +196,7 @@ def test_search_emerging_hang_marks_pending(cl, uni, gate, monkeypatch):
                                         "loaded": True, "building": False, "qd": "2999-01-01"})
     monkeypatch.setattr(company_info, "_build_emerging_map", gate.fn)
     monkeypatch.setitem(company_info._cache, "emerging", None)
+    monkeypatch.setattr(su, "_get_raw_universe", lambda *a, **k: {"stocks": [], "fetch_ok": True})
     dt, r = timed_get(cl, "/api/screener?q=7777&limit=8")
     j = r.get_json()
     assert dt < 7.0 and r.status_code == 200 and j["count"] == 0 and j["emerging_pending"] is True

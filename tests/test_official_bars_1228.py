@@ -291,7 +291,7 @@ def test_backfill_stops_after_two_failures_and_when_blocked(bf, caplog):
         bf["now"] += timedelta(days=1)
         bf["reply"] = lambda u, r=reply: r
         n = len(bf["urls"])
-        assert bf["step"]()["state"] == "blocked" and bf["step"]()["state"] == "stopped" and len(bf["urls"]) == n + 1
+        assert bf["step"](86400)["state"] == "blocked" and bf["step"]()["state"] == "stopped" and len(bf["urls"]) == n + 1
     with store._conn() as c:
         assert c.execute("SELECT COUNT(*) AS n FROM official_daily_bars").fetchone()["n"] == 0
 
