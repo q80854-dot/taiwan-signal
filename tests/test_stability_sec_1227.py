@@ -268,3 +268,24 @@ def test_set_local_is_reapplied_on_replacement_connection(pg, monkeypatch):
     with ss.statement_timeout(1234):
         _q(store, "SELECT x")
     assert made[1].sql == ["SET LOCAL statement_timeout = 1234", "SELECT x"]
+
+
+# ───────────── 5. 速度：現成的資料不可去排背景池 ─────────────
+@pytest.mark.parametrize("view", ["basic", "chips"])
+def test_watchlist_extra_columns_use_memory_without_queueing(web, monkeypatch, view):
+    """估值、法人已在記憶體裡而且沒過期 → 直接用。原本一律排進背景池，池子被其他冷抓占滿時要跟著排隊。"""
+    import data_fetcher as D
+    import fundamentals as F
+    import market_extras as X
+    import stock_universe as U
+    monkeypatch.setattr(U, "build_live_universe", lambda *a, **k: [{"code": "2330", "name": "n", "close": 10.0, "change_pct": 1.0}])
+    monkeypatch.setitem(X._cache, "v", {"date": "2026-12-24", "flags": {}, "errors": []})
+    monkeypatch.setitem(X._cache, "ts", time.time())
+    monkeypatch.setitem(F._cache, "valuation_map", {"data": {"2330": {"pe": 15.0, "pb": 2.0, "yield_pct": 3.0}}, "ts": time.time(), "failed": []})
+    monkeypatch.setattr(D, "_inst_cache_pair", lambda k: ({"2330": {"foreign_net": 7}}, {"date": "20261224"}))
+    monkeypatch.setattr(D, "fetch_institutional_flow", lambda *a, **k: {"2330": {"foreign_net": 7}})
+    monkeypatch.setattr(members, "_overlay_fresh_quotes", lambda rows: None)      # MIS 補價另有自己的名額，與這項無關
+    started = []
+    monkeypatch.setattr(req_budget, "_start", lambda k, fn: started.append(k) or (_ for _ in ()).throw(AssertionError(k)))
+    row = members.build_rows([{"code": "2330"}], view)[0]
+    assert started == [] and (row["pe"] == 15.0 if view == "basic" else row["inst_foreign"] == 7)

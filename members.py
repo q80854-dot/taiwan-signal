@@ -1121,7 +1121,8 @@ def login_fail_count(hours: int = 24) -> int:
 def record_login(sub: str,email: str, ok: bool, reason: str = "") -> bool:
     """登入紀錄。回傳有沒有寫成。12/27：失敗的登入寫不進去會排入背景補寫；成功的登入寫不進去回 False，
     由 auth_callback 決定不發 cookie（那次就不是成功登入，改補一筆 record_failed）。"""
-    sql = "INSERT INTO login_events (id, at, sub, email, ok, reason, ip_hash, ua) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    sql = "INSERT INTO login_events (id, at, sub, email, ok, reason, ip_hash, ua) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "\
+          "ON CONFLICT (id) DO NOTHING"          # 補寫時上一次其實已寫成（只是沒收到回覆）→ 不重複、不卡住後面的
     wrote = False
     try:
         row = (secrets.token_hex(8), _now(), sub or "", email or "", 1 if ok else 0, reason[:40],
@@ -2333,6 +2334,14 @@ def _web_kick(key, fn):
         _rb.kick(key, _rb.web_job(fn))
 
 
+def _valuation_hot():
+    """記憶體裡還沒過期的估值表；沒有回 None。現成的就直接用，不去排背景池（池子被別的冷抓占滿時會白等）。"""
+    import fundamentals as _fu
+    e = _fu._cache.get("valuation_map") or {}
+    ok = e.get("data") and time.time() - e.get("ts", 0) < _fu._TTL_OVERRIDE.get("valuation_map", _fu._CACHE_TTL_SEC)
+    return e["data"] if ok else None
+
+
 def _web_or(key, fn, budget, fallback, info, what):
     """網頁請求在背景抓（同一份同時只抓一次），最多等 budget 秒；等不到用 fallback()，並在 info["pending"] 記下哪一項還在讀。
     不是網頁請求就照舊直接呼叫。"""
@@ -2363,9 +2372,9 @@ def build_rows(items, view="quote", info=None):
     import fundamentals as _fu
     import market_extras
     market_extras.kick_web()              # 名單過期就先在背景更新，和下面的行情同時進行
-    if view == "basic":
+    if view == "basic" and _valuation_hot() is None:
         _web_kick("valuation_map", _fu.fetch_valuation_map)
-    elif view in ("chips", "cards"):
+    elif view in ("chips", "cards") and not _df._inst_cache_pair("inst_today"):
         _web_kick("wl_inst", _df.fetch_institutional_flow)
     from stock_universe import build_live_universe, watch_codes
     uni = {s["code"]: s for s in build_live_universe()}
@@ -2387,7 +2396,7 @@ def build_rows(items, view="quote", info=None):
     vm = {}
     if view == "basic":
         try:
-            vm = _web_or("valuation_map", _fu.fetch_valuation_map, _left(t0),
+            vm = _valuation_hot() or _web_or("valuation_map", _fu.fetch_valuation_map, _left(t0),
                          lambda: (_fu._cache.get("valuation_map") or {}).get("data"), info, "本益比等估值") or {}
         except Exception:
             vm = {}
@@ -2398,7 +2407,11 @@ def build_rows(items, view="quote", info=None):
             def _inst_prev():             # 等不到：用手上最近一份，日期跟著那一份走
                 d, _inst_nowait["info"] = _df._inst_web_nowait("inst_today")
                 return d
-            inst = _web_or("wl_inst", _df.fetch_institutional_flow, _left(t0), _inst_prev, info, "法人買賣超") or {}
+            hit = _df._inst_cache_pair("inst_today")
+            if hit and hit[0]:
+                inst, _inst_nowait["info"] = hit          # 還新鮮的快取（fetch_institutional_flow 第一步回的同一份），日期跟著它
+            else:
+                inst = _web_or("wl_inst", _df.fetch_institutional_flow, _left(t0), _inst_prev, info, "法人買賣超") or {}
         except Exception:
             inst = {}
     # 2026-12-04 資料新鮮度稽核 B3：T86 當天還沒公布時，fetch_institutional_flow 會往前拿最近一個交易日的資料，
