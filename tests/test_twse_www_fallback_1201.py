@@ -211,9 +211,7 @@ def _margin_env(monkeypatch, rows, fm_ok=True):
 
 def test_margin_falls_back_to_finmind_in_thousands(monkeypatch):
     from datetime import datetime, timedelta, timezone
-    d = datetime.now(timezone.utc) + timedelta(hours=8)
-    while d.weekday() >= 5:
-        d -= timedelta(days=1)
+    d = datetime.strptime(df.recent_open_days(1)[0], "%Y%m%d")          # 12/27：最近一個交易日（休市日不問）
     iso = d.strftime("%Y-%m-%d")
     _margin_env(monkeypatch, [   # FinMind 2026-11-30 實際值（元）
         {"date": iso, "name": "MarginPurchaseMoney", "TodayBalance": 431064581000, "YesBalance": 430171978000},
@@ -366,6 +364,7 @@ def test_probe_failure_is_reported(monkeypatch):
 def test_health_backup_host_down_alone_is_warn_not_fail(monkeypatch):
     import source_health as sh
     monkeypatch.setattr(sh, "_hosts", {})
+    monkeypatch.setattr(sh, "_closed_day", lambda now=None: False)     # 交易日口徑（休市日只在畫面註記，見 test_closed_days_1227）
     for _ in range(5):
         sh.record("https://wwwc.twse.com.tw/announcement/punish", False, 100, err="ConnectionError")
         sh.record("https://www.twse.com.tw/announcement/punish", True, 100, code=200)

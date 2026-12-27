@@ -63,6 +63,15 @@ _OPTIONAL_HOSTS = {
 _SESSION_ONLY_HOSTS = {"mis.twse.com.tw"}
 
 
+def _closed_day(now=None) -> bool:
+    """今天是不是休市日（週末、官方休市日、已判定的颱風休市）。判斷不了時當成開市（照舊提醒）。"""
+    try:
+        import freshness
+        return not freshness.is_trading_day(now or freshness.now_tpe())
+    except Exception:
+        return False
+
+
 def _in_trading_window(now=None) -> bool:
     from datetime import datetime, timezone, timedelta
     t = now or datetime.now(timezone(timedelta(hours=8)))
@@ -411,7 +420,8 @@ def summary():
             return "warn", (f"{off_note.lstrip('；')}（共監測 {total} 個來源）")
         if bak and not crit:
             # 只有備用主機連不上：主站正常時不影響資料，標留意（不發紅燈），提醒「主站故障時將沒有這層備援」
-            return "warn", (f"證交所備用主機連線異常（主站正常，目前資料不受影響；主站故障時將少一層備援）"
+            # 12/27：休市日不需要抓新資料，這種情況只在畫面照實寫，不推播（站主收到也沒有事情要做）；交易日照舊標留意
+            return ("info" if _closed_day() else "warn"), (f"證交所備用主機連線異常（主站正常，目前資料不受影響；主站故障時將少一層備援）"
                             f"（共監測 {total} 個來源）{off_note}")
         if crit:
             names = [r["name"] for r in crit][:4]

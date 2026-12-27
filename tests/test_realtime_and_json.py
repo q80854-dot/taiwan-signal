@@ -57,7 +57,7 @@ def test_expected_latest_date():
     assert su._expected_latest_date(TZ.localize(datetime(2026, 10, 7, 11, 20))) == "2026-10-06"   # 盤中：前一個交易日
     assert su._expected_latest_date(TZ.localize(datetime(2026, 10, 7, 16, 0))) == "2026-10-07"    # 收盤後：今天
     assert su._expected_latest_date(TZ.localize(datetime(2026, 10, 5, 10, 0))) == "2026-10-02"    # 週一：上週五
-    assert su._expected_latest_date(TZ.localize(datetime(2026, 10, 10, 12, 0))) == "2026-10-09"    # 週六
+    assert su._expected_latest_date(TZ.localize(datetime(2026, 10, 10, 12, 0))) == "2026-10-08"    # 週六；10/9（五）國慶補假休市
 
 
 def test_date_stale_logic():
