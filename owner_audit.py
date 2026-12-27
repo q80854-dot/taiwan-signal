@@ -166,7 +166,7 @@ def verify() -> Dict:
 
 NAMES = {"admin_login": "登入後台", "admin_login_fail": "後台密碼輸錯", "admin_logout": "登出後台", "force_scan": "手動掃描",
          "backfill_run": "回填歷史資料", "test_telegram": "測試通知", "revenue_refresh": "更新月營收", "report_rebuild": "重建報告",
-         "delivery_resend": "補發通知", "crawler_feedback": "抓取事件回饋", "crawler_decide": "抓取學習提議決定", "weekly_decide": "策略提案決定",
+         "delivery_resend": "補發通知", "manual_import": "匯入官方檔案", "manual_import_preview": "檢查官方檔案（未寫入）", "crawler_feedback": "抓取事件回饋", "crawler_decide": "抓取學習提議決定", "weekly_decide": "策略提案決定",
          "notify_prefs_update": "變更通知設定", "revoke_admin_sessions": "登出所有後台登入", "backfill_champion_r": "回填 R 值",
          "tools": "維運動作（未知）", "tools_clear_cache": "清除快取", "tools_refresh_universe": "更新股票清單",
          "tools_warm_finmind": "預熱 FinMind 資料", "tools_recheck_holiday": "重新判斷休市", "tools_resolve_shadow": "結算影子訊號",
@@ -176,7 +176,9 @@ NAMES = {"admin_login": "登入後台", "admin_login_fail": "後台密碼輸錯"
          "security_trust_login": "確認可疑登入是自己", "security_forget_devices": "重設站主常用裝置",
          "security_mail_mode": "變更登入通知寄信時機", "security_usage_release": "解除帳號的當日查詢上限",
          "member_disable": "停用會員", "member_enable": "恢復會員", "member_suspend": "暫停會員", "member_logout": "強制會員登出",
-         "member_delete": "永久刪除會員", "feedback_status": "更新問題回報狀態", "webhook_set": "變更通知接收網址"}
+         "member_delete": "永久刪除會員", "feedback_status": "更新問題回報狀態", "webhook_set": "變更通知接收網址",
+         "stepup_verify": "兩步驟驗證通過", "stepup_verify_fail": "兩步驟驗證輸錯", "stepup_lock": "兩步驟驗證鎖定",
+         "stepup_recovery": "使用備援碼", "stepup_enroll": "綁定驗證器", "stepup_reset": "重設驗證器"}
 _vc = {"at": 0.0, "r": None}
 
 

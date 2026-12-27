@@ -351,6 +351,11 @@ def status():
     return jsonify({"configured": configured() or not REQUIRED, "authed": authed(), "required": REQUIRED})
 
 
+def password_ok(given) -> bool:
+    """固定時間比對後台密碼（沒設定密碼一律不通過）。次數限制由呼叫端先檢查 _retry_after。"""
+    return configured() and hmac.compare_digest(hashlib.sha256(str(given or "").encode()).digest(), hashlib.sha256(_pw().encode()).digest())
+
+
 def login():
     if not REQUIRED:
         return jsonify({"ok": True, "required": False})
@@ -363,7 +368,7 @@ def login():
     if wait:
         return jsonify({"error": f"嘗試次數過多，請 {wait // 60 + 1} 分鐘後再試", "locked": True}), 429
     given = str((request.get_json(silent=True) or {}).get("password", ""))
-    ok = hmac.compare_digest(hashlib.sha256(given.encode()).digest(), hashlib.sha256(_pw().encode()).digest())
+    ok = password_ok(given)
     if not ok:
         _record_fail(ip)
         _save_fails()

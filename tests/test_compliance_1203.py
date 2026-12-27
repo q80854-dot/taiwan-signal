@@ -32,7 +32,7 @@ def test_public_signal_hides_position_and_instructions():
 
 
 def test_private_signal_keeps_position_block():
-    prv = tb.format_signal_paid(SIG)
+    prv = tb.format_signal_full(SIG)
     assert "倉位" in prv and "3 張" in prv and "150,000" in prv and "各出 1/3" in prv
 
 
@@ -241,7 +241,6 @@ def test_telegram_owner_only_default():
 def test_owner_only_recipients_and_broadcast(monkeypatch):
     sent = []
     monkeypatch.setattr(tb, "TELEGRAM_FREE_CHANNEL", "@Free", raising=False)
-    monkeypatch.setattr(tb, "TELEGRAM_PAID_CHANNEL", "@Paid", raising=False)
     monkeypatch.setattr(tb, "TELEGRAM_CHAT_ID", "111", raising=False)
     monkeypatch.setattr(tb, "_load_subscribers", lambda: {"free": ["5"], "paid": ["7"], "admin": ["111"]})
     monkeypatch.setattr(tb, "send_message", lambda cid, m, **k: sent.append(str(cid)) or True)
@@ -249,7 +248,7 @@ def test_owner_only_recipients_and_broadcast(monkeypatch):
     assert got == {"111"}
     assert tb.broadcast("x", tier="free") == 0 and tb.broadcast("x", tier="all") == 0
     out = tb.push_signal(dict(SIG))            # 舊路徑（沒有 occurrence）
-    assert set(sent) == {"111"} and out["free_ok"] is False and out["paid_ok"] is False
+    assert set(sent) == {"111"} and out["free_ok"] is False
 
 
 def test_start_does_not_subscribe_strangers(monkeypatch):
@@ -266,7 +265,7 @@ def test_start_does_not_subscribe_strangers(monkeypatch):
 
 def test_member_events_whitelist_only_market():
     from state_store import store
-    assert store.PUBLIC_EVENT_SQL == "(kind = 'market')"
+    assert store.PUBLIC_EVENT_SQL.startswith("(kind = 'market' AND ")      # 12/27 B6：再排除改版前引用 Yahoo Finance 的舊公告
 
 
 # ───────── 全球市場重大波動公告（站主與會員都看得到） ─────────
@@ -307,7 +306,7 @@ def test_market_alert_run_dedupes_and_notifies_owner_privately(monkeypatch):
     assert ma.run({}) == 1 and ma.run({}) == 0                              # 同一天同方向只發一次
     quotes["btc"] = _q(-16.0, 45000)
     assert ma.run({}) == 1                                                  # 擴大到緊急再發一次
-    assert [e[0] for e in events] == ["market", "market"]
+    assert [e[0] for e in events] == [ma.OWNER_KIND, ma.OWNER_KIND]          # 12/27 B6：全球標的只通知站主
     assert alerts == [("warning", False, True), ("error", False, True)]    # 只送站主本人；緊急＝error（Telegram 失敗改寄 Email）
 
 

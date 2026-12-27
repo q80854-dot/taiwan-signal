@@ -67,7 +67,8 @@ function v5Score(){
   let chip=null;if(s20.total!=null&&s5.total!=null){chip=50+(s20.total>0?15:s20.total<0?-15:0)+(s5.total>0?10:s5.total<0?-10:0)+((st.trust||0)>=3?10:(st.trust||0)<=-3?-10:0)+((st.foreign||0)>=3?15:(st.foreign||0)<=-3?-15:0);chip=Math.max(0,Math.min(100,chip));}
   const fund=(d.fundamental_profile||{}).score??null;
   const parts=[[tech,.4],[chip,.3],[fund,.3]].filter(x=>x[0]!=null),w=parts.reduce((a,x)=>a+x[1],0);
-  const tot=w?Math.round(parts.reduce((a,x)=>a+x[0]*x[1],0)/w):null;
+  /* 2026-12-27 站主決定 B1：三項缺兩項以上不給總分（只剩一項時會出現「90 偏多」這種以偏概全的結論）；有兩項以上時算法不變 */
+  const tot=parts.length>=2?Math.round(parts.reduce((a,x)=>a+x[0]*x[1],0)/w):null;
   const lab=tot==null?'資料不足':tot>=70?'偏多':tot>=55?'中性偏多':tot>=45?'中性':tot>=30?'中性偏空':'偏空';
   return {tech,chip,fund,tot,lab};
 }
@@ -159,9 +160,9 @@ function v5TabOv(){
   const d=_v5.d,fm=_v5.fm,sc=v5Score(),sg=d.active_signal,info=d.info||{};
   const bar=(n,v)=>`<div class="r-sc"><span>${n}</span><div class="o-bar" style="background:#2a2a2e"><i style="flex:${v??0};background:#fff"></i><i style="flex:${100-(v??0)}"></i></div><span class="o-mono" style="text-align:right">${v??'—'}</span></div>`;
   const plan=sg?`以訊號停損 <b style="color:#fff">${v5F(sg.stop_loss)}</b> 計算，${sg.suggested_shares!=null?`建議 <b style="color:#fff">${(+sg.suggested_shares).toLocaleString()} 股</b>（風險 ${v5FP(sg.risk_pct,2)}）`:`單筆風險 ${v5FP(sg.risk_pct,2)}（股數依你的資金試算，見訊號頁部位計算）`}。`:!document.documentElement.classList.contains('is-owner')?'價位僅供觀察，不構成建議。':`目前無有效訊號；價位僅供觀察，不產生部位建議。`;
-  const score=`<section class="o-card o-dark o-c4"><div class="o-ch"><div><h2>系統評分</h2><span class="o-mt">技術 40% · 籌碼 30% · 基本面 30%${[sc.tech,sc.chip,sc.fund].some(v=>v==null)?'（缺資料的項目不計入，其餘依比例加權）':''}</span></div></div><div class="o-cb" style="display:flex;flex-direction:column;gap:16px">
+  const score=`<section class="o-card o-dark o-c4"><div class="o-ch"><div><h2>系統評分</h2><span class="o-mt">技術 40% · 籌碼 30% · 基本面 30%${[sc.tech,sc.chip,sc.fund].some(v=>v==null)?(sc.tot==null?'（缺兩項以上，不給總分）':'（缺資料的項目不計入，其餘依比例加權）'):''}</span></div></div><div class="o-cb" style="display:flex;flex-direction:column;gap:16px">
     <div style="display:flex;align-items:flex-end;gap:14px"><span style="font:500 64px/60px var(--sans);letter-spacing:-.04em">${sc.tot??'—'}</span><span style="padding-bottom:6px"><span style="display:block;font:600 15px/20px var(--sans)">${sc.lab}</span><span style="display:block;font-size:12px;color:#a1a1a8">本頁規則計算 · 非掃描訊號分數</span></span></div>
-    <div style="display:flex;flex-direction:column;gap:10px">${bar('技術面',sc.tech)}${bar('籌碼面',sc.chip)}${bar('基本面',sc.fund)}</div>${sc.chip==null?'<div style="font-size:12px;color:#a1a1a8">籌碼面需要本頁連續 20 個交易日的三大法人明細，目前明細不足 20 日或中間有缺，總分只用技術面與基本面計算。</div>':''}
+    <div style="display:flex;flex-direction:column;gap:10px">${bar('技術面',sc.tech)}${bar('籌碼面',sc.chip)}${bar('基本面',sc.fund)}</div>${sc.chip==null?'<div style="font-size:12px;color:#a1a1a8">籌碼面需要本頁連續 20 個交易日的三大法人明細，目前明細不足 20 日或中間有缺'+(sc.tot==null?'':'，總分只用技術面與基本面計算')+'。</div>':''}
     <div><div class="o-lbl" style="margin-bottom:2px">關鍵價位${info.live?'（含今日暫定K棒，未收盤）':''}</div>${v5Lv()}</div>
     <div class="o-inset" style="font-size:12px;line-height:18px;color:#a1a1a8">${plan}</div></div></section>`;
   // 研究摘要

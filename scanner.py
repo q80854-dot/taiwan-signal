@@ -3522,6 +3522,8 @@ class TWScanEngine:
                     "operating_margin_pct_single_q", "operating_margin_pct", "gross_margin_chg", "operating_margin_chg"))
                 if q is not None and _usable:
                     sig["quality_check"] = "checked"
+                elif q is not None and q.get("margins_na"):
+                    sig["quality_check"] = "not_applicable"   # 保險業：這兩個比率不適用，不是抓不到（STRAT-1227-INSMARGIN）
                 elif _q_err:
                     sig["quality_check"] = "unavailable"      # 這檔取數時出錯
                 elif q is not None:

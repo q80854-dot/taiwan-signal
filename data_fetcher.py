@@ -1950,6 +1950,31 @@ def _t86_usable_for(date_str: str):
     return ok
 
 
+def _t86_parse(rows) -> Dict[str, Dict]:
+    """T86 資料列（至少 19 欄）→ {代號: 外資／投信／合計／自營商（張）}。自動抓取與站主手動匯入共用。"""
+    result = {}
+    for row in rows:
+        if not _t86_row_ok(row):
+            continue          # 第 5 輪審查：欄位不完整的列整列不放，不把缺的買賣超補成 0
+        try:
+            code = row[0].strip(); name = row[1].strip()
+            def pi(v): return int(v.replace(",", "").replace("+", "")) if v.strip() not in ("-", "") else 0
+            # T86 欄位：[4]外陸資買賣超 [10]投信買賣超 [18]三大法人買賣超（2026-08-31 校正過）
+            # ★ 2026-10-06 單位修正：T86 回傳的是「股」，下游門檻（>200、>500）與顯示都是「張」，
+            # 原本沒換算，等於外資只要買超 201 股就加分（訊號上看到「外資買超 +21,838,869張」即此錯誤）。
+            # 四捨五入成張（原本 int() 直接截斷，例如 -1,999 股顯示 -1 張）
+            fn = _lots(pi(row[4])) if len(row) > 4 else 0
+            tn = _lots(pi(row[10])) if len(row) > 10 else 0
+            tt = _lots(pi(row[18])) if len(row) > 18 else 0
+            # 12/06 UI5：自營商（含外資自營商）＝合計−外資−投信，用原始股數相減後才換算張（不用各自取整後的張數相減）
+            dn = _lots(pi(row[18]) - pi(row[4]) - pi(row[10])) if len(row) > 18 else None
+            result[code] = {"name": name, "foreign_net": fn, "trust_net": tn, "total_net": tt, "dealer_net": dn,
+                            "signal": "strong_buy" if fn > 500 and tn > 0 else "buy" if fn > 100 else "strong_sell" if fn < -500 else "sell" if fn < -100 else "neutral"}
+        except Exception:
+            continue
+    return result
+
+
 def _inst_try(date_str: str):
     """抓某一天的 T86（三大法人買賣超日報）。selectType=ALLBUT0999 排除權證／牛熊證，
     資料量從約 2 萬列降到約 1 千多列（2026-10-05 實測：用 ALL 時回應巨大，Render 上 15 秒讀取逾時，
@@ -1985,26 +2010,7 @@ def _inst_try(date_str: str):
             if rd and rd != date_str:
                 # 12/08（Codex 審查 #1）：回傳的報表日期和要求的不同，不採用（避免把別天的資料標成這一天）
                 last_err = f"回傳日期 {rd} 與要求 {date_str} 不符"; continue
-            result = {}
-            for row in data.get("data", []):
-                if not _t86_row_ok(row):
-                    continue          # 第 5 輪審查：欄位不完整的列整列不放，不把缺的買賣超補成 0
-                try:
-                    code = row[0].strip(); name = row[1].strip()
-                    def pi(v): return int(v.replace(",", "").replace("+", "")) if v.strip() not in ("-", "") else 0
-                    # T86 欄位：[4]外陸資買賣超 [10]投信買賣超 [18]三大法人買賣超（2026-08-31 校正過）
-                    # ★ 2026-10-06 單位修正：T86 回傳的是「股」，下游門檻（>200、>500）與顯示都是「張」，
-                    # 原本沒換算，等於外資只要買超 201 股就加分（訊號上看到「外資買超 +21,838,869張」即此錯誤）。
-                    # 四捨五入成張（原本 int() 直接截斷，例如 -1,999 股顯示 -1 張）
-                    fn = _lots(pi(row[4])) if len(row) > 4 else 0
-                    tn = _lots(pi(row[10])) if len(row) > 10 else 0
-                    tt = _lots(pi(row[18])) if len(row) > 18 else 0
-                    # 12/06 UI5：自營商（含外資自營商）＝合計−外資−投信，用原始股數相減後才換算張（不用各自取整後的張數相減）
-                    dn = _lots(pi(row[18]) - pi(row[4]) - pi(row[10])) if len(row) > 18 else None
-                    result[code] = {"name": name, "foreign_net": fn, "trust_net": tn, "total_net": tt, "dealer_net": dn,
-                                    "signal": "strong_buy" if fn > 500 and tn > 0 else "buy" if fn > 100 else "strong_sell" if fn < -500 else "sell" if fn < -100 else "neutral"}
-                except Exception:
-                    continue
+            result = _t86_parse(data.get("data", []))
             _inst_tls.date = rd                  # 回應自己的日期（記憶前核對用；沒有日期欄時是空字串）
             if not result:
                 last_err = "報表資料列全部無法解析"; continue        # 第 4 輪審查：不當成成功
@@ -2118,7 +2124,7 @@ def _inst_day(date_str: str):
     return res, st, "finmind"
 
 
-# ★ 2026-12-08：已成功取得的某一天 T86（證交所公布後就是定案資料，不會再變），同一程序內記住最近幾天，
+# ★ 2026-12-08：已成功取得的某一天 T86（傍晚公布後，晚上還可能修訂投信與合計；隔天早上由 inst_fix.recheck 核對並更新這份），同一程序內記住最近幾天，
 # 之後要用同一天就不必再向證交所重抓。實例：12/07（一）22:00 掃描已取得 12/07 的 T86 1,346 檔，
 # 但 inst_today 快取 6 小時後過期，12/08 08:20 綜合定案要回頭用 12/07 時又重抓一次，剛好兩台主機都失敗，
 # 那一輪訊號就沒有法人加減分。這裡記住的是同一份證交所 T86（來源仍標 twse_t86），不是資料庫或其他來源。

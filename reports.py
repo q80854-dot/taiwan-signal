@@ -391,7 +391,9 @@ def _rule_narrative(kind: str, facts: dict) -> str:
     us10 = _find(facts, "美債10年殖利率"); dxy = _find(facts, "美元指數"); fx = _find(facts, "美元/台幣")
     vix = _find(facts, "VIX 波動率")
     twii = _find(facts, "加權指數"); foreign = _find(facts, "外資買賣超"); sent = _find(facts, "市場情緒分數")
-    out = ["（本段為規則式自動摘要；台股數字取自證交所／櫃買／期交所（部分經 FinMind），國際行情與匯率為 Yahoo Finance 延遲報價，未經 AI 潤飾）"]
+    member = bool(facts.get("member"))        # 會員版：只有台股官方數字（見 member_view）
+    out = ["（本段由規則自動產生；台股數字取自證交所、櫃買中心，資料日期見內文）" if member else
+           "（本段為規則式自動摘要；台股數字取自證交所／櫃買／期交所（部分經 FinMind），國際行情與匯率為 Yahoo Finance 延遲報價，未經 AI 潤飾）"]
 
     # 今日重點摘要：以美股、外資、情緒合成一個整體基調
     # 2026-12-20 稽核：三項都取不到時不寫基調（不可用「中性」補缺值）；外資淨額剛好 0 不計入多空
@@ -415,10 +417,10 @@ def _rule_narrative(kind: str, facts: dict) -> str:
     if sent and sent.get("raw") is not None:
         bits.append(f"市場情緒 {sent['value']}")
     _dd = str(facts.get("tw_data_date") or "")[5:].replace("-", "/")
-    _tone_txt = f"整體基調偏向「{tone_zh}」。" if n_tone else "美股、外資、情緒三項資料都暫時取不到，不判斷整體基調。"
+    _tone_txt = f"整體基調偏向「{tone_zh}」。" if n_tone else ("外資、情緒兩項資料都暫時取不到，不判斷整體基調。" if member else "美股、外資、情緒三項資料都暫時取不到，不判斷整體基調。")
     if facts.get("tw_closed"):
         out.append(f"【今日重點摘要】今日台股休市，以下台股數字為最近交易日{('（' + _dd + '）') if _dd else ''}收盤；"
-                   f"國際市場為最新行情，{_tone_txt}" + ("主要觀察：" + "、".join(bits) + "。" if bits else ""))
+                   f"{'' if member else '國際市場為最新行情，'}{_tone_txt}" + ("主要觀察：" + "、".join(bits) + "。" if bits else ""))
     else:
         out.append(("【今日重點摘要】綜合研判今日台股盤面基調偏向「" + tone_zh + "」。" if n_tone else "【今日重點摘要】" + _tone_txt) +
                    ("主要觀察：" + "、".join(bits) + "。" if bits else ""))
@@ -645,6 +647,34 @@ def _build_report_impl(kind: str, store=None) -> dict:
     report["saved"] = saved
     logger.info(f"[報告] 已產生 {kind} 報告（{narrative_source}），缺漏 {len(report['missing'])} 項")
     return report
+
+
+# 會員版報告只留這些來源（官方）；台股項目若是 FinMind、Yahoo 補位，或取自 MIS 快照的家數，會員端不顯示（research_access、intraday_access 同一套規則）
+_MEMBER_SRC = ("twse", "tpex", "taifex", "derived")
+
+
+def member_view(rep: dict | None) -> dict | None:
+    """會員看到的報告（2026-12-27 OWNER-1227-MEMBER-VIEW，B5）：拿掉國際段落（美股、商品、利率、匯率都是只供站主研究的來源），
+    敘述不用 AI 那一份（AI 會把國際數字寫進每一段），改用同一套規則、只餵台股官方數字重新產生。
+    回傳新的 dict，不改存檔。"""
+    if not isinstance(rep, dict):
+        return rep
+    f0 = rep.get("facts") or {}
+    secs = []
+    for s in f0.get("sections") or []:
+        if s.get("id") != "taiwan":
+            continue
+        items = [it for it in (s.get("items") or [])
+                 if it.get("raw") is not None and str(it.get("source") or "").lower().startswith(_MEMBER_SRC)]
+        secs.append(dict(s, items=items))
+    have = {it.get("label") for s in secs for it in s["items"]}
+    missing = [n for n in ("加權指數", "櫃買指數", "外資買賣超", "市場情緒分數") if n not in have]
+    facts = {k: f0.get(k) for k in ("kind", "news", "news_source_ok", "news_source", "tw_closed", "tw_data_date", "tw_data_lag") if k in f0}
+    facts.update(sections=secs, missing=missing, member=True)
+    out = {k: v for k, v in rep.items() if k not in ("facts", "narrative", "narrative_source", "model", "missing")}
+    out.update(facts=facts, missing=missing, narrative=_rule_narrative(rep.get("kind"), facts),
+               narrative_source="rule", model=None, member_view=True)
+    return out
 
 
 def get_report(kind: str, store=None, date: str | None = None) -> dict | None:

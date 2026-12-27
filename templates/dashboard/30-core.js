@@ -268,7 +268,7 @@ async function fetchDailyReport(kind){
       <small>產生時間 ${esc(r.generated_at)}（台北）　${srcBadge}</small></div></div>
     <div class="rp-narr">${narr||'<p class="empty">暫無分析內容</p>'}</div>
     ${miss}
-    <div class="sec-label"><div class="bar"></div><div class="tx">市場數據（來源：官方／yfinance，延遲資料）</div></div>
+    <div class="sec-label"><div class="bar"></div><div class="tx">市場數據（來源：${r.member_view?'證交所、櫃買中心':'官方／yfinance'}，延遲資料）</div></div>
     ${cards}`;
 }
 async function fetchReport(){

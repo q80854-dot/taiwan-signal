@@ -12,7 +12,18 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402  由 app.py 後段匯入；app 已在 sys.modules（見 app.py 的 setdefault）
 from flask import g, jsonify, request
 
-__all__ = ['api_admin_deliveries', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_diag', 'api_admin_security', 'api_admin_security_act']
+__all__ = ['api_admin_manual_import', 'api_admin_deliveries', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_diag', 'api_admin_security', 'api_admin_security_act']
+
+
+def _body():
+    b = request.get_json(silent=True)
+    return {k: v for k, v in b.items() if isinstance(v, str)} if isinstance(b, dict) else {}
+
+
+def _sec():
+    import security_center
+    return security_center
+
 
 @_core.app.route("/api/admin/deliveries")
 def api_admin_deliveries():
@@ -301,6 +312,7 @@ def api_admin_challenger():
 @_core.app.route("/api/admin/challenger/export.csv")
 @_core.members.owner_required
 @_core.admin_auth.admin_required
+@_core.stepup.required("匯出挑戰者策略資料")
 def api_admin_challenger_export():
     try:
         import challenger
@@ -317,6 +329,7 @@ def api_admin_challenger_export():
 @_core.app.route("/api/admin/shadow/export.csv")
 @_core.members.owner_required
 @_core.admin_auth.admin_required
+@_core.stepup.required("匯出影子策略資料")
 def api_admin_export():
     try:
         import shadow
@@ -382,6 +395,7 @@ def api_admin_health_watch():
 @_core.members.owner_required
 @_core.admin_auth.admin_required
 @_core.audit_kept("notify_prefs_update")
+@_core.stepup.required("變更通知設定", when=lambda: request.method == "POST")
 def api_admin_notify_prefs():
     """站主：通知偏好細化（只影響逐檔訊號推播，不影響每日總結報告）。
     GET 回目前設定；POST（需 X-TS）更新 {min_grade:A/B/C, direction:all/buy/sell, watchlist_only:bool}。"""
@@ -492,6 +506,19 @@ def api_admin_engine():
         return jsonify({"error": "資料引擎紀錄暫時讀不到"}), 503
 
 
+@_core.app.route("/api/admin/engine/bars")
+@_core.members.owner_required
+@_core.admin_auth.admin_required
+def api_admin_engine_bars():
+    """2026-12-27 異常日 K 明細（站主專用，只讀、按下才查）：不合理的逐根列出，非交易日的依日期彙總。不修改任何資料。"""
+    try:
+        from engine import audit
+        return jsonify(audit.bar_detail())
+    except Exception as e:
+        _core.logger.warning(f"api_admin_engine_bars: {type(e).__name__}: {e}")
+        return jsonify({"error": "明細暫時查不到，請稍後再試"}), 503
+
+
 def _crawler_view_expire():
     """站主按了回饋／決定後，監控頁下一次讀取要看到新狀態：把 15 秒內的暫存標成過期（仍保留當沿用備份）。"""
     try:
@@ -523,6 +550,7 @@ def api_admin_crawler_feedback():
 
 @_core.app.route("/api/admin/crawler/decide", methods=["POST"])
 @_core.owner_action("crawler_decide")
+@_core.stepup.required("採納抓取學習提議", when=lambda: _body().get("status") == "approved")
 def api_admin_crawler_decide():
     """站主對學習提議的決定（同意／不採用／改回待決定）。只記錄決定；正式改動要經 PR、測試、部署。"""
     try:
@@ -555,6 +583,30 @@ def api_admin_crawler_decide():
     except Exception as e:
         _core.logger.warning(f"api_admin_crawler_decide: {e}")
         return jsonify({"error": "決定沒有存成功"}), 503
+
+
+@_core.app.route("/api/admin/manual_import", methods=["POST"])
+@_core.owner_action("manual_import")
+def api_admin_manual_import():
+    """站主手動匯入官方 CSV（12/27 決定 A5）：不帶 sha＝只檢查並回差異；帶預覽時的 sha＝確認寫入。本體就是檔案內容。"""
+    import manual_import
+    from state_store import store
+    sha = str(request.args.get("sha") or "")
+    if not sha:
+        g.audit_name = "manual_import_preview"
+    request.max_content_length = manual_import.MAX_BYTES        # 只有這一個端點放寬（其他維持 256KB）
+    if (request.content_length or 0) > manual_import.MAX_BYTES:
+        return jsonify({"error": "檔案超過 4 MB"}), 413
+    try:
+        raw = request.get_data(cache=False)
+        return jsonify(manual_import.apply(store, raw, sha) if sha else manual_import.preview(store, raw))
+    except manual_import.Bad as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        if getattr(e, "code", None) == 413:
+            return jsonify({"error": "檔案超過 4 MB"}), 413
+        _core.logger.warning(f"api_admin_manual_import: {type(e).__name__}: {e}")
+        return jsonify({"error": "匯入沒有完成。請稍後重新選同一個檔案，檢查結果會列出還差哪些"}), 503
 
 
 @_core.app.route("/api/admin/crawler/diag/<int:at_ms>")
@@ -597,6 +649,7 @@ def api_admin_security():
 
 @_core.app.route("/api/admin/security/act", methods=["POST"])
 @_core.owner_action("security_act")
+@_core.stepup.required(lambda: _sec().ACTIONS[_body()["action"]], when=lambda: _body().get("action") in _sec().TWO_STEP)
 def api_admin_security_act():
     """站主處置：嚴格防護開關、解除封鎖、解除後台鎖定、登出所有後台。每次都記稽核並通知站主本人。"""
     import security_center

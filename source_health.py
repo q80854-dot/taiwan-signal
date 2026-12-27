@@ -118,7 +118,7 @@ _PLAYBOOK = {
     "api.finmindtrade.com": ("外資金額與融資的備援、期貨籌碼、個股財報頁", "改用快取；外資與融資以證交所為主",
                              "通常不用"),
     "www.taifex.com.tw": ("期交所三大法人期貨（網站 CSV 備援）",
-                          "主來源是期交所 OpenAPI；網站自 2026-12-25 起以 Cloudflare 驗證擋程式，被擋時冷卻 6 小時、改用 OpenAPI／FinMind",
+                          "主來源是期交所 OpenAPI；網站自 2026-12-25 起以 Cloudflare 驗證擋程式，被擋時停 30 分鐘起、逐次加長，改用 OpenAPI／FinMind",
                           "通常不用；收盤後當天的期貨籌碼可能要等 OpenAPI 隔天早上更新（畫面標資料日期）"),
 }
 

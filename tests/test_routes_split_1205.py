@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics", "market", "research", "public", "trading")
+ROUTE_MODULES = ("admin", "learning", "backtest", "diagnostics", "market", "research", "public", "trading", "stepup")
 # 拆分之後才新增的路由（明確列出，其餘必須與拆分前快照完全相同）
 ADDED_AFTER_SPLIT = [
     ["/.well-known/tdmrep.json", ["GET", "HEAD", "OPTIONS"], "tdmrep_json"],   # 12/26 文字與資料探勘權利保留宣告
@@ -20,6 +20,7 @@ ADDED_AFTER_SPLIT = [
     ["/apple-touch-icon.png", ["GET", "HEAD", "OPTIONS"], "apple_touch_icon"],
     ["/api/diagnostics/proxy_headers", ["GET", "HEAD", "OPTIONS"], "diagnostics_proxy_headers"],   # 12/06 SEC-02 站主唯讀診斷
     ["/api/market/index-contrib", ["GET", "HEAD", "OPTIONS"], "api_market_index_contrib"],   # 12/06 權值股貢獻點數
+    ["/api/admin/engine/bars", ["GET", "HEAD", "OPTIONS"], "api_admin_engine_bars"],   # 12/27 異常日 K 明細（站主唯讀）
     ["/api/admin/engine", ["GET", "HEAD", "OPTIONS"], "api_admin_engine"],   # 12/26 資料引擎（站主唯讀）
     ["/api/learning/weekly", ["GET", "HEAD", "OPTIONS"], "api_learning_weekly"],   # 12/27 每週學習摘要（站主）
     ["/api/learning/weekly/decide", ["OPTIONS", "POST"], "api_learning_weekly_decide"],
@@ -43,7 +44,14 @@ ADDED_AFTER_SPLIT = [
     ["/api/trading/unlock", ["OPTIONS", "POST"], "api_trading_unlock"],
     ["/api/trading/lock", ["OPTIONS", "POST"], "api_trading_lock"],
     ["/api/trading/recover", ["OPTIONS", "POST"], "api_trading_recover"],
+    # 12/27 重大操作兩步驟驗證
+    ["/api/admin/stepup/status", ["GET", "HEAD", "OPTIONS"], "api_admin_stepup_status"],
+    ["/api/admin/stepup/verify", ["OPTIONS", "POST"], "api_admin_stepup_verify"],
+    ["/api/admin/stepup/enroll/start", ["OPTIONS", "POST"], "api_admin_stepup_enroll_start"],
+    ["/api/admin/stepup/enroll/confirm", ["OPTIONS", "POST"], "api_admin_stepup_enroll_confirm"],
+    ["/api/admin/stepup/reset", ["OPTIONS", "POST"], "api_admin_stepup_reset"],
     ["/api/admin/crawler", ["GET", "HEAD", "OPTIONS"], "api_admin_crawler"],   # 12/25 抓取模組站主監控
+    ["/api/admin/manual_import", ["OPTIONS", "POST"], "api_admin_manual_import"],        # 12/27 站主手動匯入官方檔案
     ["/api/admin/crawler/decide", ["OPTIONS", "POST"], "api_admin_crawler_decide"],        # 12/25 v2 學習提議決定
     ["/api/admin/crawler/diag/<int:at_ms>", ["GET", "HEAD", "OPTIONS"], "api_admin_crawler_diag"],  # 12/25 v2 診斷包樣本
     ["/api/admin/crawler/feedback", ["OPTIONS", "POST"], "api_admin_crawler_feedback"],    # 12/25 v2 事件回饋

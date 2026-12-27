@@ -44,7 +44,7 @@ ITEMS: List[Dict] = [
     {"key": "taifex_futures", "name": "期貨三大法人", "cadence": "daily", "publish": "15:30", "freshness": "taifex",
      "sources": [_s("taifex_openapi", "期交所 OpenAPI", "openapi.taifex.com.tw", TAIFEX),
                  _s("taifex_web", "期交所網站 CSV", "www.taifex.com.tw", TAIFEX,
-                    note="2026-12-25 起 Cloudflare 驗證擋程式，被擋時冷卻 6 小時、不繞過"),
+                    note="2026-12-25 起 Cloudflare 驗證擋程式，被擋時停 30 分鐘起、連續被擋逐次加長（最長 6 小時）、不繞過"),
                  _s("finmind_fut", "FinMind", "api.finmindtrade.com", FINMIND, "third")],
      "on_fail": "沿用前一天並標資料日期"},
     {"key": "taifex_options", "name": "選擇權三大法人", "cadence": "daily", "publish": "15:30",

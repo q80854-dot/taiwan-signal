@@ -94,11 +94,10 @@ def test_recipient_resolution_dedupes_owner_admin(monkeypatch):
     import config
     monkeypatch.setattr(config, "TELEGRAM_OWNER_ONLY", False)    # 測「開放訂閱時」的去重機制；預設只給站主見 test_compliance_1203
     monkeypatch.setattr(tb, "TELEGRAM_FREE_CHANNEL", "@Free", raising=False)
-    monkeypatch.setattr(tb, "TELEGRAM_PAID_CHANNEL", "", raising=False)
     monkeypatch.setattr(tb, "TELEGRAM_CHAT_ID", "111", raising=False)
     monkeypatch.setattr(tb, "_load_subscribers", lambda: {"free": ["5"], "paid": ["7"], "admin": ["111", "222"]})
     got = {r["recipient_key"]: r["roles"] for r in delivery.resolve_signal_recipients()}
-    assert got == {"@free": ["free_channel"], "7": ["paid"], "111": ["admin", "owner"], "222": ["admin"]}
+    assert got == {"@free": ["free_channel"], "111": ["admin", "owner"], "222": ["admin"]}
 
 
 def test_send_once_classification(monkeypatch):

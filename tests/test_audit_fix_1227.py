@@ -189,7 +189,7 @@ def test_insurer_single_quarter_ratio_display_only(monkeypatch):
     store.save_quarterly_margin("2851", "115Q2", None, None, 200.0, -300.0, 600.0)
     show = f.get_profitability_quality("2851", include_otc=True)
     assert show.get("gross_margin_pct_single_q") is None and show.get("operating_margin_pct_single_q") is None
-    assert f.get_profitability_quality("2851", strategy=True)["operating_margin_pct_single_q"] == 300.0   # 評分用：維持原行為，待站主核准
+    assert f.get_profitability_quality("2851", strategy=True).get("operating_margin_pct_single_q") is None   # 評分也不用（站主 12/27 核准）
 
 
 # ───────── K 棒與法人 ─────────

@@ -182,7 +182,7 @@ def test_public_channel_not_filtered_by_owner_watchlist(monkeypatch):
         got["rcpt"] = recipients
         return {"any_ok": True, "owner_ok": False, "owner_configured": False, "unknown": 0, "rejected": 0, "accepted": 1}
     monkeypatch.setattr(delivery, "deliver", fake_deliver)
-    monkeypatch.setattr(tb, "format_signal_paid", lambda s, private=True: "msg")
+    monkeypatch.setattr(tb, "format_signal_full", lambda s, private=True: "msg")
     tb.push_signal({"code": "2330", "ticker": "2330.TW", "direction": "buy", "_public_only": True}, occurrence="o", public_only=True)
     assert [r["recipient_key"] for r in got["rcpt"]] == ["@chan"]
     tb.push_signal({"code": "2330", "ticker": "2330.TW", "direction": "buy"}, occurrence="o")
@@ -202,7 +202,7 @@ def test_public_only_keeps_chat_that_is_also_public(monkeypatch):
         got["rcpt"] = recipients
         return {"any_ok": True, "owner_ok": False, "owner_configured": False, "unknown": 0, "rejected": 0, "accepted": 1}
     monkeypatch.setattr(delivery, "deliver", fake_deliver)
-    monkeypatch.setattr(tb, "format_signal_paid", lambda s, private=True: "msg")
+    monkeypatch.setattr(tb, "format_signal_full", lambda s, private=True: "msg")
     tb.push_signal({"code": "2330", "ticker": "2330.TW", "direction": "buy"}, occurrence="o", public_only=True)
     # 其他管理員（333）與有公開身分的 chat（222）照送，收到哪些訊號不隨站主清單改變；只有站主本人（111）略過
     assert [r["recipient_key"] for r in got["rcpt"]] == ["222", "333"]

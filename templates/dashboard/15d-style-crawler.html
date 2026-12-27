@@ -16,6 +16,25 @@
 #crw-panel .crw-sub{font-size:12px;color:var(--t3);font-variant-numeric:tabular-nums}
 #crw-panel .crw-box{border:1px solid var(--line);border-radius:12px;background:var(--s1);padding:14px 16px;min-width:0}
 #crw-panel .crw-box>header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:6px}
+#mi-box .mi-src{margin:0 0 12px;padding-left:18px;font-size:13px;line-height:1.8;color:var(--t2);max-width:68em}
+#mi-box .mi-src a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+#mi-box #mi-file{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+#mi-box .mi-pick{display:inline-flex;align-items:center;min-height:40px;cursor:pointer}
+#mi-box #mi-file:focus-visible+#mi-out{outline:2px solid var(--ink);outline-offset:4px}
+#mi-box .mi-card{margin-top:12px;padding:12px 14px;border:1px solid var(--line2);border-radius:10px;font-size:13px;line-height:1.7}
+#mi-box .mi-card p{margin:0 0 8px}
+#mi-box .mi-ttl{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:14px}
+#mi-box .mi-tw{overflow-x:auto;margin-bottom:12px}
+html[data-theme] body #mi-box table{border-collapse:collapse;min-width:280px}
+html[data-theme] body #mi-box caption{text-align:left;font-size:12px;color:var(--t3);padding-bottom:4px}
+html[data-theme] body #mi-box th,html[data-theme] body #mi-box td{padding:5px 16px 5px 0!important;font-size:13px!important;font-weight:400!important;border-bottom:1px solid var(--line)!important;background:none!important;color:var(--t2)!important;text-align:right!important;font-variant-numeric:tabular-nums}
+html[data-theme] body #mi-box tbody th{text-align:left!important;color:var(--ink)!important}
+#mi-box .mi-act{display:flex;flex-wrap:wrap;gap:8px}
+#mi-box .mi-act .btn{min-height:40px}
+html[data-theme] body #mi-box .mi-go{background:var(--ink)!important;color:var(--paper,#fff)!important;border-color:var(--ink)!important}
+#mi-box .mi-bad,#mi-box .mi-ok{margin:12px 0 0;font-size:13px;line-height:1.7;color:var(--ink)}
+#mi-box .mi-bad{border-left:3px solid var(--warn,#b7791f);padding-left:10px}
+#mi-box .mi-ok{border-left:3px solid var(--ink);padding-left:10px}
 #crw-panel .crw-box+.crw-box,#crw-panel .crw-split+.crw-box,#crw-panel .crw-box+.crw-split{margin-top:14px}
 
 /* 形狀標記（共用） */

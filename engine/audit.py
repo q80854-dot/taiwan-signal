@@ -89,6 +89,73 @@ def bars() -> Dict:
                                 "note": "漲跌停 10%；新上市前五日、恢復交易、除權息未還原都會超過，只能當線索，不等於錯誤"}}
 
 
+def _bad_why(r) -> List[str]:
+    """這一根違反哪幾條（和 BAR_RULES 同一套判斷，名稱相同）。"""
+    o, h, lo, c, v = (r[k] for k in ("open", "high", "low", "close", "volume"))
+    gt = lambda a, b: a is not None and b is not None and a > b                 # noqa: E731 缺值不比（與 SQL 相同）
+    hit = {"最高價低於最低價": gt(lo, h), "收盤價在高低價之外": gt(c, h) or gt(lo, c), "開盤價在高低價之外": gt(o, h) or gt(lo, o),
+           "價格為 0 或負數": any(x is not None and x <= 0 for x in (o, h, lo, c)),
+           "價格缺值": any(x is None for x in (o, h, lo, c)), "成交量為負或缺值": v is None or v < 0}
+    return [k for k in BAR_RULES if hit[k]]
+
+
+OFF_KINDS = ("same_prev", "same_next", "flat", "other")
+
+
+def _off_kind(r, prev, nxt) -> str:
+    """非交易日的一根是哪一種：和前一個交易日相同、和後一個交易日相同、沒有成交量的空白棒、都不是。"""
+    px = tuple(r[k] for k in ("open", "high", "low", "close"))
+    for name, b in (("same_prev", prev), ("same_next", nxt)):
+        if b and px == tuple(b[k] for k in ("open", "high", "low", "close")) and (r["volume"] or 0) in (0, b["volume"] or 0):
+            return name
+    return "flat" if not r["volume"] else "other"
+
+
+def bar_detail(limit: int = 200) -> Dict:
+    """站主要看的明細（按下才查，只讀）：不合理的日 K 逐根列出；非交易日的日 K 依日期彙總，並和前後交易日比對。
+    2026-12-27 站主決定：先看明細再決定要不要處理，這裡不修改任何資料。"""
+    anyw = " OR ".join(f"({w})" for w in BAR_RULES.values())
+    cols = "ticker, bar_date, open, high, low, close, volume, COALESCE(source,'(無紀錄)') AS source"
+    with _RO() as q:
+        bad = q.all(f"SELECT {cols} FROM ohlcv_bars WHERE tf_key='daily' AND ({anyw}) ORDER BY bar_date DESC, ticker LIMIT ?", (int(limit) + 1,))
+        days = sorted(str(r["bar_date"]) for r in q.all("SELECT DISTINCT bar_date FROM ohlcv_bars WHERE tf_key='daily'"))
+        off, trade, unknown = [], [], 0
+        for d in days:
+            try:
+                (trade if observe.is_trading(date.fromisoformat(d[:10])) else off).append(d)
+            except Exception:
+                unknown += 1
+        off = off[::-1]
+        shown = off[:120]
+        near = {d: (max((t for t in trade if t < d), default=None), min((t for t in trade if t > d), default=None)) for d in shown}
+        want = sorted(set(shown) | {x for p in near.values() for x in p if x})
+        by: Dict[str, Dict] = {}
+        if want:
+            marks = ",".join("?" * len(want))
+            off_marks = ",".join("?" * len(shown))
+            for r in q.all(f"SELECT {cols} FROM ohlcv_bars WHERE tf_key='daily' AND bar_date IN ({marks}) AND ticker IN "
+                           f"(SELECT ticker FROM ohlcv_bars WHERE tf_key='daily' AND bar_date IN ({off_marks}))", want + shown):
+                by.setdefault(str(r["bar_date"]), {})[r["ticker"]] = r
+    rows = []
+    for d in shown:
+        p, n = (by.get(x) or {} for x in near[d])
+        kinds, src, ex = dict.fromkeys(OFF_KINDS, 0), {}, {}
+        for t, r in sorted((by.get(d) or {}).items()):
+            k = _off_kind(r, p.get(t), n.get(t))
+            kinds[k] += 1
+            src[r["source"]] = src.get(r["source"], 0) + 1
+            ex.setdefault(k, [])
+            if len(ex[k]) < 6:
+                ex[k].append(t.split(".")[0])
+        rows.append({"date": d, "weekday": date.fromisoformat(d[:10]).weekday(), "n": sum(kinds.values()), "kinds": kinds,
+                     "sources": sorted(src.items(), key=lambda x: -x[1])[:4], "examples": ex.get("other") or next(iter(ex.values()), [])})
+    return {"at": observe._now().isoformat(timespec="seconds"),
+            "bad": [{"code": r["ticker"].split(".")[0], "date": r["bar_date"], "why": _bad_why(r), "source": r["source"],
+                     "v": [r[k] for k in ("open", "high", "low", "close", "volume")]} for r in bad[:limit]],
+            "bad_more": len(bad) > limit, "off": rows, "off_days": len(off), "calendar_unknown_days": unknown,
+            "off_total": sum(x["n"] for x in rows), "kinds": {k: sum(x["kinds"][k] for x in rows) for k in OFF_KINDS}}
+
+
 def inst_days() -> Dict:
     """每個已存交易日的法人檔數。檔數少不等於漏抓（只列有交易的），是否缺漏要用 official() 逐檔比對。"""
     with _RO() as q:
