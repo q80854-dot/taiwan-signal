@@ -18,6 +18,8 @@ pytest.register_assert_rewrite("tests.market_pages_1228")   # 市場各頁與自
 from tests.market_pages_1228 import *  # noqa: E402,F401,F403
 pytest.register_assert_rewrite("tests.rest_pages_1228")   # 其餘會員頁與面板，同樣做法
 from tests.rest_pages_1228 import *  # noqa: E402,F401,F403
+pytest.register_assert_rewrite("tests.owner_pages_1228")   # 站主頁，同樣做法
+from tests.owner_pages_1228 import *  # noqa: E402,F401,F403
 
 pytestmark = pytest.mark.skipif(not _have_playwright(), reason="需要 node＋playwright")
 
