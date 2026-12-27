@@ -549,11 +549,12 @@ def fetch_mis(pairs: Iterable[tuple], workers: int = 3, deadline: Optional[float
         ex = ThreadPoolExecutor(max_workers=max(1, min(workers, len(parts) or 1)), thread_name_prefix="mis")
         try:
             rrs = [({} if raw is not None else None) for _p in parts]   # 每批各自的診斷欄位：只合併期限內完成的批次
-            futs = []
-            if _stats.get("mis_breaker_until") and len(parts) > 1:      # 半開：先送一批，成功（斷路解除）才展開其餘
-                futs = [ex.submit(_one, parts[0], rrs[0])]
+            n0 = 1 if _stats.get("mis_breaker_until") else len(parts)   # 半開：先送一批試探
+            futs = [ex.submit(_one, p_, rr) for p_, rr in list(zip(parts, rrs))[:n0]]
+            if n0 < len(parts):
                 wait(futs, timeout=max(0.0, deadline - time.time()))
-            futs += [ex.submit(_one, p_, rr) for p_, rr in list(zip(parts, rrs))[len(futs):]]
+                if not _stats.get("mis_breaker_until"):             # 試探成功（斷路解除）才送其餘；失敗、空回應、逾時都不送
+                    futs += [ex.submit(_one, p_, rr) for p_, rr in list(zip(parts, rrs))[n0:]]
             done, pend = wait(futs, timeout=max(0.0, deadline - time.time()))
             for f, rr in zip(futs, rrs):
                 if f not in done:
@@ -574,6 +575,11 @@ def fetch_mis(pairs: Iterable[tuple], workers: int = 3, deadline: Optional[float
         for p_ in parts:
             out.update(_one(p_))
         return out
+    if _stats.get("mis_breaker_until"):              # 半開：先送一批，斷路解除才展開其餘（與有期限的路徑一致）
+        out.update(_one(parts[0]))
+        if _stats.get("mis_breaker_until"):
+            return out
+        parts = parts[1:]
     from concurrent.futures import ThreadPoolExecutor
     _get_session()                                   # 先建好 session，避免並行時重複建立
     with ThreadPoolExecutor(max_workers=workers) as ex:
@@ -905,6 +911,7 @@ def _fetch_indices_inner(fallback: bool = True, deadline: Optional[float] = None
         _stats["idx_consec_fail"] = _stats.get("idx_consec_fail", 0) + 1
         if _stats["idx_consec_fail"] >= 2 or _mis_is_prober():
             _mis_note_batch_failure()                # 試探失敗：直接重新冷卻（2026-12-23）
+    _mis_probe_release()                             # MIS 這一段已結束：先放掉試探權，不讓下面較慢的備援擋住個股批次
     # 第一備援（2026-12-08 站主核准）：鉅亨網今天的盤中指數（只收資料日期是今天、成交時段內的值，標來源；不是舊值）。
     # MIS 回的是前一交易日的值時也先試鉅亨（不讓昨天的值卡住今天的備援；Codex 12/08 第 7 輪）
     # MIS 今天的值若已落後 2 分鐘以上（例如還停在 09:01），也問鉅亨，兩者取成交時間較新的（Codex 12/08 第 8 輪）

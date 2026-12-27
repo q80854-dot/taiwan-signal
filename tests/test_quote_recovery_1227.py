@@ -142,3 +142,41 @@ def test_only_senders_may_claim_the_probe():
                 if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_mis_breaker_open":
                     users.add(fn.name)
     assert users == {"_fetch_batch_inner", "_mis_note_batch_failure", "_fetch_indices_inner"}
+
+
+def test_empty_probe_does_not_send_the_rest(mis, monkeypatch):
+    """試探回空陣列：不知道來源好了沒，其餘批次不送（不增加請求），也放掉試探權。"""
+    class Empty:
+        def get(self, url, params=None, **k):
+            mis.sent.append(1)
+
+            class R:
+                status_code, headers, text = 200, {}, ""
+
+                def json(self_):
+                    return {"msgArray": []}
+            return R()
+    monkeypatch.setattr(rt, "_get_session", lambda: Empty())
+    pairs = [(str(1101 + i), "TSE") for i in range(500)]
+    for kw in ({"deadline": mis.clk["t"] + 150}, {}):
+        _half_open(mis)
+        mis.sent.clear()
+        assert rt.fetch_mis(pairs, **kw) == {}
+        assert len(mis.sent) == 1 and rt._probe["tid"] is None
+
+
+def test_no_deadline_path_recovers_all_batches(mis):
+    pairs = [(str(1101 + i), "TSE") for i in range(500)]
+    _half_open(mis)
+    assert len(rt.fetch_mis(pairs)) == 500 and len(mis.sent) == 10
+
+
+def test_index_releases_probe_before_slow_backup(mis, monkeypatch):
+    """指數試探做完 MIS 那一段就放掉試探權：備援慢的時候，個股批次不會被擋。"""
+    import cnyes_quotes
+    seen = []
+    monkeypatch.setattr(cnyes_quotes, "enabled", lambda: seen.append(rt._probe["tid"]) or False)
+    mis.ok = False
+    _half_open(mis)
+    rt.fetch_indices(deadline=mis.clk["t"] + 20)
+    assert seen and set(seen) == {None}
