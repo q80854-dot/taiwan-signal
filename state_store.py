@@ -469,6 +469,36 @@ def statement_timeout(ms: int):
         _STMT_TLS.ms = prev
 
 
+@contextmanager
+def must_try():
+    """安全寫入（登入、登出、同意、停權、凍結、稽核、本人確認…）：一定真的試一次資料庫，不因為「這個請求前面已經慢過」
+    或網頁斷路就直接拒絕。單次上限照舊（開連線、等空位、單一查詢）。可以當裝飾器，函式裡呼叫到的寫入都算。"""
+    prev = getattr(_STMT_TLS, "must", False)
+    _STMT_TLS.must = True
+    try:
+        yield
+    finally:
+        _STMT_TLS.must = prev
+
+
+class SecureStore:
+    """安全相關模組用的資料庫入口：直接連線與 meta 寫入都套 must_try；其餘（讀取 meta 等）原樣轉給 store。
+    這些模組的 _store() 都回傳它，之後在裡面新增寫入會自動套用。"""
+    _WRITES = ("set_meta", "set_meta_many", "set_meta_if_absent", "delete_meta")
+
+    def __init__(self, st):
+        self._st = st
+
+    @contextmanager
+    def _conn(self):
+        with must_try(), self._st._conn() as c:
+            yield c
+
+    def __getattr__(self, k):
+        v = getattr(self._st, k)
+        return must_try()(v) if k in self._WRITES else v
+
+
 # 12/27 穩定度：放回不到這麼久的連線，取出時不再問一次資料庫還在不在（每次讀寫因此少一次往返；資料庫離得遠或變慢時差很多）。
 # 改看本機網路端：對方已關閉就看得出來；看不出來的（剛好在這一刻斷）由 _CursorShim._guard 處理。
 PG_SKIP_CHECK_S = 5.0
@@ -530,18 +560,23 @@ class _PgTx:
         self.web = web                  # 網頁請求的單一查詢上限（秒）；None＝不設限
         self.started = False            # 這筆交易送過 SQL 沒有
         self.limited = False            # 資料庫端的查詢上限設了沒有
+        self.prepared = False           # 這筆交易的 SET LOCAL 送過沒有（和第一句一起送，見 send）
         self.fired = False              # 看門狗切斷過
         self.conn, self.unchecked = _checkout(web)
         self.cur = None
 
     def open_cursor(self):
         self.cur = self.conn.cursor()
+        return self.cur
+
+    def _prepare(self):
+        """這筆交易的 SET LOCAL。一定在存活檢查之後（檢查完會 rollback，先設的會被撤銷）、而且在看門狗之內送。"""
         if getattr(_STMT_TLS, "ms", None):
             self.cur.execute(f"SET LOCAL statement_timeout = {int(_STMT_TLS.ms)}")
         if PG_LOCK_TIMEOUT_MS and (getattr(_STMT_TLS, "no_lock_timeout", False)
                                    or getattr(_STMT_TLS, "critical", False)):
             self.cur.execute("SET LOCAL lock_timeout = 0")       # F-02：啟動建表、租約與推播去重維持原本的等鎖行為
-        return self.cur
+        self.prepared = True
 
     def renew(self):
         """這條連線其實已經斷了、而交易還沒做過任何事：丟掉，換一條確認過的。"""
@@ -561,29 +596,37 @@ class _PgTx:
                     _discard(c)
                     continue
             break
-        self.conn, self.unchecked, self.limited = c, False, False
+        self.conn, self.unchecked, self.limited, self.prepared = c, False, False, False
         return self.open_cursor()
 
     def send(self, fn, ddl: bool):
         """fn(前綴)：送出一句 SQL。上限和這筆交易的第一句一起送（同一次往返），建表不設（可能要等別的實例的鎖）。"""
-        if self.web is None:
+        ms = getattr(_STMT_TLS, "ms", None)
+        if self.web is None and not ms:
+            if not self.prepared:
+                self._prepare()
             return fn("")
-        pre = "" if (ddl or self.limited or getattr(_STMT_TLS, "ms", None)) else \
+        secs = min(x for x in (self.web, ms and ms / 1000) if x)      # 維運中心在背景計算時也有自己的查詢上限
+        pre = "" if (ddl or self.limited or ms) else \
             f"SET LOCAL statement_timeout = {int(self.web * 1000)}; "
-        with db_guard.watch(self.conn, (max(self.web, 20.0) if ddl else self.web) + db_guard.WEB_GRACE_S) as w:
+        with db_guard.watch(self.conn, (max(secs, 20.0) if ddl else secs) + db_guard.WEB_GRACE_S) as w:
             try:
+                if not self.prepared:
+                    self._prepare()
                 fn(pre)
                 self.limited = self.limited or bool(pre)
             except psycopg2.extensions.QueryCanceledError:
-                if not getattr(_STMT_TLS, "ms", None):
+                if not ms:
                     db_guard.mark_slow()
                 raise
             except psycopg2.Error:
                 if w.fired:
                     self.fired = True
-                    db_guard.failed("查詢沒有回應")
+                    if self.web is not None:
+                        db_guard.failed("查詢沒有回應")
                 raise
-        db_guard.ok()
+        if self.web is not None:
+            db_guard.ok()
 
     def commit(self):
         if self.web is None or not self.started:
@@ -615,13 +658,14 @@ def _web_gate():
     """網頁請求要用資料庫時的查詢上限（秒）；不是網頁請求、或租約／推播去重等關鍵路徑回 None（不設限）。
     剛確認資料庫沒有回應、或同一個請求前面已經有查詢逾時／連不上：直接拋 OperationalError，不再陪等。"""
     web = db_guard.web_limits()
+    must = getattr(_STMT_TLS, "must", False)         # 安全寫入：一定試一次，只套單次上限（見 must_try）
     if getattr(_STMT_TLS, "critical", False):
         # 關鍵路徑不設限；唯一例外：網頁請求裡、而且這個請求剛確認過資料庫用不了 → 立刻走原本的「資料庫出錯」分支
         # （租約＝error、推播去重＝放行），結果和再等 10 秒開連線一樣，只是不占著網頁執行緒。排程不會走到這裡。
-        if web is not None and db_guard.request_gave_up():
+        if web is not None and not must and db_guard.request_gave_up():
             raise psycopg2.OperationalError("資料庫暫時沒有回應，稍後再試")
         return None
-    if web is not None and (db_guard.request_gave_up() or db_guard.refuse_now()):
+    if web is not None and not must and (db_guard.request_gave_up() or db_guard.refuse_now()):
         db_guard.mark_down()
         raise psycopg2.OperationalError("資料庫暫時沒有回應，稍後再試")
     return web

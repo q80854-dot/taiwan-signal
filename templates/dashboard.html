@@ -12679,7 +12679,7 @@ async function _loadMeImpl(force){
   try{termsNews();}catch(e){}
   const q=new URLSearchParams(location.search).get('login');
   if(q){history.replaceState(null,'',location.pathname+location.hash);
-    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',banned:'此帳號已被停用，如有疑問請聯絡站主',frozen:'這個帳號已凍結。確認安全後，到 Render 設定 OWNER_UNFREEZE 再登入',consent:'登入前請先確認並勾選同意服務條款與隱私說明'})[q]||'尚未啟用會員登入');
+    toast(({ok:'登入成功',failed:'登入失敗，請再試一次',busy:'嘗試次數過多，請稍後再試',retry:'登入沒有完成：網站暫時無法保存同意與登入紀錄，請稍後再登入一次',banned:'此帳號已被停用，如有疑問請聯絡站主',frozen:'這個帳號已凍結。確認安全後，到 Render 設定 OWNER_UNFREEZE 再登入',consent:'登入前請先確認並勾選同意服務條款與隱私說明'})[q]||'尚未啟用會員登入');
     if(q==='consent'&&_me.login_enabled&&!_me.user){try{loginConsent();}catch(e){}}}   /* 12/26：直接開登入網址或條款改版後的舊連結會被送回這裡 */
   return _me;
 }
@@ -13588,10 +13588,17 @@ async function memberDelete(sub,label){
   const x=await r.json().catch(()=>({}));if(r.status===401){adLock('後台登入已逾時，請重新輸入後台密碼。');return;}if(!r.ok){toast(x.error||'操作失敗');return;}
   toast('已永久刪除');loadMembersPage();
 }
+/* 12/27：登出沒有確定完成時要講明，不可當成功。回 null＝完成；否則回伺服器說明 */
+async function outPost(u){
+  try{const r=await fetch(u,{method:'POST',headers:TS_H});if(r.ok)return null;
+    const j=await r.json().catch(()=>({}));return {code:j.code||'',error:j.error||'登出沒有完成，請稍後再試一次。'};
+  }catch(e){return {code:'',error:'連不上網站，登出沒有完成，請稍後再試一次。'};}
+}
 async function logoutAll(){
   if(!confirm('要登出所有裝置嗎？包含這台，之後都需要重新登入。'))return;
-  try{await fetch('/auth/logout_all',{method:'POST',headers:TS_H});}catch(e){}
-  clearPrivateState();location.reload();
+  const m=await outPost('/auth/logout_all');
+  if(m&&m.code!=='logout_incomplete'){alert(m.error);return;}   /* 一台都沒登出：留在原畫面，可以再按一次 */
+  clearPrivateState();if(m)alert(m.error);location.reload();
 }
 /* 2026-10-08：站主專用的頁面與按鈕（含需密碼的後台）預設隱藏，確認是站主後才顯示；一般會員完全看不到 */
 /* 身分確認後才判斷是否站主（直接開連結進頁面時，身分可能尚未載入） */
@@ -13606,8 +13613,8 @@ function applyRoleUI(){
 async function memberBtn(){
   if(!_me.user&&_me._err){loadMe(true);return;}
   if(!_me.user){loginConsent();return;}
-  try{await fetch('/auth/logout',{method:'POST',headers:TS_H});}catch(e){}
-  clearPrivateState();location.reload();   /* 整頁重新載入：上一位的資料與進行中的請求全部作廢 */
+  const m=await outPost('/auth/logout');
+  clearPrivateState();if(m)alert(m.error);location.reload();   /* 整頁重新載入：上一位的資料與進行中的請求全部作廢 */
 }
 async function loadMyStarList(){
   if(!_me.user){_wl=[];setEl('wl-count-badge',0);renderLatestSignals(_signals||[]);renderSignals();return;}

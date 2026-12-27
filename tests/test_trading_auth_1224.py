@@ -642,7 +642,7 @@ def test_break_glass_marker_rolls_back_when_delete_fails(env, monkeypatch):
     c = _client()
     _enroll(c)
     monkeypatch.setenv("TRADING_RESET", f"{OWNER_SUB}:rollback-{uuid.uuid4().hex[:6]}")
-    st = ta._store()
+    st = ta._store()._st
     real = st._conn
 
     @contextlib.contextmanager
@@ -693,7 +693,7 @@ def test_time_zero_and_minute_rounding():
 def test_readonly_triggers_retried_after_failure(env, monkeypatch):
     ta._ready.update(ro=False, ro_try=0.0)
     calls = []
-    real = ta._store()._conn
+    real = ta._store()._st._conn
     import contextlib
 
     @contextlib.contextmanager
@@ -703,7 +703,7 @@ def test_readonly_triggers_retried_after_failure(env, monkeypatch):
             raise RuntimeError("busy")
         with real() as conn:
             yield conn
-    monkeypatch.setattr(ta._store(), "_conn", fail_once)
+    monkeypatch.setattr(ta._store()._st, "_conn", fail_once)
     assert ta.ensure_tables() and not ta._ready["ro"]
     ta._ready["ro_try"] = 0.0                           # 模擬 5 分鐘後
     assert ta.ensure_tables() and ta._ready["ro"]

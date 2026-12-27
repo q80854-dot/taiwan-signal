@@ -143,6 +143,12 @@ def _redirect_uri() -> str:
 
 
 # ───────── 資料庫 ─────────
+def _must():
+    """安全寫入一定真的試一次（state_store.must_try）。"""
+    import state_store
+    return state_store.must_try()
+
+
 def _store():
     from state_store import store
     return store
@@ -928,6 +934,55 @@ def _is_revoked(tok: str) -> bool:
     return _cookie_h(tok) in _REVOKED["h"]
 
 
+# ───────── 安全紀錄的補寫（12/27）─────────
+# 登出作廢、登入紀錄當下寫不進資料庫時：先如實回報失敗，同時留在記憶體，由背景補寫（重新部署前沒補完會遺失，寫 ERROR 日誌）。
+_SEC_PEND: list = []
+_SEC_LOCK = __import__("threading").Lock()
+_SEC_RETRY_S = (5, 10, 20, 30, 60)          # 每次間隔；用完後固定用最後一個
+_SEC_KEEP = 500
+_sec_thread = None
+
+
+def _sec_write(sql: str, params: tuple) -> None:
+    with _must():
+        ensure_tables()
+        with _store()._conn() as conn:
+            conn.execute(sql, params)
+
+
+def _sec_later(what: str, sql: str, params: tuple) -> None:
+    global _sec_thread
+    with _SEC_LOCK:
+        if len(_SEC_PEND) >= _SEC_KEEP:
+            logger.error(f"安全紀錄待補寫已滿 {_SEC_KEEP} 筆，這筆沒有留下：{what}")
+            return
+        _SEC_PEND.append((what, sql, params))
+        logger.error(f"{what} 寫不進資料庫，已排入背景補寫（待補 {len(_SEC_PEND)} 筆）")
+        if _sec_thread is None or not _sec_thread.is_alive():
+            _sec_thread = __import__("threading").Thread(target=_sec_flush, daemon=True, name="sec-rewrite")
+            _sec_thread.start()
+
+
+def _sec_flush() -> None:
+    n = 0
+    while True:
+        time.sleep(_SEC_RETRY_S[min(n, len(_SEC_RETRY_S) - 1)])
+        n += 1
+        while True:
+            with _SEC_LOCK:
+                if not _SEC_PEND:
+                    return
+                item = _SEC_PEND[0]
+            try:
+                _sec_write(item[1], item[2])
+            except Exception:
+                break
+            with _SEC_LOCK:
+                if _SEC_PEND and _SEC_PEND[0] is item:
+                    _SEC_PEND.pop(0)
+            logger.warning(f"{item[0]} 已補寫")
+
+
 def revoke_cookie(tok: str) -> bool:
     """把這張登入 cookie 加進作廢名單（記憶體立即生效、資料庫保存到 cookie 本身到期）。回傳資料庫是否寫入成功。"""
     p = unsign(tok)
@@ -938,14 +993,19 @@ def revoke_cookie(tok: str) -> bool:
     now = int(time.time())
     for k in [k for k, e in list(_REVOKED["h"].items()) if e <= now]:
         _REVOKED["h"].pop(k, None)
+    sql = "INSERT INTO member_revoked (h, exp) VALUES (?, ?) ON CONFLICT (h) DO NOTHING"
     try:
+        _sec_write(sql, (h, exp))
+    except Exception as e:
+        logger.error(f"member_revoked 寫入失敗（本程序內仍已作廢，補寫完成前重新部署會恢復有效）: {type(e).__name__}")
+        _sec_later("登出作廢", sql, (h, exp))
+        return False
+    try:                                 # 清過期列另外做：失敗不影響這次登出
         with _store()._conn() as conn:
             conn.execute("DELETE FROM member_revoked WHERE exp <= ?", (now,))
-            conn.execute("INSERT INTO member_revoked (h, exp) VALUES (?, ?) ON CONFLICT (h) DO NOTHING", (h, exp))
-        return True
     except Exception as e:
-        logger.error(f"member_revoked 寫入失敗（本程序內仍已作廢，重新部署後會恢復有效）: {type(e).__name__}")
-        return False
+        logger.debug(f"member_revoked prune: {type(e).__name__}")
+    return True
 
 
 def current_member():
@@ -1058,15 +1118,23 @@ def login_fail_count(hours: int = 24) -> int:
     return int(dict(r).get("n") or 0) if r else 0
 
 
-def record_login(sub: str,email: str, ok: bool, reason: str = ""):
+def record_login(sub: str,email: str, ok: bool, reason: str = "") -> bool:
+    """登入紀錄。回傳有沒有寫成。12/27：失敗的登入寫不進去會排入背景補寫；成功的登入寫不進去回 False，
+    由 auth_callback 決定不發 cookie（那次就不是成功登入，改補一筆 record_failed）。"""
+    sql = "INSERT INTO login_events (id, at, sub, email, ok, reason, ip_hash, ua) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    wrote = False
     try:
-        ensure_tables()
-        with _store()._conn() as conn:
-            conn.execute("INSERT INTO login_events (id, at, sub, email, ok, reason, ip_hash, ua) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                         (secrets.token_hex(8), _now(), sub or "", email or "", 1 if ok else 0, reason[:40],
-                          _ip_hash(), (request.headers.get("User-Agent") or "")[:120]))
+        row = (secrets.token_hex(8), _now(), sub or "", email or "", 1 if ok else 0, reason[:40],
+               _ip_hash(), (request.headers.get("User-Agent") or "")[:120])
+        try:
+            _sec_write(sql, row)
+            wrote = True
+        except Exception as e:
+            logger.error(f"record_login 寫入失敗: {type(e).__name__}")
+            if not ok:
+                _sec_later("登入紀錄", sql, row)
     except Exception as e:
-        logger.warning(f"record_login: {e}")
+        logger.error(f"record_login: {type(e).__name__}")
     if not ok and not sub and reason != "no_consent":       # 12/27：還不知道是誰的失敗登入才列入資安觀察；會員的不記
         try:
             import security_events
@@ -1074,6 +1142,7 @@ def record_login(sub: str,email: str, ok: bool, reason: str = ""):
         except Exception as e:
             logger.debug(f"security_events: {type(e).__name__}")
     purge_expired()
+    return wrote
 
 
 # ★ 2026-12-03（全站檢視：登入紀錄原本是隨機 1/50 機率才清，可能久久不清；意見回饋沒有保存期限）：
@@ -1791,9 +1860,10 @@ def auth_callback():
         if _st0.get("disabled") or _suspended(_st0):
             record_login(sub, claims.get("email", ""), False, "disabled")
             return redirect("/?login=banned")
-        upsert_member(sub, claims.get("email", ""), (claims.get("name") or "")[:40])
+        with _must():
+            upsert_member(sub, claims.get("email", ""), (claims.get("name") or "")[:40])
     except Exception as e:
-        logger.warning(f"auth_callback: {e}")
+        logger.warning(f"auth_callback: {type(e).__name__}")
         return redirect("/?login=failed")
     # ★ 2026-12-06（Codex MEDIUM）：登入 cookie 一定要綁定帳號世代；讀不到會員列（資料庫暫時錯誤等）就走登入失敗，
     # 不發一張下一個請求必定被拒絕的 cookie 卻顯示「登入成功」。
@@ -1816,8 +1886,10 @@ def auth_callback():
         if not tok:   # 稽核紀錄要和使用者看到的結果一致（Codex 第 3 輪）
             record_login(sub, claims.get("email", ""), False, "sign_failed")
             return redirect("/?login=failed")
-        record_login(sub, claims.get("email", ""), True, "ok")
-        record_consent(sub)
+        # 12/27：同意紀錄與登入紀錄都寫成了才發 cookie；任一沒寫成就請本人重試（12/27 審查）
+        if not (record_consent(sub) and record_login(sub, claims.get("email", ""), True, "ok")):
+            record_login(sub, claims.get("email", ""), False, "record_failed")
+            return redirect("/?login=retry")
     except Exception as e:
         logger.warning(f"auth_callback record: {type(e).__name__}")
         return redirect("/?login=failed")
@@ -1835,34 +1907,53 @@ def auth_callback():
 
 def _end_admin_login(resp, everywhere: bool = False):
     """★ 12/26：後台登入是掛在 Google 登入上的第二層，Google 登出時一起在伺服器端作廢（原本會留到自己過期）。
-    everywhere=True（站主按「登出所有裝置」）＝所有後台登入都作廢。失敗只記錄，不擋登出。"""
+    everywhere=True（站主按「登出所有裝置」）＝所有後台登入都作廢。回傳有沒有確定作廢（12/27：沒作廢成不可回報登出成功）。"""
     try:
         import admin_auth
         if not admin_auth.REQUIRED:
-            return
+            return True
+        if resp is not None:
+            resp.delete_cookie(admin_auth.COOKIE, path="/")
         if everywhere:
-            admin_auth.revoke_all()
-        else:
-            admin_auth.revoke(request.cookies.get(admin_auth.COOKIE, ""))
-        resp.delete_cookie(admin_auth.COOKIE, path="/")
+            return bool(admin_auth.revoke_all())
+        return admin_auth.revoke(request.cookies.get(admin_auth.COOKIE, "")) != "unknown"
     except Exception as e:
-        logger.warning(f"end_admin_login: {type(e).__name__}")
+        logger.error(f"end_admin_login: {type(e).__name__}")
+        return False
+
+
+def _logout_failed(code: str, msg: str):
+    r = jsonify({"ok": False, "code": code, "error": msg})
+    r.status_code = 503
+    r.headers["Cache-Control"] = "no-store"
+    r.headers["Retry-After"] = "10"
+    return r
 
 
 @bp.route("/auth/logout", methods=["POST"])
 def auth_logout():
     if request.headers.get("X-TS") != "1":
         return jsonify({"error": "請求來源不正確"}), 403
+    done = revoke_cookie(request.cookies.get(COOKIE, ""))      # 12/27：最重要的先做，不排在別的查詢後面
     # 2026-12-24 交易安全中心：綁在這一次會員登入上的交易登入一起在伺服器端作廢（不只刪瀏覽器 cookie）
     try:
         import trading_auth
-        trading_auth.revoke_member_bind(request.cookies.get(COOKIE, ""))
+        done = trading_auth.revoke_member_bind(request.cookies.get(COOKIE, "")) is not False and done
     except Exception as e:
-        logger.warning(f"auth_logout trading revoke: {type(e).__name__}")
-    revoke_cookie(request.cookies.get(COOKIE, ""))
+        logger.error(f"auth_logout trading revoke: {type(e).__name__}")
+        done = False
     resp = jsonify({"ok": True})
+    done = _end_admin_login(resp) and done
+    if not done:                         # 伺服器端沒有全部作廢：這台照樣登出，但不可回報成功
+        resp = _logout_failed("logout_incomplete",
+                              "這台裝置已登出，但伺服器端的登出紀錄還沒寫成，其他裝置可能還沒登出。"
+                              "請幾分鐘後重新登入，再按一次「登出所有裝置」。")
+        try:
+            import admin_auth
+            resp.delete_cookie(admin_auth.COOKIE, path="/")
+        except Exception:
+            pass
     resp.delete_cookie(COOKIE, path="/")
-    _end_admin_login(resp)
     return resp
 
 
@@ -1871,11 +1962,15 @@ def auth_logout_all():
     """登出所有裝置：把會員的工作階段版本 +1，之前發出的所有登入 cookie 立刻失效。"""
     if request.headers.get("X-TS") != "1":
         return jsonify({"error": "請求來源不正確"}), 403
-    m = current_member()
+    try:
+        m = current_member()
+        if m:
+            _sec_write("INSERT INTO member_status (sub, disabled, sess_ver, login_count) VALUES (?, 0, 1, 0) "
+                       "ON CONFLICT (sub) DO UPDATE SET sess_ver=member_status.sess_ver+1", (m["sub"],))
+    except Exception as e:               # 12/27：一台都沒登出 → 留著這台的登入，才能再按一次
+        logger.error(f"auth_logout_all: {type(e).__name__}")
+        return _logout_failed("logout_all_failed", "登出沒有完成，所有裝置（包含這台）都還在登入中，請稍後再按一次。")
     if m:
-        with _store()._conn() as conn:
-            conn.execute("INSERT INTO member_status (sub, disabled, sess_ver, login_count) VALUES (?, 0, 1, 0) "
-                         "ON CONFLICT (sub) DO UPDATE SET sess_ver=member_status.sess_ver+1", (m["sub"],))
         invalidate_member(m["sub"])
         try:   # 12/26 登入偵測：登出所有裝置＝懷疑被冒用 → 常用裝置紀錄清空、重新學習
             import login_watch
@@ -1884,8 +1979,10 @@ def auth_logout_all():
             pass
     resp = jsonify({"ok": True})
     resp.delete_cookie(COOKIE, path="/")
-    if m:
-        _end_admin_login(resp, everywhere=is_owner(m))
+    if m and not _end_admin_login(resp, everywhere=is_owner(m)):
+        resp = _logout_failed("logout_incomplete", "所有裝置的網站登入已登出，但後台登入還沒確定作廢。"
+                              "請重新登入，到「系統工具 → 資安」再按一次登出所有後台登入。")
+        resp.delete_cookie(COOKIE, path="/")
     return resp
 
 
@@ -2005,7 +2102,7 @@ def admin_member_status():
     if is_owner(target):
         return jsonify({"error": "不能停權站主帳號"}), 400
     # 恢復（disabled=0）時一併清掉暫時停權的到期時間，避免「解除了永久停權卻還卡在暫時停權」。
-    with _store()._conn() as conn:
+    with _must(), _store()._conn() as conn:
         conn.execute("INSERT INTO member_status (sub, disabled, sess_ver, login_count, disabled_until) VALUES (?, ?, ?, 0, NULL) "
                      "ON CONFLICT (sub) DO UPDATE SET disabled=EXCLUDED.disabled"
                      # 2026-12-06（Codex）：停權時一併作廢既有登入，解除停權後須重新登入，舊 cookie 不會自動恢復
@@ -2038,7 +2135,7 @@ def admin_member_suspend():
     if is_owner(target):
         return jsonify({"error": "不能停權站主帳號"}), 400
     until = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat()
-    with _store()._conn() as conn:
+    with _must(), _store()._conn() as conn:
         conn.execute("INSERT INTO member_status (sub, disabled, sess_ver, login_count, disabled_until) VALUES (?, 0, 1, 0, ?) "
                      "ON CONFLICT (sub) DO UPDATE SET disabled_until=EXCLUDED.disabled_until, "
                      "sess_ver=member_status.sess_ver+1", (sub, until))   # 暫時停權也作廢既有登入（同上）
@@ -2059,7 +2156,7 @@ def admin_member_logout():
     sub = str(json_body().get("sub") or "")
     if not get_member(sub):
         return jsonify({"error": "找不到會員"}), 404
-    with _store()._conn() as conn:
+    with _must(), _store()._conn() as conn:
         conn.execute("INSERT INTO member_status (sub, disabled, sess_ver, login_count) VALUES (?, 0, 1, 0) "
                      "ON CONFLICT (sub) DO UPDATE SET sess_ver=member_status.sess_ver+1", (sub,))
     invalidate_member(sub)
@@ -2113,7 +2210,7 @@ def delete_member_data(sub: str):
     # 停權中的帳號保留 member_status 這一列（只有 sub 與停權旗標，沒有 email／姓名等個資），並讓舊登入失效。
     keep_ban = effective_disabled(status_of(sub))
     try:
-        with _store()._conn() as conn:
+        with _must(), _store()._conn() as conn:
             for tbl in MEMBER_TABLES:
                 if keep_ban and tbl == "member_status":
                     conn.execute("UPDATE member_status SET sess_ver=sess_ver+1, login_count=0 WHERE sub=?", (sub,))
@@ -2160,14 +2257,15 @@ def my_account_delete():
 TERMS_VERSION = "2026-12-27"      # 12/27：補上個股筆記、持股成本、圖表範本，並更正「畫面偏好存在哪裡」；legal.html 內容有改就要換版本（有測試）。12/26：隱私說明補上登入安全資料與 cookie 清單、條款補上禁止 AI 訓練與轉售；登入前要先勾選同意
 
 
-def record_consent(sub: str):
+def record_consent(sub: str) -> bool:
+    """同意條款的紀錄。回傳有沒有寫成；沒寫成就不可讓這次登入完成（見 auth_callback）。"""
     try:
-        ensure_tables()
-        with _store()._conn() as conn:
-            conn.execute("INSERT INTO member_consent (sub, ver, at) VALUES (?, ?, ?) ON CONFLICT (sub, ver) DO NOTHING",
-                         (sub, TERMS_VERSION, _now()))
+        _sec_write("INSERT INTO member_consent (sub, ver, at) VALUES (?, ?, ?) ON CONFLICT (sub, ver) DO NOTHING",
+                   (sub, TERMS_VERSION, _now()))
+        return True
     except Exception as e:
-        logger.warning(f"record_consent: {e}")
+        logger.error(f"record_consent 寫入失敗: {type(e).__name__}")
+        return False
 
 
 # ───────── 路由：自選股 ─────────

@@ -479,7 +479,7 @@ _KEEP_5XX_BODY = ("/api/public/heartbeat",)
 _SAFE_5XX_CODES = frozenset({"revoke_failed", "positions_unreadable", "report_save_failed", "admin_logout_failed",
                               "report_unreadable",    # report_unreadable：UI5 審查 12/06，前端據此顯示「報告讀取失敗」
                               "load_pending",         # load_pending：12/20 外部來源慢、背景仍在讀，前端顯示可重試狀態
-                              "auth_unavailable", "db_unavailable",   # 12/27 資料庫暫時讀不到：前端保留登入畫面、自動再試
+                              "auth_unavailable", "db_unavailable", "logout_incomplete", "logout_all_failed",   # 12/27 資料庫暫時讀不到：前端保留登入畫面、自動再試
                               "seed_unreadable", "audit_failed",   # 12/24 交易安全中心：固定代碼，前端顯示對應處理方式
                               "stepup_unavailable"})  # 12/27 兩步驟驗證：關卡讀不到狀態，操作沒有執行
 # 個人資料端點（自選股、本人公告、通知中心）：日誌只記路徑與狀態碼，不記回應內容（2026-12-03 自選股隱私）
