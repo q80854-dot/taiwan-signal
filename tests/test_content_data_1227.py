@@ -478,3 +478,28 @@ def test_instrument_endpoint_carries_events_and_revenue_amount(cl, monkeypatch):
     assert j["event"] == {"kind": "news"} and j["events_unavailable"] == ["除權息"]
     a = j["fin_series"]["revenue_amount"]
     assert a[-1]["revenue"] == 13955298 and a[-1]["own"] is True
+
+
+def test_intraday_volume_is_never_stored_as_official(monkeypatch):
+    """盤中快照的量還沒走完，不可存成當天官方量；收盤後數字變了要更新，沒變不重存。"""
+    import state_store
+    import stock_universe as su
+    saved = []
+    monkeypatch.setattr(state_store.store, "upsert_official_volumes", lambda rows: saved.append(rows))
+    monkeypatch.setattr(su, "_ov_persisted", {})
+    monkeypatch.setattr(su, "_today_if_pre_close", lambda: None)
+
+    def rows(vol, **kw):
+        return [{"code": str(1000 + i), "market": "TSE", "quote_date": "2026-12-24", "volume_lots": vol, **kw} for i in range(300)]
+    su._persist_official_volumes(rows(5, intraday_base=True))
+    su._persist_official_volumes(rows(5, phase_unknown=True))
+    su._persist_official_volumes(rows(5, live=True))
+    assert saved == []
+    su._persist_official_volumes(rows(9))
+    su._persist_official_volumes(rows(9))
+    assert len(saved) == 1
+    su._persist_official_volumes(rows(10))
+    assert len(saved) == 2 and saved[1][0][2] == 10
+    monkeypatch.setattr(su, "_today_if_pre_close", lambda: "2026-12-24")
+    su._persist_official_volumes(rows(11))
+    assert len(saved) == 2

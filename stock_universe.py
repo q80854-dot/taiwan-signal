@@ -1851,23 +1851,25 @@ def get_official_bar(code: str) -> Optional[Dict]:
     return bar
 
 
-_ov_persisted = set()
+_ov_persisted = {}     # (市場, 日期) → (檔數, 總張數)
 
 
 def _persist_official_volumes(universe):
-    """把官方日行情的成交量（張）依日期存起來（每個市場每個交易日只存一次），讓 K 線的成交量用官方數字。"""
+    """把官方日行情的成交量（張）依日期存起來，讓 K 線的成交量用官方數字。內容沒變就不重存。
+    2026-12-27：盤中快照的量還沒走完，不可存成當天官方量；同一天後來拿到不同的數字（盤後定價、官方更正）要更新。"""
     try:
         by = {}
         for s in universe:
             d, m = s.get("quote_date"), s.get("market")
-            if d and m and s.get("volume_lots") is not None:
+            if d and m and s.get("volume_lots") is not None and _is_final_row(s) and quote_phase(s) == "close":
                 by.setdefault((m, d), []).append((s["code"], d, s["volume_lots"]))
         from state_store import store
         for k, rows in by.items():
-            if k in _ov_persisted or len(rows) < 300:
+            sig = (len(rows), sum(r[2] for r in rows))
+            if _ov_persisted.get(k) == sig or len(rows) < 300:
                 continue
             store.upsert_official_volumes(rows)
-            _ov_persisted.add(k)
+            _ov_persisted[k] = sig
             logger.info(f"官方成交量已存檔：{k[0]} {k[1]} {len(rows)} 檔")
     except Exception as e:
         logger.warning(f"_persist_official_volumes: {e}")
