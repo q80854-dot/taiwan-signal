@@ -22,7 +22,14 @@ logger = logging.getLogger(__name__)
 
 # 背景抓取用的執行緒：來源全部卡住時最多佔 6 條（每份資料只佔一條）；網頁執行緒（gunicorn 12 條）不再陪等。
 _POOL = _cf.ThreadPoolExecutor(max_workers=6, thread_name_prefix="rb")
+# 12/27：背景組裝（web_job）裡面再去等的來源，改用另一組執行緒。原本共用同一組：6 份組裝同時卡住時，
+# 它們自己要等的來源永遠排不進去，其他端點的來源也跟著排隊。
+_SRC_POOL = _cf.ThreadPoolExecutor(max_workers=6, thread_name_prefix="rb-src")
 _INFLIGHT: dict = {}          # key -> Future（進行中）
+_BEGAN: dict = {}             # key -> 開始時間（單調時鐘）
+# 12/27：同一份資料已經抓了超過這次願意等的時間（來源多半卡住了）→ 後到的請求最多再等這麼久。
+# 原本每個人都從頭等滿 budget 秒，來源一卡住，人一多就把網頁執行緒占滿。
+JOIN_LATE_S = 1.0
 _LOCK = threading.Lock()
 STATS = {"started": 0, "joined": 0, "pending": 0, "last_pending": None}
 # 等待上限的倍數。正式環境 1；測試夾具（tests/conftest.py）把既有功能測試設成很大，讓它們照舊拿到完整結果
@@ -69,6 +76,7 @@ def _drop(key, fut):
     with _LOCK:
         if _INFLIGHT.get(key) is fut:
             _INFLIGHT.pop(key, None)
+            _BEGAN.pop(key, None)
 
 
 def _start(key: str, fn):
@@ -78,8 +86,9 @@ def _start(key: str, fn):
         if f is not None and not f.done():
             STATS["joined"] += 1
             return f, False
-        f = _POOL.submit(fn)
+        f = (_SRC_POOL if _WEB.get() else _POOL).submit(fn)
         _INFLIGHT[key] = f
+        _BEGAN[key] = time.monotonic()
         STATS["started"] += 1
     f.add_done_callback(lambda _f, _k=key: _drop(_k, _f))
     return f, True
@@ -101,6 +110,8 @@ def run(key: str, fn, budget: float, join_budget: float = None):
     t0 = time.time()
     f, new = _start(key, fn)
     wait = (budget if (new or join_budget is None) else join_budget) * SCALE
+    if not new and time.monotonic() - _BEGAN.get(key, time.monotonic()) > budget * SCALE:
+        wait = min(wait, JOIN_LATE_S * SCALE)
     try:
         return f.result(timeout=max(0.0, wait))
     except _cf.TimeoutError:

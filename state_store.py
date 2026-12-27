@@ -20,6 +20,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Optional, Any
 from config import SYSTEM
+import db_guard
 
 logger = logging.getLogger(__name__)
 
@@ -191,10 +192,11 @@ if USE_PG:
 class _CursorShim:
     """讓呼叫端可以繼續用 conn.execute(...)（沿用 SQLite 的寫法），
     內部依後端轉成 psycopg2 的 cursor.execute(...)，並把 '?' 佔位符轉成 '%s'。"""
-    def __init__(self, raw, is_pg: bool):
+    def __init__(self, raw, is_pg: bool, tx: "Optional[_PgTx]" = None):
         self._raw = raw          # sqlite3.Connection 或 psycopg2 cursor
         self._pg = is_pg
         self._pid = os.getpid()
+        self._tx = tx            # 12/27：網頁查詢上限與「連線剛斷」的處理（只有 Postgres）
 
     def _same_process(self):
         # 12/06 F-02（Codex）：fork 前借出的連線不在子程序送 SQL（會和父程序搶同一條連線）
@@ -222,13 +224,37 @@ class _CursorShim:
                 except Exception:
                     pass        # DDL 失敗後交易已中止，這句也會失敗；交易會整筆 rollback，不影響下一筆
 
+    def _guard(self, send, sql: str, ddl: bool = False):
+        """送出一句 SQL（12/27）。
+        ① 這條連線剛用過、取出時沒有問資料庫還在不在（見 _checkout），而這是交易的第一句：
+           - 讀取（SELECT）：直接送；若連線其實已斷，換一條新的重送一次（前面什麼都沒做過，重讀不會改變任何資料）。
+           - 其他（寫入、建表）：先確認連線還活著才送，斷了就先換連線。寫入一旦送出就不會再送第二次。
+        ② 網頁請求另有時間上限（db_guard）：資料庫端取消；完全沒有回應時由看門狗切斷。"""
+        tx = self._tx
+        if tx is None:
+            return send("")
+        first, tx.started = not tx.started, True
+        read = sql.lstrip()[:7].upper().startswith("SELECT")
+        if first and tx.unchecked and not read:
+            tx.unchecked = False
+            if not _conn_alive_in(tx.conn, tx.web):
+                self._raw = tx.renew()
+        try:
+            tx.send(send, ddl)
+        except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
+            if isinstance(e, psycopg2.extensions.QueryCanceledError) or tx.fired or not (first and read and tx.unchecked) \
+                    or self._pid != os.getpid():
+                raise
+            self._raw = tx.renew()
+            tx.send(send, ddl)
+
     def execute(self, sql: str, params: tuple = ()):
         if self._pg:
             self._same_process()
             if self._is_ddl(sql):
-                self._run_ddl(sql.replace("?", "%s"), params)
+                self._guard(lambda pre: self._run_ddl(sql.replace("?", "%s"), params), sql, ddl=True)
             else:
-                self._raw.execute(sql.replace("?", "%s"), params)
+                self._guard(lambda pre: self._raw.execute(pre + sql.replace("?", "%s"), params), sql)
             return self._raw
         return self._raw.execute(sql, params)
 
@@ -237,9 +263,9 @@ class _CursorShim:
         if self._pg:
             self._same_process()
             if self._is_ddl(sql, force=True):              # executescript 只用於建表／建索引
-                self._run_ddl(sql)
+                self._guard(lambda pre: self._run_ddl(sql), sql, ddl=True)
             else:
-                self._raw.execute(sql)
+                self._guard(lambda pre: self._raw.execute(pre + sql), sql)
         else:
             self._raw.executescript(sql)
 
@@ -304,6 +330,16 @@ if hasattr(os, "register_at_fork"):
     os.register_at_fork(after_in_child=_after_fork_in_child)
 
 
+# 開機時資料庫連不上，最多重試多久（秒）。gunicorn 啟動逾時是 120 秒，要留時間給後面的匯入。
+DB_BOOT_RETRY_S = _env_int("DB_BOOT_RETRY_S", 70, 0, 90)
+
+
+def _db_not_ready(e) -> bool:
+    """開機時值得再試的錯誤：連不上、連線中斷、正在啟動或切換（唯讀）。"""
+    return (isinstance(e, (psycopg2.OperationalError, psycopg2.InterfaceError))
+            or str(getattr(e, "pgcode", "") or "") in ("25006", "57P01", "57P02", "57P03"))
+
+
 def _session_options(base: str = "") -> str:
     """F-02：本服務連線的 Postgres 參數（libpq options）。保留連線字串裡原有的 options。"""
     opts = [base.strip()] if (base or "").strip() else []
@@ -323,6 +359,8 @@ def _new_pg_conn():
     opts = _session_options(base)
     if opts:
         kw["options"] = opts
+    if getattr(_STMT_TLS, "connect_s", None):       # 12/27：網頁請求與開機重試用較短的連線逾時（見 _checkout、_init_db）
+        kw["connect_timeout"] = int(_STMT_TLS.connect_s)
     return psycopg2.connect(DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor, **kw)
 
 
@@ -337,7 +375,7 @@ def _open_new(deadline: float):
                 left = deadline - _t.monotonic()
                 if left <= 0:
                     raise psycopg2.OperationalError(
-                        f"資料庫連線數已達上限 {PG_MAX_OPEN}，等候 {PG_OPEN_WAIT_S} 秒仍無空位")
+                        f"資料庫連線數已達上限 {PG_MAX_OPEN}，等候期限內仍無空位")
                 _pool_cv.wait(left)
             if _idle:
                 return None                         # 等待期間有人放回閒置連線：回頭去拿那一條
@@ -397,6 +435,18 @@ def _conn_alive(c) -> bool:
         return False
 
 
+def _conn_alive_in(c, web) -> bool:
+    """網頁請求（web 有值）的存活檢查另有短上限：對方完全不回應時不陪等，並讓接下來幾秒的網頁請求直接失敗。"""
+    if web is None:
+        return _conn_alive(c)
+    with db_guard.watch(c, db_guard.WEB_PING_S) as w:
+        alive = _conn_alive(c)
+    if w.fired:
+        db_guard.failed("存活檢查逾時")
+        raise psycopg2.OperationalError("資料庫沒有回應")
+    return alive
+
+
 def _close_quiet(c):
     try:
         c.close()
@@ -419,11 +469,18 @@ def statement_timeout(ms: int):
         _STMT_TLS.ms = prev
 
 
-def _checkout():
-    """從閒置池拿一條可用連線；沒有就新開（受 PG_MAX_OPEN 總數上限）。連不上資料庫時照舊拋出 OperationalError。"""
+# 12/27 穩定度：放回不到這麼久的連線，取出時不再問一次資料庫還在不在（每次讀寫因此少一次往返；資料庫離得遠或變慢時差很多）。
+# 改看本機網路端：對方已關閉就看得出來；看不出來的（剛好在這一刻斷）由 _CursorShim._guard 處理。
+PG_SKIP_CHECK_S = 5.0
+
+
+def _checkout(web=None):
+    """從閒置池拿一條可用連線；沒有就新開（受 PG_MAX_OPEN 總數上限）。連不上資料庫時照舊拋出 OperationalError。
+    回傳 (連線, 是否略過了存活檢查)。web：網頁請求的查詢上限秒數（None＝排程、掃描，照原本的等待時間）。"""
     global _pool_pid, _open_n
     import time as _t
-    deadline = _t.monotonic() + PG_OPEN_WAIT_S             # 整次取用共用一個截止時間（被喚醒後沒搶到也不重算）
+    deadline = _t.monotonic() + (PG_OPEN_WAIT_S if web is None else min(PG_OPEN_WAIT_S, db_guard.WEB_OPEN_WAIT_S))
+    # 整次取用共用一個截止時間（被喚醒後沒搶到也不重算）
     while True:
         with _pool_lock:
             if _pool_pid != os.getpid():            # 保險：沒經過 register_at_fork 的 fork
@@ -431,19 +488,143 @@ def _checkout():
                 _idle.clear()
                 _open_n = 0
                 _pool_pid = os.getpid()
-            c = _idle.pop()[0] if _idle else None
+            c, put_at = _idle.pop() if _idle else (None, 0.0)
         if c is None:
-            c = _open_new(deadline)
+            c = _open_web(deadline) if web is not None else _open_new(deadline)
             if c is None:
                 continue                            # 等待期間有閒置連線被放回，回頭取用
-            return c
+            return c, False
         if c.closed:
             _discard(c)
             continue
-        if not _conn_alive(c):
+        if 0 <= _t.time() - put_at < PG_SKIP_CHECK_S and db_guard.quiet(c):
+            return c, True
+        try:
+            alive = _conn_alive_in(c, web)
+        except psycopg2.OperationalError:
+            _discard(c)
+            raise
+        if not alive:
             _discard(c)
             continue
-        return c
+        return c, False
+
+
+def _open_web(deadline: float):
+    """網頁請求開新連線：逾時較短；連不上就讓接下來幾秒的網頁請求直接失敗（見 db_guard）。"""
+    _STMT_TLS.connect_s = db_guard.WEB_CONNECT_S
+    try:
+        return _open_new(deadline)
+    except psycopg2.OperationalError as e:
+        if "已達上限" not in str(e):                       # 連線數滿了不算資料庫故障
+            db_guard.failed("開不了連線")
+        raise
+    finally:
+        _STMT_TLS.connect_s = None
+
+
+class _PgTx:
+    """一次 _conn() 區塊用到的連線與狀態（12/27）。"""
+
+    def __init__(self, web):
+        self.web = web                  # 網頁請求的單一查詢上限（秒）；None＝不設限
+        self.started = False            # 這筆交易送過 SQL 沒有
+        self.limited = False            # 資料庫端的查詢上限設了沒有
+        self.fired = False              # 看門狗切斷過
+        self.conn, self.unchecked = _checkout(web)
+        self.cur = None
+
+    def open_cursor(self):
+        self.cur = self.conn.cursor()
+        if getattr(_STMT_TLS, "ms", None):
+            self.cur.execute(f"SET LOCAL statement_timeout = {int(_STMT_TLS.ms)}")
+        if PG_LOCK_TIMEOUT_MS and (getattr(_STMT_TLS, "no_lock_timeout", False)
+                                   or getattr(_STMT_TLS, "critical", False)):
+            self.cur.execute("SET LOCAL lock_timeout = 0")       # F-02：啟動建表、租約與推播去重維持原本的等鎖行為
+        return self.cur
+
+    def renew(self):
+        """這條連線其實已經斷了、而交易還沒做過任何事：丟掉，換一條確認過的。"""
+        old, self.conn = self.conn, None
+        _close_cursor(self.cur)
+        self.cur = None
+        _discard(old)
+        while True:
+            c, unchecked = _checkout(self.web)
+            if unchecked:                           # 同一批剛放回的連線多半一起斷了：這次一定要確認
+                try:
+                    alive = _conn_alive_in(c, self.web)
+                except psycopg2.OperationalError:
+                    _discard(c)
+                    raise
+                if not alive:
+                    _discard(c)
+                    continue
+            break
+        self.conn, self.unchecked, self.limited = c, False, False
+        return self.open_cursor()
+
+    def send(self, fn, ddl: bool):
+        """fn(前綴)：送出一句 SQL。上限和這筆交易的第一句一起送（同一次往返），建表不設（可能要等別的實例的鎖）。"""
+        if self.web is None:
+            return fn("")
+        pre = "" if (ddl or self.limited or getattr(_STMT_TLS, "ms", None)) else \
+            f"SET LOCAL statement_timeout = {int(self.web * 1000)}; "
+        with db_guard.watch(self.conn, (max(self.web, 20.0) if ddl else self.web) + db_guard.WEB_GRACE_S) as w:
+            try:
+                fn(pre)
+                self.limited = self.limited or bool(pre)
+            except psycopg2.extensions.QueryCanceledError:
+                if not getattr(_STMT_TLS, "ms", None):
+                    db_guard.mark_slow()
+                raise
+            except psycopg2.Error:
+                if w.fired:
+                    self.fired = True
+                    db_guard.failed("查詢沒有回應")
+                raise
+        db_guard.ok()
+
+    def commit(self):
+        if self.web is None or not self.started:
+            return self.conn.commit()
+        with db_guard.watch(self.conn, self.web + db_guard.WEB_GRACE_S) as w:
+            try:
+                self.conn.commit()
+            except psycopg2.Error:
+                if w.fired:
+                    self.fired = True
+                    db_guard.failed("寫入確認沒有回應")
+                raise
+
+    def rollback(self):
+        if self.web is None:
+            return self.conn.rollback()
+        with db_guard.watch(self.conn, db_guard.WEB_PING_S):
+            self.conn.rollback()
+
+
+def _close_cursor(cur):
+    try:
+        cur.close()
+    except Exception:
+        pass
+
+
+def _web_gate():
+    """網頁請求要用資料庫時的查詢上限（秒）；不是網頁請求、或租約／推播去重等關鍵路徑回 None（不設限）。
+    剛確認資料庫沒有回應、或同一個請求前面已經有查詢逾時／連不上：直接拋 OperationalError，不再陪等。"""
+    web = db_guard.web_limits()
+    if getattr(_STMT_TLS, "critical", False):
+        # 關鍵路徑不設限；唯一例外：網頁請求裡、而且這個請求剛確認過資料庫用不了 → 立刻走原本的「資料庫出錯」分支
+        # （租約＝error、推播去重＝放行），結果和再等 10 秒開連線一樣，只是不占著網頁執行緒。排程不會走到這裡。
+        if web is not None and db_guard.request_gave_up():
+            raise psycopg2.OperationalError("資料庫暫時沒有回應，稍後再試")
+        return None
+    if web is not None and (db_guard.request_gave_up() or db_guard.refuse_now()):
+        db_guard.mark_down()
+        raise psycopg2.OperationalError("資料庫暫時沒有回應，稍後再試")
+    return web
 
 
 def _checkin(c, broken: bool):
@@ -484,39 +665,42 @@ class StateStore:
             # connect() 會無限等待，卡到 gunicorn 120s 逾時把唯一 worker 殺掉（全站中斷）。
             # 10 秒遠大於 Render 內網正常連線時間（<1 秒）；不設 statement_timeout，避免砍掉合法的批次寫入。
             # ★ 2026-12-03：改從連線池取用（見 _checkout），用完 commit/rollback 後放回；連線壞了就丟掉不放回。
-            raw_conn = _checkout()
+            # ★ 2026-12-27 穩定度：網頁請求另有連線與查詢上限（db_guard），剛用過的連線不重複做存活檢查（_checkout）。
+            web = _web_gate()
+            try:
+                tx = _PgTx(web)
+            except Exception as e:
+                if db_guard.is_down_error(e):
+                    db_guard.mark_down()
+                raise
             _pid0 = os.getpid()
             broken = False
-            cur = None
             try:
-                cur = raw_conn.cursor()         # F-02：建立 cursor 失敗也要經過下面的清理，連線額度才不會漏掉
-                if getattr(_STMT_TLS, "ms", None):
-                    cur.execute(f"SET LOCAL statement_timeout = {int(_STMT_TLS.ms)}")
-                if PG_LOCK_TIMEOUT_MS and (getattr(_STMT_TLS, "no_lock_timeout", False)
-                                           or getattr(_STMT_TLS, "critical", False)):
-                    cur.execute("SET LOCAL lock_timeout = 0")       # F-02：啟動建表、租約與推播去重維持原本的等鎖行為
-                yield _CursorShim(cur, True)
+                yield _CursorShim(tx.open_cursor(), True, tx)    # F-02：建立 cursor 失敗也要經過下面的清理，連線額度才不會漏掉
                 if os.getpid() == _pid0:            # fork 後的子程序不對父程序的連線送 commit／rollback
-                    raw_conn.commit()
+                    tx.commit()
             except BaseException as e:
                 if isinstance(e, (psycopg2.OperationalError, psycopg2.InterfaceError)) and \
                         not isinstance(e, psycopg2.extensions.QueryCanceledError):
                     broken = True       # 查詢逾時被取消：下面 rollback 成功就能放回池，失敗才丟
-                try:
-                    if os.getpid() == _pid0:
-                        raw_conn.rollback()
-                except Exception:
-                    broken = True
+                    db_guard.mark_down()
+                if tx.conn is not None:             # None：換連線時就連不上，已經沒有連線要收
+                    try:
+                        if os.getpid() == _pid0:
+                            tx.rollback()
+                    except Exception:
+                        broken = True
                 raise
             finally:
-                if cur is None:
+                if tx.cur is None:
                     broken = True
                 else:
                     try:
-                        cur.close()
+                        tx.cur.close()
                     except Exception:
                         broken = True
-                _checkin(raw_conn, broken)
+                if tx.conn is not None:
+                    _checkin(tx.conn, broken or tx.fired)
         else:
             raw_conn = sqlite3.connect(DB_PATH, check_same_thread=False)
             raw_conn.row_factory = sqlite3.Row
@@ -527,6 +711,37 @@ class StateStore:
                 raw_conn.close()
 
     def _init_db(self):
+        """開機建表。★ 2026-12-27：資料庫剛好在重啟或維護時，原本第一次連不上就讓整個程序結束，平台再重開、再失敗，
+        站台要多等好幾輪。改成有限次數重試（間隔 1、2、4、8 秒…，總共約 DB_BOOT_RETRY_S 秒）；期限內仍不通才照舊拋出、結束程序。
+        重試期間本程序還沒開始服務，不會有「沒有資料庫卻回應正常」的情況。建表語法全部是 IF NOT EXISTS，重跑不影響資料。"""
+        if not USE_PG:
+            return self._init_db_once()
+        import time as _t
+        t0, n = db_guard.boot_started(), 0          # 整個程序只有一份期限：重新匯入本模組不會再等一輪
+        while True:
+            n += 1
+            _STMT_TLS.connect_s = 5                 # 重試期間單次連線別等太久
+            try:
+                self._init_db_once()
+                if n > 1:
+                    logger.warning(f"開機：資料庫已連上（第 {n} 次，等了 {_t.monotonic() - t0:.0f} 秒）")
+                return
+            except psycopg2.Error as e:
+                spent = _t.monotonic() - t0
+                wait = min(8.0, 2.0 ** (n - 1))
+                if not _db_not_ready(e):
+                    raise                           # 語法、權限等錯誤：重試沒有用，照舊立刻失敗
+                if spent + wait > DB_BOOT_RETRY_S:
+                    logger.critical(f"開機失敗：資料庫連不上（試了 {n} 次、共 {spent:.0f} 秒，{type(e).__name__}）。"
+                                    "本程序結束，由平台重新啟動；請確認資料庫服務是否正常")
+                    raise
+                logger.error(f"開機：資料庫還連不上（第 {n} 次，{type(e).__name__}），{wait:.0f} 秒後再試，"
+                             f"最多共 {DB_BOOT_RETRY_S} 秒")
+            finally:
+                _STMT_TLS.connect_s = None
+            _t.sleep(wait)
+
+    def _init_db_once(self):
         with _no_lock_timeout():                    # F-02：啟動建表／加欄位維持原本的等鎖行為
             self._init_db_inner()
 

@@ -786,6 +786,20 @@ def effective_disabled(st: dict) -> bool:
     return bool(st.get("disabled")) or _suspended(st)
 
 
+class AuthUnavailable(RuntimeError):
+    """現在無法確認登入身分（資料庫讀不到）。不是「沒登入」：回 503 請網頁稍後再試，不可放行。"""
+
+
+def auth_unavailable():
+    """無法確認身分時的固定回應：503＋Retry-After＋代碼 auth_unavailable。前端據此保留原本的登入畫面並自動再試；
+    不帶 login_required（那是「請重新登入」的意思）。"""
+    r = jsonify({"error": "暫時無法確認登入狀態，請稍後再試", "code": "auth_unavailable"})
+    r.status_code = 503
+    r.headers["Cache-Control"] = "no-store"
+    r.headers["Retry-After"] = "5"
+    return r
+
+
 _REVOKED = {"loaded": False, "h": {}, "try": 0.0}     # 單次登出作廢的 cookie（雜湊 → 到期時間）；單一 worker
 
 
@@ -795,18 +809,22 @@ def _cookie_h(tok: str) -> str:
 
 def _is_revoked(tok: str) -> bool:
     """2026-12-24 資安 PR-B：單次登出後，這張 cookie 在伺服器端也作廢（原本只刪瀏覽器裡的，複製出去的副本還能用 30 天）。
-    名單啟動後第一次用到時從資料庫載入一次（之後登出直接加進記憶體）；載入失敗不擋登入（下一次請求再載），
-    其餘的身分檢查（簽章、期限、停權、登出全部裝置）照常有效。"""
+    名單啟動後第一次用到時從資料庫載入一次（之後登出直接加進記憶體）。
+    ★ 2026-12-27：載入失敗改為「無法確認身分」（丟出例外，端點回 503、網頁自動再試）。原本是先放行、30 秒後再載，
+    等於資料庫不通的那段時間，已登出作廢的 cookie 又能用；權限檢查做不了就不放行。"""
     now = time.time()
-    if not _REVOKED["loaded"] and now - _REVOKED["try"] >= 30:
-        _REVOKED["try"] = now
+    if not _REVOKED["loaded"]:
         try:
+            ensure_tables()
             with _store()._conn() as conn:
                 rows = conn.execute("SELECT h, exp FROM member_revoked WHERE exp > ?", (int(now),)).fetchall()
             _REVOKED["h"].update({dict(r)["h"]: int(dict(r)["exp"]) for r in rows})
             _REVOKED["loaded"] = True
         except Exception as e:
-            logger.warning(f"member_revoked 載入失敗，稍後再試: {type(e).__name__}")
+            if now - _REVOKED["try"] >= 30:            # 每 30 秒最多記一行
+                _REVOKED["try"] = now
+                logger.warning(f"member_revoked 載入失敗，暫時無法確認身分: {type(e).__name__}")
+            raise AuthUnavailable("登出作廢名單讀不到") from e
     return _cookie_h(tok) in _REVOKED["h"]
 
 
@@ -990,7 +1008,11 @@ def login_required(f):
     def w(*a, **k):
         if not enabled():
             return jsonify({"error": "尚未啟用會員登入"}), 503
-        m = current_member()
+        try:
+            m = current_member()
+        except Exception as e:
+            logger.warning(f"login_required: {type(e).__name__}")
+            return auth_unavailable()
         if not m:
             return jsonify({"error": "請先登入", "login": True}), 401
         if request.method in ("POST", "PUT", "DELETE") and request.headers.get("X-TS") != "1":
@@ -1178,13 +1200,11 @@ def gate():
         # ★ 資安（2026-11-09）：認證過程發生例外時改為 fail-closed——對受保護的 /api/ 路徑
         # （非開放清單）一律擋下（503），不再無聲 return None＝放行。原本的 fail-open 會在
         # 資料庫/驗證服務出錯時讓受保護 API 被放行。靜態頁與開放路徑不受影響。
+        # 12/27：回應改用 auth_unavailable（與「沒登入」分開，網頁不會像被登出）。
         try:
             p = request.path
             if p.startswith("/api/") and not p.startswith(_OPEN_PATHS):
-                r = jsonify({"error": "暫時無法驗證身分，請稍後再試", "login_required": True})
-                r.status_code = 503
-                r.headers["Cache-Control"] = "no-store"
-                return r
+                return auth_unavailable()
         except Exception:
             pass
         return None
@@ -1580,7 +1600,9 @@ def api_me():
     try:
         m = current_member()
     except Exception as e:
-        logger.warning(f"/api/me: {e}")
+        # 12/27：原本回 200＋user:null，網頁會當成「沒登入」而變成登出畫面。讀不到就照實說讀不到。
+        logger.warning(f"/api/me: {type(e).__name__}")
+        return auth_unavailable()
     u = None
     if m:
         u = {"name": m.get("name") or m.get("email"), "email": m.get("email"), "owner": is_owner(m)}
@@ -1642,9 +1664,10 @@ def auth_callback():
         record_login("", "", False, "no_consent")
         return redirect("/?login=consent")
     try:
+        # 逾時上限：連線 5 秒、讀取 8 秒（12/27，原本各 15 秒）；逾時照舊回「登入失敗，請再試一次」
         r = requests.post(GOOGLE_TOKEN, data={
             "code": code, "client_id": client_id(), "client_secret": _client_secret(),
-            "redirect_uri": _redirect_uri(), "grant_type": "authorization_code"}, timeout=15)
+            "redirect_uri": _redirect_uri(), "grant_type": "authorization_code"}, timeout=(5, 8))
         if r.status_code != 200:
             # 只記錄 Google 回傳的錯誤代碼／描述，不記整包原始回應（資安：避免萬一記到敏感內容）
             try:
@@ -2098,7 +2121,34 @@ def _flags_for(code, market, fx, black):
     return out
 
 
-def build_rows(items, view="quote"):
+_ROWS_WEB_S = 5.0        # 自選股一次請求等外部來源的總上限（秒）；各來源同時在背景抓，不是一段接一段
+
+
+def _left(t0) -> float:
+    return max(0.3, _ROWS_WEB_S - (time.time() - t0))
+
+
+def _web_kick(key, fn):
+    """網頁請求一開始先排進背景（同一份同時只抓一次），不等。"""
+    import req_budget as _rb
+    if _rb.in_request():
+        _rb.kick(key, _rb.web_job(fn))
+
+
+def _web_or(key, fn, budget, fallback, info, what):
+    """網頁請求在背景抓（同一份同時只抓一次），最多等 budget 秒；等不到用 fallback()，並在 info["pending"] 記下哪一項還在讀。
+    不是網頁請求就照舊直接呼叫。"""
+    import req_budget as _rb
+    if not _rb.in_request():
+        return fn()
+    try:
+        return _rb.run(key, _rb.web_job(fn), budget)
+    except _rb.Pending:
+        info.setdefault("pending", []).append(what)
+        return fallback()
+
+
+def build_rows(items, view="quote", info=None):
     """把清單代號補上即時報價、訊號、旗標。報價用 build_live_universe（盤中為官方即時快照）。
 
     view 控制「看盤樣式」要帶哪些額外欄位（像三竹可切換報價／基本／籌碼）：
@@ -2106,15 +2156,28 @@ def build_rows(items, view="quote"):
       - basic：加本益比／殖利率／淨值比，取自 fetch_valuation_map()（全市場一次、已快取）。
       - chips：加「今日三大法人買賣超（張）」，取自 fetch_institutional_flow()（全市場一次、已快取）。
     兩個額外來源都是整個市場一張快取表、每檔只做字典查詢，不逐檔對外抓取，所以切換樣式不會變慢；
-    抓不到就留 None（前端顯示「—」），不以推估或舊值充數。"""
+    抓不到就留 None（前端顯示「—」），不以推估或舊值充數。
+    ★ 2026-12-27：網頁請求等外部來源都有上限。info（選填的 dict）會帶回：
+      flags＝交易限制名單的狀態與日期（pending／unavailable 時不可當成沒有限制）、pending＝這次還沒讀到的項目。"""
+    info = info if info is not None else {}
+    t0 = time.time()
+    import data_fetcher as _df
+    import fundamentals as _fu
+    import market_extras
+    market_extras.kick_web()              # 名單過期就先在背景更新，和下面的行情同時進行
+    if view == "basic":
+        _web_kick("valuation_map", _fu.fetch_valuation_map)
+    elif view in ("chips", "cards"):
+        _web_kick("wl_inst", _df.fetch_institutional_flow)
     from stock_universe import build_live_universe, watch_codes
     uni = {s["code"]: s for s in build_live_universe()}
     _watch = watch_codes()
     try:
-        import market_extras
-        fx = market_extras.get_flags()
-    except Exception:
-        fx = {}
+        fx, info["flags"] = market_extras.get_flags_web(_left(t0))
+    except Exception as e:
+        logger.warning(f"build_rows flags: {type(e).__name__}")
+        fx, info["flags"] = {}, {"state": "unavailable", "date": None}
+    _unknown = info["flags"]["state"] in ("pending", "unavailable")
     sigs = {}
     try:
         # ★ 2026-12-06 隱私方案 B：哪幾檔有進行中的訊號只給站主看；會員的自選股不標訊號
@@ -2126,15 +2189,18 @@ def build_rows(items, view="quote"):
     vm = {}
     if view == "basic":
         try:
-            from fundamentals import fetch_valuation_map
-            vm = fetch_valuation_map() or {}
+            vm = _web_or("valuation_map", _fu.fetch_valuation_map, _left(t0),
+                         lambda: (_fu._cache.get("valuation_map") or {}).get("data"), info, "本益比等估值") or {}
         except Exception:
             vm = {}
     inst = {}
+    _inst_nowait = {}
     if view in ("chips", "cards"):
         try:
-            from data_fetcher import fetch_institutional_flow
-            inst = fetch_institutional_flow() or {}
+            def _inst_prev():             # 等不到：用手上最近一份，日期跟著那一份走
+                d, _inst_nowait["info"] = _df._inst_web_nowait("inst_today")
+                return d
+            inst = _web_or("wl_inst", _df.fetch_institutional_flow, _left(t0), _inst_prev, info, "法人買賣超") or {}
         except Exception:
             inst = {}
     # 2026-12-04 資料新鮮度稽核 B3：T86 當天還沒公布時，fetch_institutional_flow 會往前拿最近一個交易日的資料，
@@ -2143,7 +2209,11 @@ def build_rows(items, view="quote"):
     if inst:
         try:
             from data_fetcher import inst_used_date
-            inst_date = inst_used_date()
+            if _inst_nowait:
+                _d = str((_inst_nowait.get("info") or {}).get("date") or "").replace("-", "")
+                inst_date = f"{_d[:4]}-{_d[4:6]}-{_d[6:8]}" if len(_d) == 8 and _d.isdigit() else None
+            else:
+                inst_date = inst_used_date()
         except Exception:
             inst_date = None
     rows = []
@@ -2170,6 +2240,8 @@ def build_rows(items, view="quote"):
             "flag_details": flag_details(c, fx, _watch),
             "listed": bool(u),
         }
+        if _unknown:
+            row["flags_pending"] = True       # 名單還沒拿到：flags 空的是「不知道」，不是沒有限制
         if view == "basic":
             v = vm.get(c) or {}
             row.update({"pe": v.get("pe"), "yield_pct": v.get("yield_pct"), "pb": v.get("pb")})
@@ -2181,6 +2253,8 @@ def build_rows(items, view="quote"):
     _overlay_fresh_quotes(rows)
     if view == "cards":
         _attach_card_metrics(rows)
+        if any(r.get("metrics_pending") for r in rows):
+            info.setdefault("pending", []).append("走勢與均線等指標")
     return rows
 
 
@@ -2254,7 +2328,57 @@ def warm_watch_ohlcv(limit: int = 80, refresh_older_than: float = 0) -> int:
     return len(items)
 
 
+# 自選股卡片的日 K：網頁另外最多等 _CARD_WEB_WAIT 秒，抓取用固定 4 條執行緒、同一檔同時只抓一次（12/27）
+_CARD_WEB_WAIT = 2.5
+_CARD_POOL = None
+_CARD_JOBS: dict = {}
+_CARD_LOCK = __import__("threading").Lock()
+
+
+def _attach_card_metrics_web(rows):
+    """網頁請求版：日 K 已在快取的直接算；沒有的排進背景抓，全部合計最多等 _CARD_WEB_WAIT 秒。
+    等不到的那幾檔指標留空並標 metrics_pending（背景抓完、下一次更新就有），不推估。"""
+    global _CARD_POOL
+    import concurrent.futures as cf
+    import data_fetcher as _df
+    import req_budget as _rb
+    jobs = []
+    for r in rows:
+        t = r["code"] + (".TWO" if str(r.get("market") or "").upper() in ("OTC", "TPEX", "TWO") else ".TW")
+        try:
+            if _df._cache_get(f"ohlcv_{t}_daily", _df._effective_ohlcv_ttl()):
+                r.update(_card_metrics(r["code"], r.get("market")))
+                continue
+        except Exception as e:
+            logger.warning(f"watchlist cards {r.get('code')}: {e}")
+            continue
+        with _CARD_LOCK:
+            f = _CARD_JOBS.get(t)
+            if f is None or f.done():
+                if _CARD_POOL is None:
+                    _CARD_POOL = cf.ThreadPoolExecutor(max_workers=4, thread_name_prefix="wl-card")
+                f = _CARD_JOBS[t] = _CARD_POOL.submit(_card_metrics, r["code"], r.get("market"))
+        jobs.append((t, r, f))
+    if not jobs:
+        return
+    cf.wait([f for _, _, f in jobs], timeout=_CARD_WEB_WAIT * _rb.SCALE)
+    for t, r, f in jobs:
+        if not f.done():
+            r["metrics_pending"] = True
+            continue
+        with _CARD_LOCK:
+            if _CARD_JOBS.get(t) is f:
+                _CARD_JOBS.pop(t, None)
+        try:
+            r.update(f.result())
+        except Exception as e:
+            logger.warning(f"watchlist cards {r.get('code')}: {e}")
+
+
 def _attach_card_metrics(rows):
+    import req_budget as _rb
+    if _rb.in_request():
+        return _attach_card_metrics_web(rows)
     from concurrent.futures import ThreadPoolExecutor
     def one(r):
         try:
@@ -2317,7 +2441,8 @@ def _overlay_fresh_quotes(rows):
         return
     try:
         import realtime
-        got = _mis_cached([(r["code"], r.get("market")) for r in rows if r.get("code")])
+        _pairs = [(r["code"], r.get("market")) for r in rows if r.get("code")]
+        got = _web_or(f"wl_mis:{hash(tuple(_pairs))}", lambda: _mis_cached(_pairs), 3.0, dict, {}, "即時報價")
     except Exception as e:
         logger.warning(f"watchlist MIS overlay 失敗：{e}")
         return
@@ -2345,7 +2470,10 @@ def my_watch_get():
     view = (request.args.get("view") or "quote").strip().lower()
     if view not in ("quote", "basic", "chips", "cards"):
         view = "quote"
-    return jsonify({"groups": gs, "grp": grp, "view": view, "items": build_rows(items_of(sub, grp), view)})
+    info = {}
+    rows = build_rows(items_of(sub, grp), view, info)
+    return jsonify({"groups": gs, "grp": grp, "view": view, "items": rows,
+                    "flags_status": info.get("flags"), "pending": info.get("pending") or []})
 
 
 @bp.route("/api/my/watchlist/news", methods=["GET"])
