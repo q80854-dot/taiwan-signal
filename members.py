@@ -591,8 +591,10 @@ def unread_count(sub: str) -> int:
 def mark_notes_read(sub: str, ids=None) -> int:
     ensure_tables()
     with _store()._conn() as conn:
-        if ids:
+        if ids is not None:                    # 有指定就只標那幾則；空清單＝一則都不標
             ids = [str(x) for x in ids][:200]
+            if not ids:
+                return 0
             ph = ",".join("?" for _ in ids)
             cur = conn.execute(f"UPDATE member_notes SET read=1 WHERE sub=? AND id IN ({ph})", (sub, *ids))
         else:
@@ -1863,7 +1865,9 @@ def admin_member_status():
     if request.headers.get("X-TS") != "1":
         return jsonify({"error": "請求來源不正確"}), 403
     d = json_body()
-    sub, dis = str(d.get("sub") or ""), 1 if d.get("disabled") else 0
+    if d.get("disabled") not in (True, False):         # 沒寫清楚要停權還是恢復，就不動作
+        return jsonify({"error": "缺少必要欄位：disabled"}), 400
+    sub, dis = str(d.get("sub") or ""), 1 if d["disabled"] else 0
     if not dis:
         g.audit_name = "member_enable"
     target = get_member(sub)
@@ -2647,6 +2651,8 @@ def my_notes_get():
 @login_required
 def my_notes_read():
     j = json_body()
-    ids = j.get("ids") if isinstance(j.get("ids"), list) else None
+    ids = j.get("ids")                      # 沒有 ids 欄位＝全部已讀（通知中心開啟時）；有的話必須是清單
+    if "ids" in j and not isinstance(ids, list):
+        return jsonify({"error": "格式不正確"}), 400
     n = mark_notes_read(request.member["sub"], ids)
     return jsonify({"ok": True, "marked": n, "unread": unread_count(request.member["sub"])})

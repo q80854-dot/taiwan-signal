@@ -1275,6 +1275,7 @@ except Exception as _e:
 import feedback
 app.register_blueprint(feedback.bp)   # 問題回報（會員送出、站主管理）
 app.before_request(members.gate)   # 登入牆：登入功能啟用後，/api/* 需登入（沒設 GOOGLE_CLIENT_ID／SECRET 時整個功能關閉）
+app.before_request(request_safety.require_object)   # 寫入端點的本體必須是 JSON 物件（12/27）
 
 
 def _intraday_bind():

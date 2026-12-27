@@ -411,7 +411,7 @@ def api_admin_notify_prefs():
         if request.headers.get("X-TS") != "1":
             return jsonify({"error": "請求來源不正確"}), 403
         data = request.get_json(silent=True)
-        if not isinstance(data, dict):
+        if not isinstance(data, dict) or not data:          # 空物件會把設定全部改回預設，不接受
             return jsonify({"error": "格式錯誤：需為 JSON 物件"}), 400
         mg = data.get("min_grade"); d = data.get("direction")
         prefs = {"min_grade": mg if mg in ("A", "B", "C") else "C",

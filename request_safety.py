@@ -2,12 +2,31 @@
 import hmac
 import ipaddress
 
-from flask import request
+from flask import jsonify, request
+from werkzeug.exceptions import RequestEntityTooLarge
 
 
 # ───────── 輸入 ─────────
+RAW_BODY = {"/api/admin/manual_import"}          # 本體就是檔案內容的端點
+OWN_CHECK = "/api/trading/"                      # 交易安全中心自己檢查來源與本體，回應方式由它的測試固定
+
+
+def require_object():
+    """before_request（登入牆之後）：寫入 /api/ 時，有本體就必須是 JSON 物件，否則一律 400、端點不執行。
+    放在這裡而不是各端點裡：之後新增的端點自動涵蓋，也不會被當成「做到一半」而留下操作紀錄。沒有本體照常放行。"""
+    p = request.path
+    if request.method not in ("POST", "PUT", "PATCH", "DELETE") or not p.startswith("/api/") or p in RAW_BODY or p.startswith(OWN_CHECK):
+        return None
+    try:
+        if not request.get_data(cache=True) or isinstance(request.get_json(silent=True), dict):
+            return None
+    except RequestEntityTooLarge:
+        return None                              # 超過大小上限：由端點照原本的方式回應
+    return jsonify({"error": "格式不正確：內容必須是 JSON 物件"}), 400
+
+
 def json_body() -> dict:
-    """請求本體的 JSON 物件；沒有本體、不是 JSON，或最外層不是物件，都當成空物件，由端點回原本的「缺少欄位」訊息。"""
+    """請求本體的 JSON 物件；沒有本體時是空物件（有本體但不是物件的，require_object 已先擋下）。"""
     b = request.get_json(silent=True)
     return b if isinstance(b, dict) else {}
 
