@@ -15554,7 +15554,7 @@ function mfWhen(x,today){
   return n===0?['今天',x.time||'']:[`${mfMd(x.date)}（${mfWk(x.date)}）`,n===1?'明天'+(x.time?' '+x.time:''):n>1?`${n} 天後`:x.time||''];
 }
 /* 類別和內容講同一件事（除權息／除息、法說會／法說會）時只寫內容 */
-const mfKn=x=>x.kind==='ex'&&/^除/.test(x.title)||x.kind_name.includes(x.title)||x.title.includes(x.kind_name)?'':x.kind_name;
+const mfKn=x=>x.kind==='ex'&&/^除/.test(x.title)||x.kind_name.includes(x.title)||x.title.includes(x.kind_name)||/彙整$/.test(x.kind_name)&&x.title.includes(x.kind_name.slice(0,-2))?'':x.kind_name;
 function mfRow(x){
   const w=mfWhen(x,_mf.d.date),L=x.lines||[],op=!!_mf.open[x.id],url=/^https:\/\//.test(x.url||'')?x.url:'',id=jsA(x.id);
   const src=[x.source,x.as_of?(x.stale?`沿用 ${mfAt(x.as_of)} 的資料`:`資料時間 ${mfAt(x.as_of)}`):''].filter(Boolean);
