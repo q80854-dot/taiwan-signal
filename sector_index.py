@@ -1,8 +1,8 @@
 """上市官方類股指數（2026-12-27）：最新值與每天累積的歷史。
 
 來源：證交所 OpenAPI「每日收盤行情－大盤統計資訊」MI_INDEX（政府資料開放授權條款第 1 版，https://data.gov.tw/dataset/11555 ）。
-index_contrib 本來就會抓這一份來取加權指數，這裡只多存同一份回應裡的「…類指數」列，不另外連線、不加排程；
-那一天沒有人打開用到權值股貢獻的頁面就不會存到。官方只給最新一天，缺的日子不補。
+存檔時機：收盤後更新全市場清單的既有排程（16:00 與 15～21 時每小時 35 分）呼叫 ensure()，當天還沒存到才抓一次；
+另外 index_contrib 抓這一份取加權指數時也會順手存。不依賴有人打開頁面。官方只給最新一天，缺的日子不補。
 名稱以回應為準、不寫死清單；「…類報酬指數」與其他指數不收。官方只有收盤，沒有開高低。只供顯示，不接策略。
 儲存：meta `tse_sector_index`，最多 400 天；約 35 類 × 400 天 × 9 位元組 ≒ 130 KB。
 """
@@ -86,6 +86,24 @@ def record(rows) -> bool:
         return True
     except Exception as e:
         logger.warning(f"sector_index: {type(e).__name__}: {str(e)[:120]}")
+        return False
+
+
+def ensure(day: str) -> bool:
+    """收盤後流程呼叫：day（應有的最新交易日）還沒存到，就向證交所 OpenAPI 取一次。回傳那一天是否已存。"""
+    try:
+        from state_store import store
+
+        def have() -> bool:
+            st, v = store.read_meta(META)
+            return st == "error" or (((v or {}).get("last") or {}).get("date") or "") >= day       # 讀不到就先不抓
+        if have():
+            return True
+        import index_contrib
+        index_contrib._fetch_index("openapi")            # 回應裡的類股指數由 record() 存下
+        return have()
+    except Exception as e:
+        logger.warning(f"sector_index.ensure: {type(e).__name__}: {str(e)[:120]}")
         return False
 
 

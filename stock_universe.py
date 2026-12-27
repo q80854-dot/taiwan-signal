@@ -368,6 +368,15 @@ def _pf(x) -> Optional[float]:
 TWSE_LIST_URL_WWW = "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY_ALL?response=json"
 
 
+def _keep_official(market: str, kind: str, payload) -> None:
+    """2026-12-28：同一份官方全市場回應順手存成會員看的官方日線（official_bars.py）。只寫不讀，不影響清單與掃描池。"""
+    try:
+        import official_bars
+        official_bars.record(market, kind, payload)
+    except Exception as e:
+        logger.warning(f"官方日線存檔：{type(e).__name__}")
+
+
 def _fetch_twse_list() -> List[Dict]:
     """上市全市場日行情：openapi STOCK_DAY_ALL → www 報表 → 『估值代號＋MIS 官方報價』三段備援。
     （2026-10-16：線上實測 STOCK_DAY_ALL 從 Render 常逾時，但同端點的 BWIBBU_ALL 與證交所 MIS
@@ -499,9 +508,12 @@ def _twse_list_from_report() -> List[Dict]:
         except ValueError:
             # ★ 2026-12-01 實測：此端點即使帶 response=json 也改回 CSV（欄位：日期,證券代號,證券名稱,成交股數,
             # 成交金額,開盤價,最高價,最低價,收盤價,漲跌價差,成交筆數；漲跌價差已帶正負號、日期為民國 YYYMMDD）
-            return _parse_stock_day_all_csv(r.content.decode("utf-8-sig", errors="replace"))
+            text = r.content.decode("utf-8-sig", errors="replace")
+            _keep_official("TSE", "csv", text)
+            return _parse_stock_day_all_csv(text)
         if d.get("stat") != "OK":
             return []
+        _keep_official("TSE", "report", d)
         fields = d.get("fields") or []
         rows = d.get("data") or []
         if not fields or not rows:
@@ -614,7 +626,9 @@ def _twse_list_openapi() -> List[Dict]:
             logger.warning(f"_twse_list_openapi: HTTP {r.status_code} - {r.text[:200]}")
             return []
         stocks = []
-        for item in r.json():
+        items = r.json()
+        _keep_official("TSE", "openapi", items)
+        for item in items:
             code = item.get("Code","").strip()
             name = item.get("Name","").strip()
             if not code or not name: continue
@@ -666,7 +680,9 @@ def _fetch_tpex_list() -> List[Dict]:
         return []
     try:
         stocks = []
-        for item in r.json():
+        items = r.json()
+        _keep_official("OTC", "openapi", items)
+        for item in items:
             code = str(item.get("SecuritiesCompanyCode","")).strip()
             name = str(item.get("CompanyName","")).strip()
             # ★ 修正：跟 TWSE 那邊同一個問題——原本 `not code.isdigit()` 會把上櫃市場少數

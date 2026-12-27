@@ -2,7 +2,8 @@
 
 · 全部唯讀：只讀資料庫存檔與已在記憶體的官方回應；加權指數、成交統計沿用既有端點的同一份快取，不新增來源。
 · 沒有的格子一律 None（畫面顯示「—」），不補值；每個陣列都和同一份回應的日期軸等長。
-· 研究級來源（Yahoo 日 K、FinMind）只給站主（research_access.allowed()，OWNER-1226-DATA-SCOPE）；會員那幾欄留 None，
+· 研究級來源（Yahoo 日 K、FinMind）只給站主（research_access.allowed()，OWNER-1226-DATA-SCOPE）。會員的歷史價讀官方日線
+  （official_bars.py，未還原，跨除權息的期間另外標明）；其餘沒有官方來源的欄位留 None，
   並由 limits 列出是哪幾欄，畫面據此說明，不寫成讀取失敗。
 · 一次查完整份清單，不逐檔查資料庫；日誌不寫任何股票代號（自選股屬個人資料）。
 · 只給畫面顯示，掃描、訊號、評分、風控都不讀。本模組不 import app。
@@ -21,7 +22,7 @@ INDEX_MONTHS = 14                       # 和總覽原本的走勢圖同一份�
 SPARK_MAX = 8                           # 搜尋最多替前幾檔附走勢
 WHO = ("foreign", "trust", "dealer", "total")
 LIMITS_NOTE = "這幾項的歷史資料來源不開放對外提供，會員版先留空；最新一天的官方盤後數字照常顯示。"
-_OFFICIAL_BAR = "OpenAPI"               # ohlcv_bars.source：證交所／櫃買每日收盤行情
+BARS_NOTE = "官方日線還在累積，這幾檔目前還沒有存到歷史收盤；最新一天的官方盤後數字照常顯示。"
 
 
 def _now() -> datetime:
@@ -391,8 +392,8 @@ def market_daily(mark_partial=None, streak=None) -> Tuple[Dict, bool]:
 
 
 # ───────── 多檔 60 日序列（自選股、搜尋）─────────
-def _bars(tickers: List[str], since: str, own: bool, cols: str = "close") -> Dict[str, Dict[str, Dict]]:
-    """{ticker: {日期: 列}}。會員只拿得到官方收盤行情寫入的日 K；研究級來源的還原日 K 只給站主。"""
+def _bars(tickers: List[str], since: str, cols: str = "close") -> Dict[str, Dict[str, Dict]]:
+    """{ticker: {日期: 列}}：研究級來源的還原日 K，只給站主。會員走 _official()。"""
     if not tickers:
         return {}
     from state_store import store
@@ -400,12 +401,34 @@ def _bars(tickers: List[str], since: str, own: bool, cols: str = "close") -> Dic
     with store._conn() as conn:
         rows = conn.execute(
             f"SELECT ticker, bar_date, {cols}, source FROM ohlcv_bars WHERE tf_key='daily' AND ticker IN ({ph}) AND bar_date>=? "
-            "AND close>0 AND COALESCE(is_final,1)=1" + ("" if own else " AND source=?"),
-            (*tickers, since, *(() if own else (_OFFICIAL_BAR,)))).fetchall()
+            "AND close>0 AND COALESCE(is_final,1)=1", (*tickers, since)).fetchall()
     out: Dict[str, Dict[str, Dict]] = {}
     for r in rows:
         out.setdefault(r["ticker"], {})[str(r["bar_date"])[:10]] = r
     return out
+
+
+def _official(tickers: Iterable[str], since: str) -> Tuple[Dict[str, Dict], Dict[str, set]]:
+    """會員看的官方日線（未還原）：({ticker: {日期: Bar}}, {ticker: 那個市場有存檔的日期})。"""
+    import official_bars
+    at = {t: ("OTC" if t.endswith(".TWO") else "TSE", t.split(".")[0]) for t in tickers}
+    mk: Dict[str, List[str]] = {}
+    for m, code in at.values():
+        mk.setdefault(m, []).append(code)
+    got, days = official_bars.load(mk, since)
+    return {t: got[m].get(code) or {} for t, (m, code) in at.items()}, {t: days[m] for t, (m, _) in at.items()}
+
+
+def _coverage(dates: List[str], closes: List[Optional[float]]) -> Dict:
+    """這一段實際有幾天、從哪天開始有。"""
+    ds = [d for d, c in zip(dates, closes) if c is not None]
+    return {"have": len(ds), "since": ds[0] if ds else None}
+
+
+def _crosses(brk: Dict[str, Optional[bool]], span: List[str]) -> Optional[bool]:
+    """span（期初日之後到期末日）有沒有跨過除權息、減資等參考價變動。None＝中間有日子無法判斷。"""
+    v = [brk.get(d) for d in span]
+    return True if True in v else None if None in v else False
 
 
 def _volumes(codes: List[str], since: str) -> Dict[str, Dict[str, float]]:
@@ -464,21 +487,28 @@ def _spark(items: List[Dict], axis: List[str], rows: Dict[str, Dict], with_inst:
     ds60, ds20 = axis[-DAYS:], axis[-INST_DAYS:]
     codes = list(dict.fromkeys(str(i["code"]) for i in items if i.get("code")))
     tk = {c: _ticker(c, (rows.get(c) or {}).get("market") or next((i.get("market") for i in items if str(i.get("code")) == c), None)) for c in codes}
-    bars = _bars(list(tk.values()), ds60[0], own)
+    bars, stored = (_bars(list(tk.values()), ds60[0]), {}) if own else _official(tk.values(), ds60[0])
     vols = _volumes(codes, axis[-(AVG_N + DAYS):][0])
     inst = _inst_codes(codes, ds20[0]) if with_inst else {}
     out = {}
     for c in codes:
         b, q = bars.get(tk[c]) or {}, _quote(rows.get(c))
-        px = {d: r["close"] for d, r in b.items()}
+        px = {d: r["close"] if own else r.close for d, r in b.items()}
         if q and (not own or q["date"] not in px):       # 最新一天的官方收盤：還原價在最新一天等於成交價
             px[q["date"]] = q["close"]
         cl = [px.get(d) for d in ds60]
-        v = dict(vols.get(c) or {})
+        v = {} if own else {d: r.volume / 1000 for d, r in b.items()}
+        v.update(vols.get(c) or {})
         if q and _numv((rows.get(c) or {}).get("volume_lots")) is not None:
             v[q["date"]] = rows[c]["volume_lots"]
         vol, vx, vd = _vol_ratio(v, axis)
-        out[c] = {"closes": cl, "adjusted": own, "pct60": _pct(cl[-1], cl[0]) if own and len(cl) == DAYS else None,
+        ex = False
+        if not own:
+            import official_bars
+            ex = _crosses(official_bars.breaks(ds60, b, stored[tk[c]]), ds60[1:])
+        p60 = _pct(cl[-1], cl[0]) if len(cl) == DAYS else None
+        out[c] = {"closes": cl, "adjusted": own, "adj": "back" if own else "none", **_coverage(ds60, cl), "stored": bool(b),
+                  "pct60": p60, "pct60_ex": ex if p60 is not None else None,
                   "vol": int(vol) if vol is not None else None, "vol_x": vx, "vol_date": vd}
         if with_inst:
             it = [((inst.get(c) or {}).get(d) or {}).get("total") for d in ds20]
@@ -488,7 +518,16 @@ def _spark(items: List[Dict], axis: List[str], rows: Dict[str, Dict], with_inst:
 
 
 def _limits(own: bool, keys: List[str]) -> Dict:
-    return {"limits": [], "limits_note": None} if own else {"limits": keys, "limits_note": LIMITS_NOTE}
+    """會員沒有的欄位。沒有存到官方日線是還在累積，其餘是來源不開放，兩種說明不同。"""
+    if own or not keys:
+        return {"limits": [], "limits_note": None}
+    return {"limits": keys, "limits_note": BARS_NOTE if set(keys) <= {"closes", "ohlc"} else LIMITS_NOTE}
+
+
+def _take_stored(sp: Dict[str, Dict]) -> List[str]:
+    """整段都沒有官方日線才算「closes 沒有」；拿掉只供內部判斷的欄位。"""
+    any_stored = [x.pop("stored") for x in sp.values()]
+    return ["closes"] if any_stored and not any(any_stored) else []
 
 
 def watch_series(items: List[Dict], mark_partial=None) -> Dict:
@@ -514,12 +553,14 @@ def watch_series(items: List[Dict], mark_partial=None) -> Dict:
         except Exception as e:
             logger.warning(f"ui_data 大盤法人: {type(e).__name__}")
         last = next((d for d in reversed(ds20) if ((amt or {}).get(d) or {}).get("total") is not None), None)
+        sp = _spark(items, axis, rows)
+        miss = _take_stored(sp)
         return {"ok": True, "date": pts[-1][0], "dates": axis[-DAYS:], "taiex": [cls.get(d) for d in axis[-DAYS:]],
                 "taiex_pct": _pct(pts[-1][1], pts[-2][1]) if len(pts) > 1 else None, "taiex_turnover_x": tx_x,
                 "inst_dates": ds20,
                 "market_inst": {"lots": [((mk or {}).get(d) or {}).get("total") for d in ds20],
                                 "last_amt": amt[last]["total"] if last else None, "last_date": last},
-                "items": _spark(items, axis, rows), **_limits(_owner(), ["closes"])}
+                "items": sp, **_limits(_owner(), miss)}
     except req_budget.Pending:
         return {"ok": False, "pending": True}
     except Exception as e:
@@ -538,11 +579,12 @@ def search_series(items: List[Dict]) -> Tuple[List[Dict], Dict]:
         rows = {r["code"]: r for r in _closed_rows()}
         axis = _axis(pts, {(_quote(rows.get(str(i.get("code")))) or {}).get("date") for i in head})
         sp, cls = _spark(head, axis, rows, with_inst=False), dict(pts)
-        keep = ("closes", "pct60", "vol_x", "adjusted")
+        miss = _take_stored(sp)
+        keep = ("closes", "pct60", "pct60_ex", "vol_x", "adjusted", "adj", "have", "since")
         out = [dict(i, **{k: sp[str(i["code"])][k] for k in keep}) if str(i.get("code")) in sp else i for i in head] + items[SPARK_MAX:]
         tx = [cls.get(d) for d in axis[-DAYS:]]
         return out, {"ok": True, "dates": axis[-DAYS:], "taiex": tx, "taiex_pct60": _pct(tx[-1], tx[0]) if len(tx) == DAYS else None,
-                     **_limits(_owner(), ["closes"])}
+                     **_limits(_owner(), miss)}
     except req_budget.Pending:
         return items, {"ok": False, "pending": True}
     except Exception as e:
@@ -745,8 +787,10 @@ def _events(code: str, market: Optional[str], div: List[Dict], own: bool) -> Lis
     return sorted(ev, key=lambda x: (x["date"], x["kind"]))
 
 
-def _returns(axis: List[str], px: List[Optional[float]], tx: List[Optional[float]], q: Optional[Dict], own: bool) -> Dict:
-    """各期間漲跌幅與同期加權指數。基準日＝期初當天或之前最近的交易日；當日漲跌一律用官方漲跌幅。"""
+def _returns(axis: List[str], px: List[Optional[float]], tx: List[Optional[float]], q: Optional[Dict], own: bool,
+             brk: Optional[Dict[str, Optional[bool]]] = None) -> Dict:
+    """各期間漲跌幅與同期加權指數。基準日＝期初當天或之前最近的交易日；當日漲跌一律用官方漲跌幅（已照參考價算）。
+    ex：未還原價的期間有沒有跨過除權息、減資（None＝無法判斷）；還原價與當日漲跌不受影響，恆為 False。"""
     end = axis[-1]
 
     def base(d):
@@ -756,10 +800,12 @@ def _returns(axis: List[str], px: List[Optional[float]], tx: List[Optional[float
     out = {"taiex_date": end if tx[-1] is not None else None}
     for k, i in at.items():
         ok = i is not None and i >= 0
-        p = _pct(px[-1], px[i]) if ok and own else None
+        p, ex = _pct(px[-1], px[i]) if ok else None, False
         if k == "d1":
             p = q["change_pct"] if q and q["date"] == end else None
-        out[k] = {"pct": p, "taiex": _pct(tx[-1], tx[i]) if ok else None, "from": axis[i] if ok else None}
+        elif ok and not own:
+            ex = _crosses(brk or {}, axis[i + 1:])
+        out[k] = {"pct": p, "ex": ex if p is not None else None, "taiex": _pct(tx[-1], tx[i]) if ok else None, "from": axis[i] if ok else None}
     return out
 
 
@@ -780,7 +826,7 @@ def timeline(info: Dict) -> Tuple[Dict, bool]:
     fund = bool(info.get("is_etf"))
     out = {"ok": True, "code": code, "name": info.get("name"), "market": market, "sector": info.get("sector"),
            "sector_label": _norm(info.get("sector")), "date": pts[-1][0], "quote": q, "dates": axis,
-           "taiex": [cls.get(d) for d in axis], "adjusted": own, "partial": []}
+           "taiex": [cls.get(d) for d in axis], "adjusted": own, "adj": "back" if own else "none", "partial": []}
     full = not stale
 
     def take(key, fn, empty):
@@ -793,7 +839,14 @@ def timeline(info: Dict) -> Tuple[Dict, bool]:
             full = False
             return empty
     tk = _ticker(code, market)
-    bars = take("ohlc", lambda: _bars([tk], axis[0], own, "open, high, low, close, volume"), {}).get(tk) or {}
+    stored: set = set()
+    if own:
+        bars = take("ohlc", lambda: _bars([tk], axis[0], "open, high, low, close, volume"), {}).get(tk) or {}
+    else:
+        got, days = take("ohlc", lambda: _official([tk], axis[0]), ({}, {}))
+        stored = days.get(tk) or set()
+        raw = got.get(tk) or {}
+        bars = {d: {**b._asdict(), "volume": b.volume / 1000} for d, b in raw.items()}
     px = {f: {d: _numv(r[f]) for d, r in bars.items()} for f in ("open", "high", "low", "close")}
     if q and (not own or q["date"] not in px["close"]):
         for f in px:
@@ -801,11 +854,12 @@ def timeline(info: Dict) -> Tuple[Dict, bool]:
             px[f][q["date"]] = v if v else None
     for f in px:
         out[f] = [px[f].get(d) for d in axis]
-    vol = {d: r["volume"] for d, r in bars.items() if own and _numv(r["volume"])}
+    vol = {d: r["volume"] for d, r in bars.items() if _numv(r["volume"]) or (not own and r["volume"] == 0)}
     vol.update(take("volume", lambda: _volumes([code], axis[0]), {}).get(code) or {})
     if q and _numv(row.get("volume_lots")) is not None:
         vol[q["date"]] = row["volume_lots"]
     out["volume"] = [int(vol[d]) if d in vol else None for d in axis]
+    out.update(_coverage(axis, out["close"]))
     ins = dict(take("inst", lambda: _inst_codes([code], axis[0]), {}).get(code) or {})
     if own:
         import finmind_data as fm
@@ -825,10 +879,18 @@ def timeline(info: Dict) -> Tuple[Dict, bool]:
                 full = False
     out["events"] = take("events", lambda: _events(code, market, div, own), div)
     out["partial"] = list(dict.fromkeys(out["partial"]))
-    out["returns"] = _returns(axis, out["close"], out["taiex"], q, own)
+    brk: Dict[str, Optional[bool]] = {}
+    if not own:
+        import official_bars
+        brk = official_bars.breaks(axis, raw, stored)
+        for e in out["events"]:                          # 官方參考價看不出來、但有公告的除權息日也算
+            if e["kind"] == "ex" and e["date"] in brk:
+                brk[e["date"]] = True
+    out["breaks"] = [d for d in axis if brk.get(d)]
+    out["returns"] = _returns(axis, out["close"], out["taiex"], q, own, brk)
     out["owner_pending"] = own and not all(_fm_has(s, code) for s in (
         "TaiwanStockMarginPurchaseShortSale", *(() if fund else ("TaiwanStockMonthRevenue", "TaiwanStockFinancialStatements"))))
-    out.update(_limits(own, ["ohlc", "margin", "events"] if fund else ["ohlc", "margin", "revenue_value", "eps", "events"]))
+    out.update(_limits(own, ([] if bars else ["ohlc"]) + (["margin", "events"] if fund else ["margin", "revenue_value", "eps", "events"])))
     if stale:
         out["stale"] = True
     return out, full and not out["owner_pending"]

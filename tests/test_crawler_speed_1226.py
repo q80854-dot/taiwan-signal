@@ -33,6 +33,8 @@ def test_every_rule_points_to_registered_source():
     ("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", None, ("tse_quote", "twse_openapi")),
     ("https://www.twse.com.tw/fund/T86?date=20261224&response=json", None, ("inst", "twse_t86")),
     ("https://wwwc.twse.com.tw/rwd/zh/fund/T86?date=20261224", None, ("inst", "twse_t86")),
+    ("https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=20261224&type=ALLBUT0999&response=json", None, ("official_hist", "twse_mi_index")),
+    ("https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?response=json&type=IND", None, None),       # 大盤指數，不是個股日線
     ("https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN", None, None),            # 個股融資，不是大盤融資餘額
     ("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes", None, ("otc_quote", "tpex_openapi")),
     ("https://openapi.taifex.com.tw/v1/PutCallRatio", None, ("taifex_pcr", "taifex_openapi")),

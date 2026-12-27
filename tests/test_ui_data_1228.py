@@ -15,6 +15,7 @@ import fundamentals as fu
 import index_contrib
 import material_news
 import members
+import official_bars
 import official_pack as op
 import req_budget
 import stock_universe as su
@@ -83,8 +84,9 @@ def env(monkeypatch):
     monkeypatch.setitem(index_contrib._cache, "data", None)
     ui_data._sec_mem.update(at=0.0, v=None)
     store._ensure_ov()
+    official_bars._ensure()
     with store._conn() as conn:
-        for t in ("ohlcv_bars", "inst_daily", "monthly_revenue_history", "official_volume"):
+        for t in ("official_daily_bars", "ohlcv_bars", "inst_daily", "monthly_revenue_history", "official_volume"):
             conn.execute(f"DELETE FROM {t}")
         conn.execute("DELETE FROM meta WHERE key LIKE 'inst_source:%' OR key IN "
                      "('tse_sector_index','taifex_hist','taifex_last','bfi82u_hist','index_contrib_last','exdiv_last_good:上市','exdiv_last_good:上櫃')")
