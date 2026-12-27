@@ -22,7 +22,8 @@ logger = logging.getLogger("price_alerts")
 
 ROTATE = 0.2                 # 超過上限時，保留兩成名額給最久沒排到的
 _OPEN, _HL_END = 9 * 3600, 13 * 3600 + 24 * 60 + 45      # 高低判斷的時段（最後一輪 13:24:15 開始抓）
-_LAG = {"mis": 30, "fugle": 30, "cnyes": 600, "yahoo": 600}   # 各來源報價最多可能落後幾秒（鉅亨 12/10 實測最大 279 秒，取寬）
+# 各來源報價最多可能落後幾秒：鉅亨 12/10 實測最大 279 秒，取寬；MIS、富果沒有實測上限，也取寬（寧可晚一點開始判斷，不誤報）
+_LAG = {"mis": 180, "fugle": 180, "cnyes": 600, "yahoo": 600}
 KEEP_DAYS = 400
 
 _lock = threading.Lock()
@@ -66,6 +67,11 @@ def _roll(day: str) -> None:
         _track.clear()
         _seen.clear()
         _stat.update(day=day, checked=None, unsure=0, reset=0)
+
+
+def roll(day: str) -> None:
+    with _lock:
+        _roll(day)
 
 
 # ───────── 要抓哪些代號 ─────────

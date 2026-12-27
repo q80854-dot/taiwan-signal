@@ -374,3 +374,41 @@ def test_job_checks_every_round_and_after_close(w, monkeypatch):
     for hms in ("10:00:15", "10:00:45", "10:01:15", "13:27:15", "13:30:45", "13:36:15"):
         w.at(hms); sj.job_hot_quotes()
     assert seen == ["10:00:15", "10:00:45", "10:01:15", "13:30:45"]
+
+
+def test_newer_snapshot_price_wins_over_older_hot_quote(w):
+    """熱報價還沒到價、快照的成交比較新而且已到價：以新的為準；反過來，舊的快照不可蓋掉新的熱報價。"""
+    def snap(price, t):
+        return {"at": w.t, "started_at": w.t, "quotes_cnyes": {"9001": [price, 0, 200, t, DAY]}}
+    members.set_alert("u1", "9001", "甲", "TSE", 100, None)
+    w.at("10:00:45"); w.put("9001", 98.0); assert tick(w) == 0
+    assert members.check_member_alerts(snap=snap(101.0, "09:59:00"), network=False) == 0
+    w.at("10:00:55")
+    assert members.check_member_alerts(snap=snap(101.0, "10:00:50"), network=False) == 1
+
+
+def test_yesterday_high_never_fires_before_todays_first_quote(w):
+    """昨天碰到門檻但通知寫入失敗：今天還沒有任何報價時，不可拿昨天的高低補發。"""
+    members.set_alert("u1", "9001", "甲", "TSE", 100, None)
+    pa.publish([("9001", "TSE", "up", 100.0)])
+    for hms, h, v in (("10:00:45", 98.5, 100), ("10:01:15", 101.0, 150)):
+        w.at(hms); w.put("9001", 98.0, high=h, vol=v)
+        pa.observe("9001", "mis", w.q["9001"], pa.now_sec(), DAY)
+    assert pa.touched("9001", "up", 100.0, None)            # 昨天確實有這筆紀錄
+    w.q.clear(); w.at("09:00:15", "2026-12-29")
+    assert tick(w) == 0
+
+
+def test_snapshot_refill_is_capped_and_skips_already_notified(w):
+    """快照缺價時的補抓：每輪最多 50 檔，今天已通知的不再問。"""
+    for i in range(70):
+        members.set_alert(f"u{i}", str(4000 + i), "乙", "TSE", 100, None)
+    w.at("10:05:00"); w.put("4000", 101.0)
+    members.check_member_alerts(snap={}, network=True)
+    assert [len(c) for _s, c in w.calls] == [rt.HOT_ALERT_MAX]
+    w.at("10:05:05")
+    while not members.notes_of("u0"):
+        members.check_member_alerts(snap={}, network=True); w.t += 30
+    w.calls.clear()
+    members.check_member_alerts(snap={}, network=True)
+    assert "4000" not in w.calls[0][1]

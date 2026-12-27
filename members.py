@@ -653,7 +653,8 @@ def _alert_prices(pairs, snap=None, network=True, today=None):
         if not q.get("price") or q.get("date") != today or (t and not realtime._trade_time_ok(t)):
             return
         price_alerts.observe(c, src, q, at, today)
-        if c not in out:
+        # 好幾份都有時取成交時間最新的（熱報價可能比這一輪快照舊）；時間相同或沒給時間的不取代已有的
+        if c not in out or (realtime.hms_sec(t) or -1) > (realtime.hms_sec(out[c][2]) or -1):
             out[c] = (float(q["price"]), src, t, got)
     try:
         for c, rows in (realtime.alert_get(codes) or {}).items():
@@ -671,7 +672,8 @@ def _alert_prices(pairs, snap=None, network=True, today=None):
                     x = list(row) + [None] * 10
                     take(c, src, {"price": x[0], "volume_lots": x[2], "time": x[3], "date": x[4],
                                   "open": x[7], "high": x[8], "low": x[9]}, at, got)
-    need = [(c, m) for c, m in pairs if c not in out]
+    # 只補今天還沒通知的，而且和熱報價同一個上限（每輪最多 50 檔、離門檻近的優先）
+    need = [x for x in price_alerts.choose(out) if x[0] in codes] if network else []
     if need and network:
         try:
             at = price_alerts.now_sec()
@@ -738,6 +740,7 @@ def check_member_alerts(snap=None, network=True) -> int:
         rows = [dict(r) for r in conn.execute("SELECT sub, code, name, market, target, stop, created_at, fired "
                                               "FROM member_alerts WHERE enabled=1").fetchall()]
     marks = [_alert_fired(r.get("fired")) for r in rows]
+    price_alerts.roll(today)                         # 先換日：今天還沒有報價時，不可拿昨天的高低來判斷
     price_alerts.publish((r["code"], r["market"] or "TSE", way, r[key]) for r, f in zip(rows, marks)
                          for key, way in (("target", "up"), ("stop", "down")) if r.get(key) and f.get(key) != today)
     if not rows:
