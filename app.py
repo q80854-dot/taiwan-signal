@@ -286,7 +286,7 @@ from scheduled_jobs import (  # noqa: F401
     job_llm_usage_flush, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
     job_refresh_universe_if_stale, job_typhoon_watch, job_freshness_poll, _alert_overdue,
     _other_jobs_running, _drain_jobs,
-    job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_member_events, job_collect_inst, job_refresh_universe,
+    job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_member_events, job_collect_inst, job_inst_recheck, job_inst_fix_once, job_refresh_universe,
     _last_scan_tpe_date, _close_scan_done, _SCAN_AUTORETRY_MAX, _try_autoretry_scan, job_unpushed_boot_check,
     job_scan_boot_catchup, job_shadow_resolve, job_scan_watchdog, job_pre_scan_restart, _HEALTH_WATCH_KEY,
     _HEALTH_ALERT_THROTTLE_SEC, _HEALTH_WARN_RENOTIFY_SEC, _notify_owner, _alert_once, _on_job_error, _MISSED_QUIET,
@@ -430,6 +430,8 @@ def setup_scheduler():
     scheduler.add_job(job_econ_warm, "interval", minutes=30, id="econ_warm", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_econ_warm, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=90), id="econ_warm_boot", replace_existing=True)
     scheduler.add_job(job_warm_instrument, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=20), id="warm_instrument_boot", replace_existing=True)
+    scheduler.add_job(job_inst_fix_once, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=420), id="inst_fix_once", replace_existing=True)
+    scheduler.add_job(job_inst_recheck, CronTrigger(hour="5,7", minute=44, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="inst_recheck", replace_existing=True, misfire_grace_time=600, coalesce=True, max_instances=1)
     scheduler.add_job(job_rescale_open_once, "date", run_date=datetime.now(TZ_TAIPEI) + __import__("datetime").timedelta(seconds=60), id="rescale_open_once", replace_existing=True)
     # ★ 2026-12-06 W10b：站主報告逐段投遞的重試。12/06 複審 #8：只在 REPORT_DELIVERY_LEDGER=1 時註冊
     # （沒開時排程數維持 64），並在啟動時預先建好快照表（使用時不跑 DDL）。

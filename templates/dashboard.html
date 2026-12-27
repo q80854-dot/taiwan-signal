@@ -15304,7 +15304,7 @@ function renderKPIs(d){
 // 有沒有動猜，看不出這檔到底「查過確認乾淨」還是「本來就沒查」。這裡統一用
 // 一個 helper 把三態轉成清楚的中文徽章。
 function qnBadge(v,label){
-  const map={checked:['已查·正常','var(--ok)'],not_covered:['未涵蓋','var(--t3)'],unavailable:['資料異常','var(--warn)']};
+  const map={checked:['已查·正常','var(--ok)'],not_covered:['未涵蓋','var(--t3)'],not_applicable:['不適用','var(--t3)'],unavailable:['資料異常','var(--warn)']};
   const [tx,c]=map[v]||['—','var(--t3)'];
   return `<span style="color:${c}">${label} ${tx}</span>`;
 }
