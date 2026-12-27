@@ -95,8 +95,9 @@ def test_summary_exposes_options_date(monkeypatch):
 def test_option_cards_show_date_and_dash_for_missing():
     assert "外資臺指選擇權淨未平倉（口）${x6OtherDay(tx.options_date,tx.date)}" in HTML
     assert "o.put_net_oi||0" not in HTML
-    assert "o.put_net_oi!=null?_sg(o.put_net_oi):'—'" in HTML
-    assert "d.options_date&&d.options_date!==d.date" in HTML
+    # 12/27：隱藏的舊期權卡已移除，同樣的保護改看現在這張卡：缺值由 v5S 顯示「—」、選擇權日期不同時另標
+    assert "賣權 ${v5S((O['外資及陸資']||{}).put_net_oi)}" in HTML and "const v5S=(v,dg=0)=>{const n=v5Num(v);if(n==null)return '—'" in HTML
+    assert "const x6OtherDay=(d,ref)=>d&&ref&&d!==ref?" in HTML
 
 
 # ── 會員視角審查：個股頁 xxx_error 欄位不給會員例外原文 ──
