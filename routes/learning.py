@@ -252,7 +252,7 @@ def api_learning_promote():
         return jsonify({"error": "請求來源不正確"}), 403
     try:
         import learning_model
-        data = request.get_json(silent=True) or {}
+        data = _core.request_safety.json_body()
         cid = data.get("config_id")
         cid = cid.strip() if isinstance(cid, str) else ""
         eid = data.get("evaluation_id")

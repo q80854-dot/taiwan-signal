@@ -17,6 +17,7 @@ from flask import Blueprint, jsonify, request
 
 import members
 import owner_audit
+from request_safety import json_body
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("feedback", __name__)
@@ -84,7 +85,7 @@ def _notify(cat: str, fid: str):
 @members.login_required
 def submit():
     ensure_table()
-    j = request.get_json(silent=True) or {}
+    j = json_body()
     cat = str(j.get("category", "")).strip()
     msg = str(j.get("message", "")).replace("\r", "").strip()
     page = str(j.get("page", "")).strip()
@@ -164,7 +165,7 @@ def admin_status():
     if request.headers.get("X-TS") != "1":
         return jsonify({"error": "請求來源不正確"}), 403
     ensure_table()
-    j = request.get_json(silent=True) or {}
+    j = json_body()
     fid, st, note = str(j.get("id", "")), str(j.get("status", "")), str(j.get("note", ""))[:500]
     if st not in STATUSES or not re.fullmatch(r"[0-9a-f]{16}", fid):
         return jsonify({"error": "參數不正確"}), 400

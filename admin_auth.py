@@ -18,6 +18,7 @@
 import os, time, hmac, hashlib, threading, secrets
 from functools import wraps
 from flask import request, jsonify
+from request_safety import json_body, same_text
 
 # 2026-10-06：依使用者要求暫時關閉後台登入保護（預設不需密碼）。
 # 要重新啟用：在 Render 環境變數設 ADMIN_AUTH_REQUIRED=1（並維持 ADMIN_PASSWORD 至少 8 碼）。
@@ -124,7 +125,7 @@ def _check(tok):
     if exp <= now or abs_exp <= now or exp > abs_exp:
         return None
     try:
-        if not hmac.compare_digest(sig, _sign(sid, exp, abs_exp)):
+        if not same_text(sig, _sign(sid, exp, abs_exp)):
             return None
         ep = _epoch(create=False)
         if not ep:
@@ -170,7 +171,7 @@ def revoke(tok):
     if not p or not configured():
         return "none"
     sid, exp, abs_exp, sig = p
-    if not hmac.compare_digest(sig, _sign(sid, exp, abs_exp)):
+    if not same_text(sig, _sign(sid, exp, abs_exp)):
         return "none"
     return "done" if _store().delete_meta(_sid_key(sid)) else "unknown"
 
@@ -367,7 +368,7 @@ def login():
     wait = _retry_after(ip)
     if wait:
         return jsonify({"error": f"嘗試次數過多，請 {wait // 60 + 1} 分鐘後再試", "locked": True}), 429
-    given = str((request.get_json(silent=True) or {}).get("password", ""))
+    given = str(json_body().get("password", ""))
     ok = password_ok(given)
     if not ok:
         _record_fail(ip)

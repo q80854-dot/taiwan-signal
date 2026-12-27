@@ -36,6 +36,7 @@ except Exception as _e:
 
 # ★ 2026-10-06：日誌一律遮蔽 Telegram Bot Token（原本 Webhook 網址會連 token 一起寫進日誌）
 import re as _re
+import request_safety
 import intraday_access  # 2026-12-22 盤中即時資料只給站主
 import research_access  # 2026-12-26 研究級來源只給站主（OWNER-1226-DATA-SCOPE）
 class _RedactFilter(logging.Filter):
@@ -1787,7 +1788,7 @@ def api_watchlist():
         return jsonify({"watchlist": store.watchlist_get()})
     if request.headers.get("X-TS") != "1":     # 2026-12-24 資安 PR-B：寫入也要求自訂標頭（擋跨站觸發），與其他寫入一致
         return jsonify({"error": "請求來源不正確"}), 403
-    j = request.get_json(silent=True) or {}
+    j = request_safety.json_body()
     t = (j.get("ticker") or request.args.get("ticker") or "").strip()
     if not t: return jsonify({"error": "ticker required"}), 400
     if not _WL_TICKER_RE.match(t):
@@ -4243,11 +4244,10 @@ def _tg_webhook_secret() -> str:
 @app.route(_TG_WEBHOOK_PATH, methods=["POST"])
 def telegram_webhook():
     # 2026-10-08 攻擊模擬：沒設 TELEGRAM_BOT_TOKEN 時不能變成開放端點
-    import hmac as _hmac
     sec = _tg_webhook_secret()
     if not sec:
         return jsonify({"error": "not found"}), 404
-    if not _hmac.compare_digest(request.headers.get("X-Telegram-Bot-Api-Secret-Token", ""), sec):
+    if not request_safety.same_text(request.headers.get("X-Telegram-Bot-Api-Secret-Token"), sec):
         return jsonify({"error": "forbidden"}), 403
     try:
         from telegram_bot import handle_update, send_message
@@ -4296,10 +4296,9 @@ def set_webhook():
     # 改為固定訊息，不再回傳 str(e)（避免內部細節外洩）。
     # ★ F-03（2026-11-04 續）：改用「獨立管理密鑰」WEBHOOK_ADMIN_SECRET，不再把 Bot Token 本身
     # 當成管理憑證（降低 token 外洩面）；未設 WEBHOOK_ADMIN_SECRET 時回退為 Bot Token 以維持相容。
-    import hmac as _hmac
     _secret = (os.environ.get("WEBHOOK_ADMIN_SECRET") or "").strip() or (TELEGRAM_BOT_TOKEN or "")
     auth = request.headers.get("X-Admin-Token", "")
-    if not _secret or not _hmac.compare_digest(auth, _secret):
+    if not _secret or not request_safety.same_text(auth, _secret):
         return jsonify({"error": "unauthorized"}), 401
     data = request.get_json(silent=True)
     data = data if isinstance(data, dict) else {}

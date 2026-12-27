@@ -536,7 +536,7 @@ def api_admin_crawler_feedback():
     """站主對抓取事件的回饋（已知道／預期內／誤報／真問題）。只影響監控頁之後怎麼顯示與提議，不改正式抓取與資料。"""
     try:
         from crawler import incidents
-        b = request.get_json(silent=True) or {}
+        b = _core.request_safety.json_body()
         iid, label = str(b.get("id") or "")[:16], str(b.get("label") or "")
         if not iid.isalnum() or label not in incidents.LABELS:
             return jsonify({"error": "參數不正確"}), 400
@@ -557,7 +557,7 @@ def api_admin_crawler_decide():
         import time as _time
         import crawler.monitor as _cm
         from crawler import proposals
-        b = request.get_json(silent=True) or {}
+        b = _core.request_safety.json_body()
         pid, st = str(b.get("id") or "")[:16], str(b.get("status") or "")
         if not pid.isalnum() or st not in ("approved", "rejected", "pending"):
             return jsonify({"error": "參數不正確"}), 400
@@ -653,7 +653,7 @@ def api_admin_security():
 def api_admin_security_act():
     """站主處置：嚴格防護開關、解除封鎖、解除後台鎖定、登出所有後台。每次都記稽核並通知站主本人。"""
     import security_center
-    b = request.get_json(silent=True) or {}
+    b = _core.request_safety.json_body()
     action = str(b.get("action") or "")
     try:
         r = security_center.act(action, b.get("hours"), who=b.get("who"), mode=b.get("mode"), target=b.get("target"))
