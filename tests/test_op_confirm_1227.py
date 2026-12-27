@@ -14,6 +14,7 @@ import app as app_module
 import login_watch
 import members
 import op_confirm as oc
+import op_trace
 import owner_audit
 import protect
 import security_center
@@ -37,8 +38,9 @@ def env(monkeypatch):
     monkeypatch.setattr(oc, "RETRY_WAIT", 0)
     monkeypatch.setattr(oc, "_tg_ready", lambda: True)
     monkeypatch.setattr(oc, "_telegram", lambda text, doc=None: box["tg"].append((text, doc)) or box["tg_ok"])
-    monkeypatch.setattr(oc, "rdap", lambda ip: box["rdap"].append(ip) or {"結果": "查到", "網路名稱": "TEST-NET", "國家或地區": "TW", "登記單位": ["測試電信"],
+    monkeypatch.setattr(oc, "rdap", lambda ip, raw=None: box["rdap"].append(ip) or {"結果": "查到", "網路名稱": "TEST-NET", "國家或地區": "TW", "登記單位": ["測試電信"],
                                                                          "濫用回報信箱": ["abuse@isp.example"], "網段": "a - b", "資料來源": "x"})
+    monkeypatch.setattr(op_trace, "_get", lambda url, raw, *a, **k: (None, "查詢失敗（測試不連網）", url))
     monkeypatch.setattr(oc, "_bg", lambda fn, *a: fn(*a))          # 背景工作改成當場做完
     monkeypatch.setattr(security_center, "_notify", lambda t: None)
     members._ready["ok"] = False
@@ -47,6 +49,9 @@ def env(monkeypatch):
     app_module._RATE.clear()
     with oc._conn() as c:
         c.execute("DELETE FROM op_confirm")
+    with op_trace._conn() as c:
+        c.execute("DELETE FROM op_trail")
+    op_trace._buf.clear()
     oc._store().delete_meta(oc.FREEZE_META + SUB)
     members.upsert_member(SUB, "owner@example.com", "站主")
     with members._store()._conn() as c:
@@ -139,7 +144,7 @@ def test_not_me_freezes_account_and_sends_evidence(env):
     assert "證據包" in subj and IP in body and "測試電信" in body and "警" in body and files[0][0].endswith(".zip")
     z = zipfile.ZipFile(io.BytesIO(files[0][1]))
     names = z.namelist()
-    assert len(names) == 5 and z.testzip() is None
+    assert len(names) == 7 and z.testzip() is None
     snap = json.loads(z.read([n for n in names if "原始證據" in n][0]))
     assert snap["重大操作與登入（30 天）"][0]["ip"] == IP and "ua" in snap["重大操作與登入（30 天）"][0]
     assert all(not str(v).startswith("讀取失敗") for v in snap.values())
