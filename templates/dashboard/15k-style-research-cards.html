@@ -1,0 +1,18 @@
+<style id="rm-style">
+/* 2026-12-27 個股研究小圖與卡片（35i、35j 專用） */
+.rm{min-width:0}
+.rm-rd{display:flex;flex-wrap:wrap;gap:2px 14px;min-height:22px;margin-bottom:8px;font:400 13px/22px var(--sans);color:var(--t2);font-variant-numeric:tabular-nums}
+.rm-rd b{font-weight:600;color:var(--ink)}.rm-rd b.up{color:var(--o-up)}.rm-rd b.down{color:var(--o-dn)}
+.rm-pl{position:relative;touch-action:pan-y;cursor:crosshair;border-radius:4px}.rm-pl svg{display:block;overflow:visible}
+.rm-pl:focus{outline:none}.rm-pl:focus-visible{outline:2px solid var(--acc);outline-offset:4px}
+.rm-ax{font:400 11px/1 var(--mono);fill:var(--t3)}.rm-g{stroke:var(--line);stroke-width:1}.rm-z{stroke:var(--t3);stroke-width:1}.rm-hi{fill:var(--s2)}
+.rm-k{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.rm-k i{flex:none;width:10px;height:10px;border-radius:2px}.rm-k i.l{height:3px}
+.rm-lg{display:flex;flex-wrap:wrap;gap:8px}
+.rm-lg button{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:0 12px;border:1px solid var(--line2);border-radius:8px;background:var(--s1);color:var(--ink);font:500 13px/1 var(--sans);cursor:pointer}
+.rm-lg button[aria-pressed=false]{color:var(--t3);background:none;text-decoration:line-through}.rm-lg button[aria-pressed=false] i{opacity:.3}.rm-lg button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.rs-say{margin:0;font:400 14px/22px var(--sans);color:var(--t2)}.rs-say b{font-weight:600;color:var(--ink)}.rs-say b.up{color:var(--o-up)}.rs-say b.down{color:var(--o-dn)}
+.rs-col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.rs-stk{display:flex;flex-direction:column;gap:inherit;min-width:0}
+.rs-g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media(max-width:640px){.rs-g4{grid-template-columns:repeat(2,minmax(0,1fr))}.rm-lg button{min-height:44px}.rm-rd{min-height:44px}}
+</style>

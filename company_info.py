@@ -634,7 +634,7 @@ def get_dispersion(code: str) -> Optional[dict]:
             "small_pct": row.get("small"), "holders": row.get("holders"),
             "levels": "大戶＝400 張以上（集保分級 12–15）；千張大戶＝1,000 張以上（分級 15）；散戶＝10 張以下（分級 1–3）"}
     try:
-        res["weeks"] = dispersion_weeks(code, res)
+        res["weeks"] = dispersion_weeks(code, res, n=_HIST_WEEKS)
     except Exception as e:               # 每週變化是附加資訊：算不出來就不列，不影響最新一週
         logger.warning(f"dispersion_weeks {code}: {type(e).__name__}")
         res["weeks"] = []

@@ -71,7 +71,7 @@ def test_latest_week_is_merged(monkeypatch):
 
 def test_frontend_names_the_date_it_compares_with():
     js = dashboard_part("35h-research-holders.js")
-    pre = "const v5C=v=>'',v5S=v=>v==null?'—':(v>0?'+':'')+v,v5F=v=>v==null?'—':String(v),v5FP=v=>v==null?'—':v+'%';"
+    pre = "const v5C=v=>'',v5S=v=>v==null?'—':(v>0?'+':'')+v,v5F=v=>v==null?'—':String(v),v5FP=v=>v==null?'—':v+'%',v5Num=v=>v==null?null:v,rmLine=()=>'';"
     w = [{"date": "20261211", "big": 64.5, "k1000": 61.5, "small": 15, "holders": 90},
          {"date": "20261225", "big": 62.0, "k1000": None, "small": 15, "holders": 120}]
     out = subprocess.run(["node", "-e", pre + js + f";console.log(v5Weeks({json.dumps(w)}));console.log('|'+v5Weeks([])+v5Weeks(undefined))"],

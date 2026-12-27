@@ -424,12 +424,12 @@ def _instrument_build(ticker: str) -> dict:
     except Exception as e:
         out["flags"] = {"flags": [], "error": str(e)}
     try:
-        # Codex #285 第 3 輪：法人「近 5／20 日合計」要確認交易日連續——給前端近 60 天的交易日曆（只讀本機假日表）
+        # Codex #285 第 3 輪：法人「近 5／20 日合計」要確認交易日連續——給前端近 100 天的交易日曆（只讀本機假日表；12/27 起法人明細有 60 個交易日）
         import freshness as _fr
         from datetime import timedelta as _td
         _t0 = _fr.now_tpe().replace(hour=0, minute=0, second=0, microsecond=0)
         from finmind_data import _tday as _tdy
-        out["trading_days"] = [(_t0 - _td(days=k)).strftime("%Y-%m-%d") for k in range(60, -1, -1)
+        out["trading_days"] = [(_t0 - _td(days=k)).strftime("%Y-%m-%d") for k in range(100, -1, -1)
                                if _tdy(_t0 - _td(days=k))]
     except Exception as e:
         out["trading_days"] = None      # 查不到日曆：前端退回原本的日曆天近似
@@ -641,10 +641,10 @@ def _instrument_build(ticker: str) -> dict:
     except Exception as e:
         out["fundamentals_error"] = str(e)
     _tk("fundamentals_done")
-    try:   # 三大法人近 20 個交易日（T86，僅上市；張）
+    try:   # 三大法人近 60 個交易日（T86，僅上市；張）。合計與連買只看最前面幾筆，不受長度影響
         from state_store import store as _st3
         from finmind_data import _valid_raw_date as _vrd
-        dates = [x for x in (_st3.get_inst_dates(limit=25) or []) if _vrd(x)][:20]   # 先驗證日期再決定視窗與最新市場日
+        dates = [x for x in (_st3.get_inst_dates(limit=65) or []) if _vrd(x)][:60]   # 先驗證日期再決定視窗與最新市場日
         if dates:
             rows = [r for r in _st3.get_inst_since(dates[-1], code=code)
                     if r.get("code") == code and _vrd(r.get("trade_date"))]   # 日期不合法的列不採用（明細、合計、連買同一批）
@@ -653,6 +653,8 @@ def _instrument_build(ticker: str) -> dict:
                     "dealer": (None if None in (r["total_net"], r["foreign_net"], r["trust_net"])
                                else r["total_net"] - r["foreign_net"] - r["trust_net"]),
                     "total": r["total_net"]} for r in sorted(rows, key=lambda r: r["trade_date"], reverse=True)]
+            if seq and seq[0]["date"] < dates[:20][-1]:
+                seq = []                 # 最近 20 個交易日都沒有這一檔（例如已轉上櫃）：照舊視為沒有資料，由下方補位
             out["inst"] = {"days": seq, "latest_market_date": dates[0],
                            "sum5": {k: _core._inst_window_sum(seq, 5, k) for k in ("foreign", "trust", "dealer", "total")},
                            "sum20": {k: _core._inst_window_sum(seq, 20, k) for k in ("foreign", "trust", "dealer", "total")},
@@ -771,6 +773,8 @@ def _instrument_build(ticker: str) -> dict:
     # （2026-10-15：以上四項與個股新聞已於前面並行送出，這裡只取回結果。）
     _resolve("company_profile")
     _resolve("foreign_holding")
+    if _ro and (out.get("foreign_holding") or {}).get("source") == "finmind":
+        out["foreign_holding"] = None    # 證交所端點連不上時的備援值取自研究級來源：會員版留空
     _resolve("dispersion")
     _resolve("board_holding")
     _resolve("efficiency_days")

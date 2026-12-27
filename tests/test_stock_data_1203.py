@@ -44,7 +44,7 @@ def test_dispersion_labels_match_definition():
 def test_chip_tab_margin_card_independent_and_daytrade_series():
     i = HTML.index("function v5TabChip(")
     body = HTML[i:HTML.index("function _v5IsFund(", i)]
-    assert "const mrgC=mgd.length>1" in body and "[brkC,brdC,mrgC].filter(Boolean)" in body
+    assert "const mrgC=mgd.length>1" in body and "const mC=mrgC||mgC" in body
     assert "當沖比例逐日" in body
 
 
