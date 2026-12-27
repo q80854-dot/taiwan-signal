@@ -51,7 +51,7 @@ try{if(screen.orientation)screen.orientation.addEventListener('change',sched);}c
 try{if(window.visualViewport)visualViewport.addEventListener('resize',sched);}catch(e){}
 ['(pointer:coarse)','(display-mode: standalone)','(display-mode: fullscreen)'].forEach(function(qs){try{var m=matchMedia(qs);(m.addEventListener?m.addEventListener('change',sched):m.addListener(sched));}catch(e){}});
 })();</script>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b1f3a'/%3E%3Cpath d='M6 22l6-8 5 5 9-12' stroke='%23e5484d' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2312313D'/%3E%3Cg transform='translate(6.4 6.4) scale(0.8)' fill='none'%3E%3Cpath d='M7 24V7H21M57 40V57H43' stroke='%23F4F8F9' stroke-width='8'/%3E%3Cpath d='M3 54H7C36 54 28 10 57 10H61' stroke='%23F4CE5A' stroke-width='14'/%3E%3C/g%3E%3C/svg%3E">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{
@@ -4949,6 +4949,11 @@ html[data-theme] body :is(#page-overview,#page-market,#page-marketoverview,#page
 html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8){--card-sh:0 0 0 1px var(--line2)}
 html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8) .o-ch h2{font-size:20px!important;font-weight:600!important;letter-spacing:-.01em}
 @media(max-width:760px){html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#page-marketoverview #m6-kcard,#page-radar #f7-listc,#page-perf .o-card.o-c8) .o-ch h2{font-size:18px!important}}
+/* 12/28 新標誌：中文引號「」圈住一段波（形狀與 brand.py 同一組）。深底：引號白、波黃；淺底：引號赭黃、波深青 */
+.ts-mark{flex:none;display:block;width:30px;height:30px}
+.ts-mark svg{display:block;width:100%;height:100%;fill:none}
+.ts-mark .q{stroke:#B7820E}.ts-mark .w{stroke:#12313D}
+html[data-theme="dark"] .ts-mark .q{stroke:#F4F8F9}html[data-theme="dark"] .ts-mark .w{stroke:#F4CE5A}
 </style>
 </head>
 <body>
@@ -4960,7 +4965,7 @@ html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#p
 <div class="side" id="side" role="navigation" aria-label="主選單">
   <!-- 2026-10-28 v9：側欄依 Design 定稿（Sidebar.dc.html）：浮動白卡、印章品牌、搜尋鈕、分組選單、資料狀態卡、使用者列 -->
   <div class="logo sb9-brand">
-    <div class="logo-mark sb9-seal" aria-hidden="true">台</div>
+    <span class="ts-mark" aria-hidden="true"><svg viewBox="6 6 52 52"><path class="q" d="M9 28V9H22M55 36V55H42" stroke-width="6"/><path class="w" d="M6 52.5H9C38.12 52.5 25.88 11.5 55 11.5H58" stroke-width="11"/></svg></span>
     <div class="sb9-nm"><div class="logo-nm">台股波段<span>智慧交易系統</span></div><div class="logo-vr" id="version" hidden>v1.0.0</div></div>
     <button class="sb9-ic" type="button" onclick="sb9Collapse()" aria-label="收合選單"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
   </div>
@@ -5708,6 +5713,7 @@ html[data-theme] body :is(#page-overview #v4o-tr-card,#page-market .o-card.e9,#p
       <!--owner-only:start（站主內部更新紀錄：伺服器只送給站主，見 assets.strip_owner_only）-->
       <div class="guide-sec own-only" id="guide-log">
         <div class="panel"><div class="panel-body">
+<p><b>2026-12-28（換上新標誌）</b></p><p>選單、未登入頁、瀏覽器分頁與手機主畫面圖示，都換成站主選定的新標誌：中文引號「」圈住一段波，意思是在很多資料裡圈出真正重要的那一段。只換標誌，功能與資料不變。手機主畫面上舊的圖示要移除後重新加入才會更新。</p>
 <p><b>2026-12-27（網站穩定度）</b></p><p>外部資料來源變慢，或資料庫短暫連不上時，網站改成幾秒內就給明確回應，不再整個卡住。<br>・自選股和搜尋不再一直等證交所名單：等不到就先用上一份，並標出那份的日期；連上一份都沒有，會寫「交易限制名單讀取中，沒有標示不代表沒有限制」。<br>・資料庫暫時連不上時，已登入的人不會被當成登出，畫面會留著，恢復後自動更新。這段時間不放行任何需要登入的內容。<br>・網站重新啟動時若資料庫還沒準備好，會自動再試約 70 秒，不再一次失敗就停住。<br>・登出沒有真的寫進資料庫時，會直接告訴你「其他裝置可能還沒登出」，不再顯示成功；同意條款或登入紀錄存不進去時，那次登入不會完成，請再登入一次。<br>・記憶體改成每分鐘檢查一次，用到 80% 以上就先釋放。<br>排程、掃描和選股都沒有改。</p>
 <p><b>2026-12-27（到價提醒更即時）</b></p><p>・會員設的到價提醒改成盤中每 30 秒檢查一次，冷門股也一樣，不用再等 5 分鐘一輪的全市場報價。<br>・兩次檢查之間碰到又回來，也會通知，並寫明是「盤中曾到」和大約時間；設定之前就到過的不算。<br>・13:30 收盤價到價，大約一分鐘內會通知。<br>・你的自選股和進行中訊號，在證交所即時報價抓不到時會改用備援報價。<br>・「維運中心」的資料卡多了「到價檢查」，看得到報價落後幾秒；只有檔數，不會顯示會員設了哪些股票。</p>
 <p><b>2026-12-27（即時報價恢復）</b></p><p>即時報價來源被擋而暫停後，恢復時會先送一個請求確認，成功就立刻恢復全部；修正原本可能一直停在「抓不到」的問題。來源本身仍常擋雲端主機，這段期間照舊改用備援報價。</p>
@@ -12762,7 +12768,7 @@ function loginWall(){
   /* 頁首 */
   #login-wall .lp-top{position:sticky;top:0;z-index:2;background:rgba(255,255,255,.95);backdrop-filter:saturate(1.4) blur(8px);-webkit-backdrop-filter:saturate(1.4) blur(8px);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top,0px)}
   #login-wall .lp-top-in{height:68px;display:flex;align-items:center;gap:36px}
-  #login-wall .lp-brand{display:flex;align-items:baseline;gap:10px;text-decoration:none;color:var(--ink);white-space:nowrap}
+  #login-wall .lp-brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);white-space:nowrap}
   #login-wall .lp-brand b{font:700 21px/1 var(--serif);letter-spacing:.04em}
   #login-wall .lp-brand span{font:500 13px/1 var(--sans);color:var(--faint);padding-left:10px;border-left:1px solid var(--line)}
   #login-wall .lp-nav{display:flex;gap:26px;margin-right:auto}
@@ -13090,7 +13096,7 @@ function loginWall(){
   </style>
   <a class="lp-skip" href="#lp-main">跳到主要內容</a>
   <header class="lp-top"><div class="lp-wrap lp-top-in">
-    <a class="lp-brand" href="#lp-main"><b>台股波段</b><span>盤前研究</span></a>
+    <a class="lp-brand" href="#lp-main"><i class="ts-mark" aria-hidden="true"><svg viewBox="6 6 52 52"><path class="q" d="M9 28V9H22M55 36V55H42" stroke-width="6"/><path class="w" d="M6 52.5H9C38.12 52.5 25.88 11.5 55 11.5H58" stroke-width="11"/></svg></i><b>台股波段</b><span>盤前研究</span></a>
     <nav class="lp-nav" aria-label="頁內導覽"><a href="#lp-brief">掃描摘要</a><a href="#lp-see">圖表試用</a><a href="#lp-method">研究流程</a><a href="#lp-rspec">風控規格</a><a href="#lp-faq">常見問題</a></nav>
     <a class="lp-in lw-lk" href="/auth/google" onclick="return lwGo(this,event)">${G}<span>Google 登入</span></a>
   </div></header>

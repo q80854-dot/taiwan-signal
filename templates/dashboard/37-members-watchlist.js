@@ -170,7 +170,7 @@ function loginWall(){
   /* 頁首 */
   #login-wall .lp-top{position:sticky;top:0;z-index:2;background:rgba(255,255,255,.95);backdrop-filter:saturate(1.4) blur(8px);-webkit-backdrop-filter:saturate(1.4) blur(8px);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top,0px)}
   #login-wall .lp-top-in{height:68px;display:flex;align-items:center;gap:36px}
-  #login-wall .lp-brand{display:flex;align-items:baseline;gap:10px;text-decoration:none;color:var(--ink);white-space:nowrap}
+  #login-wall .lp-brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);white-space:nowrap}
   #login-wall .lp-brand b{font:700 21px/1 var(--serif);letter-spacing:.04em}
   #login-wall .lp-brand span{font:500 13px/1 var(--sans);color:var(--faint);padding-left:10px;border-left:1px solid var(--line)}
   #login-wall .lp-nav{display:flex;gap:26px;margin-right:auto}
@@ -498,7 +498,7 @@ function loginWall(){
   </style>
   <a class="lp-skip" href="#lp-main">跳到主要內容</a>
   <header class="lp-top"><div class="lp-wrap lp-top-in">
-    <a class="lp-brand" href="#lp-main"><b>台股波段</b><span>盤前研究</span></a>
+    <a class="lp-brand" href="#lp-main"><i class="ts-mark" aria-hidden="true"><svg viewBox="6 6 52 52"><path class="q" d="M9 28V9H22M55 36V55H42" stroke-width="6"/><path class="w" d="M6 52.5H9C38.12 52.5 25.88 11.5 55 11.5H58" stroke-width="11"/></svg></i><b>台股波段</b><span>盤前研究</span></a>
     <nav class="lp-nav" aria-label="頁內導覽"><a href="#lp-brief">掃描摘要</a><a href="#lp-see">圖表試用</a><a href="#lp-method">研究流程</a><a href="#lp-rspec">風控規格</a><a href="#lp-faq">常見問題</a></nav>
     <a class="lp-in lw-lk" href="/auth/google" onclick="return lwGo(this,event)">${G}<span>Google 登入</span></a>
   </div></header>
