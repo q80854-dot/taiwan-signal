@@ -176,7 +176,9 @@ NAMES = {"admin_login": "登入後台", "admin_login_fail": "後台密碼輸錯"
          "security_trust_login": "確認可疑登入是自己", "security_forget_devices": "重設站主常用裝置",
          "security_mail_mode": "變更登入通知寄信時機", "security_usage_release": "解除帳號的當日查詢上限",
          "member_disable": "停用會員", "member_enable": "恢復會員", "member_suspend": "暫停會員", "member_logout": "強制會員登出",
-         "member_delete": "永久刪除會員", "feedback_status": "更新問題回報狀態", "webhook_set": "變更通知接收網址"}
+         "member_delete": "永久刪除會員", "feedback_status": "更新問題回報狀態", "webhook_set": "變更通知接收網址",
+         "stepup_verify": "兩步驟驗證通過", "stepup_verify_fail": "兩步驟驗證輸錯", "stepup_lock": "兩步驟驗證鎖定",
+         "stepup_recovery": "使用備援碼", "stepup_enroll": "綁定驗證器", "stepup_reset": "重設驗證器"}
 _vc = {"at": 0.0, "r": None}
 
 

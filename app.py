@@ -1252,6 +1252,7 @@ app.after_request(_stale_header)
 app.teardown_request(lambda _exc: _mem_watch.after_request(request.path, _exc))
 app.before_request(admin_auth.guard)
 import members
+import stepup  # noqa: F401  12/27 重大操作兩步驟驗證（預設關閉）；路由用 _core.stepup.required
 app.register_blueprint(members.bp)
 # 2026-12-06（Codex 第 9 輪）：啟動時就建好會員表並補 gen 欄位，不留到第一個登入請求才跑 DDL。
 # 失敗不擋啟動（資料庫暫時連不上時，第一個會員請求會再試一次，與改版前相同）。
@@ -4348,9 +4349,10 @@ import routes.market as _routes_market  # noqa: E402
 import routes.research as _routes_research  # noqa: E402
 import routes.public as _routes_public  # noqa: E402
 import routes.trading as _routes_trading  # noqa: E402  （12/24 交易安全中心 S 階段）
+import routes.stepup as _routes_stepup  # noqa: E402  （12/27 重大操作兩步驟驗證）
 import importlib as _importlib
 for _rm in (_routes_admin, _routes_learning, _routes_backtest, _routes_diagnostics,
-            _routes_market, _routes_research, _routes_public, _routes_trading):   # 同名重新匯出，`app.api_xxx` 照舊可用
+            _routes_market, _routes_research, _routes_public, _routes_trading, _routes_stepup):   # 同名重新匯出，`app.api_xxx` 照舊可用
     if not all(_rn in app.view_functions for _rn in _rm.__all__):
         # importlib.reload(app) 會建立新的 Flask app，但已快取的路由模組不會重跑裝飾器 → 重新載入讓路由掛到新 app 上（Codex 12/05）
         _importlib.reload(_rm)

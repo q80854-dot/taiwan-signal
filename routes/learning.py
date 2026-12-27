@@ -136,6 +136,7 @@ def api_learning_train():
 @_core.app.route("/api/learning/backup")
 @_core.members.owner_required
 @_core.admin_auth.admin_required
+@_core.stepup.required("備份學習資料並寄出")
 def api_learning_backup_now():
     """站主：立即執行一次策略學習資料備份並寄送（Gmail 優先，未設 SMTP 退回 Telegram）。
     用於「現在先備份」；每月 1 號仍會自動執行。回報就緒度與送出管道。"""
@@ -243,6 +244,7 @@ def api_learning_weekly_decide():
 @_core.members.owner_required
 @_core.admin_auth.admin_required
 @_core.audit_kept("learning_promote")
+@_core.stepup.required("採用新的學習模型")
 def api_learning_promote():
     """站主手動採用某挑戰者為新 champion（方案 B）。需通過資料關卡才會寫入；champion 僅供 shadow
     平行記錄與解釋，不影響即時訊號。CSRF：需 X-TS 標頭。"""
