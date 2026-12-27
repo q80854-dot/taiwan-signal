@@ -1,5 +1,5 @@
 """2026-12-04 財經觀察員 #6 #10 #13 #18 #20：標籤、單位與日期照實寫（只改顯示文字，不動分數與門檻）。"""
-from _appsrc import app_source  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
+from _appsrc import app_source, dashboard_part  # app.py＋scheduled_jobs.py（2026-12-05 拆分後兩檔合讀）
 import os
 import re
 
@@ -133,25 +133,24 @@ def test_tablet_overview_no_orphan_cards_and_logout_label_not_cut():
 
 def test_source_notes_truthful_about_finmind_and_yahoo():
     """財經觀察員 #16：市場脈動與資金卡照實標示 FinMind 轉載與 Yahoo VIX，不再只寫官方。"""
-    assert "function x6SrcNote(mk)" in HTML
-    assert "mt.textContent=x6SrcNote(mk)" in HTML
     assert "'資料來源：證交所、櫃買中心、期交所（每格標註資料日期）'" not in HTML
-    # 12/27：總覽不再放情緒分數（分數只在市場環境），脈動沒有 VIX，來源列改列實際用到的證交所、櫃買中心
-    i = HTML.index("function x6SrcNote(mk)")
-    assert "三大法人金額本次經 FinMind 轉載官方數字" in HTML[i:i + 400] and "外資與成交只含上市" in HTML[i:i + 400]
-    j = HTML.index("function v9PulseDraw(")
-    assert "sentiment" not in HTML[j:HTML.index("\n}\n", j)]
+    # 12/28：總覽改讀盤後資料，來源列在頁尾（ovdSrc）；經 FinMind 轉載時照實寫。總覽不放情緒分數（分數只在市場環境）
+    i = HTML.index("function ovdSrc(")
+    assert "三大法人這次經 FinMind 轉載官方數字" in HTML[i:i + 900] and "/finmind/i.test(" in HTML[i:i + 900]
+    ov = dashboard_part("41b-overview-daily.js")
+    assert "sentiment" not in ov and "}上市成交 <b>" in ov          # 成交金額寫明只含上市
     assert "經 FinMind 轉載）':''}`" in HTML
 
 
 def test_breadcrumbs_match_sidebar_groups_and_rail_fade():
-    """設計觀察員 #30／#25：麵包屑分組與左側選單一致；選單下方有被遮住項目時底部淡出。"""
+    """設計觀察員 #30／#25：麵包屑分組與選單一致（12/28 左側選單改成頂列＋「更多」面板，不再有側欄淡出）。"""
     for k, g in (("report", "報告"), ("news", "報告"), ("freshness", "報告"), ("radar", "市場"),
                  ("learning", "站主工具"), ("backtest", "站主工具"), ("members", "站主工具")):
         assert f'"{k}": ["{g}"' in HTML, k
     assert '"fbadmin":["站主工具"' in HTML
-    assert ".side-scroll.more-below{" in HTML
-    assert "el.classList.toggle('more-below'" in HTML
+    panel = dashboard_part("17-body-pages.html")
+    for g in ("交易", "市場", "個股", "報告", "站主工具"):
+        assert f"<h2>{g}</h2>" in panel, g
 
 
 def test_accent_stripe_follows_card_corners():

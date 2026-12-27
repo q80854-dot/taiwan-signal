@@ -28,4 +28,4 @@ def test_market_observation_not_directive_without_signals():
 def test_touch_targets_and_terms():
     assert '<style id="ux-layfix">' in SRC and ".x6-ctb{height:auto;min-height:44px}" in SRC
     assert 'class="wl-star"' in SRC and "aria-pressed" in SRC and "加入自選股" in SRC
-    assert 'M6 16V11a6 6 0 1 1 12 0v5l2 2H4z' in SRC                          # 通知用鈴鐺
+    assert 'id="nv-bell"' in SRC and 'aria-label="通知"' in SRC                  # 通知用鈴鐺

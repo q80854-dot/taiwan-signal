@@ -62,7 +62,7 @@ def test_codes_are_validated_deduped_and_capped():
 
 def test_page_is_registered_and_data_dropped_on_identity_change():
     assert 'id="page-compare"' in dashboard_part("20-body.html")
-    assert "go('compare')" in dashboard_part("17-body-pages.html")
+    assert 'data-go="compare"' in dashboard_part("17-body-pages.html")
     search = dashboard_part("31-search.js")
     assert "['compare','個股比較'" in search and "if(id==='compare')" in search
     assert "'compare'" not in search.split("const _OWN_PAGES=")[1].split("];")[0]
