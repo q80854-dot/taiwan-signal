@@ -4,7 +4,6 @@
 - 月營收：每月 10 日前（證交法第 36 條），期限末日遇假日順延；金管會公告延長者依公告（116 年 1 月營收延至 2/15）
 - FOMC：2027 年日程（聯準會官網）、美東 14:00 公布＝台北隔天 02:00／03:00
 - 台灣央行理監事會 2026 年日程（央行新聞稿）
-- 週次改 ISO（12/14 那週是第 51 週）
 - /api/calendar 附台股休市日（官方休市表＋靜態清單）與美股例行休市日
 """
 import json
@@ -22,7 +21,7 @@ SRC = (ROOT / "templates" / "dashboard" / "34-radar-market.js").read_text(encodi
 def _cal_js():
     head = "\n".join(l for l in SRC.splitlines()[:10] if l.startswith(("const x7Wk", "const x7Today", "const x7Add")))
     a = SRC.index("// 聯準會官網 FOMC 行事曆")
-    b = SRC.index("// 美國重要指標一句話說明")
+    b = SRC.index("// 12/26 FRED API 使用條款要求")
     return head + "\n" + SRC[a:b]
 
 
@@ -33,7 +32,7 @@ def _events(holidays, now_utc="2026-12-16T09:37:00Z", us=None):
     js = (f"Date.now=()=>Date.parse({json.dumps(now_utc)});const v5F=(v,d)=>Number(v).toFixed(d);"
           + _cal_js()
           + f";var _x7={{c:{{ec:null,cal:{json.dumps(cal)},s:null,wl:new Set()}}}};"
-          "console.log(JSON.stringify({ev:c7Events(),wk:['2026-12-14','2027-01-04','2027-01-01'].map(c16Wk)}))")
+          "console.log(JSON.stringify({ev:c7Events()}))")
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)
@@ -103,18 +102,11 @@ def test_taiwan_central_bank_meeting():
     assert cbc["cat"] == "cb" and cbc["time"] == "14:00" and cbc["imp"] == 3
 
 
-def test_holiday_events_and_iso_week():
+def test_holiday_events():
     out = _events(HOL, us=["2026-12-25", "2027-01-18"])
     hol = _find(out["ev"], lambda e: e["cat"] == "hol")
     assert any(e["date"] == "2026-12-25" and e["cc"] == "TW" for e in hol)
     assert any(e["date"] == "2027-01-18" and e["cc"] == "US" for e in hol)
-    assert out["wk"] == [51, 1, 53]
-
-
-def test_past_event_without_actual_not_labelled_pending():
-    a = SRC.index("const evH=e=>{")
-    body = SRC[a:SRC.index("\n", SRC.index("return `<article", a))]
-    assert "na=gone(e)?'尚未取得':'待公布'" in body
 
 
 def test_api_calendar_includes_holidays(monkeypatch):
@@ -135,13 +127,10 @@ def test_weekly_contracts_shifted_onto_same_day_are_merged():
     assert "以期交所公告為準" in feb11[0]["note"] and "2/3、2/5、2/10" in feb11[0]["note"]
 
 
-def test_revenue_card_reads_roc_period():
-    # /api/calendar 的 revenue.expected_period 是民國格式（fundamentals.expected_revenue_period，如 11511）
-    assert "/^\\d{5}$/.test(ep)?[+ep.slice(0,3)+1911,+ep.slice(3,5)]" in SRC
-
-
 def test_cbc_meeting_not_gone_until_day_ends():
-    assert "until:'23:59'" in SRC and "(e.until||e.time)<=hm" in SRC
+    assert "until:'23:59'" in SRC
+    # 財經日曆頁（34e）：會後才公布的，當天不寫成「等待數字」
+    assert "after_meeting" in (ROOT / "templates" / "dashboard" / "34e-calendar.js").read_text(encoding="utf-8").split("const cxPast=")[1].split("\n")[0]
 
 
 def test_holiday_calendar_includes_previous_year(monkeypatch):

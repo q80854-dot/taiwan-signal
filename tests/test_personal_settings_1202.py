@@ -42,7 +42,7 @@ def test_settings_page_wired():
     assert "if(id==='settings'){try{stRender();}" in s
     for label in ("紅漲綠跌", "綠漲紅跌", "橘漲藍跌", "行情更新閃動", "資訊密度", "預設樣式", "預設排序", "恢復全部預設"):
         assert label in s, label
-    assert "不會影響任何訊號、評分、風控、推播或掃描結果" in s
+    assert "不會影響任何訊號、評分、風控或掃描結果" in s
 
 
 def test_ui_prefs_validates_values_and_syncs_account():

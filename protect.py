@@ -44,6 +44,7 @@ _CACHE_TTL = {
     "/api/market/sectors": 20, "/api/market/turnover": 20,
     # 2026-12-03 自選股隱私：依登入者個人清單產生的端點一律不快取（快取鍵只分站主／會員兩種身分，會串給別的會員）
     "/api/news/watch": None,
+    "/api/calendar/feed": None,       # 12/27：回應帶目前登入者自己的 mine
     "/api/events": None,       # 站主與會員的通知不共用快取空間（站主回應大小不影響會員的快取命中；2026-12-03）
 }
 
@@ -226,13 +227,13 @@ def _ttl(p: str, rule: str = None):
 #   這一層排在登入牆（members.gate）之後：未登入的人照舊先拿到 401。
 # ★ 2026-12-06 隱私方案 B（站主核准）：今日訊號、持倉、進出場價、訊號解說／檢討只給站主；會員只看已結案績效彙總。
 MEMBER_GET_RULES = frozenset({
-    "/api/calendar", "/api/econ-calendar", "/api/etf", "/api/events", "/api/finmind/market", "/api/finmind/stock/<code>",
+    "/api/calendar", "/api/calendar/feed", "/api/calendar/history", "/api/econ-calendar", "/api/etf", "/api/events", "/api/finmind/market", "/api/finmind/stock/<code>",
     "/api/freshness", "/api/fundamentals/<code>", "/api/fundamentals_radar", "/api/index/history",
     "/api/instruments/<ticker>", "/api/intraday/kline", "/api/intraday/overview", "/api/intraday/series", "/api/macro", "/api/macro/<key>", "/api/market",
     "/api/market/breadth", "/api/market/daily", "/api/market/index-contrib", "/api/market/inst-flow", "/api/market/inst-flow-sectors",
     "/api/market/inst-rank", "/api/market/inst-streak", "/api/market/rankings", "/api/market/sectors",
     "/api/market/turnover", "/api/market_extras", "/api/material_news", "/api/me", "/api/my/alerts",
-    "/api/my/drawings", "/api/my/feedback", "/api/my/layouts", "/api/my/notifications", "/api/my/prefs", "/api/my/records", "/api/my/watchlist", "/api/my/watchlist/news",
+    "/api/my/drawings", "/api/my/feed", "/api/my/feedback", "/api/my/layouts", "/api/my/notifications", "/api/my/notify", "/api/my/prefs", "/api/my/push", "/api/my/records", "/api/my/watchlist", "/api/my/watchlist/news",
     "/api/news/watch", "/api/performance", "/api/public/heartbeat", "/api/public/pulse",
     "/api/public/summary",
     "/api/quote/<code>", "/api/quote_status", "/api/quotes/live", "/api/regime", "/api/report/<kind>", "/api/screener", "/api/state",

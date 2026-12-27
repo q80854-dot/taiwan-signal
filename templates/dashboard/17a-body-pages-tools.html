@@ -20,7 +20,7 @@
     </div>
   </div>
   <!-- Events -->
-  <div class="page rs" id="page-events"><div class="pad"><div id="ev9-body" aria-live="polite"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div></div>
+  <div class="page rs" id="page-events"><div class="pad"><div class="mf" id="mf-root" hidden></div><div id="ev9"><div id="ev9-body" aria-live="polite"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div></div></div>
 
   <!-- Watchlist -->
   <div class="page" id="page-watchlist">
@@ -88,7 +88,7 @@
     <div id="fr-note"></div>
     <div id="sh-wrap" hidden>
     <h2 class="rs-h">資料來源連線檢測 <button type="button" class="rs-lk" onclick="pollFreshness(true)">重新整理</button></h2>
-    <div class="x-sc"><table class="tbl"><thead><tr><th>來源</th><th>狀態</th><th>近期成功率</th><th>延遲（中位／最近）</th><th class="fr-x">最後成功</th><th class="fr-x">備註</th></tr></thead><tbody id="sh-tbody"><tr><td colspan="6">載入中…</td></tr></tbody></table></div>
+    <div class="x-sc"><table class="tbl"><thead><tr><th>來源</th><th>狀態</th><th>近期成功率</th><th style="min-width:6em">延遲（中位／最近）</th><th class="fr-x">最後成功</th><th class="fr-x">備註</th></tr></thead><tbody id="sh-tbody"><tr><td colspan="6">載入中…</td></tr></tbody></table></div>
     <p class="rs-no" id="sh-note">這裡看每個外部來源最近幾次請求連不連得上、多快、成功率；上面看抓到的是哪一天。日期落後可能只是官方還沒公布，連線異常才是來源本身出問題。統計自本次服務啟動後累積，只保留每個來源最近 40 次請求。</p></div>
   </div></div>
 

@@ -223,3 +223,8 @@ def test_tablet_table_and_sheet_above_sidebar(result):
     o = result["ipad"]
     assert not o["errs"], o["errs"]
     assert not o["hscroll"] and o["theadShown"] and o["onTop"]
+
+
+# 2026-12-28 ETF 專區官方欄位的瀏覽器測試寫在 etf_columns_1228.py；從這裡帶進來跑，CI 的瀏覽器工作清單不用改
+pytest.register_assert_rewrite("tests.etf_columns_1228")
+from tests.etf_columns_1228 import *  # noqa: E402,F401,F403

@@ -674,12 +674,6 @@ def test_page_header_says_opened_at():
     assert "更新</span>" not in src
 
 
-def test_weekend_calendar_shows_next_week():
-    src = _js("42-today-history.js")
-    body = src[src.index("function v4oCal"):][:900]
-    assert "wd>=5" in body
-
-
 def test_position_missing_entry_stop_is_none(monkeypatch):
     monkeypatch.setattr(app_module, "_bars_since", lambda t, g: ({}, []))
     v = app_module._position_view({"id": 1, "ticker": "2330.TW", "direction": "buy", "generated_at": "2026-12-01T01:00:00"})

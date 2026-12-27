@@ -144,9 +144,11 @@ def test_fmp_402_skips_for_a_day(monkeypatch):
     monkeypatch.setenv("FMP_API_KEY", "dummy")
     monkeypatch.setattr(ec, "_fmp_plan_skip_until", 0.0)
     monkeypatch.setattr(ec.requests, "get", lambda *a, **k: calls.append(1) or R())
+    from state_store import store
+    store.set_meta(ec._FMP_PLAN_META, {})
     assert ec._fmp_events("2026-12-01", "2026-12-15") is None
     assert ec._fmp_events("2026-12-01", "2026-12-15") is None
-    assert len(calls) == 1                                               # 402 之後 24 小時不再打
+    assert len(calls) == 1                                               # 402 之後 7 天內不再打（12/27 由 24 小時改）
 
 
 def test_plan_limited_host_not_a_health_warning(monkeypatch):

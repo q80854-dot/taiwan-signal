@@ -182,8 +182,8 @@ refreshMktStatus();setInterval(()=>{if(!document.hidden&&!document.getElementByI
 
 // Nav
 /* 2026-12-04 設計觀察員 #30：麵包屑分組與左側選單一致（報告、市場、站主工具） */
-const PAGE_META={"etf":["市場","依類型、成交金額、規模找 ETF，附追蹤指數與近期除息"],"compare":["市場","2 到 4 檔股票並排，看同期漲跌、估值、營收與法人買賣"],"settings":["關於","調整畫面顯示方式：配色、版型、密度、自選股預設；只影響你的畫面，不影響訊號與推播"],"feedback":["關於","回報錯誤、資料問題或功能建議，處理進度會顯示在這裡"],"fbadmin":["站主工具","會員回報的問題與處理狀態（站主）"],"signals": ["交易", "每日盤後掃描產生的多空訊號，附進場、停損、停利與追高風險"], "positions": ["交易", "追蹤中的訊號部位：R 倍數、離停損距離、持有天數與移動停損建議"], "watchlist": ["交易", "你的自選股清單、報價、交易警示與到價提醒"], "events": ["交易", "訊號、風險事件與系統通知"], "marketoverview": ["市場", "大盤走勢、類股強弱、成交排行、法人與期權，都是官方盤後資料"], "rank": ["市場", "漲跌幅、成交金額、三大法人買賣超排行，也能自己設條件篩選"], "market": ["市場", "利率、通膨、匯率與台股現況，一頁看完"], "instrument": ["市場", "個股 K 線、技術指標、籌碼、基本面與同產業比較"], "report": ["報告", "每日盤後重點整理"], "news": ["報告", "上市公司重大訊息公告，命中風險關鍵字者特別標示"], "freshness": ["報告", "每一項資料目前的日期、應有日期與來源"], "risk": ["風控與績效", "持倉風險、產業集中度與總風險金額"], "autopsy": ["風控與績效", "逐筆檢討停損出場的原因，找出可改善的條件"], "history": ["風控與績效", "所有已發出訊號的完整紀錄與結果"], "perf": ["風控與績效", "勝率、損益、最大回撤與資金曲線"], "radar": ["市場", "用月營收與估值找出基本面轉強的公司"], "calendar": ["市場", "總經數據、除權息、法說會、月營收與處置注意股，台北時間"], "learning": ["站主工具", "策略參數學習與影子追蹤（站主）"], "audit": ["站主工具", "資料來源稽核與品質檢查（站主）"], "backtest": ["站主工具", "單檔與全市場歷史回測（站主）"], "health": ["站主工具", "系統健康狀態與設定（站主）"], "diag": ["站主工具", "系統診斷資訊（站主）"], "members": ["站主工具", "會員數、登入紀錄與帳號管理（站主）"], "guide": ["關於", "系統功能與操作說明"], "method": ["關於", "訊號方法論、資料來源與風險聲明"]};
-const TITLES={settings:'個人設定',feedback:'問題回報',fbadmin:'回報管理',freshness:'資料更新狀態',learning:'策略學習',health:'系統檢查與設定',audit:'資料稽核',radar:'基本面雷達',compare:'個股比較',etf:'ETF 專區',calendar:'財經日曆',positions:'持倉追蹤',autopsy:'停損解剖',events:'通知中心',overview:'總覽',signals:'今日訊號',watchlist:'自選股',history:'交易歷史',perf:'績效分析',market:'市場環境',news:'重大訊息公告',instrument:'個股研究',marketoverview:'市場總覽',rank:'排行榜',method:'方法論與風險聲明',guide:'使用說明',risk:'風險管理',report:'每日報告',backtest:'績效回測',diag:'系統診斷',members:'會員統計'};
+const PAGE_META={"etf":["市場","依類型、成交金額、規模找 ETF，附追蹤指數與近期除息"],"compare":["市場","2 到 4 檔股票並排，看同期漲跌、估值、營收與法人買賣"],"settings": ["關於", "調整畫面顯示方式與通知；只影響你自己的畫面與通知，不影響訊號"],"feedback":["關於","回報錯誤、資料問題或功能建議，處理進度會顯示在這裡"],"fbadmin":["站主工具","會員回報的問題與處理狀態（站主）"],"signals": ["交易", "每日盤後掃描產生的多空訊號，附進場、停損、停利與追高風險"], "positions": ["交易", "追蹤中的訊號部位：R 倍數、離停損距離、持有天數與移動停損建議"], "watchlist": ["交易", "你的自選股清單、報價、交易警示與到價提醒"], "events": ["關於", "和你的股票有關的重大訊息、處置、除權息、法說會、月營收與到價結果"], "marketoverview": ["市場", "大盤走勢、類股強弱、成交排行、法人與期權，都是官方盤後資料"], "rank": ["市場", "漲跌幅、成交金額、三大法人買賣超排行，也能自己設條件篩選"], "market": ["市場", "利率、通膨、匯率與台股現況，一頁看完"], "instrument": ["市場", "個股 K 線、技術指標、籌碼、基本面與同產業比較"], "report": ["報告", "每日盤後重點整理"], "news": ["報告", "上市公司重大訊息公告，命中風險關鍵字者特別標示"], "freshness": ["報告", "每一項資料目前的日期、應有日期與來源"], "risk": ["風控與績效", "持倉風險、產業集中度與總風險金額"], "autopsy": ["風控與績效", "逐筆檢討停損出場的原因，找出可改善的條件"], "history": ["風控與績效", "所有已發出訊號的完整紀錄與結果"], "perf": ["風控與績效", "勝率、損益、最大回撤與資金曲線"], "radar": ["市場", "用月營收與估值找出基本面轉強的公司"], "calendar": ["市場", "總經數據、除權息、法說會、月營收與處置注意股，台北時間"], "learning": ["站主工具", "策略參數學習與影子追蹤（站主）"], "audit": ["站主工具", "資料來源稽核與品質檢查（站主）"], "backtest": ["站主工具", "單檔與全市場歷史回測（站主）"], "health": ["站主工具", "系統健康狀態與設定（站主）"], "diag": ["站主工具", "系統診斷資訊（站主）"], "members": ["站主工具", "會員數、登入紀錄與帳號管理（站主）"], "guide": ["關於", "系統功能與操作說明"], "method": ["關於", "訊號方法論、資料來源與風險聲明"]};
+const TITLES={settings:'個人設定',feedback:'問題回報',fbadmin:'回報管理',freshness:'資料更新狀態',learning:'策略學習',health:'系統檢查與設定',audit:'資料稽核',radar:'基本面雷達',compare:'個股比較',etf:'ETF 專區',calendar:'財經日曆',positions:'持倉追蹤',autopsy:'停損解剖',events:'通知',overview:'總覽',signals:'今日訊號',watchlist:'自選股',history:'交易歷史',perf:'績效分析',market:'市場環境',news:'重大訊息公告',instrument:'個股研究',marketoverview:'市場總覽',rank:'排行榜',method:'方法論與風險聲明',guide:'使用說明',risk:'風險管理',report:'每日報告',backtest:'績效回測',diag:'系統診斷',members:'會員統計'};
 /* 12/06 Codex 審查：新版報告頁的按鈕要重建「目前這一區」的場次（傳入 kind），並依回應告知成功或失敗 */
 /* 12/20 UI 稽核：重建會呼叫 AI，連點會送出多個重建請求 → 產生中再按只提示 */
 async function rpRebuild(kind){
@@ -212,16 +212,26 @@ async function addInstEvents(code){
   }catch(e){}
 }
 function esc2(x){return escH(x==null?'':x);}
+/* 12/27 名稱最多兩行（完整名稱在 title 與個股頁）；代號另放一行、不截斷 */
+const nm2=n=>`<b class="nm2" title="${escH(n==null?'':n)}">${escH(n==null||n===''?'—':n)}</b>`;
+/* 12/27 位置圓點：0% 貼左緣、100% 貼右緣，不凸出軌道（位移量＝自己寬度的同一個百分比） */
+const oDot=p=>{const x=Math.max(0,Math.min(100,+p)).toFixed(0);return `left:${x}%;margin-left:0;transform:translateX(-${x}%)`;};
 /* 2026-12-04 審查：會員頁的載入錯誤只顯示中文訊息；瀏覽器自己丟的英文錯誤（Failed to fetch、Unexpected token…）改固定中文 */
 function _uMsg(e){const m=String((e&&e.message)||'');return /[\u4e00-\u9fff]/.test(m)?m:'連線不穩，稍後會自動重試';}  /* 2026-11-28 資安稽核：由剝除 <>& 改為完整 HTML 實體轉義（含引號），文字情境視覺不變、屬性情境防引號跳脫 */
 var _gsT=null,_gsSel=-1,_gsItems=[],_gsState='';   /* _gsState：''查詢中／ok／none 找不到／emerging 興櫃／err 搜尋失敗 */
 /* 2026-12-06 版面檢查：.x-sc 表格容器依實際剩餘捲動距離加 xl／xr，CSS 在還能捲的那一側淡出內容。
    捲動、視窗大小、內容重繪、頁面切換、展開收合都會重算；同一畫格只算一次。 */
-function x9ScSync(){const es=[...document.querySelectorAll('.x-sc')],st=es.map(e=>{const m=e.scrollWidth-e.clientWidth,l=e.scrollLeft;return [m>1&&l>1,m>1&&l<m-1];});   /* 先全部讀完再寫，避免讀寫交錯造成多次重排 */
-  es.forEach((e,i)=>{e.classList.toggle('xl',st[i][0]);e.classList.toggle('xr',st[i][1]);});}
+/* 12/27 橫向捲動的分頁列、篩選列與表格外框也一起管（加 x-rs，不改原本版面）；選中的那一顆換了就捲到看得見，使用者自己捲開時不拉回來 */
+const X9_ROW='#k6-rt,#m6-nav,#v5-tabs,#dg-nav,#f7-pr,#mkb,#mo-ix,.mw-tabs,.wlx-chips,.etf-f,.fi-chips,.v4i-tabs,.o-tabs,.o-mks,[style*="overflow-x:auto"]:not(.x-sc)';
+function x9RowOn(e){const on=e.clientWidth&&e.querySelector(':scope>.on,:scope>[aria-pressed=true],:scope>[aria-selected=true]');if(!on)return null;
+  const k=on.textContent.replace(/[\d,.]+/g,'');if(e._xo===k)return null;e._xo=k;const a=e.getBoundingClientRect(),b=on.getBoundingClientRect();
+  return b.left<a.left+8||b.right>a.right-8?e.scrollLeft+b.left-a.left-(a.width-b.width)/2:null;}
+function x9ScSync(){document.querySelectorAll(X9_ROW).forEach(e=>e.classList.add('x-rs'));
+  const es=[...document.querySelectorAll('.x-sc,.x-rs')],st=es.map(e=>{const l=e.scrollLeft;let m=e.scrollWidth-e.clientWidth;if(m>1&&!/auto|scroll/.test(getComputedStyle(e).overflowX))m=0;return [m>1&&l>1,m>1&&l<m-1,m>1?x9RowOn(e):null];});   /* 先全部讀完再寫，避免讀寫交錯造成多次重排 */
+  es.forEach((e,i)=>{e.classList.toggle('xl',st[i][0]);e.classList.toggle('xr',st[i][1]);if(st[i][2]!=null)e.scrollLeft=st[i][2];});}
 var _x9ScQ=0;function x9ScQ(){if(_x9ScQ)return;_x9ScQ=requestAnimationFrame(()=>{_x9ScQ=0;x9ScSync();});}
 function _x9ScOwn(m){if(m.type!=='attributes'||m.attributeName!=='class')return false;   /* 只略過 x9ScSync 自己加減 xl／xr 造成的變化；容器其他 class（例如展開 open）照樣重算 */
-  const k=v=>String(v||'').split(/\s+/).filter(c=>c&&c!=='xl'&&c!=='xr').sort().join(' ');return k(m.oldValue)===k(m.target.getAttribute('class'));}
-try{document.addEventListener('scroll',e=>{const t=e.target;if(t&&t.classList&&t.classList.contains('x-sc'))x9ScQ();},{capture:true,passive:true});
+  const k=v=>String(v||'').split(/\s+/).filter(c=>c&&c!=='xl'&&c!=='xr'&&c!=='x-rs').sort().join(' ');return k(m.oldValue)===k(m.target.getAttribute('class'));}
+try{document.addEventListener('scroll',e=>{const t=e.target;if(t&&t.classList&&(t.classList.contains('x-sc')||t.classList.contains('x-rs')))x9ScQ();},{capture:true,passive:true});
   window.addEventListener('resize',x9ScQ,{passive:true});document.addEventListener('toggle',x9ScQ,true);
   new MutationObserver(ms=>{for(const m of ms){if(_x9ScOwn(m))continue;x9ScQ();return;}}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeOldValue:true,attributeFilter:['class','style','hidden','open','data-theme']});}catch(e){}

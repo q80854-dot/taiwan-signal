@@ -46,13 +46,20 @@ function v4oSumWl(){
 }
 
 /* 今天誰在帶盤：權值股貢獻點數，拉抬、拖累各 3 檔。對帳沒過就不顯示點數（同完整版規則） */
+/* 12/27 沒資料的那一塊縮成一行並寫原因，另一塊多列幾筆補上；兩塊都沒有時整張卡變成一列，不留空洞（不可寫成 0） */
+const _mv={ic:'',sec:''};
+function mvNil(k,el,msg){const was=_mv[k];_mv[k]=msg||'';el.classList.toggle('ov-nil',!!msg);if(msg)el.innerHTML=`<div class="o-lbl">${msg}</div>`;
+  const c=document.getElementById('v4o-mv-card');if(c)c.classList.toggle('ov-slim',!!(_mv.ic&&_mv.sec));
+  if(!!was!==!!msg)setTimeout(()=>{if(k==='ic'){if(_mv.a)v4oSectors(..._mv.a);}else if(_ic.d)v4oMovers();},0);}
 function v4oMovers(){
   const el=document.getElementById('v4o-ic'),mt=document.getElementById('v4o-ic-mt');if(!el)return;const d=_ic.d;
-  if(!d){el.innerHTML=`<div class="o-lbl">${_ic.err?v5E(_ic.err)+(_ic.retry&&_ic.retry<12?'；稍後自動重試':''):'載入中…'}</div>`;return;}
+  if(!d){if(_ic.err)mvNil('ic',el,v5E(_ic.err)+(_ic.retry&&_ic.retry<12?'；稍後自動重試':''));else el.innerHTML='<div class="o-lbl">載入中…</div>';return;}
   if(mt)mt.textContent=`${icMD(d.date)} 收盤 · 對加權指數的貢獻點數`;
-  if(!icPtsOk(d)){el.innerHTML='<div class="o-lbl">個股加總與官方指數漲跌對帳未通過，這次不顯示點數</div>';return;}
-  const g=(d.gainers||[]).slice(0,3),l=(d.losers||[]).slice(0,3),mx=Math.max(1e-9,...[...g,...l].map(r=>Math.abs(icN(r.points)||0)));
-  el.innerHTML=g.length+l.length?[...g,...l].map(r=>ovRow(r.name,icN(r.points),mx,icS(r.points,1)+' 點',`goToInstrument('${jsA(v5E(r.code))}')`,`${r.name} 貢獻 ${icS(r.points,1)} 點`)).join(''):'<div class="o-lbl">這個交易日沒有可列的個股</div>';
+  if(!icPtsOk(d)){mvNil('ic',el,'個股加總與官方指數漲跌對帳未通過，這次不顯示點數');return;}
+  const k=_mv.sec?6:3,ok=L=>(L||[]).filter(r=>icN(r.points)!=null).slice(0,k),g=ok(d.gainers),l=ok(d.losers),mx=Math.max(1e-9,...[...g,...l].map(r=>Math.abs(icN(r.points)||0)));
+  if(!(g.length+l.length)){mvNil('ic',el,'這個交易日沒有可列的個股');return;}
+  mvNil('ic',el,'');
+  el.innerHTML=[...g,...l].map(r=>ovRow(r.name,icN(r.points),mx,icS(r.points,1)+' 點',`goToInstrument('${jsA(v5E(r.code))}')`,`${r.name} 貢獻 ${icS(r.points,1)} 點`)).join('');
 }
 /* 分向條一列：左跌右漲，整列可按 */
 function ovRow(n,v,mx,tx,act,aria,key){const w=(Math.abs(v||0)/mx*100).toFixed(0)+'%';

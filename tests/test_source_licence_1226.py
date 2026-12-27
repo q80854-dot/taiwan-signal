@@ -162,10 +162,12 @@ def test_monitor_page_shows_usage_scope():
 def test_attribution_is_on_member_pages():
     cal = _part("34-radar-market.js")
     assert "This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis." in cal
-    assert "fred.stlouisfed.org/docs/api/terms_of_use.html" in cal and "src.fred?' · '+_FRED_NOTE" in cal
+    assert "fred.stlouisfed.org/docs/api/terms_of_use.html" in cal
     assert "Automatic Data Processing, Inc. via FRED" in cal
     assert "it.source==='coingecko'" in cal and "Powered by" in cal and "coingecko.com" in cal
-    assert "_FRED_NOTE" in _part("42-today-history.js")
+    page = _part("34e-calendar.js")                                         # 12/28 重做後的財經日曆頁尾：用到 FRED 就直接顯示，不收合
+    src = page[page.index("function cxSrc()"):page.index("// ---------- 控制列與畫面")]
+    assert "_FRED_NOTE" in src and src.index("${_FRED_NOTE}") < src.index("<details")
     assert "集保結算所" in _part("32a-research-kline-fin.js") and "集保結算所" in _part("35b-research-v5-data.js")
 
 

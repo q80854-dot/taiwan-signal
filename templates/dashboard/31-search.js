@@ -3,7 +3,7 @@
 //   既有側欄入口保留可見；Ctrl+K 快捷鍵不變、不與瀏覽器衝突（preventDefault）。
 const GS_PAGES=[
   ['overview','總覽',''],['signals','今日訊號','訊號 signal',1],['positions','持倉追蹤','部位 holdings',1],
-  ['watchlist','自選股','觀察 watchlist'],['events','系統通知','通知'],['marketoverview','市場總覽','大盤'],
+  ['watchlist','自選股','觀察 watchlist'],['events','通知','與我相關 系統通知 市場公告 鈴鐺'],['marketoverview','市場總覽','大盤'],
   ['market','市場環境','regime'],['rank','排行榜','熱度 ranking'],['instrument','個股研究','個股'],
   ['compare','個股比較','並排 對照 同業'],['etf','ETF 專區','基金 高股息 債券 槓桿 主動式 0050'],['radar','基本面雷達','營收 財報'],['settings','個人設定','設定 配色 紅漲綠跌 深色 版型 偏好'],['calendar','財經日曆','行事曆'],['report','每日報告','盤前 盤後'],
   ['news','重大訊息公告','公告'],['freshness','資料更新狀態','新鮮度 資料'],['risk','風險管理','風控',1],
@@ -132,7 +132,7 @@ function go(id){
   const pg=document.getElementById('page-'+id);if(pg)pg.classList.add('on');
   /* 首測 #26：手機頂列寬度有限，七個字的標題會被截成「方法論與風險…」；窄螢幕改用短標題 */
   document.getElementById('page-title').textContent=(window.innerWidth<=640&&({method:'方法論與風險'})[id])||TITLES[id]||id;
-  {const m=PAGE_META[id],h=document.getElementById('phd');if(h){h.hidden=!m||id==='instrument';   /* 12/27：個股頁自己有名稱與報價列，頁首說明省下來讓 K 線往上 */
+  {const m=PAGE_META[id],h=document.getElementById('phd');if(h){h.hidden=!m||id==='instrument'||id==='calendar';   /* 個股頁、財經日曆自己有標題，頁首說明省下來 */
    if(m){setEl('phd-crumb',m[0]);setEl('phd-t',TITLES[id]||id);setEl('phd-d',m[1]);pgSayDraw(id);}}}
   if(id==='news'){renderMaterialNewsPage();fetchNewsWatch();}
   if(id==='watchlist'){renderWatchlistPage();try{recWatch();}catch(e){}try{wlnLoad();}catch(e){console.error(e);}try{wlxFeedTab(_wlx.tab||'news');}catch(e){}}
@@ -157,7 +157,7 @@ function go(id){
   if(id==='perf')try{p9Load();}catch(e){console.error(e);}
   if(id==='history')try{hi9Draw();}catch(e){console.error(e);}
   if(id==='autopsy')try{au9Load();}catch(e){console.error(e);}
-  if(id==='events')try{ev9Load();}catch(e){console.error(e);}
+  if(id==='events')try{mfDraw();mfLoad();ev9Load();}catch(e){console.error(e);}
   if(id==='diag'){fetchOps();fetchDiag();fetchAdminTools();loadNotifyPrefs();}
   if(id==='freshness')pollFreshness(true);
   if(id==='feedback')fbLoadMine();

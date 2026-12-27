@@ -174,7 +174,7 @@ function s8Draw(){
       :['今日訊號暫時無法確認','今日已定案，但訊號檔數與清單暫時讀不到，請稍後重新整理；'+_trk];
     main=`<section class="o-card o-c8"><div class="o-cb">${v5Empty(ttl,why)}</div></section>`;calc=`<section class="o-card o-dark o-c4"><div class="o-ch"><div><h2>部位計算</h2><span class="o-mt">有訊號時依風險設定自動計算</span></div></div><div class="o-cb"><div class="o-lbl">—</div></div></section>`;}
   else{const code=s.code||String(s.ticker||'').split('.')[0],buy=s.direction==='buy';if(!_x8.inst[code])s8Inst(code);
-    const tabs=dayList.length>1?`<div class="o-tabs" style="flex-wrap:wrap">${dayList.map((x,i)=>`<button class="tab${i===_x8.si?' on':''}" onclick="s8Pick(null,${i})">${v5E(x.name)}</button>`).join('')}</div>`:'';
+    const tabs=dayList.length>1?`<div class="o-tabs" style="flex-wrap:wrap">${dayList.map((x,i)=>`<button class="tab${i===_x8.si?' on':''}" onclick="s8Pick(null,${i})" title="${v5E(x.name)}"><span>${v5E(x.name)}</span></button>`).join('')}</div>`:'';
     const cm=(Array.isArray(s.conditions_met)?s.conditions_met:[]),cf=(Array.isArray(s.conditions_fail)?s.conditions_fail:[]);
     const conds=cm.length||cf.length?`<details class="s8-cd"${window._s8CdOpen?' open':''} ontoggle="window._s8CdOpen=this.open"><summary>觸發條件 · ${cm.length} / ${cm.length+cf.length} 通過${cf.length?'（'+cf.length+' 項未過）':''}</summary><div class="s8-cg">${cm.map(c=>`<div class="s8-cond"><span class="m">✓</span><span><b>${v5E(c)}</b></span></div>`).join('')}${cf.map(c=>`<div class="s8-cond"><span class="m no">✕</span><span><b>${v5E(c)}</b></span></div>`).join('')}</div></details>`:'';
     const chase=s.chase_level==='high'?`<div class="s8-note"><span>◆</span><div><b>追高風險高</b>：離 20 日線 ${v5F(s.ext_atr,1)} ATR，建議分批或等回檔進場。</div></div>`:'';
@@ -259,7 +259,7 @@ function h8Draw(){
     `<div class="o-tabs">${[['all','全部 '+op.length],['win','獲利 '+op.filter(p=>(p.r_now??p.pnl_now_pct??0)>0).length],['loss','虧損 '+op.filter(p=>(p.r_now??p.pnl_now_pct??0)<0).length]].map(([k,n])=>`<button class="tab${k===f?' on':''}" onclick="_x8.hf='${k}';h8Draw()">${n}</button>`).join('')}</div>`);
   const rp=bal&&curRisk!=null?curRisk/bal*100:null,al=[];op.forEach(p=>{if(p.breached)al.push(['!','#ff7a74',`${p.name||''} 現價 ${v5F(p.last)} 已觸/穿越停損 ${x9Px(p.stop)}（穿越 ${v5FP(p.breach_pct,1)}），待盤後結算確認`]);else if(p.cushion_pct!=null&&p.cushion_pct<3)al.push(['✕','#ff7a74',`${p.name||''} 距停損 ${x9Px(p.stop)} 僅 ${v5FP(p.cushion_pct,1)}`]);if(p.stop_suggest)al.push(['◆','#e8c35a',`${escH(p.name)}：${escH(p.stop_suggest_why)}（${v5F(p.stop_suggest)}）`]);});
   const rkC=v5Card('o-c4 o-dark','風險監控','以停損價計算的潛在虧損',`<div style="display:flex;flex-direction:column;gap:16px"><div><div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font:500 30px/34px var(--sans);letter-spacing:-.03em">${rp!=null?v5FP(rp,2):'—'}</span><span style="font-size:12px;color:#a1a1a8">組合風險 · 上限 ${v5FP(cap*100,0)}</span></div><div class="o-bar" style="height:8px;margin-top:10px;background:#2a2a2e"><i style="flex:${Math.min(rp||0,cap*100)};background:${(rp||0)>=cap*100?'#ff7a74':'#fff'}"></i><i style="flex:${Math.max(0,cap*100-(rp||0))}"></i></div><div style="font-size:12px;color:#a1a1a8;margin-top:8px">若全部從現價觸及停損，估計虧損 <b style="color:#fff">${curRisk!=null?v5F(curRisk,0)+' 元':'—'}</b><br><span style="font-size:11px">基準：現價→停損價×股數，未含手續費/稅；跳空或流動性不足時實際損失可能超過，非實損上限</span><br><span class="own-only" style="font-size:11px">參數版本 ${rk.config_version?'champion-'+v5E(rk.config_version):'未取得'}${rk.effective_at?'（風控上限生效日 '+v5E(rk.effective_at)+'）':''} · run_id 逐筆見訊號紀錄（2026-11-12 起記錄）</span></div></div>
-    <div><div class="o-lbl" style="margin-bottom:8px">各部位風險占比</div>${op.map(p=>{const r=sh(p)==null||p.last==null||!p.stop?null:Math.max(0,((+p.last)-p.stop)*dir(p))*sh(p),w=curRisk&&r!=null?r/curRisk*100:null;return `<div class="h8-rk"><span>${v5E(p.name)}</span><div class="o-bar" style="height:6px;background:#2a2a2e"><i style="flex:${w||0};background:#fff"></i><i style="flex:${100-(w||0)}"></i></div><span class="o-mono">${v5FP(w,0)}</span></div>`;}).join('')}</div>
+    <div><div class="o-lbl" style="margin-bottom:8px">各部位風險占比</div>${op.map(p=>{const r=sh(p)==null||p.last==null||!p.stop?null:Math.max(0,((+p.last)-p.stop)*dir(p))*sh(p),w=curRisk&&r!=null?r/curRisk*100:null;return `<div class="h8-rk">${nm2(p.name)}<div class="o-bar" style="height:6px;background:#2a2a2e"><i style="flex:${w||0};background:#fff"></i><i style="flex:${100-(w||0)}"></i></div><span class="o-mono">${v5FP(w,0)}</span></div>`;}).join('')}</div>
     <div><div class="o-lbl" style="margin-bottom:8px">提醒</div>${al.length?al.slice(0,4).map(([i,c,t2])=>`<div class="h8-al"><span style="color:${c}">${i}</span><span>${v5E(t2)}</span></div>`).join(''):'<div class="h8-al"><span>✓</span><span>目前沒有需要處理的部位</span></div>'}</div></div>`);
   // 權益曲線：系統追蹤資金 vs 加權指數（同期間，起點＝100）
   const eq=(pf.equity_curve||[]).filter(x=>x&&x.date&&x.balance);let eqB=pf.equity_curve_basis==='unavailable'?v5Empty('資金曲線暫時讀不到','已平倉紀錄讀取失敗，稍後重新整理再看。'):v5Empty('資金曲線累積中','已平倉訊號達一定筆數後顯示。');
@@ -410,7 +410,7 @@ async function au9Load(){
   el.innerHTML=ks+note+why+list;
 }
 // ---------- 通知中心 ----------
-async function ev9Load(){await loadEvents();ev9Draw();}
+async function ev9Load(){await loadEvents();ev9Draw();mfDraw();}
 /* 標題與內文開頭的符號（ℹ️⚠️🚨 等）不顯示，重要程度用左邊的分類文字表示 */
 const evTx=s=>escH(String(s||'').replace(/(^|\n)[\p{Extended_Pictographic}\uFE0F\u200D\s]+/gu,'$1')).replace(/追高風險 (low|mid|high)/g,(m,x)=>'追高風險 '+({low:'低',mid:'中',high:'高'})[x]);
 function ev9Draw(){
@@ -418,7 +418,7 @@ function ev9Draw(){
   const seen=evLastSeen(),K={result:'結算',news:'重大訊息',revenue:'月營收',system:'系統',signal:'訊號',risk:'風險',market:'市場公告',watch:'自選股異動'},kn=k=>K[k]||k;
   const own=document.documentElement.classList.contains('is-owner');   /* 會員：只有市場公告與自己的自選股，沒有 Telegram 推播 */
   const kinds=[...new Set(_events.map(e=>e.kind||'system'))],f=_x9.ef,unread=evUnreadMkt(seen),sysN=_events.filter(e=>e.ts>seen&&evIsSys(e)).length;   /* 12/24 P0-4：「未讀」只算非系統類，系統類另標 */
-  const rows=_events.filter(e=>f==='all'?true:f==='unread'?(e.ts>seen&&!evIsSys(e)):(e.kind||'system')===f),G=[];
+  const rows=_events.filter(e=>f==='all'?true:f==='unread'?(e.ts>seen&&!evIsSys(e)&&!evMine(e)):(e.kind||'system')===f),G=[];
   rows.forEach(e=>{const d=x8Date(e.ts);if(!G.length||G[G.length-1].d!==d)G.push({d,a:[]});G[G.length-1].a.push(e);});
   const t0=(_events[0]||{}).ts;
   pgSay('events',t0?`最新一則 ${ovWd(x8Date(t0))} ${toTaipeiHM(t0)||''}，${unread?`有 <b>${unread}</b> 則未讀`:'都看過了'}。`:'');

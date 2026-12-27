@@ -9,8 +9,8 @@ const RM_GAP=10,RM_X=20;
 const rmBars=(o,h)=>rmSlot(Object.assign({P:[{h:h||130,bars:o.bars,fy:o.fy,zero:true}]},o));
 const rmStack=(o,h,line)=>rmSlot(Object.assign({P:[...(line?[line]:[]),{h:h||150,bars:o.bars,stack:true,fy:o.fy,zero:true}]},o));
 const rmLine=(o,h,sub)=>rmSlot(Object.assign({P:[{h:h||120,lines:o.lines,fy:o.fy},...(sub?[sub]:[])]},o));
-function rmMount(root){
-  if(_rmRO)_rmRO.disconnect();
+function rmMount(root,keep){   /* keep：別頁的圖還掛著，不中斷它們的尺寸監看 */
+  if(_rmRO){if(!keep)_rmRO.disconnect();}
   else if(window.ResizeObserver)_rmRO=new ResizeObserver(es=>es.forEach(e=>{const h=e.target,w=h.clientWidth;if(w&&h._w!==w)rmPaint(h);}));
   root.querySelectorAll('.rm').forEach(h=>{const o=_rmQ[+h.dataset.rm],pl=h.querySelector('.rm-pl');if(!o)return;h._o=o;h._i=null;rmPaint(h);if(_rmRO)_rmRO.observe(h);
     const at=e=>{const r=pl.getBoundingClientRect();rmPick(h,Math.floor((e.clientX-r.left-h._g)/((r.width-h._g)/o.n)));};

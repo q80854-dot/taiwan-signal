@@ -156,7 +156,11 @@ def test_radar_kind_validation_cache_and_failures(monkeypatch):
     n = {"sig": 0}
 
     def sigs(**k):
-        n["sig"] += 1
+        import sys
+        f = sys._getframe(1)                    # 只數雷達自己的重算；別的測試留下的背景工作也會讀訊號，不可算進來
+        while f and f.f_code.co_filename == A.__file__ and f.f_code.co_name.startswith("<"):
+            f = f.f_back
+        n["sig"] += bool(f) and f.f_code.co_name == "_radar_compute"
         return []
     monkeypatch.setattr(fd, "fetch_monthly_revenue_map", lambda: rev)
     monkeypatch.setattr(fd, "fetch_valuation_map", lambda: val)

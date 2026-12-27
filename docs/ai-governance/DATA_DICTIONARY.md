@@ -4,7 +4,7 @@
 > shares/lots/現金/價格/% 的混淆。不變量由 `tests/test_unit_contracts.py` 硬性鎖住——
 > 破壞任一關係 CI 即紅。相關：`SYSTEM_BASELINE.md`、`docs/UNIT_AUDIT_2026-11-06.md`。
 
-最後更新：2026-12-23
+最後更新：2026-12-27
 
 ---
 
@@ -191,6 +191,35 @@
 | `d20`、`y1` | 20 筆日資料前的值；最近一年最低與最高（不足 200 筆為 `null`） |
 | `curve.m1`、`curve.y1` | 該日或之前 10 天內最近一筆；沒有就是 `null`，不拿別天代替 |
 
+## ETF 官方淨值、費用、配息（2026-12-27，`etf_official.py`）
+
+來源是投信投顧公會的開放資料檔（政府資料開放授權條款第 1 版；提供機關：金管會證券期貨局），畫面一定要顯示回應裡的 `attribution`。官方只給最新一份，歷史靠每天自己存。只供顯示，不接策略。
+
+| 位置 | 內容 | 保留 |
+|---|---|---|
+| meta `etf_official:nav` | `{at, t, err, period, ids: {代號: 基金統編}, items: {代號: {id, ccy, d 淨值日, nav, close 同一天的官方收盤, split 最近一次淨值大幅跳動日}}}`（資料集 11109） | 最近值；400 天沒有新淨值的移除 |
+| meta `etf_official:fee` | `items: {代號: {row: [月份, 合計, 交易成本, 經理費, 保管費, 其他], y 連續 12 個月合計}}`，單位 %（資料集 46443） | 最近值 |
+| meta `etf_official:div` | `{months 已收到的月份, from, to, items: {代號: {ex: [除息日, 金額, 幣別, 發放日], n, sum, ccy, first}}}`（資料集 160547） | 最近值；`months` 36 個月 |
+| meta `etf_official:closes` | `{日期: {代號: 官方收盤}}`，等海外成分 ETF 晚一天以上公布的淨值來配對 | 15 個交易日 |
+| meta `etf_official_h:<代號>` | `{nav: [[日期, 淨值, 收盤]], fee: […], div: […]}` | 淨值 400 筆、費用與配息 36 個月；每檔上限約 18 KB |
+
+`GET /api/etf` 每列與 `GET /api/instruments/<代號>` 的 `etf_official`（只有 ETF）都有下列欄位，會員可讀，只讀已存資料：
+
+| 欄位 | 意義 |
+|---|---|
+| `nav`、`nav_date`、`nav_ccy` | 每單位淨值、淨值日（每檔不同）、幣別 |
+| `premium_pct`、`premium_close`、`premium_why` | 折溢價 %＝（官方收盤－淨值）÷淨值，本站計算；正數是溢價。只有淨值日與收盤日同一天、新臺幣計價才算，否則 `null` 並附原因代碼（文字在 `official.why`） |
+| `fee_pct`、`fee_month` | 當月實際費用率（含交易成本）%，官方合計。不可乘 12，不是年度的內扣費用率 |
+| `fee_12m_pct` | 連續 12 個月加總；未滿是 `null` |
+| `div_sum`、`div_n`、`div_from`、`div_to`、`div_why` | 依除息日累計的每單位配息、次數、起訖月；中間漏一個月就從漏掉之後重算。`0` 是這段期間沒有配息，`null` 是沒有資料或不能相加 |
+| `last_ex_date`、`last_ex_cash`、`last_ex_ccy` | 公會月檔裡最近一次除息（約落後一個月）；和 `ex_date`（財經日曆的預告）不同 |
+| `fee_history[].parts_match` | `false`：官方合計和細項相加不同（2026-11 的 ETF 約一半如此），以官方合計為準 |
+
+## 上市類股指數（2026-12-27，`sector_index.py`）
+
+存在 meta `tse_sector_index`：`{d: [日期], t: [加權指數收盤], s: {名稱: [收盤]}, last: {date, taiex: [收盤, 漲跌%], items: {名稱: [收盤, 漲跌%]}}}`，最多 400 天、約 130 KB。取自 `index_contrib` 本來就會抓的 MI_INDEX OpenAPI（資料集 11555），交易日 20:14 的 `etf_official` 工作最後檢查，當天還沒存到就請 `index_contrib` 照原流程更新一次；仍沒有的日子不補。
+`GET /api/market/rankings` 的 `official_index`：`date`、`taiex`、`items[]`（`name`、`label`、`close`、`change_pct`、`vs_taiex` 比加權多幾個百分點）、`days` 已累積天數、`since`；滿 20 天才有 `history`（最近 60 天，缺值是 `null`）。
+
 ## 資安自我檢查與學習（2026-12-27，站主專用）
 
 都不含會員資料與原始 IP；寫入與清理都在排程，任何一步失敗都不影響網站回應。
@@ -212,6 +241,48 @@
 | `alert_latency` | 每日彙總：`day`、`how`（`price` 目前已到／`range` 盤中曾到）、`seg`（`recv` 成交→收到、`judge` 收到→判斷、`write` 判斷→寫好、`total` 全部）、`sec`（區間上界：5 分鐘內每 5 秒、之後每分鐘）、`n` 則數。沒有單則、代號、帳號；保留 400 天。`range` 的秒數從前一筆看過的成交算起，是上限；設定時就已到價的不列入 |
 | `/api/quote_status` 的 `alerts`（站主） | `codes` 待檢查檔數、`none` 今天還沒有成交價、`behind50`／`behind_max` 報價落後秒數、`over120` 超過 120 秒的檔數、`last_check` 幾秒前檢查、`unsure` 高低價無法確認而沒發的件數、`reset` 來源更正高低的次數 |
 
+## 與我相關與會員通知（2026-12-28，`my_events.py`、`my_feed.py`、`my_notify.py`、`webpush.py`）
+
+`sub` 是登入帳號的識別碼；每一句查詢都帶它，站主端點不讀這些表。刪除帳號時全部一起刪（`members.MEMBER_TABLES`）。
+
+| 資料表 | 主鍵 | 內容 | 保留 |
+|---|---|---|---|
+| `member_notify` | `sub` | `data` JSON：各類通知開關、收盤漲跌幅門檻（3／5／7／9 %）、開盤前與收盤後彙整、安靜時段、鎖定畫面是否顯示內容 | 到刪除帳號 |
+| `member_note_meta` | `id`（同 `member_notes.id`） | 那一則通知當時的資料日期、來源、涵蓋哪幾個事件、是否已推播 | 跟著通知 |
+| `member_sent` | `sub`＋`k` | 已通知過的事件（去重用；`k` 是雜湊，不是代號）、日期、是否單獨發 | 120 天 |
+| `member_feed_read` | `sub`＋`id` | 標為已讀的事件與時間 | 120 天 |
+| `member_push` | `id` | 開啟推播的裝置：推播網址與金鑰、裝置名稱、綁定的登入工作階段。**沒有設定 `WEBPUSH_VAPID_PRIVATE` 時不會有資料** | 登出、換帳號或失效就刪 |
+| `feed_seen` | `kind`＋`code`＋`period` | 本站第一次看到某期月營收、季報的日期（全市場共用，不含會員資料） | 420 天（財報要和隔年同期比較） |
+
+## 市場歷史存檔（2026-12-27，`market_history.py`；全站改版）
+
+只給畫面用，掃描、訊號、評分都不讀。全部沿用本來就在抓的官方回應，不增加連線；當天沒有觸發那份抓取就沒有那一天，不補值。
+非交易日、晚於今天、當天 14:00 前、筆數不足的資料不寫。每週日 `prune_finmind_persist` 一併清理過期列。
+
+| 資料表 | 主鍵 | 欄位與單位 | 來源與寫入時機 | 保留 |
+|---|---|---|---|---|
+| `breadth_daily` | `trade_date`＋`market`（TSE／OTC） | `total` 檔數、`covered` 有漲跌幅的檔數、`advancers`／`decliners`／`unchanged`、`limit_up`／`limit_down`、`dist`（JSON，9 段檔數，順序見下） | 官方收盤全市場清單換新時（`build_full_universe`）；上市至少 800 檔、上櫃 600 檔才寫 | 1,100 天 |
+| `valuation_daily` | `code`＋`trade_date` | `pe` 倍、`yield_pct` %、`pb` 倍；官方沒給（例如虧損沒有本益比）為 NULL | 估值表重抓時（證交所 BWIBBU、櫃買本益比表）；沿用舊值的市場不寫 | 400 天 |
+| `inst_daily_otc` | `code`＋`trade_date` | `foreign_net`（不含外資自營商）、`trust_net`、`dealer_net`、`total_net`，張 | 櫃買三大法人日報重抓時。和上市的 `inst_daily`（掃描會讀）分開，不可混寫 | 400 天 |
+| `revenue_monthly` | `code`＋`period`（YYYY-MM） | `revenue` 當月、`revenue_pm` 上月、`revenue_ly` 去年同月、`cum_revenue` 累計、`cum_revenue_ly` 去年累計，**千元**；`own` 1＝該期自己的公告，0＝由後一期或隔年同期的官方檔案帶出（只有當月與去年累計金額） | 月營收彙總重抓時。原本的 `monthly_revenue_history` 只存年增率、月增率（評分會讀），不動 | 120 期 |
+
+**漲跌幅分布 9 段**（`dist`，順序固定）：跌停、≤−5%（不含跌停）、>−5% 且 ≤−2%、>−2% 且 <0、0、>0 且 <2%、≥2% 且 <5%、≥5%（不含漲停）、漲停。
+母體與漲跌家數相同，九段相加＝`covered`。收盤超過 ±10% 漲跌停價、或在「首五日無漲跌幅」名單的股票不算漲跌停。
+
+**比較欄位** `cmp`（`/api/market/breadth`、`/api/market/turnover`）：`prev` 是交易日曆上的前一個交易日，`avg` 是前 20 個交易日平均（不含當天）；
+缺任何一天就是 null，`have` 是往前連續有資料的天數。交易日判斷只讀記憶體與資料庫裡的休市表（`data_fetcher.market_closed_cached`），不連外；
+無法確認某天是不是交易日時，那天以前的比較一律是 null。
+
+**爆量榜的基期**讀 `official_volume`：備援行情的「成交量未知」（`volume_unknown`）不寫入；官方真的 0 張照寫。補檔或更正後，下一次計算就會重讀。
+
+**期貨與 P/C 歷史**（`/api/taifex` 的 `history`、`d5`）：meta `taifex_hist` 每一天的 `src`：`taifex` 期交所、`finmind` 由 FinMind 補；沒有 `src` 是 2026-12-27 之前存的，來源不明。
+會員版（`taifex.summary(official_only=True)`）只用 `src="taifex"` 的期貨數字：最新一日是 FinMind 補的，就改用期交所最近一天的大台等效淨額，
+並標 `stale`；五日變化的兩端都要是期交所的才算。P/C 比、選擇權、大額交易人來自期交所，照常顯示。
+
+**個股最近事件**（`stock_events.py`，`event`／`events`）：`kind` 為 `disposal` 處置、`exdiv` 除權息、`attention` 注意股、`news` 重大訊息、
+`revenue_due` 月營收法定申報期限（不是公司的公布日，官方彙總檔沒有逐家公布日）。`event` 為 null 且沒有「讀不到」清單才代表沒有事件。
+重大訊息最近一次巡檢若有市場失敗，那個市場的股票會列在「讀不到」，已存的舊公告照列。
+
 ## 個股研究 `/api/instruments/<代號>` 補充欄位（2026-12-27）
 
 | 欄位 | 意義 |
@@ -220,6 +291,37 @@
 | `ohlcv`（會員） | Yahoo 沒有日線時不改用 FinMind 備援（只給站主），值為 `null`，畫面照實顯示沒有資料 |
 | `inst.latest_market_date` | 全市場三大法人的最新資料日；比這一檔的最新日新，畫面就標「落後」 |
 | `fin_series.margin` | 上市快照與上櫃快照（`代號@OTC`）擇一、不混用：取最新一個有數字的季度較新的那份，一樣新用現在所屬市場 |
+
+## 財經日曆（2026-12-27，`calendar_store.py`；只供顯示）
+
+存在 `meta`，一個來源一個鍵 `cal_src:<來源>`：`{"at": 上次成功的 epoch 秒, "t": 上次嘗試, "ms": 耗時, "n": 筆數, "err": 失敗原因或 null, "fails": 連續失敗次數, "part": 部分失敗說明, "retry": 部分失敗已補抓次數, "low": 筆數異常時記下的筆數與開始時間, "rows"／"series"／"extra": 內容}`。
+`cal_quota:bls` 記 BLS 當天送過幾次（上限 4）；`econ_fmp_plan` 記 FMP 回 402 後到何時才再試（只存金鑰摘要）。FRED 序列（`us_fred_more`）只在記憶體，不寫資料庫。
+`GET /api/calendar/feed?from&to`（最多 70 天）、`GET /api/calendar/history?key`（最多 24 期）只讀已存內容；`mine` 依登入者自己的自選股逐次計算，不進共用快取。
+
+| 來源鍵 | 出處 | 內容 |
+|---|---|---|
+| `tw_sched` | 主計總處「預告統計資料發布時間表」 | 台灣各機關統計的公布日、時刻、資料期（未來 12 個月） |
+| `tw_stat` | 主計總處總體統計資料庫 | 核心 CPI、PPI、經常性薪資、出口、進口、外銷訂單、工業生產、GDP、M1B、M2；年增率由官方水準值自算（GDP 為官方值）；M1B、M2 最新一月取官方「重要經社指標」頁 |
+| `tw_fxr`、`tw_pmi` | 央行資料集 6025、國發會資料集 6100 | 外匯存底（億美元）、製造業 PMI |
+| `us_fred` | `econ_calendar`（FRED） | 勞工部等發布日與當次公布值 |
+| `us_sched`、`fed_cal`、`us_umich` | BEA、普查局、聯準會、密西根大學 | 公布日程；密大只有日期 |
+| `us_bls`、`us_bea` | BLS API、BEA NIPA 檔 | 核心 CPI、時薪、非農、PPI、JOLTS；PCE、核心 PCE、GDP |
+| `cb_ecb`、`cb_boj`、`cb_boe`、`cb_lpr` | 各央行官網 | 利率；會議日期登錄在 `calendar_macro.CB_DATES`，剩 90 天時提醒站主補登 |
+| `ex`、`conf`、`disp`、`holidays`、`revenue` | 沿用既有官方來源 | 除權息、法說會、處置、休市、營收公布進度 |
+| `agm`、`ipo` | 證交所、櫃買中心 OpenAPI | 股東常會與臨時會、已排定的上市櫃日 |
+| `news` | 已存檔的重大訊息 | 現金股利發放日、股東臨時會、減資等停止買賣起訖；整行符合公告格式才收 |
+
+| 事件欄位 | 意義 |
+|---|---|
+| `actual` | 那次公布後第一次看到的值；之後的修正不會改寫它。建檔前已被修正的那次，寫 `detail.no_value` |
+| `prev`、`prev_revised` | 公布前看到的前一期的值；公布當時一併修正後的值（沒有修正或不知道＝`null`） |
+| `detail.latest` | 前一期還沒公布時，目前最新的一期；此時 `prev` 是 `null`，不拿更早的月份代替 |
+| `detail.date_note` | 官方只寫「某日以前」，日期未定案 |
+| `detail.rule` | 日期依公開規則推算（結算、申報期限、指數審核、LPR、經濟諮商會） |
+| `status` | `scheduled` 未到、`released` 已公布或已發生、`awaiting` 時刻已過但還沒取得數字 |
+| `stale` | 日程或數值來源最近一次沒抓成功或超過期限，內容是上次的；`detail.carried` 寫明哪一部分、何時取得 |
+| `check.state` | 核對到什麼程度，取第一個符合的：`carried` 沿用上次、`waiting` 等待數字、`matched` 兩個官方來源一致、`differs` 不一致（`note` 寫出另一個值）、`tentative` 日期未定案、`rule` 依規則推算、`listed` 官網日程由程式登錄、`official` 直接取自官方來源。`label`、`note` 可直接顯示 |
+| `detail.cross` | 同一次公布在另一個官方來源的值（BLS、BEA 對 FRED） |
 
 ## 新版畫面盤後資料（2026-12-28，`ui_data.py`、`sector_index.py`）
 

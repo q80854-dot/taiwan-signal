@@ -62,14 +62,11 @@ def test_member_pages_have_no_empty_signal_slots():
 
 
 def test_calendar_opens_next_week_on_weekend():
-    src = dashboard_part("34-")
-    line = re.search(r"const all=c7Events\(\).*?sun=x7Add\(mon,6\);", src, re.S).group(0)
-    js = ("const c7Events=()=>[];const x7Add=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*864e5).toISOString().slice(0,10);"
-          "const out=[];for(const [d,cw] of [['2026-12-25',null],['2026-12-26',null],['2026-12-27',null],['2026-12-28',null],['2026-12-27',0]]){"
-          "const _x7={cw};const x7Today=()=>d;" + line + "out.push([mon,sun,wkL]);}console.log(JSON.stringify(out))")
-    assert _node(js) == [["2026-12-21", "2026-12-27", "本週"], ["2026-12-28", "2027-01-03", "下週"],
-                         ["2026-12-28", "2027-01-03", "下週"], ["2026-12-28", "2027-01-03", "本週"],
-                         ["2026-12-21", "2026-12-27", "本週"]]
+    src = dashboard_part("34e-")
+    fn = re.search(r"const cxMon=.*", src).group(0) + re.search(r"const cxFirst=.*", src).group(0) + re.search(r"const cxOvW=.*", src).group(0)
+    js = ("const x7Add=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*864e5).toISOString().slice(0,10);let D,_cx={v:'week'};const cxToday=()=>D;" + fn
+          + "console.log(JSON.stringify(['2026-12-25','2026-12-26','2026-12-27','2026-12-28'].map(d=>{D=d;return [cxFirst(),cxOvW()];})))")
+    assert _node(js) == [["2026-12-25", "2026-12-21"], ["2026-12-28", "2026-12-28"], ["2026-12-28", "2026-12-28"], ["2026-12-28", "2026-12-28"]]
 
 
 def test_misc_wording_and_keyboard():

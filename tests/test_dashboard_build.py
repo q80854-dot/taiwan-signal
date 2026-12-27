@@ -227,5 +227,5 @@ def test_owner_pages_show_taipei_time_not_utc():
 def test_owner_member_numbers_have_their_style():
     """會員數字與說明分兩行；這組樣式曾被清理工具誤刪。"""
     from tests._appsrc import dashboard_part
-    css = dashboard_part("16g-style-owner.html")
+    css = dashboard_part("16h-style-owner.html")
     assert ".mem-k b{display:block" in css and ".mem-k.warn b" in css and 'class="mem-k' in dashboard_part("37-members-watchlist.js")

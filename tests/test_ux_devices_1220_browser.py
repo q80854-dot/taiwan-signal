@@ -16,6 +16,8 @@ pytest.register_assert_rewrite("tests.frame_overview_1228")   # 外框與總覽�
 from tests.frame_overview_1228 import *  # noqa: E402,F401,F403
 pytest.register_assert_rewrite("tests.market_pages_1228")   # 市場各頁與自選股，同樣做法
 from tests.market_pages_1228 import *  # noqa: E402,F401,F403
+pytest.register_assert_rewrite("tests.my_feed_page_1228")   # 與我相關、通知設定，同樣做法
+from tests.my_feed_page_1228 import *  # noqa: E402,F401,F403
 pytest.register_assert_rewrite("tests.rest_pages_1228")   # 其餘會員頁與面板，同樣做法
 from tests.rest_pages_1228 import *  # noqa: E402,F401,F403
 pytest.register_assert_rewrite("tests.owner_pages_1228")   # 站主頁，同樣做法

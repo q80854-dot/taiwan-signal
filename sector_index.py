@@ -10,12 +10,13 @@ import logging
 import re
 import threading
 import time
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 META = "tse_sector_index"
-KEEP = 400
+KEEP, HIST_MIN, HIST_MAX = 400, 20, 60
 MIN_NAMES = 10                                   # 少於這個數就當成格式變了，不存
+SOURCE = "臺灣證券交易所（政府資料開放授權條款第 1 版）"
 _NAME = re.compile(r"^([^\s\d]{1,12})類指數$")
 _lock = threading.Lock()
 _mem = {"at": 0.0, "data": None}
@@ -105,6 +106,28 @@ def ensure(day: str) -> bool:
     except Exception as e:
         logger.warning(f"sector_index.ensure: {type(e).__name__}: {str(e)[:120]}")
         return False
+
+
+def payload() -> Optional[Dict]:
+    """市場總覽用：最新一天各類股指數與加權指數的差距；只讀記憶體與資料庫。沒有資料回 None。"""
+    with _lock:
+        if time.time() - _mem["at"] > 300:
+            from state_store import store
+            st, v = store.read_meta(META)
+            if st != "error":
+                _mem["data"] = v
+            _mem["at"] = time.time()
+        d = _mem["data"]
+    if not d or not d.get("last"):
+        return None
+    last, n = d["last"], len(d["d"])
+    tx = last["taiex"]
+    items: List[Dict] = [{"name": k, "label": _NAME.match(k).group(1), "close": v[0], "change_pct": v[1],
+                          "vs_taiex": round(v[1] - tx[1], 2)} for k, v in last["items"].items()]
+    return {"date": last["date"], "taiex": {"close": tx[0], "change_pct": tx[1]}, "items": items, "days": n, "since": d["d"][0],
+            "history": {"dates": d["d"][-HIST_MAX:], "taiex": d["t"][-HIST_MAX:],
+                        "closes": {k: v[-HIST_MAX:] for k, v in d["s"].items() if k in last["items"]}} if n >= HIST_MIN else None,
+            "source": SOURCE, "source_url": "https://data.gov.tw/dataset/11555"}
 
 
 def _reset_for_test() -> None:

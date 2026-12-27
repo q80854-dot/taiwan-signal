@@ -66,7 +66,7 @@ const { chromium, devices } = require('playwright');
           if (!SCALE.includes(v)) offScale.push(`${v}px ${e.className || e.tagName}「${e.textContent.trim().slice(0, 8)}」`);
         }
         // 主要文字對比（行內指定顏色的圖表圖例除外）
-        const SEL = '.phd h1,.phd p,.o-ch h2,.o-mt,.panel-title,.o-empty b,.o-empty p,.o-lk,.btn,.tab,.st-t,.st-d,.st-sc,.tbl td,.tbl th,.x6-t span,.x6-t b,.c10-hi,.c7-cd small,.c7-cd b,.ic-bd,.o-av,.o-tag';
+        const SEL = '.phd h1,.phd p,.o-ch h2,.o-mt,.panel-title,.o-empty b,.o-empty p,.o-lk,.btn,.tab,.st-t,.st-d,.st-sc,.tbl td,.tbl th,.x6-t span,.x6-t b,.cx-m b,.cx-m small,.cx-v b,.cx-tp,.ic-bd,.o-av,.o-tag';
         const low = [];
         const chk = e => { if (!own(e) || !vis(e) || e.closest('svg')) return; const cs = getComputedStyle(e), fg = rgba(cs.color); if (fg[3] < 128) return;
           const bg = bgOf(e), a = lum(fg), c = lum(bg), cr = (Math.max(a, c) + .05) / (Math.min(a, c) + .05);
@@ -154,3 +154,9 @@ def test_polish_layer_rules_present():
     for token in ("--ty-11:11px", "--ty-44:44px", "--rad-card:8px", "--rad-inset:6px", "--rad-sm:4px", "--card-px:16px"):
         assert token in css
     assert "prefers-reduced-motion:reduce" in css
+
+
+# 2026-12-27 不超出邊框的量測寫在 _overflow_1227.py；從這裡帶進來跑，CI 的瀏覽器工作清單不用改
+from tests._overflow_1227 import (  # noqa: E402,F401
+    of_m, test_heatmap_drops_text_but_keeps_full_label, test_missing_movers_collapse_to_one_line_with_reason,
+    test_nothing_leaves_its_box, test_selected_rank_tab_scrolls_into_view, test_week_calendar_is_a_list_on_phones)

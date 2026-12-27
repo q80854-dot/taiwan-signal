@@ -169,7 +169,7 @@ def test_radar_phone_rows_are_two_lines_and_empty_column_is_dropped(mp):
 
 def test_etf_columns_without_any_value_are_not_listed(mp):
     (cols, foot), (cols2, foot2), key = mp["etf"]
-    assert not {"etf-nav", "etf-fee_12m_pct", "etf-div_sum"} & set(cols) and "淨值與折溢價、費用率、配息的官方資料還沒有取得" in foot
+    assert not {"etf-nav", "etf-fee_12m_pct", "etf-div_sum"} & set(cols) and "官方淨值、折溢價、費用率與配息這次讀不到" in foot
     assert "etf-nav" in cols2 and "etf-fee_12m_pct" not in cols2 and "費用率、配息的官方資料還沒有取得" in foot2 and "淨值與折溢價" not in foot2      # 有任何一檔有值才出現
     assert key == "value"                                                               # 排序不會停在沒列出的欄位
 

@@ -47,7 +47,7 @@ html[data-theme] body :not(svg *){font-variant-numeric:tabular-nums!important}
 html[data-theme] body :is(code,pre){font-family:ui-monospace,Menlo,Consolas,monospace!important}
 
 /* ── 2. 卡片：平面、一圈細線；主次只用標題大小區分 ── */
-html[data-theme] body #content :is(.o-card,.panel,.card,.box,.kpi,.st-card,.note-card,.ovd,.sig-card,.pos,.c9-day,#watchlist-container){border-radius:var(--rad-card)!important}
+html[data-theme] body #content :is(.o-card,.panel,.card,.box,.kpi,.st-card,.note-card,.ovd,.sig-card,.pos,#watchlist-container){border-radius:var(--rad-card)!important}
 html[data-theme] body :is(.o-card,.st-card,.o-dark){box-shadow:var(--card-sh)!important}
 html[data-theme] body .st-card{border:0!important;padding:var(--card-px)}
 html[data-theme] body .o-ch{padding:14px var(--card-px) 0}
@@ -55,12 +55,12 @@ html[data-theme] body .o-cb{padding:12px var(--card-px) var(--card-px)}
 html[data-theme] body .panel-head{padding:14px var(--card-px) 4px!important}
 html[data-theme] body .panel-body{padding:12px var(--card-px) var(--card-px)!important}
 html[data-theme] body #page-watchlist #watchlist-container:has(.mw-toolbar){padding:14px var(--card-px)}
-html[data-theme] body :is(.v4o,.r-g,.r-wrap,.x6,.r7-aside,#c7 .c7-aside,#c7 .c7-wrap,.st-wrap){gap:var(--grid-gap)}
+html[data-theme] body :is(.v4o,.r-g,.r-wrap,.x6,.r7-aside,.st-wrap,#c7 .r-g){gap:var(--grid-gap)}
 /* 手機：卡片貼齊螢幕兩側，用 8px 底色分段，內容寬 334→358 */
-html[data-theme] body #content :is(.v4o,.r-g,.r-wrap,.x6,.r7-aside,.st-wrap,.wlx-main,#rec-list,#rec-box,.wlx-side,.rd-main,#cp-body,.pad,.fb-grid,.guide-sec)>:is(.o-card,.st-card,.panel,.note-box,#watchlist-container):not(.v4o>.o-dark),html[data-theme] body #content .c7-wrap{margin-inline:var(--bleed)}
-html[data-theme] body #content :is(.v4o,.r-g,.r-wrap,.x6,.r7-aside,.st-wrap,.wlx-main,#rec-list,#rec-box,.c7-wrap,.c7-aside,.rd-main,#cp-body,.pad,.fb-grid,.guide-sec)>:is(.o-card,.st-card,.panel,.note-box,.c9-day,#watchlist-container):not(.v4o>.o-dark){border-radius:var(--card-r)!important}
+html[data-theme] body #content :is(.v4o,.r-g,.r-wrap,.x6,.r7-aside,.st-wrap,.wlx-main,#rec-list,#rec-box,.wlx-side,.rd-main,#cp-body,.pad,.fb-grid,.guide-sec)>:is(.o-card,.st-card,.panel,.note-box,#watchlist-container):not(.v4o>.o-dark){margin-inline:var(--bleed)}
+html[data-theme] body #content :is(.v4o,.r-g,.r-wrap,.x6,.r7-aside,.st-wrap,.wlx-main,#rec-list,#rec-box,.rd-main,#cp-body,.pad,.fb-grid,.guide-sec)>:is(.o-card,.st-card,.panel,.note-box,#watchlist-container):not(.v4o>.o-dark){border-radius:var(--card-r)!important}
 /* 卡內區塊：純數字格不再套灰底方塊，用一條細線分開；有說明文字的才留淺底 */
-html[data-theme] body :is(.note-box,.sb9-foot,.c7-ev,.o-wc,.v3-area .skel){border-radius:var(--rad-inset)!important}
+html[data-theme] body :is(.note-box,.sb9-foot,.o-wc,.v3-area .skel){border-radius:var(--rad-inset)!important}
 html[data-theme] body .o-inset:has(>.o-stat):not([style*=background]){background:none;border-top:1px solid var(--line);border-radius:0!important;padding:12px 0 0}
 html[data-theme] body :is(.e9-kp>div,.o-wm>div){padding:6px 0 0;border-top:1px solid var(--line);border-radius:0;background:none}
 html[data-theme] body .o-foot{margin-top:4px;padding:8px 0;border-radius:0;background:none}
@@ -85,15 +85,14 @@ html[data-theme] body #v4o-sess .ax span,html[data-theme] body .o-mk .hd .o-cc{f
 /* 今日訊號：篩選漏斗數字 22→24、計數小徽章 10→11；總覽交易階梯刻度、日曆小標 */
 html[data-theme] body .s8-fs .bx{font-size:var(--ty-24)}
 html[data-theme] body :is(.s8-c,.o-cc,.o-lad .lb,.o-mk .ft){font-size:var(--ty-11)}
-html[data-theme] body .o-dh b{font-size:var(--ty-18)}
 @media(max-width:640px){html[data-theme]:not(.force-desktop) body .s8-fs .bx{font-size:var(--ty-13)}}
 html.force-mobile[data-theme] body .s8-fs .bx{font-size:var(--ty-13)}
 /* 財經日曆 */
-html[data-theme] body :is(.c10-tm small,.c11-n){font-size:var(--ty-11)!important}
-html[data-theme] body :is(.c11-src,.c9-lg,.c9-focus small){font-size:var(--ty-12)!important}
-html[data-theme] body .c9-dh span{font-size:var(--ty-13)!important}
-html[data-theme] body .c10-tt{font-size:var(--ty-14)!important}
-html[data-theme] body .c9-dh b{font-size:var(--ty-18)!important}
+
+
+
+
+
 /* 市場環境（#page-market；基本面雷達 #page-radar 由另一批改版，這裡不碰） */
 html[data-theme] body :is(.e9-fb small,.e9-lg){font-size:var(--ty-12)!important}
 /* 持倉、設定 */
@@ -107,7 +106,7 @@ html[data-theme] body{font-size:var(--ty-14)}
 html[data-theme] body :is(.e9-sc span,.e9-f>b){font-size:var(--ty-16)}
 html[data-theme] body .r-t td small{font-size:var(--ty-11)}
 @media(max-width:640px){
-  html[data-theme] body .c9-focus b,html[data-theme] body .x6-v,html[data-theme] body .c9-dh b{font-size:var(--ty-18)!important}
+  html[data-theme] body .x6-v{font-size:var(--ty-18)!important}
 }
 /* 程式產生的行內字級（style="font-size:12.5px" 等）：對到最近的階梯值；圖表 SVG 內的文字不動 */
 /* 舊層（11a「第三輪精修」）把行內 9～11px 一律放大成 12.5px（半級）→ 改成 12px；11.5／12px 已被放大成 13px，本來就在階梯上 */
@@ -166,13 +165,13 @@ html[data-theme] body #e6-tabs{flex:1 1 100%}
 html[data-theme] body #content :is(.r-tabs button,#e6-tabs .tab){height:40px;padding:0 14px;border-radius:0!important;background:none!important;box-shadow:none!important;color:var(--t2)!important;font:500 var(--ty-14)/1 var(--sans)!important}
 html[data-theme] body #content :is(.r-tabs button,#e6-tabs .tab).on{box-shadow:inset 0 -2px 0 var(--ink)!important;color:var(--ink)!important;font-weight:600!important}
 /* 5-3 篩選（從很多項裡挑）：平常只有字，選中是深色方塊 */
-html[data-theme] body :is(.k6-rt button,.c7-cl button,.etf-f button,.wlx-chip,.mw-tab){border:0!important;border-radius:var(--rad-inset)!important;padding-inline:12px;box-shadow:none;background:transparent;color:var(--t2)}
-html[data-theme] body :is(.k6-rt button,.c7-cl button,.etf-f button,.wlx-chip,.mw-tab):hover{background:var(--sel);color:var(--ink)}
-html[data-theme] body :is(.k6-rt button,.c7-cl button,.etf-f button,.wlx-chip,.mw-tab).on{background:var(--ink)!important;color:var(--s1)!important}
-html[data-theme] body :is(.k6-rt,.c7-cl,.etf-f,.wlx-chips,.mw-tabs){gap:4px}
+html[data-theme] body :is(.k6-rt button,.etf-f button,.wlx-chip,.mw-tab){border:0!important;border-radius:var(--rad-inset)!important;padding-inline:12px;box-shadow:none;background:transparent;color:var(--t2)}
+html[data-theme] body :is(.k6-rt button,.etf-f button,.wlx-chip,.mw-tab):hover{background:var(--sel);color:var(--ink)}
+html[data-theme] body :is(.k6-rt button,.etf-f button,.wlx-chip,.mw-tab).on{background:var(--ink)!important;color:var(--s1)!important}
+html[data-theme] body :is(.k6-rt,.etf-f,.wlx-chips,.mw-tabs){gap:4px}
 /* 5-4 其他框選元件同一種圓角與邊線 */
-html[data-theme] body :is(.k6-sel,.r-sel,.c7-nav,.is9-box){border-radius:var(--rad-inset);box-shadow:inset 0 0 0 1px var(--line2)}
-html[data-theme] body .c7-nav button{border-radius:var(--rad-inset)}
+html[data-theme] body :is(.k6-sel,.r-sel,.is9-box){border-radius:var(--rad-inset);box-shadow:inset 0 0 0 1px var(--line2)}
+
 html[data-theme] body #page-radar :is(.f7-pr button,.rd-tg,.rd-b,.f7-rule){border-radius:var(--rad-inset)}
 html[data-theme] body :is(.ab9-hero button,.ab9-hero a,.dg-nav button){border-radius:var(--rad-inset)!important}
 html[data-theme] body #content .r7-dts{padding:6px 4px 0 0}

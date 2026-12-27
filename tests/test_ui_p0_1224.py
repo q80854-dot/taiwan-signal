@@ -60,9 +60,11 @@ def test_freshness_wording_not_date_like():
 def test_unread_excludes_system_only():
     s = dashboard_part("39-learning-positions.js")
     code = ("let _events=[{ts:'3',kind:'system'},{ts:'3',kind:'market'},{ts:'3'},{ts:'1',kind:'watch'}];"
-            + _fn(s, "evIsSys") + _fn(s, "evUnreadMkt")
+            + "let me=null;const evMine=e=>!!me&&/^(news|watch|revenue)$/.test(e&&e.kind||'');" + _fn(s, "evIsSys") + _fn(s, "evUnreadMkt")
             + "process.stdout.write(JSON.stringify([evUnreadMkt('2'),evUnreadMkt('0')]));")
     assert _node(code) == [2, 3]          # 沒有分類的照算；只排除明確的 system
+    assert "/^(news|watch|revenue)$/.test(e&&e.kind||'')" in dashboard_part("37e-my-feed.js")   # 12/28：登入後自選股的消息算在「與我相關」，這裡不重複算
+    assert _node(code.replace("let me=null", "let me={}")) == [2, 2]
     assert "const n=evUnreadMkt(seen);" in s
     assert "unread=evUnreadMkt(seen)" in dashboard_part("42-today-history.js")
     assert "unread=evUnreadMkt(seen)" in dashboard_part("33-signals-holdings.js")
