@@ -40,6 +40,35 @@ def test_other_text_is_unchanged():
     assert redact.text(None) == "" and "db.example" in redact.text(SAMPLES["url"][0])
 
 
+@pytest.mark.parametrize("raw,want", [
+    ("password='two words' user=u", "password='***' user=u"),
+    ('password="two words", x=2', 'password="***", x=2'),
+    ("password='it\\'s x' k=1", "password='***' k=1"),
+    ("'password=\\'two words\\' z'", "'password=\\'***\\' z'"),
+    ("token='first\nsecond' next", "token='***' next"),
+    ("password='cut off here", "password='***"),
+    ("password='' user=u", "password='' user=u"),
+    ("monkey=banana Turkey=1 MONKEY=2", "monkey=banana Turkey=1 MONKEY=2"),
+    ("monkey='a password=zz'", "monkey='a password=***'"),
+    ("apikey=A apiKey=B serviceKey=C DB_PASSWORD=D oauth2token=E access-token=F&x=1",
+     "apikey=*** apiKey=*** serviceKey=*** DB_PASSWORD=*** oauth2token=*** access-token=***&x=1"),
+])
+def test_named_values(raw, want):
+    assert redact.text(raw) == want
+
+
+def test_env_list_is_reused_and_follows_changes(monkeypatch):
+    redact.text("x")
+    a = redact._env_values()
+    assert redact._env_values() is a
+    monkeypatch.setenv("FAKE_SERVICE_KEY", "FAKE-ENV-CHANGED")          # 同一個名稱換值
+    assert redact.text("v FAKE-ENV-CHANGED") == "v ***"
+    monkeypatch.setenv("FAKE_NEW_TOKEN", "FAKE-ENV-ADDED")
+    assert redact.text("v FAKE-ENV-ADDED") == "v ***"
+    monkeypatch.delenv("FAKE_NEW_TOKEN")
+    assert redact.text("v FAKE-ENV-ADDED") == "v FAKE-ENV-ADDED"
+
+
 def test_longer_env_value_is_fully_hidden(monkeypatch):
     monkeypatch.setenv("FAKE_A_TOKEN", "abcdefgh")
     monkeypatch.setenv("FAKE_B_TOKEN", "abcdefgh-tail")
