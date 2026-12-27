@@ -92,6 +92,13 @@ class _Sess:
         return False
 
 
+@pytest.fixture(autouse=True)
+def _fixed_clock(monkeypatch):
+    """指數在 13:24:30～13:30:30 抓的一律不收。這裡固定成 11:00，否則測試剛好在那段時間執行就會失敗（12/27 CI）。"""
+    monkeypatch.setattr(cq, "_sec_now", lambda: 11 * 3600)
+    monkeypatch.setattr(cq, "_hm_now", lambda: 11 * 60)
+
+
 def _with_sess(monkeypatch, fn):
     s = _Sess(fn)
     monkeypatch.setattr(cq.requests, "Session", lambda: s)

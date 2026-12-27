@@ -23,10 +23,23 @@ function _engAudit(a){if(!a)return '<p class="crw-none">還沒開始。每天 00
     +k('非交易日的日 K',b.error?'讀取失敗':_engN(b.non_trading_rows),'依官方休市表判斷')
     +k('缺少的日 K',c.error?'讀取失敗':_engN(c.missing_total),`近 ${_engN(c.days)} 個交易日，官方有成交、系統卻沒有`)
     +k('三大法人有差異',i?`${_engN(i.days_affected)} 天`:'—',i?`已比對 ${_engN(i.compared)} 天：缺 ${_engN(i.missing)}、差超過 1 張 ${_engN(i.real)}、只差 1 張 ${_engN(i.near)}、多 ${_engN(i.extra)}${i.failed?`；${_engN(i.failed)} 天沒比到`:''}${i.stopped?'；官方拒絕，已停手，下次再接著跑':''}`:'還沒跑到')
-    +'</div>'+(i&&i.scope?`<p class="crw-help">有差異的股票與日期，對到影子紀錄 ${_engN(i.scope.shadow_rows)} 筆（已結案 ${_engN(i.scope.shadow_closed)}）、正式訊號 ${_engN(i.scope.signals)} 筆。</p>`:'')
+    +'</div><p><button type="button" class="btn" onclick="engBarDetail(this)">看異常日 K 明細</button></p><div id="eng-bd" aria-live="polite"></div>'+(i&&i.scope?`<p class="crw-help">有差異的股票與日期，對到影子紀錄 ${_engN(i.scope.shadow_rows)} 筆（已結案 ${_engN(i.scope.shadow_closed)}）、正式訊號 ${_engN(i.scope.signals)} 筆。</p>`:'')
     +(i&&i.near?'<p class="crw-help">只差 1 張多半是換算方式不同：10/08 以前把股換算成張時直接捨去小數，之後改為四捨五入。</p>':'')
     +(i&&(i.top||[]).length?`<p class="crw-help">差最多的日子：${i.top.map(x=>`${escH(x.date)}（缺 ${_engN(x.missing)}、不同 ${_engN(x.real)}）`).join('、')}</p>`:'')
     +(rv?`<h4 class="crw-h4">月營收</h4><ul class="eng-ul">${rv}</ul>`:'');}
+const _ENG_OFF={same_prev:'和前一個交易日相同',same_next:'和後一個交易日相同',flat:'沒有成交量',other:'數字和前後交易日都不同'};
+function _engBarDetail(d){const wd='一二三四五六日',ks=o=>Object.entries(_ENG_OFF).filter(([k])=>(o||{})[k]).map(([k,n])=>`${n} ${_engN(o[k])}`).join('、');
+  return `<h4 class="crw-h4">價格或成交量不合理（${_engN(d.bad.length)}${d.bad_more?' 根以上':' 根'}）</h4>`
+    +(d.bad.length?'<ul class="eng-ul">'+d.bad.map(x=>`<li><b>${escH(x.code)}　${escH(x.date)}</b>：${x.why.map(escH).join('、')}（開 ${_engN(x.v[0])}、高 ${_engN(x.v[1])}、低 ${_engN(x.v[2])}、收 ${_engN(x.v[3])}、量 ${_engN(x.v[4])}；${escH(x.source)}）</li>`).join('')+'</ul>':'<p class="crw-none">沒有。</p>')
+    +`<h4 class="crw-h4">落在非交易日（${_engN(d.off_days)} 天、${_engN(d.off_total)} 根）</h4>`
+    +(d.off.length?`<p class="crw-help">合計：${ks(d.kinds)}。同一天有很多檔「數字和前後交易日都不同」時，可能那天其實有開盤，是休市表要改，不是 K 棒錯。</p><ul class="eng-ul">`
+      +d.off.map(x=>`<li><b>${escH(x.date)}（${wd[x.weekday]||''}）　${_engN(x.n)} 檔</b>：${ks(x.kinds)}；來源 ${x.sources.map(([s,n])=>`${escH(s)} ${_engN(n)}`).join('、')}${x.examples.length?`；例如 ${x.examples.map(escH).join('、')}`:''}</li>`).join('')+'</ul>':'<p class="crw-none">沒有。</p>')
+    +(d.calendar_unknown_days?`<p class="crw-help">另有 ${_engN(d.calendar_unknown_days)} 天沒有休市表可以判斷。</p>`:'')
+    +`<p class="crw-help">查詢時間 ${escH(String(d.at||'—').slice(5,16).replace('T',' '))}。只列出來，沒有修改任何資料。</p>`;}
+async function engBarDetail(b){const el=document.getElementById('eng-bd');if(!el||b.disabled)return;b.disabled=true;el.innerHTML='<p class="crw-none">查詢中，約需數秒…</p>';
+  try{const r=await fetch('/api/admin/engine/bars',{cache:'no-store',signal:AbortSignal.timeout(70000)}),d=await r.json().catch(()=>({}));
+    el.innerHTML=r.ok&&!d.error?_engBarDetail(d):`<p class="crw-none">${escH(d.error||'明細暫時查不到，請稍後再試')}</p>`;
+  }catch(e){el.innerHTML='<p class="crw-none">明細暫時查不到（網路或伺服器忙），請稍後再試。</p>';}finally{b.disabled=false;}}
 function _engBars(w){if(!w||w.error)return '<p class="crw-none">紀錄暫時讀不到。</p>';
   if(!w.total)return '<p class="crw-none">開始記錄後，還沒有寫入過不合理的 K 棒。</p>';
   return `<p class="crw-help">近 30 天 ${_engN(w.total)} 根，來源：${(w.by_source||[]).map(([s,n])=>`${escH(s)} ${_engN(n)}`).join('、')}。只記錄，資料照常寫入、沒有修改。</p><ul class="eng-ul">`
