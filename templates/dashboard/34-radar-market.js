@@ -157,7 +157,10 @@ function b7Job(x){const p=(x&&x.progress)||{},st=p.status;if(!st||st==='never_ru
   return `<div style="font-size:12px;line-height:1.6;color:var(--t2);margin-bottom:10px" role="status" aria-live="polite">本次狀態：<b>${v5E(oc)}</b>${cv?'・'+cv:''}${p.run_id?`<span class="o-mono" style="color:var(--t3)">（${v5E(p.run_id)}）</span>`:''}${p.error?`<div style="color:var(--warn)">${v5E(p.error)}</div>`:''}${ls}${items}</div>`;}
 /* B06：報表標頭；unknown＝這份報告沒有記錄（舊報告不以現在的設定回填） */
 function b7Hdr(r){const h=r&&r.report_header;if(!h)return '';const f=(k,n)=>`${n} ${v5E(String(h[k]??'unknown'))}`;
-  return `<div style="font-size:11px;line-height:1.6;color:var(--t3);margin-top:6px;word-break:break-all">報表標頭：${[f('run_id','執行編號'),f('code_sha','程式版本'),f('config_hash','策略設定'),f('data_snapshot_id','資料快照'),f('universe_asof','股票池時點'),f('cost_version','成本模型'),f('execution_version','成交模型'),f('cut_off','資料截止'),f('result_schema','結果格式')].join(' · ')}（unknown＝這份報告沒有記錄）</div>`;}
+  return `<div style="font-size:11px;line-height:1.6;color:var(--t3);margin-top:6px;word-break:break-all">報表標頭：${[f('run_id','執行編號'),f('code_sha','程式版本'),f('config_hash','策略設定'),f('data_snapshot_id','資料快照'),f('universe_asof','股票池時點'),f('cost_version','成本模型'),f('execution_version','成交模型'),f('cut_off','資料截止'),f('result_schema','結果格式')].join(' · ')}（unknown＝這份報告沒有記錄）</div>${b7Diff(r.snapshot_diff)}`;}
+/* 12/27：和上一份報告比對輸入價格——還原價會因除權息整段改寫，結果不同時先看是不是資料變了 */
+function b7Diff(d){if(!d)return '';const cu=v=>v&&v!=='unknown'?v5E(v):'',mv=cu(d.prev_cut_off)&&cu(d.cut_off)&&d.prev_cut_off!==d.cut_off;const o=[d.same_code?'':'程式版本不同',d.same_config?'':'策略設定不同'].filter(Boolean).join('、');
+  return `<div style="font-size:11px;line-height:1.6;color:var(--t3);margin-top:4px">和上一份報告相比：${d.same_data?'輸入價格完全相同':mv?`資料截止日不同（${cu(d.prev_cut_off)} → ${cu(d.cut_off)}），輸入價格本來就會不同`:`資料截止日相同，但輸入價格被改過（${v5F(d.n_changed,0)} 檔不同${d.changed&&d.changed.length?'：'+d.changed.slice(0,5).map(v5E).join('、')+(d.n_changed>5?' 等':''):''}${d.n_added?`，新增 ${v5F(d.n_added,0)} 檔`:''}${d.n_removed?`，減少 ${v5F(d.n_removed,0)} 檔`:''}）`}${o?`；${o}`:''}。</div>`;}
 /* U03：逐筆交易只保留最近幾筆時標示「最近 N 筆／共 M 筆」 */
 const b7Rec=(n,m)=>(m!=null&&m>n)?`最近 ${n} 筆／共 ${m} 筆`:`共 ${n} 筆`;
 function b7Draw(){

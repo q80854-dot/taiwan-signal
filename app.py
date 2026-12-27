@@ -3803,6 +3803,18 @@ def _bt_outcome(result, cov, n_trades):
     return "ok", None
 
 
+def _bt_snapshot_diff(prev, res):
+    """和上一份成功報告比對輸入資料：股票池範圍相同才由呼叫端拿來比。回傳 None＝沒有可比的上一份。"""
+    a, b = (prev or {}).get("data_snapshot_items"), (res or {}).get("data_snapshot_items")
+    if not (isinstance(a, dict) and isinstance(b, dict) and a and b):
+        return None
+    ph, rh = prev.get("report_header") or {}, res.get("report_header") or {}
+    changed = sorted(k for k in a.keys() & b.keys() if a[k] != b[k])
+    return {"prev_run_id": prev.get("run_id"), "same_data": prev.get("data_snapshot_id") == res.get("data_snapshot_id"),
+            "same_code": ph.get("code_sha") == rh.get("code_sha"), "same_config": ph.get("config_hash") == rh.get("config_hash"),
+            "prev_cut_off": ph.get("cut_off"), "cut_off": rh.get("cut_off"), "n_changed": len(changed), "changed": changed[:10], "n_added": len(b.keys() - a.keys()), "n_removed": len(a.keys() - b.keys())}
+
+
 def _bt_finish(job, result, succeeded=None, n_trades=None):
     """寫入終態。成功類（ok／ok_no_trades／partial）結果與進度同一筆交易寫入；失敗類只寫進度、不覆蓋上一個成功報告。"""
     from state_store import store
@@ -3835,6 +3847,12 @@ def _bt_finish(job, result, succeeded=None, n_trades=None):
             res["universe_requested_mode"] = job.universe_mode
         if job.tickers is not None:
             res["universe_actual_count"] = len(job.tickers)
+        try:
+            _prev = store.get_meta(job.res_key, None)
+            if isinstance(_prev, dict) and _prev.get("universe_requested_mode") == res.get("universe_requested_mode"):
+                res["snapshot_diff"] = _bt_snapshot_diff(_prev, res)
+        except Exception as e:
+            logger.warning(f"_bt_finish 資料快照比對失敗（不影響結果）：{type(e).__name__}")
         if store.set_meta_many({job.res_key: res, job.prog_key: prog}):
             return outcome
         prog = dict(prog, status="error", outcome="failed", write_failed=True,
