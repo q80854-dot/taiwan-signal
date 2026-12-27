@@ -76,3 +76,33 @@ def test_mobile_folds_details_desktop_shows_all():
     assert "<details" in h[0] and " open" not in h[0] and " open" in h[1] and h[2] == ""
     css = _seg("15j-style-market-overview.html")
     assert "#m6-kcard.k8-slim :is(" in css and "k8-src" not in css[css.index("#m6-kcard.k8-slim"):css.index("{display:none}", css.index("#m6-kcard.k8-slim"))]   # 收合時資料日期與來源仍看得到
+
+
+# ── 類股（P1-5） ──
+def test_sector_map_area_equals_known_share_and_lists_unknown():
+    h = _run("return m6SecMap({sectors:SS,heat:HH,vu:3},SS.slice(),360);", mobile=True)
+    cells = re.findall(r'data-s="([^"]+)"[^>]*width:([\d.]+)%;height:([\d.]+)%', h)
+    area = {s: float(w) * float(t) / 100 for s, w, t in cells}
+    assert abs(sum(area.values()) - 100) < 0.05 and abs(area["半導體業"] - 60) < 0.05 and "其他" not in area
+    assert "成交量未知：1 類" in h and "3 檔成交量未知" in h and "漲 2% 以上" in h and "height:420px" in h
+    assert "平均漲跌 無資料" in h and "undefined" not in h and "NaN" not in h      # 沒有漲跌幅的類股不寫成 0
+
+
+def test_sector_info_two_taps_to_a_stock_and_backup_label():
+    h = _run("_x6.secSel='半導體業';return m6SecInfo({sectors:SS,heat:HH});")
+    assert "goToInstrument('9001')" in h and "goToInstrument('9002')" in h and "鉅亨網 備援" in h and "看這一類的全部股票" in h
+    n = _run("_x6.secSel='玻璃陶瓷';return m6SecInfo({sectors:SS,heat:HH});")
+    assert "不列領漲、領跌" in n and "goToInstrument" not in n
+
+
+def test_sector_strength_starts_with_index_and_skips_missing():
+    h = _run("_x6.twB={v:.14,t:'12/24 收盤'};return m6SecBars({sectors:SS,heat:HH},SS.slice());")
+    names = re.findall(r"<span>([^<]+)</span>", h)
+    assert names[0] == "加權指數" and names[1:] == ["半導體", "其他", "航運"] and "12/24 收盤" in h
+    assert "1 類沒有漲跌幅資料" in h
+
+
+def test_overview_sector_row_keeps_chinese_name():
+    """類股名稱是中文，不能走只留英數的 jsA()；改放 data-s，點了用 dataset 取回。"""
+    assert "'moSec(this.dataset.s)'" in _seg("42-today-history.js") and "moSec('${jsA(" not in _seg("42-today-history.js")
+    assert "data-s=\"${v5E(key)}\"" in _seg("41a-overview-top.js")
