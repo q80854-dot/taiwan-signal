@@ -14,7 +14,11 @@ async function lmCall(url,post){
   try{
     const r=await fetch(url,{method:post?'POST':'GET',cache:'no-store',headers:{'X-TS':'1'}});
     if(r.status===401){adAuthed=false;adGate('login','登入已逾時，請重新登入。');return null;}
-    const d=await r.json();if(d.error)throw new Error(d.error);return d;
+    if(r.status===405)throw new Error('頁面已更新，請重新整理後再試');
+    const d=await r.json().catch(()=>null);
+    if(!d)throw new Error('伺服器沒有正常回應（'+r.status+'），請稍後再試');
+    if(d.error||!r.ok)throw new Error(d.error||'伺服器沒有正常回應（'+r.status+'），請稍後再試');
+    return d;
   }catch(e){if(el)el.innerHTML='<div class="empty">失敗：'+esc2(e.message)+'</div>';return null;}
 }
 async function lmTrain(){

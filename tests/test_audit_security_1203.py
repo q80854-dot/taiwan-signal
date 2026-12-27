@@ -84,7 +84,7 @@ def test_side_effect_action_requires_header(owner, monkeypatch, path):
     monkeypatch.setattr(app_module, "job_health_watch", lambda: pytest.fail("不該執行"))
     assert owner.post(path).status_code == 403
     r = owner.get(path + "?run=1", headers={"X-TS": "1"})      # 開網址不會執行
-    assert r.status_code == (200 if path.endswith("health_watch") else 405)
+    assert r.status_code == (409 if path.endswith("health_watch") else 405)
 
 
 def test_frontend_sends_header_for_side_effect_calls():

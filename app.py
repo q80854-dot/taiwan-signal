@@ -1564,6 +1564,10 @@ def _redact(text: str) -> str:
 def _unhandled(e):
     from werkzeug.exceptions import HTTPException
     if isinstance(e, HTTPException):
+        if e.code == 405 and request.path.startswith("/api/"):     # 12/27：更新前就開著的頁面會用舊的方式呼叫，要看得懂該怎麼做
+            resp = e.get_response()                                # 保留 Allow 標頭
+            resp.data, resp.mimetype = jsonify({"error": "頁面已更新，請重新整理後再試"}).data, "application/json"
+            return resp
         return e
     logger.exception(f"未處理的錯誤 {request.method} {request.path}: {e}")
     try:

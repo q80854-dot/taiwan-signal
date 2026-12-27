@@ -378,6 +378,8 @@ def api_admin_export():
 @_core.admin_auth.admin_required
 def api_admin_health_watch():
     """站主：健檢主動告警的最近狀態（只讀；立即執行一次是下面的 POST）。"""
+    if "run" in request.args:       # 更新前就開著的頁面才會這樣呼叫：回純文字，那一版頁面會顯示「健檢執行失敗」，不會看起來像做完了
+        return _core.app.response_class("頁面已更新，請重新整理後再試", status=409, mimetype="text/plain")
     try:
         from state_store import store
         return jsonify({"ran": False, "state": store.get_meta(_core._HEALTH_WATCH_KEY),
