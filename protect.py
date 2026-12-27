@@ -21,7 +21,7 @@ import request_safety
 logger = logging.getLogger(__name__)
 
 _TICKER_RE = re.compile(r"^[0-9A-Za-z]{1,8}(\.(TW|TWO))?$", re.IGNORECASE)
-_TICKER_PATHS = ("/api/instruments/", "/api/quote/", "/api/fundamentals/")
+_TICKER_PATHS = ("/api/instruments/", "/api/quote/", "/api/fundamentals/", "/api/timeline/")
 
 # 全站共通資料（不隨使用者而異）才能快取；/api/my、/api/me、/api/admin 等絕不在此列
 # ★ 12/05 稽核 SEC-04（2026-12-06）：改成「明確標記才快取」——鍵是 Flask 路由規則字串，必須完全相同才快取。
@@ -229,14 +229,14 @@ MEMBER_GET_RULES = frozenset({
     "/api/calendar", "/api/econ-calendar", "/api/etf", "/api/events", "/api/finmind/market", "/api/finmind/stock/<code>",
     "/api/freshness", "/api/fundamentals/<code>", "/api/fundamentals_radar", "/api/index/history",
     "/api/instruments/<ticker>", "/api/intraday/kline", "/api/intraday/overview", "/api/intraday/series", "/api/macro", "/api/macro/<key>", "/api/market",
-    "/api/market/breadth", "/api/market/index-contrib", "/api/market/inst-flow", "/api/market/inst-flow-sectors",
+    "/api/market/breadth", "/api/market/daily", "/api/market/index-contrib", "/api/market/inst-flow", "/api/market/inst-flow-sectors",
     "/api/market/inst-rank", "/api/market/inst-streak", "/api/market/rankings", "/api/market/sectors",
     "/api/market/turnover", "/api/market_extras", "/api/material_news", "/api/me", "/api/my/alerts",
     "/api/my/drawings", "/api/my/feedback", "/api/my/layouts", "/api/my/notifications", "/api/my/prefs", "/api/my/records", "/api/my/watchlist", "/api/my/watchlist/news",
     "/api/news/watch", "/api/performance", "/api/public/heartbeat", "/api/public/pulse",
     "/api/public/summary",
     "/api/quote/<code>", "/api/quote_status", "/api/quotes/live", "/api/regime", "/api/report/<kind>", "/api/screener", "/api/state",
-    "/api/stock_report/<code>", "/api/taifex", "/api/universe", "/api/world",
+    "/api/stock_report/<code>", "/api/taifex", "/api/timeline/<code>", "/api/universe", "/api/world",
 })
 
 

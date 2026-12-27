@@ -368,6 +368,15 @@ def _pf(x) -> Optional[float]:
 TWSE_LIST_URL_WWW = "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY_ALL?response=json"
 
 
+def _keep_official(market: str, kind: str, payload) -> None:
+    """2026-12-28：同一份官方全市場回應順手存成會員看的官方日線（official_bars.py）。只寫不讀，不影響清單與掃描池。"""
+    try:
+        import official_bars
+        official_bars.record(market, kind, payload)
+    except Exception as e:
+        logger.warning(f"官方日線存檔：{type(e).__name__}")
+
+
 def _fetch_twse_list() -> List[Dict]:
     """上市全市場日行情：openapi STOCK_DAY_ALL → www 報表 → 『估值代號＋MIS 官方報價』三段備援。
     （2026-10-16：線上實測 STOCK_DAY_ALL 從 Render 常逾時，但同端點的 BWIBBU_ALL 與證交所 MIS
@@ -499,9 +508,12 @@ def _twse_list_from_report() -> List[Dict]:
         except ValueError:
             # ★ 2026-12-01 實測：此端點即使帶 response=json 也改回 CSV（欄位：日期,證券代號,證券名稱,成交股數,
             # 成交金額,開盤價,最高價,最低價,收盤價,漲跌價差,成交筆數；漲跌價差已帶正負號、日期為民國 YYYMMDD）
-            return _parse_stock_day_all_csv(r.content.decode("utf-8-sig", errors="replace"))
+            text = r.content.decode("utf-8-sig", errors="replace")
+            _keep_official("TSE", "csv", text)
+            return _parse_stock_day_all_csv(text)
         if d.get("stat") != "OK":
             return []
+        _keep_official("TSE", "report", d)
         fields = d.get("fields") or []
         rows = d.get("data") or []
         if not fields or not rows:
@@ -614,7 +626,9 @@ def _twse_list_openapi() -> List[Dict]:
             logger.warning(f"_twse_list_openapi: HTTP {r.status_code} - {r.text[:200]}")
             return []
         stocks = []
-        for item in r.json():
+        items = r.json()
+        _keep_official("TSE", "openapi", items)
+        for item in items:
             code = item.get("Code","").strip()
             name = item.get("Name","").strip()
             if not code or not name: continue
@@ -666,7 +680,9 @@ def _fetch_tpex_list() -> List[Dict]:
         return []
     try:
         stocks = []
-        for item in r.json():
+        items = r.json()
+        _keep_official("OTC", "openapi", items)
+        for item in items:
             code = str(item.get("SecuritiesCompanyCode","")).strip()
             name = str(item.get("CompanyName","")).strip()
             # ★ 修正：跟 TWSE 那邊同一個問題——原本 `not code.isdigit()` 會把上櫃市場少數
@@ -1107,7 +1123,9 @@ def _get_raw_universe_inner(force_refresh=False) -> Dict:
 
 
 _RAW_WEB_WAIT = 1.0          # 手上有上一份清單時，網頁最多等新下載幾秒（正常下載約 1～3 秒；先回上一份、背景更新）
-_RAW_WEB_WAIT_COLD = 8.0     # 完全沒有清單（全新部署、資料庫也沒有）時最多等幾秒
+_RAW_WEB_WAIT_COLD = 5.0     # 完全沒有清單（全新部署、資料庫也沒有）時最多等幾秒（12/28：原 8 秒，搜尋在前端 8 秒就放棄）
+_RAW_WEB_FAIL_S = 15.0       # 完全沒有清單、剛下載失敗：這幾秒內的網頁請求直接沿用「沒抓到」的結果，不每次都重抓（背景排程不受影響）
+_raw_web_fail = {"at": 0.0, "v": None}
 
 
 def _raw_for_web(_rb) -> Dict:
@@ -1124,10 +1142,15 @@ def _raw_for_web(_rb) -> Dict:
     if not (isinstance(prev, dict) and prev.get("stocks")):
         prev = _load_raw_from_db()
     has_prev = isinstance(prev, dict) and bool(prev.get("stocks"))
+    if not has_prev and _raw_web_fail["v"] is not None and time.time() - _raw_web_fail["at"] < _RAW_WEB_FAIL_S:
+        return _raw_web_fail["v"]
     try:
-        return _rb.run("universe_raw", _download_raw_universe_once,
-                       _RAW_WEB_WAIT if has_prev else _RAW_WEB_WAIT_COLD,
-                       join_budget=0.0 if has_prev else None)
+        got = _rb.run("universe_raw", _download_raw_universe_once,
+                      _RAW_WEB_WAIT if has_prev else _RAW_WEB_WAIT_COLD,
+                      join_budget=0.0 if has_prev else None)
+        if not has_prev and not got.get("stocks"):
+            _raw_web_fail.update(at=time.time(), v=got)
+        return got
     except _rb.Pending:
         if has_prev:
             logger.info("品種清單：背景下載中，本次網頁請求先用上一份清單（各列照實帶行情日期）")
@@ -1917,10 +1940,20 @@ def _persist_official_volumes(universe):
         logger.warning(f"_persist_official_volumes: {e}")
 
 
+def raw_known_failed() -> bool:
+    """整份行情是否已知抓不到（12/28）：只看手上的結果，不下載。還沒試過＝False。"""
+    raw = _raw_mem_cache or _RAW_LAST_TRY.get("result")
+    return raw is not None and raw.get("fetch_ok") is False
+
+
 def get_universe_data_meta() -> Dict:
     """給前端標示資料來源／更新時間／產業分類資料本次是否真的抓到，避免使用者
     誤把抓取失敗時的退回值「其他」當成真正的產業分類結果。"""
-    raw = _get_raw_universe()
+    import req_budget
+    # 12/28：完全沒有清單又斷線時，同一個請求剛剛才試過下載就沿用那次的結果，不再等第二輪（前端 8 秒就放棄）
+    recent = _raw_mem_cache is None and req_budget.in_request() and time.time() - _RAW_LAST_TRY.get("done_at", 0) < 10
+    last = _RAW_LAST_TRY.get("result") if recent else None
+    raw = last if last is not None and last.get("fetch_ok") is False else _get_raw_universe()
     return {
         "fetched_at": raw.get("fetched_at"),
         "fetch_ok": raw.get("fetch_ok", False),

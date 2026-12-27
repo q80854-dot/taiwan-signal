@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402
 from flask import Response, g, jsonify, request
 
-__all__ = ['public_heartbeat', 'manifest', 'robots_txt', 'tdmrep_json', 'legal_page', 'sitemap_xml', 'favicon_ico', 'apple_touch_icon', 'api_public_summary', 'api_public_research_snapshots', 'api_public_research_snapshot', 'api_public_pulse']
+__all__ = ['public_heartbeat', 'manifest', 'robots_txt', 'tdmrep_json', 'legal_page', 'sitemap_xml', 'favicon_ico', 'apple_touch_icon', 'hero_image', 'api_public_summary', 'api_public_research_snapshots', 'api_public_research_snapshot', 'api_public_pulse']
 
 
 @_core.app.route("/api/public/heartbeat")
@@ -98,6 +98,19 @@ def favicon_ico():
 def apple_touch_icon():
     import base64 as _b64
     return (_b64.b64decode(_core._APPLE_ICON_B64), 200, {"Content-Type": "image/png", "Cache-Control": "public, max-age=604800"})
+
+
+@_core.app.route("/hero/<name>")
+def hero_image(name):
+    """12/28 未登入頁首屏的山脊圖（依加權指數每日收盤事先算好的圖檔，不在伺服器上繪製）。只給固定的四個檔名；
+    網址帶版本參數，換圖時一起改，所以可以長期快取。"""
+    from flask import abort, send_from_directory
+    kinds = {"ridge-d.avif": "image/avif", "ridge-m.avif": "image/avif", "ridge-d.webp": "image/webp", "ridge-m.webp": "image/webp"}
+    if name not in kinds:
+        abort(404)
+    r = send_from_directory(_core.os.path.join(_core.TEMPLATE_DIR, "hero"), name, mimetype=kinds[name])
+    r.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return r
 
 
 @_core.app.route("/api/public/summary")
