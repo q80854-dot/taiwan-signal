@@ -969,7 +969,8 @@ def api_screener():
         for s in results:
             s["has_signal"] = s.get("ticker") in signal_tickers
         extra = {}
-        if filters.get("q") and not results and not listing_ready():
+        if (filters.get("q") and not results and get_universe_data_meta().get("fetch_ok") is not False
+                and not listing_ready()):          # 整份行情都沒抓到時照舊走下面的 no_universe_data
             # 12/27：掛牌總表還沒讀到（今天沒成交的標的都在這張表）→ 不能說「查無此股」，回讀取中讓前端再試
             return _core._pending_response("股票名單")
         if filters.get("q") and not results:
