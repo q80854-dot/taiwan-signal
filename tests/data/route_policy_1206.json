@@ -150,6 +150,7 @@
  "GET /trading": "public",
  "POST /api/admin/backup/verify": "owner",
  "POST /api/admin/crawler/decide": "owner",
+ "POST /api/admin/manual_import": "owner",
  "POST /api/admin/crawler/feedback": "owner",
  "POST /api/admin/deliveries/<int:row_id>/resend": "owner",
  "POST /api/admin/feedback/status": "owner",

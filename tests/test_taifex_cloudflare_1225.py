@@ -35,7 +35,7 @@ def test_web_block_survives_restart_1226(monkeypatch):
     import state_store
     monkeypatch.setattr(state_store, "store", _S())
     T._web_block.update(until=_t.time() + 600, since=_t.time(), n=2)
-    T._web_block_save()
+    T.block_cooldown._save(T._web_block, T._WEB_BLOCK_META)
     T._web_block.update({"until": 0.0, "since": None, "n": 0, "loaded": False})     # 模擬重啟
     T._web_block_load()
     assert T._web_block["until"] > _t.time() and T._web_block["n"] == 2

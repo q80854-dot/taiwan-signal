@@ -16,6 +16,8 @@ from typing import Dict, List, Optional
 
 import requests
 
+import block_cooldown
+
 logger = logging.getLogger(__name__)
 BASE = "https://openapi.taifex.com.tw/v1"
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)", "Accept": "application/json"}
@@ -44,34 +46,13 @@ class Cooling(Blocked):
     """還在安全驗證冷卻期：這一輪沒有連線（和「實際被擋一次」分開，監控才不會把沒打的次數算成失敗）。"""
 
 
-WEB_BLOCK_COOLDOWN = 6 * 3600     # 網站被驗證擋下後多久再試一次（秒）
+WEB_BLOCK_COOLDOWN = block_cooldown.MAX     # 連續被擋時最長停多久（30 分鐘起跳、逐次加倍，見 block_cooldown）
 _web_block = {"until": 0.0, "since": None, "n": 0}
 _WEB_BLOCK_META = "taifex_web_block"
 
 
 def _web_block_load() -> None:
-    """★ 12/26 健檢：冷卻原本只在記憶體，每次重啟（部署）都重打一次網站、再被擋一次、再發一則 warning。
-    改為被擋時寫進 meta，重啟後第一次用到時讀回；讀不到就照舊從 0 開始（只是多試一次，不影響資料）。"""
-    if _web_block.get("loaded"):
-        return
-    _web_block["loaded"] = True
-    try:
-        from state_store import store
-        v = store.get_meta(_WEB_BLOCK_META)
-        if isinstance(v, dict) and isinstance(v.get("until"), (int, float)):
-            now = time.time()
-            if now < v["until"] <= now + WEB_BLOCK_COOLDOWN:          # 只採用還沒過期、且不超過一次冷卻長度的紀錄
-                _web_block.update(until=float(v["until"]), since=v.get("since"), n=int(v.get("n") or 1))
-    except Exception:
-        pass
-
-
-def _web_block_save() -> None:
-    try:
-        from state_store import store
-        store.set_meta(_WEB_BLOCK_META, {"until": _web_block["until"], "since": _web_block["since"], "n": _web_block["n"]})
-    except Exception:
-        pass
+    block_cooldown.load(_web_block, _WEB_BLOCK_META)
 
 
 def _is_challenge(r) -> bool:
@@ -355,18 +336,10 @@ def fetch_futures_web(day: Optional[datetime] = None) -> Dict:
     r = requests.post(WEB, data={"queryStartDate": d, "queryEndDate": d, "commodityId": ""},
                       headers={"User-Agent": HEADERS["User-Agent"]}, timeout=20)
     if _is_challenge(r):
-        first = not _web_block["since"]
-        _web_block["until"] = now + WEB_BLOCK_COOLDOWN
-        _web_block["n"] += 1
-        if first:
-            _web_block["since"] = now
-        _web_block_save()
-        raise Blocked(f"期交所網站回安全驗證頁（HTTP {r.status_code}，Cloudflare），{WEB_BLOCK_COOLDOWN // 3600} 小時後再試；"
+        wait = block_cooldown.hit(_web_block, _WEB_BLOCK_META)
+        raise Blocked(f"期交所網站回安全驗證頁（HTTP {r.status_code}，Cloudflare），{block_cooldown.label(wait)}後再試；"
                       f"期貨籌碼改用 OpenAPI／FinMind")
-    if _web_block["since"] is not None or _web_block["until"]:
-        _web_block.update(since=None, until=0.0)
-        _web_block_save()                    # 網站恢復正常回應：清掉被擋紀錄（含資料庫裡的）
-    _web_block["since"] = None
+    block_cooldown.clear(_web_block, _WEB_BLOCK_META)      # 網站恢復正常回應：清掉被擋紀錄
     if r.status_code != 200 or not r.content.strip():
         raise RuntimeError(f"期交所網站 HTTP {r.status_code}")
     for enc in ("utf-8-sig", "cp950", "big5"):

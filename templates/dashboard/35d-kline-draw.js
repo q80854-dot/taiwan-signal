@@ -28,6 +28,10 @@ const DR={
   rul(p,bars){const [a,b]=p,i=DR.idx(bars,a[0]),j=DR.idx(bars,b[0]);return {dv:b[1]-a[1],pc:a[1]>0?(b[1]/a[1]-1)*100:null,n:i<0||j<0?null:Math.abs(j-i),days:Math.abs(Math.round((Date.parse(b[0])-Date.parse(a[0]))/864e5))};},
   /* 兩點工具不收沒有意義的第二點（同一點、沒有高度的矩形與斐波那契） */
   ok2(t,a,b){return t==='rect'?a[0]!==b[0]&&a[1]!==b[1]:t==='fib'?a[1]!==b[1]:t==='ch'?a[0]!==b[0]:a[0]!==b[0]||a[1]!==b[1];},
+  /* 還原價遇除權息會整段重算：用「第一個錨點那天的收盤，現在÷畫的當下」把價位換算過來。
+     只換算早於除權息的圖形（錨點都在畫的那天之前，比例相同）；不需要換算、或比例不合理時原樣回傳 */
+  adj(it,c){const k=it.r>0&&c>0?c/it.r:1;if(Math.abs(k-1)<=.002||k<.02||k>50)return it;
+    return Object.assign({},it,{p:it.p.map(a=>[a[0],Math.round(a[1]*k*1e4)/1e4]),r:c});},
   key(items){return JSON.stringify((items||[]).map(o=>[o.t,o.p,o.c,o.w,o.x||'',o.r||0]));}
 };
 /* 畫面狀態：每檔股票一份內容（_drS[代號]），工具列狀態共用 */
@@ -88,7 +92,9 @@ function drPut(a){const st=drSt(),t=_dr.tool;if(!st||!t)return;const n=DR_N[t],p
 function v5DrDraw(only){const R=_v5._r,g=document.getElementById('v5-drs'),h=document.getElementById('v5-drh');if(!R||!g||!h)return;
   const code=(_v5.d||{}).code||'';if(!code)return;const st=drLoad(code),bx={x0:0,x1:R.PX,y0:12,y1:R.YB,Y:R.yd,f:R.pf};
   const px=p=>{const i=DR.idx(R.all,p[0]);return i<0?null:[R.cx(i-R.off),R.yd(p[1])];};
-  let s='',ht='',miss=0;const edit=_dr.open&&!_dr.tool&&!_dr.ask,shift=[],day=drDay();
+  let s='',ht='',miss=0;const edit=_dr.open&&!_dr.tool&&!_dr.ask;
+  if(!_dr.drag&&st.st==='ok'){const day=drDay(),a=st.items.map(it=>DR.adj(it,day[it.p[0][0]])),n=a.filter((o,i)=>o!==st.items[i]).length;
+    if(n){st.items=a;st.shift=Math.max(n,st.shift||0);}}   /* 只換算畫面；下次你改動畫線時才一起存回去 */
   const one=(it,i,ghost)=>{const P=it.p.map(p=>it.t==='h'?[R.PX/2,R.yd(p[1])]:px(p));if(P.some(x=>!x)){miss++;return;}
     const G=DR.geo(it,P,bx),c=it.t==='rul'?'var(--ink)':drCol(it.c),w=drW(it.w),on=i===_dr.sel&&!ghost,q=v=>v.toFixed(1);
     if(G.F)s+=`<path d="M${G.F.map(p=>q(p[0])+' '+q(p[1])).join('L')}Z" style="fill:${c};opacity:.1"/>`;
@@ -99,17 +105,17 @@ function v5DrDraw(only){const R=_v5._r,g=document.getElementById('v5-drs'),h=doc
     ht+=G.L.map(l=>`<path d="M${q(l[0])} ${q(l[1])}L${q(l[2])} ${q(l[3])}" class="dr-hit" data-i="${i}"/>`).join('');
     if(it.t==='txt'){const n=G.T.length,wd=Math.max(...G.T.map(t=>[...t[2]].reduce((a,ch)=>a+(/[\u2e80-\uffff]/.test(ch)?12:6.8),0)))+12,e=G.T[0][3]==='end';ht+=`<rect x="${q(P[0][0]-(e?wd:4))}" y="${q(P[0][1]-14)}" width="${q(wd+4)}" height="${n*16+12}" class="dr-hit dr-hf" data-i="${i}"/>`;}
     if(on)P.forEach((p,k)=>{s+=`<circle cx="${q(p[0])}" cy="${q(p[1])}" r="5.5" class="dr-hd" style="stroke:${c}"/>`;ht+=`<circle cx="${q(p[0])}" cy="${q(p[1])}" r="22" class="dr-hit dr-hf" data-i="${i}" data-k="${k}"/>`;});};
-  if(!_dr.hid)(_dr.drag?_dr.drag.items:st.items).forEach((it,i)=>{one(it,i);const c=it.r&&day[it.p[0][0]];if(c&&Math.abs(c/it.r-1)>.002)shift.push(i);});
+  if(!_dr.hid)(_dr.drag?_dr.drag.items:st.items).forEach((it,i)=>one(it,i));
   if(_dr.tool){const p=_dr.cur?[..._dr.tmp,_dr.cur]:_dr.tmp;if(p.length)one({t:_dr.tool,p,c:_dr.c,w:_dr.w,x:'文字'},-1,1);ht+=`<rect x="0" y="0" width="${R.PX}" height="${R.Ht-10}" class="dr-hit dr-hf" data-new="1"/>`;}
   if(_dr.ask&&_dr.ask.it)one(Object.assign({},_dr.ask.it,{x:'文字'}),-1,1);
   if(_dr.meas)one({t:'rul',p:_dr.meas,w:1},-1,1);
   const cl=document.getElementById('v5-drcr');if(cl)cl.setAttribute('height',R.YB-12);
-  g.innerHTML=s;if(only)return;h.innerHTML=ht;st.shift=shift.length;st.miss=miss;v5DrBar();}
+  g.innerHTML=s;if(only)return;h.innerHTML=ht;st.miss=miss;v5DrBar();}
 /* 工具列與說明列放在圖的正上方：副圖很高，放下方時手機看不到主圖 */
 function v5DrBar(){const box=document.getElementById('v5-chart'),st=drSt();if(!box||!st)return;let b=document.getElementById('v5-drbar');
   if(!b){b=document.createElement('div');b.id='v5-drbar';}
   const nar=(_v5._r||{}).W<600;if(box.previousElementSibling!==b)box.before(b);
-  const note=st.shift?`<p class="dr-note">有 ${st.shift} 個畫線是在除權息調整之前畫的，還原價已經重算，價位可能和當時不同。請自行確認位置。</p>`:'';
+  const note=st.shift?`<p class="dr-note">有 ${st.shift} 個畫線是在除權息之前畫的，價位已經跟著還原價換算。</p>`:'';
   if(!_dr.open){const h=st.conf||st.err?`<p class="dr-note">畫線還沒存成功。<button type="button" onclick="v5DrOpen()">查看</button></p>`:note;if(b.innerHTML!==h)b.innerHTML=h;return;}
   const dis=st.st!=='ok',ic=d=>`<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${d}"/></svg>`,bt=(on,l,d,fn,off,tog)=>`<button type="button" class="${on?'on':''}"${tog?` aria-pressed="${!!on}"`:''} onclick="${fn}"${off?' disabled':''}>${ic(d)}<span>${l}</span></button>`;
   const tools=DR_T.map(t=>bt(_dr.tool===t[0],t[1],t[3],`v5DrTool('${t[0]}')`,dis,1)).join('')+bt(_dr.mag,'吸附','M4 3V9A5 5 0 0 0 14 9V3H11V9A2 2 0 0 1 7 9V3Z',"v5DrTog('mag')",dis,1)

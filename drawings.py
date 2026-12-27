@@ -63,7 +63,7 @@ def clean(items) -> List[dict]:
             if len(x) > MAX_TEXT:
                 raise Bad(f"文字最多 {MAX_TEXT} 個字")
             o["x"] = x
-        if it.get("r") is not None:        # 畫的當下，第一個錨點那天的收盤：之後除權息整段重算時，用來提醒「價位可能已經移動」
+        if it.get("r") is not None:        # 畫的當下，第一個錨點那天的收盤：之後除權息整段重算時，前端用它換算價位
             o["r"] = _price(it["r"])
         out.append(o)
     if len(json.dumps(out, ensure_ascii=False).encode()) > MAX_BYTES:

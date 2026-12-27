@@ -79,6 +79,7 @@
 |---|---|---|---|---|
 | 2026-12-27 | STRAT-1227-INSMARGIN | 凍結檔變更：`scanner._filter_and_rank` 保險業 `quality_check` 記 `not_applicable`；`fundamentals.get_profitability_quality(strategy=True)` 對保險業不回單季毛利率、營益率與季變化，評分與掃描不再使用。其他產業、門檻、權重、config_hash 不變 | 使用者 12/27「好保險股的部分不計分」 | revert 該 commit |
 | 2026-12-27 | OWNER-1227-INST-FIX | 正式資料更正：`inst_daily` 兩批舊列改成官方值（差超過 1 張 936 筆、2026-11-11 缺 1,088 筆），並新增隔日核對排程。掃描在 06:00 起用的是核對後的官方數字 | 使用者 12/27「你把兩批都通通補正」 | 停用：revert 該 commit；還原資料：meta `inst_fix_1227`／`inst_recheck` 的 `rows` 逐筆存有原值（`null`＝原本沒有這一列） |
+| 2026-12-27 | OWNER-1227-FETCH-BACKUP | 正式資料寫入途徑新增一條：站主手動匯入官方 CSV（`inst_daily`、`taifex_last`／`taifex_hist`）。掃描用到的法人數字仍是證交所官方值 | 使用者 12/27「全部你詢問的東西同意」（改進清單 A4、A5、B9） | revert 該 commit；法人原值在 meta `inst_manual` 的 `rows`；期貨由下一次自動抓取覆蓋 |
 | 2026-12-27 | OWNER-1227-MEMBER-VIEW | 會員端顯示與公告：研究分數、到價通知、每日報告、全球波動、市場風險用語、可交易狀態。策略、門檻、config_hash 不變 | 使用者 12/27「全部你詢問的東西同意」（改進清單第三節） | revert 該 commit |
 | 2026-12-27 | OWNER-1227-OPS | 站主登入 7 天、盤前彙整、移除付費頻道程式、掃描候選暫存留 40 天、移除公開 repo 的研究抓取程式 | 使用者 12/27「全部你詢問的東西同意」（改進清單第三節） | revert 該 commit；`session_cands:` 已清掉的 40 天前暫存不會回來（不影響訊號與績效紀錄） |
 | 2026-12-26 | OPS-1226-INSTITUTION-B | 凍結檔變更：`scanner._resolve_pending_signals` 進場日規則、`scanner._cash_risk_fit`／`signal_engine.fit_to_cash` 風險重算與無效停損拒絕、08:20／08:55 結果分類、`_session_state` 讀取失敗旗標。上限數值與選股評分不變 | 使用者 12/26「其他的通通同意」 | revert 該 commit |
