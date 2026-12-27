@@ -10,7 +10,7 @@ import sys as _sys
 if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半就回頭讀本模組而失敗，所以直接拒絕
     raise ImportError("routes.* 只能由 app.py 載入：請先 import app")
 import app as _core  # noqa: E402
-from flask import Response, jsonify, request
+from flask import Response, g, jsonify, request
 
 __all__ = ['public_heartbeat', 'manifest', 'robots_txt', 'tdmrep_json', 'legal_page', 'sitemap_xml', 'favicon_ico', 'apple_touch_icon', 'api_public_summary', 'api_public_research_snapshots', 'api_public_research_snapshot', 'api_public_pulse']
 
@@ -73,6 +73,7 @@ def legal_page():
     desc = "台股波段蒐集哪些個人資料、保存多久與如何刪除。" if kind == "privacy" else "台股波段的服務內容、非投資建議聲明與使用規範。"
     html = render_template("legal.html", kind=kind, title=title, desc=desc, ver=_m.TERMS_VERSION,
                            login_days=_m.LOGIN_EVENTS_KEEP_DAYS, fb_years=_m.FEEDBACK_KEEP_DAYS // 365)
+    g.csp_scripts = ()          # 這一頁沒有任何內嵌腳本
     return (html, 200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=3600"})
 
 

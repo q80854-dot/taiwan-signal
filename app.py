@@ -557,6 +557,7 @@ def index():
     try:
         import assets
         body, etag = assets.page(owner=owner)
+        _flask_g.csp_scripts = assets.inline_script_hashes(body, etag)
         if request.if_none_match and request.if_none_match.contains(etag):
             r = Response(status=304)
             r.set_etag(etag)
@@ -566,6 +567,7 @@ def index():
         return _priv(r)
     except Exception as e:
         logger.warning(f"index: 首頁讀取失敗，改直接讀檔：{e}")
+        _flask_g.csp_scripts = None
     try:
         if not owner:
             import assets
@@ -1381,6 +1383,20 @@ _CSP = ("default-src 'self'; "
         "font-src https://fonts.gstatic.com data:; "
         "img-src 'self' data: blob:; connect-src 'self'; "
         "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'")
+
+
+def _page_csp() -> str:
+    """12/27：頁面端點有交代自己的內嵌腳本（flask.g.csp_scripts）時，<script> 只允許那幾段的雜湊、本站檔案與圖表套件；
+    沒有交代的頁面照舊。按鈕上的 onclick 屬性還沒改寫，先用 script-src-attr 維持原樣。
+    不認得 -elem／-attr 的舊瀏覽器會用 script-src，行為不變。回復方式：環境變數 CSP_SCRIPT_HASH=0。"""
+    hs = getattr(_flask_g, "csp_scripts", None)
+    if hs is None or os.environ.get("CSP_SCRIPT_HASH", "1").strip() == "0":
+        return _CSP
+    base = next(d for d in _CSP.split("; ") if d.startswith("script-src "))
+    elem = " ".join(["script-src-elem"] + [x for x in base.split()[1:] if x != "'unsafe-inline'"] + list(hs))
+    return _CSP.replace(base, f"{base}; {elem}; script-src-attr 'unsafe-inline'")
+
+
 _RATE = {}                    # ip -> 近 60 秒的請求時間
 _RATE_LIMIT = 300             # 每個 IP 每分鐘最多 300 次 /api 請求（網頁一次載入約 20 次）
 _ERR_ALERT = {}               # 「方法 路由樣板 例外類型」-> 上次告警時間（15 分鐘內同一鍵只通知一次）
@@ -1419,7 +1435,7 @@ def _security_headers(resp):
     else:
         h.setdefault("X-Robots-Tag", "noai, noimageai")
     if "text/html" in (resp.content_type or ""):
-        h.setdefault("Content-Security-Policy", _CSP)
+        h.setdefault("Content-Security-Policy", _page_csp())
         # 應用殼（dashboard.html）每次都重新驗證，避免瀏覽器用 12 小時舊快取、部署後看不到新版
         # 12/20：首頁依身分不同（站主專屬段落只給站主），保留 index() 設的 private
         # 12/24 交易安全中心：本身設 no-store 的頁面（/trading）維持不快取
