@@ -24,7 +24,7 @@ def test_pxflash_compares_prev_and_only_on_change():
 
 def test_price_cell_wired():
     s = _dash()
-    assert 'class="num r${pxFlash(r)}"' in s                     # 報價格套 flash 類
+    assert '<td class="px${fl(r)}">' in s and "' ts-flash-up':' ts-flash-down'" in s                     # 報價格套 flash 類
 
 
 def test_snapshot_skips_null_price():

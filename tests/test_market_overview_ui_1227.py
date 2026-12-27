@@ -78,9 +78,11 @@ def test_nav_targets_exist_and_world_is_owner_only():
 
 
 def test_mobile_folds_details_desktop_shows_all():
-    assert _run("return m6More('tx','明細','<p>x</p>');") == "<p>x</p>"
-    h = _run("return [m6More('tx','明細','<p>x</p>'),(_x6.more.tx=true,m6More('tx','明細','<p>x</p>')),m6More('w','明細','')];", mobile=True)
-    assert "<details" in h[0] and " open" not in h[0] and " open" in h[1] and h[2] == ""
+    card = '<section class="o-card o-c6" id="mo-tx"><h2>期貨</h2><p>x</p></section>'
+    assert _run(f"return m6Fold('tx','外資 1 口',{card!r});") == card
+    h = _run(f"return [m6Fold('tx','外資 1 口',{card!r}),(_x6.more.tx=true,m6Fold('tx','',{card!r}))];", mobile=True)
+    assert h[0].startswith('<details class="o-card o-c12 m6-fold" id="mo-tx" ontoggle') and "<h2>期貨</h2><span>外資 1 口</span></summary>" in h[0]
+    assert h[0].count("<h2>") == 1 and h[0].count('id="mo-tx"') == 1 and h[1].startswith('<details class="o-card o-c12 m6-fold" id="mo-tx" open')
     css = _seg("15j-style-market-overview.html")
     assert "#m6-kcard.k8-slim :is(" in css and "k8-src" not in css[css.index("#m6-kcard.k8-slim"):css.index("{display:none}", css.index("#m6-kcard.k8-slim"))]   # 收合時資料日期與來源仍看得到
 

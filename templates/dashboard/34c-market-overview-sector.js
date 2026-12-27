@@ -26,11 +26,8 @@ function m6XCard(w){const k=_x6.ix,m=M6_IX[k],x=m&&!roOnly(w)?m6IxRow(w,k):null,
     <div class="o-lbl" style="margin-top:8px">圖上是最近 ${S.length} 個交易日的收盤值；來源沒有附每一天的日期，所以不提供期間切換與逐日讀值。</div>`,'',' id="m6-xcard"');}
 
 /* ---------- 手機收合 ---------- */
-/* 桌機直接攤開；手機先收起來，開過的記住（盤中重畫不會自己關上） */
-function m6More(k,label,html){if(!html)return '';if(!sb9Mobile())return html;const o=(_x6.more=_x6.more||{});
-  return `<details class="m6-more"${o[k]?' open':''} ontoggle="_x6.more['${k}']=this.open"><summary>${label}</summary>${html}</details>`;}
 /* 手機與 iPad：整段先收成一行「標題＋重點」，點開才看內容；開過的記住 */
-const m6Nar=()=>sb9Mobile()||((document.documentElement.dataset||{}).layout||'desktop')!=='desktop';
+const m6Nar=()=>sb9Mobile()||(typeof document!=='undefined'&&((document.documentElement||{}).dataset||{}).layout||'desktop')!=='desktop';
 function m6Fold(k,line,card){if(!m6Nar())return card;const o=(_x6.more=_x6.more||{}),h=/<h2>([\s\S]*?)<\/h2>/.exec(card),id=/ id="([\w-]+)"/.exec(card);
   return `<details class="o-card o-c12 m6-fold"${id?id[0]:''}${o[k]?' open':''} ontoggle="_x6.more['${k}']=this.open"><summary><h2>${h?h[1]:''}</h2><span>${line||''}</span></summary>${card.replace(h?h[0]:'','').replace(id?id[0]:'','')}</details>`;}
 /* 站主當日 K 線卡：手機先只留圖和一排數字 */

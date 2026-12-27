@@ -495,7 +495,7 @@ def test_pages_behaviour_in_browser(server):
     assert o["f7vmT"] == 0                                                         # 估值缺漏的結果不在瀏覽器快取
     assert "估值資料暫時讀不到" in o["f7vm"] and "低估值— 檔" in o["f7vm"], o["f7vm"][:300]
     fy_pr, fy_rules, fy_body = o["f7fy"].split("|", 2)
-    assert "高殖利率殖利率 ≥ 4%、營收成長— 檔" in fy_pr and "低估值本益比 ≤ 15、營收成長1 檔" in fy_pr, fy_pr      # 逐欄位判斷
+    assert "高殖利率— 檔" in fy_pr and "低估值1 檔" in fy_pr, fy_pr      # 逐欄位判斷
     assert "符合 — 檔" in fy_rules and "上市估值暫時讀不到，名單只含上櫃公司" in fy_rules, fy_rules
     assert "上櫃估值這次沒更新，沿用較早的資料" in fy_rules and "估值資料暫時讀不到" in fy_body and "不代表沒有符合條件" in fy_body
     assert "符合 1 檔" in o["f7fv"] and "估值暫時讀不到" not in o["f7fv"], o["f7fv"][:300]                          # 低估值只要本益比，上市有

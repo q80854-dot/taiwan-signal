@@ -205,7 +205,7 @@ def test_breadth_unknown_date_not_summed(monkeypatch):
 def test_frontend_final_review_fixes():
     s = _dash()
     assert "(rk&&rk.dates_mismatch)?[...((M.TSE||{}).value||[]).slice(0,5)" in s   # 跨日不混排
-    assert "_x6.secAll?ss.length:(sb9Mobile()?5:10)" in s                                          # 手機「顯示全部」真的會出現
+    assert "two||_x6.secAll||P.length<=MP_SN*2" in s and 'onclick="_x6.secAll=true;m6SecPaint()"' in s                                          # 手機「顯示全部」真的會出現
     assert "if(!arr||!dates||!dates.length||!arr.length)return null" in s           # 無日 K 不中斷
     assert "function v3MonthsBack(iso,months)" in s and "Math.min(d.getUTCDate(),dim)" in s   # UTC、月底夾值
     assert "if(!r.ok)throw new Error('HTTP '+r.status)" in s and "!Array.isArray(fm.failed)" in s
