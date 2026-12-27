@@ -249,12 +249,12 @@ function v4oWlTag(s){
   if(s.vol_ratio!=null&&s.vol_ratio<0.8&&s.change_pct<0)return ['量縮走弱','o-tag alert'];
   return ['觀察','o-tag'];
 }
-function v4oWlDraw(elId,mtId,items,view){
-  const el=document.getElementById(elId||'v4o-wl'),mt=document.getElementById(mtId||'v4o-wl-mt');if(!el)return;
-  const it=[...(items||_v4o.wl||[])];view=view||_v4o.wlView;
+function v4oWlDraw(){
+  const el=document.getElementById('v4o-wl'),mt=document.getElementById('v4o-wl-mt'),view=_v4o.wlView;if(!el)return;
+  const it=[...(_v4o.wl||[])];
   if(!it.length){el.innerHTML=`<div class="o-empty"><b>還沒有自選股</b><p>到個股研究頁按 ☆ 加入，這裡會顯示走勢與指標。</p><button class="btn sm" onclick="go('instrument')">前往個股研究</button></div>`;if(mt)mt.textContent='';return;}
   it.sort((a,b)=>v4oWlAbs(b)-v4oWlAbs(a));
-  const all=items?it:(_v4o.wlFull||it),moved=all.filter(s=>s.signal||(s.flags||[]).length||Math.abs(s.change_pct||0)>=2).length;
+  const all=_v4o.wlFull||it,moved=all.filter(s=>s.signal||(s.flags||[]).length||Math.abs(s.change_pct||0)>=2).length;
   if(mt)mt.textContent=`${all.length>it.length?`${all.length} 檔中變動最大的 ${it.length} 檔`:`${it.length} 檔`}${moved?' · '+moved+' 檔有異動':''}${all.length>it.length?'':' · 依今日變動排序'}`;
   const mobile=window.innerWidth<640;
   const fi=v=>v==null?'—':(v>0?'+':v<0?'−':'')+Math.abs(Math.round(v)).toLocaleString();
@@ -279,24 +279,14 @@ function v4oWlDraw(elId,mtId,items,view){
       <div class="o-wm"><div>量比<b>${s.vol_ratio!=null?s.vol_ratio.toFixed(1)+'x':'—'}</b></div><div>外資<b class="${v3Cls(s.inst_foreign)}">${fi(s.inst_foreign)}</b></div><div>RSI<b>${s.rsi14??'—'}</b></div></div>
     </article>`;}).join('')}</div>`;
 }
-window.addEventListener('resize',()=>{if(_v4o.wl){if(_v4o.wlFull&&_v4o.wlN!==v4oWlN())v4oWlPick();v4oWlDraw();}if(_x9.wl&&window._curPage==='watchlist')wl9Draw();});
-// 自選股頁：全部自選股的走勢卡（與總覽同一支 API，整份清單）
-async function wl9Load(){
-  const el=document.getElementById('wl9-cards');if(!el)return;
-  try{let r=await fetch('/api/my/watchlist?view=cards',{cache:'no-store'});if(r.status===503&&!(window._me&&_me.user))r=await fetch('/api/watchlist/cards',{cache:'no-store'});
-    if(r.status===401||r.status===403){el.innerHTML=`<div class="o-empty"><b>登入後建立自己的自選股</b><p>自選股卡會顯示近 20 日走勢、52 週位置與量比。</p><button class="btn sm" onclick="memberBtn()">Google 登入</button></div>`;return;}
-    if(!r.ok)throw new Error('http '+r.status);   // 12/16：伺服器錯誤不可當成「還沒有自選股」
-    const j=await r.json();_x9.wl=j.items||[];}catch(e){if(_x9.wl&&_x9.wl.length){wl9Draw();el.insertAdjacentHTML('afterbegin','<div class="o-lbl">更新失敗，顯示上一次載入的自選股</div>');}else el.innerHTML='<div class="o-lbl">自選股載入失敗，稍後再試</div>';return;}
-  wl9Draw();
-}
-function wl9Draw(){v4oWlDraw('wl9-cards','wl9-mt',_x9.wl||[],_x9.wv||'cards');}
+window.addEventListener('resize',()=>{if(_v4o.wl){if(_v4o.wlFull&&_v4o.wlN!==v4oWlN())v4oWlPick();v4oWlDraw();}});
 // ★ 2026-12-09 站主核准「盤中即時報價 30 秒內」：盤中每 15 秒向 /api/quotes/live 要自選股的即時報價（只讀），
 // 蓋上價格與漲跌並標報價時間；MIS 暫停時改用鉅亨備援，標「鉅亨備援」。後端只回「公開清單」（今日成交值前 100 檔）
 // 與站主基本清單的代號，其他代號不回，卡片維持 5 分鐘快照（要求的代號不登記、不影響後端抓什麼）。
 // 代號放在請求標頭，不放網址（網址可能進平台的請求日誌）。
 // 某檔蓋過的報價 40 秒沒再收到（離開公開清單、來源被判定不可靠、報價過期或請求失敗）就逐檔換回原本的卡片資料，不留舊即時價。
 // 13:30 起先把蓋過的報價逐檔換回原本的卡片資料，再重讀自選股卡；13:36、13:42 收盤快照存好後各再讀一次。報價日期不是今天時標日期。
-const _lq={t:null,busy:false,mv:0,mx:0,rl:0,used:'',pc:{}};
+const _lq={t:null,busy:false,mv:0,rl:0,used:'',pc:{}};   /* 只給總覽的自選股卡用；自選股頁的表格自己每 60 秒更新 */
 function lqToday(){try{return new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});}catch(e){return '';}}
 function lqClock(){   // 台北時間：是否平日、當天第幾分鐘
   try{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Taipei',weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date());
@@ -311,25 +301,22 @@ function lqMerge(items,q){let n=0;(items||[]).forEach(s=>{const h=q[s.code];if(!
 function lqDrop(items,q,all){const t=Date.now();let n=0;(items||[]).forEach(s=>{if(!s.lq_at||(!all&&(q[s.code]||t-s.lq_at<=40000)))return;
   const b=s.lq_base||{};s.price=b.price;s.change=b.change;s.change_pct=b.change_pct;
   delete s.lq_base;delete s.lq_at;delete s.lq_time;delete s.lq_date;delete s.lq_src;n++;});return n;}
-function lqReload(pg,force){if(!force&&Date.now()-_lq.rl<60000)return;_lq.rl=Date.now();   // 重讀卡片最多每分鐘一次
-  if(pg==='overview'){_lq.mv=0;v4oWatch();}else if(typeof wl9Load==='function'){_lq.mx=0;wl9Load();}}
-function lqRedraw(){if(window._curPage==='overview')v4oWlDraw();else if(typeof _x9!=='undefined'&&document.getElementById('wl9-cards'))wl9Draw();}
+function lqReload(force){if(!force&&Date.now()-_lq.rl<60000)return;_lq.rl=Date.now();   // 重讀卡片最多每分鐘一次
+  _lq.mv=0;v4oWatch();}
 async function lqTick(now){
-  if(document.hidden)return;
-  const pg=window._curPage;if(pg!=='overview'&&pg!=='watchlist')return;
+  if(document.hidden||window._curPage!=='overview')return;
   const ck=lqClock();
   if(!lqOpen(ck)){   // 收盤後：畫面上若還有盤中蓋上去的報價，重讀一次自選股卡（換回收盤資料，不讓競價前的價格留在畫面上）
-    const td=lqToday(),x9w=typeof _x9!=='undefined'?_x9.wl:null;
-    if(lqDrop(_v4o.wl,{},1)+lqDrop(x9w,{},1))lqRedraw();   // 先逐檔換回原本的卡片資料（重讀失敗也不留盤中價）
+    const td=lqToday();
+    if(lqDrop(_v4o.wl,{},1))v4oWlDraw();   // 先逐檔換回原本的卡片資料（重讀失敗也不留盤中價）
     const due=ck.wd&&_lq.used===td?[822,816].find(m0=>ck.m>=m0&&ck.m<m0+30):0;   // 13:36、13:42 收盤快照存好後各再讀一次
-    if(due&&!_lq.pc[pg+td+due]){[816,822].forEach(m0=>{if(m0<=due)_lq.pc[pg+td+m0]=1;});lqReload(pg,true);}   // 每頁各自記；晚到只補最新一次（也取代一般重讀）
-    else if((pg==='overview'&&_lq.mv)||(pg==='watchlist'&&_lq.mx))lqReload(pg);
+    if(due&&!_lq.pc[td+due]){[816,822].forEach(m0=>{if(m0<=due)_lq.pc[td+m0]=1;});lqReload(true);}   // 晚到只補最新一次（也取代一般重讀）
+    else if(_lq.mv)lqReload();
     return;}
   if(_lq.busy)return;   // 盤中請求還沒回來：這一輪不再送（收盤換回與補讀在上面，不被卡住）
   if(!_v4o.wlAllAt||Date.now()-_v4o.wlAllAt>300000){if(!now&&!_v4o.wlLoading){_v4o.wlLoading=1;try{await v4oWatch();}finally{_v4o.wlLoading=0;}}return;}   // 清單每 5 分鐘重讀一次（失敗、未登入也是 5 分鐘後才再試）
-  // 只要求畫面上看得到的：總覽頁是變動最大的 5～8 檔，自選股頁是整份清單（最多 60 檔）
-  const wlp=pg==='watchlist'&&typeof _x9!=='undefined'&&(_x9.wl||[]).length,items=wlp?_x9.wl:(_v4o.wl||[]);
-  const cs=items.map(s=>s.code).filter(Boolean).slice(0,60);
+  // 只要求畫面上看得到的：變動最大的 4～8 檔
+  const cs=(_v4o.wl||[]).map(s=>s.code).filter(Boolean).slice(0,60);
   if(!cs.length)return;
   _lq.busy=true;
   try{let q={},open=true;
@@ -339,10 +326,8 @@ async function lqTick(now){
         if(!!(j&&j.restricted)){clearInterval(_lq.t);_lq.t=null;return;}   // 12/22 OWNER-1222-MIS-OWNER-ONLY：會員不輪詢盤中報價
         open=!!(j&&j.market_open);q=(open&&j.quotes)||{};}}catch(e){}finally{clearTimeout(tm);}
     if(!open||!lqOpen(lqClock()))return;   // 收盤集合競價：保留競價前最後一筆（已標報價時間），13:30 起換回收盤資料；13:30 前送出、之後才回來的回應不套用
-    const x9w=typeof _x9!=='undefined'?_x9.wl:null;
-    const nd=lqDrop(_v4o.wl,q)+lqDrop(x9w,q);
-    let nm=0;if(lqMerge(_v4o.wl,q)){_lq.mv=1;nm++;}if(x9w&&lqMerge(x9w,q)){_lq.mx=1;nm++;}
-    if(nd||nm)lqRedraw();
+    const nd=lqDrop(_v4o.wl,q),nm=lqMerge(_v4o.wl,q);if(nm)_lq.mv=1;
+    if(nd||nm)v4oWlDraw();
   }finally{_lq.busy=false;}
 }
 if(!_lq.t)_lq.t=setInterval(()=>lqTick(false),15000);   // 每 15 秒問一次（後端每 30 秒更新一輪；問得比更新勤，畫面最多晚約 15 秒，請求只讀記憶體）

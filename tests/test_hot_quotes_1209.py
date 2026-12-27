@@ -485,11 +485,11 @@ def test_scheduler_wiring_and_frontend():
     assert "s.lq_date=h.date" in html and "lqToday()" in html                 # 報價日期不是今天時標日期
     assert "c.m>=540&&c.m<810" in html and "lqDrop(_v4o.wl,q)" in html        # 13:30 換回收盤資料；不再回的代號逐檔換回
     assert "Date.now()-_lq.rl<60000" in html and "[822,816].find(" in html   # 重讀卡片每分鐘最多一次；13:36、13:42 收盤快照後各再讀
-    assert "_lq.pc[pg+td+due]" in html                                          # 每頁各自記；晚到只補最新一次（Codex 第 5 輪）
+    assert "_lq.pc[td+due]" in html                                             # 晚到只補最新一次（Codex 第 5 輪）
     assert "if(!open||!lqOpen(lqClock()))return;" in html                     # 13:30 前送出、之後才回來的回應不套用
     i = html.index("const due=ck.wd&&_lq.used===td")
-    assert i < html.index("else if((pg==='overview'&&_lq.mv)||(pg==='watchlist'&&_lq.mx))lqReload(pg);")   # 先判斷補讀，再一般重讀
-    assert "lqDrop(_v4o.wl,{},1)+lqDrop(x9w,{},1)" in html                    # 收盤先逐檔換回原本卡片資料
+    assert i < html.index("else if(_lq.mv)lqReload();")   # 先判斷補讀，再一般重讀
+    assert "if(lqDrop(_v4o.wl,{},1))v4oWlDraw();" in html                    # 收盤先逐檔換回原本卡片資料
     assert "setInterval(()=>lqTick(false),15000)" in html
     import protect
     assert "/api/quotes/live" in protect.MEMBER_GET_RULES
