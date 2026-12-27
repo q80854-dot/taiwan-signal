@@ -295,7 +295,7 @@ from scheduled_jobs import (  # noqa: F401
     _backup_last_err, _backup_smtp_configured, _zip_backup, _smtp_err_text, _send_backup_email, job_learning_backup,
     _backup_mark_done, job_learning_backup_boot, _PRIVATE_JOBS, _job_failed, _job_failed_repeat, job_econ_warm, job_macro_official, job_market_overview_warm,
     job_llm_usage_flush, job_op_confirm_sweep, job_security_check, job_security_learn, job_security_weekly, job_vuln_watch, job_security_boot, job_world_warm, job_market_extras, job_research_snapshot, job_research_snapshot_boot, job_data_engine, job_data_engine_audit,
-    job_refresh_universe_if_stale, job_typhoon_watch, job_freshness_poll, _alert_overdue,
+    job_refresh_universe_if_stale, _keep_sector_index, job_official_bars_backfill, job_typhoon_watch, job_freshness_poll, _alert_overdue,
     _other_jobs_running, _drain_jobs,
     job_privacy_purge, _HOLIDAY_CAL_ALERT_TTL, _HOLIDAY_CAL_SENT, _check_holiday_calendar, job_daily_health_report, job_twse_alt_probe, job_member_events, job_collect_inst, _BRIEF_KEY, _brief_hold, _brief_take, job_inst_recheck, job_inst_fix_once, job_refresh_universe,
     _last_scan_tpe_date, _close_scan_done, _SCAN_AUTORETRY_MAX, _try_autoretry_scan, job_unpushed_boot_check,
@@ -483,6 +483,9 @@ def setup_scheduler():
     scheduler.add_job(job_positions_warm, CronTrigger(hour="9-13", minute="*/4", day_of_week="mon-fri", timezone=TZ_TAIPEI), id="positions_warm", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_watch_ohlcv_warm_offhours, CronTrigger(hour="7-21", minute="5,25,45", timezone=TZ_TAIPEI), id="watch_ohlcv_warm", replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(job_refresh_universe_if_stale, CronTrigger(hour="15-21", minute=35, day_of_week="mon-fri", timezone=TZ_TAIPEI), id="refresh_universe_stale", replace_existing=True, max_instances=1, coalesce=True)
+    # 12/28 官方日線回補：每晚 02、03 時，每分鐘最多一個請求、整晚最多 40 個（official_bars.py）。分鐘避開同時段的
+    # 健檢（17）、新聞（8,23,38,53）、資料引擎（11,41）、資料補抓（0,20,40）、個資清理（03:23）、週日 03:47；補完就不再連線
+    scheduler.add_job(job_official_bars_backfill, CronTrigger(hour="2,3", minute="1-6,13-15,25-35,43-46,48-51,55-58", second=50, timezone=TZ_TAIPEI), id="official_bars_backfill", replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=30)
     # 2026-10-08：各資料是否已更新到應有日期，沒到就只重抓那一種（freshness.py）。
     # 原本只跑 14:00–22:00，過 22:00 就停到隔天早上——證交所 STOCK_DAY_ALL（上市日行情）與期交所三大法人
     # 這兩個官方端點常比別人晚公布（甚至拖到深夜／長假前後），落在這個空窗就要等隔天或靠有人開頁面才補。

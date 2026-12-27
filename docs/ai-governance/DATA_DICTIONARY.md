@@ -220,3 +220,32 @@
 | `ohlcv`（會員） | Yahoo 沒有日線時不改用 FinMind 備援（只給站主），值為 `null`，畫面照實顯示沒有資料 |
 | `inst.latest_market_date` | 全市場三大法人的最新資料日；比這一檔的最新日新，畫面就標「落後」 |
 | `fin_series.margin` | 上市快照與上櫃快照（`代號@OTC`）擇一、不混用：取最新一個有數字的季度較新的那份，一樣新用現在所屬市場 |
+
+## 新版畫面盤後資料（2026-12-28，`ui_data.py`、`sector_index.py`）
+
+只讀站內存檔與記憶體裡的官方回應，只供畫面顯示；掃描、訊號、評分、風控都不讀。端點：`/api/market/daily`、`/api/timeline/<code>`、
+`/api/my/watchlist?series=1`、`/api/screener?q=…&spark=1`。會員看不到研究級來源（Yahoo 日 K、FinMind）；個股歷史價改讀下面的官方日線，其餘對應欄位為 null 並列在 `limits`。
+
+- meta `tse_sector_index`：上市官方類股指數，`{d: [日期], t: [加權指數收盤], s: {名稱: [收盤]}, last: {date, taiex, items}}`，最多 400 天。
+  收盤後更新清單的排程（16:00、15～21 時每小時 35 分）在當天還沒存到時向證交所 OpenAPI 取一次；權值股貢獻抓同一份時也順手存。沒存到的日子不補。
+- meta `taifex_hist` 每一天多一個 `src`：`taifex`＝期交所、`finmind`＝FinMind 補的；沒有這個欄位＝加記號之前存的，來源不明，不給會員。
+
+### 官方日線 `official_daily_bars`（`official_bars.py`）
+
+交易所公布的原始成交價，**未還原**，只給會員畫面用。掃描、選股、評分、風控、回測、結算都不讀（`tests/test_official_bars_1228.py` 會擋）。
+
+| 欄位 | 意義 |
+|---|---|
+| `market`、`bar_date` | 主鍵：TSE／OTC、官方回應裡的資料日期。每市場每日一列 |
+| `n` | 檔數（含當天沒有成交的） |
+| `source` | `twse_openapi`、`tpex_openapi`、`twse_report`＝收盤後順手存；`twse_mi_index`、`tpex_otc_day`＝回補 |
+| `first_at`、`updated_at` | 第一次取得、最近一次更新的時間（台北） |
+| `sha` | 內容雜湊；和別天完全相同就不存（換了日期的舊資料） |
+| `b0`～`b7` | 代號依 CRC32 除以 8 的餘數分組，各自壓縮。每行「代號 收盤 開-收 高-收 低-收 參考價-收 成交股數」，價格單位 0.01 元；沒有成交價是 `-`；參考價 `x`＝官方標示不比價、`?`＝來源沒給 |
+
+- 不存：日期不明、不是交易日、當天還沒收盤、有價格的檔數少於上市 900／上櫃 600、比相鄰日少一成五以上、超過 1% 的列開高低收自相矛盾、欄名不符。權證不收。
+- 已有資料的那天，日期相同且檔數不少於舊檔才更新；回補只補沒有的。
+- 容量：模擬資料約每日 35 KB、每年 8.5 MB（不含資料庫本身的額外空間）。不自動刪除。
+- 回補進度在 meta `official_bars_backfill`：`night`、`used`（當晚請求數，上限 40）、`fails`、`stop`、`skip`（不同晚上兩次沒資料或格式不符的日子不再試）。
+- 開關：`OFFICIAL_BARS_BACKFILL=off` 關掉回補；`OFFICIAL_BARS_OTC_BACKFILL=on` 才會補上櫃（預設關，需站主本人確認，見 `docs/research/F22_TPEX_CLOUDFLARE_20261117.md`）。
+- 端點欄位：`adj`（`none` 未還原／`back` 還原）、`have`、`since`、`breaks`（官方參考價和前一天收盤不同的日子）、`ex`／`pct60_ex`（期間有沒有跨過這種日子，`null`＝無法判斷）。

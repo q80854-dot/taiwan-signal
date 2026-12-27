@@ -325,6 +325,7 @@ def test_universe_download_hang_serves_previous_list(cl, gates, monkeypatch, tmp
     monkeypatch.setattr(su, "RAW_CACHE_PATH", str(tmp_path / "raw.json"))
     monkeypatch.setattr(su, "_raw_mem_cache", None)
     monkeypatch.setattr(su, "_load_raw_from_db", lambda: prev)          # 資料庫有前幾天存的清單，日期已落後
+    monkeypatch.setattr(su, "_RAW_LAST_TRY", {})                        # 不受前面測試剛失敗的下載影響
     g = gates()
     monkeypatch.setattr(su, "_download_raw_universe", g.fn)
     monkeypatch.setattr(su, "BLACKLIST_CODES", {"9999"})

@@ -3070,6 +3070,30 @@ def job_refresh_universe_if_stale():
     except Exception as e:
         logger.error(f"job_refresh_universe_if_stale: {e}")
         _job_failed("job_refresh_universe_if_stale", e)
+    _keep_sector_index()
+
+
+def _keep_sector_index():
+    """12/28：類股指數跟著收盤後的清單更新一起存，不依賴有人打開頁面；當天已存就不連線。"""
+    try:
+        import sector_index
+        from stock_universe import _expected_latest_date
+        sector_index.ensure(_expected_latest_date())
+    except Exception as e:
+        logger.warning(f"類股指數存檔：{type(e).__name__}")
+
+
+def job_official_bars_backfill():
+    """會員看的官方日線：每晚小量補過去的交易日，每次最多一個請求（official_bars.py）。"""
+    try:
+        from scanner import scanner
+        if _mem_hold("官方日線回補") or scanner.is_scanning:
+            return
+        import official_bars
+        official_bars.backfill_step()
+    except Exception as e:
+        logger.warning(f"job_official_bars_backfill: {type(e).__name__}: {e}")
+        _job_failed_repeat("job_official_bars_backfill", e, within=3600)
 
 
 def job_typhoon_watch():
@@ -3335,6 +3359,8 @@ def job_refresh_universe():
     except Exception as e:
         logger.error(f"job_refresh_universe: {e}")
         _job_failed("job_refresh_universe", e)
+    _keep_sector_index()
+
 
 def _last_scan_tpe_date() -> str:
     """最近一次「完成」的盤後掃描日（台北時間 YYYY-MM-DD）。last_scan_at 存 UTC ISO，
@@ -3906,7 +3932,7 @@ def _on_job_error(event):
 _MISSED_QUIET = {"hot_quotes", "intraday_check", "market_overview_warm", "world_warm", "warm_instrument", "econ_warm", "positions_warm", "watch_ohlcv_warm",
                  # 高頻、下一輪就會再跑，且另有資料落後／MIS 不足告警把關的工作：漏一輪不通知（避免主機忙時洗版）
                  "scheduler_tick", "intraday_snapshot", "final_bars", "freshness_poll", "freshness_poll_offhours",
-                 "typhoon_watch", "news_watch", "revenue_watch",
+                 "typhoon_watch", "news_watch", "revenue_watch", "official_bars_backfill",
                  "report_delivery_retry"}       # 每 10 分鐘，漏一輪下一輪就補；過期另有站主事件
 
 
