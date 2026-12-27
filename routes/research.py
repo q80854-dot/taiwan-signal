@@ -127,6 +127,7 @@ def api_material_news():
     資料源見 fundamentals.py：TWSE OpenAPI t187ap04_L（上市公司重大訊息），
     只保留主旨命中負面關鍵字的筆數（見 MATERIAL_NEWS_NEGATIVE_KEYWORDS），
     僅涵蓋上市（無對應的上櫃公開資料源）。"""
+    import req_budget
     try:
         from fundamentals import fetch_material_news_risk_map, material_news_fetch_ok
         from stock_universe import build_universe
@@ -169,6 +170,8 @@ def api_material_news():
             "items": items[:80],
             "source": "TWSE OpenAPI t187ap04_L · 僅上市公司，近期揭露（非全歷史）",
         })
+    except req_budget.Pending:                    # 12/28：股票清單還在讀 → 讀取中，不是程式錯誤
+        return _core._pending_response("重大訊息")
     except Exception as e:
         _core.logger.error(f"api_material_news: {e}")
         return jsonify({"error": str(e), "ok": False, "count": 0, "items": []}), 500
