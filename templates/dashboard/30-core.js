@@ -300,7 +300,7 @@ var _gsT=null,_gsSel=-1,_gsItems=[],_gsState='';   /* _gsState：''查詢中／o
 /* 2026-12-06 版面檢查：.x-sc 表格容器依實際剩餘捲動距離加 xl／xr，CSS 在還能捲的那一側淡出內容。
    捲動、視窗大小、內容重繪、頁面切換、展開收合都會重算；同一畫格只算一次。 */
 /* 12/27 橫向捲動的分頁列、篩選列與表格外框也一起管（加 x-rs，不改原本版面）；選中的那一顆換了就捲到看得見，使用者自己捲開時不拉回來 */
-const X9_ROW='#k6-rt,#m6-nav,#v5-tabs,#dg-nav,#f7-pr,#mkb,#mo-ix,.c7-cl,.mw-tabs,.wlx-chips,.etf-f,.fi-chips,.v4i-tabs,.o-tabs,.o-mks,[style*="overflow-x:auto"]:not(.x-sc)';
+const X9_ROW='#k6-rt,#m6-nav,#v5-tabs,#dg-nav,#f7-pr,#mkb,#mo-ix,.mw-tabs,.wlx-chips,.etf-f,.fi-chips,.v4i-tabs,.o-tabs,.o-mks,[style*="overflow-x:auto"]:not(.x-sc)';
 function x9RowOn(e){const on=e.clientWidth&&e.querySelector(':scope>.on,:scope>[aria-pressed=true],:scope>[aria-selected=true]');if(!on)return null;
   const k=on.textContent.replace(/[\d,.]+/g,'');if(e._xo===k)return null;e._xo=k;const a=e.getBoundingClientRect(),b=on.getBoundingClientRect();
   return b.left<a.left+8||b.right>a.right-8?e.scrollLeft+b.left-a.left-(a.width-b.width)/2:null;}

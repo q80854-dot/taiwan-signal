@@ -115,23 +115,6 @@ async function v4oNotes(){
   el.innerHTML=rows.map(n=>`<div class="o-row2"><i style="width:8px;height:8px;border-radius:50%;margin-top:6px;flex:none;background:${n.c}"></i><span style="flex:1;min-width:0"><span style="display:block;font:500 13px/18px var(--sans)">${v4oE(n.t)}</span><span class="nm2" title="${v4oE(n.m)}" style="font-size:12px;line-height:17px;color:var(--t3)">${v4oE(n.m)}</span></span><span style="font:400 11px/18px var(--mono);color:var(--t3)">${n.at?toTaipeiHM(n.at)||'':''}</span></div>`).join('');
 }
 
-// 本週財經日曆：週一到週五，依日期分欄；高重要度加框
-function v4oCal(){
-  const el=document.getElementById('v4o-cal'),mt=document.getElementById('v4o-cal-mt');if(!el)return;
-  const d=_econ.data;if(!d)return;
-  if(d.status==='no_source'||d.status==='fetch_failed'){el.innerHTML=`<div class="o-lbl" style="padding:12px 0">${d.status==='fetch_failed'?'美國總經數據來源這次抓不到，稍後自動重試':'美國總經數據暫不提供'}；台股除權息、營收公布與期權結算請見「財經日曆」頁</div>`;if(mt)mt.textContent='';return;}
-  /* 12/06：週六、週日改顯示下週一到週五（原本週末看到的是已過去的這一週） */
-  const tw=new Date(Date.now()+8*3600e3),wd=(tw.getUTCDay()+6)%7,mon=new Date(Date.UTC(tw.getUTCFullYear(),tw.getUTCMonth(),tw.getUTCDate()-wd+(wd>=5?7:0)));
-  const iso=x=>x.toISOString().slice(0,10),today=iso(tw);
-  const days=[0,1,2,3,4].map(i=>{const x=new Date(mon.getTime()+i*864e5);return {iso:iso(x),n:x.getUTCDate(),wk:'週'+'一二三四五'[i]};});
-  const evs=(d.events||[]).filter(e=>e.date>=days[0].iso&&e.date<=days[4].iso&&e.importance!=='低');
-  const hi=evs.filter(e=>e.importance==='高').length;
-  if(mt)mt.textContent=`${wd>=5?'下週 ':''}${days[0].iso.slice(5).replace('-','/')} – ${days[4].iso.slice(5).replace('-','/')} · 高重要度 ${hi} 則 · 時間為台北時間`;
-  if(!evs.length){el.innerHTML=`<div class="o-lbl" style="padding:4px 0">${wd>=5?'下週':'本週'}沒有中、高重要度的美國數據；台股除權息、營收公布與期權結算請見「財經日曆」頁</div>`;return;}
-  el.innerHTML=`<div class="o-week">${days.map(x=>{const de=evs.filter(e=>e.date===x.iso);return `<div class="o-day${de.length?'':' none'}"><div class="o-dh${x.iso===today?' today':''}"><span>${x.wk}</span><b>${x.n}</b></div>
-    ${de.length?de.slice(0,4).map(e=>`<div class="o-ev${e.importance==='高'?' hi':''}${x.iso<today?' past':''}"><div class="m"><span>${v4oE(e.time||'—')}</span><span class="o-cc">US</span>${e.importance==='高'?'<i class="o-tag">重要</i>':''}</div><div class="t">${v4oE(e.zh)}</div></div>`).join('')+(de.length>4?`<button type="button" class="ov-lk" onclick="go('calendar')">另有 ${de.length-4} 則 →</button>`:''):'<div class="o-lbl" style="padding:4px 10px">—</div>'}</div>`;}).join('')}</div>`;
-}
-
 // 類股強弱（等權平均）：/api/market/rankings 的產業平均漲跌，最強 3、最弱 3；不是資金流（12/21 E06 改名）
 
 function renderLatestSignals(sigs){
@@ -433,41 +416,6 @@ async function pollSourceHealth(){
       `<td class="num" style="color:var(--t3)">${lat}</td>`+
       `<td class="num fr-x" style="color:var(--t3)">${_agoTxt(r.last_success_ago)}</td>`+
       `<td class="fr-x" style="color:var(--alert);white-space:normal;font-size:11px">${r.last_err?safe(r.last_err):''}</td></tr>`;}).join('');
-}
-// 美國財經日曆（FMP＋FRED，兩者結合）——/api/econ-calendar（排程預熱）。時間為台北時間。
-var _econ={data:null,filter:'key'};
-async function loadEcon(){
-  try{const r=await fetch('/api/econ-calendar',{cache:'no-store'});if(!r.ok)return;_econ.data=await r.json();econDraw();}catch(e){}
-}
-function econDraw(){
-  try{v4oCal();}catch(e){}
-  const el=document.getElementById('econ-body');if(!el||!_econ.data)return;
-  const d=_econ.data;
-  if(d.status==='fetch_failed'){el.innerHTML='<div class="empty" style="padding:20px">美國總經數據來源這次抓不到，稍後自動重試</div>';return;}
-  if(d.status==='no_source'){
-    const owner=_me&&_me.user&&_me.user.owner;
-    el.innerHTML=`<div class="empty" style="padding:20px">${owner?'財經日曆尚未設定資料來源':'美國總經數據暫不提供'}${owner?'<br><span style="font-size:12px;color:var(--t3)">站主請到 Render 環境變數設定 FMP_API_KEY（必要）與 FRED_API_KEY（備援）</span>':''}</div>`;
-    return;
-  }
-  // 2026-12-16：後端時間窗加寬到前 3 週、後 6 週（財經日曆頁要翻週）；這張卡維持原本的昨天起 14 天
-  const _t0=new Date(Date.now()+8*3600e3),_lo=new Date(_t0-864e5).toISOString().slice(0,10),_hi=new Date(+_t0+14*864e5).toISOString().slice(0,10);
-  let evs=(d.events||[]).filter(e=>e.date>=_lo&&e.date<=_hi);
-  if(_econ.filter==='key')evs=evs.filter(e=>e.importance==='高'||e.importance==='中');
-  if(!evs.length){el.innerHTML='<div class="empty" style="padding:20px">近期暫無符合條件的事件</div>';return;}
-  const dot=i=>`<span class="econ-imp" style="background:${i==='高'?'var(--alert)':i==='中'?'var(--warn)':'var(--t3)'}" title="重要度：${i}"></span>`;
-  const fmt=v=>v==null?'—':_fmtN(v,2);
-  let html='',last='';
-  evs.forEach(e=>{
-    if(e.date!==last){last=e.date;html+=`<div class="econ-day">${escH(e.date)}（${escH(e.weekday||'')}）</div>`;}
-    const u=e.unit?escH(e.unit):'';
-    const uv=v=>v==null?'—':fmt(v)+u;   // 有值才帶單位，缺值顯示 —
-    const actual=e.actual!=null?`　<b>公佈 ${uv(e.actual)}</b>`:'';
-    html+=`<div class="econ-row"><div class="econ-tm">${escH(e.time||'—')}</div>`
-      +`<div class="econ-ev"><div class="nm">${dot(e.importance)}${escH(e.zh)}</div>`
-      +`<div class="mt">前值 ${uv(e.prev)}　預測 ${fmt(e.estimate)}${actual}</div></div></div>`;
-  });
-  if((d.sources||{}).fred&&typeof _FRED_NOTE!=='undefined')html+=`<p class="econ-src">${_FRED_NOTE}</p>`;   // 12/26 FRED 指定聲明
-  el.innerHTML=html;
 }
 function updateStatusBar(){
   const tw=new Date(Date.now()+8*3600e3),h=tw.getUTCHours()*60+tw.getUTCMinutes(),wd=tw.getUTCDay(),open=wd>=1&&wd<=5&&h>=540&&h<=810;

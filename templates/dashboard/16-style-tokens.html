@@ -88,11 +88,11 @@ html[data-theme].density-compact .o-row2{padding-top:5px;padding-bottom:5px}
 /* ★ 2026-12-02 外行人第一眼檢查（9 種裝置 × 21 頁自動量測後修正）：
    ① 說明文字下限 11px（圖表軸文字除外）② 觸控裝置的可點列與按鈕至少約 44px 高
    ③ 財經日曆長名稱可換行，不截斷 */
-.x6 .o-cc,.c10-et .o-cc,.c10-cdh .o-cc{font-size:11px;height:auto;min-height:16px;padding:1px 5px}
-.o-lbl small,.v9p-kv small,.c9-exl b{font-size:11px}
-.c7-ev .o-cc,#c7 .o-dark .o-cc{font-size:11px;height:auto;min-height:18px}
+.x6 .o-cc{font-size:11px;height:auto;min-height:16px;padding:1px 5px}
+.o-lbl small,.v9p-kv small{font-size:11px}
+
 .o-mk .ft{font-size:11px;line-height:14px}
-.c9-exl>span>*{white-space:normal;overflow-wrap:anywhere;min-width:0}
+
 /* 安全區：只在 viewport-fit=cover 的手機上生效（html.vp-cover），其他裝置 env() 為 0、不影響 */
 html.vp-cover.force-mobile .gs.m-open,html.vp-cover:not(.force-desktop) .gs.m-open{top:calc(52px + env(safe-area-inset-top,0px))}
 html.vp-cover .top{padding-left:max(10px,env(safe-area-inset-left,0px))!important;padding-right:max(10px,env(safe-area-inset-right,0px))!important}
@@ -102,7 +102,7 @@ html.vp-cover .side{padding-left:env(safe-area-inset-left,0px)}
 html.vp-cover.force-mobile .side{padding-bottom:20px!important}   /* 底部安全區只由 .sfoot 負責一次（原本兩處各加一次） */
 @media (pointer:coarse){
   .x6-ctb{height:auto;min-height:44px}
-  .c9-exl>span{min-height:44px;align-items:center;padding:8px 0}
+  
   .r-tl button{height:38px;min-width:44px}
   .r-sel select{height:38px}
   .wl-star{min-width:44px;min-height:44px}
@@ -188,12 +188,12 @@ html[data-theme].force-mobile .content{padding-bottom:calc(84px + env(safe-area-
 /* 5. 淺色底上寫死的淺灰字（對比 1.7～2.6:1）改用次要文字色 */
 html[data-theme] .r-sc>span:first-child,html[data-theme] .r-lv span,html[data-theme] .b7-fld span,html[data-theme] .b7-fld label,
 html[data-theme] .s8-out span,html[data-theme] .h8-rk span:first-child{color:var(--t3)}
-html[data-theme] .c7-cl button.on b{color:inherit;opacity:.72}
+
 /* 6. 白字配彩色底對比不足：實心漲跌標籤用正式漲跌色；深色模式淺紫底改深色字 */
 html[data-theme] .o-tag.solid-up{background:var(--up)}
 html[data-theme] .o-tag.solid-dn{background:var(--down)}
 html[data-theme=dark] .o-tag.solid-up,html[data-theme=dark] .o-tag.solid-dn{color:#0b0b0c}
-html[data-theme=dark] .r7-dt.on,html[data-theme=dark] .c7-h.today .c11-n{color:#14102b}
+html[data-theme=dark] .r7-dt.on{color:#14102b}
 html[data-theme=dark] .r7-dt.on small{color:rgba(20,16,43,.75)}
 /* 7. 平板頂欄的圓形按鈕被擠扁 */
 html[data-theme] .top-r>*{flex-shrink:0}

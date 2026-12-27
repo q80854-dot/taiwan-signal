@@ -13,7 +13,7 @@
 /* 個股頁首：開高低收依內容寬度排，放不下才換第二排；下方分隔線對齊卡片邊緣（原本左右各凸出約 8px） */
 .r-ohlc{display:flex;flex-wrap:wrap;gap:10px 20px;min-width:0;flex:1 1 420px}.r-ohlc>.o-stat{flex:1 0 auto}.r-ohlc>.o-stat b{white-space:nowrap}
 html .r-g>.o-empty{grid-column:1/-1}
-@media(min-width:641px) and (max-width:1023px){.mac-g8{grid-template-columns:repeat(3,minmax(0,1fr))}#etf .etf-t th:first-child{width:30%}#etf .etf-t :is(td.r,th.r){font-size:12px;padding-inline:4px}.c9-exl>span{grid-template-columns:auto minmax(0,1fr)}.c9-exl>span>i{grid-column:2}}
+@media(min-width:641px) and (max-width:1023px){.mac-g8{grid-template-columns:repeat(3,minmax(0,1fr))}#etf .etf-t th:first-child{width:30%}#etf .etf-t :is(td.r,th.r){font-size:12px;padding-inline:4px}}
 .r-hd .r-qd{margin-inline:calc(-1*var(--card-px,16px));padding-inline:var(--card-px,16px)}
 .kv>span:first-child:nth-last-child(2){flex:0 0 auto;max-width:46%}.sec-label .lnk{flex:none;white-space:nowrap}
 .ov-wl:not(div){position:relative;padding-right:16px}.ov-wl:not(div)>i{position:absolute;right:0;top:50%;transform:translateY(-50%)}
@@ -24,7 +24,7 @@ html .r-g>.o-empty{grid-column:1/-1}
 .r-ph h1{overflow-wrap:anywhere}.r-ph h1 span{white-space:nowrap}
 /* 表格裡的長名稱先折行，不把價格、損益推到要左右滑才看得到 */
 .h8-t td:first-child,.s8-t td:nth-child(2){white-space:normal;min-width:10em}.x9-stk b{white-space:normal;overflow-wrap:anywhere;min-width:7em}.x6-4 .r-t td:first-child{white-space:normal}
-.c7-rel>span{overflow-wrap:anywhere}#ins-nav .btn>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#ins-nav .btn>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 #page-radar .rd-k b{font-size:16px}
 @media(min-width:1200px){html[data-theme]:not(.force-mobile) body .top-r{flex-shrink:0}html[data-theme]:not(.force-mobile) body .top .gs{flex:1 1 160px;min-width:120px}}
 @media(min-width:1200px) and (max-width:1379px){html[data-theme]:not(.force-mobile) body .top-r{gap:2px}html[data-theme]:not(.force-mobile) body .top .gs{margin-inline:4px}}
@@ -44,19 +44,6 @@ html .r-g>.o-empty{grid-column:1/-1}
 /* 今日訊號：四個價位各自帶標籤，放不下就換行（原本兩排文字會互相貼住） */
 .o-lad{height:28px}.o-lad .tk{top:12px}.o-lad .zn{top:6px}.o-lad .pt{top:7px}
 .o-ladn{display:grid;grid-template-columns:repeat(auto-fit,minmax(122px,1fr));gap:4px 14px;margin-top:4px;font:500 12px/16px var(--sans);font-variant-numeric:tabular-nums}.o-ladn i{display:block;font:400 11px/14px var(--sans);color:var(--t3)}
-/* 本週日曆：桌機五欄；窄螢幕一列一件事（日期｜時間與事件｜重要性），不用左右滑 */
-.o-week{min-width:0;grid-template-columns:repeat(5,minmax(0,1fr))}.o-ev .t{overflow-wrap:anywhere}
-@media(max-width:900px){
-  html[data-theme] body .o-week{display:block}
-  html[data-theme] body .o-day{display:grid;grid-template-columns:56px minmax(0,1fr);gap:0 8px;width:auto;padding:4px 0;border-top:1px solid var(--line)}
-  html[data-theme] body .o-day:first-child,html[data-theme] body .o-day.none+.o-day{border-top:0}html[data-theme] body .o-day.none{display:none}html[data-theme] body .o-day:not(.none)~.o-day{border-top:1px solid var(--line)}
-  .o-day>.o-dh{grid-row:1/span 9;align-self:start;flex-direction:column;align-items:center;gap:0;padding:6px 4px}
-  .o-day>:not(.o-dh){grid-column:2}
-  .o-day>.o-ev{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:0 8px;align-items:start;padding:8px 0;border-radius:0;background:none;box-shadow:none!important}
-  .o-day>.o-ev+.o-ev{border-top:1px solid var(--line)}
-  .o-day>.o-ev .m{display:contents}.o-day>.o-ev .m>span:first-child{line-height:20px}.o-day>.o-ev .m .o-cc{display:none}.o-day>.o-ev .m i{grid-column:3;grid-row:1}
-  .o-day>.o-ev .t{grid-column:2;grid-row:1;margin:0;font:500 13px/20px var(--sans)}
-}
 @media(max-width:640px){
   html:not(.force-desktop) .tabbar .tab{flex:1 1 0;min-width:0;padding-inline:0}html[data-theme]:not(.force-desktop) .tabbar .tab svg{padding-inline:8px}
   html[data-theme]:not(.force-desktop) .r-nm{flex:1 1 auto;max-width:100%}
@@ -69,7 +56,7 @@ html .r-g>.o-empty{grid-column:1/-1}
   html[data-theme]:not(.force-desktop) .etf-t th:first-child{width:46%}html[data-theme]:not(.force-desktop) .etf-t td.r{font-size:13px}html[data-theme]:not(.force-desktop) .etf-t :is(th,td):not(:first-child){padding-inline:6px}
   html:not(.force-desktop) #page-title{white-space:normal;text-wrap:balance;line-height:20px!important}
   html[data-theme]:not(.force-desktop) .etf-t .etf-i{white-space:normal;overflow:visible;grid-column:1/-1}
-  html[data-theme]:not(.force-desktop) :is(.c11-src.c16-out,.c7-src){padding-inline:12px}
+  
 }
 @media(max-width:360px){
   /* 極窄手機：頂列標題改小一級、四個字以上折兩行，不再剩「市場…」 */
