@@ -198,6 +198,9 @@ def _fin_map(key: str, table: str) -> Dict[str, Dict]:
                 c = _code(r)
                 if c:
                     out[c] = dict(r, _kind=kind, _market=mk)
+    if key == "income":                      # 只記有哪些代號，給站主看哪張表、哪幾家沒到；不影響這裡的結果
+        from engine import checks
+        checks.note_statement(out, failed)
     if len(failed) == 2 * len(_KINDS):
         raise _Failed("全部分區失敗")        # 快取層沿用整份舊資料並標過期（不刷新取得時間）
     if failed:

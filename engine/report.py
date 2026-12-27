@@ -5,9 +5,16 @@
 import os
 from typing import Dict, List, Optional
 
-from . import audit as _audit, bardiff, barwatch, catalog, observe, prof, store
+from . import audit as _audit, bardiff, barwatch, catalog, checks, observe, prof, rules, store
 
 RECENT = 10
+
+
+def _quality(r: Dict) -> str:
+    """只給站主看的品質碼（見 rules.quality）。"""
+    warn = ((r["detail"].get("rules") or {}).get("status") or "complete") in ("partial", "gaps", "error")
+    return rules.quality(r["status"], bool(r["settled_at"]) or len(r["data_date"]) == 7,      # 月資料過了期限內容就不再變，沒有隔天複查
+                         r["data_date"] == observe._now().strftime("%Y-%m-%d"), warn)
 
 
 def _day(r: Dict) -> Dict:
@@ -17,7 +24,8 @@ def _day(r: Dict) -> Dict:
             "n_missing": r["n_missing"], "missing": (miss + old)[:20],
             "explained": {k: v.get("n") for k, v in (d.get("explained") or {}).items()}, "notes": d.get("notes") or [],
             "versions": r["versions"], "checked_at": r["checked_at"], "settled": bool(r["settled_at"]),
-            "last_miss": r["last_error"], "raw_skipped": d.get("raw_skipped")}
+            "last_miss": r["last_error"], "raw_skipped": d.get("raw_skipped"),
+            "rules": d.get("rules"), "quality": _quality(r)}
 
 
 def datasets() -> List[Dict]:
@@ -79,5 +87,5 @@ def summary() -> Dict:
             "datasets": datasets(),
             "changes": [{"name": names.get(c["dataset"], c["dataset"]), "date": c["data_date"], "item": c["item"], "kind": c["kind"],
                          "fields": c["fields"], "seen_at": c["seen_at"]} for c in ch],
-            "bar_watch": barwatch.snapshot(st), "bar_diff": bardiff.snapshot(),
+            "bar_watch": barwatch.snapshot(st), "bar_diff": bardiff.snapshot(), "checks": checks.snapshot(),
             "audit": audit(st.get_meta("engine_audit", None)), "profile": profile(st.get_meta("engine_scan_profile", None))}

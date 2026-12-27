@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Dict, List, Optional
 from urllib.parse import urlsplit
 
-from . import catalog, expect, parse, store, transport
+from . import catalog, expect, parse, rules, store, transport
 
 logger = logging.getLogger(__name__)
 _TPE = timezone(timedelta(hours=8))
@@ -187,12 +187,18 @@ def capture(ds: catalog.Dataset, day: date, slot: str, now: Optional[datetime] =
     # 定案：資料日隔天（含）之後再抓一次，內容和前一次相同。月資料：過了申報期限後內容不再變
     settled = bool(last and last["content_hash"] == h and ds.period == "day" and now.date().isoformat() > got)
     v = judge(ds, p, now, settled)
+    try:                                       # 第二層：內容合不合理。只記在 detail.rules，不改上面的判定
+        content = rules.content_checks(ds.key, p, lambda: [r["n_rows"] for r in store.days(8, ds.key)
+                                                           if r["data_date"] < got and r["content_hash"] and r["n_rows"]][:5])
+    except Exception as e:
+        logger.warning(f"資料引擎 {ds.key} 內容檢查：{type(e).__name__} {str(e)[:120]}")
+        content = {"status": "error", "notes": [type(e).__name__]}
     cur = store.day(ds.key, got)
     versions = (cur["versions"] if cur else 0) + (0 if last and last["content_hash"] == h else 1)
     store.set_day(ds.key, got, status=v.status, n_rows=len(p.rows), n_expected=v.n_expected, n_missing=len(v.missing) + len(v.persistent),
                   detail={"missing": v.missing[:200], "persistent": v.persistent[:200],
                           "explained": {k: {"n": len(x), "codes": x[:30]} for k, x in v.explained.items()},
-                          "extra": v.extra[:50], "notes": v.notes, "raw_skipped": why},
+                          "extra": v.extra[:50], "notes": v.notes, "raw_skipped": why, "rules": content},
                   content_hash=h, versions=versions, attempts=(cur["attempts"] if cur else 0) + 1, last_error=None,
                   first_seen_at=(cur or {}).get("first_seen_at") or at, checked_at=at,
                   settled_at=((cur or {}).get("settled_at") or at) if settled else None, rule_ver=expect.RULE_VERSION)
@@ -236,4 +242,12 @@ def run_slot(slot: str, now: Optional[datetime] = None, fetch: Callable = transp
     logger.info(f"資料引擎 {slot} {day}：" + "、".join(
         f"{r['dataset']}={r['status']}" + (f"({r['n']})" if r.get("n") else "") + (f" 變{r['changed']}" if r.get("changed") else "")
         for r in res))
+    if slot == catalog.SLOT_SETTLE:
+        try:
+            from . import checks
+            c = checks.run(day.isoformat(), now if fetch is not transport.fetch else None)
+            logger.info(f"資料引擎內容檢查 {day}（{c['secs']} 秒）：" + "、".join(
+                f"{k}={v['status']}" for k, v in c["items"].items() if v["status"] not in ("complete", "collecting")))
+        except Exception as e:
+            logger.error(f"資料引擎內容檢查: {e}", exc_info=True)
     return {"slot": slot, "day": day.isoformat(), "results": res}

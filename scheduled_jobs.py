@@ -1883,6 +1883,8 @@ def _take_snapshot(save_live=True, save_bars=False):
             # 卻每 30 分鐘發一次「MIS 不足」。MIS 單獨不足只記日誌、維運中心照實顯示，不發 Telegram。
             _ok_users, _detail = _snapshot_users_ok(snap)
             source_watch.outcome("mis_snapshot", _ok_users, _detail)
+            from engine import checks as _ck
+            _ck.note_round({s["code"] for s in _uni if s.get("code") and not s.get("is_etf")}, snap, _nw)      # 每輪涵蓋（只記錄）
     except Exception as _e:
         logger.warning(f"source_watch(mis): {type(_e).__name__}")
     if save_live and snap["n_ok"] > 0:
