@@ -29,7 +29,7 @@ from flask import Blueprint, g, jsonify, redirect, request
 
 import owner_audit
 import stepup
-from request_safety import json_body, same_text
+from request_safety import client_ip, json_body, rate_key, same_text
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("members", __name__)
@@ -896,16 +896,8 @@ _AUTH_RATE: dict = {}
 
 
 def _ip() -> str:
-    # ★ 資安（2026-11-09）：X-Forwarded-For 的『最左段』是用戶端可偽造的（可任意塞假 IP），
-    # 可信代理（Render/CF）會把真實用戶端 IP 附在『最右段』。作為限流/辨識鍵改取最右段或
-    # CF-Connecting-IP（Cloudflare 設定、可信），避免攻擊者輪替假 XFF 繞過登入限流。
-    cf = (request.headers.get("CF-Connecting-IP") or "").strip()
-    if cf:
-        return cf
-    xff = (request.headers.get("X-Forwarded-For") or "").strip()
-    if xff:
-        return xff.split(",")[-1].strip()
-    return request.remote_addr or "?"
+    """來源位址（登入偵測、登入紀錄用；次數限制用 rate_key）。判斷規則見 request_safety.client_ip。"""
+    return client_ip()
 
 
 def _ip_hash() -> str:
@@ -916,7 +908,7 @@ def _ip_hash() -> str:
 def auth_rate_ok(limit: int = 30, window: int = 600) -> bool:
     """登入入口與回呼的每 IP 頻率限制（預設 10 分鐘 30 次），避免被拿來灌請求或暴力嘗試。"""
     now = time.time()
-    k = _ip()
+    k = rate_key(_ip())
     q = [t for t in _AUTH_RATE.get(k, []) if now - t < window]
     # ★ 2026-11-12（承接 security/hardening-auth-rate-limits 分支）：表滿時原本整張清空——
     # 等於只要湊滿 5000 個來源，所有人（含正在被限流的攻擊者）的計數都被歸零。改為只清掉已過期

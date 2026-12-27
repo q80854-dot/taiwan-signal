@@ -16,6 +16,8 @@ from collections import OrderedDict, deque
 
 from flask import g, jsonify, request, Response
 
+import request_safety
+
 logger = logging.getLogger(__name__)
 
 _TICKER_RE = re.compile(r"^[0-9A-Za-z]{1,8}(\.(TW|TWO))?$", re.IGNORECASE)
@@ -131,12 +133,8 @@ def clear_bans() -> int:
 
 
 def _ip() -> str:
-    # ★ 2026-10-15 資安稽核 M2：X-Forwarded-For 的「最左段」是用戶端可偽造的值，拿它當頻率
-    # 限制／封鎖的鍵會被輪換假 IP 繞過。改取「最右段」＝最接近應用的可信跳點（Render/代理
-    # 附加的真實來源）；有 Cloudflare 時仍以 CF-Connecting-IP 優先。與 admin_auth._ip() 一致。
-    xff = request.headers.get("X-Forwarded-For", "")
-    return (request.headers.get("CF-Connecting-IP") or (xff.split(",")[-1].strip() if xff else "")
-            or request.remote_addr or "?")
+    """次數限制與封鎖用的來源鍵（12/27 起和後台登入、會員登入共用 request_safety 的判斷）。"""
+    return request_safety.rate_key()
 
 
 def _hit(bucket: dict, key: str, limit: int, window: int = 60) -> bool:

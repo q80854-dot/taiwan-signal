@@ -18,7 +18,7 @@
 import os, time, hmac, hashlib, threading, secrets
 from functools import wraps
 from flask import request, jsonify
-from request_safety import json_body, same_text
+from request_safety import json_body, rate_key, same_text
 
 # 2026-10-06：依使用者要求暫時關閉後台登入保護（預設不需密碼）。
 # 要重新啟用：在 Render 環境變數設 ADMIN_AUTH_REQUIRED=1（並維持 ADMIN_PASSWORD 至少 8 碼）。
@@ -194,9 +194,8 @@ def authed():
 
 
 def _ip():
-    # 優先用 Cloudflare 覆寫的 CF-Connecting-IP；X-Forwarded-For 第一段可由用戶端偽造，不能拿來做限流
-    xff = request.headers.get("X-Forwarded-For", "")
-    return (request.headers.get("CF-Connecting-IP") or xff.split(",")[-1].strip() or request.remote_addr or "?")
+    """後台密碼次數限制用的來源鍵（stepup.py 也用這個）。"""
+    return rate_key()
 
 
 def _secure():

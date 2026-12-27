@@ -1389,11 +1389,7 @@ _ERR_ALERT_HOURLY = 6         # 每小時最多送幾則未預期錯誤告警（
 
 
 def _client_ip():
-    # ★ 2026-10-15 資安稽核 M2：改用可信的最右段（非用戶端可偽造的最左段）當頻率限制鍵。
-    xff = request.headers.get("X-Forwarded-For", "")
-    return (request.headers.get("CF-Connecting-IP")
-            or (xff.split(",")[-1].strip() if xff else "")
-            or request.remote_addr or "?")
+    return request_safety.client_ip()
 
 
 # ★ 2026-11-29 機構級審查：移除舊版 _rate_guard（before_request）。它與 protect.first_guard
