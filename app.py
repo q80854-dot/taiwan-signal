@@ -1249,6 +1249,8 @@ _mem_watch.set_proc_start(_PROC_START)          # 12/21 F01：開機 10 分鐘�
 app.before_request(_mem_watch.before_request)
 # 12/21 F01：伺服器端延遲分布（依路由模板）。after_request 只記狀態類別；最先註冊＝最後執行，看到的是其他層改寫後的回應
 app.after_request(_mem_watch.note_response)
+import op_trace
+app.after_request(op_trace.note)   # 12/27 站主帳號的使用足跡（只記路由與次數；會員略過），被回報「不是我」時當證據
 # 12/22：沿用舊資料的回應加 X-Data-Stale: 1。註冊在 note_response 之後＝比它先執行，延遲統計看得到這個標頭
 app.after_request(_stale_header)
 app.teardown_request(lambda _exc: _mem_watch.after_request(request.path, _exc))

@@ -280,7 +280,7 @@ def on_login(channel: str, resp, req, owner: bool, sub: str = "", email: str = "
         ev = {"at": now, "via": channel, "kind": kind, "level": r["level"], "score": r["score"],
               "signals": r["signals"], "dev": dev, "net": net, "fresh_dev": fresh}
         import op_confirm
-        link = op_confirm.login_link(channel, sub, dev) if owner else ""      # 12/27：站主登入通知附「不是我」的凍結連結（不存進登入紀錄）
+        link = op_confirm.login_link(channel, sub, dev, resp) if owner else ""      # 12/27：站主登入通知附「不是我」的凍結連結（不存進登入紀錄）
         mailed = _maybe_mail(acct, owner, email, ev, link)
         ev["mail"] = mailed
         _record(owner, ev)
