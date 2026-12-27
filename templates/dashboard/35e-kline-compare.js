@@ -18,7 +18,7 @@ const _cmpS={};
 function cmpLoad(id,force){const c=_cmpS[id];if(c&&!force&&(c.st!=='err'))return c;const s=_cmpS[id]={st:'load',m:null},g=_sessGen;
   const go_=id==='TAIEX'?v3LoadHist().then(h=>((h&&h.series)||[]).map(x=>({d:x.d,c:v5Num(x.c)})))
     :fetch('/api/instruments/'+encodeURIComponent(id)).then(r=>{if(!r.ok)throw 0;return r.json();}).then(d=>v5Bars('d',d));
-  go_.then(a=>{const m={};a.forEach(x=>{if(x.c>0)m[x.d]=x.c;});if(!Object.keys(m).length)throw 0;s.m=m;s.st='ok';}).catch(()=>{s.st='err';}).then(()=>{if(g===_sessGen&&_v5.cmp&&_v5.cmp.id===id&&_cmpS[id]===s)v5Chart();});
+  go_.then(a=>{const m={};s.raw=a.raw;a.forEach(x=>{if(x.c>0)m[x.d]=x.c;});if(!Object.keys(m).length)throw 0;s.m=m;s.st='ok';}).catch(()=>{s.st='err';}).then(()=>{if(g===_sessGen&&_v5.cmp&&_v5.cmp.id===id&&_cmpS[id]===s)v5Chart();});
   return s;}
 function cmpLine(bars,m){const b=bars.findIndex(x=>m[x.d]>0);if(b<0)return null;const c0=bars[b].c,k0=m[bars[b].d];
   return {b,d:bars[b].d,a:bars.map((x,i)=>i>=b&&m[x.d]>0?c0*m[x.d]/k0:null),pc:i=>i>=b&&m[bars[i].d]>0?(m[bars[i].d]/k0-1)*100:null,own:i=>i>=b?(bars[i].c/c0-1)*100:null};}
@@ -26,7 +26,7 @@ function v5CmpNow(bars){const q=_v5.cmp;if(!q||q.id===(_v5.d||{}).code)return {l
   if(s.st==='load')return {leg:()=>`<span>比較 ${n}：讀取中…</span>`};
   if(s.st==='err')return {leg:()=>`<span>比較 ${n}：暫時讀不到 <button type="button" class="kl-re" onclick="cmpLoad('${v5E(q.id)}',1);v5Chart()">重試</button></span>`};
   const r=cmpLine(bars,s.m);if(!r)return {leg:()=>`<span>比較 ${n}：這段期間沒有共同的交易日</span>`};
-  return {a:r.a,leg:i=>`<span title="${q.id==='TAIEX'?'本檔為還原價（含除權息），加權指數不含息':'兩檔都用還原價（含除權息）'}"><i style="background:var(--ink)"></i>${n} <b>${v5SP(r.pc(i),1)}</b>　本檔 <b>${v5SP(r.own(i),1)}</b>（自 ${r.d.slice(2).replace(/-/g,'/')}）</span>`};}
+  return {a:r.a,leg:i=>`<span title="${bars.raw||s.raw?'有一檔目前只有未還原股價，跨過除權息或分割時漲跌會失真':q.id==='TAIEX'?'本檔為還原價（含除權息），加權指數不含息':'兩檔都用還原價（含除權息）'}"><i style="background:var(--ink)"></i>${n} <b>${v5SP(r.pc(i),1)}</b>　本檔 <b>${v5SP(r.own(i),1)}</b>（自 ${r.d.slice(2).replace(/-/g,'/')}）</span>`};}
 function v5CmpOpts(){const me=(_v5.d||{}).code,seen=new Set([me]),L=[['','不比較'],['TAIEX','加權指數']];let rc=[];try{rc=JSON.parse(localStorage.getItem('v5-recent')||'[]').map(x=>({code:x.c,name:x.n}));}catch(e){}
   const q=_v5.cmp;[...(q&&q.id!=='TAIEX'?[{code:q.id,name:q.n}]:[]),...rc,...(_wl||[])].forEach(x=>{if(/^[0-9A-Z]{4,7}$/.test(x.code||'')&&!seen.has(x.code)&&L.length<42){seen.add(x.code);L.push([x.code,v5E(`${x.name||''} ${x.code}`.trim())]);}});return L;}
 function v5CmpSet(id){const o=v5CmpOpts().find(x=>x[0]===id);if(!id||!o)_v5.cmp=null;else{let n=id==='TAIEX'?'加權':null;if(!n){const w=(_wl||[]).find(x=>x.code===id);n=w?w.name:null;try{n=n||(JSON.parse(localStorage.getItem('v5-recent')||'[]').find(x=>x.c===id)||{}).n;}catch(e){}}_v5.cmp={id,n:n||id};}v5Chart();}

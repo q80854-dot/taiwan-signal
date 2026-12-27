@@ -42,7 +42,7 @@ function v5Chart(){
     return ovRaw(k).map(([n,a,c,dash,thin,fl],j)=>{const st=b==='ma'?klSt('ma'+_mas[j],0):klSt(k,['boll','dc','kc','env'].includes(b)?(j===1?1:0):j);return [n+tag,a,st.c||c,dash,thin,st.w,fl,b==='ma'?'ma'+_mas[j]:k];});};
   /* 多個疊圖同時畫：線型（均線、EMA、布林、通道、一目）與點狀（SAR）分開；圖例依序列出全部 */
   const _on=k=>ovSet(k).filter(o=>vis(o[7])),ovl=ovsV.filter(k=>klB(k)!=='sar').flatMap(_on),sarL=ovsV.filter(k=>klB(k)==='sar').flatMap(_on),legL=ovl.concat(sarL);
-  const cmpD=v5CmpNow(bars);   /* 疊加比較（35e） */
+  bars.raw=all.raw;const cmpD=v5CmpNow(bars);   /* 疊加比較（35e） */
   const volMain=!subs.includes('vol');   /* 下方已有成交量窗格時，主圖底部不再重複畫淡色量柱 */
   const sr=((_v5.d||{}).indicators||{}).support_resistance||{},sg=(_v5.d||{}).active_signal;
   const lv=per==='d'&&!_v5.rp?[[sr.nearest_resistance,'壓','var(--chart-up)'],[sr.nearest_support,'撐','var(--ok)'],[sg&&sg.stop_loss,'損','var(--chart-down)']].filter(x=>x[0]!=null&&isFinite(x[0])):[];
@@ -195,7 +195,7 @@ function v5Chart(){
     return `<span>${v5E(dlab(x.d))}</span><span>開 <b>${v5F(x.o)}</b></span><span>高 <b class="${hc(x.h)}">${v5F(x.h)}</b></span><span>低 <b class="${hc(x.l)}">${v5F(x.l)}</b></span><span>收 <b>${v5F(x.c)}</b></span>${ch==null?'':`<span><b class="${cc}">${v5S(ch,2)}（${v5SP(ch/pv*100,2)}）</b></span>`}${volMain||subs.some(k=>klB(k)==='vol')?'':`<span>量 <b>${v5F(x.v,0)}</b> 張</span>`}`;};   /* 下面已經有成交量圖就不重複印 */
   const unit={d:'個交易日',w:'週',m:'個月',q:'季'}[per],pn={d:'日 K',w:'週 K',m:'月 K',q:'季 K'}[per];
   /* 副標題固定短字，拖曳時不會換行把圖往下推；日期範圍改放圖的下方 */
-  const plab=`${pn} · 還原價${_lg?' · 對數座標':''}`,drng=`${bars[0].d.replace(/-/g,'/')}–${bars[N-1].d.replace(/-/g,'/')}，${N} ${unit}`;
+  const plab=`${pn} · ${v5PxN(all.raw)}${_lg?' · 對數座標':''}`,drng=`${bars[0].d.replace(/-/g,'/')}–${bars[N-1].d.replace(/-/g,'/')}，${N} ${unit}`;
   const mt=document.getElementById('v5-chart-mt'),h2=card&&card.querySelector('.o-ch h2'),inf0=(_v5.d||{}).info||{},_ra=all[all.length-1],_rb=all[all.length-2],inf=_v5.rp?{name:inf0.name,code:inf0.code,quote_date:_ra.d,close:_ra.c,change_pct:_rb&&_rb.c>0?(_ra.c/_rb.c-1)*100:null}:inf0;   /* 回放時標題也只用那一天為止的資料 */
   if(mt)mt.textContent=fs?`${_v5.rp?'回放到 ':''}${String(inf.quote_date||'').replace(/-/g,'/')||'—'} · ${plab}`:plab;
   /* 全螢幕看不到頁首：標題改成是哪一檔、現在多少 */
@@ -211,11 +211,11 @@ function v5Chart(){
   const zoom=`<div class="r-tl">${btn(0,'－','v5Zoom(1.5)','拉遠（多看幾根）',n0>=all.length)}${btn(0,'＋','v5Zoom(1/1.5)','拉近（少看幾根）',n0<=10)}</div>`;
   /* 2026-12-24 P0-1：選到的區間按鈕直接印該區間的漲跌（同一份還原價，最新一根對 n 根之前；「全部」對第一根）。
      算不出（缺價、基準為 0）就不印，不補值。 */
-  const _rgRet=n=>{const L=all.length,a=all[L-1]&&all[L-1].c,b0=n?all[L-1-n]:all[0],b=b0&&b0.c;
+  const _rgRet=n=>{if(all.raw)return null;const L=all.length,a=all[L-1]&&all[L-1].c,b0=n?all[L-1-n]:all[0],b=b0&&b0.c;
     return (a!=null&&b!=null&&isFinite(a)&&isFinite(b)&&b>0&&L>1)?(a/b-1)*100:null;};
   const _rgLab=(n,t)=>{const r=_rgRet(n);return r==null?t:`${t}<span class="rg-r ${v5C(r)}">${v5SP(r,1)}</span>`;};
   const ctl=v5Tl('per',KL_PER,per)+(_nar?'':sel('圖形','圖形種類',"klvSet('t',this.value)",KL_TYPES,vo.t))+kliBtn;
-  const foot=`<div class="r-tl" role="group" aria-label="顯示區間" title="區間漲跌用還原價計算，含除權息">${RG.map(([n,t])=>btn(rgCur===n,rgCur===n&&!_nar?_rgLab(n,t):t,`v5Rng(${n})`)).join('')}</div>${_nar?'':`<span class="kl-dr">${v5E(drng)}</span>`}${zoom}`,ftEl=document.getElementById('v5-foot');if(ftEl)ftEl.innerHTML=foot;
+  const foot=`<div class="r-tl" role="group" aria-label="顯示區間" title="${all.raw?'目前只有未還原股價，不計算區間漲跌':'區間漲跌用還原價計算，含除權息'}">${RG.map(([n,t])=>btn(rgCur===n,rgCur===n&&!_nar?_rgLab(n,t):t,`v5Rng(${n})`)).join('')}</div>${_nar?'':`<span class="kl-dr">${v5E(drng)}</span>`}${zoom}`,ftEl=document.getElementById('v5-foot');if(ftEl)ftEl.innerHTML=foot;
   document.querySelectorAll('.v5-ctl').forEach(c=>c.innerHTML=ctl);
   const more=n0<all.length,hint=_nar?'左右滑動平移・兩指縮放・點一下或長按看數值，長按後左右拖可以一根一根看':'拖曳平移・Ctrl／⌘＋滾輪縮放・Shift＋滾輪左右移動・拖曳價格軸或日期列可以拉長壓扁・雙擊回預設';
   const top=`<span id="v5-ibx" style="display:contents">${ib(N-1)}</span><i class="kl-br"></i><span id="v5-ovl" style="display:contents">${legAt(N-1)}</span>`,bot=hint,fl=`${_v5.zend>mg||_v5.zend<0?`<button type="button" class="kl-fl kl-now" style="top:${YB-44}px;right:${W-PX+8}px" onclick="v5Latest()">回到最新 ›</button>`:''}${ys?`<button type="button" class="kl-fl kl-au" style="top:${YB-34}px" onclick="klvAuto()" title="價格軸恢復自動範圍">自動</button>`:''}`;

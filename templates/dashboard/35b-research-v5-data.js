@@ -57,7 +57,9 @@ function v5Inst(){
   const _s20=sum(20);
   /* sum20L＝只用本頁明細算的舊口徑，給「系統評分」用（評分方法需站主核准才能改，這裡不動）；sum20 給卡片顯示 */
   const _full=o=>!!o&&['foreign','trust','dealer','total'].every(k=>o[k]!=null);   /* 卡片：四欄完整且有交易日曆核對的本地合計 → 已驗證的後端合計 → 本地合計（沒有日曆時本地只是日曆天近似，排在後端之後；Codex 12/06） */
-  return {days,sum5:sum(5)||{},sum20:(_td&&_full(_s20))?_s20:(_bk||_s20||{}),sum20L:_s20||{},streak:st,latest:_lt};
+  /* 最後 n 筆是不是連續的交易日（中間沒有缺日） */
+  const cont=n=>{const a=days.slice(-n);return a.length===n&&a.every((x,i)=>!i||(_td?_prevTd(x.date):_prevWd(x.date))===a[i-1].date);};
+  return {days,cont,sum5:sum(5)||{},sum20:(_td&&_full(_s20))?_s20:(_bk||_s20||{}),sum20L:_s20||{},streak:st,latest:_lt};
 }
 // 系統評分（本頁規則計算，非訊號掃描分數）：技術 40% · 籌碼 30% · 基本面 30%
 function v5Score(){
@@ -151,12 +153,14 @@ function v5Draw(){
   /* 2026-12-02（第三方審查／Codex 根因 7）：FinMind 資料晚到會改變評分；頁首與評分卡用同一次計算，避免 36 vs 53 */
   rsHeadPe();
   try{const hs=document.getElementById('v5-hd-score'),sc2=v5Score();if(hs){const ok=!!(sc2&&sc2.tot!=null);hs.hidden=!ok;hs.innerHTML=ok?v5HdScore(sc2):'';}}catch(e){}
+  const keep=rsUiKeep(el,(_v5.d||{}).code+'|'+t);
   el.innerHTML=`${v5ErrNote()}<div class="r-g">${t==='ov'||t==='tech'?chart:''}${html}</div>`;
   if(t==='ov'||t==='tech')v5Chart();
   const ai=document.getElementById('v5-ai-host');if(ai&&_v5.aiNode)ai.appendChild(_v5.aiNode);
   /* 標籤防重疊：畫完立即依實際寬度排一次（不等下一幀，避免先閃一下重疊）；之後的寬度變化由 ResizeObserver 處理 */
   rmMount(el);
   try{v5FitWatch(el);v5FixSvgText(el);}catch(e){}
+  keep();
 }
 function v5TabOv(){
   const d=_v5.d,fm=_v5.fm,sc=v5Score(),sg=d.active_signal,info=d.info||{},own=document.documentElement.classList.contains('is-owner');
@@ -184,7 +188,7 @@ function v5TabOv(){
   const fl=d.flags||{},sh=fl.short||{},mg=(fm&&fm.margin)||{},rk=[];
   const wf=info.is_disposal_or_attention;rk.push(wf?['◆ 注意','alert','注意股／處置股','目前列入證交所或櫃買中心的處置或注意名單']:wf===false?['未列入','','注意股／處置股','目前未列入']:['—','','注意股／處置股','名單暫時讀不到']);
   (fl.flags||[]).forEach(f=>rk.push([f.level==='fail'?'✕ 警示':'◆ 留意',f.level==='fail'?'alert':'warn',v5E(f.text),'']));
-  if(pv&&v5Num(pv.pctile)!=null)rk.push(v5Num(pv.pctile)>=80?['◆ 留意','warn','估值偏高',`本益比位於近一年 ${v5F(pv.pctile,0)} 百分位`]:['一般區間','','估值位置',`本益比位於近一年 ${v5F(pv.pctile,0)} 百分位`]);
+  if(pv&&v5Num(pv.pctile)!=null&&rsPe()!=null){const s=`本益比位於近一年 ${v5F(pv.pctile,0)} 百分位${fm.valuation.date?`（${v5Md(fm.valuation.date)}）`:''}`;rk.push(v5Num(pv.pctile)>=80?['◆ 留意','warn','估值偏高',s]:['一般區間','','估值位置',s]);}   /* 官方這一期沒有本益比（虧損）時，不拿較早日期的百分位來說 */
   if(C){const oc=C.v('ocf_ni');if(oc!=null)rk.push(oc>=80?['良好','up','盈餘品質',`營業現金流／淨利 ${v5FP(oc,0)}`]:['◆ 留意','warn','盈餘品質',`營業現金流／淨利 ${v5FP(oc,0)}`]);}
   if(mg.margin_use_pct!=null){const mgs=mg.fallback==='official'?`（官方最新一期${mg.date?'，'+v5E(mg.date):'，官方未附日期'}）`:(mg.date?`（${v5E(mg.date)}）`:'');
     rk.push(mg.margin_use_pct>=30?['◆ 留意','warn','融資使用率偏高',v5FP(mg.margin_use_pct,1)+mgs]:['一般區間','','融資使用率',v5FP(mg.margin_use_pct,1)+mgs]);}
@@ -207,8 +211,8 @@ function rsRet(b){
   const P=[['1 週',7],['1 個月',{m:1}],['3 個月',{m:3}],['6 個月',{m:6}],['今年以來',-1],['1 年',{m:12}]],_sameEnd=!!(sd.length&&idt.length&&sd[sd.length-1]===idt[idt.length-1]);   /* 超額報酬只在兩邊同一個終點日時才算 */
   /* 2026-12-06（Codex）：超額報酬要兩邊「起點日」也相同才算（個股停牌或指數缺資料時起點會不同，不能相減） */
   let _nStart=0;
-  const rows=P.map(([n,dd])=>{ret.d=null;const a=dd<0?ytd(sc,sd):ret(sc,sd,dd),sa=ret.d;ret.d=null;const bb=ic.length?(dd<0?ytd(ic,idt):ret(ic,idt,dd)):null,sb=ret.d,ok=a!=null&&bb!=null&&_sameEnd&&sa!=null&&sa===sb;if(a!=null&&bb!=null&&_sameEnd&&!ok)_nStart++;return {n,a,b:bb,ok};});
-  return {rows,sameEnd:_sameEnd,nStart:_nStart,end:sd[sd.length-1],hasIx:ic.length>0};
+  const rows=P.map(([n,dd])=>{ret.d=null;const a=b.raw?null:dd<0?ytd(sc,sd):ret(sc,sd,dd),sa=ret.d;ret.d=null;const bb=ic.length?(dd<0?ytd(ic,idt):ret(ic,idt,dd)):null,sb=ret.d,ok=a!=null&&bb!=null&&_sameEnd&&sa!=null&&sa===sb;if(a!=null&&bb!=null&&_sameEnd&&!ok)_nStart++;return {n,a,b:bb,ok};});
+  return {rows,raw:!!b.raw,sameEnd:_sameEnd,nStart:_nStart,end:sd[sd.length-1],hasIx:ic.length>0};
 }
 function v5TabTech(){
   const d=_v5.d,ind=d.indicators||{},b=klvFull('d'),I=b.length>30?v5Calc(b):null,lastv=a=>a?a[a.length-1]:null;
@@ -231,7 +235,7 @@ function v5TabTech(){
   const perf=_pr.map(x=>`<tr><td>${x.n}</td><td class="${v5C(x.a)}" style="font-weight:500">${x.a==null?'—':v5SP(x.a,1)}</td><td class="${v5C(x.b)}">${x.b==null?'—':v5SP(x.b,1)}</td><td class="${v5C(x.ok?x.a-x.b:null)}">${x.ok?v5S(x.a-x.b,1)+' pt':'—'}</td></tr>`).join('');
   if(!hasIx)v3LoadHist().then(()=>{if(_v5.tab==='tech')v5Draw();});
   /* 2026-12-06 規格 TECH-04：兩邊報酬口徑不同要講清楚（本檔還原價含除權息、加權為價格指數不含息），並標出終點日 */
-  const perfC=v5Card('o-c6','報酬表現',`與加權指數比較${_sameEnd?' · 截至 '+v5Md(_pEnd):''}`,`<table class="r-t"><thead><tr><th>期間</th><th>${v5E((d.info||{}).name||'本檔')}</th><th>加權</th><th>超額</th></tr></thead><tbody>${perf}</tbody></table><div class="o-lbl" style="margin-top:8px">本檔用還原價（含除權息），加權為價格指數（不含息），超額報酬會因股息而偏高，僅供參考；兩邊的起點與最後一個交易日都相同才計算超額，起點取各區間起日當天或之前最近的交易日。${_sameEnd?'':'目前兩邊資料的最後交易日不同，超額暫不計算。'}${_nStart?`有 ${_nStart} 個期間兩邊起點日不同（停牌或資料缺漏），超額顯示「—」。`:''}</div>`);
+  const perfC=v5Card('o-c6','報酬表現',`與加權指數比較${_sameEnd?' · 截至 '+v5Md(_pEnd):''}`,`<table class="r-t"><thead><tr><th>期間</th><th>${v5E((d.info||{}).name||'本檔')}</th><th>加權</th><th>超額</th></tr></thead><tbody>${perf}</tbody></table><div class="o-lbl" style="margin-top:8px">${b.raw?'本檔目前只有未還原股價，跨過除權息或分割會失真，所以不計算報酬。':'本檔用還原價（含除權息），加權為價格指數（不含息），超額報酬會因股息而偏高，僅供參考；'}兩邊的起點與最後一個交易日都相同才計算超額，起點取各區間起日當天或之前最近的交易日。${_sameEnd?'':'目前兩邊資料的最後交易日不同，超額暫不計算。'}${_nStart?`有 ${_nStart} 個期間兩邊起點日不同（停牌或資料缺漏），超額顯示「—」。`:''}</div>`);
   // 量價分布：近 60 日依收盤價分 10 個區間累計成交量
   let vpB='<div class="o-lbl">資料不足</div>';
   /* Codex 第 7 輪 #10：缺量與真零分開——全部缺量不畫、總量為 0 時占比「—」且不標最大量區、部分缺量寫出納入天數；所有價格相同時只列一個價位 */
@@ -241,7 +245,7 @@ function v5TabTech(){
     const vsum=bins.reduce((a,v)=>a+v,0),mx=Math.max(...bins),px=b[b.length-1].c,vdg=px>=1000?0:px>=100?1:2,cur=st?Math.min(n-1,Math.max(0,Math.floor((px-lo)/st))):0,top=vsum>0?bins.indexOf(mx):-1,
       mid=i=>st?lo+st*(i+.5):lo;
     vpB=bins.map((v,i)=>({i,v})).reverse().map(({i,v})=>`<div class="r-vp"${i===cur?' style="color:var(--ink)"':''}><span>${v5F(mid(i),vdg)}</span><i style="width:${(mx>0?v/mx*100:0).toFixed(0)}%;background:${i===cur?'var(--ink)':i===top?'var(--acc)':'var(--chart-muted)'}"></i><em>${v5F(v,0)} 張 · ${vsum>0?v5FP(v/vsum*100,1):'—'}</em></div>`).join('')
-      +`<div style="font-size:11px;color:var(--t3);margin-top:6px">深色為現價所在區間${top>=0&&n>1?(top===cur?'，現價區間也是最大量區':`，紫色為最大量區 ${v5F(lo+st*top,vdg)}–${v5F(lo+st*(top+1),vdg)}`):''}（價位為區間中點；還原價）${vsum>0?'':'；區間內成交量皆為 0'}${wv.length<w.length?`；${w.length} 日中 ${w.length-wv.length} 日缺成交量，未計入`:''}。</div>`;}}
+      +`<div style="font-size:11px;color:var(--t3);margin-top:6px">深色為現價所在區間${top>=0&&n>1?(top===cur?'，現價區間也是最大量區':`，紫色為最大量區 ${v5F(lo+st*top,vdg)}–${v5F(lo+st*(top+1),vdg)}`):''}（價位為區間中點；${v5PxN(b.raw)}）${vsum>0?'':'；區間內成交量皆為 0'}${wv.length<w.length?`；${w.length} 日中 ${w.length-wv.length} 日缺成交量，未計入`:''}。</div>`;}}
   const vpC=v5Card('o-c6','日 K 估算量價分布',`近 ${Math.min(60,b.length)} 日 · 每日成交量整筆歸入當日典型價（高＋低＋收）÷3 所在區間 · 估算、非逐筆成交`,`<div style="display:flex;flex-direction:column;gap:4px">${vpB}</div>`);
   const lvC=`<section class="o-card o-dark o-c6"><div class="o-ch"><div><h2>關鍵價位</h2><span class="o-mt">依支撐壓力與均線${(_v5.d&&_v5.d.info&&_v5.d.info.live)?'（含今日暫定K棒，未收盤）':''}</span></div></div><div class="o-cb">${v5Lv()}</div></section>`;
   return techC+perfC+vpC+lvC;
@@ -486,7 +490,7 @@ function v5TabFin(){
       const yRow=`<div data-fit style="position:relative;height:16px;margin-top:4px" aria-hidden="true">${yrs.map((x,j)=>`<span class="v5-fl o-mono" data-fg="y" style="position:absolute;top:0;left:${(rx(x.i)/VW*100).toFixed(2)}%;${j?'transform:translateX(-50%);':''}color:var(--t3);white-space:nowrap">${v5E(x.y)}</span>`).join('')}</div>`;
       const lastP=[...pts].reverse().find(x=>x.p!=null),peNow=L.e!=null&&L.p!=null?L.p/L.e:null;
       const info=`<div style="display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;line-height:18px;color:var(--t2)"><span>${v5E((ld[L.k]||L.k).replace(/-/g,'/'))} 收盤（${/* 2026-12-06：當月還沒結束時只是目前最新一個交易日 */typeof x7Today==='function'&&String(L.k).slice(0,7)===x7Today().slice(0,7)?'本月至今最新交易日':'該月最後一筆交易日'}）<b class="o-mono">${L.p==null?'—':v5F(L.p,L.p>=1000?0:2)}</b></span><span>近四季 EPS <b class="o-mono">${L.e==null?'—':v5F(L.e,2)+' 元'}</b></span><span>以此換算本益比 <b class="o-mono">${peNow==null?'—':v5F(peNow,1)+' 倍'}</b></span>${L.e!=null?`<span style="flex-basis:100%;color:var(--t3)">各倍數對應價位：${mults.slice().reverse().map(m=>`${v5E(mFmt(m))} ${v5F(L.e*m,L.e*m>=1000?0:1)}`).join('、')}</span>`:'<span style="flex-basis:100%;color:var(--t3)">最新近四季 EPS ≤ 0 或缺值，沒有對應的倍數價位。</span>'}</div>`;
-      const note=`<div class="o-lbl">每月的近四季 EPS 只採用當月底前已過法定公告期限的財報（Q1 5/15、Q2 8/14、Q3 11/14、年報次年 3/31），EPS ≤ 0 或缺季的月份倍數帶斷開。倍數區間以近一年本益比為準回畫歷史，屬參考。月收盤取每月最後一個交易日的還原價（含除權息調整，較早月份會略低於當時實際股價）${!lastP||lastP!==L?'；最新月份沒有收盤價':''}。</div>`;
+      const note=`<div class="o-lbl">每月的近四季 EPS 只採用當月底前已過法定公告期限的財報（Q1 5/15、Q2 8/14、Q3 11/14、年報次年 3/31），EPS ≤ 0 或缺季的月份倍數帶斷開。倍數區間以近一年本益比為準回畫歷史，屬參考。月收盤取每月最後一個交易日的${R===rS&&_v5.d.ohlcv.adjusted===false?'未還原價（當時實際成交價）':'還原價（含除權息調整，較早月份會略低於當時實際股價）'}${!lastP||lastP!==L?'；最新月份沒有收盤價':''}。</div>`;
       rivC=v5Card('o-c8','本益比河流圖',`近 ${pts.length} 個月 · 近四季 EPS × 倍數`,`<div style="display:flex;flex-direction:column;gap:10px"><div style="display:flex;align-items:flex-start"><div style="flex:1;min-width:0"><svg viewBox="0 0 ${VW} ${PH}" preserveAspectRatio="none" style="display:block;width:100%;height:${PH}px" role="img" aria-label="本益比河流圖：近四季 EPS 乘以 ${v5E(mults.join('、'))} 倍與月收盤">${mults.length>1?mults.slice(0,-1).map((m,i)=>`<path d="${band(m,mults[i+1])}" style="fill:${rc[Math.min(3,Math.round(i*3/Math.max(1,mults.length-2)))]}"/>`).join(''):''}${mults.map(m=>`<path d="${ln(m)}" style="fill:none;stroke:var(--line2)" class="nv"/>`).join('')}<path d="${pPath}" style="fill:none;stroke:var(--ink);stroke-width:2;stroke-linecap:round" class="nv"/></svg>${yRow}</div><svg width="46" height="${PH}" viewBox="0 0 46 ${PH}" style="flex:none;display:block;overflow:visible" aria-hidden="true">${labs}</svg></div>${info}${note}</div>`,`<span style="display:flex;gap:12px;flex-wrap:wrap"><span class="o-leg"><i style="background:var(--ink)"></i>月收盤</span><span class="o-leg">帶狀 ${v5E(mults.map(mFmt).join(' / '))}${hasPv?'（依近一年本益比區間）':'（沒有近一年本益比區間，改用固定倍數作參考，與個股歷史分布無關）'}</span></span>`);}}
   if(!rivC){const rn=String(rivNo).split(':');rivC=v5Card('o-c8','本益比河流圖','近四季 EPS × 倍數',rn[0]==='pe'?v5Empty('本益比區間資料不足','缺近一年本益比的高低點，無法決定倍數帶；不以預設倍數代替。')
     :rn[0]==='price'?v5Empty('日線資料不足','從第一筆可用 EPS 的公告月份起，長期日線與一年日線都沒有交易日資料，無法畫出倍數帶。')
@@ -526,6 +530,7 @@ function v5Recent(code,name){
 }
 function v5Render(el,d){
   if(!d.info)throw new Error('no info');
+  if((_v5.d||{}).code!==d.code)_v5.fq=null;   /* 換股票：獲利拆解回到最新一季，不沿用前一檔選的第幾格 */
   _v5.d=d;_v5.fm=null;_v5.tab=_v5.tab||'ov';_v5.aiNode=null;v5KlInit();   /* 換股票：沿用原本看的區間與日期、疊圖／副圖用個人設定 */
   const info=d.info,q=d.quote||{},o=d.ohlcv||{},n=(o.closes||[]).length;
   /* 2026-12-02（第三方審查：2891 昨收顯示成現價／Codex 根因 4）：昨收必須和頁首報價是「同一天」的基準。
@@ -541,7 +546,7 @@ function v5Render(el,d){
      K 線是還原價，位置要用同一份 K 線的最新收盤計算（不拿頁首未還原的價格比），並標示「還原價」 */
   const _w0=Math.max(0,n-250),_hs=(o.highs||[]).slice(_w0).map(v5Num).filter(v=>v!=null&&v>0),_ls=(o.lows||[]).slice(_w0).map(v5Num).filter(v=>v!=null&&v>0),
     hi52=_hs.length?Math.max(..._hs):null,lo52=_ls.length?Math.min(..._ls):null,_kc=n?v5Num(o.closes[n-1]):null,
-    _rgLab=n>=250?'52 週區間（還原價）':(n&&o.dates&&o.dates[_w0]?`自 ${v5E(String(o.dates[_w0]).slice(0,10).replace(/-/g,'/'))} 起區間（還原價）`:'區間');
+    _rgLab=n>=250?`52 週區間（${v5PxN(o.adjusted===false)}）`:(n&&o.dates&&o.dates[_w0]?`自 ${v5E(String(o.dates[_w0]).slice(0,10).replace(/-/g,'/'))} 起區間（${v5PxN(o.adjusted===false)}）`:'區間');
   // 價格已用 MIS 最新成交覆蓋時，開高低也要取同一份報價（官方日行情可能還停在前一天）
   const sameQ=_sq,_nt=!!(info.no_trade_today||info.no_trade_date),OP=_nt?null:sameQ?q.open:info.open,HI=_nt?null:sameQ?q.high:info.high,LO=_nt?null:sameQ?q.low:info.low;   // 今天尚無成交：沒有開高低
   const ch=info.no_trade_today||info.no_trade_date||info.close==null?null:(info.change??(prev!=null?info.close-prev:null));
@@ -568,7 +573,7 @@ function v5Render(el,d){
       <div style="display:flex;align-items:center;gap:14px;min-width:0">${v4oAv(info.name,0).replace('o-av','o-av r-av56')}<div style="min-width:0"><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="o-big" style="font-size:36px;line-height:42px">${v5F(info.close)}</span>${info.no_trade_today||info.no_trade_date||info.close==null?`<span class="o-tag" style="height:26px;font-size:13px">${info.no_trade_today?(info.close!=null?'今日尚無成交 · 參考價（昨收）':'今日尚無成交'):info.no_trade_date?`${v5E(String(info.no_trade_date).slice(5).replace('-','/'))} 無成交${info.close!=null?' · 參考價':''}`:info.from_master&&!info.traded_on_quote_date&&info.quote_date?'當日無成交':'行情暫缺'}</span>`:`<span class="o-tag ${v5C(info.change_pct)}" style="height:26px;font-size:13px">${v3Arr(info.change_pct)}${v5F(ch==null?null:Math.abs(ch),2)} · ${v5FP(info.change_pct==null?null:Math.abs(info.change_pct),2)}</span>`}</div><div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">${tags.join('')}</div></div></div>
       <div class="r-ohlc"><div class="o-stat">開盤<b class="${prev>0&&OP!=null?v5C(OP-prev):''}">${v5F(OP)}</b></div><div class="o-stat">最高<b class="${prev>0&&HI!=null?v5C(HI-prev):''}">${v5F(HI)}</b></div><div class="o-stat">最低<b class="${prev>0&&LO!=null?v5C(LO-prev):''}">${v5F(LO)}</b></div><div class="o-stat" title="漲跌的計算基準：前一交易日收盤；除權息日為交易所公告的除權息參考價">參考價<b>${v5F(prev)}</b></div><div class="o-stat">成交量<b>${v5U(info.volume_lots,0,'張')}</b></div><div class="o-stat">${_tvO?'成交值':'成交值<small style="font-weight:400;color:var(--t3)">（估算）</small>'}<b${_tvO?'':' title="收盤價 × 成交張數 × 1000 估算，非官方成交金額"'}>${_tvT}</b></div></div></div>
       ${rsHead3(d,v5U(info.volume_lots,0,'張'),_tvT,pos)}<div class="r-qd${_own?' own':''}"><div class="o-stat">漲停／跌停${q.date&&info.quote_date&&q.date!==info.quote_date&&(q.limit_up!=null||q.limit_down!=null)?`<small style="color:var(--t3);font-weight:400">（${v5E(String(q.date).slice(5).replace('-','/'))} 盤）</small>`:''}<b>${q.no_price_limit?'<span style="color:var(--t3)">無漲跌幅限制</span>':q.limit_up==null&&q.limit_down==null?'<span style="color:var(--t3)" title="交易所即時報價沒有提供漲跌停價">—</span>':`<span class="up">${v5F(q.limit_up,dg)}</span> / <span class="down">${v5F(q.limit_down,dg)}</span>`}</b></div><div class="o-stat">本益比<b><span class="v5-hpe">${v5F(rsPe(),1)}</span>${_mpe!=null?` <small>同業中位 ${v5F(_mpe,1)}</small>`:''}</b></div><div class="o-stat">股價淨值比<b>${v5F(val.pb,2)}</b></div><div class="o-stat">殖利率<b>${v5Yld(val.yield_pct)}</b></div>${_own?`<div class="o-stat">掃描池<b>${info.in_scan_universe?'在內':'未達門檻'}</b></div>`:''}
-        <div class="o-stat" title="K 線為還原價（含除權息調整）；位置以同一份 K 線最新收盤計算">${_rgLab}<b>${v5F(lo52,dg)} – ${v5F(hi52,dg)}</b>${pos!=null?`<div class="o-pos" style="margin-top:7px;height:4px"><i style="left:${pos.toFixed(0)}%;width:10px;height:10px;margin-left:-5px;top:-3px"></i></div>`:''}</div></div>${info.live?`<div style="font-size:11px;color:var(--t3);padding:0 2px 6px">⏱ 價格為盤中即時；本益比／淨值比／殖利率為官方收盤後估值（非盤中同一時點），成交量為暫定值、收盤後以官方日線為準。</div>`:''}</section>
+        <div class="o-stat" title="K 線為${o.adjusted===false?'未還原價':'還原價（含除權息調整）'}；位置以同一份 K 線最新收盤計算">${_rgLab}<b>${v5F(lo52,dg)} – ${v5F(hi52,dg)}</b>${pos!=null?`<div class="o-pos" style="margin-top:7px;height:4px"><i style="left:${pos.toFixed(0)}%;width:10px;height:10px;margin-left:-5px;top:-3px"></i></div>`:''}</div></div>${info.live?`<div style="font-size:11px;color:var(--t3);padding:0 2px 6px">⏱ 價格為盤中即時；本益比／淨值比／殖利率為官方收盤後估值（非盤中同一時點），成交量為暫定值、收盤後以官方日線為準。</div>`:''}</section>
     <div id="rec-box"></div><div id="v5-stk0"></div><div class="r-stick"><div class="r-mini" aria-hidden="true"><b>${v5E(info.name)}</b><span class="o-mono">${v5E(info.code)}</span><i></i><b class="o-mono">${v5F(info.close)}</b><span class="o-mono ${v5C(info.change_pct)}">${info.close==null||info.no_trade_today||info.no_trade_date?'—':x6Pct(info.change_pct)}</span></div>
     <nav class="r-tabs" id="v5-tabs" aria-label="個股研究分頁">${[['ov','總覽'],['tech','技術'],['chip','籌碼'],['fin','財務'],['co','公司']].map(([k,n2])=>`<button data-t="${k}" onclick="v5Set('tab','${k}')">${n2}</button>`).join('')}</nav></div>
     <div id="v5-body"></div>

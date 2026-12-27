@@ -169,8 +169,9 @@ def test_watchlist_change_uses_official_amount(monkeypatch):
 
 def test_same_metric_same_value_on_screen():
     """同一畫面同一指標同一個值：個股頁本益比／淨值比以官方值為準；市場環境的 VIX 標出是哪一天的美股收盤。"""
-    assert "pe=v5Num(val.pe)??v5Num(pv.cur)" in HTML
-    assert "pb=v5Num(val.pb)??v5Num((fv.pbr||{}).cur)" in HTML
+    # 12/27：官方有這一檔就整組用官方（虧損時本益比是「—」），不逐欄拿備援的舊值湊；實際執行見 test_stock_ui_1227 的 test_c3_*
+    assert "return v?{pe:v5Num(v.pe),yl:v5Num(v.yield_pct),pb:v5Num(v.pb),date:v.date}:" in HTML
+    assert "v5Num(val.pe)??" not in HTML and "v5Num(val.pb)??" not in HTML
     assert "VIX 波動率（美股 ${" in HTML
 
 

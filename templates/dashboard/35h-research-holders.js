@@ -9,7 +9,7 @@ function v5WkChart(w,cl){const S=v5WkSlots(w,cl),P=S.map(x=>x.px??null),has=P.fi
   return rmLine({n:S.length,xl:i=>S[i].miss?'缺':v5Wd(S[i].date),lines:[{v:S.map(x=>v5Num(x.big)),c:cs[0]},...(k?[{v:S.map(x=>v5Num(x.k1000)),c:cs[1],dash:'5 4'}]:[])],
     rd:i=>{const x=S[i];return x.miss?'<span>這一週沒有資料</span>':`<b>${v5Wd(x.date)}</b>${rmKey(cs[0],`400 張以上 <b>${v5FP(x.big,2)}</b>`,1)}${k?rmKey(cs[1],`千張以上 <b>${v5FP(x.k1000,2)}</b>`,1):''}${x.px!=null?`<span>收盤 <b>${v5F(x.px)}</b></span>`:''}`;},
     aria:`近 ${w.length} 週大戶持股比率，最新 ${v5Wd(L.date)} 400 張以上 ${v5FP(L.big,2)}`},130,has?{h:50,lines:[{v:P,c:'var(--t3)',area:'var(--s2)'}]}:null)
-    +`<div class="o-lbl" style="margin-top:6px">比率依區間高低縮放，不是從 0 起算${S.some(x=>x.miss)?'；缺資料的週線條斷開':''}${has?'。下方是還原收盤價':''}。</div>`;}
+    +`<div class="o-lbl" style="margin-top:6px">比率依區間高低縮放，不是從 0 起算${S.some(x=>x.miss)?'；缺資料的週線條斷開':''}${has?'。下方是'+rsPxN():''}。</div>`;}
 function v5Weeks(w,cl){
   w=(Array.isArray(w)?w:[]).filter(x=>x&&x.date);if(w.filter(x=>x.big!=null).length<2)return '';   /* 某週缺值就顯示「—」，不拿別週頂替 */
   const L=w[w.length-1],P=w[w.length-2],F=w[0],dif=(a,b,k)=>a[k]==null||b[k]==null?null:Math.round((a[k]-b[k])*100)/100;
