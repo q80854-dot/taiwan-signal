@@ -594,29 +594,6 @@ async function loadFmStock(code){
     if(e2&&e2.dataset.code===code)e2.innerHTML=fmStockHtml(p);
   }catch(e){const e2=document.getElementById('fm-stock');if(e2)e2.innerHTML=fmSec('深度分析（FinMind）')+'<div class="panel card"><div class="panel-body"><div class="empty">暫時無法載入，請稍後再試</div></div></div>';}
 }
-async function fmMarketAppend(el,hasTaifex){
-  try{
-    const m=await(await fetch('/api/finmind/market')).json();
-    if(!m||m.error||roOnly(m))return;   /* 12/27：會員版沒有這一段（只供站主研究），下方期交所籌碼照常顯示 */
-    const f=m.futures,fi=m.inst,mg=m.margin;let h='';
-    if(f&&f.ok&&f.latest){const l=f.latest,n=f.night;
-      h+=`<div><dt>台指期近月・日盤</dt><dd class="num" style="color:${_col(l.chg)}">${_fmtN(l.close)} <small>${l.chg==null?'—':(l.chg>0?'▲':l.chg<0?'▼':'')+_fmtN(Math.abs(l.chg))}</small></dd><em>${fmE(l.date)}　量 ${_fmtN(l.volume)}　未平倉 ${_fmtN(l.oi)}</em></div>`;
-      if(n)h+=`<div><dt>台指期夜盤</dt><dd class="num" style="color:${_col(n.chg)}">${_fmtN(n.close)}</dd><em>${fmE(n.date)}　量 ${_fmtN(n.volume)}</em></div>`;}
-    if(fi&&fi.ok&&fi.days&&fi.days.length){const l=fi.days[fi.days.length-1];
-      h+=`<div><dt>大盤三大法人（億元）</dt><dd class="num">外資 <span style="color:${_col(l.foreign)}">${_sg(l.foreign,1)}</span></dd><em>投信 ${_sg(l.trust,1)}　自營 ${_sg(l.dealer,1)}　${fmE(l.date)}</em></div>`;}
-    if(mg&&mg.ok&&mg.days&&mg.days.length){const l=mg.days[mg.days.length-1];
-      h+=`<div><dt>大盤融資餘額（張）</dt><dd class="num">${_fmtN(l.margin_lots)}</dd><em>${_sg(l.margin_chg)}　融券 ${_fmtN(l.short_lots)}　${fmE(l.date)}</em></div>`;}
-    if(!h)return;
-    el.hidden=false;
-    const box=document.createElement('dl');box.innerHTML=h;
-    el.querySelectorAll('.fm-mkt').forEach(x=>x.remove());
-    box.className='fm-mkt';
-    el.appendChild(box);
-    if(!hasTaifex)el.insertAdjacentHTML('afterbegin','<header><h3>期貨與大盤籌碼</h3><span class="mut">FinMind</span></header>');
-    el.insertAdjacentHTML('beforeend','<p class="mut fm-mkt">台指期、大盤法人與融資餘額來源：FinMind 開放資料；期交所開放資料落後時，期貨籌碼也改採 FinMind。</p>');
-  }catch(e){}
-}
-
 function renderInstrument(d){
   const el=document.getElementById('inst-result');if(!el)return;
   // 2026-10-28：改用 Design 定稿（Research.dc.html）版面；舊版渲染保留在下方，v5Render 失敗時退回。

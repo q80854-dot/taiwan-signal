@@ -55,3 +55,57 @@ def test_watch_card_shows_biggest_movers_even_if_added_last():
 def test_watch_card_missing_change_goes_last_not_zero():
     items = [{"code": "A", "change_pct": None}, {"code": "B", "change_pct": 0}, {"code": "C", "change_pct": -0.5}]
     assert _pick(390, items) == ["C", "B", "A"]
+
+
+# ── 看不到的舊區塊與舊請求已移除 ──
+def test_hidden_legacy_blocks_and_calls_removed():
+    s = _all()
+    for x in ('id="regime-panel"', 'id="live-strip"', 'id="taifex-strip"', 'id="sector-perf-tbody"', 'id="screener-tbody"', 'id="ov-live"',
+              "function fetchLiveStrip(", "function fetchTaifexStrip(", "function fetchSectorPerf(", "function loadRegime("):
+        assert x not in s, x
+    js = "".join(_seg(n) for n in sorted(os.listdir(DASH)) if n.endswith(".js"))
+    for u in ("/api/finmind/market'", "/api/regime"):
+        assert u not in js, u
+    assert "/api/market/sectors" not in dashboard_part("34-radar-market.js")      # 市場總覽與排行榜不再抓（每日報告頁仍在用）
+
+
+def test_source_note_visible_at_page_foot_and_live_status_owner_only():
+    b = _seg("20-body.html")
+    assert b.index('id="m6-body"') < b.index('id="mo-source-note"')
+    f = _seg("36-market-overview.js")
+    assert "const lv=document.documentElement.classList.contains('is-owner')?" in f
+    assert "renderMoSourceNote((rk&&rk.data_sources)||(brd&&brd.data_sources))" in _seg("34-radar-market.js")
+
+
+# ── 條件篩選 ──
+def test_screener_sort_is_applied_before_limit(monkeypatch):
+    import app as A
+    import protect
+    import stock_universe as su
+    rows = [{"code": f"9{i:03d}", "ticker": f"9{i:03d}.TW", "name": f"測試{i}", "sector": "半導體業", "size_cat": "中型股", "market": "TSE",
+             "close": 10.0, "change_pct": (i % 50) / 10, "volume_lots": 100 + i, "is_etf": False, "quote_date": "2026-12-24"} for i in range(300)]
+    rows.append(dict(rows[0], code="8888", ticker="8888.TW", change_pct=9.9))
+    rows.append(dict(rows[0], code="7777", ticker="7777.TW", change_pct=None, volume_lots=None))
+    monkeypatch.setattr(su, "build_live_universe", lambda *a, **k: [dict(r) for r in rows])
+    A.app.config["TESTING"] = True
+    c = A.app.test_client()
+    protect.clear_cache()
+    j = c.get("/api/screener?sort=chg_desc&limit=5").get_json()
+    assert j["items"][0]["code"] == "8888" and j["total_matched"] == 302 and len(j["items"]) == 5
+    j = c.get("/api/screener?sort=chg_asc&limit=500").get_json()
+    assert j["items"][-1]["code"] == "7777"          # 缺漲跌幅排最後，不當 0
+    j = c.get("/api/screener?sort=vol_desc&limit=1").get_json()
+    assert j["items"][0]["code"] == "9299"
+    assert c.get("/api/screener?sort=score").status_code == 400
+    protect.clear_cache()
+
+
+def test_screener_tab_states():
+    s = dashboard_part("34-radar-market.js")
+    assert "['scr','條件篩選']" in s
+    for x in ("k6f.busy", "failBox('篩選失敗'", "'沒有符合條件的股票'", "這不代表沒有符合條件的股票"):
+        assert x in s, x
+    form = s[s.index("function k6fHtml("):s.index("function k6fRead(")]
+    ids = re.findall(r'id="(k6f-[a-z]+)"', form)
+    assert ids == ["k6f-q", "k6f-sec", "k6f-size", "k6f-lo", "k6f-hi", "k6f-vol", "k6f-sort"]
+    assert form.count("<label>") == len(ids)          # 每個欄位都有名稱

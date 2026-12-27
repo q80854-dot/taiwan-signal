@@ -415,7 +415,7 @@ async function pollFreshness(render){
     const changed=d.items.filter(i=>i.date&&i.date!==prev[i.key]);
     if(changed.length){
       try{fetchState();fetchOverviewDash();}catch(e){}
-      if(typeof _marketOverviewLoaded!=='undefined'&&_marketOverviewLoaded){try{fetchLiveStrip();fetchTaifexStrip();fetchMarketBreadth();fetchSectorPerf();}catch(e){}}
+      if(window._curPage==='marketoverview'){try{M6_SRC.forEach(x=>{_x6.t[x[1]]=0;});m6Load();}catch(e){}}
       if(window._curPage==='instrument'){try{const c=(document.getElementById('inst-ticker')||{}).value;if(c&&document.getElementById('inst-result')&&document.getElementById('inst-result').innerHTML)fetchInstrument();}catch(e){}}
       if(typeof toast==='function')toast('已更新最新資料：'+changed.map(i=>i.name+' '+i.date.slice(5)).join('、'));
     }

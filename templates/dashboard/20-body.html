@@ -57,49 +57,12 @@
   <!-- Market Overview -->
   <div class="page" id="page-marketoverview">
     <div class="pad">
-    <!-- 2026-10-28 v6：市場總覽依 Design 定稿（Markets.dc.html）；舊區塊保留給既有 JS，CSS 隱藏 -->
+    <!-- 2026-10-28 v6：市場總覽依 Design 定稿（Markets.dc.html）；12/27 看不到的舊區塊已移除 -->
     <div class="x6" id="m6">
       <div class="x6-bar"><div class="o-tabs" id="m6-mk"><button class="tab on" data-m="TSE" onclick="m6Mk('TSE')">上市</button><button class="tab" data-m="OTC" onclick="m6Mk('OTC')">上櫃</button><button class="tab" data-m="ALL" onclick="m6Mk('ALL')">全部</button></div><span class="o-mt" id="m6-at"></span><span style="flex:1"></span><button class="btn" onclick="go('market')">市場環境分析 →</button></div>
       <div class="r-g" id="m6-body"><div class="o-c12 o-card"><div class="o-cb"><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i><i class="skel s3"></i></div></div></div></div>
+      <div id="mo-source-note" class="m6-src" role="note"></div>
     </div>
-    <div class="sec-label" style="margin-top:0"><div class="bar"></div><div class="tx">市場狀態 Regime（研究 baseline）</div></div>
-    <div class="panel card" style="margin-bottom:12px"><div class="panel-body" id="regime-panel" style="padding:12px"><div class="empty">載入中…</div></div></div>
-    <section id="live-strip" class="mbar" aria-label="大盤指數與市場廣度" hidden><div class="skel-wrap"><i class="skel"></i><i class="skel s2"></i></div></section>
-    <section id="taifex-strip" class="ledger" aria-label="期交所籌碼" hidden></section>
-    <div id="mo-source-note" style="font-size:10.5px;color:var(--t3);margin-bottom:12px"></div>
-    <div class="sec-label" style="margin-top:0"><div class="bar"></div><div class="tx">漲跌家數</div></div>
-    <div class="hero-row" style="grid-template-columns:repeat(5,1fr)" id="breadth-row">
-      <div class="kpi" style="border-left:none"><div class="kpi-label">載入中</div></div>
-    </div>
-    <div class="sec-label"><div class="bar"></div><div class="tx">近期除權息與列管股票</div></div>
-    <div class="grid2" id="cal-wrap">
-      <div class="panel"><div class="panel-head"><div class="bar"></div><span class="panel-title">未來 3 週除權息</span></div><div style="overflow-x:auto;max-height:360px"><table class="tbl"><thead><tr><th>日期</th><th>股票</th><th>類型</th><th>現金股利</th></tr></thead><tbody id="cal-ex"><tr><td colspan="4" style="text-align:center;padding:16px;color:var(--t3)">載入中...</td></tr></tbody></table></div><div id="cal-ex-note" style="font-size:10.5px;color:var(--t3);padding:6px 12px"></div></div>
-      <div class="panel"><div class="panel-head"><div class="bar" style="background:var(--alert)"></div><span class="panel-title">處置股與注意股（上市＋上櫃）</span></div><div style="overflow-x:auto;max-height:360px"><table class="tbl"><thead><tr><th>類別</th><th>股票</th><th>期間／原因</th></tr></thead><tbody id="cal-watch"><tr><td colspan="3" style="text-align:center;padding:16px;color:var(--t3)">載入中...</td></tr></tbody></table></div><div id="cal-watch-note" style="font-size:10.5px;color:var(--t3);padding:6px 12px"></div></div>
-    </div>
-    <div class="sec-label"><div class="bar"></div><div class="tx">產業當日漲跌排行</div></div>
-    <div class="panel card" style="margin-bottom:2px"><div style="overflow-x:auto"><table class="tbl">
-      <thead><tr><th>產業</th><th>檔數</th><th>平均漲跌幅</th><th>上漲</th><th>下跌</th></tr></thead>
-      <tbody id="sector-perf-tbody"><tr><td colspan="5" style="text-align:center;padding:20px;color:var(--t3)">載入中...</td></tr></tbody>
-    </table></div></div>
-    <div class="sec-label"><div class="bar"></div><div class="tx">股票篩選器</div></div>
-    <div class="panel card" style="margin-bottom:16px"><div class="panel-body">
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <input id="scr-q" placeholder="代號/名稱" style="padding:7px 10px;border:1px solid var(--line2);border-radius:0;background:var(--s1);color:var(--t1);font-size:11.5px;width:120px" onkeydown="if(event.key==='Enter')runScreener()">
-        <select id="scr-sector" style="padding:7px 10px;border:1px solid var(--line2);border-radius:0;background:var(--s1);color:var(--t2);font-size:11.5px"><option value="">全部產業</option></select>
-        <select id="scr-size" style="padding:7px 10px;border:1px solid var(--line2);border-radius:0;background:var(--s1);color:var(--t2);font-size:11.5px">
-          <option value="">全部規模</option><option value="ETF">ETF</option><option value="大型股">大型股</option><option value="中型股">中型股</option><option value="小型股">小型股</option>
-        </select>
-        <input id="scr-minchg" type="number" step="0.1" placeholder="最小漲跌%" style="padding:7px 10px;border:1px solid var(--line2);border-radius:0;background:var(--s1);color:var(--t1);font-size:11.5px;width:100px">
-        <input id="scr-maxchg" type="number" step="0.1" placeholder="最大漲跌%" style="padding:7px 10px;border:1px solid var(--line2);border-radius:0;background:var(--s1);color:var(--t1);font-size:11.5px;width:100px">
-        <button class="btn primary" onclick="runScreener()">篩選</button>
-        <span style="font-size:11px;color:var(--t3)" id="scr-info"></span>
-      </div>
-      <div style="font-size:10.5px;color:var(--t3);margin-top:8px">目前不支援 RSI／MACD／均線等技術指標篩選——對全市場即時算技術指標成本太高，現有掃描架構只對候選訊號算，這裡先不做。</div>
-    </div></div>
-    <div class="panel card"><div style="overflow-x:auto"><table class="tbl">
-      <thead><tr><th>代號</th><th>名稱</th><th>產業</th><th>股價</th><th>漲跌幅</th><th>成交量(張)</th><th class="own-only">訊號</th><th>備註</th></tr></thead>
-      <tbody id="screener-tbody"><tr><td colspan="8" style="text-align:center;padding:20px;color:var(--t3)">按「篩選」開始查詢</td></tr></tbody>
-    </table></div></div>
     </div>
   </div>
 

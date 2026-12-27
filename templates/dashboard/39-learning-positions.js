@@ -329,25 +329,6 @@ async function loadShadowStrategies(){
     +(gaps.length?`<div class="note-box" style="border-left-color:var(--warn,#8a6100)"><b>資料缺口</b>：${gaps.map(esc2).join('；')}。</div>`:'')
     +`<div class="note-box">本區為研究展示與驗證紀錄，不代表已稽核統計正確性，也<b>不授權切換正式策略</b>；樣本不足、未改善與失敗一律保留，不依單一高勝率推薦。</div>`;
 }
-async function loadRegime(){
-  const el=document.getElementById('regime-panel');if(!el)return;
-  try{
-    const r=await fetch('/api/regime',{cache:'no-store'});
-    if(!r.ok){el.innerHTML='<div class="empty">暫無資料</div>';return;}
-    const d=await r.json();
-    if(!d.ok){el.innerHTML='<div class="empty">暫無資料</div>';return;}
-    const c=d.components||{};
-    const cell=(title,comp,extra)=>`<div class="o-inset" style="padding:10px"><div class="o-lbl">${title}</div><div style="font:700 16px/22px var(--sans)">${esc2((comp&&comp.label)||'暫無')}</div>${extra?`<div style="font-size:11px;color:var(--t3)">${extra}</div>`:''}</div>`;
-    const v=c.volatility||{},l=c.liquidity||{},t=c.trend||{};
-    el.innerHTML=`<div style="font:700 16px/24px var(--sans);margin-bottom:10px">綜合：${esc2(d.composite||'暫無')}</div>`+
-      `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px">`+
-      cell('趨勢',t,t.ma20!=null&&t.ma60!=null?`MA20 ${v5F?v5F(t.ma20,0):t.ma20}／MA60 ${v5F?v5F(t.ma60,0):t.ma60}`:'')+
-      cell('波動',v,v.annualized_pct!=null?`年化 ${v.annualized_pct}%`:'')+
-      cell('流動性',l,l.recent_vs_prior!=null?`近5日/前20日 ${l.recent_vs_prior}x`:'')+
-      cell('廣度',c.breadth,'尚未建置')+
-      `</div><div style="font-size:11px;color:var(--t3);margin-top:8px">${esc2(d.note||'')}</div>`;
-  }catch(e){el.innerHTML='<div class="empty">載入失敗</div>';}
-}
 async function loadFactorIC(){
   // ★ 2026-11-11 SH09：主表改每日橫斷面 ICIR（穩定度）；合併樣本 IC 降為參考（收進 details）；
   // 識別／決策衍生欄（絕對價位・部位・成本，derived=true）與技術/基本面因子分表，非 alpha 證據。

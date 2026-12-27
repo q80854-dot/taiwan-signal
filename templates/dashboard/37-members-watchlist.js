@@ -1397,5 +1397,4 @@ function tickerHint(){const t=document.getElementById('idx-row');if(!t)return;t.
 (function(){const t=document.getElementById('idx-row');if(t)t.addEventListener('scroll',tickerHint,{passive:true});window.addEventListener('resize',tickerHint);setInterval(tickerHint,1500);setTimeout(tickerHint,400);})();
 
 loadWatchlist();
-fetchLiveStrip();
 

@@ -115,24 +115,20 @@ def app_module_tz():
     return app
 
 
-def _strip_html(overview):
+def _info_html(overview):
+    """站主盤中看盤「漲跌家數」欄（k8Info）。12/27：原本驗證的 fetchLiveStrip 畫在看不到的隱藏區塊，已移除；
+    同樣的保護（部分資料、非今日、漲跌停未知、沒抓到不顯示 0／0）改驗證看得到的這一欄。"""
     if not shutil.which("node"):
         pytest.skip("no node")
-    html = open(os.path.join(ROOT, "templates", "dashboard.html"), encoding="utf-8").read()
-    i = html.index("async function fetchLiveStrip(){")
-    fn = html[i:html.index("\nasync function fetchMarketBreadth(", i)]
-    # 備援來源說明的共用小函式（2026-12-08，定義在檔案開頭）一併帶入
-    j = html.index("function _bkAny(")
-    fn = html[j:html.index("\n", html.index("function _bkBr(", j))] + "\n" + fn
-    js = """
-const els={};function mk(){return {hidden:true,innerHTML:''};}
-globalThis.document={getElementById:id=>(els[id]=els[id]||mk())};
-const safe=s=>String(s??''),_fmtN=(v,d)=>v==null?'—':Number(v).toFixed(d),_sg=(v,d)=>Number(v).toFixed(d);
-const sparkSvg=()=> '',todayISO=()=> '2026-12-03';let _liveStripT=1,_liveStripMs=0;
-const _liveStripTick=()=>{};globalThis.setInterval=()=>1;globalThis.clearInterval=()=>{};   // 12/16：輪詢節奏改由 _liveStripMs 控制
-const OV=__OV__;
-globalThis.fetch=async u=>({json:async()=>u.includes('overview')?OV:{series:{}}});
-""".replace("__OV__", json.dumps(overview)) + fn + ";fetchLiveStrip().then(()=>console.log(JSON.stringify(els['live-strip'])));"
+    d = os.path.join(ROOT, "templates", "dashboard")
+    mk = open(os.path.join(d, "36-market-overview.js"), encoding="utf-8").read()
+    bk = mk[mk.index("function _bkAny("):mk.index("\n", mk.index("function _bkBr("))]
+    v5 = open(os.path.join(d, "35-research-v5.js"), encoding="utf-8").read()
+    helpers = "\n".join(x for x in v5.split("\n") if x.startswith(("const v5E=", "const v5Num=", "const v5F=", "const v5S=", "const v5C=")))
+    k8 = open(os.path.join(d, "44-intraday-kline.js"), encoding="utf-8").read()
+    fn = k8[k8.index("function k8Cov(ov){"):k8.index("/* 十字線與逐根資訊")]
+    js = ("const escH=s=>String(s),x6Md=d=>String(d||''),x7Today=()=>'2026-12-03',_x6={};let _k8={d:{},ov:" + json.dumps(overview)
+          + ",ic:null};\n" + helpers + "\n" + bk + "\n" + fn + ";const h=k8Info();console.log(JSON.stringify(h.slice(0,h.indexOf('外資台指期淨部位'))));")
     out = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
@@ -141,29 +137,28 @@ globalThis.fetch=async u=>({json:async()=>u.includes('overview')?OV:{series:{}}}
 IDX = {"TAIEX": {"name": "加權指數", "price": 23000, "change": 10, "change_pct": 0.1, "prev_close": 22990, "date": T, "time": "10:00"}}
 
 
-def test_live_strip_partial_note_without_breadth():
+def test_intraday_info_partial_note_without_breadth():
     """沒抓到任何股票（家數全 0）：不顯示 0／0，但「部分資料」提示照樣出現。"""
     ov = {"ok": True, "fresh": True, "market_open": True, "indices": IDX, "coverage": 0.0,
           "n_stock_req": 900, "n_stock_today": 0, "breadth": {"up": 0, "down": 0, "flat": 0}}
-    el = _strip_html(ov)
-    assert el["hidden"] is False
-    assert "市場廣度" not in el["innerHTML"]
-    assert "部分資料：股票只取得 0／900 檔的當日報價" in el["innerHTML"]
+    h = _info_html(ov)
+    assert "上漲" not in h and '<div class="k8-iv">—</div>' in h
+    assert "部分資料：股票只取得 0／900 檔的當日報價" in h
 
 
-def test_live_strip_full_coverage_shows_breadth_without_note():
+def test_intraday_info_full_coverage_shows_breadth_without_note():
     ov = {"ok": True, "fresh": True, "market_open": True, "indices": IDX, "coverage": 0.97, "snap_time": "10:00",
           "n_stock_req": 900, "n_stock_today": 873, "breadth": {"up": 500, "down": 300, "flat": 73}}
-    el = _strip_html(ov)
-    assert "上漲 500" in el["innerHTML"] and "部分資料" not in el["innerHTML"]
-    assert "報價取樣 10:00" in el["innerHTML"]
+    h = _info_html(ov)
+    assert "上漲 500" in h and "部分資料" not in h
+    assert "報價取樣 10:00" in h
 
 
-def test_live_strip_partial_with_breadth_says_counts_are_partial():
+def test_intraday_info_partial_with_breadth_says_counts_are_partial():
     ov = {"ok": True, "fresh": True, "market_open": True, "indices": IDX, "coverage": 0.5,
           "n_stock_req": 900, "n_stock_today": 450, "breadth": {"up": 200, "down": 200, "flat": 50}}
-    el = _strip_html(ov)
-    assert "上漲 200" in el["innerHTML"] and "漲跌家數只算這些" in el["innerHTML"]
+    h = _info_html(ov)
+    assert "上漲 200" in h and "漲跌家數只算這些" in h
 
 
 def test_parse_mis_row_marks_only_explicit_zero_volume():
@@ -189,8 +184,8 @@ def test_overview_marks_snapshot_from_previous_day(monkeypatch):
     j = A.app.test_client().get("/api/intraday/overview?t=xday").get_json()
     protect.clear_cache()
     assert j["snap_time"] == "12/2 10:00" and j["snap_today"] is False
-    el = _strip_html(dict(j, ok=True, fresh=False))
-    assert "報價取樣 12/2 10:00（非今日）" in el["innerHTML"] and "今日報價" not in el["innerHTML"]
+    h = _info_html(dict(j, ok=True, fresh=False))
+    assert "報價取樣 12/2 10:00（非今日）" in h and "今日報價" not in h
 
 
 def test_market_source_row_distinguishes_unknown_and_legacy():
@@ -205,9 +200,9 @@ def test_breadth_limit_counts_unknown_when_limit_prices_missing():
     q = {c: {"date": T, "price": 11, "prev_close": 10, "limit_up": None, "limit_down": None} for c in "ABC"}
     b = rt.compute_breadth(q, T)
     assert b["up"] == 3 and b["limit_known"] == 0
-    el = _strip_html({"ok": True, "fresh": True, "indices": IDX, "breadth": dict(b, scope="股票"), "coverage": 1.0,
+    h = _info_html({"ok": True, "fresh": True, "indices": IDX, "breadth": dict(b, scope="股票"), "coverage": 1.0,
                       "n_stock_req": 3, "n_stock_today": 3, "snap_time": "13:35", "snap_today": True})
-    assert "漲停 <b style=\"color:var(--up)\">—</b>" in el["innerHTML"]
+    assert "漲停 —／跌停 —" in h
 
 
 def test_low_response_alert_uses_raw_counts(monkeypatch, caplog):

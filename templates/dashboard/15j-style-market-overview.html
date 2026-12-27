@@ -1,0 +1,18 @@
+<style>
+/* ===== 12/27 總覽、市場總覽、排行榜條件篩選 ===== */
+/* 排行榜：條件篩選 */
+.k6-rt button.scr{box-shadow:inset 0 0 0 1px var(--line2)}.k6-rt button.scr.on{box-shadow:none}
+.k6-ff{flex:1 1 100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:16px;border-radius:18px;background:var(--s1);box-shadow:var(--card-sh)}
+.k6-ff label{display:flex;flex-direction:column;gap:6px;min-width:0;font:400 12px/16px var(--sans);color:var(--t2)}
+html[data-theme] .k6-ff :is(input,select){width:100%;height:44px;box-sizing:border-box;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--s1);color:var(--ink);font:400 16px/1.2 var(--sans)}
+.k6-ff :is(input,select):focus-visible{outline:2px solid var(--focus,var(--acc));outline-offset:1px}
+.k6-fb{display:flex;gap:8px;align-items:flex-end}.k6-fb .btn{flex:1;justify-content:center;height:44px;min-height:44px}
+/* 市場總覽頁尾：資料日期與來源 */
+.m6-src{font-size:12px;line-height:18px;color:var(--t3)}.m6-src:empty{display:none}
+.m6-src summary{display:flex;align-items:center;min-height:40px;cursor:pointer;color:var(--t2)}
+@media(max-width:760px){html[data-theme]:not(.force-desktop) .k6-ff{grid-template-columns:repeat(2,minmax(0,1fr))}html[data-theme]:not(.force-desktop) .k6-fb{grid-column:1/-1}
+  /* 手機：名次收起，股票、價格、漲跌幅、成交量、星號一次看得到，不用左右滑 */
+  html[data-theme]:not(.force-desktop) .k6-f :is(th,td):first-child{display:none}html[data-theme]:not(.force-desktop) .k6-f :is(th,td):not(:nth-child(2)){min-width:0;width:auto}
+  html[data-theme]:not(.force-desktop) .k6-f :is(th,td):nth-child(3){display:table-cell}
+  html[data-theme]:not(.force-desktop) .k6-f :is(th,td).k{padding-left:8px!important;padding-right:8px!important}}
+</style>
