@@ -36,9 +36,10 @@ def public_heartbeat():
 @_core.app.route("/manifest.webmanifest")
 def manifest():
     import json as _j
-    icon = "data:image/svg+xml," + ("%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b1f3a'/%3E%3Cpath d='M6 22l6-8 5 5 9-12' stroke='%23e5484d' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    import brand
+    icon = brand.icon_data_uri(small=False, radius=0)
     m = {"name": "台股波段智慧交易系統", "short_name": "台股波段", "start_url": "/", "display": "standalone",
-         "background_color": "#0b1f3a", "theme_color": "#0b1f3a", "lang": "zh-TW",
+         "background_color": brand.NAVY, "theme_color": brand.NAVY, "lang": "zh-TW",
          "icons": [{"src": icon, "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]}
     return (_j.dumps(m, ensure_ascii=False), 200, {"Content-Type": "application/manifest+json; charset=utf-8", "Cache-Control": "public, max-age=86400"})
 
@@ -87,8 +88,8 @@ def sitemap_xml():
 
 @_core.app.route("/favicon.ico")
 def favicon_ico():
-    svg = ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='#0b1f3a'/>"
-           "<path d='M6 22l6-8 5 5 9-12' stroke='#e5484d' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>")
+    import brand
+    svg = brand.icon_svg()
     return (svg, 200, {"Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=604800"})
 
 
