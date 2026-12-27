@@ -858,6 +858,11 @@ def timeline(info: Dict) -> Tuple[Dict, bool]:
     vol.update(take("volume", lambda: _volumes([code], axis[0]), {}).get(code) or {})
     if q and _numv(row.get("volume_lots")) is not None:
         vol[q["date"]] = row["volume_lots"]
+    # 每天的官方漲跌幅（照當天參考價算，除權息日也對）；官方沒給參考價的日子是 null，前端才用前一天收盤算。站主是還原價，不用這一欄
+    chg = {} if own else {d: round((b.close / b.ref - 1) * 100, 2) for d, b in raw.items() if b.close and isinstance(b.ref, (int, float)) and b.ref > 0}
+    if q and _numv(q.get("change_pct")) is not None:
+        chg[q["date"]] = q["change_pct"]
+    out["change_pct"] = [chg.get(d) for d in axis]
     out["volume"] = [int(vol[d]) if d in vol else None for d in axis]
     out.update(_coverage(axis, out["close"]))
     ins = dict(take("inst", lambda: _inst_codes([code], axis[0]), {}).get(code) or {})

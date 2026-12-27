@@ -45,6 +45,10 @@ def _real_limits(monkeypatch):
 
 @pytest.fixture()
 def gate():
+    for _ in range(200):          # 前面的測試可能還有同名的背景抓取沒結束，會被當成「已經在抓」
+        if not req_budget.status()["inflight"]:
+            break
+        time.sleep(0.05)
     g = Gate()
     yield g
     g.ev.set()

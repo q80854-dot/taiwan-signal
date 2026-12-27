@@ -1,11 +1,8 @@
-// Mobile sidebar drawer
-function syncTabbar(id){
-  document.querySelectorAll('#tabbar .tab').forEach(t=>t.classList.toggle('on',t.dataset.p===id));
-}
+// 帳號選單
 function acctToggle(e){
   if(e)e.stopPropagation();
   const m=document.getElementById('acct-menu'),on=!m.classList.contains('on');
-  if(on){const n=document.getElementById('mnotif-menu');if(n)n.classList.remove('on');}   /* 兩個選單不同時開（互動觀察員 #6） */
+  nvMenusOff();if(on)closeSide();   /* 兩個選單不同時開（互動觀察員 #6） */
   m.classList.toggle('on',on);document.getElementById('acct-btn').setAttribute('aria-expanded',on?'true':'false');
 }
 /* Esc 關閉帳號選單與到價提醒選單，焦點回到開啟它的按鈕（互動觀察員 #6） */
@@ -13,41 +10,23 @@ document.addEventListener('keydown',e=>{
   if(e.key!=='Escape')return;
   const a=document.getElementById('acct-menu'),n=document.getElementById('mnotif-menu');
   if(a&&a.classList.contains('on')){a.classList.remove('on');const b=document.getElementById('acct-btn');if(b){b.setAttribute('aria-expanded','false');b.focus();}}
-  if(n&&n.classList.contains('on')){n.classList.remove('on');const b=document.querySelector('#mnotif .bell');if(b)b.focus();}
+  if(n&&n.classList.contains('on')){n.classList.remove('on');const b=document.getElementById('nv-bell');if(b){b.setAttribute('aria-expanded','false');b.focus();}}
 });
-document.addEventListener('click',e=>{
-  const a=document.getElementById('acct');
-  if(a&&!a.contains(e.target)){const m=document.getElementById('acct-menu');if(m)m.classList.remove('on');}
-  const g=document.querySelector('.gs.m-open');
-  if(g&&!g.contains(e.target)&&!e.target.closest('.srch-btn'))g.classList.remove('m-open');
-});
-function mSearch(){
-  const g=document.querySelector('.gs');if(!g)return;
-  const on=!g.classList.contains('m-open');g.classList.toggle('m-open',on);
-  if(on){const i=document.getElementById('gs-in');if(i){i.placeholder='搜尋代號或名稱';setTimeout(()=>i.focus(),50);}}
-}
 function renderAcct(){
   const a=document.getElementById('acct');if(!a)return;
   const u=_me&&_me.user;
   if(!u){a.hidden=true;return;}
   a.hidden=false;
   const nm=String(u.name||u.email||'會員').trim();
-  document.getElementById('acct-btn').textContent=(nm.charAt(0)||'我').toUpperCase();
   const it=(f,t,c)=>`<button role="menuitem" class="acct-i${c?' '+c:''}" onclick="document.getElementById('acct-menu').classList.remove('on');${f}">${t}</button>`;
   document.getElementById('acct-menu').innerHTML=
     `<div class="acct-h"><b>${esc2(nm)}</b><span>${esc2(u.email||'')}</span>${u.owner?'<em>站主</em>':''}</div>`
+    +`<div class="nv-th" role="group" aria-label="外觀">${[['light','淺色'],['dark','深色'],['system','跟隨系統']].map(([k,n])=>`<button type="button" class="${themeMode()===k?'on':''}" aria-pressed="${themeMode()===k}" onclick="event.stopPropagation();applyThemeMode('${k}');try{uiRepaint();}catch(e){}renderAcct()">${n}</button>`).join('')}</div>`
     +it('fetchState()','重新整理資料')+(u.owner?it('forceScan()','立即掃描'):'')
-    +it("go('settings')",'個人設定')+it("go('feedback')",'問題回報')+it('logoutAll()','登出所有裝置')+it('memberBtn()','登出','danger');
+    +it("go('settings')",'個人設定')+it("go('feedback')",'問題回報')+it('nvKeys()','快捷鍵','nv-kb')+it('logoutAll()','登出所有裝置')+it('memberBtn()','登出','danger');
 }
 /* 2026-10-28 v9：側欄搜尋鈕、收合、使用者列、資料狀態；個股研究最近查詢 */
 function sb9Mobile(){return document.documentElement.classList.contains('force-mobile')||(!document.documentElement.classList.contains('force-desktop')&&window.matchMedia('(max-width:640px)').matches);}
-function sb9Search(){if(sb9Mobile()){closeSide();mSearch();return;}const i=document.getElementById('gs-in');if(i){i.focus();i.select();}}
-function sb9PinUI(){const b=document.querySelector('.sb9-brand .sb9-ic');if(!b)return;const pin=!document.documentElement.classList.contains('sb9-mini');b.setAttribute('aria-label',pin?'收合成圖示列':'固定展開選單');b.title=pin?'收合成圖示列':'固定展開選單';b.innerHTML=pin?'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="M15 10l-2 2 2 2"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/></svg>';}
-function sb9Collapse(){if(sb9Mobile()){closeSide();return;}const mini=document.documentElement.classList.toggle('sb9-mini');try{localStorage.setItem('sb9-pin',mini?'':'1');}catch(e){}sb9PinUI();if(mini&&document.activeElement)document.activeElement.blur();}
-// 桌機預設為圖示列（使用者要求）；按過「固定展開」才記住展開
-/* 外行人首測 #27：沒自己選過時，寬度 ≥1280 預設展開（有文字標籤），較窄才只顯示圖示；按收合鈕後記住選擇 */try{const _v=localStorage.getItem('sb9-pin');if(!(_v==='1'||(_v===null&&window.innerWidth>=1280)))document.documentElement.classList.add('sb9-mini');}catch(e){document.documentElement.classList.add('sb9-mini');}
-document.addEventListener('DOMContentLoaded',sb9PinUI);
-function sb9Settings(e){const u=_me&&_me.user;if(u){if(e)e.stopPropagation();closeSide();acctToggle(e);return;}if(_me&&_me.login_enabled){loginConsent();return;}closeSide();go('settings');}   /* 2026-12-02：個人化調整集中到設定頁 */
 function sb9User(){const u=_me&&_me.user;const nm=u?String(u.name||u.email||'會員').trim():'訪客';
   setEl('sb9-name',nm);setEl('sb9-plan',u?(u.owner?'站主':'會員'):(_me&&_me.login_enabled?'未登入':'本機模式'));
   setEl('sb9-me',(nm.charAt(0)||'訪').toUpperCase());}
@@ -62,20 +41,6 @@ function is9Hot(){const el=document.getElementById('is9-hot');if(!el)return;let 
   el.classList.toggle('on',a.length>0);
   el.innerHTML='<span class="o-lbl">最近查詢</span>'+a.map(c=>`<button type="button" class="is9-chip" onclick="goToInstrument('${jsA(esc2(c))}')"><b>${esc2(c)}</b>${esc2(nm(c))}</button>`).join('');}
 document.addEventListener('DOMContentLoaded',()=>{try{is9Hot();sb9User();}catch(e){}});
-function _sideAria(open){
-  ['hamburger'].forEach(i=>{const b=document.getElementById(i);if(b)b.setAttribute('aria-expanded',open?'true':'false');});
-  const m=document.querySelector('#tabbar [data-p="more"]');if(m)m.setAttribute('aria-expanded',open?'true':'false');
-}
-function toggleSide(){
-  const open=document.getElementById('side').classList.toggle('open');
-  document.getElementById('side-backdrop').classList.toggle('open',open);
-  _sideAria(open);
-}
-function closeSide(){
-  document.getElementById('side').classList.remove('open');
-  document.getElementById('side-backdrop').classList.remove('open');
-  _sideAria(false);
-}
 /* ★ 2026-12-02 Codex 實作規劃 U1 [09]：可分享網址（/#頁面）、瀏覽器上一頁／下一頁、
    使用者從選單換頁後焦點移到頁標題、Esc 關閉側欄選單並把焦點還給開關按鈕。 */
 const INST_CODE=/^[0-9]{4,6}[A-Za-z]?$/;
@@ -98,7 +63,7 @@ async function instShare(name,code){
   const valid=id=>!!(id&&/^[a-z0-9]+$/.test(id)&&document.getElementById('page-'+id));
   const _go=go;let fromHist=false;
   window.go=function(id){
-    const a=document.activeElement,byNav=!!(a&&a.closest&&a.closest('#side,#tabbar'));
+    const a=document.activeElement,byNav=!!(a&&a.closest&&a.closest('#nvt,#side,#tabbar,#nv-sub'));
     const r=_go.apply(this,arguments);
     try{
       if(valid(id)&&window._curPage===id){
@@ -121,7 +86,7 @@ async function instShare(name,code){
   document.addEventListener('keydown',e=>{
     if(e.key!=='Escape')return;
     const sd=document.getElementById('side');
-    if(sd&&sd.classList.contains('open')){closeSide();const h=document.getElementById('hamburger');if(h&&h.offsetParent)h.focus();}
+    if(sd&&sd.classList.contains('open'))closeSide(true);
   });
 })();
 

@@ -1,14 +1,17 @@
 """2026-12-02 Codex 實作規劃 U1 [09]：主導覽可分享網址、上一頁／下一頁、焦點管理、漢堡選單為原生按鈕。
 （實際瀏覽器行為已以 Playwright 驗證：深連結、返回／前進、Enter 換頁後焦點到標題、Esc 關閉並回焦。）"""
 import os
+import re
 
 SRC = open(os.path.join(os.path.dirname(__file__), "..", "templates", "dashboard.html"), encoding="utf-8").read()
 
 
 def test_hamburger_is_native_button_with_state():
-    assert '<button type="button" class="hamburger" id="hamburger"' in SRC
-    assert 'aria-expanded="false" aria-controls="side"' in SRC
-    assert 'data-p="more" onclick="toggleSide()" aria-label="更多" aria-expanded="false" aria-controls="side"' in SRC
+    # 12/28：漢堡鈕改成頂列與手機底部列的「更多」，都是原生按鈕、帶展開狀態
+    more = [t for t in re.findall(r"<button[^>]*>", SRC) if 'data-p="more"' in t]
+    assert len(more) == 2
+    for t in more:
+        assert 'type="button"' in t and 'aria-expanded="false"' in t and 'aria-controls="side"' in t and 'onclick="toggleSide()"' in t, t
     assert "function _sideAria(open)" in SRC
 
 

@@ -105,5 +105,5 @@ def test_sector_strength_starts_with_index_and_skips_missing():
 
 def test_overview_sector_row_keeps_chinese_name():
     """類股名稱是中文，不能走只留英數的 jsA()；改放 data-s，點了用 dataset 取回。"""
-    assert "'moSec(this.dataset.s)'" in _seg("42-today-history.js") and "moSec('${jsA(" not in _seg("42-today-history.js")
+    assert 'data-s="${v5E(t.k)}" onclick="moSec(this.dataset.s)"' in _seg("41b-overview-daily.js") and "moSec('${jsA(" not in _seg("41b-overview-daily.js")
     assert "data-s=\"${v5E(key)}\"" in _seg("41a-overview-top.js")

@@ -12,6 +12,9 @@ import pytest
 from tests.test_landing_browser import _have_playwright, _node
 from tests.test_ui_audit_1220_browser import server  # noqa: F401  （共用同一個測試伺服器）
 
+pytest.register_assert_rewrite("tests.frame_overview_1228")   # 外框與總覽的瀏覽器測試放在另一檔，由這裡收進瀏覽器工作（不必改 CI 設定）
+from tests.frame_overview_1228 import *  # noqa: E402,F401,F403
+
 pytestmark = pytest.mark.skipif(not _have_playwright(), reason="需要 node＋playwright")
 
 DEVICES = ["Desktop 1280", "iPad Mini", "iPad Mini landscape", "iPad Pro 11", "iPhone SE", "iPhone 15 Pro",
@@ -115,7 +118,7 @@ const { chromium, devices } = require('playwright');
           .map(e => `${(e.textContent || e.id).trim().slice(0, 10)} ${Math.round(e.getBoundingClientRect().height)}px`);
         const inp = [...pg.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea')]
           .filter(vis).map(e => `${e.id || e.className} ${getComputedStyle(e).fontSize}`).filter(s => parseFloat(s.split(' ').pop()) < 16);
-        const nav = [...document.querySelectorAll('.side .nav')].filter(vis).filter(e => e.getBoundingClientRect().height < 44).length;
+        const nav = [...document.querySelectorAll('.nvt a, .nvt button, .nvb .tab, .nv-sub a')].filter(vis).filter(e => e.getBoundingClientRect().height < 44).length;
         return { coarse: matchMedia('(pointer:coarse)').matches, vw: de.clientWidth, sw: de.scrollWidth, small, inp, nav };
       }, id);
     }

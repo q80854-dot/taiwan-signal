@@ -60,7 +60,11 @@ def test_only_oneshot_raf():
     # 2026-12-06：個股研究文字防遮擋掃描，新增節點時合併到下一幀掃一次（pend 歸零後不自我重排程）
     # 2026-12-06：表格左右捲動提示（.x-sc）同步，多次觸發合併到下一幀算一次（_x9ScQ 歸零後不自我重排程）
     # 2026-12-20：基本面雷達地圖（canvas）尺寸／主題改變時合併到下一幀重畫一次（回呼只畫圖，不自我重排程）
-    assert s.count("requestAnimationFrame") == 7
+    # 2026-12-28：新外框兩處——頂列在內容捲動時合併到下一幀判斷一次、總覽走勢圖滑動讀值合併到下一幀，都不自我重排程
+    assert s.count("requestAnimationFrame") == 9
+    assert "if(!r)r=requestAnimationFrame(()=>{r=0;nvTop();});" in s
+    n = s.index("if(!raf)raf=requestAnimationFrame(()=>{raf=0;let i=0")
+    assert "requestAnimationFrame" not in s[n + 30:s.index("const hide=", n)]
     j = s.index("raf=requestAnimationFrame(()=>{f7MapDraw();")
     assert "requestAnimationFrame" not in s[j + 20:s.index("});", j)]   # 回呼內沒有再排程
     k = s.index("_x9ScQ=requestAnimationFrame(()=>{_x9ScQ=0;x9ScSync();});")
