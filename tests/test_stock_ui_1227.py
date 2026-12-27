@@ -169,3 +169,79 @@ def test_tabs_announce_current_and_debt_is_neutral():
     assert "setAttribute('aria-current','page')" in s
     i = s.index("const debtC=")
     assert "--chart-down" not in s[i:s.index("經營效率天數", i)]
+
+
+def test_profit_period_is_spelled_out():
+    q1 = _inc(date="2026-03-31")
+    q1["income"]["quarters_in_ytd"] = 1
+    assert "2026 年第 1 季" in run("text(rsFallC())", _set(fm=q1)) and "累計 ·" not in run("text(rsFallC(1))", _set(fm=q1))
+    own = {"income": {"quarters": [{"date": "2026-09-30", "revenue": 189e8, "gross": 42e8, "op": 20e8, "net": 25e8, "eps": 6.1}]}}
+    t = run("text(rsFallC())", _set(fm=own))
+    assert "2026 第 3 季" in t and "累計" not in t
+
+
+# ── P1-1 重點整理 ──
+KEY = {"sc": {"tot": 74, "lab": "偏多", "tech": 63, "chip": 90, "fund": 72}, "bull": ["甲", "乙", "丙", "丁"], "risk": ["戊"], "sr": {}, "act": "", "plan": "", "sess": "",
+       "rk": [["未列入", "", "注意股", "目前未列入"], ["✕ 警示", "alert", "公司警示", ""], ["一般區間", "", "融資使用率", "3%"]]}
+
+
+def _key(**kw):
+    return run(f"rsKeyC({json.dumps(dict(KEY, **kw))})", _set())
+
+
+def test_key_card_at_most_three_each_and_alerts_first():
+    h = _key()
+    top = h.split("<details")[0]
+    assert top.count(">▲<") == 3 and "丁" not in top and "丁" in h
+    assert top.index("公司警示") < top.index("戊") and "注意股" not in top and "其他檢查正常（2 項）" in h   # 異常先列，正常的收起來
+
+
+def test_key_card_unknown_is_said_and_no_total_without_data():
+    h = _key(rk=[["—", "", "注意股／處置股", "名單暫時讀不到"]], sc={"tot": None, "lab": "—", "tech": 63, "chip": None, "fund": None})
+    assert "資料不足，不給總分" in h and "名單暫時讀不到" in h.split("<details")[0] and "其他檢查正常" not in h
+    assert "籌碼面需要本頁連續 20 個交易日" in h
+
+
+def test_overview_shows_alert_and_star_once():
+    s = dashboard_part("35b-research-v5-data.js")
+    ov = s[s.index("function v5TabOv("):s.index("function v5TabTech(")]
+    assert "mwAlertOpen" not in ov and "wlStar" not in ov                                  # 頁首已有，總覽不再重複
+
+
+# ── P1-7 事件與公告 ──
+def test_events_future_first_and_no_duplicates():
+    ann = {"ok": True, "days": 30, "items": [{"date": f"2026-12-{d:02d}", "subject": f"公告{d}"} for d in (22, 18, 15, 10, 8, 4)] + [{"date": "2026-12-03", "subject": "受邀參加法人說明會"}]}
+    fm = {"public_only": True, "dividend": {"records": [{"ex_cash": "2027-01-05", "pay": "2027-02-01", "cash": 4.5}]}}
+    pre = _set(fm=fm, announcements=ann, ex_dividend=[{"date": "2027-01-05", "type": "息", "cash": "4.5"}, {"date": "2026-12-01", "type": "息", "cash": "1"}])
+    h = run("rsEventC()", pre)
+    fut = h[:h.index("最近公告")]
+    assert fut.count("<li>") == 3 and fut.index("01/05") < fut.index("01/10") < fut.index("02/01") and "12/01" not in fut
+    assert fut.count("月營收公布") == 1 and h.count("公告22") == 1
+    first = h[h.index("最近公告"):h.index("<details")]
+    assert first.count("<li>") == 5 and "看其餘 2 則" in h and "法說會" in h
+    assert "01/05 除息" in run("rsExTag()", pre)
+
+
+def test_events_read_failure_is_not_no_event():
+    h = run("rsEventC()", _set(announcements={"ok": False, "items": []}, failed_blocks=[{"block": "ex_dividend"}]))
+    assert "除權息預告暫時讀不到" in h and "預告表裡沒有這檔" not in h and "重大訊息公告暫時查不到" in h
+
+
+def test_next_revenue_deadline():
+    assert run("['2026-12-10','2026-12-11','2026-12-24','2026-01-05'].map(rsNextRev)") == ["2026-12-10", "2027-01-10", "2027-01-10", "2026-01-10"]
+
+
+# ── P1-2 頁首 ──
+def test_header_three_numbers():
+    pz = {"median_pe": 24.6}
+    h = run("text(rsHead3(_v5.d,'1 張','2 億',66))", _set(peers=pz, valuation={"pe": 21.4, "yield_pct": 2.35}))
+    assert "成交量" in h and "21.4" in h and "中位 24.6" in h and "殖利率" in h
+    h = run("text(rsHead3(_v5.d,'1 張','2 億',66))", _set(valuation={"pe": None}, info={"code": "0050"}))
+    assert "成交值" in h and "52 週位置" in h and "本益比" not in h
+    s = dashboard_part("35b-research-v5-data.js")
+    assert "規模<b>" not in s and "${_own?`<div class=\"o-stat\">掃描池" in s
+
+
+def test_header_pe_same_as_card():
+    assert run("rsPe()", _set(valuation={"pe": None}, fm={"valuation": {"per": {"cur": 29.5}}})) == 29.5
+    assert run("rsPe()", _set(valuation={"pe": 20.1}, fm={"valuation": {"per": {"cur": 29.5}}})) == 20.1
