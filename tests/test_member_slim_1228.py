@@ -13,7 +13,7 @@ SRC = open(assets.SRC, encoding="utf-8").read()
 MEM = assets.strip_owner_only(SRC)
 TOP = re.compile(r"^(?:async\s+)?(?:function\s*\*?\s*|const |let |var |class )([A-Za-z_$][\w$]*)", re.M)
 # 會員版仍寫著名字、但只有站主頁或站主後台會走到的地方：換頁 go()、後台登入 adGate／adLock
-OWNER_ENTRY = {"_crwClear", "_secClear", "adminTool", "au9Load", "fetchAdminTools", "fetchDiag", "fetchLearning", "fetchOps", "h8Load", "hi9Draw",
+OWNER_ENTRY = {"_crwClear", "_secClear", "adminTool", "au9Load", "b7Load", "fetchAdminTools", "fetchDiag", "fetchLearning", "fetchOps", "h8Load", "hi9Draw",
                "loadMembersPage", "loadNotifyPrefs", "renderPortfolioRisk", "rk9Load", "runBacktest", "s8Load"}
 
 
@@ -31,7 +31,7 @@ def test_owner_marks_are_paired():
     assert "owner-only:" not in MEM and MEM.count("</head>") == 1
     body = lambda h: re.sub(r"<script.*?</script>", "", h[h.find("<body"):], flags=re.S)
     d = lambda h: body(h).count("<div") - body(h).count("</div>")
-    assert d(MEM) == d(SRC)                                             # 拿掉站主頁後版面標籤仍成對
+    assert d(MEM) == d(SRC) == 0                                        # 外框成對：多一層會把後面的頁面包進前一頁而看不到
 
 
 def test_member_page_weight():

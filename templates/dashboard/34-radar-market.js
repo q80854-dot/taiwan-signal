@@ -97,6 +97,7 @@ function f7Side(){
     <p class="o-lbl rd-method">獲利／成長／安全／現金流＝財報 12 項體檢各面向通過比例；效率以 ROA 換算；估值＝${v5E(vNote)}；「—」＝不適用或沒有資料，不計入綜合${C&&C.fin?'。金融保險業：毛利、負債比、現金流與營收年增不適用（營收含投資損益）':''}。點各面向可看逐項數字與門檻。</p></div>`;
 }
 
+/*owner-only:start*/
 // ---------- 績效回測（站主） ----------
 async function b7Load(){
   const [cfg,full,port]=await Promise.all([x6Get('/api/backtest/config',600e3),x6Get('/api/backtest/full/result',20e3),x6Get('/api/backtest/portfolio/result',20e3)]);
@@ -167,6 +168,7 @@ function b7Draw(){
   const el=document.getElementById('b7-body');if(!el)return;
   const c=_x7.cfg||{},d=_x7.bt||{},ok=d&&!d.error&&d.n_trades!=null,tr=(d.trades||[]),wins=tr.filter(x=>x.pnl_pct>0),loss=tr.filter(x=>x.pnl_pct<0);
   const avg=a=>a.length?a.reduce((s,x)=>s+x.pnl_pct,0)/a.length:null,aw=avg(wins),al=avg(loss);
+  pgSay('backtest',ok?`目前顯示 ${v5E(_x7.btT)} 的單檔回測：<b>${d.n_trades} 筆</b>交易${(d.n_wins||0)+(d.n_losses||0)?`，勝率 ${v5FP(d.win_rate,1)}`:''}。過去的結果不代表未來。`:'');
   const fld=(k,v)=>`<div class="b7-fld"><span>${k}</span><b>${v}</b></div>`;
   const fx=_x7.full||{},fp=fx.progress||{},fr=fx.result||fx.last_success||null,frOld=!fx.result&&!!fx.last_success;   /* B01：只有本輪完成才是 result，否則標「上次成功」 */
   const px=_x7.port||{},pp=px.progress||{},pr=px.result||px.last_success||null,prOld=!px.result&&!!px.last_success;
@@ -231,6 +233,7 @@ function b7Draw(){
   el.innerHTML=set+resC+fullC+portC+distC+dirC+senC+tC;
   if(fid){const n=document.getElementById(fid);if(n){try{n.focus({preventScroll:true});if(sel)n.setSelectionRange(sel[0],sel[1]);}catch(e){}}}
 }
+/*owner-only:end*/
 
 // ---------- 每日報告 ----------
 async function r7Load(){
@@ -804,4 +807,3 @@ function k6Draw(){
   const ttl={gain:'漲幅最大',loss:'跌幅最大',value:'成交值最大',volume:'成交量最大',fst:'外資連買最久',tst:'投信連買最久'}[k]||lab+'最多',vt=t0?{chg:x6Pct(t0.change_pct),val:v5F(t0.value_yi,1)+' 億',vol:v5F(t0.volume_lots,0)+' 張',st:t0.streak+' 個交易日'}[key]||v5S(kv(t0))+' 張':'';
   pgSay('rank',t0&&!/^收盤|^盤後|^到 $/.test(dt)?`${dt}，${ttl}的是<b>${v5E(t0.name)}</b> <b class="${key==='chg'||/i$/.test(key)?v5C(kv(t0)):''}">${vt}</b>${dist.length&&dist[0][1]>1?`；前 ${nn} 名裡${v5E(secS(dist[0][0]))}最多，有 <b>${dist[0][1]}</b> 檔`:''}。`:'');
 }
-

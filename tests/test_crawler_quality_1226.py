@@ -101,7 +101,7 @@ def test_snapshot_has_quality_audience_site_guard(mem, monkeypatch):
 def test_dashboard_has_audience_column_and_quality_section():
     from tests._appsrc import dashboard_part
     html = dashboard_part("20e-body-diag-members.html")
-    s = html.index("<!--owner-only:start（資料抓取")
+    s = html.index("<!--owner-only:start（站主頁")
     e = html.index("<!--owner-only:end-->", s)
     block = html[s:e]
     for needle in ('id="crw-q"', 'id="crw-own-note"', 'data-f="member"', 'data-f="owner"'):

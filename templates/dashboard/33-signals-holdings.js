@@ -112,7 +112,8 @@ function s8Draw(){
   /* 2026-12-08 Codex 第 4 輪：today_final 不是今天的（/api/state 讀取失敗沿用舊快取、跨日）就不用；只陳述發出結果 */
   const _tf0=(st&&st.today_final)||{},_tf=(_tf0.date&&_tf0.date!==x7Today())?{}:_tf0,_tfTxt=_tf.state==='done'?(_tf.sent==null||_tf.sent===''?'今日已定案（訊號檔數暫時讀不到）':Number(_tf.sent)>0?`今日正式訊號 ${_tf.sent} 檔`:'今日已定案：沒有發出新訊號')
     :_tf.state==='closed'?'今天休市':_tf.state==='pending'?'今日 08:20 定案（尚未到時間）':_tf.state==='running'?'08:20 定案進行中':_tf.state==='missing'?'今日正式定案未完成':_tf.state==='none'?'今日沒有正式訊號':'';
-  bar.innerHTML=`${_tfTxt?`<b class="o-mt" style="color:var(--t1)">${v5E(_tfTxt)}</b><span class="o-mt"> · </span>`:''}<span class="o-mt">${st&&st.last_scan_time?'最近掃描 '+v5E(toTaipeiStr(st.last_scan_time)||''):'尚未掃描'}${a.duration_sec>=60?' · 耗時 '+v5F(a.duration_sec/60,1)+' 分':''}</span>
+  {const n=dayList.length,b=dayList.filter(x=>x.direction==='buy').length;pgSay('signals',[_tfTxt?`<b>${v5E(_tfTxt)}</b>`:'',_x8.sd?`${ovWd(_x8.sd)}${n?`有 ${n} 檔${b&&b<n?`，做多 ${b}、做空 ${n-b}`:b?'，都是做多':'，都是做空'}`:'沒有訊號'}`:''].filter(Boolean).join('；')+(_tfTxt||_x8.sd?'。':''));}
+  bar.innerHTML=`<span class="o-mt">${st&&st.last_scan_time?'最近掃描 '+v5E(toTaipeiStr(st.last_scan_time)||''):'尚未掃描'}${a.duration_sec>=60?' · 耗時 '+v5F(a.duration_sec/60,1)+' 分':''}</span>
     <div class="r7-dts">${days.map(d=>`<button class="r7-dt${d===_x8.sd?' on':''}" onclick="s8Pick('${d}',0)" style="position:relative">${+d.slice(8)}<small>週${x7Wk(d)}</small>${(byD[d]||[]).length?`<span class="s8-c">${(byD[d]||[]).length}</span>`:''}</button>`).join('')}</div>`;
   // 篩選漏斗
   // ★ 2026-11-11 LIVE07：批次綁定誠實化——漏斗前三階段來自 scan_audit(a)、後兩階段來自
@@ -366,6 +367,7 @@ function hi9Draw(){
   if(!_x9.pf){p9Load();return;}
   if(_x9.pf._loadFailed){el.innerHTML=v5Empty('交易紀錄讀取失敗','網路、伺服器或資料庫暫時沒有回應，請稍後重新整理。這不代表沒有交易紀錄。');_x9.pf=null;return;}   /* 清掉失敗狀態，下次進頁或切換篩選會重抓 */
   const all=[...(_x9.pf.recent_trades||[])].sort((a,b)=>String(b.generated_at||'').localeCompare(String(a.generated_at||''))),f=_x9.hf,q=_x9.hq.trim().toLowerCase();
+  {const c=all.filter(t=>t.result),w=c.filter(t=>x9Sgn(t)>0).length,l=c.filter(t=>x9Sgn(t)<0).length;pgSay('history',all.length?`最近 ${all.length} 筆裡已結案 <b>${c.length} 筆</b>${c.length?`：獲利 ${w}、虧損 ${l}`:''}；最新一筆是 ${ovWd(x8Date(all[0].generated_at))} 的 ${v5E(all[0].name||all[0].code||'')}。`:'還沒有交易紀錄。');}
   const fl={all:t=>true,win:t=>x9Sgn(t)>0,loss:t=>x9Sgn(t)<0,buy:t=>t.direction==='buy',sell:t=>t.direction!=='buy'};
   const rows=all.filter(fl[f]||fl.all).filter(t=>!q||String(t.name||'').toLowerCase().includes(q)||String(t.code||t.ticker||'').toLowerCase().includes(q));
   const done=rows.filter(t=>t.result&&t.result!=='expired'),wn=done.filter(t=>String(t.result).startsWith('tp')).length,sum=rows.reduce((a,t)=>a+x9Pnl(t),0),sc=rows.filter(t=>t.score!=null);
@@ -404,6 +406,7 @@ async function au9Load(){
   const el=document.getElementById('au9-body');if(!el)return;
   let d;try{d=await(await fetch('/api/autopsy',{cache:'no-store'})).json();}catch(e){el.innerHTML=v5Card('o-c12','停損解剖','',v5Empty('載入失敗','請稍後重新整理。'));return;}
   const tc=Object.entries(d.tag_counts||{}).sort((a,b)=>b[1]-a[1]),mx=Math.max(1,...tc.map(x=>x[1])),cs=d.cases||[];
+  pgSay('autopsy',d.stop_count==null?'':d.stop_count?`近 60 天有 <b>${d.stop_count} 筆</b>停損${d.closed_count?`，占已結案 ${v5FP(d.stop_count/d.closed_count*100,0)}`:''}${tc.length&&tc[0][0]!=='未命中可檢項目'?`；最常見的是「${v5E(tc[0][0])}」（${tc[0][1]} 次）`:''}。`:'近 60 天沒有停損出場。');
   const avg=d.avg_loss_pct??null;   // 後端以同一批停損列（近 60 天）計算，只算實際虧損的
   const ks=`<section class="o-card o-c12 h8-ks x9-k4" aria-label="停損概況">${x9Kpi('停損筆數',d.stop_count??0,d.closed_count?`占已結案 ${v5FP((d.stop_count||0)/d.closed_count*100,0)}`:'')}${x9Kpi('已結案',d.closed_count??0,'所有出場結果')}${x9Kpi('近 60 天訊號',d.total_signals??0,'')}${x9Kpi('平均停損幅度',avg==null?'—':v5SP(avg,2),d.avg_loss_n?`近 60 天最新 100 筆訊號內，實際虧損的 ${d.avg_loss_n} 筆（以各筆紀錄的報酬平均）`:'',avg!=null?'down':'')}</section>`;
   const note=d.note?`<div class="o-foot o-c12" style="margin-top:0"><span class="o-tag warn">樣本</span><span>${v5E(d.note)}</span></div>`:'';
