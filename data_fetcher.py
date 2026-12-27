@@ -1902,6 +1902,7 @@ def _lots(shares: int) -> int:
 # 主機失敗時改用證交所另一台主機 wwwc.twse.com.tw 取同一份報表（twse_http.get，兩台逐檔查證相同），
 # 主機失敗後 20 分鐘內直接走 wwwc；兩台都失敗才走 FinMind 等其他備援。
 import twse_http
+import inst_dealer
 
 
 def _twse_www_down() -> bool:
@@ -1968,7 +1969,7 @@ def _t86_parse(rows) -> Dict[str, Dict]:
             tn = _lots(pi(row[10])) if len(row) > 10 else 0
             tt = _lots(pi(row[18])) if len(row) > 18 else 0
             # 12/06 UI5：自營商（含外資自營商）＝合計−外資−投信，用原始股數相減後才換算張（不用各自取整後的張數相減）
-            dn = _lots(pi(row[18]) - pi(row[4]) - pi(row[10])) if len(row) > 18 else None
+            dn = inst_dealer.from_shares(pi(row[18]), pi(row[4]), pi(row[10])) if len(row) > 18 else None
             result[code] = {"name": name, "foreign_net": fn, "trust_net": tn, "total_net": tt, "dealer_net": dn,
                             "signal": "strong_buy" if fn > 500 and tn > 0 else "buy" if fn > 100 else "strong_sell" if fn < -500 else "sell" if fn < -100 else "neutral"}
         except Exception:
@@ -2082,7 +2083,7 @@ def _inst_fm(date_str: str):
             fn, tn, tt = _lots(v["Foreign_Investor"]), _lots(v["Investment_Trust"]), _lots(sum(v.values()))
             # 12/06 UI5：同上，股數相減後換算（與 T86 同口徑：自營商含外資自營商）；這一檔完全沒有自營商類別
             # （Dealer_self、Dealer_Hedging、Foreign_Dealer_Self）時是 None（不是 0），畫面顯示「—」（UI5 第 2、3 輪審查）
-            dn = (_lots(sum(v.values()) - v["Foreign_Investor"] - v["Investment_Trust"])
+            dn = (inst_dealer.from_shares(sum(v.values()), v["Foreign_Investor"], v["Investment_Trust"])
                   if any(k in _FM_DEALER_KINDS for k in v) else None)
             result[c] = {"name": tse[c], "foreign_net": fn, "trust_net": tn, "total_net": tt, "dealer_net": dn,
                          "signal": "strong_buy" if fn > 500 and tn > 0 else "buy" if fn > 100 else "strong_sell" if fn < -500 else "sell" if fn < -100 else "neutral"}
@@ -2413,7 +2414,8 @@ def _inst_from_db(date_str: str) -> Dict:
             fn, tn, tt = int(v.get("foreign_net")), int(v.get("trust_net")), int(v.get("total_net"))
         except (TypeError, ValueError):
             continue                                  # 缺值的列不放（不補 0）
-        out[c] = {"name": v.get("name") or "", "foreign_net": fn, "trust_net": tn, "total_net": tt, "signal": _inst_sig(fn, tn)}
+        out[c] = {"name": v.get("name") or "", "foreign_net": fn, "trust_net": tn, "total_net": tt, "dealer_net": v.get("dealer_net"),
+                  "signal": _inst_sig(fn, tn)}
     return out
 
 

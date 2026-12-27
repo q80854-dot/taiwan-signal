@@ -17,6 +17,8 @@ from typing import Dict, List, Optional, Tuple
 
 import requests
 
+import inst_dealer
+
 logger = logging.getLogger(__name__)
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanSignal/1.0)", "Accept": "application/json"}
 _cache: Dict[str, Dict] = {}
@@ -355,7 +357,7 @@ def _tpex_inst_map() -> Dict[str, Dict]:
 
 
 def chips(code: str, market: Optional[str] = None) -> Optional[Dict]:
-    """上市：資料庫裡每天從證交所 T86 累積的逐日三大法人（股 → 張；自營＝合計－外資－投信）。
+    """上市：資料庫裡每天從證交所 T86 累積的逐日三大法人（股 → 張；自營商算法見 inst_dealer）。
     上櫃：櫃買中心 tpex_3insti_daily_trading（官方只給最新一日）。"""
     days: List[Dict] = []
     src = None
@@ -371,7 +373,7 @@ def chips(code: str, market: Optional[str] = None) -> Optional[Dict]:
                     continue
                 # inst_daily 存檔時已換算成「張」（data_fetcher T86 解析用 _lots）——不可再除以 1000（Codex 最終審查）
                 days.append({"date": str(r["trade_date"])[:10], "foreign": int(f), "trust": int(t),
-                             "dealer": int(tot - f - t), "total": int(tot)})
+                             "dealer": inst_dealer.of(r), "total": int(tot)})
             src = "本站逐日存檔（證交所 T86 為主）" if days else None
         except Exception as e:
             logger.warning(f"official_pack chips TSE {code}: {e}")

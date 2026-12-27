@@ -21,6 +21,8 @@ from typing import Dict, List, Optional
 
 import requests
 
+import inst_dealer
+
 logger = logging.getLogger(__name__)
 FINMIND_URL = "https://api.finmindtrade.com/api/v4/data"
 _TTL = 24 * 3600
@@ -553,9 +555,9 @@ def institutional(code: str, days: int = 30) -> Optional[list]:
         total = foreign + legs.get("foreign_dealer", 0.0) + trust + dealer
         dealer = dealer + legs.get("foreign_dealer", 0.0)   # 與 T86 同口徑：自營商＝合計−外資−投信（含外資自營商）
         _t, _fo, _tr = _lots(total), _lots(foreign), _lots(trust)
-        # 自營商與 T86 同算法：合計張數−外資張數−投信張數（逐日混用來源時期間合計才一致；Codex #295 第 25 輪）
+        # 自營商與 T86 同算法（inst_dealer：股數相減後換張；逐日混用來源時期間合計才一致）
         row = {"date": str(d)[:10], "foreign": _fo, "trust": _tr,
-               "dealer": (_t - _fo - _tr) if None not in (_t, _fo, _tr) else None, "total": _t}
+               "dealer": inst_dealer.from_shares(total, foreign, trust), "total": _t}
         if any(v is None for v in row.values()):
             continue
         out.append(row)

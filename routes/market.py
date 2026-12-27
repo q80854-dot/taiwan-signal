@@ -369,6 +369,7 @@ def api_market_inst_flow_sectors():
         if _c["v"] is not None and _c["key"] == days and _t.time() - _c["t"] < 300:
             return jsonify(_c["v"])
         try:
+            import inst_dealer
             from state_store import store
             from stock_universe import build_full_universe
             dates = store.get_inst_dates(limit=days)      # 新到舊
@@ -392,17 +393,18 @@ def api_market_inst_flow_sectors():
             agg = {}
             for r in rows:
                 sec = sect.get(r["code"], "其他")
-                a = agg.setdefault(sec, {"foreign": 0, "trust": 0, "total": 0, "codes": set()})
+                a = agg.setdefault(sec, {"foreign": 0, "trust": 0, "dealer": 0, "total": 0, "codes": set()})
                 a["foreign"] += int(r.get("foreign_net") or 0)
                 a["trust"] += int(r.get("trust_net") or 0)
                 a["total"] += int(r.get("total_net") or 0)
+                a["dealer"] += inst_dealer.of(r) or 0
                 a["codes"].add(r["code"])
             sectors = []
             for sec, v in agg.items():
                 if sec == "其他" or len(v["codes"]) < 3:      # 分類不明或樣本太少不畫，避免誤導
                     continue
                 sectors.append({"sector": sec, "foreign": v["foreign"], "trust": v["trust"],
-                                "dealer": v["total"] - v["foreign"] - v["trust"], "total": v["total"],
+                                "dealer": v["dealer"], "total": v["total"],
                                 "n": len(v["codes"])})
             sectors.sort(key=lambda x: x["foreign"], reverse=True)   # 以外資淨額排序（主力資金流向）
             resp = {"days": days, "dates": dates, "latest_date": dates[0], "unit": "張",

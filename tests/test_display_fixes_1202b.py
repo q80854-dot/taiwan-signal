@@ -701,14 +701,14 @@ def test_finmind_inst_falls_back_to_v1_cache_without_dealer(monkeypatch):
 
 
 def test_dealer_derived_like_t86(monkeypatch):
-    """自營商＝合計張數−外資張數−投信張數（與 T86 同算法；Codex #295 第 25 輪）。"""
+    """自營商與 T86 同算法（inst_dealer）：股數相減後才換張，不用已進位的張數相減（12/27）。"""
     import finmind_data as fd
     rows = [{"date": "2026-11-27", "name": n, "buy": b, "sell": s} for n, b, s in
             (("Foreign_Investor", 400, 0), ("Investment_Trust", 0, 0), ("Dealer_self", 600, 0), ("Dealer_Hedging", 0, 200),
              ("Foreign_Dealer_Self", 0, 0))]
     monkeypatch.setattr(fd, "fm_get", lambda *a, **k: {"ok": True, "rows": rows, "stale": False})
     d = fd.sec_chips("2330")["days"][0]
-    assert d["total"] == 1 and d["foreign"] == 0 and d["dealer"] == 1     # 800 股合計＝1 張；1−0−0＝1
+    assert d["total"] == 1 and d["foreign"] == 0 and d["dealer"] == 0     # 自營 400 股＝0 張（張數相減 1−0−0 會多出 1 張）
 
 
 def test_inst_window_sum_requires_consecutive_trading_days(monkeypatch):
