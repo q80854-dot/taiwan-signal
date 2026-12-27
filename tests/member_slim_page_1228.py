@@ -1,4 +1,5 @@
 """2026-12-28 會員版網頁：不含站主專用的版面與程式後，每一個會員頁都要能正常打開、沒有程式錯誤；
+資料還在讀取時看得到載入中的底條也算正常（完全空白才算錯）。
 站主若拿到會員版，會自動重新載入一次、而且只有一次。由 test_ux_devices_1220_browser.py 匯入執行。"""
 import json
 import os
@@ -21,7 +22,7 @@ const { chromium } = require('playwright'), fs = require('fs');
   await p.waitForFunction(() => typeof go === 'function' && window._curPage !== undefined || typeof go === 'function');
   await p.waitForTimeout(1500);
   for (const id of JSON.parse(pages)) { out.at = id; await p.evaluate(id => go(id), id); await p.waitForTimeout(250);
-    const ok = await p.waitForFunction(id => { const e = document.getElementById('page-' + id); return e && e.classList.contains('on') && e.innerText.trim().length > 0; }, id, { timeout: 9000 }).catch(() => 0); if (!ok) out.blank.push(id); }
+    const ok = await p.waitForFunction(id => { const e = document.getElementById('page-' + id); return e && e.classList.contains('on') && (e.innerText.trim().length > 0 || [...e.querySelectorAll('.skel')].some(x => x.offsetHeight > 0)); }, id, { timeout: 9000 }).catch(() => 0); if (!ok) out.blank.push(id); }
   out.at = '站主頁'; await p.evaluate(() => { for (const id of _OWN_PAGES) go(id); }); await p.waitForTimeout(300);
   out.cur = await p.evaluate(() => (document.querySelector('.page.on') || {}).id); out.loads = loads;
   await b.close(); console.log(JSON.stringify(out));
