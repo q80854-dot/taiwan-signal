@@ -18,6 +18,7 @@ ADDED_AFTER_SPLIT = [
     ["/.well-known/tdmrep.json", ["GET", "HEAD", "OPTIONS"], "tdmrep_json"],   # 12/26 文字與資料探勘權利保留宣告
     ["/apple-touch-icon-precomposed.png", ["GET", "HEAD", "OPTIONS"], "apple_touch_icon"],   # 12/06 iOS 主畫面圖示
     ["/apple-touch-icon.png", ["GET", "HEAD", "OPTIONS"], "apple_touch_icon"],
+    ["/hero/<name>", ["GET", "HEAD", "OPTIONS"], "hero_image"],   # 12/28 未登入頁首屏圖
     ["/api/admin/security/headers", ["GET", "HEAD", "OPTIONS"], "api_admin_security_headers"],   # 12/27 連線診斷（站主）
     ["/api/admin/security/learn", ["OPTIONS", "POST"], "api_admin_security_learn"],   # 12/27 自我檢查與學習（站主）
     ["/api/diagnostics/proxy_headers", ["GET", "HEAD", "OPTIONS"], "diagnostics_proxy_headers"],   # 12/06 SEC-02 站主唯讀診斷

@@ -145,6 +145,7 @@
  "GET /favicon.ico": "public",
  "GET /health": "public",
  "GET /healthz": "public",
+ "GET /hero/<name>": "public",
  "GET /manifest.webmanifest": "public",
  "GET /op/<tok>": "public",
  "GET /privacy": "public",
