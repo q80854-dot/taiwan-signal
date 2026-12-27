@@ -65,7 +65,7 @@ def test_fin_tab_financing_cashflow_no_zero_fill():
 def test_timeline_has_meeting_announcements():
     """法說會、股東會由公告標題認出（實際執行見 test_stock_ui_1227）。"""
     i = HTML.index("function rsEventC()")
-    seg = HTML[i:HTML.index("function rsPe()", i)]
+    seg = HTML[i:HTML.index("function rsVal()", i)]
     assert "法說會" in seg and "股東會" in seg and "d.announcements" in seg
 
 
