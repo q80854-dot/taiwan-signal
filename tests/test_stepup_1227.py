@@ -318,7 +318,7 @@ OPS = [("POST", ACT, {"action": a}) for a in sorted(security_center.TWO_STEP)] +
     ("POST", "/api/admin/members/delete", {"sub": "x"}), ("POST", "/api/admin/notify_prefs", {}),
     ("POST", "/api/learning/promote", {"config_id": "a", "evaluation_id": "b"}),
     ("POST", "/api/admin/crawler/decide", {"id": "a1", "status": "approved"}),
-    ("GET", "/api/admin/challenger/export.csv", None), ("GET", "/api/admin/shadow/export.csv", None), ("GET", "/api/learning/backup", None)]
+    ("GET", "/api/admin/challenger/export.csv", None), ("GET", "/api/admin/shadow/export.csv", None), ("POST", "/api/learning/backup", {})]
 
 
 def test_every_listed_operation_is_blocked_without_the_phone(env):

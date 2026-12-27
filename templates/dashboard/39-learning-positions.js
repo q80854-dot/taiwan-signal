@@ -9,16 +9,16 @@ function lmProbRow(o,pre){
   if(!o||!['log_loss','pr_auc','pr_auc_base_rate','base_pr_auc'].some(k=>k in o))return '';   /* 舊後端沒有這些欄位：整列不顯示 */
   return '<div>'+(pre||'')+'Log loss '+lmFmt(o.log_loss)+'・'+lmPR(o)+('base_pr_auc' in o?'・規則分數 PR-AUC '+lmFmt(o.base_pr_auc):'')+'</div>';
 }
-async function lmCall(url){
+async function lmCall(url,post){
   const el=document.getElementById('lm-out');if(el)el.innerHTML='<div class="empty">計算中…</div>';
   try{
-    const r=await fetch(url,{cache:'no-store',headers:{'X-TS':'1'}});
+    const r=await fetch(url,{method:post?'POST':'GET',cache:'no-store',headers:{'X-TS':'1'}});
     if(r.status===401){adAuthed=false;adGate('login','登入已逾時，請重新登入。');return null;}
     const d=await r.json();if(d.error)throw new Error(d.error);return d;
   }catch(e){if(el)el.innerHTML='<div class="empty">失敗：'+esc2(e.message)+'</div>';return null;}
 }
 async function lmTrain(){
-  const d=await lmCall('/api/learning/train');if(!d)return;const el=document.getElementById('lm-out');
+  const d=await lmCall('/api/learning/train',1);if(!d)return;const el=document.getElementById('lm-out');
   if(!d.ok){el.innerHTML='<div class="empty">資料不足（'+lmFmt(d.n)+' 筆，需 '+lmFmt(d.min_samples)+' 筆）</div>';return;}
   el.innerHTML='<div>樣本 '+d.n+'（評估 '+lmFmt(d.n_eval)+'）・基準勝率 '+lmFmt(d.win_base_rate,'%')+'</div>'
     +'<div>模型 AUC <b>'+lmFmt(d.model_auc)+'</b>／規則基準 '+lmFmt(d.baseline_auc_rule_score)+'（提升 '+lmFmt(d.auc_lift)+'）・Brier '+lmFmt(d.brier)+'</div>'
@@ -91,7 +91,7 @@ async function lmExperiments(){
   el.innerHTML='<div style="margin-bottom:6px">預登錄實驗（樣本外起點 '+safe(d.oos_start||'—')+'；只評估、不改正式訊號、不自動採用）</div>'+lmExpTable(d);
 }
 async function lmCompete(){
-  const d=await lmCall('/api/learning/compete');if(!d)return;const el=document.getElementById('lm-out');
+  const d=await lmCall('/api/learning/compete',1);if(!d)return;const el=document.getElementById('lm-out');
   if(!d.ok){el.innerHTML='<div class="empty">資料不足</div>';return;}
   el.innerHTML='<div style="margin-bottom:6px">多模型競賽（樣本 '+d.n+'、評估 '+lmFmt(d.n_eval)+'、規則基準 AUC '+lmFmt(d.baseline_auc_rule_score)+'）</div>'
     +'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>#</th><th>模型</th><th>AUC</th><th>vs 基準</th><th>Brier</th><th>特徵數</th></tr></thead><tbody>'

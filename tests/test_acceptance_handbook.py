@@ -33,13 +33,13 @@ def _login(c, sub="tester", email="tester@example.com"):
 # ═══════════════════════════ A. API 安全 ═══════════════════════════
 def test_anon_admin_api_401(cl):
     """未登入呼叫管理 API → 401。"""
-    assert cl.get("/api/learning/train").status_code == 401
+    assert cl.post("/api/learning/train", headers={"X-TS": "1"}).status_code == 401
 
 
 def test_member_admin_api_403(cl):
     """一般會員（非站主）呼叫管理 API → 403。"""
     _login(cl, email="tester@example.com")
-    assert cl.get("/api/learning/train").status_code == 403
+    assert cl.post("/api/learning/train", headers={"X-TS": "1"}).status_code == 403
 
 
 def test_forged_admin_cookie_rejected(monkeypatch):

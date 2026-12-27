@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402  由 app.py 後段匯入；app 已在 sys.modules（見 app.py 的 setdefault）
 from flask import g, jsonify, request
 
-__all__ = ['api_admin_manual_import', 'api_admin_deliveries', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_diag', 'api_admin_security', 'api_admin_security_act']
+__all__ = ['api_admin_manual_import', 'api_admin_deliveries', 'api_admin_jobs', 'api_admin_perf', 'api_admin_status', 'api_admin_login', 'api_admin_ping', 'api_admin_logout', 'api_admin_shadow', 'api_admin_tools', 'api_admin_tools_run', 'api_admin_challenger', 'api_admin_challenger_export', 'api_admin_export', 'api_admin_health_watch', 'api_admin_health_watch_run', 'api_admin_notify_prefs', 'api_admin_backup_verify', 'api_admin_ops', 'api_admin_data_gaps', 'api_admin_delivery_resend', 'api_admin_crawler', 'api_admin_crawler_feedback', 'api_admin_crawler_decide', 'api_admin_crawler_diag', 'api_admin_security', 'api_admin_security_act']
 
 
 def _body():
@@ -377,18 +377,24 @@ def api_admin_export():
 @_core.members.owner_required
 @_core.admin_auth.admin_required
 def api_admin_health_watch():
-    """站主：健檢主動告警的最近狀態；?run=1 可立即跑一次健檢（異常時會依節流規則發 Telegram，供測試）。"""
+    """站主：健檢主動告警的最近狀態（只讀；立即執行一次是下面的 POST）。"""
     try:
         from state_store import store
-        if request.args.get("run") == "1":
-            if request.headers.get("X-TS") != "1":     # 2026-12-03 資安稽核：會發告警的動作要求自訂標頭
-                return jsonify({"error": "需要由網站按鈕觸發"}), 403
-            return jsonify({"ran": True, "result": _core.job_health_watch(),
-                            "state": store.get_meta(_core._HEALTH_WATCH_KEY)})
         return jsonify({"ran": False, "state": store.get_meta(_core._HEALTH_WATCH_KEY),
                         "note": "每交易日 09:17／13:17／17:17（台北）自動健檢；異常會主動 Telegram 通知站主。"})
     except Exception as e:
         _core.logger.error(f"api_admin_health_watch: {e}", exc_info=True); return jsonify({"error": "無法讀取健檢狀態"}), 500
+
+
+@_core.app.route("/api/admin/health_watch", methods=["POST"])
+@_core.owner_action("health_watch_run")
+def api_admin_health_watch_run():
+    """站主：立即跑一次健檢（異常時會依節流規則發 Telegram）。12/27 從 GET ?run=1 改成 POST，並留站主操作紀錄。"""
+    try:
+        from state_store import store
+        return jsonify({"ran": True, "result": _core.job_health_watch(), "state": store.get_meta(_core._HEALTH_WATCH_KEY)})
+    except Exception as e:
+        _core.logger.error(f"api_admin_health_watch_run: {e}", exc_info=True); return jsonify({"error": "健檢沒有完成，請稍後再試"}), 500
 
 
 @_core.app.route("/api/admin/notify_prefs", methods=["GET", "POST"])

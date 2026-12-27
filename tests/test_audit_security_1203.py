@@ -59,7 +59,7 @@ def test_webhook_set_only_own_host(monkeypatch):
     assert r.status_code == 200 and called
 
 
-# ── 會寫入／發告警的 GET 要求 X-TS ──
+# ── 會寫入／發告警的站主動作要求 X-TS（12/27 起一律是 POST） ──
 @pytest.fixture()
 def owner(monkeypatch):
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "cid.apps.googleusercontent.com")
@@ -75,21 +75,23 @@ def owner(monkeypatch):
 
 
 @pytest.mark.parametrize("path", ["/api/learning/train", "/api/learning/backup", "/api/learning/compete",
-                                  "/api/admin/health_watch?run=1"])
-def test_side_effect_get_requires_header(owner, monkeypatch, path):
+                                  "/api/admin/health_watch"])
+def test_side_effect_action_requires_header(owner, monkeypatch, path):
     import learning_model
     monkeypatch.setattr(learning_model, "train_and_eval", lambda: pytest.fail("不該執行"))
     monkeypatch.setattr(learning_model, "run_competition", lambda: pytest.fail("不該執行"))
     monkeypatch.setattr(app_module, "job_learning_backup", lambda send=False: pytest.fail("不該執行"))
     monkeypatch.setattr(app_module, "job_health_watch", lambda: pytest.fail("不該執行"))
-    assert owner.get(path).status_code == 403
+    assert owner.post(path).status_code == 403
+    r = owner.get(path + "?run=1", headers={"X-TS": "1"})      # 開網址不會執行
+    assert r.status_code == (200 if path.endswith("health_watch") else 405)
 
 
 def test_frontend_sends_header_for_side_effect_calls():
     html = open(os.path.join(ROOT, "templates", "dashboard.html"), encoding="utf-8").read()
-    i = html.index("async function lmCall(url)")
+    i = html.index("async function lmCall(url,post)")
     assert "'X-TS':'1'" in html[i:i + 400]
-    assert "fetch('/api/admin/health_watch?run=1',{cache:'no-store',headers:{'X-TS':'1'}})" in html
+    assert "fetch('/api/admin/health_watch',{method:'POST',cache:'no-store',headers:{'X-TS':'1'}})" in html
 
 
 # ── AI 財報整理產生上限 ──
@@ -136,8 +138,8 @@ def test_index_error_page_does_not_leak_exception():
     assert "{e}" not in src[i + 40:i + 600]
 
 
-def test_side_effect_get_with_header_runs(owner, monkeypatch):
+def test_side_effect_action_with_header_runs(owner, monkeypatch):
     ran = []
     monkeypatch.setattr(app_module, "job_health_watch", lambda: ran.append(1) or {"ok": True})
-    r = owner.get("/api/admin/health_watch?run=1", headers={"X-TS": "1"})
+    r = owner.post("/api/admin/health_watch", headers={"X-TS": "1"})
     assert r.status_code == 200 and ran                  # 證明上面的 403 來自標頭檢查，不是權限
