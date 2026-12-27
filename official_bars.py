@@ -534,6 +534,7 @@ def backfill_step() -> Dict:
     if status == "ok":
         m.update(fails=0, saved=m["saved"] + 1)
         m["skip"].pop(key, None)
+        logger.info(f"official_bars 回補：{market} {day} {got}（{len(rows)} 檔；今晚第 {m['used']} 次）")
     else:
         m["skip"][key] = m["skip"].get(key, 0) + (0 if status in ("blocked", "error") else 1)      # 連不上不算那一天的問題
         m["fails"] = m["fails"] + (0 if status == "empty" else 1)
