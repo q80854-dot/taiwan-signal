@@ -12,6 +12,11 @@ _cfg.SYSTEM["db_path"] = os.environ["DB_PATH"]
 os.environ["OWNER_EMAILS"] = "owner-default@example.test"
 # 2026-12-08：盤中快照的鉅亨網備援預設關閉（測試不連外網）；要測鉅亨的測試自己 setenv CNYES_FALLBACK=1 並替換抓取函式
 os.environ["CNYES_FALLBACK"] = "0"
+# 2026-12-27：測試一律不連外網。原本漏了替換抓取函式的測試，在 CI 上會真的去連外部網站、等到逾時（單一測試最久 60 秒），
+# 結果也跟著對方的狀態變。這裡把代理指到本機沒有人聽的埠：requests、urllib、curl 都立刻連線失敗；連本機的測試伺服器不受影響。
+for _k in ("http_proxy", "https_proxy", "all_proxy"):
+    os.environ[_k] = os.environ[_k.upper()] = "http://127.0.0.1:9"
+os.environ["no_proxy"] = os.environ["NO_PROXY"] = "127.0.0.1,localhost,::1"
 
 
 import pytest

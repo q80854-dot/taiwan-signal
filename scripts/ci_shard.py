@@ -13,14 +13,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # 以 _have_playwright 決定略過的測試檔＝需要瀏覽器
 _BROWSER = re.compile(r"(skipif\(not |if not )_have_playwright\(\)")
 DEFAULT = 0.4
-WEIGHT = {        # 2026-12-27 本機實測；pytest 工作沒有瀏覽器，那幾個檔案會略過，不用列
-    "pytest": {"test_perf_load_1220.py": 157, "test_display_fixes_1202b.py": 22, "test_data_reliability_1204.py": 16,
-               "test_attack_sim.py": 15, "test_landing_p1b.py": 13, "test_upgrade_1221_load.py": 10,
-               "test_review_fix_1204b.py": 9, "test_privacy_planb_1206.py": 7, "test_members.py": 6, "test_p2sec_1206.py": 6,
-               "test_google_only_1226.py": 6, "test_exit_study.py": 5, "test_p0lease_1206.py": 5, "test_monitoring_1201.py": 5},
-    "browser": {"test_design_polish_1220_browser.py": 72, "test_ux_devices_1220_browser.py": 31,
+WEIGHT = {        # 2026-12-27 實測（單檔執行、不連外網）；pytest 工作沒有瀏覽器，那幾個檔案會略過，不用列
+    "pytest": {"test_perf_load_1220.py": 157, "test_landing_p1b.py": 50, "test_display_fixes_1202b.py": 45,
+               "test_rank_phase_1203.py": 30, "test_review_fix_1204b.py": 25, "test_p2sec_1206.py": 22,
+               "test_privacy_internal_1203.py": 19, "test_material_news_1130.py": 16, "test_data_reliability_1204.py": 16,
+               "test_attack_sim.py": 15, "test_upgrade_1221_load.py": 10, "test_finmind_data.py": 7,
+               "test_privacy_audit_1203.py": 7, "test_google_only_1226.py": 6, "test_exit_study.py": 6,
+               "test_monitoring_1201.py": 5, "test_lm_audit_1220.py": 5, "test_rs_study.py": 4},
+    "browser": {"test_design_polish_1220_browser.py": 72, "test_landing_browser.py": 68, "test_ux_devices_1220_browser.py": 31,
                 "test_ui_audit_1220_browser.py": 26, "test_landing_requests_1206.py": 19, "test_u03_b7_1220.py": 17,
-                "test_radar_1220_browser.py": 6, "test_landing_browser.py": 5, "test_research_browser.py": 3},
+                "test_radar_1220_browser.py": 6, "test_research_browser.py": 3},
 }
 
 
