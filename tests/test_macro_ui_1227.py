@@ -1,0 +1,101 @@
+"""2026-12-27 市場環境：總經小卡、殖利率曲線、詳細面板、「現在的環境」的顯示規則。"""
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+
+import pytest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+DASH = ROOT / "templates" / "dashboard"
+MAC = (DASH / "34b-macro.js").read_text(encoding="utf-8")
+MKT = (DASH / "34-radar-market.js").read_text(encoding="utf-8")
+V5 = (DASH / "35-research-v5.js").read_text(encoding="utf-8")
+CSS = (DASH / "15j-style-macro.html").read_text(encoding="utf-8")
+
+
+def _js(expr, d=None, setup=""):
+    """只載入純函式與常數；畫面元素不存在。now＝2026-12-27 台北。"""
+    if not shutil.which("node"):
+        pytest.skip("no node")
+    v5 = "\n".join(x for x in V5.splitlines() if re.match(r"const v5(E|F|S|SP|Num|C|Empty|Md)=|function v5(Card|Num)\(", x))
+    m = "\n".join(x for x in MKT.splitlines()[:12] if x.startswith(("const x7Wk", "const x7Today", "const x7Add")))
+    m += "\n" + "\n".join(x for x in MKT.splitlines() if x.startswith(("const C9_FOMC=", "const C16_CBC=", "const c16Md=")))
+    js = ("Date.now=()=>Date.parse('2026-12-27T04:00:00Z');const window={addEventListener(){}},document={documentElement:{classList:{contains:()=>globalThis.OWN||false}}};"
+          "const escH=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\"/g,'&quot;'),safeU=u=>/^https?:/.test(u)?u:'#';"
+          + v5 + "\n" + m + "\n" + MAC + f"\n_mac.d={json.dumps(d)};{setup}\nconsole.log(JSON.stringify({expr}));")
+    r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr[-1500:]
+    return json.loads(r.stdout)
+
+
+def _e(**k):
+    e = {"name": "x", "unit": "%", "freq": "M", "digits": 2, "period": "2026-11", "value": 2.53, "prev": 2.35, "prev_period": "2026-10",
+         "spark": [["2026-09", 2.76], ["2026-10", 2.35], ["2026-11", 2.53]], "source": "行政院主計總處", "source_url": "https://data.gov.tw/dataset/6019",
+         "fetched_at": 1798300000, "stale": False}
+    e.update(k)
+    return e
+
+
+def test_cards_show_value_change_period():
+    s = {"tw_cpi_yoy": _e(), "fed_target": _e(freq="S", period="2026-12-23", since="2026-12-10", value=4.25, low=4.0, prev=4.0,
+                                             spark=[["2021-12-27", 0.25], ["2026-12-10", 4.25]]),
+         "tw_signal": _e(unit="分", digits=0, period="2026-10", value=40, prev=41, light="紅", spark=[["2026-09", 41, "紅"], ["2026-10", 40, "紅"]])}
+    a = _js("[macCard('tw_cpi_yoy'),macCard('fed_target'),macCard('tw_signal')]", {"series": s})
+    assert "2.53%" in a[0] and "較前月 +0.18 百分點" in a[0] and "11 月資料" in a[0] and 'class="mac-ref"' in a[0]     # 2% 參考線
+    assert "4.00–4.25%" in a[1] and "12/10 起" in a[1] and "下次 1/28" in a[1]
+    assert "紅燈" in a[2] and "較前月 −1 分" in a[2]
+    for h in a:
+        assert h.startswith('<button type="button"') and "aria-label=" in h and not re.search(r'class="(up|down)"', h)      # 不套漲跌色
+
+
+def test_missing_value_keeps_the_card():
+    h = _js("macCards()", {"series": {"tw_cpi_yoy": _e(value=None, prev=None, period=None, spark=[])}})
+    assert h.count('class="mac-c"') == 8 and h.count("尚未取得") >= 8 and "NaN" not in h and "undefined" not in h
+    assert "總經資料這次沒有載入" in _js("macCards()", None) and _js("macCards()", None).count('class="mac-c"') == 8
+
+
+def test_cbc_rate_not_confirmed_shows_dash():
+    h = _js("macCard('cbc_rate')", {"series": {"cbc_rate": _e(freq="S", digits=3, value=None, last_known=2.125, prev=2.0, pending="2027-03-18", since="2026-12-18", period="2026-12-18")}})
+    assert "<b>—</b>" in h and "待確認 3/18 會議決議" in h and "上次 2.125%" in h
+
+
+def test_curve_shape_labels_and_missing_lines():
+    assert _js("[-0.01,0,0.5,0.51,null].map(macShape)") == ["倒掛", "平坦", "平坦", "正斜率", "—"]
+    c = {"tenors": ["3 個月", "2 年", "5 年", "10 年", "30 年"], "now": {"date": "2026-12-24", "v": [4.46, 4.85, 4.86, 5.04, 5.43]},
+         "m1": {"date": "2026-11-24", "v": [4.36, 4.63, 4.69, 4.91, 5.3]}, "y1": None, "spread": ["2026-12-24", 0.58], "spread_y1": [["2026-11-24", 0.55], ["2026-12-24", 0.58]]}
+    h = _js("macCurve()", {"series": {}, "curve": c})
+    assert "+0.58 個百分點" in h and "正斜率" in h and "11/24" in h and "較早日期的資料尚未取得" in h
+    assert "不能拿來預測哪一天" in h
+    assert "殖利率資料尚未取得" in _js("macCurve()", {"series": {}, "curve": None})
+
+
+def test_history_ranges_and_year_ago():
+    pts = [[f"{y}-{m:02d}", y - 2000 + m / 10] for y in range(2015, 2027) for m in range(1, 13)][:-1]
+    e = json.dumps(_e(points=pts, value=pts[-1][1]))
+    r = _js(f"(()=>{{const e={e};return [macCut(e,1).length,macCut(e,5)[0][0],macCut(e,0).length,macYa(e),macRngs(e).map(x=>x[0])]}})()")
+    assert r == [13, "2021-11", len(pts), ["2025-11", 25 + 1.1], [1, 5, 0]]
+    s = json.dumps(_e(freq="S", period="2026-12-23", since="2026-12-10", value=4.25, points=[["2021-12-01", 0.25], ["2025-12-11", 3.75], ["2026-12-10", 4.25]]))
+    r = _js(f"(()=>{{const e={s};return [macCut(e,1),macYa(e)]}})()")
+    assert r == [[["2025-12-23", 3.75], ["2026-12-10", 4.25]], ["2025-12-11", 3.75]]
+    d = json.dumps(_e(freq="D", period="2026-12-24", points=[["2025-11-01", 4.0], ["2026-12-24", 5.0]]))
+    assert _js(f"macYa({d})") is None                        # 一年前那幾天沒有資料，不拿更早的代替
+
+
+def test_axis_ticks_cover_range():
+    for lo, hi in ((0, 4.9), (3.7, 4.3), (31.1, 33.3), (1.18, 2.2), (0, 44)):
+        t = _js(f"macTicks({lo},{hi})")["t"]
+        assert 2 <= len(t) <= 6 and all(lo - 1e-6 <= x <= hi + 1e-6 for x in t)
+
+
+def test_panel_accessibility_and_no_forecast():
+    assert "aria-modal" in MAC and "Escape" in MAC and "macKey" in MAC
+    assert "市場預測值沒有可公開使用的來源，這裡只和前值比較" in MAC
+    assert "requestAnimationFrame" not in MAC and "_error" not in MAC and "<!--" not in MAC
+    assert "prefers-reduced-motion" in CSS
+
+
+def test_no_prediction_or_advice_words():
+    for w in ("預期", "可望", "將會", "適合買", "適合進場", "看好", "看壞", "優於"):
+        assert w not in MAC, w
