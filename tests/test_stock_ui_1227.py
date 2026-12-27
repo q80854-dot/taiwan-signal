@@ -234,12 +234,16 @@ def test_next_revenue_deadline():
 # ── P1-2 頁首 ──
 def test_header_three_numbers():
     pz = {"median_pe": 24.6}
-    h = run("text(rsHead3(_v5.d,'1 張','2 億',66))", _set(peers=pz, valuation={"pe": 21.4, "yield_pct": 2.35}))
-    assert "成交量" in h and "21.4" in h and "中位 24.6" in h and "殖利率" in h
-    h = run("text(rsHead3(_v5.d,'1 張','2 億',66))", _set(valuation={"pe": None}, info={"code": "0050"}))
-    assert "成交值" in h and "52 週位置" in h and "本益比" not in h
+    pre = "globalThis.matchMedia=window.matchMedia=()=>({matches:true});"
+    h = run("text(stStatC({mt:'12/24 收盤',I:[]}))", pre + _set(peers=pz, valuation={"pe": 21.4, "yield_pct": 2.35}))
+    assert "行情與估值" in h and "本益比 21.4" in h and "殖利率 2.35%" in h                    # 手機收合時的一行重點
+    h = run("text(stStatC({mt:'',I:[]}))", pre + _set(valuation={"pe": None, "yield_pct": 2.35}, info={"code": "0050"}))
+    assert "殖利率" in h and "本益比" not in h
+    # 同業中位只有一個來源：位置圖有就用位置圖那一組
+    assert run("rsPmed()", _set(peers={"median_pe": 24.6, "pe_q": [5, 10, 20, 30, 80, 400]})) == 20
+    assert run("rsPmed()", _set(peers=pz)) == 24.6
     s = dashboard_part("35b-research-v5-data.js")
-    assert "規模<b>" not in s and "${_own?`<div class=\"o-stat\">掃描池" in s
+    assert "規模<b>" not in s and "...(_own?[['掃描池'" in s
 
 
 def test_header_pe_same_as_card():
@@ -290,8 +294,8 @@ def test_owner_is_told_when_revenue_history_failed():
 
 def test_overview_marks_reused_holder_data():
     dp = {"big_pct": 84.1, "date": "20261225"}
-    assert "（12/25）" in run("rsFlowMini()", _set(dispersion=dp))
-    assert "（12/25，沿用前次）" in run("rsFlowMini()", _set(dispersion=dict(dp, stale=True)))
+    assert "（12/25）" in run("stFlowL()", _set(dispersion=dp))
+    assert "（12/25，沿用前次）" in run("stFlowL()", _set(dispersion=dict(dp, stale=True)))
 
 
 # ── Codex 複查 10 項（12/27） ──
@@ -394,13 +398,13 @@ def test_c4_streak_sum_only_over_continuous_detail():
 
 def test_c5_lagging_flow_is_dated_not_called_today():
     pre = _set(inst=_flow([("2026-12-21", 5), ("2026-12-22", 0)], latest_market_date="2026-12-24"))
-    r = run("[text(rsFlowC()),text(rsFlowMini())]", pre)
+    r = run("[text(rsFlowC()),text(stFlowL())]", pre)
     for t in r:
         assert "該日持平" in t and "今日持平" not in t and "資料到 12/22（落後，市場已到 12/24）" in t
-    same = run("text(rsFlowMini())", _set(inst=_flow([("2026-12-24", 0)], latest_market_date="2026-12-24")))
+    same = run("text(stFlowL())", _set(inst=_flow([("2026-12-24", 0)], latest_market_date="2026-12-24")))
     assert "市場已到" not in same
     st = {"chips": {"stale": True, "days": _inst()[:2]}}
-    assert run("[rsFlowC(),rsFlowMini()].every(x=>x.includes('部分沿用前次取得的資料'))", _set(fm=st)) is True
+    assert run("[rsFlowC(),stFlowL()].every(x=>x.includes('部分沿用前次取得的資料'))", _set(fm=st)) is True
 
 
 def test_c5_backend_keeps_market_latest_date(monkeypatch):
