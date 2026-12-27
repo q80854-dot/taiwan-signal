@@ -12,7 +12,7 @@ if "app" not in _sys.modules:   # 先匯入本模組會讓 app 載入到一半�
 import app as _core  # noqa: E402
 from flask import jsonify, request
 
-__all__ = ['api_etf', 'api_macro', 'api_macro_history', 'api_world', 'api_econ_calendar', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener']
+__all__ = ['api_etf', 'api_macro', 'api_macro_history', 'api_world', 'api_econ_calendar', 'api_calendar_feed', 'api_calendar_history', 'api_market', 'api_index_history', 'api_market_turnover', 'api_universe', 'api_market_breadth', 'api_market_index_contrib', 'api_market_sectors', 'api_market_rankings', 'api_market_inst_rank', 'api_market_inst_flow', 'api_market_inst_flow_sectors', 'api_market_inst_streak', 'api_quotes_live', 'api_quote', 'api_intraday_overview', 'api_intraday_series', 'api_intraday_kline', 'api_taifex', 'api_market_extras', 'api_quote_status', 'api_analysis_foreign_flow', 'api_calendar', 'api_screener']
 
 
 @_core.app.route("/api/world")
@@ -862,6 +862,54 @@ def api_calendar():
         return jsonify({"ex": ex, "watch": wt, "revenue": rv, "holidays": hol, "conferences": conf})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+@_core.app.route("/api/calendar/feed")
+def api_calendar_feed():
+    """財經日曆（12/27）：排程已存好的事件，請求中不連外。mine 依目前登入者自己的自選股逐人計算，所以不進任何共用快取。"""
+    from datetime import timedelta
+    try:
+        import calendar_store as cs
+        import members
+        now = cs._now()
+        try:
+            a = _core.datetime.strptime(request.args["from"], "%Y-%m-%d") if request.args.get("from") else None
+            b = _core.datetime.strptime(request.args["to"], "%Y-%m-%d") if request.args.get("to") else None
+        except ValueError:
+            return jsonify({"error": "日期格式要是 YYYY-MM-DD"}), 400
+        a = a or (_core.datetime(now.year, now.month, now.day) if not b else b - timedelta(days=13))
+        b = b or a + timedelta(days=13)
+        if not 0 <= (b - a).days < cs.MAX_DAYS:
+            return jsonify({"error": f"一次最多查 {cs.MAX_DAYS} 天，而且結束日不能早於開始日"}), 400
+        codes = members.viewer_watch_codes()
+        d = cs.feed(a.strftime("%Y-%m-%d"), b.strftime("%Y-%m-%d"), codes or set(), now)
+        _core._no_resp_cache()
+        if d is None:
+            return jsonify({"error": "財經日曆暫時讀不到，請稍後再試", "load_failed": True}), 503
+        if codes is None:                       # 自選股讀不到：事件照給，但不可讓畫面以為「沒有相關」
+            d["mine_unavailable"] = True
+        r = jsonify(d)
+        r.headers["Cache-Control"] = "private, no-store"
+        return r
+    except Exception as e:
+        _core.logger.warning(f"api_calendar_feed: {type(e).__name__}: {str(e)[:150]}")
+        return jsonify({"error": "財經日曆暫時讀不到，請稍後再試", "load_failed": True}), 500
+
+
+@_core.app.route("/api/calendar/history")
+def api_calendar_history():
+    """財經日曆單一指標的最近幾期（12/27）；沒有這個鍵回 404。"""
+    try:
+        import calendar_store as cs
+        d = cs.history(str(request.args.get("key") or "")[:40])
+        if d is None or (d and not d["points"]):
+            return jsonify({"error": "歷史數值暫時讀不到，請稍後再試", "load_failed": True}), 503
+        if not d:
+            return jsonify({"error": "沒有這個指標"}), 404
+        return jsonify(d)
+    except Exception as e:
+        _core.logger.warning(f"api_calendar_history: {type(e).__name__}: {str(e)[:150]}")
+        return jsonify({"error": "歷史數值暫時讀不到，請稍後再試", "load_failed": True}), 500
 
 
 @_core.app.route("/api/macro")

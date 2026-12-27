@@ -1086,6 +1086,25 @@ def owner_watch_codes() -> set:
         return set()
 
 
+def viewer_watch_codes():
+    """目前登入者自己的自選股代號（所有清單，大寫）；沒登入回空集合，讀取失敗回 None（呼叫端不可當成「沒有自選」）。
+    只查這個人的帳號編號；登入功能關閉的單人模式用站內自選股。"""
+    try:
+        from state_store import store
+        m = current_member()
+        if m:
+            ensure_tables()
+            with store._conn() as conn:
+                rows = conn.execute("SELECT DISTINCT code FROM member_watch WHERE sub=?", (m["sub"],)).fetchall()
+            return {str(dict(r)["code"]).upper() for r in rows if dict(r).get("code")}
+        if viewer_is_owner():
+            return {str(w.get("code") or str(w.get("ticker") or "").split(".")[0]).upper() for w in store.watchlist_get() or []} - {""}
+        return set()
+    except Exception as e:
+        logger.warning(f"viewer_watch_codes: {type(e).__name__}")
+        return None
+
+
 def _forbid():
     r = jsonify({"error": "此功能僅限站主使用", "forbidden": True})
     r.status_code = 403

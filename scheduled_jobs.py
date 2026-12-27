@@ -2835,6 +2835,25 @@ def job_macro_official(region: str = "", boot: bool = False):
         _job_failed_repeat("job_macro_official", e, within=3 * 86400)
 
 
+def job_calendar():
+    """12/27 財經日曆：每 5 分鐘看一次哪個來源該抓（各來源自己的時刻表在 calendar_sources.py），一次最多抓 4 個，沒有該抓的就不連外。
+    重啟後自動補抓過期的；失敗沿用上一批並逐次拉長重試間隔。不碰 MIS。連續拿不到或筆數異常才通知站主。"""
+    if _mem_hold("財經日曆"):
+        return
+    try:
+        import calendar_store
+        r = calendar_store.tick()
+        if r:
+            logger.info(f"財經日曆：{r}")
+            p = calendar_store.problems()
+            if p:
+                _alert_once("calendar_store:" + "|".join(x.split("（")[0][:40] for x in p)[:150],
+                            "財經日曆的資料需要處理：\n" + "\n".join("・" + x for x in p), "warning", ttl_sec=3 * 86400)
+    except Exception as e:
+        logger.warning(f"job_calendar: {type(e).__name__}: {e}")
+        _job_failed_repeat("job_calendar", e, within=7200)
+
+
 def job_etf_official(only: str = "", boot: bool = False):
     """12/27 ETF 官方淨值、費用、配息（投信投顧公會開放資料）。早上只抓淨值，晚上三份都抓；開機後只補超過 26 小時的。
     每天都跑（公會週末也會更新檔案），休市日內容沒變就只是核對一次。不碰 MIS、不用金鑰；失敗沿用上次的值，連續拿不到才通知站主。"""

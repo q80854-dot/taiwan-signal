@@ -1,0 +1,375 @@
+"""財經日曆的統一資料層（2026-12-27）：排程抓取、逐來源保存，網頁只讀已存的內容。
+
+/api/calendar/feed、/api/calendar/history 用。原則：
+- 每個來源各自抓、各自逾時、各自保存上一次成功的整批（meta `cal_src:<來源>`）；一個失敗不影響其他，失敗沿用上次內容並標 stale。
+- 只有排程（refresh）會連外；feed()／history() 只讀記憶體，記憶體沒有才讀資料庫一次。
+- 筆數或期數突然變少時不覆蓋上一批，記成失敗並通知站主。
+- 沒有的值就是 None，不補值、不推估。日期依規則推算的（結算、申報期限）在 detail.rule 寫明規則。
+- 只供顯示。event_filter、risk_manager、掃描仍用 calendar_events 原本的函式，本模組不改它們。
+
+來源的抓取與解析在 calendar_sources.py；依規則推算與程式登錄的日期在 calendar_rules.py。
+"""
+import logging
+import threading
+import time
+from datetime import date, datetime, timedelta, timezone
+from typing import Callable, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
+_TPE = timezone(timedelta(hours=8))
+META = "cal_src:"
+MAX_DAYS = 70                       # 一次最多查幾天
+BACK_DAYS, AHEAD_DAYS = 70, 180     # 整理好放在記憶體的範圍
+HIST_MAX = 24
+_RELOAD = 300                       # 秒：另一個程序寫入的資料最慢這麼久後讀到
+_REBUILD = 120                      # 秒：整理好的清單最多用多久
+CATS = ("macro", "cb", "ex", "conf", "agm", "ipo", "rev", "report", "fut", "hol", "index", "cap", "disp")
+COUNTRIES = ("TW", "US", "EU", "JP", "CN", "GB")
+
+_lock = threading.Lock()
+_run_lock = threading.Lock()
+_mem: Dict[str, Dict] = {}          # 來源 → {"at" 上次成功, "t" 上次嘗試, "ms", "n", "err", "fails", "rows", "series"}
+_state = {"loaded": False, "tried": 0.0, "rev": 0}
+_built: Dict = {}                   # {"at", "rev", "events", "series"}
+
+
+def _now() -> datetime:
+    return datetime.now(_TPE)
+
+
+def iso(ts: Optional[float]) -> Optional[str]:
+    return datetime.fromtimestamp(ts, _TPE).isoformat(timespec="seconds") if ts else None
+
+
+# ── 事件 ────────────────────────────────────────────────────────────────
+_BLANK = {"time": None, "tz_note": None, "country": "TW", "period": None, "imp": None, "prev": None, "est": None, "est_src": None,
+          "actual": None, "unit": "", "digits": 2, "prev_revised": None, "status": "scheduled", "code": None, "name": None,
+          "hist_key": None, "mine": False, "stale": False}
+
+
+def event(id: str, date: str, cat: str, title: str, source: Dict, detail: Optional[Dict] = None, **k) -> Dict:
+    """一筆事件；沒給的欄位用空值，鍵一律齊全。"""
+    e = {"id": id, "date": date, **_BLANK, "cat": cat, "title": title, "detail": detail or {},
+         "source": {"name": source.get("name") or "", "url": source.get("url") or "", "as_of": source.get("as_of")}}
+    e.update(k)
+    return e
+
+
+def _passed(e: Dict, now: datetime) -> bool:
+    """事件的時刻過了沒。沒有時刻的：當天結束才算過（央行「會後公布」這類當天還沒公布）。"""
+    today = now.strftime("%Y-%m-%d")
+    if e["date"] != today:
+        return e["date"] < today
+    return bool(e["time"]) and e["time"] <= now.strftime("%H:%M") and not (e["detail"] or {}).get("after_meeting")
+
+
+def _status(e: Dict, now: datetime) -> str:
+    if e["cat"] not in ("macro", "cb"):
+        return "released" if e["date"] < now.strftime("%Y-%m-%d") or _passed(e, now) else "scheduled"
+    if not _passed(e, now):
+        # 會後公布、沒有時刻的：當天已經拿到結果就算公布
+        return "released" if e["actual"] is not None and e["date"] == now.strftime("%Y-%m-%d") and not e["time"] else "scheduled"
+    return "released" if e["actual"] is not None or (e["detail"] or {}).get("no_value") else "awaiting"
+
+
+def _sort_key(e: Dict):
+    return (e["date"], e["time"] or "99:99", -(e["imp"] or 0), e["id"])
+
+
+# ── 保存與讀回 ──────────────────────────────────────────────────────────
+def load(force: bool = False) -> bool:
+    """從資料庫讀回各來源上次成功的內容（一句 SELECT），之後每 _RELOAD 秒再讀一次。讀不到時 60 秒內不重試。"""
+    if not force and time.time() - _state["tried"] < (_RELOAD if _state["loaded"] else 60):
+        return _state["loaded"]
+    _state["tried"] = time.time()
+    from calendar_sources import SOURCES
+    from state_store import store
+    st, got = store.read_metas([META + s for s in SOURCES])
+    if st != "ok":
+        return _state["loaded"]
+    with _lock:
+        for s in SOURCES:
+            v = got.get(META + s)
+            if isinstance(v, dict) and (v.get("t") or 0) > (_mem.get(s) or {}).get("t", 0):
+                _mem[s] = v
+                _state["rev"] += 1
+        _state["loaded"] = True
+    return True
+
+
+def _put(src: str, rec: Dict) -> None:
+    with _lock:
+        _mem[src] = rec
+        _state["rev"] += 1
+
+
+def rec(src: str) -> Dict:
+    return _mem.get(src) or {}
+
+
+# ── 抓取（只有排程會呼叫）─────────────────────────────────────────────
+class SourceError(Exception):
+    """來源回的內容不能用（格式不符、筆數不足、額度用完）。"""
+
+
+def _shrunk(src: str, meta: Dict, new: Dict, old: Dict) -> Optional[str]:
+    """筆數異常：低於下限，或比上一批少一半以上（上一批夠大才比）。回原因或 None。"""
+    n, prev = new["n"], old.get("n") or 0
+    if n < (meta.get("min_rows") or 0):
+        return f"只有 {n} 筆，低於下限 {meta['min_rows']}"
+    if meta.get("shrink") and prev >= 20 and n < prev * 0.5:
+        return f"只有 {n} 筆，上一批 {prev} 筆"
+    return None
+
+
+def refresh(only=None, max_age_h: float = 0, force: bool = False) -> Dict[str, str]:
+    """抓一輪。only：來源鍵清單（None＝全部）。max_age_h>0：上次成功未滿這個時數的略過（開機補抓用）。
+    回 {來源: ok／skip／失敗原因}。同時只跑一輪。"""
+    from calendar_sources import SOURCES
+    from state_store import store
+    if not _run_lock.acquire(blocking=False):
+        return {}
+    out: Dict[str, str] = {}
+    try:
+        if not load(force=not _state["loaded"]):
+            raise SourceError("資料庫讀不到上次的資料，這一輪先不抓（避免用部分資料蓋掉上一批）")
+        for s, meta in SOURCES.items():
+            if (only and s not in only) or not meta.get("fetch"):
+                continue
+            old = rec(s)
+            if max_age_h and time.time() - (old.get("at") or 0) < max_age_h * 3600:
+                out[s] = "skip"
+                continue
+            t0 = time.time()
+            try:
+                got = meta["fetch"](old)
+                if got is None:                              # 來源自己判斷這次不用抓（例如今天的額度用過了、還沒到公布日）
+                    out[s] = "skip"
+                    continue
+                rows, series = got.get("rows"), got.get("series")
+                new = {"at": round(time.time()), "t": round(time.time()), "ms": round((time.time() - t0) * 1000), "err": None, "fails": 0,
+                       "n": len(rows) if rows is not None else sum(len(v) for v in (series or {}).values())}
+                bad = None if force else _shrunk(s, meta, new, old)
+                if bad:
+                    raise SourceError(bad + "，沿用上一批")
+                for k in ("rows", "series", "extra"):
+                    if got.get(k) is not None:
+                        new[k] = got[k]
+                new["part"] = got.get("part")                # 部分失敗的說明（有的照用）
+                if meta.get("persist", True) and not store.set_meta(META + s, new):
+                    logger.warning(f"calendar_store {s} 寫入資料庫失敗，先留在記憶體")
+                _put(s, new)
+                out[s] = "ok" if not new["part"] else f"部分：{new['part']}"
+                _crawl(s, "ok", ms=new["ms"], n=new["n"])
+            except Exception as e:
+                msg = f"{type(e).__name__}: {str(e)[:160]}"
+                bad = {**old, "t": round(time.time()), "err": msg, "fails": (old.get("fails") or 0) + 1}
+                if meta.get("persist", True):
+                    store.set_meta(META + s, bad)
+                _put(s, bad)
+                out[s] = msg
+                logger.warning(f"calendar_store {s} 失敗：{msg}")
+                _crawl(s, "blocked" if "HTTP 403" in msg or "HTTP 429" in msg else "error", err=msg, ms=(time.time() - t0) * 1000)
+        return out
+    finally:
+        _run_lock.release()
+
+
+_BACKOFF = (600, 1800, 3600, 7200, 21600)      # 連續失敗第 1、2、3… 次之後，隔多久再試（秒）
+TICK_MAX = 4                                   # 一次 tick 最多跑幾個來源：錯開時間與記憶體
+
+
+def due(src: str, now: Optional[datetime] = None) -> bool:
+    """這個來源現在該不該抓：到了排定時刻、還沒拿到新的一份，而且離上次失敗夠久。重啟後靠這個自動補抓。"""
+    from calendar_sources import SOURCES, last_slot
+    m, r = SOURCES[src], rec(src)
+    if not m.get("fetch") or (m.get("configured") and not m["configured"]()):
+        return False
+    now = now or _now()
+    ts, t, at, fails = now.timestamp(), r.get("t") or 0, r.get("at") or 0, r.get("fails") or 0
+    if fails:
+        wait = _BACKOFF[min(fails, len(_BACKOFF)) - 1]
+        if "HTTP 403" in (r.get("err") or "") or "HTTP 429" in (r.get("err") or ""):
+            wait = max(wait, _BACKOFF[-1])                   # 被擋就停久一點，不硬試
+        return ts - t >= wait
+    if not at:
+        return True
+    if m.get("every"):
+        return ts - at >= m["every"]
+    slot = last_slot(src, now)
+    return bool(slot) and at < slot.timestamp() or bool(m.get("extra_due")) and m["extra_due"](r, now)
+
+
+def tick() -> Dict[str, str]:
+    """每 5 分鐘跑一次：只抓「該抓而還沒抓」的來源，最久沒抓的先抓。平常多半沒有事做，只讀記憶體。"""
+    from calendar_sources import SOURCES
+    if not load():
+        return {}
+    todo = sorted((s for s in SOURCES if due(s)), key=lambda s: rec(s).get("t") or 0)[:TICK_MAX]
+    return refresh(todo) if todo else {}
+
+
+def _crawl(src: str, status: str, ms=None, err=None, n=None) -> None:
+    from calendar_sources import SOURCES
+    m = SOURCES[src]
+    if not m.get("item"):
+        return
+    try:
+        import crawler
+        crawler.note(m["item"], m["sid"], status, as_of=None, ms=ms, err=err)
+    except Exception:
+        pass
+
+
+# ── 整理 ────────────────────────────────────────────────────────────────
+def _source_of(src: str) -> Dict:
+    from calendar_sources import SOURCES
+    m = SOURCES[src]
+    return {"name": m["name"], "url": m["url"], "as_of": iso(rec(src).get("at"))}
+
+
+def stale(src: str) -> bool:
+    """有上一批、但最近一次沒抓成功，或太久沒更新。"""
+    from calendar_sources import SOURCES
+    r = rec(src)
+    return bool(r.get("at")) and (bool(r.get("err")) or time.time() - r["at"] > SOURCES[src].get("max_age_h", 48) * 3600)
+
+
+def _build(now: datetime) -> Dict:
+    import calendar_rules
+    import calendar_sources
+    lo, hi = (now.date() - timedelta(days=BACK_DAYS)).isoformat(), (now.date() + timedelta(days=AHEAD_DAYS)).isoformat()
+    out: Dict[str, Dict] = {}
+    for label, fn in [(s, m["events"]) for s, m in calendar_sources.SOURCES.items() if m.get("events")] + [("rules", calendar_rules.events)]:
+        try:
+            for e in fn(lo, hi):
+                if lo <= e["date"] <= hi:
+                    out.setdefault(e["id"], e)               # 同一個 id 先到先用：登記順序就是優先順序
+        except Exception as x:                               # 一個來源的內容壞掉，其他照常
+            logger.warning(f"calendar_store 整理 {label} 失敗：{type(x).__name__}: {str(x)[:120]}")
+    evs = sorted(out.values(), key=_sort_key)
+    _link_next(evs)
+    return {"at": time.time(), "rev": _state["rev"], "events": evs, "window": {"from": lo, "to": hi}, "day": now.date()}
+
+
+def _link_next(evs: List[Dict]) -> None:
+    """總經與央行：同一個指標的下一次公布日。"""
+    nxt: Dict[str, Dict] = {}
+    for e in reversed(evs):
+        if e["cat"] in ("macro", "cb"):
+            k = e["id"].rsplit(":", 1)[0]
+            e["detail"] = {**e["detail"], "next": nxt.get(k)}
+            nxt[k] = {"date": e["date"], "time": e["time"]}
+
+
+_build_lock = threading.Lock()
+
+
+def _events(now: datetime) -> Optional[Dict]:
+    """整理好的清單（共用、不含 mine）；內容有更新或超過 _REBUILD 秒才重算。資料庫讀不到且記憶體沒有時回 None。"""
+    if not load() and not _mem:
+        return None
+    b = _built.get("v")
+    if b and b["rev"] == _state["rev"] and time.time() - b["at"] < _REBUILD and b["day"] == now.date():
+        return b
+    with _build_lock:
+        b = _built.get("v")
+        if not (b and b["rev"] == _state["rev"] and time.time() - b["at"] < _REBUILD and b["day"] == now.date()):
+            b = _built["v"] = _build(now)
+    return b
+
+
+# ── 給網頁的內容 ────────────────────────────────────────────────────────
+def _view(e: Dict, now: datetime, mine: set) -> Dict:
+    """共用清單的淺複本，補上隨時間與看的人而變的欄位；共用的那份不改。"""
+    v = dict(e)
+    v["status"] = _status(e, now)
+    if v["status"] == "scheduled" and e["cat"] in ("macro", "cb"):
+        v["actual"] = v["prev_revised"] = None               # 還沒到公布時刻：不顯示實際值
+    v["mine"] = bool(e["code"]) and str(e["code"]).upper() in mine
+    return v
+
+
+def feed(frm: str, to: str, mine: Optional[set] = None, now: Optional[datetime] = None) -> Optional[Dict]:
+    """/api/calendar/feed 的內容。mine：目前登入者自己的自選股代號（大寫）。讀不到任何資料回 None。"""
+    now = now or _now()
+    mine = {str(c).upper() for c in (mine or ())}
+    b = _events(now)
+    if b is None:
+        return None
+    today = now.strftime("%Y-%m-%d")
+    evs = [_view(e, now, mine) for e in b["events"] if frm <= e["date"] <= to]
+    counts: Dict = {"total": len(evs), "mine": 0, "by_cat": {}, "by_country": {}, "by_day": {}}
+    for e in evs:
+        counts["mine"] += e["mine"]
+        counts["by_cat"][e["cat"]] = counts["by_cat"].get(e["cat"], 0) + 1
+        counts["by_country"][e["country"]] = counts["by_country"].get(e["country"], 0) + 1
+        d = counts["by_day"].setdefault(e["date"], {"n": 0, "hi": 0})
+        d["n"] += 1
+        d["hi"] += e["imp"] == 3
+    nxt = next((_view(e, now, mine) for e in b["events"] if e["date"] >= today and e["imp"] == 3 and e["cat"] != "hol"
+                and _status(e, now) == "scheduled"), None)
+    lim = (now.date() + timedelta(days=45)).isoformat()
+    my = [_view(e, now, mine) for e in b["events"] if mine and e["code"] and today <= e["date"] <= lim and str(e["code"]).upper() in mine][:8]
+    return {"from": frm, "to": to, "today": today, "now": now.isoformat(timespec="seconds"), "events": evs, "next_event": nxt,
+            "mine_next": my, "window": b["window"], "counts": counts, "sources": source_status()}
+
+
+def source_status() -> List[Dict]:
+    """給會員看的來源狀態：不含錯誤原文（那是維運資訊，只給站主）。"""
+    from calendar_sources import SOURCES, next_at
+    out = []
+    for s, m in SOURCES.items():
+        r = rec(s)
+        cfg = m.get("configured")
+        if m.get("local"):                                   # 官網日程登錄在程式裡，不必抓
+            st, note = "ok", m.get("note")
+        elif cfg and not cfg():
+            st, note = "not_configured", m.get("off_note") or "尚未設定"
+        elif not r.get("at"):
+            st, note = "missing", "還沒有取得資料"
+        elif stale(s):
+            st, note = "stale", f"這次沒有更新，沿用 {datetime.fromtimestamp(r['at'], _TPE):%-m/%-d %H:%M} 的資料"
+        else:
+            st, note = "ok", m.get("note")
+        out.append({"key": s, "name": m["name"], "status": st, "as_of": iso(r.get("at")), "next_at": next_at(s), "note": note, "cats": list(m["cats"])})
+    out.append({"key": "est", "name": "市場預測值", "status": "not_configured", "as_of": None, "next_at": None,
+                "note": "沒有授權清楚的免費來源，不列預測值", "cats": ["macro"]})
+    return out
+
+
+def history(key: str) -> Optional[Dict]:
+    """/api/calendar/history 的內容。沒有這個鍵回 {}；資料讀不到回 None。"""
+    import calendar_sources
+    if not load() and not _mem:
+        return None
+    h = calendar_sources.history(key)
+    if h:
+        h["points"] = h["points"][-HIST_MAX:]
+    return h
+
+
+def problems() -> List[str]:
+    """給站主告警：連續失敗、超過期限沒成功、從來沒成功。"""
+    from calendar_sources import SOURCES
+    out = []
+    for s, m in SOURCES.items():
+        r = rec(s)
+        if not m.get("fetch") or (m.get("configured") and not m["configured"]()):
+            continue
+        why = f"（{r['err']}）" if r.get("err") else ""
+        if not r.get("at"):
+            if (r.get("fails") or 0) >= 2:
+                out.append(f"{m['name']}還沒有成功抓過{why}")
+        elif "沿用上一批" in (r.get("err") or ""):
+            out.append(f"{m['name']}筆數異常{why}")
+        elif time.time() - r["at"] > m.get("max_age_h", 48) * 3600:
+            out.append(f"{m['name']}超過 {m.get('max_age_h', 48)} 小時沒有抓成功{why}")
+    return out
+
+
+def _reset_for_test() -> None:
+    with _lock:
+        _mem.clear()
+        _built.clear()
+        _state.update(loaded=False, tried=0.0, rev=0)

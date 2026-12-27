@@ -34,6 +34,8 @@ ADDED_AFTER_SPLIT = [
     ["/api/my/layouts", ["GET", "HEAD", "OPTIONS"], "members.my_layouts_get"],   # 12/26 圖表範本（本人）
     ["/api/my/layouts", ["OPTIONS", "PUT"], "members.my_layouts_put"],
     ["/api/etf", ["GET", "HEAD", "OPTIONS"], "api_etf"],   # 12/27 ETF 專區
+    ["/api/calendar/feed", ["GET", "HEAD", "OPTIONS"], "api_calendar_feed"],      # 12/27 財經日曆
+    ["/api/calendar/history", ["GET", "HEAD", "OPTIONS"], "api_calendar_history"],
     ["/api/macro", ["GET", "HEAD", "OPTIONS"], "api_macro"],   # 12/27 官方總經資料
     ["/api/macro/<key>", ["GET", "HEAD", "OPTIONS"], "api_macro_history"],
     ["/api/my/records", ["GET", "HEAD", "OPTIONS"], "members.my_records_get"],   # 12/27 個股筆記與持股成本（本人）
